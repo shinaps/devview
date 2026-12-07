@@ -18,7 +18,7 @@ export function Stories() {
             <button type="button" className="row" aria-pressed={selected === st.id} onClick={() => select(st.id)}>
               <span className="row-id">{st.id}</span>
               <span className="row-main">
-                <span className="who">{st.who}</span>
+                
                 {st.want}
               </span>
             </button>

@@ -36,18 +36,41 @@ type EdgeData = { points: Pt[]; label: string; labelPos?: Pt; async?: boolean; s
 /** 文字幅のざっくりした見積もり(11px)。 */
 const textWidth = (s: string) => [...s].reduce((w, ch) => w + (ch.charCodeAt(0) > 255 ? 11 : 6.4), 0) + 10
 
+/** 同一直線上の点と、数pxの段差を取り除く */
+function straighten(input: Pt[]): Pt[] {
+  const pts = input.map((p) => ({ ...p }))
+  for (let k = 1; k < pts.length - 2; k++) {
+    const [a, b] = [pts[k], pts[k + 1]]
+    if (Math.hypot(b.x - a.x, b.y - a.y) >= 10) continue
+    if (a.x === b.x) { pts[k - 1].y = b.y; a.y = b.y }
+    else if (a.y === b.y && k > 1) { pts[k - 1].x = b.x; a.x = b.x }
+  }
+  const out: Pt[] = []
+  for (const p of pts) {
+    const q = out[out.length - 1]
+    const r = out[out.length - 2]
+    if (q && q.x === p.x && q.y === p.y) continue
+    if (q && r && ((r.x === q.x && q.x === p.x) || (r.y === q.y && q.y === p.y))) out[out.length - 1] = p
+    else out.push(p)
+  }
+  return out
+}
+
 type Box = { x: number; y: number; w: number; h: number }
 const hit = (a: Box, b: Box) => a.x < b.x + b.w + 4 && b.x < a.x + a.w + 4 && a.y < b.y + b.h + 2 && b.y < a.y + a.h + 2
 
-/** ラベルはELKに場所を取らせず(層が広がるため)、長い区間から順に、他のラベルと重ならない位置に置く */
+/**
+ * ラベルはELKに場所を取らせず(層が広がるため)後から置く。
+ * 幹は複数の線で共有されるので、行き先に近い区間から順に、収まって他と重ならない位置を探す。
+ */
 function labelAt(points: Pt[], text: string, taken: Box[]): Pt | undefined {
   const w = textWidth(text)
   const h = 18
-  const segs = points.slice(1).map((b, i) => [points[i], b] as const)
-    .sort(([a1, b1], [a2, b2]) => Math.hypot(b2.x - a2.x, b2.y - a2.y) - Math.hypot(b1.x - a1.x, b1.y - a1.y))
+  const segs = points.slice(1).map((b, i) => [points[i], b] as const).reverse()
+  const fits = ([a, b]: readonly [Pt, Pt]) => (a.y === b.y ? Math.abs(b.x - a.x) >= w + 16 : Math.abs(b.y - a.y) >= h + 16)
   let first: Box | undefined
-  for (const [a, b] of segs) {
-    for (const t of [0.5, 0.3, 0.7, 0.15, 0.85]) {
+  for (const [a, b] of [...segs.filter(fits), ...segs.filter((x) => !fits(x))]) {
+    for (const t of [0.5, 0.35, 0.65, 0.2, 0.8]) {
       const box = { x: a.x + (b.x - a.x) * t - w / 2, y: a.y + (b.y - a.y) * t - h / 2, w, h }
       first ??= box
       if (!taken.some((o) => hit(o, box))) {
@@ -76,6 +99,8 @@ async function layout(spec: Spec) {
       "elk.layered.spacing.edgeNodeBetweenLayers": "16",
       "elk.spacing.nodeNode": "20",
       "elk.layered.nodePlacement.strategy": "NETWORK_SIMPLEX",
+      // 同じ部品から出る線を1本の幹にまとめ、階層の境目でできる細かい折れを無くす
+      "elk.layered.mergeEdges": "true",
       "elk.padding": "[top=24,left=24,bottom=24,right=24]",
     },
     children: [
@@ -131,7 +156,7 @@ const ZoneNode = memo(({ data }: NodeProps<Node<ZoneData>>) => (
 ))
 
 /** ELK が引いた直交ルートを、角を丸めたパスにする */
-function roundedPath(pts: Pt[], r = 8) {
+function roundedPath(pts: Pt[], r = 14) {
   if (pts.length < 2) return ""
   let d = `M${pts[0].x},${pts[0].y}`
   for (let i = 1; i < pts.length - 1; i++) {
@@ -233,7 +258,7 @@ function Canvas() {
     const edges: Edge<EdgeData>[] = laid.edges.map((e) => {
       const k = spec.connections[Number(e.id.slice(1))]
       const sec = e.sections?.[0]
-      const points = sec ? [sec.startPoint, ...(sec.bendPoints ?? []), sec.endPoint] : []
+      const points = sec ? straighten([sec.startPoint, ...(sec.bendPoints ?? []), sec.endPoint]) : []
       const state = !selComp ? "idle" : k.from === selComp || k.to === selComp ? "on" : "dim"
       const color = state === "on" ? "var(--accent)" : "var(--edge)"
       const marker = { type: MarkerType.ArrowClosed, color, width: 14, height: 14 }
