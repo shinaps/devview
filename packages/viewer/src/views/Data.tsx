@@ -1,5 +1,6 @@
 import { Archive, FileJson } from "lucide-react"
-import { Card, CardFoot, CardHead, CardTitle, Change, Checks, chipsClass, FieldName, FieldTable, FieldType, KIND_ICON, Page, RefChip, Tag } from "../components/ui"
+import { TableCell, TableRow } from "@/components/ui/table"
+import { Card, CardFoot, CardHead, CardTitle, Change, Checks, chipsClass, FieldName, FieldTable, FieldType, KIND_ICON, Page, RefChip, Tag } from "../components/parts"
 import { useSpec } from "../lib/store"
 
 export function Data() {
@@ -20,19 +21,19 @@ export function Data() {
             </CardHead>
             <FieldTable>
               {t.columns.map((c) => (
-                <tr key={c.name} data-change={c.change}>
-                  <td>
+                <TableRow key={c.name} data-change={c.change}>
+                  <TableCell>
                     <span className="inline-flex items-center gap-1.5">
                       <FieldName>{c.name}</FieldName>
                       {c.change && <Change change={c.change} />}
                     </span>
-                  </td>
-                  <td>
+                  </TableCell>
+                  <TableCell>
                     <FieldType>{c.type}</FieldType>
-                  </td>
-                  <td>{c.key && <Tag>{c.key}</Tag>}</td>
-                  <td className="text-muted">{c.desc}</td>
-                </tr>
+                  </TableCell>
+                  <TableCell>{c.key && <Tag>{c.key}</Tag>}</TableCell>
+                  <TableCell className="text-muted-foreground">{c.desc}</TableCell>
+                </TableRow>
               ))}
             </FieldTable>
             {t.accessedBy.length > 0 && (

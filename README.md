@@ -25,7 +25,7 @@ node packages/cli/bin/specview.js publish .specview/<イシューID>.json -o out
 | --- | --- |
 | `packages/schema` | 設計スペックの Zod スキーマと参照チェック |
 | `packages/cli` | `check` / `serve` / `publish` |
-| `packages/viewer` | React + UI SDK + React Flow(ELK で自動配置)+ lucide-react のビューア |
+| `packages/viewer` | React + shadcn/ui(Base UI)+ Tailwind CSS v4 + React Flow(ELK で自動配置)+ lucide-react のビューア |
 | `examples` | このツール自身の設計スペック(サンプル) |
 | `.claude/skills/design-spec` | Claude Code にスペックを書かせるスキル |
 

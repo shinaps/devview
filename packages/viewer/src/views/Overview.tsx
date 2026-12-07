@@ -1,5 +1,5 @@
 import { CircleAlert, CircleHelp, Lightbulb, TriangleAlert } from "lucide-react"
-import { List, Page, Row, RowId, RowSide, SectionHead, Tag } from "../components/ui"
+import { List, Page, Row, RowId, RowSide, SectionHead, Tag } from "../components/parts"
 import { useSpec } from "../lib/store"
 import { ArchCanvas } from "./ArchCanvas"
 
@@ -52,7 +52,7 @@ export function Overview() {
               <RowId>{d.id}</RowId>
               <span>
                 {d.title}
-                {d.why && <span className="mt-0.75 block text-md leading-[1.55] text-muted">{d.why}</span>}
+                {d.why && <span className="mt-0.75 block text-md leading-[1.55] text-muted-foreground">{d.why}</span>}
               </span>
               <RowSide>
                 {d.targets.slice(0, 2).map((t) => (
@@ -67,7 +67,7 @@ export function Overview() {
       {s.assumptions.length > 0 && (
         <section>
           <SectionHead title="前提" />
-          <ul className="grid list-disc gap-1.5 pl-4.5 text-muted marker:text-faint">
+          <ul className="grid list-disc gap-1.5 pl-4.5 text-muted-foreground marker:text-faint">
             {s.assumptions.map((a) => (
               <li key={a}>{a}</li>
             ))}

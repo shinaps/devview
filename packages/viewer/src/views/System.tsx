@@ -1,5 +1,6 @@
 import { Map as MapIcon, Rocket, SquareTerminal } from "lucide-react"
-import { CopyButton, FieldTable, FieldType, List, Page, Row, RowId, RowSide, SectionHead } from "../components/ui"
+import { TableCell, TableRow } from "@/components/ui/table"
+import { CopyButton, FieldTable, FieldType, List, Page, Row, RowId, RowSide, SectionHead } from "../components/parts"
 
 const STEPS = [
   { cmd: "/design-spec 〇〇機能", desc: "Claude Code がスペックを書く" },
@@ -32,7 +33,7 @@ export function System() {
                 <RowId>{i + 1}</RowId>
                 <span>
                   <code className="font-medium">{s.cmd}</code>
-                  <span className="block text-xs text-muted">{s.desc}</span>
+                  <span className="block text-xs text-muted-foreground">{s.desc}</span>
                 </span>
                 <RowSide>{!s.cmd.startsWith("レ") && <CopyButton text={s.cmd} />}</RowSide>
               </Row>
@@ -44,13 +45,13 @@ export function System() {
           <List>
             <FieldTable>
               {MAP.map(([v, q, src]) => (
-                <tr key={v}>
-                  <td>{v}</td>
-                  <td className="text-muted">{q}</td>
-                  <td>
+                <TableRow key={v}>
+                  <TableCell>{v}</TableCell>
+                  <TableCell className="text-muted-foreground">{q}</TableCell>
+                  <TableCell>
                     <FieldType>{src}</FieldType>
-                  </td>
-                </tr>
+                  </TableCell>
+                </TableRow>
               ))}
             </FieldTable>
           </List>

@@ -1,9 +1,11 @@
-import { Resizable, ResizableHandle, ResizablePanel } from "@ui-sdk/react/resizable"
-import { useEffect, useState } from "react"
+import { useEffect, useState, type ReactNode } from "react"
+import { useDefaultLayout } from "react-resizable-panels"
+import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable"
+import { TooltipProvider } from "@/components/ui/tooltip"
 import { CommandPalette } from "./components/CommandPalette"
 import { Inspector } from "./components/Inspector"
 import { Sidebar, Topbar } from "./components/Shell"
-import { VIEW_META } from "./components/ui"
+import { VIEW_META } from "./components/parts"
 import { VIEWS, type Loaded } from "./lib/model"
 import { SpecProvider, useSpec } from "./lib/store"
 import { Api } from "./views/Api"
@@ -63,18 +65,7 @@ function Shell() {
       <div className="flex h-full flex-col overflow-hidden max-md:h-auto max-md:overflow-visible">
         <Topbar />
         {split ? (
-          <Resizable className="flex min-h-0 flex-1" autoSaveId="specview:split">
-            <ResizablePanel id="main" className="h-full overflow-auto">
-              {main}
-            </ResizablePanel>
-            <ResizableHandle
-              className="relative w-px flex-none cursor-col-resize bg-line after:absolute after:inset-y-0 after:-inset-x-1 after:content-[''] hover:bg-accent data-dragging:bg-accent"
-              aria-label="インスペクタの幅を変える"
-            />
-            <ResizablePanel id="inspector" defaultSize="300px" minSize="260px" maxSize="520px" className="h-full overflow-auto bg-side">
-              <Inspector />
-            </ResizablePanel>
-          </Resizable>
+          <Split main={main} />
         ) : (
           <div className="flex-1 overflow-auto">
             {main}
@@ -91,10 +82,28 @@ function Shell() {
   )
 }
 
+/** 本文とインスペクタの分割。幅は localStorage に残す。 */
+function Split({ main }: { main: ReactNode }) {
+  const layout = useDefaultLayout({ id: "specview:split", storage: localStorage })
+  return (
+    <ResizablePanelGroup className="min-h-0 flex-1" defaultLayout={layout.defaultLayout} onLayoutChanged={layout.onLayoutChanged}>
+      <ResizablePanel id="main" className="h-full">
+        {main}
+      </ResizablePanel>
+      <ResizableHandle aria-label="インスペクタの幅を変える" />
+      <ResizablePanel id="inspector" defaultSize="300px" minSize="260px" maxSize="520px" className="h-full bg-side">
+        <Inspector />
+      </ResizablePanel>
+    </ResizablePanelGroup>
+  )
+}
+
 export function App({ initial }: { initial: Loaded }) {
   return (
     <SpecProvider initial={initial}>
-      <Shell />
+      <TooltipProvider>
+        <Shell />
+      </TooltipProvider>
     </SpecProvider>
   )
 }

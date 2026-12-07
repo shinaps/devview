@@ -1,12 +1,16 @@
-import { Popover, PopoverContent, PopoverTrigger } from "@ui-sdk/react/popover"
 import { CircleAlert, CircleCheck, ExternalLink, FileText, Moon, Search, Sun, TriangleAlert } from "lucide-react"
 import { useEffect, useState } from "react"
 import { VIEWS } from "../lib/model"
 import { useSpec } from "../lib/store"
-import { cn, IconButton, Kbd, VIEW_META } from "./ui"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import { Kbd } from "@/components/ui/kbd"
+import { Popover, PopoverContent, PopoverHeader, PopoverTitle, PopoverTrigger } from "@/components/ui/popover"
+import { ScrollArea } from "@/components/ui/scroll-area"
+import { cn, IconButton, VIEW_META } from "./parts"
 
 const sideItemClass =
-  "box-border flex h-7.5 flex-none cursor-pointer items-center gap-2.5 rounded-md px-2 text-[13.5px] font-medium text-muted hover:bg-hover hover:text-ink aria-[current]:bg-active aria-[current]:text-ink"
+  "box-border flex h-7.5 flex-none cursor-pointer items-center gap-2.5 rounded-md px-2 text-[13.5px] font-medium text-muted-foreground hover:bg-hover hover:text-ink aria-[current]:bg-active aria-[current]:text-ink"
 
 export function Sidebar({ onSearch }: { onSearch: () => void }) {
   const { model, view, setView, specs, currentId, openSpec } = useSpec()
@@ -23,7 +27,7 @@ export function Sidebar({ onSearch }: { onSearch: () => void }) {
     <aside className="flex flex-col overflow-y-auto border-r border-line bg-side px-2 py-2.5 max-md:sticky max-md:top-0 max-md:z-10 max-md:flex-row max-md:items-center max-md:gap-1.5 max-md:overflow-x-auto max-md:border-r-0 max-md:border-b max-md:px-2.5 max-md:py-1.5">
       <div className="flex items-center gap-2.25 px-2 pt-1 pb-3 font-semibold tracking-[-0.01em] max-md:p-0 max-md:pr-1">
         <span
-          className="grid size-5.5 flex-none place-items-center rounded-md bg-linear-to-b from-[color-mix(in_srgb,var(--color-accent)_88%,white)] to-accent shadow-[inset_0_0_0_1px_rgb(255_255_255/0.12)]"
+          className="grid size-5.5 flex-none place-items-center rounded-md bg-linear-to-b from-[color-mix(in_srgb,var(--color-primary)_88%,white)] to-primary shadow-[inset_0_0_0_1px_rgb(255_255_255/0.12)]"
           aria-hidden="true"
         >
           <svg viewBox="0 0 16 16" className="size-3.5 fill-none stroke-white stroke-[1.6] [stroke-linecap:round]">
@@ -34,15 +38,16 @@ export function Sidebar({ onSearch }: { onSearch: () => void }) {
         </span>
         <span className="max-md:hidden">Spec Viewer</span>
       </div>
-      <button
-        type="button"
-        className="mb-3.5 flex h-8 cursor-pointer items-center gap-2 rounded-lg border border-line bg-panel px-2 text-md text-faint shadow-xs hover:border-line-2 hover:text-muted max-md:mb-0 max-md:w-8 max-md:flex-none max-md:justify-center max-md:p-0"
+      <Button
+        variant="outline"
+        className="mb-3.5 justify-start gap-2 px-2 text-md font-normal text-faint hover:text-muted-foreground max-md:mb-0 max-md:w-8 max-md:flex-none max-md:justify-center max-md:p-0"
+        aria-label="検索"
         onClick={onSearch}
       >
         <Search size={14} aria-hidden="true" />
         <span className="max-md:hidden">検索</span>
         <Kbd className="ml-auto max-md:hidden">{mac ? "⌘" : "Ctrl"} K</Kbd>
-      </button>
+      </Button>
 
       {specs.length > 1 && (
         <div className="mb-3 flex flex-col gap-px max-md:hidden">
@@ -50,7 +55,11 @@ export function Sidebar({ onSearch }: { onSearch: () => void }) {
             <button key={x.id} type="button" className={sideItemClass} aria-current={x.id === currentId ? "true" : undefined} onClick={() => openSpec(x.id)}>
               <FileText size={15} strokeWidth={1.75} aria-hidden="true" />
               <span className="truncate">{x.id}</span>
-              {x.errors > 0 && <span className="ml-auto rounded-full bg-err/14 px-1.5 text-3xs text-err">{x.errors}</span>}
+              {x.errors > 0 && (
+                <Badge variant="destructive" className="ml-auto rounded-full tabular-nums">
+                  {x.errors}
+                </Badge>
+              )}
             </button>
           ))}
         </div>
@@ -81,7 +90,7 @@ export function Sidebar({ onSearch }: { onSearch: () => void }) {
   )
 }
 
-const ticketClass = "-ml-1.5 inline-flex items-center gap-1.25 rounded-sm px-1.5 py-0.5 font-mono text-sm text-muted no-underline"
+const ticketClass = "-ml-1.5 inline-flex items-center gap-1.25 rounded-sm px-1.5 py-0.5 font-mono text-sm text-muted-foreground no-underline"
 const TONE_ICON = { ok: "text-new", warn: "text-mod", error: "text-err" }
 
 function useTheme() {
@@ -137,25 +146,16 @@ export function Topbar() {
           />
         )}
         <Popover>
-          <PopoverTrigger
-            render={
-              <button
-                type="button"
-                className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-lg border border-line bg-panel px-2.5 text-sm text-muted hover:border-line-2 hover:text-ink"
-              />
-            }
-          >
+          <PopoverTrigger render={<Button variant="outline" size="sm" aria-label="検証結果" />}>
             <StatusIcon size={14} aria-hidden="true" className={TONE_ICON[tone]} />
             {errs || warns ? <span className="tabular-nums">{errs || warns}</span> : null}
           </PopoverTrigger>
-          <PopoverContent
-            className="z-40 max-h-105 w-95 origin-(--transform-origin) overflow-auto rounded-2xl border border-line bg-raised p-1.5 shadow-pop transition-[opacity,scale] duration-120 data-ending-style:scale-97 data-ending-style:opacity-0 data-starting-style:scale-97 data-starting-style:opacity-0"
-            sideOffset={6}
-            align="end"
-            aria-label="検証結果"
-          >
-            <div className="px-2 py-1.5 text-xs font-medium text-faint">検証結果</div>
-            {!errs && !warns && <p className="mx-2 mt-1 mb-2 text-xs text-muted">スキーマと参照に問題はありません。</p>}
+          <PopoverContent className="w-95 max-w-[calc(100vw-24px)]" align="end">
+            <PopoverHeader>
+              <PopoverTitle>検証結果</PopoverTitle>
+            </PopoverHeader>
+            {!errs && !warns && <p className="mx-2 mt-1 mb-2 text-xs text-muted-foreground">スキーマと参照に問題はありません。</p>}
+            <ScrollArea className="min-h-0 *:data-[slot=scroll-area-viewport]:max-h-90">
             {[...validation.errors.map((x) => ({ ...x, tone: "error" })), ...validation.warnings.map((x) => ({ ...x, tone: "warn" }))].map((x, i) => {
               const id = pathToId(model.spec, x.path)
               return (
@@ -174,6 +174,7 @@ export function Topbar() {
                 </button>
               )
             })}
+            </ScrollArea>
           </PopoverContent>
         </Popover>
         <IconButton label={theme === "dark" ? "ライトにする" : "ダークにする"} onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>

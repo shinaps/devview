@@ -1,15 +1,17 @@
 import { ArrowLeft, ArrowLeftRight, ArrowRight, CircleHelp, Lightbulb, MessageSquare, MousePointerClick, Send, X } from "lucide-react"
 import { useState, type ReactNode } from "react"
+import { Button } from "@/components/ui/button"
+import { Textarea } from "@/components/ui/textarea"
 import { postComment } from "../lib/load"
 import { useSpec } from "../lib/store"
-import { Change, Checks, chipsClass, cn, IconButton, KindIcon, Method, RefChip } from "./ui"
+import { Change, Checks, chipsClass, cn, IconButton, KindIcon, Method, RefChip } from "./parts"
 
 const groupClass = "mt-5 border-t border-line pt-4"
 const groupHeadClass = "mb-2.5 flex items-center gap-1.5 text-xs font-medium text-faint"
 const h2Class = "text-2xl leading-[1.35] font-semibold tracking-[-0.01em]"
 const idLineClass = "mb-2 font-mono text-xs text-faint"
-const descClass = "mt-3 text-base leading-[1.6] text-muted"
-const metaClass = "mt-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm text-muted"
+const descClass = "mt-3 text-base leading-[1.6] text-muted-foreground"
+const metaClass = "mt-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm text-muted-foreground"
 const connClass = "-mx-1.5 box-border flex h-7 w-[calc(100%+12px)] cursor-pointer items-center gap-2 rounded-md px-1.5 text-left text-md hover:bg-hover [&>svg]:flex-none [&>svg]:text-faint"
 const connLabelClass = "ml-auto pl-2 text-xs whitespace-nowrap text-faint"
 
@@ -274,7 +276,7 @@ function Comments({ target }: { target: string }) {
   return (
     <section className={groupClass}>
       <h3 className={groupHeadClass}>
-        <MessageSquare size={13} aria-hidden="true" /> コメント {mine.length > 0 && <span className="text-muted">{mine.length}</span>}
+        <MessageSquare size={13} aria-hidden="true" /> コメント {mine.length > 0 && <span className="text-muted-foreground">{mine.length}</span>}
       </h3>
       {mine.map((c) => (
         <div key={c.id} className={cn("mb-1.5 rounded-xl border border-line bg-panel px-2.5 py-2", c.status === "resolved" && "opacity-60")}>
@@ -303,7 +305,7 @@ function Comments({ target }: { target: string }) {
             }
           }}
         >
-          <textarea
+          <Textarea
             id={`comment-${target}`}
             aria-label="コメント"
             placeholder="気になる点を書くと、Claude Code が読んで直します"
@@ -313,17 +315,12 @@ function Comments({ target }: { target: string }) {
               if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) e.currentTarget.form?.requestSubmit()
             }}
             rows={3}
-            className="block min-h-18 w-full resize-y rounded-xl border border-line-2 bg-panel px-2.5 py-2 text-base text-ink placeholder:text-faint focus:border-accent focus:shadow-[0_0_0_3px_var(--color-accent-ring)] focus:outline-none"
           />
           <div className="mt-1.5 flex items-center justify-end gap-2">
             {err && <span className="text-xs text-mod">{err}</span>}
-            <button
-              type="submit"
-              className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-lg bg-accent px-3 text-sm font-medium text-white disabled:cursor-default disabled:opacity-45"
-              disabled={busy || !text.trim()}
-            >
+            <Button type="submit" size="sm" className="px-3" disabled={busy || !text.trim()}>
               <Send size={13} /> 送信
-            </button>
+            </Button>
           </div>
         </form>
       ) : (

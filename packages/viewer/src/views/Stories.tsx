@@ -1,8 +1,9 @@
 import { Grid3x3 } from "lucide-react"
-import { Checks, chipsClass, cn, List, Page, RefChip, Row, RowId, SectionHead } from "../components/ui"
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { Checks, chipsClass, cn, List, Page, RefChip, Row, RowId, SectionHead } from "../components/parts"
 import { useSpec } from "../lib/store"
 
-const cellClass = "border-b border-line px-2.5 py-2 text-center whitespace-nowrap"
+const cellClass = "px-2.5 py-2 text-center align-middle whitespace-nowrap"
 
 export function Stories() {
   const { model, select, selected } = useSpec()
@@ -33,38 +34,38 @@ export function Stories() {
       <SectionHead icon={Grid3x3} title="トレーサビリティ">
         {orphan.length > 0 && <span className="text-xs text-mod">紐づかない {orphan.length}</span>}
       </SectionHead>
-      <List className="overflow-x-auto">
-        <table className="w-full text-md">
-          <thead>
-            <tr>
-              <th className={cn(cellClass, "text-left")} />
+      <List>
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead className={cn(cellClass, "text-left")} />
               {cols.map((c) => (
-                <th key={c} className={cellClass} title={model.refs.get(c)?.title}>
+                <TableHead key={c} className={cellClass} title={model.refs.get(c)?.title}>
                   <button type="button" className={cn("cursor-pointer font-mono text-2xs font-medium hover:text-ink", orphan.includes(c) ? "text-mod" : "text-faint")} onClick={() => select(c)}>
                     {c}
                   </button>
-                </th>
+                </TableHead>
               ))}
-            </tr>
-          </thead>
-          <tbody className="[&_tr:last-child_td]:border-b-0">
+            </TableRow>
+          </TableHeader>
+          <TableBody>
             {s.stories.map((st) => (
-              <tr key={st.id}>
-                <td className={cn(cellClass, "text-left")}>
+              <TableRow key={st.id}>
+                <TableCell className={cn(cellClass, "text-left")}>
                   <span className="flex max-w-[340px] items-center gap-2 max-md:max-w-[160px]">
                     <RowId className="flex-none">{st.id}</RowId>
                     <span className="truncate">{st.want}</span>
                   </span>
-                </td>
+                </TableCell>
                 {cols.map((c) => (
-                  <td key={c} className={cellClass}>
-                    {st.refs.includes(c) ? <span className="inline-block size-2 rounded-full bg-accent" aria-label="関連あり" /> : null}
-                  </td>
+                  <TableCell key={c} className={cellClass}>
+                    {st.refs.includes(c) ? <span className="inline-block size-2 rounded-full bg-primary" aria-label="関連あり" /> : null}
+                  </TableCell>
                 ))}
-              </tr>
+              </TableRow>
             ))}
-          </tbody>
-        </table>
+          </TableBody>
+        </Table>
       </List>
     </Page>
   )

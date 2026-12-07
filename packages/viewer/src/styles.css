@@ -1,6 +1,7 @@
 /* Spec Viewer のグローバル CSS。Tailwind の設定と共有トークンだけを置く。
-   部品の見た目は TSX 側のユーティリティで書く。 */
+   部品の見た目は TSX 側のユーティリティで書く(shadcn/ui の部品は src/components/ui/ にあり、variants で調整する)。 */
 @import "tailwindcss";
+@import "tw-animate-css";
 
 /* テーマ: OS 設定に従い、<html data-theme="light|dark"> で上書きする(index.html と Shell の useTheme)。 */
 @custom-variant dark {
@@ -27,11 +28,12 @@
   --color-line: light-dark(#dfe0e6, #2b2d34);
   --color-line-2: light-dark(#c4c7cf, #41444d);
   --color-ink: light-dark(#111114, #f1f2f4);
-  --color-muted: light-dark(#454951, #b8bcc4);
+  --color-muted-foreground: light-dark(#454951, #b8bcc4);
   --color-faint: light-dark(#6c717a, #8b9099);
-  --color-accent: light-dark(#4f5bd5, #8f97f5);
-  --color-accent-soft: light-dark(#ebedfd, #232750);
-  --color-accent-ring: light-dark(#cdd2fa, #363c78);
+  --color-primary: light-dark(#4f5bd5, #8f97f5);
+  --color-primary-foreground: light-dark(#ffffff, #0e0f11);
+  --color-primary-soft: light-dark(#ebedfd, #232750);
+  --color-primary-ring: light-dark(#cdd2fa, #363c78);
   --color-new: light-dark(#14883f, #4fc985);
   --color-mod: light-dark(#c25e00, #f5a454);
   --color-err: light-dark(#d93f3f, #f07070);
@@ -85,6 +87,26 @@
   }
 }
 
+/* shadcn/ui のテーマ変数。値は持たず、上のトークンを指すだけ(パレットは1つ)。
+   muted = 面、muted-foreground = 補助の文字、accent = ホバーの面、primary = アクセント色。 */
+@theme inline {
+  --color-background: var(--color-bg);
+  --color-foreground: var(--color-ink);
+  --color-card: var(--color-panel);
+  --color-card-foreground: var(--color-ink);
+  --color-popover: var(--color-raised);
+  --color-popover-foreground: var(--color-ink);
+  --color-secondary: var(--color-soft);
+  --color-secondary-foreground: var(--color-ink);
+  --color-muted: var(--color-soft);
+  --color-accent: var(--color-hover);
+  --color-accent-foreground: var(--color-ink);
+  --color-destructive: var(--color-err);
+  --color-border: var(--color-line);
+  --color-input: var(--color-line-2);
+  --color-ring: var(--color-primary);
+}
+
 /* 部品の種類ごとの色。要素に data-kind を付けると --k が決まり、text-kind / bg-kind/12 などで使える。
    アイコンの面と線にだけ使い、文字は常にインクのまま。 */
 @theme inline {
@@ -128,10 +150,10 @@
     overflow-wrap: anywhere;
   }
   :focus-visible {
-    outline: 2px solid var(--color-accent);
+    outline: 2px solid var(--color-primary);
     outline-offset: 1px;
   }
   ::selection {
-    background: var(--color-accent-ring);
+    background: var(--color-primary-ring);
   }
 }

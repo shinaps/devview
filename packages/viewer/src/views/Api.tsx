@@ -1,5 +1,4 @@
 import type { Field } from "@specview/schema"
-import { Listbox, ListboxItem } from "@ui-sdk/react/listbox"
 import { ArrowDownToLine, ArrowUpFromLine, OctagonAlert } from "lucide-react"
 import type { ReactNode } from "react"
 import {
@@ -22,7 +21,9 @@ import {
   RowId,
   RowSide,
   Tag,
-} from "../components/ui"
+} from "../components/parts"
+import { Listbox, ListboxItem } from "@/components/ui/listbox"
+import { TableCell, TableRow } from "@/components/ui/table"
 import { useSpec } from "../lib/store"
 
 function SubHead({ children }: { children: ReactNode }) {
@@ -34,20 +35,20 @@ function Fields({ fields, optional }: { fields: Field[]; optional: string }) {
   return (
     <FieldTable>
       {fields.map((f) => (
-        <tr key={f.name} data-change={f.change}>
-          <td>
+        <TableRow key={f.name} data-change={f.change}>
+          <TableCell>
             <span className="inline-flex items-center gap-1.5">
               <FieldName>{f.name}</FieldName>
               {f.in && f.in !== "body" && <Tag className="ml-0.5">{f.in}</Tag>}
               {!f.required && <span className="text-xs text-faint">{optional}</span>}
               {f.change && <Change change={f.change} />}
             </span>
-          </td>
-          <td>
+          </TableCell>
+          <TableCell>
             <FieldType>{f.type}</FieldType>
-          </td>
-          <td className="text-muted">{f.desc}</td>
-        </tr>
+          </TableCell>
+          <TableCell className="text-muted-foreground">{f.desc}</TableCell>
+        </TableRow>
       ))}
     </FieldTable>
   )
@@ -65,11 +66,12 @@ export function Api() {
     )
   return (
     <Page title="API">
-      <Listbox aria-label="エンドポイント" className={listClass} value={current.id} onValueChange={(v) => v && select(String(v))}>
+      <Listbox aria-label="エンドポイント" className={listClass} value={current.id} onValueChange={select}>
         {eps.map((e) => (
           <ListboxItem
             key={e.id}
             value={e.id}
+            label={`${e.method} ${e.path}`}
             className={cn(rowClass({ interactive: true }), "grid-cols-[44px_minmax(0,1.1fr)_minmax(0,1.2fr)_auto] max-md:grid-cols-[36px_minmax(0,1fr)_auto]")}
             data-ref={e.id}
           >
@@ -78,7 +80,7 @@ export function Api() {
               <Method method={e.method} />
               <code className="truncate">{e.path}</code>
             </span>
-            <span className="truncate text-muted max-md:hidden">{e.summary}</span>
+            <span className="truncate text-muted-foreground max-md:hidden">{e.summary}</span>
             <RowSide className="max-md:col-start-auto">
               <Change change={e.change} />
             </RowSide>
@@ -117,13 +119,13 @@ export function Api() {
             </SubHead>
             <FieldTable>
               {current.errors.map((x) => (
-                <tr key={x.code}>
-                  <td className="w-14 font-mono text-[0.89em] font-medium text-mod">{x.status}</td>
-                  <td>
+                <TableRow key={x.code}>
+                  <TableCell className="w-14 font-mono text-[0.89em] font-medium text-mod">{x.status}</TableCell>
+                  <TableCell>
                     <FieldName>{x.code}</FieldName>
-                  </td>
-                  <td className="text-muted">{x.desc}</td>
-                </tr>
+                  </TableCell>
+                  <TableCell className="text-muted-foreground">{x.desc}</TableCell>
+                </TableRow>
               ))}
             </FieldTable>
           </section>
