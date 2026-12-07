@@ -1,4 +1,4 @@
-import { Grid3x3, Users } from "lucide-react"
+import { Grid3x3 } from "lucide-react"
 import { RefChip, SectionHead } from "../components/ui"
 import { useSpec } from "../lib/store"
 
@@ -11,9 +11,7 @@ export function Stories() {
     <div className="page">
       <header className="page-head">
         <h1>ストーリー</h1>
-        <p className="page-sub">受け入れ条件が完成の定義。</p>
       </header>
-      <SectionHead icon={Users} title="ストーリー" count={s.stories.length} />
       <div className="list">
         {s.stories.map((st) => (
           <div key={st.id} className="story" data-ref={st.id} aria-current={selected === st.id || undefined}>
@@ -23,7 +21,6 @@ export function Stories() {
                 <span className="who">{st.who}</span>
                 {st.want}
               </span>
-              <span className="row-side faint small">{st.acceptance.length} 条件</span>
             </button>
             <div className="story-body">
               <ul className="checks">

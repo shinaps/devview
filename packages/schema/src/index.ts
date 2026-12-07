@@ -1,8 +1,9 @@
 import { z } from "zod"
 
-/** 設計スペック v0.1 のスキーマ。ビューアと CLI の両方がこれを使う。 */
-
-export const SPEC_VERSION = "0.1"
+/**
+ * 設計スペックのスキーマ。ビューアと CLI の両方がこれを使う。
+ * スペックはチケットごとに作ってレビュー後に捨てるもので、保守や版管理はしない。
+ */
 
 export const Change = z.enum(["new", "modified", "removed"])
 export const Kind = z.enum([
@@ -128,14 +129,15 @@ export const Decision = z.object({
 export const Question = z.object({ id: Id, target: Id, text: Text })
 
 export const Spec = z.object({
-  specVersion: z.literal(SPEC_VERSION),
+  specVersion: z.string().optional(),
   feature: z.object({
     id: Id,
     title: Text,
     summary: Text.default(""),
-    status: Text.default("下書き"),
     updated: Text.default(""),
     source: Text.optional(),
+    /** Linear などのイシュー */
+    ticket: z.object({ id: Text, url: Text.optional() }).optional(),
   }),
   zones: z.array(Zone).default([]),
   components: z.array(Component).default([]),

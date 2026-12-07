@@ -1,20 +1,13 @@
 import type { Field } from "@specview/schema"
 import { Listbox, ListboxItem } from "@ui-sdk/react/listbox"
-import { ArrowDownToLine, ArrowUpFromLine, Braces, OctagonAlert } from "lucide-react"
-import { Change, RefChip, SectionHead } from "../components/ui"
+import { ArrowDownToLine, ArrowUpFromLine, OctagonAlert } from "lucide-react"
+import { Change, RefChip } from "../components/ui"
 import { useSpec } from "../lib/store"
 
 function Fields({ fields, optional }: { fields: Field[]; optional: string }) {
   if (!fields.length) return <div className="row-empty">なし</div>
   return (
     <table className="fields">
-      <thead>
-        <tr>
-          <th>フィールド</th>
-          <th>型</th>
-          <th>説明</th>
-        </tr>
-      </thead>
       <tbody>
         {fields.map((f) => (
           <tr key={f.name} data-change={f.change}>
@@ -50,9 +43,7 @@ export function Api() {
     <div className="page">
       <header className="page-head">
         <h1>API</h1>
-        <p className="page-sub">新規・変更されるエンドポイント。↑↓で切り替え。</p>
       </header>
-      <SectionHead icon={Braces} title="エンドポイント" count={eps.length} />
       <Listbox aria-label="エンドポイント" className="list" value={current.id} onValueChange={(v) => v && select(String(v))}>
         {eps.map((e) => (
           <ListboxItem key={e.id} value={e.id} className="row ep-row" data-ref={e.id}>

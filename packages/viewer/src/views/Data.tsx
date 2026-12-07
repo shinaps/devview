@@ -10,7 +10,6 @@ export function Data() {
     <div className="page">
       <header className="page-head">
         <h1>データ</h1>
-        <p className="page-sub">ストアごとのデータの形。</p>
       </header>
       {s.data.tables.map((t) => {
         const Icon = comp(t.store) ? KIND_ICON[comp(t.store)!.kind] : FileJson
@@ -21,18 +20,9 @@ export function Data() {
               <span className="card-title">{t.name}</span>
               <Change change={t.change} />
               {t.file && <code className="faint small truncate">{t.file}</code>}
-              <span className="card-meta">{t.columns.length} フィールド</span>
             </button>
             <div className="scroll-x">
               <table className="fields">
-                <thead>
-                  <tr>
-                    <th>フィールド</th>
-                    <th>型</th>
-                    <th>キー</th>
-                    <th>説明</th>
-                  </tr>
-                </thead>
                 <tbody>
                   {t.columns.map((c) => (
                     <tr key={c.name} data-change={c.change}>

@@ -28,7 +28,7 @@ const viewFromHash = (): View => {
 export function SpecProvider({ initial, children }: { initial: Loaded; children: ReactNode }) {
   const [data, setData] = useState(initial)
   const [view, setViewState] = useState<View>(viewFromHash)
-  const [selected, select] = useState<string | null>(null)
+  const [selected, setSelected] = useState<string | null>(null)
   const [inspector, setInspector] = useState(true)
   const [live, setLive] = useState(false)
   const [changed, setChanged] = useState<Set<string>>(new Set())
@@ -74,7 +74,7 @@ export function SpecProvider({ initial, children }: { initial: Loaded; children:
       const ref = data.model.refs.get(id)
       if (!ref) return
       setView(ref.view)
-      select(id)
+      setSelected(id)
       setInspector(true)
       requestAnimationFrame(() => {
         const el = document.querySelector(`[data-ref="${CSS.escape(id)}"]`)
@@ -85,7 +85,7 @@ export function SpecProvider({ initial, children }: { initial: Loaded; children:
   )
 
   const value = useMemo<Store>(
-    () => ({ ...data, view, setView, selected, select, go, inspector, setInspector, live, reload: () => reload(), openSpec: (id) => void reload(id), changed }),
+    () => ({ ...data, view, setView, selected, select: (id: string | null) => { setSelected(id); if (id) setInspector(true) }, go, inspector, setInspector, live, reload: () => reload(), openSpec: (id) => void reload(id), changed }),
     [data, view, setView, selected, go, inspector, live, reload, changed],
   )
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>

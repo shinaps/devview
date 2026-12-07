@@ -18,14 +18,13 @@ const MAP = [
   ["判断・未決", "なぜこの形か、何が未定か", "decisions · questions"],
 ]
 
-const NEXT = ["実装からスペックを逆生成し、設計とのズレを出す", "wrangler の設定から構成図の部品を自動抽出", "PR で変わる部分だけを強調", "スキーマを公開仕様として版管理"]
+const NEXT = ["実装からスペックを逆生成し、設計とのズレを出す", "wrangler の設定から構成図の部品を自動抽出", "PR で変わる部分だけを強調"]
 
 export function System() {
   return (
     <div className="page">
       <header className="page-head">
         <h1>仕組み</h1>
-        <p className="page-sub">Claude Code がスペックを書き、ビューアが描く。</p>
       </header>
       <div className="grid-2">
         <section>

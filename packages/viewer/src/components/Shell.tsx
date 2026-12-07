@@ -1,5 +1,5 @@
 import { Popover, PopoverContent, PopoverTrigger } from "@ui-sdk/react/popover"
-import { CircleAlert, CircleCheck, FileText, Moon, PanelRight, Radio, Search, Sun, TriangleAlert } from "lucide-react"
+import { CircleAlert, CircleCheck, ExternalLink, FileText, Moon, Search, Sun, TriangleAlert } from "lucide-react"
 import { useEffect, useState } from "react"
 import { VIEWS } from "../lib/model"
 import { useSpec } from "../lib/store"
@@ -30,11 +30,11 @@ export function Sidebar({ onSearch }: { onSearch: () => void }) {
       </div>
       <button type="button" className="search" onClick={onSearch}>
         <Search size={14} aria-hidden="true" />
-        <span>検索・移動</span>
+        <span>検索</span>
         <Kbd>{mac ? "⌘" : "Ctrl"} K</Kbd>
       </button>
 
-      <div className="side-label">スペック</div>
+      {specs.length > 1 && (
       <div className="side-list spec-list">
         {specs.map((x) => (
           <button key={x.id} type="button" className="side-item" aria-current={x.id === currentId ? "true" : undefined} onClick={() => openSpec(x.id)}>
@@ -44,8 +44,8 @@ export function Sidebar({ onSearch }: { onSearch: () => void }) {
           </button>
         ))}
       </div>
+      )}
 
-      <div className="side-label">ビュー</div>
       <nav className="side-list" aria-label="ビュー">
         {VIEWS.map((v) => {
           const M = VIEW_META[v]
@@ -90,7 +90,7 @@ function useTheme() {
 }
 
 export function Topbar() {
-  const { model, validation, live, source, inspector, setInspector, go } = useSpec()
+  const { model, validation, live, source, go } = useSpec()
   const [theme, setTheme] = useTheme()
   const f = model.spec.feature
   const errs = validation.errors.length
@@ -100,21 +100,29 @@ export function Topbar() {
   return (
     <header className="topbar">
       <div className="crumbs">
-        <span className="muted">docs/design</span>
-        <span className="sep">/</span>
-        <span className="truncate">{f.id}.json</span>
+        {f.ticket && (
+          <>
+            {f.ticket.url ? (
+              <a className="ticket" href={f.ticket.url} target="_blank" rel="noreferrer">
+                {f.ticket.id}
+                <ExternalLink size={12} aria-hidden="true" />
+              </a>
+            ) : (
+              <span className="ticket">{f.ticket.id}</span>
+            )}
+            <span className="sep">/</span>
+          </>
+        )}
+        <span className="truncate">{f.title}</span>
       </div>
       <div className="topbar-tools">
         {source === "api" && (
-          <span className="live" data-on={live || undefined}>
-            <Radio size={13} aria-hidden="true" />
-            {live ? "ライブ" : "切断"}
-          </span>
+          <span className="live" data-on={live || undefined} title={live ? "保存すると自動で更新されます" : "serve との接続が切れています"} role="status" aria-label={live ? "接続中" : "切断"} />
         )}
         <Popover>
           <PopoverTrigger render={<button type="button" className="status-btn" data-tone={tone} />}>
             <StatusIcon size={14} aria-hidden="true" />
-            {errs ? `エラー ${errs}` : warns ? `注意 ${warns}` : "検証OK"}
+            {errs || warns ? <span>{errs || warns}</span> : null}
           </PopoverTrigger>
           <PopoverContent className="popover" sideOffset={6} align="end" aria-label="検証結果">
             <div className="popover-head">検証結果</div>
@@ -135,9 +143,6 @@ export function Topbar() {
         </Popover>
         <IconButton label={theme === "dark" ? "ライトにする" : "ダークにする"} onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>
           {theme === "dark" ? <Sun size={15} /> : <Moon size={15} />}
-        </IconButton>
-        <IconButton label={inspector ? "インスペクタを閉じる" : "インスペクタを開く"} shortcut="]" onClick={() => setInspector(!inspector)} pressed={inspector}>
-          <PanelRight size={15} />
         </IconButton>
       </div>
     </header>

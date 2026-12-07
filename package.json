@@ -6,8 +6,9 @@
   "scripts": {
     "dev": "pnpm --filter @specview/viewer dev",
     "build": "pnpm --filter @specview/viewer build",
-    "check": "pnpm --filter specview exec tsx src/index.ts check ../../docs/design",
-    "serve": "pnpm --filter specview exec tsx src/index.ts serve ../../docs/design",
+    "check": "node packages/cli/bin/specview.js check",
+    "serve": "node packages/cli/bin/specview.js serve",
+    "example": "node packages/cli/bin/specview.js serve examples",
     "typecheck": "pnpm -r typecheck"
   }
 }

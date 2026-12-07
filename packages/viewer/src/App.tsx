@@ -27,7 +27,8 @@ function useWide(px: number) {
 }
 
 function Shell() {
-  const { view, setView, inspector, setInspector } = useSpec()
+  const { view, setView, inspector, selected, select } = useSpec()
+  const showSide = inspector && selected !== null
   const [palette, setPalette] = useState(false)
   const wide = useWide(1100)
   const Page = PAGES[view]
@@ -44,11 +45,11 @@ function Shell() {
       if (typing || e.metaKey || e.ctrlKey || e.altKey) return
       const v = VIEWS.find((x) => VIEW_META[x].key === e.key)
       if (v) setView(v)
-      if (e.key === "]") setInspector(!inspector)
+      if (e.key === "Escape" && !palette) select(null)
     }
     addEventListener("keydown", on)
     return () => removeEventListener("keydown", on)
-  }, [setView, inspector, setInspector])
+  }, [setView, select, palette])
 
   const main = (
     <main className="main" key={view}>
@@ -60,7 +61,7 @@ function Shell() {
       <Sidebar onSearch={() => setPalette(true)} />
       <div className="workspace">
         <Topbar />
-        {wide && inspector ? (
+        {wide && showSide ? (
           <Resizable className="split" autoSaveId="specview:split">
             <ResizablePanel id="main" className="split-main">{main}</ResizablePanel>
             <ResizableHandle className="split-handle" aria-label="インスペクタの幅を変える" />
@@ -71,7 +72,7 @@ function Shell() {
         ) : (
           <div className="stack">
             {main}
-            {inspector && (
+            {showSide && (
               <aside className="split-side bottom">
                 <Inspector />
               </aside>

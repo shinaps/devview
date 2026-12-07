@@ -59,11 +59,10 @@ export function ChangeDot({ change }: { change?: ChangeKind }) {
 }
 
 export function Change({ change, quiet }: { change?: ChangeKind; quiet?: boolean }) {
-  if (!change && quiet) return null
+  if (!change) return quiet ? null : <span className="change">既存</span>
   return (
-    <span className="change" data-change={change ?? "none"}>
-      <ChangeDot change={change} />
-      {change ? CHANGE_LABEL[change] : "既存"}
+    <span className="pill change-pill" data-change={change}>
+      {CHANGE_LABEL[change]}
     </span>
   )
 }
@@ -78,10 +77,15 @@ export function RefChip({ id, full }: { id: string; full?: boolean }) {
         {id}
       </span>
     )
-  const Icon = ref.kind === "component" ? KIND_ICON[model.spec.components.find((c) => c.id === id)!.kind] : null
+  const kind = ref.kind === "component" ? model.spec.components.find((c) => c.id === id)!.kind : undefined
+  const Icon = kind ? KIND_ICON[kind] : null
   return (
     <button type="button" className="chip" onClick={() => go(id)} title={ref.title}>
-      {Icon && <Icon size={12} strokeWidth={1.75} aria-hidden="true" />}
+      {Icon && (
+        <span className="chip-icon" data-kind={kind}>
+          <Icon size={12} strokeWidth={2} aria-hidden="true" />
+        </span>
+      )}
       <span className={ref.kind === "endpoint" ? "mono" : undefined}>{ref.label}</span>
       {full && ref.title && ref.kind !== "endpoint" && <span className="chip-title">{ref.title}</span>}
     </button>

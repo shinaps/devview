@@ -1,12 +1,14 @@
 {
- "specVersion": "0.1",
  "feature": {
   "id": "design-spec-viewer",
   "title": "設計スペックビューア 第一版",
   "summary": "Claude Codeが設計を1つのJSONに書き出し、ビューアがそこから図と表を描く。",
-  "status": "レビュー待ち",
   "updated": "2026-12-08",
-  "source": "docs/design/design-spec-viewer.json"
+  "source": ".specview/SPEC-1.json",
+  "ticket": {
+   "id": "SPEC-1",
+   "url": "https://linear.app/"
+  }
  },
  "zones": [
   {
@@ -73,20 +75,20 @@
    "id": "spec",
    "name": "設計スペック",
    "kind": "file",
-   "tech": "docs/design/*.json",
+   "tech": ".specview/*.json",
    "zone": "repo",
    "change": "new",
    "layout": {
     "col": 2,
     "row": 1
    },
-   "desc": "1機能1ファイルのJSON。全ビューの唯一の元データで、gitで差分を見られる。"
+   "desc": "チケットごとに1つ作るJSON。レビューが済んだら捨てる。gitには入れない。"
   },
   {
    "id": "review",
    "name": "レビューコメント",
    "kind": "file",
-   "tech": "*.review.json",
+   "tech": ".specview/*.review.json",
    "zone": "repo",
    "change": "new",
    "layout": {
@@ -208,7 +210,7 @@
    "want": "Claude Codeに機能の設計をスペックとして書き出させたい",
    "why": "どの機能でも同じ形で設計を確認できる",
    "acceptance": [
-    "/design-spec で docs/design/<id>.json が作られる",
+    "/design-spec で .specview/<イシューID>.json が作られる",
     "スキーマ違反と参照切れは check で検出され、Claude Codeが自分で直せる",
     "決めていないことは questions、推測は assumptions に入る"
    ],
@@ -285,7 +287,7 @@
     {
      "from": "cc",
      "to": "spec",
-     "label": "<id>.json を書く"
+     "label": "<イシューID>.json を書く"
     },
     {
      "from": "cc",
@@ -620,7 +622,7 @@
    {
     "store": "spec",
     "name": "設計スペック",
-    "file": "docs/design/<id>.json",
+    "file": ".specview/<イシューID>.json",
     "change": "new",
     "accessedBy": [
      "cc",
@@ -629,16 +631,10 @@
     ],
     "columns": [
      {
-      "name": "specVersion",
-      "type": "string",
-      "key": "",
-      "desc": "スキーマの版。今は 0.1"
-     },
-     {
       "name": "feature",
       "type": "object",
       "key": "id",
-      "desc": "id、title、summary、status、updated"
+      "desc": "id、title、summary、ticket(LinearのイシューIDとURL)"
      },
      {
       "name": "components[]",
@@ -687,7 +683,7 @@
    {
     "store": "review",
     "name": "レビューコメント",
-    "file": "docs/design/<id>.review.json",
+    "file": ".specview/<イシューID>.review.json",
     "change": "new",
     "accessedBy": [
      "cc",
@@ -723,13 +719,6 @@
       "type": "string",
       "key": "",
       "desc": "open | resolved"
-     },
-     {
-      "name": "comments[].specVersionAt",
-      "type": "string",
-      "key": "",
-      "desc": "コメント時点のスペックのハッシュ",
-      "change": "new"
      },
      {
       "name": "comments[].createdAt",
@@ -821,6 +810,15 @@
    "targets": [
     "viewer"
    ]
+  },
+  {
+   "id": "D-5",
+   "title": "スペックはチケットごとの使い捨てにする",
+   "why": "保守しないので、版管理やID維持のルールが要らない。gitを汚さない。",
+   "alt": "docs/design に置いてリポジトリで保守する",
+   "targets": [
+    "spec"
+   ]
   }
  ],
  "questions": [
@@ -828,11 +826,6 @@
    "id": "Q-2",
    "target": "F-2",
    "text": "コメントの反映は手動で頼む形でよいか。Hookで自動的にClaude Codeへ渡すか。"
-  },
-  {
-   "id": "Q-3",
-   "target": "spec",
-   "text": "1機能1ファイルでよいか。大きな機能では分割やインクルードが必要か。"
   },
   {
    "id": "Q-4",
@@ -843,6 +836,6 @@
  "assumptions": [
   "実装言語はTypeScript、配布はnpm(npx)",
   "当面のレビュアーは本人1人。認証はなく localhost のみで動かす",
-  "スペックの置き場所は docs/design/"
+  "スペックは .specview/ に置き、gitignore する"
  ]
 }

@@ -1,18 +1,8 @@
 import { ArrowLeft, ArrowLeftRight, ArrowRight, CircleHelp, Lightbulb, MessageSquare, MousePointerClick, Send, X } from "lucide-react"
 import { useState, type ReactNode } from "react"
 import { postComment } from "../lib/load"
-import { CHANGE_LABEL } from "../lib/model"
 import { useSpec } from "../lib/store"
 import { Change, IconButton, KIND_ICON, RefChip } from "./ui"
-
-function Prop({ k, children }: { k: string; children: ReactNode }) {
-  return (
-    <>
-      <dt>{k}</dt>
-      <dd>{children}</dd>
-    </>
-  )
-}
 
 function Group({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -24,7 +14,7 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
 }
 
 export function Inspector() {
-  const { model, selected, select, setInspector } = useSpec()
+  const { model, selected, select } = useSpec()
   const s = model.spec
   const ref = selected ? model.refs.get(selected) : undefined
 
@@ -51,26 +41,18 @@ export function Inspector() {
     const name = (cid: string) => s.components.find((x) => x.id === cid)?.name ?? cid
     head = (
       <>
-        <div className="insp-kind">
-          <span className="kind-icon">
-            <Icon size={14} strokeWidth={1.75} />
+        <div className="insp-title">
+          <span className="kind-icon" data-kind={c.kind}>
+            <Icon size={16} strokeWidth={1.9} />
           </span>
-          部品
+          <h2>{c.name}</h2>
         </div>
-        <h2>{c.name}</h2>
+        <div className="insp-meta">
+          <Change change={c.change} quiet />
+          <span className="mono">{c.tech}</span>
+          {c.zone && <span>{s.zones.find((z) => z.id === c.zone)?.name ?? c.zone}</span>}
+        </div>
         {c.desc && <p className="insp-desc">{c.desc}</p>}
-        <dl className="props-list">
-          <Prop k="状態">
-            <Change change={c.change} />
-          </Prop>
-          <Prop k="技術">
-            <span className="mono">{c.tech}</span>
-          </Prop>
-          {c.zone && <Prop k="境界">{s.zones.find((z) => z.id === c.zone)?.name ?? c.zone}</Prop>}
-          <Prop k="ID">
-            <span className="mono faint">{c.id}</span>
-          </Prop>
-        </dl>
       </>
     )
     body = (
@@ -100,7 +82,7 @@ export function Inspector() {
     const st = s.stories.find((x) => x.id === id)!
     head = (
       <>
-        <div className="insp-kind">ストーリー <span className="mono faint">{st.id}</span></div>
+        <div className="insp-kind mono">{st.id}</div>
         <h2>{st.want}</h2>
         <p className="insp-desc">
           {st.who}として。{st.why}
@@ -109,7 +91,7 @@ export function Inspector() {
     )
     body = (
       <>
-        <Group title={`受け入れ条件 ${st.acceptance.length}`}>
+        <Group title="受け入れ条件">
           <ul className="checks">
             {st.acceptance.map((a) => (
               <li key={a}>{a}</li>
@@ -125,12 +107,8 @@ export function Inspector() {
     const f = s.flows.find((x) => x.id === id)!
     head = (
       <>
-        <div className="insp-kind">フロー <span className="mono faint">{f.id}</span></div>
+        <div className="insp-kind mono">{f.id}</div>
         <h2>{f.title}</h2>
-        <dl className="props-list">
-          <Prop k="ステップ">{f.steps.length}</Prop>
-          <Prop k="非同期">{f.steps.filter((x) => x.type === "async").length}</Prop>
-        </dl>
       </>
     )
     body = (
@@ -145,18 +123,16 @@ export function Inspector() {
     const e = s.endpoints.find((x) => x.id === id)!
     head = (
       <>
-        <div className="insp-kind">API <span className="mono faint">{e.id}</span></div>
+        <div className="insp-kind mono">{e.id}</div>
         <h2 className="mono-title">
           <span className="method" data-method={e.method}>{e.method}</span> {e.path}
         </h2>
+        <div className="insp-meta">
+          <Change change={e.change} quiet />
+          {e.auth && <span>{e.auth}</span>}
+        </div>
         <p className="insp-desc">{e.summary}</p>
-        <dl className="props-list">
-          <Prop k="状態"><Change change={e.change} /></Prop>
-          <Prop k="実装"><RefChip id={e.component} /></Prop>
-          <Prop k="認証">{e.auth || "なし"}</Prop>
-          <Prop k="入力">{e.request.length} フィールド</Prop>
-          <Prop k="エラー">{e.errors.length ? e.errors.map((x) => x.status).join(" · ") : "なし"}</Prop>
-        </dl>
+        <div className="chips"><RefChip id={e.component} /></div>
       </>
     )
     body = <Related ids={back} kinds={["story"]} />
@@ -164,18 +140,15 @@ export function Inspector() {
     const t = [...s.data.tables, ...s.data.buckets].find((x) => x.name === id)!
     head = (
       <>
-        <div className="insp-kind">データ</div>
         <h2>{t.name}</h2>
-        <dl className="props-list">
-          <Prop k="状態"><Change change={t.change} /></Prop>
-          <Prop k="ストア"><RefChip id={t.store} /></Prop>
-          {"file" in t && t.file && <Prop k="場所"><span className="mono">{t.file}</span></Prop>}
-          {"columns" in t && <Prop k="フィールド">{t.columns.length}{t.columns.some((c) => c.change) ? `(${t.columns.filter((c) => c.change).map((c) => CHANGE_LABEL[c.change!]).length} 件に変更)` : ""}</Prop>}
-        </dl>
+        <div className="insp-meta">
+          <Change change={t.change} quiet />
+          {"file" in t && t.file && <span className="mono">{t.file}</span>}
+        </div>
       </>
     )
     body = "accessedBy" in t && t.accessedBy.length ? (
-      <Group title="読み書きする部品">
+      <Group title="使う部品">
         <div className="chips">{t.accessedBy.map((a) => <RefChip key={a} id={a} />)}</div>
       </Group>
     ) : null
@@ -183,7 +156,7 @@ export function Inspector() {
     const d = s.decisions.find((x) => x.id === id)!
     head = (
       <>
-        <div className="insp-kind"><Lightbulb size={13} /> 判断 <span className="mono faint">{d.id}</span></div>
+        <div className="insp-kind mono">{d.id}</div>
         <h2>{d.title}</h2>
         <p className="insp-desc">{d.why}</p>
       </>
@@ -198,7 +171,7 @@ export function Inspector() {
     const q = s.questions.find((x) => x.id === id)!
     head = (
       <>
-        <div className="insp-kind tone-warn"><CircleHelp size={13} /> 未決事項 <span className="mono faint">{q.id}</span></div>
+        <div className="insp-kind mono tone-warn">{q.id}</div>
         <h2>{q.text}</h2>
       </>
     )
@@ -208,7 +181,7 @@ export function Inspector() {
   return (
     <div className="insp" key={id}>
       <div className="insp-close">
-        <IconButton label="閉じる" onClick={() => setInspector(false)}>
+        <IconButton label="閉じる" shortcut="Esc" onClick={() => select(null)}>
           <X size={14} />
         </IconButton>
       </div>

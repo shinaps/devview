@@ -1,5 +1,5 @@
 import { createServer, type ServerResponse } from "node:http"
-import { existsSync, readFileSync, readdirSync, statSync, watch, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, watch, writeFileSync } from "node:fs"
 import { basename, dirname, extname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { collectIds, Comment, ReviewFile, validate, type Validation } from "@specview/schema"
@@ -60,6 +60,7 @@ const MIME: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js
 
 function serve(target: string, port: number) {
   const dir = resolve(target)
+  mkdirSync(dir, { recursive: true })
   const clients = new Set<ServerResponse>()
   const byId = () => new Map(specFiles(dir).map((f) => [load(f), f] as const).map(([v, f]) => [v.spec?.feature.id ?? basename(f, ".json"), { v, f }]))
   const json = (res: ServerResponse, status: number, body: unknown) => {
@@ -163,16 +164,16 @@ const flag = (name: string) => {
 }
 const help = `specview <command>
 
-  check [dir|file...]      スペックを検証する(既定: docs/design)
-  serve [dir] [--port n]   ビューアをローカルで開く(既定: 4173)
+  check [dir|file...]      スペックを検証する(既定: .specview)
+  serve [dir] [--port n]   ビューアをローカルで開く(既定: .specview, 4173)
   publish <file> [-o out]  スペック埋め込みの単一 HTML を書き出す`
 
 switch (cmd) {
   case "check":
-    process.exit(check(args.length ? args : ["docs/design"]))
+    process.exit(check(args.length ? args : [".specview"]))
   case "serve": {
     const port = Number(flag("--port") ?? 4173)
-    serve(args[0] ?? "docs/design", port)
+    serve(args[0] ?? ".specview", port)
     break
   }
   case "publish": {

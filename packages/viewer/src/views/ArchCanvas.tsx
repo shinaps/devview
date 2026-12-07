@@ -21,7 +21,8 @@ import ELK, { type ElkExtendedEdge, type ElkNode } from "elkjs/lib/elk.bundled.j
 import { Maximize, Minus, Plus } from "lucide-react"
 import { memo, useEffect, useMemo, useState } from "react"
 import { useSpec } from "../lib/store"
-import { ChangeDot, KIND_ICON } from "../components/ui"
+import { CHANGE_LABEL } from "../lib/model"
+import { KIND_ICON } from "../components/ui"
 
 const elk = new ELK()
 const NW = 172
@@ -35,19 +36,28 @@ type EdgeData = { points: Pt[]; label: string; labelPos?: Pt; async?: boolean; s
 /** 文字幅のざっくりした見積もり(11px)。 */
 const textWidth = (s: string) => [...s].reduce((w, ch) => w + (ch.charCodeAt(0) > 255 ? 11 : 6.4), 0) + 10
 
-/** ラベルはELKに場所を取らせず(層が広がるため)、ルートの一番長い区間の中央に置く */
-function labelAt(points: Pt[], text: string): Pt | undefined {
-  let best = -1
-  let at: Pt | undefined
-  for (let i = 1; i < points.length; i++) {
-    const [a, b] = [points[i - 1], points[i]]
-    const len = Math.hypot(b.x - a.x, b.y - a.y)
-    if (len > best) {
-      best = len
-      at = { x: (a.x + b.x) / 2 - textWidth(text) / 2, y: (a.y + b.y) / 2 - 9 }
+type Box = { x: number; y: number; w: number; h: number }
+const hit = (a: Box, b: Box) => a.x < b.x + b.w + 4 && b.x < a.x + a.w + 4 && a.y < b.y + b.h + 2 && b.y < a.y + a.h + 2
+
+/** ラベルはELKに場所を取らせず(層が広がるため)、長い区間から順に、他のラベルと重ならない位置に置く */
+function labelAt(points: Pt[], text: string, taken: Box[]): Pt | undefined {
+  const w = textWidth(text)
+  const h = 18
+  const segs = points.slice(1).map((b, i) => [points[i], b] as const)
+    .sort(([a1, b1], [a2, b2]) => Math.hypot(b2.x - a2.x, b2.y - a2.y) - Math.hypot(b1.x - a1.x, b1.y - a1.y))
+  let first: Box | undefined
+  for (const [a, b] of segs) {
+    for (const t of [0.5, 0.3, 0.7, 0.15, 0.85]) {
+      const box = { x: a.x + (b.x - a.x) * t - w / 2, y: a.y + (b.y - a.y) * t - h / 2, w, h }
+      first ??= box
+      if (!taken.some((o) => hit(o, box))) {
+        taken.push(box)
+        return { x: box.x, y: box.y }
+      }
     }
   }
-  return at
+  if (first) taken.push(first)
+  return first && { x: first.x, y: first.y }
 }
 
 async function layout(spec: Spec) {
@@ -99,13 +109,13 @@ const CompNode = memo(({ data }: NodeProps<Node<CompData>>) => {
   return (
     <div className="arch-node" data-state={data.state} data-change={data.change ?? "none"} data-flash={data.flash || undefined} data-ref={data.id}>
       <Handle type="target" position={Position.Left} className="arch-handle" isConnectable={false} />
-      <span className="kind-icon">
-        <Icon size={15} strokeWidth={1.75} />
+      {data.change && <span className="pill" data-change={data.change}>{CHANGE_LABEL[data.change]}</span>}
+      <span className="kind-icon" data-kind={data.kind}>
+        <Icon size={15} strokeWidth={1.9} />
       </span>
       <span className="arch-text">
         <span className="arch-name">
-          {data.name}
-          <ChangeDot change={data.change} />
+          <span className="truncate">{data.name}</span>
         </span>
         <span className="arch-tech">{data.tech}</span>
       </span>
@@ -194,7 +204,7 @@ function Canvas() {
   }, [spec])
 
   useEffect(() => {
-    if (laid) requestAnimationFrame(() => rf.fitView({ padding: 0.06, minZoom: 0.55, maxZoom: 1.1 }))
+    if (laid) requestAnimationFrame(() => rf.fitView({ padding: 0.08, minZoom: 0.45, maxZoom: 1.05 }))
   }, [laid, rf])
 
   const { nodes, edges } = useMemo(() => {
@@ -215,6 +225,11 @@ function Canvas() {
       const state = !selComp ? "idle" : c.id === selComp ? "sel" : related.has(c.id) ? "rel" : "dim"
       return { id: c.id, type: "comp", parentId, position: { x: n.x!, y: n.y! }, data: { id: c.id, name: c.name, tech: c.tech, kind: c.kind, change: c.change, state, flash: changed.has(c.id) }, draggable: false, width: NW, height: NH }
     }
+    const taken: Box[] = []
+    for (const n of laid.out.children ?? []) {
+      if (!n.id.startsWith("zone:")) taken.push({ x: n.x!, y: n.y!, w: NW, h: NH })
+      for (const ch of n.children ?? []) taken.push({ x: n.x! + ch.x!, y: n.y! + ch.y!, w: NW, h: NH })
+    }
     const edges: Edge<EdgeData>[] = laid.edges.map((e) => {
       const k = spec.connections[Number(e.id.slice(1))]
       const sec = e.sections?.[0]
@@ -230,7 +245,7 @@ function Canvas() {
         markerEnd: marker,
         markerStart: k.both ? marker : undefined,
         zIndex: state === "on" ? 2 : 0,
-        data: { points, label: k.label, labelPos: k.label ? labelAt(points, k.label) : undefined, async: k.async, state },
+        data: { points, label: k.label, labelPos: k.label ? labelAt(points, k.label, taken) : undefined, async: k.async, state },
       }
     })
     return { nodes, edges }
@@ -253,18 +268,11 @@ function Canvas() {
         maxZoom={1.8}
         proOptions={{ hideAttribution: true }}
         fitView
-        fitViewOptions={{ padding: 0.06, minZoom: 0.55, maxZoom: 1.1 }}
+        fitViewOptions={{ padding: 0.08, minZoom: 0.45, maxZoom: 1.05 }}
       >
         <Background gap={18} size={1} color="var(--grid)" />
       </ReactFlow>
       <div className="canvas-foot">
-        <div className="legend">
-          <span><ChangeDot change="new" />新規</span>
-          <span><ChangeDot change="modified" />変更</span>
-          <span><ChangeDot />既存</span>
-          <span><i className="legend-line" />同期</span>
-          <span><i className="legend-line" data-async />非同期</span>
-        </div>
         <Controls />
       </div>
     </div>

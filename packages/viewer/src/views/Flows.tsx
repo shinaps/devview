@@ -32,7 +32,7 @@ function Sequence({ flow }: { flow: Flow }) {
         const Icon = c ? KIND_ICON[c.kind] : null
         const x = X(p)
         return (
-          <g key={p} className="seq-head" onClick={() => select(p)}>
+          <g key={p} className="seq-head" data-kind={c?.kind} onClick={() => select(p)}>
             <rect x={x - 66} y={10} width={132} height={34} rx={8} />
             {Icon && <Icon x={x - 56} y={19} width={15} height={15} strokeWidth={1.75} className="seq-icon" />}
             <text x={x - 36} y={32}>{c?.name ?? p}</text>
@@ -75,11 +75,6 @@ export function Flows() {
     <div className="page">
       <header className="page-head">
         <h1>フロー</h1>
-        <p className="page-sub">
-          <span className="legend-inline"><i className="legend-line" />呼び出し</span>
-          <span className="legend-inline"><i className="legend-line" data-return />戻り</span>
-          <span className="legend-inline"><i className="legend-line" data-async />非同期</span>
-        </p>
       </header>
       {s.flows.map((f) => {
         const notes = f.steps.map((st, i) => (st.note ? { i: i + 1, note: st.note } : null)).filter(Boolean) as { i: number; note: string }[]
@@ -90,9 +85,6 @@ export function Flows() {
               <Workflow size={14} strokeWidth={1.75} aria-hidden="true" />
               <span className="row-id">{f.id}</span>
               <span className="card-title">{f.title}</span>
-              <span className="card-meta">
-                {f.steps.length} ステップ · {f.participants.length} 部品
-              </span>
             </button>
             <div className="scroll-x seq-wrap">
               <Sequence flow={f} />

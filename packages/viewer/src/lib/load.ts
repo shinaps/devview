@@ -1,5 +1,5 @@
 import { validate, type Comment } from "@specview/schema"
-import sample from "../../../../docs/design/design-spec-viewer.json"
+import sample from "../../../../examples/design-spec-viewer.json"
 import { buildModel, type Loaded } from "./model"
 
 function embedded(): unknown | null {
