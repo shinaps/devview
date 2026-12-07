@@ -1,30 +1,55 @@
 import type { Field } from "@specview/schema"
 import { Listbox, ListboxItem } from "@ui-sdk/react/listbox"
 import { ArrowDownToLine, ArrowUpFromLine, OctagonAlert } from "lucide-react"
-import { Change, RefChip } from "../components/ui"
+import type { ReactNode } from "react"
+import {
+  Card,
+  CardFoot,
+  CardHead,
+  CardTitle,
+  Change,
+  chipsClass,
+  cn,
+  emptyClass,
+  FieldName,
+  FieldTable,
+  FieldType,
+  listClass,
+  Method,
+  Page,
+  RefChip,
+  rowClass,
+  RowId,
+  RowSide,
+  Tag,
+} from "../components/ui"
 import { useSpec } from "../lib/store"
 
+function SubHead({ children }: { children: ReactNode }) {
+  return <h3 className="flex items-center gap-1.5 px-4.5 pt-4 pb-1.5 text-xs font-medium text-faint">{children}</h3>
+}
+
 function Fields({ fields, optional }: { fields: Field[]; optional: string }) {
-  if (!fields.length) return <div className="row-empty">なし</div>
+  if (!fields.length) return <div className={emptyClass}>なし</div>
   return (
-    <table className="fields">
-      <tbody>
-        {fields.map((f) => (
-          <tr key={f.name} data-change={f.change}>
-            <td>
-              <code className="field-name">{f.name}</code>
-              {f.in && f.in !== "body" && <span className="tag">{f.in}</span>}
-              {!f.required && <span className="faint small"> {optional}</span>}
+    <FieldTable>
+      {fields.map((f) => (
+        <tr key={f.name} data-change={f.change}>
+          <td>
+            <span className="inline-flex items-center gap-1.5">
+              <FieldName>{f.name}</FieldName>
+              {f.in && f.in !== "body" && <Tag className="ml-0.5">{f.in}</Tag>}
+              {!f.required && <span className="text-xs text-faint">{optional}</span>}
               {f.change && <Change change={f.change} />}
-            </td>
-            <td>
-              <code className="field-type">{f.type}</code>
-            </td>
-            <td className="muted">{f.desc}</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
+            </span>
+          </td>
+          <td>
+            <FieldType>{f.type}</FieldType>
+          </td>
+          <td className="text-muted">{f.desc}</td>
+        </tr>
+      ))}
+    </FieldTable>
   )
 }
 
@@ -34,72 +59,86 @@ export function Api() {
   const current = eps.find((e) => e.id === selected) ?? eps.find((e) => e.request.length > 1) ?? eps[0]
   if (!current)
     return (
-      <div className="page">
-        <header className="page-head"><h1>API</h1></header>
-        <div className="row-empty">この機能で新しく増えるエンドポイントはありません</div>
-      </div>
+      <Page title="API">
+        <div className={emptyClass}>この機能で新しく増えるエンドポイントはありません</div>
+      </Page>
     )
   return (
-    <div className="page">
-      <header className="page-head">
-        <h1>API</h1>
-      </header>
-      <Listbox aria-label="エンドポイント" className="list" value={current.id} onValueChange={(v) => v && select(String(v))}>
+    <Page title="API">
+      <Listbox aria-label="エンドポイント" className={listClass} value={current.id} onValueChange={(v) => v && select(String(v))}>
         {eps.map((e) => (
-          <ListboxItem key={e.id} value={e.id} className="row ep-row" data-ref={e.id}>
-            <span className="row-id">{e.id}</span>
-            <span className="ep-path">
-              <span className="method" data-method={e.method}>{e.method}</span>
-              <code>{e.path}</code>
+          <ListboxItem
+            key={e.id}
+            value={e.id}
+            className={cn(rowClass({ interactive: true }), "grid-cols-[44px_minmax(0,1.1fr)_minmax(0,1.2fr)_auto] max-md:grid-cols-[36px_minmax(0,1fr)_auto]")}
+            data-ref={e.id}
+          >
+            <RowId>{e.id}</RowId>
+            <span className="flex min-w-0 items-center gap-2.5">
+              <Method method={e.method} />
+              <code className="truncate">{e.path}</code>
             </span>
-            <span className="row-main muted truncate ep-sum">{e.summary}</span>
-            <span className="row-side">
+            <span className="truncate text-muted max-md:hidden">{e.summary}</span>
+            <RowSide className="max-md:col-start-auto">
               <Change change={e.change} />
-            </span>
+            </RowSide>
           </ListboxItem>
         ))}
       </Listbox>
 
-      <article className="card ep-detail">
-        <div className="card-head" data-static>
-          <span className="method" data-method={current.method}>{current.method}</span>
-          <code className="card-title mono">{current.path}</code>
+      <Card className="mt-4">
+        <CardHead>
+          <Method method={current.method} />
+          <CardTitle mono>{current.path}</CardTitle>
           <Change change={current.change} />
-          <span className="card-meta">{current.auth}</span>
-        </div>
-        <div className="ep-cols">
+          <span className="ml-auto text-xs whitespace-nowrap text-faint">{current.auth}</span>
+        </CardHead>
+        <div className="grid grid-cols-2 max-md:grid-cols-1">
           <section>
-            <h3 className="sub-head"><ArrowDownToLine size={13} />リクエスト</h3>
+            <SubHead>
+              <ArrowDownToLine size={13} />
+              リクエスト
+            </SubHead>
             <Fields fields={current.request} optional="任意" />
           </section>
-          <section>
-            <h3 className="sub-head"><ArrowUpFromLine size={13} />レスポンス <code className="status">{current.response.status}</code></h3>
+          <section className="border-l border-line max-md:border-t max-md:border-l-0">
+            <SubHead>
+              <ArrowUpFromLine size={13} />
+              レスポンス <code className="text-ink">{current.response.status}</code>
+            </SubHead>
             <Fields fields={current.response.fields} optional="省略あり" />
           </section>
         </div>
         {current.errors.length > 0 && (
-          <section className="ep-errors">
-            <h3 className="sub-head"><OctagonAlert size={13} />エラー</h3>
-            <table className="fields">
-              <tbody>
-                {current.errors.map((x) => (
-                  <tr key={x.code}>
-                    <td className="mono status-cell">{x.status}</td>
-                    <td><code className="field-name">{x.code}</code></td>
-                    <td className="muted">{x.desc}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <section className="border-t border-line">
+            <SubHead>
+              <OctagonAlert size={13} />
+              エラー
+            </SubHead>
+            <FieldTable>
+              {current.errors.map((x) => (
+                <tr key={x.code}>
+                  <td className="w-14 font-mono text-[0.89em] font-medium text-mod">{x.status}</td>
+                  <td>
+                    <FieldName>{x.code}</FieldName>
+                  </td>
+                  <td className="text-muted">{x.desc}</td>
+                </tr>
+              ))}
+            </FieldTable>
           </section>
         )}
-        <div className="card-foot">
-          <div className="chips">
+        <CardFoot>
+          <div className={chipsClass}>
             <RefChip id={current.component} />
-            {model.spec.stories.filter((s) => s.refs.includes(current.id)).map((s) => <RefChip key={s.id} id={s.id} full />)}
+            {model.spec.stories
+              .filter((s) => s.refs.includes(current.id))
+              .map((s) => (
+                <RefChip key={s.id} id={s.id} full />
+              ))}
           </div>
-        </div>
-      </article>
-    </div>
+        </CardFoot>
+      </Card>
+    </Page>
   )
 }

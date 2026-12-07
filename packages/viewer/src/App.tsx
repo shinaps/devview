@@ -51,29 +51,35 @@ function Shell() {
     return () => removeEventListener("keydown", on)
   }, [setView, select, palette])
 
+  const split = wide && showSide
   const main = (
-    <main className="main" key={view}>
+    <main className={split ? "h-full overflow-auto" : "overflow-auto"} key={view}>
       <Page />
     </main>
   )
   return (
-    <div className="app">
+    <div className="grid h-full grid-cols-[236px_minmax(0,1fr)] max-md:h-auto max-md:grid-cols-[minmax(0,1fr)]">
       <Sidebar onSearch={() => setPalette(true)} />
-      <div className="workspace">
+      <div className="flex h-full flex-col overflow-hidden max-md:h-auto max-md:overflow-visible">
         <Topbar />
-        {wide && showSide ? (
-          <Resizable className="split" autoSaveId="specview:split">
-            <ResizablePanel id="main" className="split-main">{main}</ResizablePanel>
-            <ResizableHandle className="split-handle" aria-label="インスペクタの幅を変える" />
-            <ResizablePanel id="inspector" defaultSize="300px" minSize="260px" maxSize="520px" className="split-side">
+        {split ? (
+          <Resizable className="flex min-h-0 flex-1" autoSaveId="specview:split">
+            <ResizablePanel id="main" className="h-full overflow-auto">
+              {main}
+            </ResizablePanel>
+            <ResizableHandle
+              className="relative w-px flex-none cursor-col-resize bg-line after:absolute after:inset-y-0 after:-inset-x-1 after:content-[''] hover:bg-accent data-dragging:bg-accent"
+              aria-label="インスペクタの幅を変える"
+            />
+            <ResizablePanel id="inspector" defaultSize="300px" minSize="260px" maxSize="520px" className="h-full overflow-auto bg-side">
               <Inspector />
             </ResizablePanel>
           </Resizable>
         ) : (
-          <div className="stack">
+          <div className="flex-1 overflow-auto">
             {main}
             {showSide && (
-              <aside className="split-side bottom">
+              <aside className="border-t border-line bg-side">
                 <Inspector />
               </aside>
             )}

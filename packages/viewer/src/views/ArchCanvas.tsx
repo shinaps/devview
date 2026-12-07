@@ -1,28 +1,13 @@
 import type { Spec } from "@specview/schema"
 import { Toolbar, ToolbarButton } from "@ui-sdk/react/toolbar"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@ui-sdk/react/tooltip"
-import {
-  Background,
-  BaseEdge,
-  EdgeLabelRenderer,
-  Handle,
-  MarkerType,
-  Position,
-  ReactFlow,
-  ReactFlowProvider,
-  useReactFlow,
-  type Edge,
-  type EdgeProps,
-  type Node,
-  type NodeProps,
-} from "@xyflow/react"
+import { Background, BaseEdge, EdgeLabelRenderer, Handle, MarkerType, Position, ReactFlow, ReactFlowProvider, useReactFlow, type Edge, type EdgeProps, type Node, type NodeProps } from "@xyflow/react"
 import "@xyflow/react/dist/style.css"
 import ELK, { type ElkExtendedEdge, type ElkNode } from "elkjs/lib/elk.bundled.js"
 import { Maximize, Minus, Plus } from "lucide-react"
 import { memo, useEffect, useMemo, useState } from "react"
 import { useSpec } from "../lib/store"
-import { CHANGE_LABEL } from "../lib/model"
-import { KIND_ICON } from "../components/ui"
+import { cn, iconButtonClass, KindIcon, Pill, tooltipClass } from "../components/ui"
 
 const elk = new ELK()
 const NW = 172
@@ -42,8 +27,13 @@ function straighten(input: Pt[]): Pt[] {
   for (let k = 1; k < pts.length - 2; k++) {
     const [a, b] = [pts[k], pts[k + 1]]
     if (Math.hypot(b.x - a.x, b.y - a.y) >= 10) continue
-    if (a.x === b.x) { pts[k - 1].y = b.y; a.y = b.y }
-    else if (a.y === b.y && k > 1) { pts[k - 1].x = b.x; a.x = b.x }
+    if (a.x === b.x) {
+      pts[k - 1].y = b.y
+      a.y = b.y
+    } else if (a.y === b.y && k > 1) {
+      pts[k - 1].x = b.x
+      a.x = b.x
+    }
   }
   const out: Pt[] = []
   for (const p of pts) {
@@ -66,7 +56,10 @@ const hit = (a: Box, b: Box) => a.x < b.x + b.w + 4 && b.x < a.x + a.w + 4 && a.
 function labelAt(points: Pt[], text: string, taken: Box[]): Pt | undefined {
   const w = textWidth(text)
   const h = 18
-  const segs = points.slice(1).map((b, i) => [points[i], b] as const).reverse()
+  const segs = points
+    .slice(1)
+    .map((b, i) => [points[i], b] as const)
+    .reverse()
   const fits = ([a, b]: readonly [Pt, Pt]) => (a.y === b.y ? Math.abs(b.x - a.x) >= w + 16 : Math.abs(b.y - a.y) >= h + 16)
   let first: Box | undefined
   for (const [a, b] of [...segs.filter(fits), ...segs.filter((x) => !fits(x))]) {
@@ -129,29 +122,53 @@ async function layout(spec: Spec) {
   return { out, edges }
 }
 
+const NODE_CHANGE = {
+  new: "border-[color-mix(in_srgb,var(--color-new)_45%,var(--color-line-2))]",
+  modified: "border-[color-mix(in_srgb,var(--color-mod)_50%,var(--color-line-2))]",
+  removed: undefined,
+}
+/** 線は React Flow のハンドルを使わず ELK の座標で引くので、ハンドルは見えない点にする */
+const handleClass = "pointer-events-none size-px! min-w-0! border-0! opacity-0"
+
+/** React Flow の既定の線スタイルより優先させるため、インラインで渡す */
+function edgeStyle(data: EdgeData) {
+  return {
+    stroke: data.state === "on" ? "var(--color-accent)" : "var(--color-edge)",
+    strokeWidth: data.state === "on" ? 1.6 : 1.4,
+    strokeDasharray: data.async ? "4 4" : undefined,
+    opacity: data.state === "dim" ? 0.35 : 1,
+    transition: "stroke 120ms, opacity 160ms",
+  }
+}
+
 const CompNode = memo(({ data }: NodeProps<Node<CompData>>) => {
-  const Icon = KIND_ICON[data.kind]
+  const sel = data.state === "sel"
   return (
-    <div className="arch-node" data-state={data.state} data-change={data.change ?? "none"} data-flash={data.flash || undefined} data-ref={data.id}>
-      <Handle type="target" position={Position.Left} className="arch-handle" isConnectable={false} />
-      {data.change && <span className="pill" data-change={data.change}>{CHANGE_LABEL[data.change]}</span>}
-      <span className="kind-icon" data-kind={data.kind}>
-        <Icon size={15} strokeWidth={1.9} />
+    <div
+      className={cn(
+        "relative flex h-14 w-43 cursor-pointer items-center gap-2.5 rounded-2xl border border-line-2 bg-raised px-3 shadow-xs transition-[border-color,box-shadow,opacity] duration-[120ms,120ms,160ms] hover:border-faint",
+        data.change && NODE_CHANGE[data.change],
+        sel && "border-accent shadow-[0_0_0_3px_var(--color-accent-ring)] hover:border-accent",
+        data.state === "dim" && "opacity-45",
+        data.flash && "animate-flash",
+      )}
+      data-ref={data.id}
+    >
+      <Handle type="target" position={Position.Left} className={handleClass} isConnectable={false} />
+      {data.change && <Pill change={data.change} className="absolute -top-2.25 right-2.5 h-4.25 shadow-[0_0_0_2px_var(--color-panel)]" />}
+      <KindIcon kind={data.kind} className={sel ? "border-kind/40 bg-kind/16" : undefined} />
+      <span className="flex min-w-0 flex-col">
+        <span className="truncate text-md leading-[1.3] font-medium">{data.name}</span>
+        <span className="truncate font-mono text-2xs leading-[1.4] text-muted">{data.tech}</span>
       </span>
-      <span className="arch-text">
-        <span className="arch-name">
-          <span className="truncate">{data.name}</span>
-        </span>
-        <span className="arch-tech">{data.tech}</span>
-      </span>
-      <Handle type="source" position={Position.Right} className="arch-handle" isConnectable={false} />
+      <Handle type="source" position={Position.Right} className={handleClass} isConnectable={false} />
     </div>
   )
 })
 
 const ZoneNode = memo(({ data }: NodeProps<Node<ZoneData>>) => (
-  <div className="arch-zone">
-    <span>{data.name}</span>
+  <div className="size-full rounded-4xl border border-dashed border-line-2 bg-soft">
+    <span className="absolute top-2.5 left-3.5 text-xs font-semibold text-muted">{data.name}</span>
   </div>
 ))
 
@@ -176,10 +193,17 @@ function ElkEdge({ data, markerEnd, markerStart }: EdgeProps<Edge<EdgeData>>) {
   if (!data) return null
   return (
     <>
-      <BaseEdge path={roundedPath(data.points)} markerEnd={markerEnd} markerStart={markerStart} className="arch-edge" data-state={data.state} data-async={data.async || undefined} />
+      <BaseEdge path={roundedPath(data.points)} markerEnd={markerEnd} markerStart={markerStart} style={edgeStyle(data)} />
       {data.label && data.labelPos && (
         <EdgeLabelRenderer>
-          <div className="arch-edge-label nodrag nopan" data-state={data.state} style={{ transform: `translate(${data.labelPos.x}px, ${data.labelPos.y}px)` }}>
+          <div
+            className={cn(
+              "nodrag nopan pointer-events-none absolute rounded-sm border border-line bg-panel px-1.5 py-px text-2xs leading-4 font-medium whitespace-nowrap text-muted",
+              data.state === "on" && "bg-accent-soft text-accent",
+              data.state === "dim" && "opacity-45",
+            )}
+            style={{ transform: `translate(${data.labelPos.x}px, ${data.labelPos.y}px)` }}
+          >
             {data.label}
           </div>
         </EdgeLabelRenderer>
@@ -199,13 +223,13 @@ function Controls() {
     { label: "全体を表示", icon: Maximize, run: () => rf.fitView({ duration: 200, padding: 0.06 }) },
   ]
   return (
-    <Toolbar className="canvas-toolbar" aria-label="キャンバス操作">
+    <Toolbar className="flex gap-0.5 rounded-xl border border-line bg-raised p-0.75 shadow-xs" aria-label="キャンバス操作">
       {items.map((it) => (
         <Tooltip key={it.label}>
-          <TooltipTrigger render={<ToolbarButton className="icon-btn" onClick={it.run} />}>
+          <TooltipTrigger render={<ToolbarButton className={iconButtonClass} onClick={it.run} />}>
             <it.icon size={14} />
           </TooltipTrigger>
-          <TooltipContent className="tooltip" side="top">
+          <TooltipContent className={tooltipClass} side="top">
             {it.label}
           </TooltipContent>
         </Tooltip>
@@ -248,7 +272,16 @@ function Canvas() {
     function compNode(n: ElkNode, parentId?: string): Node<CompData> {
       const c = spec.components.find((x) => x.id === n.id)!
       const state = !selComp ? "idle" : c.id === selComp ? "sel" : related.has(c.id) ? "rel" : "dim"
-      return { id: c.id, type: "comp", parentId, position: { x: n.x!, y: n.y! }, data: { id: c.id, name: c.name, tech: c.tech, kind: c.kind, change: c.change, state, flash: changed.has(c.id) }, draggable: false, width: NW, height: NH }
+      return {
+        id: c.id,
+        type: "comp",
+        parentId,
+        position: { x: n.x!, y: n.y! },
+        data: { id: c.id, name: c.name, tech: c.tech, kind: c.kind, change: c.change, state, flash: changed.has(c.id) },
+        draggable: false,
+        width: NW,
+        height: NH,
+      }
     }
     const taken: Box[] = []
     for (const n of laid.out.children ?? []) {
@@ -260,7 +293,7 @@ function Canvas() {
       const sec = e.sections?.[0]
       const points = sec ? straighten([sec.startPoint, ...(sec.bendPoints ?? []), sec.endPoint]) : []
       const state = !selComp ? "idle" : k.from === selComp || k.to === selComp ? "on" : "dim"
-      const color = state === "on" ? "var(--accent)" : "var(--edge)"
+      const color = state === "on" ? "var(--color-accent)" : "var(--color-edge)"
       const marker = { type: MarkerType.ArrowClosed, color, width: 14, height: 14 }
       return {
         id: e.id,
@@ -277,8 +310,8 @@ function Canvas() {
   }, [laid, spec, selected, changed])
 
   return (
-    <div className="canvas">
-      {!laid && <div className="canvas-loading">配置を計算中…</div>}
+    <div className="relative h-[clamp(420px,58vh,640px)] overflow-hidden rounded-3xl border border-line bg-panel shadow-xs max-md:h-95">
+      {!laid && <div className="absolute inset-0 grid place-items-center text-md text-faint">配置を計算中…</div>}
       <ReactFlow
         nodes={nodes}
         edges={edges}
@@ -294,10 +327,11 @@ function Canvas() {
         proOptions={{ hideAttribution: true }}
         fitView
         fitViewOptions={{ padding: 0.08, minZoom: 0.45, maxZoom: 1.05 }}
+        className="[--xy-background-color:transparent]"
       >
-        <Background gap={18} size={1} color="var(--grid)" />
+        <Background gap={18} size={1} color="var(--color-grid)" />
       </ReactFlow>
-      <div className="canvas-foot">
+      <div className="absolute top-0 right-0 p-2.5">
         <Controls />
       </div>
     </div>

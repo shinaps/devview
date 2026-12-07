@@ -1,5 +1,5 @@
 import { Map as MapIcon, Rocket, SquareTerminal } from "lucide-react"
-import { CopyButton, SectionHead } from "../components/ui"
+import { CopyButton, FieldTable, FieldType, List, Page, Row, RowId, RowSide, SectionHead } from "../components/ui"
 
 const STEPS = [
   { cmd: "/design-spec 〇〇機能", desc: "Claude Code がスペックを書く" },
@@ -22,52 +22,49 @@ const NEXT = ["実装からスペックを逆生成し、設計とのズレを�
 
 export function System() {
   return (
-    <div className="page">
-      <header className="page-head">
-        <h1>仕組み</h1>
-      </header>
-      <div className="grid-2">
+    <Page title="仕組み">
+      <div className="grid grid-cols-2 gap-x-5 max-lg:grid-cols-1">
         <section>
           <SectionHead icon={SquareTerminal} title="使い方" />
-          <div className="list">
+          <List>
             {STEPS.map((s, i) => (
-              <div key={s.cmd} className="row" data-static>
-                <span className="row-id">{i + 1}</span>
-                <span className="row-main">
-                  <code className="cmd">{s.cmd}</code>
-                  <span className="muted small block">{s.desc}</span>
+              <Row key={s.cmd}>
+                <RowId>{i + 1}</RowId>
+                <span>
+                  <code className="font-medium">{s.cmd}</code>
+                  <span className="block text-xs text-muted">{s.desc}</span>
                 </span>
-                <span className="row-side">{!s.cmd.startsWith("レ") && <CopyButton text={s.cmd} />}</span>
-              </div>
+                <RowSide>{!s.cmd.startsWith("レ") && <CopyButton text={s.cmd} />}</RowSide>
+              </Row>
             ))}
-          </div>
+          </List>
         </section>
         <section>
           <SectionHead icon={MapIcon} title="ビューと元データ" />
-          <div className="list">
-            <table className="fields">
-              <tbody>
-                {MAP.map(([v, q, src]) => (
-                  <tr key={v}>
-                    <td>{v}</td>
-                    <td className="muted">{q}</td>
-                    <td><code className="field-type">{src}</code></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <List>
+            <FieldTable>
+              {MAP.map(([v, q, src]) => (
+                <tr key={v}>
+                  <td>{v}</td>
+                  <td className="text-muted">{q}</td>
+                  <td>
+                    <FieldType>{src}</FieldType>
+                  </td>
+                </tr>
+              ))}
+            </FieldTable>
+          </List>
           <SectionHead icon={Rocket} title="次に広げること" />
-          <div className="list">
+          <List>
             {NEXT.map((n, i) => (
-              <div key={n} className="row" data-static>
-                <span className="row-id">N-{i + 1}</span>
-                <span className="row-main">{n}</span>
-              </div>
+              <Row key={n}>
+                <RowId>N-{i + 1}</RowId>
+                <span>{n}</span>
+              </Row>
             ))}
-          </div>
+          </List>
         </section>
       </div>
-    </div>
+    </Page>
   )
 }

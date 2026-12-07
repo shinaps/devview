@@ -2,12 +2,21 @@ import { ArrowLeft, ArrowLeftRight, ArrowRight, CircleHelp, Lightbulb, MessageSq
 import { useState, type ReactNode } from "react"
 import { postComment } from "../lib/load"
 import { useSpec } from "../lib/store"
-import { Change, IconButton, KIND_ICON, RefChip } from "./ui"
+import { Change, Checks, chipsClass, cn, IconButton, KindIcon, Method, RefChip } from "./ui"
+
+const groupClass = "mt-5 border-t border-line pt-4"
+const groupHeadClass = "mb-2.5 flex items-center gap-1.5 text-xs font-medium text-faint"
+const h2Class = "text-2xl leading-[1.35] font-semibold tracking-[-0.01em]"
+const idLineClass = "mb-2 font-mono text-xs text-faint"
+const descClass = "mt-3 text-base leading-[1.6] text-muted"
+const metaClass = "mt-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm text-muted"
+const connClass = "-mx-1.5 box-border flex h-7 w-[calc(100%+12px)] cursor-pointer items-center gap-2 rounded-md px-1.5 text-left text-md hover:bg-hover [&>svg]:flex-none [&>svg]:text-faint"
+const connLabelClass = "ml-auto pl-2 text-xs whitespace-nowrap text-faint"
 
 function Group({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section className="insp-group">
-      <h3>{title}</h3>
+    <section className={groupClass}>
+      <h3 className={groupHeadClass}>{title}</h3>
       {children}
     </section>
   )
@@ -20,9 +29,9 @@ export function Inspector() {
 
   if (!ref)
     return (
-      <div className="insp-empty">
+      <div className="grid h-full min-h-50 place-content-center justify-items-center gap-2 p-6 text-center text-md text-faint">
         <MousePointerClick size={20} strokeWidth={1.5} aria-hidden="true" />
-        <p>要素を選ぶと、ここに詳細と関連が出ます。</p>
+        <p className="max-w-[22em]">要素を選ぶと、ここに詳細と関連が出ます。</p>
       </div>
     )
 
@@ -35,24 +44,21 @@ export function Inspector() {
 
   if (ref.kind === "component") {
     const c = s.components.find((x) => x.id === id)!
-    const Icon = KIND_ICON[c.kind]
     const out = s.connections.filter((k) => k.from === id || (k.both && k.to === id))
     const inn = s.connections.filter((k) => k.to === id && !k.both)
     const name = (cid: string) => s.components.find((x) => x.id === cid)?.name ?? cid
     head = (
       <>
-        <div className="insp-title">
-          <span className="kind-icon" data-kind={c.kind}>
-            <Icon size={16} strokeWidth={1.9} />
-          </span>
-          <h2>{c.name}</h2>
+        <div className="flex items-center gap-3 pr-8">
+          <KindIcon kind={c.kind} size={32} iconSize={16} className="rounded-xl" />
+          <h2 className={h2Class}>{c.name}</h2>
         </div>
-        <div className="insp-meta">
+        <div className={metaClass}>
           <Change change={c.change} quiet />
-          <span className="mono">{c.tech}</span>
+          <span className="font-mono text-[0.89em]">{c.tech}</span>
           {c.zone && <span>{s.zones.find((z) => z.id === c.zone)?.name ?? c.zone}</span>}
         </div>
-        {c.desc && <p className="insp-desc">{c.desc}</p>}
+        {c.desc && <p className={descClass}>{c.desc}</p>}
       </>
     )
     body = (
@@ -60,17 +66,17 @@ export function Inspector() {
         {(out.length > 0 || inn.length > 0) && (
           <Group title="接続">
             {out.map((k, i) => (
-              <button key={`o${i}`} type="button" className="conn" onClick={() => select(k.from === id ? k.to : k.from)}>
+              <button key={`o${i}`} type="button" className={connClass} onClick={() => select(k.from === id ? k.to : k.from)}>
                 {k.both ? <ArrowLeftRight size={13} /> : <ArrowRight size={13} />}
                 <span>{name(k.from === id ? k.to : k.from)}</span>
-                <span className="conn-label">{k.label}</span>
+                <span className={connLabelClass}>{k.label}</span>
               </button>
             ))}
             {inn.map((k, i) => (
-              <button key={`i${i}`} type="button" className="conn" onClick={() => select(k.from)}>
+              <button key={`i${i}`} type="button" className={connClass} onClick={() => select(k.from)}>
                 <ArrowLeft size={13} />
                 <span>{name(k.from)}</span>
-                <span className="conn-label">{k.label}</span>
+                <span className={connLabelClass}>{k.label}</span>
               </button>
             ))}
           </Group>
@@ -82,9 +88,9 @@ export function Inspector() {
     const st = s.stories.find((x) => x.id === id)!
     head = (
       <>
-        <div className="insp-kind mono">{st.id}</div>
-        <h2>{st.want}</h2>
-        <p className="insp-desc">
+        <div className={idLineClass}>{st.id}</div>
+        <h2 className={cn(h2Class, "mr-7 mb-1.5")}>{st.want}</h2>
+        <p className={descClass}>
           {st.who}として。{st.why}
         </p>
       </>
@@ -92,14 +98,14 @@ export function Inspector() {
     body = (
       <>
         <Group title="受け入れ条件">
-          <ul className="checks">
-            {st.acceptance.map((a) => (
-              <li key={a}>{a}</li>
-            ))}
-          </ul>
+          <Checks items={st.acceptance} />
         </Group>
         <Group title="実現するもの">
-          <div className="chips">{st.refs.map((r) => <RefChip key={r} id={r} />)}</div>
+          <div className={chipsClass}>
+            {st.refs.map((r) => (
+              <RefChip key={r} id={r} />
+            ))}
+          </div>
         </Group>
       </>
     )
@@ -107,14 +113,18 @@ export function Inspector() {
     const f = s.flows.find((x) => x.id === id)!
     head = (
       <>
-        <div className="insp-kind mono">{f.id}</div>
-        <h2>{f.title}</h2>
+        <div className={idLineClass}>{f.id}</div>
+        <h2 className={cn(h2Class, "mr-7 mb-1.5")}>{f.title}</h2>
       </>
     )
     body = (
       <>
         <Group title="登場する部品">
-          <div className="chips">{f.participants.map((p) => <RefChip key={p} id={p} />)}</div>
+          <div className={chipsClass}>
+            {f.participants.map((p) => (
+              <RefChip key={p} id={p} />
+            ))}
+          </div>
         </Group>
         <Related ids={back} kinds={["story"]} />
       </>
@@ -123,16 +133,19 @@ export function Inspector() {
     const e = s.endpoints.find((x) => x.id === id)!
     head = (
       <>
-        <div className="insp-kind mono">{e.id}</div>
-        <h2 className="mono-title">
-          <span className="method" data-method={e.method}>{e.method}</span> {e.path}
+        <div className={idLineClass}>{e.id}</div>
+        <h2 className={cn(h2Class, "mr-7 mb-1.5 flex flex-wrap items-center gap-2 font-mono text-base")}>
+          <Method method={e.method} />
+          <span className="break-all">{e.path}</span>
         </h2>
-        <div className="insp-meta">
+        <div className={metaClass}>
           <Change change={e.change} quiet />
           {e.auth && <span>{e.auth}</span>}
         </div>
-        <p className="insp-desc">{e.summary}</p>
-        <div className="chips"><RefChip id={e.component} /></div>
+        <p className={descClass}>{e.summary}</p>
+        <div className={cn(chipsClass, "mt-3")}>
+          <RefChip id={e.component} />
+        </div>
       </>
     )
     body = <Related ids={back} kinds={["story"]} />
@@ -140,47 +153,66 @@ export function Inspector() {
     const t = [...s.data.tables, ...s.data.buckets].find((x) => x.name === id)!
     head = (
       <>
-        <h2>{t.name}</h2>
-        <div className="insp-meta">
+        <h2 className={cn(h2Class, "mr-7 mb-1.5")}>{t.name}</h2>
+        <div className={metaClass}>
           <Change change={t.change} quiet />
-          {"file" in t && t.file && <span className="mono">{t.file}</span>}
+          {"file" in t && t.file && <span className="font-mono text-[0.89em]">{t.file}</span>}
         </div>
       </>
     )
-    body = "accessedBy" in t && t.accessedBy.length ? (
-      <Group title="使う部品">
-        <div className="chips">{t.accessedBy.map((a) => <RefChip key={a} id={a} />)}</div>
-      </Group>
-    ) : null
+    body =
+      "accessedBy" in t && t.accessedBy.length ? (
+        <Group title="使う部品">
+          <div className={chipsClass}>
+            {t.accessedBy.map((a) => (
+              <RefChip key={a} id={a} />
+            ))}
+          </div>
+        </Group>
+      ) : null
   } else if (ref.kind === "decision") {
     const d = s.decisions.find((x) => x.id === id)!
     head = (
       <>
-        <div className="insp-kind mono">{d.id}</div>
-        <h2>{d.title}</h2>
-        <p className="insp-desc">{d.why}</p>
+        <div className={idLineClass}>{d.id}</div>
+        <h2 className={cn(h2Class, "mr-7 mb-1.5")}>{d.title}</h2>
+        <p className={descClass}>{d.why}</p>
       </>
     )
     body = (
       <>
-        {d.alt && <Group title="見送った案"><p className="small">{d.alt}</p></Group>}
-        <Group title="対象"><div className="chips">{d.targets.map((t) => <RefChip key={t} id={t} />)}</div></Group>
+        {d.alt && (
+          <Group title="見送った案">
+            <p className="text-xs">{d.alt}</p>
+          </Group>
+        )}
+        <Group title="対象">
+          <div className={chipsClass}>
+            {d.targets.map((t) => (
+              <RefChip key={t} id={t} />
+            ))}
+          </div>
+        </Group>
       </>
     )
   } else if (ref.kind === "question") {
     const q = s.questions.find((x) => x.id === id)!
     head = (
       <>
-        <div className="insp-kind mono tone-warn">{q.id}</div>
-        <h2>{q.text}</h2>
+        <div className={cn(idLineClass, "text-mod")}>{q.id}</div>
+        <h2 className={cn(h2Class, "mr-7 mb-1.5")}>{q.text}</h2>
       </>
     )
-    body = <Group title="対象"><RefChip id={q.target} /></Group>
+    body = (
+      <Group title="対象">
+        <RefChip id={q.target} />
+      </Group>
+    )
   }
 
   return (
-    <div className="insp" key={id}>
-      <div className="insp-close">
+    <div className="relative animate-page-in px-6 pt-6 pb-12 motion-reduce:animate-none" key={id}>
+      <div className="absolute top-3 right-3">
         <IconButton label="閉じる" shortcut="Esc" onClick={() => select(null)}>
           <X size={14} />
         </IconButton>
@@ -190,7 +222,7 @@ export function Inspector() {
       {decisions.length > 0 && ref.kind !== "decision" && (
         <Group title="判断">
           {decisions.map((d) => (
-            <button key={d} type="button" className="conn" onClick={() => select(d)}>
+            <button key={d} type="button" className={connClass} onClick={() => select(d)}>
               <Lightbulb size={13} />
               <span className="truncate">{model.refs.get(d)?.title}</span>
             </button>
@@ -200,8 +232,8 @@ export function Inspector() {
       {qs.length > 0 && (
         <Group title="未決事項">
           {qs.map((q) => (
-            <div key={q.id} className="q-line">
-              <CircleHelp size={14} aria-hidden="true" />
+            <div key={q.id} className="flex gap-2 py-0.75 text-md">
+              <CircleHelp size={14} aria-hidden="true" className="mt-0.75 flex-none text-mod" />
               <span>{q.text}</span>
             </div>
           ))}
@@ -221,7 +253,11 @@ function Related({ ids, kinds }: { ids: string[]; kinds: string[] }) {
         const xs = ids.filter((i) => model.refs.get(i)?.kind === k)
         return xs.length ? (
           <Group key={k} title={label[k]}>
-            <div className="chips">{xs.map((x) => <RefChip key={x} id={x} />)}</div>
+            <div className={chipsClass}>
+              {xs.map((x) => (
+                <RefChip key={x} id={x} />
+              ))}
+            </div>
           </Group>
         ) : null
       })}
@@ -236,22 +272,21 @@ function Comments({ target }: { target: string }) {
   const [err, setErr] = useState("")
   const mine = comments.filter((c) => c.target === target)
   return (
-    <section className="insp-group">
-      <h3>
-        <MessageSquare size={13} aria-hidden="true" /> コメント {mine.length > 0 && <span className="count">{mine.length}</span>}
+    <section className={groupClass}>
+      <h3 className={groupHeadClass}>
+        <MessageSquare size={13} aria-hidden="true" /> コメント {mine.length > 0 && <span className="text-muted">{mine.length}</span>}
       </h3>
       {mine.map((c) => (
-        <div key={c.id} className="comment" data-status={c.status}>
-          <div className="comment-meta">
+        <div key={c.id} className={cn("mb-1.5 rounded-xl border border-line bg-panel px-2.5 py-2", c.status === "resolved" && "opacity-60")}>
+          <div className="flex justify-between text-2xs text-faint">
             <span>{c.kind === "question" ? "質問" : c.kind === "ok" ? "OK" : "修正依頼"}</span>
             <span>{c.status === "resolved" ? "反映済み" : "未解決"}</span>
           </div>
-          <p>{c.body}</p>
+          <p className="mt-0.5 text-md">{c.body}</p>
         </div>
       ))}
       {source === "api" ? (
         <form
-          className="comment-form"
           onSubmit={async (e) => {
             e.preventDefault()
             if (!text.trim()) return
@@ -278,16 +313,21 @@ function Comments({ target }: { target: string }) {
               if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) e.currentTarget.form?.requestSubmit()
             }}
             rows={3}
+            className="block min-h-18 w-full resize-y rounded-xl border border-line-2 bg-panel px-2.5 py-2 text-base text-ink placeholder:text-faint focus:border-accent focus:shadow-[0_0_0_3px_var(--color-accent-ring)] focus:outline-none"
           />
-          <div className="comment-actions">
-            {err && <span className="tone-warn small">{err}</span>}
-            <button type="submit" className="btn-primary" disabled={busy || !text.trim()}>
+          <div className="mt-1.5 flex items-center justify-end gap-2">
+            {err && <span className="text-xs text-mod">{err}</span>}
+            <button
+              type="submit"
+              className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-lg bg-accent px-3 text-sm font-medium text-white disabled:cursor-default disabled:opacity-45"
+              disabled={busy || !text.trim()}
+            >
               <Send size={13} /> 送信
             </button>
           </div>
         </form>
       ) : (
-        <p className="faint small">specview serve で開くとコメントできます。</p>
+        <p className="text-xs text-faint">specview serve で開くとコメントできます。</p>
       )}
     </section>
   )

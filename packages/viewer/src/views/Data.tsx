@@ -1,5 +1,5 @@
 import { Archive, FileJson } from "lucide-react"
-import { Change, KIND_ICON, RefChip } from "../components/ui"
+import { Card, CardFoot, CardHead, CardTitle, Change, Checks, chipsClass, FieldName, FieldTable, FieldType, KIND_ICON, Page, RefChip, Tag } from "../components/ui"
 import { useSpec } from "../lib/store"
 
 export function Data() {
@@ -7,56 +7,57 @@ export function Data() {
   const s = model.spec
   const comp = (id: string) => s.components.find((c) => c.id === id)
   return (
-    <div className="page">
-      <header className="page-head">
-        <h1>データ</h1>
-      </header>
+    <Page title="データ">
       {s.data.tables.map((t) => {
         const Icon = comp(t.store) ? KIND_ICON[comp(t.store)!.kind] : FileJson
         return (
-          <article key={t.name} className="card" data-ref={t.name} aria-current={selected === t.name || undefined}>
-            <button type="button" className="card-head" onClick={() => select(t.name)}>
+          <Card key={t.name} data-ref={t.name} current={selected === t.name}>
+            <CardHead onClick={() => select(t.name)}>
               <Icon size={14} strokeWidth={1.75} aria-hidden="true" />
-              <span className="card-title">{t.name}</span>
+              <CardTitle>{t.name}</CardTitle>
               <Change change={t.change} />
-              {t.file && <code className="faint small truncate">{t.file}</code>}
-            </button>
-            <div className="scroll-x">
-              <table className="fields">
-                <tbody>
-                  {t.columns.map((c) => (
-                    <tr key={c.name} data-change={c.change}>
-                      <td>
-                        <code className="field-name">{c.name}</code>
-                        {c.change && <Change change={c.change} />}
-                      </td>
-                      <td><code className="field-type">{c.type}</code></td>
-                      <td className="mono small">{c.key && <span className="tag">{c.key}</span>}</td>
-                      <td className="muted">{c.desc}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+              {t.file && <code className="truncate text-xs text-faint">{t.file}</code>}
+            </CardHead>
+            <FieldTable>
+              {t.columns.map((c) => (
+                <tr key={c.name} data-change={c.change}>
+                  <td>
+                    <span className="inline-flex items-center gap-1.5">
+                      <FieldName>{c.name}</FieldName>
+                      {c.change && <Change change={c.change} />}
+                    </span>
+                  </td>
+                  <td>
+                    <FieldType>{c.type}</FieldType>
+                  </td>
+                  <td>{c.key && <Tag>{c.key}</Tag>}</td>
+                  <td className="text-muted">{c.desc}</td>
+                </tr>
+              ))}
+            </FieldTable>
             {t.accessedBy.length > 0 && (
-              <div className="card-foot">
-                <div className="chips">{t.accessedBy.map((a) => <RefChip key={a} id={a} />)}</div>
-              </div>
+              <CardFoot>
+                <div className={chipsClass}>
+                  {t.accessedBy.map((a) => (
+                    <RefChip key={a} id={a} />
+                  ))}
+                </div>
+              </CardFoot>
             )}
-          </article>
+          </Card>
         )
       })}
       {s.data.buckets.map((b) => (
-        <article key={b.name} className="card" data-ref={b.name}>
-          <button type="button" className="card-head" onClick={() => select(b.name)}>
+        <Card key={b.name} data-ref={b.name} current={selected === b.name}>
+          <CardHead onClick={() => select(b.name)}>
             <Archive size={14} strokeWidth={1.75} aria-hidden="true" />
-            <span className="card-title">{b.name}</span>
+            <CardTitle>{b.name}</CardTitle>
             <Change change={b.change} />
-            <code className="faint small">{b.key}</code>
-          </button>
-          <ul className="checks pad">{b.rules.map((r) => <li key={r}>{r}</li>)}</ul>
-        </article>
+            <code className="text-xs text-faint">{b.key}</code>
+          </CardHead>
+          <Checks items={b.rules} className="px-4 py-3" />
+        </Card>
       ))}
-    </div>
+    </Page>
   )
 }

@@ -1,5 +1,5 @@
 import { CircleAlert, CircleHelp, Lightbulb, TriangleAlert } from "lucide-react"
-import { SectionHead } from "../components/ui"
+import { List, Page, Row, RowId, RowSide, SectionHead, Tag } from "../components/ui"
 import { useSpec } from "../lib/store"
 import { ArchCanvas } from "./ArchCanvas"
 
@@ -10,69 +10,70 @@ export function Overview() {
   const issues = [...validation.errors.map((x) => ({ ...x, tone: "error" as const })), ...validation.warnings.map((x) => ({ ...x, tone: "warn" as const }))]
   const label = (id: string) => model.refs.get(id)?.label ?? id
   return (
-    <div className="page">
-      <header className="page-head">
-        <h1>{f.title}</h1>
-        {f.summary && <p className="page-sub">{f.summary}</p>}
-      </header>
-
+    <Page title={f.title} sub={f.summary}>
       <ArchCanvas />
 
       {issues.length > 0 && (
         <section>
           <SectionHead icon={TriangleAlert} title="チェック" />
-          <div className="list">
+          <List>
             {issues.map((x, i) => (
-              <div key={i} className="row" data-static>
-                <span className="row-id" data-tone={x.tone}>{x.tone === "error" ? <CircleAlert size={15} /> : <TriangleAlert size={15} />}</span>
-                <span className="row-main">{x.message}</span>
-              </div>
+              <Row key={i}>
+                <RowId tone={x.tone}>{x.tone === "error" ? <CircleAlert size={15} /> : <TriangleAlert size={15} />}</RowId>
+                <span>{x.message}</span>
+              </Row>
             ))}
-          </div>
+          </List>
         </section>
       )}
 
       {s.questions.length > 0 && (
         <section>
           <SectionHead icon={CircleHelp} title="未決事項" />
-          <div className="list">
+          <List>
             {s.questions.map((q) => (
-              <button key={q.id} type="button" className="row" data-ref={q.id} aria-pressed={selected === q.id} onClick={() => select(q.id)}>
-                <span className="row-id tone-warn">{q.id}</span>
-                <span className="row-main">{q.text}</span>
-                <span className="row-side"><span className="tag">{label(q.target)}</span></span>
-              </button>
+              <Row key={q.id} data-ref={q.id} selected={selected === q.id} onClick={() => select(q.id)}>
+                <RowId tone="warn">{q.id}</RowId>
+                <span>{q.text}</span>
+                <RowSide>
+                  <Tag>{label(q.target)}</Tag>
+                </RowSide>
+              </Row>
             ))}
-          </div>
+          </List>
         </section>
       )}
 
       <section>
         <SectionHead icon={Lightbulb} title="判断" />
-        <div className="list">
+        <List>
           {s.decisions.map((d) => (
-            <button key={d.id} type="button" className="row" data-ref={d.id} aria-pressed={selected === d.id} onClick={() => select(d.id)}>
-              <span className="row-id">{d.id}</span>
-              <span className="row-main">
+            <Row key={d.id} data-ref={d.id} selected={selected === d.id} onClick={() => select(d.id)}>
+              <RowId>{d.id}</RowId>
+              <span>
                 {d.title}
-                {d.why && <span className="row-sub">{d.why}</span>}
+                {d.why && <span className="mt-0.75 block text-md leading-[1.55] text-muted">{d.why}</span>}
               </span>
-              <span className="row-side">{d.targets.slice(0, 2).map((t) => <span key={t} className="tag">{label(t)}</span>)}</span>
-            </button>
+              <RowSide>
+                {d.targets.slice(0, 2).map((t) => (
+                  <Tag key={t}>{label(t)}</Tag>
+                ))}
+              </RowSide>
+            </Row>
           ))}
-        </div>
+        </List>
       </section>
 
       {s.assumptions.length > 0 && (
         <section>
           <SectionHead title="前提" />
-          <ul className="plain-list">
+          <ul className="grid list-disc gap-1.5 pl-4.5 text-muted marker:text-faint">
             {s.assumptions.map((a) => (
               <li key={a}>{a}</li>
             ))}
           </ul>
         </section>
       )}
-    </div>
+    </Page>
   )
 }
