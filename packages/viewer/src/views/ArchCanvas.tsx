@@ -1,0 +1,280 @@
+import type { Spec } from "@specview/schema"
+import { Toolbar, ToolbarButton } from "@ui-sdk/react/toolbar"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@ui-sdk/react/tooltip"
+import {
+  Background,
+  BaseEdge,
+  EdgeLabelRenderer,
+  Handle,
+  MarkerType,
+  Position,
+  ReactFlow,
+  ReactFlowProvider,
+  useReactFlow,
+  type Edge,
+  type EdgeProps,
+  type Node,
+  type NodeProps,
+} from "@xyflow/react"
+import "@xyflow/react/dist/style.css"
+import ELK, { type ElkExtendedEdge, type ElkNode } from "elkjs/lib/elk.bundled.js"
+import { Maximize, Minus, Plus } from "lucide-react"
+import { memo, useEffect, useMemo, useState } from "react"
+import { useSpec } from "../lib/store"
+import { ChangeDot, KIND_ICON } from "../components/ui"
+
+const elk = new ELK()
+const NW = 172
+const NH = 56
+
+type Pt = { x: number; y: number }
+type CompData = { id: string; name: string; tech: string; kind: Spec["components"][number]["kind"]; change?: "new" | "modified" | "removed"; state: "sel" | "rel" | "dim" | "idle"; flash: boolean }
+type ZoneData = { name: string }
+type EdgeData = { points: Pt[]; label: string; labelPos?: Pt; async?: boolean; state: "on" | "dim" | "idle" }
+
+/** 文字幅のざっくりした見積もり(11px)。 */
+const textWidth = (s: string) => [...s].reduce((w, ch) => w + (ch.charCodeAt(0) > 255 ? 11 : 6.4), 0) + 10
+
+/** ラベルはELKに場所を取らせず(層が広がるため)、ルートの一番長い区間の中央に置く */
+function labelAt(points: Pt[], text: string): Pt | undefined {
+  let best = -1
+  let at: Pt | undefined
+  for (let i = 1; i < points.length; i++) {
+    const [a, b] = [points[i - 1], points[i]]
+    const len = Math.hypot(b.x - a.x, b.y - a.y)
+    if (len > best) {
+      best = len
+      at = { x: (a.x + b.x) / 2 - textWidth(text) / 2, y: (a.y + b.y) / 2 - 9 }
+    }
+  }
+  return at
+}
+
+async function layout(spec: Spec) {
+  const inZone = new Set(spec.components.filter((c) => c.zone).map((c) => c.id))
+  const leaf = (id: string): ElkNode => ({ id, width: NW, height: NH })
+  const graph: ElkNode = {
+    id: "root",
+    layoutOptions: {
+      "elk.algorithm": "layered",
+      "elk.direction": "RIGHT",
+      "elk.hierarchyHandling": "INCLUDE_CHILDREN",
+      "elk.edgeRouting": "ORTHOGONAL",
+      "elk.json.edgeCoords": "ROOT",
+      "elk.json.shapeCoords": "PARENT",
+      "elk.layered.spacing.nodeNodeBetweenLayers": "40",
+      "elk.layered.spacing.edgeNodeBetweenLayers": "16",
+      "elk.spacing.nodeNode": "20",
+      "elk.layered.nodePlacement.strategy": "NETWORK_SIMPLEX",
+      "elk.padding": "[top=24,left=24,bottom=24,right=24]",
+    },
+    children: [
+      ...spec.zones
+        .filter((z) => spec.components.some((c) => c.zone === z.id))
+        .map((z) => ({
+          id: `zone:${z.id}`,
+          layoutOptions: { "elk.padding": "[top=36,left=12,bottom=12,right=12]" },
+          children: spec.components.filter((c) => c.zone === z.id).map((c) => leaf(c.id)),
+        })),
+      ...spec.components.filter((c) => !inZone.has(c.id)).map((c) => leaf(c.id)),
+    ],
+    edges: spec.connections.map((k, i) => ({
+      id: `e${i}`,
+      sources: [k.from],
+      targets: [k.to],
+    })),
+  }
+  const out = await elk.layout(graph)
+  const edges: ElkExtendedEdge[] = []
+  const walk = (n: ElkNode) => {
+    edges.push(...((n.edges ?? []) as ElkExtendedEdge[]))
+    n.children?.forEach(walk)
+  }
+  walk(out)
+  return { out, edges }
+}
+
+const CompNode = memo(({ data }: NodeProps<Node<CompData>>) => {
+  const Icon = KIND_ICON[data.kind]
+  return (
+    <div className="arch-node" data-state={data.state} data-change={data.change ?? "none"} data-flash={data.flash || undefined} data-ref={data.id}>
+      <Handle type="target" position={Position.Left} className="arch-handle" isConnectable={false} />
+      <span className="kind-icon">
+        <Icon size={15} strokeWidth={1.75} />
+      </span>
+      <span className="arch-text">
+        <span className="arch-name">
+          {data.name}
+          <ChangeDot change={data.change} />
+        </span>
+        <span className="arch-tech">{data.tech}</span>
+      </span>
+      <Handle type="source" position={Position.Right} className="arch-handle" isConnectable={false} />
+    </div>
+  )
+})
+
+const ZoneNode = memo(({ data }: NodeProps<Node<ZoneData>>) => (
+  <div className="arch-zone">
+    <span>{data.name}</span>
+  </div>
+))
+
+/** ELK が引いた直交ルートを、角を丸めたパスにする */
+function roundedPath(pts: Pt[], r = 8) {
+  if (pts.length < 2) return ""
+  let d = `M${pts[0].x},${pts[0].y}`
+  for (let i = 1; i < pts.length - 1; i++) {
+    const [a, b, c] = [pts[i - 1], pts[i], pts[i + 1]]
+    const d1 = Math.hypot(b.x - a.x, b.y - a.y)
+    const d2 = Math.hypot(c.x - b.x, c.y - b.y)
+    const k = Math.min(r, d1 / 2, d2 / 2)
+    const p1 = { x: b.x + ((a.x - b.x) / d1) * k, y: b.y + ((a.y - b.y) / d1) * k }
+    const p2 = { x: b.x + ((c.x - b.x) / d2) * k, y: b.y + ((c.y - b.y) / d2) * k }
+    d += ` L${p1.x},${p1.y} Q${b.x},${b.y} ${p2.x},${p2.y}`
+  }
+  const last = pts[pts.length - 1]
+  return d + ` L${last.x},${last.y}`
+}
+
+function ElkEdge({ data, markerEnd, markerStart }: EdgeProps<Edge<EdgeData>>) {
+  if (!data) return null
+  return (
+    <>
+      <BaseEdge path={roundedPath(data.points)} markerEnd={markerEnd} markerStart={markerStart} className="arch-edge" data-state={data.state} data-async={data.async || undefined} />
+      {data.label && data.labelPos && (
+        <EdgeLabelRenderer>
+          <div className="arch-edge-label nodrag nopan" data-state={data.state} style={{ transform: `translate(${data.labelPos.x}px, ${data.labelPos.y}px)` }}>
+            {data.label}
+          </div>
+        </EdgeLabelRenderer>
+      )}
+    </>
+  )
+}
+
+const nodeTypes = { comp: CompNode, zone: ZoneNode }
+const edgeTypes = { elk: ElkEdge }
+
+function Controls() {
+  const rf = useReactFlow()
+  const items = [
+    { label: "縮小", icon: Minus, run: () => rf.zoomOut({ duration: 150 }) },
+    { label: "拡大", icon: Plus, run: () => rf.zoomIn({ duration: 150 }) },
+    { label: "全体を表示", icon: Maximize, run: () => rf.fitView({ duration: 200, padding: 0.06 }) },
+  ]
+  return (
+    <Toolbar className="canvas-toolbar" aria-label="キャンバス操作">
+      {items.map((it) => (
+        <Tooltip key={it.label}>
+          <TooltipTrigger render={<ToolbarButton className="icon-btn" onClick={it.run} />}>
+            <it.icon size={14} />
+          </TooltipTrigger>
+          <TooltipContent className="tooltip" side="top">
+            {it.label}
+          </TooltipContent>
+        </Tooltip>
+      ))}
+    </Toolbar>
+  )
+}
+
+function Canvas() {
+  const { model, selected, select, changed } = useSpec()
+  const spec = model.spec
+  const [laid, setLaid] = useState<Awaited<ReturnType<typeof layout>> | null>(null)
+  const rf = useReactFlow()
+
+  useEffect(() => {
+    let alive = true
+    layout(spec).then((l) => alive && setLaid(l))
+    return () => {
+      alive = false
+    }
+  }, [spec])
+
+  useEffect(() => {
+    if (laid) requestAnimationFrame(() => rf.fitView({ padding: 0.06, minZoom: 0.55, maxZoom: 1.1 }))
+  }, [laid, rf])
+
+  const { nodes, edges } = useMemo(() => {
+    if (!laid) return { nodes: [], edges: [] }
+    const selComp = selected && spec.components.some((c) => c.id === selected) ? selected : null
+    const related = new Set<string>(selComp ? [selComp] : [])
+    if (selComp) spec.connections.forEach((k) => (k.from === selComp || k.to === selComp) && (related.add(k.from), related.add(k.to)))
+    const nodes: Node[] = []
+    for (const n of laid.out.children ?? []) {
+      if (n.id.startsWith("zone:")) {
+        const z = spec.zones.find((x) => `zone:${x.id}` === n.id)!
+        nodes.push({ id: n.id, type: "zone", position: { x: n.x!, y: n.y! }, data: { name: z.name }, style: { width: n.width, height: n.height }, selectable: false, draggable: false, zIndex: -1 })
+        for (const ch of n.children ?? []) nodes.push(compNode(ch, n.id))
+      } else nodes.push(compNode(n))
+    }
+    function compNode(n: ElkNode, parentId?: string): Node<CompData> {
+      const c = spec.components.find((x) => x.id === n.id)!
+      const state = !selComp ? "idle" : c.id === selComp ? "sel" : related.has(c.id) ? "rel" : "dim"
+      return { id: c.id, type: "comp", parentId, position: { x: n.x!, y: n.y! }, data: { id: c.id, name: c.name, tech: c.tech, kind: c.kind, change: c.change, state, flash: changed.has(c.id) }, draggable: false, width: NW, height: NH }
+    }
+    const edges: Edge<EdgeData>[] = laid.edges.map((e) => {
+      const k = spec.connections[Number(e.id.slice(1))]
+      const sec = e.sections?.[0]
+      const points = sec ? [sec.startPoint, ...(sec.bendPoints ?? []), sec.endPoint] : []
+      const state = !selComp ? "idle" : k.from === selComp || k.to === selComp ? "on" : "dim"
+      const color = state === "on" ? "var(--accent)" : "var(--edge)"
+      const marker = { type: MarkerType.ArrowClosed, color, width: 14, height: 14 }
+      return {
+        id: e.id,
+        source: k.from,
+        target: k.to,
+        type: "elk",
+        markerEnd: marker,
+        markerStart: k.both ? marker : undefined,
+        zIndex: state === "on" ? 2 : 0,
+        data: { points, label: k.label, labelPos: k.label ? labelAt(points, k.label) : undefined, async: k.async, state },
+      }
+    })
+    return { nodes, edges }
+  }, [laid, spec, selected, changed])
+
+  return (
+    <div className="canvas">
+      {!laid && <div className="canvas-loading">配置を計算中…</div>}
+      <ReactFlow
+        nodes={nodes}
+        edges={edges}
+        nodeTypes={nodeTypes}
+        edgeTypes={edgeTypes}
+        nodesDraggable={false}
+        nodesConnectable={false}
+        elementsSelectable={false}
+        onNodeClick={(_, n) => n.type === "comp" && select(n.id)}
+        onPaneClick={() => select(null)}
+        minZoom={0.3}
+        maxZoom={1.8}
+        proOptions={{ hideAttribution: true }}
+        fitView
+        fitViewOptions={{ padding: 0.06, minZoom: 0.55, maxZoom: 1.1 }}
+      >
+        <Background gap={18} size={1} color="var(--grid)" />
+      </ReactFlow>
+      <div className="canvas-foot">
+        <div className="legend">
+          <span><ChangeDot change="new" />新規</span>
+          <span><ChangeDot change="modified" />変更</span>
+          <span><ChangeDot />既存</span>
+          <span><i className="legend-line" />同期</span>
+          <span><i className="legend-line" data-async />非同期</span>
+        </div>
+        <Controls />
+      </div>
+    </div>
+  )
+}
+
+export function ArchCanvas() {
+  return (
+    <ReactFlowProvider>
+      <Canvas />
+    </ReactFlowProvider>
+  )
+}

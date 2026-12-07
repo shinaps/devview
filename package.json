@@ -1,0 +1,13 @@
+{
+  "name": "specview-monorepo",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.28.0",
+  "scripts": {
+    "dev": "pnpm --filter @specview/viewer dev",
+    "build": "pnpm --filter @specview/viewer build",
+    "check": "pnpm --filter specview exec tsx src/index.ts check ../../docs/design",
+    "serve": "pnpm --filter specview exec tsx src/index.ts serve ../../docs/design",
+    "typecheck": "pnpm -r typecheck"
+  }
+}

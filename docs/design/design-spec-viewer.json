@@ -1,0 +1,848 @@
+{
+ "specVersion": "0.1",
+ "feature": {
+  "id": "design-spec-viewer",
+  "title": "設計スペックビューア 第一版",
+  "summary": "Claude Codeが設計を1つのJSONに書き出し、ビューアがそこから図と表を描く。",
+  "status": "レビュー待ち",
+  "updated": "2026-12-08",
+  "source": "docs/design/design-spec-viewer.json"
+ },
+ "zones": [
+  {
+   "id": "dev",
+   "name": "開発者のPC"
+  },
+  {
+   "id": "repo",
+   "name": "リポジトリ"
+  },
+  {
+   "id": "tool",
+   "name": "CLI(本ツール)"
+  },
+  {
+   "id": "browser",
+   "name": "ブラウザ"
+  },
+  {
+   "id": "cloud",
+   "name": "claude.ai"
+  }
+ ],
+ "components": [
+  {
+   "id": "cc",
+   "name": "Claude Code",
+   "kind": "agent",
+   "tech": "WebStormのターミナル",
+   "zone": "dev",
+   "layout": {
+    "col": 0,
+    "row": 1
+   },
+   "desc": "設計を考え、スペックを書き、検証エラーとレビューコメントを読んで直す。"
+  },
+  {
+   "id": "skill",
+   "name": "design-spec",
+   "kind": "file",
+   "tech": ".claude/skills",
+   "zone": "repo",
+   "change": "new",
+   "layout": {
+    "col": 1,
+    "row": 0
+   },
+   "desc": "スペックの書き方と、check・serve・publish の使い方を教えるスキル。"
+  },
+  {
+   "id": "claudemd",
+   "name": "CLAUDE.md",
+   "kind": "file",
+   "tech": "プロジェクト指示",
+   "zone": "repo",
+   "change": "modified",
+   "layout": {
+    "col": 1,
+    "row": 2
+   },
+   "desc": "設計を始めるときは design-spec スキルを使う、という一文を足す。"
+  },
+  {
+   "id": "spec",
+   "name": "設計スペック",
+   "kind": "file",
+   "tech": "docs/design/*.json",
+   "zone": "repo",
+   "change": "new",
+   "layout": {
+    "col": 2,
+    "row": 1
+   },
+   "desc": "1機能1ファイルのJSON。全ビューの唯一の元データで、gitで差分を見られる。"
+  },
+  {
+   "id": "review",
+   "name": "レビューコメント",
+   "kind": "file",
+   "tech": "*.review.json",
+   "zone": "repo",
+   "change": "new",
+   "layout": {
+    "col": 2,
+    "row": 2
+   },
+   "desc": "ビューアから付けたコメント。スペック本体とは別ファイルにして書き込みの衝突を避ける。"
+  },
+  {
+   "id": "check",
+   "name": "check",
+   "kind": "cli",
+   "tech": "Zod + 参照チェック",
+   "zone": "tool",
+   "change": "new",
+   "layout": {
+    "col": 3,
+    "row": 0
+   },
+   "desc": "スキーマ違反と、存在しないIDへの参照を行番号・ID付きで返す。"
+  },
+  {
+   "id": "serve",
+   "name": "serve",
+   "kind": "cli",
+   "tech": "ローカルサーバ / SSE",
+   "zone": "tool",
+   "change": "new",
+   "layout": {
+    "col": 3,
+    "row": 1
+   },
+   "desc": "スペックを監視して配信し、変更をSSEでビューアに通知する。コメントを受け付けてファイルに書く。"
+  },
+  {
+   "id": "viewer",
+   "name": "ビューア",
+   "kind": "browser",
+   "tech": "静的HTML + TS",
+   "zone": "browser",
+   "change": "new",
+   "layout": {
+    "col": 4,
+    "row": 1
+   },
+   "desc": "スペックを読んで6つのビューを描く。外部ブラウザで開く。serve と publish で共用。"
+  },
+  {
+   "id": "artifact",
+   "name": "アーティファクト",
+   "kind": "external",
+   "tech": "単一HTML",
+   "zone": "cloud",
+   "layout": {
+    "col": 4,
+    "row": 2
+   },
+   "desc": "今のワークフローとの互換。スペックを埋め込んだビューアを公開する。"
+  }
+ ],
+ "connections": [
+  {
+   "from": "cc",
+   "to": "skill",
+   "label": "読む"
+  },
+  {
+   "from": "cc",
+   "to": "claudemd",
+   "label": "読む"
+  },
+  {
+   "from": "cc",
+   "to": "spec",
+   "label": "書く・直す"
+  },
+  {
+   "from": "cc",
+   "to": "review",
+   "label": "読む"
+  },
+  {
+   "from": "cc",
+   "to": "check",
+   "label": "実行"
+  },
+  {
+   "from": "check",
+   "to": "spec",
+   "label": "検証"
+  },
+  {
+   "from": "serve",
+   "to": "spec",
+   "label": "監視",
+   "async": true
+  },
+  {
+   "from": "serve",
+   "to": "review",
+   "label": "書き込み"
+  },
+  {
+   "from": "serve",
+   "to": "viewer",
+   "label": "SSE",
+   "both": true
+  },
+  {
+   "from": "viewer",
+   "to": "artifact",
+   "label": "publish"
+  }
+ ],
+ "stories": [
+  {
+   "id": "US-1",
+   "who": "開発者",
+   "want": "Claude Codeに機能の設計をスペックとして書き出させたい",
+   "why": "どの機能でも同じ形で設計を確認できる",
+   "acceptance": [
+    "/design-spec で docs/design/<id>.json が作られる",
+    "スキーマ違反と参照切れは check で検出され、Claude Codeが自分で直せる",
+    "決めていないことは questions、推測は assumptions に入る"
+   ],
+   "refs": [
+    "F-1",
+    "E-2"
+   ]
+  },
+  {
+   "id": "US-2",
+   "who": "レビュアー",
+   "want": "ストーリー・構成・フロー・API・データを1つの画面で行き来したい",
+   "why": "関連をたどりながら設計の穴を見つけられる",
+   "acceptance": [
+    "6つのビューがタブで切り替わる",
+    "IDのチップから関連するビューへ移動できる",
+    "新規と変更が全ビュー共通の色で分かる"
+   ],
+   "refs": [
+    "F-1",
+    "E-1",
+    "E-2",
+    "E-3"
+   ]
+  },
+  {
+   "id": "US-3",
+   "who": "レビュアー",
+   "want": "気になった箇所にコメントを残し、Claude Codeに反映させたい",
+   "why": "チャットで場所を説明し直さずに済む",
+   "acceptance": [
+    "部品・API・ストーリーなどIDのある要素にコメントできる",
+    "コメントは *.review.json に保存され、Claude Codeが読める",
+    "反映後、変わった箇所が画面上で強調される"
+   ],
+   "refs": [
+    "F-2",
+    "E-4",
+    "E-3"
+   ]
+  },
+  {
+   "id": "US-4",
+   "who": "開発者",
+   "want": "今まで通りアーティファクトでも設計を見たい",
+   "why": "ローカルサーバを立てずにスマホからも確認できる",
+   "acceptance": [
+    "publish でスペック埋め込みの単一HTMLが出力される",
+    "外部への通信なしで表示できる"
+   ],
+   "refs": [
+    "F-3"
+   ]
+  }
+ ],
+ "flows": [
+  {
+   "id": "F-1",
+   "title": "設計を書き出して確認する",
+   "participants": [
+    "cc",
+    "skill",
+    "spec",
+    "check",
+    "serve",
+    "viewer"
+   ],
+   "steps": [
+    {
+     "from": "cc",
+     "to": "skill",
+     "label": "SKILL.md を読む"
+    },
+    {
+     "from": "cc",
+     "to": "spec",
+     "label": "<id>.json を書く"
+    },
+    {
+     "from": "cc",
+     "to": "check",
+     "label": "check <id> を実行"
+    },
+    {
+     "from": "check",
+     "to": "spec",
+     "label": "スキーマと参照を検証"
+    },
+    {
+     "from": "check",
+     "to": "cc",
+     "label": "エラー一覧",
+     "type": "return",
+     "note": "エラーがあればClaude Codeが直して再実行する。"
+    },
+    {
+     "from": "serve",
+     "to": "spec",
+     "label": "変更を検知",
+     "type": "async"
+    },
+    {
+     "from": "serve",
+     "to": "viewer",
+     "label": "SSE spec-updated",
+     "type": "async",
+     "note": "開いている画面が自動で更新される。"
+    },
+    {
+     "from": "viewer",
+     "to": "serve",
+     "label": "GET /api/specs/{id}"
+    },
+    {
+     "from": "serve",
+     "to": "viewer",
+     "label": "スペックと検証結果",
+     "type": "return"
+    }
+   ]
+  },
+  {
+   "id": "F-2",
+   "title": "レビューコメントを反映する",
+   "participants": [
+    "viewer",
+    "serve",
+    "review",
+    "cc",
+    "spec"
+   ],
+   "steps": [
+    {
+     "from": "viewer",
+     "to": "serve",
+     "label": "POST /api/specs/{id}/comments"
+    },
+    {
+     "from": "serve",
+     "to": "review",
+     "label": "<id>.review.json に追記"
+    },
+    {
+     "from": "serve",
+     "to": "viewer",
+     "label": "201 commentId",
+     "type": "return"
+    },
+    {
+     "from": "cc",
+     "to": "review",
+     "label": "未解決コメントを読む",
+     "note": "本人がClaude Codeに「レビューを反映して」と頼む想定(推測)。"
+    },
+    {
+     "from": "cc",
+     "to": "spec",
+     "label": "スペックを更新"
+    },
+    {
+     "from": "cc",
+     "to": "review",
+     "label": "status を resolved に"
+    },
+    {
+     "from": "serve",
+     "to": "viewer",
+     "label": "SSE spec-updated",
+     "type": "async",
+     "note": "直前の版との差分を強調表示する。"
+    }
+   ]
+  },
+  {
+   "id": "F-3",
+   "title": "アーティファクトとして公開する",
+   "participants": [
+    "cc",
+    "spec",
+    "viewer",
+    "artifact"
+   ],
+   "steps": [
+    {
+     "from": "cc",
+     "to": "spec",
+     "label": "publish <id> で読込"
+    },
+    {
+     "from": "cc",
+     "to": "viewer",
+     "label": "スペックを埋め込む"
+    },
+    {
+     "from": "viewer",
+     "to": "artifact",
+     "label": "単一HTMLを公開",
+     "note": "公開は今まで通りClaude Codeのアーティファクト機能を使う。"
+    }
+   ]
+  }
+ ],
+ "endpoints": [
+  {
+   "id": "E-1",
+   "method": "GET",
+   "path": "/api/specs",
+   "component": "serve",
+   "summary": "スペックの一覧と検証状態を返す",
+   "auth": "localhost のみ",
+   "change": "new",
+   "request": [],
+   "response": {
+    "status": "200",
+    "fields": [
+     {
+      "name": "specs[]",
+      "type": "array",
+      "required": true,
+      "desc": "機能ごとに1件"
+     },
+     {
+      "name": "specs[].id",
+      "type": "string",
+      "required": true,
+      "desc": "feature.id"
+     },
+     {
+      "name": "specs[].title",
+      "type": "string",
+      "required": true,
+      "desc": "機能名"
+     },
+     {
+      "name": "specs[].errors",
+      "type": "integer",
+      "required": true,
+      "desc": "検証エラーの件数"
+     },
+     {
+      "name": "specs[].openComments",
+      "type": "integer",
+      "required": true,
+      "desc": "未解決コメント数"
+     }
+    ]
+   },
+   "errors": []
+  },
+  {
+   "id": "E-2",
+   "method": "GET",
+   "path": "/api/specs/{id}",
+   "component": "serve",
+   "summary": "スペック本体と検証結果を返す",
+   "auth": "localhost のみ",
+   "change": "new",
+   "request": [
+    {
+     "name": "id",
+     "in": "path",
+     "type": "string",
+     "required": true,
+     "desc": "feature.id"
+    }
+   ],
+   "response": {
+    "status": "200",
+    "fields": [
+     {
+      "name": "spec",
+      "type": "object",
+      "required": true,
+      "desc": "設計スペック(このページの元データと同じ形)"
+     },
+     {
+      "name": "validation.ok",
+      "type": "boolean",
+      "required": true,
+      "desc": "エラーがなければ true"
+     },
+     {
+      "name": "validation.errors[]",
+      "type": "array",
+      "required": true,
+      "desc": "path、message、line を持つ"
+     },
+     {
+      "name": "previous",
+      "type": "object | null",
+      "required": false,
+      "desc": "直前の版。差分の強調に使う"
+     }
+    ]
+   },
+   "errors": [
+    {
+     "status": "404",
+     "code": "spec_not_found",
+     "desc": "該当するファイルがない"
+    }
+   ]
+  },
+  {
+   "id": "E-3",
+   "method": "GET",
+   "path": "/api/events",
+   "component": "serve",
+   "summary": "スペックとコメントの変更を通知するSSE",
+   "auth": "localhost のみ",
+   "change": "new",
+   "request": [],
+   "response": {
+    "status": "200 text/event-stream",
+    "fields": [
+     {
+      "name": "event",
+      "type": "\"spec-updated\" | \"spec-invalid\" | \"comment-added\"",
+      "required": true,
+      "desc": "イベントの種類"
+     },
+     {
+      "name": "data.id",
+      "type": "string",
+      "required": true,
+      "desc": "対象スペックのID"
+     },
+     {
+      "name": "data.changedIds",
+      "type": "string[]",
+      "required": false,
+      "desc": "変わった要素のID"
+     }
+    ]
+   },
+   "errors": []
+  },
+  {
+   "id": "E-4",
+   "method": "POST",
+   "path": "/api/specs/{id}/comments",
+   "component": "serve",
+   "summary": "要素にレビューコメントを付ける",
+   "auth": "localhost のみ",
+   "change": "new",
+   "request": [
+    {
+     "name": "id",
+     "in": "path",
+     "type": "string",
+     "required": true,
+     "desc": "feature.id"
+    },
+    {
+     "name": "target",
+     "in": "body",
+     "type": "string",
+     "required": true,
+     "desc": "コメント先の要素ID(E-1、spec など)"
+    },
+    {
+     "name": "body",
+     "in": "body",
+     "type": "string",
+     "required": true,
+     "desc": "本文。1〜2000文字"
+    },
+    {
+     "name": "kind",
+     "in": "body",
+     "type": "\"question\" | \"change\" | \"ok\"",
+     "required": false,
+     "desc": "省略時は change"
+    }
+   ],
+   "response": {
+    "status": "201",
+    "fields": [
+     {
+      "name": "commentId",
+      "type": "string",
+      "required": true,
+      "desc": "c_ で始まるID"
+     },
+     {
+      "name": "createdAt",
+      "type": "string",
+      "required": true,
+      "desc": "ISO 8601"
+     }
+    ]
+   },
+   "errors": [
+    {
+     "status": "404",
+     "code": "spec_not_found",
+     "desc": "該当するスペックがない"
+    },
+    {
+     "status": "422",
+     "code": "unknown_target",
+     "desc": "target のIDがスペック内に存在しない"
+    }
+   ]
+  }
+ ],
+ "data": {
+  "tables": [
+   {
+    "store": "spec",
+    "name": "設計スペック",
+    "file": "docs/design/<id>.json",
+    "change": "new",
+    "accessedBy": [
+     "cc",
+     "check",
+     "serve"
+    ],
+    "columns": [
+     {
+      "name": "specVersion",
+      "type": "string",
+      "key": "",
+      "desc": "スキーマの版。今は 0.1"
+     },
+     {
+      "name": "feature",
+      "type": "object",
+      "key": "id",
+      "desc": "id、title、summary、status、updated"
+     },
+     {
+      "name": "components[]",
+      "type": "array",
+      "key": "id",
+      "desc": "部品。kind、tech、zone、change、layout"
+     },
+     {
+      "name": "connections[]",
+      "type": "array",
+      "key": "",
+      "desc": "from、to、label、async"
+     },
+     {
+      "name": "stories[]",
+      "type": "array",
+      "key": "id",
+      "desc": "who、want、why、acceptance、refs"
+     },
+     {
+      "name": "flows[]",
+      "type": "array",
+      "key": "id",
+      "desc": "participants と steps"
+     },
+     {
+      "name": "endpoints[]",
+      "type": "array",
+      "key": "id",
+      "desc": "method、path、request、response、errors"
+     },
+     {
+      "name": "data",
+      "type": "object",
+      "key": "",
+      "desc": "tables と buckets"
+     },
+     {
+      "name": "decisions[] / questions[] / assumptions[]",
+      "type": "array",
+      "key": "id",
+      "desc": "判断、未決事項、推測した前提"
+     }
+    ]
+   },
+   {
+    "store": "review",
+    "name": "レビューコメント",
+    "file": "docs/design/<id>.review.json",
+    "change": "new",
+    "accessedBy": [
+     "cc",
+     "serve"
+    ],
+    "columns": [
+     {
+      "name": "comments[].id",
+      "type": "string",
+      "key": "PK",
+      "desc": "c_ で始まるID"
+     },
+     {
+      "name": "comments[].target",
+      "type": "string",
+      "key": "→ spec",
+      "desc": "スペック内の要素ID。ファイルをまたぐ参照なので check で検証する"
+     },
+     {
+      "name": "comments[].body",
+      "type": "string",
+      "key": "",
+      "desc": "本文"
+     },
+     {
+      "name": "comments[].kind",
+      "type": "string",
+      "key": "",
+      "desc": "question | change | ok"
+     },
+     {
+      "name": "comments[].status",
+      "type": "string",
+      "key": "",
+      "desc": "open | resolved"
+     },
+     {
+      "name": "comments[].specVersionAt",
+      "type": "string",
+      "key": "",
+      "desc": "コメント時点のスペックのハッシュ",
+      "change": "new"
+     },
+     {
+      "name": "comments[].createdAt",
+      "type": "string",
+      "key": "",
+      "desc": "ISO 8601"
+     }
+    ]
+   },
+   {
+    "store": "spec",
+    "name": "components[] の要素",
+    "file": "設計スペック内",
+    "change": "new",
+    "accessedBy": [
+     "viewer"
+    ],
+    "columns": [
+     {
+      "name": "id",
+      "type": "string",
+      "key": "PK",
+      "desc": "スペック内で一意"
+     },
+     {
+      "name": "kind",
+      "type": "string",
+      "key": "",
+      "desc": "worker、r2、d1、queue、postgres、client、file、cli など。アイコンと既定の形を決める"
+     },
+     {
+      "name": "zone",
+      "type": "string",
+      "key": "→ zones",
+      "desc": "所属する境界(Cloudflare、オリジンなど)"
+     },
+     {
+      "name": "change",
+      "type": "string",
+      "key": "",
+      "desc": "new | modified | removed。省略は既存"
+     },
+     {
+      "name": "layout",
+      "type": "{col,row}",
+      "key": "",
+      "desc": "構成図での配置ヒント。第二版で自動配置にする"
+     }
+    ]
+   }
+  ],
+  "buckets": []
+ },
+ "decisions": [
+  {
+   "id": "D-1",
+   "title": "設計はHTMLではなくJSONで書かせ、描画はビューアに任せる",
+   "why": "機能ごとに見た目がぶれない。gitで差分レビューできる。参照切れを機械的に検出できる。",
+   "alt": "今まで通り毎回Claude CodeにHTMLのアーティファクトを書かせる",
+   "targets": [
+    "spec",
+    "viewer"
+   ]
+  },
+  {
+   "id": "D-2",
+   "title": "ビューアは依存の少ない静的HTMLにし、serve と publish で共用する",
+   "why": "ローカル表示とアーティファクト公開を1つのコードで賄え、OSSとして導入が軽い。",
+   "alt": "React製のSPAを別途ホストする",
+   "targets": [
+    "viewer",
+    "artifact"
+   ]
+  },
+  {
+   "id": "D-3",
+   "title": "レビューコメントはスペックと別ファイルに置く",
+   "why": "Claude Codeがスペック本体を書き換えるときに衝突しない。未解決コメントだけを読ませやすい。",
+   "alt": "スペック内に comments を持つ",
+   "targets": [
+    "review"
+   ]
+  },
+  {
+   "id": "D-4",
+   "title": "ビューアは外部ブラウザで開く",
+   "why": "WebStorm連携を作らずに済み、serve が出すURLを開くだけで使える。",
+   "alt": "WebStormのプラグインや内蔵ブラウザ",
+   "targets": [
+    "viewer"
+   ]
+  }
+ ],
+ "questions": [
+  {
+   "id": "Q-2",
+   "target": "F-2",
+   "text": "コメントの反映は手動で頼む形でよいか。Hookで自動的にClaude Codeへ渡すか。"
+  },
+  {
+   "id": "Q-3",
+   "target": "spec",
+   "text": "1機能1ファイルでよいか。大きな機能では分割やインクルードが必要か。"
+  },
+  {
+   "id": "Q-4",
+   "target": "check",
+   "text": "実装から設計を逆生成して突き合わせる「実装レビュー」を第一版に入れるか。"
+  }
+ ],
+ "assumptions": [
+  "実装言語はTypeScript、配布はnpm(npx)",
+  "当面のレビュアーは本人1人。認証はなく localhost のみで動かす",
+  "スペックの置き場所は docs/design/"
+ ]
+}

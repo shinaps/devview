@@ -1,0 +1,266 @@
+import { z } from "zod"
+
+/** 設計スペック v0.1 のスキーマ。ビューアと CLI の両方がこれを使う。 */
+
+export const SPEC_VERSION = "0.1"
+
+export const Change = z.enum(["new", "modified", "removed"])
+export const Kind = z.enum([
+  "client",
+  "worker",
+  "r2",
+  "d1",
+  "kv",
+  "queue",
+  "durable-object",
+  "postgres",
+  "ai",
+  "file",
+  "cli",
+  "browser",
+  "agent",
+  "external",
+])
+
+const Id = z.string().min(1)
+const Text = z.string()
+
+export const Zone = z.object({ id: Id, name: Text })
+
+export const Component = z.object({
+  id: Id,
+  name: Text,
+  kind: Kind,
+  tech: Text.default(""),
+  zone: Id.optional(),
+  change: Change.optional(),
+  layout: z.object({ col: z.number().int().min(0), row: z.number().int().min(0) }).optional(),
+  desc: Text.default(""),
+})
+
+export const Connection = z.object({
+  from: Id,
+  to: Id,
+  label: Text.default(""),
+  async: z.boolean().optional(),
+  both: z.boolean().optional(),
+})
+
+export const Story = z.object({
+  id: Id,
+  who: Text,
+  want: Text,
+  why: Text.default(""),
+  acceptance: z.array(Text).default([]),
+  refs: z.array(Id).default([]),
+})
+
+export const Step = z.object({
+  from: Id,
+  to: Id,
+  label: Text,
+  type: z.enum(["call", "return", "async"]).optional(),
+  note: Text.optional(),
+})
+
+export const Flow = z.object({
+  id: Id,
+  title: Text,
+  participants: z.array(Id).min(1),
+  steps: z.array(Step).min(1),
+})
+
+export const Field = z.object({
+  name: Text,
+  in: z.enum(["path", "query", "body", "header"]).optional(),
+  type: Text,
+  required: z.boolean().optional(),
+  desc: Text.default(""),
+  change: Change.optional(),
+})
+
+export const Endpoint = z.object({
+  id: Id,
+  method: z.enum(["GET", "POST", "PUT", "PATCH", "DELETE"]),
+  path: Text,
+  component: Id,
+  summary: Text.default(""),
+  auth: Text.default(""),
+  change: Change.optional(),
+  request: z.array(Field).default([]),
+  response: z.object({ status: Text, fields: z.array(Field).default([]) }),
+  errors: z.array(z.object({ status: Text, code: Text, desc: Text.default("") })).default([]),
+})
+
+export const Column = z.object({
+  name: Text,
+  type: Text,
+  key: Text.default(""),
+  desc: Text.default(""),
+  change: Change.optional(),
+})
+
+export const Table = z.object({
+  store: Id,
+  name: Text,
+  file: Text.optional(),
+  change: Change.optional(),
+  accessedBy: z.array(Id).default([]),
+  columns: z.array(Column).default([]),
+})
+
+export const Bucket = z.object({
+  store: Id,
+  name: Text,
+  key: Text.default(""),
+  change: Change.optional(),
+  rules: z.array(Text).default([]),
+})
+
+export const Decision = z.object({
+  id: Id,
+  title: Text,
+  why: Text.default(""),
+  alt: Text.default(""),
+  targets: z.array(Id).default([]),
+})
+
+export const Question = z.object({ id: Id, target: Id, text: Text })
+
+export const Spec = z.object({
+  specVersion: z.literal(SPEC_VERSION),
+  feature: z.object({
+    id: Id,
+    title: Text,
+    summary: Text.default(""),
+    status: Text.default("下書き"),
+    updated: Text.default(""),
+    source: Text.optional(),
+  }),
+  zones: z.array(Zone).default([]),
+  components: z.array(Component).default([]),
+  connections: z.array(Connection).default([]),
+  stories: z.array(Story).default([]),
+  flows: z.array(Flow).default([]),
+  endpoints: z.array(Endpoint).default([]),
+  data: z.object({ tables: z.array(Table).default([]), buckets: z.array(Bucket).default([]) }).default({ tables: [], buckets: [] }),
+  decisions: z.array(Decision).default([]),
+  questions: z.array(Question).default([]),
+  assumptions: z.array(Text).default([]),
+})
+
+export type Spec = z.infer<typeof Spec>
+export type Component = z.infer<typeof Component>
+export type Connection = z.infer<typeof Connection>
+export type Story = z.infer<typeof Story>
+export type Flow = z.infer<typeof Flow>
+export type Step = z.infer<typeof Step>
+export type Endpoint = z.infer<typeof Endpoint>
+export type Field = z.infer<typeof Field>
+export type Table = z.infer<typeof Table>
+export type Bucket = z.infer<typeof Bucket>
+export type Decision = z.infer<typeof Decision>
+export type Question = z.infer<typeof Question>
+export type ChangeKind = z.infer<typeof Change>
+export type ComponentKind = z.infer<typeof Kind>
+
+export const Comment = z.object({
+  id: Id,
+  target: Id,
+  body: Text.min(1).max(2000),
+  kind: z.enum(["question", "change", "ok"]).default("change"),
+  status: z.enum(["open", "resolved"]).default("open"),
+  createdAt: Text,
+})
+export const ReviewFile = z.object({ comments: z.array(Comment).default([]) })
+export type Comment = z.infer<typeof Comment>
+
+export interface Issue {
+  path: string
+  message: string
+}
+
+export interface Validation {
+  ok: boolean
+  spec?: Spec
+  errors: Issue[]
+  warnings: Issue[]
+}
+
+/** スペック内のすべてのIDを集める。参照チェックとコメント先の検証に使う。 */
+export function collectIds(spec: Spec): Set<string> {
+  const ids = new Set<string>()
+  for (const list of [spec.components, spec.stories, spec.flows, spec.endpoints, spec.decisions, spec.questions, spec.zones])
+    for (const x of list) ids.add(x.id)
+  for (const t of [...spec.data.tables, ...spec.data.buckets]) ids.add(t.name)
+  return ids
+}
+
+/** スキーマ検証と参照チェックをまとめて行う。 */
+export function validate(raw: unknown): Validation {
+  const parsed = Spec.safeParse(raw)
+  if (!parsed.success) {
+    return {
+      ok: false,
+      errors: parsed.error.issues.map((i) => ({ path: i.path.join("."), message: i.message })),
+      warnings: [],
+    }
+  }
+  const spec = parsed.data
+  const errors: Issue[] = []
+  const warnings: Issue[] = []
+  const comps = new Set(spec.components.map((c) => c.id))
+  const zones = new Set(spec.zones.map((z) => z.id))
+  const all = collectIds(spec)
+  const linkable = new Set([...spec.flows.map((f) => f.id), ...spec.endpoints.map((e) => e.id), ...comps])
+  const need = (ok: boolean, path: string, message: string) => ok || errors.push({ path, message })
+
+  const seen = new Map<string, string>()
+  const kinds: [string, { id: string }[]][] = [
+    ["components", spec.components],
+    ["stories", spec.stories],
+    ["flows", spec.flows],
+    ["endpoints", spec.endpoints],
+    ["decisions", spec.decisions],
+    ["questions", spec.questions],
+  ]
+  for (const [kind, list] of kinds)
+    list.forEach((x, i) => {
+      const prev = seen.get(x.id)
+      if (prev) errors.push({ path: `${kind}.${i}.id`, message: `ID "${x.id}" が ${prev} と重複しています` })
+      else seen.set(x.id, `${kind}.${i}`)
+    })
+
+  spec.components.forEach((c, i) => c.zone && need(zones.has(c.zone), `components.${i}.zone`, `zone "${c.zone}" がありません`))
+  spec.connections.forEach((k, i) => {
+    need(comps.has(k.from), `connections.${i}.from`, `部品 "${k.from}" がありません`)
+    need(comps.has(k.to), `connections.${i}.to`, `部品 "${k.to}" がありません`)
+  })
+  spec.stories.forEach((s, i) => s.refs.forEach((r, j) => need(linkable.has(r), `stories.${i}.refs.${j}`, `参照 "${r}" がありません`)))
+  spec.flows.forEach((f, i) => {
+    const ps = new Set(f.participants)
+    f.participants.forEach((p, j) => need(comps.has(p), `flows.${i}.participants.${j}`, `部品 "${p}" がありません`))
+    f.steps.forEach((s, j) => {
+      need(ps.has(s.from), `flows.${i}.steps.${j}.from`, `"${s.from}" が participants にありません`)
+      need(ps.has(s.to), `flows.${i}.steps.${j}.to`, `"${s.to}" が participants にありません`)
+    })
+  })
+  spec.endpoints.forEach((e, i) => need(comps.has(e.component), `endpoints.${i}.component`, `部品 "${e.component}" がありません`))
+  ;[...spec.data.tables, ...spec.data.buckets].forEach((t, i) => {
+    need(comps.has(t.store), `data.${i}.store`, `ストア "${t.store}" が部品にありません`)
+    if ("accessedBy" in t) t.accessedBy.forEach((a, j) => need(comps.has(a), `data.${i}.accessedBy.${j}`, `部品 "${a}" がありません`))
+  })
+  spec.decisions.forEach((d, i) => d.targets.forEach((t, j) => need(all.has(t), `decisions.${i}.targets.${j}`, `参照 "${t}" がありません`)))
+  spec.questions.forEach((q, i) => need(all.has(q.target), `questions.${i}.target`, `参照 "${q.target}" がありません`))
+
+  const referenced = new Set(spec.stories.flatMap((s) => s.refs))
+  spec.flows.forEach((f, i) => referenced.has(f.id) || warnings.push({ path: `flows.${i}`, message: `${f.id} はどのストーリーにも紐づいていません` }))
+  spec.endpoints.forEach((e, i) => referenced.has(e.id) || warnings.push({ path: `endpoints.${i}`, message: `${e.id} はどのストーリーにも紐づいていません` }))
+  const used = new Set([...spec.flows.flatMap((f) => f.participants), ...spec.endpoints.map((e) => e.component)])
+  spec.components.forEach((c, i) => {
+    if (c.change && c.change !== "removed" && !used.has(c.id))
+      warnings.push({ path: `components.${i}`, message: `${c.name} は${c.change === "new" ? "新規" : "変更"}ですが、どのフローにもAPIにも出てきません` })
+  })
+
+  return { ok: errors.length === 0, spec, errors, warnings }
+}

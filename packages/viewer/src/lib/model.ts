@@ -1,0 +1,61 @@
+import type { Comment, Spec, Validation } from "@specview/schema"
+
+export type View = "overview" | "stories" | "flows" | "api" | "data" | "system"
+export const VIEWS: View[] = ["overview", "stories", "flows", "api", "data", "system"]
+
+export type RefKind = "component" | "story" | "flow" | "endpoint" | "table" | "decision" | "question" | "zone"
+
+export interface Ref {
+  id: string
+  kind: RefKind
+  view: View
+  label: string
+  title?: string
+}
+
+export interface Model {
+  spec: Spec
+  refs: Map<string, Ref>
+  /** ある要素を参照している要素のID */
+  backlinks: Map<string, Set<string>>
+  questionsFor: (id: string) => Spec["questions"]
+}
+
+const add = (m: Map<string, Set<string>>, k: string, v: string) => {
+  if (!m.has(k)) m.set(k, new Set())
+  m.get(k)!.add(v)
+}
+
+export function buildModel(spec: Spec): Model {
+  const refs = new Map<string, Ref>()
+  for (const z of spec.zones) refs.set(z.id, { id: z.id, kind: "zone", view: "overview", label: z.name })
+  for (const c of spec.components) refs.set(c.id, { id: c.id, kind: "component", view: "overview", label: c.name, title: c.tech })
+  for (const s of spec.stories) refs.set(s.id, { id: s.id, kind: "story", view: "stories", label: s.id, title: s.want })
+  for (const f of spec.flows) refs.set(f.id, { id: f.id, kind: "flow", view: "flows", label: f.id, title: f.title })
+  for (const e of spec.endpoints) refs.set(e.id, { id: e.id, kind: "endpoint", view: "api", label: `${e.method} ${e.path}`, title: e.summary })
+  for (const t of [...spec.data.tables, ...spec.data.buckets]) refs.set(t.name, { id: t.name, kind: "table", view: "data", label: t.name })
+  for (const d of spec.decisions) refs.set(d.id, { id: d.id, kind: "decision", view: "overview", label: d.id, title: d.title })
+  for (const q of spec.questions) refs.set(q.id, { id: q.id, kind: "question", view: "overview", label: q.id, title: q.text })
+
+  const backlinks = new Map<string, Set<string>>()
+  for (const s of spec.stories) s.refs.forEach((r) => add(backlinks, r, s.id))
+  for (const d of spec.decisions) d.targets.forEach((t) => add(backlinks, t, d.id))
+  for (const f of spec.flows) f.participants.forEach((p) => add(backlinks, p, f.id))
+  for (const e of spec.endpoints) add(backlinks, e.component, e.id)
+  for (const t of spec.data.tables) [t.store, ...t.accessedBy].forEach((a) => add(backlinks, a, t.name))
+  for (const b of spec.data.buckets) add(backlinks, b.store, b.name)
+
+  return { spec, refs, backlinks, questionsFor: (id) => spec.questions.filter((q) => q.target === id) }
+}
+
+export interface Loaded {
+  model: Model
+  validation: Validation
+  comments: Comment[]
+  /** どこから読んだか: serve の API / 埋め込み / 同梱サンプル */
+  source: "api" | "embedded" | "sample"
+  specs: { id: string; title: string; errors: number; openComments: number }[]
+  currentId: string
+}
+
+export const CHANGE_LABEL = { new: "新規", modified: "変更", removed: "削除" } as const
