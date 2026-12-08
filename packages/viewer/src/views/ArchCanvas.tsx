@@ -395,17 +395,20 @@ function ElkEdge({ data, markerEnd, markerStart }: EdgeProps<Edge<EdgeData>>) {
 const nodeTypes = { comp: CompNode, zone: ZoneNode }
 const edgeTypes = { elk: ElkEdge }
 
+/** 全体表示のときの図の周りの余白(px)。React Flow の padding は数値だと px として扱われる */
+const FIT_PAD = 32
 /** 画面の幅に合わせた全体表示の設定(狭い画面では小さくしてでも全体を入れる) */
-const FIT_PADDING = 0.06
-const fitOptions = (width: number) => ({ padding: FIT_PADDING, minZoom: width < 640 ? 0.25 : 0.45, maxZoom: 1.05 })
+const fitOptions = (width: number) => ({ padding: `${width < 640 ? 16 : FIT_PAD}px` as const, minZoom: width < 640 ? 0.25 : 0.45, maxZoom: 1.05 })
 
 /** 図の縦横比に合わせた枠の高さ(全体を入れたときに上下が大きく空かないように) */
 function frameHeight(graph: { width?: number; height?: number }, width: number) {
   const { minZoom, maxZoom } = fitOptions(width)
+  const pad = width < 640 ? 16 : FIT_PAD
   const gw = graph.width ?? 1
   const gh = graph.height ?? 1
-  const zoom = Math.min(maxZoom, Math.max(minZoom, (width * (1 - 2 * FIT_PADDING)) / gw))
-  return Math.round(Math.min(680, Math.max(width < 640 ? 240 : 320, (gh * zoom) / (1 - 2 * FIT_PADDING) + 56)))
+  const zoom = Math.min(maxZoom, Math.max(minZoom, (width - 2 * pad) / gw))
+  // 右下の操作ボタンと図が重ならないよう、下に少し足す
+  return Math.round(Math.min(680, Math.max(width < 640 ? 220 : 320, gh * zoom + 2 * pad + 24)))
 }
 
 const ARIA_LABELS = {
@@ -499,7 +502,7 @@ function Canvas() {
     if (!laid || !focus || !model.components.has(focus.id)) return
     const ids = new Set([focus.id])
     spec.connections.forEach((k) => (k.from === focus.id || k.to === focus.id) && (ids.add(k.from), ids.add(k.to)))
-    const frame = requestAnimationFrame(() => void rf.fitView({ nodes: [...ids].map((id) => ({ id })), padding: 0.15, maxZoom: 1.05, duration: 300 }))
+    const frame = requestAnimationFrame(() => void rf.fitView({ nodes: [...ids].map((id) => ({ id })), padding: "15%", maxZoom: 1.05, duration: 300 }))
     return () => cancelAnimationFrame(frame)
   }, [laid, focus, model.components, spec.connections, rf])
 

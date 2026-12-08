@@ -39,7 +39,7 @@ export function System() {
         </Section>
         <Section icon={MapIcon} title="ビューと元データ" className="lg:mt-0">
           <List>
-            <FieldTable cols={["name", "desc", "src"]}>
+            <FieldTable cols={["label", "desc", "src"]}>
               {MAP.map(([v, q, src]) => (
                 <TableRow key={v}>
                   <TableCell className="font-medium">{v}</TableCell>

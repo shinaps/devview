@@ -75,16 +75,20 @@ export function Api() {
             key={e.id}
             value={e.id}
             label={`${e.method} ${e.path}`}
-            className={cn(rowClass({ interactive: true }), "grid-cols-[44px_minmax(0,1.1fr)_minmax(0,1.2fr)_auto] max-md:grid-cols-[44px_minmax(0,1fr)_auto]")}
+            className={cn(rowClass({ interactive: true }), "items-center grid-cols-[44px_minmax(0,1.1fr)_minmax(0,1.2fr)_auto] max-lg:grid-cols-[44px_minmax(0,1fr)_auto] max-md:grid-cols-[44px_minmax(0,1fr)_auto]")}
             data-ref={e.id}
           >
             <RowId>{e.id}</RowId>
             <span className="flex min-w-0 items-center gap-2.5">
               <Method method={e.method} />
-              <code className="min-w-0 truncate">{e.path}</code>
+              <code className="min-w-0 truncate" title={e.path}>
+                {e.path}
+              </code>
             </span>
-            <span className="min-w-0 truncate text-muted-foreground max-md:hidden">{e.summary}</span>
-            <RowSide className="max-md:col-start-auto">
+            <span className="min-w-0 truncate text-muted-foreground max-lg:hidden" title={e.summary}>
+              {e.summary}
+            </span>
+            <RowSide className="my-0 max-md:col-start-auto">
               <Change change={e.change} />
             </RowSide>
           </ListboxItem>
@@ -98,7 +102,8 @@ export function Api() {
           <Change change={current.change} />
           {current.auth && <span className="ml-auto text-xs whitespace-nowrap text-muted-foreground">{current.auth}</span>}
         </CardHead>
-        <div className="grid grid-cols-2 max-md:grid-cols-1">
+        <div className="@container">
+          <div className="grid @min-[880px]:grid-cols-2">
           <section>
             <SubHead>
               <ArrowDownToLine size={13} />
@@ -106,13 +111,14 @@ export function Api() {
             </SubHead>
             <Fields fields={current.request} optional="任意" />
           </section>
-          <section className="border-l border-line max-md:border-t max-md:border-l-0">
+          <section className="border-t border-line @min-[880px]:border-t-0 @min-[880px]:border-l">
             <SubHead>
               <ArrowUpFromLine size={13} />
               レスポンス <code className="text-ink">{current.response.status}</code>
             </SubHead>
             <Fields fields={current.response.fields} optional="省略あり" />
           </section>
+          </div>
         </div>
         {current.errors.length > 0 && (
           <section className="border-t border-line">

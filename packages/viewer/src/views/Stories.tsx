@@ -2,7 +2,7 @@ import type { Endpoint, Flow, Story } from "@specview/schema"
 import { ChevronDown, TriangleAlert, Workflow } from "lucide-react"
 import { useState } from "react"
 import { cn } from "@/lib/utils"
-import { Card, Checks, chipsClass, Method, Page, RefChip, RowId } from "../components/parts"
+import { Card, Checks, chipsClass, Method, Page, RefChip, RowId, ScrollX } from "../components/parts"
 import { Sequence } from "../components/Sequence"
 import { useSpecData, useUI } from "../lib/store"
 
@@ -56,8 +56,8 @@ function StoryCard({ story: st, open, onToggle }: { story: Story; open: boolean;
   const bodyId = `story-${st.id}`
   return (
     <Card data-ref={st.id} current={current} className="mb-6">
-      <div className={cn("flex items-start gap-1 pr-2", open && "border-b border-line")}>
-        <button type="button" className="flex min-w-0 flex-1 cursor-pointer items-baseline gap-3 px-4.5 py-3.5 text-left hover:bg-hover" aria-current={current || undefined} onClick={() => select(st.id)}>
+      <div className={cn("flex items-start gap-1 pr-2 hover:bg-hover", open && "border-b border-line")}>
+        <button type="button" className="flex min-w-0 flex-1 cursor-pointer items-baseline gap-3 px-4.5 py-3.5 text-left focus-visible:-outline-offset-2" aria-current={current || undefined} onClick={() => select(st.id)}>
           <RowId className="w-11 flex-none">{st.id}</RowId>
           <span className="min-w-0">
             <span className="block text-base font-semibold">{st.want}</span>
@@ -66,7 +66,7 @@ function StoryCard({ story: st, open, onToggle }: { story: Story; open: boolean;
         </button>
         <button
           type="button"
-          className="mt-2.5 grid size-8 flex-none cursor-pointer place-items-center rounded-md text-muted-foreground hover:bg-hover hover:text-ink"
+          className="mt-2.5 grid size-8 flex-none cursor-pointer place-items-center rounded-md text-muted-foreground hover:bg-active hover:text-ink"
           aria-expanded={open}
           aria-controls={bodyId}
           aria-label={open ? "閉じる" : "開く"}
@@ -81,7 +81,7 @@ function StoryCard({ story: st, open, onToggle }: { story: Story; open: boolean;
             <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-x-8 gap-y-5 px-4.5 py-4 max-lg:grid-cols-1">
               <Checks items={st.acceptance} className="content-start gap-1.5 pl-14 max-md:pl-0" />
               {(endpoints.length > 0 || chips.length > 0) && (
-                <div className="grid content-start gap-3">
+                <div className="grid content-start gap-3 max-lg:pl-14 max-md:pl-0">
                   {endpoints.length > 0 && <Endpoints items={endpoints} />}
                   {chips.length > 0 && (
                     <div className={chipsClass}>
@@ -111,7 +111,9 @@ function Endpoints({ items }: { items: Endpoint[] }) {
         <li key={e.id}>
           <button type="button" className="flex w-full cursor-pointer items-center gap-2.5 rounded-md px-2 py-1.25 text-left text-sm hover:bg-hover" onClick={() => go(e.id)} title={e.summary || undefined}>
             <Method method={e.method} />
-            <code className="min-w-0 flex-none truncate max-md:flex-1">{e.path}</code>
+            <code className="min-w-0 flex-none truncate max-md:flex-1" title={e.path}>
+              {e.path}
+            </code>
             {e.summary && <span className="min-w-0 flex-1 truncate text-muted-foreground max-md:hidden">{e.summary}</span>}
           </button>
         </li>
@@ -129,9 +131,9 @@ function FlowBlock({ flow, story }: { flow: Flow; story: string }) {
         <RowId>{flow.id}</RowId>
         <span className="min-w-0 truncate font-medium">{flow.title}</span>
       </button>
-      <div className="overflow-x-auto px-1 pb-2">
+      <ScrollX className="px-1 pb-2">
         <Sequence flow={flow} emphasis={story} />
-      </div>
+      </ScrollX>
     </section>
   )
 }

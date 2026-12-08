@@ -87,7 +87,6 @@
 /* フローの図でストーリーごとの帯に使う色。spec.stories の順に巡回する。
    TSX からは style の var() でしか参照しないので、使われていなくても出力する(static)。 */
 @theme static {
-  /* フローの図でストーリーごとの帯に使う色。spec.stories の順に巡回する */
   --color-story-1: light-dark(#0f7b8a, #4fc6d6);
   --color-story-2: light-dark(#a8560a, #eba35e);
   --color-story-3: light-dark(#6d4fd0, #a99af5);
@@ -162,6 +161,8 @@
     color: var(--color-ink);
     font: var(--text-base) / var(--text-base--line-height) var(--font-sans);
     font-feature-settings: "cv11", "ss01", "ss03";
+    /* 日本語を文節で折り返す(「スペ/ック」のような単語の途中で切らない) */
+    word-break: auto-phrase;
     -webkit-font-smoothing: antialiased;
   }
   code {

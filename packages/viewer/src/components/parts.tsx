@@ -105,9 +105,9 @@ export const listClass = "divide-y divide-line overflow-hidden rounded-xl border
 
 /**
  * 行のグリッド。先頭は ID の列(44px)、アイコンだけの行は 16px。
- * 狭い画面では右端の列を本文の下へ回す。
+ * 本文が折り返しても ID と右端は1行目に揃える(上揃え)。狭い画面では右端の列を本文の下へ回す。
  */
-export const rowClass = cva("grid w-full min-h-12 items-center gap-3 px-4.5 py-3 text-left text-base", {
+export const rowClass = cva("grid w-full min-h-12 items-start gap-3 px-4.5 py-3 text-left text-base", {
   variants: {
     lead: {
       id: "grid-cols-[44px_minmax(0,1fr)_auto] max-md:grid-cols-[44px_minmax(0,1fr)]",
@@ -133,11 +133,11 @@ type Tone = "error" | "warn"
 const TONE_TEXT: Record<Tone, string> = { error: "text-err", warn: "text-mod" }
 
 export function RowId({ tone, className, children }: { tone?: Tone; className?: string; children: ReactNode }) {
-  return <span className={cn("inline-flex items-center font-mono text-xs text-muted-foreground", tone && TONE_TEXT[tone], className)}>{children}</span>
+  return <span className={cn("inline-flex h-5.5 items-center font-mono text-xs text-muted-foreground", tone && TONE_TEXT[tone], className)}>{children}</span>
 }
 
 export function RowSide({ className, children }: { className?: string; children: ReactNode }) {
-  return <span className={cn("inline-flex max-w-[320px] flex-wrap justify-end gap-1.5 max-md:col-start-2 max-md:max-w-full max-md:justify-start", className)}>{children}</span>
+  return <span className={cn("-my-px inline-flex max-w-[320px] flex-wrap justify-end gap-1.5 max-md:col-start-2 max-md:max-w-full max-md:justify-start", className)}>{children}</span>
 }
 
 export const emptyClass = "px-4.5 py-4 text-sm text-muted-foreground"
@@ -168,7 +168,7 @@ export function CardFoot({ children }: { children: ReactNode }) {
 }
 
 /** フィールド表の列。幅を固定して、カードをまたいでも列が揃うようにする */
-const COL_WIDTH = { name: "32%", type: "20%", src: "34%", key: "104px", status: "72px", desc: undefined } as const
+const COL_WIDTH = { name: "30%", label: "24%", type: "17%", src: "30%", key: "96px", status: "72px", desc: undefined } as const
 export type FieldCol = keyof typeof COL_WIDTH
 
 /**
@@ -222,6 +222,33 @@ export function Checks({ items, className }: { items: string[]; className?: stri
         </li>
       ))}
     </ul>
+  )
+}
+
+/**
+ * 横にスクロールする箱(シーケンス図など)。右に続きがあるあいだは右端を薄くして、続きがあることを見せる。
+ */
+export function ScrollX({ className, children }: { className?: string; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const [more, setMore] = useState(false)
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const on = () => setMore(el.scrollLeft + el.clientWidth < el.scrollWidth - 1)
+    on()
+    el.addEventListener("scroll", on, { passive: true })
+    const ro = new ResizeObserver(on)
+    ro.observe(el)
+    if (el.firstElementChild) ro.observe(el.firstElementChild)
+    return () => {
+      el.removeEventListener("scroll", on)
+      ro.disconnect()
+    }
+  }, [])
+  return (
+    <div ref={ref} data-more={more || undefined} className={cn("overflow-x-auto data-more:[mask-image:linear-gradient(to_right,#000_calc(100%-64px),transparent)]", className)}>
+      {children}
+    </div>
   )
 }
 
@@ -302,10 +329,16 @@ function RefContent({ model, id, idOnly }: { model: Model; id: string; idOnly?: 
   const ref = model.refs.get(id)!
   const kind = ref.kind === "component" ? model.components.get(id)?.kind : undefined
   const titled = !idOnly && ref.title && (ref.kind === "story" || ref.kind === "flow" || ref.kind === "decision" || ref.kind === "question")
+  const ep = ref.kind === "endpoint" ? model.endpoints.get(id) : undefined
   return (
     <>
       {kind && <KindGlyph kind={kind} size={12} />}
-      {ref.kind === "endpoint" ? (
+      {ep ? (
+        <>
+          <span className={cn("flex-none font-mono text-2xs font-semibold", METHOD_TONE[ep.method] ?? "text-muted-foreground")}>{ep.method}</span>
+          <code className="min-w-0 truncate">{ep.path}</code>
+        </>
+      ) : ref.kind === "endpoint" ? (
         <code className="min-w-0 truncate">{ref.label}</code>
       ) : (
         <span className={cn("flex-none", titled && "font-mono text-2xs text-muted-foreground", !titled && "min-w-0 truncate")}>{ref.label}</span>

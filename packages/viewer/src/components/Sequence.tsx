@@ -8,7 +8,7 @@ import { KindGlyph } from "./parts"
 
 /** 参加者1人分の列幅と、見出しの箱の幅 */
 const COL = 168
-const BOX = 148
+const BOX = 156
 const PAD = 12
 const TOP = 16
 const ROW = 40
@@ -214,7 +214,7 @@ export function Sequence({ flow, emphasis }: { flow: Flow; emphasis?: string }) 
               ["return", "var(--color-faint)"],
               ["async", "var(--color-primary)"],
             ].map(([t, c]) => (
-              <marker key={t} id={mk(t)} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <marker key={t} id={mk(t)} viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
                 <path d="M0,0L10,5L0,10z" fill={c} />
               </marker>
             ))}
