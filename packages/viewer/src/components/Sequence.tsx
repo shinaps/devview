@@ -17,6 +17,10 @@ const GUTTER = 136
 /** 狭い画面では ID だけを出す */
 const GUTTER_NARROW = 64
 const STORY_COLORS = 4
+/** 帯の上下の余白。帯は行の中で上下に2pxずつ詰めて描く */
+const BAND_INSET = 2
+/** ライフラインの下端から図の下端までの余白 */
+const BOTTOM = 8
 
 /** 線の上でも読めるよう、文字に背景色(帯の上では帯の色)の縁取りを付ける */
 const textClass = "fill-ink font-sans text-xs [paint-order:stroke] stroke-(--halo) stroke-5 [stroke-linejoin:round]"
@@ -142,7 +146,9 @@ export function Sequence({ flow, emphasis }: { flow: Flow; emphasis?: string }) 
   const wide = useMinWidth("md")
   const G = bands.length ? (wide ? GUTTER : GUTTER_NARROW) : 0
   const W = ps.length * COL + PAD * 2
-  const H = TOP + flow.steps.length * ROW + 16
+  // ライフラインは最後の行の帯の下端で止め、図はその少し下で終える
+  const END = TOP + flow.steps.length * ROW - BAND_INSET
+  const H = END + BOTTOM
   const X = (id: string) => PAD + ps.indexOf(id) * COL + COL / 2
   // 同じフローを1ページに何度も描くので、矢印の marker の id は描くたびに変える
   const uid = useId().replace(/[^a-zA-Z0-9]/g, "")
@@ -165,26 +171,33 @@ export function Sequence({ flow, emphasis }: { flow: Flow; emphasis?: string }) 
             key={`bg-${b.start}`}
             aria-hidden="true"
             className="absolute right-1 left-0 rounded-lg transition-[background-color] duration-150 motion-reduce:transition-none"
-            style={{ ...color(b.story), top: TOP + b.start * ROW + 2, height: (b.end - b.start + 1) * ROW - 4, background: bandFill(strength(b.story)) }}
+            style={{ ...color(b.story), top: TOP + b.start * ROW + BAND_INSET, height: (b.end - b.start + 1) * ROW - BAND_INSET * 2, background: bandFill(strength(b.story)) }}
           />
         ))}
-        {/* 横にスクロールしても帯の見出しが見えるよう、左の欄は左端に貼り付ける */}
+        {/* 横にスクロールしても帯の見出しが見えるよう、左の欄は左端に貼り付ける。
+            置く側の ScrollX は px-1 なので、その分だけ外へ出して貼り付け、左の隙間から矢印が覗かないようにする */}
         {G > 0 && (
-          <div className="sticky left-0 z-1 h-full flex-none" style={{ width: G }}>
+          <div className="sticky -left-1 z-1 h-full flex-none" style={{ width: G }}>
             {bands.map((b) => {
               const st = model.stories.get(b.story)
-              const h = (b.end - b.start + 1) * ROW - 4
-              const lines = Math.min(3, Math.max(1, Math.floor((h - 24) / 18)))
+              const h = (b.end - b.start + 1) * ROW - BAND_INSET * 2
+              // ID の1行と上下の余白を除いた高さに入る行数。入らない帯は ID だけにする(全文は title で読める)
+              const lines = Math.min(3, Math.floor((h - 32) / 18))
+              // ストーリーの下に描くときは、カードの見出しに同じ文があるので強調する帯は ID だけにする
+              const want = st && wide && b.story !== emphasis && lines > 0
+              const fill = bandFill(strength(b.story))
               return (
                 <button
                   key={`g-${b.start}`}
                   type="button"
                   className={cn(
-                    // 面は不透明のまま(下の矢印が透けないように)、中身だけを薄くする
-                    "absolute left-0 flex cursor-pointer gap-2.5 rounded-l-lg py-1 pr-2 pl-2 text-left transition-[background-color] duration-150 motion-reduce:transition-none *:transition-opacity *:duration-150",
+                    // 面は不透明のまま(下の矢印が透けないように)、中身だけを薄くする。
+                    // 右端は帯の色から透明へぼかし、横にスクロールしても箱の縁が立たないようにする
+                    "absolute left-0 flex cursor-pointer flex-col rounded-l-lg px-3 py-2 text-left transition-[background-color] duration-150 motion-reduce:transition-none *:transition-opacity *:duration-150",
+                    "after:pointer-events-none after:absolute after:inset-y-0 after:left-full after:w-3 after:bg-linear-to-r after:from-(--fill) after:to-transparent",
                     active && b.story !== active && "*:opacity-45",
                   )}
-                  style={{ ...color(b.story), top: TOP + b.start * ROW + 2, height: h, width: G - 8, background: bandFill(strength(b.story)) }}
+                  style={{ ...color(b.story), "--fill": fill, top: TOP + b.start * ROW + BAND_INSET, height: h, width: G - 8, background: fill } as CSSProperties}
                   title={st ? `${st.id} ${st.want}` : b.story}
                   aria-current={selected === b.story || undefined}
                   onClick={() => select(b.story)}
@@ -193,15 +206,12 @@ export function Sequence({ flow, emphasis }: { flow: Flow; emphasis?: string }) 
                   onFocus={() => setHover(b.story)}
                   onBlur={() => setHover(null)}
                 >
-                  <span className={cn("w-[3px] flex-none self-stretch rounded-full bg-band", selected === b.story && "w-1")} aria-hidden="true" />
-                  <span className="min-w-0">
-                    <span className="block font-mono text-2xs font-medium text-band">{b.story}</span>
-                    {st && wide && (
-                      <span className="overflow-hidden text-xs text-ink [display:-webkit-box] [-webkit-box-orient:vertical]" style={{ WebkitLineClamp: lines }}>
-                        {st.want}
-                      </span>
-                    )}
-                  </span>
+                  <span className="font-mono text-2xs font-medium text-band">{b.story}</span>
+                  {want && (
+                    <span className="mt-0.5 overflow-hidden text-xs text-ink [display:-webkit-box] [-webkit-box-orient:vertical]" style={{ WebkitLineClamp: lines }}>
+                      {st.want}
+                    </span>
+                  )}
                 </button>
               )
             })}
@@ -220,7 +230,7 @@ export function Sequence({ flow, emphasis }: { flow: Flow; emphasis?: string }) 
             ))}
           </defs>
           {ps.map((p) => (
-            <line key={p} className="stroke-line-2 [stroke-dasharray:2_4]" x1={X(p)} y1={0} x2={X(p)} y2={H - 4} />
+            <line key={p} className="stroke-line-2 [stroke-dasharray:2_4]" x1={X(p)} y1={0} x2={X(p)} y2={END} />
           ))}
           {flow.steps.map((st, i) => {
             const y = TOP + i * ROW + 22
