@@ -276,6 +276,19 @@ export function FieldTree<T extends Nested>({ items, row }: { items: T[]; row: (
   return <>{out}</>
 }
 
+/** 開閉する中身。高さをなめらかに変える(閉じても中身は残し、操作だけ止める) */
+export function Collapse({ open, id, children }: { open: boolean; id?: string; children: ReactNode }) {
+  return (
+    <div
+      id={id}
+      inert={!open}
+      className={cn("grid transition-[grid-template-rows] duration-(--duration-panel) ease-(--ease-out-soft) motion-reduce:transition-none", open ? "grid-rows-[1fr]" : "grid-rows-[0fr]")}
+    >
+      <div className="min-h-0 overflow-hidden">{children}</div>
+    </div>
+  )
+}
+
 /** 箇条書き(受け入れ条件など)。先頭に薄いチェックを付ける */
 export function Checks({ items, className }: { items: string[]; className?: string }) {
   return (

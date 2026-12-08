@@ -204,10 +204,12 @@ const DETAIL: Record<Exclude<RefKind, "zone">, (p: DetailProps) => ReactNode> = 
   question: QuestionDetail,
 }
 
-export function Inspector() {
+/** shown を渡すと、選択ではなくその要素を出す(閉じる動きの間、直前の中身を残すため) */
+export function Inspector({ shown }: { shown?: string | null }) {
   const { model } = useSpecData()
   const { selected, select } = useUI()
-  const ref: Ref | undefined = selected ? model.refs.get(selected) : undefined
+  const target = shown !== undefined ? shown : selected
+  const ref: Ref | undefined = target ? model.refs.get(target) : undefined
 
   if (!ref || ref.kind === "zone")
     return (

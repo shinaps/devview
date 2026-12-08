@@ -2,7 +2,7 @@ import type { Endpoint, Flow, Story } from "@specview/schema"
 import { ChevronDown, TriangleAlert, Workflow } from "lucide-react"
 import { useState } from "react"
 import { cn } from "@/lib/utils"
-import { Card, Checks, chipsClass, Method, Page, RefChip, RowId, ScrollX } from "../components/parts"
+import { Card, Checks, chipsClass, Collapse, Method, Page, RefChip, RowId, ScrollX } from "../components/parts"
 import { Sequence } from "../components/Sequence"
 import { useSpecData, useUI } from "../lib/store"
 
@@ -56,7 +56,7 @@ function StoryCard({ story: st, open, onToggle }: { story: Story; open: boolean;
   const bodyId = `story-${st.id}`
   return (
     <Card data-ref={st.id} current={current} className="mb-6">
-      <div className={cn("flex items-start gap-1 pr-2 hover:bg-hover", open && "border-b border-line")}>
+      <div className="flex items-start gap-1 pr-2 hover:bg-hover">
         <button type="button" className="flex min-w-0 flex-1 cursor-pointer items-baseline gap-3 px-4.5 py-3.5 text-left focus-visible:-outline-offset-2" aria-current={current || undefined} onClick={() => select(st.id)}>
           <RowId className="w-11 flex-none">{st.id}</RowId>
           <span className="min-w-0">
@@ -75,8 +75,9 @@ function StoryCard({ story: st, open, onToggle }: { story: Story; open: boolean;
           <ChevronDown size={16} aria-hidden="true" className={cn("transition-transform motion-reduce:transition-none", !open && "-rotate-90")} />
         </button>
       </div>
-      {open && (
-        <div id={bodyId}>
+      <Collapse open={open} id={bodyId}>
+        {/* 区切り線は畳む中身の側に置き、閉じる動きと一緒に消えるようにする */}
+        <div className="border-t border-line">
           {(st.acceptance.length > 0 || endpoints.length > 0 || chips.length > 0) && (
             <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-x-8 gap-y-5 px-4.5 py-4 max-lg:grid-cols-1">
               <Checks items={st.acceptance} className="content-start gap-1.5 pl-14 max-md:pl-0" />
@@ -98,7 +99,7 @@ function StoryCard({ story: st, open, onToggle }: { story: Story; open: boolean;
             <FlowBlock key={f.id} flow={f} story={st.id} />
           ))}
         </div>
-      )}
+      </Collapse>
     </Card>
   )
 }

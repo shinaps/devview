@@ -74,7 +74,13 @@
   /* 選択中の要素の輪 */
   --shadow-selected: 0 0 0 3px var(--color-primary-ring);
 
-  --animate-page-in: page-in 180ms ease-out;
+  /* 動きの速さと曲線。どの動きも短く、始めに速く終わりにゆっくり(画面の切り替えで待たせない) */
+  --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
+  --duration-panel: 220ms;
+  --default-transition-duration: 160ms;
+  --default-transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+
+  --animate-page-in: page-in 200ms cubic-bezier(0.22, 1, 0.36, 1);
   --animate-flash: flash 1.6s ease-out;
   @keyframes page-in {
     from { opacity: 0; translate: 0 4px; }
