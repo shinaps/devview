@@ -58,7 +58,10 @@ export function Sidebar({ onSearch }: { onSearch: () => void }) {
           {specs.map((x) => (
             <button key={x.id} type="button" className={sideItemClass} aria-current={x.id === currentId ? "true" : undefined} onClick={() => openSpec(x.id)}>
               <FileText size={15} strokeWidth={1.75} aria-hidden="true" />
-              <span className="min-w-0 truncate">{x.id}</span>
+              {/* 中身がわかるよう題名を出す。ID(イシュー番号など)はホバーで見られる */}
+              <span className="min-w-0 truncate" title={x.id}>
+                {x.title || x.id}
+              </span>
               {x.errors > 0 && (
                 <Badge variant="destructive" className="ml-auto rounded-full tabular-nums">
                   {x.errors}

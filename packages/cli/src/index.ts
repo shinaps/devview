@@ -125,21 +125,24 @@ function serve(target: string, port: number) {
 }
 
 /* ---------- publish ---------- */
-function publish(file: string, out?: string): number {
-  const v = load(resolve(file))
-  if (!v.ok || !v.spec) {
-    console.error(`${c.red}検証エラーがあるため公開できません。${c.reset} specview check ${file} で確認してください。`)
+/** 複数のスペックを渡すと1つの HTML にまとめ、ビューアのサイドバーで切り替えられるようにする */
+function publish(files: string[], out?: string): number {
+  const vs = files.map((f) => load(resolve(f)))
+  const bad = vs.filter((v) => !v.ok || !v.spec)
+  if (bad.length) {
+    console.error(`${c.red}検証エラーがあるため公開できません。${c.reset} specview check ${bad.map((v) => basename(v.file)).join(" ")} で確認してください。`)
     return 1
   }
+  const specs = vs.map((v) => v.spec!)
   const tpl = join(VIEWER_DIST, "index.html")
   if (!existsSync(tpl)) {
     console.error(NOT_BUILT)
     return 1
   }
   if (viewerIsStale()) console.warn(`${c.yellow}注意${c.reset} ${STALE}`)
-  const data = JSON.stringify(v.spec).replace(/</g, "\\u003c")
+  const data = JSON.stringify(specs.length === 1 ? specs[0] : specs).replace(/</g, "\\u003c")
   const html = readFileSync(tpl, "utf8").replace(/<script type="application\/json" id="spec">[\s\S]*?<\/script>/, `<script type="application/json" id="spec">${data}</script>`)
-  const dest = resolve(out ?? `${v.spec.feature.id}.html`)
+  const dest = resolve(out ?? `${specs[0].feature.id}.html`)
   writeFileSync(dest, html)
   console.log(`${c.green}✓${c.reset} ${dest} (${(html.length / 1024).toFixed(0)} KB)`)
   return 0
@@ -155,7 +158,7 @@ const help = `specview <command>
 
   check [dir|file...]      スペックを検証する(既定: .specview)
   serve [dir] [--port n]   ビューアをローカルで開く(既定: .specview, 4173)
-  publish <file> [-o out]  スペック埋め込みの単一 HTML を書き出す`
+  publish <file...> [-o out]  スペック埋め込みの単一 HTML を書き出す(複数なら切り替えられる)`
 
 switch (cmd) {
   case "check":
@@ -171,7 +174,7 @@ switch (cmd) {
       console.error(help)
       process.exit(1)
     }
-    process.exit(publish(args[0], out))
+    process.exit(publish(args, out))
   }
   default:
     console.log(help)

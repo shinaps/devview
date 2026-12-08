@@ -30,6 +30,13 @@ function fromRaw(raw: unknown, source: Loaded["source"], extra?: Partial<Loaded>
 /** 読み込み順: 埋め込み(publish) → serve の API → 同梱サンプル */
 export async function loadSpec(wantId?: string): Promise<Loaded> {
   const emb = embedded()
+  // publish に複数のスペックを渡すと配列で埋め込まれる。サイドバーで切り替える
+  if (Array.isArray(emb) && emb.length) {
+    const all = emb.map((raw) => fromRaw(raw, "embedded"))
+    const specs = all.flatMap((x) => x.specs)
+    const hit = all.find((x) => x.currentId === wantId) ?? all[0]
+    return { ...hit, specs }
+  }
   if (emb) return fromRaw(emb, "embedded")
   try {
     const list = await fetch("/api/specs").then((r) => (r.ok ? r.json() : Promise.reject()))
