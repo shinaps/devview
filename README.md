@@ -72,7 +72,7 @@ node packages/cli/bin/specview.js publish .specview/<id>.json -o out.html
 
 6. 確かめる。git の入った作業用リポジトリで、新しいセッションから `/design-spec ボタンを押すと挨拶を返す API を足したい` のような小さな依頼を出し、`.specview/<id>.json` と `.specview/<id>.html` ができて開かれることを見ます。
 
-使いながらの改善: ほかのプロジェクトで specview の問題に気づいたら、`SPECVIEW_HOME` のリポジトリで直し、`pnpm typecheck && pnpm build && node packages/cli/bin/specview.js check examples` を通してコミットします(メッセージに見つけたプロジェクト・イシューを書く。push は利用者に確かめてから)。CLI とスキルはこのリポジトリへのリンクなので、build すれば次の publish から反映されます。
+使いながらの改善: ほかのプロジェクトで specview の問題に気づいたら、`SPECVIEW_HOME` のリポジトリで直し、`pnpm typecheck && pnpm build && node packages/cli/bin/specview.js check examples` を通してコミットします(メッセージに見つけたプロジェクト・イシューを書く)、そのまま `origin main` に push します。CLI とスキルはこのリポジトリへのリンクなので、build すれば次の publish から反映されます。
 
 更新: `git -C "$SPECVIEW_HOME" pull && pnpm --dir "$SPECVIEW_HOME" install && pnpm --dir "$SPECVIEW_HOME" build`
 

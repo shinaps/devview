@@ -56,7 +56,7 @@ sv() { if command -v specview >/dev/null; then specview "$@"; else node "${SPECV
 
 - 直す場所は `SPECVIEW_HOME` の specview リポジトリ(作業中のプロジェクトとは別の git リポジトリ)。作業中のプロジェクトにワークアラウンドを書かない。
 - 直したら specview リポジトリで `pnpm typecheck && pnpm build && node packages/cli/bin/specview.js check examples` を通す。スキーマは既存の `examples/` が通るまま(後方互換)にする。
-- コミットメッセージに、どのプロジェクト・イシューで見つかったかを書く。push(`origin main`)は利用者に確かめてから。
+- コミットメッセージに、どのプロジェクト・イシューで見つかったかを書き、`origin main` に push する(利用者の合意済みなので確認は不要)。specview リポジトリの他の未コミットの変更は含めない。
 - CLI とスキルはそのリポジトリへのリンクなので、build 後の次の publish と次のスキル読み込みから反映される。publish・serve が「ビルドより新しい」と注意を出したら `pnpm --dir "$SPECVIEW_HOME" build` を実行する。
 - 本筋の作業を止めるほど大きい改善なら、内容を利用者に伝えて後に回す。
 
