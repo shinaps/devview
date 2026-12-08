@@ -141,6 +141,25 @@ export const Decision = z.object({
 
 export const Question = z.object({ id: Id, target: Id, text: Text })
 
+/**
+ * 実装レビュー。承認した設計で実装したあと、エージェントが要素ごとに設計どおりかを書き足す。
+ * 照合はコードの解析ではなくエージェント(LLM)の読みで行う。特定の言語やクラウドに寄せないため。
+ */
+export const ReviewStatus = z.enum(["ok", "diff", "missing"])
+export const ReviewItem = z.object({
+  target: Id,
+  status: ReviewStatus,
+  /** diff なら設計とどう違うか、missing なら何が残っているか */
+  note: Text.default(""),
+  code: z.array(z.object({ path: Text, line: z.number().int().positive().optional(), url: Text.optional() })).default([]),
+})
+export const Review = z.object({
+  updated: Text.default(""),
+  /** レビューした実装(ブランチ、コミット、PR など) */
+  source: Text.optional(),
+  items: z.array(ReviewItem).default([]),
+})
+
 export const Spec = z.object({
   specVersion: z.string().optional(),
   feature: z.object({
@@ -162,6 +181,7 @@ export const Spec = z.object({
   decisions: z.array(Decision).default([]),
   questions: z.array(Question).default([]),
   assumptions: z.array(Text).default([]),
+  review: Review.optional(),
 })
 
 export type Spec = z.infer<typeof Spec>
@@ -177,6 +197,8 @@ export type Table = z.infer<typeof Table>
 export type Bucket = z.infer<typeof Bucket>
 export type Decision = z.infer<typeof Decision>
 export type Question = z.infer<typeof Question>
+export type ReviewItem = z.infer<typeof ReviewItem>
+export type ReviewStatusKind = z.infer<typeof ReviewStatus>
 export type ChangeKind = z.infer<typeof Change>
 export type ComponentKind = z.infer<typeof Kind>
 
@@ -276,6 +298,23 @@ export function validate(raw: unknown): Validation {
     checkFields(e.response.fields, `endpoints.${i}.response.fields`)
   })
   spec.data.tables.forEach((t, i) => checkFields(t.columns, `data.tables.${i}.columns`))
+
+  if (spec.review) {
+    const seenTargets = new Set<string>()
+    spec.review.items.forEach((r, i) => {
+      need(all.has(r.target), `review.items.${i}.target`, `参照 "${r.target}" がありません`)
+      if (seenTargets.has(r.target)) errors.push({ path: `review.items.${i}.target`, message: `"${r.target}" のレビューが重複しています` })
+      seenTargets.add(r.target)
+      if (r.status !== "ok" && !r.note) warnings.push({ path: `review.items.${i}.note`, message: `${r.target} の note に、何が違うか・何が残っているかを書いてください` })
+    })
+    // 新規・変更した要素は、どれもレビューで確かめる
+    const changed = [...spec.components, ...spec.endpoints, ...spec.data.tables, ...spec.data.buckets].filter((x) => x.change && x.change !== "removed")
+    changed.forEach((x) => {
+      const id = "id" in x ? x.id : x.name
+      if (!seenTargets.has(id)) warnings.push({ path: "review.items", message: `${id} は${x.change === "new" ? "新規" : "変更"}ですが、実装レビューにありません` })
+    })
+    spec.stories.forEach((st) => seenTargets.has(st.id) || warnings.push({ path: "review.items", message: `${st.id} が実装レビューにありません` }))
+  }
 
   const referenced = new Set(spec.stories.flatMap((s) => s.refs))
   spec.flows.forEach((f, i) => referenced.has(f.id) || warnings.push({ path: `flows.${i}`, message: `${f.id} はどのストーリーにも紐づいていません` }))

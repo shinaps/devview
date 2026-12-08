@@ -1,4 +1,4 @@
-import type { ChangeKind, ComponentKind } from "@specview/schema"
+import type { ChangeKind, ComponentKind, ReviewItem, ReviewStatusKind } from "@specview/schema"
 import { cva, type VariantProps } from "class-variance-authority"
 import {
   AppWindow,
@@ -9,6 +9,9 @@ import {
   Braces,
   Check,
   ChevronRight,
+  CircleAlert,
+  CircleCheck,
+  CircleDashed,
   Copy,
   Cpu,
   Database,
@@ -327,6 +330,72 @@ export function Pill({ change, className }: { change: ChangeKind; className?: st
     <Badge variant={PILL_VARIANT[change]} className={className}>
       {CHANGE_LABEL[change]}
     </Badge>
+  )
+}
+
+/* ---------- 実装レビュー ---------- */
+
+export const REVIEW_META: Record<ReviewStatusKind, { label: string; icon: LucideIcon; className: string }> = {
+  ok: { label: "設計どおり", icon: CircleCheck, className: "text-new" },
+  diff: { label: "設計と違う", icon: CircleAlert, className: "text-err" },
+  missing: { label: "未実装", icon: CircleDashed, className: "text-mod" },
+}
+
+/** 実装レビューの状態。アイコンと色で示し、label なしでは文字を出さない(行の中など狭い所用) */
+export function ReviewMark({ status, label, className }: { status: ReviewStatusKind; label?: boolean; className?: string }) {
+  const m = REVIEW_META[status]
+  const Icon = m.icon
+  return (
+    <span className={cn("inline-flex flex-none items-center gap-1 text-xs font-medium whitespace-nowrap", m.className, className)} title={label ? undefined : m.label}>
+      <Icon size={14} strokeWidth={2} aria-hidden={label ? "true" : undefined} aria-label={label ? undefined : m.label} />
+      {label && m.label}
+    </span>
+  )
+}
+
+/** 要素IDから実装レビューの状態を引いて出す。レビューがなければ何も出さない */
+export function ReviewOf({ id, label, className }: { id: string; label?: boolean; className?: string }) {
+  const { model } = useSpecData()
+  const r = model.review.get(id)
+  return r ? <ReviewMark status={r.status} label={label} className={className} /> : null
+}
+
+/** 設計どおりでない要素の、違い・残りの説明。インスペクタを開かないビュー(API)のカードに出す */
+export function ReviewNote({ id }: { id: string }) {
+  const { model } = useSpecData()
+  const r = model.review.get(id)
+  if (!r || r.status === "ok" || (!r.note && !r.code.length)) return null
+  return (
+    <div className="flex gap-2.5 border-b border-line bg-soft px-4.5 py-3 text-sm">
+      <ReviewMark status={r.status} className="mt-0.5 self-start" />
+      <div className="min-w-0">
+        {r.note}
+        <CodeLocations code={r.code} />
+      </div>
+    </div>
+  )
+}
+
+/** 実装の場所。URL があればリンクにする */
+export function CodeLocations({ code }: { code: ReviewItem["code"] }) {
+  if (!code.length) return null
+  return (
+    <ul className="mt-1.5 grid gap-0.5">
+      {code.map((c, i) => {
+        const text = c.line ? `${c.path}:${c.line}` : c.path
+        return (
+          <li key={i} className="min-w-0 truncate font-mono text-2xs text-muted-foreground">
+            {c.url ? (
+              <a href={c.url} target="_blank" rel="noreferrer" className="underline decoration-line-2 underline-offset-2 hover:text-ink">
+                {text}
+              </a>
+            ) : (
+              text
+            )}
+          </li>
+        )
+      })}
+    </ul>
   )
 }
 

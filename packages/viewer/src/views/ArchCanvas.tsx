@@ -1,4 +1,4 @@
-import type { Spec } from "@specview/schema"
+import type { ReviewStatusKind, Spec } from "@specview/schema"
 import { Background, BaseEdge, EdgeLabelRenderer, Handle, MarkerType, Position, ReactFlow, ReactFlowProvider, useReactFlow, type Edge, type EdgeProps, type Node, type NodeProps } from "@xyflow/react"
 import "@xyflow/react/dist/style.css"
 import ELK, { type ElkExtendedEdge, type ElkNode } from "elkjs/lib/elk.bundled.js"
@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button"
 import { ButtonGroup } from "@/components/ui/button-group"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
-import { KindIcon, Pill } from "../components/parts"
+import { KindIcon, Pill, ReviewMark } from "../components/parts"
 import { useSpecData, useUI } from "../lib/store"
 
 const elk = new ELK()
@@ -20,7 +20,7 @@ const LABEL_H = 18
 const LABEL_PAD_X = 14
 
 type Pt = { x: number; y: number }
-type CompData = { id: string; name: string; tech: string; kind: Spec["components"][number]["kind"]; change?: "new" | "modified" | "removed"; state: "sel" | "rel" | "dim" | "idle"; flash: boolean }
+type CompData = { id: string; name: string; tech: string; kind: Spec["components"][number]["kind"]; change?: "new" | "modified" | "removed"; review?: ReviewStatusKind; state: "sel" | "rel" | "dim" | "idle"; flash: boolean }
 type ZoneData = { name: string }
 type EdgeData = { points: Pt[]; label: string; labelBox?: Box; async?: boolean; state: "on" | "dim" | "idle"; onHover: (on: boolean) => void }
 
@@ -366,6 +366,7 @@ const CompNode = memo(function CompNode({ data }: NodeProps<Node<CompData>>) {
           {data.tech}
         </span>
       </span>
+      {data.review && <ReviewMark status={data.review} className="ml-auto" />}
       <Handle type="source" position={Position.Right} className={handleClass} isConnectable={false} />
     </button>
   )
@@ -559,7 +560,7 @@ function Canvas() {
         type: "comp",
         parentId,
         position: { x: n.x!, y: n.y! },
-        data: { id: c.id, name: c.name, tech: c.tech, kind: c.kind, change: c.change, state, flash: changed.has(c.id) },
+        data: { id: c.id, name: c.name, tech: c.tech, kind: c.kind, change: c.change, review: model.review.get(c.id)?.status, state, flash: changed.has(c.id) },
         draggable: false,
         width: NW,
         height: NH,

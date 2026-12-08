@@ -17,6 +17,8 @@ import {
   Method,
   Page,
   RefChip,
+  ReviewNote,
+  ReviewOf,
   rowClass,
   RowId,
   RowSide,
@@ -93,6 +95,7 @@ export function Api() {
               {e.summary}
             </span>
             <RowSide className="my-0 max-md:col-start-auto">
+              <ReviewOf id={e.id} />
               <Change change={e.change} />
             </RowSide>
           </ListboxItem>
@@ -104,8 +107,10 @@ export function Api() {
           <Method method={current.method} />
           <CardTitle mono>{current.path}</CardTitle>
           <Change change={current.change} />
+          <ReviewOf id={current.id} label />
           {current.auth && <span className="ml-auto text-xs whitespace-nowrap text-muted-foreground">{current.auth}</span>}
         </CardHead>
+        <ReviewNote id={current.id} />
         <div className="@container">
           <div className="grid @min-[880px]:grid-cols-2">
           <section>

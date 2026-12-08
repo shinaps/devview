@@ -1,6 +1,6 @@
 import { FileJson } from "lucide-react"
 import { TableCell, TableRow } from "@/components/ui/table"
-import { Card, CardFoot, CardHead, CardTitle, Change, Checks, chipsClass, FieldTable, FieldTree, FieldType, KindIcon, Page, RefChip, Tag } from "../components/parts"
+import { Card, CardFoot, CardHead, CardTitle, Change, Checks, chipsClass, FieldTable, FieldTree, FieldType, KindIcon, Page, RefChip, ReviewOf, Tag } from "../components/parts"
 import { useSpecData, useUI } from "../lib/store"
 
 export function Data() {
@@ -27,6 +27,7 @@ export function Data() {
               {storeIcon(t.store)}
               <CardTitle>{t.name}</CardTitle>
               <Change change={t.change} />
+              <ReviewOf id={t.name} label />
               {t.file && <code className="min-w-0 truncate text-xs text-muted-foreground">{t.file}</code>}
             </CardHead>
             <FieldTable cols={["name", "type", "key", "desc"]}>
@@ -67,6 +68,7 @@ export function Data() {
             {storeIcon(b.store)}
             <CardTitle>{b.name}</CardTitle>
             <Change change={b.change} />
+            <ReviewOf id={b.name} label />
             <code className="min-w-0 text-xs text-muted-foreground">{b.key}</code>
           </CardHead>
           <Checks items={b.rules} className="px-4.5 py-3.5" />

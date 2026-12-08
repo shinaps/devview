@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 
 import { cn } from "@/lib/utils"
 import type { Model, Ref, RefKind } from "../lib/model"
 import { useSpecData, useUI } from "../lib/store"
-import { Change, Checks, chipsClass, Collapse, IconButton, KindGlyph, KindIcon, LeavesView, Method, MiniFields, RefChip } from "./parts"
+import { Change, Checks, chipsClass, CodeLocations, Collapse, IconButton, KindGlyph, KindIcon, LeavesView, Method, MiniFields, RefChip, ReviewMark } from "./parts"
 
 const groupClass = "mt-6 border-t border-line pt-4"
 const groupHeadClass = "mb-2.5 text-xs font-medium text-faint"
@@ -321,6 +321,7 @@ export function Inspector({ shown }: { shown?: string | null }) {
   const qs = model.questionsFor(id)
   const decisions = back.filter((b) => model.refs.get(b)?.kind === "decision")
   const Detail = DETAIL[ref.kind]
+  const review = model.review.get(id)
 
   // 右上のボタンの数だけ、見出しの右に余白を空ける
   return (
@@ -336,6 +337,13 @@ export function Inspector({ shown }: { shown?: string | null }) {
         </IconButton>
       </div>
       <Detail model={model} id={id} back={back} />
+      {review && (
+        <Group title="実装">
+          <ReviewMark status={review.status} label />
+          {review.note && <p className="mt-1 text-sm">{review.note}</p>}
+          <CodeLocations code={review.code} />
+        </Group>
+      )}
       {decisions.length > 0 && ref.kind !== "decision" && (
         <Group title="判断">
           {decisions.map((d) => {

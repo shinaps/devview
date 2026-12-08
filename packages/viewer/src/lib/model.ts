@@ -1,4 +1,4 @@
-import type { Bucket, Component, Decision, Endpoint, Flow, Question, Spec, Story, Table, Validation } from "@specview/schema"
+import type { Bucket, Component, Decision, Endpoint, Flow, Question, ReviewItem, Spec, Story, Table, Validation } from "@specview/schema"
 
 export type View = "overview" | "stories" | "flows" | "api" | "data"
 export const VIEWS: View[] = ["overview", "stories", "flows", "api", "data"]
@@ -28,6 +28,8 @@ export interface Model {
   /** ある要素を参照している要素のID */
   backlinks: Map<string, Set<string>>
   questionsFor: (id: string) => Spec["questions"]
+  /** 実装レビューの結果(対象の要素IDで引く)。レビュー前は空 */
+  review: Map<string, ReviewItem>
 }
 
 const add = (m: Map<string, Set<string>>, k: string, v: string) => {
@@ -73,6 +75,7 @@ export function buildModel(spec: Spec): Model {
     zones: byId(spec.zones),
     backlinks,
     questionsFor: (id) => questionsByTarget.get(id) ?? [],
+    review: new Map((spec.review?.items ?? []).map((r) => [r.target, r])),
   }
 }
 

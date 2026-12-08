@@ -1,5 +1,6 @@
-import { CircleHelp, Lightbulb, ListChecks } from "lucide-react"
-import { ChipText, List, Page, Prose, RefTag, Row, RowId, RowSide, Section } from "../components/parts"
+import type { ReviewStatusKind } from "@specview/schema"
+import { CircleHelp, Lightbulb, ListChecks, ScanSearch } from "lucide-react"
+import { ChipText, CodeLocations, List, Page, Prose, RefTag, REVIEW_META, ReviewMark, Row, RowId, RowSide, Section } from "../components/parts"
 import { useSpecData, useUI } from "../lib/store"
 import { ArchCanvas } from "./ArchCanvas"
 
@@ -15,6 +16,8 @@ export function Overview() {
       <ArchCanvas />
 
       <Prose className="mt-10">
+        {s.review && <ImplReview />}
+
         {s.questions.length > 0 && (
           <Section icon={CircleHelp} title="未決事項">
             <List>
@@ -64,5 +67,46 @@ export function Overview() {
         )}
       </Prose>
     </Page>
+  )
+}
+
+const PROBLEMS: ReviewStatusKind[] = ["diff", "missing"]
+
+/** 実装レビュー。設計どおりでない要素だけを並べ、設計どおりのものは件数だけ出す(人が判断するのは違う所なので) */
+function ImplReview() {
+  const { model } = useSpecData()
+  const { select, selected } = useUI()
+  const r = model.spec.review!
+  const problems = r.items.filter((x) => PROBLEMS.includes(x.status)).sort((a, b) => PROBLEMS.indexOf(a.status) - PROBLEMS.indexOf(b.status))
+  const ok = r.items.length - problems.length
+  return (
+    <Section icon={ScanSearch} title="実装レビュー">
+      <p className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
+        {(["ok", "diff", "missing"] as const).map((st) => (
+          <span key={st} className="inline-flex items-center gap-1.5">
+            <ReviewMark status={st} />
+            {REVIEW_META[st].label}
+            <span className="text-ink tabular-nums">{st === "ok" ? ok : problems.filter((x) => x.status === st).length}</span>
+          </span>
+        ))}
+        {r.source && <code className="ml-auto text-xs">{r.source}</code>}
+      </p>
+      {problems.length > 0 && (
+        <List>
+          {problems.map((x) => (
+            <Row key={x.target} selected={selected === x.target} onClick={() => select(x.target)}>
+              <ReviewMark status={x.status} className="w-11" />
+              <span className="min-w-0">
+                {x.note}
+                <CodeLocations code={x.code} />
+              </span>
+              <RowSide>
+                <RefTag id={x.target} />
+              </RowSide>
+            </Row>
+          ))}
+        </List>
+      )}
+    </Section>
   )
 }
