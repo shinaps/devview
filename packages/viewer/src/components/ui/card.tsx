@@ -3,7 +3,7 @@ import { cn } from "@/lib/utils"
 
 // shadcn/ui (base-nova) の Card。見出し・本文・フッターの間は罫線で区切る。
 function Card({ className, ...props }: React.ComponentProps<"div">) {
-  return <div data-slot="card" className={cn("group/card flex flex-col overflow-hidden rounded-3xl border border-line bg-card text-card-foreground shadow-xs", className)} {...props} />
+  return <div data-slot="card" className={cn("group/card flex flex-col overflow-hidden rounded-xl border border-line bg-card text-card-foreground shadow-xs", className)} {...props} />
 }
 
 function CardHeader({ className, ...props }: React.ComponentProps<"div">) {
@@ -11,11 +11,11 @@ function CardHeader({ className, ...props }: React.ComponentProps<"div">) {
 }
 
 function CardTitle({ className, ...props }: React.ComponentProps<"div">) {
-  return <div data-slot="card-title" className={cn("text-lg font-semibold", className)} {...props} />
+  return <div data-slot="card-title" className={cn("text-base font-semibold", className)} {...props} />
 }
 
 function CardDescription({ className, ...props }: React.ComponentProps<"div">) {
-  return <div data-slot="card-description" className={cn("text-md text-muted-foreground", className)} {...props} />
+  return <div data-slot="card-description" className={cn("text-sm text-muted-foreground", className)} {...props} />
 }
 
 function CardAction({ className, ...props }: React.ComponentProps<"div">) {

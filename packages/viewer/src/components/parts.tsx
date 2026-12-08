@@ -1,4 +1,5 @@
 import type { ChangeKind, ComponentKind } from "@specview/schema"
+import { cva, type VariantProps } from "class-variance-authority"
 import {
   AppWindow,
   Archive,
@@ -23,7 +24,7 @@ import {
   BookOpen,
   type LucideIcon,
 } from "lucide-react"
-import { useState, type ComponentProps, type ReactNode } from "react"
+import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card as UICard, CardFooter, CardHeader, CardTitle as UICardTitle } from "@/components/ui/card"
@@ -31,10 +32,8 @@ import { Kbd } from "@/components/ui/kbd"
 import { Table, TableBody } from "@/components/ui/table"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
-import { CHANGE_LABEL, type View } from "../lib/model"
-import { useSpec } from "../lib/store"
-
-export { cn }
+import { CHANGE_LABEL, type Model, type View } from "../lib/model"
+import { useSpecData, useUI } from "../lib/store"
 
 export const KIND_ICON: Record<ComponentKind, LucideIcon> = {
   client: Monitor,
@@ -68,22 +67,33 @@ export function Page({ title, sub, children }: { title: string; sub?: string; ch
   return (
     <div className="max-w-[1160px] animate-page-in px-10 pt-9 pb-24 motion-reduce:animate-none max-md:px-4 max-md:pt-5 max-md:pb-12">
       <header className="mb-6">
-        <h1 className="text-3xl leading-tight font-semibold tracking-[-0.02em]">{title}</h1>
-        {sub && <p className="mt-1.5 max-w-[70ch] text-xl text-muted-foreground">{sub}</p>}
+        <h1 className="text-xl font-semibold tracking-[-0.02em]">{title}</h1>
+        {sub && <p className="mt-1.5 max-w-[70ch] text-base text-muted-foreground">{sub}</p>}
       </header>
       {children}
     </div>
   )
 }
 
-export function SectionHead({ icon: Icon, title, count, children }: { icon?: LucideIcon; title: string; count?: number; children?: ReactNode }) {
+/** 節の見出し。ページや節の最初に来るときは上の余白を取らない */
+export function SectionHead({ icon: Icon, title, count, actions }: { icon?: LucideIcon; title: string; count?: number; actions?: ReactNode }) {
   return (
-    <div className="mt-10 mb-3 flex items-center gap-2 text-md font-semibold">
+    <div className="mt-10 mb-3 flex items-center gap-2 text-sm font-semibold first:mt-0">
       {Icon && <Icon size={14} strokeWidth={1.75} aria-hidden="true" className="text-faint" />}
       <span>{title}</span>
       {count !== undefined && <span className="font-normal text-faint">{count}</span>}
-      {children && <span className="ml-auto inline-flex items-center gap-2 font-normal">{children}</span>}
+      {actions && <span className="ml-auto inline-flex items-center gap-2 font-normal">{actions}</span>}
     </div>
+  )
+}
+
+/** 見出し付きの節。ページや列の最初に来るときは上の余白を取らない */
+export function Section({ className, children, ...head }: Parameters<typeof SectionHead>[0] & { className?: string; children: ReactNode }) {
+  return (
+    <section className={cn("mt-10 first:mt-0", className)}>
+      <SectionHead {...head} />
+      {children}
+    </section>
   )
 }
 
@@ -91,18 +101,32 @@ export function SectionHead({ icon: Icon, title, count, children }: { icon?: Luc
 export function List({ className, ...props }: ComponentProps<"div">) {
   return <div className={cn(listClass, className)} {...props} />
 }
-export const listClass = "divide-y divide-line overflow-hidden rounded-2xl border border-line bg-panel shadow-xs"
+export const listClass = "divide-y divide-line overflow-hidden rounded-xl border border-line bg-panel shadow-xs"
 
-export const rowClass = (opts: { interactive?: boolean } = {}) =>
-  cn(
-    "grid w-full min-h-12 grid-cols-[52px_minmax(0,1fr)_auto] items-center gap-4 px-4.5 py-3 text-left text-base leading-[1.55] max-md:grid-cols-[40px_minmax(0,1fr)]",
-    opts.interactive && "cursor-pointer hover:bg-hover focus-visible:-outline-offset-2 aria-pressed:bg-primary-soft aria-selected:bg-primary-soft",
-  )
+/**
+ * 行のグリッド。先頭は ID の列(44px)、アイコンだけの行は 16px。
+ * 狭い画面では右端の列を本文の下へ回す。
+ */
+export const rowClass = cva("grid w-full min-h-12 items-center gap-3 px-4.5 py-3 text-left text-base", {
+  variants: {
+    lead: {
+      id: "grid-cols-[44px_minmax(0,1fr)_auto] max-md:grid-cols-[44px_minmax(0,1fr)]",
+      icon: "grid-cols-[16px_minmax(0,1fr)_auto] max-md:grid-cols-[16px_minmax(0,1fr)]",
+    },
+    interactive: {
+      true: "cursor-pointer hover:bg-hover focus-visible:-outline-offset-2 aria-[current]:bg-primary-soft aria-selected:bg-primary-soft",
+      false: "",
+    },
+  },
+  defaultVariants: { lead: "id", interactive: false },
+})
 
-/** リストの1行。onClick があればボタンになる。 */
-export function Row({ className, onClick, selected, ...props }: { className?: string; onClick?: () => void; selected?: boolean; children: ReactNode; "data-ref"?: string }) {
-  if (onClick) return <button type="button" className={cn(rowClass({ interactive: true }), className)} aria-pressed={selected} onClick={onClick} {...props} />
-  return <div className={cn(rowClass(), className)} {...props} />
+type RowProps = { className?: string; onClick?: () => void; selected?: boolean; children: ReactNode; "data-ref"?: string } & VariantProps<typeof rowClass>
+
+/** リストの1行。onClick があればボタンになる。選択中は aria-current。 */
+export function Row({ className, onClick, selected, lead, ...props }: RowProps) {
+  if (onClick) return <button type="button" className={cn(rowClass({ lead, interactive: true }), className)} aria-current={selected || undefined} onClick={onClick} {...props} />
+  return <div className={cn(rowClass({ lead }), className)} {...props} />
 }
 
 type Tone = "error" | "warn"
@@ -113,65 +137,88 @@ export function RowId({ tone, className, children }: { tone?: Tone; className?: 
 }
 
 export function RowSide({ className, children }: { className?: string; children: ReactNode }) {
-  return <span className={cn("inline-flex max-w-[280px] flex-wrap justify-end gap-1 max-md:col-start-2 max-md:max-w-full max-md:justify-start", className)}>{children}</span>
+  return <span className={cn("inline-flex max-w-[320px] flex-wrap justify-end gap-1.5 max-md:col-start-2 max-md:max-w-full max-md:justify-start", className)}>{children}</span>
 }
 
-export const emptyClass = "p-3.5 text-md text-faint"
+export const emptyClass = "px-4.5 py-4 text-sm text-muted-foreground"
 
 export function Card({ className, current, ...props }: ComponentProps<"div"> & { current?: boolean }) {
-  return <UICard className={cn("mb-5", current && "border-primary-ring shadow-[0_0_0_3px_var(--color-primary-soft)]", className)} aria-current={current || undefined} {...props} />
+  return <UICard className={cn("mb-5", current && "border-primary shadow-selected", className)} {...props} />
 }
 
 /** カードの見出し。onClick があればボタンになる。 */
-export function CardHead({ onClick, children }: { onClick?: () => void; children: ReactNode }) {
+export function CardHead({ onClick, selected, children }: { onClick?: () => void; selected?: boolean; children: ReactNode }) {
   if (onClick)
     return (
       <CardHeader className="p-0">
-        <button type="button" className="flex w-full cursor-pointer flex-wrap items-center gap-x-3 gap-y-2 px-4.5 py-3.5 text-left hover:bg-hover [&>svg]:text-faint" onClick={onClick}>
+        <button type="button" className="flex w-full cursor-pointer flex-wrap items-center gap-x-3 gap-y-2 px-4.5 py-3.5 text-left hover:bg-hover" aria-current={selected || undefined} onClick={onClick}>
           {children}
         </button>
       </CardHeader>
     )
-  return <CardHeader className="[&>svg]:text-faint">{children}</CardHeader>
+  return <CardHeader>{children}</CardHeader>
 }
 
 export function CardTitle({ mono, children }: { mono?: boolean; children: ReactNode }) {
-  return <UICardTitle className={cn(mono && "font-mono")}>{children}</UICardTitle>
+  return <UICardTitle className={cn("min-w-0", mono && "font-mono")}>{children}</UICardTitle>
 }
 
 export function CardFoot({ children }: { children: ReactNode }) {
   return <CardFooter>{children}</CardFooter>
 }
 
-/** フィールド表。罫線と、変更のある行の左端の色を持つ。 */
-export function FieldTable({ children }: { children: ReactNode }) {
+/** フィールド表の列。幅を固定して、カードをまたいでも列が揃うようにする */
+const COL_WIDTH = { name: "32%", type: "20%", src: "34%", key: "104px", status: "72px", desc: undefined } as const
+export type FieldCol = keyof typeof COL_WIDTH
+
+/**
+ * フィールド表。罫線と、変更のある行の左端の色を持つ。
+ * 狭い画面では1行目に名前と型、2行目に説明の形に積む。
+ */
+export function FieldTable({ cols, children }: { cols: FieldCol[]; children: ReactNode }) {
   return (
     <Table
       className={cn(
-        "md:[&_td:first-child]:whitespace-nowrap [&_td:last-child]:min-w-[10em]",
+        "table-fixed",
         "[&_tr[data-change=new]_td:first-child]:shadow-[inset_2px_0_var(--color-new)] [&_tr[data-change=modified]_td:first-child]:shadow-[inset_2px_0_var(--color-mod)]",
+        "max-md:block max-md:[&_tbody]:block",
+        "max-md:[&_tr]:flex max-md:[&_tr]:flex-wrap max-md:[&_tr]:items-baseline max-md:[&_tr]:gap-x-3 max-md:[&_tr]:gap-y-1 max-md:[&_tr]:border-b max-md:[&_tr]:border-line max-md:[&_tr]:px-4.5 max-md:[&_tr]:py-2.5 max-md:[&_tr:last-child]:border-b-0",
+        "max-md:[&_td]:border-0 max-md:[&_td]:p-0 max-md:[&_td:empty]:hidden max-md:[&_td:last-child]:basis-full",
+        "max-md:[&_tr[data-change]_td:first-child]:shadow-none max-md:[&_tr[data-change=new]]:shadow-[inset_2px_0_var(--color-new)] max-md:[&_tr[data-change=modified]]:shadow-[inset_2px_0_var(--color-mod)]",
       )}
     >
+      <colgroup>
+        {cols.map((c, i) => (
+          <col key={`${c}-${i}`} style={{ width: COL_WIDTH[c] }} />
+        ))}
+      </colgroup>
       <TableBody>{children}</TableBody>
     </Table>
   )
 }
 
-export function FieldName({ children }: { children: ReactNode }) {
-  return <code className="font-medium break-normal">{children}</code>
+/** 識別子を「.」や「/」の後ろでだけ折り返せるようにする(単語の途中で切らない) */
+function breakable(text: string) {
+  const parts = text.split(/(?<=[./_·])/)
+  return parts.flatMap((p, i) => (i < parts.length - 1 ? [p, <wbr key={i} />] : [p]))
 }
 
-export function FieldType({ children }: { children: ReactNode }) {
-  return <code className="break-normal whitespace-nowrap text-muted-foreground">{children}</code>
+export function FieldName({ children }: { children: string }) {
+  return <code className="font-medium">{breakable(children)}</code>
 }
 
-/** チェックボックス風の箇条書き(受け入れ条件など) */
+export function FieldType({ children }: { children: string }) {
+  return <code className="text-muted-foreground">{breakable(children)}</code>
+}
+
+/** 箇条書き(受け入れ条件など)。先頭に薄いチェックを付ける */
 export function Checks({ items, className }: { items: string[]; className?: string }) {
   return (
-    <ul className={cn("grid gap-0.75", className)}>
+    <ul className={cn("grid gap-1", className)}>
       {items.map((a) => (
-        <li key={a} className="flex gap-2 text-md text-muted-foreground before:mt-1 before:size-[11px] before:flex-none before:rounded-[3px] before:border-[1.25px] before:border-line-2 before:content-['']">
-          {a}
+        <li key={a} className="flex gap-2 text-sm text-muted-foreground">
+          <Check size={13} strokeWidth={2} aria-hidden="true" className="mt-1 flex-none text-faint" />
+          <span className="min-w-0">{a}</span>
         </li>
       ))}
     </ul>
@@ -183,7 +230,7 @@ export function Checks({ items, className }: { items: string[]; className?: stri
 export function Tag({ className, children }: { className?: string; children: ReactNode }) {
   return (
     <Badge variant="secondary" className={cn("flex-none", className)}>
-      <span className="truncate">{children}</span>
+      <span className="min-w-0 truncate">{children}</span>
     </Badge>
   )
 }
@@ -204,12 +251,33 @@ export function Change({ change, quiet, className }: { change?: ChangeKind; quie
   return <Pill change={change} className={className} />
 }
 
+const kindIconVariants = cva("grid flex-none place-items-center border border-kind/30 bg-kind/12 text-kind", {
+  variants: {
+    size: {
+      sm: "size-6 rounded-md [&>svg]:size-3.5",
+      md: "size-8 rounded-lg [&>svg]:size-4",
+      lg: "size-9 rounded-lg [&>svg]:size-4.5",
+    },
+  },
+  defaultVariants: { size: "md" },
+})
+
 /** 部品の種類を示す色付きアイコン */
-export function KindIcon({ kind, size = 28, iconSize = 15, className }: { kind: ComponentKind; size?: number; iconSize?: number; className?: string }) {
+export function KindIcon({ kind, size, className }: { kind: ComponentKind; className?: string } & VariantProps<typeof kindIconVariants>) {
   const Icon = KIND_ICON[kind]
   return (
-    <span data-kind={kind} className={cn("grid flex-none place-items-center rounded-lg border border-kind/30 bg-kind/12 text-kind", className)} style={{ width: size, height: size }}>
-      <Icon size={iconSize} strokeWidth={1.9} />
+    <span data-kind={kind} className={cn(kindIconVariants({ size }), className)}>
+      <Icon strokeWidth={1.9} aria-hidden="true" />
+    </span>
+  )
+}
+
+/** 枠のない種類アイコン(行やチップの中で使う) */
+export function KindGlyph({ kind, size = 14, className }: { kind: ComponentKind; size?: number; className?: string }) {
+  const Icon = KIND_ICON[kind]
+  return (
+    <span data-kind={kind} className={cn("inline-flex flex-none text-kind", className)}>
+      <Icon size={size} strokeWidth={2} aria-hidden="true" />
     </span>
   )
 }
@@ -218,37 +286,70 @@ const METHOD_TONE: Record<string, string> = { GET: "text-primary", POST: "text-n
 
 export function Method({ method }: { method: string }) {
   return (
-    <span className={cn("inline-block w-11.5 flex-none rounded-sm border border-line bg-soft text-center font-mono text-3xs leading-5 font-semibold text-muted-foreground", METHOD_TONE[method])}>{method}</span>
+    <span className={cn("inline-block h-5 w-12 flex-none rounded-sm border border-line bg-soft text-center font-mono text-2xs leading-4.5 font-semibold text-muted-foreground", METHOD_TONE[method])}>
+      {method}
+    </span>
   )
 }
 
-export const chipsClass = "flex flex-wrap gap-1"
+export const chipsClass = "flex min-w-0 flex-wrap gap-1.5"
 
-const chipClass = "inline-flex h-6 max-w-full items-center gap-1.25 overflow-hidden rounded-md border border-line bg-panel px-2 text-xs whitespace-nowrap"
-const chipButtonClass = "max-w-full justify-start gap-1.25 overflow-hidden font-normal text-foreground shadow-none"
+const chipClass = "inline-flex h-6 max-w-full items-center gap-1.5 overflow-hidden rounded-md border border-line bg-panel px-2 text-xs whitespace-nowrap"
+const chipButtonClass = "max-w-full justify-start gap-1.5 overflow-hidden font-normal text-foreground shadow-none"
 
-/** IDで別の要素へ移動するチップ。参照先がなければ警告色で出す。 */
-export function RefChip({ id, full }: { id: string; full?: boolean }) {
-  const { model, go } = useSpec()
+/** チップの中身: 種類のアイコン、ID、タイトル */
+function RefContent({ model, id, idOnly }: { model: Model; id: string; idOnly?: boolean }) {
+  const ref = model.refs.get(id)!
+  const kind = ref.kind === "component" ? model.components.get(id)?.kind : undefined
+  const titled = !idOnly && ref.title && (ref.kind === "story" || ref.kind === "flow" || ref.kind === "decision" || ref.kind === "question")
+  return (
+    <>
+      {kind && <KindGlyph kind={kind} size={12} />}
+      {ref.kind === "endpoint" ? (
+        <code className="min-w-0 truncate">{ref.label}</code>
+      ) : (
+        <span className={cn("flex-none", titled && "font-mono text-2xs text-muted-foreground", !titled && "min-w-0 truncate")}>{ref.label}</span>
+      )}
+      {titled && <span className="min-w-0 truncate">{ref.title}</span>}
+    </>
+  )
+}
+
+/**
+ * IDで別の要素へ移動するチップ。ストーリーやフローはタイトルも出す。
+ * 参照先がなければ警告色で出す。
+ */
+export function RefChip({ id, idOnly }: { id: string; idOnly?: boolean }) {
+  const { model } = useSpecData()
+  const { go } = useUI()
   const ref = model.refs.get(id)
   if (!ref)
     return (
       <span className={cn(chipClass, "border-mod text-mod")} title="参照先が見つかりません">
-        <span className="truncate">{id}</span>
+        <span className="min-w-0 truncate">{id}</span>
       </span>
     )
-  const kind = ref.kind === "component" ? model.spec.components.find((c) => c.id === id)!.kind : undefined
-  const Icon = kind ? KIND_ICON[kind] : null
   return (
-    <Button variant="outline" size="xs" className={chipButtonClass} onClick={() => go(id)} title={ref.title}>
-      {Icon && (
-        <span className="inline-flex flex-none text-kind" data-kind={kind}>
-          <Icon size={12} strokeWidth={2} aria-hidden="true" />
-        </span>
-      )}
-      <span className={cn("truncate", ref.kind === "endpoint" ? "font-mono text-[0.89em]" : "flex-none")}>{ref.label}</span>
-      {full && ref.title && ref.kind !== "endpoint" && <span className="truncate text-muted-foreground">{ref.title}</span>}
+    <Button variant="outline" size="xs" className={chipButtonClass} onClick={() => go(id)} title={ref.title ?? ref.label}>
+      <RefContent model={model} id={id} idOnly={idOnly} />
     </Button>
+  )
+}
+
+/** チップと同じ大きさの文字(「+2」など) */
+export function ChipText({ children }: { children: ReactNode }) {
+  return <span className={cn(chipClass, "text-muted-foreground")}>{children}</span>
+}
+
+/** RefChip と同じ見た目の、押せない版(ボタンの行の中で使う) */
+export function RefTag({ id, idOnly }: { id: string; idOnly?: boolean }) {
+  const { model } = useSpecData()
+  const ref = model.refs.get(id)
+  if (!ref) return <span className={cn(chipClass, "border-mod text-mod")}>{id}</span>
+  return (
+    <span className={cn(chipClass, "text-foreground")} title={ref.title ?? ref.label}>
+      <RefContent model={model} id={id} idOnly={idOnly} />
+    </span>
   )
 }
 
@@ -267,6 +368,8 @@ export function IconButton({ label, shortcut, onClick, children, pressed, side =
 
 export function CopyButton({ text, label = "コピー" }: { text: string; label?: string }) {
   const [done, setDone] = useState(false)
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  useEffect(() => () => clearTimeout(timer.current), [])
   return (
     <IconButton
       label={done ? "コピーしました" : label}
@@ -274,13 +377,14 @@ export function CopyButton({ text, label = "コピー" }: { text: string; label?
         navigator.clipboard.writeText(text).then(
           () => {
             setDone(true)
-            setTimeout(() => setDone(false), 1500)
+            clearTimeout(timer.current)
+            timer.current = setTimeout(() => setDone(false), 1500)
           },
           () => undefined,
         )
       }
     >
-      {done ? <Check size={14} /> : <Copy size={14} />}
+      {done ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
     </IconButton>
   )
 }

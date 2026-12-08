@@ -1,29 +1,39 @@
-import { Archive, FileJson } from "lucide-react"
+import { FileJson } from "lucide-react"
 import { TableCell, TableRow } from "@/components/ui/table"
-import { Card, CardFoot, CardHead, CardTitle, Change, Checks, chipsClass, FieldName, FieldTable, FieldType, KIND_ICON, Page, RefChip, Tag } from "../components/parts"
-import { useSpec } from "../lib/store"
+import { Card, CardFoot, CardHead, CardTitle, Change, Checks, chipsClass, FieldName, FieldTable, FieldType, KindIcon, Page, RefChip, Tag } from "../components/parts"
+import { useSpecData, useUI } from "../lib/store"
 
 export function Data() {
-  const { model, select, selected } = useSpec()
+  const { model } = useSpecData()
+  const { select, selected } = useUI()
   const s = model.spec
-  const comp = (id: string) => s.components.find((c) => c.id === id)
+  /** 置き場所の部品の種類アイコン。部品が見つからなければファイルのアイコン */
+  const storeIcon = (store: string) => {
+    const c = model.components.get(store)
+    return c ? (
+      <KindIcon kind={c.kind} size="sm" />
+    ) : (
+      <span className="grid size-6 flex-none place-items-center rounded-md border border-line bg-soft text-faint">
+        <FileJson size={14} aria-hidden="true" />
+      </span>
+    )
+  }
   return (
     <Page title="データ">
       {s.data.tables.map((t) => {
-        const Icon = comp(t.store) ? KIND_ICON[comp(t.store)!.kind] : FileJson
         return (
           <Card key={t.name} data-ref={t.name} current={selected === t.name}>
-            <CardHead onClick={() => select(t.name)}>
-              <Icon size={14} strokeWidth={1.75} aria-hidden="true" />
+            <CardHead onClick={() => select(t.name)} selected={selected === t.name}>
+              {storeIcon(t.store)}
               <CardTitle>{t.name}</CardTitle>
               <Change change={t.change} />
-              {t.file && <code className="truncate text-xs text-faint">{t.file}</code>}
+              {t.file && <code className="min-w-0 truncate text-xs text-muted-foreground">{t.file}</code>}
             </CardHead>
-            <FieldTable>
+            <FieldTable cols={["name", "type", "key", "desc"]}>
               {t.columns.map((c) => (
                 <TableRow key={c.name} data-change={c.change}>
                   <TableCell>
-                    <span className="inline-flex items-center gap-1.5">
+                    <span className="inline-flex flex-wrap items-center gap-1.5">
                       <FieldName>{c.name}</FieldName>
                       {c.change && <Change change={c.change} />}
                     </span>
@@ -50,13 +60,13 @@ export function Data() {
       })}
       {s.data.buckets.map((b) => (
         <Card key={b.name} data-ref={b.name} current={selected === b.name}>
-          <CardHead onClick={() => select(b.name)}>
-            <Archive size={14} strokeWidth={1.75} aria-hidden="true" />
+          <CardHead onClick={() => select(b.name)} selected={selected === b.name}>
+            {storeIcon(b.store)}
             <CardTitle>{b.name}</CardTitle>
             <Change change={b.change} />
-            <code className="text-xs text-faint">{b.key}</code>
+            <code className="min-w-0 text-xs text-muted-foreground">{b.key}</code>
           </CardHead>
-          <Checks items={b.rules} className="px-4 py-3" />
+          <Checks items={b.rules} className="px-4.5 py-3.5" />
         </Card>
       ))}
     </Page>

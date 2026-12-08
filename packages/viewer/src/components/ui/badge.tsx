@@ -12,9 +12,9 @@ const badgeVariants = cva(
         default: "h-5 bg-primary px-1.5 text-2xs font-medium text-primary-foreground",
         secondary: "h-5 border-line bg-secondary px-1.5 font-sans text-2xs text-muted-foreground",
         outline: "h-5 border-line px-1.5 text-2xs text-foreground",
-        destructive: "h-4.5 bg-err/13 px-1.5 text-3xs leading-none font-semibold text-err",
-        new: "h-4.5 bg-new/13 px-1.5 text-3xs leading-none font-semibold text-new",
-        modified: "h-4.5 bg-mod/14 px-1.5 text-3xs leading-none font-semibold text-mod",
+        destructive: "h-5 bg-err/13 px-1.5 text-2xs font-semibold text-err",
+        new: "h-5 bg-new/14 px-1.5 text-2xs font-semibold text-new",
+        modified: "h-5 bg-mod/15 px-1.5 text-2xs font-semibold text-mod",
       },
     },
     defaultVariants: {

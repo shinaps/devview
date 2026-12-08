@@ -46,7 +46,7 @@ function CommandInput({ className, ...props }: React.ComponentProps<typeof Comma
       <SearchIcon size={16} aria-hidden="true" className="flex-none" />
       <CommandPrimitive.Input
         data-slot="command-input"
-        className={cn("h-12.5 flex-1 bg-transparent text-[15px] text-foreground outline-hidden placeholder:text-faint disabled:cursor-not-allowed disabled:opacity-50", className)}
+        className={cn("h-12.5 flex-1 bg-transparent text-base text-foreground outline-hidden placeholder:text-faint disabled:cursor-not-allowed disabled:opacity-50", className)}
         {...props}
       />
     </div>
@@ -58,7 +58,7 @@ function CommandList({ className, ...props }: React.ComponentProps<typeof Comman
 }
 
 function CommandEmpty({ className, ...props }: React.ComponentProps<typeof CommandPrimitive.Empty>) {
-  return <CommandPrimitive.Empty data-slot="command-empty" className={cn("p-6 text-center text-md text-faint", className)} {...props} />
+  return <CommandPrimitive.Empty data-slot="command-empty" className={cn("p-6 text-center text-sm text-faint", className)} {...props} />
 }
 
 function CommandGroup({ className, ...props }: React.ComponentProps<typeof CommandPrimitive.Group>) {

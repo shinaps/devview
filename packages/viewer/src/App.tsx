@@ -7,7 +7,8 @@ import { Inspector } from "./components/Inspector"
 import { Sidebar, Topbar } from "./components/Shell"
 import { VIEW_META } from "./components/parts"
 import { VIEWS, type Loaded } from "./lib/model"
-import { SpecProvider, useSpec } from "./lib/store"
+import { useMinWidth } from "./lib/breakpoints"
+import { SpecProvider, useUI } from "./lib/store"
 import { Api } from "./views/Api"
 import { Data } from "./views/Data"
 import { Flows } from "./views/Flows"
@@ -17,26 +18,16 @@ import { System } from "./views/System"
 
 const PAGES = { overview: Overview, stories: Stories, flows: Flows, api: Api, data: Data, system: System }
 
-function useWide(px: number) {
-  const [wide, setWide] = useState(() => matchMedia(`(min-width: ${px}px)`).matches)
-  useEffect(() => {
-    const mq = matchMedia(`(min-width: ${px}px)`)
-    const on = () => setWide(mq.matches)
-    mq.addEventListener("change", on)
-    return () => mq.removeEventListener("change", on)
-  }, [px])
-  return wide
-}
-
 function Shell() {
-  const { view, setView, inspector, selected, select } = useSpec()
+  const { view, setView, inspector, selected, select } = useUI()
   const showSide = inspector && selected !== null
   const [palette, setPalette] = useState(false)
-  const wide = useWide(1100)
+  const wide = useMinWidth("xl")
   const Page = PAGES[view]
 
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return
       const t = e.target as HTMLElement
       const typing = t.closest("input, textarea, [contenteditable]")
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
@@ -70,7 +61,7 @@ function Shell() {
           <div className="flex-1 overflow-auto">
             {main}
             {showSide && (
-              <aside className="border-t border-line bg-side">
+              <aside className="border-t border-line bg-side" aria-label="インスペクタ">
                 <Inspector />
               </aside>
             )}
@@ -91,8 +82,10 @@ function Split({ main }: { main: ReactNode }) {
         {main}
       </ResizablePanel>
       <ResizableHandle aria-label="インスペクタの幅を変える" />
-      <ResizablePanel id="inspector" defaultSize="300px" minSize="260px" maxSize="520px" className="h-full bg-side">
-        <Inspector />
+      <ResizablePanel id="inspector" defaultSize="320px" minSize="260px" maxSize="520px" className="h-full bg-side">
+        <aside className="h-full overflow-auto" aria-label="インスペクタ">
+          <Inspector />
+        </aside>
       </ResizablePanel>
     </ResizablePanelGroup>
   )

@@ -43,39 +43,36 @@
   --color-tip-ink: #f3f3f5;
   --color-scrim: rgb(8 9 12 / 0.36);
 
-  --font-sans: Inter, "Noto Sans JP", system-ui, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --font-sans: "Inter Variable", "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Yu Gothic UI", "Meiryo", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, "SF Mono", Menlo, monospace;
 
-  /* 文字サイズは行高を持たせず、本文の 1.5 を継承させる */
+  /* 文字サイズは 11/12/13/14/16/24 の6段。行高もここで決め、要素側では指定しない */
   --text-*: initial;
-  --text-3xs: 11px;
-  --text-2xs: 11.5px;
+  --text-2xs: 11px;
+  --text-2xs--line-height: 16px;
   --text-xs: 12px;
-  --text-sm: 12.5px;
-  --text-md: 13px;
-  --text-base: 13.5px;
-  --text-lg: 14px;
-  --text-xl: 14.5px;
-  --text-2xl: 16px;
-  --text-3xl: 24px;
+  --text-xs--line-height: 18px;
+  --text-sm: 13px;
+  --text-sm--line-height: 20px;
+  --text-base: 14px;
+  --text-base--line-height: 22px;
+  --text-lg: 16px;
+  --text-lg--line-height: 24px;
+  --text-xl: 24px;
+  --text-xl--line-height: 32px;
 
   --radius-*: initial;
-  --radius-xs: 4px;
-  --radius-sm: 5px;
+  --radius-sm: 4px;
   --radius-md: 6px;
-  --radius-lg: 7px;
-  --radius-xl: 8px;
-  --radius-2xl: 10px;
-  --radius-3xl: 12px;
-  --radius-4xl: 14px;
+  --radius-lg: 8px;
+  --radius-xl: 12px;
   --radius-full: 9999px;
 
   --shadow-*: initial;
   --shadow-xs: 0 1px 2px light-dark(rgb(0 0 0 / 0.04), rgb(0 0 0 / 0.4));
   --shadow-pop: 0 8px 28px light-dark(rgb(16 18 27 / 0.12), rgb(0 0 0 / 0.5));
-
-  --breakpoint-md: 760px;
-  --breakpoint-lg: 1000px;
+  /* 選択中の要素の輪 */
+  --shadow-selected: 0 0 0 3px var(--color-primary-ring);
 
   --animate-page-in: page-in 180ms ease-out;
   --animate-flash: flash 1.6s ease-out;
@@ -85,6 +82,14 @@
   @keyframes flash {
     from { box-shadow: 0 0 0 4px color-mix(in srgb, var(--color-new) 45%, transparent); }
   }
+}
+
+/* 画面幅の境目。JS(lib/breakpoints.ts)も同じ変数を読むので、使われていなくても出力する(static)。
+   xl はインスペクタを本文の横に並べる幅。 */
+@theme static {
+  --breakpoint-md: 760px;
+  --breakpoint-lg: 1000px;
+  --breakpoint-xl: 1100px;
 }
 
 /* shadcn/ui のテーマ変数。値は持たず、上のトークンを指すだけ(パレットは1つ)。
@@ -135,13 +140,12 @@
   [data-kind="external"] { --k: light-dark(#52575f, #a2a7b0); }
 
   *, ::before, ::after {
-    min-width: 0;
     border-color: var(--color-line);
   }
   body {
     background: var(--color-bg);
     color: var(--color-ink);
-    font: 14px/1.5 var(--font-sans);
+    font: var(--text-base) / var(--text-base--line-height) var(--font-sans);
     font-feature-settings: "cv11", "ss01", "ss03";
     -webkit-font-smoothing: antialiased;
   }

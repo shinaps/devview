@@ -3,8 +3,8 @@ import { Braces, CircleHelp, Copy, Database, Lightbulb, Users, Workflow } from "
 import { CommandDialog, Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandShortcut } from "@/components/ui/command"
 import { Kbd } from "@/components/ui/kbd"
 import { VIEWS, type RefKind } from "../lib/model"
-import { useSpec } from "../lib/store"
-import { KIND_ICON, VIEW_META } from "./parts"
+import { useSpecData, useUI } from "../lib/store"
+import { KindGlyph, VIEW_META } from "./parts"
 
 const KIND_LABEL: Partial<Record<RefKind, string>> = {
   component: "部品",
@@ -35,7 +35,8 @@ function Hi({ text, q }: { text: string; q: string }) {
 }
 
 export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
-  const { model, setView, go } = useSpec()
+  const { model } = useSpecData()
+  const { setView, go } = useUI()
   const groups = Object.entries(KIND_LABEL).map(([kind, label]) => ({
     kind: kind as RefKind,
     label,
@@ -67,7 +68,7 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
               const M = VIEW_META[v]
               return (
                 <CommandItem key={v} value={`view:${v}`} keywords={[M.label]} onSelect={run}>
-                  <M.icon size={15} strokeWidth={1.75} />
+                  <M.icon size={15} strokeWidth={1.75} aria-hidden="true" />
                   <Hi text={M.label} q={q} />
                   <CommandShortcut>
                     <Kbd>{M.key}</Kbd>
@@ -80,12 +81,13 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
             g.items.length ? (
               <CommandGroup key={g.kind} heading={g.label}>
                 {g.items.map((r) => {
-                  const Icon = g.kind === "component" ? KIND_ICON[model.spec.components.find((c) => c.id === r.id)!.kind] : KIND_ICON2[g.kind as keyof typeof KIND_ICON2]
+                  const comp = g.kind === "component" ? model.components.get(r.id) : undefined
+                  const Icon = KIND_ICON2[g.kind as keyof typeof KIND_ICON2]
                   const text = r.kind === "component" || r.kind === "endpoint" || r.kind === "table" ? r.label : `${r.label} ${r.title ?? ""}`
                   return (
                     <CommandItem key={r.id} value={`ref:${r.id}`} keywords={[text, r.id, r.title ?? ""]} onSelect={run}>
-                      <Icon size={15} strokeWidth={1.75} />
-                      <span className="truncate">
+                      {comp ? <KindGlyph kind={comp.kind} size={15} className="[&_svg]:text-kind!" /> : <Icon size={15} strokeWidth={1.75} aria-hidden="true" />}
+                      <span className="min-w-0 truncate">
                         <Hi text={text} q={q} />
                       </span>
                     </CommandItem>
@@ -96,7 +98,7 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
           )}
           <CommandGroup heading="操作">
             <CommandItem value="act:copy" keywords={["スペックのJSONをコピー", "copy json"]} onSelect={run}>
-              <Copy size={15} strokeWidth={1.75} />
+              <Copy size={15} strokeWidth={1.75} aria-hidden="true" />
               <Hi text="スペックのJSONをコピー" q={q} />
             </CommandItem>
           </CommandGroup>

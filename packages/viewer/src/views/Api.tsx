@@ -1,6 +1,6 @@
 import type { Field } from "@specview/schema"
 import { ArrowDownToLine, ArrowUpFromLine, OctagonAlert } from "lucide-react"
-import type { ReactNode } from "react"
+import { useCallback, type ReactNode } from "react"
 import {
   Card,
   CardFoot,
@@ -8,7 +8,6 @@ import {
   CardTitle,
   Change,
   chipsClass,
-  cn,
   emptyClass,
   FieldName,
   FieldTable,
@@ -24,20 +23,21 @@ import {
 } from "../components/parts"
 import { Listbox, ListboxItem } from "@/components/ui/listbox"
 import { TableCell, TableRow } from "@/components/ui/table"
-import { useSpec } from "../lib/store"
+import { cn } from "@/lib/utils"
+import { useSpecData, useUI } from "../lib/store"
 
 function SubHead({ children }: { children: ReactNode }) {
-  return <h3 className="flex items-center gap-1.5 px-4.5 pt-4 pb-1.5 text-xs font-medium text-faint">{children}</h3>
+  return <h3 className="flex items-center gap-1.5 px-4.5 pt-4 pb-1.5 text-xs font-medium text-muted-foreground [&>svg]:text-faint">{children}</h3>
 }
 
 function Fields({ fields, optional }: { fields: Field[]; optional: string }) {
   if (!fields.length) return <div className={emptyClass}>なし</div>
   return (
-    <FieldTable>
+    <FieldTable cols={["name", "type", "desc"]}>
       {fields.map((f) => (
         <TableRow key={f.name} data-change={f.change}>
           <TableCell>
-            <span className="inline-flex items-center gap-1.5">
+            <span className="inline-flex flex-wrap items-center gap-1.5">
               <FieldName>{f.name}</FieldName>
               {f.in && f.in !== "body" && <Tag className="ml-0.5">{f.in}</Tag>}
               {!f.required && <span className="text-xs text-faint">{optional}</span>}
@@ -55,9 +55,12 @@ function Fields({ fields, optional }: { fields: Field[]; optional: string }) {
 }
 
 export function Api() {
-  const { model, selected, select } = useSpec()
+  const { model } = useSpecData()
+  const { selected, select } = useUI()
   const eps = model.spec.endpoints
-  const current = eps.find((e) => e.id === selected) ?? eps.find((e) => e.request.length > 1) ?? eps[0]
+  const current = (selected && model.endpoints.get(selected)) || eps[0]
+  // 詳細は下のカードに出るので、インスペクタは開かない
+  const onSelect = useCallback((id: string) => select(id, { inspector: false }), [select])
   if (!current)
     return (
       <Page title="API">
@@ -66,21 +69,21 @@ export function Api() {
     )
   return (
     <Page title="API">
-      <Listbox aria-label="エンドポイント" className={listClass} value={current.id} onValueChange={select}>
+      <Listbox aria-label="エンドポイント" className={listClass} value={current.id} onValueChange={onSelect}>
         {eps.map((e) => (
           <ListboxItem
             key={e.id}
             value={e.id}
             label={`${e.method} ${e.path}`}
-            className={cn(rowClass({ interactive: true }), "grid-cols-[44px_minmax(0,1.1fr)_minmax(0,1.2fr)_auto] max-md:grid-cols-[36px_minmax(0,1fr)_auto]")}
+            className={cn(rowClass({ interactive: true }), "grid-cols-[44px_minmax(0,1.1fr)_minmax(0,1.2fr)_auto] max-md:grid-cols-[44px_minmax(0,1fr)_auto]")}
             data-ref={e.id}
           >
             <RowId>{e.id}</RowId>
             <span className="flex min-w-0 items-center gap-2.5">
               <Method method={e.method} />
-              <code className="truncate">{e.path}</code>
+              <code className="min-w-0 truncate">{e.path}</code>
             </span>
-            <span className="truncate text-muted-foreground max-md:hidden">{e.summary}</span>
+            <span className="min-w-0 truncate text-muted-foreground max-md:hidden">{e.summary}</span>
             <RowSide className="max-md:col-start-auto">
               <Change change={e.change} />
             </RowSide>
@@ -93,7 +96,7 @@ export function Api() {
           <Method method={current.method} />
           <CardTitle mono>{current.path}</CardTitle>
           <Change change={current.change} />
-          <span className="ml-auto text-xs whitespace-nowrap text-faint">{current.auth}</span>
+          {current.auth && <span className="ml-auto text-xs whitespace-nowrap text-muted-foreground">{current.auth}</span>}
         </CardHead>
         <div className="grid grid-cols-2 max-md:grid-cols-1">
           <section>
@@ -117,10 +120,12 @@ export function Api() {
               <OctagonAlert size={13} />
               エラー
             </SubHead>
-            <FieldTable>
+            <FieldTable cols={["status", "name", "desc"]}>
               {current.errors.map((x) => (
                 <TableRow key={x.code}>
-                  <TableCell className="w-14 font-mono text-[0.89em] font-medium text-mod">{x.status}</TableCell>
+                  <TableCell>
+                    <code className="font-medium text-mod">{x.status}</code>
+                  </TableCell>
                   <TableCell>
                     <FieldName>{x.code}</FieldName>
                   </TableCell>
@@ -136,7 +141,7 @@ export function Api() {
             {model.spec.stories
               .filter((s) => s.refs.includes(current.id))
               .map((s) => (
-                <RefChip key={s.id} id={s.id} full />
+                <RefChip key={s.id} id={s.id} />
               ))}
           </div>
         </CardFoot>

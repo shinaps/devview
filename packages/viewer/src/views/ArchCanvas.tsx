@@ -3,81 +3,226 @@ import { Background, BaseEdge, EdgeLabelRenderer, Handle, MarkerType, Position, 
 import "@xyflow/react/dist/style.css"
 import ELK, { type ElkExtendedEdge, type ElkNode } from "elkjs/lib/elk.bundled.js"
 import { Maximize, Minus, Plus } from "lucide-react"
-import { memo, useEffect, useMemo, useState } from "react"
-import { useSpec } from "../lib/store"
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { ButtonGroup } from "@/components/ui/button-group"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
-import { cn, KindIcon, Pill } from "../components/parts"
+import { cn } from "@/lib/utils"
+import { KindIcon, Pill } from "../components/parts"
+import { useSpecData, useUI } from "../lib/store"
 
 const elk = new ELK()
-const NW = 172
-const NH = 56
+/** 部品の箱の大きさ。ELK・React Flow・ノードの見た目はすべてこの値を使う */
+const NW = 204
+const NH = 62
+/** 線のラベルの箱(text-2xs の行高 16px と枠線、左右 px-1.5) */
+const LABEL_H = 18
+const LABEL_PAD_X = 14
 
 type Pt = { x: number; y: number }
 type CompData = { id: string; name: string; tech: string; kind: Spec["components"][number]["kind"]; change?: "new" | "modified" | "removed"; state: "sel" | "rel" | "dim" | "idle"; flash: boolean }
 type ZoneData = { name: string }
-type EdgeData = { points: Pt[]; label: string; labelPos?: Pt; async?: boolean; state: "on" | "dim" | "idle" }
+type EdgeData = { points: Pt[]; label: string; labelBox?: Box; async?: boolean; state: "on" | "dim" | "idle" }
 
-/** 文字幅のざっくりした見積もり(11px)。 */
-const textWidth = (s: string) => [...s].reduce((w, ch) => w + (ch.charCodeAt(0) > 255 ? 11 : 6.4), 0) + 10
+/* ---------- ラベルの幅 ---------- */
 
-/** 同一直線上の点と、数pxの段差を取り除く */
-function straighten(input: Pt[]): Pt[] {
-  const pts = input.map((p) => ({ ...p }))
-  for (let k = 1; k < pts.length - 2; k++) {
-    const [a, b] = [pts[k], pts[k + 1]]
-    if (Math.hypot(b.x - a.x, b.y - a.y) >= 10) continue
-    if (a.x === b.x) {
-      pts[k - 1].y = b.y
-      a.y = b.y
-    } else if (a.y === b.y && k > 1) {
-      pts[k - 1].x = b.x
-      a.x = b.x
-    }
-  }
+let measureCtx: CanvasRenderingContext2D | null = null
+/** ラベルの文字幅を実際のフォントで測る */
+function labelWidth(text: string) {
+  measureCtx ??= document.createElement("canvas").getContext("2d")
+  if (!measureCtx) return [...text].length * 11 + LABEL_PAD_X
+  const font = getComputedStyle(document.documentElement).getPropertyValue("--font-sans").trim() || "sans-serif"
+  measureCtx.font = `500 11px ${font}`
+  return Math.ceil(measureCtx.measureText(text).width) + LABEL_PAD_X
+}
+
+/* ---------- 線の整形 ---------- */
+
+const same = (a: number, b: number) => Math.abs(a - b) < 0.5
+
+/** 同一直線上の点と重なった点を取り除く */
+function simplify(pts: Pt[]): Pt[] {
   const out: Pt[] = []
   for (const p of pts) {
     const q = out[out.length - 1]
     const r = out[out.length - 2]
-    if (q && q.x === p.x && q.y === p.y) continue
-    if (q && r && ((r.x === q.x && q.x === p.x) || (r.y === q.y && q.y === p.y))) out[out.length - 1] = p
+    if (q && same(q.x, p.x) && same(q.y, p.y)) continue
+    if (q && r && ((same(r.x, q.x) && same(q.x, p.x)) || (same(r.y, q.y) && same(q.y, p.y)))) out[out.length - 1] = p
     else out.push(p)
   }
   return out
 }
 
-type Box = { x: number; y: number; w: number; h: number }
-const hit = (a: Box, b: Box) => a.x < b.x + b.w + 4 && b.x < a.x + a.w + 4 && a.y < b.y + b.h + 2 && b.y < a.y + a.h + 2
-
 /**
- * ラベルはELKに場所を取らせず(層が広がるため)後から置く。
- * 幹は複数の線で共有されるので、行き先に近い区間から順に、収まって他と重ならない位置を探す。
+ * 階層の境目で ELK が作る数pxの段差を消す。
+ * 短い区間の前後どちらかの区間をずらして、段差のない1本の線にする。
+ * 端点は部品の辺の上を縦にだけ動かせる(横に動かすと箱から離れる)。
  */
-function labelAt(points: Pt[], text: string, taken: Box[]): Pt | undefined {
-  const w = textWidth(text)
-  const h = 18
-  const segs = points
-    .slice(1)
-    .map((b, i) => [points[i], b] as const)
-    .reverse()
-  const fits = ([a, b]: readonly [Pt, Pt]) => (a.y === b.y ? Math.abs(b.x - a.x) >= w + 16 : Math.abs(b.y - a.y) >= h + 16)
-  let first: Box | undefined
-  for (const [a, b] of [...segs.filter(fits), ...segs.filter((x) => !fits(x))]) {
-    for (const t of [0.5, 0.35, 0.65, 0.2, 0.8]) {
-      const box = { x: a.x + (b.x - a.x) * t - w / 2, y: a.y + (b.y - a.y) * t - h / 2, w, h }
-      first ??= box
-      if (!taken.some((o) => hit(o, box))) {
-        taken.push(box)
-        return { x: box.x, y: box.y }
-      }
+function straighten(input: Pt[]): Pt[] {
+  let pts = simplify(input.map((p) => ({ ...p })))
+  for (let guard = 0; guard < 20; guard++) {
+    const last = pts.length - 1
+    let fixed = false
+    for (let i = 0; i < last; i++) {
+      const [a, b] = [pts[i], pts[i + 1]]
+      const len = Math.hypot(b.x - a.x, b.y - a.y)
+      if (len === 0 || len >= 10) continue
+      if (same(a.x, b.x)) {
+        // 縦の段差: 後ろの横区間を a の高さへ、だめなら前の横区間を b の高さへ
+        if (i + 2 <= last) {
+          pts[i + 1].y = a.y
+          pts[i + 2].y = a.y
+        } else if (i - 1 >= 0) {
+          pts[i - 1].y = b.y
+          a.y = b.y
+        } else continue
+      } else if (same(a.y, b.y)) {
+        // 横の段差: 端点でない縦区間を寄せる
+        if (i + 2 < last) {
+          pts[i + 1].x = a.x
+          pts[i + 2].x = a.x
+        } else if (i - 1 >= 1) {
+          pts[i - 1].x = b.x
+          a.x = b.x
+        } else continue
+      } else continue
+      pts = simplify(pts)
+      fixed = true
+      break
     }
+    if (!fixed) break
   }
-  if (first) taken.push(first)
-  return first && { x: first.x, y: first.y }
+  // 1px 未満のずれ(ELK の端点の丸め)を揃え、斜めの線を残さない。
+  // 始点側は前から、終点側は後ろから合わせる(端点そのものは動かさない)
+  const last = pts.length - 1
+  const near = (u: number, v: number) => u !== v && Math.abs(u - v) < 1.5
+  for (let i = 0; i < last - 1; i++) for (const k of ["x", "y"] as const) if (near(pts[i][k], pts[i + 1][k])) pts[i + 1][k] = pts[i][k]
+  for (let i = last; i > 1; i--) for (const k of ["x", "y"] as const) if (near(pts[i][k], pts[i - 1][k])) pts[i - 1][k] = pts[i][k]
+  return simplify(pts)
 }
 
+/* ---------- ラベルの配置 ---------- */
+
+type Box = { x: number; y: number; w: number; h: number }
+type Seg = { a: Pt; b: Pt; edge: number }
+
+const overlap = (a: Box, b: Box, m = 0) => a.x < b.x + b.w + m && b.x < a.x + a.w + m && a.y < b.y + b.h + m && b.y < a.y + a.h + m
+const segBox = (s: { a: Pt; b: Pt }): Box => ({ x: Math.min(s.a.x, s.b.x), y: Math.min(s.a.y, s.b.y), w: Math.abs(s.b.x - s.a.x), h: Math.abs(s.b.y - s.a.y) })
+const segs = (pts: Pt[], edge: number): Seg[] => pts.slice(1).map((b, i) => ({ a: pts[i], b, edge }))
+
+/** 区間のうち、他の線と重なっていない部分(幹を共有する部分を除く) */
+function uniqueParts(s: Seg, others: Seg[]): Seg[] {
+  const horiz = same(s.a.y, s.b.y)
+  const lo = horiz ? Math.min(s.a.x, s.b.x) : Math.min(s.a.y, s.b.y)
+  const hi = horiz ? Math.max(s.a.x, s.b.x) : Math.max(s.a.y, s.b.y)
+  const covered = others
+    .filter((o) => (horiz ? same(o.a.y, o.b.y) && same(o.a.y, s.a.y) : same(o.a.x, o.b.x) && same(o.a.x, s.a.x)))
+    .map((o) => (horiz ? [Math.min(o.a.x, o.b.x), Math.max(o.a.x, o.b.x)] : [Math.min(o.a.y, o.b.y), Math.max(o.a.y, o.b.y)]))
+    .sort((p, q) => p[0] - q[0])
+  const free: [number, number][] = []
+  let cur = lo
+  for (const [c0, c1] of covered) {
+    if (c1 <= cur || c0 >= hi) continue
+    if (c0 > cur) free.push([cur, c0])
+    cur = Math.max(cur, c1)
+  }
+  if (cur < hi) free.push([cur, hi])
+  // 行き先側から順に並べる
+  const towardB = horiz ? s.b.x > s.a.x : s.b.y > s.a.y
+  if (towardB) free.reverse()
+  return free.map(([p, q]) => {
+    const [from, to] = towardB ? [p, q] : [q, p]
+    return horiz ? { a: { x: from, y: s.a.y }, b: { x: to, y: s.a.y }, edge: s.edge } : { a: { x: s.a.x, y: from }, b: { x: s.a.x, y: to }, edge: s.edge }
+  })
+}
+
+/**
+ * ラベルの置き場所を決める。ELK に場所を取らせると層の間が広がるので、配置後に置く。
+ * 置くのはその線だけが通る区間(幹は避ける)。行き先に近い区間から、線の上 → 線の脇の順に試し、
+ * 部品・他のラベル・他の線と重ならない最初の位置を使う。
+ */
+function placeLabels(paths: Pt[][], labels: (string | undefined)[], obstacles: Box[]): (Box | undefined)[] {
+  const all = paths.map((p, i) => segs(p, i))
+  const flat = all.flat()
+  const placed: Box[] = []
+  const result: (Box | undefined)[] = paths.map(() => undefined)
+  // 置ける場所が少ない(短い)線から先に決める
+  const order = paths.map((_, i) => i).filter((i) => labels[i] && paths[i].length >= 2)
+  order.sort((p, q) => labelWidth(labels[q]!) - labelWidth(labels[p]!))
+
+  const penalty = (box: Box, edge: number) => {
+    let n = 0
+    for (const o of obstacles) if (overlap(o, box, 3)) n += 100
+    for (const o of placed) if (overlap(o, box, 2)) n += 100
+    const inner = { x: box.x + 1, y: box.y + 1, w: box.w - 2, h: box.h - 2 }
+    for (const s of flat) if (s.edge !== edge && overlap(segBox(s), inner)) n += 10
+    return n
+  }
+
+  for (const i of order) {
+    const w = labelWidth(labels[i]!)
+    const h = LABEL_H
+    const others = flat.filter((s) => s.edge !== i)
+    const own = all[i]
+    const target = own[own.length - 1].b
+    const parts = [...own].reverse().flatMap((s) => uniqueParts(s, others))
+    // 線の上に載せる候補を先に、線の脇に置く候補を後に試す
+    const onLine: Box[] = []
+    const beside: Box[] = []
+    for (const p of parts) {
+      const horiz = same(p.a.y, p.b.y)
+      const len = horiz ? Math.abs(p.b.x - p.a.x) : Math.abs(p.b.y - p.a.y)
+      // 行き先の矢印の手前は空ける
+      const endGap = same(p.b.x, target.x) && same(p.b.y, target.y) ? 12 : 4
+      const usable = len - endGap - 4
+      const dir = horiz ? Math.sign(p.b.x - p.a.x) : Math.sign(p.b.y - p.a.y)
+      const along = (t: number) => (horiz ? p.a.x + dir * (4 + usable * t) : p.a.y + dir * (4 + usable * t))
+      const ts = [0.5, 0.3, 0.7, 0.15, 0.85]
+      if (horiz && usable >= w + 8) {
+        for (const t of ts) {
+          const cx = Math.min(Math.max(along(t), Math.min(p.a.x, p.b.x) + 4 + w / 2), Math.max(p.a.x, p.b.x) - endGap - w / 2)
+          onLine.push({ x: cx - w / 2, y: p.a.y - h / 2, w, h })
+        }
+      }
+      if (!horiz && usable >= h + 8) {
+        for (const t of ts) onLine.push({ x: p.a.x - w / 2, y: along(t) - h / 2, w, h })
+      }
+      if (horiz && usable >= 24) {
+        for (const t of ts) {
+          const cx = along(t)
+          for (const y of [p.a.y - h - 3, p.a.y + 3]) beside.push({ x: cx - w / 2, y, w, h })
+        }
+      }
+      if (!horiz && usable >= h) {
+        for (const t of ts) {
+          const cy = along(t)
+          for (const x of [p.a.x + 4, p.a.x - w - 4]) beside.push({ x, y: cy - h / 2, w, h })
+        }
+      }
+    }
+    let best: Box | undefined
+    let bestScore = Infinity
+    for (const [k, c] of [...onLine, ...beside].entries()) {
+      const score = penalty(c, i) * 1000 + k
+      if (score < bestScore) {
+        best = c
+        bestScore = score
+      }
+      if (score < 1000) break
+    }
+    if (best) {
+      placed.push(best)
+      result[i] = best
+    }
+  }
+  return result
+}
+
+/* ---------- レイアウト ---------- */
+
 async function layout(spec: Spec) {
+  // ラベルの幅を実際のフォントで測るため、フォントの読み込みを待つ
+  await document.fonts?.ready
   const inZone = new Set(spec.components.filter((c) => c.zone).map((c) => c.id))
   const leaf = (id: string): ElkNode => ({ id, width: NW, height: NH })
   const graph: ElkNode = {
@@ -89,9 +234,13 @@ async function layout(spec: Spec) {
       "elk.edgeRouting": "ORTHOGONAL",
       "elk.json.edgeCoords": "ROOT",
       "elk.json.shapeCoords": "PARENT",
-      "elk.layered.spacing.nodeNodeBetweenLayers": "40",
-      "elk.layered.spacing.edgeNodeBetweenLayers": "16",
-      "elk.spacing.nodeNode": "20",
+      "elk.layered.spacing.nodeNodeBetweenLayers": "48",
+      // 線と部品の間を広めに取り、行き先の手前の横区間にラベルを置けるようにする
+      "elk.layered.spacing.edgeNodeBetweenLayers": "64",
+      "elk.layered.spacing.edgeEdgeBetweenLayers": "14",
+      "elk.spacing.edgeEdge": "14",
+      "elk.spacing.portPort": "18",
+      "elk.spacing.nodeNode": "24",
       "elk.layered.nodePlacement.strategy": "NETWORK_SIMPLEX",
       // 同じ部品から出る線を1本の幹にまとめ、階層の境目でできる細かい折れを無くす
       "elk.layered.mergeEdges": "true",
@@ -102,26 +251,45 @@ async function layout(spec: Spec) {
         .filter((z) => spec.components.some((c) => c.zone === z.id))
         .map((z) => ({
           id: `zone:${z.id}`,
-          layoutOptions: { "elk.padding": "[top=36,left=12,bottom=12,right=12]" },
+          layoutOptions: { "elk.padding": "[top=40,left=14,bottom=14,right=14]" },
           children: spec.components.filter((c) => c.zone === z.id).map((c) => leaf(c.id)),
         })),
       ...spec.components.filter((c) => !inZone.has(c.id)).map((c) => leaf(c.id)),
     ],
-    edges: spec.connections.map((k, i) => ({
-      id: `e${i}`,
-      sources: [k.from],
-      targets: [k.to],
-    })),
+    edges: spec.connections.map((k, i) => ({ id: `e${i}`, sources: [k.from], targets: [k.to] })),
   }
   const out = await elk.layout(graph)
-  const edges: ElkExtendedEdge[] = []
+  const raw: ElkExtendedEdge[] = []
   const walk = (n: ElkNode) => {
-    edges.push(...((n.edges ?? []) as ElkExtendedEdge[]))
+    raw.push(...((n.edges ?? []) as ElkExtendedEdge[]))
     n.children?.forEach(walk)
   }
   walk(out)
-  return { out, edges }
+
+  // 部品の絶対座標(ラベルの障害物とノードの配置に使う)
+  const boxes: Box[] = []
+  const zoneTitles: Box[] = []
+  for (const n of out.children ?? []) {
+    if (n.id.startsWith("zone:")) {
+      zoneTitles.push({ x: n.x! + 10, y: n.y! + 6, w: 160, h: 26 })
+      for (const ch of n.children ?? []) boxes.push({ x: n.x! + ch.x!, y: n.y! + ch.y!, w: NW, h: NH })
+    } else boxes.push({ x: n.x!, y: n.y!, w: NW, h: NH })
+  }
+
+  const byIndex = new Map(raw.map((e) => [Number(e.id.slice(1)), e]))
+  const paths = spec.connections.map((_, i) => {
+    const sec = byIndex.get(i)?.sections?.[0]
+    return sec ? straighten([sec.startPoint, ...(sec.bendPoints ?? []), sec.endPoint]) : []
+  })
+  const labelBoxes = placeLabels(
+    paths,
+    spec.connections.map((k) => k.label || undefined),
+    [...boxes, ...zoneTitles],
+  )
+  return { out, paths, labelBoxes }
 }
+
+/* ---------- ノードと線 ---------- */
 
 const NODE_CHANGE = {
   new: "border-[color-mix(in_srgb,var(--color-new)_45%,var(--color-line-2))]",
@@ -135,43 +303,53 @@ const handleClass = "pointer-events-none size-px! min-w-0! border-0! opacity-0"
 function edgeStyle(data: EdgeData) {
   return {
     stroke: data.state === "on" ? "var(--color-primary)" : "var(--color-edge)",
-    strokeWidth: data.state === "on" ? 1.6 : 1.4,
-    strokeDasharray: data.async ? "4 4" : undefined,
+    strokeWidth: data.state === "on" ? 1.75 : 1.5,
+    strokeDasharray: data.async ? "5 4" : undefined,
     opacity: data.state === "dim" ? 0.35 : 1,
     transition: "stroke 120ms, opacity 160ms",
   }
 }
 
-const CompNode = memo(({ data }: NodeProps<Node<CompData>>) => {
+const CompNode = memo(function CompNode({ data }: NodeProps<Node<CompData>>) {
   const sel = data.state === "sel"
   return (
-    <div
+    <button
+      type="button"
+      aria-pressed={sel}
+      aria-label={`${data.name}(${data.tech})`}
       className={cn(
-        "relative flex h-14 w-43 cursor-pointer items-center gap-2.5 rounded-2xl border border-line-2 bg-raised px-3 shadow-xs transition-[border-color,box-shadow,opacity] duration-[120ms,120ms,160ms] hover:border-faint",
+        "relative flex cursor-pointer items-center gap-3 rounded-lg border border-line-2 bg-raised px-3 text-left shadow-xs transition-[border-color,box-shadow,opacity] duration-[120ms,120ms,160ms] hover:border-faint focus-visible:outline-offset-2",
         data.change && NODE_CHANGE[data.change],
-        sel && "border-primary shadow-[0_0_0_3px_var(--color-primary-ring)] hover:border-primary",
+        sel && "border-primary shadow-selected hover:border-primary",
         data.state === "dim" && "opacity-45",
         data.flash && "animate-flash",
       )}
+      style={{ width: NW, height: NH }}
       data-ref={data.id}
     >
       <Handle type="target" position={Position.Left} className={handleClass} isConnectable={false} />
-      {data.change && <Pill change={data.change} className="absolute -top-2.25 right-2.5 h-4.25 shadow-[0_0_0_2px_var(--color-panel)]" />}
+      {data.change && <Pill change={data.change} className="absolute -top-2.5 right-2.5 shadow-[0_0_0_2px_var(--color-raised)]" />}
       <KindIcon kind={data.kind} className={sel ? "border-kind/40 bg-kind/16" : undefined} />
       <span className="flex min-w-0 flex-col">
-        <span className="truncate text-md leading-[1.3] font-medium">{data.name}</span>
-        <span className="truncate font-mono text-2xs leading-[1.4] text-muted-foreground">{data.tech}</span>
+        <span className="min-w-0 truncate text-sm font-semibold" title={data.name}>
+          {data.name}
+        </span>
+        <span className="min-w-0 truncate text-2xs text-muted-foreground" title={data.tech}>
+          {data.tech}
+        </span>
       </span>
       <Handle type="source" position={Position.Right} className={handleClass} isConnectable={false} />
-    </div>
+    </button>
   )
 })
 
-const ZoneNode = memo(({ data }: NodeProps<Node<ZoneData>>) => (
-  <div className="size-full rounded-4xl border border-dashed border-line-2 bg-soft">
-    <span className="absolute top-2.5 left-3.5 text-xs font-semibold text-muted-foreground">{data.name}</span>
-  </div>
-))
+const ZoneNode = memo(function ZoneNode({ data }: NodeProps<Node<ZoneData>>) {
+  return (
+    <div className="size-full rounded-xl border border-dashed border-line-2 bg-soft">
+      <span className="absolute top-2.5 left-3.5 text-xs font-semibold text-muted-foreground">{data.name}</span>
+    </div>
+  )
+})
 
 /** ELK が引いた直交ルートを、角を丸めたパスにする */
 function roundedPath(pts: Pt[], r = 14) {
@@ -192,18 +370,19 @@ function roundedPath(pts: Pt[], r = 14) {
 
 function ElkEdge({ data, markerEnd, markerStart }: EdgeProps<Edge<EdgeData>>) {
   if (!data) return null
+  const box = data.labelBox
   return (
     <>
       <BaseEdge path={roundedPath(data.points)} markerEnd={markerEnd} markerStart={markerStart} style={edgeStyle(data)} />
-      {data.label && data.labelPos && (
+      {data.label && box && (
         <EdgeLabelRenderer>
           <div
             className={cn(
-              "nodrag nopan pointer-events-none absolute rounded-sm border border-line bg-panel px-1.5 py-px text-2xs leading-4 font-medium whitespace-nowrap text-muted-foreground",
-              data.state === "on" && "bg-primary-soft text-primary",
+              "nodrag nopan pointer-events-none absolute rounded-sm border border-line-2 bg-panel text-center text-2xs font-medium whitespace-nowrap text-muted-foreground",
+              data.state === "on" && "border-primary-ring bg-primary-soft text-primary",
               data.state === "dim" && "opacity-45",
             )}
-            style={{ transform: `translate(${data.labelPos.x}px, ${data.labelPos.y}px)` }}
+            style={{ width: box.w, height: box.h, lineHeight: `${box.h - 2}px`, transform: `translate(${box.x}px, ${box.y}px)` }}
           >
             {data.label}
           </div>
@@ -216,19 +395,46 @@ function ElkEdge({ data, markerEnd, markerStart }: EdgeProps<Edge<EdgeData>>) {
 const nodeTypes = { comp: CompNode, zone: ZoneNode }
 const edgeTypes = { elk: ElkEdge }
 
-function Controls() {
+/** 画面の幅に合わせた全体表示の設定(狭い画面では小さくしてでも全体を入れる) */
+const FIT_PADDING = 0.06
+const fitOptions = (width: number) => ({ padding: FIT_PADDING, minZoom: width < 640 ? 0.25 : 0.45, maxZoom: 1.05 })
+
+/** 図の縦横比に合わせた枠の高さ(全体を入れたときに上下が大きく空かないように) */
+function frameHeight(graph: { width?: number; height?: number }, width: number) {
+  const { minZoom, maxZoom } = fitOptions(width)
+  const gw = graph.width ?? 1
+  const gh = graph.height ?? 1
+  const zoom = Math.min(maxZoom, Math.max(minZoom, (width * (1 - 2 * FIT_PADDING)) / gw))
+  return Math.round(Math.min(680, Math.max(width < 640 ? 240 : 320, (gh * zoom) / (1 - 2 * FIT_PADDING) + 56)))
+}
+
+const ARIA_LABELS = {
+  "node.a11yDescription.default": "Enter で選択します。",
+  "node.a11yDescription.keyboardDisabled": "Enter で選択します。",
+  "node.a11yDescription.ariaLiveMessage": ({ direction, x, y }: { direction: string; x: number; y: number }) => `${direction}へ移動しました(${x}, ${y})`,
+  "edge.a11yDescription.default": "接続線",
+  "controls.ariaLabel": "キャンバス操作",
+  "controls.zoomIn.ariaLabel": "拡大",
+  "controls.zoomOut.ariaLabel": "縮小",
+  "controls.fitView.ariaLabel": "全体を表示",
+  "controls.interactive.ariaLabel": "操作の切り替え",
+  "minimap.ariaLabel": "ミニマップ",
+  "handle.ariaLabel": "接続点",
+}
+
+function Controls({ onFit }: { onFit: () => void }) {
   const rf = useReactFlow()
   const items = [
     { label: "縮小", icon: Minus, run: () => rf.zoomOut({ duration: 150 }) },
     { label: "拡大", icon: Plus, run: () => rf.zoomIn({ duration: 150 }) },
-    { label: "全体を表示", icon: Maximize, run: () => rf.fitView({ duration: 200, padding: 0.06 }) },
+    { label: "全体を表示", icon: Maximize, run: onFit },
   ]
   return (
     <ButtonGroup className="rounded-lg bg-raised shadow-xs" aria-label="キャンバス操作">
       {items.map((it) => (
         <Tooltip key={it.label}>
           <TooltipTrigger render={<Button variant="outline" size="icon-sm" className="bg-raised shadow-none" aria-label={it.label} onClick={it.run} />}>
-            <it.icon size={14} />
+            <it.icon size={14} aria-hidden="true" />
           </TooltipTrigger>
           <TooltipContent side="top">{it.label}</TooltipContent>
         </Tooltip>
@@ -238,10 +444,14 @@ function Controls() {
 }
 
 function Canvas() {
-  const { model, selected, select, changed } = useSpec()
+  const { model, changed } = useSpecData()
+  const { selected, select, focus } = useUI()
   const spec = model.spec
   const [laid, setLaid] = useState<Awaited<ReturnType<typeof layout>> | null>(null)
+  const [fitted, setFitted] = useState(false)
+  const [height, setHeight] = useState(480)
   const rf = useReactFlow()
+  const wrap = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     let alive = true
@@ -251,25 +461,56 @@ function Canvas() {
     }
   }, [spec])
 
+  const fit = useCallback(
+    (duration = 0) => {
+      const w = wrap.current?.clientWidth ?? 1000
+      void rf.fitView({ ...fitOptions(w), duration }).then(() => setFitted(true))
+    },
+    [rf],
+  )
+
+  // 配置が決まったとき、と枠の幅が変わったとき(インスペクタの開閉など)に全体を入れ直す
   useEffect(() => {
-    if (laid) requestAnimationFrame(() => rf.fitView({ padding: 0.08, minZoom: 0.45, maxZoom: 1.05 }))
-  }, [laid, rf])
+    if (!laid || !wrap.current) return
+    let frame = 0
+    const schedule = () => {
+      cancelAnimationFrame(frame)
+      // 高さを変えてから(次のフレームで)全体を入れる
+      setHeight(frameHeight(laid.out, wrap.current?.clientWidth ?? 1000))
+      frame = requestAnimationFrame(() => requestAnimationFrame(() => fit()))
+    }
+    let lastW = wrap.current.clientWidth
+    const ro = new ResizeObserver(([e]) => {
+      const w = e.contentRect.width
+      if (Math.abs(w - lastW) < 1) return
+      lastW = w
+      schedule()
+    })
+    ro.observe(wrap.current)
+    schedule()
+    return () => {
+      ro.disconnect()
+      cancelAnimationFrame(frame)
+    }
+  }, [laid, fit])
+
+  // 別のビューから部品へ移動してきたら、その部品と接続先が見えるように寄せる
+  useEffect(() => {
+    if (!laid || !focus || !model.components.has(focus.id)) return
+    const ids = new Set([focus.id])
+    spec.connections.forEach((k) => (k.from === focus.id || k.to === focus.id) && (ids.add(k.from), ids.add(k.to)))
+    const frame = requestAnimationFrame(() => void rf.fitView({ nodes: [...ids].map((id) => ({ id })), padding: 0.15, maxZoom: 1.05, duration: 300 }))
+    return () => cancelAnimationFrame(frame)
+  }, [laid, focus, model.components, spec.connections, rf])
 
   const { nodes, edges } = useMemo(() => {
     if (!laid) return { nodes: [], edges: [] }
-    const selComp = selected && spec.components.some((c) => c.id === selected) ? selected : null
+    const selComp = selected && model.components.has(selected) ? selected : null
     const related = new Set<string>(selComp ? [selComp] : [])
     if (selComp) spec.connections.forEach((k) => (k.from === selComp || k.to === selComp) && (related.add(k.from), related.add(k.to)))
     const nodes: Node[] = []
-    for (const n of laid.out.children ?? []) {
-      if (n.id.startsWith("zone:")) {
-        const z = spec.zones.find((x) => `zone:${x.id}` === n.id)!
-        nodes.push({ id: n.id, type: "zone", position: { x: n.x!, y: n.y! }, data: { name: z.name }, style: { width: n.width, height: n.height }, selectable: false, draggable: false, zIndex: -1 })
-        for (const ch of n.children ?? []) nodes.push(compNode(ch, n.id))
-      } else nodes.push(compNode(n))
-    }
-    function compNode(n: ElkNode, parentId?: string): Node<CompData> {
-      const c = spec.components.find((x) => x.id === n.id)!
+    const compNode = (n: ElkNode, parentId?: string): Node<CompData> => {
+      const c = model.components.get(n.id)!
       const state = !selComp ? "idle" : c.id === selComp ? "sel" : related.has(c.id) ? "rel" : "dim"
       return {
         id: c.id,
@@ -282,35 +523,35 @@ function Canvas() {
         height: NH,
       }
     }
-    const taken: Box[] = []
     for (const n of laid.out.children ?? []) {
-      if (!n.id.startsWith("zone:")) taken.push({ x: n.x!, y: n.y!, w: NW, h: NH })
-      for (const ch of n.children ?? []) taken.push({ x: n.x! + ch.x!, y: n.y! + ch.y!, w: NW, h: NH })
+      if (n.id.startsWith("zone:")) {
+        const z = model.zones.get(n.id.slice(5))!
+        nodes.push({ id: n.id, type: "zone", position: { x: n.x!, y: n.y! }, data: { name: z.name }, style: { width: n.width, height: n.height }, selectable: false, draggable: false, focusable: false, zIndex: -1 })
+        for (const ch of n.children ?? []) nodes.push(compNode(ch, n.id))
+      } else nodes.push(compNode(n))
     }
-    const edges: Edge<EdgeData>[] = laid.edges.map((e) => {
-      const k = spec.connections[Number(e.id.slice(1))]
-      const sec = e.sections?.[0]
-      const points = sec ? straighten([sec.startPoint, ...(sec.bendPoints ?? []), sec.endPoint]) : []
+    const edges: Edge<EdgeData>[] = spec.connections.map((k, i) => {
       const state = !selComp ? "idle" : k.from === selComp || k.to === selComp ? "on" : "dim"
       const color = state === "on" ? "var(--color-primary)" : "var(--color-edge)"
       const marker = { type: MarkerType.ArrowClosed, color, width: 14, height: 14 }
       return {
-        id: e.id,
+        id: `e${i}`,
         source: k.from,
         target: k.to,
         type: "elk",
         markerEnd: marker,
         markerStart: k.both ? marker : undefined,
-        zIndex: state === "on" ? 2 : 0,
-        data: { points, label: k.label, labelPos: k.label ? labelAt(points, k.label, taken) : undefined, async: k.async, state },
+        data: { points: laid.paths[i], label: k.label, labelBox: laid.labelBoxes[i], async: k.async, state },
       }
     })
+    // 選択に関わる線を最後に描いて上に出す(zIndex を使うとラベルより上に来てしまう)
+    edges.sort((a, b) => Number(a.data?.state === "on") - Number(b.data?.state === "on"))
     return { nodes, edges }
-  }, [laid, spec, selected, changed])
+  }, [laid, spec, model, selected, changed])
 
   return (
-    <div className="relative h-[clamp(420px,58vh,640px)] overflow-hidden rounded-3xl border border-line bg-panel shadow-xs max-md:h-95">
-      {!laid && <div className="absolute inset-0 grid place-items-center text-md text-faint">配置を計算中…</div>}
+    <div ref={wrap} className="relative overflow-hidden rounded-xl border border-line bg-panel shadow-xs" style={{ height }}>
+      {!laid && <div className="absolute inset-0 grid place-items-center text-sm text-faint">配置を計算中…</div>}
       <ReactFlow
         nodes={nodes}
         edges={edges}
@@ -318,20 +559,26 @@ function Canvas() {
         edgeTypes={edgeTypes}
         nodesDraggable={false}
         nodesConnectable={false}
+        nodesFocusable={false}
+        edgesFocusable={false}
         elementsSelectable={false}
         onNodeClick={(_, n) => n.type === "comp" && select(n.id)}
         onPaneClick={() => select(null)}
-        minZoom={0.3}
+        // ホイールはページのスクロールに使う。拡大縮小は Ctrl/⌘ + ホイール、ピンチ、ボタンで
+        zoomOnScroll={false}
+        panOnScroll={false}
+        preventScrolling={false}
+        zoomActivationKeyCode={["Meta", "Control"]}
+        minZoom={0.2}
         maxZoom={1.8}
+        ariaLabelConfig={ARIA_LABELS}
         proOptions={{ hideAttribution: true }}
-        fitView
-        fitViewOptions={{ padding: 0.08, minZoom: 0.45, maxZoom: 1.05 }}
-        className="[--xy-background-color:transparent]"
+        className={cn("[--xy-background-color:transparent]", !fitted && "invisible")}
       >
         <Background gap={18} size={1} color="var(--color-grid)" />
       </ReactFlow>
-      <div className="absolute top-0 right-0 p-2.5">
-        <Controls />
+      <div className="absolute right-0 bottom-0 p-3">
+        <Controls onFit={() => fit(200)} />
       </div>
     </div>
   )

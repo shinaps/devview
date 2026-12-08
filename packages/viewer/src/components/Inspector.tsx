@@ -1,19 +1,22 @@
-import { ArrowLeft, ArrowLeftRight, ArrowRight, CircleHelp, Lightbulb, MessageSquare, MousePointerClick, Send, X } from "lucide-react"
+import type { Spec } from "@specview/schema"
+import { ArrowLeft, ArrowLeftRight, ArrowRight, CircleHelp, Lightbulb, MousePointerClick, Send, X } from "lucide-react"
 import { useState, type ReactNode } from "react"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
+import { cn } from "@/lib/utils"
 import { postComment } from "../lib/load"
-import { useSpec } from "../lib/store"
-import { Change, Checks, chipsClass, cn, IconButton, KindIcon, Method, RefChip } from "./parts"
+import type { Model, Ref, RefKind } from "../lib/model"
+import { useSpecData, useUI } from "../lib/store"
+import { Change, Checks, chipsClass, IconButton, KindGlyph, KindIcon, Method, RefChip } from "./parts"
 
-const groupClass = "mt-5 border-t border-line pt-4"
-const groupHeadClass = "mb-2.5 flex items-center gap-1.5 text-xs font-medium text-faint"
-const h2Class = "text-2xl leading-[1.35] font-semibold tracking-[-0.01em]"
+const groupClass = "mt-6 border-t border-line pt-4"
+const groupHeadClass = "mb-2.5 text-xs font-medium text-faint"
+const h2Class = "text-lg font-semibold tracking-[-0.01em]"
 const idLineClass = "mb-2 font-mono text-xs text-faint"
-const descClass = "mt-3 text-base leading-[1.6] text-muted-foreground"
+const descClass = "mt-3 text-sm text-muted-foreground"
 const metaClass = "mt-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm text-muted-foreground"
-const connClass = "-mx-1.5 box-border flex h-7 w-[calc(100%+12px)] cursor-pointer items-center gap-2 rounded-md px-1.5 text-left text-md hover:bg-hover [&>svg]:flex-none [&>svg]:text-faint"
-const connLabelClass = "ml-auto pl-2 text-xs whitespace-nowrap text-faint"
+const connClass = "-mx-1.5 box-border flex min-h-8 w-[calc(100%+12px)] cursor-pointer items-center gap-2 rounded-md px-1.5 py-1 text-left text-sm hover:bg-hover"
+const connLabelClass = "ml-auto pl-2 text-xs whitespace-nowrap text-muted-foreground"
 
 function Group({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -24,14 +27,194 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
   )
 }
 
-export function Inspector() {
-  const { model, selected, select } = useSpec()
-  const s = model.spec
-  const ref = selected ? model.refs.get(selected) : undefined
+function Chips({ ids }: { ids: string[] }) {
+  return (
+    <div className={chipsClass}>
+      {ids.map((id) => (
+        <RefChip key={id} id={id} />
+      ))}
+    </div>
+  )
+}
 
-  if (!ref)
+/** 見出しの上の ID 行と見出し */
+function Title({ id, tone, children }: { id?: string; tone?: "warn"; children: ReactNode }) {
+  return (
+    <>
+      {id && <div className={cn(idLineClass, tone === "warn" && "text-mod")}>{id}</div>}
+      <h2 className={cn(h2Class, "mr-8")}>{children}</h2>
+    </>
+  )
+}
+
+type DetailProps = { model: Model; id: string; back: string[] }
+
+function ComponentDetail({ model, id, back }: DetailProps) {
+  const { select } = useUI()
+  const s = model.spec
+  const c = model.components.get(id)!
+  const conns = s.connections
+    .map((k, i) => ({ k, key: `${k.from}>${k.to}:${i}` }))
+    .filter(({ k }) => k.from === id || k.to === id)
+    .map(({ k, key }) => {
+      const other = k.from === id ? k.to : k.from
+      const Icon = k.both ? ArrowLeftRight : k.from === id ? ArrowRight : ArrowLeft
+      return { key, other, Icon, label: k.label, outgoing: k.from === id || k.both }
+    })
+    .sort((a, b) => Number(b.outgoing) - Number(a.outgoing))
+  return (
+    <>
+      <div className="flex items-center gap-3 pr-8">
+        <KindIcon kind={c.kind} size="lg" />
+        <h2 className={h2Class}>{c.name}</h2>
+      </div>
+      <div className={metaClass}>
+        <Change change={c.change} quiet />
+        <code>{c.tech}</code>
+        {c.zone && <span>{model.zones.get(c.zone)?.name ?? c.zone}</span>}
+      </div>
+      {c.desc && <p className={descClass}>{c.desc}</p>}
+      {conns.length > 0 && (
+        <Group title="接続">
+          {conns.map(({ key, other, Icon, label }) => {
+            const oc = model.components.get(other)
+            return (
+              <button key={key} type="button" className={connClass} onClick={() => select(other)}>
+                <Icon size={13} aria-hidden="true" className="flex-none text-faint" />
+                {oc && <KindGlyph kind={oc.kind} />}
+                <span className="min-w-0 truncate">{oc?.name ?? other}</span>
+                <span className={connLabelClass}>{label}</span>
+              </button>
+            )
+          })}
+        </Group>
+      )}
+      <Related model={model} ids={back} kinds={["endpoint", "table", "flow"]} />
+    </>
+  )
+}
+
+function StoryDetail({ model, id }: DetailProps) {
+  const st = model.stories.get(id)!
+  return (
+    <>
+      <Title id={st.id}>{st.want}</Title>
+      <p className={descClass}>
+        {st.who}として。{st.why}
+      </p>
+      <Group title="受け入れ条件">
+        <Checks items={st.acceptance} />
+      </Group>
+      <Group title="実現するもの">
+        <Chips ids={st.refs} />
+      </Group>
+    </>
+  )
+}
+
+function FlowDetail({ model, id, back }: DetailProps) {
+  const f = model.flows.get(id)!
+  return (
+    <>
+      <Title id={f.id}>{f.title}</Title>
+      <Group title="登場する部品">
+        <Chips ids={f.participants} />
+      </Group>
+      <Related model={model} ids={back} kinds={["story"]} />
+    </>
+  )
+}
+
+function EndpointDetail({ model, id, back }: DetailProps) {
+  const e = model.endpoints.get(id)!
+  return (
+    <>
+      <div className={idLineClass}>{e.id}</div>
+      <h2 className={cn(h2Class, "mr-8 flex flex-wrap items-center gap-2 font-mono text-base")}>
+        <Method method={e.method} />
+        <span className="break-all">{e.path}</span>
+      </h2>
+      <div className={metaClass}>
+        <Change change={e.change} quiet />
+        {e.auth && <span>{e.auth}</span>}
+      </div>
+      <p className={descClass}>{e.summary}</p>
+      <div className={cn(chipsClass, "mt-3")}>
+        <RefChip id={e.component} />
+      </div>
+      <Related model={model} ids={back} kinds={["story"]} />
+    </>
+  )
+}
+
+function TableDetail({ model, id }: DetailProps) {
+  const t = model.tables.get(id)!
+  return (
+    <>
+      <Title>{t.name}</Title>
+      <div className={metaClass}>
+        <Change change={t.change} quiet />
+        {"file" in t && t.file && <code>{t.file}</code>}
+      </div>
+      {"accessedBy" in t && t.accessedBy.length > 0 && (
+        <Group title="使う部品">
+          <Chips ids={t.accessedBy} />
+        </Group>
+      )}
+    </>
+  )
+}
+
+function DecisionDetail({ model, id }: DetailProps) {
+  const d = model.decisions.get(id)!
+  return (
+    <>
+      <Title id={d.id}>{d.title}</Title>
+      <p className={descClass}>{d.why}</p>
+      {d.alt && (
+        <Group title="見送った案">
+          <p className="text-sm text-muted-foreground">{d.alt}</p>
+        </Group>
+      )}
+      <Group title="対象">
+        <Chips ids={d.targets} />
+      </Group>
+    </>
+  )
+}
+
+function QuestionDetail({ model, id }: DetailProps) {
+  const q = model.questions.get(id)!
+  return (
+    <>
+      <Title id={q.id} tone="warn">
+        {q.text}
+      </Title>
+      <Group title="対象">
+        <Chips ids={[q.target]} />
+      </Group>
+    </>
+  )
+}
+
+const DETAIL: Record<Exclude<RefKind, "zone">, (p: DetailProps) => ReactNode> = {
+  component: ComponentDetail,
+  story: StoryDetail,
+  flow: FlowDetail,
+  endpoint: EndpointDetail,
+  table: TableDetail,
+  decision: DecisionDetail,
+  question: QuestionDetail,
+}
+
+export function Inspector() {
+  const { model } = useSpecData()
+  const { selected, select } = useUI()
+  const ref: Ref | undefined = selected ? model.refs.get(selected) : undefined
+
+  if (!ref || ref.kind === "zone")
     return (
-      <div className="grid h-full min-h-50 place-content-center justify-items-center gap-2 p-6 text-center text-md text-faint">
+      <div className="grid h-full min-h-50 place-content-center justify-items-center gap-2 p-6 text-center text-sm text-faint">
         <MousePointerClick size={20} strokeWidth={1.5} aria-hidden="true" />
         <p className="max-w-[22em]">要素を選ぶと、ここに詳細と関連が出ます。</p>
       </div>
@@ -41,225 +224,56 @@ export function Inspector() {
   const back = [...(model.backlinks.get(id) ?? [])]
   const qs = model.questionsFor(id)
   const decisions = back.filter((b) => model.refs.get(b)?.kind === "decision")
-  let head: ReactNode = null
-  let body: ReactNode = null
-
-  if (ref.kind === "component") {
-    const c = s.components.find((x) => x.id === id)!
-    const out = s.connections.filter((k) => k.from === id || (k.both && k.to === id))
-    const inn = s.connections.filter((k) => k.to === id && !k.both)
-    const name = (cid: string) => s.components.find((x) => x.id === cid)?.name ?? cid
-    head = (
-      <>
-        <div className="flex items-center gap-3 pr-8">
-          <KindIcon kind={c.kind} size={32} iconSize={16} className="rounded-xl" />
-          <h2 className={h2Class}>{c.name}</h2>
-        </div>
-        <div className={metaClass}>
-          <Change change={c.change} quiet />
-          <span className="font-mono text-[0.89em]">{c.tech}</span>
-          {c.zone && <span>{s.zones.find((z) => z.id === c.zone)?.name ?? c.zone}</span>}
-        </div>
-        {c.desc && <p className={descClass}>{c.desc}</p>}
-      </>
-    )
-    body = (
-      <>
-        {(out.length > 0 || inn.length > 0) && (
-          <Group title="接続">
-            {out.map((k, i) => (
-              <button key={`o${i}`} type="button" className={connClass} onClick={() => select(k.from === id ? k.to : k.from)}>
-                {k.both ? <ArrowLeftRight size={13} /> : <ArrowRight size={13} />}
-                <span>{name(k.from === id ? k.to : k.from)}</span>
-                <span className={connLabelClass}>{k.label}</span>
-              </button>
-            ))}
-            {inn.map((k, i) => (
-              <button key={`i${i}`} type="button" className={connClass} onClick={() => select(k.from)}>
-                <ArrowLeft size={13} />
-                <span>{name(k.from)}</span>
-                <span className={connLabelClass}>{k.label}</span>
-              </button>
-            ))}
-          </Group>
-        )}
-        <Related ids={back} kinds={["endpoint", "table", "flow"]} />
-      </>
-    )
-  } else if (ref.kind === "story") {
-    const st = s.stories.find((x) => x.id === id)!
-    head = (
-      <>
-        <div className={idLineClass}>{st.id}</div>
-        <h2 className={cn(h2Class, "mr-7 mb-1.5")}>{st.want}</h2>
-        <p className={descClass}>
-          {st.who}として。{st.why}
-        </p>
-      </>
-    )
-    body = (
-      <>
-        <Group title="受け入れ条件">
-          <Checks items={st.acceptance} />
-        </Group>
-        <Group title="実現するもの">
-          <div className={chipsClass}>
-            {st.refs.map((r) => (
-              <RefChip key={r} id={r} />
-            ))}
-          </div>
-        </Group>
-      </>
-    )
-  } else if (ref.kind === "flow") {
-    const f = s.flows.find((x) => x.id === id)!
-    head = (
-      <>
-        <div className={idLineClass}>{f.id}</div>
-        <h2 className={cn(h2Class, "mr-7 mb-1.5")}>{f.title}</h2>
-      </>
-    )
-    body = (
-      <>
-        <Group title="登場する部品">
-          <div className={chipsClass}>
-            {f.participants.map((p) => (
-              <RefChip key={p} id={p} />
-            ))}
-          </div>
-        </Group>
-        <Related ids={back} kinds={["story"]} />
-      </>
-    )
-  } else if (ref.kind === "endpoint") {
-    const e = s.endpoints.find((x) => x.id === id)!
-    head = (
-      <>
-        <div className={idLineClass}>{e.id}</div>
-        <h2 className={cn(h2Class, "mr-7 mb-1.5 flex flex-wrap items-center gap-2 font-mono text-base")}>
-          <Method method={e.method} />
-          <span className="break-all">{e.path}</span>
-        </h2>
-        <div className={metaClass}>
-          <Change change={e.change} quiet />
-          {e.auth && <span>{e.auth}</span>}
-        </div>
-        <p className={descClass}>{e.summary}</p>
-        <div className={cn(chipsClass, "mt-3")}>
-          <RefChip id={e.component} />
-        </div>
-      </>
-    )
-    body = <Related ids={back} kinds={["story"]} />
-  } else if (ref.kind === "table") {
-    const t = [...s.data.tables, ...s.data.buckets].find((x) => x.name === id)!
-    head = (
-      <>
-        <h2 className={cn(h2Class, "mr-7 mb-1.5")}>{t.name}</h2>
-        <div className={metaClass}>
-          <Change change={t.change} quiet />
-          {"file" in t && t.file && <span className="font-mono text-[0.89em]">{t.file}</span>}
-        </div>
-      </>
-    )
-    body =
-      "accessedBy" in t && t.accessedBy.length ? (
-        <Group title="使う部品">
-          <div className={chipsClass}>
-            {t.accessedBy.map((a) => (
-              <RefChip key={a} id={a} />
-            ))}
-          </div>
-        </Group>
-      ) : null
-  } else if (ref.kind === "decision") {
-    const d = s.decisions.find((x) => x.id === id)!
-    head = (
-      <>
-        <div className={idLineClass}>{d.id}</div>
-        <h2 className={cn(h2Class, "mr-7 mb-1.5")}>{d.title}</h2>
-        <p className={descClass}>{d.why}</p>
-      </>
-    )
-    body = (
-      <>
-        {d.alt && (
-          <Group title="見送った案">
-            <p className="text-xs">{d.alt}</p>
-          </Group>
-        )}
-        <Group title="対象">
-          <div className={chipsClass}>
-            {d.targets.map((t) => (
-              <RefChip key={t} id={t} />
-            ))}
-          </div>
-        </Group>
-      </>
-    )
-  } else if (ref.kind === "question") {
-    const q = s.questions.find((x) => x.id === id)!
-    head = (
-      <>
-        <div className={cn(idLineClass, "text-mod")}>{q.id}</div>
-        <h2 className={cn(h2Class, "mr-7 mb-1.5")}>{q.text}</h2>
-      </>
-    )
-    body = (
-      <Group title="対象">
-        <RefChip id={q.target} />
-      </Group>
-    )
-  }
+  const Detail = DETAIL[ref.kind]
 
   return (
     <div className="relative animate-page-in px-6 pt-6 pb-12 motion-reduce:animate-none" key={id}>
       <div className="absolute top-3 right-3">
         <IconButton label="閉じる" shortcut="Esc" onClick={() => select(null)}>
-          <X size={14} />
+          <X size={14} aria-hidden="true" />
         </IconButton>
       </div>
-      {head}
-      {body}
+      <Detail model={model} id={id} back={back} />
       {decisions.length > 0 && ref.kind !== "decision" && (
         <Group title="判断">
           {decisions.map((d) => (
             <button key={d} type="button" className={connClass} onClick={() => select(d)}>
-              <Lightbulb size={13} />
-              <span className="truncate">{model.refs.get(d)?.title}</span>
+              <Lightbulb size={14} aria-hidden="true" className="flex-none text-faint" />
+              <span className="min-w-0 truncate">{model.refs.get(d)?.title}</span>
             </button>
           ))}
         </Group>
       )}
-      {qs.length > 0 && (
-        <Group title="未決事項">
-          {qs.map((q) => (
-            <div key={q.id} className="flex gap-2 py-0.75 text-md">
-              <CircleHelp size={14} aria-hidden="true" className="mt-0.75 flex-none text-mod" />
-              <span>{q.text}</span>
-            </div>
-          ))}
-        </Group>
-      )}
+      {qs.length > 0 && <Questions qs={qs} />}
       <Comments target={id} />
     </div>
   )
 }
 
-function Related({ ids, kinds }: { ids: string[]; kinds: string[] }) {
-  const { model } = useSpec()
-  const label: Record<string, string> = { endpoint: "API", table: "データ", flow: "フロー", story: "ストーリー" }
+function Questions({ qs }: { qs: Spec["questions"] }) {
+  const { select } = useUI()
+  return (
+    <Group title="未決事項">
+      {qs.map((q) => (
+        <button key={q.id} type="button" className={cn(connClass, "items-start")} onClick={() => select(q.id)}>
+          <CircleHelp size={14} aria-hidden="true" className="mt-0.75 flex-none text-mod" />
+          <span>{q.text}</span>
+        </button>
+      ))}
+    </Group>
+  )
+}
+
+const RELATED_LABEL: Partial<Record<RefKind, string>> = { endpoint: "API", table: "データ", flow: "フロー", story: "ストーリー" }
+
+function Related({ model, ids, kinds }: { model: Model; ids: string[]; kinds: RefKind[] }) {
   return (
     <>
       {kinds.map((k) => {
         const xs = ids.filter((i) => model.refs.get(i)?.kind === k)
         return xs.length ? (
-          <Group key={k} title={label[k]}>
-            <div className={chipsClass}>
-              {xs.map((x) => (
-                <RefChip key={x} id={x} />
-              ))}
-            </div>
+          <Group key={k} title={RELATED_LABEL[k]!}>
+            <Chips ids={xs} />
           </Group>
         ) : null
       })}
@@ -267,27 +281,31 @@ function Related({ ids, kinds }: { ids: string[]; kinds: string[] }) {
   )
 }
 
+const COMMENT_KIND = { question: "質問", ok: "OK", change: "修正依頼" } as const
+
 function Comments({ target }: { target: string }) {
-  const { comments, source, currentId, reload } = useSpec()
+  const { comments, source, currentId, reload } = useSpecData()
   const [text, setText] = useState("")
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState("")
   const mine = comments.filter((c) => c.target === target)
+  // コメントは serve で開いているときだけ書ける。書けず、既存もなければ節ごと出さない
+  if (source !== "api" && mine.length === 0) return null
   return (
     <section className={groupClass}>
       <h3 className={groupHeadClass}>
-        <MessageSquare size={13} aria-hidden="true" /> コメント {mine.length > 0 && <span className="text-muted-foreground">{mine.length}</span>}
+        コメント {mine.length > 0 && <span className="text-muted-foreground">{mine.length}</span>}
       </h3>
       {mine.map((c) => (
-        <div key={c.id} className={cn("mb-1.5 rounded-xl border border-line bg-panel px-2.5 py-2", c.status === "resolved" && "opacity-60")}>
-          <div className="flex justify-between text-2xs text-faint">
-            <span>{c.kind === "question" ? "質問" : c.kind === "ok" ? "OK" : "修正依頼"}</span>
-            <span>{c.status === "resolved" ? "反映済み" : "未解決"}</span>
+        <div key={c.id} className={cn("mb-2 rounded-lg border border-line bg-panel px-3 py-2", c.status === "resolved" && "opacity-60")}>
+          <div className="flex justify-between text-2xs text-muted-foreground">
+            <span>{COMMENT_KIND[c.kind as keyof typeof COMMENT_KIND] ?? c.kind}</span>
+            {c.status === "resolved" && <span>反映済み</span>}
           </div>
-          <p className="mt-0.5 text-md">{c.body}</p>
+          <p className="mt-0.5 text-sm">{c.body}</p>
         </div>
       ))}
-      {source === "api" ? (
+      {source === "api" && (
         <form
           onSubmit={async (e) => {
             e.preventDefault()
@@ -316,15 +334,13 @@ function Comments({ target }: { target: string }) {
             }}
             rows={3}
           />
-          <div className="mt-1.5 flex items-center justify-end gap-2">
+          <div className="mt-2 flex items-center justify-end gap-2">
             {err && <span className="text-xs text-mod">{err}</span>}
             <Button type="submit" size="sm" className="px-3" disabled={busy || !text.trim()}>
-              <Send size={13} /> 送信
+              <Send size={13} aria-hidden="true" /> 送信
             </Button>
           </div>
         </form>
-      ) : (
-        <p className="text-xs text-faint">specview serve で開くとコメントできます。</p>
       )}
     </section>
   )

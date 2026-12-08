@@ -1,19 +1,21 @@
 import { CircleAlert, CircleCheck, ExternalLink, FileText, Moon, Search, Sun, TriangleAlert } from "lucide-react"
 import { useEffect, useState } from "react"
+import { cn } from "@/lib/utils"
 import { VIEWS } from "../lib/model"
-import { useSpec } from "../lib/store"
+import { useIssues, useSpecData, useUI } from "../lib/store"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Kbd } from "@/components/ui/kbd"
 import { Popover, PopoverContent, PopoverHeader, PopoverTitle, PopoverTrigger } from "@/components/ui/popover"
 import { ScrollArea } from "@/components/ui/scroll-area"
-import { cn, IconButton, VIEW_META } from "./parts"
+import { IconButton, VIEW_META } from "./parts"
 
 const sideItemClass =
-  "box-border flex h-7.5 flex-none cursor-pointer items-center gap-2.5 rounded-md px-2 text-[13.5px] font-medium text-muted-foreground hover:bg-hover hover:text-ink aria-[current]:bg-active aria-[current]:text-ink"
+  "box-border flex h-7.5 flex-none cursor-pointer items-center gap-2.5 rounded-md px-2 text-sm font-medium text-muted-foreground hover:bg-hover hover:text-ink aria-[current]:bg-active aria-[current]:text-ink"
 
 export function Sidebar({ onSearch }: { onSearch: () => void }) {
-  const { model, view, setView, specs, currentId, openSpec } = useSpec()
+  const { model, specs, currentId, openSpec } = useSpecData()
+  const { view, setView } = useUI()
   const s = model.spec
   const counts: Record<string, number | undefined> = {
     overview: s.components.length,
@@ -22,7 +24,7 @@ export function Sidebar({ onSearch }: { onSearch: () => void }) {
     api: s.endpoints.length,
     data: s.data.tables.length + s.data.buckets.length,
   }
-  const mac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform)
+  const mac = isMac()
   return (
     <aside className="flex flex-col overflow-y-auto border-r border-line bg-side px-2 py-2.5 max-md:sticky max-md:top-0 max-md:z-10 max-md:flex-row max-md:items-center max-md:gap-1.5 max-md:overflow-x-auto max-md:border-r-0 max-md:border-b max-md:px-2.5 max-md:py-1.5">
       <div className="flex items-center gap-2.25 px-2 pt-1 pb-3 font-semibold tracking-[-0.01em] max-md:p-0 max-md:pr-1">
@@ -40,7 +42,7 @@ export function Sidebar({ onSearch }: { onSearch: () => void }) {
       </div>
       <Button
         variant="outline"
-        className="mb-3.5 justify-start gap-2 px-2 text-md font-normal text-faint hover:text-muted-foreground max-md:mb-0 max-md:w-8 max-md:flex-none max-md:justify-center max-md:p-0"
+        className="mb-3.5 justify-start gap-2 px-2 text-sm font-normal text-faint hover:text-muted-foreground max-md:mb-0 max-md:w-8 max-md:flex-none max-md:justify-center max-md:p-0"
         aria-label="検索"
         onClick={onSearch}
       >
@@ -54,7 +56,7 @@ export function Sidebar({ onSearch }: { onSearch: () => void }) {
           {specs.map((x) => (
             <button key={x.id} type="button" className={sideItemClass} aria-current={x.id === currentId ? "true" : undefined} onClick={() => openSpec(x.id)}>
               <FileText size={15} strokeWidth={1.75} aria-hidden="true" />
-              <span className="truncate">{x.id}</span>
+              <span className="min-w-0 truncate">{x.id}</span>
               {x.errors > 0 && (
                 <Badge variant="destructive" className="ml-auto rounded-full tabular-nums">
                   {x.errors}
@@ -74,18 +76,23 @@ export function Sidebar({ onSearch }: { onSearch: () => void }) {
               href={`#${v}`}
               className={sideItemClass}
               aria-current={view === v ? "page" : undefined}
+              aria-label={M.label}
               onClick={(e) => {
                 e.preventDefault()
                 setView(v)
               }}
             >
               <M.icon size={15} strokeWidth={1.75} aria-hidden="true" />
-              <span>{M.label}</span>
+              <span className="max-md:hidden">{M.label}</span>
               {counts[v] !== undefined && <span className="ml-auto text-xs text-faint tabular-nums max-md:hidden">{counts[v]}</span>}
             </a>
           )
         })}
       </nav>
+      <div className="ml-auto flex flex-none items-center gap-1 md:hidden">
+        <ValidationButton />
+        <ThemeButton />
+      </div>
     </aside>
   )
 }
@@ -93,33 +100,92 @@ export function Sidebar({ onSearch }: { onSearch: () => void }) {
 const ticketClass = "-ml-1.5 inline-flex items-center gap-1.25 rounded-sm px-1.5 py-0.5 font-mono text-sm text-muted-foreground no-underline"
 const TONE_ICON = { ok: "text-new", warn: "text-mod", error: "text-err" }
 
+/** テーマ。保存するのは切り替えたときだけで、未設定なら OS の設定に従う */
 function useTheme() {
+  const system = () => (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")
   const [theme, setTheme] = useState<"light" | "dark">(() => {
     const t = document.documentElement.dataset.theme
-    if (t === "light" || t === "dark") return t
-    return matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"
+    return t === "light" || t === "dark" ? t : system()
   })
   useEffect(() => {
-    document.documentElement.dataset.theme = theme
+    if (document.documentElement.dataset.theme) return
+    const mq = matchMedia("(prefers-color-scheme: dark)")
+    const on = () => !document.documentElement.dataset.theme && setTheme(system())
+    mq.addEventListener("change", on)
+    return () => mq.removeEventListener("change", on)
+  }, [])
+  const toggle = () => {
+    const next = theme === "dark" ? "light" : "dark"
+    document.documentElement.dataset.theme = next
     try {
-      localStorage.setItem("specview:theme", theme)
+      localStorage.setItem("specview:theme", next)
     } catch {
       /* 保存できなくても表示は続ける */
     }
-  }, [theme])
-  return [theme, setTheme] as const
+    setTheme(next)
+  }
+  return [theme, toggle] as const
 }
 
-export function Topbar() {
-  const { model, validation, live, source, go } = useSpec()
-  const [theme, setTheme] = useTheme()
-  const f = model.spec.feature
+function isMac() {
+  const nav = navigator as Navigator & { userAgentData?: { platform?: string } }
+  return /mac|iphone|ipad/i.test(nav.userAgentData?.platform || nav.userAgent)
+}
+
+function ThemeButton() {
+  const [theme, toggle] = useTheme()
+  return (
+    <IconButton label={theme === "dark" ? "ライトにする" : "ダークにする"} onClick={toggle}>
+      {theme === "dark" ? <Sun size={15} aria-hidden="true" /> : <Moon size={15} aria-hidden="true" />}
+    </IconButton>
+  )
+}
+
+function ValidationButton() {
+  const { validation } = useSpecData()
+  const { go } = useUI()
+  const issues = useIssues()
   const errs = validation.errors.length
   const warns = validation.warnings.length
   const tone = errs ? "error" : warns ? "warn" : "ok"
   const StatusIcon = errs ? CircleAlert : warns ? TriangleAlert : CircleCheck
   return (
-    <header className="flex h-12 flex-none items-center gap-3 border-b border-line pr-3.5 pl-10 text-md max-md:hidden">
+    <Popover>
+      <PopoverTrigger render={<Button variant="outline" size="sm" aria-label="検証結果" />}>
+        <StatusIcon size={14} aria-hidden="true" className={TONE_ICON[tone]} />
+        {errs || warns ? <span className="tabular-nums">{errs || warns}</span> : null}
+      </PopoverTrigger>
+      <PopoverContent className="w-95 max-w-[calc(100vw-24px)]" align="end">
+        <PopoverHeader>
+          <PopoverTitle>検証結果</PopoverTitle>
+        </PopoverHeader>
+        {issues.length === 0 && <p className="mx-2 mt-1 mb-2 text-xs text-muted-foreground">スキーマと参照に問題はありません。</p>}
+        <ScrollArea className="min-h-0 *:data-[slot=scroll-area-viewport]:max-h-90">
+          {issues.map((x) => (
+            <button
+              key={x.key}
+              type="button"
+              className="flex w-full items-start gap-2 rounded-md px-2 py-1.75 text-left text-sm enabled:cursor-pointer enabled:hover:bg-hover"
+              onClick={() => x.id && go(x.id)}
+              disabled={!x.id}
+            >
+              {x.tone === "error" ? <CircleAlert size={14} aria-hidden="true" className="mt-0.75 flex-none text-err" /> : <TriangleAlert size={14} aria-hidden="true" className="mt-0.75 flex-none text-mod" />}
+              <span className="min-w-0">
+                {x.message} <code className="break-all text-muted-foreground">{x.path}</code>
+              </span>
+            </button>
+          ))}
+        </ScrollArea>
+      </PopoverContent>
+    </Popover>
+  )
+}
+
+export function Topbar() {
+  const { model, live, source } = useSpecData()
+  const f = model.spec.feature
+  return (
+    <header className="flex h-12 flex-none items-center gap-3 border-b border-line pr-3.5 pl-10 text-sm max-md:hidden">
       <div className="flex items-center gap-2 overflow-hidden font-medium">
         {f.ticket && (
           <>
@@ -134,7 +200,7 @@ export function Topbar() {
             <span className="text-line-2">/</span>
           </>
         )}
-        <span className="truncate">{f.title}</span>
+        <span className="min-w-0 truncate">{f.title}</span>
       </div>
       <div className="ml-auto flex items-center gap-1">
         {source === "api" && (
@@ -145,57 +211,10 @@ export function Topbar() {
             aria-label={live ? "接続中" : "切断"}
           />
         )}
-        <Popover>
-          <PopoverTrigger render={<Button variant="outline" size="sm" aria-label="検証結果" />}>
-            <StatusIcon size={14} aria-hidden="true" className={TONE_ICON[tone]} />
-            {errs || warns ? <span className="tabular-nums">{errs || warns}</span> : null}
-          </PopoverTrigger>
-          <PopoverContent className="w-95 max-w-[calc(100vw-24px)]" align="end">
-            <PopoverHeader>
-              <PopoverTitle>検証結果</PopoverTitle>
-            </PopoverHeader>
-            {!errs && !warns && <p className="mx-2 mt-1 mb-2 text-xs text-muted-foreground">スキーマと参照に問題はありません。</p>}
-            <ScrollArea className="min-h-0 *:data-[slot=scroll-area-viewport]:max-h-90">
-            {[...validation.errors.map((x) => ({ ...x, tone: "error" })), ...validation.warnings.map((x) => ({ ...x, tone: "warn" }))].map((x, i) => {
-              const id = pathToId(model.spec, x.path)
-              return (
-                <button
-                  key={i}
-                  type="button"
-                  className="flex w-full items-start gap-2 rounded-md px-2 py-1.75 text-left text-md enabled:cursor-pointer enabled:hover:bg-hover"
-                  onClick={() => id && go(id)}
-                  disabled={!id}
-                >
-                  {x.tone === "error" ? <CircleAlert size={14} className="mt-0.5 flex-none text-err" /> : <TriangleAlert size={14} className="mt-0.5 flex-none text-mod" />}
-                  <span>
-                    {x.message}
-                    <span className="font-mono text-[0.89em] break-all text-faint"> {x.path}</span>
-                  </span>
-                </button>
-              )
-            })}
-            </ScrollArea>
-          </PopoverContent>
-        </Popover>
-        <IconButton label={theme === "dark" ? "ライトにする" : "ダークにする"} onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>
-          {theme === "dark" ? <Sun size={15} /> : <Moon size={15} />}
-        </IconButton>
+        <ValidationButton />
+        <ThemeButton />
       </div>
     </header>
   )
 }
 
-/** "components.2" のような検証パスから要素IDを引く */
-function pathToId(spec: ReturnType<typeof useSpec>["model"]["spec"], path: string): string | undefined {
-  const [key, idx] = path.split(".")
-  const i = Number(idx)
-  const lists: Record<string, { id: string }[]> = {
-    components: spec.components,
-    stories: spec.stories,
-    flows: spec.flows,
-    endpoints: spec.endpoints,
-    decisions: spec.decisions,
-    questions: spec.questions,
-  }
-  return lists[key]?.[i]?.id
-}

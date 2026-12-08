@@ -1,16 +1,9 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react"
+import { createContext, useCallback, useContext, useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from "react"
 import { loadSpec } from "./load"
-import { VIEWS, type Loaded, type View } from "./model"
+import { findRaw, pathToId, VIEWS, type Loaded, type View } from "./model"
 
-interface Store extends Loaded {
-  view: View
-  setView: (v: View) => void
-  selected: string | null
-  select: (id: string | null) => void
-  /** 要素のビューへ移動して選択する */
-  go: (id: string) => void
-  inspector: boolean
-  setInspector: (open: boolean) => void
+/** スペックの中身と読み込み。更新されたときだけ変わる。 */
+interface DataStore extends Loaded {
   live: boolean
   reload: () => Promise<void>
   openSpec: (id: string) => void
@@ -18,7 +11,26 @@ interface Store extends Loaded {
   changed: Set<string>
 }
 
-const Ctx = createContext<Store | null>(null)
+export interface SelectOptions {
+  /** false ならインスペクタを開かない(詳細がその場に出ているビュー用) */
+  inspector?: boolean
+}
+
+/** 画面の状態。選択やビューの切り替えで変わる。 */
+interface UIStore {
+  view: View
+  setView: (v: View) => void
+  selected: string | null
+  select: (id: string | null, opts?: SelectOptions) => void
+  /** 要素のビューへ移動して選択する */
+  go: (id: string) => void
+  /** go で移動した要素(構成図がそこへ寄せる)。n は同じ要素への再移動を区別する */
+  focus: { id: string; n: number } | null
+  inspector: boolean
+}
+
+const DataCtx = createContext<DataStore | null>(null)
+const UICtx = createContext<UIStore | null>(null)
 
 const viewFromHash = (): View => {
   const h = location.hash.slice(1) as View
@@ -27,11 +39,60 @@ const viewFromHash = (): View => {
 
 export function SpecProvider({ initial, children }: { initial: Loaded; children: ReactNode }) {
   const [data, setData] = useState(initial)
+  const [live, setLive] = useState(false)
+  const [changed, setChanged] = useState<Set<string>>(() => new Set())
+  const dataRef = useRef(data)
+  const flashTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
+
+  useEffect(() => {
+    dataRef.current = data
+  }, [data])
+
+  const reload = useCallback(async (id?: string) => {
+    const prev = dataRef.current
+    const next = await loadSpec(id ?? prev.currentId)
+    const before = new Map([...prev.model.refs.keys()].map((k) => [k, JSON.stringify(findRaw(prev.model, k))]))
+    const diff = new Set([...next.model.refs.keys()].filter((k) => before.get(k) !== JSON.stringify(findRaw(next.model, k))))
+    dataRef.current = next
+    setData(next)
+    setChanged(diff)
+    clearTimeout(flashTimer.current)
+    flashTimer.current = setTimeout(() => setChanged(new Set()), 4000)
+  }, [])
+
+  useEffect(() => () => clearTimeout(flashTimer.current), [])
+
+  const onServerEvent = useEffectEvent(() => void reload())
+
+  useEffect(() => {
+    if (data.source !== "api") return
+    const es = new EventSource("/api/events")
+    es.onopen = () => setLive(true)
+    es.onerror = () => setLive(false)
+    const refresh = () => onServerEvent()
+    es.addEventListener("spec-updated", refresh)
+    es.addEventListener("spec-invalid", refresh)
+    es.addEventListener("comment-added", refresh)
+    return () => es.close()
+  }, [data.source])
+
+  const reloadCurrent = useCallback(() => reload(), [reload])
+  const openSpec = useCallback((id: string) => void reload(id), [reload])
+
+  const value = useMemo<DataStore>(() => ({ ...data, live, reload: reloadCurrent, openSpec, changed }), [data, live, reloadCurrent, openSpec, changed])
+  return (
+    <DataCtx.Provider value={value}>
+      <UIProvider>{children}</UIProvider>
+    </DataCtx.Provider>
+  )
+}
+
+function UIProvider({ children }: { children: ReactNode }) {
+  const { model } = useSpecData()
   const [view, setViewState] = useState<View>(viewFromHash)
   const [selected, setSelected] = useState<string | null>(null)
   const [inspector, setInspector] = useState(true)
-  const [live, setLive] = useState(false)
-  const [changed, setChanged] = useState<Set<string>>(new Set())
+  const [focus, setFocus] = useState<UIStore["focus"]>(null)
 
   useEffect(() => {
     const on = () => setViewState(viewFromHash())
@@ -44,68 +105,58 @@ export function SpecProvider({ initial, children }: { initial: Loaded; children:
     setViewState(v)
   }, [])
 
-  const reload = useCallback(
-    async (id = data.currentId) => {
-      const next = await loadSpec(id)
-      const before = JSON.stringify
-      const prev = new Map([...data.model.refs.keys()].map((k) => [k, before(findRaw(data, k))]))
-      const diff = new Set([...next.model.refs.keys()].filter((k) => prev.get(k) !== before(findRaw(next, k))))
-      setChanged(diff)
-      setData(next)
-      setTimeout(() => setChanged(new Set()), 4000)
-    },
-    [data],
-  )
-
-  useEffect(() => {
-    if (data.source !== "api") return
-    const es = new EventSource("/api/events")
-    es.onopen = () => setLive(true)
-    es.onerror = () => setLive(false)
-    const refresh = () => void reload()
-    es.addEventListener("spec-updated", refresh)
-    es.addEventListener("spec-invalid", refresh)
-    es.addEventListener("comment-added", refresh)
-    return () => es.close()
-  }, [data.source, reload])
+  const select = useCallback((id: string | null, opts?: SelectOptions) => {
+    setSelected(id)
+    if (id) setInspector(opts?.inspector !== false)
+  }, [])
 
   const go = useCallback(
     (id: string) => {
-      const ref = data.model.refs.get(id)
+      const ref = model.refs.get(id)
       if (!ref) return
       setView(ref.view)
       setSelected(id)
-      setInspector(true)
+      setInspector(ref.view !== "api")
+      setFocus((f) => ({ id, n: (f?.n ?? 0) + 1 }))
       requestAnimationFrame(() => {
         const el = document.querySelector(`[data-ref="${CSS.escape(id)}"]`)
         el?.scrollIntoView({ block: "center", behavior: "smooth" })
       })
     },
-    [data.model.refs, setView],
+    [model.refs, setView],
   )
 
-  const value = useMemo<Store>(
-    () => ({ ...data, view, setView, selected, select: (id: string | null) => { setSelected(id); if (id) setInspector(true) }, go, inspector, setInspector, live, reload: () => reload(), openSpec: (id) => void reload(id), changed }),
-    [data, view, setView, selected, go, inspector, live, reload, changed],
-  )
-  return <Ctx.Provider value={value}>{children}</Ctx.Provider>
+  const value = useMemo<UIStore>(() => ({ view, setView, selected, select, go, focus, inspector }), [view, setView, selected, select, go, focus, inspector])
+  return <UICtx.Provider value={value}>{children}</UICtx.Provider>
 }
 
-function findRaw(d: Loaded, id: string): unknown {
-  const s = d.model.spec
-  return (
-    s.components.find((x) => x.id === id) ??
-    s.stories.find((x) => x.id === id) ??
-    s.flows.find((x) => x.id === id) ??
-    s.endpoints.find((x) => x.id === id) ??
-    s.decisions.find((x) => x.id === id) ??
-    s.questions.find((x) => x.id === id) ??
-    [...s.data.tables, ...s.data.buckets].find((x) => x.name === id)
-  )
-}
-
-export function useSpec() {
-  const s = useContext(Ctx)
+/** スペックの中身だけを使うときはこちら(選択が変わっても描き直さない) */
+export function useSpecData() {
+  const s = useContext(DataCtx)
   if (!s) throw new Error("SpecProvider がありません")
   return s
+}
+
+export function useUI() {
+  const s = useContext(UICtx)
+  if (!s) throw new Error("SpecProvider がありません")
+  return s
+}
+
+export type Issue = { message: string; path: string; tone: "error" | "warn"; id?: string; key: string }
+
+/** 検証のエラーと警告を1つのリストにする(トップバーの検証結果で使う) */
+export function useIssues(): Issue[] {
+  const { validation, model } = useSpecData()
+  return useMemo(
+    () =>
+      [...validation.errors.map((x) => ({ ...x, tone: "error" as const })), ...validation.warnings.map((x) => ({ ...x, tone: "warn" as const }))].map((x) => ({
+        message: x.message,
+        path: x.path,
+        tone: x.tone,
+        id: pathToId(model.spec, x.path),
+        key: `${x.tone}:${x.path}:${x.message}`,
+      })),
+    [validation, model.spec],
+  )
 }
