@@ -1,83 +1,92 @@
-import hljs from "highlight.js/lib/core"
-import bash from "highlight.js/lib/languages/bash"
-import css from "highlight.js/lib/languages/css"
-import go from "highlight.js/lib/languages/go"
-import ini from "highlight.js/lib/languages/ini"
-import java from "highlight.js/lib/languages/java"
-import javascript from "highlight.js/lib/languages/javascript"
-import json from "highlight.js/lib/languages/json"
-import kotlin from "highlight.js/lib/languages/kotlin"
-import markdown from "highlight.js/lib/languages/markdown"
-import python from "highlight.js/lib/languages/python"
-import ruby from "highlight.js/lib/languages/ruby"
-import rust from "highlight.js/lib/languages/rust"
-import sql from "highlight.js/lib/languages/sql"
-import swift from "highlight.js/lib/languages/swift"
-import typescript from "highlight.js/lib/languages/typescript"
-import xml from "highlight.js/lib/languages/xml"
-import yaml from "highlight.js/lib/languages/yaml"
+import type { ThemedToken } from "shiki/core"
+import { createCssVariablesTheme, createHighlighterCoreSync, type HighlighterCore } from "shiki/core"
+import { createJavaScriptRegexEngine } from "shiki/engine/javascript"
+import css from "@shikijs/langs/css"
+import dockerfile from "@shikijs/langs/dockerfile"
+import go from "@shikijs/langs/go"
+import java from "@shikijs/langs/java"
+import json from "@shikijs/langs/json"
+import kotlin from "@shikijs/langs/kotlin"
+import markdown from "@shikijs/langs/markdown"
+import python from "@shikijs/langs/python"
+import rust from "@shikijs/langs/rust"
+import shellscript from "@shikijs/langs/shellscript"
+import sql from "@shikijs/langs/sql"
+import swift from "@shikijs/langs/swift"
+import toml from "@shikijs/langs/toml"
+import tsx from "@shikijs/langs/tsx"
+import typescript from "@shikijs/langs/typescript"
+import xml from "@shikijs/langs/xml"
+import yaml from "@shikijs/langs/yaml"
 
-// 書き出す HTML は1ファイルなので、全言語入りの highlight.js ではなく、よく見る言語だけを入れて大きさを抑える
-const LANGS = { bash, css, go, ini, java, javascript, json, kotlin, markdown, python, ruby, rust, sql, swift, typescript, xml, yaml }
-for (const [name, lang] of Object.entries(LANGS)) hljs.registerLanguage(name, lang)
+/*
+ * VS Code と同じ TextMate の文法で色付けする(shiki)。書き出す HTML は1ファイルなので、
+ * WebAssembly を使わない JavaScript のエンジンにし、文法もよく見る言語だけを入れて大きさを抑える。
+ * JavaScript は TypeScript の文法で、HTML は XML の文法で読む(どちらも別の文法が大きく、見た目はほぼ変わらない)。
+ */
+const LANGS = [css, dockerfile, go, java, json, kotlin, markdown, python, rust, shellscript, sql, swift, toml, tsx, typescript, xml, yaml]
 
-const BY_EXT: Record<string, keyof typeof LANGS> = {
-  ts: "typescript", tsx: "typescript", mts: "typescript", cts: "typescript",
-  js: "javascript", jsx: "javascript", mjs: "javascript", cjs: "javascript",
-  json: "json", jsonc: "json", css: "css", scss: "css",
-  html: "xml", xml: "xml", svg: "xml", vue: "xml",
-  md: "markdown", mdx: "markdown", yml: "yaml", yaml: "yaml", toml: "ini", ini: "ini", tf: "ini",
-  sh: "bash", bash: "bash", zsh: "bash", py: "python", go: "go", rs: "rust", rb: "ruby",
-  java: "java", kt: "kotlin", swift: "swift", sql: "sql",
+const BY_EXT: Record<string, string> = {
+  ts: "typescript", mts: "typescript", cts: "typescript", js: "typescript", mjs: "typescript", cjs: "typescript",
+  tsx: "tsx", jsx: "tsx", json: "json", jsonc: "json", css: "css", scss: "css",
+  html: "xml", xml: "xml", svg: "xml", vue: "xml", plist: "xml",
+  md: "markdown", mdx: "markdown", yml: "yaml", yaml: "yaml", toml: "toml",
+  sh: "shellscript", bash: "shellscript", zsh: "shellscript", py: "python", go: "go", rs: "rust",
+  java: "java", kt: "kotlin", kts: "kotlin", swift: "swift", sql: "sql",
 }
 
 export function langFor(path: string): string | undefined {
   const name = path.split("/").pop() ?? ""
-  if (name === "Dockerfile" || name.startsWith(".env")) return "bash"
+  if (name === "Dockerfile") return "dockerfile"
+  if (name.startsWith(".env")) return "shellscript"
   return BY_EXT[name.split(".").pop()?.toLowerCase() ?? ""]
 }
 
-const escape = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+/** 色は既存のトークンに割り当てる(テーマを持ち込まない。ライトとダークはトークン側で切り替わる) */
+const THEME = createCssVariablesTheme({
+  name: "specview",
+  variableDefaults: {
+    foreground: "var(--color-ink)",
+    background: "transparent",
+    "token-constant": "var(--color-mod)",
+    "token-string": "var(--color-new)",
+    "token-string-expression": "var(--color-new)",
+    "token-comment": "var(--color-faint)",
+    "token-keyword": "var(--color-primary)",
+    "token-parameter": "var(--color-story-2)",
+    "token-function": "var(--color-story-1)",
+    "token-punctuation": "var(--color-muted-foreground)",
+    "token-link": "var(--color-primary)",
+  },
+})
 
-/**
- * 色付けした HTML を1行ずつ返す。複数行のコメントや文字列も正しく色が付くよう、まとめて色付けしてから行に分ける。
- * 行をまたぐ span は行末で閉じ、次の行の頭で開き直す。
- */
-export function highlightLines(text: string, path: string): string[] {
+// 文法の読み込みは最初にコードを出すときまで遅らせる(コードを見ないスペックでは起動を重くしない)
+let hl: HighlighterCore | undefined
+const highlighter = () => (hl ??= createHighlighterCoreSync({ themes: [THEME], langs: LANGS, engine: createJavaScriptRegexEngine() }))
+
+export type Token = Pick<ThemedToken, "content" | "color" | "fontStyle">
+
+// 同じファイルを開き直すたびに色付けし直さない
+const cache = new Map<string, Token[][]>()
+
+/** コードを行ごとのトークンにする。複数行のコメントや文字列も正しく色が付くよう、まとめて色付けする */
+export function highlightLines(text: string, path: string): Token[][] {
   const lang = langFor(path)
-  const html = lang ? hljs.highlight(text, { language: lang, ignoreIllegals: true }).value : escape(text)
-  const lines: string[] = []
-  const open: string[] = []
-  let cur = ""
-  for (const part of html.split(/(<span[^>]*>|<\/span>|\n)/)) {
-    if (part === "\n") {
-      lines.push(cur + "</span>".repeat(open.length))
-      cur = open.join("")
-    } else if (part.startsWith("<span")) {
-      open.push(part)
-      cur += part
-    } else if (part === "</span>") {
-      open.pop()
-      cur += part
-    } else cur += part
+  const key = `${lang}\0${text}`
+  const hit = cache.get(key)
+  if (hit) return hit
+  let lines: Token[][]
+  try {
+    lines = lang ? highlighter().codeToTokensBase(text, { lang, theme: "specview" }) : plain(text)
+  } catch {
+    // 文法が読めない書き方でも、コードは色なしで出す
+    lines = plain(text)
   }
-  lines.push(cur)
+  cache.set(key, lines)
   return lines
 }
 
-/**
- * 色付けの見た目。テーマの CSS を持ち込まず、既存のトークンに割り当てる(ライトとダークはトークン側で切り替わる)。
- * コードを包む要素に付ける。
- */
-export const syntaxClass = [
-  "[&_.hljs-keyword]:text-primary [&_.hljs-built_in]:text-primary [&_.hljs-meta]:text-primary [&_.hljs-selector-tag]:text-primary",
-  "[&_.hljs-string]:text-new [&_.hljs-regexp]:text-new [&_.hljs-template-tag]:text-new [&_.hljs-addition]:text-new",
-  "[&_.hljs-number]:text-mod [&_.hljs-literal]:text-mod [&_.hljs-symbol]:text-mod [&_.hljs-variable.language_]:text-mod",
-  "[&_.hljs-title]:text-story-1 [&_.hljs-title.function_]:text-story-1 [&_.hljs-section]:text-story-1",
-  "[&_.hljs-type]:text-story-3 [&_.hljs-title.class_]:text-story-3 [&_.hljs-attr]:text-story-3 [&_.hljs-attribute]:text-story-3 [&_.hljs-property]:text-story-3",
-  "[&_.hljs-name]:text-story-4 [&_.hljs-tag]:text-story-4 [&_.hljs-selector-class]:text-story-4 [&_.hljs-deletion]:text-err",
-  "[&_.hljs-comment]:text-faint [&_.hljs-comment]:italic [&_.hljs-quote]:text-faint",
-].join(" ")
+const plain = (text: string): Token[][] => text.split("\n").map((content) => [{ content }])
 
 /** unified 形式の差分から、新しいファイルで足された行の行番号を拾う(ファイル全体の表示で印を付ける) */
 export function addedLines(diff: string | undefined): Set<number> {

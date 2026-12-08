@@ -2,7 +2,7 @@ import type { CodeRef, Spec } from "@specview/schema"
 import { ArrowDownToLine, ArrowLeft, ArrowLeftRight, ArrowRight, ArrowUpFromLine, ChevronRight, CircleHelp, Lightbulb, MousePointerClick, X } from "lucide-react"
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react"
 import { cn } from "@/lib/utils"
-import { addedLines, highlightLines, syntaxClass } from "../lib/highlight"
+import { addedLines, highlightLines } from "../lib/highlight"
 import { CODE_PREFIX, findRaw, type Model, type Ref, type RefKind } from "../lib/model"
 import { useSpecData, useUI } from "../lib/store"
 import { Change, Checks, chipsClass, CodeBlock, CodeLine, CodeLocations, Collapse, IconButton, KindGlyph, KindIcon, LeavesView, Method, MiniFields, RefChip, ReviewMark } from "./parts"
@@ -416,8 +416,8 @@ function CodeDetail({ code, source }: { code: CodeRef; source?: string }) {
         </div>
       ) : (
         <div ref={box} className="relative -mx-6 mt-4 max-h-[calc(100dvh-8.5rem)] overflow-auto border-y border-line bg-panel">
-          <pre className={cn("min-w-max py-2 font-mono text-xs leading-5 [font-variant-ligatures:none]", syntaxClass)}>
-            {lines.map((html, i) => {
+          <pre className="min-w-max py-2 font-mono text-xs leading-5 [font-variant-ligatures:none]">
+            {lines.map((tokens, i) => {
               const n = i + 1
               return (
                 <div
@@ -435,7 +435,7 @@ function CodeDetail({ code, source }: { code: CodeRef; source?: string }) {
                   >
                     {n}
                   </span>
-                  <CodeLine html={html} />
+                  <CodeLine tokens={tokens} />
                 </div>
               )
             })}

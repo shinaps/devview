@@ -40,7 +40,7 @@ import { Kbd } from "@/components/ui/kbd"
 import { Table, TableBody } from "@/components/ui/table"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
-import { highlightLines, syntaxClass } from "../lib/highlight"
+import { highlightLines, type Token } from "../lib/highlight"
 import { CHANGE_LABEL, codeKey, type Model, type View } from "../lib/model"
 import { useSpecData, useUI } from "../lib/store"
 
@@ -418,9 +418,18 @@ const DIFF_LINE: Record<string, string> = {
 }
 const DIFF_SIGN: Record<string, string> = { "+": "text-new", "-": "text-err", "@": "", " ": "text-faint" }
 
-/** 色付けしたコードの1行。HTML は highlight.js が文字をエスケープして作ったもの */
-export function CodeLine({ html, className, ...rest }: { html: string } & ComponentProps<"span">) {
-  return <span {...rest} className={cn("whitespace-pre", className)} dangerouslySetInnerHTML={{ __html: html || " " }} />
+/** 色付けしたコードの1行。fontStyle は shiki のビット(1: 斜体, 2: 太字) */
+export function CodeLine({ tokens = [] }: { tokens?: Token[] }) {
+  return (
+    <span className="whitespace-pre">
+      {tokens.map((t, i) => (
+        <span key={i} style={{ color: t.color, fontStyle: t.fontStyle && t.fontStyle & 1 ? "italic" : undefined, fontWeight: t.fontStyle && t.fontStyle & 2 ? 600 : undefined }}>
+          {t.content}
+        </span>
+      ))}
+      {!tokens.some((t) => t.content) && " "}
+    </span>
+  )
 }
 
 /** コードの場所と、あれば差分。差分は +/- を外してまとめて色付けし、行ごとに足した・消したの背景を付ける */
@@ -435,13 +444,13 @@ export function CodeBlock({ code }: { code: CodeRef }) {
         <CodePath c={code} />
       </figcaption>
       <ScrollX>
-        <pre className={cn("min-w-max py-1.5 font-mono text-xs leading-5 [font-variant-ligatures:none]", syntaxClass)}>
+        <pre className="min-w-max py-1.5 font-mono text-xs leading-5 [font-variant-ligatures:none]">
           {raw.map((l, i) => (
             <div key={i} className={cn("flex pr-3", DIFF_LINE[kinds[i]])}>
               <span aria-hidden="true" className={cn("w-6 flex-none text-center select-none", DIFF_SIGN[kinds[i]])}>
                 {kinds[i] === "@" ? "" : kinds[i].trim()}
               </span>
-              {kinds[i] === "@" ? <span className="whitespace-pre">{l}</span> : <CodeLine html={body[i]} />}
+              {kinds[i] === "@" ? <span className="whitespace-pre">{l}</span> : <CodeLine tokens={body[i]} />}
             </div>
           ))}
         </pre>
