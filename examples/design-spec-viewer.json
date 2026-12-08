@@ -4,11 +4,7 @@
   "title": "設計スペックビューア 第一版",
   "summary": "Claude Codeが設計を1つのJSONに書き出し、ビューアがそこから図と表を描く。",
   "updated": "2026-12-08",
-  "source": ".specview/SPEC-1.json",
-  "ticket": {
-   "id": "SPEC-1",
-   "url": "https://linear.app/"
-  }
+  "source": ".specview/SPEC-1.json"
  },
  "zones": [
   {
@@ -82,7 +78,7 @@
     "col": 2,
     "row": 1
    },
-   "desc": "チケットごとに1つ作るJSON。レビューが済んだら捨てる。gitには入れない。"
+   "desc": "依頼ごとに1つ作るJSON。レビューが済んだら捨てる。gitには入れない。"
   },
   {
    "id": "review",
@@ -210,7 +206,7 @@
    "want": "Claude Codeに機能の設計をスペックとして書き出させたい",
    "why": "どの機能でも同じ形で設計を確認できる",
    "acceptance": [
-    "/design-spec で .specview/<イシューID>.json が作られる",
+    "/design-spec で .specview/<id>.json が作られる",
     "スキーマ違反と参照切れは check で検出され、Claude Codeが自分で直せる",
     "決めていないことは questions、推測は assumptions に入る"
    ],
@@ -296,7 +292,7 @@
     {
      "from": "cc",
      "to": "spec",
-     "label": "<イシューID>.json を書く",
+     "label": "<id>.json を書く",
      "story": "US-1"
     },
     {
@@ -649,7 +645,7 @@
    {
     "store": "spec",
     "name": "設計スペック",
-    "file": ".specview/<イシューID>.json",
+    "file": ".specview/<id>.json",
     "change": "new",
     "accessedBy": [
      "cc",
@@ -661,7 +657,7 @@
       "name": "feature",
       "type": "object",
       "key": "id",
-      "desc": "id、title、summary、ticket(LinearのイシューIDとURL)"
+      "desc": "id、title、summary、ticket(イシューがあるときだけ)"
      },
      {
       "name": "components[]",
@@ -710,7 +706,7 @@
    {
     "store": "review",
     "name": "レビューコメント",
-    "file": ".specview/<イシューID>.review.json",
+    "file": ".specview/<id>.review.json",
     "change": "new",
     "accessedBy": [
      "cc",
@@ -840,7 +836,7 @@
   },
   {
    "id": "D-5",
-   "title": "スペックはチケットごとの使い捨てにする",
+   "title": "スペックは依頼ごとの使い捨てにする",
    "why": "保守しないので、版管理やID維持のルールが要らない。gitを汚さない。",
    "alt": "docs/design に置いてリポジトリで保守する",
    "targets": [

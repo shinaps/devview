@@ -1,8 +1,8 @@
 # specview
 
-チケット(Linear のイシューなど)を実装する前の設計を、1つの JSON(設計スペック)から図と表に描き分けるレビュー用ビューアです。
+依頼(Linear のイシューでも、その場の依頼でもよい)を実装する前の設計を、1つの JSON(設計スペック)から図と表に描き分けるレビュー用ビューアです。
 Claude Code がスペックを書き、人間はビューアで構成・ストーリー・フロー・API・データを行き来してレビューします。
-スペックはレビューしたら捨てる使い捨てで、`.specview/<イシューID>.json` に置き、git には入れません。
+スペックはレビューしたら捨てる使い捨てで、`.specview/<id>.json` に置き、git には入れません。
 
 > 開発中(v0.1)。名前は仮です。
 
@@ -14,7 +14,7 @@ pnpm build                       # ビューアをビルド(単一 HTML)
 pnpm check                       # .specview のスペックを検証
 pnpm serve                       # http://localhost:4173 で表示(保存すると自動更新)
 pnpm example                     # 同梱サンプル(このツール自身の設計)を表示
-node packages/cli/bin/specview.js publish .specview/<イシューID>.json -o out.html
+node packages/cli/bin/specview.js publish .specview/<id>.json -o out.html
 ```
 
 開発時は `pnpm dev` でビューアを Vite で起動できます(同梱のサンプルスペックを表示)。

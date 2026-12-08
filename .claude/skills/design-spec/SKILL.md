@@ -1,6 +1,6 @@
 ---
 name: design-spec
-description: チケット(Linearのイシューなど)を実装する前に、その設計をレビュー用の設計スペック(JSON)に書き出してビューアで見せるときに使う。/design-spec や「設計を起こして」で起動。
+description: 依頼(Linearのイシューでも、その場の依頼でもよい)を実装する前に、その設計をレビュー用の設計スペック(JSON)に書き出してビューアで見せるときに使う。/design-spec や「設計を起こして」で起動。
 ---
 
 # design-spec
@@ -11,14 +11,14 @@ description: チケット(Linearのイシューなど)を実装する前に、�
 ## 手順
 
 1. チケットの内容と、関係するコードを読む。
-2. `.specview/<イシューID>.json`(例: `.specview/SHI-123.json`)に書く。`feature.ticket` にイシューIDとURLを入れる。`.specview/` は gitignore しておく。
+2. `.specview/<id>.json` に書く。id はイシューがあればそのID(例: `SHI-123`)、なければ依頼内容を表す短いスラッグ(例: `comment-hook`)。イシューがあるときだけ `feature.ticket` にIDとURLを入れる。`.specview/` は gitignore しておく。
 3. `specview check` を実行し、エラーがなくなるまで直す。注意(warn)は直すか、意図を `questions` に書く。
-4. `specview serve` を起動してURLを伝える(外部ブラウザで開く)。共有したいときは `specview publish .specview/<イシューID>.json` で単一HTMLを作る。
+4. `specview serve` を起動してURLを伝える(外部ブラウザで開く)。共有したいときは `specview publish .specview/<id>.json` で単一HTMLを作る。
 5. 返答は短く。何が新規・変更か、未決事項、見てほしい箇所を3行以内で。
 
 ## レビューコメントの反映
 
-「レビューを反映して」と頼まれたら `.specview/<イシューID>.review.json` の `status: "open"` を読み、スペックを直してから該当コメントを `resolved` にする。
+「レビューを反映して」と頼まれたら `.specview/<id>.review.json` の `status: "open"` を読み、スペックを直してから該当コメントを `resolved` にする。
 
 ## 書き方
 
