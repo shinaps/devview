@@ -225,31 +225,9 @@ export function Checks({ items, className }: { items: string[]; className?: stri
   )
 }
 
-/**
- * 横にスクロールする箱(シーケンス図など)。右に続きがあるあいだは右端を薄くして、続きがあることを見せる。
- */
+/** 横にスクロールする箱(シーケンス図など)。端のぼかしなどの重ねる表示は付けない */
 export function ScrollX({ className, children }: { className?: string; children: ReactNode }) {
-  const ref = useRef<HTMLDivElement>(null)
-  const [more, setMore] = useState(false)
-  useEffect(() => {
-    const el = ref.current
-    if (!el) return
-    const on = () => setMore(el.scrollLeft + el.clientWidth < el.scrollWidth - 1)
-    on()
-    el.addEventListener("scroll", on, { passive: true })
-    const ro = new ResizeObserver(on)
-    ro.observe(el)
-    if (el.firstElementChild) ro.observe(el.firstElementChild)
-    return () => {
-      el.removeEventListener("scroll", on)
-      ro.disconnect()
-    }
-  }, [])
-  return (
-    <div ref={ref} data-more={more || undefined} className={cn("overflow-x-auto data-more:[mask-image:linear-gradient(to_right,#000_calc(100%-64px),transparent)]", className)}>
-      {children}
-    </div>
-  )
+  return <div className={cn("overflow-x-auto", className)}>{children}</div>
 }
 
 /* ---------- 小さな部品 ---------- */

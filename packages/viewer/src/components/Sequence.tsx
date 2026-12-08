@@ -1,4 +1,5 @@
 import type { Flow, Step } from "@specview/schema"
+import { MessageSquareText } from "lucide-react"
 import { type CSSProperties, useId, useLayoutEffect, useRef, useState } from "react"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
@@ -17,6 +18,9 @@ const GUTTER = 136
 /** 狭い画面では ID だけを出す */
 const GUTTER_NARROW = 64
 const STORY_COLORS = 4
+/** 補足があるステップのラベルの後ろに置くアイコンの大きさと、ラベルとの間隔 */
+const NOTE_ICON = 13
+const NOTE_GAP = 4
 /** 帯の上下の余白。帯は行の中で上下に2pxずつ詰めて描く */
 const BAND_INSET = 2
 /** ライフラインの下端から図の下端までの余白 */
@@ -191,13 +195,11 @@ export function Sequence({ flow, emphasis }: { flow: Flow; emphasis?: string }) 
                   key={`g-${b.start}`}
                   type="button"
                   className={cn(
-                    // 面は不透明のまま(下の矢印が透けないように)、中身だけを薄くする。
-                    // 右端は帯の色から透明へぼかし、横にスクロールしても箱の縁が立たないようにする
+                    // 面は帯と同じ色で不透明のまま(下の矢印が透けないように)、中身だけを薄くする
                     "absolute left-0 flex cursor-pointer flex-col rounded-l-lg px-3 py-2 text-left transition-[background-color] duration-150 motion-reduce:transition-none *:transition-opacity *:duration-150",
-                    "after:pointer-events-none after:absolute after:inset-y-0 after:left-full after:w-3 after:bg-linear-to-r after:from-(--fill) after:to-transparent",
                     active && b.story !== active && "*:opacity-45",
                   )}
-                  style={{ ...color(b.story), "--fill": fill, top: TOP + b.start * ROW + BAND_INSET, height: h, width: G - 8, background: fill } as CSSProperties}
+                  style={{ ...color(b.story), top: TOP + b.start * ROW + BAND_INSET, height: h, width: G - 8, background: fill }}
                   title={st ? `${st.id} ${st.want}` : b.story}
                   aria-current={selected === b.story || undefined}
                   onClick={() => select(b.story)}
@@ -265,7 +267,16 @@ export function Sequence({ flow, emphasis }: { flow: Flow; emphasis?: string }) 
                   <line x1={x1 + d * 3} y1={y} x2={x2 - d * 4} y2={y} markerEnd={`url(#${mk(t)})`} className={lineClass} />
                 )}
                 {label}
-                {st.note && box && <circle cx={box.x + box.width + 7} cy={box.y + box.height / 2 + 0.5} r={3} className="fill-primary" />}
+                {st.note && box && (
+                  <MessageSquareText
+                    x={box.x + box.width + NOTE_GAP}
+                    y={box.y + (box.height - NOTE_ICON) / 2}
+                    size={NOTE_ICON}
+                    strokeWidth={2}
+                    aria-hidden="true"
+                    className="text-faint transition-colors duration-100 group-hover/step:text-primary group-focus-visible/step:text-primary"
+                  />
+                )}
               </>
             )
             const dim = active && st.story !== active
@@ -277,7 +288,7 @@ export function Sequence({ flow, emphasis }: { flow: Flow; emphasis?: string }) 
                 </g>
               )
             // 当たり判定: 矢印に沿った太い透明の線と、ラベル(と印)を覆う透明の四角
-            const hit = box && { x: box.x - 6, y: box.y - 4, width: box.width + 22, height: box.height + 8 }
+            const hit = box && { x: box.x - 6, y: box.y - 4, width: box.width + NOTE_GAP + NOTE_ICON + 10, height: box.height + 8 }
             return (
               <NoteTip key={i} n={i + 1} step={st}>
                 <g tabIndex={0} className={cn(gClass, "group/step cursor-help outline-none")} style={style}>
