@@ -1,10 +1,7 @@
 import type { Spec } from "@specview/schema"
-import { ArrowLeft, ArrowLeftRight, ArrowRight, CircleHelp, Lightbulb, MousePointerClick, Send, X } from "lucide-react"
-import { useState, type ReactNode } from "react"
-import { Button } from "@/components/ui/button"
-import { Textarea } from "@/components/ui/textarea"
+import { ArrowLeft, ArrowLeftRight, ArrowRight, CircleHelp, Lightbulb, MousePointerClick, X } from "lucide-react"
+import type { ReactNode } from "react"
 import { cn } from "@/lib/utils"
-import { postComment } from "../lib/load"
 import type { Model, Ref, RefKind } from "../lib/model"
 import { useSpecData, useUI } from "../lib/store"
 import { Change, Checks, chipsClass, IconButton, KindGlyph, KindIcon, Method, RefChip } from "./parts"
@@ -245,7 +242,6 @@ export function Inspector() {
         </Group>
       )}
       {qs.length > 0 && <Questions qs={qs} />}
-      <Comments target={id} />
     </div>
   )
 }
@@ -278,70 +274,5 @@ function Related({ model, ids, kinds }: { model: Model; ids: string[]; kinds: Re
         ) : null
       })}
     </>
-  )
-}
-
-const COMMENT_KIND = { question: "質問", ok: "OK", change: "修正依頼" } as const
-
-function Comments({ target }: { target: string }) {
-  const { comments, source, currentId, reload } = useSpecData()
-  const [text, setText] = useState("")
-  const [busy, setBusy] = useState(false)
-  const [err, setErr] = useState("")
-  const mine = comments.filter((c) => c.target === target)
-  // コメントは serve で開いているときだけ書ける。書けず、既存もなければ節ごと出さない
-  if (source !== "api" && mine.length === 0) return null
-  return (
-    <section className={groupClass}>
-      <h3 className={groupHeadClass}>
-        コメント {mine.length > 0 && <span className="text-muted-foreground">{mine.length}</span>}
-      </h3>
-      {mine.map((c) => (
-        <div key={c.id} className={cn("mb-2 rounded-lg border border-line bg-panel px-3 py-2", c.status === "resolved" && "opacity-60")}>
-          <div className="flex justify-between text-2xs text-muted-foreground">
-            <span>{COMMENT_KIND[c.kind as keyof typeof COMMENT_KIND] ?? c.kind}</span>
-            {c.status === "resolved" && <span>反映済み</span>}
-          </div>
-          <p className="mt-0.5 text-sm">{c.body}</p>
-        </div>
-      ))}
-      {source === "api" && (
-        <form
-          onSubmit={async (e) => {
-            e.preventDefault()
-            if (!text.trim()) return
-            setBusy(true)
-            setErr("")
-            try {
-              await postComment(currentId, { target, body: text.trim(), kind: "change" })
-              setText("")
-              await reload()
-            } catch (x) {
-              setErr(`送れませんでした(${(x as Error).message})`)
-            } finally {
-              setBusy(false)
-            }
-          }}
-        >
-          <Textarea
-            id={`comment-${target}`}
-            aria-label="コメント"
-            placeholder="気になる点を書くと、Claude Code が読んで直します"
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) e.currentTarget.form?.requestSubmit()
-            }}
-            rows={3}
-          />
-          <div className="mt-2 flex items-center justify-end gap-2">
-            {err && <span className="text-xs text-mod">{err}</span>}
-            <Button type="submit" size="sm" className="px-3" disabled={busy || !text.trim()}>
-              <Send size={13} aria-hidden="true" /> 送信
-            </Button>
-          </div>
-        </form>
-      )}
-    </section>
   )
 }

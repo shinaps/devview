@@ -11,14 +11,14 @@ description: 依頼(Linearのイシューでも、その場の依頼でもよい
 ## 手順
 
 1. チケットの内容と、関係するコードを読む。
-2. `.specview/<id>.json` に書く。id はイシューがあればそのID(例: `SHI-123`)、なければ依頼内容を表す短いスラッグ(例: `comment-hook`)。イシューがあるときだけ `feature.ticket` にIDとURLを入れる。`.specview/` は gitignore しておく。
+2. `.specview/<id>.json` に書く。id はイシューがあればそのID(例: `SHI-123`)、なければ依頼内容を表す短いスラッグ(例: `review-hook`)。イシューがあるときだけ `feature.ticket` にIDとURLを入れる。`.specview/` は gitignore しておく。
 3. `specview check` を実行し、エラーがなくなるまで直す。注意(warn)は直すか、意図を `questions` に書く。
 4. `specview serve` を起動してURLを伝える(外部ブラウザで開く)。共有したいときは `specview publish .specview/<id>.json` で単一HTMLを作る。
 5. 返答は短く。何が新規・変更か、未決事項、見てほしい箇所を3行以内で。
 
-## レビューコメントの反映
+## レビューの指摘の反映
 
-「レビューを反映して」と頼まれたら `.specview/<id>.review.json` の `status: "open"` を読み、スペックを直してから該当コメントを `resolved` にする。
+指摘はビューアではなく、ホストのコメント機能(claude.ai のアーティファクトのコメントなど)かチャットで届く。要素のID(US-1、E-2 など)を手がかりにスペックを直し、`specview check` を通してから見せ直す。アーティファクトで共有していたら、同じアーティファクトに公開し直し、コメントのスレッドに何を直したか返信する。
 
 ## 書き方
 

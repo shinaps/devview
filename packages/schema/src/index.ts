@@ -168,17 +168,6 @@ export type Question = z.infer<typeof Question>
 export type ChangeKind = z.infer<typeof Change>
 export type ComponentKind = z.infer<typeof Kind>
 
-export const Comment = z.object({
-  id: Id,
-  target: Id,
-  body: Text.min(1).max(2000),
-  kind: z.enum(["question", "change", "ok"]).default("change"),
-  status: z.enum(["open", "resolved"]).default("open"),
-  createdAt: Text,
-})
-export const ReviewFile = z.object({ comments: z.array(Comment).default([]) })
-export type Comment = z.infer<typeof Comment>
-
 export interface Issue {
   path: string
   message: string

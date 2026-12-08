@@ -2,13 +2,13 @@ import { createServer, type ServerResponse } from "node:http"
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, watch, writeFileSync } from "node:fs"
 import { basename, dirname, extname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
-import { collectIds, Comment, ReviewFile, validate, type Validation } from "@specview/schema"
+import { validate, type Validation } from "@specview/schema"
 
 const here = dirname(fileURLToPath(import.meta.url))
 const VIEWER_DIST = resolve(here, "../../viewer/dist")
 const c = { red: "\x1b[31m", yellow: "\x1b[33m", green: "\x1b[32m", dim: "\x1b[2m", bold: "\x1b[1m", reset: "\x1b[0m" }
 
-const isSpecFile = (f: string) => f.endsWith(".json") && !f.endsWith(".review.json")
+const isSpecFile = (f: string) => f.endsWith(".json")
 
 function specFiles(target: string): string[] {
   const p = resolve(target)
@@ -23,14 +23,6 @@ function load(file: string): Validation & { file: string } {
   } catch (e) {
     return { file, ok: false, errors: [{ path: "", message: `JSON として読めません: ${(e as Error).message}` }], warnings: [] }
   }
-}
-
-const reviewPath = (file: string) => file.replace(/\.json$/, ".review.json")
-function readComments(file: string): Comment[] {
-  const p = reviewPath(file)
-  if (!existsSync(p)) return []
-  const r = ReviewFile.safeParse(JSON.parse(readFileSync(p, "utf8")))
-  return r.success ? r.data.comments : []
 }
 
 /* ---------- check ---------- */
@@ -77,7 +69,6 @@ function serve(target: string, port: number) {
     clearTimeout(timer)
     timer = setTimeout(() => {
       const f = join(dir, name)
-      if (name.endsWith(".review.json")) return send("comment-added", { file: name })
       if (!existsSync(f)) return
       const v = load(f)
       send(v.ok ? "spec-updated" : "spec-invalid", { id: v.spec?.feature.id ?? basename(name, ".json") })
@@ -86,10 +77,10 @@ function serve(target: string, port: number) {
 
   createServer((req, res) => {
     const url = new URL(req.url ?? "/", "http://localhost")
-    const m = url.pathname.match(/^\/api\/specs\/([^/]+)(\/comments)?$/)
+    const m = url.pathname.match(/^\/api\/specs\/([^/]+)$/)
     if (url.pathname === "/api/specs") {
       return json(res, 200, {
-        specs: [...byId()].map(([id, { v, f }]) => ({ id, title: v.spec?.feature.title ?? basename(f), errors: v.errors.length, openComments: readComments(f).filter((x) => x.status === "open").length })),
+        specs: [...byId()].map(([id, { v, f }]) => ({ id, title: v.spec?.feature.title ?? basename(f), errors: v.errors.length })),
       })
     }
     if (url.pathname === "/api/events") {
@@ -102,24 +93,7 @@ function serve(target: string, port: number) {
     if (m) {
       const hit = byId().get(decodeURIComponent(m[1]))
       if (!hit) return json(res, 404, { code: "spec_not_found" })
-      if (!m[2] && req.method === "GET") return json(res, 200, { spec: hit.v.spec ?? null, validation: { ok: hit.v.ok, errors: hit.v.errors, warnings: hit.v.warnings }, comments: readComments(hit.f) })
-      if (m[2] && req.method === "POST") {
-        let body = ""
-        req.on("data", (d) => (body += d))
-        req.on("end", () => {
-          try {
-            const input = JSON.parse(body)
-            if (!hit.v.spec || !collectIds(hit.v.spec).has(input.target)) return json(res, 422, { code: "unknown_target" })
-            const comment = Comment.parse({ ...input, id: `c_${Date.now().toString(36)}`, status: "open", createdAt: new Date().toISOString() })
-            const all = [...readComments(hit.f), comment]
-            writeFileSync(reviewPath(hit.f), JSON.stringify({ comments: all }, null, 2) + "\n")
-            json(res, 201, { commentId: comment.id, createdAt: comment.createdAt })
-          } catch (e) {
-            json(res, 422, { code: "validation_failed", message: (e as Error).message })
-          }
-        })
-        return
-      }
+      if (req.method === "GET") return json(res, 200, { spec: hit.v.spec ?? null, validation: { ok: hit.v.ok, errors: hit.v.errors, warnings: hit.v.warnings } })
     }
     // 静的ファイル(ビューア)
     if (!existsSync(VIEWER_DIST)) {

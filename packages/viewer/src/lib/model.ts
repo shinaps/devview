@@ -1,4 +1,4 @@
-import type { Bucket, Comment, Component, Decision, Endpoint, Flow, Question, Spec, Story, Table, Validation } from "@specview/schema"
+import type { Bucket, Component, Decision, Endpoint, Flow, Question, Spec, Story, Table, Validation } from "@specview/schema"
 
 export type View = "overview" | "stories" | "flows" | "api" | "data"
 export const VIEWS: View[] = ["overview", "stories", "flows", "api", "data"]
@@ -107,10 +107,9 @@ export function pathToId(spec: Spec, path: string): string | undefined {
 export interface Loaded {
   model: Model
   validation: Validation
-  comments: Comment[]
   /** どこから読んだか: serve の API / 埋め込み / 同梱サンプル */
   source: "api" | "embedded" | "sample"
-  specs: { id: string; title: string; errors: number; openComments: number }[]
+  specs: { id: string; title: string; errors: number }[]
   currentId: string
 }
 

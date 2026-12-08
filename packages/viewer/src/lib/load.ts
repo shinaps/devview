@@ -1,4 +1,4 @@
-import { validate, type Comment } from "@specview/schema"
+import { validate } from "@specview/schema"
 import sample from "../../../../examples/design-spec-viewer.json"
 import { buildModel, type Loaded } from "./model"
 
@@ -20,9 +20,8 @@ function fromRaw(raw: unknown, source: Loaded["source"], extra?: Partial<Loaded>
   return {
     model: buildModel(spec),
     validation,
-    comments: [],
     source,
-    specs: [{ id: spec.feature.id, title: spec.feature.title, errors: validation.errors.length, openComments: 0 }],
+    specs: [{ id: spec.feature.id, title: spec.feature.title, errors: validation.errors.length }],
     currentId: spec.feature.id,
     ...extra,
   }
@@ -38,20 +37,10 @@ export async function loadSpec(wantId?: string): Promise<Loaded> {
     const id = wantId && specs.some((s) => s.id === wantId) ? wantId : specs[0]?.id
     if (id) {
       const res = await fetch(`/api/specs/${encodeURIComponent(id)}`).then((r) => r.json())
-      return fromRaw(res.spec, "api", { specs, currentId: id, comments: res.comments as Comment[] })
+      return fromRaw(res.spec, "api", { specs, currentId: id })
     }
   } catch {
     /* serve 以外で開いている */
   }
   return fromRaw(sample, "sample")
-}
-
-export async function postComment(specId: string, body: { target: string; body: string; kind: string }) {
-  const res = await fetch(`/api/specs/${encodeURIComponent(specId)}/comments`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(body),
-  })
-  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).code ?? res.statusText)
-  return res.json()
 }

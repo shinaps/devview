@@ -72,7 +72,6 @@ export function SpecProvider({ initial, children }: { initial: Loaded; children:
     const refresh = () => onServerEvent()
     es.addEventListener("spec-updated", refresh)
     es.addEventListener("spec-invalid", refresh)
-    es.addEventListener("comment-added", refresh)
     return () => es.close()
   }, [data.source])
 

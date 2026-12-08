@@ -39,7 +39,7 @@
     "col": 0,
     "row": 1
    },
-   "desc": "設計を考え、スペックを書き、検証エラーとレビューコメントを読んで直す。"
+   "desc": "設計を考え、スペックを書き、検証エラーとレビューの指摘を読んで直す。"
   },
   {
    "id": "skill",
@@ -81,19 +81,6 @@
    "desc": "依頼ごとに1つ作るJSON。レビューが済んだら捨てる。gitには入れない。"
   },
   {
-   "id": "review",
-   "name": "レビューコメント",
-   "kind": "file",
-   "tech": ".specview/*.review.json",
-   "zone": "repo",
-   "change": "new",
-   "layout": {
-    "col": 2,
-    "row": 2
-   },
-   "desc": "ビューアから付けたコメント。スペック本体とは別ファイルにして書き込みの衝突を避ける。"
-  },
-  {
    "id": "check",
    "name": "check",
    "kind": "cli",
@@ -117,7 +104,7 @@
     "col": 3,
     "row": 1
    },
-   "desc": "スペックを監視して配信し、変更をSSEでビューアに通知する。コメントを受け付けてファイルに書く。"
+   "desc": "スペックを監視して配信し、変更をSSEでビューアに通知する。"
   },
   {
    "id": "viewer",
@@ -163,11 +150,6 @@
   },
   {
    "from": "cc",
-   "to": "review",
-   "label": "読む"
-  },
-  {
-   "from": "cc",
    "to": "check",
    "label": "実行"
   },
@@ -181,11 +163,6 @@
    "to": "spec",
    "label": "監視",
    "async": true
-  },
-  {
-   "from": "serve",
-   "to": "review",
-   "label": "書き込み"
   },
   {
    "from": "serve",
@@ -235,16 +212,15 @@
   {
    "id": "US-3",
    "who": "レビュアー",
-   "want": "気になった箇所にコメントを残し、Claude Codeに反映させたい",
-   "why": "チャットで場所を説明し直さずに済む",
+   "want": "アーティファクトのコメントやチャットで指摘し、Claude Codeにスペックへ反映させたい",
+   "why": "指摘の置き場をビューアに作らず、普段のコメント機能で済ませられる",
    "acceptance": [
-    "部品・API・ストーリーなどIDのある要素にコメントできる",
-    "コメントは *.review.json に保存され、Claude Codeが読める",
-    "反映後、変わった箇所が画面上で強調される"
+    "要素のID(US-1、E-2 など)で指摘する場所を伝えられる",
+    "Claude Codeが指摘を反映し、check を通してから同じアーティファクトに公開し直す",
+    "serve で開いているときは、反映後に変わった箇所が強調される"
    ],
    "refs": [
     "F-2",
-    "E-4",
     "E-3"
    ]
   },
@@ -347,59 +323,45 @@
   },
   {
    "id": "F-2",
-   "title": "レビューコメントを反映する",
+   "title": "指摘をスペックに反映する",
    "participants": [
-    "viewer",
-    "serve",
-    "review",
+    "artifact",
     "cc",
-    "spec"
+    "spec",
+    "check"
    ],
    "steps": [
     {
-     "from": "viewer",
-     "to": "serve",
-     "label": "POST /api/specs/{id}/comments",
-     "story": "US-3"
-    },
-    {
-     "from": "serve",
-     "to": "review",
-     "label": "<id>.review.json に追記",
-     "story": "US-3"
-    },
-    {
-     "from": "serve",
-     "to": "viewer",
-     "label": "201 commentId",
-     "type": "return",
-     "story": "US-3"
-    },
-    {
-     "from": "cc",
-     "to": "review",
-     "label": "未解決コメントを読む",
-     "note": "本人がClaude Codeに「レビューを反映して」と頼む想定(推測)。",
+     "from": "artifact",
+     "to": "cc",
+     "label": "コメントを Claude に送る",
+     "note": "アーティファクトのコメント、またはチャットで要素のIDを挙げて指摘する。",
      "story": "US-3"
     },
     {
      "from": "cc",
      "to": "spec",
-     "label": "スペックを更新",
+     "label": "スペックを直す",
      "story": "US-3"
     },
     {
      "from": "cc",
-     "to": "review",
-     "label": "status を resolved に",
+     "to": "check",
+     "label": "check を実行",
      "story": "US-3"
     },
     {
-     "from": "serve",
-     "to": "viewer",
-     "label": "SSE spec-updated",
-     "type": "async",
-     "note": "直前の版との差分を強調表示する。",
+     "from": "check",
+     "to": "cc",
+     "label": "検証結果",
+     "type": "return",
+     "story": "US-3"
+    },
+    {
+     "from": "cc",
+     "to": "artifact",
+     "label": "publish して上書き",
+     "note": "同じアーティファクトに新しい版として公開し、コメントのスレッドに返信する。",
      "story": "US-3"
     }
    ]
@@ -472,12 +434,6 @@
       "type": "integer",
       "required": true,
       "desc": "検証エラーの件数"
-     },
-     {
-      "name": "specs[].openComments",
-      "type": "integer",
-      "required": true,
-      "desc": "未解決コメント数"
      }
     ]
    },
@@ -542,7 +498,7 @@
    "method": "GET",
    "path": "/api/events",
    "component": "serve",
-   "summary": "スペックとコメントの変更を通知するSSE",
+   "summary": "スペックの変更を通知するSSE",
    "auth": "localhost のみ",
    "change": "new",
    "request": [],
@@ -551,7 +507,7 @@
     "fields": [
      {
       "name": "event",
-      "type": "\"spec-updated\" | \"spec-invalid\" | \"comment-added\"",
+      "type": "\"spec-updated\" | \"spec-invalid\"",
       "required": true,
       "desc": "イベントの種類"
      },
@@ -570,74 +526,6 @@
     ]
    },
    "errors": []
-  },
-  {
-   "id": "E-4",
-   "method": "POST",
-   "path": "/api/specs/{id}/comments",
-   "component": "serve",
-   "summary": "要素にレビューコメントを付ける",
-   "auth": "localhost のみ",
-   "change": "new",
-   "request": [
-    {
-     "name": "id",
-     "in": "path",
-     "type": "string",
-     "required": true,
-     "desc": "feature.id"
-    },
-    {
-     "name": "target",
-     "in": "body",
-     "type": "string",
-     "required": true,
-     "desc": "コメント先の要素ID(E-1、spec など)"
-    },
-    {
-     "name": "body",
-     "in": "body",
-     "type": "string",
-     "required": true,
-     "desc": "本文。1〜2000文字"
-    },
-    {
-     "name": "kind",
-     "in": "body",
-     "type": "\"question\" | \"change\" | \"ok\"",
-     "required": false,
-     "desc": "省略時は change"
-    }
-   ],
-   "response": {
-    "status": "201",
-    "fields": [
-     {
-      "name": "commentId",
-      "type": "string",
-      "required": true,
-      "desc": "c_ で始まるID"
-     },
-     {
-      "name": "createdAt",
-      "type": "string",
-      "required": true,
-      "desc": "ISO 8601"
-     }
-    ]
-   },
-   "errors": [
-    {
-     "status": "404",
-     "code": "spec_not_found",
-     "desc": "該当するスペックがない"
-    },
-    {
-     "status": "422",
-     "code": "unknown_target",
-     "desc": "target のIDがスペック内に存在しない"
-    }
-   ]
   }
  ],
  "data": {
@@ -700,54 +588,6 @@
       "type": "array",
       "key": "id",
       "desc": "判断、未決事項、推測した前提"
-     }
-    ]
-   },
-   {
-    "store": "review",
-    "name": "レビューコメント",
-    "file": ".specview/<id>.review.json",
-    "change": "new",
-    "accessedBy": [
-     "cc",
-     "serve"
-    ],
-    "columns": [
-     {
-      "name": "comments[].id",
-      "type": "string",
-      "key": "PK",
-      "desc": "c_ で始まるID"
-     },
-     {
-      "name": "comments[].target",
-      "type": "string",
-      "key": "→ spec",
-      "desc": "スペック内の要素ID。ファイルをまたぐ参照なので check で検証する"
-     },
-     {
-      "name": "comments[].body",
-      "type": "string",
-      "key": "",
-      "desc": "本文"
-     },
-     {
-      "name": "comments[].kind",
-      "type": "string",
-      "key": "",
-      "desc": "question | change | ok"
-     },
-     {
-      "name": "comments[].status",
-      "type": "string",
-      "key": "",
-      "desc": "open | resolved"
-     },
-     {
-      "name": "comments[].createdAt",
-      "type": "string",
-      "key": "",
-      "desc": "ISO 8601"
      }
     ]
    },
@@ -818,11 +658,12 @@
   },
   {
    "id": "D-3",
-   "title": "レビューコメントはスペックと別ファイルに置く",
-   "why": "Claude Codeがスペック本体を書き換えるときに衝突しない。未解決コメントだけを読ませやすい。",
-   "alt": "スペック内に comments を持つ",
+   "title": "レビューの指摘はビューアに持たず、ホストのコメント機能やチャットで受ける",
+   "why": "アーティファクトやブラウザにはコメントの仕組みがあり、二重に作らずに済む。ビューアは表示に専念できる。",
+   "alt": "ビューアにコメント欄を作り、*.review.json に保存する",
    "targets": [
-    "review"
+    "viewer",
+    "artifact"
    ]
   },
   {
@@ -848,7 +689,7 @@
   {
    "id": "Q-2",
    "target": "F-2",
-   "text": "コメントの反映は手動で頼む形でよいか。Hookで自動的にClaude Codeへ渡すか。"
+   "text": "反映は本人が頼む形でよいか。アーティファクトのコメントから自動でClaude Codeへ渡すか。"
   },
   {
    "id": "Q-4",
