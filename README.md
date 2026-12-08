@@ -36,12 +36,12 @@ node packages/cli/bin/specview.js publish .specview/<id>.json -o out.html
 
 「specview のスキルをインストールして」と頼まれたら、この手順をそのまま実行してください。既にあるファイルやリンクは上書きせず、利用者に伝えて止まります。
 
-1. 前提: Node.js 22 以上、pnpm(`corepack enable` で入ります)、git。
+1. 前提: Node.js 22 以上、pnpm(`corepack enable` で入ります)、git。リポジトリは非公開なので、そのPCで GitHub に読める状態にしておきます(`gh auth login` 済み、または SSH 鍵を登録済み)。clone が認証で失敗したら、利用者に GitHub へのログインを頼んで止まります。
 2. 取得とビルド。置き場所は任意で、既定は `~/shinaps/specview-project/specview`。別の場所なら、シェルの設定で `SPECVIEW_HOME` にそのパスを入れます(スキルは CLI が PATH にないとき `SPECVIEW_HOME` を使います)。
 
    ```sh
    export SPECVIEW_HOME="$HOME/shinaps/specview-project/specview"
-   git clone https://github.com/shinaps/specview "$SPECVIEW_HOME"
+   gh repo clone shinaps/specview "$SPECVIEW_HOME" || git clone git@github.com:shinaps/specview.git "$SPECVIEW_HOME"
    pnpm --dir "$SPECVIEW_HOME" install
    pnpm --dir "$SPECVIEW_HOME" build
    ```
