@@ -33,8 +33,8 @@ export function Data() {
             <FieldTable cols={["name", "type", "key", "desc"]}>
               <FieldTree
                 items={t.columns}
-                row={(c, name) => (
-                  <TableRow data-change={c.change}>
+                row={(c, name, path) => (
+                  <TableRow data-change={c.change} data-field={path}>
                     <TableCell>
                       <span className="inline-flex flex-wrap items-center gap-1.5">
                         {name}
@@ -45,11 +45,7 @@ export function Data() {
                       <FieldType>{c.type}</FieldType>
                     </TableCell>
                     <TableCell>
-                      {c.key && (
-                        <span title={keyHint(c.key)}>
-                          <Tag>{c.key}</Tag>
-                        </span>
-                      )}
+                      {c.key && <KeyTag k={c.key} table={t.name} names={top(t.columns)} />}
                     </TableCell>
                     <TableCell className="text-muted-foreground">{c.desc}</TableCell>
                   </TableRow>
@@ -84,8 +80,40 @@ export function Data() {
   )
 }
 
-/** key 列の記号の意味。表の中では短い記号のまま、ホバーで読めるようにする */
-function keyHint(key: string): string | undefined {
-  if (key.startsWith("→")) return `参照: ${key.slice(1).trim()} の ID を入れる`
-  return { PK: "主キー", FK: "外部キー", IDX: "インデックス", UQ: "一意" }[key.toUpperCase()]
+const top = (cols: { name: string }[]) => new Set(cols.map((c) => c.name))
+
+/**
+ * key 列の記号。表の中では短い記号のまま、ホバーで意味を出す。
+ * 「→ X」は参照で、X が同じ表の項目か別の表なら、押すとそこへ移る(押せそうに見えて何も起きない、をなくす)
+ */
+function KeyTag({ k, table, names }: { k: string; table: string; names: Set<string> }) {
+  const { model } = useSpecData()
+  const { go } = useUI()
+  const target = k.startsWith("→") ? k.slice(1).trim() : ""
+  const hint = target ? `参照: ${target} の ID を入れる` : { PK: "主キー", FK: "外部キー", IDX: "インデックス", UQ: "一意" }[k.toUpperCase()]
+  const row = names.has(target)
+  const other = !row && model.refs.has(target) && model.refs.get(target)?.view === "data"
+  if (!row && !other) {
+    return (
+      <span title={hint}>
+        <Tag>{k}</Tag>
+      </span>
+    )
+  }
+  const jump = () => {
+    if (other) return go(target)
+    const card = document.querySelector(`[data-ref="${CSS.escape(table)}"]`)
+    const el = card?.querySelector(`[data-field="${CSS.escape(target)}"]`)
+    // 表は grid で組んでいて行(tr)は display: contents なので、位置も塗りもセルに対して行う
+    const cells = [...(el?.children ?? [])]
+    if (!cells.length) return
+    cells[0].scrollIntoView({ block: "center", behavior: "smooth" })
+    // 移った先の行を一瞬だけ塗って、どこへ来たかを示す
+    for (const td of cells) td.animate([{ backgroundColor: "var(--color-hover)" }, { backgroundColor: "transparent" }], { duration: 1600, easing: "ease-out" })
+  }
+  return (
+    <button type="button" title={`${hint}(押すと ${target} へ移る)`} onClick={jump} className="cursor-pointer rounded-md hover:opacity-80">
+      <Tag className="underline decoration-dotted underline-offset-2">{k}</Tag>
+    </button>
+  )
 }

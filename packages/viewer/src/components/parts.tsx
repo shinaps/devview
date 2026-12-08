@@ -250,7 +250,7 @@ const INDENT = 18
  * 入れ子のフィールドを、字下げした行の並びに開く。子を持つ行は名前の前のボタンで畳める(既定は開く)。
  * row には各行の要素を返させ、最初のセルに name(字下げ・開閉ボタン・名前)を置かせる。
  */
-export function FieldTree<T extends Nested>({ items, row }: { items: T[]; row: (f: T, name: ReactNode) => ReactNode }) {
+export function FieldTree<T extends Nested>({ items, row }: { items: T[]; row: (f: T, name: ReactNode, path: string) => ReactNode }) {
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set())
   const toggle = (path: string) =>
     setClosed((s) => {
@@ -284,7 +284,7 @@ export function FieldTree<T extends Nested>({ items, row }: { items: T[]; row: (
           <FieldName>{f.name}</FieldName>
         </span>
       )
-      out.push(<Fragment key={path}>{row(f, name)}</Fragment>)
+      out.push(<Fragment key={path}>{row(f, name, path)}</Fragment>)
       if (kids && open) walk(kids, depth + 1, `${path}.`)
     })
   walk(items, 0, "")
