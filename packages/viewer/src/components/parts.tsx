@@ -1,4 +1,4 @@
-import type { ChangeKind, ComponentKind, ReviewItem, ReviewStatusKind } from "@specview/schema"
+import type { ChangeKind, CodeRef, ComponentKind, ReviewStatusKind } from "@specview/schema"
 import { cva, type VariantProps } from "class-variance-authority"
 import {
   AppWindow,
@@ -22,6 +22,7 @@ import {
   ListOrdered,
   Monitor,
   Network,
+  ScanSearch,
   Sparkles,
   SquareTerminal,
   Users,
@@ -63,6 +64,7 @@ export const VIEW_META: Record<View, { label: string; icon: LucideIcon; key: str
   flows: { label: "フロー", icon: Workflow, key: "3" },
   api: { label: "API", icon: Braces, key: "4" },
   data: { label: "データ", icon: Database, key: "5" },
+  review: { label: "実装レビュー", icon: ScanSearch, key: "6" },
 }
 
 /* ---------- ページの骨組み ---------- */
@@ -376,26 +378,60 @@ export function ReviewNote({ id }: { id: string }) {
   )
 }
 
-/** 実装の場所。URL があればリンクにする */
-export function CodeLocations({ code }: { code: ReviewItem["code"] }) {
+function codeText(c: CodeRef) {
+  return c.line ? `${c.path}:${c.line}` : c.path
+}
+
+function CodePath({ c }: { c: CodeRef }) {
+  return c.url ? (
+    <a href={c.url} target="_blank" rel="noreferrer" className="underline decoration-line-2 underline-offset-2 hover:text-ink">
+      {codeText(c)}
+    </a>
+  ) : (
+    <>{codeText(c)}</>
+  )
+}
+
+const DIFF_LINE: Record<string, string> = {
+  "+": "bg-new/10 text-ink",
+  "-": "bg-err/10 text-muted-foreground",
+  "@": "text-faint",
+}
+
+/** コードの場所と、あれば差分。差分は unified 形式の行をそのまま色分けして出す(言語ごとの色付けはしない) */
+export function CodeBlock({ code }: { code: CodeRef }) {
+  if (!code.diff) return <div className="min-w-0 truncate font-mono text-2xs text-muted-foreground"><CodePath c={code} /></div>
+  const lines = code.diff.replace(/\n$/, "").split("\n")
+  return (
+    <figure className="overflow-hidden rounded-lg border border-line bg-panel">
+      <figcaption className="truncate border-b border-line bg-soft px-3 py-1.5 font-mono text-2xs text-muted-foreground">
+        <CodePath c={code} />
+      </figcaption>
+      <ScrollX>
+        <pre className="min-w-max py-1.5 font-mono text-xs leading-5 [font-variant-ligatures:none]">
+          {lines.map((l, i) => {
+            const k = l.startsWith("@@") ? "@" : l[0]
+            return (
+              <div key={i} className={cn("px-3 whitespace-pre", DIFF_LINE[k])}>
+                {l || " "}
+              </div>
+            )
+          })}
+        </pre>
+      </ScrollX>
+    </figure>
+  )
+}
+
+/** 実装の場所の並び。差分があるものはコードごと出す */
+export function CodeLocations({ code }: { code: CodeRef[] }) {
   if (!code.length) return null
   return (
-    <ul className="mt-1.5 grid gap-0.5">
-      {code.map((c, i) => {
-        const text = c.line ? `${c.path}:${c.line}` : c.path
-        return (
-          <li key={i} className="min-w-0 truncate font-mono text-2xs text-muted-foreground">
-            {c.url ? (
-              <a href={c.url} target="_blank" rel="noreferrer" className="underline decoration-line-2 underline-offset-2 hover:text-ink">
-                {text}
-              </a>
-            ) : (
-              text
-            )}
-          </li>
-        )
-      })}
-    </ul>
+    <div className="mt-1.5 grid gap-1.5">
+      {code.map((c, i) => (
+        <CodeBlock key={i} code={c} />
+      ))}
+    </div>
   )
 }
 

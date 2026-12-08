@@ -2,7 +2,7 @@ import { CircleAlert, CircleCheck, FileText, Moon, Search, Sun, TriangleAlert } 
 import { useEffect, useState } from "react"
 import { cn } from "@/lib/utils"
 import { useMinWidth } from "../lib/breakpoints"
-import { VIEWS } from "../lib/model"
+import { viewsFor } from "../lib/model"
 import { useIssues, useSpecData, useUI } from "../lib/store"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -24,6 +24,7 @@ export function Sidebar({ onSearch }: { onSearch: () => void }) {
     flows: s.flows.length,
     api: s.endpoints.length,
     data: s.data.tables.length + s.data.buckets.length,
+    review: s.review?.focus.length,
   }
   const mac = isMac()
   return (
@@ -69,7 +70,7 @@ export function Sidebar({ onSearch }: { onSearch: () => void }) {
       )}
 
       <nav className="flex flex-col gap-1 max-md:flex-row" aria-label="ビュー">
-        {VIEWS.map((v) => {
+        {viewsFor(s).map((v) => {
           const M = VIEW_META[v]
           return (
             <a

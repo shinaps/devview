@@ -146,17 +146,43 @@ export const Question = z.object({ id: Id, target: Id, text: Text })
  * 照合はコードの解析ではなくエージェント(LLM)の読みで行う。特定の言語やクラウドに寄せないため。
  */
 export const ReviewStatus = z.enum(["ok", "diff", "missing"])
+/** コードの場所。diff は差分の一部(unified 形式の行: 先頭が + - 空白、@@ の見出しも可)で、ビューアがそのまま色付きで出す */
+export const CodeRef = z.object({ path: Text, line: z.number().int().positive().optional(), url: Text.optional(), diff: Text.optional() })
 export const ReviewItem = z.object({
   target: Id,
   status: ReviewStatus,
   /** diff なら設計とどう違うか、missing なら何が残っているか */
   note: Text.default(""),
-  code: z.array(z.object({ path: Text, line: z.number().int().positive().optional(), url: Text.optional() })).default([]),
+  code: z.array(CodeRef).default([]),
+})
+/** 人が重点的に見るべき観点 */
+export const FocusAspect = z.enum(["ux", "design", "extensibility", "performance", "security", "data", "reliability"])
+/**
+ * 差分全体から、人が重点的に見るべき所だけを抜き出したもの。
+ * コメントや整形のような判断の要らない変更は入れず、体験・設計・拡張性・性能などに効く所だけを選ぶ。
+ */
+export const Focus = z.object({
+  id: Id,
+  title: Text,
+  aspect: FocusAspect,
+  /** なぜ見るべきか(何に効くか) */
+  why: Text.default(""),
+  /** 人に判断してほしいこと。なければ省く */
+  ask: Text.optional(),
+  /** 関係する設計の要素 */
+  targets: z.array(Id).default([]),
+  code: z.array(CodeRef).default([]),
 })
 export const Review = z.object({
   updated: Text.default(""),
   /** レビューした実装(ブランチ、コミット、PR など) */
   source: Text.optional(),
+  /** 実装の全体像を1〜2文で */
+  summary: Text.optional(),
+  /** 重点的に見るべき所。大事な順 */
+  focus: z.array(Focus).default([]),
+  /** 見なくてよいとして外した変更の要約(例: コメント・型の整理、テストの整形) */
+  omitted: Text.optional(),
   items: z.array(ReviewItem).default([]),
 })
 
@@ -199,6 +225,9 @@ export type Decision = z.infer<typeof Decision>
 export type Question = z.infer<typeof Question>
 export type ReviewItem = z.infer<typeof ReviewItem>
 export type ReviewStatusKind = z.infer<typeof ReviewStatus>
+export type Focus = z.infer<typeof Focus>
+export type FocusAspectKind = z.infer<typeof FocusAspect>
+export type CodeRef = z.infer<typeof CodeRef>
 export type ChangeKind = z.infer<typeof Change>
 export type ComponentKind = z.infer<typeof Kind>
 
@@ -306,6 +335,13 @@ export function validate(raw: unknown): Validation {
       if (seenTargets.has(r.target)) errors.push({ path: `review.items.${i}.target`, message: `"${r.target}" のレビューが重複しています` })
       seenTargets.add(r.target)
       if (r.status !== "ok" && !r.note) warnings.push({ path: `review.items.${i}.note`, message: `${r.target} の note に、何が違うか・何が残っているかを書いてください` })
+    })
+    const focusIds = new Set<string>()
+    spec.review.focus.forEach((f, i) => {
+      if (focusIds.has(f.id) || all.has(f.id)) errors.push({ path: `review.focus.${i}.id`, message: `ID "${f.id}" が重複しています` })
+      focusIds.add(f.id)
+      f.targets.forEach((t, j) => need(all.has(t), `review.focus.${i}.targets.${j}`, `参照 "${t}" がありません`))
+      if (!f.code.length) warnings.push({ path: `review.focus.${i}.code`, message: `${f.id} に見るべきコード(code)がありません` })
     })
     // 新規・変更した要素は、どれもレビューで確かめる
     const changed = [...spec.components, ...spec.endpoints, ...spec.data.tables, ...spec.data.buckets].filter((x) => x.change && x.change !== "removed")

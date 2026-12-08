@@ -458,6 +458,63 @@
           }
         ]
       }
-    ]
+    ],
+    "summary": "写真の署名付きURLの発行・登録・一覧を Worker に足し、画面からは R2 へ直接アップロードする。一覧のページ分けは未実装。",
+    "focus": [
+      {
+        "id": "R-1",
+        "title": "署名付きURLの有効期限とサイズ上限",
+        "aspect": "security",
+        "why": "期限が長いと URL が漏れたときに第三者が書き込める。上限を超えるファイルの拒否は URL 発行時にしか見ていない。",
+        "ask": "5分の期限と、発行時だけのサイズ検査でよいか。",
+        "targets": [
+          "E-1",
+          "photos"
+        ],
+        "code": [
+          {
+            "path": "api/src/routes/upload-url.ts",
+            "line": 14,
+            "diff": "@@ -10,6 +10,14 @@ export const uploadUrl = route.post(async (c) => {\n   const { contentType, size } = await c.req.json()\n+  if (size > 10 * 1024 * 1024) return c.json({ code: \"too_large\" }, 413)\n+  const key = `${c.var.user.id}/${crypto.randomUUID()}`\n+  const url = await sign(c.env.PHOTOS, key, {\n+    method: \"PUT\",\n+    expiresIn: 300,\n+    contentType,\n+  })\n+  return c.json({ key, url })\n"
+          }
+        ]
+      },
+      {
+        "id": "R-2",
+        "title": "一覧が全件を返している",
+        "aspect": "performance",
+        "why": "写真が増えると一覧の応答と転送量が線形に増える。US-2 の「20件ずつ」を満たしていない。",
+        "ask": "このPRでページ分けまで入れるか、別のPRに分けるか。",
+        "targets": [
+          "E-3",
+          "US-2"
+        ],
+        "code": [
+          {
+            "path": "api/src/routes/photos.ts",
+            "line": 58,
+            "diff": "@@ -55,4 +55,8 @@\n+export const list = route.get(async (c) => {\n+  const rows = await c.env.DB.prepare(\n+    \"SELECT id, r2_key FROM photos WHERE user_id = ? ORDER BY created_at DESC\",\n+  ).bind(c.var.user.id).all()\n"
+          }
+        ]
+      },
+      {
+        "id": "R-3",
+        "title": "アップロード完了後に一覧を読み直さない",
+        "aspect": "ux",
+        "why": "E-2 が url も返すようにしたので、上げた写真がすぐ先頭に出る。設計からの変更点。",
+        "targets": [
+          "E-2",
+          "US-1"
+        ],
+        "code": [
+          {
+            "path": "web/src/pages/Upload.tsx",
+            "line": 41,
+            "diff": "@@ -38,7 +38,7 @@ async function onDone(key: string) {\n   const { photo } = await api.post(\"/photos\", { key })\n-  await refetch()\n+  setPhotos((xs) => [photo, ...xs])\n"
+          }
+        ]
+      }
+    ],
+    "omitted": "型定義の整理、テストのスナップショット更新、コメントの修正(7ファイル)。"
   }
 }

@@ -7,23 +7,26 @@ import { CommandPalette } from "./components/CommandPalette"
 import { Inspector } from "./components/Inspector"
 import { Sidebar } from "./components/Shell"
 import { VIEW_META } from "./components/parts"
-import { VIEWS, type Loaded } from "./lib/model"
+import { viewsFor, type Loaded } from "./lib/model"
 import { useMinWidth } from "./lib/breakpoints"
-import { SpecProvider, useUI } from "./lib/store"
+import { SpecProvider, useSpecData, useUI } from "./lib/store"
 import { Api } from "./views/Api"
 import { Data } from "./views/Data"
 import { Flows } from "./views/Flows"
 import { Overview } from "./views/Overview"
+import { Review } from "./views/Review"
 import { Stories } from "./views/Stories"
 
-const PAGES = { overview: Overview, stories: Stories, flows: Flows, api: Api, data: Data }
+const PAGES = { overview: Overview, stories: Stories, flows: Flows, api: Api, data: Data, review: Review }
 
 function Shell() {
   const { view, setView, inspector, selected, select } = useUI()
+  const { model } = useSpecData()
   const showSide = inspector && selected !== null
   const [palette, setPalette] = useState(false)
   const wide = useMinWidth("xl")
-  const Page = PAGES[view]
+  // #review で開いても、レビューのないスペックなら概要を出す
+  const Page = PAGES[viewsFor(model.spec).includes(view) ? view : "overview"]
 
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
@@ -36,13 +39,13 @@ function Shell() {
         return
       }
       if (typing || e.metaKey || e.ctrlKey || e.altKey) return
-      const v = VIEWS.find((x) => VIEW_META[x].key === e.key)
+      const v = viewsFor(model.spec).find((x) => VIEW_META[x].key === e.key)
       if (v) setView(v)
       if (e.key === "Escape" && !palette) select(null)
     }
     addEventListener("keydown", on)
     return () => removeEventListener("keydown", on)
-  }, [setView, select, palette])
+  }, [setView, select, palette, model.spec])
 
   const main = (
     <main className={wide ? "h-full overflow-auto" : "overflow-auto"} key={view}>

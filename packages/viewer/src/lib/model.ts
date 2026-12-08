@@ -1,7 +1,9 @@
 import type { Bucket, Component, Decision, Endpoint, Flow, Question, ReviewItem, Spec, Story, Table, Validation } from "@specview/schema"
 
-export type View = "overview" | "stories" | "flows" | "api" | "data"
-export const VIEWS: View[] = ["overview", "stories", "flows", "api", "data"]
+export type View = "overview" | "stories" | "flows" | "api" | "data" | "review"
+export const VIEWS: View[] = ["overview", "stories", "flows", "api", "data", "review"]
+/** そのスペックで開けるビュー。実装レビューは review を書き足したあとだけ出す */
+export const viewsFor = (spec: Spec): View[] => VIEWS.filter((v) => v !== "review" || spec.review)
 
 export type RefKind = "component" | "story" | "flow" | "endpoint" | "table" | "decision" | "question" | "zone"
 

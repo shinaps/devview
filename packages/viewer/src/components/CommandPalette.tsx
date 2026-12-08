@@ -2,7 +2,7 @@ import { useState } from "react"
 import { Braces, CircleHelp, Copy, Database, Lightbulb, Users, Workflow } from "lucide-react"
 import { CommandDialog, Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandShortcut } from "@/components/ui/command"
 import { Kbd } from "@/components/ui/kbd"
-import { VIEWS, type RefKind } from "../lib/model"
+import { viewsFor, type RefKind } from "../lib/model"
 import { useSpecData, useUI } from "../lib/store"
 import { KindGlyph, VIEW_META } from "./parts"
 
@@ -64,7 +64,7 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
         <CommandList>
           <CommandEmpty>見つかりません</CommandEmpty>
           <CommandGroup heading="ビュー">
-            {VIEWS.map((v) => {
+            {viewsFor(model.spec).map((v) => {
               const M = VIEW_META[v]
               return (
                 <CommandItem key={v} value={`view:${v}`} keywords={[M.label]} onSelect={run}>
