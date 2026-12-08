@@ -36,6 +36,8 @@ export interface Model {
   code: Map<string, CodeRef>
   /** 書き出しのときに埋め込んだ、コードの場所のファイルの中身(パスで引く) */
   sources: Record<string, string>
+  /** コードの path の基準(書き出した手元のリポジトリの絶対パス)。エディタで開くときに使う */
+  root?: string
 }
 
 /**
@@ -52,7 +54,7 @@ const add = (m: Map<string, Set<string>>, k: string, v: string) => {
 
 const byId = <T extends { id: string }>(xs: T[]) => new Map(xs.map((x) => [x.id, x]))
 
-export function buildModel(spec: Spec, sources: Record<string, string> = {}): Model {
+export function buildModel(spec: Spec, sources: Record<string, string> = {}, root?: string): Model {
   const refs = new Map<string, Ref>()
   for (const z of spec.zones) refs.set(z.id, { id: z.id, kind: "zone", view: "overview", label: z.name })
   for (const c of spec.components) refs.set(c.id, { id: c.id, kind: "component", view: "overview", label: c.name, title: c.tech })
@@ -94,6 +96,7 @@ export function buildModel(spec: Spec, sources: Record<string, string> = {}): Mo
       .flatMap((x) => x.code)
       .reduce((m, c) => (m.get(codeKey(c))?.diff ? m : m.set(codeKey(c), c)), new Map<string, CodeRef>()),
     sources,
+    root,
   }
 }
 

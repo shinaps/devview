@@ -1,8 +1,8 @@
 import type { FocusAspectKind, ReviewStatusKind } from "@specview/schema"
 import { CircleHelp, Database, Eraser, Gauge, LifeBuoy, MousePointerClick, Puzzle, Shapes, ShieldCheck, type LucideIcon } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
-import { Card, chipsClass, CodeLocations, List, Page, Prose, RefChip, RefTag, REVIEW_META, ReviewMark, Row, RowId, RowSide, Section } from "../components/parts"
-import { useSpecData, useUI } from "../lib/store"
+import { Card, chipsClass, CodeLocations, List, Page, Prose, RefChip, RefTag, REVIEW_META, ReviewMark, Row, RowId, Section } from "../components/parts"
+import { useSpecData } from "../lib/store"
 
 const ASPECT: Record<FocusAspectKind, { label: string; icon: LucideIcon }> = {
   ux: { label: "体験", icon: MousePointerClick },
@@ -23,7 +23,6 @@ const PROBLEMS: ReviewStatusKind[] = ["diff", "missing"]
  */
 export function Review() {
   const { model } = useSpecData()
-  const { select, selected } = useUI()
   const r = model.spec.review
   if (!r) return null
   const problems = r.items.filter((x) => PROBLEMS.includes(x.status)).sort((a, b) => PROBLEMS.indexOf(a.status) - PROBLEMS.indexOf(b.status))
@@ -83,15 +82,16 @@ export function Review() {
         <Section title="設計との違い" count={problems.length}>
           <List>
             {problems.map((x) => (
-              <Row key={x.target} selected={selected === x.target} onClick={() => select(x.target)}>
+              // 行を押せるボタンにしない(中のコードの場所もボタンなので入れ子になる)。要素へは RefTag で移る
+              <Row key={x.target} lead="icon">
                 <ReviewMark status={x.status} className="h-5.5" />
-                <span className="min-w-0">
-                  {x.note}
-                  <CodeLocations code={x.code} />
-                </span>
-                <RowSide>
+                <span className="grid min-w-0 justify-items-start gap-1">
                   <RefTag id={x.target} />
-                </RowSide>
+                  {x.note}
+                  <span className="w-full">
+                    <CodeLocations code={x.code} />
+                  </span>
+                </span>
               </Row>
             ))}
           </List>

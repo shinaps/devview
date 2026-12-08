@@ -47,7 +47,7 @@ const MAX_SOURCE = 256 * 1024
  * パスはスペックを置いたリポジトリ(git のルート、なければスペックのフォルダ)から読む。
  * 書き出した HTML は人に渡るので、ルートの外を指すパス・大きいファイル・バイナリは入れない。
  */
-function collectSources(file: string, spec: Spec): Record<string, string> {
+function collectSources(file: string, spec: Spec): { root: string; sources: Record<string, string> } {
   const dir = dirname(file)
   let root = realpathSync(dir)
   try {
@@ -64,7 +64,8 @@ function collectSources(file: string, spec: Spec): Record<string, string> {
     const text = readFileSync(abs, "utf8")
     if (!text.includes("\0")) out[p] = text
   }
-  return out
+  // root はビューアの「エディタで開く」で絶対パスを組み立てるのに使う
+  return { root, sources: out }
 }
 
 /* ---------- check ---------- */
@@ -139,7 +140,7 @@ function serve(target: string, port: number) {
         return json(res, 200, {
           spec: hit.v.spec ?? null,
           validation: { ok: hit.v.ok, errors: hit.v.errors, warnings: hit.v.warnings },
-          sources: hit.v.spec ? collectSources(hit.f, hit.v.spec) : {},
+          ...(hit.v.spec ? collectSources(hit.f, hit.v.spec) : {}),
         })
     }
     // 静的ファイル(ビューア)
@@ -167,7 +168,7 @@ function publish(files: string[], out?: string): number {
     console.error(`${c.red}検証エラーがあるため公開できません。${c.reset} specview check ${bad.map((v) => basename(v.file)).join(" ")} で確認してください。`)
     return 1
   }
-  const entries = vs.map((v) => ({ spec: v.spec!, sources: collectSources(v.file, v.spec!) }))
+  const entries = vs.map((v) => ({ spec: v.spec!, ...collectSources(v.file, v.spec!) }))
   const tpl = join(VIEWER_DIST, "index.html")
   if (!existsSync(tpl)) {
     console.error(NOT_BUILT)

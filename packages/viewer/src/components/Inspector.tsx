@@ -1,7 +1,11 @@
 import type { CodeRef, Spec } from "@specview/schema"
-import { ArrowDownToLine, ArrowLeft, ArrowLeftRight, ArrowRight, ArrowUpFromLine, ChevronRight, CircleHelp, Lightbulb, MousePointerClick, X } from "lucide-react"
+import { ArrowDownToLine, ArrowLeft, ArrowLeftRight, ArrowRight, ArrowUpFromLine, Check, ChevronDown, ChevronRight, SquareArrowOutUpRight, CircleHelp, Lightbulb, MousePointerClick, X } from "lucide-react"
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react"
+import { Button } from "@/components/ui/button"
+import { ButtonGroup } from "@/components/ui/button-group"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { cn } from "@/lib/utils"
+import { absPath, EDITORS, useEditor, type EditorId } from "../lib/editor"
 import { addedLines, highlightLines } from "../lib/highlight"
 import { CODE_PREFIX, findRaw, type Model, type Ref, type RefKind } from "../lib/model"
 import { useSpecData, useUI } from "../lib/store"
@@ -329,7 +333,7 @@ export function Inspector({ shown }: { shown?: string | null }) {
     </div>
   )
 
-  if (code && target) return frame(target, <CodeDetail code={code} source={model.sources[code.path]} />)
+  if (code && target) return frame(target, <CodeDetail code={code} source={model.sources[code.path]} root={model.root} />)
 
   if (!ref || ref.kind === "zone")
     return (
@@ -388,7 +392,7 @@ export function Inspector({ shown }: { shown?: string | null }) {
  * 差分で足された行には印を付け、前後の流れの中で変更を読めるようにする。
  * 中身がない(serve でファイルが読めない、ルートの外など)ときは差分だけを出す。
  */
-function CodeDetail({ code, source }: { code: CodeRef; source?: string }) {
+function CodeDetail({ code, source, root }: { code: CodeRef; source?: string; root?: string }) {
   const added = addedLines(code.diff)
   const target = code.line ?? Math.min(...added)
   const lines = source === undefined ? [] : highlightLines(source.replace(/\n$/, ""), code.path)
@@ -409,6 +413,7 @@ function CodeDetail({ code, source }: { code: CodeRef; source?: string }) {
         {code.path}
         {code.line && `:${code.line}`}
       </p>
+      {root && <OpenInEditor path={absPath(root, code.path)} line={Number.isFinite(target) ? target : 1} />}
       {source === undefined ? (
         <div className="mt-4 grid gap-2">
           <CodeBlock code={code} />
@@ -585,4 +590,56 @@ function RelatedItem({ model, id, focus }: { model: Model; id: string; focus?: s
         </Item>
       )
   }
+}
+
+/**
+ * 手元のエディタで開く。初めは使うエディタを選んでもらい、以後はそのエディタのボタンを出す(右の矢印で選び直せる)。
+ * エディタの URL スキームで開くので、書き出したリポジトリがある手元のマシンでだけ働く。
+ */
+function OpenInEditor({ path, line }: { path: string; line: number }) {
+  const [editor, setEditor] = useEditor()
+  const choose = (id: EditorId) => {
+    setEditor(id)
+    location.assign(EDITORS.find((e) => e.id === id)!.url(path, line))
+  }
+  const menu = (
+    <DropdownMenuContent align="start">
+      <DropdownMenuGroup>
+        <DropdownMenuLabel>使っているエディタ</DropdownMenuLabel>
+        {EDITORS.map((e) => (
+          <DropdownMenuItem key={e.id} onClick={() => choose(e.id)}>
+            {e.label}
+            {editor?.id === e.id && <Check size={14} aria-hidden="true" className="ml-auto" />}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuGroup>
+    </DropdownMenuContent>
+  )
+  return (
+    <div className="mt-3">
+      {editor ? (
+        <ButtonGroup>
+          <Button variant="outline" size="sm" nativeButton={false} render={<a href={editor.url(path, line)} />}>
+            <SquareArrowOutUpRight size={14} aria-hidden="true" />
+            {editor.label} で開く
+          </Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger render={<Button variant="outline" size="icon-sm" aria-label="エディタを選び直す" />}>
+              <ChevronDown size={14} aria-hidden="true" />
+            </DropdownMenuTrigger>
+            {menu}
+          </DropdownMenu>
+        </ButtonGroup>
+      ) : (
+        <DropdownMenu>
+          <DropdownMenuTrigger render={<Button variant="outline" size="sm" />}>
+            <SquareArrowOutUpRight size={14} aria-hidden="true" />
+            エディタで開く
+            <ChevronDown size={14} aria-hidden="true" />
+          </DropdownMenuTrigger>
+          {menu}
+        </DropdownMenu>
+      )}
+    </div>
+  )
 }
