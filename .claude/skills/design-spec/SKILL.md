@@ -35,7 +35,7 @@ sv() { if command -v specview >/dev/null; then specview "$@"; else node "${SPECV
 ## 手順
 
 1. **id を決める。** イシューがあればそのID(`SHI-123`)、なければ依頼を表す短い英小文字のスラッグ(`photo-upload`)。イシューがあるときだけ `feature.ticket` に `{ id, url }` を入れる。
-2. **コードを読む。** 変わる部品・API・テーブル・設定(wrangler.toml / wrangler.jsonc など)を、設計を決められるところまで読む。既存の名前(バインディング名・パス・テーブル名)はコードと合わせる。
+2. **コードを読む。** 変わる部品・API・テーブル・インフラの設定(wrangler、Terraform、各クラウドの設定ファイルなど)を、設計を決められるところまで読む。既存の名前(リソース名・バインディング名・パス・テーブル名)はコードと合わせる。
 3. **書く。** `.specview/<id>.json`。`.specview/` が対象リポジトリの `.gitignore` になければ追記する(スペックをコミットしない)。
 4. **検証する。** `sv check .specview/<id>.json` を、error も warn もなくなるまで直す。warn を残すのは意図があるときだけで、その理由は `questions` か `assumptions` に書く。
 5. **見せる。** `sv publish .specview/<id>.json -o .specview/<id>.html` を実行し、
@@ -77,7 +77,7 @@ sv() { if command -v specview >/dev/null; then specview "$@"; else node "${SPECV
 | セクション | 中身 |
 | --- | --- |
 | `feature` | **`id`**, **`title`**, `summary`, `updated`(YYYY-MM-DD), `ticket {id, url}` |
-| `zones[]` | **`id`**, **`name`**。配置の境界(利用者の端末 / Cloudflare アカウント / 外部 SaaS など)。部品の `zone` で所属させる |
+| `zones[]` | **`id`**, **`name`**。配置の境界(利用者の端末 / クラウドのアカウントやプロジェクト / 外部 SaaS など)。部品の `zone` で所属させる |
 | `components[]` | **`id`**(英小文字), **`name`**, **`kind`**, `tech`, `zone`, `change`, `desc` |
 | `connections[]` | **`from`**, **`to`**(部品 id), `label`(短い動詞), `async`, `both`(双方向) |
 | `stories[]` | **`id`** `US-n`, `who`, `want`, `why`, `acceptance[]`, `refs[]`(実現する `F-n` / `E-n` / 部品 id) |
@@ -90,7 +90,11 @@ sv() { if command -v specview >/dev/null; then specview "$@"; else node "${SPECV
 | `questions[]` | **`id`** `Q-n`, **`target`**(任意の ID), **`text`** |
 | `assumptions[]` | 文字列 |
 
-- `kind`: `client` `browser` `worker` `cli` `agent` `r2` `kv` `file` `d1` `postgres` `durable-object` `queue` `ai` `external`。Cloudflare のバインディング(R2, D1, KV, Queues, Durable Objects, Workers AI, Hyperdrive の先の DB)は1つずつ部品にし、`name` を wrangler の設定のバインディング名に合わせる。当てはまる種類がなければ `external`。
+- `kind` は部品の役割を表す(図のアイコンと色だけに効き、サービス名は `tech` に書く)。名前は Cloudflare 由来だが、ほかのクラウドも役割の近いものを選ぶ。
+  - 画面: `browser`(Web)、`client`(アプリ)。処理: `worker`(サーバー・関数・コンテナ。Cloud Run、Lambda など)、`cli`、`agent`(AI エージェント)、`ai`(モデルの API)
+  - データ: `r2`(オブジェクトストレージ。GCS、S3 など)、`kv`(キーバリュー・キャッシュ)、`d1` / `postgres`(DB。Cloud SQL、RDS、Firestore など)、`durable-object`(状態を持つ実行単位)、`queue`(キュー・Pub/Sub)、`file`(リポジトリ内のファイル)
+  - そのほか: `external`(外部サービス)
+- バケット・DB・キューなどのリソースは1つずつ部品にし、`name` を設定ファイルのリソース名やバインディング名に合わせる。
 - HTTP の `status` は文字列で書く(`"200"`)。
 - フィールド(`request` / `response.fields` の要素)は `{ name, in?, type, required?, desc, change?, fields? }`。`in` は `path` / `query` / `header` / `body`(既定)。列(`columns` の要素)は `{ name, type, key, desc, change?, fields? }`。`key` は `PK` / `FK` / `IDX` など。
 
