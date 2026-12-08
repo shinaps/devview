@@ -14,6 +14,8 @@ import { IconButton, VIEW_META } from "./parts"
 const sideItemClass =
   "box-border flex h-8 flex-none cursor-pointer items-center gap-2.5 rounded-md px-2.5 text-sm font-medium text-muted-foreground hover:bg-hover hover:text-ink aria-[current]:bg-active aria-[current]:text-ink"
 
+const sideHeadClass = "px-2.5 pt-1 pb-0.5 text-2xs font-medium text-faint"
+
 export function Sidebar({ onSearch }: { onSearch: () => void }) {
   const { model, specs, currentId, openSpec } = useSpecData()
   const { view, setView } = useUI()
@@ -53,8 +55,10 @@ export function Sidebar({ onSearch }: { onSearch: () => void }) {
         <Kbd className="ml-auto max-md:hidden">{mac ? "⌘" : "Ctrl"} K</Kbd>
       </Button>
 
+      {/* 複数のスペックを1つの HTML にまとめたときは、スペックの切り替えとビューの切り替えが並ぶので、見出しで分ける */}
       {specs.length > 1 && (
         <div className="mb-4 flex flex-col gap-1 max-md:hidden">
+          <h2 className={sideHeadClass}>スペック</h2>
           {specs.map((x) => (
             <button key={x.id} type="button" className={sideItemClass} aria-current={x.id === currentId ? "true" : undefined} onClick={() => openSpec(x.id)}>
               <FileText size={15} strokeWidth={1.75} aria-hidden="true" />
@@ -73,6 +77,7 @@ export function Sidebar({ onSearch }: { onSearch: () => void }) {
       )}
 
       <nav className="flex flex-col gap-1 max-md:flex-row" aria-label="ビュー">
+        {specs.length > 1 && <h2 className={cn(sideHeadClass, "max-md:hidden")}>選んだスペックの中身</h2>}
         {viewsFor(s).map((v) => {
           const M = VIEW_META[v]
           return (
