@@ -44,7 +44,13 @@ export function Data() {
                     <TableCell>
                       <FieldType>{c.type}</FieldType>
                     </TableCell>
-                    <TableCell>{c.key && <Tag>{c.key}</Tag>}</TableCell>
+                    <TableCell>
+                      {c.key && (
+                        <span title={keyHint(c.key)}>
+                          <Tag>{c.key}</Tag>
+                        </span>
+                      )}
+                    </TableCell>
                     <TableCell className="text-muted-foreground">{c.desc}</TableCell>
                   </TableRow>
                 )}
@@ -76,4 +82,10 @@ export function Data() {
       ))}
     </Page>
   )
+}
+
+/** key 列の記号の意味。表の中では短い記号のまま、ホバーで読めるようにする */
+function keyHint(key: string): string | undefined {
+  if (key.startsWith("→")) return `参照: ${key.slice(1).trim()} の ID を入れる`
+  return { PK: "主キー", FK: "外部キー", IDX: "インデックス", UQ: "一意" }[key.toUpperCase()]
 }
