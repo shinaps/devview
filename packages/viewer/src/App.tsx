@@ -4,7 +4,7 @@ import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/componen
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { CommandPalette } from "./components/CommandPalette"
 import { Inspector } from "./components/Inspector"
-import { Sidebar, Topbar } from "./components/Shell"
+import { Sidebar } from "./components/Shell"
 import { VIEW_META } from "./components/parts"
 import { VIEWS, type Loaded } from "./lib/model"
 import { useMinWidth } from "./lib/breakpoints"
@@ -54,7 +54,6 @@ function Shell() {
     <div className="grid h-full grid-cols-[236px_minmax(0,1fr)] max-md:h-auto max-md:grid-cols-[minmax(0,1fr)]">
       <Sidebar onSearch={() => setPalette(true)} />
       <div className="flex h-full flex-col overflow-hidden max-md:h-auto max-md:overflow-visible">
-        <Topbar />
         {split ? (
           <Split main={main} />
         ) : (

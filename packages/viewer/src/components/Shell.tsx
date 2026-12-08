@@ -1,6 +1,7 @@
-import { CircleAlert, CircleCheck, ExternalLink, FileText, Moon, Search, Sun, TriangleAlert } from "lucide-react"
+import { CircleAlert, CircleCheck, FileText, Moon, Search, Sun, TriangleAlert } from "lucide-react"
 import { useEffect, useState } from "react"
 import { cn } from "@/lib/utils"
+import { useMinWidth } from "../lib/breakpoints"
 import { VIEWS } from "../lib/model"
 import { useIssues, useSpecData, useUI } from "../lib/store"
 import { Badge } from "@/components/ui/badge"
@@ -89,15 +90,11 @@ export function Sidebar({ onSearch }: { onSearch: () => void }) {
           )
         })}
       </nav>
-      <div className="ml-auto flex flex-none items-center gap-1 md:hidden">
-        <ValidationButton />
-        <ThemeButton />
-      </div>
+      <Controls />
     </aside>
   )
 }
 
-const ticketClass = "-ml-1.5 inline-flex items-center gap-1.25 rounded-sm px-1.5 py-0.5 font-mono text-sm text-muted-foreground no-underline"
 const TONE_ICON = { ok: "text-new", warn: "text-mod", error: "text-err" }
 
 /** テーマ。保存するのは切り替えたときだけで、未設定なら OS の設定に従う */
@@ -132,16 +129,16 @@ function isMac() {
   return /mac|iphone|ipad/i.test(nav.userAgentData?.platform || nav.userAgent)
 }
 
-function ThemeButton() {
+function ThemeButton({ side }: { side: "top" | "bottom" }) {
   const [theme, toggle] = useTheme()
   return (
-    <IconButton label={theme === "dark" ? "ライトにする" : "ダークにする"} onClick={toggle}>
+    <IconButton label={theme === "dark" ? "ライトにする" : "ダークにする"} onClick={toggle} side={side}>
       {theme === "dark" ? <Sun size={15} aria-hidden="true" /> : <Moon size={15} aria-hidden="true" />}
     </IconButton>
   )
 }
 
-function ValidationButton() {
+function ValidationButton({ side }: { side: "top" | "bottom" }) {
   const { validation } = useSpecData()
   const { go } = useUI()
   const issues = useIssues()
@@ -155,7 +152,7 @@ function ValidationButton() {
         <StatusIcon size={14} aria-hidden="true" className={TONE_ICON[tone]} />
         {errs || warns ? <span className="tabular-nums">{errs || warns}</span> : null}
       </PopoverTrigger>
-      <PopoverContent className="w-95 max-w-[calc(100vw-24px)]" align="end">
+      <PopoverContent className="w-95 max-w-[calc(100vw-24px)]" side={side} align={side === "top" ? "start" : "end"}>
         <PopoverHeader>
           <PopoverTitle>検証結果</PopoverTitle>
         </PopoverHeader>
@@ -181,40 +178,23 @@ function ValidationButton() {
   )
 }
 
-export function Topbar() {
-  const { model, live, source } = useSpecData()
-  const f = model.spec.feature
+/** 検証・テーマ・接続状態。広い画面ではサイドバーの下端、狭い画面では上のバーの右端に置く */
+function Controls() {
+  const { live, source } = useSpecData()
+  const wide = useMinWidth("md")
+  const side = wide ? "top" : "bottom"
   return (
-    <header className="flex h-12 flex-none items-center gap-3 border-b border-line pr-3.5 pl-10 text-sm max-md:hidden">
-      <div className="flex items-center gap-2 overflow-hidden font-medium">
-        {f.ticket && (
-          <>
-            {f.ticket.url ? (
-              <a className={cn(ticketClass, "hover:bg-hover hover:text-ink")} href={f.ticket.url} target="_blank" rel="noreferrer">
-                {f.ticket.id}
-                <ExternalLink size={12} aria-hidden="true" />
-              </a>
-            ) : (
-              <span className={ticketClass}>{f.ticket.id}</span>
-            )}
-            <span className="text-line-2">/</span>
-          </>
-        )}
-        <span className="min-w-0 truncate">{f.title}</span>
-      </div>
-      <div className="ml-auto flex items-center gap-1">
-        {source === "api" && (
-          <span
-            className={cn("mx-2.5 size-2 rounded-full", live ? "bg-new shadow-[0_0_0_3px_color-mix(in_srgb,var(--color-new)_22%,transparent)]" : "bg-faint")}
-            title={live ? "保存すると自動で更新されます" : "serve との接続が切れています"}
-            role="status"
-            aria-label={live ? "接続中" : "切断"}
-          />
-        )}
-        <ValidationButton />
-        <ThemeButton />
-      </div>
-    </header>
+    <div className="flex flex-none items-center gap-1 pt-3 max-md:ml-auto max-md:pt-0 md:mt-auto md:px-1">
+      <ValidationButton side={side} />
+      <ThemeButton side={side} />
+      {source === "api" && (
+        <span
+          className={cn("mx-2.5 size-2 rounded-full md:ml-auto", live ? "bg-new shadow-[0_0_0_3px_color-mix(in_srgb,var(--color-new)_22%,transparent)]" : "bg-faint")}
+          title={live ? "保存すると自動で更新されます" : "serve との接続が切れています"}
+          role="status"
+          aria-label={live ? "接続中" : "切断"}
+        />
+      )}
+    </div>
   )
 }
-
