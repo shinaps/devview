@@ -81,7 +81,8 @@ export function SpecProvider({ initial, children }: { initial: Loaded; children:
   const value = useMemo<DataStore>(() => ({ ...data, live, reload: reloadCurrent, openSpec, changed }), [data, live, reloadCurrent, openSpec, changed])
   return (
     <DataCtx.Provider value={value}>
-      <UIProvider>{children}</UIProvider>
+      {/* 選択・履歴・構成図の寄せ先はスペックごとのもの。スペックを切り替えたら作り直し、前のスペックの要素IDを引きずらない */}
+      <UIProvider key={data.currentId}>{children}</UIProvider>
     </DataCtx.Provider>
   )
 }

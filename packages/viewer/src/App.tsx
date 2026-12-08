@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react"
+import { Component, useEffect, useRef, useState, type ReactNode } from "react"
 import { useDefaultLayout, usePanelRef } from "react-resizable-panels"
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable"
 import { TooltipProvider } from "@/components/ui/tooltip"
@@ -132,12 +132,35 @@ function Split({ main, open }: { main: ReactNode; open: boolean }) {
   )
 }
 
+/** 描画の失敗で画面が真っ白(ダークでは真っ暗)にならないよう、何が起きたかと戻り方を出す */
+class Crash extends Component<{ children: ReactNode }, { error: Error | null }> {
+  state = { error: null as Error | null }
+  static getDerivedStateFromError(error: Error) {
+    return { error }
+  }
+  render() {
+    const { error } = this.state
+    if (!error) return this.props.children
+    return (
+      <div role="alert" className="grid h-full place-content-center justify-items-start gap-3 p-8 text-sm">
+        <p className="text-base font-semibold">表示できませんでした</p>
+        <code className="max-w-[60ch] text-xs break-all text-muted-foreground">{error.message}</code>
+        <button type="button" className="cursor-pointer text-primary underline underline-offset-4" onClick={() => this.setState({ error: null })}>
+          もう一度表示する
+        </button>
+      </div>
+    )
+  }
+}
+
 export function App({ initial }: { initial: Loaded }) {
   return (
-    <SpecProvider initial={initial}>
-      <TooltipProvider>
-        <Shell />
-      </TooltipProvider>
-    </SpecProvider>
+    <Crash>
+      <SpecProvider initial={initial}>
+        <TooltipProvider>
+          <Shell />
+        </TooltipProvider>
+      </SpecProvider>
+    </Crash>
   )
 }
