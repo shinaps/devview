@@ -98,6 +98,17 @@ function straighten(input: Pt[]): Pt[] {
   const near = (u: number, v: number) => u !== v && Math.abs(u - v) < 1.5
   for (let i = 0; i < last - 1; i++) for (const k of ["x", "y"] as const) if (near(pts[i][k], pts[i + 1][k])) pts[i + 1][k] = pts[i][k]
   for (let i = last; i > 1; i--) for (const k of ["x", "y"] as const) if (near(pts[i][k], pts[i - 1][k])) pts[i - 1][k] = pts[i][k]
+  // 前後の合わせ方が食い違うと(3点の線で中の点が前に揃い、また後ろに戻る)斜めの区間が残り、
+  // 縦横どちらでもない区間にはラベルを置けなくなる。残った区間は前から揃える。
+  // 横のずれは終点を部品の辺に沿って縦に動かして消せる。縦のずれは中の点だけを動かす。
+  for (let i = 0; i < last; i++) {
+    const [a, b] = [pts[i], pts[i + 1]]
+    if (near(a.y, b.y)) b.y = a.y
+    else if (near(a.x, b.x)) {
+      if (i + 1 < last) b.x = a.x
+      else if (i > 0) a.x = b.x
+    }
+  }
   return simplify(pts)
 }
 
@@ -200,6 +211,14 @@ function placeLabels(paths: Pt[][], labels: (string | undefined)[], obstacles: B
         }
       }
     }
+    // 隣り合う部品の間の短い線は、どの区間も短すぎて候補が出ない。ラベルを落とさないよう、
+    // 一番長い区間の中央の上下に置く候補を足す(部品やほかのラベルとの重なりは penalty で避ける)
+    if (!onLine.length && !beside.length && own.length) {
+      const s = own.reduce((m, x) => (Math.hypot(x.b.x - x.a.x, x.b.y - x.a.y) > Math.hypot(m.b.x - m.a.x, m.b.y - m.a.y) ? x : m))
+      const cx = (s.a.x + s.b.x) / 2
+      const cy = (s.a.y + s.b.y) / 2
+      for (const y of [cy - h - 3, cy + 3]) beside.push({ x: cx - w / 2, y, w, h })
+    }
     let best: Box | undefined
     let bestScore = Infinity
     for (const [k, c] of [...onLine, ...beside].entries()) {
@@ -220,6 +239,18 @@ function placeLabels(paths: Pt[][], labels: (string | undefined)[], obstacles: B
 
 /* ---------- レイアウト ---------- */
 
+/** 間隔の設定。ELK はこれを子のグラフ(ゾーンの中)に引き継がないので、ゾーンにも同じものを渡す。
+ *  渡さないとゾーンの中だけ層の間が既定の 20px に縮み、隣り合う部品の間の線にラベルが入らない */
+const SPACING = {
+  "elk.layered.spacing.nodeNodeBetweenLayers": "48",
+  // 線と部品の間を広めに取り、行き先の手前の横区間にラベルを置けるようにする
+  "elk.layered.spacing.edgeNodeBetweenLayers": "64",
+  "elk.layered.spacing.edgeEdgeBetweenLayers": "14",
+  "elk.spacing.edgeEdge": "14",
+  "elk.spacing.portPort": "18",
+  "elk.spacing.nodeNode": "24",
+}
+
 async function layout(spec: Spec) {
   // ラベルの幅を実際のフォントで測るため、フォントの読み込みを待つ
   await document.fonts?.ready
@@ -234,13 +265,7 @@ async function layout(spec: Spec) {
       "elk.edgeRouting": "ORTHOGONAL",
       "elk.json.edgeCoords": "ROOT",
       "elk.json.shapeCoords": "PARENT",
-      "elk.layered.spacing.nodeNodeBetweenLayers": "48",
-      // 線と部品の間を広めに取り、行き先の手前の横区間にラベルを置けるようにする
-      "elk.layered.spacing.edgeNodeBetweenLayers": "64",
-      "elk.layered.spacing.edgeEdgeBetweenLayers": "14",
-      "elk.spacing.edgeEdge": "14",
-      "elk.spacing.portPort": "18",
-      "elk.spacing.nodeNode": "24",
+      ...SPACING,
       "elk.layered.nodePlacement.strategy": "NETWORK_SIMPLEX",
       // 線は1本ずつ別の経路にする。幹にまとめると、どの線がどこへ行くか追えず、ラベルも幹の脇に積み重なる。
       // まとめないときにできる細かい段差は straighten() で消す
@@ -254,7 +279,7 @@ async function layout(spec: Spec) {
         .filter((z) => spec.components.some((c) => c.zone === z.id))
         .map((z) => ({
           id: `zone:${z.id}`,
-          layoutOptions: { "elk.padding": "[top=40,left=14,bottom=14,right=14]" },
+          layoutOptions: { ...SPACING, "elk.padding": "[top=40,left=14,bottom=14,right=14]" },
           children: spec.components.filter((c) => c.zone === z.id).map((c) => leaf(c.id)),
         })),
       ...spec.components.filter((c) => !inZone.has(c.id)).map((c) => leaf(c.id)),
