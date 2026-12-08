@@ -23,7 +23,7 @@ import {
   Workflow,
   type LucideIcon,
 } from "lucide-react"
-import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react"
+import { useEffect, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card as UICard, CardFooter, CardHeader, CardTitle as UICardTitle } from "@/components/ui/card"
@@ -61,9 +61,13 @@ export const VIEW_META: Record<View, { label: string; icon: LucideIcon; key: str
 
 /* ---------- ページの骨組み ---------- */
 
+/**
+ * ページ。図・表・カードは使える幅いっぱいに広げる(とても広い画面でも間延びしないよう上限だけ置く)。
+ * 文章が中心の節は Prose に入れて、読みやすい幅に収める。
+ */
 export function Page({ title, sub, children }: { title: string; sub?: string; children: ReactNode }) {
   return (
-    <div className="max-w-[1160px] animate-page-in px-10 pt-9 pb-24 motion-reduce:animate-none max-md:px-4 max-md:pt-5 max-md:pb-12">
+    <div className="max-w-[1760px] animate-page-in px-10 pt-9 pb-24 motion-reduce:animate-none max-md:px-4 max-md:pt-5 max-md:pb-12">
       <header className="mb-6">
         <h1 className="text-xl font-semibold tracking-[-0.02em]">{title}</h1>
         {sub && <p className="mt-1.5 max-w-[70ch] text-base text-muted-foreground">{sub}</p>}
@@ -83,6 +87,11 @@ export function SectionHead({ icon: Icon, title, count, actions }: { icon?: Luci
       {actions && <span className="ml-auto inline-flex items-center gap-2 font-normal">{actions}</span>}
     </div>
   )
+}
+
+/** 文章や短いリストを読みやすい幅に収める。図や表は入れない */
+export function Prose({ className, children }: { className?: string; children: ReactNode }) {
+  return <div className={cn("max-w-[920px]", className)}>{children}</div>
 }
 
 /** 見出し付きの節。ページや列の最初に来るときは上の余白を取らない */
@@ -165,31 +174,38 @@ export function CardFoot({ children }: { children: ReactNode }) {
   return <CardFooter>{children}</CardFooter>
 }
 
-/** フィールド表の列。幅を固定して、カードをまたいでも列が揃うようにする */
-const COL_WIDTH = { name: "30%", label: "24%", type: "17%", src: "30%", key: "96px", status: "72px", desc: undefined } as const
-export type FieldCol = keyof typeof COL_WIDTH
+/**
+ * フィールド表の列の幅。短い値(名前・型・キーなど)は余白があるかぎり折り返さず、
+ * 長い型だけが上限を超えたところで折り返す。説明は残りの幅を使う。
+ */
+const COL_TRACK = {
+  name: "fit-content(16rem)",
+  label: "fit-content(14rem)",
+  type: "fit-content(28rem)",
+  key: "max-content",
+  status: "max-content",
+  desc: "minmax(12rem,1fr)",
+} as const
+export type FieldCol = keyof typeof COL_TRACK
 
 /**
  * フィールド表。罫線と、変更のある行の左端の色を持つ。
+ * 列の幅を中身に合わせるため、広い画面では表をグリッドで並べる(table の自動レイアウトは、説明が長いと短い列まで折り返す)。
  * 狭い画面では1行目に名前と型、2行目に説明の形に積む。
  */
 export function FieldTable({ cols, children }: { cols: FieldCol[]; children: ReactNode }) {
   return (
     <Table
+      style={{ "--cols": cols.map((c) => COL_TRACK[c]).join(" ") } as CSSProperties}
       className={cn(
-        "table-fixed",
         "[&_tr[data-change=new]_td:first-child]:shadow-[inset_2px_0_var(--color-new)] [&_tr[data-change=modified]_td:first-child]:shadow-[inset_2px_0_var(--color-mod)]",
+        "md:block md:[&_tbody]:grid md:[&_tbody]:grid-cols-(--cols) md:[&_tr]:contents",
         "max-md:block max-md:[&_tbody]:block",
         "max-md:[&_tr]:flex max-md:[&_tr]:flex-wrap max-md:[&_tr]:items-baseline max-md:[&_tr]:gap-x-3 max-md:[&_tr]:gap-y-1 max-md:[&_tr]:border-b max-md:[&_tr]:border-line max-md:[&_tr]:px-4.5 max-md:[&_tr]:py-2.5 max-md:[&_tr:last-child]:border-b-0",
         "max-md:[&_td]:border-0 max-md:[&_td]:p-0 max-md:[&_td:empty]:hidden max-md:[&_td:last-child]:basis-full",
         "max-md:[&_tr[data-change]_td:first-child]:shadow-none max-md:[&_tr[data-change=new]]:shadow-[inset_2px_0_var(--color-new)] max-md:[&_tr[data-change=modified]]:shadow-[inset_2px_0_var(--color-mod)]",
       )}
     >
-      <colgroup>
-        {cols.map((c, i) => (
-          <col key={`${c}-${i}`} style={{ width: COL_WIDTH[c] }} />
-        ))}
-      </colgroup>
       <TableBody>{children}</TableBody>
     </Table>
   )
