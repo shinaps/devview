@@ -12,7 +12,9 @@ import { chromium } from "playwright-core"
 const root = resolve(fileURLToPath(import.meta.url), "../..")
 const dir = mkdtempSync(join(tmpdir(), "specview-smoke-"))
 const html = join(dir, "smoke.html")
-const examples = readdirSync(join(root, "examples")).filter((f) => f.endsWith(".json")).map((f) => join(root, "examples", f))
+// examples に加えて、構成図の崩れやすい形(横に長い・線が密)のスペックも通す
+const jsons = (d) => readdirSync(join(root, d)).filter((f) => f.endsWith(".json")).map((f) => join(root, d, f))
+const examples = [...jsons("examples"), ...jsons("scripts/fixtures")]
 execFileSync("node", [join(root, "packages/cli/bin/specview.js"), "publish", ...examples, "-o", html], { stdio: "inherit" })
 
 // 埋め込みの枠。claude.ai のアーティファクトがどちらで開くかは決まっていないので両方試す
@@ -76,6 +78,24 @@ for (const [name, sandbox] of Object.entries(frames)) {
         const link = app.locator(`nav a[href="#${v}"]`)
         if (!(await link.count())) continue
         await step(`spec ${s} view ${v}`, () => link.click())
+        // 構成図: 線のラベルが部品の下に隠れたり、ラベルどうしが重なったりしない
+        if (v === "overview")
+          await step(`spec ${s} labels`, async () => {
+            await app.locator("main .react-flow__node-comp").first().waitFor({ timeout: 5000 })
+            await page.waitForTimeout(300)
+            const bad = await app.locator("main").evaluate((m) => {
+              const ov = (a, b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1
+              const labels = [...m.querySelectorAll(".react-flow__edgelabel-renderer > div")].map((e) => ({ t: e.textContent, r: e.getBoundingClientRect() }))
+              const nodes = [...m.querySelectorAll(".react-flow__node-comp")].map((e) => e.getBoundingClientRect())
+              const out = []
+              labels.forEach((l, i) => {
+                if (nodes.some((n) => ov(n, l.r))) out.push(`「${l.t}」が部品に重なる`)
+                labels.slice(i + 1).forEach((o) => ov(o.r, l.r) && out.push(`「${l.t}」と「${o.t}」が重なる`))
+              })
+              return out
+            })
+            if (bad.length) throw new Error(bad.join(", "))
+          })
         // 要素(行・カード・図の部品)を順に選ぶ。インスペクタの中身の描画も通す
         const refs = app.locator("main [data-ref], main .react-flow__node-comp")
         const n = Math.min(await refs.count(), 25)

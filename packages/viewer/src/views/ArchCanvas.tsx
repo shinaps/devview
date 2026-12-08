@@ -1,5 +1,5 @@
 import type { ReviewStatusKind, Spec } from "@specview/schema"
-import { Background, BaseEdge, EdgeLabelRenderer, Handle, MarkerType, Position, ReactFlow, ReactFlowProvider, useReactFlow, type Edge, type EdgeProps, type Node, type NodeProps } from "@xyflow/react"
+import { Background, BaseEdge, EdgeLabelRenderer, Handle, MarkerType, MiniMap, Position, ReactFlow, ReactFlowProvider, useReactFlow, type Edge, type EdgeProps, type Node, type NodeProps } from "@xyflow/react"
 import "@xyflow/react/dist/style.css"
 import ELK, { type ElkExtendedEdge, type ElkNode } from "elkjs/lib/elk.bundled.js"
 import { Maximize, Minus, Plus } from "lucide-react"
@@ -150,13 +150,15 @@ function uniqueParts(s: Seg, others: Seg[]): Seg[] {
 /**
  * ラベルの置き場所を決める。ELK に場所を取らせると層の間が広がるので、配置後に置く。
  * 置くのはその線だけが通る区間(幹は避ける)。行き先に近い区間から、線の上 → 線の脇の順に試し、
- * 部品・他のラベル・他の線と重ならない最初の位置を使う。
+ * 部品・他のラベル・他の線と重ならない最初の位置を使う。部品かほかのラベルに重なる位置しかない線は failed で返し、
+ * layoutDir がその線だけ ELK に場所を取らせて配置し直す。
  */
-function placeLabels(paths: Pt[][], labels: (string | undefined)[], obstacles: Box[]): (Box | undefined)[] {
+function placeLabels(paths: Pt[][], labels: (string | undefined)[], obstacles: Box[]): { boxes: (Box | undefined)[]; failed: number[] } {
   const all = paths.map((p, i) => segs(p, i))
   const flat = all.flat()
   const placed: Box[] = []
   const result: (Box | undefined)[] = paths.map(() => undefined)
+  const failed: number[] = []
   // 置ける場所が少ない(短い)線から先に決める
   const order = paths.map((_, i) => i).filter((i) => labels[i] && paths[i].length >= 2)
   order.sort((p, q) => labelWidth(labels[q]!) - labelWidth(labels[p]!))
@@ -233,8 +235,10 @@ function placeLabels(paths: Pt[][], labels: (string | undefined)[], obstacles: B
       placed.push(best)
       result[i] = best
     }
+    // 部品かほかのラベルに重なる位置しかなかった(線をまたぐだけなら読めるので失敗にしない)
+    if (!best || bestScore >= 100 * 1000) failed.push(i)
   }
-  return result
+  return { boxes: result, failed }
 }
 
 /* ---------- レイアウト ---------- */
@@ -251,75 +255,110 @@ const SPACING = {
   "elk.spacing.nodeNode": "24",
 }
 
-async function layout(spec: Spec) {
-  // ラベルの幅を実際のフォントで測るため、フォントの読み込みを待つ
-  await document.fonts?.ready
+type Dir = "RIGHT" | "DOWN"
+type Laid = { out: ElkNode; paths: Pt[][]; labelBoxes: (Box | undefined)[] }
+
+/** 縦に流す配置では x と y を入れ替えて、横に流す配置と同じ処理(段差の除去)を使う */
+const swap = (p: Pt): Pt => ({ x: p.y, y: p.x })
+
+/**
+ * 1つの向きで配置する。ラベルはまず配置後に空いた場所へ置き(層の間を広げないため)、
+ * 部品やほかのラベルに重なる位置しかなかった線だけ、ELK にラベルの場所を取らせて配置し直す。
+ * これでラベルが部品の下に隠れたり、ラベルどうしが重なったりしない。
+ */
+async function layoutDir(spec: Spec, dir: Dir): Promise<Laid> {
   // 参照エラーのあるスペック(serve で編集中など)でも図を描けるよう、ない zone に属する部品はトップレベルに置き、
   // ない部品につながる線は配置に渡さない(ELK は存在しない端点で失敗する)
   const zoneIds = new Set(spec.zones.map((z) => z.id))
   const compIds = new Set(spec.components.map((c) => c.id))
   const inZone = new Set(spec.components.filter((c) => c.zone && zoneIds.has(c.zone)).map((c) => c.id))
   const leaf = (id: string): ElkNode => ({ id, width: NW, height: NH })
-  const graph: ElkNode = {
-    id: "root",
-    layoutOptions: {
-      "elk.algorithm": "layered",
-      "elk.direction": "RIGHT",
-      "elk.hierarchyHandling": "INCLUDE_CHILDREN",
-      "elk.edgeRouting": "ORTHOGONAL",
-      "elk.json.edgeCoords": "ROOT",
-      "elk.json.shapeCoords": "PARENT",
-      ...SPACING,
-      "elk.layered.nodePlacement.strategy": "NETWORK_SIMPLEX",
-      // 線は1本ずつ別の経路にする。幹にまとめると、どの線がどこへ行くか追えず、ラベルも幹の脇に積み重なる。
-      // まとめないときにできる細かい段差は straighten() で消す
-      "elk.layered.mergeEdges": "false",
-      // 交差を減らす探索を増やす。部品は多くても数十なので、計算時間は問題にならない
-      "elk.layered.thoroughness": "100",
-      "elk.padding": "[top=24,left=24,bottom=24,right=24]",
-    },
-    children: [
-      ...spec.zones
-        .filter((z) => spec.components.some((c) => c.zone === z.id))
-        .map((z) => ({
-          id: `zone:${z.id}`,
-          layoutOptions: { ...SPACING, "elk.padding": "[top=40,left=14,bottom=14,right=14]" },
-          children: spec.components.filter((c) => c.zone === z.id).map((c) => leaf(c.id)),
-        })),
-      ...spec.components.filter((c) => !inZone.has(c.id)).map((c) => leaf(c.id)),
-    ],
-    edges: spec.connections.flatMap((k, i) => (compIds.has(k.from) && compIds.has(k.to) ? [{ id: `e${i}`, sources: [k.from], targets: [k.to] }] : [])),
-  }
-  const out = await elk.layout(graph)
-  const raw: ElkExtendedEdge[] = []
-  const walk = (n: ElkNode) => {
-    raw.push(...((n.edges ?? []) as ElkExtendedEdge[]))
-    n.children?.forEach(walk)
-  }
-  walk(out)
+  const labels = spec.connections.map((k) => k.label || undefined)
+  const reserved = new Set<number>()
+  let result: Laid | undefined
+  // ELK に場所を取らせた線が増えると配置が変わり、別の線が置けなくなることがある。数回で収まる
+  for (let pass = 0; pass < 4; pass++) {
+    const graph: ElkNode = {
+      id: "root",
+      layoutOptions: {
+        "elk.algorithm": "layered",
+        "elk.direction": dir,
+        "elk.hierarchyHandling": "INCLUDE_CHILDREN",
+        "elk.edgeRouting": "ORTHOGONAL",
+        "elk.json.edgeCoords": "ROOT",
+        "elk.json.shapeCoords": "PARENT",
+        "elk.edgeLabels.placement": "CENTER",
+        ...SPACING,
+        "elk.layered.nodePlacement.strategy": "NETWORK_SIMPLEX",
+        // 線は1本ずつ別の経路にする。幹にまとめると、どの線がどこへ行くか追えず、ラベルも幹の脇に積み重なる。
+        // まとめないときにできる細かい段差は straighten() で消す
+        "elk.layered.mergeEdges": "false",
+        // 交差を減らす探索を増やす。部品は多くても数十なので、計算時間は問題にならない
+        "elk.layered.thoroughness": "100",
+        "elk.padding": "[top=24,left=24,bottom=24,right=24]",
+      },
+      children: [
+        ...spec.zones
+          .filter((z) => spec.components.some((c) => c.zone === z.id))
+          .map((z) => ({
+            id: `zone:${z.id}`,
+            layoutOptions: { ...SPACING, "elk.padding": "[top=40,left=14,bottom=14,right=14]" },
+            children: spec.components.filter((c) => c.zone === z.id).map((c) => leaf(c.id)),
+          })),
+        ...spec.components.filter((c) => !inZone.has(c.id)).map((c) => leaf(c.id)),
+      ],
+      edges: spec.connections.flatMap((k, i) =>
+        compIds.has(k.from) && compIds.has(k.to)
+          ? [{ id: `e${i}`, sources: [k.from], targets: [k.to], labels: reserved.has(i) ? [{ id: `l${i}`, text: labels[i], width: labelWidth(labels[i]!), height: LABEL_H }] : [] }]
+          : [],
+      ),
+    }
+    const out = await elk.layout(graph)
+    const raw: ElkExtendedEdge[] = []
+    const walk = (n: ElkNode) => {
+      raw.push(...((n.edges ?? []) as ElkExtendedEdge[]))
+      n.children?.forEach(walk)
+    }
+    walk(out)
 
-  // 部品の絶対座標(ラベルの障害物とノードの配置に使う)
-  const boxes: Box[] = []
-  const zoneTitles: Box[] = []
-  for (const n of out.children ?? []) {
-    if (n.id.startsWith("zone:")) {
-      zoneTitles.push({ x: n.x! + 10, y: n.y! + 6, w: 160, h: 26 })
-      for (const ch of n.children ?? []) boxes.push({ x: n.x! + ch.x!, y: n.y! + ch.y!, w: NW, h: NH })
-    } else boxes.push({ x: n.x!, y: n.y!, w: NW, h: NH })
-  }
+    // 部品の絶対座標(ラベルの障害物とノードの配置に使う)
+    const boxes: Box[] = []
+    const zoneTitles: Box[] = []
+    for (const n of out.children ?? []) {
+      if (n.id.startsWith("zone:")) {
+        zoneTitles.push({ x: n.x! + 10, y: n.y! + 6, w: 160, h: 26 })
+        for (const ch of n.children ?? []) boxes.push({ x: n.x! + ch.x!, y: n.y! + ch.y!, w: NW, h: NH })
+      } else boxes.push({ x: n.x!, y: n.y!, w: NW, h: NH })
+    }
 
-  const byIndex = new Map(raw.map((e) => [Number(e.id.slice(1)), e]))
-  const paths = spec.connections.map((_, i) => {
-    const sec = byIndex.get(i)?.sections?.[0]
-    return sec ? straighten([sec.startPoint, ...(sec.bendPoints ?? []), sec.endPoint]) : []
-  })
-  const labelBoxes = placeLabels(
-    paths,
-    spec.connections.map((k) => k.label || undefined),
-    [...boxes, ...zoneTitles],
-  )
+    const byIndex = new Map(raw.map((e) => [Number(e.id.slice(1)), e]))
+    const paths = spec.connections.map((_, i) => {
+      const sec = byIndex.get(i)?.sections?.[0]
+      if (!sec) return []
+      const pts = [sec.startPoint, ...(sec.bendPoints ?? []), sec.endPoint]
+      return dir === "RIGHT" ? straighten(pts) : straighten(pts.map(swap)).map(swap)
+    })
+    // ELK が場所を取ったラベルはその位置に置き、残りのラベルの障害物にする
+    const elkBoxes = spec.connections.map((_, i) => {
+      const l = reserved.has(i) ? byIndex.get(i)?.labels?.[0] : undefined
+      return l ? { x: l.x!, y: l.y!, w: l.width!, h: l.height! } : undefined
+    })
+    const rest = labels.map((l, i) => (reserved.has(i) ? undefined : l))
+    const placed = placeLabels(paths, rest, [...boxes, ...zoneTitles, ...elkBoxes.filter((b) => !!b)])
+    result = { out, paths, labelBoxes: elkBoxes.map((b, i) => b ?? placed.boxes[i]) }
+    if (!placed.failed.length) break
+    placed.failed.forEach((i) => reserved.add(i))
+  }
+  return result!
+}
+
+async function layout(spec: Spec) {
+  // ラベルの幅を実際のフォントで測るため、フォントの読み込みを待つ
+  await document.fonts?.ready
+  // 横に流す配置と縦に流す配置の両方を作っておき、枠の幅に合わせて大きく見えるほうを使う
+  const [RIGHT, DOWN] = await Promise.all([layoutDir(spec, "RIGHT"), layoutDir(spec, "DOWN")])
   // 配置を計算したスペックも返す。live reload で新しいスペックが来ても、配置が追いつくまでは古い配置と古いスペックの組で描く
-  return { spec, out, paths, labelBoxes }
+  return { spec, RIGHT, DOWN }
 }
 
 /* ---------- ノードと線 ---------- */
@@ -439,15 +478,44 @@ const FIT_PAD = 32
 /** 画面の幅に合わせた全体表示の設定(狭い画面では小さくしてでも全体を入れる) */
 const fitOptions = (width: number) => ({ padding: `${width < 640 ? 16 : FIT_PAD}px` as const, minZoom: width < 640 ? 0.25 : 0.45, maxZoom: 1.05 })
 
+/**
+ * 枠の高さの上限。図の全体が1画面に収まる高さ(画面の高さから上の見出しなどの分を引く)。
+ * これより高くすると大きく描けても全体を見渡せなくなる
+ */
+const maxFrame = () => Math.min(1100, Math.max(480, window.innerHeight - 200))
+
+/** 枠の幅で図の全体を入れたときの倍率(高さは上限まで伸ばせるとする) */
+function fitZoom(graph: { width?: number; height?: number }, width: number) {
+  const pad = width < 640 ? 16 : FIT_PAD
+  return Math.min(fitOptions(width).maxZoom, (width - 2 * pad) / (graph.width ?? 1), (maxFrame() - 2 * pad - 24) / (graph.height ?? 1))
+}
+
+/**
+ * 横に流すか縦に流すか。ふだんは横(左から右へ読む)にし、横では読めないほど小さくなるが
+ * 縦なら全体を読める大きさで入るときだけ縦にする。どちらでも入りきらないなら横のまま、横へ見て回る
+ * (縦にすると縦横の両方にはみ出しやすく、かえって追いにくい)
+ */
+function pickDir(l: Record<Dir, Laid>, width: number): Dir {
+  return width >= 640 && fitZoom(l.RIGHT.out, width) < READABLE && fitZoom(l.DOWN.out, width) >= READABLE ? "DOWN" : "RIGHT"
+}
+
+/**
+ * 部品の文字が読める最小の倍率。全体を入れるとこれより小さくなる図は、全体を入れずにこの倍率で描き、
+ * ドラッグとミニマップで見て回れるようにする(小さすぎて読めない全体図より、読める一部のほうが役に立つ)。
+ * 狭い画面では全体を入れるほうを優先する
+ */
+const READABLE = 0.8
+const viewZoom = (graph: { width?: number; height?: number }, width: number) =>
+  width < 640 ? Math.max(fitOptions(width).minZoom, fitZoom(graph, width)) : Math.max(READABLE, fitZoom(graph, width))
+/** 全体を入れると読めないほど小さくなるか */
+const overflows = (graph: { width?: number; height?: number }, width: number) => width >= 640 && fitZoom(graph, width) < READABLE
+
 /** 図の縦横比に合わせた枠の高さ(全体を入れたときに上下が大きく空かないように) */
 function frameHeight(graph: { width?: number; height?: number }, width: number) {
-  const { minZoom, maxZoom } = fitOptions(width)
   const pad = width < 640 ? 16 : FIT_PAD
-  const gw = graph.width ?? 1
-  const gh = graph.height ?? 1
-  const zoom = Math.min(maxZoom, Math.max(minZoom, (width - 2 * pad) / gw))
+  const zoom = viewZoom(graph, width)
   // 右下の操作ボタンと図が重ならないよう、下に少し足す
-  return Math.round(Math.min(680, Math.max(width < 640 ? 220 : 320, gh * zoom + 2 * pad + 24)))
+  return Math.round(Math.min(maxFrame(), Math.max(width < 640 ? 220 : 320, (graph.height ?? 1) * zoom + 2 * pad + 24)))
 }
 
 const ARIA_LABELS = {
@@ -489,7 +557,10 @@ function Canvas() {
   const { model, changed } = useSpecData()
   const { selected, select, focus } = useUI()
   const spec = model.spec
-  const [laid, setLaid] = useState<Awaited<ReturnType<typeof layout>> | null>(null)
+  const [all, setAll] = useState<Awaited<ReturnType<typeof layout>> | null>(null)
+  const [dir, setDir] = useState<Dir>("RIGHT")
+  const laid = all?.[dir]
+  const [overflow, setOverflow] = useState(false)
   const [fitted, setFitted] = useState(false)
   const [height, setHeight] = useState(480)
   // ホバー中の部品か線。選択と同じ強調を、インスペクタを開かずに見せる
@@ -500,7 +571,7 @@ function Canvas() {
   useEffect(() => {
     let alive = true
     layout(spec).then(
-      (l) => alive && setLaid(l),
+      (l) => alive && setAll(l),
       (e) => console.warn("構成図の配置に失敗しました", e),
     )
     return () => {
@@ -508,22 +579,39 @@ function Canvas() {
     }
   }, [spec])
 
+  /** 図を枠に入れる。読めないほど小さくなるなら、読める倍率で流れの始まり(左か上)から見せる。whole なら必ず全体を入れる */
   const fit = useCallback(
-    (duration = 0) => {
+    (duration = 0, whole = false) => {
       const w = wrap.current?.clientWidth ?? 1000
+      const g = laid?.out
+      if (!whole && g && overflows(g, w)) {
+        const z = READABLE
+        const h = frameHeight(g, w)
+        const gw = (g.width ?? 0) * z
+        const gh = (g.height ?? 0) * z
+        // はみ出さない向きは中央に、はみ出す向きは始まりの端に寄せる
+        const x = gw + 2 * FIT_PAD <= w ? (w - gw) / 2 : FIT_PAD
+        const y = gh + 2 * FIT_PAD + 24 <= h ? (h - 24 - gh) / 2 : FIT_PAD
+        void rf.setViewport({ x, y, zoom: z }, { duration }).then(() => setFitted(true))
+        return
+      }
       void rf.fitView({ ...fitOptions(w), duration }).then(() => setFitted(true))
     },
-    [rf],
+    [rf, laid],
   )
 
   // 配置が決まったとき、と枠の幅が変わったとき(インスペクタの開閉など)に全体を入れ直す
   useEffect(() => {
-    if (!laid || !wrap.current) return
+    if (!all || !wrap.current) return
     let frame = 0
     const schedule = () => {
       cancelAnimationFrame(frame)
+      const w = wrap.current?.clientWidth ?? 1000
+      const d = pickDir(all, w)
+      setDir(d)
+      setOverflow(overflows(all[d].out, w))
       // 高さを変えてから(次のフレームで)全体を入れる
-      setHeight(frameHeight(laid.out, wrap.current?.clientWidth ?? 1000))
+      setHeight(frameHeight(all[d].out, w))
       frame = requestAnimationFrame(() => requestAnimationFrame(() => fit()))
     }
     let lastW = wrap.current.clientWidth
@@ -539,7 +627,7 @@ function Canvas() {
       ro.disconnect()
       cancelAnimationFrame(frame)
     }
-  }, [laid, fit])
+  }, [all, fit])
 
   // 別のビューから部品へ移動してきたら、その部品と接続先が見えるように寄せる
   useEffect(() => {
@@ -551,8 +639,8 @@ function Canvas() {
   }, [laid, focus, model.components, spec.connections, rf])
 
   const { nodes, edges } = useMemo(() => {
-    if (!laid) return { nodes: [], edges: [] }
-    const spec = laid.spec
+    if (!all || !laid) return { nodes: [], edges: [] }
+    const spec = all.spec
     const comps = new Map(spec.components.map((c) => [c.id, c]))
     const zones = new Map(spec.zones.map((z) => [z.id, z]))
     const selComp = selected && model.components.has(selected) ? selected : null
@@ -604,7 +692,7 @@ function Canvas() {
     // 選択に関わる線を最後に描いて上に出す(zIndex を使うとラベルより上に来てしまう)
     edges.sort((a, b) => Number(a.data?.state === "on") - Number(b.data?.state === "on"))
     return { nodes, edges }
-  }, [laid, model, selected, changed, hover])
+  }, [all, laid, model, selected, changed, hover])
 
   return (
     <div ref={wrap} className="relative overflow-hidden rounded-xl border border-line bg-panel shadow-xs" style={{ height }}>
@@ -637,9 +725,25 @@ function Canvas() {
         className={cn("[--xy-background-color:transparent]", !fitted && "invisible")}
       >
         <Background gap={18} size={1} color="var(--color-grid)" />
+        {/* 全体が入りきらないときだけ、どこを見ているかと残りの部分を示す */}
+        {overflow && (
+          <MiniMap
+            pannable
+            zoomable
+            position="bottom-left"
+            ariaLabel="ミニマップ"
+            bgColor="var(--color-raised)"
+            nodeColor={(n) => (n.type === "zone" ? "var(--color-soft)" : "var(--color-line-2)")}
+            maskColor="color-mix(in srgb, var(--color-ink) 5%, transparent)"
+            maskStrokeColor="var(--color-primary)"
+            maskStrokeWidth={2}
+            className="m-3! overflow-hidden rounded-lg border border-line shadow-xs"
+            style={{ width: 168, height: 100 }}
+          />
+        )}
       </ReactFlow>
       <div className="absolute right-0 bottom-0 p-3">
-        <Controls onFit={() => fit(200)} />
+        <Controls onFit={() => fit(200, true)} />
       </div>
     </div>
   )
