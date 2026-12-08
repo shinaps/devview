@@ -12,7 +12,7 @@ import { ScrollArea } from "@/components/ui/scroll-area"
 import { IconButton, VIEW_META } from "./parts"
 
 const sideItemClass =
-  "box-border flex h-7.5 flex-none cursor-pointer items-center gap-2.5 rounded-md px-2 text-sm font-medium text-muted-foreground hover:bg-hover hover:text-ink aria-[current]:bg-active aria-[current]:text-ink"
+  "box-border flex h-8 flex-none cursor-pointer items-center gap-2.5 rounded-md px-2.5 text-sm font-medium text-muted-foreground hover:bg-hover hover:text-ink aria-[current]:bg-active aria-[current]:text-ink"
 
 export function Sidebar({ onSearch }: { onSearch: () => void }) {
   const { model, specs, currentId, openSpec } = useSpecData()
@@ -27,8 +27,8 @@ export function Sidebar({ onSearch }: { onSearch: () => void }) {
   }
   const mac = isMac()
   return (
-    <aside className="flex flex-col overflow-y-auto border-r border-line bg-side px-2 py-2.5 max-md:sticky max-md:top-0 max-md:z-10 max-md:flex-row max-md:items-center max-md:gap-1.5 max-md:overflow-x-auto max-md:border-r-0 max-md:border-b max-md:px-2.5 max-md:py-1.5">
-      <div className="flex items-center gap-2.25 px-2 pt-1 pb-3 font-semibold tracking-[-0.01em] max-md:p-0 max-md:pr-1">
+    <aside className="flex flex-col overflow-y-auto border-r border-line bg-side px-2.5 py-3 max-md:sticky max-md:top-0 max-md:z-10 max-md:flex-row max-md:items-center max-md:gap-1.5 max-md:overflow-x-auto max-md:border-r-0 max-md:border-b max-md:px-2.5 max-md:py-1.5">
+      <div className="flex items-center gap-2.25 px-2.5 pt-1 pb-4 font-semibold tracking-[-0.01em] max-md:p-0 max-md:pr-1">
         <span
           className="grid size-5.5 flex-none place-items-center rounded-md bg-linear-to-b from-[color-mix(in_srgb,var(--color-primary)_88%,white)] to-primary shadow-[inset_0_0_0_1px_rgb(255_255_255/0.12)]"
           aria-hidden="true"
@@ -43,7 +43,7 @@ export function Sidebar({ onSearch }: { onSearch: () => void }) {
       </div>
       <Button
         variant="outline"
-        className="mb-3.5 justify-start gap-2 px-2 text-sm font-normal text-faint hover:text-muted-foreground max-md:mb-0 max-md:w-8 max-md:flex-none max-md:justify-center max-md:p-0"
+        className="mb-4 justify-start gap-2 px-2.5 text-sm font-normal text-faint hover:text-muted-foreground max-md:mb-0 max-md:w-8 max-md:flex-none max-md:justify-center max-md:p-0"
         aria-label="検索"
         onClick={onSearch}
       >
@@ -53,7 +53,7 @@ export function Sidebar({ onSearch }: { onSearch: () => void }) {
       </Button>
 
       {specs.length > 1 && (
-        <div className="mb-3 flex flex-col gap-px max-md:hidden">
+        <div className="mb-4 flex flex-col gap-1 max-md:hidden">
           {specs.map((x) => (
             <button key={x.id} type="button" className={sideItemClass} aria-current={x.id === currentId ? "true" : undefined} onClick={() => openSpec(x.id)}>
               <FileText size={15} strokeWidth={1.75} aria-hidden="true" />
@@ -68,7 +68,7 @@ export function Sidebar({ onSearch }: { onSearch: () => void }) {
         </div>
       )}
 
-      <nav className="flex flex-col gap-px max-md:flex-row" aria-label="ビュー">
+      <nav className="flex flex-col gap-1 max-md:flex-row" aria-label="ビュー">
         {VIEWS.map((v) => {
           const M = VIEW_META[v]
           return (
