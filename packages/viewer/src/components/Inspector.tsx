@@ -1,10 +1,10 @@
 import type { Spec } from "@specview/schema"
-import { ArrowDownToLine, ArrowLeft, ArrowLeftRight, ArrowRight, ArrowUpFromLine, ArrowUpRight, ChevronRight, CircleHelp, Lightbulb, MousePointerClick, X } from "lucide-react"
+import { ArrowDownToLine, ArrowLeft, ArrowLeftRight, ArrowRight, ArrowUpFromLine, ChevronRight, CircleHelp, Lightbulb, MousePointerClick, X } from "lucide-react"
 import { useState, type ReactNode } from "react"
 import { cn } from "@/lib/utils"
 import type { Model, Ref, RefKind } from "../lib/model"
 import { useSpecData, useUI } from "../lib/store"
-import { Change, Checks, chipsClass, Collapse, IconButton, KindGlyph, KindIcon, Method, MiniFields, RefChip } from "./parts"
+import { Change, Checks, chipsClass, Collapse, IconButton, KindGlyph, KindIcon, LeavesView, Method, MiniFields, RefChip } from "./parts"
 
 const groupClass = "mt-6 border-t border-line pt-4"
 const groupHeadClass = "mb-2.5 text-xs font-medium text-faint"
@@ -33,50 +33,37 @@ function Chips({ ids }: { ids: string[] }) {
   )
 }
 
-/** その要素へ移動するボタン。行そのものは押しても移動せず、中身をその場で見せる */
-function Jump({ id }: { id: string }) {
-  const { model } = useSpecData()
-  const { go } = useUI()
-  return (
-    <IconButton label={`${model.refs.get(id)?.label ?? id} へ移動`} onClick={() => go(id)}>
-      <ArrowUpRight size={14} aria-hidden="true" />
-    </IconButton>
-  )
-}
-
 /**
- * 関連の1件。要点はその場で読めるように出し、詳しい中身(more)があれば行を押して開く。
- * 移動は右端のボタンだけで行う。
+ * 関連の1件。要点はその場で読めるように出し、行を押すとその要素へ移ってフォーカスする。
+ * 詳しい中身(more)があれば、左の矢印でその場に開ける。
  */
 function Item({ id, icon, more, children }: { id: string; icon?: ReactNode; more?: ReactNode; children: ReactNode }) {
+  const { go } = useUI()
   const [open, setOpen] = useState(false)
-  const head = (
-    <>
-      {more ? (
-        <ChevronRight size={13} strokeWidth={2} aria-hidden="true" className={cn("mt-1 flex-none text-faint transition-transform motion-reduce:transition-none", open && "rotate-90")} />
-      ) : (
-        icon
-      )}
-      <div className="min-w-0 flex-1 text-sm">{children}</div>
-    </>
-  )
   return (
-    <div className="group/item -mx-2 rounded-md hover:bg-hover">
-      <div className="flex items-start gap-1">
+    <div className="-mx-2 rounded-md hover:bg-hover">
+      <div className="flex items-start">
         {more ? (
-          <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)} className="flex min-w-0 flex-1 cursor-pointer items-start gap-2 py-1.5 pl-2 text-left">
-            {head}
+          <button
+            type="button"
+            aria-expanded={open}
+            aria-label={open ? "畳む" : "中身を開く"}
+            onClick={() => setOpen((o) => !o)}
+            className="mt-1 ml-1 grid size-6 flex-none cursor-pointer place-items-center rounded-sm text-faint hover:bg-active hover:text-ink"
+          >
+            <ChevronRight size={13} strokeWidth={2} aria-hidden="true" className={cn("transition-transform motion-reduce:transition-none", open && "rotate-90")} />
           </button>
         ) : (
-          <div className="flex min-w-0 flex-1 items-start gap-2 py-1.5 pl-2">{head}</div>
+          icon && <span className="mt-1 ml-1 grid size-6 flex-none place-items-center">{icon}</span>
         )}
-        <div className="pt-0.5 pr-0.5 opacity-60 transition-opacity group-hover/item:opacity-100 focus-within:opacity-100">
-          <Jump id={id} />
-        </div>
+        <button type="button" onClick={() => go(id)} className={cn("group/leave flex min-w-0 flex-1 cursor-pointer items-start gap-2 py-1.5 pr-2 text-left text-sm", more || icon ? "pl-1" : "pl-2")}>
+          <span className="min-w-0 flex-1">{children}</span>
+          <LeavesView id={id} className="mt-1" />
+        </button>
       </div>
       {more && (
         <Collapse open={open}>
-          <div className="pr-2 pb-2.5 pl-7">{more}</div>
+          <div className="pr-2 pb-2.5 pl-8">{more}</div>
         </Collapse>
       )}
     </div>
@@ -146,7 +133,7 @@ function ComponentDetail({ model, id, back }: DetailProps) {
           {conns.map(({ key, other, Icon, label }) => {
             const oc = model.components.get(other)
             return (
-              <Item key={key} id={other} icon={<Icon size={13} aria-hidden="true" className="mt-1 flex-none text-faint" />}>
+              <Item key={key} id={other} icon={<Icon size={13} aria-hidden="true" className="text-faint" />}>
                 <span className="flex items-center gap-1.5">
                   {oc && <KindGlyph kind={oc.kind} />}
                   <span className="min-w-0 truncate">{oc?.name ?? other}</span>
@@ -318,7 +305,7 @@ export function Inspector({ shown }: { shown?: string | null }) {
           {decisions.map((d) => {
             const dd = model.decisions.get(d)!
             return (
-              <Item key={d} id={d} icon={<Lightbulb size={14} aria-hidden="true" className="mt-0.5 flex-none text-faint" />}>
+              <Item key={d} id={d} icon={<Lightbulb size={14} aria-hidden="true" className="text-faint" />}>
                 <div>{dd.title}</div>
                 {dd.why && <p className={subClass}>{dd.why}</p>}
               </Item>
@@ -335,7 +322,7 @@ function Questions({ qs }: { qs: Spec["questions"] }) {
   return (
     <Group title="未決事項">
       {qs.map((q) => (
-        <Item key={q.id} id={q.id} icon={<CircleHelp size={14} aria-hidden="true" className="mt-0.5 flex-none text-mod" />}>
+        <Item key={q.id} id={q.id} icon={<CircleHelp size={14} aria-hidden="true" className="text-mod" />}>
           {q.text}
         </Item>
       ))}
@@ -457,7 +444,7 @@ function RelatedItem({ model, id, focus }: { model: Model; id: string; focus?: s
     case "component": {
       const c = model.components.get(id)!
       return (
-        <Item id={id} icon={<KindGlyph kind={c.kind} className="mt-0.75" />}>
+        <Item id={id} icon={<KindGlyph kind={c.kind} />}>
           <div>{c.name}</div>
           {c.desc && <p className={subClass}>{c.desc}</p>}
         </Item>

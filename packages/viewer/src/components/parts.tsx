@@ -3,6 +3,7 @@ import { cva, type VariantProps } from "class-variance-authority"
 import {
   AppWindow,
   Archive,
+  ArrowUpRight,
   Bot,
   Box,
   Braces,
@@ -406,6 +407,18 @@ function RefContent({ model, id, idOnly }: { model: Model; id: string; idOnly?: 
 }
 
 /**
+ * 押すと別のビューへ移る印。同じ画面の中で選択やフォーカスが変わるだけのものには付けない
+ * (外へ飛ぶように見える矢印は、ページが切り替わるときだけに使う)。
+ */
+export function LeavesView({ id, className }: { id: string; className?: string }) {
+  const { model } = useSpecData()
+  const { view } = useUI()
+  const target = model.refs.get(id)?.view
+  if (!target || target === view) return null
+  return <ArrowUpRight size={12} strokeWidth={2} aria-hidden="true" className={cn("flex-none text-faint transition-colors group-hover/leave:text-ink", className)} />
+}
+
+/**
  * IDで別の要素へ移動するチップ。ストーリーやフローはタイトルも出す。
  * 参照先がなければ警告色で出す。
  */
@@ -422,8 +435,9 @@ export function RefChip({ id, idOnly }: { id: string; idOnly?: boolean }) {
   // 押さなくても何かわかるよう、ホバーで概要を出す。押すとその要素へ移動する
   return (
     <HoverCard>
-      <HoverCardTrigger render={<Button variant="outline" size="xs" className={chipButtonClass} onClick={() => go(id)} />}>
+      <HoverCardTrigger render={<Button variant="outline" size="xs" className={cn(chipButtonClass, "group/leave")} onClick={() => go(id)} />}>
         <RefContent model={model} id={id} idOnly={idOnly} />
+        <LeavesView id={id} className="-mr-0.5" />
       </HoverCardTrigger>
       <HoverCardContent>
         <RefSummary id={id} />

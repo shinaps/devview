@@ -2,7 +2,7 @@ import type { Endpoint, Flow, Story } from "@specview/schema"
 import { ChevronDown, TriangleAlert, Workflow } from "lucide-react"
 import { useState } from "react"
 import { cn } from "@/lib/utils"
-import { Card, Checks, chipsClass, Collapse, Method, Page, RefChip, RowId, ScrollX } from "../components/parts"
+import { Card, Checks, chipsClass, Collapse, LeavesView, Method, Page, RefChip, RowId, ScrollX } from "../components/parts"
 import { Sequence } from "../components/Sequence"
 import { useSpecData, useUI } from "../lib/store"
 
@@ -110,12 +110,13 @@ function Endpoints({ items }: { items: Endpoint[] }) {
     <ul className="-mx-2 grid gap-px">
       {items.map((e) => (
         <li key={e.id}>
-          <button type="button" className="flex w-full cursor-pointer items-center gap-2.5 rounded-md px-2 py-1.25 text-left text-sm hover:bg-hover" onClick={() => go(e.id)} title={e.summary || undefined}>
+          <button type="button" className="group/leave flex w-full cursor-pointer items-center gap-2.5 rounded-md px-2 py-1.25 text-left text-sm hover:bg-hover" onClick={() => go(e.id)} title={e.summary || undefined}>
             <Method method={e.method} />
             <code className="min-w-0 flex-none truncate max-md:flex-1" title={e.path}>
               {e.path}
             </code>
             {e.summary && <span className="min-w-0 flex-1 truncate text-muted-foreground max-md:hidden">{e.summary}</span>}
+            <LeavesView id={e.id} className="ml-auto" />
           </button>
         </li>
       ))}
@@ -127,10 +128,11 @@ function FlowBlock({ flow, story }: { flow: Flow; story: string }) {
   const { go } = useUI()
   return (
     <section className="border-t border-line">
-      <button type="button" className="flex w-full cursor-pointer items-center gap-2.5 px-4.5 pt-3.5 pb-1 text-left text-sm hover:text-ink" onClick={() => go(flow.id)}>
+      <button type="button" className="group/leave flex w-full cursor-pointer items-center gap-2.5 px-4.5 pt-3.5 pb-1 text-left text-sm hover:text-ink" onClick={() => go(flow.id)}>
         <Workflow size={14} strokeWidth={1.75} aria-hidden="true" className="text-faint" />
         <RowId>{flow.id}</RowId>
         <span className="min-w-0 truncate font-medium">{flow.title}</span>
+        <LeavesView id={flow.id} />
       </button>
       <ScrollX className="px-1 pb-2">
         <Sequence flow={flow} emphasis={story} />
