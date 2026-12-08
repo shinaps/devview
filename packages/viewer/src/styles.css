@@ -156,6 +156,18 @@
   *, ::before, ::after {
     border-color: var(--color-line);
   }
+  /* スクロールバーは画面になじませる: 細く、溝は透明、つまみは線の色。ScrollArea のつまみ(bg-line-2)と揃える */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-line-2) transparent;
+  }
+  /* scrollbar-color を持たない Safari 向け。対応するブラウザでは標準のプロパティが優先され、こちらは無視される */
+  @supports not (scrollbar-color: auto) {
+    ::-webkit-scrollbar { width: 10px; height: 10px; }
+    ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+    ::-webkit-scrollbar-thumb { border: 3px solid transparent; border-radius: 9999px; background: var(--color-line-2) padding-box; }
+    ::-webkit-scrollbar-thumb:hover { background-color: var(--color-faint); }
+  }
   body {
     background: var(--color-bg);
     color: var(--color-ink);
