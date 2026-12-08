@@ -1,6 +1,6 @@
 import type { Spec } from "@specview/schema"
 import { ArrowDownToLine, ArrowLeft, ArrowLeftRight, ArrowRight, ArrowUpFromLine, ChevronRight, CircleHelp, Lightbulb, MousePointerClick, X } from "lucide-react"
-import { useState, type ReactNode } from "react"
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react"
 import { cn } from "@/lib/utils"
 import type { Model, Ref, RefKind } from "../lib/model"
 import { useSpecData, useUI } from "../lib/store"
@@ -97,7 +97,7 @@ function Title({ id, tone, children }: { id?: string; tone?: "warn"; children: R
   return (
     <>
       {id && <div className={cn(idLineClass, tone === "warn" && "text-mod")}>{id}</div>}
-      <h2 className={cn(h2Class, "mr-8")}>{children}</h2>
+      <h2 className={cn(h2Class, "mr-(--head)")}>{children}</h2>
     </>
   )
 }
@@ -118,7 +118,7 @@ function ComponentDetail({ model, id, back }: DetailProps) {
     .sort((a, b) => Number(b.outgoing) - Number(a.outgoing))
   return (
     <>
-      <div className="flex items-center gap-3 pr-8">
+      <div className="flex items-center gap-3 pr-(--head)">
         <KindIcon kind={c.kind} size="lg" />
         <h2 className={h2Class}>{c.name}</h2>
       </div>
@@ -186,7 +186,7 @@ function EndpointDetail({ model, id, back }: DetailProps) {
   return (
     <>
       <div className={idLineClass}>{e.id}</div>
-      <h2 className={cn(h2Class, "mr-8 flex flex-wrap items-center gap-2 font-mono text-base")}>
+      <h2 className={cn(h2Class, "mr-(--head) flex flex-wrap items-center gap-2 font-mono text-base")}>
         <Method method={e.method} />
         <span className="break-all">{e.path}</span>
       </h2>
@@ -274,8 +274,38 @@ const DETAIL: Record<Exclude<RefKind, "zone">, (p: DetailProps) => ReactNode> = 
 /** shown を渡すと、選択ではなくその要素を出す(閉じる動きの間、直前の中身を残すため) */
 export function Inspector({ shown }: { shown?: string | null }) {
   const { model } = useSpecData()
-  const { selected, select } = useUI()
+  const { selected, select, go } = useUI()
   const target = shown !== undefined ? shown : selected
+  // 選んできた順の履歴。関連の行をたどったあと、直前に見ていた要素へ戻れるようにする
+  const [history, setHistory] = useState<string[]>([])
+  const prev = useRef(selected)
+  const goingBack = useRef(false)
+  useEffect(() => {
+    const from = prev.current
+    prev.current = selected
+    if (selected === null) setHistory([])
+    else if (from && from !== selected && !goingBack.current) setHistory((h) => [...h, from].slice(-30))
+    goingBack.current = false
+  }, [selected])
+  const previous = history.at(-1)
+  const goBack = () => {
+    if (!previous) return
+    goingBack.current = true
+    setHistory((h) => h.slice(0, -1))
+    go(previous)
+  }
+  const goBackRef = useRef(goBack)
+  goBackRef.current = goBack
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => {
+      if (e.altKey && e.key === "ArrowLeft" && !(e.target as HTMLElement).closest("input, textarea, [contenteditable]")) {
+        e.preventDefault()
+        goBackRef.current()
+      }
+    }
+    addEventListener("keydown", on)
+    return () => removeEventListener("keydown", on)
+  }, [])
   const ref: Ref | undefined = target ? model.refs.get(target) : undefined
 
   if (!ref || ref.kind === "zone")
@@ -292,9 +322,15 @@ export function Inspector({ shown }: { shown?: string | null }) {
   const decisions = back.filter((b) => model.refs.get(b)?.kind === "decision")
   const Detail = DETAIL[ref.kind]
 
+  // 右上のボタンの数だけ、見出しの右に余白を空ける
   return (
-    <div className="relative animate-page-in px-6 pt-6 pb-12 motion-reduce:animate-none" key={id}>
-      <div className="absolute top-3 right-3">
+    <div className="relative animate-page-in px-6 pt-6 pb-12 motion-reduce:animate-none" key={id} style={{ "--head": previous ? "4rem" : "2rem" } as CSSProperties}>
+      <div className="absolute top-3 right-3 flex gap-0.5">
+        {previous && (
+          <IconButton label={`${model.refs.get(previous)?.label ?? previous} に戻る`} shortcut="⌥←" onClick={goBack}>
+            <ArrowLeft size={14} aria-hidden="true" />
+          </IconButton>
+        )}
         <IconButton label="閉じる" shortcut="Esc" onClick={() => select(null)}>
           <X size={14} aria-hidden="true" />
         </IconButton>
