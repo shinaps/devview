@@ -1,8 +1,9 @@
+import { execFileSync } from "node:child_process"
 import { createServer, type ServerResponse } from "node:http"
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, watch, writeFileSync } from "node:fs"
-import { basename, dirname, extname, join, resolve } from "node:path"
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, watch, writeFileSync } from "node:fs"
+import { basename, dirname, extname, join, resolve, sep } from "node:path"
 import { fileURLToPath } from "node:url"
-import { validate, type Validation } from "@specview/schema"
+import { validate, type Spec, type Validation } from "@specview/schema"
 
 const here = dirname(fileURLToPath(import.meta.url))
 const VIEWER_DIST = resolve(here, "../../viewer/dist")
@@ -36,6 +37,34 @@ function load(file: string): Validation & { file: string } {
   } catch (e) {
     return { file, ok: false, errors: [{ path: "", message: `JSON として読めません: ${(e as Error).message}` }], warnings: [] }
   }
+}
+
+/* ---------- 実装レビューのコード ---------- */
+const MAX_SOURCE = 256 * 1024
+
+/**
+ * 実装レビューが指すファイルの中身を集める。ビューアでリンク先へ飛ばずに、その場でファイル全体を読めるようにするため。
+ * パスはスペックを置いたリポジトリ(git のルート、なければスペックのフォルダ)から読む。
+ * 書き出した HTML は人に渡るので、ルートの外を指すパス・大きいファイル・バイナリは入れない。
+ */
+function collectSources(file: string, spec: Spec): Record<string, string> {
+  const dir = dirname(file)
+  let root = realpathSync(dir)
+  try {
+    root = realpathSync(execFileSync("git", ["rev-parse", "--show-toplevel"], { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim())
+  } catch {
+    /* git の外 */
+  }
+  const paths = new Set([...(spec.review?.focus ?? []), ...(spec.review?.items ?? [])].flatMap((x) => x.code.map((c) => c.path)))
+  const out: Record<string, string> = {}
+  for (const p of paths) {
+    // シンボリックリンクはたどった先で判定する(リポジトリ内のリンクからホームの秘密を読まない)
+    const abs = existsSync(resolve(root, p)) ? realpathSync(resolve(root, p)) : ""
+    if (!abs.startsWith(root + sep) || !statSync(abs).isFile() || statSync(abs).size > MAX_SOURCE) continue
+    const text = readFileSync(abs, "utf8")
+    if (!text.includes("\0")) out[p] = text
+  }
+  return out
 }
 
 /* ---------- check ---------- */
@@ -106,7 +135,12 @@ function serve(target: string, port: number) {
     if (m) {
       const hit = byId().get(decodeURIComponent(m[1]))
       if (!hit) return json(res, 404, { code: "spec_not_found" })
-      if (req.method === "GET") return json(res, 200, { spec: hit.v.spec ?? null, validation: { ok: hit.v.ok, errors: hit.v.errors, warnings: hit.v.warnings } })
+      if (req.method === "GET")
+        return json(res, 200, {
+          spec: hit.v.spec ?? null,
+          validation: { ok: hit.v.ok, errors: hit.v.errors, warnings: hit.v.warnings },
+          sources: hit.v.spec ? collectSources(hit.f, hit.v.spec) : {},
+        })
     }
     // 静的ファイル(ビューア)
     if (!existsSync(VIEWER_DIST)) {
@@ -133,16 +167,17 @@ function publish(files: string[], out?: string): number {
     console.error(`${c.red}検証エラーがあるため公開できません。${c.reset} specview check ${bad.map((v) => basename(v.file)).join(" ")} で確認してください。`)
     return 1
   }
-  const specs = vs.map((v) => v.spec!)
+  const entries = vs.map((v) => ({ spec: v.spec!, sources: collectSources(v.file, v.spec!) }))
   const tpl = join(VIEWER_DIST, "index.html")
   if (!existsSync(tpl)) {
     console.error(NOT_BUILT)
     return 1
   }
   if (viewerIsStale()) console.warn(`${c.yellow}注意${c.reset} ${STALE}`)
-  const data = JSON.stringify(specs.length === 1 ? specs[0] : specs).replace(/</g, "\\u003c")
-  const html = readFileSync(tpl, "utf8").replace(/<script type="application\/json" id="spec">[\s\S]*?<\/script>/, `<script type="application/json" id="spec">${data}</script>`)
-  const dest = resolve(out ?? `${specs[0].feature.id}.html`)
+  // 置き換えは関数で渡す。埋め込むコードに含まれる $& などを置換パターンとして読ませない
+  const data = JSON.stringify({ specs: entries }).replace(/</g, "\\u003c")
+  const html = readFileSync(tpl, "utf8").replace(/<script type="application\/json" id="spec">[\s\S]*?<\/script>/, () => `<script type="application/json" id="spec">${data}</script>`)
+  const dest = resolve(out ?? `${entries[0].spec.feature.id}.html`)
   writeFileSync(dest, html)
   console.log(`${c.green}✓${c.reset} ${dest} (${(html.length / 1024).toFixed(0)} KB)`)
   return 0

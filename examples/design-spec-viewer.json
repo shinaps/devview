@@ -900,8 +900,7 @@
           {
             "path": "packages/schema/src/index.ts",
             "line": 183,
-            "url": "https://github.com/shinaps/specview/blob/main/packages/schema/src/index.ts#L183",
-            "diff": "@@ -180,6 +180,16 @@\n+export const Review = z.object({\n+  updated: Text.default(\"\"),\n+  /** レビューした実装(ブランチ、コミット、PR など) */\n+  source: Text.optional(),\n+  /** 実装の全体像を1〜2文で */\n+  summary: Text.optional(),\n+  /** 重点的に見るべき所。大事な順 */\n+  focus: z.array(Focus).default([]),\n+  omitted: Text.optional(),\n+  items: z.array(ReviewItem).default([]),\n+})"
+            "diff": "@@ -180,6 +183,16 @@\n+export const Review = z.object({\n+  updated: Text.default(\"\"),\n+  /** レビューした実装(ブランチ、コミット、PR など) */\n+  source: Text.optional(),\n+  /** 実装の全体像を1〜2文で */\n+  summary: Text.optional(),\n+  /** 重点的に見るべき所。大事な順 */\n+  focus: z.array(Focus).default([]),\n+  omitted: Text.optional(),\n+  items: z.array(ReviewItem).default([]),\n+})"
           }
         ]
       },
@@ -920,7 +919,6 @@
           {
             "path": "packages/viewer/src/views/ArchCanvas.tsx",
             "line": 4,
-            "url": "https://github.com/shinaps/specview/blob/main/packages/viewer/src/views/ArchCanvas.tsx#L4",
             "diff": "@@ -1,5 +1,5 @@\n import { Background, BaseEdge, EdgeLabelRenderer, ... } from \"@xyflow/react\"\n import \"@xyflow/react/dist/style.css\"\n+import ELK, { type ElkExtendedEdge, type ElkNode } from \"elkjs/lib/elk.bundled.js\"\n import { Maximize, Minus, Plus } from \"lucide-react\""
           }
         ]
@@ -939,8 +937,7 @@
           {
             "path": "packages/viewer/src/lib/store.tsx",
             "line": 124,
-            "url": "https://github.com/shinaps/specview/blob/main/packages/viewer/src/lib/store.tsx#L124",
-            "diff": "@@ -125,6 +120,20 @@ function UIProvider({ children }: { children: ReactNode }) {\n+  const onHash = useEffectEvent(() => {\n+    // ビュー名を先に見る。部品の id がビュー名と同じ(api など)でも取り違えない\n+    const h = decodeURIComponent(location.hash.slice(1))\n+    if (!VIEWS.includes(h as View) && model.refs.has(h)) go(h)\n+    else setViewState(viewFromHash())\n+  })"
+            "diff": "@@ -125,6 +124,20 @@ function UIProvider({ children }: { children: ReactNode }) {\n+  const onHash = useEffectEvent(() => {\n+    // ビュー名を先に見る。部品の id がビュー名と同じ(api など)でも取り違えない\n+    const h = decodeURIComponent(location.hash.slice(1))\n+    if (!VIEWS.includes(h as View) && model.refs.has(h)) go(h)\n+    else setViewState(viewFromHash())\n+  })"
           }
         ]
       },
@@ -957,9 +954,8 @@
         "code": [
           {
             "path": "packages/cli/src/index.ts",
-            "line": 14,
-            "url": "https://github.com/shinaps/specview/blob/main/packages/cli/src/index.ts#L14",
-            "diff": "@@ -6,8 +6,21 @@\n+function viewerIsStale(): boolean {\n+  const built = join(VIEWER_DIST, \"index.html\")\n+  if (!existsSync(built)) return false\n+  const since = statSync(built).mtimeMs\n+  const newer = (dir: string): boolean =>\n+    existsSync(dir) && readdirSync(dir, { withFileTypes: true }).some((e) => (e.isDirectory() ? newer(join(dir, e.name)) : statSync(join(dir, e.name)).mtimeMs > since))\n+  return [resolve(here, \"../../viewer/src\"), resolve(here, \"../../schema/src\")].some(newer)\n+}"
+            "line": 15,
+            "diff": "@@ -6,8 +15,21 @@\n+function viewerIsStale(): boolean {\n+  const built = join(VIEWER_DIST, \"index.html\")\n+  if (!existsSync(built)) return false\n+  const since = statSync(built).mtimeMs\n+  const newer = (dir: string): boolean =>\n+    existsSync(dir) && readdirSync(dir, { withFileTypes: true }).some((e) => (e.isDirectory() ? newer(join(dir, e.name)) : statSync(join(dir, e.name)).mtimeMs > since))\n+  return [resolve(here, \"../../viewer/src\"), resolve(here, \"../../schema/src\")].some(newer)\n+}"
           }
         ]
       },
@@ -977,8 +973,7 @@
           {
             "path": "packages/schema/src/index.ts",
             "line": 9,
-            "url": "https://github.com/shinaps/specview/blob/main/packages/schema/src/index.ts#L9",
-            "diff": "@@ -8,8 +8,8 @@\n export const Kind = z.enum([\n   \"client\",\n   \"worker\",\n   \"r2\",\n   \"d1\",\n   \"kv\",\n   \"queue\",\n   \"durable-object\","
+            "diff": "@@ -8,8 +9,8 @@\n export const Kind = z.enum([\n   \"client\",\n   \"worker\",\n   \"r2\",\n   \"d1\",\n   \"kv\",\n   \"queue\",\n   \"durable-object\","
           }
         ]
       }
@@ -990,8 +985,7 @@
         "status": "ok",
         "code": [
           {
-            "path": ".claude/skills/design-spec/SKILL.md",
-            "url": "https://github.com/shinaps/specview/blob/main/.claude/skills/design-spec/SKILL.md"
+            "path": ".claude/skills/design-spec/SKILL.md"
           }
         ]
       },
@@ -1002,8 +996,7 @@
         "code": [
           {
             "path": "packages/viewer/src/lib/model.ts",
-            "line": 4,
-            "url": "https://github.com/shinaps/specview/blob/main/packages/viewer/src/lib/model.ts#L4"
+            "line": 4
           }
         ]
       },
@@ -1013,8 +1006,7 @@
         "code": [
           {
             "path": "packages/viewer/src/lib/store.tsx",
-            "line": 124,
-            "url": "https://github.com/shinaps/specview/blob/main/packages/viewer/src/lib/store.tsx#L124"
+            "line": 124
           }
         ]
       },
@@ -1024,8 +1016,7 @@
         "code": [
           {
             "path": "packages/cli/src/index.ts",
-            "line": 129,
-            "url": "https://github.com/shinaps/specview/blob/main/packages/cli/src/index.ts#L129"
+            "line": 162
           }
         ]
       },
@@ -1034,8 +1025,7 @@
         "status": "ok",
         "code": [
           {
-            "path": ".claude/skills/design-spec/SKILL.md",
-            "url": "https://github.com/shinaps/specview/blob/main/.claude/skills/design-spec/SKILL.md"
+            "path": ".claude/skills/design-spec/SKILL.md"
           }
         ]
       },
@@ -1045,8 +1035,7 @@
         "code": [
           {
             "path": "CLAUDE.md",
-            "line": 5,
-            "url": "https://github.com/shinaps/specview/blob/main/CLAUDE.md#L5"
+            "line": 5
           }
         ]
       },
@@ -1056,8 +1045,7 @@
         "code": [
           {
             "path": "packages/schema/src/index.ts",
-            "line": 183,
-            "url": "https://github.com/shinaps/specview/blob/main/packages/schema/src/index.ts#L183"
+            "line": 183
           }
         ]
       },
@@ -1068,8 +1056,7 @@
         "code": [
           {
             "path": "packages/cli/src/index.ts",
-            "line": 57,
-            "url": "https://github.com/shinaps/specview/blob/main/packages/cli/src/index.ts#L57"
+            "line": 85
           }
         ]
       },
@@ -1079,8 +1066,7 @@
         "code": [
           {
             "path": "packages/cli/src/index.ts",
-            "line": 66,
-            "url": "https://github.com/shinaps/specview/blob/main/packages/cli/src/index.ts#L66"
+            "line": 94
           }
         ]
       },
@@ -1090,8 +1076,7 @@
         "note": "依存の少ない静的HTMLではなく、React・shadcn/ui・React Flow・ELK で作った単一 HTML(約 2.5MB)。",
         "code": [
           {
-            "path": "packages/viewer/vite.config.ts",
-            "url": "https://github.com/shinaps/specview/blob/main/packages/viewer/vite.config.ts"
+            "path": "packages/viewer/vite.config.ts"
           }
         ]
       },
@@ -1101,8 +1086,7 @@
         "code": [
           {
             "path": "packages/cli/src/index.ts",
-            "line": 94,
-            "url": "https://github.com/shinaps/specview/blob/main/packages/cli/src/index.ts#L94"
+            "line": 122
           }
         ]
       },
@@ -1112,8 +1096,7 @@
         "code": [
           {
             "path": "packages/cli/src/index.ts",
-            "line": 106,
-            "url": "https://github.com/shinaps/specview/blob/main/packages/cli/src/index.ts#L106"
+            "line": 134
           }
         ]
       },
@@ -1123,8 +1106,7 @@
         "code": [
           {
             "path": "packages/cli/src/index.ts",
-            "line": 99,
-            "url": "https://github.com/shinaps/specview/blob/main/packages/cli/src/index.ts#L99"
+            "line": 127
           }
         ]
       },
@@ -1133,8 +1115,7 @@
         "status": "ok",
         "code": [
           {
-            "path": "packages/schema/src/index.ts",
-            "url": "https://github.com/shinaps/specview/blob/main/packages/schema/src/index.ts"
+            "path": "packages/schema/src/index.ts"
           }
         ]
       }

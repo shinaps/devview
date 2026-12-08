@@ -1,4 +1,4 @@
-import type { Bucket, Component, Decision, Endpoint, Flow, Question, ReviewItem, Spec, Story, Table, Validation } from "@specview/schema"
+import type { Bucket, CodeRef, Component, Decision, Endpoint, Flow, Question, ReviewItem, Spec, Story, Table, Validation } from "@specview/schema"
 
 export type View = "overview" | "stories" | "flows" | "api" | "data" | "review"
 export const VIEWS: View[] = ["overview", "stories", "flows", "api", "data", "review"]
@@ -32,7 +32,18 @@ export interface Model {
   questionsFor: (id: string) => Spec["questions"]
   /** 実装レビューの結果(対象の要素IDで引く)。レビュー前は空 */
   review: Map<string, ReviewItem>
+  /** 実装レビューが指すコードの場所(codeKey で引く)。インスペクタでその場に開く */
+  code: Map<string, CodeRef>
+  /** 書き出しのときに埋め込んだ、コードの場所のファイルの中身(パスで引く) */
+  sources: Record<string, string>
 }
+
+/**
+ * コードの場所を選択として持つときのキー。要素のIDと同じ選択の仕組み(インスペクタ・閉じる・戻る)に乗せるため文字列にする。
+ * 要素のIDは "code:" で始まらない前提。
+ */
+export const CODE_PREFIX = "code:"
+export const codeKey = (c: CodeRef) => `${CODE_PREFIX}${c.path}${c.line ? `:${c.line}` : ""}`
 
 const add = (m: Map<string, Set<string>>, k: string, v: string) => {
   if (!m.has(k)) m.set(k, new Set())
@@ -41,7 +52,7 @@ const add = (m: Map<string, Set<string>>, k: string, v: string) => {
 
 const byId = <T extends { id: string }>(xs: T[]) => new Map(xs.map((x) => [x.id, x]))
 
-export function buildModel(spec: Spec): Model {
+export function buildModel(spec: Spec, sources: Record<string, string> = {}): Model {
   const refs = new Map<string, Ref>()
   for (const z of spec.zones) refs.set(z.id, { id: z.id, kind: "zone", view: "overview", label: z.name })
   for (const c of spec.components) refs.set(c.id, { id: c.id, kind: "component", view: "overview", label: c.name, title: c.tech })
@@ -78,6 +89,11 @@ export function buildModel(spec: Spec): Model {
     backlinks,
     questionsFor: (id) => questionsByTarget.get(id) ?? [],
     review: new Map((spec.review?.items ?? []).map((r) => [r.target, r])),
+    // 同じ場所を複数の所から指すときは、差分の付いたものを残す
+    code: [...(spec.review?.focus ?? []), ...(spec.review?.items ?? [])]
+      .flatMap((x) => x.code)
+      .reduce((m, c) => (m.get(codeKey(c))?.diff ? m : m.set(codeKey(c), c)), new Map<string, CodeRef>()),
+    sources,
   }
 }
 

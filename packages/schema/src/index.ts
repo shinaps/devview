@@ -154,7 +154,7 @@ export const Question = z.object({ id: Id, target: Id, text: Text })
  */
 export const ReviewStatus = z.enum(["ok", "diff", "missing"])
 /** コードの場所。diff は差分の一部(unified 形式の行: 先頭が + - 空白、@@ の見出しも可)で、ビューアがそのまま色付きで出す */
-export const CodeRef = z.object({ path: Text, line: z.number().int().positive().optional(), url: Text.optional(), diff: Text.optional() })
+export const CodeRef = z.object({ path: Text, line: z.number().int().positive().optional(), diff: Text.optional() })
 export const ReviewItem = z.object({
   target: Id,
   status: ReviewStatus,

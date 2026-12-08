@@ -57,7 +57,7 @@ sv() { if command -v specview >/dev/null; then specview "$@"; else node "${SPECV
 1. **差分を全部読む。** 実装のブランチ・PR の差分を、スペックの要素と照らしながら読む。
 2. **見るべき所(`review.focus`)を選ぶ。** 差分の中から、人が判断すべき所だけを大事な順に 3〜7 件ほど選ぶ。選ぶのは、体験(`ux`)・設計(`design`)・拡張性(`extensibility`)・性能(`performance`)・セキュリティ(`security`)・データ(`data`)・信頼性(`reliability`、エラー処理や再試行)に効く所と、消したコード・リファクタリングのうち挙動や設計に影響する所(`cleanup`。呼び出し元が残っていないか、置き換え先で同じことができるか)。コメント・整形・型の整理・名前の変更・テストの機械的な更新のような、判断の要らない変更は選ばない(`review.omitted` に1文でまとめる)。
    - 1件ごとに `title`(何がどうなっているか)、`aspect`、`why`(なぜ見るべきか、何に効くか)、人に決めてほしいことがあれば `ask`、関係する設計の要素 `targets`、`code` を書く。
-   - `code` には、その判断に要る部分だけの差分を `diff` に入れる(unified 形式の行。`@@` の見出しと前後数行を含め、1か所 20 行ほどまで)。`path`・`line`、PR の行へのリンクがあれば `url` も。差分を丸ごと貼らない。
+   - `code` には、その判断に要る部分だけの差分を `diff` に入れる(unified 形式の行。`@@` の見出しと前後数行を含め、1か所 20 行ほどまで)。`path`(リポジトリのルートからの相対パス)と `line` も。差分を丸ごと貼らない。外部のリンクは書かない。`publish` が `path` のファイルの中身を HTML に埋め込み、ビューアの右のパネルでファイル全体をその場で開けるようにする(書き出した HTML にファイルがそのまま入るので、秘密を含むファイルは指さない)。
 3. **設計との照合(`review.items`)を書く。** 新規・変更・削除の部品・エンドポイント・テーブル・バケットと、すべてのストーリーについて1件ずつ。削除は、実際に消えていれば `ok`、コードや設定が残っていれば `missing`。`status` は `ok`(設計どおり)/ `diff`(設計と違う)/ `missing`(未実装・未完了)。`diff` と `missing` には、何がどう違う・何が残っているかを `note` に1〜2文で書き、`code` に場所を付ける。
 4. **全体を書く。** `review.summary` に実装の全体像を1〜2文、`review.source` にレビューした実装(ブランチとコミット、PR の URL)、`review.updated` に日付。
 5. 設計のほうは書き換えない。違いは `note` や見るべき所に残し、人が受け入れるか直すかを決める。受け入れると決まったら、そのとき設計を実装に合わせて直し、その要素を `ok` にする。
@@ -107,7 +107,7 @@ sv() { if command -v specview >/dev/null; then specview "$@"; else node "${SPECV
 | `decisions[]` | **`id`** `D-n`, **`title`**, `why`, `alt`, `targets[]`(任意の ID) |
 | `questions[]` | **`id`** `Q-n`, **`target`**(任意の ID), **`text`** |
 | `assumptions[]` | 文字列 |
-| `review` | 実装後に足す。`updated`, `source`, `summary`, `focus[]`(**`id`** `R-n`, **`title`**, **`aspect`**(`ux` / `design` / `extensibility` / `performance` / `security` / `data` / `reliability` / `cleanup`), `why`, `ask`, `targets[]`, `code[]`), `omitted`, `items[]`(**`target`**, **`status`**: `ok` / `diff` / `missing`, `note`, `code[]`)。`code` の要素は `{ path, line, url, diff }` |
+| `review` | 実装後に足す。`updated`, `source`, `summary`, `focus[]`(**`id`** `R-n`, **`title`**, **`aspect`**(`ux` / `design` / `extensibility` / `performance` / `security` / `data` / `reliability` / `cleanup`), `why`, `ask`, `targets[]`, `code[]`), `omitted`, `items[]`(**`target`**, **`status`**: `ok` / `diff` / `missing`, `note`, `code[]`)。`code` の要素は `{ path, line, diff }`(`path` はリポジトリのルートからの相対パス) |
 
 - `kind` は部品の役割を表す(図のアイコンと色だけに効き、サービス名は `tech` に書く)。名前は Cloudflare 由来だが、ほかのクラウドも役割の近いものを選ぶ。
   - 画面: `browser`(Web)、`client`(アプリ)。処理: `worker`(サーバー・関数・コンテナ。Cloud Run、Lambda など)、`cli`、`agent`(AI エージェント)、`ai`(モデルの API)

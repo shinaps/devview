@@ -13,12 +13,14 @@ function embedded(): unknown | null {
   }
 }
 
-function fromRaw(raw: unknown, source: Loaded["source"], extra?: Partial<Loaded>): Loaded {
+type Sources = Record<string, string>
+
+function fromRaw(raw: unknown, source: Loaded["source"], extra?: Partial<Loaded>, sources?: Sources): Loaded {
   const validation = validate(raw)
   // スキーマ違反でも、読める範囲で表示できるよう素のデータを型に寄せる
   const spec = validation.spec ?? (raw as Loaded["model"]["spec"])
   return {
-    model: buildModel(spec),
+    model: buildModel(spec, sources),
     validation,
     source,
     specs: [{ id: spec.feature.id, title: spec.feature.title, errors: validation.errors.length }],
@@ -30,21 +32,21 @@ function fromRaw(raw: unknown, source: Loaded["source"], extra?: Partial<Loaded>
 /** 読み込み順: 埋め込み(publish) → serve の API → 同梱サンプル */
 export async function loadSpec(wantId?: string): Promise<Loaded> {
   const emb = embedded()
-  // publish に複数のスペックを渡すと配列で埋め込まれる。サイドバーで切り替える
-  if (Array.isArray(emb) && emb.length) {
-    const all = emb.map((raw) => fromRaw(raw, "embedded"))
+  // publish はスペックごとに、実装レビューが指すファイルの中身と一緒に埋め込む。複数あればサイドバーで切り替える
+  const entries = (emb as { specs?: { spec: unknown; sources?: Sources }[] } | null)?.specs
+  if (entries?.length) {
+    const all = entries.map((x) => fromRaw(x.spec, "embedded", undefined, x.sources))
     const specs = all.flatMap((x) => x.specs)
     const hit = all.find((x) => x.currentId === wantId) ?? all[0]
     return { ...hit, specs }
   }
-  if (emb) return fromRaw(emb, "embedded")
   try {
     const list = await fetch("/api/specs").then((r) => (r.ok ? r.json() : Promise.reject()))
     const specs = list.specs as Loaded["specs"]
     const id = wantId && specs.some((s) => s.id === wantId) ? wantId : specs[0]?.id
     if (id) {
       const res = await fetch(`/api/specs/${encodeURIComponent(id)}`).then((r) => r.json())
-      return fromRaw(res.spec, "api", { specs, currentId: id })
+      return fromRaw(res.spec, "api", { specs, currentId: id }, res.sources)
     }
   } catch {
     /* serve 以外で開いている */

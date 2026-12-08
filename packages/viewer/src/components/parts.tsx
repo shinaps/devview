@@ -13,6 +13,7 @@ import {
   CircleCheck,
   CircleDashed,
   Copy,
+  FileCode,
   Cpu,
   Database,
   DatabaseZap,
@@ -22,6 +23,7 @@ import {
   ListOrdered,
   Monitor,
   Network,
+  PanelRightOpen,
   ScanSearch,
   Sparkles,
   SquareTerminal,
@@ -38,7 +40,8 @@ import { Kbd } from "@/components/ui/kbd"
 import { Table, TableBody } from "@/components/ui/table"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
-import { CHANGE_LABEL, type Model, type View } from "../lib/model"
+import { highlightLines, syntaxClass } from "../lib/highlight"
+import { CHANGE_LABEL, codeKey, type Model, type View } from "../lib/model"
 import { useSpecData, useUI } from "../lib/store"
 
 export const KIND_ICON: Record<ComponentKind, LucideIcon> = {
@@ -386,41 +389,61 @@ function codeText(c: CodeRef) {
   return c.line ? `${c.path}:${c.line}` : c.path
 }
 
-function CodePath({ c }: { c: CodeRef }) {
-  return c.url ? (
-    <a href={c.url} target="_blank" rel="noreferrer" className="underline decoration-line-2 underline-offset-2 hover:text-ink">
-      {codeText(c)}
-    </a>
-  ) : (
-    <>{codeText(c)}</>
+/** コードの場所。押すとインスペクタにファイルを開く(外部のリンクへは飛ばさない) */
+function CodePath({ c, className }: { c: CodeRef; className?: string }) {
+  const { select, selected } = useUI()
+  const key = codeKey(c)
+  return (
+    <button
+      type="button"
+      onClick={(e) => {
+        // 行やカードの選択(onClick)に食われず、コードを開く
+        e.stopPropagation()
+        select(key)
+      }}
+      aria-pressed={selected === key}
+      className={cn("group/code flex w-full min-w-0 cursor-pointer items-center gap-1.5 text-left font-mono text-2xs text-muted-foreground hover:text-ink aria-pressed:text-primary", className)}
+    >
+      <FileCode size={12} aria-hidden="true" className="flex-none text-faint group-hover/code:text-ink group-aria-pressed/code:text-primary" />
+      <span className="min-w-0 truncate">{codeText(c)}</span>
+      <PanelRightOpen size={12} aria-label="右に開く" className="ml-auto flex-none text-faint opacity-0 group-hover/code:opacity-100 group-focus-visible/code:opacity-100" />
+    </button>
   )
 }
 
 const DIFF_LINE: Record<string, string> = {
-  "+": "bg-new/10 text-ink",
-  "-": "bg-err/10 text-muted-foreground",
+  "+": "bg-new/10",
+  "-": "bg-err/10 opacity-70",
   "@": "text-faint",
 }
+const DIFF_SIGN: Record<string, string> = { "+": "text-new", "-": "text-err", "@": "", " ": "text-faint" }
 
-/** コードの場所と、あれば差分。差分は unified 形式の行をそのまま色分けして出す(言語ごとの色付けはしない) */
+/** 色付けしたコードの1行。HTML は highlight.js が文字をエスケープして作ったもの */
+export function CodeLine({ html, className, ...rest }: { html: string } & ComponentProps<"span">) {
+  return <span {...rest} className={cn("whitespace-pre", className)} dangerouslySetInnerHTML={{ __html: html || " " }} />
+}
+
+/** コードの場所と、あれば差分。差分は +/- を外してまとめて色付けし、行ごとに足した・消したの背景を付ける */
 export function CodeBlock({ code }: { code: CodeRef }) {
-  if (!code.diff) return <div className="min-w-0 truncate font-mono text-2xs text-muted-foreground"><CodePath c={code} /></div>
-  const lines = code.diff.replace(/\n$/, "").split("\n")
+  if (!code.diff) return <CodePath c={code} className="py-0.5" />
+  const raw = code.diff.replace(/\n$/, "").split("\n")
+  const kinds = raw.map((l) => (l.startsWith("@@") ? "@" : l[0] === "+" || l[0] === "-" ? l[0] : " "))
+  const body = highlightLines(raw.map((l, i) => (kinds[i] === "@" ? "" : l.slice(1))).join("\n"), code.path)
   return (
     <figure className="overflow-hidden rounded-lg border border-line bg-panel">
-      <figcaption className="truncate border-b border-line bg-soft px-3 py-1.5 font-mono text-2xs text-muted-foreground">
+      <figcaption className="border-b border-line bg-soft px-3 py-1.5">
         <CodePath c={code} />
       </figcaption>
       <ScrollX>
-        <pre className="min-w-max py-1.5 font-mono text-xs leading-5 [font-variant-ligatures:none]">
-          {lines.map((l, i) => {
-            const k = l.startsWith("@@") ? "@" : l[0]
-            return (
-              <div key={i} className={cn("px-3 whitespace-pre", DIFF_LINE[k])}>
-                {l || " "}
-              </div>
-            )
-          })}
+        <pre className={cn("min-w-max py-1.5 font-mono text-xs leading-5 [font-variant-ligatures:none]", syntaxClass)}>
+          {raw.map((l, i) => (
+            <div key={i} className={cn("flex pr-3", DIFF_LINE[kinds[i]])}>
+              <span aria-hidden="true" className={cn("w-6 flex-none text-center select-none", DIFF_SIGN[kinds[i]])}>
+                {kinds[i] === "@" ? "" : kinds[i].trim()}
+              </span>
+              {kinds[i] === "@" ? <span className="whitespace-pre">{l}</span> : <CodeLine html={body[i]} />}
+            </div>
+          ))}
         </pre>
       </ScrollX>
     </figure>

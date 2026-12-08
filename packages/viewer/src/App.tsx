@@ -7,7 +7,7 @@ import { CommandPalette } from "./components/CommandPalette"
 import { Inspector } from "./components/Inspector"
 import { Sidebar } from "./components/Shell"
 import { VIEW_META } from "./components/parts"
-import { viewsFor, type Loaded } from "./lib/model"
+import { CODE_PREFIX, viewsFor, type Loaded } from "./lib/model"
 import { useMinWidth } from "./lib/breakpoints"
 import { SpecProvider, useSpecData, useUI } from "./lib/store"
 import { Api } from "./views/Api"
@@ -74,6 +74,8 @@ function Shell() {
   )
 }
 
+const CODE_WIDTH = 640
+
 /**
  * 本文とインスペクタの分割。幅は localStorage に残す。
  * インスペクタは閉じても外さず幅0に畳み、開閉で幅をなめらかに変える(本文を作り直さないので、スクロール位置や図の表示も保たれる)。
@@ -96,6 +98,12 @@ function Split({ main, open }: { main: ReactNode; open: boolean }) {
     const frame = requestAnimationFrame(() => setReady(true))
     return () => cancelAnimationFrame(frame)
   }, [open, panel])
+  // コードは要素の詳細より横に長いので、開くときだけ広げる(利用者が広げた幅は狭めない)
+  const showsCode = open && selected?.startsWith(CODE_PREFIX)
+  useEffect(() => {
+    const p = panel.current
+    if (showsCode && p && p.getSize().inPixels < CODE_WIDTH) p.resize(CODE_WIDTH)
+  }, [showsCode, panel])
   return (
     <ResizablePanelGroup
       className={cn(
@@ -110,7 +118,7 @@ function Split({ main, open }: { main: ReactNode; open: boolean }) {
         {main}
       </ResizablePanel>
       <ResizableHandle aria-label="インスペクタの幅を変える" className={cn(!open && "pointer-events-none opacity-0")} />
-      <ResizablePanel id="inspector" panelRef={panel} collapsible collapsedSize={0} defaultSize="320px" minSize="260px" maxSize="520px" className="h-full bg-side">
+      <ResizablePanel id="inspector" panelRef={panel} collapsible collapsedSize={0} defaultSize="320px" minSize="260px" maxSize="65%" className="h-full bg-side">
         {/* 畳む途中で中身が折り返して崩れないよう、最小幅のまま切り取って見せる */}
         <aside
           className={cn("h-full min-w-[260px] overflow-auto transition-opacity duration-(--duration-panel) motion-reduce:transition-none", !open && "opacity-0")}

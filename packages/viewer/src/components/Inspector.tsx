@@ -1,10 +1,11 @@
-import type { Spec } from "@specview/schema"
+import type { CodeRef, Spec } from "@specview/schema"
 import { ArrowDownToLine, ArrowLeft, ArrowLeftRight, ArrowRight, ArrowUpFromLine, ChevronRight, CircleHelp, Lightbulb, MousePointerClick, X } from "lucide-react"
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react"
 import { cn } from "@/lib/utils"
-import { findRaw, type Model, type Ref, type RefKind } from "../lib/model"
+import { addedLines, highlightLines, syntaxClass } from "../lib/highlight"
+import { CODE_PREFIX, findRaw, type Model, type Ref, type RefKind } from "../lib/model"
 import { useSpecData, useUI } from "../lib/store"
-import { Change, Checks, chipsClass, CodeLocations, Collapse, IconButton, KindGlyph, KindIcon, LeavesView, Method, MiniFields, RefChip, ReviewMark } from "./parts"
+import { Change, Checks, chipsClass, CodeBlock, CodeLine, CodeLocations, Collapse, IconButton, KindGlyph, KindIcon, LeavesView, Method, MiniFields, RefChip, ReviewMark } from "./parts"
 
 const groupClass = "mt-6 border-t border-line pt-4"
 const groupHeadClass = "mb-2.5 text-xs font-medium text-faint"
@@ -292,7 +293,9 @@ export function Inspector({ shown }: { shown?: string | null }) {
     if (!previous) return
     goingBack.current = true
     setHistory((h) => h.slice(0, -1))
-    go(previous)
+    // コードの場所はビューを持たないので、選び直すだけにする
+    if (previous.startsWith(CODE_PREFIX)) select(previous)
+    else go(previous)
   }
   const goBackRef = useRef(goBack)
   goBackRef.current = goBack
@@ -307,6 +310,26 @@ export function Inspector({ shown }: { shown?: string | null }) {
     return () => removeEventListener("keydown", on)
   }, [])
   const ref: Ref | undefined = target ? model.refs.get(target) : undefined
+  const code = target ? model.code.get(target) : undefined
+  const label = (k: string) => model.refs.get(k)?.label ?? k.replace(CODE_PREFIX, "")
+  // 右上のボタンの数だけ、見出しの右に余白を空ける
+  const frame = (key: string, body: ReactNode) => (
+    <div className="relative animate-page-in px-6 pt-6 pb-12 motion-reduce:animate-none" key={key} style={{ "--head": previous ? "4rem" : "2rem" } as CSSProperties}>
+      <div className="absolute top-3 right-3 flex gap-0.5">
+        {previous && (
+          <IconButton label={`${label(previous)} に戻る`} shortcut="⌥←" onClick={goBack}>
+            <ArrowLeft size={14} aria-hidden="true" />
+          </IconButton>
+        )}
+        <IconButton label="閉じる" shortcut="Esc" onClick={() => select(null)}>
+          <X size={14} aria-hidden="true" />
+        </IconButton>
+      </div>
+      {body}
+    </div>
+  )
+
+  if (code && target) return frame(target, <CodeDetail code={code} source={model.sources[code.path]} />)
 
   if (!ref || ref.kind === "zone")
     return (
@@ -324,19 +347,9 @@ export function Inspector({ shown }: { shown?: string | null }) {
   const review = model.review.get(id)
   const replacedBy = (findRaw(model, id) as { replacedBy?: string } | undefined)?.replacedBy
 
-  // 右上のボタンの数だけ、見出しの右に余白を空ける
-  return (
-    <div className="relative animate-page-in px-6 pt-6 pb-12 motion-reduce:animate-none" key={id} style={{ "--head": previous ? "4rem" : "2rem" } as CSSProperties}>
-      <div className="absolute top-3 right-3 flex gap-0.5">
-        {previous && (
-          <IconButton label={`${model.refs.get(previous)?.label ?? previous} に戻る`} shortcut="⌥←" onClick={goBack}>
-            <ArrowLeft size={14} aria-hidden="true" />
-          </IconButton>
-        )}
-        <IconButton label="閉じる" shortcut="Esc" onClick={() => select(null)}>
-          <X size={14} aria-hidden="true" />
-        </IconButton>
-      </div>
+  return frame(
+    id,
+    <>
       <Detail model={model} id={id} back={back} />
       {replacedBy && (
         <Group title="置き換え先">
@@ -366,7 +379,70 @@ export function Inspector({ shown }: { shown?: string | null }) {
         </Group>
       )}
       {qs.length > 0 && <Questions qs={qs} />}
-    </div>
+    </>,
+  )
+}
+
+/**
+ * 実装レビューが指すコード。書き出しに埋め込んだファイル全体を出し、指している行へ寄せる。
+ * 差分で足された行には印を付け、前後の流れの中で変更を読めるようにする。
+ * 中身がない(serve でファイルが読めない、ルートの外など)ときは差分だけを出す。
+ */
+function CodeDetail({ code, source }: { code: CodeRef; source?: string }) {
+  const added = addedLines(code.diff)
+  const target = code.line ?? Math.min(...added)
+  const lines = source === undefined ? [] : highlightLines(source.replace(/\n$/, ""), code.path)
+  const hit = useRef<HTMLDivElement>(null)
+  const box = useRef<HTMLDivElement>(null)
+  // コードの枠の中だけをスクロールして寄せる(パネルごと動かすと、ファイル名と閉じるボタンが見えなくなる)
+  useEffect(() => {
+    const b = box.current
+    const h = hit.current
+    if (b && h) b.scrollTop = h.offsetTop - b.clientHeight / 2
+  }, [])
+  const name = code.path.split("/").pop()
+  return (
+    <>
+      <div className={idLineClass}>コード</div>
+      <h2 className={cn(h2Class, "break-all pr-(--head) font-mono")}>{name}</h2>
+      <p className={cn(subClass, "font-mono break-all")}>
+        {code.path}
+        {code.line && `:${code.line}`}
+      </p>
+      {source === undefined ? (
+        <div className="mt-4 grid gap-2">
+          <CodeBlock code={code} />
+          <p className="text-xs text-faint">このファイルの中身は書き出しに含まれていません。</p>
+        </div>
+      ) : (
+        <div ref={box} className="relative -mx-6 mt-4 max-h-[calc(100dvh-8.5rem)] overflow-auto border-y border-line bg-panel">
+          <pre className={cn("min-w-max py-2 font-mono text-xs leading-5 [font-variant-ligatures:none]", syntaxClass)}>
+            {lines.map((html, i) => {
+              const n = i + 1
+              return (
+                <div
+                  key={n}
+                  ref={n === target ? hit : undefined}
+                  className={cn("flex pr-4", added.has(n) && "bg-new/10", n === target && "bg-primary-soft")}
+                >
+                  <span
+                    aria-hidden="true"
+                    className={cn(
+                      "w-12 flex-none border-l-2 border-transparent pr-3 text-right text-faint tabular-nums select-none",
+                      added.has(n) && "border-new",
+                      n === target && "border-primary text-ink",
+                    )}
+                  >
+                    {n}
+                  </span>
+                  <CodeLine html={html} />
+                </div>
+              )
+            })}
+          </pre>
+        </div>
+      )}
+    </>
   )
 }
 
