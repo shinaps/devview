@@ -4,6 +4,7 @@ import { createJavaScriptRegexEngine } from "shiki/engine/javascript"
 import css from "@shikijs/langs/css"
 import dockerfile from "@shikijs/langs/dockerfile"
 import go from "@shikijs/langs/go"
+import hcl from "@shikijs/langs/hcl"
 import java from "@shikijs/langs/java"
 import json from "@shikijs/langs/json"
 import kotlin from "@shikijs/langs/kotlin"
@@ -13,6 +14,7 @@ import rust from "@shikijs/langs/rust"
 import shellscript from "@shikijs/langs/shellscript"
 import sql from "@shikijs/langs/sql"
 import swift from "@shikijs/langs/swift"
+import terraform from "@shikijs/langs/terraform"
 import toml from "@shikijs/langs/toml"
 import tsx from "@shikijs/langs/tsx"
 import typescript from "@shikijs/langs/typescript"
@@ -24,7 +26,7 @@ import yaml from "@shikijs/langs/yaml"
  * WebAssembly を使わない JavaScript のエンジンにし、文法もよく見る言語だけを入れて大きさを抑える。
  * JavaScript は TypeScript の文法で、HTML は XML の文法で読む(どちらも別の文法が大きく、見た目はほぼ変わらない)。
  */
-const LANGS = [css, dockerfile, go, java, json, kotlin, markdown, python, rust, shellscript, sql, swift, toml, tsx, typescript, xml, yaml]
+const LANGS = [css, dockerfile, go, hcl, java, json, kotlin, markdown, python, rust, shellscript, sql, swift, terraform, toml, tsx, typescript, xml, yaml]
 
 const BY_EXT: Record<string, string> = {
   ts: "typescript", mts: "typescript", cts: "typescript", js: "typescript", mjs: "typescript", cjs: "typescript",
@@ -33,6 +35,7 @@ const BY_EXT: Record<string, string> = {
   md: "markdown", mdx: "markdown", yml: "yaml", yaml: "yaml", toml: "toml",
   sh: "shellscript", bash: "shellscript", zsh: "shellscript", py: "python", go: "go", rs: "rust",
   java: "java", kt: "kotlin", kts: "kotlin", swift: "swift", sql: "sql",
+  tf: "terraform", tfvars: "terraform", hcl: "hcl",
 }
 
 export function langFor(path: string): string | undefined {
