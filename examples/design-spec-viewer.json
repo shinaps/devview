@@ -272,6 +272,7 @@
    "title": "設計を書き出して確認する",
    "participants": [
     "cc",
+    "claudemd",
     "skill",
     "spec",
     "check",
@@ -279,6 +280,13 @@
     "viewer"
    ],
    "steps": [
+    {
+     "from": "cc",
+     "to": "claudemd",
+     "label": "CLAUDE.md を読む",
+     "note": "スペックの置き場所と書き方のルールを確認する。",
+     "story": "US-1"
+    },
     {
      "from": "cc",
      "to": "skill",
