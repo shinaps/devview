@@ -55,10 +55,10 @@ sv() { if command -v specview >/dev/null; then specview "$@"; else node "${SPECV
 実装を終えたら(または「実装レビューして」と頼まれたら)、承認したスペック `.specview/<id>.json` に `review` を書き足して見せ直す。設計どおりかは仕組みでは判定しない。自分でコードと差分を読んで判断する。スペックがなければ、元の依頼(イシュー)から設計を起こし、そのうえで `review` を付ける。
 
 1. **差分を全部読む。** 実装のブランチ・PR の差分を、スペックの要素と照らしながら読む。
-2. **見るべき所(`review.focus`)を選ぶ。** 差分の中から、人が判断すべき所だけを大事な順に 3〜7 件ほど選ぶ。選ぶのは、体験(`ux`)・設計(`design`)・拡張性(`extensibility`)・性能(`performance`)・セキュリティ(`security`)・データ(`data`)・信頼性(`reliability`、エラー処理や再試行)に効く所。コメント・整形・型の整理・名前の変更・テストの機械的な更新のような、判断の要らない変更は選ばない(`review.omitted` に1文でまとめる)。
+2. **見るべき所(`review.focus`)を選ぶ。** 差分の中から、人が判断すべき所だけを大事な順に 3〜7 件ほど選ぶ。選ぶのは、体験(`ux`)・設計(`design`)・拡張性(`extensibility`)・性能(`performance`)・セキュリティ(`security`)・データ(`data`)・信頼性(`reliability`、エラー処理や再試行)に効く所と、消したコード・リファクタリングのうち挙動や設計に影響する所(`cleanup`。呼び出し元が残っていないか、置き換え先で同じことができるか)。コメント・整形・型の整理・名前の変更・テストの機械的な更新のような、判断の要らない変更は選ばない(`review.omitted` に1文でまとめる)。
    - 1件ごとに `title`(何がどうなっているか)、`aspect`、`why`(なぜ見るべきか、何に効くか)、人に決めてほしいことがあれば `ask`、関係する設計の要素 `targets`、`code` を書く。
    - `code` には、その判断に要る部分だけの差分を `diff` に入れる(unified 形式の行。`@@` の見出しと前後数行を含め、1か所 20 行ほどまで)。`path`・`line`、PR の行へのリンクがあれば `url` も。差分を丸ごと貼らない。
-3. **設計との照合(`review.items`)を書く。** 新規・変更の部品・エンドポイント・テーブル・バケットと、すべてのストーリーについて1件ずつ。`status` は `ok`(設計どおり)/ `diff`(設計と違う)/ `missing`(未実装・未完了)。`diff` と `missing` には、何がどう違う・何が残っているかを `note` に1〜2文で書き、`code` に場所を付ける。
+3. **設計との照合(`review.items`)を書く。** 新規・変更・削除の部品・エンドポイント・テーブル・バケットと、すべてのストーリーについて1件ずつ。削除は、実際に消えていれば `ok`、コードや設定が残っていれば `missing`。`status` は `ok`(設計どおり)/ `diff`(設計と違う)/ `missing`(未実装・未完了)。`diff` と `missing` には、何がどう違う・何が残っているかを `note` に1〜2文で書き、`code` に場所を付ける。
 4. **全体を書く。** `review.summary` に実装の全体像を1〜2文、`review.source` にレビューした実装(ブランチとコミット、PR の URL)、`review.updated` に日付。
 5. 設計のほうは書き換えない。違いは `note` や見るべき所に残し、人が受け入れるか直すかを決める。受け入れると決まったら、そのとき設計を実装に合わせて直し、その要素を `ok` にする。
 6. check(照合から漏れた新規・変更の要素やストーリー、説明のない違い、コードのない見るべき所は warn)→ publish → 同じアーティファクトに出し直す。報告は、見るべき所の題と、決めてほしいことだけを短く。
@@ -83,6 +83,7 @@ sv() { if command -v specview >/dev/null; then specview "$@"; else node "${SPECV
 
 - 書くのは、この依頼で新しくなる・変わるものと、それを理解するのに要る最小限の既存部分だけ。システム全体を描かない。
 - 新規・変更・削除には `change: "new" | "modified" | "removed"` を付ける。既存のままなら付けない。
+- 削除・リファクタリングも設計の一部として書く。消える部品・つながり・エンドポイント・テーブル・バケット・フローのステップ・フィールドは、スペックから外さずに `change: "removed"` で残す(ビューアが取り消し線で描き、概要の「なくなるもの」に集める)。役目を引き継ぐ要素があれば `replacedBy` にその ID を書き、`desc` になぜ消すかを1文で書く。
 - 文章は日本語で短く。`summary` と `desc` は1文、`label` は2〜6文字程度の動詞句(「保存」「URL発行」)。UI を見ればわかることや、名前の言い換えは書かない(不要なら `desc` は省略してよい)。
 - 決めていないことは `questions`、確かめていない前提は `assumptions`。推測を事実のように書かない。
 - 判断の分かれ目は `decisions` に、理由(`why`)と採らなかった案(`alt`)を添えて書く。
@@ -95,18 +96,18 @@ sv() { if command -v specview >/dev/null; then specview "$@"; else node "${SPECV
 | --- | --- |
 | `feature` | **`id`**, **`title`**, `summary`, `updated`(YYYY-MM-DD), `ticket {id, url}` |
 | `zones[]` | **`id`**, **`name`**。配置の境界(利用者の端末 / クラウドのアカウントやプロジェクト / 外部 SaaS など)。部品の `zone` で所属させる |
-| `components[]` | **`id`**(英小文字), **`name`**, **`kind`**, `tech`, `zone`, `change`, `desc` |
-| `connections[]` | **`from`**, **`to`**(部品 id), `label`(短い動詞), `async`, `both`(双方向) |
+| `components[]` | **`id`**(英小文字), **`name`**, **`kind`**, `tech`, `zone`, `change`, `desc`, `replacedBy` |
+| `connections[]` | **`from`**, **`to`**(部品 id), `label`(短い動詞), `async`, `both`(双方向), `change` |
 | `stories[]` | **`id`** `US-n`, `who`, `want`, `why`, `acceptance[]`, `refs[]`(実現する `F-n` / `E-n` / 部品 id) |
 | `flows[]` | **`id`** `F-n`, **`title`**, `participants[]`(部品 id, 図の左からの順), `steps[]` |
-| `flows[].steps[]` | **`from`**, **`to`**(participants のどれか), **`label`**, `type`(`call` 既定 / `return` / `async`), `story`(`US-n`), `note` |
-| `endpoints[]` | **`id`** `E-n`, **`method`**, **`path`**, **`component`**, `summary`, `auth`, `change`, `request[]`, **`response {status, fields[]}`**, `errors[] {status, code, desc}` |
-| `data.tables[]` | **`store`**(部品 id), **`name`**, `file`, `change`, `accessedBy[]`(部品 id), `columns[]` |
-| `data.buckets[]` | **`store`**, **`name`**, `key`(例: `{user_id}/{uuid}`), `change`, `rules[]` |
+| `flows[].steps[]` | **`from`**, **`to`**(participants のどれか), **`label`**, `type`(`call` 既定 / `return` / `async`), `story`(`US-n`), `note`, `change` |
+| `endpoints[]` | **`id`** `E-n`, **`method`**, **`path`**, **`component`**, `summary`, `auth`, `change`, `request[]`, **`response {status, fields[]}`**, `errors[] {status, code, desc}`, `replacedBy` |
+| `data.tables[]` | **`store`**(部品 id), **`name`**, `file`, `change`, `accessedBy[]`(部品 id), `columns[]`, `replacedBy` |
+| `data.buckets[]` | **`store`**, **`name`**, `key`(例: `{user_id}/{uuid}`), `change`, `rules[]`, `replacedBy` |
 | `decisions[]` | **`id`** `D-n`, **`title`**, `why`, `alt`, `targets[]`(任意の ID) |
 | `questions[]` | **`id`** `Q-n`, **`target`**(任意の ID), **`text`** |
 | `assumptions[]` | 文字列 |
-| `review` | 実装後に足す。`updated`, `source`, `summary`, `focus[]`(**`id`** `R-n`, **`title`**, **`aspect`**, `why`, `ask`, `targets[]`, `code[]`), `omitted`, `items[]`(**`target`**, **`status`**: `ok` / `diff` / `missing`, `note`, `code[]`)。`code` の要素は `{ path, line, url, diff }` |
+| `review` | 実装後に足す。`updated`, `source`, `summary`, `focus[]`(**`id`** `R-n`, **`title`**, **`aspect`**(`ux` / `design` / `extensibility` / `performance` / `security` / `data` / `reliability` / `cleanup`), `why`, `ask`, `targets[]`, `code[]`), `omitted`, `items[]`(**`target`**, **`status`**: `ok` / `diff` / `missing`, `note`, `code[]`)。`code` の要素は `{ path, line, url, diff }` |
 
 - `kind` は部品の役割を表す(図のアイコンと色だけに効き、サービス名は `tech` に書く)。名前は Cloudflare 由来だが、ほかのクラウドも役割の近いものを選ぶ。
   - 画面: `browser`(Web)、`client`(アプリ)。処理: `worker`(サーバー・関数・コンテナ。Cloud Run、Lambda など)、`cli`、`agent`(AI エージェント)、`ai`(モデルの API)

@@ -87,7 +87,7 @@ export function Api() {
             <RowId>{e.id}</RowId>
             <span className="flex min-w-0 items-center gap-2.5">
               <Method method={e.method} />
-              <code className="min-w-0 truncate" title={e.path}>
+              <code className={cn("min-w-0 truncate", e.change === "removed" && "text-muted-foreground line-through")} title={e.path}>
                 {e.path}
               </code>
             </span>
@@ -105,7 +105,7 @@ export function Api() {
       <Card className="mt-4">
         <CardHead>
           <Method method={current.method} />
-          <CardTitle mono>{current.path}</CardTitle>
+          <CardTitle mono removed={current.change === "removed"}>{current.path}</CardTitle>
           <Change change={current.change} />
           <ReviewOf id={current.id} label />
           {current.auth && <span className="ml-auto text-xs whitespace-nowrap text-muted-foreground">{current.auth}</span>}

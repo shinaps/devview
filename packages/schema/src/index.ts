@@ -37,6 +37,8 @@ export const Component = z.object({
   change: Change.optional(),
   layout: z.object({ col: z.number().int().min(0), row: z.number().int().min(0) }).optional(),
   desc: Text.default(""),
+  /** 削除(removed)したとき、役目を引き継ぐ要素のID */
+  replacedBy: Id.optional(),
 })
 
 export const Connection = z.object({
@@ -45,6 +47,7 @@ export const Connection = z.object({
   label: Text.default(""),
   async: z.boolean().optional(),
   both: z.boolean().optional(),
+  change: Change.optional(),
 })
 
 export const Story = z.object({
@@ -64,6 +67,7 @@ export const Step = z.object({
   note: Text.optional(),
   /** このステップがどのストーリーを実現するか(ストーリーのID)。図では連続する同じストーリーのステップを帯でまとめる */
   story: Id.optional(),
+  change: Change.optional(),
 })
 
 export const Flow = z.object({
@@ -97,6 +101,7 @@ export const Endpoint = z.object({
   summary: Text.default(""),
   auth: Text.default(""),
   change: Change.optional(),
+  replacedBy: Id.optional(),
   request: z.array(Field).default([]),
   response: z.object({ status: Text, fields: z.array(Field).default([]) }),
   errors: z.array(z.object({ status: Text, code: Text, desc: Text.default("") })).default([]),
@@ -119,6 +124,7 @@ export const Table = z.object({
   name: Text,
   file: Text.optional(),
   change: Change.optional(),
+  replacedBy: Id.optional(),
   accessedBy: z.array(Id).default([]),
   columns: z.array(Column).default([]),
 })
@@ -128,6 +134,7 @@ export const Bucket = z.object({
   name: Text,
   key: Text.default(""),
   change: Change.optional(),
+  replacedBy: Id.optional(),
   rules: z.array(Text).default([]),
 })
 
@@ -156,7 +163,7 @@ export const ReviewItem = z.object({
   code: z.array(CodeRef).default([]),
 })
 /** 人が重点的に見るべき観点 */
-export const FocusAspect = z.enum(["ux", "design", "extensibility", "performance", "security", "data", "reliability"])
+export const FocusAspect = z.enum(["ux", "design", "extensibility", "performance", "security", "data", "reliability", "cleanup"])
 /**
  * 差分全体から、人が重点的に見るべき所だけを抜き出したもの。
  * コメントや整形のような判断の要らない変更は入れず、体験・設計・拡張性・性能などに効く所だけを選ぶ。
@@ -328,6 +335,14 @@ export function validate(raw: unknown): Validation {
   })
   spec.data.tables.forEach((t, i) => checkFields(t.columns, `data.tables.${i}.columns`))
 
+  // 置き換え先は削除した要素にだけ書く
+  ;[...spec.components, ...spec.endpoints, ...spec.data.tables, ...spec.data.buckets].forEach((x) => {
+    if (!x.replacedBy) return
+    const id = "id" in x ? x.id : x.name
+    need(all.has(x.replacedBy), `replacedBy`, `${id} の置き換え先 "${x.replacedBy}" がありません`)
+    if (x.change !== "removed") warnings.push({ path: "replacedBy", message: `${id} は削除(removed)ではないのに replacedBy があります` })
+  })
+
   if (spec.review) {
     const seenTargets = new Set<string>()
     spec.review.items.forEach((r, i) => {
@@ -344,17 +359,18 @@ export function validate(raw: unknown): Validation {
       if (!f.code.length) warnings.push({ path: `review.focus.${i}.code`, message: `${f.id} に見るべきコード(code)がありません` })
     })
     // 新規・変更した要素は、どれもレビューで確かめる
-    const changed = [...spec.components, ...spec.endpoints, ...spec.data.tables, ...spec.data.buckets].filter((x) => x.change && x.change !== "removed")
+    // 削除も、実際に消えたかを確かめる
+    const changed = [...spec.components, ...spec.endpoints, ...spec.data.tables, ...spec.data.buckets].filter((x) => x.change)
     changed.forEach((x) => {
       const id = "id" in x ? x.id : x.name
-      if (!seenTargets.has(id)) warnings.push({ path: "review.items", message: `${id} は${x.change === "new" ? "新規" : "変更"}ですが、実装レビューにありません` })
+      if (!seenTargets.has(id)) warnings.push({ path: "review.items", message: `${id} は${{ new: "新規", modified: "変更", removed: "削除" }[x.change!]}ですが、実装レビューにありません` })
     })
     spec.stories.forEach((st) => seenTargets.has(st.id) || warnings.push({ path: "review.items", message: `${st.id} が実装レビューにありません` }))
   }
 
   const referenced = new Set(spec.stories.flatMap((s) => s.refs))
   spec.flows.forEach((f, i) => referenced.has(f.id) || warnings.push({ path: `flows.${i}`, message: `${f.id} はどのストーリーにも紐づいていません` }))
-  spec.endpoints.forEach((e, i) => referenced.has(e.id) || warnings.push({ path: `endpoints.${i}`, message: `${e.id} はどのストーリーにも紐づいていません` }))
+  spec.endpoints.forEach((e, i) => referenced.has(e.id) || e.change === "removed" || warnings.push({ path: `endpoints.${i}`, message: `${e.id} はどのストーリーにも紐づいていません` }))
   const used = new Set([...spec.flows.flatMap((f) => f.participants), ...spec.endpoints.map((e) => e.component)])
   spec.components.forEach((c, i) => {
     if (c.change && c.change !== "removed" && !used.has(c.id))

@@ -174,8 +174,9 @@ export function CardHead({ onClick, selected, children }: { onClick?: () => void
   return <CardHeader>{children}</CardHeader>
 }
 
-export function CardTitle({ mono, children }: { mono?: boolean; children: ReactNode }) {
-  return <UICardTitle className={cn("min-w-0", mono && "font-mono")}>{children}</UICardTitle>
+/** removed なら取り消し線を引く(削除する要素だと見出しだけで分かるように) */
+export function CardTitle({ mono, removed, children }: { mono?: boolean; removed?: boolean; children: ReactNode }) {
+  return <UICardTitle className={cn("min-w-0", mono && "font-mono", removed && "text-muted-foreground line-through decoration-err/70")}>{children}</UICardTitle>
 }
 
 export function CardFoot({ children }: { children: ReactNode }) {
@@ -206,12 +207,15 @@ export function FieldTable({ cols, children }: { cols: FieldCol[]; children: Rea
     <Table
       style={{ "--cols": cols.map((c) => COL_TRACK[c]).join(" ") } as CSSProperties}
       className={cn(
-        "[&_tr[data-change=new]_td:first-child]:shadow-[inset_2px_0_var(--color-new)] [&_tr[data-change=modified]_td:first-child]:shadow-[inset_2px_0_var(--color-mod)]",
+        "[&_tr[data-change=new]_td:first-child]:shadow-[inset_2px_0_var(--color-new)] [&_tr[data-change=modified]_td:first-child]:shadow-[inset_2px_0_var(--color-mod)] [&_tr[data-change=removed]_td:first-child]:shadow-[inset_2px_0_var(--color-err)]",
+        // 削除する行は名前と型に取り消し線を引く(説明は理由を読めるよう線を引かない)
+        // 名前は inline-flex の中にあり、取り消し線が子に伝わらないので code にも直接引く
+        "[&_tr[data-change=removed]_td:not(:last-child)]:line-through [&_tr[data-change=removed]_td:not(:last-child)]:decoration-err/70 [&_tr[data-change=removed]_td:first-child_code]:line-through [&_tr[data-change=removed]_td:first-child_code]:decoration-err/70",
         "md:block md:[&_tbody]:grid md:[&_tbody]:grid-cols-(--cols) md:[&_tr]:contents",
         "max-md:block max-md:[&_tbody]:block",
         "max-md:[&_tr]:flex max-md:[&_tr]:flex-wrap max-md:[&_tr]:items-baseline max-md:[&_tr]:gap-x-3 max-md:[&_tr]:gap-y-1 max-md:[&_tr]:border-b max-md:[&_tr]:border-line max-md:[&_tr]:px-4.5 max-md:[&_tr]:py-2.5 max-md:[&_tr:last-child]:border-b-0",
         "max-md:[&_td]:border-0 max-md:[&_td]:p-0 max-md:[&_td:empty]:hidden max-md:[&_td:last-child]:basis-full",
-        "max-md:[&_tr[data-change]_td:first-child]:shadow-none max-md:[&_tr[data-change=new]]:shadow-[inset_2px_0_var(--color-new)] max-md:[&_tr[data-change=modified]]:shadow-[inset_2px_0_var(--color-mod)]",
+        "max-md:[&_tr[data-change]_td:first-child]:shadow-none max-md:[&_tr[data-change=new]]:shadow-[inset_2px_0_var(--color-new)] max-md:[&_tr[data-change=modified]]:shadow-[inset_2px_0_var(--color-mod)] max-md:[&_tr[data-change=removed]]:shadow-[inset_2px_0_var(--color-err)]",
       )}
     >
       <TableBody>{children}</TableBody>

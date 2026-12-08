@@ -22,7 +22,7 @@ const LABEL_PAD_X = 14
 type Pt = { x: number; y: number }
 type CompData = { id: string; name: string; tech: string; kind: Spec["components"][number]["kind"]; change?: "new" | "modified" | "removed"; review?: ReviewStatusKind; state: "sel" | "rel" | "dim" | "idle"; flash: boolean }
 type ZoneData = { name: string }
-type EdgeData = { points: Pt[]; label: string; labelBox?: Box; async?: boolean; state: "on" | "dim" | "idle"; onHover: (on: boolean) => void }
+type EdgeData = { points: Pt[]; label: string; labelBox?: Box; async?: boolean; removed?: boolean; state: "on" | "dim" | "idle"; onHover: (on: boolean) => void }
 
 /* ---------- ラベルの幅 ---------- */
 
@@ -322,7 +322,7 @@ async function layout(spec: Spec) {
 const NODE_CHANGE = {
   new: "border-[color-mix(in_srgb,var(--color-new)_45%,var(--color-line-2))]",
   modified: "border-[color-mix(in_srgb,var(--color-mod)_50%,var(--color-line-2))]",
-  removed: undefined,
+  removed: "border-dashed border-[color-mix(in_srgb,var(--color-err)_50%,var(--color-line-2))] bg-soft",
 }
 /** 線は React Flow のハンドルを使わず ELK の座標で引くので、ハンドルは見えない点にする */
 const handleClass = "pointer-events-none size-px! min-w-0! border-0! opacity-0"
@@ -330,9 +330,10 @@ const handleClass = "pointer-events-none size-px! min-w-0! border-0! opacity-0"
 /** React Flow の既定の線スタイルより優先させるため、インラインで渡す */
 function edgeStyle(data: EdgeData) {
   return {
-    stroke: data.state === "on" ? "var(--color-primary)" : "var(--color-edge)",
+    stroke: data.state === "on" ? "var(--color-primary)" : data.removed ? "var(--color-err)" : "var(--color-edge)",
     strokeWidth: data.state === "on" ? 1.75 : 1.5,
-    strokeDasharray: data.async ? "5 4" : undefined,
+    // 削除するつながりは細かい破線で、非同期(長い破線)と見分ける
+    strokeDasharray: data.removed ? "2 3" : data.async ? "5 4" : undefined,
     opacity: data.state === "dim" ? 0.35 : 1,
     transition: "stroke 120ms, opacity 160ms",
   }
@@ -359,7 +360,7 @@ const CompNode = memo(function CompNode({ data }: NodeProps<Node<CompData>>) {
       {data.change && <Pill change={data.change} className="absolute -top-2.5 right-2.5 shadow-[0_0_0_2px_var(--color-raised)]" />}
       <KindIcon kind={data.kind} className={sel ? "border-kind/40 bg-kind/16" : undefined} />
       <span className="flex min-w-0 flex-col">
-        <span className="min-w-0 truncate text-sm font-semibold" title={data.name}>
+        <span className={cn("min-w-0 truncate text-sm font-semibold", data.change === "removed" && "text-muted-foreground line-through")} title={data.name}>
           {data.name}
         </span>
         <span className="min-w-0 truncate text-2xs text-muted-foreground" title={data.tech}>
@@ -411,6 +412,7 @@ function ElkEdge({ data, markerEnd, markerStart }: EdgeProps<Edge<EdgeData>>) {
             onPointerLeave={() => data.onHover(false)}
             className={cn(
               "nodrag nopan pointer-events-auto absolute rounded-sm border border-line-2 bg-panel text-center text-2xs font-medium whitespace-nowrap text-muted-foreground",
+              data.removed && "text-err line-through",
               data.state === "on" && "border-primary-ring bg-primary-soft text-primary",
               data.state === "dim" && "opacity-45",
             )}
@@ -575,7 +577,7 @@ function Canvas() {
     }
     const edges: Edge<EdgeData>[] = spec.connections.map((k, i) => {
       const state = !active ? "idle" : isOn(k) ? "on" : "dim"
-      const color = state === "on" ? "var(--color-primary)" : "var(--color-edge)"
+      const color = state === "on" ? "var(--color-primary)" : k.change === "removed" ? "var(--color-err)" : "var(--color-edge)"
       const marker = { type: MarkerType.ArrowClosed, color, width: 14, height: 14 }
       return {
         id: `e${i}`,
@@ -584,7 +586,7 @@ function Canvas() {
         type: "elk",
         markerEnd: marker,
         markerStart: k.both ? marker : undefined,
-        data: { points: laid.paths[i], label: k.label, labelBox: laid.labelBoxes[i], async: k.async, state, onHover: (on) => setHover(on ? { edge: i } : null) },
+        data: { points: laid.paths[i], label: k.label, labelBox: laid.labelBoxes[i], async: k.async, removed: k.change === "removed", state, onHover: (on) => setHover(on ? { edge: i } : null) },
       }
     })
     // 選択に関わる線を最後に描いて上に出す(zIndex を使うとラベルより上に来てしまう)

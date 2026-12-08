@@ -25,7 +25,7 @@ export function Data() {
           <Card key={t.name} data-ref={t.name} current={selected === t.name}>
             <CardHead onClick={() => select(t.name)} selected={selected === t.name}>
               {storeIcon(t.store)}
-              <CardTitle>{t.name}</CardTitle>
+              <CardTitle removed={t.change === "removed"}>{t.name}</CardTitle>
               <Change change={t.change} />
               <ReviewOf id={t.name} label />
               {t.file && <code className="min-w-0 truncate text-xs text-muted-foreground">{t.file}</code>}
@@ -66,7 +66,7 @@ export function Data() {
         <Card key={b.name} data-ref={b.name} current={selected === b.name}>
           <CardHead onClick={() => select(b.name)} selected={selected === b.name}>
             {storeIcon(b.store)}
-            <CardTitle>{b.name}</CardTitle>
+            <CardTitle removed={b.change === "removed"}>{b.name}</CardTitle>
             <Change change={b.change} />
             <ReviewOf id={b.name} label />
             <code className="min-w-0 text-xs text-muted-foreground">{b.key}</code>

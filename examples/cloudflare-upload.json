@@ -51,6 +51,15 @@
       "tech": "D1",
       "zone": "cf",
       "desc": "写真のメタデータを持つ。"
+    },
+    {
+      "id": "thumbs",
+      "name": "THUMBS",
+      "kind": "queue",
+      "tech": "Queues",
+      "zone": "cf",
+      "change": "removed",
+      "desc": "サムネイル生成のキュー。表示時に画像変換で作るので不要になる。"
     }
   ],
   "connections": [
@@ -73,6 +82,13 @@
       "from": "api",
       "to": "db",
       "label": "読み書き"
+    },
+    {
+      "from": "api",
+      "to": "thumbs",
+      "label": "投入",
+      "async": true,
+      "change": "removed"
     }
   ],
   "stories": [
@@ -134,6 +150,14 @@
           "label": "URL",
           "type": "return",
           "story": "US-1"
+        },
+        {
+          "from": "web",
+          "to": "api",
+          "label": "ファイル送信",
+          "story": "US-1",
+          "change": "removed",
+          "note": "旧方式。R2 への直接アップロードに置き換える。"
         },
         {
           "from": "web",
@@ -290,6 +314,13 @@
                 "type": "string",
                 "required": true,
                 "desc": "表示用URL。"
+              },
+              {
+                "name": "thumbnailUrl",
+                "type": "string",
+                "required": true,
+                "desc": "サムネイルのURL。表示時の変換で作るのでなくす。",
+                "change": "removed"
               }
             ]
           },
@@ -301,6 +332,29 @@
         ]
       },
       "errors": []
+    },
+    {
+      "id": "E-4",
+      "method": "POST",
+      "path": "/photos/upload",
+      "component": "api",
+      "summary": "Worker が写真を受けて R2 に書く(旧方式)。",
+      "auth": "セッション",
+      "change": "removed",
+      "replacedBy": "E-1",
+      "request": [
+        {
+          "name": "file",
+          "type": "File",
+          "required": true,
+          "desc": "写真の本体。"
+        }
+      ],
+      "response": {
+        "status": "201",
+        "fields": []
+      },
+      "errors": []
     }
   ],
   "data": {
@@ -308,7 +362,7 @@
       {
         "store": "db",
         "name": "photos",
-        "change": "new",
+        "change": "modified",
         "accessedBy": [
           "api"
         ],
@@ -336,6 +390,13 @@
             "type": "TEXT",
             "key": "IDX",
             "desc": "一覧の並び順。"
+          },
+          {
+            "name": "thumb_key",
+            "type": "TEXT",
+            "key": "",
+            "desc": "サムネイルの R2 キー。",
+            "change": "removed"
           }
         ]
       }
@@ -457,6 +518,26 @@
             "line": 58
           }
         ]
+      },
+      {
+        "target": "E-4",
+        "status": "ok",
+        "code": [
+          {
+            "path": "api/src/routes/upload.ts"
+          }
+        ]
+      },
+      {
+        "target": "thumbs",
+        "status": "missing",
+        "note": "wrangler の設定にキューのバインディングが残っている。",
+        "code": [
+          {
+            "path": "api/wrangler.jsonc",
+            "line": 20
+          }
+        ]
       }
     ],
     "summary": "写真の署名付きURLの発行・登録・一覧を Worker に足し、画面からは R2 へ直接アップロードする。一覧のページ分けは未実装。",
@@ -511,6 +592,24 @@
             "path": "web/src/pages/Upload.tsx",
             "line": 41,
             "diff": "@@ -38,7 +38,7 @@ async function onDone(key: string) {\n   const { photo } = await api.post(\"/photos\", { key })\n-  await refetch()\n+  setPhotos((xs) => [photo, ...xs])\n"
+          }
+        ]
+      },
+      {
+        "id": "R-4",
+        "title": "旧アップロード API とサムネイル生成を消した",
+        "aspect": "cleanup",
+        "why": "古いアプリが E-4 を呼ぶと 404 になる。サムネイルは表示時の変換に移り、キューの処理がなくなる。",
+        "ask": "古いアプリの利用者が残っていないか確認できているか。",
+        "targets": [
+          "E-4",
+          "thumbs",
+          "E-1"
+        ],
+        "code": [
+          {
+            "path": "api/src/routes/upload.ts",
+            "diff": "@@ -1,12 +0,0 @@\n-export const upload = route.post(async (c) => {\n-  const form = await c.req.formData()\n-  const file = form.get(\"file\") as File\n-  const key = `${c.var.user.id}/${crypto.randomUUID()}`\n-  await c.env.PHOTOS.put(key, file.stream())\n-  await c.env.THUMBS.send({ key })\n-  return c.json({ key }, 201)\n-})\n"
           }
         ]
       }

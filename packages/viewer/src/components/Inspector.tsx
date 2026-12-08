@@ -2,7 +2,7 @@ import type { Spec } from "@specview/schema"
 import { ArrowDownToLine, ArrowLeft, ArrowLeftRight, ArrowRight, ArrowUpFromLine, ChevronRight, CircleHelp, Lightbulb, MousePointerClick, X } from "lucide-react"
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react"
 import { cn } from "@/lib/utils"
-import type { Model, Ref, RefKind } from "../lib/model"
+import { findRaw, type Model, type Ref, type RefKind } from "../lib/model"
 import { useSpecData, useUI } from "../lib/store"
 import { Change, Checks, chipsClass, CodeLocations, Collapse, IconButton, KindGlyph, KindIcon, LeavesView, Method, MiniFields, RefChip, ReviewMark } from "./parts"
 
@@ -322,6 +322,7 @@ export function Inspector({ shown }: { shown?: string | null }) {
   const decisions = back.filter((b) => model.refs.get(b)?.kind === "decision")
   const Detail = DETAIL[ref.kind]
   const review = model.review.get(id)
+  const replacedBy = (findRaw(model, id) as { replacedBy?: string } | undefined)?.replacedBy
 
   // 右上のボタンの数だけ、見出しの右に余白を空ける
   return (
@@ -337,6 +338,13 @@ export function Inspector({ shown }: { shown?: string | null }) {
         </IconButton>
       </div>
       <Detail model={model} id={id} back={back} />
+      {replacedBy && (
+        <Group title="置き換え先">
+          <Item id={replacedBy} icon={<ArrowRight size={13} aria-hidden="true" className="text-faint" />}>
+            {model.refs.get(replacedBy)?.label ?? replacedBy}
+          </Item>
+        </Group>
+      )}
       {review && (
         <Group title="実装">
           <ReviewMark status={review.status} label />

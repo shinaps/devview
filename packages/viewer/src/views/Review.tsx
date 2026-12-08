@@ -1,5 +1,5 @@
 import type { FocusAspectKind, ReviewStatusKind } from "@specview/schema"
-import { CircleHelp, Database, Gauge, LifeBuoy, MousePointerClick, Puzzle, Shapes, ShieldCheck, type LucideIcon } from "lucide-react"
+import { CircleHelp, Database, Eraser, Gauge, LifeBuoy, MousePointerClick, Puzzle, Shapes, ShieldCheck, type LucideIcon } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Card, chipsClass, CodeLocations, List, Page, Prose, RefChip, RefTag, REVIEW_META, ReviewMark, Row, RowId, RowSide, Section } from "../components/parts"
 import { useSpecData, useUI } from "../lib/store"
@@ -12,6 +12,7 @@ const ASPECT: Record<FocusAspectKind, { label: string; icon: LucideIcon }> = {
   security: { label: "セキュリティ", icon: ShieldCheck },
   data: { label: "データ", icon: Database },
   reliability: { label: "信頼性", icon: LifeBuoy },
+  cleanup: { label: "削除・整理", icon: Eraser },
 }
 
 const PROBLEMS: ReviewStatusKind[] = ["diff", "missing"]

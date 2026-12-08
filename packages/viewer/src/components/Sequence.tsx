@@ -236,6 +236,7 @@ export function Sequence({ flow, emphasis }: { flow: Flow; emphasis?: string }) 
               ["call", "var(--color-ink)"],
               ["return", "var(--color-faint)"],
               ["async", "var(--color-primary)"],
+              ["removed", "var(--color-err)"],
             ].map(([t, c]) => (
               <marker key={t} id={mk(t)} viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
                 <path d="M0,0L10,5L0,10z" fill={c} />
@@ -254,7 +255,10 @@ export function Sequence({ flow, emphasis }: { flow: Flow; emphasis?: string }) 
             const d = x2 > x1 ? 1 : -1
             const box = boxes[i]
             const style = { ...(st.story ? color(st.story) : {}), "--halo": st.story ? bandFill(strength(st.story)) : "var(--color-panel)" } as CSSProperties
-            const lineClass = cn("fill-none stroke-[1.2] transition-[stroke-width] duration-100", STEP_LINE[t], st.note && "group-hover/step:stroke-2 group-focus-visible/step:stroke-2")
+            // 削除するステップは赤い細かい破線と取り消し線で、なくなることがわかるようにする
+            const removed = st.change === "removed"
+            const marker = `url(#${mk(removed ? "removed" : t)})`
+            const lineClass = cn("fill-none stroke-[1.2] transition-[stroke-width] duration-100", removed ? "stroke-err [stroke-dasharray:2_3]" : STEP_LINE[t], st.note && "group-hover/step:stroke-2 group-focus-visible/step:stroke-2")
             const label = (
               <text
                 ref={(el) => {
@@ -263,7 +267,7 @@ export function Sequence({ flow, emphasis }: { flow: Flow; emphasis?: string }) 
                 x={self ? x1 + 38 : (x1 + x2) / 2}
                 y={self ? y + 4 : y - 8}
                 textAnchor={self ? undefined : "middle"}
-                className={cn(textClass, t === "return" && "fill-muted-foreground")}
+                className={cn(textClass, t === "return" && "fill-muted-foreground", removed && "fill-err")}
               >
                 <tspan className={noClass}>{i + 1}</tspan>
                 {self ? " " : "  "}
@@ -273,11 +277,13 @@ export function Sequence({ flow, emphasis }: { flow: Flow; emphasis?: string }) 
             const body = (
               <>
                 {self ? (
-                  <path d={`M${x1},${y - 8} h30 v16 h-28`} markerEnd={`url(#${mk(t)})`} className={lineClass} />
+                  <path d={`M${x1},${y - 8} h30 v16 h-28`} markerEnd={marker} className={lineClass} />
                 ) : (
-                  <line x1={x1 + d * 3} y1={y} x2={x2 - d * 4} y2={y} markerEnd={`url(#${mk(t)})`} className={lineClass} />
+                  <line x1={x1 + d * 3} y1={y} x2={x2 - d * 4} y2={y} markerEnd={marker} className={lineClass} />
                 )}
                 {label}
+                {/* 取り消し線は線で引く。text-decoration だと文字の縁取り(stroke)まで太い線になって読めなくなる */}
+                {removed && box && <line x1={box.x} x2={box.x + box.width} y1={box.y + box.height / 2} y2={box.y + box.height / 2} className="stroke-err stroke-1" />}
                 {st.note && box && (
                   <MessageSquareText
                     x={box.x + box.width + NOTE_GAP}

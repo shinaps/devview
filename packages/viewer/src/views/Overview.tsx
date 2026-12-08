@@ -1,6 +1,7 @@
 import type { ReviewStatusKind } from "@specview/schema"
-import { ArrowRight, CircleHelp, Lightbulb, ListChecks, ScanSearch } from "lucide-react"
+import { ArrowRight, CircleHelp, Lightbulb, ListChecks, ScanSearch, Trash2 } from "lucide-react"
 import { ChipText, List, Page, Prose, RefTag, REVIEW_META, ReviewMark, Row, RowId, RowSide, Section } from "../components/parts"
+import { refTitle } from "../lib/model"
 import { useSpecData, useUI } from "../lib/store"
 import { ArchCanvas } from "./ArchCanvas"
 
@@ -17,6 +18,8 @@ export function Overview() {
 
       <Prose className="mt-10">
         {s.review && <ReviewSummary />}
+
+        <Removed />
 
         {s.questions.length > 0 && (
           <Section icon={CircleHelp} title="未決事項">
@@ -93,6 +96,89 @@ function ReviewSummary() {
         ))}
         <ArrowRight size={14} aria-hidden="true" className="ml-auto text-faint" />
       </button>
+    </Section>
+  )
+}
+
+/**
+ * なくなるもの。削除は図や表の中では目立ちにくいので、要素・つながり・ステップ・フィールドを1か所に集める。
+ * 置き換え先があれば並べ、リファクタリングで何が何に移ったかを追えるようにする。
+ */
+function Removed() {
+  const { model } = useSpecData()
+  const { select, selected } = useUI()
+  const s = model.spec
+  const gone = (x: { change?: string }) => x.change === "removed"
+  const items = [
+    ...s.components.filter(gone).map((c) => ({ id: c.id, desc: c.desc, replacedBy: c.replacedBy })),
+    ...s.endpoints.filter(gone).map((e) => ({ id: e.id, desc: e.summary, replacedBy: e.replacedBy })),
+    ...[...s.data.tables, ...s.data.buckets].filter(gone).map((t) => ({ id: t.name, desc: "", replacedBy: t.replacedBy })),
+  ]
+  const name = (id: string) => model.components.get(id)?.name ?? id
+  const conns = s.connections.filter(gone).map((k) => ({ text: `${name(k.from)} → ${name(k.to)}`, sub: k.label }))
+  const steps = s.flows.flatMap((f) => f.steps.map((st, i) => ({ st, i, f })).filter(({ st }) => gone(st)).map(({ st, i, f }) => ({ flow: f.id, text: `${i + 1}. ${st.label}`, sub: `${name(st.from)} → ${name(st.to)}` })))
+  // フィールドは入れ子もたどって、どのエンドポイント・テーブルのどの位置かを名前の連なりで示す
+  type F = { name: string; change?: string; fields?: F[] }
+  const walk = (fs: F[] | undefined, path: string[], owner: string, out: { owner: string; text: string }[]) =>
+    fs?.forEach((f) => {
+      if (gone(f)) out.push({ owner, text: [...path, f.name].join(" › ") })
+      walk(f.fields, [...path, f.name], owner, out)
+    })
+  const fields: { owner: string; text: string }[] = []
+  s.endpoints.forEach((e) => {
+    walk(e.request, [], e.id, fields)
+    walk(e.response.fields, [], e.id, fields)
+  })
+  s.data.tables.forEach((t) => walk(t.columns, [], t.name, fields))
+  const total = items.length + conns.length + steps.length + fields.length
+  if (!total) return null
+  return (
+    <Section icon={Trash2} title="なくなるもの" count={total}>
+      <List>
+        {items.map((x) => (
+          <Row key={x.id} data-ref={x.id} selected={selected === x.id} onClick={() => select(x.id)}>
+            <RowId tone="error">削除</RowId>
+            <span className="min-w-0">
+              <span className="line-through decoration-err/70">{refTitle(model, x.id)}</span>
+              {x.desc && <span className="mt-1 block text-sm text-muted-foreground">{x.desc}</span>}
+            </span>
+            {x.replacedBy && (
+              <RowSide className="items-center">
+                <ArrowRight size={14} aria-label="置き換え先" className="text-faint" />
+                <RefTag id={x.replacedBy} />
+              </RowSide>
+            )}
+          </Row>
+        ))}
+        {conns.map((x, i) => (
+          <Row key={`c${i}`}>
+            <RowId tone="error">接続</RowId>
+            <span className="line-through decoration-err/70">{x.text}</span>
+            <RowSide>{x.sub && <ChipText>{x.sub}</ChipText>}</RowSide>
+          </Row>
+        ))}
+        {steps.map((x, i) => (
+          <Row key={`s${i}`} onClick={() => select(x.flow)} selected={selected === x.flow}>
+            <RowId tone="error">手順</RowId>
+            <span className="min-w-0">
+              <span className="line-through decoration-err/70">{x.text}</span>
+              <span className="mt-1 block text-sm text-muted-foreground">{x.sub}</span>
+            </span>
+            <RowSide>
+              <RefTag id={x.flow} />
+            </RowSide>
+          </Row>
+        ))}
+        {fields.map((x, i) => (
+          <Row key={`f${i}`} onClick={() => select(x.owner)} selected={selected === x.owner}>
+            <RowId tone="error">項目</RowId>
+            <code className="line-through decoration-err/70">{x.text}</code>
+            <RowSide>
+              <RefTag id={x.owner} />
+            </RowSide>
+          </Row>
+        ))}
+      </List>
     </Section>
   )
 }
