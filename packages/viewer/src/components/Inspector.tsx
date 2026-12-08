@@ -9,7 +9,7 @@ import { absPath, EDITORS, useEditor, type EditorId } from "../lib/editor"
 import { addedLines, highlightLines } from "../lib/highlight"
 import { CODE_PREFIX, findRaw, type Model, type Ref, type RefKind } from "../lib/model"
 import { useSpecData, useUI } from "../lib/store"
-import { Change, Checks, chipsClass, CodeBlock, CodeLine, CodeLocations, Collapse, IconButton, KindGlyph, KindIcon, LeavesView, Method, MiniFields, RefChip, ReviewMark } from "./parts"
+import { Change, Checks, chipsClass, CodeBlock, CodeLine, CodeLocations, CopyButton, Collapse, IconButton, KindGlyph, KindIcon, LeavesView, Method, MiniFields, RefChip, ReviewMark } from "./parts"
 
 const groupClass = "mt-6 border-t border-line pt-4"
 const groupHeadClass = "mb-2.5 text-xs font-medium text-faint"
@@ -615,8 +615,19 @@ function OpenInEditor({ path, line }: { path: string; line: number }) {
       </DropdownMenuGroup>
     </DropdownMenuContent>
   )
+  // 埋め込みの枠(claude.ai のアーティファクトなど)では、エディタを起動するリンクがブロックされる。
+  // そこではパスと行をコピーして、エディタのファイルを開く操作(VS Code の ⌘P、JetBrains の ⇧⌘O など)に貼ってもらう
+  const framed = window.self !== window.top
+  const copy = <CopyButton text={`${path}:${line}`} label="パスと行をコピー" />
+  if (framed)
+    return (
+      <div className="mt-3 flex items-center gap-1.5 text-xs text-faint">
+        {copy}
+        エディタのファイルを開く操作(⌘P など)に貼ると、この行を開けます
+      </div>
+    )
   return (
-    <div className="mt-3">
+    <div className="mt-3 flex items-center gap-1.5">
       {editor ? (
         <ButtonGroup>
           <Button variant="outline" size="sm" nativeButton={false} render={<a href={editor.url(path, line)} />}>
@@ -640,6 +651,7 @@ function OpenInEditor({ path, line }: { path: string; line: number }) {
           {menu}
         </DropdownMenu>
       )}
+      {copy}
     </div>
   )
 }
