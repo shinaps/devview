@@ -30,6 +30,8 @@ export function Sidebar({ onSearch }: { onSearch: () => void }) {
     review: s.review?.focus.length,
   }
   const mac = isMac()
+  const views = viewsFor(s)
+  const groups = [...new Set(views.map((v) => VIEW_META[v].group))].map((g) => [g, views.filter((v) => VIEW_META[v].group === g)] as const)
   return (
     <aside className="flex flex-col overflow-y-auto border-r border-line bg-side px-2.5 py-3 max-md:sticky max-md:top-0 max-md:z-10 max-md:flex-row max-md:items-center max-md:gap-1.5 max-md:overflow-x-auto max-md:border-r-0 max-md:border-b max-md:px-2.5 max-md:py-1.5">
       <div className="flex items-center gap-2.25 px-2.5 pt-1 pb-4 font-semibold tracking-[-0.01em] max-md:p-0 max-md:pr-1">
@@ -77,28 +79,33 @@ export function Sidebar({ onSearch }: { onSearch: () => void }) {
         </div>
       )}
 
-      <nav className="flex flex-col gap-1 max-md:flex-row" aria-label="ビュー">
-        {specs.length > 1 && <h2 className={cn(sideHeadClass, "max-md:hidden")}>選んだスペックの中身</h2>}
-        {viewsFor(s).map((v) => {
-          const M = VIEW_META[v]
-          return (
-            <a
-              key={v}
-              href={`#${v}`}
-              className={sideItemClass}
-              aria-current={view === v ? "page" : undefined}
-              aria-label={M.label}
-              onClick={(e) => {
-                e.preventDefault()
-                setView(v)
-              }}
-            >
-              <M.icon size={15} strokeWidth={1.75} aria-hidden="true" />
-              <span className="max-md:hidden">{M.label}</span>
-              {counts[v] !== undefined && <span className="ml-auto text-xs text-faint tabular-nums max-md:hidden">{counts[v]}</span>}
-            </a>
-          )
-        })}
+      <nav className="flex flex-col gap-4 max-md:flex-row max-md:gap-1.5" aria-label="ビュー">
+        {groups.map(([g, vs], gi) => (
+          // 設計と実装のビューは、見出しと間隔で別のまとまりに見せる(狭い幅では区切り線)
+          <div key={g} className={cn("flex flex-col gap-1 max-md:flex-row", gi > 0 && "max-md:border-l max-md:border-line max-md:pl-1.5")}>
+            {(groups.length > 1 || specs.length > 1) && <h2 className={cn(sideHeadClass, "max-md:hidden")}>{groups.length > 1 ? g : "選んだスペックの中身"}</h2>}
+            {vs.map((v) => {
+              const M = VIEW_META[v]
+              return (
+                <a
+                  key={v}
+                  href={`#${v}`}
+                  className={sideItemClass}
+                  aria-current={view === v ? "page" : undefined}
+                  aria-label={M.label}
+                  onClick={(e) => {
+                    e.preventDefault()
+                    setView(v)
+                  }}
+                >
+                  <M.icon size={15} strokeWidth={1.75} aria-hidden="true" />
+                  <span className="max-md:hidden">{M.label}</span>
+                  {counts[v] !== undefined && <span className="ml-auto text-xs text-faint tabular-nums max-md:hidden">{counts[v]}</span>}
+                </a>
+              )
+            })}
+          </div>
+        ))}
       </nav>
       <Controls />
     </aside>
