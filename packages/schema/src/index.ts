@@ -259,6 +259,23 @@ export function collectIds(spec: Spec): Set<string> {
   return ids
 }
 
+/**
+ * スキーマにない項目を拾う。スキーマは知らない項目を黙って捨てるので、綴りを間違えた項目(storys など)がビューアから消えたことに気づけない。
+ * 読んだ元のデータと検証後のデータを並べてたどり、検証後に残らなかったキーを注意として返す。
+ */
+function unknownKeys(raw: unknown, parsed: unknown, path: string, out: Issue[]) {
+  if (Array.isArray(raw) && Array.isArray(parsed)) {
+    raw.forEach((x, i) => unknownKeys(x, parsed[i], path ? `${path}.${i}` : String(i), out))
+    return
+  }
+  if (!raw || !parsed || typeof raw !== "object" || typeof parsed !== "object" || Array.isArray(raw)) return
+  for (const k of Object.keys(raw)) {
+    const p = path ? `${path}.${k}` : k
+    if (k in parsed) unknownKeys((raw as Record<string, unknown>)[k], (parsed as Record<string, unknown>)[k], p, out)
+    else if (k !== "$schema") out.push({ path: p, message: `"${k}" はスキーマにない項目なので表示されません(綴りを確かめてください)` })
+  }
+}
+
 /** スキーマ検証と参照チェックをまとめて行う。 */
 export function validate(raw: unknown): Validation {
   const parsed = Spec.safeParse(raw)
@@ -288,12 +305,21 @@ export function validate(raw: unknown): Validation {
     ["decisions", spec.decisions],
     ["questions", spec.questions],
   ]
-  for (const [kind, list] of kinds)
+  // 参照は名前空間を分けずに1つのIDで引くので、ゾーン・テーブル・バケットの名前も含めて重ならないようにする
+  const named: [string, { id: string }[]][] = [
+    ["zones", spec.zones],
+    ["data.tables", spec.data.tables.map((t) => ({ id: t.name }))],
+    ["data.buckets", spec.data.buckets.map((b) => ({ id: b.name }))],
+  ]
+  for (const [kind, list] of [...kinds, ...named])
     list.forEach((x, i) => {
       const prev = seen.get(x.id)
-      if (prev) errors.push({ path: `${kind}.${i}.id`, message: `ID "${x.id}" が ${prev} と重複しています` })
+      const at = kind.startsWith("data.") ? `${kind}.${i}.name` : `${kind}.${i}.id`
+      if (prev) errors.push({ path: at, message: `ID "${x.id}" が ${prev} と重複しています(参照先が決まらないので、別の名前にしてください)` })
       else seen.set(x.id, `${kind}.${i}`)
     })
+
+  unknownKeys(raw, spec, "", warnings)
 
   spec.components.forEach((c, i) => c.zone && need(zones.has(c.zone), `components.${i}.zone`, `zone "${c.zone}" がありません`))
   spec.connections.forEach((k, i) => {
@@ -311,10 +337,11 @@ export function validate(raw: unknown): Validation {
     })
   })
   spec.endpoints.forEach((e, i) => need(comps.has(e.component), `endpoints.${i}.component`, `部品 "${e.component}" がありません`))
-  ;[...spec.data.tables, ...spec.data.buckets].forEach((t, i) => {
-    need(comps.has(t.store), `data.${i}.store`, `ストア "${t.store}" が部品にありません`)
-    if ("accessedBy" in t) t.accessedBy.forEach((a, j) => need(comps.has(a), `data.${i}.accessedBy.${j}`, `部品 "${a}" がありません`))
+  spec.data.tables.forEach((t, i) => {
+    need(comps.has(t.store), `data.tables.${i}.store`, `ストア "${t.store}" が部品にありません`)
+    t.accessedBy.forEach((a, j) => need(comps.has(a), `data.tables.${i}.accessedBy.${j}`, `部品 "${a}" がありません`))
   })
+  spec.data.buckets.forEach((b, i) => need(comps.has(b.store), `data.buckets.${i}.store`, `ストア "${b.store}" が部品にありません`))
   spec.decisions.forEach((d, i) => d.targets.forEach((t, j) => need(all.has(t), `decisions.${i}.targets.${j}`, `参照 "${t}" がありません`)))
   spec.questions.forEach((q, i) => need(all.has(q.target), `questions.${i}.target`, `参照 "${q.target}" がありません`))
 

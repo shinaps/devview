@@ -9,6 +9,10 @@
     "check": "node packages/cli/bin/specview.js check",
     "serve": "node packages/cli/bin/specview.js serve",
     "example": "node packages/cli/bin/specview.js serve examples",
-    "typecheck": "pnpm -r typecheck"
+    "typecheck": "pnpm -r typecheck",
+    "smoke": "node scripts/smoke.mjs"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.65.2"
   }
 }

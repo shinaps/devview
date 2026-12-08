@@ -5,6 +5,7 @@ import { Kbd } from "@/components/ui/kbd"
 import { viewsFor, type RefKind } from "../lib/model"
 import { useSpecData, useUI } from "../lib/store"
 import { KindGlyph, VIEW_META } from "./parts"
+import { copyText } from "../lib/clipboard"
 
 const KIND_LABEL: Partial<Record<RefKind, string>> = {
   component: "部品",
@@ -47,7 +48,7 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
     onOpenChange(false)
     setQ("")
     if (value.startsWith("view:")) setView(value.slice(5) as never)
-    else if (value === "act:copy") void navigator.clipboard.writeText(JSON.stringify(model.spec, null, 2)).catch(() => undefined)
+    else if (value === "act:copy") void copyText(JSON.stringify(model.spec, null, 2))
     else go(value.slice(4))
   }
   return (

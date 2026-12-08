@@ -254,7 +254,11 @@ const SPACING = {
 async function layout(spec: Spec) {
   // ラベルの幅を実際のフォントで測るため、フォントの読み込みを待つ
   await document.fonts?.ready
-  const inZone = new Set(spec.components.filter((c) => c.zone).map((c) => c.id))
+  // 参照エラーのあるスペック(serve で編集中など)でも図を描けるよう、ない zone に属する部品はトップレベルに置き、
+  // ない部品につながる線は配置に渡さない(ELK は存在しない端点で失敗する)
+  const zoneIds = new Set(spec.zones.map((z) => z.id))
+  const compIds = new Set(spec.components.map((c) => c.id))
+  const inZone = new Set(spec.components.filter((c) => c.zone && zoneIds.has(c.zone)).map((c) => c.id))
   const leaf = (id: string): ElkNode => ({ id, width: NW, height: NH })
   const graph: ElkNode = {
     id: "root",
@@ -284,7 +288,7 @@ async function layout(spec: Spec) {
         })),
       ...spec.components.filter((c) => !inZone.has(c.id)).map((c) => leaf(c.id)),
     ],
-    edges: spec.connections.map((k, i) => ({ id: `e${i}`, sources: [k.from], targets: [k.to] })),
+    edges: spec.connections.flatMap((k, i) => (compIds.has(k.from) && compIds.has(k.to) ? [{ id: `e${i}`, sources: [k.from], targets: [k.to] }] : [])),
   }
   const out = await elk.layout(graph)
   const raw: ElkExtendedEdge[] = []
@@ -314,7 +318,8 @@ async function layout(spec: Spec) {
     spec.connections.map((k) => k.label || undefined),
     [...boxes, ...zoneTitles],
   )
-  return { out, paths, labelBoxes }
+  // 配置を計算したスペックも返す。live reload で新しいスペックが来ても、配置が追いつくまでは古い配置と古いスペックの組で描く
+  return { spec, out, paths, labelBoxes }
 }
 
 /* ---------- ノードと線 ---------- */
@@ -494,7 +499,10 @@ function Canvas() {
 
   useEffect(() => {
     let alive = true
-    layout(spec).then((l) => alive && setLaid(l))
+    layout(spec).then(
+      (l) => alive && setLaid(l),
+      (e) => console.warn("構成図の配置に失敗しました", e),
+    )
     return () => {
       alive = false
     }
@@ -544,6 +552,9 @@ function Canvas() {
 
   const { nodes, edges } = useMemo(() => {
     if (!laid) return { nodes: [], edges: [] }
+    const spec = laid.spec
+    const comps = new Map(spec.components.map((c) => [c.id, c]))
+    const zones = new Map(spec.zones.map((z) => [z.id, z]))
     const selComp = selected && model.components.has(selected) ? selected : null
     // 強調の起点: ホバー中の線 > ホバー中の部品 > 選択中の部品
     const hoverEdge = hover && "edge" in hover ? spec.connections[hover.edge] : undefined
@@ -555,7 +566,7 @@ function Canvas() {
     if (focusComp) related.add(focusComp)
     const nodes: Node[] = []
     const compNode = (n: ElkNode, parentId?: string): Node<CompData> => {
-      const c = model.components.get(n.id)!
+      const c = comps.get(n.id)!
       const state = c.id === selComp ? "sel" : !active ? "idle" : related.has(c.id) ? "rel" : "dim"
       return {
         id: c.id,
@@ -570,12 +581,13 @@ function Canvas() {
     }
     for (const n of laid.out.children ?? []) {
       if (n.id.startsWith("zone:")) {
-        const z = model.zones.get(n.id.slice(5))!
+        const z = zones.get(n.id.slice(5))!
         nodes.push({ id: n.id, type: "zone", position: { x: n.x!, y: n.y! }, data: { name: z.name }, style: { width: n.width, height: n.height }, selectable: false, draggable: false, focusable: false, zIndex: -1 })
         for (const ch of n.children ?? []) nodes.push(compNode(ch, n.id))
       } else nodes.push(compNode(n))
     }
-    const edges: Edge<EdgeData>[] = spec.connections.map((k, i) => {
+    const edges: Edge<EdgeData>[] = spec.connections.flatMap((k, i) => {
+      if (!comps.has(k.from) || !comps.has(k.to)) return []
       const state = !active ? "idle" : isOn(k) ? "on" : "dim"
       const color = state === "on" ? "var(--color-primary)" : k.change === "removed" ? "var(--color-err)" : "var(--color-edge)"
       const marker = { type: MarkerType.ArrowClosed, color, width: 14, height: 14 }
@@ -592,7 +604,7 @@ function Canvas() {
     // 選択に関わる線を最後に描いて上に出す(zIndex を使うとラベルより上に来てしまう)
     edges.sort((a, b) => Number(a.data?.state === "on") - Number(b.data?.state === "on"))
     return { nodes, edges }
-  }, [laid, spec, model, selected, changed, hover])
+  }, [laid, model, selected, changed, hover])
 
   return (
     <div ref={wrap} className="relative overflow-hidden rounded-xl border border-line bg-panel shadow-xs" style={{ height }}>

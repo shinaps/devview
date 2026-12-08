@@ -40,6 +40,7 @@ import { Kbd } from "@/components/ui/kbd"
 import { Table, TableBody } from "@/components/ui/table"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
+import { copyText } from "../lib/clipboard"
 import { highlightLines, type Token } from "../lib/highlight"
 import { CHANGE_LABEL, codeKey, type Model, type View } from "../lib/model"
 import { useSpecData, useUI } from "../lib/store"
@@ -748,18 +749,6 @@ export function IconButton({ label, shortcut, onClick, children, pressed, side =
   )
 }
 
-function copyBySelection(text: string): boolean {
-  const el = document.createElement("textarea")
-  el.value = text
-  el.style.position = "fixed"
-  el.style.opacity = "0"
-  document.body.append(el)
-  el.select()
-  const ok = document.execCommand("copy")
-  el.remove()
-  return ok
-}
-
 export function CopyButton({ text, label = "コピー" }: { text: string; label?: string }) {
   const [done, setDone] = useState(false)
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
@@ -773,8 +762,7 @@ export function CopyButton({ text, label = "コピー" }: { text: string; label?
           clearTimeout(timer.current)
           timer.current = setTimeout(() => setDone(false), 1500)
         }
-        // アーティファクトのような埋め込みの枠では Clipboard API が許されないことがあるので、選択してコピーする方法に切り替える
-        navigator.clipboard.writeText(text).then(ok, () => copyBySelection(text) && ok())
+        void copyText(text).then((done) => done && ok())
       }}
     >
       {done ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}

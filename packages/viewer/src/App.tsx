@@ -9,6 +9,7 @@ import { Sidebar } from "./components/Shell"
 import { VIEW_META } from "./components/parts"
 import { CODE_PREFIX, viewsFor, type Loaded } from "./lib/model"
 import { useMinWidth } from "./lib/breakpoints"
+import { storage } from "./lib/storage"
 import { SpecProvider, useSpecData, useUI } from "./lib/store"
 import { Api } from "./views/Api"
 import { Data } from "./views/Data"
@@ -81,7 +82,7 @@ const CODE_WIDTH = 640
  * インスペクタは閉じても外さず幅0に畳み、開閉で幅をなめらかに変える(本文を作り直さないので、スクロール位置や図の表示も保たれる)。
  */
 function Split({ main, open }: { main: ReactNode; open: boolean }) {
-  const layout = useDefaultLayout({ id: "specview:split", storage: localStorage })
+  const layout = useDefaultLayout({ id: "specview:split", storage })
   const panel = usePanelRef()
   const { selected } = useUI()
   // 閉じる動きの間は、直前に出していた要素をそのまま見せる
@@ -133,10 +134,14 @@ function Split({ main, open }: { main: ReactNode; open: boolean }) {
 }
 
 /** 描画の失敗で画面が真っ白(ダークでは真っ暗)にならないよう、何が起きたかと戻り方を出す */
-class Crash extends Component<{ children: ReactNode }, { error: Error | null }> {
+class Crash extends Component<{ children: ReactNode; reset: unknown }, { error: Error | null }> {
   state = { error: null as Error | null }
   static getDerivedStateFromError(error: Error) {
     return { error }
+  }
+  // スペックが更新されたら(serve で直して保存したなど)、もう一度描いてみる
+  componentDidUpdate(prev: { reset: unknown }) {
+    if (this.state.error && prev.reset !== this.props.reset) this.setState({ error: null })
   }
   render() {
     const { error } = this.state
@@ -153,14 +158,22 @@ class Crash extends Component<{ children: ReactNode }, { error: Error | null }> 
   }
 }
 
+/** 境界はデータの内側に置く。描画が落ちても、読み込み済みのスペックと serve の接続は捨てない */
+function Guarded() {
+  const { model } = useSpecData()
+  return (
+    <Crash reset={model}>
+      <Shell />
+    </Crash>
+  )
+}
+
 export function App({ initial }: { initial: Loaded }) {
   return (
-    <Crash>
-      <SpecProvider initial={initial}>
-        <TooltipProvider>
-          <Shell />
-        </TooltipProvider>
-      </SpecProvider>
-    </Crash>
+    <SpecProvider initial={initial}>
+      <TooltipProvider>
+        <Guarded />
+      </TooltipProvider>
+    </SpecProvider>
   )
 }

@@ -48,11 +48,21 @@ export function SpecProvider({ initial, children }: { initial: Loaded; children:
     dataRef.current = data
   }, [data])
 
+  // 最後に選ばれたスペック。保存の通知で読み直すときも、切り替えの途中なら切り替え先を読む
+  const want = useRef(initial.currentId)
+  // 読み込みが重なったら、最後に始めたものの結果だけを使う(遅れて返った古い結果で戻さない)
+  const seq = useRef(0)
   const reload = useCallback(async (id?: string) => {
+    if (id) want.current = id
+    const n = ++seq.current
+    const next = await loadSpec(want.current)
+    if (n !== seq.current) return
     const prev = dataRef.current
-    const next = await loadSpec(id ?? prev.currentId)
+    // 変わった要素の強調は、同じスペックを読み直したときだけ(別のスペックとの差は意味がない)
     const before = new Map([...prev.model.refs.keys()].map((k) => [k, JSON.stringify(findRaw(prev.model, k))]))
-    const diff = new Set([...next.model.refs.keys()].filter((k) => before.get(k) !== JSON.stringify(findRaw(next.model, k))))
+    const diff =
+      prev.currentId === next.currentId ? new Set([...next.model.refs.keys()].filter((k) => before.get(k) !== JSON.stringify(findRaw(next.model, k)))) : new Set<string>()
+    want.current = next.currentId
     dataRef.current = next
     setData(next)
     setChanged(diff)
@@ -62,16 +72,26 @@ export function SpecProvider({ initial, children }: { initial: Loaded; children:
 
   useEffect(() => () => clearTimeout(flashTimer.current), [])
 
-  const onServerEvent = useEffectEvent(() => void reload())
+  // 開いているスペックのファイルで feature.id が変わったら、新しい id で読み直す(古い id のままだと別のスペックに切り替わる)
+  const onServerEvent = useEffectEvent((ev: MessageEvent<string>) => {
+    try {
+      const { id, file } = JSON.parse(ev.data) as { id?: string; file?: string }
+      const cur = dataRef.current.specs.find((x) => x.id === want.current)
+      if (id && file && cur?.file === file) want.current = id
+    } catch {
+      /* 中身が読めなくても、今のスペックを読み直す */
+    }
+    void reload()
+  })
 
   useEffect(() => {
     if (data.source !== "api") return
     const es = new EventSource("/api/events")
     es.onopen = () => setLive(true)
     es.onerror = () => setLive(false)
-    const refresh = () => onServerEvent()
-    es.addEventListener("spec-updated", refresh)
-    es.addEventListener("spec-invalid", refresh)
+    const refresh = (ev: MessageEvent<string>) => onServerEvent(ev)
+    es.addEventListener("spec-updated", refresh as EventListener)
+    es.addEventListener("spec-invalid", refresh as EventListener)
     return () => es.close()
   }, [data.source])
 
@@ -124,7 +144,12 @@ function UIProvider({ children }: { children: ReactNode }) {
   // #flows のようなビュー名に加えて、#E-2 のような要素のIDでも開ける(レビューの指摘で場所を指すリンク用)
   const onHash = useEffectEvent(() => {
     // ビュー名を先に見る。部品の id がビュー名と同じ(api など)でも、ビューの切り替えで書いた #api を要素と取り違えない
-    const h = decodeURIComponent(location.hash.slice(1))
+    let h = location.hash.slice(1)
+    try {
+      h = decodeURIComponent(h)
+    } catch {
+      /* 手で書いた不正なエンコードはそのまま使う */
+    }
     if (!VIEWS.includes(h as View) && model.refs.has(h)) go(h)
     else setViewState(viewFromHash())
   })

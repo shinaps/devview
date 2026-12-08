@@ -1,0 +1,156 @@
+// 書き出した HTML を実際のブラウザで開き、すべてのスペック・ビュー・要素・コードの場所を触って、描画の失敗がないかを確かめる。
+// アーティファクトのような埋め込みの枠(同一オリジンあり/なし)でも同じことをする。
+// pnpm smoke で動く。Chrome は SPECVIEW_CHROME、なければインストール済みの Chrome、Playwright のキャッシュの順に探す。
+import { execFileSync } from "node:child_process"
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
+import { createServer } from "node:http"
+import { homedir, tmpdir } from "node:os"
+import { join, resolve } from "node:path"
+import { fileURLToPath } from "node:url"
+import { chromium } from "playwright-core"
+
+const root = resolve(fileURLToPath(import.meta.url), "../..")
+const dir = mkdtempSync(join(tmpdir(), "specview-smoke-"))
+const html = join(dir, "smoke.html")
+const examples = readdirSync(join(root, "examples")).filter((f) => f.endsWith(".json")).map((f) => join(root, "examples", f))
+execFileSync("node", [join(root, "packages/cli/bin/specview.js"), "publish", ...examples, "-o", html], { stdio: "inherit" })
+
+// 埋め込みの枠。claude.ai のアーティファクトがどちらで開くかは決まっていないので両方試す
+const frames = {
+  top: null,
+  "frame(same-origin)": "allow-scripts allow-same-origin allow-popups",
+  "frame(opaque)": "allow-scripts",
+}
+for (const [name, sandbox] of Object.entries(frames))
+  if (sandbox) writeFileSync(join(dir, `${name}.html`), `<!doctype html><body style="margin:0"><iframe src="smoke.html" sandbox="${sandbox}" style="border:0;width:100vw;height:100vh"></iframe>`)
+
+function chrome() {
+  if (process.env.SPECVIEW_CHROME) return { executablePath: process.env.SPECVIEW_CHROME }
+  const cache = join(homedir(), "Library/Caches/ms-playwright")
+  const cached = existsSync(cache) ? readdirSync(cache).filter((d) => d.startsWith("chromium-")).sort().reverse() : []
+  for (const d of cached) {
+    const p = join(cache, d, "chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing")
+    if (existsSync(p)) return { executablePath: p }
+  }
+  return { channel: "chrome" }
+}
+
+// file:// ではサンドボックスの枠でハッシュの書き換えまで止められるので、アーティファクトと同じく http で配る
+const server = createServer((req, res) => {
+  const f = join(dir, decodeURIComponent(new URL(req.url, "http://x").pathname))
+  // favicon など、置いていないものは空で返す(404 をコンソールのエラーとして数えない)
+  if (!f.startsWith(dir) || !existsSync(f)) return res.writeHead(204).end()
+  res.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(readFileSync(f))
+}).listen(0, "127.0.0.1")
+await new Promise((r) => server.once("listening", r))
+const base = `http://127.0.0.1:${server.address().port}/`
+
+const browser = await chromium.launch(chrome())
+const failures = []
+const VIEWS = ["overview", "stories", "flows", "api", "data", "review"]
+
+for (const [name, sandbox] of Object.entries(frames)) {
+  for (const scheme of ["light", "dark"]) {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: scheme })
+    const page = await ctx.newPage()
+    const errors = []
+    page.on("pageerror", (e) => errors.push(e.message))
+    page.on("console", (m) => m.type() === "error" && errors.push(m.text()))
+    await page.goto(base + encodeURIComponent(sandbox ? `${name}.html` : "smoke.html"))
+    const app = sandbox ? page.frameLocator("iframe") : page
+    const step = async (label, fn) => {
+      const before = errors.length
+      try {
+        await fn()
+      } catch (e) {
+        errors.push(`${e.message.split("\n")[0]}`)
+      }
+      const blank = await app.locator("#root").evaluate((el) => el.innerText.trim().length === 0 || !!el.querySelector('[role="alert"]')).catch(() => true)
+      if (errors.length > before || blank) failures.push(`[${name} ${scheme}] ${label}: ${blank ? "画面が空/エラー表示 " : ""}${errors.slice(before).join(" | ")}`)
+    }
+    await step("load", () => app.locator("aside").first().waitFor({ timeout: 10000 }))
+    const specs = await app.locator('aside h2:text("スペック") ~ button').count()
+    for (let s = 0; s < Math.max(specs, 1); s++) {
+      if (specs) await step(`spec ${s}`, () => app.locator('aside h2:text("スペック") ~ button').nth(s).click())
+      for (const v of VIEWS) {
+        const link = app.locator(`nav a[href="#${v}"]`)
+        if (!(await link.count())) continue
+        await step(`spec ${s} view ${v}`, () => link.click())
+        // 要素(行・カード・図の部品)を順に選ぶ。インスペクタの中身の描画も通す
+        const refs = app.locator("main [data-ref], main .react-flow__node-comp")
+        const n = Math.min(await refs.count(), 25)
+        for (let i = 0; i < n; i++) await step(`spec ${s} ${v} ref ${i}`, () => refs.nth(i).click({ timeout: 2000 }))
+        // コードの場所を開く
+        const codes = app.locator("main figcaption button, main button:has(svg.lucide-file-code)")
+        const m = Math.min(await codes.count(), 10)
+        for (let i = 0; i < m; i++) await step(`spec ${s} ${v} code ${i}`, () => codes.nth(i).click({ timeout: 2000 }))
+        await step(`spec ${s} ${v} esc`, () => page.keyboard.press("Escape"))
+      }
+    }
+    // 要素を選んだまま別のスペックへ切り替える(実際に落ちた操作)
+    if (specs > 1) {
+      await step("select then switch", async () => {
+        await app.locator('nav a[href="#overview"]').click()
+        await app.locator("main .react-flow__node-comp").first().click({ timeout: 2000 })
+        await app.locator('aside h2:text("スペック") ~ button').nth(1).click()
+        await app.locator('aside h2:text("スペック") ~ button').nth(0).click()
+      })
+    }
+    await ctx.close()
+  }
+}
+// serve: 編集中の保存(線や部品の追加・削除、壊れた JSON、id の変更)で、画面が落ちず、直せば戻るか
+{
+  const live = join(dir, "live")
+  execFileSync("mkdir", ["-p", live])
+  const src = JSON.parse(readFileSync(join(root, "examples/cloudflare-upload.json"), "utf8"))
+  const put = (name, data) => writeFileSync(join(live, name), typeof data === "string" ? data : JSON.stringify(data))
+  put("a.json", src)
+  put("b.json", { ...src, feature: { ...src.feature, id: "other", title: "別のスペック" } })
+  const port = 47000 + Math.floor(Math.random() * 1000)
+  const { spawn } = await import("node:child_process")
+  const proc = spawn("node", [join(root, "packages/cli/bin/specview.js"), "serve", live, "--port", String(port)], { stdio: "ignore" })
+  await new Promise((r) => setTimeout(r, 2500))
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } })
+  const page = await ctx.newPage()
+  const errors = []
+  page.on("pageerror", (e) => errors.push(e.message))
+  const check = async (label, expect) => {
+    await new Promise((r) => setTimeout(r, 1500))
+    const text = await page.locator("#root").innerText().catch(() => "")
+    const bad = !text.trim() || (await page.locator('[role="alert"]').count()) > 0
+    if (errors.length || bad || (expect && !text.includes(expect))) failures.push(`[serve] ${label}: ${bad ? "画面が空/エラー表示 " : ""}${expect && !text.includes(expect) ? `「${expect}」が出ない ` : ""}${errors.splice(0).join(" | ")}`)
+  }
+  await page.goto(`http://127.0.0.1:${port}/#overview`)
+  await page.locator("main .react-flow__node-comp").first().waitFor({ timeout: 10000 }).catch(() => {})
+  await page.locator("main .react-flow__node-comp").first().click({ timeout: 2000 }).catch(() => {})
+  const s1 = structuredClone(src)
+  s1.components.push({ id: "extra", name: "Extra", kind: "worker" })
+  s1.connections.push({ from: "api", to: "extra", label: "new" })
+  put("a.json", s1)
+  await check("線と部品を足す", "Extra")
+  const s2 = structuredClone(s1)
+  s2.components = s2.components.filter((c) => c.id !== "extra")
+  s2.zones = []
+  put("a.json", s2)
+  await check("部品とゾーンを消す(参照エラーが残る)")
+  put("a.json", "{ broken")
+  await check("壊れた JSON", "読めません")
+  put("a.json", src)
+  await check("直す", src.feature.title)
+  put("a.json", { ...src, feature: { ...src.feature, id: "renamed" } })
+  await check("feature.id を変える", src.feature.title)
+  await ctx.close()
+  proc.kill()
+}
+
+await browser.close()
+server.close()
+rmSync(dir, { recursive: true, force: true })
+
+if (failures.length) {
+  console.error(`✗ スモークテストで ${failures.length} 件の失敗`)
+  for (const f of [...new Set(failures)].slice(0, 40)) console.error("  " + f)
+  process.exit(1)
+}
+console.log("✓ スモークテスト: すべてのスペック・ビュー・要素・コードを通常の表示と埋め込みの枠(ライト/ダーク)で開け、serve での編集中の保存でも落ちなかった")

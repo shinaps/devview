@@ -39,7 +39,7 @@ sv() { if command -v specview >/dev/null; then specview "$@"; else node "${SPECV
 3. **書く。** `.specview/<id>.json`。スペックはコミットしないので、`.specview/` が git に無視されていなければ、利用者のグローバルの ignore に登録する(リポジトリの `.gitignore` は触らない。確認は要らない)。
 
    ```sh
-   if ! git check-ignore -q .specview/x.json 2>/dev/null; then
+   if git rev-parse --is-inside-work-tree >/dev/null 2>&1 && ! git check-ignore -q .specview/x.json; then
      f=$(git config --global --get core.excludesFile); f=${f/#\~/$HOME}; f=${f:-${XDG_CONFIG_HOME:-$HOME/.config}/git/ignore}
      mkdir -p "$(dirname "$f")" && printf '\n.specview/\n' >> "$f"
    fi
@@ -79,7 +79,7 @@ sv() { if command -v specview >/dev/null; then specview "$@"; else node "${SPECV
 使っていて specview の問題(図の崩れ、足りないフィールド、使いにくい UI、check の誤検知、このスキルの不足)に気づいたら、その場で specview を直す。
 
 - 直す場所は `SPECVIEW_HOME` の specview リポジトリ(作業中のプロジェクトとは別の git リポジトリ)。作業中のプロジェクトにワークアラウンドを書かない。
-- 直したら specview リポジトリで `pnpm typecheck && pnpm build && node packages/cli/bin/specview.js check examples` を通す。スキーマは既存の `examples/` が通るまま(後方互換)にする。
+- 直したら specview リポジトリで `pnpm typecheck && pnpm build && node packages/cli/bin/specview.js check examples && pnpm smoke` を通す(smoke は書き出した HTML と serve を実際のブラウザで全部触る)。スキーマは既存の `examples/` が通るまま(後方互換)にする。
 - コミットメッセージに、どのプロジェクト・イシューで見つかったかを書き、`origin main` に push する(利用者の合意済みなので確認は不要)。specview リポジトリの他の未コミットの変更は含めない。
 - CLI とスキルはそのリポジトリへのリンクなので、build 後の次の publish と次のスキル読み込みから反映される。publish・serve が「ビルドより新しい」と注意を出したら `pnpm --dir "$SPECVIEW_HOME" build` を実行する。
 - 本筋の作業を止めるほど大きい改善なら、内容を利用者に伝えて後に回す。
@@ -120,7 +120,7 @@ sv() { if command -v specview >/dev/null; then specview "$@"; else node "${SPECV
   - 画面: `browser`(Web)、`client`(アプリ)。処理: `worker`(サーバー・関数・コンテナ。Cloud Run、Lambda など)、`cli`、`agent`(AI エージェント)、`ai`(モデルの API)
   - データ: `r2`(オブジェクトストレージ。GCS、S3 など)、`kv`(キーバリュー・キャッシュ)、`d1` / `postgres`(DB。Cloud SQL、RDS、Firestore など)、`durable-object`(状態を持つ実行単位)、`queue`(キュー・Pub/Sub)、`file`(リポジトリ内のファイル)
   - そのほか: `external`(外部サービス)
-- バケット・DB・キューなどのリソースは1つずつ部品にし、`name` を設定ファイルのリソース名やバインディング名に合わせる。
+- バケット・DB・キューなどのリソースは1つずつ部品にし、`name` を設定ファイルのリソース名やバインディング名に合わせる。部品の `id`・ゾーンの `id`・テーブルとバケットの `name` は参照に使う1つの名前空間なので、重ねない(部品 `photos` とバケット `photos` は check のエラー)。
 - HTTP の `status` は文字列で書く(`"200"`)。
 - フィールド(`request` / `response.fields` の要素)は `{ name, in?, type, required?, desc, change?, fields? }`。`in` は `path` / `query` / `header` / `body`(既定)。列(`columns` の要素)は `{ name, type, key, desc, change?, fields? }`。`key` は `PK` / `FK` / `IDX` など。
 

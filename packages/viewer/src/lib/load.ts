@@ -1,4 +1,4 @@
-import { validate } from "@specview/schema"
+import { Spec, validate, type Validation } from "@specview/schema"
 import sample from "../../../../examples/design-spec-viewer.json"
 import { buildModel, type Loaded } from "./model"
 
@@ -16,10 +16,18 @@ function embedded(): unknown | null {
 type Sources = Record<string, string>
 type Code = { sources?: Sources; root?: string }
 
-function fromRaw(raw: unknown, source: Loaded["source"], extra?: Partial<Loaded>, code?: Code): Loaded {
-  const validation = validate(raw)
-  // スキーマ違反でも、読める範囲で表示できるよう素のデータを型に寄せる
-  const spec = validation.spec ?? (raw as Loaded["model"]["spec"])
+/**
+ * スキーマ違反で読めないスペックの代わりに出す空のスペック。素のデータは既定値が埋まっておらず、描画のあちこちで落ちるので使わない。
+ * 中身は空のまま、検証結果(トップバー)でどこが悪いかを見せる。
+ */
+function unreadable(id: string): Spec {
+  return Spec.parse({ feature: { id, title: `${id}(読めません。検証結果を見てください)` } })
+}
+
+function fromRaw(raw: unknown, source: Loaded["source"], extra?: Partial<Loaded>, code?: Code, given?: Validation): Loaded {
+  const validation = given ?? validate(raw)
+  const rawId = (raw as { feature?: { id?: unknown } } | null)?.feature?.id
+  const spec = validation.spec ?? unreadable(extra?.currentId ?? (typeof rawId === "string" && rawId ? rawId : "spec"))
   return {
     model: buildModel(spec, code?.sources, code?.root),
     validation,
@@ -30,13 +38,15 @@ function fromRaw(raw: unknown, source: Loaded["source"], extra?: Partial<Loaded>
   }
 }
 
+let embeddedAll: Loaded[] | undefined
+
 /** 読み込み順: 埋め込み(publish) → serve の API → 同梱サンプル */
 export async function loadSpec(wantId?: string): Promise<Loaded> {
-  const emb = embedded()
-  // publish はスペックごとに、実装レビューが指すファイルの中身と一緒に埋め込む。複数あればサイドバーで切り替える
-  const entries = (emb as { specs?: ({ spec: unknown } & Code)[] } | null)?.specs
-  if (entries?.length) {
-    const all = entries.map((x) => fromRaw(x.spec, "embedded", undefined, x))
+  // publish はスペックごとに、実装レビューが指すファイルの中身と一緒に埋め込む。複数あればサイドバーで切り替える。
+  // 埋め込みは変わらないので、解析と検証は最初の1回だけにする(切り替えのたびに全スペックを検証し直さない)
+  embeddedAll ??= (((embedded() as { specs?: ({ spec: unknown } & Code)[] } | null)?.specs ?? []).map((x) => fromRaw(x.spec, "embedded", undefined, x)))
+  const all = embeddedAll
+  if (all.length) {
     const specs = all.flatMap((x) => x.specs)
     const hit = all.find((x) => x.currentId === wantId) ?? all[0]
     return { ...hit, specs }
@@ -47,7 +57,8 @@ export async function loadSpec(wantId?: string): Promise<Loaded> {
     const id = wantId && specs.some((s) => s.id === wantId) ? wantId : specs[0]?.id
     if (id) {
       const res = await fetch(`/api/specs/${encodeURIComponent(id)}`).then((r) => r.json())
-      return fromRaw(res.spec, "api", { specs, currentId: id }, res)
+      // 読めないスペック(spec が null)でも serve の表示のまま検証結果を出す。サンプルに切り替えると自動更新も止まる
+      return fromRaw(res.spec, "api", { specs, currentId: id }, res, res.spec ? undefined : res.validation)
     }
   } catch {
     /* serve 以外で開いている */

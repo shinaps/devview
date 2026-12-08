@@ -1,6 +1,7 @@
 import { CircleAlert, CircleCheck, FileText, Moon, Search, Sun, TriangleAlert } from "lucide-react"
 import { useEffect, useState } from "react"
 import { cn } from "@/lib/utils"
+import { storage } from "../lib/storage"
 import { useMinWidth } from "../lib/breakpoints"
 import { viewsFor } from "../lib/model"
 import { useIssues, useSpecData, useUI } from "../lib/store"
@@ -124,7 +125,7 @@ function useTheme() {
     const next = theme === "dark" ? "light" : "dark"
     document.documentElement.dataset.theme = next
     try {
-      localStorage.setItem("specview:theme", next)
+      storage.setItem("specview:theme", next)
     } catch {
       /* 保存できなくても表示は続ける */
     }

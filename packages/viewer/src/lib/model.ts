@@ -115,7 +115,9 @@ export function refTitle(m: Model, id: string): string {
 
 /** "components.2" のような検証パスから要素IDを引く */
 export function pathToId(spec: Spec, path: string): string | undefined {
-  const [key, idx] = path.split(".")
+  const [key, idx, sub] = path.split(".")
+  // data.tables.0 / data.buckets.0 はテーブル・バケットの名前
+  if (key === "data") return (idx === "tables" ? spec.data.tables : idx === "buckets" ? spec.data.buckets : [])[Number(sub)]?.name
   const i = Number(idx)
   const lists: Record<string, { id: string }[]> = {
     components: spec.components,
@@ -133,7 +135,8 @@ export interface Loaded {
   validation: Validation
   /** どこから読んだか: serve の API / 埋め込み / 同梱サンプル */
   source: "api" | "embedded" | "sample"
-  specs: { id: string; title: string; errors: number }[]
+  /** file は serve のときのファイル名(保存の通知と突き合わせる) */
+  specs: { id: string; title: string; errors: number; file?: string }[]
   currentId: string
 }
 

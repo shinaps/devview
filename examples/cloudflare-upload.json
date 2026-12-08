@@ -36,7 +36,7 @@
       "desc": "署名付きURLの発行と登録を受ける。"
     },
     {
-      "id": "photos",
+      "id": "files",
       "name": "PHOTOS",
       "kind": "r2",
       "tech": "R2",
@@ -70,12 +70,12 @@
     },
     {
       "from": "web",
-      "to": "photos",
+      "to": "files",
       "label": "PUT"
     },
     {
       "from": "api",
-      "to": "photos",
+      "to": "files",
       "label": "署名"
     },
     {
@@ -127,7 +127,7 @@
       "participants": [
         "web",
         "api",
-        "photos",
+        "files",
         "db"
       ],
       "steps": [
@@ -139,7 +139,7 @@
         },
         {
           "from": "api",
-          "to": "photos",
+          "to": "files",
           "label": "署名",
           "story": "US-1",
           "note": "有効期限は5分。"
@@ -161,7 +161,7 @@
         },
         {
           "from": "web",
-          "to": "photos",
+          "to": "files",
           "label": "PUT",
           "story": "US-1",
           "note": "Worker を通さず直接送る。"
@@ -403,8 +403,8 @@
     ],
     "buckets": [
       {
-        "store": "photos",
-        "name": "photos",
+        "store": "files",
+        "name": "uploads",
         "key": "{user_id}/{uuid}",
         "change": "new",
         "rules": [
@@ -421,7 +421,7 @@
       "alt": "Worker が受けて R2 に書く",
       "targets": [
         "E-1",
-        "photos"
+        "files"
       ]
     }
   ],
@@ -478,7 +478,7 @@
         ]
       },
       {
-        "target": "photos",
+        "target": "files",
         "status": "ok",
         "code": [
           {
@@ -538,6 +538,28 @@
             "line": 20
           }
         ]
+      },
+      {
+        "target": "photos",
+        "status": "ok",
+        "note": "",
+        "code": [
+          {
+            "path": "api/migrations/0004_photos.sql",
+            "line": 1
+          }
+        ]
+      },
+      {
+        "target": "uploads",
+        "status": "ok",
+        "note": "",
+        "code": [
+          {
+            "path": "api/src/routes/upload-url.ts",
+            "line": 17
+          }
+        ]
       }
     ],
     "summary": "写真の署名付きURLの発行・登録・一覧を Worker に足し、画面からは R2 へ直接アップロードする。一覧のページ分けは未実装。",
@@ -550,7 +572,7 @@
         "ask": "5分の期限と、発行時だけのサイズ検査でよいか。",
         "targets": [
           "E-1",
-          "photos"
+          "files"
         ],
         "code": [
           {

@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process"
-import { createServer, type ServerResponse } from "node:http"
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http"
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, watch, writeFileSync } from "node:fs"
 import { basename, dirname, extname, join, resolve, sep } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -17,7 +17,7 @@ function viewerIsStale(): boolean {
   if (!existsSync(built)) return false
   const since = statSync(built).mtimeMs
   const newer = (dir: string): boolean =>
-    existsSync(dir) && readdirSync(dir, { withFileTypes: true }).some((e) => (e.isDirectory() ? newer(join(dir, e.name)) : statSync(join(dir, e.name)).mtimeMs > since))
+    existsSync(dir) && readdirSync(dir, { withFileTypes: true }).some((e) => (e.isDirectory() ? newer(join(dir, e.name)) : (statSync(join(dir, e.name), { throwIfNoEntry: false })?.mtimeMs ?? 0) > since))
   return [resolve(here, "../../viewer/src"), resolve(here, "../../schema/src")].some(newer)
 }
 const STALE = `ビューアのソースがビルドより新しくなっています。pnpm --dir ${resolve(here, "../../..")} build で作り直してください。`
@@ -58,11 +58,17 @@ function collectSources(file: string, spec: Spec): { root: string; sources: Reco
   const paths = new Set([...(spec.review?.focus ?? []), ...(spec.review?.items ?? [])].flatMap((x) => x.code.map((c) => c.path)))
   const out: Record<string, string> = {}
   for (const p of paths) {
-    // シンボリックリンクはたどった先で判定する(リポジトリ内のリンクからホームの秘密を読まない)
-    const abs = existsSync(resolve(root, p)) ? realpathSync(resolve(root, p)) : ""
-    if (!abs.startsWith(root + sep) || !statSync(abs).isFile() || statSync(abs).size > MAX_SOURCE) continue
-    const text = readFileSync(abs, "utf8")
-    if (!text.includes("\0")) out[p] = text
+    // 読めないファイル(権限・読む間の削除・壊れたリンク)は、範囲外と同じく入れずに進む。表示は差分だけになる
+    try {
+      // シンボリックリンクはたどった先で判定する(リポジトリ内のリンクからホームの秘密を読まない)
+      const abs = realpathSync(resolve(root, p))
+      const st = statSync(abs)
+      if (!abs.startsWith(root + sep) || !st.isFile() || st.size > MAX_SOURCE) continue
+      const text = readFileSync(abs, "utf8")
+      if (!text.includes("\0")) out[p] = text
+    } catch {
+      /* 入れない */
+    }
   }
   // root はビューアの「エディタで開く」で絶対パスを組み立てるのに使う
   return { root, sources: out }
@@ -70,12 +76,12 @@ function collectSources(file: string, spec: Spec): { root: string; sources: Reco
 
 /* ---------- check ---------- */
 function check(targets: string[]): number {
+  // 打ち間違えたパスを黙って飛ばすと、検証が通ったように見える
+  const missing = targets.filter((t) => !specFiles(t).length)
+  for (const t of missing) console.error(`${c.red}スペックが見つかりません:${c.reset} ${t}`)
   const files = targets.flatMap(specFiles)
-  if (!files.length) {
-    console.error(`${c.red}スペックが見つかりません:${c.reset} ${targets.join(" ")}`)
-    return 1
-  }
-  let bad = 0
+  if (!files.length) return 1
+  let bad = missing.length
   for (const f of files) {
     const v = load(f)
     const name = basename(f)
@@ -97,7 +103,16 @@ function serve(target: string, port: number) {
   const dir = resolve(target)
   mkdirSync(dir, { recursive: true })
   const clients = new Set<ServerResponse>()
-  const byId = () => new Map(specFiles(dir).map((f) => [load(f), f] as const).map(([v, f]) => [v.spec?.feature.id ?? basename(f, ".json"), { v, f }]))
+  // 同じ feature.id のファイルが複数あると片方が隠れるので、2つ目以降はファイル名で区別する
+  const byId = () => {
+    const m = new Map<string, { v: Validation & { file: string }; f: string }>()
+    for (const f of specFiles(dir)) {
+      const v = load(f)
+      const id = v.spec?.feature.id ?? basename(f, ".json")
+      m.set(m.has(id) ? `${id} (${basename(f)})` : id, { v, f })
+    }
+    return m
+  }
   const json = (res: ServerResponse, status: number, body: unknown) => {
     res.writeHead(status, { "content-type": "application/json; charset=utf-8" })
     res.end(JSON.stringify(body))
@@ -114,16 +129,26 @@ function serve(target: string, port: number) {
       const f = join(dir, name)
       if (!existsSync(f)) return
       const v = load(f)
-      send(v.ok ? "spec-updated" : "spec-invalid", { id: v.spec?.feature.id ?? basename(name, ".json") })
+      send(v.ok ? "spec-updated" : "spec-invalid", { id: v.spec?.feature.id ?? basename(name, ".json"), file: basename(name) })
     }, 80)
   })
 
-  createServer((req, res) => {
+  const server = createServer((req, res) => {
+    try {
+      handle(req, res)
+    } catch (e) {
+      // 1回の失敗でサーバーごと止めない
+      console.error(`${c.red}error${c.reset} ${req.url} ${(e as Error).message}`)
+      if (!res.headersSent) json(res, 500, { code: "internal_error" })
+      else res.end()
+    }
+  })
+  const handle = (req: IncomingMessage, res: ServerResponse) => {
     const url = new URL(req.url ?? "/", "http://localhost")
     const m = url.pathname.match(/^\/api\/specs\/([^/]+)$/)
     if (url.pathname === "/api/specs") {
       return json(res, 200, {
-        specs: [...byId()].map(([id, { v, f }]) => ({ id, title: v.spec?.feature.title ?? basename(f), errors: v.errors.length })),
+        specs: [...byId()].map(([id, { v, f }]) => ({ id, title: v.spec?.feature.title ?? basename(f), errors: v.errors.length, file: basename(f) })),
       })
     }
     if (url.pathname === "/api/events") {
@@ -134,7 +159,13 @@ function serve(target: string, port: number) {
       return
     }
     if (m) {
-      const hit = byId().get(decodeURIComponent(m[1]))
+      let id: string
+      try {
+        id = decodeURIComponent(m[1])
+      } catch {
+        return json(res, 400, { code: "bad_id" })
+      }
+      const hit = byId().get(id)
       if (!hit) return json(res, 404, { code: "spec_not_found" })
       if (req.method === "GET")
         return json(res, 200, {
@@ -152,10 +183,16 @@ function serve(target: string, port: number) {
     if (!p.startsWith(VIEWER_DIST) || !existsSync(p) || statSync(p).isDirectory()) p = join(VIEWER_DIST, "index.html")
     res.writeHead(200, { "content-type": MIME[extname(p)] ?? "application/octet-stream" })
     res.end(readFileSync(p))
-  }).listen(port, () => {
+  }
+  server.on("error", (e: NodeJS.ErrnoException) => {
+    console.error(`${c.red}起動できません:${c.reset} ${e.code === "EADDRINUSE" ? `ポート ${port} は使用中です。--port で別の番号を指定してください。` : e.message}`)
+    process.exit(1)
+  })
+  // スペックと参照先のコードを返すので、同じネットワークの別の機械からは読ませない
+  server.listen(port, "127.0.0.1", () => {
     console.log(`${c.green}specview${c.reset} ${dir}`)
     if (viewerIsStale()) console.warn(`  ${c.yellow}注意${c.reset} ${STALE}`)
-    console.log(`  ${c.bold}http://localhost:${port}${c.reset} をブラウザで開いてください`)
+    console.log(`  ${c.bold}http://127.0.0.1:${port}${c.reset} をブラウザで開いてください`)
   })
 }
 
@@ -168,6 +205,13 @@ function publish(files: string[], out?: string): number {
     console.error(`${c.red}検証エラーがあるため公開できません。${c.reset} specview check ${bad.map((v) => basename(v.file)).join(" ")} で確認してください。`)
     return 1
   }
+  // ビューアはスペックを feature.id で切り替えるので、同じ id が2つあると片方を開けない
+  const ids = vs.map((v) => v.spec!.feature.id)
+  const dup = ids.find((id, i) => ids.indexOf(id) !== i)
+  if (dup) {
+    console.error(`${c.red}feature.id "${dup}" のスペックが複数あります。${c.reset}別の id にしてから公開してください。`)
+    return 1
+  }
   const entries = vs.map((v) => ({ spec: v.spec!, ...collectSources(v.file, v.spec!) }))
   const tpl = join(VIEWER_DIST, "index.html")
   if (!existsSync(tpl)) {
@@ -178,7 +222,9 @@ function publish(files: string[], out?: string): number {
   // 置き換えは関数で渡す。埋め込むコードに含まれる $& などを置換パターンとして読ませない
   const data = JSON.stringify({ specs: entries }).replace(/</g, "\\u003c")
   const html = readFileSync(tpl, "utf8").replace(/<script type="application\/json" id="spec">[\s\S]*?<\/script>/, () => `<script type="application/json" id="spec">${data}</script>`)
-  const dest = resolve(out ?? `${entries[0].spec.feature.id}.html`)
+  // 既定のファイル名は id から作る。区切りや .. を含む id でも、今のフォルダの外やない場所に書かない
+  const dest = resolve(out ?? `${entries[0].spec.feature.id.replace(/[\\/:*?"<>|]|\.\./g, "_")}.html`)
+  mkdirSync(dirname(dest), { recursive: true })
   writeFileSync(dest, html)
   console.log(`${c.green}✓${c.reset} ${dest} (${(html.length / 1024).toFixed(0)} KB)`)
   return 0
@@ -201,6 +247,10 @@ switch (cmd) {
     process.exit(check(args.length ? args : [".specview"]))
   case "serve": {
     const port = Number(flag("--port") ?? 4173)
+    if (!Number.isInteger(port) || port < 0 || port > 65535) {
+      console.error(`${c.red}--port には 0〜65535 の数を指定してください。${c.reset}`)
+      process.exit(1)
+    }
     serve(args[0] ?? ".specview", port)
     break
   }
