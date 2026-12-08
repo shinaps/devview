@@ -73,6 +73,10 @@ export const Flow = z.object({
   steps: z.array(Step).min(1),
 })
 
+/**
+ * API の入出力のフィールド。オブジェクトや配列の要素の中身は fields に入れ子で書く
+ * (名前に [] や「a / b」を付けて1行にまとめない)。配列であることは type(例: Story[])で示す。
+ */
 export const Field = z.object({
   name: Text,
   in: z.enum(["path", "query", "body", "header"]).optional(),
@@ -80,6 +84,9 @@ export const Field = z.object({
   required: z.boolean().optional(),
   desc: Text.default(""),
   change: Change.optional(),
+  get fields() {
+    return z.array(Field).optional()
+  },
 })
 
 export const Endpoint = z.object({
@@ -95,12 +102,16 @@ export const Endpoint = z.object({
   errors: z.array(z.object({ status: Text, code: Text, desc: Text.default("") })).default([]),
 })
 
+/** データの列。書き方は Field と同じで、中身は fields に入れ子で書く */
 export const Column = z.object({
   name: Text,
   type: Text,
   key: Text.default(""),
   desc: Text.default(""),
   change: Change.optional(),
+  get fields() {
+    return z.array(Column).optional()
+  },
 })
 
 export const Table = z.object({
@@ -161,6 +172,7 @@ export type Flow = z.infer<typeof Flow>
 export type Step = z.infer<typeof Step>
 export type Endpoint = z.infer<typeof Endpoint>
 export type Field = z.infer<typeof Field>
+export type Column = z.infer<typeof Column>
 export type Table = z.infer<typeof Table>
 export type Bucket = z.infer<typeof Bucket>
 export type Decision = z.infer<typeof Decision>
@@ -247,6 +259,23 @@ export function validate(raw: unknown): Validation {
   })
   spec.decisions.forEach((d, i) => d.targets.forEach((t, j) => need(all.has(t), `decisions.${i}.targets.${j}`, `参照 "${t}" がありません`)))
   spec.questions.forEach((q, i) => need(all.has(q.target), `questions.${i}.target`, `参照 "${q.target}" がありません`))
+
+  // フィールドは1行に1つ。配列は type で示し、中身は fields に入れ子で書く(ビューアが木で描く)
+  const checkFields = (fs: { name: string; fields?: { name: string; fields?: unknown[] }[] }[] | undefined, path: string) => {
+    const names = new Set<string>()
+    fs?.forEach((f, i) => {
+      const p = `${path}.${i}`
+      if (/\[\]$|\s\/\s/.test(f.name)) warnings.push({ path: p, message: `"${f.name}" は1行に1つのフィールドにし、配列は type(例: Item[])で示してください` })
+      if (names.has(f.name)) errors.push({ path: p, message: `フィールド "${f.name}" が重複しています` })
+      names.add(f.name)
+      checkFields(f.fields as typeof fs, `${p}.fields`)
+    })
+  }
+  spec.endpoints.forEach((e, i) => {
+    checkFields(e.request, `endpoints.${i}.request`)
+    checkFields(e.response.fields, `endpoints.${i}.response.fields`)
+  })
+  spec.data.tables.forEach((t, i) => checkFields(t.columns, `data.tables.${i}.columns`))
 
   const referenced = new Set(spec.stories.flatMap((s) => s.refs))
   spec.flows.forEach((f, i) => referenced.has(f.id) || warnings.push({ path: `flows.${i}`, message: `${f.id} はどのストーリーにも紐づいていません` }))

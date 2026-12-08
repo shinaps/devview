@@ -1,6 +1,6 @@
 import { FileJson } from "lucide-react"
 import { TableCell, TableRow } from "@/components/ui/table"
-import { Card, CardFoot, CardHead, CardTitle, Change, Checks, chipsClass, FieldName, FieldTable, FieldType, KindIcon, Page, RefChip, Tag } from "../components/parts"
+import { Card, CardFoot, CardHead, CardTitle, Change, Checks, chipsClass, FieldTable, FieldTree, FieldType, KindIcon, Page, RefChip, Tag } from "../components/parts"
 import { useSpecData, useUI } from "../lib/store"
 
 export function Data() {
@@ -30,21 +30,24 @@ export function Data() {
               {t.file && <code className="min-w-0 truncate text-xs text-muted-foreground">{t.file}</code>}
             </CardHead>
             <FieldTable cols={["name", "type", "key", "desc"]}>
-              {t.columns.map((c) => (
-                <TableRow key={c.name} data-change={c.change}>
-                  <TableCell>
-                    <span className="inline-flex flex-wrap items-center gap-1.5">
-                      <FieldName>{c.name}</FieldName>
-                      {c.change && <Change change={c.change} />}
-                    </span>
-                  </TableCell>
-                  <TableCell>
-                    <FieldType>{c.type}</FieldType>
-                  </TableCell>
-                  <TableCell>{c.key && <Tag>{c.key}</Tag>}</TableCell>
-                  <TableCell className="text-muted-foreground">{c.desc}</TableCell>
-                </TableRow>
-              ))}
+              <FieldTree
+                items={t.columns}
+                row={(c, name) => (
+                  <TableRow data-change={c.change}>
+                    <TableCell>
+                      <span className="inline-flex flex-wrap items-center gap-1.5">
+                        {name}
+                        {c.change && <Change change={c.change} />}
+                      </span>
+                    </TableCell>
+                    <TableCell>
+                      <FieldType>{c.type}</FieldType>
+                    </TableCell>
+                    <TableCell>{c.key && <Tag>{c.key}</Tag>}</TableCell>
+                    <TableCell className="text-muted-foreground">{c.desc}</TableCell>
+                  </TableRow>
+                )}
+              />
             </FieldTable>
             {t.accessedBy.length > 0 && (
               <CardFoot>

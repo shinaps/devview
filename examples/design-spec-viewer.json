@@ -412,28 +412,30 @@
     "status": "200",
     "fields": [
      {
-      "name": "specs[]",
-      "type": "array",
+      "name": "specs",
+      "type": "SpecSummary[]",
       "required": true,
+      "fields": [
+       {
+        "name": "id",
+        "type": "string",
+        "required": true,
+        "desc": "feature.id"
+       },
+       {
+        "name": "title",
+        "type": "string",
+        "required": true,
+        "desc": "機能名"
+       },
+       {
+        "name": "errors",
+        "type": "integer",
+        "required": true,
+        "desc": "検証エラーの件数"
+       }
+      ],
       "desc": "機能ごとに1件"
-     },
-     {
-      "name": "specs[].id",
-      "type": "string",
-      "required": true,
-      "desc": "feature.id"
-     },
-     {
-      "name": "specs[].title",
-      "type": "string",
-      "required": true,
-      "desc": "機能名"
-     },
-     {
-      "name": "specs[].errors",
-      "type": "integer",
-      "required": true,
-      "desc": "検証エラーの件数"
      }
     ]
    },
@@ -461,25 +463,47 @@
     "fields": [
      {
       "name": "spec",
-      "type": "object",
+      "type": "Spec",
       "required": true,
       "desc": "設計スペック(このページの元データと同じ形)"
      },
      {
-      "name": "validation.ok",
-      "type": "boolean",
+      "name": "validation",
+      "type": "object",
       "required": true,
-      "desc": "エラーがなければ true"
-     },
-     {
-      "name": "validation.errors[]",
-      "type": "array",
-      "required": true,
-      "desc": "path、message、line を持つ"
+      "fields": [
+       {
+        "name": "ok",
+        "type": "boolean",
+        "required": true,
+        "desc": "エラーがなければ true"
+       },
+       {
+        "name": "errors",
+        "type": "Issue[]",
+        "required": true,
+        "fields": [
+         {
+          "name": "path",
+          "type": "string",
+          "required": true,
+          "desc": "スペック内の位置(例: flows.0.steps.2)"
+         },
+         {
+          "name": "message",
+          "type": "string",
+          "required": true,
+          "desc": "内容"
+         }
+        ],
+        "desc": "検証エラー"
+       }
+      ],
+      "desc": "検証結果"
      },
      {
       "name": "previous",
-      "type": "object | null",
+      "type": "Spec | null",
       "required": false,
       "desc": "直前の版。差分の強調に使う"
      }
@@ -512,16 +536,24 @@
       "desc": "イベントの種類"
      },
      {
-      "name": "data.id",
-      "type": "string",
+      "name": "data",
+      "type": "object",
       "required": true,
-      "desc": "対象スペックのID"
-     },
-     {
-      "name": "data.changedIds",
-      "type": "string[]",
-      "required": false,
-      "desc": "変わった要素のID"
+      "fields": [
+       {
+        "name": "id",
+        "type": "string",
+        "required": true,
+        "desc": "対象スペックのID"
+       },
+       {
+        "name": "changedIds",
+        "type": "string[]",
+        "required": false,
+        "desc": "変わった要素のID"
+       }
+      ],
+      "desc": "イベントの中身"
      }
     ]
    },
@@ -544,91 +576,237 @@
      {
       "name": "feature",
       "type": "object",
-      "key": "id",
-      "desc": "id、title、summary、ticket(イシューがあるときだけ)"
+      "desc": "この設計の対象",
+      "fields": [
+       {
+        "name": "id",
+        "type": "string",
+        "key": "PK",
+        "desc": "イシューIDか短いスラッグ"
+       },
+       {
+        "name": "title",
+        "type": "string",
+        "desc": "機能名"
+       },
+       {
+        "name": "summary",
+        "type": "string",
+        "desc": "1文の要約"
+       },
+       {
+        "name": "ticket",
+        "type": "object",
+        "desc": "イシューがあるときだけ。id と url"
+       }
+      ]
      },
      {
-      "name": "components[]",
-      "type": "array",
+      "name": "components",
+      "type": "Component[]",
       "key": "id",
-      "desc": "部品。kind、tech、zone、change、layout"
+      "desc": "部品",
+      "fields": [
+       {
+        "name": "id",
+        "type": "string",
+        "key": "PK",
+        "desc": "スペック内で一意"
+       },
+       {
+        "name": "kind",
+        "type": "string",
+        "desc": "worker、r2、d1、queue、client、file、cli など。アイコンを決める"
+       },
+       {
+        "name": "zone",
+        "type": "string",
+        "key": "→ zones",
+        "desc": "所属する境界(Cloudflare、オリジンなど)"
+       },
+       {
+        "name": "change",
+        "type": "string",
+        "desc": "new | modified | removed。省略は既存"
+       }
+      ]
      },
      {
-      "name": "connections[]",
-      "type": "array",
-      "key": "",
-      "desc": "from、to、label、async"
+      "name": "connections",
+      "type": "Connection[]",
+      "desc": "部品どうしのつながり",
+      "fields": [
+       {
+        "name": "from",
+        "type": "string",
+        "key": "→ components",
+        "desc": "呼ぶ側"
+       },
+       {
+        "name": "to",
+        "type": "string",
+        "key": "→ components",
+        "desc": "呼ばれる側"
+       },
+       {
+        "name": "label",
+        "type": "string",
+        "desc": "やりとりの内容"
+       },
+       {
+        "name": "async",
+        "type": "boolean",
+        "desc": "非同期なら true"
+       }
+      ]
      },
      {
-      "name": "stories[]",
-      "type": "array",
+      "name": "stories",
+      "type": "Story[]",
       "key": "id",
-      "desc": "who、want、why、acceptance、refs"
+      "desc": "ユーザーストーリー",
+      "fields": [
+       {
+        "name": "who",
+        "type": "string",
+        "desc": "誰が"
+       },
+       {
+        "name": "want",
+        "type": "string",
+        "desc": "何をしたいか"
+       },
+       {
+        "name": "why",
+        "type": "string",
+        "desc": "なぜ"
+       },
+       {
+        "name": "acceptance",
+        "type": "string[]",
+        "desc": "受け入れ条件"
+       },
+       {
+        "name": "refs",
+        "type": "string[]",
+        "key": "→ ID",
+        "desc": "実現するフロー・API・部品"
+       }
+      ]
      },
      {
-      "name": "flows[]",
-      "type": "array",
+      "name": "flows",
+      "type": "Flow[]",
       "key": "id",
-      "desc": "participants と steps"
+      "desc": "シーケンス図",
+      "fields": [
+       {
+        "name": "participants",
+        "type": "string[]",
+        "key": "→ components",
+        "desc": "登場する部品"
+       },
+       {
+        "name": "steps",
+        "type": "Step[]",
+        "desc": "やりとりの順番",
+        "fields": [
+         {
+          "name": "from",
+          "type": "string",
+          "desc": "送る側"
+         },
+         {
+          "name": "to",
+          "type": "string",
+          "desc": "受ける側"
+         },
+         {
+          "name": "label",
+          "type": "string",
+          "desc": "やりとりの内容"
+         },
+         {
+          "name": "story",
+          "type": "string",
+          "key": "→ stories",
+          "desc": "実現するストーリー"
+         },
+         {
+          "name": "note",
+          "type": "string",
+          "desc": "補足(図ではホバーで出る)"
+         }
+        ]
+       }
+      ]
      },
      {
-      "name": "endpoints[]",
-      "type": "array",
+      "name": "endpoints",
+      "type": "Endpoint[]",
       "key": "id",
-      "desc": "method、path、request、response、errors"
+      "desc": "API",
+      "fields": [
+       {
+        "name": "method",
+        "type": "string",
+        "desc": "GET、POST など"
+       },
+       {
+        "name": "path",
+        "type": "string",
+        "desc": "パス"
+       },
+       {
+        "name": "request",
+        "type": "Field[]",
+        "desc": "入力のフィールド。中身は fields で入れ子にできる"
+       },
+       {
+        "name": "response",
+        "type": "object",
+        "desc": "status と fields"
+       },
+       {
+        "name": "errors",
+        "type": "Error[]",
+        "desc": "status、code、desc"
+       }
+      ]
      },
      {
       "name": "data",
       "type": "object",
-      "key": "",
-      "desc": "tables と buckets"
+      "desc": "データの形",
+      "fields": [
+       {
+        "name": "tables",
+        "type": "Table[]",
+        "desc": "テーブルやファイル。columns も fields で入れ子にできる"
+       },
+       {
+        "name": "buckets",
+        "type": "Bucket[]",
+        "desc": "キーと規則で表すストア"
+       }
+      ]
      },
      {
-      "name": "decisions[] / questions[] / assumptions[]",
-      "type": "array",
+      "name": "decisions",
+      "type": "Decision[]",
       "key": "id",
-      "desc": "判断、未決事項、推測した前提"
-     }
-    ]
-   },
-   {
-    "store": "spec",
-    "name": "components[] の要素",
-    "file": "設計スペック内",
-    "change": "new",
-    "accessedBy": [
-     "viewer"
-    ],
-    "columns": [
-     {
-      "name": "id",
-      "type": "string",
-      "key": "PK",
-      "desc": "スペック内で一意"
+      "desc": "判断と理由"
      },
      {
-      "name": "kind",
-      "type": "string",
-      "key": "",
-      "desc": "worker、r2、d1、queue、postgres、client、file、cli など。アイコンと既定の形を決める"
+      "name": "questions",
+      "type": "Question[]",
+      "key": "id",
+      "desc": "未決事項"
      },
      {
-      "name": "zone",
-      "type": "string",
-      "key": "→ zones",
-      "desc": "所属する境界(Cloudflare、オリジンなど)"
-     },
-     {
-      "name": "change",
-      "type": "string",
-      "key": "",
-      "desc": "new | modified | removed。省略は既存"
-     },
-     {
-      "name": "layout",
-      "type": "{col,row}",
-      "key": "",
-      "desc": "構成図での配置ヒント。第二版で自動配置にする"
+      "name": "assumptions",
+      "type": "string[]",
+      "desc": "根拠のない仮定"
      }
     ]
    }

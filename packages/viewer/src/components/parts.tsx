@@ -7,6 +7,7 @@ import {
   Box,
   Braces,
   Check,
+  ChevronRight,
   Copy,
   Cpu,
   Database,
@@ -23,7 +24,7 @@ import {
   Workflow,
   type LucideIcon,
 } from "lucide-react"
-import { useEffect, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode } from "react"
+import { Fragment, useEffect, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card as UICard, CardFooter, CardHeader, CardTitle as UICardTitle } from "@/components/ui/card"
@@ -223,6 +224,56 @@ export function FieldName({ children }: { children: string }) {
 
 export function FieldType({ children }: { children: string }) {
   return <code className="text-muted-foreground">{breakable(children)}</code>
+}
+
+type Nested = { name: string; fields?: Nested[] }
+
+/** 入れ子の1段ぶんの字下げ。名前の前の開閉ボタンの幅と同じにして、子の名前が親の名前の頭に揃うようにする */
+const INDENT = 18
+
+/**
+ * 入れ子のフィールドを、字下げした行の並びに開く。子を持つ行は名前の前のボタンで畳める(既定は開く)。
+ * row には各行の要素を返させ、最初のセルに name(字下げ・開閉ボタン・名前)を置かせる。
+ */
+export function FieldTree<T extends Nested>({ items, row }: { items: T[]; row: (f: T, name: ReactNode) => ReactNode }) {
+  const [closed, setClosed] = useState<ReadonlySet<string>>(new Set())
+  const toggle = (path: string) =>
+    setClosed((s) => {
+      const n = new Set(s)
+      if (!n.delete(path)) n.add(path)
+      return n
+    })
+  // 入れ子が1つでもあれば、子のない行にも開閉ボタンの幅を空けて名前の頭を揃える
+  const nested = items.some((f) => f.fields?.length)
+  const out: ReactNode[] = []
+  const walk = (fs: T[], depth: number, prefix: string) =>
+    fs.forEach((f) => {
+      const path = prefix + f.name
+      const kids = f.fields?.length ? (f.fields as T[]) : undefined
+      const open = !closed.has(path)
+      const name = (
+        // 字下げは余白で付ける(空の要素を置くと、行の文字のベースラインがずれる)
+        <span className="inline-flex min-w-0 items-center" style={{ paddingLeft: depth * INDENT + (nested && !kids ? INDENT : 0) }}>
+          {kids && (
+            <button
+              type="button"
+              aria-expanded={open}
+              aria-label={`${f.name} の中身を${open ? "畳む" : "開く"}`}
+              onClick={() => toggle(path)}
+              className="grid flex-none cursor-pointer place-items-center rounded-sm text-faint hover:bg-hover hover:text-ink"
+              style={{ width: INDENT - 2, height: INDENT - 2, marginRight: 2 }}
+            >
+              <ChevronRight size={13} strokeWidth={2} aria-hidden="true" className={cn("transition-transform duration-150 motion-reduce:transition-none", open && "rotate-90")} />
+            </button>
+          )}
+          <FieldName>{f.name}</FieldName>
+        </span>
+      )
+      out.push(<Fragment key={path}>{row(f, name)}</Fragment>)
+      if (kids && open) walk(kids, depth + 1, `${path}.`)
+    })
+  walk(items, 0, "")
+  return <>{out}</>
 }
 
 /** 箇条書き(受け入れ条件など)。先頭に薄いチェックを付ける */

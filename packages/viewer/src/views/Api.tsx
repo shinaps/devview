@@ -11,6 +11,7 @@ import {
   emptyClass,
   FieldName,
   FieldTable,
+  FieldTree,
   FieldType,
   listClass,
   Method,
@@ -34,22 +35,25 @@ function Fields({ fields, optional }: { fields: Field[]; optional: string }) {
   if (!fields.length) return <div className={emptyClass}>なし</div>
   return (
     <FieldTable cols={["name", "type", "desc"]}>
-      {fields.map((f) => (
-        <TableRow key={f.name} data-change={f.change}>
-          <TableCell>
-            <span className="inline-flex flex-wrap items-center gap-1.5">
-              <FieldName>{f.name}</FieldName>
-              {f.in && f.in !== "body" && <Tag className="ml-0.5">{f.in}</Tag>}
-              {!f.required && <span className="text-xs text-faint">{optional}</span>}
-              {f.change && <Change change={f.change} />}
-            </span>
-          </TableCell>
-          <TableCell>
-            <FieldType>{f.type}</FieldType>
-          </TableCell>
-          <TableCell className="text-muted-foreground">{f.desc}</TableCell>
-        </TableRow>
-      ))}
+      <FieldTree
+        items={fields}
+        row={(f, name) => (
+          <TableRow data-change={f.change}>
+            <TableCell>
+              <span className="inline-flex flex-wrap items-center gap-1.5">
+                {name}
+                {f.in && f.in !== "body" && <Tag className="ml-0.5">{f.in}</Tag>}
+                {!f.required && <span className="text-xs text-faint">{optional}</span>}
+                {f.change && <Change change={f.change} />}
+              </span>
+            </TableCell>
+            <TableCell>
+              <FieldType>{f.type}</FieldType>
+            </TableCell>
+            <TableCell className="text-muted-foreground">{f.desc}</TableCell>
+          </TableRow>
+        )}
+      />
     </FieldTable>
   )
 }
