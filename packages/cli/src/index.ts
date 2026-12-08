@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSyn
 import { basename, dirname, extname, join, resolve, sep } from "node:path"
 import { fileURLToPath } from "node:url"
 import { validate, type Spec, type Validation } from "@specview/schema"
+import { grammarsFor, isSecretEnv, langsFor } from "./highlight.js"
 
 const here = dirname(fileURLToPath(import.meta.url))
 const VIEWER_DIST = resolve(here, "../../viewer/dist")
@@ -45,7 +46,7 @@ const MAX_SOURCE = 256 * 1024
 /**
  * 実装レビューが指すファイルの中身を集める。ビューアでリンク先へ飛ばずに、その場でファイル全体を読めるようにするため。
  * パスはスペックを置いたリポジトリ(git のルート、なければスペックのフォルダ)から読む。
- * 書き出した HTML は人に渡るので、ルートの外を指すパス・大きいファイル・バイナリは入れない。
+ * 書き出した HTML は人に渡るので、ルートの外を指すパス・大きいファイル・バイナリ・本物の .env は入れない。
  */
 function collectSources(file: string, spec: Spec): { root: string; sources: Record<string, string> } {
   const dir = dirname(file)
@@ -55,13 +56,15 @@ function collectSources(file: string, spec: Spec): { root: string; sources: Reco
   } catch {
     /* git の外 */
   }
-  const paths = new Set([...(spec.review?.focus ?? []), ...(spec.review?.items ?? [])].flatMap((x) => x.code.map((c) => c.path)))
+  const paths = codePaths(spec)
   const out: Record<string, string> = {}
   for (const p of paths) {
     // 読めないファイル(権限・読む間の削除・壊れたリンク)は、範囲外と同じく入れずに進む。表示は差分だけになる
     try {
       // シンボリックリンクはたどった先で判定する(リポジトリ内のリンクからホームの秘密を読まない)
       const abs = realpathSync(resolve(root, p))
+      // 名前とリンク先の両方で見る(config.txt -> .env のようなリンクで秘密を入れない)
+      if (isSecretEnv(p) || isSecretEnv(abs)) continue
       const st = statSync(abs)
       if (!abs.startsWith(root + sep) || !st.isFile() || st.size > MAX_SOURCE) continue
       const text = readFileSync(abs, "utf8")
@@ -72,6 +75,15 @@ function collectSources(file: string, spec: Spec): { root: string; sources: Reco
   }
   // root はビューアの「エディタで開く」で絶対パスを組み立てるのに使う
   return { root, sources: out }
+}
+
+/** 実装レビューが指すファイルのパス。中身を入れないファイルも、差分を色付けするので言語を決める対象に含める */
+const codePaths = (spec: Spec) => new Set([...(spec.review?.focus ?? []), ...(spec.review?.items ?? [])].flatMap((x) => x.code.map((c) => c.path)))
+
+/** serve が1つのスペックと一緒に返す、コードの中身・言語・文法 */
+async function withCode(file: string, spec: Spec) {
+  const langs = langsFor(codePaths(spec))
+  return { ...collectSources(file, spec), langs, grammars: await grammarsFor(Object.values(langs)) }
 }
 
 /* ---------- check ---------- */
@@ -134,16 +146,14 @@ function serve(target: string, port: number) {
   })
 
   const server = createServer((req, res) => {
-    try {
-      handle(req, res)
-    } catch (e) {
+    handle(req, res).catch((e) => {
       // 1回の失敗でサーバーごと止めない
       console.error(`${c.red}error${c.reset} ${req.url} ${(e as Error).message}`)
       if (!res.headersSent) json(res, 500, { code: "internal_error" })
       else res.end()
-    }
+    })
   })
-  const handle = (req: IncomingMessage, res: ServerResponse) => {
+  const handle = async (req: IncomingMessage, res: ServerResponse) => {
     const url = new URL(req.url ?? "/", "http://localhost")
     const m = url.pathname.match(/^\/api\/specs\/([^/]+)$/)
     if (url.pathname === "/api/specs") {
@@ -171,7 +181,7 @@ function serve(target: string, port: number) {
         return json(res, 200, {
           spec: hit.v.spec ?? null,
           validation: { ok: hit.v.ok, errors: hit.v.errors, warnings: hit.v.warnings },
-          ...(hit.v.spec ? collectSources(hit.f, hit.v.spec) : {}),
+          ...(hit.v.spec ? await withCode(hit.f, hit.v.spec) : {}),
         })
     }
     // 静的ファイル(ビューア)
@@ -198,7 +208,7 @@ function serve(target: string, port: number) {
 
 /* ---------- publish ---------- */
 /** 複数のスペックを渡すと1つの HTML にまとめ、ビューアのサイドバーで切り替えられるようにする */
-function publish(files: string[], out?: string): number {
+async function publish(files: string[], out?: string): Promise<number> {
   const vs = files.map((f) => load(resolve(f)))
   const bad = vs.filter((v) => !v.ok || !v.spec)
   if (bad.length) {
@@ -212,7 +222,9 @@ function publish(files: string[], out?: string): number {
     console.error(`${c.red}feature.id "${dup}" のスペックが複数あります。${c.reset}別の id にしてから公開してください。`)
     return 1
   }
-  const entries = vs.map((v) => ({ spec: v.spec!, ...collectSources(v.file, v.spec!) }))
+  // 文法は全スペックで共有するので1回だけ入れ、スペックごとにはパスと言語の対応だけを持たせる
+  const entries = vs.map((v) => ({ spec: v.spec!, ...collectSources(v.file, v.spec!), langs: langsFor(codePaths(v.spec!)) }))
+  const grammars = await grammarsFor(entries.flatMap((e) => Object.values(e.langs)))
   const tpl = join(VIEWER_DIST, "index.html")
   if (!existsSync(tpl)) {
     console.error(NOT_BUILT)
@@ -220,7 +232,7 @@ function publish(files: string[], out?: string): number {
   }
   if (viewerIsStale()) console.warn(`${c.yellow}注意${c.reset} ${STALE}`)
   // 置き換えは関数で渡す。埋め込むコードに含まれる $& などを置換パターンとして読ませない
-  const data = JSON.stringify({ specs: entries }).replace(/</g, "\\u003c")
+  const data = JSON.stringify({ specs: entries, grammars }).replace(/</g, "\\u003c")
   const html = readFileSync(tpl, "utf8").replace(/<script type="application\/json" id="spec">[\s\S]*?<\/script>/, () => `<script type="application/json" id="spec">${data}</script>`)
   // 既定のファイル名は id から作る。区切りや .. を含む id でも、今のフォルダの外やない場所に書かない
   const dest = resolve(out ?? `${entries[0].spec.feature.id.replace(/[\\/:*?"<>|]|\.\./g, "_")}.html`)
@@ -260,7 +272,7 @@ switch (cmd) {
       console.error(help)
       process.exit(1)
     }
-    process.exit(publish(args, out))
+    process.exit(await publish(args, out))
   }
   default:
     console.log(help)

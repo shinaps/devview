@@ -1,92 +1,23 @@
 import type { ThemedToken } from "shiki/core"
 import { createCssVariablesTheme, createHighlighterCoreSync, type HighlighterCore, type LanguageRegistration } from "shiki/core"
 import { createJavaScriptRegexEngine } from "shiki/engine/javascript"
-import css from "@shikijs/langs/css"
-import bat from "@shikijs/langs/bat"
-import c from "@shikijs/langs/c"
-import csharp from "@shikijs/langs/csharp"
-import dart from "@shikijs/langs/dart"
-import diff from "@shikijs/langs/diff"
-import dotenv from "@shikijs/langs/dotenv"
-import groovy from "@shikijs/langs/groovy"
-import haskell from "@shikijs/langs/haskell"
-import ini from "@shikijs/langs/ini"
-import lua from "@shikijs/langs/lua"
-import make from "@shikijs/langs/make"
-import nginx from "@shikijs/langs/nginx"
-import objectivec from "@shikijs/langs/objective-c"
-import powershell from "@shikijs/langs/powershell"
-import prisma from "@shikijs/langs/prisma"
-import proto from "@shikijs/langs/proto"
-import r from "@shikijs/langs/r"
-import scala from "@shikijs/langs/scala"
-import scss from "@shikijs/langs/scss"
-import dockerfile from "@shikijs/langs/dockerfile"
-import go from "@shikijs/langs/go"
-import hcl from "@shikijs/langs/hcl"
-import java from "@shikijs/langs/java"
-import json from "@shikijs/langs/json"
-import kotlin from "@shikijs/langs/kotlin"
-import markdown from "@shikijs/langs/markdown"
-import php from "@shikijs/langs/php?core"
-import python from "@shikijs/langs/python"
-import ruby from "@shikijs/langs/ruby?core"
-import rust from "@shikijs/langs/rust"
-import shellscript from "@shikijs/langs/shellscript"
-import sql from "@shikijs/langs/sql"
-import swift from "@shikijs/langs/swift"
-import terraform from "@shikijs/langs/terraform"
-import toml from "@shikijs/langs/toml"
-import tsx from "@shikijs/langs/tsx"
-import typescript from "@shikijs/langs/typescript"
-import xml from "@shikijs/langs/xml"
-import yaml from "@shikijs/langs/yaml"
 
 /*
- * VS Code と同じ TextMate の文法で色付けする(shiki)。書き出す HTML は1ファイルなので、
- * WebAssembly を使わない JavaScript のエンジンにし、文法もよく使われる言語だけを入れて大きさを抑える
- * (shiki の全言語を入れると文法だけで約 9MB になり、アーティファクトの読み込みが重くなる)。
- * 入っていない言語は色なしで出す。
- * JavaScript は TypeScript の文法で、HTML は XML の文法で、C++ は C の文法で読む(どれも別の文法が大きく、見た目はほぼ変わらない)。
+ * VS Code と同じ TextMate の文法で色付けする(shiki)。言語の決定と文法は CLI(publish/serve)が渡す:
+ * そのスペックが参照するファイルの言語の文法だけがデータに入る(ビューアに文法を同梱すると HTML が重くなる)。
+ * 書き出す HTML は1ファイルなので、WebAssembly を使わない JavaScript のエンジンにする。
+ * 言語が決まらないファイルや文法のないデータ(開発中の同梱サンプルなど)は色なしで出す。
  */
 
-/** Ruby・PHP はヒアドキュメントや HTML の中身のために C++ や HTML などを引き込み、それだけで 1MB を超える。
- *  本体の文法だけを読み込み(vite.config の shikiCore)、埋め込みの指定も外す。埋め込まれた部分は色なしになる */
-const own = (lang: LanguageRegistration[]) => lang.map((g) => ({ ...g, embeddedLangs: [], embeddedLangsLazy: [] }))
+/** パス → 言語 id(CLI が決める) */
+const langs = new Map<string, string>()
+/** まだハイライタに読み込んでいない文法(名前で重複を除く。serve では保存のたびに同じ文法が届く) */
+const pending = new Map<string, LanguageRegistration>()
 
-const LANGS = [
-  ...[bat, c, csharp, css, dart, diff, dockerfile, dotenv, go, groovy, haskell, hcl, ini, java, json, kotlin, lua, make, markdown, nginx, objectivec],
-  ...[powershell, prisma, proto, python, r, rust, scala, scss, shellscript, sql, swift, terraform, toml, tsx, typescript, xml, yaml],
-  own(php),
-  own(ruby),
-]
-
-const BY_EXT: Record<string, string> = {
-  ts: "typescript", mts: "typescript", cts: "typescript", js: "typescript", mjs: "typescript", cjs: "typescript",
-  tsx: "tsx", jsx: "tsx", json: "json", jsonc: "json", json5: "json", css: "css", scss: "scss", sass: "scss", less: "scss",
-  html: "xml", htm: "xml", xml: "xml", svg: "xml", vue: "xml", svelte: "xml", astro: "xml", plist: "xml", xib: "xml", storyboard: "xml",
-  md: "markdown", mdx: "markdown", yml: "yaml", yaml: "yaml", toml: "toml", ini: "ini", cfg: "ini", properties: "ini",
-  sh: "shellscript", bash: "shellscript", zsh: "shellscript", fish: "shellscript", env: "dotenv",
-  py: "python", go: "go", rs: "rust", rb: "ruby", rake: "ruby", gemspec: "ruby", php: "php",
-  java: "java", kt: "kotlin", kts: "kotlin", swift: "swift", m: "objective-c", mm: "objective-c", h: "c", c: "c",
-  cpp: "c", cc: "c", cxx: "c", hpp: "c", hh: "c", cs: "csharp", dart: "dart", scala: "scala", sc: "scala",
-  groovy: "groovy", gradle: "groovy", hs: "haskell", lua: "lua", r: "r", ps1: "powershell", psm1: "powershell",
-  bat: "bat", cmd: "bat", sql: "sql", prisma: "prisma", proto: "proto", diff: "diff", patch: "diff", mk: "make",
-  tf: "terraform", tfvars: "terraform", hcl: "hcl",
-}
-
-/** 拡張子で決まらないファイル名 */
-const BY_NAME: Record<string, string> = {
-  Dockerfile: "dockerfile", Makefile: "make", GNUmakefile: "make", Gemfile: "ruby", Rakefile: "ruby", Podfile: "ruby", Fastfile: "ruby",
-  Brewfile: "ruby", "nginx.conf": "nginx",
-}
-
-export function langFor(path: string): string | undefined {
-  const name = path.split("/").pop() ?? ""
-  if (BY_NAME[name]) return BY_NAME[name]
-  if (name.startsWith("Dockerfile")) return "dockerfile"
-  if (name.startsWith(".env")) return "dotenv"
-  return BY_EXT[name.split(".").pop()?.toLowerCase() ?? ""]
+/** 読み込んだスペックの言語と文法を登録する。serve でスペックを切り替えると、ハイライタを作った後にも届く */
+export function registerGrammars(paths: Record<string, string> | undefined, grammars: LanguageRegistration[] | undefined) {
+  for (const [p, l] of Object.entries(paths ?? {})) langs.set(p, l)
+  for (const g of grammars ?? []) pending.set(g.name, g)
 }
 
 /** 色は既存のトークンに割り当てる(テーマを持ち込まない。ライトとダークはトークン側で切り替わる) */
@@ -107,9 +38,20 @@ const THEME = createCssVariablesTheme({
   },
 })
 
-// 文法の読み込みは最初にコードを出すときまで遅らせる(コードを見ないスペックでは起動を重くしない)
+// 文法の読み込みは最初にコードを出すときまで遅らせる(コードを見ないスペックでは起動を重くしない)。
+// forgiving: JS の正規表現にそのまま変換できない書き方を含む文法でも、読み込みで失敗させない
 let hl: HighlighterCore | undefined
-const highlighter = () => (hl ??= createHighlighterCoreSync({ themes: [THEME], langs: LANGS, engine: createJavaScriptRegexEngine() }))
+function highlighter(): HighlighterCore {
+  hl ??= createHighlighterCoreSync({ themes: [THEME], langs: [], engine: createJavaScriptRegexEngine({ forgiving: true }) })
+  if (pending.size) {
+    const loaded = new Set(hl.getLoadedLanguages())
+    const fresh = [...pending.values()].filter((g) => !loaded.has(g.name))
+    pending.clear()
+    // 埋め込みの文法を先に並べてあるので、まとめて渡せば参照の順を気にしなくてよい
+    if (fresh.length) hl.loadLanguageSync(fresh)
+  }
+  return hl
+}
 
 export type Token = Pick<ThemedToken, "content" | "color" | "fontStyle">
 
@@ -118,7 +60,7 @@ const cache = new Map<string, Token[][]>()
 
 /** コードを行ごとのトークンにする。複数行のコメントや文字列も正しく色が付くよう、まとめて色付けする */
 export function highlightLines(text: string, path: string): Token[][] {
-  const lang = langFor(path)
+  const lang = langs.get(path)
   const key = `${lang}\0${text}`
   const hit = cache.get(key)
   if (hit) return hit

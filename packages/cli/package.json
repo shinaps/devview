@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@specview/schema": "workspace:*",
+    "shiki": "4.6.1",
     "tsx": "^4.23.15"
   },
   "devDependencies": {

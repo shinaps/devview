@@ -17,6 +17,9 @@ importers:
       '@specview/schema':
         specifier: workspace:*
         version: link:../schema
+      shiki:
+        specifier: 4.6.1
+        version: 4.6.1
       tsx:
         specifier: ^4.23.15
         version: 4.23.15
@@ -49,9 +52,6 @@ importers:
       '@fontsource-variable/jetbrains-mono':
         specifier: ^5.3.1
         version: 5.3.1
-      '@shikijs/langs':
-        specifier: 4.6.1
-        version: 4.6.1
       '@specview/schema':
         specifier: workspace:*
         version: link:../schema

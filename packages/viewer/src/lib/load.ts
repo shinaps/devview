@@ -1,5 +1,7 @@
 import { Spec, validate, type Validation } from "@specview/schema"
 import sample from "../../../../examples/design-spec-viewer.json"
+import type { LanguageRegistration } from "shiki/core"
+import { registerGrammars } from "./highlight"
 import { buildModel, type Loaded } from "./model"
 
 function embedded(): unknown | null {
@@ -14,7 +16,8 @@ function embedded(): unknown | null {
 }
 
 type Sources = Record<string, string>
-type Code = { sources?: Sources; root?: string }
+/** langs はパス → 言語 id。文法(grammars)は publish では全スペックで1回、serve ではスペックごとに届く */
+type Code = { sources?: Sources; root?: string; langs?: Record<string, string>; grammars?: LanguageRegistration[] }
 
 /**
  * スキーマ違反で読めないスペックの代わりに出す空のスペック。素のデータは既定値が埋まっておらず、描画のあちこちで落ちるので使わない。
@@ -25,6 +28,7 @@ function unreadable(id: string): Spec {
 }
 
 function fromRaw(raw: unknown, source: Loaded["source"], extra?: Partial<Loaded>, code?: Code, given?: Validation): Loaded {
+  registerGrammars(code?.langs, code?.grammars)
   const validation = given ?? validate(raw)
   const rawId = (raw as { feature?: { id?: unknown } } | null)?.feature?.id
   const spec = validation.spec ?? unreadable(extra?.currentId ?? (typeof rawId === "string" && rawId ? rawId : "spec"))
@@ -44,7 +48,11 @@ let embeddedAll: Loaded[] | undefined
 export async function loadSpec(wantId?: string): Promise<Loaded> {
   // publish はスペックごとに、実装レビューが指すファイルの中身と一緒に埋め込む。複数あればサイドバーで切り替える。
   // 埋め込みは変わらないので、解析と検証は最初の1回だけにする(切り替えのたびに全スペックを検証し直さない)
-  embeddedAll ??= (((embedded() as { specs?: ({ spec: unknown } & Code)[] } | null)?.specs ?? []).map((x) => fromRaw(x.spec, "embedded", undefined, x)))
+  if (!embeddedAll) {
+    const data = embedded() as { specs?: ({ spec: unknown } & Code)[]; grammars?: LanguageRegistration[] } | null
+    registerGrammars(undefined, data?.grammars)
+    embeddedAll = (data?.specs ?? []).map((x) => fromRaw(x.spec, "embedded", undefined, x))
+  }
   const all = embeddedAll
   if (all.length) {
     const specs = all.flatMap((x) => x.specs)

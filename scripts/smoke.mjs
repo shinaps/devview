@@ -2,7 +2,7 @@
 // アーティファクトのような埋め込みの枠(同一オリジンあり/なし)でも同じことをする。
 // pnpm smoke で動く。Chrome は SPECVIEW_CHROME、なければインストール済みの Chrome、Playwright のキャッシュの順に探す。
 import { execFileSync } from "node:child_process"
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { createServer } from "node:http"
 import { homedir, tmpdir } from "node:os"
 import { join, resolve } from "node:path"
@@ -16,6 +16,28 @@ const html = join(dir, "smoke.html")
 const jsons = (d) => readdirSync(join(root, d)).filter((f) => f.endsWith(".json")).map((f) => join(root, d, f))
 const examples = [...jsons("examples"), ...jsons("scripts/fixtures")]
 execFileSync("node", [join(root, "packages/cli/bin/specview.js"), "publish", ...examples, "-o", html], { stdio: "inherit" })
+
+// 書き出しの中身: 本物の .env(リンク経由も)は入れず、見本は入れる。参照するファイルの言語の文法だけが入る。
+// .env は利用者のグローバルの git ignore で無視されがちなので、リポジトリに置かずここで作る
+{
+  const repo = join(dir, "envcase")
+  execFileSync("mkdir", ["-p", repo])
+  const files = { ".env": "TOKEN=smoke-secret-1\n", ".env.local": "TOKEN=smoke-secret-2\n", ".env.example": "TOKEN=smoke-example\n", Dockerfile: "FROM node:22\n", "main.tf": 'resource "x" "y" {}\n' }
+  for (const [f, t] of Object.entries(files)) writeFileSync(join(repo, f), t)
+  symlinkSync(".env", join(repo, "config.txt"))
+  const spec = JSON.parse(readFileSync(join(root, "examples/cloudflare-upload.json"), "utf8"))
+  spec.review.items[0].code = [...Object.keys(files), "config.txt"].map((path) => ({ path, diff: "@@ -1 +1 @@\n+TOKEN=xxx\n" }))
+  writeFileSync(join(repo, "spec.json"), JSON.stringify(spec))
+  const out = join(dir, "envcase.html")
+  execFileSync("node", [join(root, "packages/cli/bin/specview.js"), "publish", join(repo, "spec.json"), "-o", out], { stdio: "ignore" })
+  const text = readFileSync(out, "utf8")
+  const data = JSON.parse(text.match(/<script type="application\/json" id="spec">([\s\S]*?)<\/script>/)[1])
+  const names = data.grammars.map((g) => g.name)
+  if (/smoke-secret/.test(text)) failures.push("[envcase] 本物の .env の中身が HTML に入っている")
+  if (!text.includes("smoke-example")) failures.push("[envcase] .env.example の中身が HTML に入っていない")
+  for (const l of ["dotenv", "docker", "terraform"]) if (!names.includes(l)) failures.push(`[envcase] ${l} の文法が入っていない`)
+  if (names.includes("python")) failures.push("[envcase] 参照していない言語の文法が入っている")
+}
 
 // 埋め込みの枠。claude.ai のアーティファクトがどちらで開くかは決まっていないので両方試す
 const frames = {
@@ -104,6 +126,12 @@ for (const [name, sandbox] of Object.entries(frames)) {
         const codes = app.locator("main figcaption button, main button:has(svg.lucide-file-code)")
         const m = Math.min(await codes.count(), 10)
         for (let i = 0; i < m; i++) await step(`spec ${s} ${v} code ${i}`, () => codes.nth(i).click({ timeout: 2000 }))
+        // 埋め込んだ文法でコードに色が付く(キーワードは primary の色)
+        if (m)
+          await step(`spec ${s} ${v} highlight`, async () => {
+            const colored = await app.locator("#root").evaluate((r) => r.querySelectorAll('span[style*="--color-primary"]').length)
+            if (!colored) throw new Error("コードに色が付いていない")
+          })
         await step(`spec ${s} ${v} esc`, () => page.keyboard.press("Escape"))
       }
     }
