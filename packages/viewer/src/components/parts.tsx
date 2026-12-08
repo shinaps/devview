@@ -412,12 +412,77 @@ function CodePath({ c, className }: { c: CodeRef; className?: string }) {
   )
 }
 
-const DIFF_LINE: Record<string, string> = {
-  "+": "bg-new/10",
-  "-": "bg-err/10 opacity-70",
-  "@": "text-faint",
+/** 差分の片側の1行。n は行番号(差分の見出しがなく分からなければ undefined) */
+type DiffCell = { kind: "-" | "+" | " "; n?: number; tokens: Token[] }
+type DiffRow = { hunk: string } | { left?: DiffCell; right?: DiffCell }
+
+/**
+ * unified diff を左右に並べる行にする。消した行の並びと、その直後に足した行の並びを上から順に組にし、
+ * 数が合わない分は反対側を空ける(GitHub の split view と同じ組み方)
+ */
+function splitDiff(diff: string, path: string): DiffRow[] {
+  const raw = diff.replace(/\n$/, "").split("\n")
+  const kind = (l: string) => (l.startsWith("@@") ? "@" : l[0] === "+" || l[0] === "-" ? l[0] : " ")
+  // 左右それぞれのコードとしてまとめて色付けする(消した行と足した行を混ぜると文字列やコメントの範囲がずれる)
+  const side = (k: string) => raw.filter((l) => kind(l) === " " || kind(l) === k).map((l) => l.slice(1))
+  const oldTok = highlightLines(side("-").join("\n"), path)
+  const newTok = highlightLines(side("+").join("\n"), path)
+  let oi = 0
+  let ni = 0
+  let on: number | undefined
+  let nn: number | undefined
+  const rows: DiffRow[] = []
+  let dels: DiffCell[] = []
+  let adds: DiffCell[] = []
+  const flush = () => {
+    for (let i = 0; i < Math.max(dels.length, adds.length); i++) rows.push({ left: dels[i], right: adds[i] })
+    dels = []
+    adds = []
+  }
+  for (const l of raw) {
+    const k = kind(l)
+    if (k === "@") {
+      flush()
+      const m = /^@@ -(\d+)(?:,\d+)? \+(\d+)/.exec(l)
+      on = m ? Number(m[1]) : undefined
+      nn = m ? Number(m[2]) : undefined
+      rows.push({ hunk: l })
+    } else if (k === "-") {
+      if (adds.length) flush()
+      dels.push({ kind: "-", n: on, tokens: oldTok[oi++] })
+      if (on !== undefined) on++
+    } else if (k === "+") {
+      adds.push({ kind: "+", n: nn, tokens: newTok[ni++] })
+      if (nn !== undefined) nn++
+    } else {
+      flush()
+      rows.push({ left: { kind: " ", n: on, tokens: oldTok[oi++] }, right: { kind: " ", n: nn, tokens: newTok[ni++] } })
+      if (on !== undefined) on++
+      if (nn !== undefined) nn++
+    }
+  }
+  flush()
+  return rows
 }
-const DIFF_SIGN: Record<string, string> = { "+": "text-new", "-": "text-err", "@": "", " ": "text-faint" }
+
+const DIFF_BG = { "-": "bg-err/10", "+": "bg-new/10", " ": "" }
+const DIFF_NUM = { "-": "text-err", "+": "text-new", " ": "text-faint" }
+
+/** 左右に並べた差分の片側。空の側は地の色を変えて、行がないことを示す */
+function DiffSide({ cell, first }: { cell?: DiffCell; first?: boolean }) {
+  if (!cell) return <div className={cn("col-span-2 bg-soft", !first && "border-l border-line")} />
+  return (
+    <>
+      <span aria-hidden="true" className={cn("pr-2 pl-3 text-right tabular-nums select-none", DIFF_BG[cell.kind], DIFF_NUM[cell.kind], !first && "border-l border-line")}>
+        {cell.n ?? (cell.kind === " " ? "" : cell.kind)}
+      </span>
+      {/* 片側の幅が狭いので、長い行は横にスクロールさせず折り返す */}
+      <span className={cn("min-w-0 pr-3 [&>span]:break-all [&>span]:whitespace-pre-wrap", DIFF_BG[cell.kind])}>
+        <CodeLine tokens={cell.tokens} />
+      </span>
+    </>
+  )
+}
 
 /** 色付けしたコードの1行。fontStyle は shiki のビット(1: 斜体, 2: 太字) */
 export function CodeLine({ tokens = [] }: { tokens?: Token[] }) {
@@ -433,29 +498,29 @@ export function CodeLine({ tokens = [] }: { tokens?: Token[] }) {
   )
 }
 
-/** コードの場所と、あれば差分。差分は +/- を外してまとめて色付けし、行ごとに足した・消したの背景を付ける */
+/** コードの場所と、あれば差分。差分は変更前(左)と変更後(右)を並べる */
 export function CodeBlock({ code }: { code: CodeRef }) {
   if (!code.diff) return <CodePath c={code} className="py-0.5" />
-  const raw = code.diff.replace(/\n$/, "").split("\n")
-  const kinds = raw.map((l) => (l.startsWith("@@") ? "@" : l[0] === "+" || l[0] === "-" ? l[0] : " "))
-  const body = highlightLines(raw.map((l, i) => (kinds[i] === "@" ? "" : l.slice(1))).join("\n"), code.path)
+  const rows = splitDiff(code.diff, code.path)
   return (
     <figure className="overflow-hidden rounded-lg border border-line bg-panel">
       <figcaption className="border-b border-line bg-soft px-3 py-1.5">
         <CodePath c={code} />
       </figcaption>
-      <ScrollX>
-        <pre className="min-w-max py-1.5 font-mono text-xs leading-5 [font-variant-ligatures:none]">
-          {raw.map((l, i) => (
-            <div key={i} className={cn("flex pr-3", DIFF_LINE[kinds[i]])}>
-              <span aria-hidden="true" className={cn("w-6 flex-none text-center select-none", DIFF_SIGN[kinds[i]])}>
-                {kinds[i] === "@" ? "" : kinds[i].trim()}
-              </span>
-              {kinds[i] === "@" ? <span className="whitespace-pre">{l}</span> : <CodeLine tokens={body[i]} />}
+      <pre className="grid grid-cols-[auto_minmax(0,1fr)_auto_minmax(0,1fr)] py-1.5 font-mono text-xs leading-5 [font-variant-ligatures:none]">
+        {rows.map((r, i) =>
+          "hunk" in r ? (
+            <div key={i} className="col-span-4 truncate px-3 text-faint">
+              {r.hunk}
             </div>
-          ))}
-        </pre>
-      </ScrollX>
+          ) : (
+            <Fragment key={i}>
+              <DiffSide cell={r.left} first />
+              <DiffSide cell={r.right} />
+            </Fragment>
+          ),
+        )}
+      </pre>
     </figure>
   )
 }
