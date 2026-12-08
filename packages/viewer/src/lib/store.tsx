@@ -93,11 +93,6 @@ function UIProvider({ children }: { children: ReactNode }) {
   const [inspector, setInspector] = useState(true)
   const [focus, setFocus] = useState<UIStore["focus"]>(null)
 
-  useEffect(() => {
-    const on = () => setViewState(viewFromHash())
-    addEventListener("hashchange", on)
-    return () => removeEventListener("hashchange", on)
-  }, [])
 
   const setView = useCallback((v: View) => {
     if (location.hash.slice(1) !== v) location.hash = v
@@ -124,6 +119,20 @@ function UIProvider({ children }: { children: ReactNode }) {
     },
     [model.refs, setView],
   )
+
+  // #flows のようなビュー名に加えて、#E-2 のような要素のIDでも開ける(レビューの指摘で場所を指すリンク用)
+  const onHash = useEffectEvent(() => {
+    // ビュー名を先に見る。部品の id がビュー名と同じ(api など)でも、ビューの切り替えで書いた #api を要素と取り違えない
+    const h = decodeURIComponent(location.hash.slice(1))
+    if (!VIEWS.includes(h as View) && model.refs.has(h)) go(h)
+    else setViewState(viewFromHash())
+  })
+  useEffect(() => {
+    const on = () => onHash()
+    on()
+    addEventListener("hashchange", on)
+    return () => removeEventListener("hashchange", on)
+  }, [])
 
   const value = useMemo<UIStore>(() => ({ view, setView, selected, select, go, focus, inspector }), [view, setView, selected, select, go, focus, inspector])
   return <UICtx.Provider value={value}>{children}</UICtx.Provider>
