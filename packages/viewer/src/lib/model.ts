@@ -1,7 +1,7 @@
 import type { Bucket, Comment, Component, Decision, Endpoint, Flow, Question, Spec, Story, Table, Validation } from "@specview/schema"
 
-export type View = "overview" | "stories" | "flows" | "api" | "data" | "system"
-export const VIEWS: View[] = ["overview", "stories", "flows", "api", "data", "system"]
+export type View = "overview" | "stories" | "flows" | "api" | "data"
+export const VIEWS: View[] = ["overview", "stories", "flows", "api", "data"]
 
 export type RefKind = "component" | "story" | "flow" | "endpoint" | "table" | "decision" | "question" | "zone"
 

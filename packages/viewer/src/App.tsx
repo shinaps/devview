@@ -14,9 +14,8 @@ import { Data } from "./views/Data"
 import { Flows } from "./views/Flows"
 import { Overview } from "./views/Overview"
 import { Stories } from "./views/Stories"
-import { System } from "./views/System"
 
-const PAGES = { overview: Overview, stories: Stories, flows: Flows, api: Api, data: Data, system: System }
+const PAGES = { overview: Overview, stories: Stories, flows: Flows, api: Api, data: Data }
 
 function Shell() {
   const { view, setView, inspector, selected, select } = useUI()

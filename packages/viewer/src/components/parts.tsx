@@ -21,7 +21,6 @@ import {
   SquareTerminal,
   Users,
   Workflow,
-  BookOpen,
   type LucideIcon,
 } from "lucide-react"
 import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react"
@@ -58,7 +57,6 @@ export const VIEW_META: Record<View, { label: string; icon: LucideIcon; key: str
   flows: { label: "フロー", icon: Workflow, key: "3" },
   api: { label: "API", icon: Braces, key: "4" },
   data: { label: "データ", icon: Database, key: "5" },
-  system: { label: "仕組み", icon: BookOpen, key: "6" },
 }
 
 /* ---------- ページの骨組み ---------- */

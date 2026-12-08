@@ -36,6 +36,5 @@ node packages/cli/bin/specview.js publish .specview/<id>.json -o out.html
 - フロー: シーケンス図
 - API: エンドポイントの入出力とエラー
 - データ: ストアごとのデータの形
-- 仕組み: 使い方とビューの対応
 
-`⌘K` / `Ctrl+K` で検索・移動、`1`〜`6` でビュー切替、`Esc` で選択解除。
+`⌘K` / `Ctrl+K` で検索・移動、`1`〜`5` でビュー切替、`Esc` で選択解除。
