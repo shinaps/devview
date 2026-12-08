@@ -1,10 +1,10 @@
 import type { Spec } from "@specview/schema"
-import { ArrowLeft, ArrowLeftRight, ArrowRight, CircleHelp, Lightbulb, MousePointerClick, X } from "lucide-react"
-import type { ReactNode } from "react"
+import { ArrowDownToLine, ArrowLeft, ArrowLeftRight, ArrowRight, ArrowUpFromLine, ArrowUpRight, ChevronRight, CircleHelp, Lightbulb, MousePointerClick, X } from "lucide-react"
+import { useState, type ReactNode } from "react"
 import { cn } from "@/lib/utils"
 import type { Model, Ref, RefKind } from "../lib/model"
 import { useSpecData, useUI } from "../lib/store"
-import { Change, Checks, chipsClass, IconButton, KindGlyph, KindIcon, Method, RefChip } from "./parts"
+import { Change, Checks, chipsClass, Collapse, IconButton, KindGlyph, KindIcon, Method, MiniFields, RefChip } from "./parts"
 
 const groupClass = "mt-6 border-t border-line pt-4"
 const groupHeadClass = "mb-2.5 text-xs font-medium text-faint"
@@ -12,8 +12,7 @@ const h2Class = "text-lg font-semibold tracking-[-0.01em]"
 const idLineClass = "mb-2 font-mono text-xs text-faint"
 const descClass = "mt-3 text-sm text-muted-foreground"
 const metaClass = "mt-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm text-muted-foreground"
-const connClass = "-mx-1.5 box-border flex min-h-8 w-[calc(100%+12px)] cursor-pointer items-center gap-2 rounded-md px-1.5 py-1 text-left text-sm hover:bg-hover"
-const connLabelClass = "ml-auto pl-2 text-xs whitespace-nowrap text-muted-foreground"
+const subClass = "mt-0.5 text-xs text-muted-foreground"
 
 function Group({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -34,6 +33,78 @@ function Chips({ ids }: { ids: string[] }) {
   )
 }
 
+/** その要素へ移動するボタン。行そのものは押しても移動せず、中身をその場で見せる */
+function Jump({ id }: { id: string }) {
+  const { model } = useSpecData()
+  const { go } = useUI()
+  return (
+    <IconButton label={`${model.refs.get(id)?.label ?? id} へ移動`} onClick={() => go(id)}>
+      <ArrowUpRight size={14} aria-hidden="true" />
+    </IconButton>
+  )
+}
+
+/**
+ * 関連の1件。要点はその場で読めるように出し、詳しい中身(more)があれば行を押して開く。
+ * 移動は右端のボタンだけで行う。
+ */
+function Item({ id, icon, more, children }: { id: string; icon?: ReactNode; more?: ReactNode; children: ReactNode }) {
+  const [open, setOpen] = useState(false)
+  const head = (
+    <>
+      {more ? (
+        <ChevronRight size={13} strokeWidth={2} aria-hidden="true" className={cn("mt-1 flex-none text-faint transition-transform motion-reduce:transition-none", open && "rotate-90")} />
+      ) : (
+        icon
+      )}
+      <div className="min-w-0 flex-1 text-sm">{children}</div>
+    </>
+  )
+  return (
+    <div className="group/item -mx-2 rounded-md hover:bg-hover">
+      <div className="flex items-start gap-1">
+        {more ? (
+          <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)} className="flex min-w-0 flex-1 cursor-pointer items-start gap-2 py-1.5 pl-2 text-left">
+            {head}
+          </button>
+        ) : (
+          <div className="flex min-w-0 flex-1 items-start gap-2 py-1.5 pl-2">{head}</div>
+        )}
+        <div className="pt-0.5 pr-0.5 opacity-60 transition-opacity group-hover/item:opacity-100 focus-within:opacity-100">
+          <Jump id={id} />
+        </div>
+      </div>
+      {more && (
+        <Collapse open={open}>
+          <div className="pr-2 pb-2.5 pl-7">{more}</div>
+        </Collapse>
+      )}
+    </div>
+  )
+}
+
+function Fields({ request, response, status }: { request: Spec["endpoints"][number]["request"]; response: Spec["endpoints"][number]["response"]["fields"]; status: string }) {
+  return (
+    <div className="grid gap-2.5">
+      {request.length > 0 && (
+        <div>
+          <div className="mb-1 flex items-center gap-1.5 text-2xs text-faint">
+            <ArrowDownToLine size={12} aria-hidden="true" />
+          </div>
+          <MiniFields fields={request} />
+        </div>
+      )}
+      <div>
+        <div className="mb-1 flex items-center gap-1.5 text-2xs text-faint">
+          <ArrowUpFromLine size={12} aria-hidden="true" />
+          <code>{status}</code>
+        </div>
+        {response.length > 0 && <MiniFields fields={response} />}
+      </div>
+    </div>
+  )
+}
+
 /** 見出しの上の ID 行と見出し */
 function Title({ id, tone, children }: { id?: string; tone?: "warn"; children: ReactNode }) {
   return (
@@ -47,7 +118,6 @@ function Title({ id, tone, children }: { id?: string; tone?: "warn"; children: R
 type DetailProps = { model: Model; id: string; back: string[] }
 
 function ComponentDetail({ model, id, back }: DetailProps) {
-  const { select } = useUI()
   const s = model.spec
   const c = model.components.get(id)!
   const conns = s.connections
@@ -76,17 +146,18 @@ function ComponentDetail({ model, id, back }: DetailProps) {
           {conns.map(({ key, other, Icon, label }) => {
             const oc = model.components.get(other)
             return (
-              <button key={key} type="button" className={connClass} onClick={() => select(other)}>
-                <Icon size={13} aria-hidden="true" className="flex-none text-faint" />
-                {oc && <KindGlyph kind={oc.kind} />}
-                <span className="min-w-0 truncate">{oc?.name ?? other}</span>
-                <span className={connLabelClass}>{label}</span>
-              </button>
+              <Item key={key} id={other} icon={<Icon size={13} aria-hidden="true" className="mt-1 flex-none text-faint" />}>
+                <span className="flex items-center gap-1.5">
+                  {oc && <KindGlyph kind={oc.kind} />}
+                  <span className="min-w-0 truncate">{oc?.name ?? other}</span>
+                  {label && <span className="ml-auto pl-2 text-xs whitespace-nowrap text-muted-foreground">{label}</span>}
+                </span>
+              </Item>
             )
           })}
         </Group>
       )}
-      <Related model={model} ids={back} kinds={["endpoint", "table", "flow"]} />
+      <Related model={model} ids={back} kinds={["endpoint", "table", "flow"]} focus={id} />
     </>
   )
 }
@@ -102,9 +173,7 @@ function StoryDetail({ model, id }: DetailProps) {
       <Group title="受け入れ条件">
         <Checks items={st.acceptance} />
       </Group>
-      <Group title="実現するもの">
-        <Chips ids={st.refs} />
-      </Group>
+      <Related model={model} ids={st.refs} kinds={["flow", "endpoint", "component", "table"]} />
     </>
   )
 }
@@ -116,6 +185,9 @@ function FlowDetail({ model, id, back }: DetailProps) {
       <Title id={f.id}>{f.title}</Title>
       <Group title="登場する部品">
         <Chips ids={f.participants} />
+      </Group>
+      <Group title="ステップ">
+        <Steps model={model} flowId={f.id} />
       </Group>
       <Related model={model} ids={back} kinds={["story"]} />
     </>
@@ -139,6 +211,9 @@ function EndpointDetail({ model, id, back }: DetailProps) {
       <div className={cn(chipsClass, "mt-3")}>
         <RefChip id={e.component} />
       </div>
+      <section className={groupClass}>
+        <Fields request={e.request} response={e.response.fields} status={e.response.status} />
+      </section>
       <Related model={model} ids={back} kinds={["story"]} />
     </>
   )
@@ -153,6 +228,11 @@ function TableDetail({ model, id }: DetailProps) {
         <Change change={t.change} quiet />
         {"file" in t && t.file && <code>{t.file}</code>}
       </div>
+      {"columns" in t && t.columns.length > 0 && (
+        <section className={groupClass}>
+          <MiniFields fields={t.columns} />
+        </section>
+      )}
       {"accessedBy" in t && t.accessedBy.length > 0 && (
         <Group title="使う部品">
           <Chips ids={t.accessedBy} />
@@ -235,12 +315,15 @@ export function Inspector({ shown }: { shown?: string | null }) {
       <Detail model={model} id={id} back={back} />
       {decisions.length > 0 && ref.kind !== "decision" && (
         <Group title="判断">
-          {decisions.map((d) => (
-            <button key={d} type="button" className={connClass} onClick={() => select(d)}>
-              <Lightbulb size={14} aria-hidden="true" className="flex-none text-faint" />
-              <span className="min-w-0 truncate">{model.refs.get(d)?.title}</span>
-            </button>
-          ))}
+          {decisions.map((d) => {
+            const dd = model.decisions.get(d)!
+            return (
+              <Item key={d} id={d} icon={<Lightbulb size={14} aria-hidden="true" className="mt-0.5 flex-none text-faint" />}>
+                <div>{dd.title}</div>
+                {dd.why && <p className={subClass}>{dd.why}</p>}
+              </Item>
+            )
+          })}
         </Group>
       )}
       {qs.length > 0 && <Questions qs={qs} />}
@@ -249,32 +332,142 @@ export function Inspector({ shown }: { shown?: string | null }) {
 }
 
 function Questions({ qs }: { qs: Spec["questions"] }) {
-  const { select } = useUI()
   return (
     <Group title="未決事項">
       {qs.map((q) => (
-        <button key={q.id} type="button" className={cn(connClass, "items-start")} onClick={() => select(q.id)}>
-          <CircleHelp size={14} aria-hidden="true" className="mt-0.75 flex-none text-mod" />
-          <span>{q.text}</span>
-        </button>
+        <Item key={q.id} id={q.id} icon={<CircleHelp size={14} aria-hidden="true" className="mt-0.5 flex-none text-mod" />}>
+          {q.text}
+        </Item>
       ))}
     </Group>
   )
 }
 
-const RELATED_LABEL: Partial<Record<RefKind, string>> = { endpoint: "API", table: "データ", flow: "フロー", story: "ストーリー" }
+const RELATED_LABEL: Partial<Record<RefKind, string>> = { endpoint: "API", table: "データ", flow: "フロー", story: "ストーリー", component: "部品" }
 
-function Related({ model, ids, kinds }: { model: Model; ids: string[]; kinds: RefKind[] }) {
+/** フローのステップ。focus を渡すと、その部品が関わるステップだけを出す */
+function Steps({ model, flowId, focus }: { model: Model; flowId: string; focus?: string }) {
+  const f = model.flows.get(flowId)!
+  const name = (p: string) => {
+    const c = model.components.get(p)
+    return (
+      <span className="inline-flex items-center gap-1 whitespace-nowrap">
+        {c && <KindGlyph kind={c.kind} size={12} />}
+        {c?.name ?? p}
+      </span>
+    )
+  }
+  const steps = f.steps.map((st, i) => ({ st, n: i + 1 })).filter(({ st }) => !focus || st.from === focus || st.to === focus)
+  return (
+    <ol className="grid gap-1">
+      {steps.map(({ st, n }) => (
+        <li key={n} className="grid grid-cols-[1.5rem_minmax(0,1fr)] items-baseline text-xs">
+          <span className="font-mono text-2xs text-faint">{n}</span>
+          <span className="min-w-0">
+            <span className="text-ink">{st.label}</span>
+            <span className="ml-2 inline-flex flex-wrap items-center gap-1 text-muted-foreground">
+              {focus ? (
+                st.from === st.to ? null : st.from === focus ? (
+                  <>
+                    <ArrowRight size={11} aria-hidden="true" />
+                    {name(st.to)}
+                  </>
+                ) : (
+                  <>
+                    <ArrowLeft size={11} aria-hidden="true" />
+                    {name(st.from)}
+                  </>
+                )
+              ) : (
+                <>
+                  {name(st.from)}
+                  <ArrowRight size={11} aria-hidden="true" />
+                  {name(st.to)}
+                </>
+              )}
+            </span>
+          </span>
+        </li>
+      ))}
+    </ol>
+  )
+}
+
+/** 関連する要素を種類ごとに、要点が読める行で並べる。focus は今見ている部品(フローのステップを絞る) */
+function Related({ model, ids, kinds, focus }: { model: Model; ids: string[]; kinds: RefKind[]; focus?: string }) {
   return (
     <>
       {kinds.map((k) => {
         const xs = ids.filter((i) => model.refs.get(i)?.kind === k)
         return xs.length ? (
           <Group key={k} title={RELATED_LABEL[k]!}>
-            <Chips ids={xs} />
+            {xs.map((x) => (
+              <RelatedItem key={x} model={model} id={x} focus={focus} />
+            ))}
           </Group>
         ) : null
       })}
     </>
   )
+}
+
+function RelatedItem({ model, id, focus }: { model: Model; id: string; focus?: string }) {
+  const ref = model.refs.get(id)!
+  switch (ref.kind) {
+    case "endpoint": {
+      const e = model.endpoints.get(id)!
+      return (
+        <Item id={id} more={<Fields request={e.request} response={e.response.fields} status={e.response.status} />}>
+          <span className="flex items-center gap-2">
+            <Method method={e.method} />
+            <code className="min-w-0 truncate">{e.path}</code>
+          </span>
+          {e.summary && <p className={subClass}>{e.summary}</p>}
+        </Item>
+      )
+    }
+    case "table": {
+      const t = model.tables.get(id)!
+      const cols = "columns" in t ? t.columns : []
+      return (
+        <Item id={id} more={cols.length > 0 ? <MiniFields fields={cols} /> : undefined}>
+          <div>{t.name}</div>
+          {cols.length > 0 && <p className={cn(subClass, "font-mono")}>{cols.map((c) => c.name).join(" · ")}</p>}
+        </Item>
+      )
+    }
+    case "flow": {
+      const f = model.flows.get(id)!
+      return (
+        <Item id={id} more={<Steps model={model} flowId={id} focus={focus} />}>
+          <span className="mr-1.5 font-mono text-2xs text-faint">{f.id}</span>
+          {f.title}
+        </Item>
+      )
+    }
+    case "story": {
+      const st = model.stories.get(id)!
+      return (
+        <Item id={id} more={st.acceptance.length > 0 ? <Checks items={st.acceptance} className="*:text-xs" /> : undefined}>
+          <span className="mr-1.5 font-mono text-2xs text-faint">{st.id}</span>
+          {st.want}
+        </Item>
+      )
+    }
+    case "component": {
+      const c = model.components.get(id)!
+      return (
+        <Item id={id} icon={<KindGlyph kind={c.kind} className="mt-0.75" />}>
+          <div>{c.name}</div>
+          {c.desc && <p className={subClass}>{c.desc}</p>}
+        </Item>
+      )
+    }
+    default:
+      return (
+        <Item id={id}>
+          <div>{ref.title ?? ref.label}</div>
+        </Item>
+      )
+  }
 }

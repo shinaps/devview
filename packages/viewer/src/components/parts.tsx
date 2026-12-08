@@ -28,6 +28,7 @@ import { Fragment, useEffect, useRef, useState, type ComponentProps, type CSSPro
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card as UICard, CardFooter, CardHeader, CardTitle as UICardTitle } from "@/components/ui/card"
+import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card"
 import { Kbd } from "@/components/ui/kbd"
 import { Table, TableBody } from "@/components/ui/table"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
@@ -418,11 +419,148 @@ export function RefChip({ id, idOnly }: { id: string; idOnly?: boolean }) {
         <span className="min-w-0 truncate">{id}</span>
       </span>
     )
+  // 押さなくても何かわかるよう、ホバーで概要を出す。押すとその要素へ移動する
   return (
-    <Button variant="outline" size="xs" className={chipButtonClass} onClick={() => go(id)} title={ref.title ?? ref.label}>
-      <RefContent model={model} id={id} idOnly={idOnly} />
-    </Button>
+    <HoverCard>
+      <HoverCardTrigger render={<Button variant="outline" size="xs" className={chipButtonClass} onClick={() => go(id)} />}>
+        <RefContent model={model} id={id} idOnly={idOnly} />
+      </HoverCardTrigger>
+      <HoverCardContent>
+        <RefSummary id={id} />
+      </HoverCardContent>
+    </HoverCard>
   )
+}
+
+/** 入れ子のフィールドを名前と型だけで小さく並べる(インスペクタや概要のカード用) */
+export function MiniFields({ fields }: { fields: { name: string; type: string; fields?: { name: string; type: string; fields?: unknown[] }[] }[] }) {
+  return (
+    <ul className="grid gap-0.5">
+      {fields.map((f) => (
+        <li key={f.name}>
+          <div className="flex items-baseline gap-2 text-xs">
+            <code className="font-medium">{f.name}</code>
+            <code className="min-w-0 truncate text-faint">{f.type}</code>
+          </div>
+          {f.fields && f.fields.length > 0 && (
+            <div className="mt-0.5 mb-1 ml-1 border-l border-line pl-2.5">
+              <MiniFields fields={f.fields as typeof fields} />
+            </div>
+          )}
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+/** 要素の概要。ホバーカードの中身 */
+export function RefSummary({ id }: { id: string }) {
+  const { model } = useSpecData()
+  const ref = model.refs.get(id)
+  if (!ref) return null
+  const idLine = <div className="mb-1 font-mono text-2xs text-faint">{id}</div>
+  const title = (t: ReactNode) => <div className="text-sm font-semibold">{t}</div>
+  const body = (t?: string) => t && <p className="mt-1.5 text-xs text-muted-foreground">{t}</p>
+  switch (ref.kind) {
+    case "component": {
+      const c = model.components.get(id)!
+      return (
+        <>
+          <div className="flex items-center gap-2.5">
+            <KindIcon kind={c.kind} size="sm" />
+            <div className="min-w-0">
+              {title(c.name)}
+              {c.tech && <code className="block truncate text-2xs text-faint">{c.tech}</code>}
+            </div>
+            <Change change={c.change} quiet className="ml-auto" />
+          </div>
+          {body(c.desc)}
+        </>
+      )
+    }
+    case "story": {
+      const st = model.stories.get(id)!
+      return (
+        <>
+          {idLine}
+          {title(st.want)}
+          {body([st.who && `${st.who}として。`, st.why].filter(Boolean).join(""))}
+          {st.acceptance.length > 0 && <Checks items={st.acceptance} className="mt-2 *:text-xs" />}
+        </>
+      )
+    }
+    case "flow": {
+      const f = model.flows.get(id)!
+      return (
+        <>
+          {idLine}
+          {title(f.title)}
+          <div className="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-muted-foreground">
+            {f.participants.map((p) => {
+              const c = model.components.get(p)
+              return (
+                <span key={p} className="inline-flex items-center gap-1">
+                  {c && <KindGlyph kind={c.kind} size={12} />}
+                  {c?.name ?? p}
+                </span>
+              )
+            })}
+          </div>
+        </>
+      )
+    }
+    case "endpoint": {
+      const e = model.endpoints.get(id)!
+      return (
+        <>
+          {idLine}
+          <div className="flex items-center gap-2">
+            <Method method={e.method} />
+            <code className="min-w-0 text-sm font-medium break-all">{e.path}</code>
+          </div>
+          {body(e.summary)}
+          {e.response.fields.length > 0 && (
+            <div className="mt-2.5 border-t border-line pt-2">
+              <MiniFields fields={e.response.fields} />
+            </div>
+          )}
+        </>
+      )
+    }
+    case "table": {
+      const t = model.tables.get(id)!
+      return (
+        <>
+          {title(t.name)}
+          {"file" in t && t.file && <code className="block text-2xs text-faint">{t.file}</code>}
+          {"columns" in t && t.columns.length > 0 && (
+            <div className="mt-2.5 border-t border-line pt-2">
+              <MiniFields fields={t.columns.map(({ fields: _, ...c }) => c)} />
+            </div>
+          )}
+        </>
+      )
+    }
+    case "decision": {
+      const d = model.decisions.get(id)!
+      return (
+        <>
+          {idLine}
+          {title(d.title)}
+          {body(d.why)}
+        </>
+      )
+    }
+    case "question":
+      return (
+        <>
+          {idLine}
+          {title(model.questions.get(id)!.text)}
+        </>
+      )
+    default:
+      return title(ref.label)
+  }
 }
 
 /** チップと同じ大きさの文字(「+2」など) */
