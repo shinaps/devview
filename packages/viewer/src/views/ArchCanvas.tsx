@@ -22,7 +22,7 @@ const LABEL_PAD_X = 14
 type Pt = { x: number; y: number }
 type CompData = { id: string; name: string; tech: string; kind: Spec["components"][number]["kind"]; change?: "new" | "modified" | "removed"; state: "sel" | "rel" | "dim" | "idle"; flash: boolean }
 type ZoneData = { name: string }
-type EdgeData = { points: Pt[]; label: string; labelBox?: Box; async?: boolean; state: "on" | "dim" | "idle" }
+type EdgeData = { points: Pt[]; label: string; labelBox?: Box; async?: boolean; state: "on" | "dim" | "idle"; onHover: (on: boolean) => void }
 
 /* ---------- ラベルの幅 ---------- */
 
@@ -242,8 +242,11 @@ async function layout(spec: Spec) {
       "elk.spacing.portPort": "18",
       "elk.spacing.nodeNode": "24",
       "elk.layered.nodePlacement.strategy": "NETWORK_SIMPLEX",
-      // 同じ部品から出る線を1本の幹にまとめ、階層の境目でできる細かい折れを無くす
-      "elk.layered.mergeEdges": "true",
+      // 線は1本ずつ別の経路にする。幹にまとめると、どの線がどこへ行くか追えず、ラベルも幹の脇に積み重なる。
+      // まとめないときにできる細かい段差は straighten() で消す
+      "elk.layered.mergeEdges": "false",
+      // 交差を減らす探索を増やす。部品は多くても数十なので、計算時間は問題にならない
+      "elk.layered.thoroughness": "100",
       "elk.padding": "[top=24,left=24,bottom=24,right=24]",
     },
     children: [
@@ -377,8 +380,11 @@ function ElkEdge({ data, markerEnd, markerStart }: EdgeProps<Edge<EdgeData>>) {
       {data.label && box && (
         <EdgeLabelRenderer>
           <div
+            // ラベルにホバーしても線にホバーしたのと同じに扱う(細い線より狙いやすい)
+            onPointerEnter={() => data.onHover(true)}
+            onPointerLeave={() => data.onHover(false)}
             className={cn(
-              "nodrag nopan pointer-events-none absolute rounded-sm border border-line-2 bg-panel text-center text-2xs font-medium whitespace-nowrap text-muted-foreground",
+              "nodrag nopan pointer-events-auto absolute rounded-sm border border-line-2 bg-panel text-center text-2xs font-medium whitespace-nowrap text-muted-foreground",
               data.state === "on" && "border-primary-ring bg-primary-soft text-primary",
               data.state === "dim" && "opacity-45",
             )}
@@ -453,6 +459,8 @@ function Canvas() {
   const [laid, setLaid] = useState<Awaited<ReturnType<typeof layout>> | null>(null)
   const [fitted, setFitted] = useState(false)
   const [height, setHeight] = useState(480)
+  // ホバー中の部品か線。選択と同じ強調を、インスペクタを開かずに見せる
+  const [hover, setHover] = useState<{ node: string } | { edge: number } | null>(null)
   const rf = useReactFlow()
   const wrap = useRef<HTMLDivElement>(null)
 
@@ -509,12 +517,18 @@ function Canvas() {
   const { nodes, edges } = useMemo(() => {
     if (!laid) return { nodes: [], edges: [] }
     const selComp = selected && model.components.has(selected) ? selected : null
-    const related = new Set<string>(selComp ? [selComp] : [])
-    if (selComp) spec.connections.forEach((k) => (k.from === selComp || k.to === selComp) && (related.add(k.from), related.add(k.to)))
+    // 強調の起点: ホバー中の線 > ホバー中の部品 > 選択中の部品
+    const hoverEdge = hover && "edge" in hover ? spec.connections[hover.edge] : undefined
+    const focusComp = hover && "node" in hover ? hover.node : hoverEdge ? null : selComp
+    const isOn = (k: Spec["connections"][number]) => (hoverEdge ? k === hoverEdge : !!focusComp && (k.from === focusComp || k.to === focusComp))
+    const active = !!(hoverEdge || focusComp)
+    const related = new Set<string>()
+    spec.connections.forEach((k) => isOn(k) && (related.add(k.from), related.add(k.to)))
+    if (focusComp) related.add(focusComp)
     const nodes: Node[] = []
     const compNode = (n: ElkNode, parentId?: string): Node<CompData> => {
       const c = model.components.get(n.id)!
-      const state = !selComp ? "idle" : c.id === selComp ? "sel" : related.has(c.id) ? "rel" : "dim"
+      const state = c.id === selComp ? "sel" : !active ? "idle" : related.has(c.id) ? "rel" : "dim"
       return {
         id: c.id,
         type: "comp",
@@ -534,7 +548,7 @@ function Canvas() {
       } else nodes.push(compNode(n))
     }
     const edges: Edge<EdgeData>[] = spec.connections.map((k, i) => {
-      const state = !selComp ? "idle" : k.from === selComp || k.to === selComp ? "on" : "dim"
+      const state = !active ? "idle" : isOn(k) ? "on" : "dim"
       const color = state === "on" ? "var(--color-primary)" : "var(--color-edge)"
       const marker = { type: MarkerType.ArrowClosed, color, width: 14, height: 14 }
       return {
@@ -544,13 +558,13 @@ function Canvas() {
         type: "elk",
         markerEnd: marker,
         markerStart: k.both ? marker : undefined,
-        data: { points: laid.paths[i], label: k.label, labelBox: laid.labelBoxes[i], async: k.async, state },
+        data: { points: laid.paths[i], label: k.label, labelBox: laid.labelBoxes[i], async: k.async, state, onHover: (on) => setHover(on ? { edge: i } : null) },
       }
     })
     // 選択に関わる線を最後に描いて上に出す(zIndex を使うとラベルより上に来てしまう)
     edges.sort((a, b) => Number(a.data?.state === "on") - Number(b.data?.state === "on"))
     return { nodes, edges }
-  }, [laid, spec, model, selected, changed])
+  }, [laid, spec, model, selected, changed, hover])
 
   return (
     <div ref={wrap} className="relative overflow-hidden rounded-xl border border-line bg-panel shadow-xs" style={{ height }}>
@@ -566,6 +580,10 @@ function Canvas() {
         edgesFocusable={false}
         elementsSelectable={false}
         onNodeClick={(_, n) => n.type === "comp" && select(n.id)}
+        onNodeMouseEnter={(_, n) => n.type === "comp" && setHover({ node: n.id })}
+        onNodeMouseLeave={() => setHover(null)}
+        onEdgeMouseEnter={(_, e) => setHover({ edge: Number(e.id.slice(1)) })}
+        onEdgeMouseLeave={() => setHover(null)}
         onPaneClick={() => select(null)}
         // ホイールはページのスクロールに使う。拡大縮小は Ctrl/⌘ + ホイール、ピンチ、ボタンで
         zoomOnScroll={false}
