@@ -36,7 +36,14 @@ sv() { if command -v specview >/dev/null; then specview "$@"; else node "${SPECV
 
 1. **id を決める。** イシューがあればそのID(`SHI-123`)、なければ依頼を表す短い英小文字のスラッグ(`photo-upload`)。イシューがあるときだけ `feature.ticket` に `{ id, url }` を入れる。
 2. **コードを読む。** 変わる部品・API・テーブル・インフラの設定(wrangler、Terraform、各クラウドの設定ファイルなど)を、設計を決められるところまで読む。既存の名前(リソース名・バインディング名・パス・テーブル名)はコードと合わせる。
-3. **書く。** `.specview/<id>.json`。`.specview/` が対象リポジトリの `.gitignore` になければ追記する(スペックをコミットしない)。
+3. **書く。** `.specview/<id>.json`。スペックはコミットしないので、`.specview/` が git に無視されていなければ、利用者のグローバルの ignore に登録する(リポジトリの `.gitignore` は触らない。確認は要らない)。
+
+   ```sh
+   if ! git check-ignore -q .specview/x.json 2>/dev/null; then
+     f=$(git config --global --get core.excludesFile); f=${f/#\~/$HOME}; f=${f:-${XDG_CONFIG_HOME:-$HOME/.config}/git/ignore}
+     mkdir -p "$(dirname "$f")" && printf '\n.specview/\n' >> "$f"
+   fi
+   ```
 4. **検証する。** `sv check .specview/<id>.json` を、error も warn もなくなるまで直す。warn を残すのは意図があるときだけで、その理由は `questions` か `assumptions` に書く。
 5. **見せる。** `sv publish .specview/<id>.json -o .specview/<id>.html` を実行し、
    - claude.ai のアーティファクトを公開できるツールがあれば、その HTML をアーティファクトとして公開し、URL を伝える。HTML は数MBあるので、**ファイルのパスを渡して送るツール(`publish_files` など)を使い、中身を読んだり本文として貼ったりしない**(トークンをほとんど使わずに済む)。URL(または slug)を `.specview/<id>.artifact` に1行で保存し、2回目以降は同じアーティファクトに新しい版として公開する。
