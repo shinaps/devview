@@ -1,0 +1,144 @@
+{
+  "specVersion": "0.1",
+  "feature": {
+    "id": "photo-upload",
+    "title": "写真のアップロード",
+    "summary": "ログイン中の利用者が写真を上げ、一覧で見られるようにする。",
+    "updated": "2026-12-08"
+  },
+  "zones": [
+    { "id": "user", "name": "利用者の端末" },
+    { "id": "cf", "name": "Cloudflare" }
+  ],
+  "components": [
+    { "id": "web", "name": "Web", "kind": "browser", "tech": "React", "zone": "user", "change": "modified", "desc": "アップロード画面と一覧を足す。" },
+    { "id": "api", "name": "API", "kind": "worker", "tech": "Workers + Hono", "zone": "cf", "change": "modified", "desc": "署名付きURLの発行と登録を受ける。" },
+    { "id": "photos", "name": "PHOTOS", "kind": "r2", "tech": "R2", "zone": "cf", "change": "new", "desc": "写真の原本を置く。" },
+    { "id": "db", "name": "DB", "kind": "d1", "tech": "D1", "zone": "cf", "desc": "写真のメタデータを持つ。" }
+  ],
+  "connections": [
+    { "from": "web", "to": "api", "label": "API呼出" },
+    { "from": "web", "to": "photos", "label": "PUT" },
+    { "from": "api", "to": "photos", "label": "署名" },
+    { "from": "api", "to": "db", "label": "読み書き" }
+  ],
+  "stories": [
+    {
+      "id": "US-1",
+      "who": "ログイン中の利用者",
+      "want": "写真を選んでアップロードしたい",
+      "why": "あとで一覧から見返すため",
+      "acceptance": ["10MB までの JPEG / PNG を上げられる", "上げ終わると一覧の先頭に出る"],
+      "refs": ["F-1", "E-1", "E-2"]
+    },
+    {
+      "id": "US-2",
+      "who": "ログイン中の利用者",
+      "want": "自分の写真を新しい順に見たい",
+      "why": "上げた写真を確かめるため",
+      "acceptance": ["20件ずつ読み込む"],
+      "refs": ["E-3"]
+    }
+  ],
+  "flows": [
+    {
+      "id": "F-1",
+      "title": "アップロード",
+      "participants": ["web", "api", "photos", "db"],
+      "steps": [
+        { "from": "web", "to": "api", "label": "URL発行", "story": "US-1" },
+        { "from": "api", "to": "photos", "label": "署名", "story": "US-1", "note": "有効期限は5分。" },
+        { "from": "api", "to": "web", "label": "URL", "type": "return", "story": "US-1" },
+        { "from": "web", "to": "photos", "label": "PUT", "story": "US-1", "note": "Worker を通さず直接送る。" },
+        { "from": "web", "to": "api", "label": "登録", "story": "US-1" },
+        { "from": "api", "to": "db", "label": "INSERT", "story": "US-1" }
+      ]
+    }
+  ],
+  "endpoints": [
+    {
+      "id": "E-1",
+      "method": "POST",
+      "path": "/photos/upload-url",
+      "component": "api",
+      "summary": "アップロード用の署名付きURLを返す。",
+      "auth": "セッション",
+      "change": "new",
+      "request": [
+        { "name": "contentType", "type": "string", "required": true, "desc": "image/jpeg か image/png。" },
+        { "name": "size", "type": "number", "required": true, "desc": "バイト数。10MB まで。" }
+      ],
+      "response": {
+        "status": "200",
+        "fields": [
+          { "name": "key", "type": "string", "required": true, "desc": "R2 のキー。" },
+          { "name": "url", "type": "string", "required": true, "desc": "PUT 先。" }
+        ]
+      },
+      "errors": [{ "status": "413", "code": "too_large", "desc": "10MB を超えている。" }]
+    },
+    {
+      "id": "E-2",
+      "method": "POST",
+      "path": "/photos",
+      "component": "api",
+      "summary": "上げ終えた写真を登録する。",
+      "auth": "セッション",
+      "change": "new",
+      "request": [{ "name": "key", "type": "string", "required": true, "desc": "E-1 で受け取ったキー。" }],
+      "response": {
+        "status": "201",
+        "fields": [{ "name": "photo", "type": "Photo", "required": true, "desc": "登録した写真。", "fields": [
+          { "name": "id", "type": "string", "required": true, "desc": "" },
+          { "name": "createdAt", "type": "string", "required": true, "desc": "ISO 8601。" }
+        ] }]
+      },
+      "errors": [{ "status": "404", "code": "not_uploaded", "desc": "R2 にオブジェクトがない。" }]
+    },
+    {
+      "id": "E-3",
+      "method": "GET",
+      "path": "/photos",
+      "component": "api",
+      "summary": "自分の写真を新しい順に返す。",
+      "auth": "セッション",
+      "change": "new",
+      "request": [{ "name": "cursor", "in": "query", "type": "string", "desc": "前のページの続き。" }],
+      "response": {
+        "status": "200",
+        "fields": [
+          { "name": "items", "type": "Photo[]", "required": true, "desc": "", "fields": [
+            { "name": "id", "type": "string", "required": true, "desc": "" },
+            { "name": "url", "type": "string", "required": true, "desc": "表示用URL。" }
+          ] },
+          { "name": "next", "type": "string", "desc": "続きがなければ省略。" }
+        ]
+      },
+      "errors": []
+    }
+  ],
+  "data": {
+    "tables": [
+      {
+        "store": "db",
+        "name": "photos",
+        "change": "new",
+        "accessedBy": ["api"],
+        "columns": [
+          { "name": "id", "type": "TEXT", "key": "PK", "desc": "" },
+          { "name": "user_id", "type": "TEXT", "key": "IDX", "desc": "持ち主。" },
+          { "name": "r2_key", "type": "TEXT", "key": "", "desc": "" },
+          { "name": "created_at", "type": "TEXT", "key": "IDX", "desc": "一覧の並び順。" }
+        ]
+      }
+    ],
+    "buckets": [
+      { "store": "photos", "name": "photos", "key": "{user_id}/{uuid}", "change": "new", "rules": ["公開しない。表示は署名付きURL"] }
+    ]
+  },
+  "decisions": [
+    { "id": "D-1", "title": "R2 へ直接アップロードする", "why": "Worker のリクエストサイズ上限と課金を避ける。", "alt": "Worker が受けて R2 に書く", "targets": ["E-1", "photos"] }
+  ],
+  "questions": [{ "id": "Q-1", "target": "US-1", "text": "HEIC も受け付けるか。" }],
+  "assumptions": ["セッション認証は既存のものを使う"]
+}

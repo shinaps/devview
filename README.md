@@ -20,6 +20,69 @@ node packages/cli/bin/specview.js publish .specview/<id>.json -o out.html
 
 開発時は `pnpm dev` でビューアを Vite で起動できます(同梱のサンプルスペックを表示)。
 
+## Claude Code で使う
+
+スキル `design-spec`(`.claude/skills/design-spec/SKILL.md`)が、依頼を読んで設計スペックを書き、`check` を通し、単一 HTML に書き出して開く(claude.ai のアーティファクトを使える環境ではアーティファクトとして公開する)ところまでを行います。
+
+```text
+/design-spec SHI-123
+/design-spec 写真をアップロードして一覧で見られるようにしたい
+```
+
+このリポジトリの中ではそのまま使えます。ほかのリポジトリで使うには、下の手順で CLI とスキルをユーザー全体に入れます。
+スペックの書き方の例は `examples/cloudflare-upload.json`(小さな機能)と `examples/design-spec-viewer.json`(このツール自身)です。
+
+## エージェント向け: インストール手順
+
+「specview のスキルをインストールして」と頼まれたら、この手順をそのまま実行してください。既にあるファイルやリンクは上書きせず、利用者に伝えて止まります。
+
+1. 前提: Node.js 22 以上、pnpm(`corepack enable` で入ります)、git。
+2. 取得とビルド。置き場所は任意で、既定は `~/shinaps/specview-project/specview`。別の場所なら、シェルの設定で `SPECVIEW_HOME` にそのパスを入れます(スキルは CLI が PATH にないとき `SPECVIEW_HOME` を使います)。
+
+   ```sh
+   export SPECVIEW_HOME="$HOME/shinaps/specview-project/specview"
+   git clone https://github.com/shinaps/specview "$SPECVIEW_HOME"
+   pnpm --dir "$SPECVIEW_HOME" install
+   pnpm --dir "$SPECVIEW_HOME" build
+   ```
+
+3. CLI を PATH に置く。PATH 上の書き込める場所(例: `~/.local/bin`)にリンクを作ります。
+
+   ```sh
+   ls -la ~/.local/bin/specview      # 既にあれば止まる
+   ln -s "$SPECVIEW_HOME/packages/cli/bin/specview.js" ~/.local/bin/specview
+   ```
+
+   `pnpm link --global` でも構いません(`pnpm setup` で pnpm のグローバル bin を設定済みの場合)。
+
+4. 確かめる。別のディレクトリから呼べることを見ます。
+
+   ```sh
+   cd /tmp && specview && specview check "$SPECVIEW_HOME/examples"
+   ```
+
+5. スキルを入れる。Claude Code ならユーザーのスキルにリンクします(リポジトリを更新すれば、スキルもそのまま新しくなります)。
+
+   ```sh
+   ls -la ~/.claude/skills/design-spec   # 既にあれば止まる
+   ln -s "$SPECVIEW_HOME/.claude/skills/design-spec" ~/.claude/skills/design-spec
+   ```
+
+   Codex など別のエージェントでは、`SKILL.md` をそのツールのスキル(またはプロンプト)の置き場所にコピーします。
+
+6. 確かめる。git の入った作業用リポジトリで、新しいセッションから `/design-spec ボタンを押すと挨拶を返す API を足したい` のような小さな依頼を出し、`.specview/<id>.json` と `.specview/<id>.html` ができて開かれることを見ます。
+
+使いながらの改善: ほかのプロジェクトで specview の問題に気づいたら、`SPECVIEW_HOME` のリポジトリで直し、`pnpm typecheck && pnpm build && node packages/cli/bin/specview.js check examples` を通してコミットします(メッセージに見つけたプロジェクト・イシューを書く。push は利用者に確かめてから)。CLI とスキルはこのリポジトリへのリンクなので、build すれば次の publish から反映されます。
+
+更新: `git -C "$SPECVIEW_HOME" pull && pnpm --dir "$SPECVIEW_HOME" install && pnpm --dir "$SPECVIEW_HOME" build`
+
+アンインストール:
+
+```sh
+rm ~/.local/bin/specview             # リンクだけを消す(pnpm link の場合は pnpm rm --global specview)
+rm ~/.claude/skills/design-spec      # リンクだけを消す
+```
+
 ## 構成
 
 | パッケージ | 役割 |

@@ -1,32 +1,137 @@
 ---
 name: design-spec
-description: 依頼(Linearのイシューでも、その場の依頼でもよい)を実装する前に、その設計をレビュー用の設計スペック(JSON)に書き出してビューアで見せるときに使う。/design-spec や「設計を起こして」で起動。
+description: 依頼(Linear のイシューでも、その場の依頼でもよい)を実装する前に、その設計を設計スペック(JSON)に書き出し、specview のビューアで人にレビューしてもらうときに使う。/design-spec <依頼またはイシュー> や「設計を起こして」で起動。どのリポジトリでも使える。
 ---
 
 # design-spec
 
-チケット1件ぶんの設計を、1つのJSON(設計スペック)に書く。図や表はビューアがこのJSONから描くので、自分で図を描かない。
-スペックはレビューのための使い捨て。保守しないので、版やIDの維持は気にしなくてよい。スキーマは `packages/schema/src/index.ts`(specview を使う側のリポジトリでは、このスキルの例を手本にする)。
+依頼1件ぶんの設計を、1つの JSON(設計スペック)に書いて人に見せる。構成図・シーケンス図・表は specview のビューアがこの JSON から描くので、自分で図を描かない。
+スペックはレビューのための使い捨て。版管理や保守はしない。
+
+## 使うとき・使わないとき
+
+- 使う: 部品・API・データ・処理の流れのどれかが新しくなる、または変わる依頼。実装前に人の合意をとりたいとき。
+- 使わない: 文言やスタイルだけの修正、1ファイルで完結する小さなバグ修正など、図にしても判断材料が増えないもの。そのときは使わない理由を一言伝えて実装に進む。
+
+## 依頼の受け取り
+
+- `/design-spec` の後ろの文字列(`$ARGUMENTS`)が依頼。空なら会話の直前の依頼を使う。
+- イシューID(例: `SHI-123`)や Linear の URL で、Linear のツールが使えるならイシュー本文とコメントを読む。使えなければ、依頼文として扱う。
+- 依頼の目的・対象の利用者・完了条件が読み取れないときは、書き始める前に一問だけ聞く。細部の不明点は聞かずに `questions` に入れて進める。
+
+## specview の呼び出し
+
+CLI は `specview`。PATH になければ specview リポジトリ(`SPECVIEW_HOME`)の中を直接呼ぶ。シェルは呼び出しごとに新しいので、毎回この関数を定義してから `sv …` で呼ぶ(bash・zsh どちらでも動く)。
+
+```sh
+sv() { if command -v specview >/dev/null; then specview "$@"; else node "${SPECVIEW_HOME:-$HOME/shinaps/specview-project/specview}/packages/cli/bin/specview.js" "$@"; fi; }
+```
+
+- `sv check [file|dir...]` 検証(既定は `.specview`)。エラーがあれば終了コード1。
+- `sv publish <file> -o <out.html>` スペックを埋め込んだ単一 HTML を書き出す(外部への通信なし)。
+- `sv serve [dir] [--port 4173]` ローカルで開く。保存すると自動で再読み込み。
+- どちらも見つからない、または「ビルドされていません」と出たら、specview の場所(`SPECVIEW_HOME`)とインストール手順(specview の README の「エージェント向け: インストール手順」)を伝えて止まる。勝手にインストールしない。
 
 ## 手順
 
-1. チケットの内容と、関係するコードを読む。
-2. `.specview/<id>.json` に書く。id はイシューがあればそのID(例: `SHI-123`)、なければ依頼内容を表す短いスラッグ(例: `review-hook`)。イシューがあるときだけ `feature.ticket` にIDとURLを入れる。`.specview/` は gitignore しておく。
-3. `specview check` を実行し、エラーがなくなるまで直す。注意(warn)は直すか、意図を `questions` に書く。
-4. `specview serve` を起動してURLを伝える(外部ブラウザで開く)。共有したいときは `specview publish .specview/<id>.json` で単一HTMLを作る。
-5. 返答は短く。何が新規・変更か、未決事項、見てほしい箇所を3行以内で。
+1. **id を決める。** イシューがあればそのID(`SHI-123`)、なければ依頼を表す短い英小文字のスラッグ(`photo-upload`)。イシューがあるときだけ `feature.ticket` に `{ id, url }` を入れる。
+2. **コードを読む。** 変わる部品・API・テーブル・設定(wrangler.toml / wrangler.jsonc など)を、設計を決められるところまで読む。既存の名前(バインディング名・パス・テーブル名)はコードと合わせる。
+3. **書く。** `.specview/<id>.json`。`.specview/` が対象リポジトリの `.gitignore` になければ追記する(スペックをコミットしない)。
+4. **検証する。** `sv check .specview/<id>.json` を、error も warn もなくなるまで直す。warn を残すのは意図があるときだけで、その理由は `questions` か `assumptions` に書く。
+5. **見せる。** `sv publish .specview/<id>.json -o .specview/<id>.html` を実行し、
+   - claude.ai のアーティファクトを公開できるツールがあれば、その HTML をアーティファクトとして公開し、URL を伝える。URL(または slug)を `.specview/<id>.artifact` に1行で保存し、2回目以降は同じアーティファクトに新しい版として公開する。
+   - なければ、既定のブラウザで開く(macOS は `open .specview/<id>.html`、Linux は `xdg-open`)。何度も直す見込みなら `sv serve .specview` を裏で起動し URL を伝えてもよい。
+6. **短く報告する。** 3行以内で: 何が新規・変更か、未決事項(Q-n)、特に見てほしいところ。スペックの中身を文章で繰り返さない。
 
 ## レビューの指摘の反映
 
-指摘はビューアではなく、ホストのコメント機能(claude.ai のアーティファクトのコメントなど)かチャットで届く。要素のID(US-1、E-2 など)を手がかりにスペックを直し、`specview check` を通してから見せ直す。アーティファクトで共有していたら、同じアーティファクトに公開し直し、コメントのスレッドに何を直したか返信する。
+- 指摘はビューアではなく、ホストのコメント機能(アーティファクトのコメントなど)かチャットで届く。コメントが付いた要素のID(`US-1`、`E-2`、部品の id、テーブル名など。HTML では `data-ref`)を手がかりに、該当箇所を直す。
+- 直したら check → publish → 同じアーティファクト(または同じファイル)に出し直す。コメントには、何をどう直したかを1〜2文で返信する。スレッドは閉じない(閉じるのは人)。
+- 指摘が設計の前提を変えるとき(スコープ、使うサービス、データの持ち方)は、直す前に一問だけ確認する。
+- 承認されたら実装に入る。スペックは捨ててよい(`.specview/` に残しても git には入らない)。実装中に設計が大きく変わったら、スペックを直して見せ直す。
 
-## 書き方
+## specview 自体の改善
 
-- 文章は短く。`summary` と `desc` は1文、`label` は2〜6文字程度。UIを見ればわかることは書かない。
-- 決めていないことは `questions`、根拠のない仮定は `assumptions` に入れる。
-- `change` は `new` / `modified` / `removed`。既存のままなら省略。
-- エンドポイントとデータは、このチケットで新規・変更するものと、それに直接関わるものだけ。
-- フィールド(API の入出力、データの列)は1行に1つ。オブジェクトや配列の要素の中身は `fields` に入れ子で書き、名前に `[]` や `a.b`、`a / b` を使わない。配列であることは `type` で示す(例: `Story[]`)。
-- Cloudflare では、バインディング(R2, D1, KV, Queues, Hyperdrive)を部品として描き、wrangler の設定と名前を合わせる。
-- フローのステップには、それが実現するストーリーを `story`(例: `"US-1"`)で付ける。図では続くステップが帯でまとまる。補足は `note` に1文で(図ではホバーで出る)。
-- IDは種類ごとの連番(US-n, F-n, E-n, D-n, Q-n)。
+使っていて specview の問題(図の崩れ、足りないフィールド、使いにくい UI、check の誤検知、このスキルの不足)に気づいたら、その場で specview を直す。
+
+- 直す場所は `SPECVIEW_HOME` の specview リポジトリ(作業中のプロジェクトとは別の git リポジトリ)。作業中のプロジェクトにワークアラウンドを書かない。
+- 直したら specview リポジトリで `pnpm typecheck && pnpm build && node packages/cli/bin/specview.js check examples` を通す。スキーマは既存の `examples/` が通るまま(後方互換)にする。
+- コミットメッセージに、どのプロジェクト・イシューで見つかったかを書く。push(`origin main`)は利用者に確かめてから。
+- CLI とスキルはそのリポジトリへのリンクなので、build 後の次の publish と次のスキル読み込みから反映される。publish・serve が「ビルドより新しい」と注意を出したら `pnpm --dir "$SPECVIEW_HOME" build` を実行する。
+- 本筋の作業を止めるほど大きい改善なら、内容を利用者に伝えて後に回す。
+
+## スペックの書き方
+
+### 全体の方針
+
+- 書くのは、この依頼で新しくなる・変わるものと、それを理解するのに要る最小限の既存部分だけ。システム全体を描かない。
+- 新規・変更・削除には `change: "new" | "modified" | "removed"` を付ける。既存のままなら付けない。
+- 文章は日本語で短く。`summary` と `desc` は1文、`label` は2〜6文字程度の動詞句(「保存」「URL発行」)。UI を見ればわかることや、名前の言い換えは書かない(不要なら `desc` は省略してよい)。
+- 決めていないことは `questions`、確かめていない前提は `assumptions`。推測を事実のように書かない。
+- 判断の分かれ目は `decisions` に、理由(`why`)と採らなかった案(`alt`)を添えて書く。
+
+### セクション早見表
+
+必須は **太字**。ID は種類ごとの連番。参照はすべて ID で書き、存在しない ID は check がエラーにする。
+
+| セクション | 中身 |
+| --- | --- |
+| `feature` | **`id`**, **`title`**, `summary`, `updated`(YYYY-MM-DD), `ticket {id, url}` |
+| `zones[]` | **`id`**, **`name`**。配置の境界(利用者の端末 / Cloudflare アカウント / 外部 SaaS など)。部品の `zone` で所属させる |
+| `components[]` | **`id`**(英小文字), **`name`**, **`kind`**, `tech`, `zone`, `change`, `desc` |
+| `connections[]` | **`from`**, **`to`**(部品 id), `label`(短い動詞), `async`, `both`(双方向) |
+| `stories[]` | **`id`** `US-n`, `who`, `want`, `why`, `acceptance[]`, `refs[]`(実現する `F-n` / `E-n` / 部品 id) |
+| `flows[]` | **`id`** `F-n`, **`title`**, `participants[]`(部品 id, 図の左からの順), `steps[]` |
+| `flows[].steps[]` | **`from`**, **`to`**(participants のどれか), **`label`**, `type`(`call` 既定 / `return` / `async`), `story`(`US-n`), `note` |
+| `endpoints[]` | **`id`** `E-n`, **`method`**, **`path`**, **`component`**, `summary`, `auth`, `change`, `request[]`, **`response {status, fields[]}`**, `errors[] {status, code, desc}` |
+| `data.tables[]` | **`store`**(部品 id), **`name`**, `file`, `change`, `accessedBy[]`(部品 id), `columns[]` |
+| `data.buckets[]` | **`store`**, **`name`**, `key`(例: `{user_id}/{uuid}`), `change`, `rules[]` |
+| `decisions[]` | **`id`** `D-n`, **`title`**, `why`, `alt`, `targets[]`(任意の ID) |
+| `questions[]` | **`id`** `Q-n`, **`target`**(任意の ID), **`text`** |
+| `assumptions[]` | 文字列 |
+
+- `kind`: `client` `browser` `worker` `cli` `agent` `r2` `kv` `file` `d1` `postgres` `durable-object` `queue` `ai` `external`。Cloudflare のバインディング(R2, D1, KV, Queues, Durable Objects, Workers AI, Hyperdrive の先の DB)は1つずつ部品にし、`name` を wrangler の設定のバインディング名に合わせる。当てはまる種類がなければ `external`。
+- HTTP の `status` は文字列で書く(`"200"`)。
+- フィールド(`request` / `response.fields` の要素)は `{ name, in?, type, required?, desc, change?, fields? }`。`in` は `path` / `query` / `header` / `body`(既定)。列(`columns` の要素)は `{ name, type, key, desc, change?, fields? }`。`key` は `PK` / `FK` / `IDX` など。
+
+### フィールドと列
+
+- 1行に1つ。オブジェクトや配列の要素の中身は `fields` に入れ子で書く。名前に `[]`・`a.b`・`a / b` を使わない。配列であることは `type` で示す(`Photo[]`)。
+- 変わるフィールドだけに `change` を付ける。既存のエンドポイントに1つ足すなら、エンドポイントは `modified`、足したフィールドは `new`。
+
+### ストーリーとフロー
+
+- ストーリーは利用者から見た価値の単位。受け入れ条件は確かめられる文で書く。
+- フローのステップには、それが実現するストーリーを `story` で付ける(図では続くステップが帯でまとまる)。補足は `note` に1文で(図ではホバーで出る)。
+- 返り値が大事なときだけ `type: "return"` のステップを書く。非同期(キュー・イベント)は `type: "async"`、つながりにも `async: true`。
+- フローとエンドポイントはどれかのストーリーの `refs` に入れる(入れないと check が warn を出す)。新規・変更の部品は、どれかのフローかエンドポイントに出す。
+
+### ひな形
+
+```json
+{
+  "feature": { "id": "photo-upload", "title": "写真のアップロード", "summary": "利用者が写真を上げ、一覧で見られるようにする。", "updated": "2026-12-08" },
+  "zones": [{ "id": "user", "name": "利用者の端末" }, { "id": "cf", "name": "Cloudflare" }],
+  "components": [
+    { "id": "web", "name": "Web", "kind": "browser", "tech": "React", "zone": "user", "change": "modified", "desc": "アップロード画面を足す。" },
+    { "id": "api", "name": "API", "kind": "worker", "tech": "Workers", "zone": "cf", "change": "modified", "desc": "署名付きURLを発行する。" },
+    { "id": "photos", "name": "PHOTOS", "kind": "r2", "tech": "R2", "zone": "cf", "change": "new", "desc": "写真の原本を置く。" }
+  ],
+  "connections": [{ "from": "web", "to": "api", "label": "API呼出" }, { "from": "web", "to": "photos", "label": "PUT" }],
+  "stories": [{ "id": "US-1", "who": "利用者", "want": "写真をアップロードしたい", "why": "あとで見返すため", "acceptance": ["10MB までの JPEG を上げられる"], "refs": ["F-1", "E-1"] }],
+  "flows": [{ "id": "F-1", "title": "アップロード", "participants": ["web", "api", "photos"], "steps": [
+    { "from": "web", "to": "api", "label": "URL発行", "story": "US-1" },
+    { "from": "api", "to": "web", "label": "URL", "type": "return", "story": "US-1" },
+    { "from": "web", "to": "photos", "label": "PUT", "story": "US-1", "note": "Worker を通さず直接送る。" }
+  ] }],
+  "endpoints": [{ "id": "E-1", "method": "POST", "path": "/photos/upload-url", "component": "api", "summary": "署名付きURLを返す。", "auth": "セッション", "change": "new",
+    "request": [{ "name": "size", "type": "number", "required": true, "desc": "バイト数。" }],
+    "response": { "status": "200", "fields": [{ "name": "url", "type": "string", "required": true, "desc": "PUT 先。" }] },
+    "errors": [{ "status": "413", "code": "too_large", "desc": "10MB を超えている。" }] }],
+  "decisions": [{ "id": "D-1", "title": "R2 へ直接上げる", "why": "Worker のリクエストサイズ上限を避ける。", "alt": "Worker が受けて R2 に書く", "targets": ["E-1"] }],
+  "questions": [{ "id": "Q-1", "target": "US-1", "text": "HEIC も受け付けるか。" }],
+  "assumptions": ["認証は既存のセッションを使う"]
+}
+```
+
+より大きな例(データ・入れ子のフィールド・バケット込み)は specview リポジトリの `examples/cloudflare-upload.json`。

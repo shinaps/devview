@@ -6,7 +6,20 @@ import { validate, type Validation } from "@specview/schema"
 
 const here = dirname(fileURLToPath(import.meta.url))
 const VIEWER_DIST = resolve(here, "../../viewer/dist")
+// 別のリポジトリから呼ばれても直し方がわかるよう、ビルドを促す文言には specview 本体の場所を入れる
+const NOT_BUILT = `ビューアがビルドされていません。pnpm --dir ${resolve(here, "../../..")} build を実行してください。`
 const c = { red: "\x1b[31m", yellow: "\x1b[33m", green: "\x1b[32m", dim: "\x1b[2m", bold: "\x1b[1m", reset: "\x1b[0m" }
+
+/** ビューアのソース(とスキーマ)が dist より新しいか。リポジトリを直接リンクして使うので、ビルドし忘れると古い見た目で公開してしまう */
+function viewerIsStale(): boolean {
+  const built = join(VIEWER_DIST, "index.html")
+  if (!existsSync(built)) return false
+  const since = statSync(built).mtimeMs
+  const newer = (dir: string): boolean =>
+    existsSync(dir) && readdirSync(dir, { withFileTypes: true }).some((e) => (e.isDirectory() ? newer(join(dir, e.name)) : statSync(join(dir, e.name)).mtimeMs > since))
+  return [resolve(here, "../../viewer/src"), resolve(here, "../../schema/src")].some(newer)
+}
+const STALE = `ビューアのソースがビルドより新しくなっています。pnpm --dir ${resolve(here, "../../..")} build で作り直してください。`
 
 const isSpecFile = (f: string) => f.endsWith(".json")
 
@@ -98,7 +111,7 @@ function serve(target: string, port: number) {
     // 静的ファイル(ビューア)
     if (!existsSync(VIEWER_DIST)) {
       res.writeHead(500, { "content-type": "text/plain; charset=utf-8" })
-      return res.end("ビューアがビルドされていません。pnpm build を実行してください。")
+      return res.end(NOT_BUILT)
     }
     let p = join(VIEWER_DIST, url.pathname === "/" ? "index.html" : url.pathname)
     if (!p.startsWith(VIEWER_DIST) || !existsSync(p) || statSync(p).isDirectory()) p = join(VIEWER_DIST, "index.html")
@@ -106,6 +119,7 @@ function serve(target: string, port: number) {
     res.end(readFileSync(p))
   }).listen(port, () => {
     console.log(`${c.green}specview${c.reset} ${dir}`)
+    if (viewerIsStale()) console.warn(`  ${c.yellow}注意${c.reset} ${STALE}`)
     console.log(`  ${c.bold}http://localhost:${port}${c.reset} をブラウザで開いてください`)
   })
 }
@@ -119,9 +133,10 @@ function publish(file: string, out?: string): number {
   }
   const tpl = join(VIEWER_DIST, "index.html")
   if (!existsSync(tpl)) {
-    console.error("ビューアがビルドされていません。pnpm build を実行してください。")
+    console.error(NOT_BUILT)
     return 1
   }
+  if (viewerIsStale()) console.warn(`${c.yellow}注意${c.reset} ${STALE}`)
   const data = JSON.stringify(v.spec).replace(/</g, "\\u003c")
   const html = readFileSync(tpl, "utf8").replace(/<script type="application\/json" id="spec">[\s\S]*?<\/script>/, `<script type="application/json" id="spec">${data}</script>`)
   const dest = resolve(out ?? `${v.spec.feature.id}.html`)
