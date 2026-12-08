@@ -52,6 +52,7 @@ export function buildModel(spec: Spec): Model {
   for (const s of spec.stories) s.refs.forEach((r) => add(backlinks, r, s.id))
   for (const d of spec.decisions) d.targets.forEach((t) => add(backlinks, t, d.id))
   for (const f of spec.flows) f.participants.forEach((p) => add(backlinks, p, f.id))
+  for (const f of spec.flows) f.steps.forEach((st) => st.story && add(backlinks, f.id, st.story))
   for (const e of spec.endpoints) add(backlinks, e.component, e.id)
   for (const t of spec.data.tables) [t.store, ...t.accessedBy].forEach((a) => add(backlinks, a, t.name))
   for (const b of spec.data.buckets) add(backlinks, b.store, b.name)

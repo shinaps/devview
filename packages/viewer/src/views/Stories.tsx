@@ -3,7 +3,7 @@ import { ChevronDown, TriangleAlert, Workflow } from "lucide-react"
 import { useState } from "react"
 import { cn } from "@/lib/utils"
 import { Card, Checks, chipsClass, Method, Page, RefChip, RowId } from "../components/parts"
-import { FlowNotes, Sequence } from "../components/Sequence"
+import { Sequence } from "../components/Sequence"
 import { useSpecData, useUI } from "../lib/store"
 
 /** ストーリーごとに、受け入れ条件と、それを実現するフロー(シーケンス図)・API・部品を並べて見せる */
@@ -95,7 +95,7 @@ function StoryCard({ story: st, open, onToggle }: { story: Story; open: boolean;
             </div>
           )}
           {flows.map((f) => (
-            <FlowBlock key={f.id} flow={f} />
+            <FlowBlock key={f.id} flow={f} story={st.id} />
           ))}
         </div>
       )}
@@ -120,7 +120,7 @@ function Endpoints({ items }: { items: Endpoint[] }) {
   )
 }
 
-function FlowBlock({ flow }: { flow: Flow }) {
+function FlowBlock({ flow, story }: { flow: Flow; story: string }) {
   const { go } = useUI()
   return (
     <section className="border-t border-line">
@@ -130,13 +130,8 @@ function FlowBlock({ flow }: { flow: Flow }) {
         <span className="min-w-0 truncate font-medium">{flow.title}</span>
       </button>
       <div className="overflow-x-auto px-1 pb-2">
-        <Sequence flow={flow} />
+        <Sequence flow={flow} emphasis={story} />
       </div>
-      {flow.steps.some((x) => x.note) && (
-        <div className="px-4.5 pb-4">
-          <FlowNotes flow={flow} />
-        </div>
-      )}
     </section>
   )
 }

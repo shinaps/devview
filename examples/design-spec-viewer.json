@@ -282,53 +282,62 @@
     {
      "from": "cc",
      "to": "skill",
-     "label": "SKILL.md を読む"
+     "label": "SKILL.md を読む",
+     "story": "US-1"
     },
     {
      "from": "cc",
      "to": "spec",
-     "label": "<イシューID>.json を書く"
+     "label": "<イシューID>.json を書く",
+     "story": "US-1"
     },
     {
      "from": "cc",
      "to": "check",
-     "label": "check <id> を実行"
+     "label": "check <id> を実行",
+     "story": "US-1"
     },
     {
      "from": "check",
      "to": "spec",
-     "label": "スキーマと参照を検証"
+     "label": "スキーマと参照を検証",
+     "story": "US-1"
     },
     {
      "from": "check",
      "to": "cc",
      "label": "エラー一覧",
      "type": "return",
-     "note": "エラーがあればClaude Codeが直して再実行する。"
+     "note": "エラーがあればClaude Codeが直して再実行する。",
+     "story": "US-1"
     },
     {
      "from": "serve",
      "to": "spec",
      "label": "変更を検知",
-     "type": "async"
+     "type": "async",
+     "story": "US-2"
     },
     {
      "from": "serve",
      "to": "viewer",
      "label": "SSE spec-updated",
      "type": "async",
-     "note": "開いている画面が自動で更新される。"
+     "note": "開いている画面が自動で更新される。",
+     "story": "US-2"
     },
     {
      "from": "viewer",
      "to": "serve",
-     "label": "GET /api/specs/{id}"
+     "label": "GET /api/specs/{id}",
+     "story": "US-2"
     },
     {
      "from": "serve",
      "to": "viewer",
      "label": "スペックと検証結果",
-     "type": "return"
+     "type": "return",
+     "story": "US-2"
     }
    ]
   },
@@ -346,41 +355,48 @@
     {
      "from": "viewer",
      "to": "serve",
-     "label": "POST /api/specs/{id}/comments"
+     "label": "POST /api/specs/{id}/comments",
+     "story": "US-3"
     },
     {
      "from": "serve",
      "to": "review",
-     "label": "<id>.review.json に追記"
+     "label": "<id>.review.json に追記",
+     "story": "US-3"
     },
     {
      "from": "serve",
      "to": "viewer",
      "label": "201 commentId",
-     "type": "return"
+     "type": "return",
+     "story": "US-3"
     },
     {
      "from": "cc",
      "to": "review",
      "label": "未解決コメントを読む",
-     "note": "本人がClaude Codeに「レビューを反映して」と頼む想定(推測)。"
+     "note": "本人がClaude Codeに「レビューを反映して」と頼む想定(推測)。",
+     "story": "US-3"
     },
     {
      "from": "cc",
      "to": "spec",
-     "label": "スペックを更新"
+     "label": "スペックを更新",
+     "story": "US-3"
     },
     {
      "from": "cc",
      "to": "review",
-     "label": "status を resolved に"
+     "label": "status を resolved に",
+     "story": "US-3"
     },
     {
      "from": "serve",
      "to": "viewer",
      "label": "SSE spec-updated",
      "type": "async",
-     "note": "直前の版との差分を強調表示する。"
+     "note": "直前の版との差分を強調表示する。",
+     "story": "US-3"
     }
    ]
   },
@@ -397,18 +413,21 @@
     {
      "from": "cc",
      "to": "spec",
-     "label": "publish <id> で読込"
+     "label": "publish <id> で読込",
+     "story": "US-4"
     },
     {
      "from": "cc",
      "to": "viewer",
-     "label": "スペックを埋め込む"
+     "label": "スペックを埋め込む",
+     "story": "US-4"
     },
     {
      "from": "viewer",
      "to": "artifact",
      "label": "単一HTMLを公開",
-     "note": "公開は今まで通りClaude Codeのアーティファクト機能を使う。"
+     "note": "公開は今まで通りClaude Codeのアーティファクト機能を使う。",
+     "story": "US-4"
     }
    ]
   }

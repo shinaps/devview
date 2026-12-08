@@ -1,6 +1,6 @@
 import { Workflow } from "lucide-react"
 import { Card, CardFoot, CardHead, CardTitle, chipsClass, Page, RefChip, RowId } from "../components/parts"
-import { FlowNotes, Sequence } from "../components/Sequence"
+import { Sequence } from "../components/Sequence"
 import { useSpecData, useUI } from "../lib/store"
 
 export function Flows() {
@@ -10,7 +10,9 @@ export function Flows() {
   return (
     <Page title="フロー">
       {s.flows.map((f) => {
-        const stories = s.stories.filter((x) => x.refs.includes(f.id))
+        // 図の帯に出ないストーリーだけをチップで添える
+        const inBands = new Set(f.steps.flatMap((st) => st.story ?? []))
+        const stories = s.stories.filter((x) => x.refs.includes(f.id) && !inBands.has(x.id))
         return (
           <Card key={f.id} data-ref={f.id} current={selected === f.id}>
             <CardHead onClick={() => select(f.id)} selected={selected === f.id}>
@@ -21,9 +23,8 @@ export function Flows() {
             <div className="overflow-x-auto px-1 pb-1">
               <Sequence flow={f} />
             </div>
-            {(f.steps.some((st) => st.note) || stories.length > 0) && (
+            {stories.length > 0 && (
               <CardFoot>
-                <FlowNotes flow={f} />
                 <div className={chipsClass}>
                   {stories.map((x) => (
                     <RefChip key={x.id} id={x.id} />

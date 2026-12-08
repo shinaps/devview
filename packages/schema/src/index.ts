@@ -62,6 +62,8 @@ export const Step = z.object({
   label: Text,
   type: z.enum(["call", "return", "async"]).optional(),
   note: Text.optional(),
+  /** このステップがどのストーリーを実現するか(ストーリーのID)。図では連続する同じストーリーのステップを帯でまとめる */
+  story: Id.optional(),
 })
 
 export const Flow = z.object({
@@ -214,6 +216,7 @@ export function validate(raw: unknown): Validation {
   const comps = new Set(spec.components.map((c) => c.id))
   const zones = new Set(spec.zones.map((z) => z.id))
   const all = collectIds(spec)
+  const storyIds = new Set(spec.stories.map((s) => s.id))
   const linkable = new Set([...spec.flows.map((f) => f.id), ...spec.endpoints.map((e) => e.id), ...comps])
   const need = (ok: boolean, path: string, message: string) => ok || errors.push({ path, message })
 
@@ -245,6 +248,7 @@ export function validate(raw: unknown): Validation {
     f.steps.forEach((s, j) => {
       need(ps.has(s.from), `flows.${i}.steps.${j}.from`, `"${s.from}" が participants にありません`)
       need(ps.has(s.to), `flows.${i}.steps.${j}.to`, `"${s.to}" が participants にありません`)
+      if (s.story) need(storyIds.has(s.story), `flows.${i}.steps.${j}.story`, `ストーリー "${s.story}" がありません`)
     })
   })
   spec.endpoints.forEach((e, i) => need(comps.has(e.component), `endpoints.${i}.component`, `部品 "${e.component}" がありません`))
