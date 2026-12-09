@@ -1,10 +1,11 @@
 import { execFileSync } from "node:child_process"
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http"
-import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, watch, writeFileSync } from "node:fs"
+import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, watch, writeFileSync } from "node:fs"
 import { basename, dirname, extname, join, relative, resolve, sep } from "node:path"
+import { homedir } from "node:os"
 import { fileURLToPath } from "node:url"
-import { validate, type Spec, type Validation } from "@specview/schema"
-import { grammarsFor, isSecretEnv, langsFor } from "./highlight.js"
+import { isSecretEnv, validate, type Spec, type Validation } from "@specview/schema"
+import { grammarsFor, langsFor } from "./highlight.js"
 
 const here = dirname(fileURLToPath(import.meta.url))
 const VIEWER_DIST = resolve(here, "../../viewer/dist")
@@ -86,6 +87,38 @@ async function withCode(file: string, spec: Spec) {
   return { ...collectSources(file, spec), langs, grammars: await grammarsFor(Object.values(langs)) }
 }
 
+/**
+ * スペックはコミットしない使い捨てなので、.specview/ が git に無視されていなければ利用者のグローバルの ignore に足す。
+ * リポジトリの .gitignore は人のものなので触らない。git がない・リポジトリの外なら何もしない
+ */
+function ignoreSpecs(files: string[]) {
+  const dirs = [...new Set(files.map((f) => dirname(resolve(f))).filter((d) => basename(d) === ".specview"))]
+  for (const d of dirs) {
+    const git = (...a: string[]) => execFileSync("git", ["-C", d, ...a], { stdio: ["ignore", "pipe", "ignore"] }).toString().trim()
+    try {
+      if (git("rev-parse", "--is-inside-work-tree") !== "true") continue
+    } catch {
+      continue
+    }
+    try {
+      git("check-ignore", "-q", join(d, "x.json"))
+      continue // 無視されている(終了コード0)
+    } catch {
+      /* 無視されていない */
+    }
+    let f = ""
+    try {
+      f = git("config", "--global", "--get", "core.excludesFile").replace(/^~(?=\/|$)/, homedir())
+    } catch {
+      /* 未設定なら git の既定の場所 */
+    }
+    f ||= join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "git", "ignore")
+    mkdirSync(dirname(f), { recursive: true })
+    appendFileSync(f, "\n.specview/\n")
+    console.log(`${c.dim}.specview/ を git のグローバルの ignore(${f})に足しました${c.reset}`)
+  }
+}
+
 /* ---------- check ---------- */
 function check(targets: string[]): number {
   // 打ち間違えたパスを黙って飛ばすと、検証が通ったように見える
@@ -93,6 +126,7 @@ function check(targets: string[]): number {
   for (const t of missing) console.error(`${c.red}スペックが見つかりません:${c.reset} ${t}`)
   const files = targets.flatMap(specFiles)
   if (!files.length) return 1
+  ignoreSpecs(files)
   let bad = missing.length
   for (const f of files) {
     const v = load(f)

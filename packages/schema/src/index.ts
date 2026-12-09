@@ -311,6 +311,22 @@ function unknownKeys(raw: unknown, parsed: unknown, path: string, out: Issue[]) 
 }
 
 /** スキーマ検証と参照チェックをまとめて行う。 */
+/**
+ * 本物の環境変数のファイル(.env、.env.local、production.env、.envrc など)か。中身は書き出しに入れず、差分の値は伏せさせる。
+ * 見本として共有する名前(.env.example など)だけは、入れてよいものとして扱う。
+ */
+export function isSecretEnv(path: string): boolean {
+  // realpath は OS の区切りで返るので、どちらの区切りでも名前を取る
+  const name = (path.split(/[\\/]/).pop() ?? "").toLowerCase()
+  if (!name.startsWith(".env") && !name.endsWith(".env")) return false
+  return !/[.\-_](example|sample|template|dist)$/.test(name)
+}
+
+/** 見るべき所は、人が判断すべき所だけに絞る(多いと大事な所が埋もれる) */
+const MAX_FOCUS = 7
+/** 差分は判断に要る部分だけ。1か所がこれより長いと、要点を探す手間が増える */
+const MAX_DIFF_LINES = 40
+
 export function validate(raw: unknown): Validation {
   const parsed = Spec.safeParse(raw)
   if (!parsed.success) {
@@ -396,7 +412,7 @@ export function validate(raw: unknown): Validation {
     const names = new Set<string>()
     fs?.forEach((f, i) => {
       const p = `${path}.${i}`
-      if (/\[\]$|\s\/\s/.test(f.name)) warnings.push({ path: p, message: `"${f.name}" は1行に1つのフィールドにし、配列は type(例: Item[])で示してください` })
+      if (/\[\]$|\s\/\s|\./.test(f.name)) warnings.push({ path: p, message: `"${f.name}" は1行に1つのフィールドにし、配列は type(例: Item[])で示してください` })
       if (names.has(f.name)) errors.push({ path: p, message: `フィールド "${f.name}" が重複しています` })
       names.add(f.name)
       checkFields(f.fields as typeof fs, `${p}.fields`)
@@ -431,6 +447,16 @@ export function validate(raw: unknown): Validation {
       f.targets.forEach((t, j) => need(all.has(t), `review.focus.${i}.targets.${j}`, `参照 "${t}" がありません`))
       if (!f.code.length) warnings.push({ path: `review.focus.${i}.code`, message: `${f.id} に見るべきコード(code)がありません` })
     })
+    if (spec.review.focus.length > MAX_FOCUS)
+      warnings.push({ path: "review.focus", message: `見るべき所が ${spec.review.focus.length} 件あります。人が判断すべき所だけ、${MAX_FOCUS} 件までに絞ってください` })
+    // 書いた差分はそのまま HTML に入る。本物の .env の差分に値が見えていたら伏せさせる
+    const codes = [...spec.review.focus.flatMap((f, i) => f.code.map((k, j) => [k, `review.focus.${i}.code.${j}`] as const)), ...spec.review.items.flatMap((r, i) => r.code.map((k, j) => [k, `review.items.${i}.code.${j}`] as const))]
+    for (const [k, p] of codes) {
+      const lines = k.diff?.split("\n") ?? []
+      if (lines.length > MAX_DIFF_LINES) warnings.push({ path: `${p}.diff`, message: `${k.path} の差分が ${lines.length} 行あります。判断に要る部分だけ(${MAX_DIFF_LINES} 行まで)にしてください` })
+      if (isSecretEnv(k.path) && lines.some((l) => /^[+\- ]\s*[\w.]+\s*=\s*(?!x+\s*$|\*+\s*$|$)\S/i.test(l)))
+        warnings.push({ path: `${p}.diff`, message: `${k.path} の差分に値が見えています。HTML に入るので xxx などに伏せてください` })
+    }
     // 新規・変更した要素は、どれもレビューで確かめる
     // 削除も、実際に消えたかを確かめる
     const changed = [...spec.components, ...spec.endpoints, ...spec.data.tables, ...spec.data.buckets].filter((x) => x.change)

@@ -37,16 +37,6 @@ export function langFor(path: string): BundledLanguage | undefined {
   return BY_EXT[ext] ?? ALIASES.get(ext)
 }
 
-/**
- * 本物の環境変数のファイル(.env、.env.local、production.env、direnv の .envrc など)か。中身は書き出しに入れない。
- * 見本として共有する名前(.env.example など)だけは、入れてよいものとして扱う。
- */
-export function isSecretEnv(path: string): boolean {
-  // realpath は OS の区切りで返るので basename で名前を取る
-  const name = basename(path).toLowerCase()
-  if (!name.startsWith(".env") && !name.endsWith(".env")) return false
-  return !/[.\-_](example|sample|template|dist)$/.test(name)
-}
 
 /** パス → 言語 id。言語が決まらないパスは入れない */
 export function langsFor(paths: Iterable<string>): Record<string, string> {

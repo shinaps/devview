@@ -32,14 +32,7 @@ sv() { if command -v specview >/dev/null; then specview "$@"; else node "${SPECV
 
 1. **id を決める。** イシューがあればそのID、なければ依頼を表す短い英小文字のスラッグ。イシューがあれば `feature.ticket` に入れる。
 2. **コードを読む。** 設計を決められるところまで読む。既存の名前(リソース・パス・テーブルなど)はコードと合わせる。
-3. **書く。** `.specview/<id>.json`。スペックはコミットしないので、`.specview/` が git に無視されていなければ利用者のグローバルの ignore に足す(リポジトリの `.gitignore` は触らない。確認は要らない)。
-
-   ```sh
-   if git rev-parse --is-inside-work-tree >/dev/null 2>&1 && ! git check-ignore -q .specview/x.json; then
-     f=$(git config --global --get core.excludesFile); f=${f/#\~/$HOME}; f=${f:-${XDG_CONFIG_HOME:-$HOME/.config}/git/ignore}
-     mkdir -p "$(dirname "$f")" && printf '\n.specview/\n' >> "$f"
-   fi
-   ```
+3. **書く。** `.specview/<id>.json`。スペックはコミットしない(`sv check` が `.specview/` を利用者のグローバルの git ignore に登録する)。
 4. **検証する。** `sv check` の error と warn がなくなるまで直す。意図して残す warn は、理由を `questions` か `assumptions` に書く。
 5. **見せる。** `sv publish .specview/<id>.json -o .specview/<id>.html`。アーティファクトを公開できるなら、HTML は数MBあるので中身を読まずにファイルのパスで送り、URL を `.specview/<id>.artifact` に残して2回目からは同じアーティファクトに出し直す。できなければブラウザで開く(何度も直すなら `sv serve`)。
 6. **短く報告する。** 何が新規・変更か、未決事項、特に見てほしいところを3行以内で。スペックの中身を文章で繰り返さない。
@@ -54,9 +47,9 @@ sv() { if command -v specview >/dev/null; then specview "$@"; else node "${SPECV
 実装を終えたら(または頼まれたら)、承認したスペックに `review` を書き足して見せ直す。設計どおりかは自分で差分を読んで判断する。スペックがなければ依頼から設計を起こしてから付ける。
 
 1. **差分を全部読み、スペックの要素と照らす。**
-2. **見るべき所(`review.focus`)を、人が判断すべき所だけ大事な順に 3〜7 件選ぶ。** 観点は `aspect` の値のとおり(体験・設計・拡張性・性能・セキュリティ・データ・信頼性・削除や整理)。判断の要らない変更は選ばず、`review.omitted` に1文でまとめる。
+2. **見るべき所(`review.focus`)を、人が判断すべき所だけ大事な順に選ぶ。** 観点は `aspect` の値のとおり(体験・設計・拡張性・性能・セキュリティ・データ・信頼性・削除や整理)。判断の要らない変更は選ばず、`review.omitted` に1文でまとめる。
    - 設計の `impacts` にない影響がコードにあれば、`aspect: "impact"` で出し、受け入れるかを `ask` で聞く。
-   - `code` には、その判断で照らし合わせる箇所をすべて読む順に並べる。変えたファイルが1つでも、食い違うと壊れる定義や使う側があれば添える。各箇所は `path`・`line` と、要る部分だけの `diff`(unified 形式、1か所 20 行ほどまで)。
+   - `code` には、その判断で照らし合わせる箇所をすべて読む順に並べる。変えたファイルが1つでも、食い違うと壊れる定義や使う側があれば添える。各箇所は `path`・`line` と、要る部分だけの `diff`(unified 形式)。
    - `path` のファイルの中身は HTML に埋め込まれるので、秘密を含むファイルは指さない(本物の `.env` の中身は自動で除かれ、見本だけが入る)。`diff` は書いたまま入るので、秘密の値は伏せる。
 3. **設計との照合(`review.items`)を書く。** 新規・変更・削除の要素とすべてのストーリーに1件ずつ、`ok` / `diff`(設計と違う)/ `missing`(未実装・削除が残っている)。`diff` と `missing` には `note` と `code` を付ける。
 4. **全体を書く。** `summary`(1〜2文)、`source`(ブランチ・コミット・PR)、`updated`。
@@ -83,7 +76,7 @@ specview やこのスキルの問題に気づいたら、作業中のプロジ�
 
 ### セクション早見表
 
-必須は **太字**。ID は種類ごとの連番。参照はすべて ID で書き、存在しない ID は check がエラーにする。
+必須は **太字**。ID は種類ごとの連番。参照はすべて ID で書く。漏れ・食い違い・書き方の崩れは check が知らせるので、その指示に従って直す。
 
 | セクション | 中身 |
 | --- | --- |
@@ -94,7 +87,7 @@ specview やこのスキルの問題に気づいたら、作業中のプロジ�
 | `stories[]` | **`id`** `US-n`, `who`, `want`, `why`, `acceptance[]`, `refs[]`(実現する `F-n` / `E-n` / 部品 id) |
 | `flows[]` | **`id`** `F-n`, **`title`**, `participants[]`(部品 id, 図の左からの順), `steps[]` |
 | `flows[].steps[]` | **`from`**, **`to`**(participants のどれか), **`label`**, `type`(`call` 既定 / `return` / `async`), `story`(`US-n`), `note`, `change` |
-| `endpoints[]` | **`id`** `E-n`, **`method`**, **`path`**, **`component`**, `summary`, `auth`, `cache`(どこで・どれだけ・何で破棄するか。しないなら「しない」), `calls[]`(この API の処理がたどる部品のつながり。書き方は `connections` と同じで、`from` を省くとこの API の部品から出る。呼び出し元からその先のストアまで。新規・変更の API には必ず書く), `change`, `request[]`, **`response {status, fields[]}`**, `errors[] {status, code, desc}`, `replacedBy` |
+| `endpoints[]` | **`id`** `E-n`, **`method`**, **`path`**, **`component`**, `summary`, `auth`, `cache`(どこで・どれだけ・何で破棄するか。しないなら「しない」), `calls[]`(この API の処理がたどる部品のつながり。書き方は `connections` と同じで、`from` を省くとこの API の部品から出る。呼び出し元からその先のストアまで), `change`, `request[]`, **`response {status, fields[]}`**, `errors[] {status, code, desc}`, `replacedBy` |
 | `data.tables[]` | **`store`**(部品 id), **`name`**, `file`, `change`, `accessedBy[]`(部品 id), `columns[]`, `replacedBy` |
 | `data.buckets[]` | **`store`**, **`name`**, `key`(例: `{user_id}/{uuid}`), `change`, `rules[]`, `replacedBy` |
 | `decisions[]` | **`id`** `D-n`, **`title`**, `why`, `alt`, `targets[]`(任意の ID) |
@@ -104,20 +97,18 @@ specview やこのスキルの問題に気づいたら、作業中のプロジ�
 | `review` | 実装後に足す。`updated`, `source`, `summary`, `focus[]`(**`id`** `R-n`, **`title`**, **`aspect`**(`ux` / `design` / `extensibility` / `performance` / `security` / `data` / `reliability` / `cleanup` / `impact`), `why`, `ask`, `targets[]`, `code[]`), `omitted`, `items[]`(**`target`**, **`status`**: `ok` / `diff` / `missing`, `note`, `code[]`)。`code` の要素は `{ path, line, diff }`(`path` はリポジトリのルートからの相対パス) |
 
 - `kind` は役割で選ぶ(アイコンと色だけに効く。サービス名は `tech` に)。値の名前は特定のクラウド由来だが、どのクラウドでも役割の近いものを選ぶ: `browser`(Web)・`client`(アプリ)・`worker`(サーバー・関数・コンテナ)・`cli`・`agent`(AI エージェント)・`ai`(モデルの API)・`r2`(オブジェクトストレージ)・`kv`(キーバリュー・キャッシュ)・`d1` / `postgres`(DB)・`durable-object`(状態を持つ実行単位)・`queue`(キュー)・`file`(リポジトリ内のファイル)・`external`(外部サービス)。
-- ストレージ・DB・キューなどのリソースは1つずつ部品にする。部品とゾーンの `id`、テーブルとバケットの `name` は1つの名前空間なので重ねない。
-- HTTP の `status` は文字列で書く(`"200"`)。
+- ストレージ・DB・キューなどのリソースは1つずつ部品にする。
 - フィールド(`request` / `response.fields` の要素)は `{ name, in?, type, required?, desc, change?, fields? }`。`in` は `path` / `query` / `header` / `body`(既定)。列(`columns` の要素)は `{ name, type, key, desc, change?, fields? }`。`key` は `PK` / `FK` / `IDX` など。
 
 ### フィールドと列
 
-- 1行に1つ。中身は `fields` に入れ子で書き、名前に `[]`・`a.b`・`a / b` を使わない。配列は `type` で示す(`Photo[]`)。
+- 1行に1つ。中身は `fields` に入れ子で書き、配列は `type` で示す(`Photo[]`)。
 - 変わるフィールドだけに `change` を付ける(既存の API に1つ足すなら、API は `modified`、足したものは `new`)。
 
 ### ストーリーとフロー
 
 - ストーリーは利用者から見た価値の単位。受け入れ条件は確かめられる文で書く。
 - ステップには実現するストーリーを `story` で付け、補足は `note` に1文で。返り値が大事なときだけ `type: "return"`、非同期は `type: "async"`(つながりにも `async: true`)。
-- フローとエンドポイントはどれかのストーリーの `refs` に入れる。新規・変更の部品は、どれかのフローかエンドポイントに出す。
 
 ### ひな形
 
