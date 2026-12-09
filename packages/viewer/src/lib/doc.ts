@@ -1,3 +1,4 @@
+import { reveal } from "./utils"
 import { parseDoc, type Spec } from "@shinaps/devview-schema"
 
 /**
@@ -33,5 +34,5 @@ export function outline(md: string): { level: number; text: string }[] {
 
 /** 文書の i 番目の見出しへ送る */
 export function jumpToHeading(i: number) {
-  document.querySelectorAll("main article [data-heading]")[i]?.scrollIntoView({ block: "start", behavior: "smooth" })
+  reveal(document.querySelectorAll("main article [data-heading]")[i], "start")
 }

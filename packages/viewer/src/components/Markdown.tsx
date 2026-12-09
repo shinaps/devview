@@ -1,6 +1,6 @@
 import { Check, CircleAlert, CircleHelp, Info, Lightbulb, TriangleAlert, type LucideIcon } from "lucide-react"
 import { Fragment, type ReactNode } from "react"
-import { cn } from "@/lib/utils"
+import { cn, reveal } from "@/lib/utils"
 import { useSpecData } from "../lib/store"
 import { RefChip, RowId } from "./parts"
 
@@ -222,7 +222,7 @@ function InlineRef({ id }: { id: string }) {
       type="button"
       title={focus.title}
       className="inline-flex h-6 cursor-pointer items-center rounded-md border border-line bg-panel px-1.5 align-middle hover:bg-hover"
-      onClick={() => document.querySelector(`[data-ref="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" })}
+      onClick={() => reveal(document.querySelector(`[data-ref="${CSS.escape(id)}"]`), "center")}
     >
       <RowId>{id}</RowId>
     </button>

@@ -1,3 +1,4 @@
+import { reveal } from "@/lib/utils"
 import { columnKeys, columnRef, type Bucket, type Table } from "@shinaps/devview-schema"
 import { FileJson } from "lucide-react"
 import { TableCell, TableRow } from "@/components/ui/table"
@@ -33,7 +34,7 @@ function KeyTag({ k, table, names }: { k: string; table: string; names: Set<stri
     // 表は grid で組んでいて行(tr)は display: contents なので、位置も塗りもセルに対して行う
     const cells = [...(el?.children ?? [])]
     if (!cells.length) return
-    cells[0].scrollIntoView({ block: "center", behavior: "smooth" })
+    reveal(cells[0], "center")
     // 移った先の行を一瞬だけ塗って、どこへ来たかを示す
     for (const td of cells) td.animate([{ backgroundColor: "var(--color-hover)" }, { backgroundColor: "transparent" }], { duration: 1600, easing: "ease-out" })
   }

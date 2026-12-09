@@ -1,3 +1,4 @@
+import { reveal } from "./utils"
 import { createContext, useCallback, useContext, useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from "react"
 import { loadSpec } from "./load"
 import { pathToId, type Loaded } from "./model"
@@ -100,7 +101,7 @@ function UIProvider({ children }: { children: ReactNode }) {
     requestAnimationFrame(() => {
       const el = document.querySelector(`main [data-ref="${CSS.escape(id)}"]`)
       if (!el) return
-      el.scrollIntoView({ block: "center", behavior: "smooth" })
+      reveal(el, "center")
       el.animate([{ boxShadow: "0 0 0 3px var(--color-primary-ring)" }, { boxShadow: "0 0 0 3px transparent" }], { duration: 1600, easing: "ease-out" })
     })
   }, [])

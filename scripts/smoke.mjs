@@ -18,6 +18,21 @@ const jsons = (d) => readdirSync(join(root, d)).filter((f) => f.endsWith(".json"
 const examples = [...jsons("examples"), ...jsons("scripts/fixtures")]
 // 見つけた不具合。途中で落ちずに最後まで調べ、まとめて出す
 const failures = []
+// SMOKE_TIME=1 で、確かめる組ごと・手順ごとにかかった時間を出す(遅くなった所を見つけるため)
+const timed = async (label, fn) => {
+  const t = performance.now()
+  const r = await fn()
+  if (process.env.SMOKE_TIME) console.error(`  ${((performance.now() - t) / 1000).toFixed(1)}s ${label}`)
+  return r
+}
+/** 条件が満たされるまで短い間隔で確かめる。固定の時間で待つと、遅い機械では早すぎ、速い機械では無駄になる */
+const until = async (fn, ms = 3000) => {
+  for (const end = Date.now() + ms; ; ) {
+    if (await fn().catch(() => false)) return true
+    if (Date.now() > end) return false
+    await new Promise((r) => setTimeout(r, 50))
+  }
+}
 
 // 部品の種類ごとの色: CSS の色は型で照合されないので、種類を足したのに色がない(くすんだ既定色になる)を見つける
 {
@@ -103,9 +118,9 @@ const browser = await launch()
 
 // 広い画面(1280〜4K)と、ブラウザの倍率 150%・200%(CSS の幅が狭くなる): 本文の列は画面の中央、目次は右端。
 // 本文の列は画面の中央、目次は右端。文も部品も、左右の端を列の端に揃える(はみ出しも、中身の幅での縮みもない)
-for (const [width, zoom] of [[1280, 1], [1920, 1], [2560, 1], [3840, 1], [1920, 1.5], [1920, 2]]) {
+const checkWidth = async ([width, zoom]) => {
   const tag = `[幅 ${width}${zoom > 1 ? ` 倍率 ${zoom * 100}%` : ""}]`
-  const ctx = await browser.newContext({ viewport: { width: Math.round(width / zoom), height: Math.round((width * 0.5625) / zoom) }, deviceScaleFactor: zoom })
+  const ctx = await browser.newContext({ viewport: { width: Math.round(width / zoom), height: Math.round((width * 0.5625) / zoom) }, deviceScaleFactor: zoom, reducedMotion: "reduce" })
   const page = await ctx.newPage()
   await page.goto(base + "smoke.html")
   await page.locator("main article").first().waitFor({ timeout: 10000 }).catch(() => {})
@@ -180,229 +195,229 @@ for (const [width, zoom] of [[1280, 1], [1920, 1], [2560, 1], [3840, 1], [1920, 
   await ctx.close()
 }
 
-for (const [name, sandbox] of Object.entries(frames)) {
-  for (const scheme of ["light", "dark"]) {
-    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: scheme })
-    // 画面が落ちて要素が出てこないときに、失敗として残して先へ進む(既定では待ち続けて止まる)
-    ctx.setDefaultTimeout(15000)
-    const page = await ctx.newPage()
-    const errors = []
-    page.on("pageerror", (e) => errors.push(e.message))
-    page.on("console", (m) => m.type() === "error" && errors.push(m.text()))
-    await page.goto(base + encodeURIComponent(sandbox ? `${name}.html` : "smoke.html"))
-    const app = sandbox ? page.frameLocator("iframe") : page
-    const step = async (label, fn) => {
-      if (process.env.SMOKE_TRACE) console.error(`[${name} ${scheme}] ${label}`)
-      const before = errors.length
-      try {
-        await fn()
-      } catch (e) {
-        errors.push(`${e.message.split("\n")[0]}`)
-      }
-      const blank = await app.locator("#root").evaluate((el) => el.innerText.trim().length === 0 || !!el.querySelector('[role="alert"]')).catch(() => true)
-      if (errors.length > before || blank) failures.push(`[${name} ${scheme}] ${label}: ${blank ? "画面が空/エラー表示 " : ""}${errors.slice(before).join(" | ")}`)
+const checkFrame = async (name, sandbox, scheme) => {
+  // 動きを減らす設定にして、見出しや要素へ送るときになめらかに動かさない(送った先が正しいかだけを見る)
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: scheme, reducedMotion: "reduce" })
+  // 時計を差し替え、手順図の再生は時間を早送りして確かめる(場面は最長 8 秒あり、実時間で待つと遅い)
+  await ctx.clock.install()
+  // 画面が落ちて要素が出てこないときに、失敗として残して先へ進む(既定では待ち続けて止まる)
+  ctx.setDefaultTimeout(15000)
+  const page = await ctx.newPage()
+  const errors = []
+  page.on("pageerror", (e) => errors.push(e.message))
+  page.on("console", (m) => m.type() === "error" && errors.push(m.text()))
+  await page.goto(base + encodeURIComponent(sandbox ? `${name}.html` : "smoke.html"))
+  const app = sandbox ? page.frameLocator("iframe") : page
+  const step = async (label, fn) => {
+    if (process.env.SMOKE_TRACE) console.error(`[${name} ${scheme}] ${label}`)
+    const before = errors.length
+    const ts = performance.now()
+    try {
+      await fn()
+    } catch (e) {
+      errors.push(`${e.message.split("\n")[0]}`)
     }
-    await step("load", () => app.locator("main article").first().waitFor({ timeout: 10000 }))
-    // 複数の文書は、上のバーのメニューで切り替える
-    const specs = Number((await app.locator('[aria-label="文書を切り替える"]').getAttribute("data-specs").catch(() => null)) ?? 0)
-    const openSpec = async (n) => {
-      await app.locator('[aria-label="文書を切り替える"]').click()
-      await app.getByRole("menuitem").nth(n).click()
-    }
-    for (let s = 0; s < Math.max(specs, 1); s++) {
-      if (specs) await step(`spec ${s}`, () => openSpec(s))
-      {
-        const v = "doc"
-        // 文書: 埋め込んだブロックはどれも中身が描かれ、地の文の [[ID]] も参照先が見つかる
-        await step(`spec ${s} doc blocks`, async () => {
-            const bad = await app.locator("main article").evaluate((a) => [
+    if (process.env.SMOKE_TIME) console.error(`    ${((performance.now() - ts) / 1000).toFixed(1)}s [${name} ${scheme}] ${label}`)
+    const blank = await app.locator("#root").evaluate((el) => el.innerText.trim().length === 0 || !!el.querySelector('[role="alert"]')).catch(() => true)
+    if (errors.length > before || blank) failures.push(`[${name} ${scheme}] ${label}: ${blank ? "画面が空/エラー表示 " : ""}${errors.slice(before).join(" | ")}`)
+  }
+  await step("load", () => app.locator("main article").first().waitFor({ timeout: 10000 }))
+  // 複数の文書は、上のバーのメニューで切り替える
+  const specs = Number((await app.locator('[aria-label="文書を切り替える"]').getAttribute("data-specs").catch(() => null)) ?? 0)
+  const openSpec = async (n) => {
+    await app.locator('[aria-label="文書を切り替える"]').click()
+    await app.getByRole("menuitem").nth(n).click()
+  }
+  for (let s = 0; s < Math.max(specs, 1); s++) {
+    if (specs) await step(`spec ${s}`, () => openSpec(s))
+    {
+      const v = "doc"
+      // 文書: 埋め込んだブロックはどれも中身が描かれ、地の文の [[ID]] も参照先が見つかる
+      await step(`spec ${s} doc blocks`, async () => {
+          // 図は測ってから描くので、文書を開いた直後は空のことがある。描き終えるまで待ってから見る
+          let bad = []
+          await until(async () => {
+            bad = await app.locator("main article").evaluate((a) => [
               ...[...a.querySelectorAll("[data-block]")].filter((b) => !b.textContent.trim() && !b.querySelector("svg, .react-flow")).map((b) => `${b.dataset.block} のブロックが空`),
               ...[...a.querySelectorAll('[title="参照先が見つかりません"]')].map((c) => `「${c.textContent}」の参照先がない`),
             ])
-            if (!(await app.locator("main article [data-block]").count())) bad.push("ブロックが1つも描かれていない")
-            // ER図は、外部キーの線が引けている
-            for (const er of await app.locator('main [data-block="er"]').all()) await er.locator("[data-rel]").first().waitFor({ timeout: 5000 }).catch(() => bad.push("ER図に関係の線がない"))
-            if (bad.length) throw new Error(bad.slice(0, 3).join(" / "))
-          })
-        // 目次: 右の目次の見出しを押すと、文書のその見出しまで送り、目次ではその見出しが光る
-        await step(`spec ${s} outline`, async () => {
-          const links = app.locator('nav[aria-label="目次"] a')
-          const k = await links.count()
-          // 見出しが1つ以下の文書には目次を出さない
-          if (!k) return
-          await links.nth(k - 1).click()
-          // なめらかに送るので、着くまで少し待つ
-          let seen = false
-          let lit = false
-          for (let t = 0; t < 15 && !(seen && lit); t++) {
-            await page.waitForTimeout(200)
-            seen = await app.locator("main article [data-heading]").nth(k - 1).evaluate((h) => {
-              const r = h.getBoundingClientRect()
-              return r.top >= 0 && r.top < innerHeight
-            })
-            lit = (await links.nth(k - 1).getAttribute("aria-current")) === "location"
-          }
-          if (!seen) throw new Error("目次の最後の見出しを押しても、そこまで送られない")
-          if (!lit) throw new Error("送った先の見出しが目次で光らない")
-          // 先頭に戻ると、光る見出しも先頭に戻る(スクロールに連動する)
-          await app.locator("main").evaluate((m) => m.scrollTo(0, 0))
-          await page.waitForTimeout(300)
-          if ((await links.nth(0).getAttribute("aria-current")) !== "location") throw new Error("先頭に戻っても、目次の光る見出しが戻らない")
+            return !bad.length
+          }, 5000)
+          if (!(await app.locator("main article [data-block]").count())) bad.push("ブロックが1つも描かれていない")
+          // ER図は、外部キーの線が引けている
+          for (const er of await app.locator('main [data-block="er"]').all()) await er.locator("[data-rel]").first().waitFor({ timeout: 5000 }).catch(() => bad.push("ER図に関係の線がない"))
+          if (bad.length) throw new Error(bad.slice(0, 3).join(" / "))
         })
-        // 手順図の再生: 再生すると時間で場面が進み、その手順が光る。スペースで止まる
-        if (await app.locator("main [data-player]").count())
-          await step(`spec ${s} flow play`, async () => {
-            const player = app.locator("main [data-player]").first()
-            // 手順図はフローの section か、API のカード(たどる部品)の中にある
-            const flow = player.locator("xpath=ancestor::*[self::section or @data-ref][1]")
-            await player.scrollIntoViewIfNeeded()
-            await player.locator('button[aria-label="再生"]').click()
-            // 場面の長さは説明の長さで変わる(最長 8 秒)ので、2 場面目に進むまで待つ
-            let at = ""
-            for (let t = 0; t < 45 && !at.startsWith("2"); t++) {
-              await page.waitForTimeout(200)
-              at = await player.locator("[data-pos]").innerText()
-            }
-            if (!at.startsWith("2")) throw new Error(`再生して 9 秒たっても 2 場面目に進まない(${at})`)
-            if (!(await flow.locator('[aria-current="step"]').count())) throw new Error("再生中の手順が光らない")
-            // バーは時間とともに伸びる(場面の区切りを待たずに動いて見える)
-            const bar = player.locator("[data-pos]").locator("xpath=preceding-sibling::div[1]/div[1]")
-            const w1 = await bar.evaluate((e) => e.getBoundingClientRect().width)
-            await page.waitForTimeout(400)
-            const w2 = await bar.evaluate((e) => e.getBoundingClientRect().width)
-            if (!(w2 > w1)) throw new Error(`再生中にバーが伸びない(${w1} → ${w2})`)
-            // いまの場面の説明が、線のそばの吹き出し(線のない手順なら図の下)に出る
-            const said = await flow.locator("[data-bubble], [data-caption]").first().innerText({ timeout: 2000 })
-            if (!said.includes(":")) throw new Error("再生中に、場面の説明が出ない")
-            await page.keyboard.press(" ")
-            await page.waitForTimeout(2000)
-            if ((await player.locator("[data-pos]").innerText()) !== at) throw new Error("スペースで止まらない")
+      // 目次: 右の目次の見出しを押すと、文書のその見出しまで送り、目次ではその見出しが光る
+      await step(`spec ${s} outline`, async () => {
+        const links = app.locator('nav[aria-label="目次"] a')
+        const k = await links.count()
+        // 見出しが1つ以下の文書には目次を出さない
+        if (!k) return
+        await links.nth(k - 1).click()
+        const seen = () =>
+          app.locator("main article [data-heading]").nth(k - 1).evaluate((h) => {
+            const r = h.getBoundingClientRect()
+            return r.top >= 0 && r.top < innerHeight
           })
-        // 要素の ID のリンク(#I-1 など)で、文書の中のその要素まで送る(詳しい中身は最初から文書に出ている)
-        const lastRef = await app.locator("main article [data-ref]").last().getAttribute("data-ref").catch(() => null)
-        if (lastRef)
-          await step(`spec ${s} hash`, async () => {
-            await app.locator("main").evaluate((m) => m.scrollTo(0, 0))
-            await app.locator("#root").evaluate((_, h) => (location.hash = h), lastRef)
-            const target = app.locator(`main article [data-ref="${lastRef}"]`).first()
-            let seen = false
-            for (let t = 0; t < 15 && !seen; t++) {
-              await page.waitForTimeout(200)
-              seen = await target.evaluate((e) => {
-                const r = e.getBoundingClientRect()
-                return r.bottom > 0 && r.top < innerHeight
-              })
-            }
-            if (!seen) throw new Error(`#${lastRef} で、文書のその要素まで送られない`)
-            await app.locator("#root").evaluate(() => history.replaceState(null, "", location.pathname + location.search))
-          })
-        // 押して開く所を作らない: インスペクタや開閉の部品が残っていない
-        await step(`spec ${s} no inspector`, async () => {
-          const left = await app.locator('aside[aria-label="インスペクタ"], main [aria-expanded]').count()
-          if (left) throw new Error(`押して開く所が ${left} 個ある`)
-        })
-        // 文字は 1rem 以上。1rem 未満は text-fine(ピル・札・図の線の上の札・目盛り・ID など、styles.css に理由とともに書いた例外)だけに許す
-        await step(`spec ${s} font size`, async () => {
-          const small = await app.locator("#root").evaluate((root) => {
-            const rem = parseFloat(getComputedStyle(document.documentElement).fontSize)
-            const out = []
-            for (const el of root.querySelectorAll("*")) {
-              if (![...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())) continue
-              if (!el.getClientRects().length || el.closest(".text-fine")) continue
-              if (parseFloat(getComputedStyle(el).fontSize) < rem - 0.01) out.push(`${el.tagName.toLowerCase()}「${el.textContent.trim().slice(0, 16)}」${getComputedStyle(el).fontSize}`)
-            }
-            return out
-          })
-          if (small.length) throw new Error(`1rem 未満の文字が ${small.length} 個(例外の text-fine でない): ${small.slice(0, 5).join(" / ")}`)
-        })
-        // ⌘K: 出す要素はどれも、文書の中に移り先の部品がある(押しても何も起きない候補を出さない)
-        await step(`spec ${s} palette`, async () => {
-          await page.keyboard.press(process.platform === "darwin" ? "Meta+k" : "Control+k")
-          const dialog = app.getByRole("dialog")
-          await dialog.waitFor({ timeout: 2000 })
-          const dead = await app.locator("#root").evaluate(() => {
-            const placed = new Set([...document.querySelectorAll("main [data-ref]")].map((e) => e.getAttribute("data-ref")))
-            return [...document.querySelectorAll('[cmdk-item][data-value^="ref:"]')].map((e) => e.getAttribute("data-value").slice(4)).filter((id) => !placed.has(id))
-          })
-          await page.keyboard.press("Escape")
-          if (dead.length) throw new Error(`文書に部品のない要素が候補にある: ${dead.slice(0, 3).join(", ")}`)
-        })
-        // 列をそろえた一覧・表(data-cols): 同じ列の中身は、どの行でも同じ位置から始まる(行ごとに列を決めるとずれる)
-        await step(`spec ${s} ${v} columns`, async () => {
-          const bad = await app.locator("main").evaluate((m) => {
-            const out = []
-            for (const box of m.querySelectorAll("[data-cols]")) {
-              const rows = [...box.querySelectorAll("[data-row], tr")].map((r) => [...r.children].filter((c) => c.getClientRects().length).map((c) => Math.round(c.getBoundingClientRect().left)))
-              // 左右に並べた表は別の列の組なので、行の始まりごとに比べる
-              const groups = Map.groupBy(rows.filter((r) => r.length), (r) => r[0])
-              for (const g of groups.values()) for (const r of g) r.forEach((x, i) => g[0][i] !== undefined && Math.abs(x - g[0][i]) > 1 && out.push(`${box.getAttribute("aria-label") ?? box.tagName} の ${i + 1} 列目が ${x} と ${g[0][i]}`))
-            }
-            return out
-          })
-          if (bad.length) throw new Error(`列がそろっていない: ${bad.slice(0, 3).join(" / ")}`)
-        })
-        // 文や識別子は … で省略しない(読めなくなる)。幅が決まっていて全文をホバーで出す所だけ data-clip で許す
-        await step(`spec ${s} ${v} no ellipsis`, async () => {
-          const cut = await app.locator("#root").evaluate((root) =>
-            [...root.querySelectorAll("*")]
-              .filter((el) => !el.closest("[data-clip]") && getComputedStyle(el).textOverflow === "ellipsis" && el.scrollWidth > el.clientWidth + 1)
-              .map((el) => el.textContent.trim().slice(0, 40)),
-          )
-          if (cut.length) throw new Error(`… で省略している: ${cut.slice(0, 3).join(" / ")}`)
-        })
-        // 構成図: 線のラベルが部品の下に隠れたり、ラベルどうしが重なったりしない(再生の説明の吹き出しは、図の上に重ねて出すものなので除く)
-        if (await app.locator("main .react-flow").count())
-          await step(`spec ${s} ${v} labels`, async () => {
-            await app.locator("main .react-flow__node-comp").first().waitFor({ timeout: 5000 })
-            await page.waitForTimeout(300)
-            const bad = await app.locator("main").evaluate((m) => {
-              const ov = (a, b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1
-              const labels = [...m.querySelectorAll(".react-flow__edgelabel-renderer > div:not([data-bubble])")].map((e) => ({ t: e.textContent, r: e.getBoundingClientRect() }))
-              const nodes = [...m.querySelectorAll(".react-flow__node-comp")].map((e) => e.getBoundingClientRect())
-              const out = []
-              labels.forEach((l, i) => {
-                if (nodes.some((n) => ov(n, l.r))) out.push(`「${l.t}」が部品に重なる`)
-                labels.slice(i + 1).forEach((o) => ov(o.r, l.r) && out.push(`「${l.t}」と「${o.t}」が重なる`))
-              })
-              return out
-            })
-            if (bad.length) throw new Error(bad.join(", "))
-          })
-        // 右クリックで、要素の名前と会話の書き出しをコピーするメニューが出る(図の部品も)
-        await step(`spec ${s} ${v} context menu`, async () => {
-          const first = app.locator("main [data-ref]").first()
-          if (!(await first.count())) return
-          await first.click({ button: "right", timeout: 2000 })
-          await app.getByRole("menuitem", { name: "会話の書き出しをコピー" }).waitFor({ timeout: 2000 })
-          await page.keyboard.press("Escape")
-          // 要素でない所(見出し)では止めず、ブラウザのメニューのままにする
-          const blocked = await app.locator("main h1").first().evaluate((h) => {
-            const e = new MouseEvent("contextmenu", { bubbles: true, cancelable: true })
-            h.dispatchEvent(e)
-            return e.defaultPrevented
-          })
-          if (blocked) throw new Error("要素でない所の右クリックでブラウザのメニューを止めている")
-        })
-        // 埋め込んだ文法でコードに色が付く(キーワードは primary の色)
-        if (await app.locator('main [data-block="diff"]').count())
-          await step(`spec ${s} ${v} highlight`, async () => {
-            const colored = await app.locator("#root").evaluate((r) => r.querySelectorAll('span[style*="--color-primary"]').length)
-            if (!colored) throw new Error("コードに色が付いていない")
-          })
-      }
-    }
-    // 別のスペックへ切り替えて戻る
-    if (specs > 1) {
-      await step("switch and back", async () => {
-        await openSpec(1)
-        await openSpec(0)
+        const lit = async (i) => (await links.nth(i).getAttribute("aria-current")) === "location"
+        if (!(await until(seen))) throw new Error("目次の最後の見出しを押しても、そこまで送られない")
+        if (!(await until(() => lit(k - 1)))) throw new Error("送った先の見出しが目次で光らない")
+        // 先頭に戻ると、光る見出しも先頭に戻る(スクロールに連動する)
+        await app.locator("main").evaluate((m) => m.scrollTo(0, 0))
+        if (!(await until(() => lit(0)))) throw new Error("先頭に戻っても、目次の光る見出しが戻らない")
       })
+      // 手順図の再生: 再生すると時間で場面が進み、その手順が光る。スペースで止まる
+      if (await app.locator("main [data-player]").count())
+        await step(`spec ${s} flow play`, async () => {
+          const player = app.locator("main [data-player]").first()
+          // 手順図はフローの section か、API のカード(たどる部品)の中にある
+          const flow = player.locator("xpath=ancestor::*[self::section or @data-ref][1]")
+          await player.scrollIntoViewIfNeeded()
+          await player.locator('button[aria-label="再生"]').click()
+          // 場面の長さは説明の長さで変わる(最長 8 秒)ので、時計を進めながら 2 場面目に進むまで見る
+          let at = ""
+          for (let t = 0; t < 45 && !at.startsWith("2"); t++) {
+            await ctx.clock.runFor(200)
+            at = await player.locator("[data-pos]").innerText()
+          }
+          if (!at.startsWith("2")) throw new Error(`再生して 9 秒たっても 2 場面目に進まない(${at})`)
+          if (!(await flow.locator('[aria-current="step"]').count())) throw new Error("再生中の手順が光らない")
+          // バーは時間とともに伸びる(場面の区切りを待たずに動いて見える)
+          const bar = player.locator("[data-pos]").locator("xpath=preceding-sibling::div[1]/div[1]")
+          const w1 = await bar.evaluate((e) => e.getBoundingClientRect().width)
+          await ctx.clock.runFor(400)
+          const w2 = await bar.evaluate((e) => e.getBoundingClientRect().width)
+          if (!(w2 > w1)) throw new Error(`再生中にバーが伸びない(${w1} → ${w2})`)
+          // いまの場面の説明が、線のそばの吹き出し(線のない手順なら図の下)に出る
+          const said = await flow.locator("[data-bubble], [data-caption]").first().innerText({ timeout: 2000 })
+          if (!said.includes(":")) throw new Error("再生中に、場面の説明が出ない")
+          await page.keyboard.press(" ")
+          await ctx.clock.runFor(2000)
+          if ((await player.locator("[data-pos]").innerText()) !== at) throw new Error("スペースで止まらない")
+        })
+      // 要素の ID のリンク(#I-1 など)で、文書の中のその要素まで送る(詳しい中身は最初から文書に出ている)
+      const lastRef = await app.locator("main article [data-ref]").last().getAttribute("data-ref").catch(() => null)
+      if (lastRef)
+        await step(`spec ${s} hash`, async () => {
+          await app.locator("main").evaluate((m) => m.scrollTo(0, 0))
+          await app.locator("#root").evaluate((_, h) => (location.hash = h), lastRef)
+          const target = app.locator(`main article [data-ref="${lastRef}"]`).first()
+          const seen = await until(() =>
+            target.evaluate((e) => {
+              const r = e.getBoundingClientRect()
+              return r.bottom > 0 && r.top < innerHeight
+            }),
+          )
+          if (!seen) throw new Error(`#${lastRef} で、文書のその要素まで送られない`)
+          await app.locator("#root").evaluate(() => history.replaceState(null, "", location.pathname + location.search))
+        })
+      // 押して開く所を作らない: インスペクタや開閉の部品が残っていない
+      await step(`spec ${s} no inspector`, async () => {
+        const left = await app.locator('aside[aria-label="インスペクタ"], main [aria-expanded]').count()
+        if (left) throw new Error(`押して開く所が ${left} 個ある`)
+      })
+      // 文字は 1rem 以上。1rem 未満は text-fine(ピル・札・図の線の上の札・目盛り・ID など、styles.css に理由とともに書いた例外)だけに許す
+      await step(`spec ${s} font size`, async () => {
+        const small = await app.locator("#root").evaluate((root) => {
+          const rem = parseFloat(getComputedStyle(document.documentElement).fontSize)
+          const out = []
+          for (const el of root.querySelectorAll("*")) {
+            if (![...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())) continue
+            if (!el.getClientRects().length || el.closest(".text-fine")) continue
+            if (parseFloat(getComputedStyle(el).fontSize) < rem - 0.01) out.push(`${el.tagName.toLowerCase()}「${el.textContent.trim().slice(0, 16)}」${getComputedStyle(el).fontSize}`)
+          }
+          return out
+        })
+        if (small.length) throw new Error(`1rem 未満の文字が ${small.length} 個(例外の text-fine でない): ${small.slice(0, 5).join(" / ")}`)
+      })
+      // ⌘K: 出す要素はどれも、文書の中に移り先の部品がある(押しても何も起きない候補を出さない)
+      await step(`spec ${s} palette`, async () => {
+        await page.keyboard.press(process.platform === "darwin" ? "Meta+k" : "Control+k")
+        const dialog = app.getByRole("dialog")
+        await dialog.waitFor({ timeout: 2000 })
+        const dead = await app.locator("#root").evaluate(() => {
+          const placed = new Set([...document.querySelectorAll("main [data-ref]")].map((e) => e.getAttribute("data-ref")))
+          return [...document.querySelectorAll('[cmdk-item][data-value^="ref:"]')].map((e) => e.getAttribute("data-value").slice(4)).filter((id) => !placed.has(id))
+        })
+        await page.keyboard.press("Escape")
+        if (dead.length) throw new Error(`文書に部品のない要素が候補にある: ${dead.slice(0, 3).join(", ")}`)
+      })
+      // 列をそろえた一覧・表(data-cols): 同じ列の中身は、どの行でも同じ位置から始まる(行ごとに列を決めるとずれる)
+      await step(`spec ${s} ${v} columns`, async () => {
+        const bad = await app.locator("main").evaluate((m) => {
+          const out = []
+          for (const box of m.querySelectorAll("[data-cols]")) {
+            const rows = [...box.querySelectorAll("[data-row], tr")].map((r) => [...r.children].filter((c) => c.getClientRects().length).map((c) => Math.round(c.getBoundingClientRect().left)))
+            // 左右に並べた表は別の列の組なので、行の始まりごとに比べる
+            const groups = Map.groupBy(rows.filter((r) => r.length), (r) => r[0])
+            for (const g of groups.values()) for (const r of g) r.forEach((x, i) => g[0][i] !== undefined && Math.abs(x - g[0][i]) > 1 && out.push(`${box.getAttribute("aria-label") ?? box.tagName} の ${i + 1} 列目が ${x} と ${g[0][i]}`))
+          }
+          return out
+        })
+        if (bad.length) throw new Error(`列がそろっていない: ${bad.slice(0, 3).join(" / ")}`)
+      })
+      // 文や識別子は … で省略しない(読めなくなる)。幅が決まっていて全文をホバーで出す所だけ data-clip で許す
+      await step(`spec ${s} ${v} no ellipsis`, async () => {
+        const cut = await app.locator("#root").evaluate((root) =>
+          [...root.querySelectorAll("*")]
+            .filter((el) => !el.closest("[data-clip]") && getComputedStyle(el).textOverflow === "ellipsis" && el.scrollWidth > el.clientWidth + 1)
+            .map((el) => el.textContent.trim().slice(0, 40)),
+        )
+        if (cut.length) throw new Error(`… で省略している: ${cut.slice(0, 3).join(" / ")}`)
+      })
+      // 構成図: 線のラベルが部品の下に隠れたり、ラベルどうしが重なったりしない(再生の説明の吹き出しは、図の上に重ねて出すものなので除く)
+      if (await app.locator("main .react-flow").count())
+        await step(`spec ${s} ${v} labels`, async () => {
+          await app.locator("main .react-flow__node-comp").first().waitFor({ timeout: 5000 })
+          await page.waitForTimeout(300)
+          const bad = await app.locator("main").evaluate((m) => {
+            const ov = (a, b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1
+            const labels = [...m.querySelectorAll(".react-flow__edgelabel-renderer > div:not([data-bubble])")].map((e) => ({ t: e.textContent, r: e.getBoundingClientRect() }))
+            const nodes = [...m.querySelectorAll(".react-flow__node-comp")].map((e) => e.getBoundingClientRect())
+            const out = []
+            labels.forEach((l, i) => {
+              if (nodes.some((n) => ov(n, l.r))) out.push(`「${l.t}」が部品に重なる`)
+              labels.slice(i + 1).forEach((o) => ov(o.r, l.r) && out.push(`「${l.t}」と「${o.t}」が重なる`))
+            })
+            return out
+          })
+          if (bad.length) throw new Error(bad.join(", "))
+        })
+      // 右クリックで、要素の名前と会話の書き出しをコピーするメニューが出る(図の部品も)
+      await step(`spec ${s} ${v} context menu`, async () => {
+        const first = app.locator("main [data-ref]").first()
+        if (!(await first.count())) return
+        await first.click({ button: "right", timeout: 2000 })
+        await app.getByRole("menuitem", { name: "会話の書き出しをコピー" }).waitFor({ timeout: 2000 })
+        await page.keyboard.press("Escape")
+        // 要素でない所(見出し)では止めず、ブラウザのメニューのままにする
+        const blocked = await app.locator("main h1").first().evaluate((h) => {
+          const e = new MouseEvent("contextmenu", { bubbles: true, cancelable: true })
+          h.dispatchEvent(e)
+          return e.defaultPrevented
+        })
+        if (blocked) throw new Error("要素でない所の右クリックでブラウザのメニューを止めている")
+      })
+      // 埋め込んだ文法でコードに色が付く(キーワードは primary の色)
+      if (await app.locator('main [data-block="diff"]').count())
+        await step(`spec ${s} ${v} highlight`, async () => {
+          const colored = await app.locator("#root").evaluate((r) => r.querySelectorAll('span[style*="--color-primary"]').length)
+          if (!colored) throw new Error("コードに色が付いていない")
+        })
     }
-    await ctx.close()
   }
+  // 別のスペックへ切り替えて戻る
+  if (specs > 1) {
+    await step("switch and back", async () => {
+      await openSpec(1)
+      await openSpec(0)
+    })
+  }
+  await ctx.close()
 }
 // serve: 編集中の保存(線や部品の追加・削除、壊れた JSON、id の変更)で、画面が落ちず、直せば戻るか
-{
+const checkServe = async () => {
   const live = join(dir, "live")
   execFileSync("mkdir", ["-p", live])
   const src = JSON.parse(readFileSync(join(root, "examples/cloudflare-upload.json"), "utf8"))
@@ -432,10 +447,17 @@ for (const [name, sandbox] of Object.entries(frames)) {
   const page = await ctx.newPage()
   const errors = []
   page.on("pageerror", (e) => errors.push(e.message))
-  const check = async (label, expect) => {
-    // 保存を受けて描き直し終わったことを外から知る手がかりがない(同じ文言のまま描き直すこともある)ので、
-    // ファイル監視のまとめ待ち・通知・描画が十分に終わる時間だけ待つ
-    await new Promise((r) => setTimeout(r, 1500))
+  /** save でファイルを保存し(なければ今の画面のまま)、読み直して描き終えた画面を確かめる */
+  const check = async (label, expect, save) => {
+    if (save) {
+      // 保存の通知を受けたビューアは、開いている文書を API から読み直す。その応答を、描き直しの始まりの合図にする
+      const reloaded = page.waitForResponse((r) => r.url().includes("/api/specs/"), { timeout: 5000 }).catch(() => null)
+      save()
+      if (!(await reloaded)) failures.push(`[serve] ${label}: 保存しても読み直さない`)
+    }
+    // 応答のあと描き終えるまで(出るはずの文言があればそれが出るまで、なければ2フレーム)
+    if (expect) await until(async () => (await page.locator("#root").innerText()).includes(expect))
+    else await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
     const text = await page.locator("#root").innerText().catch(() => "")
     const alert = (await page.locator('[role="alert"]').allInnerTexts().catch(() => [])).join(" ").slice(0, 200)
     const bad = !text.trim() || !!alert
@@ -447,26 +469,20 @@ for (const [name, sandbox] of Object.entries(frames)) {
   const s1 = structuredClone(src)
   s1.components.push({ id: "extra", name: "Extra", kind: "worker" })
   s1.connections.push({ from: "api", to: "extra", label: "new" })
-  put("a.json", s1)
-  await check("線と部品を足す", "Extra")
+  await check("線と部品を足す", "Extra", () => put("a.json", s1))
   const s2 = structuredClone(s1)
   s2.components = s2.components.filter((c) => c.id !== "extra")
   s2.zones = []
-  put("a.json", s2)
-  await check("部品とゾーンを消す(参照エラーが残る)")
-  put("a.json", "{ broken")
-  await check("壊れた JSON", "読めません")
-  put("a.json", src)
-  await check("直す", src.feature.title)
+  await check("部品とゾーンを消す(参照エラーが残る)", undefined, () => put("a.json", s2))
+  await check("壊れた JSON", "読めません", () => put("a.json", "{ broken"))
+  await check("直す", src.feature.title, () => put("a.json", src))
   // 文書(.md)を保存しても読み直す
-  put("a.md", "## 文書の保存\n\n```devview list api\n```\n")
-  await check("文書を足す", "文書の保存")
-  rmSync(join(live, "a.md"))
-  await check("文書を消す", src.feature.title)
-  put("a.json", { ...src, feature: { ...src.feature, id: "renamed" } })
-  await check("feature.id を変える", src.feature.title)
+  await check("文書を足す", "文書の保存", () => put("a.md", "## 文書の保存\n\n```devview list api\n```\n"))
+  await check("文書を消す", src.feature.title, () => rmSync(join(live, "a.md")))
+  await check("feature.id を変える", src.feature.title, () => put("a.json", { ...src, feature: { ...src.feature, id: "renamed" } }))
   // データのない、文書だけのスペック: 題は最初の # 見出しから。チェックリスト・囲み・表・時系列・状態遷移・ファイルツリー・数値・比較・グラフ・トレースが描かれる
-  put(
+  const ops = () =>
+    put(
     "ops.md",
     [
       "# リリースの手順\n\n> [!WARNING]\n> 金曜は出さない。\n\n- [ ] main を確かめる\n\n| 状態 | すること |\n|---|---|\n| 失敗 | 切り戻す |\n| 監視 | ✓ |\n",
@@ -479,7 +495,7 @@ for (const [name, sandbox] of Object.entries(frames)) {
       "```trace\nPOST /photos | 0 | 420\n  DB | 15 | 380 | slow\n```\n",
     ].join("\n"),
   )
-  await check("文書だけのスペックを足す")
+  await check("文書だけのスペックを足す", undefined, ops)
   await page
     .locator('[aria-label="文書を切り替える"]')
     .click({ timeout: 3000 })
@@ -507,6 +523,13 @@ for (const [name, sandbox] of Object.entries(frames)) {
   await ctx.close()
   proc.kill()
 }
+
+// 組ごとに別のコンテキストで、同時に確かめる(1つのブラウザの中で並べる)
+await Promise.all([
+  ...[[1280, 1], [1920, 1], [2560, 1], [3840, 1], [1920, 1.5], [1920, 2]].map((w) => timed(`幅 ${w.join(" ")}`, () => checkWidth(w))),
+  ...Object.entries(frames).flatMap(([name, sandbox]) => ["light", "dark"].map((scheme) => timed(`${name} ${scheme}`, () => checkFrame(name, sandbox, scheme)))),
+  timed("serve", checkServe),
+])
 
 await browser.close()
 server.close()
