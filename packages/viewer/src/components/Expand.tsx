@@ -6,7 +6,7 @@ import { OverlayCtx } from "@/lib/overlay"
 import { cn } from "@/lib/utils"
 
 /**
- * 部品を画面いっぱいのオーバーレイで大きく見るボタン。どの部品にもあるので、マウスを載せたときとキーボードで選んだときだけ出す。
+ * 部品を画面いっぱいのオーバーレイで大きく見るボタン。いつも出しておく(マウスを載せないと見つからないボタンにしない)。
  * 部品の右上の縁に半分はみ出して載せる(中身の文字や図に重ねない。部品の上の余白に入る)。
  * 押すと children をもう一度オーバーレイの中に描く。文書の中の部品はそのまま残るので、図の倍率や位置は閉じても変わらない。
  * 置く側の要素は relative にし、このボタンを最後の子に置く
@@ -23,7 +23,7 @@ export function Expand({ label, className, children }: { label: string; classNam
             aria-label={`${label}を大きく見る`}
             title="大きく見る"
             data-expand
-            className="absolute -top-3 right-3 z-10 bg-raised text-muted-foreground opacity-0 shadow-xs transition-opacity group-hover/part:opacity-100 hover:text-foreground focus-visible:opacity-100 motion-reduce:transition-none [&_svg]:size-3.5"
+            className="absolute -top-3 right-3 z-10 bg-raised text-muted-foreground shadow-xs hover:text-foreground [&_svg]:size-3.5"
           />
         }
       >
