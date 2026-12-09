@@ -14,8 +14,11 @@ export type Fit = { index: number; scale: number; frameH: number; whole: boolean
 
 /** 文字が読める最小の倍率。これより小さくなるなら、全体を入れるのをやめる */
 export const READABLE = 0.7
-/** 全体が1画面に入らない図で、枠を伸ばしてよい高さ(画面の高さに対する倍数)。これより高い図は、伸ばしても全体を見渡せないので中を動かして見る */
-const TALL = 2
+/**
+ * 全体が1画面に入らない図で、枠を伸ばしてよい高さ(画面の高さに対する倍数)。列の幅に読める大きさで入るなら、ページを送って全体を読めるよう縦には大きく伸ばす。
+ * これより高い図は、伸ばしても全体をたどれないので中を動かして見る
+ */
+const TALL = 4
 /** オーバーレイでの最大の倍率。小さな図が巨大にならないよう止める */
 export const OVERLAY_MAX = 2
 
@@ -60,6 +63,8 @@ export const aimOptions = (aim: Aim, nodeW: number, gap: number): Record<string,
         "elk.layered.layering.coffmanGraham.layerBound": String(Math.max(1, Math.floor((aim.width - 48) / (nodeW + gap)))),
         // 離れた塊も横に並べず縦に積む(横に並べると、段の数を絞っても枠の幅をはみ出す)
         "elk.aspectRatio": "0.2",
+        // 段ごとの箱を左に寄せて置く(線をまっすぐにするために箱を左右にずらすと、段が少なくても横に広がる)
+        "elk.layered.nodePlacement.strategy": "SIMPLE",
       }
     : {}),
 })

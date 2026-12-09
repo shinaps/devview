@@ -652,7 +652,27 @@ const checkLayout = async () => {
   const doc = await shape(er)
   if (!doc.inside) failures.push("[layout] 列の中の ER 図の全体が、最初の見え方で枠に入っていない")
   if (!doc.tall) failures.push("[layout] 狭い列の ER 図が縦に並んでいない")
-  await er.hover()
+  // 15 テーブルの ER 図も、列の幅に読める大きさ(8割以上)で全体が入る(枠は縦に伸びる)
+  const many = page.locator('main [data-block="er"]').nth(1)
+  await many.scrollIntoViewIfNeeded()
+  await until(async () => (await many.locator("[data-copy]").count()) === 15, 5000)
+  const m = await many.evaluate((e) => {
+    const f = e.querySelector('[role="group"]').getBoundingClientRect()
+    const v = e.querySelector("[data-zoom-view]")
+    const r = v.getBoundingClientRect()
+    return { inside: r.left >= f.left - 1 && r.right <= f.right + 1 && r.top >= f.top - 1 && r.bottom <= f.bottom + 1, s: r.width / v.offsetWidth }
+  })
+  if (!m.inside || m.s < 0.8) failures.push(`[layout] 15 テーブルの ER 図の全体が、列に読める大きさで入っていない(倍率 ${m.s.toFixed(2)})`)
+  // 列の説明は、列に指を置いたときに吹き出しで出る
+  const col = page.locator('main [data-block="er"] [data-col][aria-description]').first()
+  if (await col.count()) {
+    await col.scrollIntoViewIfNeeded()
+    await col.hover({ force: true })
+    const want = await col.getAttribute("aria-description")
+    const ok = await until(async () => (await page.locator("main [data-block=er] [data-tip]").first().textContent()) === want, 2000)
+    if (!ok) failures.push("[layout] ER 図の列に指を置いても、説明の吹き出しが出ない")
+  } else failures.push("[layout] 説明のある ER 図の列が見つからない")
+  await er.scrollIntoViewIfNeeded()
   await er.locator(":scope > [data-expand]").click()
   const ov = page.locator("[data-overlay]")
   await until(async () => (await ov.locator("[data-copy]").count()) === 6, 5000).catch(() => {})

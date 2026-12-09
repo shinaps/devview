@@ -2,8 +2,8 @@ import { columnKeys, columnRef, type ChangeKind, type Column, type Table } from 
 import ELK, { type ElkExtendedEdge, type ElkNode } from "elkjs/lib/elk.bundled.js"
 import { Database } from "lucide-react"
 import { Fragment, useState } from "react"
-import { Change, DIFF_BG, DIFF_NUM } from "../components/parts"
-import { useFitLayout, ZoomPane } from "../components/ZoomPane"
+import { Bubble, Change, DIFF_BG, DIFF_NUM } from "../components/parts"
+import { useFitLayout, useZoomScale, ZoomPane } from "../components/ZoomPane"
 import { aimOptions, type Aim } from "../lib/fit"
 import { FONT, rem, textWidth } from "../lib/measure"
 import { roundedPath } from "../lib/path"
@@ -223,6 +223,22 @@ function RelLine({ r, pts, state, parent, tone }: { r: Rel; pts: Pt[]; state: "o
   )
 }
 
+/**
+ * 列の説明(desc)。列に指を置いたときに、その行のそばに吹き出しで出す(構成図の部品の説明と同じ形)。
+ * 図の上の端の行では下に、左右の端の箱では内側に寄せて出し、枠で切れないようにする
+ */
+function ColumnTip({ laid, b, row }: { laid: Laid; b: Box; row: number }) {
+  const zoom = useZoomScale()
+  const top = b.y + HEAD + row * ROW
+  const below = top < rem(5)
+  const align = b.x < rem(8) ? "start" : b.x + b.w > laid.width - rem(8) ? "end" : "center"
+  return (
+    <Bubble at={{ x: b.x + b.w / 2, y: below ? top + ROW : top }} below={below} align={align} zoom={zoom} tone="plain">
+      {b.t.columns[row]?.desc}
+    </Bubble>
+  )
+}
+
 /** 新規・変更・削除の線の色(外部キーの列の印に合わせる) */
 const LINE_TONE = { new: "text-new", modified: "text-mod", removed: "text-err" } as const
 
@@ -231,7 +247,7 @@ const HALO = { stroke: "var(--color-panel)", strokeWidth: 4, paintOrder: "stroke
 
 const ROW_TINT = { new: "bg-new/8 shadow-[inset_3px_0_var(--color-new)]", modified: "bg-mod/8 shadow-[inset_3px_0_var(--color-mod)]", removed: "bg-err/8 shadow-[inset_3px_0_var(--color-err)]" } as const
 
-function TableBox({ b, dim, onHover }: { b: Box; dim: boolean; onHover: (on: boolean) => void }) {
+function TableBox({ b, dim, onHover, onTip }: { b: Box; dim: boolean; onHover: (on: boolean) => void; onTip: (row: number | null) => void }) {
   const { t } = b
   const tc = t.change
   return (
@@ -240,7 +256,8 @@ function TableBox({ b, dim, onHover }: { b: Box; dim: boolean; onHover: (on: boo
       onPointerEnter={() => onHover(true)}
       onPointerLeave={() => onHover(false)}
       className={cn(
-        "absolute overflow-hidden rounded-xl border bg-raised shadow-xs transition-opacity",
+        // 並べ直したとき(枠の幅が変わったとき)は、箱が新しい位置へ動く
+        "absolute overflow-hidden rounded-xl border bg-raised shadow-xs transition-[left,top,opacity] duration-300 motion-reduce:transition-none",
         tc === "new" ? "border-new/60" : tc === "removed" ? "border-dashed border-err/50" : tc === "modified" ? "border-mod/60" : "border-line-2",
         dim && "opacity-45",
       )}
@@ -251,11 +268,11 @@ function TableBox({ b, dim, onHover }: { b: Box; dim: boolean; onHover: (on: boo
         <span className={cn("min-w-0 text-base font-semibold", tc === "removed" && "line-through decoration-err/70")}>{t.name}</span>
         {tc && <Change change={tc} className="ml-auto" />}
       </div>
-      {b.split && <SplitRows t={t} s={b.split} />}
-      {!b.split && t.columns.map((c) => {
+      {b.split && <SplitRows t={t} s={b.split} onTip={onTip} />}
+      {!b.split && t.columns.map((c, i) => {
         const cc = c.change
         return (
-          <div key={c.name} data-col={c.name} title={c.desc || undefined} className={cn("flex items-center font-mono", cc && ROW_TINT[cc])} style={{ height: ROW, gap: GAP, paddingInline: PAD }}>
+          <div key={c.name} data-col={c.name} aria-description={c.desc || undefined} onPointerEnter={() => c.desc && onTip(i)} onPointerLeave={() => onTip(null)} className={cn("flex items-center font-mono", cc && ROW_TINT[cc])} style={{ height: ROW, gap: GAP, paddingInline: PAD }}>
             {b.keyW > 0 && (
               <span className="flex-none text-fine font-semibold text-primary" style={{ width: b.keyW }}>
                 {keysOf(c).join(" ")}
@@ -283,7 +300,7 @@ const WORD = { "-": "rounded-sm bg-err/25 px-0.5", "+": "rounded-sm bg-new/25 px
  * 左右に分けた箱の列の行。左が変更前、右が変更後で、ファイルの差分の左右表示と同じ色と印で描く。
  * 変更の列では、反対側の同じ属性にない語だけを強調する(索引を足しただけなら IDX だけ、型を変えたなら型だけ)
  */
-function SplitRows({ t, s }: { t: Table; s: Split }) {
+function SplitRows({ t, s, onTip }: { t: Table; s: Split; onTip: (row: number | null) => void }) {
   const half = (row: string, side: "before" | "after", d: Def | undefined, other: Def | undefined, kind: Kind) => {
     if (!d) return <div data-empty={`${side}:${row}`} className={cn("h-full bg-soft", side === "after" && "border-l border-line")} style={{ width: s.half }} />
     const words = (a: "keys" | "name" | "type") => {
@@ -317,10 +334,10 @@ function SplitRows({ t, s }: { t: Table; s: Split }) {
       </div>
     )
   }
-  return t.columns.map((c) => {
+  return t.columns.map((c, i) => {
     const x = sides(c)
     return (
-      <div key={c.name} data-col={c.name} title={c.desc || undefined} className="flex font-mono" style={{ height: ROW }}>
+      <div key={c.name} data-col={c.name} aria-description={c.desc || undefined} onPointerEnter={() => c.desc && onTip(i)} onPointerLeave={() => onTip(null)} className="flex font-mono" style={{ height: ROW }}>
         {half(c.name, "before", x.left, x.right, x.kind.left)}
         {half(c.name, "after", x.right, x.left, x.kind.right)}
       </div>
@@ -330,6 +347,8 @@ function SplitRows({ t, s }: { t: Table; s: Split }) {
 
 /** テーブルの箱と線を、配置で決めた位置に描く */
 function ErCanvas({ laid, rels, hover, setHover }: { laid: Laid; rels: Rel[]; hover: string | null; setHover: (h: string | null) => void }) {
+  // 説明を出している列(箱と行)
+  const [tip, setTip] = useState<{ b: Box; row: number } | null>(null)
   const touches = (r: Rel) => hover !== null && (r.from === hover || r.to === hover)
   // 同じ列(同じ点)から出る線の束ごとに、親の端の印と札を1つにまとめる。いなくてもよい線と必ずいる線が混ざるときは札に両方を書く
   const parents = new Map<Rel, { optional: boolean; label: string }>()
@@ -349,7 +368,8 @@ function ErCanvas({ laid, rels, hover, setHover }: { laid: Laid; rels: Rel[]; ho
   const near = new Set(hover ? rels.filter(touches).flatMap((r) => [r.from, r.to]).concat(hover) : [])
   return (
     <div className="relative" style={{ width: laid.width, height: laid.height }}>
-      <svg aria-hidden="true" width={laid.width} height={laid.height} className="absolute inset-0 overflow-visible">
+      {/* 並べ直したときは、線は動かさずに新しい配置で描き直して浮かび上がらせる(曲がり方が変わる線は形を補間できないため) */}
+      <svg key={`${laid.width}x${laid.height}`} aria-hidden="true" width={laid.width} height={laid.height} className="absolute inset-0 animate-page-in overflow-visible motion-reduce:animate-none">
         {[...rels]
           .sort((a, b) => Number(touches(a)) - Number(touches(b)))
           .map((r) => {
@@ -358,8 +378,9 @@ function ErCanvas({ laid, rels, hover, setHover }: { laid: Laid; rels: Rel[]; ho
           })}
       </svg>
       {[...laid.boxes.values()].map((b) => (
-        <TableBox key={b.t.name} b={b} dim={hover !== null && !near.has(b.t.name)} onHover={(on) => setHover(on ? b.t.name : null)} />
+        <TableBox key={b.t.name} b={b} dim={hover !== null && !near.has(b.t.name)} onHover={(on) => setHover(on ? b.t.name : null)} onTip={(row) => setTip(row === null ? null : { b, row })} />
       ))}
+      {tip && <ColumnTip laid={laid} {...tip} />}
     </div>
   )
 }
