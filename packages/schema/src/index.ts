@@ -665,7 +665,7 @@ export function specCodes(spec: Spec) {
  * - ```timeline``` + 「時刻 出来事」か「時刻 | 段階 | 出来事」の行 : 時系列(段階は検知・対処などの任意の札)
  * - ```states``` + 「状態 -> 状態: きっかけ」の行 : 状態遷移図
  * - ```tree``` + 字下げしたパスの行(後ろに + / ~ / - と説明) : ファイルツリー
- * - ```chart``` + 見出し「時刻 | 系列」と「時刻 | 値」の行(「= 値 | ラベル | 系列」でしきい値、「@ 時刻 | 出来事」で出来事) : 時系列グラフ
+ * - ```chart``` + 見出し「時刻 | 系列」と「時刻 | 値」の行(「= 値 | ラベル | 系列」でしきい値、「@ 時刻 | 出来事」で出来事、「@ 開始..終了 | 文」で時間の範囲の網、値を「9.0 [8.6..9.4]」で信頼区間の帯) : 時系列グラフ
  * - ```trace``` + 「区間 | 始まり | 長さ | slow」の行(字下げで入れ子。数は ms、s・min を付けてもよい) : トレースのウォーターフォール
  * - ```stats``` + 「値 | 説明 | 補足 | good/bad/warn」の行 : 数値の強調
  * - ```compare 変更前 | 変更後``` + 左右の中身を --- の行で区切る : 左右の比較
@@ -692,11 +692,23 @@ export type StateEdge = { from: string; to: string; label: string }
 export type TimelineItem = { at: string; phase?: string; text: string }
 export type TreeItem = { depth: number; name: string; dir: boolean; change?: ChangeKind; note: string }
 /** 時系列グラフ。series は見出しの2列目から。値のない所は null(線を切る) */
+/**
+ * 日付(時刻つきも)。年は省ける(「12/3」「12月3日」)。区切りは - / . 年月日。
+ * Date.parse に任せず自分で読む(「1月5日」が読めず等間隔に描かれる。「2026-01-05」は UTC、「2026/01/05」は現地時刻と読まれ、混ぜると間隔がずれる)
+ */
+const DATE = /^(?:(\d{4})\s*[-/.年]\s*)?(\d{1,2})\s*[-/.月]\s*(\d{1,2})\s*日?(?:(?:\s+|T)(\d{1,2}):(\d{2})(?::(\d{2}))?)?$/
+/** 年を省いた日付の年(うるう年にして 2/29 も読めるように)。年をまたぐ行は時間の順にならないので、横軸は行の等間隔になる */
+const NO_YEAR = 2000
 /** 時刻の文字を比べられる数にする(時:分(:秒)・数・日付)。読めなければ NaN */
 const timeValue = (t: string) => {
-  const m = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(t.trim())
+  const s = t.trim()
+  const m = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(s)
   if (m) return Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3] ?? 0)
-  return /^-?\d+(\.\d+)?$/.test(t.trim()) ? Number(t) : Date.parse(t)
+  if (/^-?\d+(\.\d+)?$/.test(s)) return Number(s)
+  const d = DATE.exec(s)
+  // 年のない「1.5」は数として上で読むので、ここで . を日付の区切りに読むのは年のあるときだけ
+  if (d && (d[1] || !/^\d+\.\d+$/.test(s))) return Date.UTC(d[1] ? Number(d[1]) : NO_YEAR, Number(d[2]) - 1, Number(d[3]), Number(d[4] ?? 0), Number(d[5] ?? 0), Number(d[6] ?? 0))
+  return Date.parse(s)
 }
 /**
  * 出来事の時刻が、グラフの行のどこに当たるか(行の番号。行と行の間なら小数)。行の時刻と同じでなくても、
@@ -722,7 +734,11 @@ export function chartTimes(chart: Chart): number[] | null {
 
 /** しきい値。series はどの系列のものか(書いたときだけ。系列名か、単位の括弧書きを除いた名前) */
 export type ChartLimit = { value: number; label: string; series?: string }
-export type Chart = { x: string; series: string[]; rows: { at: string; values: (number | null)[] }[]; limits: ChartLimit[]; events: { at: string; label: string }[] }
+/** 時間の範囲(「最初の数日は除く」「障害の時間帯」など)。from・to は書いた時刻のまま(出来事と同じく行の間にも置ける) */
+export type ChartRange = { from: string; to: string; label: string }
+/** グラフの行。bands は系列ごとの信頼区間 [下限, 上限](値の欄に「9.0 [8.6..9.4]」と書いたときだけ。書かない系列は null) */
+export type ChartRow = { at: string; values: (number | null)[]; bands?: ([number, number] | null)[] }
+export type Chart = { x: string; series: string[]; rows: ChartRow[]; limits: ChartLimit[]; events: { at: string; label: string }[]; ranges: ChartRange[] }
 /** 系列名の末尾の括弧書き(単位)。全角・半角どちらの括弧も読む */
 export const SERIES_UNIT = /\s*[(（]([^()（）]+)[)）]\s*$/
 /**
@@ -779,10 +795,11 @@ const num = (t: string) => {
 
 /**
  * 時系列グラフの中身。1行目が見出し(「時刻 | 系列1 | 系列2」)、続く行が「時刻 | 値 | 値」。
- * 「= 値 | ラベル | 系列」はしきい値の横線(系列は省ける)、「@ 時刻 | 出来事」は出来事の縦線。読めない行の番号は bad に返す
+ * 「= 値 | ラベル | 系列」はしきい値の横線(系列は省ける)、「@ 時刻 | 出来事」は出来事の縦線、
+ * 「@ 開始..終了 | 文」は時間の範囲の網(出来事と同じ @ にしたのは、どちらも時刻に付ける注記で、書き手が範囲か点かを .. の有無だけで選べるように)。読めない行の番号は bad に返す
  */
 function parseChart(body: string[]): { chart: Chart; bad: number[] } {
-  const chart: Chart = { x: "", series: [], rows: [], limits: [], events: [] }
+  const chart: Chart = { x: "", series: [], rows: [], limits: [], events: [], ranges: [] }
   const bad: number[] = []
   let head = false
   body.forEach((raw, k) => {
@@ -793,15 +810,26 @@ function parseChart(body: string[]): { chart: Chart; bad: number[] } {
       const v = num(cells[0])
       if (v === null) bad.push(k)
       else chart.limits.push({ value: v, label: cells[1] ?? "", ...(cells[2] ? { series: cells[2] } : {}) })
-    } else if (l.startsWith("@")) chart.events.push({ at: cells[0], label: cells[1] ?? "" })
+    } else if (l.startsWith("@")) {
+      const span = /^(.+?)\s*\.\.\s*(.+)$/.exec(cells[0])
+      if (span) chart.ranges.push({ from: span[1], to: span[2], label: cells[1] ?? "" })
+      else chart.events.push({ at: cells[0], label: cells[1] ?? "" })
+    }
     else if (!head) {
       head = true
       chart.x = cells[0]
       chart.series = cells.slice(1)
     } else {
-      const values = chart.series.map((_, i) => num(cells[i + 1] ?? ""))
-      if (values.every((v) => v === null)) bad.push(k)
-      chart.rows.push({ at: cells[0], values })
+      // 値の後ろの「[下限..上限]」は信頼区間(A/B の結果など、点だけでは差が誤差の内か読めないため)
+      const parts = chart.series.map((_, i) => /^(.*?)\s*\[\s*(.+?)\s*\.\.\s*(.+?)\s*\]$/.exec(cells[i + 1] ?? ""))
+      const values = chart.series.map((_, i) => num(parts[i]?.[1] ?? cells[i + 1] ?? ""))
+      const bands = parts.map((m): [number, number] | null => {
+        const lo = m && num(m[2])
+        const hi = m && num(m[3])
+        return lo === null || hi === null || lo === undefined || hi === undefined ? null : [lo, hi]
+      })
+      if (values.every((v) => v === null) || parts.some((m, i) => m && !bands[i])) bad.push(k)
+      chart.rows.push({ at: cells[0], values, ...(bands.some(Boolean) ? { bands } : {}) })
     }
   })
   return { chart, bad }
@@ -1370,6 +1398,17 @@ export function validate(raw: unknown): Validation {
         need(b.chart.series.length > 0 && b.chart.rows.length > 1, at, "```chart の1行目に「時刻 | 系列」の見出し、続けて「時刻 | 値」の行を2行以上書いてください")
         b.bad.forEach((k) => warnings.push({ path: `文書 ${b.line + k + 1} 行目`, message: "グラフの行の値が数として読めません" }))
         b.chart.events.forEach((e) => chartPos(b.chart, e.at) >= 0 || warnings.push({ path: at, message: `出来事の時刻 "${e.at}" が、グラフの行の時刻の範囲にありません(読めないか、最初の行より前・最後の行より後)` }))
+        b.chart.rows.forEach((r) =>
+          r.bands?.forEach((band, i) => {
+            const v = r.values[i]
+            if (band && (band[0] > band[1] || (v !== null && (v < band[0] || v > band[1])))) warnings.push({ path: at, message: `"${r.at}" の「${b.chart.series[i]}」の信頼区間 [${band[0]}..${band[1]}] は、下限・値・上限の順に並べてください` })
+          }),
+        )
+        b.chart.ranges.forEach((r) => {
+          const bad = [r.from, r.to].filter((t) => chartPos(b.chart, t) < 0)
+          if (bad.length) warnings.push({ path: at, message: `範囲の時刻 ${bad.map((t) => `"${t}"`).join("・")} が、グラフの行の時刻の範囲にありません(読めないか、最初の行より前・最後の行より後)` })
+          else if (chartPos(b.chart, r.from) >= chartPos(b.chart, r.to)) warnings.push({ path: at, message: `範囲 "${r.from}..${r.to}" は、開始を終了より前に書いてください` })
+        })
         b.chart.limits.forEach((l) => !l.series || limitSeries(b.chart, l.series) >= 0 || warnings.push({ path: at, message: `しきい値の系列 "${l.series}" が見出しにありません(書けるのは ${b.chart.series.join(" / ")})` }))
       }
       if (b.type === "trace") {

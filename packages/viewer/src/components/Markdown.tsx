@@ -145,8 +145,8 @@ function blocks(lines: string[], o: InlineOpts = {}): ReactNode[] {
         return <hr key={i} className="my-8 border-line" />
       case "table": {
         return (
-          // 右上のボタンで、画面いっぱいのオーバーレイで大きく見る(横に長い表も全部見える)
-          <div key={i} data-table className="group/part relative my-4 rounded-lg border border-line">
+          // 右上のボタンで、画面いっぱいのオーバーレイで大きく見る(横に長い表も全部見える)。上の余白は、枠のすぐ上に出るボタン(1.5rem と 1px)が前の部品の枠にかからない高さにする
+          <div key={i} data-table className="group/part relative mt-7 mb-4 rounded-lg border border-line">
             <MdTable rows={p.rows} o={o} />
             <Expand label="表">
               <div className="rounded-lg border border-line">
