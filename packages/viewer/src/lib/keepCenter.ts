@@ -22,25 +22,37 @@ export function useKeepCenter(box: RefObject<HTMLElement | null>) {
       return r.top + r.height / 2
     }
     // 真ん中の高さにある要素を、子へ降りながら一番小さいものまで探す(段落・部品の単位で留めたいので、文の中までは降りない)
-    const pick = (): { el: Element; ratio: number } | null => {
+    // 真ん中が部品の間の余白に当たったときは、いちばん近い子の端から真ん中までの距離(off)で覚える。
+    // 外側の要素の高さの割合で覚えると、中の図の高さが変わったときに割合の分だけずれる
+    const pick = (): { el: Element; ratio: number; off: number } | null => {
       const cy = centerY()
       let el: Element = root
       for (let depth = 0; depth < 8; depth++) {
         // 列の端の取っ手は列と同じ高さで並んでいるので、基準にしない
-        const next = [...el.children].find((c) => {
-          if (c.matches("[data-col-handle]")) return false
+        const kids = [...el.children].filter((c) => !c.matches("[data-col-handle]") && c.getBoundingClientRect().height > 0)
+        const next = kids.find((c) => {
           const r = c.getBoundingClientRect()
-          return r.height > 0 && r.top <= cy && cy < r.bottom
+          return r.top <= cy && cy < r.bottom
         })
-        if (!next || next.matches("p, li, h1, h2, h3, h4, pre, table, figure, svg, .react-flow")) {
-          el = next ?? el
+        if (!next) {
+          const dist = (c: Element) => {
+            const r = c.getBoundingClientRect()
+            return Math.min(Math.abs(r.top - cy), Math.abs(r.bottom - cy))
+          }
+          const near = kids.sort((a, b) => dist(a) - dist(b))[0]
+          if (!near || el === root) break
+          const r = near.getBoundingClientRect()
+          return r.top > cy ? { el: near, ratio: 0, off: cy - r.top } : { el: near, ratio: 1, off: cy - r.bottom }
+        }
+        if (next.matches("p, li, h1, h2, h3, h4, pre, table, figure, svg, .react-flow")) {
+          el = next
           break
         }
         el = next
       }
       if (el === root) return null
       const r = el.getBoundingClientRect()
-      return { el, ratio: r.height ? (cy - r.top) / r.height : 0 }
+      return { el, ratio: r.height ? (cy - r.top) / r.height : 0, off: 0 }
     }
     let anchor = pick()
     // 自分で直したスクロールで、覚えた点を選び直さない(選び直すと少しずつずれていく)
@@ -52,7 +64,7 @@ export function useKeepCenter(box: RefObject<HTMLElement | null>) {
     const restore = () => {
       if (!anchor?.el.isConnected) return void (anchor = pick())
       const r = anchor.el.getBoundingClientRect()
-      const d = r.top + anchor.ratio * r.height - centerY()
+      const d = r.top + anchor.ratio * r.height + anchor.off - centerY()
       if (Math.abs(d) < 0.5) return
       const before = scroller.scrollTop
       scroller.scrollTop = before + d

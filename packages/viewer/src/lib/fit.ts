@@ -25,7 +25,11 @@ const OVERLAY_MAX = 2
 /** 文書の中の枠の高さの上限。見出しや上のバーの分を引いた、1画面の高さ */
 export const screenFrame = () => Math.max(360, window.innerHeight - 160)
 
-export function chooseFit(cands: { width: number; height: number }[], frameW: number, opts: { pad: number; overlay?: number | null; extra?: number }): Fit {
+/**
+ * grow: 文書の中で、1画面に入らない図の枠を、画面の高さの TALL 倍で止めずに図の高さまで伸ばす。
+ * 構成図は上下の端に外部の帯(利用者・外部のサービス)が来やすく、そこが枠の外に出ると図の入口と出口が読めなくなるため、全体を枠に入れる
+ */
+export function chooseFit(cands: { width: number; height: number }[], frameW: number, opts: { pad: number; overlay?: number | null; extra?: number; grow?: boolean }): Fit {
   const { pad, overlay } = opts
   // 枠の下に足す分(右下の操作ボタンと図が重ならないように)
   const extra = opts.extra ?? 0
@@ -49,7 +53,7 @@ export function chooseFit(cands: { width: number; height: number }[], frameW: nu
   const screen = screenFrame()
   const one = best((c) => Math.min(1, wfit(c), room(screen) / Math.max(1, c.height)))
   if (one.s >= READABLE) return { index: one.i, scale: one.s, frameH: frame(cands[one.i], one.s, screen), whole: true }
-  const tall = screen * TALL
+  const tall = opts.grow ? Infinity : screen * TALL
   const wide = best((c) => Math.min(1, wfit(c), room(tall) / Math.max(1, c.height)))
   if (wide.s >= READABLE) return { index: wide.i, scale: wide.s, frameH: frame(cands[wide.i], wide.s, tall), whole: true }
   // 全体を等倍で入れられない。はみ出しのいちばん少ない配置を等倍で入れ、中を動かして見る

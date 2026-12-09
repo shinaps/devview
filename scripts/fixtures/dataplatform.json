@@ -1,0 +1,44 @@
+{
+  "specVersion": "0.1",
+  "feature": { "id": "dataplatform", "title": "データ基盤の取り込みの遅延", "summary": "取り込みのジョブが詰まり、分析と広告への書き出しが半日遅れた。", "updated": "2026-12-10" },
+  "zones": [
+    { "id": "users", "name": "社内の利用者" },
+    { "id": "gcp", "name": "データ基盤", "provider": "gcp" },
+    { "id": "ingest", "name": "取り込み", "in": "gcp" },
+    { "id": "store", "name": "蓄積と加工", "in": "gcp" },
+    { "id": "saas", "name": "外部のサービス" }
+  ],
+  "components": [
+    { "id": "bi", "name": "分析チーム/BI", "kind": "client", "tech": "Looker Studio", "zone": "users", "desc": "毎朝のダッシュボードで前日の売上と広告の効果を見る。" },
+    { "id": "app", "name": "注文アプリ", "kind": "worker", "tech": "Cloud Run", "zone": "gcp", "desc": "注文と会員の変更を DB に書き、出来事をキューに送る。" },
+    { "id": "appdb", "name": "注文 DB", "kind": "postgres", "tech": "Cloud SQL", "zone": "gcp" },
+    { "id": "events", "name": "出来事のキュー", "kind": "queue", "tech": "Pub/Sub", "zone": "ingest", "status": "degraded", "desc": "取り込みが止まった間に未処理の出来事がたまり、配信が遅れた。" },
+    { "id": "stream", "name": "ストリーミング取り込み", "kind": "worker", "tech": "Dataflow", "zone": "ingest", "change": "new", "desc": "出来事を数秒ごとに倉庫へ書く。夜の一括取り込みの代わり。" },
+    { "id": "batch", "name": "夜の一括取り込み", "kind": "worker", "tech": "Cloud Composer", "zone": "ingest", "change": "removed", "replacedBy": "stream", "status": "down", "desc": "前日の差分を夜にまとめて読む。ジョブが詰まり、朝までに終わらなかった。" },
+    { "id": "lake", "name": "生データの置き場", "kind": "storage", "tech": "Cloud Storage", "zone": "store" },
+    { "id": "dwh", "name": "データ倉庫", "kind": "warehouse", "tech": "BigQuery", "zone": "store", "status": "down", "desc": "取り込みが届かず、前日の表が空のままだった。" },
+    { "id": "mart", "name": "集計の表", "kind": "db", "tech": "dbt", "zone": "store", "change": "modified", "desc": "倉庫の表から売上と広告の集計を作る。" },
+    { "id": "rev", "name": "広告への書き出し", "kind": "worker", "tech": "Cloud Functions", "zone": "gcp", "desc": "集計の表から購入した会員の一覧を広告へ送る。" },
+    { "id": "ads", "name": "広告プラットフォーム", "kind": "external", "tech": "Google 広告", "zone": "saas", "desc": "購入した会員の一覧で配信の対象を決める。" }
+  ],
+  "connections": [
+    { "from": "app", "to": "appdb", "label": "書く" },
+    { "from": "app", "to": "events", "label": "出来事を送る", "async": true },
+    { "from": "events", "to": "stream", "label": "読む" },
+    { "from": "appdb", "to": "batch", "label": "差分を読む", "change": "removed" },
+    { "from": "stream", "to": "lake", "label": "生データを置く" },
+    { "from": "batch", "to": "lake", "label": "まとめて置く", "change": "removed" },
+    { "from": "lake", "to": "dwh", "label": "読み込む" },
+    { "from": "dwh", "to": "mart", "label": "集計する" },
+    { "from": "bi", "to": "mart", "label": "見る" },
+    { "from": "mart", "to": "rev", "label": "一覧を読む" },
+    { "from": "rev", "to": "ads", "label": "会員を送る" }
+  ],
+  "stories": [],
+  "flows": [],
+  "endpoints": [],
+  "data": { "tables": [], "buckets": [] },
+  "decisions": [],
+  "questions": [],
+  "assumptions": []
+}

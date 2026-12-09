@@ -18,6 +18,8 @@ export type Obstacles = {
   labels?: Rect[]
   /** なるべく隠したくない箱(ほかの部品) */
   others?: Rect[]
+  /** なるべく隠したくない線。部品の説明の吹き出しは、光っている線より部品を避ける(線は一部が隠れてもたどれるが、部品は名前ごと隠れる) */
+  softLines?: Pt[][]
   /** 図の外枠。はみ出す候補は選ばない */
   bounds?: Rect
 }
@@ -47,15 +49,19 @@ export function placeBubble(size: { w: number; h: number }, target: Rect, gap: n
   const { w, h } = size
   const cx = target.x + target.w / 2
   const cy = target.y + target.h / 2
-  const xs = { center: cx - w / 2, start: target.x - gap, end: target.x + target.w - w + gap }
-  const ys = { center: cy - h / 2, start: target.y - gap, end: target.y + target.h - h + gap }
+  // inside: 真ん中に置いた位置を、図の外枠の中へずらしたもの。指す要素が枠の端にかかっている(一部が枠の外にある)とき、
+  // ほかの揃え方はどれも枠をはみ出し、隣の部品の上へ置くしかなくなるため
+  const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v))
+  const b = o.bounds
+  const xs = { center: cx - w / 2, start: target.x - gap, end: target.x + target.w - w + gap, inside: b ? clamp(cx - w / 2, b.x, b.x + b.w - w) : cx - w / 2 }
+  const ys = { center: cy - h / 2, start: target.y - gap, end: target.y + target.h - h + gap, inside: b ? clamp(cy - h / 2, b.y, b.y + b.h - h) : cy - h / 2 }
   const cands: Placement[] = []
   // 上・下を先に(文は横に長いので、上下に置くほうが線をまたぎにくい)。同じ点なら先の候補を選ぶ。
   // すぐそばに隠さない場所がなければ、少しずつ離した所も候補にする(線や箱に被さるより、少し離れても見えるほうがよい)。
   // いちばん遠い候補は、ラベルが部品の間の狭い所にあるとき、隣の部品の高さ(約 80px)を越えた先まで届く距離にする
   for (const far of [0, 1, 2.5, 4.5, 6.5])
     for (const side of ["top", "bottom", "right", "left"] as const)
-      for (const align of ["center", "start", "end"] as const) {
+      for (const align of ["center", "start", "end", "inside"] as const) {
         const vertical = side === "top" || side === "bottom"
         const d = gap + far * 32
         const x = vertical ? xs[align] : side === "right" ? target.x + target.w + d : target.x - d - w
@@ -75,6 +81,7 @@ export function placeBubble(size: { w: number; h: number }, target: Rect, gap: n
     // ただし部品や線より重くはしない(ラベルを避けるために光っている部品の上へ乗るほうが、説明しているものを隠すので悪い)
     for (const v of o.labels ?? []) s += (100 * cut(r, v)) / a + (10 * cut(r, v)) / Math.max(1, area(v))
     for (const v of o.others ?? []) s += cut(r, v) / a
+    for (const l of o.softLines ?? []) s += inside(r, l) / Math.max(w, h)
     if (o.bounds) s += (100 * (a - cut(r, o.bounds))) / a
     // 場面が変わっても、同じ置き方で済むならそのままにする(吹き出しが飛び回らないように)
     return s + i * 0.002 - (p.key === prev ? 0.05 : 0)

@@ -76,6 +76,9 @@ const cli = (...args) => run("node", [join(root, "packages/cli/bin/devview.js"),
 const cliIcons = (...args) => run("node", [join(root, "packages/cli/bin/devview.js"), ...args], { env: { ...process.env, DEVVIEW_ICONS: iconFixtures } })
 
 // 構成図の箱の文字・線と見出し・影響の ID を確かめる構成は、単独でも書き出す(最初に開く文書にする)
+// 構成図の最初の見え方(枠に全部入る・左右の真ん中・札・凡例・置き換え先・説明の吹き出し)は、部品のある材料すべてで見る。
+// 材料を足しても見落とさないよう、examples と fixtures から集める
+const fitFiles = examples.filter((f) => JSON.parse(readFileSync(f, "utf8")).components?.length)
 const archFiles = ["scripts/fixtures/arch-text", "scripts/fixtures/wide", "scripts/fixtures/dense", "scripts/fixtures/migration", "scripts/fixtures/gateway", "scripts/fixtures/incident", "examples/infra-multicloud", "examples/cloudflare-upload", "examples/devview"]
 
 await Promise.all([
@@ -196,6 +199,7 @@ await Promise.all([
     if (!existsSync(join(agreed, "azure/functions.svg"))) failures.push("[icons] --accept azure で同意しても Azure のアイコンを取得しない")
   })(),
   ...archFiles.map((f) => cli("publish", join(root, `${f}.json`), "-o", join(dir, `${f.split("/").pop()}.html`))),
+  ...fitFiles.map((f) => cli("publish", f, "-o", join(dir, `fit-${f.split("/").pop().replace(/\.json$/, "")}.html`))),
   // 未決事項・目次・実装レビューの要約・列の名前の変更を確かめる文書は、単独でも書き出す(文書の切り替えの並びに頼らずに開くため)
   cli("publish", join(root, "scripts/fixtures/decide-review.json"), "-o", join(dir, "decide.html")),
   cli("publish", join(root, "scripts/fixtures/warehouse.json"), "-o", join(dir, "warehouse.html")),
@@ -377,14 +381,18 @@ const checkWidth = async ([width, zoom]) => {
         const cy = m.top + m.height / 2
         if (!window.__mid) {
           const col = document.querySelector("[data-column]").getBoundingClientRect()
-          // 真ん中の高さにかかる、いちばん背の低い段落・部品(図は中の配置が幅で組み変わるので、図の枠を単位にする)
-          const el = [...document.querySelectorAll("[data-column] article :is(p, li, h2, h3, pre, table, .react-flow, [data-block])")].filter((e) => !e.parentElement.closest(".react-flow")).filter((e) => { const r = e.getBoundingClientRect(); return r.height > 0 && r.top <= cy && cy < r.bottom && r.left >= col.left - 1 }).sort((a, b) => a.getBoundingClientRect().height - b.getBoundingClientRect().height)[0]
+          // 真ん中の高さにかかる、いちばん背の低い段落・部品(図は中の配置が幅で組み変わるので、図の枠を単位にする)。
+          // 真ん中が部品の間の余白に当たったときは、いちばん近い段落・部品を使う(図の枠の高さが変わると、どこに当たるかが変わる)
+          const cands = [...document.querySelectorAll("[data-column] article :is(p, li, h2, h3, pre, table, .react-flow, [data-block])")].filter((e) => !e.parentElement.closest(".react-flow")).filter((e) => { const r = e.getBoundingClientRect(); return r.height > 0 && r.left >= col.left - 1 })
+          const dist = (e) => { const r = e.getBoundingClientRect(); return r.top <= cy && cy < r.bottom ? 0 : Math.min(Math.abs(r.top - cy), Math.abs(r.bottom - cy)) }
+          const el = cands.sort((a, b) => dist(a) - dist(b) || a.getBoundingClientRect().height - b.getBoundingClientRect().height)[0]
           if (!el) return null
           const r = el.getBoundingClientRect()
-          window.__mid = { el, ratio: (cy - r.top) / r.height }
+          // 余白に当たったときは、その部品の端からの距離で見る(部品の高さが変わっても、端から余白の分だけ離れた所が留まる)
+          window.__mid = dist(el) === 0 ? { el, ratio: (cy - r.top) / r.height, off: 0 } : r.top > cy ? { el, ratio: 0, off: cy - r.top } : { el, ratio: 1, off: cy - r.bottom }
         }
         const r = window.__mid.el.getBoundingClientRect()
-        return r.top + window.__mid.ratio * r.height - cy
+        return r.top + window.__mid.ratio * r.height + window.__mid.off - cy
       })
       // 上の拡大でページが送られていても、画面の中の高さで掴む
       const y = Math.max(h.y, 0) + 200
@@ -786,17 +794,22 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
             if (frame && frame.getBoundingClientRect().height < body.clientHeight * 0.8) return `${kind} の図がオーバーレイで大きくならない`
             return ""
           }, kind)
-          // 構成図は、開いた直後に図の全体の中心が枠の中心に来る(列での向きのまま測って、図が枠の外へずれていたことがある)
+          // 構成図は、開いた直後に図の全体の中心が枠の中心に来る(列での向きのまま測って、図が枠の外へずれていたことがある)。
+          // 縦に入りきらない図は、横は真ん中のまま上端から見せる(縦も真ん中に合わせると、等倍の真ん中あたりしか出ず、上下の端の部品が見えない)
           const off = async () =>
             ov.evaluate((o) => {
               const f = o.querySelector(".react-flow")
-              // 図の全体 = 部品の箱と線(部品の外側を回る戻りの線も図の一部として中心を合わせる)
-              const ns = [...(f?.querySelectorAll(".react-flow__node, .react-flow__edge-path") ?? [])].map((n) => n.getBoundingClientRect())
+              // 図の全体 = 部品の箱と線と線のラベル(部品の外側を回る戻りの線も図の一部として中心を合わせる)
+              const ns = [...(f?.querySelectorAll(".react-flow__node, .react-flow__edge-path, .react-flow__edgelabel-renderer > div") ?? [])].map((n) => n.getBoundingClientRect())
               if (!f || !ns.length || f.classList.contains("invisible")) return null
               const fr = f.getBoundingClientRect()
+              const top = Math.min(...ns.map((n) => n.top))
+              const bottom = Math.max(...ns.map((n) => n.bottom))
               const cx = (Math.min(...ns.map((n) => n.left)) + Math.max(...ns.map((n) => n.right))) / 2
-              const cy = (Math.min(...ns.map((n) => n.top)) + Math.max(...ns.map((n) => n.bottom))) / 2
-              return Math.max(Math.abs(cx - (fr.left + fr.right) / 2), Math.abs(cy - (fr.top + fr.bottom) / 2))
+              const centered = Math.abs((top + bottom) / 2 - (fr.top + fr.bottom) / 2)
+              const fromTop = top >= fr.top && top <= fr.top + 64 ? 0 : Math.abs(top - fr.top)
+              const dy = bottom - top <= fr.height ? Math.min(centered, fromTop) : fromTop
+              return Math.max(Math.abs(cx - (fr.left + fr.right) / 2), dy)
             })
           let gap = null
           if (kind === "arch" && !(await until(async () => (gap = await off()) !== null && gap < 3, 4000))) failures.push(`spec ${s} ${name} ${scheme} 構成図を大きく見ると、図の中心が枠の中心から ${gap === null ? "?" : Math.round(gap)}px ずれる`)
@@ -1308,6 +1321,107 @@ const checkArch = async ([file, width]) => {
     return [...new Set(out)]
   })
   for (const b of frameBad) failures.push(`${tag} ${b}`)
+  await ctx.close()
+}
+
+// 構成図の最初の見え方。文書のすべての構成図(data-block=arch)で見る:
+// - ゾーン・部品・線のラベルが、枠の中に余白付きで入る(縦はいつも。横は中身が枠の幅に入るときだけ。入らない図は左右に同じだけはみ出す)
+// - 中身が枠の左右の真ん中にある
+// - 部品の札(新規・変更・削除・クラウド・障害・劣化)が箱の枠線にかからない
+// - 状態や変更の区分を使う図には、使っている区分だけの凡例が出て、部品に重ならない
+// - 削除した部品の replacedBy に「→ 〇〇 に置き換え」の札が出て、押すと置き換え先の部品が見える所に来る
+// - 部品の説明の吹き出しが、ほかの部品に重ならない(広い列のときに見る)
+// 画面の低いときも見る(枠の高さを画面の何倍かで止めると、上下の端の部品が枠の外に出ていた)
+const FIT_PARTS = 3
+const checkArchFit = async ([file, width, height]) => {
+  const tag = `[arch-fit ${file.split("/").pop()} ${width}x${height}]`
+  const spec = JSON.parse(readFileSync(file, "utf8"))
+  const replaced = Object.fromEntries(spec.components.filter((c) => c.change === "removed" && c.replacedBy && spec.components.some((x) => x.id === c.replacedBy)).map((c) => [c.id, c.replacedBy]))
+  const ctx = await browser.newContext({ viewport: { width, height }, reducedMotion: "reduce" })
+  const page = await ctx.newPage()
+  await page.goto(base + `fit-${file.split("/").pop().replace(/\.json$/, "")}.html`)
+  await page.locator('main [data-block="arch"] .react-flow__node-comp').first().waitFor({ timeout: 10000 }).catch(() => {})
+  await until(() => page.locator("main").evaluate((m) => m.querySelector('[data-block="arch"] .react-flow') && !m.querySelector('[data-block="arch"] .react-flow.invisible')), 5000)
+  const archs = page.locator('main [data-block="arch"]')
+  const n = await archs.count()
+  for (let i = 0; i < n; i++) {
+    const arch = archs.nth(i)
+    const r = await arch.evaluate((a) => {
+      const bad = []
+      const frame = a.querySelector(".react-flow").getBoundingClientRect()
+      const rect = (e) => e.getBoundingClientRect()
+      const nodes = [...a.querySelectorAll(".react-flow__node-comp, .react-flow__node-zone")].map((e) => ({ name: e.textContent.slice(0, 20), r: rect(e) }))
+      const labels = [...a.querySelectorAll(".react-flow__edgelabel-renderer > div")].map((e) => ({ name: `線のラベル「${e.textContent}」`, r: rect(e) }))
+      const paths = [...a.querySelectorAll(".react-flow__edge-path")].map((e) => ({ r: rect(e) }))
+      const all = [...nodes, ...labels, ...paths]
+      const left = Math.min(...all.map((x) => x.r.left)) - frame.left
+      const right = frame.right - Math.max(...all.map((x) => x.r.right))
+      const M = 8
+      for (const x of [...nodes, ...labels]) if (x.r.top < frame.top + M || x.r.bottom > frame.bottom - M) bad.push(`${x.name} が最初の表示の枠の外(上下)にある`)
+      if (left >= 0 && right >= 0) {
+        for (const x of [...nodes, ...labels]) if (x.r.left < frame.left + 2 || x.r.right > frame.right - 2) bad.push(`${x.name} が最初の表示の枠の外(左右)にある`)
+      }
+      if (Math.abs(left - right) > 4) bad.push(`中身が左右の真ん中にない(左 ${Math.round(left)}px・右 ${Math.round(right)}px)`)
+      for (const t of a.querySelectorAll(".react-flow__node-comp :is([data-slot=badge], [data-provider])")) {
+        const box = rect(t.closest("[data-ref]"))
+        const q = rect(t)
+        if (q.top < box.top + 2 || q.bottom > box.bottom - 2 || q.left < box.left + 2 || q.right > box.right - 2) bad.push(`${t.closest("[data-ref]").dataset.ref} の「${t.textContent}」の札が箱の枠線にかかる`)
+      }
+      const comps = [...a.querySelectorAll(".react-flow__node-comp [data-ref]")]
+      const want = [...new Set(comps.flatMap((c) => [c.dataset.status, c.className.includes("border-dashed") ? "removed" : undefined]).filter(Boolean))]
+      const legend = a.querySelector("[data-legend]")
+      const items = legend ? [...legend.querySelectorAll("[data-legend-item]")].map((e) => e.dataset.legendItem) : []
+      const statuses = [...new Set(comps.map((c) => c.dataset.status).filter(Boolean))].sort()
+      if (statuses.join() !== items.filter((k) => k === "down" || k === "degraded").sort().join()) bad.push(`凡例の状態(${items.join("・")})が図で使っている状態(${statuses.join("・")})と合わない`)
+      if (want.includes("removed") && !items.includes("removed")) bad.push("削除の部品があるのに凡例に削除がない")
+      // 凡例の枠(div)は左右に広いので、見本と文字(子の要素)の矩形で見る
+      for (const q of legend ? [...legend.children].map(rect) : [])
+        for (const x of nodes) if (q.left < x.r.right && x.r.left < q.right && q.top < x.r.bottom && x.r.top < q.bottom) bad.push(`凡例が ${x.name} に重なる`)
+      return { bad, legend: statuses.length > 0 && !!legend, replacedTags: Object.fromEntries([...a.querySelectorAll("[data-replaced]")].map((e) => [e.closest("[data-ref]").dataset.ref, e.dataset.replaced])), texts: [...a.querySelectorAll("[data-replaced]")].map((e) => e.textContent) }
+    })
+    for (const b of r.bad) failures.push(`${tag} ${b}`)
+    if (r.legend) seen.add("legend")
+    for (const [id, to] of Object.entries(replaced)) {
+      if (!(await arch.locator(`.react-flow__node[data-id="${id}"]`).count())) continue
+      const toName = spec.components.find((x) => x.id === to).name
+      if (r.replacedTags[id] !== to || !r.texts.some((t) => t.replace(/\s+/g, "") === `→${toName}に置き換え`.replace(/\s+/g, ""))) failures.push(`${tag} 削除した ${id} に「→ ${toName} に置き換え」の札が出ない`)
+      else {
+        seen.add("replaced")
+        await arch.locator(`.react-flow__node[data-id="${id}"] [data-replaced]`).click()
+        await page.waitForTimeout(500)
+        const ok = await arch.evaluate((a, to) => {
+          const f = a.querySelector(".react-flow").getBoundingClientRect()
+          const q = a.querySelector(`.react-flow__node[data-id="${to}"]`).getBoundingClientRect()
+          return q.left >= f.left && q.right <= f.right && q.top >= f.top && q.bottom <= f.bottom && q.top >= 0 && q.bottom <= innerHeight
+        }, to)
+        if (!ok) failures.push(`${tag} 置き換えの札を押しても、置き換え先の ${to} が見える所に来ない`)
+      }
+    }
+    if (width < 1400) continue
+    // 説明の吹き出し: 説明のある部品に指を置き、吹き出しがほかの部品に重ならないか
+    const tips = arch.locator(".react-flow__node-comp:has([data-has-tip])")
+    for (let k = 0; k < (await tips.count()); k++) {
+      const node = tips.nth(k)
+      await node.scrollIntoViewIfNeeded().catch(() => {})
+      await node.hover({ force: true }).catch(() => {})
+      await page.waitForTimeout(60)
+      const hit = await node.evaluate((nd) => {
+        const tip = nd.querySelector("[data-tip] > div")
+        if (!tip) return null
+        const t = tip.getBoundingClientRect()
+        const self = nd.getAttribute("data-id")
+        const others = [...nd.closest(".react-flow").querySelectorAll(".react-flow__node-comp")].filter((o) => o.getAttribute("data-id") !== self)
+        const o = others.find((x) => {
+          const q = x.getBoundingClientRect()
+          return t.left < q.right - 1 && q.left + 1 < t.right && t.top < q.bottom - 1 && q.top + 1 < t.bottom
+        })
+        return o ? `${self} の説明の吹き出しが ${o.getAttribute("data-id")} に重なる` : ""
+      })
+      if (hit) failures.push(`${tag} ${hit}`)
+      else if (hit === "") seen.add("tip")
+    }
+    await page.mouse.move(0, 0)
+  }
   await ctx.close()
 }
 
@@ -2329,6 +2443,13 @@ await Promise.all([
   timed("migration", checkMigration),
   // ゾーンのある材料はすべて見る(文字の確かめの文書と、部品カタログのその場で書いた構成図も)
   ...["icon.html", "cloudicon.html", "text.html", "catalog.html", ...archFiles.map((f) => `${f.split("/").pop()}.html`)].flatMap((f) => [1440, 1280, 800].map((w) => timed(`arch ${f} ${w}`, () => checkArch([f, w])))),
+  // 材料が多いので、組を少しの数に分けて、それぞれの中では順に見る(全部を同時に開くと、ほかの確かめのページの読み込みが間に合わない)
+  ...Array.from({ length: FIT_PARTS }, (_, k) =>
+    timed(`arch-fit ${k + 1}/${FIT_PARTS}`, async () => {
+      const jobs = fitFiles.flatMap((f) => [[1440, 600], [800, 1000]].map((w) => [f, ...w])).filter((_, i) => i % FIT_PARTS === k)
+      for (const j of jobs) await checkArchFit(j)
+    }),
+  ),
   timed("data", checkData),
   ...[[1280, 1], [1920, 1.5], [1920, 2]].map((w) => timed(`文字 ${w.join(" ")}`, () => checkText("text.html", w))),
   timed("文字 catalog", () => checkText("catalog.html", [1280, 1])),
@@ -2337,7 +2458,7 @@ await Promise.all([
 
 if (!diffSeen.single) failures.push("[diff] 追加だけ・削除だけの差分を1枚で出している所が見つからない")
 if (!diffSeen.more) failures.push("[diff] 横にはみ出している差分の枠が見つからない(続きの印を確かめられていない)")
-for (const [k, what] of Object.entries({ chain: "短い経路の API の1行の流れ", graph: "分岐のある API の手順図", same: "手順図と同じ経路の API の1行の流れとリンク", sameApi: "前の API と同じ経路の API のリンク", count: "再生前の手順図の「N手順」", must: "図の下の must の注意", follow: "再生で次へ進めたときの吹き出しへのスクロール", steps: "再生していない手順図の手順のラベル", loop: "自分自身への手順のループ", down: "障害の部品の札", degraded: "劣化の部品の札" }))
+for (const [k, what] of Object.entries({ chain: "短い経路の API の1行の流れ", graph: "分岐のある API の手順図", same: "手順図と同じ経路の API の1行の流れとリンク", sameApi: "前の API と同じ経路の API のリンク", count: "再生前の手順図の「N手順」", must: "図の下の must の注意", follow: "再生で次へ進めたときの吹き出しへのスクロール", steps: "再生していない手順図の手順のラベル", loop: "自分自身への手順のループ", down: "障害の部品の札", degraded: "劣化の部品の札", legend: "構成図の状態の凡例", replaced: "削除した部品の置き換え先の札", tip: "構成図の部品の説明の吹き出し" }))
   if (!seen.has(k)) failures.push(`[部品] ${what}がどの文書にも出てこず、確かめられなかった`)
 
 await browser.close()
