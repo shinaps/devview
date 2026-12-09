@@ -71,6 +71,7 @@ export function copyTarget(model: Model, key: string): CopyTarget | undefined {
   const desc = model.components.get(key)?.desc || model.endpoints.get(key)?.summary || model.stories.get(key)?.why || model.decisions.get(key)?.why
   const review = model.review.get(key)
   const ep = model.endpoints.get(key)
+  const compName = (id: string) => model.components.get(id)?.name ?? id
   const items: CopyItem[] = [{ label: "名前をコピー", text: name }]
   // 部品の id(api など)は名前と違い、スペックの JSON を直すときに使う
   if (ref.kind === "component" && ref.id !== ref.label) items.push({ label: "ID をコピー", text: ref.id })
@@ -84,6 +85,7 @@ export function copyTarget(model: Model, key: string): CopyTarget | undefined {
         change && `- 設計での変更: ${CHANGE_LABEL[change]}`,
         ep?.auth && `- 認証: ${ep.auth}`,
         ep?.cache && `- キャッシュ: ${ep.cache}`,
+        ...(ep?.calls ?? []).map((k) => `- 構成: ${compName(k.from ?? ep!.component)} → ${compName(k.to)}${k.label ? `(${k.label})` : ""}`),
         review && `- 実装レビュー: ${REVIEW_LABEL[review.status]}${review.note ? `。${review.note}` : ""}`,
         ...model.questionsFor(key).map((q) => `- 未決事項 ${q.id}: ${q.text}`),
       ],

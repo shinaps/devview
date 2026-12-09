@@ -190,6 +190,7 @@
       "summary": "アップロード用の署名付きURLを返す。",
       "auth": "セッション",
       "cache": "しない(毎回新しい URL を発行)",
+      "calls": [{"from": "web", "to": "api", "label": "POST /photos/upload-url"}, {"to": "files", "label": "署名付きURLを作る", "change": "new"}],
       "change": "new",
       "request": [
         {
@@ -238,6 +239,7 @@
       "summary": "上げ終えた写真を登録する。",
       "auth": "セッション",
       "cache": "しない",
+      "calls": [{"from": "web", "to": "api", "label": "POST /photos"}, {"to": "files", "label": "アップロード済みか確かめる", "change": "new"}, {"to": "db", "label": "photos に INSERT", "change": "new"}],
       "change": "new",
       "request": [
         {
@@ -288,6 +290,7 @@
       "summary": "自分の写真を新しい順に返す。",
       "auth": "セッション",
       "cache": "ブラウザ 30秒(private)。投稿後は取り直す",
+      "calls": [{"from": "web", "to": "api", "label": "GET /photos"}, {"to": "db", "label": "photos を新しい順に SELECT"}],
       "change": "new",
       "request": [
         {
@@ -344,6 +347,7 @@
       "summary": "Worker が写真を受けて R2 に書く(旧方式)。",
       "auth": "セッション",
       "cache": "しない",
+      "calls": [{"from": "web", "to": "api", "label": "POST /photos/upload", "change": "removed"}, {"to": "files", "label": "受けた写真を書く", "change": "removed"}],
       "change": "removed",
       "replacedBy": "E-1",
       "request": [

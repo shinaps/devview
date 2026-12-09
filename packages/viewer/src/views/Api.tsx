@@ -1,6 +1,6 @@
 import type { Field } from "@specview/schema"
-import { ArrowDownToLine, ArrowUpFromLine, OctagonAlert, Timer } from "lucide-react"
-import { useCallback, type ReactNode } from "react"
+import { ArrowDownToLine, ArrowUpFromLine, Network, OctagonAlert, Timer } from "lucide-react"
+import { useCallback, useMemo, type ReactNode } from "react"
 import {
   Card,
   CardFoot,
@@ -27,7 +27,9 @@ import {
 import { Listbox, ListboxItem } from "@/components/ui/listbox"
 import { TableCell, TableRow } from "@/components/ui/table"
 import { cn } from "@/lib/utils"
+import { endpointSpec } from "../lib/model"
 import { useSpecData, useUI } from "../lib/store"
+import { ArchCanvas } from "./ArchCanvas"
 
 function SubHead({ children }: { children: ReactNode }) {
   return <h3 className="flex items-center gap-1.5 px-4.5 pt-4 pb-1.5 text-xs font-medium text-muted-foreground [&>svg]:text-faint">{children}</h3>
@@ -77,6 +79,8 @@ export function Api() {
   const current = (selected && model.endpoints.get(selected)) || eps[0]
   // 詳細は下のカードに出るので、インスペクタは開かない
   const onSelect = useCallback((id: string) => select(id, { inspector: false }), [select])
+  // 構成図は spec が変わるたびに配置し直すので、同じ API の間は同じものを渡す
+  const calls = useMemo(() => (current?.calls.length ? endpointSpec(model.spec, current) : undefined), [model.spec, current])
   if (!current)
     return (
       <Page title="API">
@@ -125,6 +129,18 @@ export function Api() {
           </span>
         </CardHead>
         <ReviewNote id={current.id} />
+        {calls && (
+          // この API がたどる部品の構成。概要の構成図と同じ描き方で、API ごとの設計を判断できるようにする
+          <section className="border-b border-line">
+            <SubHead>
+              <Network size={13} />
+              構成
+            </SubHead>
+            <div className="px-4.5 pb-4">
+              <ArchCanvas key={current.id} spec={calls} compact />
+            </div>
+          </section>
+        )}
         <div className="@container">
           <div className="grid @min-[880px]:grid-cols-2">
           <section>

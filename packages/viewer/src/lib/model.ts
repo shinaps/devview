@@ -145,3 +145,15 @@ export interface Loaded {
 
 export const CHANGE_LABEL = { new: "新規", modified: "変更", removed: "削除" } as const
 export const REVIEW_LABEL = { ok: "設計どおり", diff: "設計と違う", missing: "未実装" } as const
+
+/**
+ * API ごとの構成図に描くスペック。calls に出てくる部品とそのつながりだけにする(ゾーンは、その部品が入るものだけ)。
+ * calls の from を省いた線は、その API の部品から出る
+ */
+export function endpointSpec(spec: Spec, e: Endpoint): Spec {
+  const connections = e.calls.map((k) => ({ ...k, from: k.from ?? e.component }))
+  const ids = new Set([e.component, ...connections.flatMap((k) => [k.from, k.to])])
+  const components = spec.components.filter((c) => ids.has(c.id))
+  const zones = spec.zones.filter((z) => components.some((c) => c.zone === z.id))
+  return { ...spec, components, zones, connections }
+}

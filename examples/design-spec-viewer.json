@@ -406,6 +406,7 @@
       "component": "serve",
       "summary": "スペックの一覧と検証状態を返す",
       "auth": "localhost のみ",
+      "calls": [{"from": "viewer", "to": "serve", "label": "GET /api/specs"}, {"to": "spec", "label": "一覧を読んで検証"}],
       "change": "new",
       "request": [],
       "response": {
@@ -448,6 +449,7 @@
       "component": "serve",
       "summary": "スペック本体と検証結果を返す",
       "auth": "localhost のみ",
+      "calls": [{"from": "viewer", "to": "serve", "label": "GET /api/specs/{id}"}, {"to": "spec", "label": "読んで検証・コードを集める"}],
       "change": "new",
       "request": [
         {
@@ -524,6 +526,7 @@
       "component": "serve",
       "summary": "スペックの変更を通知するSSE",
       "auth": "localhost のみ",
+      "calls": [{"from": "viewer", "to": "serve", "label": "GET /api/events"}, {"to": "spec", "label": "変更を監視"}, {"from": "serve", "to": "viewer", "label": "更新を通知(SSE)", "async": true}],
       "change": "new",
       "request": [],
       "response": {

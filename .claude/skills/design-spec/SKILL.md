@@ -108,7 +108,7 @@ sv() { if command -v specview >/dev/null; then specview "$@"; else node "${SPECV
 | `stories[]` | **`id`** `US-n`, `who`, `want`, `why`, `acceptance[]`, `refs[]`(実現する `F-n` / `E-n` / 部品 id) |
 | `flows[]` | **`id`** `F-n`, **`title`**, `participants[]`(部品 id, 図の左からの順), `steps[]` |
 | `flows[].steps[]` | **`from`**, **`to`**(participants のどれか), **`label`**, `type`(`call` 既定 / `return` / `async`), `story`(`US-n`), `note`, `change` |
-| `endpoints[]` | **`id`** `E-n`, **`method`**, **`path`**, **`component`**, `summary`, `auth`, `cache`(キャッシュのしかた。どこで・どれだけ・何で破棄するか。しないなら「しない」), `change`, `request[]`, **`response {status, fields[]}`**, `errors[] {status, code, desc}`, `replacedBy` |
+| `endpoints[]` | **`id`** `E-n`, **`method`**, **`path`**, **`component`**, `summary`, `auth`, `cache`(キャッシュのしかた。どこで・どれだけ・何で破棄するか。しないなら「しない」), `calls[]`(この API の処理がたどる部品のつながり。`{from?, to, label, async, change}` で書き方は `connections` と同じ。`from` を省くとこの API の部品から出る。呼び出し元 → API の部品 → その先のストア・キューまで書く。新規・変更の API には必ず書く。API のビューに構成図として出る), `change`, `request[]`, **`response {status, fields[]}`**, `errors[] {status, code, desc}`, `replacedBy` |
 | `data.tables[]` | **`store`**(部品 id), **`name`**, `file`, `change`, `accessedBy[]`(部品 id), `columns[]`, `replacedBy` |
 | `data.buckets[]` | **`store`**, **`name`**, `key`(例: `{user_id}/{uuid}`), `change`, `rules[]`, `replacedBy` |
 | `decisions[]` | **`id`** `D-n`, **`title`**, `why`, `alt`, `targets[]`(任意の ID) |
@@ -154,7 +154,7 @@ sv() { if command -v specview >/dev/null; then specview "$@"; else node "${SPECV
     { "from": "api", "to": "web", "label": "URL", "type": "return", "story": "US-1" },
     { "from": "web", "to": "photos", "label": "PUT", "story": "US-1", "note": "Worker を通さず直接送る。" }
   ] }],
-  "endpoints": [{ "id": "E-1", "method": "POST", "path": "/photos/upload-url", "component": "api", "summary": "署名付きURLを返す。", "auth": "セッション", "cache": "しない", "change": "new",
+  "endpoints": [{ "id": "E-1", "method": "POST", "path": "/photos/upload-url", "component": "api", "summary": "署名付きURLを返す。", "auth": "セッション", "cache": "しない", "calls": [{ "from": "web", "to": "api", "label": "POST /photos/upload-url" }, { "to": "photos", "label": "署名付きURLを作る" }], "change": "new",
     "request": [{ "name": "size", "type": "number", "required": true, "desc": "バイト数。" }],
     "response": { "status": "200", "fields": [{ "name": "url", "type": "string", "required": true, "desc": "PUT 先。" }] },
     "errors": [{ "status": "413", "code": "too_large", "desc": "10MB を超えている。" }] }],

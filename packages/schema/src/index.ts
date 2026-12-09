@@ -105,6 +105,11 @@ export const Endpoint = z.object({
    * 特定の CDN やクラウドに寄せないよう自由記述にする(例: 「CDN 60秒、投稿で破棄」「ブラウザ no-store」)
    */
   cache: Text.default(""),
+  /**
+   * このエンドポイントの処理がたどる部品のつながり(呼び出し元 → このAPIの部品 → その先の部品)。API のビューで構成図として出す。
+   * 書き方は connections と同じで、from を省くとこのAPIの部品(component)から出る線になる
+   */
+  calls: z.array(Connection.extend({ from: Id.optional() })).default([]),
   change: Change.optional(),
   replacedBy: Id.optional(),
   request: z.array(Field).default([]),
@@ -341,7 +346,16 @@ export function validate(raw: unknown): Validation {
       if (s.story) need(storyIds.has(s.story), `flows.${i}.steps.${j}.story`, `ストーリー "${s.story}" がありません`)
     })
   })
-  spec.endpoints.forEach((e, i) => need(comps.has(e.component), `endpoints.${i}.component`, `部品 "${e.component}" がありません`))
+  spec.endpoints.forEach((e, i) => {
+    need(comps.has(e.component), `endpoints.${i}.component`, `部品 "${e.component}" がありません`)
+    e.calls.forEach((k, j) => {
+      if (k.from) need(comps.has(k.from), `endpoints.${i}.calls.${j}.from`, `部品 "${k.from}" がありません`)
+      need(comps.has(k.to), `endpoints.${i}.calls.${j}.to`, `部品 "${k.to}" がありません`)
+    })
+    // 新規・変更した API は、どの部品をたどるかがわからないと設計を判断できない
+    if ((e.change === "new" || e.change === "modified") && !e.calls.length)
+      warnings.push({ path: `endpoints.${i}.calls`, message: `${e.id} は${e.change === "new" ? "新規" : "変更"}ですが、たどる部品(calls)がありません` })
+  })
   spec.data.tables.forEach((t, i) => {
     need(comps.has(t.store), `data.tables.${i}.store`, `ストア "${t.store}" が部品にありません`)
     t.accessedBy.forEach((a, j) => need(comps.has(a), `data.tables.${i}.accessedBy.${j}`, `部品 "${a}" がありません`))
@@ -403,7 +417,7 @@ export function validate(raw: unknown): Validation {
   const referenced = new Set(spec.stories.flatMap((s) => s.refs))
   spec.flows.forEach((f, i) => referenced.has(f.id) || warnings.push({ path: `flows.${i}`, message: `${f.id} はどのストーリーにも紐づいていません` }))
   spec.endpoints.forEach((e, i) => referenced.has(e.id) || e.change === "removed" || warnings.push({ path: `endpoints.${i}`, message: `${e.id} はどのストーリーにも紐づいていません` }))
-  const used = new Set([...spec.flows.flatMap((f) => f.participants), ...spec.endpoints.map((e) => e.component)])
+  const used = new Set([...spec.flows.flatMap((f) => f.participants), ...spec.endpoints.flatMap((e) => [e.component, ...e.calls.flatMap((k) => [k.from ?? e.component, k.to])])])
   spec.components.forEach((c, i) => {
     if (c.change && c.change !== "removed" && !used.has(c.id))
       warnings.push({ path: `components.${i}`, message: `${c.name} は${c.change === "new" ? "新規" : "変更"}ですが、どのフローにもAPIにも出てきません` })

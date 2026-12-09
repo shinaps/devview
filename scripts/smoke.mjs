@@ -101,8 +101,9 @@ for (const [name, sandbox] of Object.entries(frames)) {
         if (!(await link.count())) continue
         await step(`spec ${s} view ${v}`, () => link.click())
         // 構成図: 線のラベルが部品の下に隠れたり、ラベルどうしが重なったりしない
-        if (v === "overview")
-          await step(`spec ${s} labels`, async () => {
+        // API のビューでは、API ごとの構成図(calls があるときだけ出る)も同じく確かめる
+        if (v === "overview" || (v === "api" && (await app.locator("main .react-flow").count())))
+          await step(`spec ${s} ${v} labels`, async () => {
             await app.locator("main .react-flow__node-comp").first().waitFor({ timeout: 5000 })
             await page.waitForTimeout(300)
             const bad = await app.locator("main").evaluate((m) => {

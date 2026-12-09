@@ -20,7 +20,7 @@ const LABEL_H = 18
 const LABEL_PAD_X = 14
 
 type Pt = { x: number; y: number }
-type CompData = { id: string; name: string; tech: string; kind: Spec["components"][number]["kind"]; change?: "new" | "modified" | "removed"; review?: ReviewStatusKind; state: "sel" | "rel" | "dim" | "idle"; flash: boolean }
+type CompData = { id: string; name: string; tech: string; kind: Spec["components"][number]["kind"]; change?: "new" | "modified" | "removed"; review?: ReviewStatusKind; state: "sel" | "rel" | "dim" | "idle"; flash: boolean; part: boolean }
 type ZoneData = { name: string }
 type EdgeData = { points: Pt[]; label: string; labelBox?: Box; async?: boolean; removed?: boolean; state: "on" | "dim" | "idle"; onHover: (on: boolean) => void }
 
@@ -391,14 +391,16 @@ const CompNode = memo(function CompNode({ data }: NodeProps<Node<CompData>>) {
       aria-pressed={sel}
       aria-label={`${data.name}(${data.tech})`}
       className={cn(
-        "relative flex cursor-pointer items-center gap-3 rounded-lg border border-line-2 bg-raised px-3 text-left shadow-xs transition-[border-color,box-shadow,opacity] duration-[120ms,120ms,160ms] hover:border-faint focus-visible:outline-offset-2",
+        "relative flex items-center gap-3 rounded-lg border border-line-2 bg-raised px-3 text-left shadow-xs transition-[border-color,box-shadow,opacity] duration-[120ms,120ms,160ms] hover:border-faint focus-visible:outline-offset-2",
+        data.part ? "cursor-default" : "cursor-pointer",
         data.change && NODE_CHANGE[data.change],
         sel && "border-primary shadow-selected hover:border-primary",
         data.state === "dim" && "opacity-45",
         data.flash && "animate-flash",
       )}
       style={{ width: NW, height: NH }}
-      data-ref={data.id}
+      // 部分の図(API ごとの構成)では、選んだときのスクロール先(data-ref)を概要の図に任せ、右クリックのコピーだけに使う
+      {...(data.part ? { "data-copy": data.id } : { "data-ref": data.id })}
     >
       <Handle type="target" position={Position.Left} className={handleClass} isConnectable={false} />
       {data.change && <Pill change={data.change} className="absolute -top-2.5 right-2.5 shadow-[0_0_0_2px_var(--color-raised)]" />}
@@ -511,11 +513,11 @@ const viewZoom = (graph: { width?: number; height?: number }, width: number) =>
 const overflows = (graph: { width?: number; height?: number }, width: number) => width >= 640 && fitZoom(graph, width) < READABLE
 
 /** 図の縦横比に合わせた枠の高さ(全体を入れたときに上下が大きく空かないように) */
-function frameHeight(graph: { width?: number; height?: number }, width: number) {
+function frameHeight(graph: { width?: number; height?: number }, width: number, compact = false) {
   const pad = width < 640 ? 16 : FIT_PAD
   const zoom = viewZoom(graph, width)
   // 右下の操作ボタンと図が重ならないよう、下に少し足す
-  return Math.round(Math.min(maxFrame(), Math.max(width < 640 ? 220 : 320, (graph.height ?? 1) * zoom + 2 * pad + 24)))
+  return Math.round(Math.min(maxFrame(), Math.max(compact ? 160 : width < 640 ? 220 : 320, (graph.height ?? 1) * zoom + 2 * pad + 24)))
 }
 
 const ARIA_LABELS = {
@@ -553,10 +555,10 @@ function Controls({ onFit }: { onFit: () => void }) {
   )
 }
 
-function Canvas() {
+function Canvas({ spec: given, compact }: { spec?: Spec; compact?: boolean }) {
   const { model, changed } = useSpecData()
   const { selected, select, focus } = useUI()
-  const spec = model.spec
+  const spec = given ?? model.spec
   const [all, setAll] = useState<Awaited<ReturnType<typeof layout>> | null>(null)
   const [dir, setDir] = useState<Dir>("RIGHT")
   const laid = all?.[dir]
@@ -586,7 +588,7 @@ function Canvas() {
       const g = laid?.out
       if (!whole && g && overflows(g, w)) {
         const z = READABLE
-        const h = frameHeight(g, w)
+        const h = frameHeight(g, w, compact)
         const gw = (g.width ?? 0) * z
         const gh = (g.height ?? 0) * z
         // はみ出さない向きは中央に、はみ出す向きは始まりの端に寄せる
@@ -597,7 +599,7 @@ function Canvas() {
       }
       void rf.fitView({ ...fitOptions(w), duration }).then(() => setFitted(true))
     },
-    [rf, laid],
+    [rf, laid, compact],
   )
 
   // 配置が決まったとき、と枠の幅が変わったとき(インスペクタの開閉など)に全体を入れ直す
@@ -611,7 +613,7 @@ function Canvas() {
       setDir(d)
       setOverflow(overflows(all[d].out, w))
       // 高さを変えてから(次のフレームで)全体を入れる
-      setHeight(frameHeight(all[d].out, w))
+      setHeight(frameHeight(all[d].out, w, compact))
       frame = requestAnimationFrame(() => requestAnimationFrame(() => fit()))
     }
     let lastW = wrap.current.clientWidth
@@ -627,16 +629,17 @@ function Canvas() {
       ro.disconnect()
       cancelAnimationFrame(frame)
     }
-  }, [all, fit])
+  }, [all, fit, compact])
 
   // 別のビューから部品へ移動してきたら、その部品と接続先が見えるように寄せる
   useEffect(() => {
-    if (!laid || !focus || !model.components.has(focus.id)) return
+    // 部分の図は API などを選び直すたびに作るので、前に移動した部品へは寄せない(全体を入れる)
+    if (given || !laid || !focus || !model.components.has(focus.id)) return
     const ids = new Set([focus.id])
     spec.connections.forEach((k) => (k.from === focus.id || k.to === focus.id) && (ids.add(k.from), ids.add(k.to)))
     const frame = requestAnimationFrame(() => void rf.fitView({ nodes: [...ids].map((id) => ({ id })), padding: "15%", maxZoom: 1.05, duration: 300 }))
     return () => cancelAnimationFrame(frame)
-  }, [laid, focus, model.components, spec.connections, rf])
+  }, [given, laid, focus, model.components, spec.connections, rf])
 
   const { nodes, edges } = useMemo(() => {
     if (!all || !laid) return { nodes: [], edges: [] }
@@ -661,7 +664,7 @@ function Canvas() {
         type: "comp",
         parentId,
         position: { x: n.x!, y: n.y! },
-        data: { id: c.id, name: c.name, tech: c.tech, kind: c.kind, change: c.change, review: model.review.get(c.id)?.status, state, flash: changed.has(c.id) },
+        data: { id: c.id, name: c.name, tech: c.tech, kind: c.kind, change: c.change, review: model.review.get(c.id)?.status, state, flash: changed.has(c.id), part: !!given },
         draggable: false,
         width: NW,
         height: NH,
@@ -707,12 +710,13 @@ function Canvas() {
         nodesFocusable={false}
         edgesFocusable={false}
         elementsSelectable={false}
-        onNodeClick={(_, n) => n.type === "comp" && select(n.id)}
+        // 部分の図では選択を変えない(API のビューは選択中の API で詳細を出すので、部品を選ぶと別の API に変わってしまう)
+        onNodeClick={(_, n) => !given && n.type === "comp" && select(n.id)}
         onNodeMouseEnter={(_, n) => n.type === "comp" && setHover({ node: n.id })}
         onNodeMouseLeave={() => setHover(null)}
         onEdgeMouseEnter={(_, e) => setHover({ edge: Number(e.id.slice(1)) })}
         onEdgeMouseLeave={() => setHover(null)}
-        onPaneClick={() => select(null)}
+        onPaneClick={() => !given && select(null)}
         // ホイールはページのスクロールに使う。拡大縮小は Ctrl/⌘ + ホイール、ピンチ、ボタンで
         zoomOnScroll={false}
         panOnScroll={false}
@@ -749,10 +753,13 @@ function Canvas() {
   )
 }
 
-export function ArchCanvas() {
+/**
+ * 構成図。spec を渡すと、その部品とつながりだけを描く(API ごとの構成など)。compact は小さい図のときに枠を低くする
+ */
+export function ArchCanvas({ spec, compact }: { spec?: Spec; compact?: boolean }) {
   return (
     <ReactFlowProvider>
-      <Canvas />
+      <Canvas spec={spec} compact={compact} />
     </ReactFlowProvider>
   )
 }
