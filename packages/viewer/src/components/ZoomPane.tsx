@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "re
 import { Button } from "@/components/ui/button"
 import { ButtonGroup } from "@/components/ui/button-group"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { chooseFit, screenFrame, type Aim } from "@/lib/fit"
 import { useOverlayHeight } from "@/lib/overlay"
 
 /** 図の拡大縮小のボタン(縮小・拡大・全体を表示)。構成図・手順図と、そのほかの図で同じ見た目と並びにする */
@@ -30,35 +31,72 @@ const PAD = 24
 const MIN = 0.2
 const MAX = 2.4
 const STEP = 1.2
-/** 枠の高さの上限。構成図と同じく、図の全体が1画面に収まる高さにする */
-const maxFrame = () => Math.min(1100, Math.max(420, window.innerHeight - 200))
-/** オーバーレイで全体を入れるときの最大の倍率。大きく見るために開くので等倍より大きくするが、小さな図が巨大にならないよう止める */
-const OVERLAY_SCALE = 2
+/** 配置の候補。ふつうの向き(左から右)と上から下。枠の縦横に合うほうを選ぶ */
+const AIMS: Omit<Aim, "aspect" | "width">[] = [{ dir: "RIGHT" }, { dir: "DOWN" }]
+
+/**
+ * 枠(本文の列やオーバーレイ)の幅と高さに合わせて図を配置し直し、候補からいちばん大きく入る配置を選ぶ(狭い列では縦寄り、広い所では横寄りになる)。
+ * 幅の変化は少し待ってからまとめて配置し直す(列の境目をドラッグしている間に何度も計算しない)。
+ * 読み手が図を拡大・移動したら、その後は幅が変わっても配置し直さない(見ていた所を見失わないため。onMove を ZoomPane に渡す)
+ */
+export function useFitLayout<L extends { width: number; height: number }>(key: string, make: (aim: Aim) => Promise<L>) {
+  const ref = useRef<HTMLDivElement>(null)
+  const overlay = useOverlayHeight()
+  const [w, setW] = useState(0)
+  const [laid, setLaid] = useState<L | null>(null)
+  const pinned = useRef(false)
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    let timer = 0
+    let seen = false
+    const ro = new ResizeObserver(([e]) => {
+      const nw = Math.round(e.contentRect.width)
+      if (pinned.current || !nw) return
+      clearTimeout(timer)
+      // 最初の幅はすぐに、その後の変化は落ち着いてから配置する
+      timer = window.setTimeout(() => setW(nw), seen ? 150 : 0)
+      seen = true
+    })
+    ro.observe(el)
+    return () => (ro.disconnect(), clearTimeout(timer))
+  }, [])
+  useEffect(() => {
+    if (!w) return
+    let live = true
+    const aspect = w / (overlay ?? screenFrame())
+    void Promise.all(AIMS.map((a) => make({ ...a, aspect, width: w }))).then((ls) => live && setLaid(ls[chooseFit(ls, w, { pad: PAD, overlay }).index]))
+    return () => {
+      live = false
+    }
+    // make は描くたびに作り直されるので、図の中身(key)と枠で決める
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, w, overlay])
+  return { ref, laid, onMove: () => (pinned.current = true) }
+}
 
 /**
  * 大きさの決まった図(ER図・状態遷移図など)を、構成図と同じ操作で拡大縮小・移動できる枠に入れる。
- * 最初は等倍で描く(図の文字をほかの部品の文字と同じ大きさにする)。枠の高さは図に合わせ、入りきらない分はドラッグで見る。
+ * 最初の倍率と枠の高さは chooseFit で決める(全体が1画面に読める大きさで入るなら全体を、入らなければ等倍で中を動かして見る)。
  * 「全体を表示」で枠に全体を入れる。Ctrl/⌘ + ホイールかピンチで拡大縮小。
  * ホイールだけではページのスクロールに使い、図に奪わせない
  */
-export function ZoomPane({ width, height, label, children }: { width: number; height: number; label: string; children: ReactNode }) {
+export function ZoomPane({ width, height, label, onMove, children }: { width: number; height: number; label: string; onMove?: () => void; children: ReactNode }) {
   const box = useRef<HTMLDivElement>(null)
   const [frameW, setFrameW] = useState(0)
   // オーバーレイの中なら、枠を画面いっぱいにする
   const overlay = useOverlayHeight()
-  const frameH = overlay ?? Math.round(Math.min(maxFrame(), height + 2 * PAD))
+  const first = chooseFit([{ width, height }], frameW || 800, { pad: PAD, overlay })
+  const frameH = first.frameH
   // 動かした後の見え方。図の大きさが変わったら(key が変わったら)、最初の見え方に戻す。
   // 枠の幅が変わっても(列の幅を変えたとき)倍率は保ち、見ていた所が同じ位置に来るよう横にずらすだけにする
   const key = `${width}:${height}`
   const [moved, setMoved] = useState<{ key: string; s: number; x: number; y: number } | null>(null)
   const lastW = useRef(0)
-  // 文書の中では等倍。入りきる向きは中央に、入りきらない向きは左上(図の始まり)から見せる。オーバーレイでは全体を画面いっぱいに入れる
+  // 入りきる向きは中央に、入りきらない向きは左上(図の始まり)から見せる
   const natural = () => {
-    if (overlay) {
-      const s = Math.max(MIN, Math.min(OVERLAY_SCALE, (frameW - 2 * PAD) / width, (frameH - 2 * PAD) / height))
-      return { s, x: (frameW - width * s) / 2, y: (frameH - height * s) / 2 }
-    }
-    return { s: 1, x: width + 2 * PAD <= frameW ? (frameW - width) / 2 : PAD, y: height + 2 * PAD <= frameH ? (frameH - height) / 2 : PAD }
+    const s = first.scale
+    return { s, x: width * s + 2 * PAD <= frameW ? (frameW - width * s) / 2 : PAD, y: height * s + 2 * PAD <= frameH ? (frameH - height * s) / 2 : PAD }
   }
   const view = moved?.key === key ? moved : natural()
   const setView = (f: (v: { s: number; x: number; y: number }) => { s: number; x: number; y: number }) => setMoved((m) => ({ key, ...f(m?.key === key ? m : natural()) }))
@@ -80,11 +118,13 @@ export function ZoomPane({ width, height, label, children }: { width: number; he
     ro.observe(el)
     return () => ro.disconnect()
   }, [])
-  const zoomAt = (k: number, cx: number, cy: number) =>
+  const zoomAt = (k: number, cx: number, cy: number) => (
+    onMove?.(),
     setView((v) => {
       const s = Math.max(MIN, Math.min(MAX, v.s * k))
       return { s, x: cx - ((cx - v.x) * s) / v.s, y: cy - ((cy - v.y) * s) / v.s }
     })
+  )
   // Ctrl/⌘ + ホイール(トラックパッドのピンチも Ctrl 付きのホイールで届く)だけを拡大縮小にする。止めるには passive でない登録が要る
   useEffect(() => {
     const el = box.current
@@ -117,6 +157,7 @@ export function ZoomPane({ width, height, label, children }: { width: number; he
         const d = drag.current
         if (!d) return
         drag.current = { x: e.clientX, y: e.clientY }
+        onMove?.()
         setView((v) => ({ ...v, x: v.x + e.clientX - d.x, y: v.y + e.clientY - d.y }))
       }}
       onPointerUp={() => (drag.current = null)}

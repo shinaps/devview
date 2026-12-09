@@ -465,6 +465,46 @@ export function KindIcon({ kind, icon, size, className }: { kind: ComponentKind;
   )
 }
 
+/** 吹き出しを出す側。below は要素の下に(上の端で切れないように)、align は左右の端の要素で内側へ寄せる */
+export type TipSide = { below: boolean; align: "start" | "center" | "end" }
+
+const BUBBLE_X = { start: "translate-x-[-1.5rem]", center: "translate-x-[-50%]", end: "translate-x-[calc(-100%+1.5rem)]" }
+const TAIL_X = { start: "before:left-6", center: "before:left-1/2", end: "before:left-[calc(100%-1.5rem)]" }
+
+/**
+ * 図の中の点(at)のそばに出す吹き出し。再生中の場面の説明(scene)と、要素の説明(plain)に同じ形を使う。
+ * 図をどれだけ縮めても読めるよう、倍率(zoom)を打ち消して画面上の大きさを一定にする
+ */
+export function Bubble({ at, below, align = "center", zoom, live, tone = "scene", children }: { at: { x: number; y: number }; below: boolean; align?: TipSide["align"]; zoom: number; live?: boolean; tone?: "scene" | "plain"; children: ReactNode }) {
+  return (
+    <div
+      data-bubble={live ? "" : undefined}
+      data-tip={live ? undefined : ""}
+      role={live ? undefined : "tooltip"}
+      aria-live={live ? "polite" : undefined}
+      className="nodrag nopan pointer-events-none absolute z-10 origin-top-left"
+      style={{ left: 0, top: 0, transform: `translate(${at.x}px, ${at.y}px) scale(${1 / zoom})` }}
+    >
+      <div
+        className={cn(
+          "relative w-max max-w-80 rounded-lg border bg-panel px-3 py-2 text-left text-sm leading-relaxed font-normal whitespace-normal text-ink shadow-md",
+          tone === "scene" ? "animate-page-in border-primary-ring motion-reduce:animate-none" : "border-line-2",
+          BUBBLE_X[align],
+          // 場面の説明は線のラベルの上に置くので、手順の番号の分だけ離す
+          tone === "scene" ? (below ? "translate-y-7" : "translate-y-[calc(-100%-1.75rem)]") : below ? "translate-y-3" : "translate-y-[calc(-100%-0.75rem)]",
+          // 吹き出しの尾。指している要素の側に向ける
+          "before:absolute before:size-2.5 before:-translate-x-1/2 before:rotate-45 before:bg-panel",
+          tone === "scene" ? "before:border-primary-ring" : "before:border-line-2",
+          TAIL_X[align],
+          below ? "before:-top-[5.5px] before:border-t before:border-l" : "before:-bottom-[5.5px] before:border-r before:border-b",
+        )}
+      >
+        {children}
+      </div>
+    </div>
+  )
+}
+
 /** クラウドの名前の札(部品の service・ゾーンの provider)。どのクラウドも同じ見た目にし、特定のクラウドの色を使わない */
 export function ProviderTag({ provider, className }: { provider: Provider; className?: string }) {
   return (

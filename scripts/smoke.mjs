@@ -623,6 +623,43 @@ const checkInfra = async () => {
   if (r.compTags) failures.push(`[infra] 同じクラウドのゾーンの中の部品に、クラウドの札を繰り返している(${r.compTags} 個)`)
   if (!r.icon) failures.push("[infra] 部品の icon の画像が描かれていない")
   if (!r.tech.includes("Cloud SQL")) failures.push("[infra] tech のない部品に、サービス名が出ていない")
+  // 部品の説明は、指を置いたときだけ箱のそばの吹き出しに出る
+  const node = arch.locator('.react-flow__node[data-id="db"]')
+  const tipShown = () => node.locator("[data-tip]").evaluate((t) => getComputedStyle(t.parentElement).visibility === "visible" && t.textContent)
+  if (await tipShown()) failures.push("[infra] 指を置く前から部品の説明の吹き出しが出ている")
+  await node.hover({ force: true })
+  if (!(await until(async () => (await tipShown()) === "注文と利用者を持つ。", 2000))) failures.push("[infra] 部品に指を置いても説明の吹き出しが出ない")
+  await ctx.close()
+}
+
+// 図の配置は枠に合わせて変わる: 列の中では全体が枠に入り(狭いので縦に流す)、オーバーレイでは横に流す
+const checkLayout = async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" })
+  const page = await ctx.newPage()
+  await page.goto(base + "catalog.html")
+  // 変更前後の ER 図(6テーブル)。列の幅に入るよう縦に並べる
+  const er = page.locator('main [data-block="er"]').nth(2)
+  await er.scrollIntoViewIfNeeded()
+  const shape = (root) =>
+    root.evaluate((e) => {
+      const f = e.querySelector('[role="group"]').getBoundingClientRect()
+      const v = e.querySelector("[data-zoom-view]")
+      const r = v.getBoundingClientRect()
+      return { inside: r.left >= f.left - 1 && r.right <= f.right + 1 && r.top >= f.top - 1 && r.bottom <= f.bottom + 1, tall: v.offsetHeight > v.offsetWidth }
+    })
+  await until(async () => (await er.locator("[data-copy]").count()) === 6, 5000).catch(() => {})
+  await page.waitForTimeout(300)
+  const doc = await shape(er)
+  if (!doc.inside) failures.push("[layout] 列の中の ER 図の全体が、最初の見え方で枠に入っていない")
+  if (!doc.tall) failures.push("[layout] 狭い列の ER 図が縦に並んでいない")
+  await er.hover()
+  await er.locator(":scope > [data-expand]").click()
+  const ov = page.locator("[data-overlay]")
+  await until(async () => (await ov.locator("[data-copy]").count()) === 6, 5000).catch(() => {})
+  await page.waitForTimeout(300)
+  const big = await shape(ov)
+  if (!big.inside) failures.push("[layout] オーバーレイの ER 図の全体が枠に入っていない")
+  if (big.tall) failures.push("[layout] オーバーレイ(横に広い)の ER 図が横に並んでいない")
   await ctx.close()
 }
 
@@ -632,6 +669,7 @@ await Promise.all([
   ...Object.entries(frames).flatMap(([name, sandbox]) => ["light", "dark"].map((scheme) => timed(`${name} ${scheme}`, () => checkFrame(name, sandbox, scheme)))),
   timed("serve", checkServe),
   timed("infra", checkInfra),
+  timed("layout", checkLayout),
 ])
 
 await browser.close()

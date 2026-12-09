@@ -12,8 +12,21 @@ export function cn(...inputs: ClassValue[]) {
 
 /** 要素まで送る。動きを減らす設定(prefers-reduced-motion)の人には、なめらかに動かさず、すぐ送る */
 export function reveal(el: Element | null | undefined, block: ScrollLogicalPosition) {
-  // 図(React Flow)の中の部品なら、図ごと送る。部品そのものを送ると、はみ出しを隠した図の枠の中までずれて、図が崩れる
+  if (!el) return
+  const behavior = matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth"
+  // 図(React Flow)の中の部品は、scrollIntoView を使わず、ページの側だけを送る。scrollIntoView ははみ出しを隠した図の枠の中までずらして図を崩す
   // (図の中で部品を見せるのは、図の側が倍率と位置を変えて行う)
-  const target = el?.closest(".react-flow") ?? el
-  target?.scrollIntoView({ block, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" })
+  if (el.closest(".react-flow")) {
+    let sc: Element | null = el.parentElement
+    while (sc && !(/(auto|scroll)/.test(getComputedStyle(sc).overflowY) && sc.scrollHeight > sc.clientHeight)) sc = sc.parentElement
+    const host = sc ?? document.scrollingElement!
+    const view = sc ? sc.getBoundingClientRect() : { top: 0, height: innerHeight }
+    const r = el.getBoundingClientRect()
+    const inView = r.top >= view.top && r.bottom <= view.top + view.height
+    if (block === "nearest" && inView) return
+    const to = block === "start" ? view.top : view.top + (view.height - r.height) / 2
+    host.scrollBy({ top: r.top - to, behavior })
+    return
+  }
+  el.scrollIntoView({ block, behavior })
 }

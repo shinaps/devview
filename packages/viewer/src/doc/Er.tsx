@@ -1,9 +1,10 @@
 import { columnKeys, columnRef, type ChangeKind, type Column, type Table } from "@shinaps/devview-schema"
 import ELK, { type ElkExtendedEdge, type ElkNode } from "elkjs/lib/elk.bundled.js"
 import { Database } from "lucide-react"
-import { Fragment, useEffect, useState } from "react"
+import { Fragment, useState } from "react"
 import { Change, DIFF_BG, DIFF_NUM } from "../components/parts"
-import { ZoomPane } from "../components/ZoomPane"
+import { useFitLayout, ZoomPane } from "../components/ZoomPane"
+import { aimOptions, type Aim } from "../lib/fit"
 import { FONT, rem, textWidth } from "../lib/measure"
 import { roundedPath } from "../lib/path"
 import { cn } from "../lib/utils"
@@ -84,7 +85,7 @@ const rowCenter = (i: number) => (i < 0 ? HEAD / 2 : HEAD + i * ROW + ROW / 2)
  * 線は列の行の左右の辺(ポート)から出入りする: 参照される列は右の辺から出て、外部キーの列の左の辺に入る。
  * 自分自身を参照する線は、どちらも右の辺から出入りして箱の右で折り返す
  */
-async function layout(tables: Table[], rels: Rel[], diff?: boolean): Promise<Laid> {
+async function layout(tables: Table[], rels: Rel[], diff: boolean | undefined, aim: Aim): Promise<Laid> {
   const sizes = new Map(
     tables.map((t) => {
       if (isSplit(t, diff)) {
@@ -122,14 +123,15 @@ async function layout(tables: Table[], rels: Rel[], diff?: boolean): Promise<Lai
     const dst = port(r.from, byName.get(r.from)!.columns.findIndex((c) => c.name === r.fromCol), self ? "EAST" : "WEST", `f${r.fromCol}`)
     return { id: r.id, sources: [src], targets: [dst] }
   })
+  const down = aim.dir === "DOWN"
   const graph: ElkNode = {
     id: "root",
     layoutOptions: {
       "elk.algorithm": "layered",
-      // 参照される側(親)を左に、参照する側(子)を右に並べる
-      "elk.direction": "RIGHT",
-      "elk.edgeRouting": "ORTHOGONAL",
+      // 参照される側(親)を左(縦に流すときは上)に、参照する側(子)を右(下)に並べる
       "elk.layered.nodePlacement.strategy": "NETWORK_SIMPLEX",
+      ...aimOptions(aim, [...sizes.values()].reduce((a, x) => a + x.w, 0) / Math.max(1, sizes.size), rem(2.5)),
+      "elk.edgeRouting": "ORTHOGONAL",
       "elk.layered.crossingMinimization.strategy": "LAYER_SWEEP",
       "elk.layered.spacing.nodeNodeBetweenLayers": String(rem(7)),
       "elk.layered.spacing.edgeNodeBetweenLayers": String(rem(1.5)),
@@ -146,8 +148,14 @@ async function layout(tables: Table[], rels: Rel[], diff?: boolean): Promise<Lai
         id: t.name,
         width: s.w,
         height: s.h,
-        layoutOptions: { "elk.portConstraints": "FIXED_POS" },
-        ports: (ports.get(t.name) ?? []).map((p) => ({ id: p.id, width: 1, height: 1, x: p.side === "EAST" ? s.w : -1, y: p.y, layoutOptions: { "elk.port.side": p.side } })),
+        ...(down
+          ? // 上から下へ流すときは、線を箱の下の辺(参照される側)から上の辺(外部キーの側)へ結ぶ。
+            // 列の行の左右から出すと、子の箱を親の右へずらさないと線がまっすぐ引けず、図が階段状に横へ広がるため
+            { layoutOptions: { "elk.portConstraints": "FIXED_SIDE" }, ports: (ports.get(t.name) ?? []).map((p) => ({ id: p.id, width: 1, height: 1, layoutOptions: { "elk.port.side": p.side === "EAST" ? "SOUTH" : "NORTH" } })) }
+          : {
+              layoutOptions: { "elk.portConstraints": "FIXED_POS" },
+              ports: (ports.get(t.name) ?? []).map((p) => ({ id: p.id, width: 1, height: 1, x: p.side === "EAST" ? s.w : -1, y: p.y, layoutOptions: { "elk.port.side": p.side } })),
+            }),
       }
     }),
     edges,
@@ -365,23 +373,19 @@ function ErCanvas({ laid, rels, hover, setHover }: { laid: Laid; rels: Rel[]; ho
  * 図は1枚のままなので、関係をたどりながら変わったテーブルだけを読み比べられる。参照先を変えた外部キーは、前の線を赤の点線、今の線を緑で引く
  */
 export function ErDiagram({ tables, diff }: { tables: Table[]; diff?: boolean }) {
-  const [laid, setLaid] = useState<Laid | null>(null)
   const [hover, setHover] = useState<string | null>(null)
   const rels = relations(tables, diff)
-  const key = JSON.stringify(tables) + String(diff)
-  useEffect(() => {
-    let live = true
-    void layout(tables, relations(tables, diff), diff).then((l) => live && setLaid(l))
-    return () => {
-      live = false
-    }
-    // tables は描くたびに新しい配列になるので、中身(key)で比べる
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key])
-  if (!laid) return <div className="h-60 rounded-xl border border-line bg-panel" />
+  // tables は描くたびに新しい配列になるので、中身で比べる
+  const { ref, laid, onMove } = useFitLayout(JSON.stringify(tables) + String(diff), (aim) => layout(tables, rels, diff, aim))
   return (
-    <ZoomPane width={laid.width} height={laid.height} label={diff ? "ER図(変更前と変更後)" : "ER図"}>
-      <ErCanvas laid={laid} rels={rels} hover={hover} setHover={setHover} />
-    </ZoomPane>
+    <div ref={ref}>
+      {laid ? (
+        <ZoomPane width={laid.width} height={laid.height} label={diff ? "ER図(変更前と変更後)" : "ER図"} onMove={onMove}>
+          <ErCanvas laid={laid} rels={rels} hover={hover} setHover={setHover} />
+        </ZoomPane>
+      ) : (
+        <div className="h-60 rounded-xl border border-line bg-panel" />
+      )}
+    </div>
   )
 }

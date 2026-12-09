@@ -1,13 +1,14 @@
 import { useOverlayHeight } from "@/lib/overlay"
 import { serviceProvider, zonesOf, type ChangeKind, type ComponentKind, type Provider, type ReviewStatusKind, type Spec } from "@shinaps/devview-schema"
-import { Background, BaseEdge, EdgeLabelRenderer, Handle, MarkerType, Position, ReactFlow, ReactFlowProvider, useReactFlow, useViewport, type Edge, type EdgeProps, type Node, type NodeProps } from "@xyflow/react"
+import { Background, BaseEdge, EdgeLabelRenderer, Handle, MarkerType, Position, ReactFlow, ReactFlowProvider, useReactFlow, useViewport, useViewportStore, type Edge, type EdgeProps, type Node, type NodeProps } from "@xyflow/react"
 import "@xyflow/react/dist/style.css"
 import ELK, { type ElkExtendedEdge, type ElkNode } from "elkjs/lib/elk.bundled.js"
 import { Zap } from "lucide-react"
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { cn } from "@/lib/utils"
-import { KindIcon, Pill, ProviderTag, ReviewMark } from "../components/parts"
+import { Bubble, KindIcon, Pill, ProviderTag, ReviewMark, type TipSide } from "../components/parts"
 import { ZoomButtons } from "../components/ZoomPane"
+import { chooseFit, type Fit } from "../lib/fit"
 import { FONT, rem } from "../lib/measure"
 import { roundedPath } from "../lib/path"
 import { useSpecData, useUI } from "../lib/store"
@@ -21,7 +22,7 @@ const LABEL_H = rem(1.25) + 2
 const LABEL_PAD_X = rem(1)
 
 type Pt = { x: number; y: number }
-type CompData = { id: string; name: string; tech: string; kind: ComponentKind; icon?: string; provider?: Provider; change?: ChangeKind; review?: ReviewStatusKind; desc?: string; state: "rel" | "dim" | "idle"; flash: boolean; impacts: string[] }
+type CompData = { id: string; name: string; tech: string; kind: ComponentKind; icon?: string; provider?: Provider; tip: TipSide; change?: ChangeKind; review?: ReviewStatusKind; desc?: string; state: "rel" | "dim" | "idle"; flash: boolean; impacts: string[] }
 type ZoneData = { name: string; provider?: Provider }
 type EdgeData = { points: Pt[]; label: string; labelBox?: Box; nums?: number[]; travel?: "forward" | "back"; async?: boolean; removed?: boolean; state: "on" | "dim" | "idle"; bubble?: { content: ReactNode; below: boolean }; onHover: (on: boolean) => void }
 
@@ -403,8 +404,7 @@ const CompNode = memo(function CompNode({ data }: NodeProps<Node<CompData>>) {
   return (
     <div
       aria-label={`${data.name}(${data.tech})`}
-      // 部品の説明は、文書の構成図では図の下に並べる(図の中に文を詰めると線や部品が読めなくなる)。ほかの図でも指を置けば読める
-      title={data.desc}
+      aria-description={data.desc || undefined}
       className={cn(
         "relative flex items-center gap-3 rounded-lg border border-line-2 bg-raised px-3 text-left shadow-xs transition-[border-color,box-shadow,opacity] duration-[120ms,120ms,160ms] hover:border-faint",
         data.change && NODE_CHANGE[data.change],
@@ -434,9 +434,25 @@ const CompNode = memo(function CompNode({ data }: NodeProps<Node<CompData>>) {
         {data.review && <ReviewMark status={data.review} />}
       </span>
       <Handle type="source" position={Position.Right} className={handleClass} isConnectable={false} />
+      {data.desc && <CompTip side={data.tip}>{data.desc}</CompTip>}
     </div>
   )
 })
+
+/**
+ * 部品の説明(desc)。部品に指を置いたときに、箱のそばに吹き出しで出す(図の中に文を詰めると線や部品が読めなくなり、
+ * 図の外に並べると、どの箱の説明かを目で行き来して探すことになるため)。出し入れは CSS だけで行い、部品ごとに状態を持たない
+ */
+function CompTip({ side, children }: { side: TipSide; children: ReactNode }) {
+  const zoom = useViewportStore((st) => st.transform[2])
+  return (
+    <div className="pointer-events-none invisible absolute inset-0 opacity-0 transition-opacity duration-150 motion-reduce:transition-none group-hover/node:visible group-hover/node:opacity-100">
+      <Bubble at={{ x: NW / 2, y: side.below ? NH : 0 }} below={side.below} align={side.align} zoom={zoom} tone="plain">
+        {children}
+      </Bubble>
+    </div>
+  )
+}
 
 const ZoneNode = memo(function ZoneNode({ data }: NodeProps<Node<ZoneData>>) {
   return (
@@ -482,9 +498,9 @@ function ElkEdge({ data, markerEnd, markerStart }: EdgeProps<Edge<EdgeData>>) {
       )}
       {data.bubble && (
         <EdgeLabelRenderer>
-          <Bubble at={box ? { x: box.x + box.w / 2, y: data.bubble.below ? box.y + box.h : box.y } : mid(data.points)} below={data.bubble.below}>
+          <SceneBubble at={box ? { x: box.x + box.w / 2, y: data.bubble.below ? box.y + box.h : box.y } : mid(data.points)} below={data.bubble.below}>
             {data.bubble.content}
-          </Bubble>
+          </SceneBubble>
         </EdgeLabelRenderer>
       )}
       {data.nums?.length && (
@@ -502,31 +518,13 @@ function ElkEdge({ data, markerEnd, markerStart }: EdgeProps<Edge<EdgeData>>) {
   )
 }
 
-/**
- * 線のそばに出す吹き出し(再生中の場面の説明)。線のラベルの上に置き、図の上の方の線では下に置く(枠の上で切れないように)。
- * 図をどれだけ縮めても読めるよう、倍率を打ち消して画面上の大きさを一定にする
- */
-function Bubble({ at, below, children }: { at: Pt; below: boolean; children: ReactNode }) {
+/** 線のそばに出す吹き出し(再生中の場面の説明)。線のラベルの上に置き、図の上の方の線では下に置く(枠の上で切れないように) */
+function SceneBubble({ at, below, children }: { at: Pt; below: boolean; children: ReactNode }) {
   const { zoom } = useViewport()
   return (
-    <div
-      data-bubble
-      aria-live="polite"
-      className="nodrag nopan pointer-events-none absolute z-10 origin-top-left"
-      style={{ transform: `translate(${at.x}px, ${at.y}px) scale(${1 / zoom})` }}
-    >
-      <div
-        className={cn(
-          "relative w-max max-w-80 animate-page-in rounded-lg border border-primary-ring bg-panel px-3 py-2 text-left text-sm leading-relaxed text-ink shadow-md motion-reduce:animate-none",
-          below ? "translate-x-[-50%] translate-y-7" : "translate-x-[-50%] translate-y-[calc(-100%-1.75rem)]",
-          // 吹き出しの尾。線の側に向ける
-          "before:absolute before:left-1/2 before:size-2.5 before:-translate-x-1/2 before:rotate-45 before:border-primary-ring before:bg-panel",
-          below ? "before:-top-[5.5px] before:border-t before:border-l" : "before:-bottom-[5.5px] before:border-r before:border-b",
-        )}
-      >
-        {children}
-      </div>
-    </div>
+    <Bubble at={at} below={below} zoom={zoom} live>
+      {children}
+    </Bubble>
   )
 }
 
@@ -553,38 +551,6 @@ const OVERLAY_ZOOM = 2
 const fitOptions = (width: number) => ({ padding: `${padFor(width)}px` as const, minZoom: MIN_ZOOM, maxZoom: MAX_ZOOM })
 /** 全体を入れるときの最小の倍率。これより小さくすると部品の形も見分けられない */
 const MIN_ZOOM = 0.2
-
-/**
- * 枠の高さの上限。図の全体が1画面に収まる高さ(画面の高さから上の見出しなどの分を引く)。
- * これより高くすると大きく描けても全体を見渡せなくなる
- */
-const docFrame = () => Math.min(1100, Math.max(480, window.innerHeight - 200))
-
-/** 枠の幅で図の全体を入れたときの倍率(高さは上限まで伸ばせるとする) */
-function fitZoom(graph: { width?: number; height?: number }, width: number, max: number) {
-  const pad = padFor(width)
-  return Math.min(fitOptions(width).maxZoom, (width - 2 * pad) / (graph.width ?? 1), (max - 2 * pad - 24) / (graph.height ?? 1))
-}
-
-/**
- * 横に流すか縦に流すか。ふだんは横(左から右へ読む)にし、横では読めないほど小さくなるが
- * 縦なら全体を読める大きさで入るときだけ縦にする。どちらでも入りきらないなら横のまま、横へ見て回る
- * (縦にすると縦横の両方にはみ出しやすく、かえって追いにくい)
- */
-function pickDir(l: Record<Dir, Laid>, width: number, max: number): Dir {
-  return !narrow(width) && fitZoom(l.RIGHT.out, width, max) < READABLE && fitZoom(l.DOWN.out, width, max) >= READABLE ? "DOWN" : "RIGHT"
-}
-
-/** 部品の文字が読める最小の倍率。横に流すと全体がこれより小さくなり、縦なら読める大きさで入るときは縦に流す */
-const READABLE = 0.8
-
-/** 枠の高さ。最初は等倍(図の文字を本文の段階どおりの大きさ)で描くので、等倍の図の高さに合わせる。高すぎる図は上限で切って中で動かす */
-function frameHeight(graph: { width?: number; height?: number }, width: number, max: number) {
-  const pad = padFor(width)
-  const zoom = 1
-  // 右下の操作ボタンと図が重ならないよう、下に少し足す
-  return Math.round(Math.min(max, Math.max(160, (graph.height ?? 1) * zoom + 2 * pad + 24)))
-}
 
 const ARIA_LABELS = {
   "node.a11yDescription.default": "Enter で選択します。",
@@ -622,6 +588,8 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
   const overlay = useOverlayHeight()
   // 読み手が拡大・移動したか。したあとは、列の幅を変えても最初の見え方に戻さず、倍率と見ていた所を保つ
   const moved = useRef(false)
+  // 最初の見え方の倍率と、全体が入るか(chooseFit の結果)
+  const first = useRef<Fit | null>(null)
 
   useEffect(() => {
     let alive = true
@@ -642,7 +610,7 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
     void rf.fitView({ ...fitOptions(w), maxZoom: 1, duration })
   }, [rf])
   /**
-   * 最初の見え方。図の文字をほかの部品の文字と同じ大きさにするため等倍で描く。
+   * 最初の見え方。倍率は chooseFit で決める(全体が読める大きさで入るなら全体を、等倍より大きくはしない)。
    * 枠に入りきるなら中央に、入りきらないなら強調した部品(なければ流れの始まりの左上)を見せ、残りはドラッグで見る
    */
   const initial = useCallback(() => {
@@ -657,16 +625,17 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
       void rf.fitView({ padding: `${FIT_PAD}px`, minZoom: MIN_ZOOM, maxZoom: OVERLAY_ZOOM }).then(() => setFitted(true))
       return
     }
-    const fits = gw + 2 * FIT_PAD <= w && gh + 2 * FIT_PAD + 24 <= h
+    const zoom = first.current?.scale ?? 1
+    const fits = gw * zoom + 2 * FIT_PAD <= w && gh * zoom + 2 * FIT_PAD + 24 <= h
     const hl = hlKey ? hlKey.split(" ") : []
     const focusIds = spec.components.filter((c) => hl.includes(c.id) || (zonesOf(spec, c.zone).some((z) => hl.includes(z)))).map((c) => ({ id: c.id }))
     if (!fits && focusIds.length) {
       void rf.fitView({ nodes: focusIds, padding: `${FIT_PAD}px`, minZoom: 1, maxZoom: 1 }).then(() => setFitted(true))
       return
     }
-    const x = gw + 2 * FIT_PAD <= w ? (w - gw) / 2 : FIT_PAD
-    const y = gh + 2 * FIT_PAD + 24 <= h ? (h - 24 - gh) / 2 : FIT_PAD
-    void rf.setViewport({ x, y, zoom: 1 }).then(() => setFitted(true))
+    const x = gw * zoom + 2 * FIT_PAD <= w ? (w - gw * zoom) / 2 : FIT_PAD
+    const y = gh * zoom + 2 * FIT_PAD + 24 <= h ? (h - 24 - gh * zoom) / 2 : FIT_PAD
+    void rf.setViewport({ x, y, zoom }).then(() => setFitted(true))
     // 強調は配列の中身(hlKey)で比べる(呼び出し側が毎回新しい配列を渡しても、図を入れ直さない)
   }, [rf, laid, hlKey, spec, overlay])
 
@@ -677,11 +646,13 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
     const schedule = () => {
       cancelAnimationFrame(frame)
       const w = wrap.current?.clientWidth ?? 1000
-      const max = overlay ?? docFrame()
-      const d = pickDir(all, w, max)
+      // 横に流す配置と縦に流す配置から、枠に大きく入るほうを選ぶ(ER図・状態遷移図と同じ決め方)。右下の操作ボタンの分だけ枠の下を足す
+      const f = chooseFit([all.RIGHT.out, all.DOWN.out].map((g) => ({ width: g.width ?? 0, height: g.height ?? 0 })), w, { pad: padFor(w), overlay, extra: 24 })
+      const d: Dir = f.index ? "DOWN" : "RIGHT"
       setDir(d)
-      // 高さを変えてから(次のフレームで)最初の見え方にする。オーバーレイでは枠を画面いっぱいにする
-      setHeight(overlay ?? frameHeight(all[d].out, w, max))
+      first.current = f
+      // 高さを変えてから(次のフレームで)最初の見え方にする
+      setHeight(f.frameH)
       frame = requestAnimationFrame(() => requestAnimationFrame(() => initial()))
     }
     let lastW = wrap.current.clientWidth
@@ -752,7 +723,18 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
       const p = serviceProvider(c.service)
       return p && !zonesOf(spec, c.zone).some((z) => zones.get(z)?.provider === p) ? p : undefined
     }
-    const compNode = (n: ElkNode, parentId?: string): Node<CompData> => {
+    // 吹き出しが図の端で切れないよう、上の段の部品は下に、左右の端の部品は内側に寄せて出す(図全体の外枠で決める)
+    const edge = { top: Infinity, left: Infinity, right: -Infinity }
+    const walk = (ns: ElkNode[], ox: number, oy: number) =>
+      ns.forEach((n) => {
+        if (n.id.startsWith("zone:")) return walk(n.children ?? [], ox + n.x!, oy + n.y!)
+        edge.top = Math.min(edge.top, oy + n.y!)
+        edge.left = Math.min(edge.left, ox + n.x!)
+        edge.right = Math.max(edge.right, ox + n.x! + NW)
+      })
+    walk(laid.out.children ?? [], 0, 0)
+    const tipSide = (x: number, y: number): TipSide => ({ below: y - edge.top < NH, align: x - edge.left < NW / 2 ? "start" : edge.right - (x + NW) < NW / 2 ? "end" : "center" })
+    const compNode = (n: ElkNode, parentId: string | undefined, ox: number, oy: number): Node<CompData> => {
       const c = comps.get(n.id)!
       const state = !active ? "idle" : related.has(c.id) ? "rel" : "dim"
       return {
@@ -760,20 +742,22 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
         type: "comp",
         parentId,
         position: { x: n.x!, y: n.y! },
-        data: { id: c.id, name: c.name, tech: c.tech, desc: c.desc, kind: c.kind, icon: c.icon, provider: ownProvider(c), change: c.change, review: model.review.get(c.id)?.status, state, flash: changed.has(c.id), impacts: model.impactsFor(c.id).map((x) => x.id) },
+        data: { id: c.id, name: c.name, tech: c.tech, desc: c.desc, kind: c.kind, icon: c.icon, provider: ownProvider(c), tip: tipSide(ox + n.x!, oy + n.y!), change: c.change, review: model.review.get(c.id)?.status, state, flash: changed.has(c.id), impacts: model.impactsFor(c.id).map((x) => x.id) },
         draggable: false,
+        // 指を置いた部品を、ほかの部品より前に出す(説明の吹き出しが隠れないように)。React Flow が z-index をインラインで書くので ! で上書きする
+        className: "group/node hover:z-[1001]!",
         width: NW,
         height: NH,
       }
     }
     // 入れ子のゾーンは、外側を先に置き、中身は外側からの相対位置にする(React Flow の parentId)
-    const add = (ns: ElkNode[], parentId?: string) => {
+    const add = (ns: ElkNode[], parentId?: string, ox = 0, oy = 0) => {
       for (const n of ns) {
         if (n.id.startsWith("zone:")) {
           const z = zones.get(n.id.slice(5))!
           nodes.push({ id: n.id, type: "zone", parentId, position: { x: n.x!, y: n.y! }, data: { name: z.name, provider: z.provider }, style: { width: n.width, height: n.height }, selectable: false, draggable: false, focusable: false, zIndex: -1 })
-          add(n.children ?? [], n.id)
-        } else nodes.push(compNode(n, parentId))
+          add(n.children ?? [], n.id, ox + n.x!, oy + n.y!)
+        } else nodes.push(compNode(n, parentId, ox, oy))
       }
     }
     add(laid.out.children ?? [])
