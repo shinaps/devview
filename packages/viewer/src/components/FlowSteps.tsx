@@ -225,8 +225,7 @@ export function FlowSteps({ flow }: { flow: Flow }) {
         {stages.map((st) => (
           <Stage key={st.a} flow={flow} stage={st} pos={pos} many={stages.length > 1} />
         ))}
-        {/* 区切った続きの図が縦に並ぶと操作が図の下の遠くになるので、本文の下端に留めておく(どの図を見ていても次へ進める) */}
-        <div data-player className={cn("flex items-center gap-1.5 rounded-lg border border-line bg-panel px-2 py-1.5 text-xs", stages.length > 1 && "sticky bottom-2 z-10 shadow-sm")}>
+        <div data-player className="flex items-center gap-1.5 rounded-lg border border-line bg-panel px-2 py-1.5 text-xs">
           <PlayerButton label="前へ" onClick={() => move(-1)}>
             <ChevronLeft aria-hidden="true" />
           </PlayerButton>
@@ -279,9 +278,7 @@ function show(els: Element[]) {
   while (sc && !(/(auto|scroll)/.test(getComputedStyle(sc).overflowY) && sc.scrollHeight > sc.clientHeight)) sc = sc.parentElement
   const host = sc ?? document.scrollingElement!
   const view = sc ? sc.getBoundingClientRect() : { top: 0, height: innerHeight }
-  // 下端に留めた再生の操作に隠れない所まで
-  const player = els[0].closest("[data-flow-steps]")?.querySelector("[data-player]")?.getBoundingClientRect()
-  const bottom = Math.min(view.top + view.height, player && player.top > view.top + view.height / 2 ? player.top - 8 : Infinity)
+  const bottom = view.top + view.height
   const rs = els.map((e) => e.getBoundingClientRect())
   const top = Math.min(...rs.map((r) => r.top))
   const end = Math.max(...rs.map((r) => r.bottom))
