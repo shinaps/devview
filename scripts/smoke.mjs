@@ -481,13 +481,17 @@ const checkFrame = async (name, sandbox, scheme) => {
           await page.waitForTimeout(300)
           const bad = await app.locator("main").evaluate((m) => {
             const ov = (a, b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1
-            const labels = [...m.querySelectorAll(".react-flow__edgelabel-renderer > div:not([data-bubble])")].map((e) => ({ t: e.textContent, r: e.getBoundingClientRect() }))
-            const nodes = [...m.querySelectorAll(".react-flow__node-comp")].map((e) => e.getBoundingClientRect())
             const out = []
-            labels.forEach((l, i) => {
-              if (nodes.some((n) => ov(n, l.r))) out.push(`「${l.t}」が部品に重なる`)
-              labels.slice(i + 1).forEach((o) => ov(o.r, l.r) && out.push(`「${l.t}」と「${o.t}」が重なる`))
-            })
+            // 図ごとに比べる。枠より大きい図は枠の外が切れて見えないが、要素の位置は枠の外にもあるので、
+            // ページ全体で比べると、隣の図の部品と「重なる」と誤って数えてしまう
+            for (const f of m.querySelectorAll(".react-flow")) {
+              const labels = [...f.querySelectorAll(".react-flow__edgelabel-renderer > div:not([data-bubble])")].map((e) => ({ t: e.textContent, r: e.getBoundingClientRect() }))
+              const nodes = [...f.querySelectorAll(".react-flow__node-comp")].map((e) => e.getBoundingClientRect())
+              labels.forEach((l, i) => {
+                if (nodes.some((n) => ov(n, l.r))) out.push(`「${l.t}」が部品に重なる`)
+                labels.slice(i + 1).forEach((o) => ov(o.r, l.r) && out.push(`「${l.t}」と「${o.t}」が重なる`))
+              })
+            }
             return out
           })
           if (bad.length) throw new Error(bad.join(", "))

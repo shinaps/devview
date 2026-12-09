@@ -352,7 +352,13 @@ async function layoutDir(spec: Spec, sizes: Sizes, dir: Dir, bound?: number): Pr
   const filled = (id: string): boolean => spec.components.some((c) => c.zone === id) || spec.zones.some((z) => parent.get(z.id) === id && filled(z.id))
   // 1段の数の上限は、ゾーンの中にも同じ設定を渡す(ルートだけでは中の段に効かない)
   const narrowOpts: Record<string, string> = bound
-    ? { "elk.layered.layering.strategy": "COFFMAN_GRAHAM", "elk.layered.layering.coffmanGraham.layerBound": String(bound), "elk.aspectRatio": "0.2" }
+    ? {
+        "elk.layered.layering.strategy": "COFFMAN_GRAHAM",
+        "elk.layered.layering.coffmanGraham.layerBound": String(bound),
+        "elk.aspectRatio": "0.2",
+        // 段ごとの箱を左に寄せる(線をまっすぐにするために箱を左右にずらすと、入れ子のゾーンが段ごとに右へずれて横に広がる)
+        "elk.layered.nodePlacement.strategy": "SIMPLE",
+      }
     : {}
   const zoneNode = (z: Spec["zones"][number]): ElkNode => ({
     id: `zone:${z.id}`,
@@ -433,7 +439,8 @@ async function layoutDir(spec: Spec, sizes: Sizes, dir: Dir, bound?: number): Pr
     const rest = labels.map((l, i) => (reserved.has(i) ? undefined : l))
     const placed = placeLabels(paths, rest, [...boxes, ...zoneTitles, ...elkBoxes.filter((b) => !!b)])
     const labelBoxes = elkBoxes.map((b, i) => b ?? placed.boxes[i])
-    const hit = (a: Box, b: Box) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
+    // 少しの余白を見て判定する(ぎりぎりで接するラベルは、拡大したときに部品と重なって見える)
+    const hit = (a: Box, b: Box, m = 4) => a.x < b.x + b.w + m && b.x < a.x + a.w + m && a.y < b.y + b.h + m && b.y < a.y + a.h + m
     result = { out, paths, labelBoxes, clash: labelBoxes.some((l) => l && boxes.some((b) => hit(l, b))) }
     if (!placed.failed.length) break
     placed.failed.forEach((i) => reserved.add(i))
