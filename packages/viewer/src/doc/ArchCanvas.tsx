@@ -1231,7 +1231,12 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
   const [fitted, setFitted] = useState(false)
   const [height, setHeight] = useState(480)
   // ホバー中の部品か線。それに関わる部品と線を浮かせる
-  const [hover, setHover] = useState<{ node: string } | { edge: number } | null>(null)
+  // ホバーは、立ったときの場面(再生中の光らせる手順)と組で持ち、場面が変わったら外す。手順を選ぶと本文と図が送られ、止まった指の下を通った部品への
+  // ホバー(マウスの入り)だけが残り、出たことが届かないまま、ホバーした部品の扱いが再生の吹き出しより先に立ち続けることがあるため(次に指を動かせば、またホバーが立つ)
+  const activeKey = route?.active?.join(",")
+  const [hoverAt, setHoverAt] = useState<{ h: { node: string } | { edge: number }; at?: string } | null>(null)
+  const hover = hoverAt && hoverAt.at === activeKey ? hoverAt.h : null
+  const setHover = useCallback((h: { node: string } | { edge: number } | null) => setHoverAt(h && { h, at: activeKey }), [activeKey])
   const rf = useReactFlow()
   const wrap = useRef<HTMLDivElement>(null)
   // オーバーレイの中なら、枠に使える高さ。図を画面いっぱいに大きく描く
@@ -1479,11 +1484,10 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
     return { nodes, edges, scene }
     // highlight は呼び出しごとに新しい配列になりうるので、中身(hlGiven・routeKey)で比べる
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [all, laid, dir, model, changed, hover, hlGiven, routeKey])
+  }, [all, laid, dir, model, changed, hover, hlGiven, routeKey, setHover])
 
   // 再生で手順が変わったら、いまの手順のラベル(なければ光っている部品)が枠の外にあるとき、倍率を変えずに枠の中へ送る。
   // 縮めずに描いた大きな図では、手順が枠の横の外にあり、本文をスクロールしても見えないため。枠の中にあれば動かさない
-  const activeKey = route?.active?.join(",")
   const panned = useRef<string | undefined>(undefined)
   useEffect(() => {
     if (activeKey === undefined) panned.current = undefined

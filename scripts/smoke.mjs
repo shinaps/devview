@@ -2340,7 +2340,10 @@ const checkFlowBranch = async () => {
     const n = await player.locator('[aria-label^="手順 "]').count()
     for (let k = 0; k < n; k++) {
       await player.locator(`[aria-label="手順 ${k + 1}"]`).click()
-      // 指は再生の操作の数字の上に置く(図の外。図が送られても部品やラベルが指の下に来ず、ホバーが吹き出しより先に立たない)
+      // 指は図の隅を通してから再生の操作の数字の上に置く(手順を押したときに図が送られ、指の下を通った部品へのホバーが残ると、
+      // ホバーした部品の説明が再生の吹き出しより先に立つ。ここでは吹き出しの文を見るので、ホバーを外す)
+      const bb = await flow.locator(".react-flow").last().boundingBox()
+      if (bb) await page.mouse.move(bb.x + 2, Math.min(Math.max(bb.y + 2, 2), 898))
       await player.locator("[data-pos]").hover()
       await until(async () => {
         await ctx.clock.runFor(100)

@@ -91,6 +91,8 @@ function scopeTo(spec: Spec, steps: Flow["steps"], nums: string[]): { spec: Spec
   return { spec: { ...spec, components, zones: spec.zones.filter((z) => zones.has(z.id)), connections: used }, edges }
 }
 
+/** 続きの図の上の、図の番号の行(「①〜⑥」)と間の高さ(px) */
+const STAGE_CAPTION = 32
 /** 区切らずに1枚で描く手順(場面)の数の上限。これより多い流れは、手順の線とラベルが1枚の図に重なって番号を追えなくなる */
 const STAGE_MAX = 7
 /** 区切るときの1枚の手順の数の上限 */
@@ -233,20 +235,18 @@ export function FlowSteps({ flow }: { flow: Flow }) {
       move(e.key === "ArrowRight" ? 1 : -1)
     }
   }
-  // 大きく見る画面では、図の枠の高さを、画面から図以外(カードの見出し・再生の操作・余白)の分を引いた高さにする。
-  // 画面の高さのまま渡すと、再生の操作が画面の下の外に押し出される。続きの図が複数あるときは、1枚ずつ画面に入る高さにし、操作は画面の下に留める
+  // 大きく見る画面では、図の場所(stagesBox)の高さを、画面から図以外(カードの見出し・再生の操作・余白)の分を引いた高さにする。
+  // 画面の高さのまま渡すと、再生の操作が画面の下の外に押し出される。続きの図が複数あるときは、図の場所の中を縦に送り、1枚ずつ図の場所に入る高さにする
+  // (操作を sticky で画面の下に留める手は、カードの overflow-hidden で効かない)
   const overlay = useOverlayHeight()
-  const player = useRef<HTMLDivElement>(null)
+  const stagesBox = useRef<HTMLDivElement>(null)
   const [room, setRoom] = useState<number | null>(null)
   useLayoutEffect(() => {
     const root = box.current
     const content = root?.closest("[data-overlay] .overflow-auto")?.firstElementChild
-    if (overlay === null || !root || !content) return
+    if (overlay === null || !root || !content || !stagesBox.current) return
     const measure = () => {
-      const frames = [...root.querySelectorAll<HTMLElement>("[data-stage] > [data-canvas] > div")].reduce((n, e) => n + e.offsetHeight, 0)
-      const caps = [...root.querySelectorAll<HTMLElement>("[data-stage] > span")].reduce((n, e) => n + e.offsetHeight, 0)
-      // 図以外の高さ = 中身の高さ - 図の枠の高さ。続きの図が複数なら、見出しと操作の分だけを引く(図は1枚ずつ見る)
-      const other = stages.length > 1 ? (player.current?.offsetHeight ?? 0) + caps / stages.length + 24 : content.getBoundingClientRect().height - frames
+      const other = content.getBoundingClientRect().height - (stagesBox.current?.offsetHeight ?? 0)
       const next = Math.max(240, Math.floor(overlay - other))
       setRoom((r) => (r !== null && Math.abs(r - next) < 2 ? r : next))
     }
@@ -260,12 +260,20 @@ export function FlowSteps({ flow }: { flow: Flow }) {
     <div ref={box} data-flow-steps className="px-4.5 pt-1 pb-4" onKeyDown={onKey} onKeyUp={(e) => e.key === " " && e.preventDefault()}>
       {/* 図を主役にする: 図を幅いっぱいに大きく描き、その下に操作を置く。手順の説明は図の線(自分自身への手順はその部品)のそばに出す */}
       <div className="grid grid-cols-[minmax(0,1fr)] gap-2 text-sm leading-normal">
-        <OverlayCtx value={overlay === null ? null : (room ?? overlay)}>
-          {stages.map((st) => (
-            <Stage key={st.a} flow={flow} stage={st} scene={pos === null ? undefined : scenes[pos]} pos={pos} many={stages.length > 1} />
-          ))}
-        </OverlayCtx>
-        <div ref={player} data-player className={cn("flex items-center gap-1.5 rounded-lg border border-line bg-panel px-2 py-1.5 text-xs", overlay !== null && "sticky bottom-0 z-10")}>
+        <div
+          ref={stagesBox}
+          data-stages
+          className={cn("grid grid-cols-[minmax(0,1fr)] gap-2", overlay !== null && stages.length > 1 && "overflow-y-auto")}
+          style={overlay !== null && stages.length > 1 && room !== null ? { height: room } : undefined}
+        >
+          {/* 続きの図の1枚には、図の場所から図の番号の行(STAGE_CAPTION)を除いた高さを渡す */}
+          <OverlayCtx value={overlay === null ? null : stages.length > 1 ? (room ?? overlay) - STAGE_CAPTION : (room ?? overlay)}>
+            {stages.map((st) => (
+              <Stage key={st.a} flow={flow} stage={st} scene={pos === null ? undefined : scenes[pos]} pos={pos} many={stages.length > 1} />
+            ))}
+          </OverlayCtx>
+        </div>
+        <div data-player className="flex items-center gap-1.5 rounded-lg border border-line bg-panel px-2 py-1.5 text-xs">
           <PlayerButton label="前へ" onClick={() => move(-1)}>
             <ChevronLeft aria-hidden="true" />
           </PlayerButton>
