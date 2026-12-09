@@ -1177,7 +1177,16 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
     if (overlay || !laid || !focus || !model.components.has(focus.id)) return
     const ids = new Set([focus.id])
     spec.connections.forEach((k) => (k.from === focus.id || k.to === focus.id) && (ids.add(k.from), ids.add(k.to)))
-    const frame = requestAnimationFrame(() => void rf.fitView({ nodes: [...ids].map((id) => ({ id })), padding: "15%", maxZoom: MAX_ZOOM, duration: 300 }))
+    // 部品と接続先がもう枠の中に見えていれば図は動かさない(ページをその部品まで送るだけにする)。
+    // 枠は図の高さまで伸ばしてあるので、寄せると送った先から部品が動いて画面の外へ出ていく
+    const shown = () => {
+      const f = wrap.current?.getBoundingClientRect()
+      return !!f && [...ids].every((id) => {
+        const r = wrap.current?.querySelector(`.react-flow__node[data-id="${CSS.escape(id)}"]`)?.getBoundingClientRect()
+        return !!r && r.left >= f.left && r.right <= f.right && r.top >= f.top && r.bottom <= f.bottom
+      })
+    }
+    const frame = requestAnimationFrame(() => !shown() && void rf.fitView({ nodes: [...ids].map((id) => ({ id })), padding: "15%", maxZoom: MAX_ZOOM, duration: 300 }))
     return () => cancelAnimationFrame(frame)
   }, [laid, focus, model.components, spec.connections, rf, overlay])
 
