@@ -2,12 +2,12 @@ import { unlinkedEndpoints, type Endpoint, type Flow, type Story } from "@shinap
 import { ChevronDown, TriangleAlert, Workflow } from "lucide-react"
 import { useState } from "react"
 import { cn } from "@/lib/utils"
-import { Card, Checks, chipsClass, Collapse, LeavesView, Method, Page, RefChip, ImpactOf, ReviewOf, RowId, ScrollX } from "../components/parts"
-import { Sequence } from "../components/Sequence"
+import { Card, Checks, chipsClass, Collapse, LeavesView, Method, Page, RefChip, ImpactOf, ReviewOf, RowId } from "../components/parts"
+import { FlowSteps } from "../components/FlowSteps"
 import { useSpecData, useUI } from "../lib/store"
 
 /**
- * ストーリーごとに、受け入れ条件と、それを実現するフロー(シーケンス図)・API・部品を並べて見せる。
+ * ストーリーごとに、受け入れ条件と、それを実現するフロー(手順図)・API・部品を並べて見せる。
  * フローは独立したビューにせず、関わるストーリーの中に出す(どのストーリーにも属さないフローは下にまとめる)
  */
 export function Stories() {
@@ -152,7 +152,7 @@ export function Endpoints({ items }: { items: Endpoint[] }) {
   )
 }
 
-/** フローの見出しとシーケンス図。同じフローが複数のストーリーに出るときも、選択と影響・実装の印はどこでも同じに出す */
+/** フローの見出しと手順図。同じフローが複数のストーリーに出るときも、選択と影響・実装の印はどこでも同じに出す */
 export function FlowBlock({ flow, story, first, anchor }: { flow: Flow; story?: string; first?: boolean; anchor: boolean }) {
   const { select, selected } = useUI()
   const current = selected === flow.id
@@ -172,9 +172,7 @@ export function FlowBlock({ flow, story, first, anchor }: { flow: Flow; story?: 
           <ReviewOf id={flow.id} label />
         </span>
       </button>
-      <ScrollX className="px-1 pb-2">
-        <Sequence flow={flow} emphasis={story} />
-      </ScrollX>
+      <FlowSteps flow={flow} story={story} />
     </section>
   )
 }

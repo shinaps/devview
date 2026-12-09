@@ -225,15 +225,20 @@ for (const [name, sandbox] of Object.entries(frames)) {
         // 別のビューに移る要素(概要の影響の要約など)もあるので、移ったら元のビューに戻ってから次を押す
         for (let i = 0; i < n; i++)
           await step(`spec ${s} ${v} ref ${i}`, async () => {
-            // 読める倍率で一部だけ見せている構成図の、枠の外の部品は押せない(人もドラッグしてから押す)ので飛ばす
-            const outside = await refs.nth(i).evaluate((e) => {
+            // 構成図の部品は、人に見えていて押せる所だけ押す。読める倍率で一部だけ見せている図の枠の外や、ズームのボタンの下は飛ばす。
+            // 横に留めた(sticky)図はスクロールに合わせて動き、Playwright が「止まっていない」と待ち続けることがあるので、そのときは force で押し直す
+            const where = await refs.nth(i).evaluate((e) => {
               const flow = e.closest(".react-flow")
-              if (!flow) return false
+              if (!flow) return "page"
+              e.scrollIntoView({ block: "center" })
               const r = e.getBoundingClientRect(), f = flow.getBoundingClientRect()
-              return r.right < f.left || r.left > f.right || r.bottom < f.top || r.top > f.bottom
+              const x = (r.left + r.right) / 2, y = (r.top + r.bottom) / 2
+              if (x < f.left || x > f.right || y < f.top || y > f.bottom) return "hidden"
+              return e.contains(document.elementFromPoint(x, y)) ? "flow" : "hidden"
             })
-            if (outside) return
-            await refs.nth(i).click({ timeout: 2000 })
+            if (where === "hidden") return
+            if (where === "flow") await refs.nth(i).click({ timeout: 1500 }).catch(() => refs.nth(i).click({ timeout: 2000, force: true }))
+            else await refs.nth(i).click({ timeout: 2000 })
             if ((await link.getAttribute("aria-current")) !== "page") await link.click()
           })
         // コードの場所を開く

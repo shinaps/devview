@@ -23,7 +23,7 @@ const LABEL_PAD_X = 14
 type Pt = { x: number; y: number }
 type CompData = { id: string; name: string; tech: string; kind: ComponentKind; change?: ChangeKind; review?: ReviewStatusKind; state: "sel" | "rel" | "dim" | "idle"; flash: boolean; part: boolean; impacts: string[] }
 type ZoneData = { name: string }
-type EdgeData = { points: Pt[]; label: string; labelBox?: Box; async?: boolean; removed?: boolean; state: "on" | "dim" | "idle"; onHover: (on: boolean) => void }
+type EdgeData = { points: Pt[]; label: string; labelBox?: Box; nums?: number[]; async?: boolean; removed?: boolean; state: "on" | "dim" | "idle"; onHover: (on: boolean) => void }
 
 /* ---------- ラベルの幅 ---------- */
 
@@ -477,9 +477,26 @@ function ElkEdge({ data, markerEnd, markerStart }: EdgeProps<Edge<EdgeData>>) {
           </div>
         </EdgeLabelRenderer>
       )}
+      {data.nums?.length && (
+        <EdgeLabelRenderer>
+          {/* フローの手順の番号。ラベルの上(ラベルがなければ線の中ほど)に置く。左右に置くと部品に隠れることがある */}
+          <div
+            className="nodrag nopan pointer-events-none absolute rounded-full bg-primary px-1.5 text-2xs leading-4 font-semibold whitespace-nowrap text-white tabular-nums"
+            style={{ transform: box ? `translate(${box.x + box.w / 2}px, ${box.y}px) translate(-50%, calc(-100% - 2px))` : `translate(${mid(data.points).x}px, ${mid(data.points).y}px) translate(-50%, -50%)` }}
+          >
+            {data.nums.map(circled).join("")}
+          </div>
+        </EdgeLabelRenderer>
+      )}
     </>
   )
 }
+
+const mid = (pts: Pt[]) => pts[Math.floor(pts.length / 2)] ?? { x: 0, y: 0 }
+const circled = (n: number) => (n <= 20 ? String.fromCodePoint(0x2460 + n - 1) : `(${n})`)
+
+/** フローの手順を構成図の上にたどるときの指定。active は光らせる手順(0 から)。なければ手順すべて */
+export type Route = { steps: { from: string; to: string }[]; active?: number }
 
 const nodeTypes = { comp: CompNode, zone: ZoneNode }
 const edgeTypes = { elk: ElkEdge }
@@ -577,10 +594,15 @@ function impactComponents(model: Model, targets: string[]): Set<string> {
   return out
 }
 
-function Canvas({ spec: given, compact, highlight }: { spec?: Spec; compact?: boolean; highlight?: string[] }) {
+function Canvas({ spec: given, compact, highlight: given_hl, route }: { spec?: Spec; compact?: boolean; highlight?: string[]; route?: Route }) {
   const { model, changed } = useSpecData()
   const { selected, select, focus } = useUI()
   const spec = given ?? model.spec
+  // 手順をたどるときは、光らせる手順の部品(なければ手順に出てくる部品すべて)を強調する
+  const routeSteps = route ? (route.active !== undefined ? [route.steps[route.active]] : route.steps) : undefined
+  const highlight = routeSteps ? routeSteps.flatMap((x) => [x.from, x.to]) : given_hl
+  const hlGiven = given_hl?.join(" ") ?? ""
+  const routeKey = route ? `${route.steps.map((x) => `${x.from}>${x.to}`).join(" ")}|${route.active ?? ""}` : ""
   const [all, setAll] = useState<Awaited<ReturnType<typeof layout>> | null>(null)
   const [dir, setDir] = useState<Dir>("RIGHT")
   const laid = all?.[dir]
@@ -603,7 +625,8 @@ function Canvas({ spec: given, compact, highlight }: { spec?: Spec; compact?: bo
     }
   }, [spec])
 
-  const hlKey = highlight?.join(" ") ?? ""
+  // 図を寄せる先。手順をたどるときは手順すべての部品にする(手順にマウスを乗せるたびに図が動かないように)
+  const hlKey = (route ? route.steps.flatMap((x) => [x.from, x.to]) : highlight)?.join(" ") ?? ""
   /** 図を枠に入れる。読めないほど小さくなるなら、読める倍率で流れの始まり(左か上)から見せる。whole なら必ず全体を入れる */
   const fit = useCallback(
     (duration = 0, whole = false) => {
@@ -683,11 +706,19 @@ function Canvas({ spec: given, compact, highlight }: { spec?: Spec; compact?: bo
     // 文書の構成図は、書き手が指した部品(ゾーンなら中の部品)を、何も選んでいない間ずっと浮かせる
     const marked = highlight?.length ? new Set(spec.components.filter((c) => highlight.includes(c.id) || (c.zone && highlight.includes(c.zone))).map((c) => c.id)) : undefined
     const reach = impact ? impactComponents(model, impact.targets) : !hover && !selComp ? marked : undefined
+    // 手順をたどるときは、手順のやりとりにあたる線(向きは問わない)と、その手順の番号
+    const nums = new Map<Spec["connections"][number], number[]>()
+    if (route && reach === marked)
+      route.steps.forEach((x, j) => {
+        if (route.active !== undefined && route.active !== j) return
+        const k = spec.connections.find((k) => (k.from === x.from && k.to === x.to) || (k.from === x.to && k.to === x.from))
+        if (k) nums.set(k, [...(nums.get(k) ?? []), j + 1])
+      })
     // 強調の起点: ホバー中の線 > ホバー中の部品 > 選択中の部品
     const hoverEdge = hover && "edge" in hover ? spec.connections[hover.edge] : undefined
     const focusComp = hover && "node" in hover ? hover.node : hoverEdge ? null : selComp
     const isOn = (k: Spec["connections"][number]) =>
-      reach ? reach.has(k.from) && reach.has(k.to) : hoverEdge ? k === hoverEdge : !!focusComp && (k.from === focusComp || k.to === focusComp)
+      route && reach === marked ? nums.has(k) : reach ? reach.has(k.from) && reach.has(k.to) : hoverEdge ? k === hoverEdge : !!focusComp && (k.from === focusComp || k.to === focusComp)
     const active = !!(hoverEdge || focusComp || reach?.size)
     const related = new Set<string>(reach)
     spec.connections.forEach((k) => isOn(k) && (related.add(k.from), related.add(k.to)))
@@ -726,13 +757,15 @@ function Canvas({ spec: given, compact, highlight }: { spec?: Spec; compact?: bo
         type: "elk",
         markerEnd: marker,
         markerStart: k.both ? marker : undefined,
-        data: { points: laid.paths[i], label: k.label, labelBox: laid.labelBoxes[i], async: k.async, removed: k.change === "removed", state, onHover: (on) => setHover(on ? { edge: i } : null) },
+        data: { points: laid.paths[i], label: k.label, labelBox: laid.labelBoxes[i], nums: state === "on" ? nums.get(k) : undefined, async: k.async, removed: k.change === "removed", state, onHover: (on) => setHover(on ? { edge: i } : null) },
       }
     })
     // 選択に関わる線を最後に描いて上に出す(zIndex を使うとラベルより上に来てしまう)
     edges.sort((a, b) => Number(a.data?.state === "on") - Number(b.data?.state === "on"))
     return { nodes, edges }
-  }, [all, laid, model, selected, changed, hover, given, highlight])
+    // highlight は呼び出しごとに新しい配列になりうるので、中身(hlGiven・routeKey)で比べる
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [all, laid, model, selected, changed, hover, given, hlGiven, routeKey])
 
   return (
     <div ref={wrap} className="relative overflow-hidden rounded-xl border border-line bg-panel shadow-xs" style={{ height }}>
@@ -793,10 +826,10 @@ function Canvas({ spec: given, compact, highlight }: { spec?: Spec; compact?: bo
 /**
  * 構成図。spec を渡すと、その部品とつながりだけを描く(API ごとの構成など)。compact は小さい図のときに枠を低くする
  */
-export function ArchCanvas({ spec, compact, highlight }: { spec?: Spec; compact?: boolean; highlight?: string[] }) {
+export function ArchCanvas({ spec, compact, highlight, route }: { spec?: Spec; compact?: boolean; highlight?: string[]; route?: Route }) {
   return (
     <ReactFlowProvider>
-      <Canvas spec={spec} compact={compact} highlight={highlight} />
+      <Canvas spec={spec} compact={compact} highlight={highlight} route={route} />
     </ReactFlowProvider>
   )
 }

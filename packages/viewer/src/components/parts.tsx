@@ -328,7 +328,7 @@ export function Checks({ items, className }: { items: string[]; className?: stri
   )
 }
 
-/** 横にスクロールする箱(シーケンス図など)。端のぼかしなどの重ねる表示は付けない */
+/** 横にスクロールする箱(幅の広い表など)。端のぼかしなどの重ねる表示は付けない */
 export function ScrollX({ className, children }: { className?: string; children: ReactNode }) {
   return <div className={cn("overflow-x-auto", className)}>{children}</div>
 }

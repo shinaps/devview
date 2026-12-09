@@ -84,7 +84,7 @@ export const Story = z.object({
 export const Step = z.object({
   from: doc(Id, "participants のどれか"),
   to: doc(Id, "participants のどれか"),
-  label: Text,
+  label: doc(Text, "何をするかを短く(例: 写真の URL をもらう)。図では「from → to: label」と1行で読む"),
   type: doc(z.enum(["call", "return", "async"]).optional(), "`call` 既定 / `return` / `async`"),
   note: Text.optional(),
   /** 図では連続する同じストーリーのステップを帯でまとめる */
@@ -95,7 +95,7 @@ export const Step = z.object({
 export const Flow = z.object({
   id: doc(Id, "F-n"),
   title: Text,
-  participants: doc(z.array(Id).min(1), "部品 id, 図の左からの順"),
+  participants: doc(z.array(Id).min(1), "フローに出てくる部品 id"),
   steps: z.array(Step).min(1),
 })
 

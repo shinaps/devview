@@ -127,7 +127,7 @@ function groupEndpoints(ids: string[], isEndpoint: (id: string) => boolean): (st
 }
 
 /**
- * ストーリーとフローは文書では1つの部品にする。上に誰が・何をしたいか・なぜ、下にシーケンス図。
+ * ストーリーとフローは文書では1つの部品にする。上に誰が・何をしたいか・なぜ、下に手順図(手順の一覧と、光る構成図)。
  * ストーリーの ID ならそのフローをすべて、フローの ID ならそのフローだけを描く。どのストーリーにも属さないフローは図だけ
  */
 function StoryFlow({ id }: { id: string }) {
@@ -149,7 +149,7 @@ function StoryFlow({ id }: { id: string }) {
         </button>
       )}
       {flows.map((f, i) => (
-        <div key={f.id} className={cn(st && i === 0 && "border-t border-line")}>
+        <div key={f.id} className={cn((st || i > 0) && "border-t border-line")}>
           <FlowBlock flow={f} story={st?.id} first anchor />
         </div>
       ))}
