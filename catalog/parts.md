@@ -511,8 +511,8 @@ API ごとのカードに、説明・受け取る項目・返す項目・エラ�
   "components": [
     {"id": "web", "name": "Web", "kind": "browser", "tech": "React", "zone": "user", "desc": "利用者が開く画面。"},
     {"id": "edge", "name": "エッジ", "kind": "worker", "service": "cloudflare/workers", "zone": "cf", "desc": "静的ファイルを返し、API の呼び出しを Google Cloud へ流す。"},
-    {"id": "cache", "name": "CACHE", "kind": "kv", "service": "cloudflare/kv", "zone": "cf", "desc": "公開ページの応答を短い間だけ持つ。"},
-    {"id": "assets", "name": "ASSETS", "kind": "r2", "service": "cloudflare/r2", "zone": "cf", "change": "new", "desc": "画像と配布ファイルを置く。"},
+    {"id": "cache", "name": "CACHE", "kind": "cache", "service": "cloudflare/kv", "zone": "cf", "desc": "公開ページの応答を短い間だけ持つ。"},
+    {"id": "assets", "name": "ASSETS", "kind": "storage", "service": "cloudflare/r2", "zone": "cf", "change": "new", "desc": "画像と配布ファイルを置く。"},
     {"id": "lb", "name": "外部 LB", "kind": "gateway", "service": "gcp/load-balancing", "zone": "tokyo", "desc": "エッジからだけ受け付け、API へ振り分ける。"},
     {"id": "api", "name": "API", "kind": "worker", "service": "gcp/cloud-run", "zone": "vpc", "change": "modified", "desc": "業務の処理。VPC の中から DB に入る。"},
     {"id": "db", "name": "DB", "kind": "postgres", "service": "gcp/cloud-sql", "zone": "vpc", "desc": "注文と利用者を持つ。"},
@@ -551,8 +551,8 @@ API ごとのカードに、説明・受け取る項目・返す項目・エラ�
   "components": [
     {"id": "web", "name": "Web", "kind": "browser", "tech": "React", "zone": "user", "desc": "利用者が開く画面。"},
     {"id": "edge", "name": "エッジ", "kind": "worker", "service": "cloudflare/workers", "zone": "cf", "desc": "静的ファイルを返し、API の呼び出しを Google Cloud へ流す。"},
-    {"id": "cache", "name": "CACHE", "kind": "kv", "service": "cloudflare/kv", "zone": "cf", "desc": "公開ページの応答を短い間だけ持つ。"},
-    {"id": "assets", "name": "ASSETS", "kind": "r2", "service": "cloudflare/r2", "zone": "cf", "change": "new", "desc": "画像と配布ファイルを置く。"},
+    {"id": "cache", "name": "CACHE", "kind": "cache", "service": "cloudflare/kv", "zone": "cf", "desc": "公開ページの応答を短い間だけ持つ。"},
+    {"id": "assets", "name": "ASSETS", "kind": "storage", "service": "cloudflare/r2", "zone": "cf", "change": "new", "desc": "画像と配布ファイルを置く。"},
     {"id": "lb", "name": "外部 LB", "kind": "gateway", "service": "gcp/load-balancing", "zone": "tokyo", "desc": "エッジからだけ受け付け、API へ振り分ける。"},
     {"id": "api", "name": "API", "kind": "worker", "service": "gcp/cloud-run", "zone": "vpc", "change": "modified", "desc": "業務の処理。VPC の中から DB に入る。"},
     {"id": "db", "name": "DB", "kind": "postgres", "service": "gcp/cloud-sql", "zone": "vpc", "desc": "注文と利用者を持つ。"},
