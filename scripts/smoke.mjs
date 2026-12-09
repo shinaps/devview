@@ -346,7 +346,11 @@ const checkFrame = async (name, sandbox, scheme) => {
           })
         const lit = async (i) => (await links.nth(i).getAttribute("aria-current")) === "location"
         if (!(await until(seen))) throw new Error("目次の最後の見出しを押しても、そこまで送られない")
-        if (!(await until(() => lit(k - 1)))) throw new Error("送った先の見出しが目次で光らない")
+        if (!(await until(() => lit(k - 1), 6000))) {
+          const cur = await links.evaluateAll((ls) => ls.map((l, i) => `${i}:${l.textContent?.slice(0, 8)}${l.getAttribute("aria-current") ? "*" : ""}`).join(" "))
+          const hs = await app.locator("main article [data-heading]").evaluateAll((hs) => hs.map((h) => `${h.textContent?.slice(0, 8)}@${Math.round(h.getBoundingClientRect().top)}`).join(" "))
+          throw new Error(`送った先の見出しが目次で光らない(${cur} / ${hs})`)
+        }
         // 先頭に戻ると、光る見出しも先頭に戻る(スクロールに連動する)
         await app.locator("main").evaluate((m) => m.scrollTo(0, 0))
         if (!(await until(() => lit(0)))) throw new Error("先頭に戻っても、目次の光る見出しが戻らない")
@@ -523,7 +527,8 @@ const checkFrame = async (name, sandbox, scheme) => {
           const off = async () =>
             ov.evaluate((o) => {
               const f = o.querySelector(".react-flow")
-              const ns = [...(f?.querySelectorAll(".react-flow__node") ?? [])].map((n) => n.getBoundingClientRect())
+              // 図の全体 = 部品の箱と線(部品の外側を回る戻りの線も図の一部として中心を合わせる)
+              const ns = [...(f?.querySelectorAll(".react-flow__node, .react-flow__edge-path") ?? [])].map((n) => n.getBoundingClientRect())
               if (!f || !ns.length || f.classList.contains("invisible")) return null
               const fr = f.getBoundingClientRect()
               const cx = (Math.min(...ns.map((n) => n.left)) + Math.max(...ns.map((n) => n.right))) / 2

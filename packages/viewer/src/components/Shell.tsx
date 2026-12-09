@@ -88,25 +88,26 @@ export function Toc() {
   const nav = useRef<HTMLElement>(null)
   const key = heads.map((h) => h.text).join("\n")
   useEffect(() => {
-    // 本文をスクロールする箱(main。狭い画面ではページ全体)
-    let root = nav.current?.parentElement ?? null
-    while (root && !/(auto|scroll)/.test(getComputedStyle(root).overflowY)) root = root.parentElement
-    if (!root) return
-    const box = root
+    // 本文をスクロールする箱: 広い画面では <main>、狭い画面ではページ全体(目次の祖先から探すと、目次自身のスクロールの箱を拾うことがあった)
+    const main = document.querySelector("main")
+    const page = !main || !/(auto|scroll)/.test(getComputedStyle(main).overflowY)
+    const box = page ? (document.scrollingElement as HTMLElement) : main
     let frame = 0
     const update = () => {
       frame = 0
-      const top = box.getBoundingClientRect().top
-      const hs = [...box.querySelectorAll("article [data-heading]")].map((h) => h.getBoundingClientRect().top - top)
+      const top = page ? 0 : box.getBoundingClientRect().top
+      const height = page ? innerHeight : box.clientHeight
+      const hs = [...document.querySelectorAll("main article [data-heading]")].map((h) => h.getBoundingClientRect().top - top)
       let i = hs.findLastIndex((y) => y <= 80)
-      if (box.scrollTop + box.clientHeight >= box.scrollHeight - 2) i = Math.max(i, hs.findLastIndex((y) => y < box.clientHeight))
+      if (box.scrollTop + height >= box.scrollHeight - 2) i = Math.max(i, hs.findLastIndex((y) => y < height))
       setActive(Math.max(i, 0))
     }
     const on = () => (frame ||= requestAnimationFrame(update))
     update()
-    box.addEventListener("scroll", on, { passive: true })
+    const target: EventTarget = page ? window : box
+    target.addEventListener("scroll", on, { passive: true })
     return () => {
-      box.removeEventListener("scroll", on)
+      target.removeEventListener("scroll", on)
       cancelAnimationFrame(frame)
     }
   }, [key])
