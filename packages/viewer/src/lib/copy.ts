@@ -10,7 +10,7 @@ import { CHANGE_LABEL, CODE_PREFIX, codeText, impactFacts, KIND, REVIEW_LABEL, t
 export type CopyItem = { label: string; text: string; chat?: boolean }
 export type CopyTarget = { title: string; items: CopyItem[] }
 
-/** 影響の性質を「(元に戻せない / 費用・負荷: … / 範囲: …)」の形で添える */
+/** 影響の性質を「(元に戻せるか: 戻せない / 費用・負荷: … / 範囲: …)」の形で添える */
 const facts = (x: Impact) => {
   const xs = impactFacts(x).map((f) => f.text)
   return xs.length ? `(${xs.join(" / ")})` : ""

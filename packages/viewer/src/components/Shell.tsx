@@ -178,7 +178,7 @@ function ValidationButton({ side }: { side: "top" | "bottom" }) {
             >
               {x.tone === "error" ? <CircleAlert size={14} aria-hidden="true" className="mt-0.75 flex-none text-err" /> : <TriangleAlert size={14} aria-hidden="true" className="mt-0.75 flex-none text-mod" />}
               <span className="min-w-0">
-                {x.message} <code className="break-all text-muted-foreground">{x.path}</code>
+                {x.message} <code className="wrap-anywhere text-muted-foreground">{x.path}</code>
               </span>
             </button>
           ))}

@@ -194,7 +194,7 @@ function EndpointDetail({ model, id, back }: DetailProps) {
       <div className={idLineClass}>{e.id}</div>
       <h2 className={cn(h2Class, "mr-(--head) flex flex-wrap items-center gap-2 font-mono text-base")}>
         <Method method={e.method} />
-        <span className="break-all">{e.path}</span>
+        <span className="wrap-anywhere">{e.path}</span>
       </h2>
       <div className={metaClass}>
         <Change change={e.change} quiet />
@@ -455,8 +455,8 @@ function CodeDetail({ code, source, root }: { code: CodeRef; source?: string; ro
   return (
     <>
       <div className={idLineClass}>コード</div>
-      <h2 className={cn(h2Class, "break-all pr-(--head) font-mono")}>{name}</h2>
-      <p className={cn(subClass, "font-mono break-all")}>
+      <h2 className={cn(h2Class, "wrap-anywhere pr-(--head) font-mono")}>{name}</h2>
+      <p className={cn(subClass, "font-mono wrap-anywhere")}>
         {codeText(code)}
       </p>
       {root && <OpenInEditor path={absPath(root, code.path)} line={Number.isFinite(target) ? target : 1} />}
@@ -576,7 +576,7 @@ function RelatedItem({ model, id, focus }: { model: Model; id: string; focus?: s
         <Item id={id} more={<Fields request={e.request} response={e.response.fields} status={e.response.status} />}>
           <span className="flex items-center gap-2">
             <Method method={e.method} />
-            <code className="min-w-0 break-all">{e.path}</code>
+            <code className="min-w-0 wrap-anywhere">{e.path}</code>
           </span>
           {e.summary && <p className={subClass}>{e.summary}</p>}
         </Item>

@@ -118,7 +118,7 @@ export function Api() {
             <RowId>{e.id}</RowId>
             <Method method={e.method} />
             <span className="grid min-w-0 gap-1">
-              <code className={cn("leading-5.5 break-all", e.change === "removed" && "text-muted-foreground line-through decoration-err/70")}>{e.path}</code>
+              <code className={cn("leading-5.5 wrap-anywhere", e.change === "removed" && "text-muted-foreground line-through decoration-err/70")}>{e.path}</code>
               {e.summary && <span className="text-sm text-muted-foreground">{e.summary}</span>}
               {e.cache && <Cache text={e.cache} />}
             </span>

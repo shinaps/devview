@@ -150,7 +150,7 @@ class Crash extends Component<{ children: ReactNode; reset: unknown }, { error: 
     return (
       <div role="alert" className="grid h-full place-content-center justify-items-start gap-3 p-8 text-sm">
         <p className="text-base font-semibold">表示できませんでした</p>
-        <code className="max-w-[60ch] text-xs break-all text-muted-foreground">{error.message}</code>
+        <code className="max-w-[60ch] text-xs wrap-anywhere text-muted-foreground">{error.message}</code>
         <button type="button" className="cursor-pointer text-primary underline underline-offset-4" onClick={() => this.setState({ error: null })}>
           もう一度表示する
         </button>

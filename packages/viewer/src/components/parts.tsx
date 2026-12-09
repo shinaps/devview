@@ -359,6 +359,11 @@ export const impactSevere = (x: Impact) => impactFacts(x).some((f) => f.severe)
 const factClass = "inline-flex min-h-5.5 items-center gap-1 rounded-md border px-1.5 py-0.5 text-2xs leading-snug font-medium"
 const severeClass = "border-[color-mix(in_srgb,var(--color-err)_45%,var(--color-line))] bg-[color-mix(in_srgb,var(--color-err)_10%,transparent)] text-err"
 
+/** 戻せない・費用増のような、強く知らせたい性質の札 */
+export function SevereBadge({ children }: { children: ReactNode }) {
+  return <span className={cn(factClass, severeClass, "flex-none")}>{children}</span>
+}
+
 /** 影響の性質(元に戻せるか・費用や負荷・範囲)。戻せない・費用増は強い色にする */
 export function ImpactFacts({ impact, className }: { impact: Impact; className?: string }) {
   const facts = impactFacts(impact)
@@ -473,7 +478,7 @@ function CodePath({ c, className }: { c: CodeRef; className?: string }) {
       className={cn("group/code flex w-full min-w-0 cursor-pointer items-center gap-1.5 text-left font-mono text-2xs text-muted-foreground hover:text-ink aria-pressed:text-primary", className)}
     >
       <FileCode size={12} aria-hidden="true" className="flex-none text-faint group-hover/code:text-ink group-aria-pressed/code:text-primary" />
-      <span className="min-w-0 break-all">{codeText(c)}</span>
+      <span className="min-w-0 wrap-anywhere">{codeText(c)}</span>
       <PanelRightOpen size={12} aria-label="右に開く" className="ml-auto flex-none text-faint opacity-0 group-hover/code:opacity-100 group-focus-visible/code:opacity-100" />
     </button>
   )
@@ -544,7 +549,7 @@ function DiffSide({ cell, first }: { cell?: DiffCell; first?: boolean }) {
         {cell.n ?? (cell.kind === " " ? "" : cell.kind)}
       </span>
       {/* 片側の幅が狭いので、長い行は横にスクロールさせず折り返す */}
-      <span className={cn("min-w-0 pr-3 [&>span]:break-all [&>span]:whitespace-pre-wrap", DIFF_BG[cell.kind])}>
+      <span className={cn("min-w-0 pr-3 [&>span]:wrap-anywhere [&>span]:whitespace-pre-wrap", DIFF_BG[cell.kind])}>
         <CodeLine tokens={cell.tokens} />
       </span>
     </>
@@ -577,7 +582,7 @@ export function CodeBlock({ code }: { code: CodeRef }) {
       <pre className="grid grid-cols-[auto_minmax(0,1fr)_auto_minmax(0,1fr)] py-1.5 font-mono text-xs leading-5 [font-variant-ligatures:none]">
         {rows.map((r, i) =>
           "hunk" in r ? (
-            <div key={i} className="col-span-4 px-3 break-all text-faint">
+            <div key={i} className="col-span-4 px-3 wrap-anywhere text-faint">
               {r.hunk}
             </div>
           ) : (
@@ -680,7 +685,7 @@ function RefContent({ model, id, idOnly }: { model: Model; id: string; idOnly?: 
       {ep ? (
         <>
           <span className={cn("flex-none font-mono text-2xs font-semibold", METHOD_TONE[ep.method] ?? "text-muted-foreground")}>{ep.method}</span>
-          <code className="min-w-0 break-all">{ep.path}</code>
+          <code className="min-w-0 wrap-anywhere">{ep.path}</code>
         </>
       ) : (
         <span className={cn(titled ? "flex-none font-mono text-2xs text-muted-foreground" : "min-w-0")}>{ref.label}</span>
@@ -715,13 +720,13 @@ export function RefChip({ id, idOnly }: { id: string; idOnly?: boolean }) {
     return (
       <Button variant="outline" size="xs" data-copy={table} className={chipButtonClass} onClick={() => go(table)}>
         <Database size={12} aria-hidden="true" className="flex-none text-faint" />
-        <code className="min-w-0 break-all">{id}</code>
+        <code className="min-w-0 wrap-anywhere">{id}</code>
       </Button>
     )
   if (!ref)
     return (
       <span className={cn(chipClass, "border-mod text-mod")} title="参照先が見つかりません">
-        <span className="min-w-0 break-all">{id}</span>
+        <span className="min-w-0 wrap-anywhere">{id}</span>
       </span>
     )
   // 押さなくても何かわかるよう、ホバーで概要を出す。押すとその要素へ移動する
@@ -746,7 +751,7 @@ export function MiniFields({ fields }: { fields: { name: string; type: string; f
         <li key={f.name}>
           <div className="flex items-baseline gap-2 text-xs">
             <code className="font-medium">{f.name}</code>
-            <code className="min-w-0 break-all text-faint">{f.type}</code>
+            <code className="min-w-0 wrap-anywhere text-faint">{f.type}</code>
           </div>
           {f.fields && f.fields.length > 0 && (
             <div className="mt-0.5 mb-1 ml-1 border-l border-line pl-2.5">
@@ -816,7 +821,7 @@ export function RefSummary({ id }: { id: string }) {
           {idLine}
           <div className="flex items-center gap-2">
             <Method method={e.method} />
-            <code className="min-w-0 text-sm font-medium break-all">{e.path}</code>
+            <code className="min-w-0 text-sm font-medium wrap-anywhere">{e.path}</code>
           </div>
           {body(e.summary)}
           {e.response.fields.length > 0 && (
@@ -887,7 +892,7 @@ export function RefTag({ id, idOnly }: { id: string; idOnly?: boolean }) {
     return (
       <span className={cn(chipClass, "text-foreground")}>
         <Database size={12} aria-hidden="true" className="flex-none text-faint" />
-        <code className="min-w-0 break-all">{id}</code>
+        <code className="min-w-0 wrap-anywhere">{id}</code>
       </span>
     )
   if (!ref) return <span className={cn(chipClass, "border-mod text-mod")}>{id}</span>

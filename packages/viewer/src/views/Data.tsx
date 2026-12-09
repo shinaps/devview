@@ -29,7 +29,7 @@ export function Data() {
               <Change change={t.change} />
               <ReviewOf id={t.name} label />
               <ImpactOf id={t.name} />
-              {t.file && <code className="min-w-0 text-xs break-all text-muted-foreground">{t.file}</code>}
+              {t.file && <code className="min-w-0 text-xs wrap-anywhere text-muted-foreground">{t.file}</code>}
             </CardHead>
             <FieldTable cols={["name", "type", "key", "desc"]}>
               <FieldTree

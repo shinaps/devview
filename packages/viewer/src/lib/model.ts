@@ -96,14 +96,19 @@ export const codeKey = (c: CodeRef) => `${CODE_PREFIX}${codeText(c)}`
 /** 「テーブル名.列名」の参照なら、そのテーブル名(影響の対象は列も指せる) */
 export const columnTable = (m: Pick<Model, "refs" | "columns">, id: string): string | undefined => (m.refs.has(id) ? undefined : m.columns.get(id))
 
-/** 影響の性質。判断に効く順に並べ、戻せない・費用増は severe(強い色で出す) */
+export type ImpactFact = { label: string; value: string; note?: string; severe: boolean; text: string }
+const fact = (label: string, value: string, severe: boolean, note?: string): ImpactFact => ({ label, value, note, severe, text: `${label}: ${value}` })
+/**
+ * 影響の性質。判断に効く順に並べ、戻せない・費用増は severe(強い色で出す)。
+ * 「元に戻せない」だけでは何が戻らないのか読めないので、問いの形の見出しと、意味の説明(note)を添える
+ */
 export const impactFacts = (x: Impact) =>
   [
-    x.reversible === false && { text: "元に戻せない", severe: true },
-    x.reversible === true && { text: "元に戻せる", severe: false },
-    x.cost && { text: `費用・負荷: ${x.cost}`, severe: true },
-    x.scope && { text: `範囲: ${x.scope}`, severe: false },
-  ].filter((f): f is { text: string; severe: boolean } => !!f)
+    x.reversible === false && fact("元に戻せるか", "戻せない", true, "起きた結果は、変更を取り消しても元に戻らない"),
+    x.reversible === true && fact("元に戻せるか", "戻せる", false, "変更を取り消せば、元どおりになる"),
+    x.cost && fact("費用・負荷", x.cost, true),
+    x.scope && fact("範囲", x.scope, false),
+  ].filter((f): f is ImpactFact => !!f)
 
 const add = (m: Map<string, Set<string>>, k: string, v: string) => {
   if (!m.has(k)) m.set(k, new Set())

@@ -142,7 +142,7 @@ function Endpoints({ items }: { items: Endpoint[] }) {
         <li key={e.id} className="col-span-full grid grid-cols-subgrid">
           <button type="button" data-row className="group/leave col-span-full grid cursor-pointer grid-cols-subgrid items-center gap-x-2.5 rounded-md px-2 py-1.25 text-left text-sm hover:bg-hover" onClick={() => go(e.id)} title={e.summary || undefined}>
             <Method method={e.method} />
-            <code className="min-w-0 break-all">{e.path}</code>
+            <code className="min-w-0 wrap-anywhere">{e.path}</code>
             <span className="min-w-0 text-muted-foreground max-md:hidden">{e.summary}</span>
             <LeavesView id={e.id} />
           </button>
