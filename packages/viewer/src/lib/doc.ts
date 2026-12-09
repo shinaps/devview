@@ -1,5 +1,5 @@
 import { reveal } from "./utils"
-import { parseDoc, type DocBlock, type Spec } from "@shinaps/devview-schema"
+import { docHeadings, matchHeading, parseDoc, type DocHeading, type Spec } from "@shinaps/devview-schema"
 import type { Model } from "./model"
 
 /**
@@ -21,90 +21,31 @@ export function docText(spec: Spec): string {
   return parts.join("\n\n")
 }
 
-const HEADING = /^(#{1,3})\s+(.*)$/
-const headsOf = (text: string) =>
-  text.split("\n").flatMap((l) => {
-    const m = HEADING.exec(l.trimEnd())
-    return m ? [{ level: m[1].length, text: m[2].replace(/\[([^\]]+)\]\([^)\s]+\)/g, "$1").replace(/\*\*|`|\[\[|\]\]/g, "") }] : []
-  })
+// 見出しの文字・id・自動で足す節の決め方は、check のリンクの確かめと同じものを使う(スキーマに一か所で持つ)
+export { ASSUMPTIONS_HEAD, autoSections, QUESTIONS_HEAD, slug } from "@shinaps/devview-schema"
 
-/** 見出しより前に置いた未決事項の部品の前に、ビューアが足す見出し */
-export const QUESTIONS_HEAD = "決めてほしいこと"
-/** 前提の置き場所を書かなかった文書の終わりに、ビューアが足す節の見出し */
-export const ASSUMPTIONS_HEAD = "前提"
-
-/**
- * 最初の見出しより前に置いた未決事項の部品(```devview Q-1 や ```devview questions)のブロックの番号。なければ -1。
- * 文書の冒頭で「決めてほしいこと」を先に見せる書き方はよくあるが、見出しがないと目次から辿れないので、目次に項目を足す。
- * 見出しの下に置いた部品は、その見出しから辿れるので足さない
- */
-export function headlessQuestions(spec: Spec, blocks: DocBlock[]): number {
-  const ids = new Set(spec.questions.map((q) => q.id))
-  for (let i = 0; i < blocks.length; i++) {
-    const b = blocks[i]
-    if (b.type === "md" && headsOf(b.text).length) return -1
-    if ((b.type === "embed" && b.ids.some((id) => ids.has(id))) || (b.type === "list" && b.what === "questions")) return i
-  }
-  return -1
-}
-
-/**
- * ビューアが自動で足す節。questions は見出しを足す未決事項のブロックの番号(なければ -1)、end は文書の終わりに前提の節を足すか
- * (データに前提があり、書き手が置き場所 ```devview assumptions を選ばなかったとき)。
- * 本文の描画(Doc)と目次(outline)の両方がこれで決める(別々に決めると、目次にあって本文にない見出しや、その逆ができる)
- */
-export function autoSections(spec: Spec, blocks: DocBlock[]) {
-  return { questions: headlessQuestions(spec, blocks), end: spec.assumptions.length > 0 && !blocks.some((b) => b.type === "assumptions") }
-}
-
-/** 見出しの送り先の名前(id)の素。GitHub と同じく、英字は小文字、空白は -、記号は落とす。日本語はそのまま残す(「## 手順 A」→「手順-a」) */
-export const slug = (text: string) =>
-  text
-    .trim()
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}\s_-]/gu, "")
-    .replace(/\s+/g, "-")
-
-/** 見出しの文字どうしを、空白・記号・大文字小文字を無視して比べるための形(リンクに「#手順A」と書いても「手順 A」へ飛べるように) */
-const loose = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "")
-
-/** 見出しの id にしない名前(ビューアが使う要素の id とぶつかると、その要素を見失う) */
-const RESERVED = ["root"]
-
-export type Head = { level: number; text: string; id: string; block: number | "end" }
+export type Head = DocHeading
 
 /**
  * 文書の見出し(右の目次と検索に出す)。並びは画面の [data-heading] の並びと同じ。
  * ビューアが自動で足す節(autoSections)の見出しも、本文に同じ見出しを出すので項目にする。
- * id は文書の中で一意にする(同じ見出しが2つ目からは -2・-3 を付ける)。本文の見出しと目次の href は、どちらもここで決めた id を使う
- *(ブロックごとに id を決めると、別のブロックにある同じ見出しが同じ id になり、目次と本文の行き先がずれる)。
- * 要素の ID(部品の api・テーブルの photos・見るべき所の R-1 など)とも重ねない。# の行き先は要素を先に探すので、
- * 「## API」の id が api だと、目次や渡した URL が見出しではなく api の部品へ送ってしまう
+ * 本文の見出しと目次の href は、どちらもここで決めた id を使う(ブロックごとに決めると、別のブロックにある同じ見出しが同じ id になり、目次と本文の行き先がずれる)。
+ * 要素の ID(部品の api・テーブルの photos・見るべき所の R-1 など)とは重ねない
  */
 export function outline({ spec, refs }: Pick<Model, "spec" | "refs">): Head[] {
-  const blocks = parseDoc(docText(spec))
-  const auto = autoSections(spec, blocks)
-  const raw = [
-    ...blocks.flatMap((b, i) => [...(i === auto.questions ? [{ level: 2, text: QUESTIONS_HEAD, block: i }] : []), ...(b.type === "md" ? headsOf(b.text).map((h) => ({ ...h, block: i })) : [])]),
-    ...(auto.end ? [{ level: 2, text: ASSUMPTIONS_HEAD, block: "end" as const }] : []),
-  ]
-  const used = new Set([...RESERVED, ...refs.keys(), ...(spec.review?.focus.map((f) => f.id) ?? [])])
-  return raw.map((h) => {
-    const base = slug(h.text) || "section"
-    let id = base
-    for (let n = 2; used.has(id); n++) id = `${base}-${n}`
-    used.add(id)
-    return { ...h, id }
-  })
+  return docHeadings(spec, parseDoc(docText(spec)), [...refs.keys(), ...(spec.review?.focus.map((f) => f.id) ?? [])])
 }
 
 /**
- * リンクの行き先(# の後ろ)に当たる見出し。id がそのまま合うもの、書いた文字を id と同じ規則にしたものが合うもの、
- * 空白・記号を無視して見出しの文字が合うものの順に探す(書き手は見出しの文字をそのまま書きがちなので、どれでも飛べるようにする)
+ * リンクの行き先(# の後ろ)に当たる見出し。照らし方は check と同じ(matchHeading)。
+ * 見出しの文字は data-heading-text(書いた文字)で比べる。画面の文字ではチップが要素の名前で出るので、書いた ID と合わない
  */
 export function findHeading(target: string): HTMLElement | undefined {
   const hs = [...document.querySelectorAll<HTMLElement>("main article [data-heading]")]
-  return hs.find((h) => h.id === target) ?? hs.find((h) => h.id === slug(target)) ?? hs.find((h) => loose(h.textContent ?? "") === loose(target))
+  return matchHeading(
+    hs.map((el) => ({ el, id: el.id, text: el.dataset.headingText ?? el.textContent ?? "" })),
+    target,
+  )?.el
 }
 
 /** 見出しへ送ったことを目次に知らせる通知の名前。目次はスクロールの位置から推さず、送った見出しを現在地にする */

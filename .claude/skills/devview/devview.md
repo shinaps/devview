@@ -2,6 +2,8 @@
 
 devview は、人に見せたいことを1枚の文書にして見せる。文書は Markdown で、構成図・手順図・API・差分などの部品を埋め込める。部品の材料(データ)は同じ名前の JSON に書く。どちらも見せるための使い捨てで、保守しない。
 
+依頼が「書き出さない」「devview のソースを読まない」などと言うときは、この手引きの手順(publish、devview の改善の push など)より依頼を優先する。
+
 ## devview の呼び出し
 
 `devview …` で呼ぶ。PATH になければ(シェルは呼び出しごとに新しいので毎回)、先にこの行で代わりを定義する。
@@ -10,7 +12,7 @@ devview は、人に見せたいことを1枚の文書にして見せる。文�
 command -v devview >/dev/null || devview() { node "${DEVVIEW_HOME:-$HOME/shinaps/devview-project/devview}/packages/cli/bin/devview.js" "$@"; }
 ```
 
-- `devview check [file|dir...]` 検証(既定は `.devview`)。`devview publish <file> -o <out.html>` 外部通信のない単一 HTML に書き出す。`devview serve [dir]` ローカルで開き、保存で再読み込み。
+- `devview check [file|dir...]` 検証(既定は `.devview`)。`devview publish <file> -o <out.html>` 外部通信のない単一 HTML に書き出す。`devview serve [dir]` ローカルで開き、保存で再読み込み(書き出さずに描画を確かめるときもこれ)。
 - 見つからない・「ビルドされていません」と出たら、devview の README の「エージェント向け: インストール手順」を伝えて止まる。勝手にインストールしない。
 
 ## 指摘の反映
@@ -37,7 +39,8 @@ devview やこのスキルの問題に気づいたら、作業中のプロジェ
 
 - **読む順に書く。** 結論 → 決めてほしいこと → 理由 → 詳細。最初の数行だけ読めば、何を決めればよいかわかるようにする。最初の `# 題` が題名になる(データがあれば `feature.title`)。
 - **詰めるより分かりやすさ。** 読む人の理解を邪魔するもの(言わなくてもわかる説明・重複)は消し、理解に要るものはその情報に合った部品で見せる。量を減らすことも詰め込むことも目的にしない。
-- **短く。** 地の文は1ページで読み切れる長さ(check の目安は2500字)。細部は部品に任せる。
+- **短く。** 地の文は1ページで読み切れる長さ(check の目安は2500字。数えるのは囲み(```)の外の Markdown の空白以外の字で、表・見出し・箇条書きも入る。囲みの部品とコードは数えない)。細部は部品に任せる。
+- **推測と実測を混ぜない。** 推測や試算の数は値に「約」「試算」を付け、計算の元を補足か前提(`assumptions`)に書く。
 - **同じことを2度書かない。** 見るべき所・影響・API などの部品は、自分の題と理由と聞きたいことを持っている。埋め込む前後の見出しや地の文で、それを言い換えない。地の文に書くのは、部品にないこと(部品どうしのつながり、どの順に・何に注目して読むか)だけ。見出しは話題の切れ目に置き、部品1つごとには付けない。データでも、題(`title`)は何が起きているか、`why` は何に効くか、`ask` は決めてほしいことだけを書き、互いに繰り返さない。
 - **1つの話題に1つの部品。** 同じ情報を図と表の両方で見せない。その話にいちばん合う部品を1つ選び、読む人の目の行き来を減らす。
 - **意味を書き、見せ方は任せる。** データには何があるか・何が変わるか・何を決めてほしいかを書く。図の向き・左右の分け方・配置・大きさは devview がデータと表示する場所から決めるので、指定しない。
@@ -53,7 +56,8 @@ devview やこのスキルの問題に気づいたら、作業中のプロジェ
 - **設計・判断を頼む**: 結論と推す案(1〜2文)→ 決めてほしいこと(`questions` に案と推す案。`devview Q-1` で置く)→ 今と後の構成(構成図1枚。変わる所は `change` で示せば色が付く)→ 主な流れ(フロー)→ データの変更(ER 図)→ 影響・費用・前提。
 - **実装レビュー**: 何を作ったか(1〜2文)→ 特に見てほしい所(`review.focus`)→ 設計と違う所・未実装(`devview review`)→ API・テーブル・流れの変更 → 影響。
 - **運用手順・ランブック**: いつ使うか・戻す基準(囲みに見出しを付けて)→ 手順(チェックリスト。注意はその手順の直前に置く)→ 確かめ方(コマンド・グラフ)→ 戻し方。
-- **障害の振り返り**: 何が起きたか・影響(数値)→ 時系列 → 指標の推移(グラフ)→ 原因(トレース・差分・構成図)→ 対策(担当と期限は表で)→ 未決事項。
+- **障害の振り返り**: 何が起きたか・影響(数値)→ 時系列(段階の札付き)→ 指標の推移(グラフ)→ 原因(トレース・差分・構成図)→ 再発防止策(`| 対策 | 担当 | 期限 | 状態 |` の表)→ 未決事項。
+- **移行・段階的な切り替え**: 結論と戻す基準 → 段階の表(`| 段階 | やること | 進む基準 | 戻し方 |`。時刻のない計画は時系列ではなく表)→ 段階ごとの手順(チェックリスト)。
 - **案内・オンボーディング**: 全体の構成 → ディレクトリ(ツリー)→ 代表的な流れ1本 → 主なテーブル → 動かし方(コマンド)→ つまずきやすい所。
 
 組み立てのコツ:
@@ -70,13 +74,13 @@ devview やこのスキルの問題に気づいたら、作業中のプロジェ
 - チェックリスト `- [ ] 手順` / `- [x] 済んだ手順`
 - 囲み `> [!IMPORTANT]`(決めてほしいこと)・`> [!WARNING]`(注意)・`> [!CAUTION]`(危険)・`> [!NOTE]`(メモ)・`> [!TIP]`(ヒント)。次の行から中身。判断を求めない決まり・基準を目立たせるときは `> [!IMPORTANT] 戻す基準` のように見出しを書く(書かないと「決めてほしいこと」と出る)
 - 表 `| 案 | 長所 | 短所 |`(2行目は `|---|---|---|`)
-- 時系列 `` ```timeline `` の中に `09:12 出来事` の行(時刻に空白を含むときは `2026-12-09 09:12 | 出来事`。`09:12 | 出来事` と書いてもよく、混ぜてもよい)
+- 時系列 `` ```timeline `` の中に `09:12 出来事` の行(時刻に空白を含むときは `2026-12-09 09:12 | 出来事`。`09:12 | 出来事` と書いてもよく、混ぜてもよい)。`09:12 | 検知 | 出来事` と3つに区切ると真ん中が段階の札になる(検知・判断・対処・復旧など。段階の始まりの行にだけ書く)
 - 状態遷移図 `` ```states `` の中に `待機 -> 処理中: きっかけ` の行
 - ファイルツリー `` ```tree `` の中に2文字ずつ字下げしたパス(フォルダは `/` で終える)。名前の後ろに `+` `~` `-`(新規・変更・削除)と説明
 - 数値 `` ```stats `` の中に `1.8s | 説明 | 補足 | bad` の行(良し悪しは `good` / `bad` / `warn`。良し悪しを付けない行は4つ目を省く)
-- 時系列グラフ `` ```chart `` の1行目に `時刻 | 系列 | 系列`、続けて `09:00 | 0.2 | 0.1` の行。`= 1 | しきい値` で横線、`@ 09:10 | 出来事` で縦線(縦軸は1本。単位が違えば別のグラフに。桁の離れた系列は自動で別のグラフに分かれる。共通の単位は系列名の末尾に `(万円)` のように書けば軸に1回出る)
-- トレース `` ```trace `` の中に `区間 | 始まり(ms) | 長さ(ms) | slow` の行(2文字の字下げで入れ子)
-- 表のセルに記号1つ(`✓` `✗` `△`)だけ書くと色が付く(権限・網羅の表に)
+- 時系列グラフ `` ```chart `` の1行目に `時刻 | 系列 | 系列`、続けて `09:00 | 0.2 | 0.1` の行。`= 1 | しきい値` で横線、`@ 09:10 | 出来事` で縦線(縦軸は1本。単位が違えば別のグラフに。桁の離れた系列は自動で別のグラフに分かれる。共通の単位は系列名の末尾に `(万円)` のように書けば軸に1回出る)。分かれたとき、しきい値は値の桁の合うグラフに引くので、どの系列のものかを `= 5 | 5xx のアラート | 5xx の割合` と3つ目に書けばその系列のグラフに引く。出来事の縦線は分かれた全グラフに引く(名前は一番上だけ)
+- トレース `` ```trace `` の中に `区間 | 始まり | 長さ | slow` の行(2文字の字下げで入れ子)。数は ms で、`90s`・`7min` と単位を付けてもよい(表示は長さに合わせて ms・s・min)
+- 表のセルに記号1つ(`✓` `✗` `△`)だけ書くと色が付く(権限・網羅の表に)。`済み` / `作業中` / `未着手` / `決定待ち` だけを書くと色つきのピルになる(対策・対応の表の状態に)。セルでも `[[ID]]` のチップが使える
 - 左右の比較 `` ```compare 変更前 | 変更後 `` の中を `---` の行で左右に分ける(中身は Markdown)
 - 差分 `` ```diff path/to/file.ts:58 `` の中に unified 形式の差分。左右に並べて出す。秘密の値は伏せる
 - ほかの言語の囲みは、その言語で色を付けたコードとして出す(API の例は `json`、コマンドは `sh`)
@@ -89,7 +93,9 @@ devview やこのスキルの問題に気づいたら、作業中のプロジェ
 - `` ```devview assumptions `` : 前提(`assumptions`)をその所に出す(置かなければ文書の終わりに出る。1つの文書に1つだけ)。手順より前に要る前提は、その手順の前に `devview assumptions` を置く
 - 構成図は、部品の `service` でクラウドのサービスを、ゾーンの `provider` と `in` でアカウント・リージョン・VPC の入れ子を書けば、インフラ構成図になる。データとは別の構成図を1枚だけ見せたいときは、`` ```devview `` の中に `{ "zones": [...], "components": [...], "connections": [...] }` を書く
 - テーブルの列に `change`(新規・変更・削除)と、変更の列の `before`(変わった属性の変更前の値だけ)を書けば、変わったテーブルは ER 図で自動で左に変更前・右に変更後の箱に分かれる。列の名前を変えたときは、`name` に今の名前、`renamedFrom` に前の名前を書く(`before` の `name` や `desc` には書かない)
-- 文の中の `[[E-1]]` は、その要素へのチップになる(名前だけ。中身はその要素の部品を置いて見せる)
+- 文の中の `[[E-1]]` は、その要素へのチップになる(名前だけ。中身はその要素の部品を置いて見せる)。同じ文書に部品を置いた要素は、ほかの所から何度チップで指してもよい
+- 構成図の `change` は、箱の縁の色とピルで出る: 新規は緑の縁と「新規」、変更は橙の縁と「変更」、削除は赤い破線の縁・灰色の地と「削除」。つながりは削除だけが赤い細かい破線(ラベルに取り消し線)で、新規・変更のつながりは見た目が変わらない(つなぐ部品の `change` で示す)。非同期(`async`)は長い破線
+- 同じ形の部品が N 個あるとき(5つの業務システムなど)は、1つの部品に `count: 5` を書く(名前に「×5」が付いた1つの箱になる)
 
 データに書いたのに文書に出てこない要素と、チップだけで部品を置いていない要素は check が知らせる。
 
@@ -115,13 +121,13 @@ devview やこのスキルの問題に気づいたら、作業中のプロジェ
 | セクション | 中身 |
 | --- | --- |
 | `feature` | **`id`**, **`title`**, `summary`, `updated`(YYYY-MM-DD), `ticket {id, url}`(イシュー) |
-| `zones[]` | **`id`**, **`name`**, `in`(外側のゾーンの id。入れ子にする(例: クラウド > リージョン > VPC)), `provider`(そのクラウドのアカウントやプロジェクトなら、クラウドの名前の札を付ける), `service`(ゾーンの種類。「クラウド/種類」で書く(`aws/account`・`aws/region`・`aws/vpc`・`aws/subnet-public`・`aws/subnet-private`・`gcp/project`・`gcp/vpc`・`azure/subscription`・`azure/resource-group`・`azure/vnet`・`azure/subnet`)。公式アイコンを取得していれば見出しに出す)。配置の境界(利用者の端末 / クラウドのアカウントやプロジェクト / リージョン / VPC / 外部 SaaS など)。部品の `zone` で所属させる |
-| `components[]` | **`id`**(英小文字), **`name`**, **`kind`**, `tech`, `service`(クラウドのサービス。「クラウド/サービス」で書く(例: `gcp/cloud-run`・`aws/s3`・`cloudflare/r2`)。図にクラウドの札を付け、tech がなければサービス名を出す), `icon`(アイコンにする画像(SVG / PNG)のパス。データの JSON からの相対パス。クラウドの公式アイコンは `devview icons` で取得すれば service から出るので書かない。それ以外の画像を使うとき、または公式アイコンの代わりに使うときに書く), `zone`, `change`, `status`(障害の振り返りで、その部品の状態。`down` 障害(止まった・失敗した) / `degraded` 劣化(遅い・一部失敗)。構成図の箱に赤(障害)・黄(劣化)の縁と札を付け、正常な部品と見分けられるようにする。change とは別に付けられる), `desc`, `replacedBy` |
+| `zones[]` | **`id`**, **`name`**, `in`(外側のゾーンの id。入れ子にする(例: クラウド > リージョン > VPC)), `provider`(そのクラウドのアカウントやプロジェクトなら、クラウドの名前の札を付ける), `service`(ゾーンの種類。「クラウド/種類」で書く(`aws/account`・`aws/region`・`aws/availability-zone`・`aws/vpc`・`aws/subnet-public`・`aws/subnet-private`・`gcp/project`・`gcp/region`・`gcp/zone`・`gcp/vpc`・`gcp/subnet`・`azure/subscription`・`azure/region`・`azure/resource-group`・`azure/vnet`・`azure/subnet`)。公式アイコンを取得していれば見出しに出す)。配置の境界(利用者の端末 / クラウドのアカウントやプロジェクト / リージョン / VPC / 外部 SaaS など)。部品の `zone` で所属させる |
+| `components[]` | **`id`**(英小文字), **`name`**, **`kind`**, `tech`, `service`(クラウドのサービス。「クラウド/サービス」で書く(例: `gcp/cloud-run`・`aws/s3`・`cloudflare/r2`)。図にクラウドの札を付け、tech がなければサービス名を出す), `icon`(アイコンにする画像(SVG / PNG)のパス。データの JSON からの相対パス。クラウドの公式アイコンは `devview icons` で取得すれば service から出るので書かない。それ以外の画像を使うとき、または公式アイコンの代わりに使うときに書く), `zone`, `change`, `status`(障害の振り返りで、その部品の状態。`down` 障害(止まった・失敗した) / `degraded` 劣化(遅い・一部失敗)。構成図の箱に赤(障害)・黄(劣化)の縁と札を付け、正常な部品と見分けられるようにする。change とは別に付けられる), `count`(同じ形の部品がいくつもあるときの数(例: 5つの業務システムなら 5)。1つの箱で描き、名前の後ろに「×5」と出す(箱を N 個並べると図が読めなくなるため)), `desc`, `replacedBy` |
 | `connections[]` | **`from`**(部品 id), **`to`**(部品 id), `label`(短い動詞), `async`, `both`(双方向), `change` |
 | `stories[]` | **`id`** `US-n`, **`who`**, **`want`**, `why`, `acceptance[]`, `refs[]`(実現する `F-n` / `E-n` / 部品 id) |
 | `flows[]` | **`id`** `F-n`, **`title`**, **`participants[]`**(フローに出てくる部品 id), **`steps[]`** |
 | `flows[].steps[]` | **`from`**(participants のどれか), **`to`**(participants のどれか), **`label`**(何をするかを短く(例: 写真の URL をもらう)。図では「from → to: label」と1行で読む), `type`(`call` 既定 / `return` / `async`), `must`(見落とすと困る要点なら true。再生しなくても読めるよう、手順図のその手順のラベルに印を付け、その下に say を出す), `say`(その手順の説明(1〜2文)。何が起きて、なぜそうするかを語るように書く。再生のときに図と一緒に出す), `story` `US-n`, `change` |
-| `endpoints[]` | **`id`** `E-n`, **`method`**(REST は `GET` / `POST` / `PUT` / `PATCH` / `DELETE`。手続き名で呼ぶ API(tRPC・GraphQL・gRPC など)は `query`(読む)/ `mutation`(変える)/ `subscription`(購読)/ `rpc`(そのほか)), **`path`**(REST はパス(例: `/photos/:id`)。手続き型(query など)は手続き名(例: `expense.create`)), **`component`**, `summary`, `auth`, `cache`(どこで・どれだけ・何で破棄するか。しないなら「しない」), `calls[]`(この API の処理がたどる部品のつながり。呼び出し元からその先のストアまで), `change`, `before {method, path}`(変更(modified)の API の、変更前のメソッドとパス。変わった方だけを書く(例: `{ path: "/v1/charges" }`)。カードの見出しに、前の方を取り消し線で「POST /v1/charges → POST /v2/payments」と出す), `replacedBy`, `request[]`, **`response {status, fields}`**, `errors[]`(`status` と `code` のどちらかは書く。HTTP の数字がない API は `code` だけ) |
+| `endpoints[]` | **`id`** `E-n`, **`method`**(REST は `GET` / `POST` / `PUT` / `PATCH` / `DELETE`。手続き名で呼ぶ API(tRPC・GraphQL・gRPC など)は `query`(読む)/ `mutation`(変える)/ `subscription`(購読)/ `rpc`(そのほか)), **`path`**(REST はパス(例: `/photos/:id`)。手続き型(query など)は手続き名(例: `expense.create`)), **`component`**, `summary`, `auth`, `cache`(どこで・どれだけ・何で破棄するか。しないなら「しない」), `calls[]`(この API の処理がたどる部品のつながり。呼び出し元からその先のストアまで。新規・変更の API には書く(API のカードに、呼び出し元からストアまでの流れを手順図か1行で出すのに使う。書かないと check が注意する)), `change`, `before {method, path}`(変更(modified)の API の、変更前のメソッドとパス。変わった方だけを書く(例: `{ path: "/v1/charges" }`)。カードの見出しに、前の方を取り消し線で「POST /v1/charges → POST /v2/payments」と出す), `replacedBy`, `request[]`, **`response {status, fields}`**, `errors[]`(`status` と `code` のどちらかは書く。HTTP の数字がない API は `code` だけ) |
 | `endpoints[].calls[]` | `from`(省くとこの API の部品), **`to`**(部品 id), `label`(短い動詞), `async`, `both`(双方向), `change` |
 | `endpoints[].request[]`・`endpoints[].response.fields[]` | **`name`**, `in`(`path` / `query` / `header` / `body` 既定), **`type`**, `required`, `null`(null を返す・受けるなら true), `desc`, `change`, `before {type, required, in, null}`(変更(modified)の項目の、変更前の値。変わった属性だけを書く(例: `{ type: "string" }`)。API の表で、前の値を取り消し線で今の値と並べる。名前を変えたときは renamedFrom に書く), `renamedFrom`(名前を変えた項目の、変更前の名前(例: `source` を `payment_method` にしたなら、name は `payment_method`、renamedFrom は `source`)。change は `modified` にする。削除と新規の2行に分けず、1行で「source → payment_method」と出す), `fields[]`(中身を入れ子で) |
 | `endpoints[].errors[]` | `status`(HTTP の状態(例: `404`)), `code`(エラーの名前(例: `UNAUTHORIZED`)), `desc` |
@@ -140,10 +146,11 @@ devview やこのスキルの問題に気づいたら、作業中のプロジェ
 
 - `change` は `new` / `modified` / `removed`。既存のままなら付けない。
 - `aspect`(見るべき所の観点)は `ux`(体験)・`design`(設計)・`extensibility`(拡張性)・`performance`(性能)・`security`(セキュリティ)・`data`(データ)・`reliability`(信頼性)・`cleanup`(削除・整理)・`impact`(設計にない影響)。
-- `kind` は役割で選ぶ(アイコンと色だけに効く。サービス名は `service` か `tech` に)。どのクラウドでも役割の近いものを選ぶ: `client`(アプリ)・`worker`(サーバー・関数・コンテナ)・`storage`(オブジェクトストレージ)・`db`(DB)・`cache`(キーバリュー・キャッシュ)・`queue`(キュー)・`durable-object`(状態を持つ実行単位)・`postgres`(DB)・`ai`(モデルの API)・`file`(リポジトリ内のファイル)・`cli`(CLI)・`browser`(Web)・`agent`(AI エージェント)・`external`(外部サービス)・`cdn`(CDN・配信)・`gateway`(ロードバランサー・API ゲートウェイ)・`warehouse`(分析・データウェアハウス)・`secret`(秘密の値の保管)。
-- `service`(クラウドのサービス)に書ける値。クラウドごとに、サービスと合う `kind`: Google Cloudは `gcp/cloud-run`(worker)・`gcp/cloud-functions`(worker)・`gcp/gke`(worker)・`gcp/compute-engine`(worker)・`gcp/app-engine`(worker)・`gcp/cloud-storage`(storage)・`gcp/cloud-sql`(postgres)・`gcp/alloydb`(postgres)・`gcp/spanner`(db)・`gcp/firestore`(db)・`gcp/bigtable`(cache)・`gcp/memorystore`(cache)・`gcp/pubsub`(queue)・`gcp/cloud-tasks`(queue)・`gcp/bigquery`(warehouse)・`gcp/vertex-ai`(ai)・`gcp/cloud-cdn`(cdn)・`gcp/load-balancing`(gateway)・`gcp/api-gateway`(gateway)・`gcp/secret-manager`(secret)。AWSは `aws/lambda`(worker)・`aws/ecs`(worker)・`aws/fargate`(worker)・`aws/eks`(worker)・`aws/ec2`(worker)・`aws/step-functions`(worker)・`aws/s3`(storage)・`aws/rds`(postgres)・`aws/aurora`(postgres)・`aws/dynamodb`(db)・`aws/elasticache`(cache)・`aws/sqs`(queue)・`aws/sns`(queue)・`aws/eventbridge`(queue)・`aws/kinesis`(queue)・`aws/redshift`(warehouse)・`aws/athena`(warehouse)・`aws/bedrock`(ai)・`aws/cloudfront`(cdn)・`aws/elb`(gateway)・`aws/api-gateway`(gateway)・`aws/secrets-manager`(secret)。Azureは `azure/functions`(worker)・`azure/app-service`(worker)・`azure/container-apps`(worker)・`azure/aks`(worker)・`azure/blob-storage`(storage)・`azure/sql-database`(postgres)・`azure/cosmos-db`(db)・`azure/cache-for-redis`(cache)・`azure/service-bus`(queue)・`azure/event-hubs`(queue)・`azure/synapse`(warehouse)・`azure/openai`(ai)・`azure/front-door`(cdn)・`azure/application-gateway`(gateway)・`azure/key-vault`(secret)。Cloudflareは `cloudflare/workers`(worker)・`cloudflare/pages`(worker)・`cloudflare/containers`(worker)・`cloudflare/workflows`(worker)・`cloudflare/r2`(storage)・`cloudflare/d1`(db)・`cloudflare/kv`(cache)・`cloudflare/durable-objects`(durable-object)・`cloudflare/queues`(queue)・`cloudflare/hyperdrive`(gateway)・`cloudflare/vectorize`(db)・`cloudflare/workers-ai`(ai)・`cloudflare/ai-gateway`(gateway)・`cloudflare/analytics-engine`(warehouse)・`cloudflare/cdn`(cdn)・`cloudflare/secrets-store`(secret)。一覧にないサービスは `tech` に名前だけ書く。
+- `kind` は役割で選ぶ(アイコンと色だけに効く。サービス名は `service` か `tech` に)。どのクラウドでも役割の近いものを選ぶ: `client`(アプリ)・`worker`(サーバー・関数・コンテナ)・`storage`(オブジェクトストレージ)・`db`(DB)・`cache`(キーバリュー・キャッシュ)・`queue`(キュー)・`durable-object`(状態を持つ実行単位)・`postgres`(DB)・`ai`(モデルの API)・`file`(リポジトリ内のファイル)・`cli`(CLI)・`browser`(Web)・`agent`(AI エージェント)・`external`(外部サービス)・`cdn`(CDN・配信)・`gateway`(ロードバランサー・API ゲートウェイ)・`warehouse`(分析・データウェアハウス)・`secret`(秘密の値の保管)・`stream`(イベントストリーム(Kafka など))・`idp`(認証・ID プロバイダ)・`monitor`(監視・ログ・ダッシュボード)。
+- `service`(クラウドのサービス)に書ける値。クラウドごとに、サービスと合う `kind`: Google Cloudは `gcp/cloud-run`(worker)・`gcp/cloud-functions`(worker)・`gcp/gke`(worker)・`gcp/compute-engine`(worker)・`gcp/app-engine`(worker)・`gcp/cloud-storage`(storage)・`gcp/cloud-sql`(postgres)・`gcp/alloydb`(postgres)・`gcp/spanner`(db)・`gcp/firestore`(db)・`gcp/bigtable`(cache)・`gcp/memorystore`(cache)・`gcp/pubsub`(queue)・`gcp/cloud-tasks`(queue)・`gcp/bigquery`(warehouse)・`gcp/vertex-ai`(ai)・`gcp/cloud-cdn`(cdn)・`gcp/load-balancing`(gateway)・`gcp/api-gateway`(gateway)・`gcp/secret-manager`(secret)・`gcp/managed-kafka`(stream)・`gcp/identity-platform`(idp)・`gcp/cloud-monitoring`(monitor)・`gcp/cloud-logging`(monitor)・`gcp/looker-studio`(monitor)。AWSは `aws/lambda`(worker)・`aws/ecs`(worker)・`aws/fargate`(worker)・`aws/eks`(worker)・`aws/ec2`(worker)・`aws/step-functions`(worker)・`aws/s3`(storage)・`aws/rds`(postgres)・`aws/aurora`(postgres)・`aws/dynamodb`(db)・`aws/elasticache`(cache)・`aws/sqs`(queue)・`aws/sns`(queue)・`aws/eventbridge`(queue)・`aws/kinesis`(queue)・`aws/redshift`(warehouse)・`aws/athena`(warehouse)・`aws/bedrock`(ai)・`aws/cloudfront`(cdn)・`aws/elb`(gateway)・`aws/api-gateway`(gateway)・`aws/secrets-manager`(secret)・`aws/msk`(stream)・`aws/cognito`(idp)・`aws/cloudwatch`(monitor)・`aws/quicksight`(monitor)。Azureは `azure/functions`(worker)・`azure/app-service`(worker)・`azure/container-apps`(worker)・`azure/aks`(worker)・`azure/blob-storage`(storage)・`azure/sql-database`(postgres)・`azure/cosmos-db`(db)・`azure/cache-for-redis`(cache)・`azure/service-bus`(queue)・`azure/event-hubs`(queue)・`azure/synapse`(warehouse)・`azure/openai`(ai)・`azure/front-door`(cdn)・`azure/application-gateway`(gateway)・`azure/key-vault`(secret)・`azure/entra-id`(idp)・`azure/monitor`(monitor)。Cloudflareは `cloudflare/workers`(worker)・`cloudflare/pages`(worker)・`cloudflare/containers`(worker)・`cloudflare/workflows`(worker)・`cloudflare/r2`(storage)・`cloudflare/d1`(db)・`cloudflare/kv`(cache)・`cloudflare/durable-objects`(durable-object)・`cloudflare/queues`(queue)・`cloudflare/hyperdrive`(gateway)・`cloudflare/vectorize`(db)・`cloudflare/workers-ai`(ai)・`cloudflare/ai-gateway`(gateway)・`cloudflare/analytics-engine`(warehouse)・`cloudflare/cdn`(cdn)・`cloudflare/secrets-store`(secret)。一覧にないサービスは `tech` に名前だけ書く。
 <!-- 早見表ここまで -->
 - ストレージ・DB・キューなどのリソースは1つずつ部品にする。
+- 自前の Kafka は `kind: "stream"`・`tech: "Kafka"`(マネージドなら `service` に `aws/msk`・`gcp/managed-kafka`)。IdP は `idp`、監視・ログ・ダッシュボードは `monitor`。
 - クラウドのリソースには `service`(早見表の一覧から)を書く。一覧にないサービスは `tech` に名前だけ書く。公式アイコンは `icon` に書かない。利用者が `devview icons` で取得してあれば、`service`(ゾーンは `service` か `provider`)から自動で出る。Azure の取得には規約への同意が要るので、エージェントは `--accept azure` を付けず、利用者に任せる。
 
 ### フィールドと列
@@ -155,7 +162,7 @@ devview やこのスキルの問題に気づいたら、作業中のプロジェ
 ### ストーリーとフロー
 
 - ストーリーは利用者から見た価値の単位。受け入れ条件は確かめられる文で書く。
-- ステップには実現するストーリーを `story` で付ける。再生すると図の線のそばに `say` が吹き出しで出るので、流れを人に説明したいフローでは、何が起きて、なぜそうするのかを `say` に1〜2文で語るように書く。返り値が大事なときだけ `type: "return"`、非同期は `type: "async"`(つながりにも `async: true`)。
+- ステップには実現するストーリーを `story` で付ける。再生すると図の線のそばに `say` が吹き出しで出るので、流れを人に説明したいフローでは、何が起きて、なぜそうするのかを `say` に1〜2文で語るように書く。返り値が大事なときだけ `type: "return"`、非同期は `type: "async"`(つながりにも `async: true`)。部品の中の処理は `from` と `to` に同じ部品を書く(箱の自分への矢印で描く)。
 
 ### ひな形
 

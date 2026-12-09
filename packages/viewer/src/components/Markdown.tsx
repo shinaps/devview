@@ -1,4 +1,5 @@
 import { BadgeAlert, CircleAlert, Info, Lightbulb, TriangleAlert, type LucideIcon } from "lucide-react"
+import { headingsOf } from "@shinaps/devview-schema"
 import { Fragment, useMemo, useState, type MouseEvent, type ReactNode } from "react"
 import { FONT, rem, textWidth } from "@/lib/measure"
 import { cn, reveal } from "@/lib/utils"
@@ -6,7 +7,7 @@ import { Expand } from "./Expand"
 import { useSpecData, useUI } from "../lib/store"
 import { storage } from "../lib/storage"
 import { findHeading, jumpToHeading } from "../lib/doc"
-import { inlineChipClass, RefChip } from "./parts"
+import { inlineChipClass, RefChip, TASK_STATUS, TaskPill, type TaskStatus } from "./parts"
 
 /**
  * 文書の地の文を描く、小さな Markdown。エージェントが書いた文をそのまま HTML にしないよう、要る書き方だけを React で組む。
@@ -135,7 +136,8 @@ function blocks(lines: string[], o: InlineOpts = {}): ReactNode[] {
     switch (p.kind) {
       case "h":
         return (
-          <Heading key={i} level={p.level} toc={o.doc} id={o.doc ? o.heads?.[head++] : undefined}>
+          // data-heading-text は書いた見出しの文字(# のリンクの照らし合わせ用。画面の文字ではチップが要素の名前になる)
+          <Heading key={i} level={p.level} toc={o.doc} id={o.doc ? o.heads?.[head++] : undefined} data-heading-text={o.doc ? headingsOf(`# ${p.text}`)[0]?.text : undefined}>
             {inline(p.text, o)}
           </Heading>
         )
@@ -477,6 +479,8 @@ const MARKS: Record<string, [string, string]> = {
 }
 
 function Cell({ text, o }: { text: string; o: InlineOpts }) {
+  // 再発防止策・対応の表の状態は、色つきのピルにする(どれが残っているかを一目で拾えるように)
+  if (Object.hasOwn(TASK_STATUS, text.trim())) return <TaskPill status={text.trim() as TaskStatus} />
   const m = MARKS[text.trim()]
   if (!m) return <>{inline(text, o)}</>
   return (

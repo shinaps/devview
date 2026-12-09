@@ -25,6 +25,9 @@ export const Kind = z.enum([
   "gateway",
   "warehouse",
   "secret",
+  "stream",
+  "idp",
+  "monitor",
 ])
 
 /**
@@ -54,6 +57,9 @@ export const KIND_ROLE: Record<z.infer<typeof Kind>, string> = {
   gateway: "ロードバランサー・API ゲートウェイ",
   warehouse: "分析・データウェアハウス",
   secret: "秘密の値の保管",
+  stream: "イベントストリーム(Kafka など)",
+  idp: "認証・ID プロバイダ",
+  monitor: "監視・ログ・ダッシュボード",
 }
 
 /** クラウド。部品の service とゾーンの provider で使う。図には名前の札で出す */
@@ -85,6 +91,11 @@ export const SERVICES: Record<string, { name: string; kind: z.infer<typeof Kind>
   "gcp/load-balancing": { name: "Cloud Load Balancing", kind: "gateway" },
   "gcp/api-gateway": { name: "API Gateway", kind: "gateway" },
   "gcp/secret-manager": { name: "Secret Manager", kind: "secret" },
+  "gcp/managed-kafka": { name: "Managed Service for Apache Kafka", kind: "stream" },
+  "gcp/identity-platform": { name: "Identity Platform", kind: "idp" },
+  "gcp/cloud-monitoring": { name: "Cloud Monitoring", kind: "monitor" },
+  "gcp/cloud-logging": { name: "Cloud Logging", kind: "monitor" },
+  "gcp/looker-studio": { name: "Looker Studio", kind: "monitor" },
   "aws/lambda": { name: "Lambda", kind: "worker" },
   "aws/ecs": { name: "ECS", kind: "worker" },
   "aws/fargate": { name: "Fargate", kind: "worker" },
@@ -107,6 +118,10 @@ export const SERVICES: Record<string, { name: string; kind: z.infer<typeof Kind>
   "aws/elb": { name: "Elastic Load Balancing", kind: "gateway" },
   "aws/api-gateway": { name: "API Gateway", kind: "gateway" },
   "aws/secrets-manager": { name: "Secrets Manager", kind: "secret" },
+  "aws/msk": { name: "MSK", kind: "stream" },
+  "aws/cognito": { name: "Cognito", kind: "idp" },
+  "aws/cloudwatch": { name: "CloudWatch", kind: "monitor" },
+  "aws/quicksight": { name: "QuickSight", kind: "monitor" },
   "azure/functions": { name: "Azure Functions", kind: "worker" },
   "azure/app-service": { name: "App Service", kind: "worker" },
   "azure/container-apps": { name: "Container Apps", kind: "worker" },
@@ -122,6 +137,8 @@ export const SERVICES: Record<string, { name: string; kind: z.infer<typeof Kind>
   "azure/front-door": { name: "Front Door", kind: "cdn" },
   "azure/application-gateway": { name: "Application Gateway", kind: "gateway" },
   "azure/key-vault": { name: "Key Vault", kind: "secret" },
+  "azure/entra-id": { name: "Entra ID", kind: "idp" },
+  "azure/monitor": { name: "Azure Monitor", kind: "monitor" },
   "cloudflare/workers": { name: "Workers", kind: "worker" },
   "cloudflare/pages": { name: "Pages", kind: "worker" },
   "cloudflare/containers": { name: "Containers", kind: "worker" },
@@ -146,12 +163,17 @@ export const SERVICES: Record<string, { name: string; kind: z.infer<typeof Kind>
 export const ZONE_SERVICES: Record<string, string> = {
   "aws/account": "AWS アカウント",
   "aws/region": "リージョン",
+  "aws/availability-zone": "アベイラビリティゾーン",
   "aws/vpc": "VPC",
   "aws/subnet-public": "パブリックサブネット",
   "aws/subnet-private": "プライベートサブネット",
   "gcp/project": "プロジェクト",
+  "gcp/region": "リージョン",
+  "gcp/zone": "ゾーン",
   "gcp/vpc": "VPC",
+  "gcp/subnet": "サブネット",
   "azure/subscription": "サブスクリプション",
+  "azure/region": "リージョン",
   "azure/resource-group": "リソースグループ",
   "azure/vnet": "仮想ネットワーク",
   "azure/subnet": "サブネット",
@@ -206,6 +228,10 @@ export const Component = z.object({
   status: doc(
     z.enum(["down", "degraded"]).optional(),
     "障害の振り返りで、その部品の状態。`down` 障害(止まった・失敗した) / `degraded` 劣化(遅い・一部失敗)。構成図の箱に赤(障害)・黄(劣化)の縁と札を付け、正常な部品と見分けられるようにする。change とは別に付けられる",
+  ),
+  count: doc(
+    z.number().int().min(2).optional(),
+    "同じ形の部品がいくつもあるときの数(例: 5つの業務システムなら 5)。1つの箱で描き、名前の後ろに「×5」と出す(箱を N 個並べると図が読めなくなるため)",
   ),
   desc: Text.default(""),
   /** 削除(removed)したとき、役目を引き継ぐ要素のID */
@@ -292,7 +318,7 @@ export const Endpoint = z.object({
   /** 特定の CDN やクラウドに寄せないよう自由記述にする。空なら未記入 */
   cache: doc(Text.default(""), "どこで・どれだけ・何で破棄するか。しないなら「しない」"),
   /** 処理がたどる部品の順。API のカードに出す */
-  calls: doc(z.array(Connection.extend({ from: doc(CompId.optional(), "省くとこの API の部品") })).default([]), "この API の処理がたどる部品のつながり。呼び出し元からその先のストアまで"),
+  calls: doc(z.array(Connection.extend({ from: doc(CompId.optional(), "省くとこの API の部品") })).default([]), "この API の処理がたどる部品のつながり。呼び出し元からその先のストアまで。新規・変更の API には書く(API のカードに、呼び出し元からストアまでの流れを手順図か1行で出すのに使う。書かないと check が注意する)"),
   change: Change.optional(),
   // 版を上げた API(POST /v1/charges → POST /v2/payments など)を、削除と新規の2枚に分けずに1枚で読めるように
   before: doc(
@@ -602,11 +628,11 @@ export function specCodes(spec: Spec) {
  * - ```diff path/to/file.ts:58``` + 中身(unified 形式) : 左右に並べた差分
  * - ```devview api``` : 種類の名前を1つだけ書くと一覧(LIST_KINDS)。データにあるその種類の要素を並べる
  * - ```devview assumptions``` : データの前提(assumptions)をそこに出す。置かなければ文書の終わりに出る
- * - ```timeline``` + 「時刻 出来事」の行 : 時系列
+ * - ```timeline``` + 「時刻 出来事」か「時刻 | 段階 | 出来事」の行 : 時系列(段階は検知・対処などの任意の札)
  * - ```states``` + 「状態 -> 状態: きっかけ」の行 : 状態遷移図
  * - ```tree``` + 字下げしたパスの行(後ろに + / ~ / - と説明) : ファイルツリー
- * - ```chart``` + 見出し「時刻 | 系列」と「時刻 | 値」の行(「= 値 | ラベル」でしきい値、「@ 時刻 | 出来事」で出来事) : 時系列グラフ
- * - ```trace``` + 「区間 | 始まり(ms) | 長さ(ms) | slow」の行(字下げで入れ子) : トレースのウォーターフォール
+ * - ```chart``` + 見出し「時刻 | 系列」と「時刻 | 値」の行(「= 値 | ラベル | 系列」でしきい値、「@ 時刻 | 出来事」で出来事) : 時系列グラフ
+ * - ```trace``` + 「区間 | 始まり | 長さ | slow」の行(字下げで入れ子。数は ms、s・min を付けてもよい) : トレースのウォーターフォール
  * - ```stats``` + 「値 | 説明 | 補足 | good/bad/warn」の行 : 数値の強調
  * - ```compare 変更前 | 変更後``` + 左右の中身を --- の行で区切る : 左右の比較
  * 囲みの中身は、devview のブロックでは使わない。ほかの言語の囲みは、ふつうのコードとして出す
@@ -616,7 +642,7 @@ export type DocBlock =
   | { type: "embed"; ids: string[]; line: number }
   | { type: "list"; what: string; line: number }
   | { type: "assumptions"; line: number }
-  | { type: "timeline"; items: { at: string; text: string }[]; line: number }
+  | { type: "timeline"; items: TimelineItem[]; line: number }
   | { type: "arch"; ids: string[]; inline?: string; line: number }
   | { type: "er"; ids: string[]; line: number }
   | { type: "diff"; code: CodeRef; line: number }
@@ -628,6 +654,8 @@ export type DocBlock =
   | { type: "trace"; spans: Span[]; bad: number[]; line: number }
   | { type: "compare"; heads: string[]; sides: string[]; line: number }
 export type StateEdge = { from: string; to: string; label: string }
+/** 時系列の行。phase は検知・判断・対処・復旧のような段階の札(書き手が段階の始まりの行にだけ書く) */
+export type TimelineItem = { at: string; phase?: string; text: string }
 export type TreeItem = { depth: number; name: string; dir: boolean; change?: ChangeKind; note: string }
 /** 時系列グラフ。series は見出しの2列目から。値のない所は null(線を切る) */
 /** 時刻の文字を比べられる数にする(時:分(:秒)・数・日付)。読めなければ NaN */
@@ -658,8 +686,21 @@ export function chartTimes(chart: Chart): number[] | null {
   return t.length > 1 && t.every((v, i) => Number.isFinite(v) && (i === 0 || v > t[i - 1])) ? t : null
 }
 
-export type Chart = { x: string; series: string[]; rows: { at: string; values: (number | null)[] }[]; limits: { value: number; label: string }[]; events: { at: string; label: string }[] }
-/** トレースの区間。start と ms はミリ秒。depth は字下げ(2文字で1段) */
+/** しきい値。series はどの系列のものか(書いたときだけ。系列名か、単位の括弧書きを除いた名前) */
+export type ChartLimit = { value: number; label: string; series?: string }
+export type Chart = { x: string; series: string[]; rows: { at: string; values: (number | null)[] }[]; limits: ChartLimit[]; events: { at: string; label: string }[] }
+/** 系列名の末尾の括弧書き(単位)。全角・半角どちらの括弧も読む */
+export const SERIES_UNIT = /\s*[(（]([^()（）]+)[)）]\s*$/
+/**
+ * しきい値に書いた系列が、見出しの何番目の系列か(なければ -1)。単位の括弧書きは省いて書いてよい
+ * (見出しが「5xx の割合(%)」でも、書き手は「5xx の割合」と書きがちなので)
+ */
+export function limitSeries(chart: Pick<Chart, "series">, name: string): number {
+  const bare = (t: string) => t.replace(SERIES_UNIT, "").trim()
+  const exact = chart.series.findIndex((s) => s.trim() === name.trim())
+  return exact >= 0 ? exact : chart.series.findIndex((s) => bare(s) === bare(name))
+}
+/** トレースの区間。start と ms はミリ秒(書き手が s・min で書いても読むときにミリ秒にそろえる)。depth は字下げ(2文字で1段) */
 export type Span = { name: string; depth: number; start: number; ms: number; slow: boolean }
 export type StatItem = { value: string; label: string; note: string; tone?: "good" | "bad" | "warn" }
 const TREE_MARK = { "+": "new", "~": "modified", "-": "removed" } as const
@@ -704,7 +745,7 @@ const num = (t: string) => {
 
 /**
  * 時系列グラフの中身。1行目が見出し(「時刻 | 系列1 | 系列2」)、続く行が「時刻 | 値 | 値」。
- * 「= 値 | ラベル」はしきい値の横線、「@ 時刻 | 出来事」は出来事の縦線。読めない行の番号は bad に返す
+ * 「= 値 | ラベル | 系列」はしきい値の横線(系列は省ける)、「@ 時刻 | 出来事」は出来事の縦線。読めない行の番号は bad に返す
  */
 function parseChart(body: string[]): { chart: Chart; bad: number[] } {
   const chart: Chart = { x: "", series: [], rows: [], limits: [], events: [] }
@@ -717,7 +758,7 @@ function parseChart(body: string[]): { chart: Chart; bad: number[] } {
     if (l.startsWith("=")) {
       const v = num(cells[0])
       if (v === null) bad.push(k)
-      else chart.limits.push({ value: v, label: cells[1] ?? "" })
+      else chart.limits.push({ value: v, label: cells[1] ?? "", ...(cells[2] ? { series: cells[2] } : {}) })
     } else if (l.startsWith("@")) chart.events.push({ at: cells[0], label: cells[1] ?? "" })
     else if (!head) {
       head = true
@@ -732,7 +773,16 @@ function parseChart(body: string[]): { chart: Chart; bad: number[] } {
   return { chart, bad }
 }
 
-/** トレースの中身。「区間の名前 | 始まり(ms) | 長さ(ms) | slow」の行を、字下げで入れ子にする */
+/** 時間の長さをミリ秒で読む。単位がなければ ms。分単位の遅延を「420000」と書かせると桁を読み違えるので、s・min・h も書ける */
+const DUR_UNIT: Record<string, number> = { ms: 1, s: 1000, sec: 1000, 秒: 1000, min: 60000, 分: 60000, h: 3600000, 時間: 3600000 }
+function dur(t: string): number | null {
+  const m = /^(-?[\d,_.]+)\s*(ms|sec|s|min|h|秒|分|時間)?$/i.exec(t.trim())
+  if (!m) return null
+  const v = Number(m[1].replace(/[,_]/g, ""))
+  return Number.isNaN(v) ? null : v * DUR_UNIT[(m[2] ?? "ms").toLowerCase()]
+}
+
+/** トレースの中身。「区間の名前 | 始まり | 長さ | slow」の行を、字下げで入れ子にする */
 function parseTrace(body: string[]): { spans: Span[]; bad: number[] } {
   const spans: Span[] = []
   const bad: number[] = []
@@ -740,8 +790,8 @@ function parseTrace(body: string[]): { spans: Span[]; bad: number[] } {
     if (!raw.trim()) return
     const depth = Math.floor((raw.length - raw.trimStart().length) / 2)
     const [name = "", start = "", ms = "", flag = ""] = raw.trim().split("|").map((x) => x.trim())
-    const s0 = num(start)
-    const d = num(ms)
+    const s0 = dur(start)
+    const d = dur(ms)
     if (s0 === null || d === null) return void bad.push(k)
     spans.push({ name, depth, start: s0, ms: d, slow: flag.toLowerCase() === "slow" })
   })
@@ -793,10 +843,13 @@ export function parseDoc(md: string): DocBlock[] {
       out.push({
         type: "timeline",
         line,
-        // 「時刻 | 出来事」か「時刻 出来事」(最初の空白まで)。日付と時刻を空白で並べたいときは | で区切る
-        items: body.filter((l) => l.trim()).map((l) => {
+        // 「時刻 | 出来事」か「時刻 出来事」(最初の空白まで)。日付と時刻を空白で並べたいときは | で区切る。
+        // 「時刻 | 段階 | 出来事」と3つに分けたときは、真ん中を段階の札にする(障害の振り返りで検知・対処・復旧の区切りを見せる)
+        items: body.filter((l) => l.trim()).map((l): TimelineItem => {
           const m = /^\s*(.+?)\s+\|\s+(.*)$/.exec(l) ?? /^\s*(\S+)\s+(.*)$/.exec(l)
-          return m ? { at: m[1], text: m[2] } : { at: "", text: l.trim() }
+          if (!m) return { at: "", text: l.trim() }
+          const p = /^(.+?)\s+\|\s+(.*)$/.exec(m[2])
+          return p ? { at: m[1], phase: p[1].trim(), text: p[2] } : { at: m[1], text: m[2] }
         }),
       })
     else if (lang === "states") out.push({ type: "states", line, ...parseStates(body) })
@@ -817,6 +870,91 @@ export function parseDoc(md: string): DocBlock[] {
   }
   flush()
   return out
+}
+
+/*
+ * 文書の見出しと、その送り先の名前(id)。ビューア(本文の見出し・目次・# のリンク)と check(リンクの行き先の確かめ)が同じ規則で決める
+ * (別々に決めると、check が通したリンクがビューアで動かない、またはその逆が起きる)
+ */
+const HEADING = /^(#{1,3})\s+(.*)$/
+/** 見出しの文字。リンク・強調・コード・チップの記号を落とす(チップは ID のまま残す。画面ではチップが名前で出るが、送り先はこの文字で決める) */
+export const headingsOf = (text: string) =>
+  text.split("\n").flatMap((l) => {
+    const m = HEADING.exec(l.trimEnd())
+    return m ? [{ level: m[1].length, text: m[2].replace(/\[([^\]]+)\]\([^)\s]+\)/g, "$1").replace(/\*\*|`|\[\[|\]\]/g, "") }] : []
+  })
+
+/** 見出しの送り先の名前(id)の素。GitHub と同じく、英字は小文字、空白は -、記号は落とす。日本語はそのまま残す(「## 手順 A」→「手順-a」) */
+export const slug = (text: string) =>
+  text
+    .trim()
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s_-]/gu, "")
+    .replace(/\s+/g, "-")
+
+/** 見出しの文字どうしを、空白・記号・大文字小文字を無視して比べるための形(リンクに「#手順A」と書いても「手順 A」へ飛べるように) */
+export const looseHeading = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "")
+
+/** 見出しより前に置いた未決事項の部品の前に、ビューアが足す見出し */
+export const QUESTIONS_HEAD = "決めてほしいこと"
+/** 前提の置き場所を書かなかった文書の終わりに、ビューアが足す節の見出し */
+export const ASSUMPTIONS_HEAD = "前提"
+
+/**
+ * 最初の見出しより前に置いた未決事項の部品(```devview Q-1 や ```devview questions)のブロックの番号。なければ -1。
+ * 文書の冒頭で「決めてほしいこと」を先に見せる書き方はよくあるが、見出しがないと目次から辿れないので、目次に項目を足す。
+ * 見出しの下に置いた部品は、その見出しから辿れるので足さない
+ */
+export function headlessQuestions(spec: Pick<Spec, "questions">, blocks: DocBlock[]): number {
+  const ids = new Set(spec.questions.map((q) => q.id))
+  for (let i = 0; i < blocks.length; i++) {
+    const b = blocks[i]
+    if (b.type === "md" && headingsOf(b.text).length) return -1
+    if ((b.type === "embed" && b.ids.some((id) => ids.has(id))) || (b.type === "list" && b.what === "questions")) return i
+  }
+  return -1
+}
+
+/**
+ * ビューアが自動で足す節。questions は見出しを足す未決事項のブロックの番号(なければ -1)、end は文書の終わりに前提の節を足すか
+ * (データに前提があり、書き手が置き場所 ```devview assumptions を選ばなかったとき)。
+ * 本文の描画と目次と check のリンクの確かめが、すべてこれで決める(別々に決めると、目次にあって本文にない見出しや、その逆ができる)
+ */
+export function autoSections(spec: Pick<Spec, "questions" | "assumptions">, blocks: DocBlock[]) {
+  return { questions: headlessQuestions(spec, blocks), end: spec.assumptions.length > 0 && !blocks.some((b) => b.type === "assumptions") }
+}
+
+/** 見出しの id にしない名前(ビューアが使う要素の id とぶつかると、その要素を見失う) */
+const RESERVED_HEAD_IDS = ["root"]
+
+export type DocHeading = { level: number; text: string; id: string; block: number | "end" }
+
+/**
+ * 文書の見出し(ビューアが自動で足す節の見出しも含む)と id。id は文書の中で一意にする(同じ見出しが2つ目からは -2・-3 を付ける)。
+ * taken(要素の ID・見るべき所の ID)とも重ねない。# の行き先は要素を先に探すので、「## API」の id が api だと見出しではなく api の部品へ送ってしまう
+ */
+export function docHeadings(spec: Pick<Spec, "questions" | "assumptions">, blocks: DocBlock[], taken: Iterable<string>): DocHeading[] {
+  const auto = autoSections(spec, blocks)
+  const raw = [
+    ...blocks.flatMap((b, i) => [...(i === auto.questions ? [{ level: 2, text: QUESTIONS_HEAD, block: i }] : []), ...(b.type === "md" ? headingsOf(b.text).map((h) => ({ ...h, block: i })) : [])]),
+    ...(auto.end ? [{ level: 2, text: ASSUMPTIONS_HEAD, block: "end" as const }] : []),
+  ]
+  const used = new Set([...RESERVED_HEAD_IDS, ...taken])
+  return raw.map((h) => {
+    const base = slug(h.text) || "section"
+    let id = base
+    for (let n = 2; used.has(id); n++) id = `${base}-${n}`
+    used.add(id)
+    return { ...h, id }
+  })
+}
+
+/**
+ * リンクの行き先(# の後ろ)に当たる見出し。id がそのまま合うもの、書いた文字を id と同じ規則にしたものが合うもの、
+ * 空白・記号を無視して見出しの文字が合うものの順に探す(書き手は見出しの文字をそのまま書きがちなので、どれでも飛べるようにする)
+ */
+export function matchHeading<T extends { id: string; text: string }>(heads: T[], target: string): T | undefined {
+  return heads.find((h) => h.id === target) ?? heads.find((h) => h.id === slug(target)) ?? heads.find((h) => looseHeading(h.text) === looseHeading(target))
 }
 
 /** 一覧のブロックで並べられる種類と、そこに出る要素 */
@@ -1014,7 +1152,7 @@ export function validate(raw: unknown): Validation {
     })
     // 新規・変更した API は、どの部品をたどるかがわからないと設計を判断できない
     if ((e.change === "new" || e.change === "modified") && !e.calls.length)
-      warnings.push({ path: `endpoints.${i}.calls`, message: `${e.id} は${CHANGE_LABEL[e.change]}ですが、たどる部品(calls)がありません` })
+      warnings.push({ path: `endpoints.${i}.calls`, message: `${e.id} は${CHANGE_LABEL[e.change]}ですが、たどる部品(calls)がありません。書くと、API のカードに呼び出し元からストアまでの流れが出ます(どの部品に効く変更かが読めるように)` })
   })
   spec.data.tables.forEach((t, i) => {
     need(comps.has(t.store), `data.tables.${i}.store`, `ストア "${t.store}" が部品にありません`)
@@ -1166,16 +1304,32 @@ export function validate(raw: unknown): Validation {
         need(b.chart.series.length > 0 && b.chart.rows.length > 1, at, "```chart の1行目に「時刻 | 系列」の見出し、続けて「時刻 | 値」の行を2行以上書いてください")
         b.bad.forEach((k) => warnings.push({ path: `文書 ${b.line + k + 1} 行目`, message: "グラフの行の値が数として読めません" }))
         b.chart.events.forEach((e) => chartPos(b.chart, e.at) >= 0 || warnings.push({ path: at, message: `出来事の時刻 "${e.at}" が、グラフの行の時刻の範囲にありません(読めないか、最初の行より前・最後の行より後)` }))
+        b.chart.limits.forEach((l) => !l.series || limitSeries(b.chart, l.series) >= 0 || warnings.push({ path: at, message: `しきい値の系列 "${l.series}" が見出しにありません(書けるのは ${b.chart.series.join(" / ")})` }))
       }
       if (b.type === "trace") {
-        need(b.spans.length > 0, at, "```trace の中に「区間 | 始まり(ms) | 長さ(ms)」の行を書いてください")
-        b.bad.forEach((k) => warnings.push({ path: `文書 ${b.line + k + 1} 行目`, message: "トレースの行は「区間 | 始まり(ms) | 長さ(ms) | slow」の形で、数で書いてください" }))
+        need(b.spans.length > 0, at, "```trace の中に「区間 | 始まり | 長さ」の行を書いてください(数は ms。s・min を付けてもよい)")
+        b.bad.forEach((k) => warnings.push({ path: `文書 ${b.line + k + 1} 行目`, message: "トレースの行は「区間 | 始まり | 長さ | slow」の形で、数(ms。120s・7min のように単位を付けてもよい)で書いてください" }))
       }
       if (b.type === "compare") need(b.sides[1].trim() !== "", at, "```compare の中を --- の行で左右に分けてください")
       if (b.type === "stats") b.items.forEach((x, k) => x.label || warnings.push({ path: `文書 ${b.line + k + 1} 行目`, message: "数値の行は「値 | 説明 | 補足 | good/bad/warn」の形で、説明まで書いてください" }))
     }
     // 前提は1か所にまとめて出す。2つ目からは同じ前提が重ねて出るだけなので、ビューアは最初の所にだけ出す
     blocks.filter((b) => b.type === "assumptions").slice(1).forEach((b) => warnings.push({ path: `文書 ${b.line} 行目`, message: "```devview assumptions が2つ以上あります。前提は最初の所にだけ出るので、1つにしてください" }))
+    // 文の中のリンク [文](#行き先) は、要素の ID か文書の見出し(ビューアが足す「決めてほしいこと」「前提」も含む)へ移る。
+    // 見出しの id と照らし方はビューアと同じ(docHeadings・matchHeading)。どちらでもなければ押しても動かない
+    const heads = docHeadings(spec, blocks, [...all, ...focusIds])
+    for (const b of blocks)
+      if (b.type === "md")
+        for (const m of b.text.matchAll(/\[[^\]]+\]\(#([^)\s]+)\)/g)) {
+          let t = m[1]
+          try {
+            t = decodeURIComponent(t)
+          } catch {
+            /* 手で書いた不正なエンコードはそのまま照らす */
+          }
+          if (!all.has(t) && !focusIds.has(t) && !matchHeading(heads, t))
+            warnings.push({ path: `文書 ${b.line} 行目`, message: `リンクの行き先 "#${t}" が、要素の ID にも見出しにもありません(見出しへは、見出しの id(例: 手順-a)か、見出しの文字を空白・記号なしで書きます)` })
+        }
     const prose = blocks.reduce((n, b) => n + (b.type === "md" ? b.text.replace(/\s/g, "").length : 0), 0)
     // 本文の「手順 N」は、フローの手順の数を超えない(再生の番号や図の線のラベルと照らして読まれるので、ずれると辿れない)
     const most = Math.max(0, ...spec.flows.map((f) => f.steps.length))
