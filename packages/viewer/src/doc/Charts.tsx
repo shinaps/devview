@@ -1,11 +1,12 @@
-import { chartPos, chartTimes, limitSeries, type Chart, type Span } from "@shinaps/devview-schema"
+import { chartPos, chartTimes, limitSeries, type Chart, type ChartRow, type Span } from "@shinaps/devview-schema"
 import { useLayoutEffect, useRef, useState } from "react"
-import { FONT, rem, textWidth, useFontsVersion } from "../lib/measure"
+import { useOverlayHeight } from "@/lib/overlay"
+import { FONT, rem, cssWidth, textWidth, useFontsVersion } from "../lib/measure"
 import { cn } from "../lib/utils"
 
 /** 系列の色の順。5つ目からは色を作らず、グラフを分けてもらう(check ではなく描く側で4つまでにする) */
 const SERIES = ["var(--color-series-1)", "var(--color-series-2)", "var(--color-series-3)", "var(--color-series-4)"]
-/** 幅は枠に合わせて測る(viewBox で拡大すると、広い画面で文字まで大きくなる)。高さは決めておく */
+/** 幅は枠に合わせて測る(viewBox で拡大すると、広い画面で文字まで大きくなる)。高さは決めておく(出来事・範囲の名前が2段以上になれば、その分だけ高くする) */
 const H = rem(18)
 /** 桁ごとに分けたときの、1つのグラフの線を描く所の高さ。縦に並べるので1枚のときより低くする(4枚で画面を埋めないように) */
 const SPLIT_PLOT = rem(9)
@@ -68,10 +69,10 @@ type Box = { x: number; y: number; w: number; h: number }
 const overlaps = (a: Box, b: Box) => a.x < b.x + b.w + 2 && b.x < a.x + a.w + 2 && a.y < b.y + b.h + 2 && b.y < a.y + a.h + 2
 
 /**
- * 時系列グラフ(```chart)。縦軸は1本(単位の違う数は別のグラフに。二軸にはしない)。しきい値は横の破線、出来事は縦の点線で、線の動きと出来事の前後を読ませる。
+ * 時系列グラフ(```chart)。縦軸は1本(単位の違う数は別のグラフに。二軸にはしない)。しきい値は横の破線、出来事は縦の点線、時間の範囲は網で、線の動きと出来事の前後を読ませる。
  * 桁の離れた系列(合計と内訳など)は、自動で小さなグラフに分けて縦に並べる(横軸の範囲と位置はそろえる)。
  * 凡例は各グラフの上に出す(線の右端には名前を添えない。凡例と二重になり、右端の名前どうしや時刻の目盛りと重なるため)。
- * 全系列に共通の単位は、凡例から外して縦軸の上に1回だけ出す。マウスを乗せると、その時刻の値を出す
+ * 全系列に共通の単位は、凡例から外して縦軸の上に1回だけ出す(分けたグラフでは各グラフの見出しの最後に1回)。マウスを乗せると、その時刻の値を出す
  */
 export function LineChart({ chart }: { chart: Chart }) {
   useFontsVersion()
@@ -95,6 +96,7 @@ export function LineChart({ chart }: { chart: Chart }) {
     const h = el.offsetHeight
     setTipSize((s) => (s.w === w && s.h === h ? s : { w, h }))
   }, [hover])
+  const overlay = useOverlayHeight()
   const series = chart.series.slice(0, SERIES.length)
   const { unit, names } = splitUnit(series)
   const n = chart.rows.length
@@ -109,13 +111,18 @@ export function LineChart({ chart }: { chart: Chart }) {
     const k = own >= 0 ? groups.findIndex((g) => g.includes(own)) : groups.findLastIndex((g) => peak(g[0]) >= Math.abs(l.value))
     limitsOf[Math.max(0, k)].push(l)
   }
+  // 縦軸は値(と信頼区間・しきい値)の範囲に合わせ、0 から始めない。折れ線は傾きで差を読ませるので、0 からだと +6% の差が細い隙間にしか見えない
+  //(棒グラフと違い、線の高さそのものを長さとして比べさせないので、0 を含めなくても読み違えない)。目盛りは切りのよい値まで広げる
   const yTicks = groups.map((g, k) => {
-    const vals = [...chart.rows.flatMap((r) => g.map((s) => r.values[s])), ...limitsOf[k].map((l) => l.value)].filter((v): v is number => v !== null)
-    return vals.length ? ticks(Math.min(0, ...vals), Math.max(...vals)) : [0, 1]
+    const vals = [
+      ...chart.rows.flatMap((r) => g.flatMap((s) => [r.values[s], ...(r.bands?.[s] ?? [])])),
+      ...limitsOf[k].map((l) => l.value),
+    ].filter((v): v is number => v !== null)
+    return vals.length ? ticks(Math.min(...vals), Math.max(...vals)) : [0, 1]
   })
   // 左の余白は、縦軸の数字と単位のうち一番長いものが入る幅。分けたグラフどうしで同じにする(違うと横の位置がずれて、同じ時刻が縦にそろわない)
   const unitW = unit ? textWidth(unit, FONT.fine, 500) : 0
-  const left = Math.max(BASE.left, ...yTicks.flat().map((v) => textWidth(fmt(v), FONT.fine, 400) + rem(0.5) + 4), unitW + rem(0.5) + 4)
+  const left = Math.max(BASE.left, ...yTicks.flat().map((v) => cssWidth(fmt(v), FONT.fine, 400, true) + rem(0.5) + 4), unitW + rem(0.5) + 4)
   const right = BASE.right
   // 横軸は、時刻が読めれば時間に比例させる(2分と10分の間隔が同じ幅に見えると、急な立ち上がりが緩やかに見える)。読めなければ行を等間隔に
   const times = chartTimes(chart)
@@ -128,24 +135,44 @@ export function LineChart({ chart }: { chart: Chart }) {
   }
   const x = (i: number) => left + frac(i) * (W - left - right)
   const at = (label: string) => chartPos(chart, label)
-  // 出来事の名前は、横に重なるなら段を下げる(くっついて1つの言葉に読めないように)。段の数だけ上の余白を足す。
-  // 名前は一番上のグラフにだけ出す(分けたグラフのすべてに同じ名前を並べると読む量が増えるだけ。縦の点線は全部に引く)
-  const evRows = (() => {
-    const edge = [-Infinity, -Infinity]
-    return chart.events
-      .map((e, k) => ({ k, i: at(e.at), w: textWidth(e.label, FONT.sm, 500) }))
-      .sort((p, q) => p.i - q.i)
-      .reduce((m, e) => {
-        const px = frac(Math.max(0, e.i)) * (W - left - right)
-        const row = px >= edge[0] + rem(0.75) ? 0 : px >= edge[1] + rem(0.75) ? 1 : 0
-        edge[row] = px + rem(0.25) + e.w
-        return m.set(e.k, row)
-      }, new Map<number, number>())
+  // 出来事と範囲の名前(注記)は、一番上のグラフの上に出す(分けたグラフのすべてに同じ名前を並べると読む量が増えるだけ。縦の点線と網は全部に引く)。
+  // 名前は線(範囲なら左端)の右に置き、枠の右端を越えるなら線(範囲なら右端)の左へ寄せる。それでも入らなければ枠の端にそろえる
+  //(右端近くの出来事の名前が枠の外で切れないように。文字は「…」で切らない)。
+  // 横に重なる名前は段を分ける(くっついて1つの言葉に読めないように)。段は要るだけ作り、その分だけ上の余白を足す
+  const NOTE_PAD = rem(0.25)
+  const notes = (() => {
+    const raw = [
+      ...chart.events.map((e, j) => ({ key: `e${j}`, label: e.label, a: at(e.at), b: at(e.at) })),
+      ...chart.ranges.map((r, j) => {
+        const p = [at(r.from), at(r.to)]
+        return { key: `r${j}`, label: r.label, a: Math.min(...p), b: Math.max(...p) }
+      }),
+    ].filter((n) => n.a >= 0 && n.label)
+    const placed = raw.map((n) => {
+      const w = cssWidth(n.label, FONT.sm, 500)
+      const xa = x(n.a)
+      const xb = x(n.b)
+      // 文字の実際の幅が測った幅とずれても、はみ出すのは揃えた側の反対(グラフの内側)だけになるように、寄せた側を text-anchor にする
+      if (xa + NOTE_PAD + w <= W - 1) return { ...n, w, l: xa + NOTE_PAD, tx: xa + NOTE_PAD, anchor: "start" as const }
+      const r = n.a === n.b ? xa - NOTE_PAD : xb - NOTE_PAD
+      if (r - w >= 1) return { ...n, w, l: r - w, tx: r, anchor: "end" as const }
+      return w <= W - 2 ? { ...n, w, l: W - 1 - w, tx: W - 1, anchor: "end" as const } : { ...n, w, l: 1, tx: 1, anchor: "start" as const }
+    })
+    const lanes: number[] = []
+    const laneOf = new Map<string, number>()
+    for (const n of [...placed].sort((p, q) => p.l - q.l)) {
+      let k = lanes.findIndex((edge) => n.l >= edge + rem(0.75))
+      if (k < 0) k = lanes.push(-Infinity) - 1
+      lanes[k] = n.l + n.w
+      laneOf.set(n.key, k)
+    }
+    return { list: placed.map((n) => ({ ...n, lane: laneOf.get(n.key) ?? 0 })), lanes: Math.max(1, lanes.length) }
   })()
-  const extra = [...evRows.values()].some((v) => v > 0) ? rem(1.375) : 0
+  const NOTE_ROW = rem(1.375)
+  const extra = (notes.lanes - 1) * NOTE_ROW
   // 時刻の目盛りは枠の中に必ず収める。最後の時刻は右寄せにし、右端を枠の内側に置く(真ん中に置くと、長い時刻の右半分が枠の外で切れる)。
   // 右寄せなら、測った幅が実際のフォントとずれても、はみ出すのは左(グラフの内側)だけになる
-  const tickW = chart.rows.map((r) => textWidth(r.at, FONT.fine, 400))
+  const tickW = chart.rows.map((r) => cssWidth(r.at, FONT.fine, 400, true))
   const tickAt = (i: number) => {
     const cx = x(i)
     const w = tickW[i]
@@ -166,49 +193,86 @@ export function LineChart({ chart }: { chart: Chart }) {
     edge = t.l
   }
 
+  const margins = groups.map((_, k) => ({ top: BASE.top + (k === 0 ? extra : 0), bottom: k === groups.length - 1 ? BASE.bottom : BOTTOM_BARE }))
+  // 大きく見るオーバーレイでは、線を描く所をダイアログの高さに合わせて伸ばす(文書の中の高さのままだと、下が大きく空く)。
+  // 枠の上下の余白と枠線(1.5rem ほど)、各グラフの凡例の行(LEGEND)とグラフの間(0.75rem)を引いた残りを、グラフの数で分ける。文書の中の高さより低くはしない
+  const LEGEND = rem(1.75)
+  const plotH = (() => {
+    // 名前の段が増えても、線を描く所は縮めない(段の分だけグラフを高くする)
+    const normal = split ? SPLIT_PLOT : H - BASE.top - BASE.bottom
+    if (overlay === null) return normal
+    const room = overlay - rem(1.5) - groups.length * LEGEND - (groups.length - 1) * rem(0.75) - margins.reduce((a, m) => a + m.top + m.bottom, 0)
+    return Math.max(normal, Math.floor(room / groups.length))
+  })()
   const panels = groups.map((members, k) => {
     const labels = k === 0
     const ticksBelow = k === groups.length - 1
-    const M = { top: BASE.top + (labels ? extra : 0), bottom: ticksBelow ? BASE.bottom : BOTTOM_BARE }
-    const h = split ? M.top + SPLIT_PLOT + M.bottom : H
+    const M = margins[k]
+    const h = M.top + plotH + M.bottom
     const ys = yTicks[k]
     const lo = ys[0]
     const hi = ys[ys.length - 1]
     const y = (v: number) => M.top + (1 - (v - lo) / (hi - lo || 1)) * (h - M.top - M.bottom)
-    // しきい値のラベルは、線のすぐ上(入らなければ下)の、右端か左端のうち折れ線が通らない所に背景つきで置く
-    //(線の上に重ねて置くと、折れ線が文字を横切って取り消し線のように見える)
-    const pts = members.map((s) => chart.rows.flatMap((r, i) => (r.values[s] === null ? [] : [[x(i), y(r.values[s] as number)] as const])))
-    const crosses = (b: Box) =>
-      pts.some((ps) =>
-        ps.some((p, j) => {
-          const q = ps[j + 1] ?? p
-          const steps = Math.max(1, Math.ceil(Math.hypot(q[0] - p[0], q[1] - p[1]) / 2))
-          for (let t = 0; t <= steps; t++) {
-            const px = p[0] + ((q[0] - p[0]) * t) / steps
-            const py = p[1] + ((q[1] - p[1]) * t) / steps
-            if (px >= b.x - 2 && px <= b.x + b.w + 2 && py >= b.y - 2 && py <= b.y + b.h + 2) return true
-          }
-          return false
-        }),
-      )
-    const limitBox = (label: string, v: number): Box => {
-      const w = textWidth(label, FONT.sm, 500) + LIMIT_PAD * 2
+    // しきい値のラベルは、線のすぐ上か下の、折れ線が通らない所に背景つきで置く(線の上に重ねると、折れ線が文字を横切って取り消し線のように見える)。
+    // 右端・左端から順に横へずらして探し、線のすぐ上下に空きがなければ少しずつ線から離す。
+    // どこも折れ線が通るときは、折れ線より先に描いて線が上に来るようにする(背景で系列の線を隠さない。線が読めることを文字より優先する)
+    // 折れ線と信頼区間の帯の縁の上の点を2pxおきに拾う(頂点だけで見ると、頂点の間を通る線がラベルの背景に隠れる)。値のない所では線が切れるので拾わない
+    const along = (val: (r: ChartRow) => number | null | undefined) =>
+      chart.rows.flatMap((r, i) => {
+        const v = val(r)
+        if (v === null || v === undefined) return []
+        const p = [x(i), y(v)] as const
+        const nv = chart.rows[i + 1] && val(chart.rows[i + 1])
+        if (nv === null || nv === undefined) return [p]
+        const q = [x(i + 1), y(nv)] as const
+        const steps = Math.max(1, Math.ceil(Math.hypot(q[0] - p[0], q[1] - p[1]) / 2))
+        return [...Array(steps).keys()].map((t) => [p[0] + ((q[0] - p[0]) * t) / steps, p[1] + ((q[1] - p[1]) * t) / steps] as const)
+      })
+    const pts = members.flatMap((s) => [...along((r) => r.values[s]), ...along((r) => r.bands?.[s]?.[0]), ...along((r) => r.bands?.[s]?.[1])])
+    const inBox = (b: Box) => ([px, py]: readonly [number, number]) => px >= b.x - 2 && px <= b.x + b.w + 2 && py >= b.y - 2 && py <= b.y + b.h + 2
+    const taken: Box[] = []
+    const limitBox = (label: string, v: number): { b: Box; under: boolean } => {
+      const w = cssWidth(label, FONT.sm, 500) + LIMIT_PAD * 2
       const bh = rem(1.5)
       const yl = y(v)
-      const cands = [
-        ...(yl - LIMIT_GAP - bh >= M.top - rem(0.25) ? [yl - LIMIT_GAP - bh] : []),
-        ...(yl + LIMIT_GAP + bh <= h - M.bottom ? [yl + LIMIT_GAP] : []),
-      ].flatMap((by) => [{ x: W - right - w, y: by, w, h: bh }, { x: left + LIMIT_PAD, y: by, w, h: bh }])
-      return cands.find((b) => !crosses(b)) ?? cands[0] ?? { x: W - right - w, y: yl - LIMIT_GAP - bh, w, h: bh }
+      const top = M.top - rem(0.25)
+      const bottom = h - M.bottom
+      // 縦は線のすぐ上・すぐ下から 6px ずつ離す。横は右端・左端を先に、そのあと 12px おきに
+      const ys = [...Array(Math.ceil((bottom - top) / 6) + 1).keys()].flatMap((j) => [yl - LIMIT_GAP - bh - j * 6, yl + LIMIT_GAP + j * 6]).filter((by) => by >= top && by + bh <= bottom)
+      const span = W - right - w - (left + LIMIT_PAD)
+      const xs = [W - right - w, left + LIMIT_PAD, ...[...Array(Math.max(0, Math.floor(span / 12))).keys()].map((j) => W - right - w - (j + 1) * 12)]
+      let best: { b: Box; n: number } | undefined
+      for (const [row, by] of ys.entries())
+        for (const bx of xs) {
+          const b = { x: bx, y: by, w, h: bh }
+          if (taken.some((o) => overlaps(b, o)) || pts.some(inBox(b))) {
+            // どこも空いていなければ、線のすぐ上下のうち隠す点の一番少ない所に置く(線から離れたラベルは、どの線のものか読みにくい)
+            if (row < 2) {
+              const n = pts.filter(inBox(b)).length
+              if (!best || n < best.n) best = { b, n }
+            }
+            continue
+          }
+          return { b, under: false }
+        }
+      return { b: best?.b ?? { x: W - right - w, y: Math.max(top, yl - LIMIT_GAP - bh), w, h: bh }, under: true }
     }
-    const limits = limitsOf[k].map((l) => ({ ...l, text: l.label || fmt(l.value), b: limitBox(l.label || fmt(l.value), l.value) }))
-    const events = chart.events.flatMap((e, j) => {
-      const i = at(e.at)
-      if (i < 0) return []
-      const row = evRows.get(j) ?? 0
-      const ty = M.top - rem(0.625) - (extra && row === 0 ? rem(1.375) : 0)
-      return [{ ...e, i, ty, b: { x: x(i) + rem(0.25), y: ty - FONT.sm, w: textWidth(e.label, FONT.sm, 500), h: FONT.sm * 1.25 } }]
+    const limits = limitsOf[k].map((l) => {
+      const text = l.label || fmt(l.value)
+      const p = limitBox(text, l.value)
+      taken.push(p.b)
+      return { ...l, text, ...p }
     })
+    const events = chart.events.flatMap((e) => {
+      const i = at(e.at)
+      return i < 0 ? [] : [{ ...e, i }]
+    })
+    const ranges = chart.ranges.flatMap((r) => {
+      const p = [at(r.from), at(r.to)]
+      return p.some((v) => v < 0) ? [] : [{ ...r, x0: x(Math.min(...p)), x1: x(Math.max(...p)) }]
+    })
+    const noteY = (lane: number) => M.top - rem(0.625) - (notes.lanes - 1 - lane) * NOTE_ROW
+    const noteBoxes = labels ? notes.list.map((n) => ({ x: n.l, y: noteY(n.lane) - FONT.sm, w: n.w, h: FONT.sm * 1.25 })) : []
     const line = (s: number) => {
       let d = ""
       chart.rows.forEach((r, i) => {
@@ -217,6 +281,21 @@ export function LineChart({ chart }: { chart: Chart }) {
         d += `${d && !d.endsWith(" ") ? "L" : "M"}${x(i)},${y(v)}`
       })
       return d.replace(/ M/g, "M").trim()
+    }
+    // 信頼区間の帯。上限を左から右へ、下限を右から左へたどって閉じる。帯のない行で切る(ない所をつないで帯を作らない)
+    const band = (s: number) => {
+      const runs: number[][] = [[]]
+      chart.rows.forEach((r, i) => (r.bands?.[s] ? runs[runs.length - 1].push(i) : runs[runs.length - 1].length && runs.push([])))
+      return runs
+        .filter((run) => run.length > 0)
+        .map((run) => {
+          const b = (i: number) => chart.rows[i].bands![s]!
+          const up = run.map((i) => `${x(i)},${y(b(i)[1])}`)
+          const down = [...run].reverse().map((i) => `${x(i)},${y(b(i)[0])}`)
+          // 1行だけの帯は幅がないので、縦の線にして見せる
+          return run.length === 1 ? `M${up[0]}L${down[0]}` : `M${up.join("L")}L${down.join("L")}Z`
+        })
+        .join("")
     }
     // 吹き出しは、マウスの反対側(右半分なら縦線の左)の、線を描く所の上か下に置く。しきい値のラベルと出来事の名前にかぶる所は避ける。
     // グラフの枠(凡例より下、次のグラフの凡例より上)の中に収めるので、凡例も隠さない
@@ -232,24 +311,52 @@ export function LineChart({ chart }: { chart: Chart }) {
       const want = high ? h - M.bottom - th : M.top
       const tops = [...Array(Math.max(1, Math.floor((h - th) / 4) + 1)).keys()].map((j) => j * 4).sort((a, b) => Math.abs(a - want) - Math.abs(b - want))
       const cands = sides.flatMap((tx) => tops.map((ty) => ({ x: tx, y: ty, w, h: th }))).filter((b) => b.x >= 0 && b.x + b.w <= W && b.y >= 0 && b.y + b.h <= h)
+      // 折れ線の頂点(値の変わり目)も隠さない。マウスを乗せた時刻の点もここに入る
+      const vertices = members.flatMap((s) => chart.rows.flatMap((r, j) => (r.values[s] === null ? [] : [{ x: x(j) - 6, y: y(r.values[s] as number) - 6, w: 12, h: 12 }])))
       const keep = [
         ...limits.map((l) => l.b),
-        ...(labels ? events.map((e) => e.b) : []),
-        ...(unit ? [{ x: left - rem(0.5) - unitW, y: M.top - rem(1.125) - FONT.fine / 2, w: unitW, h: FONT.fine }] : []),
+        ...noteBoxes,
+        ...(unit && !split ? [{ x: left - rem(0.5) - unitW, y: M.top - rem(1.125) - FONT.fine / 2, w: unitW, h: FONT.fine }] : []),
       ]
-      return cands.find((b) => !keep.some((o) => overlaps(b, o))) ?? cands[0] ?? { x: Math.max(0, Math.min(cx + gap, W - w)), y: 0, w, h: th }
+      // 頂点まで避けられないときは、しきい値のラベル・名前・単位だけを避ける(文字は隠すと読めないが、頂点は線の続きから読める)
+      return cands.find((b) => ![...keep, ...vertices].some((o) => overlaps(b, o))) ?? cands.find((b) => !keep.some((o) => overlaps(b, o))) ?? cands[0] ?? { x: Math.max(0, Math.min(cx + gap, W - w)), y: 0, w, h: th }
     }
-    return { members, k, labels, ticksBelow, h, M, ys, y, limits, events, line, tipBox }
+    return { members, k, labels, ticksBelow, h, M, ys, y, limits, events, ranges, noteY, line, band, tipBox }
   })
 
+  // しきい値のラベル。折れ線の通らない所に置けたものは折れ線の後に、置けなかったものは折れ線の前に描く(背景で系列の線を隠さない)
+  const limitLabel = (l: { value: number; label: string; text: string; b: Box }) => (
+    <g key={l.value + l.label} data-limit-label>
+      <rect x={l.b.x} y={l.b.y} width={l.b.w} height={l.b.h} rx={3} className="fill-panel" />
+      <text x={l.b.x + LIMIT_PAD} y={l.b.y + l.b.h / 2} dominantBaseline="central" className="fill-err text-sm font-medium">
+        {l.text}
+      </text>
+    </g>
+  )
   const swatch = (s: number) => <span className="h-0.5 w-4 rounded-full" style={{ background: SERIES[s] }} aria-hidden="true" />
   return (
     <figure className="rounded-xl border border-line bg-panel px-4 pt-3 pb-2">
       <div ref={box} className="flex flex-col gap-3" onMouseLeave={() => setHover(null)}>
-        {panels.map(({ members, k, labels, ticksBelow, h, M, ys, y, limits, events, line, tipBox }) => (
+        {panels.map(({ members, k, labels, ticksBelow, h, M, ys, y, limits, events, ranges, noteY, line, band, tipBox }) => (
           <div key={k} data-chart-panel className="flex flex-col gap-1">
-            {/* 1系列だけなら、何の数か(単位を含む系列名)を出す(数字だけでは、% なのか件数なのか読めない)。分けたグラフには、どの系列かが分かる凡例を必ず付ける */}
-            {!split && members.length === 1 ? (
+            {/* 1系列だけなら、何の数か(単位を含む系列名)を出す(数字だけでは、% なのか件数なのか読めない)。
+                分けたグラフには、それぞれの見出しとして系列名と単位を濃い字で出す(どのグラフが何の数かを、凡例の細い字や軸の小さな単位から探させない)。
+                共通の単位は見出しの最後に1回だけ書き、縦軸の上には出さない(同じグラフに単位を2回並べない) */}
+            {split ? (
+              <div data-chart-legend data-chart-title className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm font-medium text-ink">
+                {members.map((s) => (
+                  <span key={s} className="inline-flex items-center gap-1.5">
+                    {swatch(s)}
+                    {names[s]}
+                  </span>
+                ))}
+                {unit && (
+                  <span data-chart-unit className="-ml-2.5 text-muted-foreground">
+                    ({unit})
+                  </span>
+                )}
+              </div>
+            ) : members.length === 1 ? (
               <div data-chart-legend className="text-xs font-medium text-muted-foreground">
                 {series[members[0]]}
               </div>
@@ -265,11 +372,15 @@ export function LineChart({ chart }: { chart: Chart }) {
             )}
             <div className="relative">
               <svg width={W} height={h} role="img" aria-label={`${members.map((s) => series[s]).join("・")} の推移`} className="block">
-                {unit && (
+                {unit && !split && (
                   <text data-chart-unit x={left - rem(0.5)} y={M.top - rem(1.125)} textAnchor="end" dominantBaseline="central" className="fill-muted-foreground text-fine font-medium">
                     {unit}
                   </text>
                 )}
+                {/* 範囲の網は、目盛りの線と折れ線より先に描く(網の中でも線と目盛りが読めるように) */}
+                {ranges.map((r, j) => (
+                  <rect key={j} data-chart-range={`${r.from}..${r.to}`} x={r.x0} y={M.top} width={Math.max(1, r.x1 - r.x0)} height={h - M.top - M.bottom} className="fill-faint" fillOpacity={0.16} />
+                ))}
                 {ys.map((v) => (
                   <g key={v}>
                     <line x1={left} x2={W - right} y1={y(v)} y2={y(v)} className="stroke-grid" strokeWidth={1} />
@@ -288,31 +399,30 @@ export function LineChart({ chart }: { chart: Chart }) {
                       </text>
                     )
                   })}
-                {events.map((e) => (
-                  <g key={e.at + e.label}>
-                    <line x1={x(e.i)} x2={x(e.i)} y1={labels ? e.ty + 4 : M.top} y2={h - M.bottom} className="stroke-muted-foreground" strokeWidth={1} strokeDasharray="2 3" />
-                    {labels && (
-                      <text x={e.b.x} y={e.ty} className="fill-ink text-sm font-medium">
-                        {e.label}
-                      </text>
-                    )}
-                  </g>
-                ))}
-                {limits.map((l) => (
-                  <line key={l.value + l.label} x1={left} x2={W - right} y1={y(l.value)} y2={y(l.value)} className="stroke-err" strokeWidth={1.5} strokeDasharray="6 4" />
-                ))}
+                {events.map((e, j) => {
+                  // 縦の点線は、名前があれば名前の段のすぐ下から引く(どの名前の線かを読ませる)
+                  const n = labels ? notes.list.find((m) => m.key === `e${j}`) : undefined
+                  return <line key={j} x1={x(e.i)} x2={x(e.i)} y1={n ? noteY(n.lane) + 4 : M.top} y2={h - M.bottom} className="stroke-muted-foreground" strokeWidth={1} strokeDasharray="2 3" />
+                })}
+                {labels &&
+                  notes.list.map((n) => (
+                    <text key={n.key} data-chart-note x={n.tx} y={noteY(n.lane)} textAnchor={n.anchor} className="fill-ink text-sm font-medium">
+                      {n.label}
+                    </text>
+                  ))}
+                {members.map((s) => {
+                  const d = band(s)
+                  return d ? <path key={s} data-chart-band d={d} fill={SERIES[s]} fillOpacity={0.18} stroke={SERIES[s]} strokeOpacity={0.35} strokeWidth={1} /> : null
+                })}
+                {limits.filter((l) => l.under).map(limitLabel)}
                 {members.map((s) => (
                   <path key={s} d={line(s)} fill="none" stroke={SERIES[s]} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
                 ))}
-                {/* しきい値のラベルは折れ線の後に描き、背景で線を隠す(置き場所が全部ふさがっているときも文字が読める) */}
+                {/* しきい値の線は折れ線の後に描く(系列がしきい値と同じ値のとき、先に描くと線に隠れて見分けられない。破線なので、間から系列の線も見える) */}
                 {limits.map((l) => (
-                  <g key={l.value + l.label} data-limit-label>
-                    <rect x={l.b.x} y={l.b.y} width={l.b.w} height={l.b.h} rx={3} className="fill-panel" />
-                    <text x={l.b.x + LIMIT_PAD} y={l.b.y + l.b.h / 2} dominantBaseline="central" className="fill-err text-sm font-medium">
-                      {l.text}
-                    </text>
-                  </g>
+                  <line key={l.value + l.label} data-limit-line x1={left} x2={W - right} y1={y(l.value)} y2={y(l.value)} className="stroke-err" strokeWidth={1.5} strokeDasharray="6 4" />
                 ))}
+                {limits.filter((l) => !l.under).map(limitLabel)}
                 {/* マウスを乗せた時刻は、分けたグラフのすべてに縦線と点を出す(合計と内訳の同じ時刻を見比べられるように) */}
                 {hover !== null && (
                   <g>
@@ -340,6 +450,7 @@ export function LineChart({ chart }: { chart: Chart }) {
                           <div key={s} className="flex items-center gap-1.5 tabular-nums">
                             <span className="size-2 rounded-full" style={{ background: SERIES[s] }} aria-hidden="true" />
                             {names[s]}: {v === null ? "–" : `${v}${unit}`}
+                            {chart.rows[hover.i].bands?.[s] && <span className="text-tip-ink/70">[{chart.rows[hover.i].bands![s]!.join("..")}]</span>}
                           </div>
                         )
                       })}

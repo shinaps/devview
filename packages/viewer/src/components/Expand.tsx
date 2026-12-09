@@ -7,7 +7,8 @@ import { cn } from "@/lib/utils"
 
 /**
  * 部品を画面いっぱいのオーバーレイで大きく見るボタン。すべての部品にあるので、いつも出すとうるさい。部品にマウスを載せたときと、キーボードで選んだときだけ出す。
- * 部品の右上の縁に半分はみ出して載せる(中身の文字や図に重ねない。部品の上の余白に入る)。
+ * 部品の枠のすぐ上(右寄せ)の、部品の上の余白に置く(中身の文字や図に重ねない。枠の縁にまたがせると、枠線がボタンを横切って切れて見える)。置く側に枠線があっても縁にかからないよう、1px 離す。
+ * 置く側は上の余白をボタンの高さ(1.5rem)以上取る。ボタンは置く側の子なので、ボタンにマウスを移しても部品の上にいる扱いのまま消えない。
  * 押すと children をもう一度オーバーレイの中に描く。文書の中の部品はそのまま残るので、図の倍率や位置は閉じても変わらない。
  * 置く側の要素は relative にし、このボタンを最後の子に置く
  */
@@ -23,7 +24,7 @@ export function Expand({ label, className, children }: { label: string; classNam
             aria-label={`${label}を大きく見る`}
             title="大きく見る"
             data-expand
-            className="absolute -top-3 right-3 z-10 opacity-0 transition-opacity group-hover/part:opacity-100 group-focus-within/part:opacity-100 focus-visible:opacity-100 bg-raised text-muted-foreground shadow-xs hover:text-foreground [&_svg]:size-3.5"
+            className="absolute right-3 bottom-[calc(100%+1px)] z-10 opacity-0 transition-opacity group-hover/part:opacity-100 group-focus-within/part:opacity-100 focus-visible:opacity-100 bg-raised text-muted-foreground shadow-xs hover:text-foreground [&_svg]:size-3.5"
           />
         }
       >
