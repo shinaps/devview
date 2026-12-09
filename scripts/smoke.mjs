@@ -97,7 +97,7 @@ execFileSync("pnpm", ["catalog", "-o", join(dir, "catalog.html")], { cwd: root, 
 }
 
 // 構成図の箱の文字・線と見出し・影響の ID を確かめる構成は、単独でも書き出す(最初に開く文書にする)
-const archFiles = ["scripts/fixtures/arch-text", "scripts/fixtures/wide", "scripts/fixtures/dense", "examples/cloudflare-upload", "examples/devview"]
+const archFiles = ["scripts/fixtures/arch-text", "scripts/fixtures/wide", "scripts/fixtures/dense", "scripts/fixtures/migration", "examples/cloudflare-upload", "examples/devview"]
 for (const f of archFiles) execFileSync("node", [join(root, "packages/cli/bin/devview.js"), "publish", join(root, `${f}.json`), "-o", join(dir, `${f.split("/").pop()}.html`)], { stdio: "ignore" })
 
 // 未決事項・目次・実装レビューの要約・列の名前の変更を確かめる文書は、単独でも書き出す(文書の切り替えの並びに頼らずに開くため)
@@ -550,11 +550,17 @@ const checkFrame = async (name, sandbox, scheme) => {
                 }
                 if (hit > 24) out.push(`線 ${Math.round(hit)}px`)
               }
+              // 光っている線のラベル(手順の番号とラベル)も隠さない
+              for (const l of f.querySelectorAll(".react-flow__edgelabel-renderer > [data-on]")) {
+                const q = l.getBoundingClientRect()
+                const c = Math.max(0, Math.min(r.right, q.right) - Math.max(r.left, q.left)) * Math.max(0, Math.min(r.bottom, q.bottom) - Math.max(r.top, q.top))
+                if (c > 0.1 * q.width * q.height) out.push(`ラベル「${l.textContent}」`)
+              }
               return out.join(", ")
             })
             if (bad) covered.push(`場面 ${k + 1}: ${bad}`)
           }
-          if (covered.length) throw new Error(`吹き出しが光っている線・部品を隠す(${covered.slice(0, 3).join(" / ")})`)
+          if (covered.length) throw new Error(`吹き出しが光っている線・部品・ラベルを隠す(${covered.slice(0, 3).join(" / ")})`)
         })
       // 背の高い手順図: 再生の操作を画面の上端に置くと、図(と吹き出し)は画面の上の外になる。次へで進めると、吹き出しが画面に入るまで本文が送られる
       if (name === "top" && scheme === "light" && (await app.locator("main article [data-player]").count()))
@@ -1082,8 +1088,31 @@ const checkArch = async ([file, width]) => {
     if (!r.lines) failures.push(`${tag} 折り返した箱の文字が見つからず、語の途中で折れないかを確かめられなかった`)
     if (r.titles < 2) failures.push(`${tag} ゾーンの見出しが見つからない(${r.titles})`)
     const ids = r.impacts.map((x) => x.text).sort().join(",")
-    if (ids !== "I-1,I-1 I-2,I-2" || r.impacts.some((x) => !x.zap)) failures.push(`${tag} ⚡ の横に影響の ID が出ていない(${ids})`)
+    if (ids !== "I-1,I-1 · I-2,I-2" || r.impacts.some((x) => !x.zap)) failures.push(`${tag} ⚡ の横に影響の ID が区切って出ていない(${ids})`)
   }
+  // 線の端(矢じり)は、部品の箱の縁に載せた札(新規・変更・削除・クラウド・障害)に刺さらない。文書のどの図でも見る
+  await until(() => page.locator("main").evaluate((m) => !m.querySelector(".react-flow.invisible")), 5000)
+  const stuck = await page.locator("main").evaluate((m) => {
+    const out = []
+    for (const f of m.querySelectorAll(".react-flow")) {
+      const tags = [...f.querySelectorAll(".react-flow__node-comp :is([data-slot=badge], [data-provider])")].map((e) => ({ t: e.textContent, ref: e.closest("[data-ref]")?.getAttribute("data-ref"), r: e.getBoundingClientRect() }))
+      for (const path of f.querySelectorAll(".react-flow__edge-path")) {
+        const mx = path.getScreenCTM()
+        const len = path.getTotalLength()
+        // 矢じりの長さ(線の端から 12px)の間の点が、札の矩形に入るか。矢じりは線より幅があるので、札の周り 4px までを札とみる
+        for (const d of [0, 3, 6, 9, 12].flatMap((x) => [x, len - x]).filter((x) => x >= 0 && x <= len)) {
+          const p = new DOMPoint(path.getPointAtLength(d).x, path.getPointAtLength(d).y).matrixTransform(mx)
+          const hit = tags.find(({ r }) => p.x > r.left - 4 && p.x < r.right + 4 && p.y > r.top - 4 && p.y < r.bottom + 4)
+          if (hit) {
+            out.push(`${hit.ref} の「${hit.t}」の札に線の端が刺さる`)
+            break
+          }
+        }
+      }
+    }
+    return [...new Set(out)]
+  })
+  for (const b of stuck) failures.push(`${tag} ${b}`)
   await ctx.close()
 }
 
@@ -1237,6 +1266,90 @@ const checkDecide = async () => {
   if (!left.includes("is_admin") || left.includes("role")) fail(`名前を変えた列の変更前が前の名前で出ない(${left})`)
   if (!right.includes("role") || right.includes("is_admin")) fail(`名前を変えた列の変更後が今の名前で出ない(${right})`)
   if (!(await er.locator('[data-renamed="before"] [data-changed="name"]').count())) fail("名前を変えた列の名前が強調されない")
+  await ctx.close()
+}
+
+// 同じ2つの部品の間に接続が2本ある手順図(移行計画のモノリス → 共有 DB): 手順は1本の線にだけ出て、線の見た目は手順の change で決まる
+// (change のない手順に取り消し線がない)。戻りの手順は行きと別のラベルに「(戻り)」で出る。再生中の吹き出しは、光っている線のラベルを隠さない
+const checkMigration = async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" })
+  await ctx.clock.install()
+  const page = await ctx.newPage()
+  const fail = (m) => failures.push(`[migration] ${m}`)
+  await page.goto(base + "migration.html")
+  const flow = page.locator("main section").filter({ has: page.locator("[data-player]") }).first()
+  await flow.locator(".react-flow__edgelabel-renderer > div").first().waitFor({ timeout: 10000 }).catch(() => {})
+  await until(async () => {
+    await ctx.clock.runFor(100)
+    return page.locator("main").evaluate((m) => !m.querySelector(".react-flow.invisible"))
+  }, 5000)
+  const r = await flow.evaluate((f) => {
+    const labels = [...f.querySelectorAll(".react-flow__edgelabel-renderer > div:not([data-bubble])")]
+    const strike = (e) => getComputedStyle(e).textDecorationLine.includes("line-through")
+    const has = (t) => labels.filter((e) => e.textContent.includes(t))
+    return {
+      plain: has("注文を書く(正)").map((e) => ({ strike: strike(e) })),
+      removed: has("注文を古い表に書く").map((e) => ({ strike: strike(e) })),
+      joined: labels.filter((e) => e.textContent.includes("④") && e.textContent.includes("⑤")).map((e) => e.textContent),
+      back: has("⑤").map((e) => ({ text: e.textContent, back: e.hasAttribute("data-back") })),
+    }
+  })
+  if (r.plain.length !== 1) fail(`change のない手順「① 注文を書く(正)」が ${r.plain.length} 本の線に出る(1本だけに出てほしい)`)
+  if (r.plain.some((x) => x.strike)) fail("change のない手順「① 注文を書く(正)」に取り消し線が付く")
+  if (r.removed.length !== 1 || !r.removed[0].strike) fail("消える手順「⑥ 注文を古い表に書く」が、取り消し線つきで1本の線にだけ出ない")
+  if (r.joined.length) fail(`行きの手順と戻りの手順が1つのラベルにつながって出る(${r.joined[0]})`)
+  if (r.back.length !== 1 || !r.back[0].text.includes("(戻り)") || !r.back[0].back) fail(`戻りの手順「⑤」が、戻りと分かる別のラベルで出ない(${r.back.map((x) => x.text).join(" / ")})`)
+  // 影響の ID は、見てわかる間(半角の空白1つでは詰まって「I-1I-3」に見える)か区切りの印をはさむ
+  const ids = await page
+    .locator('main [data-block="arch"] [data-impacts]')
+    .first()
+    .evaluate((e) => {
+      const t = [...e.childNodes].find((n) => n.nodeType === Node.TEXT_NODE && n.data.includes("I-3"))
+      if (!t) return { text: e.textContent, gap: 0 }
+      const rect = (i, j) => {
+        const r = document.createRange()
+        r.setStart(t, i)
+        r.setEnd(t, j)
+        return r.getBoundingClientRect()
+      }
+      const end = t.data.indexOf("I-1") + 3
+      const start = t.data.indexOf("I-3")
+      return { text: e.textContent, gap: rect(start, start + 1).left - rect(end - 1, end).right, mark: /[·,、/|]/.test(t.data.slice(end, start)) }
+    })
+    .catch(() => ({ text: "", gap: 0 }))
+  if (!(ids.mark || ids.gap >= 8)) fail(`部品の箱の影響の ID が区切られていない(「${ids.text}」・間 ${Math.round(ids.gap)}px)`)
+  // 再生中の吹き出し: どの場面でも、光っている線のラベルを隠さない
+  const player = flow.locator("[data-player]")
+  const scenes = await player.locator('[aria-label^="場面 "]').count()
+  if (!scenes) fail("手順図の場面がない")
+  for (let k = 0; k < scenes; k++) {
+    await player.locator(`[aria-label="場面 ${k + 1}"]`).click()
+    let last = ""
+    await until(async () => {
+      await ctx.clock.runFor(100)
+      const now = await flow.evaluate((f) => {
+        const q = f.querySelector("[data-bubble] > div")?.getBoundingClientRect()
+        return q ? `${Math.round(q.left)},${Math.round(q.top)}` : ""
+      })
+      const still = now !== "" && now === last
+      last = now
+      return still
+    }, 3000)
+    const hid = await flow.evaluate((f) => {
+      const b = f.querySelector("[data-bubble] > div")?.getBoundingClientRect()
+      const on = [...f.querySelectorAll(".react-flow__edgelabel-renderer > [data-on]")]
+      if (!b) return "吹き出しがない"
+      if (!on.length) return "光っている線のラベルがない"
+      return on
+        .filter((l) => {
+          const q = l.getBoundingClientRect()
+          return Math.max(0, Math.min(b.right, q.right) - Math.max(b.left, q.left)) * Math.max(0, Math.min(b.bottom, q.bottom) - Math.max(b.top, q.top)) > 0.1 * q.width * q.height
+        })
+        .map((l) => `「${l.textContent}」を隠す`)
+        .join(" ")
+    })
+    if (hid) fail(`再生中の場面 ${k + 1}: ${hid}`)
+  }
   await ctx.close()
 }
 
@@ -1494,6 +1607,7 @@ await Promise.all([
   timed("layout", checkLayout),
   timed("decide", checkDecide),
   timed("procedure", checkProcedure),
+  timed("migration", checkMigration),
   ...["icon.html", ...archFiles.map((f) => `${f.split("/").pop()}.html`)].flatMap((f) => [1280, 800].map((w) => timed(`arch ${f} ${w}`, () => checkArch([f, w])))),
   timed("data", checkData),
   ...[[1280, 1], [1920, 1.5], [1920, 2]].map((w) => timed(`文字 ${w.join(" ")}`, () => checkText("text.html", w))),

@@ -20,21 +20,69 @@ const MAX_MS = 8000
  * 再生しなくても手順の中身が図で読めるように(接続のラベルと番号だけでは、何をするかが再生しないとわからない)。
  * ラベルは線のラベルと同じ仕組みで、部品やほかのラベルに重ならない場所に置かれる。
  * 構成図に線のない手順(API のたどる部品など)は、その手順の線を足して描く(図の外に字幕で出すと、図と文を目で行き来することになる)
+ *
+ * 手順は1つにつき線1本にだけ載せる(edges: 手順ごとの線の番号)。同じ2つの部品の間に接続が2本あるとき(移行中の「読み書き」と、なくす「注文の読み書き」など)、
+ * 両方に手順を書くと、変更のない手順が消える線の上にも取り消し線つきで出て、意味が逆に読めるため。
+ * 手順は「同じ組・行きか戻りか・change」でまとめ、まとまりごとに合う接続を1本選ぶ(ラベルが同じ > change が同じ > 向きが同じ > change のない接続)。
+ * 合う接続が残っていなければ線を足す。手順を載せた線の見た目(消える・新規)は手順の change で決め、接続の change は受け継がない。
+ * 戻りの手順(return)は、同じ組に行きの手順があれば行きと別の線(戻る向き)に載せ、「(戻り)」を添える。
+ * 同じ線のラベルに並べると「⑤ 問い合わせる ⑦ 行」のように1つの文に読めるため
  */
-function scopeTo(spec: Spec, flow: Flow): Spec {
+function scopeTo(spec: Spec, flow: Flow): { spec: Spec; edges: (number | undefined)[] } {
   const ids = new Set(flow.steps.flatMap((x) => [x.from, x.to]))
   const components = spec.components.filter((c) => ids.has(c.id))
   const zones = new Set(components.flatMap((c) => zonesOf(spec, c.zone)))
   const connections = spec.connections.filter((k) => ids.has(k.from) && ids.has(k.to))
-  const pair = (k: { from: string; to: string }, x: { from: string; to: string }) => (k.from === x.from && k.to === x.to) || (k.from === x.to && k.to === x.from)
-  flow.steps.forEach((x) => {
-    if (x.from !== x.to && !connections.some((k) => pair(k, x))) connections.push({ from: x.from, to: x.to, label: "", async: x.type === "async" || undefined, change: x.change })
+  const pairKey = (x: { from: string; to: string }) => [x.from, x.to].sort().join("\n")
+  type Group = { key: string; back: boolean; change?: Flow["steps"][number]["change"]; steps: number[] }
+  const groups = new Map<string, Group>()
+  flow.steps.forEach((x, i) => {
+    if (x.from === x.to) return
+    const back = x.type === "return"
+    const key = `${pairKey(x)}|${back}|${x.change ?? ""}`
+    const g = groups.get(key) ?? { key: pairKey(x), back, change: x.change, steps: [] }
+    g.steps.push(i)
+    groups.set(key, g)
   })
-  const labeled = connections.map((k) => {
-    const nums = flow.steps.flatMap((x, i) => (x.from !== x.to && pair(k, x) ? [`${circled(i + 1)} ${x.label}`] : []))
-    return nums.length ? { ...k, label: nums.join(" ") } : k
+  const list = [...groups.values()]
+  const hasForward = new Set(list.filter((g) => !g.back).map((g) => g.key))
+  // まとまりと接続の組み合わせに点を付け、点の高い組から決める(先に来た手順が、ほかの手順に合う接続を取ってしまわないように)
+  const cands = list.flatMap((g, gi) => {
+    const first = flow.steps[g.steps[0]]
+    return connections.flatMap((k, ci) => {
+      if (pairKey(k) !== g.key) return []
+      const sameDir = k.from === first.from
+      // 行きと同じ組の戻りは、戻る向きの接続にだけ載せる(行きの線と共有しない)
+      if (g.back && hasForward.has(g.key) && !sameDir) return []
+      const score = (g.steps.some((i) => flow.steps[i].label === k.label) ? 8 : 0) + ((k.change ?? "") === (g.change ?? "") ? 4 : 0) + (sameDir ? 2 : 0) + (k.change ? 0 : 1)
+      return [{ gi, ci, score }]
+    })
   })
-  return { ...spec, components, zones: spec.zones.filter((z) => zones.has(z.id)), connections: labeled }
+  cands.sort((a, b) => b.score - a.score)
+  const groupOf = new Map<number, number>()
+  const connOf = new Map<number, number>()
+  for (const c of cands) {
+    if (connOf.has(c.gi) || groupOf.has(c.ci)) continue
+    connOf.set(c.gi, c.ci)
+    groupOf.set(c.ci, c.gi)
+  }
+  list.forEach((g, gi) => {
+    if (connOf.has(gi)) return
+    const first = flow.steps[g.steps[0]]
+    connOf.set(gi, connections.length)
+    groupOf.set(connections.length, gi)
+    connections.push({ from: first.from, to: first.to, label: "", async: g.steps.every((i) => flow.steps[i].type === "async") || undefined })
+  })
+  const labeled = connections.map((k, ci) => {
+    const gi = groupOf.get(ci)
+    if (gi === undefined) return k
+    const g = list[gi]
+    const label = g.steps.map((i) => `${circled(i + 1)} ${flow.steps[i].label}${g.back ? "(戻り)" : ""}`).join(" ")
+    return { ...k, label, change: g.change }
+  })
+  const edges: (number | undefined)[] = flow.steps.map(() => undefined)
+  list.forEach((g, gi) => g.steps.forEach((i) => (edges[i] = connOf.get(gi))))
+  return { spec: { ...spec, components, zones: spec.zones.filter((z) => zones.has(z.id)), connections: labeled }, edges }
 }
 
 /** 再生のときに図と一緒に出す説明 */
@@ -140,6 +188,7 @@ export function FlowSteps({ flow, children }: { flow: Flow; children?: ReactNode
   const route = useMemo(
     () => ({
       steps: flow.steps,
+      edges: scoped.edges,
       active,
       // 説明の吹き出しは、場面の最初の手順の線(自分自身への手順ならその部品)に付ける
       bubble:
@@ -152,7 +201,7 @@ export function FlowSteps({ flow, children }: { flow: Flow; children?: ReactNode
     }),
     // active は描くたびに新しい配列になるので、中身(activeKey)で比べる
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [flow, activeKey],
+    [flow, scoped, activeKey],
   )
   const toggle = () => {
     if (playing) setPlaying(false)
@@ -180,7 +229,7 @@ export function FlowSteps({ flow, children }: { flow: Flow; children?: ReactNode
     <div ref={box} className="px-4.5 pt-1 pb-4" onKeyDown={onKey} onKeyUp={(e) => e.key === " " && e.preventDefault()}>
       {/* 図を主役にする: 図を幅いっぱいに大きく描き、その下に操作を置く。場面の説明は図の線(自分自身への手順はその部品)のそばに出す */}
       <div className="grid grid-cols-[minmax(0,1fr)] gap-2 text-sm leading-normal">
-        <ScopedSpec spec={scoped}>
+        <ScopedSpec spec={scoped.spec}>
           <ArchCanvas route={route} />
         </ScopedSpec>
         <div data-player className="flex items-center gap-1.5 rounded-lg border border-line bg-panel px-2 py-1.5 text-xs">
