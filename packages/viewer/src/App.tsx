@@ -14,11 +14,12 @@ import { storage } from "./lib/storage"
 import { SpecProvider, useSpecData, useUI } from "./lib/store"
 import { Api } from "./views/Api"
 import { Data } from "./views/Data"
+import { Impacts } from "./views/Impacts"
 import { Overview } from "./views/Overview"
 import { Review } from "./views/Review"
 import { Stories } from "./views/Stories"
 
-const PAGES = { overview: Overview, stories: Stories, api: Api, data: Data, review: Review }
+const PAGES = { overview: Overview, impacts: Impacts, stories: Stories, api: Api, data: Data, review: Review }
 
 function Shell() {
   const { view, setView, inspector, selected, select } = useUI()

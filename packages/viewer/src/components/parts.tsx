@@ -65,10 +65,11 @@ export const KIND_ICON: Record<ComponentKind, LucideIcon> = {
 /** group: サイドバーで、設計を見るビューと実装を見るビューを分けて並べる */
 export const VIEW_META: Record<View, { label: string; icon: LucideIcon; key: string; group: "設計" | "実装" }> = {
   overview: { label: "概要と構成", icon: Network, key: "1", group: "設計" },
-  stories: { label: "ストーリー", icon: Users, key: "2", group: "設計" },
-  api: { label: "API", icon: Braces, key: "3", group: "設計" },
-  data: { label: "データ", icon: Database, key: "4", group: "設計" },
-  review: { label: "実装レビュー", icon: ScanSearch, key: "5", group: "実装" },
+  impacts: { label: "影響", icon: Zap, key: "2", group: "設計" },
+  stories: { label: "ストーリー", icon: Users, key: "3", group: "設計" },
+  api: { label: "API", icon: Braces, key: "4", group: "設計" },
+  data: { label: "データ", icon: Database, key: "5", group: "設計" },
+  review: { label: "実装レビュー", icon: ScanSearch, key: "6", group: "実装" },
 }
 
 /* ---------- ページの骨組み ---------- */

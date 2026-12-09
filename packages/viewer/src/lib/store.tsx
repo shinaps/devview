@@ -129,7 +129,8 @@ function UIProvider({ children }: { children: ReactNode }) {
       if (!ref) return
       setView(ref.view)
       setSelected(id)
-      setInspector(ref.view !== "api")
+      // API と影響のビューは、ページの中に詳細(カード)があるので、インスペクタを開かず幅を図とカードに使う
+      setInspector(ref.view !== "api" && ref.view !== "impacts")
       setFocus((f) => ({ id, n: (f?.n ?? 0) + 1 }))
       requestAnimationFrame(() => {
         const el = document.querySelector(`[data-ref="${CSS.escape(id)}"]`)

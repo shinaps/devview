@@ -1,9 +1,7 @@
 import { ArrowRight, CircleHelp, Lightbulb, ListChecks, ScanSearch, Trash2, Zap } from "lucide-react"
-import type { Impact } from "@shinaps/devview-schema"
-import { Fragment } from "react"
-import { Card, CardHead, ChipText, chipsClass, List, Page, RefChip, RefTag, ReviewCounts, Row, RowId, RowSide, Section, SevereBadge } from "../components/parts"
-import { impactFacts, refTitle, viewsFor } from "../lib/model"
-import { cn } from "../lib/utils"
+import { ChipText, List, Page, RefTag, ReviewCounts, Row, RowId, RowSide, Section, SevereBadge } from "../components/parts"
+import { Button } from "../components/ui/button"
+import { impactFacts, refTitle, severeLabel, viewsFor } from "../lib/model"
 import { useSpecData, useUI } from "../lib/store"
 import { ArchCanvas } from "./ArchCanvas"
 
@@ -17,15 +15,7 @@ export function Overview() {
   return (
     <Page title={f.title} sub={f.summary}>
       {/* 影響は、細部を読まなくても目に入るよう、構成図より上(概要のいちばん上)に出す */}
-      {s.impacts.length > 0 && (
-        <div className="mb-10">
-          <Section icon={Zap} title="影響" count={s.impacts.length}>
-            {s.impacts.map((x) => (
-              <ImpactCard key={x.id} impact={x} selected={selected === x.id} onSelect={() => select(x.id)} />
-            ))}
-          </Section>
-        </div>
-      )}
+      {s.impacts.length > 0 && <ImpactSummary />}
       <ArchCanvas />
 
       {/* 一覧は構成図と同じ幅に並べ、右端をそろえる(文の長さは行の中で抑える) */}
@@ -189,58 +179,49 @@ function Removed() {
   )
 }
 
+
 /**
- * 影響1件のカード。一覧の1行に詰めると、きっかけ・起きること・性質の区別がつかないので、1件ずつ場所を取る。
- * 左に「何をすると何が起きるか」、右に判断の材料(範囲・元に戻せるか・費用・関係する要素)を、見出し付きで並べる。
- * 戻せない・費用が増えるものは、カードの縁と見出しの札を強い色にして、読む前に目に入るようにする
+ * 概要の先頭には、影響の件数と、戻せない・費用が増えるものだけを出す(全件は影響のビューで読む)。
+ * 細部を読まなくても、重い影響があることだけは最初に目に入るようにする
  */
-function ImpactCard({ impact: x, selected, onSelect }: { impact: Impact; selected: boolean; onSelect: () => void }) {
-  const facts = impactFacts(x)
-  const severe = facts.filter((f) => f.severe)
+function ImpactSummary() {
+  const { model } = useSpecData()
+  const { go, setView } = useUI()
+  const all = model.spec.impacts
+  const heavy = all.filter((x) => impactFacts(x).some((f) => f.severe))
   return (
-    <Card data-ref={x.id} current={selected} className={cn("@container", severe.length > 0 && !selected && "border-[color-mix(in_srgb,var(--color-err)_40%,var(--color-line))]")}>
-      <CardHead onClick={onSelect} selected={selected}>
-        <RowId tone={severe.length ? "error" : "warn"} className="w-8 flex-none">{x.id}</RowId>
-        <span className="min-w-0 flex-1 text-base font-semibold">{x.when}</span>
-        {severe.map((f) => (
-          <SevereBadge key={f.label}>{f.label === "元に戻せるか" ? "元に戻せない" : "費用・負荷が増える"}</SevereBadge>
-        ))}
-      </CardHead>
-      {/* 中身は題の頭(ID の列の右)にそろえる。左右に並べるのはカードが広いときだけ(狭いと両方が細く折り返して読みにくい) */}
-      {/* 本文を押しても選べるようにする(キーボードでは見出しのボタンで選ぶ)。中のチップは自分の移動を優先する */}
-      <div
-        className="grid cursor-pointer gap-x-8 gap-y-4 pt-1 pr-4.5 pb-4.5 pl-[62px] @min-[720px]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]"
-        onClick={(e) => !(e.target as Element).closest("button") && onSelect()}
+    <div className="mb-10">
+      <Section
+        icon={Zap}
+        title="影響"
+        count={all.length}
+        actions={
+          <Button variant="ghost" size="sm" onClick={() => setView("impacts")}>
+            すべて見る
+            <ArrowRight aria-hidden="true" />
+          </Button>
+        }
       >
-        <div className="grid content-start gap-3">
-          <p className="-ml-6 flex gap-2 text-[15px] leading-relaxed">
-            <ArrowRight size={16} aria-hidden="true" className="mt-1 flex-none text-mod" />
-            <span>{x.then}</span>
-          </p>
-          {x.why && <p className="text-sm text-muted-foreground">{x.why}</p>}
-        </div>
-        <dl className="grid content-start gap-x-4 gap-y-2.5 text-sm sm:grid-cols-[max-content_minmax(0,1fr)]">
-          {facts.map((f) => (
-            <Fragment key={f.label}>
-              <dt className="text-muted-foreground">{f.label}</dt>
-              <dd className={cn(f.severe && "font-medium text-err")}>
-                {f.value}
-                {f.note && <span className="block text-xs font-normal text-muted-foreground">{f.note}</span>}
-              </dd>
-            </Fragment>
-          ))}
-          {x.targets.length > 0 && (
-            <>
-              <dt className="text-muted-foreground">関係する要素</dt>
-              <dd className={chipsClass}>
-                {x.targets.map((t) => (
-                  <RefChip key={t} id={t} />
-                ))}
-              </dd>
-            </>
-          )}
-        </dl>
-      </div>
-    </Card>
+        {heavy.length > 0 ? (
+          <List className="border-[color-mix(in_srgb,var(--color-err)_35%,var(--color-line))]">
+            {heavy.map((x) => (
+              <Row key={x.id} data-ref={x.id} onClick={() => go(x.id)}>
+                <RowId tone="error">{x.id}</RowId>
+                <span className="font-medium">{x.when}</span>
+                <RowSide>
+                  {impactFacts(x)
+                    .filter((f) => f.severe)
+                    .map((f) => (
+                      <SevereBadge key={f.label}>{severeLabel(f)}</SevereBadge>
+                    ))}
+                </RowSide>
+              </Row>
+            ))}
+          </List>
+        ) : (
+          <p className="text-sm text-muted-foreground">元に戻せない影響・費用が増える影響はありません。</p>
+        )}
+      </Section>
+    </div>
   )
 }

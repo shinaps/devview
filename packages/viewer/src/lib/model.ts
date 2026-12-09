@@ -2,14 +2,15 @@ import { CHANGE_LABEL, elements, endpointLinks, reviewCodes, type Bucket, type C
 
 export { CHANGE_LABEL }
 
-export type View = "overview" | "stories" | "api" | "data" | "review"
-export const VIEWS: View[] = ["overview", "stories", "api", "data", "review"]
+export type View = "overview" | "impacts" | "stories" | "api" | "data" | "review"
+export const VIEWS: View[] = ["overview", "impacts", "stories", "api", "data", "review"]
 /**
  * ビューごとの件数(サイドバーに出す)。0 のビューは出さない: エージェントは作業範囲の分だけ書くので、API やデータのない依頼もある。
  * 概要はいつも出す。フローはストーリーのビューで、関わるストーリーの中に出す
  */
 export const viewCounts = (spec: Spec): Record<View, number> => ({
   overview: spec.components.length,
+  impacts: spec.impacts.length,
   stories: spec.stories.length || spec.flows.length,
   api: spec.endpoints.length,
   data: spec.data.tables.length + spec.data.buckets.length,
@@ -36,7 +37,7 @@ export const KIND: Record<RefKind, { label: string; view: View; titled?: boolean
   table: { label: "テーブル", view: "data" },
   bucket: { label: "バケット", view: "data" },
   decision: { label: "判断", view: "overview", titled: true },
-  impact: { label: "影響", view: "overview", titled: true },
+  impact: { label: "影響", view: "impacts", titled: true },
   question: { label: "未決事項", view: "overview", titled: true },
 }
 
@@ -109,6 +110,8 @@ export const impactFacts = (x: Impact) =>
     x.cost && fact("費用・負荷", x.cost, true),
     x.scope && fact("範囲", x.scope, false),
   ].filter((f): f is ImpactFact => !!f)
+/** 強く知らせる性質の札の言葉(概要の要約と影響のカードで同じにする) */
+export const severeLabel = (f: ImpactFact) => (f.label === "元に戻せるか" ? "元に戻せない" : "費用・負荷が増える")
 
 const add = (m: Map<string, Set<string>>, k: string, v: string) => {
   if (!m.has(k)) m.set(k, new Set())

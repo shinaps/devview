@@ -128,13 +128,27 @@ for (const [name, sandbox] of Object.entries(frames)) {
         const link = app.locator(`nav a[href="#${v}"]`)
         if (!(await link.count())) continue
         await step(`spec ${s} view ${v}`, () => link.click())
-        // 影響: 概要の先頭の一覧から開くと、インスペクタに中身が出る
-        if (v === "overview" && (await app.locator("main [data-ref^='I-']").count()))
+        // 影響: 影響のビューでカードを選ぶと、横の構成図で波及する部品が浮き、ほかは薄くなる
+        if (v === "impacts")
           await step(`spec ${s} impact`, async () => {
             await app.locator("main [data-ref^='I-']").first().click()
-            await app.locator("aside").getByText("起きること").waitFor({ timeout: 2000 })
-            // 構成図では、波及する部品が浮き、ほかは薄くなる
-            if (!(await app.locator("main .react-flow__node-comp .opacity-45").count())) throw new Error("影響を選んでも構成図で波及する部品が浮かない")
+            await app.locator("main .react-flow__node-comp .opacity-45").first().waitFor({ timeout: 3000 }).catch(() => {
+              throw new Error("影響を選んでも構成図で波及する部品が浮かない")
+            })
+            // #I-1 のような要素のリンクで開いても、影響のビューに出る
+            const id = await app.locator("main [data-ref^='I-']").first().getAttribute("data-ref")
+            await app.locator('nav a[href="#overview"]').click()
+            await app.locator("#root").evaluate((_, h) => (location.hash = h), id)
+            await app.locator('nav a[href="#impacts"][aria-current="page"]').waitFor({ timeout: 2000 })
+          })
+        // 概要の先頭の要約(重い影響)から、影響のビューの同じ影響に移る
+        if (v === "overview" && (await app.locator("main [data-ref^='I-']").count()))
+          await step(`spec ${s} impact summary`, async () => {
+            const id = await app.locator("main [data-ref^='I-']").first().getAttribute("data-ref")
+            await app.locator("main [data-ref^='I-']").first().click()
+            await app.locator('nav a[href="#impacts"][aria-current="page"]').waitFor({ timeout: 2000 })
+            await app.locator(`main [data-ref="${id}"]`).waitFor({ timeout: 2000 })
+            await link.click()
           })
         // 列をそろえた一覧・表(data-cols): 同じ列の中身は、どの行でも同じ位置から始まる(行ごとに列を決めるとずれる)
         await step(`spec ${s} ${v} columns`, async () => {
@@ -161,7 +175,7 @@ for (const [name, sandbox] of Object.entries(frames)) {
         })
         // 構成図: 線のラベルが部品の下に隠れたり、ラベルどうしが重なったりしない
         // API のビューでは、API ごとの構成図(calls があるときだけ出る)も同じく確かめる
-        if (v === "overview" || (v === "api" && (await app.locator("main .react-flow").count())))
+        if (v === "overview" || v === "impacts" || (v === "api" && (await app.locator("main .react-flow").count())))
           await step(`spec ${s} ${v} labels`, async () => {
             await app.locator("main .react-flow__node-comp").first().waitFor({ timeout: 5000 })
             await page.waitForTimeout(300)
@@ -196,7 +210,12 @@ for (const [name, sandbox] of Object.entries(frames)) {
         // 要素(行・カード・図の部品)を順に選ぶ。インスペクタの中身の描画も通す
         const refs = app.locator("main [data-ref], main .react-flow__node-comp")
         const n = Math.min(await refs.count(), 25)
-        for (let i = 0; i < n; i++) await step(`spec ${s} ${v} ref ${i}`, () => refs.nth(i).click({ timeout: 2000 }))
+        // 別のビューに移る要素(概要の影響の要約など)もあるので、移ったら元のビューに戻ってから次を押す
+        for (let i = 0; i < n; i++)
+          await step(`spec ${s} ${v} ref ${i}`, async () => {
+            await refs.nth(i).click({ timeout: 2000 })
+            if ((await link.getAttribute("aria-current")) !== "page") await link.click()
+          })
         // コードの場所を開く
         const codes = app.locator("main figcaption button, main button:has(svg.lucide-file-code)")
         const m = Math.min(await codes.count(), 10)
