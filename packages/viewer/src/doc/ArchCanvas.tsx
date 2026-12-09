@@ -1,5 +1,5 @@
 import { useOverlayHeight } from "@/lib/overlay"
-import { serviceProvider, zonesOf, type ChangeKind, type ComponentKind, type ComponentStatus, type Provider, type ReviewStatusKind, type Spec } from "@shinaps/devview-schema"
+import { PROVIDERS, serviceProvider, zonesOf, type ChangeKind, type ComponentKind, type ComponentStatus, type Provider, type ReviewStatusKind, type Spec } from "@shinaps/devview-schema"
 import { Background, BaseEdge, EdgeLabelRenderer, Handle, MarkerType, Position, ReactFlow, ReactFlowProvider, useReactFlow, useViewport, useViewportStore, type Edge, type EdgeProps, type Node, type NodeProps } from "@xyflow/react"
 import "@xyflow/react/dist/style.css"
 import ELK, { type ElkExtendedEdge, type ElkNode } from "elkjs/lib/elk.bundled.js"
@@ -21,37 +21,89 @@ const NH = rem(4.75)
 /** 部品の箱の最大の幅。名前・技術がこれより長ければ折り返して箱を縦に伸ばす(文字は切らない) */
 const MAXW = rem(22)
 
-/** 文字を幅 avail で折り返したときの行数。英数字の語は途中で切らず、ほかの文字(日本語)は1文字ずつ折り返せるとして数える */
-function lineCount(text: string, size: number, weight: number, avail: number): number {
-  if (!text) return 0
-  let lines = 1
-  let cur = 0
-  for (const t of text.match(/[\x21-\x7e]+|\s+|./gu) ?? []) {
-    const w = textWidth(t, size, weight)
-    if (/^\s+$/.test(t)) {
-      cur += w
-      continue
-    }
-    if (cur + w <= avail) cur += w
-    else if (w > avail) {
-      // 枠より長い1語だけは、やむを得ず語の中で折り返す
-      lines += Math.ceil(w / avail) - (cur ? 0 : 1)
-      cur = w % avail
-    } else {
-      lines++
-      cur = w
-    }
+/** 英数字の区切り: 記号の後で区切る(パスやドメインは「/」「.」の後で折ると、どこで切れたかが読める) */
+const ASCII_CHUNK = /[^/.\-_:,;=&?+]*[/.\-_:,;=&?+]+|[^/.\-_:,;=&?+]+/g
+/** 行頭に来てはいけない文字(閉じ括弧・句読点・長音)と、行末に来てはいけない文字(開き括弧) */
+const NO_START = /^[)\]}）」』】〕、。,.!?！？ー・:;]/u
+const NO_END = /[([{（「『【〔]$/u
+let segmenter: Intl.Segmenter | null = null
+
+/**
+ * 文字を折り返してよい位置で区切る。区切りの中では折らない。
+ * 英数字は空白と「/」「.」「-」などの後だけ、日本語は語の切れ目(Intl.Segmenter)で区切る(1文字ずつ折ると「クライアン / ト」のように語が割れる)
+ */
+function chunks(text: string): string[] {
+  segmenter ??= typeof Intl !== "undefined" && "Segmenter" in Intl ? new Intl.Segmenter("ja", { granularity: "word" }) : null
+  const raw: string[] = []
+  for (const run of text.match(/\s+|[\x21-\x7e]+|[^\s\x21-\x7e]+/gu) ?? []) {
+    if (/^\s/.test(run)) raw.push(run)
+    else if (/^[\x21-\x7e]/.test(run)) raw.push(...(run.match(ASCII_CHUNK) ?? [run]))
+    else raw.push(...(segmenter ? [...segmenter.segment(run)].map((s) => s.segment) : [...run]))
   }
-  return lines
+  const out: string[] = []
+  for (const c of raw) {
+    const prev = out[out.length - 1]
+    // 空白をはさまない閉じ括弧・句読点は前に、開き括弧の後ろは次に付ける
+    if (prev !== undefined && !/^\s/.test(c) && !/\s$/.test(prev) && (NO_START.test(c) || NO_END.test(prev))) out[out.length - 1] = prev + c
+    else out.push(c)
+  }
+  return out
 }
 
 /**
- * 部品の箱の大きさ。名前と技術の文字を実際のフォントで測り、入る幅にする(最小 NW・最大 MAXW)。
- * 入らない分は折り返して縦に伸ばす。図の文字は省略しない(… で切ると、何の部品か読めない)
+ * 文字を幅 avail に収まる行に分ける。配置(箱の大きさ)と描画の両方がこの行を使う(別々に折ると、測った行数と描いた行数がずれる)。
+ * 行は区切り(chunks)の切れ目でだけ分け、枠より長い1つの区切りだけは、やむを得ず文字の間で分ける。
+ * 行末の空白は行に残す(描画では行末の空白は見えず、textContent が元の文字のまま残る)
  */
-function compSize(c: Spec["components"][number], marks: boolean, loops: Loop[] = []): { w: number; h: number } {
+function wrapLines(text: string, size: number, weight: number, avail: number): string[] {
+  const lines: string[] = []
+  let cur = ""
+  const fits = (s: string) => textWidth(s.trimEnd(), size, weight) <= avail
+  for (const c of chunks(text)) {
+    if (/^\s+$/.test(c)) {
+      cur += c
+      continue
+    }
+    if (cur.trim() && !fits(cur + c)) {
+      lines.push(cur)
+      cur = ""
+    }
+    cur += c
+    if (fits(cur)) continue
+    // 1つの区切りが枠より長い: 文字の間で分ける
+    let part = ""
+    for (const ch of cur) {
+      if (part.trim() && !fits(part + ch)) {
+        lines.push(part)
+        part = ""
+      }
+      part += ch
+    }
+    cur = part
+  }
+  if (cur.trim()) lines.push(cur)
+  else if (cur && lines.length) lines[lines.length - 1] += cur
+  return lines
+}
+
+/** 部品の箱の右の印の幅。影響(⚡ と影響の ID)とレビューの印。描画(CompNode)の並びと同じ大きさで測る */
+function marksWidth(impacts: string[], review: boolean): number {
+  if (!impacts.length && !review) return 0
+  const ids = impacts.length ? rem(1) + rem(0.25) + textWidth(impacts.join(" "), FONT.fine, 600) : 0
+  return rem(0.75) + ids + (impacts.length && review ? rem(0.375) : 0) + (review ? rem(1.25) : 0)
+}
+
+/** 部品の箱の大きさと、箱の中に描く名前・技術の行(配置と描画で同じ行を使う) */
+type CompBox = { w: number; h: number; name: string[]; tech: string[]; impacts: string[] }
+
+/**
+ * 部品の箱の大きさ。名前と技術の文字を実際のフォントで測り、入る幅にする(最小 NW・最大 MAXW)。
+ * 入らない分は語の切れ目で折り返して縦に伸ばす。図の文字は省略しない(… で切ると、何の部品か読めない)。
+ * 幅は文字全体が入る幅(上限 MAXW)なので、いちばん長い区切りも上限までは必ず1行に入る
+ */
+function compSize(c: Spec["components"][number], impacts: string[], review: boolean, loops: Loop[] = []): CompBox {
   // 枠線・左右の余白・アイコンと間・右の印(影響・レビュー)の分
-  const chrome = 2 + rem(1.5) + rem(2) + rem(0.75) + (marks ? rem(0.75) + rem(2.75) : 0)
+  const chrome = 2 + rem(1.5) + rem(2) + rem(0.75) + marksWidth(impacts, review)
   const nameW = textWidth(c.name, FONT.base, 600)
   const techW = c.tech ? textWidth(c.tech, FONT.sm, 400) : 0
   const loopText = loops.map(loopLine)
@@ -59,27 +111,32 @@ function compSize(c: Spec["components"][number], marks: boolean, loops: Loop[] =
   const loopW = Math.max(0, ...loopText.map((t) => LOOP_ICON + textWidth(t, FONT.sm, 500) + rem(0.5)))
   const w = Math.ceil(Math.min(MAXW, Math.max(NW, chrome + Math.max(nameW, techW, loopW) + 4)))
   const avail = w - chrome - 4
-  const loopH = loopText.reduce((n, t) => n + rem(0.25) + lineCount(t, FONT.sm, 500, avail - LOOP_ICON) * FONT.sm * 1.5, 0)
-  const h = rem(1.625) + lineCount(c.name, FONT.base, 600, avail) * FONT.base * 1.5 + lineCount(c.tech ?? "", FONT.sm, 400, avail) * FONT.sm * 1.5 + loopH
-  return { w, h: Math.ceil(Math.max(NH, h)) }
+  const name = wrapLines(c.name, FONT.base, 600, avail)
+  const tech = wrapLines(c.tech ?? "", FONT.sm, 400, avail)
+  const loopH = loopText.reduce((n, t) => n + rem(0.25) + wrapLines(t, FONT.sm, 500, avail - LOOP_ICON).length * LINE.sm, 0)
+  const h = rem(1.625) + name.length * LINE.base + tech.length * LINE.sm + loopH
+  return { w, h: Math.ceil(Math.max(NH, h)), name, tech, impacts }
 }
+/** text-base・text-sm の行の高さ(styles.css の --text-*--line-height) */
+const LINE = { base: rem(1.75), sm: rem(1.5) }
 /** 自分自身への手順の行の文字(番号とラベル)と、その前のループの矢印の幅(アイコンと間) */
 const loopLine = (l: Loop) => `${circled(l.n)} ${l.label}`
 const LOOP_ICON = rem(1.25)
-type Sizes = Map<string, { w: number; h: number }>
+type Sizes = Map<string, CompBox>
 /** 線のラベルの箱(text-fine の行高と上下の枠線、左右の余白) */
 const LABEL_H = rem(1.25) + 2
 const LABEL_PAD_X = rem(1)
 
 type Pt = { x: number; y: number }
-type CompData = { w: number; h: number; id: string; name: string; tech: string; kind: ComponentKind; icon?: string; provider?: Provider; change?: ChangeKind; status?: ComponentStatus; review?: ReviewStatusKind; desc?: string; state: "rel" | "dim" | "idle"; flash: boolean; impacts: string[]; loops?: Loop[]; loopsOn?: number[]; bubble?: ReactNode }
+type CompData = { w: number; h: number; id: string; name: string; tech: string; kind: ComponentKind; icon?: string; provider?: Provider; change?: ChangeKind; status?: ComponentStatus; review?: ReviewStatusKind; desc?: string; state: "rel" | "dim" | "idle"; flash: boolean; impacts: string[]; nameLines: string[]; techLines: string[]; loops?: Loop[]; loopsOn?: number[]; bubble?: ReactNode }
 /**
  * 送り手と受け手が同じ部品の手順(自分自身への手順)。線が引けないので、その部品の箱の中に、ループの矢印と番号と手順のラベルの行で描く。
  * 箱の外に出すと部品や線のラベルに重なるので、箱の大きさに含めて測る(compSize)
  */
 type Loop = { n: number; label: string }
 type Loops = Map<string, Loop[]>
-type ZoneData = { name: string; provider?: Provider }
+/** titleX: 見出し(名前とクラウドの札)の左端のゾーンの中での位置。線の通らない所に置く(placeTitle) */
+type ZoneData = { name: string; provider?: Provider; titleX: number }
 /**
  * 吹き出しが避けるもの。部品の位置(図全体の座標)・図の外枠・いま光っている線とその両端の部品。
  * 部品と線は React Flow の別々の部品なので、図を組み立てたときにまとめて渡す
@@ -339,7 +396,64 @@ type Dir = "RIGHT" | "DOWN"
 const KEYS = ["RIGHT", "DOWN", "NARROW"] as const
 type Key = (typeof KEYS)[number]
 /** clash: 線のラベルが部品に重なってしまった配置(段の数を絞った候補で起きる。選ばない) */
-type Laid = { out: ElkNode; paths: Pt[][]; labelBoxes: (Box | undefined)[]; clash?: boolean }
+type Laid = { out: ElkNode; paths: Pt[][]; labelBoxes: (Box | undefined)[]; titles: Map<string, number>; clash?: boolean }
+
+/** ゾーンの見出しの位置(ゾーンの左上から)と高さ。ZoneNode の top-2.5・left-3.5 と、text-xs の行の高さ(札の h-5 より高い) */
+const TITLE_X = rem(0.875)
+const TITLE_Y = rem(0.625)
+const TITLE_H = rem(1.5)
+/** 見出しの幅。名前(text-xs の 600)と、間(gap-2)とクラウドの札(text-fine の 600・左右の余白 px-1.5・枠線) */
+const titleWidth = (z: Spec["zones"][number]) => textWidth(z.name, FONT.sm, 600) + (z.provider ? rem(0.5) + textWidth(PROVIDERS[z.provider], FONT.fine, 600) + rem(0.75) + 2 : 0)
+
+/**
+ * ゾーンの見出しを置く位置(ゾーンの左端から)。線が見出しの上を通ると文字が読めないので、見出しの帯を横切る線と
+ * ELK が置いたラベルを避け、左から最初に入る所に置く(縦に流す配置では、線がゾーンの上の辺から入ってくるので、左端が空いているとは限らない)。
+ * 帯のどこにも入らない(狭いゾーンの真ん中を線が縦に抜ける)ときは、見出しを左端に置き、横切る縦の区間を見出しの脇へずらす(nudge)。
+ * ずらせない線が残るときだけ、重なるものがいちばん少ない位置にする
+ */
+function placeTitle(zone: Box, w: number, paths: Pt[][], ctx: { labels: Box[]; fixed: Set<number>; ends: [Box?, Box?][]; boxes: Box[]; titles: Box[] }): number {
+  const band = { x: zone.x, y: zone.y + TITLE_Y - 3, w: zone.w, h: TITLE_H + 6 }
+  const blocked = [...paths.flatMap((p) => segs(p, 0).map(segBox)), ...ctx.labels].filter((b) => overlap(b, band)).map((b) => [b.x - 6, b.x + b.w + 6] as const)
+  const left = zone.x + TITLE_X
+  const right = zone.x + zone.w - TITLE_X - w
+  const hits = (x: number) => blocked.filter(([a, b]) => a < x + w && x < b).length
+  const cands = [left, ...blocked.map(([, b]) => b).filter((x) => x > left && x <= right).sort((a, b) => a - b)]
+  const free = cands.find((c) => !hits(c))
+  if (free !== undefined) return free - zone.x
+  const title = { x: left - 6, y: band.y, w: w + 12, h: band.h }
+  if (!ctx.labels.some((l) => overlap(l, title)) && nudge(title, paths, ctx)) return TITLE_X
+  return cands.reduce((m, c) => (hits(c) < hits(m) ? c : m)) - zone.x
+}
+
+/**
+ * 見出しの矩形 title を横切る縦の区間を、見出しの右か左へ平行にずらす。前後の横の区間が伸び縮みするだけで、線の形は変わらない。
+ * 端の区間は、端点が部品の上か下の辺の上にあり、ずらした先もその辺の上に収まるときだけずらす。
+ * ずらした線が部品・ほかの見出しに重なるならずらさない。全部ずらせたときだけ反映し、true を返す
+ */
+function nudge(title: Box, paths: Pt[][], ctx: { fixed: Set<number>; ends: [Box?, Box?][]; boxes: Box[]; titles: Box[] }): boolean {
+  const next = paths.map((p) => p.map((q) => ({ ...q })))
+  for (const [i, pts] of next.entries()) {
+    for (let k = 0; k < pts.length - 1; k++) {
+      const [a, b] = [pts[k], pts[k + 1]]
+      if (!overlap(segBox({ a, b }), title)) continue
+      // 横の区間(帯に沿って走る線)と、ELK がラベルの場所を取った線はずらせない
+      if (!same(a.x, b.x) || ctx.fixed.has(i)) return false
+      const onSide = (p: Pt, n?: Box) => !!n && (same(p.y, n.y) || same(p.y, n.y + n.h))
+      const fits = (x: number, n?: Box) => !!n && x >= n.x + 8 && x <= n.x + n.w - 8
+      const ok = [title.x + title.w + 4, title.x - 4].find(
+        (x) => (k > 0 || (onSide(a, ctx.ends[i][0]) && fits(x, ctx.ends[i][0]))) && (k + 1 < pts.length - 1 || (onSide(b, ctx.ends[i][1]) && fits(x, ctx.ends[i][1]))),
+      )
+      if (ok === undefined) return false
+      a.x = b.x = ok
+      // ずらした区間と前後の区間が、部品(両端の部品の辺に接する所を除く)かほかの見出しに重ならない
+      const moved = segs(pts.slice(Math.max(0, k - 1), k + 3), i).map(segBox)
+      const inner = (r: Box) => ({ x: r.x + 1, y: r.y + 1, w: r.w - 2, h: r.h - 2 })
+      if (moved.some((m) => ctx.titles.some((t) => overlap(m, t, 2)) || ctx.boxes.some((r) => overlap(m, inner(r))))) return false
+    }
+  }
+  next.forEach((p, i) => (paths[i] = p))
+  return true
+}
 
 /** 縦に流す配置では x と y を入れ替えて、横に流す配置と同じ処理(段差の除去)を使う */
 const swap = (p: Pt): Pt => ({ x: p.y, y: p.x })
@@ -424,15 +538,19 @@ async function layoutDir(spec: Spec, sizes: Sizes, dir: Dir, bound?: number): Pr
 
     // 部品の絶対座標(ラベルの障害物とノードの配置に使う)
     const boxes: Box[] = []
-    const zoneTitles: Box[] = []
+    const boxById = new Map<string, Box>()
+    const zoneBoxes = new Map<string, Box>()
     // ゾーンの中の座標は外側からの相対なので、外側の位置を足しながらたどる
     const place = (ns: ElkNode[], ox: number, oy: number) => {
       for (const n of ns) {
         if (n.id.startsWith("zone:")) {
-          // 題とクラウドの札の場所
-          zoneTitles.push({ x: ox + n.x! + 10, y: oy + n.y! + 6, w: 260, h: 26 })
+          zoneBoxes.set(n.id.slice(5), { x: ox + n.x!, y: oy + n.y!, w: n.width ?? 0, h: n.height ?? 0 })
           place(n.children ?? [], ox + n.x!, oy + n.y!)
-        } else boxes.push({ x: ox + n.x!, y: oy + n.y!, w: n.width ?? NW, h: n.height ?? NH })
+        } else {
+          const b = { x: ox + n.x!, y: oy + n.y!, w: n.width ?? NW, h: n.height ?? NH }
+          boxes.push(b)
+          boxById.set(n.id, b)
+        }
       }
     }
     place(out.children ?? [], 0, 0)
@@ -449,12 +567,23 @@ async function layoutDir(spec: Spec, sizes: Sizes, dir: Dir, bound?: number): Pr
       const l = reserved.has(i) ? byIndex.get(i)?.labels?.[0] : undefined
       return l ? { x: l.x!, y: l.y!, w: l.width!, h: l.height! } : undefined
     })
+    // 見出し(題とクラウドの札)は線を避けて置き、残りのラベルの障害物にする
+    const titles = new Map<string, number>()
+    const zoneTitles: Box[] = []
+    for (const z of spec.zones) {
+      const zb = zoneBoxes.get(z.id)
+      if (!zb) continue
+      const w = titleWidth(z)
+      const x = placeTitle(zb, w, paths, { labels: elkBoxes.filter((b) => !!b), fixed: reserved, ends: spec.connections.map((k) => [boxById.get(k.from), boxById.get(k.to)]), boxes, titles: zoneTitles })
+      titles.set(z.id, x)
+      zoneTitles.push({ x: zb.x + x, y: zb.y + TITLE_Y, w, h: TITLE_H })
+    }
     const rest = labels.map((l, i) => (reserved.has(i) ? undefined : l))
     const placed = placeLabels(paths, rest, [...boxes, ...zoneTitles, ...elkBoxes.filter((b) => !!b)])
     const labelBoxes = elkBoxes.map((b, i) => b ?? placed.boxes[i])
     // 少しの余白を見て判定する(ぎりぎりで接するラベルは、拡大したときに部品と重なって見える)
     const hit = (a: Box, b: Box, m = 4) => a.x < b.x + b.w + m && b.x < a.x + a.w + m && a.y < b.y + b.h + m && b.y < a.y + a.h + m
-    result = { out, paths, labelBoxes, clash: labelBoxes.some((l) => l && boxes.some((b) => hit(l, b))) }
+    result = { out, paths, labelBoxes, titles, clash: labelBoxes.some((l) => l && boxes.some((b) => hit(l, b))) }
     if (!placed.failed.length) break
     placed.failed.forEach((i) => reserved.add(i))
   }
@@ -465,11 +594,12 @@ async function layout(spec: Spec, loops: Loops) {
   // ラベルの幅を実際のフォントで測るため、フォントの読み込みを待つ
   await document.fonts?.ready
   // 横に流す配置と縦に流す配置の両方を作っておき、枠の幅に合わせて大きく見えるほうを使う
-  const marked = (id: string) => spec.impacts.some((x) => x.targets.includes(id)) || !!spec.review?.items.some((x) => x.target === id)
-  const sizes: Sizes = new Map(spec.components.map((c) => [c.id, compSize(c, marked(c.id), loops.get(c.id))]))
+  const impacts = (id: string) => spec.impacts.filter((x) => x.targets.includes(id)).map((x) => x.id)
+  const reviewed = (id: string) => !!spec.review?.items.some((x) => x.target === id)
+  const sizes: Sizes = new Map(spec.components.map((c) => [c.id, compSize(c, impacts(c.id), reviewed(c.id), loops.get(c.id))]))
   const [RIGHT, DOWN, NARROW] = await Promise.all([layoutDir(spec, sizes, "RIGHT"), layoutDir(spec, sizes, "DOWN"), layoutDir(spec, sizes, "DOWN", 2)])
   // 配置を計算したスペックも返す。live reload で新しいスペックが来ても、配置が追いつくまでは古い配置と古いスペックの組で描く
-  return { spec, loops, RIGHT, DOWN, NARROW }
+  return { spec, loops, sizes, RIGHT, DOWN, NARROW }
 }
 
 /* ---------- ノードと線 ---------- */
@@ -533,19 +663,25 @@ const CompNode = memo(function CompNode({ data }: NodeProps<Node<CompData>>) {
       <span className="flex min-w-0 flex-col">
         {/* 箱の大きさは文字を測って決めている(compSize)。入らない分は折り返す。英数字の語は途中で切らない */}
         {/* 削除する部品も名前は普通に出す(取り消し線を引くと読みにくい。削除は右上の札と箱の色で分かる) */}
-        <span data-has-tip={data.desc ? "" : undefined} className={cn("min-w-0 text-base font-semibold wrap-break-word", data.desc && HAS_TIP)} >
-          {data.name}
+        {/* 行は配置のときに語の切れ目で分けてある(wrapLines)。ブラウザに折り返させると、測った行と描いた行がずれ、語の途中で折れる */}
+        <span data-text="name" data-has-tip={data.desc ? "" : undefined} className={cn("min-w-0 text-base font-semibold", data.desc && HAS_TIP)}>
+          <Lines lines={data.nameLines} />
         </span>
-        <span className="min-w-0 text-sm text-muted-foreground wrap-break-word">
-          {data.tech}
+        <span data-text="tech" className="min-w-0 text-sm text-muted-foreground">
+          <Lines lines={data.techLines} />
         </span>
         {data.loops?.map((l) => (
           <LoopRow key={l.n} loop={l} on={!!data.loopsOn?.includes(l.n)} />
         ))}
       </span>
       <span className="ml-auto flex flex-none items-center gap-1.5">
-        {/* 影響がある部品は、図の上でも目に入るようにする */}
-        {data.impacts.length > 0 && <Zap strokeWidth={2.25} className="size-4 text-mod" aria-label={`影響 ${data.impacts.join(", ")}`} />}
+        {/* 影響がある部品は、図の上でも目に入るようにする。どの影響かを指を置かずに読めるよう、ID を横に出す */}
+        {data.impacts.length > 0 && (
+          <span data-impacts className="flex items-center gap-1 text-fine font-semibold whitespace-nowrap text-mod">
+            <Zap strokeWidth={2.25} className="size-4 flex-none" aria-hidden="true" />
+            {data.impacts.join(" ")}
+          </span>
+        )}
         {data.review && <ReviewMark status={data.review} />}
       </span>
       <Handle type="source" position={Position.Right} className={handleClass} isConnectable={false} />
@@ -554,6 +690,15 @@ const CompNode = memo(function CompNode({ data }: NodeProps<Node<CompData>>) {
     </div>
   )
 })
+
+/** 配置のときに分けた行を1行ずつ描く。行の中では折り返さない */
+function Lines({ lines }: { lines: string[] }) {
+  return lines.map((l, i) => (
+    <span key={i} className="block whitespace-nowrap">
+      {l}
+    </span>
+  ))
+}
 
 /**
  * 自分自身への手順の行。ループの矢印・番号・手順のラベル。再生しなくても何をするかが読めるよう、ラベルは常に出す。
@@ -603,7 +748,7 @@ const ZoneNode = memo(function ZoneNode({ data }: NodeProps<Node<ZoneData>>) {
   return (
     // 入れ子のゾーンも同じ見た目にする。半透明の地を重ねるので、内側ほど少し濃く見え、深さがわかる
     <div className="size-full rounded-xl border border-dashed border-line-2 bg-soft/60">
-      <span className="absolute top-2.5 left-3.5 flex items-center gap-2 text-xs font-semibold text-muted-foreground">
+      <span data-zone-title className="absolute top-2.5 flex items-center gap-2 text-xs font-semibold whitespace-nowrap text-muted-foreground" style={{ left: data.titleX }}>
         {data.name}
         {data.provider && <ProviderTag provider={data.provider} />}
       </span>
@@ -855,13 +1000,14 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
     }
     const compNode = (n: ElkNode, parentId: string | undefined): Node<CompData> => {
       const c = comps.get(n.id)!
+      const box = all.sizes.get(c.id)
       const state = !active ? "idle" : related.has(c.id) ? "rel" : "dim"
       return {
         id: c.id,
         type: "comp",
         parentId,
         position: { x: n.x!, y: n.y! },
-        data: { w: n.width ?? NW, h: n.height ?? NH, id: c.id, name: c.name, tech: c.tech, desc: c.desc, kind: c.kind, icon: c.icon, provider: ownProvider(c), change: c.change, status: c.status, review: model.review.get(c.id)?.status, state, flash: changed.has(c.id), impacts: model.impactsFor(c.id).map((x) => x.id), loops: all.loops.get(c.id), loopsOn: [...loopsOn], bubble: c.id === bubbleNode ? route?.bubble?.content : undefined },
+        data: { w: n.width ?? NW, h: n.height ?? NH, id: c.id, name: c.name, tech: c.tech, desc: c.desc, kind: c.kind, icon: c.icon, provider: ownProvider(c), change: c.change, status: c.status, review: model.review.get(c.id)?.status, state, flash: changed.has(c.id), impacts: box?.impacts ?? [], nameLines: box?.name ?? [c.name], techLines: box?.tech ?? [c.tech], loops: all.loops.get(c.id), loopsOn: [...loopsOn], bubble: c.id === bubbleNode ? route?.bubble?.content : undefined },
         draggable: false,
         // 指を置いた部品を、ほかの部品より前に出す(説明の吹き出しが隠れないように)。React Flow が z-index をインラインで書くので ! で上書きする
         // 並べ直したとき(枠の幅で向きが変わったとき)は、部品が新しい位置へ動く
@@ -877,7 +1023,7 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
       for (const n of ns) {
         if (n.id.startsWith("zone:")) {
           const z = zones.get(n.id.slice(5))!
-          nodes.push({ id: n.id, type: "zone", parentId, position: { x: n.x!, y: n.y! }, data: { name: z.name, provider: z.provider }, style: { width: n.width, height: n.height }, className: "transition-[transform,width,height] duration-300 motion-reduce:transition-none", selectable: false, draggable: false, focusable: false, zIndex: -1 })
+          nodes.push({ id: n.id, type: "zone", parentId, position: { x: n.x!, y: n.y! }, data: { name: z.name, provider: z.provider, titleX: laid.titles.get(z.id) ?? TITLE_X }, style: { width: n.width, height: n.height }, className: "transition-[transform,width,height] duration-300 motion-reduce:transition-none", selectable: false, draggable: false, focusable: false, zIndex: -1 })
           add(n.children ?? [], n.id, ox + n.x!, oy + n.y!)
         } else {
           nodes.push(compNode(n, parentId))

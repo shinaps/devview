@@ -96,6 +96,10 @@ execFileSync("pnpm", ["catalog", "-o", join(dir, "catalog.html")], { cwd: root, 
   if (n !== 1) failures.push(`[icon] 使ったアイコンの画像が1つだけ入っていない(${n} 個)`)
 }
 
+// 構成図の箱の文字・線と見出し・影響の ID を確かめる構成は、単独でも書き出す(最初に開く文書にする)
+const archFiles = ["scripts/fixtures/arch-text", "scripts/fixtures/wide", "scripts/fixtures/dense", "examples/cloudflare-upload", "examples/devview"]
+for (const f of archFiles) execFileSync("node", [join(root, "packages/cli/bin/devview.js"), "publish", join(root, `${f}.json`), "-o", join(dir, `${f.split("/").pop()}.html`)], { stdio: "ignore" })
+
 // 未決事項・目次・実装レビューの要約・列の名前の変更を確かめる文書は、単独でも書き出す(文書の切り替えの並びに頼らずに開くため)
 execFileSync("node", [join(root, "packages/cli/bin/devview.js"), "publish", join(root, "scripts/fixtures/decide-review.json"), "-o", join(dir, "decide.html")], { stdio: "ignore" })
 
@@ -912,6 +916,77 @@ const checkInfra = async () => {
   await ctx.close()
 }
 
+// 構成図の箱と線: 箱の中の文字は語の途中で折れず箱からはみ出さない、線はゾーンの見出しやクラウドの札の上を通らない、⚡ の横に影響の ID が出る。
+// 列の幅で配置の向きが変わるので、広い列と狭い列の両方で見る
+const checkArch = async ([file, width]) => {
+  const tag = `[arch ${file} 幅 ${width}]`
+  const ctx = await browser.newContext({ viewport: { width, height: 1000 }, reducedMotion: "reduce" })
+  const page = await ctx.newPage()
+  await page.goto(base + file)
+  const arch = page.locator('main [data-block="arch"]').first()
+  await arch.locator(".react-flow__node-comp").first().waitFor({ timeout: 10000 }).catch(() => {})
+  await until(() => arch.evaluate((a) => !a.querySelector(".react-flow.invisible")), 5000)
+  const r = await arch.evaluate((a) => {
+    const bad = []
+    const alnum = /[A-Za-z0-9]/
+    const kana = /[ァ-ヺー]/
+    let lines = 0
+    for (const node of a.querySelectorAll(".react-flow__node-comp")) {
+      const box = node.querySelector("[data-ref]").getBoundingClientRect()
+      for (const el of node.querySelectorAll("[data-text]")) {
+        // 1文字ずつの位置から行の切れ目を見つけ、切れ目の前後の文字が同じ語に続く文字(英数字どうし・カタカナどうし)なら語の途中で折れている
+        const chars = []
+        const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+        let space = false
+        for (let t; (t = walk.nextNode()); )
+          for (let i = 0; i < t.data.length; i++) {
+            if (/\s/.test(t.data[i])) {
+              space = true
+              continue
+            }
+            const range = document.createRange()
+            range.setStart(t, i)
+            range.setEnd(t, i + 1)
+            const q = range.getBoundingClientRect()
+            chars.push({ c: t.data[i], top: q.top, right: q.right, h: q.height, space })
+            space = false
+          }
+        for (let i = 1; i < chars.length; i++) {
+          const [p, n] = [chars[i - 1], chars[i]]
+          if (n.top - p.top < p.h / 2) continue
+          lines++
+          if (!n.space && ((alnum.test(p.c) && alnum.test(n.c)) || (kana.test(p.c) && kana.test(n.c)))) bad.push(`「${el.textContent}」が「${p.c}」と「${n.c}」の間(語の途中)で折れる`)
+        }
+        if (chars.some((c) => c.right > box.right - 2)) bad.push(`「${el.textContent}」が箱からはみ出す`)
+      }
+    }
+    // 線を細かくたどり、ゾーンの見出し(題とクラウドの札)の矩形に入る点があれば、線が見出しの上を通っている
+    const titles = [...a.querySelectorAll(".react-flow__node-zone [data-zone-title]")].map((e) => ({ name: e.textContent, r: e.getBoundingClientRect() }))
+    for (const path of a.querySelectorAll(".react-flow__edge-path")) {
+      const m = path.getScreenCTM()
+      const len = path.getTotalLength()
+      for (let d = 0; d <= len; d += 2) {
+        const p = new DOMPoint(path.getPointAtLength(d).x, path.getPointAtLength(d).y).matrixTransform(m)
+        const hit = titles.find(({ r }) => p.x > r.left + 1 && p.x < r.right - 1 && p.y > r.top + 1 && p.y < r.bottom - 1)
+        if (hit) {
+          bad.push(`線がゾーンの見出し「${hit.name}」の上を通る`)
+          break
+        }
+      }
+    }
+    const impacts = [...a.querySelectorAll(".react-flow__node-comp [data-impacts]")].map((e) => ({ zap: !!e.querySelector("svg"), text: e.textContent.trim() }))
+    return { bad, lines, titles: titles.length, impacts }
+  })
+  for (const b of r.bad) failures.push(`${tag} ${b}`)
+  if (file === "arch-text.html") {
+    if (!r.lines) failures.push(`${tag} 折り返した箱の文字が見つからず、語の途中で折れないかを確かめられなかった`)
+    if (r.titles < 2) failures.push(`${tag} ゾーンの見出しが見つからない(${r.titles})`)
+    const ids = r.impacts.map((x) => x.text).sort().join(",")
+    if (ids !== "I-1,I-1 I-2,I-2" || r.impacts.some((x) => !x.zap)) failures.push(`${tag} ⚡ の横に影響の ID が出ていない(${ids})`)
+  }
+  await ctx.close()
+}
+
 // 図の配置は枠に合わせて変わる: 列の中では縦に流して列の幅に入れ、どの図も最初から縮めない
 const checkLayout = async () => {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" })
@@ -1180,6 +1255,7 @@ await Promise.all([
   timed("infra", checkInfra),
   timed("layout", checkLayout),
   timed("decide", checkDecide),
+  ...["icon.html", ...archFiles.map((f) => `${f.split("/").pop()}.html`)].flatMap((f) => [1280, 800].map((w) => timed(`arch ${f} ${w}`, () => checkArch([f, w])))),
   ...[[1280, 1], [1920, 1.5], [1920, 2]].map((w) => timed(`文字 ${w.join(" ")}`, () => checkText("text.html", w))),
   timed("文字 catalog", () => checkText("catalog.html", [1280, 1])),
 ])

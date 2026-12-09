@@ -1,0 +1,29 @@
+{
+  "specVersion": "0.1",
+  "feature": { "id": "arch-text", "title": "経費精算の構成", "summary": "部品の箱の文字が語の途中で折れず、線がゾーンの見出しやクラウドの札の上を通らず、影響の印に ID が出るかを確かめる。", "updated": "2026-12-10" },
+  "zones": [
+    { "id": "next", "name": "Next.js サーバー(Node)" },
+    { "id": "gcp", "name": "本番", "provider": "gcp" }
+  ],
+  "components": [
+    { "id": "web", "name": "経費の画面", "kind": "browser", "tech": "React / tRPC クライアント" },
+    { "id": "router", "name": "経費のルーター", "kind": "worker", "tech": "src/server/routers/expense.ts", "zone": "next" },
+    { "id": "approve", "name": "承認の処理", "kind": "worker", "tech": "src/server/services/approval-workflow.ts", "zone": "next" },
+    { "id": "auth", "name": "認証", "kind": "worker", "tech": "NextAuth.js / Google OAuth", "zone": "next" },
+    { "id": "db", "name": "経費のデータベース", "kind": "postgres", "tech": "PostgreSQL 16 / Prisma", "zone": "gcp" },
+    { "id": "files", "name": "領収書の画像", "kind": "r2", "tech": "Cloud Storage / 署名付きURL", "zone": "gcp" }
+  ],
+  "connections": [
+    { "from": "web", "to": "router", "label": "経費を送る" },
+    { "from": "web", "to": "auth", "label": "ログイン" },
+    { "from": "router", "to": "approve", "label": "承認を依頼" },
+    { "from": "router", "to": "db", "label": "読み書き" },
+    { "from": "approve", "to": "db", "label": "状態を更新" },
+    { "from": "web", "to": "files", "label": "領収書を上げる" },
+    { "from": "router", "to": "files", "label": "署名付きURLを発行" }
+  ],
+  "impacts": [
+    { "id": "I-1", "when": "経費の状態に「差し戻し」を足したとき", "then": "承認待ちの一覧に差し戻した経費も出る", "why": "差し戻しを申請者に見せるため", "targets": ["router", "db"] },
+    { "id": "I-2", "when": "承認者を部署ごとに分けたとき", "then": "部署のない利用者の経費は承認されない", "why": "承認の権限を部署に揃えるため", "targets": ["approve", "db"] }
+  ]
+}
