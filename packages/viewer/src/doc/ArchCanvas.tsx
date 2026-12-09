@@ -175,8 +175,8 @@ type CompData = { w: number; h: number; id: string; name: string; tech: string; 
  */
 type Loop = { n: number; label: string }
 type Loops = Map<string, Loop[]>
-/** titleX: 見出し(名前とクラウドの札)の左端のゾーンの中での位置。線の通らない所に置く(placeTitle) */
-type ZoneData = { name: string; provider?: Provider; icon?: string; titleX: number }
+/** titleX: 見出し(名前とクラウドの札)の左端のゾーンの中での位置。線の通らない所に置く(placeTitle)。titleLines: 2行に折った見出しの名前(wrapTitle) */
+type ZoneData = { name: string; provider?: Provider; icon?: string; titleX: number; titleLines?: string[] }
 /**
  * 吹き出しが避けるもの。部品の位置(図全体の座標)・図の外枠・いま光っている線とその両端の部品・光っている線のラベル。
  * 部品と線は React Flow の別々の部品なので、図を組み立てたときにまとめて渡す
@@ -490,7 +490,7 @@ const BOUNDS: Partial<Record<Key, Bound>> = { NARROW: { outer: 2, leaf: 2 }, STA
 /** clash: 線のラベルが部品に重なってしまった配置(段の数を絞った候補で起きる。選ばない)。tags: 部品の札を置く角(tagCorners) */
 /** ext: 中身(ゾーン・部品・線・ラベル)の範囲に余白を足した矩形。最初の見え方と枠の高さはこれで決める */
 /** crossed: 線がゾーンの見出しの上を通ってしまった配置(ゾーンの上の辺から入る線が多く、見出しを置く隙間がない。ほかに列に入る配置があれば選ばない) */
-type Laid = { out: ElkNode; paths: Pt[][]; labelBoxes: (Rect | undefined)[]; titles: Map<string, number>; tags: Map<string, Tags>; ext: Rect; clash?: boolean; crossed?: boolean }
+type Laid = { out: ElkNode; paths: Pt[][]; labelBoxes: (Rect | undefined)[]; titles: Map<string, { x: number; lines?: string[] }>; tags: Map<string, Tags>; ext: Rect; clash?: boolean; crossed?: boolean }
 
 /* ---------- 部品の札の角 ---------- */
 
@@ -557,8 +557,8 @@ const titleWidth = (z: Spec["zones"][number]) => textWidth(z.name, FONT.sm, 600)
  * 帯のどこにも入らない(狭いゾーンの真ん中を線が縦に抜ける)ときは、見出しを左端に置き、横切る縦の区間を見出しの脇へずらす(nudge)。
  * ずらせない線が残るときだけ、重なるものがいちばん少ない位置にする
  */
-function placeTitle(zone: Rect, w: number, paths: Pt[][], ctx: { labels: Rect[]; fixed: Set<number>; ends: [Rect?, Rect?][]; boxes: Rect[]; titles: Rect[] }): number {
-  const band = { x: zone.x, y: zone.y + TITLE_Y - 3, w: zone.w, h: TITLE_H + 6 }
+function placeTitle(zone: Rect, w: number, paths: Pt[][], ctx: { labels: Rect[]; fixed: Set<number>; ends: [Rect?, Rect?][]; boxes: Rect[]; titles: Rect[] }, h = TITLE_H): number {
+  const band = { x: zone.x, y: zone.y + TITLE_Y - 3, w: zone.w, h: h + 6 }
   const blocked = [...paths.flatMap((p) => segs(p, 0).map(segBox)), ...ctx.labels].filter((b) => overlap(b, band)).map((b) => [b.x - 6, b.x + b.w + 6] as const)
   const left = zone.x + TITLE_X
   const right = zone.x + zone.w - TITLE_X - w
@@ -602,6 +602,36 @@ function nudge(title: Rect, paths: Pt[][], ctx: { fixed: Set<number>; ends: [Rec
   }
   next.forEach((p, i) => (paths[i] = p))
   return true
+}
+
+/**
+ * 見出しの名前を2行に折る。上の辺から入る線の間の狭い隙間に見出しを置くため(1行の見出しが線の上に乗ると、文字が読めない)。
+ * 2行にしても細くならない(1語の名前)なら折らない。w は折った見出しの幅(公式アイコンとクラウドの札を含む)
+ */
+function wrapTitle(z: Spec["zones"][number]): { lines: string[]; w: number } | undefined {
+  const full = textWidth(z.name, FONT.sm, 600)
+  for (let avail = Math.ceil(full / 2); avail < full; avail += 8) {
+    const lines = wrapLines(z.name, FONT.sm, 600, avail)
+    if (lines.length > 2) continue
+    if (lines.length < 2) return undefined
+    const name = Math.max(...lines.map((l) => textWidth(l.trimEnd(), FONT.sm, 600)))
+    return { lines, w: titleWidth(z) - full + name }
+  }
+  return undefined
+}
+
+/** ゾーンの上の辺を dy だけ上げる(中の部品・ゾーンの図の上の位置は変えない) */
+function raiseZone(n: ElkNode, id: string, dy: number): boolean {
+  for (const c of n.children ?? []) {
+    if (c.id === `zone:${id}`) {
+      c.y = (c.y ?? 0) - dy
+      c.height = (c.height ?? 0) + dy
+      for (const k of c.children ?? []) k.y = (k.y ?? 0) + dy
+      return true
+    }
+    if (c.id.startsWith("zone:") && raiseZone(c, id, dy)) return true
+  }
+  return false
 }
 
 /** ゾーンの内側の余白。上は見出し(TITLE_Y + TITLE_H)と通常の余白の分 */
@@ -772,21 +802,47 @@ async function layoutDir(spec: Spec, sizes: Sizes, dir: Dir, bound: Bound | unde
       return l ? { x: l.x!, y: l.y!, w: l.width!, h: l.height! } : undefined
     })
     // 見出し(題とクラウドの札)は線を避けて置き、残りのラベルの障害物にする
-    const titles = new Map<string, number>()
+    const titles = new Map<string, { x: number; lines?: string[] }>()
     const zoneTitles: Rect[] = []
+    const crosses = (t: Rect) => paths.some((p, i) => segs(p, i).some((g) => overlap(segBox(g), { x: t.x + 1, y: t.y + 1, w: t.w - 2, h: t.h - 2 })))
     for (const z of spec.zones) {
-      const zb = zoneBoxes.get(z.id)
+      let zb = zoneBoxes.get(z.id)
       if (!zb) continue
+      const ctx = { labels: elkBoxes.filter((b) => !!b), fixed: reserved, ends: spec.connections.map((k) => [boxById.get(k.from), boxById.get(k.to)] as [Rect?, Rect?]), boxes, titles: zoneTitles }
       const w = titleWidth(z)
-      const x = placeTitle(zb, w, paths, { labels: elkBoxes.filter((b) => !!b), fixed: reserved, ends: spec.connections.map((k) => [boxById.get(k.from), boxById.get(k.to)]), boxes, titles: zoneTitles })
-      titles.set(z.id, x)
-      zoneTitles.push({ x: zb.x + x, y: zb.y + TITLE_Y, w, h: TITLE_H })
+      let x = placeTitle(zb, w, paths, ctx)
+      let title: Rect = { x: zb.x + x, y: zb.y + TITLE_Y, w, h: TITLE_H }
+      let lines: string[] | undefined
+      // 上の辺から入る線が多く、1行の見出しを置く隙間がない: 名前を2行に折って細くし、ゾーンの上の辺を1行分上げて置けるか試す
+      // (線は動かさない。上げた所に部品やほかのゾーンがあれば上げない)
+      const wrapped = crosses(title) ? wrapTitle(z) : undefined
+      if (wrapped) {
+        const up = { ...zb, y: zb.y - TITLE_H, h: zb.h + TITLE_H }
+        const strip = { x: zb.x, y: up.y, w: zb.w, h: TITLE_H }
+        const outer = zonesOf(spec, z.id)[1]
+        const ob = outer ? zoneBoxes.get(outer) : undefined
+        const others = [...boxes, ...zoneTitles, ...[...zoneBoxes].filter(([id]) => id !== z.id && !zonesOf(spec, z.id).includes(id) && !zonesOf(spec, id).includes(z.id)).map(([, r]) => r)]
+        if (!others.some((r) => overlap(r, strip, 2)) && (!ob || up.y >= ob.y + ZONE_TOP)) {
+          const wx = placeTitle(up, wrapped.w, paths, ctx, 2 * TITLE_H)
+          const t2 = { x: up.x + wx, y: up.y + TITLE_Y, w: wrapped.w, h: 2 * TITLE_H }
+          if (!crosses(t2)) {
+            raiseZone(out, z.id, TITLE_H)
+            zoneBoxes.set(z.id, up)
+            zb = up
+            x = wx
+            title = t2
+            lines = wrapped.lines
+          }
+        }
+      }
+      titles.set(z.id, { x, lines })
+      zoneTitles.push(title)
     }
     const rest = labels.map((l, i) => (reserved.has(i) ? undefined : l))
     const placed = placeLabels(paths, rest, [...boxes, ...zoneTitles, ...zoneEdges([...zoneBoxes.values()]), ...elkBoxes.filter((b) => !!b)], { x: 0, y: 0, w: out.width ?? 0, h: out.height ?? 0 })
     const labelBoxes = elkBoxes.map((b, i) => b ?? placed.boxes[i])
     // 少しの余白を見て判定する(ぎりぎりで接するラベルは、拡大したときに部品と重なって見える)
-    result = { out, paths, labelBoxes, titles, tags: tagCorners(spec, boxById, paths), ext: extent([...boxes, ...zoneBoxes.values(), ...labelBoxes.filter((b) => !!b), ...paths.flat().map((p) => ({ ...p, w: 0, h: 0 }))]), clash: labelBoxes.some((l) => l && boxes.some((b) => overlap(l, b, 4))), crossed: zoneTitles.some((t) => paths.some((p, i) => segs(p, i).some((g) => overlap(segBox(g), { x: t.x + 1, y: t.y + 1, w: t.w - 2, h: t.h - 2 })))) }
+    result = { out, paths, labelBoxes, titles, tags: tagCorners(spec, boxById, paths), ext: extent([...boxes, ...zoneBoxes.values(), ...labelBoxes.filter((b) => !!b), ...paths.flat().map((p) => ({ ...p, w: 0, h: 0 }))]), clash: labelBoxes.some((l) => l && boxes.some((b) => overlap(l, b, 4))), crossed: zoneTitles.some(crosses) }
     if (!placed.failed.length) break
     placed.failed.forEach((i) => reserved.add(i))
   }
@@ -987,7 +1043,16 @@ const ZoneNode = memo(function ZoneNode({ data }: NodeProps<Node<ZoneData>>) {
     <div className="size-full rounded-xl border border-dashed border-line-2 bg-soft/60">
       <span data-zone-title className="absolute top-2.5 flex items-center gap-2 text-xs font-semibold whitespace-nowrap text-muted-foreground" style={{ left: data.titleX }}>
         {data.icon && <img data-zone-icon src={data.icon} alt="" className="size-4 object-contain" />}
-        {data.name}
+        {/* 線の間の狭い隙間に置くときは、配置で折った2行で描く(wrapTitle) */}
+        {data.titleLines ? (
+          <span className="flex flex-col">
+            {data.titleLines.map((l, i) => (
+              <span key={i}>{l}</span>
+            ))}
+          </span>
+        ) : (
+          data.name
+        )}
         {data.provider && <ProviderTag provider={data.provider} />}
       </span>
     </div>
@@ -1364,7 +1429,7 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
       for (const n of ns) {
         if (n.id.startsWith("zone:")) {
           const z = zones.get(n.id.slice(5))!
-          nodes.push({ id: n.id, type: "zone", parentId, position: { x: n.x!, y: n.y! }, data: { name: z.name, provider: z.provider, icon: zoneIcon(z), titleX: laid.titles.get(z.id) ?? TITLE_X }, style: { width: n.width, height: n.height }, className: "transition-[transform,width,height] duration-300 motion-reduce:transition-none", selectable: false, draggable: false, focusable: false, zIndex: -1 })
+          nodes.push({ id: n.id, type: "zone", parentId, position: { x: n.x!, y: n.y! }, data: { name: z.name, provider: z.provider, icon: zoneIcon(z), titleX: laid.titles.get(z.id)?.x ?? TITLE_X, titleLines: laid.titles.get(z.id)?.lines }, style: { width: n.width, height: n.height }, className: "transition-[transform,width,height] duration-300 motion-reduce:transition-none", selectable: false, draggable: false, focusable: false, zIndex: -1 })
           add(n.children ?? [], n.id, ox + n.x!, oy + n.y!)
         } else {
           nodes.push(compNode(n, parentId))

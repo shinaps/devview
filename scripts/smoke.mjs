@@ -1438,11 +1438,12 @@ const checkArchFit = async ([file, width, height]) => {
       const M = 8
       for (const x of [...nodes, ...labels]) if (x.r.top < frame.top + M || x.r.bottom > frame.bottom - M) bad.push(`${x.name} が最初の表示の枠の外(上下)にある`)
       for (const x of [...nodes, ...labels]) if (x.r.left < frame.left + 2 || x.r.right > frame.right - 2) bad.push(`${x.name} が最初の表示の枠の外(左右)にある`)
-      // 線は、ゾーンと部品を囲む範囲から、ゾーンの外の余白ほどしか出ない(図の外を回る線は、どこへ行くのか追えない)
+      // 線は、ゾーンと部品を囲む範囲から、線の通り道1〜2本分(40px)ほどしか出ない(図の外を回る線は、どこへ行くのか追えない)。
+      // 一番外の部品の脇を回る線は、ELK が部品から線の間隔ぶん離した通り道に引くので、その分は外に出てよい
       const box = { l: Math.min(...nodes.map((x) => x.r.left)), r: Math.max(...nodes.map((x) => x.r.right)), t: Math.min(...nodes.map((x) => x.r.top)), b: Math.max(...nodes.map((x) => x.r.bottom)) }
       for (const e of a.querySelectorAll(".react-flow__edge")) {
         const q = rect(e.querySelector(".react-flow__edge-path"))
-        if (q.left < box.l - 24 || q.right > box.r + 24 || q.top < box.t - 24 || q.bottom > box.b + 24) bad.push(`線「${e.getAttribute("aria-label")}」が図の外を回る`)
+        if (q.left < box.l - 40 || q.right > box.r + 40 || q.top < box.t - 40 || q.bottom > box.b + 40) bad.push(`線「${e.getAttribute("aria-label")}」が図の外を回る`)
       }
       // 線のラベルは、ゾーンの枠線をまたがず、見出しに重ならない
       for (const z of a.querySelectorAll(".react-flow__node-zone")) {
