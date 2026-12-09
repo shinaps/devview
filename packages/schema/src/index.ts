@@ -669,7 +669,7 @@ export function specCodes(spec: Spec) {
   return [
     ...(review?.focus ?? []).flatMap((f, i) => f.code.map((code, j) => ({ code, path: `review.focus.${i}.code.${j}` }))),
     ...(review?.items ?? []).flatMap((r, i) => r.code.map((code, j) => ({ code, path: `review.items.${i}.code.${j}` }))),
-    ...parseDoc(spec.doc ?? "").flatMap((b) => (b.type === "diff" ? [{ code: b.code, path: `文書 ${b.line} 行目` }] : [])),
+    ...allBlocks(parseDoc(spec.doc ?? "")).flatMap((b) => (b.type === "diff" ? [{ code: b.code, path: `文書 ${b.line} 行目` }] : [])),
   ]
 }
 
@@ -688,7 +688,8 @@ export function specCodes(spec: Spec) {
  * - ```chart``` + 見出し「時刻 | 系列」と「時刻 | 値」の行(「= 値 | ラベル | 系列」でしきい値、「@ 時刻 | 出来事」で出来事、「@ 開始..終了 | 文」で時間の範囲の網、値を「9.0 [8.6..9.4]」で信頼区間の帯) : 時系列グラフ
  * - ```trace``` + 「区間 | 始まり | 長さ | slow」の行(字下げで入れ子。数は ms、s・min を付けてもよい) : トレースのウォーターフォール
  * - ```stats``` + 「値 | 説明 | 補足 | good/bad/warn」の行 : 数値の強調
- * - ```compare 変更前 | 変更後``` + 左右の中身を --- の行で区切る : 左右の比較
+ * - ```compare 変更前 | 変更後``` + 左右の中身を --- の行で区切る : 左右の比較。左右の中身は文書と同じ読み方で、trace・chart などの囲みも置ける
+ *   (囲みを入れるときは、外側を ```` のように長くする)
  * 囲みの中身は、devview のブロックでは使わない。ほかの言語の囲みは、ふつうのコードとして出す
  */
 export type DocBlock =
@@ -706,7 +707,7 @@ export type DocBlock =
   | { type: "stats"; items: StatItem[]; line: number }
   | { type: "chart"; chart: Chart; bad: number[]; line: number }
   | { type: "trace"; spans: Span[]; bad: number[]; line: number }
-  | { type: "compare"; heads: string[]; sides: string[]; line: number }
+  | { type: "compare"; heads: string[]; sides: string[]; parts: DocBlock[][]; closedBy?: string; line: number }
 export type StateEdge = { from: string; to: string; label: string }
 /** 時系列の行。phase は検知・判断・対処・復旧のような段階の札(書き手が段階の始まりの行にだけ書く) */
 export type TimelineItem = { at: string; phase?: string; text: string }
@@ -883,19 +884,38 @@ function parseTrace(body: string[]): { spans: Span[]; bad: number[] } {
 /** 文書のふつうのコードの囲みを色付けするときの、言語を表す仮のパス(CLI が文法を入れ、ビューアが同じパスで引く) */
 export const fencePath = (lang: string) => `code.${lang.toLowerCase()}`
 
-export function parseDoc(md: string): DocBlock[] {
+/** 囲みの開き・閉じの行。閉じの行は、開きと同じかより長い ` の並びだけ(後ろに言語を書いた行は、中の囲みの開き) */
+const FENCE = /^(`{3,})\s*(\S*)\s*(.*)$/
+
+/**
+ * ```compare の中身を左右に分ける行(---)の位置。中に置いた囲みの中の --- は区切りにしない(YAML の区切りなどがある)
+ */
+function compareSplit(body: string[]): number {
+  let inner = ""
+  for (let k = 0; k < body.length; k++) {
+    const f = FENCE.exec(body[k])
+    if (inner) {
+      if (f && f[1].length >= inner.length && !f[2]) inner = ""
+    } else if (f) inner = f[1]
+    else if (/^-{3,}\s*$/.test(body[k])) return k
+  }
+  return -1
+}
+
+/** base は、md が文書の何行目の後ろから始まるか(比較の左右のように、文書の一部を読むときの行の番号のずれ) */
+export function parseDoc(md: string, base = 0): DocBlock[] {
   const out: DocBlock[] = []
   const lines = md.split("\n")
   let text: string[] = []
-  let start = 1
+  let start = base + 1
   const flush = () => {
     if (text.join("").trim()) out.push({ type: "md", text: text.join("\n"), line: start })
     text = []
   }
   for (let i = 0; i < lines.length; i++) {
-    const open = /^(`{3,})\s*(\S*)\s*(.*)$/.exec(lines[i])
+    const open = FENCE.exec(lines[i])
     if (!open) {
-      if (!text.length) start = i + 1
+      if (!text.length) start = base + i + 1
       text.push(lines[i])
       continue
     }
@@ -904,7 +924,7 @@ export function parseDoc(md: string): DocBlock[] {
     const body: string[] = []
     let j = i + 1
     for (; j < lines.length && !lines[j].startsWith(fence); j++) body.push(lines[j])
-    const line = i + 1
+    const line = base + i + 1
     const words = rest.split(/[\s,]+/).filter(Boolean)
     // 書き手は ID か種類の名前を書くだけ。どの部品で見せるかは、ID の種類から devview が決める(embedGroups)
     if (lang === "devview")
@@ -941,18 +961,24 @@ export function parseDoc(md: string): DocBlock[] {
     else if (lang === "trace") out.push({ type: "trace", line, ...parseTrace(body) })
     else if (lang === "compare") {
       const heads = rest.split("|").map((x) => x.trim())
-      const at = body.findIndex((l) => /^-{3,}\s*$/.test(l))
-      out.push({ type: "compare", line, heads: [heads[0] || "", heads[1] || ""], sides: at < 0 ? [body.join("\n"), ""] : [body.slice(0, at).join("\n"), body.slice(at + 1).join("\n")] })
+      const at = compareSplit(body)
+      const sides = at < 0 ? [body.join("\n"), ""] : [body.slice(0, at).join("\n"), body.slice(at + 1).join("\n")]
+      // 閉じた行の後ろに言語が書いてあれば、中に置くつもりの囲みの開きで比較が閉じてしまっている(外側の ` が中と同じ数)
+      const closedBy = FENCE.exec(lines[j] ?? "")?.[2] || undefined
+      out.push({ type: "compare", line, heads: [heads[0] || "", heads[1] || ""], sides, parts: [parseDoc(sides[0], line), parseDoc(sides[1], line + at + 1)], ...(closedBy ? { closedBy } : {}) })
     } else if (lang === "diff" && words[0]) {
       const m = /^(.+?)(?::(\d+))?$/.exec(words[0])!
       out.push({ type: "diff", code: { path: m[1], line: m[2] ? Number(m[2]) : undefined, diff: body.join("\n") }, line })
     } else out.push({ type: "code", lang, text: body.join("\n"), line })
     i = j
-    start = j + 2
+    start = base + j + 2
   }
   flush()
   return out
 }
+
+/** 文書のブロックと、比較の左右に置いたブロック(左右の中の囲みも、文書に直接置いたものと同じに確かめ、同じに数える) */
+export const allBlocks = (blocks: DocBlock[]): DocBlock[] => blocks.flatMap((b) => (b.type === "compare" ? [b, ...allBlocks(b.parts.flat())] : [b]))
 
 /*
  * 文書の見出しと、その送り先の名前(id)。ビューア(本文の見出し・目次・# のリンク)と check(リンクの行き先の確かめ)が同じ規則で決める
@@ -1082,7 +1108,8 @@ export function embedGroups(spec: Spec, ids: string[]): EmbedGroup[] {
  * 文の中の [[ID]](チップ)。`コード` の中の [[ ]] は書き方の例などでチップにならない(ビューアもコードとして出す)ので数えない
  */
 function chipIds(b: DocBlock): string[] {
-  if (!(b.type === "md" || b.type === "timeline" || b.type === "compare" || b.type === "tree" || b.type === "stats" || b.type === "states" || b.type === "chart" || b.type === "trace")) return []
+  // 比較の中のチップは、左右のブロック(allBlocks)で数える
+  if (!(b.type === "md" || b.type === "timeline" || b.type === "tree" || b.type === "stats" || b.type === "states" || b.type === "chart" || b.type === "trace")) return []
   const text = JSON.stringify(b).replace(/(`+)(.+?)(?<!`)\1(?!`)/g, "")
   return [...text.matchAll(/\[\[([^\]]+)\]\]/g)].map((m) => m[1].trim())
 }
@@ -1093,7 +1120,7 @@ function chipIds(b: DocBlock): string[] {
  */
 function docMentions(spec: Spec, blocks = parseDoc(spec.doc ?? ""), chips = true): Set<string> {
   const out = new Set<string>()
-  for (const b of blocks) {
+  for (const b of allBlocks(blocks)) {
     if (b.type === "embed") b.ids.forEach((id) => out.add(id))
     // 何も書かない構成図は全体を出す
     // その場で書いた構成図(inline)の部品は、データの部品ではない
@@ -1385,8 +1412,18 @@ export function validate(raw: unknown): Validation {
     const focusIds = new Set(spec.review?.focus.map((f) => f.id))
     const blocks = parseDoc(spec.doc)
     const columnIds = new Set(spec.data.tables.flatMap((t) => t.columns.map((c) => `${t.name}.${c.name}`)))
-    for (const b of blocks) {
+    // 比較の左右に置いたブロックの番号。左右の幅は半分なので、幅の要る部品は外に出させる
+    const inCompare = new Set(blocks.flatMap((b) => (b.type === "compare" ? allBlocks(b.parts.flat()) : [])))
+    for (const b of allBlocks(blocks)) {
       const at = `文書 ${b.line} 行目`
+      if (inCompare.has(b) && (b.type === "embed" || b.type === "arch" || b.type === "er" || b.type === "list" || b.type === "assumptions" || b.type === "diff" || b.type === "compare"))
+        warnings.push({
+          path: at,
+          message:
+            b.type === "diff"
+              ? "差分はそれだけで左右に並ぶので、```compare の中ではなく外に置いてください"
+              : "```compare の左右は幅が半分なので、構成図・ER図・要素のカード・一覧・比較は読める大きさになりません。比較の外の、前か後ろに置いてください(比較の中に置けるのは文と、trace・chart・stats・states・tree・timeline・コードの囲みです)",
+        })
       // 引けない [[ ]] は、ビューアで名前もアイコンもない警告色のチップになり、何を指したかったのか読めない
       for (const id of new Set(chipIds(b)))
         need(all.has(id) || focusIds.has(id) || columnIds.has(id), at, `[[${id}]] の参照先がありません。部品・テーブル・判断などの ID か、「テーブル名.列名」を書いてください`)
@@ -1442,7 +1479,11 @@ export function validate(raw: unknown): Validation {
         need(b.spans.length > 0, at, "```trace の中に「区間 | 始まり | 長さ」の行を書いてください(数は ms。s・min を付けてもよい)")
         b.bad.forEach((k) => warnings.push({ path: `文書 ${b.line + k + 1} 行目`, message: "トレースの行は「区間 | 始まり | 長さ | slow」の形で、数(ms。120s・7min のように単位を付けてもよい)で書いてください" }))
       }
-      if (b.type === "compare") need(b.sides[1].trim() !== "", at, "```compare の中を --- の行で左右に分けてください")
+      if (b.type === "compare") {
+        if (b.closedBy)
+          need(false, at, `\`\`\`compare の中の \`\`\`${b.closedBy} の行で、比較が閉じています。中に囲みを置くときは、比較の外側を \`\`\`\`compare のように4つ以上の \` で囲み、閉じも同じ数にしてください`)
+        else need(b.sides[1].trim() !== "", at, "```compare の中を --- の行で左右に分けてください")
+      }
       if (b.type === "stats") b.items.forEach((x, k) => x.label || warnings.push({ path: `文書 ${b.line + k + 1} 行目`, message: "数値の行は「値 | 説明 | 補足 | good/bad/warn」の形で、説明まで書いてください" }))
     }
     // 前提は1か所にまとめて出す。2つ目からは同じ前提が重ねて出るだけなので、ビューアは最初の所にだけ出す

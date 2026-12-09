@@ -131,6 +131,10 @@ await Promise.all([
     if (n !== 1) failures.push(`[icon] 使ったアイコンの画像が1つだけ入っていない(${n} 個)`)
     // 公式アイコン: キャッシュにあり、文書で使った service(部品とゾーン)のものだけが入る。使っていないもの(aws/lambda)は入らない
     await cliIcons("publish", join(repo, "infra.json"), "-o", join(dir, "cloudicon.html"))
+    // 文の中のチップも、図の箱と同じ公式アイコンで出るかを見るための文書(図と、db・api のチップ)
+    writeFileSync(join(repo, "chipicon.json"), JSON.stringify(spec))
+    writeFileSync(join(repo, "chipicon.md"), "## 構成\n\n```devview components\n```\n\n[[db]] に書き、[[api]] から読む。\n")
+    await cliIcons("publish", join(repo, "chipicon.json"), "-o", join(dir, "chipicon.html"))
     const text = readFileSync(join(dir, "cloudicon.html"), "utf8")
     const icons = JSON.parse(text.match(/<script type="application\/json" id="spec">([\s\S]*?)<\/script>/)[1]).icons
     const keys = Object.keys(icons).sort().join(" ")
@@ -1260,6 +1264,14 @@ const checkInfra = async () => {
   if (await src("lb")) failures.push("[cloud icon] キャッシュにない公式アイコンの部品に画像が出ている(lb)")
   const zoneIcon = await arch.evaluate((a) => a.querySelector('.react-flow__node-zone[data-id="zone:vpc"] [data-zone-icon]')?.getAttribute("src") ?? "")
   if (!zoneIcon.includes(b64(join(iconFixtures, "gcp/vpc.svg")))) failures.push("[cloud icon] ゾーンの見出しに公式アイコンが出ていない(vpc)")
+  // 文の中のチップのアイコンは、図の箱と同じ(公式アイコンか部品に書いた icon)。種類のアイコンにしない
+  await page.goto(base + "chipicon.html")
+  await arch.locator(".react-flow__node-comp").first().waitFor({ timeout: 10000 }).catch(() => {})
+  for (const id of ["db", "api"]) {
+    const node = await src(id)
+    const chip = await page.evaluate((id) => document.querySelector(`main article p [data-inline-ref] [data-copy="${id}"] [data-icon] image`)?.getAttribute("href") ?? "", id)
+    if (!node || chip !== node) failures.push(`[cloud icon] 文の中のチップ [[${id}]] のアイコンが、図の箱のアイコンと違う`)
+  }
   await ctx.close()
 }
 
@@ -2581,7 +2593,7 @@ const checkText = async (file, [width, zoom]) => {
     const bad = []
     const box = (e) => e.getBoundingClientRect()
     const hit = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5
-    const counts = { chart: 0, trace: 0, table: 0, stat: 0, chip: 0, h2: 0, inlineChip: 0, statRow: 0, toc: 0, tableFit: 0, stateLabel: 0, tocPhrase: 0 }
+    const counts = { chart: 0, trace: 0, table: 0, stat: 0, chip: 0, h2: 0, inlineChip: 0, statRow: 0, toc: 0, tableFit: 0, stateLabel: 0, tocPhrase: 0, compareTrace: 0, sentence: 0, sentPhrase: 0 }
     // 文字ごとの行に分ける(行の高さの半分より縦に離れていれば別の行)
     const lines = (root) => {
       const out = []
@@ -2801,6 +2813,52 @@ const checkText = async (file, [width, zoom]) => {
       }
       toc.style.width = ""
     }
+    // 比較の左右に置いたトレースは、生の文字ではなくトレースの部品で描かれ、片側の幅に収まる(横にスクロールしない)。目盛りの数字は重ならない
+    for (const c of document.querySelectorAll('main article [data-block="compare"]')) {
+      if (c.textContent.includes("```")) bad.push(`比較の中の囲みが、部品ではなく文字のまま出る(${c.textContent.slice(0, 30)})`)
+      for (const fig of c.querySelectorAll('[data-side] [data-block="trace"] figure')) {
+        if (!fig.querySelector("[data-span]")) continue
+        counts.compareTrace++
+        if (fig.scrollWidth > fig.clientWidth + 0.5) bad.push(`比較の中のトレースが片側の幅に収まらず、横にスクロールする(${fig.scrollWidth - fig.clientWidth}px)`)
+        const ticks = [...fig.firstElementChild.children[1].children].map(box)
+        for (let i = 1; i < ticks.length; i++) if (ticks[i].left < ticks[i - 1].right) bad.push("比較の中のトレースの目盛りの数字が重なる")
+      }
+    }
+    // 文の最後の行が1文字だけ(句読点・括弧は数えない)にならない。日本語の文節で折れる環境では、文や表の見出しが語の途中で折れない
+    // (文節で折れる所はどれも語の区切りなので、語の区切りでない所で折れていれば文節の途中)
+    const sentences = [...document.querySelectorAll("main article :is(p, li, th, [data-stat-label], [data-stat-note])")].filter((e) => !e.closest("td, [data-block=arch], [data-block=er], [data-block=states], pre") && e.textContent.trim().length > 6)
+    const seg = new Intl.Segmenter("ja", { granularity: "word" })
+    const canPhrase = CSS.supports("word-break", "auto-phrase")
+    for (const e of sentences) {
+      counts.sentence++
+      const ls = []
+      const walk = document.createTreeWalker(e, NodeFilter.SHOW_TEXT)
+      const range = document.createRange()
+      for (let t; (t = walk.nextNode()); ) {
+        const edges = canPhrase ? new Set([...seg.segment(t.data)].map((s) => s.index)) : null
+        let prev = null
+        for (let i = 0; i < t.length; i++) {
+          if (/\s/.test(t.data[i])) continue
+          range.setStart(t, i)
+          range.setEnd(t, i + 1)
+          const r = range.getBoundingClientRect()
+          if (!r.height) continue
+          const cy = (r.top + r.bottom) / 2
+          const line = ls.find((l) => Math.abs(l.cy - cy) < r.height / 2)
+          if (line) line.s += t.data[i]
+          else ls.push({ cy, s: t.data[i] })
+          // 同じ文字の並びの中で行が変わった所が、語の区切りか(表の見出しは列が狭いと文節より狭くなることがあるので、文だけで見る)
+          if (edges && prev && r.top > prev.top + r.height / 2 && e.tagName !== "TH") {
+            counts.sentPhrase++
+            if (!edges.has(i)) bad.push(`文「${t.data.slice(Math.max(0, i - 8), i)}/${t.data.slice(i, i + 8)}」が語の途中で折れる`)
+          }
+          prev = r
+        }
+      }
+      ls.sort((a, b) => a.cy - b.cy)
+      const last = ls.at(-1)?.s.replace(/[、。,.，．)）」』】\]:：!！?？]/g, "") ?? ""
+      if (ls.length > 1 && [...last].length < 2) bad.push(`文「${e.textContent.trim().slice(0, 24)}」の最後の行が「${ls.at(-1).s}」だけ`)
+    }
     // 文の中の部品のチップは、部品の ID ではなく、種類のアイコンと名前で出る
     const comp = document.querySelector('main article p [data-inline-ref] [data-copy="search"]')
     const compChip = comp && { text: comp.textContent, icon: !!comp.querySelector("svg") }
@@ -2817,7 +2875,7 @@ const checkText = async (file, [width, zoom]) => {
   })
   for (const b of bad.bad) failures.push(`${tag} ${b}`)
   if (file === "text.html") {
-    for (const [k, n] of Object.entries(bad.counts)) if (!n && !(k === "toc" && !bad.tocShown) && !(k === "tocPhrase" && !bad.phrase)) failures.push(`${tag} 確かめる ${k} が見つからない`)
+    for (const [k, n] of Object.entries(bad.counts)) if (!n && !(k === "toc" && !bad.tocShown) && !((k === "tocPhrase" || k === "sentPhrase") && !bad.phrase)) failures.push(`${tag} 確かめる ${k} が見つからない`)
     if (bad.compChip?.text !== "全文検索" || !bad.compChip.icon) failures.push(`${tag} 文の中の [[search]] が部品の名前とアイコンのチップにならない(${JSON.stringify(bad.compChip)})`)
     if (!bad.stepCols || !(bad.stepCols[0] * 3 < bad.stepCols[1])) failures.push(`${tag} 「段階 | すること」の表で、短い「段階」の列が狭く、「すること」の列が広くならない(${bad.stepCols?.join(" / ")}px)`)
     const d = bad.data
@@ -2826,6 +2884,32 @@ const checkText = async (file, [width, zoom]) => {
       if (!d.chips.includes("D-1")) failures.push(`${tag} データの文の中の D-1 がチップにならない(${d.text})`)
       if (d.chips.some((c) => c !== "D-1")) failures.push(`${tag} 文書にない ID か語の一部がチップになる(${d.chips.join(", ")})`)
       if (!d.text.includes("D-9") || !d.text.includes("COVID-19")) failures.push(`${tag} 文書にない ID か語の一部が文から消える(${d.text})`)
+    }
+    // チップのホバーで出る概要は、本文の列の中に収まり、右に留めた目次に重ならない。列の右端にいちばん近いチップで確かめる
+    if (bad.tocShown) {
+      const hovered = await page.evaluate(() => {
+        const chips = [...document.querySelectorAll("main article p [data-inline-ref] button")]
+        const c = chips.sort((a, b) => b.getBoundingClientRect().right - a.getBoundingClientRect().right)[0]
+        c?.setAttribute("data-smoke-hover", "")
+        return !!c
+      })
+      if (!hovered) failures.push(`${tag} ホバーを確かめる文の中のチップがない`)
+      else {
+        await page.locator("[data-smoke-hover]").scrollIntoViewIfNeeded()
+        await page.locator("[data-smoke-hover]").hover()
+        const pop = page.locator('[data-slot="hover-card-content"]')
+        await pop.waitFor({ timeout: 3000 }).catch(() => {})
+        await still(() => pop.boundingBox().catch(() => null))
+        const r = await page.evaluate(() => {
+          const pop = document.querySelector('[data-slot="hover-card-content"]')?.getBoundingClientRect()
+          const toc = document.querySelector('nav[aria-label="目次"]').getBoundingClientRect()
+          const col = document.querySelector("main [data-column]").getBoundingClientRect()
+          return pop && { pop: [pop.left, pop.right], toc: toc.left, col: [col.left, col.right] }
+        })
+        if (!r) failures.push(`${tag} 文の中のチップにホバーしても概要が出ない`)
+        else if (r.pop[1] > r.toc || r.pop[1] > r.col[1] + 1 || r.pop[0] < r.col[0] - 1)
+          failures.push(`${tag} チップの概要(x ${Math.round(r.pop[0])}〜${Math.round(r.pop[1])})が本文の列(〜${Math.round(r.col[1])})からはみ出し、目次(${Math.round(r.toc)}〜)に重なる`)
+      }
     }
   }
   await ctx.close()

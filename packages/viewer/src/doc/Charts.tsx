@@ -483,28 +483,44 @@ export function Trace({ spans }: { spans: Span[] }) {
   const axis = durUnit(end)
   const ts = ticks(0, end / axis.ms).map((t) => t * axis.ms).filter((t) => t <= end * 1.0001)
   // 時間の軸の右に、いちばん長い長さの数字の幅だけ余白を取る(割合で余白を取ると、狭い枠では右端の棒の数字が枠の外で切れる)。
-  // 数字は棒の右に ml-2 で離して置くので、その分も足す
-  const room = Math.max(...spans.map((s) => textWidth(fmtDur(s.ms), FONT.sm, 500))) + rem(0.5) + 2
+  // 数字は棒の右に ml-2 で離して置くので、その分も足す。数字は桁をそろえる字形(tabular-nums)で描くので、測った幅より少し広がる分(rem(0.25))も足す
+  const room = Math.max(...spans.map((s) => textWidth(fmtDur(s.ms), FONT.sm, 500))) + rem(0.75) + 2
   const pct = (v: number) => `calc((100% - ${room}px) * ${v / end})`
+  // 目盛りの数字は、隣どうしが重ならない間隔のものだけ出す(比較の左右のような狭い枠では、全部出すと数字が重なって読めない)。線は全部引く
+  const axisBox = useRef<HTMLDivElement>(null)
+  const [axisW, setAxisW] = useState(0)
+  useLayoutEffect(() => {
+    const el = axisBox.current
+    if (!el) return
+    const ro = new ResizeObserver(([e]) => setAxisW(e.contentRect.width))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+  const label = (t: number) => `${fmt(+(t / axis.ms).toFixed(3))}${axis.unit}`
+  const stepPx = ts.length > 1 ? ((axisW - room) * (ts[1] - ts[0])) / end : Infinity
+  const every = axisW ? Math.max(1, Math.ceil((Math.max(...ts.map((t) => textWidth(label(t), FONT.fine, 400))) + rem(0.5)) / stepPx)) : 1
+  // 枠が狭いとき(比較の左右・狭い画面)は、区間の名前を棒の上の行に置き、棒に枠の幅を全部使う
+  // (名前と棒を横に並べたままだと、横にスクロールしないと棒が見えない)
   return (
-    <figure className="overflow-x-auto rounded-xl border border-line bg-panel px-4 py-3">
-      <div className="grid min-w-[560px] grid-cols-[minmax(10rem,max-content)_minmax(0,1fr)] gap-x-4 text-sm">
-        <div />
-        <div className="relative mb-1 h-5 text-fine text-faint tabular-nums">
-          {ts.map((t) => (
-            <span key={t} className="absolute -translate-x-1/2 whitespace-nowrap" style={{ left: pct(t) }}>
-              {fmt(+(t / axis.ms).toFixed(3))}
-              {axis.unit}
-            </span>
-          ))}
+    <figure className="@container/trace overflow-x-auto rounded-xl border border-line bg-panel px-4 py-3">
+      <div className="grid min-w-[560px] grid-cols-[minmax(10rem,max-content)_minmax(0,1fr)] gap-x-4 text-sm @max-[35rem]/trace:min-w-0 @max-[35rem]/trace:grid-cols-[minmax(0,1fr)]">
+        <div className="@max-[35rem]/trace:hidden" />
+        <div ref={axisBox} className="relative mb-1 h-5 text-fine text-faint tabular-nums">
+          {ts.map((t, k) =>
+            k % every ? null : (
+              <span key={t} className="absolute -translate-x-1/2 whitespace-nowrap" style={{ left: pct(t) }}>
+                {label(t)}
+              </span>
+            ),
+          )}
         </div>
         {spans.map((s, i) => (
           <div key={i} data-span className="contents">
-            <div className={cn("flex h-8 items-center whitespace-nowrap", s.slow ? "font-medium text-err" : "text-ink")} style={{ paddingLeft: `${s.depth * 1.25}rem` }}>
+            <div className={cn("flex h-8 items-center whitespace-nowrap @max-[35rem]/trace:h-auto @max-[35rem]/trace:pt-1.5 @max-[35rem]/trace:whitespace-normal", s.slow ? "font-medium text-err" : "text-ink")} style={{ paddingLeft: `${s.depth * 1.25}rem` }}>
               {s.depth > 0 && <span aria-hidden="true" className="mr-1.5 text-faint">└</span>}
               {s.name}
             </div>
-            <div className="relative h-8">
+            <div className="relative h-8 @max-[35rem]/trace:h-5">
               {ts.map((t) => (
                 <span key={t} aria-hidden="true" className="absolute inset-y-0 w-px bg-grid" style={{ left: pct(t) }} />
               ))}

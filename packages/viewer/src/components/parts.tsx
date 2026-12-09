@@ -1,7 +1,7 @@
 import { PROVIDERS, ReviewStatus, type ChangeKind, type CodeRef, type ComponentKind, type ComponentStatus, type Impact, type Provider, type ReviewStatusKind } from "@shinaps/devview-schema"
 import { cva, type VariantProps } from "class-variance-authority"
 import { Activity, AppWindow, Archive, ArrowDownToLine, ArrowUpFromLine, Bot, Box, ChartColumnBig, CircleAlert, CircleCheck, CircleDashed, Cpu, Database, OctagonX, TriangleAlert, DatabaseZap, FileCode, FileJson, Globe, IdCard, KeyRound, ListOrdered, LockKeyhole, Monitor, RadioTower, Sparkles, Split, SquareDashed, SquareTerminal, Waves, Zap, type LucideIcon } from "lucide-react"
-import { Fragment, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode } from "react"
+import { Fragment, useCallback, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type ReactElement, type ReactNode } from "react"
 import { placeBubble, type Obstacles, type Rect } from "../lib/place"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -688,18 +688,28 @@ export function CompName({ model, id }: { model: Model; id: string }) {
   const c = model.components.get(id)
   return (
     <span className="inline-flex items-center gap-1 whitespace-nowrap">
-      {c && <KindGlyph kind={c.kind} />}
+      {c && <KindGlyph kind={c.kind} icon={c.icon} />}
       {c?.name ?? id}
     </span>
   )
 }
 
-/** 枠のない種類アイコン(行やチップの中で使う) */
-export function KindGlyph({ kind, className }: { kind: ComponentKind; className?: string }) {
+/**
+ * 枠のない種類アイコン(行やチップの中で使う)。部品に画像のアイコン(service の公式アイコンなど)があればそれを出す
+ * (図の箱は公式アイコンなのにチップだけ種類のアイコンだと、同じ部品に見えない)。
+ * 画像も svg に入れて、種類のアイコンと同じ大きさの決まり(置かれた所の svg の大きさ)に従わせる
+ */
+export function KindGlyph({ kind, icon, className }: { kind: ComponentKind; icon?: string; className?: string }) {
   const Icon = KIND_ICON[kind]
   return (
     <span data-kind={kind} className={cn("inline-flex flex-none text-kind", className)}>
-      <Icon strokeWidth={2} aria-hidden="true" />
+      {icon?.startsWith("data:") ? (
+        <svg data-icon viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+          <image href={icon} width="24" height="24" preserveAspectRatio="xMidYMid meet" />
+        </svg>
+      ) : (
+        <Icon strokeWidth={2} aria-hidden="true" />
+      )}
     </span>
   )
 }
@@ -732,7 +742,7 @@ function RefIcon({ model, id, className }: { model: Model; id: string; className
   const kind = ref?.kind ?? (columnTable(model, id) ? "table" : undefined)
   if (kind === "component") {
     const c = model.components.get(id)
-    return c ? <KindGlyph kind={c.kind} className={className} /> : null
+    return c ? <KindGlyph kind={c.kind} icon={c.icon} className={className} /> : null
   }
   if (kind === "zone")
     return (
@@ -743,7 +753,7 @@ function RefIcon({ model, id, className }: { model: Model; id: string; className
   if (kind !== "table" && kind !== "bucket") return null
   const data = model.tables.get(ref ? id : columnTable(model, id)!)
   const store = data && model.components.get(data.store)
-  if (store) return <KindGlyph kind={store.kind} className={className} />
+  if (store) return <KindGlyph kind={store.kind} icon={store.icon} className={className} />
   const Icon = kind === "bucket" ? Archive : Database
   return (
     <span className={cn("inline-flex flex-none text-faint", className)}>
@@ -821,14 +831,9 @@ export function RefChip({ id, idOnly, inline }: { id: string; idOnly?: boolean; 
       </button>
     )
     return (
-      <HoverCard>
-        <HoverCardTrigger render={<button type="button" data-copy={id} aria-label={ref.title ? `${inlineIdOnly(ref) ? id : ref.label} ${ref.title}` : undefined} className={inlineChipClass} onClick={() => go(id)} />}>
-          <InlineRefContent model={model} id={id} />
-        </HoverCardTrigger>
-        <HoverCardContent>
-          <RefSummary id={id} />
-        </HoverCardContent>
-      </HoverCard>
+      <RefHover id={id} render={<button type="button" data-copy={id} aria-label={ref.title ? `${inlineIdOnly(ref) ? id : ref.label} ${ref.title}` : undefined} className={inlineChipClass} onClick={() => go(id)} />}>
+        <InlineRefContent model={model} id={id} />
+      </RefHover>
     )
   }
   if (!ref && table)
@@ -846,11 +851,25 @@ export function RefChip({ id, idOnly, inline }: { id: string; idOnly?: boolean; 
     )
   // 押さなくても何かわかるよう、ホバーで概要を出す。押すとその要素へ移動する
   return (
+    <RefHover id={id} render={<Button variant="outline" size="xs" data-copy={id} className={cn(chipButtonClass, "group/leave")} onClick={() => go(id)} />}>
+      <RefContent model={model} id={id} idOnly={idOnly} />
+    </RefHover>
+  )
+}
+
+/**
+ * チップにホバーしたときの要素の概要。本文の列の中のチップなら、概要も本文の列の中に収める
+ * (画面の端まで使うと、右に留めた目次の上に重なり、目次の項目が読めなくなる)。列の外(大きく見る枠など)では画面の中に収める
+ */
+function RefHover({ id, render, children }: { id: string; render: ReactElement; children: ReactNode }) {
+  const [column, setColumn] = useState<Element>()
+  const anchor = useCallback((el: HTMLElement | null) => setColumn(el?.closest("[data-column]") ?? undefined), [])
+  return (
     <HoverCard>
-      <HoverCardTrigger render={<Button variant="outline" size="xs" data-copy={id} className={cn(chipButtonClass, "group/leave")} onClick={() => go(id)} />}>
-        <RefContent model={model} id={id} idOnly={idOnly} />
+      <HoverCardTrigger ref={anchor} render={render}>
+        {children}
       </HoverCardTrigger>
-      <HoverCardContent>
+      <HoverCardContent collisionBoundary={column}>
         <RefSummary id={id} />
       </HoverCardContent>
     </HoverCard>
