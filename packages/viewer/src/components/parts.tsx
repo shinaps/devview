@@ -7,7 +7,6 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card as UICard, CardFooter, CardHeader, CardTitle as UICardTitle } from "@/components/ui/card"
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card"
-import { Kbd } from "@/components/ui/kbd"
 import { Table, TableBody } from "@/components/ui/table"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
@@ -82,8 +81,8 @@ export function CardHead({ children }: { children: ReactNode }) {
 }
 
 /** removed なら取り消し線を引く(削除する要素だと見出しだけで分かるように) */
-export function CardTitle({ mono, removed, children }: { mono?: boolean; removed?: boolean; children: ReactNode }) {
-  return <UICardTitle className={cn("min-w-0", mono && "font-mono", removed && "text-muted-foreground line-through decoration-err/70")}>{children}</UICardTitle>
+export function CardTitle({ removed, children }: { removed?: boolean; children: ReactNode }) {
+  return <UICardTitle className={cn("min-w-0", removed && "text-muted-foreground line-through decoration-err/70")}>{children}</UICardTitle>
 }
 
 export function CardFoot({ children }: { children: ReactNode }) {
@@ -112,19 +111,15 @@ const fieldTracks = (cols: FieldCol[]) => cols.map((c) => COL_TRACK[c]).join(" "
  * 狭い画面では1行目に名前と型、2行目に説明の形に積む。
  */
 /**
- * shared を付けると、列の幅を自分で持たず、親のグリッド(fieldTracks で組んだもの)の列に乗る。
- * 同じカードの中の表どうしで、説明などの列の始まりをそろえるときに使う(表ごとに幅を決めると列がずれる)。
- */
-/**
  * tracks を渡すと、列の幅(grid-template-columns)をそれで決める。別々のカードの表どうしで列の位置をそろえるときに、
  * 呼び出し側が全部の表の中身から測った幅を渡す(カードは別の要素なので、1つのグリッドには乗せられない)
  */
-export function FieldTable({ cols, shared, tracks, children }: { cols: FieldCol[]; shared?: boolean; tracks?: string; children: ReactNode }) {
+export function FieldTable({ cols, tracks, children }: { cols: FieldCol[]; tracks?: string; children: ReactNode }) {
   return (
     <Table
-      style={shared ? undefined : ({ "--cols": tracks ?? fieldTracks(cols) } as CSSProperties)}
+      style={{ "--cols": tracks ?? fieldTracks(cols) } as CSSProperties}
       className={cn(
-        shared ? "md:contents md:[&_tbody]:col-span-full md:[&_tbody]:grid md:[&_tbody]:grid-cols-subgrid md:[&_tr]:contents md:[&_td:last-child]:col-[3/-1]" : "md:block md:[&_tbody]:grid md:[&_tbody]:grid-cols-(--cols) md:[&_tr]:contents",
+        "md:block md:[&_tbody]:grid md:[&_tbody]:grid-cols-(--cols) md:[&_tr]:contents",
         "[&_tr[data-change=new]_td:first-child]:shadow-[inset_2px_0_var(--color-new)] [&_tr[data-change=modified]_td:first-child]:shadow-[inset_2px_0_var(--color-mod)] [&_tr[data-change=removed]_td:first-child]:shadow-[inset_2px_0_var(--color-err)]",
         // 削除する行は名前と型に取り消し線を引く(説明は理由を読めるよう線を引かない)
         // 名前は inline-flex の中にあり、取り消し線が子に伝わらないので code にも直接引く
@@ -437,7 +432,7 @@ function DiffPane({ rows, side, numW, divided }: { rows: DiffRow[]; side: "left"
   }, [])
   const fade = "pointer-events-none absolute inset-y-0 z-[2] w-8 from-panel to-transparent"
   return (
-    <div data-more-left={more.left || undefined} data-more-right={more.right || undefined} className={cn("relative min-w-0", divided && "border-l border-line")}>
+    <div className={cn("relative min-w-0", divided && "border-l border-line")}>
       {/* 長い行は折り返さず、片側ずつ横にスクロールする(折り返すとコードの形が崩れて読みにくい)。もう片側も同じだけ動かす */}
       <div
         ref={ref}
@@ -450,7 +445,7 @@ function DiffPane({ rows, side, numW, divided }: { rows: DiffRow[]; side: "left"
       >
         <div className="grid w-max min-w-full" style={{ gridTemplateColumns: `${numW} minmax(max-content, 1fr)` }}>
           {rows.map((r, i) => {
-            if ("gap" in r) return <div key={i} data-gap aria-hidden="true" className="col-span-2 my-1.5 h-px bg-line" />
+            if ("gap" in r) return <div key={i} aria-hidden="true" className="col-span-2 my-1.5 h-px bg-line" />
             const cell = r[side]
             if (!cell) return <div key={i} className="col-span-2 h-5 bg-soft" />
             return (
@@ -572,7 +567,6 @@ export function KindIcon({ kind, icon, size, className }: { kind: ComponentKind;
   )
 }
 
-/** 吹き出しを出す側。below は要素の下に(上の端で切れないように)、align は左右の端の要素で内側へ寄せる */
 /**
  * 図の中の要素(target)のそばに出す吹き出し。再生中の場面の説明(scene)と、要素の説明(plain)に同じ形と同じ置き方を使う。
  * 置き場所は、隠してはいけない線や箱(avoid)を避けて placeBubble が選ぶ。座標はどれも、吹き出しを置く場所と同じ図の座標。
@@ -609,7 +603,7 @@ export function Bubble({ target, avoid = {}, zoom, live, tone = "scene", childre
       <div
         ref={box}
         className={cn(
-          "relative w-max max-w-80 rounded-lg border bg-panel px-3 py-2 text-left text-sm leading-relaxed font-normal whitespace-normal text-ink shadow-md",
+          "relative w-max max-w-80 rounded-lg border bg-panel px-3 py-2 text-left text-sm leading-relaxed font-normal whitespace-normal text-ink",
           tone === "scene" ? "animate-page-in border-primary-ring motion-reduce:animate-none" : "border-line-2",
         )}
       >
@@ -871,7 +865,7 @@ function RefSummary({ id }: { id: string }) {
 }
 
 /** RefChip と同じ見た目の、押せない版(ボタンの行の中で使う) */
-export function RefTag({ id, idOnly }: { id: string; idOnly?: boolean }) {
+export function RefTag({ id }: { id: string }) {
   const { model } = useSpecData()
   const ref = model.refs.get(id)
   if (!ref && columnTable(model, id))
@@ -884,20 +878,17 @@ export function RefTag({ id, idOnly }: { id: string; idOnly?: boolean }) {
   if (!ref) return <span className={cn(chipClass, "border-mod text-mod")}>{id}</span>
   return (
     <span className={cn(chipClass, "text-foreground")} title={ref.title ?? ref.label}>
-      <RefContent model={model} id={id} idOnly={idOnly} />
+      <RefContent model={model} id={id} />
     </span>
   )
 }
 
 /** アイコンだけのボタン。名前はツールチップで出す。 */
-export function IconButton({ label, shortcut, onClick, children, pressed, side = "bottom" }: { label: string; shortcut?: string; onClick?: () => void; children: ReactNode; pressed?: boolean; side?: "top" | "bottom" }) {
+export function IconButton({ label, onClick, children, side = "bottom" }: { label: string; onClick?: () => void; children: ReactNode; side?: "top" | "bottom" }) {
   return (
     <Tooltip>
-      <TooltipTrigger render={<Button variant="ghost" size="icon-sm" aria-label={label} onClick={onClick} aria-pressed={pressed} />}>{children}</TooltipTrigger>
-      <TooltipContent side={side}>
-        {label}
-        {shortcut && <Kbd>{shortcut}</Kbd>}
-      </TooltipContent>
+      <TooltipTrigger render={<Button variant="ghost" size="icon-sm" aria-label={label} onClick={onClick} />}>{children}</TooltipTrigger>
+      <TooltipContent side={side}>{label}</TooltipContent>
     </Tooltip>
   )
 }

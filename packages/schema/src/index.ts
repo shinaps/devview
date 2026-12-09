@@ -27,7 +27,6 @@ export const Kind = z.enum([
   "secret",
 ])
 
-/** 部品の種類ごとの役割。スキルの早見表に出す(アイコンと色はビューアが種類から決める) */
 /**
  * 以前の種類の名前(Cloudflare のサービス名だった)。どのクラウドでも同じ書き方にするため一般の名前に改めた。
  * 前の名前で書いたスペックもそのまま通るよう、読むときに今の名前へ置き換える
@@ -35,6 +34,7 @@ export const Kind = z.enum([
 const KIND_ALIAS: Record<string, z.infer<typeof Kind>> = { r2: "storage", d1: "db", kv: "cache" }
 const KindIn = z.preprocess((v) => (typeof v === "string" && v in KIND_ALIAS ? KIND_ALIAS[v] : v), Kind)
 
+/** 部品の種類ごとの役割。スキルの早見表に出す(アイコンと色はビューアが種類から決める) */
 export const KIND_ROLE: Record<z.infer<typeof Kind>, string> = {
   browser: "Web",
   client: "アプリ",
@@ -161,7 +161,7 @@ const doc = <T extends z.ZodType>(s: T, text: string) => s.meta({ doc: text })
 const internal = <T extends z.ZodType>(s: T) => s.meta({ internal: true })
 const CompId = doc(Id, "部品 id")
 
-export const Zone = doc(
+const Zone = doc(
   z.object({
     id: Id,
     name: Text,
@@ -189,7 +189,7 @@ export const Component = z.object({
   replacedBy: Id.optional(),
 })
 
-export const Connection = z.object({
+const Connection = z.object({
   from: CompId,
   to: CompId,
   label: doc(Text.default(""), "短い動詞"),
@@ -207,7 +207,7 @@ export const Story = z.object({
   refs: doc(z.array(Id).default([]), "実現する `F-n` / `E-n` / 部品 id"),
 })
 
-export const Step = z.object({
+const Step = z.object({
   from: doc(Id, "participants のどれか"),
   to: doc(Id, "participants のどれか"),
   label: doc(Text, "何をするかを短く(例: 写真の URL をもらう)。図では「from → to: label」と1行で読む"),
@@ -387,7 +387,7 @@ export const Focus = z.object({
   targets: doc(z.array(Id).default([]), "関係する設計の要素"),
   code: doc(z.array(CodeRef).default([]), "照らし合わせる箇所を読む順に"),
 })
-export const Review = doc(
+const Review = doc(
   z.object({
     updated: Text.default(""),
     source: doc(Text.optional(), "ブランチ・コミット・PR"),
@@ -428,10 +428,10 @@ export const Spec = z.object({
 
 export type Spec = z.infer<typeof Spec>
 export type Component = z.infer<typeof Component>
-export type Connection = z.infer<typeof Connection>
+type Connection = z.infer<typeof Connection>
 export type Story = z.infer<typeof Story>
 export type Flow = z.infer<typeof Flow>
-export type Step = z.infer<typeof Step>
+type Step = z.infer<typeof Step>
 export type Endpoint = z.infer<typeof Endpoint>
 export type Field = z.infer<typeof Field>
 export type Column = z.infer<typeof Column>
@@ -468,7 +468,7 @@ export type ChangeKind = z.infer<typeof Change>
 export type ComponentKind = z.infer<typeof Kind>
 export type ComponentStatus = NonNullable<z.infer<typeof Component>["status"]>
 
-export interface Issue {
+interface Issue {
   path: string
   message: string
 }
@@ -498,7 +498,7 @@ export const ASPECT_LABEL: Record<z.infer<typeof FocusAspect>, string> = {
  * ID を持つ要素の種類と、スペックのどこにあるか。参照は名前空間を分けずに1つの ID で引くので、
  * ID の集め方・重複の検査・ビューアの参照表は、すべてこの一覧から作る(種類を足すときはここだけ直す)
  */
-export const ELEMENTS = [
+const ELEMENTS = [
   { section: "zones", kind: "zone", key: "id", list: (s: Spec) => s.zones },
   { section: "components", kind: "component", key: "id", changeable: true, list: (s: Spec) => s.components },
   { section: "stories", kind: "story", key: "id", list: (s: Spec) => s.stories },
@@ -529,7 +529,7 @@ export function elements(spec: Spec) {
 }
 
 /** スペック内のすべてのIDを集める。参照チェックとコメント先の検証に使う。 */
-export function collectIds(spec: Spec): Set<string> {
+function collectIds(spec: Spec): Set<string> {
   return new Set(elements(spec).map((x) => x.id))
 }
 
@@ -794,7 +794,7 @@ export type ListKind = keyof typeof LIST_KINDS
  * - そのほか(API・影響・ストーリーなど)はその種類のカード
  * 並びは、それぞれの種類が最初に出てきた順
  */
-export type EmbedGroup = { kind: "arch" | "er" | "cards"; ids: string[] }
+type EmbedGroup = { kind: "arch" | "er" | "cards"; ids: string[] }
 export function embedGroups(spec: Spec, ids: string[]): EmbedGroup[] {
   const comps = new Set([...spec.components.map((c) => c.id), ...spec.zones.map((z) => z.id)])
   const tables = new Map(spec.data.tables.map((t) => [t.name, t]))
@@ -818,7 +818,7 @@ export function embedGroups(spec: Spec, ids: string[]): EmbedGroup[] {
  * 文書に出てくる要素の ID(埋め込み・構成図・一覧・文の中の [[ID]])。データに書いたのに文書に出てこない要素を見つけるのに使う。
  * chips を false にすると、文の中の [[ID]](名前のチップだけで、中身は出ない)を数えない
  */
-export function docMentions(spec: Spec, blocks = parseDoc(spec.doc ?? ""), chips = true): Set<string> {
+function docMentions(spec: Spec, blocks = parseDoc(spec.doc ?? ""), chips = true): Set<string> {
   const out = new Set<string>()
   for (const b of blocks) {
     if (b.type === "embed") b.ids.forEach((id) => out.add(id))
@@ -859,7 +859,7 @@ function unknownKeys(raw: unknown, parsed: unknown, path: string, out: Issue[]) 
  * 本物の環境変数のファイル(.env、.env.local、production.env、.envrc など)か。中身は書き出しに入れず、差分の値は伏せさせる。
  * 見本として共有する名前(.env.example など)だけは、入れてよいものとして扱う。
  */
-export function isSecretEnv(path: string): boolean {
+function isSecretEnv(path: string): boolean {
   // realpath は OS の区切りで返るので、どちらの区切りでも名前を取る
   const name = (path.split(/[\\/]/).pop() ?? "").toLowerCase()
   if (!name.startsWith(".env") && !name.endsWith(".env")) return false
@@ -1098,7 +1098,7 @@ export function validate(raw: unknown): Validation {
     // 前提は1か所にまとめて出す。2つ目からは同じ前提が重ねて出るだけなので、ビューアは最初の所にだけ出す
     blocks.filter((b) => b.type === "assumptions").slice(1).forEach((b) => warnings.push({ path: `文書 ${b.line} 行目`, message: "```devview assumptions が2つ以上あります。前提は最初の所にだけ出るので、1つにしてください" }))
     const prose = blocks.reduce((n, b) => n + (b.type === "md" ? b.text.replace(/\s/g, "").length : 0), 0)
-    // 本文の「手順 N」は、フローの手順の数を超えない(再生の番号や手順の一覧と照らして読まれるので、ずれると辿れない)
+    // 本文の「手順 N」は、フローの手順の数を超えない(再生の番号や図の線のラベルと照らして読まれるので、ずれると辿れない)
     const most = Math.max(0, ...spec.flows.map((f) => f.steps.length))
     if (spec.flows.length)
       for (const b of blocks)

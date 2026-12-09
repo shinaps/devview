@@ -6,7 +6,8 @@ import { Change, DIFF_BG, DIFF_NUM, KindIcon } from "../components/parts"
 import { useFitLayout, ZoomPane } from "../components/ZoomPane"
 import { aimOptions, type Aim } from "../lib/fit"
 import { FONT, rem, textWidth, useFontsVersion } from "../lib/measure"
-import { roundedPath } from "../lib/path"
+import { roundedPath, sectionPoints } from "../lib/path"
+import type { Pt } from "../lib/place"
 import { useSpecData } from "../lib/store"
 import { cn } from "../lib/utils"
 
@@ -41,7 +42,6 @@ const PILL = rem(3.25)
 /** 線の端の印を置く、箱からの距離。印と「1」「N」の札が線の曲がり角にかからないよう、線は箱からこれ以上まっすぐ出す */
 const END = rem(1.5)
 
-type Pt = { x: number; y: number }
 type Rel = { id: string; from: string; fromCol: string; to: string; toCol?: string; one: boolean; optional: boolean; change?: ChangeKind }
 /** split: 変更前後の左右表示で箱を左右に分けるときの片側の幅と、片側の中の列の幅 */
 type Split = { half: number; keyW: number; nameW: number; typeW: number }
@@ -252,7 +252,7 @@ async function layout(tables: Table[], rels: Rel[], aim: Aim, stores: Map<string
     (out.edges ?? []).flatMap((e) => {
       const sec = e.sections?.[0]
       if (!sec) return []
-      return [[e.id, [sec.startPoint, ...(sec.bendPoints ?? []), sec.endPoint].map((p) => ({ x: p.x, y: p.y }))] as const]
+      return [[e.id, sectionPoints(sec).map((p) => ({ x: p.x, y: p.y }))] as const]
     }),
   )
   return { width: out.width ?? 0, height: out.height ?? 0, boxes, lines }

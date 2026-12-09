@@ -146,7 +146,7 @@ export function FlowSteps({ flow, children }: { flow: Flow; children?: ReactNode
         active
           ? {
               step: active[0],
-              content: <CaptionBody key={activeKey} flow={flow} steps={active} />,
+              content: <SceneBody key={activeKey} flow={flow} steps={active} />,
             }
           : undefined,
     }),
@@ -231,7 +231,7 @@ export function FlowSteps({ flow, children }: { flow: Flow; children?: ReactNode
 }
 
 /** 場面の説明。いま光っている手順を、構成図のその手順の線(自分自身への手順はその部品)のそばに吹き出しで出す(図と文を目で行き来しなくてよいように) */
-function CaptionBody({ flow, steps }: { flow: Flow; steps: number[] }) {
+function SceneBody({ flow, steps }: { flow: Flow; steps: number[] }) {
   return (
     <div data-scene={steps.join(",")} className="grid gap-2">
       {steps.map((i) => (
@@ -263,7 +263,7 @@ function StepRow({ flow, i }: { flow: Flow; i: number }) {
       <span className="grid min-w-0 gap-0.5">
         {multi && s.story && (
           <span className="text-sm text-muted-foreground">
-            {s.story} {model.spec.stories.find((x) => x.id === s.story)?.want}
+            {s.story} {model.stories.get(s.story)?.want}
           </span>
         )}
         <span className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted-foreground">

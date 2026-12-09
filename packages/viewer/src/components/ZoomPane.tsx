@@ -1,5 +1,5 @@
 import { Maximize, Minus, Plus } from "lucide-react"
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react"
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react"
 import { Button } from "@/components/ui/button"
 import { ButtonGroup } from "@/components/ui/button-group"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
@@ -26,10 +26,6 @@ export function ZoomButtons({ onOut, onIn, onFit }: { onOut: () => void; onIn: (
     </ButtonGroup>
   )
 }
-
-/** 枠の中の図のいまの倍率。吹き出しなど、倍率を打ち消して等倍で出すものが使う */
-const ZoomScale = createContext(1)
-export const useZoomScale = () => useContext(ZoomScale)
 
 const PAD = 24
 const MIN = 0.2
@@ -169,7 +165,7 @@ export function ZoomPane({ width, height, label, onMove, children }: { width: nu
     >
       <div className="absolute inset-0" style={{ backgroundImage: "radial-gradient(var(--color-grid) 1px, transparent 1px)", backgroundSize: "18px 18px" }}>
         <div data-zoom-view className="absolute top-0 left-0 origin-top-left" style={{ width, height, transform: `translate(${view.x}px, ${view.y}px) scale(${view.s})` }}>
-          <ZoomScale value={view.s}>{children}</ZoomScale>
+          {children}
         </div>
       </div>
       <div className="absolute right-3 bottom-3">

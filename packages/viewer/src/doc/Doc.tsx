@@ -11,6 +11,7 @@ import { ScopedSpec, useSpecData } from "../lib/store"
 import { highlightLines } from "../lib/highlight"
 import { REM } from "../lib/measure"
 import { useKeepCenter } from "../lib/keepCenter"
+import { storage } from "../lib/storage"
 import { ArchCanvas } from "./ArchCanvas"
 import { Compare, FileTree, Stats } from "./Blocks"
 import { StateDiagram } from "./States"
@@ -54,7 +55,7 @@ export function Doc() {
                 // 前提は最初の置き場所にだけ出す(2つ目からは同じ前提が重なるだけ。check が知らせる)
                 b.type === "assumptions" && blocks.findIndex((x) => x.type === "assumptions") !== i ? null : i === headless ? (
                   // 目次の項目の送り先。中身の部品ごと包む(1つの書き方から部品が複数出ることがあるので、最初の部品の上を指す)
-                  <div key={i} data-heading data-toc="questions" className="scroll-mt-6">
+                  <div key={i} data-heading className="scroll-mt-6">
                     <Block block={b} />
                   </div>
                 ) : (
@@ -95,13 +96,8 @@ const COL_DEFAULT = 52
 const COL_MIN = 26
 const COL_KEY = "devview:column"
 const savedColumn = () => {
-  try {
-    const v = Number(localStorage.getItem(COL_KEY))
-    return v >= COL_MIN ? v : COL_DEFAULT
-  } catch {
-    // 埋め込みの枠などで保存先が使えないときは既定の幅
-    return COL_DEFAULT
-  }
+  const v = Number(storage.getItem(COL_KEY))
+  return v >= COL_MIN ? v : COL_DEFAULT
 }
 
 /**
@@ -115,13 +111,7 @@ function Column({ children }: { children: ReactNode }) {
   useKeepCenter(box)
   // ドラッグを始めたときの指の位置と列の幅。動かした分の2倍だけ幅を変える(左右対称に広がるので)
   const start = useRef<{ x: number; px: number } | null>(null)
-  const save = (v: number) => {
-    try {
-      localStorage.setItem(COL_KEY, String(v))
-    } catch {
-      // 保存できなくても、今の表示の幅は変わる
-    }
-  }
+  const save = (v: number) => storage.setItem(COL_KEY, String(v))
   const handle = (side: "left" | "right") => (
     <div
       role="separator"
@@ -466,7 +456,7 @@ function StoryFlow({ id }: { id: string }) {
   const placed = useContext(PlacedFlows)
   const flow = model.flows.get(id)
   // フローの ID なら、書き手が置きたいのはその手順図だけ(ストーリーの見出しは付けない)
-  const st = flow ? undefined : model.spec.stories.find((s) => s.id === id)
+  const st = flow ? undefined : model.stories.get(id)
   const flows = flow ? [flow] : st ? model.flowsOf(st.id) : []
   // 文書のほかの場所に置いた手順図は描き直さず、そこへのチップにする
   const shown = flows.filter((f) => !flow && placed.has(f.id))
@@ -483,7 +473,7 @@ function StoryFlow({ id }: { id: string }) {
       )}
       {drawn.map((f, i) => (
         <div key={f.id} className={cn((st || i > 0 || shown.length > 0) && "border-t border-line")}>
-          <FlowBlock flow={f} first anchor />
+          <FlowBlock flow={f} />
         </div>
       ))}
     </Card>

@@ -7,11 +7,11 @@ import { IterationCw, Zap } from "lucide-react"
 import { createContext, memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { cn } from "@/lib/utils"
 import { HAS_TIP, Bubble, circled, KindIcon, Pill, ProviderTag, ReviewMark, StatusPill } from "../components/parts"
-import type { Obstacles, Rect } from "../lib/place"
+import type { Obstacles, Pt, Rect } from "../lib/place"
 import { ZoomButtons } from "../components/ZoomPane"
 import { chooseFit, type Fit } from "../lib/fit"
 import { FONT, rem, textWidth } from "../lib/measure"
-import { roundedPath } from "../lib/path"
+import { roundedPath, sectionPoints } from "../lib/path"
 import { useSpecData, useUI } from "../lib/store"
 
 const elk = new ELK()
@@ -127,7 +127,6 @@ type Sizes = Map<string, CompBox>
 const LABEL_H = rem(1.25) + 2
 const LABEL_PAD_X = rem(1)
 
-type Pt = { x: number; y: number }
 type CompData = { w: number; h: number; id: string; name: string; tech: string; kind: ComponentKind; icon?: string; provider?: Provider; change?: ChangeKind; status?: ComponentStatus; review?: ReviewStatusKind; desc?: string; state: "rel" | "dim" | "idle"; flash: boolean; impacts: string[]; nameLines: string[]; techLines: string[]; loops?: Loop[]; loopsOn?: number[]; bubble?: ReactNode }
 /**
  * 送り手と受け手が同じ部品の手順(自分自身への手順)。線が引けないので、その部品の箱の中に、ループの矢印と番号と手順のラベルの行で描く。
@@ -155,19 +154,11 @@ function obstacles(sc: Scene, origin: Pt, own: string[], extra: string[] = []): 
     bounds: shift(sc.bounds, origin),
   }
 }
-type EdgeData = { points: Pt[]; label: string; labelBox?: Box; travel?: "forward" | "back"; async?: boolean; removed?: boolean; state: "on" | "dim" | "idle"; bubble?: { content: ReactNode; ends: string[] }; onHover: (on: boolean) => void }
+type EdgeData = { points: Pt[]; label: string; labelBox?: Rect; travel?: "forward" | "back"; async?: boolean; removed?: boolean; state: "on" | "dim" | "idle"; bubble?: { content: ReactNode; ends: string[] }; onHover: (on: boolean) => void }
 
 /* ---------- ラベルの幅 ---------- */
 
-let measureCtx: CanvasRenderingContext2D | null = null
-/** ラベルの文字幅を実際のフォントで測る */
-function labelWidth(text: string) {
-  measureCtx ??= document.createElement("canvas").getContext("2d")
-  if (!measureCtx) return [...text].length * FONT.fine + LABEL_PAD_X
-  const font = getComputedStyle(document.documentElement).getPropertyValue("--font-sans").trim() || "sans-serif"
-  measureCtx.font = `500 ${FONT.fine}px ${font}`
-  return Math.ceil(measureCtx.measureText(text).width) + LABEL_PAD_X
-}
+const labelWidth = (text: string) => textWidth(text, FONT.fine, 500) + LABEL_PAD_X
 
 /* ---------- 線の整形 ---------- */
 
@@ -247,11 +238,10 @@ function straighten(input: Pt[]): Pt[] {
 
 /* ---------- ラベルの配置 ---------- */
 
-type Box = { x: number; y: number; w: number; h: number }
 type Seg = { a: Pt; b: Pt; edge: number }
 
-const overlap = (a: Box, b: Box, m = 0) => a.x < b.x + b.w + m && b.x < a.x + a.w + m && a.y < b.y + b.h + m && b.y < a.y + a.h + m
-const segBox = (s: { a: Pt; b: Pt }): Box => ({ x: Math.min(s.a.x, s.b.x), y: Math.min(s.a.y, s.b.y), w: Math.abs(s.b.x - s.a.x), h: Math.abs(s.b.y - s.a.y) })
+const overlap = (a: Rect, b: Rect, m = 0) => a.x < b.x + b.w + m && b.x < a.x + a.w + m && a.y < b.y + b.h + m && b.y < a.y + a.h + m
+const segBox = (s: { a: Pt; b: Pt }): Rect => ({ x: Math.min(s.a.x, s.b.x), y: Math.min(s.a.y, s.b.y), w: Math.abs(s.b.x - s.a.x), h: Math.abs(s.b.y - s.a.y) })
 const segs = (pts: Pt[], edge: number): Seg[] => pts.slice(1).map((b, i) => ({ a: pts[i], b, edge }))
 
 /** 区間のうち、他の線と重なっていない部分(幹を共有する部分を除く) */
@@ -286,17 +276,17 @@ function uniqueParts(s: Seg, others: Seg[]): Seg[] {
  * 部品・他のラベル・他の線と重ならない最初の位置を使う。部品かほかのラベルに重なる位置しかない線は failed で返し、
  * layoutDir がその線だけ ELK に場所を取らせて配置し直す。
  */
-function placeLabels(paths: Pt[][], labels: (string | undefined)[], obstacles: Box[]): { boxes: (Box | undefined)[]; failed: number[] } {
+function placeLabels(paths: Pt[][], labels: (string | undefined)[], obstacles: Rect[]): { boxes: (Rect | undefined)[]; failed: number[] } {
   const all = paths.map((p, i) => segs(p, i))
   const flat = all.flat()
-  const placed: Box[] = []
-  const result: (Box | undefined)[] = paths.map(() => undefined)
+  const placed: Rect[] = []
+  const result: (Rect | undefined)[] = paths.map(() => undefined)
   const failed: number[] = []
   // 置ける場所が少ない(短い)線から先に決める
   const order = paths.map((_, i) => i).filter((i) => labels[i] && paths[i].length >= 2)
   order.sort((p, q) => labelWidth(labels[q]!) - labelWidth(labels[p]!))
 
-  const penalty = (box: Box, edge: number) => {
+  const penalty = (box: Rect, edge: number) => {
     let n = 0
     for (const o of obstacles) if (overlap(o, box, 3)) n += 100
     for (const o of placed) if (overlap(o, box, 2)) n += 100
@@ -313,8 +303,8 @@ function placeLabels(paths: Pt[][], labels: (string | undefined)[], obstacles: B
     const target = own[own.length - 1].b
     const parts = [...own].reverse().flatMap((s) => uniqueParts(s, others))
     // 線の上に載せる候補を先に、線の脇に置く候補を後に試す
-    const onLine: Box[] = []
-    const beside: Box[] = []
+    const onLine: Rect[] = []
+    const beside: Rect[] = []
     for (const p of parts) {
       const horiz = same(p.a.y, p.b.y)
       const len = horiz ? Math.abs(p.b.x - p.a.x) : Math.abs(p.b.y - p.a.y)
@@ -354,7 +344,7 @@ function placeLabels(paths: Pt[][], labels: (string | undefined)[], obstacles: B
       const cy = (s.a.y + s.b.y) / 2
       for (const y of [cy - h - 3, cy + 3]) beside.push({ x: cx - w / 2, y, w, h })
     }
-    let best: Box | undefined
+    let best: Rect | undefined
     let bestScore = Infinity
     for (const [k, c] of [...onLine, ...beside].entries()) {
       const score = penalty(c, i) * 1000 + k
@@ -396,7 +386,7 @@ type Dir = "RIGHT" | "DOWN"
 const KEYS = ["RIGHT", "DOWN", "NARROW"] as const
 type Key = (typeof KEYS)[number]
 /** clash: 線のラベルが部品に重なってしまった配置(段の数を絞った候補で起きる。選ばない) */
-type Laid = { out: ElkNode; paths: Pt[][]; labelBoxes: (Box | undefined)[]; titles: Map<string, number>; clash?: boolean }
+type Laid = { out: ElkNode; paths: Pt[][]; labelBoxes: (Rect | undefined)[]; titles: Map<string, number>; clash?: boolean }
 
 /** ゾーンの見出しの位置(ゾーンの左上から)と高さ。ZoneNode の top-2.5・left-3.5 と、text-xs の行の高さ(札の h-5 より高い) */
 const TITLE_X = rem(0.875)
@@ -411,7 +401,7 @@ const titleWidth = (z: Spec["zones"][number]) => textWidth(z.name, FONT.sm, 600)
  * 帯のどこにも入らない(狭いゾーンの真ん中を線が縦に抜ける)ときは、見出しを左端に置き、横切る縦の区間を見出しの脇へずらす(nudge)。
  * ずらせない線が残るときだけ、重なるものがいちばん少ない位置にする
  */
-function placeTitle(zone: Box, w: number, paths: Pt[][], ctx: { labels: Box[]; fixed: Set<number>; ends: [Box?, Box?][]; boxes: Box[]; titles: Box[] }): number {
+function placeTitle(zone: Rect, w: number, paths: Pt[][], ctx: { labels: Rect[]; fixed: Set<number>; ends: [Rect?, Rect?][]; boxes: Rect[]; titles: Rect[] }): number {
   const band = { x: zone.x, y: zone.y + TITLE_Y - 3, w: zone.w, h: TITLE_H + 6 }
   const blocked = [...paths.flatMap((p) => segs(p, 0).map(segBox)), ...ctx.labels].filter((b) => overlap(b, band)).map((b) => [b.x - 6, b.x + b.w + 6] as const)
   const left = zone.x + TITLE_X
@@ -430,7 +420,7 @@ function placeTitle(zone: Box, w: number, paths: Pt[][], ctx: { labels: Box[]; f
  * 端の区間は、端点が部品の上か下の辺の上にあり、ずらした先もその辺の上に収まるときだけずらす。
  * ずらした線が部品・ほかの見出しに重なるならずらさない。全部ずらせたときだけ反映し、true を返す
  */
-function nudge(title: Box, paths: Pt[][], ctx: { fixed: Set<number>; ends: [Box?, Box?][]; boxes: Box[]; titles: Box[] }): boolean {
+function nudge(title: Rect, paths: Pt[][], ctx: { fixed: Set<number>; ends: [Rect?, Rect?][]; boxes: Rect[]; titles: Rect[] }): boolean {
   const next = paths.map((p) => p.map((q) => ({ ...q })))
   for (const [i, pts] of next.entries()) {
     for (let k = 0; k < pts.length - 1; k++) {
@@ -438,8 +428,8 @@ function nudge(title: Box, paths: Pt[][], ctx: { fixed: Set<number>; ends: [Box?
       if (!overlap(segBox({ a, b }), title)) continue
       // 横の区間(帯に沿って走る線)と、ELK がラベルの場所を取った線はずらせない
       if (!same(a.x, b.x) || ctx.fixed.has(i)) return false
-      const onSide = (p: Pt, n?: Box) => !!n && (same(p.y, n.y) || same(p.y, n.y + n.h))
-      const fits = (x: number, n?: Box) => !!n && x >= n.x + 8 && x <= n.x + n.w - 8
+      const onSide = (p: Pt, n?: Rect) => !!n && (same(p.y, n.y) || same(p.y, n.y + n.h))
+      const fits = (x: number, n?: Rect) => !!n && x >= n.x + 8 && x <= n.x + n.w - 8
       const ok = [title.x + title.w + 4, title.x - 4].find(
         (x) => (k > 0 || (onSide(a, ctx.ends[i][0]) && fits(x, ctx.ends[i][0]))) && (k + 1 < pts.length - 1 || (onSide(b, ctx.ends[i][1]) && fits(x, ctx.ends[i][1]))),
       )
@@ -447,7 +437,7 @@ function nudge(title: Box, paths: Pt[][], ctx: { fixed: Set<number>; ends: [Box?
       a.x = b.x = ok
       // ずらした区間と前後の区間が、部品(両端の部品の辺に接する所を除く)かほかの見出しに重ならない
       const moved = segs(pts.slice(Math.max(0, k - 1), k + 3), i).map(segBox)
-      const inner = (r: Box) => ({ x: r.x + 1, y: r.y + 1, w: r.w - 2, h: r.h - 2 })
+      const inner = (r: Rect) => ({ x: r.x + 1, y: r.y + 1, w: r.w - 2, h: r.h - 2 })
       if (moved.some((m) => ctx.titles.some((t) => overlap(m, t, 2)) || ctx.boxes.some((r) => overlap(m, inner(r))))) return false
     }
   }
@@ -537,9 +527,9 @@ async function layoutDir(spec: Spec, sizes: Sizes, dir: Dir, bound?: number): Pr
     walk(out)
 
     // 部品の絶対座標(ラベルの障害物とノードの配置に使う)
-    const boxes: Box[] = []
-    const boxById = new Map<string, Box>()
-    const zoneBoxes = new Map<string, Box>()
+    const boxes: Rect[] = []
+    const boxById = new Map<string, Rect>()
+    const zoneBoxes = new Map<string, Rect>()
     // ゾーンの中の座標は外側からの相対なので、外側の位置を足しながらたどる
     const place = (ns: ElkNode[], ox: number, oy: number) => {
       for (const n of ns) {
@@ -559,7 +549,7 @@ async function layoutDir(spec: Spec, sizes: Sizes, dir: Dir, bound?: number): Pr
     const paths = spec.connections.map((_, i) => {
       const sec = byIndex.get(i)?.sections?.[0]
       if (!sec) return []
-      const pts = [sec.startPoint, ...(sec.bendPoints ?? []), sec.endPoint]
+      const pts = sectionPoints(sec)
       return dir === "RIGHT" ? straighten(pts) : straighten(pts.map(swap)).map(swap)
     })
     // ELK が場所を取ったラベルはその位置に置き、残りのラベルの障害物にする
@@ -569,7 +559,7 @@ async function layoutDir(spec: Spec, sizes: Sizes, dir: Dir, bound?: number): Pr
     })
     // 見出し(題とクラウドの札)は線を避けて置き、残りのラベルの障害物にする
     const titles = new Map<string, number>()
-    const zoneTitles: Box[] = []
+    const zoneTitles: Rect[] = []
     for (const z of spec.zones) {
       const zb = zoneBoxes.get(z.id)
       if (!zb) continue
@@ -582,8 +572,7 @@ async function layoutDir(spec: Spec, sizes: Sizes, dir: Dir, bound?: number): Pr
     const placed = placeLabels(paths, rest, [...boxes, ...zoneTitles, ...elkBoxes.filter((b) => !!b)])
     const labelBoxes = elkBoxes.map((b, i) => b ?? placed.boxes[i])
     // 少しの余白を見て判定する(ぎりぎりで接するラベルは、拡大したときに部品と重なって見える)
-    const hit = (a: Box, b: Box, m = 4) => a.x < b.x + b.w + m && b.x < a.x + a.w + m && a.y < b.y + b.h + m && b.y < a.y + a.h + m
-    result = { out, paths, labelBoxes, titles, clash: labelBoxes.some((l) => l && boxes.some((b) => hit(l, b))) }
+    result = { out, paths, labelBoxes, titles, clash: labelBoxes.some((l) => l && boxes.some((b) => overlap(l, b, 4))) }
     if (!placed.failed.length) break
     placed.failed.forEach((i) => reserved.add(i))
   }
@@ -706,7 +695,7 @@ function Lines({ lines }: { lines: string[] }) {
  */
 function LoopRow({ loop, on }: { loop: Loop; on: boolean }) {
   return (
-    <span data-loop={loop.n} data-on={on || undefined} className={cn("mt-1 flex items-start gap-1 text-sm font-medium wrap-break-word", on ? "text-primary" : "text-ink")}>
+    <span data-loop={loop.n} className={cn("mt-1 flex items-start gap-1 text-sm font-medium wrap-break-word", on ? "text-primary" : "text-ink")}>
       <IterationCw strokeWidth={2.25} className="mt-0.5 size-4 flex-none text-primary" aria-label="自分自身への手順" />
       <span className="min-w-0">{loopLine(loop)}</span>
     </span>
@@ -1060,7 +1049,6 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
   return (
     <div
       ref={wrap}
-      data-layout={dir}
       className="relative overflow-hidden rounded-xl border border-line bg-panel shadow-xs"
       style={{ height }}
     >

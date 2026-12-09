@@ -204,9 +204,9 @@ function callsFlow(e: Endpoint): Flow {
 }
 
 /** フローの見出しと手順図 */
-export function FlowBlock({ flow, first, anchor }: { flow: Flow; first?: boolean; anchor: boolean }) {
+export function FlowBlock({ flow }: { flow: Flow }) {
   return (
-    <section {...(anchor ? { "data-ref": flow.id } : { "data-copy": flow.id })} className={first ? undefined : "border-t border-line"}>
+    <section data-ref={flow.id}>
       <div className="flex items-center gap-2.5 px-4.5 pt-3.5 pb-1 text-sm">
         <Workflow strokeWidth={1.75} aria-hidden="true" className="text-faint" />
         <RowId>{flow.id}</RowId>
