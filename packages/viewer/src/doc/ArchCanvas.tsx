@@ -1,9 +1,9 @@
 import { endpointLinks, type ChangeKind, type ComponentKind, type ReviewStatusKind, type Spec } from "@shinaps/devview-schema"
-import { Background, BaseEdge, EdgeLabelRenderer, Handle, MarkerType, MiniMap, Position, ReactFlow, ReactFlowProvider, useReactFlow, type Edge, type EdgeProps, type Node, type NodeProps } from "@xyflow/react"
+import { Background, BaseEdge, EdgeLabelRenderer, Handle, MarkerType, MiniMap, Position, ReactFlow, ReactFlowProvider, useReactFlow, useViewport, type Edge, type EdgeProps, type Node, type NodeProps } from "@xyflow/react"
 import "@xyflow/react/dist/style.css"
 import ELK, { type ElkExtendedEdge, type ElkNode } from "elkjs/lib/elk.bundled.js"
 import { Maximize, Minus, Plus, Zap } from "lucide-react"
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { Button } from "@/components/ui/button"
 import { ButtonGroup } from "@/components/ui/button-group"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
@@ -23,7 +23,7 @@ const LABEL_PAD_X = 14
 type Pt = { x: number; y: number }
 type CompData = { id: string; name: string; tech: string; kind: ComponentKind; change?: ChangeKind; review?: ReviewStatusKind; state: "sel" | "rel" | "dim" | "idle"; flash: boolean; impacts: string[] }
 type ZoneData = { name: string }
-type EdgeData = { points: Pt[]; label: string; labelBox?: Box; nums?: number[]; travel?: "forward" | "back"; async?: boolean; removed?: boolean; state: "on" | "dim" | "idle"; onHover: (on: boolean) => void }
+type EdgeData = { points: Pt[]; label: string; labelBox?: Box; nums?: number[]; travel?: "forward" | "back"; async?: boolean; removed?: boolean; state: "on" | "dim" | "idle"; bubble?: { content: ReactNode; below: boolean }; onHover: (on: boolean) => void }
 
 /* ---------- ラベルの幅 ---------- */
 
@@ -482,6 +482,13 @@ function ElkEdge({ data, markerEnd, markerStart }: EdgeProps<Edge<EdgeData>>) {
           </div>
         </EdgeLabelRenderer>
       )}
+      {data.bubble && (
+        <EdgeLabelRenderer>
+          <Bubble at={box ? { x: box.x + box.w / 2, y: data.bubble.below ? box.y + box.h : box.y } : mid(data.points)} below={data.bubble.below}>
+            {data.bubble.content}
+          </Bubble>
+        </EdgeLabelRenderer>
+      )}
       {data.nums?.length && (
         <EdgeLabelRenderer>
           {/* フローの手順の番号。ラベルの上(ラベルがなければ線の中ほど)に置く。左右に置くと部品に隠れることがある */}
@@ -497,11 +504,39 @@ function ElkEdge({ data, markerEnd, markerStart }: EdgeProps<Edge<EdgeData>>) {
   )
 }
 
+/**
+ * 線のそばに出す吹き出し(再生中の場面の説明)。線のラベルの上に置き、図の上の方の線では下に置く(枠の上で切れないように)。
+ * 図をどれだけ縮めても読めるよう、倍率を打ち消して画面上の大きさを一定にする
+ */
+function Bubble({ at, below, children }: { at: Pt; below: boolean; children: ReactNode }) {
+  const { zoom } = useViewport()
+  return (
+    <div
+      data-bubble
+      aria-live="polite"
+      className="nodrag nopan pointer-events-none absolute z-10 origin-top-left"
+      style={{ transform: `translate(${at.x}px, ${at.y}px) scale(${1 / zoom})` }}
+    >
+      <div
+        className={cn(
+          "relative w-max max-w-80 animate-page-in rounded-lg border border-primary-ring bg-panel px-3 py-2 text-left text-sm leading-relaxed text-ink shadow-md motion-reduce:animate-none",
+          below ? "translate-x-[-50%] translate-y-7" : "translate-x-[-50%] translate-y-[calc(-100%-1.75rem)]",
+          // 吹き出しの尾。線の側に向ける
+          "before:absolute before:left-1/2 before:size-2.5 before:-translate-x-1/2 before:rotate-45 before:border-primary-ring before:bg-panel",
+          below ? "before:-top-[5.5px] before:border-t before:border-l" : "before:-bottom-[5.5px] before:border-r before:border-b",
+        )}
+      >
+        {children}
+      </div>
+    </div>
+  )
+}
+
 const mid = (pts: Pt[]) => pts[Math.floor(pts.length / 2)] ?? { x: 0, y: 0 }
 const circled = (n: number) => (n <= 20 ? String.fromCodePoint(0x2460 + n - 1) : `(${n})`)
 
 /** フローの手順を構成図の上にたどるときの指定。active は光らせる手順(0 から、並行に進む手順は複数)。なければ手順すべて */
-type Route = { steps: { from: string; to: string }[]; active?: number[] }
+type Route = { steps: { from: string; to: string }[]; active?: number[]; bubble?: { step: number; content: ReactNode } }
 
 const nodeTypes = { comp: CompNode, zone: ZoneNode }
 const edgeTypes = { elk: ElkEdge }
@@ -714,11 +749,13 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
     const reach = impact ? impactComponents(model, impact.targets) : !hover && !selComp ? marked : undefined
     // 手順をたどるときは、手順のやりとりにあたる線(向きは問わない)と、その手順の番号
     const nums = new Map<Spec["connections"][number], number[]>()
+    const stepEdge = (x: { from: string; to: string }) => spec.connections.find((k) => (k.from === x.from && k.to === x.to) || (k.from === x.to && k.to === x.from))
+    const bubbleEdge = route?.bubble && reach === marked ? stepEdge(route.steps[route.bubble.step]) : undefined
     const travel = new Map<Spec["connections"][number], "forward" | "back">()
     if (route && reach === marked)
       route.steps.forEach((x, j) => {
         if (route.active && !route.active.includes(j)) return
-        const k = spec.connections.find((k) => (k.from === x.from && k.to === x.to) || (k.from === x.to && k.to === x.from))
+        const k = stepEdge(x)
         if (!k) return
         nums.set(k, [...(nums.get(k) ?? []), j + 1])
         if (route.active) travel.set(k, k.from === x.from ? "forward" : "back")
@@ -766,7 +803,7 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
         type: "elk",
         markerEnd: marker,
         markerStart: k.both ? marker : undefined,
-        data: { points: laid.paths[i], label: k.label, labelBox: laid.labelBoxes[i], nums: state === "on" ? nums.get(k) : undefined, travel: state === "on" ? travel.get(k) : undefined, async: k.async, removed: k.change === "removed", state, onHover: (on) => setHover(on ? { edge: i } : null) },
+        data: { points: laid.paths[i], label: k.label, labelBox: laid.labelBoxes[i], nums: state === "on" ? nums.get(k) : undefined, travel: state === "on" ? travel.get(k) : undefined, bubble: k === bubbleEdge && route?.bubble ? { content: route.bubble.content, below: (laid.labelBoxes[i]?.y ?? mid(laid.paths[i]).y) < (laid.out.height ?? 0) * 0.35 } : undefined, async: k.async, removed: k.change === "removed", state, onHover: (on) => setHover(on ? { edge: i } : null) },
       }
     })
     // 選択に関わる線を最後に描いて上に出す(zIndex を使うとラベルより上に来てしまう)

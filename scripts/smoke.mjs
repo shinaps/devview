@@ -187,9 +187,9 @@ for (const [name, sandbox] of Object.entries(frames)) {
             await page.waitForTimeout(400)
             const w2 = await bar.evaluate((e) => e.getBoundingClientRect().width)
             if (!(w2 > w1)) throw new Error(`再生中にバーが伸びない(${w1} → ${w2})`)
-            // 図の下に、いまの場面の手順の説明が出る
-            const said = await flow.locator("[data-caption]").first().innerText()
-            if (!said.includes(":")) throw new Error("再生中に、図の下に場面の説明が出ない")
+            // いまの場面の説明が、線のそばの吹き出し(線のない手順なら図の下)に出る
+            const said = await flow.locator("[data-bubble], [data-caption]").first().innerText({ timeout: 2000 })
+            if (!said.includes(":")) throw new Error("再生中に、場面の説明が出ない")
             await page.keyboard.press(" ")
             await page.waitForTimeout(2000)
             if ((await player.locator("[data-pos]").innerText()) !== at) throw new Error("スペースで止まらない")
@@ -233,14 +233,14 @@ for (const [name, sandbox] of Object.entries(frames)) {
           )
           if (cut.length) throw new Error(`… で省略している: ${cut.slice(0, 3).join(" / ")}`)
         })
-        // 構成図: 線のラベルが部品の下に隠れたり、ラベルどうしが重なったりしない
+        // 構成図: 線のラベルが部品の下に隠れたり、ラベルどうしが重なったりしない(再生の説明の吹き出しは、図の上に重ねて出すものなので除く)
         if (await app.locator("main .react-flow").count())
           await step(`spec ${s} ${v} labels`, async () => {
             await app.locator("main .react-flow__node-comp").first().waitFor({ timeout: 5000 })
             await page.waitForTimeout(300)
             const bad = await app.locator("main").evaluate((m) => {
               const ov = (a, b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1
-              const labels = [...m.querySelectorAll(".react-flow__edgelabel-renderer > div")].map((e) => ({ t: e.textContent, r: e.getBoundingClientRect() }))
+              const labels = [...m.querySelectorAll(".react-flow__edgelabel-renderer > div:not([data-bubble])")].map((e) => ({ t: e.textContent, r: e.getBoundingClientRect() }))
               const nodes = [...m.querySelectorAll(".react-flow__node-comp")].map((e) => e.getBoundingClientRect())
               const out = []
               labels.forEach((l, i) => {

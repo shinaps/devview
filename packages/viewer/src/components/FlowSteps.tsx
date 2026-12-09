@@ -34,7 +34,7 @@ function momentsOf(flow: Flow): number[][] {
  * フローの手順図。シーケンス図は参加者の縦線を目で追い、矢印の行き先の列を探さないと読めないので、
  * 手順を上から「誰が → 誰に: 何をする」の1行ずつで読ませ、上の大きな構成図で、たどる線に ①②③ と番号を振って光らせる。
  * 手順にマウスを乗せるとその手順のやりとりだけを、押すとその場面を固定して光らせる。
- * 再生すると場面を時間で進め、線の上をやりとりの向きに点が流れ、図の下にその場面の説明(say)が出る(動画のように置いておけば流れが追える)。
+ * 再生すると場面を時間で進め、線の上をやりとりの向きに点が流れ、その線のそばに場面の説明(say)が吹き出しで出る(動画のように置いておけば流れが追える)。
  * バーは時間とともに伸び、場面の区切りを越えると次の場面に変わる(止まって見えて、再生中か迷わないように)。進む・戻る・速さ・バーでの移動と、キーボード(スペースで再生/停止、←→で1場面)で操作できる。
  * story を渡すと、ほかのストーリーの手順を薄くする(同じフローを複数のストーリーで共有するとき)
  */
@@ -91,8 +91,17 @@ export function FlowSteps({ flow, story }: { flow: Flow; story?: string }) {
     elapsed.current = p === null ? 0 : durs[p]
     setPos(p)
   }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const route = useMemo(() => ({ steps: flow.steps, active }), [flow.steps, activeKey])
+  // 説明の吹き出しは、場面の最初の手順の線に付ける。その手順にあたる線が構成図になければ、図の下に出す
+  const onEdge = !!active && (() => {
+    const x = flow.steps[active[0]]
+    return model.spec.connections.some((k) => (k.from === x.from && k.to === x.to) || (k.from === x.to && k.to === x.from))
+  })()
+  const route = useMemo(
+    () => ({ steps: flow.steps, active, bubble: active && onEdge ? { step: active[0], content: <CaptionBody key={activeKey} flow={flow} steps={active} /> } : undefined }),
+    // active は描くたびに新しい配列になるので、中身(activeKey)で比べる
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [flow, activeKey, onEdge],
+  )
   const toggle = () => {
     if (playing) setPlaying(false)
     else {
@@ -172,7 +181,11 @@ export function FlowSteps({ flow, story }: { flow: Flow; story?: string }) {
         <div className="-order-1 text-sm leading-normal">
           <div className="grid gap-2">
             <ArchCanvas route={route} />
-            <Caption flow={flow} steps={active} />
+            {active && !onEdge && (
+              <div data-caption aria-live="polite" className="rounded-lg bg-soft px-3.5 py-2.5 text-[15px] leading-relaxed">
+                <CaptionBody flow={flow} steps={active} />
+              </div>
+            )}
             <div data-player className="flex items-center gap-1.5 rounded-lg border border-line bg-panel px-2 py-1.5 text-xs">
               <PlayerButton label="前へ" onClick={() => move(-1)}>
                 <ChevronLeft size={14} aria-hidden="true" />
@@ -211,44 +224,31 @@ export function FlowSteps({ flow, story }: { flow: Flow; story?: string }) {
 }
 
 /**
- * 図の動きと一緒に読む説明。いま光っている場面の手順(「誰が → 誰に: 何をする」)と、その説明を図のすぐ下に出す。
- * 場面が変わるたびに差し替えて、ふわっと出す。高さを決めておき、説明の長さで下の操作バーが上下しないようにする
+ * 場面の説明。いま光っている手順(「誰が → 誰に: 何をする」)と、その説明(say、なければ note)。
+ * ふだんは構成図の、その手順の線のそばに吹き出しで出す(図と文を目で行き来しなくてよいように)。線のない手順だけ図の下に出す
  */
-function Caption({ flow, steps }: { flow: Flow; steps?: number[] }) {
+function CaptionBody({ flow, steps }: { flow: Flow; steps: number[] }) {
   const { model } = useSpecData()
   return (
-    <div data-caption aria-live="polite" className="min-h-24 rounded-lg bg-soft px-3.5 py-2.5">
-      {steps ? (
-        <div key={steps.join()} className="grid animate-page-in gap-2 motion-reduce:animate-none">
-          {steps.map((i) => {
-            const s = flow.steps[i]
-            return (
-              <div key={i} className="grid grid-cols-[1.5rem_minmax(0,1fr)] items-start gap-x-2.5">
-                <span className={cn("mt-px grid size-6 place-items-center rounded-full text-xs font-semibold tabular-nums", s.type === "return" ? "border border-line bg-panel text-muted-foreground" : "bg-primary text-white")}>{i + 1}</span>
-                <span className="grid min-w-0 gap-1">
-                  <span className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted-foreground">
-                    <CompName model={model} id={s.from} />
-                    {s.type === "return" ? <CornerDownLeft size={12} aria-label="に返す" /> : <ArrowRight size={12} aria-label="へ" />}
-                    <CompName model={model} id={s.to} />
-                    <span>:</span>
-                    <span className="font-medium text-ink">{s.label}</span>
-                  </span>
-                  {sayOf(s) && (
-                    <span className="text-[15px] leading-relaxed">
-                      <Markdown text={sayOf(s)} inline />
-                    </span>
-                  )}
-                </span>
-              </div>
-            )
-          })}
-        </div>
-      ) : (
-        <p className="flex h-full min-h-19 items-center gap-2 text-sm text-muted-foreground">
-          <Play size={13} aria-hidden="true" />
-          再生すると、場面ごとの説明が図と一緒に出ます
-        </p>
-      )}
+    <div className="grid gap-2">
+      {steps.map((i) => {
+        const s = flow.steps[i]
+        return (
+          <div key={i} className="grid grid-cols-[1.375rem_minmax(0,1fr)] items-start gap-x-2">
+            <span className={cn("mt-px grid size-5.5 place-items-center rounded-full text-xs font-semibold tabular-nums", s.type === "return" ? "border border-line bg-panel text-muted-foreground" : "bg-primary text-white")}>{i + 1}</span>
+            <span className="grid min-w-0 gap-0.5">
+              <span className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted-foreground">
+                <CompName model={model} id={s.from} />
+                {s.type === "return" ? <CornerDownLeft size={12} aria-label="に返す" /> : <ArrowRight size={12} aria-label="へ" />}
+                <CompName model={model} id={s.to} />
+                <span>:</span>
+                <span className="font-medium text-ink">{s.label}</span>
+              </span>
+              {sayOf(s) && <Markdown text={sayOf(s)} inline />}
+            </span>
+          </div>
+        )
+      })}
     </div>
   )
 }
