@@ -725,7 +725,13 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
   // 枠の高さは、選んだ高さ(h)を使う。測ると、高さを変えた描画がまだ終わっていないとき前の高さが返り、上下にずれる
   const initial = useCallback((g: ElkNode, zoom: number, h: number) => {
     const w = wrap.current?.clientWidth ?? 1000
-    void rf.setViewport({ x: (w - (g.width ?? 0) * zoom) / 2, y: (h - (g.height ?? 0) * zoom) / 2, zoom }).then(() => setFitted(true))
+    // 図の外枠(g.width/height)は上下左右の余白が等しいとは限らないので、描く箱(最上位の部品とゾーン)の範囲の中心を枠の中心に合わせる
+    const kids = g.children ?? []
+    const x0 = kids.length ? Math.min(...kids.map((c) => c.x ?? 0)) : 0
+    const y0 = kids.length ? Math.min(...kids.map((c) => c.y ?? 0)) : 0
+    const x1 = kids.length ? Math.max(...kids.map((c) => (c.x ?? 0) + (c.width ?? 0))) : (g.width ?? 0)
+    const y1 = kids.length ? Math.max(...kids.map((c) => (c.y ?? 0) + (c.height ?? 0))) : (g.height ?? 0)
+    void rf.setViewport({ x: (w - (x0 + x1) * zoom) / 2, y: (h - (y0 + y1) * zoom) / 2, zoom }).then(() => setFitted(true))
   }, [rf])
 
   // 配置が決まったとき、と枠の幅が変わったとき(画面の幅を変えたときなど)に最初の見え方に戻す
@@ -744,12 +750,22 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
       first.current = f
       // 高さを変えてから(次のフレームで)最初の見え方にする
       setHeight(f.frameH)
-      frame = requestAnimationFrame(() => requestAnimationFrame(() => initial(all[d].out, f.scale, f.frameH)))
+      // 枠がすでにその高さになっていれば実際の高さで、まだなら決めた高さで中心に置く(高さが追いついたら上で置き直す)
+      frame = requestAnimationFrame(() => requestAnimationFrame(() => initial(all[d].out, f.scale, wrap.current?.clientHeight || f.frameH)))
     }
     let lastW = wrap.current.clientWidth
+    let lastH = wrap.current.clientHeight
     const ro = new ResizeObserver(([e]) => {
       const w = e.contentRect.width
-      if (Math.abs(w - lastW) < 1) return
+      const h = e.contentRect.height
+      if (Math.abs(w - lastW) < 1) {
+        // 高さだけ変わった(オーバーレイが開き終わる前に測った高さで中心を決めたあと、枠が実際の高さになった)ときは、
+        // 読み手がまだ動かしていなければ実際の高さで中心に置き直す。測った高さと枠の高さがずれると、図が縦に寄って見える
+        if (Math.abs(h - lastH) >= 1 && !moved.current && first.current) initial(all[KEYS[first.current.index]].out, first.current.scale, h)
+        lastH = h
+        return
+      }
+      lastH = h
       // 読み手が拡大・移動したあとは、倍率を保ったまま、見ていた所が枠の中で同じ位置に来るよう横にずらすだけにする
       // (列の幅を変えるたびに最初の見え方へ戻ると、拡大して見ていた所を見失う)
       if (moved.current) {
@@ -870,6 +886,21 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
     // highlight は呼び出しごとに新しい配列になりうるので、中身(hlGiven・routeKey)で比べる
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [all, laid, dir, model, changed, hover, hlGiven, routeKey])
+
+  // 描いた部品が変わったら(向きの切り替え・配置のやり直し)、読み手がまだ動かしていなければ、実際に描いた部品の範囲で中心に置き直す。
+  // 配置の結果から決めた中心は、描く部品がまだ前の向きのままのときや、配置をやり直したあとにずれることがあった
+  useEffect(() => {
+    if (!nodes.length || moved.current || !first.current) return
+    const scale = first.current.scale
+    const frame = requestAnimationFrame(() => {
+      const top = rf.getNodes().filter((n) => !n.parentId)
+      if (!top.length || !wrap.current) return
+      const b = rf.getNodesBounds(top)
+      if (!b.width || moved.current) return
+      void rf.setViewport({ x: (wrap.current.clientWidth - (2 * b.x + b.width) * scale) / 2, y: (wrap.current.clientHeight - (2 * b.y + b.height) * scale) / 2, zoom: scale })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [nodes, rf])
 
   return (
     <div

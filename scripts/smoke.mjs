@@ -460,10 +460,12 @@ const checkFrame = async (name, sandbox, scheme) => {
               const fr = f.getBoundingClientRect()
               const cx = (Math.min(...ns.map((n) => n.left)) + Math.max(...ns.map((n) => n.right))) / 2
               const cy = (Math.min(...ns.map((n) => n.top)) + Math.max(...ns.map((n) => n.bottom))) / 2
-              return Math.max(Math.abs(cx - (fr.left + fr.right) / 2), Math.abs(cy - (fr.top + fr.bottom) / 2))
+              const g = Math.max(Math.abs(cx - (fr.left + fr.right) / 2), Math.abs(cy - (fr.top + fr.bottom) / 2))
+              globalThis.__offDetail = `dx=${Math.round(cx - (fr.left + fr.right) / 2)} dy=${Math.round(cy - (fr.top + fr.bottom) / 2)} frame=${Math.round(fr.width)}x${Math.round(fr.height)} wrap=${f.parentElement?.clientHeight} vp=${f.querySelector(".react-flow__viewport")?.style.transform} layout=${f.parentElement?.getAttribute("data-layout")} nodes=${ns.length} bbox=${Math.round(Math.min(...ns.map((n) => n.top)) - fr.top)}..${Math.round(Math.max(...ns.map((n) => n.bottom)) - fr.top)}`
+              return g
             })
           let gap = null
-          if (kind === "arch" && !(await until(async () => (gap = await off()) !== null && gap < 3, 4000))) failures.push(`spec ${s} ${name} ${scheme} 構成図を大きく見ると、図の中心が枠の中心から ${gap === null ? "?" : Math.round(gap)}px ずれる`)
+          if (kind === "arch" && !(await until(async () => (gap = await off()) !== null && gap < 3, 4000))) failures.push(`spec ${s} ${name} ${scheme} 構成図を大きく見ると、図の中心が枠の中心から ${gap === null ? "?" : Math.round(gap)}px ずれる(${await ov.evaluate(() => globalThis.__offDetail)})`)
           // 閉じる: 1つ目は Esc、ほかは閉じるボタン(どちらでも閉じる)
           if (k === 0) await page.keyboard.press("Escape")
           else await ov.getByRole("button", { name: "閉じる" }).click()
