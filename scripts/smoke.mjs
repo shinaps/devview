@@ -294,6 +294,8 @@ const checkFrame = async (name, sandbox, scheme) => {
         const k = await links.count()
         // 見出しが1つ以下の文書には目次を出さない
         if (!k) return
+        // 図の配置(高さが決まる)が終わってから押す。終わる前に送ると、上の図の枠が伸びて見出しが画面の外へずれる
+        await until(() => app.locator("main").evaluate((m) => !m.querySelector(".react-flow.invisible")), 5000)
         await links.nth(k - 1).click()
         const seen = () =>
           app.locator("main article [data-heading]").nth(k - 1).evaluate((h) => {

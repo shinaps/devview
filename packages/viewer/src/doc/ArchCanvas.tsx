@@ -471,7 +471,7 @@ function ElkEdge({ data, markerEnd, markerStart }: EdgeProps<Edge<EdgeData>>) {
   const box = data.labelBox
   return (
     <>
-      <BaseEdge path={roundedPath(data.points)} markerEnd={markerEnd} markerStart={markerStart} style={edgeStyle(data)} />
+      <BaseEdge path={roundedPath(data.points)} markerEnd={markerEnd} markerStart={markerStart} style={edgeStyle(data)} className="animate-page-in motion-reduce:animate-none" />
       {data.travel && (
         // 手順を1つ光らせているときは、やりとりの向きに点を流す(返す手順は線の向きと逆に流れる)。動きを減らす設定では出さない
         <circle r={4} className="fill-primary motion-reduce:hidden">
@@ -745,7 +745,8 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
         data: { id: c.id, name: c.name, tech: c.tech, desc: c.desc, kind: c.kind, icon: c.icon, provider: ownProvider(c), tip: tipSide(ox + n.x!, oy + n.y!), change: c.change, review: model.review.get(c.id)?.status, state, flash: changed.has(c.id), impacts: model.impactsFor(c.id).map((x) => x.id) },
         draggable: false,
         // 指を置いた部品を、ほかの部品より前に出す(説明の吹き出しが隠れないように)。React Flow が z-index をインラインで書くので ! で上書きする
-        className: "group/node hover:z-[1001]!",
+        // 並べ直したとき(枠の幅で向きが変わったとき)は、部品が新しい位置へ動く
+        className: "group/node hover:z-[1001]! transition-transform duration-300 motion-reduce:transition-none",
         width: NW,
         height: NH,
       }
@@ -755,7 +756,7 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
       for (const n of ns) {
         if (n.id.startsWith("zone:")) {
           const z = zones.get(n.id.slice(5))!
-          nodes.push({ id: n.id, type: "zone", parentId, position: { x: n.x!, y: n.y! }, data: { name: z.name, provider: z.provider }, style: { width: n.width, height: n.height }, selectable: false, draggable: false, focusable: false, zIndex: -1 })
+          nodes.push({ id: n.id, type: "zone", parentId, position: { x: n.x!, y: n.y! }, data: { name: z.name, provider: z.provider }, style: { width: n.width, height: n.height }, className: "transition-[transform,width,height] duration-300 motion-reduce:transition-none", selectable: false, draggable: false, focusable: false, zIndex: -1 })
           add(n.children ?? [], n.id, ox + n.x!, oy + n.y!)
         } else nodes.push(compNode(n, parentId, ox, oy))
       }
@@ -767,7 +768,8 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
       const color = edgeColor(state, k.change === "removed")
       const marker = { type: MarkerType.ArrowClosed, color, width: 14, height: 14 }
       return {
-        id: `e${i}`,
+        // 向きを変えて並べ直したときは、線を作り直して新しい配置で浮かび上がらせる(曲がり方が変わる線は形を補間できないため)
+        id: `e${i}-${dir}`,
         source: k.from,
         target: k.to,
         type: "elk",
@@ -781,7 +783,7 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
     return { nodes, edges }
     // highlight は呼び出しごとに新しい配列になりうるので、中身(hlGiven・routeKey)で比べる
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [all, laid, model, changed, hover, hlGiven, routeKey])
+  }, [all, laid, dir, model, changed, hover, hlGiven, routeKey])
 
   return (
     <div
@@ -802,7 +804,7 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
         elementsSelectable={false}
         onNodeMouseEnter={(_, n) => n.type === "comp" && setHover({ node: n.id })}
         onNodeMouseLeave={() => setHover(null)}
-        onEdgeMouseEnter={(_, e) => setHover({ edge: Number(e.id.slice(1)) })}
+        onEdgeMouseEnter={(_, e) => setHover({ edge: parseInt(e.id.slice(1)) })}
         onEdgeMouseLeave={() => setHover(null)}
         // 読み手の操作(ドラッグ・ピンチ・Ctrl/⌘ + ホイール)だけ印を付ける。プログラムで動かしたときは event がない
         onMoveStart={(e) => e && (moved.current = true)}
