@@ -1,4 +1,4 @@
-import { ASPECT_LABEL, type FocusAspectKind, type ReviewStatusKind } from "@shinaps/devview-schema"
+import { ASPECT_LABEL, type Focus, type FocusAspectKind, type ReviewStatusKind } from "@shinaps/devview-schema"
 import { CircleHelp, Database, Eraser, Gauge, LifeBuoy, MousePointerClick, Puzzle, Shapes, ShieldCheck, Zap, type LucideIcon } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { cn } from "@/lib/utils"
@@ -38,39 +38,9 @@ export function Review() {
 
       {r.focus.length > 0 && (
         <Section title="見るべき所" count={r.focus.length}>
-          {r.focus.map((f) => {
-            const Icon = ASPECT_ICON[f.aspect]
-            return (
-              <Card key={f.id} data-ref={f.id} className="p-0">
-                <div className="grid gap-3 px-4.5 py-4">
-                  {/* 題・説明・聞きたいこと・関係する要素は ID の列の右で頭をそろえる(観点の札の幅で題の位置が変わらないよう、札は右端に置く)。コードは幅を使うので左端から */}
-                  <div className="grid grid-cols-[44px_minmax(0,1fr)_auto] items-start gap-x-3">
-                    <RowId>{f.id}</RowId>
-                    <h3 className="text-base font-semibold">{f.title}</h3>
-                    <Badge variant="secondary">
-                      <Icon aria-hidden="true" />
-                      {ASPECT_LABEL[f.aspect]}
-                    </Badge>
-                  </div>
-                  {f.why && <p className="ml-14 max-w-[80ch] text-sm text-muted-foreground max-md:ml-0">{f.why}</p>}
-                  {f.ask && (
-                    <p className="ml-14 flex max-w-[80ch] gap-2 rounded-lg bg-primary-soft px-3 py-2 text-sm max-md:ml-0">
-                      <CircleHelp size={15} aria-hidden="true" className="mt-0.5 flex-none text-primary" />
-                      {f.ask}
-                    </p>
-                  )}
-                  {f.targets.length > 0 && (
-                    <div className={cn(chipsClass, "ml-14 max-md:ml-0")}>
-                      {f.targets.map((t) => (
-                        <RefChip key={t} id={t} />
-                      ))}
-                    </div>
-                  )}
-                  <CodeLocations code={f.code} />
-                </div>
-              </Card>
-            )
-          })}
+          {r.focus.map((f) => (
+            <FocusCard key={f.id} f={f} />
+          ))}
         </Section>
       )}
 
@@ -102,5 +72,40 @@ export function Review() {
         </Prose>
       )}
     </Page>
+  )
+}
+
+/** 見るべき所1件のカード(題・観点・理由・聞きたいこと・関係する要素・コード)。実装レビューのビューと文書の埋め込みで使う */
+export function FocusCard({ f }: { f: Focus }) {
+  const Icon = ASPECT_ICON[f.aspect]
+  return (
+    <Card data-ref={f.id} className="p-0">
+      <div className="grid gap-3 px-4.5 py-4">
+        {/* 題・説明・聞きたいこと・関係する要素は ID の列の右で頭をそろえる(観点の札の幅で題の位置が変わらないよう、札は右端に置く)。コードは幅を使うので左端から */}
+        <div className="grid grid-cols-[44px_minmax(0,1fr)_auto] items-start gap-x-3">
+          <RowId>{f.id}</RowId>
+          <h3 className="text-base font-semibold">{f.title}</h3>
+          <Badge variant="secondary">
+            <Icon aria-hidden="true" />
+            {ASPECT_LABEL[f.aspect]}
+          </Badge>
+        </div>
+        {f.why && <p className="ml-14 max-w-[80ch] text-sm text-muted-foreground max-md:ml-0">{f.why}</p>}
+        {f.ask && (
+          <p className="ml-14 flex max-w-[80ch] gap-2 rounded-lg bg-primary-soft px-3 py-2 text-sm max-md:ml-0">
+            <CircleHelp size={15} aria-hidden="true" className="mt-0.5 flex-none text-primary" />
+            {f.ask}
+          </p>
+        )}
+        {f.targets.length > 0 && (
+          <div className={cn(chipsClass, "ml-14 max-md:ml-0")}>
+            {f.targets.map((t) => (
+              <RefChip key={t} id={t} />
+            ))}
+          </div>
+        )}
+        <CodeLocations code={f.code} />
+      </div>
+    </Card>
   )
 }

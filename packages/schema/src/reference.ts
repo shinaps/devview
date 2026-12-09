@@ -87,7 +87,8 @@ export function referenceTable(): string {
       const el = unwrap(d.element!).inner
       if (def(el).type === "object") addRow(`${k}[]`, el, rows, seen)
       else rows.push({ labels: [`${k}[]`], schema: el, cells: [], doc: m.doc ?? "文字列" })
-    } else if (k === "data") for (const [dk, dv] of Object.entries(d.shape!)) addRow(`data.${dk}[]`, unwrap(def(unwrap(dv).inner).element!).inner, rows, seen)
+    } else if (d.type !== "object") rows.push({ labels: [k], schema: inner, cells: [], doc: m.doc ?? "文字列" })
+    else if (k === "data") for (const [dk, dv] of Object.entries(d.shape!)) addRow(`data.${dk}[]`, unwrap(def(unwrap(dv).inner).element!).inner, rows, seen)
     else {
       const at = rows.length
       addRow(k, inner, rows, seen)

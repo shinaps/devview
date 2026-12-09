@@ -68,7 +68,7 @@ export function Stories() {
   )
 }
 
-function StoryCard({ story: st, flows, home, open, onToggle }: { story: Story; flows: Flow[]; home: Map<string, string>; open: boolean; onToggle: () => void }) {
+export function StoryCard({ story: st, flows, home, open, onToggle }: { story: Story; flows: Flow[]; home: Map<string, string>; open: boolean; onToggle: () => void }) {
   const { model } = useSpecData()
   const { select, selected } = useUI()
   const endpoints = st.refs.flatMap((r) => model.endpoints.get(r) ?? [])
@@ -153,7 +153,7 @@ function Endpoints({ items }: { items: Endpoint[] }) {
 }
 
 /** フローの見出しとシーケンス図。同じフローが複数のストーリーに出るときも、選択と影響・実装の印はどこでも同じに出す */
-function FlowBlock({ flow, story, first, anchor }: { flow: Flow; story?: string; first?: boolean; anchor: boolean }) {
+export function FlowBlock({ flow, story, first, anchor }: { flow: Flow; story?: string; first?: boolean; anchor: boolean }) {
   const { select, selected } = useUI()
   const current = selected === flow.id
   return (

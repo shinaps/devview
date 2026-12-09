@@ -252,6 +252,10 @@ export const Spec = z.object({
   questions: z.array(Question).default([]),
   assumptions: z.array(Text).default([]),
   review: Review.optional(),
+  doc: doc(
+    Text.optional(),
+    "人に読ませる文書(Markdown)。あれば最初に開くページになる。書き方は「文書の書き方」",
+  ),
 })
 
 export type Spec = z.infer<typeof Spec>
@@ -347,13 +351,62 @@ export function endpointLinks(e: Endpoint) {
   return { links, components: new Set([e.component, ...links.flatMap((k) => [k.from, k.to])]) }
 }
 
-/** 実装レビューのコードの場所すべて(見るべき所と照合の両方)を、検証パス付きで */
-export function reviewCodes(review: Spec["review"]) {
-  if (!review) return []
+/** スペックが指すコードの場所すべて(実装レビューの見るべき所・照合と、文書の差分)を、検証パス付きで */
+export function specCodes(spec: Spec) {
+  const review = spec.review
   return [
-    ...review.focus.flatMap((f, i) => f.code.map((code, j) => ({ code, path: `review.focus.${i}.code.${j}` }))),
-    ...review.items.flatMap((r, i) => r.code.map((code, j) => ({ code, path: `review.items.${i}.code.${j}` }))),
+    ...(review?.focus ?? []).flatMap((f, i) => f.code.map((code, j) => ({ code, path: `review.focus.${i}.code.${j}` }))),
+    ...(review?.items ?? []).flatMap((r, i) => r.code.map((code, j) => ({ code, path: `review.items.${i}.code.${j}` }))),
+    ...parseDoc(spec.doc ?? "").flatMap((b) => (b.type === "diff" ? [{ code: b.code, path: `doc(${b.line} 行目)` }] : [])),
   ]
+}
+
+/**
+ * 文書の中身。Markdown の地の文と、埋め込みのブロックに分ける。check とビューアが同じ読み方をするよう、ここだけで読む。
+ * - ```devview E-1 I-2``` : 要素(ID)ごとに、その種類の部品(API のカード・影響のカードなど)を出す。見るべき所(R-n)も指せる
+ * - ```devview arch API PHOTOS``` : 構成図。部品 ID を書くと、その部品を強調する
+ * - ```diff path/to/file.ts:58``` + 中身(unified 形式) : 左右に並べた差分
+ * 囲みの中身は、devview のブロックでは使わない。ほかの言語の囲みは、ふつうのコードとして出す
+ */
+export type DocBlock =
+  | { type: "md"; text: string; line: number }
+  | { type: "embed"; ids: string[]; line: number }
+  | { type: "arch"; ids: string[]; line: number }
+  | { type: "diff"; code: CodeRef; line: number }
+  | { type: "code"; lang: string; text: string; line: number }
+export function parseDoc(md: string): DocBlock[] {
+  const out: DocBlock[] = []
+  const lines = md.split("\n")
+  let text: string[] = []
+  let start = 1
+  const flush = () => {
+    if (text.join("").trim()) out.push({ type: "md", text: text.join("\n"), line: start })
+    text = []
+  }
+  for (let i = 0; i < lines.length; i++) {
+    const open = /^(`{3,})\s*(\S*)\s*(.*)$/.exec(lines[i])
+    if (!open) {
+      if (!text.length) start = i + 1
+      text.push(lines[i])
+      continue
+    }
+    flush()
+    const [, fence, lang, rest] = open
+    const body: string[] = []
+    let j = i + 1
+    for (; j < lines.length && !lines[j].startsWith(fence); j++) body.push(lines[j])
+    const line = i + 1
+    const words = rest.split(/[\s,]+/).filter(Boolean)
+    if (lang === "devview") out.push(words[0] === "arch" ? { type: "arch", ids: words.slice(1), line } : { type: "embed", ids: words, line })
+    else if (lang === "diff" && words[0]) {
+      const m = /^(.+?)(?::(\d+))?$/.exec(words[0])!
+      out.push({ type: "diff", code: { path: m[1], line: m[2] ? Number(m[2]) : undefined, diff: body.join("\n") }, line })
+    } else out.push({ type: "code", lang, text: body.join("\n"), line })
+    i = j
+    start = j + 2
+  }
+  flush()
+  return out
 }
 
 /** どのストーリーにも紐づかない API(削除するものは除く) */
@@ -394,6 +447,8 @@ export function isSecretEnv(path: string): boolean {
 const MAX_FOCUS = 7
 /** 差分は判断に要る部分だけ。1か所がこれより長いと、要点を探す手間が増える */
 const MAX_DIFF_LINES = 40
+/** 文書の地の文(ブロックを除く)の上限。1ページで読み切れる長さに収め、細部は埋め込んだ部品に任せる */
+const MAX_DOC_CHARS = 2500
 
 /** スキーマ検証と参照チェックをまとめて行う。 */
 export function validate(raw: unknown): Validation {
@@ -483,6 +538,13 @@ export function validate(raw: unknown): Validation {
     if (x.change !== "removed") warnings.push({ path: `${x.path}.replacedBy`, message: `${x.id} は削除(removed)ではないのに replacedBy があります` })
   }
 
+  // 書いた差分はそのまま HTML に入る。本物の .env の差分に値が見えていたら伏せさせる(実装レビューと文書の両方)
+  for (const { code: k, path: p } of specCodes(spec)) {
+    const lines = k.diff?.split("\n") ?? []
+    if (lines.length > MAX_DIFF_LINES) warnings.push({ path: `${p}.diff`, message: `${k.path} の差分が ${lines.length} 行あります。判断に要る部分だけ(${MAX_DIFF_LINES} 行まで)にしてください` })
+    if (isSecretEnv(k.path) && lines.some((l) => /^[+\- ]\s*[\w.]+\s*=\s*(?!x+\s*$|\*+\s*$|$)\S/i.test(l)))
+      warnings.push({ path: `${p}.diff`, message: `${k.path} の差分に値が見えています。HTML に入るので xxx などに伏せてください` })
+  }
   if (spec.review) {
     const seenTargets = new Set<string>()
     spec.review.items.forEach((r, i) => {
@@ -500,18 +562,29 @@ export function validate(raw: unknown): Validation {
     })
     if (spec.review.focus.length > MAX_FOCUS)
       warnings.push({ path: "review.focus", message: `見るべき所が ${spec.review.focus.length} 件あります。人が判断すべき所だけ、${MAX_FOCUS} 件までに絞ってください` })
-    // 書いた差分はそのまま HTML に入る。本物の .env の差分に値が見えていたら伏せさせる
-    for (const { code: k, path: p } of reviewCodes(spec.review)) {
-      const lines = k.diff?.split("\n") ?? []
-      if (lines.length > MAX_DIFF_LINES) warnings.push({ path: `${p}.diff`, message: `${k.path} の差分が ${lines.length} 行あります。判断に要る部分だけ(${MAX_DIFF_LINES} 行まで)にしてください` })
-      if (isSecretEnv(k.path) && lines.some((l) => /^[+\- ]\s*[\w.]+\s*=\s*(?!x+\s*$|\*+\s*$|$)\S/i.test(l)))
-        warnings.push({ path: `${p}.diff`, message: `${k.path} の差分に値が見えています。HTML に入るので xxx などに伏せてください` })
-    }
     // 新規・変更した要素は、どれもレビューで確かめる
     // 削除も、実際に消えたかを確かめる
     for (const x of elements(spec))
       if (((x.changeable && x.change) || x.kind === "story") && !seenTargets.has(x.id))
         warnings.push({ path: x.path, message: `${x.id} は${x.change ? `${CHANGE_LABEL[x.change]}ですが、` : ""}実装レビューにありません` })
+  }
+
+  // 文書: 埋め込んだ ID が引けるか、地の文が1ページで読み切れる長さか
+  if (spec.doc !== undefined) {
+    const focusIds = new Set(spec.review?.focus.map((f) => f.id))
+    const blocks = parseDoc(spec.doc)
+    for (const b of blocks) {
+      const at = `doc(${b.line} 行目)`
+      if (b.type === "embed") {
+        need(b.ids.length > 0, at, "```devview の後ろに、出す要素の ID を書いてください")
+        b.ids.forEach((id) => need(all.has(id) || focusIds.has(id), at, `参照 "${id}" がありません`))
+      }
+      if (b.type === "arch") b.ids.forEach((id) => need(comps.has(id) || zones.has(id), at, `部品 "${id}" がありません`))
+      if (b.type === "diff") need(!!b.code.diff?.trim(), at, `${b.code.path} の差分が空です`)
+    }
+    const prose = blocks.reduce((n, b) => n + (b.type === "md" ? b.text.replace(/\s/g, "").length : 0), 0)
+    if (prose > MAX_DOC_CHARS) warnings.push({ path: "doc", message: `文書の地の文が ${prose} 字あります。結論を先に、${MAX_DOC_CHARS} 字までに絞り、細部は埋め込む部品に任せてください` })
+    if (!blocks.some((b) => b.type !== "md" && b.type !== "code")) warnings.push({ path: "doc", message: "文書に部品・構成図・差分のブロックがありません。文だけでは伝わりにくい所に埋め込んでください" })
   }
 
   const referenced = new Set(spec.stories.flatMap((s) => s.refs))

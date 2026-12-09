@@ -84,7 +84,7 @@ export function Sidebar({ onSearch }: { onSearch: () => void }) {
                   key={v}
                   href={`#${v}`}
                   className={sideItemClass}
-                  aria-current={(views.includes(view) ? view : "overview") === v ? "page" : undefined}
+                  aria-current={(views.includes(view) ? view : views[0]) === v ? "page" : undefined}
                   aria-label={M.label}
                   onClick={(e) => {
                     e.preventDefault()

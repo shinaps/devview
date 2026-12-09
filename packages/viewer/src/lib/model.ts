@@ -1,14 +1,17 @@
-import { CHANGE_LABEL, elements, endpointLinks, reviewCodes, type Bucket, type CodeRef, type Component, type Decision, type ElementKind, type Endpoint, type Flow, type Impact, type Question, type ReviewItem, type Spec, type Story, type Table, type Validation } from "@shinaps/devview-schema"
+import { CHANGE_LABEL, elements, endpointLinks, specCodes, type Bucket, type CodeRef, type Component, type Decision, type ElementKind, type Endpoint, type Flow, type Impact, type Question, type ReviewItem, type Spec, type Story, type Table, type Validation } from "@shinaps/devview-schema"
 
 export { CHANGE_LABEL }
 
-export type View = "overview" | "impacts" | "stories" | "api" | "data" | "review"
-export const VIEWS: View[] = ["overview", "impacts", "stories", "api", "data", "review"]
+export type View = "doc" | "overview" | "impacts" | "stories" | "api" | "data" | "review"
+/** 並びはサイドバーの順。文書があればいちばん上で、最初に開くページになる(viewsFor の先頭) */
+export const VIEWS: View[] = ["doc", "overview", "impacts", "stories", "api", "data", "review"]
 /**
  * ビューごとの件数(サイドバーに出す)。0 のビューは出さない: エージェントは作業範囲の分だけ書くので、API やデータのない依頼もある。
  * 概要はいつも出す。フローはストーリーのビューで、関わるストーリーの中に出す
  */
-export const viewCounts = (spec: Spec): Record<View, number> => ({
+export const viewCounts = (spec: Spec): Record<View, number | undefined> => ({
+  // 文書は1枚なので件数は出さない(出すかどうかは viewsFor で決める)
+  doc: undefined,
   overview: spec.components.length,
   impacts: spec.impacts.length,
   stories: spec.stories.length || spec.flows.length,
@@ -19,7 +22,7 @@ export const viewCounts = (spec: Spec): Record<View, number> => ({
 })
 export const viewsFor = (spec: Spec): View[] => {
   const n = viewCounts(spec)
-  return VIEWS.filter((v) => v === "overview" || n[v] > 0)
+  return VIEWS.filter((v) => v === "overview" || (v === "doc" ? !!spec.doc?.trim() : (n[v] ?? 0) > 0))
 }
 
 export type RefKind = ElementKind
@@ -172,7 +175,7 @@ export function buildModel(spec: Spec, sources: Record<string, string> = {}, roo
     questionsFor: (id) => questionsByTarget.get(id) ?? [],
     review: new Map((spec.review?.items ?? []).map((r) => [r.target, r])),
     // 同じ場所を複数の所から指すときは、差分の付いたものを残す
-    code: reviewCodes(spec.review)
+    code: specCodes(spec)
       .map((x) => x.code)
       .reduce((m, c) => (m.get(codeKey(c))?.diff ? m : m.set(codeKey(c), c)), new Map<string, CodeRef>()),
     sources,

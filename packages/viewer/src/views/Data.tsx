@@ -1,3 +1,4 @@
+import type { Bucket, Table } from "@shinaps/devview-schema"
 import { FileJson } from "lucide-react"
 import { TableCell, TableRow } from "@/components/ui/table"
 import { Card, CardFoot, CardHead, CardTitle, Change, Checks, chipsClass, FieldTable, FieldTree, FieldType, KindIcon, Page, RefChip, ImpactOf, ReviewOf, Tag } from "../components/parts"
@@ -5,79 +6,14 @@ import { useSpecData, useUI } from "../lib/store"
 
 export function Data() {
   const { model } = useSpecData()
-  const { select, selected } = useUI()
   const s = model.spec
-  /** 置き場所の部品の種類アイコン。部品が見つからなければファイルのアイコン */
-  const storeIcon = (store: string) => {
-    const c = model.components.get(store)
-    return c ? (
-      <KindIcon kind={c.kind} size="sm" />
-    ) : (
-      <span className="grid size-6 flex-none place-items-center rounded-md border border-line bg-soft text-faint">
-        <FileJson size={14} aria-hidden="true" />
-      </span>
-    )
-  }
   return (
     <Page title="データ">
-      {s.data.tables.map((t) => {
-        return (
-          <Card key={t.name} data-ref={t.name} current={selected === t.name}>
-            <CardHead onClick={() => select(t.name)} selected={selected === t.name}>
-              {storeIcon(t.store)}
-              <CardTitle removed={t.change === "removed"}>{t.name}</CardTitle>
-              <Change change={t.change} />
-              <ReviewOf id={t.name} label />
-              <ImpactOf id={t.name} />
-              {t.file && <code className="min-w-0 text-xs wrap-anywhere text-muted-foreground">{t.file}</code>}
-            </CardHead>
-            <FieldTable cols={["name", "type", "key", "desc"]}>
-              <FieldTree
-                items={t.columns}
-                row={(c, name, path) => (
-                  <TableRow data-change={c.change} data-field={path}>
-                    <TableCell>
-                      <span className="inline-flex flex-wrap items-center gap-1.5">
-                        {name}
-                        {c.change && <Change change={c.change} />}
-                        {path === c.name && <ImpactOf id={`${t.name}.${c.name}`} />}
-                      </span>
-                    </TableCell>
-                    <TableCell>
-                      <FieldType>{c.type}</FieldType>
-                    </TableCell>
-                    <TableCell>
-                      {c.key && <KeyTag k={c.key} table={t.name} names={top(t.columns)} />}
-                    </TableCell>
-                    <TableCell className="text-muted-foreground">{c.desc}</TableCell>
-                  </TableRow>
-                )}
-              />
-            </FieldTable>
-            {t.accessedBy.length > 0 && (
-              <CardFoot>
-                <div className={chipsClass}>
-                  {t.accessedBy.map((a) => (
-                    <RefChip key={a} id={a} />
-                  ))}
-                </div>
-              </CardFoot>
-            )}
-          </Card>
-        )
-      })}
+      {s.data.tables.map((t) => (
+        <TableCard key={t.name} t={t} />
+      ))}
       {s.data.buckets.map((b) => (
-        <Card key={b.name} data-ref={b.name} current={selected === b.name}>
-          <CardHead onClick={() => select(b.name)} selected={selected === b.name}>
-            {storeIcon(b.store)}
-            <CardTitle removed={b.change === "removed"}>{b.name}</CardTitle>
-            <Change change={b.change} />
-            <ReviewOf id={b.name} label />
-            <ImpactOf id={b.name} />
-            <code className="min-w-0 text-xs text-muted-foreground">{b.key}</code>
-          </CardHead>
-          <Checks items={b.rules} className="px-4.5 py-3.5" />
-        </Card>
+        <BucketCard key={b.name} b={b} />
       ))}
     </Page>
   )
@@ -118,5 +54,83 @@ function KeyTag({ k, table, names }: { k: string; table: string; names: Set<stri
     <button type="button" title={`${hint}(押すと ${target} へ移る)`} onClick={jump} className="cursor-pointer rounded-md hover:opacity-80">
       <Tag className="underline decoration-dotted underline-offset-2">{k}</Tag>
     </button>
+  )
+}
+
+/** 置き場所の部品の種類アイコン。部品が見つからなければファイルのアイコン */
+function StoreIcon({ store }: { store: string }) {
+  const { model } = useSpecData()
+  const c = model.components.get(store)
+  return c ? (
+    <KindIcon kind={c.kind} size="sm" />
+  ) : (
+    <span className="grid size-6 flex-none place-items-center rounded-md border border-line bg-soft text-faint">
+      <FileJson size={14} aria-hidden="true" />
+    </span>
+  )
+}
+
+/** テーブル1つのカード(列の木と、使う部品)。データのビューと文書の埋め込みで使う */
+export function TableCard({ t }: { t: Table }) {
+  const { select, selected } = useUI()
+  return (
+    <Card data-ref={t.name} current={selected === t.name}>
+      <CardHead onClick={() => select(t.name)} selected={selected === t.name}>
+        <StoreIcon store={t.store} />
+        <CardTitle removed={t.change === "removed"}>{t.name}</CardTitle>
+        <Change change={t.change} />
+        <ReviewOf id={t.name} label />
+        <ImpactOf id={t.name} />
+        {t.file && <code className="min-w-0 text-xs wrap-anywhere text-muted-foreground">{t.file}</code>}
+      </CardHead>
+      <FieldTable cols={["name", "type", "key", "desc"]}>
+        <FieldTree
+          items={t.columns}
+          row={(c, name, path) => (
+            <TableRow data-change={c.change} data-field={path}>
+              <TableCell>
+                <span className="inline-flex flex-wrap items-center gap-1.5">
+                  {name}
+                  {c.change && <Change change={c.change} />}
+                  {path === c.name && <ImpactOf id={`${t.name}.${c.name}`} />}
+                </span>
+              </TableCell>
+              <TableCell>
+                <FieldType>{c.type}</FieldType>
+              </TableCell>
+              <TableCell>{c.key && <KeyTag k={c.key} table={t.name} names={top(t.columns)} />}</TableCell>
+              <TableCell className="text-muted-foreground">{c.desc}</TableCell>
+            </TableRow>
+          )}
+        />
+      </FieldTable>
+      {t.accessedBy.length > 0 && (
+        <CardFoot>
+          <div className={chipsClass}>
+            {t.accessedBy.map((a) => (
+              <RefChip key={a} id={a} />
+            ))}
+          </div>
+        </CardFoot>
+      )}
+    </Card>
+  )
+}
+
+/** バケット1つのカード(キーの形と決まり) */
+export function BucketCard({ b }: { b: Bucket }) {
+  const { select, selected } = useUI()
+  return (
+    <Card data-ref={b.name} current={selected === b.name}>
+      <CardHead onClick={() => select(b.name)} selected={selected === b.name}>
+        <StoreIcon store={b.store} />
+        <CardTitle removed={b.change === "removed"}>{b.name}</CardTitle>
+        <Change change={b.change} />
+        <ReviewOf id={b.name} label />
+        <ImpactOf id={b.name} />
+        <code className="min-w-0 text-xs text-muted-foreground">{b.key}</code>
+      </CardHead>
+      <Checks items={b.rules} className="px-4.5 py-3.5" />
+    </Card>
   )
 }

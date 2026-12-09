@@ -14,12 +14,13 @@ import { storage } from "./lib/storage"
 import { SpecProvider, useSpecData, useUI } from "./lib/store"
 import { Api } from "./views/Api"
 import { Data } from "./views/Data"
+import { Doc } from "./views/Doc"
 import { Impacts } from "./views/Impacts"
 import { Overview } from "./views/Overview"
 import { Review } from "./views/Review"
 import { Stories } from "./views/Stories"
 
-const PAGES = { overview: Overview, impacts: Impacts, stories: Stories, api: Api, data: Data, review: Review }
+const PAGES = { doc: Doc, overview: Overview, impacts: Impacts, stories: Stories, api: Api, data: Data, review: Review }
 
 function Shell() {
   const { view, setView, inspector, selected, select } = useUI()
@@ -27,8 +28,9 @@ function Shell() {
   const showSide = inspector && selected !== null
   const [palette, setPalette] = useState(false)
   const wide = useMinWidth("xl")
-  // #review や #api で開いても、中身のないビューなら概要を出す
-  const Page = PAGES[viewsFor(model.spec).includes(view) ? view : "overview"]
+  // #review や #api で開いても、中身のないビューなら先頭のビュー(文書か概要)を出す
+  const views = viewsFor(model.spec)
+  const Page = PAGES[views.includes(view) ? view : views[0]]
 
   useEffect(() => {
     const on = (e: KeyboardEvent) => {

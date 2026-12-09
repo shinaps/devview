@@ -1,4 +1,4 @@
-import type { Field } from "@shinaps/devview-schema"
+import type { Endpoint, Field } from "@shinaps/devview-schema"
 import { ArrowDownToLine, ArrowUpFromLine, Network, OctagonAlert, Timer } from "lucide-react"
 import { useCallback, useMemo, type CSSProperties, type ReactNode } from "react"
 import {
@@ -87,8 +87,6 @@ export function Api() {
   const current = (selected && model.endpoints.get(selected)) || eps[0]
   // 詳細は下のカードに出るので、インスペクタは開かない
   const onSelect = useCallback((id: string) => select(id, { inspector: false }), [select])
-  // 構成図は spec が変わるたびに配置し直すので、同じ API の間は同じものを渡す
-  const calls = useMemo(() => (current?.calls.length ? endpointSpec(model.spec, current) : undefined), [model.spec, current])
   // API のないスペックではこのビューを出さない(viewsFor)
   if (!current) return null
   return (
@@ -135,89 +133,99 @@ export function Api() {
         ))}
       </Listbox>
 
-      <Card className="mt-4" data-copy={current.id}>
-        <CardHead>
-          <Method method={current.method} />
-          <CardTitle mono removed={current.change === "removed"}>{current.path}</CardTitle>
-          <Change change={current.change} />
-          <ReviewOf id={current.id} label />
-          <ImpactOf id={current.id} />
-          <span className="ml-auto flex min-w-0 items-center gap-4">
-            {current.cache && <Cache text={current.cache} />}
-            {current.auth && <span className="text-xs whitespace-nowrap text-muted-foreground">{current.auth}</span>}
-          </span>
-        </CardHead>
-        <ReviewNote id={current.id} />
-        {calls && (
-          // この API がたどる部品の構成。概要の構成図と同じ描き方で、API ごとの設計を判断できるようにする
-          <section className="border-b border-line">
-            <SubHead>
-              <Network size={13} />
-              構成
-            </SubHead>
-            <div className="px-4.5 pb-4">
-              <ArchCanvas key={current.id} spec={calls} compact />
-            </div>
-          </section>
-        )}
-        {/*
-          リクエスト・レスポンス・エラーの表を1つのグリッドに乗せ、列(名前・型・説明)の始まりをそろえる。
-          幅に余裕があればリクエストとレスポンスを左右に並べ、エラーは左の列に合わせる
-        */}
-        <div className="@container">
-          <div
-            data-cols
-            style={{ "--one": fieldTracks(TRACKS), "--two": `${fieldTracks(TRACKS)} ${fieldTracks(TRACKS)}` } as CSSProperties}
-            className="md:grid md:grid-cols-(--one) md:@min-[880px]:grid-cols-(--two) md:[&_[data-slot=table-container]]:contents"
-          >
-            <section className="col-span-full grid-cols-subgrid content-start md:grid md:@min-[880px]:col-span-3">
-              <SubHead>
-                <ArrowDownToLine size={13} />
-                リクエスト
-              </SubHead>
-              <Fields fields={current.request} optional="任意" />
-            </section>
-            <section className="col-span-full grid-cols-subgrid content-start border-t border-line md:grid md:@min-[880px]:col-span-3 md:@min-[880px]:border-t-0 md:@min-[880px]:border-l">
-              <SubHead>
-                <ArrowUpFromLine size={13} />
-                レスポンス <code className="text-ink">{current.response.status}</code>
-              </SubHead>
-              <Fields fields={current.response.fields} optional="省略あり" />
-            </section>
-            {current.errors.length > 0 && (
-              <section className="col-span-full grid-cols-subgrid content-start border-t border-line md:grid">
-                <SubHead>
-                  <OctagonAlert size={13} />
-                  エラー
-                </SubHead>
-                <FieldTable cols={["status", "name", "desc"]} shared>
-                  {current.errors.map((x) => (
-                    <TableRow key={x.code}>
-                      <TableCell>
-                        <code className="font-medium text-mod">{x.status}</code>
-                      </TableCell>
-                      <TableCell>
-                        <FieldName>{x.code}</FieldName>
-                      </TableCell>
-                      <TableCell className="text-muted-foreground">{x.desc}</TableCell>
-                    </TableRow>
-                  ))}
-                </FieldTable>
-              </section>
-            )}
-          </div>
-        </div>
-        <CardFoot>
-          <div className={chipsClass}>
-            <RefChip id={current.component} />
-            {[...(model.backlinks.get(current.id) ?? [])]
-              .filter((id) => model.refs.get(id)?.kind === "story")
-              .map((id) => (
-                <RefChip key={id} id={id} />
-              ))}
-          </div>
-        </CardFoot>
-      </Card>
+      <EndpointCard e={current} className="mt-4" />
     </Page>
+  )
+}
+
+/** API 1つのカード(構成・入出力・エラー・関係する要素)。API のビューと文書の埋め込みで使う */
+export function EndpointCard({ e, className }: { e: Endpoint; className?: string }) {
+  const { model } = useSpecData()
+  // 構成図は spec が変わるたびに配置し直すので、同じ API の間は同じものを渡す
+  const calls = useMemo(() => (e.calls.length ? endpointSpec(model.spec, e) : undefined), [model.spec, e])
+  return (
+    <Card className={className} data-copy={e.id}>
+      <CardHead>
+        <Method method={e.method} />
+        <CardTitle mono removed={e.change === "removed"}>{e.path}</CardTitle>
+        <Change change={e.change} />
+        <ReviewOf id={e.id} label />
+        <ImpactOf id={e.id} />
+        <span className="ml-auto flex min-w-0 items-center gap-4">
+          {e.cache && <Cache text={e.cache} />}
+          {e.auth && <span className="text-xs whitespace-nowrap text-muted-foreground">{e.auth}</span>}
+        </span>
+      </CardHead>
+      <ReviewNote id={e.id} />
+      {calls && (
+        // この API がたどる部品の構成。概要の構成図と同じ描き方で、API ごとの設計を判断できるようにする
+        <section className="border-b border-line">
+          <SubHead>
+            <Network size={13} />
+            構成
+          </SubHead>
+          <div className="px-4.5 pb-4">
+            <ArchCanvas key={e.id} spec={calls} compact />
+          </div>
+        </section>
+      )}
+      {/*
+        リクエスト・レスポンス・エラーの表を1つのグリッドに乗せ、列(名前・型・説明)の始まりをそろえる。
+        幅に余裕があればリクエストとレスポンスを左右に並べ、エラーは左の列に合わせる
+      */}
+      <div className="@container">
+        <div
+          data-cols
+          style={{ "--one": fieldTracks(TRACKS), "--two": `${fieldTracks(TRACKS)} ${fieldTracks(TRACKS)}` } as CSSProperties}
+          className="md:grid md:grid-cols-(--one) md:@min-[880px]:grid-cols-(--two) md:[&_[data-slot=table-container]]:contents"
+        >
+          <section className="col-span-full grid-cols-subgrid content-start md:grid md:@min-[880px]:col-span-3">
+            <SubHead>
+              <ArrowDownToLine size={13} />
+              リクエスト
+            </SubHead>
+            <Fields fields={e.request} optional="任意" />
+          </section>
+          <section className="col-span-full grid-cols-subgrid content-start border-t border-line md:grid md:@min-[880px]:col-span-3 md:@min-[880px]:border-t-0 md:@min-[880px]:border-l">
+            <SubHead>
+              <ArrowUpFromLine size={13} />
+              レスポンス <code className="text-ink">{e.response.status}</code>
+            </SubHead>
+            <Fields fields={e.response.fields} optional="省略あり" />
+          </section>
+          {e.errors.length > 0 && (
+            <section className="col-span-full grid-cols-subgrid content-start border-t border-line md:grid">
+              <SubHead>
+                <OctagonAlert size={13} />
+                エラー
+              </SubHead>
+              <FieldTable cols={["status", "name", "desc"]} shared>
+                {e.errors.map((x) => (
+                  <TableRow key={x.code}>
+                    <TableCell>
+                      <code className="font-medium text-mod">{x.status}</code>
+                    </TableCell>
+                    <TableCell>
+                      <FieldName>{x.code}</FieldName>
+                    </TableCell>
+                    <TableCell className="text-muted-foreground">{x.desc}</TableCell>
+                  </TableRow>
+                ))}
+              </FieldTable>
+            </section>
+          )}
+        </div>
+      </div>
+      <CardFoot>
+        <div className={chipsClass}>
+          <RefChip id={e.component} />
+          {[...(model.backlinks.get(e.id) ?? [])]
+            .filter((id) => model.refs.get(id)?.kind === "story")
+            .map((id) => (
+              <RefChip key={id} id={id} />
+            ))}
+        </div>
+      </CardFoot>
+    </Card>
   )
 }

@@ -39,7 +39,7 @@ export function Impacts() {
  * 左に「何をすると何が起きるか」、右に判断の材料(範囲・元に戻せるか・費用・関係する要素)を、見出し付きで並べる。
  * 戻せない・費用が増えるものは、カードの縁と見出しの札を強い色にして、読む前に目に入るようにする
  */
-function ImpactCard({ impact: x, selected, onSelect }: { impact: Impact; selected: boolean; onSelect: () => void }) {
+export function ImpactCard({ impact: x, selected, onSelect }: { impact: Impact; selected: boolean; onSelect: () => void }) {
   const facts = impactFacts(x)
   const severe = facts.filter((f) => f.severe)
   return (

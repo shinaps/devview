@@ -577,7 +577,7 @@ function impactComponents(model: Model, targets: string[]): Set<string> {
   return out
 }
 
-function Canvas({ spec: given, compact }: { spec?: Spec; compact?: boolean }) {
+function Canvas({ spec: given, compact, highlight }: { spec?: Spec; compact?: boolean; highlight?: string[] }) {
   const { model, changed } = useSpecData()
   const { selected, select, focus } = useUI()
   const spec = given ?? model.spec
@@ -671,7 +671,9 @@ function Canvas({ spec: given, compact }: { spec?: Spec; compact?: boolean }) {
     const selComp = selected && model.components.has(selected) ? selected : null
     // 影響を選んでいるときは、波及する部品とそのあいだの線を浮かせる(どこまで及ぶかを図で見せる)
     const impact = !hover && selected ? model.impacts.get(selected) : undefined
-    const reach = impact ? impactComponents(model, impact.targets) : undefined
+    // 文書の構成図は、書き手が指した部品(ゾーンなら中の部品)を、何も選んでいない間ずっと浮かせる
+    const marked = highlight?.length ? new Set(spec.components.filter((c) => highlight.includes(c.id) || (c.zone && highlight.includes(c.zone))).map((c) => c.id)) : undefined
+    const reach = impact ? impactComponents(model, impact.targets) : !hover && !selComp ? marked : undefined
     // 強調の起点: ホバー中の線 > ホバー中の部品 > 選択中の部品
     const hoverEdge = hover && "edge" in hover ? spec.connections[hover.edge] : undefined
     const focusComp = hover && "node" in hover ? hover.node : hoverEdge ? null : selComp
@@ -721,7 +723,7 @@ function Canvas({ spec: given, compact }: { spec?: Spec; compact?: boolean }) {
     // 選択に関わる線を最後に描いて上に出す(zIndex を使うとラベルより上に来てしまう)
     edges.sort((a, b) => Number(a.data?.state === "on") - Number(b.data?.state === "on"))
     return { nodes, edges }
-  }, [all, laid, model, selected, changed, hover, given])
+  }, [all, laid, model, selected, changed, hover, given, highlight])
 
   return (
     <div ref={wrap} className="relative overflow-hidden rounded-xl border border-line bg-panel shadow-xs" style={{ height }}>
@@ -782,10 +784,10 @@ function Canvas({ spec: given, compact }: { spec?: Spec; compact?: boolean }) {
 /**
  * 構成図。spec を渡すと、その部品とつながりだけを描く(API ごとの構成など)。compact は小さい図のときに枠を低くする
  */
-export function ArchCanvas({ spec, compact }: { spec?: Spec; compact?: boolean }) {
+export function ArchCanvas({ spec, compact, highlight }: { spec?: Spec; compact?: boolean; highlight?: string[] }) {
   return (
     <ReactFlowProvider>
-      <Canvas spec={spec} compact={compact} />
+      <Canvas spec={spec} compact={compact} highlight={highlight} />
     </ReactFlowProvider>
   )
 }

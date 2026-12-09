@@ -4,7 +4,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realp
 import { basename, dirname, extname, join, relative, resolve, sep } from "node:path"
 import { homedir } from "node:os"
 import { fileURLToPath } from "node:url"
-import { isSecretEnv, validate, type Spec, type Validation } from "@shinaps/devview-schema"
+import { isSecretEnv, specCodes, validate, type Spec, type Validation } from "@shinaps/devview-schema"
 import { grammarsFor, langsFor } from "./highlight.js"
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -78,8 +78,8 @@ function collectSources(file: string, spec: Spec): { root: string; file: string;
   return { root, file: relative(root, realpathSync(file)), sources: out }
 }
 
-/** 実装レビューが指すファイルのパス。中身を入れないファイルも、差分を色付けするので言語を決める対象に含める */
-const codePaths = (spec: Spec) => new Set([...(spec.review?.focus ?? []), ...(spec.review?.items ?? [])].flatMap((x) => x.code.map((c) => c.path)))
+/** 実装レビューと文書が指すファイルのパス。中身を入れないファイルも、差分を色付けするので言語を決める対象に含める */
+const codePaths = (spec: Spec) => new Set(specCodes(spec).map((x) => x.code.path))
 
 /** serve が1つのスペックと一緒に返す、コードの中身・言語・文法 */
 async function withCode(file: string, spec: Spec) {

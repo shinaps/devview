@@ -128,6 +128,16 @@ for (const [name, sandbox] of Object.entries(frames)) {
         const link = app.locator(`nav a[href="#${v}"]`)
         if (!(await link.count())) continue
         await step(`spec ${s} view ${v}`, () => link.click())
+        // 文書: 埋め込んだブロックはどれも中身が描かれ、地の文の [[ID]] も参照先が見つかる
+        if (v === "doc")
+          await step(`spec ${s} doc blocks`, async () => {
+            const bad = await app.locator("main article").evaluate((a) => [
+              ...[...a.querySelectorAll("[data-block]")].filter((b) => !b.textContent.trim() && !b.querySelector("svg, .react-flow")).map((b) => `${b.dataset.block} のブロックが空`),
+              ...[...a.querySelectorAll('[title="参照先が見つかりません"]')].map((c) => `「${c.textContent}」の参照先がない`),
+            ])
+            if (!(await app.locator("main article [data-block]").count())) bad.push("ブロックが1つも描かれていない")
+            if (bad.length) throw new Error(bad.slice(0, 3).join(" / "))
+          })
         // 影響: 影響のビューでカードを選ぶと、横の構成図で波及する部品が浮き、ほかは薄くなる
         if (v === "impacts")
           await step(`spec ${s} impact`, async () => {

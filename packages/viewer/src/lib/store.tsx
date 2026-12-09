@@ -33,7 +33,8 @@ const UICtx = createContext<UIStore | null>(null)
 
 const viewFromHash = (): View => {
   const h = location.hash.slice(1)
-  return VIEWS.includes(h as View) ? (h as View) : "overview"
+  // ビュー名のない URL は先頭のビュー(文書があれば文書、なければ概要。中身のないビューは viewsFor の先頭に倒す)
+  return VIEWS.includes(h as View) ? (h as View) : "doc"
 }
 
 export function SpecProvider({ initial, children }: { initial: Loaded; children: ReactNode }) {
