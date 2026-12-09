@@ -9,6 +9,7 @@ import { useSpecData } from "../lib/store"
 import { ArchCanvas } from "./ArchCanvas"
 import { Compare, FileTree, Stats } from "./Blocks"
 import { StateDiagram } from "./States"
+import { ErDiagram } from "./Er"
 import { BucketCard, TableCard } from "./Data"
 import { ImpactCard } from "./Impacts"
 import { FocusCard, ReviewList } from "./Review"
@@ -59,6 +60,8 @@ function Block({ block: b }: { block: DocBlock }) {
           <ArchCanvas highlight={b.ids} />
         </div>
       )
+    case "er":
+      return <ErBlock ids={b.ids} />
     case "diff":
       return (
         <div data-block="diff" className="my-6 leading-normal">
@@ -261,6 +264,18 @@ function ListBlock({ what }: { what: ListKind }) {
       {ids.map((id) => (
         <Embed key={id} id={id} />
       ))}
+    </div>
+  )
+}
+
+/** ER図。テーブル名を書けばそのテーブルだけ、なければすべて */
+function ErBlock({ ids }: { ids: string[] }) {
+  const { model } = useSpecData()
+  const all = model.spec.data.tables
+  const tables = ids.length ? all.filter((t) => ids.includes(t.name)) : all
+  return (
+    <div data-block="er" className="my-6 text-sm leading-normal">
+      <ErDiagram tables={tables} />
     </div>
   )
 }

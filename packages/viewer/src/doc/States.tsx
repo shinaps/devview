@@ -1,21 +1,12 @@
 import type { StateEdge } from "@shinaps/devview-schema"
 import ELK, { type ElkNode } from "elkjs/lib/elk.bundled.js"
 import { useEffect, useState } from "react"
+import { textWidth } from "../lib/measure"
 
 const elk = new ELK()
 const NODE_H = 36
 const PAD_X = 28
 const LABEL_H = 18
-
-let ctx: CanvasRenderingContext2D | null = null
-/** 文字の幅を実際のフォントで測る(箱とラベルの大きさを文字に合わせる) */
-function textWidth(text: string, size: number, weight: number) {
-  ctx ??= document.createElement("canvas").getContext("2d")
-  if (!ctx) return [...text].length * size
-  const font = getComputedStyle(document.documentElement).getPropertyValue("--font-sans").trim() || "sans-serif"
-  ctx.font = `${weight} ${size}px ${font}`
-  return Math.ceil(ctx.measureText(text).width)
-}
 
 type Pt = { x: number; y: number }
 type Laid = { width: number; height: number; nodes: { id: string; x: number; y: number; w: number }[]; edges: { pts: Pt[]; label?: { text: string; x: number; y: number; w: number } }[] }

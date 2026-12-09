@@ -1,4 +1,4 @@
-import type { Bucket, Table } from "@shinaps/devview-schema"
+import { columnKeys, columnRef, type Bucket, type Table } from "@shinaps/devview-schema"
 import { FileJson } from "lucide-react"
 import { TableCell, TableRow } from "@/components/ui/table"
 import { Card, CardFoot, CardHead, CardTitle, Change, Checks, chipsClass, FieldTable, FieldTree, FieldType, KindIcon, RefChip, ImpactOf, ReviewOf, Tag } from "../components/parts"
@@ -13,8 +13,10 @@ const top = (cols: { name: string }[]) => new Set(cols.map((c) => c.name))
 function KeyTag({ k, table, names }: { k: string; table: string; names: Set<string> }) {
   const { model } = useSpecData()
   const { go } = useUI()
-  const target = k.startsWith("→") ? k.slice(1).trim() : ""
-  const hint = target ? `参照: ${target} の ID を入れる` : { PK: "主キー", FK: "外部キー", IDX: "インデックス", UQ: "一意" }[k.toUpperCase()]
+  const ref = k.startsWith("→") ? k.slice(1).trim() : ""
+  // 「テーブル名.列名」の参照は、そのテーブルへ移る
+  const target = ref && !names.has(ref) && !model.refs.has(ref) && ref.includes(".") ? ref.slice(0, ref.lastIndexOf(".")) : ref
+  const hint = ref ? `外部キー: ${ref} を指す` : { PK: "主キー", FK: "外部キー", IDX: "インデックス", UQ: "一意" }[k.toUpperCase()]
   const row = names.has(target)
   const other = !row && model.refs.has(target) && ["table", "bucket"].includes(model.refs.get(target)!.kind)
   if (!row && !other) {
@@ -81,8 +83,16 @@ export function TableCard({ t }: { t: Table }) {
               </TableCell>
               <TableCell>
                 <FieldType>{c.type}</FieldType>
+                {c.null && <span className="ml-1.5 font-mono text-xs text-faint">NULL</span>}
               </TableCell>
-              <TableCell>{c.key && <KeyTag k={c.key} table={t.name} names={top(t.columns)} />}</TableCell>
+              <TableCell>
+                <span className="inline-flex flex-wrap gap-1">
+                  {columnKeys(c).map((k) => (
+                    <KeyTag key={k} k={k} table={t.name} names={top(t.columns)} />
+                  ))}
+                  {columnRef(c) && <KeyTag k={`→ ${columnRef(c)}`} table={t.name} names={top(t.columns)} />}
+                </span>
+              </TableCell>
               <TableCell className="text-muted-foreground">{c.desc}</TableCell>
             </TableRow>
           )}

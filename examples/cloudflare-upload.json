@@ -423,6 +423,27 @@
     "tables": [
       {
         "store": "db",
+        "name": "users",
+        "accessedBy": [
+          "api"
+        ],
+        "columns": [
+          {
+            "name": "id",
+            "type": "TEXT",
+            "key": "PK",
+            "desc": ""
+          },
+          {
+            "name": "email",
+            "type": "TEXT",
+            "key": "UQ",
+            "desc": "ログインに使う。"
+          }
+        ]
+      },
+      {
+        "store": "db",
         "name": "photos",
         "change": "modified",
         "accessedBy": [
@@ -439,6 +460,7 @@
             "name": "user_id",
             "type": "TEXT",
             "key": "IDX",
+            "ref": "users.id",
             "desc": "持ち主。"
           },
           {
@@ -457,6 +479,7 @@
             "name": "thumb_key",
             "type": "TEXT",
             "key": "",
+            "null": true,
             "desc": "サムネイルの R2 キー。",
             "change": "removed"
           }

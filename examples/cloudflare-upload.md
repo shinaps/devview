@@ -90,5 +90,10 @@ wrangler の設定に、キューのバインディングが残っています([
 ```devview list api
 ```
 
+写真は持ち主(users)に1対多でつながります。このマイグレーションで photos から thumb_key を落とします。
+
+```devview er
+```
+
 ```devview list data
 ```

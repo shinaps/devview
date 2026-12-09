@@ -138,7 +138,9 @@ export const Endpoint = z.object({
 export const Column = z.object({
   name: Text,
   type: Text,
-  key: doc(Text.default(""), "`PK` / `FK` / `IDX` / `UQ` など。`→ 列名` か `→ テーブル名` と書くと、ビューアから参照先へ移れる"),
+  key: doc(Text.default(""), "`PK` / `UQ` / `IDX` を空白で区切って(例: `PK`、`UQ IDX`)。外部キーは `ref` に書く"),
+  ref: doc(Text.optional(), "外部キーの参照先。`テーブル名.列名` か `テーブル名`(主キーを指す)。ER図に線を引き、`UQ` なら1対1、なければ1対多で描く"),
+  null: doc(z.boolean().optional(), "NULL を許すなら true。外部キーなら「相手がいなくてもよい」(0か1)として描く"),
   desc: Text.default(""),
   change: Change.optional(),
   get fields() {
@@ -275,6 +277,18 @@ export type Step = z.infer<typeof Step>
 export type Endpoint = z.infer<typeof Endpoint>
 export type Field = z.infer<typeof Field>
 export type Column = z.infer<typeof Column>
+
+/** 列の外部キーの参照先。以前の書き方(key に「→ 参照先」)も読む */
+export function columnRef(c: Pick<Column, "key" | "ref">): string | undefined {
+  if (c.ref) return c.ref
+  const m = c.key.match(/→\s*(\S+)/)
+  return m?.[1]
+}
+
+/** 列の印(PK / UQ / IDX)。参照の書き方は除く */
+export function columnKeys(c: Pick<Column, "key">): string[] {
+  return c.key.replace(/→\s*\S+/, "").toUpperCase().split(/[\s,/]+/).filter((k) => k && k !== "FK")
+}
 export type Table = z.infer<typeof Table>
 export type Bucket = z.infer<typeof Bucket>
 export type Decision = z.infer<typeof Decision>
@@ -373,6 +387,7 @@ export function specCodes(spec: Spec) {
  * 文書の中身。Markdown の地の文と、埋め込みのブロックに分ける。check とビューアが同じ読み方をするよう、ここだけで読む。
  * - ```devview E-1 I-2``` : 要素(ID)ごとに、その種類の部品(API のカード・影響のカードなど)を出す。見るべき所(R-n)も指せる
  * - ```devview arch API PHOTOS``` : 構成図。部品 ID を書くと、その部品を強調する
+ * - ```devview er users photos``` : ER図。テーブル名を書くとそのテーブルだけ、なければ全部。線は列の ref から引く
  * - ```diff path/to/file.ts:58``` + 中身(unified 形式) : 左右に並べた差分
  * - ```devview list api``` : 一覧(LIST_KINDS)。データにあるその種類の要素を並べる
  * - ```timeline``` + 「時刻 出来事」の行 : 時系列
@@ -388,6 +403,7 @@ export type DocBlock =
   | { type: "list"; what: string; line: number }
   | { type: "timeline"; items: { at: string; text: string }[]; line: number }
   | { type: "arch"; ids: string[]; line: number }
+  | { type: "er"; ids: string[]; line: number }
   | { type: "diff"; code: CodeRef; line: number }
   | { type: "code"; lang: string; text: string; line: number }
   | { type: "states"; edges: StateEdge[]; bad: number[]; line: number }
@@ -456,7 +472,7 @@ export function parseDoc(md: string): DocBlock[] {
     const line = i + 1
     const words = rest.split(/[\s,]+/).filter(Boolean)
     if (lang === "devview")
-      out.push(words[0] === "arch" ? { type: "arch", ids: words.slice(1), line } : words[0] === "list" ? { type: "list", what: words[1] ?? "", line } : { type: "embed", ids: words, line })
+      out.push(words[0] === "arch" ? { type: "arch", ids: words.slice(1), line } : words[0] === "er" ? { type: "er", ids: words.slice(1), line } : words[0] === "list" ? { type: "list", what: words[1] ?? "", line } : { type: "embed", ids: words, line })
     else if (lang === "timeline")
       out.push({
         type: "timeline",
@@ -507,6 +523,8 @@ export function docMentions(spec: Spec, blocks = parseDoc(spec.doc ?? ""), chips
     if (b.type === "embed") b.ids.forEach((id) => out.add(id))
     // 何も書かない構成図は全体を出す
     if (b.type === "arch") (b.ids.length ? b.ids : [...spec.components.map((c) => c.id), ...spec.zones.map((z) => z.id)]).forEach((id) => out.add(id))
+    // 何も書かない ER 図は、すべてのテーブルを出す
+    if (b.type === "er") (b.ids.length ? b.ids : spec.data.tables.map((t) => t.name)).forEach((id) => out.add(id))
     if (b.type === "list" && b.what in LIST_KINDS) LIST_KINDS[b.what as ListKind].ids(spec).forEach((id) => out.add(id))
     if (chips && (b.type === "md" || b.type === "timeline" || b.type === "compare" || b.type === "tree" || b.type === "stats" || b.type === "states")) for (const m of JSON.stringify(b).matchAll(/\[\[([^\]]+)\]\]/g)) out.add(m[1].trim())
   }
@@ -614,6 +632,14 @@ export function validate(raw: unknown): Validation {
   spec.data.buckets.forEach((b, i) => need(comps.has(b.store), `data.buckets.${i}.store`, `ストア "${b.store}" が部品にありません`))
   spec.decisions.forEach((d, i) => d.targets.forEach((t, j) => need(all.has(t), `decisions.${i}.targets.${j}`, `参照 "${t}" がありません`)))
   const columns = new Set(spec.data.tables.flatMap((t) => t.columns.map((c) => `${t.name}.${c.name}`)))
+  // 外部キーの参照先は、テーブルか「テーブル名.列名」
+  const tableNames = new Set(spec.data.tables.map((t) => t.name))
+  spec.data.tables.forEach((t, i) =>
+    t.columns.forEach((c, j) => {
+      const r = columnRef(c)
+      if (r) need(tableNames.has(r) || columns.has(r), `data.tables.${i}.columns.${j}.ref`, `参照先 "${r}" がありません(テーブル名か「テーブル名.列名」)`)
+    }),
+  )
   spec.impacts.forEach((x, i) => x.targets.forEach((t, j) => need(all.has(t) || columns.has(t), `impacts.${i}.targets.${j}`, `参照 "${t}" がありません(要素ID か「テーブル名.列名」)`)))
   spec.questions.forEach((q, i) => need(all.has(q.target), `questions.${i}.target`, `参照 "${q.target}" がありません`))
 
@@ -680,6 +706,10 @@ export function validate(raw: unknown): Validation {
         b.ids.forEach((id) => need(all.has(id) || focusIds.has(id), at, `参照 "${id}" がありません`))
       }
       if (b.type === "arch") b.ids.forEach((id) => need(comps.has(id) || zones.has(id), at, `部品 "${id}" がありません`))
+      if (b.type === "er") {
+        b.ids.forEach((id) => need(tableNames.has(id), at, `テーブル "${id}" がありません`))
+        need(spec.data.tables.length > 0, at, "ER図に描くテーブルがありません。データの data.tables に書いてください")
+      }
       if (b.type === "list") need(b.what in LIST_KINDS, at, `一覧 "${b.what}" はありません(${Object.keys(LIST_KINDS).join(" / ")})`)
       if (b.type === "diff") need(!!b.code.diff?.trim(), at, `${b.code.path} の差分が空です`)
       if (b.type === "states") {
