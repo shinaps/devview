@@ -47,7 +47,7 @@ sv() { if command -v specview >/dev/null; then specview "$@"; else node "${SPECV
 実装を終えたら(または頼まれたら)、承認したスペックに `review` を書き足して見せ直す。設計どおりかは自分で差分を読んで判断する。スペックがなければ依頼から設計を起こしてから付ける。
 
 1. **差分を全部読み、スペックの要素と照らす。**
-2. **見るべき所(`review.focus`)を、人が判断すべき所だけ大事な順に選ぶ。** 観点は `aspect` の値のとおり(体験・設計・拡張性・性能・セキュリティ・データ・信頼性・削除や整理)。判断の要らない変更は選ばず、`review.omitted` に1文でまとめる。
+2. **見るべき所(`review.focus`)を、人が判断すべき所だけ大事な順に選ぶ。** 観点は `aspect` の値のとおり。判断の要らない変更は選ばず、`review.omitted` に1文でまとめる。
    - 設計の `impacts` にない影響がコードにあれば、`aspect: "impact"` で出し、受け入れるかを `ask` で聞く。
    - `code` には、その判断で照らし合わせる箇所をすべて読む順に並べる。変えたファイルが1つでも、食い違うと壊れる定義や使う側があれば添える。各箇所は `path`・`line` と、要る部分だけの `diff`(unified 形式)。
    - `path` のファイルの中身は HTML に埋め込まれるので、秘密を含むファイルは指さない(本物の `.env` の中身は自動で除かれ、見本だけが入る)。`diff` は書いたまま入るので、秘密の値は伏せる。
@@ -60,7 +60,7 @@ sv() { if command -v specview >/dev/null; then specview "$@"; else node "${SPECV
 
 specview やこのスキルの問題に気づいたら、作業中のプロジェクトにワークアラウンドを書かず、`SPECVIEW_HOME` の specview リポジトリで直す。
 
-- `pnpm typecheck && pnpm build && node packages/cli/bin/specview.js check examples && pnpm smoke` を通し、スキーマは既存の `examples/` が通るまま(後方互換)にする。
+- そのリポジトリの `CLAUDE.md` に従い、`pnpm verify` を通す。スキーマは既存の `examples/` が通るまま(後方互換)にする。
 - コミットメッセージに見つけたプロジェクト・イシューを書き、ほかの未コミットの変更を含めずに `origin main` に push する(合意済みなので確認は不要)。
 - publish・serve が「ビルドより新しい」と出したら `pnpm --dir "$SPECVIEW_HOME" build`。本筋を止めるほど大きい改善は、伝えて後に回す。
 
@@ -93,18 +93,19 @@ specview やこのスキルの問題に気づいたら、作業中のプロジ�
 | `endpoints[].request[]`・`endpoints[].response.fields[]` | **`name`**, `in`(`path` / `query` / `header` / `body` 既定), **`type`**, `required`, `desc`, `change`, `fields[]`(中身を入れ子で) |
 | `endpoints[].errors[]` | **`status`**, **`code`**, `desc` |
 | `data.tables[]` | **`store`**(部品 id), **`name`**, `file`, `change`, `replacedBy`, `accessedBy[]`(部品 id), `columns[]` |
-| `data.tables[].columns[]` | **`name`**, **`type`**, `key`(`PK` / `FK` / `IDX` など), `desc`, `change`, `fields[]`(中身を入れ子で) |
+| `data.tables[].columns[]` | **`name`**, **`type`**, `key`(`PK` / `FK` / `IDX` / `UQ` など。`→ 列名` か `→ テーブル名` と書くと、ビューアから参照先へ移れる), `desc`, `change`, `fields[]`(中身を入れ子で) |
 | `data.buckets[]` | **`store`**(部品 id), **`name`**, `key`(例: `{user_id}/{uuid}`), `change`, `replacedBy`, `rules[]` |
 | `decisions[]` | **`id`** `D-n`, **`title`**, `why`, `alt`(採らなかった案), `targets[]`(任意の ID) |
 | `impacts[]` | **`id`** `I-n`, **`when`**(きっかけ), **`then`**(起きること), `why`, `scope`(範囲: どのデータの何件に効くか), `reversible`(元に戻せるか。わからなければ書かない), `cost`(費用・負荷の増え方), `targets[]`(任意の ID か「テーブル名.列名」。きっかけ側と受ける側の両方) |
 | `questions[]` | **`id`** `Q-n`, **`target`**(任意の ID), **`text`** |
 | `assumptions[]` | 文字列 |
 | `review` | `updated`, `source`(ブランチ・コミット・PR), `summary`(実装の全体像を1〜2文), `focus[]`(見るべき所。大事な順), `omitted`(判断の要らない変更の要約), `items[]`(設計との照合)。実装後に足す |
-| `review.focus[]` | **`id`** `R-n`, **`title`**, **`aspect`**(`ux` / `design` / `extensibility` / `performance` / `security` / `data` / `reliability` / `cleanup` / `impact`), `why`(なぜ見るべきか、何に効くか), `ask`(人に決めてほしいこと), `targets[]`(関係する設計の要素), `code[]`(照らし合わせる箇所を読む順に) |
+| `review.focus[]` | **`id`** `R-n`, **`title`**, **`aspect`**, `why`(なぜ見るべきか、何に効くか), `ask`(人に決めてほしいこと), `targets[]`(関係する設計の要素), `code[]`(照らし合わせる箇所を読む順に) |
 | `review.focus[].code[]`・`review.items[].code[]` | **`path`**(リポジトリのルートからの相対パス), `line`, `diff`(unified 形式の、判断に要る部分) |
 | `review.items[]` | **`target`**(要素の ID), **`status`**(`ok` / `diff` / `missing`), `note`(diff なら設計とどう違うか、missing なら何が残っているか), `code[]` |
 
 - `change` は `new` / `modified` / `removed`。既存のままなら付けない。
+- `aspect`(見るべき所の観点)は `ux`(体験)・`design`(設計)・`extensibility`(拡張性)・`performance`(性能)・`security`(セキュリティ)・`data`(データ)・`reliability`(信頼性)・`cleanup`(削除・整理)・`impact`(設計にない影響)。
 - `kind` は役割で選ぶ(アイコンと色だけに効く。サービス名は `tech` に)。値の名前は特定のクラウド由来だが、どのクラウドでも役割の近いものを選ぶ: `client`(アプリ)・`worker`(サーバー・関数・コンテナ)・`r2`(オブジェクトストレージ)・`d1`(DB)・`kv`(キーバリュー・キャッシュ)・`queue`(キュー)・`durable-object`(状態を持つ実行単位)・`postgres`(DB)・`ai`(モデルの API)・`file`(リポジトリ内のファイル)・`cli`(CLI)・`browser`(Web)・`agent`(AI エージェント)・`external`(外部サービス)。
 <!-- 早見表ここまで -->
 - ストレージ・DB・キューなどのリソースは1つずつ部品にする。

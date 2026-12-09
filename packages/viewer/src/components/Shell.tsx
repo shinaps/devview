@@ -3,7 +3,7 @@ import { useEffect, useState } from "react"
 import { cn } from "@/lib/utils"
 import { storage } from "../lib/storage"
 import { useMinWidth } from "../lib/breakpoints"
-import { viewsFor } from "../lib/model"
+import { viewCounts, viewsFor } from "../lib/model"
 import { useIssues, useSpecData, useUI } from "../lib/store"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -21,13 +21,7 @@ export function Sidebar({ onSearch }: { onSearch: () => void }) {
   const { model, specs, currentId, openSpec } = useSpecData()
   const { view, setView } = useUI()
   const s = model.spec
-  const counts: Record<string, number | undefined> = {
-    overview: s.components.length,
-    stories: s.stories.length || s.flows.length,
-    api: s.endpoints.length,
-    data: s.data.tables.length + s.data.buckets.length,
-    review: s.review?.focus.length,
-  }
+  const counts = viewCounts(s)
   const mac = isMac()
   const views = viewsFor(s)
   const groups = [...new Set(views.map((v) => VIEW_META[v].group))].map((g) => [g, views.filter((v) => VIEW_META[v].group === g)] as const)

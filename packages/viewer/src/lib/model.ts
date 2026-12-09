@@ -1,23 +1,44 @@
-import type { Bucket, CodeRef, Component, Decision, Endpoint, Flow, Impact, Question, ReviewItem, Spec, Story, Table, Validation } from "@specview/schema"
+import { CHANGE_LABEL, elements, endpointLinks, reviewCodes, type Bucket, type CodeRef, type Component, type Decision, type ElementKind, type Endpoint, type Flow, type Impact, type Question, type ReviewItem, type Spec, type Story, type Table, type Validation } from "@specview/schema"
+
+export { CHANGE_LABEL }
 
 export type View = "overview" | "stories" | "api" | "data" | "review"
 export const VIEWS: View[] = ["overview", "stories", "api", "data", "review"]
 /**
- * スペックに中身のあるビューだけ。エージェントは作業範囲の分だけ書くので、API やデータのない依頼もある(空のビューを並べない)。
- * フローはストーリーのビューで、関わるストーリーの中に出す
+ * ビューごとの件数(サイドバーに出す)。0 のビューは出さない: エージェントは作業範囲の分だけ書くので、API やデータのない依頼もある。
+ * 概要はいつも出す。フローはストーリーのビューで、関わるストーリーの中に出す
  */
+export const viewCounts = (spec: Spec): Record<View, number> => ({
+  overview: spec.components.length,
+  stories: spec.stories.length || spec.flows.length,
+  api: spec.endpoints.length,
+  data: spec.data.tables.length + spec.data.buckets.length,
+  // 見るべき所がなければ、照合した要素の数
+  review: spec.review ? spec.review.focus.length || spec.review.items.length : 0,
+})
 export const viewsFor = (spec: Spec): View[] => {
-  const has: Record<View, unknown> = {
-    overview: true,
-    stories: spec.stories.length || spec.flows.length,
-    api: spec.endpoints.length,
-    data: spec.data.tables.length || spec.data.buckets.length,
-    review: spec.review,
-  }
-  return VIEWS.filter((v) => has[v])
+  const n = viewCounts(spec)
+  return VIEWS.filter((v) => v === "overview" || n[v] > 0)
 }
 
-export type RefKind = "component" | "story" | "flow" | "endpoint" | "table" | "decision" | "impact" | "question" | "zone"
+export type RefKind = ElementKind
+
+/**
+ * 種類ごとの呼び名・開くビュー・タイトルで出すか(ID より中身の文が大事な種類)。
+ * コピーの文・検索・インスペクタ・概要の見出しで同じ言葉を使う
+ */
+export const KIND: Record<RefKind, { label: string; view: View; titled?: boolean }> = {
+  zone: { label: "ゾーン", view: "overview" },
+  component: { label: "部品", view: "overview" },
+  story: { label: "ストーリー", view: "stories", titled: true },
+  flow: { label: "フロー", view: "stories", titled: true },
+  endpoint: { label: "API", view: "api" },
+  table: { label: "テーブル", view: "data" },
+  bucket: { label: "バケット", view: "data" },
+  decision: { label: "判断", view: "overview", titled: true },
+  impact: { label: "影響", view: "overview", titled: true },
+  question: { label: "未決事項", view: "overview", titled: true },
+}
 
 export interface Ref {
   id: string
@@ -44,6 +65,10 @@ export interface Model {
   columns: Map<string, string>
   questions: Map<string, Question>
   zones: Map<string, Spec["zones"][number]>
+  /** IDから元の要素(更新の差分検出・置き換え先の参照用) */
+  raw: Map<string, { replacedBy?: string }>
+  /** ストーリーとフローの所属(refs で指したものと、ステップの帯で示したもの) */
+  flowsOf: (storyId: string) => Flow[]
   /** ある要素を参照している要素のID */
   backlinks: Map<string, Set<string>>
   questionsFor: (id: string) => Spec["questions"]
@@ -64,7 +89,21 @@ export interface Model {
  * 要素のIDは "code:" で始まらない前提。
  */
 export const CODE_PREFIX = "code:"
-export const codeKey = (c: CodeRef) => `${CODE_PREFIX}${c.path}${c.line ? `:${c.line}` : ""}`
+/** コードの場所の書き方(path:line)。表示・コピー・選択のキーで同じ形にする */
+export const codeText = (c: CodeRef) => (c.line ? `${c.path}:${c.line}` : c.path)
+export const codeKey = (c: CodeRef) => `${CODE_PREFIX}${codeText(c)}`
+
+/** 「テーブル名.列名」の参照なら、そのテーブル名(影響の対象は列も指せる) */
+export const columnTable = (m: Pick<Model, "refs" | "columns">, id: string): string | undefined => (m.refs.has(id) ? undefined : m.columns.get(id))
+
+/** 影響の性質。判断に効く順に並べ、戻せない・費用増は severe(強い色で出す) */
+export const impactFacts = (x: Impact) =>
+  [
+    x.reversible === false && { text: "元に戻せない", severe: true },
+    x.reversible === true && { text: "元に戻せる", severe: false },
+    x.cost && { text: `費用・負荷: ${x.cost}`, severe: true },
+    x.scope && { text: `範囲: ${x.scope}`, severe: false },
+  ].filter((f): f is { text: string; severe: boolean } => !!f)
 
 const add = (m: Map<string, Set<string>>, k: string, v: string) => {
   if (!m.has(k)) m.set(k, new Set())
@@ -74,30 +113,30 @@ const add = (m: Map<string, Set<string>>, k: string, v: string) => {
 const byId = <T extends { id: string }>(xs: T[]) => new Map(xs.map((x) => [x.id, x]))
 
 export function buildModel(spec: Spec, sources: Record<string, string> = {}, root?: string, file?: string): Model {
+  const raw = new Map<string, { replacedBy?: string }>()
+  const all = elements(spec)
+  for (const e of all) raw.set(e.id, e.item)
   const refs = new Map<string, Ref>()
-  for (const z of spec.zones) refs.set(z.id, { id: z.id, kind: "zone", view: "overview", label: z.name })
-  for (const c of spec.components) refs.set(c.id, { id: c.id, kind: "component", view: "overview", label: c.name, title: c.tech })
-  for (const s of spec.stories) refs.set(s.id, { id: s.id, kind: "story", view: "stories", label: s.id, title: s.want })
-  for (const f of spec.flows) refs.set(f.id, { id: f.id, kind: "flow", view: "stories", label: f.id, title: f.title })
-  for (const e of spec.endpoints) refs.set(e.id, { id: e.id, kind: "endpoint", view: "api", label: `${e.method} ${e.path}`, title: e.summary })
-  for (const t of [...spec.data.tables, ...spec.data.buckets]) refs.set(t.name, { id: t.name, kind: "table", view: "data", label: t.name })
-  for (const d of spec.decisions) refs.set(d.id, { id: d.id, kind: "decision", view: "overview", label: d.id, title: d.title })
-  for (const x of spec.impacts) refs.set(x.id, { id: x.id, kind: "impact", view: "overview", label: x.id, title: x.when })
-  for (const q of spec.questions) refs.set(q.id, { id: q.id, kind: "question", view: "overview", label: q.id, title: q.text })
+  for (const e of all) {
+    const x = e.item as Record<string, string>
+    const label = e.kind === "endpoint" ? `${x.method} ${x.path}` : e.kind === "component" || e.kind === "zone" ? x.name : e.id
+    const title = { component: x.tech, story: x.want, flow: x.title, endpoint: x.summary, decision: x.title, impact: x.when, question: x.text }[e.kind as string]
+    refs.set(e.id, { id: e.id, kind: e.kind, view: KIND[e.kind].view, label, title })
+  }
+  const flowsOfStory = new Map(spec.stories.map((st) => [st.id, spec.flows.filter((f) => st.refs.includes(f.id) || f.steps.some((x) => x.story === st.id))]))
 
   const backlinks = new Map<string, Set<string>>()
-  for (const s of spec.stories) s.refs.forEach((r) => add(backlinks, r, s.id))
+  for (const s of spec.stories) [...s.refs, ...flowsOfStory.get(s.id)!.map((f) => f.id)].forEach((r) => add(backlinks, r, s.id))
   for (const d of spec.decisions) d.targets.forEach((t) => add(backlinks, t, d.id))
   const columns = new Map<string, string>(spec.data.tables.flatMap((t) => t.columns.map((c) => [`${t.name}.${c.name}`, t.name] as const)))
   const impactsBy = new Map<string, Set<Impact>>()
   for (const x of spec.impacts)
     for (const t of x.targets) {
       // 列を指す影響は、テーブルにも出す(テーブルを見たときに見落とさないため)
-      const table = refs.has(t) ? undefined : columns.get(t)
+      const table = columnTable({ refs, columns }, t)
       for (const k of table ? [t, table] : [t]) impactsBy.set(k, (impactsBy.get(k) ?? new Set()).add(x))
     }
   for (const f of spec.flows) f.participants.forEach((p) => add(backlinks, p, f.id))
-  for (const f of spec.flows) f.steps.forEach((st) => st.story && add(backlinks, f.id, st.story))
   for (const e of spec.endpoints) add(backlinks, e.component, e.id)
   for (const t of spec.data.tables) [t.store, ...t.accessedBy].forEach((a) => add(backlinks, a, t.name))
   for (const b of spec.data.buckets) add(backlinks, b.store, b.name)
@@ -119,12 +158,14 @@ export function buildModel(spec: Spec, sources: Record<string, string> = {}, roo
     columns,
     questions: byId(spec.questions),
     zones: byId(spec.zones),
+    raw,
+    flowsOf: (id) => flowsOfStory.get(id) ?? [],
     backlinks,
     questionsFor: (id) => questionsByTarget.get(id) ?? [],
     review: new Map((spec.review?.items ?? []).map((r) => [r.target, r])),
     // 同じ場所を複数の所から指すときは、差分の付いたものを残す
-    code: [...(spec.review?.focus ?? []), ...(spec.review?.items ?? [])]
-      .flatMap((x) => x.code)
+    code: reviewCodes(spec.review)
+      .map((x) => x.code)
       .reduce((m, c) => (m.get(codeKey(c))?.diff ? m : m.set(codeKey(c), c)), new Map<string, CodeRef>()),
     sources,
     root,
@@ -132,35 +173,16 @@ export function buildModel(spec: Spec, sources: Record<string, string> = {}, roo
   }
 }
 
-/** IDから元の要素を引く(更新の差分検出用) */
-export function findRaw(m: Model, id: string): unknown {
-  return m.components.get(id) ?? m.stories.get(id) ?? m.flows.get(id) ?? m.endpoints.get(id) ?? m.decisions.get(id) ?? m.impacts.get(id) ?? m.questions.get(id) ?? m.tables.get(id)
-}
-
 /** 参照先の表示名。ストーリーやフローはIDでなくタイトルを出す */
 export function refTitle(m: Model, id: string): string {
   const r = m.refs.get(id)
   if (!r) return id
-  if (r.kind === "story" || r.kind === "flow" || r.kind === "decision" || r.kind === "impact" || r.kind === "question") return r.title ?? r.label
-  return r.label
+  return KIND[r.kind].titled ? (r.title ?? r.label) : r.label
 }
 
-/** "components.2" のような検証パスから要素IDを引く */
+/** "components.2.zone" のような検証パスから要素IDを引く */
 export function pathToId(spec: Spec, path: string): string | undefined {
-  const [key, idx, sub] = path.split(".")
-  // data.tables.0 / data.buckets.0 はテーブル・バケットの名前
-  if (key === "data") return (idx === "tables" ? spec.data.tables : idx === "buckets" ? spec.data.buckets : [])[Number(sub)]?.name
-  const i = Number(idx)
-  const lists: Record<string, { id: string }[]> = {
-    components: spec.components,
-    stories: spec.stories,
-    flows: spec.flows,
-    endpoints: spec.endpoints,
-    decisions: spec.decisions,
-    impacts: spec.impacts,
-    questions: spec.questions,
-  }
-  return lists[key]?.[i]?.id
+  return elements(spec).find((x) => path === x.path || path.startsWith(`${x.path}.`))?.id
 }
 
 export interface Loaded {
@@ -173,7 +195,6 @@ export interface Loaded {
   currentId: string
 }
 
-export const CHANGE_LABEL = { new: "新規", modified: "変更", removed: "削除" } as const
 export const REVIEW_LABEL = { ok: "設計どおり", diff: "設計と違う", missing: "未実装" } as const
 
 /**
@@ -181,8 +202,7 @@ export const REVIEW_LABEL = { ok: "設計どおり", diff: "設計と違う", mi
  * calls の from を省いた線は、その API の部品から出る
  */
 export function endpointSpec(spec: Spec, e: Endpoint): Spec {
-  const connections = e.calls.map((k) => ({ ...k, from: k.from ?? e.component }))
-  const ids = new Set([e.component, ...connections.flatMap((k) => [k.from, k.to])])
+  const { links: connections, components: ids } = endpointLinks(e)
   const components = spec.components.filter((c) => ids.has(c.id))
   const zones = spec.zones.filter((z) => components.some((c) => c.zone === z.id))
   return { ...spec, components, zones, connections }

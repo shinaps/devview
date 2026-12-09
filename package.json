@@ -11,9 +11,11 @@
     "example": "node packages/cli/bin/specview.js serve examples",
     "typecheck": "pnpm -r typecheck",
     "smoke": "node scripts/smoke.mjs",
-    "skill": "node --import ./packages/cli/node_modules/tsx/dist/loader.mjs scripts/skill-reference.ts"
+    "skill": "node --import tsx scripts/skill-reference.ts",
+    "verify": "pnpm typecheck && pnpm build && pnpm check examples && pnpm smoke"
   },
   "devDependencies": {
-    "playwright-core": "^1.65.2"
+    "playwright-core": "^1.65.2",
+    "tsx": "^4.23.15"
   }
 }

@@ -1,7 +1,6 @@
-import type { ReviewStatusKind } from "@specview/schema"
 import { ArrowRight, CircleHelp, Lightbulb, ListChecks, ScanSearch, Trash2, Zap } from "lucide-react"
-import { ChipText, ImpactFacts, impactSevere, List, Page, Prose, RefTag, REVIEW_META, ReviewMark, Row, RowId, RowSide, Section } from "../components/parts"
-import { refTitle } from "../lib/model"
+import { ChipText, ImpactFacts, impactSevere, List, Page, Prose, RefTag, ReviewCounts, Row, RowId, RowSide, Section } from "../components/parts"
+import { refTitle, viewsFor } from "../lib/model"
 import { useSpecData, useUI } from "../lib/store"
 import { ArchCanvas } from "./ArchCanvas"
 
@@ -46,7 +45,7 @@ export function Overview() {
       <ArchCanvas />
 
       <Prose className="mt-10">
-        {s.review && <ReviewSummary />}
+        {viewsFor(s).includes("review") && <ReviewSummary />}
 
         <Removed />
 
@@ -107,7 +106,6 @@ function ReviewSummary() {
   const { model } = useSpecData()
   const { setView } = useUI()
   const r = model.spec.review!
-  const count = (st: ReviewStatusKind) => r.items.filter((x) => x.status === st).length
   return (
     <Section icon={ScanSearch} title="実装レビュー">
       <button
@@ -116,13 +114,7 @@ function ReviewSummary() {
         className="flex w-full cursor-pointer flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border border-line px-4.5 py-3 text-left text-sm text-muted-foreground hover:bg-hover"
       >
         <span className="text-ink">見るべき所 {r.focus.length}</span>
-        {(["ok", "diff", "missing"] as const).map((st) => (
-          <span key={st} className="inline-flex items-center gap-1.5">
-            <ReviewMark status={st} />
-            {REVIEW_META[st].label}
-            <span className="text-ink tabular-nums">{count(st)}</span>
-          </span>
-        ))}
+        <ReviewCounts items={r.items} />
         <ArrowRight size={14} aria-hidden="true" className="ml-auto text-faint" />
       </button>
     </Section>

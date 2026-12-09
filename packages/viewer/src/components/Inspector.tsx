@@ -7,7 +7,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem,
 import { cn } from "@/lib/utils"
 import { absPath, EDITORS, useEditor, type EditorId } from "../lib/editor"
 import { addedLines, highlightLines } from "../lib/highlight"
-import { CODE_PREFIX, findRaw, type Model, type Ref, type RefKind } from "../lib/model"
+import { CODE_PREFIX, codeText, KIND, type Model, type Ref, type RefKind } from "../lib/model"
 import { copyTarget } from "../lib/copy"
 import { useSpecData, useUI } from "../lib/store"
 import { Change, Checks, chipsClass, CodeBlock, CodeLine, CodeLocations, CopyButton, Collapse, IconButton, KindGlyph, KindIcon, LeavesView, Method, MiniFields, RefChip, ReviewMark, ImpactFacts } from "./parts"
@@ -150,7 +150,7 @@ function ComponentDetail({ model, id, back }: DetailProps) {
           })}
         </Group>
       )}
-      <Related model={model} ids={back} kinds={["endpoint", "table", "flow"]} focus={id} />
+      <Related model={model} ids={back} kinds={["endpoint", "table", "bucket", "flow"]} focus={id} />
     </>
   )
 }
@@ -166,7 +166,7 @@ function StoryDetail({ model, id }: DetailProps) {
       <Group title="受け入れ条件">
         <Checks items={st.acceptance} />
       </Group>
-      <Related model={model} ids={st.refs} kinds={["flow", "endpoint", "component", "table"]} />
+      <Related model={model} ids={st.refs} kinds={["flow", "endpoint", "component", "table", "bucket"]} />
     </>
   )
 }
@@ -296,6 +296,7 @@ const DETAIL: Record<Exclude<RefKind, "zone">, (p: DetailProps) => ReactNode> = 
   flow: FlowDetail,
   endpoint: EndpointDetail,
   table: TableDetail,
+  bucket: TableDetail,
   decision: DecisionDetail,
   impact: ImpactDetail,
   question: QuestionDetail,
@@ -384,7 +385,7 @@ export function Inspector({ shown }: { shown?: string | null }) {
   const impacts = ref.kind === "impact" ? [] : model.impactsFor(id)
   const Detail = DETAIL[ref.kind]
   const review = model.review.get(id)
-  const replacedBy = (findRaw(model, id) as { replacedBy?: string } | undefined)?.replacedBy
+  const replacedBy = model.raw.get(id)?.replacedBy
 
   return frame(
     id,
@@ -457,8 +458,7 @@ function CodeDetail({ code, source, root }: { code: CodeRef; source?: string; ro
       <div className={idLineClass}>コード</div>
       <h2 className={cn(h2Class, "break-all pr-(--head) font-mono")}>{name}</h2>
       <p className={cn(subClass, "font-mono break-all")}>
-        {code.path}
-        {code.line && `:${code.line}`}
+        {codeText(code)}
       </p>
       {root && <OpenInEditor path={absPath(root, code.path)} line={Number.isFinite(target) ? target : 1} />}
       {source === undefined ? (
@@ -509,8 +509,6 @@ function Questions({ qs }: { qs: Spec["questions"] }) {
     </Group>
   )
 }
-
-const RELATED_LABEL: Partial<Record<RefKind, string>> = { endpoint: "API", table: "データ", flow: "フロー", story: "ストーリー", component: "部品" }
 
 /** フローのステップ。focus を渡すと、その部品が関わるステップだけを出す */
 function Steps({ model, flowId, focus }: { model: Model; flowId: string; focus?: string }) {
@@ -567,7 +565,7 @@ function Related({ model, ids, kinds, focus }: { model: Model; ids: string[]; ki
       {kinds.map((k) => {
         const xs = ids.filter((i) => model.refs.get(i)?.kind === k)
         return xs.length ? (
-          <Group key={k} title={RELATED_LABEL[k]!}>
+          <Group key={k} title={KIND[k].label}>
             {xs.map((x) => (
               <RelatedItem key={x} model={model} id={x} focus={focus} />
             ))}
@@ -593,7 +591,8 @@ function RelatedItem({ model, id, focus }: { model: Model; id: string; focus?: s
         </Item>
       )
     }
-    case "table": {
+    case "table":
+    case "bucket": {
       const t = model.tables.get(id)!
       const cols = "columns" in t ? t.columns : []
       return (

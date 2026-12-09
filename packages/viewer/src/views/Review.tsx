@@ -1,19 +1,19 @@
-import type { FocusAspectKind, ReviewStatusKind } from "@specview/schema"
+import { ASPECT_LABEL, type FocusAspectKind, type ReviewStatusKind } from "@specview/schema"
 import { CircleHelp, Database, Eraser, Gauge, LifeBuoy, MousePointerClick, Puzzle, Shapes, ShieldCheck, Zap, type LucideIcon } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
-import { Card, chipsClass, CodeLocations, List, Page, Prose, RefChip, RefTag, REVIEW_META, ReviewMark, Row, RowId, Section } from "../components/parts"
+import { Card, chipsClass, CodeLocations, List, Page, Prose, RefChip, RefTag, ReviewCounts, ReviewMark, Row, RowId, Section } from "../components/parts"
 import { useSpecData } from "../lib/store"
 
-const ASPECT: Record<FocusAspectKind, { label: string; icon: LucideIcon }> = {
-  ux: { label: "体験", icon: MousePointerClick },
-  design: { label: "設計", icon: Shapes },
-  extensibility: { label: "拡張性", icon: Puzzle },
-  performance: { label: "性能", icon: Gauge },
-  security: { label: "セキュリティ", icon: ShieldCheck },
-  data: { label: "データ", icon: Database },
-  reliability: { label: "信頼性", icon: LifeBuoy },
-  cleanup: { label: "削除・整理", icon: Eraser },
-  impact: { label: "設計にない影響", icon: Zap },
+const ASPECT_ICON: Record<FocusAspectKind, LucideIcon> = {
+  ux: MousePointerClick,
+  design: Shapes,
+  extensibility: Puzzle,
+  performance: Gauge,
+  security: ShieldCheck,
+  data: Database,
+  reliability: LifeBuoy,
+  cleanup: Eraser,
+  impact: Zap,
 }
 
 const PROBLEMS: ReviewStatusKind[] = ["diff", "missing"]
@@ -27,17 +27,10 @@ export function Review() {
   const r = model.spec.review
   if (!r) return null
   const problems = r.items.filter((x) => PROBLEMS.includes(x.status)).sort((a, b) => PROBLEMS.indexOf(a.status) - PROBLEMS.indexOf(b.status))
-  const count = (st: ReviewStatusKind) => r.items.filter((x) => x.status === st).length
   return (
     <Page title="実装レビュー" sub={r.summary}>
       <p className="-mt-3 mb-8 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
-        {(["ok", "diff", "missing"] as const).map((st) => (
-          <span key={st} className="inline-flex items-center gap-1.5">
-            <ReviewMark status={st} />
-            {REVIEW_META[st].label}
-            <span className="text-ink tabular-nums">{count(st)}</span>
-          </span>
-        ))}
+        <ReviewCounts items={r.items} />
         {r.source && <code className="text-xs">{r.source}</code>}
         {r.updated && <span className="text-xs">{r.updated}</span>}
       </p>
@@ -45,15 +38,15 @@ export function Review() {
       {r.focus.length > 0 && (
         <Section title="見るべき所" count={r.focus.length}>
           {r.focus.map((f) => {
-            const A = ASPECT[f.aspect]
+            const Icon = ASPECT_ICON[f.aspect]
             return (
               <Card key={f.id} data-ref={f.id} className="p-0">
                 <div className="grid gap-3 px-4.5 py-4">
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
                     <RowId>{f.id}</RowId>
                     <Badge variant="secondary">
-                      <A.icon aria-hidden="true" />
-                      {A.label}
+                      <Icon aria-hidden="true" />
+                      {ASPECT_LABEL[f.aspect]}
                     </Badge>
                     <h3 className="text-base font-semibold">{f.title}</h3>
                   </div>

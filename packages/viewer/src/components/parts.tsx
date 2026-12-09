@@ -1,4 +1,4 @@
-import type { ChangeKind, CodeRef, ComponentKind, Impact, ReviewStatusKind } from "@specview/schema"
+import { ReviewStatus, type ChangeKind, type CodeRef, type ComponentKind, type Impact, type ReviewStatusKind } from "@specview/schema"
 import { cva, type VariantProps } from "class-variance-authority"
 import {
   AppWindow,
@@ -42,7 +42,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { cn } from "@/lib/utils"
 import { copyText } from "../lib/clipboard"
 import { highlightLines, type Token } from "../lib/highlight"
-import { CHANGE_LABEL, codeKey, REVIEW_LABEL, type Model, type View } from "../lib/model"
+import { CHANGE_LABEL, codeKey, codeText, columnTable, impactFacts, KIND, REVIEW_LABEL, type Model, type View } from "../lib/model"
 import { useSpecData, useUI } from "../lib/store"
 
 export const KIND_ICON: Record<ComponentKind, LucideIcon> = {
@@ -345,26 +345,23 @@ export function Pill({ change, className }: { change: ChangeKind; className?: st
 
 /* ---------- 影響 ---------- */
 
-/** 「テーブル名.列名」の参照なら、そのテーブル名(影響の対象は列も指せる) */
-export function columnTable(model: Model, id: string): string | undefined {
-  return model.refs.has(id) ? undefined : model.columns.get(id)
-}
-
 /** 戻せない・費用が増える影響は、ほかより強い色で出す */
-export const impactSevere = (x: Impact) => x.reversible === false || !!x.cost
+export const impactSevere = (x: Impact) => impactFacts(x).some((f) => f.severe)
 
 const factClass = "inline-flex h-5.5 items-center gap-1 rounded-md border px-1.5 text-2xs font-medium whitespace-nowrap"
 const severeClass = "border-[color-mix(in_srgb,var(--color-err)_45%,var(--color-line))] bg-[color-mix(in_srgb,var(--color-err)_10%,transparent)] text-err"
 
-/** 影響の性質(元に戻せるか・費用や負荷・範囲)。判断に効く順に並べ、戻せない・費用増は強い色にする */
-export function ImpactFacts({ impact: x, className }: { impact: Impact; className?: string }) {
-  if (x.reversible === undefined && !x.cost && !x.scope) return null
+/** 影響の性質(元に戻せるか・費用や負荷・範囲)。戻せない・費用増は強い色にする */
+export function ImpactFacts({ impact, className }: { impact: Impact; className?: string }) {
+  const facts = impactFacts(impact)
+  if (!facts.length) return null
   return (
     <span className={cn("flex flex-wrap items-center gap-1.5", className)}>
-      {x.reversible === false && <span className={cn(factClass, severeClass)}>元に戻せない</span>}
-      {x.reversible === true && <span className={cn(factClass, "border-line text-muted-foreground")}>元に戻せる</span>}
-      {x.cost && <span className={cn(factClass, severeClass, "whitespace-normal")}>費用・負荷: {x.cost}</span>}
-      {x.scope && <span className={cn(factClass, "border-line text-foreground whitespace-normal")}>範囲: {x.scope}</span>}
+      {facts.map((f) => (
+        <span key={f.text} className={cn(factClass, "whitespace-normal", f.severe ? severeClass : "border-line text-foreground")}>
+          {f.text}
+        </span>
+      ))}
     </span>
   )
 }
@@ -417,6 +414,17 @@ export function ReviewMark({ status, label, className }: { status: ReviewStatusK
   )
 }
 
+/** 照合の状態ごとの件数(概要と実装レビューの見出しで同じ並びにする) */
+export function ReviewCounts({ items }: { items: { status: ReviewStatusKind }[] }) {
+  return ReviewStatus.options.map((st) => (
+    <span key={st} className="inline-flex items-center gap-1.5">
+      <ReviewMark status={st} />
+      {REVIEW_META[st].label}
+      <span className="text-ink tabular-nums">{items.filter((x) => x.status === st).length}</span>
+    </span>
+  ))
+}
+
 /** 要素IDから実装レビューの状態を引いて出す。レビューがなければ何も出さない */
 export function ReviewOf({ id, label, className }: { id: string; label?: boolean; className?: string }) {
   const { model } = useSpecData()
@@ -438,10 +446,6 @@ export function ReviewNote({ id }: { id: string }) {
       </div>
     </div>
   )
-}
-
-function codeText(c: CodeRef) {
-  return c.line ? `${c.path}:${c.line}` : c.path
 }
 
 /** コードの場所。押すとインスペクタにファイルを開く(外部のリンクへは飛ばさない) */
@@ -648,7 +652,7 @@ const chipButtonClass = "max-w-full justify-start gap-1.5 overflow-hidden font-n
 function RefContent({ model, id, idOnly }: { model: Model; id: string; idOnly?: boolean }) {
   const ref = model.refs.get(id)!
   const kind = ref.kind === "component" ? model.components.get(id)?.kind : undefined
-  const titled = !idOnly && ref.title && (ref.kind === "story" || ref.kind === "flow" || ref.kind === "decision" || ref.kind === "impact" || ref.kind === "question")
+  const titled = !idOnly && ref.title && KIND[ref.kind].titled
   const ep = ref.kind === "endpoint" ? model.endpoints.get(id) : undefined
   return (
     <>
@@ -658,8 +662,6 @@ function RefContent({ model, id, idOnly }: { model: Model; id: string; idOnly?: 
           <span className={cn("flex-none font-mono text-2xs font-semibold", METHOD_TONE[ep.method] ?? "text-muted-foreground")}>{ep.method}</span>
           <code className="min-w-0 truncate">{ep.path}</code>
         </>
-      ) : ref.kind === "endpoint" ? (
-        <code className="min-w-0 truncate">{ref.label}</code>
       ) : (
         <span className={cn("flex-none", titled && "font-mono text-2xs text-muted-foreground", !titled && "min-w-0 truncate")}>{ref.label}</span>
       )}
@@ -811,7 +813,8 @@ export function RefSummary({ id }: { id: string }) {
         </>
       )
     }
-    case "table": {
+    case "table":
+    case "bucket": {
       const t = model.tables.get(id)!
       return (
         <>

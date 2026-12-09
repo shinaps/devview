@@ -2,22 +2,13 @@ import { useState } from "react"
 import { Braces, CircleHelp, Copy, Database, Lightbulb, Users, Workflow, Zap } from "lucide-react"
 import { CommandDialog, Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandShortcut } from "@/components/ui/command"
 import { Kbd } from "@/components/ui/kbd"
-import { viewsFor, type RefKind } from "../lib/model"
+import { KIND, viewsFor, type RefKind } from "../lib/model"
 import { useSpecData, useUI } from "../lib/store"
 import { KindGlyph, VIEW_META } from "./parts"
 import { copyText } from "../lib/clipboard"
 
-const KIND_LABEL: Partial<Record<RefKind, string>> = {
-  component: "部品",
-  story: "ストーリー",
-  flow: "フロー",
-  endpoint: "API",
-  table: "データ",
-  decision: "判断",
-  impact: "影響",
-  question: "未決事項",
-}
-const KIND_ICON2 = { story: Users, flow: Workflow, endpoint: Braces, table: Database, decision: Lightbulb, impact: Zap, question: CircleHelp }
+/** 検索に出す種類と並び(ゾーンは出さない)。部品は種類ごとのアイコンで出す */
+const KIND_ICON2 = { component: Workflow, story: Users, flow: Workflow, endpoint: Braces, table: Database, bucket: Database, decision: Lightbulb, impact: Zap, question: CircleHelp }
 
 /** 部分一致で絞り込む(cmdk 既定のあいまい一致だと無関係な候補が残る)。 */
 const filter = (_value: string, search: string, keywords?: string[]) => ((keywords ?? []).join("\n").toLowerCase().includes(search.trim().toLowerCase()) ? 1 : 0)
@@ -39,9 +30,9 @@ function Hi({ text, q }: { text: string; q: string }) {
 export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
   const { model } = useSpecData()
   const { setView, go } = useUI()
-  const groups = Object.entries(KIND_LABEL).map(([kind, label]) => ({
-    kind: kind as RefKind,
-    label,
+  const groups = (Object.keys(KIND_ICON2) as RefKind[]).map((kind) => ({
+    kind,
+    label: KIND[kind].label,
     items: [...model.refs.values()].filter((r) => r.kind === kind),
   }))
   const [q, setQ] = useState("")
@@ -85,7 +76,7 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
                 {g.items.map((r) => {
                   const comp = g.kind === "component" ? model.components.get(r.id) : undefined
                   const Icon = KIND_ICON2[g.kind as keyof typeof KIND_ICON2]
-                  const text = r.kind === "component" || r.kind === "endpoint" || r.kind === "table" ? r.label : `${r.label} ${r.title ?? ""}`
+                  const text = KIND[r.kind].titled ? `${r.label} ${r.title ?? ""}` : r.label
                   return (
                     <CommandItem key={r.id} value={`ref:${r.id}`} keywords={[text, r.id, r.title ?? ""]} onSelect={run}>
                       {comp ? <KindGlyph kind={comp.kind} size={15} className="[&_svg]:text-kind!" /> : <Icon size={15} strokeWidth={1.75} aria-hidden="true" />}

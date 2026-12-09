@@ -1,11 +1,10 @@
 import { createContext, useCallback, useContext, useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from "react"
 import { loadSpec } from "./load"
-import { findRaw, pathToId, VIEWS, type Loaded, type View } from "./model"
+import { pathToId, VIEWS, type Loaded, type View } from "./model"
 
 /** スペックの中身と読み込み。更新されたときだけ変わる。 */
 interface DataStore extends Loaded {
   live: boolean
-  reload: () => Promise<void>
   openSpec: (id: string) => void
   /** 直前の更新で変わった要素のID(強調表示用) */
   changed: Set<string>
@@ -61,9 +60,9 @@ export function SpecProvider({ initial, children }: { initial: Loaded; children:
     if (n !== seq.current) return
     const prev = dataRef.current
     // 変わった要素の強調は、同じスペックを読み直したときだけ(別のスペックとの差は意味がない)
-    const before = new Map([...prev.model.refs.keys()].map((k) => [k, JSON.stringify(findRaw(prev.model, k))]))
+    const before = new Map([...prev.model.refs.keys()].map((k) => [k, JSON.stringify(prev.model.raw.get(k))]))
     const diff =
-      prev.currentId === next.currentId ? new Set([...next.model.refs.keys()].filter((k) => before.get(k) !== JSON.stringify(findRaw(next.model, k)))) : new Set<string>()
+      prev.currentId === next.currentId ? new Set([...next.model.refs.keys()].filter((k) => before.get(k) !== JSON.stringify(next.model.raw.get(k)))) : new Set<string>()
     want.current = next.currentId
     dataRef.current = next
     setData(next)
@@ -97,10 +96,9 @@ export function SpecProvider({ initial, children }: { initial: Loaded; children:
     return () => es.close()
   }, [data.source])
 
-  const reloadCurrent = useCallback(() => reload(), [reload])
   const openSpec = useCallback((id: string) => void reload(id), [reload])
 
-  const value = useMemo<DataStore>(() => ({ ...data, live, reload: reloadCurrent, openSpec, changed }), [data, live, reloadCurrent, openSpec, changed])
+  const value = useMemo<DataStore>(() => ({ ...data, live, openSpec, changed }), [data, live, openSpec, changed])
   return (
     <DataCtx.Provider value={value}>
       {/* 選択・履歴・構成図の寄せ先はスペックごとのもの。スペックを切り替えたら作り直し、前のスペックの要素IDを引きずらない */}

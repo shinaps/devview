@@ -28,7 +28,7 @@ const BY_NAME: Record<string, BundledLanguage> = {
   ".gitconfig": "ini", ".editorconfig": "ini", ".npmrc": "ini",
 }
 
-export function langFor(path: string): BundledLanguage | undefined {
+function langFor(path: string): BundledLanguage | undefined {
   const name = basename(path)
   if (BY_NAME[name]) return BY_NAME[name]
   if (/^(Dockerfile|Containerfile)\b/.test(name) || name.endsWith(".Dockerfile")) return "docker"

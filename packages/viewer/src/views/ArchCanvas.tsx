@@ -1,4 +1,4 @@
-import type { ReviewStatusKind, Spec } from "@specview/schema"
+import { endpointLinks, type ChangeKind, type ComponentKind, type ReviewStatusKind, type Spec } from "@specview/schema"
 import { Background, BaseEdge, EdgeLabelRenderer, Handle, MarkerType, MiniMap, Position, ReactFlow, ReactFlowProvider, useReactFlow, type Edge, type EdgeProps, type Node, type NodeProps } from "@xyflow/react"
 import "@xyflow/react/dist/style.css"
 import ELK, { type ElkExtendedEdge, type ElkNode } from "elkjs/lib/elk.bundled.js"
@@ -10,7 +10,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { cn } from "@/lib/utils"
 import { KindIcon, Pill, ReviewMark } from "../components/parts"
 import { useSpecData, useUI } from "../lib/store"
-import type { Model } from "../lib/model"
+import { columnTable, type Model } from "../lib/model"
 
 const elk = new ELK()
 /** 部品の箱の大きさ。ELK・React Flow・ノードの見た目はすべてこの値を使う */
@@ -21,7 +21,7 @@ const LABEL_H = 18
 const LABEL_PAD_X = 14
 
 type Pt = { x: number; y: number }
-type CompData = { id: string; name: string; tech: string; kind: Spec["components"][number]["kind"]; change?: "new" | "modified" | "removed"; review?: ReviewStatusKind; state: "sel" | "rel" | "dim" | "idle"; flash: boolean; part: boolean; impacts: string[] }
+type CompData = { id: string; name: string; tech: string; kind: ComponentKind; change?: ChangeKind; review?: ReviewStatusKind; state: "sel" | "rel" | "dim" | "idle"; flash: boolean; part: boolean; impacts: string[] }
 type ZoneData = { name: string }
 type EdgeData = { points: Pt[]; label: string; labelBox?: Box; async?: boolean; removed?: boolean; state: "on" | "dim" | "idle"; onHover: (on: boolean) => void }
 
@@ -530,11 +530,6 @@ const ARIA_LABELS = {
   "node.a11yDescription.keyboardDisabled": "Enter で選択します。",
   "node.a11yDescription.ariaLiveMessage": ({ direction, x, y }: { direction: string; x: number; y: number }) => `${direction}へ移動しました(${x}, ${y})`,
   "edge.a11yDescription.default": "接続線",
-  "controls.ariaLabel": "キャンバス操作",
-  "controls.zoomIn.ariaLabel": "拡大",
-  "controls.zoomOut.ariaLabel": "縮小",
-  "controls.fitView.ariaLabel": "全体を表示",
-  "controls.interactive.ariaLabel": "操作の切り替え",
   "minimap.ariaLabel": "ミニマップ",
   "handle.ariaLabel": "接続点",
 }
@@ -564,10 +559,10 @@ function Controls({ onFit }: { onFit: () => void }) {
 function impactComponents(model: Model, targets: string[]): Set<string> {
   const out = new Set<string>()
   for (const t of targets) {
-    const id = model.refs.has(t) ? t : (model.columns.get(t) ?? t)
+    const id = columnTable(model, t) ?? t
     if (model.components.has(id)) out.add(id)
     const e = model.endpoints.get(id)
-    if (e) [e.component, ...e.calls.flatMap((k) => [k.from ?? e.component, k.to])].forEach((c) => out.add(c))
+    if (e) endpointLinks(e).components.forEach((c) => out.add(c))
     const d = model.tables.get(id)
     if (d) [d.store, ..."accessedBy" in d ? d.accessedBy : []].forEach((c) => out.add(c))
   }

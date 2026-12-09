@@ -1,5 +1,5 @@
-import type { CodeRef, Impact } from "@specview/schema"
-import { CHANGE_LABEL, CODE_PREFIX, REVIEW_LABEL, type Model, type RefKind } from "./model"
+import { endpointLinks, type CodeRef, type Impact } from "@specview/schema"
+import { CHANGE_LABEL, CODE_PREFIX, codeText, impactFacts, KIND, REVIEW_LABEL, type Model } from "./model"
 
 /*
  * 右クリックのメニューでコピーする文。名前だけと、エディタのチャット(Claude Code など)にそのまま貼って話を始められる書き出しの2種類。
@@ -12,13 +12,9 @@ export type CopyTarget = { title: string; items: CopyItem[] }
 
 /** 影響の性質を「(元に戻せない / 費用・負荷: … / 範囲: …)」の形で添える */
 const facts = (x: Impact) => {
-  const xs = [x.reversible === false ? "元に戻せない" : x.reversible ? "元に戻せる" : "", x.cost && `費用・負荷: ${x.cost}`, x.scope && `範囲: ${x.scope}`].filter(Boolean)
+  const xs = impactFacts(x).map((f) => f.text)
   return xs.length ? `(${xs.join(" / ")})` : ""
 }
-
-const KIND_LABEL: Record<RefKind, string> = { component: "部品", story: "ストーリー", flow: "フロー", endpoint: "API", table: "データ", decision: "決定", impact: "影響", question: "未決事項", zone: "ゾーン" }
-
-const codeText = (c: CodeRef) => (c.line ? `${c.path}:${c.line}` : c.path)
 
 /** 差分はコードブロックに入れる。差分の中に ``` があっても閉じないよう、それより長い囲みにする */
 function fenced(c: CodeRef): string {
@@ -72,7 +68,7 @@ export function copyTarget(model: Model, key: string): CopyTarget | undefined {
 
   const ref = model.refs.get(key)
   if (!ref) return
-  const name = ref.kind === "story" || ref.kind === "flow" || ref.kind === "decision" || ref.kind === "impact" || ref.kind === "question" ? `${ref.label} ${ref.title ?? ""}`.trim() : ref.label
+  const name = KIND[ref.kind].titled ? `${ref.label} ${ref.title ?? ""}`.trim() : ref.label
   const change = model.components.get(key)?.change ?? model.endpoints.get(key)?.change ?? model.tables.get(key)?.change
   const desc = model.components.get(key)?.desc || model.endpoints.get(key)?.summary || model.stories.get(key)?.why || model.decisions.get(key)?.why || model.impacts.get(key)?.why
   const review = model.review.get(key)
@@ -85,13 +81,13 @@ export function copyTarget(model: Model, key: string): CopyTarget | undefined {
     label: "会話の書き出しをコピー",
     chat: true,
     text: opening(
-      `${specName(model)}の${KIND_LABEL[ref.kind]}「${name}」${ref.kind === "component" ? `(id: ${ref.id})` : ""}について。`,
+      `${specName(model)}の${KIND[ref.kind].label}「${name}」${ref.kind === "component" ? `(id: ${ref.id})` : ""}について。`,
       [
         desc && `- 説明: ${desc}`,
         change && `- 設計での変更: ${CHANGE_LABEL[change]}`,
         ep?.auth && `- 認証: ${ep.auth}`,
         ep?.cache && `- キャッシュ: ${ep.cache}`,
-        ...(ep?.calls ?? []).map((k) => `- 構成: ${compName(k.from ?? ep!.component)} → ${compName(k.to)}${k.label ? `(${k.label})` : ""}`),
+        ...(ep ? endpointLinks(ep).links : []).map((k) => `- 構成: ${compName(k.from)} → ${compName(k.to)}${k.label ? `(${k.label})` : ""}`),
         review && `- 実装レビュー: ${REVIEW_LABEL[review.status]}${review.note ? `。${review.note}` : ""}`,
         ...(model.impacts.has(key) ? [`- 起きること: ${model.impacts.get(key)!.then}${facts(model.impacts.get(key)!)}`, `- 対象: ${model.impacts.get(key)!.targets.join(", ")}`] : []),
         ...model.impactsFor(key).map((x) => `- 影響 ${x.id}: ${x.when} → ${x.then}${facts(x)}`),

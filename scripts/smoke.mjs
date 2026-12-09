@@ -15,6 +15,8 @@ const html = join(dir, "smoke.html")
 // examples に加えて、構成図の崩れやすい形(横に長い・線が密)のスペックも通す
 const jsons = (d) => readdirSync(join(root, d)).filter((f) => f.endsWith(".json")).map((f) => join(root, d, f))
 const examples = [...jsons("examples"), ...jsons("scripts/fixtures")]
+// 見つけた不具合。途中で落ちずに最後まで調べ、まとめて出す
+const failures = []
 
 // スキル: 早見表がスキーマから作ったものと同じか、ひな形が check を通るか(どちらも手で合わせるとずれる)
 execFileSync("pnpm", ["skill", "--check"], { cwd: root, stdio: ["ignore", "ignore", "inherit"] })
@@ -79,7 +81,6 @@ await new Promise((r) => server.once("listening", r))
 const base = `http://127.0.0.1:${server.address().port}/`
 
 const browser = await chromium.launch(chrome())
-const failures = []
 const VIEWS = ["overview", "stories", "api", "data", "review"]
 
 for (const [name, sandbox] of Object.entries(frames)) {

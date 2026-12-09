@@ -2,7 +2,7 @@ import { z } from "zod"
 
 /**
  * 設計スペックのスキーマ。ビューアと CLI の両方がこれを使う。
- * スペックはチケットごとに作ってレビュー後に捨てるもので、保守や版管理はしない。
+ * スペックは依頼ごとに作ってレビュー後に捨てるもので、保守や版管理はしない。
  */
 
 export const Change = z.enum(["new", "modified", "removed"])
@@ -58,7 +58,6 @@ export const Component = z.object({
   tech: Text.default(""),
   zone: Id.optional(),
   change: Change.optional(),
-  layout: internal(z.object({ col: z.number().int().min(0), row: z.number().int().min(0) }).optional()),
   desc: Text.default(""),
   /** 削除(removed)したとき、役目を引き継ぐ要素のID */
   replacedBy: Id.optional(),
@@ -138,7 +137,7 @@ export const Endpoint = z.object({
 export const Column = z.object({
   name: Text,
   type: Text,
-  key: doc(Text.default(""), "`PK` / `FK` / `IDX` など"),
+  key: doc(Text.default(""), "`PK` / `FK` / `IDX` / `UQ` など。`→ 列名` か `→ テーブル名` と書くと、ビューアから参照先へ移れる"),
   desc: Text.default(""),
   change: Change.optional(),
   get fields() {
@@ -289,13 +288,78 @@ export interface Validation {
   warnings: Issue[]
 }
 
+export const CHANGE_LABEL: Record<z.infer<typeof Change>, string> = { new: "新規", modified: "変更", removed: "削除" }
+/** 見るべき所の観点の呼び名。ビューアの見出しとスキルで同じ言葉を使う */
+export const ASPECT_LABEL: Record<z.infer<typeof FocusAspect>, string> = {
+  ux: "体験",
+  design: "設計",
+  extensibility: "拡張性",
+  performance: "性能",
+  security: "セキュリティ",
+  data: "データ",
+  reliability: "信頼性",
+  cleanup: "削除・整理",
+  impact: "設計にない影響",
+}
+
+/**
+ * ID を持つ要素の種類と、スペックのどこにあるか。参照は名前空間を分けずに1つの ID で引くので、
+ * ID の集め方・重複の検査・ビューアの参照表は、すべてこの一覧から作る(種類を足すときはここだけ直す)
+ */
+export const ELEMENTS = [
+  { section: "zones", kind: "zone", key: "id", list: (s: Spec) => s.zones },
+  { section: "components", kind: "component", key: "id", changeable: true, list: (s: Spec) => s.components },
+  { section: "stories", kind: "story", key: "id", list: (s: Spec) => s.stories },
+  { section: "flows", kind: "flow", key: "id", list: (s: Spec) => s.flows },
+  { section: "endpoints", kind: "endpoint", key: "id", changeable: true, list: (s: Spec) => s.endpoints },
+  { section: "data.tables", kind: "table", key: "name", changeable: true, list: (s: Spec) => s.data.tables },
+  { section: "data.buckets", kind: "bucket", key: "name", changeable: true, list: (s: Spec) => s.data.buckets },
+  { section: "decisions", kind: "decision", key: "id", list: (s: Spec) => s.decisions },
+  { section: "impacts", kind: "impact", key: "id", list: (s: Spec) => s.impacts },
+  { section: "questions", kind: "question", key: "id", list: (s: Spec) => s.questions },
+] as const
+export type ElementKind = (typeof ELEMENTS)[number]["kind"]
+
+/** スペックの要素を、ID・種類・検証パス付きで並べる */
+export function elements(spec: Spec) {
+  return ELEMENTS.flatMap((e) =>
+    (e.list(spec) as { id?: string; name?: string; change?: z.infer<typeof Change>; replacedBy?: string }[]).map((x, i) => ({
+      id: (e.key === "id" ? x.id : x.name)!,
+      kind: e.kind as ElementKind,
+      path: `${e.section}.${i}`,
+      key: e.key,
+      changeable: "changeable" in e,
+      change: x.change,
+      replacedBy: x.replacedBy,
+      item: x as Record<string, unknown>,
+    })),
+  )
+}
+
 /** スペック内のすべてのIDを集める。参照チェックとコメント先の検証に使う。 */
 export function collectIds(spec: Spec): Set<string> {
-  const ids = new Set<string>()
-  for (const list of [spec.components, spec.stories, spec.flows, spec.endpoints, spec.decisions, spec.impacts, spec.questions, spec.zones])
-    for (const x of list) ids.add(x.id)
-  for (const t of [...spec.data.tables, ...spec.data.buckets]) ids.add(t.name)
-  return ids
+  return new Set(elements(spec).map((x) => x.id))
+}
+
+/** API の処理がたどる部品のつながり(from を省いたものは API の部品から出る)と、そこに出る部品 */
+export function endpointLinks(e: Endpoint) {
+  const links = e.calls.map((k) => ({ ...k, from: k.from ?? e.component }))
+  return { links, components: new Set([e.component, ...links.flatMap((k) => [k.from, k.to])]) }
+}
+
+/** 実装レビューのコードの場所すべて(見るべき所と照合の両方)を、検証パス付きで */
+export function reviewCodes(review: Spec["review"]) {
+  if (!review) return []
+  return [
+    ...review.focus.flatMap((f, i) => f.code.map((code, j) => ({ code, path: `review.focus.${i}.code.${j}` }))),
+    ...review.items.flatMap((r, i) => r.code.map((code, j) => ({ code, path: `review.items.${i}.code.${j}` }))),
+  ]
+}
+
+/** どのストーリーにも紐づかない API(削除するものは除く) */
+export const unlinkedEndpoints = (spec: Spec) => {
+  const referenced = new Set(spec.stories.flatMap((s) => s.refs))
+  return spec.endpoints.filter((e) => !referenced.has(e.id) && e.change !== "removed")
 }
 
 /**
@@ -315,7 +379,6 @@ function unknownKeys(raw: unknown, parsed: unknown, path: string, out: Issue[]) 
   }
 }
 
-/** スキーマ検証と参照チェックをまとめて行う。 */
 /**
  * 本物の環境変数のファイル(.env、.env.local、production.env、.envrc など)か。中身は書き出しに入れず、差分の値は伏せさせる。
  * 見本として共有する名前(.env.example など)だけは、入れてよいものとして扱う。
@@ -332,6 +395,7 @@ const MAX_FOCUS = 7
 /** 差分は判断に要る部分だけ。1か所がこれより長いと、要点を探す手間が増える */
 const MAX_DIFF_LINES = 40
 
+/** スキーマ検証と参照チェックをまとめて行う。 */
 export function validate(raw: unknown): Validation {
   const parsed = Spec.safeParse(raw)
   if (!parsed.success) {
@@ -352,28 +416,11 @@ export function validate(raw: unknown): Validation {
   const need = (ok: boolean, path: string, message: string) => ok || errors.push({ path, message })
 
   const seen = new Map<string, string>()
-  const kinds: [string, { id: string }[]][] = [
-    ["components", spec.components],
-    ["stories", spec.stories],
-    ["flows", spec.flows],
-    ["endpoints", spec.endpoints],
-    ["decisions", spec.decisions],
-    ["impacts", spec.impacts],
-    ["questions", spec.questions],
-  ]
-  // 参照は名前空間を分けずに1つのIDで引くので、ゾーン・テーブル・バケットの名前も含めて重ならないようにする
-  const named: [string, { id: string }[]][] = [
-    ["zones", spec.zones],
-    ["data.tables", spec.data.tables.map((t) => ({ id: t.name }))],
-    ["data.buckets", spec.data.buckets.map((b) => ({ id: b.name }))],
-  ]
-  for (const [kind, list] of [...kinds, ...named])
-    list.forEach((x, i) => {
-      const prev = seen.get(x.id)
-      const at = kind.startsWith("data.") ? `${kind}.${i}.name` : `${kind}.${i}.id`
-      if (prev) errors.push({ path: at, message: `ID "${x.id}" が ${prev} と重複しています(参照先が決まらないので、別の名前にしてください)` })
-      else seen.set(x.id, `${kind}.${i}`)
-    })
+  for (const x of elements(spec)) {
+    const prev = seen.get(x.id)
+    if (prev) errors.push({ path: `${x.path}.${x.key}`, message: `ID "${x.id}" が ${prev} と重複しています(参照先が決まらないので、別の名前にしてください)` })
+    else seen.set(x.id, x.path)
+  }
 
   unknownKeys(raw, spec, "", warnings)
 
@@ -400,7 +447,7 @@ export function validate(raw: unknown): Validation {
     })
     // 新規・変更した API は、どの部品をたどるかがわからないと設計を判断できない
     if ((e.change === "new" || e.change === "modified") && !e.calls.length)
-      warnings.push({ path: `endpoints.${i}.calls`, message: `${e.id} は${e.change === "new" ? "新規" : "変更"}ですが、たどる部品(calls)がありません` })
+      warnings.push({ path: `endpoints.${i}.calls`, message: `${e.id} は${CHANGE_LABEL[e.change]}ですが、たどる部品(calls)がありません` })
   })
   spec.data.tables.forEach((t, i) => {
     need(comps.has(t.store), `data.tables.${i}.store`, `ストア "${t.store}" が部品にありません`)
@@ -430,12 +477,11 @@ export function validate(raw: unknown): Validation {
   spec.data.tables.forEach((t, i) => checkFields(t.columns, `data.tables.${i}.columns`))
 
   // 置き換え先は削除した要素にだけ書く
-  ;[...spec.components, ...spec.endpoints, ...spec.data.tables, ...spec.data.buckets].forEach((x) => {
-    if (!x.replacedBy) return
-    const id = "id" in x ? x.id : x.name
-    need(all.has(x.replacedBy), `replacedBy`, `${id} の置き換え先 "${x.replacedBy}" がありません`)
-    if (x.change !== "removed") warnings.push({ path: "replacedBy", message: `${id} は削除(removed)ではないのに replacedBy があります` })
-  })
+  for (const x of elements(spec)) {
+    if (!x.replacedBy) continue
+    need(all.has(x.replacedBy), `${x.path}.replacedBy`, `${x.id} の置き換え先 "${x.replacedBy}" がありません`)
+    if (x.change !== "removed") warnings.push({ path: `${x.path}.replacedBy`, message: `${x.id} は削除(removed)ではないのに replacedBy があります` })
+  }
 
   if (spec.review) {
     const seenTargets = new Set<string>()
@@ -455,8 +501,7 @@ export function validate(raw: unknown): Validation {
     if (spec.review.focus.length > MAX_FOCUS)
       warnings.push({ path: "review.focus", message: `見るべき所が ${spec.review.focus.length} 件あります。人が判断すべき所だけ、${MAX_FOCUS} 件までに絞ってください` })
     // 書いた差分はそのまま HTML に入る。本物の .env の差分に値が見えていたら伏せさせる
-    const codes = [...spec.review.focus.flatMap((f, i) => f.code.map((k, j) => [k, `review.focus.${i}.code.${j}`] as const)), ...spec.review.items.flatMap((r, i) => r.code.map((k, j) => [k, `review.items.${i}.code.${j}`] as const))]
-    for (const [k, p] of codes) {
+    for (const { code: k, path: p } of reviewCodes(spec.review)) {
       const lines = k.diff?.split("\n") ?? []
       if (lines.length > MAX_DIFF_LINES) warnings.push({ path: `${p}.diff`, message: `${k.path} の差分が ${lines.length} 行あります。判断に要る部分だけ(${MAX_DIFF_LINES} 行まで)にしてください` })
       if (isSecretEnv(k.path) && lines.some((l) => /^[+\- ]\s*[\w.]+\s*=\s*(?!x+\s*$|\*+\s*$|$)\S/i.test(l)))
@@ -464,21 +509,18 @@ export function validate(raw: unknown): Validation {
     }
     // 新規・変更した要素は、どれもレビューで確かめる
     // 削除も、実際に消えたかを確かめる
-    const changed = [...spec.components, ...spec.endpoints, ...spec.data.tables, ...spec.data.buckets].filter((x) => x.change)
-    changed.forEach((x) => {
-      const id = "id" in x ? x.id : x.name
-      if (!seenTargets.has(id)) warnings.push({ path: "review.items", message: `${id} は${{ new: "新規", modified: "変更", removed: "削除" }[x.change!]}ですが、実装レビューにありません` })
-    })
-    spec.stories.forEach((st) => seenTargets.has(st.id) || warnings.push({ path: "review.items", message: `${st.id} が実装レビューにありません` }))
+    for (const x of elements(spec))
+      if (((x.changeable && x.change) || x.kind === "story") && !seenTargets.has(x.id))
+        warnings.push({ path: x.path, message: `${x.id} は${x.change ? `${CHANGE_LABEL[x.change]}ですが、` : ""}実装レビューにありません` })
   }
 
   const referenced = new Set(spec.stories.flatMap((s) => s.refs))
   spec.flows.forEach((f, i) => referenced.has(f.id) || warnings.push({ path: `flows.${i}`, message: `${f.id} はどのストーリーにも紐づいていません` }))
-  spec.endpoints.forEach((e, i) => referenced.has(e.id) || e.change === "removed" || warnings.push({ path: `endpoints.${i}`, message: `${e.id} はどのストーリーにも紐づいていません` }))
-  const used = new Set([...spec.flows.flatMap((f) => f.participants), ...spec.endpoints.flatMap((e) => [e.component, ...e.calls.flatMap((k) => [k.from ?? e.component, k.to])])])
+  for (const e of unlinkedEndpoints(spec)) warnings.push({ path: `endpoints.${spec.endpoints.indexOf(e)}`, message: `${e.id} はどのストーリーにも紐づいていません` })
+  const used = new Set([...spec.flows.flatMap((f) => f.participants), ...spec.endpoints.flatMap((e) => [...endpointLinks(e).components])])
   spec.components.forEach((c, i) => {
     if (c.change && c.change !== "removed" && !used.has(c.id))
-      warnings.push({ path: `components.${i}`, message: `${c.name} は${c.change === "new" ? "新規" : "変更"}ですが、どのフローにもAPIにも出てきません` })
+      warnings.push({ path: `components.${i}`, message: `${c.name} は${CHANGE_LABEL[c.change]}ですが、どのフローにもAPIにも出てきません` })
   })
 
   return { ok: errors.length === 0, spec, errors, warnings }

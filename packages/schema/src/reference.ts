@@ -1,5 +1,5 @@
 import type { z } from "zod"
-import { Change, Kind, KIND_ROLE, Spec } from "./index"
+import { ASPECT_LABEL, Change, FocusAspect, Kind, KIND_ROLE, Spec } from "./index"
 
 /**
  * スキルに載せるスペックの早見表を、スキーマから作る(手で書くと、スキーマを変えたときにずれる)。
@@ -53,8 +53,8 @@ function field(name: string, s: Any, rows: Row[], path: string, seen: Map<Any, R
     if (!el) for (const [k, v] of Object.entries(shape)) field(k, v, rows, `${path}.${name}`, seen, inner)
   }
   if (m.doc) text += ID_HINT.test(m.doc) ? ` ${code(m.doc)}` : `(${m.doc})`
-  // kind と change は表の下にまとめて書く(毎行に並べると読みにくい)
-  else if (d.type === "enum" && name !== "kind" && name !== "change") text += `(${Object.values(d.entries!).map(code).join(" / ")})`
+  // kind・change・aspect は値ごとに説明が要るので、表の下にまとめて書く
+  else if (d.type === "enum" && !["kind", "change", "aspect"].includes(name)) text += `(${Object.values(d.entries!).map(code).join(" / ")})`
   return text
 }
 
@@ -101,6 +101,7 @@ export function referenceTable(): string {
     ...rows.map((r) => `| ${r.labels.map(code).join("・")} | ${[r.cells.join(", "), r.doc].filter(Boolean).join("。")} |`),
     "",
     `- \`change\` は ${Change.options.map(code).join(" / ")}。既存のままなら付けない。`,
+    `- \`aspect\`(見るべき所の観点)は ${FocusAspect.options.map((x) => `${code(x)}(${ASPECT_LABEL[x]})`).join("・")}。`,
     `- \`kind\` は役割で選ぶ(アイコンと色だけに効く。サービス名は \`tech\` に)。値の名前は特定のクラウド由来だが、どのクラウドでも役割の近いものを選ぶ: ${kinds}。`,
   ].join("\n")
 }

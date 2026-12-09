@@ -82,12 +82,8 @@ export function Api() {
   const onSelect = useCallback((id: string) => select(id, { inspector: false }), [select])
   // 構成図は spec が変わるたびに配置し直すので、同じ API の間は同じものを渡す
   const calls = useMemo(() => (current?.calls.length ? endpointSpec(model.spec, current) : undefined), [model.spec, current])
-  if (!current)
-    return (
-      <Page title="API">
-        <div className={emptyClass}>この機能で新しく増えるエンドポイントはありません</div>
-      </Page>
-    )
+  // API のないスペックではこのビューを出さない(viewsFor)
+  if (!current) return null
   return (
     <Page title="API">
       <Listbox aria-label="エンドポイント" className={listClass} value={current.id} onValueChange={onSelect}>
@@ -186,10 +182,10 @@ export function Api() {
         <CardFoot>
           <div className={chipsClass}>
             <RefChip id={current.component} />
-            {model.spec.stories
-              .filter((s) => s.refs.includes(current.id))
-              .map((s) => (
-                <RefChip key={s.id} id={s.id} />
+            {[...(model.backlinks.get(current.id) ?? [])]
+              .filter((id) => model.refs.get(id)?.kind === "story")
+              .map((id) => (
+                <RefChip key={id} id={id} />
               ))}
           </div>
         </CardFoot>

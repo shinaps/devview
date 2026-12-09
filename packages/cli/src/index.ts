@@ -169,7 +169,7 @@ function serve(target: string, port: number) {
 
   let timer: NodeJS.Timeout | undefined
   watch(dir, (_e, name) => {
-    if (!name || !name.endsWith(".json")) return
+    if (!name || !isSpecFile(name)) return
     clearTimeout(timer)
     timer = setTimeout(() => {
       const f = join(dir, name)

@@ -1,4 +1,4 @@
-import type { Endpoint, Flow, Story } from "@specview/schema"
+import { unlinkedEndpoints, type Endpoint, type Flow, type Story } from "@specview/schema"
 import { ChevronDown, TriangleAlert, Workflow } from "lucide-react"
 import { useState } from "react"
 import { cn } from "@/lib/utils"
@@ -14,9 +14,7 @@ export function Stories() {
   const { model } = useSpecData()
   const { selected } = useUI()
   const s = model.spec
-  // ストーリーとフローの所属: refs に入れたものと、ステップの帯(story)で示したもの
-  const flowsOf = (st: Story) => s.flows.filter((f) => st.refs.includes(f.id) || f.steps.some((x) => x.story === st.id))
-  const owned = s.stories.map((st) => [st, flowsOf(st)] as const)
+  const owned = s.stories.map((st) => [st, model.flowsOf(st.id)] as const)
   // 同じフローが複数のストーリーに出るときは、最初の出現だけを選んだときのスクロール先(data-ref)にする
   const home = new Map<string, string>()
   for (const [st, fs] of owned) for (const f of fs) if (!home.has(f.id)) home.set(f.id, st.id)
@@ -36,9 +34,8 @@ export function Stories() {
       else next.add(id)
       return next
     })
-  const linked = new Set(s.stories.flatMap((st) => st.refs))
   const looseFlows = s.flows.filter((f) => !home.has(f.id))
-  const orphans = s.endpoints.map((e) => e.id).filter((id) => !linked.has(id))
+  const orphans = unlinkedEndpoints(s).map((e) => e.id)
   return (
     <Page title="ストーリー">
       {owned.map(([st, flows]) => (
