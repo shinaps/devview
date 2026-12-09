@@ -353,7 +353,7 @@ export function columnTable(model: Model, id: string): string | undefined {
 }
 
 /**
- * その要素(列は「テーブル名.列名」)に関わる気づきにくい影響の印。細部を読まなくても目に入るよう、要素の見出しや行に置く
+ * その要素(列は「テーブル名.列名」)に関わる影響の印。細部を読まなくても目に入るよう、要素の見出しや行に置く
  */
 export function ImpactOf({ id, className }: { id: string; className?: string }) {
   const { model } = useSpecData()

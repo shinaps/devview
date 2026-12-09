@@ -10,6 +10,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { cn } from "@/lib/utils"
 import { KindIcon, Pill, ReviewMark } from "../components/parts"
 import { useSpecData, useUI } from "../lib/store"
+import type { Model } from "../lib/model"
 
 const elk = new ELK()
 /** 部品の箱の大きさ。ELK・React Flow・ノードの見た目はすべてこの値を使う */
@@ -414,7 +415,7 @@ const CompNode = memo(function CompNode({ data }: NodeProps<Node<CompData>>) {
         </span>
       </span>
       <span className="ml-auto flex flex-none items-center gap-1.5">
-        {/* 気づきにくい影響がある部品は、図の上でも目に入るようにする */}
+        {/* 影響がある部品は、図の上でも目に入るようにする */}
         {data.impacts.length > 0 && <Zap size={14} strokeWidth={2.25} className="text-mod" aria-label={`影響 ${data.impacts.join(", ")}`} />}
         {data.review && <ReviewMark status={data.review} />}
       </span>
@@ -559,6 +560,20 @@ function Controls({ onFit }: { onFit: () => void }) {
   )
 }
 
+/** 影響の対象(部品・API・テーブル・列・バケット)から、図の上で波及が及ぶ部品を集める */
+function impactComponents(model: Model, targets: string[]): Set<string> {
+  const out = new Set<string>()
+  for (const t of targets) {
+    const id = model.refs.has(t) ? t : (model.columns.get(t) ?? t)
+    if (model.components.has(id)) out.add(id)
+    const e = model.endpoints.get(id)
+    if (e) [e.component, ...e.calls.flatMap((k) => [k.from ?? e.component, k.to])].forEach((c) => out.add(c))
+    const d = model.tables.get(id)
+    if (d) [d.store, ..."accessedBy" in d ? d.accessedBy : []].forEach((c) => out.add(c))
+  }
+  return out
+}
+
 function Canvas({ spec: given, compact }: { spec?: Spec; compact?: boolean }) {
   const { model, changed } = useSpecData()
   const { selected, select, focus } = useUI()
@@ -651,12 +666,16 @@ function Canvas({ spec: given, compact }: { spec?: Spec; compact?: boolean }) {
     const comps = new Map(spec.components.map((c) => [c.id, c]))
     const zones = new Map(spec.zones.map((z) => [z.id, z]))
     const selComp = selected && model.components.has(selected) ? selected : null
+    // 影響を選んでいるときは、波及する部品とそのあいだの線を浮かせる(どこまで及ぶかを図で見せる)
+    const impact = !hover && selected ? model.impacts.get(selected) : undefined
+    const reach = impact ? impactComponents(model, impact.targets) : undefined
     // 強調の起点: ホバー中の線 > ホバー中の部品 > 選択中の部品
     const hoverEdge = hover && "edge" in hover ? spec.connections[hover.edge] : undefined
     const focusComp = hover && "node" in hover ? hover.node : hoverEdge ? null : selComp
-    const isOn = (k: Spec["connections"][number]) => (hoverEdge ? k === hoverEdge : !!focusComp && (k.from === focusComp || k.to === focusComp))
-    const active = !!(hoverEdge || focusComp)
-    const related = new Set<string>()
+    const isOn = (k: Spec["connections"][number]) =>
+      reach ? reach.has(k.from) && reach.has(k.to) : hoverEdge ? k === hoverEdge : !!focusComp && (k.from === focusComp || k.to === focusComp)
+    const active = !!(hoverEdge || focusComp || reach?.size)
+    const related = new Set<string>(reach)
     spec.connections.forEach((k) => isOn(k) && (related.add(k.from), related.add(k.to)))
     if (focusComp) related.add(focusComp)
     const nodes: Node[] = []

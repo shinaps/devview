@@ -389,9 +389,9 @@ export function Inspector({ shown }: { shown?: string | null }) {
     id,
     <>
       <Detail model={model} id={id} back={back} />
-      {/* 気づきにくい影響は、要素の詳細のすぐ下に出す(関連の一覧に埋もれさせない) */}
+      {/* 影響は、要素の詳細のすぐ下に出す(関連の一覧に埋もれさせない) */}
       {impacts.length > 0 && (
-        <Group title="気づきにくい影響">
+        <Group title="影響">
           {impacts.map((x) => (
             <Item key={x.id} id={x.id} icon={<Zap size={14} aria-hidden="true" className="text-mod" />}>
               <div className="font-medium">{x.when}</div>

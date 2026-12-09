@@ -14,10 +14,10 @@ export function Overview() {
   const f = s.feature
   return (
     <Page title={f.title} sub={f.summary}>
-      {/* 気づきにくい影響は、細部を読まなくても目に入るよう、構成図より上(概要のいちばん上)に出す */}
+      {/* 影響は、細部を読まなくても目に入るよう、構成図より上(概要のいちばん上)に出す */}
       {s.impacts.length > 0 && (
         <Prose className="mb-10">
-          <Section icon={Zap} title="気づきにくい影響">
+          <Section icon={Zap} title="影響">
             <List className="border-[color-mix(in_srgb,var(--color-mod)_40%,var(--color-line))]">
               {s.impacts.map((x) => (
                 <Row key={x.id} data-ref={x.id} selected={selected === x.id} onClick={() => select(x.id)}>

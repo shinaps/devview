@@ -14,7 +14,7 @@ const KIND_LABEL: Partial<Record<RefKind, string>> = {
   endpoint: "API",
   table: "データ",
   decision: "判断",
-  impact: "気づきにくい影響",
+  impact: "影響",
   question: "未決事項",
 }
 const KIND_ICON2 = { story: Users, flow: Workflow, endpoint: Braces, table: Database, decision: Lightbulb, impact: Zap, question: CircleHelp }
