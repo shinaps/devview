@@ -21,6 +21,10 @@ export const Kind = z.enum([
   "browser",
   "agent",
   "external",
+  "cdn",
+  "gateway",
+  "warehouse",
+  "secret",
 ])
 
 /** 部品の種類ごとの役割。スキルの早見表に出す(アイコンと色はビューアが種類から決める) */
@@ -39,6 +43,107 @@ export const KIND_ROLE: Record<z.infer<typeof Kind>, string> = {
   queue: "キュー",
   file: "リポジトリ内のファイル",
   external: "外部サービス",
+  cdn: "CDN・配信",
+  gateway: "ロードバランサー・API ゲートウェイ",
+  warehouse: "分析・データウェアハウス",
+  secret: "秘密の値の保管",
+}
+
+/** クラウド。部品の service とゾーンの provider で使う。図には名前の札で出す */
+export const PROVIDERS = { gcp: "Google Cloud", aws: "AWS", azure: "Azure", cloudflare: "Cloudflare" } as const
+export type Provider = keyof typeof PROVIDERS
+
+/**
+ * クラウドのサービス(service に書く「クラウド/サービス」)。名前は図の技術の行に出し(tech を書かなければ)、クラウドの札を付ける。
+ * kind は、そのサービスを使う部品に選ぶとよい種類(check の提案と早見表に使う)。どのクラウドも同じ書き方で、特定のクラウドに寄せない
+ */
+export const SERVICES: Record<string, { name: string; kind: z.infer<typeof Kind> }> = {
+  "gcp/cloud-run": { name: "Cloud Run", kind: "worker" },
+  "gcp/cloud-functions": { name: "Cloud Functions", kind: "worker" },
+  "gcp/gke": { name: "GKE", kind: "worker" },
+  "gcp/compute-engine": { name: "Compute Engine", kind: "worker" },
+  "gcp/app-engine": { name: "App Engine", kind: "worker" },
+  "gcp/cloud-storage": { name: "Cloud Storage", kind: "r2" },
+  "gcp/cloud-sql": { name: "Cloud SQL", kind: "postgres" },
+  "gcp/alloydb": { name: "AlloyDB", kind: "postgres" },
+  "gcp/spanner": { name: "Spanner", kind: "d1" },
+  "gcp/firestore": { name: "Firestore", kind: "d1" },
+  "gcp/bigtable": { name: "Bigtable", kind: "kv" },
+  "gcp/memorystore": { name: "Memorystore", kind: "kv" },
+  "gcp/pubsub": { name: "Pub/Sub", kind: "queue" },
+  "gcp/cloud-tasks": { name: "Cloud Tasks", kind: "queue" },
+  "gcp/bigquery": { name: "BigQuery", kind: "warehouse" },
+  "gcp/vertex-ai": { name: "Vertex AI", kind: "ai" },
+  "gcp/cloud-cdn": { name: "Cloud CDN", kind: "cdn" },
+  "gcp/load-balancing": { name: "Cloud Load Balancing", kind: "gateway" },
+  "gcp/api-gateway": { name: "API Gateway", kind: "gateway" },
+  "gcp/secret-manager": { name: "Secret Manager", kind: "secret" },
+  "aws/lambda": { name: "Lambda", kind: "worker" },
+  "aws/ecs": { name: "ECS", kind: "worker" },
+  "aws/fargate": { name: "Fargate", kind: "worker" },
+  "aws/eks": { name: "EKS", kind: "worker" },
+  "aws/ec2": { name: "EC2", kind: "worker" },
+  "aws/step-functions": { name: "Step Functions", kind: "worker" },
+  "aws/s3": { name: "S3", kind: "r2" },
+  "aws/rds": { name: "RDS", kind: "postgres" },
+  "aws/aurora": { name: "Aurora", kind: "postgres" },
+  "aws/dynamodb": { name: "DynamoDB", kind: "d1" },
+  "aws/elasticache": { name: "ElastiCache", kind: "kv" },
+  "aws/sqs": { name: "SQS", kind: "queue" },
+  "aws/sns": { name: "SNS", kind: "queue" },
+  "aws/eventbridge": { name: "EventBridge", kind: "queue" },
+  "aws/kinesis": { name: "Kinesis", kind: "queue" },
+  "aws/redshift": { name: "Redshift", kind: "warehouse" },
+  "aws/athena": { name: "Athena", kind: "warehouse" },
+  "aws/bedrock": { name: "Bedrock", kind: "ai" },
+  "aws/cloudfront": { name: "CloudFront", kind: "cdn" },
+  "aws/elb": { name: "Elastic Load Balancing", kind: "gateway" },
+  "aws/api-gateway": { name: "API Gateway", kind: "gateway" },
+  "aws/secrets-manager": { name: "Secrets Manager", kind: "secret" },
+  "azure/functions": { name: "Azure Functions", kind: "worker" },
+  "azure/app-service": { name: "App Service", kind: "worker" },
+  "azure/container-apps": { name: "Container Apps", kind: "worker" },
+  "azure/aks": { name: "AKS", kind: "worker" },
+  "azure/blob-storage": { name: "Blob Storage", kind: "r2" },
+  "azure/sql-database": { name: "SQL Database", kind: "postgres" },
+  "azure/cosmos-db": { name: "Cosmos DB", kind: "d1" },
+  "azure/cache-for-redis": { name: "Cache for Redis", kind: "kv" },
+  "azure/service-bus": { name: "Service Bus", kind: "queue" },
+  "azure/event-hubs": { name: "Event Hubs", kind: "queue" },
+  "azure/synapse": { name: "Synapse Analytics", kind: "warehouse" },
+  "azure/openai": { name: "Azure OpenAI", kind: "ai" },
+  "azure/front-door": { name: "Front Door", kind: "cdn" },
+  "azure/application-gateway": { name: "Application Gateway", kind: "gateway" },
+  "azure/key-vault": { name: "Key Vault", kind: "secret" },
+  "cloudflare/workers": { name: "Workers", kind: "worker" },
+  "cloudflare/pages": { name: "Pages", kind: "worker" },
+  "cloudflare/containers": { name: "Containers", kind: "worker" },
+  "cloudflare/workflows": { name: "Workflows", kind: "worker" },
+  "cloudflare/r2": { name: "R2", kind: "r2" },
+  "cloudflare/d1": { name: "D1", kind: "d1" },
+  "cloudflare/kv": { name: "Workers KV", kind: "kv" },
+  "cloudflare/durable-objects": { name: "Durable Objects", kind: "durable-object" },
+  "cloudflare/queues": { name: "Queues", kind: "queue" },
+  "cloudflare/hyperdrive": { name: "Hyperdrive", kind: "gateway" },
+  "cloudflare/vectorize": { name: "Vectorize", kind: "d1" },
+  "cloudflare/workers-ai": { name: "Workers AI", kind: "ai" },
+  "cloudflare/ai-gateway": { name: "AI Gateway", kind: "gateway" },
+  "cloudflare/analytics-engine": { name: "Analytics Engine", kind: "warehouse" },
+  "cloudflare/cdn": { name: "CDN", kind: "cdn" },
+  "cloudflare/secrets-store": { name: "Secrets Store", kind: "secret" },
+}
+/** 部品が入っているゾーンを、内側から外側へ順に(入れ子をたどる。ないゾーンや輪になった所で止める) */
+export function zonesOf(spec: { zones: { id: string; in?: string }[] }, zone: string | undefined): string[] {
+  const byId = new Map(spec.zones.map((z) => [z.id, z]))
+  const out: string[] = []
+  for (let cur = zone ? byId.get(zone) : undefined; cur && !out.includes(cur.id); cur = cur.in ? byId.get(cur.in) : undefined) out.push(cur.id)
+  return out
+}
+
+/** service のクラウド(「クラウド/サービス」の前半)。知らないクラウドなら undefined */
+export const serviceProvider = (service: string | undefined): Provider | undefined => {
+  const p = service?.split("/")[0]
+  return p && p in PROVIDERS ? (p as Provider) : undefined
 }
 
 const Id = z.string().min(1)
@@ -49,13 +154,23 @@ const doc = <T extends z.ZodType>(s: T, text: string) => s.meta({ doc: text })
 const internal = <T extends z.ZodType>(s: T) => s.meta({ internal: true })
 const CompId = doc(Id, "部品 id")
 
-export const Zone = doc(z.object({ id: Id, name: Text }), "配置の境界(利用者の端末 / クラウドのアカウントやプロジェクト / 外部 SaaS など)。部品の `zone` で所属させる")
+export const Zone = doc(
+  z.object({
+    id: Id,
+    name: Text,
+    in: doc(Id.optional(), "外側のゾーンの id。入れ子にする(例: クラウド > リージョン > VPC)"),
+    provider: doc(z.enum(Object.keys(PROVIDERS) as [Provider, ...Provider[]]).optional(), "そのクラウドのアカウントやプロジェクトなら、クラウドの名前の札を付ける"),
+  }),
+  "配置の境界(利用者の端末 / クラウドのアカウントやプロジェクト / リージョン / VPC / 外部 SaaS など)。部品の `zone` で所属させる",
+)
 
 export const Component = z.object({
   id: doc(Id, "英小文字"),
   name: Text,
   kind: Kind,
   tech: Text.default(""),
+  service: doc(Text.optional(), "クラウドのサービス。「クラウド/サービス」で書く(例: `gcp/cloud-run`・`aws/s3`・`cloudflare/r2`)。図にクラウドの札を付け、tech がなければサービス名を出す"),
+  icon: doc(Text.optional(), "アイコンにする画像(SVG / PNG)のパス。データの JSON からの相対パス。クラウドの公式アイコンなどを、利用者が自分で置いて使う"),
   zone: Id.optional(),
   change: Change.optional(),
   desc: Text.default(""),
@@ -669,7 +784,31 @@ export function validate(raw: unknown): Validation {
 
   unknownKeys(raw, spec, "", warnings)
 
-  spec.components.forEach((c, i) => c.zone && need(zones.has(c.zone), `components.${i}.zone`, `zone "${c.zone}" がありません`))
+  spec.components.forEach((c, i) => {
+    if (c.zone) need(zones.has(c.zone), `components.${i}.zone`, `zone "${c.zone}" がありません`)
+    if (c.service && !SERVICES[c.service]) {
+      const p = serviceProvider(c.service)
+      const near = Object.keys(SERVICES).filter((k) => (p ? k.startsWith(`${p}/`) : true) && (k.includes(c.service!.split("/").pop()!) || c.service!.includes(k.split("/")[1])))
+      warnings.push({
+        path: `components.${i}.service`,
+        message: `サービス "${c.service}" を知りません(クラウドの札とサービス名が出ません)。${near.length ? `近いもの: ${near.join(" / ")}。` : ""}${p ? "" : `クラウドは ${Object.keys(PROVIDERS).join(" / ")}。`}一覧にないサービスは tech に名前を書いてください`,
+      })
+    }
+  })
+  // ゾーンの入れ子: 外側があり、輪になっていない
+  spec.zones.forEach((z, i) => {
+    if (!z.in) return
+    if (!zones.has(z.in)) return void errors.push({ path: `zones.${i}.in`, message: `zone "${z.in}" がありません` })
+    const byId = new Map(spec.zones.map((x) => [x.id, x]))
+    const seenZ = new Set([z.id])
+    for (let cur = byId.get(z.in); cur; cur = cur.in ? byId.get(cur.in) : undefined) {
+      if (seenZ.has(cur.id)) {
+        errors.push({ path: `zones.${i}.in`, message: `ゾーン "${z.id}" の入れ子が輪になっています` })
+        break
+      }
+      seenZ.add(cur.id)
+    }
+  })
   spec.connections.forEach((k, i) => {
     need(comps.has(k.from), `connections.${i}.from`, `部品 "${k.from}" がありません`)
     need(comps.has(k.to), `connections.${i}.to`, `部品 "${k.to}" がありません`)

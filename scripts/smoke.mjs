@@ -74,6 +74,22 @@ execFileSync("pnpm", ["catalog", "-o", join(dir, "catalog.html")], { cwd: root, 
   if (names.includes("python")) failures.push("[envcase] 参照していない言語の文法が入っている")
 }
 
+// 部品のアイコン(icon): データの JSON からの相対パスの画像を data URL にして入れる。ない画像は知らせて外す
+{
+  const repo = join(dir, "iconcase")
+  execFileSync("mkdir", ["-p", repo])
+  writeFileSync(join(repo, "run.svg"), '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16" fill="#4285f4"/></svg>')
+  const spec = JSON.parse(readFileSync(join(root, "examples/infra-multicloud.json"), "utf8"))
+  spec.components.find((c) => c.id === "api").icon = "run.svg"
+  spec.components.find((c) => c.id === "db").icon = "missing.svg"
+  writeFileSync(join(repo, "infra.json"), JSON.stringify(spec))
+  const out = execFileSync("node", [join(root, "packages/cli/bin/devview.js"), "check", join(repo, "infra.json")], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] })
+  if (!out.includes("missing.svg")) failures.push("[icon] ない画像のアイコンを check が知らせない")
+  execFileSync("node", [join(root, "packages/cli/bin/devview.js"), "publish", join(repo, "infra.json"), "-o", join(dir, "icon.html")], { stdio: "ignore" })
+  const n = (readFileSync(join(dir, "icon.html"), "utf8").match(/data:image\/svg\+xml;base64,/g) ?? []).length
+  if (n !== 1) failures.push(`[icon] 使ったアイコンの画像が1つだけ入っていない(${n} 個)`)
+}
+
 // 埋め込みの枠。claude.ai のアーティファクトがどちらで開くかは決まっていないので両方試す
 const frames = {
   top: null,
@@ -238,7 +254,8 @@ const checkFrame = async (name, sandbox, scheme) => {
     try {
       await fn()
     } catch (e) {
-      errors.push(`${e.message.split("\n")[0]}`)
+      // SMOKE_TRACE=1 なら、失敗の詳しい中身(Playwright の待ちの記録)まで出す
+      errors.push(process.env.SMOKE_TRACE ? e.message : e.message.split("\n")[0])
     }
     if (process.env.SMOKE_TIME) console.error(`    ${((performance.now() - ts) / 1000).toFixed(1)}s [${name} ${scheme}] ${label}`)
     const blank = await app.locator("#root").evaluate((el) => el.innerText.trim().length === 0 || !!el.querySelector('[role="alert"]')).catch(() => true)
@@ -440,8 +457,17 @@ const checkFrame = async (name, sandbox, scheme) => {
         })
       // 右クリックで、要素の名前と会話の書き出しをコピーするメニューが出る(図の部品も)
       await step(`spec ${s} ${v} context menu`, async () => {
-        const first = app.locator("main [data-ref]").first()
-        if (!(await first.count())) return
+        // 見えている最初の要素(図の部品は、前の手順で図を寄せて枠の外に出ていることがあるので、指で押せるものを選ぶ)
+        const at = await app.locator("main").evaluate((m) =>
+          [...m.querySelectorAll("[data-ref]")].findIndex((e) => {
+            // 画面に入っていて、真ん中を押すとその要素に届く(図の枠に隠れていない)もの
+            const r = e.getBoundingClientRect()
+            const y = r.top + r.height / 2
+            return y > 0 && y < innerHeight && e.contains(document.elementFromPoint(r.left + r.width / 2, y))
+          }),
+        )
+        if (at < 0) return
+        const first = app.locator("main [data-ref]").nth(at)
         await first.click({ button: "right", timeout: 2000 })
         await app.getByRole("menuitem", { name: "会話の書き出しをコピー" }).waitFor({ timeout: 2000 })
         await page.keyboard.press("Escape")
@@ -578,11 +604,34 @@ const checkServe = async () => {
   proc.kill()
 }
 
+// インフラ構成図: クラウドの札・入れ子のゾーン・自前のアイコンが描かれる。札は同じクラウドのゾーンの中では繰り返さない
+const checkInfra = async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1600, height: 1000 }, reducedMotion: "reduce" })
+  const page = await ctx.newPage()
+  await page.goto(base + "icon.html")
+  const arch = page.locator('main [data-block="arch"]').first()
+  await arch.locator(".react-flow__node-comp").first().waitFor({ timeout: 10000 }).catch(() => {})
+  const r = await arch.evaluate((a) => ({
+    zones: a.querySelectorAll(".react-flow__node-zone").length,
+    zoneTags: [...a.querySelectorAll(".react-flow__node-zone [data-provider]")].map((e) => e.dataset.provider).sort().join(" "),
+    compTags: a.querySelectorAll(".react-flow__node-comp [data-provider]").length,
+    icon: !!a.querySelector('.react-flow__node-comp [data-icon] img[src^="data:image/svg+xml"]'),
+    tech: a.querySelector('.react-flow__node-comp[data-id="db"]')?.textContent ?? "",
+  }))
+  if (r.zones !== 7) failures.push(`[infra] ゾーン(入れ子を含む)が 7 つ描かれていない(${r.zones})`)
+  if (r.zoneTags !== "aws cloudflare gcp") failures.push(`[infra] ゾーンのクラウドの札が出ていない(${r.zoneTags})`)
+  if (r.compTags) failures.push(`[infra] 同じクラウドのゾーンの中の部品に、クラウドの札を繰り返している(${r.compTags} 個)`)
+  if (!r.icon) failures.push("[infra] 部品の icon の画像が描かれていない")
+  if (!r.tech.includes("Cloud SQL")) failures.push("[infra] tech のない部品に、サービス名が出ていない")
+  await ctx.close()
+}
+
 // 組ごとに別のコンテキストで、同時に確かめる(1つのブラウザの中で並べる)
 await Promise.all([
   ...[[1280, 1], [1920, 1], [2560, 1], [3840, 1], [1920, 1.5], [1920, 2]].map((w) => timed(`幅 ${w.join(" ")}`, () => checkWidth(w))),
   ...Object.entries(frames).flatMap(([name, sandbox]) => ["light", "dark"].map((scheme) => timed(`${name} ${scheme}`, () => checkFrame(name, sandbox, scheme)))),
   timed("serve", checkServe),
+  timed("infra", checkInfra),
 ])
 
 await browser.close()

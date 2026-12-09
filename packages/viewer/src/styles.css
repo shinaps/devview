@@ -160,6 +160,9 @@
   [data-kind="ai"] { --k: light-dark(#9333ea, #c58cf9); }
   [data-kind="agent"] { --k: light-dark(#c2410c, #fb8b52); }
   [data-kind="external"] { --k: light-dark(#52575f, #a2a7b0); }
+  [data-kind="cdn"], [data-kind="gateway"] { --k: light-dark(#b45309, #f5b14c); }
+  [data-kind="warehouse"] { --k: light-dark(#4338ca, #8f9bff); }
+  [data-kind="secret"] { --k: light-dark(#a1263a, #f0758a); }
 
   *, ::before, ::after {
     border-color: var(--color-line);

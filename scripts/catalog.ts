@@ -17,4 +17,6 @@ const file = join(mkdtempSync(join(tmpdir(), "devview-catalog-")), "catalog.json
 writeFileSync(file, JSON.stringify(spec))
 // 文書は JSON と同じ名前の .md から読まれる
 writeFileSync(file.replace(/\.json$/, ".md"), readFileSync(join(root, "catalog/parts.md"), "utf8"))
-execFileSync("node", [join(root, "packages/cli/bin/devview.js"), "publish", file, "-o", out], { stdio: "inherit" })
+// インフラ構成図の見本(Google Cloud・Cloudflare・AWS を混ぜた構成)も一緒に入れ、上のメニューで切り替えて見せる
+// (構成図は1つのスペックの部品をすべて描くので、写真のアップロードの図に混ぜると両方とも読みにくい)
+execFileSync("node", [join(root, "packages/cli/bin/devview.js"), "publish", file, join(root, "examples/infra-multicloud.json"), "-o", out], { stdio: "inherit" })

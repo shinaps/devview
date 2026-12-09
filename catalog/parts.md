@@ -424,6 +424,22 @@ API ごとのカードに、説明・受け取る項目・返す項目・エラ�
 ```devview web
 ```
 
+### インフラ構成図(クラウドのサービス)
+
+構成図はインフラ構成図にも使えます。部品の `service` に「クラウド/サービス」を書くと、箱の左上にクラウドの札が付き、`tech` を書かなければサービス名が出ます(上の図の部品は `cloudflare/workers`・`cloudflare/r2` など)。Google Cloud・AWS・Azure・Cloudflare を同じ書き方で混ぜられます。
+
+ゾーンには `provider`(そのクラウドのアカウントやプロジェクト)と `in`(外側のゾーン)を書けます。`in` で、クラウド > リージョン > VPC のように入れ子にします。同じクラウドのゾーンの中の部品には、札を繰り返しません。
+
+```json
+{ "id": "gcp", "name": "prod-project", "provider": "gcp" },
+{ "id": "tokyo", "name": "asia-northeast1", "in": "gcp" },
+{ "id": "api", "name": "API", "kind": "worker", "service": "gcp/cloud-run", "zone": "tokyo" }
+```
+
+クラウドの公式アイコンを使いたいときは、利用者が自分で入手した画像(SVG / PNG)を置き、部品の `icon` にデータの JSON からの相対パスを書きます。書き出す HTML には、使った画像だけが入ります。
+
+Google Cloud・Cloudflare・AWS を混ぜた例は、上のメニューで「マルチクラウドの構成」に切り替えると見られます。
+
 ## 差分
 
 `diff` の後ろにパス(と行)を書き、中身に unified 形式の差分を書くと、左右に並べて出します。`@@` の行は出さず、行番号を左右に出します。行が続かない所には細い区切りを入れます。

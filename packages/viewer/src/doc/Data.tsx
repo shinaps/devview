@@ -50,7 +50,7 @@ function StoreIcon({ store }: { store: string }) {
   const { model } = useSpecData()
   const c = model.components.get(store)
   return c ? (
-    <KindIcon kind={c.kind} size="sm" />
+    <KindIcon kind={c.kind} icon={c.icon} size="sm" />
   ) : (
     <span className="grid size-6 flex-none place-items-center rounded-md border border-line bg-soft text-faint">
       <FileJson aria-hidden="true" />

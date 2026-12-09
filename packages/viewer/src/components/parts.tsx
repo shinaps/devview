@@ -1,28 +1,6 @@
-import { ReviewStatus, type ChangeKind, type CodeRef, type ComponentKind, type Impact, type ReviewStatusKind } from "@shinaps/devview-schema"
+import { PROVIDERS, ReviewStatus, type ChangeKind, type CodeRef, type ComponentKind, type Impact, type Provider, type ReviewStatusKind } from "@shinaps/devview-schema"
 import { cva, type VariantProps } from "class-variance-authority"
-import {
-  AppWindow,
-  Archive,
-  Bot,
-  Box,
-  Check,
-  CircleAlert,
-  CircleCheck,
-  CircleDashed,
-  FileCode,
-  Cpu,
-  Database,
-  DatabaseZap,
-  FileJson,
-  Globe,
-  KeyRound,
-  ListOrdered,
-  Monitor,
-  Sparkles,
-  SquareTerminal,
-  Zap,
-  type LucideIcon,
-} from "lucide-react"
+import { AppWindow, Archive, Bot, Box, ChartColumnBig, Check, CircleAlert, CircleCheck, CircleDashed, Cpu, Database, DatabaseZap, FileCode, FileJson, Globe, KeyRound, ListOrdered, LockKeyhole, Monitor, RadioTower, Sparkles, Split, SquareTerminal, Zap, type LucideIcon } from "lucide-react"
 import { Fragment, type ComponentProps, type CSSProperties, type ReactNode } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -51,6 +29,10 @@ const KIND_ICON: Record<ComponentKind, LucideIcon> = {
   browser: AppWindow,
   agent: Bot,
   external: Globe,
+  cdn: RadioTower,
+  gateway: Split,
+  warehouse: ChartColumnBig,
+  secret: LockKeyhole,
 }
 
 /* ---------- ページの骨組み ---------- */
@@ -464,12 +446,30 @@ const kindIconVariants = cva("grid flex-none place-items-center border border-ki
   defaultVariants: { size: "md" },
 })
 
-/** 部品の種類を示す色付きアイコン */
-export function KindIcon({ kind, size, className }: { kind: ComponentKind; className?: string } & VariantProps<typeof kindIconVariants>) {
+/**
+ * 部品の種類を示す色付きアイコン。icon(部品に書いた画像。CLI が data URL にして埋め込む)があれば、その画像を同じ大きさで出す
+ * (クラウドの公式アイコンなどは、それ自体に色と形があるので、種類の色の枠に入れない)
+ */
+export function KindIcon({ kind, icon, size, className }: { kind: ComponentKind; icon?: string; className?: string } & VariantProps<typeof kindIconVariants>) {
+  if (icon?.startsWith("data:"))
+    return (
+      <span data-kind={kind} data-icon className={cn(kindIconVariants({ size }), "border-transparent bg-transparent", className)}>
+        <img src={icon} alt="" className="size-full object-contain" />
+      </span>
+    )
   const Icon = KIND_ICON[kind]
   return (
     <span data-kind={kind} className={cn(kindIconVariants({ size }), className)}>
       <Icon strokeWidth={1.9} aria-hidden="true" />
+    </span>
+  )
+}
+
+/** クラウドの名前の札(部品の service・ゾーンの provider)。どのクラウドも同じ見た目にし、特定のクラウドの色を使わない */
+export function ProviderTag({ provider, className }: { provider: Provider; className?: string }) {
+  return (
+    <span data-provider={provider} className={cn("inline-flex h-5 items-center rounded-sm border border-line-2 bg-raised px-1.5 text-fine leading-none font-semibold whitespace-nowrap text-muted-foreground", className)}>
+      {PROVIDERS[provider]}
     </span>
   )
 }
@@ -603,7 +603,7 @@ function RefSummary({ id }: { id: string }) {
       return (
         <>
           <div className="flex items-center gap-2.5">
-            <KindIcon kind={c.kind} size="sm" />
+            <KindIcon kind={c.kind} icon={c.icon} size="sm" />
             <div className="min-w-0">
               {title(c.name)}
               {c.tech && <code className="block text-sm text-faint">{c.tech}</code>}

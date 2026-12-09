@@ -1,4 +1,4 @@
-import { fencePath, LIST_KINDS, parseDoc, type DocBlock, type ListKind, type Story } from "@shinaps/devview-schema"
+import { fencePath, LIST_KINDS, parseDoc, zonesOf, type DocBlock, type ListKind, type Story } from "@shinaps/devview-schema"
 import { useMemo, useRef, useState, type ReactNode } from "react"
 import { Card, CardHead, Checks, chipsClass, CodeBlock, CodeLine, KindIcon, RefChip, RowId } from "../components/parts"
 import { Toc } from "../components/Shell"
@@ -402,13 +402,13 @@ function ErBlock({ ids, diff }: { ids: string[]; diff?: boolean }) {
  */
 function CompLegend({ ids }: { ids: string[] }) {
   const { model } = useSpecData()
-  const comps = [...model.components.values()].filter((c) => c.desc && (!ids.length || ids.includes(c.id) || (c.zone && ids.includes(c.zone))))
+  const comps = [...model.components.values()].filter((c) => c.desc && (!ids.length || ids.includes(c.id) || zonesOf(model.spec, c.zone).some((z) => ids.includes(z))))
   if (!comps.length) return null
   return (
     <dl data-legend className="mt-3 grid grid-cols-[repeat(auto-fill,minmax(16rem,1fr))] gap-x-6 gap-y-2.5">
       {comps.map((c) => (
         <div key={c.id} className="flex items-start gap-2.5">
-          <KindIcon kind={c.kind} size="sm" />
+          <KindIcon kind={c.kind} icon={c.icon} size="sm" />
           <div className="min-w-0">
             <dt className={cn("font-medium", c.change === "removed" && "text-muted-foreground line-through")}>{c.name}</dt>
             <dd className="text-muted-foreground">{c.desc}</dd>

@@ -63,7 +63,7 @@ devview やこのスキルの問題に気づいたら、作業中のプロジェ
 データ(JSON)の要素を使うもの:
 
 - `` ```devview E-1 I-2 `` : 要素ごとに、その種類の部品を出す。見るべき所(`R-n`)も指せる。ストーリーとフローは同じ部品で、上に誰が・何を・なぜ、下に手順図(再生もできる)
-- `` ```devview arch api files `` : 構成図。書いた部品(ゾーンも可)を強調する。何も書かなければ全体
+- `` ```devview arch api files `` : 構成図。書いた部品(ゾーンも可)を強調する。何も書かなければ全体。インフラ構成図にも使う(部品の `service` でクラウドのサービスを、ゾーンの `provider` と `in` でアカウント・リージョン・VPC の入れ子を書く)
 - `` ```devview er users photos `` : ER図(何も書かなければ全テーブル)。列の `ref`(外部キーの参照先)と `null` から線と何対何かを描く。マイグレーションのレビューにも
 - `` ```devview er diff users photos `` : 1枚のER図のまま、列の変わったテーブルの箱だけを左右に分け、左に変更前・右に変更後の列の定義を差分のように並べる。列の `change`(新規・変更・削除)と、変更の列の `before`(変わった属性の変更前の値だけ)から作る。参照先を変えた外部キーは前の線を赤の点線で残す。マイグレーションのレビューはこちら
 - `` ```devview list api `` : 一覧。`api` / `stories` / `data` / `impacts` / `decisions` / `questions` / `review`(実装レビューの結果)
@@ -93,8 +93,8 @@ devview やこのスキルの問題に気づいたら、作業中のプロジェ
 | セクション | 中身 |
 | --- | --- |
 | `feature` | **`id`**, **`title`**, `summary`, `updated`(YYYY-MM-DD), `ticket {id, url}`(イシュー) |
-| `zones[]` | **`id`**, **`name`**。配置の境界(利用者の端末 / クラウドのアカウントやプロジェクト / 外部 SaaS など)。部品の `zone` で所属させる |
-| `components[]` | **`id`**(英小文字), **`name`**, **`kind`**, `tech`, `zone`, `change`, `desc`, `replacedBy` |
+| `zones[]` | **`id`**, **`name`**, `in`(外側のゾーンの id。入れ子にする(例: クラウド > リージョン > VPC)), `provider`(そのクラウドのアカウントやプロジェクトなら、クラウドの名前の札を付ける)。配置の境界(利用者の端末 / クラウドのアカウントやプロジェクト / リージョン / VPC / 外部 SaaS など)。部品の `zone` で所属させる |
+| `components[]` | **`id`**(英小文字), **`name`**, **`kind`**, `tech`, `service`(クラウドのサービス。「クラウド/サービス」で書く(例: `gcp/cloud-run`・`aws/s3`・`cloudflare/r2`)。図にクラウドの札を付け、tech がなければサービス名を出す), `icon`(アイコンにする画像(SVG / PNG)のパス。データの JSON からの相対パス。クラウドの公式アイコンなどを、利用者が自分で置いて使う), `zone`, `change`, `desc`, `replacedBy` |
 | `connections[]` | **`from`**(部品 id), **`to`**(部品 id), `label`(短い動詞), `async`, `both`(双方向), `change` |
 | `stories[]` | **`id`** `US-n`, **`who`**, **`want`**, `why`, `acceptance[]`, `refs[]`(実現する `F-n` / `E-n` / 部品 id) |
 | `flows[]` | **`id`** `F-n`, **`title`**, **`participants[]`**(フローに出てくる部品 id), **`steps[]`** |
@@ -117,9 +117,11 @@ devview やこのスキルの問題に気づいたら、作業中のプロジェ
 
 - `change` は `new` / `modified` / `removed`。既存のままなら付けない。
 - `aspect`(見るべき所の観点)は `ux`(体験)・`design`(設計)・`extensibility`(拡張性)・`performance`(性能)・`security`(セキュリティ)・`data`(データ)・`reliability`(信頼性)・`cleanup`(削除・整理)・`impact`(設計にない影響)。
-- `kind` は役割で選ぶ(アイコンと色だけに効く。サービス名は `tech` に)。値の名前は特定のクラウド由来だが、どのクラウドでも役割の近いものを選ぶ: `client`(アプリ)・`worker`(サーバー・関数・コンテナ)・`r2`(オブジェクトストレージ)・`d1`(DB)・`kv`(キーバリュー・キャッシュ)・`queue`(キュー)・`durable-object`(状態を持つ実行単位)・`postgres`(DB)・`ai`(モデルの API)・`file`(リポジトリ内のファイル)・`cli`(CLI)・`browser`(Web)・`agent`(AI エージェント)・`external`(外部サービス)。
+- `kind` は役割で選ぶ(アイコンと色だけに効く。サービス名は `service` か `tech` に)。値の名前は特定のクラウド由来だが、どのクラウドでも役割の近いものを選ぶ: `client`(アプリ)・`worker`(サーバー・関数・コンテナ)・`r2`(オブジェクトストレージ)・`d1`(DB)・`kv`(キーバリュー・キャッシュ)・`queue`(キュー)・`durable-object`(状態を持つ実行単位)・`postgres`(DB)・`ai`(モデルの API)・`file`(リポジトリ内のファイル)・`cli`(CLI)・`browser`(Web)・`agent`(AI エージェント)・`external`(外部サービス)・`cdn`(CDN・配信)・`gateway`(ロードバランサー・API ゲートウェイ)・`warehouse`(分析・データウェアハウス)・`secret`(秘密の値の保管)。
+- `service`(クラウドのサービス)に書ける値。クラウドごとに、サービスと合う `kind`: Google Cloudは `gcp/cloud-run`(worker)・`gcp/cloud-functions`(worker)・`gcp/gke`(worker)・`gcp/compute-engine`(worker)・`gcp/app-engine`(worker)・`gcp/cloud-storage`(r2)・`gcp/cloud-sql`(postgres)・`gcp/alloydb`(postgres)・`gcp/spanner`(d1)・`gcp/firestore`(d1)・`gcp/bigtable`(kv)・`gcp/memorystore`(kv)・`gcp/pubsub`(queue)・`gcp/cloud-tasks`(queue)・`gcp/bigquery`(warehouse)・`gcp/vertex-ai`(ai)・`gcp/cloud-cdn`(cdn)・`gcp/load-balancing`(gateway)・`gcp/api-gateway`(gateway)・`gcp/secret-manager`(secret)。AWSは `aws/lambda`(worker)・`aws/ecs`(worker)・`aws/fargate`(worker)・`aws/eks`(worker)・`aws/ec2`(worker)・`aws/step-functions`(worker)・`aws/s3`(r2)・`aws/rds`(postgres)・`aws/aurora`(postgres)・`aws/dynamodb`(d1)・`aws/elasticache`(kv)・`aws/sqs`(queue)・`aws/sns`(queue)・`aws/eventbridge`(queue)・`aws/kinesis`(queue)・`aws/redshift`(warehouse)・`aws/athena`(warehouse)・`aws/bedrock`(ai)・`aws/cloudfront`(cdn)・`aws/elb`(gateway)・`aws/api-gateway`(gateway)・`aws/secrets-manager`(secret)。Azureは `azure/functions`(worker)・`azure/app-service`(worker)・`azure/container-apps`(worker)・`azure/aks`(worker)・`azure/blob-storage`(r2)・`azure/sql-database`(postgres)・`azure/cosmos-db`(d1)・`azure/cache-for-redis`(kv)・`azure/service-bus`(queue)・`azure/event-hubs`(queue)・`azure/synapse`(warehouse)・`azure/openai`(ai)・`azure/front-door`(cdn)・`azure/application-gateway`(gateway)・`azure/key-vault`(secret)。Cloudflareは `cloudflare/workers`(worker)・`cloudflare/pages`(worker)・`cloudflare/containers`(worker)・`cloudflare/workflows`(worker)・`cloudflare/r2`(r2)・`cloudflare/d1`(d1)・`cloudflare/kv`(kv)・`cloudflare/durable-objects`(durable-object)・`cloudflare/queues`(queue)・`cloudflare/hyperdrive`(gateway)・`cloudflare/vectorize`(d1)・`cloudflare/workers-ai`(ai)・`cloudflare/ai-gateway`(gateway)・`cloudflare/analytics-engine`(warehouse)・`cloudflare/cdn`(cdn)・`cloudflare/secrets-store`(secret)。一覧にないサービスは `tech` に名前だけ書く。
 <!-- 早見表ここまで -->
 - ストレージ・DB・キューなどのリソースは1つずつ部品にする。
+- クラウドのリソースには `service`(早見表の一覧から)を書く。一覧にないサービスは `tech` に名前だけ書く。公式アイコンを使うなら、利用者が置いた画像のパスを `icon` に書く(devview はクラウドのアイコンを同梱しない)。
 
 ### フィールドと列
 

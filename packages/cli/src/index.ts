@@ -73,11 +73,40 @@ function load(file: string): Validation & { file: string } {
       } else delete raw.doc
     }
     const v = validate(raw)
+    if (v.spec) embedIcons(file, v.spec, v.warnings)
     if (inJson) v.warnings.push({ path: "doc", message: `文書は JSON ではなく ${basename(docFile(file))} に書いてください(JSON の doc は使いません)` })
     return { file, ...v }
   } catch (e) {
     return { file, ok: false, errors: [{ path: "", message: `JSON として読めません: ${(e as Error).message}` }], warnings: [] }
   }
+}
+
+/** 部品のアイコンにできる画像と、その大きさの上限(1つの HTML に入れるので、図のアイコンとして十分な大きさまで) */
+const ICON_TYPES: Record<string, string> = { ".svg": "image/svg+xml", ".png": "image/png", ".webp": "image/webp", ".jpg": "image/jpeg", ".jpeg": "image/jpeg" }
+const ICON_MAX = 100 * 1024
+
+/**
+ * 部品の icon(データの JSON からの相対パス)の画像を読み、data URL にして埋め込む。HTML には、使った画像だけが入る。
+ * 読めない・種類が違う・大きすぎるものは知らせて外す(図は種類のアイコンで描く)。
+ * SVG も <img> で出すので、中のスクリプトは動かない
+ */
+function embedIcons(file: string, spec: Spec, warnings: Validation["warnings"]) {
+  spec.components.forEach((comp, i) => {
+    if (!comp.icon || comp.icon.startsWith("data:")) return
+    const path = resolve(dirname(file), comp.icon)
+    const type = ICON_TYPES[extname(path).toLowerCase()]
+    const problem = !type
+      ? `アイコンは ${Object.keys(ICON_TYPES).join(" / ")} の画像にしてください`
+      : !existsSync(path)
+        ? `アイコンの画像 ${comp.icon} がありません(データの JSON からの相対パスで書きます)`
+        : statSync(path).size > ICON_MAX
+          ? `アイコンの画像 ${comp.icon} が ${ICON_MAX / 1024}KB を超えています`
+          : ""
+    if (problem) {
+      warnings.push({ path: `components.${i}.icon`, message: `${problem}。種類のアイコンで描きます` })
+      delete comp.icon
+    } else comp.icon = `data:${type};base64,${readFileSync(path).toString("base64")}`
+  })
 }
 
 /* ---------- 実装レビューのコード ---------- */

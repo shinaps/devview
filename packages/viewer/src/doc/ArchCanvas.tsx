@@ -1,12 +1,12 @@
 import { useOverlayHeight } from "@/lib/overlay"
-import { type ChangeKind, type ComponentKind, type ReviewStatusKind, type Spec } from "@shinaps/devview-schema"
+import { serviceProvider, zonesOf, type ChangeKind, type ComponentKind, type Provider, type ReviewStatusKind, type Spec } from "@shinaps/devview-schema"
 import { Background, BaseEdge, EdgeLabelRenderer, Handle, MarkerType, Position, ReactFlow, ReactFlowProvider, useReactFlow, useViewport, type Edge, type EdgeProps, type Node, type NodeProps } from "@xyflow/react"
 import "@xyflow/react/dist/style.css"
 import ELK, { type ElkExtendedEdge, type ElkNode } from "elkjs/lib/elk.bundled.js"
 import { Zap } from "lucide-react"
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { cn } from "@/lib/utils"
-import { KindIcon, Pill, ReviewMark } from "../components/parts"
+import { KindIcon, Pill, ProviderTag, ReviewMark } from "../components/parts"
 import { ZoomButtons } from "../components/ZoomPane"
 import { FONT, rem } from "../lib/measure"
 import { roundedPath } from "../lib/path"
@@ -21,8 +21,8 @@ const LABEL_H = rem(1.25) + 2
 const LABEL_PAD_X = rem(1)
 
 type Pt = { x: number; y: number }
-type CompData = { id: string; name: string; tech: string; kind: ComponentKind; change?: ChangeKind; review?: ReviewStatusKind; desc?: string; state: "rel" | "dim" | "idle"; flash: boolean; impacts: string[] }
-type ZoneData = { name: string }
+type CompData = { id: string; name: string; tech: string; kind: ComponentKind; icon?: string; provider?: Provider; change?: ChangeKind; review?: ReviewStatusKind; desc?: string; state: "rel" | "dim" | "idle"; flash: boolean; impacts: string[] }
+type ZoneData = { name: string; provider?: Provider }
 type EdgeData = { points: Pt[]; label: string; labelBox?: Box; nums?: number[]; travel?: "forward" | "back"; async?: boolean; removed?: boolean; state: "on" | "dim" | "idle"; bubble?: { content: ReactNode; below: boolean }; onHover: (on: boolean) => void }
 
 /* ---------- ラベルの幅 ---------- */
@@ -273,6 +273,19 @@ async function layoutDir(spec: Spec, dir: Dir): Promise<Laid> {
   const zoneIds = new Set(spec.zones.map((z) => z.id))
   const compIds = new Set(spec.components.map((c) => c.id))
   const inZone = new Set(spec.components.filter((c) => c.zone && zoneIds.has(c.zone)).map((c) => c.id))
+  // ゾーンの入れ子(クラウド > リージョン > VPC など)。外側がない・輪になったゾーンはトップレベルに置く
+  const parent = new Map(
+    spec.zones.map((z) => {
+      const up = zonesOf(spec, z.id)[1]
+      return [z.id, up && !zonesOf(spec, up).includes(z.id) ? up : undefined]
+    }),
+  )
+  const filled = (id: string): boolean => spec.components.some((c) => c.zone === id) || spec.zones.some((z) => parent.get(z.id) === id && filled(z.id))
+  const zoneNode = (z: Spec["zones"][number]): ElkNode => ({
+    id: `zone:${z.id}`,
+    layoutOptions: { ...SPACING, "elk.padding": `[top=${rem(2.5)},left=${rem(0.875)},bottom=${rem(0.875)},right=${rem(0.875)}]` },
+    children: [...spec.zones.filter((x) => parent.get(x.id) === z.id && filled(x.id)).map(zoneNode), ...spec.components.filter((c) => c.zone === z.id).map((c) => leaf(c.id))],
+  })
   const leaf = (id: string): ElkNode => ({ id, width: NW, height: NH })
   const labels = spec.connections.map((k) => k.label || undefined)
   const reserved = new Set<number>()
@@ -299,13 +312,7 @@ async function layoutDir(spec: Spec, dir: Dir): Promise<Laid> {
         "elk.padding": `[top=${rem(1.5)},left=${rem(1.5)},bottom=${rem(1.5)},right=${rem(1.5)}]`,
       },
       children: [
-        ...spec.zones
-          .filter((z) => spec.components.some((c) => c.zone === z.id))
-          .map((z) => ({
-            id: `zone:${z.id}`,
-            layoutOptions: { ...SPACING, "elk.padding": `[top=${rem(2.5)},left=${rem(0.875)},bottom=${rem(0.875)},right=${rem(0.875)}]` },
-            children: spec.components.filter((c) => c.zone === z.id).map((c) => leaf(c.id)),
-          })),
+        ...spec.zones.filter((z) => !parent.get(z.id) && filled(z.id)).map(zoneNode),
         ...spec.components.filter((c) => !inZone.has(c.id)).map((c) => leaf(c.id)),
       ],
       edges: spec.connections.flatMap((k, i) =>
@@ -325,12 +332,17 @@ async function layoutDir(spec: Spec, dir: Dir): Promise<Laid> {
     // 部品の絶対座標(ラベルの障害物とノードの配置に使う)
     const boxes: Box[] = []
     const zoneTitles: Box[] = []
-    for (const n of out.children ?? []) {
-      if (n.id.startsWith("zone:")) {
-        zoneTitles.push({ x: n.x! + 10, y: n.y! + 6, w: 160, h: 26 })
-        for (const ch of n.children ?? []) boxes.push({ x: n.x! + ch.x!, y: n.y! + ch.y!, w: NW, h: NH })
-      } else boxes.push({ x: n.x!, y: n.y!, w: NW, h: NH })
+    // ゾーンの中の座標は外側からの相対なので、外側の位置を足しながらたどる
+    const place = (ns: ElkNode[], ox: number, oy: number) => {
+      for (const n of ns) {
+        if (n.id.startsWith("zone:")) {
+          // 題とクラウドの札の場所
+          zoneTitles.push({ x: ox + n.x! + 10, y: oy + n.y! + 6, w: 260, h: 26 })
+          place(n.children ?? [], ox + n.x!, oy + n.y!)
+        } else boxes.push({ x: ox + n.x!, y: oy + n.y!, w: NW, h: NH })
+      }
     }
+    place(out.children ?? [], 0, 0)
 
     const byIndex = new Map(raw.map((e) => [Number(e.id.slice(1)), e]))
     const paths = spec.connections.map((_, i) => {
@@ -404,7 +416,9 @@ const CompNode = memo(function CompNode({ data }: NodeProps<Node<CompData>>) {
     >
       <Handle type="target" position={Position.Left} className={handleClass} isConnectable={false} />
       {data.change && <Pill change={data.change} className="absolute -top-2.5 right-2.5 shadow-[0_0_0_2px_var(--color-raised)]" />}
-      <KindIcon kind={data.kind} />
+      {/* どのクラウドのサービスか。箱の左上の縁に載せる(新規・変更の札は右上) */}
+      {data.provider && <ProviderTag provider={data.provider} className="absolute -top-2.5 left-2.5" />}
+      <KindIcon kind={data.kind} icon={data.icon} />
       <span className="flex min-w-0 flex-col">
         {/* 部品の箱は配置のために幅が決まっている(NW)ので、長い名前・技術だけは切って全文をホバーで出す */}
         <span data-clip className={cn("min-w-0 truncate text-base font-semibold", data.change === "removed" && "text-muted-foreground line-through")} title={data.name}>
@@ -426,8 +440,12 @@ const CompNode = memo(function CompNode({ data }: NodeProps<Node<CompData>>) {
 
 const ZoneNode = memo(function ZoneNode({ data }: NodeProps<Node<ZoneData>>) {
   return (
-    <div className="size-full rounded-xl border border-dashed border-line-2 bg-soft">
-      <span className="absolute top-2.5 left-3.5 text-xs font-semibold text-muted-foreground">{data.name}</span>
+    // 入れ子のゾーンも同じ見た目にする。半透明の地を重ねるので、内側ほど少し濃く見え、深さがわかる
+    <div className="size-full rounded-xl border border-dashed border-line-2 bg-soft/60">
+      <span className="absolute top-2.5 left-3.5 flex items-center gap-2 text-xs font-semibold text-muted-foreground">
+        {data.name}
+        {data.provider && <ProviderTag provider={data.provider} />}
+      </span>
     </div>
   )
 })
@@ -641,7 +659,7 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
     }
     const fits = gw + 2 * FIT_PAD <= w && gh + 2 * FIT_PAD + 24 <= h
     const hl = hlKey ? hlKey.split(" ") : []
-    const focusIds = spec.components.filter((c) => hl.includes(c.id) || (c.zone && hl.includes(c.zone))).map((c) => ({ id: c.id }))
+    const focusIds = spec.components.filter((c) => hl.includes(c.id) || (zonesOf(spec, c.zone).some((z) => hl.includes(z)))).map((c) => ({ id: c.id }))
     if (!fits && focusIds.length) {
       void rf.fitView({ nodes: focusIds, padding: `${FIT_PAD}px`, minZoom: 1, maxZoom: 1 }).then(() => setFitted(true))
       return
@@ -704,7 +722,7 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
     const comps = new Map(spec.components.map((c) => [c.id, c]))
     const zones = new Map(spec.zones.map((z) => [z.id, z]))
     // 文書の構成図は、書き手が指した部品(ゾーンなら中の部品)を、ホバーしていない間ずっと浮かせる
-    const marked = highlight?.length ? new Set(spec.components.filter((c) => highlight.includes(c.id) || (c.zone && highlight.includes(c.zone))).map((c) => c.id)) : undefined
+    const marked = highlight?.length ? new Set(spec.components.filter((c) => highlight.includes(c.id) || zonesOf(spec, c.zone).some((z) => highlight.includes(z))).map((c) => c.id)) : undefined
     const reach = !hover ? marked : undefined
     // 手順をたどるときは、手順のやりとりにあたる線(向きは問わない)と、その手順の番号
     const nums = new Map<Spec["connections"][number], number[]>()
@@ -729,6 +747,11 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
     spec.connections.forEach((k) => isOn(k) && (related.add(k.from), related.add(k.to)))
     if (focusComp) related.add(focusComp)
     const nodes: Node[] = []
+    // クラウドの札は、同じクラウドのゾーン(アカウントやプロジェクト)の中では付けない(ゾーンの題に出ているので繰り返さない)
+    const ownProvider = (c: Spec["components"][number]) => {
+      const p = serviceProvider(c.service)
+      return p && !zonesOf(spec, c.zone).some((z) => zones.get(z)?.provider === p) ? p : undefined
+    }
     const compNode = (n: ElkNode, parentId?: string): Node<CompData> => {
       const c = comps.get(n.id)!
       const state = !active ? "idle" : related.has(c.id) ? "rel" : "dim"
@@ -737,19 +760,23 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
         type: "comp",
         parentId,
         position: { x: n.x!, y: n.y! },
-        data: { id: c.id, name: c.name, tech: c.tech, desc: c.desc, kind: c.kind, change: c.change, review: model.review.get(c.id)?.status, state, flash: changed.has(c.id), impacts: model.impactsFor(c.id).map((x) => x.id) },
+        data: { id: c.id, name: c.name, tech: c.tech, desc: c.desc, kind: c.kind, icon: c.icon, provider: ownProvider(c), change: c.change, review: model.review.get(c.id)?.status, state, flash: changed.has(c.id), impacts: model.impactsFor(c.id).map((x) => x.id) },
         draggable: false,
         width: NW,
         height: NH,
       }
     }
-    for (const n of laid.out.children ?? []) {
-      if (n.id.startsWith("zone:")) {
-        const z = zones.get(n.id.slice(5))!
-        nodes.push({ id: n.id, type: "zone", position: { x: n.x!, y: n.y! }, data: { name: z.name }, style: { width: n.width, height: n.height }, selectable: false, draggable: false, focusable: false, zIndex: -1 })
-        for (const ch of n.children ?? []) nodes.push(compNode(ch, n.id))
-      } else nodes.push(compNode(n))
+    // 入れ子のゾーンは、外側を先に置き、中身は外側からの相対位置にする(React Flow の parentId)
+    const add = (ns: ElkNode[], parentId?: string) => {
+      for (const n of ns) {
+        if (n.id.startsWith("zone:")) {
+          const z = zones.get(n.id.slice(5))!
+          nodes.push({ id: n.id, type: "zone", parentId, position: { x: n.x!, y: n.y! }, data: { name: z.name, provider: z.provider }, style: { width: n.width, height: n.height }, selectable: false, draggable: false, focusable: false, zIndex: -1 })
+          add(n.children ?? [], n.id)
+        } else nodes.push(compNode(n, parentId))
+      }
     }
+    add(laid.out.children ?? [])
     const edges: Edge<EdgeData>[] = spec.connections.flatMap((k, i) => {
       if (!comps.has(k.from) || !comps.has(k.to)) return []
       const state = !active ? "idle" : isOn(k) ? "on" : "dim"

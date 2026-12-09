@@ -13,7 +13,8 @@
     },
     {
       "id": "cf",
-      "name": "Cloudflare"
+      "name": "本番アカウント",
+      "provider": "cloudflare"
     }
   ],
   "components": [
@@ -33,33 +34,34 @@
       "tech": "Workers + Hono",
       "zone": "cf",
       "change": "modified",
-      "desc": "署名付きURLの発行と登録を受ける。"
+      "desc": "署名付きURLの発行と登録を受ける。",
+      "service": "cloudflare/workers"
     },
     {
       "id": "files",
       "name": "PHOTOS",
       "kind": "r2",
-      "tech": "R2",
       "zone": "cf",
       "change": "new",
-      "desc": "写真の原本を置く。"
+      "desc": "写真の原本を置く。",
+      "service": "cloudflare/r2"
     },
     {
       "id": "db",
       "name": "DB",
       "kind": "d1",
-      "tech": "D1",
       "zone": "cf",
-      "desc": "写真のメタデータを持つ。"
+      "desc": "写真のメタデータを持つ。",
+      "service": "cloudflare/d1"
     },
     {
       "id": "thumbs",
       "name": "THUMBS",
       "kind": "queue",
-      "tech": "Queues",
       "zone": "cf",
       "change": "removed",
-      "desc": "サムネイル生成のキュー。表示時に画像変換で作るので不要になる。"
+      "desc": "サムネイル生成のキュー。表示時に画像変換で作るので不要になる。",
+      "service": "cloudflare/queues"
     }
   ],
   "connections": [
