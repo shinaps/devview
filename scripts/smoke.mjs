@@ -1485,6 +1485,101 @@ const checkText = async (file, [width, zoom]) => {
   await ctx.close()
 }
 
+// 桁の違う系列のグラフ(費用の合計と内訳): 別のグラフに分かれて内訳の線の動きが見える、横軸がそろう、しきい値は桁の合うグラフにだけ出る、
+// 横軸の目盛りが枠に入る、吹き出しがしきい値のラベル・凡例を隠さない、共通の単位が凡例で繰り返されず軸に1回出る
+const checkChart = async ([width, zoom]) => {
+  const tag = `[グラフ 幅 ${width}${zoom > 1 ? ` 倍率 ${zoom * 100}%` : ""}]`
+  const ctx = await browser.newContext({ viewport: { width: Math.round(width / zoom), height: Math.round((width * 0.5625) / zoom) }, deviceScaleFactor: zoom, reducedMotion: "reduce" })
+  const page = await ctx.newPage()
+  await page.goto(base + "text.html")
+  await page.locator("main article").first().waitFor({ timeout: 10000 }).catch(() => {})
+  await page.waitForTimeout(300)
+  const chart = page.locator('main article [data-block="chart"]').filter({ hasText: "合計" }).first()
+  if (!(await chart.count())) {
+    failures.push(`${tag} 費用の合計と内訳のグラフが見つからない`)
+    return void (await ctx.close())
+  }
+  const r = await chart.evaluate((el) => {
+    const box = (e) => e.getBoundingClientRect()
+    const panels = [...el.querySelectorAll("[data-chart-panel]")].map((p) => {
+      const svg = p.querySelector("svg")
+      const s = box(svg)
+      const grid = [...svg.querySelectorAll("line.stroke-grid")].map((l) => box(l).top)
+      const plot = Math.max(...grid) - Math.min(...grid)
+      const paths = [...svg.querySelectorAll("path")].map((path) => {
+        const ys = []
+        for (let d = 0, len = path.getTotalLength(); d <= len; d += 2) ys.push(path.getPointAtLength(d).y)
+        const m = path.getScreenCTM()
+        const a = path.getPointAtLength(0)
+        const b = path.getPointAtLength(path.getTotalLength())
+        return { share: (Math.max(...ys) - Math.min(...ys)) * m.d / plot, x0: a.x * m.a + m.e, x1: b.x * m.a + m.e }
+      })
+      return {
+        legend: p.querySelector("[data-chart-legend]").textContent,
+        names: [...p.querySelectorAll("[data-chart-legend] > span")].map((e) => e.textContent),
+        units: [...p.querySelectorAll("[data-chart-unit]")].map((u) => u.textContent),
+        limits: p.querySelectorAll("[data-limit-label]").length,
+        paths,
+        ticksOut: [...svg.querySelectorAll("[data-chart-tick]")].filter((t) => box(t).left < s.left - 0.5 || box(t).right > s.right + 0.5).map((t) => t.textContent),
+        ticks: svg.querySelectorAll("[data-chart-tick]").length,
+      }
+    })
+    return { svgs: el.querySelectorAll("[data-chart-panel] > div > svg").length, panels }
+  })
+  const total = r.panels.find((p) => p.legend.includes("合計"))
+  const parts = r.panels.filter((p) => p !== total)
+  if (r.svgs < 2 || !total || !parts.length) failures.push(`${tag} 合計と内訳(桁の違う系列)が別のグラフに分かれない(グラフ ${r.svgs} 枚)`)
+  else {
+    if (["EKS", "S3", "RDS"].some((s) => total.legend.includes(s))) failures.push(`${tag} 内訳の系列が合計と同じグラフに入る(${total.legend})`)
+    // 本文が「EKS が +37%、S3 が +56%」と書く線は、縦軸の15%以上動いて見える(1つの軸に合計と描くと6%ほどでほぼ水平になる)
+    for (const p of parts) for (const [i, path] of p.paths.entries()) if (["EKS", "S3"].includes(p.names[i]) && path.share < 0.15) failures.push(`${tag} 内訳のグラフの「${p.names[i]}」の線の動きが縦軸の ${Math.round(path.share * 100)}% しかなく、ほぼ水平に見える`)
+    if (!parts.some((p) => p.names.includes("EKS") && p.names.includes("S3"))) failures.push(`${tag} 内訳のグラフの凡例に EKS・S3 が出ない(${parts.map((p) => p.names.join("・")).join(" / ")})`)
+    if (total.limits !== 1 || parts.some((p) => p.limits)) failures.push(`${tag} しきい値のラベルが桁の合うグラフ(合計)にだけ出ていない(合計 ${total.limits}、内訳 ${parts.map((p) => p.limits).join(", ")})`)
+  }
+  const xs = r.panels.flatMap((p) => p.paths.flatMap((q) => [q.x0, q.x1]))
+  const x0 = r.panels.flatMap((p) => p.paths.map((q) => q.x0))
+  const x1 = r.panels.flatMap((p) => p.paths.map((q) => q.x1))
+  if (xs.length && (Math.max(...x0) - Math.min(...x0) > 0.5 || Math.max(...x1) - Math.min(...x1) > 0.5)) failures.push(`${tag} 分けたグラフどうしで横軸の範囲がそろわない(始まり ${x0.map(Math.round).join(", ")}px / 終わり ${x1.map(Math.round).join(", ")}px)`)
+  if (!r.panels.some((p) => p.ticks)) failures.push(`${tag} 横軸の目盛りが出ない`)
+  for (const p of r.panels) {
+    if (p.ticksOut.length) failures.push(`${tag} 横軸の目盛り「${p.ticksOut.join("・")}」が枠からはみ出す`)
+    if (p.legend.includes("万円")) failures.push(`${tag} 凡例に共通の単位が繰り返される(${p.legend})`)
+    if (p.units.length !== 1 || p.units[0] !== "万円") failures.push(`${tag} 共通の単位が縦軸の上に1回だけ出ていない(${p.units.join(" / ") || "なし"})`)
+  }
+  // 吹き出し: どの時刻にマウスを乗せても、しきい値のラベル・凡例と重ならず、自分のグラフの枠に入る
+  const hit = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5
+  const panels = chart.locator("[data-chart-panel]")
+  for (let k = 0; k < (await panels.count()); k++) {
+    const panel = panels.nth(k)
+    await panel.scrollIntoViewIfNeeded()
+    const bands = await panel.evaluate((p) => [...p.querySelectorAll('svg rect[fill="transparent"]')].map((b) => { const r = b.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2] }))
+    for (const [i, [bx, by]] of bands.entries()) {
+      await page.mouse.move(bx, by)
+      // 描き直しを待ってから測る(1つ前の時刻の吹き出しを測らないように)。fixture の行は 2026-01 から月ごと
+      const month = `2026-${String(i + 1).padStart(2, "0")}`
+      await until(() => chart.evaluate((el, m) => el.querySelector('[role="tooltip"] > div')?.textContent === m, month))
+      const t = await chart.evaluate((el) => {
+        const tip = el.querySelector('[role="tooltip"]')
+        if (!tip) return null
+        const rect = (e) => { const r = e.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom } }
+        return {
+          tip: rect(tip),
+          frame: rect(tip.parentElement),
+          limits: [...el.querySelectorAll("[data-limit-label] rect")].map((e) => ({ name: e.parentElement.textContent, r: rect(e) })),
+          legends: [...el.querySelectorAll("[data-chart-legend]")].map((e) => ({ name: e.textContent, r: rect(e) })),
+        }
+      })
+      if (!t) {
+        failures.push(`${tag} ${k + 1}枚目のグラフの${i + 1}番目の時刻にマウスを乗せても吹き出しが出ない`)
+        continue
+      }
+      for (const o of [...t.limits, ...t.legends]) if (hit(t.tip, o.r)) failures.push(`${tag} ${k + 1}枚目のグラフの${i + 1}番目の時刻の吹き出しが「${o.name}」を隠す`)
+      if (t.tip.left < t.frame.left - 0.5 || t.tip.right > t.frame.right + 0.5 || t.tip.top < t.frame.top - 0.5 || t.tip.bottom > t.frame.bottom + 0.5) failures.push(`${tag} ${k + 1}枚目のグラフの${i + 1}番目の時刻の吹き出しがグラフの枠からはみ出す`)
+    }
+  }
+  await ctx.close()
+}
+
 // 組ごとに別のコンテキストで、同時に確かめる(1つのブラウザの中で並べる)
 await Promise.all([
   ...[[1280, 1], [1920, 1], [2560, 1], [3840, 1], [1920, 1.5], [1920, 2]].map((w) => timed(`幅 ${w.join(" ")}`, () => checkWidth(w))),
@@ -1498,6 +1593,7 @@ await Promise.all([
   timed("data", checkData),
   ...[[1280, 1], [1920, 1.5], [1920, 2]].map((w) => timed(`文字 ${w.join(" ")}`, () => checkText("text.html", w))),
   timed("文字 catalog", () => checkText("catalog.html", [1280, 1])),
+  ...[[1280, 1], [800, 1], [1920, 2]].map((w) => timed(`グラフ ${w.join(" ")}`, () => checkChart(w))),
 ])
 
 if (!diffSeen.single) failures.push("[diff] 追加だけ・削除だけの差分を1枚で出している所が見つからない")
