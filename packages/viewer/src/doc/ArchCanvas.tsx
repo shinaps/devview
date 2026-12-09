@@ -390,7 +390,7 @@ const CompNode = memo(function CompNode({ data }: NodeProps<Node<CompData>>) {
   return (
     <div
       aria-label={`${data.name}(${data.tech})`}
-      // 部品の説明は、図の上で部品に指を置けば読める(図の中に文を詰めると線や部品が読めなくなる)
+      // 部品の説明は、文書の構成図では図の下に並べる(図の中に文を詰めると線や部品が読めなくなる)。ほかの図でも指を置けば読める
       title={data.desc}
       className={cn(
         "relative flex items-center gap-3 rounded-lg border border-line-2 bg-raised px-3 text-left shadow-xs transition-[border-color,box-shadow,opacity] duration-[120ms,120ms,160ms] hover:border-faint",

@@ -1,6 +1,6 @@
 import { LIST_KINDS, parseDoc, type DocBlock, type ListKind, type Story } from "@shinaps/devview-schema"
 import { useMemo } from "react"
-import { Card, CardHead, Checks, chipsClass, CodeBlock, RefChip, RowId } from "../components/parts"
+import { Card, CardHead, Checks, chipsClass, CodeBlock, KindIcon, RefChip, RowId } from "../components/parts"
 import { Toc } from "../components/Shell"
 import { docText } from "../lib/doc"
 import { cn } from "@/lib/utils"
@@ -59,6 +59,7 @@ function Block({ block: b }: { block: DocBlock }) {
       return (
         <div data-block="arch" className="my-6 text-sm leading-normal">
           <ArchCanvas highlight={b.ids} />
+          <CompLegend ids={b.ids} />
         </div>
       )
     case "chart":
@@ -290,5 +291,28 @@ function ErBlock({ ids }: { ids: string[] }) {
     <div data-block="er" className="my-6 text-sm leading-normal">
       <ErDiagram tables={tables} />
     </div>
+  )
+}
+
+/**
+ * 構成図の下に、部品ごとの役割(desc)を並べる。図の箱には名前と技術しか入らないので、何をする部品かは指を置かなくても読めるようにここで出す。
+ * 部品を書いた構成図ならその部品(ゾーンならその中の部品)、何も書かなければすべて。説明のない部品は出さない
+ */
+function CompLegend({ ids }: { ids: string[] }) {
+  const { model } = useSpecData()
+  const comps = [...model.components.values()].filter((c) => c.desc && (!ids.length || ids.includes(c.id) || (c.zone && ids.includes(c.zone))))
+  if (!comps.length) return null
+  return (
+    <dl data-legend className="mt-3 grid grid-cols-[repeat(auto-fill,minmax(16rem,1fr))] gap-x-6 gap-y-2.5">
+      {comps.map((c) => (
+        <div key={c.id} className="flex items-start gap-2.5">
+          <KindIcon kind={c.kind} size="sm" />
+          <div className="min-w-0">
+            <dt className={cn("font-medium", c.change === "removed" && "text-muted-foreground line-through")}>{c.name}</dt>
+            <dd className="text-muted-foreground">{c.desc}</dd>
+          </div>
+        </div>
+      ))}
+    </dl>
   )
 }
