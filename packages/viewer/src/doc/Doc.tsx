@@ -371,7 +371,7 @@ function QuestionCard({ id }: { id: string }) {
             })}
           </ol>
         )}
-        <Targets ids={[q.target]} />
+        {q.target && <Targets ids={[q.target]} />}
       </div>
     </Card>
   )

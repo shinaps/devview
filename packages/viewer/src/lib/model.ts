@@ -132,7 +132,7 @@ export function buildModel(given: Spec, file?: string): Model {
   for (const b of spec.data.buckets) add(backlinks, b.store, b.name)
 
   const questionsByTarget = new Map<string, Question[]>()
-  for (const q of spec.questions) questionsByTarget.set(q.target, [...(questionsByTarget.get(q.target) ?? []), q])
+  for (const q of spec.questions) if (q.target) questionsByTarget.set(q.target, [...(questionsByTarget.get(q.target) ?? []), q])
 
   return {
     spec,
