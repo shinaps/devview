@@ -52,6 +52,14 @@ order-worker-7d9f   0/1     Terminating
 kubectl -n orders rollout undo deploy order-worker --to-revision=<1つ前の版>
 ```
 
+```sh
+kubectl -n orders apply -f - <<EOF
+apiVersion: v1
+kind: ConfigMap
+EOF
+kubectl -n orders get cm
+```
+
 ## 確かめ方
 
 キューの滞留が減っていくことを見ます。

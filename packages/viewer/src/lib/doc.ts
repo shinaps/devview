@@ -1,5 +1,6 @@
 import { reveal } from "./utils"
 import { parseDoc, type DocBlock, type Spec } from "@shinaps/devview-schema"
+import type { Model } from "./model"
 
 /**
  * 画面に出す文書。文書のないスペック(データだけ書いたもの)は、データにある種類を一覧で並べた文書を組み立てて出す
@@ -68,7 +69,7 @@ export const slug = (text: string) =>
 const loose = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "")
 
 /** 見出しの id にしない名前(ビューアが使う要素の id とぶつかると、その要素を見失う) */
-const RESERVED = new Set(["root"])
+const RESERVED = ["root"]
 
 export type Head = { level: number; text: string; id: string; block: number | "end" }
 
@@ -76,16 +77,18 @@ export type Head = { level: number; text: string; id: string; block: number | "e
  * 文書の見出し(右の目次と検索に出す)。並びは画面の [data-heading] の並びと同じ。
  * ビューアが自動で足す節(autoSections)の見出しも、本文に同じ見出しを出すので項目にする。
  * id は文書の中で一意にする(同じ見出しが2つ目からは -2・-3 を付ける)。本文の見出しと目次の href は、どちらもここで決めた id を使う
- *(ブロックごとに id を決めると、別のブロックにある同じ見出しが同じ id になり、目次と本文の行き先がずれる)
+ *(ブロックごとに id を決めると、別のブロックにある同じ見出しが同じ id になり、目次と本文の行き先がずれる)。
+ * 要素の ID(部品の api・テーブルの photos・見るべき所の R-1 など)とも重ねない。# の行き先は要素を先に探すので、
+ * 「## API」の id が api だと、目次や渡した URL が見出しではなく api の部品へ送ってしまう
  */
-export function outline(spec: Spec): Head[] {
+export function outline({ spec, refs }: Pick<Model, "spec" | "refs">): Head[] {
   const blocks = parseDoc(docText(spec))
   const auto = autoSections(spec, blocks)
   const raw = [
     ...blocks.flatMap((b, i) => [...(i === auto.questions ? [{ level: 2, text: QUESTIONS_HEAD, block: i }] : []), ...(b.type === "md" ? headsOf(b.text).map((h) => ({ ...h, block: i })) : [])]),
     ...(auto.end ? [{ level: 2, text: ASSUMPTIONS_HEAD, block: "end" as const }] : []),
   ]
-  const used = new Set(RESERVED)
+  const used = new Set([...RESERVED, ...refs.keys(), ...(spec.review?.focus.map((f) => f.id) ?? [])])
   return raw.map((h) => {
     const base = slug(h.text) || "section"
     let id = base

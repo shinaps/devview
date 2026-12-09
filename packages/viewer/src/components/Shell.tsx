@@ -85,7 +85,7 @@ export function TopBar({ onSearch }: { onSearch: () => void }) {
  */
 export function Toc() {
   const { model } = useSpecData()
-  const heads = outline(model.spec)
+  const heads = outline(model)
   const [active, setActive] = useState(0)
   const nav = useRef<HTMLElement>(null)
   const key = heads.map((h) => h.id).join("\n")

@@ -496,8 +496,16 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
         const pair = await app.locator("main").evaluate((m) => ({
           toc: [...document.querySelectorAll('nav[aria-label="目次"] a')].map((a) => a.textContent.trim()),
           body: [...m.querySelectorAll("article [data-heading]")].map((h) => (/^H[1-6]$/.test(h.tagName) && h.getClientRects().length ? h.textContent.trim() : `(見出しでない ${h.tagName})`)),
+          hrefs: [...document.querySelectorAll('nav[aria-label="目次"] a')].map((a) => a.getAttribute("href")),
+          ids: [...m.querySelectorAll("article [data-heading]")].map((h) => h.id),
+          refs: [...new Set([...m.querySelectorAll("[data-ref]")].map((e) => e.getAttribute("data-ref")))],
         }))
         if (pair.toc.join("\n") !== pair.body.join("\n")) throw new Error(`目次と本文の見出しが対応しない(目次: ${pair.toc.join(" / ")} | 本文: ${pair.body.join(" / ")})`)
+        // 見出しの id: 一意で、目次の href がそれを指し、要素の ID と重ならない(# の行き先は要素を先に探すので、重なると見出しへ飛べない)
+        if (pair.ids.some((id) => !id) || new Set(pair.ids).size !== pair.ids.length) throw new Error(`見出しの id がないか重なる(${pair.ids.join(" ")})`)
+        if (pair.hrefs.join(" ") !== pair.ids.map((id) => `#${id}`).join(" ")) throw new Error(`目次の href が見出しの id を指さない(${pair.hrefs.join(" ")})`)
+        const clash = pair.ids.filter((id) => pair.refs.includes(id))
+        if (clash.length) throw new Error(`見出しの id が要素の ID と重なる(${clash.join(" ")})`)
         // 図の配置(高さが決まる)が終わってから押す。終わる前に送ると、上の図の枠が伸びて見出しが画面の外へずれる
         await until(() => app.locator("main").evaluate((m) => !m.querySelector(".react-flow.invisible")), 5000)
         await links.nth(k - 1).click()
@@ -1535,6 +1543,12 @@ const checkRunbook = async () => {
   await page.locator("main [data-copy-line]").first().click()
   const line = await page.evaluate(() => navigator.clipboard.readText()).catch(() => "")
   if (line !== "kubectl -n orders get deploy order-worker \\\n  -o jsonpath='{.spec.template.spec.containers[0].image}'") fail(`行継続のコマンドが1つのコマンドとしてコピーされない(${JSON.stringify(line)})`)
+  // ヒアドキュメントは終わりの行までが1つのコマンド(本文の行に印を付けて1行目だけを貼ると、端末が続きを待って止まる)
+  const heredoc = page.locator('main [data-block="code"]', { hasText: "<<EOF" })
+  if ((await heredoc.locator("[data-copy-line]").count()) !== 2) fail(`ヒアドキュメントの本文の行にもコピーの印が付く(${await heredoc.locator("[data-copy-line]").count()} 個)`)
+  await heredoc.locator("[data-copy-line]").first().click()
+  const doc = await page.evaluate(() => navigator.clipboard.readText()).catch(() => "")
+  if (doc !== "kubectl -n orders apply -f - <<EOF\napiVersion: v1\nkind: ConfigMap\nEOF") fail(`ヒアドキュメントが終わりの行まで1つのコマンドとしてコピーされない(${JSON.stringify(doc)})`)
   const consoleLine = await page.locator('main [data-block="code"]').nth(1).locator("[data-copy-line]").count()
   if (consoleLine !== 1) fail(`console のコードで、プロンプトの行だけがコマンドにならない(${consoleLine} 個)`)
   const ph = await page.evaluate(() => {
@@ -1651,6 +1665,26 @@ const checkRunbook = async () => {
   }
   if (errors.length) fail(`画面のエラー: ${errors.join(" | ")}`)
   await ctx.close()
+
+  // クリップボードもコピーの命令も使えないとき: 押すと、コピーする所を選択して写し方を知らせる
+  const nctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" })
+  await nctx.addInitScript(() => {
+    Object.defineProperty(navigator, "clipboard", { value: { writeText: () => Promise.reject(new Error("denied")), readText: () => Promise.reject(new Error("denied")) } })
+    document.execCommand = () => false
+  })
+  const npage = await nctx.newPage()
+  await npage.goto(base + "runbook.html")
+  await npage.locator("main article").first().waitFor({ timeout: 10000 }).catch(() => {})
+  const first = npage.locator('main [data-block="code"]').first()
+  await first.locator("[data-copy-code]").click().catch(() => {})
+  const nstatus = await first.locator("[data-copy-status]").textContent().catch(() => "")
+  if (!nstatus.includes("選択しました")) fail(`コピーできないときに、選択したと知らせない(${nstatus})`)
+  const sel = await npage.evaluate(() => getSelection().toString())
+  if (sel.replace(/\n+$/, "") !== (await first.locator("[data-code-line]").allTextContents()).join("\n")) fail(`コピーできないときに、コードがそのまま選択されない(${JSON.stringify(sel.slice(0, 80))})`)
+  await first.locator("[data-copy-line]").nth(1).click().catch(() => {})
+  const lsel = await npage.evaluate(() => getSelection().toString())
+  if (lsel.replace(/\n+$/, "") !== "kubectl -n orders scale deploy order-worker --replicas=0") fail(`コピーできないときに、そのコマンドだけが選択されない(${JSON.stringify(lsel)})`)
+  await nctx.close()
 
   // クリップボードを使えない枠: 押すと、選択して写し方を知らせる(か、コピーできたと知らせる)。チェックリストも押せる
   const fctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" })

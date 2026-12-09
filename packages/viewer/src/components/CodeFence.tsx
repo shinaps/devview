@@ -49,19 +49,22 @@ type Command = { from: number; to: number; text: string }
 
 /**
  * シェルのコードを、コピーする単位のコマンドに分ける。空行とコメント(#)の行は飛ばし、行末が \ の行は次の行と1つのコマンドにする。
- * console では、プロンプト($ か %)で始まる行だけがコマンドで、ほかの行は出力なので飛ばす(プロンプトはコピーしない)
+ * console では、プロンプト($ か %)で始まる行だけがコマンドで、ほかの行は出力なので飛ばす(プロンプトはコピーしない)。
+ * ヒアドキュメント(<<EOF … EOF)は終わりの行までを1つのコマンドにする。for … do / if … then / 関数の { のように
+ * 複数の行で1つになる書き方を含むコードは、行ごとに分けない(空を返す。1行目だけを貼ると、端末が続きを待って止まる)
  */
 export function shellCommands(lines: string[], prompt: boolean): Command[] {
+  if (lines.some((l) => /\b(do|then|else)\s*$|[{(]\s*$|^\s*(done|fi|esac)\b/.test(l))) return []
   const out: Command[] = []
   for (let i = 0; i < lines.length; i++) {
     const first = lines[i]
     if (prompt ? !/^\s*[$%]\s?/.test(first) : !first.trim() || /^\s*#/.test(first)) continue
     const from = i
+    const strip = (l: string) => (prompt ? l.replace(/^>\s?/, "") : l)
     const parts = [prompt ? first.replace(/^\s*[$%]\s?/, "") : first]
-    while (/\\$/.test(lines[i]) && i + 1 < lines.length) {
-      i++
-      parts.push(prompt ? lines[i].replace(/^>\s?/, "") : lines[i])
-    }
+    while (/\\$/.test(lines[i]) && i + 1 < lines.length) parts.push(strip(lines[++i]))
+    const tag = /<<-?\s*(['"]?)(\w+)\1/.exec(parts.join("\n"))?.[2]
+    if (tag) while (i + 1 < lines.length && strip(lines[i]).trim() !== tag) parts.push(strip(lines[++i]))
     out.push({ from, to: i, text: parts.join("\n") })
   }
   return out

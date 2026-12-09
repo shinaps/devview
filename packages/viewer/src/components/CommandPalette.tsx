@@ -30,7 +30,7 @@ function Hi({ text, q }: { text: string; q: string }) {
 export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
   const { model } = useSpecData()
   const { go } = useUI()
-  const heads = outline(model.spec)
+  const heads = outline(model)
   // 移れるのは文書に部品がある要素だけ(go は文書の中の部品へ送るので、部品のない要素を出すと押しても何も起きない)。開くたびに文書から拾い直す
   const placed = useMemo(() => (open ? new Set([...document.querySelectorAll("main [data-ref]")].map((e) => e.getAttribute("data-ref"))) : new Set<string | null>()), [open])
   const groups = (Object.keys(KIND_ICON2) as RefKind[]).map((kind) => ({

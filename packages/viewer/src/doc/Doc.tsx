@@ -39,7 +39,7 @@ export function Doc() {
   // ビューアが足す節(見出しより前の未決事項・終わりの前提)。本文に見出しを出し、目次は outline が同じ規則で項目にする
   const auto = useMemo(() => autoSections(model.spec, blocks), [model.spec, blocks])
   // 見出しの id は目次と同じ outline で文書全体を通して決め、ブロックごとに渡す(同じ見出しが別のブロックにあっても一意になる)
-  const heads = useMemo(() => outline(model.spec), [model.spec])
+  const heads = useMemo(() => outline(model), [model])
   const idsOf = (block: number | "end") => heads.filter((h) => h.block === block).map((h) => h.id)
   return (
     // 本文の列は画面の中央に置き(左右に目次と同じ幅の余白)、目次は右端に留める。画面が狭いときは目次を畳む
