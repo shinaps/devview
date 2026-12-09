@@ -2328,7 +2328,8 @@ const checkFlowBranch = async () => {
     const n = await player.locator('[aria-label^="手順 "]').count()
     for (let k = 0; k < n; k++) {
       await player.locator(`[aria-label="手順 ${k + 1}"]`).click()
-      await page.mouse.move(0, 0)
+      // 指は再生の操作の数字の上に置く(図の外。図が送られても部品やラベルが指の下に来ず、ホバーが吹き出しより先に立たない)
+      await player.locator("[data-pos]").hover()
       await until(async () => {
         await ctx.clock.runFor(100)
         return (await flow.locator(`[data-bubble] [data-scene="${k}"]`).count()) > 0
@@ -2336,7 +2337,7 @@ const checkFlowBranch = async () => {
       const bad = await flow.evaluate((f) => {
         const b = f.querySelector("[data-bubble] > div")
         // 吹き出しが出ること自体は再生の確かめ(flow play)が見る。ここでは出ている吹き出しの文だけを見る
-        if (!b) return ""
+        if (!b) return `吹き出しがない(光っている手順 ${[...f.querySelectorAll(".react-flow__edgelabel-renderer > [data-on], .react-flow [data-loop][data-on]")].map((e) => e.getAttribute("data-step") ?? e.getAttribute("data-loop")).join(" ")} / 指の下 ${f.querySelectorAll(".react-flow__node:hover, .react-flow__edgelabel-renderer > :hover, .react-flow__edge:hover").length})`
         const said = b.innerText
         const notes = [...f.querySelectorAll(".react-flow [data-note]")].map((e) => e.textContent.trim()).filter((t) => t.length >= 8)
         const dup = notes.find((t) => said.includes(t))
@@ -2395,6 +2396,27 @@ const checkFlowBranch = async () => {
   })
   if (!ov.inside) fail(`大きく見る画面で、再生の操作がダイアログの外にある(操作の下端 ${ov.player} / ダイアログの下端 ${ov.dialog})`)
   if (!ov.above) fail(`大きく見る画面で、図の枠が再生の操作の下まで伸びる(図 ${ov.frame} / 操作 ${ov.player})`)
+  await page.keyboard.press("Escape")
+
+  // 続きの図が複数ある手順図(SSO の12手順)も、大きく見る画面で再生の操作がダイアログの中に見える
+  await page.goto(base + "sso.html")
+  await settle()
+  const sso = page.locator('main section[data-ref="F-1"]')
+  await sso.locator("xpath=ancestor::*[@data-block][1]").hover()
+  await sso.locator("xpath=ancestor::*[@data-block][1]/*[@data-expand]").click()
+  await until(async () => {
+    await ctx.clock.runFor(100)
+    return page.locator("[data-overlay] [data-player]").isVisible()
+  }, 5000)
+  await ctx.clock.runFor(500)
+  const multi = await page.locator("[data-overlay]").evaluate((d) => {
+    const r = d.getBoundingClientRect()
+    const p = d.querySelector("[data-player]").getBoundingClientRect()
+    const first = d.querySelector(".react-flow").closest(".relative").getBoundingClientRect()
+    return { inside: p.top >= r.top && p.bottom <= r.bottom, fits: first.height <= r.height, player: Math.round(p.bottom), dialog: Math.round(r.bottom) }
+  })
+  if (!multi.inside) fail(`続きの図のある手順図を大きく見ると、再生の操作がダイアログの外にある(操作の下端 ${multi.player} / ダイアログの下端 ${multi.dialog})`)
+  if (!multi.fits) fail("続きの図のある手順図を大きく見ると、1枚の図がダイアログより高い")
   await page.keyboard.press("Escape")
 
   await page.goto(base + "recsys.html")

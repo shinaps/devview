@@ -1464,7 +1464,7 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
         markerEnd: marker,
         markerStart: k.both ? marker : undefined,
         // 読み上げは「画面 → Redux ストア: dispatch / select」の形にする(React Flow の既定は英語の「Edge from ui to redux」で、部品の ID しか出ない)
-        ariaLabel: `${comps.get(k.from)!.name} ${k.both ? "↔" : "→"} ${comps.get(k.to)!.name}${k.label ? `: ${k.label}` : ""}`,
+        ariaLabel: `${comps.get(k.from)!.name} ${k.both ? "↔" : "→"} ${comps.get(k.to)!.name}${k.label ? `: ${k.label.replace(new RegExp(COND.source, "g"), "($1) ")}` : ""}`,
         data: { points: laid.paths[i], label: k.label, labelBox: laid.labelBoxes[i], heads, travel: state === "on" ? travel.get(k) : undefined, slot: slots.get(k), bubble: k === bubbleEdge && route?.bubble ? { content: route.bubble.content, ends: [k.from, k.to] } : undefined, async: k.async, removed: k.change === "removed", back, state, onHover: (on) => setHover(on ? { edge: i } : null) },
       }
     })
