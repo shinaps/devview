@@ -899,7 +899,7 @@ function ElkEdge({ data, markerEnd, markerStart }: EdgeProps<Edge<EdgeData>>) {
               // ラベルにホバーしても線にホバーしたのと同じに扱う(細い線より狙いやすい)
               onPointerEnter={() => data.onHover(true)}
               onPointerLeave={() => data.onHover(false)}
-              data-on={(data.heads ? row.on : data.state === "on") || undefined}
+              data-on={(row.on ?? data.state === "on") || undefined}
               data-must={row.must || undefined}
               data-note={row.note || undefined}
               data-back={data.back || undefined}
@@ -908,7 +908,7 @@ function ElkEdge({ data, markerEnd, markerStart }: EdgeProps<Edge<EdgeData>>) {
                 data.removed && "text-err line-through",
                 row.must && "border-mod/50 text-mod",
                 row.note && "font-normal",
-                (data.heads ? row.on : data.state === "on") && "border-primary-ring bg-primary-soft text-primary",
+                (row.on ?? data.state === "on") && "border-primary-ring bg-primary-soft text-primary",
                 data.state === "dim" && "opacity-45",
               )}
               style={{ width: box.w, height: LABEL_H, lineHeight: `${LABEL_H - 2}px`, transform: `translate(${box.x}px, ${box.y + k * LABEL_H}px)` }}
@@ -944,10 +944,12 @@ function SceneBubble({ target, ends, children }: { target: Rect; ends: string[];
 /** ラベルの行と、その行が属する手順(番号で始まる行から次の番号の行の前まで)が光っているか・見落とすと困る手順か */
 function labelRows(label: string, heads?: EdgeData["heads"]) {
   let head = ""
+  // 再生していないとき(光らせる手順がない)は行ごとに決めず、線と同じに光らせる(線にホバーしたときは、線ごと光らせる)
+  const each = !!heads?.on.length
   return labelLines(label).map((text) => {
     const m = text.match(STEP_HEAD)
     if (m) head = m[0]
-    return { text, note: !m && !!head, on: !!head && !!heads?.on.includes(head), must: !!head && !!heads?.must.includes(head) }
+    return { text, note: !m && !!head, on: each ? !!head && !!heads?.on.includes(head) : undefined, must: !!head && !!heads?.must.includes(head) }
   })
 }
 

@@ -1962,7 +1962,9 @@ const checkSso = async () => {
   steps.forEach((s, i) => {
     const n = circled(i + 1)
     if (s.from === s.to) {
-      if (r.loops.filter((t) => t.includes(n)).length !== 1) fail(`自分自身への手順 ${n} のループの行が1つでない`)
+      const own = r.loops.filter((t) => t.includes(n))
+      if (own.length !== 1) fail(`自分自身への手順 ${n} のループの行が1つでない`)
+      else if (s.must && !(own[0].includes("⚠") && own[0].includes(s.say.slice(0, 8)))) fail(`must の自分自身への手順 ${n} の行に印と要点の文がない(${own[0]})`)
       return
     }
     const own = r.lines.filter((l) => l.text.startsWith(n))

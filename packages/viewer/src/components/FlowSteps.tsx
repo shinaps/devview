@@ -293,8 +293,8 @@ function Stage({ flow, stage, pos, many }: { flow: Flow; stage: { a: number; b: 
   const at = pos !== null && pos >= stage.a && pos < stage.b ? pos - stage.a : undefined
   const route = useMemo(
     () => ({
-      // 自分自身への手順は部品の箱の中の行に出るので、must の印はその行のラベルに付ける
-      steps: flow.steps.slice(stage.a, stage.b).map((s) => (s.must && s.from === s.to ? { ...s, label: MUST_MARK + s.label } : s)),
+      // 自分自身への手順は部品の箱の中の行に出るので、must の印と要点の文はその行に続けて書く(箱の大きさは文を含めて測られる)
+      steps: flow.steps.slice(stage.a, stage.b).map((s) => (s.must && s.from === s.to ? { ...s, label: `${MUST_MARK}${s.label}${s.say ? `: ${plain(s.say)}` : ""}` } : s)),
       first: stage.a,
       edges: stage.edges,
       active: at !== undefined ? [at] : undefined,
