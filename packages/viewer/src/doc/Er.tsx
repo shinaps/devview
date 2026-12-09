@@ -56,8 +56,11 @@ function relations(tables: Table[]): Rel[] {
   )
 }
 
-/** 箱を左右(変更前・変更後)に分けるテーブル(列が変わったもの)。テーブルごと新規・削除なら分けずに、ピルの付いた1つの箱で出す */
-const isSplit = (t: Table) => t.change !== "new" && t.change !== "removed" && t.columns.some((c) => c.change)
+/**
+ * 箱を左右(変更前・変更後)に分けるテーブル: 変更のあるテーブルはすべて。コードの差分の左右表示と同じく、
+ * テーブルごと新規なら左(変更前)を空に、削除なら右(変更後)を空にする(どの変更も同じ形で読めるように)
+ */
+const isSplit = (t: Table) => t.change === "new" || t.change === "removed" || t.columns.some((c) => c.change)
 
 /** 箱の片側の1行に並べる列の定義。変わったかは語の単位で比べる(参照先は線で見せるので行には出さないが、変わったかには含める) */
 type Def = { keys: string; name: string; type: string; ref: string }
@@ -71,9 +74,9 @@ const def = (c: Pick<Column, "name" | "type" | "key" | "ref" | "null">): Def => 
 const beforeDef = (c: Column) => def({ ...c, ...c.before })
 type Kind = "-" | "+" | " "
 /** 列の行の左右。同じ列は同じ行に、片側にしかない列の反対側は空き行にする(ファイルの差分の左右表示と同じ) */
-function sides(c: Column) {
-  const left = c.change === "new" ? undefined : c.change === "modified" ? beforeDef(c) : def(c)
-  const right = c.change === "removed" ? undefined : def(c)
+function sides(c: Column, table?: Table["change"]) {
+  const left = table === "new" || c.change === "new" ? undefined : c.change === "modified" ? beforeDef(c) : def(c)
+  const right = table === "removed" || c.change === "removed" ? undefined : def(c)
   const same = left && right && (["keys", "name", "type", "ref"] as const).every((a) => left[a] === right[a])
   return { left, right, kind: (same ? { left: " ", right: " " } : { left: "-", right: "+" }) as { left: Kind; right: Kind } }
 }
@@ -356,7 +359,7 @@ function SplitRows({ t, s, onTip }: { t: Table; s: Split; onTip: (row: number | 
     )
   }
   return t.columns.map((c, i) => {
-    const x = sides(c)
+    const x = sides(c, t.change)
     return (
       <div key={c.name} data-col={c.name} aria-description={c.desc || undefined} {...tipProps(c.desc, i, onTip)} className="flex font-mono outline-none focus-visible:bg-primary/10" style={{ height: ROW }}>
         {half(c.name, "before", x.left, x.right, x.kind.left, !!c.desc)}
