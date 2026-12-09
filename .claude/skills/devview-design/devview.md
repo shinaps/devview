@@ -1,68 +1,30 @@
----
-name: design-spec
-description: 依頼(Linear のイシューでも、その場の依頼でもよい)を実装する前に、その設計を設計スペック(JSON)に書き出し、specview のビューアで人にレビューしてもらうときに使う。実装後に設計どおりかを人に見せる実装レビューにも使う。/design-spec <依頼またはイシュー> や「設計を起こして」「実装レビューして」で起動。どのリポジトリでも使える。
----
+# devview の共通の手引き
 
-# design-spec
+devview-design(実装前に設計を見せる)と devview-review(実装後に変更を設計と照らして見せる)が共通で使う。設計スペックは1件の依頼ぶんの JSON で、図や表は devview のビューアがここから描く。スペックはレビューのための使い捨てで、保守しない。
 
-依頼1件ぶんの設計を、1つの JSON(設計スペック)に書いて人に見せる。図や表は specview のビューアがこの JSON から描くので、自分で図を描かない。スペックはレビューのための使い捨てで、保守しない。
-
-## 使うとき
-
-- 部品・API・データ・処理の流れのどれかが新しくなる・変わる依頼で、実装前に人の合意をとりたいとき。
-- 図にしても判断材料が増えない小さな修正では使わず、その理由を一言伝えて実装に進む。
-
-## 依頼の受け取り
-
-- `/design-spec` の後ろの文字列(`$ARGUMENTS`)が依頼。空なら会話の直前の依頼を使う。イシューを指していて読めるツールがあれば、本文とコメントを読む。
-- 目的・対象の利用者・完了条件が読み取れないときだけ、書く前に一問聞く。細部の不明点は `questions` に入れて進める。
-
-## specview の呼び出し
+## devview の呼び出し
 
 シェルは呼び出しごとに新しいので、毎回この関数を定義してから `sv …` で呼ぶ。
 
 ```sh
-sv() { if command -v specview >/dev/null; then specview "$@"; else node "${SPECVIEW_HOME:-$HOME/shinaps/specview-project/specview}/packages/cli/bin/specview.js" "$@"; fi; }
+sv() { if command -v devview >/dev/null; then devview "$@"; else node "${DEVVIEW_HOME:-$HOME/shinaps/specview-project/specview}/packages/cli/bin/devview.js" "$@"; fi; }
 ```
 
-- `sv check [file|dir...]` 検証(既定は `.specview`)。`sv publish <file> -o <out.html>` 外部通信のない単一 HTML に書き出す。`sv serve [dir]` ローカルで開き、保存で再読み込み。
-- 見つからない・「ビルドされていません」と出たら、specview の README の「エージェント向け: インストール手順」を伝えて止まる。勝手にインストールしない。
-
-## 手順
-
-1. **id を決める。** イシューがあればそのID、なければ依頼を表す短い英小文字のスラッグ。イシューがあれば `feature.ticket` に入れる。
-2. **コードを読む。** 設計を決められるところまで読む。既存の名前(リソース・パス・テーブルなど)はコードと合わせる。
-3. **書く。** `.specview/<id>.json`。スペックはコミットしない(`sv check` が `.specview/` を利用者のグローバルの git ignore に登録する)。
-4. **検証する。** `sv check` の error と warn がなくなるまで直す。意図して残す warn は、理由を `questions` か `assumptions` に書く。
-5. **見せる。** `sv publish .specview/<id>.json -o .specview/<id>.html`。アーティファクトを公開できるなら、HTML は数MBあるので中身を読まずにファイルのパスで送り、URL を `.specview/<id>.artifact` に残して2回目からは同じアーティファクトに出し直す。できなければブラウザで開く(何度も直すなら `sv serve`)。
-6. **短く報告する。** 何が新規・変更か、未決事項、特に見てほしいところを3行以内で。スペックの中身を文章で繰り返さない。
+- `sv check [file|dir...]` 検証(既定は `.devview`)。`sv publish <file> -o <out.html>` 外部通信のない単一 HTML に書き出す。`sv serve [dir]` ローカルで開き、保存で再読み込み。
+- 見つからない・「ビルドされていません」と出たら、devview の README の「エージェント向け: インストール手順」を伝えて止まる。勝手にインストールしない。
 
 ## 指摘の反映
 
 - 指摘はコメントかチャットで、要素の ID(HTML では `data-ref`)付きで届く。JSON は該当箇所だけを直し、check → publish → 同じ所に出し直して、何をどう直したかを1〜2文で返す。スレッドは閉じない。
 - 前提(スコープ・使うサービス・データの持ち方)が変わる指摘は、直す前に一問確認する。承認されたら実装に入り、実装中に設計が大きく変わったら見せ直す。
 
-## 実装レビュー
+## devview 自体の改善
 
-実装を終えたら(または頼まれたら)、承認したスペックに `review` を書き足して見せ直す。設計どおりかは自分で差分を読んで判断する。スペックがなければ依頼から設計を起こしてから付ける。
-
-1. **差分を全部読み、スペックの要素と照らす。**
-2. **見るべき所(`review.focus`)を、人が判断すべき所だけ大事な順に選ぶ。** 観点は `aspect` の値のとおり。判断の要らない変更は選ばず、`review.omitted` に1文でまとめる。
-   - 設計の `impacts` にない影響がコードにあれば、`aspect: "impact"` で出し、受け入れるかを `ask` で聞く。
-   - `code` には、その判断で照らし合わせる箇所をすべて読む順に並べる。変えたファイルが1つでも、食い違うと壊れる定義や使う側があれば添える。各箇所は `path`・`line` と、要る部分だけの `diff`(unified 形式)。
-   - `path` のファイルの中身は HTML に埋め込まれるので、秘密を含むファイルは指さない(本物の `.env` の中身は自動で除かれ、見本だけが入る)。`diff` は書いたまま入るので、秘密の値は伏せる。
-3. **設計との照合(`review.items`)を書く。** 新規・変更・削除の要素とすべてのストーリーに1件ずつ、`ok` / `diff`(設計と違う)/ `missing`(未実装・削除が残っている)。`diff` と `missing` には `note` と `code` を付ける。
-4. **全体を書く。** `summary`(1〜2文)、`source`(ブランチ・コミット・PR)、`updated`。
-5. 設計は書き換えない。違いは人が受け入れるか直すかを決め、受け入れたらそのとき設計を直して `ok` にする。
-6. check → publish → 出し直す。報告は見るべき所の題と、決めてほしいことだけ。
-
-## specview 自体の改善
-
-specview やこのスキルの問題に気づいたら、作業中のプロジェクトにワークアラウンドを書かず、`SPECVIEW_HOME` の specview リポジトリで直す。
+devview やこのスキルの問題に気づいたら、作業中のプロジェクトにワークアラウンドを書かず、`DEVVIEW_HOME` の devview リポジトリで直す。
 
 - そのリポジトリの `CLAUDE.md` に従い、`pnpm verify` を通す。スキーマは既存の `examples/` が通るまま(後方互換)にする。
 - コミットメッセージに見つけたプロジェクト・イシューを書き、ほかの未コミットの変更を含めずに `origin main` に push する(合意済みなので確認は不要)。
-- publish・serve が「ビルドより新しい」と出したら `pnpm --dir "$SPECVIEW_HOME" build`。本筋を止めるほど大きい改善は、伝えて後に回す。
+- publish・serve が「ビルドより新しい」と出したら `pnpm --dir "$DEVVIEW_HOME" build`。本筋を止めるほど大きい改善は、伝えて後に回す。
 
 ## スペックの書き方
 
@@ -149,4 +111,4 @@ specview やこのスキルの問題に気づいたら、作業中のプロジ�
 }
 ```
 
-より大きな例(データ・入れ子のフィールド・バケット込み)は specview リポジトリの `examples/cloudflare-upload.json`。
+より大きな例(データ・入れ子のフィールド・バケット込み)は devview リポジトリの `examples/cloudflare-upload.json`。

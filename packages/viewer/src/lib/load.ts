@@ -1,4 +1,4 @@
-import { Spec, validate, type Validation } from "@specview/schema"
+import { Spec, validate, type Validation } from "@shinaps/devview-schema"
 import type { LanguageRegistration } from "shiki/core"
 import { registerGrammars } from "./highlight"
 import { buildModel, type Loaded } from "./model"
@@ -71,6 +71,6 @@ export async function loadSpec(wantId?: string): Promise<Loaded> {
     /* serve 以外で開いている */
   }
   // 開発中(vite の dev サーバーだけで開いたとき)は同梱のサンプルを見せる。書き出す HTML には入れない(使われないのに重い)
-  if (import.meta.env.DEV) return fromRaw((await import("../../../../examples/design-spec-viewer.json")).default, "sample")
+  if (import.meta.env.DEV) return fromRaw((await import("../../../../examples/devview.json")).default, "sample")
   return fromRaw(null, "sample")
 }

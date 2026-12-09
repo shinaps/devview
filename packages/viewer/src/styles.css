@@ -1,4 +1,4 @@
-/* Spec Viewer のグローバル CSS。Tailwind の設定と共有トークンだけを置く。
+/* devview のグローバル CSS。Tailwind の設定と共有トークンだけを置く。
    部品の見た目は TSX 側のユーティリティで書く(shadcn/ui の部品は src/components/ui/ にあり、variants で調整する)。 */
 @import "tailwindcss";
 @import "tw-animate-css";

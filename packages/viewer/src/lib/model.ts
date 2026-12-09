@@ -1,4 +1,4 @@
-import { CHANGE_LABEL, elements, endpointLinks, reviewCodes, type Bucket, type CodeRef, type Component, type Decision, type ElementKind, type Endpoint, type Flow, type Impact, type Question, type ReviewItem, type Spec, type Story, type Table, type Validation } from "@specview/schema"
+import { CHANGE_LABEL, elements, endpointLinks, reviewCodes, type Bucket, type CodeRef, type Component, type Decision, type ElementKind, type Endpoint, type Flow, type Impact, type Question, type ReviewItem, type Spec, type Story, type Table, type Validation } from "@shinaps/devview-schema"
 
 export { CHANGE_LABEL }
 

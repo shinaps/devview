@@ -1,4 +1,4 @@
-import { unlinkedEndpoints, type Endpoint, type Flow, type Story } from "@specview/schema"
+import { unlinkedEndpoints, type Endpoint, type Flow, type Story } from "@shinaps/devview-schema"
 import { ChevronDown, TriangleAlert, Workflow } from "lucide-react"
 import { useState } from "react"
 import { cn } from "@/lib/utils"

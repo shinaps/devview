@@ -17,7 +17,7 @@ importers:
 
   packages/cli:
     dependencies:
-      '@specview/schema':
+      '@shinaps/devview-schema':
         specifier: workspace:*
         version: link:../schema
       shiki:
@@ -55,7 +55,7 @@ importers:
       '@fontsource-variable/jetbrains-mono':
         specifier: ^5.3.1
         version: 5.3.1
-      '@specview/schema':
+      '@shinaps/devview-schema':
         specifier: workspace:*
         version: link:../schema
       '@xyflow/react':

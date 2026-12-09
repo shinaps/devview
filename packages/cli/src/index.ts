@@ -4,12 +4,12 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realp
 import { basename, dirname, extname, join, relative, resolve, sep } from "node:path"
 import { homedir } from "node:os"
 import { fileURLToPath } from "node:url"
-import { isSecretEnv, validate, type Spec, type Validation } from "@specview/schema"
+import { isSecretEnv, validate, type Spec, type Validation } from "@shinaps/devview-schema"
 import { grammarsFor, langsFor } from "./highlight.js"
 
 const here = dirname(fileURLToPath(import.meta.url))
 const VIEWER_DIST = resolve(here, "../../viewer/dist")
-// 別のリポジトリから呼ばれても直し方がわかるよう、ビルドを促す文言には specview 本体の場所を入れる
+// 別のリポジトリから呼ばれても直し方がわかるよう、ビルドを促す文言には devview 本体の場所を入れる
 const NOT_BUILT = `ビューアがビルドされていません。pnpm --dir ${resolve(here, "../../..")} build を実行してください。`
 const c = { red: "\x1b[31m", yellow: "\x1b[33m", green: "\x1b[32m", dim: "\x1b[2m", bold: "\x1b[1m", reset: "\x1b[0m" }
 
@@ -88,11 +88,11 @@ async function withCode(file: string, spec: Spec) {
 }
 
 /**
- * スペックはコミットしない使い捨てなので、.specview/ が git に無視されていなければ利用者のグローバルの ignore に足す。
+ * スペックはコミットしない使い捨てなので、.devview/ が git に無視されていなければ利用者のグローバルの ignore に足す。
  * リポジトリの .gitignore は人のものなので触らない。git がない・リポジトリの外なら何もしない
  */
 function ignoreSpecs(files: string[]) {
-  const dirs = [...new Set(files.map((f) => dirname(resolve(f))).filter((d) => basename(d) === ".specview"))]
+  const dirs = [...new Set(files.map((f) => dirname(resolve(f))).filter((d) => basename(d) === ".devview"))]
   for (const d of dirs) {
     const git = (...a: string[]) => execFileSync("git", ["-C", d, ...a], { stdio: ["ignore", "pipe", "ignore"] }).toString().trim()
     try {
@@ -114,8 +114,8 @@ function ignoreSpecs(files: string[]) {
     }
     f ||= join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "git", "ignore")
     mkdirSync(dirname(f), { recursive: true })
-    appendFileSync(f, "\n.specview/\n")
-    console.log(`${c.dim}.specview/ を git のグローバルの ignore(${f})に足しました${c.reset}`)
+    appendFileSync(f, "\n.devview/\n")
+    console.log(`${c.dim}.devview/ を git のグローバルの ignore(${f})に足しました${c.reset}`)
   }
 }
 
@@ -234,7 +234,7 @@ function serve(target: string, port: number) {
   })
   // スペックと参照先のコードを返すので、同じネットワークの別の機械からは読ませない
   server.listen(port, "127.0.0.1", () => {
-    console.log(`${c.green}specview${c.reset} ${dir}`)
+    console.log(`${c.green}devview${c.reset} ${dir}`)
     if (viewerIsStale()) console.warn(`  ${c.yellow}注意${c.reset} ${STALE}`)
     console.log(`  ${c.bold}http://127.0.0.1:${port}${c.reset} をブラウザで開いてください`)
   })
@@ -246,7 +246,7 @@ async function publish(files: string[], out?: string): Promise<number> {
   const vs = files.map((f) => load(resolve(f)))
   const bad = vs.filter((v) => !v.ok || !v.spec)
   if (bad.length) {
-    console.error(`${c.red}検証エラーがあるため公開できません。${c.reset} specview check ${bad.map((v) => basename(v.file)).join(" ")} で確認してください。`)
+    console.error(`${c.red}検証エラーがあるため公開できません。${c.reset} devview check ${bad.map((v) => basename(v.file)).join(" ")} で確認してください。`)
     return 1
   }
   // ビューアはスペックを feature.id で切り替えるので、同じ id が2つあると片方を開けない
@@ -284,22 +284,22 @@ const flag = (name: string) => {
   const i = args.indexOf(name)
   return i >= 0 ? args.splice(i, 2)[1] : undefined
 }
-const help = `specview <command>
+const help = `devview <command>
 
-  check [dir|file...]      スペックを検証する(既定: .specview)
-  serve [dir] [--port n]   ビューアをローカルで開く(既定: .specview, 4173)
+  check [dir|file...]      スペックを検証する(既定: .devview)
+  serve [dir] [--port n]   ビューアをローカルで開く(既定: .devview, 4173)
   publish <file...> [-o out]  スペック埋め込みの単一 HTML を書き出す(複数なら切り替えられる)`
 
 switch (cmd) {
   case "check":
-    process.exit(check(args.length ? args : [".specview"]))
+    process.exit(check(args.length ? args : [".devview"]))
   case "serve": {
     const port = Number(flag("--port") ?? 4173)
     if (!Number.isInteger(port) || port < 0 || port > 65535) {
       console.error(`${c.red}--port には 0〜65535 の数を指定してください。${c.reset}`)
       process.exit(1)
     }
-    serve(args[0] ?? ".specview", port)
+    serve(args[0] ?? ".devview", port)
     break
   }
   case "publish": {

@@ -1,4 +1,4 @@
-import type { CodeRef, Spec } from "@specview/schema"
+import type { CodeRef, Spec } from "@shinaps/devview-schema"
 import { ArrowDownToLine, ArrowLeft, ArrowLeftRight, ArrowRight, ArrowUpFromLine, Check, ChevronDown, ChevronRight, SquareArrowOutUpRight, CircleHelp, Lightbulb, MousePointerClick, X, Zap } from "lucide-react"
 import { useEffect, useEffectEvent, useRef, useState, type CSSProperties, type ReactNode } from "react"
 import { Button } from "@/components/ui/button"

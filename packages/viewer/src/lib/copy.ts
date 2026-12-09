@@ -1,4 +1,4 @@
-import { endpointLinks, type CodeRef, type Impact } from "@specview/schema"
+import { endpointLinks, type CodeRef, type Impact } from "@shinaps/devview-schema"
 import { CHANGE_LABEL, CODE_PREFIX, codeText, impactFacts, KIND, REVIEW_LABEL, type Model } from "./model"
 
 /*

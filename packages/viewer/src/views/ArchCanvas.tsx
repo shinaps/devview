@@ -1,4 +1,4 @@
-import { endpointLinks, type ChangeKind, type ComponentKind, type ReviewStatusKind, type Spec } from "@specview/schema"
+import { endpointLinks, type ChangeKind, type ComponentKind, type ReviewStatusKind, type Spec } from "@shinaps/devview-schema"
 import { Background, BaseEdge, EdgeLabelRenderer, Handle, MarkerType, MiniMap, Position, ReactFlow, ReactFlowProvider, useReactFlow, type Edge, type EdgeProps, type Node, type NodeProps } from "@xyflow/react"
 import "@xyflow/react/dist/style.css"
 import ELK, { type ElkExtendedEdge, type ElkNode } from "elkjs/lib/elk.bundled.js"

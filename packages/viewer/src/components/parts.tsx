@@ -1,4 +1,4 @@
-import { ReviewStatus, type ChangeKind, type CodeRef, type ComponentKind, type Impact, type ReviewStatusKind } from "@specview/schema"
+import { ReviewStatus, type ChangeKind, type CodeRef, type ComponentKind, type Impact, type ReviewStatusKind } from "@shinaps/devview-schema"
 import { cva, type VariantProps } from "class-variance-authority"
 import {
   AppWindow,

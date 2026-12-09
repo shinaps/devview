@@ -6,7 +6,7 @@
 function pick(): Pick<Storage, "getItem" | "setItem" | "removeItem"> {
   try {
     const s = window.localStorage
-    s.getItem("specview:probe")
+    s.getItem("devview:probe")
     return s
   } catch {
     const m = new Map<string, string>()

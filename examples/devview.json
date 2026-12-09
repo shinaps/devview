@@ -1,10 +1,10 @@
 {
   "feature": {
-    "id": "design-spec-viewer",
+    "id": "devview-viewer",
     "title": "設計スペックビューア 第一版",
     "summary": "Claude Codeが設計を1つのJSONに書き出し、ビューアがそこから図と表を描く。",
     "updated": "2026-12-08",
-    "source": ".specview/SPEC-1.json"
+    "source": ".devview/SPEC-1.json"
   },
   "zones": [
     {
@@ -39,7 +39,7 @@
     },
     {
       "id": "skill",
-      "name": "design-spec",
+      "name": "devview",
       "kind": "file",
       "tech": ".claude/skills",
       "zone": "repo",
@@ -53,13 +53,13 @@
       "tech": "プロジェクト指示",
       "zone": "repo",
       "change": "modified",
-      "desc": "設計を始めるときは design-spec スキルを使う、という一文を足す。"
+      "desc": "設計を始めるときは devview スキルを使う、という一文を足す。"
     },
     {
       "id": "spec",
       "name": "設計スペック",
       "kind": "file",
-      "tech": ".specview/*.json",
+      "tech": ".devview/*.json",
       "zone": "repo",
       "change": "new",
       "desc": "依頼ごとに1つ作るJSON。レビューが済んだら捨てる。gitには入れない。"
@@ -151,7 +151,7 @@
       "want": "Claude Codeに機能の設計をスペックとして書き出させたい",
       "why": "どの機能でも同じ形で設計を確認できる",
       "acceptance": [
-        "/design-spec で .specview/<id>.json が作られる",
+        "/devview-design で .devview/<id>.json が作られる",
         "スキーマ違反と参照切れは check で検出され、Claude Codeが自分で直せる",
         "決めていないことは questions、推測は assumptions に入る"
       ],
@@ -536,7 +536,7 @@
       {
         "store": "spec",
         "name": "設計スペック",
-        "file": ".specview/<id>.json",
+        "file": ".devview/<id>.json",
         "change": "new",
         "accessedBy": [
           "cc",
@@ -861,7 +861,7 @@
   "assumptions": [
     "実装言語はTypeScript、配布はnpm(npx)",
     "当面のレビュアーは本人1人。認証はなく localhost のみで動かす",
-    "スペックは .specview/ に置き、gitignore する"
+    "スペックは .devview/ に置き、gitignore する"
   ],
   "review": {
     "updated": "2026-12-08",
@@ -928,7 +928,7 @@
         "id": "R-4",
         "title": "ビルドし忘れを publish と serve で注意する",
         "aspect": "reliability",
-        "why": "CLI は specview のリポジトリへのリンクで使うので、ビューアを直して build しないと古い見た目で公開してしまう。ソースの更新時刻を毎回たどって比べる。",
+        "why": "CLI は devview のリポジトリへのリンクで使うので、ビューアを直して build しないと古い見た目で公開してしまう。ソースの更新時刻を毎回たどって比べる。",
         "targets": [
           "check",
           "serve",
@@ -968,7 +968,7 @@
         "status": "ok",
         "code": [
           {
-            "path": ".claude/skills/design-spec/SKILL.md"
+            "path": ".claude/skills/devview-design/SKILL.md"
           }
         ]
       },
@@ -1008,7 +1008,7 @@
         "status": "ok",
         "code": [
           {
-            "path": ".claude/skills/design-spec/SKILL.md"
+            "path": ".claude/skills/devview-design/SKILL.md"
           }
         ]
       },

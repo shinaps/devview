@@ -1,4 +1,4 @@
-import type { Flow, Step } from "@specview/schema"
+import type { Flow, Step } from "@shinaps/devview-schema"
 import { MessageSquareText } from "lucide-react"
 import { type CSSProperties, useId, useLayoutEffect, useRef, useState } from "react"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"

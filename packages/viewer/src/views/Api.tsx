@@ -1,4 +1,4 @@
-import type { Field } from "@specview/schema"
+import type { Field } from "@shinaps/devview-schema"
 import { ArrowDownToLine, ArrowUpFromLine, Network, OctagonAlert, Timer } from "lucide-react"
 import { useCallback, useMemo, type CSSProperties, type ReactNode } from "react"
 import {

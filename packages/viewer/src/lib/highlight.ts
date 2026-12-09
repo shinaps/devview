@@ -22,7 +22,7 @@ export function registerGrammars(paths: Record<string, string> | undefined, gram
 
 /** 色は既存のトークンに割り当てる(テーマを持ち込まない。ライトとダークはトークン側で切り替わる) */
 const THEME = createCssVariablesTheme({
-  name: "specview",
+  name: "devview",
   variableDefaults: {
     foreground: "var(--color-ink)",
     background: "transparent",
@@ -66,7 +66,7 @@ export function highlightLines(text: string, path: string): Token[][] {
   if (hit) return hit
   let lines: Token[][]
   try {
-    lines = lang ? highlighter().codeToTokensBase(text, { lang, theme: "specview" }) : plain(text)
+    lines = lang ? highlighter().codeToTokensBase(text, { lang, theme: "devview" }) : plain(text)
   } catch {
     // 文法が読めない書き方でも、コードは色なしで出す
     lines = plain(text)

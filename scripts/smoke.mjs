@@ -1,6 +1,6 @@
 // 書き出した HTML を実際のブラウザで開き、すべてのスペック・ビュー・要素・コードの場所を触って、描画の失敗がないかを確かめる。
 // アーティファクトのような埋め込みの枠(同一オリジンあり/なし)でも同じことをする。
-// pnpm smoke で動く。Chrome は SPECVIEW_CHROME、なければインストール済みの Chrome、Playwright のキャッシュの順に探す。
+// pnpm smoke で動く。Chrome は DEVVIEW_CHROME、なければインストール済みの Chrome、Playwright のキャッシュの順に探す。
 import { execFileSync } from "node:child_process"
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { createServer } from "node:http"
@@ -12,7 +12,7 @@ import { Kind } from "../packages/schema/src/index.ts"
 import { VIEWS } from "../packages/viewer/src/lib/model.ts"
 
 const root = resolve(fileURLToPath(import.meta.url), "../..")
-const dir = mkdtempSync(join(tmpdir(), "specview-smoke-"))
+const dir = mkdtempSync(join(tmpdir(), "devview-smoke-"))
 const html = join(dir, "smoke.html")
 // examples に加えて、構成図の崩れやすい形(横に長い・線が密)のスペックも通す
 const jsons = (d) => readdirSync(join(root, d)).filter((f) => f.endsWith(".json")).map((f) => join(root, d, f))
@@ -30,12 +30,12 @@ const failures = []
 // スキル: 早見表がスキーマから作ったものと同じか、ひな形が check を通るか(どちらも手で合わせるとずれる)
 execFileSync("pnpm", ["skill", "--check"], { cwd: root, stdio: ["ignore", "ignore", "inherit"] })
 {
-  const skill = readFileSync(join(root, ".claude/skills/design-spec/SKILL.md"), "utf8")
+  const skill = readFileSync(join(root, ".claude/skills/devview-design/devview.md"), "utf8")
   const tpl = [...skill.matchAll(/```json\n([\s\S]*?)```/g)].map((m) => m[1]).find((b) => b.includes('"components"'))
   writeFileSync(join(dir, "template.json"), tpl)
-  execFileSync("node", [join(root, "packages/cli/bin/specview.js"), "check", join(dir, "template.json")], { stdio: ["ignore", "ignore", "inherit"] })
+  execFileSync("node", [join(root, "packages/cli/bin/devview.js"), "check", join(dir, "template.json")], { stdio: ["ignore", "ignore", "inherit"] })
 }
-execFileSync("node", [join(root, "packages/cli/bin/specview.js"), "publish", ...examples, "-o", html], { stdio: "inherit" })
+execFileSync("node", [join(root, "packages/cli/bin/devview.js"), "publish", ...examples, "-o", html], { stdio: "inherit" })
 
 // 書き出しの中身: 本物の .env(リンク経由も)は入れず、見本は入れる。参照するファイルの言語の文法だけが入る。
 // .env は利用者のグローバルの git ignore で無視されがちなので、リポジトリに置かずここで作る
@@ -49,7 +49,7 @@ execFileSync("node", [join(root, "packages/cli/bin/specview.js"), "publish", ...
   spec.review.items[0].code = [...Object.keys(files), "config.txt"].map((path) => ({ path, diff: "@@ -1 +1 @@\n+TOKEN=xxx\n" }))
   writeFileSync(join(repo, "spec.json"), JSON.stringify(spec))
   const out = join(dir, "envcase.html")
-  execFileSync("node", [join(root, "packages/cli/bin/specview.js"), "publish", join(repo, "spec.json"), "-o", out], { stdio: "ignore" })
+  execFileSync("node", [join(root, "packages/cli/bin/devview.js"), "publish", join(repo, "spec.json"), "-o", out], { stdio: "ignore" })
   const text = readFileSync(out, "utf8")
   const data = JSON.parse(text.match(/<script type="application\/json" id="spec">([\s\S]*?)<\/script>/)[1])
   const names = data.grammars.map((g) => g.name)
@@ -68,9 +68,9 @@ const frames = {
 for (const [name, sandbox] of Object.entries(frames))
   if (sandbox) writeFileSync(join(dir, `${name}.html`), `<!doctype html><body style="margin:0"><iframe src="smoke.html" sandbox="${sandbox}" style="border:0;width:100vw;height:100vh"></iframe>`)
 
-/** 使う Chrome の候補を、SPECVIEW_CHROME・インストール済みの Chrome・Playwright のキャッシュ(どの OS でも)の順に */
+/** 使う Chrome の候補を、DEVVIEW_CHROME・インストール済みの Chrome・Playwright のキャッシュ(どの OS でも)の順に */
 function chromes() {
-  if (process.env.SPECVIEW_CHROME) return [{ executablePath: process.env.SPECVIEW_CHROME }]
+  if (process.env.DEVVIEW_CHROME) return [{ executablePath: process.env.DEVVIEW_CHROME }]
   const caches = [process.env.PLAYWRIGHT_BROWSERS_PATH, join(homedir(), "Library/Caches/ms-playwright"), join(homedir(), ".cache/ms-playwright"), join(homedir(), "AppData/Local/ms-playwright")].filter(Boolean)
   const bins = ["Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing", "Chromium.app/Contents/MacOS/Chromium", "chrome", "chrome.exe"]
   const dirs = (d, prefix) => (existsSync(d) ? readdirSync(d, { withFileTypes: true }).filter((e) => e.isDirectory() && e.name.startsWith(prefix)).map((e) => join(d, e.name)) : [])
@@ -86,7 +86,7 @@ async function launch() {
     const b = await chromium.launch(opts).catch((e) => void (cause = e))
     if (b) return b
   }
-  throw new Error("Chrome を起動できません。SPECVIEW_CHROME に実行ファイルのパスを入れてください", { cause })
+  throw new Error("Chrome を起動できません。DEVVIEW_CHROME に実行ファイルのパスを入れてください", { cause })
 }
 
 // file:// ではサンドボックスの枠でハッシュの書き換えまで止められるので、アーティファクトと同じく http で配る
@@ -232,7 +232,7 @@ for (const [name, sandbox] of Object.entries(frames)) {
   put("b.json", { ...src, feature: { ...src.feature, id: "other", title: "別のスペック" } })
   const port = 47000 + Math.floor(Math.random() * 1000)
   const { spawn } = await import("node:child_process")
-  const proc = spawn("node", [join(root, "packages/cli/bin/specview.js"), "serve", live, "--port", String(port)], { stdio: "ignore" })
+  const proc = spawn("node", [join(root, "packages/cli/bin/devview.js"), "serve", live, "--port", String(port)], { stdio: "ignore" })
   // 立ち上がるまで待つ(固定の時間で待つと、遅い機械では早すぎ、速い機械では無駄になる)
   let up = false
   for (let i = 0; i < 100 && !up; i++) {

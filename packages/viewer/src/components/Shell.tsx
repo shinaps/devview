@@ -38,7 +38,7 @@ export function Sidebar({ onSearch }: { onSearch: () => void }) {
             <path d="M7 5h2.5a1.5 1.5 0 0 1 1.5 1.5V9" />
           </svg>
         </span>
-        <span className="max-md:hidden">Spec Viewer</span>
+        <span className="max-md:hidden">devview</span>
       </div>
       <Button
         variant="outline"
@@ -125,7 +125,7 @@ function useTheme() {
     const next = theme === "dark" ? "light" : "dark"
     document.documentElement.dataset.theme = next
     try {
-      storage.setItem("specview:theme", next)
+      storage.setItem("devview:theme", next)
     } catch {
       /* 保存できなくても表示は続ける */
     }

@@ -19,7 +19,7 @@ export const EDITORS = [
 
 export type EditorId = (typeof EDITORS)[number]["id"]
 
-const KEY = "specview:editor"
+const KEY = "devview:editor"
 const listeners = new Set<() => void>()
 const read = (): EditorId | null => {
   const v = storage.getItem(KEY)

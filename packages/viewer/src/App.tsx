@@ -83,7 +83,7 @@ const CODE_WIDTH = 640
  * インスペクタは閉じても外さず幅0に畳み、開閉で幅をなめらかに変える(本文を作り直さないので、スクロール位置や図の表示も保たれる)。
  */
 function Split({ main, open }: { main: ReactNode; open: boolean }) {
-  const layout = useDefaultLayout({ id: "specview:split", storage })
+  const layout = useDefaultLayout({ id: "devview:split", storage })
   const panel = usePanelRef()
   const { selected } = useUI()
   // 閉じる動きの間は、直前に出していた要素をそのまま見せる

@@ -1,68 +1,72 @@
-# specview
+# devview
 
-依頼(Linear のイシューでも、その場の依頼でもよい)を実装する前の設計を、1つの JSON(設計スペック)から図と表に描き分けるレビュー用ビューアです。
-Claude Code がスペックを書き、人間はビューアで構成・ストーリーとフロー・API・データを行き来してレビューします。
+開発の要所を、人がひと目で判断できるように描くレビュー用ビューアです。実装前の設計と、実装後の変更(コミット対象)のレビューを、1つの JSON(設計スペック)から図と表に描き分けます。
+Claude Code がスペックを書き、人間はビューアで構成・ストーリーとフロー・API・データ・実装レビューを行き来してレビューします。
 指摘はビューアには持たず、ホストのコメント機能(claude.ai のアーティファクトのコメントなど)かチャットで Claude Code に伝えます。
-スペックはレビューしたら捨てる使い捨てで、`.specview/<id>.json` に置き、git には入れません。
+スペックはレビューしたら捨てる使い捨てで、`.devview/<id>.json` に置き、git には入れません。
 
-> 開発中(v0.1)。名前は仮です。
+> 開発中(v0.1)。
 
 ## 使い方
 
 ```sh
 pnpm install
 pnpm build                       # ビューアをビルド(単一 HTML)
-pnpm check                       # .specview のスペックを検証
+pnpm check                       # .devview のスペックを検証
 pnpm serve                       # http://127.0.0.1:4173 で表示(保存すると自動更新)
 pnpm example                     # 同梱サンプル(このツール自身の設計)を表示
-node packages/cli/bin/specview.js publish .specview/<id>.json -o out.html
+node packages/cli/bin/devview.js publish .devview/<id>.json -o out.html
 ```
 
 開発時は `pnpm dev` でビューアを Vite で起動できます(同梱のサンプルスペックを表示)。
 
 ## Claude Code で使う
 
-スキル `design-spec`(`.claude/skills/design-spec/SKILL.md`)が、依頼を読んで設計スペックを書き、`check` を通し、単一 HTML に書き出して開く(claude.ai のアーティファクトを使える環境ではアーティファクトとして公開する)ところまでを行います。
+スキルは工程ごとに2つあります。どちらもスペックを書いて `check` を通し、単一 HTML に書き出して開く(claude.ai のアーティファクトを使える環境ではアーティファクトとして公開する)ところまでを行います。共通の手引き(呼び出し方・スペックの書き方)は `.claude/skills/devview-design/devview.md` の1か所にあります。
+
+- `devview-design`: 実装の前に、依頼を読んで設計を起こして見せる
+- `devview-review`: 実装の後に、変更を設計と照らし、人が判断すべき所を見せる
 
 ```text
-/design-spec SHI-123
-/design-spec 写真をアップロードして一覧で見られるようにしたい
+/devview-design SHI-123
+/devview-design 写真をアップロードして一覧で見られるようにしたい
+/devview-review
 ```
 
 このリポジトリの中ではそのまま使えます。ほかのリポジトリで使うには、下の手順で CLI とスキルをユーザー全体に入れます。
-スペックの書き方の例は `examples/cloudflare-upload.json`(小さな機能)と `examples/design-spec-viewer.json`(このツール自身)です。
+スペックの書き方の例は `examples/cloudflare-upload.json`(小さな機能)と `examples/devview.json`(このツール自身)です。
 
 ## エージェント向け: インストール手順
 
-「specview のスキルをインストールして」「specview を最新にして」と頼まれたら、この手順をそのまま実行してください。インストールと更新は同じ手順で、いつ実行しても origin main の最新版になります。
+「devview のスキルをインストールして」「devview を最新にして」と頼まれたら、この手順をそのまま実行してください。インストールと更新は同じ手順で、いつ実行しても origin main の最新版になります。
 
 1. 前提: Node.js 22 以上、pnpm(`corepack enable` で入ります)、git。リポジトリは非公開なので、そのPCで GitHub に読める状態にしておきます(`gh auth login` 済み、または SSH 鍵を登録済み)。取得が認証で失敗したら、利用者に GitHub へのログインを頼んで止まります。
 2. インストール(または更新)のスクリプトを実行します。初めてのPCでは GitHub から直接実行し、2回目以降は手元のものを実行します。
 
    ```sh
    gh api repos/shinaps/specview/contents/scripts/install.sh -H "Accept: application/vnd.github.raw" | bash
-   # 2回目以降: "${SPECVIEW_HOME:-$HOME/shinaps/specview-project/specview}/scripts/install.sh"
+   # 2回目以降: "${DEVVIEW_HOME:-$HOME/shinaps/specview-project/specview}/scripts/install.sh"
    ```
 
    スクリプトがすること:
-   - リポジトリを `SPECVIEW_HOME`(既定は `~/shinaps/specview-project/specview`)に clone する。既にあれば `git pull --ff-only` で最新にする(手元の変更は消さず、早送りできなければ止まる)。
+   - リポジトリを `DEVVIEW_HOME`(既定は `~/shinaps/specview-project/specview`)に clone する。既にあれば `git pull --ff-only` で最新にする(手元の変更は消さず、早送りできなければ止まる)。
    - `pnpm install` と `pnpm build`。
-   - CLI を `~/.local/bin/specview` に、スキルを `~/.claude/skills/design-spec` にリンクする。CLI とスキルはリポジトリへのリンクなので、リポジトリを最新にすれば両方とも最新版になる。既に別のファイルや別の場所へのリンクがあれば上書きせず、伝えて止まる。
-   - 別のディレクトリから `specview check` が通ることを確かめる。
+   - CLI を `~/.local/bin/devview` に、スキルを `~/.claude/skills/devview-design`・`devview-review` にリンクする。古い名前のリンク(`~/.local/bin/specview`、`~/.claude/skills/design-spec`)がこのリポジトリを指していれば外す。CLI とスキルはリポジトリへのリンクなので、リポジトリを最新にすれば両方とも最新版になる。既に別のファイルや別の場所へのリンクがあれば上書きせず、伝えて止まる。
+   - 別のディレクトリから `devview check` が通ることを確かめる。
 
-   置き場所を変えるときは `SPECVIEW_HOME`、リンクの置き場所を変えるときは `SPECVIEW_BIN_DIR`・`SPECVIEW_SKILLS_DIR` を指定します。既定と別の場所なら、シェルの設定にも `SPECVIEW_HOME` を入れます(スキルは CLI が PATH にないとき `SPECVIEW_HOME` を使います)。Codex など別のエージェントでは、`SKILL.md` をそのツールのスキル(またはプロンプト)の置き場所にコピーします。
+   置き場所を変えるときは `DEVVIEW_HOME`、リンクの置き場所を変えるときは `DEVVIEW_BIN_DIR`・`DEVVIEW_SKILLS_DIR` を指定します。既定と別の場所なら、シェルの設定にも `DEVVIEW_HOME` を入れます(スキルは CLI が PATH にないとき `DEVVIEW_HOME` を使います)。Codex など別のエージェントでは、`SKILL.md` をそのツールのスキル(またはプロンプト)の置き場所にコピーします。
 
-3. 確かめる。git の入った作業用リポジトリで、新しいセッションから `/design-spec ボタンを押すと挨拶を返す API を足したい` のような小さな依頼を出し、`.specview/<id>.json` と `.specview/<id>.html` ができて開かれることを見ます。
+3. 確かめる。git の入った作業用リポジトリで、新しいセッションから `/devview-design ボタンを押すと挨拶を返す API を足したい` のような小さな依頼を出し、`.devview/<id>.json` と `.devview/<id>.html` ができて開かれることを見ます。
 
-使いながらの改善: ほかのプロジェクトで specview の問題に気づいたら、`SPECVIEW_HOME` のリポジトリで直します。手順はリポジトリの `CLAUDE.md` のとおりで、`pnpm verify` を通して `origin main` に push します。CLI とスキルはこのリポジトリへのリンクなので、build すれば次の publish から反映されます。
+使いながらの改善: ほかのプロジェクトで devview の問題に気づいたら、`DEVVIEW_HOME` のリポジトリで直します。手順はリポジトリの `CLAUDE.md` のとおりで、`pnpm verify` を通して `origin main` に push します。CLI とスキルはこのリポジトリへのリンクなので、build すれば次の publish から反映されます。
 
 更新: 上の手順 2 のスクリプトをもう一度実行します。
 
 アンインストール:
 
 ```sh
-rm ~/.local/bin/specview             # リンクだけを消す(pnpm link の場合は pnpm rm --global specview)
-rm ~/.claude/skills/design-spec      # リンクだけを消す
+rm ~/.local/bin/devview             # リンクだけを消す(pnpm link の場合は pnpm rm --global devview)
+rm ~/.claude/skills/devview-design ~/.claude/skills/devview-review   # リンクだけを消す
 ```
 
 ## 構成
@@ -73,7 +77,7 @@ rm ~/.claude/skills/design-spec      # リンクだけを消す
 | `packages/cli` | `check` / `serve` / `publish` |
 | `packages/viewer` | React + shadcn/ui(Base UI)+ Tailwind CSS v4 + React Flow(ELK で自動配置)+ lucide-react のビューア |
 | `examples` | このツール自身の設計スペック(サンプル) |
-| `.claude/skills/design-spec` | Claude Code にスペックを書かせるスキル |
+| `.claude/skills/devview-design`・`devview-review` | Claude Code にスペックを書かせるスキル(設計・実装レビュー) |
 
 ## ビュー
 

@@ -1,17 +1,17 @@
 {
-  "name": "specview",
+  "name": "@shinaps/devview",
   "version": "0.1.0",
   "private": true,
   "type": "module",
   "description": "設計スペックを検証し、ビューアで表示する CLI",
   "bin": {
-    "specview": "./bin/specview.js"
+    "devview": "./bin/devview.js"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p ."
   },
   "dependencies": {
-    "@specview/schema": "workspace:*",
+    "@shinaps/devview-schema": "workspace:*",
     "shiki": "4.6.1",
     "tsx": "^4.23.15"
   },

@@ -1,4 +1,4 @@
-import { ASPECT_LABEL, type FocusAspectKind, type ReviewStatusKind } from "@specview/schema"
+import { ASPECT_LABEL, type FocusAspectKind, type ReviewStatusKind } from "@shinaps/devview-schema"
 import { CircleHelp, Database, Eraser, Gauge, LifeBuoy, MousePointerClick, Puzzle, Shapes, ShieldCheck, Zap, type LucideIcon } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { cn } from "@/lib/utils"
