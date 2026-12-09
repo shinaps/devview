@@ -1,20 +1,45 @@
 import { BadgeAlert, Check, CircleAlert, Info, Lightbulb, TriangleAlert, type LucideIcon } from "lucide-react"
-import { Fragment, type ReactNode } from "react"
+import { Fragment, useMemo, type ReactNode } from "react"
 import { FONT, rem, textWidth } from "@/lib/measure"
 import { cn, reveal } from "@/lib/utils"
 import { Expand } from "./Expand"
 import { useSpecData } from "../lib/store"
-import { RefChip, RowId } from "./parts"
+import { inlineChipClass, RefChip } from "./parts"
 
 /**
  * 文書の地の文を描く、小さな Markdown。エージェントが書いた文をそのまま HTML にしないよう、要る書き方だけを React で組む。
  * 見出し(# 〜 ###)・段落・箇条書き(- と 1.)・チェックリスト(- [ ] / - [x])・引用(>)・囲み(> [!NOTE] など)・表(| a | b |)・区切り線(---)と、
  * 行の中の `コード`・**強調**・[文](https://… か #要素ID)・[[要素ID]](その要素へのチップ)だけを扱う。ほかはそのまま文字で出す
  */
-export function Markdown({ text, inline: only }: { text: string; inline?: boolean }) {
+export function Markdown({ text, inline: only, doc, data }: { text: string; inline?: boolean; doc?: boolean; data?: boolean }) {
   // inline: 段落にせず行の中の書き方だけを使う(時系列の出来事など、1行の文に)
-  return <>{only ? inline(text) : blocks(text.split("\n"))}</>
+  // doc: 文書そのものの地の文。見出しに目次の送り先の印(data-heading)を付けるのはこのときだけ
+  //(囲み・比較・部品の説明の中の見出しにまで付けると、目次の項目と本文の見出しの並びがずれ、目次を押すと別の見出しへ送られる)
+  // data: データの文を組み込んだ Markdown(手順の must の注意など)。[[ ]] のない ID もチップにする(Prose と同じ)
+  const ids = useBareIds()
+  const o = { doc, ids: data ? ids : undefined }
+  return <>{only ? inline(text, o) : blocks(text.split("\n"), o)}</>
 }
+
+/** 文書の中の要素の ID のうち、データの文から自動でチップにするもの(D-1・I-4 のような「英大文字-数字」の形だけ。部品の ID の api・db などは普通の語と区別できない) */
+const BARE_ID = /^[A-Z]+-\d+$/
+
+/**
+ * データ(json)に書いた文(判断の理由・案の長所と短所・説明など)。文書の地の文と同じ行の中の書き方に加え、
+ * [[ ]] で囲まずに書いた要素の ID も、その文書に実在すればチップにする(エージェントはデータの文に ID をそのまま書くことが多く、
+ * 文書の地の文の [[I-4]] だけがチップになると、同じ ID が所によって押せたり押せなかったりする)。
+ * 文書の地の文には使わない(書き手が [[ ]] で選んだ所だけをチップにする)
+ */
+export function Prose({ text }: { text: string }) {
+  return <>{inline(text, { ids: useBareIds() })}</>
+}
+
+function useBareIds() {
+  const { model } = useSpecData()
+  return useMemo(() => new Set([...model.refs.keys(), ...(model.spec.review?.focus.map((f) => f.id) ?? [])].filter((id) => BARE_ID.test(id))), [model])
+}
+
+type InlineOpts = { doc?: boolean; ids?: Set<string> }
 
 type Para = { kind: "p" | "quote"; lines: string[] } | { kind: "h"; level: number; text: string } | { kind: "ul" | "ol"; items: string[] } | { kind: "hr" } | { kind: "table"; rows: string[][] }
 
@@ -78,19 +103,35 @@ const ALERTS: Record<string, { label: string; icon: LucideIcon; className: strin
   CAUTION: { label: "危険", icon: CircleAlert, className: "border-[color-mix(in_srgb,var(--color-err)_40%,transparent)] bg-[color-mix(in_srgb,var(--color-err)_7%,transparent)] [&>svg]:text-err" },
 }
 
-const H_CLASS = ["", "mt-10 mb-3 text-lg font-semibold tracking-[-0.01em] first:mt-0", "mt-8 mb-2.5 text-base font-semibold first:mt-0", "mt-6 mb-2 text-sm font-semibold first:mt-0"]
+/**
+ * 見出しの大きさ・太さ・余白。## は本文(text-base)よりはっきり大きく(1.3倍以上)、上を広く空けて節の切れ目を見せる
+ * (本文とほぼ同じ大きさだと、長い文書で区切りが目立たず、今どの話か見失う)。### はその下の段。
+ * # は文書の題(h1)の下に置かれるので、題より大きくしない
+ */
+const H_CLASS = ["", "mt-16 mb-4 text-xl font-bold tracking-[-0.02em]", "mt-14 mb-4 text-h2 font-bold tracking-[-0.015em]", "mt-9 mb-2.5 text-lg font-semibold tracking-[-0.01em]"]
 
-function blocks(lines: string[]): ReactNode[] {
+/**
+ * 文書の見出し(# 〜 ###)。目次の項目に対応する見出しには data-heading を付ける(目次はその並びで送り先を決める)。
+ * ビューアが自動で足す節(冒頭の未決事項・終わりの前提)の見出しもこれで描き、書き手の見出しと同じ見た目にする
+ */
+export function Heading({ level, toc, children, ...rest }: { level: number; toc?: boolean; children: ReactNode; [k: `data-${string}`]: string | undefined }) {
+  const Tag = (["h2", "h3", "h4"] as const)[level - 1]
+  return (
+    <Tag data-heading={toc ? "" : undefined} data-level={level} className={cn(H_CLASS[level], "scroll-mt-6 first:mt-0")} {...rest}>
+      {children}
+    </Tag>
+  )
+}
+
+function blocks(lines: string[], o: InlineOpts = {}): ReactNode[] {
   return parse(lines).map((p, i) => {
     switch (p.kind) {
-      case "h": {
-        const Tag = (["h2", "h3", "h4"] as const)[p.level - 1]
+      case "h":
         return (
-          <Tag key={i} data-heading className={cn(H_CLASS[p.level], "scroll-mt-6")}>
-            {inline(p.text)}
-          </Tag>
+          <Heading key={i} level={p.level} toc={o.doc}>
+            {inline(p.text, o)}
+          </Heading>
         )
-      }
       case "hr":
         return <hr key={i} className="my-8 border-line" />
       case "table": {
@@ -102,7 +143,7 @@ function blocks(lines: string[]): ReactNode[] {
                 <tr>
                   {head.map((c, j) => (
                     <th key={j} className={cn("border-b border-line px-3 py-2 font-medium", cols[j].num && "text-right")} style={{ minWidth: cols[j].min }}>
-                      {inline(c)}
+                      {inline(c, o)}
                     </th>
                   ))}
                 </tr>
@@ -112,7 +153,7 @@ function blocks(lines: string[]): ReactNode[] {
                   <tr key={j} className="border-b border-line last:border-0">
                     {head.map((_, k) => (
                       <td key={k} className={cn("px-3 py-2 align-top", cols[k].num && "text-right tabular-nums")}>
-                        <Cell text={r[k] ?? ""} />
+                        <Cell text={r[k] ?? ""} o={o} />
                       </td>
                     ))}
                   </tr>
@@ -140,7 +181,7 @@ function blocks(lines: string[]): ReactNode[] {
               const task = /^\[([ xX])\]\s+(.*)$/.exec(x)
               if (!task) return (
                 <li key={j} className="pl-1">
-                  {inline(x)}
+                  {inline(x, o)}
                 </li>
               )
               const done = task[1] !== " "
@@ -149,7 +190,7 @@ function blocks(lines: string[]): ReactNode[] {
                   <span className={cn("mt-1 grid size-4 flex-none place-items-center rounded border", done ? "border-primary bg-primary text-white" : "border-line-2 bg-panel")} aria-label={done ? "済み" : "未"}>
                     {done && <Check strokeWidth={3} aria-hidden="true" />}
                   </span>
-                  <span className={cn(done && "text-muted-foreground")}>{inline(task[2])}</span>
+                  <span className={cn(done && "text-muted-foreground")}>{inline(task[2], o)}</span>
                 </li>
               )
             })}
@@ -173,23 +214,23 @@ function blocks(lines: string[]): ReactNode[] {
             <div key={i} data-alert className={cn("my-4 grid grid-cols-[auto_minmax(0,1fr)] gap-x-2.5 rounded-lg border px-3.5 py-2.5", A.className)}>
               <A.icon aria-hidden="true" className="mt-1" />
               <div>
-                <span className="block text-xs font-semibold">{inline(label)}</span>
+                <span className="block text-xs font-semibold">{inline(label, o)}</span>
                 {/* 囲みの中も箇条書き・段落を描く(1段落に詰めると、決めてほしい項目が読み分けられない) */}
-                <div className="[&>:first-child]:mt-1 [&>:last-child]:mb-0">{blocks(body)}</div>
+                <div className="[&>:first-child]:mt-1 [&>:last-child]:mb-0">{blocks(body, { ids: o.ids })}</div>
               </div>
             </div>
           )
         }
         return (
           <blockquote key={i} className="my-4 border-l-2 border-primary/50 bg-primary-soft/50 py-1.5 pr-3 pl-3.5">
-            {inline(joinLines(p.lines))}
+            {inline(joinLines(p.lines), o)}
           </blockquote>
         )
       }
       default:
         return (
           <p key={i} className="my-3">
-            {inline(joinLines(p.lines))}
+            {inline(joinLines(p.lines), o)}
           </p>
         )
     }
@@ -198,25 +239,34 @@ function blocks(lines: string[]): ReactNode[] {
 
 /** 行の中の書き方。長い一致から順に試し、合わないところは文字のまま出す */
 // コードは CommonMark と同じく、同じ数のバッククォートで囲む(`` ```diff `` のように、中にバッククォートを含められる)
-const INLINE = /(`+)(.+?)(?<!`)\1(?!`)|\*\*([^*]+)\*\*|\[\[([^\]]+)\]\]|\[([^\]]+)\]\(([^)\s]+)\)/g
+// 最後の選択肢は [[ ]] で囲まない要素の ID(データの文だけでチップにする)。前後が英数字・-・_ なら語の一部(「COVID-19」など)なので取らない
+const INLINE = /(`+)(.+?)(?<!`)\1(?!`)|\*\*([^*]+)\*\*|\[\[([^\]]+)\]\]|\[([^\]]+)\]\(([^)\s]+)\)|(?<![\w-])([A-Z]+-\d+)(?![\w-])/g
+const OPEN = /[(（[［「『【〔〈《]+$/
+const CLOSE = /^[)）\]］」』】〕〉》、。，．,.!！?？:：;；]+/
+// チップの前の1文字。閉じ括弧・句読点・空白の後ろはもともと改行してよい所なので取らない
+const LEAD = /[^\s)）\]］」』】〕〉》、。，．,.!！?？:：;；]$/
 
-function inline(text: string): ReactNode {
+function inline(text: string, opts: InlineOpts = {}): ReactNode {
   const out: ReactNode[] = []
   let at = 0
   for (const m of text.matchAll(INLINE)) {
     if (m.index > at) out.push(text.slice(at, m.index))
-    const [all, , rawCode, strong, ref, label, href] = m
+    const [all, , rawCode, strong, bracketed, label, href, bare] = m
+    const ref = bracketed ?? (bare && opts.ids?.has(bare) ? bare : undefined)
     // 囲みの内側の空白1つずつは、バッククォートと中身を離すためのものなので外す
     const code = rawCode && /^ .* $/.test(rawCode) && rawCode.trim() ? rawCode.slice(1, -1) : rawCode
     const k = m.index
     if (code) out.push(<code key={k} className="rounded bg-soft px-1 py-0.5 font-mono wrap-anywhere">{code}</code>)
-    else if (strong) out.push(<strong key={k} className="font-semibold">{inline(strong)}</strong>)
+    else if (strong) out.push(<strong key={k} className="font-semibold">{inline(strong, opts)}</strong>)
     else if (ref) {
-      // チップの直後の閉じ括弧・句読点と直前の開き括弧は、チップと一緒に改行する
-      //(チップは1つの箱なので前後で行が切れ、「)」や「、」が次の行の頭に、「(」が前の行の終わりに残る)
-      const tail = /^[)）\]］」』】〕〉》、。，．,.!！?？:：;；]+/.exec(text.slice(m.index + all.length))?.[0] ?? ""
+      // チップの直後の閉じ括弧・句読点と、直前の開き括弧とその前の1文字は、チップと一緒に改行する
+      //(チップは1つの箱なので前後で行が切れ、「)」や「、」が次の行の頭に、「(」が前の行の終わりに残る。
+      // 開き括弧の前でも切れると、表の狭いセルで「(Q-3)」だけが前の語から離れて次の行に落ちる)
+      const tail = CLOSE.exec(text.slice(m.index + all.length))?.[0] ?? ""
       const before = out.at(-1)
-      const head = (typeof before === "string" && /[(（[［「『【〔〈《]+$/.exec(before)?.[0]) || ""
+      const open = (typeof before === "string" && OPEN.exec(before)?.[0]) || ""
+      const lead = typeof before === "string" ? (LEAD.exec(before.slice(0, before.length - open.length))?.[0] ?? "") : ""
+      const head = lead + open
       if (head) out[out.length - 1] = (before as string).slice(0, -head.length)
       out.push(
         tail || head ? (
@@ -247,29 +297,21 @@ function inline(text: string): ReactNode {
 }
 
 /**
- * [[ID]] のチップ。要素なら、部品と同じチップ(ホバーで概要、押すと文書の中のその要素へ移る)。
+ * 文の中のチップ。要素なら、部品と同じ行き先のチップ(ホバーで概要、押すと文書の中のその要素へ移る)を、行の高さに収まる細い札で出す。
  * 見るべき所(R-n)は要素ではなく文書の中のカードなので、押すとそのカードまで送る
  */
 function InlineRef({ id }: { id: string }) {
   const { model } = useSpecData()
   const focus = model.spec.review?.focus.find((f) => f.id === id)
-  // 文の中では、題が長い要素(問い・影響など)は ID だけにする(題を全部出すと、文の途中に大きな箱が挟まり文が読めない。題はホバーで出る)
-  const long = (model.refs.get(id)?.title?.length ?? 0) > 16
   if (!focus)
     return (
-      <span data-inline-ref className="inline-flex align-middle">
-        <RefChip id={id} idOnly={long} />
+      <span data-inline-ref className="inline">
+        <RefChip id={id} inline />
       </span>
     )
   return (
-    <button
-      type="button"
-      data-inline-ref
-      title={focus.title}
-      className="inline-flex h-6 cursor-pointer items-center rounded-md border border-line bg-panel px-1.5 align-middle hover:bg-hover"
-      onClick={() => reveal(document.querySelector(`[data-ref="${CSS.escape(id)}"]`), "center")}
-    >
-      <RowId>{id}</RowId>
+    <button type="button" data-inline-ref title={focus.title} className={inlineChipClass} onClick={() => reveal(document.querySelector(`[data-ref="${CSS.escape(id)}"]`), "center")}>
+      {id}
     </button>
   )
 }
@@ -317,9 +359,9 @@ const MARKS: Record<string, [string, string]> = {
   "△": ["text-mod", "一部"],
 }
 
-function Cell({ text }: { text: string }) {
+function Cell({ text, o }: { text: string; o: InlineOpts }) {
   const m = MARKS[text.trim()]
-  if (!m) return <>{inline(text)}</>
+  if (!m) return <>{inline(text, o)}</>
   return (
     <span aria-label={m[1]} className={`text-base leading-none font-semibold ${m[0]}`}>
       {text.trim()}

@@ -355,6 +355,13 @@ const checkFrame = async (name, sandbox, scheme) => {
         const k = await links.count()
         // 見出しが1つ以下の文書には目次を出さない
         if (!k) return
+        // 目次の項目と本文の見出しは、同じ数・同じ並び・同じ文字で1つずつ対応する(ビューアが自動で足す節の見出しも本文に出る)。
+        // 送り先の印(data-heading)は、目に見える見出しの要素に付いている
+        const pair = await app.locator("main").evaluate((m) => ({
+          toc: [...document.querySelectorAll('nav[aria-label="目次"] a')].map((a) => a.textContent.trim()),
+          body: [...m.querySelectorAll("article [data-heading]")].map((h) => (/^H[1-6]$/.test(h.tagName) && h.getClientRects().length ? h.textContent.trim() : `(見出しでない ${h.tagName})`)),
+        }))
+        if (pair.toc.join("\n") !== pair.body.join("\n")) throw new Error(`目次と本文の見出しが対応しない(目次: ${pair.toc.join(" / ")} | 本文: ${pair.body.join(" / ")})`)
         // 図の配置(高さが決まる)が終わってから押す。終わる前に送ると、上の図の枠が伸びて見出しが画面の外へずれる
         await until(() => app.locator("main").evaluate((m) => !m.querySelector(".react-flow.invisible")), 5000)
         await links.nth(k - 1).click()
@@ -1372,7 +1379,7 @@ const checkText = async (file, [width, zoom]) => {
     const bad = []
     const box = (e) => e.getBoundingClientRect()
     const hit = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5
-    const counts = { chart: 0, trace: 0, table: 0, stat: 0, chip: 0 }
+    const counts = { chart: 0, trace: 0, table: 0, stat: 0, chip: 0, h2: 0, inlineChip: 0, statRow: 0, toc: 0 }
     // 文字ごとの行に分ける(行の高さの半分より縦に離れていれば別の行)
     const lines = (root) => {
       const out = []
@@ -1447,6 +1454,53 @@ const checkText = async (file, [width, zoom]) => {
     statsOk(true)
     for (const g of grids) g.style.width = ""
     await frame()
+    // ## の見出しは本文の1.3倍以上の大きさ(本文とほぼ同じ大きさだと、長い文書で節の区切りが目立たない)
+    const bodySize = parseFloat(getComputedStyle(document.querySelector("main article")).fontSize)
+    for (const h of document.querySelectorAll('main article [data-level="2"]')) {
+      counts.h2++
+      const size = parseFloat(getComputedStyle(h).fontSize)
+      if (size < bodySize * 1.3) bad.push(`## の見出し「${h.textContent.slice(0, 12)}」が本文の1.3倍より小さい(${size}px・本文 ${bodySize}px)`)
+    }
+    // 文や表の中のチップは、置かれた行の高さの中に収まる(はみ出すと、チップのある行だけ行間が広がる)。
+    // 行の位置は、同じ行の隣の文字の中心から行の高さの半分ずつで測る
+    for (const c of document.querySelectorAll("main article [data-inline-ref]")) {
+      const chip = c.matches("button") ? c : c.querySelector("button, span")
+      const block = c.closest("p, li, td, th, h2, h3, h4")
+      if (!chip || !block || !chip.getClientRects().length) continue
+      const cr = box(chip)
+      const walk = document.createTreeWalker(block, NodeFilter.SHOW_TEXT)
+      let near = null
+      for (let t; (t = walk.nextNode()); ) {
+        if (c.contains(t) || !t.data.trim()) continue
+        const range = document.createRange()
+        const i = t.data.search(/\S/)
+        range.setStart(t, i)
+        range.setEnd(t, i + 1)
+        const r = range.getBoundingClientRect()
+        if (r.height && r.bottom > cr.top && r.top < cr.bottom) near = r
+      }
+      if (!near) continue
+      counts.inlineChip++
+      const lh = parseFloat(getComputedStyle(block).lineHeight)
+      const cy = (near.top + near.bottom) / 2
+      if (cr.height >= lh || cr.top < cy - lh / 2 - 0.5 || cr.bottom > cy + lh / 2 + 0.5) bad.push(`文の中のチップ「${c.textContent}」(高さ ${Math.round(cr.height)}px)が行の高さ(${lh}px)からはみ出す`)
+    }
+    // 数値のカードは行に均等に割り、1枚だけの行と2枚以上の行を混ぜない。大きく見るボタンは付けない(開いても同じカードが並ぶだけ)
+    for (const g of document.querySelectorAll('main article [data-block="stats"]')) {
+      const sizes = [...g.querySelectorAll("[data-stat-row]")].map((r) => r.children.length)
+      counts.statRow += sizes.length
+      if (sizes.includes(1) && sizes.some((n) => n > 1)) bad.push(`数値のカードの行に1枚だけの行がある(${sizes.join("+")})`)
+      if (g.querySelector("[data-expand]")) bad.push("数値のカードに大きく見るボタンがある")
+    }
+    // 目次の項目は、折り返しても1文字だけの行を作らない
+    const toc = document.querySelector('nav[aria-label="目次"]')
+    const tocShown = !!toc?.offsetParent
+    if (tocShown)
+      for (const a of toc.querySelectorAll("a")) {
+        counts.toc++
+        const ls = lines(a)
+        if (ls.length > 1 && ls.some((l) => l.n === 1)) bad.push(`目次の項目「${a.textContent}」に1文字だけの行がある`)
+      }
     // チップの直後の閉じ括弧・句読点は、チップと同じ行にある。段落の幅を少しずつ変えて、行の終わりにチップが来る所を作って確かめる
     const CLOSE = /^[)）\]］」』】〕〉》、。，．,.!！?？:：;；]/
     const after = (chip) => {
@@ -1478,10 +1532,25 @@ const checkText = async (file, [width, zoom]) => {
       }
       p.style.maxWidth = ""
     }
-    return { bad, counts }
+    // データの文(判断の理由など)の中の、[[ ]] で囲まない ID: 文書にある要素ならチップに、ない ID や語の一部(COVID-19)は文字のまま
+    const d2 = document.querySelector('main article [data-ref="D-2"]')
+    const data = d2 && {
+      chips: [...d2.querySelectorAll("p [data-inline-ref]")].map((c) => c.textContent),
+      text: d2.querySelector("p")?.textContent ?? "",
+    }
+    return { bad, counts, tocShown, data }
   })
   for (const b of bad.bad) failures.push(`${tag} ${b}`)
-  if (file === "text.html") for (const [k, n] of Object.entries(bad.counts)) if (!n) failures.push(`${tag} 確かめる ${k} が見つからない`)
+  if (file === "text.html") {
+    for (const [k, n] of Object.entries(bad.counts)) if (!n && !(k === "toc" && !bad.tocShown)) failures.push(`${tag} 確かめる ${k} が見つからない`)
+    const d = bad.data
+    if (!d) failures.push(`${tag} 判断 D-2 のカードが見つからない`)
+    else {
+      if (!d.chips.includes("D-1")) failures.push(`${tag} データの文の中の D-1 がチップにならない(${d.text})`)
+      if (d.chips.some((c) => c !== "D-1")) failures.push(`${tag} 文書にない ID か語の一部がチップになる(${d.chips.join(", ")})`)
+      if (!d.text.includes("D-9") || !d.text.includes("COVID-19")) failures.push(`${tag} 文書にない ID か語の一部が文から消える(${d.text})`)
+    }
+  }
   await ctx.close()
 }
 

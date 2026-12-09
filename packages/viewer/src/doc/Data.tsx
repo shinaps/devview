@@ -7,6 +7,7 @@ import { Card, CardFoot, CardHead, CardTitle, Change, Checks, chipsClass, FieldT
 import { FONT, rem, textWidth, useFontsVersion } from "../lib/measure"
 import { CHANGE_LABEL } from "../lib/model"
 import { useSpecData, useUI } from "../lib/store"
+import { Prose } from "../components/Markdown"
 
 const top = (cols: { name: string }[]) => new Set(cols.map((c) => c.name))
 
@@ -148,7 +149,11 @@ export function TableCard({ t }: { t: Table }) {
       </CardHead>
       {(t.desc || t.retention) && (
         <div className="grid gap-1 border-b border-line px-4.5 py-3 text-sm text-muted-foreground">
-          {t.desc && <p data-table-desc>{t.desc}</p>}
+          {t.desc && (
+            <p data-table-desc>
+              <Prose text={t.desc} />
+            </p>
+          )}
           {t.retention && (
             <p data-retention className="flex items-center gap-1.5">
               <Clock aria-hidden="true" className="flex-none text-faint" />
@@ -186,7 +191,7 @@ export function TableCard({ t }: { t: Table }) {
                   ))}
                 </span>
               </TableCell>
-              <TableCell className="text-muted-foreground">{c.desc}</TableCell>
+              <TableCell className="text-muted-foreground">{c.desc && <Prose text={c.desc} />}</TableCell>
             </TableRow>
           )}
         />

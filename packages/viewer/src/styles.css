@@ -70,6 +70,9 @@
   --text-base--line-height: 1.75rem;
   --text-lg: 1.25rem;
   --text-lg--line-height: 1.75rem;
+  /* 文書の ## の見出し。本文(text-base)の1.3倍以上にして節の切れ目を見せ、題(text-xl)よりは小さくする */
+  --text-h2: 1.4375rem;
+  --text-h2--line-height: 2rem;
   --text-xl: 1.625rem;
   --text-xl--line-height: 2.125rem;
   --text-stat: 2rem;

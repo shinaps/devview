@@ -1,6 +1,6 @@
 import type { StatItem, TreeItem } from "@shinaps/devview-schema"
 import { File, Folder } from "lucide-react"
-import { useLayoutEffect, useRef } from "react"
+import { useLayoutEffect, useRef, useState } from "react"
 import { cn } from "@/lib/utils"
 import { Markdown } from "../components/Markdown"
 import { Pill } from "../components/parts"
@@ -39,26 +39,64 @@ const TONE = {
   warn: "text-mod",
 } as const
 
+/** 数値のカードの最小の幅(rem)と、カードの間(gap-3) */
+const STAT_MIN = 12
+const STAT_GAP = 0.75
+
+/**
+ * 数値のカードを行に分けたときの、各行の枚数。幅に入る枚数(fit)で行の数を決め、カードを行に均等に割る(5枚で4枚入るなら 3+2)。
+ * 1枚だけの行と2枚以上の行が混ざる割り方はしない(1枚だけ残った行は、ほかと別の扱いの数に見える)。避けられない狭い幅では1枚ずつ縦に積む
+ */
+function statRows(n: number, fit: number): number[] {
+  const rows = Math.ceil(n / Math.max(1, Math.min(fit, n)))
+  const base = Math.floor(n / rows)
+  if (rows > 1 && base < 2) return Array.from({ length: n }, () => 1)
+  return Array.from({ length: rows }, (_, i) => base + (i < n % rows ? 1 : 0))
+}
+
 /**
  * 数値の強調(```stats)。しきい値・目標・計測の結果のように、判断の決め手になる数を大きく並べる。
- * 良い・悪い・注意は数字の色で、補足(目標やしきい値)は下に小さく
+ * 良い・悪い・注意は数字の色で、補足(目標やしきい値)は下に小さく。行ごとに、その行の枚数で幅を等分する
  */
 export function Stats({ items }: { items: StatItem[] }) {
+  const ref = useRef<HTMLDivElement>(null)
+  // 幅を測るまでは、本文の列の既定の幅(4枚入る)で割る
+  const [fit, setFit] = useState(4)
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const update = () => {
+      const rem = parseFloat(getComputedStyle(document.documentElement).fontSize)
+      setFit(Math.max(1, Math.floor((el.clientWidth + STAT_GAP * rem) / ((STAT_MIN + STAT_GAP) * rem))))
+    }
+    update()
+    const ro = new ResizeObserver(update)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+  const rows = statRows(items.length, fit)
   return (
-    <div className="grid grid-cols-[repeat(auto-fit,minmax(12rem,1fr))] gap-3">
-      {items.map((x, i) => (
-        <div key={i} className="grid content-start gap-1 rounded-xl border border-line bg-panel px-4 py-3.5">
-          <StatValue value={x.value} className={x.tone ? TONE[x.tone] : "text-ink"} />
-          <span className="text-sm font-medium">
-            <Markdown text={x.label} inline />
-          </span>
-          {x.note && (
-            <span className="text-xs text-muted-foreground">
-              <Markdown text={x.note} inline />
-            </span>
-          )}
-        </div>
-      ))}
+    <div ref={ref} className="grid gap-3">
+      {rows.map((count, r) => {
+        const from = rows.slice(0, r).reduce((a, b) => a + b, 0)
+        return (
+          <div key={r} data-stat-row className="grid gap-3" style={{ gridTemplateColumns: `repeat(${count}, minmax(0, 1fr))` }}>
+            {items.slice(from, from + count).map((x, i) => (
+              <div key={i} className="grid content-start gap-1 rounded-xl border border-line bg-panel px-4 py-3.5">
+                <StatValue value={x.value} className={x.tone ? TONE[x.tone] : "text-ink"} />
+                <span className="text-sm font-medium">
+                  <Markdown text={x.label} inline />
+                </span>
+                {x.note && (
+                  <span className="text-xs text-muted-foreground">
+                    <Markdown text={x.note} inline />
+                  </span>
+                )}
+              </div>
+            ))}
+          </div>
+        )
+      })}
     </div>
   )
 }
