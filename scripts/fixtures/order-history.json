@@ -1,0 +1,167 @@
+{
+  "feature": { "id": "order-history", "title": "注文履歴を速くする", "summary": "N+1 と索引の不足を直し、ページ分割をカーソル式にする。", "updated": "2026-12-10" },
+  "components": [
+    { "id": "web", "name": "Web", "kind": "browser" },
+    { "id": "api", "name": "API", "kind": "worker", "tech": "Rails" },
+    { "id": "db", "name": "DB", "kind": "postgres", "tech": "PostgreSQL" },
+    { "id": "redis", "name": "Redis", "kind": "cache" }
+  ],
+  "connections": [
+    { "from": "web", "to": "api", "label": "呼ぶ" },
+    { "from": "api", "to": "db", "label": "読む" },
+    { "from": "api", "to": "redis", "label": "数える", "change": "new" }
+  ],
+  "stories": [
+    {
+      "id": "US-1",
+      "who": "購入者",
+      "want": "注文履歴をすぐに見たい",
+      "why": "再注文や配送の確認のため",
+      "acceptance": ["注文が500件ある利用者でも一覧の p95 が1秒未満", "「もっと見る」で前のページと重複も抜けもなく続きが出る"],
+      "refs": ["E-1"]
+    }
+  ],
+  "endpoints": [
+    {
+      "id": "E-1",
+      "method": "GET",
+      "path": "/orders",
+      "component": "api",
+      "summary": "ログイン中の利用者の注文を新しい順に返す。",
+      "change": "modified",
+      "calls": [{ "from": "web", "to": "api", "label": "呼ぶ" }, { "to": "db", "label": "注文と明細を読む" }],
+      "request": [
+        { "name": "page", "in": "query", "type": "integer", "desc": "ページ番号。", "change": "removed" },
+        { "name": "cursor", "in": "query", "type": "string", "desc": "前の応答の next_cursor。", "change": "new" },
+        { "name": "limit", "in": "query", "type": "integer", "desc": "件数。" }
+      ],
+      "response": {
+        "status": "200",
+        "fields": [
+          { "name": "orders", "type": "Order[]", "required": true, "fields": [{ "name": "id", "type": "integer", "required": true }] },
+          { "name": "next_cursor", "type": "string", "null": true, "desc": "続きがなければ null。", "change": "new" },
+          { "name": "total_pages", "type": "integer", "desc": "COUNT(*) が重いので廃止。", "change": "removed" }
+        ]
+      },
+      "errors": [
+        { "status": "400", "code": "invalid_cursor", "desc": "cursor を読めない。", "change": "new" },
+        { "status": "400", "code": "invalid_page", "desc": "page が数でない。", "change": "removed" }
+      ]
+    },
+    {
+      "id": "E-2",
+      "method": "*",
+      "path": "/v1/*",
+      "component": "api",
+      "summary": "公開 API のすべて。上限を超えたら 429 を返す。",
+      "change": "modified",
+      "calls": [{ "from": "web", "to": "api", "label": "呼ぶ" }, { "to": "redis", "label": "トークンを取る" }],
+      "response": { "status": "200", "fields": [{ "name": "RateLimit-Remaining", "in": "header", "type": "integer", "required": true, "desc": "残り。", "change": "new" }] },
+      "errors": [
+        {
+          "status": "429",
+          "code": "rate_limited",
+          "desc": "上限を超えた。",
+          "change": "new",
+          "headers": [{ "name": "Retry-After", "type": "integer", "required": true, "desc": "再試行まで待つ秒数。" }]
+        }
+      ]
+    }
+  ],
+  "data": {
+    "tables": [
+      {
+        "store": "db",
+        "name": "orders",
+        "desc": "1行が1件の注文。",
+        "accessedBy": ["api"],
+        "columns": [
+          { "name": "id", "type": "BIGINT", "key": "PK" },
+          { "name": "user_id", "type": "BIGINT" },
+          { "name": "created_at", "type": "TIMESTAMP" },
+          { "name": "status", "type": "VARCHAR" }
+        ],
+        "indexes": [
+          { "name": "index_orders_on_user_created_id", "columns": ["user_id", "created_at DESC", "id DESC"], "change": "new", "desc": "カーソルの並び順。" },
+          { "name": "index_orders_on_user_id", "columns": ["user_id"], "change": "removed" }
+        ]
+      },
+      {
+        "store": "db",
+        "name": "order_events",
+        "change": "new",
+        "desc": "注文の状態の変化。1行が1回の変化。",
+        "retention": "90日([[Q-1]] で決める)",
+        "accessedBy": ["api"],
+        "columns": [
+          { "name": "id", "type": "BIGINT", "key": "PK", "change": "new" },
+          { "name": "order_id", "type": "BIGINT", "ref": "orders.id", "change": "new" },
+          { "name": "status", "type": "VARCHAR", "change": "new" }
+        ],
+        "indexes": [{ "columns": ["order_id", "id"], "unique": true, "change": "new" }]
+      },
+      {
+        "store": "db",
+        "name": "order_receipts",
+        "change": "new",
+        "desc": "注文の領収書。1注文に1枚。",
+        "accessedBy": ["api"],
+        "columns": [
+          { "name": "id", "type": "BIGINT", "key": "PK", "change": "new" },
+          { "name": "order_id", "type": "BIGINT", "ref": "orders.id", "change": "new" }
+        ],
+        "indexes": [{ "columns": ["order_id"], "unique": true, "change": "new" }]
+      }
+    ]
+  },
+  "questions": [
+    {
+      "id": "Q-1",
+      "target": "order_events",
+      "text": "注文の状態の変化を何日残すか。",
+      "options": [
+        { "title": "90日", "pros": "容量が小さい", "cons": "古い問い合わせに答えられない" },
+        { "title": "400日", "pros": "1年前の問い合わせに答えられる", "cons": "容量が4倍になる" }
+      ],
+      "recommend": 1,
+      "reason": "問い合わせの99%は配送から90日以内のため。"
+    }
+  ],
+  "review": {
+    "updated": "2026-12-10",
+    "source": "PR #1843",
+    "focus": [
+      {
+        "id": "R-1",
+        "title": "索引を CONCURRENTLY で作る",
+        "aspect": "reliability",
+        "why": "ふつうの CREATE INDEX だと作成中は orders への書き込みが止まる。",
+        "targets": ["orders", "orders.user_id"],
+        "code": [
+          {
+            "path": "db/migrate/20261209_add_order_history_indexes.rb",
+            "line": 1,
+            "diff": "@@ -0,0 +1,10 @@\n+class AddOrderHistoryIndexes < ActiveRecord::Migration[7.1]\n+  disable_ddl_transaction!\n+\n+  def change\n+    add_index :orders, [:user_id, :created_at, :id],\n+              order: { created_at: :desc, id: :desc },\n+              algorithm: :concurrently\n+    remove_index :orders, :user_id, algorithm: :concurrently\n+  end\n+end"
+          }
+        ]
+      }
+    ],
+    "items": [
+      { "target": "US-1", "status": "ok", "note": "注文500件の利用者で p95 0.38秒。" },
+      {
+        "target": "E-1",
+        "status": "diff",
+        "note": "設計では page を1リリースの間は受けて警告する予定だったが、実装はすぐに無視している。",
+        "code": [
+          {
+            "path": "app/controllers/orders_controller.rb",
+            "line": 5,
+            "diff": "@@ -3,5 +3,5 @@ class OrdersController < ApplicationController\n   def index\n-    result = OrderHistoryQuery.new(current_user, page: params[:page]).call\n+    result = OrderHistoryQuery.new(current_user, cursor: params[:cursor], limit: params[:limit]).call\n     render json: result\n   end"
+          }
+        ]
+      },
+      { "target": "E-2", "status": "ok" },
+      { "target": "orders", "status": "ok" }
+    ]
+  }
+}

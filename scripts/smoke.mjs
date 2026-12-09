@@ -9,7 +9,7 @@ import { join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { crc32 } from "node:zlib"
 import { chromium } from "playwright-core"
-import { Kind, parseDoc, Spec, validate } from "../packages/schema/src/index.ts"
+import { chartTimes, Kind, parseDoc, Spec, validate } from "../packages/schema/src/index.ts"
 
 const root = resolve(fileURLToPath(import.meta.url), "../..")
 const dir = mkdtempSync(join(tmpdir(), "devview-smoke-"))
@@ -210,6 +210,8 @@ await Promise.all([
   // 手順の分岐・must のラベル・吹き出し・大きく見る画面の手順図を確かめる文書(レート制限・推薦の ML 基盤)も、単独で書き出す
   cli("publish", join(root, "scripts/fixtures/ratelimit.json"), "-o", join(dir, "ratelimit.html")),
   cli("publish", join(root, "scripts/fixtures/recsys.json"), "-o", join(dir, "recsys.html")),
+  // 実装レビューの根拠・API の変更の区分・エラーのヘッダ・複合索引・新規のテーブルを確かめる文書も、単独で書き出す
+  cli("publish", join(root, "scripts/fixtures/order-history.json"), "-o", join(dir, "order-history.html")),
   // API の変更前と変更後を確かめる文書も、単独で書き出す
   cli("publish", join(root, "scripts/fixtures/api-migration.json"), "-o", join(dir, "api-migration.html")),
   // 運用手順書(コードのコピー・見出しへのリンクなど)も単独で書き出し、サンドボックスの枠で開くページも作る
@@ -265,12 +267,40 @@ await Promise.all([
   if (tr.spans[0].ms !== 420000 || tr.spans[1].start !== 2000 || tr.spans[1].ms !== 1500) fail(`トレースの s・min がミリ秒に読まれない(${JSON.stringify(tr.spans)})`)
   if (ch.chart.limits[0].series !== "失敗率" || ch.chart.limits[1].series) fail(`しきい値の系列の読み方が違う(${JSON.stringify(ch.chart.limits)})`)
   if (!run("```chart\nt | A\n1 | 1\n2 | 2\n= 1 | x | B\n```").warnings.some((w) => w.message.includes('しきい値の系列 "B"'))) fail("ない系列のしきい値を check が知らせない")
+  // 範囲の網「@ 開始..終了 | 文」と信頼区間「値 [下限..上限]」。点の出来事とは .. の有無で分かれ、範囲の外・逆順・並びの違う区間は check が知らせる
+  const [band] = parseDoc("```chart\n日 | A | B\n1月1日 | 9.0 [8.6..9.4] | 3\n1月4日 | 9.2 [8.8..9.6] |\n@ 1月1日..1月3日 | 除く\n@ 1月2日 | 点\n```")
+  if (JSON.stringify(band.chart.ranges) !== '[{"from":"1月1日","to":"1月3日","label":"除く"}]' || band.chart.events.length !== 1) fail(`範囲の網の読み方が違う(${JSON.stringify(band.chart.ranges)} / ${JSON.stringify(band.chart.events)})`)
+  if (JSON.stringify(band.chart.rows.map((r) => r.bands)) !== "[[[8.6,9.4],null],[[8.8,9.6],null]]" || band.chart.rows[0].values[0] !== 9 || band.bad.length) fail(`信頼区間の読み方が違う(${JSON.stringify(band.chart.rows)})`)
+  if (chartTimes(band.chart)?.[1] - chartTimes(band.chart)?.[0] !== 3 * 86400000) fail("「1月1日」「1月4日」の日付が間隔どおりに読まれない(横軸が等間隔になる)")
+  const rangeWarn = (body) => run("```chart\nt | A\n09:00 | 1\n09:10 | 2\n" + body + "\n```").warnings.map((w) => w.message).join(" / ")
+  if (!rangeWarn("@ 08:00..09:05 | x").includes('範囲の時刻 "08:00"')) fail("行の範囲の外の範囲を check が知らせない")
+  if (!rangeWarn("@ 09:08..09:02 | x").includes("開始を終了より前")) fail("逆順の範囲を check が知らせない")
+  if (rangeWarn("@ 09:02..09:08 | x")) fail(`正しい範囲を check が警告する(${rangeWarn("@ 09:02..09:08 | x")})`)
+  if (!run("```chart\nt | A\n1 | 5 [6..7]\n2 | 2\n```").warnings.some((w) => w.message.includes("下限・値・上限の順"))) fail("値が信頼区間の外にあるのを check が知らせない")
   const links = run("## 戻し方 の手順\n\n[戻す](#戻し方の手順) と [ない所](#ない)").warnings.filter((w) => w.message.includes("リンクの行き先"))
   // ビューアが自動で足す「前提」の見出しへのリンクも、ビューアと同じく行き先として認める
   if (run("[前提を見る](#前提)", { assumptions: ["a"] }).warnings.some((w) => w.message.includes("リンクの行き先"))) fail("ビューアが足す「前提」の見出しへのリンクを check が行き先なしとする")
   if (links.length !== 1 || !links[0].message.includes("#ない")) fail(`見出しへのリンクと行き先のないリンクの見分けが違う(${links.map((w) => w.message).join(" / ")})`)
   const many = run("```devview components\n```", { components: [{ id: "jobs", name: "業務システム", kind: "external", count: 5 }] })
   if (!many.ok || Spec.safeParse({ feature: { id: "x", title: "x" }, components: [{ id: "a", name: "a", kind: "worker", count: 1 }] }).success) fail("部品の count(2以上)の検証が違う")
+}
+
+// check: 見るべき所の対象は「テーブル名.列名」も受ける。すべてのメソッドは ANY(* でも同じ)。エラーに change と headers を書ける。
+// 索引の列はそのテーブルの列で、降順は「列名 DESC」
+{
+  const fail = (m) => failures.push(`[order-history] ${m}`)
+  const spec = JSON.parse(readFileSync(join(root, "scripts/fixtures/order-history.json"), "utf8"))
+  const doc = readFileSync(join(root, "scripts/fixtures/order-history.md"), "utf8")
+  const clean = validate({ ...spec, doc })
+  if (!clean.ok || clean.warnings.length) fail(`見本が check を注意なしで通らない(${[...clean.errors, ...clean.warnings].map((w) => `${w.path} ${w.message}`).join(" / ")})`)
+  if (clean.spec?.endpoints.find((e) => e.id === "E-2")?.method !== "ANY") fail("method の * が ANY に読まれない")
+  if (clean.spec?.endpoints.find((e) => e.id === "E-2")?.errors[0].headers[0]?.name !== "Retry-After") fail("エラーの headers が読まれない")
+  const bad = structuredClone(spec)
+  bad.review.focus[0].targets.push("orders.nothing")
+  if (!validate({ ...bad, doc }).errors.some((e) => e.path === "review.focus.0.targets.2")) fail("見るべき所の対象のない列を check が知らせない")
+  const idx = structuredClone(spec)
+  idx.data.tables[0].indexes[0].columns.push("nothing DESC")
+  if (!validate({ ...idx, doc }).errors.some((e) => e.path === "data.tables.0.indexes.0.columns" && e.message.includes('"nothing"'))) fail("索引のない列を check が知らせない(DESC を除いた列名で照らす)")
 }
 
 // check: 削除する部品をレビューで未実装(missing)にしたら注意する(構成図ではこの印を出さないので、書き手に直してもらう)
@@ -802,6 +832,15 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
           const btn = buttons.nth(k)
           const part = btn.locator("xpath=..")
           const kind = (await part.getAttribute("data-block")) ?? "表"
+          // ボタンは部品の枠のすぐ上に置き、枠の縁にまたがせない(枠線がボタンを横切って見える)
+          // 前の部品の枠の下の縁にもかからない
+          const [straddle, prev] = await btn.evaluate((b) => {
+            const r = b.getBoundingClientRect()
+            const p = b.parentElement.previousElementSibling?.getBoundingClientRect()
+            return [r.bottom - b.parentElement.getBoundingClientRect().top, p && p.height && p.right > r.left ? p.bottom - r.top : 0]
+          })
+          if (straddle > 0.5) failures.push(`spec ${s} ${name} ${scheme} ${kind} の大きく見るボタンが、枠の上の縁に ${Math.round(straddle)}px かかる`)
+          if (prev > 0.5) failures.push(`spec ${s} ${name} ${scheme} ${kind} の大きく見るボタンが、前の要素に ${Math.round(prev)}px かかる`)
           await btn.click()
           const ov = app.locator("[data-overlay]")
           await ov.waitFor({ timeout: 3000 })
@@ -813,6 +852,9 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
             // 図は、オーバーレイの高さいっぱいの枠に描く
             const frame = o.querySelector(".react-flow, [data-zoom-view]")?.closest("[role=group], .react-flow")?.parentElement
             if (frame && frame.getBoundingClientRect().height < body.clientHeight * 0.8) return `${kind} の図がオーバーレイで大きくならない`
+            // グラフは、線を描く所をダイアログの高さに合わせて伸ばす(文書の中の高さのままだと、下が大きく空く)
+            const fig = kind === "chart" ? body.querySelector("figure") : null
+            if (fig && fig.getBoundingClientRect().height < body.clientHeight * 0.8) return `グラフがオーバーレイで大きくならない(グラフ ${Math.round(fig.getBoundingClientRect().height)}px / 枠 ${body.clientHeight}px)`
             return ""
           }, kind)
           // 構成図は、開いた直後に図の全体の中心が枠の中心に来る(列での向きのまま測って、図が枠の外へずれていたことがある)。
@@ -1677,8 +1719,8 @@ const checkDecide = async () => {
   if (sum.head.join(",") !== "1,1,1" || sum.head.join(",") !== sum.list.join(",")) fail(`要約の件数が一覧と合わない(要約 ${sum.head.join(",")}・一覧 ${sum.list.join(",")})`)
   if (sum.tone !== "problems") fail("設計と違う・未実装があるのに、要約が目立たない")
   await page.locator('main header [data-review-summary] [data-count="diff"]').click().catch(() => fail("要約の件数を押せない"))
-  const listSeen = () => page.locator("main article [data-review-list]").evaluate((e) => { const r = e.getBoundingClientRect(); return r.top >= 0 && r.top < innerHeight })
-  if (!(await until(listSeen))) fail("要約の件数を押しても、結果の一覧へ移らない")
+  const rowSeen = () => page.locator('main article [data-review-list] [data-review-item="diff"]').evaluate((e) => { const r = e.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight })
+  if (!(await until(rowSeen))) fail("要約の件数を押しても、結果の一覧のその状態の行へ移らない")
   // 名前を変えた列: 変更前の側は前の名前、変更後の側は今の名前で、名前が変わったことを示す
   const er = page.locator('main article [data-block="er"]').first()
   await er.locator('[data-cell="before:role"]').waitFor({ timeout: 5000 }).catch(() => {})
@@ -1687,6 +1729,93 @@ const checkDecide = async () => {
   if (!left.includes("is_admin") || left.includes("role")) fail(`名前を変えた列の変更前が前の名前で出ない(${left})`)
   if (!right.includes("role") || right.includes("is_admin")) fail(`名前を変えた列の変更後が今の名前で出ない(${right})`)
   if (!(await er.locator('[data-renamed="before"] [data-changed="name"]').count())) fail("名前を変えた列の名前が強調されない")
+  await ctx.close()
+}
+
+// 実装レビュー・API・データの見え方(scripts/fixtures/order-history):
+// - 設計どおりの照合も、根拠(note)を書いたものは一覧に出る。件数を押すと、その状態の行そのものが画面に入り、目次がその節になる
+// - ストーリーの概要(ホバー)の受け入れ条件にチェックの印がなく、照合の結果と根拠が出る
+// - API の概要は、受け取る・返す項目に変更の区分(削除の取り消し線・ピル)を付ける
+// - エラーに変更のピルと返すヘッダが出る。ANY の札
+// - 複合索引は1つの行に列の順と DESC で出て、ER 図の箱からはみ出さない。新規のテーブルは左右に分けない。保持期限の [[ID]] はチップになる
+const checkOrderHistory = async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" })
+  const page = await ctx.newPage()
+  const fail = (m) => failures.push(`[order-history] ${m}`)
+  await page.goto(base + "order-history.html")
+  await page.locator("main article").first().waitFor({ timeout: 10000 }).catch(() => {})
+  await page.evaluate(() => document.fonts.ready)
+  const text = (loc) => loc.first().textContent({ timeout: 3000 }).catch(() => "")
+  const list = page.locator("main article [data-review-list]")
+  if (!(await text(list.locator('[data-review-item="ok"][data-copy="US-1"]'))).includes("0.38")) fail("設計どおりの照合の根拠(note)が一覧に出ない")
+  // 件数を押すと、違いのある行が画面に収まり、目次はその節になる
+  await page.locator('main header [data-review-summary] [data-count="diff"]').click().catch(() => fail("要約の件数を押せない"))
+  const row = list.locator('[data-review-item="diff"]')
+  const inView = () => row.evaluate((e) => { const r = e.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight })
+  if (!(await until(inView))) fail("要約の「設計と違う」を押しても、違いのある行が画面に収まらない")
+  const current = () => text(page.locator('nav[aria-label="目次"] a[aria-current]'))
+  if (!(await until(async () => (await current()) === "設計との照合"))) fail(`件数を押した後の目次の現在地が行の節にならない(${await current()})`)
+  // ストーリーの概要: チェックの印なし、照合の根拠あり
+  await page.locator('main article p button[data-copy="US-1"]').first().hover()
+  const pop = page.locator('[data-slot="hover-card-content"]').filter({ hasText: "注文履歴をすぐに見たい" })
+  await pop.first().waitFor({ timeout: 3000 }).catch(() => fail("ストーリーのチップに指を置いても概要が出ない"))
+  const story = await pop.first().evaluate((e) => ({ bullets: e.querySelectorAll("[data-bullet]").length, checks: e.querySelectorAll("svg.lucide-check").length, note: e.querySelector('[data-review-note="ok"]')?.textContent ?? "" })).catch(() => ({}))
+  if (story.bullets !== 2 || story.checks) fail(`ストーリーの概要の受け入れ条件にチェックの印が付く(点 ${story.bullets}・チェック ${story.checks})`)
+  if (!story.note?.includes("0.38")) fail(`ストーリーの概要に照合の根拠が出ない(${story.note})`)
+  await page.mouse.move(0, 0)
+  // API の概要: 削除した項目は取り消し線と「削除」、受け取る項目も出る
+  await page.locator('main article p button[data-copy="E-1"]').first().hover()
+  const api = page.locator('[data-slot="hover-card-content"]').filter({ hasText: "total_pages" })
+  await api.first().waitFor({ timeout: 3000 }).catch(() => fail("API のチップに指を置いても概要が出ない"))
+  const fields = await api.first().evaluate((e) => {
+    const f = (n) => e.querySelector(`[data-mini-field="${n}"]`)
+    const struck = (n) => getComputedStyle(f(n)?.querySelector("code") ?? e).textDecorationLine
+    return { total: f("total_pages")?.dataset.change, totalText: f("total_pages")?.textContent ?? "", struck: struck("total_pages"), page: f("page")?.dataset.change, cursor: f("cursor")?.textContent ?? "" }
+  }).catch(() => ({}))
+  if (fields.total !== "removed" || !fields.totalText.includes("削除") || !fields.struck?.includes("line-through")) fail(`API の概要で、削除した返す項目に取り消し線と「削除」がない(${fields.totalText} / ${fields.struck})`)
+  if (fields.page !== "removed" || !fields.cursor.includes("新規")) fail("API の概要に、受け取る項目の変更が出ない")
+  await page.mouse.move(0, 0)
+  // エラー: 変更のピル・取り消し線・返すヘッダ。すべてのメソッドの札
+  const errs = await page.evaluate(() => {
+    const card = (id) => document.querySelector(`main article [data-ref="${id}"]`)
+    const e1 = [...(card("E-1")?.querySelectorAll("[data-error]") ?? [])]
+    const e2 = card("E-2")?.querySelector("[data-error]")
+    return {
+      method: card("E-2")?.querySelector("[data-method]")?.textContent,
+      newPill: e1.find((x) => x.dataset.change === "new")?.textContent ?? "",
+      removedStruck: (() => { const x = e1.find((y) => y.dataset.change === "removed")?.querySelector("code"); return x ? getComputedStyle(x).textDecorationLine : "" })(),
+      headers: e2?.querySelector("[data-error-headers]")?.textContent ?? "",
+    }
+  })
+  if (errs.method !== "ANY") fail(`すべてのメソッドの API の札が ANY にならない(${errs.method})`)
+  if (!errs.newPill.includes("新規") || !errs.removedStruck.includes("line-through")) fail(`エラーの新規・削除の区分が出ない(${errs.newPill} / ${errs.removedStruck})`)
+  if (!errs.headers.includes("Retry-After") || !errs.headers.includes("integer")) fail(`エラーの返すヘッダが出ない(${errs.headers})`)
+  // ER 図: 複合索引は1行、新規のテーブルは左右に分けない、保持期限のチップ、はみ出さない
+  const er = page.locator('main article [data-block="er"]').first()
+  await er.locator("[data-index]").first().waitFor({ timeout: 5000 }).catch(() => {})
+  const box = await er.evaluate((root) => {
+    const b = (n) => root.querySelector(`[data-copy="${n}"]`)
+    const inside = (n) => { const o = b(n)?.getBoundingClientRect(); return [...(b(n)?.querySelectorAll("[data-index], [data-retention]") ?? [])].every((e) => { const r = e.getBoundingClientRect(); return o && r.right <= o.right + 0.5 && r.bottom <= o.bottom && e.scrollWidth <= e.clientWidth + 0.5 }) }
+    const idx = [...(b("orders")?.querySelectorAll("[data-index]") ?? [])]
+    return {
+      cols: idx.map((e) => e.querySelector("[data-index-cols]")?.textContent),
+      changes: idx.map((e) => e.dataset.change),
+      removedStruck: idx[1] ? getComputedStyle(idx[1].querySelector("[data-index-cols]")).textDecorationLine : "",
+      newSplit: !!b("order_events")?.hasAttribute("data-split"),
+      newEmpty: b("order_events")?.querySelectorAll("[data-empty]").length,
+      chip: !!b("order_events")?.querySelector('[data-retention] button[data-copy="Q-1"]'),
+      inside: inside("orders") && inside("order_events"),
+      // その列だけの一意の索引の外部キーは1対1、複合の一意の索引の外部キーは1対多
+      receipt: [...root.querySelectorAll('[data-rel="order_receipts.order_id"] text')].map((t) => t.textContent),
+      event: [...root.querySelectorAll('[data-rel="order_events.order_id"] text')].map((t) => t.textContent),
+    }
+  })
+  if (box.receipt.includes("N") || !box.event.includes("N")) fail(`一意の索引の外部キーの何対何が違う(1列: ${box.receipt.join(" ")} / 複合: ${box.event.join(" ")})`)
+  if (box.cols.join(" | ") !== "user_id, created_at DESC, id DESC | user_id") fail(`ER 図の箱で、複合索引が列の順と DESC の1行にならない(${box.cols.join(" | ")})`)
+  if (box.changes.join() !== "new,removed" || !box.removedStruck.includes("line-through")) fail(`ER 図の箱で、足した・消した索引の区分が出ない(${box.changes.join()} / ${box.removedStruck})`)
+  if (box.newSplit || box.newEmpty) fail("新規のテーブルの ER 図の箱が、空の変更前の欄と左右に分かれる")
+  if (!box.chip) fail("ER 図の箱の保持期限の [[Q-1]] がチップにならない")
+  if (!box.inside) fail("ER 図の箱の索引・保持期限の行が箱からはみ出す")
   await ctx.close()
 }
 
@@ -2399,7 +2528,8 @@ const checkData = async () => {
   if (r.wasOld !== "DATE" || !r.wasStruck.includes("line-through") || !r.wasText.includes("TIMESTAMP")) fail(`テーブルのカードで、変えた型が「~~DATE~~ → TIMESTAMP」で出ない(${r.wasText} / ${r.wasStruck})`)
   if (!r.added.includes("CLUSTER") || !r.added.includes("追加")) fail(`足したキーの札に「追加」が出ない(${r.added})`)
   if (!r.removed.includes("IDX") || !r.removed.includes("削除") || !r.removedStruck.includes("line-through")) fail(`外したキーの札が取り消し線と「削除」で出ない(${r.removed} / ${r.removedStruck})`)
-  if (r.layoutPart.join(" ") !== "ordered_at" || r.layoutCluster.join(" ") !== "shop_id order_id" || !r.layoutText.includes("分割") || !r.layoutText.includes("クラスタ")) fail(`分割・クラスタの要約の行が「分割: ordered_at / クラスタ: shop_id → order_id」にならない(${r.layoutText})`)
+  // 要約の札は表の札と同じ文字(PART・CLUSTER)
+  if (r.layoutPart.join(" ") !== "ordered_at" || r.layoutCluster.join(" ") !== "shop_id order_id" || !r.layoutText.includes("PART") || !r.layoutText.includes("CLUSTER")) fail(`分割・クラスタの要約の行が「PART ordered_at / CLUSTER shop_id → order_id」にならない(${r.layoutText})`)
   if (new Set(r.tones).size !== 3 || r.tones.some((t) => !t)) fail(`PART・CLUSTER・PK の札が別の色で出ない(${r.tones.join(" / ")})`)
   if (r.overflow.length) fail(`テーブルのカードの表がカードからはみ出す(${r.overflow.join(", ")})`)
   if (!r.tags.includes("PART") || !r.tags.includes("CLUSTER")) fail(`PART・CLUSTER の札が出ない(${r.tags.join(" ")})`)
@@ -2710,7 +2840,11 @@ const checkChart = async ([width, zoom]) => {
       })
       return {
         legend: p.querySelector("[data-chart-legend]").textContent,
-        names: [...p.querySelectorAll("[data-chart-legend] > span")].map((e) => e.textContent),
+        title: p.querySelector("[data-chart-title]")?.textContent ?? "",
+        names: [...p.querySelectorAll("[data-chart-legend] > span:not([data-chart-unit])")].map((e) => e.textContent),
+        // 範囲の網の左右と、行の時刻の位置(マウスの当たり判定の帯の中心)
+        ranges: [...svg.querySelectorAll("[data-chart-range]")].map((e) => ({ at: e.getAttribute("data-chart-range"), l: box(e).left, r: box(e).right })),
+        rows: [...svg.querySelectorAll('rect[fill="transparent"]')].map((b) => box(b).left + box(b).width / 2),
         units: [...p.querySelectorAll("[data-chart-unit]")].map((u) => u.textContent),
         limits: p.querySelectorAll("[data-limit-label]").length,
         paths,
@@ -2737,9 +2871,25 @@ const checkChart = async ([width, zoom]) => {
   if (!r.panels.some((p) => p.ticks)) failures.push(`${tag} 横軸の目盛りが出ない`)
   for (const p of r.panels) {
     if (p.ticksOut.length) failures.push(`${tag} 横軸の目盛り「${p.ticksOut.join("・")}」が枠からはみ出す`)
-    if (p.legend.includes("万円")) failures.push(`${tag} 凡例に共通の単位が繰り返される(${p.legend})`)
-    if (p.units.length !== 1 || p.units[0] !== "万円") failures.push(`${tag} 共通の単位が縦軸の上に1回だけ出ていない(${p.units.join(" / ") || "なし"})`)
+    // 分かれたグラフには、それぞれ系列名と単位の見出しがある(共通の単位は見出しの最後に1回だけ。縦軸の上と二重に出さない)
+    if (!p.title || !p.names.length || p.names.some((n) => !p.title.includes(n))) failures.push(`${tag} 分かれたグラフに系列名の見出しがない(${p.title || "なし"})`)
+    if (p.title.split("万円").length !== 2 || p.units.length !== 1) failures.push(`${tag} 分かれたグラフの見出しに共通の単位が1回だけ出ていない(見出し ${p.title || "なし"}・単位 ${p.units.join(" / ") || "なし"})`)
+    // 範囲の網は、分かれたすべてのグラフに、書いた範囲の時刻の位置(2026-02 から 2026-04 = 2〜4行目)に出る
+    const g = p.ranges.find((x) => x.at === "2026-02..2026-04")
+    if (!g) failures.push(`${tag} 「${p.title}」のグラフに範囲の網が出ない`)
+    else if (Math.abs(g.l - p.rows[1]) > 1 || Math.abs(g.r - p.rows[3]) > 1) failures.push(`${tag} 範囲の網が範囲の位置に出ない(網 ${Math.round(g.l)}〜${Math.round(g.r)}px、時刻 ${Math.round(p.rows[1])}〜${Math.round(p.rows[3])}px)`)
   }
+  // どのグラフでも: 出来事・範囲の名前はグラフの枠の中に収まる(右端・左端でも切れない)。
+  // しきい値のラベルが系列の線(2pxおきの点)を隠さないことは、全部の部品の文字の確かめ(「の上を折れ線が通る」)が見る
+  const marks = await page.evaluate(() =>
+    [...document.querySelectorAll('main article [data-block="chart"] [data-chart-panel]')].flatMap((p) => {
+      const svg = p.querySelector("svg")
+      const s = svg.getBoundingClientRect()
+      const out = [...svg.querySelectorAll("[data-chart-note]")].filter((t) => { const b = t.getBoundingClientRect(); return b.left < s.left - 0.5 || b.right > s.right + 0.5 }).map((t) => `名前「${t.textContent}」が枠からはみ出す`)
+      return out
+    }),
+  )
+  for (const m of new Set(marks)) failures.push(`${tag} ${m}`)
   // 吹き出し: どの時刻にマウスを乗せても、しきい値のラベル・凡例と重ならず、自分のグラフの枠に入る
   const hit = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5
   const panels = chart.locator("[data-chart-panel]")
@@ -2789,7 +2939,17 @@ const checkWriter = async () => {
     const panelOf = (label) => [...(chart?.querySelectorAll("[data-chart-panel]") ?? [])].find((p) => [...p.querySelectorAll("[data-limit-label]")].some((l) => l.textContent.includes(label)))
     const trace = [...art.querySelectorAll('[data-block="trace"]')].find((t) => t.textContent.includes("夜間の集計ジョブ"))
     const pills = [...art.querySelectorAll("[data-task-status]")]
+    const ab = [...art.querySelectorAll('[data-block="chart"]')].find((c) => c.textContent.includes("目標 66分"))
+    const abSvg = ab?.querySelector("svg")
+    const abRows = [...(abSvg?.querySelectorAll('rect[fill="transparent"]') ?? [])].map((b) => b.getBoundingClientRect().left + b.getBoundingClientRect().width / 2)
+    const order = [...(abSvg?.querySelectorAll("path:not([data-chart-band]), [data-limit-line]") ?? [])].map((e) => (e.hasAttribute("data-limit-line") ? "limit" : "line"))
     return {
+      // 1月1日・4日・7日・10日・14日の行の間隔(3,3,3,4日)
+      abGaps: abRows.slice(1).map((v, i) => v - abRows[i]),
+      abBands: abSvg?.querySelectorAll("[data-chart-band]").length ?? 0,
+      // 縦軸の一番下の目盛り(値は 60〜71 なので、0 から始めなければ 0 より上)
+      abLow: Math.min(...[...(abSvg?.querySelectorAll("line.stroke-grid + text") ?? [])].map((t) => Number(t.textContent.replace(/,/g, "")))),
+      abOrder: order.join(","),
       phases: [...art.querySelectorAll('[data-block="timeline"] [data-phase]')].map((e) => e.textContent),
       pills: pills.map((e) => e.textContent),
       pillColors: new Set(pills.map((e) => getComputedStyle(e).color)).size,
@@ -2806,6 +2966,13 @@ const checkWriter = async () => {
   if (!r.rate.includes("失敗率") || r.rate.includes("5xx")) fail(`「失敗率のしきい値」が失敗率のグラフに付かない(凡例 ${r.rate || "なし"})`)
   if (r.spans.join() !== "7min,850ms,6min,45s" || /\d{5,}/.test(r.traceText)) fail(`トレースの長さが長さに合う単位で出ない(${r.spans.join(", ")})`)
   if (!r.many) fail("count を書いた部品の箱に「×5」が出ない")
+  // 日付の横軸は間隔どおり(3日・3日・3日・4日の間が 3:3:3:4 の幅)
+  const unit = r.abGaps[0] / 3
+  if (r.abGaps.length !== 4 || r.abGaps.some((g, i) => Math.abs(g - unit * [3, 3, 3, 4][i]) > 1)) fail(`「1月1日」からの日付の横軸が間隔どおりに描かれない(間 ${r.abGaps.map(Math.round).join(", ")}px)`)
+  if (r.abBands !== 2) fail(`信頼区間「[下限..上限]」の帯が系列ごとに出ない(${r.abBands} 本)`)
+  if (!(r.abLow > 0)) fail(`折れ線の縦軸が値の範囲に合わず 0 から始まる(一番下の目盛り ${r.abLow})`)
+  // しきい値の線は系列の線の後に描く(同じ値のとき、系列の線に隠れて見分けられなくならないように)
+  if (!/^(line,)+limit$/.test(r.abOrder)) fail(`しきい値の線が系列の線より先に描かれ、同じ値のとき隠れる(${r.abOrder})`)
   await page.locator('main article a[href="#囲み"]').first().click()
   const moved = await until(() => page.evaluate(() => { const h = [...document.querySelectorAll("main article [data-level]")].find((e) => e.textContent === "囲み"); const b = h?.getBoundingClientRect(); return !!b && b.top >= 0 && b.bottom <= innerHeight }))
   if (!moved) fail("見出しへのリンク [囲みの書き方](#囲み) を押しても、その見出しへ移らない")
@@ -2827,6 +2994,7 @@ await Promise.all([
   timed("layout", checkLayout),
   timed("er", checkErLayout),
   timed("decide", checkDecide),
+  timed("order-history", checkOrderHistory),
   timed("procedure", checkProcedure),
   timed("api-migration", checkApiMigration),
   timed("runbook", checkRunbook),

@@ -322,14 +322,16 @@ export const Field = z.object({
   },
 })
 
-const Method = z.enum(["GET", "POST", "PUT", "PATCH", "DELETE", "query", "mutation", "subscription", "rpc"])
+const MethodName = z.enum(["GET", "POST", "PUT", "PATCH", "DELETE", "ANY", "query", "mutation", "subscription", "rpc"])
+// 「すべてのメソッド」は ANY。ルーターの書き方(`*`・`all`)で書いても同じに読む
+const Method = z.preprocess((v) => (v === "*" || v === "all" || v === "ALL" ? "ANY" : v), MethodName)
 
 export const Endpoint = z.object({
   id: doc(Id, "E-n"),
   // REST の動詞だけだと、tRPC・GraphQL・gRPC のような手続き名の API を「POST /api/trpc/x」と無理に書くことになるので、手続き型の種類も受ける
   method: doc(
     Method,
-    "REST は `GET` / `POST` / `PUT` / `PATCH` / `DELETE`。手続き名で呼ぶ API(tRPC・GraphQL・gRPC など)は `query`(読む)/ `mutation`(変える)/ `subscription`(購読)/ `rpc`(そのほか)",
+    "REST は `GET` / `POST` / `PUT` / `PATCH` / `DELETE`。すべてのメソッドを受けるなら `ANY`(`*` も可)。手続き名で呼ぶ API(tRPC・GraphQL・gRPC など)は `query`(読む)/ `mutation`(変える)/ `subscription`(購読)/ `rpc`(そのほか)",
   ),
   path: doc(Text, "REST はパス(例: `/photos/:id`)。手続き型(query など)は手続き名(例: `expense.create`)"),
   component: Id,
@@ -350,7 +352,18 @@ export const Endpoint = z.object({
   response: z.object({ status: Text, fields: z.array(Field).default([]) }),
   // HTTP の数字を持たない API(tRPC のエラーコードなど)もあるので、status と code はどちらか一方でよい(両方ないものは check が知らせる)
   errors: doc(
-    z.array(z.object({ status: doc(Text.optional(), "HTTP の状態(例: `404`)"), code: doc(Text.optional(), "エラーの名前(例: `UNAUTHORIZED`)"), desc: Text.default("") })).default([]),
+    z
+      .array(
+        z.object({
+          status: doc(Text.optional(), "HTTP の状態(例: `404`)"),
+          code: doc(Text.optional(), "エラーの名前(例: `UNAUTHORIZED`)"),
+          desc: Text.default(""),
+          change: Change.optional(),
+          // 429 の Retry-After のように、エラーのときだけ返すヘッダがある。説明の文に埋めると、型も必須かも表に出ない
+          headers: doc(z.array(Field).default([]), "そのエラーのときに返すヘッダ(例: 429 の `Retry-After`)。書き方は項目と同じ"),
+        }),
+      )
+      .default([]),
     "`status` と `code` のどちらかは書く。HTTP の数字がない API は `code` だけ",
   ),
 })
@@ -361,9 +374,9 @@ export const Column = z.object({
   type: Text,
   key: doc(
     Text.default(""),
-    "`PK`(主キー) / `UQ`(一意) / `IDX`(インデックス) / `PART`(パーティションのキー) / `CLUSTER`(クラスタのキー)を空白で区切って(例: `PK`、`UQ IDX`、`PART`)。複合主キーは、組になる列それぞれに `PK` を付ける(札に「複合」と出る)。外部キーは `ref` に書く",
+    "`PK`(主キー) / `UQ`(一意) / `IDX`(1列だけの索引。複合索引はテーブルの indexes に) / `PART`(パーティションのキー) / `CLUSTER`(クラスタのキー)を空白で区切って(例: `PK`、`UQ IDX`、`PART`)。複合主キーは、組になる列それぞれに `PK` を付ける(札に「複合」と出る)。外部キーは `ref` に書く",
   ),
-  ref: doc(Text.optional(), "外部キーの参照先。`テーブル名.列名` か `テーブル名`(主キーを指す)。ER図に線を引き、`UQ` なら1対1、なければ1対多で描く"),
+  ref: doc(Text.optional(), "外部キーの参照先。`テーブル名.列名` か `テーブル名`(主キーを指す)。ER図に線を引き、`UQ`(またはその列だけの一意の索引)なら1対1、なければ1対多で描く"),
   null: doc(z.boolean().optional(), "NULL を許すなら true。外部キーなら「相手がいなくてもよい」(0か1)として描く"),
   desc: Text.default(""),
   change: Change.optional(),
@@ -380,6 +393,19 @@ export const Column = z.object({
   },
 })
 
+/**
+ * テーブルの索引。列ごとの IDX の札では、複合索引が単独の索引の並びに見えるので、1つの索引を1つの定義に書く。
+ * 列の順と降順(DESC)は索引の使われ方を決めるので、書いた順に並べる
+ */
+const IndexDef = z.object({
+  name: doc(Text.optional(), "索引の名前"),
+  columns: doc(z.array(Text).min(1), "列名を索引の順に。降順は `created_at DESC`"),
+  unique: doc(z.boolean().optional(), "一意の索引なら true"),
+  desc: Text.default(""),
+  change: Change.optional(),
+  before: doc(z.object({ columns: z.array(Text).min(1), unique: z.boolean() }).partial().optional(), "変更(modified)の索引の、変更前の値。変わった属性だけを書く"),
+})
+
 export const Table = z.object({
   store: CompId,
   name: Text,
@@ -390,6 +416,7 @@ export const Table = z.object({
   retention: doc(Text.optional(), "保持期限(例: `400日`、`無期限`、`パーティションごとに90日`)。カードとER図の箱に出す"),
   accessedBy: doc(z.array(Id).default([]), "部品 id"),
   columns: z.array(Column).default([]),
+  indexes: doc(z.array(IndexDef).default([]), "索引(複合索引も1つで)。カードと ER 図の箱に1つの索引として出す。複合索引の列に key の IDX を付けない(単独の索引があるように見える)"),
 })
 
 export const Bucket = z.object({
@@ -456,7 +483,7 @@ export const CodeRef = z.object({ path: doc(Text, "リポジトリのルート�
 export const ReviewItem = z.object({
   target: doc(Id, "要素の ID"),
   status: ReviewStatus,
-  note: doc(Text.default(""), "diff なら設計とどう違うか、missing なら何が残っているか"),
+  note: doc(Text.default(""), "ok なら確かめた根拠(測った値など)、diff なら設計とどう違うか、missing なら何が残っているか"),
   code: z.array(CodeRef).default([]),
 })
 /** 人が重点的に見るべき観点。impact は、設計の impacts に書いていない影響(波及・副作用)がコードにあったもの */
@@ -471,7 +498,7 @@ export const Focus = z.object({
   aspect: FocusAspect,
   why: doc(Text.default(""), "なぜ見るべきか、何に効くか"),
   ask: doc(Text.optional(), "人に決めてほしいこと"),
-  targets: doc(z.array(Id).default([]), "関係する設計の要素"),
+  targets: doc(z.array(Id).default([]), "関係する設計の要素の ID か「テーブル名.列名」"),
   code: doc(z.array(CodeRef).default([]), "照らし合わせる箇所を読む順に"),
 })
 const Review = doc(
@@ -522,6 +549,13 @@ type Step = z.infer<typeof Step>
 export type Endpoint = z.infer<typeof Endpoint>
 export type Field = z.infer<typeof Field>
 export type Column = z.infer<typeof Column>
+export type IndexDef = z.infer<typeof IndexDef>
+
+/** 索引の列の書き方「created_at DESC」を、列名と降順に分ける */
+export function indexColumn(text: string): { name: string; desc: boolean } {
+  const m = /^(.*?)\s+(ASC|DESC)$/i.exec(text.trim())
+  return m ? { name: m[1], desc: m[2].toUpperCase() === "DESC" } : { name: text.trim(), desc: false }
+}
 
 /** 列の外部キーの参照先。以前の書き方(key に「→ 参照先」)も読む */
 export function columnRef(c: Pick<Column, "key" | "ref">): string | undefined {
@@ -651,7 +685,7 @@ export function specCodes(spec: Spec) {
  * - ```timeline``` + 「時刻 出来事」か「時刻 | 段階 | 出来事」の行 : 時系列(段階は検知・対処などの任意の札)
  * - ```states``` + 「状態 -> 状態: きっかけ」の行 : 状態遷移図
  * - ```tree``` + 字下げしたパスの行(後ろに + / ~ / - と説明) : ファイルツリー
- * - ```chart``` + 見出し「時刻 | 系列」と「時刻 | 値」の行(「= 値 | ラベル | 系列」でしきい値、「@ 時刻 | 出来事」で出来事) : 時系列グラフ
+ * - ```chart``` + 見出し「時刻 | 系列」と「時刻 | 値」の行(「= 値 | ラベル | 系列」でしきい値、「@ 時刻 | 出来事」で出来事、「@ 開始..終了 | 文」で時間の範囲の網、値を「9.0 [8.6..9.4]」で信頼区間の帯) : 時系列グラフ
  * - ```trace``` + 「区間 | 始まり | 長さ | slow」の行(字下げで入れ子。数は ms、s・min を付けてもよい) : トレースのウォーターフォール
  * - ```stats``` + 「値 | 説明 | 補足 | good/bad/warn」の行 : 数値の強調
  * - ```compare 変更前 | 変更後``` + 左右の中身を --- の行で区切る : 左右の比較
@@ -678,11 +712,23 @@ export type StateEdge = { from: string; to: string; label: string }
 export type TimelineItem = { at: string; phase?: string; text: string }
 export type TreeItem = { depth: number; name: string; dir: boolean; change?: ChangeKind; note: string }
 /** 時系列グラフ。series は見出しの2列目から。値のない所は null(線を切る) */
+/**
+ * 日付(時刻つきも)。年は省ける(「12/3」「12月3日」)。区切りは - / . 年月日。
+ * Date.parse に任せず自分で読む(「1月5日」が読めず等間隔に描かれる。「2026-01-05」は UTC、「2026/01/05」は現地時刻と読まれ、混ぜると間隔がずれる)
+ */
+const DATE = /^(?:(\d{4})\s*[-/.年]\s*)?(\d{1,2})\s*[-/.月]\s*(\d{1,2})\s*日?(?:(?:\s+|T)(\d{1,2}):(\d{2})(?::(\d{2}))?)?$/
+/** 年を省いた日付の年(うるう年にして 2/29 も読めるように)。年をまたぐ行は時間の順にならないので、横軸は行の等間隔になる */
+const NO_YEAR = 2000
 /** 時刻の文字を比べられる数にする(時:分(:秒)・数・日付)。読めなければ NaN */
 const timeValue = (t: string) => {
-  const m = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(t.trim())
+  const s = t.trim()
+  const m = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(s)
   if (m) return Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3] ?? 0)
-  return /^-?\d+(\.\d+)?$/.test(t.trim()) ? Number(t) : Date.parse(t)
+  if (/^-?\d+(\.\d+)?$/.test(s)) return Number(s)
+  const d = DATE.exec(s)
+  // 年のない「1.5」は数として上で読むので、ここで . を日付の区切りに読むのは年のあるときだけ
+  if (d && (d[1] || !/^\d+\.\d+$/.test(s))) return Date.UTC(d[1] ? Number(d[1]) : NO_YEAR, Number(d[2]) - 1, Number(d[3]), Number(d[4] ?? 0), Number(d[5] ?? 0), Number(d[6] ?? 0))
+  return Date.parse(s)
 }
 /**
  * 出来事の時刻が、グラフの行のどこに当たるか(行の番号。行と行の間なら小数)。行の時刻と同じでなくても、
@@ -708,7 +754,11 @@ export function chartTimes(chart: Chart): number[] | null {
 
 /** しきい値。series はどの系列のものか(書いたときだけ。系列名か、単位の括弧書きを除いた名前) */
 export type ChartLimit = { value: number; label: string; series?: string }
-export type Chart = { x: string; series: string[]; rows: { at: string; values: (number | null)[] }[]; limits: ChartLimit[]; events: { at: string; label: string }[] }
+/** 時間の範囲(「最初の数日は除く」「障害の時間帯」など)。from・to は書いた時刻のまま(出来事と同じく行の間にも置ける) */
+export type ChartRange = { from: string; to: string; label: string }
+/** グラフの行。bands は系列ごとの信頼区間 [下限, 上限](値の欄に「9.0 [8.6..9.4]」と書いたときだけ。書かない系列は null) */
+export type ChartRow = { at: string; values: (number | null)[]; bands?: ([number, number] | null)[] }
+export type Chart = { x: string; series: string[]; rows: ChartRow[]; limits: ChartLimit[]; events: { at: string; label: string }[]; ranges: ChartRange[] }
 /** 系列名の末尾の括弧書き(単位)。全角・半角どちらの括弧も読む */
 export const SERIES_UNIT = /\s*[(（]([^()（）]+)[)）]\s*$/
 /**
@@ -765,10 +815,11 @@ const num = (t: string) => {
 
 /**
  * 時系列グラフの中身。1行目が見出し(「時刻 | 系列1 | 系列2」)、続く行が「時刻 | 値 | 値」。
- * 「= 値 | ラベル | 系列」はしきい値の横線(系列は省ける)、「@ 時刻 | 出来事」は出来事の縦線。読めない行の番号は bad に返す
+ * 「= 値 | ラベル | 系列」はしきい値の横線(系列は省ける)、「@ 時刻 | 出来事」は出来事の縦線、
+ * 「@ 開始..終了 | 文」は時間の範囲の網(出来事と同じ @ にしたのは、どちらも時刻に付ける注記で、書き手が範囲か点かを .. の有無だけで選べるように)。読めない行の番号は bad に返す
  */
 function parseChart(body: string[]): { chart: Chart; bad: number[] } {
-  const chart: Chart = { x: "", series: [], rows: [], limits: [], events: [] }
+  const chart: Chart = { x: "", series: [], rows: [], limits: [], events: [], ranges: [] }
   const bad: number[] = []
   let head = false
   body.forEach((raw, k) => {
@@ -779,15 +830,26 @@ function parseChart(body: string[]): { chart: Chart; bad: number[] } {
       const v = num(cells[0])
       if (v === null) bad.push(k)
       else chart.limits.push({ value: v, label: cells[1] ?? "", ...(cells[2] ? { series: cells[2] } : {}) })
-    } else if (l.startsWith("@")) chart.events.push({ at: cells[0], label: cells[1] ?? "" })
+    } else if (l.startsWith("@")) {
+      const span = /^(.+?)\s*\.\.\s*(.+)$/.exec(cells[0])
+      if (span) chart.ranges.push({ from: span[1], to: span[2], label: cells[1] ?? "" })
+      else chart.events.push({ at: cells[0], label: cells[1] ?? "" })
+    }
     else if (!head) {
       head = true
       chart.x = cells[0]
       chart.series = cells.slice(1)
     } else {
-      const values = chart.series.map((_, i) => num(cells[i + 1] ?? ""))
-      if (values.every((v) => v === null)) bad.push(k)
-      chart.rows.push({ at: cells[0], values })
+      // 値の後ろの「[下限..上限]」は信頼区間(A/B の結果など、点だけでは差が誤差の内か読めないため)
+      const parts = chart.series.map((_, i) => /^(.*?)\s*\[\s*(.+?)\s*\.\.\s*(.+?)\s*\]$/.exec(cells[i + 1] ?? ""))
+      const values = chart.series.map((_, i) => num(parts[i]?.[1] ?? cells[i + 1] ?? ""))
+      const bands = parts.map((m): [number, number] | null => {
+        const lo = m && num(m[2])
+        const hi = m && num(m[3])
+        return lo === null || hi === null || lo === undefined || hi === undefined ? null : [lo, hi]
+      })
+      if (values.every((v) => v === null) || parts.some((m, i) => m && !bands[i])) bad.push(k)
+      chart.rows.push({ at: cells[0], values, ...(bands.some(Boolean) ? { bands } : {}) })
     }
   })
   return { chart, bad }
@@ -1253,13 +1315,32 @@ export function validate(raw: unknown): Validation {
     })
   }
   spec.endpoints.forEach((e, i) => {
-    e.errors.forEach((x, j) => need(!!(x.status || x.code), `endpoints.${i}.errors.${j}`, `${e.id} のエラーに status(HTTP の状態)か code(エラーの名前)を書いてください`))
+    e.errors.forEach((x, j) => {
+      need(!!(x.status || x.code), `endpoints.${i}.errors.${j}`, `${e.id} のエラーに status(HTTP の状態)か code(エラーの名前)を書いてください`)
+      checkFields(x.headers, `endpoints.${i}.errors.${j}.headers`)
+      checkFieldChanges(e.id, x.headers, `endpoints.${i}.errors.${j}.headers`)
+    })
     checkFields(e.request, `endpoints.${i}.request`)
     checkFields(e.response.fields, `endpoints.${i}.response.fields`)
     checkFieldChanges(e.id, e.request, `endpoints.${i}.request`)
     checkFieldChanges(e.id, e.response.fields, `endpoints.${i}.response.fields`)
   })
   spec.data.tables.forEach((t, i) => checkFields(t.columns, `data.tables.${i}.columns`))
+  // 索引: 列はそのテーブルにあるもの。名前は一意
+  spec.data.tables.forEach((t, i) => {
+    const names = new Set(t.columns.map((c) => c.name))
+    const seenIdx = new Set<string>()
+    t.indexes.forEach((x, j) => {
+      const p = `data.tables.${i}.indexes.${j}`
+      for (const [k, col] of [...x.columns, ...(x.before?.columns ?? [])].entries())
+        need(names.has(indexColumn(col).name), `${p}.columns`, `${t.name} の索引の列 "${indexColumn(col).name}" がテーブルにありません(${k < x.columns.length ? "columns" : "before.columns"})`)
+      if (x.name) {
+        if (seenIdx.has(x.name)) errors.push({ path: `${p}.name`, message: `${t.name} の索引 "${x.name}" が重複しています` })
+        seenIdx.add(x.name)
+      }
+      if (x.change === "modified" && !x.before) warnings.push({ path: p, message: `${t.name} の索引${x.name ? ` "${x.name}"` : ""} は変更(modified)ですが、変更前の値(before)がありません。列の並びを変えたなら before: { columns: [...] } を書いてください` })
+    })
+  })
 
   // 置き換え先は削除した要素にだけ書く
   for (const x of elements(spec)) {
@@ -1290,7 +1371,7 @@ export function validate(raw: unknown): Validation {
     spec.review.focus.forEach((f, i) => {
       if (focusIds.has(f.id) || all.has(f.id)) errors.push({ path: `review.focus.${i}.id`, message: `ID "${f.id}" が重複しています` })
       focusIds.add(f.id)
-      f.targets.forEach((t, j) => need(all.has(t), `review.focus.${i}.targets.${j}`, `参照 "${t}" がありません`))
+      f.targets.forEach((t, j) => need(all.has(t) || columns.has(t), `review.focus.${i}.targets.${j}`, `参照 "${t}" がありません(要素ID か「テーブル名.列名」)`))
       if (!f.code.length) warnings.push({ path: `review.focus.${i}.code`, message: `${f.id} に見るべきコード(code)がありません` })
     })
     if (spec.review.focus.length > MAX_FOCUS)
@@ -1344,6 +1425,17 @@ export function validate(raw: unknown): Validation {
         need(b.chart.series.length > 0 && b.chart.rows.length > 1, at, "```chart の1行目に「時刻 | 系列」の見出し、続けて「時刻 | 値」の行を2行以上書いてください")
         b.bad.forEach((k) => warnings.push({ path: `文書 ${b.line + k + 1} 行目`, message: "グラフの行の値が数として読めません" }))
         b.chart.events.forEach((e) => chartPos(b.chart, e.at) >= 0 || warnings.push({ path: at, message: `出来事の時刻 "${e.at}" が、グラフの行の時刻の範囲にありません(読めないか、最初の行より前・最後の行より後)` }))
+        b.chart.rows.forEach((r) =>
+          r.bands?.forEach((band, i) => {
+            const v = r.values[i]
+            if (band && (band[0] > band[1] || (v !== null && (v < band[0] || v > band[1])))) warnings.push({ path: at, message: `"${r.at}" の「${b.chart.series[i]}」の信頼区間 [${band[0]}..${band[1]}] は、下限・値・上限の順に並べてください` })
+          }),
+        )
+        b.chart.ranges.forEach((r) => {
+          const bad = [r.from, r.to].filter((t) => chartPos(b.chart, t) < 0)
+          if (bad.length) warnings.push({ path: at, message: `範囲の時刻 ${bad.map((t) => `"${t}"`).join("・")} が、グラフの行の時刻の範囲にありません(読めないか、最初の行より前・最後の行より後)` })
+          else if (chartPos(b.chart, r.from) >= chartPos(b.chart, r.to)) warnings.push({ path: at, message: `範囲 "${r.from}..${r.to}" は、開始を終了より前に書いてください` })
+        })
         b.chart.limits.forEach((l) => !l.series || limitSeries(b.chart, l.series) >= 0 || warnings.push({ path: at, message: `しきい値の系列 "${l.series}" が見出しにありません(書けるのは ${b.chart.series.join(" / ")})` }))
       }
       if (b.type === "trace") {

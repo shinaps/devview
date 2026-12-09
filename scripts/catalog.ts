@@ -73,6 +73,42 @@ spec.endpoints.push({
   ],
   response: { status: "201", fields: [{ name: "captured_at", type: "string", null: true, desc: "売上を確定した時刻", change: "modified", before: { null: false } }] },
 })
+// 返すヘッダのあるエラー・エラーの新規・すべてのメソッド(ANY)の見本も、カタログでだけ足す
+spec.endpoints.push({
+  id: "E-11",
+  method: "ANY",
+  path: "/v1/*",
+  component: "api",
+  summary: "公開 API のすべて。上限を超えたら 429 を返す。",
+  change: "modified",
+  calls: [{ from: "web", to: "api", label: "呼ぶ" }, { to: "db", label: "上限を読む" }],
+  response: { status: "200", fields: [{ name: "RateLimit-Remaining", in: "header", type: "integer", required: true, desc: "残りの回数", change: "new" }] },
+  errors: [
+    { status: "429", code: "rate_limited", desc: "上限を超えた", change: "new", headers: [{ name: "Retry-After", type: "integer", required: true, desc: "再試行まで待つ秒数" }] },
+    { status: "503", code: "maintenance", desc: "メンテナンス中", change: "removed" },
+  ],
+})
+// 複合索引(列の順・DESC・一意)の足し・消しと、保持期限の文の中のチップの見本も、カタログでだけ足す
+spec.data.tables.push({
+  store: "db",
+  name: "sessions",
+  change: "modified",
+  desc: "ログインの記録。1行が1つの端末のログイン。",
+  retention: "最後に使ってから30日([[api]] が毎晩消す)",
+  accessedBy: ["api"],
+  columns: [
+    { name: "id", type: "TEXT", key: "PK" },
+    { name: "member_id", type: "TEXT", ref: "members.id" },
+    { name: "last_seen_at", type: "TEXT", desc: "UTC。最後に使った時刻。" },
+  ],
+  indexes: [
+    { name: "sessions_member_seen", columns: ["member_id", "last_seen_at DESC"], change: "new", desc: "メンバーの端末を新しい順に読む。" },
+    { name: "sessions_member", columns: ["member_id"], change: "removed", desc: "上の索引の先頭の列で足りる。" },
+    { name: "sessions_id_member", columns: ["id", "member_id"], unique: true },
+  ],
+})
+// 設計どおりの照合に根拠(note)を書いた見本も、カタログでだけ足す
+Object.assign(spec.review.items.find((r: { target: string }) => r.target === "US-1"), { note: "写真を10枚続けて送り、10枚とも一覧に出ることを確かめた。" })
 spec.feature = { ...spec.feature, id: "catalog", title: "devview 部品カタログ", summary: "文書に埋め込める書き方と部品の一覧" }
 const file = join(mkdtempSync(join(tmpdir(), "devview-catalog-")), "catalog.json")
 writeFileSync(file, JSON.stringify(spec))

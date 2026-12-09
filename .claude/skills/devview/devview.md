@@ -78,7 +78,7 @@ devview やこのスキルの問題に気づいたら、作業中のプロジェ
 - 状態遷移図 `` ```states `` の中に `待機 -> 処理中: きっかけ` の行
 - ファイルツリー `` ```tree `` の中に2文字ずつ字下げしたパス(フォルダは `/` で終える)。名前の後ろに `+` `~` `-`(新規・変更・削除)と説明
 - 数値 `` ```stats `` の中に `1.8s | 説明 | 補足 | bad` の行(良し悪しは `good` / `bad` / `warn`。良し悪しを付けない行は4つ目を省く)
-- 時系列グラフ `` ```chart `` の1行目に `時刻 | 系列 | 系列`、続けて `09:00 | 0.2 | 0.1` の行。`= 1 | しきい値` で横線、`@ 09:10 | 出来事` で縦線(縦軸は1本。単位が違えば別のグラフに。桁の離れた系列は自動で別のグラフに分かれる。共通の単位は系列名の末尾に `(万円)` のように書けば軸に1回出る)。分かれたとき、しきい値は値の桁の合うグラフに引くので、どの系列のものかを `= 5 | 5xx のアラート | 5xx の割合` と3つ目に書けばその系列のグラフに引く。出来事の縦線は分かれた全グラフに引く(名前は一番上だけ)
+- 時系列グラフ `` ```chart `` の1行目に `時刻 | 系列 | 系列`、続けて `09:00 | 0.2 | 0.1` の行。`= 1 | しきい値` で横線、`@ 09:10 | 出来事` で縦線、`@ 09:10..09:40 | 障害の時間帯` で範囲に網、値を `9.0 [8.6..9.4]` と書けば信頼区間の帯(縦軸は1本。値の範囲に合わせ 0 からは始めない。1列目が時刻・日付なら横軸は間隔どおり。単位が違えば別のグラフに。桁の離れた系列は自動で別のグラフに分かれる。共通の単位は系列名の末尾に `(万円)` のように書けば軸に1回出る)。分かれたとき、しきい値は値の桁の合うグラフに引くので、どの系列のものかを `= 5 | 5xx のアラート | 5xx の割合` と3つ目に書けばその系列のグラフに引く。出来事の縦線と範囲の網は分かれた全グラフに引く(名前は一番上だけ)
 - トレース `` ```trace `` の中に `区間 | 始まり | 長さ | slow` の行(2文字の字下げで入れ子)。数は ms で、`90s`・`7min` と単位を付けてもよい(表示は長さに合わせて ms・s・min)
 - 表のセルに記号1つ(`✓` `✗` `△`)だけ書くと色が付く(権限・網羅の表に)。`済み` / `作業中` / `未着手` / `決定待ち` だけを書くと色つきのピルになる(対策・対応の表の状態に)。セルでも `[[ID]]` のチップが使える
 - 左右の比較 `` ```compare 変更前 | 変更後 `` の中を `---` の行で左右に分ける(中身は Markdown)
@@ -111,7 +111,7 @@ devview やこのスキルの問題に気づいたら、作業中のプロジェ
 
 - `review.focus`(見るべき所)は、人が判断すべき所だけを大事な順に。観点は `aspect`。判断の要らない変更は `review.omitted` に1文でまとめる。設計の `impacts` にない影響がコードにあれば `aspect: "impact"` で出し、受け入れるかを `ask` で聞く。
 - `code` には、その判断で照らす箇所を読む順にすべて並べる(食い違うと壊れる定義や使う側も)。各箇所は `path`・`line` と、要る部分だけの `diff`。ファイルの中身は HTML に入らず、`diff` だけが書いたまま入るので、秘密の値は伏せる(本物の `.env` の差分は check が知らせる)。
-- `review.items` は、新規・変更・削除の要素とストーリーに1件ずつ `ok` / `diff`(設計と違う)/ `missing`(未実装・削除が残っている)。`diff` と `missing` には `note` と `code`。設計は書き換えず、違いを受け入れると決まってから直す。
+- `review.items` は、新規・変更・削除の要素とストーリーに1件ずつ `ok` / `diff`(設計と違う)/ `missing`(未実装・削除が残っている)。`diff` と `missing` には `note` と `code`。`ok` でも、測った値など確かめた根拠があれば `note` に書く(一覧にその行が出る)。設計は書き換えず、違いを受け入れると決まってから直す。
 
 ### セクション早見表
 
@@ -127,12 +127,13 @@ devview やこのスキルの問題に気づいたら、作業中のプロジェ
 | `stories[]` | **`id`** `US-n`, **`who`**, **`want`**, `why`, `acceptance[]`, `refs[]`(実現する `F-n` / `E-n` / 部品 id) |
 | `flows[]` | **`id`** `F-n`, **`title`**, **`participants[]`**(フローに出てくる部品 id), **`steps[]`** |
 | `flows[].steps[]` | **`from`**(participants のどれか), **`to`**(participants のどれか), **`label`**(何をするかを短く(例: 写真の URL をもらう)。図では「from → to: label」と1行で読む), `type`(`call` 既定 / `return` / `async`), `must`(見落とすと困る要点なら true。再生しなくても読めるよう、手順図のその手順のラベルに印を付け、その下に say を出す), `say`(その手順の説明(1〜2文)。何が起きて、なぜそうするかを語るように書く。再生のときに図と一緒に出す), `when`(分岐の枝の条件(例: 上限内なら)。続けて書いた when のある手順は、どれか1つだけが起きる1つの分岐になり、⑤a・⑤b と同じ番号の枝で描かれる。枝は2つ以上、同じ from から), `story` `US-n`, `change` |
-| `endpoints[]` | **`id`** `E-n`, **`method`**(REST は `GET` / `POST` / `PUT` / `PATCH` / `DELETE`。手続き名で呼ぶ API(tRPC・GraphQL・gRPC など)は `query`(読む)/ `mutation`(変える)/ `subscription`(購読)/ `rpc`(そのほか)), **`path`**(REST はパス(例: `/photos/:id`)。手続き型(query など)は手続き名(例: `expense.create`)), **`component`**, `summary`, `auth`, `cache`(どこで・どれだけ・何で破棄するか。しないなら「しない」), `calls[]`(この API の処理がたどる部品のつながり。呼び出し元からその先のストアまで。新規・変更の API には書く(API のカードに、呼び出し元からストアまでの流れを手順図か1行で出すのに使う。書かないと check が注意する)), `change`, `before {method, path}`(変更(modified)の API の、変更前のメソッドとパス。変わった方だけを書く(例: `{ path: "/v1/charges" }`)。カードの見出しに、前の方を取り消し線で「POST /v1/charges → POST /v2/payments」と出す), `replacedBy`, `request[]`, **`response {status, fields}`**, `errors[]`(`status` と `code` のどちらかは書く。HTTP の数字がない API は `code` だけ) |
+| `endpoints[]` | **`id`** `E-n`, **`method`**(REST は `GET` / `POST` / `PUT` / `PATCH` / `DELETE`。すべてのメソッドを受けるなら `ANY`(`*` も可)。手続き名で呼ぶ API(tRPC・GraphQL・gRPC など)は `query`(読む)/ `mutation`(変える)/ `subscription`(購読)/ `rpc`(そのほか)), **`path`**(REST はパス(例: `/photos/:id`)。手続き型(query など)は手続き名(例: `expense.create`)), **`component`**, `summary`, `auth`, `cache`(どこで・どれだけ・何で破棄するか。しないなら「しない」), `calls[]`(この API の処理がたどる部品のつながり。呼び出し元からその先のストアまで。新規・変更の API には書く(API のカードに、呼び出し元からストアまでの流れを手順図か1行で出すのに使う。書かないと check が注意する)), `change`, `before {method, path}`(変更(modified)の API の、変更前のメソッドとパス。変わった方だけを書く(例: `{ path: "/v1/charges" }`)。カードの見出しに、前の方を取り消し線で「POST /v1/charges → POST /v2/payments」と出す), `replacedBy`, `request[]`, **`response {status, fields}`**, `errors[]`(`status` と `code` のどちらかは書く。HTTP の数字がない API は `code` だけ) |
 | `endpoints[].calls[]` | `from`(省くとこの API の部品), **`to`**(部品 id), `label`(短い動詞), `async`, `both`(双方向), `change` |
-| `endpoints[].request[]`・`endpoints[].response.fields[]` | **`name`**, `in`(`path` / `query` / `header` / `body` 既定), **`type`**, `required`, `null`(null を返す・受けるなら true), `desc`, `change`, `before {type, required, in, null}`(変更(modified)の項目の、変更前の値。変わった属性だけを書く(例: `{ type: "string" }`)。API の表で、前の値を取り消し線で今の値と並べる。名前を変えたときは renamedFrom に書く), `renamedFrom`(名前を変えた項目の、変更前の名前(例: `source` を `payment_method` にしたなら、name は `payment_method`、renamedFrom は `source`)。change は `modified` にする。削除と新規の2行に分けず、1行で「source → payment_method」と出す), `fields[]`(中身を入れ子で) |
-| `endpoints[].errors[]` | `status`(HTTP の状態(例: `404`)), `code`(エラーの名前(例: `UNAUTHORIZED`)), `desc` |
-| `data.tables[]` | **`store`**(部品 id), **`name`**, `file`, `change`, `replacedBy`, `desc`(テーブルの説明(何が1行か・何に使うか)。カードとER図の箱の見出しの下に出す), `retention`(保持期限(例: `400日`、`無期限`、`パーティションごとに90日`)。カードとER図の箱に出す), `accessedBy[]`(部品 id), `columns[]` |
-| `data.tables[].columns[]` | **`name`**, **`type`**, `key`(`PK`(主キー) / `UQ`(一意) / `IDX`(インデックス) / `PART`(パーティションのキー) / `CLUSTER`(クラスタのキー)を空白で区切って(例: `PK`、`UQ IDX`、`PART`)。複合主キーは、組になる列それぞれに `PK` を付ける(札に「複合」と出る)。外部キーは `ref` に書く), `ref`(外部キーの参照先。`テーブル名.列名` か `テーブル名`(主キーを指す)。ER図に線を引き、`UQ` なら1対1、なければ1対多で描く), `null`(NULL を許すなら true。外部キーなら「相手がいなくてもよい」(0か1)として描く), `desc`, `change`, `before {name, type, key, ref, null}`(変更(modified)の列の、変更前の値。変わった属性だけを書く(例: `{ type: "INTEGER" }`)。ER図で、変わった所を強調する。列の名前を変えたときは renamedFrom に書く), `renamedFrom`(名前を変えた列の、変更前の列名(例: `is_admin` を `role` にしたなら、name は `role`、renamedFrom は `is_admin`)。change は `modified` にする。ER図の変更前の側に前の名前で出す。型などほかの属性の変更は before に書く), `fields[]`(中身を入れ子で) |
+| `endpoints[].request[]`・`endpoints[].response.fields[]`・`endpoints[].errors[].headers[]` | **`name`**, `in`(`path` / `query` / `header` / `body` 既定), **`type`**, `required`, `null`(null を返す・受けるなら true), `desc`, `change`, `before {type, required, in, null}`(変更(modified)の項目の、変更前の値。変わった属性だけを書く(例: `{ type: "string" }`)。API の表で、前の値を取り消し線で今の値と並べる。名前を変えたときは renamedFrom に書く), `renamedFrom`(名前を変えた項目の、変更前の名前(例: `source` を `payment_method` にしたなら、name は `payment_method`、renamedFrom は `source`)。change は `modified` にする。削除と新規の2行に分けず、1行で「source → payment_method」と出す), `fields[]`(中身を入れ子で) |
+| `endpoints[].errors[]` | `status`(HTTP の状態(例: `404`)), `code`(エラーの名前(例: `UNAUTHORIZED`)), `desc`, `change`, `headers[]`(そのエラーのときに返すヘッダ(例: 429 の `Retry-After`)。書き方は項目と同じ) |
+| `data.tables[]` | **`store`**(部品 id), **`name`**, `file`, `change`, `replacedBy`, `desc`(テーブルの説明(何が1行か・何に使うか)。カードとER図の箱の見出しの下に出す), `retention`(保持期限(例: `400日`、`無期限`、`パーティションごとに90日`)。カードとER図の箱に出す), `accessedBy[]`(部品 id), `columns[]`, `indexes[]`(索引(複合索引も1つで)。カードと ER 図の箱に1つの索引として出す。複合索引の列に key の IDX を付けない(単独の索引があるように見える)) |
+| `data.tables[].columns[]` | **`name`**, **`type`**, `key`(`PK`(主キー) / `UQ`(一意) / `IDX`(1列だけの索引。複合索引はテーブルの indexes に) / `PART`(パーティションのキー) / `CLUSTER`(クラスタのキー)を空白で区切って(例: `PK`、`UQ IDX`、`PART`)。複合主キーは、組になる列それぞれに `PK` を付ける(札に「複合」と出る)。外部キーは `ref` に書く), `ref`(外部キーの参照先。`テーブル名.列名` か `テーブル名`(主キーを指す)。ER図に線を引き、`UQ`(またはその列だけの一意の索引)なら1対1、なければ1対多で描く), `null`(NULL を許すなら true。外部キーなら「相手がいなくてもよい」(0か1)として描く), `desc`, `change`, `before {name, type, key, ref, null}`(変更(modified)の列の、変更前の値。変わった属性だけを書く(例: `{ type: "INTEGER" }`)。ER図で、変わった所を強調する。列の名前を変えたときは renamedFrom に書く), `renamedFrom`(名前を変えた列の、変更前の列名(例: `is_admin` を `role` にしたなら、name は `role`、renamedFrom は `is_admin`)。change は `modified` にする。ER図の変更前の側に前の名前で出す。型などほかの属性の変更は before に書く), `fields[]`(中身を入れ子で) |
+| `data.tables[].indexes[]` | `name`(索引の名前), **`columns[]`**(列名を索引の順に。降順は `created_at DESC`), `unique`(一意の索引なら true), `desc`, `change`, `before {columns, unique}`(変更(modified)の索引の、変更前の値。変わった属性だけを書く) |
 | `data.buckets[]` | **`store`**(部品 id), **`name`**, `key`(例: `{user_id}/{uuid}`), `change`, `replacedBy`, `rules[]` |
 | `decisions[]` | **`id`** `D-n`, **`title`**, `why`, `alt`(採らなかった案), `targets[]`(任意の ID) |
 | `impacts[]` | **`id`** `I-n`, **`when`**(きっかけ), **`then`**(起きること), `why`, `scope`(範囲: どのデータの何件に効くか), `reversible`(元に戻せるか: `yes` / `partial`(一部だけ) / `no`。わからなければ書かない), `reversibleWhy`(戻せる・戻せない理由や、戻すときの手順(1文)), `cost`(費用・負荷の増え方), `targets[]`(任意の ID か「テーブル名.列名」。きっかけ側と受ける側の両方) |
@@ -140,9 +141,9 @@ devview やこのスキルの問題に気づいたら、作業中のプロジェ
 | `questions[].options[]` | **`title`**, `pros`(長所(1文)), `cons`(短所(1文)) |
 | `assumptions[]` | 前提(文字列)。文書に `` ```devview assumptions `` を置けばその所に、置かなければ文書の終わりに「前提」として必ず出るので、本文に書き写さない |
 | `review` | `updated`, `source`(ブランチ・コミット・PR), `summary`(実装の全体像を1〜2文), `focus[]`(見るべき所。大事な順), `omitted`(判断の要らない変更の要約), `items[]`(設計との照合)。実装後に足す |
-| `review.focus[]` | **`id`** `R-n`, **`title`**, **`aspect`**, `why`(なぜ見るべきか、何に効くか), `ask`(人に決めてほしいこと), `targets[]`(関係する設計の要素), `code[]`(照らし合わせる箇所を読む順に) |
+| `review.focus[]` | **`id`** `R-n`, **`title`**, **`aspect`**, `why`(なぜ見るべきか、何に効くか), `ask`(人に決めてほしいこと), `targets[]`(関係する設計の要素の ID か「テーブル名.列名」), `code[]`(照らし合わせる箇所を読む順に) |
 | `review.focus[].code[]`・`review.items[].code[]` | **`path`**(リポジトリのルートからの相対パス), `line`, `diff`(unified 形式の、判断に要る部分) |
-| `review.items[]` | **`target`**(要素の ID), **`status`**(`ok` / `diff` / `missing`), `note`(diff なら設計とどう違うか、missing なら何が残っているか), `code[]` |
+| `review.items[]` | **`target`**(要素の ID), **`status`**(`ok` / `diff` / `missing`), `note`(ok なら確かめた根拠(測った値など)、diff なら設計とどう違うか、missing なら何が残っているか), `code[]` |
 
 - `change` は `new` / `modified` / `removed`。既存のままなら付けない。
 - `aspect`(見るべき所の観点)は `ux`(体験)・`design`(設計)・`extensibility`(拡張性)・`performance`(性能)・`security`(セキュリティ)・`data`(データ)・`reliability`(信頼性)・`cleanup`(削除・整理)・`impact`(設計にない影響)。
@@ -157,7 +158,7 @@ devview やこのスキルの問題に気づいたら、作業中のプロジェ
 
 - 1行に1つ。中身は `fields` に入れ子で書き、配列は `type` で示す(`Photo[]`)。
 - 変わるフィールドだけに `change` を付ける(既存の API に1つ足すなら、API は `modified`、足したものは `new`)。
-- 複合主キーは、組になる列それぞれに `key: "PK"` を付ける(カードとER図の札に「複合」と出る)。パーティション・クラスタのキーは `PART` / `CLUSTER` で書き、`IDX` で代用しない。テーブルの説明は `desc`、保持期限は `retention` に書く。列の `desc`(単位・時間帯・意味)はカードにもER図にも常に出るので、新人が読んで迷う列には必ず書く。
+- 複合主キーは、組になる列それぞれに `key: "PK"` を付ける(カードとER図の札に「複合」と出る)。パーティション・クラスタのキーは `PART` / `CLUSTER` で書き、`IDX` で代用しない。複合索引は列ごとの `IDX` ではなく、テーブルの `indexes` に1つで書く(`columns` は索引の順、降順は `"created_at DESC"`、一意は `unique: true`)。テーブルの説明は `desc`、保持期限は `retention` に書く。列の `desc`(単位・時間帯・意味)はカードにもER図にも常に出るので、新人が読んで迷う列には必ず書く。
 
 ### ストーリーとフロー
 
