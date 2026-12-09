@@ -1,10 +1,11 @@
 import { endpointLinks, type Endpoint, type Field, type Flow } from "@shinaps/devview-schema"
 import { Markdown } from "../components/Markdown"
 import { ArrowDownToLine, ArrowUpFromLine, MoveRight, Workflow } from "lucide-react"
-import type { ReactNode } from "react"
+import { useMemo, type ReactNode } from "react"
 import { TableCell, TableRow } from "@/components/ui/table"
-import { Card, CardHead, Change, CompName, FieldTable, FieldTree, FieldType, ImpactOf, Method, Pill, RefChip, ReviewOf, RowId, Tag } from "../components/parts"
+import { Card, CardHead, Change, CompName, circled, FieldTable, FieldTree, FieldType, ImpactOf, Method, Pill, RefChip, ReviewOf, RowId, Tag } from "../components/parts"
 import { useSpecData } from "../lib/store"
+import { drawnFlows } from "../lib/doc"
 import { FlowSteps } from "../components/FlowSteps"
 import { cn } from "@/lib/utils"
 
@@ -109,18 +110,11 @@ export function EndpointCard({ e }: { e: Endpoint }) {
       </div>
       {/*
         処理がたどる部品は、ストーリーのフローと同じ手順図で見せる(名前を並べるより、構成図の上の線で経路がわかる)。
-        ただし短い一本道は1行の流れにする: 2〜3段の経路に高い図と再生バーを付けると、同じような図が API の数だけ並んで文書が長くなり、図から得るものもない
+        ただし次の2つは1行の流れにする:
+        - 文書に描いた手順図の手順に含まれる経路: 同じ部品・同じ線の図が続けて並び、文書が長くなるだけなので、その手順図へのリンクを添える
+        - 短い一本道: 2〜3段の経路に高い図と再生バーを付けると、同じような図が API の数だけ並んで文書が長くなり、図から得るものもない
       */}
-      {e.calls.length > 0 &&
-        (isChain(e) ? (
-          <div className="border-t border-line px-4.5 py-3">
-            <CallsChain e={e} />
-          </div>
-        ) : (
-          <div className="border-t border-line">
-            <FlowSteps flow={callsFlow(e)} />
-          </div>
-        ))}
+      {e.calls.length > 0 && <Calls e={e} />}
     </Card>
   )
 }
@@ -134,7 +128,47 @@ function isChain(e: Endpoint): boolean {
   return components.size <= CHAIN_MAX && components.size === links.length + 1 && links.every((k, i) => k.from !== k.to && (i === 0 || k.from === links[i - 1].to))
 }
 
-/** 短い一本道のたどる部品。部品の名前のチップを矢印でつなぎ、矢印に手順のラベルを添える(例: Web → API → photos テーブル) */
+/**
+ * たどる部品の見せ方。文書に描いた手順図に同じ経路があればその手順図へのリンク付きの1行、短い一本道なら1行、ほかは手順図
+ */
+function Calls({ e }: { e: Endpoint }) {
+  const { model } = useSpecData()
+  const drawn = useMemo(() => drawnFlows(model.spec, model.flowsOf), [model])
+  const { links } = endpointLinks(e)
+  const same = model.spec.flows.find((f) => drawn.has(f.id) && within(links, f.steps))
+  if (!same && !isChain(e))
+    return (
+      <div className="border-t border-line">
+        <FlowSteps flow={callsFlow(e)} />
+      </div>
+    )
+  return (
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line px-4.5 py-3">
+      <CallsChain e={e} />
+      {same && (
+        <span data-same-route className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+          <RefChip id={same.id} />
+          と同じ経路
+        </span>
+      )}
+    </div>
+  )
+}
+
+/**
+ * 経路の線(呼ぶ側 → 呼ばれる側)が、この順に手順の中に出てくるか(間にほかの手順を挟んでもよい)。
+ * ラベルは比べない: API の calls とフローの手順は書き手が別々に書くので言い回しが揃わないが、同じ線を同じ順にたどれば図は同じになる
+ */
+function within(links: { from: string; to: string }[], steps: { from: string; to: string }[]): boolean {
+  let j = 0
+  for (const s of steps) if (j < links.length && s.from === links[j].from && s.to === links[j].to) j++
+  return j === links.length
+}
+
+/**
+ * たどる部品を、部品の名前のチップを矢印でつないだ1行で出し、矢印に手順のラベルを添える(例: Web → API → photos テーブル)。
+ * 前の行き先から出ない手順(API から2つの部品を順に呼ぶなど)は、区切りを入れて呼ぶ側のチップから始め直す(つなげて書くと、呼んでいない線があるように読める)
+ */
 function CallsChain({ e }: { e: Endpoint }) {
   const { model } = useSpecData()
   const { links } = endpointLinks(e)
@@ -145,9 +179,10 @@ function CallsChain({ e }: { e: Endpoint }) {
   )
   return (
     <div data-chain className="flex flex-wrap items-center gap-x-2 gap-y-2">
-      {chip(links[0].from)}
       {links.map((k, i) => (
         <span key={i} className="contents">
+          {i > 0 && k.from !== links[i - 1].to && <span aria-hidden="true" className="mx-1 h-4 w-px bg-line-2" />}
+          {(i === 0 || k.from !== links[i - 1].to) && chip(k.from)}
           <span className={cn("inline-flex items-center gap-1.5 text-xs text-muted-foreground", k.change === "removed" && "text-err line-through")}>
             {k.label && <span>{k.label}</span>}
             {k.async && <span className="rounded border border-line px-1 text-fine">待たない</span>}
@@ -180,13 +215,18 @@ export function FlowBlock({ flow, first, anchor }: { flow: Flow; first?: boolean
           <ReviewOf id={flow.id} label />
         </span>
       </div>
-      {/* 見落とすと困る手順(must)の説明は、再生しなくても読めるよう図の上に注意の囲みで出す(書き手が本文に書き写さなくてよいように) */}
-      {flow.steps.some((s) => s.must && s.say) && (
-        <div data-must className="px-4.5 pt-2 text-sm">
-          <Markdown text={"> [!WARNING]\n" + flow.steps.flatMap((s, i) => (s.must && s.say ? [`> **手順 ${i + 1}** ${s.say}`] : [])).join("\n>\n")} />
-        </div>
-      )}
-      <FlowSteps flow={flow} />
+      <FlowSteps flow={flow}>
+        {/*
+          見落とすと困る手順(must)の説明は、再生しなくても読めるよう注意の囲みで出す(書き手が本文に書き写さなくてよいように)。
+          置き場所は図の下: 図より上に置くと、読み手がまだ図の番号を見ていないうちに「③」を読むことになる。
+          番号は図の線のラベルと同じ丸数字にし、図の中のどの線の話かを目で探せるようにする
+        */}
+        {flow.steps.some((s) => s.must && s.say) && (
+          <div data-must>
+            <Markdown text={"> [!WARNING]\n" + flow.steps.flatMap((s, i) => (s.must && s.say ? [`> ${circled(i + 1)} **${s.label}** ${s.say}`] : [])).join("\n>\n")} />
+          </div>
+        )}
+      </FlowSteps>
     </section>
   )
 }

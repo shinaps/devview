@@ -1,7 +1,7 @@
 import { zonesOf, type Flow, type Spec } from "@shinaps/devview-schema"
 import { ArrowRight, ChevronLeft, ChevronRight, CornerDownLeft, IterationCw, Pause, Play } from "lucide-react"
-import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react"
-import { cn } from "@/lib/utils"
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react"
+import { cn, reveal } from "@/lib/utils"
 import { ScopedSpec, useSpecData } from "../lib/store"
 import { ArchCanvas } from "../doc/ArchCanvas"
 import { Markdown } from "./Markdown"
@@ -59,8 +59,9 @@ function momentsOf(flow: Flow): number[][] {
  * 大きな構成図の上で、たどる線に ①②③ と番号を振る。
  * 再生すると場面を時間で進め、線の上をやりとりの向きに点が流れ、その線のそばに場面の説明(say)が吹き出しで出る(動画のように置いておけば流れが追える)。
  * バーは時間とともに伸び、場面の区切りを越えると次の場面に変わる(止まって見えて、再生中か迷わないように)。進む・戻る・速さ・バーでの移動と、キーボード(スペースで再生/停止、←→で1場面)で操作できる。
+ * children は再生の操作の下に出す(must の注意など、図の番号を見たあとに読むもの)
  */
-export function FlowSteps({ flow }: { flow: Flow }) {
+export function FlowSteps({ flow, children }: { flow: Flow; children?: ReactNode }) {
   const { model } = useSpecData()
   const moments = useMemo(() => momentsOf(flow), [flow])
   const scoped = useMemo(() => scopeTo(model.spec, flow), [model.spec, flow])
@@ -112,6 +113,30 @@ export function FlowSteps({ flow }: { flow: Flow }) {
     elapsed.current = p === null ? 0 : durs[p]
     setPos(p)
   }
+  // 場面が変わったら、今の場面の吹き出しが画面の外にあるとき、見える所まで本文を送る。
+  // 背の高い図では、吹き出しが再生の操作から数百 px 上に出て画面の外になり、「次へ」を押しても何も変わらないように見えるため。
+  // 吹き出しは React Flow の描き直しのあとに置かれ、前の場面の場所から新しい場所へなめらかに動くので、
+  // 置き場所が決まって(data-side)動きが止まるまでフレームごとに見てから送る(動いている途中の場所で測ると、行き先とずれる)。
+  // 見えていれば動かさない(reveal の nearest)
+  const box = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (activeKey === undefined) return
+    let frame = 0
+    let left = 60
+    let prev = ""
+    const look = () => {
+      // 前の場面の吹き出しを測らないよう、中身がいまの場面のものかで見分ける
+      const el = box.current?.querySelector(`[data-bubble][data-side] > div:has([data-scene="${activeKey}"])`)
+      const r = el?.getBoundingClientRect()
+      const at = r ? `${Math.round(r.left)},${Math.round(r.top)}` : ""
+      if (el && at === prev) return reveal(el, "nearest")
+      prev = at
+      if (left-- > 0) frame = requestAnimationFrame(look)
+      else if (el) reveal(el, "nearest")
+    }
+    frame = requestAnimationFrame(look)
+    return () => cancelAnimationFrame(frame)
+  }, [activeKey])
   const route = useMemo(
     () => ({
       steps: flow.steps,
@@ -152,7 +177,7 @@ export function FlowSteps({ flow }: { flow: Flow }) {
   }
   return (
     // スペースはボタンの上でも再生/停止にする。ボタンが押されるのは離したとき(keyup)なので、そこで止めて二重に切り替えない
-    <div className="px-4.5 pt-1 pb-4" onKeyDown={onKey} onKeyUp={(e) => e.key === " " && e.preventDefault()}>
+    <div ref={box} className="px-4.5 pt-1 pb-4" onKeyDown={onKey} onKeyUp={(e) => e.key === " " && e.preventDefault()}>
       {/* 図を主役にする: 図を幅いっぱいに大きく描き、その下に操作を置く。場面の説明は図の線(自分自身への手順はその部品)のそばに出す */}
       <div className="grid grid-cols-[minmax(0,1fr)] gap-2 text-sm leading-normal">
         <ScopedSpec spec={scoped}>
@@ -183,9 +208,12 @@ export function FlowSteps({ flow }: { flow: Flow }) {
               />
             ))}
           </div>
-          {/* 場面の数ではなく手順の番号で出す(待たない手順はまとめて1場面になるので、場面の番号だと本文の「手順 N」と合わない) */}
+          {/*
+            場面の数ではなく手順の番号で出す(待たない手順はまとめて1場面になるので、場面の番号だと本文の「手順 N」と合わない)。
+            再生する前は「– / 5」だと何の数かわからないので、手順の数を「5手順」と書く
+          */}
           <span data-pos className="min-w-14 text-center whitespace-nowrap text-muted-foreground tabular-nums">
-            {pos === null ? "–" : moments[pos].length > 1 ? `${moments[pos][0] + 1}–${moments[pos].at(-1)! + 1}` : moments[pos][0] + 1} / {flow.steps.length}
+            {pos === null ? `${flow.steps.length}手順` : `${moments[pos].length > 1 ? `${moments[pos][0] + 1}–${moments[pos].at(-1)! + 1}` : moments[pos][0] + 1} / ${flow.steps.length}`}
           </span>
           <button
             type="button"
@@ -196,6 +224,7 @@ export function FlowSteps({ flow }: { flow: Flow }) {
             {rate}×
           </button>
         </div>
+        {children}
       </div>
     </div>
   )
@@ -204,7 +233,7 @@ export function FlowSteps({ flow }: { flow: Flow }) {
 /** 場面の説明。いま光っている手順を、構成図のその手順の線(自分自身への手順はその部品)のそばに吹き出しで出す(図と文を目で行き来しなくてよいように) */
 function CaptionBody({ flow, steps }: { flow: Flow; steps: number[] }) {
   return (
-    <div className="grid gap-2">
+    <div data-scene={steps.join(",")} className="grid gap-2">
       {steps.map((i) => (
         <StepRow key={i} flow={flow} i={i} />
       ))}
