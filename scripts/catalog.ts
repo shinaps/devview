@@ -45,6 +45,18 @@ spec.flows.push({
     { from: "api", to: "web", label: "差し替え済み", type: "return" },
   ],
 })
+// 分岐のある流れ(どれか1つだけが起きる枝)の見本も、カタログでだけ足す
+spec.flows.push({
+  id: "F-8",
+  title: "写真を登録する",
+  participants: ["web", "api", "files", "db"],
+  steps: [
+    { from: "web", to: "api", label: "登録を頼む", say: "送り終えたら、画面は API に登録を頼みます。" },
+    { from: "api", to: "api", label: "署名の期限を確かめる" },
+    { from: "api", to: "db", label: "INSERT", when: "期限内なら", say: "写真の行を書き込み、一覧に出るようにします。" },
+    { from: "api", to: "files", label: "送られた写真を消す", when: "切れていたら", must: true, say: "期限の切れた URL で送った写真は登録せず、置き場所から消します。" },
+  ],
+})
 // API の変更前と変更後(版を上げたパス・型の変更・改名)の見本も、カタログでだけ足す
 spec.endpoints.push({
   id: "E-10",

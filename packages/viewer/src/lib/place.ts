@@ -16,6 +16,8 @@ export type Obstacles = {
   lines?: Pt[][]
   /** 隠してはいけない線のラベル(手順の番号とラベル)。吹き出しが説明している当の手順の文が読めなくなるため */
   labels?: Rect[]
+  /** 隠したくない文字(ゾーンの見出し・光っていない線のラベル)。小さいので、文字の面積で割って数える(丸ごと隠しても軽く数えられないように) */
+  marks?: Rect[]
   /** なるべく隠したくない箱(ほかの部品) */
   others?: Rect[]
   /** なるべく隠したくない線。部品の説明の吹き出しは、光っている線より部品を避ける(線は一部が隠れてもたどれるが、部品は名前ごと隠れる) */
@@ -75,14 +77,19 @@ export function placeBubble(size: { w: number; h: number }, target: Rect, gap: n
     let s = 0
     // 隠してはいけないもの(光っている線・両端の箱)と、枠の外(見えない)は、ほかの箱との重なりより桁違いに重く数える。
     // 同じ重さだと、ほかの箱を避けるために大事な線の上へ乗ることがあった
-    for (const v of o.avoid ?? []) s += (100 * cut(r, v)) / a
+    // 隠した割合でも数える(ほかの部品を隠した割合の重さ(4)より必ず重くする。小さな箱を丸ごと隠しても、吹き出しの面積で割ると軽く見えるため)
+    for (const v of o.avoid ?? []) s += (100 * cut(r, v)) / a + (40 * cut(r, v)) / Math.max(1, area(v))
     for (const l of o.lines ?? []) s += (100 * inside(r, l)) / Math.max(w, h)
     // ラベルは吹き出しより小さいので、吹き出しの面積で割ると丸ごと隠しても軽く数えられる。ラベルの面積で割った分も足す。
     // ただし部品や線より重くはしない(ラベルを避けるために光っている部品の上へ乗るほうが、説明しているものを隠すので悪い)
     for (const v of o.labels ?? []) s += (100 * cut(r, v)) / a + (10 * cut(r, v)) / Math.max(1, area(v))
-    for (const v of o.others ?? []) s += cut(r, v) / a
+    // ほかの部品・見出し・ラベルは、隠した割合で数える(吹き出しの面積で割ると、小さな部品や見出しを丸ごと隠しても軽く数えられた)。
+    // 光っている線・部品(100 の重さ)よりは軽くし、隠さずに置けないときは、ほかの部品の上に置く
+    for (const v of o.marks ?? []) s += (3 * cut(r, v)) / Math.max(1, area(v))
+    for (const v of o.others ?? []) s += (4 * cut(r, v)) / Math.max(1, area(v))
     for (const l of o.softLines ?? []) s += inside(r, l) / Math.max(w, h)
-    if (o.bounds) s += (100 * (a - cut(r, o.bounds))) / a
+    // 枠の外は見えない(文が切れて読めない)ので、少しでもはみ出す候補は、ほかの部品や見出しを隠す候補より重く数える
+    if (o.bounds) s += (300 * (a - cut(r, o.bounds))) / a
     // 場面が変わっても、同じ置き方で済むならそのままにする(吹き出しが飛び回らないように)
     return s + i * 0.002 - (p.key === prev ? 0.05 : 0)
   }
