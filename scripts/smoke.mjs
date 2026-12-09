@@ -136,6 +136,20 @@ for (const [name, sandbox] of Object.entries(frames)) {
             // 構成図では、波及する部品が浮き、ほかは薄くなる
             if (!(await app.locator("main .react-flow__node-comp .opacity-45").count())) throw new Error("影響を選んでも構成図で波及する部品が浮かない")
           })
+        // 列をそろえた一覧・表(data-cols): 同じ列の中身は、どの行でも同じ位置から始まる(行ごとに列を決めるとずれる)
+        await step(`spec ${s} ${v} columns`, async () => {
+          const bad = await app.locator("main").evaluate((m) => {
+            const out = []
+            for (const box of m.querySelectorAll("[data-cols]")) {
+              const rows = [...box.querySelectorAll("[data-row], tr")].map((r) => [...r.children].filter((c) => c.getClientRects().length).map((c) => Math.round(c.getBoundingClientRect().left)))
+              // 左右に並べた表は別の列の組なので、行の始まりごとに比べる
+              const groups = Map.groupBy(rows.filter((r) => r.length), (r) => r[0])
+              for (const g of groups.values()) for (const r of g) r.forEach((x, i) => g[0][i] !== undefined && Math.abs(x - g[0][i]) > 1 && out.push(`${box.getAttribute("aria-label") ?? box.tagName} の ${i + 1} 列目が ${x} と ${g[0][i]}`))
+            }
+            return out
+          })
+          if (bad.length) throw new Error(`列がそろっていない: ${bad.slice(0, 3).join(" / ")}`)
+        })
         // 構成図: 線のラベルが部品の下に隠れたり、ラベルどうしが重なったりしない
         // API のビューでは、API ごとの構成図(calls があるときだけ出る)も同じく確かめる
         if (v === "overview" || (v === "api" && (await app.locator("main .react-flow").count())))

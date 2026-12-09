@@ -1,6 +1,7 @@
 import { ASPECT_LABEL, type FocusAspectKind, type ReviewStatusKind } from "@specview/schema"
 import { CircleHelp, Database, Eraser, Gauge, LifeBuoy, MousePointerClick, Puzzle, Shapes, ShieldCheck, Zap, type LucideIcon } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
+import { cn } from "@/lib/utils"
 import { Card, chipsClass, CodeLocations, List, Page, Prose, RefChip, RefTag, ReviewCounts, ReviewMark, Row, RowId, Section } from "../components/parts"
 import { useSpecData } from "../lib/store"
 
@@ -42,23 +43,24 @@ export function Review() {
             return (
               <Card key={f.id} data-ref={f.id} className="p-0">
                 <div className="grid gap-3 px-4.5 py-4">
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                  {/* 題・説明・聞きたいこと・関係する要素は ID の列の右で頭をそろえる(観点の札の幅で題の位置が変わらないよう、札は右端に置く)。コードは幅を使うので左端から */}
+                  <div className="grid grid-cols-[44px_minmax(0,1fr)_auto] items-start gap-x-3">
                     <RowId>{f.id}</RowId>
+                    <h3 className="text-base font-semibold">{f.title}</h3>
                     <Badge variant="secondary">
                       <Icon aria-hidden="true" />
                       {ASPECT_LABEL[f.aspect]}
                     </Badge>
-                    <h3 className="text-base font-semibold">{f.title}</h3>
                   </div>
-                  {f.why && <p className="max-w-[80ch] text-sm text-muted-foreground">{f.why}</p>}
+                  {f.why && <p className="ml-14 max-w-[80ch] text-sm text-muted-foreground max-md:ml-0">{f.why}</p>}
                   {f.ask && (
-                    <p className="flex max-w-[80ch] gap-2 rounded-lg bg-primary-soft px-3 py-2 text-sm">
+                    <p className="ml-14 flex max-w-[80ch] gap-2 rounded-lg bg-primary-soft px-3 py-2 text-sm max-md:ml-0">
                       <CircleHelp size={15} aria-hidden="true" className="mt-0.5 flex-none text-primary" />
                       {f.ask}
                     </p>
                   )}
                   {f.targets.length > 0 && (
-                    <div className={chipsClass}>
+                    <div className={cn(chipsClass, "ml-14 max-md:ml-0")}>
                       {f.targets.map((t) => (
                         <RefChip key={t} id={t} />
                       ))}

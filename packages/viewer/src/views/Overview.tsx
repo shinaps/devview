@@ -1,5 +1,5 @@
 import { ArrowRight, CircleHelp, Lightbulb, ListChecks, ScanSearch, Trash2, Zap } from "lucide-react"
-import { ChipText, ImpactFacts, impactSevere, List, Page, Prose, RefTag, ReviewCounts, Row, RowId, RowSide, Section } from "../components/parts"
+import { ChipText, ImpactFacts, impactSevere, List, Page, RefTag, ReviewCounts, Row, RowId, RowSide, Section } from "../components/parts"
 import { refTitle, viewsFor } from "../lib/model"
 import { useSpecData, useUI } from "../lib/store"
 import { ArchCanvas } from "./ArchCanvas"
@@ -15,7 +15,7 @@ export function Overview() {
     <Page title={f.title} sub={f.summary}>
       {/* 影響は、細部を読まなくても目に入るよう、構成図より上(概要のいちばん上)に出す */}
       {s.impacts.length > 0 && (
-        <Prose className="mb-10">
+        <div className="mb-10">
           <Section icon={Zap} title="影響">
             <List className="border-[color-mix(in_srgb,var(--color-mod)_40%,var(--color-line))]">
               {s.impacts.map((x) => (
@@ -40,11 +40,12 @@ export function Overview() {
               ))}
             </List>
           </Section>
-        </Prose>
+        </div>
       )}
       <ArchCanvas />
 
-      <Prose className="mt-10">
+      {/* 一覧は構成図と同じ幅に並べ、右端をそろえる(文の長さは行の中で抑える) */}
+      <div className="mt-10">
         {viewsFor(s).includes("review") && <ReviewSummary />}
 
         <Removed />
@@ -89,14 +90,14 @@ export function Overview() {
 
         {s.assumptions.length > 0 && (
           <Section icon={ListChecks} title="前提">
-            <ul className="grid list-disc gap-1.5 pl-4.5 text-muted-foreground marker:text-faint">
+            <ul className="grid max-w-[80ch] list-disc gap-1.5 pl-4.5 text-muted-foreground marker:text-faint">
               {s.assumptions.map((a) => (
                 <li key={a}>{a}</li>
               ))}
             </ul>
           </Section>
         )}
-      </Prose>
+      </div>
     </Page>
   )
 }

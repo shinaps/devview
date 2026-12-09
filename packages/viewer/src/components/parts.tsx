@@ -125,8 +125,9 @@ export const listClass = "divide-y divide-line overflow-hidden rounded-xl border
 /**
  * 行のグリッド。先頭は ID の列(44px)、アイコンだけの行は 16px。
  * 本文が折り返しても ID と右端は1行目に揃える(上揃え)。狭い画面では右端の列を本文の下へ回す。
+ * 一覧は図と同じ幅に広げるので、本文は読める長さ(80字)で折り返す。
  */
-export const rowClass = cva("grid w-full min-h-12 items-start gap-3 px-4.5 py-3 text-left text-base", {
+export const rowClass = cva("grid w-full min-h-12 items-start gap-3 px-4.5 py-3 text-left text-base [&>:nth-child(2)]:max-w-[80ch]", {
   variants: {
     lead: {
       id: "grid-cols-[44px_minmax(0,1fr)_auto] max-md:grid-cols-[44px_minmax(0,1fr)]",
@@ -200,22 +201,28 @@ const COL_TRACK = {
   desc: "minmax(12rem,1fr)",
 } as const
 export type FieldCol = keyof typeof COL_TRACK
+/** 列の幅の並び(grid-template-columns)。表を並べる親が、列をそろえるために使う */
+export const fieldTracks = (cols: FieldCol[]) => cols.map((c) => COL_TRACK[c]).join(" ")
 
 /**
  * フィールド表。罫線と、変更のある行の左端の色を持つ。
  * 列の幅を中身に合わせるため、広い画面では表をグリッドで並べる(table の自動レイアウトは、説明が長いと短い列まで折り返す)。
  * 狭い画面では1行目に名前と型、2行目に説明の形に積む。
  */
-export function FieldTable({ cols, children }: { cols: FieldCol[]; children: ReactNode }) {
+/**
+ * shared を付けると、列の幅を自分で持たず、親のグリッド(fieldTracks で組んだもの)の列に乗る。
+ * 同じカードの中の表どうしで、説明などの列の始まりをそろえるときに使う(表ごとに幅を決めると列がずれる)。
+ */
+export function FieldTable({ cols, shared, children }: { cols: FieldCol[]; shared?: boolean; children: ReactNode }) {
   return (
     <Table
-      style={{ "--cols": cols.map((c) => COL_TRACK[c]).join(" ") } as CSSProperties}
+      style={shared ? undefined : ({ "--cols": fieldTracks(cols) } as CSSProperties)}
       className={cn(
+        shared ? "md:contents md:[&_tbody]:col-span-full md:[&_tbody]:grid md:[&_tbody]:grid-cols-subgrid md:[&_tr]:contents md:[&_td:last-child]:col-[3/-1]" : "md:block md:[&_tbody]:grid md:[&_tbody]:grid-cols-(--cols) md:[&_tr]:contents",
         "[&_tr[data-change=new]_td:first-child]:shadow-[inset_2px_0_var(--color-new)] [&_tr[data-change=modified]_td:first-child]:shadow-[inset_2px_0_var(--color-mod)] [&_tr[data-change=removed]_td:first-child]:shadow-[inset_2px_0_var(--color-err)]",
         // 削除する行は名前と型に取り消し線を引く(説明は理由を読めるよう線を引かない)
         // 名前は inline-flex の中にあり、取り消し線が子に伝わらないので code にも直接引く
         "[&_tr[data-change=removed]_td:not(:last-child)]:line-through [&_tr[data-change=removed]_td:not(:last-child)]:decoration-err/70 [&_tr[data-change=removed]_td:first-child_code]:line-through [&_tr[data-change=removed]_td:first-child_code]:decoration-err/70",
-        "md:block md:[&_tbody]:grid md:[&_tbody]:grid-cols-(--cols) md:[&_tr]:contents",
         "max-md:block max-md:[&_tbody]:block",
         "max-md:[&_tr]:flex max-md:[&_tr]:flex-wrap max-md:[&_tr]:items-baseline max-md:[&_tr]:gap-x-3 max-md:[&_tr]:gap-y-1 max-md:[&_tr]:border-b max-md:[&_tr]:border-line max-md:[&_tr]:px-4.5 max-md:[&_tr]:py-2.5 max-md:[&_tr:last-child]:border-b-0",
         "max-md:[&_td]:border-0 max-md:[&_td]:p-0 max-md:[&_td:empty]:hidden max-md:[&_td:last-child]:basis-full",

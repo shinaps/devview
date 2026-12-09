@@ -1,6 +1,6 @@
 import type { Field } from "@specview/schema"
 import { ArrowDownToLine, ArrowUpFromLine, Network, OctagonAlert, Timer } from "lucide-react"
-import { useCallback, useMemo, type ReactNode } from "react"
+import { useCallback, useMemo, type CSSProperties, type ReactNode } from "react"
 import {
   Card,
   CardFoot,
@@ -11,6 +11,8 @@ import {
   emptyClass,
   FieldName,
   FieldTable,
+  fieldTracks,
+  type FieldCol,
   FieldTree,
   FieldType,
   listClass,
@@ -22,7 +24,6 @@ import {
   ReviewOf,
   rowClass,
   RowId,
-  RowSide,
   Tag,
 } from "../components/parts"
 import { Listbox, ListboxItem } from "@/components/ui/listbox"
@@ -32,14 +33,17 @@ import { endpointSpec } from "../lib/model"
 import { useSpecData, useUI } from "../lib/store"
 import { ArchCanvas } from "./ArchCanvas"
 
+/** 入出力とエラーの表が乗る列(リクエスト・レスポンス・エラーで同じにして、列の始まりをそろえる) */
+const TRACKS: FieldCol[] = ["name", "type", "desc"]
+
 function SubHead({ children }: { children: ReactNode }) {
-  return <h3 className="flex items-center gap-1.5 px-4.5 pt-4 pb-1.5 text-xs font-medium text-muted-foreground [&>svg]:text-faint">{children}</h3>
+  return <h3 className="col-span-full flex items-center gap-1.5 px-4.5 pt-4 pb-1.5 text-xs font-medium text-muted-foreground [&>svg]:text-faint">{children}</h3>
 }
 
 function Fields({ fields, optional }: { fields: Field[]; optional: string }) {
-  if (!fields.length) return <div className={emptyClass}>なし</div>
+  if (!fields.length) return <div className={cn(emptyClass, "col-span-full")}>なし</div>
   return (
-    <FieldTable cols={["name", "type", "desc"]}>
+    <FieldTable cols={["name", "type", "desc"]} shared>
       <FieldTree
         items={fields}
         row={(f, name) => (
@@ -86,31 +90,49 @@ export function Api() {
   if (!current) return null
   return (
     <Page title="API">
-      <Listbox aria-label="エンドポイント" className={listClass} value={current.id} onValueChange={onSelect}>
+      {/*
+        一覧は列を親のグリッドで1度だけ決め、行はそれに乗る(行ごとに列を決めると、右端の長さで説明の始まりがずれる)。
+        行の左右の余白は、端の細い列と列の間隔で取る(サブグリッドの行に余白を付けると、端の列が余白の分だけ狭くなる)。
+        列: ID・メソッド・パス・説明・キャッシュ・影響・照合・変更。印はそれぞれ自分の列に置き、縦にそろえる。
+        狭い画面では説明とキャッシュを外す(全文は下のカードにある)
+      */}
+      <Listbox
+        aria-label="エンドポイント"
+        data-cols
+        className={cn(
+          listClass,
+          "grid grid-cols-[6px_44px_max-content_fit-content(24rem)_minmax(0,1fr)_fit-content(14rem)_repeat(3,max-content)_6px] max-lg:grid-cols-[6px_44px_max-content_minmax(0,1fr)_repeat(3,max-content)_6px]",
+        )}
+        value={current.id}
+        onValueChange={onSelect}
+      >
         {eps.map((e) => (
           <ListboxItem
             key={e.id}
             value={e.id}
             label={`${e.method} ${e.path}`}
-            className={cn(rowClass({ interactive: true }), "items-center grid-cols-[44px_minmax(0,1.1fr)_minmax(0,1.2fr)_auto] max-lg:grid-cols-[44px_minmax(0,1fr)_auto] max-md:grid-cols-[44px_minmax(0,1fr)_auto]")}
+            className={cn(rowClass({ interactive: true }), "col-span-full grid-cols-subgrid items-center px-0 max-md:grid-cols-subgrid [&>:first-child]:col-start-2")}
             data-ref={e.id}
+            data-row
           >
             <RowId>{e.id}</RowId>
-            <span className="flex min-w-0 items-center gap-2.5">
-              <Method method={e.method} />
-              <code className={cn("min-w-0 truncate", e.change === "removed" && "text-muted-foreground line-through")} title={e.path}>
-                {e.path}
-              </code>
-            </span>
+            <Method method={e.method} />
+            <code className={cn("min-w-0 truncate", e.change === "removed" && "text-muted-foreground line-through")} title={e.path}>
+              {e.path}
+            </code>
             <span className="min-w-0 truncate text-muted-foreground max-lg:hidden" title={e.summary}>
               {e.summary}
             </span>
-            <RowSide className="my-0 max-md:col-start-auto">
-              {e.cache && <Cache text={e.cache} className="max-w-56 max-lg:hidden" />}
+            <span className="flex min-w-0 max-lg:hidden">{e.cache && <Cache text={e.cache} />}</span>
+            <span className="flex">
               <ImpactOf id={e.id} />
+            </span>
+            <span className="flex w-3.5">
               <ReviewOf id={e.id} />
+            </span>
+            <span className="flex">
               <Change change={e.change} />
-            </RowSide>
+            </span>
           </ListboxItem>
         ))}
       </Listbox>
@@ -140,45 +162,53 @@ export function Api() {
             </div>
           </section>
         )}
+        {/*
+          リクエスト・レスポンス・エラーの表を1つのグリッドに乗せ、列(名前・型・説明)の始まりをそろえる。
+          幅に余裕があればリクエストとレスポンスを左右に並べ、エラーは左の列に合わせる
+        */}
         <div className="@container">
-          <div className="grid @min-[880px]:grid-cols-2">
-          <section>
-            <SubHead>
-              <ArrowDownToLine size={13} />
-              リクエスト
-            </SubHead>
-            <Fields fields={current.request} optional="任意" />
-          </section>
-          <section className="border-t border-line @min-[880px]:border-t-0 @min-[880px]:border-l">
-            <SubHead>
-              <ArrowUpFromLine size={13} />
-              レスポンス <code className="text-ink">{current.response.status}</code>
-            </SubHead>
-            <Fields fields={current.response.fields} optional="省略あり" />
-          </section>
+          <div
+            data-cols
+            style={{ "--one": fieldTracks(TRACKS), "--two": `${fieldTracks(TRACKS)} ${fieldTracks(TRACKS)}` } as CSSProperties}
+            className="md:grid md:grid-cols-(--one) md:@min-[880px]:grid-cols-(--two) md:[&_[data-slot=table-container]]:contents"
+          >
+            <section className="col-span-full grid-cols-subgrid content-start md:grid md:@min-[880px]:col-span-3">
+              <SubHead>
+                <ArrowDownToLine size={13} />
+                リクエスト
+              </SubHead>
+              <Fields fields={current.request} optional="任意" />
+            </section>
+            <section className="col-span-full grid-cols-subgrid content-start border-t border-line md:grid md:@min-[880px]:col-span-3 md:@min-[880px]:border-t-0 md:@min-[880px]:border-l">
+              <SubHead>
+                <ArrowUpFromLine size={13} />
+                レスポンス <code className="text-ink">{current.response.status}</code>
+              </SubHead>
+              <Fields fields={current.response.fields} optional="省略あり" />
+            </section>
+            {current.errors.length > 0 && (
+              <section className="col-span-full grid-cols-subgrid content-start border-t border-line md:grid">
+                <SubHead>
+                  <OctagonAlert size={13} />
+                  エラー
+                </SubHead>
+                <FieldTable cols={["status", "name", "desc"]} shared>
+                  {current.errors.map((x) => (
+                    <TableRow key={x.code}>
+                      <TableCell>
+                        <code className="font-medium text-mod">{x.status}</code>
+                      </TableCell>
+                      <TableCell>
+                        <FieldName>{x.code}</FieldName>
+                      </TableCell>
+                      <TableCell className="text-muted-foreground">{x.desc}</TableCell>
+                    </TableRow>
+                  ))}
+                </FieldTable>
+              </section>
+            )}
           </div>
         </div>
-        {current.errors.length > 0 && (
-          <section className="border-t border-line">
-            <SubHead>
-              <OctagonAlert size={13} />
-              エラー
-            </SubHead>
-            <FieldTable cols={["status", "name", "desc"]}>
-              {current.errors.map((x) => (
-                <TableRow key={x.code}>
-                  <TableCell>
-                    <code className="font-medium text-mod">{x.status}</code>
-                  </TableCell>
-                  <TableCell>
-                    <FieldName>{x.code}</FieldName>
-                  </TableCell>
-                  <TableCell className="text-muted-foreground">{x.desc}</TableCell>
-                </TableRow>
-              ))}
-            </FieldTable>
-          </section>
-        )}
         <CardFoot>
           <div className={chipsClass}>
             <RefChip id={current.component} />

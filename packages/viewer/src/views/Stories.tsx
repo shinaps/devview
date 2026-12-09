@@ -136,16 +136,17 @@ function StoryCard({ story: st, flows, home, open, onToggle }: { story: Story; f
 function Endpoints({ items }: { items: Endpoint[] }) {
   const { go } = useUI()
   return (
-    <ul className="-mx-2 grid gap-px">
+    // 列(メソッド・パス・説明・移る印)は一覧で1度だけ決め、行はそれに乗る(行ごとに決めると、パスの長さで説明の始まりがずれる)
+    <ul data-cols className="-mx-2 grid grid-cols-[max-content_fit-content(20rem)_minmax(0,1fr)_max-content] gap-y-px max-md:grid-cols-[max-content_minmax(0,1fr)_max-content]">
       {items.map((e) => (
-        <li key={e.id}>
-          <button type="button" className="group/leave flex w-full cursor-pointer items-center gap-2.5 rounded-md px-2 py-1.25 text-left text-sm hover:bg-hover" onClick={() => go(e.id)} title={e.summary || undefined}>
+        <li key={e.id} className="col-span-full grid grid-cols-subgrid">
+          <button type="button" data-row className="group/leave col-span-full grid cursor-pointer grid-cols-subgrid items-center gap-x-2.5 rounded-md px-2 py-1.25 text-left text-sm hover:bg-hover" onClick={() => go(e.id)} title={e.summary || undefined}>
             <Method method={e.method} />
-            <code className="min-w-0 flex-none truncate max-md:flex-1" title={e.path}>
+            <code className="min-w-0 truncate" title={e.path}>
               {e.path}
             </code>
-            {e.summary && <span className="min-w-0 flex-1 truncate text-muted-foreground max-md:hidden">{e.summary}</span>}
-            <LeavesView id={e.id} className="ml-auto" />
+            <span className="min-w-0 truncate text-muted-foreground max-md:hidden">{e.summary}</span>
+            <LeavesView id={e.id} />
           </button>
         </li>
       ))}
