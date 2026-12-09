@@ -156,16 +156,23 @@ function blocks(lines: string[]): ReactNode[] {
         // GitHub と同じ囲みの書き方(> [!NOTE] など)。種類で色とアイコンを変える
         const alert = /^\[!(\w+)\]\s*$/.exec(p.lines[0] ?? "")
         const A = alert && ALERTS[alert[1].toUpperCase()]
-        if (A)
+        if (A) {
+          // 1行目に囲みの見出しと同じ言葉(「決めてほしいこと」など)を書いた文書は多い。二重に出さないよう落とす
+          const body = p.lines.slice(1)
+          const same = (l: string) => l.replace(/[*:：。\s]/g, "") === A.label
+          while (body.length && !body[0].trim()) body.shift()
+          if (body.length && same(body[0])) body.shift()
           return (
             <div key={i} data-alert className={cn("my-4 grid grid-cols-[auto_minmax(0,1fr)] gap-x-2.5 rounded-lg border px-3.5 py-2.5", A.className)}>
               <A.icon aria-hidden="true" className="mt-1" />
               <div>
                 <span className="block text-xs font-semibold">{A.label}</span>
-                {inline(joinLines(p.lines.slice(1)))}
+                {/* 囲みの中も箇条書き・段落を描く(1段落に詰めると、決めてほしい項目が読み分けられない) */}
+                <div className="[&>:first-child]:mt-1 [&>:last-child]:mb-0">{blocks(body)}</div>
               </div>
             </div>
           )
+        }
         return (
           <blockquote key={i} className="my-4 border-l-2 border-primary/50 bg-primary-soft/50 py-1.5 pr-3 pl-3.5">
             {inline(joinLines(p.lines))}
@@ -219,10 +226,12 @@ function inline(text: string): ReactNode {
 function InlineRef({ id }: { id: string }) {
   const { model } = useSpecData()
   const focus = model.spec.review?.focus.find((f) => f.id === id)
+  // 文の中では、題が長い要素(問い・影響など)は ID だけにする(題を全部出すと、文の途中に大きな箱が挟まり文が読めない。題はホバーで出る)
+  const long = (model.refs.get(id)?.title?.length ?? 0) > 16
   if (!focus)
     return (
       <span className="inline-flex align-middle">
-        <RefChip id={id} />
+        <RefChip id={id} idOnly={long} />
       </span>
     )
   return (

@@ -9,8 +9,9 @@ import { FlowSteps } from "../components/FlowSteps"
 /** API の詳細の1項目。見出しは小さく、中身は見出しの右にそろえる */
 function Part({ head, children }: { head: ReactNode; children: ReactNode }) {
   return (
-    <div className="grid grid-cols-[5.5rem_minmax(0,1fr)] gap-x-3 max-md:grid-cols-1 max-md:gap-y-1">
-      <div className="flex items-center gap-1.5 pt-px text-xs text-muted-foreground">{head}</div>
+    // 見出しの列は折り返さない(「返す 201」が「返/す」「20/1」と縦に割れないように)。ふつうは 7rem に揃い、長い見出しのときだけ広がる
+    <div className="grid grid-cols-[minmax(7rem,max-content)_minmax(0,1fr)] gap-x-3 max-md:grid-cols-1 max-md:gap-y-1">
+      <div className="flex items-center gap-1.5 pt-px text-xs whitespace-nowrap text-muted-foreground">{head}</div>
       <div className="min-w-0">{children}</div>
     </div>
   )

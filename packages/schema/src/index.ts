@@ -380,7 +380,7 @@ export const Spec = z.object({
   decisions: z.array(Decision).default([]),
   impacts: z.array(Impact).default([]),
   questions: z.array(Question).default([]),
-  assumptions: z.array(Text).default([]),
+  assumptions: doc(z.array(Text), "前提(文字列)。文書の終わりに「前提」として必ず出るので、本文に書き写さない").default([]),
   review: Review.optional(),
   // 文書(Markdown)。エージェントは JSON の中ではなく、同じ名前の .md(<id>.md)に書き、CLI が読み込んでここに入れる。
   // 長い Markdown を JSON の文字列に入れると、改行や引用符の書き方で崩れやすいため
@@ -557,6 +557,12 @@ export function chartPos(chart: Chart, at: string): number {
     if (v >= Math.min(a, b) && v <= Math.max(a, b) && a !== b) return i - 1 + (v - a) / (b - a)
   }
   return -1
+}
+
+/** 行の時刻を数にしたもの。全部読めて、増えていく順に並んでいるときだけ返す(グラフの横軸を時間に比例させるため) */
+export function chartTimes(chart: Chart): number[] | null {
+  const t = chart.rows.map((r) => timeValue(r.at))
+  return t.length > 1 && t.every((v, i) => Number.isFinite(v) && (i === 0 || v > t[i - 1])) ? t : null
 }
 
 export type Chart = { x: string; series: string[]; rows: { at: string; values: (number | null)[] }[]; limits: { value: number; label: string }[]; events: { at: string; label: string }[] }

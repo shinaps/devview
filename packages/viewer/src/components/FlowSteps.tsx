@@ -1,8 +1,8 @@
-import type { Flow } from "@shinaps/devview-schema"
+import { zonesOf, type Flow, type Spec } from "@shinaps/devview-schema"
 import { ArrowRight, ChevronLeft, ChevronRight, CornerDownLeft, Pause, Play } from "lucide-react"
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react"
 import { cn } from "@/lib/utils"
-import { useSpecData } from "../lib/store"
+import { ScopedSpec, useSpecData } from "../lib/store"
 import { ArchCanvas } from "../doc/ArchCanvas"
 import { Markdown } from "./Markdown"
 import { CompName, Pill } from "./parts"
@@ -12,6 +12,17 @@ const STEP_MS = 1800
 /** 説明を読み終えられるよう、長い説明の場面は文字数に合わせて長く見せる(1文字あたり。日本語を声に出さずに読む速さの目安) */
 const CHAR_MS = 110
 const MAX_MS = 8000
+
+/**
+ * 手順図に描く構成図は、手順に出てくる部品(と、それを囲むゾーン)だけにする。
+ * 構成図の全体を手順図ごとに描くと、関係のない部品が場所を取り、同じ大きな図が文書に何度も出て、たどる線が画面の外に出る
+ */
+function scopeTo(spec: Spec, flow: Flow): Spec {
+  const ids = new Set(flow.steps.flatMap((x) => [x.from, x.to]))
+  const components = spec.components.filter((c) => ids.has(c.id))
+  const zones = new Set(components.flatMap((c) => zonesOf(spec, c.zone)))
+  return { ...spec, components, zones: spec.zones.filter((z) => zones.has(z.id)), connections: spec.connections.filter((k) => ids.has(k.from) && ids.has(k.to)) }
+}
 
 /** 再生のときに図と一緒に出す説明 */
 const sayOf = (s: Flow["steps"][number]) => s.say ?? ""
@@ -39,6 +50,7 @@ function momentsOf(flow: Flow): number[][] {
 export function FlowSteps({ flow }: { flow: Flow }) {
   const { model } = useSpecData()
   const moments = useMemo(() => momentsOf(flow), [flow])
+  const scoped = useMemo(() => scopeTo(model.spec, flow), [model.spec, flow])
   const last = moments.length - 1
   const [pos, setPos] = useState<number | null>(null)
   const [playing, setPlaying] = useState(false)
@@ -136,7 +148,9 @@ export function FlowSteps({ flow }: { flow: Flow }) {
     <div className="px-4.5 pt-1 pb-4" onKeyDown={onKey} onKeyUp={(e) => e.key === " " && e.preventDefault()}>
       {/* 図を主役にする: 図を幅いっぱいに大きく描き、その下に操作を置く。場面の説明は図の線のそばに出す */}
       <div className="grid grid-cols-[minmax(0,1fr)] gap-2 text-sm leading-normal">
-        <ArchCanvas route={route} />
+        <ScopedSpec spec={scoped}>
+          <ArchCanvas route={route} />
+        </ScopedSpec>
         {active && !onEdge && (
           <div data-caption aria-live="polite" className="rounded-lg bg-soft px-3.5 py-2.5 text-base leading-relaxed">
             <CaptionBody flow={flow} steps={active} />

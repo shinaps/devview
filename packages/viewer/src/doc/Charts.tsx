@@ -1,4 +1,4 @@
-import { chartPos, type Chart, type Span } from "@shinaps/devview-schema"
+import { chartPos, chartTimes, type Chart, type Span } from "@shinaps/devview-schema"
 import { useLayoutEffect, useRef, useState } from "react"
 import { FONT, rem, textWidth } from "../lib/measure"
 import { cn } from "../lib/utils"
@@ -40,13 +40,36 @@ export function LineChart({ chart }: { chart: Chart }) {
     return () => ro.disconnect()
   }, [])
   const series = chart.series.slice(0, SERIES.length)
-  const M = { ...BASE, right: series.length > 1 ? labelRoom(series) : BASE.right }
   const n = chart.rows.length
+  // 横軸は、時刻が読めれば時間に比例させる(2分と10分の間隔が同じ幅に見えると、急な立ち上がりが緩やかに見える)。読めなければ行を等間隔に
+  const times = chartTimes(chart)
+  const frac = (i: number) => {
+    if (n === 1) return 0
+    if (!times) return i / (n - 1)
+    const a = Math.floor(i)
+    const v = a >= n - 1 ? times[n - 1] : times[a] + (i - a) * (times[a + 1] - times[a])
+    return (v - times[0]) / (times[n - 1] - times[0])
+  }
+  // 出来事の名前は、横に重なるなら段を下げる(くっついて1つの言葉に読めないように)。段の数だけ上の余白を足す
+  const evRows = (() => {
+    const right = [-Infinity, -Infinity]
+    return chart.events
+      .map((e, k) => ({ k, i: chartPos(chart, e.at), w: textWidth(e.label, FONT.sm, 500) }))
+      .sort((p, q) => p.i - q.i)
+      .reduce((m, e) => {
+        const px = frac(Math.max(0, e.i)) * (W - BASE.left - BASE.right)
+        const row = px >= right[0] + rem(0.75) ? 0 : px >= right[1] + rem(0.75) ? 1 : 0
+        right[row] = px + rem(0.25) + e.w
+        return m.set(e.k, row)
+      }, new Map<number, number>())
+  })()
+  const extra = [...evRows.values()].some((v) => v > 0) ? rem(1.375) : 0
+  const M = { ...BASE, top: BASE.top + extra, right: series.length > 1 ? labelRoom(series) : BASE.right }
   const vals = [...chart.rows.flatMap((r) => r.values.slice(0, series.length)), ...chart.limits.map((l) => l.value)].filter((v): v is number => v !== null)
   const ys = ticks(Math.min(0, ...vals), Math.max(...vals))
   const lo = ys[0]
   const hi = ys[ys.length - 1]
-  const x = (i: number) => M.left + (n === 1 ? 0 : (i / (n - 1)) * (W - M.left - M.right))
+  const x = (i: number) => M.left + frac(i) * (W - M.left - M.right)
   const y = (v: number) => M.top + (1 - (v - lo) / (hi - lo || 1)) * (H - M.top - M.bottom)
   const at = (label: string) => chartPos(chart, label)
   // 時刻の目盛りは重ならない数だけ間引く
@@ -90,13 +113,15 @@ export function LineChart({ chart }: { chart: Chart }) {
                 </text>
               ),
           )}
-          {chart.events.map((e) => {
+          {chart.events.map((e, k) => {
             const i = at(e.at)
             if (i < 0) return null
+            const row = evRows.get(k) ?? 0
+            const ty = M.top - rem(0.625) - (extra && row === 0 ? rem(1.375) : 0)
             return (
               <g key={e.at + e.label}>
-                <line x1={x(i)} x2={x(i)} y1={M.top - 6} y2={H - M.bottom} className="stroke-muted-foreground" strokeWidth={1} strokeDasharray="2 3" />
-                <text x={x(i) + rem(0.25)} y={M.top - rem(0.625)} className="fill-ink text-sm font-medium">
+                <line x1={x(i)} x2={x(i)} y1={ty + 4} y2={H - M.bottom} className="stroke-muted-foreground" strokeWidth={1} strokeDasharray="2 3" />
+                <text x={x(i) + rem(0.25)} y={ty} className="fill-ink text-sm font-medium">
                   {e.label}
                 </text>
               </g>
@@ -170,7 +195,7 @@ export function Trace({ spans }: { spans: Span[] }) {
         </div>
         {spans.map((s, i) => (
           <div key={i} data-span className="contents">
-            <div className={cn("flex h-8 items-center truncate", s.slow ? "font-medium text-err" : "text-ink")} style={{ paddingLeft: `${s.depth * 1.25}rem` }}>
+            <div className={cn("flex h-8 items-center whitespace-nowrap", s.slow ? "font-medium text-err" : "text-ink")} style={{ paddingLeft: `${s.depth * 1.25}rem` }}>
               {s.depth > 0 && <span aria-hidden="true" className="mr-1.5 text-faint">└</span>}
               {s.name}
             </div>

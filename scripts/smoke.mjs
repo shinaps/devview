@@ -452,6 +452,26 @@ const checkFrame = async (name, sandbox, scheme) => {
         )
         if (cut.length) throw new Error(`… で省略している: ${cut.slice(0, 3).join(" / ")}`)
       })
+      // 図の中の文字は、箱からはみ出したり切れたりしない(箱の大きさは文字を測って決め、入らなければ折り返す)
+      await step(`spec ${s} ${v} diagram text fits`, async () => {
+        await until(async () => !(await app.locator("main .react-flow.invisible").count()), 5000)
+        const cut = await app.locator("main").evaluate((m) =>
+          [...m.querySelectorAll(".react-flow__node *, .react-flow__edgelabel-renderer *")]
+            .filter((el) => el.children.length === 0 && el.textContent.trim() && (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1) && getComputedStyle(el).overflow !== "visible")
+            .map((el) => el.textContent.trim().slice(0, 40))
+            .concat(
+              // 箱そのものから中身がはみ出していないか(部品の箱は高さが決まっているので、折り返した文字が下にはみ出しうる)
+              [...m.querySelectorAll(".react-flow__node-comp > div")].flatMap((b) => {
+                const r = b.getBoundingClientRect()
+                // 名前と技術の行(説明の吹き出しは箱の外に出すものなので除く)
+                return [...b.querySelectorAll(":scope > span.flex-col > span")]
+                  .filter((t) => { const q = t.getBoundingClientRect(); return q.left < r.left - 1 || q.right > r.right + 1 || q.top < r.top - 1 || q.bottom > r.bottom + 1 })
+                  .map((t) => `箱 ${t.textContent.trim().slice(0, 30)}`)
+              }),
+            ),
+        )
+        if (cut.length) throw new Error(`図の文字が切れている: ${cut.slice(0, 3).join(" / ")}`)
+      })
       // 構成図: 線のラベルが部品の下に隠れたり、ラベルどうしが重なったりしない(再生の説明の吹き出しは、図の上に重ねて出すものなので除く)
       if (await app.locator("main .react-flow").count())
         await step(`spec ${s} ${v} labels`, async () => {

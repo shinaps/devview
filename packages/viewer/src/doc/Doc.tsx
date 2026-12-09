@@ -1,5 +1,5 @@
 import { embedGroups, fencePath, LIST_KINDS, parseDoc, parseInlineArch, type DocBlock, type ListKind, type Story } from "@shinaps/devview-schema"
-import { useMemo, useRef, useState, type ReactNode } from "react"
+import { createContext, useContext, useMemo, useRef, useState, type ReactNode } from "react"
 import { Card, CardHead, Checks, chipsClass, CodeBlock, CodeLine, RefChip, RowId } from "../components/parts"
 import { Toc } from "../components/Shell"
 import { docText } from "../lib/doc"
@@ -24,11 +24,15 @@ import { EndpointCard, FlowBlock } from "./Flow"
  * ストーリーとフロー・構成図・差分・一覧・時系列・状態遷移・ファイルツリー・数値・左右の比較)を埋め込む。部品は詳しい中身を最初から全部出し、押して開く所は作らない(文書だけで全部わかるように)。
  * 文は読みやすい幅で折り返し、部品は幅いっぱいに広げる。どちらも同じ左端から始める
  */
+/** 文書に ID を書いて直接置いたフロー。ストーリーの部品は、これらの手順図を描き直さず、そこへのチップにする(同じ図を2度出さない) */
+const PlacedFlows = createContext<Set<string>>(new Set())
+
 export function Doc() {
   const { model } = useSpecData()
   const f = model.spec.feature
   // 構成図に渡す強調の配列を、描き直しのたびに作り直さない(作り直すと配置し直しになる)
   const blocks = useMemo(() => parseDoc(docText(model.spec)), [model.spec])
+  const placed = useMemo(() => new Set(blocks.flatMap((b) => (b.type === "embed" ? b.ids.filter((id) => model.flows.has(id)) : []))), [blocks, model.flows])
   return (
     // 本文の列は画面の中央に置き(左右に目次と同じ幅の余白)、目次は右端に留める。画面が狭いときは目次を畳む
     <div className="@container/doc">
@@ -40,9 +44,18 @@ export function Doc() {
             {f.summary && <p className="mt-1.5 text-base text-muted-foreground">{f.summary}</p>}
           </header>
           <article className="text-base leading-[1.8]">
-            {blocks.map((b, i) => (
-              <Block key={i} block={b} />
-            ))}
+            <PlacedFlows value={placed}>
+              {blocks.map((b, i) => (
+                <Block key={i} block={b} />
+              ))}
+            </PlacedFlows>
+            {/* データに書いた前提は、文書のどこに置くかを書き手に選ばせず、終わりに必ず出す(数字や判断の前提が読み手に見えないままにならないように) */}
+            {model.spec.assumptions.length > 0 && (
+              <section data-assumptions className="mt-10 border-t border-line pt-4">
+                <h2 className="mb-2 text-sm font-semibold text-muted-foreground">前提</h2>
+                <Markdown text={model.spec.assumptions.map((a) => `- ${a}`).join("\n")} />
+              </section>
+            )}
           </article>
         </Column>
         <Toc />
@@ -364,14 +377,26 @@ function StoryHead({ st }: { st: Story }) {
  */
 function StoryFlow({ id }: { id: string }) {
   const { model } = useSpecData()
+  const placed = useContext(PlacedFlows)
   const flow = model.flows.get(id)
-  const st = flow ? model.spec.stories.find((s) => model.flowsOf(s.id).some((f) => f.id === id)) : model.spec.stories.find((s) => s.id === id)
+  // フローの ID なら、書き手が置きたいのはその手順図だけ(ストーリーの見出しは付けない)
+  const st = flow ? undefined : model.spec.stories.find((s) => s.id === id)
   const flows = flow ? [flow] : st ? model.flowsOf(st.id) : []
+  // 文書のほかの場所に置いた手順図は描き直さず、そこへのチップにする
+  const shown = flows.filter((f) => !flow && placed.has(f.id))
+  const drawn = flows.filter((f) => !shown.includes(f))
   return (
     <Card className="mb-5" {...(st ? { "data-ref": st.id } : {})}>
       {st && <StoryHead st={st} />}
-      {flows.map((f, i) => (
-        <div key={f.id} className={cn((st || i > 0) && "border-t border-line")}>
+      {shown.length > 0 && (
+        <div className={cn(chipsClass, "border-t border-line px-4.5 py-3")}>
+          {shown.map((f) => (
+            <RefChip key={f.id} id={f.id} />
+          ))}
+        </div>
+      )}
+      {drawn.map((f, i) => (
+        <div key={f.id} className={cn((st || i > 0 || shown.length > 0) && "border-t border-line")}>
           <FlowBlock flow={f} first anchor />
         </div>
       ))}
