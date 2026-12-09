@@ -2,6 +2,7 @@ import type { StateEdge } from "@shinaps/devview-schema"
 import ELK, { type ElkNode } from "elkjs/lib/elk.bundled.js"
 import { useEffect, useState } from "react"
 import { textWidth } from "../lib/measure"
+import { ZoomPane } from "../components/ZoomPane"
 
 const elk = new ELK()
 const NODE_H = 36
@@ -77,8 +78,8 @@ export function StateDiagram({ edges }: { edges: StateEdge[] }) {
   }, [key])
   if (!laid) return <div className="h-40 rounded-xl border border-line bg-panel" />
   return (
-    <div className="overflow-x-auto rounded-xl border border-line bg-panel p-3">
-      <svg role="img" aria-label={edges.map((e) => `${e.from} から ${e.to}${e.label ? `(${e.label})` : ""}`).join("、")} width={laid.width} height={laid.height} className="mx-auto block max-w-none">
+    <ZoomPane width={laid.width} height={laid.height} label="状態遷移図">
+      <svg role="img" aria-label={edges.map((e) => `${e.from} から ${e.to}${e.label ? `(${e.label})` : ""}`).join("、")} width={laid.width} height={laid.height} className="block max-w-none">
         <defs>
           <marker id="state-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
             <path d="M0,0 L10,5 L0,10 z" className="fill-muted-foreground" />
@@ -107,6 +108,6 @@ export function StateDiagram({ edges }: { edges: StateEdge[] }) {
           </g>
         ))}
       </svg>
-    </div>
+    </ZoomPane>
   )
 }

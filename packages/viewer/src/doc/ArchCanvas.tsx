@@ -2,13 +2,11 @@ import { type ChangeKind, type ComponentKind, type ReviewStatusKind, type Spec }
 import { Background, BaseEdge, EdgeLabelRenderer, Handle, MarkerType, MiniMap, Position, ReactFlow, ReactFlowProvider, useReactFlow, useViewport, type Edge, type EdgeProps, type Node, type NodeProps } from "@xyflow/react"
 import "@xyflow/react/dist/style.css"
 import ELK, { type ElkExtendedEdge, type ElkNode } from "elkjs/lib/elk.bundled.js"
-import { Maximize, Minus, Plus, Zap } from "lucide-react"
+import { Zap } from "lucide-react"
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
-import { Button } from "@/components/ui/button"
-import { ButtonGroup } from "@/components/ui/button-group"
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
 import { KindIcon, Pill, ReviewMark } from "../components/parts"
+import { ZoomButtons } from "../components/ZoomPane"
 import { useSpecData, useUI } from "../lib/store"
 
 const elk = new ELK()
@@ -599,23 +597,7 @@ const ARIA_LABELS = {
 
 function Controls({ onFit }: { onFit: () => void }) {
   const rf = useReactFlow()
-  const items = [
-    { label: "縮小", icon: Minus, run: () => rf.zoomOut({ duration: 150 }) },
-    { label: "拡大", icon: Plus, run: () => rf.zoomIn({ duration: 150 }) },
-    { label: "全体を表示", icon: Maximize, run: onFit },
-  ]
-  return (
-    <ButtonGroup className="rounded-lg bg-raised shadow-xs" aria-label="キャンバス操作">
-      {items.map((it) => (
-        <Tooltip key={it.label}>
-          <TooltipTrigger render={<Button variant="outline" size="icon-sm" className="bg-raised shadow-none" aria-label={it.label} onClick={it.run} />}>
-            <it.icon size={14} aria-hidden="true" />
-          </TooltipTrigger>
-          <TooltipContent side="top">{it.label}</TooltipContent>
-        </Tooltip>
-      ))}
-    </ButtonGroup>
-  )
+  return <ZoomButtons onOut={() => rf.zoomOut({ duration: 150 })} onIn={() => rf.zoomIn({ duration: 150 })} onFit={onFit} />
 }
 
 function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: Route }) {

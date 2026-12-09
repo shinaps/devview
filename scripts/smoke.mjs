@@ -101,6 +101,24 @@ const base = `http://127.0.0.1:${server.address().port}/`
 
 const browser = await launch()
 
+// 広い画面(1280〜4K): 目次は画面の右端に寄り、図や差分は本文の列幅に縛られず広がる。文と項目が主のカードは読める幅で止まる
+for (const width of [1280, 1920, 2560, 3840]) {
+  const ctx = await browser.newContext({ viewport: { width, height: Math.round(width * 0.5625) } })
+  const page = await ctx.newPage()
+  await page.goto(base + "smoke.html")
+  await page.locator("main article").first().waitFor({ timeout: 10000 }).catch(() => {})
+  const m = await page.evaluate(() => {
+    const toc = document.querySelector('nav[aria-label="目次"]')?.getBoundingClientRect()
+    const wide = [...document.querySelectorAll('main [data-block="arch"], main [data-block="diff"]')].map((e) => e.getBoundingClientRect().width)
+    const text = [...document.querySelectorAll("main [data-ref^='I-'], main [data-ref^='D-']")].map((e) => e.getBoundingClientRect().width)
+    return { toc: toc ? innerWidth - toc.right : null, wide: Math.max(0, ...wide), text: Math.max(0, ...text) }
+  })
+  if (m.toc === null || m.toc > 64) failures.push(`[幅 ${width}] 目次が画面の右端にない(右に ${m.toc}px 空いている)`)
+  if (m.wide < width - 13 * 16 - 200) failures.push(`[幅 ${width}] 図や差分が幅いっぱいに広がらない(${Math.round(m.wide)}px)`)
+  if (m.text > 1440) failures.push(`[幅 ${width}] 文が主のカードが広がりすぎる(${Math.round(m.text)}px)`)
+  await ctx.close()
+}
+
 for (const [name, sandbox] of Object.entries(frames)) {
   for (const scheme of ["light", "dark"]) {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: scheme })

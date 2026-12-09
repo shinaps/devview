@@ -1,5 +1,5 @@
 import { fencePath, LIST_KINDS, parseDoc, type DocBlock, type ListKind, type Story } from "@shinaps/devview-schema"
-import { useMemo } from "react"
+import { useMemo, type ReactNode } from "react"
 import { Card, CardHead, Checks, chipsClass, CodeBlock, CodeLine, KindIcon, RefChip, RowId } from "../components/parts"
 import { Toc } from "../components/Shell"
 import { docText } from "../lib/doc"
@@ -28,9 +28,10 @@ export function Doc() {
   // 構成図に渡す強調の配列を、描き直しのたびに作り直さない(作り直すと配置し直しになる)
   const blocks = useMemo(() => parseDoc(docText(model.spec)), [model.spec])
   return (
-    // 目次は本文の右に並べ、スクロールしても見えるように留める。画面が狭いときは目次は畳む(本文の幅を優先する)
+    // 目次は画面の右端の列に置き、スクロールしても見えるように留める。画面が狭いときは目次は畳む(本文の幅を優先する)。
+    // 幅の上限は付けない: 広い画面では、図・表・差分などの部品が使える幅いっぱいまで広がる(文は下の Block で読みやすい行長に折り返す)
     <div className="@container/doc">
-      <div className="grid max-w-[1760px] animate-page-in gap-x-12 px-10 pt-9 pb-24 motion-reduce:animate-none max-md:px-4 max-md:pt-5 max-md:pb-12 @min-[1100px]/doc:grid-cols-[minmax(0,1fr)_13rem]">
+      <div className="grid animate-page-in gap-x-12 px-10 pt-9 pb-24 motion-reduce:animate-none max-md:px-4 max-md:pt-5 max-md:pb-12 @min-[1100px]/doc:grid-cols-[minmax(0,1fr)_13rem]">
         <div className="min-w-0">
           <header className="mb-6">
             <h1 className="text-xl font-semibold tracking-[-0.02em]">{f.title}</h1>
@@ -162,13 +163,29 @@ function Embed({ id }: { id: string }) {
   if (!ref) return null
   switch (ref.kind) {
     case "endpoint":
-      return <EndpointCard e={model.endpoints.get(id)!} />
+      return (
+        <Text>
+          <EndpointCard e={model.endpoints.get(id)!} />
+        </Text>
+      )
     case "table":
-      return <TableCard t={s.data.tables.find((t) => t.name === id)!} />
+      return (
+        <Text>
+          <TableCard t={s.data.tables.find((t) => t.name === id)!} />
+        </Text>
+      )
     case "bucket":
-      return <BucketCard b={s.data.buckets.find((b) => b.name === id)!} />
+      return (
+        <Text>
+          <BucketCard b={s.data.buckets.find((b) => b.name === id)!} />
+        </Text>
+      )
     case "impact":
-      return <ImpactCard impact={model.impacts.get(id)!} />
+      return (
+        <Text>
+          <ImpactCard impact={model.impacts.get(id)!} />
+        </Text>
+      )
     case "story":
     case "flow":
       return <StoryFlow id={id} />
@@ -176,10 +193,26 @@ function Embed({ id }: { id: string }) {
     case "zone":
       return <ArchCanvas highlight={[id]} />
     case "decision":
-      return <DecisionCard id={id} />
+      return (
+        <Text>
+          <DecisionCard id={id} />
+        </Text>
+      )
     case "question":
-      return <QuestionCard id={id} />
+      return (
+        <Text>
+          <QuestionCard id={id} />
+        </Text>
+      )
   }
+}
+
+/**
+ * 文と項目が主のカードの幅の上限。広い画面で幅いっぱいにすると、行が長すぎたり左右の列が離れすぎたりして読みにくい。
+ * 図・差分・グラフなど、広いほど見やすい部品には付けない
+ */
+function Text({ children }: { children: ReactNode }) {
+  return <div className="max-w-[1440px]">{children}</div>
 }
 
 /** 判断。何を選んだか・なぜ・見送った案・対象 */
@@ -212,7 +245,9 @@ function QuestionCard({ id }: { id: string }) {
   return (
     <Card data-ref={id}>
       <CardHead>
-        <RowId tone="warn" className="w-8 flex-none">{id}</RowId>
+        <RowId tone="warn" className="w-8 flex-none">
+          {id}
+        </RowId>
         <span className="min-w-0 flex-1 text-base font-semibold">{q.text}</span>
       </CardHead>
       <div className="pt-3.5 pr-4.5 pb-4 pl-[62px] max-md:pl-4.5">
@@ -275,7 +310,12 @@ function StoryFlow({ id }: { id: string }) {
  */
 function ListBlock({ what }: { what: ListKind }) {
   const { model } = useSpecData()
-  if (what === "review") return <ReviewList />
+  if (what === "review")
+    return (
+      <Text>
+        <ReviewList />
+      </Text>
+    )
   const inStory = new Set(model.spec.stories.flatMap((st) => model.flowsOf(st.id).map((f) => f.id)))
   const ids = LIST_KINDS[what].ids(model.spec).filter((id) => model.refs.has(id) && !inStory.has(id))
   return (

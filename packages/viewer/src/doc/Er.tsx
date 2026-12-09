@@ -3,6 +3,7 @@ import ELK, { type ElkNode } from "elkjs/lib/elk.bundled.js"
 import { Database } from "lucide-react"
 import { useEffect, useState } from "react"
 import { Change } from "../components/parts"
+import { ZoomPane } from "../components/ZoomPane"
 import { cn } from "../lib/utils"
 import { textWidth } from "../lib/measure"
 
@@ -170,8 +171,8 @@ export function ErDiagram({ tables }: { tables: Table[] }) {
   }, [key])
   if (!laid) return <div className="h-60 rounded-xl border border-line bg-panel" />
   return (
-    <div className="overflow-x-auto rounded-xl border border-line bg-panel">
-      <div className="relative mx-auto" style={{ width: laid.width, height: laid.height }}>
+    <ZoomPane width={laid.width} height={laid.height} label="ER図">
+      <div className="relative" style={{ width: laid.width, height: laid.height }}>
         <svg aria-hidden="true" width={laid.width} height={laid.height} className="absolute inset-0 overflow-visible">
           {rels.map((r, i) => {
             const a = laid.boxes.get(r.from)
@@ -183,6 +184,6 @@ export function ErDiagram({ tables }: { tables: Table[] }) {
           <TableBox key={b.t.name} b={b} />
         ))}
       </div>
-    </div>
+    </ZoomPane>
   )
 }
