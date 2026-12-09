@@ -4,9 +4,10 @@ import { Background, BaseEdge, EdgeLabelRenderer, Handle, MarkerType, Position, 
 import "@xyflow/react/dist/style.css"
 import ELK, { type ElkExtendedEdge, type ElkNode } from "elkjs/lib/elk.bundled.js"
 import { Zap } from "lucide-react"
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { createContext, memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { cn } from "@/lib/utils"
-import { HAS_TIP, Bubble, KindIcon, Pill, ProviderTag, ReviewMark, type TipSide } from "../components/parts"
+import { HAS_TIP, Bubble, KindIcon, Pill, ProviderTag, ReviewMark } from "../components/parts"
+import type { Obstacles, Rect } from "../lib/place"
 import { ZoomButtons } from "../components/ZoomPane"
 import { chooseFit, type Fit } from "../lib/fit"
 import { FONT, rem } from "../lib/measure"
@@ -22,9 +23,27 @@ const LABEL_H = rem(1.25) + 2
 const LABEL_PAD_X = rem(1)
 
 type Pt = { x: number; y: number }
-type CompData = { id: string; name: string; tech: string; kind: ComponentKind; icon?: string; provider?: Provider; tip: TipSide; change?: ChangeKind; review?: ReviewStatusKind; desc?: string; state: "rel" | "dim" | "idle"; flash: boolean; impacts: string[] }
+type CompData = { id: string; name: string; tech: string; kind: ComponentKind; icon?: string; provider?: Provider; change?: ChangeKind; review?: ReviewStatusKind; desc?: string; state: "rel" | "dim" | "idle"; flash: boolean; impacts: string[] }
 type ZoneData = { name: string; provider?: Provider }
-type EdgeData = { points: Pt[]; label: string; labelBox?: Box; nums?: number[]; travel?: "forward" | "back"; async?: boolean; removed?: boolean; state: "on" | "dim" | "idle"; bubble?: { content: ReactNode; below: boolean }; onHover: (on: boolean) => void }
+/**
+ * 吹き出しが避けるもの。部品の位置(図全体の座標)・図の外枠・いま光っている線とその両端の部品。
+ * 部品と線は React Flow の別々の部品なので、図を組み立てたときにまとめて渡す
+ */
+type Scene = { rects: Map<string, Rect>; bounds: Rect; lit: Pt[][]; litNodes: string[] }
+const EMPTY_SCENE: Scene = { rects: new Map(), bounds: { x: 0, y: 0, w: 0, h: 0 }, lit: [], litNodes: [] }
+const SceneCtx = createContext<Scene>(EMPTY_SCENE)
+const shift = (r: Rect, d: Pt): Rect => ({ ...r, x: r.x - d.x, y: r.y - d.y })
+/** 吹き出しが避けるものを、置く場所(origin)からの座標にする。own は指している部品(ほかの部品から除く) */
+function obstacles(sc: Scene, origin: Pt, own: string[], extra: string[] = []): Obstacles {
+  const keep = new Set([...sc.litNodes, ...extra].filter((id) => !own.includes(id)))
+  return {
+    avoid: [...keep].flatMap((id) => (sc.rects.has(id) ? [shift(sc.rects.get(id)!, origin)] : [])),
+    lines: sc.lit.map((l) => l.map((p) => ({ x: p.x - origin.x, y: p.y - origin.y }))),
+    others: [...sc.rects].filter(([id]) => !own.includes(id) && !keep.has(id)).map(([, r]) => shift(r, origin)),
+    bounds: shift(sc.bounds, origin),
+  }
+}
+type EdgeData = { points: Pt[]; label: string; labelBox?: Box; nums?: number[]; travel?: "forward" | "back"; async?: boolean; removed?: boolean; state: "on" | "dim" | "idle"; bubble?: { content: ReactNode; ends: string[] }; onHover: (on: boolean) => void }
 
 /* ---------- ラベルの幅 ---------- */
 
@@ -405,8 +424,10 @@ const CompNode = memo(function CompNode({ data }: NodeProps<Node<CompData>>) {
     <div
       aria-label={`${data.name}(${data.tech})`}
       aria-description={data.desc || undefined}
+      // 説明のある部品はキーボードでも選べ、選ぶと吹き出しが出る
+      tabIndex={data.desc ? 0 : undefined}
       className={cn(
-        "relative flex items-center gap-3 rounded-lg border border-line-2 bg-raised px-3 text-left shadow-xs transition-[border-color,box-shadow,opacity] duration-[120ms,120ms,160ms] hover:border-faint",
+        "group/comp relative flex items-center gap-3 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-primary-ring border border-line-2 bg-raised px-3 text-left shadow-xs transition-[border-color,box-shadow,opacity] duration-[120ms,120ms,160ms] hover:border-faint",
         data.change && NODE_CHANGE[data.change],
         data.state === "dim" && "opacity-45",
         data.flash && "animate-flash",
@@ -434,7 +455,7 @@ const CompNode = memo(function CompNode({ data }: NodeProps<Node<CompData>>) {
         {data.review && <ReviewMark status={data.review} />}
       </span>
       <Handle type="source" position={Position.Right} className={handleClass} isConnectable={false} />
-      {data.desc && <CompTip side={data.tip}>{data.desc}</CompTip>}
+      {data.desc && <CompTip id={data.id}>{data.desc}</CompTip>}
     </div>
   )
 })
@@ -443,11 +464,13 @@ const CompNode = memo(function CompNode({ data }: NodeProps<Node<CompData>>) {
  * 部品の説明(desc)。部品に指を置いたときに、箱のそばに吹き出しで出す(図の中に文を詰めると線や部品が読めなくなり、
  * 図の外に並べると、どの箱の説明かを目で行き来して探すことになるため)。出し入れは CSS だけで行い、部品ごとに状態を持たない
  */
-function CompTip({ side, children }: { side: TipSide; children: ReactNode }) {
+function CompTip({ id, children }: { id: string; children: ReactNode }) {
   const zoom = useViewportStore((st) => st.transform[2])
+  const sc = useContext(SceneCtx)
+  const at = sc.rects.get(id) ?? { x: 0, y: 0, w: NW, h: NH }
   return (
-    <div className="pointer-events-none invisible absolute inset-0 opacity-0 transition-opacity duration-150 motion-reduce:transition-none group-hover/node:visible group-hover/node:opacity-100 group-focus-visible/node:visible group-focus-visible/node:opacity-100">
-      <Bubble at={{ x: NW / 2, y: side.below ? NH : 0 }} below={side.below} align={side.align} zoom={zoom} tone="plain">
+    <div className="pointer-events-none invisible absolute inset-0 opacity-0 transition-opacity duration-150 motion-reduce:transition-none group-hover/node:visible group-hover/node:opacity-100 group-focus-visible/comp:visible group-focus-visible/comp:opacity-100">
+      <Bubble target={{ x: 0, y: 0, w: NW, h: NH }} avoid={obstacles(sc, at, [id])} zoom={zoom} tone="plain">
         {children}
       </Bubble>
     </div>
@@ -498,7 +521,7 @@ function ElkEdge({ data, markerEnd, markerStart }: EdgeProps<Edge<EdgeData>>) {
       )}
       {data.bubble && (
         <EdgeLabelRenderer>
-          <SceneBubble at={box ? { x: box.x + box.w / 2, y: data.bubble.below ? box.y + box.h : box.y } : mid(data.points)} below={data.bubble.below}>
+          <SceneBubble target={box ?? { ...mid(data.points), w: 1, h: 1 }} ends={data.bubble.ends}>
             {data.bubble.content}
           </SceneBubble>
         </EdgeLabelRenderer>
@@ -518,11 +541,12 @@ function ElkEdge({ data, markerEnd, markerStart }: EdgeProps<Edge<EdgeData>>) {
   )
 }
 
-/** 線のそばに出す吹き出し(再生中の場面の説明)。線のラベルの上に置き、図の上の方の線では下に置く(枠の上で切れないように) */
-function SceneBubble({ at, below, children }: { at: Pt; below: boolean; children: ReactNode }) {
+/** 線のそばに出す吹き出し(再生中の場面の説明)。線のラベルのそばの、光っている線と両端の部品を隠さない場所に置く */
+function SceneBubble({ target, ends, children }: { target: Rect; ends: string[]; children: ReactNode }) {
   const { zoom } = useViewport()
+  const sc = useContext(SceneCtx)
   return (
-    <Bubble at={at} below={below} zoom={zoom} live>
+    <Bubble target={target} avoid={obstacles(sc, { x: 0, y: 0 }, [], ends)} zoom={zoom} live>
       {children}
     </Bubble>
   )
@@ -675,8 +699,8 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
     return () => cancelAnimationFrame(frame)
   }, [laid, focus, model.components, spec.connections, rf])
 
-  const { nodes, edges } = useMemo(() => {
-    if (!all || !laid) return { nodes: [], edges: [] }
+  const { nodes, edges, scene } = useMemo(() => {
+    if (!all || !laid) return { nodes: [] as Node[], edges: [] as Edge<EdgeData>[], scene: undefined }
     const spec = all.spec
     const comps = new Map(spec.components.map((c) => [c.id, c]))
     const zones = new Map(spec.zones.map((z) => [z.id, z]))
@@ -711,18 +735,7 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
       const p = serviceProvider(c.service)
       return p && !zonesOf(spec, c.zone).some((z) => zones.get(z)?.provider === p) ? p : undefined
     }
-    // 吹き出しが図の端で切れないよう、上の段の部品は下に、左右の端の部品は内側に寄せて出す(図全体の外枠で決める)
-    const edge = { top: Infinity, left: Infinity, right: -Infinity }
-    const walk = (ns: ElkNode[], ox: number, oy: number) =>
-      ns.forEach((n) => {
-        if (n.id.startsWith("zone:")) return walk(n.children ?? [], ox + n.x!, oy + n.y!)
-        edge.top = Math.min(edge.top, oy + n.y!)
-        edge.left = Math.min(edge.left, ox + n.x!)
-        edge.right = Math.max(edge.right, ox + n.x! + NW)
-      })
-    walk(laid.out.children ?? [], 0, 0)
-    const tipSide = (x: number, y: number): TipSide => ({ below: y - edge.top < NH, align: x - edge.left < NW / 2 ? "start" : edge.right - (x + NW) < NW / 2 ? "end" : "center" })
-    const compNode = (n: ElkNode, parentId: string | undefined, ox: number, oy: number): Node<CompData> => {
+    const compNode = (n: ElkNode, parentId: string | undefined): Node<CompData> => {
       const c = comps.get(n.id)!
       const state = !active ? "idle" : related.has(c.id) ? "rel" : "dim"
       return {
@@ -730,7 +743,7 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
         type: "comp",
         parentId,
         position: { x: n.x!, y: n.y! },
-        data: { id: c.id, name: c.name, tech: c.tech, desc: c.desc, kind: c.kind, icon: c.icon, provider: ownProvider(c), tip: tipSide(ox + n.x!, oy + n.y!), change: c.change, review: model.review.get(c.id)?.status, state, flash: changed.has(c.id), impacts: model.impactsFor(c.id).map((x) => x.id) },
+        data: { id: c.id, name: c.name, tech: c.tech, desc: c.desc, kind: c.kind, icon: c.icon, provider: ownProvider(c), change: c.change, review: model.review.get(c.id)?.status, state, flash: changed.has(c.id), impacts: model.impactsFor(c.id).map((x) => x.id) },
         draggable: false,
         // 指を置いた部品を、ほかの部品より前に出す(説明の吹き出しが隠れないように)。React Flow が z-index をインラインで書くので ! で上書きする
         // 並べ直したとき(枠の幅で向きが変わったとき)は、部品が新しい位置へ動く
@@ -739,6 +752,7 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
         height: NH,
       }
     }
+    const rects = new Map<string, Rect>()
     // 入れ子のゾーンは、外側を先に置き、中身は外側からの相対位置にする(React Flow の parentId)
     const add = (ns: ElkNode[], parentId?: string, ox = 0, oy = 0) => {
       for (const n of ns) {
@@ -746,7 +760,10 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
           const z = zones.get(n.id.slice(5))!
           nodes.push({ id: n.id, type: "zone", parentId, position: { x: n.x!, y: n.y! }, data: { name: z.name, provider: z.provider }, style: { width: n.width, height: n.height }, className: "transition-[transform,width,height] duration-300 motion-reduce:transition-none", selectable: false, draggable: false, focusable: false, zIndex: -1 })
           add(n.children ?? [], n.id, ox + n.x!, oy + n.y!)
-        } else nodes.push(compNode(n, parentId, ox, oy))
+        } else {
+          nodes.push(compNode(n, parentId))
+          rects.set(n.id, { x: ox + n.x!, y: oy + n.y!, w: NW, h: NH })
+        }
       }
     }
     add(laid.out.children ?? [])
@@ -763,12 +780,14 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
         type: "elk",
         markerEnd: marker,
         markerStart: k.both ? marker : undefined,
-        data: { points: laid.paths[i], label: k.label, labelBox: laid.labelBoxes[i], nums: state === "on" ? nums.get(k) : undefined, travel: state === "on" ? travel.get(k) : undefined, bubble: k === bubbleEdge && route?.bubble ? { content: route.bubble.content, below: (laid.labelBoxes[i]?.y ?? mid(laid.paths[i]).y) < (laid.out.height ?? 0) * 0.35 } : undefined, async: k.async, removed: k.change === "removed", state, onHover: (on) => setHover(on ? { edge: i } : null) },
+        data: { points: laid.paths[i], label: k.label, labelBox: laid.labelBoxes[i], nums: state === "on" ? nums.get(k) : undefined, travel: state === "on" ? travel.get(k) : undefined, bubble: k === bubbleEdge && route?.bubble ? { content: route.bubble.content, ends: [k.from, k.to] } : undefined, async: k.async, removed: k.change === "removed", state, onHover: (on) => setHover(on ? { edge: i } : null) },
       }
     })
     // 選択に関わる線を最後に描いて上に出す(zIndex を使うとラベルより上に来てしまう)
     edges.sort((a, b) => Number(a.data?.state === "on") - Number(b.data?.state === "on"))
-    return { nodes, edges }
+    const lit = spec.connections.flatMap((k, i) => (comps.has(k.from) && comps.has(k.to) && active && isOn(k) ? [laid.paths[i]] : []))
+    const scene: Scene = { rects, bounds: { x: 0, y: 0, w: laid.out.width ?? 0, h: laid.out.height ?? 0 }, lit, litNodes: active ? [...related] : [] }
+    return { nodes, edges, scene }
     // highlight は呼び出しごとに新しい配列になりうるので、中身(hlGiven・routeKey)で比べる
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [all, laid, dir, model, changed, hover, hlGiven, routeKey])
@@ -780,6 +799,7 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
       style={{ height }}
     >
       {!laid && <div className="absolute inset-0 grid place-items-center text-sm text-faint">配置を計算中…</div>}
+      <SceneCtx value={scene ?? EMPTY_SCENE}>
       <ReactFlow
         nodes={nodes}
         edges={edges}
@@ -809,6 +829,7 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
       >
         <Background gap={18} size={1} color="var(--color-grid)" />
       </ReactFlow>
+      </SceneCtx>
       <div className="absolute right-0 bottom-0 p-3">
         <Controls onFit={() => fit(200)} onZoom={() => (moved.current = true)} />
       </div>

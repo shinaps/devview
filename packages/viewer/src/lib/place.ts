@@ -1,0 +1,72 @@
+/**
+ * 吹き出しの置き場所。隠してはいけないもの(いま光っている線・その両端の箱・指している要素)を避け、
+ * ほかの箱との重なりも減らし、図の枠からはみ出さない場所を、指す要素の上下左右の候補から選ぶ。
+ * 吹き出しが線や箱に被さると、説明している当のものが読めなくなるため。
+ */
+export type Rect = { x: number; y: number; w: number; h: number }
+export type Pt = { x: number; y: number }
+export type Side = "top" | "bottom" | "left" | "right"
+/** x, y は吹き出しの左上。tail は吹き出しの辺に沿った尾の位置(辺の始まりから) */
+export type Placement = { x: number; y: number; side: Side; tail: number; key: string }
+
+export type Obstacles = {
+  /** 隠してはいけない箱 */
+  avoid?: Rect[]
+  /** 隠してはいけない線(折れ線) */
+  lines?: Pt[][]
+  /** なるべく隠したくない箱(ほかの部品) */
+  others?: Rect[]
+  /** 図の外枠。はみ出す候補は選ばない */
+  bounds?: Rect
+}
+
+const area = (r: Rect) => Math.max(0, r.w) * Math.max(0, r.h)
+const cut = (a: Rect, b: Rect) => area({ x: Math.max(a.x, b.x), y: Math.max(a.y, b.y), w: Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x), h: Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) })
+
+/** 折れ線のうち、矩形の中を通る長さ(線分を細かく区切って数える。図の線は短く、候補も十数個なので足りる) */
+function inside(r: Rect, line: Pt[]) {
+  let len = 0
+  for (let i = 1; i < line.length; i++) {
+    const a = line[i - 1]
+    const b = line[i]
+    const d = Math.hypot(b.x - a.x, b.y - a.y)
+    const n = Math.max(1, Math.ceil(d / 6))
+    for (let k = 0; k < n; k++) {
+      const t = (k + 0.5) / n
+      const x = a.x + (b.x - a.x) * t
+      const y = a.y + (b.y - a.y) * t
+      if (x > r.x && x < r.x + r.w && y > r.y && y < r.y + r.h) len += d / n
+    }
+  }
+  return len
+}
+
+export function placeBubble(size: { w: number; h: number }, target: Rect, gap: number, o: Obstacles, prev?: string): Placement {
+  const { w, h } = size
+  const cx = target.x + target.w / 2
+  const cy = target.y + target.h / 2
+  const xs = { center: cx - w / 2, start: target.x - gap, end: target.x + target.w - w + gap }
+  const ys = { center: cy - h / 2, start: target.y - gap, end: target.y + target.h - h + gap }
+  const cands: Placement[] = []
+  // 上・下を先に(文は横に長いので、上下に置くほうが線をまたぎにくい)。同じ点なら先の候補を選ぶ
+  for (const side of ["top", "bottom", "right", "left"] as const)
+    for (const align of ["center", "start", "end"] as const) {
+      const vertical = side === "top" || side === "bottom"
+      const x = vertical ? xs[align] : side === "right" ? target.x + target.w + gap : target.x - gap - w
+      const y = vertical ? (side === "top" ? target.y - gap - h : target.y + target.h + gap) : ys[align]
+      const tail = vertical ? Math.min(w - 12, Math.max(12, cx - x)) : Math.min(h - 12, Math.max(12, cy - y))
+      cands.push({ x, y, side, tail, key: `${side}:${align}` })
+    }
+  const score = (p: Placement, i: number) => {
+    const r = { x: p.x, y: p.y, w, h }
+    const a = area(r)
+    let s = 0
+    for (const v of o.avoid ?? []) s += (10 * cut(r, v)) / a
+    for (const l of o.lines ?? []) s += (10 * inside(r, l)) / Math.max(w, h)
+    for (const v of o.others ?? []) s += cut(r, v) / a
+    if (o.bounds) s += (20 * (a - cut(r, o.bounds))) / a
+    // 場面が変わっても、同じ置き方で済むならそのままにする(吹き出しが飛び回らないように)
+    return s + i * 0.002 - (p.key === prev ? 0.05 : 0)
+  }
+  return cands.reduce((b, p, i) => (score(p, i) < score(b.p, b.i) ? { p, i } : b), { p: cands[0], i: 0 }).p
+}

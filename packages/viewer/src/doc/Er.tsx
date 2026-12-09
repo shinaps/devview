@@ -233,13 +233,17 @@ const tipProps = (desc: string | undefined, row: number, onTip: (row: number | n
  * 列の説明(desc)。列に指を置いたときに、その行のそばに吹き出しで出す(構成図の部品の説明と同じ形)。
  * 図の上の端の行では下に、左右の端の箱では内側に寄せて出し、枠で切れないようにする
  */
-function ColumnTip({ laid, b, row }: { laid: Laid; b: Box; row: number }) {
+function ColumnTip({ laid, b, row, lit }: { laid: Laid; b: Box; row: number; lit: Pt[][] }) {
   const zoom = useZoomScale()
-  const top = b.y + HEAD + row * ROW
-  const below = top < rem(5)
-  const align = b.x < rem(8) ? "start" : b.x + b.w > laid.width - rem(8) ? "end" : "center"
+  const rect = (x: Box) => ({ x: x.x, y: x.y, w: x.w, h: x.h })
+  // 指している箱と、その箱の光っている線は隠さない。ほかの箱もなるべく隠さない
   return (
-    <Bubble at={{ x: b.x + b.w / 2, y: below ? top + ROW : top }} below={below} align={align} zoom={zoom} tone="plain">
+    <Bubble
+      target={{ x: b.x, y: b.y + HEAD + row * ROW, w: b.w, h: ROW }}
+      avoid={{ avoid: [rect(b)], lines: lit, others: [...laid.boxes.values()].filter((x) => x !== b).map(rect), bounds: { x: 0, y: 0, w: laid.width, h: laid.height } }}
+      zoom={zoom}
+      tone="plain"
+    >
       {b.t.columns[row]?.desc}
     </Bubble>
   )
@@ -386,7 +390,7 @@ function ErCanvas({ laid, rels, hover, setHover }: { laid: Laid; rels: Rel[]; ho
       {[...laid.boxes.values()].map((b) => (
         <TableBox key={b.t.name} b={b} dim={hover !== null && !near.has(b.t.name)} onHover={(on) => setHover(on ? b.t.name : null)} onTip={(row) => setTip(row === null ? null : { b, row })} />
       ))}
-      {tip && <ColumnTip laid={laid} {...tip} />}
+      {tip && <ColumnTip laid={laid} {...tip} lit={rels.filter((r) => r.from === tip.b.t.name || r.to === tip.b.t.name).flatMap((r) => (laid.lines.has(r.id) ? [laid.lines.get(r.id)!] : []))} />}
     </div>
   )
 }

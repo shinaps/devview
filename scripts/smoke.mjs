@@ -334,6 +334,19 @@ const checkFrame = async (name, sandbox, scheme) => {
           // いまの場面の説明が、線のそばの吹き出し(線のない手順なら図の下)に出る
           const said = await flow.locator("[data-bubble], [data-caption]").first().innerText({ timeout: 2000 })
           if (!said.includes(":")) throw new Error("再生中に、場面の説明が出ない")
+          // 吹き出しは、光っている部品(手順の両端)を隠さない
+          const hidden = await flow.evaluate((f) => {
+            const b = f.querySelector("[data-bubble] > div")
+            if (!b) return []
+            const r = b.getBoundingClientRect()
+            const cut = (n) => {
+              const q = n.getBoundingClientRect()
+              return Math.max(0, Math.min(r.right, q.right) - Math.max(r.left, q.left)) * Math.max(0, Math.min(r.bottom, q.bottom) - Math.max(r.top, q.top))
+            }
+            return [...f.querySelectorAll(".react-flow__node-comp [data-ref]")].filter((n) => !n.className.includes("opacity-45") && cut(n) > 0.05 * q2(n)).map((n) => n.getAttribute("data-ref"))
+            function q2(n) { const q = n.getBoundingClientRect(); return q.width * q.height }
+          })
+          if (hidden.length) throw new Error(`再生中の吹き出しが、光っている部品を隠している: ${hidden.join(", ")}`)
           await page.keyboard.press(" ")
           await ctx.clock.runFor(2000)
           if ((await player.locator("[data-pos]").innerText()) !== at) throw new Error("スペースで止まらない")
@@ -631,6 +644,18 @@ const checkInfra = async () => {
   if (await tipShown()) failures.push("[infra] 指を置く前から部品の説明の吹き出しが出ている")
   await node.hover({ force: true })
   if (!(await until(async () => (await tipShown()) === "注文と利用者を持つ。", 2000))) failures.push("[infra] 部品に指を置いても説明の吹き出しが出ない")
+  // 説明の吹き出しは、指している部品とつながる部品を隠さない
+  const covered = await arch.evaluate((a) => {
+    const r = a.querySelector('.react-flow__node[data-id="db"] [data-tip] > div').getBoundingClientRect()
+    return [...a.querySelectorAll(".react-flow__node-comp [data-ref]")]
+      .filter((n) => !n.className.includes("opacity-45"))
+      .filter((n) => {
+        const q = n.getBoundingClientRect()
+        return Math.max(0, Math.min(r.right, q.right) - Math.max(r.left, q.left)) * Math.max(0, Math.min(r.bottom, q.bottom) - Math.max(r.top, q.top)) > 0.05 * q.width * q.height
+      })
+      .map((n) => n.getAttribute("data-ref"))
+  })
+  if (covered.length) failures.push(`[infra] 部品の説明の吹き出しが、指している部品かつながる部品を隠している: ${covered.join(", ")}`)
   await ctx.close()
 }
 

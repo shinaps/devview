@@ -1,7 +1,8 @@
 import { PROVIDERS, ReviewStatus, type ChangeKind, type CodeRef, type ComponentKind, type Impact, type Provider, type ReviewStatusKind } from "@shinaps/devview-schema"
 import { cva, type VariantProps } from "class-variance-authority"
 import { AppWindow, Archive, Bot, Box, ChartColumnBig, Check, CircleAlert, CircleCheck, CircleDashed, Cpu, Database, DatabaseZap, FileCode, FileJson, Globe, KeyRound, ListOrdered, LockKeyhole, Monitor, RadioTower, Sparkles, Split, SquareTerminal, Zap, type LucideIcon } from "lucide-react"
-import { Fragment, type ComponentProps, type CSSProperties, type ReactNode } from "react"
+import { Fragment, useLayoutEffect, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode } from "react"
+import { placeBubble, type Obstacles, type Rect } from "../lib/place"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card as UICard, CardFooter, CardHeader, CardTitle as UICardTitle } from "@/components/ui/card"
@@ -472,44 +473,61 @@ export function KindIcon({ kind, icon, size, className }: { kind: ComponentKind;
 }
 
 /** 吹き出しを出す側。below は要素の下に(上の端で切れないように)、align は左右の端の要素で内側へ寄せる */
-export type TipSide = { below: boolean; align: "start" | "center" | "end" }
-
-const BUBBLE_X = { start: "translate-x-[-1.5rem]", center: "translate-x-[-50%]", end: "translate-x-[calc(-100%+1.5rem)]" }
-const TAIL_X = { start: "before:left-6", center: "before:left-1/2", end: "before:left-[calc(100%-1.5rem)]" }
-
 /**
- * 図の中の点(at)のそばに出す吹き出し。再生中の場面の説明(scene)と、要素の説明(plain)に同じ形を使う。
- * 図をどれだけ縮めても読めるよう、倍率(zoom)を打ち消して画面上の大きさを一定にする
+ * 図の中の要素(target)のそばに出す吹き出し。再生中の場面の説明(scene)と、要素の説明(plain)に同じ形と同じ置き方を使う。
+ * 置き場所は、隠してはいけない線や箱(avoid)を避けて placeBubble が選ぶ。座標はどれも、吹き出しを置く場所と同じ図の座標。
+ * 図の拡大縮小に関係なく、文字は等倍の大きさで出す(zoom で打ち消す)。場面が変わったときは、新しい場所へなめらかに動く
  */
-export function Bubble({ at, below, align = "center", zoom, live, tone = "scene", children }: { at: { x: number; y: number }; below: boolean; align?: TipSide["align"]; zoom: number; live?: boolean; tone?: "scene" | "plain"; children: ReactNode }) {
+export function Bubble({ target, avoid = {}, zoom, live, tone = "scene", children }: { target: Rect; avoid?: Obstacles; zoom: number; live?: boolean; tone?: "scene" | "plain"; children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null)
+  const [size, setSize] = useState<{ w: number; h: number } | null>(null)
+  // 前の置き方。場面が変わっても同じ置き方で済むなら変えない
+  const [last, setLast] = useState<string>()
+  useLayoutEffect(() => {
+    const el = box.current
+    if (!el) return
+    const read = () => setSize((s) => (s && s.w === el.offsetWidth && s.h === el.offsetHeight ? s : { w: el.offsetWidth, h: el.offsetHeight }))
+    read()
+    const ro = new ResizeObserver(read)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+  // 場面の説明は手順の番号の分だけ離す
+  const gap = (tone === "scene" ? 20 : 10) / zoom
+  const p = size ? placeBubble({ w: size.w / zoom, h: size.h / zoom }, target, gap, avoid, last) : null
+  if (p && p.key !== last) setLast(p.key)
   return (
     <div
       data-bubble={live ? "" : undefined}
       data-tip={live ? undefined : ""}
+      data-side={p?.side}
       role={live ? undefined : "tooltip"}
       aria-live={live ? "polite" : undefined}
-      className="nodrag nopan pointer-events-none absolute z-10 origin-top-left"
-      style={{ left: 0, top: 0, transform: `translate(${at.x}px, ${at.y}px) scale(${1 / zoom})` }}
+      className={cn("nodrag nopan pointer-events-none absolute z-10 origin-top-left transition-transform duration-200 motion-reduce:transition-none", !p && "invisible")}
+      style={{ left: 0, top: 0, transform: `translate(${p?.x ?? target.x}px, ${p?.y ?? target.y}px) scale(${1 / zoom})` }}
     >
       <div
+        ref={box}
         className={cn(
           "relative w-max max-w-80 rounded-lg border bg-panel px-3 py-2 text-left text-sm leading-relaxed font-normal whitespace-normal text-ink shadow-md",
           tone === "scene" ? "animate-page-in border-primary-ring motion-reduce:animate-none" : "border-line-2",
-          BUBBLE_X[align],
-          // 場面の説明は線のラベルの上に置くので、手順の番号の分だけ離す
-          tone === "scene" ? (below ? "translate-y-7" : "translate-y-[calc(-100%-1.75rem)]") : below ? "translate-y-3" : "translate-y-[calc(-100%-0.75rem)]",
-          // 吹き出しの尾。指している要素の側に向ける
-          "before:absolute before:size-2.5 before:-translate-x-1/2 before:rotate-45 before:bg-panel",
-          tone === "scene" ? "before:border-primary-ring" : "before:border-line-2",
-          TAIL_X[align],
-          below ? "before:-top-[5.5px] before:border-t before:border-l" : "before:-bottom-[5.5px] before:border-r before:border-b",
         )}
       >
         {children}
+        {/* 尾。指している要素の側の辺に付ける */}
+        {p && (
+          <span
+            aria-hidden="true"
+            className={cn("absolute size-2.5 rotate-45 bg-panel", tone === "scene" ? "border-primary-ring" : "border-line-2", TAIL[p.side])}
+            style={p.side === "top" || p.side === "bottom" ? { left: p.tail * zoom - 5 } : { top: p.tail * zoom - 5 }}
+          />
+        )}
       </div>
     </div>
   )
 }
+
+const TAIL = { top: "-bottom-[5.5px] border-r border-b", bottom: "-top-[5.5px] border-t border-l", left: "-right-[5.5px] border-t border-r", right: "-left-[5.5px] border-b border-l" }
 
 /** クラウドの名前の札(部品の service・ゾーンの provider)。どのクラウドも同じ見た目にし、特定のクラウドの色を使わない */
 export function ProviderTag({ provider, className }: { provider: Provider; className?: string }) {
