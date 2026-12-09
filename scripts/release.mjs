@@ -32,7 +32,8 @@ if (!m || !m[1].trim()) die("CHANGELOG.md の「## 次の版」に変更が書�
 const notes = m[1].trim()
 
 for (const f of files) writeFileSync(f, readFileSync(f, "utf8").replace(`"version": "${cur}"`, `"version": "${next}"`))
-writeFileSync("CHANGELOG.md", log.replace("## 次の版\n", `## ${next}\n`))
+// 次の変更を書く「次の版」の見出しは残す(なくすと、次の変更の書き場所がなくなり書き忘れる)
+writeFileSync("CHANGELOG.md", log.replace("## 次の版\n", `## 次の版\n\n## ${next}\n`))
 
 run("pnpm", ["verify"])
 run("git", ["add", ...files, "CHANGELOG.md"])
