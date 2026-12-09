@@ -760,7 +760,12 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
   }, [all, laid, model, changed, hover, hlGiven, routeKey])
 
   return (
-    <div ref={wrap} className="relative overflow-hidden rounded-xl border border-line bg-panel shadow-xs" style={{ height }}>
+    <div
+      ref={wrap}
+      className="relative max-w-full min-w-full overflow-hidden rounded-xl border border-line bg-panel shadow-xs"
+      // 自然な幅は、横に流した図を等倍で描いた幅。広い部品の枠(WIDE)はこの幅まで広がる
+      style={{ height, width: all ? (all.RIGHT.out.width ?? 0) + 2 * FIT_PAD : undefined }}
+    >
       {!laid && <div className="absolute inset-0 grid place-items-center text-sm text-faint">配置を計算中…</div>}
       <ReactFlow
         nodes={nodes}

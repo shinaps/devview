@@ -1,5 +1,5 @@
 import { fencePath, LIST_KINDS, parseDoc, type DocBlock, type ListKind, type Story } from "@shinaps/devview-schema"
-import { useMemo, type ReactNode } from "react"
+import { useMemo, useRef, useState, type ReactNode } from "react"
 import { Card, CardHead, Checks, chipsClass, CodeBlock, CodeLine, KindIcon, RefChip, RowId } from "../components/parts"
 import { Toc } from "../components/Shell"
 import { docText } from "../lib/doc"
@@ -7,6 +7,8 @@ import { cn } from "@/lib/utils"
 import { Markdown } from "../components/Markdown"
 import { useSpecData } from "../lib/store"
 import { highlightLines } from "../lib/highlight"
+import { WIDE } from "../lib/layout"
+import { REM } from "../lib/measure"
 import { ArchCanvas } from "./ArchCanvas"
 import { Compare, FileTree, Stats } from "./Blocks"
 import { StateDiagram } from "./States"
@@ -28,22 +30,95 @@ export function Doc() {
   // 構成図に渡す強調の配列を、描き直しのたびに作り直さない(作り直すと配置し直しになる)
   const blocks = useMemo(() => parseDoc(docText(model.spec)), [model.spec])
   return (
-    // 目次は画面の右端の列に置き、スクロールしても見えるように留める。画面が狭いときは目次は畳む(本文の幅を優先する)。
-    // 幅の上限は付けない: 広い画面では、図・表・差分などの部品が使える幅いっぱいまで広がる(文は下の Block で読みやすい行長に折り返す)
+    // 本文の列は画面の中央に置き(左右に目次と同じ幅の余白)、目次は右端に留める。画面が狭いときは目次を畳む
     <div className="@container/doc">
-      <div className="grid animate-page-in gap-x-12 px-10 pt-9 pb-24 motion-reduce:animate-none max-md:px-4 max-md:pt-5 max-md:pb-12 @min-[1100px]/doc:grid-cols-[minmax(0,1fr)_13rem]">
-        <div className="min-w-0">
+      <div className="grid animate-page-in gap-x-8 px-10 pt-9 pb-24 motion-reduce:animate-none max-md:px-4 max-md:pt-5 max-md:pb-12 @min-[1100px]/doc:grid-cols-[13rem_minmax(0,1fr)_13rem]">
+        <div aria-hidden="true" className="hidden @min-[1100px]/doc:block" />
+        <Column>
           <header className="mb-6">
             <h1 className="text-xl font-semibold tracking-[-0.02em]">{f.title}</h1>
-            {f.summary && <p className="mt-1.5 max-w-read text-base text-muted-foreground">{f.summary}</p>}
+            {f.summary && <p className="mt-1.5 text-base text-muted-foreground">{f.summary}</p>}
           </header>
           <article className="text-base leading-[1.8]">
             {blocks.map((b, i) => (
               <Block key={i} block={b} />
             ))}
           </article>
-        </div>
+        </Column>
         <Toc />
+      </div>
+    </div>
+  )
+}
+
+/** 本文の列の既定の幅(rem)。日本語の文が読みやすい行の長さ(1行に約40字)にする */
+const COL_DEFAULT = 46
+const COL_MIN = 26
+const COL_KEY = "devview:column"
+const savedColumn = () => {
+  try {
+    const v = Number(localStorage.getItem(COL_KEY))
+    return v >= COL_MIN ? v : COL_DEFAULT
+  } catch {
+    // 埋め込みの枠などで保存先が使えないときは既定の幅
+    return COL_DEFAULT
+  }
+}
+
+/**
+ * 本文の列。文はこの幅で折り返し、広い部品(WIDE)はここからはみ出して左右に広がる。
+ * 列の左右の端をドラッグすると左右対称に幅が変わり(読み手が好みの行の長さにできる)、ダブルクリックで既定の幅に戻る。幅は次に開いたときも使う
+ */
+function Column({ children }: { children: ReactNode }) {
+  const [col, setCol] = useState(savedColumn)
+  const box = useRef<HTMLDivElement>(null)
+  // ドラッグを始めたときの指の位置と列の幅。動かした分の2倍だけ幅を変える(左右対称に広がるので)
+  const start = useRef<{ x: number; px: number } | null>(null)
+  const save = (v: number) => {
+    try {
+      localStorage.setItem(COL_KEY, String(v))
+    } catch {
+      // 保存できなくても、今の表示の幅は変わる
+    }
+  }
+  const handle = (side: "left" | "right") => (
+    <div
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="本文の幅を変える(ダブルクリックで元の幅)"
+      data-col-handle={side}
+      className={cn("group absolute inset-y-0 z-0 w-4 cursor-col-resize touch-none max-md:hidden", side === "left" ? "-left-6" : "-right-6")}
+      onPointerDown={(e) => {
+        e.preventDefault()
+        e.currentTarget.setPointerCapture(e.pointerId)
+        start.current = { x: e.clientX, px: box.current?.getBoundingClientRect().width ?? col * REM }
+      }}
+      onPointerMove={(e) => {
+        const st = start.current
+        if (!st || !box.current) return
+        const area = box.current.parentElement?.clientWidth ?? st.px
+        const dx = (e.clientX - st.x) * (side === "right" ? 1 : -1)
+        setCol(Math.max(COL_MIN, Math.min(area, st.px + 2 * dx) / REM))
+      }}
+      onPointerUp={() => {
+        start.current = null
+        save(col)
+      }}
+      onDoubleClick={() => {
+        setCol(COL_DEFAULT)
+        save(COL_DEFAULT)
+      }}
+    >
+      <span className="absolute inset-y-0 left-1/2 w-0.5 -translate-x-1/2 rounded-full bg-transparent transition-colors group-hover:bg-line-2 group-active:bg-primary" />
+    </div>
+  )
+  return (
+    // 列の外側(本文の領域)を基準の入れ物にして、広い部品がはみ出せる幅(100cqw)を決める
+    <div className="min-w-0 @container">
+      <div ref={box} data-column className="relative mx-auto w-full" style={{ maxWidth: `${col}rem` }}>
+        {handle("left")}
+        {handle("right")}
+        {children}
       </div>
     </div>
   )
@@ -53,40 +128,38 @@ function Block({ block: b }: { block: DocBlock }) {
   switch (b.type) {
     case "md":
       return (
-        <div className="max-w-read">
-          <Markdown text={b.text} />
-        </div>
+        <Markdown text={b.text} />
       )
     case "arch":
       return (
-        <div data-block="arch" className="my-6 text-sm leading-normal">
+        <div data-block="arch" className={cn(WIDE, "my-6 text-sm leading-normal")}>
           <ArchCanvas highlight={b.ids} />
           <CompLegend ids={b.ids} />
         </div>
       )
     case "chart":
       return (
-        <div data-block="chart" className="my-6 leading-normal">
+        <div data-block="chart" className={cn(WIDE, "my-6 leading-normal")}>
           <LineChart chart={b.chart} />
         </div>
       )
     case "trace":
       return (
-        <div data-block="trace" className="my-6 leading-normal">
+        <div data-block="trace" className={cn(WIDE, "my-6 leading-normal")}>
           <Trace spans={b.spans} />
         </div>
       )
     case "er":
-      return <ErBlock ids={b.ids} />
+      return <ErBlock ids={b.ids} diff={b.diff} />
     case "diff":
       return (
-        <div data-block="diff" className="my-6 leading-normal">
+        <div data-block="diff" className={cn(WIDE, "my-6 leading-normal")}>
           <CodeBlock code={b.code} />
         </div>
       )
     case "code":
       return (
-        <pre className="my-6 overflow-x-auto rounded-lg border border-line bg-soft px-4 py-3 font-mono text-xs leading-5">
+        <pre className={cn(WIDE, "my-6 overflow-x-auto rounded-lg border border-line bg-soft px-4 py-3 font-mono text-xs leading-5")}>
           <code className="grid">
             {highlightLines(b.text, fencePath(b.lang)).map((t, k) => (
               <CodeLine key={k} tokens={t} />
@@ -102,7 +175,7 @@ function Block({ block: b }: { block: DocBlock }) {
       )
     case "timeline":
       return (
-        <ol data-block="timeline" className="my-6 grid max-w-read grid-cols-[max-content_1rem_minmax(0,1fr)] gap-x-3 text-sm leading-normal">
+        <ol data-block="timeline" className="my-6 grid grid-cols-[max-content_1rem_minmax(0,1fr)] gap-x-3 text-sm leading-normal">
           {b.items.map((x, i) => (
             // 時刻の列を全行でそろえ(行は contents にして ol の列に載せる)、点と縦線でつなぐ。障害の振り返りや作業の記録を、上から時間の順に読む
             <li key={i} className="contents">
@@ -120,7 +193,7 @@ function Block({ block: b }: { block: DocBlock }) {
       )
     case "states":
       return (
-        <div data-block="states" className="my-6 leading-normal">
+        <div data-block="states" className={cn(WIDE, "my-6 leading-normal")}>
           <StateDiagram edges={b.edges} />
         </div>
       )
@@ -164,56 +237,45 @@ function Embed({ id }: { id: string }) {
   switch (ref.kind) {
     case "endpoint":
       return (
-        <Text>
-          <EndpointCard e={model.endpoints.get(id)!} />
-        </Text>
+        <EndpointCard e={model.endpoints.get(id)!} />
       )
     case "table":
       return (
-        <Text>
-          <TableCard t={s.data.tables.find((t) => t.name === id)!} />
-        </Text>
+        <TableCard t={s.data.tables.find((t) => t.name === id)!} />
       )
     case "bucket":
       return (
-        <Text>
-          <BucketCard b={s.data.buckets.find((b) => b.name === id)!} />
-        </Text>
+        <BucketCard b={s.data.buckets.find((b) => b.name === id)!} />
       )
     case "impact":
       return (
-        <Text>
-          <ImpactCard impact={model.impacts.get(id)!} />
-        </Text>
+        <ImpactCard impact={model.impacts.get(id)!} />
       )
     case "story":
     case "flow":
-      return <StoryFlow id={id} />
+      return (
+        <div className={WIDE}>
+          <StoryFlow id={id} />
+        </div>
+      )
     case "component":
     case "zone":
-      return <ArchCanvas highlight={[id]} />
+      return (
+        <div className={cn(WIDE, "mb-5")}>
+          <ArchCanvas highlight={[id]} />
+        </div>
+      )
     case "decision":
       return (
-        <Text>
-          <DecisionCard id={id} />
-        </Text>
+        <DecisionCard id={id} />
       )
     case "question":
       return (
-        <Text>
-          <QuestionCard id={id} />
-        </Text>
+        <QuestionCard id={id} />
       )
   }
 }
 
-/**
- * 文と項目が主のカードの幅の上限。広い画面で幅いっぱいにすると、行が長すぎたり左右の列が離れすぎたりして読みにくい。
- * 図・差分・グラフなど、広いほど見やすい部品には付けない
- */
-function Text({ children }: { children: ReactNode }) {
-  return <div className="max-w-[1440px]">{children}</div>
-}
 
 /** 判断。何を選んだか・なぜ・見送った案・対象 */
 function DecisionCard({ id }: { id: string }) {
@@ -312,9 +374,7 @@ function ListBlock({ what }: { what: ListKind }) {
   const { model } = useSpecData()
   if (what === "review")
     return (
-      <Text>
-        <ReviewList />
-      </Text>
+      <ReviewList />
     )
   const inStory = new Set(model.spec.stories.flatMap((st) => model.flowsOf(st.id).map((f) => f.id)))
   const ids = LIST_KINDS[what].ids(model.spec).filter((id) => model.refs.has(id) && !inStory.has(id))
@@ -328,13 +388,13 @@ function ListBlock({ what }: { what: ListKind }) {
 }
 
 /** ER図。テーブル名を書けばそのテーブルだけ、なければすべて */
-function ErBlock({ ids }: { ids: string[] }) {
+function ErBlock({ ids, diff }: { ids: string[]; diff?: boolean }) {
   const { model } = useSpecData()
   const all = model.spec.data.tables
   const tables = ids.length ? all.filter((t) => ids.includes(t.name)) : all
   return (
-    <div data-block="er" className="my-6 text-sm leading-normal">
-      <ErDiagram tables={tables} />
+    <div data-block="er" className={cn(WIDE, "my-6 text-sm leading-normal")}>
+      <ErDiagram tables={tables} diff={diff} />
     </div>
   )
 }

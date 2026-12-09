@@ -66,7 +66,7 @@ const listClass = "divide-y divide-line overflow-hidden rounded-xl border border
  * 本文が折り返しても ID と右端は1行目に揃える(上揃え)。狭い画面では右端の列を本文の下へ回す。
  * 一覧は図と同じ幅に広げるので、本文は読める長さ(80字)で折り返す。
  */
-const rowClass = cva("grid w-full min-h-12 items-start gap-3 px-4.5 py-3 text-left text-base [&>:nth-child(2)]:max-w-read", {
+const rowClass = cva("grid w-full min-h-12 items-start gap-3 px-4.5 py-3 text-left text-base", {
   variants: {
     lead: {
       id: "grid-cols-[44px_minmax(0,1fr)_auto] max-md:grid-cols-[44px_minmax(0,1fr)]",

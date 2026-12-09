@@ -80,9 +80,9 @@ export function FocusCard({ f }: { f: Focus }) {
             {ASPECT_LABEL[f.aspect]}
           </Badge>
         </div>
-        {f.why && <p className="ml-14 max-w-read text-sm text-muted-foreground max-md:ml-0">{f.why}</p>}
+        {f.why && <p className="ml-14 text-sm text-muted-foreground max-md:ml-0">{f.why}</p>}
         {f.ask && (
-          <p className="ml-14 flex max-w-read gap-2 rounded-lg bg-primary-soft px-3 py-2 text-sm max-md:ml-0">
+          <p className="ml-14 flex gap-2 rounded-lg bg-primary-soft px-3 py-2 text-sm max-md:ml-0">
             <CircleHelp aria-hidden="true" className="mt-0.5 flex-none text-primary" />
             {f.ask}
           </p>

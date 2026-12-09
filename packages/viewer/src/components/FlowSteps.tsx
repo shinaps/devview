@@ -133,9 +133,9 @@ export function FlowSteps({ flow }: { flow: Flow }) {
   }
   return (
     // スペースはボタンの上でも再生/停止にする。ボタンが押されるのは離したとき(keyup)なので、そこで止めて二重に切り替えない
-    <div className="@container px-4.5 pt-1 pb-4" onKeyDown={onKey} onKeyUp={(e) => e.key === " " && e.preventDefault()}>
+    <div className="px-4.5 pt-1 pb-4" onKeyDown={onKey} onKeyUp={(e) => e.key === " " && e.preventDefault()}>
       {/* 図を主役にする: 図を幅いっぱいに大きく描き、その下に操作を置く。場面の説明は図の線のそばに出す */}
-      <div className="grid gap-2 text-sm leading-normal">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-2 text-sm leading-normal">
         <ArchCanvas route={route} />
         {active && !onEdge && (
           <div data-caption aria-live="polite" className="rounded-lg bg-soft px-3.5 py-2.5 text-base leading-relaxed">

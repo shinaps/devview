@@ -101,21 +101,66 @@ const base = `http://127.0.0.1:${server.address().port}/`
 
 const browser = await launch()
 
-// 広い画面(1280〜4K): 目次は画面の右端に寄り、図や差分は本文の列幅に縛られず広がる。文と項目が主のカードは読める幅で止まる
-for (const width of [1280, 1920, 2560, 3840]) {
-  const ctx = await browser.newContext({ viewport: { width, height: Math.round(width * 0.5625) } })
+// 広い画面(1280〜4K)と、ブラウザの倍率 150%・200%(CSS の幅が狭くなる): 本文の列は画面の中央、目次は右端。
+// 広い部品は列の中央を軸に左右対称に広がり、目次と重ならない。文は列の左端から始まる
+for (const [width, zoom] of [[1280, 1], [1920, 1], [2560, 1], [3840, 1], [1920, 1.5], [1920, 2]]) {
+  const tag = `[幅 ${width}${zoom > 1 ? ` 倍率 ${zoom * 100}%` : ""}]`
+  const ctx = await browser.newContext({ viewport: { width: Math.round(width / zoom), height: Math.round((width * 0.5625) / zoom) }, deviceScaleFactor: zoom })
   const page = await ctx.newPage()
   await page.goto(base + "smoke.html")
   await page.locator("main article").first().waitFor({ timeout: 10000 }).catch(() => {})
+  await page.locator('main [data-block="arch"] .react-flow__node').first().waitFor({ timeout: 10000 }).catch(() => {})
   const m = await page.evaluate(() => {
-    const toc = document.querySelector('nav[aria-label="目次"]')?.getBoundingClientRect()
-    const wide = [...document.querySelectorAll('main [data-block="arch"], main [data-block="diff"]')].map((e) => e.getBoundingClientRect().width)
-    const text = [...document.querySelectorAll("main [data-ref^='I-'], main [data-ref^='D-']")].map((e) => e.getBoundingClientRect().width)
-    return { toc: toc ? innerWidth - toc.right : null, wide: Math.max(0, ...wide), text: Math.max(0, ...text) }
+    const box = (e) => e.getBoundingClientRect()
+    const col = box(document.querySelector("[data-column]"))
+    const tocEl = document.querySelector('nav[aria-label="目次"]')
+    const toc = tocEl && tocEl.offsetParent ? box(tocEl) : null
+    const wides = [...document.querySelectorAll('main article > [data-block="arch"], main article > [data-block="diff"], main article > [data-block="er"]')].map(box)
+    const paras = [...document.querySelectorAll("main article > p")].map(box)
+    return { vw: innerWidth, col: { l: col.left, r: col.right, w: col.width }, toc: toc && { l: toc.left, r: toc.right }, wides: wides.map((r) => ({ l: r.left, r: r.right, w: r.width })), paras: paras.map((r) => r.left) }
   })
-  if (m.toc === null || m.toc > 64) failures.push(`[幅 ${width}] 目次が画面の右端にない(右に ${m.toc}px 空いている)`)
-  if (m.wide < width - 13 * 16 - 200) failures.push(`[幅 ${width}] 図や差分が幅いっぱいに広がらない(${Math.round(m.wide)}px)`)
-  if (m.text > 1440) failures.push(`[幅 ${width}] 文が主のカードが広がりすぎる(${Math.round(m.text)}px)`)
+  const center = (m.col.l + m.col.r) / 2
+  if (m.toc) {
+    if (m.vw - m.toc.r > 64) failures.push(`${tag} 目次が画面の右端にない(右に ${Math.round(m.vw - m.toc.r)}px 空いている)`)
+    if (Math.abs(center - m.vw / 2) > 2) failures.push(`${tag} 本文の列が画面の中央にない(中心が ${Math.round(center - m.vw / 2)}px ずれている)`)
+  }
+  for (const w of m.wides) {
+    if (Math.abs((w.l + w.r) / 2 - center) > 2) failures.push(`${tag} 広い部品が列の中央を軸に広がっていない`)
+    if (w.w < m.col.w - 1) failures.push(`${tag} 広い部品が列より狭い(${Math.round(w.w)}px)`)
+    if (m.toc && w.r > m.toc.l) failures.push(`${tag} 広い部品が目次に重なる`)
+    if (w.l < 0) failures.push(`${tag} 広い部品が画面の左にはみ出す`)
+  }
+  if (width >= 2560 && zoom === 1 && !m.wides.some((w) => w.w > m.col.w + 100)) failures.push(`${tag} 広い画面でも図や差分が列の幅のまま`)
+  if (m.paras.some((l) => Math.abs(l - m.col.l) > 1)) failures.push(`${tag} 文の始まりが列の左端に揃っていない`)
+  // 列の端をドラッグすると左右対称に幅が変わり、ダブルクリックで元の幅に戻る
+  if (width === 1920 && zoom === 1) {
+    const h = await page.locator('[data-col-handle="right"]').boundingBox()
+    if (!h) failures.push(`${tag} 本文の幅を変える取っ手がない`)
+    else {
+      const y = h.y + 200
+      await page.mouse.move(h.x + h.width / 2, y)
+      await page.mouse.down()
+      await page.mouse.move(h.x + h.width / 2 + 100, y, { steps: 5 })
+      await page.mouse.up()
+      const after = await page.locator("[data-column]").boundingBox()
+      if (Math.abs(after.width - m.col.w - 200) > 8) failures.push(`${tag} 取っ手を 100px 動かしても列の幅が左右に 100px ずつ広がらない(${Math.round(after.width - m.col.w)}px)`)
+      if (Math.abs(after.x + after.width / 2 - center) > 2) failures.push(`${tag} 幅を変えると列が中央からずれる`)
+      await page.locator('[data-col-handle="right"]').dblclick()
+      const reset = await page.locator("[data-column]").boundingBox()
+      if (Math.abs(reset.width - m.col.w) > 1) failures.push(`${tag} ダブルクリックで元の幅に戻らない`)
+    }
+    // ER図の変更前後: 左右に分かれ、削除する列は変更前だけ、変更後では同じ高さに空き行がある
+    const diff = page.locator('main [data-block="er"]').filter({ has: page.locator("[data-pane]") }).first()
+    const panes = diff.locator("[data-pane]")
+    if ((await panes.count()) !== 2) failures.push(`${tag} 変更前後の ER図が左右に分かれていない`)
+    else {
+      const [l, r] = [panes.nth(0), panes.nth(1)]
+      const ly = await l.locator('[data-col="thumb_key"]').boundingBox()
+      const ry = await r.locator('[data-col-gap="thumb_key"]').boundingBox()
+      if (!ly || !ry || (await r.locator('[data-col="thumb_key"]').count())) failures.push(`${tag} 削除する列が変更前だけに出ていない`)
+      else if (Math.abs(ly.y - ry.y) > 1) failures.push(`${tag} 変更前後で同じ列が同じ高さにない`)
+    }
+  }
   await ctx.close()
 }
 
@@ -367,8 +412,9 @@ for (const [name, sandbox] of Object.entries(frames)) {
     // ファイル監視のまとめ待ち・通知・描画が十分に終わる時間だけ待つ
     await new Promise((r) => setTimeout(r, 1500))
     const text = await page.locator("#root").innerText().catch(() => "")
-    const bad = !text.trim() || (await page.locator('[role="alert"]').count()) > 0
-    if (errors.length || bad || (expect && !text.includes(expect))) failures.push(`[serve] ${label}: ${bad ? "画面が空/エラー表示 " : ""}${expect && !text.includes(expect) ? `「${expect}」が出ない ` : ""}${errors.splice(0).join(" | ")}`)
+    const alert = (await page.locator('[role="alert"]').allInnerTexts().catch(() => [])).join(" ").slice(0, 200)
+    const bad = !text.trim() || !!alert
+    if (errors.length || bad || (expect && !text.includes(expect))) failures.push(`[serve] ${label}: ${bad ? `画面が空/エラー表示(${alert || "空"}) ` : ""}${expect && !text.includes(expect) ? `「${expect}」が出ない ` : ""}${errors.splice(0).join(" | ")}`)
   }
   await page.goto(`http://127.0.0.1:${port}/`)
   await page.locator("main .react-flow__node-comp").first().waitFor({ timeout: 10000 }).catch(() => {})

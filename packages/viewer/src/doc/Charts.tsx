@@ -61,7 +61,8 @@ export function LineChart({ chart }: { chart: Chart }) {
     return d.replace(/ M/g, "M").trim()
   }
   return (
-    <figure className="rounded-xl border border-line bg-panel px-4 pt-3 pb-2">
+    // 自然な幅は、点の間を約 3rem 取った幅(時刻の多いグラフほど広がる)。広い部品の枠(WIDE)はこの幅まで広がる
+    <figure className="max-w-full min-w-full rounded-xl border border-line bg-panel px-4 pt-3 pb-2" style={{ width: n * rem(3) + M.left + M.right + rem(2) }}>
       {series.length > 1 && (
         <figcaption className="mb-1 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
           {series.map((s, i) => (
@@ -158,7 +159,8 @@ export function Trace({ spans }: { spans: Span[] }) {
   // 右端の棒の長さの数字が切れないよう、時間の軸の右に余白を取る
   const pct = (v: number) => `${(v / (end * 1.12)) * 100}%`
   return (
-    <figure className="overflow-x-auto rounded-xl border border-line bg-panel px-4 py-3">
+    // 時間の軸は広いほど短い処理も読めるので、本文の領域が広ければ 60rem まで広げる
+    <figure className="max-w-full min-w-full overflow-x-auto rounded-xl border border-line bg-panel px-4 py-3" style={{ width: rem(60) }}>
       <div className="grid min-w-[560px] grid-cols-[minmax(10rem,max-content)_minmax(0,1fr)] gap-x-4 text-sm">
         <div />
         <div className="relative mb-1 h-5 text-fine text-faint tabular-nums">

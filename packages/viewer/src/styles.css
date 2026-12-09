@@ -75,9 +75,6 @@
   --text-stat: 2rem;
   --text-stat--line-height: 2.5rem;
 
-  /* 文の行の長さの上限。本文・カードの説明・囲み・一覧の文は、どれもこの幅で折り返して右端の位置を揃える(日本語で約40字) */
-  --container-read: 44rem;
-
   --radius-*: initial;
   --radius-sm: 0.25rem;
   --radius-md: 0.375rem;
