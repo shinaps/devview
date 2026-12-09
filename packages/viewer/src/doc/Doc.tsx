@@ -1,7 +1,7 @@
 import { embedGroups, fencePath, LIST_KINDS, parseDoc, parseInlineArch, type DocBlock, type ListKind, type Story } from "@shinaps/devview-schema"
 import { CalendarClock, Lightbulb, UserRound } from "lucide-react"
 import { createContext, Fragment, useContext, useMemo, useRef, useState, type ReactNode } from "react"
-import { Card, CardHead, Checks, chipsClass, CodeBlock, CodeLine, RefChip, RowId } from "../components/parts"
+import { Card, CardHead, Checks, chipsClass, CodeBlock, CodeLine, PhaseTag, RefChip, RowId } from "../components/parts"
 import { Toc } from "../components/Shell"
 import { ASSUMPTIONS_HEAD, autoSections, docText, QUESTIONS_HEAD } from "../lib/doc"
 import { cn } from "@/lib/utils"
@@ -247,6 +247,7 @@ function Block({ block: b }: { block: DocBlock }) {
                 <span className="relative mt-2.5 size-2.5 rounded-full border-2 border-primary bg-panel" />
               </span>
               <span className="py-1.5">
+                {x.phase && <PhaseTag phase={x.phase} />}
                 <Markdown text={x.text} inline />
               </span>
             </li>

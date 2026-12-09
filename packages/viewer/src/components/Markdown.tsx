@@ -4,7 +4,7 @@ import { FONT, rem, textWidth } from "@/lib/measure"
 import { cn, reveal } from "@/lib/utils"
 import { Expand } from "./Expand"
 import { useSpecData } from "../lib/store"
-import { inlineChipClass, RefChip } from "./parts"
+import { inlineChipClass, RefChip, TASK_STATUS, TaskPill, type TaskStatus } from "./parts"
 
 /**
  * 文書の地の文を描く、小さな Markdown。エージェントが書いた文をそのまま HTML にしないよう、要る書き方だけを React で組む。
@@ -360,6 +360,8 @@ const MARKS: Record<string, [string, string]> = {
 }
 
 function Cell({ text, o }: { text: string; o: InlineOpts }) {
+  // 再発防止策・対応の表の状態は、色つきのピルにする(どれが残っているかを一目で拾えるように)
+  if (text.trim() in TASK_STATUS) return <TaskPill status={text.trim() as TaskStatus} />
   const m = MARKS[text.trim()]
   if (!m) return <>{inline(text, o)}</>
   return (

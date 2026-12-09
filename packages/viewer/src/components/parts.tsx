@@ -1,6 +1,6 @@
 import { PROVIDERS, ReviewStatus, type ChangeKind, type CodeRef, type ComponentKind, type ComponentStatus, type Impact, type Provider, type ReviewStatusKind } from "@shinaps/devview-schema"
 import { cva, type VariantProps } from "class-variance-authority"
-import { AppWindow, Archive, Bot, Box, ChartColumnBig, Check, CircleAlert, CircleCheck, CircleDashed, Cpu, Database, OctagonX, TriangleAlert, DatabaseZap, FileCode, FileJson, Globe, KeyRound, ListOrdered, LockKeyhole, Monitor, RadioTower, Sparkles, Split, SquareTerminal, Zap, type LucideIcon } from "lucide-react"
+import { Activity, AppWindow, Archive, Bot, Box, ChartColumnBig, Check, CircleAlert, CircleCheck, CircleDashed, Cpu, Database, OctagonX, TriangleAlert, DatabaseZap, FileCode, FileJson, Globe, IdCard, KeyRound, ListOrdered, LockKeyhole, Monitor, RadioTower, Sparkles, Split, SquareTerminal, Waves, Zap, type LucideIcon } from "lucide-react"
 import { Fragment, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode } from "react"
 import { placeBubble, type Obstacles, type Rect } from "../lib/place"
 import { Badge } from "@/components/ui/badge"
@@ -33,6 +33,9 @@ const KIND_ICON: Record<ComponentKind, LucideIcon> = {
   gateway: Split,
   warehouse: ChartColumnBig,
   secret: LockKeyhole,
+  stream: Waves,
+  idp: IdCard,
+  monitor: Activity,
 }
 
 /* ---------- ページの骨組み ---------- */
@@ -210,6 +213,27 @@ export function Pill({ change, className }: { change: ChangeKind; className?: st
   return (
     <Badge variant={PILL_VARIANT[change]} className={className}>
       {CHANGE_LABEL[change]}
+    </Badge>
+  )
+}
+
+/** 時系列の行の段階(検知・判断・対処・復旧など、書き手が付ける任意の札)。時刻とは別の印にし、出来事の文の頭に置く */
+export function PhaseTag({ phase }: { phase: string }) {
+  return (
+    <Badge data-phase variant="outline" className="mr-2 align-[0.1em] font-medium">
+      {phase}
+    </Badge>
+  )
+}
+
+/** 対応の状態(表のセルにこの言葉だけを書くと、色つきのピルになる)。済みは緑、作業中は青、決定待ちは注意の色、未着手は灰色 */
+export const TASK_STATUS = { 済み: "new", 作業中: "progress", 決定待ち: "modified", 未着手: "secondary" } as const
+export type TaskStatus = keyof typeof TASK_STATUS
+
+export function TaskPill({ status }: { status: TaskStatus }) {
+  return (
+    <Badge data-task-status={status} variant={TASK_STATUS[status]}>
+      {status}
     </Badge>
   )
 }

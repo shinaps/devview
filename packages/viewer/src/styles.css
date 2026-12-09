@@ -154,13 +154,13 @@
   [data-kind="worker"], [data-kind="cli"] { --k: light-dark(#5b45d6, #a596ff); }
   [data-kind="storage"], [data-kind="cache"], [data-kind="file"] { --k: light-dark(#0f7b8a, #4fc6d6); }
   [data-kind="db"], [data-kind="postgres"], [data-kind="durable-object"] { --k: light-dark(#0d7a52, #4fcf98); }
-  [data-kind="queue"] { --k: light-dark(#c2307a, #f17ab5); }
+  [data-kind="queue"], [data-kind="stream"] { --k: light-dark(#c2307a, #f17ab5); }
   [data-kind="ai"] { --k: light-dark(#9333ea, #c58cf9); }
   [data-kind="agent"] { --k: light-dark(#c2410c, #fb8b52); }
   [data-kind="external"] { --k: light-dark(#52575f, #a2a7b0); }
   [data-kind="cdn"], [data-kind="gateway"] { --k: light-dark(#b45309, #f5b14c); }
-  [data-kind="warehouse"] { --k: light-dark(#4338ca, #8f9bff); }
-  [data-kind="secret"] { --k: light-dark(#a1263a, #f0758a); }
+  [data-kind="warehouse"], [data-kind="monitor"] { --k: light-dark(#4338ca, #8f9bff); }
+  [data-kind="secret"], [data-kind="idp"] { --k: light-dark(#a1263a, #f0758a); }
 
   *, ::before, ::after {
     border-color: var(--color-line);

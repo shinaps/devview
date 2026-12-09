@@ -2,7 +2,7 @@ import { reveal } from "./utils"
 import { createContext, useCallback, useContext, useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from "react"
 import { loadSpec } from "./load"
 import { buildModel, pathToId, type Loaded } from "./model"
-import type { Spec } from "@shinaps/devview-schema"
+import { headingKey, type Spec } from "@shinaps/devview-schema"
 
 /** スペックの中身と読み込み。更新されたときだけ変わる。 */
 interface DataStore extends Loaded {
@@ -100,7 +100,10 @@ function UIProvider({ children }: { children: ReactNode }) {
   const go = useCallback((id: string) => {
     setFocus((f) => ({ id, n: (f?.n ?? 0) + 1 }))
     requestAnimationFrame(() => {
-      const el = document.querySelector(`main [data-ref="${CSS.escape(id)}"]`)
+      // 要素の ID がなければ、文書の見出し(空白を除いた文字が同じもの)へ移る。[文](#戻し方) で節を指せるように
+      const el =
+        document.querySelector(`main [data-ref="${CSS.escape(id)}"]`) ??
+        [...document.querySelectorAll("main article [data-level]")].find((h) => headingKey(h.textContent ?? "") === headingKey(id))
       if (!el) return
       reveal(el, "center")
       el.animate([{ boxShadow: "0 0 0 3px var(--color-primary-ring)" }, { boxShadow: "0 0 0 3px transparent" }], { duration: 1600, easing: "ease-out" })
