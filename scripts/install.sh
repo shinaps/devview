@@ -49,5 +49,5 @@ done
 case ":$PATH:" in *":$bin_dir:"*) ;; *) echo "注意: $bin_dir が PATH にありません。シェルの設定で PATH に足してください(スキルは PATH になくても DEVVIEW_HOME から呼べます)。" >&2 ;; esac
 [ "$home" = "$default_home" ] || echo "注意: 既定と別の場所なので、シェルの設定で DEVVIEW_HOME=$home を入れてください。" >&2
 # クラウドの公式アイコンはここでは取得しない。各社の規約(Azure は配布ページで同意を求める)を利用者が見てから、自分で取得する
-echo "クラウドの公式アイコンを図に出すなら、devview icons を実行してください(各社の規約を表示してから取得します)。"
+echo "クラウドの公式アイコンを図に出すなら、devview icons を実行してください(各社の規約を表示してから取得します。Azure は規約に同意するときだけ --accept azure)。"
 echo "devview $(node "$bin_dir/devview" --version)($(git -C "$home" rev-parse --short HEAD))をインストールしました(CLI: $bin_dir/devview、スキル: $skills_dir/devview)"
