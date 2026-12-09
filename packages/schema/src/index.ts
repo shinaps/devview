@@ -263,10 +263,30 @@ const Step = z.object({
   type: doc(z.enum(["call", "return", "async"]).optional(), "`call` 既定 / `return` / `async`"),
   must: doc(z.boolean().optional(), "見落とすと困る要点なら true。再生しなくても読めるよう、手順図のその手順のラベルに印を付け、その下に say を出す"),
   say: doc(Text.optional(), "その手順の説明(1〜2文)。何が起きて、なぜそうするかを語るように書く。再生のときに図と一緒に出す"),
+  when: doc(Text.optional(), "分岐の枝の条件(例: 上限内なら)。続けて書いた when のある手順は、どれか1つだけが起きる1つの分岐になり、⑤a・⑤b と同じ番号の枝で描かれる。枝は2つ以上、同じ from から"),
   /** 図では連続する同じストーリーのステップを帯でまとめる */
   story: doc(Id.optional(), "US-n"),
   change: Change.optional(),
 })
+
+/**
+ * フローの場面(再生の1こま)ごとの手順の番号(steps の位置)と、図に出す手順の番号(「⑤」「⑤a」)。
+ * 続けて書いた when のある手順は、どれか1つだけが起きる分岐なので1つの場面にまとめ、同じ番号に a・b… を付けた枝にする。
+ * 順に並べると、再生で両方が起きるように見え、いちばん大事な分かれ目が誤読されるため
+ */
+export function flowScenes(steps: { when?: string }[]): { scenes: number[][]; nums: string[] } {
+  const scenes: number[][] = []
+  steps.forEach((s, i) => {
+    const prev = scenes[scenes.length - 1]
+    if (s.when && prev && steps[prev[0]].when) prev.push(i)
+    else scenes.push([i])
+  })
+  const nums: string[] = steps.map(() => "")
+  scenes.forEach((sc, k) => sc.forEach((i, b) => (nums[i] = `${stepMark(k + 1)}${sc.length > 1 ? String.fromCharCode(97 + b) : ""}`)))
+  return { scenes, nums }
+}
+/** 手順の番号の丸数字(⑳ を超えたら (21)) */
+export const stepMark = (n: number) => (n >= 1 && n <= 20 ? String.fromCodePoint(0x2460 + n - 1) : `(${n})`)
 
 export const Flow = z.object({
   id: doc(Id, "F-n"),
@@ -1241,6 +1261,13 @@ export function validate(raw: unknown): Validation {
       need(ps.has(s.to), `flows.${i}.steps.${j}.to`, `"${s.to}" が participants にありません`)
       if (s.story) need(storyIds.has(s.story), `flows.${i}.steps.${j}.story`, `ストーリー "${s.story}" がありません`)
     })
+    // 分岐は2つ以上の枝を、同じ部品から出す(枝が1つでは「どちらか一方」にならず、違う部品から出る枝は同じ分かれ目に読めない)
+    for (const sc of flowScenes(f.steps).scenes) {
+      const head = f.steps[sc[0]]
+      if (!head.when) continue
+      need(sc.length > 1, `flows.${i}.steps.${sc[0]}.when`, `分岐の枝(when)が1つだけです。どれか1つだけが起きる手順を、when を付けて続けて2つ以上書いてください`)
+      sc.forEach((j) => need(f.steps[j].from === head.from, `flows.${i}.steps.${j}.from`, `分岐の枝は同じ部品から出してください(${head.from} と ${f.steps[j].from})`))
+    }
   })
   spec.endpoints.forEach((e, i) => {
     need(comps.has(e.component), `endpoints.${i}.component`, `部品 "${e.component}" がありません`)
@@ -1478,7 +1505,7 @@ export function validate(raw: unknown): Validation {
         }
     const prose = blocks.reduce((n, b) => n + (b.type === "md" ? b.text.replace(/\s/g, "").length : 0), 0)
     // 本文の「手順 N」は、フローの手順の数を超えない(再生の番号や図の線のラベルと照らして読まれるので、ずれると辿れない)
-    const most = Math.max(0, ...spec.flows.map((f) => f.steps.length))
+    const most = Math.max(0, ...spec.flows.map((f) => flowScenes(f.steps).scenes.length))
     if (spec.flows.length)
       for (const b of blocks)
         if (b.type === "md")

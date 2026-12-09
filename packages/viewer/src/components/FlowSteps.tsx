@@ -1,20 +1,18 @@
-import { CHANGE_LABEL, zonesOf, type Flow, type Spec } from "@shinaps/devview-schema"
+import { CHANGE_LABEL, flowScenes, zonesOf, type Flow, type Spec } from "@shinaps/devview-schema"
 import { ArrowRight, ChevronLeft, ChevronRight, CornerDownLeft, IterationCw, Pause, Play } from "lucide-react"
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react"
+import { OverlayCtx, useOverlayHeight } from "@/lib/overlay"
 import { cn } from "@/lib/utils"
 import { ScopedSpec, useSpecData } from "../lib/store"
-import { ArchCanvas } from "../doc/ArchCanvas"
+import { ArchCanvas, condMark, MUST_MARK } from "../doc/ArchCanvas"
 import { Markdown } from "./Markdown"
-import { circled, CompName } from "./parts"
+import { CompName } from "./parts"
 
 /** 1つの場面を光らせておく最短の時間(等速のとき)。点が線を1回半ほど流れる長さ */
 const STEP_MS = 1800
 /** 説明を読み終えられるよう、長い説明の場面は文字数に合わせて長く見せる(1文字あたり。日本語を声に出さずに読む速さの目安) */
 const CHAR_MS = 110
 const MAX_MS = 8000
-
-/** 見落とすと困る手順(must)のラベルの頭に付ける印。再生しなくても、どの手順が要点か図で分かるように */
-const MUST_MARK = "⚠︎ "
 
 /** ラベルに書く要点の文。ラベルは文字だけなので、Markdown の印(コード・強調・リンク)は外して中の文字を残す */
 const plain = (md: string) => md.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replace(/[`*]/g, "")
@@ -35,9 +33,10 @@ const plain = (md: string) => md.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replace
  * 手順は「同じ向きの組・change」でまとめ、まとまりごとに合う接続を1本選ぶ(ラベルが同じ > change が同じ > change のない接続)。
  * 合う接続が残っていなければ線を足す。手順を載せた線の見た目(消える・新規)は手順の change で決め、接続の change は受け継がない。
  * 戻りの手順(return)は、行きと別の戻る向きの線に載る(戻る向きの線は配置で呼び出し元の側から引かれ、図の外を回らない)。
- * first は steps の最初の手順の番号から1を引いたもの(長い流れを区切った続きの図でも、番号を通しで振る)
+ * nums は手順ごとの番号(「⑤」、分岐の枝は「⑤a」。長い流れを区切った続きの図でも、番号を通しで振る)。
+ * 分岐の枝は、番号の後ろに条件の札(when)を付ける(どの場合の手順かを、再生しなくても線のそばで読めるように)
  */
-function scopeTo(spec: Spec, steps: Flow["steps"], first: number): { spec: Spec; edges: (number | undefined)[] } {
+function scopeTo(spec: Spec, steps: Flow["steps"], nums: string[]): { spec: Spec; edges: (number | undefined)[] } {
   const ids = new Set(steps.flatMap((x) => [x.from, x.to]))
   const components = spec.components.filter((c) => ids.has(c.id))
   const zones = new Set(components.flatMap((c) => zonesOf(spec, c.zone)))
@@ -81,7 +80,7 @@ function scopeTo(spec: Spec, steps: Flow["steps"], first: number): { spec: Spec;
     const label = g.steps
       .map((i) => {
         const s = steps[i]
-        const line = `${circled(first + i + 1)} ${s.must ? MUST_MARK : ""}${s.label}`
+        const line = `${nums[i]} ${s.when ? condMark(s.when) : ""}${s.must ? MUST_MARK : ""}${s.label}`
         return s.must && s.say ? `${line}\n${plain(s.say)}` : line
       })
       .join("\n")
@@ -92,7 +91,9 @@ function scopeTo(spec: Spec, steps: Flow["steps"], first: number): { spec: Spec;
   return { spec: { ...spec, components, zones: spec.zones.filter((z) => zones.has(z.id)), connections: used }, edges }
 }
 
-/** 区切らずに1枚で描く手順の数の上限。これより多い流れは、手順の線とラベルが1枚の図に重なって番号を追えなくなる */
+/** 続きの図の上の、図の番号の行(「①〜⑥」)と間の高さ(px) */
+const STAGE_CAPTION = 32
+/** 区切らずに1枚で描く手順(場面)の数の上限。これより多い流れは、手順の線とラベルが1枚の図に重なって番号を追えなくなる */
 const STAGE_MAX = 7
 /** 区切るときの1枚の手順の数の上限 */
 const STAGE_SIZE = 6
@@ -108,8 +109,13 @@ function stagesOf(n: number): [number, number][] {
   return Array.from({ length: k }, (_, i) => [i * size, Math.min(n, (i + 1) * size)] as [number, number]).filter(([a, b]) => a < b)
 }
 
-/** 再生のときに図と一緒に出す説明 */
-const sayOf = (s: Flow["steps"][number]) => s.say ?? ""
+/**
+ * 再生のときに図と一緒に吹き出しに出す説明。must の手順の説明は、図のラベル(自分自身への手順は部品の箱の行)に要点の文として出ているので、
+ * 吹き出しには繰り返さない(同じ文が2か所に出ると、どちらを読めばよいか迷い、図の場所も取る)
+ */
+const sayOf = (s: Flow["steps"][number]) => (s.must ? "" : (s.say ?? ""))
+/** 場面を見せる長さを決める文字数。吹き出しに出なくても、ラベルの要点の文を読む時間は取る */
+const readOf = (s: Flow["steps"][number]) => (s.say ?? "").length
 const RATES = [0.5, 1, 2]
 
 /**
@@ -117,17 +123,29 @@ const RATES = [0.5, 1, 2]
  * 構成図の上で、たどる線に ①②③ と番号を振る。手順が多い流れは、続きの手順図に区切って縦に並べ、番号は通しで振る(stagesOf)。
  * 再生すると手順を1つずつ時間で進め、線の上をやりとりの向きに点が流れ、その線のそばに手順の説明(say)が吹き出しで出る(動画のように置いておけば流れが追える)。
  * 待たない(async)手順も1手順ずつ進める(まとめて1場面にすると、バーの区切りの数と「N手順」「2 / 5」の数が合わない)。
+ * 分岐(when を付けて続けた手順)は、どれか1つだけが起きるので1つの場面にし、枝を同時に光らせる(枝ごとに点を交互に流し、吹き出しに「どれか1つ」として並べる)。
+ * 場面の数え方(「N手順」・バーの区切り・続きの図の区切り)は、分岐を1つと数える(番号の ⑤a・⑤b と合う)。
  * バーは時間とともに伸び、手順の区切りを越えると次の手順に変わる(止まって見えて、再生中か迷わないように)。進む・戻る・速さ・バーでの移動と、キーボード(スペースで再生/停止、←→で1手順)で操作できる
  */
 export function FlowSteps({ flow }: { flow: Flow }) {
   const { model } = useSpecData()
-  const stages = useMemo(() => stagesOf(flow.steps.length).map(([a, b]) => ({ a, b, ...scopeTo(model.spec, flow.steps.slice(a, b), a) })), [model.spec, flow])
-  const last = flow.steps.length - 1
+  const { scenes, nums } = useMemo(() => flowScenes(flow.steps), [flow.steps])
+  // 続きの図は場面の区切りで分ける(分岐の枝を別々の図に分けない)。a・b は手順の位置、sa・sb は場面の位置
+  const stages = useMemo(
+    () =>
+      stagesOf(scenes.length).map(([sa, sb]) => {
+        const a = scenes[sa][0]
+        const b = scenes[sb - 1][scenes[sb - 1].length - 1] + 1
+        return { a, b, sa, sb, nums: nums.slice(a, b), ...scopeTo(model.spec, flow.steps.slice(a, b), nums.slice(a, b)) }
+      }),
+    [model.spec, flow, scenes, nums],
+  )
+  const last = scenes.length - 1
   const [pos, setPos] = useState<number | null>(null)
   const [playing, setPlaying] = useState(false)
   const [rate, setRate] = useState(1)
   // 手順ごとの長さ(等速)と、その始まりの時刻。バーの区切りはこの比で並べる
-  const durs = useMemo(() => flow.steps.map((s) => Math.min(MAX_MS, Math.max(STEP_MS, sayOf(s).length * CHAR_MS))), [flow.steps])
+  const durs = useMemo(() => scenes.map((sc) => Math.min(MAX_MS, Math.max(STEP_MS, sc.reduce((n, i) => n + readOf(flow.steps[i]), 0) * CHAR_MS))), [flow.steps, scenes])
   const total = durs.reduce((a, b) => a + b, 0)
   const starts = durs.map((_, i) => durs.slice(0, i).reduce((a, b) => a + b, 0))
   // いまの手順の中で進んだ時間。毎フレーム変わるので state にせず、バーの幅を直接書き換える(図や手順を毎フレーム描き直さない)
@@ -217,14 +235,44 @@ export function FlowSteps({ flow }: { flow: Flow }) {
       move(e.key === "ArrowRight" ? 1 : -1)
     }
   }
+  // 大きく見る画面では、図の場所(stagesBox)の高さを、画面から図以外(カードの見出し・再生の操作・余白)の分を引いた高さにする。
+  // 画面の高さのまま渡すと、再生の操作が画面の下の外に押し出される。続きの図が複数あるときは、図の場所の中を縦に送り、1枚ずつ図の場所に入る高さにする
+  // (操作を sticky で画面の下に留める手は、カードの overflow-hidden で効かない)
+  const overlay = useOverlayHeight()
+  const stagesBox = useRef<HTMLDivElement>(null)
+  const [room, setRoom] = useState<number | null>(null)
+  useLayoutEffect(() => {
+    const root = box.current
+    const content = root?.closest("[data-overlay] .overflow-auto")?.firstElementChild
+    if (overlay === null || !root || !content || !stagesBox.current) return
+    const measure = () => {
+      const other = content.getBoundingClientRect().height - (stagesBox.current?.offsetHeight ?? 0)
+      const next = Math.max(240, Math.floor(overlay - other))
+      setRoom((r) => (r !== null && Math.abs(r - next) < 2 ? r : next))
+    }
+    measure()
+    const ro = new ResizeObserver(measure)
+    ro.observe(content)
+    return () => ro.disconnect()
+  }, [overlay, stages.length])
   return (
     // スペースはボタンの上でも再生/停止にする。ボタンが押されるのは離したとき(keyup)なので、そこで止めて二重に切り替えない
     <div ref={box} data-flow-steps className="px-4.5 pt-1 pb-4" onKeyDown={onKey} onKeyUp={(e) => e.key === " " && e.preventDefault()}>
       {/* 図を主役にする: 図を幅いっぱいに大きく描き、その下に操作を置く。手順の説明は図の線(自分自身への手順はその部品)のそばに出す */}
       <div className="grid grid-cols-[minmax(0,1fr)] gap-2 text-sm leading-normal">
-        {stages.map((st) => (
-          <Stage key={st.a} flow={flow} stage={st} pos={pos} many={stages.length > 1} />
-        ))}
+        <div
+          ref={stagesBox}
+          data-stages
+          className={cn("grid grid-cols-[minmax(0,1fr)] gap-2", overlay !== null && stages.length > 1 && "overflow-y-auto")}
+          style={overlay !== null && stages.length > 1 && room !== null ? { height: room } : undefined}
+        >
+          {/* 続きの図の1枚には、図の場所から図の番号の行(STAGE_CAPTION)を除いた高さを渡す */}
+          <OverlayCtx value={overlay === null ? null : stages.length > 1 ? (room ?? overlay) - STAGE_CAPTION : (room ?? overlay)}>
+            {stages.map((st) => (
+              <Stage key={st.a} flow={flow} stage={st} scene={pos === null ? undefined : scenes[pos]} pos={pos} many={stages.length > 1} />
+            ))}
+          </OverlayCtx>
+        </div>
         <div data-player className="flex items-center gap-1.5 rounded-lg border border-line bg-panel px-2 py-1.5 text-xs">
           <PlayerButton label="前へ" onClick={() => move(-1)}>
             <ChevronLeft aria-hidden="true" />
@@ -235,7 +283,7 @@ export function FlowSteps({ flow }: { flow: Flow }) {
           <PlayerButton label="次へ" onClick={() => move(1)}>
             <ChevronRight aria-hidden="true" />
           </PlayerButton>
-          {/* 時間で伸びるバー。手順ごとに区切り、伸びたバーが区切りを越えると次の手順に変わる。区切りの間を押すとその手順へ */}
+          {/* 時間で伸びるバー。場面ごとに区切り、伸びたバーが区切りを越えると次の場面に変わる。区切りの間を押すとその場面へ */}
           <div className="relative mx-1 flex h-2 min-w-0 flex-1 overflow-hidden rounded-full bg-line">
             <div ref={fill} className="pointer-events-none absolute inset-y-0 left-0 bg-primary" />
             {durs.map((d, i) => (
@@ -250,9 +298,9 @@ export function FlowSteps({ flow }: { flow: Flow }) {
               />
             ))}
           </div>
-          {/* 再生する前は「– / 5」だと何の数かわからないので、手順の数を「5手順」と書く */}
+          {/* 再生する前は「– / 5」だと何の数かわからないので、手順の数を「5手順」と書く(分岐は枝をまとめて1つと数える。番号の ⑤a・⑤b と合わせる) */}
           <span data-pos className="min-w-14 text-center whitespace-nowrap text-muted-foreground tabular-nums">
-            {pos === null ? `${flow.steps.length}手順` : `${pos + 1} / ${flow.steps.length}`}
+            {pos === null ? `${scenes.length}手順` : `${pos + 1} / ${scenes.length}`}
           </span>
           <button
             type="button"
@@ -288,63 +336,75 @@ function show(els: Element[]) {
   host.scrollBy({ top: d, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" })
 }
 
-/** 区切った手順図の1枚。いまの手順がこの図にあれば、その手順を光らせて吹き出しを出す */
-function Stage({ flow, stage, pos, many }: { flow: Flow; stage: { a: number; b: number; spec: Spec; edges: (number | undefined)[] }; pos: number | null; many: boolean }) {
-  const at = pos !== null && pos >= stage.a && pos < stage.b ? pos - stage.a : undefined
+type StageData = { a: number; b: number; sa: number; sb: number; nums: string[]; spec: Spec; edges: (number | undefined)[] }
+
+/** 区切った手順図の1枚。いまの場面がこの図にあれば、その手順(分岐なら枝のすべて)を光らせて吹き出しを出す */
+function Stage({ flow, stage, scene, pos, many }: { flow: Flow; stage: StageData; scene?: number[]; pos: number | null; many: boolean }) {
+  const here = pos !== null && pos >= stage.sa && pos < stage.sb ? scene : undefined
   const route = useMemo(
     () => ({
-      // 自分自身への手順は部品の箱の中の行に出るので、must の印と要点の文はその行に続けて書く(箱の大きさは文を含めて測られる)
-      steps: flow.steps.slice(stage.a, stage.b).map((s) => (s.must && s.from === s.to ? { ...s, label: `${MUST_MARK}${s.label}${s.say ? `: ${plain(s.say)}` : ""}` } : s)),
-      first: stage.a,
+      // 自分自身への手順は部品の箱の中の行に出るので、must の要点の文はその行の下に続けて書く(箱の大きさは文を含めて測られる)
+      steps: flow.steps.slice(stage.a, stage.b).map((s) => (s.from === s.to && s.must && s.say ? { ...s, note: plain(s.say) } : s)),
+      nums: stage.nums,
       edges: stage.edges,
-      active: at !== undefined ? [at] : undefined,
-      // 説明の吹き出しは、その手順の線(自分自身への手順ならその部品)に付ける
-      bubble: at !== undefined ? { step: at, content: <SceneBody key={stage.a + at} flow={flow} i={stage.a + at} /> } : undefined,
+      active: here?.map((i) => i - stage.a),
+      // 説明の吹き出しは、場面の最初の手順の線(自分自身への手順ならその部品)に付ける
+      bubble: here ? { step: here[0] - stage.a, content: <SceneBody key={here[0]} flow={flow} scene={here} nums={stage.nums} first={stage.a} sceneNo={pos!} /> } : undefined,
     }),
-    [flow, stage, at],
+    [flow, stage, here, pos],
   )
   return (
-    <div data-stage={`${stage.a + 1}-${stage.b}`} className="grid gap-1.5">
+    <div data-stage={`${stage.sa + 1}-${stage.sb}`} className="grid gap-1.5">
       {/* 続きの図のどこからどこまでの手順かを、図の番号と同じ丸数字で添える */}
       {many && (
         <span className="text-xs text-muted-foreground tabular-nums">
-          {circled(stage.a + 1)}〜{circled(stage.b)}
+          {stage.nums[0].replace(/[a-z]$/, "")}〜{stage.nums[stage.nums.length - 1].replace(/[a-z]$/, "")}
         </span>
       )}
-      <ScopedSpec spec={stage.spec}>
-        <ArchCanvas route={route} />
-      </ScopedSpec>
+      <div data-canvas>
+        <ScopedSpec spec={stage.spec}>
+          <ArchCanvas route={route} />
+        </ScopedSpec>
+      </div>
     </div>
   )
 }
 
-/** 手順の説明。いま光っている手順を、構成図のその手順の線(自分自身への手順はその部品)のそばに吹き出しで出す(図と文を目で行き来しなくてよいように) */
-function SceneBody({ flow, i }: { flow: Flow; i: number }) {
+/**
+ * 場面の説明。いま光っている手順を、構成図のその手順の線(自分自身への手順はその部品)のそばに吹き出しで出す(図と文を目で行き来しなくてよいように)。
+ * 分岐の場面は、枝を条件の札つきで並べ、どれか1つだけが起きることを見出しで示す
+ */
+function SceneBody({ flow, scene, nums, first, sceneNo }: { flow: Flow; scene: number[]; nums: string[]; first: number; sceneNo: number }) {
   return (
-    <div data-scene={i} className="grid gap-2">
-      <StepRow flow={flow} i={i} />
+    <div data-scene={sceneNo} className="grid gap-2 [word-break:auto-phrase]">
+      {scene.length > 1 && <span className="text-xs font-semibold text-muted-foreground">どれか1つだけが起きる</span>}
+      {scene.map((i) => (
+        <StepRow key={i} flow={flow} i={i} num={nums[i - first]} brief={scene.length > 1} />
+      ))}
     </div>
   )
 }
 
-/** 手順1つ: 番号・「誰が → 誰に: 何をする」・説明(say) */
-function StepRow({ flow, i }: { flow: Flow; i: number }) {
+/** 手順1つ: 番号・(分岐の条件)・「誰が → 誰に: 何をする」・説明(say) */
+function StepRow({ flow, i, num, brief }: { flow: Flow; i: number; num: string; brief?: boolean }) {
   const { model } = useSpecData()
   // 複数のストーリーにまたがるフローは、その手順がどのストーリーのものかを添える
   const multi = new Set(flow.steps.map((s) => s.story).filter(Boolean)).size > 1
   const s = flow.steps[i]
   const back = s.type === "return"
   const self = s.from === s.to
+  // 番号の丸を外した数字(「5」「5a」)。丸数字は吹き出しの小さな丸の中では読みにくい
+  const label = num.replace(/^[\u2460-\u2473]/, (c) => String(c.codePointAt(0)! - 0x2460 + 1)).replace(/^\((\d+)\)/, "$1")
   return (
-    <div className="grid grid-cols-[1.375rem_minmax(0,1fr)] items-start gap-x-2">
+    <div className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-2">
       {/* 返す手順は番号を白抜きにし、頼む手順と見分ける */}
       <span
         className={cn(
-          "mt-px grid size-5.5 place-items-center rounded-full text-xs font-semibold tabular-nums",
+          "mt-px grid h-5.5 min-w-5.5 place-items-center rounded-full px-1 text-xs font-semibold tabular-nums",
           back ? "border border-line bg-panel text-muted-foreground" : "bg-primary text-white",
         )}
       >
-        {i + 1}
+        {label}
       </span>
       <span className="grid min-w-0 gap-0.5">
         {multi && s.story && (
@@ -353,17 +413,37 @@ function StepRow({ flow, i }: { flow: Flow; i: number }) {
           </span>
         )}
         <span className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted-foreground">
-          <CompName model={model} id={s.from} />
-          {/* 自分自身への手順は、相手の名前を繰り返さずループの矢印だけにする(図の箱のループと同じ印) */}
-          {self ? (
-            <IterationCw aria-label="自分自身で" />
+          {s.when && (
+            <span data-cond-tag className="rounded-sm bg-ink px-1 font-semibold whitespace-nowrap text-panel">
+              {s.when}
+            </span>
+          )}
+          {/*
+            「:」は前の部品の名前と1つにして折り返す(「:」だけが次の行の頭に来ると、文の途中から始まったように読める)。
+            分岐の枝を並べるときは、誰から誰へを省いて条件と何をするかだけにする(枝はどれも同じ部品から出て、行き先は光っている線で分かる。
+            枝ごとに部品の名前を並べると吹き出しが大きくなり、図を覆う)
+          */}
+          {brief ? null : self ? (
+            <span className="whitespace-nowrap">
+              <span className="inline-flex items-center gap-1.5">
+                <CompName model={model} id={s.from} />
+                {/* 自分自身への手順は、相手の名前を繰り返さずループの矢印だけにする(図の箱のループと同じ印) */}
+                <IterationCw aria-label="自分自身で" />
+              </span>
+              :
+            </span>
           ) : (
             <>
-              {back ? <CornerDownLeft aria-label="に返す" /> : <ArrowRight aria-label="へ" />}
-              <CompName model={model} id={s.to} />
+              <CompName model={model} id={s.from} />
+              <span className="whitespace-nowrap">
+                <span className="inline-flex items-center gap-1.5">
+                  {back ? <CornerDownLeft aria-label="に返す" /> : <ArrowRight aria-label="へ" />}
+                  <CompName model={model} id={s.to} />
+                </span>
+                :
+              </span>
             </>
           )}
-          <span>:</span>
           <span className={cn("font-medium text-ink", s.change === "removed" && "text-err line-through")}>{s.label}</span>
           {s.type === "async" && <span className="rounded border border-line px-1 text-fine">待たない</span>}
           {/*
