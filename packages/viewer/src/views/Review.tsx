@@ -83,7 +83,7 @@ export function Review() {
           <List>
             {problems.map((x) => (
               // 行を押せるボタンにしない(中のコードの場所もボタンなので入れ子になる)。要素へは RefTag で移る
-              <Row key={x.target} lead="icon">
+              <Row key={x.target} lead="icon" data-copy={x.target}>
                 <ReviewMark status={x.status} className="h-5.5" />
                 <span className="grid min-w-0 justify-items-start gap-1">
                   <RefTag id={x.target} />

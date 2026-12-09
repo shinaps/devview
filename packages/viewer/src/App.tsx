@@ -4,6 +4,7 @@ import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/componen
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
 import { CommandPalette } from "./components/CommandPalette"
+import { CopyMenu } from "./components/CopyMenu"
 import { Inspector } from "./components/Inspector"
 import { Sidebar } from "./components/Shell"
 import { VIEW_META } from "./components/parts"
@@ -57,18 +58,20 @@ function Shell() {
     <div className="grid h-full grid-cols-[236px_minmax(0,1fr)] max-md:h-auto max-md:grid-cols-[minmax(0,1fr)]">
       <Sidebar onSearch={() => setPalette(true)} />
       <div className="flex h-full flex-col overflow-hidden max-md:h-auto max-md:overflow-visible">
-        {wide ? (
-          <Split main={main} open={showSide} />
-        ) : (
-          <div className="flex-1 overflow-auto">
-            {main}
-            {showSide && (
-              <aside className="border-t border-line bg-side" aria-label="インスペクタ">
-                <Inspector />
-              </aside>
-            )}
-          </div>
-        )}
+        <CopyMenu>
+          {wide ? (
+            <Split main={main} open={showSide} />
+          ) : (
+            <div className="flex-1 overflow-auto">
+              {main}
+              {showSide && (
+                <aside className="border-t border-line bg-side" aria-label="インスペクタ">
+                  <Inspector />
+                </aside>
+              )}
+            </div>
+          )}
+        </CopyMenu>
       </div>
       <CommandPalette open={palette} onOpenChange={setPalette} />
     </div>

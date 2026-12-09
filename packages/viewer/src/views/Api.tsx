@@ -1,5 +1,5 @@
 import type { Field } from "@specview/schema"
-import { ArrowDownToLine, ArrowUpFromLine, OctagonAlert } from "lucide-react"
+import { ArrowDownToLine, ArrowUpFromLine, OctagonAlert, Timer } from "lucide-react"
 import { useCallback, type ReactNode } from "react"
 import {
   Card,
@@ -60,6 +60,16 @@ function Fields({ fields, optional }: { fields: Field[]; optional: string }) {
   )
 }
 
+/** キャッシュのしかた。一覧でも見比べられるよう、行の右に短く出す(全文はホバー) */
+function Cache({ text, className }: { text: string; className?: string }) {
+  return (
+    <span className={cn("inline-flex min-w-0 items-center gap-1 text-xs text-muted-foreground", className)} title={`キャッシュ: ${text}`}>
+      <Timer size={13} className="flex-none text-faint" aria-label="キャッシュ" />
+      <span className="truncate">{text}</span>
+    </span>
+  )
+}
+
 export function Api() {
   const { model } = useSpecData()
   const { selected, select } = useUI()
@@ -95,6 +105,7 @@ export function Api() {
               {e.summary}
             </span>
             <RowSide className="my-0 max-md:col-start-auto">
+              {e.cache && <Cache text={e.cache} className="max-w-56 max-lg:hidden" />}
               <ReviewOf id={e.id} />
               <Change change={e.change} />
             </RowSide>
@@ -102,13 +113,16 @@ export function Api() {
         ))}
       </Listbox>
 
-      <Card className="mt-4">
+      <Card className="mt-4" data-copy={current.id}>
         <CardHead>
           <Method method={current.method} />
           <CardTitle mono removed={current.change === "removed"}>{current.path}</CardTitle>
           <Change change={current.change} />
           <ReviewOf id={current.id} label />
-          {current.auth && <span className="ml-auto text-xs whitespace-nowrap text-muted-foreground">{current.auth}</span>}
+          <span className="ml-auto flex min-w-0 items-center gap-4">
+            {current.cache && <Cache text={current.cache} />}
+            {current.auth && <span className="text-xs whitespace-nowrap text-muted-foreground">{current.auth}</span>}
+          </span>
         </CardHead>
         <ReviewNote id={current.id} />
         <div className="@container">

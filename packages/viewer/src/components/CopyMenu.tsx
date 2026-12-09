@@ -1,0 +1,68 @@
+import { Check, Copy, MessageSquareText, X } from "lucide-react"
+import { useEffect, useRef, useState, type ReactNode } from "react"
+import { ContextMenu, ContextMenuContent, ContextMenuGroup, ContextMenuItem, ContextMenuLabel } from "@/components/ui/context-menu"
+import { copyText } from "../lib/clipboard"
+import { copyTarget, type CopyItem as CopyItemData, type CopyTarget } from "../lib/copy"
+import { useSpecData } from "../lib/store"
+
+/**
+ * 要素(行・カード・図の部品)とコードの場所を右クリックすると、名前や会話の書き出しをコピーできるメニューを出す。
+ * 要素は data-ref で見分ける。data-ref は選んだときのスクロール先にも使うので、同じ要素を別の所(詳細のカード・インスペクタ・参照のチップ)でも出すときや
+ * コードの場所には data-copy を付ける(中身は要素ID・見るべき所のID・コードの場所のキー)。
+ * どちらでもない所や、文字を選んでいるときは何もせず、ブラウザのメニューのままにする(選んだ文字のコピーやリンクのメニューを邪魔しない)。
+ */
+export function CopyMenu({ children }: { children: ReactNode }) {
+  const { model } = useSpecData()
+  const [menu, setMenu] = useState<{ target: CopyTarget; at: { x: number; y: number } }>()
+  const [open, setOpen] = useState(false)
+  return (
+    <div
+      className="contents"
+      onContextMenu={(e) => {
+        const el = (e.target as HTMLElement).closest<HTMLElement>("[data-copy], [data-ref]")
+        const key = el?.dataset.copy ?? el?.dataset.ref
+        const target = key ? copyTarget(model, key) : undefined
+        if (!target || getSelection()?.toString().trim()) return
+        e.preventDefault()
+        setMenu({ target, at: { x: e.clientX, y: e.clientY } })
+        setOpen(true)
+      }}
+    >
+      {children}
+      {menu && (
+        <ContextMenu open={open} onOpenChange={setOpen}>
+          <ContextMenuContent at={menu.at}>
+            <ContextMenuGroup>
+              <ContextMenuLabel className="max-w-80">{menu.target.title}</ContextMenuLabel>
+              {menu.target.items.map((it) => (
+                <CopyItem key={`${menu.target.title}:${it.label}`} {...it} onDone={() => setOpen(false)} />
+              ))}
+            </ContextMenuGroup>
+          </ContextMenuContent>
+        </ContextMenu>
+      )}
+    </div>
+  )
+}
+
+/** コピーできたか(できなかったか)を、閉じる前に一瞬だけ項目の中で知らせる */
+function CopyItem({ label, text, chat, onDone }: CopyItemData & { onDone: () => void }) {
+  const [result, setResult] = useState<"ok" | "ng">()
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  useEffect(() => () => clearTimeout(timer.current), [])
+  const Icon = result === "ok" ? Check : result === "ng" ? X : chat ? MessageSquareText : Copy
+  return (
+    <ContextMenuItem
+      closeOnClick={false}
+      onClick={() => {
+        void copyText(text).then((ok) => {
+          setResult(ok ? "ok" : "ng")
+          timer.current = setTimeout(onDone, ok ? 450 : 1200)
+        })
+      }}
+    >
+      <Icon className={result === "ok" ? "text-new" : result === "ng" ? "text-err" : "text-muted-foreground"} aria-hidden="true" />
+      {result === "ok" ? "コピーしました" : result === "ng" ? "コピーできませんでした" : label}
+    </ContextMenuItem>
+  )
+}

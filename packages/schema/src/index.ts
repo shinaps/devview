@@ -100,6 +100,11 @@ export const Endpoint = z.object({
   component: Id,
   summary: Text.default(""),
   auth: Text.default(""),
+  /**
+   * キャッシュのしかた(どこで・どれだけ・何で無効にするか)。キャッシュしないなら「しない」と書く。空なら未記入。
+   * 特定の CDN やクラウドに寄せないよう自由記述にする(例: 「CDN 60秒、投稿で破棄」「ブラウザ no-store」)
+   */
+  cache: Text.default(""),
   change: Change.optional(),
   replacedBy: Id.optional(),
   request: z.array(Field).default([]),

@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils"
 import { absPath, EDITORS, useEditor, type EditorId } from "../lib/editor"
 import { addedLines, highlightLines } from "../lib/highlight"
 import { CODE_PREFIX, findRaw, type Model, type Ref, type RefKind } from "../lib/model"
+import { copyTarget } from "../lib/copy"
 import { useSpecData, useUI } from "../lib/store"
 import { Change, Checks, chipsClass, CodeBlock, CodeLine, CodeLocations, CopyButton, Collapse, IconButton, KindGlyph, KindIcon, LeavesView, Method, MiniFields, RefChip, ReviewMark } from "./parts"
 
@@ -316,10 +317,19 @@ export function Inspector({ shown }: { shown?: string | null }) {
   const ref: Ref | undefined = target ? model.refs.get(target) : undefined
   const code = target ? model.code.get(target) : undefined
   const label = (k: string) => model.refs.get(k)?.label ?? k.replace(CODE_PREFIX, "")
+  // 貼ってすぐ会話を始められる書き出し。右クリックのメニューと同じ文を、ここからも1回でコピーできるようにする
+  const chat = target ? copyTarget(model, target)?.items.find((i) => i.chat) : undefined
   // 右上のボタンの数だけ、見出しの右に余白を空ける
   const frame = (key: string, body: ReactNode) => (
-    <div className="relative animate-page-in px-6 pt-6 pb-12 motion-reduce:animate-none" key={key} style={{ "--head": previous ? "4rem" : "2rem" } as CSSProperties}>
+    <div
+      className="relative animate-page-in px-6 pt-6 pb-12 motion-reduce:animate-none"
+      key={key}
+      // 右クリックのコピー(CopyMenu)で、インスペクタのどこからでも表示中の要素を指せるようにする
+      data-copy={key}
+      style={{ "--head": `${(1 + Number(!!chat) + Number(!!previous)) * 2}rem` } as CSSProperties}
+    >
       <div className="absolute top-3 right-3 flex gap-0.5">
+        {chat && <CopyButton text={chat.text} label={chat.label} />}
         {previous && (
           <IconButton label={`${label(previous)} に戻る`} shortcut="⌥←" onClick={goBack}>
             <ArrowLeft size={14} aria-hidden="true" />

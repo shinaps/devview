@@ -42,7 +42,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { cn } from "@/lib/utils"
 import { copyText } from "../lib/clipboard"
 import { highlightLines, type Token } from "../lib/highlight"
-import { CHANGE_LABEL, codeKey, type Model, type View } from "../lib/model"
+import { CHANGE_LABEL, codeKey, REVIEW_LABEL, type Model, type View } from "../lib/model"
 import { useSpecData, useUI } from "../lib/store"
 
 export const KIND_ICON: Record<ComponentKind, LucideIcon> = {
@@ -141,7 +141,7 @@ export const rowClass = cva("grid w-full min-h-12 items-start gap-3 px-4.5 py-3 
   defaultVariants: { lead: "id", interactive: false },
 })
 
-type RowProps = { className?: string; onClick?: () => void; selected?: boolean; children: ReactNode; "data-ref"?: string } & VariantProps<typeof rowClass>
+type RowProps = { className?: string; onClick?: () => void; selected?: boolean; children: ReactNode; "data-ref"?: string; "data-copy"?: string } & VariantProps<typeof rowClass>
 
 /** リストの1行。onClick があればボタンになる。選択中は aria-current。 */
 export function Row({ className, onClick, selected, lead, ...props }: RowProps) {
@@ -347,9 +347,9 @@ export function Pill({ change, className }: { change: ChangeKind; className?: st
 /* ---------- 実装レビュー ---------- */
 
 export const REVIEW_META: Record<ReviewStatusKind, { label: string; icon: LucideIcon; className: string }> = {
-  ok: { label: "設計どおり", icon: CircleCheck, className: "text-new" },
-  diff: { label: "設計と違う", icon: CircleAlert, className: "text-err" },
-  missing: { label: "未実装", icon: CircleDashed, className: "text-mod" },
+  ok: { label: REVIEW_LABEL.ok, icon: CircleCheck, className: "text-new" },
+  diff: { label: REVIEW_LABEL.diff, icon: CircleAlert, className: "text-err" },
+  missing: { label: REVIEW_LABEL.missing, icon: CircleDashed, className: "text-mod" },
 }
 
 /** 実装レビューの状態。アイコンと色で示し、label なしでは文字を出さない(行の中など狭い所用) */
@@ -397,6 +397,7 @@ function CodePath({ c, className }: { c: CodeRef; className?: string }) {
   const key = codeKey(c)
   return (
     <button
+      data-copy={key}
       type="button"
       onClick={(e) => {
         // 行やカードの選択(onClick)に食われず、コードを開く
@@ -504,7 +505,7 @@ export function CodeBlock({ code }: { code: CodeRef }) {
   if (!code.diff) return <CodePath c={code} className="py-0.5" />
   const rows = splitDiff(code.diff, code.path)
   return (
-    <figure className="overflow-hidden rounded-lg border border-line bg-panel">
+    <figure data-copy={codeKey(code)} className="overflow-hidden rounded-lg border border-line bg-panel">
       <figcaption className="border-b border-line bg-soft px-3 py-1.5">
         <CodePath c={code} />
       </figcaption>
@@ -643,7 +644,7 @@ export function RefChip({ id, idOnly }: { id: string; idOnly?: boolean }) {
   // 押さなくても何かわかるよう、ホバーで概要を出す。押すとその要素へ移動する
   return (
     <HoverCard>
-      <HoverCardTrigger render={<Button variant="outline" size="xs" className={cn(chipButtonClass, "group/leave")} onClick={() => go(id)} />}>
+      <HoverCardTrigger render={<Button variant="outline" size="xs" data-copy={id} className={cn(chipButtonClass, "group/leave")} onClick={() => go(id)} />}>
         <RefContent model={model} id={id} idOnly={idOnly} />
         <LeavesView id={id} className="-mr-0.5" />
       </HoverCardTrigger>

@@ -38,6 +38,8 @@ export interface Model {
   sources: Record<string, string>
   /** コードの path の基準(書き出した手元のリポジトリの絶対パス)。エディタで開くときに使う */
   root?: string
+  /** スペックのファイル(root からの相対パス)。コピーする文で、どのスペックの話かを示す */
+  file?: string
 }
 
 /**
@@ -54,7 +56,7 @@ const add = (m: Map<string, Set<string>>, k: string, v: string) => {
 
 const byId = <T extends { id: string }>(xs: T[]) => new Map(xs.map((x) => [x.id, x]))
 
-export function buildModel(spec: Spec, sources: Record<string, string> = {}, root?: string): Model {
+export function buildModel(spec: Spec, sources: Record<string, string> = {}, root?: string, file?: string): Model {
   const refs = new Map<string, Ref>()
   for (const z of spec.zones) refs.set(z.id, { id: z.id, kind: "zone", view: "overview", label: z.name })
   for (const c of spec.components) refs.set(c.id, { id: c.id, kind: "component", view: "overview", label: c.name, title: c.tech })
@@ -97,6 +99,7 @@ export function buildModel(spec: Spec, sources: Record<string, string> = {}, roo
       .reduce((m, c) => (m.get(codeKey(c))?.diff ? m : m.set(codeKey(c), c)), new Map<string, CodeRef>()),
     sources,
     root,
+    file,
   }
 }
 
@@ -141,3 +144,4 @@ export interface Loaded {
 }
 
 export const CHANGE_LABEL = { new: "新規", modified: "変更", removed: "削除" } as const
+export const REVIEW_LABEL = { ok: "設計どおり", diff: "設計と違う", missing: "未実装" } as const

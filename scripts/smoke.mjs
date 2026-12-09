@@ -118,6 +118,21 @@ for (const [name, sandbox] of Object.entries(frames)) {
             })
             if (bad.length) throw new Error(bad.join(", "))
           })
+        // 右クリックで、要素の名前と会話の書き出しをコピーするメニューが出る(図の部品も)
+        await step(`spec ${s} ${v} context menu`, async () => {
+          const first = app.locator("main [data-ref]").first()
+          if (!(await first.count())) return
+          await first.click({ button: "right", timeout: 2000 })
+          await app.getByRole("menuitem", { name: "会話の書き出しをコピー" }).waitFor({ timeout: 2000 })
+          await page.keyboard.press("Escape")
+          // 要素でない所(見出し)では止めず、ブラウザのメニューのままにする
+          const blocked = await app.locator("main h1").first().evaluate((h) => {
+            const e = new MouseEvent("contextmenu", { bubbles: true, cancelable: true })
+            h.dispatchEvent(e)
+            return e.defaultPrevented
+          })
+          if (blocked) throw new Error("要素でない所の右クリックでブラウザのメニューを止めている")
+        })
         // 要素(行・カード・図の部品)を順に選ぶ。インスペクタの中身の描画も通す
         const refs = app.locator("main [data-ref], main .react-flow__node-comp")
         const n = Math.min(await refs.count(), 25)

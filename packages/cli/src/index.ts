@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process"
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http"
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, watch, writeFileSync } from "node:fs"
-import { basename, dirname, extname, join, resolve, sep } from "node:path"
+import { basename, dirname, extname, join, relative, resolve, sep } from "node:path"
 import { fileURLToPath } from "node:url"
 import { validate, type Spec, type Validation } from "@specview/schema"
 import { grammarsFor, isSecretEnv, langsFor } from "./highlight.js"
@@ -48,7 +48,7 @@ const MAX_SOURCE = 256 * 1024
  * パスはスペックを置いたリポジトリ(git のルート、なければスペックのフォルダ)から読む。
  * 書き出した HTML は人に渡るので、ルートの外を指すパス・大きいファイル・バイナリ・本物の .env は入れない。
  */
-function collectSources(file: string, spec: Spec): { root: string; sources: Record<string, string> } {
+function collectSources(file: string, spec: Spec): { root: string; file: string; sources: Record<string, string> } {
   const dir = dirname(file)
   let root = realpathSync(dir)
   try {
@@ -73,8 +73,8 @@ function collectSources(file: string, spec: Spec): { root: string; sources: Reco
       /* 入れない */
     }
   }
-  // root はビューアの「エディタで開く」で絶対パスを組み立てるのに使う
-  return { root, sources: out }
+  // root はビューアの「エディタで開く」で絶対パスを組み立てるのに使う。file はコピーする文でどのスペックかを示すのに使う
+  return { root, file: relative(root, realpathSync(file)), sources: out }
 }
 
 /** 実装レビューが指すファイルのパス。中身を入れないファイルも、差分を色付けするので言語を決める対象に含める */
