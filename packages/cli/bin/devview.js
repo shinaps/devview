@@ -1,8 +1,7 @@
 #!/usr/bin/env node
 // 開発中は tsx で TypeScript を直接実行する。npm 公開時はビルド済み JS に差し替える。
-import { spawnSync } from "node:child_process"
-import { fileURLToPath } from "node:url"
-import { dirname, join } from "node:path"
-const here = dirname(fileURLToPath(import.meta.url))
-const r = spawnSync(process.execPath, ["--import", import.meta.resolve("tsx"), join(here, "../src/index.ts"), ...process.argv.slice(2)], { stdio: "inherit" })
-process.exit(r.status ?? 1)
+// 子プロセスを立てずに同じプロセスで読み込む。子にすると、外から kill されたとき(エージェントが
+// 裏で動かした serve を止めるときなど)親だけが死に、子の serve がポートを握ったまま残る。
+import { register } from "tsx/esm/api"
+register()
+await import("../src/index.ts")

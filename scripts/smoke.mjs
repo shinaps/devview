@@ -409,9 +409,18 @@ for (const [name, sandbox] of Object.entries(frames)) {
   const put = (name, data) => writeFileSync(join(live, name), typeof data === "string" ? data : JSON.stringify(data))
   put("a.json", src)
   put("b.json", { ...src, feature: { ...src.feature, id: "other", title: "別のスペック" } })
-  const port = 47000 + Math.floor(Math.random() * 1000)
+  // 空いているポートを OS に選ばせる。決め打ちや乱数の番号だと、ほかの serve と重なったとき
+  // 起動に失敗したうえ、待ち受けている別の serve に話しかけて、全部の確認が落ちる
+  const port = await new Promise((r) => {
+    const s = createServer().listen(0, "127.0.0.1", () => {
+      const { port } = s.address()
+      s.close(() => r(port))
+    })
+  })
   const { spawn } = await import("node:child_process")
   const proc = spawn("node", [join(root, "packages/cli/bin/devview.js"), "serve", live, "--port", String(port)], { stdio: "ignore" })
+  // 途中で例外になっても serve を残さない
+  process.on("exit", () => proc.kill())
   // 立ち上がるまで待つ(固定の時間で待つと、遅い機械では早すぎ、速い機械では無駄になる)
   let up = false
   for (let i = 0; i < 100 && !up; i++) {
