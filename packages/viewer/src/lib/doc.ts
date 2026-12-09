@@ -1,5 +1,6 @@
 import { reveal } from "./utils"
-import { parseDoc, type DocBlock, type Spec } from "@shinaps/devview-schema"
+import { docHeadings, matchHeading, parseDoc, type DocHeading, type Spec } from "@shinaps/devview-schema"
+import type { Model } from "./model"
 
 /**
  * 画面に出す文書。文書のないスペック(データだけ書いたもの)は、データにある種類を一覧で並べた文書を組み立てて出す
@@ -20,58 +21,51 @@ export function docText(spec: Spec): string {
   return parts.join("\n\n")
 }
 
-const HEADING = /^(#{1,3})\s+(.*)$/
-const headsOf = (text: string) =>
-  text.split("\n").flatMap((l) => {
-    const m = HEADING.exec(l.trimEnd())
-    return m ? [{ level: m[1].length, text: m[2].replace(/\[([^\]]+)\]\([^)\s]+\)/g, "$1").replace(/\*\*|`|\[\[|\]\]/g, "") }] : []
-  })
+// 見出しの文字・id・自動で足す節の決め方は、check のリンクの確かめと同じものを使う(スキーマに一か所で持つ)
+export { ASSUMPTIONS_HEAD, autoSections, QUESTIONS_HEAD, slug } from "@shinaps/devview-schema"
 
-/** 見出しより前に置いた未決事項の部品の前に、ビューアが足す見出し */
-export const QUESTIONS_HEAD = "決めてほしいこと"
-/** 前提の置き場所を書かなかった文書の終わりに、ビューアが足す節の見出し */
-export const ASSUMPTIONS_HEAD = "前提"
-
-/**
- * 最初の見出しより前に置いた未決事項の部品(```devview Q-1 や ```devview questions)のブロックの番号。なければ -1。
- * 文書の冒頭で「決めてほしいこと」を先に見せる書き方はよくあるが、見出しがないと目次から辿れないので、目次に項目を足す。
- * 見出しの下に置いた部品は、その見出しから辿れるので足さない
- */
-export function headlessQuestions(spec: Spec, blocks: DocBlock[]): number {
-  const ids = new Set(spec.questions.map((q) => q.id))
-  for (let i = 0; i < blocks.length; i++) {
-    const b = blocks[i]
-    if (b.type === "md" && headsOf(b.text).length) return -1
-    if ((b.type === "embed" && b.ids.some((id) => ids.has(id))) || (b.type === "list" && b.what === "questions")) return i
-  }
-  return -1
-}
-
-/**
- * ビューアが自動で足す節。questions は見出しを足す未決事項のブロックの番号(なければ -1)、end は文書の終わりに前提の節を足すか
- * (データに前提があり、書き手が置き場所 ```devview assumptions を選ばなかったとき)。
- * 本文の描画(Doc)と目次(outline)の両方がこれで決める(別々に決めると、目次にあって本文にない見出しや、その逆ができる)
- */
-export function autoSections(spec: Spec, blocks: DocBlock[]) {
-  return { questions: headlessQuestions(spec, blocks), end: spec.assumptions.length > 0 && !blocks.some((b) => b.type === "assumptions") }
-}
+export type Head = DocHeading
 
 /**
  * 文書の見出し(右の目次と検索に出す)。並びは画面の [data-heading] の並びと同じ。
- * ビューアが自動で足す節(autoSections)の見出しも、本文に同じ見出しを出すので項目にする
+ * ビューアが自動で足す節(autoSections)の見出しも、本文に同じ見出しを出すので項目にする。
+ * 本文の見出しと目次の href は、どちらもここで決めた id を使う(ブロックごとに決めると、別のブロックにある同じ見出しが同じ id になり、目次と本文の行き先がずれる)。
+ * 要素の ID(部品の api・テーブルの photos・見るべき所の R-1 など)とは重ねない
  */
-export function outline(spec: Spec): { level: number; text: string }[] {
-  const blocks = parseDoc(docText(spec))
-  const auto = autoSections(spec, blocks)
-  return [
-    ...blocks.flatMap((b, i) => [...(i === auto.questions ? [{ level: 2, text: QUESTIONS_HEAD }] : []), ...(b.type === "md" ? headsOf(b.text) : [])]),
-    ...(auto.end ? [{ level: 2, text: ASSUMPTIONS_HEAD }] : []),
-  ]
+export function outline({ spec, refs }: Pick<Model, "spec" | "refs">): Head[] {
+  return docHeadings(spec, parseDoc(docText(spec)), [...refs.keys(), ...(spec.review?.focus.map((f) => f.id) ?? [])])
 }
 
-/** 文書の i 番目の見出しへ送る */
-export function jumpToHeading(i: number) {
-  reveal(document.querySelectorAll("main article [data-heading]")[i], "start")
+/**
+ * リンクの行き先(# の後ろ)に当たる見出し。照らし方は check と同じ(matchHeading)。
+ * 見出しの文字は data-heading-text(書いた文字)で比べる。画面の文字ではチップが要素の名前で出るので、書いた ID と合わない
+ */
+export function findHeading(target: string): HTMLElement | undefined {
+  const hs = [...document.querySelectorAll<HTMLElement>("main article [data-heading]")]
+  return matchHeading(
+    hs.map((el) => ({ el, id: el.id, text: el.dataset.headingText ?? el.textContent ?? "" })),
+    target,
+  )?.el
+}
+
+/** 見出しへ送ったことを目次に知らせる通知の名前。目次はスクロールの位置から推さず、送った見出しを現在地にする */
+export const JUMP_EVENT = "devview:jump"
+
+/**
+ * 見出しへ送る(目次・検索・文書の中のリンク・開いたときの URL の # から)。目次の現在地を送った見出しに合わせ、URL の # もその見出しにする
+ *(そのまま URL を渡せば、相手も同じ見出しを開ける)。文書の終わりの短い節は画面の上端まで届かないので、現在地はスクロールの位置では決められない
+ */
+export function jumpToHeading(target: number | HTMLElement | undefined) {
+  const el = typeof target === "number" ? document.querySelectorAll<HTMLElement>("main article [data-heading]")[target] : target
+  if (!el) return
+  reveal(el, "start")
+  dispatchEvent(new CustomEvent(JUMP_EVENT, { detail: el.id }))
+  try {
+    // hashchange を起こさない書き換え(起こすと、もう一度同じ所へ送り直す)。サンドボックスの枠では拒まれることがあるが、送るのには関わらない
+    history.replaceState(history.state, "", `#${el.id}`)
+  } catch {
+    /* URL を書き換えられなくても、見出しへは送れている */
+  }
 }
 
 /**
@@ -86,4 +80,18 @@ export function drawnFlows(spec: Spec, flowsOf: (storyId: string) => { id: strin
     if (b.type === "embed") for (const id of b.ids) (flows.has(id) ? [{ id }] : flowsOf(id)).forEach((f) => out.add(f.id))
   }
   return out
+}
+
+/**
+ * 文書に API のカードが出てくる順の API の ID(同じ API が2度出るときは最初の所)。```devview api の一覧はデータの順で並ぶ。
+ * 「前の API と同じ経路」を、読み手がすでに見た図を指すように決めるため
+ */
+export function placedEndpoints(spec: Spec): string[] {
+  const ids = new Set(spec.endpoints.map((e) => e.id))
+  const out = new Set<string>()
+  for (const b of parseDoc(docText(spec))) {
+    if (b.type === "list" && b.what === "api") ids.forEach((id) => out.add(id))
+    if (b.type === "embed") for (const id of b.ids) if (ids.has(id)) out.add(id)
+  }
+  return [...out]
 }

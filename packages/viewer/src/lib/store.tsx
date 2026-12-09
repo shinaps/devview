@@ -1,8 +1,9 @@
 import { reveal } from "./utils"
+import { findHeading, jumpToHeading } from "./doc"
 import { createContext, useCallback, useContext, useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from "react"
 import { loadSpec } from "./load"
 import { buildModel, pathToId, type Loaded } from "./model"
-import { headingKey, type Spec } from "@shinaps/devview-schema"
+import type { Spec } from "@shinaps/devview-schema"
 
 /** スペックの中身と読み込み。更新されたときだけ変わる。 */
 interface DataStore extends Loaded {
@@ -100,10 +101,7 @@ function UIProvider({ children }: { children: ReactNode }) {
   const go = useCallback((id: string) => {
     setFocus((f) => ({ id, n: (f?.n ?? 0) + 1 }))
     requestAnimationFrame(() => {
-      // 要素の ID がなければ、文書の見出し(空白を除いた文字が同じもの)へ移る。[文](#戻し方) で節を指せるように
-      const el =
-        document.querySelector(`main [data-ref="${CSS.escape(id)}"]`) ??
-        [...document.querySelectorAll("main article [data-level]")].find((h) => headingKey(h.textContent ?? "") === headingKey(id))
+      const el = document.querySelector(`main [data-ref="${CSS.escape(id)}"]`)
       if (!el) return
       reveal(el, "center")
       el.animate([{ boxShadow: "0 0 0 3px var(--color-primary-ring)" }, { boxShadow: "0 0 0 3px transparent" }], { duration: 1600, easing: "ease-out" })
@@ -118,7 +116,13 @@ function UIProvider({ children }: { children: ReactNode }) {
     } catch {
       /* 手で書いた不正なエンコードはそのまま使う */
     }
-    if (h) go(h)
+    if (!h) return
+    // 要素の ID を先に見る(#E-2 の行き先を変えない)。要素でなければ見出しの id か見出しの文字として探す
+    requestAnimationFrame(() => {
+      const heading = !document.querySelector(`main [data-ref="${CSS.escape(h)}"]`) && findHeading(h)
+      if (heading) jumpToHeading(heading)
+      else go(h)
+    })
   })
   useEffect(() => {
     const on = () => onHash()

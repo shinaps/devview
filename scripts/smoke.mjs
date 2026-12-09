@@ -76,7 +76,7 @@ const cli = (...args) => run("node", [join(root, "packages/cli/bin/devview.js"),
 const cliIcons = (...args) => run("node", [join(root, "packages/cli/bin/devview.js"), ...args], { env: { ...process.env, DEVVIEW_ICONS: iconFixtures } })
 
 // 構成図の箱の文字・線と見出し・影響の ID を確かめる構成は、単独でも書き出す(最初に開く文書にする)
-const archFiles = ["scripts/fixtures/arch-text", "scripts/fixtures/wide", "scripts/fixtures/dense", "scripts/fixtures/migration", "examples/cloudflare-upload", "examples/devview"]
+const archFiles = ["scripts/fixtures/arch-text", "scripts/fixtures/wide", "scripts/fixtures/dense", "scripts/fixtures/migration", "scripts/fixtures/gateway", "scripts/fixtures/incident", "examples/infra-multicloud", "examples/cloudflare-upload", "examples/devview"]
 
 await Promise.all([
   // スキル: 早見表がスキーマから作ったものと同じか、ひな形が check を通るか(どちらも手で合わせるとずれる)
@@ -205,6 +205,9 @@ await Promise.all([
   cli("publish", join(root, "scripts/fixtures/procedure.json"), "-o", join(dir, "procedure.html")),
   // API の変更前と変更後を確かめる文書も、単独で書き出す
   cli("publish", join(root, "scripts/fixtures/api-migration.json"), "-o", join(dir, "api-migration.html")),
+  // 運用手順書(コードのコピー・見出しへのリンクなど)も単独で書き出し、サンドボックスの枠で開くページも作る
+  cli("publish", join(root, "scripts/fixtures/runbook.json"), "-o", join(dir, "runbook.html")),
+  (async () => writeFileSync(join(dir, "runbook-frame.html"), `<!doctype html><body style="margin:0"><iframe src="runbook.html" sandbox="allow-scripts" style="border:0;width:100vw;height:100vh"></iframe>`))(),
 ])
 
 // 前の種類の名前(r2・d1・kv)で書いたデータも通り、今の名前で読まれる(examples は今の名前で書くので、前の名前はここで確かめる)
@@ -256,9 +259,20 @@ await Promise.all([
   if (ch.chart.limits[0].series !== "失敗率" || ch.chart.limits[1].series) fail(`しきい値の系列の読み方が違う(${JSON.stringify(ch.chart.limits)})`)
   if (!run("```chart\nt | A\n1 | 1\n2 | 2\n= 1 | x | B\n```").warnings.some((w) => w.message.includes('しきい値の系列 "B"'))) fail("ない系列のしきい値を check が知らせない")
   const links = run("## 戻し方 の手順\n\n[戻す](#戻し方の手順) と [ない所](#ない)").warnings.filter((w) => w.message.includes("リンクの行き先"))
+  // ビューアが自動で足す「前提」の見出しへのリンクも、ビューアと同じく行き先として認める
+  if (run("[前提を見る](#前提)", { assumptions: ["a"] }).warnings.some((w) => w.message.includes("リンクの行き先"))) fail("ビューアが足す「前提」の見出しへのリンクを check が行き先なしとする")
   if (links.length !== 1 || !links[0].message.includes("#ない")) fail(`見出しへのリンクと行き先のないリンクの見分けが違う(${links.map((w) => w.message).join(" / ")})`)
   const many = run("```devview components\n```", { components: [{ id: "jobs", name: "業務システム", kind: "external", count: 5 }] })
   if (!many.ok || Spec.safeParse({ feature: { id: "x", title: "x" }, components: [{ id: "a", name: "a", kind: "worker", count: 1 }] }).success) fail("部品の count(2以上)の検証が違う")
+}
+
+// check: 削除する部品をレビューで未実装(missing)にしたら注意する(構成図ではこの印を出さないので、書き手に直してもらう)
+{
+  const spec = JSON.parse(readFileSync(join(root, "scripts/fixtures/gateway.json"), "utf8"))
+  const doc = `${readFileSync(join(root, "scripts/fixtures/gateway.md"), "utf8")}\n## レビュー\n\n\`\`\`devview review\n\`\`\`\n`
+  const warned = (status) => validate({ ...spec, doc, review: { items: [{ target: "legacy", status, note: "残っている" }] } }).warnings.some((w) => w.path === "review.items.0.status")
+  if (!warned("missing")) failures.push("[gateway] 削除する部品をレビューで未実装にしても、check が注意しない")
+  if (warned("diff")) failures.push("[gateway] 削除する部品のレビューが diff でも、check が未実装の注意を出す")
 }
 
 // 埋め込みの枠。claude.ai のアーティファクトがどちらで開くかは決まっていないので両方試す
@@ -508,8 +522,16 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
         const pair = await app.locator("main").evaluate((m) => ({
           toc: [...document.querySelectorAll('nav[aria-label="目次"] a')].map((a) => a.textContent.trim()),
           body: [...m.querySelectorAll("article [data-heading]")].map((h) => (/^H[1-6]$/.test(h.tagName) && h.getClientRects().length ? h.textContent.trim() : `(見出しでない ${h.tagName})`)),
+          hrefs: [...document.querySelectorAll('nav[aria-label="目次"] a')].map((a) => a.getAttribute("href")),
+          ids: [...m.querySelectorAll("article [data-heading]")].map((h) => h.id),
+          refs: [...new Set([...m.querySelectorAll("[data-ref]")].map((e) => e.getAttribute("data-ref")))],
         }))
         if (pair.toc.join("\n") !== pair.body.join("\n")) throw new Error(`目次と本文の見出しが対応しない(目次: ${pair.toc.join(" / ")} | 本文: ${pair.body.join(" / ")})`)
+        // 見出しの id: 一意で、目次の href がそれを指し、要素の ID と重ならない(# の行き先は要素を先に探すので、重なると見出しへ飛べない)
+        if (pair.ids.some((id) => !id) || new Set(pair.ids).size !== pair.ids.length) throw new Error(`見出しの id がないか重なる(${pair.ids.join(" ")})`)
+        if (pair.hrefs.join(" ") !== pair.ids.map((id) => `#${id}`).join(" ")) throw new Error(`目次の href が見出しの id を指さない(${pair.hrefs.join(" ")})`)
+        const clash = pair.ids.filter((id) => pair.refs.includes(id))
+        if (clash.length) throw new Error(`見出しの id が要素の ID と重なる(${clash.join(" ")})`)
         // 図の配置(高さが決まる)が終わってから押す。終わる前に送ると、上の図の枠が伸びて見出しが画面の外へずれる
         await until(() => app.locator("main").evaluate((m) => !m.querySelector(".react-flow.invisible")), 5000)
         await links.nth(k - 1).click()
@@ -618,7 +640,15 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
             if (!(await card.locator("[data-chain]").count())) bad.push(`${id} は手順図と同じ経路なのに1行の流れがない`)
             if (!(await same.innerText()).includes("と同じ経路")) bad.push(`${id} に「と同じ経路」がない`)
             const to = await same.locator("[data-copy]").first().getAttribute("data-copy")
-            if (!(await app.locator(`main article [data-ref="${to}"] [data-player]`).count())) bad.push(`${id} のリンク先の手順図 ${to} が文書にない`)
+            if ((await same.getAttribute("data-same-route")) === "api") {
+              // 前の API と同じ経路: リンク先の API のカードが文書でこのカードより前にあり、その経路(1行の流れか図)が出ている
+              const before = await card.evaluate((c, to) => {
+                const t = document.querySelector(`main article [data-ref="${to}"]`)
+                return !!t && !!(t.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING) && !!t.querySelector("[data-chain], [data-player]")
+              }, to)
+              if (!before) bad.push(`${id} のリンク先の API ${to} が、前に経路つきで出ていない`)
+              else seen.add("sameApi")
+            } else if (!(await app.locator(`main article [data-ref="${to}"] [data-player]`).count())) bad.push(`${id} のリンク先の手順図 ${to} が文書にない`)
             else seen.add("same")
           }
           if (bad.length) throw new Error(bad.slice(0, 3).join(" / "))
@@ -1102,12 +1132,12 @@ const checkServe = async () => {
   await check("文書だけのスペックを開く", "切り戻す")
   for (const [sel, what] of [
     ["main table", "表"],
-    ['main [aria-label="未"]', "チェックリスト"],
+    ['main input[type="checkbox"]', "チェックリスト"],
     ['main [data-block="timeline"]', "時系列"],
     ['main [data-block="states"] svg text', "状態遷移図"],
     ['main [data-block="tree"] li', "ファイルツリー"],
     ['main [data-block="stats"]', "数値"],
-    ['main [data-block="compare"] section', "比較"],
+    ['main [data-block="compare"] [data-side]', "比較"],
     ['main [data-block="chart"] svg path', "グラフ"],
     ['main [data-block="trace"] [data-span]', "トレース"],
     ['main td [aria-label="あり"]', "表の記号"],
@@ -1183,10 +1213,12 @@ const checkArch = async ([file, width]) => {
   const ctx = await browser.newContext({ viewport: { width, height: 1000 }, reducedMotion: "reduce" })
   const page = await ctx.newPage()
   await page.goto(base + file)
+  await page.locator("main .react-flow__node-comp").first().waitFor({ timeout: 10000 }).catch(() => {})
+  // 箱の文字の確かめは文書の最初の構成図で行う。構成図の部品(data-block=arch)のない文書(部品カタログのその場の構成図など)は、下の図ごとの確かめだけにする
   const arch = page.locator('main [data-block="arch"]').first()
-  await arch.locator(".react-flow__node-comp").first().waitFor({ timeout: 10000 }).catch(() => {})
-  await until(() => arch.evaluate((a) => !a.querySelector(".react-flow.invisible")), 5000)
-  const r = await arch.evaluate((a) => {
+  const hasArch = (await arch.count()) > 0
+  if (hasArch) await until(() => arch.evaluate((a) => !a.querySelector(".react-flow.invisible")), 5000)
+  const r = !hasArch ? { bad: [], lines: 0, titles: 0, impacts: [] } : await arch.evaluate((a) => {
     const bad = []
     const alnum = /[A-Za-z0-9]/
     const kana = /[ァ-ヺー]/
@@ -1220,20 +1252,7 @@ const checkArch = async ([file, width]) => {
         if (chars.some((c) => c.right > box.right - 2)) bad.push(`「${el.textContent}」が箱からはみ出す`)
       }
     }
-    // 線を細かくたどり、ゾーンの見出し(題とクラウドの札)の矩形に入る点があれば、線が見出しの上を通っている
-    const titles = [...a.querySelectorAll(".react-flow__node-zone [data-zone-title]")].map((e) => ({ name: e.textContent, r: e.getBoundingClientRect() }))
-    for (const path of a.querySelectorAll(".react-flow__edge-path")) {
-      const m = path.getScreenCTM()
-      const len = path.getTotalLength()
-      for (let d = 0; d <= len; d += 2) {
-        const p = new DOMPoint(path.getPointAtLength(d).x, path.getPointAtLength(d).y).matrixTransform(m)
-        const hit = titles.find(({ r }) => p.x > r.left + 1 && p.x < r.right - 1 && p.y > r.top + 1 && p.y < r.bottom - 1)
-        if (hit) {
-          bad.push(`線がゾーンの見出し「${hit.name}」の上を通る`)
-          break
-        }
-      }
-    }
+    const titles = [...a.querySelectorAll(".react-flow__node-zone [data-zone-title]")]
     const impacts = [...a.querySelectorAll(".react-flow__node-comp [data-impacts]")].map((e) => ({ zap: !!e.querySelector("svg"), text: e.textContent.trim() }))
     return { bad, lines, titles: titles.length, impacts }
   })
@@ -1267,6 +1286,45 @@ const checkArch = async ([file, width]) => {
     return [...new Set(out)]
   })
   for (const b of stuck) failures.push(`${tag} ${b}`)
+  // 文書のどの図(構成図・手順図・API の手順図)でも見る:
+  // - 線を細かくたどり、ゾーンの見出し(題とクラウドの札)の矩形に入る点があれば、線が見出しの上を通っている
+  // - 見出しから中の最初の部品(内側のゾーン)までは、通常の余白ほど(曲がる所のために 150px ほど空いていた)
+  // - 線の読み上げは「部品の名前 → 部品の名前: ラベル」の日本語(React Flow の既定は英語の「Edge from a to b」)
+  const frameBad = await page.locator("main").evaluate((m) => {
+    const out = []
+    for (const f of m.querySelectorAll(".react-flow")) {
+      const where = f.closest("[data-ref]")?.getAttribute("data-ref") ?? "構成図"
+      const titles = [...f.querySelectorAll(".react-flow__node-zone [data-zone-title]")].map((e) => ({ name: e.textContent, r: e.getBoundingClientRect(), zone: e.closest(".react-flow__node-zone") }))
+      for (const path of f.querySelectorAll(".react-flow__edge-path")) {
+        const mx = path.getScreenCTM()
+        const len = path.getTotalLength()
+        for (let d = 0; d <= len; d += 2) {
+          const p = new DOMPoint(path.getPointAtLength(d).x, path.getPointAtLength(d).y).matrixTransform(mx)
+          const hit = titles.find(({ r }) => p.x > r.left + 1 && p.x < r.right - 1 && p.y > r.top + 1 && p.y < r.bottom - 1)
+          if (hit) {
+            out.push(`${where}: 線がゾーンの見出し「${hit.name}」の上を通る`)
+            break
+          }
+        }
+      }
+      for (const t of titles) {
+        const z = t.zone.getBoundingClientRect()
+        const inner = [...f.querySelectorAll(".react-flow__node-comp, .react-flow__node-zone")].filter((n) => n !== t.zone).map((n) => n.getBoundingClientRect()).filter((q) => q.left >= z.left && q.right <= z.right && q.top >= z.top && q.bottom <= z.bottom)
+        const gap = Math.min(...inner.map((q) => q.top)) - t.r.bottom
+        // 見出しの下の余白(ゾーンの上の余白から見出しの高さを引いた分)は 6px ほど。倍率を掛けても 24px を超えるなら空きすぎ
+        if (inner.length && gap > 24) out.push(`${where}: ゾーンの見出し「${t.name}」から中の部品まで ${Math.round(gap)}px 空く`)
+      }
+      for (const e of f.querySelectorAll(".react-flow__edge")) {
+        const l = e.getAttribute("aria-label") ?? ""
+        if (!/^.+ [→↔] .+/.test(l) || /Edge from/.test(l)) {
+          out.push(`${where}: 線の読み上げが「部品 → 部品: ラベル」の日本語でない(${l})`)
+          break
+        }
+      }
+    }
+    return [...new Set(out)]
+  })
+  for (const b of frameBad) failures.push(`${tag} ${b}`)
   await ctx.close()
 }
 
@@ -1513,6 +1571,236 @@ const checkDecide = async () => {
 
 // API の変更前と変更後: 項目の前の型が取り消し線で今の型と並び、改名が1行で出て、見出しに前のパスが出る。
 // 影響のカードの赤い縁は戻せるかで決まり、費用があっても戻せる影響は赤くない
+// 運用手順書: コードのコピー・見出しへのリンク・IMPORTANT の囲み・表のセルの識別子の折れ方・比較の行・チェックリストを確かめる。
+// runbook-frame.html はクリップボードを使えない枠(同一オリジンを許さないサンドボックス)で開く
+const checkRunbook = async () => {
+  const fail = (m) => failures.push(`[runbook] ${m}`)
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" })
+  await ctx.grantPermissions(["clipboard-read", "clipboard-write"], { origin: base.slice(0, -1) })
+  const page = await ctx.newPage()
+  const errors = []
+  page.on("pageerror", (e) => errors.push(e.message))
+  await page.goto(base + "runbook.html")
+  await page.locator("main article").first().waitFor({ timeout: 10000 }).catch(() => {})
+  await page.waitForTimeout(300)
+  const current = () => page.locator('nav[aria-label="目次"] [aria-current]').textContent().catch(() => "")
+  const headingTop = (id) => page.evaluate((id) => {
+    const h = document.getElementById(id)
+    const main = document.querySelector("main")
+    return h && main ? h.getBoundingClientRect().top - main.getBoundingClientRect().top : null
+  }, id)
+
+  // コードの枠: どの枠にもコピーのボタンがあり、押すと知らせが出て、コードがそのまま入る。シェルはコマンドごと(行継続の \ を含めて1つ)にもコピーできる
+  const codes = await page.locator('main [data-block="code"]').count()
+  const buttons = await page.locator('main [data-block="code"] [data-copy-code]').count()
+  if (!codes) fail("コードの枠が見つからない")
+  if (buttons !== codes) fail(`コピーのボタンのないコードの枠がある(${buttons} / ${codes})`)
+  const visible = await page.locator('main [data-block="code"] [data-copy-code]').first().evaluate((b) => getComputedStyle(b).opacity === "1" && getComputedStyle(b).visibility === "visible").catch(() => false)
+  if (!visible) fail("コピーのボタンが、指を載せる前から見えていない")
+  await page.locator('main [data-block="code"] [data-copy-code]').first().click()
+  const status = await page.locator('main [data-block="code"] [data-copy-status]').first().textContent()
+  if (status !== "コピーしました") fail(`コピーのボタンを押しても「コピーしました」と出ない(${status})`)
+  const whole = await page.evaluate(() => navigator.clipboard.readText()).catch(() => "")
+  if (!whole.startsWith("# 今の版を確かめる") || !whole.includes("--attribute-names All")) fail(`コピーのボタンでコードがそのまま入らない(${whole.slice(0, 40)})`)
+  await page.locator("main [data-copy-line]").first().click()
+  const line = await page.evaluate(() => navigator.clipboard.readText()).catch(() => "")
+  if (line !== "kubectl -n orders get deploy order-worker \\\n  -o jsonpath='{.spec.template.spec.containers[0].image}'") fail(`行継続のコマンドが1つのコマンドとしてコピーされない(${JSON.stringify(line)})`)
+  // ヒアドキュメントは終わりの行までが1つのコマンド(本文の行に印を付けて1行目だけを貼ると、端末が続きを待って止まる)
+  const heredoc = page.locator('main [data-block="code"]', { hasText: "<<EOF" })
+  if ((await heredoc.locator("[data-copy-line]").count()) !== 2) fail(`ヒアドキュメントの本文の行にもコピーの印が付く(${await heredoc.locator("[data-copy-line]").count()} 個)`)
+  await heredoc.locator("[data-copy-line]").first().click()
+  const doc = await page.evaluate(() => navigator.clipboard.readText()).catch(() => "")
+  if (doc !== "kubectl -n orders apply -f - <<EOF\napiVersion: v1\nkind: ConfigMap\nEOF") fail(`ヒアドキュメントが終わりの行まで1つのコマンドとしてコピーされない(${JSON.stringify(doc)})`)
+  const consoleLine = await page.locator('main [data-block="code"]').nth(1).locator("[data-copy-line]").count()
+  if (consoleLine !== 1) fail(`console のコードで、プロンプトの行だけがコマンドにならない(${consoleLine} 個)`)
+  const ph = await page.evaluate(() => {
+    const p = [...document.querySelectorAll("main [data-placeholder]")]
+    const code = p[0]?.closest("[data-code-line]")
+    const other = code && [...code.querySelectorAll("span:not([data-placeholder])")].find((s) => s.textContent.trim())
+    return { texts: p.map((e) => e.textContent), differs: !!(p[0] && other && getComputedStyle(p[0]).backgroundColor !== getComputedStyle(other).backgroundColor) }
+  })
+  if (!ph.texts.includes("<1つ前の版>") || !ph.texts.includes("<キューの URL>")) fail(`<…> の差し替える所に印がない(${ph.texts.join(" ")})`)
+  if (!ph.differs) fail("<…> の差し替える所が、まわりのコードと色で区別されない")
+
+  // 見出し: どの見出しにも文書の中で一意な id があり、目次の href がそれを指す
+  const heads = await page.evaluate(() => ({
+    ids: [...document.querySelectorAll("main article [data-heading]")].map((h) => h.id),
+    hrefs: [...document.querySelectorAll('nav[aria-label="目次"] a')].map((a) => a.getAttribute("href")),
+  }))
+  if (heads.ids.some((id) => !id)) fail("id のない見出しがある")
+  if (new Set(heads.ids).size !== heads.ids.length) fail(`見出しの id が重なる(${heads.ids.join(" ")})`)
+  if (heads.hrefs.join(" ") !== heads.ids.map((id) => `#${id}`).join(" ")) fail(`目次の href が見出しの id を指さない(${heads.hrefs.join(" ")})`)
+  // 表のセルの中の、見出しの文字のまま書いたリンク(#手順B前の版に戻す)で飛び、目次の現在地もそこになる
+  await page.locator("main td a", { hasText: "手順 B" }).click()
+  await page.waitForTimeout(300)
+  const topB = await headingTop("手順-b-前の版に戻す")
+  if (topB === null || topB < -2 || topB > 80) fail(`表のセルの (#見出しの文字) のリンクで見出しへ飛ばない(上端から ${topB}px)`)
+  if ((await current()) !== "手順 B: 前の版に戻す") fail(`表のリンクで飛んだ後の目次の現在地が合わない(${await current()})`)
+  // 文書の終わりの短い節(画面の上端まで届かない)へ飛んでも、目次の現在地はその節
+  await page.locator("main article p a", { hasText: "連絡先" }).click()
+  await page.waitForTimeout(300)
+  if ((await current()) !== "連絡先") fail(`文書の終わりの短い節へのリンクで、目次の現在地が合わない(${await current()})`)
+  // id で書いたリンク(#手順-a-キューを止める)と、その id の URL を開いたとき
+  await page.locator("main article p a", { hasText: "手順 A" }).click()
+  await page.waitForTimeout(300)
+  const topA = await headingTop("手順-a-キューを止める")
+  if (topA === null || topA < -2 || topA > 80) fail(`(#id) のリンクで見出しへ飛ばない(上端から ${topA}px)`)
+  const hash = await page.evaluate(() => decodeURIComponent(location.hash))
+  if (hash !== "#手順-a-キューを止める") fail(`見出しへ飛んだ後の URL の # が見出しの id にならない(${hash})`)
+
+  // IMPORTANT の囲み: 灰色ではない色の地か太い罫で、WARNING・CAUTION と見分けがつく
+  const alerts = await page.evaluate(() => {
+    const find = (w) => [...document.querySelectorAll("main [data-alert]")].find((a) => a.textContent.includes(w))
+    const look = (a) => a && { bg: getComputedStyle(a).backgroundColor, rule: getComputedStyle(a).borderLeftColor, ruleW: parseFloat(getComputedStyle(a).borderLeftWidth) }
+    return { important: look(find("エスカレーションの基準")), warning: look(find("注意")), caution: look(find("危険")) }
+  })
+  const chroma = (c) => {
+    const [r, g, b, a = 1] = (c?.match(/[\d.]+/g) ?? []).map(Number)
+    return a === 0 ? 0 : Math.max(r, g, b) - Math.min(r, g, b)
+  }
+  const im = alerts.important
+  if (!im) fail("IMPORTANT の囲みが見つからない")
+  else {
+    if (chroma(im.bg) < 8 && !(chroma(im.rule) >= 40 && im.ruleW >= 3)) fail(`IMPORTANT の囲みの地も罫も灰色のまま(地 ${im.bg} / 罫 ${im.rule} ${im.ruleW}px)`)
+    if (im.ruleW <= (alerts.warning?.ruleW ?? 0)) fail(`IMPORTANT の囲みの左の罫が WARNING より太くない(${im.ruleW}px / ${alerts.warning?.ruleW}px)`)
+    for (const [name, o] of [["WARNING", alerts.warning], ["CAUTION", alerts.caution]]) if (o && o.bg === im.bg && o.rule === im.rule) fail(`IMPORTANT の囲みが ${name} と同じ見た目`)
+  }
+
+  // 表のセルのコード・識別子: 折れた所が、小文字の後の大文字の前か、_ - . / の後だけ(語の途中で折れない)
+  const breaks = await page.evaluate(() => {
+    const out = { broke: 0, bad: [] }
+    const range = document.createRange()
+    for (const el of document.querySelectorAll("main td [data-cell-code], main td")) {
+      if (el.matches("td") && el.querySelector("[data-cell-code]")) continue
+      const chars = []
+      const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+      for (let t; (t = walk.nextNode()); )
+        for (let i = 0; i < t.length; i++) {
+          range.setStart(t, i)
+          range.setEnd(t, i + 1)
+          const r = range.getBoundingClientRect()
+          if (r.height) chars.push({ c: t.data[i], top: r.top, h: r.height })
+        }
+      for (let i = 1; i < chars.length; i++) {
+        if (chars[i].top - chars[i - 1].top < chars[i].h / 2) continue
+        const a = chars[i - 1].c
+        const b = chars[i].c
+        if (!/[A-Za-z0-9_\-./]/.test(a) || !/[A-Za-z0-9_\-./]/.test(b)) continue
+        out.broke++
+        if (!(/[_\-./]/.test(a) || (/[a-z]/.test(a) && /[A-Z]/.test(b)))) out.bad.push(`${el.textContent}(${a}|${b})`)
+      }
+    }
+    return out
+  })
+  if (!breaks.broke) fail("表のセルの識別子が1つも折れていない(語の途中で折れないかを確かめられない)")
+  if (breaks.bad.length) fail(`表のセルの識別子が語の途中で折れる: ${breaks.bad.join(" / ")}`)
+
+  // 比較: 左右の項目の数が同じなら、行ごとに上端と高さがそろう
+  const rows = await page.evaluate(() => {
+    const box = document.querySelector('main [data-block="compare"] [data-compare-rows]')
+    if (!box) return null
+    return [...box.querySelectorAll('[data-side="0"]')].map((l) => {
+      const r = box.querySelector(`[data-side="1"][data-row="${l.dataset.row}"]`)
+      const a = l.getBoundingClientRect()
+      const b = r?.getBoundingClientRect()
+      return { top: b ? Math.abs(a.top - b.top) : 99, h: b ? Math.abs(a.height - b.height) : 99, lh: a.height, rh: b?.height }
+    })
+  })
+  if (!rows) fail("左右の項目の数が同じ比較が、行に並ばない")
+  else {
+    if (rows.some((r) => r.top > 1 || r.h > 1)) fail(`比較の左右の行の上端か高さがそろわない(${JSON.stringify(rows)})`)
+    // 左右の長さが違うので、行が揃っていなければ高さに差が出る(確かめが空回りしていないか)
+    if (!rows.some((r) => r.lh > 40)) fail("比較の行が高さを持たず、行がそろっているかを確かめられない")
+  }
+
+  // チェックリスト: input の checkbox で、押すとチェックでき、開き直しても覚えている
+  const boxes = page.locator('main article li input[type="checkbox"]')
+  const n = await boxes.count()
+  if (n < 3) fail(`チェックリストが checkbox になっていない(${n} 個)`)
+  else {
+    if (await boxes.nth(2).isChecked().then((v) => !v)) fail("[x] の項目がチェック済みで出ない")
+    await page.getByRole("checkbox", { name: "ワーカーを止める" }).click()
+    if (!(await boxes.nth(1).isChecked())) fail("チェックリストの項目を押してもチェックされない")
+    await page.reload()
+    await page.locator('main article li input[type="checkbox"]').nth(1).waitFor({ timeout: 10000 }).catch(() => {})
+    if (!(await page.locator('main article li input[type="checkbox"]').nth(1).isChecked().catch(() => false))) fail("チェックした項目を、開き直すと忘れる")
+  }
+  if (errors.length) fail(`画面のエラー: ${errors.join(" | ")}`)
+  await ctx.close()
+
+  // クリップボードもコピーの命令も使えないとき: 押すと、コピーする所を選択して写し方を知らせる
+  const nctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" })
+  await nctx.addInitScript(() => {
+    Object.defineProperty(navigator, "clipboard", { value: { writeText: () => Promise.reject(new Error("denied")), readText: () => Promise.reject(new Error("denied")) } })
+    document.execCommand = () => false
+  })
+  const npage = await nctx.newPage()
+  await npage.goto(base + "runbook.html")
+  await npage.locator("main article").first().waitFor({ timeout: 10000 }).catch(() => {})
+  const first = npage.locator('main [data-block="code"]').first()
+  await first.locator("[data-copy-code]").click().catch(() => {})
+  const nstatus = await first.locator("[data-copy-status]").textContent().catch(() => "")
+  if (!nstatus.includes("選択しました")) fail(`コピーできないときに、選択したと知らせない(${nstatus})`)
+  const sel = await npage.evaluate(() => getSelection().toString())
+  if (sel.replace(/\n+$/, "") !== (await first.locator("[data-code-line]").allTextContents()).join("\n")) fail(`コピーできないときに、コードがそのまま選択されない(${JSON.stringify(sel.slice(0, 80))})`)
+  await first.locator("[data-copy-line]").nth(1).click().catch(() => {})
+  const lsel = await npage.evaluate(() => getSelection().toString())
+  if (lsel.replace(/\n+$/, "") !== "kubectl -n orders scale deploy order-worker --replicas=0") fail(`コピーできないときに、そのコマンドだけが選択されない(${JSON.stringify(lsel)})`)
+  await nctx.close()
+
+  // クリップボードを使えない枠: 押すと、選択して写し方を知らせる(か、コピーできたと知らせる)。チェックリストも押せる
+  const fctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" })
+  const fpage = await fctx.newPage()
+  await fpage.goto(base + "runbook-frame.html")
+  const app = fpage.frameLocator("iframe")
+  await app.locator("main article").first().waitFor({ timeout: 10000 }).catch(() => {})
+  await app.locator('main [data-block="code"] [data-copy-code]').first().click().catch(() => {})
+  const fstatus = await app.locator('main [data-block="code"] [data-copy-status]').first().textContent().catch(() => "")
+  if (!/コピーしました|選択しました/.test(fstatus)) fail(`サンドボックスの枠でコピーのボタンを押しても知らせが出ない(${fstatus})`)
+  await app.getByRole("checkbox", { name: "ワーカーを止める" }).click().catch(() => {})
+  if (!(await app.getByRole("checkbox", { name: "ワーカーを止める" }).isChecked().catch(() => false))) fail("サンドボックスの枠でチェックリストを押してもチェックされない")
+  await fctx.close()
+}
+
+// API ゲートウェイの文書(scripts/fixtures/gateway): 4つの部品の一直線の API は1行の流れ、前の API と同じ経路の API は図を省いてリンク、
+// 分岐のある API・手順図・構成図では、呼び出し元(加盟店)が先(縦に流す配置では上、横に流す配置では左)に来る(戻る向きの Webhook に引っぱられない)
+const checkGateway = async (width) => {
+  const ctx = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce" })
+  const page = await ctx.newPage()
+  const fail = (m) => failures.push(`[gateway 幅 ${width}] ${m}`)
+  await page.goto(base + "gateway.html")
+  await page.locator('main article [data-ref="E-3"] .react-flow__node-comp').first().waitFor({ timeout: 10000 }).catch(() => {})
+  await until(() => page.locator("main").evaluate((m) => m.querySelectorAll(".react-flow").length >= 3 && !m.querySelector(".react-flow.invisible")), 8000)
+  const r = await page.evaluate(() => {
+    const card = (id) => document.querySelector(`main article [data-ref="${id}"]`)
+    const e1 = card("E-1")
+    const e2 = card("E-2")
+    const first = [...document.querySelectorAll("main .react-flow")].map((f) => {
+      const where = f.closest("[data-ref]")?.getAttribute("data-ref") ?? "構成図"
+      const dir = f.closest("[data-layout]")?.getAttribute("data-layout")
+      const at = (id) => f.querySelector(`.react-flow__node-comp [data-ref="${id}"]`)?.getBoundingClientRect()
+      const [m, g] = [at("merchant"), at("gateway")]
+      return { where, dir, ok: !!m && !!g && (dir === "RIGHT" ? m.left < g.left : m.top < g.top) }
+    })
+    return {
+      e1Chips: e1?.querySelectorAll("[data-chain] .rounded-md").length ?? 0,
+      e1Chain: !!e1?.querySelector("[data-chain]"),
+      e1Graph: !!e1?.querySelector(".react-flow, [data-player]"),
+      e2Same: e2?.querySelector('[data-same-route="api"]')?.textContent ?? "",
+      e2SameTo: e2?.querySelector('[data-same-route="api"] [data-copy]')?.getAttribute("data-copy"),
+      e2Graph: !!e2?.querySelector(".react-flow, [data-player]"),
+      first,
+    }
+  })
+  if (!r.e1Chain || r.e1Graph) fail(`4つの部品の一直線の API(E-1)が1行の流れで出ない(1行 ${r.e1Chain}・図 ${r.e1Graph})`)
+  if (r.e1Chips !== 4) fail(`E-1 の1行の流れに部品が4つ並ばない(${r.e1Chips})`)
+  if (!r.e2Same.includes("と同じ経路") || r.e2SameTo !== "E-1" || r.e2Graph) fail(`前の API と同じ経路の E-2 が、図を省いて E-1 を指さない(${r.e2Same} → ${r.e2SameTo}・図 ${r.e2Graph})`)
+  const wheres = r.first.map((x) => x.where).sort().join(" ")
+  if (wheres !== "E-3 F-1 構成図") fail(`構成図・手順図・分岐のある API の図がそろわない(${wheres})`)
+  for (const x of r.first) if (!x.ok) fail(`${x.where} の図(${x.dir})で、呼び出し元の加盟店が API ゲートウェイより先に来ない`)
+  await ctx.close()
+}
+
 const checkApiMigration = async () => {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" })
   const page = await ctx.newPage()
@@ -1686,7 +1974,7 @@ const checkProcedure = async () => {
   else {
     if (r.label !== "戻す基準") fail(`IMPORTANT の囲みに書き手の見出しが出ない(${r.label})`)
     if (/help|question/.test(r.iconClass)) fail(`IMPORTANT の囲みのアイコンが問い(?)のまま(${r.iconClass})`)
-    if (r.iconColor === r.primary || r.border === r.primaryRing) fail("IMPORTANT の囲みが未決事項と同じアクセント色のまま")
+    // 色(灰色でない・WARNING と CAUTION と見分けがつく)は runbook の確かめが見る
   }
   if (r.assumptions !== 1) fail(`前提が ${r.assumptions} 回出る(置いた所に1回だけ出てほしい)`)
   if (!r.assumptionsText.includes("Node 22")) fail("```devview assumptions の所に前提が出ない")
@@ -2068,9 +2356,9 @@ const checkWriter = async () => {
   if (!r.rate.includes("失敗率") || r.rate.includes("5xx")) fail(`「失敗率のしきい値」が失敗率のグラフに付かない(凡例 ${r.rate || "なし"})`)
   if (r.spans.join() !== "7min,850ms,6min,45s" || /\d{5,}/.test(r.traceText)) fail(`トレースの長さが長さに合う単位で出ない(${r.spans.join(", ")})`)
   if (!r.many) fail("count を書いた部品の箱に「×5」が出ない")
-  await page.locator('main article a[href="#時系列"]').first().click()
-  const moved = await until(() => page.evaluate(() => { const h = [...document.querySelectorAll("main article [data-level]")].find((e) => e.textContent === "時系列"); const b = h?.getBoundingClientRect(); return !!b && b.top >= 0 && b.bottom <= innerHeight }))
-  if (!moved) fail("見出しへのリンク [時系列の節](#時系列) を押しても、その見出しへ移らない")
+  await page.locator('main article a[href="#囲み"]').first().click()
+  const moved = await until(() => page.evaluate(() => { const h = [...document.querySelectorAll("main article [data-level]")].find((e) => e.textContent === "囲み"); const b = h?.getBoundingClientRect(); return !!b && b.top >= 0 && b.bottom <= innerHeight }))
+  if (!moved) fail("見出しへのリンク [囲みの書き方](#囲み) を押しても、その見出しへ移らない")
   await ctx.close()
 }
 
@@ -2091,9 +2379,12 @@ await Promise.all([
   timed("decide", checkDecide),
   timed("procedure", checkProcedure),
   timed("api-migration", checkApiMigration),
+  timed("runbook", checkRunbook),
+  ...[1440, 1280, 800].map((w) => timed(`gateway ${w}`, () => checkGateway(w))),
   timed("migration", checkMigration),
   timed("書き方", checkWriter),
-  ...["icon.html", "cloudicon.html", ...archFiles.map((f) => `${f.split("/").pop()}.html`)].flatMap((f) => [1280, 800].map((w) => timed(`arch ${f} ${w}`, () => checkArch([f, w])))),
+  // ゾーンのある材料はすべて見る(文字の確かめの文書と、部品カタログのその場で書いた構成図も)
+  ...["icon.html", "cloudicon.html", "text.html", "catalog.html", ...archFiles.map((f) => `${f.split("/").pop()}.html`)].flatMap((f) => [1440, 1280, 800].map((w) => timed(`arch ${f} ${w}`, () => checkArch([f, w])))),
   timed("data", checkData),
   ...[[1280, 1], [1920, 1.5], [1920, 2]].map((w) => timed(`文字 ${w.join(" ")}`, () => checkText("text.html", w))),
   timed("文字 catalog", () => checkText("catalog.html", [1280, 1])),
@@ -2102,7 +2393,7 @@ await Promise.all([
 
 if (!diffSeen.single) failures.push("[diff] 追加だけ・削除だけの差分を1枚で出している所が見つからない")
 if (!diffSeen.more) failures.push("[diff] 横にはみ出している差分の枠が見つからない(続きの印を確かめられていない)")
-for (const [k, what] of Object.entries({ chain: "短い経路の API の1行の流れ", graph: "分岐のある API の手順図", same: "手順図と同じ経路の API の1行の流れとリンク", count: "再生前の手順図の「N手順」", must: "図の下の must の注意", follow: "再生で次へ進めたときの吹き出しへのスクロール", steps: "再生していない手順図の手順のラベル", loop: "自分自身への手順のループ", down: "障害の部品の札", degraded: "劣化の部品の札" }))
+for (const [k, what] of Object.entries({ chain: "短い経路の API の1行の流れ", graph: "分岐のある API の手順図", same: "手順図と同じ経路の API の1行の流れとリンク", sameApi: "前の API と同じ経路の API のリンク", count: "再生前の手順図の「N手順」", must: "図の下の must の注意", follow: "再生で次へ進めたときの吹き出しへのスクロール", steps: "再生していない手順図の手順のラベル", loop: "自分自身への手順のループ", down: "障害の部品の札", degraded: "劣化の部品の札" }))
   if (!seen.has(k)) failures.push(`[部品] ${what}がどの文書にも出てこず、確かめられなかった`)
 
 await browser.close()

@@ -872,6 +872,91 @@ export function parseDoc(md: string): DocBlock[] {
   return out
 }
 
+/*
+ * 文書の見出しと、その送り先の名前(id)。ビューア(本文の見出し・目次・# のリンク)と check(リンクの行き先の確かめ)が同じ規則で決める
+ * (別々に決めると、check が通したリンクがビューアで動かない、またはその逆が起きる)
+ */
+const HEADING = /^(#{1,3})\s+(.*)$/
+/** 見出しの文字。リンク・強調・コード・チップの記号を落とす(チップは ID のまま残す。画面ではチップが名前で出るが、送り先はこの文字で決める) */
+export const headingsOf = (text: string) =>
+  text.split("\n").flatMap((l) => {
+    const m = HEADING.exec(l.trimEnd())
+    return m ? [{ level: m[1].length, text: m[2].replace(/\[([^\]]+)\]\([^)\s]+\)/g, "$1").replace(/\*\*|`|\[\[|\]\]/g, "") }] : []
+  })
+
+/** 見出しの送り先の名前(id)の素。GitHub と同じく、英字は小文字、空白は -、記号は落とす。日本語はそのまま残す(「## 手順 A」→「手順-a」) */
+export const slug = (text: string) =>
+  text
+    .trim()
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s_-]/gu, "")
+    .replace(/\s+/g, "-")
+
+/** 見出しの文字どうしを、空白・記号・大文字小文字を無視して比べるための形(リンクに「#手順A」と書いても「手順 A」へ飛べるように) */
+export const looseHeading = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "")
+
+/** 見出しより前に置いた未決事項の部品の前に、ビューアが足す見出し */
+export const QUESTIONS_HEAD = "決めてほしいこと"
+/** 前提の置き場所を書かなかった文書の終わりに、ビューアが足す節の見出し */
+export const ASSUMPTIONS_HEAD = "前提"
+
+/**
+ * 最初の見出しより前に置いた未決事項の部品(```devview Q-1 や ```devview questions)のブロックの番号。なければ -1。
+ * 文書の冒頭で「決めてほしいこと」を先に見せる書き方はよくあるが、見出しがないと目次から辿れないので、目次に項目を足す。
+ * 見出しの下に置いた部品は、その見出しから辿れるので足さない
+ */
+export function headlessQuestions(spec: Pick<Spec, "questions">, blocks: DocBlock[]): number {
+  const ids = new Set(spec.questions.map((q) => q.id))
+  for (let i = 0; i < blocks.length; i++) {
+    const b = blocks[i]
+    if (b.type === "md" && headingsOf(b.text).length) return -1
+    if ((b.type === "embed" && b.ids.some((id) => ids.has(id))) || (b.type === "list" && b.what === "questions")) return i
+  }
+  return -1
+}
+
+/**
+ * ビューアが自動で足す節。questions は見出しを足す未決事項のブロックの番号(なければ -1)、end は文書の終わりに前提の節を足すか
+ * (データに前提があり、書き手が置き場所 ```devview assumptions を選ばなかったとき)。
+ * 本文の描画と目次と check のリンクの確かめが、すべてこれで決める(別々に決めると、目次にあって本文にない見出しや、その逆ができる)
+ */
+export function autoSections(spec: Pick<Spec, "questions" | "assumptions">, blocks: DocBlock[]) {
+  return { questions: headlessQuestions(spec, blocks), end: spec.assumptions.length > 0 && !blocks.some((b) => b.type === "assumptions") }
+}
+
+/** 見出しの id にしない名前(ビューアが使う要素の id とぶつかると、その要素を見失う) */
+const RESERVED_HEAD_IDS = ["root"]
+
+export type DocHeading = { level: number; text: string; id: string; block: number | "end" }
+
+/**
+ * 文書の見出し(ビューアが自動で足す節の見出しも含む)と id。id は文書の中で一意にする(同じ見出しが2つ目からは -2・-3 を付ける)。
+ * taken(要素の ID・見るべき所の ID)とも重ねない。# の行き先は要素を先に探すので、「## API」の id が api だと見出しではなく api の部品へ送ってしまう
+ */
+export function docHeadings(spec: Pick<Spec, "questions" | "assumptions">, blocks: DocBlock[], taken: Iterable<string>): DocHeading[] {
+  const auto = autoSections(spec, blocks)
+  const raw = [
+    ...blocks.flatMap((b, i) => [...(i === auto.questions ? [{ level: 2, text: QUESTIONS_HEAD, block: i }] : []), ...(b.type === "md" ? headingsOf(b.text).map((h) => ({ ...h, block: i })) : [])]),
+    ...(auto.end ? [{ level: 2, text: ASSUMPTIONS_HEAD, block: "end" as const }] : []),
+  ]
+  const used = new Set([...RESERVED_HEAD_IDS, ...taken])
+  return raw.map((h) => {
+    const base = slug(h.text) || "section"
+    let id = base
+    for (let n = 2; used.has(id); n++) id = `${base}-${n}`
+    used.add(id)
+    return { ...h, id }
+  })
+}
+
+/**
+ * リンクの行き先(# の後ろ)に当たる見出し。id がそのまま合うもの、書いた文字を id と同じ規則にしたものが合うもの、
+ * 空白・記号を無視して見出しの文字が合うものの順に探す(書き手は見出しの文字をそのまま書きがちなので、どれでも飛べるようにする)
+ */
+export function matchHeading<T extends { id: string; text: string }>(heads: T[], target: string): T | undefined {
+  return heads.find((h) => h.id === target) ?? heads.find((h) => h.id === slug(target)) ?? heads.find((h) => looseHeading(h.text) === looseHeading(target))
+}
+
 /** 一覧のブロックで並べられる種類と、そこに出る要素 */
 export const LIST_KINDS = {
   api: { label: "API", ids: (s: Spec) => s.endpoints.map((x) => x.id) },
@@ -962,12 +1047,6 @@ function isSecretEnv(path: string): boolean {
   if (!name.startsWith(".env") && !name.endsWith(".env")) return false
   return !/[.\-_](example|sample|template|dist)$/.test(name)
 }
-
-/**
- * 見出しへのリンクで見出しを引くときのキー。空白と書式の記号を除く(リンクの行き先には空白を書けないので、
- * 「## 戻し方 の手順」へは [戻し方](#戻し方の手順) と書く)。ビューアも同じ決め方で見出しを探す
- */
-export const headingKey = (t: string) => t.replace(/\[\[([^\]]+)\]\]/g, "$1").replace(/[\s*`]/g, "")
 
 /** 見るべき所は、人が判断すべき所だけに絞る(多いと大事な所が埋もれる) */
 const MAX_FOCUS = 7
@@ -1167,6 +1246,9 @@ export function validate(raw: unknown): Validation {
       if (seenTargets.has(r.target)) errors.push({ path: `review.items.${i}.target`, message: `"${r.target}" のレビューが重複しています` })
       seenTargets.add(r.target)
       if (r.status !== "ok" && !r.note) warnings.push({ path: `review.items.${i}.note`, message: `${r.target} の note に、何が違うか・何が残っているかを書いてください` })
+      // 削除する部品の「未実装」は、まだ消していないのか作っていないのかが重なって読めない。構成図にもこの印は出さない
+      if (r.status === "missing" && spec.components.find((c) => c.id === r.target)?.change === "removed")
+        warnings.push({ path: `review.items.${i}.status`, message: `${r.target} は削除する部品なので、未実装(missing)では意味が重なります。まだ消していないなら diff にし、note に残っているものを書いてください` })
     })
     const focusIds = new Set<string>()
     spec.review.focus.forEach((f, i) => {
@@ -1233,13 +1315,21 @@ export function validate(raw: unknown): Validation {
     }
     // 前提は1か所にまとめて出す。2つ目からは同じ前提が重ねて出るだけなので、ビューアは最初の所にだけ出す
     blocks.filter((b) => b.type === "assumptions").slice(1).forEach((b) => warnings.push({ path: `文書 ${b.line} 行目`, message: "```devview assumptions が2つ以上あります。前提は最初の所にだけ出るので、1つにしてください" }))
-    // 文の中のリンク [文](#行き先) は、要素の ID か文書の見出しへ移る。どちらでもなければ押しても動かない
-    const headings = new Set(blocks.flatMap((b) => (b.type === "md" ? [...b.text.matchAll(/^#{1,3}\s+(.+)$/gm)].map((m) => headingKey(m[1])) : [])))
+    // 文の中のリンク [文](#行き先) は、要素の ID か文書の見出し(ビューアが足す「決めてほしいこと」「前提」も含む)へ移る。
+    // 見出しの id と照らし方はビューアと同じ(docHeadings・matchHeading)。どちらでもなければ押しても動かない
+    const heads = docHeadings(spec, blocks, [...all, ...focusIds])
     for (const b of blocks)
       if (b.type === "md")
-        for (const m of b.text.matchAll(/\[[^\]]+\]\(#([^)\s]+)\)/g))
-          if (!all.has(m[1]) && !focusIds.has(m[1]) && !headings.has(headingKey(m[1])))
-            warnings.push({ path: `文書 ${b.line} 行目`, message: `リンクの行き先 "#${m[1]}" が、要素の ID にも見出しにもありません(見出しへは、見出しの文字を空白を除いて書きます)` })
+        for (const m of b.text.matchAll(/\[[^\]]+\]\(#([^)\s]+)\)/g)) {
+          let t = m[1]
+          try {
+            t = decodeURIComponent(t)
+          } catch {
+            /* 手で書いた不正なエンコードはそのまま照らす */
+          }
+          if (!all.has(t) && !focusIds.has(t) && !matchHeading(heads, t))
+            warnings.push({ path: `文書 ${b.line} 行目`, message: `リンクの行き先 "#${t}" が、要素の ID にも見出しにもありません(見出しへは、見出しの id(例: 手順-a)か、見出しの文字を空白・記号なしで書きます)` })
+        }
     const prose = blocks.reduce((n, b) => n + (b.type === "md" ? b.text.replace(/\s/g, "").length : 0), 0)
     // 本文の「手順 N」は、フローの手順の数を超えない(再生の番号や図の線のラベルと照らして読まれるので、ずれると辿れない)
     const most = Math.max(0, ...spec.flows.map((f) => f.steps.length))
