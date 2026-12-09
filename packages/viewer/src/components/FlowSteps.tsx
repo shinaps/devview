@@ -32,7 +32,7 @@ function momentsOf(flow: Flow): number[][] {
 
 /**
  * フローの手順図。シーケンス図は参加者の縦線を目で追い、矢印の行き先の列を探さないと読めないので、
- * 手順を上から「誰が → 誰に: 何をする」の1行ずつで読ませ、横の構成図で、たどる線に ①②③ と番号を振って光らせる。
+ * 手順を上から「誰が → 誰に: 何をする」の1行ずつで読ませ、上の大きな構成図で、たどる線に ①②③ と番号を振って光らせる。
  * 手順にマウスを乗せるとその手順のやりとりだけを、押すとその場面を固定して光らせる。
  * 再生すると場面を時間で進め、線の上をやりとりの向きに点が流れ、図の下にその場面の説明(say)が出る(動画のように置いておけば流れが追える)。
  * バーは時間とともに伸び、場面の区切りを越えると次の場面に変わる(止まって見えて、再生中か迷わないように)。進む・戻る・速さ・バーでの移動と、キーボード(スペースで再生/停止、←→で1場面)で操作できる。
@@ -119,7 +119,8 @@ export function FlowSteps({ flow, story }: { flow: Flow; story?: string }) {
   return (
     // スペースはボタンの上でも再生/停止にする。ボタンが押されるのは離したとき(keyup)なので、そこで止めて二重に切り替えない
     <div className="@container px-4.5 pt-1 pb-4" onKeyDown={onKey} onKeyUp={(e) => e.key === " " && e.preventDefault()}>
-      <div className="grid gap-5 @min-[760px]:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
+      {/* 図を主役にする: 図を幅いっぱいに大きく描き、その下に説明と操作、手順の一覧を置く(横に並べると図が半分の幅になり、文字が読めないほど小さくなる) */}
+      <div className="grid gap-4">
         <ol className="grid content-start gap-px" onMouseLeave={() => setHover(null)}>
           {flow.steps.map((s, i) => {
             const back = s.type === "return"
@@ -168,8 +169,8 @@ export function FlowSteps({ flow, story }: { flow: Flow; story?: string }) {
             )
           })}
         </ol>
-        <div className="text-sm leading-normal">
-          <div className="grid gap-2 @min-[760px]:sticky @min-[760px]:top-6">
+        <div className="-order-1 text-sm leading-normal">
+          <div className="grid gap-2">
             <ArchCanvas route={route} />
             <Caption flow={flow} steps={active} />
             <div data-player className="flex items-center gap-1.5 rounded-lg border border-line bg-panel px-2 py-1.5 text-xs">

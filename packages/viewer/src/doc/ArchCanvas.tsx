@@ -512,8 +512,10 @@ const FIT_PAD = 32
 const NARROW = 640
 const narrow = (width: number) => width < NARROW
 const padFor = (width: number) => (narrow(width) ? 16 : FIT_PAD)
+/** 全体を入れるときの最大の倍率。小さな図も枠いっぱいに大きく描く(図は文書の主役なので、余白を残して小さく置かない) */
+const MAX_ZOOM = 1.4
 /** 画面の幅に合わせた全体表示の設定(狭い画面では小さくしてでも全体を入れる) */
-const fitOptions = (width: number) => ({ padding: `${padFor(width)}px` as const, minZoom: narrow(width) ? 0.25 : 0.45, maxZoom: 1.05 })
+const fitOptions = (width: number) => ({ padding: `${padFor(width)}px` as const, minZoom: narrow(width) ? 0.25 : 0.45, maxZoom: MAX_ZOOM })
 
 /**
  * 枠の高さの上限。図の全体が1画面に収まる高さ(画面の高さから上の見出しなどの分を引く)。
@@ -641,7 +643,7 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
       const hl = hlKey ? hlKey.split(" ") : []
       const focusIds = spec.components.filter((c) => hl.includes(c.id) || (c.zone && hl.includes(c.zone))).map((c) => ({ id: c.id }))
       if (!whole && g && overflows(g, w) && focusIds.length) {
-        void rf.fitView({ nodes: focusIds, padding: `${padFor(w)}px`, minZoom: READABLE, maxZoom: 1.05, duration }).then(() => setFitted(true))
+        void rf.fitView({ nodes: focusIds, padding: `${padFor(w)}px`, minZoom: READABLE, maxZoom: MAX_ZOOM, duration }).then(() => setFitted(true))
         return
       }
       if (!whole && g && overflows(g, w)) {
@@ -695,7 +697,7 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
     if (!laid || !focus || !model.components.has(focus.id)) return
     const ids = new Set([focus.id])
     spec.connections.forEach((k) => (k.from === focus.id || k.to === focus.id) && (ids.add(k.from), ids.add(k.to)))
-    const frame = requestAnimationFrame(() => void rf.fitView({ nodes: [...ids].map((id) => ({ id })), padding: "15%", maxZoom: 1.05, duration: 300 }))
+    const frame = requestAnimationFrame(() => void rf.fitView({ nodes: [...ids].map((id) => ({ id })), padding: "15%", maxZoom: MAX_ZOOM, duration: 300 }))
     return () => cancelAnimationFrame(frame)
   }, [laid, focus, model.components, spec.connections, rf])
 
