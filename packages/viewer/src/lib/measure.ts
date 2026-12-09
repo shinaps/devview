@@ -21,6 +21,28 @@ export function textWidth(text: string, size: number, weight: number, mono = fal
   return Math.ceil(ctx.measureText(text).width)
 }
 
+let probe: HTMLSpanElement | null = null
+
+/**
+ * 本文と同じ字形の設定(font-feature-settings)で出す文字の幅。tabular なら数字を等幅にする。canvas ではこれらを指定できず、
+ * 「2026-01-06」のような目盛りが1割ほど狭く測れて隣の目盛りと重なり、枠の端に寄せた名前がはみ出すので、同じ設定の見えない span を置いて測る
+ */
+export function cssWidth(text: string, size: number, weight: number, tabular = false) {
+  if (typeof document === "undefined") return textWidth(text, size, weight)
+  if (!probe) {
+    probe = document.createElement("span")
+    probe.setAttribute("aria-hidden", "true")
+    Object.assign(probe.style, { position: "absolute", left: "-9999px", top: "0", visibility: "hidden", whiteSpace: "pre", pointerEvents: "none" })
+    document.body.append(probe)
+  }
+  const font = getComputedStyle(document.documentElement).getPropertyValue("--font-sans").trim() || "sans-serif"
+  // font の一括指定は font-variant-numeric を戻すので、その後で等幅にする
+  probe.style.font = `${weight} ${size}px ${font}`
+  probe.style.fontVariantNumeric = tabular ? "tabular-nums" : ""
+  probe.textContent = text
+  return Math.ceil(probe.getBoundingClientRect().width)
+}
+
 /**
  * 文字の形(Web フォント)を読み終えるたびに増える数。読み終わる前に測った幅は代わりのフォントの幅なので、読み終えたら測り直す。
  * 最初のカードを描く時点ではフォントの読み込みがまだ始まっていない(status が loaded に見える)ことがあるので、

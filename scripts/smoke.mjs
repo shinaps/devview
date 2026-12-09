@@ -9,7 +9,7 @@ import { join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { crc32 } from "node:zlib"
 import { chromium } from "playwright-core"
-import { Kind, parseDoc, Spec, validate } from "../packages/schema/src/index.ts"
+import { chartTimes, Kind, parseDoc, Spec, validate } from "../packages/schema/src/index.ts"
 
 const root = resolve(fileURLToPath(import.meta.url), "../..")
 const dir = mkdtempSync(join(tmpdir(), "devview-smoke-"))
@@ -262,6 +262,16 @@ await Promise.all([
   if (tr.spans[0].ms !== 420000 || tr.spans[1].start !== 2000 || tr.spans[1].ms !== 1500) fail(`トレースの s・min がミリ秒に読まれない(${JSON.stringify(tr.spans)})`)
   if (ch.chart.limits[0].series !== "失敗率" || ch.chart.limits[1].series) fail(`しきい値の系列の読み方が違う(${JSON.stringify(ch.chart.limits)})`)
   if (!run("```chart\nt | A\n1 | 1\n2 | 2\n= 1 | x | B\n```").warnings.some((w) => w.message.includes('しきい値の系列 "B"'))) fail("ない系列のしきい値を check が知らせない")
+  // 範囲の網「@ 開始..終了 | 文」と信頼区間「値 [下限..上限]」。点の出来事とは .. の有無で分かれ、範囲の外・逆順・並びの違う区間は check が知らせる
+  const [band] = parseDoc("```chart\n日 | A | B\n1月1日 | 9.0 [8.6..9.4] | 3\n1月4日 | 9.2 [8.8..9.6] |\n@ 1月1日..1月3日 | 除く\n@ 1月2日 | 点\n```")
+  if (JSON.stringify(band.chart.ranges) !== '[{"from":"1月1日","to":"1月3日","label":"除く"}]' || band.chart.events.length !== 1) fail(`範囲の網の読み方が違う(${JSON.stringify(band.chart.ranges)} / ${JSON.stringify(band.chart.events)})`)
+  if (JSON.stringify(band.chart.rows.map((r) => r.bands)) !== "[[[8.6,9.4],null],[[8.8,9.6],null]]" || band.chart.rows[0].values[0] !== 9 || band.bad.length) fail(`信頼区間の読み方が違う(${JSON.stringify(band.chart.rows)})`)
+  if (chartTimes(band.chart)?.[1] - chartTimes(band.chart)?.[0] !== 3 * 86400000) fail("「1月1日」「1月4日」の日付が間隔どおりに読まれない(横軸が等間隔になる)")
+  const rangeWarn = (body) => run("```chart\nt | A\n09:00 | 1\n09:10 | 2\n" + body + "\n```").warnings.map((w) => w.message).join(" / ")
+  if (!rangeWarn("@ 08:00..09:05 | x").includes('範囲の時刻 "08:00"')) fail("行の範囲の外の範囲を check が知らせない")
+  if (!rangeWarn("@ 09:08..09:02 | x").includes("開始を終了より前")) fail("逆順の範囲を check が知らせない")
+  if (rangeWarn("@ 09:02..09:08 | x")) fail(`正しい範囲を check が警告する(${rangeWarn("@ 09:02..09:08 | x")})`)
+  if (!run("```chart\nt | A\n1 | 5 [6..7]\n2 | 2\n```").warnings.some((w) => w.message.includes("下限・値・上限の順"))) fail("値が信頼区間の外にあるのを check が知らせない")
   const links = run("## 戻し方 の手順\n\n[戻す](#戻し方の手順) と [ない所](#ない)").warnings.filter((w) => w.message.includes("リンクの行き先"))
   // ビューアが自動で足す「前提」の見出しへのリンクも、ビューアと同じく行き先として認める
   if (run("[前提を見る](#前提)", { assumptions: ["a"] }).warnings.some((w) => w.message.includes("リンクの行き先"))) fail("ビューアが足す「前提」の見出しへのリンクを check が行き先なしとする")
@@ -799,6 +809,9 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
           const btn = buttons.nth(k)
           const part = btn.locator("xpath=..")
           const kind = (await part.getAttribute("data-block")) ?? "表"
+          // ボタンは部品の枠のすぐ上に置き、枠の縁にまたがせない(枠線がボタンを横切って見える)
+          const straddle = await btn.evaluate((b) => b.getBoundingClientRect().bottom - b.parentElement.getBoundingClientRect().top)
+          if (straddle > 0.5) failures.push(`spec ${s} ${name} ${scheme} ${kind} の大きく見るボタンが、枠の上の縁に ${Math.round(straddle)}px かかる`)
           await btn.click()
           const ov = app.locator("[data-overlay]")
           await ov.waitFor({ timeout: 3000 })
@@ -810,6 +823,9 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
             // 図は、オーバーレイの高さいっぱいの枠に描く
             const frame = o.querySelector(".react-flow, [data-zoom-view]")?.closest("[role=group], .react-flow")?.parentElement
             if (frame && frame.getBoundingClientRect().height < body.clientHeight * 0.8) return `${kind} の図がオーバーレイで大きくならない`
+            // グラフは、線を描く所をダイアログの高さに合わせて伸ばす(文書の中の高さのままだと、下が大きく空く)
+            const fig = kind === "chart" ? body.querySelector("figure") : null
+            if (fig && fig.getBoundingClientRect().height < body.clientHeight * 0.8) return `グラフがオーバーレイで大きくならない(グラフ ${Math.round(fig.getBoundingClientRect().height)}px / 枠 ${body.clientHeight}px)`
             return ""
           }, kind)
           // 構成図は、開いた直後に図の全体の中心が枠の中心に来る(列での向きのまま測って、図が枠の外へずれていたことがある)。
@@ -2562,7 +2578,11 @@ const checkChart = async ([width, zoom]) => {
       })
       return {
         legend: p.querySelector("[data-chart-legend]").textContent,
-        names: [...p.querySelectorAll("[data-chart-legend] > span")].map((e) => e.textContent),
+        title: p.querySelector("[data-chart-title]")?.textContent ?? "",
+        names: [...p.querySelectorAll("[data-chart-legend] > span:not([data-chart-unit])")].map((e) => e.textContent),
+        // 範囲の網の左右と、行の時刻の位置(マウスの当たり判定の帯の中心)
+        ranges: [...svg.querySelectorAll("[data-chart-range]")].map((e) => ({ at: e.getAttribute("data-chart-range"), l: box(e).left, r: box(e).right })),
+        rows: [...svg.querySelectorAll('rect[fill="transparent"]')].map((b) => box(b).left + box(b).width / 2),
         units: [...p.querySelectorAll("[data-chart-unit]")].map((u) => u.textContent),
         limits: p.querySelectorAll("[data-limit-label]").length,
         paths,
@@ -2589,9 +2609,25 @@ const checkChart = async ([width, zoom]) => {
   if (!r.panels.some((p) => p.ticks)) failures.push(`${tag} 横軸の目盛りが出ない`)
   for (const p of r.panels) {
     if (p.ticksOut.length) failures.push(`${tag} 横軸の目盛り「${p.ticksOut.join("・")}」が枠からはみ出す`)
-    if (p.legend.includes("万円")) failures.push(`${tag} 凡例に共通の単位が繰り返される(${p.legend})`)
-    if (p.units.length !== 1 || p.units[0] !== "万円") failures.push(`${tag} 共通の単位が縦軸の上に1回だけ出ていない(${p.units.join(" / ") || "なし"})`)
+    // 分かれたグラフには、それぞれ系列名と単位の見出しがある(共通の単位は見出しの最後に1回だけ。縦軸の上と二重に出さない)
+    if (!p.title || !p.names.length || p.names.some((n) => !p.title.includes(n))) failures.push(`${tag} 分かれたグラフに系列名の見出しがない(${p.title || "なし"})`)
+    if (p.title.split("万円").length !== 2 || p.units.length !== 1) failures.push(`${tag} 分かれたグラフの見出しに共通の単位が1回だけ出ていない(見出し ${p.title || "なし"}・単位 ${p.units.join(" / ") || "なし"})`)
+    // 範囲の網は、分かれたすべてのグラフに、書いた範囲の時刻の位置(2026-02 から 2026-04 = 2〜4行目)に出る
+    const g = p.ranges.find((x) => x.at === "2026-02..2026-04")
+    if (!g) failures.push(`${tag} 「${p.title}」のグラフに範囲の網が出ない`)
+    else if (Math.abs(g.l - p.rows[1]) > 1 || Math.abs(g.r - p.rows[3]) > 1) failures.push(`${tag} 範囲の網が範囲の位置に出ない(網 ${Math.round(g.l)}〜${Math.round(g.r)}px、時刻 ${Math.round(p.rows[1])}〜${Math.round(p.rows[3])}px)`)
   }
+  // どのグラフでも: 出来事・範囲の名前はグラフの枠の中に収まる(右端・左端でも切れない)。
+  // しきい値のラベルが系列の線(2pxおきの点)を隠さないことは、全部の部品の文字の確かめ(「の上を折れ線が通る」)が見る
+  const marks = await page.evaluate(() =>
+    [...document.querySelectorAll('main article [data-block="chart"] [data-chart-panel]')].flatMap((p) => {
+      const svg = p.querySelector("svg")
+      const s = svg.getBoundingClientRect()
+      const out = [...svg.querySelectorAll("[data-chart-note]")].filter((t) => { const b = t.getBoundingClientRect(); return b.left < s.left - 0.5 || b.right > s.right + 0.5 }).map((t) => `名前「${t.textContent}」が枠からはみ出す`)
+      return out
+    }),
+  )
+  for (const m of new Set(marks)) failures.push(`${tag} ${m}`)
   // 吹き出し: どの時刻にマウスを乗せても、しきい値のラベル・凡例と重ならず、自分のグラフの枠に入る
   const hit = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5
   const panels = chart.locator("[data-chart-panel]")
@@ -2641,7 +2677,17 @@ const checkWriter = async () => {
     const panelOf = (label) => [...(chart?.querySelectorAll("[data-chart-panel]") ?? [])].find((p) => [...p.querySelectorAll("[data-limit-label]")].some((l) => l.textContent.includes(label)))
     const trace = [...art.querySelectorAll('[data-block="trace"]')].find((t) => t.textContent.includes("夜間の集計ジョブ"))
     const pills = [...art.querySelectorAll("[data-task-status]")]
+    const ab = [...art.querySelectorAll('[data-block="chart"]')].find((c) => c.textContent.includes("目標 66分"))
+    const abSvg = ab?.querySelector("svg")
+    const abRows = [...(abSvg?.querySelectorAll('rect[fill="transparent"]') ?? [])].map((b) => b.getBoundingClientRect().left + b.getBoundingClientRect().width / 2)
+    const order = [...(abSvg?.querySelectorAll("path:not([data-chart-band]), [data-limit-line]") ?? [])].map((e) => (e.hasAttribute("data-limit-line") ? "limit" : "line"))
     return {
+      // 1月1日・4日・7日・10日・14日の行の間隔(3,3,3,4日)
+      abGaps: abRows.slice(1).map((v, i) => v - abRows[i]),
+      abBands: abSvg?.querySelectorAll("[data-chart-band]").length ?? 0,
+      // 縦軸の一番下の目盛り(値は 60〜71 なので、0 から始めなければ 0 より上)
+      abLow: Math.min(...[...(abSvg?.querySelectorAll("line.stroke-grid + text") ?? [])].map((t) => Number(t.textContent.replace(/,/g, "")))),
+      abOrder: order.join(","),
       phases: [...art.querySelectorAll('[data-block="timeline"] [data-phase]')].map((e) => e.textContent),
       pills: pills.map((e) => e.textContent),
       pillColors: new Set(pills.map((e) => getComputedStyle(e).color)).size,
@@ -2658,6 +2704,13 @@ const checkWriter = async () => {
   if (!r.rate.includes("失敗率") || r.rate.includes("5xx")) fail(`「失敗率のしきい値」が失敗率のグラフに付かない(凡例 ${r.rate || "なし"})`)
   if (r.spans.join() !== "7min,850ms,6min,45s" || /\d{5,}/.test(r.traceText)) fail(`トレースの長さが長さに合う単位で出ない(${r.spans.join(", ")})`)
   if (!r.many) fail("count を書いた部品の箱に「×5」が出ない")
+  // 日付の横軸は間隔どおり(3日・3日・3日・4日の間が 3:3:3:4 の幅)
+  const unit = r.abGaps[0] / 3
+  if (r.abGaps.length !== 4 || r.abGaps.some((g, i) => Math.abs(g - unit * [3, 3, 3, 4][i]) > 1)) fail(`「1月1日」からの日付の横軸が間隔どおりに描かれない(間 ${r.abGaps.map(Math.round).join(", ")}px)`)
+  if (r.abBands !== 2) fail(`信頼区間「[下限..上限]」の帯が系列ごとに出ない(${r.abBands} 本)`)
+  if (!(r.abLow > 0)) fail(`折れ線の縦軸が値の範囲に合わず 0 から始まる(一番下の目盛り ${r.abLow})`)
+  // しきい値の線は系列の線の後に描く(同じ値のとき、系列の線に隠れて見分けられなくならないように)
+  if (!/^(line,)+limit$/.test(r.abOrder)) fail(`しきい値の線が系列の線より先に描かれ、同じ値のとき隠れる(${r.abOrder})`)
   await page.locator('main article a[href="#囲み"]').first().click()
   const moved = await until(() => page.evaluate(() => { const h = [...document.querySelectorAll("main article [data-level]")].find((e) => e.textContent === "囲み"); const b = h?.getBoundingClientRect(); return !!b && b.top >= 0 && b.bottom <= innerHeight }))
   if (!moved) fail("見出しへのリンク [囲みの書き方](#囲み) を押しても、その見出しへ移らない")
