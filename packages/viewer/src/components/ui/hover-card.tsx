@@ -15,11 +15,12 @@ function HoverCardContent({
   side = "bottom",
   sideOffset = 6,
   align = "start",
+  collisionBoundary,
   ...props
-}: PreviewCardPrimitive.Popup.Props & Pick<PreviewCardPrimitive.Positioner.Props, "align" | "side" | "sideOffset">) {
+}: PreviewCardPrimitive.Popup.Props & Pick<PreviewCardPrimitive.Positioner.Props, "align" | "side" | "sideOffset" | "collisionBoundary">) {
   return (
     <PreviewCardPrimitive.Portal>
-      <PreviewCardPrimitive.Positioner side={side} sideOffset={sideOffset} align={align} className="isolate z-40">
+      <PreviewCardPrimitive.Positioner side={side} sideOffset={sideOffset} align={align} collisionBoundary={collisionBoundary} className="isolate z-40">
         <PreviewCardPrimitive.Popup
           data-slot="hover-card-content"
           className={cn(

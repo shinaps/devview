@@ -43,8 +43,9 @@ export function ReviewList() {
       {problems.length > 0 && (
         <List>
           {problems.map((x) => (
-            // 行を押せるボタンにしない(中のコードの場所もボタンなので入れ子になる)。要素へは RefTag で移る
-            <Row key={x.target} lead="icon" data-copy={x.target}>
+            // 行を押せるボタンにしない(中のコードの場所もボタンなので入れ子になる)。要素へは RefTag で移る。
+            // 右端の列は使わないので2列にする(空の列でも間隔の分だけ説明の文が狭まる)
+            <Row key={x.target} lead="icon" data-copy={x.target} className="grid-cols-[16px_minmax(0,1fr)]">
               <ReviewMark status={x.status} className="h-5.5" />
               <span className="grid min-w-0 justify-items-start gap-1">
                 <RefTag id={x.target} />

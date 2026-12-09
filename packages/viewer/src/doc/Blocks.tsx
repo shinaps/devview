@@ -1,6 +1,6 @@
-import type { StatItem, TreeItem } from "@shinaps/devview-schema"
+import type { DocBlock, StatItem, TreeItem } from "@shinaps/devview-schema"
 import { File, Folder } from "lucide-react"
-import { useLayoutEffect, useRef, useState, type CSSProperties } from "react"
+import { Fragment, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react"
 import { cn } from "@/lib/utils"
 import { Markdown } from "../components/Markdown"
 import { Pill } from "../components/parts"
@@ -84,11 +84,11 @@ export function Stats({ items }: { items: StatItem[] }) {
             {items.slice(from, from + count).map((x, i) => (
               <div key={i} className="grid content-start gap-1 rounded-xl border border-line bg-panel px-4 py-3.5">
                 <StatValue value={x.value} className={x.tone ? TONE[x.tone] : "text-ink"} />
-                <span className="text-sm font-medium">
+                <span data-stat-label className="text-sm font-medium">
                   <Markdown text={x.label} inline />
                 </span>
                 {x.note && (
-                  <span className="text-xs text-muted-foreground">
+                  <span data-stat-note className="text-xs text-muted-foreground">
                     <Markdown text={x.note} inline />
                   </span>
                 )}
@@ -156,13 +156,21 @@ function units(md: string): string[] {
 const sideBody = "text-sm leading-relaxed [&>*:first-child]:mt-0 [&>*:last-child]:mb-0"
 const sideHead = "border-b border-line bg-soft px-4 py-2 text-xs font-semibold text-muted-foreground"
 
+/** 比較の片側の、行に並べる単位。文は units で項目・塊に分け、trace・chart などの囲みは1つの部品で1単位(中の空行で切らない) */
+type Unit = string | DocBlock
+const sideUnits = (blocks: DocBlock[]): Unit[] => blocks.flatMap((b): Unit[] => (b.type === "md" ? units(b.text) : [b]))
+
 /**
  * 左右の比較(```compare 変更前 | 変更後)。変更前と変更後、案 A と案 B のように、同じ観点の2つを並べて違いを読ませる。
+ * 左右の中身は文書と同じに読んだブロック(parts)で、trace・chart などの部品は block で描く(文書の部品と同じ描き方にする)。
  * 左右の項目の数が同じなら、項目ごとに同じ行に置き、行の高さをそろえる(長さの違う項目が並ぶと、どの左がどの右に当たるかを目で追えない)。
- * 数が違えば、対応が決められないので左右をそれぞれ上から積む。狭い画面では上下に積む(左の項目をまとめてから右)
+ * 数が違えば、対応が決められないので左右をそれぞれ上から積む。
+ * 置かれた枠(@container/compare)が 44rem より狭いときは上下に積む(左の項目をまとめてから右)。
+ * 44rem は、片側の中身の幅がグラフの描ける最小の幅(320px)を割らない境目(左右に並べたままだと、グラフやトレースが片側に収まらない)
  */
-export function Compare({ heads, sides }: { heads: string[]; sides: string[] }) {
-  const [left, right] = sides.map(units)
+export function Compare({ heads, parts, block }: { heads: string[]; parts: DocBlock[][]; block: (b: DocBlock) => ReactNode }) {
+  const [left, right] = parts.map(sideUnits)
+  const unit = (u: Unit) => (typeof u === "string" ? <Markdown text={u} /> : block(u))
   if (left.length > 1 && left.length === right.length) {
     const n = left.length
     // 狭い画面では1列になるので、左の見出しと項目、右の見出しと項目の順に並べ直す(行の順のままだと左右が交互に混ざる)
@@ -170,12 +178,12 @@ export function Compare({ heads, sides }: { heads: string[]; sides: string[] }) 
     // 片側だけに見出しがあっても両側に置く(片側だけだと、項目が1つずつ前に詰まり、左右の行がずれる)
     const head = (i: number) =>
       heads.some(Boolean) ? (
-        <h4 key={`h${i}`} className={cn(sideHead, "max-md:order-(--o)", i > 0 && "md:border-l max-md:border-t")} style={order(i, 0)}>
+        <h4 key={`h${i}`} className={cn(sideHead, "@max-[44rem]/compare:order-(--o)", i > 0 && "@min-[44rem]/compare:border-l @max-[44rem]/compare:border-t")} style={order(i, 0)}>
           {heads[i]}
         </h4>
       ) : null
     return (
-      <div data-compare-rows={n} className="grid overflow-hidden rounded-xl border border-line bg-panel md:grid-cols-2">
+      <div data-compare-rows={n} className="grid grid-cols-[minmax(0,1fr)] overflow-hidden rounded-xl border border-line bg-panel @min-[44rem]/compare:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         {head(0)}
         {head(1)}
         {left.map((_, r) =>
@@ -186,15 +194,15 @@ export function Compare({ heads, sides }: { heads: string[]; sides: string[] }) 
               data-row={r}
               className={cn(
                 sideBody,
-                "px-4 py-2 max-md:order-(--o)",
-                r === 0 ? "pt-3" : "md:border-t md:border-line/60",
+                "px-4 py-2 @max-[44rem]/compare:order-(--o)",
+                r === 0 ? "pt-3" : "@min-[44rem]/compare:border-t @min-[44rem]/compare:border-line/60",
                 r === n - 1 && "pb-3",
-                i > 0 && "border-line md:border-l",
-                i > 0 && r === 0 && "max-md:border-t",
+                i > 0 && "border-line @min-[44rem]/compare:border-l",
+                i > 0 && r === 0 && "@max-[44rem]/compare:border-t",
               )}
               style={order(i, r + 1)}
             >
-              <Markdown text={us[r]} />
+              {unit(us[r])}
             </div>
           )),
         )}
@@ -202,12 +210,14 @@ export function Compare({ heads, sides }: { heads: string[]; sides: string[] }) 
     )
   }
   return (
-    <div className="grid overflow-hidden rounded-xl border border-line bg-panel md:grid-cols-2">
-      {sides.map((side, i) => (
-        <section key={i} data-side={i} className={cn("grid content-start", i > 0 && "border-line max-md:border-t md:border-l")}>
+    <div className="grid grid-cols-[minmax(0,1fr)] overflow-hidden rounded-xl border border-line bg-panel @min-[44rem]/compare:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+      {[left, right].map((us, i) => (
+        <section key={i} data-side={i} className={cn("grid min-w-0 content-start", i > 0 && "border-line @max-[44rem]/compare:border-t @min-[44rem]/compare:border-l")}>
           {heads[i] && <h4 className={sideHead}>{heads[i]}</h4>}
-          <div className={cn(sideBody, "px-4 py-3")}>
-            <Markdown text={side} />
+          <div className={cn(sideBody, "min-w-0 px-4 py-3")}>
+            {us.map((u, k) => (
+              <Fragment key={k}>{unit(u)}</Fragment>
+            ))}
           </div>
         </section>
       ))}

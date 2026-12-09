@@ -273,8 +273,8 @@ function Block({ block: b, headIds }: { block: DocBlock; headIds: string[] }) {
       )
     case "compare":
       return (
-        <Part name="compare" label="比較">
-          <Compare heads={b.heads} sides={b.sides} />
+        <Part name="compare" label="比較" className="@container/compare">
+          <Compare heads={b.heads} parts={b.parts} block={(x) => <Block block={x} headIds={[]} />} />
         </Part>
       )
     case "embed":
