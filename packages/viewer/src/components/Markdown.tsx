@@ -151,7 +151,7 @@ function blocks(lines: string[]): ReactNode[] {
         const A = alert && ALERTS[alert[1].toUpperCase()]
         if (A)
           return (
-            <div key={i} className={cn("my-4 grid grid-cols-[auto_minmax(0,1fr)] gap-x-2.5 rounded-lg border px-3.5 py-2.5", A.className)}>
+            <div key={i} data-alert className={cn("my-4 grid grid-cols-[auto_minmax(0,1fr)] gap-x-2.5 rounded-lg border px-3.5 py-2.5", A.className)}>
               <A.icon aria-hidden="true" className="mt-1" />
               <div>
                 <span className="block text-xs font-semibold">{A.label}</span>

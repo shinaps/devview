@@ -117,7 +117,10 @@ for (const [width, zoom] of [[1280, 1], [1920, 1], [2560, 1], [3840, 1], [1920, 
     const toc = tocEl && tocEl.offsetParent ? box(tocEl) : null
     const wides = [...document.querySelectorAll('main article > [data-block="arch"], main article > [data-block="diff"], main article > [data-block="er"]')].map(box)
     const paras = [...document.querySelectorAll("main article > p")].map(box)
-    return { vw: innerWidth, col: { l: col.left, r: col.right, w: col.width }, toc: toc && { l: toc.left, r: toc.right }, wides: wides.map((r) => ({ l: r.left, r: r.right, w: r.width })), paras: paras.map((r) => r.left) }
+    // 列の幅の部品(カード・ファイルツリー・数値・比較・時系列・一覧・囲み)は、中身の幅で縮まず列の幅いっぱいになる
+    const fixed = [...document.querySelectorAll('main article > [data-block="tree"], main article > [data-block="stats"], main article > [data-block="compare"], main article > [data-block="timeline"], main article > [data-block="list"], main article > [data-block="embed"] > [data-ref], main article > [data-alert]')]
+      .map((e) => ({ name: e.dataset.block ?? e.dataset.ref ?? "囲み", w: box(e).width }))
+    return { fixed, vw: innerWidth, col: { l: col.left, r: col.right, w: col.width }, toc: toc && { l: toc.left, r: toc.right }, wides: wides.map((r) => ({ l: r.left, r: r.right, w: r.width })), paras: paras.map((r) => r.left) }
   })
   const center = (m.col.l + m.col.r) / 2
   if (m.toc) {
@@ -132,6 +135,7 @@ for (const [width, zoom] of [[1280, 1], [1920, 1], [2560, 1], [3840, 1], [1920, 
   }
   if (width >= 2560 && zoom === 1 && !m.wides.some((w) => w.w > m.col.w + 100)) failures.push(`${tag} 広い画面でも図や差分が列の幅のまま`)
   if (m.paras.some((l) => Math.abs(l - m.col.l) > 1)) failures.push(`${tag} 文の始まりが列の左端に揃っていない`)
+  for (const f of m.fixed) if (Math.abs(f.w - m.col.w) > 1) failures.push(`${tag} ${f.name} の幅が列の幅と違う(${Math.round(f.w)}px / 列 ${Math.round(m.col.w)}px)`)
   // 列の端をドラッグすると左右対称に幅が変わり、ダブルクリックで元の幅に戻る
   if (width === 1920 && zoom === 1) {
     const h = await page.locator('[data-col-handle="right"]').boundingBox()

@@ -6,26 +6,25 @@ import { Pill } from "../components/parts"
 
 /**
  * ファイルツリー(```tree)。実装レビューで「どこを触ったか」、設計で「どこに何を置くか」を、字下げの木で見せる。
- * 新規・変更・削除はピル、説明は名前の右に添える
+ * 新規・変更・削除はピル、説明は名前の右に添える。幅は本文の列いっぱいにし、ピルと説明はどの行も同じ位置から始める(名前の長さで説明の頭がずれると読みにくい)
  */
 export function FileTree({ items }: { items: TreeItem[] }) {
   return (
-    <ul className="max-w-[90ch] rounded-xl border border-line bg-panel px-3 py-2.5 font-mono text-sm leading-6">
+    <ul className="grid grid-cols-[max-content_max-content_minmax(0,1fr)] gap-x-3 rounded-xl border border-line bg-panel px-3 py-2.5 font-mono text-sm leading-6">
       {items.map((x, i) => {
         const Icon = x.dir ? Folder : File
         return (
-          <li key={i} className="flex min-w-0 items-start gap-2" style={{ paddingLeft: `${x.depth * 1.25}rem` }}>
-            <Icon aria-hidden="true" className={cn("mt-[5px] flex-none", x.dir ? "text-primary" : "text-faint")} />
-            <span className={cn("flex-none", x.dir && "font-semibold", x.change === "removed" && "text-muted-foreground line-through decoration-err/70")}>
-              {x.name}
-              {x.dir && "/"}
-            </span>
-            {x.change && <Pill change={x.change} className="mt-0.5" />}
-            {x.note && (
-              <span className="min-w-0 font-sans text-sm text-muted-foreground">
-                <Markdown text={x.note} inline />
+          // 行は contents にして、名前・ピル・説明を ul の3つの列に載せる
+          <li key={i} className="contents">
+            <span className="flex min-w-0 items-start gap-2" style={{ paddingLeft: `${x.depth * 1.25}rem` }}>
+              <Icon aria-hidden="true" className={cn("mt-[5px] flex-none", x.dir ? "text-primary" : "text-faint")} />
+              <span className={cn(x.dir && "font-semibold", x.change === "removed" && "text-muted-foreground line-through decoration-err/70")}>
+                {x.name}
+                {x.dir && "/"}
               </span>
-            )}
+            </span>
+            <span>{x.change && <Pill change={x.change} className="mt-0.5" />}</span>
+            <span className="min-w-0 font-sans text-sm text-muted-foreground">{x.note && <Markdown text={x.note} inline />}</span>
           </li>
         )
       })}
@@ -45,7 +44,7 @@ const TONE = {
  */
 export function Stats({ items }: { items: StatItem[] }) {
   return (
-    <div className="grid grid-cols-[repeat(auto-fill,minmax(12rem,1fr))] gap-3">
+    <div className="grid grid-cols-[repeat(auto-fit,minmax(12rem,1fr))] gap-3">
       {items.map((x, i) => (
         <div key={i} className="grid content-start gap-1 rounded-xl border border-line bg-panel px-4 py-3.5">
           <span className={cn("text-stat font-semibold tracking-[-0.02em] tabular-nums", x.tone ? TONE[x.tone] : "text-ink")}>{x.value}</span>
