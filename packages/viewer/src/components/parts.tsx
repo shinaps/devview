@@ -115,10 +115,14 @@ const fieldTracks = (cols: FieldCol[]) => cols.map((c) => COL_TRACK[c]).join(" "
  * shared を付けると、列の幅を自分で持たず、親のグリッド(fieldTracks で組んだもの)の列に乗る。
  * 同じカードの中の表どうしで、説明などの列の始まりをそろえるときに使う(表ごとに幅を決めると列がずれる)。
  */
-export function FieldTable({ cols, shared, children }: { cols: FieldCol[]; shared?: boolean; children: ReactNode }) {
+/**
+ * tracks を渡すと、列の幅(grid-template-columns)をそれで決める。別々のカードの表どうしで列の位置をそろえるときに、
+ * 呼び出し側が全部の表の中身から測った幅を渡す(カードは別の要素なので、1つのグリッドには乗せられない)
+ */
+export function FieldTable({ cols, shared, tracks, children }: { cols: FieldCol[]; shared?: boolean; tracks?: string; children: ReactNode }) {
   return (
     <Table
-      style={shared ? undefined : ({ "--cols": fieldTracks(cols) } as CSSProperties)}
+      style={shared ? undefined : ({ "--cols": tracks ?? fieldTracks(cols) } as CSSProperties)}
       className={cn(
         shared ? "md:contents md:[&_tbody]:col-span-full md:[&_tbody]:grid md:[&_tbody]:grid-cols-subgrid md:[&_tr]:contents md:[&_td:last-child]:col-[3/-1]" : "md:block md:[&_tbody]:grid md:[&_tbody]:grid-cols-(--cols) md:[&_tr]:contents",
         "[&_tr[data-change=new]_td:first-child]:shadow-[inset_2px_0_var(--color-new)] [&_tr[data-change=modified]_td:first-child]:shadow-[inset_2px_0_var(--color-mod)] [&_tr[data-change=removed]_td:first-child]:shadow-[inset_2px_0_var(--color-err)]",

@@ -488,6 +488,8 @@
   {
    "store": "db",
    "name": "audit_logs",
+   "desc": "テナントの中の操作の記録。1行が1回の操作。",
+   "retention": "400日(日ごとのパーティションを消す)",
    "accessedBy": [
     "api"
    ],
@@ -501,7 +503,7 @@
     {
      "name": "tenant_id",
      "type": "TEXT",
-     "key": "IDX",
+     "key": "CLUSTER",
      "desc": "",
      "ref": "tenants.id"
     },
@@ -522,8 +524,8 @@
     {
      "name": "created_at",
      "type": "TEXT",
-     "key": "IDX",
-     "desc": ""
+     "key": "PART",
+     "desc": "UTC。日ごとのパーティションのキー。"
     }
    ],
    "change": "new"

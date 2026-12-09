@@ -272,7 +272,10 @@ export const Endpoint = z.object({
 export const Column = z.object({
   name: Text,
   type: Text,
-  key: doc(Text.default(""), "`PK` / `UQ` / `IDX` を空白で区切って(例: `PK`、`UQ IDX`)。外部キーは `ref` に書く"),
+  key: doc(
+    Text.default(""),
+    "`PK`(主キー) / `UQ`(一意) / `IDX`(インデックス) / `PART`(パーティションのキー) / `CLUSTER`(クラスタのキー)を空白で区切って(例: `PK`、`UQ IDX`、`PART`)。複合主キーは、組になる列それぞれに `PK` を付ける(札に「複合」と出る)。外部キーは `ref` に書く",
+  ),
   ref: doc(Text.optional(), "外部キーの参照先。`テーブル名.列名` か `テーブル名`(主キーを指す)。ER図に線を引き、`UQ` なら1対1、なければ1対多で描く"),
   null: doc(z.boolean().optional(), "NULL を許すなら true。外部キーなら「相手がいなくてもよい」(0か1)として描く"),
   desc: Text.default(""),
@@ -296,6 +299,8 @@ export const Table = z.object({
   file: Text.optional(),
   change: Change.optional(),
   replacedBy: Id.optional(),
+  desc: doc(Text.optional(), "テーブルの説明(何が1行か・何に使うか)。カードとER図の箱の見出しの下に出す"),
+  retention: doc(Text.optional(), "保持期限(例: `400日`、`無期限`、`パーティションごとに90日`)。カードとER図の箱に出す"),
   accessedBy: doc(z.array(Id).default([]), "部品 id"),
   columns: z.array(Column).default([]),
 })
@@ -438,9 +443,16 @@ export function columnRef(c: Pick<Column, "key" | "ref">): string | undefined {
   return m?.[1]
 }
 
-/** 列の印(PK / UQ / IDX)。参照の書き方は除く */
+/** 列の印(PK / UQ / IDX / PART / CLUSTER)。参照の書き方は除く */
 export function columnKeys(c: Pick<Column, "key">): string[] {
   return c.key.replace(/→\s*\S+/, "").toUpperCase().split(/[\s,/]+/).filter((k) => k && k !== "FK")
+}
+/**
+ * テーブルの主キーの列名(今の定義。削除する列は除く)。2列以上なら複合主キー。
+ * 複合主キーの1列は単独では一意でないので、外部キーでも1対1ではなく1対多として描く
+ */
+export function primaryKey(t: { columns: Pick<Column, "name" | "key" | "change">[] }): string[] {
+  return t.columns.filter((c) => c.change !== "removed" && columnKeys(c).includes("PK")).map((c) => c.name)
 }
 export type Table = z.infer<typeof Table>
 export type Bucket = z.infer<typeof Bucket>

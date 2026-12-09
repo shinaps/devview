@@ -102,6 +102,7 @@ for (const f of archFiles) execFileSync("node", [join(root, "packages/cli/bin/de
 
 // 未決事項・目次・実装レビューの要約・列の名前の変更を確かめる文書は、単独でも書き出す(文書の切り替えの並びに頼らずに開くため)
 execFileSync("node", [join(root, "packages/cli/bin/devview.js"), "publish", join(root, "scripts/fixtures/decide-review.json"), "-o", join(dir, "decide.html")], { stdio: "ignore" })
+execFileSync("node", [join(root, "packages/cli/bin/devview.js"), "publish", join(root, "scripts/fixtures/warehouse.json"), "-o", join(dir, "warehouse.html")], { stdio: "ignore" })
 
 // 手続き型の API・前提の置き場所・IMPORTANT の囲みを確かめる文書も、単独で書き出す
 execFileSync("node", [join(root, "packages/cli/bin/devview.js"), "publish", join(root, "scripts/fixtures/procedure.json"), "-o", join(dir, "procedure.html")], { stdio: "ignore" })
@@ -1130,19 +1131,38 @@ const checkLayout = async () => {
       const has = !!n.getAttribute("aria-description"), mark = !!n.querySelector("[data-has-tip]")
       if (has !== mark) bad.push(n.getAttribute("aria-label"))
     }
-    for (const c of m.querySelectorAll("[data-block=er] [data-col]")) if (!!c.getAttribute("aria-description") !== !!c.querySelector("[data-has-tip]")) bad.push(c.getAttribute("data-col"))
     return bad
   })
   if (marks.length) failures.push(`[layout] 説明の有無と印(点線の下線)が合わない: ${marks.slice(0, 3).join(", ")}`)
-  // 列の説明は、列に指を置いたときに吹き出しで出る
-  const col = page.locator('main [data-block="er"] [data-col][aria-description]').first()
-  if (await col.count()) {
-    await col.scrollIntoViewIfNeeded()
-    await col.hover({ force: true })
-    const want = await col.getAttribute("aria-description")
-    const ok = await until(async () => (await page.locator("main [data-block=er] [data-tip]").first().textContent()) === want, 2000)
-    if (!ok) failures.push("[layout] ER 図の列に指を置いても、説明の吹き出しが出ない")
-  } else failures.push("[layout] 説明のある ER 図の列が見つからない")
+  // 列の説明は、指を置かなくても ER 図の箱の中に出て、箱で切れない(箱の高さは説明を測って決める)
+  const descs = await page.locator("main").evaluate((m) => {
+    const out = { n: 0, bad: [] }
+    for (const d of m.querySelectorAll("[data-block=er] [data-col-desc]")) {
+      out.n++
+      // 箱は overflow: hidden なので、文字の範囲が箱の枠の内側に入っているかで確かめる
+      const box = d.closest("[data-copy]").getBoundingClientRect()
+      const range = document.createRange()
+      range.selectNodeContents(d)
+      const r = range.getBoundingClientRect()
+      if (!d.textContent || getComputedStyle(d).visibility !== "visible" || r.height < 1) out.bad.push(`${d.closest("[data-col]").dataset.col} が見えない`)
+      else if (r.bottom > box.bottom - 1 + 0.5 || r.right > box.right - 1 + 0.5) out.bad.push(`${d.closest("[data-col]").dataset.col} が箱で切れる`)
+    }
+    // 説明の行数を測り違えると、その行から下が押し下がって最後の行が箱の外に出る。テーブルの説明は帯からはみ出す
+    for (const box of m.querySelectorAll("[data-block=er] [data-copy]")) {
+      const b = box.getBoundingClientRect()
+      const rows = box.querySelectorAll("[data-col]")
+      if (rows.length && rows[rows.length - 1].getBoundingClientRect().bottom > b.bottom - 1 + 0.5) out.bad.push(`${box.dataset.copy} の最後の列が箱の外に出る`)
+      const td = box.querySelector("[data-table-desc]")
+      if (td) {
+        const range = document.createRange()
+        range.selectNodeContents(td)
+        if (range.getBoundingClientRect().bottom > td.parentElement.getBoundingClientRect().bottom + 0.5) out.bad.push(`${box.dataset.copy} のテーブルの説明が帯からはみ出す`)
+      }
+    }
+    return out
+  })
+  if (!descs.n) failures.push("[layout] ER 図の列の説明が、指を置く前から出ていない")
+  if (descs.bad.length) failures.push(`[layout] ER 図の列の説明: ${descs.bad.slice(0, 3).join(" / ")}`)
   await er.scrollIntoViewIfNeeded()
   await er.locator(":scope > [data-expand]").click()
   const ov = page.locator("[data-overlay]")
@@ -1271,6 +1291,60 @@ const checkProcedure = async () => {
   if (!r.errors1.some((t) => t.startsWith("UNAUTHORIZED") && t.includes("ログインしていない"))) fail(`数字のないエラーの名前が出ない(${r.errors1.join(" / ")})`)
   if (!r.errors3.some((t) => t.startsWith("503") && t.includes("UNAVAILABLE"))) fail(`数字と名前の両方があるエラーが出ない(${r.errors3.join(" / ")})`)
   if (r.undef) fail("文書に「undefined」が出る")
+  await ctx.close()
+}
+
+// テーブル: カードの見出しに置き場所が出る。PART・CLUSTER の札、複合主キーの印、テーブルの説明と保持期限がカードと ER 図に出る。
+// 同じ文書のカードどうしで、型・札・説明の列の左端がそろう。ER 図では列の説明が指を置く前から箱の中に出る
+const checkData = async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" })
+  const page = await ctx.newPage()
+  const fail = (m) => failures.push(`[data] ${m}`)
+  await page.goto(base + "warehouse.html")
+  await page.locator("main article").first().waitFor({ timeout: 10000 }).catch(() => {})
+  await page.evaluate(() => document.fonts.ready)
+  const er = page.locator('main [data-block="er"]').first()
+  await er.locator("[data-col-desc]").first().waitFor({ timeout: 5000 }).catch(() => {})
+  const r = await page.evaluate(() => {
+    const card = (n) => document.querySelector(`main article [data-ref="${n}"]`)
+    const box = (n) => document.querySelector(`main [data-block="er"] [data-copy="${n}"]`)
+    const text = (e, sel) => e?.querySelector(sel)?.textContent ?? ""
+    const left = (c, i) => [...c.querySelectorAll(`[data-field] > td:nth-child(${i})`)].map((td) => Math.round(td.getBoundingClientRect().left))
+    const cards = ["events", "expenses", "users"].map(card).filter(Boolean)
+    return {
+      cards: cards.length,
+      store: cards.map((c) => text(c, "[data-store]")),
+      tags: [...(card("events")?.querySelectorAll("[data-key]") ?? [])].map((e) => e.textContent),
+      composite: [...(card("expenses")?.querySelectorAll("[data-composite]") ?? [])].map((e) => e.textContent),
+      single: card("users")?.querySelectorAll("[data-composite]").length,
+      cardDesc: text(card("expenses"), "[data-table-desc]"),
+      cardRet: text(card("expenses"), "[data-retention]"),
+      erStore: text(box("expenses"), "[data-store]"),
+      erDesc: text(box("expenses"), "[data-table-desc]"),
+      erRet: text(box("expenses"), "[data-retention]"),
+      erKeys: text(box("expenses"), '[data-col="expense_no"] [data-keys]'),
+      erColDesc: text(box("expenses"), '[data-col="spent_on"] [data-col-desc]'),
+      erSplitDesc: text(box("daily_spend"), '[data-cell="after:expense_count"] [data-col-desc]'),
+      // 列ごとの左端: どのカードのどの行でも同じ値になるはず
+      cols: [2, 3, 4].map((i) => [...new Set(cards.flatMap((c) => left(c, i)))]),
+      // 複合主キーの列から引く外部キーは1対多(「N」)
+      erLine: [...document.querySelectorAll('main [data-block="er"] [data-rel="expenses.user_id"] text')].map((t) => t.textContent),
+    }
+  })
+  if (r.cards !== 3) fail(`テーブルのカードが3枚出ない(${r.cards})`)
+  if (r.store.join(" ") !== "raw clean clean") fail(`カードの見出しに置き場所の名前が出ない(${r.store.join(" / ")})`)
+  if (!r.tags.includes("PART") || !r.tags.includes("CLUSTER")) fail(`PART・CLUSTER の札が出ない(${r.tags.join(" ")})`)
+  if (r.composite.length !== 2 || !r.composite.every((t) => t.includes("複合"))) fail(`複合主キーの列の PK の札に「複合」が出ない(${r.composite.join(" / ")})`)
+  if (r.single) fail("1列だけの主キーにも「複合」が出る")
+  if (!r.cardDesc.includes("支出1件が1行") || !r.cardRet.includes("無期限")) fail(`カードにテーブルの説明・保持期限が出ない(${r.cardDesc} / ${r.cardRet})`)
+  if (r.erStore !== "clean") fail(`ER 図の箱の見出しに置き場所の名前が出ない(${r.erStore})`)
+  if (!r.erDesc.includes("支出1件が1行") || !r.erRet.includes("無期限")) fail(`ER 図の箱にテーブルの説明・保持期限が出ない(${r.erDesc} / ${r.erRet})`)
+  if (!r.erKeys.includes("複合")) fail(`ER 図で複合主キーだと分からない(${r.erKeys})`)
+  if (r.erColDesc !== "日本時間") fail(`ER 図で列の説明が指を置く前から出ていない(${r.erColDesc})`)
+  if (r.erSplitDesc !== "その日の支出の件数") fail(`左右に分けた ER 図の箱で、列の説明が変更後の側に出ない(${r.erSplitDesc})`)
+  const names = ["型", "札", "説明"]
+  r.cols.forEach((xs, i) => xs.length !== 1 && fail(`カードどうしで${names[i]}の列の左端がそろわない(${xs.join(", ")}px)`))
+  if (!r.erLine.includes("N")) fail(`複合主キーの列から引く外部キーが1対多で描かれない(${r.erLine.join(" ")})`)
   await ctx.close()
 }
 
@@ -1410,6 +1484,7 @@ await Promise.all([
   timed("decide", checkDecide),
   timed("procedure", checkProcedure),
   ...["icon.html", ...archFiles.map((f) => `${f.split("/").pop()}.html`)].flatMap((f) => [1280, 800].map((w) => timed(`arch ${f} ${w}`, () => checkArch([f, w])))),
+  timed("data", checkData),
   ...[[1280, 1], [1920, 1.5], [1920, 2]].map((w) => timed(`文字 ${w.join(" ")}`, () => checkText("text.html", w))),
   timed("文字 catalog", () => checkText("catalog.html", [1280, 1])),
 ])
