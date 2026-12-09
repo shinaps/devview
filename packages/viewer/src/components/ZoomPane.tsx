@@ -36,13 +36,10 @@ const maxFrame = () => Math.min(1100, Math.max(420, window.innerHeight - 200))
 /**
  * 大きさの決まった図(ER図・状態遷移図など)を、構成図と同じ操作で拡大縮小・移動できる枠に入れる。
  * 最初は枠の幅に合わせて全体を入れる(小さい図は 1.4 倍まで大きく描く)。ドラッグで移動、Ctrl/⌘ + ホイールかピンチで拡大縮小。
- * ホイールだけではページのスクロールに使い、図に奪わせない。
- * panes を渡すと、枠を左右に分けて同じ大きさの図を並べ、拡大縮小と移動を左右で揃える(変更前後の比較。同じものが左右の同じ位置に来る)
+ * ホイールだけではページのスクロールに使い、図に奪わせない
  */
-export function ZoomPane({ width, height, label, children, panes }: { width: number; height: number; label: string; children?: ReactNode; panes?: { label: string; node: ReactNode }[] }) {
+export function ZoomPane({ width, height, label, children }: { width: number; height: number; label: string; children: ReactNode }) {
   const box = useRef<HTMLDivElement>(null)
-  const views = panes ?? [{ label: "", node: children }]
-  const n = views.length
   const [frameW, setFrameW] = useState(0)
   const fitScale = (fw: number) => Math.max(MIN, Math.min(MAX_FIT, (fw - 2 * PAD) / width, (maxFrame() - 2 * PAD) / height))
   const frameH = Math.round(height * fitScale(frameW || 800) + 2 * PAD)
@@ -59,11 +56,10 @@ export function ZoomPane({ width, height, label, children, panes }: { width: num
   useLayoutEffect(() => {
     const el = box.current
     if (!el) return
-    // 拡大縮小と移動は、左右に分けたときは片側の枠を基準にする
-    const ro = new ResizeObserver(([e]) => setFrameW(Math.round(e.contentRect.width / n)))
+    const ro = new ResizeObserver(([e]) => setFrameW(Math.round(e.contentRect.width)))
     ro.observe(el)
     return () => ro.disconnect()
-  }, [n])
+  }, [])
   const zoomAt = (k: number, cx: number, cy: number) =>
     setView((v) => {
       const s = Math.max(MIN, Math.min(MAX, v.s * k))
@@ -77,8 +73,7 @@ export function ZoomPane({ width, height, label, children, panes }: { width: num
       if (!e.ctrlKey && !e.metaKey) return
       e.preventDefault()
       const r = el.getBoundingClientRect()
-      // 指している側の枠の中での位置を中心にする(左右で同じ所が拡大される)
-      zoomAt(Math.exp(-e.deltaY * 0.01), (e.clientX - r.left) % (r.width / n), e.clientY - r.top)
+      zoomAt(Math.exp(-e.deltaY * 0.01), e.clientX - r.left, e.clientY - r.top)
     }
     el.addEventListener("wheel", on, { passive: false })
     return () => el.removeEventListener("wheel", on)
@@ -106,15 +101,10 @@ export function ZoomPane({ width, height, label, children, panes }: { width: num
       }}
       onPointerUp={() => (drag.current = null)}
     >
-      <div className="grid size-full divide-x divide-line" style={{ gridTemplateColumns: `repeat(${n}, minmax(0, 1fr))` }}>
-        {views.map((v, i) => (
-          <div key={i} data-pane={v.label || undefined} className="relative overflow-hidden" style={{ backgroundImage: "radial-gradient(var(--color-grid) 1px, transparent 1px)", backgroundSize: "18px 18px" }}>
-            <div className="absolute top-0 left-0 origin-top-left" style={{ width, height, transform: `translate(${view.x}px, ${view.y}px) scale(${view.s})` }}>
-              {v.node}
-            </div>
-            {v.label && <span className="pointer-events-none absolute top-3 left-3 rounded-md border border-line bg-raised px-2 py-0.5 text-sm font-medium text-muted-foreground shadow-xs">{v.label}</span>}
-          </div>
-        ))}
+      <div className="absolute inset-0" style={{ backgroundImage: "radial-gradient(var(--color-grid) 1px, transparent 1px)", backgroundSize: "18px 18px" }}>
+        <div className="absolute top-0 left-0 origin-top-left" style={{ width, height, transform: `translate(${view.x}px, ${view.y}px) scale(${view.s})` }}>
+          {children}
+        </div>
       </div>
       <div className="absolute right-3 bottom-3">
         <ZoomButtons onOut={() => zoomAt(1 / STEP, frameW / 2, frameH / 2)} onIn={() => zoomAt(STEP, frameW / 2, frameH / 2)} onFit={() => fit()} />

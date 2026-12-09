@@ -21,11 +21,6 @@ const END = rem(1.5)
 
 type Pt = { x: number; y: number }
 type Rel = { id: string; from: string; fromCol: string; to: string; toCol?: string; one: boolean; optional: boolean; change?: ChangeKind }
-/** 変更前後の左右表示で描く側。変更前は新規を除き、変更後は削除を除く。なければ全部を描き、新規・変更・削除をすべて印で出す */
-type Side = "before" | "after" | undefined
-const shows = (change: ChangeKind | undefined, side: Side) => !(side === "before" && change === "new") && !(side === "after" && change === "removed")
-/** その側で印を付ける変更。変更前は削除と変更、変更後は新規と変更(同じ変更を左右に一度ずつ出さない) */
-const marks = (change: ChangeKind | undefined, side: Side) => (change && (side === undefined || change === "modified" || (side === "before" ? change === "removed" : change === "new")) ? change : undefined)
 type Box = { t: Table; x: number; y: number; w: number; h: number; keyW: number; nameW: number }
 type Laid = { width: number; height: number; boxes: Map<string, Box>; lines: Map<string, Pt[]> }
 
@@ -181,9 +176,9 @@ const HALO = { stroke: "var(--color-panel)", strokeWidth: 4, paintOrder: "stroke
 
 const ROW_TINT = { new: "bg-new/8 shadow-[inset_3px_0_var(--color-new)]", modified: "bg-mod/8 shadow-[inset_3px_0_var(--color-mod)]", removed: "bg-err/8 shadow-[inset_3px_0_var(--color-err)]" } as const
 
-function TableBox({ b, dim, onHover, side }: { b: Box; dim: boolean; onHover: (on: boolean) => void; side: Side }) {
+function TableBox({ b, dim, onHover }: { b: Box; dim: boolean; onHover: (on: boolean) => void }) {
   const { t } = b
-  const tc = marks(t.change, side)
+  const tc = t.change
   return (
     <div
       data-copy={t.name}
@@ -202,9 +197,7 @@ function TableBox({ b, dim, onHover, side }: { b: Box; dim: boolean; onHover: (o
         {tc && <Change change={tc} className="ml-auto" />}
       </div>
       {t.columns.map((c) => {
-        // その側にない列(変更前の新規・変更後の削除)は、差分の空き行と同じく行の場所だけ空けて、左右で同じ列が同じ高さに並ぶようにする
-        if (!shows(c.change, side)) return <div key={c.name} data-col-gap={c.name} aria-hidden="true" className="bg-soft" style={{ height: ROW }} />
-        const cc = marks(c.change, side)
+        const cc = c.change
         return (
           <div key={c.name} data-col={c.name} title={c.desc || undefined} className={cn("flex items-center font-mono", cc && ROW_TINT[cc])} style={{ height: ROW, gap: GAP, paddingInline: PAD }}>
             {b.keyW > 0 && (
@@ -227,10 +220,8 @@ function TableBox({ b, dim, onHover, side }: { b: Box; dim: boolean; onHover: (o
   )
 }
 
-/** 片側の図。テーブルの箱と線を、全体で決めた位置に描く(変更前後で同じテーブル・列が同じ位置に来る) */
-function ErCanvas({ laid, rels: all, side, hover, setHover }: { laid: Laid; rels: Rel[]; side: Side; hover: string | null; setHover: (h: string | null) => void }) {
-  const tables = new Map([...laid.boxes.values()].map((b) => [b.t.name, b.t]))
-  const rels = all.filter((r) => shows(tables.get(r.from)?.change, side) && shows(tables.get(r.to)?.change, side) && shows(r.change, side))
+/** テーブルの箱と線を、配置で決めた位置に描く */
+function ErCanvas({ laid, rels, hover, setHover }: { laid: Laid; rels: Rel[]; hover: string | null; setHover: (h: string | null) => void }) {
   const touches = (r: Rel) => hover !== null && (r.from === hover || r.to === hover)
   // 同じ列(同じ点)から出る線の束ごとに、親の端の印と札を1つにまとめる。いなくてもよい線と必ずいる線が混ざるときは札に両方を書く
   const parents = new Map<Rel, { optional: boolean; label: string }>()
@@ -255,14 +246,12 @@ function ErCanvas({ laid, rels: all, side, hover, setHover }: { laid: Laid; rels
           .sort((a, b) => Number(touches(a)) - Number(touches(b)))
           .map((r) => {
             const pts = laid.lines.get(r.id)
-            return pts && pts.length > 1 ? <RelLine key={r.id} r={r} pts={pts} parent={parents.get(r)} tone={marks(r.change, side)} state={hover === null ? "idle" : touches(r) ? "on" : "dim"} /> : null
+            return pts && pts.length > 1 ? <RelLine key={r.id} r={r} pts={pts} parent={parents.get(r)} tone={r.change} state={hover === null ? "idle" : touches(r) ? "on" : "dim"} /> : null
           })}
       </svg>
-      {[...laid.boxes.values()]
-        .filter((b) => shows(b.t.change, side))
-        .map((b) => (
-          <TableBox key={b.t.name} b={b} side={side} dim={hover !== null && !near.has(b.t.name)} onHover={(on) => setHover(on ? b.t.name : null)} />
-        ))}
+      {[...laid.boxes.values()].map((b) => (
+        <TableBox key={b.t.name} b={b} dim={hover !== null && !near.has(b.t.name)} onHover={(on) => setHover(on ? b.t.name : null)} />
+      ))}
     </div>
   )
 }
@@ -271,10 +260,9 @@ function ErCanvas({ laid, rels: all, side, hover, setHover }: { laid: Laid; rels
  * ER図(```devview er)。テーブルを箱、外部キー(列の ref)を線にして、参照される側を左に並べる。
  * 線は参照される列の右の辺から、外部キーの列の左の辺へ、構成図と同じ直交の線で結ぶ。
  * テーブルに指を置くと、そのテーブルの線とつながる相手だけを強調する(テーブルが多いと線をたどりにくいため)。
- * 新規・変更・削除の列は色の帯とピルで出すので、マイグレーションのレビューでもそのまま使える。
- * diff なら、変更前(新規を除く)と変更後(削除を除く)を左右に並べる。配置は両方を合わせた全体で一度だけ決め、同じテーブル・列を同じ位置に描く
+ * 新規・変更・削除の列は色の帯とピルで出す(列の定義の変わり方を細かく見せるのは SchemaDiff)
  */
-export function ErDiagram({ tables, diff }: { tables: Table[]; diff?: boolean }) {
+export function ErDiagram({ tables }: { tables: Table[] }) {
   const [laid, setLaid] = useState<Laid | null>(null)
   const [hover, setHover] = useState<string | null>(null)
   const rels = relations(tables)
@@ -289,12 +277,9 @@ export function ErDiagram({ tables, diff }: { tables: Table[]; diff?: boolean })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key])
   if (!laid) return <div className="h-60 rounded-xl border border-line bg-panel" />
-  const canvas = (side: Side) => <ErCanvas laid={laid} rels={rels} side={side} hover={hover} setHover={setHover} />
-  return diff ? (
-    <ZoomPane width={laid.width} height={laid.height} label="ER図の変更前と変更後" panes={[{ label: "変更前", node: canvas("before") }, { label: "変更後", node: canvas("after") }]} />
-  ) : (
+  return (
     <ZoomPane width={laid.width} height={laid.height} label="ER図">
-      {canvas(undefined)}
+      <ErCanvas laid={laid} rels={rels} hover={hover} setHover={setHover} />
     </ZoomPane>
   )
 }

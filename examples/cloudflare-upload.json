@@ -461,7 +461,11 @@
             "type": "TEXT",
             "key": "IDX",
             "ref": "users.id",
-            "desc": "持ち主。"
+            "desc": "持ち主。",
+            "change": "modified",
+            "before": {
+              "key": ""
+            }
           },
           {
             "name": "r2_key",

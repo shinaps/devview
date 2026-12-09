@@ -350,8 +350,19 @@
     {
      "name": "status",
      "type": "TEXT",
+     "key": "IDX",
+     "desc": "",
+     "change": "modified",
+     "before": {
+      "key": ""
+     }
+    },
+    {
+     "name": "note",
+     "type": "TEXT",
      "key": "",
-     "desc": ""
+     "desc": "",
+     "change": "removed"
     }
    ],
    "change": "modified"
@@ -427,9 +438,15 @@
      "name": "amount",
      "type": "INTEGER",
      "key": "",
-     "desc": ""
+     "desc": "",
+     "change": "modified",
+     "before": {
+      "type": "REAL",
+      "null": true
+     }
     }
-   ]
+   ],
+   "change": "modified"
   },
   {
    "store": "db",

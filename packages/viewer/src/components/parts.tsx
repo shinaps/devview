@@ -376,8 +376,9 @@ function splitDiff(diff: string, path: string): DiffRow[] {
   return rows
 }
 
-const DIFF_BG = { "-": "bg-err/10", "+": "bg-new/10", " ": "" }
-const DIFF_NUM = { "-": "text-err", "+": "text-new", " ": "text-faint" }
+/** 差分の行の地の色と、行番号の色。ファイルの差分とテーブル定義の差分で揃える */
+export const DIFF_BG = { "-": "bg-err/10", "+": "bg-new/10", " ": "" }
+export const DIFF_NUM = { "-": "text-err", "+": "text-new", " ": "text-faint" }
 
 /** 左右に並べた差分の片側。空の側は地の色を変えて、行がないことを示す */
 function DiffSide({ cell, first }: { cell?: DiffCell; first?: boolean }) {

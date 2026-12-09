@@ -12,6 +12,7 @@ import { ArchCanvas } from "./ArchCanvas"
 import { Compare, FileTree, Stats } from "./Blocks"
 import { StateDiagram } from "./States"
 import { ErDiagram } from "./Er"
+import { SchemaDiff } from "./SchemaDiff"
 import { LineChart, Trace } from "./Charts"
 import { BucketCard, TableCard } from "./Data"
 import { ImpactCard } from "./Impacts"
@@ -370,7 +371,7 @@ function ErBlock({ ids, diff }: { ids: string[]; diff?: boolean }) {
   const tables = ids.length ? all.filter((t) => ids.includes(t.name)) : all
   return (
     <div data-block="er" className="my-6 text-sm leading-normal">
-      <ErDiagram tables={tables} diff={diff} />
+      {diff ? <SchemaDiff tables={tables} /> : <ErDiagram tables={tables} />}
     </div>
   )
 }

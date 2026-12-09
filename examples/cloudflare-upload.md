@@ -95,9 +95,9 @@ wrangler の設定に、キューのバインディングが残っています([
 ```devview er
 ```
 
-このマイグレーションで photos から thumb_key を落とします。
+このマイグレーションで、photos の user_id に索引を足し、thumb_key を落とします。
 
-```devview er diff photos users
+```devview er diff photos
 ```
 
 ```devview list data
