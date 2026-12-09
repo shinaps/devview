@@ -33,9 +33,22 @@ function specFiles(target: string): string[] {
   return readdirSync(p).filter(isSpecFile).map((f) => join(p, f)).sort()
 }
 
+/** スペックの文書は、JSON と同じ名前の .md(.devview/<id>.json なら .devview/<id>.md) */
+const docFile = (file: string) => file.replace(/\.json$/, ".md")
+
 function load(file: string): Validation & { file: string } {
   try {
-    return { file, ...validate(JSON.parse(readFileSync(file, "utf8"))) }
+    const raw = JSON.parse(readFileSync(file, "utf8"))
+    // 文書は .md にだけ書く。JSON に doc があっても使わない(書き場所を1つにする)
+    const inJson = raw && typeof raw === "object" && "doc" in raw
+    if (raw && typeof raw === "object") {
+      const md = docFile(file)
+      if (existsSync(md)) raw.doc = readFileSync(md, "utf8")
+      else delete raw.doc
+    }
+    const v = validate(raw)
+    if (inJson) v.warnings.push({ path: "doc", message: `文書は JSON ではなく ${basename(docFile(file))} に書いてください(JSON の doc は使いません)` })
+    return { file, ...v }
   } catch (e) {
     return { file, ok: false, errors: [{ path: "", message: `JSON として読めません: ${(e as Error).message}` }], warnings: [] }
   }
@@ -169,13 +182,15 @@ function serve(target: string, port: number) {
 
   let timer: NodeJS.Timeout | undefined
   watch(dir, (_e, name) => {
-    if (!name || !isSpecFile(name)) return
+    // 文書(.md)を保存したときも、同じ名前のスペックを読み直す
+    const spec = name?.endsWith(".md") ? name.replace(/\.md$/, ".json") : name
+    if (!spec || !isSpecFile(spec)) return
     clearTimeout(timer)
     timer = setTimeout(() => {
-      const f = join(dir, name)
+      const f = join(dir, spec)
       if (!existsSync(f)) return
       const v = load(f)
-      send(v.ok ? "spec-updated" : "spec-invalid", { id: v.spec?.feature.id ?? basename(name, ".json"), file: basename(name) })
+      send(v.ok ? "spec-updated" : "spec-invalid", { id: v.spec?.feature.id ?? basename(spec, ".json"), file: basename(spec) })
     }, 80)
   })
 

@@ -252,10 +252,9 @@ export const Spec = z.object({
   questions: z.array(Question).default([]),
   assumptions: z.array(Text).default([]),
   review: Review.optional(),
-  doc: doc(
-    Text.optional(),
-    "人に読ませる文書(Markdown)。あれば最初に開くページになる。書き方は「文書の書き方」",
-  ),
+  // 文書(Markdown)。エージェントは JSON の中ではなく、同じ名前の .md(<id>.md)に書き、CLI が読み込んでここに入れる。
+  // 長い Markdown を JSON の文字列に入れると、改行や引用符の書き方で崩れやすいため
+  doc: internal(Text.optional()),
 })
 
 export type Spec = z.infer<typeof Spec>
@@ -357,7 +356,7 @@ export function specCodes(spec: Spec) {
   return [
     ...(review?.focus ?? []).flatMap((f, i) => f.code.map((code, j) => ({ code, path: `review.focus.${i}.code.${j}` }))),
     ...(review?.items ?? []).flatMap((r, i) => r.code.map((code, j) => ({ code, path: `review.items.${i}.code.${j}` }))),
-    ...parseDoc(spec.doc ?? "").flatMap((b) => (b.type === "diff" ? [{ code: b.code, path: `doc(${b.line} 行目)` }] : [])),
+    ...parseDoc(spec.doc ?? "").flatMap((b) => (b.type === "diff" ? [{ code: b.code, path: `文書 ${b.line} 行目` }] : [])),
   ]
 }
 
@@ -574,7 +573,7 @@ export function validate(raw: unknown): Validation {
     const focusIds = new Set(spec.review?.focus.map((f) => f.id))
     const blocks = parseDoc(spec.doc)
     for (const b of blocks) {
-      const at = `doc(${b.line} 行目)`
+      const at = `文書 ${b.line} 行目`
       if (b.type === "embed") {
         need(b.ids.length > 0, at, "```devview の後ろに、出す要素の ID を書いてください")
         b.ids.forEach((id) => need(all.has(id) || focusIds.has(id), at, `参照 "${id}" がありません`))

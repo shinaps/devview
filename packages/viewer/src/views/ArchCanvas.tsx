@@ -603,11 +603,19 @@ function Canvas({ spec: given, compact, highlight }: { spec?: Spec; compact?: bo
     }
   }, [spec])
 
+  const hlKey = highlight?.join(" ") ?? ""
   /** 図を枠に入れる。読めないほど小さくなるなら、読める倍率で流れの始まり(左か上)から見せる。whole なら必ず全体を入れる */
   const fit = useCallback(
     (duration = 0, whole = false) => {
       const w = wrap.current?.clientWidth ?? 1000
       const g = laid?.out
+      // 強調する部品があり全体が読めない大きさなら、強調した部品が読める大きさで入るように寄せる(文書の構成図はそこを話している)
+      const hl = hlKey ? hlKey.split(" ") : []
+      const focusIds = spec.components.filter((c) => hl.includes(c.id) || (c.zone && hl.includes(c.zone))).map((c) => ({ id: c.id }))
+      if (!whole && g && overflows(g, w) && focusIds.length) {
+        void rf.fitView({ nodes: focusIds, padding: `${padFor(w)}px`, minZoom: READABLE, maxZoom: 1.05, duration }).then(() => setFitted(true))
+        return
+      }
       if (!whole && g && overflows(g, w)) {
         const z = READABLE
         const h = frameHeight(g, w, compact)
@@ -621,7 +629,8 @@ function Canvas({ spec: given, compact, highlight }: { spec?: Spec; compact?: bo
       }
       void rf.fitView({ ...fitOptions(w), duration }).then(() => setFitted(true))
     },
-    [rf, laid, compact],
+    // 強調は配列の中身で比べる(呼び出し側が毎回新しい配列を渡しても、図を入れ直さない)
+    [rf, laid, compact, hlKey, spec],
   )
 
   // 配置が決まったとき、と枠の幅が変わったとき(インスペクタの開閉など)に全体を入れ直す

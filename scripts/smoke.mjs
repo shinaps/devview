@@ -225,6 +225,14 @@ for (const [name, sandbox] of Object.entries(frames)) {
         // 別のビューに移る要素(概要の影響の要約など)もあるので、移ったら元のビューに戻ってから次を押す
         for (let i = 0; i < n; i++)
           await step(`spec ${s} ${v} ref ${i}`, async () => {
+            // 読める倍率で一部だけ見せている構成図の、枠の外の部品は押せない(人もドラッグしてから押す)ので飛ばす
+            const outside = await refs.nth(i).evaluate((e) => {
+              const flow = e.closest(".react-flow")
+              if (!flow) return false
+              const r = e.getBoundingClientRect(), f = flow.getBoundingClientRect()
+              return r.right < f.left || r.left > f.right || r.bottom < f.top || r.top > f.bottom
+            })
+            if (outside) return
             await refs.nth(i).click({ timeout: 2000 })
             if ((await link.getAttribute("aria-current")) !== "page") await link.click()
           })
@@ -300,6 +308,12 @@ for (const [name, sandbox] of Object.entries(frames)) {
   await check("壊れた JSON", "読めません")
   put("a.json", src)
   await check("直す", src.feature.title)
+  // 文書(.md)を保存しても読み直す。文書ができればサイドバーに文書のビューが出る
+  put("a.md", "## 文書の保存\n\n```devview api\n```\n")
+  await check("文書を足す", src.feature.title)
+  if (!(await page.locator('nav a[href="#doc"]').count())) failures.push("[serve] .md を保存しても文書のビューが出ない")
+  rmSync(join(live, "a.md"))
+  await check("文書を消す", src.feature.title)
   put("a.json", { ...src, feature: { ...src.feature, id: "renamed" } })
   await check("feature.id を変える", src.feature.title)
   // 作業範囲の分だけ書いたスペック: 中身のないビュー(API・データ)はサイドバーに出さず、そのビューを指すリンクは概要で開く。

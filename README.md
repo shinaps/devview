@@ -71,7 +71,7 @@ rm ~/.claude/skills/devview-design ~/.claude/skills/devview-review   # リンク
 
 ## 部品カタログ
 
-文書(`doc`)で使える書き方と、その描かれ方を並べた1枚のページを書き出せます(簡易のストーリーブック)。書き方の正本は `catalog/parts.md` です。
+文書(`.devview/<id>.md`)で使える書き方と、その描かれ方を並べた1枚のページを書き出せます(簡易のストーリーブック)。書き方の正本は `catalog/parts.md` です。
 
 ```sh
 pnpm catalog -o devview-catalog.html

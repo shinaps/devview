@@ -11,7 +11,8 @@ const i = process.argv.indexOf("-o")
 const out = resolve(i >= 0 ? process.argv[i + 1] : "devview-catalog.html")
 const spec = JSON.parse(readFileSync(join(root, "examples/cloudflare-upload.json"), "utf8"))
 spec.feature = { ...spec.feature, id: "catalog", title: "devview 部品カタログ", summary: "文書に埋め込める書き方と部品の一覧" }
-spec.doc = readFileSync(join(root, "catalog/parts.md"), "utf8")
 const file = join(mkdtempSync(join(tmpdir(), "devview-catalog-")), "catalog.json")
 writeFileSync(file, JSON.stringify(spec))
+// 文書は JSON と同じ名前の .md から読まれる
+writeFileSync(file.replace(/\.json$/, ".md"), readFileSync(join(root, "catalog/parts.md"), "utf8"))
 execFileSync("node", [join(root, "packages/cli/bin/devview.js"), "publish", file, "-o", out], { stdio: "inherit" })
