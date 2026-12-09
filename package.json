@@ -15,7 +15,8 @@
     "smoke": "node --import tsx scripts/smoke.mjs",
     "skill": "node --import tsx scripts/skill-reference.ts",
     "catalog": "node --import tsx scripts/catalog.ts",
-    "verify": "node scripts/verify.mjs"
+    "verify": "node scripts/verify.mjs",
+    "release": "node scripts/release.mjs"
   },
   "devDependencies": {
     "playwright-core": "^1.65.2",

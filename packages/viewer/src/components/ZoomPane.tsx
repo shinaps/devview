@@ -100,7 +100,8 @@ export function ZoomPane({ width, height, label, onMove, children }: { width: nu
   // 入りきる向きは中央に、入りきらない向きは左上(図の始まり)から見せる
   const natural = () => {
     const s = first.scale
-    return { s, x: width * s + 2 * PAD <= frameW ? (frameW - width * s) / 2 : PAD, y: height * s + 2 * PAD <= frameH ? (frameH - height * s) / 2 : PAD }
+    // 図の全体を枠の真ん中に置き、上下左右の余白を揃える(入りきらないときも全体の中心を枠の中心に合わせる)
+    return { s, x: (frameW - width * s) / 2, y: (frameH - height * s) / 2 }
   }
   const view = moved?.key === key ? moved : natural()
   const setView = (f: (v: { s: number; x: number; y: number }) => { s: number; x: number; y: number }) => setMoved((m) => ({ key, ...f(m?.key === key ? m : natural()) }))

@@ -1,4 +1,4 @@
-import { fencePath, LIST_KINDS, parseDoc, type DocBlock, type ListKind, type Story } from "@shinaps/devview-schema"
+import { fencePath, LIST_KINDS, parseDoc, parseInlineArch, type DocBlock, type ListKind, type Story } from "@shinaps/devview-schema"
 import { useMemo, useRef, useState, type ReactNode } from "react"
 import { Card, CardHead, Checks, chipsClass, CodeBlock, CodeLine, RefChip, RowId } from "../components/parts"
 import { Toc } from "../components/Shell"
@@ -6,7 +6,7 @@ import { docText } from "../lib/doc"
 import { cn } from "@/lib/utils"
 import { Markdown } from "../components/Markdown"
 import { Expand } from "../components/Expand"
-import { useSpecData } from "../lib/store"
+import { ScopedSpec, useSpecData } from "../lib/store"
 import { highlightLines } from "../lib/highlight"
 import { REM } from "../lib/measure"
 import { ArchCanvas } from "./ArchCanvas"
@@ -123,12 +123,27 @@ function Column({ children }: { children: ReactNode }) {
   )
 }
 
+/** 文書の中にその場で書いた構成図。データの部品とは別の1枚として描く(読めない中身は check が知らせ、ここでは描かない) */
+function InlineArch({ text, ids }: { text: string; ids: string[] }) {
+  const r = useMemo(() => parseInlineArch(text), [text])
+  if ("error" in r) return null
+  return (
+    <ScopedSpec spec={r.spec}>
+      <Part name="arch" label="構成図" className="text-sm leading-normal">
+        <ArchCanvas highlight={ids} />
+      </Part>
+    </ScopedSpec>
+  )
+}
+
 function Block({ block: b }: { block: DocBlock }) {
   switch (b.type) {
     case "md":
       return <Markdown text={b.text} />
     case "arch":
-      return (
+      return b.inline !== undefined ? (
+        <InlineArch text={b.inline} ids={b.ids} />
+      ) : (
         <Part name="arch" label="構成図" className="text-sm leading-normal">
           <ArchCanvas highlight={b.ids} />
         </Part>

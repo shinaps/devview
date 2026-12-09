@@ -6,7 +6,7 @@ import ELK, { type ElkExtendedEdge, type ElkNode } from "elkjs/lib/elk.bundled.j
 import { Zap } from "lucide-react"
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { cn } from "@/lib/utils"
-import { Bubble, KindIcon, Pill, ProviderTag, ReviewMark, type TipSide } from "../components/parts"
+import { HAS_TIP, Bubble, KindIcon, Pill, ProviderTag, ReviewMark, type TipSide } from "../components/parts"
 import { ZoomButtons } from "../components/ZoomPane"
 import { chooseFit, type Fit } from "../lib/fit"
 import { FONT, rem } from "../lib/measure"
@@ -421,7 +421,7 @@ const CompNode = memo(function CompNode({ data }: NodeProps<Node<CompData>>) {
       <KindIcon kind={data.kind} icon={data.icon} />
       <span className="flex min-w-0 flex-col">
         {/* 部品の箱は配置のために幅が決まっている(NW)ので、長い名前・技術だけは切って全文をホバーで出す */}
-        <span data-clip className={cn("min-w-0 truncate text-base font-semibold", data.change === "removed" && "text-muted-foreground line-through")} title={data.name}>
+        <span data-clip data-has-tip={data.desc ? "" : undefined} className={cn("min-w-0 truncate text-base font-semibold", data.desc && data.change !== "removed" && HAS_TIP, data.change === "removed" && "text-muted-foreground line-through")} title={data.name}>
           {data.name}
         </span>
         <span data-clip className="min-w-0 truncate text-sm text-muted-foreground" title={data.tech}>
@@ -446,7 +446,7 @@ const CompNode = memo(function CompNode({ data }: NodeProps<Node<CompData>>) {
 function CompTip({ side, children }: { side: TipSide; children: ReactNode }) {
   const zoom = useViewportStore((st) => st.transform[2])
   return (
-    <div className="pointer-events-none invisible absolute inset-0 opacity-0 transition-opacity duration-150 motion-reduce:transition-none group-hover/node:visible group-hover/node:opacity-100">
+    <div className="pointer-events-none invisible absolute inset-0 opacity-0 transition-opacity duration-150 motion-reduce:transition-none group-hover/node:visible group-hover/node:opacity-100 group-focus-visible/node:visible group-focus-visible/node:opacity-100">
       <Bubble at={{ x: NW / 2, y: side.below ? NH : 0 }} below={side.below} align={side.align} zoom={zoom} tone="plain">
         {children}
       </Bubble>
@@ -602,8 +602,6 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
     }
   }, [spec])
 
-  // 最初に見せる所。手順をたどるときは手順すべての部品、強調があればその部品
-  const hlKey = (route ? route.steps.flatMap((x) => [x.from, x.to]) : highlight)?.join(" ") ?? ""
   /** 図の全体を枠に入れる(「全体を表示」のボタン)。等倍より大きくはしない */
   const fit = useCallback((duration = 0) => {
     const w = wrap.current?.clientWidth ?? 1000
@@ -611,33 +609,23 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
   }, [rf])
   /**
    * 最初の見え方。倍率は chooseFit で決める(全体が読める大きさで入るなら全体を、等倍より大きくはしない)。
-   * 枠に入りきるなら中央に、入りきらないなら強調した部品(なければ流れの始まりの左上)を見せ、残りはドラッグで見る
+   * 図の全体を枠の真ん中に置き、上下左右の余白を揃える。入りきらないときも全体の中心を枠の中心に合わせる
+   * (強調した部品に寄せると、図のどこを見ているのか分からなくなるため)
    */
   const initial = useCallback(() => {
     const w = wrap.current?.clientWidth ?? 1000
     const h = wrap.current?.clientHeight ?? 480
     const g = laid?.out
     if (!g) return
-    const gw = g.width ?? 0
-    const gh = g.height ?? 0
     // オーバーレイでは、全体を画面いっぱいに入れる(等倍より大きくしてよい。大きく見るために開くので)
     if (overlay) {
-      void rf.fitView({ padding: `${FIT_PAD}px`, minZoom: MIN_ZOOM, maxZoom: OVERLAY_ZOOM }).then(() => setFitted(true))
+      // 文字を本文の最小の大きさより小さくしない(入りきらなければ等倍で、中を動かして見る)
+      void rf.fitView({ padding: `${FIT_PAD}px`, minZoom: 1, maxZoom: OVERLAY_ZOOM }).then(() => setFitted(true))
       return
     }
     const zoom = first.current?.scale ?? 1
-    const fits = gw * zoom + 2 * FIT_PAD <= w && gh * zoom + 2 * FIT_PAD + 24 <= h
-    const hl = hlKey ? hlKey.split(" ") : []
-    const focusIds = spec.components.filter((c) => hl.includes(c.id) || (zonesOf(spec, c.zone).some((z) => hl.includes(z)))).map((c) => ({ id: c.id }))
-    if (!fits && focusIds.length) {
-      void rf.fitView({ nodes: focusIds, padding: `${FIT_PAD}px`, minZoom: 1, maxZoom: 1 }).then(() => setFitted(true))
-      return
-    }
-    const x = gw * zoom + 2 * FIT_PAD <= w ? (w - gw * zoom) / 2 : FIT_PAD
-    const y = gh * zoom + 2 * FIT_PAD + 24 <= h ? (h - 24 - gh * zoom) / 2 : FIT_PAD
-    void rf.setViewport({ x, y, zoom }).then(() => setFitted(true))
-    // 強調は配列の中身(hlKey)で比べる(呼び出し側が毎回新しい配列を渡しても、図を入れ直さない)
-  }, [rf, laid, hlKey, spec, overlay])
+    void rf.setViewport({ x: (w - (g.width ?? 0) * zoom) / 2, y: (h - (g.height ?? 0) * zoom) / 2, zoom }).then(() => setFitted(true))
+  }, [rf, laid, overlay])
 
   // 配置が決まったとき、と枠の幅が変わったとき(画面の幅を変えたときなど)に最初の見え方に戻す
   useEffect(() => {

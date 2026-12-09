@@ -2,7 +2,7 @@ import { columnKeys, columnRef, type ChangeKind, type Column, type Table } from 
 import ELK, { type ElkExtendedEdge, type ElkNode } from "elkjs/lib/elk.bundled.js"
 import { Database } from "lucide-react"
 import { Fragment, useState } from "react"
-import { Bubble, Change, DIFF_BG, DIFF_NUM } from "../components/parts"
+import { Bubble, Change, DIFF_BG, DIFF_NUM, HAS_TIP } from "../components/parts"
 import { useFitLayout, useZoomScale, ZoomPane } from "../components/ZoomPane"
 import { aimOptions, type Aim } from "../lib/fit"
 import { FONT, rem, textWidth } from "../lib/measure"
@@ -223,6 +223,12 @@ function RelLine({ r, pts, state, parent, tone }: { r: Rel; pts: Pt[]; state: "o
   )
 }
 
+/** 説明のある列は、指を置いたときとキーボードで選んだときに吹き出しを出す(説明のない列は選べる所にしない) */
+const tipProps = (desc: string | undefined, row: number, onTip: (row: number | null) => void) =>
+  desc
+    ? { tabIndex: 0, onPointerEnter: () => onTip(row), onPointerLeave: () => onTip(null), onFocus: () => onTip(row), onBlur: () => onTip(null) }
+    : {}
+
 /**
  * 列の説明(desc)。列に指を置いたときに、その行のそばに吹き出しで出す(構成図の部品の説明と同じ形)。
  * 図の上の端の行では下に、左右の端の箱では内側に寄せて出し、枠で切れないようにする
@@ -272,14 +278,14 @@ function TableBox({ b, dim, onHover, onTip }: { b: Box; dim: boolean; onHover: (
       {!b.split && t.columns.map((c, i) => {
         const cc = c.change
         return (
-          <div key={c.name} data-col={c.name} aria-description={c.desc || undefined} onPointerEnter={() => c.desc && onTip(i)} onPointerLeave={() => onTip(null)} className={cn("flex items-center font-mono", cc && ROW_TINT[cc])} style={{ height: ROW, gap: GAP, paddingInline: PAD }}>
+          <div key={c.name} data-col={c.name} aria-description={c.desc || undefined} {...tipProps(c.desc, i, onTip)} className={cn("flex items-center font-mono outline-none focus-visible:bg-primary/10", cc && ROW_TINT[cc])} style={{ height: ROW, gap: GAP, paddingInline: PAD }}>
             {b.keyW > 0 && (
               <span className="flex-none text-fine font-semibold text-primary" style={{ width: b.keyW }}>
                 {keysOf(c).join(" ")}
               </span>
             )}
             <span className="flex flex-none items-center gap-1.5" style={{ width: b.nameW }}>
-              <span className={cn("text-sm font-medium text-ink", cc === "removed" && "line-through decoration-err/70")}>{c.name}</span>
+              <span data-has-tip={c.desc ? "" : undefined} className={cn("text-sm font-medium text-ink", c.desc && cc !== "removed" && HAS_TIP, cc === "removed" && "line-through decoration-err/70")}>{c.name}</span>
               {cc && <Change change={cc} />}
             </span>
             <span className="flex-none text-sm text-muted-foreground">
@@ -301,7 +307,7 @@ const WORD = { "-": "rounded-sm bg-err/25 px-0.5", "+": "rounded-sm bg-new/25 px
  * 変更の列では、反対側の同じ属性にない語だけを強調する(索引を足しただけなら IDX だけ、型を変えたなら型だけ)
  */
 function SplitRows({ t, s, onTip }: { t: Table; s: Split; onTip: (row: number | null) => void }) {
-  const half = (row: string, side: "before" | "after", d: Def | undefined, other: Def | undefined, kind: Kind) => {
+  const half = (row: string, side: "before" | "after", d: Def | undefined, other: Def | undefined, kind: Kind, tip: boolean) => {
     if (!d) return <div data-empty={`${side}:${row}`} className={cn("h-full bg-soft", side === "after" && "border-l border-line")} style={{ width: s.half }} />
     const words = (a: "keys" | "name" | "type") => {
       const theirs = new Set(other?.[a].split(" "))
@@ -327,7 +333,7 @@ function SplitRows({ t, s, onTip }: { t: Table; s: Split; onTip: (row: number | 
             {d.keys && words("keys")}
           </span>
         )}
-        <span className="flex-none text-sm font-medium text-ink" style={{ width: s.nameW }}>
+        <span data-has-tip={tip && kind !== "-" ? "" : undefined} className={cn("flex-none text-sm font-medium text-ink", tip && kind !== "-" && HAS_TIP)} style={{ width: s.nameW }}>
           {words("name")}
         </span>
         <span className="flex-none text-sm text-muted-foreground">{words("type")}</span>
@@ -337,9 +343,9 @@ function SplitRows({ t, s, onTip }: { t: Table; s: Split; onTip: (row: number | 
   return t.columns.map((c, i) => {
     const x = sides(c)
     return (
-      <div key={c.name} data-col={c.name} aria-description={c.desc || undefined} onPointerEnter={() => c.desc && onTip(i)} onPointerLeave={() => onTip(null)} className="flex font-mono" style={{ height: ROW }}>
-        {half(c.name, "before", x.left, x.right, x.kind.left)}
-        {half(c.name, "after", x.right, x.left, x.kind.right)}
+      <div key={c.name} data-col={c.name} aria-description={c.desc || undefined} {...tipProps(c.desc, i, onTip)} className="flex font-mono outline-none focus-visible:bg-primary/10" style={{ height: ROW }}>
+        {half(c.name, "before", x.left, x.right, x.kind.left, !!c.desc)}
+        {half(c.name, "after", x.right, x.left, x.kind.right, !!c.desc)}
       </div>
     )
   })

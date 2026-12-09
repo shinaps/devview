@@ -296,7 +296,7 @@ API ごとのカードに、説明・受け取る項目・返す項目・エラ�
 
 ### ER図
 
-`devview er` の後ろにテーブル名を書くと、そのテーブルの ER 図を出します(書かなければすべて)。データの列に、外部キーの参照先(`ref`: `テーブル名.列名`)と NULL を許すか(`null`)を書くと線を引きます。線の端の印と「1」「N」「0..1」で何対何かを読めます(外部キーの列が `UQ` なら1対1)。新規・変更・削除の列は色の帯とピルで出るので、マイグレーションのレビューにも使えます。列に指を置くと、その列の説明(`desc`)が吹き出しで出ます。説明を最初から並べて見せたいときは、テーブルの部品(上)を並べます。
+`devview er` の後ろにテーブル名を書くと、そのテーブルの ER 図を出します(書かなければすべて)。データの列に、外部キーの参照先(`ref`: `テーブル名.列名`)と NULL を許すか(`null`)を書くと線を引きます。線の端の印と「1」「N」「0..1」で何対何かを読めます(外部キーの列が `UQ` なら1対1)。新規・変更・削除の列は色の帯とピルで出るので、マイグレーションのレビューにも使えます。説明(`desc`)のある列は名前に点線の下線が付き、指を置くかキーボードで選ぶと説明が吹き出しで出ます。説明を最初から並べて見せたいときは、テーブルの部品(上)を並べます。
 
 ````markdown
 ```devview er
@@ -404,7 +404,7 @@ API ごとのカードに、説明・受け取る項目・返す項目・エラ�
 
 ## 構成図
 
-`arch` の後ろに部品(またはゾーン)の ID を書くと、それを強調します。何も書かなければ全体を出します。部品に指を置くと、その箱のそばに吹き出しで役割(データの `desc`)が出ます(図の箱には名前と技術だけを入れ、線と部品を読みやすく保つため)。図の配置は枠に合わせて選びます。本文の列では全体が読める大きさで入るよう縦にも並べ、「大きく見る」で開くと横に広げます。
+`arch` の後ろに部品(またはゾーン)の ID を書くと、それを強調します。何も書かなければ全体を出します。役割(データの `desc`)のある部品は名前に点線の下線が付き、指を置くかキーボードで選ぶと、その箱のそばに吹き出しで役割が出ます(図の箱には名前と技術だけを入れ、線と部品を読みやすく保つため)。図の配置は枠に合わせて選びます。本文の列では等倍のまま列の幅に入るよう縦にも並べ、「大きく見る」で開くと横に広げます。図は最初から縮めず、枠の真ん中に置きます。
 
 ````markdown
 ```devview arch api files
@@ -438,7 +438,87 @@ API ごとのカードに、説明・受け取る項目・返す項目・エラ�
 
 クラウドの公式アイコンを使いたいときは、利用者が自分で入手した画像(SVG / PNG)を置き、部品の `icon` にデータの JSON からの相対パスを書きます。書き出す HTML には、使った画像だけが入ります。
 
-Google Cloud・Cloudflare・AWS を混ぜた例は、上のメニューで「マルチクラウドの構成」に切り替えると見られます。
+データの部品とは別の構成図を1枚だけ見せたいときは、`devview arch` の中に、zones・components・connections の JSON をその場で書きます(データに書いた部品とは混ざりません)。下は Google Cloud・Cloudflare・AWS を混ぜた例です。
+
+`````markdown
+```devview arch
+{
+  "zones": [
+    {"id": "user", "name": "利用者の端末"},
+    {"id": "cf", "name": "本番アカウント", "provider": "cloudflare"},
+    {"id": "gcp", "name": "prod-project", "provider": "gcp"},
+    {"id": "tokyo", "name": "asia-northeast1", "in": "gcp"},
+    {"id": "vpc", "name": "VPC(非公開)", "in": "tokyo"},
+    {"id": "aws", "name": "アーカイブ用アカウント", "provider": "aws"},
+    {"id": "virginia", "name": "us-east-1", "in": "aws"}
+  ],
+  "components": [
+    {"id": "web", "name": "Web", "kind": "browser", "tech": "React", "zone": "user", "desc": "利用者が開く画面。"},
+    {"id": "edge", "name": "エッジ", "kind": "worker", "service": "cloudflare/workers", "zone": "cf", "desc": "静的ファイルを返し、API の呼び出しを Google Cloud へ流す。"},
+    {"id": "cache", "name": "CACHE", "kind": "kv", "service": "cloudflare/kv", "zone": "cf", "desc": "公開ページの応答を短い間だけ持つ。"},
+    {"id": "assets", "name": "ASSETS", "kind": "r2", "service": "cloudflare/r2", "zone": "cf", "change": "new", "desc": "画像と配布ファイルを置く。"},
+    {"id": "lb", "name": "外部 LB", "kind": "gateway", "service": "gcp/load-balancing", "zone": "tokyo", "desc": "エッジからだけ受け付け、API へ振り分ける。"},
+    {"id": "api", "name": "API", "kind": "worker", "service": "gcp/cloud-run", "zone": "vpc", "change": "modified", "desc": "業務の処理。VPC の中から DB に入る。"},
+    {"id": "db", "name": "DB", "kind": "postgres", "service": "gcp/cloud-sql", "zone": "vpc", "desc": "注文と利用者を持つ。"},
+    {"id": "events", "name": "EVENTS", "kind": "queue", "service": "gcp/pubsub", "zone": "tokyo", "change": "new", "desc": "注文の出来事を分析へ流す。"},
+    {"id": "bq", "name": "分析", "kind": "warehouse", "service": "gcp/bigquery", "zone": "gcp", "change": "new", "desc": "出来事を貯めて集計する。"},
+    {"id": "secrets", "name": "秘密の値", "kind": "secret", "service": "gcp/secret-manager", "zone": "gcp", "desc": "DB のパスワードと外部の API キー。"},
+    {"id": "archive", "name": "ARCHIVE", "kind": "r2", "service": "aws/s3", "zone": "virginia", "desc": "1年を過ぎた注文の記録を長く保管する。"}
+  ],
+  "connections": [
+    {"from": "web", "to": "edge", "label": "HTTPS"},
+    {"from": "edge", "to": "cache", "label": "読む"},
+    {"from": "edge", "to": "assets", "label": "配信", "change": "new"},
+    {"from": "edge", "to": "lb", "label": "API"},
+    {"from": "lb", "to": "api", "label": "振り分け"},
+    {"from": "api", "to": "db", "label": "読み書き"},
+    {"from": "api", "to": "secrets", "label": "読む"},
+    {"from": "api", "to": "events", "label": "発行", "async": true, "change": "new"},
+    {"from": "events", "to": "bq", "label": "取り込み", "async": true, "change": "new"},
+    {"from": "api", "to": "archive", "label": "移す", "async": true}
+  ]
+}
+```
+`````
+
+```devview arch
+{
+  "zones": [
+    {"id": "user", "name": "利用者の端末"},
+    {"id": "cf", "name": "本番アカウント", "provider": "cloudflare"},
+    {"id": "gcp", "name": "prod-project", "provider": "gcp"},
+    {"id": "tokyo", "name": "asia-northeast1", "in": "gcp"},
+    {"id": "vpc", "name": "VPC(非公開)", "in": "tokyo"},
+    {"id": "aws", "name": "アーカイブ用アカウント", "provider": "aws"},
+    {"id": "virginia", "name": "us-east-1", "in": "aws"}
+  ],
+  "components": [
+    {"id": "web", "name": "Web", "kind": "browser", "tech": "React", "zone": "user", "desc": "利用者が開く画面。"},
+    {"id": "edge", "name": "エッジ", "kind": "worker", "service": "cloudflare/workers", "zone": "cf", "desc": "静的ファイルを返し、API の呼び出しを Google Cloud へ流す。"},
+    {"id": "cache", "name": "CACHE", "kind": "kv", "service": "cloudflare/kv", "zone": "cf", "desc": "公開ページの応答を短い間だけ持つ。"},
+    {"id": "assets", "name": "ASSETS", "kind": "r2", "service": "cloudflare/r2", "zone": "cf", "change": "new", "desc": "画像と配布ファイルを置く。"},
+    {"id": "lb", "name": "外部 LB", "kind": "gateway", "service": "gcp/load-balancing", "zone": "tokyo", "desc": "エッジからだけ受け付け、API へ振り分ける。"},
+    {"id": "api", "name": "API", "kind": "worker", "service": "gcp/cloud-run", "zone": "vpc", "change": "modified", "desc": "業務の処理。VPC の中から DB に入る。"},
+    {"id": "db", "name": "DB", "kind": "postgres", "service": "gcp/cloud-sql", "zone": "vpc", "desc": "注文と利用者を持つ。"},
+    {"id": "events", "name": "EVENTS", "kind": "queue", "service": "gcp/pubsub", "zone": "tokyo", "change": "new", "desc": "注文の出来事を分析へ流す。"},
+    {"id": "bq", "name": "分析", "kind": "warehouse", "service": "gcp/bigquery", "zone": "gcp", "change": "new", "desc": "出来事を貯めて集計する。"},
+    {"id": "secrets", "name": "秘密の値", "kind": "secret", "service": "gcp/secret-manager", "zone": "gcp", "desc": "DB のパスワードと外部の API キー。"},
+    {"id": "archive", "name": "ARCHIVE", "kind": "r2", "service": "aws/s3", "zone": "virginia", "desc": "1年を過ぎた注文の記録を長く保管する。"}
+  ],
+  "connections": [
+    {"from": "web", "to": "edge", "label": "HTTPS"},
+    {"from": "edge", "to": "cache", "label": "読む"},
+    {"from": "edge", "to": "assets", "label": "配信", "change": "new"},
+    {"from": "edge", "to": "lb", "label": "API"},
+    {"from": "lb", "to": "api", "label": "振り分け"},
+    {"from": "api", "to": "db", "label": "読み書き"},
+    {"from": "api", "to": "secrets", "label": "読む"},
+    {"from": "api", "to": "events", "label": "発行", "async": true, "change": "new"},
+    {"from": "events", "to": "bq", "label": "取り込み", "async": true, "change": "new"},
+    {"from": "api", "to": "archive", "label": "移す", "async": true}
+  ]
+}
+```
 
 ## 差分
 

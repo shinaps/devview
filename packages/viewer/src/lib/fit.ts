@@ -1,10 +1,10 @@
 /**
  * 図を枠に入れるときの倍率と枠の高さ。ER図・状態遷移図・構成図で同じ決め方にする。
  *
- * - 文書の中では、図の全体が1画面(枠の高さの上限)に入る倍率にする。等倍より大きくはしない(図の文字をほかの部品の文字と揃える)
- * - 1画面では文字が読めないほど小さくなるなら、列の幅に入る倍率にし、枠を図の高さまで縦に伸ばす(画面の高さの TALL 倍まで。ページを送って全体を読む)
- * - それでも読めないほど小さくなるなら、ふつうの向きを等倍で1画面の枠に入れ、中を動かして見る
- * - オーバーレイでは画面いっぱいに入れる(大きく見るために開くので、等倍より大きくしてよい)
+ * - 最初の見え方では図を縮めない(等倍より小さくすると、図の文字が本文の最小の文字より小さくなる)。縮めて全体を見るのは「全体を表示」を押したときだけ
+ * - 文書の中では、等倍で1画面(枠の高さの上限)に入る配置を選ぶ。入らなければ、列の幅に等倍で入る配置(縦に流す)にし、枠を図の高さまで縦に伸ばす(画面の高さの TALL 倍まで)
+ * - それでも入らなければ、はみ出しのいちばん少ない配置を等倍で入れ、中を動かして見る
+ * - オーバーレイでは画面いっぱいに入れる(大きく見るために開くので、等倍より大きくしてよい。小さくはしない)
  * 配置の候補(横に流す・縦に流す・折り返すなど)があれば、いちばん大きく入るものを選ぶ。並びが同じ大きさなら先の候補(ふつうの向き)にする
  */
 /** 配置の求め方。dir は流す向き、aspect は枠の横÷縦(離れた塊の並べ方の目安)、width は枠の幅 */
@@ -12,8 +12,8 @@ export type Aim = { dir: "RIGHT" | "DOWN"; aspect: number; width: number }
 
 export type Fit = { index: number; scale: number; frameH: number; whole: boolean }
 
-/** 文字が読める最小の倍率。これより小さくなるなら、全体を入れるのをやめる */
-export const READABLE = 0.7
+/** 最初の見え方の最小の倍率。図の中の小さな字(text-fine)も本文の最小の文字の大きさを保つよう、等倍より縮めない */
+export const READABLE = 1
 /**
  * 全体が1画面に入らない図で、枠を伸ばしてよい高さ(画面の高さに対する倍数)。列の幅に読める大きさで入るなら、ページを送って全体を読めるよう縦には大きく伸ばす。
  * これより高い図は、伸ばしても全体をたどれないので中を動かして見る
@@ -34,10 +34,13 @@ export function chooseFit(cands: { width: number; height: number }[], frameW: nu
   const best = (score: (c: { width: number; height: number }) => number) =>
     // 先の候補(ふつうの向き)を優先し、後の候補は1割以上大きく入るときだけ選ぶ(わずかな差で向きが変わらないように)
     cands.reduce((b, c, i) => (score(c) > b.s * 1.1 ? { i, s: score(c) } : b), { i: 0, s: score(cands[0]) })
+  // 等倍では入らないとき: いちばん幅の狭い配置(先の候補は1割以上狭いときだけ譲る)。横にはみ出す量が少ないほど追いやすい
+  const narrowest = () => cands.reduce((b, c, i) => (c.width * 1.1 < cands[b].width ? i : b), 0)
   const frame = (c: { height: number }, s: number, cap: number) => Math.round(Math.min(cap, Math.max(160, c.height * s + 2 * pad + extra)))
   if (overlay) {
     const b = best((c) => Math.min(OVERLAY_MAX, wfit(c), room(overlay) / Math.max(1, c.height)))
-    return { index: b.i, scale: Math.max(0.2, b.s), frameH: overlay, whole: true }
+    if (b.s >= READABLE) return { index: b.i, scale: b.s, frameH: overlay, whole: true }
+    return { index: narrowest(), scale: READABLE, frameH: overlay, whole: false }
   }
   const screen = screenFrame()
   const one = best((c) => Math.min(1, wfit(c), room(screen) / Math.max(1, c.height)))
@@ -45,9 +48,9 @@ export function chooseFit(cands: { width: number; height: number }[], frameW: nu
   const tall = screen * TALL
   const wide = best((c) => Math.min(1, wfit(c), room(tall) / Math.max(1, c.height)))
   if (wide.s >= READABLE) return { index: wide.i, scale: wide.s, frameH: frame(cands[wide.i], wide.s, tall), whole: true }
-  // 全体を読める大きさで入れられない。ふつうの向き(左から右)を等倍で、1画面の高さの枠に入れ、中を動かして見る
-  // (縦に流す配置は縦にも横にもはみ出しやすく、かえって追いにくい)
-  return { index: 0, scale: 1, frameH: frame(cands[0], 1, screen), whole: false }
+  // 全体を等倍で入れられない。はみ出しのいちばん少ない配置を等倍で入れ、中を動かして見る
+  const i = narrowest()
+  return { index: i, scale: 1, frameH: frame(cands[i], 1, tall), whole: false }
 }
 
 /**

@@ -1,7 +1,8 @@
 import { reveal } from "./utils"
 import { createContext, useCallback, useContext, useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from "react"
 import { loadSpec } from "./load"
-import { pathToId, type Loaded } from "./model"
+import { buildModel, pathToId, type Loaded } from "./model"
+import type { Spec } from "@shinaps/devview-schema"
 
 /** スペックの中身と読み込み。更新されたときだけ変わる。 */
 interface DataStore extends Loaded {
@@ -125,6 +126,16 @@ function UIProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<UIStore>(() => ({ go, focus }), [go, focus])
   return <UICtx.Provider value={value}>{children}</UICtx.Provider>
+}
+
+/**
+ * 文書の中にその場で書いた構成図のように、データとは別の1枚の図を描くときに、その中だけスペックを差し替える。
+ * 部品はそのスペックを読むので、図の部品に手を入れずに同じ描き方を使える
+ */
+export function ScopedSpec({ spec, children }: { spec: Spec; children: ReactNode }) {
+  const outer = useSpecData()
+  const value = useMemo(() => ({ ...outer, model: buildModel(spec), changed: new Set<string>() }), [outer, spec])
+  return <DataCtx.Provider value={value}>{children}</DataCtx.Provider>
 }
 
 /** スペックの中身だけを使うときはこちら(移動で描き直さない) */

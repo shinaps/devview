@@ -634,7 +634,7 @@ const checkInfra = async () => {
   await ctx.close()
 }
 
-// 図の配置は枠に合わせて変わる: 列の中では全体が枠に入り(狭いので縦に流す)、オーバーレイでは横に流す
+// 図の配置は枠に合わせて変わる: 列の中では縦に流して列の幅に入れ、どの図も最初から縮めない
 const checkLayout = async () => {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" })
   const page = await ctx.newPage()
@@ -654,17 +654,42 @@ const checkLayout = async () => {
   const doc = await shape(er)
   if (!doc.inside) failures.push("[layout] 列の中の ER 図の全体が、最初の見え方で枠に入っていない")
   if (!doc.tall) failures.push("[layout] 狭い列の ER 図が縦に並んでいない")
-  // 15 テーブルの ER 図も、列の幅に読める大きさ(8割以上)で全体が入る(枠は縦に伸びる)
-  const many = page.locator('main [data-block="er"]').nth(1)
-  await many.scrollIntoViewIfNeeded()
-  await until(async () => (await many.locator("[data-copy]").count()) === 15, 5000)
-  const m = await many.evaluate((e) => {
-    const f = e.querySelector('[role="group"]').getBoundingClientRect()
-    const v = e.querySelector("[data-zoom-view]")
-    const r = v.getBoundingClientRect()
-    return { inside: r.left >= f.left - 1 && r.right <= f.right + 1 && r.top >= f.top - 1 && r.bottom <= f.bottom + 1, s: r.width / v.offsetWidth }
+  // どの図も、最初の見え方では縮めない(図の文字が本文の最小の大きさを保つ)。全体が枠に入る図は、枠の真ん中にある(上下・左右の余白が揃う)
+  for (const part of await page.locator('main [data-block="er"], main [data-block="states"], main [data-block="arch"]').all()) {
+    await part.scrollIntoViewIfNeeded()
+    await until(() => part.evaluate((e) => !!e.querySelector("[data-zoom-view], .react-flow__node") && !e.querySelector(".react-flow.invisible")), 5000)
+    await page.waitForTimeout(100)
+    const g = await part.evaluate((e) => {
+      const flow = e.querySelector(".react-flow")
+      const frame = (flow ?? e.querySelector('[role="group"]')).getBoundingClientRect()
+      let s, r
+      if (flow) {
+        s = Number(/scale\(([\d.]+)\)/.exec(flow.querySelector(".react-flow__viewport").style.transform)?.[1] ?? 1)
+        const rs = [...flow.querySelectorAll(".react-flow__node")].map((n) => n.getBoundingClientRect())
+        r = { left: Math.min(...rs.map((x) => x.left)), right: Math.max(...rs.map((x) => x.right)), top: Math.min(...rs.map((x) => x.top)), bottom: Math.max(...rs.map((x) => x.bottom)) }
+      } else {
+        const v = e.querySelector("[data-zoom-view]")
+        r = v.getBoundingClientRect()
+        s = r.width / v.offsetWidth
+      }
+      const gaps = { l: r.left - frame.left, r: frame.right - r.right, t: r.top - frame.top, b: frame.bottom - r.bottom }
+      return { s, gaps, label: e.getAttribute("data-block") }
+    })
+    const { l, r, t, b } = g.gaps
+    if (g.s < 0.99) failures.push(`[layout] ${g.label} の図が最初から縮めて描かれている(倍率 ${g.s.toFixed(2)})`)
+    if (Math.min(l, r, t, b) >= -1 && (Math.abs(l - r) > 4 || Math.abs(t - b) > 4)) failures.push(`[layout] ${g.label} の図が枠の真ん中にない(左 ${l.toFixed(0)}・右 ${r.toFixed(0)}・上 ${t.toFixed(0)}・下 ${b.toFixed(0)})`)
+  }
+  // 説明の吹き出しが出る文字にだけ印(点線の下線)がある
+  const marks = await page.locator("main").evaluate((m) => {
+    const bad = []
+    for (const n of m.querySelectorAll(".react-flow__node [aria-description], .react-flow__node [aria-label]")) {
+      const has = !!n.getAttribute("aria-description"), mark = !!n.querySelector("[data-has-tip]")
+      if (has !== mark) bad.push(n.getAttribute("aria-label"))
+    }
+    for (const c of m.querySelectorAll("[data-block=er] [data-col]")) if (!!c.getAttribute("aria-description") !== !!c.querySelector("[data-has-tip]")) bad.push(c.getAttribute("data-col"))
+    return bad
   })
-  if (!m.inside || m.s < 0.8) failures.push(`[layout] 15 テーブルの ER 図の全体が、列に読める大きさで入っていない(倍率 ${m.s.toFixed(2)})`)
+  if (marks.length) failures.push(`[layout] 説明の有無と印(点線の下線)が合わない: ${marks.slice(0, 3).join(", ")}`)
   // 列の説明は、列に指を置いたときに吹き出しで出る
   const col = page.locator('main [data-block="er"] [data-col][aria-description]').first()
   if (await col.count()) {
@@ -679,9 +704,12 @@ const checkLayout = async () => {
   const ov = page.locator("[data-overlay]")
   await until(async () => (await ov.locator("[data-copy]").count()) === 6, 5000).catch(() => {})
   await page.waitForTimeout(300)
-  const big = await shape(ov)
-  if (!big.inside) failures.push("[layout] オーバーレイの ER 図の全体が枠に入っていない")
-  if (big.tall) failures.push("[layout] オーバーレイ(横に広い)の ER 図が横に並んでいない")
+  // オーバーレイでも縮めない(全体が入らなければ等倍で、中を動かして見る)
+  const big = await ov.evaluate((e) => {
+    const v = e.querySelector("[data-zoom-view]")
+    return v.getBoundingClientRect().width / v.offsetWidth
+  })
+  if (big < 0.99) failures.push(`[layout] オーバーレイの ER 図が縮めて描かれている(倍率 ${big.toFixed(2)})`)
   await ctx.close()
 }
 

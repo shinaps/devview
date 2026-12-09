@@ -524,7 +524,7 @@ export type DocBlock =
   | { type: "embed"; ids: string[]; line: number }
   | { type: "list"; what: string; line: number }
   | { type: "timeline"; items: { at: string; text: string }[]; line: number }
-  | { type: "arch"; ids: string[]; line: number }
+  | { type: "arch"; ids: string[]; inline?: string; line: number }
   | { type: "er"; ids: string[]; diff?: boolean; line: number }
   | { type: "diff"; code: CodeRef; line: number }
   | { type: "code"; lang: string; text: string; line: number }
@@ -654,7 +654,7 @@ export function parseDoc(md: string): DocBlock[] {
     const line = i + 1
     const words = rest.split(/[\s,]+/).filter(Boolean)
     if (lang === "devview")
-      out.push(words[0] === "arch" ? { type: "arch", ids: words.slice(1), line } : words[0] === "er" ? (words[1] === "diff" ? { type: "er", ids: words.slice(2), diff: true, line } : { type: "er", ids: words.slice(1), line }) : words[0] === "list" ? { type: "list", what: words[1] ?? "", line } : { type: "embed", ids: words, line })
+      out.push(words[0] === "arch" ? { type: "arch", ids: words.slice(1), ...(body.join("").trim() ? { inline: body.join("\n") } : {}), line } : words[0] === "er" ? (words[1] === "diff" ? { type: "er", ids: words.slice(2), diff: true, line } : { type: "er", ids: words.slice(1), line }) : words[0] === "list" ? { type: "list", what: words[1] ?? "", line } : { type: "embed", ids: words, line })
     else if (lang === "timeline")
       out.push({
         type: "timeline",
@@ -706,7 +706,8 @@ export function docMentions(spec: Spec, blocks = parseDoc(spec.doc ?? ""), chips
   for (const b of blocks) {
     if (b.type === "embed") b.ids.forEach((id) => out.add(id))
     // 何も書かない構成図は全体を出す
-    if (b.type === "arch") (b.ids.length ? b.ids : [...spec.components.map((c) => c.id), ...spec.zones.map((z) => z.id)]).forEach((id) => out.add(id))
+    // その場で書いた構成図(inline)の部品は、データの部品ではない
+    if (b.type === "arch" && !b.inline) (b.ids.length ? b.ids : [...spec.components.map((c) => c.id), ...spec.zones.map((z) => z.id)]).forEach((id) => out.add(id))
     // 何も書かない ER 図は、すべてのテーブルを出す
     if (b.type === "er") (b.ids.length ? b.ids : spec.data.tables.map((t) => t.name)).forEach((id) => out.add(id))
     if (b.type === "list" && b.what in LIST_KINDS) LIST_KINDS[b.what as ListKind].ids(spec).forEach((id) => out.add(id))
@@ -754,6 +755,22 @@ const MAX_FOCUS = 7
 const MAX_DIFF_LINES = 40
 /** 文書の地の文(ブロックを除く)の上限。1ページで読み切れる長さに収め、細部は埋め込んだ部品に任せる */
 const MAX_DOC_CHARS = 2500
+
+/**
+ * 文書の中にその場で書いた構成図(```devview arch の中身の JSON: zones・components・connections)を読む。
+ * データ(.json)の部品とは別の図なので、データとは混ぜずに1枚のスペックとして検証する
+ */
+export function parseInlineArch(text: string): { spec: Spec } | { error: string } {
+  let raw: unknown
+  try {
+    raw = JSON.parse(text)
+  } catch {
+    return { error: "構成図の中身が JSON として読めません({ \"zones\": [...], \"components\": [...], \"connections\": [...] } の形で書いてください)" }
+  }
+  const r = validate({ ...(raw as object), feature: { id: "inline", title: "構成図" }, doc: "-" })
+  if (!r.ok || !r.spec) return { error: `構成図の中身: ${r.errors.map((e) => `${e.path} ${e.message}`).join(" / ")}` }
+  return { spec: r.spec }
+}
 
 /** スキーマ検証と参照チェックをまとめて行う。 */
 export function validate(raw: unknown): Validation {
@@ -913,7 +930,11 @@ export function validate(raw: unknown): Validation {
         need(b.ids.length > 0, at, "```devview の後ろに、出す要素の ID を書いてください")
         b.ids.forEach((id) => need(all.has(id) || focusIds.has(id), at, `参照 "${id}" がありません`))
       }
-      if (b.type === "arch") b.ids.forEach((id) => need(comps.has(id) || zones.has(id), at, `部品 "${id}" がありません`))
+      if (b.type === "arch" && b.inline !== undefined) {
+        const r = parseInlineArch(b.inline)
+        if ("error" in r) need(false, at, r.error)
+        else b.ids.forEach((id) => need(r.spec.components.some((c) => c.id === id) || r.spec.zones.some((z) => z.id === id), at, `部品 "${id}" がありません`))
+      } else if (b.type === "arch") b.ids.forEach((id) => need(comps.has(id) || zones.has(id), at, `部品 "${id}" がありません`))
       if (b.type === "er") {
         b.ids.forEach((id) => need(tableNames.has(id), at, `テーブル "${id}" がありません`))
         need(spec.data.tables.length > 0, at, "ER図に描くテーブルがありません。データの data.tables に書いてください")
