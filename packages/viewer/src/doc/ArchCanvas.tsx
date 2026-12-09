@@ -718,20 +718,14 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
    * 図の全体を枠の真ん中に置き、上下左右の余白を揃える。入りきらないときも全体の中心を枠の中心に合わせる
    * (強調した部品に寄せると、図のどこを見ているのか分からなくなるため)
    */
-  const initial = useCallback(() => {
+  // 配置の結果(g)から位置を計算する。描かれた部品から測る fitView は使わない: 向きを変えた直後は、まだ前の向きの部品が
+  // 描かれていて、全体が枠の外へずれる(「大きく見る」を開くと、列での向きのまま測って図が左上の外に出ていた)。
+  // オーバーレイでは chooseFit が画面いっぱいに入る倍率を選ぶ(等倍より大きくしてよい。大きく見るために開くので)
+  const initial = useCallback((g: ElkNode, zoom: number) => {
     const w = wrap.current?.clientWidth ?? 1000
     const h = wrap.current?.clientHeight ?? 480
-    const g = laid?.out
-    if (!g) return
-    // オーバーレイでは、全体を画面いっぱいに入れる(等倍より大きくしてよい。大きく見るために開くので)
-    if (overlay) {
-      // 文字を本文の最小の大きさより小さくしない(入りきらなければ等倍で、中を動かして見る)
-      void rf.fitView({ padding: `${FIT_PAD}px`, minZoom: 1, maxZoom: OVERLAY_ZOOM }).then(() => setFitted(true))
-      return
-    }
-    const zoom = first.current?.scale ?? 1
     void rf.setViewport({ x: (w - (g.width ?? 0) * zoom) / 2, y: (h - (g.height ?? 0) * zoom) / 2, zoom }).then(() => setFitted(true))
-  }, [rf, laid, overlay])
+  }, [rf])
 
   // 配置が決まったとき、と枠の幅が変わったとき(画面の幅を変えたときなど)に最初の見え方に戻す
   useEffect(() => {
@@ -749,7 +743,7 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
       first.current = f
       // 高さを変えてから(次のフレームで)最初の見え方にする
       setHeight(f.frameH)
-      frame = requestAnimationFrame(() => requestAnimationFrame(() => initial()))
+      frame = requestAnimationFrame(() => requestAnimationFrame(() => initial(all[d].out, f.scale)))
     }
     let lastW = wrap.current.clientWidth
     const ro = new ResizeObserver(([e]) => {
@@ -910,7 +904,9 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
         maxZoom={OVERLAY_ZOOM * 1.2}
         ariaLabelConfig={ARIA_LABELS}
         proOptions={{ hideAttribution: true }}
-        className={cn("[--xy-background-color:transparent]", !fitted && "invisible")}
+        // 線のラベルはゾーンより前に出す。入れ子のゾーンは React Flow が深さの分だけ z-index を上げるので、ラベルの層(z-index なし)が
+        // 深いゾーンの背景の下に入り、薄く見えていた。部品の吹き出し(指を置いた部品は 1001)よりは下にする
+        className={cn("[--xy-background-color:transparent] [&_[class*=edgelabel-renderer]]:z-500", !fitted && "invisible")}
       >
         <Background gap={18} size={1} color="var(--color-grid)" />
       </ReactFlow>

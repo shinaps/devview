@@ -40,7 +40,11 @@ export function chooseFit(cands: { width: number; height: number }[], frameW: nu
   if (overlay) {
     const b = best((c) => Math.min(OVERLAY_MAX, wfit(c), room(overlay) / Math.max(1, c.height)))
     if (b.s >= READABLE) return { index: b.i, scale: b.s, frameH: overlay, whole: true }
-    return { index: narrowest(), scale: READABLE, frameH: overlay, whole: false }
+    // 全体は入らない: 横幅が画面に入る配置のうち、いちばん背の低いものを選ぶ(縦に追う量が少なくて済む。
+    // 一番幅の狭い配置を選ぶと、広い画面の真ん中に細い列が縦に長く伸び、左右が空いたままになる)
+    const fits = cands.map((c, i) => ({ c, i })).filter(({ c }) => c.width * READABLE <= frameW - 2 * pad)
+    const index = fits.length ? fits.reduce((b, x) => (x.c.height < b.c.height ? x : b)).i : narrowest()
+    return { index, scale: READABLE, frameH: overlay, whole: false }
   }
   const screen = screenFrame()
   const one = best((c) => Math.min(1, wfit(c), room(screen) / Math.max(1, c.height)))

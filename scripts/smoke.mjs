@@ -416,6 +416,19 @@ const checkFrame = async (name, sandbox, scheme) => {
             if (frame && frame.getBoundingClientRect().height < body.clientHeight * 0.8) return `${kind} の図がオーバーレイで大きくならない`
             return ""
           }, kind)
+          // 構成図は、開いた直後に図の全体の中心が枠の中心に来る(列での向きのまま測って、図が枠の外へずれていたことがある)
+          const off = async () =>
+            ov.evaluate((o) => {
+              const f = o.querySelector(".react-flow")
+              const ns = [...(f?.querySelectorAll(".react-flow__node") ?? [])].map((n) => n.getBoundingClientRect())
+              if (!f || !ns.length || f.classList.contains("invisible")) return null
+              const fr = f.getBoundingClientRect()
+              const cx = (Math.min(...ns.map((n) => n.left)) + Math.max(...ns.map((n) => n.right))) / 2
+              const cy = (Math.min(...ns.map((n) => n.top)) + Math.max(...ns.map((n) => n.bottom))) / 2
+              return Math.max(Math.abs(cx - (fr.left + fr.right) / 2), Math.abs(cy - (fr.top + fr.bottom) / 2))
+            })
+          let gap = null
+          if (kind === "arch" && !(await until(async () => (gap = await off()) !== null && gap < 3, 4000))) failures.push(`spec ${s} 構成図を大きく見ると、図の中心が枠の中心から ${gap === null ? "?" : Math.round(gap)}px ずれる`)
           // 閉じる: 1つ目は Esc、ほかは閉じるボタン(どちらでも閉じる)
           if (k === 0) await page.keyboard.press("Escape")
           else await ov.getByRole("button", { name: "閉じる" }).click()
@@ -549,6 +562,16 @@ const checkFrame = async (name, sandbox, scheme) => {
             for (const f of m.querySelectorAll(".react-flow")) {
               const labels = [...f.querySelectorAll(".react-flow__edgelabel-renderer > div:not([data-bubble])")].map((e) => ({ t: e.textContent, r: e.getBoundingClientRect() }))
               const nodes = [...f.querySelectorAll(".react-flow__node-comp")].map((e) => e.getBoundingClientRect())
+              // ラベルはゾーンの背景や線より前にある(入れ子のゾーンの下に入ると薄く見える)。枠と画面の中に見えているものだけ確かめる
+              const fr = f.getBoundingClientRect()
+              for (const e of f.querySelectorAll(".react-flow__edgelabel-renderer > div:not([data-bubble])")) {
+                const r = e.getBoundingClientRect()
+                const cx = r.left + r.width / 2
+                const cy = r.top + r.height / 2
+                if (cx < fr.left || cx > fr.right || cy < fr.top || cy > fr.bottom || cy < 0 || cy > innerHeight) continue
+                const top = document.elementFromPoint(cx, cy)
+                if (top && !e.contains(top) && top.closest(".react-flow__node-zone")) out.push(`「${e.textContent}」がゾーンの下に隠れる`)
+              }
               labels.forEach((l, i) => {
                 if (nodes.some((n) => ov(n, l.r))) out.push(`「${l.t}」が部品に重なる`)
                 labels.slice(i + 1).forEach((o) => ov(o.r, l.r) && out.push(`「${l.t}」と「${o.t}」が重なる`))
