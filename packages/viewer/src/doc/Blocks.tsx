@@ -1,0 +1,83 @@
+import type { StatItem, TreeItem } from "@shinaps/devview-schema"
+import { File, Folder } from "lucide-react"
+import { cn } from "@/lib/utils"
+import { Markdown } from "../components/Markdown"
+import { Pill } from "../components/parts"
+
+/**
+ * ファイルツリー(```tree)。実装レビューで「どこを触ったか」、設計で「どこに何を置くか」を、字下げの木で見せる。
+ * 新規・変更・削除はピル、説明は名前の右に添える
+ */
+export function FileTree({ items }: { items: TreeItem[] }) {
+  return (
+    <ul className="max-w-[90ch] rounded-xl border border-line bg-panel px-3 py-2.5 font-mono text-[13px] leading-6">
+      {items.map((x, i) => {
+        const Icon = x.dir ? Folder : File
+        return (
+          <li key={i} className="flex min-w-0 items-start gap-2" style={{ paddingLeft: `${x.depth * 1.25}rem` }}>
+            <Icon size={14} aria-hidden="true" className={cn("mt-[5px] flex-none", x.dir ? "text-primary" : "text-faint")} />
+            <span className={cn("flex-none", x.dir && "font-semibold", x.change === "removed" && "text-muted-foreground line-through decoration-err/70")}>
+              {x.name}
+              {x.dir && "/"}
+            </span>
+            {x.change && <Pill change={x.change} className="mt-0.5" />}
+            {x.note && (
+              <span className="min-w-0 font-sans text-sm text-muted-foreground">
+                <Markdown text={x.note} inline />
+              </span>
+            )}
+          </li>
+        )
+      })}
+    </ul>
+  )
+}
+
+const TONE = {
+  good: "text-new",
+  bad: "text-err",
+  warn: "text-mod",
+} as const
+
+/**
+ * 数値の強調(```stats)。しきい値・目標・計測の結果のように、判断の決め手になる数を大きく並べる。
+ * 良い・悪い・注意は数字の色で、補足(目標やしきい値)は下に小さく
+ */
+export function Stats({ items }: { items: StatItem[] }) {
+  return (
+    <div className="grid grid-cols-[repeat(auto-fill,minmax(12rem,1fr))] gap-3">
+      {items.map((x, i) => (
+        <div key={i} className="grid content-start gap-1 rounded-xl border border-line bg-panel px-4 py-3.5">
+          <span className={cn("text-[28px] leading-tight font-semibold tracking-[-0.02em] tabular-nums", x.tone ? TONE[x.tone] : "text-ink")}>{x.value}</span>
+          <span className="text-sm font-medium">
+            <Markdown text={x.label} inline />
+          </span>
+          {x.note && (
+            <span className="text-xs text-muted-foreground">
+              <Markdown text={x.note} inline />
+            </span>
+          )}
+        </div>
+      ))}
+    </div>
+  )
+}
+
+/**
+ * 左右の比較(```compare 変更前 | 変更後)。変更前と変更後、案 A と案 B のように、同じ観点の2つを並べて違いを読ませる。
+ * 狭い画面では上下に積む
+ */
+export function Compare({ heads, sides }: { heads: string[]; sides: string[] }) {
+  return (
+    <div className="grid overflow-hidden rounded-xl border border-line bg-panel md:grid-cols-2">
+      {sides.map((side, i) => (
+        <section key={i} className={cn("grid content-start", i > 0 && "border-line max-md:border-t md:border-l")}>
+          {heads[i] && <h4 className="border-b border-line bg-soft px-4 py-2 text-xs font-semibold text-muted-foreground">{heads[i]}</h4>}
+          <div className="px-4 py-3 text-sm leading-relaxed [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
+            <Markdown text={side} />
+          </div>
+        </section>
+      ))}
+    </div>
+  )
+}

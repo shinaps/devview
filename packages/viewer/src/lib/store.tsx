@@ -10,20 +10,14 @@ interface DataStore extends Loaded {
   changed: Set<string>
 }
 
-interface SelectOptions {
-  /** false ならインスペクタを開かない(詳細がその場に出ている部品用) */
-  inspector?: boolean
-}
-
-/** 画面の状態。選択で変わる。 */
+/**
+ * 画面の状態。詳しい中身はすべて文書に最初から出ているので、選択や開閉の状態は持たない。持つのは「ここへ移る」だけ
+ */
 interface UIStore {
-  selected: string | null
-  select: (id: string | null, opts?: SelectOptions) => void
-  /** 要素を選んでインスペクタで開き、文書にあればそこまで送る */
+  /** 文書の中のその要素まで送り、一瞬だけ塗ってどこへ来たかを示す */
   go: (id: string) => void
   /** go で移動した要素(構成図がそこへ寄せる)。n は同じ要素への再移動を区別する */
   focus: { id: string; n: number } | null
-  inspector: boolean
 }
 
 const DataCtx = createContext<DataStore | null>(null)
@@ -92,41 +86,26 @@ export function SpecProvider({ initial, children }: { initial: Loaded; children:
   const value = useMemo<DataStore>(() => ({ ...data, live, openSpec, changed }), [data, live, openSpec, changed])
   return (
     <DataCtx.Provider value={value}>
-      {/* 選択・履歴・構成図の寄せ先はスペックごとのもの。スペックを切り替えたら作り直し、前のスペックの要素IDを引きずらない */}
+      {/* 構成図の寄せ先はスペックごとのもの。スペックを切り替えたら作り直し、前のスペックの要素IDを引きずらない */}
       <UIProvider key={data.currentId}>{children}</UIProvider>
     </DataCtx.Provider>
   )
 }
 
 function UIProvider({ children }: { children: ReactNode }) {
-  const { model } = useSpecData()
-  const [selected, setSelected] = useState<string | null>(null)
-  const [inspector, setInspector] = useState(true)
   const [focus, setFocus] = useState<UIStore["focus"]>(null)
 
-
-  const select = useCallback((id: string | null, opts?: SelectOptions) => {
-    setSelected(id)
-    if (id) setInspector(opts?.inspector !== false)
+  const go = useCallback((id: string) => {
+    setFocus((f) => ({ id, n: (f?.n ?? 0) + 1 }))
+    requestAnimationFrame(() => {
+      const el = document.querySelector(`main [data-ref="${CSS.escape(id)}"]`)
+      if (!el) return
+      el.scrollIntoView({ block: "center", behavior: "smooth" })
+      el.animate([{ boxShadow: "0 0 0 3px var(--color-primary-ring)" }, { boxShadow: "0 0 0 3px transparent" }], { duration: 1600, easing: "ease-out" })
+    })
   }, [])
 
-  const go = useCallback(
-    (id: string) => {
-      const known = model.refs.has(id)
-      // 見るべき所(R-n)は要素ではなく文書の中のカードなので、インスペクタは開かずそこまで送るだけにする
-      if (!known && !model.spec.review?.focus.some((f) => f.id === id)) return
-      setSelected(id)
-      setInspector(known)
-      setFocus((f) => ({ id, n: (f?.n ?? 0) + 1 }))
-      requestAnimationFrame(() => {
-        const el = document.querySelector(`main [data-ref="${CSS.escape(id)}"]`)
-        el?.scrollIntoView({ block: "center", behavior: "smooth" })
-      })
-    },
-    [model.refs, model.spec.review],
-  )
-
-  // #E-2 のような要素の ID で開ける(レビューの指摘や文書の中のリンクで場所を指す用)
+  // #E-2 のような要素の ID で、文書の中のその要素へ移れる(レビューの指摘や文書の中のリンクで場所を指す用)
   const onHash = useEffectEvent(() => {
     let h = location.hash.slice(1)
     try {
@@ -143,11 +122,11 @@ function UIProvider({ children }: { children: ReactNode }) {
     return () => removeEventListener("hashchange", on)
   }, [])
 
-  const value = useMemo<UIStore>(() => ({ selected, select, go, focus, inspector }), [selected, select, go, focus, inspector])
+  const value = useMemo<UIStore>(() => ({ go, focus }), [go, focus])
   return <UICtx.Provider value={value}>{children}</UICtx.Provider>
 }
 
-/** スペックの中身だけを使うときはこちら(選択が変わっても描き直さない) */
+/** スペックの中身だけを使うときはこちら(移動で描き直さない) */
 export function useSpecData() {
   const s = useContext(DataCtx)
   if (!s) throw new Error("SpecProvider がありません")

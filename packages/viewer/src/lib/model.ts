@@ -6,7 +6,7 @@ export type RefKind = ElementKind
 
 /**
  * 種類ごとの呼び名・タイトルで出すか(ID より中身の文が大事な種類)。
- * コピーの文・検索・インスペクタ・文書の部品で同じ言葉を使う
+ * コピーの文・検索・文書の部品で同じ言葉を使う
  */
 export const KIND: Record<RefKind, { label: string; titled?: boolean }> = {
   zone: { label: "ゾーン" },
@@ -54,43 +54,43 @@ export interface Model {
   questionsFor: (id: string) => Spec["questions"]
   /** 実装レビューの結果(対象の要素IDで引く)。レビュー前は空 */
   review: Map<string, ReviewItem>
-  /** 実装レビューが指すコードの場所(codeKey で引く)。インスペクタでその場に開く */
+  /** 実装レビューが指すコードの場所(codeKey で引く)。右クリックのコピーで使う */
   code: Map<string, CodeRef>
-  /** 書き出しのときに埋め込んだ、コードの場所のファイルの中身(パスで引く) */
-  sources: Record<string, string>
-  /** コードの path の基準(書き出した手元のリポジトリの絶対パス)。エディタで開くときに使う */
-  root?: string
-  /** スペックのファイル(root からの相対パス)。コピーする文で、どのスペックの話かを示す */
+  /** スペックのファイル(リポジトリのルートからの相対パス)。コピーする文で、どのスペックの話かを示す */
   file?: string
 }
 
 /**
- * コードの場所を選択として持つときのキー。要素のIDと同じ選択の仕組み(インスペクタ・閉じる・戻る)に乗せるため文字列にする。
+ * コードの場所を、要素のIDと同じく右クリックのコピー(data-copy)で指すときのキー。
  * 要素のIDは "code:" で始まらない前提。
  */
 export const CODE_PREFIX = "code:"
-/** コードの場所の書き方(path:line)。表示・コピー・選択のキーで同じ形にする */
+/** コードの場所の書き方(path:line)。表示とコピーのキーで同じ形にする */
 export const codeText = (c: CodeRef) => (c.line ? `${c.path}:${c.line}` : c.path)
 export const codeKey = (c: CodeRef) => `${CODE_PREFIX}${codeText(c)}`
 
 /** 「テーブル名.列名」の参照なら、そのテーブル名(影響の対象は列も指せる) */
 export const columnTable = (m: Pick<Model, "refs" | "columns">, id: string): string | undefined => (m.refs.has(id) ? undefined : m.columns.get(id))
 
-type ImpactFact = { label: string; value: string; note?: string; severe: boolean; text: string }
-const fact = (label: string, value: string, severe: boolean, note?: string): ImpactFact => ({ label, value, note, severe, text: `${label}: ${value}` })
 /**
- * 影響の性質。判断に効く順に並べ、戻せない・費用増は severe(強い色で出す)。
- * 「元に戻せない」だけでは何が戻らないのか読めないので、問いの形の見出しと、意味の説明(note)を添える
+ * 影響の性質の1文。「元に戻せるか」「範囲」のような見出しと値を並べると、何を問うた答えなのか読み取れないので、
+ * 問いの答えをそのまま言い切った頭(lead)と、その中身・理由(detail)で、1文として読めるようにする。
+ * 戻せない・一部しか戻せない・費用増は severe(強い色で出す)。short は札に出す短い言葉
  */
+type ImpactFact = { key: "reversible" | "cost" | "scope"; lead: string; detail: string; severe: boolean; short?: string; text: string }
+const fact = (key: ImpactFact["key"], lead: string, detail: string, severe: boolean, short?: string): ImpactFact => ({ key, lead, detail, severe, short, text: detail ? `${lead}。${detail}` : lead })
+const REVERSIBLE = {
+  yes: ["取り消せば元に戻せる", false, undefined],
+  partial: ["一部しか元に戻せない", true, "一部しか戻せない"],
+  no: ["取り消しても元に戻せない", true, "元に戻せない"],
+} as const
+/** 判断に効く順(戻せるか・費用・範囲)に並べる */
 export const impactFacts = (x: Impact) =>
   [
-    x.reversible === false && fact("元に戻せるか", "戻せない", true, "起きた結果は、変更を取り消しても元に戻らない"),
-    x.reversible === true && fact("元に戻せるか", "戻せる", false, "変更を取り消せば、元どおりになる"),
-    x.cost && fact("費用・負荷", x.cost, true),
-    x.scope && fact("範囲", x.scope, false),
+    x.reversible && fact("reversible", REVERSIBLE[x.reversible][0], x.reversibleWhy, REVERSIBLE[x.reversible][1], REVERSIBLE[x.reversible][2]),
+    x.cost && fact("cost", "費用・負荷が増える", x.cost, true, "費用・負荷が増える"),
+    x.scope && fact("scope", `影響が及ぶのは、${x.scope.replace(/。$/, "")}`, "", false),
   ].filter((f): f is ImpactFact => !!f)
-/** 強く知らせる性質の札の言葉(影響のカードと一覧で同じにする) */
-export const severeLabel = (f: ImpactFact) => (f.label === "元に戻せるか" ? "元に戻せない" : "費用・負荷が増える")
 
 const add = (m: Map<string, Set<string>>, k: string, v: string) => {
   if (!m.has(k)) m.set(k, new Set())
@@ -99,7 +99,7 @@ const add = (m: Map<string, Set<string>>, k: string, v: string) => {
 
 const byId = <T extends { id: string }>(xs: T[]) => new Map(xs.map((x) => [x.id, x]))
 
-export function buildModel(spec: Spec, sources: Record<string, string> = {}, root?: string, file?: string): Model {
+export function buildModel(spec: Spec, file?: string): Model {
   const raw = new Map<string, { replacedBy?: string }>()
   const all = elements(spec)
   for (const e of all) raw.set(e.id, e.item)
@@ -154,17 +154,8 @@ export function buildModel(spec: Spec, sources: Record<string, string> = {}, roo
     code: specCodes(spec)
       .map((x) => x.code)
       .reduce((m, c) => (m.get(codeKey(c))?.diff ? m : m.set(codeKey(c), c)), new Map<string, CodeRef>()),
-    sources,
-    root,
     file,
   }
-}
-
-/** 参照先の表示名。ストーリーやフローはIDでなくタイトルを出す */
-export function refTitle(m: Model, id: string): string {
-  const r = m.refs.get(id)
-  if (!r) return id
-  return KIND[r.kind].titled ? (r.title ?? r.label) : r.label
 }
 
 /** "components.2.zone" のような検証パスから要素IDを引く */

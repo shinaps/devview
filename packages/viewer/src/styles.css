@@ -71,12 +71,8 @@
   --shadow-*: initial;
   --shadow-xs: 0 1px 2px light-dark(rgb(0 0 0 / 0.04), rgb(0 0 0 / 0.4));
   --shadow-pop: 0 8px 28px light-dark(rgb(16 18 27 / 0.12), rgb(0 0 0 / 0.5));
-  /* 選択中の要素の輪 */
-  --shadow-selected: 0 0 0 3px var(--color-primary-ring);
 
   /* 動きの速さと曲線。どの動きも短く、始めに速く終わりにゆっくり(画面の切り替えで待たせない) */
-  --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
-  --duration-panel: 220ms;
   --default-transition-duration: 160ms;
   --default-transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
 

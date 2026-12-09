@@ -1,124 +1,37 @@
 import { Component, useEffect, useState, type ReactNode } from "react"
-import { useDefaultLayout, usePanelRef } from "react-resizable-panels"
-import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable"
 import { TooltipProvider } from "@/components/ui/tooltip"
-import { cn, isTyping } from "@/lib/utils"
 import { CommandPalette } from "./components/CommandPalette"
 import { CopyMenu } from "./components/CopyMenu"
-import { Inspector } from "./components/Inspector"
 import { TopBar } from "./components/Shell"
-import { CODE_PREFIX, type Loaded } from "./lib/model"
-import { useMinWidth } from "./lib/breakpoints"
-import { storage } from "./lib/storage"
-import { SpecProvider, useSpecData, useUI } from "./lib/store"
+import { type Loaded } from "./lib/model"
+import { SpecProvider, useSpecData } from "./lib/store"
 import { Doc } from "./doc/Doc"
 
 function Shell() {
-  const { inspector, selected, select } = useUI()
-  const showSide = inspector && selected !== null
   const [palette, setPalette] = useState(false)
-  const wide = useMinWidth("xl")
 
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
       if (e.defaultPrevented) return
-      const typing = isTyping(e)
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault()
         setPalette((o) => !o)
-        return
       }
-      if (typing || e.metaKey || e.ctrlKey || e.altKey) return
-      if (e.key === "Escape" && !palette) select(null)
     }
     addEventListener("keydown", on)
     return () => removeEventListener("keydown", on)
-  }, [select, palette])
+  }, [])
 
-  const main = (
-    <main className={wide ? "h-full overflow-auto" : "overflow-auto"}>
-      <Doc />
-    </main>
-  )
   return (
     <div className="flex h-full flex-col max-md:h-auto">
       <TopBar onSearch={() => setPalette(true)} />
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden max-md:h-auto max-md:overflow-visible">
-        <CopyMenu>
-          {wide ? (
-            <Split main={main} open={showSide} />
-          ) : (
-            <div className="flex-1 overflow-auto">
-              {main}
-              {showSide && (
-                <aside className="border-t border-line bg-side" aria-label="インスペクタ">
-                  <Inspector />
-                </aside>
-              )}
-            </div>
-          )}
-        </CopyMenu>
-      </div>
+      <CopyMenu>
+        <main className="min-h-0 flex-1 overflow-auto max-md:overflow-visible">
+          <Doc />
+        </main>
+      </CopyMenu>
       <CommandPalette open={palette} onOpenChange={setPalette} />
     </div>
-  )
-}
-
-const CODE_WIDTH = 640
-
-/**
- * 本文とインスペクタの分割。幅は localStorage に残す。
- * インスペクタは閉じても外さず幅0に畳み、開閉で幅をなめらかに変える(本文を作り直さないので、スクロール位置や図の表示も保たれる)。
- */
-function Split({ main, open }: { main: ReactNode; open: boolean }) {
-  const layout = useDefaultLayout({ id: "devview:split", storage })
-  const panel = usePanelRef()
-  const { selected } = useUI()
-  // 閉じる動きの間は、直前に出していた要素をそのまま見せる
-  const [last, setLast] = useState(selected)
-  if (selected !== null && selected !== last) setLast(selected)
-  // 最初の表示で保存済みの幅から畳むときは動かさない
-  const [ready, setReady] = useState(false)
-  useEffect(() => {
-    const p = panel.current
-    if (p) {
-      if (open && p.isCollapsed()) p.expand()
-      if (!open && !p.isCollapsed()) p.collapse()
-    }
-    const frame = requestAnimationFrame(() => setReady(true))
-    return () => cancelAnimationFrame(frame)
-  }, [open, panel])
-  // コードは要素の詳細より横に長いので、開くときだけ広げる(利用者が広げた幅は狭めない)
-  const showsCode = open && selected?.startsWith(CODE_PREFIX)
-  useEffect(() => {
-    const p = panel.current
-    if (showsCode && p && p.getSize().inPixels < CODE_WIDTH) p.resize(CODE_WIDTH)
-  }, [showsCode, panel])
-  return (
-    <ResizablePanelGroup
-      className={cn(
-        "min-h-0 flex-1",
-        // 開閉のときだけ幅を動かす。つまみを引いている間は指に追従させる
-        ready && "*:data-panel:transition-[flex-grow] *:data-panel:duration-(--duration-panel) *:data-panel:ease-(--ease-out-soft) motion-reduce:*:data-panel:transition-none has-data-[separator=active]:*:data-panel:transition-none",
-      )}
-      defaultLayout={layout.defaultLayout}
-      onLayoutChanged={layout.onLayoutChanged}
-    >
-      <ResizablePanel id="main" className="h-full">
-        {main}
-      </ResizablePanel>
-      <ResizableHandle aria-label="インスペクタの幅を変える" className={cn(!open && "pointer-events-none opacity-0")} />
-      <ResizablePanel id="inspector" panelRef={panel} collapsible collapsedSize={0} defaultSize="320px" minSize="260px" maxSize="65%" className="h-full bg-side">
-        {/* 畳む途中で中身が折り返して崩れないよう、最小幅のまま切り取って見せる */}
-        <aside
-          className={cn("h-full min-w-[260px] overflow-auto transition-opacity duration-(--duration-panel) motion-reduce:transition-none", !open && "opacity-0")}
-          aria-label="インスペクタ"
-          inert={!open}
-        >
-          <Inspector shown={open ? selected : last} />
-        </aside>
-      </ResizablePanel>
-    </ResizablePanelGroup>
   )
 }
 

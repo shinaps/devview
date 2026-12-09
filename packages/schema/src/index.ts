@@ -125,7 +125,7 @@ export const Endpoint = z.object({
   auth: Text.default(""),
   /** 特定の CDN やクラウドに寄せないよう自由記述にする。空なら未記入 */
   cache: doc(Text.default(""), "どこで・どれだけ・何で破棄するか。しないなら「しない」"),
-  /** 処理がたどる部品の順。インスペクタに出し、構成図でこの API を選ぶと同じ部品が浮かぶ */
+  /** 処理がたどる部品の順。API のカードに出す */
   calls: doc(z.array(Connection.extend({ from: doc(CompId.optional(), "省くとこの API の部品") })).default([]), "この API の処理がたどる部品のつながり。呼び出し元からその先のストアまで"),
   change: Change.optional(),
   replacedBy: Id.optional(),
@@ -178,7 +178,7 @@ export const Question = z.object({ id: doc(Id, "Q-n"), target: doc(Id, "任意�
 /**
  * 影響(波及・副作用)。ある操作やデータの変更が、別のデータ・処理・費用に波及すること
  * (例: 列を更新すると AI で作った内容が消え、次のアクセスで作り直される)。細部を読まないと見落とすので、概要の先頭と対象の要素に出す。
- * reversible が false のものと cost を書いたものは、ビューアが強い色で出す
+ * 元に戻せないもの・一部しか戻せないもの・cost を書いたものは、ビューアが強い色で出す
  */
 export const Impact = z.object({
   id: doc(Id, "I-n"),
@@ -186,7 +186,15 @@ export const Impact = z.object({
   then: doc(Text, "起きること"),
   why: Text.default(""),
   scope: doc(Text.default(""), "範囲: どのデータの何件に効くか"),
-  reversible: doc(z.boolean().optional(), "元に戻せるか。わからなければ書かない"),
+  // 以前の true / false もそのまま読む(true は yes、false は no)
+  reversible: doc(
+    z
+      .union([z.enum(["yes", "partial", "no"]), z.boolean()])
+      .transform((v) => (v === true ? "yes" : v === false ? "no" : v))
+      .optional(),
+    "元に戻せるか: `yes` / `partial`(一部だけ) / `no`。わからなければ書かない",
+  ),
+  reversibleWhy: doc(Text.default(""), "戻せる・戻せない理由や、戻すときの手順(1文)"),
   cost: doc(Text.default(""), "費用・負荷の増え方"),
   targets: doc(z.array(Id).default([]), "任意の ID か「テーブル名.列名」。きっかけ側と受ける側の両方"),
 })
@@ -368,6 +376,10 @@ export function specCodes(spec: Spec) {
  * - ```diff path/to/file.ts:58``` + 中身(unified 形式) : 左右に並べた差分
  * - ```devview list api``` : 一覧(LIST_KINDS)。データにあるその種類の要素を並べる
  * - ```timeline``` + 「時刻 出来事」の行 : 時系列
+ * - ```states``` + 「状態 -> 状態: きっかけ」の行 : 状態遷移図
+ * - ```tree``` + 字下げしたパスの行(後ろに + / ~ / - と説明) : ファイルツリー
+ * - ```stats``` + 「値 | 説明 | 補足 | good/bad/warn」の行 : 数値の強調
+ * - ```compare 変更前 | 変更後``` + 左右の中身を --- の行で区切る : 左右の比較
  * 囲みの中身は、devview のブロックでは使わない。ほかの言語の囲みは、ふつうのコードとして出す
  */
 export type DocBlock =
@@ -378,6 +390,48 @@ export type DocBlock =
   | { type: "arch"; ids: string[]; line: number }
   | { type: "diff"; code: CodeRef; line: number }
   | { type: "code"; lang: string; text: string; line: number }
+  | { type: "states"; edges: StateEdge[]; bad: number[]; line: number }
+  | { type: "tree"; items: TreeItem[]; line: number }
+  | { type: "stats"; items: StatItem[]; line: number }
+  | { type: "compare"; heads: string[]; sides: string[]; line: number }
+export type StateEdge = { from: string; to: string; label: string }
+export type TreeItem = { depth: number; name: string; dir: boolean; change?: ChangeKind; note: string }
+export type StatItem = { value: string; label: string; note: string; tone?: "good" | "bad" | "warn" }
+const TREE_MARK = { "+": "new", "~": "modified", "-": "removed" } as const
+const STAT_TONES = new Set(["good", "bad", "warn"])
+
+function parseStates(body: string[]) {
+  const edges: StateEdge[] = []
+  const bad: number[] = []
+  body.forEach((l, i) => {
+    if (!l.trim()) return
+    const m = /^\s*(.+?)\s*-+>\s*(.+?)\s*(?::\s*(.*))?$/.exec(l)
+    if (m) edges.push({ from: m[1], to: m[2], label: m[3]?.trim() ?? "" })
+    else bad.push(i)
+  })
+  return { edges, bad }
+}
+
+/** 字下げ(2 文字で 1 段)で入れ子を表す。名前が / で終われば フォルダ。名前の後ろの + ~ - は新規・変更・削除、その後ろは説明 */
+function parseTree(body: string[]): TreeItem[] {
+  const lines = body.filter((l) => l.trim())
+  const base = Math.min(...lines.map((l) => l.length - l.trimStart().length))
+  return lines.map((l) => {
+    const depth = Math.floor((l.length - l.trimStart().length - base) / 2)
+    const m = /^(\S+)(?:\s+([+~-])(?=\s|$))?\s*(.*)$/.exec(l.trim())!
+    return { depth, name: m[1].replace(/\/$/, ""), dir: m[1].endsWith("/"), change: m[2] ? TREE_MARK[m[2] as keyof typeof TREE_MARK] : undefined, note: m[3] ?? "" }
+  })
+}
+
+function parseStats(body: string[]): StatItem[] {
+  return body
+    .filter((l) => l.trim())
+    .map((l) => {
+      const [value = "", label = "", note = "", tone = ""] = l.split("|").map((x) => x.trim())
+      return { value, label, note, tone: STAT_TONES.has(tone) ? (tone as StatItem["tone"]) : undefined }
+    })
+}
+
 export function parseDoc(md: string): DocBlock[] {
   const out: DocBlock[] = []
   const lines = md.split("\n")
@@ -413,7 +467,14 @@ export function parseDoc(md: string): DocBlock[] {
           return m ? { at: m[1], text: m[2] } : { at: "", text: l.trim() }
         }),
       })
-    else if (lang === "diff" && words[0]) {
+    else if (lang === "states") out.push({ type: "states", line, ...parseStates(body) })
+    else if (lang === "tree") out.push({ type: "tree", line, items: parseTree(body) })
+    else if (lang === "stats") out.push({ type: "stats", line, items: parseStats(body) })
+    else if (lang === "compare") {
+      const heads = rest.split("|").map((x) => x.trim())
+      const at = body.findIndex((l) => /^-{3,}\s*$/.test(l))
+      out.push({ type: "compare", line, heads: [heads[0] || "", heads[1] || ""], sides: at < 0 ? [body.join("\n"), ""] : [body.slice(0, at).join("\n"), body.slice(at + 1).join("\n")] })
+    } else if (lang === "diff" && words[0]) {
       const m = /^(.+?)(?::(\d+))?$/.exec(words[0])!
       out.push({ type: "diff", code: { path: m[1], line: m[2] ? Number(m[2]) : undefined, diff: body.join("\n") }, line })
     } else out.push({ type: "code", lang, text: body.join("\n"), line })
@@ -436,15 +497,18 @@ export const LIST_KINDS = {
 } as const
 export type ListKind = keyof typeof LIST_KINDS
 
-/** 文書に出てくる要素の ID(埋め込み・構成図・一覧・文の中の [[ID]])。データに書いたのに文書に出てこない要素を見つけるのに使う */
-export function docMentions(spec: Spec, blocks = parseDoc(spec.doc ?? "")): Set<string> {
+/**
+ * 文書に出てくる要素の ID(埋め込み・構成図・一覧・文の中の [[ID]])。データに書いたのに文書に出てこない要素を見つけるのに使う。
+ * chips を false にすると、文の中の [[ID]](名前のチップだけで、中身は出ない)を数えない
+ */
+export function docMentions(spec: Spec, blocks = parseDoc(spec.doc ?? ""), chips = true): Set<string> {
   const out = new Set<string>()
   for (const b of blocks) {
     if (b.type === "embed") b.ids.forEach((id) => out.add(id))
     // 何も書かない構成図は全体を出す
     if (b.type === "arch") (b.ids.length ? b.ids : [...spec.components.map((c) => c.id), ...spec.zones.map((z) => z.id)]).forEach((id) => out.add(id))
     if (b.type === "list" && b.what in LIST_KINDS) LIST_KINDS[b.what as ListKind].ids(spec).forEach((id) => out.add(id))
-    if (b.type === "md" || b.type === "timeline") for (const m of JSON.stringify(b).matchAll(/\[\[([^\]]+)\]\]/g)) out.add(m[1].trim())
+    if (chips && (b.type === "md" || b.type === "timeline" || b.type === "compare" || b.type === "tree" || b.type === "stats" || b.type === "states")) for (const m of JSON.stringify(b).matchAll(/\[\[([^\]]+)\]\]/g)) out.add(m[1].trim())
   }
   // ストーリーとフローは1つの部品なので、どちらを置いても両方が描かれる
   for (const st of spec.stories) {
@@ -618,14 +682,28 @@ export function validate(raw: unknown): Validation {
       if (b.type === "arch") b.ids.forEach((id) => need(comps.has(id) || zones.has(id), at, `部品 "${id}" がありません`))
       if (b.type === "list") need(b.what in LIST_KINDS, at, `一覧 "${b.what}" はありません(${Object.keys(LIST_KINDS).join(" / ")})`)
       if (b.type === "diff") need(!!b.code.diff?.trim(), at, `${b.code.path} の差分が空です`)
+      if (b.type === "states") {
+        need(b.edges.length > 0, at, "```states の中に「状態 -> 状態: きっかけ」の行を書いてください")
+        b.bad.forEach((k) => warnings.push({ path: `文書 ${b.line + k + 1} 行目`, message: "状態遷移の行は「状態 -> 状態: きっかけ」の形で書いてください" }))
+      }
+      if (b.type === "compare") need(b.sides[1].trim() !== "", at, "```compare の中を --- の行で左右に分けてください")
+      if (b.type === "stats") b.items.forEach((x, k) => x.label || warnings.push({ path: `文書 ${b.line + k + 1} 行目`, message: "数値の行は「値 | 説明 | 補足 | good/bad/warn」の形で、説明まで書いてください" }))
     }
     const prose = blocks.reduce((n, b) => n + (b.type === "md" ? b.text.replace(/\s/g, "").length : 0), 0)
     if (prose > MAX_DOC_CHARS) warnings.push({ path: "doc", message: `文書の地の文が ${prose} 字あります。結論を先に、${MAX_DOC_CHARS} 字までに絞り、細部は部品に任せてください` })
     const shown = docMentions(spec, blocks)
+    // 文書だけで全部わかるように、詳しい中身は押して開かせず、部品として文書に置く。[[ID]] のチップは名前だけなので、それだけでは中身が出ない
+    const placed = docMentions(spec, blocks, false)
     // 部品・ゾーンは構成図やフローの材料なので、文書に名指しで出てこなくてよい
-    for (const x of elements(spec))
-      if (x.kind !== "component" && x.kind !== "zone" && !shown.has(x.id)) warnings.push({ path: x.path, message: `${x.id} は文書に出てきません。文書に置くか、データから消してください` })
-    spec.review?.focus.forEach((f, i) => shown.has(f.id) || warnings.push({ path: `review.focus.${i}`, message: `${f.id} は文書に出てきません` }))
+    for (const x of elements(spec)) {
+      if (x.kind === "component" || x.kind === "zone") continue
+      if (!shown.has(x.id)) warnings.push({ path: x.path, message: `${x.id} は文書に出てきません。文書に置くか、データから消してください` })
+      else if (!placed.has(x.id)) warnings.push({ path: x.path, message: `${x.id} は [[${x.id}]] で名前が出るだけで、中身が文書にありません。読む流れの所に \`\`\`devview ${x.id} で置いてください` })
+    }
+    spec.review?.focus.forEach((f, i) => {
+      if (!shown.has(f.id)) warnings.push({ path: `review.focus.${i}`, message: `${f.id} は文書に出てきません` })
+      else if (!placed.has(f.id)) warnings.push({ path: `review.focus.${i}`, message: `${f.id} は [[${f.id}]] で名前が出るだけで、中身が文書にありません。読む流れの所に \`\`\`devview ${f.id} で置いてください` })
+    })
     if (spec.review) {
       if (!blocks.some((b) => b.type === "list" && b.what === "review")) warnings.push({ path: "doc", message: "実装レビューの文書には、結果の一覧(```devview list review)を入れてください" })
       spec.review.items.forEach((r, i) => {

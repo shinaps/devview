@@ -1,21 +1,22 @@
-import { LIST_KINDS, parseDoc, type DocBlock, type ListKind } from "@shinaps/devview-schema"
+import { LIST_KINDS, parseDoc, type DocBlock, type ListKind, type Story } from "@shinaps/devview-schema"
 import { useMemo } from "react"
-import { Card, CardHead, Change, CodeBlock, ImpactOf, List, ReviewOf, Row, RowId, RowSide } from "../components/parts"
+import { Card, CardHead, Checks, chipsClass, CodeBlock, RefChip, RowId } from "../components/parts"
 import { Toc } from "../components/Shell"
 import { docText } from "../lib/doc"
-import { refTitle } from "../lib/model"
 import { cn } from "@/lib/utils"
 import { Markdown } from "../components/Markdown"
-import { useSpecData, useUI } from "../lib/store"
+import { useSpecData } from "../lib/store"
 import { ArchCanvas } from "./ArchCanvas"
+import { Compare, FileTree, Stats } from "./Blocks"
+import { StateDiagram } from "./States"
 import { BucketCard, TableCard } from "./Data"
 import { ImpactCard } from "./Impacts"
 import { FocusCard, ReviewList } from "./Review"
-import { Endpoints, FlowBlock } from "./Flow"
+import { EndpointCard, FlowBlock } from "./Flow"
 
 /**
  * 画面そのもの。エージェントが人に見せたいことを読む順に書いた Markdown を上から描き、間に部品(API・テーブル・影響・見るべき所・
- * ストーリーとフロー・構成図・差分・一覧・時系列)を埋め込む。部品を押すと、詳しい中身をインスペクタに出す。
+ * ストーリーとフロー・構成図・差分・一覧・時系列・状態遷移・ファイルツリー・数値・左右の比較)を埋め込む。部品は詳しい中身を最初から全部出し、押して開く所は作らない(文書だけで全部わかるように)。
  * 文は読みやすい幅で折り返し、部品は幅いっぱいに広げる。どちらも同じ左端から始める
  */
 export function Doc() {
@@ -24,7 +25,7 @@ export function Doc() {
   // 構成図に渡す強調の配列を、描き直しのたびに作り直さない(作り直すと配置し直しになる)
   const blocks = useMemo(() => parseDoc(docText(model.spec)), [model.spec])
   return (
-    // 目次は本文の右に並べ、スクロールしても見えるように留める。インスペクタを開いて本文が狭くなったら目次は畳む(本文の幅を優先する)
+    // 目次は本文の右に並べ、スクロールしても見えるように留める。画面が狭いときは目次は畳む(本文の幅を優先する)
     <div className="@container/doc">
       <div className="grid max-w-[1760px] animate-page-in gap-x-12 px-10 pt-9 pb-24 motion-reduce:animate-none max-md:px-4 max-md:pt-5 max-md:pb-12 @min-[1100px]/doc:grid-cols-[minmax(0,1fr)_13rem]">
         <div className="min-w-0">
@@ -45,7 +46,6 @@ export function Doc() {
 }
 
 function Block({ block: b }: { block: DocBlock }) {
-  const { model } = useSpecData()
   switch (b.type) {
     case "md":
       return (
@@ -95,129 +95,172 @@ function Block({ block: b }: { block: DocBlock }) {
           ))}
         </ol>
       )
+    case "states":
+      return (
+        <div data-block="states" className="my-6 leading-normal">
+          <StateDiagram edges={b.edges} />
+        </div>
+      )
+    case "tree":
+      return (
+        <div data-block="tree" className="my-6">
+          <FileTree items={b.items} />
+        </div>
+      )
+    case "stats":
+      return (
+        <div data-block="stats" className="my-6 leading-normal">
+          <Stats items={b.items} />
+        </div>
+      )
+    case "compare":
+      return (
+        <div data-block="compare" className="my-6">
+          <Compare heads={b.heads} sides={b.sides} />
+        </div>
+      )
     case "embed":
       return (
         <div data-block="embed" className="my-6 text-sm leading-normal [&>*:last-child]:mb-0">
-          {groupEndpoints(b.ids, (id) => model.endpoints.has(id)).map((g) => (typeof g === "string" ? <Embed key={g} id={g} /> : <EndpointList key={g.join()} ids={g} />))}
+          {b.ids.map((id) => (
+            <Embed key={id} id={id} />
+          ))}
         </div>
       )
   }
 }
 
-/** ID の種類に合わせて、ほかのビューと同じ部品を出す */
+/** ID の種類に合わせた部品。どれも詳しい中身を最初から全部出す(押して開く所は作らない) */
 function Embed({ id }: { id: string }) {
   const { model } = useSpecData()
-  const { selected, select } = useUI()
   const s = model.spec
   const focus = s.review?.focus.find((x) => x.id === id)
   if (focus) return <FocusCard f={focus} />
   const ref = model.refs.get(id)
   if (!ref) return null
   switch (ref.kind) {
+    case "endpoint":
+      return <EndpointCard e={model.endpoints.get(id)!} />
     case "table":
       return <TableCard t={s.data.tables.find((t) => t.name === id)!} />
     case "bucket":
       return <BucketCard b={s.data.buckets.find((b) => b.name === id)!} />
     case "impact":
-      return <ImpactCard impact={model.impacts.get(id)!} selected={selected === id} onSelect={() => select(id)} />
+      return <ImpactCard impact={model.impacts.get(id)!} />
     case "story":
     case "flow":
       return <StoryFlow id={id} />
     case "component":
     case "zone":
       return <ArchCanvas highlight={[id]} />
-    default:
-      // 判断・未決事項は、題と中身の文だけの小さなカードにする
-      return (
-        <Card data-ref={id} current={selected === id}>
-          <CardHead onClick={() => select(id)} selected={selected === id}>
-            <RowId tone={ref.kind === "question" ? "warn" : undefined}>{id}</RowId>
-            <span className="min-w-0 font-medium">{ref.title || ref.label}</span>
-          </CardHead>
-        </Card>
-      )
+    case "decision":
+      return <DecisionCard id={id} />
+    case "question":
+      return <QuestionCard id={id} />
   }
 }
 
-/**
- * API は文書の中では要点(メソッド・パス・説明)だけの一覧にする。詳しいカードは構成図まで入って縦に長く、文の流れを切るため。
- * 行を押すと API のビューのそのカードへ移る。続けて書いた API は1つの一覧にまとめる
- */
-function EndpointList({ ids }: { ids: string[] }) {
+/** 判断。何を選んだか・なぜ・見送った案・対象 */
+function DecisionCard({ id }: { id: string }) {
   const { model } = useSpecData()
+  const d = model.decisions.get(id)!
   return (
-    <Card className="mb-5 px-4.5 py-2.5">
-      <Endpoints items={ids.map((id) => model.endpoints.get(id)!)} />
+    <Card data-ref={id}>
+      <CardHead>
+        <RowId className="w-8 flex-none">{id}</RowId>
+        <span className="min-w-0 flex-1 text-base font-semibold">{d.title}</span>
+      </CardHead>
+      <div className="grid gap-2.5 pt-3.5 pr-4.5 pb-4.5 pl-[62px] text-sm max-md:pl-4.5">
+        {d.why && <p className="text-[15px] leading-relaxed">{d.why}</p>}
+        {d.alt && (
+          <p className="text-muted-foreground">
+            <span className="font-medium text-ink">見送った案</span>: {d.alt}
+          </p>
+        )}
+        <Targets ids={d.targets} />
+      </div>
     </Card>
   )
 }
 
-function groupEndpoints(ids: string[], isEndpoint: (id: string) => boolean): (string | string[])[] {
-  const out: (string | string[])[] = []
-  for (const id of ids) {
-    const last = out.at(-1)
-    if (!isEndpoint(id)) out.push(id)
-    else if (Array.isArray(last)) last.push(id)
-    else out.push([id])
-  }
-  return out
+/** 未決事項。決めてほしいことと、その対象 */
+function QuestionCard({ id }: { id: string }) {
+  const { model } = useSpecData()
+  const q = model.questions.get(id)!
+  return (
+    <Card data-ref={id}>
+      <CardHead>
+        <RowId tone="warn" className="w-8 flex-none">{id}</RowId>
+        <span className="min-w-0 flex-1 text-base font-semibold">{q.text}</span>
+      </CardHead>
+      <div className="pt-3.5 pr-4.5 pb-4 pl-[62px] max-md:pl-4.5">
+        <Targets ids={[q.target]} />
+      </div>
+    </Card>
+  )
+}
+
+function Targets({ ids }: { ids: string[] }) {
+  if (!ids.length) return null
+  return (
+    <div className={chipsClass}>
+      {ids.map((t) => (
+        <RefChip key={t} id={t} />
+      ))}
+    </div>
+  )
+}
+
+/** ストーリーの見出し(誰が・何をしたいか・なぜ)と受け入れ条件 */
+function StoryHead({ st }: { st: Story }) {
+  return (
+    <div className="flex items-baseline gap-3 px-4.5 py-3.5">
+      <RowId className="w-11 flex-none">{st.id}</RowId>
+      <span className="grid min-w-0 gap-0.5">
+        <span className="text-xs text-muted-foreground">{st.who}</span>
+        <span className="text-base font-semibold">{st.want}</span>
+        {st.why && <span className="text-sm text-muted-foreground">{st.why}</span>}
+        {st.acceptance.length > 0 && <Checks items={st.acceptance} className="mt-2" />}
+      </span>
+    </div>
+  )
 }
 
 /**
- * ストーリーとフローは文書では1つの部品にする。上に誰が・何をしたいか・なぜ、下に手順図(手順の一覧と、光る構成図)。
+ * ストーリーとフローは文書では1つの部品にする。上に誰が・何をしたいか・なぜと受け入れ条件、下に手順図。
  * ストーリーの ID ならそのフローをすべて、フローの ID ならそのフローだけを描く。どのストーリーにも属さないフローは図だけ
  */
 function StoryFlow({ id }: { id: string }) {
   const { model } = useSpecData()
-  const { selected, select } = useUI()
   const flow = model.flows.get(id)
   const st = flow ? model.spec.stories.find((s) => model.flowsOf(s.id).some((f) => f.id === id)) : model.spec.stories.find((s) => s.id === id)
   const flows = flow ? [flow] : st ? model.flowsOf(st.id) : []
   return (
-    <Card className="mb-5" {...(st ? { "data-ref": st.id, current: selected === st.id } : {})}>
-      {st && (
-        <button type="button" className="flex w-full cursor-pointer items-baseline gap-3 px-4.5 py-3.5 text-left hover:bg-hover focus-visible:-outline-offset-2" aria-current={selected === st.id || undefined} onClick={() => select(st.id)}>
-          <RowId className="w-11 flex-none">{st.id}</RowId>
-          <span className="min-w-0">
-            <span className="block text-xs text-muted-foreground">{st.who}</span>
-            <span className="block text-base font-semibold">{st.want}</span>
-            {st.why && <span className="mt-0.5 block text-sm text-muted-foreground">{st.why}</span>}
-          </span>
-        </button>
-      )}
+    <Card className="mb-5" {...(st ? { "data-ref": st.id } : {})}>
+      {st && <StoryHead st={st} />}
       {flows.map((f, i) => (
         <div key={f.id} className={cn((st || i > 0) && "border-t border-line")}>
-          <FlowBlock flow={f} story={st?.id} first anchor />
+          <FlowBlock flow={f} first anchor />
         </div>
       ))}
     </Card>
   )
 }
 
-/** 一覧(```devview list <種類>)。API はメソッドとパスの一覧、実装レビューは結果の一覧、ほかは ID と題の行。行を押すと詳しい中身をインスペクタに出す */
+/**
+ * 一覧(```devview list <種類>)。その種類の要素を、文書に埋め込んだときと同じ詳しい部品で全部並べる。実装レビューは結果の一覧。
+ * ストーリーは手順図ごと出す(どのストーリーにも属さないフローは単独で)
+ */
 function ListBlock({ what }: { what: ListKind }) {
   const { model } = useSpecData()
-  const { selected, select } = useUI()
   if (what === "review") return <ReviewList />
-  if (what === "api") return <EndpointList ids={model.spec.endpoints.map((e) => e.id)} />
-  const ids = LIST_KINDS[what].ids(model.spec).filter((id) => model.refs.has(id))
+  const inStory = new Set(model.spec.stories.flatMap((st) => model.flowsOf(st.id).map((f) => f.id)))
+  const ids = LIST_KINDS[what].ids(model.spec).filter((id) => model.refs.has(id) && !inStory.has(id))
   return (
-    <List>
-      {ids.map((id) => {
-        const ref = model.refs.get(id)!
-        return (
-          <Row key={id} data-ref={id} selected={selected === id} onClick={() => select(id)}>
-            <RowId tone={ref.kind === "question" ? "warn" : undefined}>{id}</RowId>
-            {/* テーブルやバケットは ID が名前なので、名前の代わりに説明を出す */}
-            <span className="min-w-0">{ref.kind === "table" || ref.kind === "bucket" ? (model.raw.get(id) as { desc?: string } | undefined)?.desc : refTitle(model, id)}</span>
-            <RowSide>
-              <Change quiet change={(model.raw.get(id) as { change?: never } | undefined)?.change} />
-              <ImpactOf id={id} />
-              <ReviewOf id={id} />
-            </RowSide>
-          </Row>
-        )
-      })}
-    </List>
+    <div>
+      {ids.map((id) => (
+        <Embed key={id} id={id} />
+      ))}
+    </div>
   )
 }

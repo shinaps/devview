@@ -6,11 +6,9 @@ import {
   Bot,
   Box,
   Check,
-  ChevronRight,
   CircleAlert,
   CircleCheck,
   CircleDashed,
-  Copy,
   FileCode,
   Cpu,
   Database,
@@ -20,13 +18,12 @@ import {
   KeyRound,
   ListOrdered,
   Monitor,
-  PanelRightOpen,
   Sparkles,
   SquareTerminal,
   Zap,
   type LucideIcon,
 } from "lucide-react"
-import { Fragment, useEffect, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode } from "react"
+import { Fragment, type ComponentProps, type CSSProperties, type ReactNode } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card as UICard, CardFooter, CardHeader, CardTitle as UICardTitle } from "@/components/ui/card"
@@ -35,7 +32,6 @@ import { Kbd } from "@/components/ui/kbd"
 import { Table, TableBody } from "@/components/ui/table"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
-import { copyText } from "../lib/clipboard"
 import { highlightLines, parseHunk, type Token } from "../lib/highlight"
 import { CHANGE_LABEL, codeKey, codeText, columnTable, impactFacts, KIND, REVIEW_LABEL, type Model } from "../lib/model"
 import { useSpecData, useUI } from "../lib/store"
@@ -76,19 +72,14 @@ const rowClass = cva("grid w-full min-h-12 items-start gap-3 px-4.5 py-3 text-le
       id: "grid-cols-[44px_minmax(0,1fr)_auto] max-md:grid-cols-[44px_minmax(0,1fr)]",
       icon: "grid-cols-[16px_minmax(0,1fr)_auto] max-md:grid-cols-[16px_minmax(0,1fr)]",
     },
-    interactive: {
-      true: "cursor-pointer hover:bg-hover focus-visible:-outline-offset-2 aria-[current]:bg-primary-soft aria-selected:bg-primary-soft",
-      false: "",
-    },
   },
-  defaultVariants: { lead: "id", interactive: false },
+  defaultVariants: { lead: "id" },
 })
 
-type RowProps = { className?: string; onClick?: () => void; selected?: boolean; children: ReactNode; "data-ref"?: string; "data-copy"?: string } & VariantProps<typeof rowClass>
+type RowProps = { className?: string; children: ReactNode; "data-ref"?: string; "data-copy"?: string } & VariantProps<typeof rowClass>
 
-/** リストの1行。onClick があればボタンになる。選択中は aria-current。 */
-export function Row({ className, onClick, selected, lead, ...props }: RowProps) {
-  if (onClick) return <button type="button" className={cn(rowClass({ lead, interactive: true }), className)} aria-current={selected || undefined} onClick={onClick} {...props} />
+/** リストの1行 */
+export function Row({ className, lead, ...props }: RowProps) {
   return <div className={cn(rowClass({ lead }), className)} {...props} />
 }
 
@@ -99,24 +90,11 @@ export function RowId({ tone, className, children }: { tone?: Tone; className?: 
   return <span className={cn("inline-flex h-5.5 items-center font-mono text-xs text-muted-foreground", tone && TONE_TEXT[tone], className)}>{children}</span>
 }
 
-export function RowSide({ className, children }: { className?: string; children: ReactNode }) {
-  return <span className={cn("-my-px inline-flex max-w-[320px] flex-wrap justify-end gap-1.5 max-md:col-start-2 max-md:max-w-full max-md:justify-start", className)}>{children}</span>
+export function Card({ className, ...props }: ComponentProps<"div">) {
+  return <UICard className={cn("mb-5", className)} {...props} />
 }
 
-export function Card({ className, current, ...props }: ComponentProps<"div"> & { current?: boolean }) {
-  return <UICard className={cn("mb-5", current && "border-primary shadow-selected", className)} {...props} />
-}
-
-/** カードの見出し。onClick があればボタンになる。 */
-export function CardHead({ onClick, selected, children }: { onClick?: () => void; selected?: boolean; children: ReactNode }) {
-  if (onClick)
-    return (
-      <CardHeader className="p-0">
-        <button type="button" className="flex w-full cursor-pointer flex-wrap items-center gap-x-3 gap-y-2 px-4.5 py-3.5 text-left hover:bg-hover" aria-current={selected || undefined} onClick={onClick}>
-          {children}
-        </button>
-      </CardHeader>
-    )
+export function CardHead({ children }: { children: ReactNode }) {
   return <CardHeader>{children}</CardHeader>
 }
 
@@ -195,61 +173,26 @@ type Nested = { name: string; fields?: Nested[] }
 const INDENT = 18
 
 /**
- * 入れ子のフィールドを、字下げした行の並びに開く。子を持つ行は名前の前のボタンで畳める(既定は開く)。
- * row には各行の要素を返させ、最初のセルに name(字下げ・開閉ボタン・名前)を置かせる。
+ * 入れ子のフィールドを、字下げした行の並びに開く。畳まない(中身は全部、最初から読めるように)。
+ * row には各行の要素を返させ、最初のセルに name(字下げと名前)を置かせる。
  */
 export function FieldTree<T extends Nested>({ items, row }: { items: T[]; row: (f: T, name: ReactNode, path: string) => ReactNode }) {
-  const [closed, setClosed] = useState<ReadonlySet<string>>(new Set())
-  const toggle = (path: string) =>
-    setClosed((s) => {
-      const n = new Set(s)
-      if (!n.delete(path)) n.add(path)
-      return n
-    })
-  // 入れ子が1つでもあれば、子のない行にも開閉ボタンの幅を空けて名前の頭を揃える
-  const nested = items.some((f) => f.fields?.length)
   const out: ReactNode[] = []
   const walk = (fs: T[], depth: number, prefix: string) =>
     fs.forEach((f) => {
       const path = prefix + f.name
-      const kids = f.fields?.length ? (f.fields as T[]) : undefined
-      const open = !closed.has(path)
       const name = (
-        // 字下げは余白で付ける(空の要素を置くと、行の文字のベースラインがずれる)
-        <span className="inline-flex min-w-0 items-center" style={{ paddingLeft: depth * INDENT + (nested && !kids ? INDENT : 0) }}>
-          {kids && (
-            <button
-              type="button"
-              aria-expanded={open}
-              aria-label={`${f.name} の中身を${open ? "畳む" : "開く"}`}
-              onClick={() => toggle(path)}
-              className="grid flex-none cursor-pointer place-items-center rounded-sm text-faint hover:bg-hover hover:text-ink"
-              style={{ width: INDENT - 2, height: INDENT - 2, marginRight: 2 }}
-            >
-              <ChevronRight size={13} strokeWidth={2} aria-hidden="true" className={cn("transition-transform duration-150 motion-reduce:transition-none", open && "rotate-90")} />
-            </button>
-          )}
+        // 字下げは余白で付ける(空の要素を置くと、行の文字のベースラインがずれる)。子の行は親の名前の下から始まる印を付ける
+        <span className="inline-flex min-w-0 items-center" style={{ paddingLeft: depth * INDENT }}>
+          {depth > 0 && <span aria-hidden="true" className="mr-1.5 text-faint">└</span>}
           <FieldName>{f.name}</FieldName>
         </span>
       )
       out.push(<Fragment key={path}>{row(f, name, path)}</Fragment>)
-      if (kids && open) walk(kids, depth + 1, `${path}.`)
+      if (f.fields?.length) walk(f.fields as T[], depth + 1, `${path}.`)
     })
   walk(items, 0, "")
   return <>{out}</>
-}
-
-/** 開閉する中身。高さをなめらかに変える(閉じても中身は残し、操作だけ止める) */
-export function Collapse({ open, id, children }: { open: boolean; id?: string; children: ReactNode }) {
-  return (
-    <div
-      id={id}
-      inert={!open}
-      className={cn("grid transition-[grid-template-rows] duration-(--duration-panel) ease-(--ease-out-soft) motion-reduce:transition-none", open ? "grid-rows-[1fr]" : "grid-rows-[0fr]")}
-    >
-      <div className="min-h-0 overflow-hidden">{children}</div>
-    </div>
-  )
 }
 
 /** 箇条書き(受け入れ条件など)。先頭に薄いチェックを付ける */
@@ -291,7 +234,7 @@ export function Pill({ change, className }: { change: ChangeKind; className?: st
 /** 戻せない・費用が増える影響は、ほかより強い色で出す */
 const impactSevere = (x: Impact) => impactFacts(x).some((f) => f.severe)
 
-// 費用や範囲は長い文になり、狭いインスペクタでは折り返すので、高さは固定せず中身に合わせる
+// 費用や範囲は長い文になり折り返すことがあるので、高さは固定せず中身に合わせる
 const factClass = "inline-flex min-h-5.5 items-center gap-1 rounded-md border px-1.5 py-0.5 text-2xs leading-snug font-medium"
 const severeClass = "border-[color-mix(in_srgb,var(--color-err)_45%,var(--color-line))] bg-[color-mix(in_srgb,var(--color-err)_10%,transparent)] text-err"
 
@@ -300,44 +243,32 @@ export function SevereBadge({ children }: { children: ReactNode }) {
   return <span className={cn(factClass, severeClass, "flex-none")}>{children}</span>
 }
 
-/** 影響の性質(元に戻せるか・費用や負荷・範囲)。戻せない・費用増は強い色にする */
-export function ImpactFacts({ impact, className }: { impact: Impact; className?: string }) {
-  const facts = impactFacts(impact)
-  if (!facts.length) return null
-  return (
-    <span className={cn("flex flex-wrap items-center gap-1.5", className)}>
-      {facts.map((f) => (
-        <span key={f.text} className={cn(factClass, f.severe ? severeClass : "border-line text-foreground")}>
-          {f.text}
-        </span>
-      ))}
-    </span>
-  )
-}
-
 /**
  * その要素(列は「テーブル名.列名」)に関わる影響の印。細部を読まなくても目に入るよう、要素の見出しや行に置く
  */
 export function ImpactOf({ id, className }: { id: string; className?: string }) {
   const { model } = useSpecData()
+  const { go } = useUI()
   const xs = model.impactsFor(id)
   if (!xs.length) return null
-  // 押せる見出しや一覧の行の中に置くので、ボタンにはしない(中身はインスペクタや影響の一覧で開く)。右クリックではコピーできる
+  // 押すと文書の中の影響のカードへ移る。右クリックではコピーできる
   return (
     <span className={cn("inline-flex flex-none flex-wrap items-center gap-1", className)}>
       {xs.map((x) => (
-        <span
+        <button
+          type="button"
           key={x.id}
           data-copy={x.id}
           title={`${x.when} → ${x.then}`}
+          onClick={() => go(x.id)}
           className={cn(
-            "inline-flex h-5.5 items-center gap-1 rounded-md border px-1.5 font-mono text-2xs font-medium whitespace-nowrap",
+            "inline-flex h-5.5 cursor-pointer items-center gap-1 rounded-md border px-1.5 font-mono text-2xs font-medium whitespace-nowrap hover:opacity-80",
             impactSevere(x) ? severeClass : "border-[color-mix(in_srgb,var(--color-mod)_45%,var(--color-line))] bg-[color-mix(in_srgb,var(--color-mod)_10%,transparent)] text-mod",
           )}
         >
           <Zap size={12} strokeWidth={2.25} aria-hidden="true" />
           {x.id}
-        </span>
+        </button>
       ))}
     </span>
   )
@@ -381,36 +312,24 @@ export function ReviewOf({ id, label, className }: { id: string; label?: boolean
   return r ? <ReviewMark status={r.status} label={label} className={className} /> : null
 }
 
-/** コードの場所。押すとインスペクタにファイルを開く(外部のリンクへは飛ばさない) */
+/** コードの場所。右クリックでパスをコピーできる */
 function CodePath({ c, className }: { c: CodeRef; className?: string }) {
-  const { select, selected } = useUI()
-  const key = codeKey(c)
   return (
-    <button
-      data-copy={key}
-      type="button"
-      onClick={(e) => {
-        // 行やカードの選択(onClick)に食われず、コードを開く
-        e.stopPropagation()
-        select(key)
-      }}
-      aria-pressed={selected === key}
-      className={cn("group/code flex w-full min-w-0 cursor-pointer items-center gap-1.5 text-left font-mono text-2xs text-muted-foreground hover:text-ink aria-pressed:text-primary", className)}
-    >
-      <FileCode size={12} aria-hidden="true" className="flex-none text-faint group-hover/code:text-ink group-aria-pressed/code:text-primary" />
+    <span data-copy={codeKey(c)} className={cn("flex min-w-0 items-center gap-1.5 font-mono text-2xs text-muted-foreground", className)}>
+      <FileCode size={12} aria-hidden="true" className="flex-none text-faint" />
       <span className="min-w-0 wrap-anywhere">{codeText(c)}</span>
-      <PanelRightOpen size={12} aria-label="右に開く" className="ml-auto flex-none text-faint opacity-0 group-hover/code:opacity-100 group-focus-visible/code:opacity-100" />
-    </button>
+    </span>
   )
 }
 
 /** 差分の片側の1行。n は行番号(差分の見出しがなく分からなければ undefined) */
 type DiffCell = { kind: "-" | "+" | " "; n?: number; tokens: Token[] }
-type DiffRow = { hunk: string } | { left?: DiffCell; right?: DiffCell }
+type DiffRow = { gap: true } | { left?: DiffCell; right?: DiffCell }
 
 /**
  * unified diff を左右に並べる行にする。消した行の並びと、その直後に足した行の並びを上から順に組にし、
- * 数が合わない分は反対側を空ける(GitHub の split view と同じ組み方)
+ * 数が合わない分は反対側を空ける(GitHub の split view と同じ組み方)。
+ * 「@@ -10,6 +10,14 @@」の見出しの行は出さない(行番号は左右の数字で読める)。行が続かない見出しの所にだけ、間が飛んでいる区切りを入れる
  */
 function splitDiff(diff: string, path: string): DiffRow[] {
   const raw = diff.replace(/\n$/, "").split("\n")
@@ -436,9 +355,9 @@ function splitDiff(diff: string, path: string): DiffRow[] {
     if (k === "@") {
       flush()
       const h = parseHunk(l)
+      if (rows.length && (h?.old === undefined || h.old !== on)) rows.push({ gap: true })
       on = h?.old
       nn = h?.new
-      rows.push({ hunk: l })
     } else if (k === "-") {
       if (adds.length) flush()
       dels.push({ kind: "-", n: on, tokens: oldTok[oi++] })
@@ -477,7 +396,7 @@ function DiffSide({ cell, first }: { cell?: DiffCell; first?: boolean }) {
 }
 
 /** 色付けしたコードの1行。fontStyle は shiki のビット(1: 斜体, 2: 太字) */
-export function CodeLine({ tokens = [] }: { tokens?: Token[] }) {
+function CodeLine({ tokens = [] }: { tokens?: Token[] }) {
   return (
     <span className="whitespace-pre">
       {tokens.map((t, i) => (
@@ -501,10 +420,8 @@ export function CodeBlock({ code }: { code: CodeRef }) {
       </figcaption>
       <pre className="grid grid-cols-[auto_minmax(0,1fr)_auto_minmax(0,1fr)] py-1.5 font-mono text-xs leading-5 [font-variant-ligatures:none]">
         {rows.map((r, i) =>
-          "hunk" in r ? (
-            <div key={i} className="col-span-4 px-3 wrap-anywhere text-faint">
-              {r.hunk}
-            </div>
+          "gap" in r ? (
+            <div key={i} data-gap aria-hidden="true" className="col-span-4 my-1.5 h-px bg-line" />
           ) : (
             <Fragment key={i}>
               <DiffSide cell={r.left} first />
@@ -650,7 +567,7 @@ export function RefChip({ id, idOnly }: { id: string; idOnly?: boolean }) {
   )
 }
 
-/** 入れ子のフィールドを名前と型だけで小さく並べる(インスペクタやカード用) */
+/** 入れ子のフィールドを名前と型だけで小さく並べる(API のカード用) */
 export function MiniFields({ fields }: { fields: { name: string; type: string; fields?: { name: string; type: string; fields?: unknown[] }[] }[] }) {
   return (
     <ul className="grid gap-0.5">
@@ -818,23 +735,3 @@ export function IconButton({ label, shortcut, onClick, children, pressed, side =
   )
 }
 
-export function CopyButton({ text, label = "コピー" }: { text: string; label?: string }) {
-  const [done, setDone] = useState(false)
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
-  useEffect(() => () => clearTimeout(timer.current), [])
-  return (
-    <IconButton
-      label={done ? "コピーしました" : label}
-      onClick={() => {
-        const ok = () => {
-          setDone(true)
-          clearTimeout(timer.current)
-          timer.current = setTimeout(() => setDone(false), 1500)
-        }
-        void copyText(text).then((done) => done && ok())
-      }}
-    >
-      {done ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
-    </IconButton>
-  )
-}

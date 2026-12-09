@@ -83,16 +83,3 @@ export function parseHunk(line: string): { old: number; new: number } | undefine
   return m ? { old: Number(m[1]), new: Number(m[2]) } : undefined
 }
 
-/** unified 形式の差分から、新しいファイルで足された行の行番号を拾う(ファイル全体の表示で印を付ける) */
-export function addedLines(diff: string | undefined): Set<number> {
-  const out = new Set<number>()
-  if (!diff) return out
-  let n = 0
-  for (const l of diff.split("\n")) {
-    const h = parseHunk(l)
-    if (h) n = h.new
-    else if (l.startsWith("+")) out.add(n++)
-    else if (!l.startsWith("-") && n) n++
-  }
-  return out
-}

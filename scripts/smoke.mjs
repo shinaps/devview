@@ -38,7 +38,7 @@ execFileSync("node", [join(root, "packages/cli/bin/devview.js"), "publish", ...e
 // 部品カタログ: 書き出せる(カタログの書き方が check を通る)
 execFileSync("pnpm", ["catalog", "-o", join(dir, "catalog.html")], { cwd: root, stdio: ["ignore", "ignore", "inherit"] })
 
-// 書き出しの中身: 本物の .env(リンク経由も)は入れず、見本は入れる。参照するファイルの言語の文法だけが入る。
+// 書き出しの中身: 参照するファイルの中身は入れない(本物の .env も)。参照するファイルの言語の文法だけが入る。
 // .env は利用者のグローバルの git ignore で無視されがちなので、リポジトリに置かずここで作る
 {
   const repo = join(dir, "envcase")
@@ -55,7 +55,6 @@ execFileSync("pnpm", ["catalog", "-o", join(dir, "catalog.html")], { cwd: root, 
   const data = JSON.parse(text.match(/<script type="application\/json" id="spec">([\s\S]*?)<\/script>/)[1])
   const names = data.grammars.map((g) => g.name)
   if (/smoke-secret/.test(text)) failures.push("[envcase] 本物の .env の中身が HTML に入っている")
-  if (!text.includes("smoke-example")) failures.push("[envcase] .env.example の中身が HTML に入っていない")
   for (const l of ["dotenv", "docker", "terraform"]) if (!names.includes(l)) failures.push(`[envcase] ${l} の文法が入っていない`)
   if (names.includes("python")) failures.push("[envcase] 参照していない言語の文法が入っている")
 }
@@ -105,6 +104,8 @@ const browser = await launch()
 for (const [name, sandbox] of Object.entries(frames)) {
   for (const scheme of ["light", "dark"]) {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: scheme })
+    // 画面が落ちて要素が出てこないときに、失敗として残して先へ進む(既定では待ち続けて止まる)
+    ctx.setDefaultTimeout(15000)
     const page = await ctx.newPage()
     const errors = []
     page.on("pageerror", (e) => errors.push(e.message))
@@ -112,6 +113,7 @@ for (const [name, sandbox] of Object.entries(frames)) {
     await page.goto(base + encodeURIComponent(sandbox ? `${name}.html` : "smoke.html"))
     const app = sandbox ? page.frameLocator("iframe") : page
     const step = async (label, fn) => {
+      if (process.env.SMOKE_TRACE) console.error(`[${name} ${scheme}] ${label}`)
       const before = errors.length
       try {
         await fn()
@@ -194,16 +196,29 @@ for (const [name, sandbox] of Object.entries(frames)) {
             await page.waitForTimeout(2000)
             if ((await player.locator("[data-pos]").innerText()) !== at) throw new Error("スペースで止まらない")
           })
-        // 要素の ID のリンク(#I-1 など)で、その要素の詳しい中身がインスペクタに出る
-        const firstRef = await app.locator("main [data-ref]").first().getAttribute("data-ref").catch(() => null)
-        if (firstRef && !firstRef.startsWith("R-"))
+        // 要素の ID のリンク(#I-1 など)で、文書の中のその要素まで送る(詳しい中身は最初から文書に出ている)
+        const lastRef = await app.locator("main article [data-ref]").last().getAttribute("data-ref").catch(() => null)
+        if (lastRef)
           await step(`spec ${s} hash`, async () => {
-            await app.locator("#root").evaluate((_, h) => (location.hash = h), firstRef)
-            await app.locator('aside[aria-label="インスペクタ"] h2').first().waitFor({ timeout: 2000 }).catch(() => {
-              throw new Error(`#${firstRef} でインスペクタに出ない`)
-            })
-            await page.keyboard.press("Escape")
+            await app.locator("main").evaluate((m) => m.scrollTo(0, 0))
+            await app.locator("#root").evaluate((_, h) => (location.hash = h), lastRef)
+            const target = app.locator(`main article [data-ref="${lastRef}"]`).first()
+            let seen = false
+            for (let t = 0; t < 15 && !seen; t++) {
+              await page.waitForTimeout(200)
+              seen = await target.evaluate((e) => {
+                const r = e.getBoundingClientRect()
+                return r.bottom > 0 && r.top < innerHeight
+              })
+            }
+            if (!seen) throw new Error(`#${lastRef} で、文書のその要素まで送られない`)
+            await app.locator("#root").evaluate(() => history.replaceState(null, "", location.pathname + location.search))
           })
+        // 押して開く所を作らない: インスペクタや開閉の部品が残っていない
+        await step(`spec ${s} no inspector`, async () => {
+          const left = await app.locator('aside[aria-label="インスペクタ"], main [aria-expanded]').count()
+          if (left) throw new Error(`押して開く所が ${left} 個ある`)
+        })
         // ⌘K: 文書にない要素も検索から開ける
         await step(`spec ${s} palette`, async () => {
           await page.keyboard.press(process.platform === "darwin" ? "Meta+k" : "Control+k")
@@ -266,43 +281,17 @@ for (const [name, sandbox] of Object.entries(frames)) {
           })
           if (blocked) throw new Error("要素でない所の右クリックでブラウザのメニューを止めている")
         })
-        // 要素(行・カード・図の部品)を順に選ぶ。インスペクタの中身の描画も通す
-        const refs = app.locator("main [data-ref], main .react-flow__node-comp")
-        const n = Math.min(await refs.count(), 25)
-        for (let i = 0; i < n; i++)
-          await step(`spec ${s} ${v} ref ${i}`, async () => {
-            // 構成図の部品は、人に見えていて押せる所だけ押す。読める倍率で一部だけ見せている図の枠の外や、ズームのボタンの下は飛ばす。
-            // 横に留めた(sticky)図はスクロールに合わせて動き、Playwright が「止まっていない」と待ち続けることがあるので、そのときは force で押し直す
-            const where = await refs.nth(i).evaluate((e) => {
-              const flow = e.closest(".react-flow")
-              if (!flow) return "page"
-              e.scrollIntoView({ block: "center" })
-              const r = e.getBoundingClientRect(), f = flow.getBoundingClientRect()
-              const x = (r.left + r.right) / 2, y = (r.top + r.bottom) / 2
-              if (x < f.left || x > f.right || y < f.top || y > f.bottom) return "hidden"
-              return e.contains(document.elementFromPoint(x, y)) ? "flow" : "hidden"
-            })
-            if (where === "hidden") return
-            if (where === "flow") await refs.nth(i).click({ timeout: 1500 }).catch(() => refs.nth(i).click({ timeout: 2000, force: true }))
-            else await refs.nth(i).click({ timeout: 2000 })
-          })
-        // コードの場所を開く
-        const codes = app.locator("main figcaption button, main button:has(svg.lucide-file-code)")
-        const m = Math.min(await codes.count(), 10)
-        for (let i = 0; i < m; i++) await step(`spec ${s} ${v} code ${i}`, () => codes.nth(i).click({ timeout: 2000 }))
         // 埋め込んだ文法でコードに色が付く(キーワードは primary の色)
-        if (m)
+        if (await app.locator('main [data-block="diff"]').count())
           await step(`spec ${s} ${v} highlight`, async () => {
             const colored = await app.locator("#root").evaluate((r) => r.querySelectorAll('span[style*="--color-primary"]').length)
             if (!colored) throw new Error("コードに色が付いていない")
           })
-        await step(`spec ${s} ${v} esc`, () => page.keyboard.press("Escape"))
       }
     }
-    // 要素を選んだまま別のスペックへ切り替える(実際に落ちた操作)
+    // 別のスペックへ切り替えて戻る
     if (specs > 1) {
-      await step("select then switch", async () => {
-        await app.locator("main [data-ref]").first().click({ timeout: 2000 })
+      await step("switch and back", async () => {
         await openSpec(1)
         await openSpec(0)
       })
@@ -364,8 +353,18 @@ for (const [name, sandbox] of Object.entries(frames)) {
   await check("文書を消す", src.feature.title)
   put("a.json", { ...src, feature: { ...src.feature, id: "renamed" } })
   await check("feature.id を変える", src.feature.title)
-  // データのない、文書だけのスペック: 題は最初の # 見出しから。チェックリスト・囲み・表・時系列が描かれる
-  put("ops.md", "# リリースの手順\n\n> [!WARNING]\n> 金曜は出さない。\n\n- [ ] main を確かめる\n\n| 状態 | すること |\n|---|---|\n| 失敗 | 切り戻す |\n\n```timeline\n09:00 出す\n```\n")
+  // データのない、文書だけのスペック: 題は最初の # 見出しから。チェックリスト・囲み・表・時系列・状態遷移・ファイルツリー・数値・比較が描かれる
+  put(
+    "ops.md",
+    [
+      "# リリースの手順\n\n> [!WARNING]\n> 金曜は出さない。\n\n- [ ] main を確かめる\n\n| 状態 | すること |\n|---|---|\n| 失敗 | 切り戻す |\n",
+      "```timeline\n09:00 出す\n```\n",
+      "```states\n待機 -> 配布中: 出す\n配布中 -> 完了: 全台に届く\n配布中 -> 待機: 切り戻す\n```\n",
+      "```tree\nsrc/\n  deploy.ts ~ 切り戻しを足した\n  old.ts -\n```\n",
+      "```stats\n0.4% | エラー率 | しきい値 1% | good\n```\n",
+      "```compare 変更前 | 変更後\n手で出す\n---\nCI で出す\n```\n",
+    ].join("\n"),
+  )
   await check("文書だけのスペックを足す")
   await page
     .locator('[aria-label="文書を切り替える"]')
@@ -373,7 +372,15 @@ for (const [name, sandbox] of Object.entries(frames)) {
     .then(() => page.getByRole("menuitem", { name: "リリースの手順" }).click({ timeout: 3000 }))
     .catch(() => failures.push("[serve] 文書だけのスペックが切り替えのメニューに出ない"))
   await check("文書だけのスペックを開く", "切り戻す")
-  for (const [sel, what] of [["main table", "表"], ['main [aria-label="未"]', "チェックリスト"], ['main [data-block="timeline"]', "時系列"]])
+  for (const [sel, what] of [
+    ["main table", "表"],
+    ['main [aria-label="未"]', "チェックリスト"],
+    ['main [data-block="timeline"]', "時系列"],
+    ['main [data-block="states"] svg text', "状態遷移図"],
+    ['main [data-block="tree"] li', "ファイルツリー"],
+    ['main [data-block="stats"]', "数値"],
+    ['main [data-block="compare"] section', "比較"],
+  ])
     if (!(await page.locator(sel).count())) failures.push(`[serve] 文書だけのスペックで${what}が描かれない`)
   try {
     execFileSync("node", [join(root, "packages/cli/bin/devview.js"), "check", join(live, "ops.md")], { stdio: "ignore" })

@@ -1,4 +1,4 @@
-import { endpointLinks, type ChangeKind, type ComponentKind, type ReviewStatusKind, type Spec } from "@shinaps/devview-schema"
+import { type ChangeKind, type ComponentKind, type ReviewStatusKind, type Spec } from "@shinaps/devview-schema"
 import { Background, BaseEdge, EdgeLabelRenderer, Handle, MarkerType, MiniMap, Position, ReactFlow, ReactFlowProvider, useReactFlow, useViewport, type Edge, type EdgeProps, type Node, type NodeProps } from "@xyflow/react"
 import "@xyflow/react/dist/style.css"
 import ELK, { type ElkExtendedEdge, type ElkNode } from "elkjs/lib/elk.bundled.js"
@@ -10,7 +10,6 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { cn } from "@/lib/utils"
 import { KindIcon, Pill, ReviewMark } from "../components/parts"
 import { useSpecData, useUI } from "../lib/store"
-import { columnTable, type Model } from "../lib/model"
 
 const elk = new ELK()
 /** 部品の箱の大きさ。ELK・React Flow・ノードの見た目はすべてこの値を使う */
@@ -21,7 +20,7 @@ const LABEL_H = 18
 const LABEL_PAD_X = 14
 
 type Pt = { x: number; y: number }
-type CompData = { id: string; name: string; tech: string; kind: ComponentKind; change?: ChangeKind; review?: ReviewStatusKind; state: "sel" | "rel" | "dim" | "idle"; flash: boolean; impacts: string[] }
+type CompData = { id: string; name: string; tech: string; kind: ComponentKind; change?: ChangeKind; review?: ReviewStatusKind; desc?: string; state: "rel" | "dim" | "idle"; flash: boolean; impacts: string[] }
 type ZoneData = { name: string }
 type EdgeData = { points: Pt[]; label: string; labelBox?: Box; nums?: number[]; travel?: "forward" | "back"; async?: boolean; removed?: boolean; state: "on" | "dim" | "idle"; bubble?: { content: ReactNode; below: boolean }; onHover: (on: boolean) => void }
 
@@ -388,17 +387,14 @@ function edgeStyle(data: EdgeData) {
 }
 
 const CompNode = memo(function CompNode({ data }: NodeProps<Node<CompData>>) {
-  const sel = data.state === "sel"
   return (
-    <button
-      type="button"
-      aria-pressed={sel}
+    <div
       aria-label={`${data.name}(${data.tech})`}
+      // 部品の説明は、図の上で部品に指を置けば読める(図の中に文を詰めると線や部品が読めなくなる)
+      title={data.desc}
       className={cn(
-        "relative flex items-center gap-3 rounded-lg border border-line-2 bg-raised px-3 text-left shadow-xs transition-[border-color,box-shadow,opacity] duration-[120ms,120ms,160ms] hover:border-faint focus-visible:outline-offset-2",
-        "cursor-pointer",
+        "relative flex items-center gap-3 rounded-lg border border-line-2 bg-raised px-3 text-left shadow-xs transition-[border-color,box-shadow,opacity] duration-[120ms,120ms,160ms] hover:border-faint",
         data.change && NODE_CHANGE[data.change],
-        sel && "border-primary shadow-selected hover:border-primary",
         data.state === "dim" && "opacity-45",
         data.flash && "animate-flash",
       )}
@@ -407,7 +403,7 @@ const CompNode = memo(function CompNode({ data }: NodeProps<Node<CompData>>) {
     >
       <Handle type="target" position={Position.Left} className={handleClass} isConnectable={false} />
       {data.change && <Pill change={data.change} className="absolute -top-2.5 right-2.5 shadow-[0_0_0_2px_var(--color-raised)]" />}
-      <KindIcon kind={data.kind} className={sel ? "border-kind/40 bg-kind/16" : undefined} />
+      <KindIcon kind={data.kind} />
       <span className="flex min-w-0 flex-col">
         {/* 部品の箱は配置のために幅が決まっている(NW)ので、長い名前・技術だけは切って全文をホバーで出す */}
         <span data-clip className={cn("min-w-0 truncate text-sm font-semibold", data.change === "removed" && "text-muted-foreground line-through")} title={data.name}>
@@ -423,7 +419,7 @@ const CompNode = memo(function CompNode({ data }: NodeProps<Node<CompData>>) {
         {data.review && <ReviewMark status={data.review} />}
       </span>
       <Handle type="source" position={Position.Right} className={handleClass} isConnectable={false} />
-    </button>
+    </div>
   )
 })
 
@@ -622,23 +618,9 @@ function Controls({ onFit }: { onFit: () => void }) {
   )
 }
 
-/** 影響の対象(部品・API・テーブル・列・バケット)から、図の上で波及が及ぶ部品を集める */
-function impactComponents(model: Model, targets: string[]): Set<string> {
-  const out = new Set<string>()
-  for (const t of targets) {
-    const id = columnTable(model, t) ?? t
-    if (model.components.has(id)) out.add(id)
-    const e = model.endpoints.get(id)
-    if (e) endpointLinks(e).components.forEach((c) => out.add(c))
-    const d = model.tables.get(id)
-    if (d) [d.store, ..."accessedBy" in d ? d.accessedBy : []].forEach((c) => out.add(c))
-  }
-  return out
-}
-
 function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: Route }) {
   const { model, changed } = useSpecData()
-  const { selected, select, focus } = useUI()
+  const { focus } = useUI()
   const spec = model.spec
   // 手順をたどるときは、光らせる手順の部品(なければ手順に出てくる部品すべて)を強調する
   const routeSteps = route ? (route.active ? route.active.map((i) => route.steps[i]) : route.steps) : undefined
@@ -651,7 +633,7 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
   const [overflow, setOverflow] = useState(false)
   const [fitted, setFitted] = useState(false)
   const [height, setHeight] = useState(480)
-  // ホバー中の部品か線。選択と同じ強調を、インスペクタを開かずに見せる
+  // ホバー中の部品か線。それに関わる部品と線を浮かせる
   const [hover, setHover] = useState<{ node: string } | { edge: number } | null>(null)
   const rf = useReactFlow()
   const wrap = useRef<HTMLDivElement>(null)
@@ -698,7 +680,7 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
     [rf, laid, hlKey, spec],
   )
 
-  // 配置が決まったとき、と枠の幅が変わったとき(インスペクタの開閉など)に全体を入れ直す
+  // 配置が決まったとき、と枠の幅が変わったとき(画面の幅を変えたときなど)に全体を入れ直す
   useEffect(() => {
     if (!all || !wrap.current) return
     let frame = 0
@@ -741,12 +723,9 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
     const spec = all.spec
     const comps = new Map(spec.components.map((c) => [c.id, c]))
     const zones = new Map(spec.zones.map((z) => [z.id, z]))
-    const selComp = selected && model.components.has(selected) ? selected : null
-    // 影響を選んでいるときは、波及する部品とそのあいだの線を浮かせる(どこまで及ぶかを図で見せる)
-    const impact = !hover && selected ? model.impacts.get(selected) : undefined
-    // 文書の構成図は、書き手が指した部品(ゾーンなら中の部品)を、何も選んでいない間ずっと浮かせる
+    // 文書の構成図は、書き手が指した部品(ゾーンなら中の部品)を、ホバーしていない間ずっと浮かせる
     const marked = highlight?.length ? new Set(spec.components.filter((c) => highlight.includes(c.id) || (c.zone && highlight.includes(c.zone))).map((c) => c.id)) : undefined
-    const reach = impact ? impactComponents(model, impact.targets) : !hover && !selComp ? marked : undefined
+    const reach = !hover ? marked : undefined
     // 手順をたどるときは、手順のやりとりにあたる線(向きは問わない)と、その手順の番号
     const nums = new Map<Spec["connections"][number], number[]>()
     const stepEdge = (x: { from: string; to: string }) => spec.connections.find((k) => (k.from === x.from && k.to === x.to) || (k.from === x.to && k.to === x.from))
@@ -760,9 +739,9 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
         nums.set(k, [...(nums.get(k) ?? []), j + 1])
         if (route.active) travel.set(k, k.from === x.from ? "forward" : "back")
       })
-    // 強調の起点: ホバー中の線 > ホバー中の部品 > 選択中の部品
+    // 強調の起点: ホバー中の線 > ホバー中の部品
     const hoverEdge = hover && "edge" in hover ? spec.connections[hover.edge] : undefined
-    const focusComp = hover && "node" in hover ? hover.node : hoverEdge ? null : selComp
+    const focusComp = hover && "node" in hover ? hover.node : null
     const isOn = (k: Spec["connections"][number]) =>
       route && reach === marked ? nums.has(k) : reach ? reach.has(k.from) && reach.has(k.to) : hoverEdge ? k === hoverEdge : !!focusComp && (k.from === focusComp || k.to === focusComp)
     const active = !!(hoverEdge || focusComp || reach?.size)
@@ -772,13 +751,13 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
     const nodes: Node[] = []
     const compNode = (n: ElkNode, parentId?: string): Node<CompData> => {
       const c = comps.get(n.id)!
-      const state = c.id === selComp ? "sel" : !active ? "idle" : related.has(c.id) ? "rel" : "dim"
+      const state = !active ? "idle" : related.has(c.id) ? "rel" : "dim"
       return {
         id: c.id,
         type: "comp",
         parentId,
         position: { x: n.x!, y: n.y! },
-        data: { id: c.id, name: c.name, tech: c.tech, kind: c.kind, change: c.change, review: model.review.get(c.id)?.status, state, flash: changed.has(c.id), impacts: model.impactsFor(c.id).map((x) => x.id) },
+        data: { id: c.id, name: c.name, tech: c.tech, desc: c.desc, kind: c.kind, change: c.change, review: model.review.get(c.id)?.status, state, flash: changed.has(c.id), impacts: model.impactsFor(c.id).map((x) => x.id) },
         draggable: false,
         width: NW,
         height: NH,
@@ -811,7 +790,7 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
     return { nodes, edges }
     // highlight は呼び出しごとに新しい配列になりうるので、中身(hlGiven・routeKey)で比べる
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [all, laid, model, selected, changed, hover, hlGiven, routeKey])
+  }, [all, laid, model, changed, hover, hlGiven, routeKey])
 
   return (
     <div ref={wrap} className="relative overflow-hidden rounded-xl border border-line bg-panel shadow-xs" style={{ height }}>
@@ -826,12 +805,10 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
         nodesFocusable={false}
         edgesFocusable={false}
         elementsSelectable={false}
-        onNodeClick={(_, n) => n.type === "comp" && select(n.id)}
         onNodeMouseEnter={(_, n) => n.type === "comp" && setHover({ node: n.id })}
         onNodeMouseLeave={() => setHover(null)}
         onEdgeMouseEnter={(_, e) => setHover({ edge: Number(e.id.slice(1)) })}
         onEdgeMouseLeave={() => setHover(null)}
-        onPaneClick={() => select(null)}
         // ホイールはページのスクロールに使う。拡大縮小は Ctrl/⌘ + ホイール、ピンチ、ボタンで
         zoomOnScroll={false}
         panOnScroll={false}

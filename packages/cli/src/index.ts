@@ -1,10 +1,10 @@
 import { execFileSync } from "node:child_process"
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http"
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, watch, writeFileSync } from "node:fs"
-import { basename, dirname, extname, join, relative, resolve, sep } from "node:path"
+import { basename, dirname, extname, join, relative, resolve } from "node:path"
 import { homedir } from "node:os"
 import { fileURLToPath } from "node:url"
-import { isSecretEnv, specCodes, validate, type Spec, type Validation } from "@shinaps/devview-schema"
+import { specCodes, validate, type Spec, type Validation } from "@shinaps/devview-schema"
 import { grammarsFor, langsFor } from "./highlight.js"
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -81,14 +81,9 @@ function load(file: string): Validation & { file: string } {
 }
 
 /* ---------- 実装レビューのコード ---------- */
-const MAX_SOURCE = 256 * 1024
 
-/**
- * 実装レビューが指すファイルの中身を集める。ビューアでリンク先へ飛ばずに、その場でファイル全体を読めるようにするため。
- * パスはスペックを置いたリポジトリ(git のルート、なければスペックのフォルダ)から読む。
- * 書き出した HTML は人に渡るので、ルートの外を指すパス・大きいファイル・バイナリ・本物の .env は入れない。
- */
-function collectSources(file: string, spec: Spec): { root: string; file: string; sources: Record<string, string> } {
+/** スペックのファイルの、リポジトリ(git のルート、なければスペックのフォルダ)からの相対パス。コピーする文でどのスペックかを示すのに使う */
+function specFile(file: string): { file: string } {
   const dir = dirname(file)
   let root = realpathSync(dir)
   try {
@@ -96,34 +91,16 @@ function collectSources(file: string, spec: Spec): { root: string; file: string;
   } catch {
     /* git の外 */
   }
-  const paths = codePaths(spec)
-  const out: Record<string, string> = {}
-  for (const p of paths) {
-    // 読めないファイル(権限・読む間の削除・壊れたリンク)は、範囲外と同じく入れずに進む。表示は差分だけになる
-    try {
-      // シンボリックリンクはたどった先で判定する(リポジトリ内のリンクからホームの秘密を読まない)
-      const abs = realpathSync(resolve(root, p))
-      // 名前とリンク先の両方で見る(config.txt -> .env のようなリンクで秘密を入れない)
-      if (isSecretEnv(p) || isSecretEnv(abs)) continue
-      const st = statSync(abs)
-      if (!abs.startsWith(root + sep) || !st.isFile() || st.size > MAX_SOURCE) continue
-      const text = readFileSync(abs, "utf8")
-      if (!text.includes("\0")) out[p] = text
-    } catch {
-      /* 入れない */
-    }
-  }
-  // root はビューアの「エディタで開く」で絶対パスを組み立てるのに使う。file はコピーする文でどのスペックかを示すのに使う
-  return { root, file: relative(root, realpathSync(file)), sources: out }
+  return { file: relative(root, realpathSync(file)) }
 }
 
-/** 実装レビューと文書が指すファイルのパス。中身を入れないファイルも、差分を色付けするので言語を決める対象に含める */
+/** 実装レビューと文書が指すファイルのパス。差分を色付けする言語を決めるのに使う */
 const codePaths = (spec: Spec) => new Set(specCodes(spec).map((x) => x.code.path))
 
-/** serve が1つのスペックと一緒に返す、コードの中身・言語・文法 */
+/** serve が1つのスペックと一緒に返す、スペックのファイル・言語・文法 */
 async function withCode(file: string, spec: Spec) {
   const langs = langsFor(codePaths(spec))
-  return { ...collectSources(file, spec), langs, grammars: await grammarsFor(Object.values(langs)) }
+  return { ...specFile(file), langs, grammars: await grammarsFor(Object.values(langs)) }
 }
 
 /**
@@ -298,7 +275,7 @@ async function publish(files: string[], out?: string): Promise<number> {
     return 1
   }
   // 文法は全スペックで共有するので1回だけ入れ、スペックごとにはパスと言語の対応だけを持たせる
-  const entries = vs.map((v) => ({ spec: v.spec!, ...collectSources(v.file, v.spec!), langs: langsFor(codePaths(v.spec!)) }))
+  const entries = vs.map((v) => ({ spec: v.spec!, ...specFile(v.file), langs: langsFor(codePaths(v.spec!)) }))
   const grammars = await grammarsFor(entries.flatMap((e) => Object.values(e.langs)))
   const tpl = join(VIEWER_DIST, "index.html")
   if (!existsSync(tpl)) {

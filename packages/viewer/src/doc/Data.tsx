@@ -57,10 +57,9 @@ function StoreIcon({ store }: { store: string }) {
 
 /** テーブル1つのカード(列の木と、使う部品)。データのビューと文書の埋め込みで使う */
 export function TableCard({ t }: { t: Table }) {
-  const { select, selected } = useUI()
   return (
-    <Card data-ref={t.name} current={selected === t.name}>
-      <CardHead onClick={() => select(t.name)} selected={selected === t.name}>
+    <Card data-ref={t.name}>
+      <CardHead>
         <StoreIcon store={t.store} />
         <CardTitle removed={t.change === "removed"}>{t.name}</CardTitle>
         <Change change={t.change} />
@@ -104,10 +103,9 @@ export function TableCard({ t }: { t: Table }) {
 
 /** バケット1つのカード(キーの形と決まり) */
 export function BucketCard({ b }: { b: Bucket }) {
-  const { select, selected } = useUI()
   return (
-    <Card data-ref={b.name} current={selected === b.name}>
-      <CardHead onClick={() => select(b.name)} selected={selected === b.name}>
+    <Card data-ref={b.name}>
+      <CardHead>
         <StoreIcon store={b.store} />
         <CardTitle removed={b.change === "removed"}>{b.name}</CardTitle>
         <Change change={b.change} />

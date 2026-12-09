@@ -13,7 +13,7 @@ import { ScrollArea } from "@/components/ui/scroll-area"
 import { IconButton } from "./parts"
 
 /**
- * 上の細いバー。画面は文書1枚なので、左のサイドバーは置かない(目次は文書の右、詳細はインスペクタ)。
+ * 上の細いバー。画面は文書1枚なので、左のサイドバーは置かない(目次は文書の右、詳細は文書の中)。
  * ここには、文書の切り替え(複数の文書をまとめた HTML のときだけ)・検索・検証・テーマだけを置く
  */
 export function TopBar({ onSearch }: { onSearch: () => void }) {
@@ -88,7 +88,7 @@ export function Toc() {
   const nav = useRef<HTMLElement>(null)
   const key = heads.map((h) => h.text).join("\n")
   useEffect(() => {
-    // 本文をスクロールする箱。広い画面では main、インスペクタを下に出す幅ではその外の箱になる
+    // 本文をスクロールする箱(main。狭い画面ではページ全体)
     let root = nav.current?.parentElement ?? null
     while (root && !/(auto|scroll)/.test(getComputedStyle(root).overflowY)) root = root.parentElement
     if (!root) return

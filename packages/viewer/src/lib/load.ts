@@ -14,9 +14,8 @@ function embedded(): unknown | null {
   }
 }
 
-type Sources = Record<string, string>
 /** langs はパス → 言語 id。文法(grammars)は publish では全スペックで1回、serve ではスペックごとに届く */
-type Code = { sources?: Sources; root?: string; file?: string; langs?: Record<string, string>; grammars?: LanguageRegistration[] }
+type Code = { file?: string; langs?: Record<string, string>; grammars?: LanguageRegistration[] }
 
 /**
  * スキーマ違反で読めないスペックの代わりに出す空のスペック。素のデータは既定値が埋まっておらず、描画のあちこちで落ちるので使わない。
@@ -32,7 +31,7 @@ function fromRaw(raw: unknown, source: Loaded["source"], extra?: Partial<Loaded>
   const rawId = (raw as { feature?: { id?: unknown } } | null)?.feature?.id
   const spec = validation.spec ?? unreadable(extra?.currentId ?? (typeof rawId === "string" && rawId ? rawId : "spec"))
   return {
-    model: buildModel(spec, code?.sources, code?.root, code?.file),
+    model: buildModel(spec, code?.file),
     validation,
     source,
     specs: [{ id: spec.feature.id, title: spec.feature.title, errors: validation.errors.length }],

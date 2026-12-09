@@ -502,7 +502,8 @@
       ],
       "scope": "既存の写真すべての一覧表示",
       "cost": "一覧のたびに原本を縮小して返すので、転送量と Worker の処理が増える",
-      "reversible": true
+      "reversible": "yes",
+      "reversibleWhy": "サムネイルの生成を戻せば、一覧はまた小さい画像を返す"
     },
     {
       "id": "I-2",
@@ -514,7 +515,8 @@
         "uploads"
       ],
       "scope": "発行した URL ごと(期限5分)",
-      "reversible": false
+      "reversible": false,
+      "reversibleWhy": "上書きされた画像は、元の画像を残していないので取り戻せない"
     }
   ],
   "questions": [
