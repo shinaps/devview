@@ -396,7 +396,7 @@ function DiffSide({ cell, first }: { cell?: DiffCell; first?: boolean }) {
 }
 
 /** 色付けしたコードの1行。fontStyle は shiki のビット(1: 斜体, 2: 太字) */
-function CodeLine({ tokens = [] }: { tokens?: Token[] }) {
+export function CodeLine({ tokens = [] }: { tokens?: Token[] }) {
   return (
     <span className="whitespace-pre">
       {tokens.map((t, i) => (

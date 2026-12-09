@@ -1,11 +1,12 @@
-import { LIST_KINDS, parseDoc, type DocBlock, type ListKind, type Story } from "@shinaps/devview-schema"
+import { fencePath, LIST_KINDS, parseDoc, type DocBlock, type ListKind, type Story } from "@shinaps/devview-schema"
 import { useMemo } from "react"
-import { Card, CardHead, Checks, chipsClass, CodeBlock, KindIcon, RefChip, RowId } from "../components/parts"
+import { Card, CardHead, Checks, chipsClass, CodeBlock, CodeLine, KindIcon, RefChip, RowId } from "../components/parts"
 import { Toc } from "../components/Shell"
 import { docText } from "../lib/doc"
 import { cn } from "@/lib/utils"
 import { Markdown } from "../components/Markdown"
 import { useSpecData } from "../lib/store"
+import { highlightLines } from "../lib/highlight"
 import { ArchCanvas } from "./ArchCanvas"
 import { Compare, FileTree, Stats } from "./Blocks"
 import { StateDiagram } from "./States"
@@ -85,7 +86,11 @@ function Block({ block: b }: { block: DocBlock }) {
     case "code":
       return (
         <pre className="my-6 overflow-x-auto rounded-lg border border-line bg-soft px-4 py-3 font-mono text-xs leading-5">
-          <code>{b.text}</code>
+          <code className="grid">
+            {highlightLines(b.text, fencePath(b.lang)).map((t, k) => (
+              <CodeLine key={k} tokens={t} />
+            ))}
+          </code>
         </pre>
       )
     case "list":

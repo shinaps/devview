@@ -507,6 +507,9 @@ function parseTrace(body: string[]): { spans: Span[]; bad: number[] } {
   return { spans, bad }
 }
 
+/** 文書のふつうのコードの囲みを色付けするときの、言語を表す仮のパス(CLI が文法を入れ、ビューアが同じパスで引く) */
+export const fencePath = (lang: string) => `code.${lang.toLowerCase()}`
+
 export function parseDoc(md: string): DocBlock[] {
   const out: DocBlock[] = []
   const lines = md.split("\n")

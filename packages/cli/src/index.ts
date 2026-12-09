@@ -4,7 +4,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realp
 import { basename, dirname, extname, join, relative, resolve } from "node:path"
 import { homedir } from "node:os"
 import { fileURLToPath } from "node:url"
-import { specCodes, validate, type Spec, type Validation } from "@shinaps/devview-schema"
+import { fencePath, parseDoc, specCodes, validate, type Spec, type Validation } from "@shinaps/devview-schema"
 import { grammarsFor, langsFor } from "./highlight.js"
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -94,8 +94,13 @@ function specFile(file: string): { file: string } {
   return { file: relative(root, realpathSync(file)) }
 }
 
-/** 実装レビューと文書が指すファイルのパス。差分を色付けする言語を決めるのに使う */
-const codePaths = (spec: Spec) => new Set(specCodes(spec).map((x) => x.code.path))
+/** 実装レビューと文書が指すファイルのパスと、文書のコードの囲みの言語。色付けする言語を決めるのに使う */
+const codePaths = (spec: Spec) =>
+  new Set([
+    ...specCodes(spec).map((x) => x.code.path),
+    // 文書のふつうのコードの囲み(JSON の例など)も、書いた言語で色付けする
+    ...parseDoc(spec.doc ?? "").flatMap((b) => (b.type === "code" && b.lang ? [fencePath(b.lang)] : [])),
+  ])
 
 /** serve が1つのスペックと一緒に返す、スペックのファイル・言語・文法 */
 async function withCode(file: string, spec: Spec) {

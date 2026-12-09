@@ -428,16 +428,24 @@ API ごとのカードに、説明・受け取る項目・返す項目・エラ�
 
 ## ふつうのコード
 
-`devview`・`diff` 以外の言語の囲みは、そのままコードとして出します。
+`devview`・`diff` などの部品以外の言語の囲みは、その言語で色を付けたコードとして出します。API のリクエストやレスポンスの例は `json`、コマンドは `sh` のように書きます。
 
 ````markdown
-```sh
-devview check .devview
+```json
+{
+  "id": "ph_01J9",
+  "url": "https://files.example.com/u_1/ph_01J9.jpg",
+  "createdAt": "2026-12-09T09:12:00Z"
+}
 ```
 ````
 
-```sh
-devview check .devview
+```json
+{
+  "id": "ph_01J9",
+  "url": "https://files.example.com/u_1/ph_01J9.jpg",
+  "createdAt": "2026-12-09T09:12:00Z"
+}
 ```
 
 ## 例: 運用手順(文書だけ)
