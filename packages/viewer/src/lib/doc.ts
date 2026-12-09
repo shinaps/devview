@@ -59,3 +59,17 @@ export function outline(spec: Spec): { level: number; text: string }[] {
 export function jumpToHeading(i: number) {
   reveal(document.querySelectorAll("main article [data-heading]")[i], "start")
 }
+
+/**
+ * 文書のどこかに手順図として描かれるフローの ID。フローの ID を直接置いたもの、置いたストーリーのフロー、ストーリーの一覧のすべて。
+ * データにあっても文書に描かれないフローは、そこへのリンクを付けても行き先がないので入れない
+ */
+export function drawnFlows(spec: Spec, flowsOf: (storyId: string) => { id: string }[]): Set<string> {
+  const flows = new Set(spec.flows.map((f) => f.id))
+  const out = new Set<string>()
+  for (const b of parseDoc(docText(spec))) {
+    if (b.type === "list" && b.what === "stories") flows.forEach((id) => out.add(id))
+    if (b.type === "embed") for (const id of b.ids) (flows.has(id) ? [{ id }] : flowsOf(id)).forEach((f) => out.add(f.id))
+  }
+  return out
+}
