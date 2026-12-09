@@ -53,7 +53,9 @@ export function chainEdges(groups: string[][], edges: [string, string][]): [stri
     for (const stack = [from]; stack.length; )
       for (const n of out.get(stack.pop()!) ?? []) {
         if (n === to) return true
-        if (!seen.has(n)) (seen.add(n), stack.push(n))
+        if (seen.has(n)) continue
+        seen.add(n)
+        stack.push(n)
       }
     return false
   }
