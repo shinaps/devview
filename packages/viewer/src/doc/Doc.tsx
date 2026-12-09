@@ -51,7 +51,8 @@ export function Doc() {
           <article className="text-base leading-[1.8]">
             <PlacedFlows value={placed}>
               {blocks.map((b, i) =>
-                i === headless ? (
+                // 前提は最初の置き場所にだけ出す(2つ目からは同じ前提が重なるだけ。check が知らせる)
+                b.type === "assumptions" && blocks.findIndex((x) => x.type === "assumptions") !== i ? null : i === headless ? (
                   // 目次の項目の送り先。中身の部品ごと包む(1つの書き方から部品が複数出ることがあるので、最初の部品の上を指す)
                   <div key={i} data-heading data-toc="questions" className="scroll-mt-6">
                     <Block block={b} />
@@ -61,18 +62,31 @@ export function Doc() {
                 ),
               )}
             </PlacedFlows>
-            {/* データに書いた前提は、文書のどこに置くかを書き手に選ばせず、終わりに必ず出す(数字や判断の前提が読み手に見えないままにならないように) */}
-            {model.spec.assumptions.length > 0 && (
-              <section data-assumptions className="mt-10 border-t border-line pt-4">
-                <h2 className="mb-2 text-sm font-semibold text-muted-foreground">前提</h2>
-                <Markdown text={model.spec.assumptions.map((a) => `- ${a}`).join("\n")} />
-              </section>
-            )}
+            {/* 書き手が前提の置き場所(```devview assumptions)を選ばなかったときも、終わりに必ず出す(数字や判断の前提が読み手に見えないままにならないように) */}
+            {!blocks.some((b) => b.type === "assumptions") && <Assumptions end />}
           </article>
         </Column>
         <Toc />
       </div>
     </div>
+  )
+}
+
+/**
+ * データに書いた前提。```devview assumptions を置いた所か、置かなければ文書の終わりに出す
+ * (「Node 22 が要る」のような手順より前に要る前提は、終わりに回すと手順を始めてから気づくことになる)。
+ * 見出しは目次に載せない(目次は [data-heading] の数と並びで outline と対応しているので、ここで増やすとずれる)
+ */
+function Assumptions({ end }: { end?: boolean }) {
+  const { model } = useSpecData()
+  if (!model.spec.assumptions.length) return null
+  return (
+    <section data-assumptions className={end ? "mt-10 border-t border-line pt-4" : "my-6 rounded-lg border border-line px-4 py-3"}>
+      <h2 className="mb-2 text-sm font-semibold text-muted-foreground">前提</h2>
+      <div className="[&>:first-child]:mt-0 [&>:last-child]:mb-0">
+        <Markdown text={model.spec.assumptions.map((a) => `- ${a}`).join("\n")} />
+      </div>
+    </section>
   )
 }
 
@@ -259,6 +273,8 @@ function Block({ block: b }: { block: DocBlock }) {
       )
     case "embed":
       return <Embeds ids={b.ids} />
+    case "assumptions":
+      return <Assumptions />
   }
 }
 

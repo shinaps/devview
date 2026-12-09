@@ -1,4 +1,4 @@
-import { Check, CircleAlert, CircleHelp, Info, Lightbulb, TriangleAlert, type LucideIcon } from "lucide-react"
+import { BadgeAlert, Check, CircleAlert, Info, Lightbulb, TriangleAlert, type LucideIcon } from "lucide-react"
 import { Fragment, type ReactNode } from "react"
 import { FONT, rem, textWidth } from "@/lib/measure"
 import { cn, reveal } from "@/lib/utils"
@@ -71,7 +71,9 @@ const joinLines = (lines: string[]) => lines.reduce((acc, l, i) => (i ? acc + jo
 const ALERTS: Record<string, { label: string; icon: LucideIcon; className: string }> = {
   NOTE: { label: "メモ", icon: Info, className: "border-line bg-soft" },
   TIP: { label: "ヒント", icon: Lightbulb, className: "border-[color-mix(in_srgb,var(--color-new)_35%,transparent)] bg-[color-mix(in_srgb,var(--color-new)_7%,transparent)] [&>svg]:text-new" },
-  IMPORTANT: { label: "決めてほしいこと", icon: CircleHelp, className: "border-primary-ring bg-primary-soft [&>svg]:text-primary" },
+  // 問いのアイコン・アクセント色(未決事項の部品の見た目)にしない。基準や決まりを目立たせるのにも使われ、問いの色だと判断を求められていると読み違える。
+  // 感嘆符と、どの種類の色でもない濃い地の色の枠にする
+  IMPORTANT: { label: "決めてほしいこと", icon: BadgeAlert, className: "border-[color-mix(in_srgb,var(--color-ink)_45%,transparent)] bg-soft [&>svg]:text-ink" },
   WARNING: { label: "注意", icon: TriangleAlert, className: "border-[color-mix(in_srgb,var(--color-mod)_40%,transparent)] bg-[color-mix(in_srgb,var(--color-mod)_8%,transparent)] [&>svg]:text-mod" },
   CAUTION: { label: "危険", icon: CircleAlert, className: "border-[color-mix(in_srgb,var(--color-err)_40%,transparent)] bg-[color-mix(in_srgb,var(--color-err)_7%,transparent)] [&>svg]:text-err" },
 }
@@ -156,7 +158,7 @@ function blocks(lines: string[]): ReactNode[] {
       }
       case "quote": {
         // GitHub と同じ囲みの書き方(> [!NOTE] など)。種類で色とアイコンを変える
-        // 「> [!IMPORTANT] 戻す基準」のように種類の後ろに見出しを書けば、既定の見出しの代わりに出す
+        // 「> [!IMPORTANT] 戻す基準」のように種類の後ろに見出しを書けば、既定の見出しの代わりにそのまま出す
         //(決まりや基準を目立たせたいだけの囲みに「決めてほしいこと」と出ると、判断を求められていると読み違える)
         const alert = /^\[!(\w+)\]\s*(.*)$/.exec(p.lines[0] ?? "")
         const A = alert && ALERTS[alert[1].toUpperCase()]

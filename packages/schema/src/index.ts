@@ -244,8 +244,12 @@ export const Field = z.object({
 
 export const Endpoint = z.object({
   id: doc(Id, "E-n"),
-  method: z.enum(["GET", "POST", "PUT", "PATCH", "DELETE"]),
-  path: Text,
+  // REST の動詞だけだと、tRPC・GraphQL・gRPC のような手続き名の API を「POST /api/trpc/x」と無理に書くことになるので、手続き型の種類も受ける
+  method: doc(
+    z.enum(["GET", "POST", "PUT", "PATCH", "DELETE", "query", "mutation", "subscription", "rpc"]),
+    "REST は `GET` / `POST` / `PUT` / `PATCH` / `DELETE`。手続き名で呼ぶ API(tRPC・GraphQL・gRPC など)は `query`(読む)/ `mutation`(変える)/ `subscription`(購読)/ `rpc`(そのほか)",
+  ),
+  path: doc(Text, "REST はパス(例: `/photos/:id`)。手続き型(query など)は手続き名(例: `expense.create`)"),
   component: Id,
   summary: Text.default(""),
   auth: Text.default(""),
@@ -257,7 +261,11 @@ export const Endpoint = z.object({
   replacedBy: Id.optional(),
   request: z.array(Field).default([]),
   response: z.object({ status: Text, fields: z.array(Field).default([]) }),
-  errors: z.array(z.object({ status: Text, code: Text, desc: Text.default("") })).default([]),
+  // HTTP の数字を持たない API(tRPC のエラーコードなど)もあるので、status と code はどちらか一方でよい(両方ないものは check が知らせる)
+  errors: doc(
+    z.array(z.object({ status: doc(Text.optional(), "HTTP の状態(例: `404`)"), code: doc(Text.optional(), "エラーの名前(例: `UNAUTHORIZED`)"), desc: Text.default("") })).default([]),
+    "`status` と `code` のどちらかは書く。HTTP の数字がない API は `code` だけ",
+  ),
 })
 
 /** データの列。書き方は Field と同じ */
@@ -406,7 +414,7 @@ export const Spec = z.object({
   decisions: z.array(Decision).default([]),
   impacts: z.array(Impact).default([]),
   questions: z.array(Question).default([]),
-  assumptions: doc(z.array(Text), "前提(文字列)。文書の終わりに「前提」として必ず出るので、本文に書き写さない").default([]),
+  assumptions: doc(z.array(Text), "前提(文字列)。文書に `` ```devview assumptions `` を置けばその所に、置かなければ文書の終わりに「前提」として必ず出るので、本文に書き写さない").default([]),
   review: Review.optional(),
   // 文書(Markdown)。エージェントは JSON の中ではなく、同じ名前の .md(<id>.md)に書き、CLI が読み込んでここに入れる。
   // 長い Markdown を JSON の文字列に入れると、改行や引用符の書き方で崩れやすいため
@@ -537,6 +545,7 @@ export function specCodes(spec: Spec) {
  * - ```devview``` + 中身の JSON(zones・components・connections) : データとは別の構成図をその場で描く
  * - ```diff path/to/file.ts:58``` + 中身(unified 形式) : 左右に並べた差分
  * - ```devview api``` : 種類の名前を1つだけ書くと一覧(LIST_KINDS)。データにあるその種類の要素を並べる
+ * - ```devview assumptions``` : データの前提(assumptions)をそこに出す。置かなければ文書の終わりに出る
  * - ```timeline``` + 「時刻 出来事」の行 : 時系列
  * - ```states``` + 「状態 -> 状態: きっかけ」の行 : 状態遷移図
  * - ```tree``` + 字下げしたパスの行(後ろに + / ~ / - と説明) : ファイルツリー
@@ -550,6 +559,7 @@ export type DocBlock =
   | { type: "md"; text: string; line: number }
   | { type: "embed"; ids: string[]; line: number }
   | { type: "list"; what: string; line: number }
+  | { type: "assumptions"; line: number }
   | { type: "timeline"; items: { at: string; text: string }[]; line: number }
   | { type: "arch"; ids: string[]; inline?: string; line: number }
   | { type: "er"; ids: string[]; line: number }
@@ -717,9 +727,11 @@ export function parseDoc(md: string): DocBlock[] {
             ? { type: "arch", ids: [], line }
             : words.length === 1 && words[0] === "tables"
               ? { type: "er", ids: [], line }
-              : words.length === 1 && words[0] in LIST_KINDS
-                ? { type: "list", what: words[0], line }
-                : { type: "embed", ids: words, line },
+              : words.length === 1 && words[0] === "assumptions"
+                ? { type: "assumptions", line }
+                : words.length === 1 && words[0] in LIST_KINDS
+                  ? { type: "list", what: words[0], line }
+                  : { type: "embed", ids: words, line },
       )
     else if (lang === "timeline")
       out.push({
@@ -981,6 +993,7 @@ export function validate(raw: unknown): Validation {
     })
   }
   spec.endpoints.forEach((e, i) => {
+    e.errors.forEach((x, j) => need(!!(x.status || x.code), `endpoints.${i}.errors.${j}`, `${e.id} のエラーに status(HTTP の状態)か code(エラーの名前)を書いてください`))
     checkFields(e.request, `endpoints.${i}.request`)
     checkFields(e.response.fields, `endpoints.${i}.response.fields`)
   })
@@ -1036,7 +1049,7 @@ export function validate(raw: unknown): Validation {
           continue
         }
         // 小文字の語だけなら、種類の名前のつもりのことが多い。書ける種類を添える
-        b.ids.forEach((id) => need(all.has(id) || focusIds.has(id), at, /^[a-z]+$/.test(id) ? `参照 "${id}" がありません(種類の名前として書けるのは components / tables / ${Object.keys(LIST_KINDS).join(" / ")})` : `参照 "${id}" がありません`))
+        b.ids.forEach((id) => need(all.has(id) || focusIds.has(id), at, /^[a-z]+$/.test(id) ? `参照 "${id}" がありません(種類の名前として書けるのは components / tables / assumptions / ${Object.keys(LIST_KINDS).join(" / ")})` : `参照 "${id}" がありません`))
       }
       if (b.type === "arch" && b.inline !== undefined) {
         const r = parseInlineArch(b.inline)
@@ -1051,6 +1064,7 @@ export function validate(raw: unknown): Validation {
             for (const c of t.columns)
               if (c.change === "modified" && !c.before && !c.renamedFrom) warnings.push({ path: at, message: `${t.name}.${c.name} は変更(modified)ですが、変更前の値(before)がありません。何が変わったかを強調できません` })
       }
+      if (b.type === "assumptions" && !spec.assumptions.length) warnings.push({ path: at, message: "```devview assumptions を置きましたが、データに前提(assumptions)がありません" })
       if (b.type === "list") need(b.what in LIST_KINDS, at, `一覧 "${b.what}" はありません(${Object.keys(LIST_KINDS).join(" / ")})`)
       if (b.type === "diff") need(!!b.code.diff?.trim(), at, `${b.code.path} の差分が空です`)
       if (b.type === "states") {
@@ -1069,6 +1083,8 @@ export function validate(raw: unknown): Validation {
       if (b.type === "compare") need(b.sides[1].trim() !== "", at, "```compare の中を --- の行で左右に分けてください")
       if (b.type === "stats") b.items.forEach((x, k) => x.label || warnings.push({ path: `文書 ${b.line + k + 1} 行目`, message: "数値の行は「値 | 説明 | 補足 | good/bad/warn」の形で、説明まで書いてください" }))
     }
+    // 前提は1か所にまとめて出す。2つ目からは同じ前提が重ねて出るだけなので、ビューアは最初の所にだけ出す
+    blocks.filter((b) => b.type === "assumptions").slice(1).forEach((b) => warnings.push({ path: `文書 ${b.line} 行目`, message: "```devview assumptions が2つ以上あります。前提は最初の所にだけ出るので、1つにしてください" }))
     const prose = blocks.reduce((n, b) => n + (b.type === "md" ? b.text.replace(/\s/g, "").length : 0), 0)
     // 本文の「手順 N」は、フローの手順の数を超えない(再生の番号や手順の一覧と照らして読まれるので、ずれると辿れない)
     const most = Math.max(0, ...spec.flows.map((f) => f.steps.length))

@@ -93,12 +93,13 @@ export function EndpointCard({ e }: { e: Endpoint }) {
         {e.errors.length > 0 && (
           <Part head="エラー">
             <ul className="grid gap-1">
-              {e.errors.map((x) => (
-                <li key={`${x.status}${x.code}`} className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-2.5">
-                  <code className="text-err">{x.status}</code>
+              {e.errors.map((x, i) => (
+                // HTTP の数字がないエラー(tRPC のエラーコードなど)は、数字の代わりにエラーの名前を赤い列に出す
+                <li key={i} data-error className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-2.5">
+                  <code className="text-err">{x.status ?? x.code}</code>
                   <span>
-                    <code className="text-xs">{x.code}</code>
-                    {x.desc && <span className="ml-2 text-muted-foreground">{x.desc}</span>}
+                    {x.status && x.code && <code className="text-xs">{x.code}</code>}
+                    {x.desc && <span className={cn(x.status && x.code && "ml-2", "text-muted-foreground")}>{x.desc}</span>}
                   </span>
                 </li>
               ))}

@@ -14,6 +14,17 @@ const spec = JSON.parse(readFileSync(join(root, "examples/cloudflare-upload.json
 spec.data.tables.push(...JSON.parse(readFileSync(join(root, "catalog/shop-tables.json"), "utf8")).tables)
 // 未決事項の決める人・期限・推す理由の見本は、サンプルのデータを変えずにカタログでだけ足す
 Object.assign(spec.questions.find((q: { id: string }) => q.id === "Q-1"), { owner: "PM", due: "2026-12-20", reason: "iPhone の利用者が多く、書き出し直しの手間で投稿をやめる人を減らしたいため。" })
+// 手続き名で呼ぶ API(tRPC など)の見本も、カタログでだけ足す(写真のアップロードのサンプルは REST なので)
+spec.endpoints.push({
+  id: "E-9",
+  method: "mutation",
+  path: "photo.rename",
+  component: "api",
+  summary: "写真の名前を変える。",
+  request: [{ name: "id", type: "string", required: true, desc: "写真の ID" }, { name: "name", type: "string", required: true, desc: "新しい名前" }],
+  response: { status: "200", fields: [] },
+  errors: [{ code: "UNAUTHORIZED", desc: "ログインしていない" }, { code: "NOT_FOUND", desc: "写真がない" }],
+})
 spec.feature = { ...spec.feature, id: "catalog", title: "devview 部品カタログ", summary: "文書に埋め込める書き方と部品の一覧" }
 const file = join(mkdtempSync(join(tmpdir(), "devview-catalog-")), "catalog.json")
 writeFileSync(file, JSON.stringify(spec))
