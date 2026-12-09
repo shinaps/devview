@@ -35,7 +35,13 @@ for (const f of files) writeFileSync(f, readFileSync(f, "utf8").replace(`"versio
 // 次の変更を書く「次の版」の見出しは残す(なくすと、次の変更の書き場所がなくなり書き忘れる)
 writeFileSync("CHANGELOG.md", log.replace("## 次の版\n", `## 次の版\n\n## ${next}\n`))
 
-run("pnpm", ["verify"])
+try {
+  run("pnpm", ["verify"])
+} catch {
+  // 版を上げたファイルを元に戻す(残すと、次の実行が「コミットしていない変更」で止まり、手で戻す手間が要った)
+  run("git", ["checkout", "--", ...files, "CHANGELOG.md"])
+  die("verify に失敗したので、版は上げずに元に戻しました")
+}
 run("git", ["add", ...files, "CHANGELOG.md"])
 run("git", ["commit", "-q", "-m", `版を ${next} にする`])
 run("git", ["push", "-q", "origin", "main"])
