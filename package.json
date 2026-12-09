@@ -13,6 +13,7 @@
     "lint": "pnpm -r lint",
     "smoke": "node --import tsx scripts/smoke.mjs",
     "skill": "node --import tsx scripts/skill-reference.ts",
+    "catalog": "node --import tsx scripts/catalog.ts",
     "verify": "pnpm typecheck && pnpm lint && pnpm build && pnpm check examples && pnpm smoke"
   },
   "devDependencies": {

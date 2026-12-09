@@ -69,6 +69,14 @@ rm ~/.local/bin/devview             # リンクだけを消す(pnpm link の場�
 rm ~/.claude/skills/devview-design ~/.claude/skills/devview-review   # リンクだけを消す
 ```
 
+## 部品カタログ
+
+文書(`doc`)で使える書き方と、その描かれ方を並べた1枚のページを書き出せます(簡易のストーリーブック)。書き方の正本は `catalog/parts.md` です。
+
+```sh
+pnpm catalog -o devview-catalog.html
+```
+
 ## 構成
 
 | パッケージ | 役割 |

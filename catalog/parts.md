@@ -1,0 +1,187 @@
+文書(`doc`)で使える書き方と部品の一覧です。各項目は、上が書き方、下がその描かれ方です。中身のデータは、サンプル「写真のアップロード」のものを使っています。
+
+## 地の文
+
+### 見出し・段落・箇条書き
+
+````markdown
+### 決めてほしいこと
+
+URL の期限は5分にしました。理由は次の2つです。
+
+- 漏れたときの被害を短くする
+- アップロードには十分な長さ
+
+1. 期限を決める
+2. サイズの上限を決める
+````
+
+### 決めてほしいこと
+
+URL の期限は5分にしました。理由は次の2つです。
+
+- 漏れたときの被害を短くする
+- アップロードには十分な長さ
+
+1. 期限を決める
+2. サイズの上限を決める
+
+### 強調・コード・引用・リンク
+
+````markdown
+**ここが一番大事です。** 列は `thumb_key` です。
+
+> 消した写真は戻せません。
+
+[公式の説明](https://developers.cloudflare.com/r2/) と [API の E-1](#E-1)
+````
+
+**ここが一番大事です。** 列は `thumb_key` です。
+
+> 消した写真は戻せません。
+
+[公式の説明](https://developers.cloudflare.com/r2/) と [API の E-1](#E-1)
+
+### 要素へのチップ
+
+文の中で `[[ID]]` と書くと、その要素へのチップになります。見るべき所(`R-n`)は、文書の中のそのカードへ送ります。
+
+````markdown
+登録は [[E-2]]、テーブルは [[photos]]、見るべき所は [[R-1]] です。
+````
+
+登録は [[E-2]]、テーブルは [[photos]]、見るべき所は [[R-1]] です。
+
+## 要素の部品
+
+囲みの1行目に `devview` と ID を書くと、ID の種類に合った部品が出ます。
+
+### API
+
+````markdown
+```devview E-1
+```
+````
+
+```devview E-1
+```
+
+### テーブル・バケット
+
+````markdown
+```devview photos uploads
+```
+````
+
+```devview photos uploads
+```
+
+### ストーリー
+
+````markdown
+```devview US-1
+```
+````
+
+```devview US-1
+```
+
+### フロー(シーケンス図)
+
+````markdown
+```devview F-1
+```
+````
+
+```devview F-1
+```
+
+### 影響
+
+````markdown
+```devview I-1 I-2
+```
+````
+
+```devview I-1 I-2
+```
+
+### 実装レビューの見るべき所
+
+````markdown
+```devview R-2
+```
+````
+
+```devview R-2
+```
+
+### 判断・未決事項
+
+````markdown
+```devview D-1 Q-1
+```
+````
+
+```devview D-1 Q-1
+```
+
+## 構成図
+
+`arch` の後ろに部品(またはゾーン)の ID を書くと、それを強調します。何も書かなければ全体を出します。
+
+````markdown
+```devview arch api files
+```
+````
+
+```devview arch api files
+```
+
+部品の ID だけを書いても、その部品を強調した構成図になります。
+
+````markdown
+```devview web
+```
+````
+
+```devview web
+```
+
+## 差分
+
+`diff` の後ろにパス(と行)を書き、中身に unified 形式の差分を書くと、左右に並べて出します。
+
+````markdown
+```diff api/src/routes/photos.ts:31
+@@ -28,5 +28,6 @@ export const create = route.post(async (c) => {
+   const row = await insertPhoto(c, key)
+-  return c.json({ id: row.id }, 201)
++  const url = await sign(c.env.PHOTOS, key, { method: "GET", expiresIn: 3600 })
++  return c.json({ id: row.id, url }, 201)
+ })
+```
+````
+
+```diff api/src/routes/photos.ts:31
+@@ -28,5 +28,6 @@ export const create = route.post(async (c) => {
+   const row = await insertPhoto(c, key)
+-  return c.json({ id: row.id }, 201)
++  const url = await sign(c.env.PHOTOS, key, { method: "GET", expiresIn: 3600 })
++  return c.json({ id: row.id, url }, 201)
+ })
+```
+
+## ふつうのコード
+
+`devview`・`diff` 以外の言語の囲みは、そのままコードとして出します。
+
+````markdown
+```sh
+devview check .devview
+```
+````
+
+```sh
+devview check .devview
+```

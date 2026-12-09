@@ -36,6 +36,8 @@ execFileSync("pnpm", ["skill", "--check"], { cwd: root, stdio: ["ignore", "ignor
   execFileSync("node", [join(root, "packages/cli/bin/devview.js"), "check", join(dir, "template.json")], { stdio: ["ignore", "ignore", "inherit"] })
 }
 execFileSync("node", [join(root, "packages/cli/bin/devview.js"), "publish", ...examples, "-o", html], { stdio: "inherit" })
+// 部品カタログ: 書き出せる(カタログの書き方が check を通る)
+execFileSync("pnpm", ["catalog", "-o", join(dir, "catalog.html")], { cwd: root, stdio: ["ignore", "ignore", "inherit"] })
 
 // 書き出しの中身: 本物の .env(リンク経由も)は入れず、見本は入れる。参照するファイルの言語の文法だけが入る。
 // .env は利用者のグローバルの git ignore で無視されがちなので、リポジトリに置かずここで作る
