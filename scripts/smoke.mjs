@@ -205,6 +205,9 @@ await Promise.all([
   cli("publish", join(root, "scripts/fixtures/procedure.json"), "-o", join(dir, "procedure.html")),
   // API の変更前と変更後を確かめる文書も、単独で書き出す
   cli("publish", join(root, "scripts/fixtures/api-migration.json"), "-o", join(dir, "api-migration.html")),
+  // 運用手順書(コードのコピー・見出しへのリンクなど)も単独で書き出し、サンドボックスの枠で開くページも作る
+  cli("publish", join(root, "scripts/fixtures/runbook.json"), "-o", join(dir, "runbook.html")),
+  (async () => writeFileSync(join(dir, "runbook-frame.html"), `<!doctype html><body style="margin:0"><iframe src="runbook.html" sandbox="allow-scripts" style="border:0;width:100vw;height:100vh"></iframe>`))(),
 ])
 
 // 前の種類の名前(r2・d1・kv)で書いたデータも通り、今の名前で読まれる(examples は今の名前で書くので、前の名前はここで確かめる)
@@ -1498,11 +1501,8 @@ const checkDecide = async () => {
 
 // API の変更前と変更後: 項目の前の型が取り消し線で今の型と並び、改名が1行で出て、見出しに前のパスが出る。
 // 影響のカードの赤い縁は戻せるかで決まり、費用があっても戻せる影響は赤くない
-// 運用手順書: コードのコピー・見出しへのリンク・IMPORTANT の囲み・表のセルの識別子の折れ方・比較の行・チェックリストを確かめる文書も、単独で書き出す
-execFileSync("node", [join(root, "packages/cli/bin/devview.js"), "publish", join(root, "scripts/fixtures/runbook.json"), "-o", join(dir, "runbook.html")], { stdio: "ignore" })
-// クリップボードを使えない枠(同一オリジンを許さないサンドボックス)でも、コピーのボタンが知らせを出すか
-writeFileSync(join(dir, "runbook-frame.html"), `<!doctype html><body style="margin:0"><iframe src="runbook.html" sandbox="allow-scripts" style="border:0;width:100vw;height:100vh"></iframe>`)
-
+// 運用手順書: コードのコピー・見出しへのリンク・IMPORTANT の囲み・表のセルの識別子の折れ方・比較の行・チェックリストを確かめる。
+// runbook-frame.html はクリップボードを使えない枠(同一オリジンを許さないサンドボックス)で開く
 const checkRunbook = async () => {
   const fail = (m) => failures.push(`[runbook] ${m}`)
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" })

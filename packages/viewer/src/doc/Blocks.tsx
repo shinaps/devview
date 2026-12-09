@@ -167,6 +167,7 @@ export function Compare({ heads, sides }: { heads: string[]; sides: string[] }) 
     const n = left.length
     // 狭い画面では1列になるので、左の見出しと項目、右の見出しと項目の順に並べ直す(行の順のままだと左右が交互に混ざる)
     const order = (side: number, row: number) => ({ "--o": side * (n + 1) + row }) as CSSProperties
+    // 片側だけに見出しがあっても両側に置く(片側だけだと、項目が1つずつ前に詰まり、左右の行がずれる)
     const head = (i: number) =>
       heads.some(Boolean) ? (
         <h4 key={`h${i}`} className={cn(sideHead, "max-md:order-(--o)", i > 0 && "md:border-l max-md:border-t")} style={order(i, 0)}>
