@@ -1,0 +1,48 @@
+{
+  "specVersion": "0.1",
+  "feature": { "id": "procedure", "title": "経費の登録(tRPC)", "summary": "手続き名で呼ぶ API と、手順より前に読む前提を置いた文書。", "updated": "2026-12-10" },
+  "components": [
+    { "id": "web", "name": "Web", "kind": "browser", "tech": "Next.js" },
+    { "id": "api", "name": "API", "kind": "worker", "tech": "tRPC" },
+    { "id": "db", "name": "DB", "kind": "postgres", "tech": "PostgreSQL" }
+  ],
+  "connections": [
+    { "from": "web", "to": "api", "label": "手続きを呼ぶ" },
+    { "from": "api", "to": "db", "label": "経費を書く" }
+  ],
+  "endpoints": [
+    {
+      "id": "E-1",
+      "method": "mutation",
+      "path": "expense.create",
+      "component": "api",
+      "summary": "経費を1件登録する。",
+      "auth": "ログイン",
+      "request": [{ "name": "amount", "type": "number", "required": true, "desc": "金額(円)" }],
+      "response": { "status": "200", "fields": [{ "name": "id", "type": "string", "desc": "登録した経費の ID" }] },
+      "errors": [
+        { "code": "UNAUTHORIZED", "desc": "ログインしていない" },
+        { "code": "BAD_REQUEST", "desc": "金額が 0 以下" }
+      ]
+    },
+    {
+      "id": "E-2",
+      "method": "subscription",
+      "path": "expense.onCreated",
+      "component": "api",
+      "summary": "登録された経費を受け取り続ける。",
+      "response": { "status": "200", "fields": [{ "name": "id", "type": "string", "desc": "登録された経費の ID" }] }
+    },
+    {
+      "id": "E-3",
+      "method": "GET",
+      "path": "/health",
+      "component": "api",
+      "summary": "動いているかを返す。",
+      "response": { "status": "200" },
+      "errors": [{ "status": "503", "code": "UNAVAILABLE", "desc": "DB につながらない" }]
+    }
+  ],
+  "questions": [{ "id": "Q-1", "text": "金額の上限を設けるかを決めてください" }],
+  "assumptions": ["Node 22・pnpm 9 が要る", "DB の接続先は既存の環境変数を使う"]
+}

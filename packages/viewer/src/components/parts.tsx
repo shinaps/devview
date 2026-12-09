@@ -655,11 +655,13 @@ export function KindGlyph({ kind, className }: { kind: ComponentKind; className?
   )
 }
 
-const METHOD_TONE: Record<string, string> = { GET: "text-primary", POST: "text-new", PUT: "text-new", PATCH: "text-new", DELETE: "text-err" }
+// 手続き型の API(tRPC など)も、読む(query)は GET、変える(mutation)は POST と同じ色にして、REST と並んでも読み分けられるようにする
+const METHOD_TONE: Record<string, string> = { GET: "text-primary", POST: "text-new", PUT: "text-new", PATCH: "text-new", DELETE: "text-err", query: "text-primary", mutation: "text-new", subscription: "text-primary" }
 
 export function Method({ method }: { method: string }) {
   return (
-    <span className={cn("inline-block h-5 w-12 flex-none rounded-sm border border-line bg-soft text-center font-mono text-fine leading-4.5 font-semibold text-muted-foreground", METHOD_TONE[method])}>
+    // 幅は最小だけ揃え、「subscription」のような長い札は広げる(固定の幅だと切れる)
+    <span data-method className={cn("inline-block h-5 min-w-12 flex-none rounded-sm border border-line bg-soft px-1 text-center font-mono text-fine leading-4.5 font-semibold text-muted-foreground", METHOD_TONE[method])}>
       {method}
     </span>
   )

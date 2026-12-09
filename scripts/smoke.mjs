@@ -8,7 +8,7 @@ import { homedir, tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { chromium } from "playwright-core"
-import { Kind } from "../packages/schema/src/index.ts"
+import { Kind, validate } from "../packages/schema/src/index.ts"
 
 const root = resolve(fileURLToPath(import.meta.url), "../..")
 const dir = mkdtempSync(join(tmpdir(), "devview-smoke-"))
@@ -98,6 +98,20 @@ execFileSync("pnpm", ["catalog", "-o", join(dir, "catalog.html")], { cwd: root, 
 
 // 未決事項・目次・実装レビューの要約・列の名前の変更を確かめる文書は、単独でも書き出す(文書の切り替えの並びに頼らずに開くため)
 execFileSync("node", [join(root, "packages/cli/bin/devview.js"), "publish", join(root, "scripts/fixtures/decide-review.json"), "-o", join(dir, "decide.html")], { stdio: "ignore" })
+
+// 手続き型の API・前提の置き場所・IMPORTANT の囲みを確かめる文書も、単独で書き出す
+execFileSync("node", [join(root, "packages/cli/bin/devview.js"), "publish", join(root, "scripts/fixtures/procedure.json"), "-o", join(dir, "procedure.html")], { stdio: "ignore" })
+// check: 前提の置き場所を2つ書いたら注意し、status も code もないエラーは通さない
+{
+  const spec = JSON.parse(readFileSync(join(root, "scripts/fixtures/procedure.json"), "utf8"))
+  const md = readFileSync(join(root, "scripts/fixtures/procedure.md"), "utf8")
+  const twice = validate({ ...spec, doc: `${md}\n\`\`\`devview assumptions\n\`\`\`\n` })
+  if (!twice.warnings.some((w) => w.message.includes("devview assumptions が2つ以上"))) failures.push("[procedure] ```devview assumptions を2つ置いても check が注意しない")
+  if (!validate({ ...spec, doc: md }).ok) failures.push("[procedure] 手続き型の API と code だけのエラーが check を通らない")
+  const bare = structuredClone(spec)
+  bare.endpoints[0].errors.push({ desc: "名前も数字もない" })
+  if (!validate({ ...bare, doc: md }).errors.some((e) => e.path === "endpoints.0.errors.2")) failures.push("[procedure] status も code もないエラーを check が知らせない")
+}
 
 // 埋め込みの枠。claude.ai のアーティファクトがどちらで開くかは決まっていないので両方試す
 const frames = {
@@ -1046,6 +1060,71 @@ const checkDecide = async () => {
   await ctx.close()
 }
 
+// IMPORTANT の囲みは未決事項(問い)と別のアイコン・色で、書き手の見出しのまま出る。前提は ```devview assumptions の所に1度だけ出る。
+// 手続き型の API のカードは、メソッドの札・手続き名・エラーの名前(数字のないもの)を出す
+const checkProcedure = async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" })
+  const page = await ctx.newPage()
+  const fail = (m) => failures.push(`[procedure] ${m}`)
+  await page.goto(base + "procedure.html")
+  await page.locator("main article").first().waitFor({ timeout: 10000 }).catch(() => {})
+  await page.locator('main article [data-ref="E-1"]').first().waitFor({ timeout: 5000 }).catch(() => {})
+  const r = await page.evaluate(() => {
+    const art = document.querySelector("main article")
+    const color = (v) => {
+      const s = document.createElement("span")
+      s.style.color = v
+      art.append(s)
+      const c = getComputedStyle(s).color
+      s.remove()
+      return c
+    }
+    const alert = [...art.querySelectorAll("[data-alert]")].find((a) => a.textContent.includes("戻す基準"))
+    const icon = alert?.querySelector("svg")
+    const assumptions = [...art.querySelectorAll("[data-assumptions]")]
+    const step = [...art.querySelectorAll("li")].find((l) => l.textContent.includes("pnpm install"))
+    const card = (id) => art.querySelector(`[data-ref="${id}"]`)
+    const method = (id) => card(id)?.querySelector("[data-method]")
+    return {
+      alert: !!alert,
+      label: alert?.querySelector("span")?.textContent,
+      iconClass: icon?.getAttribute("class") ?? "",
+      iconColor: icon ? getComputedStyle(icon).color : "",
+      border: alert ? getComputedStyle(alert).borderTopColor : "",
+      primary: color("var(--color-primary)"),
+      primaryRing: color("var(--color-primary-ring)"),
+      assumptions: assumptions.length,
+      assumptionsText: assumptions[0]?.textContent ?? "",
+      beforeStep: !!(assumptions[0] && step && assumptions[0].compareDocumentPosition(step) & Node.DOCUMENT_POSITION_FOLLOWING),
+      lastIsAssumptions: art.lastElementChild?.matches("[data-assumptions]") ?? false,
+      m1: method("E-1")?.textContent,
+      m2: method("E-2")?.textContent,
+      m2Clipped: method("E-2") ? method("E-2").scrollWidth > method("E-2").clientWidth : true,
+      path1: card("E-1")?.querySelector("code")?.textContent,
+      errors1: [...(card("E-1")?.querySelectorAll("[data-error]") ?? [])].map((e) => e.textContent),
+      errors3: [...(card("E-3")?.querySelectorAll("[data-error]") ?? [])].map((e) => e.textContent),
+      undef: art.textContent.includes("undefined"),
+    }
+  })
+  if (!r.alert) fail("「> [!IMPORTANT] 戻す基準」の囲みが見つからない")
+  else {
+    if (r.label !== "戻す基準") fail(`IMPORTANT の囲みに書き手の見出しが出ない(${r.label})`)
+    if (/help|question/.test(r.iconClass)) fail(`IMPORTANT の囲みのアイコンが問い(?)のまま(${r.iconClass})`)
+    if (r.iconColor === r.primary || r.border === r.primaryRing) fail("IMPORTANT の囲みが未決事項と同じアクセント色のまま")
+  }
+  if (r.assumptions !== 1) fail(`前提が ${r.assumptions} 回出る(置いた所に1回だけ出てほしい)`)
+  if (!r.assumptionsText.includes("Node 22")) fail("```devview assumptions の所に前提が出ない")
+  if (!r.beforeStep) fail("```devview assumptions を置いた前提が、後ろの手順より前に出ない")
+  if (r.lastIsAssumptions) fail("```devview assumptions を置いたのに、前提が文書の終わりにも出る")
+  if (r.m1 !== "mutation" || r.m2 !== "subscription") fail(`手続き型の API のメソッドの札が出ない(${r.m1} / ${r.m2})`)
+  if (r.m2Clipped) fail("「subscription」のメソッドの札が切れる")
+  if (r.path1 !== "expense.create") fail(`手続き型の API のカードに手続き名が出ない(${r.path1})`)
+  if (!r.errors1.some((t) => t.startsWith("UNAUTHORIZED") && t.includes("ログインしていない"))) fail(`数字のないエラーの名前が出ない(${r.errors1.join(" / ")})`)
+  if (!r.errors3.some((t) => t.startsWith("503") && t.includes("UNAVAILABLE"))) fail(`数字と名前の両方があるエラーが出ない(${r.errors3.join(" / ")})`)
+  if (r.undef) fail("文書に「undefined」が出る")
+  await ctx.close()
+}
+
 // 描いた後の文字: グラフのラベルどうし・ラベルと目盛りが重ならず枠に入る、しきい値のラベルを折れ線が横切らない、
 // トレースの長さの数字が枠に入る、表のセルに1〜2文字だけの行ができない、数値の値が1行、チップの直後の行頭に閉じ括弧・句読点が来ない
 const checkText = async (file, [width, zoom]) => {
@@ -1180,6 +1259,7 @@ await Promise.all([
   timed("infra", checkInfra),
   timed("layout", checkLayout),
   timed("decide", checkDecide),
+  timed("procedure", checkProcedure),
   ...[[1280, 1], [1920, 1.5], [1920, 2]].map((w) => timed(`文字 ${w.join(" ")}`, () => checkText("text.html", w))),
   timed("文字 catalog", () => checkText("catalog.html", [1280, 1])),
 ])
