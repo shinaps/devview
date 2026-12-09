@@ -177,16 +177,22 @@ for (const [name, sandbox] of Object.entries(frames)) {
             let at = ""
             for (let t = 0; t < 45 && !at.startsWith("2"); t++) {
               await page.waitForTimeout(200)
-              at = await player.locator("span").first().innerText()
+              at = await player.locator("[data-pos]").innerText()
             }
             if (!at.startsWith("2")) throw new Error(`再生して 9 秒たっても 2 場面目に進まない(${at})`)
             if (!(await flow.locator('[aria-current="step"]').count())) throw new Error("再生中の手順が光らない")
+            // バーは時間とともに伸びる(場面の区切りを待たずに動いて見える)
+            const bar = player.locator("[data-pos]").locator("xpath=preceding-sibling::div[1]/div[1]")
+            const w1 = await bar.evaluate((e) => e.getBoundingClientRect().width)
+            await page.waitForTimeout(400)
+            const w2 = await bar.evaluate((e) => e.getBoundingClientRect().width)
+            if (!(w2 > w1)) throw new Error(`再生中にバーが伸びない(${w1} → ${w2})`)
             // 図の下に、いまの場面の手順の説明が出る
             const said = await flow.locator("[data-caption]").first().innerText()
             if (!said.includes(":")) throw new Error("再生中に、図の下に場面の説明が出ない")
             await page.keyboard.press(" ")
             await page.waitForTimeout(2000)
-            if ((await player.locator("span").first().innerText()) !== at) throw new Error("スペースで止まらない")
+            if ((await player.locator("[data-pos]").innerText()) !== at) throw new Error("スペースで止まらない")
           })
         // 要素の ID のリンク(#I-1 など)で、その要素の詳しい中身がインスペクタに出る
         const firstRef = await app.locator("main [data-ref]").first().getAttribute("data-ref").catch(() => null)

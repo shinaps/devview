@@ -1,6 +1,6 @@
 import type { Flow } from "@shinaps/devview-schema"
 import { ArrowRight, ChevronLeft, ChevronRight, CornerDownLeft, Pause, Play } from "lucide-react"
-import { useEffect, useMemo, useState, type KeyboardEvent } from "react"
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react"
 import { cn } from "@/lib/utils"
 import { useSpecData } from "../lib/store"
 import { ArchCanvas } from "../doc/ArchCanvas"
@@ -35,7 +35,7 @@ function momentsOf(flow: Flow): number[][] {
  * 手順を上から「誰が → 誰に: 何をする」の1行ずつで読ませ、横の構成図で、たどる線に ①②③ と番号を振って光らせる。
  * 手順にマウスを乗せるとその手順のやりとりだけを、押すとその場面を固定して光らせる。
  * 再生すると場面を時間で進め、線の上をやりとりの向きに点が流れ、図の下にその場面の説明(say)が出る(動画のように置いておけば流れが追える)。
- * 進む・戻る・速さ・バーでの移動と、キーボード(スペースで再生/停止、←→で1場面)で操作できる。
+ * バーは時間とともに伸び、場面の区切りを越えると次の場面に変わる(止まって見えて、再生中か迷わないように)。進む・戻る・速さ・バーでの移動と、キーボード(スペースで再生/停止、←→で1場面)で操作できる。
  * story を渡すと、ほかのストーリーの手順を薄くする(同じフローを複数のストーリーで共有するとき)
  */
 export function FlowSteps({ flow, story }: { flow: Flow; story?: string }) {
@@ -49,30 +49,63 @@ export function FlowSteps({ flow, story }: { flow: Flow; story?: string }) {
   // 再生中はマウスの位置より再生している場面を優先する(図を見ようと動かしたマウスで切り替わらないように)
   const active = hover !== null && !playing ? [hover] : pos !== null ? moments[pos] : undefined
   const activeKey = active?.join(",")
+  // 場面ごとの長さ(等速)と、その始まりの時刻。バーの区切りはこの比で並べる
+  const durs = useMemo(() => moments.map((m) => Math.min(MAX_MS, Math.max(STEP_MS, m.reduce((n, i) => n + sayOf(flow.steps[i]).length, 0) * CHAR_MS))), [moments, flow.steps])
+  const total = durs.reduce((a, b) => a + b, 0)
+  const starts = durs.map((_, i) => durs.slice(0, i).reduce((a, b) => a + b, 0))
+  // いまの場面の中で進んだ時間。毎フレーム変わるので state にせず、バーの幅を直接書き換える(図や手順を毎フレーム描き直さない)
+  const elapsed = useRef(0)
+  const fill = useRef<HTMLDivElement>(null)
+  const paint = useEffectEvent(() => {
+    if (fill.current) fill.current.style.width = `${pos === null ? 0 : ((starts[pos] + Math.min(elapsed.current, durs[pos])) / total) * 100}%`
+  })
+  useLayoutEffect(() => paint())
   useEffect(() => {
     if (!playing || pos === null) return
-    // 最後の場面も同じ時間だけ見せてから止める。止めたあとも最後の場面は光らせたままにする
-    const chars = moments[pos].reduce((n, i) => n + sayOf(flow.steps[i]).length, 0)
-    const ms = Math.min(MAX_MS, Math.max(STEP_MS, chars * CHAR_MS))
-    const t = setTimeout(() => (pos < last ? setPos(pos + 1) : setPlaying(false)), ms / rate)
-    return () => clearTimeout(t)
-  }, [playing, pos, last, rate, moments, flow.steps])
+    let frame = 0
+    let prev = performance.now()
+    const tick = (now: number) => {
+      elapsed.current += (now - prev) * rate
+      prev = now
+      if (elapsed.current >= durs[pos]) {
+        // 区切りに着いたら次の場面へ。最後の場面も同じだけ見せてから止め、止めたあとも光らせたままにする
+        if (pos < last) {
+          elapsed.current = 0
+          setPos(pos + 1)
+        } else {
+          elapsed.current = durs[pos]
+          setPlaying(false)
+        }
+        paint()
+        return
+      }
+      paint()
+      frame = requestAnimationFrame(tick)
+    }
+    frame = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(frame)
+  }, [playing, pos, last, rate, durs])
+  /** 場面を選ぶ(止めて、その場面の終わりまでバーを満たす) */
+  const goTo = (p: number | null) => {
+    setPlaying(false)
+    elapsed.current = p === null ? 0 : durs[p]
+    setPos(p)
+  }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const route = useMemo(() => ({ steps: flow.steps, active }), [flow.steps, activeKey])
   const toggle = () => {
     if (playing) setPlaying(false)
     else {
-      // 最後まで見たあとか、どこも選んでいなければ最初から。途中で止めていたらそこから続ける
-      if (pos === null || pos === last) setPos(0)
+      // どこも選んでいないか最後まで見たあとは最初から。途中で止めていたらそこから続け、場面を選んで止めていたらその場面から見せる
+      if (pos === null || (pos === last && elapsed.current >= durs[last])) {
+        elapsed.current = 0
+        setPos(0)
+      } else if (elapsed.current >= durs[pos]) elapsed.current = 0
       setPlaying(true)
     }
   }
-  const move = (d: number) => {
-    setPlaying(false)
-    setPos((p) => Math.min(last, Math.max(0, (p ?? (d > 0 ? -1 : last + 1)) + d)))
-  }
+  const move = (d: number) => goTo(Math.min(last, Math.max(0, (pos ?? (d > 0 ? -1 : last + 1)) + d)))
   const onKey = (e: KeyboardEvent) => {
-    if ((e.target as HTMLElement).tagName === "INPUT") return
     if (e.key === " ") {
       e.preventDefault()
       toggle()
@@ -85,7 +118,7 @@ export function FlowSteps({ flow, story }: { flow: Flow; story?: string }) {
   const multi = new Set(flow.steps.map((s) => s.story).filter(Boolean)).size > 1
   return (
     // スペースはボタンの上でも再生/停止にする。ボタンが押されるのは離したとき(keyup)なので、そこで止めて二重に切り替えない
-    <div className="@container px-4.5 pt-1 pb-4" onKeyDown={onKey} onKeyUp={(e) => e.key === " " && (e.target as HTMLElement).tagName !== "INPUT" && e.preventDefault()}>
+    <div className="@container px-4.5 pt-1 pb-4" onKeyDown={onKey} onKeyUp={(e) => e.key === " " && e.preventDefault()}>
       <div className="grid gap-5 @min-[760px]:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
         <ol className="grid content-start gap-px" onMouseLeave={() => setHover(null)}>
           {flow.steps.map((s, i) => {
@@ -112,9 +145,8 @@ export function FlowSteps({ flow, story }: { flow: Flow; story?: string }) {
                   onFocus={() => setHover(i)}
                   onBlur={() => setHover(null)}
                   onClick={() => {
-                    setPlaying(false)
                     const m = moments.findIndex((x) => x.includes(i))
-                    setPos((p) => (p === m ? null : m))
+                    goTo(pos === m ? null : m)
                   }}
                 >
                   {/* 返す手順は番号を白抜きにし、頼む手順と見分ける */}
@@ -150,20 +182,22 @@ export function FlowSteps({ flow, story }: { flow: Flow; story?: string }) {
               <PlayerButton label="次へ" onClick={() => move(1)}>
                 <ChevronRight size={14} aria-hidden="true" />
               </PlayerButton>
-              <input
-                type="range"
-                aria-label="場面"
-                min={0}
-                max={last}
-                step={1}
-                value={pos ?? 0}
-                className="mx-1 min-w-0 flex-1 cursor-pointer accent-[var(--color-primary)]"
-                onChange={(e) => {
-                  setPlaying(false)
-                  setPos(Number(e.target.value))
-                }}
-              />
-              <span className="w-10 text-center text-muted-foreground tabular-nums">{pos === null ? "–" : pos + 1} / {moments.length}</span>
+              {/* 時間で伸びるバー。場面の区切りに切れ目を入れ、伸びたバーが区切りを越えると次の場面に変わる。区切りの間を押すとその場面へ */}
+              <div className="relative mx-1 flex h-2 min-w-0 flex-1 overflow-hidden rounded-full bg-line">
+                <div ref={fill} className="pointer-events-none absolute inset-y-0 left-0 bg-primary" />
+                {durs.map((d, i) => (
+                  <button
+                    key={i}
+                    type="button"
+                    aria-label={`場面 ${i + 1}`}
+                    aria-current={pos === i ? "step" : undefined}
+                    className="relative h-full cursor-pointer border-panel hover:bg-ink/10 not-first:border-l-2"
+                    style={{ flexGrow: d }}
+                    onClick={() => goTo(i)}
+                  />
+                ))}
+              </div>
+              <span data-pos className="w-10 text-center text-muted-foreground tabular-nums">{pos === null ? "–" : pos + 1} / {moments.length}</span>
               <button type="button" className="cursor-pointer rounded-md px-1.5 py-1 text-muted-foreground tabular-nums hover:bg-hover hover:text-ink" title="速さ" onClick={() => setRate((r) => RATES[(RATES.indexOf(r) + 1) % RATES.length])}>
                 {rate}×
               </button>
