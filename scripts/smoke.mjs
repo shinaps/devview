@@ -173,10 +173,17 @@ for (const [name, sandbox] of Object.entries(frames)) {
             const flow = player.locator("xpath=ancestor::section[1]")
             await player.scrollIntoViewIfNeeded()
             await player.locator('button[aria-label="再生"]').click()
-            await page.waitForTimeout(2200)
-            const at = await player.locator("span").first().innerText()
-            if (!at.startsWith("2")) throw new Error(`再生して 2 秒で 2 場面目に進まない(${at})`)
+            // 場面の長さは説明の長さで変わる(最長 8 秒)ので、2 場面目に進むまで待つ
+            let at = ""
+            for (let t = 0; t < 45 && !at.startsWith("2"); t++) {
+              await page.waitForTimeout(200)
+              at = await player.locator("span").first().innerText()
+            }
+            if (!at.startsWith("2")) throw new Error(`再生して 9 秒たっても 2 場面目に進まない(${at})`)
             if (!(await flow.locator('[aria-current="step"]').count())) throw new Error("再生中の手順が光らない")
+            // 図の下に、いまの場面の手順の説明が出る
+            const said = await flow.locator("[data-caption]").first().innerText()
+            if (!said.includes(":")) throw new Error("再生中に、図の下に場面の説明が出ない")
             await page.keyboard.press(" ")
             await page.waitForTimeout(2000)
             if ((await player.locator("span").first().innerText()) !== at) throw new Error("スペースで止まらない")

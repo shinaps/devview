@@ -135,12 +135,14 @@
           "from": "web",
           "to": "api",
           "label": "URL発行",
+          "say": "利用者が写真を選ぶと、画面はまず API に「アップロード先の URL をください」と頼みます。",
           "story": "US-1"
         },
         {
           "from": "api",
           "to": "files",
           "label": "署名",
+          "say": "API は R2 の鍵で、5分だけ有効な書き込み用の URL に署名します。鍵そのものは画面に渡しません。",
           "story": "US-1",
           "note": "有効期限は5分。"
         },
@@ -148,6 +150,7 @@
           "from": "api",
           "to": "web",
           "label": "URL",
+          "say": "署名した URL を画面に返します。ここまでは小さなやりとりだけで、写真の中身はまだ動いていません。",
           "type": "return",
           "story": "US-1"
         },
@@ -155,6 +158,7 @@
           "from": "web",
           "to": "api",
           "label": "ファイル送信",
+          "say": "旧方式では、写真の中身を Worker が受け取って R2 に書いていました。この手順はなくなります。",
           "story": "US-1",
           "change": "removed",
           "note": "旧方式。R2 への直接アップロードに置き換える。"
@@ -163,6 +167,7 @@
           "from": "web",
           "to": "files",
           "label": "PUT",
+          "say": "画面は、もらった URL に写真を直接 PUT します。Worker を通らないので、リクエストの大きさの上限にかかりません。",
           "story": "US-1",
           "note": "Worker を通さず直接送る。"
         },
@@ -170,12 +175,14 @@
           "from": "web",
           "to": "api",
           "label": "登録",
+          "say": "送り終えたら、画面は API に「この写真を登録して」と伝えます。",
           "story": "US-1"
         },
         {
           "from": "api",
           "to": "db",
           "label": "INSERT",
+          "say": "API が D1 に写真の行を書き込み、一覧に出るようになります。",
           "story": "US-1"
         }
       ]

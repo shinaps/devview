@@ -224,6 +224,7 @@
           "from": "cc",
           "to": "claudemd",
           "label": "CLAUDE.md を読む",
+          "say": "Claude Code は、まずリポジトリの CLAUDE.md で、スペックの置き場所と書き方の決まりを確かめます。",
           "note": "スペックの置き場所と書き方のルールを確認する。",
           "story": "US-1"
         },
@@ -237,12 +238,14 @@
           "from": "cc",
           "to": "spec",
           "label": "<id>.json を書く",
+          "say": "依頼を読んで、文書とデータを .devview に書きます。",
           "story": "US-1"
         },
         {
           "from": "cc",
           "to": "check",
           "label": "check <id> を実行",
+          "say": "書いたら check を実行し、スキーマと参照の食い違いがないかを確かめます。",
           "story": "US-1"
         },
         {
@@ -255,6 +258,7 @@
           "from": "check",
           "to": "cc",
           "label": "エラー一覧",
+          "say": "エラーがあれば一覧で返り、Claude Code が直して、通るまで繰り返します。",
           "type": "return",
           "note": "エラーがあればClaude Codeが直して再実行する。",
           "story": "US-1"
@@ -263,6 +267,7 @@
           "from": "serve",
           "to": "spec",
           "label": "変更を検知",
+          "say": "serve を開いていれば、保存を検知して、開いている画面に知らせます。ここは返事を待たずに進みます。",
           "type": "async",
           "story": "US-2"
         },
@@ -284,6 +289,7 @@
           "from": "serve",
           "to": "viewer",
           "label": "スペックと検証結果",
+          "say": "画面は新しいスペックと検証結果を読み直し、そのまま最新の内容が見えます。",
           "type": "return",
           "story": "US-2"
         }

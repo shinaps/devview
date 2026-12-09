@@ -4,10 +4,17 @@ import { useEffect, useMemo, useState, type KeyboardEvent } from "react"
 import { cn } from "@/lib/utils"
 import { useSpecData } from "../lib/store"
 import { ArchCanvas } from "../views/ArchCanvas"
+import { Markdown } from "./Markdown"
 import { CompName, Pill } from "./parts"
 
-/** 1つの場面を光らせておく時間(等速のとき)。点が線を1回半ほど流れ、手順の文を読み終えられる長さ */
+/** 1つの場面を光らせておく最短の時間(等速のとき)。点が線を1回半ほど流れる長さ */
 const STEP_MS = 1800
+/** 説明を読み終えられるよう、長い説明の場面は文字数に合わせて長く見せる(1文字あたり。日本語を声に出さずに読む速さの目安) */
+const CHAR_MS = 110
+const MAX_MS = 8000
+
+/** 再生のときに図と一緒に出す説明。say がなければ note */
+const sayOf = (s: Flow["steps"][number]) => s.say || s.note || ""
 const RATES = [0.5, 1, 2]
 
 /**
@@ -27,7 +34,7 @@ function momentsOf(flow: Flow): number[][] {
  * フローの手順図。シーケンス図は参加者の縦線を目で追い、矢印の行き先の列を探さないと読めないので、
  * 手順を上から「誰が → 誰に: 何をする」の1行ずつで読ませ、横の構成図で、たどる線に ①②③ と番号を振って光らせる。
  * 手順にマウスを乗せるとその手順のやりとりだけを、押すとその場面を固定して光らせる。
- * 再生すると場面を時間で進め、線の上をやりとりの向きに点が流れる(動画のように置いておけば流れが追える)。
+ * 再生すると場面を時間で進め、線の上をやりとりの向きに点が流れ、図の下にその場面の説明(say)が出る(動画のように置いておけば流れが追える)。
  * 進む・戻る・速さ・バーでの移動と、キーボード(スペースで再生/停止、←→で1場面)で操作できる。
  * story を渡すと、ほかのストーリーの手順を薄くする(同じフローを複数のストーリーで共有するとき)
  */
@@ -45,9 +52,11 @@ export function FlowSteps({ flow, story }: { flow: Flow; story?: string }) {
   useEffect(() => {
     if (!playing || pos === null) return
     // 最後の場面も同じ時間だけ見せてから止める。止めたあとも最後の場面は光らせたままにする
-    const t = setTimeout(() => (pos < last ? setPos(pos + 1) : setPlaying(false)), STEP_MS / rate)
+    const chars = moments[pos].reduce((n, i) => n + sayOf(flow.steps[i]).length, 0)
+    const ms = Math.min(MAX_MS, Math.max(STEP_MS, chars * CHAR_MS))
+    const t = setTimeout(() => (pos < last ? setPos(pos + 1) : setPlaying(false)), ms / rate)
     return () => clearTimeout(t)
-  }, [playing, pos, last, rate])
+  }, [playing, pos, last, rate, moments, flow.steps])
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const route = useMemo(() => ({ steps: flow.steps, active }), [flow.steps, activeKey])
   const toggle = () => {
@@ -130,6 +139,7 @@ export function FlowSteps({ flow, story }: { flow: Flow; story?: string }) {
         <div className="text-sm leading-normal">
           <div className="grid gap-2 @min-[760px]:sticky @min-[760px]:top-6">
             <ArchCanvas compact route={route} />
+            <Caption flow={flow} steps={active} />
             <div data-player className="flex items-center gap-1.5 rounded-lg border border-line bg-panel px-2 py-1.5 text-xs">
               <PlayerButton label="前へ" onClick={() => move(-1)}>
                 <ChevronLeft size={14} aria-hidden="true" />
@@ -161,6 +171,49 @@ export function FlowSteps({ flow, story }: { flow: Flow; story?: string }) {
           </div>
         </div>
       </div>
+    </div>
+  )
+}
+
+/**
+ * 図の動きと一緒に読む説明。いま光っている場面の手順(「誰が → 誰に: 何をする」)と、その説明を図のすぐ下に出す。
+ * 場面が変わるたびに差し替えて、ふわっと出す。高さを決めておき、説明の長さで下の操作バーが上下しないようにする
+ */
+function Caption({ flow, steps }: { flow: Flow; steps?: number[] }) {
+  const { model } = useSpecData()
+  return (
+    <div data-caption aria-live="polite" className="min-h-24 rounded-lg bg-soft px-3.5 py-2.5">
+      {steps ? (
+        <div key={steps.join()} className="grid animate-page-in gap-2 motion-reduce:animate-none">
+          {steps.map((i) => {
+            const s = flow.steps[i]
+            return (
+              <div key={i} className="grid grid-cols-[1.5rem_minmax(0,1fr)] items-start gap-x-2.5">
+                <span className={cn("mt-px grid size-6 place-items-center rounded-full text-xs font-semibold tabular-nums", s.type === "return" ? "border border-line bg-panel text-muted-foreground" : "bg-primary text-white")}>{i + 1}</span>
+                <span className="grid min-w-0 gap-1">
+                  <span className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted-foreground">
+                    <CompName model={model} id={s.from} />
+                    {s.type === "return" ? <CornerDownLeft size={12} aria-label="に返す" /> : <ArrowRight size={12} aria-label="へ" />}
+                    <CompName model={model} id={s.to} />
+                    <span>:</span>
+                    <span className="font-medium text-ink">{s.label}</span>
+                  </span>
+                  {sayOf(s) && (
+                    <span className="text-[15px] leading-relaxed">
+                      <Markdown text={sayOf(s)} inline />
+                    </span>
+                  )}
+                </span>
+              </div>
+            )
+          })}
+        </div>
+      ) : (
+        <p className="flex h-full min-h-19 items-center gap-2 text-sm text-muted-foreground">
+          <Play size={13} aria-hidden="true" />
+          再生すると、場面ごとの説明が図と一緒に出ます
+        </p>
+      )}
     </div>
   )
 }

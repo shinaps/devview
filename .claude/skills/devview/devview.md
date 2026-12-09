@@ -85,7 +85,7 @@ devview やこのスキルの問題に気づいたら、作業中のプロジェ
 | `connections[]` | **`from`**(部品 id), **`to`**(部品 id), `label`(短い動詞), `async`, `both`(双方向), `change` |
 | `stories[]` | **`id`** `US-n`, **`who`**, **`want`**, `why`, `acceptance[]`, `refs[]`(実現する `F-n` / `E-n` / 部品 id) |
 | `flows[]` | **`id`** `F-n`, **`title`**, **`participants[]`**(フローに出てくる部品 id), **`steps[]`** |
-| `flows[].steps[]` | **`from`**(participants のどれか), **`to`**(participants のどれか), **`label`**(何をするかを短く(例: 写真の URL をもらう)。図では「from → to: label」と1行で読む), `type`(`call` 既定 / `return` / `async`), `note`, `story` `US-n`, `change` |
+| `flows[].steps[]` | **`from`**(participants のどれか), **`to`**(participants のどれか), **`label`**(何をするかを短く(例: 写真の URL をもらう)。図では「from → to: label」と1行で読む), `type`(`call` 既定 / `return` / `async`), `note`(手順の一覧に添える補足(1文)), `say`(再生のときに図と一緒に読ませる説明(1〜2文)。何が起きて、なぜそうするかを語るように書く。なければ note を出す), `story` `US-n`, `change` |
 | `endpoints[]` | **`id`** `E-n`, **`method`**(`GET` / `POST` / `PUT` / `PATCH` / `DELETE`), **`path`**, **`component`**, `summary`, `auth`, `cache`(どこで・どれだけ・何で破棄するか。しないなら「しない」), `calls[]`(この API の処理がたどる部品のつながり。呼び出し元からその先のストアまで), `change`, `replacedBy`, `request[]`, **`response {status, fields}`**, `errors[]` |
 | `endpoints[].calls[]` | `from`(省くとこの API の部品), **`to`**(部品 id), `label`(短い動詞), `async`, `both`(双方向), `change` |
 | `endpoints[].request[]`・`endpoints[].response.fields[]` | **`name`**, `in`(`path` / `query` / `header` / `body` 既定), **`type`**, `required`, `desc`, `change`, `fields[]`(中身を入れ子で) |
@@ -116,7 +116,7 @@ devview やこのスキルの問題に気づいたら、作業中のプロジェ
 ### ストーリーとフロー
 
 - ストーリーは利用者から見た価値の単位。受け入れ条件は確かめられる文で書く。
-- ステップには実現するストーリーを `story` で付け、補足は `note` に1文で。返り値が大事なときだけ `type: "return"`、非同期は `type: "async"`(つながりにも `async: true`)。
+- ステップには実現するストーリーを `story` で付け、補足は `note` に1文で。再生すると図と一緒に `say`(なければ `note`)が出るので、流れを人に説明したいフローでは、何が起きて、なぜそうするのかを `say` に1〜2文で語るように書く。返り値が大事なときだけ `type: "return"`、非同期は `type: "async"`(つながりにも `async: true`)。
 
 ### ひな形
 
@@ -134,7 +134,7 @@ devview やこのスキルの問題に気づいたら、作業中のプロジェ
   "flows": [{ "id": "F-1", "title": "アップロード", "participants": ["web", "api", "photos"], "steps": [
     { "from": "web", "to": "api", "label": "URL発行", "story": "US-1" },
     { "from": "api", "to": "web", "label": "URL", "type": "return", "story": "US-1" },
-    { "from": "web", "to": "photos", "label": "PUT", "story": "US-1", "note": "Worker を通さず直接送る。" }
+    { "from": "web", "to": "photos", "label": "PUT", "story": "US-1", "note": "Worker を通さず直接送る。", "say": "画面はもらった URL に写真を直接送ります。Worker を通らないので、大きさの上限にかかりません。" }
   ] }],
   "endpoints": [{ "id": "E-1", "method": "POST", "path": "/photos/upload-url", "component": "api", "summary": "署名付きURLを返す。", "auth": "セッション", "cache": "しない", "calls": [{ "from": "web", "to": "api", "label": "POST /photos/upload-url" }, { "to": "photos", "label": "署名付きURLを作る" }], "change": "new",
     "request": [{ "name": "size", "type": "number", "required": true, "desc": "バイト数。" }],

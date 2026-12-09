@@ -86,7 +86,8 @@ export const Step = z.object({
   to: doc(Id, "participants のどれか"),
   label: doc(Text, "何をするかを短く(例: 写真の URL をもらう)。図では「from → to: label」と1行で読む"),
   type: doc(z.enum(["call", "return", "async"]).optional(), "`call` 既定 / `return` / `async`"),
-  note: Text.optional(),
+  note: doc(Text.optional(), "手順の一覧に添える補足(1文)"),
+  say: doc(Text.optional(), "再生のときに図と一緒に読ませる説明(1〜2文)。何が起きて、なぜそうするかを語るように書く。なければ note を出す"),
   /** 図では連続する同じストーリーのステップを帯でまとめる */
   story: doc(Id.optional(), "US-n"),
   change: Change.optional(),
