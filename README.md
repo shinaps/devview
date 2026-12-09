@@ -34,47 +34,29 @@ node packages/cli/bin/specview.js publish .specview/<id>.json -o out.html
 
 ## エージェント向け: インストール手順
 
-「specview のスキルをインストールして」と頼まれたら、この手順をそのまま実行してください。既にあるファイルやリンクは上書きせず、利用者に伝えて止まります。
+「specview のスキルをインストールして」「specview を最新にして」と頼まれたら、この手順をそのまま実行してください。インストールと更新は同じ手順で、いつ実行しても origin main の最新版になります。
 
-1. 前提: Node.js 22 以上、pnpm(`corepack enable` で入ります)、git。リポジトリは非公開なので、そのPCで GitHub に読める状態にしておきます(`gh auth login` 済み、または SSH 鍵を登録済み)。clone が認証で失敗したら、利用者に GitHub へのログインを頼んで止まります。
-2. 取得とビルド。置き場所は任意で、既定は `~/shinaps/specview-project/specview`。別の場所なら、シェルの設定で `SPECVIEW_HOME` にそのパスを入れます(スキルは CLI が PATH にないとき `SPECVIEW_HOME` を使います)。
-
-   ```sh
-   export SPECVIEW_HOME="$HOME/shinaps/specview-project/specview"
-   gh repo clone shinaps/specview "$SPECVIEW_HOME" || git clone git@github.com:shinaps/specview.git "$SPECVIEW_HOME"
-   pnpm --dir "$SPECVIEW_HOME" install
-   pnpm --dir "$SPECVIEW_HOME" build
-   ```
-
-3. CLI を PATH に置く。PATH 上の書き込める場所(例: `~/.local/bin`)にリンクを作ります。
+1. 前提: Node.js 22 以上、pnpm(`corepack enable` で入ります)、git。リポジトリは非公開なので、そのPCで GitHub に読める状態にしておきます(`gh auth login` 済み、または SSH 鍵を登録済み)。取得が認証で失敗したら、利用者に GitHub へのログインを頼んで止まります。
+2. インストール(または更新)のスクリプトを実行します。初めてのPCでは GitHub から直接実行し、2回目以降は手元のものを実行します。
 
    ```sh
-   ls -la ~/.local/bin/specview      # 既にあれば止まる
-   ln -s "$SPECVIEW_HOME/packages/cli/bin/specview.js" ~/.local/bin/specview
+   gh api repos/shinaps/specview/contents/scripts/install.sh -H "Accept: application/vnd.github.raw" | bash
+   # 2回目以降: "${SPECVIEW_HOME:-$HOME/shinaps/specview-project/specview}/scripts/install.sh"
    ```
 
-   `pnpm link --global` でも構いません(`pnpm setup` で pnpm のグローバル bin を設定済みの場合)。
+   スクリプトがすること:
+   - リポジトリを `SPECVIEW_HOME`(既定は `~/shinaps/specview-project/specview`)に clone する。既にあれば `git pull --ff-only` で最新にする(手元の変更は消さず、早送りできなければ止まる)。
+   - `pnpm install` と `pnpm build`。
+   - CLI を `~/.local/bin/specview` に、スキルを `~/.claude/skills/design-spec` にリンクする。CLI とスキルはリポジトリへのリンクなので、リポジトリを最新にすれば両方とも最新版になる。既に別のファイルや別の場所へのリンクがあれば上書きせず、伝えて止まる。
+   - 別のディレクトリから `specview check` が通ることを確かめる。
 
-4. 確かめる。別のディレクトリから呼べることを見ます。
+   置き場所を変えるときは `SPECVIEW_HOME`、リンクの置き場所を変えるときは `SPECVIEW_BIN_DIR`・`SPECVIEW_SKILLS_DIR` を指定します。既定と別の場所なら、シェルの設定にも `SPECVIEW_HOME` を入れます(スキルは CLI が PATH にないとき `SPECVIEW_HOME` を使います)。Codex など別のエージェントでは、`SKILL.md` をそのツールのスキル(またはプロンプト)の置き場所にコピーします。
 
-   ```sh
-   cd /tmp && specview && specview check "$SPECVIEW_HOME/examples"
-   ```
-
-5. スキルを入れる。Claude Code ならユーザーのスキルにリンクします(リポジトリを更新すれば、スキルもそのまま新しくなります)。
-
-   ```sh
-   ls -la ~/.claude/skills/design-spec   # 既にあれば止まる
-   ln -s "$SPECVIEW_HOME/.claude/skills/design-spec" ~/.claude/skills/design-spec
-   ```
-
-   Codex など別のエージェントでは、`SKILL.md` をそのツールのスキル(またはプロンプト)の置き場所にコピーします。
-
-6. 確かめる。git の入った作業用リポジトリで、新しいセッションから `/design-spec ボタンを押すと挨拶を返す API を足したい` のような小さな依頼を出し、`.specview/<id>.json` と `.specview/<id>.html` ができて開かれることを見ます。
+3. 確かめる。git の入った作業用リポジトリで、新しいセッションから `/design-spec ボタンを押すと挨拶を返す API を足したい` のような小さな依頼を出し、`.specview/<id>.json` と `.specview/<id>.html` ができて開かれることを見ます。
 
 使いながらの改善: ほかのプロジェクトで specview の問題に気づいたら、`SPECVIEW_HOME` のリポジトリで直し、`pnpm typecheck && pnpm build && node packages/cli/bin/specview.js check examples && pnpm smoke` を通してコミットします(メッセージに見つけたプロジェクト・イシューを書く)、そのまま `origin main` に push します。CLI とスキルはこのリポジトリへのリンクなので、build すれば次の publish から反映されます。
 
-更新: `git -C "$SPECVIEW_HOME" pull && pnpm --dir "$SPECVIEW_HOME" install && pnpm --dir "$SPECVIEW_HOME" build`
+更新: 上の手順 2 のスクリプトをもう一度実行します。
 
 アンインストール:
 
