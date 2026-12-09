@@ -13,6 +13,10 @@ import { Kind, validate } from "../packages/schema/src/index.ts"
 const root = resolve(fileURLToPath(import.meta.url), "../..")
 const dir = mkdtempSync(join(tmpdir(), "devview-smoke-"))
 const html = join(dir, "smoke.html")
+// クラウドの公式アイコンのキャッシュ。利用者が devview icons で取得していても、確かめは取得していない見た目で行う
+// (子プロセスの CLI にも渡る)。公式アイコンの確かめだけ、fixtures の小さなテスト用 SVG をキャッシュにする
+process.env.DEVVIEW_ICONS = join(dir, "no-icons")
+const iconFixtures = join(root, "scripts/fixtures/icons")
 // examples に加えて、構成図の崩れやすい形(横に長い・線が密)のスペックも通す
 const jsons = (d) => readdirSync(join(root, d)).filter((f) => f.endsWith(".json")).map((f) => join(root, d, f))
 const examples = [...jsons("examples"), ...jsons("scripts/fixtures")]
@@ -94,6 +98,20 @@ execFileSync("pnpm", ["catalog", "-o", join(dir, "catalog.html")], { cwd: root, 
   execFileSync("node", [join(root, "packages/cli/bin/devview.js"), "publish", join(repo, "infra.json"), "-o", join(dir, "icon.html")], { stdio: "ignore" })
   const n = (readFileSync(join(dir, "icon.html"), "utf8").match(/data:image\/svg\+xml;base64,/g) ?? []).length
   if (n !== 1) failures.push(`[icon] 使ったアイコンの画像が1つだけ入っていない(${n} 個)`)
+  // 公式アイコン: キャッシュにあり、文書で使った service(部品とゾーン)のものだけが入る。使っていないもの(aws/lambda)は入らない
+  execFileSync("node", [join(root, "packages/cli/bin/devview.js"), "publish", join(repo, "infra.json"), "-o", join(dir, "cloudicon.html")], { stdio: "ignore", env: { ...process.env, DEVVIEW_ICONS: iconFixtures } })
+  const text = readFileSync(join(dir, "cloudicon.html"), "utf8")
+  const icons = JSON.parse(text.match(/<script type="application\/json" id="spec">([\s\S]*?)<\/script>/)[1]).icons
+  const keys = Object.keys(icons).sort().join(" ")
+  // api は自分の icon で描くので、gcp/cloud-run の公式アイコンは入れない
+  if (keys !== "gcp/cloud-sql gcp/vpc") failures.push(`[cloud icon] 文書で使った公式アイコンだけが入っていない(${keys})`)
+  if (text.includes(readFileSync(join(iconFixtures, "aws/lambda.svg")).toString("base64"))) failures.push("[cloud icon] 使っていない公式アイコンが HTML に入っている")
+  // 文書の中にその場で書いた構成図(データなしの文書だけ)の service からも選ぶ
+  const inline = readFileSync(join(root, "catalog/parts.md"), "utf8").match(/```devview\n(\{\n  "zones"[\s\S]*?\n\})\n```/)[1]
+  writeFileSync(join(repo, "inline.md"), `# その場の構成図\n\n\`\`\`devview\n${inline}\n\`\`\`\n`)
+  execFileSync("node", [join(root, "packages/cli/bin/devview.js"), "publish", join(repo, "inline.md"), "-o", join(dir, "inline-icon.html")], { stdio: "ignore", env: { ...process.env, DEVVIEW_ICONS: iconFixtures } })
+  const inlineKeys = Object.keys(JSON.parse(readFileSync(join(dir, "inline-icon.html"), "utf8").match(/<script type="application\/json" id="spec">([\s\S]*?)<\/script>/)[1]).icons).sort().join(" ")
+  if (inlineKeys !== "gcp/cloud-run gcp/cloud-sql gcp/vpc") failures.push(`[cloud icon] その場で書いた構成図の公式アイコンが入っていない(${inlineKeys})`)
 }
 
 // 構成図の箱の文字・線と見出し・影響の ID を確かめる構成は、単独でも書き出す(最初に開く文書にする)
@@ -1015,8 +1033,12 @@ const checkInfra = async () => {
     zoneTags: [...a.querySelectorAll(".react-flow__node-zone [data-provider]")].map((e) => e.dataset.provider).sort().join(" "),
     compTags: a.querySelectorAll(".react-flow__node-comp [data-provider]").length,
     icon: !!a.querySelector('.react-flow__node-comp [data-icon] img[src^="data:image/svg+xml"]'),
+    icons: a.querySelectorAll(".react-flow__node-comp [data-icon] img").length,
+    zoneIcons: a.querySelectorAll("[data-zone-icon]").length,
     tech: a.querySelector('.react-flow__node-comp[data-id="db"]')?.textContent ?? "",
   }))
+  // 公式アイコンを取得していなければ、今までどおり種類のアイコンと札で描く(部品に書いた icon の1つだけが画像)
+  if (r.icons !== 1 || r.zoneIcons) failures.push(`[cloud icon] 公式アイコンのキャッシュがないのに、画像のアイコンが出ている(部品 ${r.icons}・ゾーン ${r.zoneIcons})`)
   if (r.zones !== 7) failures.push(`[infra] ゾーン(入れ子を含む)が 7 つ描かれていない(${r.zones})`)
   if (r.zoneTags !== "aws cloudflare gcp") failures.push(`[infra] ゾーンのクラウドの札が出ていない(${r.zoneTags})`)
   if (r.compTags) failures.push(`[infra] 同じクラウドのゾーンの中の部品に、クラウドの札を繰り返している(${r.compTags} 個)`)
@@ -1040,6 +1062,16 @@ const checkInfra = async () => {
       .map((n) => n.getAttribute("data-ref"))
   })
   if (covered.length) failures.push(`[infra] 部品の説明の吹き出しが、指している部品かつながる部品を隠している: ${covered.join(", ")}`)
+  // 公式アイコンがあれば service から選ぶ。部品に書いた icon(api)はそちらを優先し、読めない icon(db)は公式アイコンに戻る。ゾーンは見出しに出す
+  await page.goto(base + "cloudicon.html")
+  await arch.locator(".react-flow__node-comp").first().waitFor({ timeout: 10000 }).catch(() => {})
+  const src = (id) => arch.evaluate((a, id) => a.querySelector(`.react-flow__node-comp[data-id="${id}"] [data-icon] img`)?.getAttribute("src") ?? "", id)
+  const b64 = (f) => readFileSync(f).toString("base64")
+  if (!(await src("db")).includes(b64(join(iconFixtures, "gcp/cloud-sql.svg")))) failures.push("[cloud icon] service の公式アイコンが部品に描かれていない(db)")
+  if (!(await src("api")).includes(b64(join(dir, "iconcase/run.svg")))) failures.push("[cloud icon] 部品に書いた icon より公式アイコンが優先されている(api)")
+  if (await src("lb")) failures.push("[cloud icon] キャッシュにない公式アイコンの部品に画像が出ている(lb)")
+  const zoneIcon = await arch.evaluate((a) => a.querySelector('.react-flow__node-zone[data-id="zone:vpc"] [data-zone-icon]')?.getAttribute("src") ?? "")
+  if (!zoneIcon.includes(b64(join(iconFixtures, "gcp/vpc.svg")))) failures.push("[cloud icon] ゾーンの見出しに公式アイコンが出ていない(vpc)")
   await ctx.close()
 }
 
@@ -1720,7 +1752,7 @@ await Promise.all([
   timed("decide", checkDecide),
   timed("procedure", checkProcedure),
   timed("api-migration", checkApiMigration),
-  ...["icon.html", ...archFiles.map((f) => `${f.split("/").pop()}.html`)].flatMap((f) => [1280, 800].map((w) => timed(`arch ${f} ${w}`, () => checkArch([f, w])))),
+  ...["icon.html", "cloudicon.html", ...archFiles.map((f) => `${f.split("/").pop()}.html`)].flatMap((f) => [1280, 800].map((w) => timed(`arch ${f} ${w}`, () => checkArch([f, w])))),
   timed("data", checkData),
   ...[[1280, 1], [1920, 1.5], [1920, 2]].map((w) => timed(`文字 ${w.join(" ")}`, () => checkText("text.html", w))),
   timed("文字 catalog", () => checkText("catalog.html", [1280, 1])),

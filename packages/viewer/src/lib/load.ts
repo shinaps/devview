@@ -1,5 +1,6 @@
 import { Spec, validate, type Validation } from "@shinaps/devview-schema"
 import type { LanguageRegistration } from "shiki/core"
+import { registerCloudIcons } from "./cloudIcons"
 import { registerGrammars } from "./highlight"
 import { buildModel, type Loaded } from "./model"
 
@@ -15,7 +16,7 @@ function embedded(): unknown | null {
 }
 
 /** langs はパス → 言語 id。文法(grammars)は publish では全スペックで1回、serve ではスペックごとに届く */
-type Code = { file?: string; langs?: Record<string, string>; grammars?: LanguageRegistration[] }
+type Code = { file?: string; langs?: Record<string, string>; grammars?: LanguageRegistration[]; icons?: Record<string, string> }
 
 /**
  * スキーマ違反で読めないスペックの代わりに出す空のスペック。素のデータは既定値が埋まっておらず、描画のあちこちで落ちるので使わない。
@@ -27,6 +28,8 @@ function unreadable(id: string): Spec {
 
 function fromRaw(raw: unknown, source: Loaded["source"], extra?: Partial<Loaded>, code?: Code, given?: Validation): Loaded {
   registerGrammars(code?.langs, code?.grammars)
+  // 公式アイコンは、部品の絵を決める buildModel より前に入れる
+  registerCloudIcons(code?.icons)
   const validation = given ?? validate(raw)
   const rawId = (raw as { feature?: { id?: unknown } } | null)?.feature?.id
   const spec = validation.spec ?? unreadable(extra?.currentId ?? (typeof rawId === "string" && rawId ? rawId : "spec"))
@@ -47,8 +50,9 @@ export async function loadSpec(wantId?: string): Promise<Loaded> {
   // publish はスペックごとに、実装レビューが指すファイルの中身と一緒に埋め込む。複数あれば上のバーで切り替える。
   // 埋め込みは変わらないので、解析と検証は最初の1回だけにする(切り替えのたびに全スペックを検証し直さない)
   if (!embeddedAll) {
-    const data = embedded() as { specs?: ({ spec: unknown } & Code)[]; grammars?: LanguageRegistration[] } | null
+    const data = embedded() as { specs?: ({ spec: unknown } & Code)[]; grammars?: LanguageRegistration[]; icons?: Record<string, string> } | null
     registerGrammars(undefined, data?.grammars)
+    registerCloudIcons(data?.icons)
     embeddedAll = (data?.specs ?? []).map((x) => fromRaw(x.spec, "embedded", undefined, x))
   }
   const all = embeddedAll

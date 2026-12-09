@@ -139,6 +139,28 @@ export const SERVICES: Record<string, { name: string; kind: z.infer<typeof Kind>
   "cloudflare/cdn": { name: "CDN", kind: "cdn" },
   "cloudflare/secrets-store": { name: "Secrets Store", kind: "secret" },
 }
+/**
+ * ゾーンの種類(ゾーンの service に書く「クラウド/種類」)。公式アイコンがあれば、ゾーンの見出しに出す(devview icons で取得したとき)。
+ * 部品のサービスとは別に持つ。VPC やアカウントは部品ではなく、部品を入れる境界なので
+ */
+export const ZONE_SERVICES: Record<string, string> = {
+  "aws/account": "AWS アカウント",
+  "aws/region": "リージョン",
+  "aws/vpc": "VPC",
+  "aws/subnet-public": "パブリックサブネット",
+  "aws/subnet-private": "プライベートサブネット",
+  "gcp/project": "プロジェクト",
+  "gcp/vpc": "VPC",
+  "azure/subscription": "サブスクリプション",
+  "azure/resource-group": "リソースグループ",
+  "azure/vnet": "仮想ネットワーク",
+  "azure/subnet": "サブネット",
+}
+/** provider だけを書いたゾーンは、そのクラウドのアカウント(プロジェクト・サブスクリプション)とみなす。schema の provider の説明と同じ意味 */
+const PROVIDER_ZONE: Partial<Record<Provider, string>> = { aws: "aws/account", gcp: "gcp/project", azure: "azure/subscription" }
+/** ゾーンの種類。service を書いていなければ、provider からアカウントの種類を選ぶ */
+export const zoneService = (z: { service?: string; provider?: Provider }): string | undefined => z.service ?? (z.provider && PROVIDER_ZONE[z.provider])
+
 /** 部品が入っているゾーンを、内側から外側へ順に(入れ子をたどる。ないゾーンや輪になった所で止める) */
 export function zonesOf(spec: { zones: { id: string; in?: string }[] }, zone: string | undefined): string[] {
   const byId = new Map(spec.zones.map((z) => [z.id, z]))
@@ -167,6 +189,7 @@ export const Zone = doc(
     name: Text,
     in: doc(Id.optional(), "外側のゾーンの id。入れ子にする(例: クラウド > リージョン > VPC)"),
     provider: doc(z.enum(Object.keys(PROVIDERS) as [Provider, ...Provider[]]).optional(), "そのクラウドのアカウントやプロジェクトなら、クラウドの名前の札を付ける"),
+    service: doc(Text.optional(), `ゾーンの種類。「クラウド/種類」で書く(${Object.keys(ZONE_SERVICES).map((k) => `\`${k}\``).join("・")})。公式アイコンを取得していれば見出しに出す`),
   }),
   "配置の境界(利用者の端末 / クラウドのアカウントやプロジェクト / リージョン / VPC / 外部 SaaS など)。部品の `zone` で所属させる",
 )
@@ -177,7 +200,7 @@ export const Component = z.object({
   kind: KindIn,
   tech: Text.default(""),
   service: doc(Text.optional(), "クラウドのサービス。「クラウド/サービス」で書く(例: `gcp/cloud-run`・`aws/s3`・`cloudflare/r2`)。図にクラウドの札を付け、tech がなければサービス名を出す"),
-  icon: doc(Text.optional(), "アイコンにする画像(SVG / PNG)のパス。データの JSON からの相対パス。クラウドの公式アイコンなどを、利用者が自分で置いて使う"),
+  icon: doc(Text.optional(), "アイコンにする画像(SVG / PNG)のパス。データの JSON からの相対パス。クラウドの公式アイコンは `devview icons` で取得すれば service から出るので書かない。それ以外の画像を使うとき、または公式アイコンの代わりに使うときに書く"),
   zone: Id.optional(),
   change: Change.optional(),
   status: doc(
@@ -946,9 +969,14 @@ export function validate(raw: unknown): Validation {
       const near = Object.keys(SERVICES).filter((k) => (p ? k.startsWith(`${p}/`) : true) && (k.includes(c.service!.split("/").pop()!) || c.service!.includes(k.split("/")[1])))
       warnings.push({
         path: `components.${i}.service`,
-        message: `サービス "${c.service}" を知りません(クラウドの札とサービス名が出ません)。${near.length ? `近いもの: ${near.join(" / ")}。` : ""}${p ? "" : `クラウドは ${Object.keys(PROVIDERS).join(" / ")}。`}一覧にないサービスは tech に名前を書いてください`,
+        message: ZONE_SERVICES[c.service]
+          ? `"${c.service}" は部品を入れる境界なので、ゾーンの service に書いてください`
+          : `サービス "${c.service}" を知りません(クラウドの札とサービス名が出ません)。${near.length ? `近いもの: ${near.join(" / ")}。` : ""}${p ? "" : `クラウドは ${Object.keys(PROVIDERS).join(" / ")}。`}一覧にないサービスは tech に名前を書いてください`,
       })
     }
+  })
+  spec.zones.forEach((z, i) => {
+    if (z.service && !ZONE_SERVICES[z.service]) warnings.push({ path: `zones.${i}.service`, message: `ゾーンの種類 "${z.service}" を知りません。書けるのは ${Object.keys(ZONE_SERVICES).join(" / ")}` })
   })
   // ゾーンの入れ子: 外側があり、輪になっていない
   spec.zones.forEach((z, i) => {
