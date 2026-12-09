@@ -88,13 +88,14 @@ export function Toc() {
   const nav = useRef<HTMLElement>(null)
   const key = heads.map((h) => h.text).join("\n")
   useEffect(() => {
-    // 本文をスクロールする箱: 広い画面では <main>、狭い画面ではページ全体(目次の祖先から探すと、目次自身のスクロールの箱を拾うことがあった)
-    const main = document.querySelector("main")
-    const page = !main || !/(auto|scroll)/.test(getComputedStyle(main).overflowY)
-    const box = page ? (document.scrollingElement as HTMLElement) : main
     let frame = 0
     const update = () => {
       frame = 0
+      // 本文をスクロールする箱: 広い画面では <main>、狭い画面ではページ全体。描画の途中で変わることがある(読み込み直後はスタイルが
+      // まだ効いていない枠など)ので、毎回決め直す。目次の祖先から探すと、目次自身のスクロールの箱を拾うことがあった
+      const main = document.querySelector("main")
+      const page = !main || !/(auto|scroll)/.test(getComputedStyle(main).overflowY)
+      const box = page ? (document.scrollingElement as HTMLElement) : main
       const top = page ? 0 : box.getBoundingClientRect().top
       const height = page ? innerHeight : box.clientHeight
       const hs = [...document.querySelectorAll("main article [data-heading]")].map((h) => h.getBoundingClientRect().top - top)
@@ -104,10 +105,10 @@ export function Toc() {
     }
     const on = () => (frame ||= requestAnimationFrame(update))
     update()
-    const target: EventTarget = page ? window : box
-    target.addEventListener("scroll", on, { passive: true })
+    // スクロールの通知は泡立たないので、どの箱のスクロールも拾えるよう捕捉の段階で受ける
+    document.addEventListener("scroll", on, { passive: true, capture: true })
     return () => {
-      target.removeEventListener("scroll", on)
+      document.removeEventListener("scroll", on, { capture: true })
       cancelAnimationFrame(frame)
     }
   }, [key])
