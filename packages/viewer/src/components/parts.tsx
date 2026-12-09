@@ -348,7 +348,8 @@ export function Pill({ change, className }: { change: ChangeKind; className?: st
 /** 戻せない・費用が増える影響は、ほかより強い色で出す */
 export const impactSevere = (x: Impact) => impactFacts(x).some((f) => f.severe)
 
-const factClass = "inline-flex h-5.5 items-center gap-1 rounded-md border px-1.5 text-2xs font-medium whitespace-nowrap"
+// 費用や範囲は長い文になり、狭いインスペクタでは折り返すので、高さは固定せず中身に合わせる
+const factClass = "inline-flex min-h-5.5 items-center gap-1 rounded-md border px-1.5 py-0.5 text-2xs leading-snug font-medium"
 const severeClass = "border-[color-mix(in_srgb,var(--color-err)_45%,var(--color-line))] bg-[color-mix(in_srgb,var(--color-err)_10%,transparent)] text-err"
 
 /** 影響の性質(元に戻せるか・費用や負荷・範囲)。戻せない・費用増は強い色にする */
@@ -358,7 +359,7 @@ export function ImpactFacts({ impact, className }: { impact: Impact; className?:
   return (
     <span className={cn("flex flex-wrap items-center gap-1.5", className)}>
       {facts.map((f) => (
-        <span key={f.text} className={cn(factClass, "whitespace-normal", f.severe ? severeClass : "border-line text-foreground")}>
+        <span key={f.text} className={cn(factClass, f.severe ? severeClass : "border-line text-foreground")}>
           {f.text}
         </span>
       ))}
