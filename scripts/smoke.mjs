@@ -9,7 +9,7 @@ import { join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { crc32 } from "node:zlib"
 import { chromium } from "playwright-core"
-import { Kind, Spec, validate } from "../packages/schema/src/index.ts"
+import { Kind, parseDoc, Spec, validate } from "../packages/schema/src/index.ts"
 
 const root = resolve(fileURLToPath(import.meta.url), "../..")
 const dir = mkdtempSync(join(tmpdir(), "devview-smoke-"))
@@ -247,6 +247,23 @@ await Promise.all([
   if (!has(split, "endpoints.0.request.2", 'renamedFrom を "source"')) fail("説明で改名と分かる削除と新規の項目の対を、check が renamedFrom に促さない")
   split.endpoints[0].request[2].desc = "支払い手段の ID"
   if (validate({ ...split, doc }).warnings.some((w) => w.message.includes("名前の変更に見えます"))) fail("改名の言葉のない削除と新規の項目の対まで、check が改名として知らせる")
+}
+
+// 書き手が手引きだけで書く書き方: 時系列の段階の札、しきい値の系列、トレースの単位、見出しへのリンク、同じ形の部品の数
+{
+  const fail = (m) => failures.push(`[書き方] ${m}`)
+  const run = (doc, extra = {}) => validate({ feature: { id: "x", title: "x" }, doc, ...extra })
+  const [tl, tr, ch] = parseDoc("```timeline\n09:00 | 検知 | 鳴る\n09:05 調べる\n2026-01-01 09:10 | 戻す\n```\n```trace\na | 0 | 7min\n  b | 2s | 1.5s\n```\n```chart\nt | 失敗率(%) | 5xx\n1 | 1 | 20\n2 | 3 | 40\n= 1 | x | 失敗率\n= 5 | y\n```")
+  if (tl.items[0].phase !== "検知" || tl.items[1].phase || tl.items[2].phase || tl.items[2].at !== "2026-01-01 09:10") fail(`時系列の段階の札の読み方が違う(${JSON.stringify(tl.items)})`)
+  if (tr.spans[0].ms !== 420000 || tr.spans[1].start !== 2000 || tr.spans[1].ms !== 1500) fail(`トレースの s・min がミリ秒に読まれない(${JSON.stringify(tr.spans)})`)
+  if (ch.chart.limits[0].series !== "失敗率" || ch.chart.limits[1].series) fail(`しきい値の系列の読み方が違う(${JSON.stringify(ch.chart.limits)})`)
+  if (!run("```chart\nt | A\n1 | 1\n2 | 2\n= 1 | x | B\n```").warnings.some((w) => w.message.includes('しきい値の系列 "B"'))) fail("ない系列のしきい値を check が知らせない")
+  const links = run("## 戻し方 の手順\n\n[戻す](#戻し方の手順) と [ない所](#ない)").warnings.filter((w) => w.message.includes("リンクの行き先"))
+  // ビューアが自動で足す「前提」の見出しへのリンクも、ビューアと同じく行き先として認める
+  if (run("[前提を見る](#前提)", { assumptions: ["a"] }).warnings.some((w) => w.message.includes("リンクの行き先"))) fail("ビューアが足す「前提」の見出しへのリンクを check が行き先なしとする")
+  if (links.length !== 1 || !links[0].message.includes("#ない")) fail(`見出しへのリンクと行き先のないリンクの見分けが違う(${links.map((w) => w.message).join(" / ")})`)
+  const many = run("```devview components\n```", { components: [{ id: "jobs", name: "業務システム", kind: "external", count: 5 }] })
+  if (!many.ok || Spec.safeParse({ feature: { id: "x", title: "x" }, components: [{ id: "a", name: "a", kind: "worker", count: 1 }] }).success) fail("部品の count(2以上)の検証が違う")
 }
 
 // check: 削除する部品をレビューで未実装(missing)にしたら注意する(構成図ではこの印を出さないので、書き手に直してもらう)
@@ -2406,6 +2423,44 @@ const checkChart = async ([width, zoom]) => {
   await ctx.close()
 }
 
+// 書き手が手引きだけで書く書き方の描かれ方(部品カタログの見本で): 時系列の段階の札、対応の状態のピル、しきい値が書いた系列のグラフに付く、
+// トレースの長さが ms・s・min で出る、同じ形の部品の「×N」、見出しへのリンクで見出しへ移る
+const checkWriter = async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, reducedMotion: "reduce" })
+  const page = await ctx.newPage()
+  const fail = (m) => failures.push(`[書き方] ${m}`)
+  await page.goto(base + "catalog.html")
+  await page.locator("main article").first().waitFor({ timeout: 10000 }).catch(() => {})
+  await page.locator('main article .react-flow__node-comp').filter({ hasText: "業務システム" }).first().waitFor({ timeout: 8000 }).catch(() => {})
+  const r = await page.evaluate(() => {
+    const art = document.querySelector("main article")
+    const chart = [...art.querySelectorAll('[data-block="chart"]')].find((c) => c.textContent.includes("5xx のアラート"))
+    const panelOf = (label) => [...(chart?.querySelectorAll("[data-chart-panel]") ?? [])].find((p) => [...p.querySelectorAll("[data-limit-label]")].some((l) => l.textContent.includes(label)))
+    const trace = [...art.querySelectorAll('[data-block="trace"]')].find((t) => t.textContent.includes("夜間の集計ジョブ"))
+    const pills = [...art.querySelectorAll("[data-task-status]")]
+    return {
+      phases: [...art.querySelectorAll('[data-block="timeline"] [data-phase]')].map((e) => e.textContent),
+      pills: pills.map((e) => e.textContent),
+      pillColors: new Set(pills.map((e) => getComputedStyle(e).color)).size,
+      alarm: panelOf("5xx のアラート")?.querySelector("[data-chart-legend]")?.textContent ?? "",
+      rate: panelOf("失敗率のしきい値")?.querySelector("[data-chart-legend]")?.textContent ?? "",
+      spans: [...(trace?.querySelectorAll("[data-span-ms]") ?? [])].map((e) => e.textContent),
+      traceText: trace?.textContent ?? "",
+      many: [...art.querySelectorAll(".react-flow__node-comp")].some((n) => n.textContent.includes("業務システム ×5")),
+    }
+  })
+  if (r.phases.join() !== "検知,判断,復旧") fail(`時系列の段階の札が出ない(${r.phases.join(", ")})`)
+  if (r.pills.join() !== "作業中,済み,決定待ち,未着手" || r.pillColors < 4) fail(`表の状態が色の違うピルにならない(${r.pills.join(", ")}・${r.pillColors} 色)`)
+  if (!r.alarm.includes("5xx") || r.alarm.includes("失敗率")) fail(`「5xx のアラート」のしきい値が 5xx のグラフに付かない(凡例 ${r.alarm || "なし"})`)
+  if (!r.rate.includes("失敗率") || r.rate.includes("5xx")) fail(`「失敗率のしきい値」が失敗率のグラフに付かない(凡例 ${r.rate || "なし"})`)
+  if (r.spans.join() !== "7min,850ms,6min,45s" || /\d{5,}/.test(r.traceText)) fail(`トレースの長さが長さに合う単位で出ない(${r.spans.join(", ")})`)
+  if (!r.many) fail("count を書いた部品の箱に「×5」が出ない")
+  await page.locator('main article a[href="#囲み"]').first().click()
+  const moved = await until(() => page.evaluate(() => { const h = [...document.querySelectorAll("main article [data-level]")].find((e) => e.textContent === "囲み"); const b = h?.getBoundingClientRect(); return !!b && b.top >= 0 && b.bottom <= innerHeight }))
+  if (!moved) fail("見出しへのリンク [囲みの書き方](#囲み) を押しても、その見出しへ移らない")
+  await ctx.close()
+}
+
 // 組ごとに別のコンテキストで、同時に確かめる(1つのブラウザの中で並べる)
 await Promise.all([
   ...[[1280, 1], [1920, 1], [2560, 1], [3840, 1], [1920, 1.5], [1920, 2]].map((w) => timed(`幅 ${w.join(" ")}`, () => checkWidth(w))),
@@ -2426,6 +2481,7 @@ await Promise.all([
   timed("runbook", checkRunbook),
   ...[1440, 1280, 800].map((w) => timed(`gateway ${w}`, () => checkGateway(w))),
   timed("migration", checkMigration),
+  timed("書き方", checkWriter),
   // ゾーンのある材料はすべて見る(文字の確かめの文書と、部品カタログのその場で書いた構成図も)
   ...["icon.html", "cloudicon.html", "text.html", "catalog.html", ...archFiles.map((f) => `${f.split("/").pop()}.html`)].flatMap((f) => [1440, 1280, 800].map((w) => timed(`arch ${f} ${w}`, () => checkArch([f, w])))),
   timed("data", checkData),

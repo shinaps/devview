@@ -1,6 +1,6 @@
 import { PROVIDERS, ReviewStatus, type ChangeKind, type CodeRef, type ComponentKind, type ComponentStatus, type Impact, type Provider, type ReviewStatusKind } from "@shinaps/devview-schema"
 import { cva, type VariantProps } from "class-variance-authority"
-import { AppWindow, Archive, Bot, Box, ChartColumnBig, Check, CircleAlert, CircleCheck, CircleDashed, Cpu, Database, OctagonX, TriangleAlert, DatabaseZap, FileCode, FileJson, Globe, KeyRound, ListOrdered, LockKeyhole, Monitor, RadioTower, Sparkles, Split, SquareDashed, SquareTerminal, Zap, type LucideIcon } from "lucide-react"
+import { Activity, AppWindow, Archive, Bot, Box, ChartColumnBig, Check, CircleAlert, CircleCheck, CircleDashed, Cpu, Database, OctagonX, TriangleAlert, DatabaseZap, FileCode, FileJson, Globe, IdCard, KeyRound, ListOrdered, LockKeyhole, Monitor, RadioTower, Sparkles, Split, SquareDashed, SquareTerminal, Waves, Zap, type LucideIcon } from "lucide-react"
 import { Fragment, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode } from "react"
 import { placeBubble, type Obstacles, type Rect } from "../lib/place"
 import { Badge } from "@/components/ui/badge"
@@ -33,6 +33,9 @@ const KIND_ICON: Record<ComponentKind, LucideIcon> = {
   gateway: Split,
   warehouse: ChartColumnBig,
   secret: LockKeyhole,
+  stream: Waves,
+  idp: IdCard,
+  monitor: Activity,
 }
 
 /* ---------- ページの骨組み ---------- */
@@ -230,6 +233,27 @@ export function Pill({ change, className }: { change: ChangeKind; className?: st
   return (
     <Badge variant={PILL_VARIANT[change]} className={className}>
       {CHANGE_LABEL[change]}
+    </Badge>
+  )
+}
+
+/** 時系列の行の段階(検知・判断・対処・復旧など、書き手が付ける任意の札)。時刻とは別の印にし、出来事の文の頭に置く */
+export function PhaseTag({ phase }: { phase: string }) {
+  return (
+    <Badge data-phase variant="outline" className="mr-2 align-[0.1em] font-medium">
+      {phase}
+    </Badge>
+  )
+}
+
+/** 対応の状態(表のセルにこの言葉だけを書くと、色つきのピルになる)。済みは緑、作業中は青、決定待ちは注意の色、未着手は灰色 */
+export const TASK_STATUS = { 済み: "new", 作業中: "progress", 決定待ち: "modified", 未着手: "secondary" } as const
+export type TaskStatus = keyof typeof TASK_STATUS
+
+export function TaskPill({ status }: { status: TaskStatus }) {
+  return (
+    <Badge data-task-status={status} variant={TASK_STATUS[status]}>
+      {status}
     </Badge>
   )
 }
@@ -751,12 +775,13 @@ export const inlineChipClass =
 
 /**
  * 文の中のチップの中身。部品・ゾーン・テーブル・列など名前で呼ぶ要素は、アイコンと表示名(部品の ID ではなく名前)で出す。
- * 判断・影響など題を持つ要素(D-1 など)は、文の途中で長い題を出すと文が読めなくなるので ID だけ(題はホバーで出す)
+ * 判断・影響など題を持つ要素(D-1 など)と API(E-1 など)は、文の途中で長い題やパスを出すと文が読めなくなるので ID だけ(中身はホバーで出す)
  */
+export const inlineIdOnly = (ref: { kind: keyof typeof KIND } | undefined) => !!ref && (!!KIND[ref.kind].titled || ref.kind === "endpoint")
 function InlineRefContent({ model, id }: { model: Model; id: string }) {
   const ref = model.refs.get(id)
-  if (ref && KIND[ref.kind].titled) return id
-  // 部品・ゾーンの名前はふつうの文字、テーブル・列・API は識別子なので等幅のまま
+  if (inlineIdOnly(ref)) return id
+  // 部品・ゾーンの名前はふつうの文字、テーブル・列は識別子なので等幅のまま
   const named = ref?.kind === "component" || ref?.kind === "zone"
   return (
     <>
@@ -789,7 +814,7 @@ export function RefChip({ id, idOnly, inline }: { id: string; idOnly?: boolean; 
     )
     return (
       <HoverCard>
-        <HoverCardTrigger render={<button type="button" data-copy={id} aria-label={ref.title ? `${KIND[ref.kind].titled ? id : ref.label} ${ref.title}` : undefined} className={inlineChipClass} onClick={() => go(id)} />}>
+        <HoverCardTrigger render={<button type="button" data-copy={id} aria-label={ref.title ? `${inlineIdOnly(ref) ? id : ref.label} ${ref.title}` : undefined} className={inlineChipClass} onClick={() => go(id)} />}>
           <InlineRefContent model={model} id={id} />
         </HoverCardTrigger>
         <HoverCardContent>

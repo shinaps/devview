@@ -1,4 +1,4 @@
-import { chartPos, chartTimes, type Chart, type Span } from "@shinaps/devview-schema"
+import { chartPos, chartTimes, limitSeries, type Chart, type Span } from "@shinaps/devview-schema"
 import { useLayoutEffect, useRef, useState } from "react"
 import { FONT, rem, textWidth, useFontsVersion } from "../lib/measure"
 import { cn } from "../lib/utils"
@@ -101,10 +101,12 @@ export function LineChart({ chart }: { chart: Chart }) {
   const { peak, groups } = groupSeries(chart, series.length)
   const split = groups.length > 1
   // しきい値は、系列の最大値がその値に届くグラフのうち一番小さいものにだけ出す(届かなければ一番上のグラフ)。
-  // 合計の目標の線を内訳のグラフに引くと、内訳の縦軸が目標まで伸びて線が潰れる。しきい値のために縦軸を系列の最大値より伸ばさないための決め方
+  // 合計の目標の線を内訳のグラフに引くと、内訳の縦軸が目標まで伸びて線が潰れる。しきい値のために縦軸を系列の最大値より伸ばさないための決め方。
+  // どの系列のしきい値かを書いたときは、その系列のグラフに引く(値の桁だけで決めると、5xx のアラートの線が失敗率のグラフに付き、意味が逆に読める)
   const limitsOf = groups.map(() => [] as Chart["limits"])
   for (const l of chart.limits) {
-    const k = groups.findLastIndex((g) => peak(g[0]) >= Math.abs(l.value))
+    const own = l.series ? limitSeries(chart, l.series) : -1
+    const k = own >= 0 ? groups.findIndex((g) => g.includes(own)) : groups.findLastIndex((g) => peak(g[0]) >= Math.abs(l.value))
     limitsOf[Math.max(0, k)].push(l)
   }
   const yTicks = groups.map((g, k) => {
@@ -352,16 +354,26 @@ export function LineChart({ chart }: { chart: Chart }) {
   )
 }
 
+/** 長さに合う単位。2倍を超えてから上の単位にする(1.2s より 1200ms、90s より 1.5min の方が読み違えにくい境目) */
+const durUnit = (ms: number) => (ms >= 120000 ? { unit: "min", ms: 60000 } : ms >= 2000 ? { unit: "s", ms: 1000 } : { unit: "ms", ms: 1 })
+/** 区間の長さ。区間ごとに合う単位で出す(短い区間まで分で書くと 0.003min のように読めなくなる) */
+const fmtDur = (ms: number) => {
+  const u = durUnit(ms)
+  return `${fmt(+(ms / u.ms).toFixed(u.ms === 1 ? 3 : 1))}${u.unit}`
+}
+
 /**
  * トレースのウォーターフォール(```trace)。1つのリクエストの区間を、時間の軸の上の横棒で並べる(入れ子は字下げ)。
  * slow の区間は赤くし、どこで時間を使っているかを一目で見せる。長さの数字は棒の右に出す
  */
 export function Trace({ spans }: { spans: Span[] }) {
   const end = Math.max(...spans.map((s) => s.start + s.ms), 1)
-  const ts = ticks(0, end).filter((t) => t <= end * 1.0001)
+  // 時間の軸は、全体の長さに合う1つの単位で切りのよい目盛りにする(分単位の遅延を 420000ms と並べると桁を読み違える)
+  const axis = durUnit(end)
+  const ts = ticks(0, end / axis.ms).map((t) => t * axis.ms).filter((t) => t <= end * 1.0001)
   // 時間の軸の右に、いちばん長い長さの数字の幅だけ余白を取る(割合で余白を取ると、狭い枠では右端の棒の数字が枠の外で切れる)。
   // 数字は棒の右に ml-2 で離して置くので、その分も足す
-  const room = Math.max(...spans.map((s) => textWidth(`${fmt(s.ms)}ms`, FONT.sm, 500))) + rem(0.5) + 2
+  const room = Math.max(...spans.map((s) => textWidth(fmtDur(s.ms), FONT.sm, 500))) + rem(0.5) + 2
   const pct = (v: number) => `calc((100% - ${room}px) * ${v / end})`
   return (
     <figure className="overflow-x-auto rounded-xl border border-line bg-panel px-4 py-3">
@@ -370,7 +382,8 @@ export function Trace({ spans }: { spans: Span[] }) {
         <div className="relative mb-1 h-5 text-fine text-faint tabular-nums">
           {ts.map((t) => (
             <span key={t} className="absolute -translate-x-1/2 whitespace-nowrap" style={{ left: pct(t) }}>
-              {fmt(t)}ms
+              {fmt(+(t / axis.ms).toFixed(3))}
+              {axis.unit}
             </span>
           ))}
         </div>
@@ -388,7 +401,7 @@ export function Trace({ spans }: { spans: Span[] }) {
                 <span className={cn("h-3.5 w-full rounded-sm", s.slow ? "bg-err" : "bg-[var(--color-series-1)]")} />
               </div>
               <span data-span-ms className={cn("absolute top-1/2 ml-2 -translate-y-1/2 text-xs whitespace-nowrap tabular-nums", s.slow ? "font-medium text-err" : "text-muted-foreground")} style={{ left: pct(s.start + s.ms) }}>
-                {fmt(s.ms)}ms
+                {fmtDur(s.ms)}
               </span>
             </div>
           </div>
