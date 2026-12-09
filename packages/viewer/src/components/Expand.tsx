@@ -6,7 +6,8 @@ import { OverlayCtx } from "@/lib/overlay"
 import { cn } from "@/lib/utils"
 
 /**
- * 部品を画面いっぱいのオーバーレイで大きく見るボタン。部品の右上に置き、ホバーかフォーカスで出す(読む邪魔をしない)。
+ * 部品を画面いっぱいのオーバーレイで大きく見るボタン。いつも出しておき(マウスを載せないと見つからないボタンにしない)、
+ * 部品の右上の縁に半分はみ出して載せる(中身の文字や図に重ねない。部品の上の余白に入る)。
  * 押すと children をもう一度オーバーレイの中に描く。文書の中の部品はそのまま残るので、図の倍率や位置は閉じても変わらない。
  * 置く側の要素は relative にし、このボタンを最後の子に置く
  */
@@ -18,11 +19,11 @@ export function Expand({ label, className, children }: { label: string; classNam
         render={
           <Button
             variant="outline"
-            size="icon-sm"
+            size="icon-xs"
             aria-label={`${label}を大きく見る`}
             title="大きく見る"
             data-expand
-            className="absolute top-2 right-2 z-10 bg-raised opacity-0 shadow-xs transition-opacity group-hover/part:opacity-100 focus-visible:opacity-100 motion-reduce:transition-none"
+            className="absolute -top-3 right-3 z-10 bg-raised text-muted-foreground shadow-xs hover:text-foreground [&_svg]:size-3.5"
           />
         }
       >
@@ -32,7 +33,8 @@ export function Expand({ label, className, children }: { label: string; classNam
         data-overlay
         className="top-4 left-4 h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] max-w-none translate-x-0 translate-y-0 gap-0 p-0 motion-reduce:transition-none"
       >
-        <DialogTitle className="flex-none border-b border-line px-6 py-3 pr-14">{label}</DialogTitle>
+        {/* 題は読み上げにだけ渡す。開いた部品を見れば何かわかり、見出しの帯は図の場所を削るだけなので画面には出さない */}
+        <DialogTitle className="sr-only">{label}</DialogTitle>
         <Body className={className}>{children}</Body>
       </DialogContent>
     </Dialog>
@@ -51,7 +53,8 @@ function Body({ className, children }: { className?: string; children: ReactNode
     return () => ro.disconnect()
   }, [])
   return (
-    <div ref={box} className="min-h-0 flex-1 overflow-auto p-6">
+    // 上は閉じるボタン(右上に重なる)の分だけ空ける
+    <div ref={box} className="min-h-0 flex-1 overflow-auto p-6 pt-12">
       {h !== null && (
         <OverlayCtx value={h}>
           <div className={cn("text-base leading-[1.8]", className)}>{children}</div>
