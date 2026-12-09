@@ -1,8 +1,8 @@
-import { Component, useEffect, useRef, useState, type ReactNode } from "react"
+import { Component, useEffect, useState, type ReactNode } from "react"
 import { useDefaultLayout, usePanelRef } from "react-resizable-panels"
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable"
 import { TooltipProvider } from "@/components/ui/tooltip"
-import { cn } from "@/lib/utils"
+import { cn, isTyping } from "@/lib/utils"
 import { CommandPalette } from "./components/CommandPalette"
 import { CopyMenu } from "./components/CopyMenu"
 import { Inspector } from "./components/Inspector"
@@ -32,8 +32,7 @@ function Shell() {
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
       if (e.defaultPrevented) return
-      const t = e.target as HTMLElement
-      const typing = t.closest("input, textarea, [contenteditable]")
+      const typing = isTyping(e)
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault()
         setPalette((o) => !o)
@@ -88,8 +87,8 @@ function Split({ main, open }: { main: ReactNode; open: boolean }) {
   const panel = usePanelRef()
   const { selected } = useUI()
   // 閉じる動きの間は、直前に出していた要素をそのまま見せる
-  const last = useRef(selected)
-  if (selected !== null) last.current = selected
+  const [last, setLast] = useState(selected)
+  if (selected !== null && selected !== last) setLast(selected)
   // 最初の表示で保存済みの幅から畳むときは動かさない
   const [ready, setReady] = useState(false)
   useEffect(() => {
@@ -128,7 +127,7 @@ function Split({ main, open }: { main: ReactNode; open: boolean }) {
           aria-label="インスペクタ"
           inert={!open}
         >
-          <Inspector shown={open ? selected : last.current} />
+          <Inspector shown={open ? selected : last} />
         </aside>
       </ResizablePanel>
     </ResizablePanelGroup>
@@ -136,14 +135,14 @@ function Split({ main, open }: { main: ReactNode; open: boolean }) {
 }
 
 /** 描画の失敗で画面が真っ白(ダークでは真っ暗)にならないよう、何が起きたかと戻り方を出す */
-class Crash extends Component<{ children: ReactNode; reset: unknown }, { error: Error | null }> {
-  state = { error: null as Error | null }
+class Crash extends Component<{ children: ReactNode; reset: unknown }, { error: Error | null; reset: unknown }> {
+  state = { error: null as Error | null, reset: this.props.reset }
   static getDerivedStateFromError(error: Error) {
     return { error }
   }
   // スペックが更新されたら(serve で直して保存したなど)、もう一度描いてみる
-  componentDidUpdate(prev: { reset: unknown }) {
-    if (this.state.error && prev.reset !== this.props.reset) this.setState({ error: null })
+  static getDerivedStateFromProps(props: { reset: unknown }, state: { reset: unknown }) {
+    return props.reset !== state.reset ? { error: null, reset: props.reset } : null
   }
   render() {
     const { error } = this.state

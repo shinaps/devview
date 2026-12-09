@@ -2,8 +2,7 @@ import { useEffect, useState } from "react"
 
 /** styles.css の --breakpoint-* を読む(幅の境目は CSS 側の1か所で決める) */
 function breakpoint(name: "md" | "xl"): string {
-  const v = getComputedStyle(document.documentElement).getPropertyValue(`--breakpoint-${name}`).trim()
-  return v || (name === "md" ? "760px" : "1100px")
+  return getComputedStyle(document.documentElement).getPropertyValue(`--breakpoint-${name}`).trim()
 }
 
 const query = (name: "md" | "xl") => matchMedia(`(min-width: ${breakpoint(name)})`)

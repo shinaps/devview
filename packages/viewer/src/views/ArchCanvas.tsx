@@ -372,10 +372,13 @@ const NODE_CHANGE = {
 /** 線は React Flow のハンドルを使わず ELK の座標で引くので、ハンドルは見えない点にする */
 const handleClass = "pointer-events-none size-px! min-w-0! border-0! opacity-0"
 
+/** 線と矢印の色(選択に関わる線・削除する線・ふつうの線) */
+const edgeColor = (state: EdgeData["state"], removed?: boolean) => (state === "on" ? "var(--color-primary)" : removed ? "var(--color-err)" : "var(--color-edge)")
+
 /** React Flow の既定の線スタイルより優先させるため、インラインで渡す */
 function edgeStyle(data: EdgeData) {
   return {
-    stroke: data.state === "on" ? "var(--color-primary)" : data.removed ? "var(--color-err)" : "var(--color-edge)",
+    stroke: edgeColor(data.state, data.removed),
     strokeWidth: data.state === "on" ? 1.75 : 1.5,
     // 削除するつながりは細かい破線で、非同期(長い破線)と見分ける
     strokeDasharray: data.removed ? "2 3" : data.async ? "5 4" : undefined,
@@ -482,8 +485,12 @@ const edgeTypes = { elk: ElkEdge }
 
 /** 全体表示のときの図の周りの余白(px)。React Flow の padding は数値だと px として扱われる */
 const FIT_PAD = 32
+/** これより狭い枠(スマートフォンや細い埋め込み)では、余白を詰め、読める大きさより全体が入ることを優先する */
+const NARROW = 640
+const narrow = (width: number) => width < NARROW
+const padFor = (width: number) => (narrow(width) ? 16 : FIT_PAD)
 /** 画面の幅に合わせた全体表示の設定(狭い画面では小さくしてでも全体を入れる) */
-const fitOptions = (width: number) => ({ padding: `${width < 640 ? 16 : FIT_PAD}px` as const, minZoom: width < 640 ? 0.25 : 0.45, maxZoom: 1.05 })
+const fitOptions = (width: number) => ({ padding: `${padFor(width)}px` as const, minZoom: narrow(width) ? 0.25 : 0.45, maxZoom: 1.05 })
 
 /**
  * 枠の高さの上限。図の全体が1画面に収まる高さ(画面の高さから上の見出しなどの分を引く)。
@@ -493,7 +500,7 @@ const maxFrame = () => Math.min(1100, Math.max(480, window.innerHeight - 200))
 
 /** 枠の幅で図の全体を入れたときの倍率(高さは上限まで伸ばせるとする) */
 function fitZoom(graph: { width?: number; height?: number }, width: number) {
-  const pad = width < 640 ? 16 : FIT_PAD
+  const pad = padFor(width)
   return Math.min(fitOptions(width).maxZoom, (width - 2 * pad) / (graph.width ?? 1), (maxFrame() - 2 * pad - 24) / (graph.height ?? 1))
 }
 
@@ -503,7 +510,7 @@ function fitZoom(graph: { width?: number; height?: number }, width: number) {
  * (縦にすると縦横の両方にはみ出しやすく、かえって追いにくい)
  */
 function pickDir(l: Record<Dir, Laid>, width: number): Dir {
-  return width >= 640 && fitZoom(l.RIGHT.out, width) < READABLE && fitZoom(l.DOWN.out, width) >= READABLE ? "DOWN" : "RIGHT"
+  return !narrow(width) && fitZoom(l.RIGHT.out, width) < READABLE && fitZoom(l.DOWN.out, width) >= READABLE ? "DOWN" : "RIGHT"
 }
 
 /**
@@ -513,16 +520,16 @@ function pickDir(l: Record<Dir, Laid>, width: number): Dir {
  */
 const READABLE = 0.8
 const viewZoom = (graph: { width?: number; height?: number }, width: number) =>
-  width < 640 ? Math.max(fitOptions(width).minZoom, fitZoom(graph, width)) : Math.max(READABLE, fitZoom(graph, width))
+  narrow(width) ? Math.max(fitOptions(width).minZoom, fitZoom(graph, width)) : Math.max(READABLE, fitZoom(graph, width))
 /** 全体を入れると読めないほど小さくなるか */
-const overflows = (graph: { width?: number; height?: number }, width: number) => width >= 640 && fitZoom(graph, width) < READABLE
+const overflows = (graph: { width?: number; height?: number }, width: number) => !narrow(width) && fitZoom(graph, width) < READABLE
 
 /** 図の縦横比に合わせた枠の高さ(全体を入れたときに上下が大きく空かないように) */
 function frameHeight(graph: { width?: number; height?: number }, width: number, compact = false) {
-  const pad = width < 640 ? 16 : FIT_PAD
+  const pad = padFor(width)
   const zoom = viewZoom(graph, width)
   // 右下の操作ボタンと図が重ならないよう、下に少し足す
-  return Math.round(Math.min(maxFrame(), Math.max(compact ? 160 : width < 640 ? 220 : 320, (graph.height ?? 1) * zoom + 2 * pad + 24)))
+  return Math.round(Math.min(maxFrame(), Math.max(compact ? 160 : narrow(width) ? 220 : 320, (graph.height ?? 1) * zoom + 2 * pad + 24)))
 }
 
 const ARIA_LABELS = {
@@ -698,7 +705,7 @@ function Canvas({ spec: given, compact }: { spec?: Spec; compact?: boolean }) {
     const edges: Edge<EdgeData>[] = spec.connections.flatMap((k, i) => {
       if (!comps.has(k.from) || !comps.has(k.to)) return []
       const state = !active ? "idle" : isOn(k) ? "on" : "dim"
-      const color = state === "on" ? "var(--color-primary)" : k.change === "removed" ? "var(--color-err)" : "var(--color-edge)"
+      const color = edgeColor(state, k.change === "removed")
       const marker = { type: MarkerType.ArrowClosed, color, width: 14, height: 14 }
       return {
         id: `e${i}`,
@@ -713,7 +720,7 @@ function Canvas({ spec: given, compact }: { spec?: Spec; compact?: boolean }) {
     // 選択に関わる線を最後に描いて上に出す(zIndex を使うとラベルより上に来てしまう)
     edges.sort((a, b) => Number(a.data?.state === "on") - Number(b.data?.state === "on"))
     return { nodes, edges }
-  }, [all, laid, model, selected, changed, hover])
+  }, [all, laid, model, selected, changed, hover, given])
 
   return (
     <div ref={wrap} className="relative overflow-hidden rounded-xl border border-line bg-panel shadow-xs" style={{ height }}>

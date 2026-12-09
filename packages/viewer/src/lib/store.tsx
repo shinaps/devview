@@ -33,8 +33,6 @@ const UICtx = createContext<UIStore | null>(null)
 
 const viewFromHash = (): View => {
   const h = location.hash.slice(1)
-  // フローのビューはストーリーにまとめた。前に共有された #flows のリンクはストーリーで開く
-  if (h === "flows") return "stories"
   return VIEWS.includes(h as View) ? (h as View) : "overview"
 }
 
@@ -150,7 +148,7 @@ function UIProvider({ children }: { children: ReactNode }) {
     } catch {
       /* 手で書いた不正なエンコードはそのまま使う */
     }
-    if (h !== "flows" && !VIEWS.includes(h as View) && model.refs.has(h)) go(h)
+    if (!VIEWS.includes(h as View) && model.refs.has(h)) go(h)
     else setViewState(viewFromHash())
   })
   useEffect(() => {
@@ -177,10 +175,11 @@ export function useUI() {
   return s
 }
 
-export type Issue = { message: string; path: string; tone: "error" | "warn"; id?: string; key: string }
+/** 検証の指摘を、画面に出す形(重さと、移れる要素)にしたもの */
+export type ShownIssue = { message: string; path: string; tone: "error" | "warn"; id?: string; key: string }
 
 /** 検証のエラーと警告を1つのリストにする(トップバーの検証結果で使う) */
-export function useIssues(): Issue[] {
+export function useIssues(): ShownIssue[] {
   const { validation, model } = useSpecData()
   return useMemo(
     () =>

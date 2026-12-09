@@ -41,7 +41,7 @@ import { Table, TableBody } from "@/components/ui/table"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
 import { copyText } from "../lib/clipboard"
-import { highlightLines, type Token } from "../lib/highlight"
+import { highlightLines, parseHunk, type Token } from "../lib/highlight"
 import { CHANGE_LABEL, codeKey, codeText, columnTable, impactFacts, KIND, REVIEW_LABEL, type Model, type View } from "../lib/model"
 import { useSpecData, useUI } from "../lib/store"
 
@@ -502,9 +502,9 @@ function splitDiff(diff: string, path: string): DiffRow[] {
     const k = kind(l)
     if (k === "@") {
       flush()
-      const m = /^@@ -(\d+)(?:,\d+)? \+(\d+)/.exec(l)
-      on = m ? Number(m[1]) : undefined
-      nn = m ? Number(m[2]) : undefined
+      const h = parseHunk(l)
+      on = h?.old
+      nn = h?.new
       rows.push({ hunk: l })
     } else if (k === "-") {
       if (adds.length) flush()
@@ -619,6 +619,17 @@ export function KindIcon({ kind, size, className }: { kind: ComponentKind; class
   return (
     <span data-kind={kind} className={cn(kindIconVariants({ size }), className)}>
       <Icon strokeWidth={1.9} aria-hidden="true" />
+    </span>
+  )
+}
+
+/** 部品の種類のアイコンと名前(文中の小さな表示)。部品がなければ ID のまま */
+export function CompName({ model, id }: { model: Model; id: string }) {
+  const c = model.components.get(id)
+  return (
+    <span className="inline-flex items-center gap-1 whitespace-nowrap">
+      {c && <KindGlyph kind={c.kind} size={12} />}
+      {c?.name ?? id}
     </span>
   )
 }
@@ -782,15 +793,9 @@ export function RefSummary({ id }: { id: string }) {
           {idLine}
           {title(f.title)}
           <div className="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-muted-foreground">
-            {f.participants.map((p) => {
-              const c = model.components.get(p)
-              return (
-                <span key={p} className="inline-flex items-center gap-1">
-                  {c && <KindGlyph kind={c.kind} size={12} />}
-                  {c?.name ?? p}
-                </span>
-              )
-            })}
+            {f.participants.map((p) => (
+              <CompName key={p} model={model} id={p} />
+            ))}
           </div>
         </>
       )

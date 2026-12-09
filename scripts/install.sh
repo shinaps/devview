@@ -4,7 +4,9 @@
 # 既にある別のファイル・別の場所へのリンクは上書きせず、知らせて止まる(利用者が自分で置いたものを壊さない)。
 set -euo pipefail
 
-home="${SPECVIEW_HOME:-$HOME/shinaps/specview-project/specview}"
+# 既定の置き場所。スキルと README も、SPECVIEW_HOME がないときはここを見る
+default_home="$HOME/shinaps/specview-project/specview"
+home="${SPECVIEW_HOME:-$default_home}"
 bin_dir="${SPECVIEW_BIN_DIR:-$HOME/.local/bin}"
 skills_dir="${SPECVIEW_SKILLS_DIR:-$HOME/.claude/skills}"
 
@@ -36,5 +38,5 @@ link "$home/.claude/skills/design-spec" "$skills_dir/design-spec"
 # 別のディレクトリから呼べるか確かめる
 (cd /tmp && node "$bin_dir/specview" check "$home/examples" >/dev/null)
 case ":$PATH:" in *":$bin_dir:"*) ;; *) echo "注意: $bin_dir が PATH にありません。シェルの設定で PATH に足してください(スキルは PATH になくても SPECVIEW_HOME から呼べます)。" >&2 ;; esac
-[ "$home" = "$HOME/shinaps/specview-project/specview" ] || echo "注意: 既定と別の場所なので、シェルの設定で SPECVIEW_HOME=$home を入れてください。" >&2
+[ "$home" = "$default_home" ] || echo "注意: 既定と別の場所なので、シェルの設定で SPECVIEW_HOME=$home を入れてください。" >&2
 echo "specview $(git -C "$home" rev-parse --short HEAD) をインストールしました(CLI: $bin_dir/specview、スキル: $skills_dir/design-spec)"

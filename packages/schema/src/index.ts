@@ -375,7 +375,7 @@ function unknownKeys(raw: unknown, parsed: unknown, path: string, out: Issue[]) 
   for (const k of Object.keys(raw)) {
     const p = path ? `${path}.${k}` : k
     if (k in parsed) unknownKeys((raw as Record<string, unknown>)[k], (parsed as Record<string, unknown>)[k], p, out)
-    else if (k !== "$schema") out.push({ path: p, message: `"${k}" はスキーマにない項目なので表示されません(綴りを確かめてください)` })
+    else if (k !== "$schema") out.push({ path: p, message: `"${k}" はスキーマにない項目なので表示されません(綴りの誤りか、今は使わない項目です)` })
   }
 }
 

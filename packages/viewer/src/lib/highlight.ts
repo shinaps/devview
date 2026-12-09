@@ -77,14 +77,20 @@ export function highlightLines(text: string, path: string): Token[][] {
 
 const plain = (text: string): Token[][] => text.split("\n").map((content) => [{ content }])
 
+/** 差分の見出し(@@ -古い行,数 +新しい行,数 @@)の開始行。見出しでなければ undefined */
+export function parseHunk(line: string): { old: number; new: number } | undefined {
+  const m = /^@@ -(\d+)(?:,\d+)? \+(\d+)/.exec(line)
+  return m ? { old: Number(m[1]), new: Number(m[2]) } : undefined
+}
+
 /** unified 形式の差分から、新しいファイルで足された行の行番号を拾う(ファイル全体の表示で印を付ける) */
 export function addedLines(diff: string | undefined): Set<number> {
   const out = new Set<number>()
   if (!diff) return out
   let n = 0
   for (const l of diff.split("\n")) {
-    const h = l.match(/^@@ -\d+(?:,\d+)? \+(\d+)/)
-    if (h) n = Number(h[1])
+    const h = parseHunk(l)
+    if (h) n = h.new
     else if (l.startsWith("+")) out.add(n++)
     else if (!l.startsWith("-") && n) n++
   }

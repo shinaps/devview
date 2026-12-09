@@ -1,16 +1,16 @@
 import type { CodeRef, Spec } from "@specview/schema"
 import { ArrowDownToLine, ArrowLeft, ArrowLeftRight, ArrowRight, ArrowUpFromLine, Check, ChevronDown, ChevronRight, SquareArrowOutUpRight, CircleHelp, Lightbulb, MousePointerClick, X, Zap } from "lucide-react"
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react"
+import { useEffect, useEffectEvent, useRef, useState, type CSSProperties, type ReactNode } from "react"
 import { Button } from "@/components/ui/button"
 import { ButtonGroup } from "@/components/ui/button-group"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
-import { cn } from "@/lib/utils"
+import { cn, isTyping } from "@/lib/utils"
 import { absPath, EDITORS, useEditor, type EditorId } from "../lib/editor"
 import { addedLines, highlightLines } from "../lib/highlight"
 import { CODE_PREFIX, codeText, KIND, type Model, type Ref, type RefKind } from "../lib/model"
 import { copyTarget } from "../lib/copy"
 import { useSpecData, useUI } from "../lib/store"
-import { Change, Checks, chipsClass, CodeBlock, CodeLine, CodeLocations, CopyButton, Collapse, IconButton, KindGlyph, KindIcon, LeavesView, Method, MiniFields, RefChip, ReviewMark, ImpactFacts } from "./parts"
+import { Change, Checks, chipsClass, CodeBlock, CodeLine, CodeLocations, CompName, CopyButton, Collapse, IconButton, KindGlyph, KindIcon, LeavesView, Method, MiniFields, RefChip, ReviewMark, ImpactFacts } from "./parts"
 
 const groupClass = "mt-6 border-t border-line pt-4"
 const groupHeadClass = "mb-2.5 text-xs font-medium text-faint"
@@ -309,31 +309,30 @@ export function Inspector({ shown }: { shown?: string | null }) {
   const target = shown !== undefined ? shown : selected
   // 選んできた順の履歴。関連の行をたどったあと、直前に見ていた要素へ戻れるようにする
   const [history, setHistory] = useState<string[]>([])
-  const prev = useRef(selected)
-  const goingBack = useRef(false)
-  useEffect(() => {
-    const from = prev.current
-    prev.current = selected
+  // 選択が変わったら、描画の中で履歴に積む(戻る操作で変わったときは積まない)
+  const [seen, setSeen] = useState(selected)
+  const [goingBack, setGoingBack] = useState(false)
+  if (seen !== selected) {
+    setSeen(selected)
     if (selected === null) setHistory([])
-    else if (from && from !== selected && !goingBack.current) setHistory((h) => [...h, from].slice(-30))
-    goingBack.current = false
-  }, [selected])
+    else if (seen && !goingBack) setHistory((h) => [...h, seen].slice(-30))
+    setGoingBack(false)
+  }
   const previous = history.at(-1)
   const goBack = () => {
     if (!previous) return
-    goingBack.current = true
+    setGoingBack(true)
     setHistory((h) => h.slice(0, -1))
     // コードの場所はビューを持たないので、選び直すだけにする
     if (previous.startsWith(CODE_PREFIX)) select(previous)
     else go(previous)
   }
-  const goBackRef = useRef(goBack)
-  goBackRef.current = goBack
+  const onBackKey = useEffectEvent(goBack)
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
-      if (e.altKey && e.key === "ArrowLeft" && !(e.target as HTMLElement).closest("input, textarea, [contenteditable]")) {
+      if (e.altKey && e.key === "ArrowLeft" && !isTyping(e)) {
         e.preventDefault()
-        goBackRef.current()
+        onBackKey()
       }
     }
     addEventListener("keydown", on)
@@ -513,15 +512,7 @@ function Questions({ qs }: { qs: Spec["questions"] }) {
 /** フローのステップ。focus を渡すと、その部品が関わるステップだけを出す */
 function Steps({ model, flowId, focus }: { model: Model; flowId: string; focus?: string }) {
   const f = model.flows.get(flowId)!
-  const name = (p: string) => {
-    const c = model.components.get(p)
-    return (
-      <span className="inline-flex items-center gap-1 whitespace-nowrap">
-        {c && <KindGlyph kind={c.kind} size={12} />}
-        {c?.name ?? p}
-      </span>
-    )
-  }
+  const name = (p: string) => <CompName model={model} id={p} />
   const steps = f.steps.map((st, i) => ({ st, n: i + 1 })).filter(({ st }) => !focus || st.from === focus || st.to === focus)
   return (
     <ol className="grid gap-1">

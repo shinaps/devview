@@ -14,6 +14,7 @@ const TOP = 16
 const ROW = 40
 /** 帯の見出し(ID とストーリーの1行)の高さの初期値。折り返したときは実際の高さを測って使う */
 const HEADER = 26
+/** styles.css の --color-story-1..n の数。色を足したらここも合わせる(ストーリーがこれより多いと色を使い回す) */
 const STORY_COLORS = 4
 /** 補足があるステップのラベルの後ろに置くアイコンの大きさと、ラベルとの間隔 */
 const NOTE_ICON = 13

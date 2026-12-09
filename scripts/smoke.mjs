@@ -8,6 +8,8 @@ import { homedir, tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { chromium } from "playwright-core"
+import { Kind } from "../packages/schema/src/index.ts"
+import { VIEWS } from "../packages/viewer/src/lib/model.ts"
 
 const root = resolve(fileURLToPath(import.meta.url), "../..")
 const dir = mkdtempSync(join(tmpdir(), "specview-smoke-"))
@@ -17,6 +19,13 @@ const jsons = (d) => readdirSync(join(root, d)).filter((f) => f.endsWith(".json"
 const examples = [...jsons("examples"), ...jsons("scripts/fixtures")]
 // 見つけた不具合。途中で落ちずに最後まで調べ、まとめて出す
 const failures = []
+
+// 部品の種類ごとの色: CSS の色は型で照合されないので、種類を足したのに色がない(くすんだ既定色になる)を見つける
+{
+  const css = readFileSync(join(root, "packages/viewer/src/styles.css"), "utf8")
+  const missing = Kind.options.filter((k) => !css.includes(`[data-kind="${k}"]`))
+  if (missing.length) throw new Error(`styles.css に部品の種類の色がありません: ${missing.join(", ")}`)
+}
 
 // スキル: 早見表がスキーマから作ったものと同じか、ひな形が check を通るか(どちらも手で合わせるとずれる)
 execFileSync("pnpm", ["skill", "--check"], { cwd: root, stdio: ["ignore", "ignore", "inherit"] })
@@ -59,15 +68,25 @@ const frames = {
 for (const [name, sandbox] of Object.entries(frames))
   if (sandbox) writeFileSync(join(dir, `${name}.html`), `<!doctype html><body style="margin:0"><iframe src="smoke.html" sandbox="${sandbox}" style="border:0;width:100vw;height:100vh"></iframe>`)
 
-function chrome() {
-  if (process.env.SPECVIEW_CHROME) return { executablePath: process.env.SPECVIEW_CHROME }
-  const cache = join(homedir(), "Library/Caches/ms-playwright")
-  const cached = existsSync(cache) ? readdirSync(cache).filter((d) => d.startsWith("chromium-")).sort().reverse() : []
-  for (const d of cached) {
-    const p = join(cache, d, "chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing")
-    if (existsSync(p)) return { executablePath: p }
+/** 使う Chrome の候補を、SPECVIEW_CHROME・インストール済みの Chrome・Playwright のキャッシュ(どの OS でも)の順に */
+function chromes() {
+  if (process.env.SPECVIEW_CHROME) return [{ executablePath: process.env.SPECVIEW_CHROME }]
+  const caches = [process.env.PLAYWRIGHT_BROWSERS_PATH, join(homedir(), "Library/Caches/ms-playwright"), join(homedir(), ".cache/ms-playwright"), join(homedir(), "AppData/Local/ms-playwright")].filter(Boolean)
+  const bins = ["Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing", "Chromium.app/Contents/MacOS/Chromium", "chrome", "chrome.exe"]
+  const dirs = (d, prefix) => (existsSync(d) ? readdirSync(d, { withFileTypes: true }).filter((e) => e.isDirectory() && e.name.startsWith(prefix)).map((e) => join(d, e.name)) : [])
+  const cached = caches
+    .flatMap((c) => dirs(c, "chromium-").sort().reverse())
+    .flatMap((d) => dirs(d, "chrome-").flatMap((x) => bins.map((b) => join(x, b))))
+    .filter((p) => existsSync(p))
+  return [{ channel: "chrome" }, ...cached.map((executablePath) => ({ executablePath }))]
+}
+async function launch() {
+  let cause
+  for (const opts of chromes()) {
+    const b = await chromium.launch(opts).catch((e) => void (cause = e))
+    if (b) return b
   }
-  return { channel: "chrome" }
+  throw new Error("Chrome を起動できません。SPECVIEW_CHROME に実行ファイルのパスを入れてください", { cause })
 }
 
 // file:// ではサンドボックスの枠でハッシュの書き換えまで止められるので、アーティファクトと同じく http で配る
@@ -80,8 +99,7 @@ const server = createServer((req, res) => {
 await new Promise((r) => server.once("listening", r))
 const base = `http://127.0.0.1:${server.address().port}/`
 
-const browser = await chromium.launch(chrome())
-const VIEWS = ["overview", "stories", "api", "data", "review"]
+const browser = await launch()
 
 for (const [name, sandbox] of Object.entries(frames)) {
   for (const scheme of ["light", "dark"]) {
@@ -192,12 +210,20 @@ for (const [name, sandbox] of Object.entries(frames)) {
   const port = 47000 + Math.floor(Math.random() * 1000)
   const { spawn } = await import("node:child_process")
   const proc = spawn("node", [join(root, "packages/cli/bin/specview.js"), "serve", live, "--port", String(port)], { stdio: "ignore" })
-  await new Promise((r) => setTimeout(r, 2500))
+  // 立ち上がるまで待つ(固定の時間で待つと、遅い機械では早すぎ、速い機械では無駄になる)
+  let up = false
+  for (let i = 0; i < 100 && !up; i++) {
+    up = await fetch(`http://127.0.0.1:${port}/api/specs`).then((r) => r.ok, () => false)
+    if (!up) await new Promise((r) => setTimeout(r, 100))
+  }
+  if (!up) failures.push("[serve] 10 秒たっても立ち上がらない(以下の serve の失敗はこれが原因)")
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } })
   const page = await ctx.newPage()
   const errors = []
   page.on("pageerror", (e) => errors.push(e.message))
   const check = async (label, expect) => {
+    // 保存を受けて描き直し終わったことを外から知る手がかりがない(同じ文言のまま描き直すこともある)ので、
+    // ファイル監視のまとめ待ち・通知・描画が十分に終わる時間だけ待つ
     await new Promise((r) => setTimeout(r, 1500))
     const text = await page.locator("#root").innerText().catch(() => "")
     const bad = !text.trim() || (await page.locator('[role="alert"]').count()) > 0
@@ -223,7 +249,7 @@ for (const [name, sandbox] of Object.entries(frames)) {
   put("a.json", { ...src, feature: { ...src.feature, id: "renamed" } })
   await check("feature.id を変える", src.feature.title)
   // 作業範囲の分だけ書いたスペック: 中身のないビュー(API・データ)はサイドバーに出さず、そのビューを指すリンクは概要で開く。
-  // ストーリーのないフローも、ストーリーのビューに出る(フローのビューはストーリーにまとめた。古い #flows はストーリーで開く)
+  // ストーリーのないフローも、ストーリーのビューに出る
   put("a.json", {
     feature: { id: "small", title: "小さな依頼" },
     components: [{ id: "web", name: "Web", kind: "client" }, { id: "api", name: "API", kind: "worker" }],
@@ -232,10 +258,8 @@ for (const [name, sandbox] of Object.entries(frames)) {
   })
   await check("中身の少ないスペック", "小さな依頼")
   const navs = await page.locator("nav a").evaluateAll((as) => as.map((a) => a.getAttribute("href")))
-  for (const v of ["#api", "#data", "#review", "#flows"]) if (navs.includes(v)) failures.push(`[serve] 中身のない ${v} がサイドバーに出る`)
+  for (const v of ["#api", "#data", "#review"]) if (navs.includes(v)) failures.push(`[serve] 中身のない ${v} がサイドバーに出る`)
   if (!navs.includes("#stories")) failures.push("[serve] フローだけのスペックでストーリーのビューが出ない")
-  await page.goto(`http://127.0.0.1:${port}/#flows`)
-  await page.locator('main [data-ref="F-9"]').waitFor({ timeout: 5000 }).catch(() => failures.push("[serve] #flows でストーリーのビューにフローが出ない"))
   await page.goto(`http://127.0.0.1:${port}/#api`)
   await page.locator("main .react-flow__node-comp").first().waitFor({ timeout: 5000 }).catch(() => failures.push("[serve] 中身のない #api で概要に戻らない"))
   await page.goto(`http://127.0.0.1:${port}/#F-9`)

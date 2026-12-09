@@ -6,6 +6,9 @@ const twMerge = extendTailwindMerge({
   extend: { theme: { text: ["2xs"], shadow: ["pop", "selected"] } },
 })
 
+/** キー操作の対象が入力欄か(入力中は画面のショートカットを奪わない) */
+export const isTyping = (e: KeyboardEvent) => !!(e.target as HTMLElement).closest("input, textarea, [contenteditable]")
+
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))
 }
