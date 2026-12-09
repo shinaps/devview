@@ -161,7 +161,7 @@ function Block({ block: b }: { block: DocBlock }) {
         </Part>
       )
     case "er":
-      return <ErBlock ids={b.ids} diff={b.diff} />
+      return <ErBlock ids={b.ids} />
     case "diff":
       return (
         <Part name="diff" label="差分" className="leading-normal">
@@ -399,13 +399,13 @@ function Part({ name, label, className, children }: { name: string; label: strin
 }
 
 /** ER図。テーブル名を書けばそのテーブルだけ、なければすべて */
-function ErBlock({ ids, diff }: { ids: string[]; diff?: boolean }) {
+function ErBlock({ ids }: { ids: string[] }) {
   const { model } = useSpecData()
   const all = model.spec.data.tables
   const tables = ids.length ? all.filter((t) => ids.includes(t.name)) : all
   return (
-    <Part name="er" label={diff ? "ER図(変更前と変更後)" : "ER図"} className="text-sm leading-normal">
-      <ErDiagram tables={tables} diff={diff} />
+    <Part name="er" label="ER図" className="text-sm leading-normal">
+      <ErDiagram tables={tables} />
     </Part>
   )
 }

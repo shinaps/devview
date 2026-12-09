@@ -64,8 +64,7 @@ devview やこのスキルの問題に気づいたら、作業中のプロジェ
 
 - `` ```devview E-1 I-2 `` : 要素ごとに、その種類の部品を出す。見るべき所(`R-n`)も指せる。ストーリーとフローは同じ部品で、上に誰が・何を・なぜ、下に手順図(再生もできる)
 - `` ```devview arch api files `` : 構成図。書いた部品(ゾーンも可)を強調する。何も書かなければ全体。インフラ構成図にも使う(部品の `service` でクラウドのサービスを、ゾーンの `provider` と `in` でアカウント・リージョン・VPC の入れ子を書く)
-- `` ```devview er users photos `` : ER図(何も書かなければ全テーブル)。列の `ref`(外部キーの参照先)と `null` から線と何対何かを描く。マイグレーションのレビューにも
-- `` ```devview er diff users photos `` : 1枚のER図のまま、列の変わったテーブルの箱だけを左右に分け、左に変更前・右に変更後の列の定義を差分のように並べる。列の `change`(新規・変更・削除)と、変更の列の `before`(変わった属性の変更前の値だけ)から作る。参照先を変えた外部キーは前の線を赤の点線で残す。マイグレーションのレビューはこちら
+- `` ```devview er users photos `` : ER図(何も書かなければ全テーブル)。列の `ref`(外部キーの参照先)と `null` から線と何対何かを描く。列の `change`(新規・変更・削除)と、変更の列の `before`(変わった属性の変更前の値だけ)を書けば、変わったテーブルは自動で左に変更前・右に変更後の箱に分かれる。マイグレーションのレビューにも
 - `` ```devview list api `` : 一覧。`api` / `stories` / `data` / `impacts` / `decisions` / `questions` / `review`(実装レビューの結果)
 - 文の中の `[[E-1]]` は、その要素へのチップになる(名前だけ。中身はその要素の部品を置いて見せる)
 
@@ -104,7 +103,7 @@ devview やこのスキルの問題に気づいたら、作業中のプロジェ
 | `endpoints[].request[]`・`endpoints[].response.fields[]` | **`name`**, `in`(`path` / `query` / `header` / `body` 既定), **`type`**, `required`, `desc`, `change`, `fields[]`(中身を入れ子で) |
 | `endpoints[].errors[]` | **`status`**, **`code`**, `desc` |
 | `data.tables[]` | **`store`**(部品 id), **`name`**, `file`, `change`, `replacedBy`, `accessedBy[]`(部品 id), `columns[]` |
-| `data.tables[].columns[]` | **`name`**, **`type`**, `key`(`PK` / `UQ` / `IDX` を空白で区切って(例: `PK`、`UQ IDX`)。外部キーは `ref` に書く), `ref`(外部キーの参照先。`テーブル名.列名` か `テーブル名`(主キーを指す)。ER図に線を引き、`UQ` なら1対1、なければ1対多で描く), `null`(NULL を許すなら true。外部キーなら「相手がいなくてもよい」(0か1)として描く), `desc`, `change`, `before {name, type, key, ref, null}`(変更(modified)の列の、変更前の値。変わった属性だけを書く(例: `{ type: "INTEGER" }`)。ER図の変更前後(er diff)で、変わった所を強調する), `fields[]`(中身を入れ子で) |
+| `data.tables[].columns[]` | **`name`**, **`type`**, `key`(`PK` / `UQ` / `IDX` を空白で区切って(例: `PK`、`UQ IDX`)。外部キーは `ref` に書く), `ref`(外部キーの参照先。`テーブル名.列名` か `テーブル名`(主キーを指す)。ER図に線を引き、`UQ` なら1対1、なければ1対多で描く), `null`(NULL を許すなら true。外部キーなら「相手がいなくてもよい」(0か1)として描く), `desc`, `change`, `before {name, type, key, ref, null}`(変更(modified)の列の、変更前の値。変わった属性だけを書く(例: `{ type: "INTEGER" }`)。ER図で、変わった所を強調する), `fields[]`(中身を入れ子で) |
 | `data.buckets[]` | **`store`**(部品 id), **`name`**, `key`(例: `{user_id}/{uuid}`), `change`, `replacedBy`, `rules[]` |
 | `decisions[]` | **`id`** `D-n`, **`title`**, `why`, `alt`(採らなかった案), `targets[]`(任意の ID) |
 | `impacts[]` | **`id`** `I-n`, **`when`**(きっかけ), **`then`**(起きること), `why`, `scope`(範囲: どのデータの何件に効くか), `reversible`(元に戻せるか: `yes` / `partial`(一部だけ) / `no`。わからなければ書かない), `reversibleWhy`(戻せる・戻せない理由や、戻すときの手順(1文)), `cost`(費用・負荷の増え方), `targets[]`(任意の ID か「テーブル名.列名」。きっかけ側と受ける側の両方) |

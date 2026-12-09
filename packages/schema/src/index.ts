@@ -260,7 +260,7 @@ export const Column = z.object({
   change: Change.optional(),
   before: doc(
     z.object({ name: Text, type: Text, key: Text, ref: Text, null: z.boolean() }).partial().optional(),
-    "変更(modified)の列の、変更前の値。変わった属性だけを書く(例: `{ type: \"INTEGER\" }`)。ER図の変更前後(er diff)で、変わった所を強調する",
+    "変更(modified)の列の、変更前の値。変わった属性だけを書く(例: `{ type: \"INTEGER\" }`)。ER図で、変わった所を強調する",
   ),
   get fields() {
     return z.array(Column).optional().meta({ doc: "中身を入れ子で" })
@@ -506,8 +506,8 @@ export function specCodes(spec: Spec) {
  * 文書の中身。Markdown の地の文と、埋め込みのブロックに分ける。check とビューアが同じ読み方をするよう、ここだけで読む。
  * - ```devview E-1 I-2``` : 要素(ID)ごとに、その種類の部品(API のカード・影響のカードなど)を出す。見るべき所(R-n)も指せる
  * - ```devview arch API PHOTOS``` : 構成図。部品 ID を書くと、その部品を強調する
- * - ```devview er users photos``` : ER図。テーブル名を書くとそのテーブルだけ、なければ全部。線は列の ref から引く
- * - ```devview er diff users photos``` : ER図の中で、列の変わったテーブルの箱を変更前(左)と変更後(右)に分けて並べる
+ * - ```devview er users photos``` : ER図。テーブル名を書くとそのテーブルだけ、なければ全部。線は列の ref から引く。
+ *   列の変わったテーブルは、いつも箱を変更前(左)と変更後(右)に分けて並べる(書き手が見せ方を選ばなくてよいように)
  * - ```diff path/to/file.ts:58``` + 中身(unified 形式) : 左右に並べた差分
  * - ```devview list api``` : 一覧(LIST_KINDS)。データにあるその種類の要素を並べる
  * - ```timeline``` + 「時刻 出来事」の行 : 時系列
@@ -525,7 +525,7 @@ export type DocBlock =
   | { type: "list"; what: string; line: number }
   | { type: "timeline"; items: { at: string; text: string }[]; line: number }
   | { type: "arch"; ids: string[]; inline?: string; line: number }
-  | { type: "er"; ids: string[]; diff?: boolean; line: number }
+  | { type: "er"; ids: string[]; line: number }
   | { type: "diff"; code: CodeRef; line: number }
   | { type: "code"; lang: string; text: string; line: number }
   | { type: "states"; edges: StateEdge[]; bad: number[]; line: number }
@@ -654,7 +654,7 @@ export function parseDoc(md: string): DocBlock[] {
     const line = i + 1
     const words = rest.split(/[\s,]+/).filter(Boolean)
     if (lang === "devview")
-      out.push(words[0] === "arch" ? { type: "arch", ids: words.slice(1), ...(body.join("").trim() ? { inline: body.join("\n") } : {}), line } : words[0] === "er" ? (words[1] === "diff" ? { type: "er", ids: words.slice(2), diff: true, line } : { type: "er", ids: words.slice(1), line }) : words[0] === "list" ? { type: "list", what: words[1] ?? "", line } : { type: "embed", ids: words, line })
+      out.push(words[0] === "arch" ? { type: "arch", ids: words.slice(1), ...(body.join("").trim() ? { inline: body.join("\n") } : {}), line } : words[0] === "er" ? { type: "er", ids: words.slice(1), line } : words[0] === "list" ? { type: "list", what: words[1] ?? "", line } : { type: "embed", ids: words, line })
     else if (lang === "timeline")
       out.push({
         type: "timeline",
@@ -936,13 +936,10 @@ export function validate(raw: unknown): Validation {
         else b.ids.forEach((id) => need(r.spec.components.some((c) => c.id === id) || r.spec.zones.some((z) => z.id === id), at, `部品 "${id}" がありません`))
       } else if (b.type === "arch") b.ids.forEach((id) => need(comps.has(id) || zones.has(id), at, `部品 "${id}" がありません`))
       if (b.type === "er") {
-        b.ids.forEach((id) => need(tableNames.has(id), at, `テーブル "${id}" がありません`))
+        b.ids.forEach((id) => need(tableNames.has(id), at, id === "diff" && !tableNames.has(id) ? "`er diff` はなくなりました。変更(change)のあるテーブルは、いつも左右に分けて描きます。`diff` を消してください" : `テーブル "${id}" がありません`))
         need(spec.data.tables.length > 0, at, "ER図に描くテーブルがありません。データの data.tables に書いてください")
         const drawn = b.ids.length ? spec.data.tables.filter((t) => b.ids.includes(t.name)) : spec.data.tables
-        if (b.diff && !drawn.some((t) => t.change || t.columns.some((c) => c.change)))
-          warnings.push({ path: at, message: "ER図の変更前後(er diff)ですが、テーブルに新規・変更・削除の印(change)がありません。左右に分かれる箱がありません" })
-        if (b.diff)
-          for (const t of drawn)
+        for (const t of drawn)
             for (const c of t.columns)
               if (c.change === "modified" && !c.before) warnings.push({ path: at, message: `${t.name}.${c.name} は変更(modified)ですが、変更前の値(before)がありません。何が変わったかを強調できません` })
       }

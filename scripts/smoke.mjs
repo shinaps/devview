@@ -679,6 +679,9 @@ const checkLayout = async () => {
     if (g.s < 0.99) failures.push(`[layout] ${g.label} の図が最初から縮めて描かれている(倍率 ${g.s.toFixed(2)})`)
     if (Math.min(l, r, t, b) >= -1 && (Math.abs(l - r) > 4 || Math.abs(t - b) > 4)) failures.push(`[layout] ${g.label} の図が枠の真ん中にない(左 ${l.toFixed(0)}・右 ${r.toFixed(0)}・上 ${t.toFixed(0)}・下 ${b.toFixed(0)})`)
   }
+  // 列の変わったテーブルは、どの ER 図でも箱が左右(変更前・変更後)に分かれる(テーブルごとの新規・削除は1つの箱)
+  const unsplit = await page.locator("main").evaluate((m) => [...m.querySelectorAll("[data-col-change]:not([data-split]):not([data-table-change])")].map((e) => e.getAttribute("data-copy")))
+  if (unsplit.length) failures.push(`[layout] 列の変わったテーブルが左右に分かれていない: ${unsplit.slice(0, 3).join(", ")}`)
   // 説明の吹き出しが出る文字にだけ印(点線の下線)がある
   const marks = await page.locator("main").evaluate((m) => {
     const bad = []

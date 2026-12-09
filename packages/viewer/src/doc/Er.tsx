@@ -31,9 +31,9 @@ type Laid = { width: number; height: number; boxes: Map<string, Box>; lines: Map
 
 /**
  * 描く列(入れ子は ER 図では出さない)と、外部キーから読む関係。参照先が描くテーブルにない線は引かない。
- * 変更前後の表示(diff)では、変更の列で参照先が変わったなら、前の線を削除・今の線を新規として両方引く
+ * 変更の列で参照先が変わったなら、前の線を削除・今の線を新規として両方引く
  */
-function relations(tables: Table[], diff?: boolean): Rel[] {
+function relations(tables: Table[]): Rel[] {
   const names = new Set(tables.map((t) => t.name))
   const rel = (t: Table, c: Column, id: string, change?: ChangeKind): Rel[] => {
     const r = columnRef(c)
@@ -45,15 +45,15 @@ function relations(tables: Table[], diff?: boolean): Rel[] {
   return tables.flatMap((t) =>
     t.columns.flatMap((c) => {
       const was = { ...c, ...c.before }
-      const moved = diff && c.change === "modified" && columnRef(was) !== columnRef(c)
+      const moved = c.change === "modified" && columnRef(was) !== columnRef(c)
       if (!moved) return rel(t, c, `${t.name}.${c.name}`, c.change)
       return [...rel(t, was, `${t.name}.${c.name}~before`, "removed"), ...rel(t, c, `${t.name}.${c.name}`, "new")]
     }),
   )
 }
 
-/** 変更前後の表示で、箱を左右に分けるテーブル(列が変わったもの)。テーブルごと新規・削除なら分けずに1つの箱で出す */
-const isSplit = (t: Table, diff?: boolean) => !!diff && t.change !== "new" && t.change !== "removed" && t.columns.some((c) => c.change)
+/** 箱を左右(変更前・変更後)に分けるテーブル(列が変わったもの)。テーブルごと新規・削除なら分けずに、ピルの付いた1つの箱で出す */
+const isSplit = (t: Table) => t.change !== "new" && t.change !== "removed" && t.columns.some((c) => c.change)
 
 /** 箱の片側の1行に並べる列の定義。変わったかは語の単位で比べる(参照先は線で見せるので行には出さないが、変わったかには含める) */
 type Def = { keys: string; name: string; type: string; ref: string }
@@ -85,10 +85,10 @@ const rowCenter = (i: number) => (i < 0 ? HEAD / 2 : HEAD + i * ROW + ROW / 2)
  * 線は列の行の左右の辺(ポート)から出入りする: 参照される列は右の辺から出て、外部キーの列の左の辺に入る。
  * 自分自身を参照する線は、どちらも右の辺から出入りして箱の右で折り返す
  */
-async function layout(tables: Table[], rels: Rel[], diff: boolean | undefined, aim: Aim): Promise<Laid> {
+async function layout(tables: Table[], rels: Rel[], aim: Aim): Promise<Laid> {
   const sizes = new Map(
     tables.map((t) => {
-      if (isSplit(t, diff)) {
+      if (isSplit(t)) {
         // 片側: 印・キー・列名・型。左右どちらの定義も入る幅にする
         const defs = t.columns.flatMap((c) => [def(c), beforeDef(c)])
         const keyW = Math.max(0, ...defs.map((d) => (d.keys ? textWidth(d.keys, FONT.fine, 600, true) + rem(0.25) : 0)))
@@ -100,7 +100,7 @@ async function layout(tables: Table[], rels: Rel[], diff: boolean | undefined, a
         return [t.name, { keyW, nameW, w, h: HEAD + Math.max(1, t.columns.length) * ROW, split: { half: w / 2, keyW, nameW, typeW } }]
       }
       const keyW = Math.max(0, ...t.columns.map((c) => (keysOf(c).length ? textWidth(keysOf(c).join(" "), FONT.fine, 600, true) : 0)))
-      const nameW = Math.max(0, ...t.columns.map((c) => textWidth(c.name, FONT.sm, 500, true) + (c.change ? PILL + GAP / 2 : 0)))
+      const nameW = Math.max(0, ...t.columns.map((c) => textWidth(c.name, FONT.sm, 500, true)))
       const typeW = Math.max(0, ...t.columns.map((c) => textWidth(c.type + (c.null ? " NULL" : ""), FONT.sm, 400, true)))
       const body = PAD * 2 + (keyW ? keyW + GAP : 0) + nameW + GAP + typeW
       const head = PAD * 2 + rem(1.5) + textWidth(t.name, FONT.base, 600) + (t.change ? PILL + GAP : 0)
@@ -251,14 +251,15 @@ const LINE_TONE = { new: "text-new", modified: "text-mod", removed: "text-err" }
 /** 札の文字の縁取り。札が別の線の上に来ても読めるよう、背景の色で縁を付ける */
 const HALO = { stroke: "var(--color-panel)", strokeWidth: 4, paintOrder: "stroke", strokeLinejoin: "round" } as const
 
-const ROW_TINT = { new: "bg-new/8 shadow-[inset_3px_0_var(--color-new)]", modified: "bg-mod/8 shadow-[inset_3px_0_var(--color-mod)]", removed: "bg-err/8 shadow-[inset_3px_0_var(--color-err)]" } as const
-
 function TableBox({ b, dim, onHover, onTip }: { b: Box; dim: boolean; onHover: (on: boolean) => void; onTip: (row: number | null) => void }) {
   const { t } = b
   const tc = t.change
   return (
     <div
       data-copy={t.name}
+      data-split={b.split ? "" : undefined}
+      data-col-change={t.columns.some((c) => c.change) ? "" : undefined}
+      data-table-change={tc}
       onPointerEnter={() => onHover(true)}
       onPointerLeave={() => onHover(false)}
       className={cn(
@@ -276,17 +277,16 @@ function TableBox({ b, dim, onHover, onTip }: { b: Box; dim: boolean; onHover: (
       </div>
       {b.split && <SplitRows t={t} s={b.split} onTip={onTip} />}
       {!b.split && t.columns.map((c, i) => {
-        const cc = c.change
+        // 列ごとの色の帯・ピルは出さない(列が変わったテーブルは左右に分けて描き、テーブルごとの新規・削除は見出しのピル1つで示す)
         return (
-          <div key={c.name} data-col={c.name} aria-description={c.desc || undefined} {...tipProps(c.desc, i, onTip)} className={cn("flex items-center font-mono outline-none focus-visible:bg-primary/10", cc && ROW_TINT[cc])} style={{ height: ROW, gap: GAP, paddingInline: PAD }}>
+          <div key={c.name} data-col={c.name} aria-description={c.desc || undefined} {...tipProps(c.desc, i, onTip)} className="flex items-center font-mono outline-none focus-visible:bg-primary/10" style={{ height: ROW, gap: GAP, paddingInline: PAD }}>
             {b.keyW > 0 && (
               <span className="flex-none text-fine font-semibold text-primary" style={{ width: b.keyW }}>
                 {keysOf(c).join(" ")}
               </span>
             )}
             <span className="flex flex-none items-center gap-1.5" style={{ width: b.nameW }}>
-              <span data-has-tip={c.desc ? "" : undefined} className={cn("text-sm font-medium text-ink", c.desc && cc !== "removed" && HAS_TIP, cc === "removed" && "line-through decoration-err/70")}>{c.name}</span>
-              {cc && <Change change={cc} />}
+              <span data-has-tip={c.desc ? "" : undefined} className={cn("text-sm font-medium text-ink", c.desc && HAS_TIP)}>{c.name}</span>
             </span>
             <span className="flex-none text-sm text-muted-foreground">
               {c.type}
@@ -333,7 +333,7 @@ function SplitRows({ t, s, onTip }: { t: Table; s: Split; onTip: (row: number | 
             {d.keys && words("keys")}
           </span>
         )}
-        <span data-has-tip={tip && kind !== "-" ? "" : undefined} className={cn("flex-none text-sm font-medium text-ink", tip && kind !== "-" && HAS_TIP)} style={{ width: s.nameW }}>
+        <span data-has-tip={tip ? "" : undefined} className={cn("flex-none text-sm font-medium text-ink", tip && HAS_TIP)} style={{ width: s.nameW }}>
           {words("name")}
         </span>
         <span className="flex-none text-sm text-muted-foreground">{words("type")}</span>
@@ -395,19 +395,18 @@ function ErCanvas({ laid, rels, hover, setHover }: { laid: Laid; rels: Rel[]; ho
  * ER図(```devview er)。テーブルを箱、外部キー(列の ref)を線にして、参照される側を左に並べる。
  * 線は参照される列の右の辺から、外部キーの列の左の辺へ、構成図と同じ直交の線で結ぶ。
  * テーブルに指を置くと、そのテーブルの線とつながる相手だけを強調する(テーブルが多いと線をたどりにくいため)。
- * 新規・変更・削除の列は色の帯とピルで出す。
- * diff なら、列の変わったテーブルの箱だけを左右に分け、左に変更前・右に変更後の列の定義を並べる(コードレビューの左右表示と同じ読み方)。
+ * 列の変わったテーブルの箱は、いつも左右に分け、左に変更前・右に変更後の列の定義を並べる(コードレビューの左右表示と同じ読み方)。
  * 図は1枚のままなので、関係をたどりながら変わったテーブルだけを読み比べられる。参照先を変えた外部キーは、前の線を赤の点線、今の線を緑で引く
  */
-export function ErDiagram({ tables, diff }: { tables: Table[]; diff?: boolean }) {
+export function ErDiagram({ tables }: { tables: Table[] }) {
   const [hover, setHover] = useState<string | null>(null)
-  const rels = relations(tables, diff)
+  const rels = relations(tables)
   // tables は描くたびに新しい配列になるので、中身で比べる
-  const { ref, laid, onMove } = useFitLayout(JSON.stringify(tables) + String(diff), (aim) => layout(tables, rels, diff, aim))
+  const { ref, laid, onMove } = useFitLayout(JSON.stringify(tables), (aim) => layout(tables, rels, aim))
   return (
     <div ref={ref}>
       {laid ? (
-        <ZoomPane width={laid.width} height={laid.height} label={diff ? "ER図(変更前と変更後)" : "ER図"} onMove={onMove}>
+        <ZoomPane width={laid.width} height={laid.height} label="ER図" onMove={onMove}>
           <ErCanvas laid={laid} rels={rels} hover={hover} setHover={setHover} />
         </ZoomPane>
       ) : (

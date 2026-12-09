@@ -77,12 +77,9 @@ wrangler の設定に、キューのバインディングが残っています([
 
 写真は持ち主(users)に1対多でつながります。
 
-```devview er
-```
-
 このマイグレーションで、photos の user_id に索引を足し、thumb_key を落とします。
 
-```devview er diff photos users
+```devview er
 ```
 
 ```devview list data
