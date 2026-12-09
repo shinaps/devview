@@ -156,15 +156,16 @@ for (const [width, zoom] of [[1280, 1], [1920, 1], [2560, 1], [3840, 1], [1920, 
       const reset = await page.locator("[data-column]").boundingBox()
       if (Math.abs(reset.width - m.col.w) > 1) failures.push(`${tag} ダブルクリックで元の幅に戻らない`)
     }
-    // テーブル定義の変更前後: 削除した列は変更前だけにあり、変更後の同じ行は空き行。変更した列は両側に並び、変わった語だけを強調する
-    const sd = page.locator('main [data-schema-diff="photos"]').first()
+    // ER図の変更前後: 列の変わった photos の箱だけが左右に分かれる。削除した列は左(変更前)だけにあり、右の同じ行は空き行。変更した列は両側に並び、変わった語だけを強調する
+    const sd = page.locator('main [data-block="er"]').filter({ has: page.locator("[data-cell]") }).first()
+    if (await sd.locator('[data-copy="users"] [data-cell]').count()) failures.push(`${tag} ER図の変更前後で、変わっていない users の箱まで左右に分かれている`)
     const gone = await sd.locator('[data-cell="before:thumb_key"]').boundingBox()
     const hole = await sd.locator('[data-empty="after:thumb_key"]').boundingBox()
-    if (!gone || !hole || (await sd.locator('[data-cell="after:thumb_key"]').count())) failures.push(`${tag} テーブル定義の差分で、削除した列が変更前だけに出ていない`)
-    else if (Math.abs(gone.y - hole.y) > 1) failures.push(`${tag} テーブル定義の差分で、変更前後の同じ列が同じ行にない`)
+    if (!gone || !hole || (await sd.locator('[data-cell="after:thumb_key"]').count())) failures.push(`${tag} ER図の変更前後で、削除した列が変更前だけに出ていない`)
+    else if (Math.abs(gone.y - hole.y) > 1) failures.push(`${tag} ER図の変更前後で、変更前後の同じ列が同じ行にない`)
     const marked = await sd.locator("[data-changed]").evaluateAll((es) => es.map((e) => e.dataset.changed))
     // user_id は索引を足しただけ(FK → IDX FK)なので、変更後の IDX だけが強調される
-    if (marked.join(" ") !== "keys") failures.push(`${tag} テーブル定義の差分で、変わった語だけが強調されていない(${marked.join(" ") || "なし"})`)
+    if (marked.join(" ") !== "keys") failures.push(`${tag} ER図の変更前後で、変わった語だけが強調されていない(${marked.join(" ") || "なし"})`)
   }
   await ctx.close()
 }
@@ -209,8 +210,8 @@ for (const [name, sandbox] of Object.entries(frames)) {
               ...[...a.querySelectorAll('[title="参照先が見つかりません"]')].map((c) => `「${c.textContent}」の参照先がない`),
             ])
             if (!(await app.locator("main article [data-block]").count())) bad.push("ブロックが1つも描かれていない")
-            // ER図は、外部キーの線が引けている(テーブル定義の変更前後は線のない表なので除く)
-            for (const er of await app.locator('main [data-block="er"]').filter({ hasNot: app.locator("[data-schema-diff]") }).all()) await er.locator("[data-rel]").first().waitFor({ timeout: 5000 }).catch(() => bad.push("ER図に関係の線がない"))
+            // ER図は、外部キーの線が引けている
+            for (const er of await app.locator('main [data-block="er"]').all()) await er.locator("[data-rel]").first().waitFor({ timeout: 5000 }).catch(() => bad.push("ER図に関係の線がない"))
             if (bad.length) throw new Error(bad.slice(0, 3).join(" / "))
           })
         // 目次: 右の目次の見出しを押すと、文書のその見出しまで送り、目次ではその見出しが光る

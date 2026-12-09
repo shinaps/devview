@@ -145,7 +145,7 @@ export const Column = z.object({
   change: Change.optional(),
   before: doc(
     z.object({ name: Text, type: Text, key: Text, ref: Text, null: z.boolean() }).partial().optional(),
-    "変更(modified)の列の、変更前の値。変わった属性だけを書く(例: `{ type: \"INTEGER\" }`)。テーブル定義の変更前後(er diff)で、変わった所を強調する",
+    "変更(modified)の列の、変更前の値。変わった属性だけを書く(例: `{ type: \"INTEGER\" }`)。ER図の変更前後(er diff)で、変わった所を強調する",
   ),
   get fields() {
     return z.array(Column).optional().meta({ doc: "中身を入れ子で" })
@@ -392,7 +392,7 @@ export function specCodes(spec: Spec) {
  * - ```devview E-1 I-2``` : 要素(ID)ごとに、その種類の部品(API のカード・影響のカードなど)を出す。見るべき所(R-n)も指せる
  * - ```devview arch API PHOTOS``` : 構成図。部品 ID を書くと、その部品を強調する
  * - ```devview er users photos``` : ER図。テーブル名を書くとそのテーブルだけ、なければ全部。線は列の ref から引く
- * - ```devview er diff users photos``` : 変更のあったテーブルの列の定義を、差分のように変更前(左)と変更後(右)に並べる
+ * - ```devview er diff users photos``` : ER図の中で、列の変わったテーブルの箱を変更前(左)と変更後(右)に分けて並べる
  * - ```diff path/to/file.ts:58``` + 中身(unified 形式) : 左右に並べた差分
  * - ```devview list api``` : 一覧(LIST_KINDS)。データにあるその種類の要素を並べる
  * - ```timeline``` + 「時刻 出来事」の行 : 時系列
@@ -780,7 +780,7 @@ export function validate(raw: unknown): Validation {
         need(spec.data.tables.length > 0, at, "ER図に描くテーブルがありません。データの data.tables に書いてください")
         const drawn = b.ids.length ? spec.data.tables.filter((t) => b.ids.includes(t.name)) : spec.data.tables
         if (b.diff && !drawn.some((t) => t.change || t.columns.some((c) => c.change)))
-          warnings.push({ path: at, message: "テーブル定義の変更前後(er diff)ですが、テーブルに新規・変更・削除の印(change)がありません。出すものがありません" })
+          warnings.push({ path: at, message: "ER図の変更前後(er diff)ですが、テーブルに新規・変更・削除の印(change)がありません。左右に分かれる箱がありません" })
         if (b.diff)
           for (const t of drawn)
             for (const c of t.columns)

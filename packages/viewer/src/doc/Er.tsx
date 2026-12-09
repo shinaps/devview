@@ -1,8 +1,8 @@
 import { columnKeys, columnRef, type ChangeKind, type Column, type Table } from "@shinaps/devview-schema"
 import ELK, { type ElkExtendedEdge, type ElkNode } from "elkjs/lib/elk.bundled.js"
 import { Database } from "lucide-react"
-import { useEffect, useState } from "react"
-import { Change } from "../components/parts"
+import { Fragment, useEffect, useState } from "react"
+import { Change, DIFF_BG, DIFF_NUM } from "../components/parts"
 import { ZoomPane } from "../components/ZoomPane"
 import { FONT, rem, textWidth } from "../lib/measure"
 import { roundedPath } from "../lib/path"
@@ -14,6 +14,8 @@ const HEAD = rem(2.75)
 const ROW = rem(2.125)
 const PAD = rem(0.875)
 const GAP = rem(0.75)
+/** 左右に分けた箱の行の頭の、−/+ の印の幅 */
+const MARK = rem(1.25)
 /** 変更のピルの幅のめやす(箱の幅を決めるときだけ使う) */
 const PILL = rem(3.25)
 /** 線の端の印を置く、箱からの距離。印と「1」「N」の札が線の曲がり角にかからないよう、線は箱からこれ以上まっすぐ出す */
@@ -21,21 +23,54 @@ const END = rem(1.5)
 
 type Pt = { x: number; y: number }
 type Rel = { id: string; from: string; fromCol: string; to: string; toCol?: string; one: boolean; optional: boolean; change?: ChangeKind }
-type Box = { t: Table; x: number; y: number; w: number; h: number; keyW: number; nameW: number }
+/** split: 変更前後の左右表示で箱を左右に分けるときの片側の幅と、片側の中の列の幅 */
+type Split = { half: number; keyW: number; nameW: number; typeW: number }
+type Box = { t: Table; x: number; y: number; w: number; h: number; keyW: number; nameW: number; split?: Split }
 type Laid = { width: number; height: number; boxes: Map<string, Box>; lines: Map<string, Pt[]> }
 
-/** 描く列(入れ子は ER 図では出さない)と、外部キーから読む関係。参照先が描くテーブルにない線は引かない */
-function relations(tables: Table[]): Rel[] {
+/**
+ * 描く列(入れ子は ER 図では出さない)と、外部キーから読む関係。参照先が描くテーブルにない線は引かない。
+ * 変更前後の表示(diff)では、変更の列で参照先が変わったなら、前の線を削除・今の線を新規として両方引く
+ */
+function relations(tables: Table[], diff?: boolean): Rel[] {
   const names = new Set(tables.map((t) => t.name))
+  const rel = (t: Table, c: Column, id: string, change?: ChangeKind): Rel[] => {
+    const r = columnRef(c)
+    if (!r) return []
+    const [to, toCol] = names.has(r) ? [r, undefined] : [r.slice(0, r.lastIndexOf(".")), r.slice(r.lastIndexOf(".") + 1)]
+    if (!names.has(to)) return []
+    return [{ id, from: t.name, fromCol: c.name, to, toCol, one: columnKeys(c).some((k) => k === "UQ" || k === "PK"), optional: !!c.null, change }]
+  }
   return tables.flatMap((t) =>
     t.columns.flatMap((c) => {
-      const r = columnRef(c)
-      if (!r) return []
-      const [to, toCol] = names.has(r) ? [r, undefined] : [r.slice(0, r.lastIndexOf(".")), r.slice(r.lastIndexOf(".") + 1)]
-      if (!names.has(to)) return []
-      return [{ id: `${t.name}.${c.name}`, from: t.name, fromCol: c.name, to, toCol, one: columnKeys(c).some((k) => k === "UQ" || k === "PK"), optional: !!c.null, change: c.change }]
+      const was = { ...c, ...c.before }
+      const moved = diff && c.change === "modified" && columnRef(was) !== columnRef(c)
+      if (!moved) return rel(t, c, `${t.name}.${c.name}`, c.change)
+      return [...rel(t, was, `${t.name}.${c.name}~before`, "removed"), ...rel(t, c, `${t.name}.${c.name}`, "new")]
     }),
   )
+}
+
+/** 変更前後の表示で、箱を左右に分けるテーブル(列が変わったもの)。テーブルごと新規・削除なら分けずに1つの箱で出す */
+const isSplit = (t: Table, diff?: boolean) => !!diff && t.change !== "new" && t.change !== "removed" && t.columns.some((c) => c.change)
+
+/** 箱の片側の1行に並べる列の定義。変わったかは語の単位で比べる(参照先は線で見せるので行には出さないが、変わったかには含める) */
+type Def = { keys: string; name: string; type: string; ref: string }
+const def = (c: Pick<Column, "name" | "type" | "key" | "ref" | "null">): Def => ({
+  keys: [...columnKeys(c), ...(columnRef(c) ? ["FK"] : [])].join(" "),
+  name: c.name,
+  type: c.type + (c.null ? " NULL" : ""),
+  ref: columnRef(c) ?? "",
+})
+/** 変更前の定義。before に書いた属性だけ差し替える(書いていない属性は変わっていない) */
+const beforeDef = (c: Column) => def({ ...c, ...c.before })
+type Kind = "-" | "+" | " "
+/** 列の行の左右。同じ列は同じ行に、片側にしかない列の反対側は空き行にする(ファイルの差分の左右表示と同じ) */
+function sides(c: Column) {
+  const left = c.change === "new" ? undefined : c.change === "modified" ? beforeDef(c) : def(c)
+  const right = c.change === "removed" ? undefined : def(c)
+  const same = left && right && (["keys", "name", "type", "ref"] as const).every((a) => left[a] === right[a])
+  return { left, right, kind: (same ? { left: " ", right: " " } : { left: "-", right: "+" }) as { left: Kind; right: Kind } }
 }
 
 const keysOf = (c: Column) => [...columnKeys(c), ...(columnRef(c) ? ["FK"] : [])]
@@ -49,15 +84,26 @@ const rowCenter = (i: number) => (i < 0 ? HEAD / 2 : HEAD + i * ROW + ROW / 2)
  * 線は列の行の左右の辺(ポート)から出入りする: 参照される列は右の辺から出て、外部キーの列の左の辺に入る。
  * 自分自身を参照する線は、どちらも右の辺から出入りして箱の右で折り返す
  */
-async function layout(tables: Table[], rels: Rel[]): Promise<Laid> {
+async function layout(tables: Table[], rels: Rel[], diff?: boolean): Promise<Laid> {
   const sizes = new Map(
     tables.map((t) => {
+      if (isSplit(t, diff)) {
+        // 片側: 印・キー・列名・型。左右どちらの定義も入る幅にする
+        const defs = t.columns.flatMap((c) => [def(c), beforeDef(c)])
+        const keyW = Math.max(0, ...defs.map((d) => (d.keys ? textWidth(d.keys, FONT.fine, 600, true) + rem(0.25) : 0)))
+        const nameW = Math.max(0, ...defs.map((d) => textWidth(d.name, FONT.sm, 500, true) + rem(0.25)))
+        const typeW = Math.max(0, ...defs.map((d) => textWidth(d.type, FONT.sm, 400, true) + rem(0.5)))
+        const half = Math.ceil(MARK + (keyW ? keyW + GAP : 0) + nameW + GAP + typeW + PAD)
+        const head = PAD * 2 + rem(1.5) + textWidth(t.name, FONT.base, 600) + PILL + GAP
+        const w = Math.max(head, 2 * half)
+        return [t.name, { keyW, nameW, w, h: HEAD + Math.max(1, t.columns.length) * ROW, split: { half: w / 2, keyW, nameW, typeW } }]
+      }
       const keyW = Math.max(0, ...t.columns.map((c) => (keysOf(c).length ? textWidth(keysOf(c).join(" "), FONT.fine, 600, true) : 0)))
       const nameW = Math.max(0, ...t.columns.map((c) => textWidth(c.name, FONT.sm, 500, true) + (c.change ? PILL + GAP / 2 : 0)))
       const typeW = Math.max(0, ...t.columns.map((c) => textWidth(c.type + (c.null ? " NULL" : ""), FONT.sm, 400, true)))
       const body = PAD * 2 + (keyW ? keyW + GAP : 0) + nameW + GAP + typeW
       const head = PAD * 2 + rem(1.5) + textWidth(t.name, FONT.base, 600) + (t.change ? PILL + GAP : 0)
-      return [t.name, { keyW, nameW, w: Math.ceil(Math.max(rem(13), body, head)), h: HEAD + Math.max(1, t.columns.length) * ROW }]
+      return [t.name, { keyW, nameW, w: Math.ceil(Math.max(rem(13), body, head)), h: HEAD + Math.max(1, t.columns.length) * ROW, split: undefined as Split | undefined }]
     }),
   )
   // 列ごとのポート。使う辺だけ作る(右: 参照される列、左: 外部キーの列。自己参照の外部キーは右)
@@ -110,7 +156,7 @@ async function layout(tables: Table[], rels: Rel[]): Promise<Laid> {
   const boxes = new Map(
     (out.children ?? []).map((n) => {
       const s = sizes.get(n.id)!
-      return [n.id, { t: byName.get(n.id)!, x: n.x ?? 0, y: n.y ?? 0, w: s.w, h: s.h, keyW: s.keyW, nameW: s.nameW }]
+      return [n.id, { t: byName.get(n.id)!, x: n.x ?? 0, y: n.y ?? 0, w: s.w, h: s.h, keyW: s.keyW, nameW: s.nameW, split: s.split }]
     }),
   )
   const lines = new Map(
@@ -153,7 +199,8 @@ function RelLine({ r, pts, state, parent, tone }: { r: Rel; pts: Pt[]; state: "o
   const cl = labelAt(e, END)
   return (
     <g data-rel={r.id} data-change={tone} className={cn("transition-opacity", state === "on" ? "text-primary" : tone ? LINE_TONE[tone] : "text-faint", state === "dim" && "opacity-25")}>
-      <path d={roundedPath(pts, rem(0.75))} fill="none" stroke="currentColor" strokeWidth={state === "on" ? 2 : 1.5} />
+      {/* なくなる関係は点線にして、今もある線と見分ける */}
+      <path d={roundedPath(pts, rem(0.75))} fill="none" stroke="currentColor" strokeWidth={state === "on" ? 2 : 1.5} strokeDasharray={tone === "removed" ? "5 4" : undefined} />
       <path d={parentMark + childMark} fill="none" stroke="currentColor" strokeWidth={1.5} />
       {parent?.optional && <circle cx={s.at(rem(1.125)).x} cy={s.at(rem(1.125)).y} r={rem(0.25)} className="fill-panel" stroke="currentColor" strokeWidth={1.5} />}
       {parent && (
@@ -196,7 +243,8 @@ function TableBox({ b, dim, onHover }: { b: Box; dim: boolean; onHover: (on: boo
         <span className={cn("min-w-0 text-base font-semibold", tc === "removed" && "line-through decoration-err/70")}>{t.name}</span>
         {tc && <Change change={tc} className="ml-auto" />}
       </div>
-      {t.columns.map((c) => {
+      {b.split && <SplitRows t={t} s={b.split} />}
+      {!b.split && t.columns.map((c) => {
         const cc = c.change
         return (
           <div key={c.name} data-col={c.name} title={c.desc || undefined} className={cn("flex items-center font-mono", cc && ROW_TINT[cc])} style={{ height: ROW, gap: GAP, paddingInline: PAD }}>
@@ -218,6 +266,58 @@ function TableBox({ b, dim, onHover }: { b: Box; dim: boolean; onHover: (on: boo
       })}
     </div>
   )
+}
+
+/** 変わった語を強調する色。行の地より濃くして、ファイルの差分の単語の強調と同じ見え方にする */
+const WORD = { "-": "rounded-sm bg-err/25 px-0.5", "+": "rounded-sm bg-new/25 px-0.5", " ": "" }
+
+/**
+ * 左右に分けた箱の列の行。左が変更前、右が変更後で、ファイルの差分の左右表示と同じ色と印で描く。
+ * 変更の列では、反対側の同じ属性にない語だけを強調する(索引を足しただけなら IDX だけ、型を変えたなら型だけ)
+ */
+function SplitRows({ t, s }: { t: Table; s: Split }) {
+  const half = (row: string, side: "before" | "after", d: Def | undefined, other: Def | undefined, kind: Kind) => {
+    if (!d) return <div data-empty={`${side}:${row}`} className={cn("h-full bg-soft", side === "after" && "border-l border-line")} style={{ width: s.half }} />
+    const words = (a: "keys" | "name" | "type") => {
+      const theirs = new Set(other?.[a].split(" "))
+      return d[a].split(" ").map((w, i) => {
+        const hit = !!other && kind !== " " && !theirs.has(w)
+        return (
+          <Fragment key={i}>
+            {i > 0 && " "}
+            <span data-changed={hit ? a : undefined} className={cn(hit && WORD[kind])}>
+              {w}
+            </span>
+          </Fragment>
+        )
+      })
+    }
+    return (
+      <div data-cell={`${side}:${row}`} className={cn("flex h-full items-center whitespace-pre", DIFF_BG[kind], side === "after" && "border-l border-line")} style={{ width: s.half, gap: GAP, paddingRight: PAD }}>
+        <span aria-hidden="true" className={cn("flex-none text-center select-none", DIFF_NUM[kind])} style={{ width: MARK, marginRight: -GAP }}>
+          {kind === " " ? "" : kind}
+        </span>
+        {s.keyW > 0 && (
+          <span className="flex-none text-fine font-semibold text-primary" style={{ width: s.keyW }}>
+            {d.keys && words("keys")}
+          </span>
+        )}
+        <span className="flex-none text-sm font-medium text-ink" style={{ width: s.nameW }}>
+          {words("name")}
+        </span>
+        <span className="flex-none text-sm text-muted-foreground">{words("type")}</span>
+      </div>
+    )
+  }
+  return t.columns.map((c) => {
+    const x = sides(c)
+    return (
+      <div key={c.name} data-col={c.name} title={c.desc || undefined} className="flex font-mono" style={{ height: ROW }}>
+        {half(c.name, "before", x.left, x.right, x.kind.left)}
+        {half(c.name, "after", x.right, x.left, x.kind.right)}
+      </div>
+    )
+  })
 }
 
 /** テーブルの箱と線を、配置で決めた位置に描く */
@@ -260,16 +360,18 @@ function ErCanvas({ laid, rels, hover, setHover }: { laid: Laid; rels: Rel[]; ho
  * ER図(```devview er)。テーブルを箱、外部キー(列の ref)を線にして、参照される側を左に並べる。
  * 線は参照される列の右の辺から、外部キーの列の左の辺へ、構成図と同じ直交の線で結ぶ。
  * テーブルに指を置くと、そのテーブルの線とつながる相手だけを強調する(テーブルが多いと線をたどりにくいため)。
- * 新規・変更・削除の列は色の帯とピルで出す(列の定義の変わり方を細かく見せるのは SchemaDiff)
+ * 新規・変更・削除の列は色の帯とピルで出す。
+ * diff なら、列の変わったテーブルの箱だけを左右に分け、左に変更前・右に変更後の列の定義を並べる(コードレビューの左右表示と同じ読み方)。
+ * 図は1枚のままなので、関係をたどりながら変わったテーブルだけを読み比べられる。参照先を変えた外部キーは、前の線を赤の点線、今の線を緑で引く
  */
-export function ErDiagram({ tables }: { tables: Table[] }) {
+export function ErDiagram({ tables, diff }: { tables: Table[]; diff?: boolean }) {
   const [laid, setLaid] = useState<Laid | null>(null)
   const [hover, setHover] = useState<string | null>(null)
-  const rels = relations(tables)
-  const key = JSON.stringify(tables)
+  const rels = relations(tables, diff)
+  const key = JSON.stringify(tables) + String(diff)
   useEffect(() => {
     let live = true
-    void layout(tables, relations(tables)).then((l) => live && setLaid(l))
+    void layout(tables, relations(tables, diff), diff).then((l) => live && setLaid(l))
     return () => {
       live = false
     }
@@ -278,7 +380,7 @@ export function ErDiagram({ tables }: { tables: Table[] }) {
   }, [key])
   if (!laid) return <div className="h-60 rounded-xl border border-line bg-panel" />
   return (
-    <ZoomPane width={laid.width} height={laid.height} label="ER図">
+    <ZoomPane width={laid.width} height={laid.height} label={diff ? "ER図(変更前と変更後)" : "ER図"}>
       <ErCanvas laid={laid} rels={rels} hover={hover} setHover={setHover} />
     </ZoomPane>
   )

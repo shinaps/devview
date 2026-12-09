@@ -376,7 +376,7 @@ function splitDiff(diff: string, path: string): DiffRow[] {
   return rows
 }
 
-/** 差分の行の地の色と、行番号の色。ファイルの差分とテーブル定義の差分で揃える */
+/** 差分の行の地の色と、行番号の色。ファイルの差分と、ER図の変更前後の箱で揃える */
 export const DIFF_BG = { "-": "bg-err/10", "+": "bg-new/10", " ": "" }
 export const DIFF_NUM = { "-": "text-err", "+": "text-new", " ": "text-faint" }
 
