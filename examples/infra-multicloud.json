@@ -5,9 +5,9 @@
     { "id": "cf", "name": "本番アカウント", "provider": "cloudflare" },
     { "id": "gcp", "name": "prod-project", "provider": "gcp" },
     { "id": "tokyo", "name": "asia-northeast1", "in": "gcp" },
-    { "id": "vpc", "name": "VPC(非公開)", "in": "tokyo" },
+    { "id": "vpc", "name": "VPC(非公開)", "in": "tokyo", "service": "gcp/vpc" },
     { "id": "aws", "name": "アーカイブ用アカウント", "provider": "aws" },
-    { "id": "virginia", "name": "us-east-1", "in": "aws" }
+    { "id": "virginia", "name": "us-east-1", "in": "aws", "service": "aws/region" }
   ],
   "components": [
     { "id": "web", "name": "Web", "kind": "browser", "tech": "React", "zone": "user", "desc": "利用者が開く画面。" },

@@ -139,6 +139,28 @@ export const SERVICES: Record<string, { name: string; kind: z.infer<typeof Kind>
   "cloudflare/cdn": { name: "CDN", kind: "cdn" },
   "cloudflare/secrets-store": { name: "Secrets Store", kind: "secret" },
 }
+/**
+ * ゾーンの種類(ゾーンの service に書く「クラウド/種類」)。公式アイコンがあれば、ゾーンの見出しに出す(devview icons で取得したとき)。
+ * 部品のサービスとは別に持つ。VPC やアカウントは部品ではなく、部品を入れる境界なので
+ */
+export const ZONE_SERVICES: Record<string, string> = {
+  "aws/account": "AWS アカウント",
+  "aws/region": "リージョン",
+  "aws/vpc": "VPC",
+  "aws/subnet-public": "パブリックサブネット",
+  "aws/subnet-private": "プライベートサブネット",
+  "gcp/project": "プロジェクト",
+  "gcp/vpc": "VPC",
+  "azure/subscription": "サブスクリプション",
+  "azure/resource-group": "リソースグループ",
+  "azure/vnet": "仮想ネットワーク",
+  "azure/subnet": "サブネット",
+}
+/** provider だけを書いたゾーンは、そのクラウドのアカウント(プロジェクト・サブスクリプション)とみなす。schema の provider の説明と同じ意味 */
+const PROVIDER_ZONE: Partial<Record<Provider, string>> = { aws: "aws/account", gcp: "gcp/project", azure: "azure/subscription" }
+/** ゾーンの種類。service を書いていなければ、provider からアカウントの種類を選ぶ */
+export const zoneService = (z: { service?: string; provider?: Provider }): string | undefined => z.service ?? (z.provider && PROVIDER_ZONE[z.provider])
+
 /** 部品が入っているゾーンを、内側から外側へ順に(入れ子をたどる。ないゾーンや輪になった所で止める) */
 export function zonesOf(spec: { zones: { id: string; in?: string }[] }, zone: string | undefined): string[] {
   const byId = new Map(spec.zones.map((z) => [z.id, z]))
@@ -167,6 +189,7 @@ const Zone = doc(
     name: Text,
     in: doc(Id.optional(), "外側のゾーンの id。入れ子にする(例: クラウド > リージョン > VPC)"),
     provider: doc(z.enum(Object.keys(PROVIDERS) as [Provider, ...Provider[]]).optional(), "そのクラウドのアカウントやプロジェクトなら、クラウドの名前の札を付ける"),
+    service: doc(Text.optional(), `ゾーンの種類。「クラウド/種類」で書く(${Object.keys(ZONE_SERVICES).map((k) => `\`${k}\``).join("・")})。公式アイコンを取得していれば見出しに出す`),
   }),
   "配置の境界(利用者の端末 / クラウドのアカウントやプロジェクト / リージョン / VPC / 外部 SaaS など)。部品の `zone` で所属させる",
 )
@@ -177,7 +200,7 @@ export const Component = z.object({
   kind: KindIn,
   tech: Text.default(""),
   service: doc(Text.optional(), "クラウドのサービス。「クラウド/サービス」で書く(例: `gcp/cloud-run`・`aws/s3`・`cloudflare/r2`)。図にクラウドの札を付け、tech がなければサービス名を出す"),
-  icon: doc(Text.optional(), "アイコンにする画像(SVG / PNG)のパス。データの JSON からの相対パス。クラウドの公式アイコンなどを、利用者が自分で置いて使う"),
+  icon: doc(Text.optional(), "アイコンにする画像(SVG / PNG)のパス。データの JSON からの相対パス。クラウドの公式アイコンは `devview icons` で取得すれば service から出るので書かない。それ以外の画像を使うとき、または公式アイコンの代わりに使うときに書く"),
   zone: Id.optional(),
   change: Change.optional(),
   status: doc(
@@ -226,27 +249,40 @@ export const Flow = z.object({
   steps: z.array(Step).min(1),
 })
 
+const FieldIn = z.enum(["path", "query", "body", "header"])
 /**
  * API の入出力のフィールド。オブジェクトや配列の要素の中身は fields に入れ子で書く
  * (名前に [] や「a / b」を付けて1行にまとめない)。配列であることは type(例: Story[])で示す。
  */
 export const Field = z.object({
   name: Text,
-  in: doc(z.enum(["path", "query", "body", "header"]).optional(), "`path` / `query` / `header` / `body` 既定"),
+  in: doc(FieldIn.optional(), "`path` / `query` / `header` / `body` 既定"),
   type: Text,
   required: z.boolean().optional(),
+  null: doc(z.boolean().optional(), "null を返す・受けるなら true"),
   desc: Text.default(""),
   change: Change.optional(),
+  // 列(Column)の before・renamedFrom と同じ書き方にする。型の変更や改名を、説明文や「削除」と「新規」の2行に分けずに書けるように
+  before: doc(
+    z.object({ type: Text, required: z.boolean(), in: FieldIn, null: z.boolean() }).partial().optional(),
+    "変更(modified)の項目の、変更前の値。変わった属性だけを書く(例: `{ type: \"string\" }`)。API の表で、前の値を取り消し線で今の値と並べる。名前を変えたときは renamedFrom に書く",
+  ),
+  renamedFrom: doc(
+    Text.optional(),
+    "名前を変えた項目の、変更前の名前(例: `source` を `payment_method` にしたなら、name は `payment_method`、renamedFrom は `source`)。change は `modified` にする。削除と新規の2行に分けず、1行で「source → payment_method」と出す",
+  ),
   get fields() {
     return z.array(Field).optional().meta({ doc: "中身を入れ子で" })
   },
 })
 
+const Method = z.enum(["GET", "POST", "PUT", "PATCH", "DELETE", "query", "mutation", "subscription", "rpc"])
+
 export const Endpoint = z.object({
   id: doc(Id, "E-n"),
   // REST の動詞だけだと、tRPC・GraphQL・gRPC のような手続き名の API を「POST /api/trpc/x」と無理に書くことになるので、手続き型の種類も受ける
   method: doc(
-    z.enum(["GET", "POST", "PUT", "PATCH", "DELETE", "query", "mutation", "subscription", "rpc"]),
+    Method,
     "REST は `GET` / `POST` / `PUT` / `PATCH` / `DELETE`。手続き名で呼ぶ API(tRPC・GraphQL・gRPC など)は `query`(読む)/ `mutation`(変える)/ `subscription`(購読)/ `rpc`(そのほか)",
   ),
   path: doc(Text, "REST はパス(例: `/photos/:id`)。手続き型(query など)は手続き名(例: `expense.create`)"),
@@ -258,6 +294,11 @@ export const Endpoint = z.object({
   /** 処理がたどる部品の順。API のカードに出す */
   calls: doc(z.array(Connection.extend({ from: doc(CompId.optional(), "省くとこの API の部品") })).default([]), "この API の処理がたどる部品のつながり。呼び出し元からその先のストアまで"),
   change: Change.optional(),
+  // 版を上げた API(POST /v1/charges → POST /v2/payments など)を、削除と新規の2枚に分けずに1枚で読めるように
+  before: doc(
+    z.object({ method: Method, path: Text }).partial().optional(),
+    "変更(modified)の API の、変更前のメソッドとパス。変わった方だけを書く(例: `{ path: \"/v1/charges\" }`)。カードの見出しに、前の方を取り消し線で「POST /v1/charges → POST /v2/payments」と出す",
+  ),
   replacedBy: Id.optional(),
   request: z.array(Field).default([]),
   response: z.object({ status: Text, fields: z.array(Field).default([]) }),
@@ -338,7 +379,7 @@ export const Question = z.object({
 /**
  * 影響(波及・副作用)。ある操作やデータの変更が、別のデータ・処理・費用に波及すること
  * (例: 列を更新すると AI で作った内容が消え、次のアクセスで作り直される)。細部を読まないと見落とすので、概要の先頭と対象の要素に出す。
- * 元に戻せないもの・一部しか戻せないもの・cost を書いたものは、ビューアが強い色で出す
+ * 元に戻せないもの・一部しか戻せないものは、ビューアが強い色で出す。cost は札で知らせるが、戻せるなら強い色にはしない(危険度は戻せるかで決まる)
  */
 export const Impact = z.object({
   id: doc(Id, "I-n"),
@@ -467,6 +508,9 @@ export type CodeRef = z.infer<typeof CodeRef>
 export type ChangeKind = z.infer<typeof Change>
 export type ComponentKind = z.infer<typeof Kind>
 export type ComponentStatus = NonNullable<z.infer<typeof Component>["status"]>
+
+/** 項目の説明で、名前を変えたことを表す言葉 */
+const RENAME_WORDS = /改名|名前を変え|名前が変わ|名称を?変更|名前の変更|rename/i
 
 interface Issue {
   path: string
@@ -925,9 +969,14 @@ export function validate(raw: unknown): Validation {
       const near = Object.keys(SERVICES).filter((k) => (p ? k.startsWith(`${p}/`) : true) && (k.includes(c.service!.split("/").pop()!) || c.service!.includes(k.split("/")[1])))
       warnings.push({
         path: `components.${i}.service`,
-        message: `サービス "${c.service}" を知りません(クラウドの札とサービス名が出ません)。${near.length ? `近いもの: ${near.join(" / ")}。` : ""}${p ? "" : `クラウドは ${Object.keys(PROVIDERS).join(" / ")}。`}一覧にないサービスは tech に名前を書いてください`,
+        message: ZONE_SERVICES[c.service]
+          ? `"${c.service}" は部品を入れる境界なので、ゾーンの service に書いてください`
+          : `サービス "${c.service}" を知りません(クラウドの札とサービス名が出ません)。${near.length ? `近いもの: ${near.join(" / ")}。` : ""}${p ? "" : `クラウドは ${Object.keys(PROVIDERS).join(" / ")}。`}一覧にないサービスは tech に名前を書いてください`,
       })
     }
+  })
+  spec.zones.forEach((z, i) => {
+    if (z.service && !ZONE_SERVICES[z.service]) warnings.push({ path: `zones.${i}.service`, message: `ゾーンの種類 "${z.service}" を知りません。書けるのは ${Object.keys(ZONE_SERVICES).join(" / ")}` })
   })
   // ゾーンの入れ子: 外側があり、輪になっていない
   spec.zones.forEach((z, i) => {
@@ -1004,10 +1053,37 @@ export function validate(raw: unknown): Validation {
       checkFields(f.fields as typeof fs, `${p}.fields`)
     })
   }
+  // 項目の変更は、何から何に変わったかが表に出ないと移行の手順を読み取れない。前の値は before、前の名前は renamedFrom に書かせる
+  const checkFieldChanges = (api: string, fs: Field[] | undefined, path: string) => {
+    if (!fs) return
+    fs.forEach((f, i) => {
+      const p = `${path}.${i}`
+      // 中の項目だけが変わったオブジェクトは、変わったことを中の項目が示すので、前の値がなくてよい
+      if (f.change === "modified" && !f.before && !f.renamedFrom && !f.fields?.some((c) => c.change))
+        warnings.push({ path: p, message: `${api} の項目 "${f.name}" は変更(modified)ですが、変更前の値がありません。型などを変えたなら before に変わった属性だけを(例: before: { type: "string" })、名前を変えたなら renamedFrom に前の名前を書いてください` })
+      if (f.renamedFrom && f.change !== "modified")
+        warnings.push({ path: `${p}.renamedFrom`, message: `${api} の項目 "${f.name}" に前の名前(renamedFrom)がありますが、change が modified ではありません` })
+      checkFieldChanges(api, f.fields, `${p}.fields`)
+    })
+    // 改名を削除と新規の2行に分けると、表では別々の項目に見え、同じ項目の名前が変わっただけだと読み取れない。
+    // 説明に改名の言葉があるときだけ知らせる(項目の入れ替えはよくあり、言葉がなければ改名かどうか分からない)
+    const removed = fs.filter((f) => f.change === "removed")
+    const added = fs.filter((f) => f.change === "new")
+    const hint = [...added, ...removed].find((f) => RENAME_WORDS.test(f.desc))
+    if (!hint || !removed.length || !added.length) return
+    const from = hint.change === "removed" ? hint : (removed.find((r) => hint.desc.includes(r.name)) ?? removed[0])
+    const to = hint.change === "new" ? hint : (added.find((a) => hint.desc.includes(a.name)) ?? added[0])
+    warnings.push({
+      path: `${path}.${fs.indexOf(to)}`,
+      message: `${api} の項目 "${from.name}"(削除)と "${to.name}"(新規)は、説明から名前の変更に見えます。2行を1行にまとめ、name を "${to.name}"、renamedFrom を "${from.name}"、change を modified にしてください(型なども変えたなら before に前の値を)。表に「${from.name} → ${to.name}」と1行で出ます`,
+    })
+  }
   spec.endpoints.forEach((e, i) => {
     e.errors.forEach((x, j) => need(!!(x.status || x.code), `endpoints.${i}.errors.${j}`, `${e.id} のエラーに status(HTTP の状態)か code(エラーの名前)を書いてください`))
     checkFields(e.request, `endpoints.${i}.request`)
     checkFields(e.response.fields, `endpoints.${i}.response.fields`)
+    checkFieldChanges(e.id, e.request, `endpoints.${i}.request`)
+    checkFieldChanges(e.id, e.response.fields, `endpoints.${i}.response.fields`)
   })
   spec.data.tables.forEach((t, i) => checkFields(t.columns, `data.tables.${i}.columns`))
 

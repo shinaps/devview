@@ -1,5 +1,5 @@
 /**
- * 吹き出しの置き場所。隠してはいけないもの(いま光っている線・その両端の箱・指している要素)を避け、
+ * 吹き出しの置き場所。隠してはいけないもの(いま光っている線・その両端の箱・その線のラベル・指している要素)を避け、
  * ほかの箱との重なりも減らし、図の枠からはみ出さない場所を、指す要素の上下左右の候補から選ぶ。
  * 吹き出しが線や箱に被さると、説明している当のものが読めなくなるため。
  */
@@ -14,6 +14,8 @@ export type Obstacles = {
   avoid?: Rect[]
   /** 隠してはいけない線(折れ線) */
   lines?: Pt[][]
+  /** 隠してはいけない線のラベル(手順の番号とラベル)。吹き出しが説明している当の手順の文が読めなくなるため */
+  labels?: Rect[]
   /** なるべく隠したくない箱(ほかの部品) */
   others?: Rect[]
   /** 図の外枠。はみ出す候補は選ばない */
@@ -49,8 +51,9 @@ export function placeBubble(size: { w: number; h: number }, target: Rect, gap: n
   const ys = { center: cy - h / 2, start: target.y - gap, end: target.y + target.h - h + gap }
   const cands: Placement[] = []
   // 上・下を先に(文は横に長いので、上下に置くほうが線をまたぎにくい)。同じ点なら先の候補を選ぶ。
-  // すぐそばに隠さない場所がなければ、少しずつ離した所も候補にする(線や箱に被さるより、少し離れても見えるほうがよい)
-  for (const far of [0, 1, 2.5, 4.5])
+  // すぐそばに隠さない場所がなければ、少しずつ離した所も候補にする(線や箱に被さるより、少し離れても見えるほうがよい)。
+  // いちばん遠い候補は、ラベルが部品の間の狭い所にあるとき、隣の部品の高さ(約 80px)を越えた先まで届く距離にする
+  for (const far of [0, 1, 2.5, 4.5, 6.5])
     for (const side of ["top", "bottom", "right", "left"] as const)
       for (const align of ["center", "start", "end"] as const) {
         const vertical = side === "top" || side === "bottom"
@@ -68,6 +71,9 @@ export function placeBubble(size: { w: number; h: number }, target: Rect, gap: n
     // 同じ重さだと、ほかの箱を避けるために大事な線の上へ乗ることがあった
     for (const v of o.avoid ?? []) s += (100 * cut(r, v)) / a
     for (const l of o.lines ?? []) s += (100 * inside(r, l)) / Math.max(w, h)
+    // ラベルは吹き出しより小さいので、吹き出しの面積で割ると丸ごと隠しても軽く数えられる。ラベルの面積で割った分も足す。
+    // ただし部品や線より重くはしない(ラベルを避けるために光っている部品の上へ乗るほうが、説明しているものを隠すので悪い)
+    for (const v of o.labels ?? []) s += (100 * cut(r, v)) / a + (10 * cut(r, v)) / Math.max(1, area(v))
     for (const v of o.others ?? []) s += cut(r, v) / a
     if (o.bounds) s += (100 * (a - cut(r, o.bounds))) / a
     // 場面が変わっても、同じ置き方で済むならそのままにする(吹き出しが飛び回らないように)

@@ -6,6 +6,7 @@ import { homedir } from "node:os"
 import { fileURLToPath } from "node:url"
 import { fencePath, parseDoc, specCodes, validate, type Spec, type Validation } from "@shinaps/devview-schema"
 import { grammarsFor, langsFor } from "./highlight.js"
+import { downloadIcons, iconsFor } from "./icons.js"
 
 const here = dirname(fileURLToPath(import.meta.url))
 const VIEWER_DIST = resolve(here, "../../viewer/dist")
@@ -131,10 +132,10 @@ const codePaths = (spec: Spec) =>
     ...parseDoc(spec.doc ?? "").flatMap((b) => (b.type === "code" && b.lang ? [fencePath(b.lang)] : [])),
   ])
 
-/** serve が1つのスペックと一緒に返す、スペックのファイル・言語・文法 */
+/** serve が1つのスペックと一緒に返す、スペックのファイル・言語・文法と、使ったクラウドの公式アイコン(取得してあれば) */
 async function withCode(file: string, spec: Spec) {
   const langs = langsFor(codePaths(spec))
-  return { ...specFile(file), langs, grammars: await grammarsFor(Object.values(langs)) }
+  return { ...specFile(file), langs, grammars: await grammarsFor(Object.values(langs)), icons: iconsFor([spec]) }
 }
 
 /**
@@ -321,7 +322,8 @@ async function publish(files: string[], out?: string): Promise<number> {
   if (viewerIsStale()) console.warn(`${c.yellow}注意${c.reset} ${STALE}`)
   // U+FFFD は文法の文字範囲などに正しく含まれるが、そのまま書くと壊れた UTF-8 と見分けられず、アーティファクトのアップロードが拒否する。
   // JSON のエスケープにすると読み込み後の値は同じになる
-  const data = JSON.stringify({ specs: entries, grammars }).replace(/</g, "\\u003c").replace(/\uFFFD/g, "\\ufffd")
+  // クラウドの公式アイコンも文法と同じく全スペックで1回だけ入れる。文書で使ったものだけ
+  const data = JSON.stringify({ specs: entries, grammars, icons: iconsFor(entries.map((e) => e.spec)) }).replace(/</g, "\\u003c").replace(/\uFFFD/g, "\\ufffd")
   // 置き換えは関数で渡す。埋め込むコードに含まれる $& などを置換パターンとして読ませない
   const html = readFileSync(tpl, "utf8").replace(/<script type="application\/json" id="spec">[\s\S]*?<\/script>/, () => `<script type="application/json" id="spec">${data}</script>`)
   // 既定のファイル名は id から作る。区切りや .. を含む id でも、今のフォルダの外やない場所に書かない
@@ -344,6 +346,8 @@ const help = `devview <command>
   check [dir|file...]      スペックを検証する(既定: .devview)
   serve [dir] [--port n]   ビューアをローカルで開く(既定: .devview, 4173)
   publish <file...> [-o out]  スペック埋め込みの単一 HTML を書き出す(複数なら切り替えられる)
+  icons [--accept azure]   クラウドの公式アイコンを各社の配布元から取得する(service から自動で出る)。
+                           配布ページで同意を求める提供元は、規約を読んで同意したときだけ --accept で取る
   --version                版を出す`
 
 switch (cmd) {
@@ -370,6 +374,8 @@ switch (cmd) {
     }
     process.exit(await publish(args, out))
   }
+  case "icons":
+    process.exit(await downloadIcons((flag("--accept") ?? "").split(",").filter(Boolean), console.log, (s) => console.warn(`${c.yellow}${s}${c.reset}`)))
   default:
     console.log(help)
     process.exit(cmd ? 1 : 0)

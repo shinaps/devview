@@ -1,4 +1,5 @@
 import { CHANGE_LABEL, elements, specCodes, type Bucket, type CodeRef, type Component, type Decision, type ElementKind, type Endpoint, type Flow, type Impact, type Question, type ReviewItem, type Spec, type Story, type Table, type Validation, SERVICES } from "@shinaps/devview-schema"
+import { compIcon } from "./cloudIcons"
 
 export { CHANGE_LABEL }
 
@@ -75,7 +76,8 @@ export const columnTable = (m: Pick<Model, "refs" | "columns">, id: string): str
 /**
  * 影響の性質の1文。「元に戻せるか」「範囲」のような見出しと値を並べると、何を問うた答えなのか読み取れないので、
  * 問いの答えをそのまま言い切った頭(lead)と、その中身・理由(detail)で、1文として読めるようにする。
- * 戻せない・一部しか戻せない・費用増は severe(強い色で出す)。short は札に出す短い言葉
+ * 戻せない・一部しか戻せないものは severe(強い色で出す)。危険度は戻せるかで決まるので、費用増は札(short)だけで知らせ severe にしない。
+ * short は札に出す短い言葉
  */
 type ImpactFact = { key: "reversible" | "cost" | "scope"; lead: string; detail: string; severe: boolean; short?: string; text: string }
 const fact = (key: ImpactFact["key"], lead: string, detail: string, severe: boolean, short?: string): ImpactFact => ({ key, lead, detail, severe, short, text: detail ? `${lead}。${detail}` : lead })
@@ -88,7 +90,7 @@ const REVERSIBLE = {
 export const impactFacts = (x: Impact) =>
   [
     x.reversible && fact("reversible", REVERSIBLE[x.reversible][0], x.reversibleWhy, REVERSIBLE[x.reversible][1], REVERSIBLE[x.reversible][2]),
-    x.cost && fact("cost", "費用・負荷が増える", x.cost, true, "費用・負荷が増える"),
+    x.cost && fact("cost", "費用・負荷が増える", x.cost, false, "費用・負荷が増える"),
     x.scope && fact("scope", `影響が及ぶのは、${x.scope.replace(/。$/, "")}`, "", false),
   ].filter((f): f is ImpactFact => !!f)
 
@@ -100,8 +102,9 @@ const add = (m: Map<string, Set<string>>, k: string, v: string) => {
 const byId = <T extends { id: string }>(xs: T[]) => new Map(xs.map((x) => [x.id, x]))
 
 export function buildModel(given: Spec, file?: string): Model {
-  // サービス(service)を書いて技術(tech)を書かなかった部品は、サービス名を技術として出す
-  const spec = { ...given, components: given.components.map((c) => (!c.tech && c.service && SERVICES[c.service] ? { ...c, tech: SERVICES[c.service].name } : c)) }
+  // サービス(service)を書いて技術(tech)を書かなかった部品は、サービス名を技術として出す。
+  // アイコンは、部品に書いた icon がなければ service の公式アイコン(利用者が取得してあるとき)
+  const spec = { ...given, components: given.components.map((c) => ({ ...c, icon: compIcon(c), ...(!c.tech && c.service && SERVICES[c.service] ? { tech: SERVICES[c.service].name } : {}) })) }
   const raw = new Map<string, { replacedBy?: string }>()
   const all = elements(spec)
   for (const e of all) raw.set(e.id, e.item)

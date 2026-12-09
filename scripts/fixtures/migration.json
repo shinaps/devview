@@ -1,0 +1,37 @@
+{
+  "feature": { "id": "migration", "title": "注文を注文サービスへ移す", "summary": "モノリスの注文の読み書きを、新しい注文サービスへ段階的に移す。", "updated": "2026-12-10" },
+  "components": [
+    { "id": "monolith", "name": "モノリス", "kind": "worker", "tech": "Rails" },
+    { "id": "mysql", "name": "共有 DB", "kind": "db", "tech": "MySQL", "change": "modified" },
+    { "id": "orders", "name": "注文サービス", "kind": "worker", "tech": "Go", "change": "new" },
+    { "id": "ordersdb", "name": "注文 DB", "kind": "db", "tech": "PostgreSQL", "change": "new" },
+    { "id": "batch", "name": "夜間の集計", "kind": "worker", "tech": "cron" }
+  ],
+  "connections": [
+    { "from": "monolith", "to": "mysql", "label": "読み書き(注文以外)" },
+    { "from": "monolith", "to": "mysql", "label": "注文の読み書き", "change": "removed" },
+    { "from": "monolith", "to": "orders", "label": "注文を頼む", "change": "new" },
+    { "from": "orders", "to": "ordersdb", "label": "注文の読み書き", "change": "new" },
+    { "from": "orders", "to": "mysql", "label": "テナントを読む", "change": "new" },
+    { "from": "batch", "to": "mysql", "label": "売上を集計する" }
+  ],
+  "flows": [
+    {
+      "id": "F-1",
+      "title": "移行中の注文の書き込み",
+      "participants": ["monolith", "mysql", "orders", "ordersdb"],
+      "steps": [
+        { "from": "monolith", "to": "mysql", "label": "注文を書く(正)", "say": "移行が終わるまでは、共有 DB の注文を正とします。" },
+        { "from": "monolith", "to": "orders", "label": "注文を複製する", "change": "new", "say": "同じ注文を注文サービスにも送ります。" },
+        { "from": "orders", "to": "ordersdb", "label": "注文を書く(複製)", "change": "new", "say": "注文サービスは自分の DB に書きます。" },
+        { "from": "monolith", "to": "mysql", "label": "SET LOCAL app.tenant_id のあと SELECT", "say": "テナントを絞ってから読みます。" },
+        { "from": "mysql", "to": "monolith", "label": "自テナントの行", "type": "return", "say": "自分のテナントの行だけが返ります。" },
+        { "from": "monolith", "to": "mysql", "label": "注文を古い表に書く", "change": "removed", "say": "古い注文の表への書き込みはやめます。" }
+      ]
+    }
+  ],
+  "impacts": [
+    { "id": "I-1", "when": "注文の表を共有 DB から外したとき", "then": "共有 DB の注文の表は読み取り専用になる", "targets": ["mysql"] },
+    { "id": "I-3", "when": "テナントの絞り込みを入れたとき", "then": "共有 DB の問い合わせはすべてテナントを指定する", "targets": ["mysql"] }
+  ]
+}

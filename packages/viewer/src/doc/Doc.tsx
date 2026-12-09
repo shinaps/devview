@@ -1,11 +1,11 @@
 import { embedGroups, fencePath, LIST_KINDS, parseDoc, parseInlineArch, type DocBlock, type ListKind, type Story } from "@shinaps/devview-schema"
 import { CalendarClock, Lightbulb, UserRound } from "lucide-react"
-import { createContext, useContext, useMemo, useRef, useState, type ReactNode } from "react"
+import { createContext, Fragment, useContext, useMemo, useRef, useState, type ReactNode } from "react"
 import { Card, CardHead, Checks, chipsClass, CodeBlock, CodeLine, RefChip, RowId } from "../components/parts"
 import { Toc } from "../components/Shell"
-import { docText, headlessQuestions } from "../lib/doc"
+import { ASSUMPTIONS_HEAD, autoSections, docText, QUESTIONS_HEAD } from "../lib/doc"
 import { cn } from "@/lib/utils"
-import { Markdown } from "../components/Markdown"
+import { Heading, Markdown, Prose } from "../components/Markdown"
 import { Expand } from "../components/Expand"
 import { ScopedSpec, useSpecData } from "../lib/store"
 import { highlightLines } from "../lib/highlight"
@@ -36,8 +36,8 @@ export function Doc() {
   // 構成図に渡す強調の配列を、描き直しのたびに作り直さない(作り直すと配置し直しになる)
   const blocks = useMemo(() => parseDoc(docText(model.spec)), [model.spec])
   const placed = useMemo(() => new Set(blocks.flatMap((b) => (b.type === "embed" ? b.ids.filter((id) => model.flows.has(id)) : []))), [blocks, model.flows])
-  // 見出しより前に置いた未決事項の部品。目次から辿れるよう、その前に見出しの目印を置く(目次の項目は outline が同じ規則で足す)
-  const headless = useMemo(() => headlessQuestions(model.spec, blocks), [model.spec, blocks])
+  // ビューアが足す節(見出しより前の未決事項・終わりの前提)。本文に見出しを出し、目次は outline が同じ規則で項目にする
+  const auto = useMemo(() => autoSections(model.spec, blocks), [model.spec, blocks])
   return (
     // 本文の列は画面の中央に置き(左右に目次と同じ幅の余白)、目次は右端に留める。画面が狭いときは目次を畳む
     <div className="@container/doc">
@@ -53,18 +53,20 @@ export function Doc() {
             <PlacedFlows value={placed}>
               {blocks.map((b, i) =>
                 // 前提は最初の置き場所にだけ出す(2つ目からは同じ前提が重なるだけ。check が知らせる)
-                b.type === "assumptions" && blocks.findIndex((x) => x.type === "assumptions") !== i ? null : i === headless ? (
-                  // 目次の項目の送り先。中身の部品ごと包む(1つの書き方から部品が複数出ることがあるので、最初の部品の上を指す)
-                  <div key={i} data-heading className="scroll-mt-6">
+                b.type === "assumptions" && blocks.findIndex((x) => x.type === "assumptions") !== i ? null : (
+                  <Fragment key={i}>
+                    {i === auto.questions && (
+                      <Heading level={2} toc data-toc="questions">
+                        {QUESTIONS_HEAD}
+                      </Heading>
+                    )}
                     <Block block={b} />
-                  </div>
-                ) : (
-                  <Block key={i} block={b} />
+                  </Fragment>
                 ),
               )}
             </PlacedFlows>
             {/* 書き手が前提の置き場所(```devview assumptions)を選ばなかったときも、終わりに必ず出す(数字や判断の前提が読み手に見えないままにならないように) */}
-            {!blocks.some((b) => b.type === "assumptions") && <Assumptions end />}
+            {auto.end && <Assumptions end />}
           </article>
         </Column>
         <Toc />
@@ -76,17 +78,26 @@ export function Doc() {
 /**
  * データに書いた前提。```devview assumptions を置いた所か、置かなければ文書の終わりに出す
  * (「Node 22 が要る」のような手順より前に要る前提は、終わりに回すと手順を始めてから気づくことになる)。
- * 見出しは目次に載せない(目次は [data-heading] の数と並びで outline と対応しているので、ここで増やすとずれる)
+ * 終わりに出すときは文書の1つの節なので、書き手の ## と同じ見出しにして目次にも載せる(outline が同じ規則で項目にする)。
+ * 置いた所に出すときは節の途中の囲みなので、見出しではなく囲みの札にする(目次に載せると、節の途中の囲みが節に見える)
  */
 function Assumptions({ end }: { end?: boolean }) {
   const { model } = useSpecData()
   if (!model.spec.assumptions.length) return null
+  const list = <Markdown text={model.spec.assumptions.map((a) => `- ${a}`).join("\n")} data />
+  if (end)
+    return (
+      <section data-assumptions>
+        <Heading level={2} toc>
+          {ASSUMPTIONS_HEAD}
+        </Heading>
+        {list}
+      </section>
+    )
   return (
-    <section data-assumptions className={end ? "mt-10 border-t border-line pt-4" : "my-6 rounded-lg border border-line px-4 py-3"}>
-      <h2 className="mb-2 text-sm font-semibold text-muted-foreground">前提</h2>
-      <div className="[&>:first-child]:mt-0 [&>:last-child]:mb-0">
-        <Markdown text={model.spec.assumptions.map((a) => `- ${a}`).join("\n")} />
-      </div>
+    <section data-assumptions className="my-6 rounded-lg border border-line px-4 py-3">
+      <p className="mb-2 text-sm font-semibold text-muted-foreground">{ASSUMPTIONS_HEAD}</p>
+      <div className="[&>:first-child]:mt-0 [&>:last-child]:mb-0">{list}</div>
     </section>
   )
 }
@@ -176,7 +187,7 @@ function InlineArch({ text, ids }: { text: string; ids: string[] }) {
 function Block({ block: b }: { block: DocBlock }) {
   switch (b.type) {
     case "md":
-      return <Markdown text={b.text} />
+      return <Markdown text={b.text} doc />
     case "arch":
       return b.inline !== undefined ? (
         <InlineArch text={b.inline} ids={b.ids} />
@@ -257,7 +268,8 @@ function Block({ block: b }: { block: DocBlock }) {
       )
     case "stats":
       return (
-        <Part name="stats" label="数値" className="leading-normal">
+        // 数値は大きく見ても同じカードが並ぶだけなので、大きく見るボタンを付けない
+        <Part name="stats" label="数値" className="leading-normal" expand={false}>
           <Stats items={b.items} />
         </Part>
       )
@@ -340,10 +352,10 @@ function DecisionCard({ id }: { id: string }) {
         <span className="min-w-0 flex-1 text-base font-semibold">{d.title}</span>
       </CardHead>
       <div className="grid gap-2.5 pt-3.5 pr-4.5 pb-4.5 pl-[62px] text-sm max-md:pl-4.5">
-        {d.why && <p className="text-base leading-relaxed">{d.why}</p>}
+        {d.why && <p className="text-base leading-relaxed"><Prose text={d.why} /></p>}
         {d.alt && (
           <p className="text-muted-foreground">
-            <span className="font-medium text-ink">見送った案</span>: {d.alt}
+            <span className="font-medium text-ink">見送った案</span>: <Prose text={d.alt} />
           </p>
         )}
         <Targets ids={d.targets} />
@@ -359,7 +371,9 @@ function QuestionCard({ id }: { id: string }) {
   const reason = q.reason && (
     <span data-reason className="flex gap-1.5">
       <Lightbulb aria-hidden="true" className="mt-1 size-3.5 flex-none text-primary" />
-      {q.reason}
+      <span>
+        <Prose text={q.reason} />
+      </span>
     </span>
   )
   return (
@@ -368,7 +382,9 @@ function QuestionCard({ id }: { id: string }) {
         <RowId tone="warn" className="w-8 flex-none">
           {id}
         </RowId>
-        <span className="min-w-0 flex-1 text-base font-semibold">{q.text}</span>
+        <span className="min-w-0 flex-1 text-base font-semibold">
+          <Prose text={q.text} />
+        </span>
       </CardHead>
       <div className="grid gap-3 pt-3.5 pr-4.5 pb-4 pl-[62px] max-md:pl-4.5">
         {/* 誰が・いつまでに決めるかは、問いのすぐ下に出す(本文に散らすと、頼まれた人が自分の番だと気づけない) */}
@@ -403,13 +419,13 @@ function QuestionCard({ id }: { id: string }) {
                   {o.pros && (
                     <span>
                       <span className="mr-1.5 text-new">＋</span>
-                      {o.pros}
+                      <Prose text={o.pros} />
                     </span>
                   )}
                   {o.cons && (
                     <span>
                       <span className="mr-1.5 text-err">−</span>
-                      {o.cons}
+                      <Prose text={o.cons} />
                     </span>
                   )}
                   {/* 推す理由は、推す案の長所・短所と見比べて読めるよう、その案の中に置く */}
@@ -446,7 +462,11 @@ function StoryHead({ st }: { st: Story }) {
       <span className="grid min-w-0 gap-0.5">
         <span className="text-xs text-muted-foreground">{st.who}</span>
         <span className="text-base font-semibold">{st.want}</span>
-        {st.why && <span className="text-sm text-muted-foreground">{st.why}</span>}
+        {st.why && (
+          <span className="text-sm text-muted-foreground">
+            <Prose text={st.why} />
+          </span>
+        )}
         {st.acceptance.length > 0 && <Checks items={st.acceptance} className="mt-2" />}
       </span>
     </div>
@@ -508,13 +528,15 @@ function ListBlock({ what }: { what: ListKind }) {
  * 埋め込んだ部品の包み。右上に、画面いっぱいのオーバーレイで大きく見るボタンを付ける(どの部品も同じ仕組み)。
  * className は文書の中とオーバーレイの中の両方の中身に効く
  */
-function Part({ name, label, className, children }: { name: string; label: string; className?: string; children: ReactNode }) {
+function Part({ name, label, className, expand = true, children }: { name: string; label: string; className?: string; expand?: boolean; children: ReactNode }) {
   return (
     <div data-block={name} className={cn("group/part relative my-6", className)}>
       {children}
-      <Expand label={label} className={className}>
-        {children}
-      </Expand>
+      {expand && (
+        <Expand label={label} className={className}>
+          {children}
+        </Expand>
+      )}
     </div>
   )
 }
