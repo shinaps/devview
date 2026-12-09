@@ -4,7 +4,7 @@ import { Badge } from "@/components/ui/badge"
 import { cn } from "@/lib/utils"
 import { Card, chipsClass, CodeLocations, List, RefChip, RefTag, ReviewCounts, ReviewMark, Row, RowId } from "../components/parts"
 import { useMemo } from "react"
-import { docText } from "../lib/doc"
+import { docText, JUMP_EVENT } from "../lib/doc"
 import { REVIEW_LABEL } from "../lib/model"
 import { useSpecData } from "../lib/store"
 import { reveal } from "../lib/utils"
@@ -25,26 +25,31 @@ const ASPECT_ICON: Record<FocusAspectKind, LucideIcon> = {
 const PROBLEMS: ReviewStatusKind[] = ["diff", "missing"]
 
 /**
- * 実装レビューの結果の一覧(```devview review)。設計との違い・未実装を先に、理由とコードの場所つきで並べ、
- * 設計どおりのものは名前だけまとめる(全部を同じ重さで並べると、違う所が埋もれる)
+ * 実装レビューの結果の一覧(```devview review)。設計との違い・未実装を先に、理由とコードの場所つきで並べる。
+ * 設計どおりのもので根拠(note)を書いたものは、その後ろに同じ形の行で並べる(測った値などの根拠が画面のどこにも出ないと、
+ * 「設計どおり」の判断を確かめられない)。根拠のない設計どおりは名前だけまとめる(全部を同じ重さで並べると、違う所が埋もれる)
  */
 export function ReviewList() {
   const { model } = useSpecData()
   const r = model.spec.review
   if (!r) return null
+  // 根拠は note。コードの場所だけの設計どおりは、場所を並べても判断の材料にならないので名前だけにまとめる
+  const evidence = (x: (typeof r.items)[number]) => !!x.note
   const problems = r.items.filter((x) => PROBLEMS.includes(x.status)).sort((a, b) => PROBLEMS.indexOf(a.status) - PROBLEMS.indexOf(b.status))
-  const ok = r.items.filter((x) => !PROBLEMS.includes(x.status))
+  const rows = [...problems, ...r.items.filter((x) => !PROBLEMS.includes(x.status) && evidence(x))]
+  const ok = r.items.filter((x) => !PROBLEMS.includes(x.status) && !evidence(x))
   return (
     <div data-review-list className="grid gap-3">
       <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
         <ReviewCounts items={r.items} />
         {r.source && <code className="text-xs">{r.source}</code>}
       </p>
-      {problems.length > 0 && (
+      {rows.length > 0 && (
         <List>
-          {problems.map((x) => (
-            // 行を押せるボタンにしない(中のコードの場所もボタンなので入れ子になる)。要素へは RefTag で移る
-            <Row key={x.target} lead="icon" data-copy={x.target}>
+          {rows.map((x) => (
+            // 行を押せるボタンにしない(中のコードの場所もボタンなので入れ子になる)。要素へは RefTag で移る。
+            // 右端の列は使わないので2列にする(空の列でも間隔の分だけ説明の文が狭まる)
+            <Row key={x.target} lead="icon" data-copy={x.target} data-review-item={x.status} className="grid-cols-[16px_minmax(0,1fr)]">
               <ReviewMark status={x.status} className="h-5.5" />
               <span className="grid min-w-0 justify-items-start gap-1">
                 <RefTag id={x.target} />
@@ -62,7 +67,7 @@ export function ReviewList() {
         </List>
       )}
       {ok.length > 0 && (
-        <div className={cn(chipsClass, "items-center")}>
+        <div data-review-item="ok" className={cn(chipsClass, "items-center")}>
           <ReviewMark status="ok" label />
           {ok.map((x) => (
             <RefChip key={x.target} id={x.target} />
@@ -102,7 +107,7 @@ export function ReviewSummary() {
         )
         const cls = "inline-flex items-center gap-1.5 rounded-md px-1.5 py-0.5"
         return hasList ? (
-          <button key={st} type="button" data-count={st} className={cn(cls, "cursor-pointer hover:bg-hover")} onClick={() => reveal(document.querySelector("main article [data-review-list]"), "start")}>
+          <button key={st} type="button" data-count={st} className={cn(cls, "cursor-pointer hover:bg-hover")} onClick={() => showItem(st)}>
             {body}
           </button>
         ) : (
@@ -113,6 +118,23 @@ export function ReviewSummary() {
       })}
     </p>
   )
+}
+
+/**
+ * 件数を押したときの行き先: その状態の最初の行(なければ一覧)。見出しではなく行そのものへ送る
+ * (一覧の頭へ送ると、違いのある行のカードが画面の下にはみ出す)。目次はその行の節に合わせる
+ * (行を真ん中に送ると、節の見出しがまだ画面の上の方にあり、スクロールの位置からは1つ前の節が光るため)
+ */
+function showItem(st: ReviewStatusKind) {
+  const list = document.querySelector("main article [data-review-list]")
+  const el = list?.querySelector(`[data-review-item="${st}"]`) ?? list
+  if (!el) return
+  // 画面に入る高さなら真ん中に、入らなければ頭を上端に(長い差分の行の頭が画面の外に出ないように)
+  reveal(el, el.getBoundingClientRect().height < innerHeight * 0.8 ? "center" : "start")
+  el.animate([{ boxShadow: "inset 0 0 0 2px var(--color-primary-ring)" }, { boxShadow: "inset 0 0 0 2px transparent" }], { duration: 1600, easing: "ease-out" })
+  const heads = [...document.querySelectorAll<HTMLElement>("main article [data-heading]")]
+  const head = heads.filter((h) => h.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING).at(-1)
+  if (head) dispatchEvent(new CustomEvent(JUMP_EVENT, { detail: head.id }))
 }
 
 /** 見るべき所1件のカード(題・観点・理由・聞きたいこと・関係する要素・コード) */

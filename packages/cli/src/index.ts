@@ -4,7 +4,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realp
 import { basename, dirname, extname, join, relative, resolve } from "node:path"
 import { homedir } from "node:os"
 import { fileURLToPath } from "node:url"
-import { fencePath, parseDoc, specCodes, validate, type Spec, type Validation } from "@shinaps/devview-schema"
+import { allBlocks, fencePath, parseDoc, specCodes, validate, type Spec, type Validation } from "@shinaps/devview-schema"
 import { grammarsFor, langsFor } from "./highlight.js"
 import { downloadIcons, iconsFor } from "./icons.js"
 
@@ -129,7 +129,7 @@ const codePaths = (spec: Spec) =>
   new Set([
     ...specCodes(spec).map((x) => x.code.path),
     // 文書のふつうのコードの囲み(JSON の例など)も、書いた言語で色付けする
-    ...parseDoc(spec.doc ?? "").flatMap((b) => (b.type === "code" && b.lang ? [fencePath(b.lang)] : [])),
+    ...allBlocks(parseDoc(spec.doc ?? "")).flatMap((b) => (b.type === "code" && b.lang ? [fencePath(b.lang)] : [])),
   ])
 
 /** serve が1つのスペックと一緒に返す、スペックのファイル・言語・文法と、使ったクラウドの公式アイコン(取得してあれば) */

@@ -1,7 +1,7 @@
 import { reveal } from "@/lib/utils"
-import { columnKeys, columnRef, primaryKey, type Bucket, type Column, type Table } from "@shinaps/devview-schema"
+import { columnKeys, columnRef, indexColumn, primaryKey, type Bucket, type Column, type IndexDef, type Table } from "@shinaps/devview-schema"
 import { Clock, FileJson } from "lucide-react"
-import { useMemo } from "react"
+import { Fragment, useMemo } from "react"
 import { TableCell, TableRow } from "@/components/ui/table"
 import { Card, CardFoot, CardHead, CardTitle, Change, Checks, chipsClass, FieldTable, FieldTree, FieldType, KindIcon, RefChip, ImpactOf, ReviewOf, Tag, Was } from "../components/parts"
 import { cn } from "@/lib/utils"
@@ -172,11 +172,16 @@ function KeyMark({ item, table, names, pk }: { item: KeyItem; table: string; nam
   )
 }
 
-/** 分割・クラスタの要約の1つ(色は札と同じにして、表の札と結び付けて読めるようにする) */
-function LayoutPart({ k, label, cols, sep }: { k: "PART" | "CLUSTER"; label: string; cols: string[]; sep: string }) {
+/**
+ * 分割・クラスタの要約の1つ。札は表の列の札と同じ文字(PART・CLUSTER)と色にする
+ * (要約だけ「分割」「クラスタ」と書くと、表の札と同じものだと結び付けて読めない)。意味は指を置くと出る
+ */
+function LayoutPart({ k, cols, sep }: { k: "PART" | "CLUSTER"; cols: string[]; sep: string }) {
   return (
     <span data-layout-key={k} className="inline-flex flex-wrap items-center gap-1.5">
-      <Tag className={KEY_TONE[k]}>{label}</Tag>
+      <span title={KEY_HINT[k]}>
+        <Tag className={KEY_TONE[k]}>{k}</Tag>
+      </span>
       {cols.map((c, i) => (
         <span key={c} className="inline-flex items-center gap-1.5">
           {i > 0 && (
@@ -188,6 +193,58 @@ function LayoutPart({ k, label, cols, sep }: { k: "PART" | "CLUSTER"; label: str
         </span>
       ))}
     </span>
+  )
+}
+
+/** 索引の列の並び。順が索引の使われ方を決めるので書いた順のまま、降順は列名の後ろに小さく DESC と添える */
+export function IndexColumns({ columns }: { columns: string[] }) {
+  return columns.map((text, i) => {
+    const c = indexColumn(text)
+    return (
+      <Fragment key={i}>
+        {i > 0 && ", "}
+        {c.name}
+        {c.desc && <span className="text-fine text-muted-foreground"> DESC</span>}
+      </Fragment>
+    )
+  })
+}
+
+/**
+ * 索引1つの行。複合索引も1行にまとめる(列ごとの IDX の札だと、単独の索引がいくつもあるように見える)。
+ * 足した・消した索引はピル、消した索引は取り消し線、変えた索引は前の列の並びを取り消し線で「前 → 今」と並べる
+ */
+function IndexLine({ x }: { x: IndexDef }) {
+  const b = (x.change === "modified" && x.before) || {}
+  const struck = x.change === "removed" && "line-through decoration-err/70"
+  const was = b.columns && b.columns.join() !== x.columns.join() ? b.columns : undefined
+  const kind = (u?: boolean) => (u ? "UQ" : "IDX")
+  return (
+    <p data-index={x.name ?? x.columns.join(",")} data-change={x.change} className="flex flex-wrap items-center gap-x-2 gap-y-1">
+      <span title={x.unique ? "一意の索引" : "索引"}>
+        {b.unique !== undefined && b.unique !== !!x.unique ? (
+          <Was was={<span className="font-mono text-xs">{kind(b.unique)}</span>}>
+            <Tag>{kind(x.unique)}</Tag>
+          </Was>
+        ) : (
+          <Tag className={cn(struck)}>{kind(x.unique)}</Tag>
+        )}
+      </span>
+      <code data-index-cols className={cn("text-ink", struck)}>
+        <Was was={was && <IndexColumns columns={was} />}>
+          <span>
+            <IndexColumns columns={x.columns} />
+          </span>
+        </Was>
+      </code>
+      {x.name && <code className={cn("text-xs wrap-anywhere", struck)}>{x.name}</code>}
+      {x.change && <Change change={x.change} />}
+      {x.desc && (
+        <span>
+          <Prose text={x.desc} />
+        </span>
+      )}
+    </p>
   )
 }
 
@@ -226,7 +283,7 @@ export function TableCard({ t }: { t: Table }) {
         <ImpactOf id={t.name} />
         {t.file && <code className="min-w-0 text-xs wrap-anywhere text-muted-foreground">{t.file}</code>}
       </CardHead>
-      {(t.desc || t.retention || part.length > 0 || cluster.length > 0) && (
+      {(t.desc || t.retention || part.length > 0 || cluster.length > 0 || t.indexes.length > 0) && (
         <div className="grid gap-1 border-b border-line px-4.5 py-3 text-sm text-muted-foreground">
           {t.desc && (
             <p data-table-desc>
@@ -236,16 +293,21 @@ export function TableCard({ t }: { t: Table }) {
           {t.retention && (
             <p data-retention className="flex items-center gap-1.5">
               <Clock aria-hidden="true" className="flex-none text-faint" />
-              保持期限 {t.retention}
+              <span>
+                保持期限 <Prose text={t.retention} />
+              </span>
             </p>
           )}
           {/* 分割とクラスタは表の札を拾い読みしないと分からないので、見出しの下に1行で要約する(クラスタは並びの順が意味を持つので矢印でつなぐ) */}
           {(part.length > 0 || cluster.length > 0) && (
             <p data-layout className="flex flex-wrap items-center gap-x-5 gap-y-1">
-              {part.length > 0 && <LayoutPart k="PART" label="分割" cols={part} sep="・" />}
-              {cluster.length > 0 && <LayoutPart k="CLUSTER" label="クラスタ" cols={cluster} sep="→" />}
+              {part.length > 0 && <LayoutPart k="PART" cols={part} sep="・" />}
+              {cluster.length > 0 && <LayoutPart k="CLUSTER" cols={cluster} sep="→" />}
             </p>
           )}
+          {t.indexes.map((x, i) => (
+            <IndexLine key={i} x={x} />
+          ))}
         </div>
       )}
       <FieldTable cols={["name", "type", "key", "desc"]} tracks={tracks}>

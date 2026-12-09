@@ -1,7 +1,7 @@
 import { PROVIDERS, ReviewStatus, type ChangeKind, type CodeRef, type ComponentKind, type ComponentStatus, type Impact, type Provider, type ReviewStatusKind } from "@shinaps/devview-schema"
 import { cva, type VariantProps } from "class-variance-authority"
-import { Activity, AppWindow, Archive, Bot, Box, ChartColumnBig, Check, CircleAlert, CircleCheck, CircleDashed, Cpu, Database, OctagonX, TriangleAlert, DatabaseZap, FileCode, FileJson, Globe, IdCard, KeyRound, ListOrdered, LockKeyhole, Monitor, RadioTower, Sparkles, Split, SquareDashed, SquareTerminal, Waves, Zap, type LucideIcon } from "lucide-react"
-import { Fragment, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode } from "react"
+import { Activity, AppWindow, Archive, ArrowDownToLine, ArrowUpFromLine, Bot, Box, ChartColumnBig, CircleAlert, CircleCheck, CircleDashed, Cpu, Database, OctagonX, TriangleAlert, DatabaseZap, FileCode, FileJson, Globe, IdCard, KeyRound, ListOrdered, LockKeyhole, Monitor, RadioTower, Sparkles, Split, SquareDashed, SquareTerminal, Waves, Zap, type LucideIcon } from "lucide-react"
+import { Fragment, useCallback, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type ReactElement, type ReactNode } from "react"
 import { placeBubble, type Obstacles, type Rect } from "../lib/place"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -13,6 +13,7 @@ import { cn } from "@/lib/utils"
 import { highlightLines, parseHunk, type Token } from "../lib/highlight"
 import { CHANGE_LABEL, codeKey, codeText, columnTable, impactFacts, KIND, REVIEW_LABEL, type Model } from "../lib/model"
 import { useSpecData, useUI } from "../lib/store"
+import { Prose } from "./Markdown"
 
 const KIND_ICON: Record<ComponentKind, LucideIcon> = {
   client: Monitor,
@@ -61,7 +62,7 @@ const rowClass = cva("grid w-full min-h-12 items-start gap-3 px-4.5 py-3 text-le
   defaultVariants: { lead: "id" },
 })
 
-type RowProps = { className?: string; children: ReactNode; "data-ref"?: string; "data-copy"?: string } & VariantProps<typeof rowClass>
+type RowProps = { className?: string; children: ReactNode; "data-ref"?: string; "data-copy"?: string; "data-review-item"?: string } & VariantProps<typeof rowClass>
 
 /** リストの1行 */
 export function Row({ className, lead, ...props }: RowProps) {
@@ -180,14 +181,20 @@ export function FieldTree<T extends Nested>({ items, row, lead }: { items: T[]; 
   return <>{out}</>
 }
 
-/** 箇条書き(受け入れ条件など)。先頭に薄いチェックを付ける */
+/**
+ * 箇条書き(受け入れ条件・バケットの決まりなど)。先頭の印はただの点にする
+ * (チェックの印を付けると、確かめた根拠がなくても「確認済み」と読めてしまう。確かめた結果は実装レビューの照合で出す)。
+ * 文の中の [[ID]] はチップにする
+ */
 export function Checks({ items, className }: { items: string[]; className?: string }) {
   return (
     <ul className={cn("grid gap-1", className)}>
       {items.map((a) => (
-        <li key={a} className="flex gap-2 text-sm text-muted-foreground">
-          <Check strokeWidth={2} aria-hidden="true" className="mt-1 flex-none text-faint" />
-          <span className="min-w-0">{a}</span>
+        <li key={a} data-bullet className="flex gap-2 text-sm text-muted-foreground">
+          <span aria-hidden="true" className="mt-[0.6em] size-1 flex-none rounded-full bg-faint" />
+          <span className="min-w-0">
+            <Prose text={a} />
+          </span>
         </li>
       ))}
     </ul>
@@ -681,23 +688,34 @@ export function CompName({ model, id }: { model: Model; id: string }) {
   const c = model.components.get(id)
   return (
     <span className="inline-flex items-center gap-1 whitespace-nowrap">
-      {c && <KindGlyph kind={c.kind} />}
+      {c && <KindGlyph kind={c.kind} icon={c.icon} />}
       {c?.name ?? id}
     </span>
   )
 }
 
-/** 枠のない種類アイコン(行やチップの中で使う) */
-export function KindGlyph({ kind, className }: { kind: ComponentKind; className?: string }) {
+/**
+ * 枠のない種類アイコン(行やチップの中で使う)。部品に画像のアイコン(service の公式アイコンなど)があればそれを出す
+ * (図の箱は公式アイコンなのにチップだけ種類のアイコンだと、同じ部品に見えない)。
+ * 画像も svg に入れて、種類のアイコンと同じ大きさの決まり(置かれた所の svg の大きさ)に従わせる
+ */
+export function KindGlyph({ kind, icon, className }: { kind: ComponentKind; icon?: string; className?: string }) {
   const Icon = KIND_ICON[kind]
   return (
     <span data-kind={kind} className={cn("inline-flex flex-none text-kind", className)}>
-      <Icon strokeWidth={2} aria-hidden="true" />
+      {icon?.startsWith("data:") ? (
+        <svg data-icon viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+          <image href={icon} width="24" height="24" preserveAspectRatio="xMidYMid meet" />
+        </svg>
+      ) : (
+        <Icon strokeWidth={2} aria-hidden="true" />
+      )}
     </span>
   )
 }
 
 // 手続き型の API(tRPC など)も、読む(query)は GET、変える(mutation)は POST と同じ色にして、REST と並んでも読み分けられるようにする
+// ANY(すべてのメソッド)は読む・変えるのどちらにも寄せない灰色のまま
 const METHOD_TONE: Record<string, string> = { GET: "text-primary", POST: "text-new", PUT: "text-new", PATCH: "text-new", DELETE: "text-err", query: "text-primary", mutation: "text-new", subscription: "text-primary" }
 
 export function Method({ method }: { method: string }) {
@@ -724,7 +742,7 @@ function RefIcon({ model, id, className }: { model: Model; id: string; className
   const kind = ref?.kind ?? (columnTable(model, id) ? "table" : undefined)
   if (kind === "component") {
     const c = model.components.get(id)
-    return c ? <KindGlyph kind={c.kind} className={className} /> : null
+    return c ? <KindGlyph kind={c.kind} icon={c.icon} className={className} /> : null
   }
   if (kind === "zone")
     return (
@@ -735,7 +753,7 @@ function RefIcon({ model, id, className }: { model: Model; id: string; className
   if (kind !== "table" && kind !== "bucket") return null
   const data = model.tables.get(ref ? id : columnTable(model, id)!)
   const store = data && model.components.get(data.store)
-  if (store) return <KindGlyph kind={store.kind} className={className} />
+  if (store) return <KindGlyph kind={store.kind} icon={store.icon} className={className} />
   const Icon = kind === "bucket" ? Archive : Database
   return (
     <span className={cn("inline-flex flex-none text-faint", className)}>
@@ -813,14 +831,9 @@ export function RefChip({ id, idOnly, inline }: { id: string; idOnly?: boolean; 
       </button>
     )
     return (
-      <HoverCard>
-        <HoverCardTrigger render={<button type="button" data-copy={id} aria-label={ref.title ? `${inlineIdOnly(ref) ? id : ref.label} ${ref.title}` : undefined} className={inlineChipClass} onClick={() => go(id)} />}>
-          <InlineRefContent model={model} id={id} />
-        </HoverCardTrigger>
-        <HoverCardContent>
-          <RefSummary id={id} />
-        </HoverCardContent>
-      </HoverCard>
+      <RefHover id={id} render={<button type="button" data-copy={id} aria-label={ref.title ? `${inlineIdOnly(ref) ? id : ref.label} ${ref.title}` : undefined} className={inlineChipClass} onClick={() => go(id)} />}>
+        <InlineRefContent model={model} id={id} />
+      </RefHover>
     )
   }
   if (!ref && table)
@@ -838,40 +851,112 @@ export function RefChip({ id, idOnly, inline }: { id: string; idOnly?: boolean; 
     )
   // 押さなくても何かわかるよう、ホバーで概要を出す。押すとその要素へ移動する
   return (
+    <RefHover id={id} render={<Button variant="outline" size="xs" data-copy={id} className={cn(chipButtonClass, "group/leave")} onClick={() => go(id)} />}>
+      <RefContent model={model} id={id} idOnly={idOnly} />
+    </RefHover>
+  )
+}
+
+/**
+ * チップにホバーしたときの要素の概要。本文の列の中のチップなら、概要も本文の列の中に収める
+ * (画面の端まで使うと、右に留めた目次の上に重なり、目次の項目が読めなくなる)。列の外(大きく見る枠など)では画面の中に収める
+ */
+function RefHover({ id, render, children }: { id: string; render: ReactElement; children: ReactNode }) {
+  const [column, setColumn] = useState<Element>()
+  const anchor = useCallback((el: HTMLElement | null) => setColumn(el?.closest("[data-column]") ?? undefined), [])
+  return (
     <HoverCard>
-      <HoverCardTrigger render={<Button variant="outline" size="xs" data-copy={id} className={cn(chipButtonClass, "group/leave")} onClick={() => go(id)} />}>
-        <RefContent model={model} id={id} idOnly={idOnly} />
+      <HoverCardTrigger ref={anchor} render={render}>
+        {children}
       </HoverCardTrigger>
-      <HoverCardContent>
+      <HoverCardContent collisionBoundary={column}>
         <RefSummary id={id} />
       </HoverCardContent>
     </HoverCard>
   )
 }
 
-/** 入れ子のフィールドを名前と型だけで小さく並べる(API のカード用) */
-function MiniFields({ fields }: { fields: { name: string; type: string; fields?: { name: string; type: string; fields?: unknown[] }[] }[] }) {
+type MiniField = { name: string; type: string; in?: string; change?: ChangeKind; renamedFrom?: string; before?: { name?: string; type?: string }; fields?: MiniField[] }
+
+/**
+ * 入れ子のフィールドを名前と型だけで小さく並べる(ホバーの概要用)。カードと同じく変更の区分を出す:
+ * 削除は取り消し線と「削除」、新規は「新規」、改名・型の変更は前の値を取り消し線で「前 → 今」と並べる
+ * (区分なしで並べると、削除した項目が今もある項目に読め、変更前と変更後が混ざる)
+ */
+function MiniFields({ fields }: { fields: MiniField[] }) {
   return (
     <ul className="grid gap-0.5">
-      {fields.map((f) => (
-        <li key={f.name}>
-          <div className="flex items-baseline gap-2 text-xs">
-            <code className="font-medium">{f.name}</code>
-            <code className="min-w-0 wrap-anywhere text-faint">{f.type}</code>
-          </div>
-          {f.fields && f.fields.length > 0 && (
-            <div className="mt-0.5 mb-1 ml-1 border-l border-line pl-2.5">
-              <MiniFields fields={f.fields as typeof fields} />
+      {fields.map((f) => {
+        const modified = f.change === "modified"
+        const oldName = (f.renamedFrom ?? (modified ? f.before?.name : undefined)) || undefined
+        const oldType = modified && f.before?.type !== undefined && f.before.type !== f.type ? f.before.type : undefined
+        const struck = "text-muted-foreground line-through decoration-err/70"
+        return (
+          <li key={f.name} data-mini-field={f.name} data-change={f.change}>
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
+              <code className={cn("font-medium", f.change === "removed" && struck)}>
+                <Was was={oldName && oldName !== f.name ? oldName : undefined}>{f.name}</Was>
+              </code>
+              <code className={cn("min-w-0 wrap-anywhere text-faint", f.change === "removed" && struck)}>
+                <Was was={oldType}>{f.type}</Was>
+              </code>
+              {f.in && f.in !== "body" && <span className="text-fine text-faint">{f.in}</span>}
+              {f.change && <Pill change={f.change} className="h-4.5" />}
             </div>
-          )}
-        </li>
-      ))}
+            {f.fields && f.fields.length > 0 && (
+              <div className="mt-0.5 mb-1 ml-1 border-l border-line pl-2.5">
+                <MiniFields fields={f.fields} />
+              </div>
+            )}
+          </li>
+        )
+      })}
     </ul>
   )
 }
+/** ホバーの概要の中の、受け取る・返す項目の欄 */
+function MiniSection({ icon: Icon, label, children }: { icon: LucideIcon; label: ReactNode; children: ReactNode }) {
+  return (
+    <div className="mt-2.5 border-t border-line pt-2">
+      <div className="mb-1 flex items-center gap-1 text-fine text-muted-foreground">
+        <Icon aria-hidden="true" className="size-3" />
+        {label}
+      </div>
+      {children}
+    </div>
+  )
+}
 
-/** 要素の概要。ホバーカードの中身 */
+/**
+ * 実装レビューの照合の結果と根拠。ホバーの概要の下に出す(受け入れ条件そのものには印を付けず、確かめた結果はここで読む)
+ */
+function ReviewNote({ id }: { id: string }) {
+  const { model } = useSpecData()
+  const r = model.review.get(id)
+  if (!r) return null
+  return (
+    <div data-review-note={r.status} className="mt-2.5 flex flex-wrap items-baseline gap-x-2 gap-y-0.5 border-t border-line pt-2 text-xs">
+      <ReviewMark status={r.status} label className="self-center" />
+      {r.note && (
+        <span className="min-w-0 text-muted-foreground">
+          <Prose text={r.note} />
+        </span>
+      )}
+    </div>
+  )
+}
+
+/** 要素の概要と、あれば実装レビューの照合。ホバーカードの中身 */
 function RefSummary({ id }: { id: string }) {
+  return (
+    <>
+      <RefSummaryBody id={id} />
+      <ReviewNote id={id} />
+    </>
+  )
+}
+
+function RefSummaryBody({ id }: { id: string }) {
   const { model } = useSpecData()
   const ref = model.refs.get(id)
   if (!ref) return null
@@ -925,15 +1010,38 @@ function RefSummary({ id }: { id: string }) {
       return (
         <>
           {idLine}
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {(e.before?.method || e.before?.path) && (
+              <>
+                <del className="font-mono text-xs text-muted-foreground line-through decoration-err/70">
+                  {e.before.method ?? e.method} {e.before.path ?? e.path}
+                </del>
+                <span aria-hidden="true" className="text-faint">
+                  →
+                </span>
+              </>
+            )}
             <Method method={e.method} />
             <code className="min-w-0 text-sm font-medium wrap-anywhere">{e.path}</code>
+            <Change change={e.change} quiet />
           </div>
           {body(e.summary)}
+          {e.request.length > 0 && (
+            <MiniSection icon={ArrowDownToLine} label="受け取る">
+              <MiniFields fields={e.request} />
+            </MiniSection>
+          )}
           {e.response.fields.length > 0 && (
-            <div className="mt-2.5 border-t border-line pt-2">
+            <MiniSection
+              icon={ArrowUpFromLine}
+              label={
+                <>
+                  返す <code>{e.response.status}</code>
+                </>
+              }
+            >
               <MiniFields fields={e.response.fields} />
-            </div>
+            </MiniSection>
           )}
         </>
       )
@@ -943,7 +1051,10 @@ function RefSummary({ id }: { id: string }) {
       const t = model.tables.get(id)!
       return (
         <>
-          {title(t.name)}
+          <div className="flex items-center gap-2">
+            {title(t.name)}
+            <Change change={t.change} quiet />
+          </div>
           {"file" in t && t.file && <code className="block text-sm text-faint">{t.file}</code>}
           {"columns" in t && t.columns.length > 0 && (
             <div className="mt-2.5 border-t border-line pt-2">

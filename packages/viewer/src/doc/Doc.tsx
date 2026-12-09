@@ -273,8 +273,8 @@ function Block({ block: b, headIds }: { block: DocBlock; headIds: string[] }) {
       )
     case "compare":
       return (
-        <Part name="compare" label="比較">
-          <Compare heads={b.heads} sides={b.sides} />
+        <Part name="compare" label="比較" className="@container/compare">
+          <Compare heads={b.heads} parts={b.parts} block={(x) => <Block block={x} headIds={[]} />} />
         </Part>
       )
     case "embed":
@@ -524,11 +524,12 @@ function ListBlock({ what }: { what: ListKind }) {
 
 /**
  * 埋め込んだ部品の包み。右上に、画面いっぱいのオーバーレイで大きく見るボタンを付ける(どの部品も同じ仕組み)。
+ * 上の余白は、枠のすぐ上に出るボタン(1.5rem と 1px)が前の部品の枠にかからない高さにする。
  * className は文書の中とオーバーレイの中の両方の中身に効く
  */
 function Part({ name, label, className, expand = true, children }: { name: string; label: string; className?: string; expand?: boolean; children: ReactNode }) {
   return (
-    <div data-block={name} className={cn("group/part relative my-6", className)}>
+    <div data-block={name} className={cn("group/part relative mt-7 mb-6", className)}>
       {children}
       {expand && (
         <Expand label={label} className={className}>

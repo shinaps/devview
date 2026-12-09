@@ -145,8 +145,8 @@ function blocks(lines: string[], o: InlineOpts = {}): ReactNode[] {
         return <hr key={i} className="my-8 border-line" />
       case "table": {
         return (
-          // 右上のボタンで、画面いっぱいのオーバーレイで大きく見る(横に長い表も全部見える)
-          <div key={i} data-table className="group/part relative my-4 rounded-lg border border-line">
+          // 右上のボタンで、画面いっぱいのオーバーレイで大きく見る(横に長い表も全部見える)。上の余白は、枠のすぐ上に出るボタン(1.5rem と 1px)が前の部品の枠にかからない高さにする
+          <div key={i} data-table className="group/part relative mt-7 mb-4 rounded-lg border border-line">
             <MdTable rows={p.rows} o={o} />
             <Expand label="表">
               <div className="rounded-lg border border-line">
@@ -428,34 +428,57 @@ const UNBREAKABLE = rem(10)
 
 /**
  * 列の最小の幅と、右揃えにするか。最小の幅は、列の中のいちばん長い語(空白で区切り、句読点・括弧の後ろでも区切る)の幅。
+ * 日本語は文節で折る(word-break: auto-phrase)ので、ひらがなの後ろで漢字・カタカナ・英字が始まる所を文節の切れ目とみなして測る(助詞は前の語に付く)
+ * (「製品アイコン」を1語として測らないと、列がそれより狭くなり「製品アイコ/ン」と文節の途中で折れる)。
  * 短いセル(「対応中」「12-23」「pg_bigm を足す」)はセル全体を1語とみなす。
- * 日本語は1文字ごとに折れるので、何もしないと長い説明の列に幅を取られ、短い列が「対応/中」のように1〜2文字ずつ折れる
+ * 日本語は1文字ごとに折れるので、何もしないと長い説明の列に幅を取られ、短い列が「対応/中」のように1〜2文字ずつ折れる。
+ * floor は短いセルも文節で区切ったときの最小の幅(短いセルを1語とした幅が本文の列に収まらないとき、こちらまで狭める)
  */
 function columnFit(all: string[], body: string[], label: (id: string) => string) {
   let max = 0
+  const phrases = (t: string, weight: number) =>
+    t
+      // 空白の後ろのひらがな(「Cloudflare の」の「の」)は前の語と1つの文節になるので、そこでは区切らない
+      .split(/\s+(?!\p{Script=Hiragana})/u)
+      .flatMap((w) => w.split(/(?<=[、。,，．:：;；!！?？)）」』】・/])|(?=[(（「『【])|(?<=\p{Script=Hiragana})(?=[^\p{Script=Hiragana}\s])/u))
+      .map((w) => Math.min(UNBREAKABLE, textWidth(w, FONT.sm, weight)))
+  const parts: number[] = []
   const words = all.flatMap((c, i) => {
     const t = plain(c, label).trim()
     const weight = i === 0 ? 500 : 400
     const whole = textWidth(t, FONT.sm, weight)
     max = Math.max(max, whole)
-    if (whole <= UNBREAKABLE) return [whole]
-    return t.split(/\s+/).flatMap((w) => w.split(/(?<=[、。,，．:：;；!！?？)）」』】・/])|(?=[(（「『【])/)).map((w) => Math.min(UNBREAKABLE, textWidth(w, FONT.sm, weight)))
+    const ps = phrases(t, weight)
+    parts.push(...ps)
+    return whole <= UNBREAKABLE ? [whole] : ps
   })
   const cells = body.map((c) => plain(c, label).trim()).filter((c) => !EMPTY.test(c))
   // セルの左右の余白(px-3)と、測った幅と描いた幅のわずかな差の分を足す
   const pad = rem(1.5) + 2
   const num = cells.length > 0 && cells.every((c) => NUM.test(c))
   // 1行に収める幅には遊びを足す。数の列は桁をそろえる字形(tabular-nums)で測った幅より広がり、遊びがないと「円」だけが次の行に落ちる
-  return { min: Math.ceil(Math.max(0, ...words)) + pad, max: Math.ceil(max) + pad + (num ? rem(1) : rem(0.375)), num }
+  return { min: Math.ceil(Math.max(0, ...words)) + pad, floor: Math.ceil(Math.max(0, ...parts)) + pad, max: Math.ceil(max) + pad + (num ? rem(1) : rem(0.375)), num }
 }
 
 /**
  * 表の列の幅を、本文の列の幅(width)の中に配る。
  * 1行に収まる短い列(1列あたりの取り分に入る列)は中身の幅のままにして折り返さず、残りを長い列に文字数(中身の幅)の比で配る
  * (表の自動の組み方は、短いセルを1語として決めた最小の幅が並ぶと本文の列からはみ出し、余りも短い列に回すので、長い説明の列が細く折れる)。
- * 長い列も最小の幅(いちばん長い語)より狭くはしない。それでも入らないときだけ、全体を縮めて列の中で折り返す
+ * 長い列も最小の幅(いちばん長い語)より狭くはしない。最小の幅の合計が入らないときは、狭められる幅の大きい列から順に、
+ * 短いセルも文節で折ってよいことにして floor まで狭める(全体を同じ比で縮めると、文節より狭い列ができ「テナント全/体」のように語の途中で折れる。
+ * 全部の列を狭めると、収まるはずの短いセルまで折れる)。文節で折っても入らないときは、狭めるのをやめて(短いセルは1行のまま)全体を縮め、
+ * 文字で折る(tight。表に word-break: normal を当てる)
  */
-function columnWidths(cols: { min: number; max: number }[], width: number) {
+function columnWidths(given: { min: number; floor: number; max: number }[], width: number) {
+  let cols = given.map((c) => ({ ...c }))
+  let sum = cols.reduce((a, c) => a + c.min, 0)
+  while (sum > width) {
+    const c = cols.reduce((a, b) => (b.min - b.floor > a.min - a.floor ? b : a))
+    if (c.min <= c.floor) break
+    sum -= c.min - c.floor
+    c.min = c.floor
+  }
+  if (sum > width) cols = given
   const w = cols.map(() => 0)
   let open = cols.map((_, i) => i)
   let left = width
@@ -469,7 +492,7 @@ function columnWidths(cols: { min: number; max: number }[], width: number) {
   if (!open.length) {
     // 全部の列が1行に収まる: 余りは中身の幅の比で配る(表は本文の列いっぱいに広げる)
     const sum = cols.reduce((a, c) => a + c.max, 0)
-    return w.map((x, i) => x + (left * cols[i].max) / sum)
+    return { widths: w.map((x, i) => x + (left * cols[i].max) / sum), tight: false }
   }
   while (open.length) {
     const sum = open.reduce((a, i) => a + cols[i].max, 0)
@@ -482,7 +505,7 @@ function columnWidths(cols: { min: number; max: number }[], width: number) {
     open = open.filter((i) => !under.includes(i))
   }
   const total = w.reduce((a, x) => a + x, 0)
-  return total > width ? w.map((x) => (x * width) / total) : w
+  return total > width ? { widths: w.map((x) => (x * width) / total), tight: true } : { widths: w, tight: false }
 }
 
 /**
@@ -513,10 +536,12 @@ function MdTable({ rows, o }: { rows: string[][]; o: InlineOpts }) {
     setWidth(el.clientWidth)
     return () => ro.disconnect()
   }, [])
-  const widths = width ? columnWidths(cols, width) : undefined
+  const fit = width ? columnWidths(cols, width) : undefined
+  const widths = fit?.widths
   return (
     <div ref={box} className="overflow-x-auto rounded-lg">
-      <table className={cn("w-full border-collapse text-sm", widths && "table-fixed")}>
+      {/* 文節より狭い列ができる表は、文節ではなく文字で折る(文節で折ると、入らない文節の最後の1文字だけが次の行に落ちる) */}
+      <table className={cn("w-full border-collapse text-sm", widths && "table-fixed", fit?.tight && "[word-break:normal]")}>
         {widths && (
           <colgroup>
             {widths.map((w, k) => (
