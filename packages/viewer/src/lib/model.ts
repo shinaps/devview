@@ -21,7 +21,7 @@ export const KIND: Record<RefKind, { label: string; titled?: boolean }> = {
   question: { label: "未決事項", titled: true },
 }
 
-export interface Ref {
+interface Ref {
   id: string
   kind: RefKind
   label: string

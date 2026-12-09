@@ -28,7 +28,7 @@ const headsOf = (text: string) =>
   })
 
 /** 見出しより前に置いた未決事項の部品の、目次での呼び名 */
-export const QUESTIONS_HEAD = "決めてほしいこと"
+const QUESTIONS_HEAD = "決めてほしいこと"
 
 /**
  * 最初の見出しより前に置いた未決事項の部品(```devview Q-1 や ```devview questions)のブロックの番号。なければ -1。

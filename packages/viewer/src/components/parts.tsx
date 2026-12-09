@@ -729,7 +729,7 @@ export function RefChip({ id, idOnly }: { id: string; idOnly?: boolean }) {
 }
 
 /** 入れ子のフィールドを名前と型だけで小さく並べる(API のカード用) */
-export function MiniFields({ fields }: { fields: { name: string; type: string; fields?: { name: string; type: string; fields?: unknown[] }[] }[] }) {
+function MiniFields({ fields }: { fields: { name: string; type: string; fields?: { name: string; type: string; fields?: unknown[] }[] }[] }) {
   return (
     <ul className="grid gap-0.5">
       {fields.map((f) => (

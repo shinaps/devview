@@ -111,7 +111,13 @@ function Column({ children }: { children: ReactNode }) {
   useKeepCenter(box)
   // ドラッグを始めたときの指の位置と列の幅。動かした分の2倍だけ幅を変える(左右対称に広がるので)
   const start = useRef<{ x: number; px: number } | null>(null)
-  const save = (v: number) => storage.setItem(COL_KEY, String(v))
+  const save = (v: number) => {
+    try {
+      storage.setItem(COL_KEY, String(v))
+    } catch {
+      // 保存先がいっぱいなどで保存できなくても、今の表示の幅は変わる
+    }
+  }
   const handle = (side: "left" | "right") => (
     <div
       role="separator"
