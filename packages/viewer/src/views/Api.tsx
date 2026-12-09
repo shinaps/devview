@@ -67,12 +67,15 @@ function Fields({ fields, optional }: { fields: Field[]; optional: string }) {
   )
 }
 
-/** キャッシュのしかた。一覧でも見比べられるよう、行の右に短く出す(全文はホバー) */
+/** キャッシュのしかた。アイコンだけでは何の文か分からないので、「キャッシュ」と添えて全文を出す */
 function Cache({ text, className }: { text: string; className?: string }) {
   return (
-    <span className={cn("inline-flex min-w-0 items-center gap-1 text-xs text-muted-foreground", className)} title={`キャッシュ: ${text}`}>
-      <Timer size={13} className="flex-none text-faint" aria-label="キャッシュ" />
-      <span className="truncate">{text}</span>
+    <span className={cn("flex min-w-0 items-start gap-1 text-xs text-muted-foreground", className)}>
+      <Timer size={13} aria-hidden="true" className="mt-px flex-none text-faint" />
+      <span>
+        <span className="text-faint">キャッシュ </span>
+        {text}
+      </span>
     </span>
   )
 }
@@ -91,18 +94,15 @@ export function Api() {
   return (
     <Page title="API">
       {/*
-        一覧は列を親のグリッドで1度だけ決め、行はそれに乗る(行ごとに列を決めると、右端の長さで説明の始まりがずれる)。
+        一覧は列を親のグリッドで1度だけ決め、行はそれに乗る(行ごとに列を決めると、右端の長さで中身の始まりがずれる)。
         行の左右の余白は、端の細い列と列の間隔で取る(サブグリッドの行に余白を付けると、端の列が余白の分だけ狭くなる)。
-        列: ID・メソッド・パス・説明・キャッシュ・影響・照合・変更。印はそれぞれ自分の列に置き、縦にそろえる。
-        狭い画面では説明とキャッシュを外す(全文は下のカードにある)
+        列: ID・メソッド・中身(パス、その下に説明とキャッシュ)・影響・照合・変更。
+        文は省略せずに折り返す(… で切ると、何の API か読めない)。照合の印も文字で出す
       */}
       <Listbox
         aria-label="エンドポイント"
         data-cols
-        className={cn(
-          listClass,
-          "grid grid-cols-[6px_44px_max-content_fit-content(24rem)_minmax(0,1fr)_fit-content(14rem)_repeat(3,max-content)_6px] max-lg:grid-cols-[6px_44px_max-content_minmax(0,1fr)_repeat(3,max-content)_6px]",
-        )}
+        className={cn(listClass, "grid grid-cols-[6px_44px_max-content_minmax(0,1fr)_repeat(3,max-content)_6px]")}
         value={current.id}
         onValueChange={onSelect}
       >
@@ -111,26 +111,24 @@ export function Api() {
             key={e.id}
             value={e.id}
             label={`${e.method} ${e.path}`}
-            className={cn(rowClass({ interactive: true }), "col-span-full grid-cols-subgrid items-center px-0 max-md:grid-cols-subgrid [&>:first-child]:col-start-2")}
+            className={cn(rowClass({ interactive: true }), "col-span-full grid-cols-subgrid px-0 max-md:grid-cols-subgrid [&>:first-child]:col-start-2")}
             data-ref={e.id}
             data-row
           >
             <RowId>{e.id}</RowId>
             <Method method={e.method} />
-            <code className={cn("min-w-0 truncate", e.change === "removed" && "text-muted-foreground line-through")} title={e.path}>
-              {e.path}
-            </code>
-            <span className="min-w-0 truncate text-muted-foreground max-lg:hidden" title={e.summary}>
-              {e.summary}
+            <span className="grid min-w-0 gap-1">
+              <code className={cn("leading-5.5 break-all", e.change === "removed" && "text-muted-foreground line-through decoration-err/70")}>{e.path}</code>
+              {e.summary && <span className="text-sm text-muted-foreground">{e.summary}</span>}
+              {e.cache && <Cache text={e.cache} />}
             </span>
-            <span className="flex min-w-0 max-lg:hidden">{e.cache && <Cache text={e.cache} />}</span>
-            <span className="flex">
+            <span className="flex h-5.5 items-center">
               <ImpactOf id={e.id} />
             </span>
-            <span className="flex w-3.5">
-              <ReviewOf id={e.id} />
+            <span className="flex h-5.5 items-center">
+              <ReviewOf id={e.id} label />
             </span>
-            <span className="flex">
+            <span className="flex h-5.5 items-center">
               <Change change={e.change} />
             </span>
           </ListboxItem>

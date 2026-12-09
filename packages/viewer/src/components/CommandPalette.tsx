@@ -80,7 +80,7 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
                   return (
                     <CommandItem key={r.id} value={`ref:${r.id}`} keywords={[text, r.id, r.title ?? ""]} onSelect={run}>
                       {comp ? <KindGlyph kind={comp.kind} size={15} className="[&_svg]:text-kind!" /> : <Icon size={15} strokeWidth={1.75} aria-hidden="true" />}
-                      <span className="min-w-0 truncate">
+                      <span className="min-w-0">
                         <Hi text={text} q={q} />
                       </span>
                     </CommandItem>

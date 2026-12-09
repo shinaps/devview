@@ -58,8 +58,8 @@ export function Sidebar({ onSearch }: { onSearch: () => void }) {
           {specs.map((x) => (
             <button key={x.id} type="button" className={sideItemClass} aria-current={x.id === currentId ? "true" : undefined} onClick={() => openSpec(x.id)}>
               <FileText size={15} strokeWidth={1.75} aria-hidden="true" />
-              {/* 中身がわかるよう題名を出す。ID(イシュー番号など)はホバーで見られる */}
-              <span className="min-w-0 truncate" title={x.id}>
+              {/* 中身がわかるよう題名を出す。ID(イシュー番号など)はホバーで見られる。サイドバーは幅が決まっているので、長い題名だけは切って全文をホバーで出す */}
+              <span data-clip className="min-w-0 truncate" title={x.title ? `${x.title}(${x.id})` : x.id}>
                 {x.title || x.id}
               </span>
               {x.errors > 0 && (

@@ -142,7 +142,7 @@ function ComponentDetail({ model, id, back }: DetailProps) {
               <Item key={key} id={other} icon={<Icon size={13} aria-hidden="true" className="text-faint" />}>
                 <span className="flex items-center gap-1.5">
                   {oc && <KindGlyph kind={oc.kind} />}
-                  <span className="min-w-0 truncate">{oc?.name ?? other}</span>
+                  <span className="min-w-0">{oc?.name ?? other}</span>
                   {label && <span className="ml-auto pl-2 text-xs whitespace-nowrap text-muted-foreground">{label}</span>}
                 </span>
               </Item>
@@ -576,7 +576,7 @@ function RelatedItem({ model, id, focus }: { model: Model; id: string; focus?: s
         <Item id={id} more={<Fields request={e.request} response={e.response.fields} status={e.response.status} />}>
           <span className="flex items-center gap-2">
             <Method method={e.method} />
-            <code className="min-w-0 truncate">{e.path}</code>
+            <code className="min-w-0 break-all">{e.path}</code>
           </span>
           {e.summary && <p className={subClass}>{e.summary}</p>}
         </Item>

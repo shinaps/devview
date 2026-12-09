@@ -55,7 +55,8 @@ function Participants({ ids }: { ids: string[] }) {
               onClick={() => select(p)}
             >
               {c && <KindGlyph kind={c.kind} size={15} />}
-              <span className="min-w-0 truncate">{name}</span>
+              {/* 列の見出しは図の線の間隔(BOX)に合わせた幅なので、長い名前だけは切って全文をホバーで出す */}
+              <span data-clip className="min-w-0 truncate">{name}</span>
             </button>
           </div>
         )

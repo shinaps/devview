@@ -142,10 +142,8 @@ function Endpoints({ items }: { items: Endpoint[] }) {
         <li key={e.id} className="col-span-full grid grid-cols-subgrid">
           <button type="button" data-row className="group/leave col-span-full grid cursor-pointer grid-cols-subgrid items-center gap-x-2.5 rounded-md px-2 py-1.25 text-left text-sm hover:bg-hover" onClick={() => go(e.id)} title={e.summary || undefined}>
             <Method method={e.method} />
-            <code className="min-w-0 truncate" title={e.path}>
-              {e.path}
-            </code>
-            <span className="min-w-0 truncate text-muted-foreground max-md:hidden">{e.summary}</span>
+            <code className="min-w-0 break-all">{e.path}</code>
+            <span className="min-w-0 text-muted-foreground max-md:hidden">{e.summary}</span>
             <LeavesView id={e.id} />
           </button>
         </li>
@@ -168,7 +166,7 @@ function FlowBlock({ flow, story, first, anchor }: { flow: Flow; story?: string;
       >
         <Workflow size={14} strokeWidth={1.75} aria-hidden="true" className="text-faint" />
         <RowId>{flow.id}</RowId>
-        <span className={cn("min-w-0 truncate font-medium", current && "text-primary")}>{flow.title}</span>
+        <span className={cn("min-w-0 font-medium", current && "text-primary")}>{flow.title}</span>
         <span className="ml-auto flex items-center gap-2">
           <ImpactOf id={flow.id} />
           <ReviewOf id={flow.id} label />

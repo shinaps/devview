@@ -410,10 +410,11 @@ const CompNode = memo(function CompNode({ data }: NodeProps<Node<CompData>>) {
       {data.change && <Pill change={data.change} className="absolute -top-2.5 right-2.5 shadow-[0_0_0_2px_var(--color-raised)]" />}
       <KindIcon kind={data.kind} className={sel ? "border-kind/40 bg-kind/16" : undefined} />
       <span className="flex min-w-0 flex-col">
-        <span className={cn("min-w-0 truncate text-sm font-semibold", data.change === "removed" && "text-muted-foreground line-through")} title={data.name}>
+        {/* 部品の箱は配置のために幅が決まっている(NW)ので、長い名前・技術だけは切って全文をホバーで出す */}
+        <span data-clip className={cn("min-w-0 truncate text-sm font-semibold", data.change === "removed" && "text-muted-foreground line-through")} title={data.name}>
           {data.name}
         </span>
-        <span className="min-w-0 truncate text-2xs text-muted-foreground" title={data.tech}>
+        <span data-clip className="min-w-0 truncate text-2xs text-muted-foreground" title={data.tech}>
           {data.tech}
         </span>
       </span>

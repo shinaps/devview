@@ -335,7 +335,7 @@ export function ScrollX({ className, children }: { className?: string; children:
 export function Tag({ className, children }: { className?: string; children: ReactNode }) {
   return (
     <Badge variant="secondary" className={cn("flex-none", className)}>
-      <span className="min-w-0 truncate">{children}</span>
+      <span className="min-w-0">{children}</span>
     </Badge>
   )
 }
@@ -473,7 +473,7 @@ function CodePath({ c, className }: { c: CodeRef; className?: string }) {
       className={cn("group/code flex w-full min-w-0 cursor-pointer items-center gap-1.5 text-left font-mono text-2xs text-muted-foreground hover:text-ink aria-pressed:text-primary", className)}
     >
       <FileCode size={12} aria-hidden="true" className="flex-none text-faint group-hover/code:text-ink group-aria-pressed/code:text-primary" />
-      <span className="min-w-0 truncate">{codeText(c)}</span>
+      <span className="min-w-0 break-all">{codeText(c)}</span>
       <PanelRightOpen size={12} aria-label="右に開く" className="ml-auto flex-none text-faint opacity-0 group-hover/code:opacity-100 group-focus-visible/code:opacity-100" />
     </button>
   )
@@ -577,7 +577,7 @@ export function CodeBlock({ code }: { code: CodeRef }) {
       <pre className="grid grid-cols-[auto_minmax(0,1fr)_auto_minmax(0,1fr)] py-1.5 font-mono text-xs leading-5 [font-variant-ligatures:none]">
         {rows.map((r, i) =>
           "hunk" in r ? (
-            <div key={i} className="col-span-4 truncate px-3 text-faint">
+            <div key={i} className="col-span-4 px-3 break-all text-faint">
               {r.hunk}
             </div>
           ) : (
@@ -664,8 +664,9 @@ export function Method({ method }: { method: string }) {
 
 export const chipsClass = "flex min-w-0 flex-wrap gap-1.5"
 
-const chipClass = "inline-flex h-6 max-w-full items-center gap-1.5 overflow-hidden rounded-md border border-line bg-panel px-2 text-xs whitespace-nowrap"
-const chipButtonClass = "max-w-full justify-start gap-1.5 overflow-hidden font-normal text-foreground shadow-none"
+// チップの中の題や識別子は省略せず、長ければチップの中で折り返す(… で切ると何を指すか読めない)
+const chipClass = "inline-flex min-h-6 max-w-full items-center gap-1.5 rounded-md border border-line bg-panel px-2 py-0.5 text-xs"
+const chipButtonClass = "h-auto min-h-6 max-w-full justify-start gap-1.5 py-0.5 text-left font-normal whitespace-normal text-foreground shadow-none"
 
 /** チップの中身: 種類のアイコン、ID、タイトル */
 function RefContent({ model, id, idOnly }: { model: Model; id: string; idOnly?: boolean }) {
@@ -679,12 +680,12 @@ function RefContent({ model, id, idOnly }: { model: Model; id: string; idOnly?: 
       {ep ? (
         <>
           <span className={cn("flex-none font-mono text-2xs font-semibold", METHOD_TONE[ep.method] ?? "text-muted-foreground")}>{ep.method}</span>
-          <code className="min-w-0 truncate">{ep.path}</code>
+          <code className="min-w-0 break-all">{ep.path}</code>
         </>
       ) : (
-        <span className={cn("flex-none", titled && "font-mono text-2xs text-muted-foreground", !titled && "min-w-0 truncate")}>{ref.label}</span>
+        <span className={cn(titled ? "flex-none font-mono text-2xs text-muted-foreground" : "min-w-0")}>{ref.label}</span>
       )}
-      {titled && <span className="min-w-0 truncate">{ref.title}</span>}
+      {titled && <span className="min-w-0">{ref.title}</span>}
     </>
   )
 }
@@ -714,13 +715,13 @@ export function RefChip({ id, idOnly }: { id: string; idOnly?: boolean }) {
     return (
       <Button variant="outline" size="xs" data-copy={table} className={chipButtonClass} onClick={() => go(table)}>
         <Database size={12} aria-hidden="true" className="flex-none text-faint" />
-        <code className="min-w-0 truncate">{id}</code>
+        <code className="min-w-0 break-all">{id}</code>
       </Button>
     )
   if (!ref)
     return (
       <span className={cn(chipClass, "border-mod text-mod")} title="参照先が見つかりません">
-        <span className="min-w-0 truncate">{id}</span>
+        <span className="min-w-0 break-all">{id}</span>
       </span>
     )
   // 押さなくても何かわかるよう、ホバーで概要を出す。押すとその要素へ移動する
@@ -745,7 +746,7 @@ export function MiniFields({ fields }: { fields: { name: string; type: string; f
         <li key={f.name}>
           <div className="flex items-baseline gap-2 text-xs">
             <code className="font-medium">{f.name}</code>
-            <code className="min-w-0 truncate text-faint">{f.type}</code>
+            <code className="min-w-0 break-all text-faint">{f.type}</code>
           </div>
           {f.fields && f.fields.length > 0 && (
             <div className="mt-0.5 mb-1 ml-1 border-l border-line pl-2.5">
@@ -775,7 +776,7 @@ export function RefSummary({ id }: { id: string }) {
             <KindIcon kind={c.kind} size="sm" />
             <div className="min-w-0">
               {title(c.name)}
-              {c.tech && <code className="block truncate text-2xs text-faint">{c.tech}</code>}
+              {c.tech && <code className="block text-2xs text-faint">{c.tech}</code>}
             </div>
             <Change change={c.change} quiet className="ml-auto" />
           </div>
@@ -886,7 +887,7 @@ export function RefTag({ id, idOnly }: { id: string; idOnly?: boolean }) {
     return (
       <span className={cn(chipClass, "text-foreground")}>
         <Database size={12} aria-hidden="true" className="flex-none text-faint" />
-        <code className="min-w-0 truncate">{id}</code>
+        <code className="min-w-0 break-all">{id}</code>
       </span>
     )
   if (!ref) return <span className={cn(chipClass, "border-mod text-mod")}>{id}</span>
