@@ -721,9 +721,9 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
   // 配置の結果(g)から位置を計算する。描かれた部品から測る fitView は使わない: 向きを変えた直後は、まだ前の向きの部品が
   // 描かれていて、全体が枠の外へずれる(「大きく見る」を開くと、列での向きのまま測って図が左上の外に出ていた)。
   // オーバーレイでは chooseFit が画面いっぱいに入る倍率を選ぶ(等倍より大きくしてよい。大きく見るために開くので)
-  const initial = useCallback((g: ElkNode, zoom: number) => {
+  // 枠の高さは、選んだ高さ(h)を使う。測ると、高さを変えた描画がまだ終わっていないとき前の高さが返り、上下にずれる
+  const initial = useCallback((g: ElkNode, zoom: number, h: number) => {
     const w = wrap.current?.clientWidth ?? 1000
-    const h = wrap.current?.clientHeight ?? 480
     void rf.setViewport({ x: (w - (g.width ?? 0) * zoom) / 2, y: (h - (g.height ?? 0) * zoom) / 2, zoom }).then(() => setFitted(true))
   }, [rf])
 
@@ -743,7 +743,7 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
       first.current = f
       // 高さを変えてから(次のフレームで)最初の見え方にする
       setHeight(f.frameH)
-      frame = requestAnimationFrame(() => requestAnimationFrame(() => initial(all[d].out, f.scale)))
+      frame = requestAnimationFrame(() => requestAnimationFrame(() => initial(all[d].out, f.scale, f.frameH)))
     }
     let lastW = wrap.current.clientWidth
     const ro = new ResizeObserver(([e]) => {

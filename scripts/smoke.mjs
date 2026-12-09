@@ -428,7 +428,7 @@ const checkFrame = async (name, sandbox, scheme) => {
               return Math.max(Math.abs(cx - (fr.left + fr.right) / 2), Math.abs(cy - (fr.top + fr.bottom) / 2))
             })
           let gap = null
-          if (kind === "arch" && !(await until(async () => (gap = await off()) !== null && gap < 3, 4000))) failures.push(`spec ${s} 構成図を大きく見ると、図の中心が枠の中心から ${gap === null ? "?" : Math.round(gap)}px ずれる`)
+          if (kind === "arch" && !(await until(async () => (gap = await off()) !== null && gap < 3, 4000))) failures.push(`spec ${s} ${name} ${scheme} 構成図を大きく見ると、図の中心が枠の中心から ${gap === null ? "?" : Math.round(gap)}px ずれる`)
           // 閉じる: 1つ目は Esc、ほかは閉じるボタン(どちらでも閉じる)
           if (k === 0) await page.keyboard.press("Escape")
           else await ov.getByRole("button", { name: "閉じる" }).click()
