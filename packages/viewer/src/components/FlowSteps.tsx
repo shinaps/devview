@@ -1,11 +1,11 @@
 import { zonesOf, type Flow, type Spec } from "@shinaps/devview-schema"
-import { ArrowRight, ChevronLeft, ChevronRight, CornerDownLeft, Pause, Play } from "lucide-react"
+import { ArrowRight, ChevronLeft, ChevronRight, CornerDownLeft, IterationCw, Pause, Play } from "lucide-react"
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react"
 import { cn } from "@/lib/utils"
 import { ScopedSpec, useSpecData } from "../lib/store"
 import { ArchCanvas } from "../doc/ArchCanvas"
 import { Markdown } from "./Markdown"
-import { CompName, Pill } from "./parts"
+import { circled, CompName, Pill } from "./parts"
 
 /** 1つの場面を光らせておく最短の時間(等速のとき)。点が線を1回半ほど流れる長さ */
 const STEP_MS = 1800
@@ -15,13 +15,26 @@ const MAX_MS = 8000
 
 /**
  * 手順図に描く構成図は、手順に出てくる部品(と、それを囲むゾーン)だけにする。
- * 構成図の全体を手順図ごとに描くと、関係のない部品が場所を取り、同じ大きな図が文書に何度も出て、たどる線が画面の外に出る
+ * 構成図の全体を手順図ごとに描くと、関係のない部品が場所を取り、同じ大きな図が文書に何度も出て、たどる線が画面の外に出る。
+ * 手順のある線には、接続のラベルの代わりに手順の番号とラベル(「① 招待を受け入れる ⑤ 参加した」)を書く。
+ * 再生しなくても手順の中身が図で読めるように(接続のラベルと番号だけでは、何をするかが再生しないとわからない)。
+ * ラベルは線のラベルと同じ仕組みで、部品やほかのラベルに重ならない場所に置かれる。
+ * 構成図に線のない手順(API のたどる部品など)は、その手順の線を足して描く(図の外に字幕で出すと、図と文を目で行き来することになる)
  */
 function scopeTo(spec: Spec, flow: Flow): Spec {
   const ids = new Set(flow.steps.flatMap((x) => [x.from, x.to]))
   const components = spec.components.filter((c) => ids.has(c.id))
   const zones = new Set(components.flatMap((c) => zonesOf(spec, c.zone)))
-  return { ...spec, components, zones: spec.zones.filter((z) => zones.has(z.id)), connections: spec.connections.filter((k) => ids.has(k.from) && ids.has(k.to)) }
+  const connections = spec.connections.filter((k) => ids.has(k.from) && ids.has(k.to))
+  const pair = (k: { from: string; to: string }, x: { from: string; to: string }) => (k.from === x.from && k.to === x.to) || (k.from === x.to && k.to === x.from)
+  flow.steps.forEach((x) => {
+    if (x.from !== x.to && !connections.some((k) => pair(k, x))) connections.push({ from: x.from, to: x.to, label: "", async: x.type === "async" || undefined, change: x.change })
+  })
+  const labeled = connections.map((k) => {
+    const nums = flow.steps.flatMap((x, i) => (x.from !== x.to && pair(k, x) ? [`${circled(i + 1)} ${x.label}`] : []))
+    return nums.length ? { ...k, label: nums.join(" ") } : k
+  })
+  return { ...spec, components, zones: spec.zones.filter((z) => zones.has(z.id)), connections: labeled }
 }
 
 /** 再生のときに図と一緒に出す説明 */
@@ -99,19 +112,13 @@ export function FlowSteps({ flow }: { flow: Flow }) {
     elapsed.current = p === null ? 0 : durs[p]
     setPos(p)
   }
-  // 説明の吹き出しは、場面の最初の手順の線に付ける。その手順にあたる線が構成図になければ、図の下に出す
-  const onEdge =
-    !!active &&
-    (() => {
-      const x = flow.steps[active[0]]
-      return model.spec.connections.some((k) => (k.from === x.from && k.to === x.to) || (k.from === x.to && k.to === x.from))
-    })()
   const route = useMemo(
     () => ({
       steps: flow.steps,
       active,
+      // 説明の吹き出しは、場面の最初の手順の線(自分自身への手順ならその部品)に付ける
       bubble:
-        active && onEdge
+        active
           ? {
               step: active[0],
               content: <CaptionBody key={activeKey} flow={flow} steps={active} />,
@@ -120,7 +127,7 @@ export function FlowSteps({ flow }: { flow: Flow }) {
     }),
     // active は描くたびに新しい配列になるので、中身(activeKey)で比べる
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [flow, activeKey, onEdge],
+    [flow, activeKey],
   )
   const toggle = () => {
     if (playing) setPlaying(false)
@@ -146,16 +153,11 @@ export function FlowSteps({ flow }: { flow: Flow }) {
   return (
     // スペースはボタンの上でも再生/停止にする。ボタンが押されるのは離したとき(keyup)なので、そこで止めて二重に切り替えない
     <div className="px-4.5 pt-1 pb-4" onKeyDown={onKey} onKeyUp={(e) => e.key === " " && e.preventDefault()}>
-      {/* 図を主役にする: 図を幅いっぱいに大きく描き、その下に操作を置く。場面の説明は図の線のそばに出す */}
+      {/* 図を主役にする: 図を幅いっぱいに大きく描き、その下に操作を置く。場面の説明は図の線(自分自身への手順はその部品)のそばに出す */}
       <div className="grid grid-cols-[minmax(0,1fr)] gap-2 text-sm leading-normal">
         <ScopedSpec spec={scoped}>
           <ArchCanvas route={route} />
         </ScopedSpec>
-        {active && !onEdge && (
-          <div data-caption aria-live="polite" className="rounded-lg bg-soft px-3.5 py-2.5 text-base leading-relaxed">
-            <CaptionBody flow={flow} steps={active} />
-          </div>
-        )}
         <div data-player className="flex items-center gap-1.5 rounded-lg border border-line bg-panel px-2 py-1.5 text-xs">
           <PlayerButton label="前へ" onClick={() => move(-1)}>
             <ChevronLeft aria-hidden="true" />
@@ -199,50 +201,60 @@ export function FlowSteps({ flow }: { flow: Flow }) {
   )
 }
 
-/**
- * 場面の説明。いま光っている手順(「誰が → 誰に: 何をする」)と、その説明(say、なければ note)。
- * ふだんは構成図の、その手順の線のそばに吹き出しで出す(図と文を目で行き来しなくてよいように)。線のない手順だけ図の下に出す
- */
+/** 場面の説明。いま光っている手順を、構成図のその手順の線(自分自身への手順はその部品)のそばに吹き出しで出す(図と文を目で行き来しなくてよいように) */
 function CaptionBody({ flow, steps }: { flow: Flow; steps: number[] }) {
+  return (
+    <div className="grid gap-2">
+      {steps.map((i) => (
+        <StepRow key={i} flow={flow} i={i} />
+      ))}
+    </div>
+  )
+}
+
+/** 手順1つ: 番号・「誰が → 誰に: 何をする」・説明(say) */
+function StepRow({ flow, i }: { flow: Flow; i: number }) {
   const { model } = useSpecData()
   // 複数のストーリーにまたがるフローは、その手順がどのストーリーのものかを添える
   const multi = new Set(flow.steps.map((s) => s.story).filter(Boolean)).size > 1
+  const s = flow.steps[i]
+  const back = s.type === "return"
+  const self = s.from === s.to
   return (
-    <div className="grid gap-2">
-      {steps.map((i) => {
-        const s = flow.steps[i]
-        const back = s.type === "return"
-        return (
-          <div key={i} className="grid grid-cols-[1.375rem_minmax(0,1fr)] items-start gap-x-2">
-            {/* 返す手順は番号を白抜きにし、頼む手順と見分ける */}
-            <span
-              className={cn(
-                "mt-px grid size-5.5 place-items-center rounded-full text-xs font-semibold tabular-nums",
-                back ? "border border-line bg-panel text-muted-foreground" : "bg-primary text-white",
-              )}
-            >
-              {i + 1}
-            </span>
-            <span className="grid min-w-0 gap-0.5">
-              {multi && s.story && (
-                <span className="text-sm text-muted-foreground">
-                  {s.story} {model.spec.stories.find((x) => x.id === s.story)?.want}
-                </span>
-              )}
-              <span className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted-foreground">
-                <CompName model={model} id={s.from} />
-                {back ? <CornerDownLeft aria-label="に返す" /> : <ArrowRight aria-label="へ" />}
-                <CompName model={model} id={s.to} />
-                <span>:</span>
-                <span className={cn("font-medium text-ink", s.change === "removed" && "text-err line-through")}>{s.label}</span>
-                {s.type === "async" && <span className="rounded border border-line px-1 text-fine">待たない</span>}
-                {s.change && <Pill change={s.change} />}
-              </span>
-              {sayOf(s) && <Markdown text={sayOf(s)} inline />}
-            </span>
-          </div>
-        )
-      })}
+    <div className="grid grid-cols-[1.375rem_minmax(0,1fr)] items-start gap-x-2">
+      {/* 返す手順は番号を白抜きにし、頼む手順と見分ける */}
+      <span
+        className={cn(
+          "mt-px grid size-5.5 place-items-center rounded-full text-xs font-semibold tabular-nums",
+          back ? "border border-line bg-panel text-muted-foreground" : "bg-primary text-white",
+        )}
+      >
+        {i + 1}
+      </span>
+      <span className="grid min-w-0 gap-0.5">
+        {multi && s.story && (
+          <span className="text-sm text-muted-foreground">
+            {s.story} {model.spec.stories.find((x) => x.id === s.story)?.want}
+          </span>
+        )}
+        <span className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted-foreground">
+          <CompName model={model} id={s.from} />
+          {/* 自分自身への手順は、相手の名前を繰り返さずループの矢印だけにする(図の箱のループと同じ印) */}
+          {self ? (
+            <IterationCw aria-label="自分自身で" />
+          ) : (
+            <>
+              {back ? <CornerDownLeft aria-label="に返す" /> : <ArrowRight aria-label="へ" />}
+              <CompName model={model} id={s.to} />
+            </>
+          )}
+          <span>:</span>
+          <span className={cn("font-medium text-ink", s.change === "removed" && "text-err line-through")}>{s.label}</span>
+          {s.type === "async" && <span className="rounded border border-line px-1 text-fine">待たない</span>}
+          {s.change && <Pill change={s.change} />}
+        </span>
+        {sayOf(s) && <Markdown text={sayOf(s)} inline />}
+      </span>
     </div>
   )
 }

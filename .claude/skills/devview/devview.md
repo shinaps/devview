@@ -114,7 +114,7 @@ devview やこのスキルの問題に気づいたら、作業中のプロジェ
 | --- | --- |
 | `feature` | **`id`**, **`title`**, `summary`, `updated`(YYYY-MM-DD), `ticket {id, url}`(イシュー) |
 | `zones[]` | **`id`**, **`name`**, `in`(外側のゾーンの id。入れ子にする(例: クラウド > リージョン > VPC)), `provider`(そのクラウドのアカウントやプロジェクトなら、クラウドの名前の札を付ける)。配置の境界(利用者の端末 / クラウドのアカウントやプロジェクト / リージョン / VPC / 外部 SaaS など)。部品の `zone` で所属させる |
-| `components[]` | **`id`**(英小文字), **`name`**, **`kind`**, `tech`, `service`(クラウドのサービス。「クラウド/サービス」で書く(例: `gcp/cloud-run`・`aws/s3`・`cloudflare/r2`)。図にクラウドの札を付け、tech がなければサービス名を出す), `icon`(アイコンにする画像(SVG / PNG)のパス。データの JSON からの相対パス。クラウドの公式アイコンなどを、利用者が自分で置いて使う), `zone`, `change`, `desc`, `replacedBy` |
+| `components[]` | **`id`**(英小文字), **`name`**, **`kind`**, `tech`, `service`(クラウドのサービス。「クラウド/サービス」で書く(例: `gcp/cloud-run`・`aws/s3`・`cloudflare/r2`)。図にクラウドの札を付け、tech がなければサービス名を出す), `icon`(アイコンにする画像(SVG / PNG)のパス。データの JSON からの相対パス。クラウドの公式アイコンなどを、利用者が自分で置いて使う), `zone`, `change`, `status`(障害の振り返りで、その部品の状態。`down` 障害(止まった・失敗した) / `degraded` 劣化(遅い・一部失敗)。構成図の箱に赤(障害)・黄(劣化)の縁と札を付け、正常な部品と見分けられるようにする。change とは別に付けられる), `desc`, `replacedBy` |
 | `connections[]` | **`from`**(部品 id), **`to`**(部品 id), `label`(短い動詞), `async`, `both`(双方向), `change` |
 | `stories[]` | **`id`** `US-n`, **`who`**, **`want`**, `why`, `acceptance[]`, `refs[]`(実現する `F-n` / `E-n` / 部品 id) |
 | `flows[]` | **`id`** `F-n`, **`title`**, **`participants[]`**(フローに出てくる部品 id), **`steps[]`** |

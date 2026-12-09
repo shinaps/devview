@@ -1,0 +1,55 @@
+{
+  "specVersion": "0.1",
+  "feature": { "id": "incident", "title": "招待の受け入れの障害", "summary": "DB の接続が尽き、招待を受け入れられなかった。", "updated": "2026-12-10" },
+  "zones": [],
+  "components": [
+    { "id": "web", "name": "Web", "kind": "browser", "tech": "React" },
+    { "id": "api", "name": "API", "kind": "worker", "tech": "Workers" },
+    { "id": "db", "name": "DB", "kind": "postgres", "tech": "PostgreSQL", "status": "down", "desc": "接続の上限に達し、新しい接続を断った。" },
+    { "id": "cache", "name": "CACHE", "kind": "cache", "tech": "KV", "status": "degraded", "change": "modified", "desc": "DB に読みに行く分が増え、応答が遅れた。" }
+  ],
+  "connections": [
+    { "from": "web", "to": "api", "label": "呼ぶ" },
+    { "from": "api", "to": "db", "label": "読み書き" },
+    { "from": "api", "to": "cache", "label": "読む" }
+  ],
+  "stories": [],
+  "flows": [
+    {
+      "id": "F-1",
+      "title": "招待を受け入れる",
+      "participants": ["web", "api", "db"],
+      "steps": [
+        { "from": "web", "to": "api", "label": "招待を受け入れる", "say": "利用者が招待のリンクを開き、受け入れを押す。" },
+        { "from": "api", "to": "api", "label": "状態・期限・宛先を確かめる", "say": "DB に行く前に、トークンの形と期限を API の中で確かめる。" },
+        { "from": "api", "to": "db", "label": "トークンのハッシュで招待を引き当て行ロック" },
+        { "from": "db", "to": "api", "label": "招待の行", "type": "return" },
+        { "from": "api", "to": "web", "label": "参加した", "type": "return" }
+      ]
+    }
+  ],
+  "endpoints": [
+    {
+      "id": "E-1",
+      "method": "GET",
+      "path": "/invites/{token}",
+      "component": "api",
+      "summary": "招待の中身を返す。",
+      "calls": [{ "from": "web", "to": "api", "label": "GET /invites/{token}" }, { "to": "db", "label": "招待を読む" }],
+      "response": { "status": "200", "fields": [{ "name": "team", "type": "string", "required": true }] }
+    },
+    {
+      "id": "E-2",
+      "method": "POST",
+      "path": "/invites/{token}/accept",
+      "component": "api",
+      "summary": "招待を受け入れる。",
+      "calls": [{ "from": "web", "to": "api", "label": "POST" }, { "to": "cache", "label": "読む" }, { "to": "db", "label": "書く" }],
+      "response": { "status": "204" }
+    }
+  ],
+  "data": { "tables": [], "buckets": [] },
+  "decisions": [],
+  "questions": [],
+  "assumptions": []
+}

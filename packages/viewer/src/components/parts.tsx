@@ -1,6 +1,6 @@
-import { PROVIDERS, ReviewStatus, type ChangeKind, type CodeRef, type ComponentKind, type Impact, type Provider, type ReviewStatusKind } from "@shinaps/devview-schema"
+import { PROVIDERS, ReviewStatus, type ChangeKind, type CodeRef, type ComponentKind, type ComponentStatus, type Impact, type Provider, type ReviewStatusKind } from "@shinaps/devview-schema"
 import { cva, type VariantProps } from "class-variance-authority"
-import { AppWindow, Archive, Bot, Box, ChartColumnBig, Check, CircleAlert, CircleCheck, CircleDashed, Cpu, Database, DatabaseZap, FileCode, FileJson, Globe, KeyRound, ListOrdered, LockKeyhole, Monitor, RadioTower, Sparkles, Split, SquareTerminal, Zap, type LucideIcon } from "lucide-react"
+import { AppWindow, Archive, Bot, Box, ChartColumnBig, Check, CircleAlert, CircleCheck, CircleDashed, Cpu, Database, OctagonX, TriangleAlert, DatabaseZap, FileCode, FileJson, Globe, KeyRound, ListOrdered, LockKeyhole, Monitor, RadioTower, Sparkles, Split, SquareTerminal, Zap, type LucideIcon } from "lucide-react"
 import { Fragment, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode } from "react"
 import { placeBubble, type Obstacles, type Rect } from "../lib/place"
 import { Badge } from "@/components/ui/badge"
@@ -202,12 +202,28 @@ export function Tag({ className, children }: { className?: string; children: Rea
   )
 }
 
+/** 手順の番号(①②③)。20 を超えたら (21) のように書く */
+export const circled = (n: number) => (n <= 20 ? String.fromCodePoint(0x2460 + n - 1) : `(${n})`)
+
 const PILL_VARIANT = { new: "new", modified: "modified", removed: "destructive" } as const
 
 export function Pill({ change, className }: { change: ChangeKind; className?: string }) {
   return (
     <Badge variant={PILL_VARIANT[change]} className={className}>
       {CHANGE_LABEL[change]}
+    </Badge>
+  )
+}
+
+const STATUS = { down: { label: "障害", Icon: OctagonX }, degraded: { label: "劣化", Icon: TriangleAlert } } as const
+
+/** 障害の振り返りでの部品の状態(障害・劣化)の札。新規・変更・削除のピルとは別の印にする */
+export function StatusPill({ status, className }: { status: ComponentStatus; className?: string }) {
+  const { label, Icon } = STATUS[status]
+  return (
+    <Badge variant={status} className={className}>
+      <Icon strokeWidth={2.25} aria-hidden="true" />
+      {label}
     </Badge>
   )
 }

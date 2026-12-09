@@ -18,6 +18,8 @@ const jsons = (d) => readdirSync(join(root, d)).filter((f) => f.endsWith(".json"
 const examples = [...jsons("examples"), ...jsons("scripts/fixtures")]
 // 見つけた不具合。途中で落ちずに最後まで調べ、まとめて出す
 const failures = []
+// 文書のどこかに出るはずの部品の形。サンプルにないと確かめが黙って飛ばされるので、最後に全部見たかを確かめる
+const seen = new Set()
 // SMOKE_TIME=1 で、確かめる組ごと・手順ごとにかかった時間を出す(遅くなった所を見つけるため)
 const timed = async (label, fn) => {
   const t = performance.now()
@@ -291,8 +293,15 @@ const checkFrame = async (name, sandbox, scheme) => {
   // 複数の文書は、上のバーのメニューで切り替える
   const specs = Number((await app.locator('[aria-label="文書を切り替える"]').getAttribute("data-specs").catch(() => null)) ?? 0)
   const openSpec = async (n) => {
-    await app.locator('[aria-label="文書を切り替える"]').click()
-    await app.getByRole("menuitem").nth(n).click()
+    const sw = app.locator('[aria-label="文書を切り替える"]')
+    await sw.click()
+    // 前の確かめで開いた右クリックのメニュー(コピーしたあと時計で閉じる。時計を差し替えているので残る)の項目まで数えると、
+    // 別の文書を開いてしまう。文書の切り替えの項目(題の span に文書の id が title で付く)だけを数える
+    const item = app.getByRole("menuitem").filter({ has: app.locator("span[title]") }).nth(n)
+    const title = (await item.innerText()).trim()
+    await item.click()
+    // 切り替わったのを見てから次へ進む(切り替わる前の文書を、次の文書として確かめてしまわないように)
+    if (!(await until(async () => (await sw.innerText()).trim() === title))) throw new Error(`「${title}」に切り替わらない(${(await sw.innerText()).trim()})`)
   }
   for (let s = 0; s < Math.max(specs, 1); s++) {
     if (specs) await step(`spec ${s}`, () => openSpec(s))
@@ -335,6 +344,58 @@ const checkFrame = async (name, sandbox, scheme) => {
         await app.locator("main").evaluate((m) => m.scrollTo(0, 0))
         if (!(await until(() => lit(0)))) throw new Error("先頭に戻っても、目次の光る見出しが戻らない")
       })
+      // 短い経路・手順のラベル・自分自身への手順・障害の印(手順のラベルは再生する前に見る)。同じ仕組みなので通常の表示のライトだけで確かめ、どの文書にも出てこなければ最後に失敗にする
+      if (name === "top" && scheme === "light")
+        await step(`spec ${s} calls steps loop status`, async () => {
+          const bad = []
+          // 部品が3つ以下の一本道のたどる部品は、図(と再生バー)ではなく1行の流れで出る
+          for (const chain of await app.locator("main article [data-chain]").all()) {
+            seen.add("chain")
+            const card = chain.locator("xpath=ancestor::*[@data-ref][1]")
+            if (await card.locator(".react-flow, [data-player]").count()) bad.push(`${await card.getAttribute("data-ref")} は1行の流れなのに図も出ている`)
+          }
+          // 分岐のあるたどる部品は、今のとおり図にする
+          const cards = app.locator('main article [data-ref^="E-"]')
+          for (let k = 0; k < (await cards.count()); k++) if (await cards.nth(k).locator("[data-player]").count()) seen.add("graph")
+          // 再生していなくても、手順図の線のそばに手順の番号とラベルが出る(接続のラベルではなく、その手順で何をするか)。
+          // 自分自身への手順は、その部品の箱の中にループの矢印・番号・ラベルで出る。図が描き終わるまで時計を進めて待つ
+          // 見えること: 隠れていない・図の枠の中にある・線のラベルは部品の箱に重ならない・ループの行は部品の箱の中に収まる(折り返しで箱からはみ出さない)
+          const shown = (label, loop) =>
+            app.locator("main article").evaluate(
+              (a, [label, loop]) => {
+                const el = [...a.querySelectorAll(loop ? ".react-flow [data-loop]" : ".react-flow__edgelabel-renderer > div")].find((e) => e.textContent.includes(label))
+                if (!el) return "ない"
+                if (!el.checkVisibility({ visibilityProperty: true })) return "隠れている"
+                const r = el.getBoundingClientRect()
+                const inside = (q, m = 0.5) => r.left >= q.left - m && r.right <= q.right + m && r.top >= q.top - m && r.bottom <= q.bottom + m
+                if (!inside(el.closest(".react-flow").getBoundingClientRect())) return "図の枠からはみ出している"
+                if (loop) return inside(el.closest("[data-ref]").getBoundingClientRect()) ? "" : "部品の箱からはみ出している"
+                const hit = [...el.closest(".react-flow").querySelectorAll(".react-flow__node-comp")].map((n) => n.getBoundingClientRect()).find((q) => r.left < q.right && q.left < r.right && r.top < q.bottom && q.top < r.bottom)
+                return hit ? "部品の箱に重なっている" : ""
+              },
+              [label, loop],
+            )
+          for (const [label, loop] of [["③ トークンのハッシュで招待を引き当て行ロック", false], ["② 状態・期限・宛先を確かめる", true]]) {
+            // この手順のある文書(サンプルの incident)でだけ確かめる
+            if (!(await app.locator("main article").evaluate((a, l) => a.textContent.includes(l.slice(2)), label))) continue
+            const f = app.locator("main section").filter({ has: app.locator("[data-player]") }).first()
+            await f.scrollIntoViewIfNeeded()
+            let why = "ない"
+            for (let t = 0; t < 30 && why; t++) {
+              await ctx.clock.runFor(100)
+              why = await shown(label, loop)
+            }
+            if (why) bad.push(`再生していない手順図の「${label}」が見えない(${why})`)
+            else seen.add(loop ? "loop" : "steps")
+          }
+          // 障害・劣化の部品は、構成図の箱に札が付く
+          for (const [st, label] of [["down", "障害"], ["degraded", "劣化"]])
+            for (const node of await app.locator(`main .react-flow [data-status="${st}"]`).all()) {
+              if (!(await node.innerText()).includes(label)) bad.push(`${await node.getAttribute("data-ref")} に「${label}」の札がない`)
+              else seen.add(st)
+            }
+          if (bad.length) throw new Error(bad.slice(0, 3).join(" / "))
+        })
       // 手順図の再生: 再生すると時間で場面が進み、その手順が光る。スペースで止まる
       if (await app.locator("main [data-player]").count())
         await step(`spec ${s} flow play`, async () => {
@@ -357,8 +418,8 @@ const checkFrame = async (name, sandbox, scheme) => {
           await ctx.clock.runFor(400)
           const w2 = await bar.evaluate((e) => e.getBoundingClientRect().width)
           if (!(w2 > w1)) throw new Error(`再生中にバーが伸びない(${w1} → ${w2})`)
-          // いまの場面の説明が、線のそばの吹き出し(線のない手順なら図の下)に出る
-          const said = await flow.locator("[data-bubble], [data-caption]").first().innerText({ timeout: 2000 })
+          // いまの場面の説明が、線(自分自身への手順はその部品)のそばの吹き出しに出る
+          const said = await flow.locator("[data-bubble]").first().innerText({ timeout: 2000 })
           if (!said.includes(":")) throw new Error("再生中に、場面の説明が出ない")
           // 吹き出しは、光っている部品(手順の両端)を隠さない
           const hidden = await flow.evaluate((f) => {
@@ -895,6 +956,9 @@ await Promise.all([
   timed("infra", checkInfra),
   timed("layout", checkLayout),
 ])
+
+for (const [k, what] of Object.entries({ chain: "短い経路の API の1行の流れ", graph: "分岐のある API の手順図", steps: "再生していない手順図の手順のラベル", loop: "自分自身への手順のループ", down: "障害の部品の札", degraded: "劣化の部品の札" }))
+  if (!seen.has(k)) failures.push(`[部品] ${what}がどの文書にも出てこず、確かめられなかった`)
 
 await browser.close()
 server.close()
