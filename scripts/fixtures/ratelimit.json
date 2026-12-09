@@ -1,0 +1,210 @@
+{
+  "feature": {
+    "id": "ratelimit",
+    "title": "公開 API のレート制限(テナント・API キーごと)",
+    "summary": "公開 API に、Redis のトークンバケットでテナントごと・API キーごとの上限を入れる。",
+    "updated": "2026-12-10"
+  },
+  "zones": [
+    { "id": "customer", "name": "顧客のシステム" },
+    { "id": "aws", "name": "本番アカウント", "provider": "aws" },
+    { "id": "tokyo", "name": "ap-northeast-1", "in": "aws", "service": "aws/region" },
+    { "id": "virginia", "name": "us-east-1", "in": "aws", "service": "aws/region" }
+  ],
+  "components": [
+    { "id": "client", "name": "顧客のアプリ", "kind": "external", "zone": "customer", "desc": "API キーで公開 API を呼ぶ。" },
+    { "id": "dns", "name": "DNS", "kind": "gateway", "tech": "Route 53", "zone": "aws", "desc": "近い地域のゲートウェイへ振り分ける。" },
+    { "id": "gw_tokyo", "name": "API ゲートウェイ(東京)", "kind": "worker", "service": "aws/ecs", "zone": "tokyo", "change": "modified", "desc": "認証の後にトークンを取り、上限内なら後ろへ流す。" },
+    { "id": "redis_tokyo", "name": "制限用 Redis(東京)", "kind": "cache", "service": "aws/elasticache", "zone": "tokyo", "change": "new", "desc": "東京で受けた分のトークンバケットを持つ。" },
+    { "id": "app_tokyo", "name": "業務 API(東京)", "kind": "worker", "service": "aws/ecs", "zone": "tokyo", "desc": "既存の業務処理。変更なし。" },
+    { "id": "db", "name": "契約 DB", "kind": "postgres", "service": "aws/aurora", "zone": "tokyo", "change": "modified", "desc": "プランと上限を持つ。米国からは読み取りレプリカを読む。" },
+    { "id": "gw_us", "name": "API ゲートウェイ(米国)", "kind": "worker", "service": "aws/ecs", "zone": "virginia", "change": "modified", "desc": "東京と同じ処理。" },
+    { "id": "redis_us", "name": "制限用 Redis(米国)", "kind": "cache", "service": "aws/elasticache", "zone": "virginia", "change": "new", "desc": "米国で受けた分のトークンバケットを持つ。" },
+    { "id": "app_us", "name": "業務 API(米国)", "kind": "worker", "service": "aws/ecs", "zone": "virginia", "desc": "既存の業務処理。変更なし。" },
+    { "id": "rebalancer", "name": "配分の調整", "kind": "worker", "service": "aws/lambda", "zone": "aws", "change": "new", "desc": "10秒ごとに各地域の使用量を読み、上限の配分を地域の比率に合わせて書き換える。" },
+    { "id": "monitor", "name": "監視", "kind": "monitor", "service": "aws/cloudwatch", "zone": "aws", "desc": "429 の件数と縮退の状態を受け、アラートを出す。" }
+  ],
+  "connections": [
+    { "from": "client", "to": "dns", "label": "HTTPS" },
+    { "from": "dns", "to": "gw_tokyo", "label": "振り分け" },
+    { "from": "dns", "to": "gw_us", "label": "振り分け" },
+    { "from": "gw_tokyo", "to": "redis_tokyo", "label": "トークンを取る", "change": "new" },
+    { "from": "gw_us", "to": "redis_us", "label": "トークンを取る", "change": "new" },
+    { "from": "gw_tokyo", "to": "app_tokyo", "label": "転送" },
+    { "from": "gw_us", "to": "app_us", "label": "転送" },
+    { "from": "gw_tokyo", "to": "db", "label": "上限を読む" },
+    { "from": "gw_us", "to": "db", "label": "上限を読む" },
+    { "from": "rebalancer", "to": "redis_tokyo", "label": "配分を書く", "async": true, "change": "new" },
+    { "from": "rebalancer", "to": "redis_us", "label": "配分を書く", "async": true, "change": "new" },
+    { "from": "gw_tokyo", "to": "monitor", "label": "件数を送る", "async": true },
+    { "from": "gw_us", "to": "monitor", "label": "件数を送る", "async": true }
+  ],
+  "flows": [
+    {
+      "id": "F-1",
+      "title": "1回のリクエストの判定",
+      "participants": ["client", "gw_tokyo", "redis_tokyo", "app_tokyo"],
+      "steps": [
+        { "from": "client", "to": "gw_tokyo", "label": "API キー付きで呼ぶ" },
+        { "from": "gw_tokyo", "to": "gw_tokyo", "label": "キーからテナントとプランを引く", "say": "上限は契約 DB から読み、ゲートウェイの中に60秒持ちます。プランを変えると、最長60秒で効きます。" },
+        { "from": "gw_tokyo", "to": "redis_tokyo", "label": "テナントとキーのトークンを1つずつ取る", "must": true, "say": "2つのバケットを1本の Lua スクリプトで同時に判定します。どちらかが足りなければ、どちらも減らしません(片方だけ減って数がずれるのを防ぐため)。" },
+        { "from": "redis_tokyo", "to": "gw_tokyo", "label": "残りと次に1つ満ちるまでの秒数", "type": "return" },
+        { "from": "gw_tokyo", "to": "app_tokyo", "label": "上限内なら転送する" },
+        { "from": "gw_tokyo", "to": "client", "label": "超えたら 429 と Retry-After を返す", "type": "return", "must": true, "say": "Retry-After は、足りない方のバケットに1つ満ちるまでの秒数を切り上げた値です。業務 API には届かないので、後ろの負荷は増えません。" }
+      ]
+    },
+    {
+      "id": "F-2",
+      "title": "Redis に届かないとき",
+      "participants": ["gw_tokyo", "redis_tokyo", "monitor", "app_tokyo"],
+      "steps": [
+        { "from": "gw_tokyo", "to": "redis_tokyo", "label": "トークンを取る(20ms で打ち切り)" },
+        { "from": "gw_tokyo", "to": "gw_tokyo", "label": "手元のバケットで数える", "must": true, "say": "ゲートウェイの各台が、上限を台数で割った分を自分のメモリで数えます。API は止めませんが、台をまたぐ偏りで上限を一時的に超えることがあります。" },
+        { "from": "gw_tokyo", "to": "monitor", "label": "縮退に入ったと知らせる", "type": "async" },
+        { "from": "gw_tokyo", "to": "app_tokyo", "label": "上限内なら転送する" }
+      ]
+    }
+  ],
+  "endpoints": [
+    {
+      "id": "E-1",
+      "method": "GET",
+      "path": "/v1/*",
+      "component": "gw_tokyo",
+      "summary": "公開 API のすべて。応答に上限のヘッダを足し、超えたら 429 を返す。",
+      "auth": "API キー",
+      "cache": "しない",
+      "change": "modified",
+      "calls": [
+        { "from": "client", "to": "gw_tokyo", "label": "呼ぶ" },
+        { "to": "redis_tokyo", "label": "トークンを取る" },
+        { "to": "app_tokyo", "label": "転送" }
+      ],
+      "request": [
+        { "name": "Authorization", "in": "header", "type": "string", "required": true, "desc": "Bearer の API キー。上限を数える単位になる。" }
+      ],
+      "response": {
+        "status": "200",
+        "fields": [
+          { "name": "RateLimit-Limit", "in": "header", "type": "integer", "required": true, "change": "new", "desc": "厳しい方のバケットの容量(瞬間に使える数)。" },
+          { "name": "RateLimit-Remaining", "in": "header", "type": "integer", "required": true, "change": "new", "desc": "厳しい方のバケットの残り。" },
+          { "name": "RateLimit-Reset", "in": "header", "type": "integer", "required": true, "change": "new", "desc": "満杯に戻るまでの秒数。" }
+        ]
+      },
+      "errors": [
+        { "status": "429", "code": "rate_limited", "desc": "テナントかキーの上限を超えた。Retry-After ヘッダの秒数だけ待って再試行する。" }
+      ]
+    },
+    {
+      "id": "E-2",
+      "method": "GET",
+      "path": "/v1/rate-limits",
+      "component": "gw_tokyo",
+      "summary": "呼んだキーの上限と今の残りを返す。数えない。",
+      "auth": "API キー",
+      "cache": "しない",
+      "change": "new",
+      "calls": [
+        { "from": "client", "to": "gw_tokyo", "label": "呼ぶ" },
+        { "to": "db", "label": "上限を読む" },
+        { "from": "gw_tokyo", "to": "redis_tokyo", "label": "残りを読む" }
+      ],
+      "response": {
+        "status": "200",
+        "fields": [
+          { "name": "plan", "type": "string", "required": true, "desc": "free / standard / pro / enterprise。" },
+          { "name": "tenant", "type": "Limit", "required": true, "desc": "テナント全体のバケット。", "fields": [
+            { "name": "rate_per_sec", "type": "integer", "required": true, "desc": "1秒に補充される数。" },
+            { "name": "burst", "type": "integer", "required": true, "desc": "バケットの容量。" },
+            { "name": "remaining", "type": "integer", "required": true, "desc": "今の残り(呼んだ地域の値)。" }
+          ] },
+          { "name": "key", "type": "Limit", "required": true, "desc": "このキーのバケット。中身は tenant と同じ。" }
+        ]
+      },
+      "errors": [
+        { "status": "401", "code": "invalid_api_key", "desc": "キーがない・無効。" }
+      ]
+    }
+  ],
+  "data": {
+    "tables": [
+      { "store": "db", "name": "plans", "desc": "プラン。1行が1プラン。", "columns": [
+        { "name": "id", "type": "TEXT", "key": "PK" },
+        { "name": "rate_per_sec", "type": "INTEGER", "change": "new", "desc": "テナント全体の、1秒に補充される数。" },
+        { "name": "burst", "type": "INTEGER", "change": "new", "desc": "テナント全体のバケットの容量。" },
+        { "name": "key_rate_per_sec", "type": "INTEGER", "change": "new", "desc": "API キー1本あたりの、1秒に補充される数。" },
+        { "name": "key_burst", "type": "INTEGER", "change": "new", "desc": "API キー1本あたりのバケットの容量。" }
+      ] },
+      { "store": "db", "name": "tenants", "desc": "契約している顧客。", "columns": [
+        { "name": "id", "type": "TEXT", "key": "PK" },
+        { "name": "plan_id", "type": "TEXT", "ref": "plans.id" },
+        { "name": "rate_override", "type": "INTEGER", "null": true, "change": "new", "desc": "Enterprise の個別契約の上限。NULL ならプランの値。" }
+      ] },
+      { "store": "db", "name": "api_keys", "desc": "テナントが発行した API キー。", "columns": [
+        { "name": "id", "type": "TEXT", "key": "PK" },
+        { "name": "tenant_id", "type": "TEXT", "ref": "tenants.id" }
+      ] },
+      { "store": "redis_tokyo", "name": "rate_buckets", "change": "new", "desc": "Redis のハッシュ。キーは rl:t:{tenant_id} と rl:k:{key_id}。地域ごとに1組あり、米国も同じ形。", "retention": "最後に使ってから1時間(TTL)", "columns": [
+        { "name": "tokens", "type": "REAL", "change": "new", "desc": "今の残り。取るたびに経過時間ぶん補充してから1引く。" },
+        { "name": "refilled_at", "type": "INTEGER", "change": "new", "desc": "最後に補充した時刻(ミリ秒、Redis の TIME)。" },
+        { "name": "share", "type": "REAL", "change": "new", "desc": "この地域への配分(0〜1)。配分の調整が書く。" }
+      ] }
+    ]
+  },
+  "decisions": [
+    { "id": "D-1", "title": "トークンバケットで数える", "why": "平均の速さと瞬間の量を別々に決められ、プランの説明がしやすい。", "alt": "固定の1分窓(窓の境目で2倍まで通る)・スライディングログ(リクエストごとに記録が要り、メモリが重い)", "targets": ["redis_tokyo", "F-1"] },
+    { "id": "D-2", "title": "RateLimit-* ヘッダと Retry-After を返す", "why": "IETF の草案に沿う形にし、顧客の SDK が待ち時間を自動で読めるようにする。", "alt": "独自の X-RateLimit-* ヘッダ", "targets": ["E-1"] }
+  ],
+  "impacts": [
+    { "id": "I-1", "when": "上限を有効にしたとき", "then": "今の使い方で上限を超えているテナントの一部のリクエストが 429 になる。", "scope": "直近30日のログから試算で 7 テナント(すべて Standard)", "reversible": "yes", "reversibleWhy": "そのテナントに rate_override を入れれば、60秒以内に戻る。", "targets": ["E-1", "tenants"] },
+    { "id": "I-2", "when": "Redis が落ちて縮退しているとき", "then": "台ごとに数えるので、テナントの上限を一時的に超えて業務 API に届く。", "scope": "縮退している地域のすべてのテナント", "reversible": "yes", "reversibleWhy": "Redis が戻ると次のリクエストから共通のバケットに戻る。", "cost": "負荷試験では上限の最大 1.6 倍まで通った", "targets": ["redis_tokyo", "app_tokyo"] },
+    { "id": "I-3", "when": "制限用 Redis を2地域に置いたとき", "then": "ElastiCache の費用が増える。", "cost": "試算で月 約 9 万円(cache.r7g.large を各地域に主1・副1)", "reversible": "yes", "reversibleWhy": "止めれば費用はなくなる。", "targets": ["redis_tokyo", "redis_us"] }
+  ],
+  "questions": [
+    {
+      "id": "Q-1",
+      "target": "rebalancer",
+      "text": "2地域にまたがるテナントの上限をどう数えるか。",
+      "options": [
+        { "title": "地域ごとに配分し、10秒ごとに比率を直す", "pros": "判定は地域の中で済み、遅延が増えない。", "cons": "流量が急に片方へ寄ると、最長10秒は上限より早く 429 になる。" },
+        { "title": "1か所の Redis で全体を数える", "pros": "上限がいつも正確。", "cons": "米国からの判定に往復 約 150ms が足され、東京が落ちると両方が縮退する。" },
+        { "title": "地域ごとに上限全体を数える", "pros": "いちばん簡単。", "cons": "2地域を使う顧客は上限の最大2倍まで通り、プランの説明と合わない。" }
+      ],
+      "recommend": 1,
+      "reason": "負荷試験でずれは上限の 3% 以内だった。遅延を増やさずに、プランの説明どおりの上限を保てる。",
+      "owner": "バックエンドのリード",
+      "due": "2026-12-18"
+    },
+    {
+      "id": "Q-2",
+      "target": "redis_tokyo",
+      "text": "Redis に届かないとき、API を通すか止めるか。",
+      "options": [
+        { "title": "通す(台ごとに数える)", "pros": "制限の障害で顧客の API が止まらない。", "cons": "その間は上限を最大 1.6 倍まで超える。" },
+        { "title": "止める(503 を返す)", "pros": "業務 API を守れる。", "cons": "制限の部品が落ちるだけで、全顧客の API が止まる。" }
+      ],
+      "recommend": 1,
+      "reason": "業務 API は上限の 2 倍の流量に耐えることを確かめてある。制限の故障で顧客を止める方が損が大きい。",
+      "owner": "バックエンドのリード",
+      "due": "2026-12-18"
+    },
+    {
+      "id": "Q-3",
+      "target": "I-1",
+      "text": "今の使い方で上限を超えるテナントに、猶予を設けるか。",
+      "options": [
+        { "title": "30日はヘッダだけ返し、429 にしない", "pros": "営業から事前に連絡し、プランの見直しを提案できる。", "cons": "有効にするのが1か月遅れる。" },
+        { "title": "全テナントに同じ日から有効にする", "pros": "すぐに業務 API を守れる。", "cons": "7 テナントで急に 429 が出て、問い合わせになる。" }
+      ],
+      "recommend": 1,
+      "reason": "対象は 7 テナントだけで、事前に話せば上位プランへの切り替えにもつながる。",
+      "owner": "営業・サポートの責任者",
+      "due": "2026-12-20"
+    }
+  ],
+  "assumptions": [
+    "API キーの認証は今のゲートウェイのものをそのまま使う",
+    "負荷試験はステージング(ゲートウェイ 4 台、Redis cache.r7g.large を各地域に1組)で 2026-12-08 に行った",
+    "費用の試算は東京・米国の 2026-12 時点のオンデマンド料金"
+  ]
+}

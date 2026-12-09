@@ -78,6 +78,8 @@ const cliIcons = (...args) => run("node", [join(root, "packages/cli/bin/devview.
 // 構成図の最初の見え方(枠に全部入る・左右の真ん中・札・凡例・置き換え先・説明の吹き出し)は、部品のある材料すべてで見る。
 // 材料を足しても見落とさないよう、examples と fixtures から集める
 const fitFiles = examples.filter((f) => JSON.parse(readFileSync(f, "utf8")).components?.length)
+// 構成図の並び(入口から呼ばれる側が上・兄弟の地域が横に並ぶ・大きく見る画面でも同じ並び)を確かめる材料。単独でも書き出す
+const orderFiles = ["scripts/fixtures/recsys-ml", "scripts/fixtures/ratelimit"]
 // 構成図の箱の文字・線と見出し・影響の ID を確かめる構成は、単独でも書き出す(最初に開く文書にする)
 const archFiles = ["scripts/fixtures/arch-text", "scripts/fixtures/wide", "scripts/fixtures/dense", "scripts/fixtures/migration", "scripts/fixtures/gateway", "scripts/fixtures/incident", "scripts/fixtures/sso", "examples/infra-multicloud", "examples/cloudflare-upload", "examples/devview"]
 
@@ -198,7 +200,7 @@ await Promise.all([
     if (!out.includes("devview icons --accept azure")) failures.push("[icons] Azure を飛ばしたときに、同意の仕方(--accept azure)を案内していない")
     if (!existsSync(join(agreed, "azure/functions.svg"))) failures.push("[icons] --accept azure で同意しても Azure のアイコンを取得しない")
   })(),
-  ...archFiles.map((f) => cli("publish", join(root, `${f}.json`), "-o", join(dir, `${f.split("/").pop()}.html`))),
+  ...[...archFiles, ...orderFiles].map((f) => cli("publish", join(root, `${f}.json`), "-o", join(dir, `${f.split("/").pop()}.html`))),
   ...fitFiles.map((f) => cli("publish", f, "-o", join(dir, `fit-${f.split("/").pop().replace(/\.json$/, "")}.html`))),
   // 未決事項・目次・実装レビューの要約・列の名前の変更を確かめる文書は、単独でも書き出す(文書の切り替えの並びに頼らずに開くため)
   cli("publish", join(root, "scripts/fixtures/decide-review.json"), "-o", join(dir, "decide.html")),
@@ -1341,7 +1343,10 @@ const checkArch = async ([file, width]) => {
 }
 
 // 構成図の最初の見え方。文書のすべての構成図(data-block=arch)で見る:
-// - ゾーン・部品・線のラベルが、枠の中に余白付きで入る(縦はいつも。横は中身が枠の幅に入るときだけ。入らない図は左右に同じだけはみ出す)
+// - ゾーン・部品・線のラベルが、枠の中に余白付きで入る(最初の表示は縮めないので、配置そのものを列の幅に収める)
+// - 線が図(ゾーンと部品の範囲)の中を通る(図の外を大回りしない)
+// - 線のラベルがゾーンの枠線・見出しに重ならない
+// - 大きく見るボタンが図の枠の上辺にまたがらない
 // - 中身が枠の左右の真ん中にある
 // - 部品の札(新規・変更・削除・クラウド・障害・劣化)が箱の枠線にかからない
 // - 状態や変更の区分を使う図には、使っている区分だけの凡例が出て、部品に重ならない
@@ -1378,9 +1383,29 @@ const checkArchFit = async ([file, width, height]) => {
       const right = frame.right - Math.max(...all.map((x) => x.r.right))
       const M = 8
       for (const x of [...nodes, ...labels]) if (x.r.top < frame.top + M || x.r.bottom > frame.bottom - M) bad.push(`${x.name} が最初の表示の枠の外(上下)にある`)
-      if (left >= 0 && right >= 0) {
-        for (const x of [...nodes, ...labels]) if (x.r.left < frame.left + 2 || x.r.right > frame.right - 2) bad.push(`${x.name} が最初の表示の枠の外(左右)にある`)
+      for (const x of [...nodes, ...labels]) if (x.r.left < frame.left + 2 || x.r.right > frame.right - 2) bad.push(`${x.name} が最初の表示の枠の外(左右)にある`)
+      // 線は、ゾーンと部品を囲む範囲から、ゾーンの外の余白ほどしか出ない(図の外を回る線は、どこへ行くのか追えない)
+      const box = { l: Math.min(...nodes.map((x) => x.r.left)), r: Math.max(...nodes.map((x) => x.r.right)), t: Math.min(...nodes.map((x) => x.r.top)), b: Math.max(...nodes.map((x) => x.r.bottom)) }
+      for (const e of a.querySelectorAll(".react-flow__edge")) {
+        const q = rect(e.querySelector(".react-flow__edge-path"))
+        if (q.left < box.l - 24 || q.right > box.r + 24 || q.top < box.t - 24 || q.bottom > box.b + 24) bad.push(`線「${e.getAttribute("aria-label")}」が図の外を回る`)
       }
+      // 線のラベルは、ゾーンの枠線をまたがず、見出しに重ならない
+      for (const z of a.querySelectorAll(".react-flow__node-zone")) {
+        const q = rect(z)
+        const t = z.querySelector("[data-zone-title]")
+        const tr = t && rect(t)
+        for (const l of labels) {
+          const r = l.r
+          const crossV = [q.left, q.right].some((x) => x > r.left + 1 && x < r.right - 1) && r.bottom > q.top && r.top < q.bottom
+          const crossH = [q.top, q.bottom].some((y) => y > r.top + 1 && y < r.bottom - 1) && r.right > q.left && r.left < q.right
+          const onTitle = tr && r.left < tr.right && tr.left < r.right && r.top < tr.bottom && tr.top < r.bottom
+          if (crossV || crossH) bad.push(`${l.name} がゾーン「${t?.textContent}」の枠線に重なる`)
+          if (onTitle) bad.push(`${l.name} がゾーンの見出し「${t.textContent}」に重なる`)
+        }
+      }
+      const expand = a.querySelector(":scope > [data-expand]")
+      if (expand && rect(expand).bottom > frame.top - 2) bad.push("大きく見るボタンが図の枠の上辺にまたがる")
       if (Math.abs(left - right) > 4) bad.push(`中身が左右の真ん中にない(左 ${Math.round(left)}px・右 ${Math.round(right)}px)`)
       for (const t of a.querySelectorAll(".react-flow__node-comp :is([data-slot=badge], [data-provider])")) {
         const box = rect(t.closest("[data-ref]"))
@@ -1393,7 +1418,12 @@ const checkArchFit = async ([file, width, height]) => {
       const statuses = [...new Set(comps.map((c) => c.dataset.status).filter(Boolean))].sort()
       const changes = [...new Set(comps.map((c) => c.dataset.change).filter(Boolean))].sort()
       if (statuses.join() !== items.filter((k) => k === "down" || k === "degraded").sort().join()) bad.push(`凡例の状態(${items.join("・")})が図で使っている状態(${statuses.join("・")})と合わない`)
-      if (changes.join() !== items.filter((k) => k !== "down" && k !== "degraded").sort().join()) bad.push(`凡例の変更の区分(${items.join("・")})が図で使っている区分(${changes.join("・")})と合わない`)
+      if (changes.join() !== items.filter((k) => k !== "down" && k !== "degraded" && !k.startsWith("line-")).sort().join()) bad.push(`凡例の変更の区分(${items.join("・")})が図で使っている区分(${changes.join("・")})と合わない`)
+      // 線の種類(非同期の破線・削除する線の細かい破線・戻りの白抜きの矢じり)も、図で使っているものだけが凡例に出る
+      const edgePaths = [...a.querySelectorAll(".react-flow__edge-path")]
+      const dash = (d) => edgePaths.some((e) => e.style.strokeDasharray.replace(/px|,/g, "").replace(/\s+/g, " ").trim() === d)
+      const used = [dash("5 4") && "line-async", dash("2 3") && "line-removed", edgePaths.some((e) => /arrow(?!closed)/i.test(e.getAttribute("marker-end") ?? "")) && "line-back"].filter(Boolean).sort()
+      if (used.join() !== items.filter((k) => k.startsWith("line-")).sort().join()) bad.push(`凡例の線の種類(${items.join("・")})が図で使っている線(${used.join("・")})と合わない`)
       // 凡例の枠(div)は左右に広いので、地を敷いた中の箱の矩形で見る
       for (const q of legend ? [...legend.children].map(rect) : [])
         for (const x of nodes) if (q.left < x.r.right && x.r.left < q.right && q.top < x.r.bottom && x.r.top < q.bottom) bad.push(`凡例が ${x.name} に重なる`)
@@ -1443,6 +1473,59 @@ const checkArchFit = async ([file, width, height]) => {
     }
     await page.mouse.move(0, 0)
   }
+  await ctx.close()
+}
+
+// 構成図の並び(scripts/fixtures の recsys-ml・ratelimit):
+// - 入口から同期で呼ばれる側が上: アプリが呼ぶ推薦 API(配信のゾーン)が、学習・集計のゾーンより上にある
+//   (裏の処理から配信へ書き戻す線が多くても、層の順を決めさせない)
+// - 同じ部品から振り分けて呼ぶ兄弟の地域は横に並ぶ(縦に積むと図が長くなりすぎる)
+// - 図の高さが、地域を縦に積み、線の束で段の間が空いていたころ(ratelimit 2828px・recsys 3388px)より十分低い
+// - 大きく見る画面でも、部品の上下左右の並びは文書の中の図と同じ
+const checkArchOrder = async (file) => {
+  const tag = `[arch-order ${file}]`
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" })
+  const page = await ctx.newPage()
+  await page.goto(base + file)
+  const arch = page.locator('main [data-block="arch"]').first()
+  await arch.locator(".react-flow__node-comp").first().waitFor({ timeout: 10000 }).catch(() => {})
+  await until(() => arch.evaluate((a) => !a.querySelector(".react-flow.invisible")), 5000)
+  const read = (root) =>
+    root.evaluate((a) => {
+      const f = a.querySelector(".react-flow")
+      const r = (e) => e.getBoundingClientRect()
+      return {
+        h: r(f).height,
+        comps: Object.fromEntries([...f.querySelectorAll(".react-flow__node-comp")].map((e) => [e.dataset.id, { x: r(e).left + r(e).width / 2, y: r(e).top + r(e).height / 2 }])),
+        zones: Object.fromEntries([...f.querySelectorAll(".react-flow__node-zone")].map((e) => [e.dataset.id.slice(5), { l: r(e).left, r: r(e).right, t: r(e).top, b: r(e).bottom }])),
+      }
+    })
+  const inline = await read(arch)
+  if (file === "recsys-ml.html") {
+    const s = inline.zones.serving, o = inline.zones.offline
+    if (!s || !o || s.t >= o.t) failures.push(`${tag} 入口から呼ばれる配信のゾーンが、学習・集計のゾーンより上にない`)
+  }
+  if (file === "ratelimit.html") {
+    const a = inline.zones.tokyo, b = inline.zones.virginia
+    if (!a || !b || !(a.r <= b.l || b.r <= a.l) || a.b <= b.t || b.b <= a.t) failures.push(`${tag} 東京と米国の地域のゾーンが横に並んでいない`)
+  }
+  const limit = { "ratelimit.html": 2100, "recsys-ml.html": 3100 }[file]
+  if (inline.h > limit) failures.push(`${tag} 図が縦に長すぎる(${Math.round(inline.h)}px)`)
+  await arch.locator(":scope > [data-expand]").click()
+  const ov = page.locator("[data-overlay]")
+  await ov.locator(".react-flow__node-comp").first().waitFor({ timeout: 10000 }).catch(() => {})
+  await until(() => ov.evaluate((o) => !o.querySelector(".react-flow.invisible")), 5000)
+  const big = await read(ov)
+  const ids = Object.keys(inline.comps)
+  const sign = (v) => (Math.abs(v) < 8 ? 0 : Math.sign(v))
+  const diff = []
+  for (const p of ids)
+    for (const q of ids) {
+      if (p >= q || !big.comps[p] || !big.comps[q]) continue
+      const [a, b] = [inline.comps, big.comps]
+      if (sign(a[q].x - a[p].x) !== sign(b[q].x - b[p].x) || sign(a[q].y - a[p].y) !== sign(b[q].y - b[p].y)) diff.push(`${p}・${q}`)
+    }
+  if (diff.length) failures.push(`${tag} 大きく見る画面で部品の並びが文書の中と違う(${diff.slice(0, 5).join(" ")})`)
   await ctx.close()
 }
 
@@ -2686,6 +2769,13 @@ await Promise.all([
   timed("migration", checkMigration),
   timed("sso", checkSso),
   timed("書き方", checkWriter),
+  // 開くページの数を増やしすぎないよう、並びの材料は1つの組で順に見る(箱の文字・線の確かめも、この材料は広い列の1つだけ)
+  timed("arch-order", async () => {
+    for (const f of orderFiles.map((x) => `${x.split("/").pop()}.html`)) {
+      await checkArchOrder(f)
+      await checkArch([f, 1440])
+    }
+  }),
   // ゾーンのある材料はすべて見る(文字の確かめの文書と、部品カタログのその場で書いた構成図も)
   ...["icon.html", "cloudicon.html", "text.html", "catalog.html", ...archFiles.map((f) => `${f.split("/").pop()}.html`)].flatMap((f) => [1440, 1280, 800].map((w) => timed(`arch ${f} ${w}`, () => checkArch([f, w])))),
   // 材料が多いので、組を少しの数に分けて、それぞれの中では順に見る(全部を同時に開くと、ほかの確かめのページの読み込みが間に合わない)

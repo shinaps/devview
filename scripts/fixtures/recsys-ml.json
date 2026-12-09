@@ -1,0 +1,177 @@
+{
+  "feature": {
+    "id": "recsys-ml",
+    "title": "おすすめを人気順から機械学習のモデルに変える",
+    "summary": "ホームのおすすめ枠を、人気順のルールから利用者ごとのランキングモデルに置き換える。",
+    "updated": "2026-12-10"
+  },
+  "zones": [
+    { "id": "user", "name": "利用者の端末" },
+    { "id": "gcp", "name": "prod-project", "provider": "gcp" },
+    { "id": "serving", "name": "配信(オンライン)", "in": "gcp" },
+    { "id": "offline", "name": "学習・集計(オフライン)", "in": "gcp" }
+  ],
+  "components": [
+    { "id": "app", "name": "アプリ", "kind": "client", "tech": "iOS / Android / TV / Web", "zone": "user", "desc": "ホームのおすすめ枠を出し、再生などの出来事を送る。" },
+    { "id": "reco", "name": "推薦 API", "kind": "worker", "service": "gcp/cloud-run", "zone": "serving", "change": "modified", "desc": "人気順の並べ替えをやめ、候補をモデルで採点して並べる。" },
+    { "id": "abconf", "name": "A/B 割り付け", "kind": "worker", "tech": "社内の実験基盤", "zone": "serving", "desc": "利用者を対照群と実験群に振り分け、群を返す。" },
+    { "id": "model", "name": "ランキングモデル", "kind": "ai", "service": "gcp/vertex-ai", "zone": "serving", "change": "new", "desc": "候補の作品ごとに、見てもらえる見込みを採点する。" },
+    { "id": "onlinefs", "name": "オンライン特徴量", "kind": "cache", "service": "gcp/bigtable", "zone": "serving", "change": "new", "desc": "推論のときに読む利用者と作品の特徴量を、数ミリ秒で返す。" },
+    { "id": "popular", "name": "人気順の一覧", "kind": "worker", "tech": "Cloud Scheduler のジョブ", "zone": "offline", "change": "modified", "desc": "主役から、モデルが答えないときの代わりの一覧に役割を変える。" },
+    { "id": "events", "name": "視聴イベント", "kind": "queue", "service": "gcp/pubsub", "zone": "gcp", "desc": "再生・停止・スキップなどの出来事を受ける。" },
+    { "id": "stream", "name": "リアルタイム集計", "kind": "worker", "tech": "Dataflow(ストリーミング)", "zone": "offline", "change": "new", "desc": "出来事から直近の視聴の特徴量を数秒で作る。" },
+    { "id": "dwh", "name": "視聴履歴", "kind": "warehouse", "service": "gcp/bigquery", "zone": "offline", "desc": "すべての視聴の記録と、学習用のスナップショットを持つ。" },
+    { "id": "batch", "name": "日次の特徴量", "kind": "worker", "tech": "Dataflow(バッチ)", "zone": "offline", "change": "new", "desc": "前日までの履歴から、好みのジャンルや作品の人気度を作る。" },
+    { "id": "train", "name": "学習パイプライン", "kind": "worker", "tech": "Vertex AI Pipelines", "zone": "offline", "change": "new", "desc": "週に1度モデルを作り直し、オフライン評価に通ったものだけ登録する。" },
+    { "id": "registry", "name": "モデルの保管", "kind": "storage", "service": "gcp/cloud-storage", "zone": "offline", "change": "new", "desc": "版ごとのモデルと評価結果を残し、巻き戻しに使う。" },
+    { "id": "dash", "name": "実験のダッシュボード", "kind": "monitor", "service": "gcp/looker-studio", "zone": "gcp", "desc": "群ごとの指標の推移とガードレールを日次で出す。" }
+  ],
+  "connections": [
+    { "from": "app", "to": "reco", "label": "おすすめを取る" },
+    { "from": "app", "to": "events", "label": "出来事を送る", "async": true },
+    { "from": "reco", "to": "abconf", "label": "群を引く" },
+    { "from": "reco", "to": "onlinefs", "label": "特徴量を読む", "change": "new" },
+    { "from": "reco", "to": "model", "label": "採点する", "change": "new" },
+    { "from": "reco", "to": "popular", "label": "代わりの一覧を読む" },
+    { "from": "events", "to": "stream", "label": "流す", "async": true, "change": "new" },
+    { "from": "stream", "to": "onlinefs", "label": "直近の視聴を更新", "change": "new" },
+    { "from": "events", "to": "dwh", "label": "貯める", "async": true },
+    { "from": "dwh", "to": "batch", "label": "前日分を読む", "change": "new" },
+    { "from": "batch", "to": "onlinefs", "label": "書き戻す", "change": "new" },
+    { "from": "dwh", "to": "train", "label": "学習データ", "change": "new" },
+    { "from": "train", "to": "registry", "label": "登録する", "change": "new" },
+    { "from": "registry", "to": "model", "label": "配備する", "change": "new" },
+    { "from": "dwh", "to": "popular", "label": "再生数を数える" },
+    { "from": "dwh", "to": "dash", "label": "群ごとに集計" }
+  ],
+  "flows": [
+    {
+      "id": "F-1",
+      "title": "リアルタイムの特徴量",
+      "participants": ["app", "events", "stream", "onlinefs", "dwh"],
+      "steps": [
+        { "from": "app", "to": "events", "label": "再生・スキップを送る", "type": "async" },
+        { "from": "events", "to": "stream", "label": "出来事を流す", "type": "async" },
+        { "from": "stream", "to": "onlinefs", "label": "直近20件の視聴を更新", "must": true, "say": "見終わった作品をすぐ候補から外し、続きものを上げるため、日次を待たずに数秒で書きます。ここが遅れると、見たばかりの作品が並びます。" },
+        { "from": "events", "to": "dwh", "label": "生の記録を貯める", "type": "async" }
+      ]
+    },
+    {
+      "id": "F-2",
+      "title": "日次の特徴量と週次の学習",
+      "participants": ["dwh", "batch", "onlinefs", "train", "registry"],
+      "steps": [
+        { "from": "batch", "to": "dwh", "label": "前日までの履歴を読む" },
+        { "from": "batch", "to": "onlinefs", "label": "好み・人気度を書き戻す" },
+        { "from": "batch", "to": "dwh", "label": "その日の特徴量を残す", "must": true, "say": "学習では、各視聴の時点で推論が見ていた特徴量だけを使います。後から作った値を混ぜると、オフラインでは良く見えて本番で外れます。" },
+        { "from": "train", "to": "dwh", "label": "学習データを読む" },
+        { "from": "train", "to": "train", "label": "オフライン評価", "must": true, "say": "直近1週間を学習に使わずに取っておき、今の本番モデルより NDCG@10 が下がった版は登録しません。" },
+        { "from": "train", "to": "registry", "label": "合格した版を登録" }
+      ]
+    },
+    {
+      "id": "F-3",
+      "title": "オンライン推論",
+      "participants": ["app", "reco", "abconf", "onlinefs", "model", "popular"],
+      "steps": [
+        { "from": "app", "to": "reco", "label": "ホームのおすすめを取る" },
+        { "from": "reco", "to": "abconf", "label": "利用者の群を引く" },
+        { "from": "reco", "to": "onlinefs", "label": "特徴量を読む" },
+        { "from": "reco", "to": "model", "label": "候補500件を採点", "must": true, "say": "時間の上限は 80ms です。超えたら待たずに人気順の一覧を返し、ホームが空にならないようにします。" },
+        { "from": "reco", "to": "popular", "label": "上限を超えたら人気順を読む" },
+        { "from": "reco", "to": "app", "label": "並べた30件", "type": "return" }
+      ]
+    }
+  ],
+  "data": {
+    "tables": [
+      {
+        "store": "dwh",
+        "name": "watch_events",
+        "desc": "視聴の記録。1行が1回の再生。学習と人気順の集計に使う。",
+        "retention": "13か月(月ごとのパーティションを消す。Q-2 で決める)",
+        "accessedBy": ["batch", "train", "popular", "dash"],
+        "columns": [
+          { "name": "user_key", "type": "STRING", "key": "CLUSTER", "desc": "会員 ID を鍵付きでハッシュにした値。会員 ID そのものは持たない。" },
+          { "name": "profile_kind", "type": "STRING", "desc": "大人 / 子ども。子どものプロファイルは学習に使わない。" },
+          { "name": "title_id", "type": "STRING", "desc": "作品の ID。" },
+          { "name": "watched_at", "type": "TIMESTAMP", "key": "PART", "desc": "UTC。月ごとのパーティションのキー。" },
+          { "name": "watch_seconds", "type": "INT64", "desc": "実際に再生した秒数。" },
+          { "name": "ab_group", "type": "STRING", "null": true, "change": "new", "desc": "そのときの群。実験の外なら NULL。" }
+        ]
+      },
+      {
+        "store": "onlinefs",
+        "name": "user_features",
+        "desc": "推論で読む利用者の特徴量。1行が1人。",
+        "retention": "最後の視聴から90日",
+        "change": "new",
+        "accessedBy": ["reco", "stream", "batch"],
+        "columns": [
+          { "name": "user_key", "type": "STRING", "key": "PK", "change": "new", "desc": "watch_events.user_key と同じハッシュ。" },
+          { "name": "recent_titles", "type": "STRING[]", "change": "new", "desc": "直近20件の作品。リアルタイム集計が数秒で更新する。" },
+          { "name": "genre_affinity", "type": "MAP<STRING,FLOAT>", "change": "new", "desc": "ジャンルごとの好みの強さ(0〜1)。日次で作り直す。" },
+          { "name": "updated_at", "type": "TIMESTAMP", "change": "new", "desc": "UTC。最後に書いた時刻。" }
+        ]
+      }
+    ]
+  },
+  "decisions": [
+    { "id": "D-1", "title": "特徴量はバッチとリアルタイムの2系統にする", "why": "直近の視聴だけは数秒で効かせたいが、好みや人気度は日次で足り、すべてをストリームにすると費用と運用が重い。", "alt": "すべてストリームで作る", "targets": ["stream", "batch"] },
+    { "id": "D-2", "title": "人気順の一覧はフォールバックとして残す", "why": "モデルや特徴量ストアが遅い・止まったときも、ホームを空にしない。", "alt": "人気順のジョブを廃止する", "targets": ["popular"] },
+    { "id": "D-3", "title": "A/B は会員単位で割り付ける", "why": "同じ人が端末ごとに違うおすすめを見ないようにし、視聴時間を人ごとに比べられるようにする。", "alt": "セッション単位で割り付ける", "targets": ["abconf"] }
+  ],
+  "impacts": [
+    { "id": "I-1", "when": "モデルが過去の視聴だけを学ぶとき", "then": "見られた作品がさらに上に並び、新作や小さな作品が出にくくなる。", "why": "おすすめの結果がそのまま次の学習データになるため。", "scope": "ホームのおすすめ枠のすべて", "reversible": "partial", "reversibleWhy": "人気順に戻せば並びは戻るが、その間に見られなかった作品の機会は戻らない。", "targets": ["model", "train"] },
+    { "id": "I-2", "when": "会員が退会や視聴履歴の削除を求めたとき", "then": "履歴の行は翌日に消えるが、学習済みのモデルには次の再学習まで傾向が残る。", "scope": "削除を求めた会員", "reversible": "partial", "reversibleWhy": "週次の再学習で消えた行を除いて作り直すので、最長7日残る。", "targets": ["watch_events", "user_features", "train"] },
+    { "id": "I-3", "when": "全会員にモデルを出したとき", "then": "推論と特徴量ストアの費用が毎月かかる。", "cost": "月 約180万円(試算: ピーク 3,000 req/s の推論ノードと Bigtable 6ノード)", "reversible": "yes", "reversibleWhy": "人気順に戻せば推論のノードを止められる。", "targets": ["model", "onlinefs"] },
+    { "id": "I-4", "when": "特徴量ストアやモデルが遅れたとき", "then": "上限の 80ms を超えた分は人気順の一覧になり、その人のおすすめの質が下がる。", "scope": "上限を超えたリクエスト(目標 1% 未満)", "reversible": "yes", "reversibleWhy": "遅れが解けた次のリクエストからモデルの結果に戻る。", "targets": ["reco", "onlinefs", "model", "popular"] }
+  ],
+  "questions": [
+    {
+      "id": "Q-1",
+      "text": "全会員に出すかを、どの指標で判定するか。",
+      "options": [
+        { "title": "1人あたりの視聴時間", "pros": "解約の少なさと結びつきが強く、事業の目標に近い。", "cons": "長い作品に寄りやすく、差が出るまで2週間かかる。" },
+        { "title": "おすすめ枠のクリック率", "pros": "数日で差が出て、判定が早い。", "cons": "目を引くだけの作品でも上がり、見続けたかが分からない。" },
+        { "title": "7日後の継続率", "pros": "解約に最も近い。", "cons": "差が小さく、判定に約6週間かかる。" }
+      ],
+      "recommend": 1,
+      "reason": "事業の目標に近く、クリック率をガードレールに置けば目を引くだけの並びも防げる。",
+      "owner": "PM",
+      "due": "2026-12-18"
+    },
+    {
+      "id": "Q-2",
+      "target": "watch_events",
+      "text": "学習に使う視聴履歴を、どれだけの期間残すか。",
+      "options": [
+        { "title": "90日", "pros": "持つ個人のデータが最も少ない。", "cons": "年末年始などの季節の傾向を学べない。" },
+        { "title": "13か月", "pros": "1年分の季節の傾向を学べる。", "cons": "保管の費用と、漏れたときの範囲が大きくなる。" },
+        { "title": "無期限(1年を過ぎたら集計値だけ)", "pros": "長い傾向も使える。", "cons": "集計の作り方を別に作る必要があり、説明が難しい。" }
+      ],
+      "recommend": 2,
+      "reason": "季節の傾向がオフライン評価で約4%効き、利用規約の「サービス改善のため1年程度」とも合う。",
+      "owner": "PM・法務",
+      "due": "2026-12-25"
+    },
+    {
+      "id": "Q-3",
+      "target": "model",
+      "text": "おすすめを、開いたときに作るか、夜のうちに作っておくか。",
+      "options": [
+        { "title": "開いたときに推論する(オンライン)", "pros": "直近の視聴がすぐ効き、見たばかりの作品が並ばない。", "cons": "推論のノードを常に動かし、費用と待ち時間の管理が要る。" },
+        { "title": "夜のうちに全会員分を作る(バッチ)", "pros": "費用が約3分の1で、配信は一覧を読むだけ。", "cons": "その日見た作品が翌日まで残り、新作も翌日まで出ない。" }
+      ],
+      "recommend": 1,
+      "reason": "見たばかりの作品が並ぶことは問い合わせの上位で、直近の視聴を効かせるのが今回の目的だから。",
+      "owner": "ML リード",
+      "due": "2026-12-18"
+    }
+  ],
+  "assumptions": [
+    "数値はすべて架空の例。A/B の推移は試験期間 2026-11-02〜11-15 の想定値。",
+    "会員は約500万人、ピークは約3,000 req/s(試算)。",
+    "Google Cloud 上の既存の視聴履歴と実験基盤を使う。"
+  ]
+}

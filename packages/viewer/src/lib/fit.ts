@@ -54,6 +54,15 @@ export function chooseFit(cands: { width: number; height: number }[], frameW: nu
   const one = best((c) => Math.min(1, wfit(c), room(screen) / Math.max(1, c.height)))
   if (one.s >= READABLE) return { index: one.i, scale: one.s, frameH: frame(cands[one.i], one.s, screen), whole: true }
   const tall = opts.grow ? Infinity : screen * TALL
+  if (opts.grow) {
+    // 枠を図の高さまで伸ばすときは、列の幅に等倍で入る配置のうち、いちばん背の低いものにする(どれも倍率は等倍で同じなので、先の候補を選ぶと
+    // 縦に長い配置になりやすい。画面の高さに近いほど全体を追いやすい)。先の候補は、後の候補が1割以上低いときだけ譲る
+    const fits = cands.map((c, i) => ({ c, i })).filter(({ c }) => wfit(c) >= READABLE)
+    if (fits.length) {
+      const i = fits.reduce((b, x) => (x.c.height * 1.1 < b.c.height ? x : b)).i
+      return { index: i, scale: 1, frameH: frame(cands[i], 1, tall), whole: true }
+    }
+  }
   const wide = best((c) => Math.min(1, wfit(c), room(tall) / Math.max(1, c.height)))
   if (wide.s >= READABLE) return { index: wide.i, scale: wide.s, frameH: frame(cands[wide.i], wide.s, tall), whole: true }
   // 全体を等倍で入れられない。はみ出しのいちばん少ない配置を等倍で入れ、中を動かして見る

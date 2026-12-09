@@ -14,7 +14,8 @@ import { chooseFit, type Fit } from "../lib/fit"
 import { FONT, rem, textWidth } from "../lib/measure"
 import { roundedPath, sectionPoints } from "../lib/path"
 import { useSpecData, useUI } from "../lib/store"
-import { backEdges } from "../lib/layering"
+import { backEdges, layerPlan } from "../lib/layering"
+import { chainEdges, routeSide, zoneEdges, type Plan } from "../lib/archLayout"
 
 const elk = new ELK()
 /** 部品の箱の大きさ(rem から取る)。ELK・React Flow・ノードの見た目はすべてこの値を使う */
@@ -377,7 +378,8 @@ function placeLabels(paths: Pt[][], labels: (string | undefined)[], obstacles: R
 
   const penalty = (box: Rect, edge: number) => {
     let n = 0
-    for (const o of obstacles) if (overlap(o, box, 3)) n += 100
+    // 部品との間は、配置を選ぶときの判定(clash の 4px)と同じだけ空ける。狭いと、置けたはずのラベルが部品に接し、その配置ごと選ばれなくなる
+    for (const o of obstacles) if (overlap(o, box, 4)) n += 100
     if (box.x < bounds.x || box.y < bounds.y || box.x + box.w > bounds.x + bounds.w || box.y + box.h > bounds.y + bounds.h) n += 100
     for (const o of placed) if (overlap(o, box, 2)) n += 100
     const inner = { x: box.x + 1, y: box.y + 1, w: box.w - 2, h: box.h - 2 }
@@ -469,14 +471,26 @@ const SPACING = {
 
 type Dir = "RIGHT" | "DOWN"
 /**
- * 配置の候補。NARROW は縦に流し、1段に並べる部品を2つまでにした配置。
+ * 配置の候補。RIGHT・DOWN のほかは縦に流し、1段に並べる数を絞った配置(BOUNDS)。
  * 横にも縦にも本文の列に等倍で入らない図を、縮めず列の幅に入れるため(枠は縦に伸ばす。図の横幅は本文の列に揃え、はみ出させない)
  */
-const KEYS = ["RIGHT", "DOWN", "NARROW"] as const
+const KEYS = ["RIGHT", "DOWN", "NARROW", "STACK", "SPLIT", "SPLIT_STRICT", "COLUMN"] as const
 type Key = (typeof KEYS)[number]
+/**
+ * 1段に並べる数の上限。outer は図の一番外とゾーンを入れたゾーンの中、leaf は部品だけのゾーンの中。
+ * - NARROW: どこも2つまで
+ * - STACK: ゾーンを入れたゾーンでは1つずつ縦に積み、部品だけのゾーンの中は2つまで(兄弟のゾーンや脇の部品を横に並べると列をはみ出す図)
+ * - SPLIT: 兄弟のゾーンは2つまで横に並べ、部品だけのゾーンの中は1列(同じ形の地域を2つ並べる図。地域を縦に積むと図が長くなりすぎる)
+ * - SPLIT_STRICT: SPLIT で、1列にするゾーンの中の部品を見えない線で順につなぐ(strict)。ゾーンの中の部品どうしに線がないと、
+ *   ELK は上限を1にしても同じ段に横に並べるため。つなぐと段が増えて縦に長くなることがあるので、つながない SPLIT も残す
+ * - COLUMN: どこも1つずつ(strict)。ほかのどれも列の幅に入らないときの最後の手
+ */
+type Bound = { outer: number; leaf: number; strict?: boolean }
+const BOUNDS: Partial<Record<Key, Bound>> = { NARROW: { outer: 2, leaf: 2 }, STACK: { outer: 1, leaf: 2 }, SPLIT: { outer: 2, leaf: 1 }, SPLIT_STRICT: { outer: 2, leaf: 1, strict: true }, COLUMN: { outer: 1, leaf: 1, strict: true } }
 /** clash: 線のラベルが部品に重なってしまった配置(段の数を絞った候補で起きる。選ばない)。tags: 部品の札を置く角(tagCorners) */
 /** ext: 中身(ゾーン・部品・線・ラベル)の範囲に余白を足した矩形。最初の見え方と枠の高さはこれで決める */
-type Laid = { out: ElkNode; paths: Pt[][]; labelBoxes: (Rect | undefined)[]; titles: Map<string, number>; tags: Map<string, Tags>; ext: Rect; clash?: boolean }
+/** crossed: 線がゾーンの見出しの上を通ってしまった配置(ゾーンの上の辺から入る線が多く、見出しを置く隙間がない。ほかに列に入る配置があれば選ばない) */
+type Laid = { out: ElkNode; paths: Pt[][]; labelBoxes: (Rect | undefined)[]; titles: Map<string, number>; tags: Map<string, Tags>; ext: Rect; clash?: boolean; crossed?: boolean }
 
 /* ---------- 部品の札の角 ---------- */
 
@@ -638,7 +652,8 @@ const swap = (p: Pt): Pt => ({ x: p.y, y: p.x })
  * 部品やほかのラベルに重なる位置しかなかった線だけ、ELK にラベルの場所を取らせて配置し直す。
  * これでラベルが部品の下に隠れたり、ラベルどうしが重なったりしない。
  */
-async function layoutDir(spec: Spec, sizes: Sizes, dir: Dir, bound: number | undefined, back: Set<number>): Promise<Laid> {
+async function layoutDir(spec: Spec, sizes: Sizes, dir: Dir, bound: Bound | undefined, plan: Plan, compact = true): Promise<Laid> {
+  const { back, side } = plan
   // 参照エラーのあるスペック(serve で編集中など)でも図を描けるよう、ない zone に属する部品はトップレベルに置き、
   // ない部品につながる線は配置に渡さない(ELK は存在しない端点で失敗する)
   const zoneIds = new Set(spec.zones.map((z) => z.id))
@@ -653,22 +668,31 @@ async function layoutDir(spec: Spec, sizes: Sizes, dir: Dir, bound: number | und
   )
   const filled = (id: string): boolean => spec.components.some((c) => c.zone === id) || spec.zones.some((z) => parent.get(z.id) === id && filled(z.id))
   // 1段の数の上限は、ゾーンの中にも同じ設定を渡す(ルートだけでは中の段に効かない)
-  const narrowOpts: Record<string, string> = bound
+  const narrowOpts = (n?: number): Record<string, string> => n
     ? {
         "elk.layered.layering.strategy": "COFFMAN_GRAHAM",
-        "elk.layered.layering.coffmanGraham.layerBound": String(bound),
+        "elk.layered.layering.coffmanGraham.layerBound": String(n),
         "elk.aspectRatio": "0.2",
         // 段ごとの箱を左に寄せる(線をまっすぐにするために箱を左右にずらすと、入れ子のゾーンが段ごとに右へずれて横に広がる)
         "elk.layered.nodePlacement.strategy": "SIMPLE",
+        // 段の間を、線の長さが短くなるよう詰める(段の数を絞ると、ゾーンの間の段が線の束の分だけ空き、図が縦に長くなるため)
+        ...(compact ? { "elk.layered.compaction.postCompaction.strategy": "EDGE_LENGTH" } : {}),
       }
     : {}
   const zoneNode = (z: Spec["zones"][number]): ElkNode => ({
     id: `zone:${z.id}`,
-    layoutOptions: { ...SPACING, ...narrowOpts, "elk.padding": `[top=${ZONE_TOP},left=${ZONE_PAD},bottom=${ZONE_PAD},right=${ZONE_PAD}]` },
+    layoutOptions: { ...SPACING, ...narrowOpts(spec.zones.some((x) => parent.get(x.id) === z.id && filled(x.id)) ? bound?.outer : bound?.leaf), "elk.padding": `[top=${ZONE_TOP},left=${ZONE_PAD},bottom=${ZONE_PAD},right=${ZONE_PAD}]` },
     children: [...spec.zones.filter((x) => parent.get(x.id) === z.id && filled(x.id)).map(zoneNode), ...spec.components.filter((c) => c.zone === z.id).map((c) => leaf(c.id))],
   })
   const leaf = (id: string): ElkNode => ({ id, width: sizes.get(id)?.w ?? NW, height: sizes.get(id)?.h ?? NH })
   const labels = spec.connections.map((k) => k.label || undefined)
+  // 1段に1つずつにするゾーン(と図の一番外)の中の部品を、見えない線で順につなぐ(chainEdges)
+  const levels = [undefined, ...spec.zones.filter((z) => filled(z.id)).map((z) => z.id)]
+  const isOuter = (z?: string) => !z || spec.zones.some((x) => parent.get(x.id) === z && filled(x.id))
+  const chain = !bound?.strict ? [] : chainEdges(
+    levels.filter((z) => (isOuter(z) ? bound?.outer : bound?.leaf) === 1).map((z) => spec.components.filter((c) => (z ? c.zone === z : !inZone.has(c.id))).map((c) => c.id)),
+    spec.connections.flatMap((k, i) => (compIds.has(k.from) && compIds.has(k.to) && !side.has(i) && k.from !== k.to ? [(back.has(i) ? [k.to, k.from] : [k.from, k.to]) as [string, string]] : [])),
+  )
   const reserved = new Set<number>()
   let result: Laid | undefined
   // ELK に場所を取らせた線が増えると配置が変わり、別の線が置けなくなることがある。数回で収まる
@@ -691,18 +715,18 @@ async function layoutDir(spec: Spec, sizes: Sizes, dir: Dir, bound: number | und
         // 交差を減らす探索を増やす。部品は多くても数十なので、計算時間は問題にならない
         "elk.layered.thoroughness": "100",
         "elk.padding": `[top=${rem(1.5)},left=${rem(1.5)},bottom=${rem(1.5)},right=${rem(1.5)}]`,
-        ...narrowOpts,
+        ...narrowOpts(bound?.outer),
       },
       children: [
         ...spec.zones.filter((z) => !parent.get(z.id) && filled(z.id)).map(zoneNode),
         ...spec.components.filter((c) => !inZone.has(c.id)).map((c) => leaf(c.id)),
       ],
       edges: spec.connections.flatMap((k, i) =>
-        compIds.has(k.from) && compIds.has(k.to)
+        compIds.has(k.from) && compIds.has(k.to) && !side.has(i)
           ? // 戻る向きの線(backEdges)は向きを入れ替えて渡し、層の計算で呼び出し元が先(上・左)に来るようにする。描く点の並びはあとで戻す
             [{ id: `e${i}`, sources: [back.has(i) ? k.to : k.from], targets: [back.has(i) ? k.from : k.to], labels: reserved.has(i) ? [{ id: `l${i}`, text: labels[i], width: labelSize(labels[i]!).w, height: labelSize(labels[i]!).h }] : [] }]
           : [],
-      ),
+      ).concat(chain.map(([a, b], n) => ({ id: `x${n}`, sources: [a], targets: [b], labels: [] }))),
     }
     const out = await elk.layout(graph)
     tighten(out)
@@ -732,7 +756,7 @@ async function layoutDir(spec: Spec, sizes: Sizes, dir: Dir, bound: number | und
     }
     place(out.children ?? [], 0, 0)
 
-    const byIndex = new Map(raw.map((e) => [Number(e.id.slice(1)), e]))
+    const byIndex = new Map(raw.filter((e) => e.id.startsWith("e")).map((e) => [Number(e.id.slice(1)), e]))
     const paths = spec.connections.map((_, i) => {
       const sec = byIndex.get(i)?.sections?.[0]
       if (!sec) return []
@@ -740,6 +764,8 @@ async function layoutDir(spec: Spec, sizes: Sizes, dir: Dir, bound: number | und
       if (back.has(i)) pts.reverse()
       return dir === "RIGHT" ? straighten(pts) : straighten(pts.map(swap)).map(swap)
     })
+    // 層の計算に渡さなかった線(layerPlan の side)は、配置の後で部品を避けて引く
+    routeSide(spec.connections, side, boxById, paths, { x: 0, y: 0, w: out.width ?? 0, h: out.height ?? 0 })
     // ELK が場所を取ったラベルはその位置に置き、残りのラベルの障害物にする
     const elkBoxes = spec.connections.map((_, i) => {
       const l = reserved.has(i) ? byIndex.get(i)?.labels?.[0] : undefined
@@ -757,26 +783,27 @@ async function layoutDir(spec: Spec, sizes: Sizes, dir: Dir, bound: number | und
       zoneTitles.push({ x: zb.x + x, y: zb.y + TITLE_Y, w, h: TITLE_H })
     }
     const rest = labels.map((l, i) => (reserved.has(i) ? undefined : l))
-    const placed = placeLabels(paths, rest, [...boxes, ...zoneTitles, ...elkBoxes.filter((b) => !!b)], { x: 0, y: 0, w: out.width ?? 0, h: out.height ?? 0 })
+    const placed = placeLabels(paths, rest, [...boxes, ...zoneTitles, ...zoneEdges([...zoneBoxes.values()]), ...elkBoxes.filter((b) => !!b)], { x: 0, y: 0, w: out.width ?? 0, h: out.height ?? 0 })
     const labelBoxes = elkBoxes.map((b, i) => b ?? placed.boxes[i])
     // 少しの余白を見て判定する(ぎりぎりで接するラベルは、拡大したときに部品と重なって見える)
-    result = { out, paths, labelBoxes, titles, tags: tagCorners(spec, boxById, paths), ext: extent([...boxes, ...zoneBoxes.values(), ...labelBoxes.filter((b) => !!b), ...paths.flat().map((p) => ({ ...p, w: 0, h: 0 }))]), clash: labelBoxes.some((l) => l && boxes.some((b) => overlap(l, b, 4))) }
+    result = { out, paths, labelBoxes, titles, tags: tagCorners(spec, boxById, paths), ext: extent([...boxes, ...zoneBoxes.values(), ...labelBoxes.filter((b) => !!b), ...paths.flat().map((p) => ({ ...p, w: 0, h: 0 }))]), clash: labelBoxes.some((l) => l && boxes.some((b) => overlap(l, b, 4))), crossed: zoneTitles.some((t) => paths.some((p, i) => segs(p, i).some((g) => overlap(segBox(g), { x: t.x + 1, y: t.y + 1, w: t.w - 2, h: t.h - 2 })))) }
     if (!placed.failed.length) break
     placed.failed.forEach((i) => reserved.add(i))
   }
   return result!
 }
 
-async function layout(spec: Spec, loops: Loops, back: Set<number>) {
+async function layout(spec: Spec, loops: Loops, plan: Plan) {
   // ラベルの幅を実際のフォントで測るため、フォントの読み込みを待つ
   await document.fonts?.ready
   // 横に流す配置と縦に流す配置の両方を作っておき、枠の幅に合わせて大きく見えるほうを使う
   const impacts = (id: string) => spec.impacts.filter((x) => x.targets.includes(id)).map((x) => x.id)
   const nameOf = (id?: string) => (id ? spec.components.find((x) => x.id === id)?.name : undefined)
   const sizes: Sizes = new Map(spec.components.map((c) => [c.id, compSize(c, impacts(c.id), !!reviewMark(c, spec.review?.items.find((x) => x.target === c.id)?.status), loops.get(c.id), hasTags(spec, c), c.change === "removed" ? nameOf(c.replacedBy) : undefined)]))
-  const [RIGHT, DOWN, NARROW] = await Promise.all([layoutDir(spec, sizes, "RIGHT", undefined, back), layoutDir(spec, sizes, "DOWN", undefined, back), layoutDir(spec, sizes, "DOWN", 2, back)])
+  // 段の間を詰める処理(postCompaction)は、ELK が図によって失敗する(Invalid hitboxes)。そのときは詰めずに配置し直す
+  const laid = await Promise.all(KEYS.map((k) => { const d = k === "RIGHT" ? "RIGHT" : "DOWN"; return layoutDir(spec, sizes, d, BOUNDS[k], plan).catch(() => layoutDir(spec, sizes, d, BOUNDS[k], plan, false)) }))
   // 配置を計算したスペックも返す。live reload で新しいスペックが来ても、配置が追いつくまでは古い配置と古いスペックの組で描く
-  return { spec, loops, sizes, RIGHT, DOWN, NARROW }
+  return { spec, loops, sizes, ...(Object.fromEntries(KEYS.map((k, i) => [k, laid[i]])) as Record<Key, Laid>) }
 }
 
 /**
@@ -806,13 +833,17 @@ const handleClass = "pointer-events-none size-px! min-w-0! border-0! opacity-0"
 /** 線と矢印の色(選択に関わる線・削除する線・ふつうの線) */
 const edgeColor = (state: EdgeData["state"], removed?: boolean) => (state === "on" ? "var(--color-primary)" : removed ? "var(--color-err)" : "var(--color-edge)")
 
+/** 非同期の線(長い破線)と削除する線(細かい破線)。線と凡例の見本で同じものを使う */
+const ASYNC_DASH = "5 4"
+const REMOVED_DASH = "2 3"
+
 /** React Flow の既定の線スタイルより優先させるため、インラインで渡す */
 function edgeStyle(data: EdgeData) {
   return {
     stroke: edgeColor(data.state, data.removed),
     strokeWidth: data.state === "on" ? 1.75 : 1.5,
     // 削除するつながりは細かい破線で、非同期(長い破線)と見分ける
-    strokeDasharray: data.removed ? "2 3" : data.async ? "5 4" : undefined,
+    strokeDasharray: data.removed ? REMOVED_DASH : data.async ? ASYNC_DASH : undefined,
     opacity: data.state === "dim" ? 0.35 : 1,
     transition: "stroke 120ms, opacity 160ms",
   }
@@ -1049,6 +1080,9 @@ const mid = (pts: Pt[]) => pts[Math.floor(pts.length / 2)] ?? { x: 0, y: 0 }
 /** first は steps[0] の手順の番号から1を引いたもの(長い流れを区切って描くとき、続きの図でも番号を通しで振る) */
 type Route = { steps: { from: string; to: string; label: string; type?: string; must?: boolean }[]; first?: number; edges?: (number | undefined)[]; active?: number[]; bubble?: { step: number; content: ReactNode } }
 
+/** 文書の中の図が選んだ配置の候補。スペックごと・図(layoutKey)ごと。大きく見る画面はこれを使う */
+const sameLayout = new WeakMap<Spec, Map<string, string>>()
+
 const nodeTypes = { comp: CompNode, zone: ZoneNode }
 const edgeTypes = { elk: ElkEdge }
 
@@ -1099,10 +1133,17 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
     for (const [id, n, label] of JSON.parse(loopKey) as [string, number, string][]) m.set(id, [...(m.get(id) ?? []), { n, label }])
     return m
   }, [loopKey])
-  // 層の計算で逆向きに数える線。手順のある図は手順の順で、ほかは接続を書いた順で決める(backEdges)
-  const backKey = [...backEdges(spec.connections, route?.steps, route?.edges)].join(",")
-  const back = useMemo(() => new Set(backKey ? backKey.split(",").map(Number) : []), [backKey])
+  // 層の計算で逆向きに数える線と、層の計算に渡さない線。手順のある図は手順の順で、ほかは接続を書いた順で決め(backEdges)、
+  // 兄弟のゾーンの順は入口からの近さで決める(layerPlan)
+  const zonePlan = layerPlan(spec, new Set(route?.edges?.filter((i) => i !== undefined)))
+  const planKey = JSON.stringify([[...backEdges(spec.connections, route?.steps, route?.edges), ...zonePlan.back], [...zonePlan.side]])
+  const plan = useMemo((): Plan => {
+    const [b, sd] = JSON.parse(planKey) as number[][]
+    return { back: new Set(b), side: new Set(sd) }
+  }, [planKey])
   const [all, setAll] = useState<Awaited<ReturnType<typeof layout>> | null>(null)
+  // 文書の中の図とオーバーレイの図で、同じ配置を使うための見分け(同じスペック・同じ手順の図)
+  const layoutKey = `${planKey}|${loopKey}|${route?.steps.map((x) => `${x.from}>${x.to}`).join(" ") ?? ""}`
   const [dir, setDir] = useState<Key>("RIGHT")
   const laid = all?.[dir]
   const [fitted, setFitted] = useState(false)
@@ -1120,14 +1161,14 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
 
   useEffect(() => {
     let alive = true
-    layout(spec, loops, back).then(
+    layout(spec, loops, plan).then(
       (l) => alive && setAll(l),
       (e) => console.warn("構成図の配置に失敗しました", e),
     )
     return () => {
       alive = false
     }
-  }, [spec, loops, back])
+  }, [spec, loops, plan])
 
   /** 図の全体を枠に入れる(「全体を表示」のボタン)。等倍より大きくはしない */
   const fit = useCallback((duration = 0) => {
@@ -1158,10 +1199,21 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
       cancelAnimationFrame(frame)
       const w = wrap.current?.clientWidth ?? 1000
       // ラベルが部品に重なる候補(段の数を絞った配置)は選ばれないよう、無限に大きいことにする。ふつうの向きは重なっても候補に残す
-      const cands = KEYS.map((k) => (all[k].clash && k === "NARROW" ? { width: Infinity, height: Infinity } : { width: all[k].ext.w, height: all[k].ext.h }))
+      const pad = Math.max(8, padFor(w) - EXT_PAD)
+      const pick = (bad: (l: Laid) => boolean | undefined) => KEYS.map((k) => (bad(all[k]) && BOUNDS[k] ? { width: Infinity, height: Infinity } : { width: all[k].ext.w, height: all[k].ext.h }))
+      // 線が見出しを通る配置は、ほかに列の幅に等倍で入る配置があるときだけ外す(外すと何も入らないなら、列をはみ出すより見出しに線が通るほうがよい)
+      const strict = pick((l) => l.clash || l.crossed)
+      const cands = strict.some((c) => c.width <= w - 2 * pad) ? strict : pick((l) => l.clash)
       // 横に流す配置と縦に流す配置から、枠に大きく入るほうを選ぶ(ER図・状態遷移図と同じ決め方)。右下の操作ボタン・左下の凡例の分だけ枠の下を足す。
       // 文書の中では枠を中身の高さまで伸ばす(grow)。上下の端の部品(外部の帯など)が枠の外に出て、図の入口と出口が読めなくなるため
-      const f = chooseFit(cands, w, { pad: padFor(w), overlay, extra: FRAME_EXTRA, grow: true })
+      // 中身の範囲(ext)はもう周りの余白(EXT_PAD)を含むので、枠の余白はその分を引いて数える(二重に空けると、列にちょうど入る図が入らないとみなされ、縦に長い配置になる)
+      const opts = { pad, overlay, extra: FRAME_EXTRA, grow: true }
+      // 大きく見る画面では、文書の中で選んだ配置をそのまま大きくする(別の配置を選ぶと、部品の並びが変わり、文書の図と見比べられないため)。
+      // 文書の中の図がまだ配置を決めていなければ、自分で選ぶ
+      const inline = overlay ? sameLayout.get(all.spec)?.get(layoutKey) : undefined
+      const k = inline ? KEYS.indexOf(inline as Key) : -1
+      const f = k >= 0 ? { ...chooseFit([cands[k]], w, opts), index: k } : chooseFit(cands, w, opts)
+      if (!overlay) sameLayout.set(all.spec, (sameLayout.get(all.spec) ?? new Map()).set(layoutKey, KEYS[f.index]))
       const d = KEYS[f.index]
       setDir(d)
       first.current = f
@@ -1190,7 +1242,7 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
       ro.disconnect()
       cancelAnimationFrame(frame)
     }
-  }, [all, initial, overlay, rf])
+  }, [all, initial, overlay, rf, layoutKey])
 
   /**
    * 図の中の部品へ移る(置き換え先の札を押したとき)。枠の中に見えていれば図は動かさず、ページをその部品まで送って光らせる。
@@ -1415,7 +1467,7 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
       </ReactFlow>
       </JumpCtx>
       </SceneCtx>
-      {all && laid && <Legend spec={all.spec} />}
+      {all && laid && <Legend spec={all.spec} back={edges.some((e) => e.data?.back)} />}
       <div className="absolute right-0 bottom-0 p-3">
         <Controls onFit={() => fit(200)} onZoom={() => (moved.current = true)} />
       </div>
@@ -1428,10 +1480,18 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
  * 札の文字だけでは輪や縁の色の意味が読み取れず、本文で説明するしかなかったため。枠の左下(操作ボタンの反対の角)に置き、
  * 枠の下に足した高さ(FRAME_EXTRA)と図の余白の中に収めて、部品に重ねない
  */
-function Legend({ spec }: { spec: Spec }) {
+function Legend({ spec, back }: { spec: Spec; back: boolean }) {
   const statuses = (["down", "degraded"] as const).filter((k) => spec.components.some((c) => c.status === k))
   const changes = (["new", "modified", "removed"] as const).filter((k) => spec.components.some((c) => c.change === k))
-  if (!statuses.length && !changes.length) return null
+  // 線の種類も、この図で使っているものだけ出す(破線が非同期だと図から読めず、本文で説明するしかなかったため)
+  const ids = new Set(spec.components.map((c) => c.id))
+  const drawn = spec.connections.filter((k) => ids.has(k.from) && ids.has(k.to))
+  const lines = [
+    ...(drawn.some((k) => k.async && k.change !== "removed") ? [{ key: "line-async", label: "非同期", dash: ASYNC_DASH, color: "var(--color-edge)" }] : []),
+    ...(drawn.some((k) => k.change === "removed") ? [{ key: "line-removed", label: "削除する線", dash: REMOVED_DASH, color: "var(--color-err)" }] : []),
+    ...(back ? [{ key: "line-back", label: "戻り", dash: undefined, color: "var(--color-edge)", open: true }] : []),
+  ]
+  if (!statuses.length && !changes.length && !lines.length) return null
   const item = (key: string, label: string, swatch: string) => (
     <span key={key} data-legend-item={key} className="flex items-center gap-1.5">
       <span aria-hidden="true" className={cn("size-3 flex-none rounded-[3px] border border-line-2 bg-raised", swatch)} />
@@ -1444,6 +1504,16 @@ function Legend({ spec }: { spec: Spec }) {
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-line bg-raised px-2.5 py-1 text-fine font-medium text-muted-foreground shadow-xs">
         {statuses.map((k) => item(k, STATUS_LABEL[k], NODE_STATUS[k]))}
         {changes.map((k) => item(k, CHANGE_LABEL[k], NODE_CHANGE[k]))}
+        {lines.map((l) => (
+          <span key={l.key} data-legend-item={l.key} className="flex items-center gap-1.5">
+            {/* 線と同じ太さ・破線・矢じりの見本 */}
+            <svg aria-hidden="true" width="22" height="10" viewBox="0 0 22 10" className="flex-none">
+              <line x1="1" y1="5" x2={l.open ? 17 : 21} y2="5" stroke={l.color} strokeWidth="1.5" strokeDasharray={l.dash} />
+              {l.open && <polyline points="14,1.5 20,5 14,8.5" fill="none" stroke={l.color} strokeWidth="1.5" />}
+            </svg>
+            {l.label}
+          </span>
+        ))}
       </div>
     </div>
   )
