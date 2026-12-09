@@ -123,8 +123,8 @@ devview やこのスキルの問題に気づいたら、作業中のプロジェ
 | `endpoints[].calls[]` | `from`(省くとこの API の部品), **`to`**(部品 id), `label`(短い動詞), `async`, `both`(双方向), `change` |
 | `endpoints[].request[]`・`endpoints[].response.fields[]` | **`name`**, `in`(`path` / `query` / `header` / `body` 既定), **`type`**, `required`, `desc`, `change`, `fields[]`(中身を入れ子で) |
 | `endpoints[].errors[]` | **`status`**, **`code`**, `desc` |
-| `data.tables[]` | **`store`**(部品 id), **`name`**, `file`, `change`, `replacedBy`, `accessedBy[]`(部品 id), `columns[]` |
-| `data.tables[].columns[]` | **`name`**, **`type`**, `key`(`PK` / `UQ` / `IDX` を空白で区切って(例: `PK`、`UQ IDX`)。外部キーは `ref` に書く), `ref`(外部キーの参照先。`テーブル名.列名` か `テーブル名`(主キーを指す)。ER図に線を引き、`UQ` なら1対1、なければ1対多で描く), `null`(NULL を許すなら true。外部キーなら「相手がいなくてもよい」(0か1)として描く), `desc`, `change`, `before {name, type, key, ref, null}`(変更(modified)の列の、変更前の値。変わった属性だけを書く(例: `{ type: "INTEGER" }`)。ER図で、変わった所を強調する。列の名前を変えたときは renamedFrom に書く), `renamedFrom`(名前を変えた列の、変更前の列名(例: `is_admin` を `role` にしたなら、name は `role`、renamedFrom は `is_admin`)。change は `modified` にする。ER図の変更前の側に前の名前で出す。型などほかの属性の変更は before に書く), `fields[]`(中身を入れ子で) |
+| `data.tables[]` | **`store`**(部品 id), **`name`**, `file`, `change`, `replacedBy`, `desc`(テーブルの説明(何が1行か・何に使うか)。カードとER図の箱の見出しの下に出す), `retention`(保持期限(例: `400日`、`無期限`、`パーティションごとに90日`)。カードとER図の箱に出す), `accessedBy[]`(部品 id), `columns[]` |
+| `data.tables[].columns[]` | **`name`**, **`type`**, `key`(`PK`(主キー) / `UQ`(一意) / `IDX`(インデックス) / `PART`(パーティションのキー) / `CLUSTER`(クラスタのキー)を空白で区切って(例: `PK`、`UQ IDX`、`PART`)。複合主キーは、組になる列それぞれに `PK` を付ける(札に「複合」と出る)。外部キーは `ref` に書く), `ref`(外部キーの参照先。`テーブル名.列名` か `テーブル名`(主キーを指す)。ER図に線を引き、`UQ` なら1対1、なければ1対多で描く), `null`(NULL を許すなら true。外部キーなら「相手がいなくてもよい」(0か1)として描く), `desc`, `change`, `before {name, type, key, ref, null}`(変更(modified)の列の、変更前の値。変わった属性だけを書く(例: `{ type: "INTEGER" }`)。ER図で、変わった所を強調する。列の名前を変えたときは renamedFrom に書く), `renamedFrom`(名前を変えた列の、変更前の列名(例: `is_admin` を `role` にしたなら、name は `role`、renamedFrom は `is_admin`)。change は `modified` にする。ER図の変更前の側に前の名前で出す。型などほかの属性の変更は before に書く), `fields[]`(中身を入れ子で) |
 | `data.buckets[]` | **`store`**(部品 id), **`name`**, `key`(例: `{user_id}/{uuid}`), `change`, `replacedBy`, `rules[]` |
 | `decisions[]` | **`id`** `D-n`, **`title`**, `why`, `alt`(採らなかった案), `targets[]`(任意の ID) |
 | `impacts[]` | **`id`** `I-n`, **`when`**(きっかけ), **`then`**(起きること), `why`, `scope`(範囲: どのデータの何件に効くか), `reversible`(元に戻せるか: `yes` / `partial`(一部だけ) / `no`。わからなければ書かない), `reversibleWhy`(戻せる・戻せない理由や、戻すときの手順(1文)), `cost`(費用・負荷の増え方), `targets[]`(任意の ID か「テーブル名.列名」。きっかけ側と受ける側の両方) |
@@ -148,6 +148,7 @@ devview やこのスキルの問題に気づいたら、作業中のプロジェ
 
 - 1行に1つ。中身は `fields` に入れ子で書き、配列は `type` で示す(`Photo[]`)。
 - 変わるフィールドだけに `change` を付ける(既存の API に1つ足すなら、API は `modified`、足したものは `new`)。
+- 複合主キーは、組になる列それぞれに `key: "PK"` を付ける(カードとER図の札に「複合」と出る)。パーティション・クラスタのキーは `PART` / `CLUSTER` で書き、`IDX` で代用しない。テーブルの説明は `desc`、保持期限は `retention` に書く。列の `desc`(単位・時間帯・意味)はカードにもER図にも常に出るので、新人が読んで迷う列には必ず書く。
 
 ### ストーリーとフロー
 

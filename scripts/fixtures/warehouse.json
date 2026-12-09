@@ -1,0 +1,69 @@
+{
+  "feature": { "id": "warehouse", "title": "家計簿の分析基盤のテーブル", "summary": "アプリの操作の記録を BigQuery に集め、raw・clean・mart の3層で整える。", "updated": "2026-12-10" },
+  "components": [
+    { "id": "app", "name": "家計簿アプリ", "kind": "client" },
+    { "id": "raw", "name": "raw", "kind": "warehouse", "service": "gcp/bigquery", "desc": "届いたままのデータセット" },
+    { "id": "clean", "name": "clean", "kind": "warehouse", "service": "gcp/bigquery", "desc": "型と重複を整えたデータセット" },
+    { "id": "mart", "name": "mart", "kind": "warehouse", "service": "gcp/bigquery", "desc": "集計済みのデータセット" }
+  ],
+  "connections": [
+    { "from": "app", "to": "raw", "label": "送る", "async": true },
+    { "from": "raw", "to": "clean", "label": "整える" },
+    { "from": "clean", "to": "mart", "label": "集計する" }
+  ],
+  "data": {
+    "tables": [
+      {
+        "store": "raw",
+        "name": "events",
+        "desc": "アプリから届いたままの操作の記録。1行が1回の操作。",
+        "retention": "400日(パーティションごとに消す)",
+        "accessedBy": ["app"],
+        "columns": [
+          { "name": "event_id", "type": "STRING", "key": "UQ", "desc": "端末で振る UUID。送り直しの重複を clean で除く" },
+          { "name": "event_ts", "type": "TIMESTAMP", "key": "PART", "desc": "UTC。日ごとのパーティションのキー" },
+          { "name": "user_id", "type": "STRING", "key": "CLUSTER" },
+          { "name": "payload", "type": "JSON", "null": true }
+        ]
+      },
+      {
+        "store": "clean",
+        "name": "users",
+        "desc": "利用者1人が1行。",
+        "accessedBy": [],
+        "columns": [
+          { "name": "user_id", "type": "STRING", "key": "PK" },
+          { "name": "signed_up_at", "type": "TIMESTAMP", "desc": "日本時間" }
+        ]
+      },
+      {
+        "store": "clean",
+        "name": "expenses",
+        "desc": "支出1件が1行。利用者ごとに支出の番号を振るので、主キーは利用者と番号の組。",
+        "retention": "無期限",
+        "accessedBy": [],
+        "columns": [
+          { "name": "user_id", "type": "STRING", "key": "PK CLUSTER", "ref": "users.user_id", "desc": "支出を記録した利用者" },
+          { "name": "expense_no", "type": "INT64", "key": "PK", "desc": "利用者ごとの連番" },
+          { "name": "amount_including_tax", "type": "INT64", "desc": "円の整数(税込み)。返金はマイナスで入れ、合計するときにそのまま足せるようにしている" },
+          { "name": "spent_on", "type": "DATE", "key": "PART", "desc": "日本時間" },
+          { "name": "memo", "type": "STRING", "null": true }
+        ]
+      },
+      {
+        "store": "mart",
+        "name": "daily_spend",
+        "desc": "利用者ごと・日ごとの支出の合計。ダッシュボードが読む。",
+        "retention": "3年",
+        "accessedBy": [],
+        "columns": [
+          { "name": "user_id", "type": "STRING", "key": "PK CLUSTER", "ref": "users.user_id" },
+          { "name": "day", "type": "DATE", "key": "PK PART", "desc": "日本時間の日付" },
+          { "name": "total", "type": "INT64", "desc": "円の整数。その日の支出の合計", "change": "modified", "before": { "type": "NUMERIC" } },
+          { "name": "expense_count", "type": "INT64", "desc": "その日の支出の件数", "change": "new" }
+        ]
+      }
+    ],
+    "buckets": []
+  }
+}

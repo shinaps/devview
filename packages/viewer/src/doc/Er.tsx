@@ -1,12 +1,13 @@
-import { columnKeys, columnRef, type ChangeKind, type Column, type Table } from "@shinaps/devview-schema"
+import { columnKeys, columnRef, primaryKey, type ChangeKind, type Column, type Table } from "@shinaps/devview-schema"
 import ELK, { type ElkExtendedEdge, type ElkNode } from "elkjs/lib/elk.bundled.js"
-import { Database } from "lucide-react"
+import { Clock, Database } from "lucide-react"
 import { Fragment, useState } from "react"
-import { Bubble, Change, DIFF_BG, DIFF_NUM, HAS_TIP } from "../components/parts"
-import { useFitLayout, useZoomScale, ZoomPane } from "../components/ZoomPane"
+import { Change, DIFF_BG, DIFF_NUM, KindIcon } from "../components/parts"
+import { useFitLayout, ZoomPane } from "../components/ZoomPane"
 import { aimOptions, type Aim } from "../lib/fit"
-import { FONT, rem, textWidth } from "../lib/measure"
+import { FONT, rem, textWidth, useFontsVersion } from "../lib/measure"
 import { roundedPath } from "../lib/path"
+import { useSpecData } from "../lib/store"
 import { cn } from "../lib/utils"
 
 const elk = new ELK()
@@ -15,9 +16,23 @@ const HEAD = rem(2.75)
 const ROW = rem(2.125)
 /** 左右に分けた箱の「変更前」「変更後」の見出しの帯の高さ */
 const SUB = rem(1.5)
-/** 列の行の始まり(見出しの下)。左右に分けた箱は「変更前」「変更後」の帯の分だけ下がる */
-const rowsTop = (split: unknown) => HEAD + (split ? SUB : 0)
 const PAD = rem(0.875)
+/**
+ * 列の説明(desc)とテーブルの説明・保持期限の文字。説明は新人が読む案内でいちばん大事なので、指を置かなくても
+ * 列の下に常に出す(テーブルのカードと同じ規則)。箱の高さは ELK に渡す前に決めるので、同じ組み方の要素で実際に測る
+ * (日本語の禁則で折り返しが変わるため、文字の幅の足し算では行数を当てられない)
+ */
+const DESC = "font-sans text-fine font-normal text-muted-foreground wrap-anywhere whitespace-normal"
+/** 説明を、列名の行の中央(線のつく高さ)は変えずに、列名へ少し寄せる量と、説明の下の余白 */
+const DESC_UP = rem(0.375)
+const DESC_PB = rem(0.5)
+/** 説明が長いときに箱を広げる上限。これより長い説明は折り返す(図が横に間延びしないように) */
+const DESC_MAX = rem(22)
+/** テーブルの説明・保持期限の帯の上下の余白と、保持期限の行の高さ */
+const INFO_PY = rem(0.5)
+const INFO_LINE = rem(1.25)
+/** 見出しの部品のアイコン(KindIcon の sm)と、その横の間 */
+const ICON = rem(1.5) + rem(0.5)
 const GAP = rem(0.75)
 /** 左右に分けた箱の行の頭の、−/+ の印の幅 */
 const MARK = rem(1.25)
@@ -30,7 +45,11 @@ type Pt = { x: number; y: number }
 type Rel = { id: string; from: string; fromCol: string; to: string; toCol?: string; one: boolean; optional: boolean; change?: ChangeKind }
 /** split: 変更前後の左右表示で箱を左右に分けるときの片側の幅と、片側の中の列の幅 */
 type Split = { half: number; keyW: number; nameW: number; typeW: number }
-type Box = { t: Table; x: number; y: number; w: number; h: number; keyW: number; nameW: number; split?: Split }
+/**
+ * 箱の寸法。info はテーブルの説明・保持期限の帯の高さ、tops は列の行ごとの上端(箱の上から)。
+ * 説明のある列の行は説明の分だけ高いので、行の位置は1行ずつ持つ。descX は列の説明の始まり(列名の頭にそろえる)
+ */
+type Box = { t: Table; x: number; y: number; w: number; h: number; keyW: number; nameW: number; info: number; tops: number[]; descX: number; split?: Split }
 type Laid = { width: number; height: number; boxes: Map<string, Box>; lines: Map<string, Pt[]> }
 
 /**
@@ -44,7 +63,10 @@ function relations(tables: Table[]): Rel[] {
     if (!r) return []
     const [to, toCol] = names.has(r) ? [r, undefined] : [r.slice(0, r.lastIndexOf(".")), r.slice(r.lastIndexOf(".") + 1)]
     if (!names.has(to)) return []
-    return [{ id, from: t.name, fromCol: c.name, to, toCol, one: columnKeys(c).some((k) => k === "UQ" || k === "PK"), optional: !!c.null, change }]
+    // 複合主キーの1列は単独では一意でないので、外部キーでも1対多(多対多の中間テーブルの線が「1」にならないように)
+    const keys = columnKeys(c)
+    const one = keys.includes("UQ") || (keys.includes("PK") && primaryKey(t).length < 2)
+    return [{ id, from: t.name, fromCol: c.name, to, toCol, one, optional: !!c.null, change }]
   }
   return tables.flatMap((t) =>
     t.columns.flatMap((c) => {
@@ -82,36 +104,86 @@ function sides(c: Column, table?: Table["change"]) {
 }
 
 const keysOf = (c: Column) => [...columnKeys(c), ...(columnRef(c) ? ["FK"] : [])]
+/**
+ * 箱に出す印。複合主キーの PK には「(複合)」を添え、1列だけで一意だと読み違えないようにする。
+ * 変わったかの比べには付けない元の印を使う(複合かどうかで、変わっていない PK が光らないように)
+ */
+const keyLabel = (k: string, composite: boolean) => (k === "PK" && composite ? "PK(複合)" : k)
+/** 左右に分けた箱の、変更前の主キーが複合か(変更前に主キーだった列が2つ以上) */
+const compositeBefore = (t: Table) =>
+  t.change !== "new" && t.columns.filter((c) => c.change !== "new" && columnKeys({ ...c, ...c.before }).includes("PK")).length > 1
+
+/** 説明の文字を、実際に描くのと同じ組み方・幅で置いて、高さを測る */
+function measureText(text: string, width: number, className: string) {
+  const el = document.createElement("div")
+  el.className = className
+  el.style.cssText = `position:absolute;visibility:hidden;pointer-events:none;left:-99999px;top:0;width:${width}px`
+  el.textContent = text
+  document.body.append(el)
+  const h = el.getBoundingClientRect().height
+  el.remove()
+  return h
+}
 
 /** 参照先の列。指定がなければ主キー(なければ見出し) */
 const targetIndex = (t: Table, col?: string) => (col === undefined ? t.columns.findIndex((c) => columnKeys(c).includes("PK")) : t.columns.findIndex((c) => c.name === col))
-const rowCenter = (i: number, split?: unknown) => (i < 0 ? HEAD / 2 : rowsTop(split) + i * ROW + ROW / 2)
+/** 線をつける高さ。説明のある行でも、列名の行の中央にする(説明の下まで含めた中央だと、線が列名からずれる) */
+const rowCenter = (i: number, tops: number[]) => (i < 0 ? HEAD / 2 : tops[i] + ROW / 2)
 
 /**
  * テーブルを ELK で並べ、線も ELK に直交で引かせる(構成図・手順図と同じ規則の線)。
  * 線は列の行の左右の辺(ポート)から出入りする: 参照される列は右の辺から出て、外部キーの列の左の辺に入る。
  * 自分自身を参照する線は、どちらも右の辺から出入りして箱の右で折り返す
  */
-async function layout(tables: Table[], rels: Rel[], aim: Aim): Promise<Laid> {
+async function layout(tables: Table[], rels: Rel[], aim: Aim, stores: Map<string, string>): Promise<Laid> {
+  // 説明の高さを測るので、文字の形が決まってから並べる
+  await document.fonts?.ready
   const sizes = new Map(
     tables.map((t) => {
-      if (isSplit(t)) {
+      const split = isSplit(t)
+      const descs = t.columns.map((c) => c.desc).filter(Boolean)
+      const descW = Math.max(0, ...descs.map((d) => textWidth(d, FONT.fine, 400)))
+      const tableDescW = t.desc ? textWidth(t.desc, FONT.fine, 400) : 0
+      const retW = t.retention ? rem(1.25) + textWidth(`保持期限 ${t.retention}`, FONT.fine, 400) : 0
+      const store = stores.get(t.store) ?? t.store
+      const head = PAD * 2 + ICON + textWidth(t.name, FONT.base, 600) + GAP + textWidth(store, FONT.fine, 400) + (t.change ? PILL + GAP : 0)
+      const info = (w: number) => Math.min(DESC_MAX, Math.max(w, 0)) + PAD * 2
+      let keyW: number, nameW: number, w: number, descX: number
+      let sp: Split | undefined = undefined
+      if (split) {
         // 片側: 印・キー・列名・型。左右どちらの定義も入る幅にする
         const defs = t.columns.flatMap((c) => [def(c), beforeDef(c)])
-        const keyW = Math.max(0, ...defs.map((d) => (d.keys ? textWidth(d.keys, FONT.fine, 600, true) + rem(0.25) : 0)))
-        const nameW = Math.max(0, ...defs.map((d) => textWidth(d.name, FONT.sm, 500, true) + rem(0.25)))
+        const composite = primaryKey(t).length > 1 || compositeBefore(t)
+        keyW = Math.max(0, ...defs.map((d) => (d.keys ? textWidth(d.keys.split(" ").map((k) => keyLabel(k, composite)).join(" "), FONT.fine, 600, true) + rem(0.25) : 0)))
+        nameW = Math.max(0, ...defs.map((d) => textWidth(d.name, FONT.sm, 500, true) + rem(0.25)))
         const typeW = Math.max(0, ...defs.map((d) => textWidth(d.type, FONT.sm, 400, true) + rem(0.5)))
         const half = Math.ceil(MARK + (keyW ? keyW + GAP : 0) + nameW + GAP + typeW + PAD)
-        const head = PAD * 2 + rem(1.5) + textWidth(t.name, FONT.base, 600) + PILL + GAP
-        const w = Math.max(head, 2 * half)
-        return [t.name, { keyW, nameW, w, h: HEAD + SUB + Math.max(1, t.columns.length) * ROW, split: { half: w / 2, keyW, nameW, typeW } }]
+        // 列の説明は片側(今の定義の側)の列名の頭にそろえて出す。片側の幅は説明のために少しだけ広げ、長い説明は折り返す
+        descX = MARK + (keyW ? keyW + GAP : 0)
+        const descHalf = descs.length ? Math.min(DESC_MAX / 2, descW) + descX + PAD : 0
+        w = Math.ceil(Math.max(head, 2 * half, 2 * descHalf, info(tableDescW), info(retW)))
+        // 左右の片側は、箱の枠(左右 1px ずつ)の内側を半分ずつ使う(枠の分まで並べると、右の側の端が枠で切れる)
+        sp = { half: (w - 2) / 2, keyW, nameW, typeW }
+      } else {
+        const composite = primaryKey(t).length > 1
+        keyW = Math.max(0, ...t.columns.map((c) => (keysOf(c).length ? textWidth(keysOf(c).map((k) => keyLabel(k, composite)).join(" "), FONT.fine, 600, true) : 0)))
+        nameW = Math.max(0, ...t.columns.map((c) => textWidth(c.name, FONT.sm, 500, true)))
+        const typeW = Math.max(0, ...t.columns.map((c) => textWidth(c.type + (c.null ? " NULL" : ""), FONT.sm, 400, true)))
+        descX = PAD + (keyW ? keyW + GAP : 0)
+        const body = descX + nameW + GAP + typeW + PAD
+        w = Math.ceil(Math.max(rem(13), body, head, info(tableDescW), info(retW), descs.length ? Math.min(DESC_MAX, descW) + descX + PAD : 0))
       }
-      const keyW = Math.max(0, ...t.columns.map((c) => (keysOf(c).length ? textWidth(keysOf(c).join(" "), FONT.fine, 600, true) : 0)))
-      const nameW = Math.max(0, ...t.columns.map((c) => textWidth(c.name, FONT.sm, 500, true)))
-      const typeW = Math.max(0, ...t.columns.map((c) => textWidth(c.type + (c.null ? " NULL" : ""), FONT.sm, 400, true)))
-      const body = PAD * 2 + (keyW ? keyW + GAP : 0) + nameW + GAP + typeW
-      const head = PAD * 2 + rem(1.5) + textWidth(t.name, FONT.base, 600) + (t.change ? PILL + GAP : 0)
-      return [t.name, { keyW, nameW, w: Math.ceil(Math.max(rem(13), body, head)), h: HEAD + Math.max(1, t.columns.length) * ROW, split: undefined as Split | undefined }]
+      const infoH = t.desc || t.retention ? INFO_PY * 2 + (t.desc ? measureText(t.desc, w - PAD * 2, DESC) : 0) + (t.retention ? INFO_LINE : 0) : 0
+      const tops: number[] = []
+      let y = HEAD + infoH + (split ? SUB : 0)
+      for (const c of t.columns) {
+        tops.push(y)
+        // 左右に分けた箱では、説明は片側の幅に収める
+        y += ROW + (c.desc ? measureText(c.desc, (sp ? sp.half : w) - descX - PAD, DESC) - DESC_UP + DESC_PB : 0)
+      }
+      // 箱の枠(上下 1px ずつ)の分を足す。足さないと最後の行の説明の下が枠の内側で切れる
+      const h = Math.ceil((t.columns.length ? y : y + ROW) + 2)
+      return [t.name, { keyW, nameW, w, h, info: infoH, tops, descX, split: sp }]
     }),
   )
   // 列ごとのポート。使う辺だけ作る(右: 参照される列、左: 外部キーの列。自己参照の外部キーは右)
@@ -119,7 +191,7 @@ async function layout(tables: Table[], rels: Rel[], aim: Aim): Promise<Laid> {
   const port = (table: string, i: number, side: "WEST" | "EAST", tag: string) => {
     const id = `${table}::${tag}::${side}`
     const list = ports.get(table) ?? []
-    if (!list.some((p) => p.id === id)) list.push({ id, side, y: rowCenter(i, sizes.get(table)?.split) })
+    if (!list.some((p) => p.id === id)) list.push({ id, side, y: rowCenter(i, sizes.get(table)!.tops) })
     ports.set(table, list)
     return id
   }
@@ -171,7 +243,7 @@ async function layout(tables: Table[], rels: Rel[], aim: Aim): Promise<Laid> {
   const boxes = new Map(
     (out.children ?? []).map((n) => {
       const s = sizes.get(n.id)!
-      return [n.id, { t: byName.get(n.id)!, x: n.x ?? 0, y: n.y ?? 0, w: s.w, h: s.h, keyW: s.keyW, nameW: s.nameW, split: s.split }]
+      return [n.id, { t: byName.get(n.id)!, x: n.x ?? 0, y: n.y ?? 0, ...s }]
     }),
   )
   const lines = new Map(
@@ -230,41 +302,34 @@ function RelLine({ r, pts, state, parent, tone }: { r: Rel; pts: Pt[]; state: "o
   )
 }
 
-/** 説明のある列は、指を置いたときとキーボードで選んだときに吹き出しを出す(説明のない列は選べる所にしない) */
-const tipProps = (desc: string | undefined, row: number, onTip: (row: number | null) => void) =>
-  desc
-    ? { tabIndex: 0, onPointerEnter: () => onTip(row), onPointerLeave: () => onTip(null), onFocus: () => onTip(row), onBlur: () => onTip(null) }
-    : {}
-
-/**
- * 列の説明(desc)。列に指を置いたときに、その行のそばに吹き出しで出す(構成図の部品の説明と同じ形)。
- * 図の上の端の行では下に、左右の端の箱では内側に寄せて出し、枠で切れないようにする
- */
-function ColumnTip({ laid, b, row, lit }: { laid: Laid; b: Box; row: number; lit: Pt[][] }) {
-  const zoom = useZoomScale()
-  const rect = (x: Box) => ({ x: x.x, y: x.y, w: x.w, h: x.h })
-  // 指している箱と、その箱の光っている線は隠さない。ほかの箱もなるべく隠さない
-  return (
-    <Bubble
-      target={{ x: b.x, y: b.y + rowsTop(b.split) + row * ROW, w: b.w, h: ROW }}
-      avoid={{ avoid: [rect(b)], lines: lit, others: [...laid.boxes.values()].filter((x) => x !== b).map(rect), bounds: { x: 0, y: 0, w: laid.width, h: laid.height } }}
-      zoom={zoom}
-      tone="plain"
-    >
-      {b.t.columns[row]?.desc}
-    </Bubble>
-  )
-}
-
 /** 新規・変更・削除の線の色(外部キーの列の印に合わせる) */
 const LINE_TONE = { new: "text-new", modified: "text-mod", removed: "text-err" } as const
 
 /** 札の文字の縁取り。札が別の線の上に来ても読めるよう、背景の色で縁を付ける */
 const HALO = { stroke: "var(--color-panel)", strokeWidth: 4, paintOrder: "stroke", strokeLinejoin: "round" } as const
 
-function TableBox({ b, dim, onHover, onTip }: { b: Box; dim: boolean; onHover: (on: boolean) => void; onTip: (row: number | null) => void }) {
+/** 箱の見出しの部品のアイコン。部品が見つからなければデータベースの印 */
+function StoreMark({ store }: { store: string }) {
+  const { model } = useSpecData()
+  const c = model.components.get(store)
+  return c ? <KindIcon kind={c.kind} icon={c.icon} size="sm" /> : <Database strokeWidth={1.75} aria-hidden="true" className="size-4 flex-none text-faint" />
+}
+
+/** 列の説明。列名の頭にそろえ、列名の行のすぐ下に出す */
+function ColumnDesc({ c, x }: { c: Column; x: number }) {
+  if (!c.desc) return null
+  return (
+    <div data-col-desc className={DESC} style={{ marginTop: -DESC_UP, paddingLeft: x, paddingRight: PAD, paddingBottom: DESC_PB }}>
+      {c.desc}
+    </div>
+  )
+}
+
+function TableBox({ b, dim, onHover }: { b: Box; dim: boolean; onHover: (on: boolean) => void }) {
   const { t } = b
   const tc = t.change
+  const { model } = useSpecData()
+  const composite = primaryKey(t).length > 1
   return (
     <div
       data-copy={t.name}
@@ -282,10 +347,29 @@ function TableBox({ b, dim, onHover, onTip }: { b: Box; dim: boolean; onHover: (
       style={{ left: b.x, top: b.y, width: b.w, height: b.h }}
     >
       <div className="flex items-center gap-2 border-b border-line bg-soft" style={{ height: HEAD, paddingInline: PAD }}>
-        <Database strokeWidth={1.75} aria-hidden="true" className="size-4 flex-none text-faint" />
-        <span className={cn("min-w-0 text-base font-semibold", tc === "removed" && "line-through decoration-err/70")}>{t.name}</span>
+        <StoreMark store={t.store} />
+        <span className={cn("min-w-0 text-base font-semibold whitespace-nowrap", tc === "removed" && "line-through decoration-err/70")}>{t.name}</span>
+        {/* 置き場所(BigQuery のデータセットなど)。同じ名前のテーブルが層ごとにあっても、どこの表か分かるように */}
+        <span data-store className="min-w-0 text-fine whitespace-nowrap text-muted-foreground" style={{ marginLeft: GAP - rem(0.5) }}>
+          {model.components.get(t.store)?.name ?? t.store}
+        </span>
         {tc && <Change change={tc} className="ml-auto" />}
       </div>
+      {b.info > 0 && (
+        <div className="grid content-center border-b border-line" style={{ height: b.info, paddingInline: PAD }}>
+          {t.desc && (
+            <p data-table-desc className={DESC}>
+              {t.desc}
+            </p>
+          )}
+          {t.retention && (
+            <p data-retention className="flex items-center gap-1 font-sans text-fine whitespace-nowrap text-muted-foreground" style={{ height: INFO_LINE }}>
+              <Clock aria-hidden="true" className="flex-none text-faint" />
+              保持期限 {t.retention}
+            </p>
+          )}
+        </div>
+      )}
       {b.split && (
         // 左右のどちらが変更前かを見出しで示す(見出しがないと、同じ列が2回並んでいるように見える)
         <div aria-hidden="true" className="flex border-b border-line text-fine font-semibold text-muted-foreground" style={{ height: SUB }}>
@@ -293,23 +377,26 @@ function TableBox({ b, dim, onHover, onTip }: { b: Box; dim: boolean; onHover: (
           <span className="flex items-center border-l border-line" style={{ width: b.split.half, paddingInline: PAD }}>変更後</span>
         </div>
       )}
-      {b.split && <SplitRows t={t} s={b.split} onTip={onTip} />}
-      {!b.split && t.columns.map((c, i) => {
+      {b.split && <SplitRows t={t} s={b.split} descX={b.descX} />}
+      {!b.split && t.columns.map((c) => {
         // 列ごとの色の帯・ピルは出さない(列が変わったテーブルは左右に分けて描き、テーブルごとの新規・削除は見出しのピル1つで示す)
         return (
-          <div key={c.name} data-col={c.name} aria-description={c.desc || undefined} {...tipProps(c.desc, i, onTip)} className="flex items-center font-mono outline-none focus-visible:bg-primary/10" style={{ height: ROW, gap: GAP, paddingInline: PAD }}>
-            {b.keyW > 0 && (
-              <span className="flex-none text-fine font-semibold text-primary" style={{ width: b.keyW }}>
-                {keysOf(c).join(" ")}
+          <div key={c.name} data-col={c.name} className="font-mono">
+            <div className="flex items-center" style={{ height: ROW, gap: GAP, paddingInline: PAD }}>
+              {b.keyW > 0 && (
+                <span data-keys className="flex-none text-fine font-semibold text-primary" style={{ width: b.keyW }}>
+                  {keysOf(c).map((k) => keyLabel(k, composite)).join(" ")}
+                </span>
+              )}
+              <span className="flex flex-none items-center gap-1.5" style={{ width: b.nameW }}>
+                <span className="text-sm font-medium text-ink">{c.name}</span>
               </span>
-            )}
-            <span className="flex flex-none items-center gap-1.5" style={{ width: b.nameW }}>
-              <span data-has-tip={c.desc ? "" : undefined} className={cn("text-sm font-medium text-ink", c.desc && HAS_TIP)}>{c.name}</span>
-            </span>
-            <span className="flex-none text-sm text-muted-foreground">
-              {c.type}
-              {c.null && <span className="text-faint"> NULL</span>}
-            </span>
+              <span className="flex-none text-sm text-muted-foreground">
+                {c.type}
+                {c.null && <span className="text-faint"> NULL</span>}
+              </span>
+            </div>
+            <ColumnDesc c={c} x={b.descX} />
           </div>
         )
       })}
@@ -324,8 +411,9 @@ const WORD = { "-": "rounded-sm bg-err/25 px-0.5", "+": "rounded-sm bg-new/25 px
  * 左右に分けた箱の列の行。左が変更前、右が変更後で、ファイルの差分の左右表示と同じ色と印で描く。
  * 変更の列では、反対側の同じ属性にない語だけを強調する(索引を足しただけなら IDX だけ、型を変えたなら型だけ)
  */
-function SplitRows({ t, s, onTip }: { t: Table; s: Split; onTip: (row: number | null) => void }) {
-  const half = (c: Column, side: "before" | "after", d: Def | undefined, other: Def | undefined, kind: Kind, tip: boolean) => {
+function SplitRows({ t, s, descX }: { t: Table; s: Split; descX: number }) {
+  const composite = { before: compositeBefore(t), after: primaryKey(t).length > 1 }
+  const half = (c: Column, side: "before" | "after", d: Def | undefined, other: Def | undefined, kind: Kind, desc: boolean) => {
     const row = c.name
     // 名前を変えた列は、両側の名前が語の強調で光る。同じ列だと分かるよう、名前に指を置くと変更前後の名前を出す
     const renamed = c.change === "modified" && !!d && !!other && d.name !== other.name
@@ -338,41 +426,45 @@ function SplitRows({ t, s, onTip }: { t: Table; s: Split; onTip: (row: number | 
           <Fragment key={i}>
             {i > 0 && " "}
             <span data-changed={hit ? a : undefined} className={cn(hit && WORD[kind])}>
-              {w}
+              {a === "keys" ? keyLabel(w, composite[side]) : w}
             </span>
           </Fragment>
         )
       })
     }
     return (
-      <div data-cell={`${side}:${row}`} className={cn("flex h-full items-center whitespace-pre", DIFF_BG[kind], side === "after" && "border-l border-line")} style={{ width: s.half, gap: GAP, paddingRight: PAD }}>
-        <span aria-hidden="true" className={cn("flex-none text-center select-none", DIFF_NUM[kind])} style={{ width: MARK, marginRight: -GAP }}>
-          {kind === " " ? "" : kind}
-        </span>
-        {s.keyW > 0 && (
-          <span className="flex-none text-fine font-semibold text-primary" style={{ width: s.keyW }}>
-            {d.keys && words("keys")}
+      <div data-cell={`${side}:${row}`} className={cn("h-full", DIFF_BG[kind], side === "after" && "border-l border-line")} style={{ width: s.half }}>
+        <div className="flex items-center whitespace-pre" style={{ height: ROW, gap: GAP, paddingRight: PAD }}>
+          <span aria-hidden="true" className={cn("flex-none text-center select-none", DIFF_NUM[kind])} style={{ width: MARK, marginRight: -GAP }}>
+            {kind === " " ? "" : kind}
           </span>
-        )}
-        <span
-          data-has-tip={tip ? "" : undefined}
-          data-renamed={renamed ? side : undefined}
-          title={renamed ? `名前を変更: ${side === "before" ? d.name : other.name} → ${side === "before" ? other.name : d.name}` : undefined}
-          className={cn("flex-none text-sm font-medium text-ink", tip && HAS_TIP)}
-          style={{ width: s.nameW }}
-        >
-          {words("name")}
-        </span>
-        <span className="flex-none text-sm text-muted-foreground">{words("type")}</span>
+          {s.keyW > 0 && (
+            <span className="flex-none text-fine font-semibold text-primary" style={{ width: s.keyW }}>
+              {d.keys && words("keys")}
+            </span>
+          )}
+          <span
+            data-renamed={renamed ? side : undefined}
+            title={renamed ? `名前を変更: ${side === "before" ? d.name : other.name} → ${side === "before" ? other.name : d.name}` : undefined}
+            className="flex-none text-sm font-medium text-ink"
+            style={{ width: s.nameW }}
+          >
+            {words("name")}
+          </span>
+          <span className="flex-none text-sm text-muted-foreground">{words("type")}</span>
+        </div>
+        {desc && <ColumnDesc c={c} x={descX} />}
       </div>
     )
   }
-  return t.columns.map((c, i) => {
+  return t.columns.map((c) => {
     const x = sides(c, t.change)
+    // 列の説明は1つしか持たないので、今の定義の側(変更後。削除する列は変更前)に1度だけ出す(両側に同じ文を並べない)
+    const after = !!x.right
     return (
-      <div key={c.name} data-col={c.name} aria-description={c.desc || undefined} {...tipProps(c.desc, i, onTip)} className="flex font-mono outline-none focus-visible:bg-primary/10" style={{ height: ROW }}>
-        {half(c, "before", x.left, x.right, x.kind.left, !!c.desc)}
-        {half(c, "after", x.right, x.left, x.kind.right, !!c.desc)}
+      <div key={c.name} data-col={c.name} className="flex font-mono">
+        {half(c, "before", x.left, x.right, x.kind.left, !after)}
+        {half(c, "after", x.right, x.left, x.kind.right, after)}
       </div>
     )
   })
@@ -380,8 +472,6 @@ function SplitRows({ t, s, onTip }: { t: Table; s: Split; onTip: (row: number | 
 
 /** テーブルの箱と線を、配置で決めた位置に描く */
 function ErCanvas({ laid, rels, hover, setHover }: { laid: Laid; rels: Rel[]; hover: string | null; setHover: (h: string | null) => void }) {
-  // 説明を出している列(箱と行)
-  const [tip, setTip] = useState<{ b: Box; row: number } | null>(null)
   const touches = (r: Rel) => hover !== null && (r.from === hover || r.to === hover)
   // 同じ列(同じ点)から出る線の束ごとに、親の端の印と札を1つにまとめる。いなくてもよい線と必ずいる線が混ざるときは札に両方を書く
   const parents = new Map<Rel, { optional: boolean; label: string }>()
@@ -411,9 +501,8 @@ function ErCanvas({ laid, rels, hover, setHover }: { laid: Laid; rels: Rel[]; ho
           })}
       </svg>
       {[...laid.boxes.values()].map((b) => (
-        <TableBox key={b.t.name} b={b} dim={hover !== null && !near.has(b.t.name)} onHover={(on) => setHover(on ? b.t.name : null)} onTip={(row) => setTip(row === null ? null : { b, row })} />
+        <TableBox key={b.t.name} b={b} dim={hover !== null && !near.has(b.t.name)} onHover={(on) => setHover(on ? b.t.name : null)} />
       ))}
-      {tip && <ColumnTip laid={laid} {...tip} lit={rels.filter((r) => r.from === tip.b.t.name || r.to === tip.b.t.name).flatMap((r) => (laid.lines.has(r.id) ? [laid.lines.get(r.id)!] : []))} />}
     </div>
   )
 }
@@ -427,9 +516,14 @@ function ErCanvas({ laid, rels, hover, setHover }: { laid: Laid; rels: Rel[]; ho
  */
 export function ErDiagram({ tables }: { tables: Table[] }) {
   const [hover, setHover] = useState<string | null>(null)
+  const { model } = useSpecData()
   const rels = relations(tables)
+  // 見出しに出す置き場所の名前(箱の幅を決めるのに要る)
+  const stores = new Map(tables.map((t) => [t.store, model.components.get(t.store)?.name ?? t.store]))
   // tables は描くたびに新しい配列になるので、中身で比べる
-  const { ref, laid, onMove } = useFitLayout(JSON.stringify(tables), (aim) => layout(tables, rels, aim))
+  // 文字の形を読み終えたら並べ直す(説明の行数と箱の幅は、実際の文字の形で測るため)
+  const fonts = useFontsVersion()
+  const { ref, laid, onMove } = useFitLayout(JSON.stringify([tables, [...stores], fonts]), (aim) => layout(tables, rels, aim, stores))
   return (
     <div ref={ref}>
       {laid ? (
