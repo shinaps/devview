@@ -26,7 +26,7 @@
 
 ## 索引とテーブル
 
-```devview orders order_events
+```devview orders order_events order_receipts
 ```
 
 ```devview Q-1

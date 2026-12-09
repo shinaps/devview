@@ -1802,8 +1802,12 @@ const checkOrderHistory = async () => {
       newEmpty: b("order_events")?.querySelectorAll("[data-empty]").length,
       chip: !!b("order_events")?.querySelector('[data-retention] button[data-copy="Q-1"]'),
       inside: inside("orders") && inside("order_events"),
+      // その列だけの一意の索引の外部キーは1対1、複合の一意の索引の外部キーは1対多
+      receipt: [...root.querySelectorAll('[data-rel="order_receipts.order_id"] text')].map((t) => t.textContent),
+      event: [...root.querySelectorAll('[data-rel="order_events.order_id"] text')].map((t) => t.textContent),
     }
   })
+  if (box.receipt.includes("N") || !box.event.includes("N")) fail(`一意の索引の外部キーの何対何が違う(1列: ${box.receipt.join(" ")} / 複合: ${box.event.join(" ")})`)
   if (box.cols.join(" | ") !== "user_id, created_at DESC, id DESC | user_id") fail(`ER 図の箱で、複合索引が列の順と DESC の1行にならない(${box.cols.join(" | ")})`)
   if (box.changes.join() !== "new,removed" || !box.removedStruck.includes("line-through")) fail(`ER 図の箱で、足した・消した索引の区分が出ない(${box.changes.join()} / ${box.removedStruck})`)
   if (box.newSplit || box.newEmpty) fail("新規のテーブルの ER 図の箱が、空の変更前の欄と左右に分かれる")

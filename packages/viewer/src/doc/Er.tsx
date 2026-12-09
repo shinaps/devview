@@ -1,4 +1,4 @@
-import { columnKeys, columnRef, primaryKey, type ChangeKind, type Column, type IndexDef, type Table } from "@shinaps/devview-schema"
+import { columnKeys, columnRef, indexColumn, primaryKey, type ChangeKind, type Column, type IndexDef, type Table } from "@shinaps/devview-schema"
 import { Clock, Database } from "lucide-react"
 import { Fragment, useRef, useState } from "react"
 import { Change, DIFF_BG, DIFF_NUM, inlineIdOnly, KindIcon } from "../components/parts"
@@ -66,7 +66,9 @@ function relations(tables: Table[]): Rel[] {
     if (!names.has(to)) return []
     // 複合主キーの1列は単独では一意でないので、外部キーでも1対多(多対多の中間テーブルの線が「1」にならないように)
     const keys = columnKeys(c)
-    const one = keys.includes("UQ") || (keys.includes("PK") && primaryKey(t).length < 2)
+    // その列だけの一意の索引(indexes)も、列の UQ と同じく1対1
+    const uniqueIndex = t.indexes.some((x) => x.unique && x.change !== "removed" && x.columns.length === 1 && indexColumn(x.columns[0]).name === c.name)
+    const one = keys.includes("UQ") || uniqueIndex || (keys.includes("PK") && primaryKey(t).length < 2)
     return [{ id, from: t.name, fromCol: c.name, to, toCol, one, optional: !!c.null, change }]
   }
   return tables.flatMap((t) =>

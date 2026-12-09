@@ -99,6 +99,18 @@
           { "name": "status", "type": "VARCHAR", "change": "new" }
         ],
         "indexes": [{ "columns": ["order_id", "id"], "unique": true, "change": "new" }]
+      },
+      {
+        "store": "db",
+        "name": "order_receipts",
+        "change": "new",
+        "desc": "注文の領収書。1注文に1枚。",
+        "accessedBy": ["api"],
+        "columns": [
+          { "name": "id", "type": "BIGINT", "key": "PK", "change": "new" },
+          { "name": "order_id", "type": "BIGINT", "ref": "orders.id", "change": "new" }
+        ],
+        "indexes": [{ "columns": ["order_id"], "unique": true, "change": "new" }]
       }
     ]
   },
