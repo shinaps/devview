@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useMemo, useState } from "react"
 import { Braces, CircleHelp, Copy, Database, Hash, Lightbulb, Users, Workflow, Zap } from "lucide-react"
 import { CommandDialog, Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command"
 import { docText, jumpToHeading, outline } from "../lib/doc"
@@ -31,10 +31,12 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
   const { model } = useSpecData()
   const { go } = useUI()
   const heads = outline(docText(model.spec))
+  // 移れるのは文書に部品がある要素だけ(go は文書の中の部品へ送るので、部品のない要素を出すと押しても何も起きない)。開くたびに文書から拾い直す
+  const placed = useMemo(() => (open ? new Set([...document.querySelectorAll("main [data-ref]")].map((e) => e.getAttribute("data-ref"))) : new Set<string | null>()), [open])
   const groups = (Object.keys(KIND_ICON2) as RefKind[]).map((kind) => ({
     kind,
     label: KIND[kind].label,
-    items: [...model.refs.values()].filter((r) => r.kind === kind),
+    items: [...model.refs.values()].filter((r) => r.kind === kind && placed.has(r.id)),
   }))
   const [q, setQ] = useState("")
   const run = (value: string) => {

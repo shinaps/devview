@@ -219,11 +219,17 @@ for (const [name, sandbox] of Object.entries(frames)) {
           const left = await app.locator('aside[aria-label="インスペクタ"], main [aria-expanded]').count()
           if (left) throw new Error(`押して開く所が ${left} 個ある`)
         })
-        // ⌘K: 文書にない要素も検索から開ける
+        // ⌘K: 出す要素はどれも、文書の中に移り先の部品がある(押しても何も起きない候補を出さない)
         await step(`spec ${s} palette`, async () => {
           await page.keyboard.press(process.platform === "darwin" ? "Meta+k" : "Control+k")
-          await app.getByRole("dialog").waitFor({ timeout: 2000 })
+          const dialog = app.getByRole("dialog")
+          await dialog.waitFor({ timeout: 2000 })
+          const dead = await app.locator("#root").evaluate(() => {
+            const placed = new Set([...document.querySelectorAll("main [data-ref]")].map((e) => e.getAttribute("data-ref")))
+            return [...document.querySelectorAll('[cmdk-item][data-value^="ref:"]')].map((e) => e.getAttribute("data-value").slice(4)).filter((id) => !placed.has(id))
+          })
           await page.keyboard.press("Escape")
+          if (dead.length) throw new Error(`文書に部品のない要素が候補にある: ${dead.slice(0, 3).join(", ")}`)
         })
         // 列をそろえた一覧・表(data-cols): 同じ列の中身は、どの行でも同じ位置から始まる(行ごとに列を決めるとずれる)
         await step(`spec ${s} ${v} columns`, async () => {
