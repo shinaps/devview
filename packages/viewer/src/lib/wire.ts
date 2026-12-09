@@ -97,7 +97,11 @@ export function routeWires(rects: Rect[], wires: Wire[], area: Rect, opts: { stu
   const endIds = new Map<string, number>()
   const portCell = (e: End, side: Side) => {
     const r = rects[e.rect]
-    const x = side === 1 ? r.x + r.w + opts.stub : r.x - opts.stub
+    // 脇の狭い辺(図の幅いっぱいの広い箱)では、まっすぐ出す部分を脇に入るだけ短くする。図を広げて線を通すと、
+    // 本文の列の幅をはみ出し、線が枠の外で切れるため
+    const room = side === 1 ? area.x + area.w - (r.x + r.w) : r.x - area.x
+    const len = Math.min(opts.stub, room - CELL)
+    const x = side === 1 ? r.x + r.w + len : r.x - len
     const i = ci(x), j = cj(e.y)
     if (i < 0 || i >= cols || j < 0 || j >= rows || blocked[j * cols + i]) return -1
     return j * cols + i
@@ -211,7 +215,7 @@ export function routeWires(rects: Rect[], wires: Wire[], area: Rect, opts: { stu
     const px = (r: Rect, s: Side) => (s === 1 ? r.x + r.w : r.x)
     if (!found) {
       // 道がない(箱で囲まれている): 右の辺どうしをそのまま結ぶ
-      const x = Math.max(px(a, 1), px(b, 1)) + opts.stub
+      const x = Math.min(area.x + area.w, Math.max(px(a, 1), px(b, 1)) + opts.stub)
       out.set(w.id, [{ x: px(a, 1), y: w.from.y }, { x, y: w.from.y }, { x, y: w.to.y }, { x: px(b, 1), y: w.to.y }])
       continue
     }

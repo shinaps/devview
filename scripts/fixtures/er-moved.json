@@ -1,0 +1,38 @@
+{
+  "specVersion": "0.1",
+  "feature": { "id": "er-moved", "title": "メンバーの所属をワークスペースに移す", "summary": "メンバーの所属先をテナントからワークスペースに変え、招待者の列を消す。", "updated": "2026-12-10" },
+  "components": [{ "id": "db", "name": "DB", "kind": "db", "tech": "PostgreSQL" }],
+  "connections": [],
+  "data": {
+    "tables": [
+      {
+        "store": "db",
+        "name": "tenants",
+        "columns": [
+          { "name": "id", "type": "TEXT", "key": "PK" },
+          { "name": "name", "type": "TEXT" }
+        ]
+      },
+      {
+        "store": "db",
+        "name": "workspaces",
+        "change": "new",
+        "columns": [
+          { "name": "id", "type": "TEXT", "key": "PK" },
+          { "name": "tenant_id", "type": "TEXT", "key": "IDX", "ref": "tenants.id" }
+        ]
+      },
+      {
+        "store": "db",
+        "name": "members",
+        "columns": [
+          { "name": "id", "type": "TEXT", "key": "PK" },
+          { "name": "owner_id", "type": "TEXT", "key": "IDX", "ref": "workspaces.id", "change": "modified", "before": { "ref": "tenants.id" }, "desc": "所属するワークスペース(前はテナント)。" },
+          { "name": "invited_by", "type": "TEXT", "null": true, "ref": "members.id", "change": "removed" },
+          { "name": "legacy_tenant_id", "type": "TEXT", "ref": "tenants.id", "change": "removed" },
+          { "name": "email", "type": "TEXT", "key": "UQ" }
+        ]
+      }
+    ]
+  }
+}

@@ -103,6 +103,8 @@ for (const f of archFiles) execFileSync("node", [join(root, "packages/cli/bin/de
 // 未決事項・目次・実装レビューの要約・列の名前の変更を確かめる文書は、単独でも書き出す(文書の切り替えの並びに頼らずに開くため)
 execFileSync("node", [join(root, "packages/cli/bin/devview.js"), "publish", join(root, "scripts/fixtures/decide-review.json"), "-o", join(dir, "decide.html")], { stdio: "ignore" })
 execFileSync("node", [join(root, "packages/cli/bin/devview.js"), "publish", join(root, "scripts/fixtures/warehouse.json"), "-o", join(dir, "warehouse.html")], { stdio: "ignore" })
+// 参照先を変えた外部キーと、削除する外部キーのある ER 図
+execFileSync("node", [join(root, "packages/cli/bin/devview.js"), "publish", join(root, "scripts/fixtures/er-moved.json"), "-o", join(dir, "er-moved.html")], { stdio: "ignore" })
 
 // 手続き型の API・前提の置き場所・IMPORTANT の囲みを確かめる文書も、単独で書き出す
 execFileSync("node", [join(root, "packages/cli/bin/devview.js"), "publish", join(root, "scripts/fixtures/procedure.json"), "-o", join(dir, "procedure.html")], { stdio: "ignore" })
@@ -1242,6 +1244,37 @@ const checkErLayout = async () => {
     return { inside: v.left >= f.left - 1 && v.right <= f.right + 1 && v.top >= f.top - 1 && v.bottom <= f.bottom + 1, top: v.top - f.top, mid: v.left + v.width / 2 - (f.left + f.width / 2) }
   })
   if (!o.inside && (o.top < 0 || o.top > 40 || Math.abs(o.mid) > 2)) fail(`大きく見るで開いた直後に、全体が枠に入らず、図の上端・中央からも始まらない(上 ${Math.round(o.top)}px・中心のずれ ${Math.round(o.mid)}px)`)
+  await page.keyboard.press("Escape")
+  // どの ER 図も、図の幅が枠(本文の列)をはみ出さない。線の両端は、どれも両端のテーブルの左右の辺の上にある
+  // (削除する関係・参照先を変えた関係の線も、その列の箱から出る。er-moved はその材料)
+  for (const file of ["catalog.html", "warehouse.html", "er-moved.html"]) {
+    await page.goto(base + file)
+    const ers = page.locator('main [data-block="er"]')
+    await ers.first().locator("[data-rel]").first().waitFor({ timeout: 8000 }).catch(() => fail(`${file} の ER 図に線がない`))
+    for (const one of await ers.all()) {
+      await one.scrollIntoViewIfNeeded()
+      await one.locator("[data-zoom-view]").waitFor({ timeout: 5000 }).catch(() => {})
+      const bad = await one.evaluate((e) => {
+        const out = []
+        const frame = e.querySelector('[role="group"]')
+        const view = e.querySelector("[data-zoom-view]")
+        if (view.offsetWidth > frame.clientWidth + 1) out.push(`図の幅 ${view.offsetWidth}px が枠の幅 ${frame.clientWidth}px をはみ出す`)
+        const box = (n) => {
+          const b = view.querySelector(`[data-copy="${CSS.escape(n)}"]`)
+          return b && { x: b.offsetLeft, y: b.offsetTop, w: b.offsetWidth, h: b.offsetHeight }
+        }
+        const onSide = (p, b) => b && (Math.abs(p.x - b.x) < 1.5 || Math.abs(p.x - b.x - b.w) < 1.5) && p.y > b.y && p.y < b.y + b.h
+        for (const r of view.querySelectorAll("g[data-rel]")) {
+          const n = (r.querySelector("path").getAttribute("d").match(/-?[\d.]+/g) ?? []).map(Number)
+          const first = { x: n[0], y: n[1] }, last = { x: n[n.length - 2], y: n[n.length - 1] }
+          if (!onSide(first, box(r.dataset.from)) || !onSide(last, box(r.dataset.to))) out.push(`${r.dataset.rel} の線が両端のテーブルの辺から出ていない`)
+        }
+        return out
+      })
+      for (const b of bad) fail(`${file}: ${b}`)
+    }
+  }
+  if (!(await page.locator('main [data-block="er"] g[data-change="removed"]').count())) fail("er-moved.html に削除する関係の線がない")
   await ctx.close()
 }
 

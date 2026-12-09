@@ -1,6 +1,6 @@
 import { columnKeys, columnRef, primaryKey, type ChangeKind, type Column, type Table } from "@shinaps/devview-schema"
 import { Clock, Database } from "lucide-react"
-import { Fragment, useState } from "react"
+import { Fragment, useRef, useState } from "react"
 import { Change, DIFF_BG, DIFF_NUM, KindIcon } from "../components/parts"
 import { useFitLayout, ZoomPane } from "../components/ZoomPane"
 import { type Aim } from "../lib/fit"
@@ -212,7 +212,8 @@ async function layout(tables: Table[], rels: Rel[], aim: Aim, stores: Map<string
   wires.sort((a, b) => near.get(a.group)! - near.get(b.group)! || a.group.localeCompare(b.group) || dist(a) - dist(b))
   const right = Math.max(0, ...rects.map((r) => r.x + r.w))
   const bottom = Math.max(0, ...rects.map((r) => r.y + r.h))
-  const room = Math.max(aim.width - 2 * MARGIN, right + STUB + rem(0.5))
+  // 線を通す範囲は列の幅まで(広い箱の脇が狭ければ、線のまっすぐな部分を短くして中に収める)
+  const room = Math.max(aim.width - 2 * MARGIN, right)
   const routed = routeWires(rects, wires, { x: 0, y: -GAP_Y, w: room, h: bottom + 2 * GAP_Y }, { stub: STUB, detour: DETOUR })
   // 箱と線の全体を、余白を付けて左上から置く
   const pts = [...routed.values()].flat()
@@ -605,16 +606,6 @@ function ErCanvas({ laid, rels, hover, setHover }: { laid: Laid; rels: Rel[]; ho
   )
 }
 
-/**
- * 配置は列の幅だけで決まり、流す向き(aim.dir)には依らない。useFitLayout は向きの候補ごとに呼ぶので、同じ幅の配置は1度だけ求める
- */
-const memo = new WeakMap<Table[], Map<number, Promise<Laid>>>()
-function cached(tables: Table[], width: number, make: () => Promise<Laid>) {
-  const m = memo.get(tables) ?? new Map<number, Promise<Laid>>()
-  memo.set(tables, m)
-  if (!m.has(width)) m.set(width, make())
-  return m.get(width)!
-}
 
 /**
  * ER図(```devview の後ろのつながったテーブル、または tables)。テーブルを箱、外部キー(列の ref)を線にして、列の幅に入るだけ横にも並べる。
@@ -632,7 +623,15 @@ export function ErDiagram({ tables }: { tables: Table[] }) {
   // tables は描くたびに新しい配列になるので、中身で比べる
   // 文字の形を読み終えたら並べ直す(説明の行数と箱の幅は、実際の文字の形で測るため)
   const fonts = useFontsVersion()
-  const { ref, laid, onMove } = useFitLayout(JSON.stringify([tables, [...stores], fonts]), (aim) => cached(tables, aim.width, () => layout(tables, rels, aim, stores)))
+  const key = JSON.stringify([tables, [...stores], fonts])
+  // 配置は列の幅だけで決まり、流す向き(aim.dir)には依らない。useFitLayout は向きの候補ごとに呼ぶので、同じ中身・同じ幅の配置は1度だけ求める
+  const memo = useRef<{ key: string; byWidth: Map<number, Promise<Laid>> }>({ key: "", byWidth: new Map() })
+  const { ref, laid, onMove } = useFitLayout(key, (aim) => {
+    if (memo.current.key !== key) memo.current = { key, byWidth: new Map() }
+    const m = memo.current.byWidth
+    if (!m.has(aim.width)) m.set(aim.width, layout(tables, rels, aim, stores))
+    return m.get(aim.width)!
+  })
   return (
     <div ref={ref}>
       {laid ? (
