@@ -35,9 +35,9 @@ export function Doc() {
         <div className="min-w-0">
           <header className="mb-6">
             <h1 className="text-xl font-semibold tracking-[-0.02em]">{f.title}</h1>
-            {f.summary && <p className="mt-1.5 max-w-[70ch] text-base text-muted-foreground">{f.summary}</p>}
+            {f.summary && <p className="mt-1.5 max-w-read text-base text-muted-foreground">{f.summary}</p>}
           </header>
-          <article className="text-[15px] leading-[1.8]">
+          <article className="text-base leading-[1.8]">
             {blocks.map((b, i) => (
               <Block key={i} block={b} />
             ))}
@@ -53,7 +53,7 @@ function Block({ block: b }: { block: DocBlock }) {
   switch (b.type) {
     case "md":
       return (
-        <div className="max-w-[72ch]">
+        <div className="max-w-read">
           <Markdown text={b.text} />
         </div>
       )
@@ -102,7 +102,7 @@ function Block({ block: b }: { block: DocBlock }) {
       )
     case "timeline":
       return (
-        <ol data-block="timeline" className="my-6 grid max-w-[80ch] grid-cols-[max-content_1rem_minmax(0,1fr)] gap-x-3 text-sm leading-normal">
+        <ol data-block="timeline" className="my-6 grid max-w-read grid-cols-[max-content_1rem_minmax(0,1fr)] gap-x-3 text-sm leading-normal">
           {b.items.map((x, i) => (
             // 時刻の列を全行でそろえ(行は contents にして ol の列に載せる)、点と縦線でつなぐ。障害の振り返りや作業の記録を、上から時間の順に読む
             <li key={i} className="contents">
@@ -226,7 +226,7 @@ function DecisionCard({ id }: { id: string }) {
         <span className="min-w-0 flex-1 text-base font-semibold">{d.title}</span>
       </CardHead>
       <div className="grid gap-2.5 pt-3.5 pr-4.5 pb-4.5 pl-[62px] text-sm max-md:pl-4.5">
-        {d.why && <p className="text-[15px] leading-relaxed">{d.why}</p>}
+        {d.why && <p className="text-base leading-relaxed">{d.why}</p>}
         {d.alt && (
           <p className="text-muted-foreground">
             <span className="font-medium text-ink">見送った案</span>: {d.alt}

@@ -240,6 +240,20 @@ for (const [name, sandbox] of Object.entries(frames)) {
           const left = await app.locator('aside[aria-label="インスペクタ"], main [aria-expanded]').count()
           if (left) throw new Error(`押して開く所が ${left} 個ある`)
         })
+        // 文字は 1rem 以上。1rem 未満は text-fine(ピル・札・図の線の上の札・目盛り・ID など、styles.css に理由とともに書いた例外)だけに許す
+        await step(`spec ${s} font size`, async () => {
+          const small = await app.locator("#root").evaluate((root) => {
+            const rem = parseFloat(getComputedStyle(document.documentElement).fontSize)
+            const out = []
+            for (const el of root.querySelectorAll("*")) {
+              if (![...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())) continue
+              if (!el.getClientRects().length || el.closest(".text-fine")) continue
+              if (parseFloat(getComputedStyle(el).fontSize) < rem - 0.01) out.push(`${el.tagName.toLowerCase()}「${el.textContent.trim().slice(0, 16)}」${getComputedStyle(el).fontSize}`)
+            }
+            return out
+          })
+          if (small.length) throw new Error(`1rem 未満の文字が ${small.length} 個(例外の text-fine でない): ${small.slice(0, 5).join(" / ")}`)
+        })
         // ⌘K: 出す要素はどれも、文書の中に移り先の部品がある(押しても何も起きない候補を出さない)
         await step(`spec ${s} palette`, async () => {
           await page.keyboard.press(process.platform === "darwin" ? "Meta+k" : "Control+k")

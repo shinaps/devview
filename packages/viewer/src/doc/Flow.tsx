@@ -53,7 +53,7 @@ export function EndpointCard({ e }: { e: Endpoint }) {
     <Card data-ref={e.id}>
       <CardHead>
         <Method method={e.method} />
-        <code className="min-w-0 text-[15px] font-semibold wrap-anywhere">{e.path}</code>
+        <code className="min-w-0 text-base font-semibold wrap-anywhere">{e.path}</code>
         <Change change={e.change} />
         <ReviewOf id={e.id} label />
         <ImpactOf id={e.id} />
@@ -63,12 +63,12 @@ export function EndpointCard({ e }: { e: Endpoint }) {
         </span>
       </CardHead>
       <div className="grid gap-3.5 px-4.5 pt-3.5 pb-4.5 text-sm">
-        {e.summary && <p className="text-[15px]">{e.summary}</p>}
+        {e.summary && <p className="text-base">{e.summary}</p>}
         {e.request.length > 0 && (
           <Part
             head={
               <>
-                <ArrowDownToLine size={12} aria-hidden="true" />
+                <ArrowDownToLine aria-hidden="true" />
                 受け取る
               </>
             }
@@ -79,7 +79,7 @@ export function EndpointCard({ e }: { e: Endpoint }) {
         <Part
           head={
             <>
-              <ArrowUpFromLine size={12} aria-hidden="true" />
+              <ArrowUpFromLine aria-hidden="true" />
               返す <code>{e.response.status}</code>
             </>
           }
@@ -124,7 +124,7 @@ export function FlowBlock({ flow, first, anchor }: { flow: Flow; first?: boolean
   return (
     <section {...(anchor ? { "data-ref": flow.id } : { "data-copy": flow.id })} className={first ? undefined : "border-t border-line"}>
       <div className="flex items-center gap-2.5 px-4.5 pt-3.5 pb-1 text-sm">
-        <Workflow size={14} strokeWidth={1.75} aria-hidden="true" className="text-faint" />
+        <Workflow strokeWidth={1.75} aria-hidden="true" className="text-faint" />
         <RowId>{flow.id}</RowId>
         <span className="min-w-0 font-medium">{flow.title}</span>
         <span className="ml-auto flex items-center gap-2">

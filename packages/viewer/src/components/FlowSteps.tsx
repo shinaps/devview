@@ -138,19 +138,19 @@ export function FlowSteps({ flow }: { flow: Flow }) {
       <div className="grid gap-2 text-sm leading-normal">
         <ArchCanvas route={route} />
         {active && !onEdge && (
-          <div data-caption aria-live="polite" className="rounded-lg bg-soft px-3.5 py-2.5 text-[15px] leading-relaxed">
+          <div data-caption aria-live="polite" className="rounded-lg bg-soft px-3.5 py-2.5 text-base leading-relaxed">
             <CaptionBody flow={flow} steps={active} />
           </div>
         )}
         <div data-player className="flex items-center gap-1.5 rounded-lg border border-line bg-panel px-2 py-1.5 text-xs">
           <PlayerButton label="前へ" onClick={() => move(-1)}>
-            <ChevronLeft size={14} aria-hidden="true" />
+            <ChevronLeft aria-hidden="true" />
           </PlayerButton>
           <PlayerButton label={playing ? "止める" : "再生"} onClick={toggle} pressed={playing}>
-            {playing ? <Pause size={14} aria-hidden="true" /> : <Play size={14} aria-hidden="true" />}
+            {playing ? <Pause aria-hidden="true" /> : <Play aria-hidden="true" />}
           </PlayerButton>
           <PlayerButton label="次へ" onClick={() => move(1)}>
-            <ChevronRight size={14} aria-hidden="true" />
+            <ChevronRight aria-hidden="true" />
           </PlayerButton>
           {/* 時間で伸びるバー。場面の区切りに切れ目を入れ、伸びたバーが区切りを越えると次の場面に変わる。区切りの間を押すとその場面へ */}
           <div className="relative mx-1 flex h-2 min-w-0 flex-1 overflow-hidden rounded-full bg-line">
@@ -210,17 +210,17 @@ function CaptionBody({ flow, steps }: { flow: Flow; steps: number[] }) {
             </span>
             <span className="grid min-w-0 gap-0.5">
               {multi && s.story && (
-                <span className="text-2xs text-muted-foreground">
+                <span className="text-sm text-muted-foreground">
                   {s.story} {model.spec.stories.find((x) => x.id === s.story)?.want}
                 </span>
               )}
               <span className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted-foreground">
                 <CompName model={model} id={s.from} />
-                {back ? <CornerDownLeft size={12} aria-label="に返す" /> : <ArrowRight size={12} aria-label="へ" />}
+                {back ? <CornerDownLeft aria-label="に返す" /> : <ArrowRight aria-label="へ" />}
                 <CompName model={model} id={s.to} />
                 <span>:</span>
                 <span className={cn("font-medium text-ink", s.change === "removed" && "text-err line-through")}>{s.label}</span>
-                {s.type === "async" && <span className="rounded border border-line px-1 text-2xs">待たない</span>}
+                {s.type === "async" && <span className="rounded border border-line px-1 text-fine">待たない</span>}
                 {s.change && <Pill change={s.change} />}
               </span>
               {sayOf(s) && <Markdown text={sayOf(s)} inline />}

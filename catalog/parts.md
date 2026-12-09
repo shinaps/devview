@@ -303,7 +303,17 @@ API ごとのカードに、説明・受け取る項目・返す項目・エラ�
 ```
 ````
 
-```devview er
+```devview er photos users
+```
+
+テーブルが多くても読めるように、線は参照される列の右の辺から外部キーの列の左の辺へ、構成図と同じ直交の線で結びます。テーブルに指を置くと、そのテーブルの線とつながる相手だけが強調されます。図は構成図と同じく、ボタンか Ctrl/⌘ + ホイール(ピンチ)で拡大縮小し、ドラッグで動かせます。次は EC(マルチテナントの SaaS)の15個のテーブルです。1対多・1対1(`payments.order_id` は `UQ`、`member_profiles.member_id` は主キー)・多対多の中間テーブル(`product_tags`)・自己参照(`categories.parent_id`、`members.invited_by`)・同じテーブルへの複数の外部キー(`orders` の届け先と請求先)を含みます。
+
+````markdown
+```devview er plans tenants members member_profiles addresses stores categories products tags product_tags orders order_items payments shipments audit_logs
+```
+````
+
+```devview er plans tenants members member_profiles addresses stores categories products tags product_tags orders order_items payments shipments audit_logs
 ```
 
 ### ストーリーとフロー

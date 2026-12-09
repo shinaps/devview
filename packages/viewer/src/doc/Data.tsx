@@ -52,7 +52,7 @@ function StoreIcon({ store }: { store: string }) {
     <KindIcon kind={c.kind} size="sm" />
   ) : (
     <span className="grid size-6 flex-none place-items-center rounded-md border border-line bg-soft text-faint">
-      <FileJson size={14} aria-hidden="true" />
+      <FileJson aria-hidden="true" />
     </span>
   )
 }

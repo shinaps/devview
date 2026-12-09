@@ -7,15 +7,17 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode
 import { cn } from "@/lib/utils"
 import { KindIcon, Pill, ReviewMark } from "../components/parts"
 import { ZoomButtons } from "../components/ZoomPane"
+import { FONT, rem } from "../lib/measure"
+import { roundedPath } from "../lib/path"
 import { useSpecData, useUI } from "../lib/store"
 
 const elk = new ELK()
-/** 部品の箱の大きさ。ELK・React Flow・ノードの見た目はすべてこの値を使う */
-const NW = 204
-const NH = 62
-/** 線のラベルの箱(text-2xs の行高 16px と枠線、左右 px-1.5) */
-const LABEL_H = 18
-const LABEL_PAD_X = 14
+/** 部品の箱の大きさ(rem から取る)。ELK・React Flow・ノードの見た目はすべてこの値を使う */
+const NW = rem(16)
+const NH = rem(4.75)
+/** 線のラベルの箱(text-fine の行高と上下の枠線、左右の余白) */
+const LABEL_H = rem(1.25) + 2
+const LABEL_PAD_X = rem(1)
 
 type Pt = { x: number; y: number }
 type CompData = { id: string; name: string; tech: string; kind: ComponentKind; change?: ChangeKind; review?: ReviewStatusKind; desc?: string; state: "rel" | "dim" | "idle"; flash: boolean; impacts: string[] }
@@ -28,9 +30,9 @@ let measureCtx: CanvasRenderingContext2D | null = null
 /** ラベルの文字幅を実際のフォントで測る */
 function labelWidth(text: string) {
   measureCtx ??= document.createElement("canvas").getContext("2d")
-  if (!measureCtx) return [...text].length * 11 + LABEL_PAD_X
+  if (!measureCtx) return [...text].length * FONT.fine + LABEL_PAD_X
   const font = getComputedStyle(document.documentElement).getPropertyValue("--font-sans").trim() || "sans-serif"
-  measureCtx.font = `500 11px ${font}`
+  measureCtx.font = `500 ${FONT.fine}px ${font}`
   return Math.ceil(measureCtx.measureText(text).width) + LABEL_PAD_X
 }
 
@@ -244,13 +246,13 @@ function placeLabels(paths: Pt[][], labels: (string | undefined)[], obstacles: B
 /** 間隔の設定。ELK はこれを子のグラフ(ゾーンの中)に引き継がないので、ゾーンにも同じものを渡す。
  *  渡さないとゾーンの中だけ層の間が既定の 20px に縮み、隣り合う部品の間の線にラベルが入らない */
 const SPACING = {
-  "elk.layered.spacing.nodeNodeBetweenLayers": "48",
+  "elk.layered.spacing.nodeNodeBetweenLayers": String(rem(3)),
   // 線と部品の間を広めに取り、行き先の手前の横区間にラベルを置けるようにする
-  "elk.layered.spacing.edgeNodeBetweenLayers": "64",
-  "elk.layered.spacing.edgeEdgeBetweenLayers": "14",
-  "elk.spacing.edgeEdge": "14",
-  "elk.spacing.portPort": "18",
-  "elk.spacing.nodeNode": "24",
+  "elk.layered.spacing.edgeNodeBetweenLayers": String(rem(4)),
+  "elk.layered.spacing.edgeEdgeBetweenLayers": String(rem(0.875)),
+  "elk.spacing.edgeEdge": String(rem(0.875)),
+  "elk.spacing.portPort": String(rem(1.125)),
+  "elk.spacing.nodeNode": String(rem(1.5)),
 }
 
 type Dir = "RIGHT" | "DOWN"
@@ -293,14 +295,14 @@ async function layoutDir(spec: Spec, dir: Dir): Promise<Laid> {
         "elk.layered.mergeEdges": "false",
         // 交差を減らす探索を増やす。部品は多くても数十なので、計算時間は問題にならない
         "elk.layered.thoroughness": "100",
-        "elk.padding": "[top=24,left=24,bottom=24,right=24]",
+        "elk.padding": `[top=${rem(1.5)},left=${rem(1.5)},bottom=${rem(1.5)},right=${rem(1.5)}]`,
       },
       children: [
         ...spec.zones
           .filter((z) => spec.components.some((c) => c.zone === z.id))
           .map((z) => ({
             id: `zone:${z.id}`,
-            layoutOptions: { ...SPACING, "elk.padding": "[top=40,left=14,bottom=14,right=14]" },
+            layoutOptions: { ...SPACING, "elk.padding": `[top=${rem(2.5)},left=${rem(0.875)},bottom=${rem(0.875)},right=${rem(0.875)}]` },
             children: spec.components.filter((c) => c.zone === z.id).map((c) => leaf(c.id)),
           })),
         ...spec.components.filter((c) => !inZone.has(c.id)).map((c) => leaf(c.id)),
@@ -404,16 +406,16 @@ const CompNode = memo(function CompNode({ data }: NodeProps<Node<CompData>>) {
       <KindIcon kind={data.kind} />
       <span className="flex min-w-0 flex-col">
         {/* 部品の箱は配置のために幅が決まっている(NW)ので、長い名前・技術だけは切って全文をホバーで出す */}
-        <span data-clip className={cn("min-w-0 truncate text-sm font-semibold", data.change === "removed" && "text-muted-foreground line-through")} title={data.name}>
+        <span data-clip className={cn("min-w-0 truncate text-base font-semibold", data.change === "removed" && "text-muted-foreground line-through")} title={data.name}>
           {data.name}
         </span>
-        <span data-clip className="min-w-0 truncate text-2xs text-muted-foreground" title={data.tech}>
+        <span data-clip className="min-w-0 truncate text-sm text-muted-foreground" title={data.tech}>
           {data.tech}
         </span>
       </span>
       <span className="ml-auto flex flex-none items-center gap-1.5">
         {/* 影響がある部品は、図の上でも目に入るようにする */}
-        {data.impacts.length > 0 && <Zap size={14} strokeWidth={2.25} className="text-mod" aria-label={`影響 ${data.impacts.join(", ")}`} />}
+        {data.impacts.length > 0 && <Zap strokeWidth={2.25} className="size-4 text-mod" aria-label={`影響 ${data.impacts.join(", ")}`} />}
         {data.review && <ReviewMark status={data.review} />}
       </span>
       <Handle type="source" position={Position.Right} className={handleClass} isConnectable={false} />
@@ -428,23 +430,6 @@ const ZoneNode = memo(function ZoneNode({ data }: NodeProps<Node<ZoneData>>) {
     </div>
   )
 })
-
-/** ELK が引いた直交ルートを、角を丸めたパスにする */
-function roundedPath(pts: Pt[], r = 14) {
-  if (pts.length < 2) return ""
-  let d = `M${pts[0].x},${pts[0].y}`
-  for (let i = 1; i < pts.length - 1; i++) {
-    const [a, b, c] = [pts[i - 1], pts[i], pts[i + 1]]
-    const d1 = Math.hypot(b.x - a.x, b.y - a.y)
-    const d2 = Math.hypot(c.x - b.x, c.y - b.y)
-    const k = Math.min(r, d1 / 2, d2 / 2)
-    const p1 = { x: b.x + ((a.x - b.x) / d1) * k, y: b.y + ((a.y - b.y) / d1) * k }
-    const p2 = { x: b.x + ((c.x - b.x) / d2) * k, y: b.y + ((c.y - b.y) / d2) * k }
-    d += ` L${p1.x},${p1.y} Q${b.x},${b.y} ${p2.x},${p2.y}`
-  }
-  const last = pts[pts.length - 1]
-  return d + ` L${last.x},${last.y}`
-}
 
 function ElkEdge({ data, markerEnd, markerStart }: EdgeProps<Edge<EdgeData>>) {
   if (!data) return null
@@ -465,7 +450,7 @@ function ElkEdge({ data, markerEnd, markerStart }: EdgeProps<Edge<EdgeData>>) {
             onPointerEnter={() => data.onHover(true)}
             onPointerLeave={() => data.onHover(false)}
             className={cn(
-              "nodrag nopan pointer-events-auto absolute rounded-sm border border-line-2 bg-panel text-center text-2xs font-medium whitespace-nowrap text-muted-foreground",
+              "nodrag nopan pointer-events-auto absolute rounded-sm border border-line-2 bg-panel text-center text-fine font-medium whitespace-nowrap text-muted-foreground",
               data.removed && "text-err line-through",
               data.state === "on" && "border-primary-ring bg-primary-soft text-primary",
               data.state === "dim" && "opacity-45",
@@ -487,7 +472,7 @@ function ElkEdge({ data, markerEnd, markerStart }: EdgeProps<Edge<EdgeData>>) {
         <EdgeLabelRenderer>
           {/* フローの手順の番号。ラベルの上(ラベルがなければ線の中ほど)に置く。左右に置くと部品に隠れることがある */}
           <div
-            className="nodrag nopan pointer-events-none absolute rounded-full bg-primary px-1.5 text-2xs leading-4 font-semibold whitespace-nowrap text-white tabular-nums"
+            className="nodrag nopan pointer-events-none absolute rounded-full bg-primary px-1.5 text-fine font-semibold whitespace-nowrap text-white tabular-nums"
             style={{ transform: box ? `translate(${box.x + box.w / 2}px, ${box.y}px) translate(-50%, calc(-100% - 2px))` : `translate(${mid(data.points).x}px, ${mid(data.points).y}px) translate(-50%, -50%)` }}
           >
             {data.nums.map(circled).join("")}

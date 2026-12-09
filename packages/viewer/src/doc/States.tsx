@@ -1,13 +1,13 @@
 import type { StateEdge } from "@shinaps/devview-schema"
 import ELK, { type ElkNode } from "elkjs/lib/elk.bundled.js"
 import { useEffect, useState } from "react"
-import { textWidth } from "../lib/measure"
+import { FONT, rem, textWidth } from "../lib/measure"
 import { ZoomPane } from "../components/ZoomPane"
 
 const elk = new ELK()
-const NODE_H = 36
-const PAD_X = 28
-const LABEL_H = 18
+const NODE_H = rem(2.5)
+const PAD_X = rem(2)
+const LABEL_H = rem(1.25)
 
 type Pt = { x: number; y: number }
 type Laid = { width: number; height: number; nodes: { id: string; x: number; y: number; w: number }[]; edges: { pts: Pt[]; label?: { text: string; x: number; y: number; w: number } }[] }
@@ -20,18 +20,18 @@ async function layout(edges: StateEdge[]): Promise<Laid> {
       "elk.algorithm": "layered",
       "elk.direction": "RIGHT",
       "elk.edgeRouting": "SPLINES",
-      "elk.layered.spacing.nodeNodeBetweenLayers": "72",
-      "elk.spacing.nodeNode": "28",
+      "elk.layered.spacing.nodeNodeBetweenLayers": String(rem(4.5)),
+      "elk.spacing.nodeNode": String(rem(1.75)),
       "elk.spacing.edgeLabel": "4",
       "elk.edgeLabels.inline": "true",
-      "elk.padding": "[top=12,left=12,bottom=12,right=12]",
+      "elk.padding": `[top=${rem(0.75)},left=${rem(0.75)},bottom=${rem(0.75)},right=${rem(0.75)}]`,
     },
-    children: names.map((n) => ({ id: n, width: textWidth(n, 13, 600) + PAD_X, height: NODE_H })),
+    children: names.map((n) => ({ id: n, width: textWidth(n, FONT.sm, 600) + PAD_X, height: NODE_H })),
     edges: edges.map((e, i) => ({
       id: `e${i}`,
       sources: [e.from],
       targets: [e.to],
-      labels: e.label ? [{ text: e.label, width: textWidth(e.label, 11, 500) + 12, height: LABEL_H }] : [],
+      labels: e.label ? [{ text: e.label, width: textWidth(e.label, FONT.fine, 500) + rem(0.75), height: LABEL_H }] : [],
     })),
   }
   const out = await elk.layout(graph)
@@ -93,7 +93,7 @@ export function StateDiagram({ edges }: { edges: StateEdge[] }) {
             e.label && (
               <g key={i}>
                 <rect x={e.label.x} y={e.label.y} width={e.label.w} height={LABEL_H} rx={4} className="fill-panel stroke-line" />
-                <text x={e.label.x + e.label.w / 2} y={e.label.y + LABEL_H / 2} textAnchor="middle" dominantBaseline="central" className="fill-muted-foreground text-2xs font-medium">
+                <text x={e.label.x + e.label.w / 2} y={e.label.y + LABEL_H / 2} textAnchor="middle" dominantBaseline="central" className="fill-muted-foreground text-fine font-medium">
                   {e.label.text}
                 </text>
               </g>
@@ -102,7 +102,7 @@ export function StateDiagram({ edges }: { edges: StateEdge[] }) {
         {laid.nodes.map((n) => (
           <g key={n.id}>
             <rect x={n.x} y={n.y} width={n.w} height={NODE_H} rx={NODE_H / 2} className="fill-raised stroke-line-2" strokeWidth={1.25} />
-            <text x={n.x + n.w / 2} y={n.y + NODE_H / 2} textAnchor="middle" dominantBaseline="central" className="fill-ink text-[13px] font-semibold">
+            <text x={n.x + n.w / 2} y={n.y + NODE_H / 2} textAnchor="middle" dominantBaseline="central" className="fill-ink text-sm font-semibold">
               {n.id}
             </text>
           </g>

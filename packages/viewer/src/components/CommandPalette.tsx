@@ -63,7 +63,7 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
             <CommandGroup heading="見出し">
               {heads.map((h, i) => (
                 <CommandItem key={i} value={`head:${i}`} keywords={[h.text]} onSelect={run}>
-                  <Hash size={15} strokeWidth={1.75} aria-hidden="true" />
+                  <Hash strokeWidth={1.75} aria-hidden="true" />
                   <Hi text={h.text} q={q} />
                 </CommandItem>
               ))}
@@ -78,7 +78,7 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
                   const text = KIND[r.kind].titled ? `${r.label} ${r.title ?? ""}` : r.label
                   return (
                     <CommandItem key={r.id} value={`ref:${r.id}`} keywords={[text, r.id, r.title ?? ""]} onSelect={run}>
-                      {comp ? <KindGlyph kind={comp.kind} size={15} className="[&_svg]:text-kind!" /> : <Icon size={15} strokeWidth={1.75} aria-hidden="true" />}
+                      {comp ? <KindGlyph kind={comp.kind} className="[&_svg]:text-kind!" /> : <Icon strokeWidth={1.75} aria-hidden="true" />}
                       <span className="min-w-0">
                         <Hi text={text} q={q} />
                       </span>
@@ -90,7 +90,7 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
           )}
           <CommandGroup heading="操作">
             <CommandItem value="act:copy" keywords={["スペックのJSONをコピー", "copy json"]} onSelect={run}>
-              <Copy size={15} strokeWidth={1.75} aria-hidden="true" />
+              <Copy strokeWidth={1.75} aria-hidden="true" />
               <Hi text="スペックのJSONをコピー" q={q} />
             </CommandItem>
           </CommandGroup>

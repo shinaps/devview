@@ -1,0 +1,513 @@
+{
+ "tables": [
+  {
+   "store": "db",
+   "name": "plans",
+   "accessedBy": [
+    "api"
+   ],
+   "columns": [
+    {
+     "name": "id",
+     "type": "TEXT",
+     "key": "PK",
+     "desc": ""
+    },
+    {
+     "name": "name",
+     "type": "TEXT",
+     "key": "",
+     "desc": ""
+    },
+    {
+     "name": "monthly_price",
+     "type": "INTEGER",
+     "key": "",
+     "desc": ""
+    }
+   ]
+  },
+  {
+   "store": "db",
+   "name": "tenants",
+   "accessedBy": [
+    "api"
+   ],
+   "columns": [
+    {
+     "name": "id",
+     "type": "TEXT",
+     "key": "PK",
+     "desc": ""
+    },
+    {
+     "name": "name",
+     "type": "TEXT",
+     "key": "",
+     "desc": ""
+    },
+    {
+     "name": "plan_id",
+     "type": "TEXT",
+     "key": "IDX",
+     "desc": "契約中のプラン。",
+     "ref": "plans.id"
+    }
+   ]
+  },
+  {
+   "store": "db",
+   "name": "members",
+   "accessedBy": [
+    "api"
+   ],
+   "columns": [
+    {
+     "name": "id",
+     "type": "TEXT",
+     "key": "PK",
+     "desc": ""
+    },
+    {
+     "name": "tenant_id",
+     "type": "TEXT",
+     "key": "IDX",
+     "desc": "",
+     "ref": "tenants.id"
+    },
+    {
+     "name": "email",
+     "type": "TEXT",
+     "key": "UQ",
+     "desc": ""
+    },
+    {
+     "name": "invited_by",
+     "type": "TEXT",
+     "key": "",
+     "desc": "招待したメンバー(最初のメンバーはなし)。",
+     "ref": "members.id",
+     "null": true
+    }
+   ]
+  },
+  {
+   "store": "db",
+   "name": "member_profiles",
+   "accessedBy": [
+    "api"
+   ],
+   "columns": [
+    {
+     "name": "member_id",
+     "type": "TEXT",
+     "key": "PK",
+     "desc": "メンバーと1対1。",
+     "ref": "members.id"
+    },
+    {
+     "name": "display_name",
+     "type": "TEXT",
+     "key": "",
+     "desc": ""
+    },
+    {
+     "name": "avatar_url",
+     "type": "TEXT",
+     "key": "",
+     "desc": "",
+     "null": true
+    }
+   ]
+  },
+  {
+   "store": "db",
+   "name": "addresses",
+   "accessedBy": [
+    "api"
+   ],
+   "columns": [
+    {
+     "name": "id",
+     "type": "TEXT",
+     "key": "PK",
+     "desc": ""
+    },
+    {
+     "name": "member_id",
+     "type": "TEXT",
+     "key": "IDX",
+     "desc": "",
+     "ref": "members.id"
+    },
+    {
+     "name": "line1",
+     "type": "TEXT",
+     "key": "",
+     "desc": ""
+    },
+    {
+     "name": "city",
+     "type": "TEXT",
+     "key": "",
+     "desc": ""
+    }
+   ]
+  },
+  {
+   "store": "db",
+   "name": "stores",
+   "accessedBy": [
+    "api"
+   ],
+   "columns": [
+    {
+     "name": "id",
+     "type": "TEXT",
+     "key": "PK",
+     "desc": ""
+    },
+    {
+     "name": "tenant_id",
+     "type": "TEXT",
+     "key": "IDX",
+     "desc": "",
+     "ref": "tenants.id"
+    },
+    {
+     "name": "name",
+     "type": "TEXT",
+     "key": "",
+     "desc": ""
+    }
+   ]
+  },
+  {
+   "store": "db",
+   "name": "categories",
+   "accessedBy": [
+    "api"
+   ],
+   "columns": [
+    {
+     "name": "id",
+     "type": "TEXT",
+     "key": "PK",
+     "desc": ""
+    },
+    {
+     "name": "parent_id",
+     "type": "TEXT",
+     "key": "",
+     "desc": "親のカテゴリ(最上位はなし)。",
+     "ref": "categories.id",
+     "null": true
+    },
+    {
+     "name": "name",
+     "type": "TEXT",
+     "key": "",
+     "desc": ""
+    }
+   ]
+  },
+  {
+   "store": "db",
+   "name": "products",
+   "accessedBy": [
+    "api"
+   ],
+   "columns": [
+    {
+     "name": "id",
+     "type": "TEXT",
+     "key": "PK",
+     "desc": ""
+    },
+    {
+     "name": "store_id",
+     "type": "TEXT",
+     "key": "IDX",
+     "desc": "",
+     "ref": "stores.id"
+    },
+    {
+     "name": "category_id",
+     "type": "TEXT",
+     "key": "IDX",
+     "desc": "",
+     "ref": "categories.id",
+     "null": true
+    },
+    {
+     "name": "name",
+     "type": "TEXT",
+     "key": "",
+     "desc": ""
+    },
+    {
+     "name": "price",
+     "type": "INTEGER",
+     "key": "",
+     "desc": ""
+    }
+   ]
+  },
+  {
+   "store": "db",
+   "name": "tags",
+   "accessedBy": [
+    "api"
+   ],
+   "columns": [
+    {
+     "name": "id",
+     "type": "TEXT",
+     "key": "PK",
+     "desc": ""
+    },
+    {
+     "name": "tenant_id",
+     "type": "TEXT",
+     "key": "IDX",
+     "desc": "",
+     "ref": "tenants.id"
+    },
+    {
+     "name": "name",
+     "type": "TEXT",
+     "key": "",
+     "desc": ""
+    }
+   ]
+  },
+  {
+   "store": "db",
+   "name": "product_tags",
+   "accessedBy": [
+    "api"
+   ],
+   "columns": [
+    {
+     "name": "product_id",
+     "type": "TEXT",
+     "key": "PK",
+     "desc": "商品とタグの多対多をつなぐ。",
+     "ref": "products.id"
+    },
+    {
+     "name": "tag_id",
+     "type": "TEXT",
+     "key": "PK",
+     "desc": "",
+     "ref": "tags.id"
+    }
+   ]
+  },
+  {
+   "store": "db",
+   "name": "orders",
+   "accessedBy": [
+    "api"
+   ],
+   "columns": [
+    {
+     "name": "id",
+     "type": "TEXT",
+     "key": "PK",
+     "desc": ""
+    },
+    {
+     "name": "store_id",
+     "type": "TEXT",
+     "key": "IDX",
+     "desc": "",
+     "ref": "stores.id"
+    },
+    {
+     "name": "buyer_id",
+     "type": "TEXT",
+     "key": "IDX",
+     "desc": "",
+     "ref": "members.id"
+    },
+    {
+     "name": "shipping_address_id",
+     "type": "TEXT",
+     "key": "",
+     "desc": "届け先。",
+     "ref": "addresses.id"
+    },
+    {
+     "name": "billing_address_id",
+     "type": "TEXT",
+     "key": "",
+     "desc": "請求先(届け先と同じならなし)。",
+     "ref": "addresses.id",
+     "null": true,
+     "change": "new"
+    },
+    {
+     "name": "status",
+     "type": "TEXT",
+     "key": "",
+     "desc": ""
+    }
+   ],
+   "change": "modified"
+  },
+  {
+   "store": "db",
+   "name": "order_items",
+   "accessedBy": [
+    "api"
+   ],
+   "columns": [
+    {
+     "name": "id",
+     "type": "TEXT",
+     "key": "PK",
+     "desc": ""
+    },
+    {
+     "name": "order_id",
+     "type": "TEXT",
+     "key": "IDX",
+     "desc": "",
+     "ref": "orders.id"
+    },
+    {
+     "name": "product_id",
+     "type": "TEXT",
+     "key": "IDX",
+     "desc": "",
+     "ref": "products.id"
+    },
+    {
+     "name": "quantity",
+     "type": "INTEGER",
+     "key": "",
+     "desc": ""
+    },
+    {
+     "name": "unit_price",
+     "type": "INTEGER",
+     "key": "",
+     "desc": ""
+    }
+   ]
+  },
+  {
+   "store": "db",
+   "name": "payments",
+   "accessedBy": [
+    "api"
+   ],
+   "columns": [
+    {
+     "name": "id",
+     "type": "TEXT",
+     "key": "PK",
+     "desc": ""
+    },
+    {
+     "name": "order_id",
+     "type": "TEXT",
+     "key": "UQ",
+     "desc": "注文と1対1。",
+     "ref": "orders.id"
+    },
+    {
+     "name": "provider",
+     "type": "TEXT",
+     "key": "",
+     "desc": ""
+    },
+    {
+     "name": "amount",
+     "type": "INTEGER",
+     "key": "",
+     "desc": ""
+    }
+   ]
+  },
+  {
+   "store": "db",
+   "name": "shipments",
+   "accessedBy": [
+    "api"
+   ],
+   "columns": [
+    {
+     "name": "id",
+     "type": "TEXT",
+     "key": "PK",
+     "desc": ""
+    },
+    {
+     "name": "order_id",
+     "type": "TEXT",
+     "key": "IDX",
+     "desc": "",
+     "ref": "orders.id"
+    },
+    {
+     "name": "carrier",
+     "type": "TEXT",
+     "key": "",
+     "desc": ""
+    },
+    {
+     "name": "shipped_at",
+     "type": "TEXT",
+     "key": "",
+     "desc": "",
+     "null": true
+    }
+   ]
+  },
+  {
+   "store": "db",
+   "name": "audit_logs",
+   "accessedBy": [
+    "api"
+   ],
+   "columns": [
+    {
+     "name": "id",
+     "type": "TEXT",
+     "key": "PK",
+     "desc": ""
+    },
+    {
+     "name": "tenant_id",
+     "type": "TEXT",
+     "key": "IDX",
+     "desc": "",
+     "ref": "tenants.id"
+    },
+    {
+     "name": "actor_id",
+     "type": "TEXT",
+     "key": "",
+     "desc": "操作したメンバー(システムの操作はなし)。",
+     "ref": "members.id",
+     "null": true
+    },
+    {
+     "name": "action",
+     "type": "TEXT",
+     "key": "",
+     "desc": ""
+    },
+    {
+     "name": "created_at",
+     "type": "TEXT",
+     "key": "IDX",
+     "desc": ""
+    }
+   ],
+   "change": "new"
+  }
+ ]
+}

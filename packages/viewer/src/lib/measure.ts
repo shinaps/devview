@@ -1,3 +1,13 @@
+/**
+ * 1rem の px。図の箱や余白は rem で決め、ここで px に直して ELK や SVG に渡す
+ * (利用者が文字の大きさを変えても、図の中の文字と箱が同じ比で大きくなる。ブラウザの倍率は px ごと大きくなるので、もとから揃う)
+ */
+export const REM = (typeof document !== "undefined" && parseFloat(getComputedStyle(document.documentElement).fontSize)) || 16
+export const rem = (n: number) => n * REM
+
+/** 文字の大きさのトークン(styles.css の --text-*)の px。図の文字の幅を測るのに使う */
+export const FONT = { fine: rem(0.8125), sm: rem(1), base: rem(1.0625), lg: rem(1.25) }
+
 let ctx: CanvasRenderingContext2D | null = null
 
 /** 文字の幅を実際のフォントで測る(図の箱やラベルの大きさを文字に合わせる)。mono なら等幅のフォントで測る */

@@ -1,25 +1,28 @@
 import { columnKeys, columnRef, type Column, type Table } from "@shinaps/devview-schema"
-import ELK, { type ElkNode } from "elkjs/lib/elk.bundled.js"
+import ELK, { type ElkExtendedEdge, type ElkNode } from "elkjs/lib/elk.bundled.js"
 import { Database } from "lucide-react"
 import { useEffect, useState } from "react"
 import { Change } from "../components/parts"
 import { ZoomPane } from "../components/ZoomPane"
+import { FONT, rem, textWidth } from "../lib/measure"
+import { roundedPath } from "../lib/path"
 import { cn } from "../lib/utils"
-import { textWidth } from "../lib/measure"
 
 const elk = new ELK()
-const HEAD = 42
-const ROW = 30
-const PAD = 14
-const GAP = 12
+/** 箱の寸法(rem から取る)。見出しの行・列の行の高さと、左右の余白・列の間 */
+const HEAD = rem(2.75)
+const ROW = rem(2.125)
+const PAD = rem(0.875)
+const GAP = rem(0.75)
 /** 変更のピルの幅のめやす(箱の幅を決めるときだけ使う) */
-const PILL = 46
-/** 線の端の印(1・N)を置く、箱からの距離 */
-const END = 22
+const PILL = rem(3.25)
+/** 線の端の印を置く、箱からの距離。印と「1」「N」の札が線の曲がり角にかからないよう、線は箱からこれ以上まっすぐ出す */
+const END = rem(1.5)
 
-type Rel = { from: string; fromCol: string; to: string; toCol?: string; one: boolean; optional: boolean }
-type Box = { t: Table; x: number; y: number; w: number; h: number; keyW: number; nameW: number; typeW: number }
-type Laid = { width: number; height: number; boxes: Map<string, Box> }
+type Pt = { x: number; y: number }
+type Rel = { id: string; from: string; fromCol: string; to: string; toCol?: string; one: boolean; optional: boolean }
+type Box = { t: Table; x: number; y: number; w: number; h: number; keyW: number; nameW: number }
+type Laid = { width: number; height: number; boxes: Map<string, Box>; lines: Map<string, Pt[]> }
 
 /** 描く列(入れ子は ER 図では出さない)と、外部キーから読む関係。参照先が描くテーブルにない線は引かない */
 function relations(tables: Table[]): Rel[] {
@@ -30,118 +33,177 @@ function relations(tables: Table[]): Rel[] {
       if (!r) return []
       const [to, toCol] = names.has(r) ? [r, undefined] : [r.slice(0, r.lastIndexOf(".")), r.slice(r.lastIndexOf(".") + 1)]
       if (!names.has(to)) return []
-      return [{ from: t.name, fromCol: c.name, to, toCol, one: columnKeys(c).some((k) => k === "UQ" || k === "PK"), optional: !!c.null }]
+      return [{ id: `${t.name}.${c.name}`, from: t.name, fromCol: c.name, to, toCol, one: columnKeys(c).some((k) => k === "UQ" || k === "PK"), optional: !!c.null }]
     }),
   )
 }
 
 const keysOf = (c: Column) => [...columnKeys(c), ...(columnRef(c) ? ["FK"] : [])]
 
+/** 参照先の列。指定がなければ主キー(なければ見出し) */
+const targetIndex = (t: Table, col?: string) => (col === undefined ? t.columns.findIndex((c) => columnKeys(c).includes("PK")) : t.columns.findIndex((c) => c.name === col))
+const rowCenter = (i: number) => (i < 0 ? HEAD / 2 : HEAD + i * ROW + ROW / 2)
+
+/**
+ * テーブルを ELK で並べ、線も ELK に直交で引かせる(構成図・手順図と同じ規則の線)。
+ * 線は列の行の左右の辺(ポート)から出入りする: 参照される列は右の辺から出て、外部キーの列の左の辺に入る。
+ * 自分自身を参照する線は、どちらも右の辺から出入りして箱の右で折り返す
+ */
 async function layout(tables: Table[], rels: Rel[]): Promise<Laid> {
   const sizes = new Map(
     tables.map((t) => {
-      const keyW = Math.max(0, ...t.columns.map((c) => (keysOf(c).length ? textWidth(keysOf(c).join(" "), 10, 600, true) : 0)))
-      const nameW = Math.max(0, ...t.columns.map((c) => textWidth(c.name, 12.5, 500, true) + (c.change ? PILL + 6 : 0)))
-      const typeW = Math.max(0, ...t.columns.map((c) => textWidth(c.type + (c.null ? " NULL" : ""), 11.5, 400, true)))
+      const keyW = Math.max(0, ...t.columns.map((c) => (keysOf(c).length ? textWidth(keysOf(c).join(" "), FONT.fine, 600, true) : 0)))
+      const nameW = Math.max(0, ...t.columns.map((c) => textWidth(c.name, FONT.sm, 500, true) + (c.change ? PILL + GAP / 2 : 0)))
+      const typeW = Math.max(0, ...t.columns.map((c) => textWidth(c.type + (c.null ? " NULL" : ""), FONT.sm, 400, true)))
       const body = PAD * 2 + (keyW ? keyW + GAP : 0) + nameW + GAP + typeW
-      const head = PAD * 2 + 22 + textWidth(t.name, 14, 600) + (t.change ? PILL + 8 : 0)
-      return [t.name, { keyW, nameW, typeW, w: Math.max(200, body, head), h: HEAD + Math.max(1, t.columns.length) * ROW }]
+      const head = PAD * 2 + rem(1.5) + textWidth(t.name, FONT.base, 600) + (t.change ? PILL + GAP : 0)
+      return [t.name, { keyW, nameW, w: Math.ceil(Math.max(rem(13), body, head)), h: HEAD + Math.max(1, t.columns.length) * ROW }]
     }),
   )
+  // 列ごとのポート。使う辺だけ作る(右: 参照される列、左: 外部キーの列。自己参照の外部キーは右)
+  const ports = new Map<string, { id: string; side: "WEST" | "EAST"; y: number }[]>()
+  const port = (table: string, i: number, side: "WEST" | "EAST", tag: string) => {
+    const id = `${table}::${tag}::${side}`
+    const list = ports.get(table) ?? []
+    if (!list.some((p) => p.id === id)) list.push({ id, side, y: rowCenter(i) })
+    ports.set(table, list)
+    return id
+  }
+  const byName = new Map(tables.map((t) => [t.name, t]))
+  const edges: ElkExtendedEdge[] = rels.map((r) => {
+    const self = r.from === r.to
+    const src = port(r.to, targetIndex(byName.get(r.to)!, r.toCol), "EAST", `t${targetIndex(byName.get(r.to)!, r.toCol)}`)
+    const dst = port(r.from, byName.get(r.from)!.columns.findIndex((c) => c.name === r.fromCol), self ? "EAST" : "WEST", `f${r.fromCol}`)
+    return { id: r.id, sources: [src], targets: [dst] }
+  })
   const graph: ElkNode = {
     id: "root",
     layoutOptions: {
       "elk.algorithm": "layered",
       // 参照される側(親)を左に、参照する側(子)を右に並べる
       "elk.direction": "RIGHT",
-      "elk.layered.spacing.nodeNodeBetweenLayers": "120",
-      "elk.spacing.nodeNode": "40",
-      "elk.spacing.componentComponent": "56",
-      "elk.padding": "[top=24,left=24,bottom=24,right=24]",
+      "elk.edgeRouting": "ORTHOGONAL",
+      "elk.layered.nodePlacement.strategy": "NETWORK_SIMPLEX",
+      "elk.layered.crossingMinimization.strategy": "LAYER_SWEEP",
+      "elk.layered.spacing.nodeNodeBetweenLayers": String(rem(7)),
+      "elk.layered.spacing.edgeNodeBetweenLayers": String(rem(1.5)),
+      "elk.layered.spacing.edgeEdgeBetweenLayers": String(rem(0.875)),
+      "elk.spacing.edgeEdge": String(rem(0.875)),
+      "elk.spacing.edgeNode": String(rem(1.25)),
+      "elk.spacing.nodeNode": String(rem(2.5)),
+      "elk.spacing.componentComponent": String(rem(3.5)),
+      "elk.padding": `[top=${rem(1.5)},left=${rem(1.5)},bottom=${rem(1.5)},right=${rem(1.5)}]`,
     },
-    children: tables.map((t) => ({ id: t.name, width: sizes.get(t.name)!.w, height: sizes.get(t.name)!.h })),
-    edges: rels.filter((r) => r.from !== r.to).map((r, i) => ({ id: `r${i}`, sources: [r.to], targets: [r.from] })),
+    children: tables.map((t) => {
+      const s = sizes.get(t.name)!
+      return {
+        id: t.name,
+        width: s.w,
+        height: s.h,
+        layoutOptions: { "elk.portConstraints": "FIXED_POS" },
+        ports: (ports.get(t.name) ?? []).map((p) => ({ id: p.id, width: 1, height: 1, x: p.side === "EAST" ? s.w : -1, y: p.y, layoutOptions: { "elk.port.side": p.side } })),
+      }
+    }),
+    edges,
   }
   const out = await elk.layout(graph)
   const boxes = new Map(
     (out.children ?? []).map((n) => {
       const s = sizes.get(n.id)!
-      return [n.id, { t: tables.find((t) => t.name === n.id)!, x: n.x ?? 0, y: n.y ?? 0, w: s.w, h: s.h, keyW: s.keyW, nameW: s.nameW, typeW: s.typeW }]
+      return [n.id, { t: byName.get(n.id)!, x: n.x ?? 0, y: n.y ?? 0, w: s.w, h: s.h, keyW: s.keyW, nameW: s.nameW }]
     }),
   )
-  return { width: out.width ?? 0, height: out.height ?? 0, boxes }
+  const lines = new Map(
+    (out.edges ?? []).flatMap((e) => {
+      const sec = e.sections?.[0]
+      if (!sec) return []
+      return [[e.id, [sec.startPoint, ...(sec.bendPoints ?? []), sec.endPoint].map((p) => ({ x: p.x, y: p.y }))] as const]
+    }),
+  )
+  return { width: out.width ?? 0, height: out.height ?? 0, boxes, lines }
 }
 
-/** 列の行の中心の高さ。列が見つからなければ見出しの高さ */
-function rowY(b: Box, col?: string) {
-  const i = col === undefined ? b.t.columns.findIndex((c) => columnKeys(c).includes("PK")) : b.t.columns.findIndex((c) => c.name === col)
-  return i < 0 ? b.y + HEAD / 2 : b.y + HEAD + i * ROW + ROW / 2
+/** 線の端から線に沿って d だけ進んだ点と、その向き(端の印を線の向きに合わせて描く) */
+function along(pts: Pt[], end: "start" | "end") {
+  const [p, q] = end === "start" ? [pts[0], pts[1]] : [pts[pts.length - 1], pts[pts.length - 2]]
+  const len = Math.hypot(q.x - p.x, q.y - p.y) || 1
+  const u = { x: (q.x - p.x) / len, y: (q.y - p.y) / len }
+  return { p, u, at: (d: number, n = 0) => ({ x: p.x + u.x * d - u.y * n, y: p.y + u.y * d + u.x * n }) }
 }
 
-/** 1本の関係の線と、両端の印(親の側は1本線、子の側は「多」の三叉。相手がいなくてもよい側は丸) */
-function RelLine({ r, a, b }: { r: Rel; a: Box; b: Box }) {
-  const y1 = rowY(a, r.fromCol)
-  const y2 = rowY(b, r.toCol)
-  // 子(a)と親(b)の向き合う辺から出す。重なって並ぶ(同じ列)ときは、どちらも右の辺から回す
-  const ac = a.x + a.w / 2
-  const bc = b.x + b.w / 2
-  const overlap = a.x < b.x + b.w && b.x < a.x + a.w
-  const aRight = overlap ? true : ac < bc
-  const bRight = overlap ? true : !aRight
-  const x1 = aRight ? a.x + a.w : a.x
-  const x2 = bRight ? b.x + b.w : b.x
-  const s1 = aRight ? 1 : -1
-  const s2 = bRight ? 1 : -1
-  const k = overlap ? 60 : Math.max(48, Math.abs(x2 - x1) / 2)
-  const d = `M${x1},${y1} C${x1 + s1 * k},${y1} ${x2 + s2 * k},${y2} ${x2},${y2}`
-  // 子の側: 多なら三叉、1対1なら1本線
-  const many = !r.one
-  const childMark = many ? `M${x1 + s1 * 14},${y1} L${x1},${y1 - 7} M${x1 + s1 * 14},${y1} L${x1},${y1 + 7} M${x1 + s1 * 14},${y1} L${x1},${y1}` : `M${x1 + s1 * 10},${y1 - 7} L${x1 + s1 * 10},${y1 + 7}`
-  // 親の側: 必ずいるなら2本線、いなくてもよいなら1本線と丸
-  const parentMark = r.optional ? `M${x2 + s2 * 8},${y2 - 7} L${x2 + s2 * 8},${y2 + 7}` : `M${x2 + s2 * 8},${y2 - 7} L${x2 + s2 * 8},${y2 + 7} M${x2 + s2 * 13},${y2 - 7} L${x2 + s2 * 13},${y2 + 7}`
+/**
+ * 1本の関係の線と、両端の印。親(参照される側)の端は、必ずいるなら2本線、いなくてもよいなら1本線と丸。
+ * 子(外部キーの側)の端は、多なら三叉、1対1なら1本線。記号を知らなくても読めるよう「1」「N」「0..1」も添える
+ */
+function RelLine({ r, pts, state, parent }: { r: Rel; pts: Pt[]; state: "on" | "dim" | "idle"; parent?: { optional: boolean; label: string } }) {
+  const s = along(pts, "start")
+  const e = along(pts, "end")
+  const t = rem(0.4375)
+  const seg = (a: Pt, b: Pt) => `M${a.x},${a.y} L${b.x},${b.y}`
+  const bar = (m: typeof s, d: number) => seg(m.at(d, -t), m.at(d, t))
+  // 親の端は同じ列から出る線で重なるので、まとめて1本だけが描く(parent を渡された線)
+  const parentMark = !parent ? "" : parent.optional ? bar(s, rem(0.5)) : bar(s, rem(0.5)) + bar(s, rem(0.8125))
+  const childMark = r.one ? bar(e, rem(0.625)) : seg(e.at(rem(0.875)), e.at(0, -t)) + seg(e.at(rem(0.875)), e.at(0, t)) + seg(e.at(rem(0.875)), e.at(0))
+  // 札は線の上側(左右に出る線なら上、上下に出る線なら右)に置き、線と重ねない
+  const labelAt = (m: typeof s, d: number) => {
+    const p = m.at(d)
+    return Math.abs(m.u.x) > 0.5 ? { x: p.x, y: p.y - rem(0.5) } : { x: p.x + rem(0.5), y: p.y }
+  }
+  const pl = labelAt(s, parent?.optional ? END + rem(0.5) : END)
+  const cl = labelAt(e, END)
   return (
-    <g data-rel={`${r.from}.${r.fromCol}`} className="text-faint">
-      <path d={d} fill="none" stroke="currentColor" strokeWidth={1.5} />
-      <path d={childMark} fill="none" stroke="currentColor" strokeWidth={1.5} />
-      <path d={parentMark} fill="none" stroke="currentColor" strokeWidth={1.5} />
-      {r.optional && <circle cx={x2 + s2 * 18} cy={y2} r={4} className="fill-panel" stroke="currentColor" strokeWidth={1.5} />}
-      <text x={x1 + s1 * END} y={y1 - 9} textAnchor="middle" className="fill-muted-foreground text-2xs font-semibold">
-        {many ? "N" : "1"}
-      </text>
-      <text x={x2 + s2 * (r.optional ? END + 8 : END)} y={y2 - 9} textAnchor="middle" className="fill-muted-foreground text-2xs font-semibold">
-        {r.optional ? "0..1" : "1"}
+    <g data-rel={r.id} className={cn("transition-opacity", state === "on" ? "text-primary" : "text-faint", state === "dim" && "opacity-25")}>
+      <path d={roundedPath(pts, rem(0.75))} fill="none" stroke="currentColor" strokeWidth={state === "on" ? 2 : 1.5} />
+      <path d={parentMark + childMark} fill="none" stroke="currentColor" strokeWidth={1.5} />
+      {parent?.optional && <circle cx={s.at(rem(1.125)).x} cy={s.at(rem(1.125)).y} r={rem(0.25)} className="fill-panel" stroke="currentColor" strokeWidth={1.5} />}
+      {parent && (
+        <text x={pl.x} y={pl.y} textAnchor="middle" {...HALO} className={cn("text-fine font-semibold", state === "on" ? "fill-primary" : "fill-muted-foreground")}>
+          {parent.label}
+        </text>
+      )}
+      <text x={cl.x} y={cl.y} textAnchor="middle" {...HALO} className={cn("text-fine font-semibold", state === "on" ? "fill-primary" : "fill-muted-foreground")}>
+        {r.one ? "1" : "N"}
       </text>
     </g>
   )
 }
 
+/** 札の文字の縁取り。札が別の線の上に来ても読めるよう、背景の色で縁を付ける */
+const HALO = { stroke: "var(--color-panel)", strokeWidth: 4, paintOrder: "stroke", strokeLinejoin: "round" } as const
+
 const ROW_TINT = { new: "bg-new/8 shadow-[inset_3px_0_var(--color-new)]", modified: "bg-mod/8 shadow-[inset_3px_0_var(--color-mod)]", removed: "bg-err/8 shadow-[inset_3px_0_var(--color-err)]" } as const
 
-function TableBox({ b }: { b: Box }) {
+function TableBox({ b, dim, onHover }: { b: Box; dim: boolean; onHover: (on: boolean) => void }) {
   const { t } = b
   return (
     <div
       data-copy={t.name}
-      className={cn("absolute overflow-hidden rounded-xl border bg-raised shadow-xs", t.change === "new" ? "border-new/60" : t.change === "removed" ? "border-err/50 border-dashed" : t.change === "modified" ? "border-mod/60" : "border-line-2")}
+      onPointerEnter={() => onHover(true)}
+      onPointerLeave={() => onHover(false)}
+      className={cn(
+        "absolute overflow-hidden rounded-xl border bg-raised shadow-xs transition-opacity",
+        t.change === "new" ? "border-new/60" : t.change === "removed" ? "border-dashed border-err/50" : t.change === "modified" ? "border-mod/60" : "border-line-2",
+        dim && "opacity-45",
+      )}
       style={{ left: b.x, top: b.y, width: b.w, height: b.h }}
     >
-      <div className="flex items-center gap-2 border-b border-line bg-soft px-3.5" style={{ height: HEAD }}>
-        <Database size={14} strokeWidth={1.75} aria-hidden="true" className="flex-none text-faint" />
-        <span className={cn("min-w-0 text-sm font-semibold", t.change === "removed" && "line-through decoration-err/70")}>{t.name}</span>
+      <div className="flex items-center gap-2 border-b border-line bg-soft" style={{ height: HEAD, paddingInline: PAD }}>
+        <Database strokeWidth={1.75} aria-hidden="true" className="size-4 flex-none text-faint" />
+        <span className={cn("min-w-0 text-base font-semibold", t.change === "removed" && "line-through decoration-err/70")}>{t.name}</span>
         {t.change && <Change change={t.change} className="ml-auto" />}
       </div>
       {t.columns.map((c) => (
-        <div key={c.name} data-col={c.name} title={c.desc || undefined} className={cn("flex items-center px-3.5 font-mono", c.change && ROW_TINT[c.change])} style={{ height: ROW, gap: GAP }}>
+        <div key={c.name} data-col={c.name} title={c.desc || undefined} className={cn("flex items-center font-mono", c.change && ROW_TINT[c.change])} style={{ height: ROW, gap: GAP, paddingInline: PAD }}>
           {b.keyW > 0 && (
-            <span className="flex-none text-[10px] font-semibold text-primary" style={{ width: b.keyW }}>
+            <span className="flex-none text-fine font-semibold text-primary" style={{ width: b.keyW }}>
               {keysOf(c).join(" ")}
             </span>
           )}
           <span className="flex flex-none items-center gap-1.5" style={{ width: b.nameW }}>
-            <span className={cn("text-[12.5px] font-medium text-ink", c.change === "removed" && "line-through decoration-err/70")}>{c.name}</span>
+            <span className={cn("text-sm font-medium text-ink", c.change === "removed" && "line-through decoration-err/70")}>{c.name}</span>
             {c.change && <Change change={c.change} />}
           </span>
-          <span className="flex-none text-[11.5px] text-muted-foreground">
+          <span className="flex-none text-sm text-muted-foreground">
             {c.type}
             {c.null && <span className="text-faint"> NULL</span>}
           </span>
@@ -153,11 +215,13 @@ function TableBox({ b }: { b: Box }) {
 
 /**
  * ER図(```devview er)。テーブルを箱、外部キー(列の ref)を線にして、参照される側を左に並べる。
- * 線は外部キーの列と参照先の列を結び、端の印と「1」「N」「0..1」で何対何かを読ませる(記号を知らなくても読めるように数字も添える)。
+ * 線は参照される列の右の辺から、外部キーの列の左の辺へ、構成図と同じ直交の線で結ぶ。
+ * テーブルに指を置くと、そのテーブルの線とつながる相手だけを強調する(テーブルが多いと線をたどりにくいため)。
  * 新規・変更・削除の列は色の帯とピルで出すので、マイグレーションのレビューでもそのまま使える
  */
 export function ErDiagram({ tables }: { tables: Table[] }) {
   const [laid, setLaid] = useState<Laid | null>(null)
+  const [hover, setHover] = useState<string | null>(null)
   const rels = relations(tables)
   const key = JSON.stringify(tables)
   useEffect(() => {
@@ -170,18 +234,34 @@ export function ErDiagram({ tables }: { tables: Table[] }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key])
   if (!laid) return <div className="h-60 rounded-xl border border-line bg-panel" />
+  const touches = (r: Rel) => hover !== null && (r.from === hover || r.to === hover)
+  // 同じ列(同じ点)から出る線の束ごとに、親の端の印と札を1つにまとめる。いなくてもよい線と必ずいる線が混ざるときは札に両方を書く
+  const parents = new Map<Rel, { optional: boolean; label: string }>()
+  const bundles = new Map<string, Rel[]>()
+  for (const r of rels) {
+    const p = laid.lines.get(r.id)?.[0]
+    if (!p) continue
+    const k = `${Math.round(p.x)},${Math.round(p.y)}`
+    bundles.set(k, [...(bundles.get(k) ?? []), r])
+  }
+  for (const group of bundles.values()) {
+    // 強調している線があれば、その線が束の印を描く(上に重なって色が付く)
+    const lead = group.find(touches) ?? group[0]
+    const kinds = [...new Set(group.map((r) => (r.optional ? "0..1" : "1")))]
+    parents.set(lead, { optional: kinds.length === 1 && kinds[0] === "0..1", label: kinds.join("・") })
+  }
+  const near = new Set(hover ? rels.filter(touches).flatMap((r) => [r.from, r.to]).concat(hover) : [])
   return (
     <ZoomPane width={laid.width} height={laid.height} label="ER図">
       <div className="relative" style={{ width: laid.width, height: laid.height }}>
         <svg aria-hidden="true" width={laid.width} height={laid.height} className="absolute inset-0 overflow-visible">
-          {rels.map((r, i) => {
-            const a = laid.boxes.get(r.from)
-            const b = laid.boxes.get(r.to)
-            return a && b ? <RelLine key={i} r={r} a={a} b={b} /> : null
+          {[...rels].sort((a, b) => Number(touches(a)) - Number(touches(b))).map((r) => {
+            const pts = laid.lines.get(r.id)
+            return pts && pts.length > 1 ? <RelLine key={r.id} r={r} pts={pts} parent={parents.get(r)} state={hover === null ? "idle" : touches(r) ? "on" : "dim"} /> : null
           })}
         </svg>
         {[...laid.boxes.values()].map((b) => (
-          <TableBox key={b.t.name} b={b} />
+          <TableBox key={b.t.name} b={b} dim={hover !== null && !near.has(b.t.name)} onHover={(on) => setHover(on ? b.t.name : null)} />
         ))}
       </div>
     </ZoomPane>

@@ -66,7 +66,7 @@ const listClass = "divide-y divide-line overflow-hidden rounded-xl border border
  * 本文が折り返しても ID と右端は1行目に揃える(上揃え)。狭い画面では右端の列を本文の下へ回す。
  * 一覧は図と同じ幅に広げるので、本文は読める長さ(80字)で折り返す。
  */
-const rowClass = cva("grid w-full min-h-12 items-start gap-3 px-4.5 py-3 text-left text-base [&>:nth-child(2)]:max-w-[80ch]", {
+const rowClass = cva("grid w-full min-h-12 items-start gap-3 px-4.5 py-3 text-left text-base [&>:nth-child(2)]:max-w-read", {
   variants: {
     lead: {
       id: "grid-cols-[44px_minmax(0,1fr)_auto] max-md:grid-cols-[44px_minmax(0,1fr)]",
@@ -201,7 +201,7 @@ export function Checks({ items, className }: { items: string[]; className?: stri
     <ul className={cn("grid gap-1", className)}>
       {items.map((a) => (
         <li key={a} className="flex gap-2 text-sm text-muted-foreground">
-          <Check size={13} strokeWidth={2} aria-hidden="true" className="mt-1 flex-none text-faint" />
+          <Check strokeWidth={2} aria-hidden="true" className="mt-1 flex-none text-faint" />
           <span className="min-w-0">{a}</span>
         </li>
       ))}
@@ -235,7 +235,7 @@ export function Pill({ change, className }: { change: ChangeKind; className?: st
 const impactSevere = (x: Impact) => impactFacts(x).some((f) => f.severe)
 
 // 費用や範囲は長い文になり折り返すことがあるので、高さは固定せず中身に合わせる
-const factClass = "inline-flex min-h-5.5 items-center gap-1 rounded-md border px-1.5 py-0.5 text-2xs leading-snug font-medium"
+const factClass = "inline-flex min-h-5.5 items-center gap-1 rounded-md border px-1.5 py-0.5 text-fine leading-snug font-medium"
 const severeClass = "border-[color-mix(in_srgb,var(--color-err)_45%,var(--color-line))] bg-[color-mix(in_srgb,var(--color-err)_10%,transparent)] text-err"
 
 /** 戻せない・費用増のような、強く知らせたい性質の札 */
@@ -262,11 +262,11 @@ export function ImpactOf({ id, className }: { id: string; className?: string }) 
           title={`${x.when} → ${x.then}`}
           onClick={() => go(x.id)}
           className={cn(
-            "inline-flex h-5.5 cursor-pointer items-center gap-1 rounded-md border px-1.5 font-mono text-2xs font-medium whitespace-nowrap hover:opacity-80",
+            "inline-flex h-5.5 cursor-pointer items-center gap-1 rounded-md border px-1.5 font-mono text-fine font-medium whitespace-nowrap hover:opacity-80",
             impactSevere(x) ? severeClass : "border-[color-mix(in_srgb,var(--color-mod)_45%,var(--color-line))] bg-[color-mix(in_srgb,var(--color-mod)_10%,transparent)] text-mod",
           )}
         >
-          <Zap size={12} strokeWidth={2.25} aria-hidden="true" />
+          <Zap strokeWidth={2.25} aria-hidden="true" />
           {x.id}
         </button>
       ))}
@@ -288,7 +288,7 @@ export function ReviewMark({ status, label, className }: { status: ReviewStatusK
   const Icon = m.icon
   return (
     <span className={cn("inline-flex flex-none items-center gap-1 text-xs font-medium whitespace-nowrap", m.className, className)} title={label ? undefined : m.label}>
-      <Icon size={14} strokeWidth={2} aria-hidden={label ? "true" : undefined} aria-label={label ? undefined : m.label} />
+      <Icon strokeWidth={2} aria-hidden={label ? "true" : undefined} aria-label={label ? undefined : m.label} />
       {label && m.label}
     </span>
   )
@@ -315,8 +315,8 @@ export function ReviewOf({ id, label, className }: { id: string; label?: boolean
 /** コードの場所。右クリックでパスをコピーできる */
 function CodePath({ c, className }: { c: CodeRef; className?: string }) {
   return (
-    <span data-copy={codeKey(c)} className={cn("flex min-w-0 items-center gap-1.5 font-mono text-2xs text-muted-foreground", className)}>
-      <FileCode size={12} aria-hidden="true" className="flex-none text-faint" />
+    <span data-copy={codeKey(c)} className={cn("flex min-w-0 items-center gap-1.5 font-mono text-sm text-muted-foreground", className)}>
+      <FileCode aria-hidden="true" className="flex-none text-faint" />
       <span className="min-w-0 wrap-anywhere">{codeText(c)}</span>
     </span>
   )
@@ -478,18 +478,18 @@ export function CompName({ model, id }: { model: Model; id: string }) {
   const c = model.components.get(id)
   return (
     <span className="inline-flex items-center gap-1 whitespace-nowrap">
-      {c && <KindGlyph kind={c.kind} size={12} />}
+      {c && <KindGlyph kind={c.kind} />}
       {c?.name ?? id}
     </span>
   )
 }
 
 /** 枠のない種類アイコン(行やチップの中で使う) */
-export function KindGlyph({ kind, size = 14, className }: { kind: ComponentKind; size?: number; className?: string }) {
+export function KindGlyph({ kind, className }: { kind: ComponentKind; className?: string }) {
   const Icon = KIND_ICON[kind]
   return (
     <span data-kind={kind} className={cn("inline-flex flex-none text-kind", className)}>
-      <Icon size={size} strokeWidth={2} aria-hidden="true" />
+      <Icon strokeWidth={2} aria-hidden="true" />
     </span>
   )
 }
@@ -498,7 +498,7 @@ const METHOD_TONE: Record<string, string> = { GET: "text-primary", POST: "text-n
 
 export function Method({ method }: { method: string }) {
   return (
-    <span className={cn("inline-block h-5 w-12 flex-none rounded-sm border border-line bg-soft text-center font-mono text-2xs leading-4.5 font-semibold text-muted-foreground", METHOD_TONE[method])}>
+    <span className={cn("inline-block h-5 w-12 flex-none rounded-sm border border-line bg-soft text-center font-mono text-fine leading-4.5 font-semibold text-muted-foreground", METHOD_TONE[method])}>
       {method}
     </span>
   )
@@ -518,14 +518,14 @@ function RefContent({ model, id, idOnly }: { model: Model; id: string; idOnly?: 
   const ep = ref.kind === "endpoint" ? model.endpoints.get(id) : undefined
   return (
     <>
-      {kind && <KindGlyph kind={kind} size={12} />}
+      {kind && <KindGlyph kind={kind} />}
       {ep ? (
         <>
-          <span className={cn("flex-none font-mono text-2xs font-semibold", METHOD_TONE[ep.method] ?? "text-muted-foreground")}>{ep.method}</span>
+          <span className={cn("flex-none font-mono text-fine font-semibold", METHOD_TONE[ep.method] ?? "text-muted-foreground")}>{ep.method}</span>
           <code className="min-w-0 wrap-anywhere">{ep.path}</code>
         </>
       ) : (
-        <span className={cn(titled ? "flex-none font-mono text-2xs text-muted-foreground" : "min-w-0")}>{ref.label}</span>
+        <span className={cn(titled ? "flex-none font-mono text-fine text-muted-foreground" : "min-w-0")}>{ref.label}</span>
       )}
       {titled && <span className="min-w-0">{ref.title}</span>}
     </>
@@ -544,7 +544,7 @@ export function RefChip({ id, idOnly }: { id: string; idOnly?: boolean }) {
   if (!ref && table)
     return (
       <Button variant="outline" size="xs" data-copy={table} className={chipButtonClass} onClick={() => go(table)}>
-        <Database size={12} aria-hidden="true" className="flex-none text-faint" />
+        <Database aria-hidden="true" className="flex-none text-faint" />
         <code className="min-w-0 wrap-anywhere">{id}</code>
       </Button>
     )
@@ -593,7 +593,7 @@ function RefSummary({ id }: { id: string }) {
   const { model } = useSpecData()
   const ref = model.refs.get(id)
   if (!ref) return null
-  const idLine = <div className="mb-1 font-mono text-2xs text-faint">{id}</div>
+  const idLine = <div className="mb-1 font-mono text-fine text-faint">{id}</div>
   const title = (t: ReactNode) => <div className="text-sm font-semibold">{t}</div>
   const body = (t?: string) => t && <p className="mt-1.5 text-xs text-muted-foreground">{t}</p>
   switch (ref.kind) {
@@ -605,7 +605,7 @@ function RefSummary({ id }: { id: string }) {
             <KindIcon kind={c.kind} size="sm" />
             <div className="min-w-0">
               {title(c.name)}
-              {c.tech && <code className="block text-2xs text-faint">{c.tech}</code>}
+              {c.tech && <code className="block text-sm text-faint">{c.tech}</code>}
             </div>
             <Change change={c.change} quiet className="ml-auto" />
           </div>
@@ -662,7 +662,7 @@ function RefSummary({ id }: { id: string }) {
       return (
         <>
           {title(t.name)}
-          {"file" in t && t.file && <code className="block text-2xs text-faint">{t.file}</code>}
+          {"file" in t && t.file && <code className="block text-sm text-faint">{t.file}</code>}
           {"columns" in t && t.columns.length > 0 && (
             <div className="mt-2.5 border-t border-line pt-2">
               <MiniFields fields={t.columns.map(({ fields: _, ...c }) => c)} />
@@ -710,7 +710,7 @@ export function RefTag({ id, idOnly }: { id: string; idOnly?: boolean }) {
   if (!ref && columnTable(model, id))
     return (
       <span className={cn(chipClass, "text-foreground")}>
-        <Database size={12} aria-hidden="true" className="flex-none text-faint" />
+        <Database aria-hidden="true" className="flex-none text-faint" />
         <code className="min-w-0 wrap-anywhere">{id}</code>
       </span>
     )

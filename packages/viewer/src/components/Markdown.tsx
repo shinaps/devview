@@ -135,7 +135,7 @@ function blocks(lines: string[]): ReactNode[] {
               return (
                 <li key={j} className="-ml-5 flex list-none items-start gap-2">
                   <span className={cn("mt-1 grid size-4 flex-none place-items-center rounded border", done ? "border-primary bg-primary text-white" : "border-line-2 bg-panel")} aria-label={done ? "済み" : "未"}>
-                    {done && <Check size={11} strokeWidth={3} aria-hidden="true" />}
+                    {done && <Check strokeWidth={3} aria-hidden="true" />}
                   </span>
                   <span className={cn(done && "text-muted-foreground")}>{inline(task[2])}</span>
                 </li>
@@ -151,7 +151,7 @@ function blocks(lines: string[]): ReactNode[] {
         if (A)
           return (
             <div key={i} className={cn("my-4 grid grid-cols-[auto_minmax(0,1fr)] gap-x-2.5 rounded-lg border px-3.5 py-2.5", A.className)}>
-              <A.icon size={16} aria-hidden="true" className="mt-1" />
+              <A.icon aria-hidden="true" className="mt-1" />
               <div>
                 <span className="block text-xs font-semibold">{A.label}</span>
                 {inline(joinLines(p.lines.slice(1)))}
@@ -187,7 +187,7 @@ function inline(text: string): ReactNode {
     // 囲みの内側の空白1つずつは、バッククォートと中身を離すためのものなので外す
     const code = rawCode && /^ .* $/.test(rawCode) && rawCode.trim() ? rawCode.slice(1, -1) : rawCode
     const k = m.index
-    if (code) out.push(<code key={k} className="rounded bg-soft px-1 py-0.5 font-mono text-[0.85em] wrap-anywhere">{code}</code>)
+    if (code) out.push(<code key={k} className="rounded bg-soft px-1 py-0.5 font-mono wrap-anywhere">{code}</code>)
     else if (strong) out.push(<strong key={k} className="font-semibold">{inline(strong)}</strong>)
     else if (ref) out.push(<InlineRef key={k} id={ref.trim()} />)
     // 外へのリンクは http(s) だけ、中は #要素ID だけ(書き手はエージェントなので、それ以外の形は文字のまま出す)

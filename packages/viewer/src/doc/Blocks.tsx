@@ -10,12 +10,12 @@ import { Pill } from "../components/parts"
  */
 export function FileTree({ items }: { items: TreeItem[] }) {
   return (
-    <ul className="max-w-[90ch] rounded-xl border border-line bg-panel px-3 py-2.5 font-mono text-[13px] leading-6">
+    <ul className="max-w-[90ch] rounded-xl border border-line bg-panel px-3 py-2.5 font-mono text-sm leading-6">
       {items.map((x, i) => {
         const Icon = x.dir ? Folder : File
         return (
           <li key={i} className="flex min-w-0 items-start gap-2" style={{ paddingLeft: `${x.depth * 1.25}rem` }}>
-            <Icon size={14} aria-hidden="true" className={cn("mt-[5px] flex-none", x.dir ? "text-primary" : "text-faint")} />
+            <Icon aria-hidden="true" className={cn("mt-[5px] flex-none", x.dir ? "text-primary" : "text-faint")} />
             <span className={cn("flex-none", x.dir && "font-semibold", x.change === "removed" && "text-muted-foreground line-through decoration-err/70")}>
               {x.name}
               {x.dir && "/"}
@@ -48,7 +48,7 @@ export function Stats({ items }: { items: StatItem[] }) {
     <div className="grid grid-cols-[repeat(auto-fill,minmax(12rem,1fr))] gap-3">
       {items.map((x, i) => (
         <div key={i} className="grid content-start gap-1 rounded-xl border border-line bg-panel px-4 py-3.5">
-          <span className={cn("text-[28px] leading-tight font-semibold tracking-[-0.02em] tabular-nums", x.tone ? TONE[x.tone] : "text-ink")}>{x.value}</span>
+          <span className={cn("text-stat font-semibold tracking-[-0.02em] tabular-nums", x.tone ? TONE[x.tone] : "text-ink")}>{x.value}</span>
           <span className="text-sm font-medium">
             <Markdown text={x.label} inline />
           </span>

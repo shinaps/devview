@@ -26,8 +26,8 @@ export function ImpactCard({ impact: x }: { impact: Impact }) {
       {/* 中身は題の頭(ID の列の右)にそろえる。左右に並べるのはカードが広いときだけ(狭いと両方が細く折り返して読みにくい) */}
       <div className="grid gap-x-8 gap-y-4 pt-3.5 pr-4.5 pb-4.5 pl-[62px] @min-[720px]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <div className="grid content-start gap-3">
-          <p className="-ml-6 flex gap-2 text-[15px] leading-relaxed">
-            <ArrowRight size={16} aria-hidden="true" className="mt-1 flex-none text-mod" />
+          <p className="-ml-6 flex gap-2 text-base leading-relaxed">
+            <ArrowRight aria-hidden="true" className="mt-1 flex-none text-mod" />
             <span>{x.then}</span>
           </p>
           {x.why && <p className="text-sm text-muted-foreground">{x.why}</p>}
@@ -37,7 +37,7 @@ export function ImpactCard({ impact: x }: { impact: Impact }) {
             const Icon = FACT_ICON[f.key]
             return (
               <p key={f.key} className="flex gap-2">
-                <Icon size={15} aria-hidden="true" className={cn("mt-0.5 flex-none", f.severe ? "text-err" : "text-faint")} />
+                <Icon aria-hidden="true" className={cn("mt-0.5 flex-none", f.severe ? "text-err" : "text-faint")} />
                 <span>
                   <span className={cn("font-medium", f.severe && "text-err")}>{f.lead}</span>
                   {f.detail && <span className="text-muted-foreground">。{f.detail}</span>}

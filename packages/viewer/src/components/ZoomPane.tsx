@@ -16,7 +16,7 @@ export function ZoomButtons({ onOut, onIn, onFit }: { onOut: () => void; onIn: (
       {items.map((it) => (
         <Tooltip key={it.label}>
           <TooltipTrigger render={<Button variant="outline" size="icon-sm" className="bg-raised shadow-none" aria-label={it.label} onClick={it.run} />}>
-            <it.icon size={14} aria-hidden="true" />
+            <it.icon aria-hidden="true" />
           </TooltipTrigger>
           <TooltipContent side="top">{it.label}</TooltipContent>
         </Tooltip>

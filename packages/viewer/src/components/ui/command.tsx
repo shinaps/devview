@@ -43,7 +43,7 @@ function CommandDialog({
 function CommandInput({ className, ...props }: React.ComponentProps<typeof CommandPrimitive.Input>) {
   return (
     <div data-slot="command-input-wrapper" className="flex flex-none items-center gap-2.5 border-b border-line px-4 text-faint">
-      <SearchIcon size={16} aria-hidden="true" className="flex-none" />
+      <SearchIcon aria-hidden="true" className="flex-none" />
       <CommandPrimitive.Input
         data-slot="command-input"
         className={cn("h-12.5 flex-1 bg-transparent text-base text-foreground outline-hidden placeholder:text-faint disabled:cursor-not-allowed disabled:opacity-50", className)}
@@ -65,7 +65,7 @@ function CommandGroup({ className, ...props }: React.ComponentProps<typeof Comma
   return (
     <CommandPrimitive.Group
       data-slot="command-group"
-      className={cn("overflow-hidden text-foreground **:[[cmdk-group-heading]]:px-2.5 **:[[cmdk-group-heading]]:pt-2.5 **:[[cmdk-group-heading]]:pb-1 **:[[cmdk-group-heading]]:text-2xs **:[[cmdk-group-heading]]:font-medium **:[[cmdk-group-heading]]:text-faint", className)}
+      className={cn("overflow-hidden text-foreground **:[[cmdk-group-heading]]:px-2.5 **:[[cmdk-group-heading]]:pt-2.5 **:[[cmdk-group-heading]]:pb-1 **:[[cmdk-group-heading]]:text-sm **:[[cmdk-group-heading]]:font-medium **:[[cmdk-group-heading]]:text-faint", className)}
       {...props}
     />
   )

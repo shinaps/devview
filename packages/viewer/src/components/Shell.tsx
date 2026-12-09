@@ -40,17 +40,17 @@ export function TopBar({ onSearch }: { onSearch: () => void }) {
           <DropdownMenuTrigger
             render={<Button variant="ghost" size="sm" aria-label="文書を切り替える" data-specs={specs.length} className="min-w-0 gap-1.5 font-normal text-muted-foreground hover:text-ink" />}
           >
-            <FileText size={14} strokeWidth={1.75} aria-hidden="true" />
+            <FileText strokeWidth={1.75} aria-hidden="true" />
             {/* 幅が決まっていないバーの中なので、長い題名だけ切って全文をホバーで出す */}
             <span data-clip className="max-w-[40ch] min-w-0 truncate" title={current?.title}>
               {current?.title || currentId}
             </span>
-            <ChevronDown size={13} aria-hidden="true" className="flex-none text-faint" />
+            <ChevronDown aria-hidden="true" className="flex-none text-faint" />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" className="min-w-64">
             {specs.map((x) => (
               <DropdownMenuItem key={x.id} onClick={() => openSpec(x.id)} className={cn(x.id === currentId && "font-medium text-ink")}>
-                <FileText size={14} strokeWidth={1.75} aria-hidden="true" />
+                <FileText strokeWidth={1.75} aria-hidden="true" />
                 <span className="min-w-0 flex-1 wrap-anywhere" title={x.id}>
                   {x.title || x.id}
                 </span>
@@ -59,7 +59,7 @@ export function TopBar({ onSearch }: { onSearch: () => void }) {
                     {x.errors}
                   </Badge>
                 )}
-                {x.id === currentId && <Check size={14} aria-hidden="true" />}
+                {x.id === currentId && <Check aria-hidden="true" />}
               </DropdownMenuItem>
             ))}
           </DropdownMenuContent>
@@ -67,7 +67,7 @@ export function TopBar({ onSearch }: { onSearch: () => void }) {
       )}
       <div className="ml-auto flex flex-none items-center gap-1">
         <Button variant="outline" size="sm" className="w-52 justify-start gap-2 font-normal text-faint hover:text-muted-foreground max-md:w-8 max-md:justify-center max-md:p-0" aria-label="検索" onClick={onSearch}>
-          <Search size={14} aria-hidden="true" />
+          <Search aria-hidden="true" />
           <span className="max-md:hidden">検索</span>
           <Kbd className="ml-auto max-md:hidden">{mac ? "⌘" : "Ctrl"} K</Kbd>
         </Button>
@@ -129,7 +129,7 @@ export function Toc() {
               href="#"
               aria-current={i === active ? "location" : undefined}
               className={cn(
-                "-ml-px block border-l-2 border-transparent py-1 pr-1 pl-3 text-[13px] leading-snug text-muted-foreground hover:text-ink aria-[current]:border-primary aria-[current]:font-medium aria-[current]:text-ink",
+                "-ml-px block border-l-2 border-transparent py-1 pr-1 pl-3 text-sm leading-snug text-muted-foreground hover:text-ink aria-[current]:border-primary aria-[current]:font-medium aria-[current]:text-ink",
                 h.level === 3 && "pl-6",
               )}
               onClick={(e) => {
@@ -184,7 +184,7 @@ function ThemeButton({ side }: { side: "top" | "bottom" }) {
   const [theme, toggle] = useTheme()
   return (
     <IconButton label={theme === "dark" ? "ライトにする" : "ダークにする"} onClick={toggle} side={side}>
-      {theme === "dark" ? <Sun size={15} aria-hidden="true" /> : <Moon size={15} aria-hidden="true" />}
+      {theme === "dark" ? <Sun aria-hidden="true" /> : <Moon aria-hidden="true" />}
     </IconButton>
   )
 }
@@ -200,7 +200,7 @@ function ValidationButton({ side }: { side: "top" | "bottom" }) {
   return (
     <Popover>
       <PopoverTrigger render={<Button variant="outline" size="sm" aria-label="検証結果" />}>
-        <StatusIcon size={14} aria-hidden="true" className={TONE_ICON[tone]} />
+        <StatusIcon aria-hidden="true" className={TONE_ICON[tone]} />
         {errs || warns ? <span className="tabular-nums">{errs || warns}</span> : null}
       </PopoverTrigger>
       <PopoverContent className="w-95 max-w-[calc(100vw-24px)]" side={side} align={side === "top" ? "start" : "end"}>
@@ -217,7 +217,7 @@ function ValidationButton({ side }: { side: "top" | "bottom" }) {
               onClick={() => x.id && go(x.id)}
               disabled={!x.id}
             >
-              {x.tone === "error" ? <CircleAlert size={14} aria-hidden="true" className="mt-0.75 flex-none text-err" /> : <TriangleAlert size={14} aria-hidden="true" className="mt-0.75 flex-none text-mod" />}
+              {x.tone === "error" ? <CircleAlert aria-hidden="true" className="mt-0.75 flex-none text-err" /> : <TriangleAlert aria-hidden="true" className="mt-0.75 flex-none text-mod" />}
               <span className="min-w-0">
                 {x.message} <code className="wrap-anywhere text-muted-foreground">{x.path}</code>
               </span>

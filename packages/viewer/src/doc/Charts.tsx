@@ -1,14 +1,15 @@
 import type { Chart, Span } from "@shinaps/devview-schema"
 import { useLayoutEffect, useRef, useState } from "react"
+import { rem } from "../lib/measure"
 import { cn } from "../lib/utils"
 
 /** 系列の色の順。5つ目からは色を作らず、グラフを分けてもらう(check ではなく描く側で4つまでにする) */
 const SERIES = ["var(--color-series-1)", "var(--color-series-2)", "var(--color-series-3)", "var(--color-series-4)"]
 /** 幅は枠に合わせて測る(viewBox で拡大すると、広い画面で文字まで大きくなる)。高さは決めておく */
-const H = 280
-const BASE = { top: 28, right: 24, bottom: 30, left: 48 }
+const H = rem(18)
+const BASE = { top: rem(1.75), right: rem(1.5), bottom: rem(2), left: rem(3.5) }
 /** 線の右端に名前を添えるときの右の余白 */
-const LABEL_ROOM = 104
+const LABEL_ROOM = rem(7.5)
 
 /** 目盛りを 1・2・5 の切りのよい間隔で4〜6本にする */
 function ticks(lo: number, hi: number) {
@@ -76,7 +77,7 @@ export function LineChart({ chart }: { chart: Chart }) {
           {ys.map((v) => (
             <g key={v}>
               <line x1={M.left} x2={W - M.right} y1={y(v)} y2={y(v)} className="stroke-grid" strokeWidth={1} />
-              <text x={M.left - 8} y={y(v)} textAnchor="end" dominantBaseline="central" className="fill-faint text-[11px] tabular-nums">
+              <text x={M.left - rem(0.5)} y={y(v)} textAnchor="end" dominantBaseline="central" className="fill-faint text-fine tabular-nums">
                 {fmt(v)}
               </text>
             </g>
@@ -84,7 +85,7 @@ export function LineChart({ chart }: { chart: Chart }) {
           {chart.rows.map(
             (r, i) =>
               (i % every === 0 || i === n - 1) && (
-                <text key={i} x={x(i)} y={H - M.bottom + 18} textAnchor="middle" className="fill-faint text-[11px] tabular-nums">
+                <text key={i} x={x(i)} y={H - M.bottom + rem(1.25)} textAnchor="middle" className="fill-faint text-fine tabular-nums">
                   {r.at}
                 </text>
               ),
@@ -95,7 +96,7 @@ export function LineChart({ chart }: { chart: Chart }) {
             return (
               <g key={e.at + e.label}>
                 <line x1={x(i)} x2={x(i)} y1={M.top - 6} y2={H - M.bottom} className="stroke-muted-foreground" strokeWidth={1} strokeDasharray="2 3" />
-                <text x={x(i) + 4} y={M.top - 10} className="fill-ink text-[11px] font-medium">
+                <text x={x(i) + rem(0.25)} y={M.top - rem(0.625)} className="fill-ink text-sm font-medium">
                   {e.label}
                 </text>
               </g>
@@ -104,7 +105,7 @@ export function LineChart({ chart }: { chart: Chart }) {
           {chart.limits.map((l) => (
             <g key={l.value + l.label}>
               <line x1={M.left} x2={W - M.right} y1={y(l.value)} y2={y(l.value)} className="stroke-err" strokeWidth={1.5} strokeDasharray="6 4" />
-              <text x={W - M.right} y={y(l.value) - 6} textAnchor="end" className="fill-err text-[11px] font-medium">
+              <text x={W - M.right} y={y(l.value) - rem(0.375)} textAnchor="end" className="fill-err text-sm font-medium">
                 {l.label || fmt(l.value)}
               </text>
             </g>
@@ -112,7 +113,7 @@ export function LineChart({ chart }: { chart: Chart }) {
           {series.map((s, i) => (
             <path key={s} d={line(i)} fill="none" stroke={SERIES[i]} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
           ))}
-          {series.length > 1 && <EndLabels names={series} ends={series.map((_, i) => lastY(chart, i, y))} x={W - M.right + 8} />}
+          {series.length > 1 && <EndLabels names={series} ends={series.map((_, i) => lastY(chart, i, y))} x={W - M.right + rem(0.5)} />}
           {hover !== null && (
             <g>
               <line x1={x(hover)} x2={x(hover)} y1={M.top} y2={H - M.bottom} className="stroke-line-2" strokeWidth={1} />
@@ -160,7 +161,7 @@ export function Trace({ spans }: { spans: Span[] }) {
     <figure className="overflow-x-auto rounded-xl border border-line bg-panel px-4 py-3">
       <div className="grid min-w-[560px] grid-cols-[minmax(10rem,max-content)_minmax(0,1fr)] gap-x-4 text-sm">
         <div />
-        <div className="relative mb-1 h-5 text-[11px] text-faint tabular-nums">
+        <div className="relative mb-1 h-5 text-fine text-faint tabular-nums">
           {ts.map((t) => (
             <span key={t} className="absolute -translate-x-1/2 last:-translate-x-full" style={{ left: pct(t) }}>
               {fmt(t)}ms
@@ -203,13 +204,13 @@ function lastY(chart: Chart, s: number, y: (v: number) => number) {
 /** 線の右端の名前。色だけに頼らず、どの線が何かを読ませる。重ならないよう上下に 14px ずつ離す */
 function EndLabels({ names, ends, x }: { names: string[]; ends: (number | null)[]; x: number }) {
   const items = names.map((name, i) => ({ name, i, y: ends[i] })).filter((d): d is { name: string; i: number; y: number } => d.y !== null).sort((a, b) => a.y - b.y)
-  for (let k = 1; k < items.length; k++) items[k].y = Math.max(items[k].y, items[k - 1].y + 14)
+  for (let k = 1; k < items.length; k++) items[k].y = Math.max(items[k].y, items[k - 1].y + rem(1.125))
   return (
     <g>
       {items.map((d) => (
         <g key={d.name}>
           <circle cx={x} cy={d.y} r={3.5} fill={SERIES[d.i]} />
-          <text x={x + 8} y={d.y} dominantBaseline="central" className="fill-ink text-[11px] font-medium">
+          <text x={x + 8} y={d.y} dominantBaseline="central" className="fill-ink text-sm font-medium">
             {d.name}
           </text>
         </g>
