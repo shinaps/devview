@@ -898,7 +898,7 @@ const checkText = async (file, [width, zoom]) => {
   await page.goto(base + file)
   await page.locator("main article").first().waitFor({ timeout: 10000 }).catch(() => {})
   await page.waitForTimeout(300)
-  const bad = await page.evaluate(() => {
+  const bad = await page.evaluate(async () => {
     const bad = []
     const box = (e) => e.getBoundingClientRect()
     const hit = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5
@@ -958,10 +958,25 @@ const checkText = async (file, [width, zoom]) => {
       if (ls.length > 1 && text.length <= 8) bad.push(`表の短いセル「${cell.textContent.trim()}」が ${ls.length} 行に折れる`)
       else if (ls.slice(0, -1).some((l) => l.n <= 2)) bad.push(`表のセル「${cell.textContent.trim().slice(0, 20)}」に1〜2文字だけの行がある`)
     }
-    for (const v of document.querySelectorAll("main article [data-stat-value]")) {
-      counts.stat++
-      if (lines(v).length > 1 || v.scrollWidth > v.clientWidth + 1) bad.push(`数値「${v.textContent}」が1行に収まらない`)
+    // 数値は、今の幅と、カードを狭めた幅(1列で 13rem)の両方で、値が1行でカードの中に収まる
+    const frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+    const statsOk = (narrow) => {
+      for (const v of document.querySelectorAll("main article [data-stat-value]")) {
+        counts.stat++
+        const card = v.parentElement
+        const range = document.createRange()
+        range.selectNodeContents(v)
+        const inner = box(card).right - parseFloat(getComputedStyle(card).paddingRight)
+        if (lines(v).length > 1 || range.getBoundingClientRect().right > inner + 1) bad.push(`数値「${v.textContent}」が1行でカードに収まらない${narrow ? "(狭いカード)" : ""}`)
+      }
     }
+    const grids = [...document.querySelectorAll('main article [data-block="stats"] > div')]
+    statsOk(false)
+    for (const g of grids) g.style.width = "13rem"
+    await frame()
+    statsOk(true)
+    for (const g of grids) g.style.width = ""
+    await frame()
     // チップの直後の閉じ括弧・句読点は、チップと同じ行にある。段落の幅を少しずつ変えて、行の終わりにチップが来る所を作って確かめる
     const CLOSE = /^[)）\]］」』】〕〉》、。，．,.!！?？:：;；]/
     const after = (chip) => {

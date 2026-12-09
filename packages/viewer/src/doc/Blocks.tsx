@@ -85,7 +85,8 @@ function StatValue({ value, className }: { value: string; className: string }) {
     return () => ro.disconnect()
   }, [value])
   return (
-    <span ref={ref} data-stat-value className={cn("block text-stat font-semibold tracking-[-0.02em] whitespace-nowrap tabular-nums", className)}>
+    // min-w-0 で幅をカードに留める(グリッドの子は既定で文字の幅まで広がり、はみ出しが測れず小さくならない)
+    <span ref={ref} data-stat-value className={cn("block min-w-0 text-stat font-semibold tracking-[-0.02em] whitespace-nowrap tabular-nums", className)}>
       {value}
     </span>
   )
