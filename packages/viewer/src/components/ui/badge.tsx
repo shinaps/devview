@@ -15,6 +15,9 @@ const badgeVariants = cva(
         destructive: "h-5 bg-err/13 px-1.5 text-fine font-semibold text-err",
         new: "h-5 bg-new/14 px-1.5 text-fine font-semibold text-new",
         modified: "h-5 bg-mod/15 px-1.5 text-fine font-semibold text-mod",
+        // 障害の振り返りの部品の状態。新規・変更・削除のピルと見分けられるよう、縁を付けてアイコンを添える
+        down: "h-5 border-err bg-err/13 px-1.5 text-fine font-semibold text-err",
+        degraded: "h-5 border-series-4 bg-series-4/20 px-1.5 text-fine font-semibold text-ink",
       },
     },
     defaultVariants: {

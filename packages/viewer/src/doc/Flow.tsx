@@ -1,10 +1,12 @@
-import type { Endpoint, Field, Flow } from "@shinaps/devview-schema"
+import { endpointLinks, type Endpoint, type Field, type Flow } from "@shinaps/devview-schema"
 import { Markdown } from "../components/Markdown"
-import { ArrowDownToLine, ArrowUpFromLine, Workflow } from "lucide-react"
+import { ArrowDownToLine, ArrowUpFromLine, MoveRight, Workflow } from "lucide-react"
 import type { ReactNode } from "react"
 import { TableCell, TableRow } from "@/components/ui/table"
-import { Card, CardHead, Change, FieldTable, FieldTree, FieldType, ImpactOf, Method, RefChip, ReviewOf, RowId, Tag } from "../components/parts"
+import { Card, CardHead, Change, CompName, FieldTable, FieldTree, FieldType, ImpactOf, Method, Pill, RefChip, ReviewOf, RowId, Tag } from "../components/parts"
+import { useSpecData } from "../lib/store"
 import { FlowSteps } from "../components/FlowSteps"
+import { cn } from "@/lib/utils"
 
 /** API の詳細の1項目。見出しは小さく、中身は見出しの右にそろえる */
 function Part({ head, children }: { head: ReactNode; children: ReactNode }) {
@@ -105,13 +107,57 @@ export function EndpointCard({ e }: { e: Endpoint }) {
         )}
         {e.cache && <Part head="キャッシュ">{e.cache}</Part>}
       </div>
-      {/* 処理がたどる部品は、ストーリーのフローと同じ手順図で見せる(名前を並べるより、構成図の上の線で経路がわかる) */}
-      {e.calls.length > 0 && (
-        <div className="border-t border-line">
-          <FlowSteps flow={callsFlow(e)} />
-        </div>
-      )}
+      {/*
+        処理がたどる部品は、ストーリーのフローと同じ手順図で見せる(名前を並べるより、構成図の上の線で経路がわかる)。
+        ただし短い一本道は1行の流れにする: 2〜3段の経路に高い図と再生バーを付けると、同じような図が API の数だけ並んで文書が長くなり、図から得るものもない
+      */}
+      {e.calls.length > 0 &&
+        (isChain(e) ? (
+          <div className="border-t border-line px-4.5 py-3">
+            <CallsChain e={e} />
+          </div>
+        ) : (
+          <div className="border-t border-line">
+            <FlowSteps flow={callsFlow(e)} />
+          </div>
+        ))}
     </Card>
+  )
+}
+
+/** 1行の流れで足りる経路の部品の数の上限。これを超えると、1行では折り返して流れが追えなくなる */
+const CHAIN_MAX = 3
+
+/** たどる部品が一本道(前の行き先から次が出て、同じ部品に戻らない)で、部品が CHAIN_MAX 個以下か */
+function isChain(e: Endpoint): boolean {
+  const { links, components } = endpointLinks(e)
+  return components.size <= CHAIN_MAX && components.size === links.length + 1 && links.every((k, i) => k.from !== k.to && (i === 0 || k.from === links[i - 1].to))
+}
+
+/** 短い一本道のたどる部品。部品の名前のチップを矢印でつなぎ、矢印に手順のラベルを添える(例: Web → API → photos テーブル) */
+function CallsChain({ e }: { e: Endpoint }) {
+  const { model } = useSpecData()
+  const { links } = endpointLinks(e)
+  const chip = (id: string) => (
+    <span className="inline-flex items-center rounded-md border border-line bg-panel px-2 py-0.5 text-sm font-medium">
+      <CompName model={model} id={id} />
+    </span>
+  )
+  return (
+    <div data-chain className="flex flex-wrap items-center gap-x-2 gap-y-2">
+      {chip(links[0].from)}
+      {links.map((k, i) => (
+        <span key={i} className="contents">
+          <span className={cn("inline-flex items-center gap-1.5 text-xs text-muted-foreground", k.change === "removed" && "text-err line-through")}>
+            {k.label && <span>{k.label}</span>}
+            {k.async && <span className="rounded border border-line px-1 text-fine">待たない</span>}
+            {k.change && <Pill change={k.change} />}
+            <MoveRight aria-label="へ" className="flex-none text-faint" />
+          </span>
+          {chip(k.to)}
+        </span>
+      ))}
+    </div>
   )
 }
 

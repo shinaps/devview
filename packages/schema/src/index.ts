@@ -180,6 +180,10 @@ export const Component = z.object({
   icon: doc(Text.optional(), "アイコンにする画像(SVG / PNG)のパス。データの JSON からの相対パス。クラウドの公式アイコンなどを、利用者が自分で置いて使う"),
   zone: Id.optional(),
   change: Change.optional(),
+  status: doc(
+    z.enum(["down", "degraded"]).optional(),
+    "障害の振り返りで、その部品の状態。`down` 障害(止まった・失敗した) / `degraded` 劣化(遅い・一部失敗)。構成図の箱に赤(障害)・黄(劣化)の縁と札を付け、正常な部品と見分けられるようにする。change とは別に付けられる",
+  ),
   desc: Text.default(""),
   /** 削除(removed)したとき、役目を引き継ぐ要素のID */
   replacedBy: Id.optional(),
@@ -442,6 +446,7 @@ export type FocusAspectKind = z.infer<typeof FocusAspect>
 export type CodeRef = z.infer<typeof CodeRef>
 export type ChangeKind = z.infer<typeof Change>
 export type ComponentKind = z.infer<typeof Kind>
+export type ComponentStatus = NonNullable<z.infer<typeof Component>["status"]>
 
 export interface Issue {
   path: string
