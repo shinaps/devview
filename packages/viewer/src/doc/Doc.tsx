@@ -115,7 +115,7 @@ function Column({ children }: { children: ReactNode }) {
   return (
     // 列の外側(本文の領域)を基準の入れ物にして、広い部品がはみ出せる幅(100cqw)を決める
     <div className="min-w-0 @container">
-      <div ref={box} data-column className="relative mx-auto w-full" style={{ maxWidth: `${col}rem` }}>
+      <div ref={box} data-column className="relative mx-auto w-full" style={{ maxWidth: `${col}rem`, ["--col" as string]: `${col}rem` }}>
         {handle("left")}
         {handle("right")}
         {children}
@@ -127,9 +127,7 @@ function Column({ children }: { children: ReactNode }) {
 function Block({ block: b }: { block: DocBlock }) {
   switch (b.type) {
     case "md":
-      return (
-        <Markdown text={b.text} />
-      )
+      return <Markdown text={b.text} />
     case "arch":
       return (
         <div data-block="arch" className={cn(WIDE, "my-6 text-sm leading-normal")}>
@@ -231,26 +229,26 @@ function Embed({ id }: { id: string }) {
   const { model } = useSpecData()
   const s = model.spec
   const focus = s.review?.focus.find((x) => x.id === id)
-  if (focus) return <FocusCard f={focus} />
+  // 差分のある見るべき所は、コードを折り返さずに読めるよう、カードごと列からはみ出して広げる(文は列の幅のまま)
+  if (focus)
+    return focus.code.some((c) => c.diff) ? (
+      <div className={WIDE}>
+        <FocusCard f={focus} />
+      </div>
+    ) : (
+      <FocusCard f={focus} />
+    )
   const ref = model.refs.get(id)
   if (!ref) return null
   switch (ref.kind) {
     case "endpoint":
-      return (
-        <EndpointCard e={model.endpoints.get(id)!} />
-      )
+      return <EndpointCard e={model.endpoints.get(id)!} />
     case "table":
-      return (
-        <TableCard t={s.data.tables.find((t) => t.name === id)!} />
-      )
+      return <TableCard t={s.data.tables.find((t) => t.name === id)!} />
     case "bucket":
-      return (
-        <BucketCard b={s.data.buckets.find((b) => b.name === id)!} />
-      )
+      return <BucketCard b={s.data.buckets.find((b) => b.name === id)!} />
     case "impact":
-      return (
-        <ImpactCard impact={model.impacts.get(id)!} />
-      )
+      return <ImpactCard impact={model.impacts.get(id)!} />
     case "story":
     case "flow":
       return (
@@ -266,16 +264,11 @@ function Embed({ id }: { id: string }) {
         </div>
       )
     case "decision":
-      return (
-        <DecisionCard id={id} />
-      )
+      return <DecisionCard id={id} />
     case "question":
-      return (
-        <QuestionCard id={id} />
-      )
+      return <QuestionCard id={id} />
   }
 }
-
 
 /** 判断。何を選んだか・なぜ・見送った案・対象 */
 function DecisionCard({ id }: { id: string }) {
@@ -372,10 +365,7 @@ function StoryFlow({ id }: { id: string }) {
  */
 function ListBlock({ what }: { what: ListKind }) {
   const { model } = useSpecData()
-  if (what === "review")
-    return (
-      <ReviewList />
-    )
+  if (what === "review") return <ReviewList />
   const inStory = new Set(model.spec.stories.flatMap((st) => model.flowsOf(st.id).map((f) => f.id)))
   const ids = LIST_KINDS[what].ids(model.spec).filter((id) => model.refs.has(id) && !inStory.has(id))
   return (
