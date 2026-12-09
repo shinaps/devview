@@ -456,6 +456,8 @@ const checkFrame = async (name, sandbox, scheme) => {
       if (await app.locator("main .react-flow").count())
         await step(`spec ${s} ${v} labels`, async () => {
           await app.locator("main .react-flow__node-comp").first().waitFor({ timeout: 5000 })
+          // 配置の候補を全部計算し終え、最初の見え方を決めるまでは図を隠している。隠れている間の途中の配置は見ない
+          await until(async () => !(await app.locator("main .react-flow.invisible").count()), 5000)
           await page.waitForTimeout(300)
           const bad = await app.locator("main").evaluate((m) => {
             const ov = (a, b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1

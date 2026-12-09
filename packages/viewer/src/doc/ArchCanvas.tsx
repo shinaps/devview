@@ -277,7 +277,14 @@ const SPACING = {
 }
 
 type Dir = "RIGHT" | "DOWN"
-type Laid = { out: ElkNode; paths: Pt[][]; labelBoxes: (Box | undefined)[] }
+/**
+ * 配置の候補。NARROW は縦に流し、1段に並べる部品を2つまでにした配置。
+ * 横にも縦にも本文の列に等倍で入らない図を、縮めず列の幅に入れるため(枠は縦に伸ばす。図の横幅は本文の列に揃え、はみ出させない)
+ */
+const KEYS = ["RIGHT", "DOWN", "NARROW"] as const
+type Key = (typeof KEYS)[number]
+/** clash: 線のラベルが部品に重なってしまった配置(段の数を絞った候補で起きる。選ばない) */
+type Laid = { out: ElkNode; paths: Pt[][]; labelBoxes: (Box | undefined)[]; clash?: boolean }
 
 /** 縦に流す配置では x と y を入れ替えて、横に流す配置と同じ処理(段差の除去)を使う */
 const swap = (p: Pt): Pt => ({ x: p.y, y: p.x })
@@ -287,7 +294,7 @@ const swap = (p: Pt): Pt => ({ x: p.y, y: p.x })
  * 部品やほかのラベルに重なる位置しかなかった線だけ、ELK にラベルの場所を取らせて配置し直す。
  * これでラベルが部品の下に隠れたり、ラベルどうしが重なったりしない。
  */
-async function layoutDir(spec: Spec, dir: Dir): Promise<Laid> {
+async function layoutDir(spec: Spec, dir: Dir, bound?: number): Promise<Laid> {
   // 参照エラーのあるスペック(serve で編集中など)でも図を描けるよう、ない zone に属する部品はトップレベルに置き、
   // ない部品につながる線は配置に渡さない(ELK は存在しない端点で失敗する)
   const zoneIds = new Set(spec.zones.map((z) => z.id))
@@ -301,9 +308,13 @@ async function layoutDir(spec: Spec, dir: Dir): Promise<Laid> {
     }),
   )
   const filled = (id: string): boolean => spec.components.some((c) => c.zone === id) || spec.zones.some((z) => parent.get(z.id) === id && filled(z.id))
+  // 1段の数の上限は、ゾーンの中にも同じ設定を渡す(ルートだけでは中の段に効かない)
+  const narrowOpts: Record<string, string> = bound
+    ? { "elk.layered.layering.strategy": "COFFMAN_GRAHAM", "elk.layered.layering.coffmanGraham.layerBound": String(bound), "elk.aspectRatio": "0.2" }
+    : {}
   const zoneNode = (z: Spec["zones"][number]): ElkNode => ({
     id: `zone:${z.id}`,
-    layoutOptions: { ...SPACING, "elk.padding": `[top=${rem(2.5)},left=${rem(0.875)},bottom=${rem(0.875)},right=${rem(0.875)}]` },
+    layoutOptions: { ...SPACING, ...narrowOpts, "elk.padding": `[top=${rem(2.5)},left=${rem(0.875)},bottom=${rem(0.875)},right=${rem(0.875)}]` },
     children: [...spec.zones.filter((x) => parent.get(x.id) === z.id && filled(x.id)).map(zoneNode), ...spec.components.filter((c) => c.zone === z.id).map((c) => leaf(c.id))],
   })
   const leaf = (id: string): ElkNode => ({ id, width: NW, height: NH })
@@ -330,6 +341,7 @@ async function layoutDir(spec: Spec, dir: Dir): Promise<Laid> {
         // 交差を減らす探索を増やす。部品は多くても数十なので、計算時間は問題にならない
         "elk.layered.thoroughness": "100",
         "elk.padding": `[top=${rem(1.5)},left=${rem(1.5)},bottom=${rem(1.5)},right=${rem(1.5)}]`,
+        ...narrowOpts,
       },
       children: [
         ...spec.zones.filter((z) => !parent.get(z.id) && filled(z.id)).map(zoneNode),
@@ -378,7 +390,9 @@ async function layoutDir(spec: Spec, dir: Dir): Promise<Laid> {
     })
     const rest = labels.map((l, i) => (reserved.has(i) ? undefined : l))
     const placed = placeLabels(paths, rest, [...boxes, ...zoneTitles, ...elkBoxes.filter((b) => !!b)])
-    result = { out, paths, labelBoxes: elkBoxes.map((b, i) => b ?? placed.boxes[i]) }
+    const labelBoxes = elkBoxes.map((b, i) => b ?? placed.boxes[i])
+    const hit = (a: Box, b: Box) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
+    result = { out, paths, labelBoxes, clash: labelBoxes.some((l) => l && boxes.some((b) => hit(l, b))) }
     if (!placed.failed.length) break
     placed.failed.forEach((i) => reserved.add(i))
   }
@@ -389,9 +403,9 @@ async function layout(spec: Spec) {
   // ラベルの幅を実際のフォントで測るため、フォントの読み込みを待つ
   await document.fonts?.ready
   // 横に流す配置と縦に流す配置の両方を作っておき、枠の幅に合わせて大きく見えるほうを使う
-  const [RIGHT, DOWN] = await Promise.all([layoutDir(spec, "RIGHT"), layoutDir(spec, "DOWN")])
+  const [RIGHT, DOWN, NARROW] = await Promise.all([layoutDir(spec, "RIGHT"), layoutDir(spec, "DOWN"), layoutDir(spec, "DOWN", 2)])
   // 配置を計算したスペックも返す。live reload で新しいスペックが来ても、配置が追いつくまでは古い配置と古いスペックの組で描く
-  return { spec, RIGHT, DOWN }
+  return { spec, RIGHT, DOWN, NARROW }
 }
 
 /* ---------- ノードと線 ---------- */
@@ -563,8 +577,6 @@ const edgeTypes = { elk: ElkEdge }
 
 /** 全体表示のときの図の周りの余白(px)。React Flow の padding は数値だと px として扱われる */
 const FIT_PAD = 32
-/** 枠を本文の列より広げるときに、表示領域の左右に残す余白 */
-const BREAKOUT_MARGIN = 40
 /** これより狭い枠(スマートフォンや細い埋め込み)では、余白を詰め、読める大きさより全体が入ることを優先する */
 const NARROW = 640
 const narrow = (width: number) => width < NARROW
@@ -602,7 +614,7 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
   const hlGiven = given_hl?.join(" ") ?? ""
   const routeKey = route ? `${route.steps.map((x) => `${x.from}>${x.to}`).join(" ")}|${route.active?.join(",") ?? ""}` : ""
   const [all, setAll] = useState<Awaited<ReturnType<typeof layout>> | null>(null)
-  const [dir, setDir] = useState<Dir>("RIGHT")
+  const [dir, setDir] = useState<Key>("RIGHT")
   const laid = all?.[dir]
   const [fitted, setFitted] = useState(false)
   const [height, setHeight] = useState(480)
@@ -610,9 +622,6 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
   const [hover, setHover] = useState<{ node: string } | { edge: number } | null>(null)
   const rf = useReactFlow()
   const wrap = useRef<HTMLDivElement>(null)
-  // 本文の列(枠の幅の基準)。図が列に等倍で入らないときは、枠を列の左右の余白まで広げる
-  const col = useRef<HTMLDivElement>(null)
-  const [wide, setWide] = useState<number | null>(null)
   // オーバーレイの中なら、枠に使える高さ。図を画面いっぱいに大きく描く
   const overlay = useOverlayHeight()
   // 読み手が拡大・移動したか。したあとは、列の幅を変えても最初の見え方に戻さず、倍率と見ていた所を保つ
@@ -662,25 +671,19 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
     let frame = 0
     const schedule = () => {
       cancelAnimationFrame(frame)
-      const colW = col.current?.clientWidth ?? 1000
-      const cands = [all.RIGHT.out, all.DOWN.out].map((g) => ({ width: g.width ?? 0, height: g.height ?? 0 }))
-      // 列に等倍で入らない図は、枠を本文の外(目次の側の余白)まで左右に広げて、縮めずに全体を枠の真ん中に入れる。
-      // 広げられるのは表示領域の幅まで(左右の余白を残す)。オーバーレイは画面いっぱいなので広げない
-      const room = Math.max(colW, (wrap.current?.closest("main")?.clientWidth ?? colW) - 2 * BREAKOUT_MARGIN)
-      const need = Math.min(...cands.map((c) => c.width)) + 2 * padFor(colW)
-      const w = !overlay && need > colW ? Math.min(room, Math.ceil(need)) : colW
-      setWide(w > colW ? w : null)
+      const w = wrap.current?.clientWidth ?? 1000
+      // ラベルが部品に重なる候補(段の数を絞った配置)は選ばれないよう、無限に大きいことにする。ふつうの向きは重なっても候補に残す
+      const cands = KEYS.map((k) => (all[k].clash && k === "NARROW" ? { width: Infinity, height: Infinity } : { width: all[k].out.width ?? 0, height: all[k].out.height ?? 0 }))
       // 横に流す配置と縦に流す配置から、枠に大きく入るほうを選ぶ(ER図・状態遷移図と同じ決め方)。右下の操作ボタンの分だけ枠の下を足す
       const f = chooseFit(cands, w, { pad: padFor(w), overlay, extra: 24 })
-      const d: Dir = f.index ? "DOWN" : "RIGHT"
+      const d = KEYS[f.index]
       setDir(d)
       first.current = f
       // 高さを変えてから(次のフレームで)最初の見え方にする
       setHeight(f.frameH)
       frame = requestAnimationFrame(() => requestAnimationFrame(() => initial()))
     }
-    if (!col.current) return
-    let lastW = col.current.clientWidth
+    let lastW = wrap.current.clientWidth
     const ro = new ResizeObserver(([e]) => {
       const w = e.contentRect.width
       if (Math.abs(w - lastW) < 1) return
@@ -695,7 +698,7 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
       lastW = w
       schedule()
     })
-    ro.observe(col.current)
+    ro.observe(wrap.current)
     schedule()
     return () => {
       ro.disconnect()
@@ -806,12 +809,11 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
   }, [all, laid, dir, model, changed, hover, hlGiven, routeKey])
 
   return (
-    <div ref={col}>
     <div
       ref={wrap}
+      data-layout={dir}
       className="relative overflow-hidden rounded-xl border border-line bg-panel shadow-xs"
-      // 広げた枠は列の真ん中に揃える(左右に同じだけはみ出す)
-      style={{ height, ...(wide ? { width: wide, marginLeft: `calc((100% - ${wide}px) / 2)` } : {}) }}
+      style={{ height }}
     >
       {!laid && <div className="absolute inset-0 grid place-items-center text-sm text-faint">配置を計算中…</div>}
       <SceneCtx value={scene ?? EMPTY_SCENE}>
@@ -848,7 +850,6 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
       <div className="absolute right-0 bottom-0 p-3">
         <Controls onFit={() => fit(200)} onZoom={() => (moved.current = true)} />
       </div>
-    </div>
     </div>
   )
 }
