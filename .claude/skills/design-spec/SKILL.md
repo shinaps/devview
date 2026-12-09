@@ -78,27 +78,36 @@ specview やこのスキルの問題に気づいたら、作業中のプロジ�
 
 必須は **太字**。ID は種類ごとの連番。参照はすべて ID で書く。漏れ・食い違い・書き方の崩れは check が知らせるので、その指示に従って直す。
 
+<!-- 早見表: スキーマから生成。手で直さず pnpm skill を実行する -->
 | セクション | 中身 |
 | --- | --- |
-| `feature` | **`id`**, **`title`**, `summary`, `updated`(YYYY-MM-DD), `ticket {id, url}` |
+| `feature` | **`id`**, **`title`**, `summary`, `updated`(YYYY-MM-DD), `ticket {id, url}`(イシュー) |
 | `zones[]` | **`id`**, **`name`**。配置の境界(利用者の端末 / クラウドのアカウントやプロジェクト / 外部 SaaS など)。部品の `zone` で所属させる |
 | `components[]` | **`id`**(英小文字), **`name`**, **`kind`**, `tech`, `zone`, `change`, `desc`, `replacedBy` |
-| `connections[]` | **`from`**, **`to`**(部品 id), `label`(短い動詞), `async`, `both`(双方向), `change` |
-| `stories[]` | **`id`** `US-n`, `who`, `want`, `why`, `acceptance[]`, `refs[]`(実現する `F-n` / `E-n` / 部品 id) |
-| `flows[]` | **`id`** `F-n`, **`title`**, `participants[]`(部品 id, 図の左からの順), `steps[]` |
-| `flows[].steps[]` | **`from`**, **`to`**(participants のどれか), **`label`**, `type`(`call` 既定 / `return` / `async`), `story`(`US-n`), `note`, `change` |
-| `endpoints[]` | **`id`** `E-n`, **`method`**, **`path`**, **`component`**, `summary`, `auth`, `cache`(どこで・どれだけ・何で破棄するか。しないなら「しない」), `calls[]`(この API の処理がたどる部品のつながり。書き方は `connections` と同じで、`from` を省くとこの API の部品から出る。呼び出し元からその先のストアまで), `change`, `request[]`, **`response {status, fields[]}`**, `errors[] {status, code, desc}`, `replacedBy` |
-| `data.tables[]` | **`store`**(部品 id), **`name`**, `file`, `change`, `accessedBy[]`(部品 id), `columns[]`, `replacedBy` |
-| `data.buckets[]` | **`store`**, **`name`**, `key`(例: `{user_id}/{uuid}`), `change`, `rules[]`, `replacedBy` |
-| `decisions[]` | **`id`** `D-n`, **`title`**, `why`, `alt`, `targets[]`(任意の ID) |
-| `impacts[]` | **`id`** `I-n`, **`when`**(きっかけ), **`then`**(起きること), `why`, `scope`(範囲), `reversible`(元に戻せるか), `cost`(費用・負荷), `targets[]`(任意の ID か「テーブル名.列名」) |
+| `connections[]` | **`from`**(部品 id), **`to`**(部品 id), `label`(短い動詞), `async`, `both`(双方向), `change` |
+| `stories[]` | **`id`** `US-n`, **`who`**, **`want`**, `why`, `acceptance[]`, `refs[]`(実現する `F-n` / `E-n` / 部品 id) |
+| `flows[]` | **`id`** `F-n`, **`title`**, **`participants[]`**(部品 id, 図の左からの順), **`steps[]`** |
+| `flows[].steps[]` | **`from`**(participants のどれか), **`to`**(participants のどれか), **`label`**, `type`(`call` 既定 / `return` / `async`), `note`, `story` `US-n`, `change` |
+| `endpoints[]` | **`id`** `E-n`, **`method`**(`GET` / `POST` / `PUT` / `PATCH` / `DELETE`), **`path`**, **`component`**, `summary`, `auth`, `cache`(どこで・どれだけ・何で破棄するか。しないなら「しない」), `calls[]`(この API の処理がたどる部品のつながり。呼び出し元からその先のストアまで), `change`, `replacedBy`, `request[]`, **`response {status, fields}`**, `errors[]` |
+| `endpoints[].calls[]` | `from`(省くとこの API の部品), **`to`**(部品 id), `label`(短い動詞), `async`, `both`(双方向), `change` |
+| `endpoints[].request[]`・`endpoints[].response.fields[]` | **`name`**, `in`(`path` / `query` / `header` / `body` 既定), **`type`**, `required`, `desc`, `change`, `fields[]`(中身を入れ子で) |
+| `endpoints[].errors[]` | **`status`**, **`code`**, `desc` |
+| `data.tables[]` | **`store`**(部品 id), **`name`**, `file`, `change`, `replacedBy`, `accessedBy[]`(部品 id), `columns[]` |
+| `data.tables[].columns[]` | **`name`**, **`type`**, `key`(`PK` / `FK` / `IDX` など), `desc`, `change`, `fields[]`(中身を入れ子で) |
+| `data.buckets[]` | **`store`**(部品 id), **`name`**, `key`(例: `{user_id}/{uuid}`), `change`, `replacedBy`, `rules[]` |
+| `decisions[]` | **`id`** `D-n`, **`title`**, `why`, `alt`(採らなかった案), `targets[]`(任意の ID) |
+| `impacts[]` | **`id`** `I-n`, **`when`**(きっかけ), **`then`**(起きること), `why`, `scope`(範囲: どのデータの何件に効くか), `reversible`(元に戻せるか。わからなければ書かない), `cost`(費用・負荷の増え方), `targets[]`(任意の ID か「テーブル名.列名」。きっかけ側と受ける側の両方) |
 | `questions[]` | **`id`** `Q-n`, **`target`**(任意の ID), **`text`** |
 | `assumptions[]` | 文字列 |
-| `review` | 実装後に足す。`updated`, `source`, `summary`, `focus[]`(**`id`** `R-n`, **`title`**, **`aspect`**(`ux` / `design` / `extensibility` / `performance` / `security` / `data` / `reliability` / `cleanup` / `impact`), `why`, `ask`, `targets[]`, `code[]`), `omitted`, `items[]`(**`target`**, **`status`**: `ok` / `diff` / `missing`, `note`, `code[]`)。`code` の要素は `{ path, line, diff }`(`path` はリポジトリのルートからの相対パス) |
+| `review` | `updated`, `source`(ブランチ・コミット・PR), `summary`(実装の全体像を1〜2文), `focus[]`(見るべき所。大事な順), `omitted`(判断の要らない変更の要約), `items[]`(設計との照合)。実装後に足す |
+| `review.focus[]` | **`id`** `R-n`, **`title`**, **`aspect`**(`ux` / `design` / `extensibility` / `performance` / `security` / `data` / `reliability` / `cleanup` / `impact`), `why`(なぜ見るべきか、何に効くか), `ask`(人に決めてほしいこと), `targets[]`(関係する設計の要素), `code[]`(照らし合わせる箇所を読む順に) |
+| `review.focus[].code[]`・`review.items[].code[]` | **`path`**(リポジトリのルートからの相対パス), `line`, `diff`(unified 形式の、判断に要る部分) |
+| `review.items[]` | **`target`**(要素の ID), **`status`**(`ok` / `diff` / `missing`), `note`(diff なら設計とどう違うか、missing なら何が残っているか), `code[]` |
 
-- `kind` は役割で選ぶ(アイコンと色だけに効く。サービス名は `tech` に)。値の名前は特定のクラウド由来だが、どのクラウドでも役割の近いものを選ぶ: `browser`(Web)・`client`(アプリ)・`worker`(サーバー・関数・コンテナ)・`cli`・`agent`(AI エージェント)・`ai`(モデルの API)・`r2`(オブジェクトストレージ)・`kv`(キーバリュー・キャッシュ)・`d1` / `postgres`(DB)・`durable-object`(状態を持つ実行単位)・`queue`(キュー)・`file`(リポジトリ内のファイル)・`external`(外部サービス)。
+- `change` は `new` / `modified` / `removed`。既存のままなら付けない。
+- `kind` は役割で選ぶ(アイコンと色だけに効く。サービス名は `tech` に)。値の名前は特定のクラウド由来だが、どのクラウドでも役割の近いものを選ぶ: `client`(アプリ)・`worker`(サーバー・関数・コンテナ)・`r2`(オブジェクトストレージ)・`d1`(DB)・`kv`(キーバリュー・キャッシュ)・`queue`(キュー)・`durable-object`(状態を持つ実行単位)・`postgres`(DB)・`ai`(モデルの API)・`file`(リポジトリ内のファイル)・`cli`(CLI)・`browser`(Web)・`agent`(AI エージェント)・`external`(外部サービス)。
+<!-- 早見表ここまで -->
 - ストレージ・DB・キューなどのリソースは1つずつ部品にする。
-- フィールド(`request` / `response.fields` の要素)は `{ name, in?, type, required?, desc, change?, fields? }`。`in` は `path` / `query` / `header` / `body`(既定)。列(`columns` の要素)は `{ name, type, key, desc, change?, fields? }`。`key` は `PK` / `FK` / `IDX` など。
 
 ### フィールドと列
 

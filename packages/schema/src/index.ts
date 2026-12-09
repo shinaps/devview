@@ -23,57 +23,80 @@ export const Kind = z.enum([
   "external",
 ])
 
+/** 部品の種類ごとの役割。スキルの早見表に出す(アイコンと色はビューアが種類から決める) */
+export const KIND_ROLE: Record<z.infer<typeof Kind>, string> = {
+  browser: "Web",
+  client: "アプリ",
+  worker: "サーバー・関数・コンテナ",
+  cli: "CLI",
+  agent: "AI エージェント",
+  ai: "モデルの API",
+  r2: "オブジェクトストレージ",
+  kv: "キーバリュー・キャッシュ",
+  d1: "DB",
+  postgres: "DB",
+  "durable-object": "状態を持つ実行単位",
+  queue: "キュー",
+  file: "リポジトリ内のファイル",
+  external: "外部サービス",
+}
+
 const Id = z.string().min(1)
 const Text = z.string()
+/** 早見表(スキル)に出す説明。スキーマと早見表を一か所で保つ */
+const doc = <T extends z.ZodType>(s: T, text: string) => s.meta({ doc: text })
+/** 早見表に出さない、ビューアや CLI のための項目 */
+const internal = <T extends z.ZodType>(s: T) => s.meta({ internal: true })
+const CompId = doc(Id, "部品 id")
 
-export const Zone = z.object({ id: Id, name: Text })
+export const Zone = doc(z.object({ id: Id, name: Text }), "配置の境界(利用者の端末 / クラウドのアカウントやプロジェクト / 外部 SaaS など)。部品の `zone` で所属させる")
 
 export const Component = z.object({
-  id: Id,
+  id: doc(Id, "英小文字"),
   name: Text,
   kind: Kind,
   tech: Text.default(""),
   zone: Id.optional(),
   change: Change.optional(),
-  layout: z.object({ col: z.number().int().min(0), row: z.number().int().min(0) }).optional(),
+  layout: internal(z.object({ col: z.number().int().min(0), row: z.number().int().min(0) }).optional()),
   desc: Text.default(""),
   /** 削除(removed)したとき、役目を引き継ぐ要素のID */
   replacedBy: Id.optional(),
 })
 
 export const Connection = z.object({
-  from: Id,
-  to: Id,
-  label: Text.default(""),
+  from: CompId,
+  to: CompId,
+  label: doc(Text.default(""), "短い動詞"),
   async: z.boolean().optional(),
-  both: z.boolean().optional(),
+  both: doc(z.boolean().optional(), "双方向"),
   change: Change.optional(),
 })
 
 export const Story = z.object({
-  id: Id,
+  id: doc(Id, "US-n"),
   who: Text,
   want: Text,
   why: Text.default(""),
   acceptance: z.array(Text).default([]),
-  refs: z.array(Id).default([]),
+  refs: doc(z.array(Id).default([]), "実現する `F-n` / `E-n` / 部品 id"),
 })
 
 export const Step = z.object({
-  from: Id,
-  to: Id,
+  from: doc(Id, "participants のどれか"),
+  to: doc(Id, "participants のどれか"),
   label: Text,
-  type: z.enum(["call", "return", "async"]).optional(),
+  type: doc(z.enum(["call", "return", "async"]).optional(), "`call` 既定 / `return` / `async`"),
   note: Text.optional(),
-  /** このステップがどのストーリーを実現するか(ストーリーのID)。図では連続する同じストーリーのステップを帯でまとめる */
-  story: Id.optional(),
+  /** 図では連続する同じストーリーのステップを帯でまとめる */
+  story: doc(Id.optional(), "US-n"),
   change: Change.optional(),
 })
 
 export const Flow = z.object({
-  id: Id,
+  id: doc(Id, "F-n"),
   title: Text,
-  participants: z.array(Id).min(1),
+  participants: doc(z.array(Id).min(1), "部品 id, 図の左からの順"),
   steps: z.array(Step).min(1),
 })
 
@@ -83,33 +106,27 @@ export const Flow = z.object({
  */
 export const Field = z.object({
   name: Text,
-  in: z.enum(["path", "query", "body", "header"]).optional(),
+  in: doc(z.enum(["path", "query", "body", "header"]).optional(), "`path` / `query` / `header` / `body` 既定"),
   type: Text,
   required: z.boolean().optional(),
   desc: Text.default(""),
   change: Change.optional(),
   get fields() {
-    return z.array(Field).optional()
+    return z.array(Field).optional().meta({ doc: "中身を入れ子で" })
   },
 })
 
 export const Endpoint = z.object({
-  id: Id,
+  id: doc(Id, "E-n"),
   method: z.enum(["GET", "POST", "PUT", "PATCH", "DELETE"]),
   path: Text,
   component: Id,
   summary: Text.default(""),
   auth: Text.default(""),
-  /**
-   * キャッシュのしかた(どこで・どれだけ・何で無効にするか)。キャッシュしないなら「しない」と書く。空なら未記入。
-   * 特定の CDN やクラウドに寄せないよう自由記述にする(例: 「CDN 60秒、投稿で破棄」「ブラウザ no-store」)
-   */
-  cache: Text.default(""),
-  /**
-   * このエンドポイントの処理がたどる部品のつながり(呼び出し元 → このAPIの部品 → その先の部品)。API のビューで構成図として出す。
-   * 書き方は connections と同じで、from を省くとこのAPIの部品(component)から出る線になる
-   */
-  calls: z.array(Connection.extend({ from: Id.optional() })).default([]),
+  /** 特定の CDN やクラウドに寄せないよう自由記述にする。空なら未記入 */
+  cache: doc(Text.default(""), "どこで・どれだけ・何で破棄するか。しないなら「しない」"),
+  /** API のビューで構成図として出す */
+  calls: doc(z.array(Connection.extend({ from: doc(CompId.optional(), "省くとこの API の部品") })).default([]), "この API の処理がたどる部品のつながり。呼び出し元からその先のストアまで"),
   change: Change.optional(),
   replacedBy: Id.optional(),
   request: z.array(Field).default([]),
@@ -117,67 +134,61 @@ export const Endpoint = z.object({
   errors: z.array(z.object({ status: Text, code: Text, desc: Text.default("") })).default([]),
 })
 
-/** データの列。書き方は Field と同じで、中身は fields に入れ子で書く */
+/** データの列。書き方は Field と同じ */
 export const Column = z.object({
   name: Text,
   type: Text,
-  key: Text.default(""),
+  key: doc(Text.default(""), "`PK` / `FK` / `IDX` など"),
   desc: Text.default(""),
   change: Change.optional(),
   get fields() {
-    return z.array(Column).optional()
+    return z.array(Column).optional().meta({ doc: "中身を入れ子で" })
   },
 })
 
 export const Table = z.object({
-  store: Id,
+  store: CompId,
   name: Text,
   file: Text.optional(),
   change: Change.optional(),
   replacedBy: Id.optional(),
-  accessedBy: z.array(Id).default([]),
+  accessedBy: doc(z.array(Id).default([]), "部品 id"),
   columns: z.array(Column).default([]),
 })
 
 export const Bucket = z.object({
-  store: Id,
+  store: CompId,
   name: Text,
-  key: Text.default(""),
+  key: doc(Text.default(""), "例: `{user_id}/{uuid}`"),
   change: Change.optional(),
   replacedBy: Id.optional(),
   rules: z.array(Text).default([]),
 })
 
 export const Decision = z.object({
-  id: Id,
+  id: doc(Id, "D-n"),
   title: Text,
   why: Text.default(""),
-  alt: Text.default(""),
-  targets: z.array(Id).default([]),
+  alt: doc(Text.default(""), "採らなかった案"),
+  targets: doc(z.array(Id).default([]), "任意の ID"),
 })
 
-export const Question = z.object({ id: Id, target: Id, text: Text })
+export const Question = z.object({ id: doc(Id, "Q-n"), target: doc(Id, "任意の ID"), text: Text })
 
 /**
  * 影響(波及・副作用)。ある操作やデータの変更が、別のデータ・処理・費用に波及すること
  * (例: 列を更新すると AI で作った内容が消え、次のアクセスで作り直される)。細部を読まないと見落とすので、概要の先頭と対象の要素に出す。
- * targets は要素ID か、テーブルの列(「テーブル名.列名」)。きっかけ側と、影響を受ける側の両方を入れる
+ * reversible が false のものと cost を書いたものは、ビューアが強い色で出す
  */
 export const Impact = z.object({
-  id: Id,
-  /** きっかけ(どの操作・どのデータの変更で) */
-  when: Text,
-  /** 起きること(何が消える・作り直される・無効になる・増えるか) */
-  then: Text,
-  /** なぜそうするか。見送った案があれば書く */
+  id: doc(Id, "I-n"),
+  when: doc(Text, "きっかけ"),
+  then: doc(Text, "起きること"),
   why: Text.default(""),
-  /** 範囲: どのデータの何件に効くか(例: 「既存の全ユーザーの要約、約12万件」) */
-  scope: Text.default(""),
-  /** 元に戻せるか。false(消えたら戻せない)は強い色で出す。わからなければ書かない */
-  reversible: z.boolean().optional(),
-  /** 費用・負荷: AI や外部 API の呼び出し回数、再生成、転送量などの増え方。書いたものは強い色で出す */
-  cost: Text.default(""),
-  targets: z.array(Id).default([]),
+  scope: doc(Text.default(""), "範囲: どのデータの何件に効くか"),
+  reversible: doc(z.boolean().optional(), "元に戻せるか。わからなければ書かない"),
+  cost: doc(Text.default(""), "費用・負荷の増え方"),
+  targets: doc(z.array(Id).default([]), "任意の ID か「テーブル名.列名」。きっかけ側と受ける側の両方"),
 })
 
 /**
@@ -186,12 +197,11 @@ export const Impact = z.object({
  */
 export const ReviewStatus = z.enum(["ok", "diff", "missing"])
 /** コードの場所。diff は差分の一部(unified 形式の行: 先頭が + - 空白、@@ の見出しも可)で、ビューアがそのまま色付きで出す */
-export const CodeRef = z.object({ path: Text, line: z.number().int().positive().optional(), diff: Text.optional() })
+export const CodeRef = z.object({ path: doc(Text, "リポジトリのルートからの相対パス"), line: z.number().int().positive().optional(), diff: doc(Text.optional(), "unified 形式の、判断に要る部分") })
 export const ReviewItem = z.object({
-  target: Id,
+  target: doc(Id, "要素の ID"),
   status: ReviewStatus,
-  /** diff なら設計とどう違うか、missing なら何が残っているか */
-  note: Text.default(""),
+  note: doc(Text.default(""), "diff なら設計とどう違うか、missing なら何が残っているか"),
   code: z.array(CodeRef).default([]),
 })
 /** 人が重点的に見るべき観点。impact は、設計の impacts に書いていない影響(波及・副作用)がコードにあったもの */
@@ -201,40 +211,35 @@ export const FocusAspect = z.enum(["ux", "design", "extensibility", "performance
  * コメントや整形のような判断の要らない変更は入れず、体験・設計・拡張性・性能などに効く所だけを選ぶ。
  */
 export const Focus = z.object({
-  id: Id,
+  id: doc(Id, "R-n"),
   title: Text,
   aspect: FocusAspect,
-  /** なぜ見るべきか(何に効くか) */
-  why: Text.default(""),
-  /** 人に判断してほしいこと。なければ省く */
-  ask: Text.optional(),
-  /** 関係する設計の要素 */
-  targets: z.array(Id).default([]),
-  code: z.array(CodeRef).default([]),
+  why: doc(Text.default(""), "なぜ見るべきか、何に効くか"),
+  ask: doc(Text.optional(), "人に決めてほしいこと"),
+  targets: doc(z.array(Id).default([]), "関係する設計の要素"),
+  code: doc(z.array(CodeRef).default([]), "照らし合わせる箇所を読む順に"),
 })
-export const Review = z.object({
-  updated: Text.default(""),
-  /** レビューした実装(ブランチ、コミット、PR など) */
-  source: Text.optional(),
-  /** 実装の全体像を1〜2文で */
-  summary: Text.optional(),
-  /** 重点的に見るべき所。大事な順 */
-  focus: z.array(Focus).default([]),
-  /** 見なくてよいとして外した変更の要約(例: コメント・型の整理、テストの整形) */
-  omitted: Text.optional(),
-  items: z.array(ReviewItem).default([]),
-})
+export const Review = doc(
+  z.object({
+    updated: Text.default(""),
+    source: doc(Text.optional(), "ブランチ・コミット・PR"),
+    summary: doc(Text.optional(), "実装の全体像を1〜2文"),
+    focus: doc(z.array(Focus).default([]), "見るべき所。大事な順"),
+    omitted: doc(Text.optional(), "判断の要らない変更の要約"),
+    items: doc(z.array(ReviewItem).default([]), "設計との照合"),
+  }),
+  "実装後に足す",
+)
 
 export const Spec = z.object({
-  specVersion: z.string().optional(),
+  specVersion: internal(z.string().optional()),
   feature: z.object({
     id: Id,
     title: Text,
     summary: Text.default(""),
-    updated: Text.default(""),
-    source: Text.optional(),
-    /** Linear などのイシュー */
-    ticket: z.object({ id: Text, url: Text.optional() }).optional(),
+    updated: doc(Text.default(""), "YYYY-MM-DD"),
+    source: internal(Text.optional()),
+    ticket: doc(z.object({ id: Text, url: Text.optional() }).optional(), "イシュー"),
   }),
   zones: z.array(Zone).default([]),
   components: z.array(Component).default([]),

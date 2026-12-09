@@ -15,6 +15,15 @@ const html = join(dir, "smoke.html")
 // examples に加えて、構成図の崩れやすい形(横に長い・線が密)のスペックも通す
 const jsons = (d) => readdirSync(join(root, d)).filter((f) => f.endsWith(".json")).map((f) => join(root, d, f))
 const examples = [...jsons("examples"), ...jsons("scripts/fixtures")]
+
+// スキル: 早見表がスキーマから作ったものと同じか、ひな形が check を通るか(どちらも手で合わせるとずれる)
+execFileSync("pnpm", ["skill", "--check"], { cwd: root, stdio: ["ignore", "ignore", "inherit"] })
+{
+  const skill = readFileSync(join(root, ".claude/skills/design-spec/SKILL.md"), "utf8")
+  const tpl = [...skill.matchAll(/```json\n([\s\S]*?)```/g)].map((m) => m[1]).find((b) => b.includes('"components"'))
+  writeFileSync(join(dir, "template.json"), tpl)
+  execFileSync("node", [join(root, "packages/cli/bin/specview.js"), "check", join(dir, "template.json")], { stdio: ["ignore", "ignore", "inherit"] })
+}
 execFileSync("node", [join(root, "packages/cli/bin/specview.js"), "publish", ...examples, "-o", html], { stdio: "inherit" })
 
 // 書き出しの中身: 本物の .env(リンク経由も)は入れず、見本は入れる。参照するファイルの言語の文法だけが入る。
