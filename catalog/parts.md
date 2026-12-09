@@ -540,7 +540,7 @@ API ごとのカードに、説明・受け取る項目・返す項目・エラ�
 
 ## 差分
 
-`diff` の後ろにパス(と行)を書き、中身に unified 形式の差分を書くと、左右に並べて出します。`@@` の行は出さず、行番号を左右に出します。行が続かない所には細い区切りを入れます。
+`diff` の後ろにパス(と行)を書き、中身に unified 形式の差分を書くと、変更前(左)と変更後(右)を同じ幅で並べて出します。`@@` の行は出さず、行番号を左右に出します。行が続かない所には細い区切りを入れます。長い行は折り返さず、左右それぞれ横にスクロールでき(片側を動かすともう片側も同じだけ動き、行番号は留まる)、枠の外に続きがある側の端はフェードして見えます。追加だけ(新規ファイルなど)・削除だけの差分は左右に分けず、枠の幅いっぱいの1枚で出します。
 
 ````markdown
 ```diff api/src/routes/photos.ts:31
@@ -560,6 +560,24 @@ API ごとのカードに、説明・受け取る項目・返す項目・エラ�
 +  const url = await sign(c.env.PHOTOS, key, { method: "GET", expiresIn: 3600 })
 +  return c.json({ id: row.id, url }, 201)
  })
+```
+
+追加だけの差分は1枚で出ます。
+
+````markdown
+```diff api/src/lib/sign.ts
+@@ -0,0 +1,3 @@
++export async function sign(bucket: R2Bucket, key: string, opts: SignOptions) {
++  return bucket.createPresignedUrl(key, opts)
++}
+```
+````
+
+```diff api/src/lib/sign.ts
+@@ -0,0 +1,3 @@
++export async function sign(bucket: R2Bucket, key: string, opts: SignOptions) {
++  return bucket.createPresignedUrl(key, opts)
++}
 ```
 
 ## ふつうのコード
