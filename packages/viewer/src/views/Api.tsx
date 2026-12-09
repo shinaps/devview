@@ -18,6 +18,7 @@ import {
   Page,
   RefChip,
   ReviewNote,
+  ImpactOf,
   ReviewOf,
   rowClass,
   RowId,
@@ -110,6 +111,7 @@ export function Api() {
             </span>
             <RowSide className="my-0 max-md:col-start-auto">
               {e.cache && <Cache text={e.cache} className="max-w-56 max-lg:hidden" />}
+              <ImpactOf id={e.id} />
               <ReviewOf id={e.id} />
               <Change change={e.change} />
             </RowSide>
@@ -123,6 +125,7 @@ export function Api() {
           <CardTitle mono removed={current.change === "removed"}>{current.path}</CardTitle>
           <Change change={current.change} />
           <ReviewOf id={current.id} label />
+          <ImpactOf id={current.id} />
           <span className="ml-auto flex min-w-0 items-center gap-4">
             {current.cache && <Cache text={current.cache} />}
             {current.auth && <span className="text-xs whitespace-nowrap text-muted-foreground">{current.auth}</span>}

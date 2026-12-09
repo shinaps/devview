@@ -1,5 +1,5 @@
 import type { CodeRef, Spec } from "@specview/schema"
-import { ArrowDownToLine, ArrowLeft, ArrowLeftRight, ArrowRight, ArrowUpFromLine, Check, ChevronDown, ChevronRight, SquareArrowOutUpRight, CircleHelp, Lightbulb, MousePointerClick, X } from "lucide-react"
+import { ArrowDownToLine, ArrowLeft, ArrowLeftRight, ArrowRight, ArrowUpFromLine, Check, ChevronDown, ChevronRight, SquareArrowOutUpRight, CircleHelp, Lightbulb, MousePointerClick, X, Zap } from "lucide-react"
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react"
 import { Button } from "@/components/ui/button"
 import { ButtonGroup } from "@/components/ui/button-group"
@@ -253,6 +253,28 @@ function DecisionDetail({ model, id }: DetailProps) {
   )
 }
 
+function ImpactDetail({ model, id }: DetailProps) {
+  const x = model.impacts.get(id)!
+  return (
+    <>
+      <Title id={x.id} tone="warn">
+        {x.when}
+      </Title>
+      <Group title="起きること">
+        <p className="text-sm">{x.then}</p>
+      </Group>
+      {x.why && (
+        <Group title="理由">
+          <p className="text-sm text-muted-foreground">{x.why}</p>
+        </Group>
+      )}
+      <Group title="対象">
+        <Chips ids={x.targets} />
+      </Group>
+    </>
+  )
+}
+
 function QuestionDetail({ model, id }: DetailProps) {
   const q = model.questions.get(id)!
   return (
@@ -274,6 +296,7 @@ const DETAIL: Record<Exclude<RefKind, "zone">, (p: DetailProps) => ReactNode> = 
   endpoint: EndpointDetail,
   table: TableDetail,
   decision: DecisionDetail,
+  impact: ImpactDetail,
   question: QuestionDetail,
 }
 
@@ -357,6 +380,7 @@ export function Inspector({ shown }: { shown?: string | null }) {
   const back = [...(model.backlinks.get(id) ?? [])]
   const qs = model.questionsFor(id)
   const decisions = back.filter((b) => model.refs.get(b)?.kind === "decision")
+  const impacts = ref.kind === "impact" ? [] : model.impactsFor(id)
   const Detail = DETAIL[ref.kind]
   const review = model.review.get(id)
   const replacedBy = (findRaw(model, id) as { replacedBy?: string } | undefined)?.replacedBy
@@ -365,6 +389,17 @@ export function Inspector({ shown }: { shown?: string | null }) {
     id,
     <>
       <Detail model={model} id={id} back={back} />
+      {/* 気づきにくい影響は、要素の詳細のすぐ下に出す(関連の一覧に埋もれさせない) */}
+      {impacts.length > 0 && (
+        <Group title="気づきにくい影響">
+          {impacts.map((x) => (
+            <Item key={x.id} id={x.id} icon={<Zap size={14} aria-hidden="true" className="text-mod" />}>
+              <div className="font-medium">{x.when}</div>
+              <p className={subClass}>→ {x.then}</p>
+            </Item>
+          ))}
+        </Group>
+      )}
       {replacedBy && (
         <Group title="置き換え先">
           <Item id={replacedBy} icon={<ArrowRight size={13} aria-hidden="true" className="text-faint" />}>

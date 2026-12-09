@@ -1,5 +1,5 @@
 import { Workflow } from "lucide-react"
-import { Card, CardFoot, CardHead, CardTitle, chipsClass, Page, RefChip, ReviewOf, RowId, ScrollX } from "../components/parts"
+import { Card, CardFoot, CardHead, CardTitle, chipsClass, Page, RefChip, ImpactOf, ReviewOf, RowId, ScrollX } from "../components/parts"
 import { Sequence } from "../components/Sequence"
 import { useSpecData, useUI } from "../lib/store"
 
@@ -19,7 +19,10 @@ export function Flows() {
               <Workflow size={15} strokeWidth={1.75} aria-hidden="true" className="text-faint" />
               <RowId>{f.id}</RowId>
               <CardTitle>{f.title}</CardTitle>
-              <ReviewOf id={f.id} label className="ml-auto" />
+              <span className="ml-auto flex items-center gap-2">
+                <ImpactOf id={f.id} />
+                <ReviewOf id={f.id} label />
+              </span>
             </CardHead>
             <ScrollX className="px-1 pb-1">
               <Sequence flow={f} />

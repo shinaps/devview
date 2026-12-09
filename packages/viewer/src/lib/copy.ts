@@ -10,7 +10,7 @@ import { CHANGE_LABEL, CODE_PREFIX, REVIEW_LABEL, type Model, type RefKind } fro
 export type CopyItem = { label: string; text: string; chat?: boolean }
 export type CopyTarget = { title: string; items: CopyItem[] }
 
-const KIND_LABEL: Record<RefKind, string> = { component: "部品", story: "ストーリー", flow: "フロー", endpoint: "API", table: "データ", decision: "決定", question: "未決事項", zone: "ゾーン" }
+const KIND_LABEL: Record<RefKind, string> = { component: "部品", story: "ストーリー", flow: "フロー", endpoint: "API", table: "データ", decision: "決定", impact: "気づきにくい影響", question: "未決事項", zone: "ゾーン" }
 
 const codeText = (c: CodeRef) => (c.line ? `${c.path}:${c.line}` : c.path)
 
@@ -66,9 +66,9 @@ export function copyTarget(model: Model, key: string): CopyTarget | undefined {
 
   const ref = model.refs.get(key)
   if (!ref) return
-  const name = ref.kind === "story" || ref.kind === "flow" || ref.kind === "decision" || ref.kind === "question" ? `${ref.label} ${ref.title ?? ""}`.trim() : ref.label
+  const name = ref.kind === "story" || ref.kind === "flow" || ref.kind === "decision" || ref.kind === "impact" || ref.kind === "question" ? `${ref.label} ${ref.title ?? ""}`.trim() : ref.label
   const change = model.components.get(key)?.change ?? model.endpoints.get(key)?.change ?? model.tables.get(key)?.change
-  const desc = model.components.get(key)?.desc || model.endpoints.get(key)?.summary || model.stories.get(key)?.why || model.decisions.get(key)?.why
+  const desc = model.components.get(key)?.desc || model.endpoints.get(key)?.summary || model.stories.get(key)?.why || model.decisions.get(key)?.why || model.impacts.get(key)?.why
   const review = model.review.get(key)
   const ep = model.endpoints.get(key)
   const compName = (id: string) => model.components.get(id)?.name ?? id
@@ -87,6 +87,8 @@ export function copyTarget(model: Model, key: string): CopyTarget | undefined {
         ep?.cache && `- キャッシュ: ${ep.cache}`,
         ...(ep?.calls ?? []).map((k) => `- 構成: ${compName(k.from ?? ep!.component)} → ${compName(k.to)}${k.label ? `(${k.label})` : ""}`),
         review && `- 実装レビュー: ${REVIEW_LABEL[review.status]}${review.note ? `。${review.note}` : ""}`,
+        ...(model.impacts.has(key) ? [`- 起きること: ${model.impacts.get(key)!.then}`, `- 対象: ${model.impacts.get(key)!.targets.join(", ")}`] : []),
+        ...model.impactsFor(key).map((x) => `- 気づきにくい影響 ${x.id}: ${x.when} → ${x.then}`),
         ...model.questionsFor(key).map((q) => `- 未決事項 ${q.id}: ${q.text}`),
       ],
       review?.code.map(fenced),

@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { Braces, CircleHelp, Copy, Database, Lightbulb, Users, Workflow } from "lucide-react"
+import { Braces, CircleHelp, Copy, Database, Lightbulb, Users, Workflow, Zap } from "lucide-react"
 import { CommandDialog, Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandShortcut } from "@/components/ui/command"
 import { Kbd } from "@/components/ui/kbd"
 import { viewsFor, type RefKind } from "../lib/model"
@@ -14,9 +14,10 @@ const KIND_LABEL: Partial<Record<RefKind, string>> = {
   endpoint: "API",
   table: "データ",
   decision: "判断",
+  impact: "気づきにくい影響",
   question: "未決事項",
 }
-const KIND_ICON2 = { story: Users, flow: Workflow, endpoint: Braces, table: Database, decision: Lightbulb, question: CircleHelp }
+const KIND_ICON2 = { story: Users, flow: Workflow, endpoint: Braces, table: Database, decision: Lightbulb, impact: Zap, question: CircleHelp }
 
 /** 部分一致で絞り込む(cmdk 既定のあいまい一致だと無関係な候補が残る)。 */
 const filter = (_value: string, search: string, keywords?: string[]) => ((keywords ?? []).join("\n").toLowerCase().includes(search.trim().toLowerCase()) ? 1 : 0)

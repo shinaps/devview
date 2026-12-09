@@ -159,6 +159,22 @@ export const Decision = z.object({
 export const Question = z.object({ id: Id, target: Id, text: Text })
 
 /**
+ * 気づきにくい影響(副作用)。ある操作やデータの変更が、別のデータ・処理・費用に波及すること
+ * (例: 列を更新すると AI で作った内容が消え、次のアクセスで作り直される)。細部を読まないと見落とすので、概要の先頭と対象の要素に出す。
+ * targets は要素ID か、テーブルの列(「テーブル名.列名」)。きっかけ側と、影響を受ける側の両方を入れる
+ */
+export const Impact = z.object({
+  id: Id,
+  /** きっかけ(どの操作・どのデータの変更で) */
+  when: Text,
+  /** 起きること(何が消える・作り直される・無効になる・増えるか) */
+  then: Text,
+  /** なぜそうするか。見送った案があれば書く */
+  why: Text.default(""),
+  targets: z.array(Id).default([]),
+})
+
+/**
  * 実装レビュー。承認した設計で実装したあと、エージェントが要素ごとに設計どおりかを書き足す。
  * 照合はコードの解析ではなくエージェント(LLM)の読みで行う。特定の言語やクラウドに寄せないため。
  */
@@ -222,6 +238,7 @@ export const Spec = z.object({
   endpoints: z.array(Endpoint).default([]),
   data: z.object({ tables: z.array(Table).default([]), buckets: z.array(Bucket).default([]) }).default({ tables: [], buckets: [] }),
   decisions: z.array(Decision).default([]),
+  impacts: z.array(Impact).default([]),
   questions: z.array(Question).default([]),
   assumptions: z.array(Text).default([]),
   review: Review.optional(),
@@ -239,6 +256,7 @@ export type Column = z.infer<typeof Column>
 export type Table = z.infer<typeof Table>
 export type Bucket = z.infer<typeof Bucket>
 export type Decision = z.infer<typeof Decision>
+export type Impact = z.infer<typeof Impact>
 export type Question = z.infer<typeof Question>
 export type ReviewItem = z.infer<typeof ReviewItem>
 export type ReviewStatusKind = z.infer<typeof ReviewStatus>
@@ -263,7 +281,7 @@ export interface Validation {
 /** スペック内のすべてのIDを集める。参照チェックとコメント先の検証に使う。 */
 export function collectIds(spec: Spec): Set<string> {
   const ids = new Set<string>()
-  for (const list of [spec.components, spec.stories, spec.flows, spec.endpoints, spec.decisions, spec.questions, spec.zones])
+  for (const list of [spec.components, spec.stories, spec.flows, spec.endpoints, spec.decisions, spec.impacts, spec.questions, spec.zones])
     for (const x of list) ids.add(x.id)
   for (const t of [...spec.data.tables, ...spec.data.buckets]) ids.add(t.name)
   return ids
@@ -313,6 +331,7 @@ export function validate(raw: unknown): Validation {
     ["flows", spec.flows],
     ["endpoints", spec.endpoints],
     ["decisions", spec.decisions],
+    ["impacts", spec.impacts],
     ["questions", spec.questions],
   ]
   // 参照は名前空間を分けずに1つのIDで引くので、ゾーン・テーブル・バケットの名前も含めて重ならないようにする
@@ -362,6 +381,8 @@ export function validate(raw: unknown): Validation {
   })
   spec.data.buckets.forEach((b, i) => need(comps.has(b.store), `data.buckets.${i}.store`, `ストア "${b.store}" が部品にありません`))
   spec.decisions.forEach((d, i) => d.targets.forEach((t, j) => need(all.has(t), `decisions.${i}.targets.${j}`, `参照 "${t}" がありません`)))
+  const columns = new Set(spec.data.tables.flatMap((t) => t.columns.map((c) => `${t.name}.${c.name}`)))
+  spec.impacts.forEach((x, i) => x.targets.forEach((t, j) => need(all.has(t) || columns.has(t), `impacts.${i}.targets.${j}`, `参照 "${t}" がありません(要素ID か「テーブル名.列名」)`)))
   spec.questions.forEach((q, i) => need(all.has(q.target), `questions.${i}.target`, `参照 "${q.target}" がありません`))
 
   // フィールドは1行に1つ。配列は type で示し、中身は fields に入れ子で書く(ビューアが木で描く)

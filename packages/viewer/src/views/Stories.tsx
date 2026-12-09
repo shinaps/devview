@@ -2,7 +2,7 @@ import type { Endpoint, Flow, Story } from "@specview/schema"
 import { ChevronDown, TriangleAlert, Workflow } from "lucide-react"
 import { useState } from "react"
 import { cn } from "@/lib/utils"
-import { Card, Checks, chipsClass, Collapse, LeavesView, Method, Page, RefChip, ReviewOf, RowId, ScrollX } from "../components/parts"
+import { Card, Checks, chipsClass, Collapse, LeavesView, Method, Page, RefChip, ImpactOf, ReviewOf, RowId, ScrollX } from "../components/parts"
 import { Sequence } from "../components/Sequence"
 import { useSpecData, useUI } from "../lib/store"
 
@@ -63,7 +63,10 @@ function StoryCard({ story: st, open, onToggle }: { story: Story; open: boolean;
             <span className="block text-base font-semibold">{st.want}</span>
             {st.why && <span className="mt-1 block text-sm text-muted-foreground">{st.why}</span>}
           </span>
-          <ReviewOf id={st.id} label className="ml-auto self-center" />
+          <span className="ml-auto flex items-center gap-2 self-center">
+            <ImpactOf id={st.id} />
+            <ReviewOf id={st.id} label />
+          </span>
         </button>
         <button
           type="button"

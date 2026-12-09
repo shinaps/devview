@@ -100,6 +100,12 @@ for (const [name, sandbox] of Object.entries(frames)) {
         const link = app.locator(`nav a[href="#${v}"]`)
         if (!(await link.count())) continue
         await step(`spec ${s} view ${v}`, () => link.click())
+        // 気づきにくい影響: 概要の先頭の一覧から開くと、インスペクタに中身が出る
+        if (v === "overview" && (await app.locator("main [data-ref^='I-']").count()))
+          await step(`spec ${s} impact`, async () => {
+            await app.locator("main [data-ref^='I-']").first().click()
+            await app.locator("aside").getByText("起きること").waitFor({ timeout: 2000 })
+          })
         // 構成図: 線のラベルが部品の下に隠れたり、ラベルどうしが重なったりしない
         // API のビューでは、API ごとの構成図(calls があるときだけ出る)も同じく確かめる
         if (v === "overview" || (v === "api" && (await app.locator("main .react-flow").count())))

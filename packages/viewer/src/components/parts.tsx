@@ -29,6 +29,7 @@ import {
   SquareTerminal,
   Users,
   Workflow,
+  Zap,
   type LucideIcon,
 } from "lucide-react"
 import { Fragment, useEffect, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode } from "react"
@@ -344,6 +345,38 @@ export function Pill({ change, className }: { change: ChangeKind; className?: st
   )
 }
 
+/* ---------- 影響 ---------- */
+
+/** 「テーブル名.列名」の参照なら、そのテーブル名(影響の対象は列も指せる) */
+export function columnTable(model: Model, id: string): string | undefined {
+  return model.refs.has(id) ? undefined : model.columns.get(id)
+}
+
+/**
+ * その要素(列は「テーブル名.列名」)に関わる気づきにくい影響の印。細部を読まなくても目に入るよう、要素の見出しや行に置く
+ */
+export function ImpactOf({ id, className }: { id: string; className?: string }) {
+  const { model } = useSpecData()
+  const xs = model.impactsFor(id)
+  if (!xs.length) return null
+  // 押せる見出しや一覧の行の中に置くので、ボタンにはしない(中身はインスペクタと概要の一覧で開く)。右クリックではコピーできる
+  return (
+    <span className={cn("inline-flex flex-none flex-wrap items-center gap-1", className)}>
+      {xs.map((x) => (
+        <span
+          key={x.id}
+          data-copy={x.id}
+          title={`${x.when} → ${x.then}`}
+          className="inline-flex h-5.5 items-center gap-1 rounded-md border border-[color-mix(in_srgb,var(--color-mod)_45%,var(--color-line))] bg-[color-mix(in_srgb,var(--color-mod)_10%,transparent)] px-1.5 font-mono text-2xs font-medium whitespace-nowrap text-mod"
+        >
+          <Zap size={12} strokeWidth={2.25} aria-hidden="true" />
+          {x.id}
+        </span>
+      ))}
+    </span>
+  )
+}
+
 /* ---------- 実装レビュー ---------- */
 
 export const REVIEW_META: Record<ReviewStatusKind, { label: string; icon: LucideIcon; className: string }> = {
@@ -595,7 +628,7 @@ const chipButtonClass = "max-w-full justify-start gap-1.5 overflow-hidden font-n
 function RefContent({ model, id, idOnly }: { model: Model; id: string; idOnly?: boolean }) {
   const ref = model.refs.get(id)!
   const kind = ref.kind === "component" ? model.components.get(id)?.kind : undefined
-  const titled = !idOnly && ref.title && (ref.kind === "story" || ref.kind === "flow" || ref.kind === "decision" || ref.kind === "question")
+  const titled = !idOnly && ref.title && (ref.kind === "story" || ref.kind === "flow" || ref.kind === "decision" || ref.kind === "impact" || ref.kind === "question")
   const ep = ref.kind === "endpoint" ? model.endpoints.get(id) : undefined
   return (
     <>
@@ -635,6 +668,14 @@ export function RefChip({ id, idOnly }: { id: string; idOnly?: boolean }) {
   const { model } = useSpecData()
   const { go } = useUI()
   const ref = model.refs.get(id)
+  const table = columnTable(model, id)
+  if (!ref && table)
+    return (
+      <Button variant="outline" size="xs" data-copy={table} className={chipButtonClass} onClick={() => go(table)}>
+        <Database size={12} aria-hidden="true" className="flex-none text-faint" />
+        <code className="min-w-0 truncate">{id}</code>
+      </Button>
+    )
   if (!ref)
     return (
       <span className={cn(chipClass, "border-mod text-mod")} title="参照先が見つかりません">
@@ -781,6 +822,16 @@ export function RefSummary({ id }: { id: string }) {
           {title(model.questions.get(id)!.text)}
         </>
       )
+    case "impact": {
+      const x = model.impacts.get(id)!
+      return (
+        <>
+          {idLine}
+          {title(x.when)}
+          {body(x.then)}
+        </>
+      )
+    }
     default:
       return title(ref.label)
   }
@@ -795,6 +846,13 @@ export function ChipText({ children }: { children: ReactNode }) {
 export function RefTag({ id, idOnly }: { id: string; idOnly?: boolean }) {
   const { model } = useSpecData()
   const ref = model.refs.get(id)
+  if (!ref && columnTable(model, id))
+    return (
+      <span className={cn(chipClass, "text-foreground")}>
+        <Database size={12} aria-hidden="true" className="flex-none text-faint" />
+        <code className="min-w-0 truncate">{id}</code>
+      </span>
+    )
   if (!ref) return <span className={cn(chipClass, "border-mod text-mod")}>{id}</span>
   return (
     <span className={cn(chipClass, "text-foreground")} title={ref.title ?? ref.label}>

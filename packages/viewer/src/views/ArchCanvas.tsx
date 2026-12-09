@@ -2,7 +2,7 @@ import type { ReviewStatusKind, Spec } from "@specview/schema"
 import { Background, BaseEdge, EdgeLabelRenderer, Handle, MarkerType, MiniMap, Position, ReactFlow, ReactFlowProvider, useReactFlow, type Edge, type EdgeProps, type Node, type NodeProps } from "@xyflow/react"
 import "@xyflow/react/dist/style.css"
 import ELK, { type ElkExtendedEdge, type ElkNode } from "elkjs/lib/elk.bundled.js"
-import { Maximize, Minus, Plus } from "lucide-react"
+import { Maximize, Minus, Plus, Zap } from "lucide-react"
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { ButtonGroup } from "@/components/ui/button-group"
@@ -20,7 +20,7 @@ const LABEL_H = 18
 const LABEL_PAD_X = 14
 
 type Pt = { x: number; y: number }
-type CompData = { id: string; name: string; tech: string; kind: Spec["components"][number]["kind"]; change?: "new" | "modified" | "removed"; review?: ReviewStatusKind; state: "sel" | "rel" | "dim" | "idle"; flash: boolean; part: boolean }
+type CompData = { id: string; name: string; tech: string; kind: Spec["components"][number]["kind"]; change?: "new" | "modified" | "removed"; review?: ReviewStatusKind; state: "sel" | "rel" | "dim" | "idle"; flash: boolean; part: boolean; impacts: string[] }
 type ZoneData = { name: string }
 type EdgeData = { points: Pt[]; label: string; labelBox?: Box; async?: boolean; removed?: boolean; state: "on" | "dim" | "idle"; onHover: (on: boolean) => void }
 
@@ -413,7 +413,11 @@ const CompNode = memo(function CompNode({ data }: NodeProps<Node<CompData>>) {
           {data.tech}
         </span>
       </span>
-      {data.review && <ReviewMark status={data.review} className="ml-auto" />}
+      <span className="ml-auto flex flex-none items-center gap-1.5">
+        {/* 気づきにくい影響がある部品は、図の上でも目に入るようにする */}
+        {data.impacts.length > 0 && <Zap size={14} strokeWidth={2.25} className="text-mod" aria-label={`影響 ${data.impacts.join(", ")}`} />}
+        {data.review && <ReviewMark status={data.review} />}
+      </span>
       <Handle type="source" position={Position.Right} className={handleClass} isConnectable={false} />
     </button>
   )
@@ -664,7 +668,7 @@ function Canvas({ spec: given, compact }: { spec?: Spec; compact?: boolean }) {
         type: "comp",
         parentId,
         position: { x: n.x!, y: n.y! },
-        data: { id: c.id, name: c.name, tech: c.tech, kind: c.kind, change: c.change, review: model.review.get(c.id)?.status, state, flash: changed.has(c.id), part: !!given },
+        data: { id: c.id, name: c.name, tech: c.tech, kind: c.kind, change: c.change, review: model.review.get(c.id)?.status, state, flash: changed.has(c.id), part: !!given, impacts: model.impactsFor(c.id).map((x) => x.id) },
         draggable: false,
         width: NW,
         height: NH,

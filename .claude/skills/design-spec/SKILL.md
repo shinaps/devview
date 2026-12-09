@@ -94,6 +94,13 @@ sv() { if command -v specview >/dev/null; then specview "$@"; else node "${SPECV
 - 文章は日本語で短く。`summary` と `desc` は1文、`label` は2〜6文字程度の動詞句(「保存」「URL発行」)。UI を見ればわかることや、名前の言い換えは書かない(不要なら `desc` は省略してよい)。
 - 決めていないことは `questions`、確かめていない前提は `assumptions`。推測を事実のように書かない。
 - 判断の分かれ目は `decisions` に、理由(`why`)と採らなかった案(`alt`)を添えて書く。
+- **気づきにくい影響は `impacts` に必ず書き出す。** ある操作やデータの変更が、別のデータ・処理・費用に波及するもの。細部(列の説明・フローの注記)に書いただけでは人が見落とすので、ビューアは概要のいちばん上と対象の要素に印を付けて出す。書く前に、新規・変更のテーブル・列・API・部品ごとに次を確かめる。
+  - 既存のデータが消える・初期化される・作り直される(例: 列を更新すると、AI で作った要約が消え、次のアクセスで作り直される)
+  - 連鎖して消える・無効になるもの(外部キーの削除、キャッシュの破棄、発行済みのトークンや URL)
+  - 既存の行の移行・再計算・後から埋める処理
+  - 費用や負荷が増えるもの(AI・外部 API の呼び出し、再生成、転送量)
+  - 利用者に見える変化(通知・メールが飛ぶ、表示が変わる、権限が変わる)
+  `when`(きっかけ)と `then`(起きること)は1文ずつ具体的に書き、`targets` にはきっかけ側と影響を受ける側の両方を入れる。列は「テーブル名.列名」で指せる。該当がなければ書かない。
 
 ### セクション早見表
 
@@ -112,6 +119,7 @@ sv() { if command -v specview >/dev/null; then specview "$@"; else node "${SPECV
 | `data.tables[]` | **`store`**(部品 id), **`name`**, `file`, `change`, `accessedBy[]`(部品 id), `columns[]`, `replacedBy` |
 | `data.buckets[]` | **`store`**, **`name`**, `key`(例: `{user_id}/{uuid}`), `change`, `rules[]`, `replacedBy` |
 | `decisions[]` | **`id`** `D-n`, **`title`**, `why`, `alt`, `targets[]`(任意の ID) |
+| `impacts[]` | **`id`** `I-n`, **`when`**(きっかけ), **`then`**(起きること), `why`, `targets[]`(任意の ID か「テーブル名.列名」) |
 | `questions[]` | **`id`** `Q-n`, **`target`**(任意の ID), **`text`** |
 | `assumptions[]` | 文字列 |
 | `review` | 実装後に足す。`updated`, `source`, `summary`, `focus[]`(**`id`** `R-n`, **`title`**, **`aspect`**(`ux` / `design` / `extensibility` / `performance` / `security` / `data` / `reliability` / `cleanup`), `why`, `ask`, `targets[]`, `code[]`), `omitted`, `items[]`(**`target`**, **`status`**: `ok` / `diff` / `missing`, `note`, `code[]`)。`code` の要素は `{ path, line, diff }`(`path` はリポジトリのルートからの相対パス) |
@@ -159,6 +167,7 @@ sv() { if command -v specview >/dev/null; then specview "$@"; else node "${SPECV
     "response": { "status": "200", "fields": [{ "name": "url", "type": "string", "required": true, "desc": "PUT 先。" }] },
     "errors": [{ "status": "413", "code": "too_large", "desc": "10MB を超えている。" }] }],
   "decisions": [{ "id": "D-1", "title": "R2 へ直接上げる", "why": "Worker のリクエストサイズ上限を避ける。", "alt": "Worker が受けて R2 に書く", "targets": ["E-1"] }],
+  "impacts": [{ "id": "I-1", "when": "アップロード用の URL を発行したとき", "then": "期限の5分間は同じ URL で何度でも上書きできる。", "targets": ["E-1", "photos"] }],
   "questions": [{ "id": "Q-1", "target": "US-1", "text": "HEIC も受け付けるか。" }],
   "assumptions": ["認証は既存のセッションを使う"]
 }

@@ -1,11 +1,11 @@
-import type { Bucket, CodeRef, Component, Decision, Endpoint, Flow, Question, ReviewItem, Spec, Story, Table, Validation } from "@specview/schema"
+import type { Bucket, CodeRef, Component, Decision, Endpoint, Flow, Impact, Question, ReviewItem, Spec, Story, Table, Validation } from "@specview/schema"
 
 export type View = "overview" | "stories" | "flows" | "api" | "data" | "review"
 export const VIEWS: View[] = ["overview", "stories", "flows", "api", "data", "review"]
 /** そのスペックで開けるビュー。実装レビューは review を書き足したあとだけ出す */
 export const viewsFor = (spec: Spec): View[] => VIEWS.filter((v) => v !== "review" || spec.review)
 
-export type RefKind = "component" | "story" | "flow" | "endpoint" | "table" | "decision" | "question" | "zone"
+export type RefKind = "component" | "story" | "flow" | "endpoint" | "table" | "decision" | "impact" | "question" | "zone"
 
 export interface Ref {
   id: string
@@ -25,6 +25,11 @@ export interface Model {
   /** テーブルとバケット(名前で引く) */
   tables: Map<string, Table | Bucket>
   decisions: Map<string, Decision>
+  impacts: Map<string, Impact>
+  /** 要素ID(テーブルの列は「テーブル名.列名」)に関わる影響。テーブルには、その列に関わる影響も含める */
+  impactsFor: (id: string) => Impact[]
+  /** 「テーブル名.列名」→ テーブル名(影響の対象は列も指せる。テーブル名にドットがあっても引けるよう、文字列を分けずに引く) */
+  columns: Map<string, string>
   questions: Map<string, Question>
   zones: Map<string, Spec["zones"][number]>
   /** ある要素を参照している要素のID */
@@ -65,11 +70,20 @@ export function buildModel(spec: Spec, sources: Record<string, string> = {}, roo
   for (const e of spec.endpoints) refs.set(e.id, { id: e.id, kind: "endpoint", view: "api", label: `${e.method} ${e.path}`, title: e.summary })
   for (const t of [...spec.data.tables, ...spec.data.buckets]) refs.set(t.name, { id: t.name, kind: "table", view: "data", label: t.name })
   for (const d of spec.decisions) refs.set(d.id, { id: d.id, kind: "decision", view: "overview", label: d.id, title: d.title })
+  for (const x of spec.impacts) refs.set(x.id, { id: x.id, kind: "impact", view: "overview", label: x.id, title: x.when })
   for (const q of spec.questions) refs.set(q.id, { id: q.id, kind: "question", view: "overview", label: q.id, title: q.text })
 
   const backlinks = new Map<string, Set<string>>()
   for (const s of spec.stories) s.refs.forEach((r) => add(backlinks, r, s.id))
   for (const d of spec.decisions) d.targets.forEach((t) => add(backlinks, t, d.id))
+  const columns = new Map<string, string>(spec.data.tables.flatMap((t) => t.columns.map((c) => [`${t.name}.${c.name}`, t.name] as const)))
+  const impactsBy = new Map<string, Set<Impact>>()
+  for (const x of spec.impacts)
+    for (const t of x.targets) {
+      // 列を指す影響は、テーブルにも出す(テーブルを見たときに見落とさないため)
+      const table = refs.has(t) ? undefined : columns.get(t)
+      for (const k of table ? [t, table] : [t]) impactsBy.set(k, (impactsBy.get(k) ?? new Set()).add(x))
+    }
   for (const f of spec.flows) f.participants.forEach((p) => add(backlinks, p, f.id))
   for (const f of spec.flows) f.steps.forEach((st) => st.story && add(backlinks, f.id, st.story))
   for (const e of spec.endpoints) add(backlinks, e.component, e.id)
@@ -88,6 +102,9 @@ export function buildModel(spec: Spec, sources: Record<string, string> = {}, roo
     endpoints: byId(spec.endpoints),
     tables: new Map([...spec.data.tables, ...spec.data.buckets].map((t) => [t.name, t])),
     decisions: byId(spec.decisions),
+    impacts: byId(spec.impacts),
+    impactsFor: (id) => [...(impactsBy.get(id) ?? [])],
+    columns,
     questions: byId(spec.questions),
     zones: byId(spec.zones),
     backlinks,
@@ -105,14 +122,14 @@ export function buildModel(spec: Spec, sources: Record<string, string> = {}, roo
 
 /** IDから元の要素を引く(更新の差分検出用) */
 export function findRaw(m: Model, id: string): unknown {
-  return m.components.get(id) ?? m.stories.get(id) ?? m.flows.get(id) ?? m.endpoints.get(id) ?? m.decisions.get(id) ?? m.questions.get(id) ?? m.tables.get(id)
+  return m.components.get(id) ?? m.stories.get(id) ?? m.flows.get(id) ?? m.endpoints.get(id) ?? m.decisions.get(id) ?? m.impacts.get(id) ?? m.questions.get(id) ?? m.tables.get(id)
 }
 
 /** 参照先の表示名。ストーリーやフローはIDでなくタイトルを出す */
 export function refTitle(m: Model, id: string): string {
   const r = m.refs.get(id)
   if (!r) return id
-  if (r.kind === "story" || r.kind === "flow" || r.kind === "decision" || r.kind === "question") return r.title ?? r.label
+  if (r.kind === "story" || r.kind === "flow" || r.kind === "decision" || r.kind === "impact" || r.kind === "question") return r.title ?? r.label
   return r.label
 }
 
@@ -128,6 +145,7 @@ export function pathToId(spec: Spec, path: string): string | undefined {
     flows: spec.flows,
     endpoints: spec.endpoints,
     decisions: spec.decisions,
+    impacts: spec.impacts,
     questions: spec.questions,
   }
   return lists[key]?.[i]?.id
