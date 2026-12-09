@@ -18,9 +18,9 @@ import { useSpecData, useUI } from "../lib/store"
 const KIND_ICON: Record<ComponentKind, LucideIcon> = {
   client: Monitor,
   worker: Cpu,
-  r2: Archive,
-  d1: Database,
-  kv: KeyRound,
+  storage: Archive,
+  db: Database,
+  cache: KeyRound,
   queue: ListOrdered,
   "durable-object": Box,
   postgres: DatabaseZap,

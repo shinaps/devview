@@ -9,9 +9,9 @@ export const Change = z.enum(["new", "modified", "removed"])
 export const Kind = z.enum([
   "client",
   "worker",
-  "r2",
-  "d1",
-  "kv",
+  "storage",
+  "db",
+  "cache",
   "queue",
   "durable-object",
   "postgres",
@@ -28,6 +28,13 @@ export const Kind = z.enum([
 ])
 
 /** 部品の種類ごとの役割。スキルの早見表に出す(アイコンと色はビューアが種類から決める) */
+/**
+ * 以前の種類の名前(Cloudflare のサービス名だった)。どのクラウドでも同じ書き方にするため一般の名前に改めた。
+ * 前の名前で書いたスペックもそのまま通るよう、読むときに今の名前へ置き換える
+ */
+const KIND_ALIAS: Record<string, z.infer<typeof Kind>> = { r2: "storage", d1: "db", kv: "cache" }
+const KindIn = z.preprocess((v) => (typeof v === "string" && v in KIND_ALIAS ? KIND_ALIAS[v] : v), Kind)
+
 export const KIND_ROLE: Record<z.infer<typeof Kind>, string> = {
   browser: "Web",
   client: "アプリ",
@@ -35,9 +42,9 @@ export const KIND_ROLE: Record<z.infer<typeof Kind>, string> = {
   cli: "CLI",
   agent: "AI エージェント",
   ai: "モデルの API",
-  r2: "オブジェクトストレージ",
-  kv: "キーバリュー・キャッシュ",
-  d1: "DB",
+  storage: "オブジェクトストレージ",
+  cache: "キーバリュー・キャッシュ",
+  db: "DB",
   postgres: "DB",
   "durable-object": "状態を持つ実行単位",
   queue: "キュー",
@@ -63,13 +70,13 @@ export const SERVICES: Record<string, { name: string; kind: z.infer<typeof Kind>
   "gcp/gke": { name: "GKE", kind: "worker" },
   "gcp/compute-engine": { name: "Compute Engine", kind: "worker" },
   "gcp/app-engine": { name: "App Engine", kind: "worker" },
-  "gcp/cloud-storage": { name: "Cloud Storage", kind: "r2" },
+  "gcp/cloud-storage": { name: "Cloud Storage", kind: "storage" },
   "gcp/cloud-sql": { name: "Cloud SQL", kind: "postgres" },
   "gcp/alloydb": { name: "AlloyDB", kind: "postgres" },
-  "gcp/spanner": { name: "Spanner", kind: "d1" },
-  "gcp/firestore": { name: "Firestore", kind: "d1" },
-  "gcp/bigtable": { name: "Bigtable", kind: "kv" },
-  "gcp/memorystore": { name: "Memorystore", kind: "kv" },
+  "gcp/spanner": { name: "Spanner", kind: "db" },
+  "gcp/firestore": { name: "Firestore", kind: "db" },
+  "gcp/bigtable": { name: "Bigtable", kind: "cache" },
+  "gcp/memorystore": { name: "Memorystore", kind: "cache" },
   "gcp/pubsub": { name: "Pub/Sub", kind: "queue" },
   "gcp/cloud-tasks": { name: "Cloud Tasks", kind: "queue" },
   "gcp/bigquery": { name: "BigQuery", kind: "warehouse" },
@@ -84,11 +91,11 @@ export const SERVICES: Record<string, { name: string; kind: z.infer<typeof Kind>
   "aws/eks": { name: "EKS", kind: "worker" },
   "aws/ec2": { name: "EC2", kind: "worker" },
   "aws/step-functions": { name: "Step Functions", kind: "worker" },
-  "aws/s3": { name: "S3", kind: "r2" },
+  "aws/s3": { name: "S3", kind: "storage" },
   "aws/rds": { name: "RDS", kind: "postgres" },
   "aws/aurora": { name: "Aurora", kind: "postgres" },
-  "aws/dynamodb": { name: "DynamoDB", kind: "d1" },
-  "aws/elasticache": { name: "ElastiCache", kind: "kv" },
+  "aws/dynamodb": { name: "DynamoDB", kind: "db" },
+  "aws/elasticache": { name: "ElastiCache", kind: "cache" },
   "aws/sqs": { name: "SQS", kind: "queue" },
   "aws/sns": { name: "SNS", kind: "queue" },
   "aws/eventbridge": { name: "EventBridge", kind: "queue" },
@@ -104,10 +111,10 @@ export const SERVICES: Record<string, { name: string; kind: z.infer<typeof Kind>
   "azure/app-service": { name: "App Service", kind: "worker" },
   "azure/container-apps": { name: "Container Apps", kind: "worker" },
   "azure/aks": { name: "AKS", kind: "worker" },
-  "azure/blob-storage": { name: "Blob Storage", kind: "r2" },
+  "azure/blob-storage": { name: "Blob Storage", kind: "storage" },
   "azure/sql-database": { name: "SQL Database", kind: "postgres" },
-  "azure/cosmos-db": { name: "Cosmos DB", kind: "d1" },
-  "azure/cache-for-redis": { name: "Cache for Redis", kind: "kv" },
+  "azure/cosmos-db": { name: "Cosmos DB", kind: "db" },
+  "azure/cache-for-redis": { name: "Cache for Redis", kind: "cache" },
   "azure/service-bus": { name: "Service Bus", kind: "queue" },
   "azure/event-hubs": { name: "Event Hubs", kind: "queue" },
   "azure/synapse": { name: "Synapse Analytics", kind: "warehouse" },
@@ -119,13 +126,13 @@ export const SERVICES: Record<string, { name: string; kind: z.infer<typeof Kind>
   "cloudflare/pages": { name: "Pages", kind: "worker" },
   "cloudflare/containers": { name: "Containers", kind: "worker" },
   "cloudflare/workflows": { name: "Workflows", kind: "worker" },
-  "cloudflare/r2": { name: "R2", kind: "r2" },
-  "cloudflare/d1": { name: "D1", kind: "d1" },
-  "cloudflare/kv": { name: "Workers KV", kind: "kv" },
+  "cloudflare/r2": { name: "R2", kind: "storage" },
+  "cloudflare/d1": { name: "D1", kind: "db" },
+  "cloudflare/kv": { name: "Workers KV", kind: "cache" },
   "cloudflare/durable-objects": { name: "Durable Objects", kind: "durable-object" },
   "cloudflare/queues": { name: "Queues", kind: "queue" },
   "cloudflare/hyperdrive": { name: "Hyperdrive", kind: "gateway" },
-  "cloudflare/vectorize": { name: "Vectorize", kind: "d1" },
+  "cloudflare/vectorize": { name: "Vectorize", kind: "db" },
   "cloudflare/workers-ai": { name: "Workers AI", kind: "ai" },
   "cloudflare/ai-gateway": { name: "AI Gateway", kind: "gateway" },
   "cloudflare/analytics-engine": { name: "Analytics Engine", kind: "warehouse" },
@@ -167,7 +174,7 @@ export const Zone = doc(
 export const Component = z.object({
   id: doc(Id, "英小文字"),
   name: Text,
-  kind: Kind,
+  kind: KindIn,
   tech: Text.default(""),
   service: doc(Text.optional(), "クラウドのサービス。「クラウド/サービス」で書く(例: `gcp/cloud-run`・`aws/s3`・`cloudflare/r2`)。図にクラウドの札を付け、tech がなければサービス名を出す"),
   icon: doc(Text.optional(), "アイコンにする画像(SVG / PNG)のパス。データの JSON からの相対パス。クラウドの公式アイコンなどを、利用者が自分で置いて使う"),
@@ -941,6 +948,8 @@ export function validate(raw: unknown): Validation {
   )
   spec.impacts.forEach((x, i) => x.targets.forEach((t, j) => need(all.has(t) || columns.has(t), `impacts.${i}.targets.${j}`, `参照 "${t}" がありません(要素ID か「テーブル名.列名」)`)))
   spec.questions.forEach((q, i) => need(all.has(q.target), `questions.${i}.target`, `参照 "${q.target}" がありません`))
+  // 「A か、B か」と選ばせる問いは、案を options に書くとカードで案を比べられ、推す案(recommend)に印が付く
+  spec.questions.forEach((q, i) => !q.options.length && /か[、,].+か[。?？]?\s*$/.test(q.text) && warnings.push({ path: `questions.${i}`, message: `${q.id} は案を選ばせる問いです。案を options(title・pros・cons)に、推す案を recommend に書くと、カードで比べられます` }))
   spec.questions.forEach((q, i) => need(!q.recommend || q.recommend <= q.options.length, `questions.${i}.recommend`, `推す案の番号 ${q.recommend} に当たる案がありません(options は ${q.options.length} 個)`))
 
   // フィールドは1行に1つ。配列は type で示し、中身は fields に入れ子で書く(ビューアが木で描く)
@@ -1044,6 +1053,15 @@ export function validate(raw: unknown): Validation {
       if (b.type === "stats") b.items.forEach((x, k) => x.label || warnings.push({ path: `文書 ${b.line + k + 1} 行目`, message: "数値の行は「値 | 説明 | 補足 | good/bad/warn」の形で、説明まで書いてください" }))
     }
     const prose = blocks.reduce((n, b) => n + (b.type === "md" ? b.text.replace(/\s/g, "").length : 0), 0)
+    // 本文の「手順 N」は、フローの手順の数を超えない(再生の番号や手順の一覧と照らして読まれるので、ずれると辿れない)
+    const most = Math.max(0, ...spec.flows.map((f) => f.steps.length))
+    if (spec.flows.length)
+      for (const b of blocks)
+        if (b.type === "md")
+          for (const m of b.text.matchAll(/手順\s*([0-9０-９]+)/g)) {
+            const n = Number(m[1].replace(/[０-９]/g, (d) => String.fromCharCode(d.charCodeAt(0) - 0xfee0)))
+            if (n > most) warnings.push({ path: "doc", message: `文書の「${m[0]}」に当たる手順がありません(フローの手順は多くて ${most} 個)` })
+          }
     if (prose > MAX_DOC_CHARS) warnings.push({ path: "doc", message: `文書の地の文が ${prose} 字あります。結論を先に、${MAX_DOC_CHARS} 字までに絞り、細部は部品に任せてください` })
     const shown = docMentions(spec, blocks)
     // 文書だけで全部わかるように、詳しい中身は押して開かせず、部品として文書に置く。[[ID]] のチップは名前だけなので、それだけでは中身が出ない

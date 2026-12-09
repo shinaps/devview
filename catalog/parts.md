@@ -465,7 +465,7 @@ API ごとのカードに、説明・受け取る項目・返す項目・エラ�
     {"id": "events", "name": "EVENTS", "kind": "queue", "service": "gcp/pubsub", "zone": "tokyo", "change": "new", "desc": "注文の出来事を分析へ流す。"},
     {"id": "bq", "name": "分析", "kind": "warehouse", "service": "gcp/bigquery", "zone": "gcp", "change": "new", "desc": "出来事を貯めて集計する。"},
     {"id": "secrets", "name": "秘密の値", "kind": "secret", "service": "gcp/secret-manager", "zone": "gcp", "desc": "DB のパスワードと外部の API キー。"},
-    {"id": "archive", "name": "ARCHIVE", "kind": "r2", "service": "aws/s3", "zone": "virginia", "desc": "1年を過ぎた注文の記録を長く保管する。"}
+    {"id": "archive", "name": "ARCHIVE", "kind": "storage", "service": "aws/s3", "zone": "virginia", "desc": "1年を過ぎた注文の記録を長く保管する。"}
   ],
   "connections": [
     {"from": "web", "to": "edge", "label": "HTTPS"},
@@ -505,7 +505,7 @@ API ごとのカードに、説明・受け取る項目・返す項目・エラ�
     {"id": "events", "name": "EVENTS", "kind": "queue", "service": "gcp/pubsub", "zone": "tokyo", "change": "new", "desc": "注文の出来事を分析へ流す。"},
     {"id": "bq", "name": "分析", "kind": "warehouse", "service": "gcp/bigquery", "zone": "gcp", "change": "new", "desc": "出来事を貯めて集計する。"},
     {"id": "secrets", "name": "秘密の値", "kind": "secret", "service": "gcp/secret-manager", "zone": "gcp", "desc": "DB のパスワードと外部の API キー。"},
-    {"id": "archive", "name": "ARCHIVE", "kind": "r2", "service": "aws/s3", "zone": "virginia", "desc": "1年を過ぎた注文の記録を長く保管する。"}
+    {"id": "archive", "name": "ARCHIVE", "kind": "storage", "service": "aws/s3", "zone": "virginia", "desc": "1年を過ぎた注文の記録を長く保管する。"}
   ],
   "connections": [
     {"from": "web", "to": "edge", "label": "HTTPS"},

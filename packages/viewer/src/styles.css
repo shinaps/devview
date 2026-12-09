@@ -154,8 +154,8 @@
   [data-kind] { --k: var(--color-faint); }
   [data-kind="client"], [data-kind="browser"] { --k: light-dark(#1f6feb, #6aa6ff); }
   [data-kind="worker"], [data-kind="cli"] { --k: light-dark(#5b45d6, #a596ff); }
-  [data-kind="r2"], [data-kind="kv"], [data-kind="file"] { --k: light-dark(#0f7b8a, #4fc6d6); }
-  [data-kind="d1"], [data-kind="postgres"], [data-kind="durable-object"] { --k: light-dark(#0d7a52, #4fcf98); }
+  [data-kind="storage"], [data-kind="cache"], [data-kind="file"] { --k: light-dark(#0f7b8a, #4fc6d6); }
+  [data-kind="db"], [data-kind="postgres"], [data-kind="durable-object"] { --k: light-dark(#0d7a52, #4fcf98); }
   [data-kind="queue"] { --k: light-dark(#c2307a, #f17ab5); }
   [data-kind="ai"] { --k: light-dark(#9333ea, #c58cf9); }
   [data-kind="agent"] { --k: light-dark(#c2410c, #fb8b52); }
