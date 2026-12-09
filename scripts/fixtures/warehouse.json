@@ -62,6 +62,18 @@
           { "name": "total", "type": "INT64", "desc": "円の整数。その日の支出の合計", "change": "modified", "before": { "type": "NUMERIC" } },
           { "name": "expense_count", "type": "INT64", "desc": "その日の支出の件数", "change": "new" }
         ]
+      },
+      {
+        "store": "clean",
+        "name": "orders",
+        "desc": "提携店での注文1件が1行。店ごとの売上の集計が読む。",
+        "accessedBy": ["app"],
+        "columns": [
+          { "name": "shop_id", "type": "STRING", "key": "CLUSTER", "desc": "注文を受けた店。店ごとの集計はこの列で絞るので、クラスタの先頭に置く" },
+          { "name": "order_id", "type": "STRING", "key": "PK CLUSTER", "change": "modified", "before": { "key": "PK" }, "desc": "店の中の注文の番号。同じ店の注文を番号順に読むので、クラスタの2番目に足す" },
+          { "name": "ordered_at", "type": "TIMESTAMP", "key": "PART", "change": "modified", "before": { "type": "DATE" }, "desc": "UTC。日付だけでは同じ日の注文の順番が分からないので、時刻まで持つ" },
+          { "name": "status", "type": "STRING", "change": "modified", "before": { "key": "IDX" }, "desc": "注文の状態。状態で絞る集計がなくなったので索引を外す" }
+        ]
       }
     ],
     "buckets": []

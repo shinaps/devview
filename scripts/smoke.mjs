@@ -75,11 +75,11 @@ const cli = (...args) => run("node", [join(root, "packages/cli/bin/devview.js"),
 /** 公式アイコンのキャッシュを fixtures の小さなテスト用 SVG にして CLI を走らせる */
 const cliIcons = (...args) => run("node", [join(root, "packages/cli/bin/devview.js"), ...args], { env: { ...process.env, DEVVIEW_ICONS: iconFixtures } })
 
-// 構成図の箱の文字・線と見出し・影響の ID を確かめる構成は、単独でも書き出す(最初に開く文書にする)
 // 構成図の最初の見え方(枠に全部入る・左右の真ん中・札・凡例・置き換え先・説明の吹き出し)は、部品のある材料すべてで見る。
 // 材料を足しても見落とさないよう、examples と fixtures から集める
 const fitFiles = examples.filter((f) => JSON.parse(readFileSync(f, "utf8")).components?.length)
-const archFiles = ["scripts/fixtures/arch-text", "scripts/fixtures/wide", "scripts/fixtures/dense", "scripts/fixtures/migration", "scripts/fixtures/gateway", "scripts/fixtures/incident", "examples/infra-multicloud", "examples/cloudflare-upload", "examples/devview"]
+// 構成図の箱の文字・線と見出し・影響の ID を確かめる構成は、単独でも書き出す(最初に開く文書にする)
+const archFiles = ["scripts/fixtures/arch-text", "scripts/fixtures/wide", "scripts/fixtures/dense", "scripts/fixtures/migration", "scripts/fixtures/gateway", "scripts/fixtures/incident", "scripts/fixtures/sso", "examples/infra-multicloud", "examples/cloudflare-upload", "examples/devview"]
 
 await Promise.all([
   // スキル: 早見表がスキーマから作ったものと同じか、ひな形が check を通るか(どちらも手で合わせるとずれる)
@@ -621,26 +621,25 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
             if (!/^\d+手順$/.test(t)) bad.push(`再生前の数字が「N手順」でない(${t})`)
             else seen.add("count")
           }
-          for (const m of await app.locator("main article [data-must]").all()) {
-            const why = () =>
-              m.evaluate((el) => {
-                const rf = el.closest("section")?.querySelector(".react-flow")
-                if (!rf) return "手順図がない"
-                if (el.getBoundingClientRect().top < rf.getBoundingClientRect().bottom) return "図より上にある"
-                const nums = el.textContent.match(/[\u2460-\u2473]/g) ?? []
-                if (!nums.length) return "丸数字の番号がない"
-                const labels = [...rf.querySelectorAll(".react-flow__edgelabel-renderer > div:not([data-bubble]), [data-loop]")].map((e) => e.textContent).join(" ")
-                const miss = nums.filter((n) => !labels.includes(n))
-                return miss.length ? `図のラベルにない番号 ${miss.join("")}` : ""
-              })
-            let r = "まだ見ていない"
-            for (let t = 0; t < 30 && r; t++) {
-              r = await why()
-              if (r) await ctx.clock.runFor(100)
+          // must の手順は、図の下の注意の箱ではなく、図の線のラベルの印(⚠)と、その下の要点の文の行で出る(吹き出しの文を図の下に繰り返さない)。
+          // 手順図に、流れに出てこない接続の線を描かない(線はどれも手順の番号を持つ)
+          const flows = await app.locator("main article").evaluate((a) => {
+            const out = { box: [], must: 0, unmarked: [], extra: [] }
+            for (const p of a.querySelectorAll("[data-player]")) {
+              const f = p.closest("section, [data-ref]")
+              for (const e of f.querySelectorAll("[data-must]")) {
+                if (!e.closest(".react-flow")) out.box.push(e.textContent.slice(0, 20))
+                else if (!e.hasAttribute("data-note")) e.textContent.includes("⚠") ? out.must++ : out.unmarked.push(e.textContent)
+              }
+              if (f.querySelector("[data-player] ~ :is(blockquote, [data-callout], div)")) out.box.push("再生の操作の下に箱がある")
+              for (const e of f.querySelectorAll(".react-flow__edge[aria-label]")) if (!/[\u2460-\u2473]|\(\d+\)/.test(e.getAttribute("aria-label"))) out.extra.push(e.getAttribute("aria-label"))
             }
-            if (r) bad.push(`must の注意: ${r}`)
-            else seen.add("must")
-          }
+            return out
+          })
+          if (flows.box.length) bad.push(`手順図の下に must の注意の箱がある(${flows.box[0]})`)
+          if (flows.unmarked.length) bad.push(`must の手順のラベルに印がない(${flows.unmarked[0]})`)
+          if (flows.extra.length) bad.push(`手順図に流れに出てこない線がある(${flows.extra[0]})`)
+          if (flows.must) seen.add("must")
           for (const same of await app.locator("main article [data-same-route]").all()) {
             const card = same.locator("xpath=ancestor::*[@data-ref][1]")
             const id = await card.getAttribute("data-ref")
@@ -686,14 +685,16 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
           // いまの場面の説明が、線(自分自身への手順はその部品)のそばの吹き出しに出る
           const said = await flow.locator("[data-bubble]").first().innerText({ timeout: 2000 })
           if (!said.includes(":")) throw new Error("再生中に、場面の説明が出ない")
+          // 止める直前の手順と比べる(上の確かめの間にも時計が進み、短い手順では次の手順に変わっている)
+          const held = await player.locator("[data-pos]").innerText()
           await page.keyboard.press(" ")
           await ctx.clock.runFor(2000)
-          if ((await player.locator("[data-pos]").innerText()) !== at) throw new Error("スペースで止まらない")
+          if ((await player.locator("[data-pos]").innerText()) !== held) throw new Error("スペースで止まらない")
           // どの場面でも、吹き出しは光っている線と両端の部品を隠さない(場面ごとに選んで確かめる)
-          const scenes = await player.locator('[aria-label^="場面 "]').count()
+          const scenes = await player.locator('[aria-label^="手順 "]').count()
           const covered = []
           for (let k = 0; k < scenes; k++) {
-            await player.locator(`[aria-label="場面 ${k + 1}"]`).click()
+            await player.locator(`[aria-label="手順 ${k + 1}"]`).click()
             await ctx.clock.runFor(100)
             // 吹き出しは前の場面の場所から動いてくるので、止まってから測る(動いている途中は線の上を通ることがある)
             await still(() =>
@@ -734,7 +735,7 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
               }
               return out.join(", ")
             })
-            if (bad) covered.push(`場面 ${k + 1}: ${bad}`)
+            if (bad) covered.push(`手順 ${k + 1}: ${bad}`)
           }
           if (covered.length) throw new Error(`吹き出しが光っている線・部品・ラベルを隠す(${covered.slice(0, 3).join(" / ")})`)
         })
@@ -746,7 +747,7 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
             const player = players.nth(k)
             const flow = player.locator("xpath=ancestor::*[self::section or @data-ref][1]")
             // 最後の場面にいる手順図は、次へを押しても場面が変わらないので使わない
-            if (await player.locator('[aria-label^="場面 "]').last().getAttribute("aria-current")) continue
+            if (await player.locator('[aria-label^="手順 "]').last().getAttribute("aria-current")) continue
             await player.evaluate((p) => p.scrollIntoView({ block: "start" }))
             const out = await flow.evaluate((f) => f.querySelector(".react-flow")?.getBoundingClientRect().bottom < document.querySelector("main").getBoundingClientRect().top)
             // 文書の終わりの近くで上端まで送れない手順図は、図が画面に残るので確かめにならない
@@ -823,9 +824,7 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
               const top = Math.min(...ns.map((n) => n.top))
               const bottom = Math.max(...ns.map((n) => n.bottom))
               const cx = (Math.min(...ns.map((n) => n.left)) + Math.max(...ns.map((n) => n.right))) / 2
-              const centered = Math.abs((top + bottom) / 2 - (fr.top + fr.bottom) / 2)
-              const fromTop = top >= fr.top && top <= fr.top + 64 ? 0 : Math.abs(top - fr.top)
-              const dy = bottom - top <= fr.height ? Math.min(centered, fromTop) : fromTop
+              const dy = bottom - top <= fr.height ? Math.abs((top + bottom) / 2 - (fr.top + fr.bottom) / 2) : top >= fr.top && top <= fr.top + 64 ? 0 : Math.abs(top - fr.top)
               return Math.max(Math.abs(cx - (fr.left + fr.right) / 2), dy)
             })
           let gap = null
@@ -1349,7 +1348,7 @@ const checkArch = async ([file, width]) => {
 // - 削除した部品の replacedBy に「→ 〇〇 に置き換え」の札が出て、押すと置き換え先の部品が見える所に来る
 // - 部品の説明の吹き出しが、ほかの部品に重ならない(広い列のときに見る)
 // 画面の低いときも見る(枠の高さを画面の何倍かで止めると、上下の端の部品が枠の外に出ていた)
-const FIT_PARTS = 3
+const FIT_PARTS = 5
 const checkArchFit = async ([file, width, height]) => {
   const tag = `[arch-fit ${file.split("/").pop()} ${width}x${height}]`
   const spec = JSON.parse(readFileSync(file, "utf8"))
@@ -1357,10 +1356,14 @@ const checkArchFit = async ([file, width, height]) => {
   const ctx = await browser.newContext({ viewport: { width, height }, reducedMotion: "reduce" })
   const page = await ctx.newPage()
   await page.goto(base + `fit-${file.split("/").pop().replace(/\.json$/, "")}.html`)
-  await page.locator('main [data-block="arch"] .react-flow__node-comp').first().waitFor({ timeout: 10000 }).catch(() => {})
-  await until(() => page.locator("main").evaluate((m) => m.querySelector('[data-block="arch"] .react-flow') && !m.querySelector('[data-block="arch"] .react-flow.invisible')), 5000)
+  await page.locator("main article").first().waitFor({ timeout: 10000 }).catch(() => {})
   const archs = page.locator('main [data-block="arch"]')
+  // 構成図を置いていない文書(手順図や ER 図だけの文書)は待たずに飛ばす
   const n = await archs.count()
+  if (n) {
+    await archs.first().locator(".react-flow__node-comp").first().waitFor({ timeout: 10000 }).catch(() => {})
+    await until(() => page.locator("main").evaluate((m) => !m.querySelector('[data-block="arch"] .react-flow.invisible')), 5000)
+  }
   for (let i = 0; i < n; i++) {
     const arch = archs.nth(i)
     const r = await arch.evaluate((a) => {
@@ -1385,13 +1388,13 @@ const checkArchFit = async ([file, width, height]) => {
         if (q.top < box.top + 2 || q.bottom > box.bottom - 2 || q.left < box.left + 2 || q.right > box.right - 2) bad.push(`${t.closest("[data-ref]").dataset.ref} の「${t.textContent}」の札が箱の枠線にかかる`)
       }
       const comps = [...a.querySelectorAll(".react-flow__node-comp [data-ref]")]
-      const want = [...new Set(comps.flatMap((c) => [c.dataset.status, c.className.includes("border-dashed") ? "removed" : undefined]).filter(Boolean))]
       const legend = a.querySelector("[data-legend]")
       const items = legend ? [...legend.querySelectorAll("[data-legend-item]")].map((e) => e.dataset.legendItem) : []
       const statuses = [...new Set(comps.map((c) => c.dataset.status).filter(Boolean))].sort()
+      const changes = [...new Set(comps.map((c) => c.dataset.change).filter(Boolean))].sort()
       if (statuses.join() !== items.filter((k) => k === "down" || k === "degraded").sort().join()) bad.push(`凡例の状態(${items.join("・")})が図で使っている状態(${statuses.join("・")})と合わない`)
-      if (want.includes("removed") && !items.includes("removed")) bad.push("削除の部品があるのに凡例に削除がない")
-      // 凡例の枠(div)は左右に広いので、見本と文字(子の要素)の矩形で見る
+      if (changes.join() !== items.filter((k) => k !== "down" && k !== "degraded").sort().join()) bad.push(`凡例の変更の区分(${items.join("・")})が図で使っている区分(${changes.join("・")})と合わない`)
+      // 凡例の枠(div)は左右に広いので、地を敷いた中の箱の矩形で見る
       for (const q of legend ? [...legend.children].map(rect) : [])
         for (const x of nodes) if (q.left < x.r.right && x.r.left < q.right && q.top < x.r.bottom && x.r.top < q.bottom) bad.push(`凡例が ${x.name} に重なる`)
       return { bad, legend: statuses.length > 0 && !!legend, replacedTags: Object.fromEntries([...a.querySelectorAll("[data-replaced]")].map((e) => [e.closest("[data-ref]").dataset.ref, e.dataset.replaced])), texts: [...a.querySelectorAll("[data-replaced]")].map((e) => e.textContent) }
@@ -1405,12 +1408,13 @@ const checkArchFit = async ([file, width, height]) => {
       else {
         seen.add("replaced")
         await arch.locator(`.react-flow__node[data-id="${id}"] [data-replaced]`).click()
-        await page.waitForTimeout(500)
-        const ok = await arch.evaluate((a, to) => {
-          const f = a.querySelector(".react-flow").getBoundingClientRect()
-          const q = a.querySelector(`.react-flow__node[data-id="${to}"]`).getBoundingClientRect()
-          return q.left >= f.left && q.right <= f.right && q.top >= f.top && q.bottom <= f.bottom && q.top >= 0 && q.bottom <= innerHeight
-        }, to)
+        const ok = await until(() =>
+          arch.evaluate((a, to) => {
+            const f = a.querySelector(".react-flow").getBoundingClientRect()
+            const q = a.querySelector(`.react-flow__node[data-id="${to}"]`).getBoundingClientRect()
+            return q.left >= f.left && q.right <= f.right && q.top >= f.top && q.bottom <= f.bottom && q.top >= 0 && q.bottom <= innerHeight
+          }, to),
+        )
         if (!ok) failures.push(`${tag} 置き換えの札を押しても、置き換え先の ${to} が見える所に来ない`)
       }
     }
@@ -1955,7 +1959,7 @@ const checkApiMigration = async () => {
 }
 
 // 同じ2つの部品の間に接続が2本ある手順図(移行計画のモノリス → 共有 DB): 手順は1本の線にだけ出て、線の見た目は手順の change で決まる
-// (change のない手順に取り消し線がない)。戻りの手順は行きと別のラベルに「(戻り)」で出る。再生中の吹き出しは、光っている線のラベルを隠さない
+// (change のない手順に取り消し線がない)。戻りの手順は行きと別の、戻りの線のラベルに出る。再生中の吹き出しは、光っている線のラベルを隠さない
 const checkMigration = async () => {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" })
   await ctx.clock.install()
@@ -1983,7 +1987,7 @@ const checkMigration = async () => {
   if (r.plain.some((x) => x.strike)) fail("change のない手順「① 注文を書く(正)」に取り消し線が付く")
   if (r.removed.length !== 1 || !r.removed[0].strike) fail("消える手順「⑥ 注文を古い表に書く」が、取り消し線つきで1本の線にだけ出ない")
   if (r.joined.length) fail(`行きの手順と戻りの手順が1つのラベルにつながって出る(${r.joined[0]})`)
-  if (r.back.length !== 1 || !r.back[0].text.includes("(戻り)") || !r.back[0].back) fail(`戻りの手順「⑤」が、戻りと分かる別のラベルで出ない(${r.back.map((x) => x.text).join(" / ")})`)
+  if (r.back.length !== 1 || !r.back[0].back) fail(`戻りの手順「⑤」が、戻りの線の別のラベルで出ない(${r.back.map((x) => x.text).join(" / ")})`)
   // 影響の ID は、見てわかる間(半角の空白1つでは詰まって「I-1I-3」に見える)か区切りの印をはさむ
   const ids = await page
     .locator('main [data-block="arch"] [data-impacts]')
@@ -2005,10 +2009,13 @@ const checkMigration = async () => {
   if (!(ids.mark || ids.gap >= 8)) fail(`部品の箱の影響の ID が区切られていない(「${ids.text}」・間 ${Math.round(ids.gap)}px)`)
   // 再生中の吹き出し: どの場面でも、光っている線のラベルを隠さない
   const player = flow.locator("[data-player]")
-  const scenes = await player.locator('[aria-label^="場面 "]').count()
-  if (!scenes) fail("手順図の場面がない")
+  const scenes = await player.locator('[aria-label^="手順 "]').count()
+  if (!scenes) fail("手順図の再生の区切りがない")
   for (let k = 0; k < scenes; k++) {
-    await player.locator(`[aria-label="場面 ${k + 1}"]`).click()
+    await player.locator(`[aria-label="手順 ${k + 1}"]`).click()
+    // 手順を選ぶとページが吹き出しまで送られ、止めたままの指の下に部品が来ると、その部品へのホバーが再生の吹き出しより先に立つ
+    // (ホバーした部品の説明を優先する作り)。ここでは吹き出しの置き場所を見るので、指を図の外へ逃がす
+    await page.mouse.move(0, 0)
     let last = ""
     await until(async () => {
       await ctx.clock.runFor(100)
@@ -2033,8 +2040,90 @@ const checkMigration = async () => {
         .map((l) => `「${l.textContent}」を隠す`)
         .join(" ")
     })
-    if (hid) fail(`再生中の場面 ${k + 1}: ${hid}`)
+    if (hid) fail(`再生中の手順 ${k + 1}: ${hid}`)
   }
+  await ctx.close()
+}
+
+// 手順の多い流れ(SSO のログイン: 5部品・12手順・戻りあり): 続きの手順図に区切って描き、番号は通しで振る。手順ごとにラベルの行が1つで、行どうし・部品と重ならない。
+// 戻りの手順は呼ぶ向きと逆向きの線に載る。must の手順は印と要点の文の行で出る。再生の区切りは手順の数と同じ。画面の外の手順を選ぶと、その手順まで送る
+const checkSso = async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" })
+  await ctx.clock.install()
+  const page = await ctx.newPage()
+  const fail = (m) => failures.push(`[sso] ${m}`)
+  await page.goto(base + "sso.html")
+  const flow = page.locator('main section[data-ref="F-1"]')
+  await flow.locator(".react-flow__edgelabel-renderer > div").first().waitFor({ timeout: 10000 }).catch(() => {})
+  await until(async () => {
+    await ctx.clock.runFor(100)
+    return page.locator("main").evaluate((m) => !m.querySelector(".react-flow.invisible"))
+  }, 5000)
+  const spec = JSON.parse(readFileSync(join(root, "scripts/fixtures/sso.json"), "utf8"))
+  const steps = spec.flows[0].steps
+  const names = Object.fromEntries(spec.components.map((c) => [c.id, c.name]))
+  const r = await flow.evaluate((f) => {
+    const hit = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1
+    const out = { stages: f.querySelectorAll("[data-stage]").length, lines: [], loops: [...f.querySelectorAll(".react-flow [data-loop]")].map((e) => e.textContent), edges: [...f.querySelectorAll(".react-flow__edge[aria-label]")].map((e) => e.getAttribute("aria-label")), overlap: [] }
+    for (const rf of f.querySelectorAll(".react-flow")) {
+      const ls = [...rf.querySelectorAll(".react-flow__edgelabel-renderer > div:not([data-bubble])")].map((e) => ({ e, r: e.getBoundingClientRect() }))
+      const nodes = [...rf.querySelectorAll(".react-flow__node-comp")].map((e) => e.getBoundingClientRect())
+      ls.forEach((x, i) => {
+        out.lines.push({ text: x.e.textContent, must: x.e.hasAttribute("data-must"), note: x.e.hasAttribute("data-note"), back: x.e.hasAttribute("data-back") })
+        for (const y of ls.slice(i + 1)) if (hit(x.r, y.r)) out.overlap.push(`「${x.e.textContent}」と「${y.e.textContent}」`)
+        if (nodes.some((n) => hit(x.r, n))) out.overlap.push(`「${x.e.textContent}」と部品の箱`)
+      })
+    }
+    return out
+  })
+  if (r.stages < 2) fail(`12手順の流れが続きの手順図に区切られない(${r.stages} 枚)`)
+  if (r.overlap.length) fail(`手順のラベルが重なる(${r.overlap.slice(0, 2).join(" / ")})`)
+  const circled = (n) => String.fromCodePoint(0x2460 + n - 1)
+  steps.forEach((s, i) => {
+    const n = circled(i + 1)
+    if (s.from === s.to) {
+      const own = r.loops.filter((t) => t.includes(n))
+      if (own.length !== 1) fail(`自分自身への手順 ${n} のループの行が1つでない`)
+      else if (s.must && !(own[0].includes("⚠") && own[0].includes(s.say.slice(0, 8)))) fail(`must の自分自身への手順 ${n} の行に印と要点の文がない(${own[0]})`)
+      return
+    }
+    const own = r.lines.filter((l) => l.text.startsWith(n))
+    if (own.length !== 1) return fail(`手順 ${n} のラベルの行が ${own.length} 個(1つずつ別の行にしてほしい: ${own.map((l) => l.text).join(" / ")})`)
+    if (!own[0].text.includes(s.label)) fail(`手順 ${n} のラベルの行に「${s.label}」がない(${own[0].text})`)
+    if (s.must && !(own[0].must && own[0].text.includes("⚠"))) fail(`must の手順 ${n} のラベルに印がない(${own[0].text})`)
+    if (s.must && !r.lines.some((l) => l.note && l.must && s.say.startsWith(l.text.slice(0, 6)))) fail(`must の手順 ${n} の要点の文がラベルの下に出ない`)
+    // 線の読み上げは「送り手 → 受け手: ラベル」。戻りの手順は送り手(呼ばれた側)から引かれた線に載る
+    const edge = r.edges.find((a) => a.includes(n))
+    if (!edge?.startsWith(`${names[s.from]} → ${names[s.to]}:`)) fail(`手順 ${n} の線の向きが手順と違う(${edge})`)
+    if (s.type === "return" && !own[0].back) fail(`戻りの手順 ${n} が戻りの線(白抜きの矢じり)に載らない`)
+  })
+  // 再生の区切りは手順の数と同じ。数字も手順の数
+  const player = flow.locator("[data-player]")
+  const segs = await player.locator('[aria-label^="手順 "]').count()
+  if (segs !== steps.length) fail(`再生の区切りが ${segs} 個(手順は ${steps.length})`)
+  if ((await player.locator("[data-pos]").innerText()).trim() !== `${steps.length}手順`) fail("再生前の数字が手順の数でない")
+  // 画面の外の手順: 最初の図が画面の上の外にある所で、最初の図の手順を選ぶと、その手順のラベルが画面と図の枠の中に入るまで送る
+  await flow.locator("[data-stage]").last().evaluate((e) => e.scrollIntoView({ block: "end" }))
+  await ctx.clock.runFor(100)
+  const target = steps.findIndex((s, i) => i > 0 && s.from !== s.to)
+  const away = await flow.locator("[data-stage]").first().evaluate((e) => e.getBoundingClientRect().bottom < document.querySelector("main").getBoundingClientRect().top + 40)
+  if (!away) fail("最初の手順図が画面の外に出ず、スクロールを確かめられない")
+  await player.locator(`[aria-label="手順 ${target + 1}"]`).click()
+  const seenLabel = () =>
+    flow.evaluate((f, n) => {
+      const l = [...f.querySelectorAll(".react-flow__edgelabel-renderer > [data-on]")].find((e) => e.textContent.startsWith(n))
+      if (!l) return false
+      const r = l.getBoundingClientRect()
+      const m = document.querySelector("main").getBoundingClientRect()
+      const box = l.closest(".react-flow").getBoundingClientRect()
+      return r.top >= m.top && r.bottom <= m.bottom && r.top >= box.top && r.bottom <= box.bottom && r.left >= box.left && r.right <= box.right
+    }, circled(target + 1))
+  let ok = false
+  for (let t = 0; t < 60 && !ok; t++) {
+    await ctx.clock.runFor(100)
+    ok = await seenLabel()
+  }
+  if (!ok) fail(`画面の外の手順 ${circled(target + 1)} を選んでも、その手順のラベルが画面に入らない`)
   await ctx.close()
 }
 
@@ -2119,7 +2208,11 @@ const checkData = async () => {
     const box = (n) => document.querySelector(`main [data-block="er"] [data-copy="${n}"]`)
     const text = (e, sel) => e?.querySelector(sel)?.textContent ?? ""
     const left = (c, i) => [...c.querySelectorAll(`[data-field] > td:nth-child(${i})`)].map((td) => Math.round(td.getBoundingClientRect().left))
-    const cards = ["events", "expenses", "users"].map(card).filter(Boolean)
+    const cards = ["events", "expenses", "users", "orders"].map(card).filter(Boolean)
+    const orders = card("orders")
+    const field = (n) => orders?.querySelector(`[data-field="${n}"]`)
+    const was = field("ordered_at")?.querySelector("[data-was]")
+    const tone = (k) => { const e = card("events")?.querySelector(`[data-key="${k}"] > *`) ?? card("expenses")?.querySelector(`[data-key="${k}"] > *`); return e ? `${getComputedStyle(e).backgroundColor} ${getComputedStyle(e).color}` : "" }
     return {
       cards: cards.length,
       store: cards.map((c) => text(c, "[data-store]")),
@@ -2137,10 +2230,30 @@ const checkData = async () => {
       cols: [2, 3, 4].map((i) => [...new Set(cards.flatMap((c) => left(c, i)))]),
       // 複合主キーの列から引く外部キーは1対多(「N」)
       erLine: [...document.querySelectorAll('main [data-block="er"] [data-rel="expenses.user_id"] text')].map((t) => t.textContent),
+      // テーブルのカードの列の変更前: 型は「~~DATE~~ → TIMESTAMP」、足した・外したキーは札に「追加」「削除」
+      wasOld: was?.querySelector("del")?.textContent ?? "",
+      wasStruck: was ? getComputedStyle(was.querySelector("del")).textDecorationLine : "",
+      wasText: was?.textContent ?? "",
+      added: field("order_id")?.querySelector('[data-key-change="added"]')?.textContent ?? "",
+      removed: field("status")?.querySelector('[data-key-change="removed"]')?.textContent ?? "",
+      removedStruck: (() => { const e = field("status")?.querySelector('[data-key-change="removed"] [data-key] > *'); return e ? getComputedStyle(e).textDecorationLine : "" })(),
+      // 分割・クラスタの要約の行(クラスタは列の並びの順)と、PART・CLUSTER・PK の札の色の違い
+      layoutPart: [...(orders?.querySelectorAll('[data-layout] [data-layout-key="PART"] code') ?? [])].map((e) => e.textContent),
+      layoutCluster: [...(orders?.querySelectorAll('[data-layout] [data-layout-key="CLUSTER"] code') ?? [])].map((e) => e.textContent),
+      layoutText: orders?.querySelector("[data-layout]")?.textContent ?? "",
+      tones: ["PART", "CLUSTER", "PK"].map(tone),
+      // カードの表は、カードの幅からはみ出さない
+      overflow: cards.filter((c) => c.scrollWidth > c.clientWidth + 0.5).map((c) => c.dataset.ref),
     }
   })
-  if (r.cards !== 3) fail(`テーブルのカードが3枚出ない(${r.cards})`)
-  if (r.store.join(" ") !== "raw clean clean") fail(`カードの見出しに置き場所の名前が出ない(${r.store.join(" / ")})`)
+  if (r.cards !== 4) fail(`テーブルのカードが4枚出ない(${r.cards})`)
+  if (r.store.join(" ") !== "raw clean clean clean") fail(`カードの見出しに置き場所の名前が出ない(${r.store.join(" / ")})`)
+  if (r.wasOld !== "DATE" || !r.wasStruck.includes("line-through") || !r.wasText.includes("TIMESTAMP")) fail(`テーブルのカードで、変えた型が「~~DATE~~ → TIMESTAMP」で出ない(${r.wasText} / ${r.wasStruck})`)
+  if (!r.added.includes("CLUSTER") || !r.added.includes("追加")) fail(`足したキーの札に「追加」が出ない(${r.added})`)
+  if (!r.removed.includes("IDX") || !r.removed.includes("削除") || !r.removedStruck.includes("line-through")) fail(`外したキーの札が取り消し線と「削除」で出ない(${r.removed} / ${r.removedStruck})`)
+  if (r.layoutPart.join(" ") !== "ordered_at" || r.layoutCluster.join(" ") !== "shop_id order_id" || !r.layoutText.includes("分割") || !r.layoutText.includes("クラスタ")) fail(`分割・クラスタの要約の行が「分割: ordered_at / クラスタ: shop_id → order_id」にならない(${r.layoutText})`)
+  if (new Set(r.tones).size !== 3 || r.tones.some((t) => !t)) fail(`PART・CLUSTER・PK の札が別の色で出ない(${r.tones.join(" / ")})`)
+  if (r.overflow.length) fail(`テーブルのカードの表がカードからはみ出す(${r.overflow.join(", ")})`)
   if (!r.tags.includes("PART") || !r.tags.includes("CLUSTER")) fail(`PART・CLUSTER の札が出ない(${r.tags.join(" ")})`)
   if (r.composite.length !== 2 || !r.composite.every((t) => t.includes("複合"))) fail(`複合主キーの列の PK の札に「複合」が出ない(${r.composite.join(" / ")})`)
   if (r.single) fail("1列だけの主キーにも「複合」が出る")
@@ -2168,7 +2281,7 @@ const checkText = async (file, [width, zoom]) => {
     const bad = []
     const box = (e) => e.getBoundingClientRect()
     const hit = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5
-    const counts = { chart: 0, trace: 0, table: 0, stat: 0, chip: 0, h2: 0, inlineChip: 0, statRow: 0, toc: 0 }
+    const counts = { chart: 0, trace: 0, table: 0, stat: 0, chip: 0, h2: 0, inlineChip: 0, statRow: 0, toc: 0, tableFit: 0, stateLabel: 0, tocPhrase: 0 }
     // 文字ごとの行に分ける(行の高さの半分より縦に離れていれば別の行)
     const lines = (root) => {
       const out = []
@@ -2321,17 +2434,92 @@ const checkText = async (file, [width, zoom]) => {
       }
       p.style.maxWidth = ""
     }
+    // 表は本文の列の幅に収まる(横にスクロールしない)。列の幅は固定で配るので、セルの中身が隣のセルへはみ出していないかも見る
+    for (const t of document.querySelectorAll("main article [data-table]")) {
+      const scroller = t.firstElementChild
+      if (!scroller?.querySelector("table")) continue
+      counts.tableFit++
+      if (scroller.scrollWidth > scroller.clientWidth + 0.5) bad.push(`表(列「${scroller.querySelector("th")?.textContent}」から始まる)が本文の列から ${Math.round(scroller.scrollWidth - scroller.clientWidth)}px はみ出す`)
+      for (const cell of scroller.querySelectorAll("th, td")) {
+        const range = document.createRange()
+        range.selectNodeContents(cell)
+        const right = Math.max(...[...range.getClientRects()].map((r) => r.right))
+        if (right > box(cell).right + 0.5) bad.push(`表のセル「${cell.textContent.trim().slice(0, 20)}」の中身がセルの右から ${Math.round(right - box(cell).right)}px はみ出す`)
+      }
+    }
+    // 状態遷移図のラベルは自分の矢印の中ほどに乗り、ほかの矢印やラベルに重ならない(どの矢印のきっかけかを位置で読めるように)
+    for (const svg of document.querySelectorAll('main article [data-block="states"] svg[role="img"]')) {
+      const paths = [...svg.querySelectorAll("[data-state-edge]")].map((p) => {
+        const m = p.getScreenCTM()
+        const out = []
+        for (let d = 0, len = p.getTotalLength(); d <= len; d += 1) {
+          const q = p.getPointAtLength(d)
+          out.push({ x: q.x * m.a + q.y * m.c + m.e, y: q.x * m.b + q.y * m.d + m.f })
+        }
+        return out
+      })
+      const labels = [...svg.querySelectorAll("[data-state-label]")].map((g) => ({ i: +g.dataset.stateLabel, name: g.textContent, r: box(g.querySelector("rect")) }))
+      for (const l of labels) {
+        counts.stateLabel++
+        const c = { x: (l.r.left + l.r.right) / 2, y: (l.r.top + l.r.bottom) / 2 }
+        const own = Math.min(...(paths[l.i] ?? []).map((p) => Math.hypot(p.x - c.x, p.y - c.y)))
+        if (!(own <= 3)) bad.push(`状態遷移図のラベル「${l.name}」が自分の矢印の上にない(${Math.round(own)}px 離れる)`)
+        const inside = (p) => p.x > l.r.left + 1 && p.x < l.r.right - 1 && p.y > l.r.top + 1 && p.y < l.r.bottom - 1
+        paths.forEach((ps, j) => j !== l.i && ps.some(inside) && bad.push(`状態遷移図のラベル「${l.name}」の上を別の矢印(${j + 1}本目)が通る`))
+      }
+      for (let a = 0; a < labels.length; a++) for (let b = a + 1; b < labels.length; b++) if (hit(labels[a].r, labels[b].r)) bad.push(`状態遷移図のラベル「${labels[a].name}」と「${labels[b].name}」が重なる`)
+    }
+    // 目次の項目は、日本語の文節で折れる環境(word-break: auto-phrase)では語の途中で折れない。目次の幅を少しずつ狭めて、折れた所が語の区切りかを確かめる
+    const phrase = tocShown && CSS.supports("word-break", "auto-phrase")
+    if (phrase) {
+      const seg = new Intl.Segmenter("ja", { granularity: "word" })
+      const seen = new Set()
+      const full = Math.floor(box(toc).width)
+      // 160px より狭くすると、1つの文節(「アカウントとの」など)が1行に入らず、文字の途中で折るのが正しい戻り方になるので、そこまでは狭めない
+      for (let w = full; w >= 160; w -= 8) {
+        toc.style.width = `${w}px`
+        for (const a of toc.querySelectorAll("a")) {
+          const t = a.firstChild
+          if (a.childNodes.length !== 1 || t.nodeType !== Node.TEXT_NODE) continue
+          const edges = new Set([...seg.segment(t.data)].map((s) => s.index))
+          const range = document.createRange()
+          let prev = null
+          for (let i = 0; i < t.length; i++) {
+            if (/\s/.test(t.data[i])) continue
+            range.setStart(t, i)
+            range.setEnd(t, i + 1)
+            const r = range.getBoundingClientRect()
+            if (prev && r.top > prev.top + r.height / 2 && !edges.has(i)) {
+              const key = t.data + i
+              if (!seen.has(key)) bad.push(`目次の項目「${t.data.slice(0, i)}/${t.data.slice(i)}」が語の途中で折れる(目次の幅 ${w}px)`)
+              seen.add(key)
+            }
+            counts.tocPhrase++
+            prev = r
+          }
+        }
+      }
+      toc.style.width = ""
+    }
+    // 文の中の部品のチップは、部品の ID ではなく、種類のアイコンと名前で出る
+    const comp = document.querySelector('main article p [data-inline-ref] [data-copy="search"]')
+    const compChip = comp && { text: comp.textContent, icon: !!comp.querySelector("svg") }
+    // 「段階 | すること」の表: 短い「段階」の列は狭く、長い「すること」の列に幅を回す
+    const steps = [...document.querySelectorAll("main article [data-table] table")].find((t) => t.querySelector("th")?.textContent === "段階")
+    const stepCols = steps && [...steps.querySelectorAll("th")].map((th) => Math.round(box(th).width))
     // データの文(判断の理由など)の中の、[[ ]] で囲まない ID: 文書にある要素ならチップに、ない ID や語の一部(COVID-19)は文字のまま
     const d2 = document.querySelector('main article [data-ref="D-2"]')
     const data = d2 && {
       chips: [...d2.querySelectorAll("p [data-inline-ref]")].map((c) => c.textContent),
       text: d2.querySelector("p")?.textContent ?? "",
     }
-    return { bad, counts, tocShown, data }
+    return { bad, counts, tocShown, phrase, data, compChip, stepCols }
   })
   for (const b of bad.bad) failures.push(`${tag} ${b}`)
   if (file === "text.html") {
-    for (const [k, n] of Object.entries(bad.counts)) if (!n && !(k === "toc" && !bad.tocShown)) failures.push(`${tag} 確かめる ${k} が見つからない`)
+    for (const [k, n] of Object.entries(bad.counts)) if (!n && !(k === "toc" && !bad.tocShown) && !(k === "tocPhrase" && !bad.phrase)) failures.push(`${tag} 確かめる ${k} が見つからない`)
+    if (bad.compChip?.text !== "全文検索" || !bad.compChip.icon) failures.push(`${tag} 文の中の [[search]] が部品の名前とアイコンのチップにならない(${JSON.stringify(bad.compChip)})`)
+    if (!bad.stepCols || !(bad.stepCols[0] * 3 < bad.stepCols[1])) failures.push(`${tag} 「段階 | すること」の表で、短い「段階」の列が狭く、「すること」の列が広くならない(${bad.stepCols?.join(" / ")}px)`)
     const d = bad.data
     if (!d) failures.push(`${tag} 判断 D-2 のカードが見つからない`)
     else {
@@ -2496,6 +2684,7 @@ await Promise.all([
   timed("runbook", checkRunbook),
   ...[1440, 1280, 800].map((w) => timed(`gateway ${w}`, () => checkGateway(w))),
   timed("migration", checkMigration),
+  timed("sso", checkSso),
   timed("書き方", checkWriter),
   // ゾーンのある材料はすべて見る(文字の確かめの文書と、部品カタログのその場で書いた構成図も)
   ...["icon.html", "cloudicon.html", "text.html", "catalog.html", ...archFiles.map((f) => `${f.split("/").pop()}.html`)].flatMap((f) => [1440, 1280, 800].map((w) => timed(`arch ${f} ${w}`, () => checkArch([f, w])))),
@@ -2514,7 +2703,7 @@ await Promise.all([
 
 if (!diffSeen.single) failures.push("[diff] 追加だけ・削除だけの差分を1枚で出している所が見つからない")
 if (!diffSeen.more) failures.push("[diff] 横にはみ出している差分の枠が見つからない(続きの印を確かめられていない)")
-for (const [k, what] of Object.entries({ chain: "短い経路の API の1行の流れ", graph: "分岐のある API の手順図", same: "手順図と同じ経路の API の1行の流れとリンク", sameApi: "前の API と同じ経路の API のリンク", count: "再生前の手順図の「N手順」", must: "図の下の must の注意", follow: "再生で次へ進めたときの吹き出しへのスクロール", steps: "再生していない手順図の手順のラベル", loop: "自分自身への手順のループ", down: "障害の部品の札", degraded: "劣化の部品の札", legend: "構成図の状態の凡例", replaced: "削除した部品の置き換え先の札", tip: "構成図の部品の説明の吹き出し" }))
+for (const [k, what] of Object.entries({ chain: "短い経路の API の1行の流れ", graph: "分岐のある API の手順図", same: "手順図と同じ経路の API の1行の流れとリンク", sameApi: "前の API と同じ経路の API のリンク", count: "再生前の手順図の「N手順」", must: "手順図の線のラベルの must の印", follow: "再生で次へ進めたときの吹き出しへのスクロール", steps: "再生していない手順図の手順のラベル", loop: "自分自身への手順のループ", down: "障害の部品の札", degraded: "劣化の部品の札", legend: "構成図の状態の凡例", replaced: "削除した部品の置き換え先の札", tip: "構成図の部品の説明の吹き出し" }))
   if (!seen.has(k)) failures.push(`[部品] ${what}がどの文書にも出てこず、確かめられなかった`)
 
 await browser.close()

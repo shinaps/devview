@@ -1,13 +1,13 @@
 import { BadgeAlert, CircleAlert, Info, Lightbulb, TriangleAlert, type LucideIcon } from "lucide-react"
 import { headingsOf } from "@shinaps/devview-schema"
-import { Fragment, useMemo, useState, type MouseEvent, type ReactNode } from "react"
-import { FONT, rem, textWidth } from "@/lib/measure"
+import { Fragment, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react"
+import { FONT, rem, textWidth, useFontsVersion } from "@/lib/measure"
 import { cn, reveal } from "@/lib/utils"
 import { Expand } from "./Expand"
 import { useSpecData, useUI } from "../lib/store"
 import { storage } from "../lib/storage"
 import { findHeading, jumpToHeading } from "../lib/doc"
-import { inlineChipClass, RefChip, TASK_STATUS, TaskPill, type TaskStatus } from "./parts"
+import { inlineChipClass, inlineIdOnly, RefChip, TASK_STATUS, TaskPill, type TaskStatus } from "./parts"
 
 /**
  * 文書の地の文を描く、小さな Markdown。エージェントが書いた文をそのまま HTML にしないよう、要る書き方だけを React で組む。
@@ -144,38 +144,14 @@ function blocks(lines: string[], o: InlineOpts = {}): ReactNode[] {
       case "hr":
         return <hr key={i} className="my-8 border-line" />
       case "table": {
-        const [head, ...body] = p.rows
-        const cols = head.map((_, k) => columnFit([head[k], ...body.map((r) => r[k] ?? "")], body.map((r) => r[k] ?? "")))
-        const table = (
-            <table className="w-full border-collapse text-sm">
-              <thead className="bg-soft text-left">
-                <tr>
-                  {head.map((c, j) => (
-                    <th key={j} className={cn("border-b border-line px-3 py-2 font-medium", cols[j].num && "text-right")} style={{ minWidth: cols[j].min }}>
-                      {inline(c, { ...o, cell: true })}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {body.map((r, j) => (
-                  <tr key={j} className="border-b border-line last:border-0">
-                    {head.map((_, k) => (
-                      <td key={k} className={cn("px-3 py-2 align-top", cols[k].num && "text-right tabular-nums")}>
-                        <Cell text={r[k] ?? ""} o={{ ...o, cell: true }} />
-                      </td>
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-        )
         return (
           // 右上のボタンで、画面いっぱいのオーバーレイで大きく見る(横に長い表も全部見える)
           <div key={i} data-table className="group/part relative my-4 rounded-lg border border-line">
-            <div className="overflow-x-auto rounded-lg">{table}</div>
+            <MdTable rows={p.rows} o={o} />
             <Expand label="表">
-              <div className="overflow-x-auto rounded-lg border border-line">{table}</div>
+              <div className="rounded-lg border border-line">
+                <MdTable rows={p.rows} o={o} />
+              </div>
             </Expand>
           </div>
         )
@@ -435,12 +411,12 @@ function InlineRef({ id }: { id: string }) {
   )
 }
 
-/** セルの Markdown から、画面に出る文字だけを取り出す(列の幅を測るため。チップは ID の幅で数える) */
-const plain = (md: string) =>
+/** セルの Markdown から、画面に出る文字だけを取り出す(列の幅を測るため。チップは label で、画面に出る名前に置き換えて数える) */
+const plain = (md: string, label: (id: string) => string) =>
   md
     .replace(/(`+)(.+?)\1/g, "$2")
     .replace(/\*\*([^*]+)\*\*/g, "$1")
-    .replace(/\[\[([^\]]+)\]\]/g, "$1")
+    .replace(/\[\[([^\]]+)\]\]/g, (_, id: string) => label(id))
     .replace(/\[([^\]]+)\]\([^)\s]+\)/g, "$1")
 
 /** 数・金額だけのセル(「約 2,100万円」「1.8s」「12%」など)。こうしたセルだけの列は右に揃え、桁を縦に読ませる */
@@ -455,17 +431,122 @@ const UNBREAKABLE = rem(10)
  * 短いセル(「対応中」「12-23」「pg_bigm を足す」)はセル全体を1語とみなす。
  * 日本語は1文字ごとに折れるので、何もしないと長い説明の列に幅を取られ、短い列が「対応/中」のように1〜2文字ずつ折れる
  */
-function columnFit(all: string[], body: string[]) {
+function columnFit(all: string[], body: string[], label: (id: string) => string) {
+  let max = 0
   const words = all.flatMap((c, i) => {
-    const t = plain(c).trim()
+    const t = plain(c, label).trim()
     const weight = i === 0 ? 500 : 400
     const whole = textWidth(t, FONT.sm, weight)
+    max = Math.max(max, whole)
     if (whole <= UNBREAKABLE) return [whole]
     return t.split(/\s+/).flatMap((w) => w.split(/(?<=[、。,，．:：;；!！?？)）」』】・/])|(?=[(（「『【])/)).map((w) => Math.min(UNBREAKABLE, textWidth(w, FONT.sm, weight)))
   })
-  const cells = body.map((c) => plain(c).trim()).filter((c) => !EMPTY.test(c))
+  const cells = body.map((c) => plain(c, label).trim()).filter((c) => !EMPTY.test(c))
   // セルの左右の余白(px-3)と、測った幅と描いた幅のわずかな差の分を足す
-  return { min: Math.ceil(Math.max(0, ...words)) + rem(1.5) + 2, num: cells.length > 0 && cells.every((c) => NUM.test(c)) }
+  const pad = rem(1.5) + 2
+  const num = cells.length > 0 && cells.every((c) => NUM.test(c))
+  // 1行に収める幅には遊びを足す。数の列は桁をそろえる字形(tabular-nums)で測った幅より広がり、遊びがないと「円」だけが次の行に落ちる
+  return { min: Math.ceil(Math.max(0, ...words)) + pad, max: Math.ceil(max) + pad + (num ? rem(1) : rem(0.375)), num }
+}
+
+/**
+ * 表の列の幅を、本文の列の幅(width)の中に配る。
+ * 1行に収まる短い列(1列あたりの取り分に入る列)は中身の幅のままにして折り返さず、残りを長い列に文字数(中身の幅)の比で配る
+ * (表の自動の組み方は、短いセルを1語として決めた最小の幅が並ぶと本文の列からはみ出し、余りも短い列に回すので、長い説明の列が細く折れる)。
+ * 長い列も最小の幅(いちばん長い語)より狭くはしない。それでも入らないときだけ、全体を縮めて列の中で折り返す
+ */
+function columnWidths(cols: { min: number; max: number }[], width: number) {
+  const w = cols.map(() => 0)
+  let open = cols.map((_, i) => i)
+  let left = width
+  for (let fixed = true; fixed && open.length; ) {
+    const share = left / open.length
+    const fit = open.filter((i) => cols[i].max <= share)
+    fixed = fit.length > 0
+    for (const i of fit) left -= w[i] = cols[i].max
+    open = open.filter((i) => !fit.includes(i))
+  }
+  if (!open.length) {
+    // 全部の列が1行に収まる: 余りは中身の幅の比で配る(表は本文の列いっぱいに広げる)
+    const sum = cols.reduce((a, c) => a + c.max, 0)
+    return w.map((x, i) => x + (left * cols[i].max) / sum)
+  }
+  while (open.length) {
+    const sum = open.reduce((a, i) => a + cols[i].max, 0)
+    const under = open.filter((i) => (left * cols[i].max) / sum < cols[i].min)
+    if (!under.length) {
+      for (const i of open) w[i] = (left * cols[i].max) / sum
+      break
+    }
+    for (const i of under) left -= w[i] = cols[i].min
+    open = open.filter((i) => !under.includes(i))
+  }
+  const total = w.reduce((a, x) => a + x, 0)
+  return total > width ? w.map((x) => (x * width) / total) : w
+}
+
+/**
+ * Markdown の表。置かれた枠の幅を測って列の幅を配り(columnWidths)、table-layout: fixed で組む。
+ * 本文の中と、大きく見るオーバーレイでは枠の幅が違うので、置かれた所ごとに測る
+ */
+function MdTable({ rows, o }: { rows: string[][]; o: InlineOpts }) {
+  const { model } = useSpecData()
+  const fonts = useFontsVersion()
+  const [head, ...body] = rows
+  const cols = useMemo(() => {
+    // チップは ID ではなく、出る名前(とアイコンの分の空白)で測る。題を出さないチップは ID のまま
+    const label = (id: string) => {
+      const r = model.refs.get(id.trim())
+      return r && !inlineIdOnly(r) ? `__${r.label}` : id
+    }
+    return head.map((_, k) => columnFit([head[k], ...body.map((r) => r[k] ?? "")], body.map((r) => r[k] ?? ""), label))
+    // fonts は中では使わないが、文字の形を読み終えたら測り直すために依存に入れる
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rows, model, fonts])
+  const box = useRef<HTMLDivElement>(null)
+  const [width, setWidth] = useState(0)
+  useLayoutEffect(() => {
+    const el = box.current
+    if (!el) return
+    const ro = new ResizeObserver(() => setWidth(el.clientWidth))
+    ro.observe(el)
+    setWidth(el.clientWidth)
+    return () => ro.disconnect()
+  }, [])
+  const widths = width ? columnWidths(cols, width) : undefined
+  return (
+    <div ref={box} className="overflow-x-auto rounded-lg">
+      <table className={cn("w-full border-collapse text-sm", widths && "table-fixed")}>
+        {widths && (
+          <colgroup>
+            {widths.map((w, k) => (
+              <col key={k} style={{ width: Math.floor(w) }} />
+            ))}
+          </colgroup>
+        )}
+        <thead className="bg-soft text-left">
+          <tr>
+            {head.map((c, j) => (
+              <th key={j} className={cn("border-b border-line px-3 py-2 font-medium", cols[j].num && "text-right")} style={widths ? undefined : { minWidth: cols[j].min }}>
+                {inline(c, { ...o, cell: true })}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {body.map((r, j) => (
+            <tr key={j} className="border-b border-line last:border-0">
+              {head.map((_, k) => (
+                <td key={k} className={cn("px-3 py-2 align-top", cols[k].num && "text-right tabular-nums")}>
+                  <Cell text={r[k] ?? ""} o={{ ...o, cell: true }} />
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
 }
 
 /** 表のセルが記号1つだけなら、色を付けて目立たせる(権限・設定・テストの網羅の表を、色で一目に読めるように。色だけに頼らず記号はそのまま) */

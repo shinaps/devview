@@ -46,7 +46,7 @@ devview やこのスキルの問題に気づいたら、作業中のプロジェ
 - **意味を書き、見せ方は任せる。** データには何があるか・何が変わるか・何を決めてほしいかを書く。図の向き・左右の分け方・配置・大きさは devview がデータと表示する場所から決めるので、指定しない。
 - **見落とすと困ることは本文に。** 吹き出しや再生、図の端の小さな字だけに置かない。判断を左右することは地の文か囲み(`> [!WARNING]` など)にも書く。
 - **文書だけで全部わかるように書く。** 部品は詳しい中身を最初から全部出し、押して開く所はない。判断に要る詳細は、読む流れの中でその話をしている所に部品として置く(後ろの一覧や別の場所に追いやらない)。
-- 手順の説明は `say` に書く。見落とすと困る手順には `must: true` を付ける(図の下に注意の囲みで出るので、本文に書き写さない)。
+- 手順の説明は `say` に書く。見落とすと困る手順には `must: true` を付ける(図のその手順のラベルに印と say が出るので、本文に書き写さない)。手順が多い流れは、続きの手順図に区切って描かれる(書き方は同じ)。
 - 書けるものの一覧と描かれ方の説明は、同じフォルダの部品カタログ(`catalog.md`)にある。迷ったら、その部品の節を読む。
 
 ### 読みやすい文書の組み立て
@@ -93,7 +93,7 @@ devview やこのスキルの問題に気づいたら、作業中のプロジェ
 - `` ```devview assumptions `` : 前提(`assumptions`)をその所に出す(置かなければ文書の終わりに出る。1つの文書に1つだけ)。手順より前に要る前提は、その手順の前に `devview assumptions` を置く
 - 構成図は、部品の `service` でクラウドのサービスを、ゾーンの `provider` と `in` でアカウント・リージョン・VPC の入れ子を書けば、インフラ構成図になる。データとは別の構成図を1枚だけ見せたいときは、`` ```devview `` の中に `{ "zones": [...], "components": [...], "connections": [...] }` を書く
 - テーブルの列に `change`(新規・変更・削除)と、変更の列の `before`(変わった属性の変更前の値だけ)を書けば、変わったテーブルは ER 図で自動で左に変更前・右に変更後の箱に分かれる。列の名前を変えたときは、`name` に今の名前、`renamedFrom` に前の名前を書く(`before` の `name` や `desc` には書かない)
-- 文の中の `[[E-1]]` は、その要素へのチップになる(名前だけ。中身はその要素の部品を置いて見せる)。同じ文書に部品を置いた要素は、ほかの所から何度チップで指してもよい
+- 文の中の `[[E-1]]` は、その要素へのチップになる(名前だけ。中身はその要素の部品を置いて見せる)。同じ文書に部品を置いた要素は、ほかの所から何度チップで指してもよい。部品・テーブルはアイコンと名前で出るので、部品の ID(`[[api]]`)やテーブル名、`[[テーブル名.列名]]` をそのまま書けばよい。引けない ID は check がエラーにする
 - 構成図の `change` は、箱の縁の色とピルで出る: 新規は緑の縁と「新規」、変更は橙の縁と「変更」、削除は赤い破線の縁・灰色の地と「削除」。つながりは削除だけが赤い細かい破線(ラベルに取り消し線)で、新規・変更のつながりは見た目が変わらない(つなぐ部品の `change` で示す)。非同期(`async`)は長い破線
 - 同じ形の部品が N 個あるとき(5つの業務システムなど)は、1つの部品に `count: 5` を書く(名前に「×5」が付いた1つの箱になる)
 
@@ -126,7 +126,7 @@ devview やこのスキルの問題に気づいたら、作業中のプロジェ
 | `connections[]` | **`from`**(部品 id), **`to`**(部品 id), `label`(短い動詞), `async`, `both`(双方向), `change` |
 | `stories[]` | **`id`** `US-n`, **`who`**, **`want`**, `why`, `acceptance[]`, `refs[]`(実現する `F-n` / `E-n` / 部品 id) |
 | `flows[]` | **`id`** `F-n`, **`title`**, **`participants[]`**(フローに出てくる部品 id), **`steps[]`** |
-| `flows[].steps[]` | **`from`**(participants のどれか), **`to`**(participants のどれか), **`label`**(何をするかを短く(例: 写真の URL をもらう)。図では「from → to: label」と1行で読む), `type`(`call` 既定 / `return` / `async`), `must`(見落とすと困る要点なら true。再生しなくても読めるよう、その手順の say を手順図の下に注意の囲みで出す), `say`(その手順の説明(1〜2文)。何が起きて、なぜそうするかを語るように書く。再生のときに図と一緒に出す), `story` `US-n`, `change` |
+| `flows[].steps[]` | **`from`**(participants のどれか), **`to`**(participants のどれか), **`label`**(何をするかを短く(例: 写真の URL をもらう)。図では「from → to: label」と1行で読む), `type`(`call` 既定 / `return` / `async`), `must`(見落とすと困る要点なら true。再生しなくても読めるよう、手順図のその手順のラベルに印を付け、その下に say を出す), `say`(その手順の説明(1〜2文)。何が起きて、なぜそうするかを語るように書く。再生のときに図と一緒に出す), `story` `US-n`, `change` |
 | `endpoints[]` | **`id`** `E-n`, **`method`**(REST は `GET` / `POST` / `PUT` / `PATCH` / `DELETE`。手続き名で呼ぶ API(tRPC・GraphQL・gRPC など)は `query`(読む)/ `mutation`(変える)/ `subscription`(購読)/ `rpc`(そのほか)), **`path`**(REST はパス(例: `/photos/:id`)。手続き型(query など)は手続き名(例: `expense.create`)), **`component`**, `summary`, `auth`, `cache`(どこで・どれだけ・何で破棄するか。しないなら「しない」), `calls[]`(この API の処理がたどる部品のつながり。呼び出し元からその先のストアまで。新規・変更の API には書く(API のカードに、呼び出し元からストアまでの流れを手順図か1行で出すのに使う。書かないと check が注意する)), `change`, `before {method, path}`(変更(modified)の API の、変更前のメソッドとパス。変わった方だけを書く(例: `{ path: "/v1/charges" }`)。カードの見出しに、前の方を取り消し線で「POST /v1/charges → POST /v2/payments」と出す), `replacedBy`, `request[]`, **`response {status, fields}`**, `errors[]`(`status` と `code` のどちらかは書く。HTTP の数字がない API は `code` だけ) |
 | `endpoints[].calls[]` | `from`(省くとこの API の部品), **`to`**(部品 id), `label`(短い動詞), `async`, `both`(双方向), `change` |
 | `endpoints[].request[]`・`endpoints[].response.fields[]` | **`name`**, `in`(`path` / `query` / `header` / `body` 既定), **`type`**, `required`, `null`(null を返す・受けるなら true), `desc`, `change`, `before {type, required, in, null}`(変更(modified)の項目の、変更前の値。変わった属性だけを書く(例: `{ type: "string" }`)。API の表で、前の値を取り消し線で今の値と並べる。名前を変えたときは renamedFrom に書く), `renamedFrom`(名前を変えた項目の、変更前の名前(例: `source` を `payment_method` にしたなら、name は `payment_method`、renamedFrom は `source`)。change は `modified` にする。削除と新規の2行に分けず、1行で「source → payment_method」と出す), `fields[]`(中身を入れ子で) |

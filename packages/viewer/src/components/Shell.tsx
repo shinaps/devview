@@ -164,9 +164,11 @@ export function Toc() {
             <a
               href={`#${h.id}`}
               aria-current={i === active ? "location" : undefined}
-              // 折り返す項目は行の長さを揃える(目次の列は狭く、そのままだと「切り替/え」のように1文字だけ次の行に落ちる)
+              // 折り返す項目は行の長さを揃える(目次の列は狭く、そのままだと「切り替/え」のように1文字だけ次の行に落ちる)。
+              // 日本語は文節の区切りで折る(「既存アカウン/トとの紐付け」のように語の途中で折れると読めない)。
+              // auto-phrase の効かないブラウザでは、この指定が捨てられて今までの1文字ずつの折り方に戻る
               className={cn(
-                "-ml-px block border-l-2 border-transparent py-1 pr-1 pl-3 text-sm leading-snug text-balance text-muted-foreground hover:text-ink aria-[current]:border-primary aria-[current]:font-medium aria-[current]:text-ink",
+                "-ml-px block border-l-2 border-transparent py-1 pr-1 pl-3 text-sm leading-snug text-balance [word-break:auto-phrase] text-muted-foreground hover:text-ink aria-[current]:border-primary aria-[current]:font-medium aria-[current]:text-ink",
                 h.level === 3 && "pl-6",
               )}
               onClick={(e) => {
