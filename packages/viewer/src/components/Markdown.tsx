@@ -16,7 +16,14 @@ export function Markdown({ text, inline: only }: { text: string; inline?: boolea
 
 type Para = { kind: "p" | "quote"; lines: string[] } | { kind: "h"; level: number; text: string } | { kind: "ul" | "ol"; items: string[] } | { kind: "hr" } | { kind: "table"; rows: string[][] }
 
-const cells = (line: string) => line.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((c) => c.trim())
+// 表のセル。\| はセルの区切りではなく、文字の | として出す
+const cells = (line: string) =>
+  line
+    .trim()
+    .replace(/^\|/, "")
+    .replace(/(?<!\\)\|$/, "")
+    .split(/(?<!\\)\|/)
+    .map((c) => c.replace(/\\\|/g, "|").trim())
 
 function parse(lines: string[]): Para[] {
   const out: Para[] = []
@@ -168,14 +175,17 @@ function blocks(lines: string[]): ReactNode[] {
 }
 
 /** 行の中の書き方。長い一致から順に試し、合わないところは文字のまま出す */
-const INLINE = /`([^`]+)`|\*\*([^*]+)\*\*|\[\[([^\]]+)\]\]|\[([^\]]+)\]\(([^)\s]+)\)/g
+// コードは CommonMark と同じく、同じ数のバッククォートで囲む(`` ```diff `` のように、中にバッククォートを含められる)
+const INLINE = /(`+)(.+?)(?<!`)\1(?!`)|\*\*([^*]+)\*\*|\[\[([^\]]+)\]\]|\[([^\]]+)\]\(([^)\s]+)\)/g
 
 function inline(text: string): ReactNode {
   const out: ReactNode[] = []
   let at = 0
   for (const m of text.matchAll(INLINE)) {
     if (m.index > at) out.push(text.slice(at, m.index))
-    const [all, code, strong, ref, label, href] = m
+    const [all, , rawCode, strong, ref, label, href] = m
+    // 囲みの内側の空白1つずつは、バッククォートと中身を離すためのものなので外す
+    const code = rawCode && /^ .* $/.test(rawCode) && rawCode.trim() ? rawCode.slice(1, -1) : rawCode
     const k = m.index
     if (code) out.push(<code key={k} className="rounded bg-soft px-1 py-0.5 font-mono text-[0.85em] wrap-anywhere">{code}</code>)
     else if (strong) out.push(<strong key={k} className="font-semibold">{inline(strong)}</strong>)
