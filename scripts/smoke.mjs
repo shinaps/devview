@@ -517,11 +517,11 @@ const checkFrame = async (name, sandbox, scheme) => {
         })
         if (bad.length) throw new Error(`列がそろっていない: ${bad.slice(0, 3).join(" / ")}`)
       })
-      // 文や識別子は … で省略しない(読めなくなる)。幅が決まっていて全文をホバーで出す所だけ data-clip で許す
+      // 文や識別子は … で省略しない(読めなくなる)。例外はない
       await step(`spec ${s} ${v} no ellipsis`, async () => {
         const cut = await app.locator("#root").evaluate((root) =>
           [...root.querySelectorAll("*")]
-            .filter((el) => !el.closest("[data-clip]") && getComputedStyle(el).textOverflow === "ellipsis" && el.scrollWidth > el.clientWidth + 1)
+            .filter((el) => getComputedStyle(el).textOverflow === "ellipsis" && el.scrollWidth > el.clientWidth + 1)
             .map((el) => el.textContent.trim().slice(0, 40)),
         )
         if (cut.length) throw new Error(`… で省略している: ${cut.slice(0, 3).join(" / ")}`)

@@ -21,7 +21,7 @@ export function TopBar({ onSearch }: { onSearch: () => void }) {
   const mac = isMac()
   const current = specs.find((x) => x.id === currentId)
   return (
-    <header className="flex h-12 flex-none items-center gap-2 border-b border-line bg-panel px-3 max-md:sticky max-md:top-0 max-md:z-10">
+    <header className="flex min-h-12 flex-none items-center gap-2 border-b border-line bg-panel px-3 max-md:sticky max-md:top-0 max-md:z-10">
       <div className="flex flex-none items-center gap-2.25 pr-2 pl-1 text-sm font-semibold tracking-[-0.01em]">
         <span
           className="grid size-5.5 flex-none place-items-center rounded-md bg-linear-to-b from-[color-mix(in_srgb,var(--color-primary)_88%,white)] to-primary shadow-[inset_0_0_0_1px_rgb(255_255_255/0.12)]"
@@ -38,11 +38,11 @@ export function TopBar({ onSearch }: { onSearch: () => void }) {
       {specs.length > 1 && (
         <DropdownMenu>
           <DropdownMenuTrigger
-            render={<Button variant="ghost" size="sm" aria-label="文書を切り替える" data-specs={specs.length} className="min-w-0 gap-1.5 font-normal text-muted-foreground hover:text-ink" />}
+            render={<Button variant="ghost" size="sm" aria-label="文書を切り替える" data-specs={specs.length} className="h-auto min-h-8 min-w-0 gap-1.5 py-1 font-normal whitespace-normal text-muted-foreground hover:text-ink" />}
           >
             <FileText strokeWidth={1.75} aria-hidden="true" />
-            {/* 幅が決まっていないバーの中なので、長い題名だけ切って全文をホバーで出す */}
-            <span data-clip className="max-w-[40ch] min-w-0 truncate" title={current?.title}>
+            {/* 題名は省略しない。長い題名は折り返し、バーがその分だけ縦に伸びる */}
+            <span className="max-w-[40ch] min-w-0 text-left wrap-anywhere">
               {current?.title || currentId}
             </span>
             <ChevronDown aria-hidden="true" className="flex-none text-faint" />
