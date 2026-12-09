@@ -52,6 +52,8 @@ execFileSync("pnpm", ["skill", "--check"], { cwd: root, stdio: ["ignore", "ignor
   execFileSync("node", [join(root, "packages/cli/bin/devview.js"), "check", join(dir, "template.json")], { stdio: ["ignore", "ignore", "inherit"] })
 }
 execFileSync("node", [join(root, "packages/cli/bin/devview.js"), "publish", ...examples, "-o", html], { stdio: "inherit" })
+// 文字の折れ・重なり・切れを確かめる文書だけの書き出し(最初に開く文書にする)
+execFileSync("node", [join(root, "packages/cli/bin/devview.js"), "publish", join(root, "scripts/fixtures/text.json"), "-o", join(dir, "text.html")], { stdio: ["ignore", "ignore", "inherit"] })
 // 部品カタログ: 書き出せる(カタログの書き方が check を通る)
 execFileSync("pnpm", ["catalog", "-o", join(dir, "catalog.html")], { cwd: root, stdio: ["ignore", "ignore", "inherit"] })
 
@@ -978,6 +980,132 @@ const checkDecide = async () => {
   await ctx.close()
 }
 
+// 描いた後の文字: グラフのラベルどうし・ラベルと目盛りが重ならず枠に入る、しきい値のラベルを折れ線が横切らない、
+// トレースの長さの数字が枠に入る、表のセルに1〜2文字だけの行ができない、数値の値が1行、チップの直後の行頭に閉じ括弧・句読点が来ない
+const checkText = async (file, [width, zoom]) => {
+  const tag = `[文字 ${file} 幅 ${width}${zoom > 1 ? ` 倍率 ${zoom * 100}%` : ""}]`
+  const ctx = await browser.newContext({ viewport: { width: Math.round(width / zoom), height: Math.round((width * 0.5625) / zoom) }, deviceScaleFactor: zoom, reducedMotion: "reduce" })
+  const page = await ctx.newPage()
+  await page.goto(base + file)
+  await page.locator("main article").first().waitFor({ timeout: 10000 }).catch(() => {})
+  await page.waitForTimeout(300)
+  const bad = await page.evaluate(async () => {
+    const bad = []
+    const box = (e) => e.getBoundingClientRect()
+    const hit = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5
+    const counts = { chart: 0, trace: 0, table: 0, stat: 0, chip: 0 }
+    // 文字ごとの行に分ける(行の高さの半分より縦に離れていれば別の行)
+    const lines = (root) => {
+      const out = []
+      const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+      const range = document.createRange()
+      for (let t; (t = walk.nextNode()); )
+        for (let i = 0; i < t.length; i++) {
+          if (/\s/.test(t.data[i])) continue
+          range.setStart(t, i)
+          range.setEnd(t, i + 1)
+          const r = range.getBoundingClientRect()
+          if (!r.height) continue
+          const cy = (r.top + r.bottom) / 2
+          const line = out.find((l) => Math.abs(l.cy - cy) < r.height / 2)
+          if (line) line.n++
+          else out.push({ cy, n: 1 })
+        }
+      return out.sort((a, b) => a.cy - b.cy)
+    }
+    for (const svg of document.querySelectorAll('main article [data-block="chart"] svg')) {
+      counts.chart++
+      const s = box(svg)
+      const items = [
+        ...[...svg.querySelectorAll("text")].filter((t) => !t.closest("[data-limit-label]")).map((t) => ({ name: t.textContent, r: box(t) })),
+        ...[...svg.querySelectorAll("[data-limit-label]")].map((g) => ({ name: g.textContent, r: box(g.querySelector("rect")), limit: g.querySelector("rect") })),
+      ]
+      for (const it of items) if (it.r.left < s.left - 0.5 || it.r.right > s.right + 0.5 || it.r.top < s.top - 0.5 || it.r.bottom > s.bottom + 0.5) bad.push(`グラフの「${it.name}」が枠からはみ出す`)
+      for (let i = 0; i < items.length; i++) for (let j = i + 1; j < items.length; j++) if (hit(items[i].r, items[j].r)) bad.push(`グラフの「${items[i].name}」と「${items[j].name}」が重なる`)
+      // しきい値のラベルの上を折れ線が通らない(背景で隠れていても、置き場所が線にかぶっている)
+      for (const it of items.filter((x) => x.limit)) {
+        const b = it.limit.getBBox()
+        for (const path of svg.querySelectorAll("path")) {
+          const len = path.getTotalLength()
+          for (let d = 0; d <= len; d += 2) {
+            const p = path.getPointAtLength(d)
+            if (p.x > b.x && p.x < b.x + b.width && p.y > b.y && p.y < b.y + b.height) {
+              bad.push(`グラフのしきい値のラベル「${it.name}」の上を折れ線が通る`)
+              break
+            }
+          }
+        }
+      }
+    }
+    for (const fig of document.querySelectorAll('main article [data-block="trace"] figure')) {
+      counts.trace++
+      const grid = box(fig.firstElementChild)
+      for (const v of fig.querySelectorAll("[data-span-ms]")) if (box(v).right > grid.right + 0.5) bad.push(`トレースの長さ「${v.textContent}」が枠の右で切れる(${Math.round(box(v).right - grid.right)}px)`)
+    }
+    for (const cell of document.querySelectorAll("main article [data-table] > div > table :is(th, td)")) {
+      counts.table++
+      const ls = lines(cell)
+      const text = cell.textContent.replace(/\s/g, "")
+      if (ls.length > 1 && text.length <= 8) bad.push(`表の短いセル「${cell.textContent.trim()}」が ${ls.length} 行に折れる`)
+      else if (ls.slice(0, -1).some((l) => l.n <= 2)) bad.push(`表のセル「${cell.textContent.trim().slice(0, 20)}」に1〜2文字だけの行がある`)
+    }
+    // 数値は、今の幅と、カードを狭めた幅(1列で 13rem)の両方で、値が1行でカードの中に収まる
+    const frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+    const statsOk = (narrow) => {
+      for (const v of document.querySelectorAll("main article [data-stat-value]")) {
+        counts.stat++
+        const card = v.parentElement
+        const range = document.createRange()
+        range.selectNodeContents(v)
+        const inner = box(card).right - parseFloat(getComputedStyle(card).paddingRight)
+        if (lines(v).length > 1 || range.getBoundingClientRect().right > inner + 1) bad.push(`数値「${v.textContent}」が1行でカードに収まらない${narrow ? "(狭いカード)" : ""}`)
+      }
+    }
+    const grids = [...document.querySelectorAll('main article [data-block="stats"] > div')]
+    statsOk(false)
+    for (const g of grids) g.style.width = "13rem"
+    await frame()
+    statsOk(true)
+    for (const g of grids) g.style.width = ""
+    await frame()
+    // チップの直後の閉じ括弧・句読点は、チップと同じ行にある。段落の幅を少しずつ変えて、行の終わりにチップが来る所を作って確かめる
+    const CLOSE = /^[)）\]］」』】〕〉》、。，．,.!！?？:：;；]/
+    const after = (chip) => {
+      const walk = document.createTreeWalker(chip.closest("p, li, td, th") ?? document.body, NodeFilter.SHOW_TEXT)
+      for (let t; (t = walk.nextNode()); ) if (chip.compareDocumentPosition(t) & Node.DOCUMENT_POSITION_FOLLOWING && !chip.contains(t)) return t
+      return null
+    }
+    const chips = [...document.querySelectorAll("main article p [data-inline-ref]")].filter((c) => CLOSE.test(after(c)?.data ?? ""))
+    for (const p of new Set(chips.map((c) => c.closest("p")))) {
+      const full = box(p).width
+      const seen = new Set()
+      for (let w = 120; w <= full; w += 3) {
+        p.style.maxWidth = `${w}px`
+        for (const c of chips.filter((c) => p.contains(c))) {
+          counts.chip++
+          const t = after(c)
+          const range = document.createRange()
+          range.setStart(t, 0)
+          range.setEnd(t, 1)
+          const r = range.getBoundingClientRect()
+          const cr = box(c)
+          const cy = (r.top + r.bottom) / 2
+          const key = c.textContent + t.data[0]
+          if ((cy < cr.top || cy > cr.bottom) && !seen.has(key)) {
+            seen.add(key)
+            bad.push(`チップ「${c.textContent}」の直後の「${t.data[0]}」が次の行の頭に来る(段落の幅 ${w}px)`)
+          }
+        }
+      }
+      p.style.maxWidth = ""
+    }
+    return { bad, counts }
+  })
+  for (const b of bad.bad) failures.push(`${tag} ${b}`)
+  if (file === "text.html") for (const [k, n] of Object.entries(bad.counts)) if (!n) failures.push(`${tag} 確かめる ${k} が見つからない`)
+  await ctx.close()
+}
+
 // 組ごとに別のコンテキストで、同時に確かめる(1つのブラウザの中で並べる)
 await Promise.all([
   ...[[1280, 1], [1920, 1], [2560, 1], [3840, 1], [1920, 1.5], [1920, 2]].map((w) => timed(`幅 ${w.join(" ")}`, () => checkWidth(w))),
@@ -986,6 +1114,8 @@ await Promise.all([
   timed("infra", checkInfra),
   timed("layout", checkLayout),
   timed("decide", checkDecide),
+  ...[[1280, 1], [1920, 1.5], [1920, 2]].map((w) => timed(`文字 ${w.join(" ")}`, () => checkText("text.html", w))),
+  timed("文字 catalog", () => checkText("catalog.html", [1280, 1])),
 ])
 
 if (!diffSeen.single) failures.push("[diff] 追加だけ・削除だけの差分を1枚で出している所が見つからない")

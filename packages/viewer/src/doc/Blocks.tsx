@@ -1,5 +1,6 @@
 import type { StatItem, TreeItem } from "@shinaps/devview-schema"
 import { File, Folder } from "lucide-react"
+import { useLayoutEffect, useRef } from "react"
 import { cn } from "@/lib/utils"
 import { Markdown } from "../components/Markdown"
 import { Pill } from "../components/parts"
@@ -47,7 +48,7 @@ export function Stats({ items }: { items: StatItem[] }) {
     <div className="grid grid-cols-[repeat(auto-fit,minmax(12rem,1fr))] gap-3">
       {items.map((x, i) => (
         <div key={i} className="grid content-start gap-1 rounded-xl border border-line bg-panel px-4 py-3.5">
-          <span className={cn("text-stat font-semibold tracking-[-0.02em] tabular-nums", x.tone ? TONE[x.tone] : "text-ink")}>{x.value}</span>
+          <StatValue value={x.value} className={x.tone ? TONE[x.tone] : "text-ink"} />
           <span className="text-sm font-medium">
             <Markdown text={x.label} inline />
           </span>
@@ -59,6 +60,35 @@ export function Stats({ items }: { items: StatItem[] }) {
         </div>
       ))}
     </div>
+  )
+}
+
+/**
+ * 数値の値。1行に収め、カードの幅に入らなければ文字を小さくする(「約 2,100万円」が数字の途中で折れると、別の2つの数に読める)。
+ * 小さくするのは 1rem まで(本文より小さい数字は決め手の数に見えない)
+ */
+function StatValue({ value, className }: { value: string; className: string }) {
+  const ref = useRef<HTMLSpanElement>(null)
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const fit = () => {
+      el.style.fontSize = ""
+      const full = parseFloat(getComputedStyle(el).fontSize)
+      if (el.scrollWidth <= el.clientWidth) return
+      const min = parseFloat(getComputedStyle(document.documentElement).fontSize)
+      el.style.fontSize = `${Math.max(min, Math.floor(full * (el.clientWidth / el.scrollWidth) * 10) / 10)}px`
+    }
+    fit()
+    const ro = new ResizeObserver(fit)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [value])
+  return (
+    // min-w-0 で幅をカードに留める(グリッドの子は既定で文字の幅まで広がり、はみ出しが測れず小さくならない)
+    <span ref={ref} data-stat-value className={cn("block min-w-0 text-stat font-semibold tracking-[-0.02em] whitespace-nowrap tabular-nums", className)}>
+      {value}
+    </span>
   )
 }
 

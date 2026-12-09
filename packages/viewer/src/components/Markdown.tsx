@@ -1,5 +1,6 @@
 import { Check, CircleAlert, CircleHelp, Info, Lightbulb, TriangleAlert, type LucideIcon } from "lucide-react"
 import { Fragment, type ReactNode } from "react"
+import { FONT, rem, textWidth } from "@/lib/measure"
 import { cn, reveal } from "@/lib/utils"
 import { Expand } from "./Expand"
 import { useSpecData } from "../lib/store"
@@ -92,12 +93,13 @@ function blocks(lines: string[]): ReactNode[] {
         return <hr key={i} className="my-8 border-line" />
       case "table": {
         const [head, ...body] = p.rows
+        const cols = head.map((_, k) => columnFit([head[k], ...body.map((r) => r[k] ?? "")], body.map((r) => r[k] ?? "")))
         const table = (
             <table className="w-full border-collapse text-sm">
               <thead className="bg-soft text-left">
                 <tr>
                   {head.map((c, j) => (
-                    <th key={j} className="border-b border-line px-3 py-2 font-medium">
+                    <th key={j} className={cn("border-b border-line px-3 py-2 font-medium", cols[j].num && "text-right")} style={{ minWidth: cols[j].min }}>
                       {inline(c)}
                     </th>
                   ))}
@@ -107,7 +109,7 @@ function blocks(lines: string[]): ReactNode[] {
                 {body.map((r, j) => (
                   <tr key={j} className="border-b border-line last:border-0">
                     {head.map((_, k) => (
-                      <td key={k} className="px-3 py-2 align-top">
+                      <td key={k} className={cn("px-3 py-2 align-top", cols[k].num && "text-right tabular-nums")}>
                         <Cell text={r[k] ?? ""} />
                       </td>
                     ))}
@@ -207,7 +209,27 @@ function inline(text: string): ReactNode {
     const k = m.index
     if (code) out.push(<code key={k} className="rounded bg-soft px-1 py-0.5 font-mono wrap-anywhere">{code}</code>)
     else if (strong) out.push(<strong key={k} className="font-semibold">{inline(strong)}</strong>)
-    else if (ref) out.push(<InlineRef key={k} id={ref.trim()} />)
+    else if (ref) {
+      // チップの直後の閉じ括弧・句読点と直前の開き括弧は、チップと一緒に改行する
+      //(チップは1つの箱なので前後で行が切れ、「)」や「、」が次の行の頭に、「(」が前の行の終わりに残る)
+      const tail = /^[)）\]］」』】〕〉》、。，．,.!！?？:：;；]+/.exec(text.slice(m.index + all.length))?.[0] ?? ""
+      const before = out.at(-1)
+      const head = (typeof before === "string" && /[(（[［「『【〔〈《]+$/.exec(before)?.[0]) || ""
+      if (head) out[out.length - 1] = (before as string).slice(0, -head.length)
+      out.push(
+        tail || head ? (
+          <span key={k} className="whitespace-nowrap">
+            {head}
+            <InlineRef id={ref.trim()} />
+            {tail}
+          </span>
+        ) : (
+          <InlineRef key={k} id={ref.trim()} />
+        ),
+      )
+      at = m.index + all.length + tail.length
+      continue
+    }
     // 外へのリンクは http(s) だけ、中は #要素ID だけ(書き手はエージェントなので、それ以外の形は文字のまま出す)
     else if (label && /^(https?:\/\/|#)/.test(href))
       out.push(
@@ -233,13 +255,14 @@ function InlineRef({ id }: { id: string }) {
   const long = (model.refs.get(id)?.title?.length ?? 0) > 16
   if (!focus)
     return (
-      <span className="inline-flex align-middle">
+      <span data-inline-ref className="inline-flex align-middle">
         <RefChip id={id} idOnly={long} />
       </span>
     )
   return (
     <button
       type="button"
+      data-inline-ref
       title={focus.title}
       className="inline-flex h-6 cursor-pointer items-center rounded-md border border-line bg-panel px-1.5 align-middle hover:bg-hover"
       onClick={() => reveal(document.querySelector(`[data-ref="${CSS.escape(id)}"]`), "center")}
@@ -247,6 +270,39 @@ function InlineRef({ id }: { id: string }) {
       <RowId>{id}</RowId>
     </button>
   )
+}
+
+/** セルの Markdown から、画面に出る文字だけを取り出す(列の幅を測るため。チップは ID の幅で数える) */
+const plain = (md: string) =>
+  md
+    .replace(/(`+)(.+?)\1/g, "$2")
+    .replace(/\*\*([^*]+)\*\*/g, "$1")
+    .replace(/\[\[([^\]]+)\]\]/g, "$1")
+    .replace(/\[([^\]]+)\]\([^)\s]+\)/g, "$1")
+
+/** 数・金額だけのセル(「約 2,100万円」「1.8s」「12%」など)。こうしたセルだけの列は右に揃え、桁を縦に読ませる */
+const NUM = /^(約|〜|~|≈|±)?\s*[+\-−]?[¥$€£]?\s*\d[\d,]*(\.\d+)?\s*(万|億|千|百万)?\s*(円|ドル|%|％|ms|s|秒|分|時間|日|件|人|個|回|倍|[KMGT]i?B)?$/
+const EMPTY = /^[-—–ー]?$/
+
+/** 1つのまとまりとして折らないセルの幅の上限。これより長い語・文は、列が狭ければ途中で折る(表が本文の列より極端に広がらないように) */
+const UNBREAKABLE = rem(10)
+
+/**
+ * 列の最小の幅と、右揃えにするか。最小の幅は、列の中のいちばん長い語(空白で区切り、句読点・括弧の後ろでも区切る)の幅。
+ * 短いセル(「対応中」「12-23」「pg_bigm を足す」)はセル全体を1語とみなす。
+ * 日本語は1文字ごとに折れるので、何もしないと長い説明の列に幅を取られ、短い列が「対応/中」のように1〜2文字ずつ折れる
+ */
+function columnFit(all: string[], body: string[]) {
+  const words = all.flatMap((c, i) => {
+    const t = plain(c).trim()
+    const weight = i === 0 ? 500 : 400
+    const whole = textWidth(t, FONT.sm, weight)
+    if (whole <= UNBREAKABLE) return [whole]
+    return t.split(/\s+/).flatMap((w) => w.split(/(?<=[、。,，．:：;；!！?？)）」』】・/])|(?=[(（「『【])/)).map((w) => Math.min(UNBREAKABLE, textWidth(w, FONT.sm, weight)))
+  })
+  const cells = body.map((c) => plain(c).trim()).filter((c) => !EMPTY.test(c))
+  // セルの左右の余白(px-3)と、測った幅と描いた幅のわずかな差の分を足す
+  return { min: Math.ceil(Math.max(0, ...words)) + rem(1.5) + 2, num: cells.length > 0 && cells.every((c) => NUM.test(c)) }
 }
 
 /** 表のセルが記号1つだけなら、色を付けて目立たせる(権限・設定・テストの網羅の表を、色で一目に読めるように。色だけに頼らず記号はそのまま) */
