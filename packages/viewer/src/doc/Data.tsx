@@ -78,6 +78,12 @@ export function TableCard({ t }: { t: Table }) {
               <TableCell>
                 <span className="inline-flex flex-wrap items-center gap-1.5">
                   {name}
+                  {/* 名前を変えた列は、前の名前を打ち消し線で添える(カードだけ見ても、前の列と同じものだと分かるように) */}
+                  {c.renamedFrom && (
+                    <span data-renamed-from className="font-mono text-xs text-muted-foreground line-through decoration-err/70" title="変更前の列名">
+                      {c.renamedFrom}
+                    </span>
+                  )}
                   {c.change && <Change change={c.change} />}
                   {path === c.name && <ImpactOf id={`${t.name}.${c.name}`} />}
                 </span>

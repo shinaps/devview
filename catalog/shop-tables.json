@@ -274,10 +274,12 @@
      "ref": "tenants.id"
     },
     {
-     "name": "name",
+     "name": "label",
      "type": "TEXT",
      "key": "",
-     "desc": ""
+     "desc": "",
+     "change": "modified",
+     "renamedFrom": "name"
     }
    ]
   },

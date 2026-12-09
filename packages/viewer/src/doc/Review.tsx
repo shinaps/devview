@@ -1,9 +1,13 @@
-import { ASPECT_LABEL, type Focus, type FocusAspectKind, type ReviewStatusKind } from "@shinaps/devview-schema"
+import { ASPECT_LABEL, parseDoc, ReviewStatus, type Focus, type FocusAspectKind, type ReviewStatusKind } from "@shinaps/devview-schema"
 import { CircleHelp, Database, Eraser, Gauge, LifeBuoy, MousePointerClick, Puzzle, Shapes, ShieldCheck, Zap, type LucideIcon } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { cn } from "@/lib/utils"
 import { Card, chipsClass, CodeLocations, List, RefChip, RefTag, ReviewCounts, ReviewMark, Row, RowId } from "../components/parts"
+import { useMemo } from "react"
+import { docText } from "../lib/doc"
+import { REVIEW_LABEL } from "../lib/model"
 import { useSpecData } from "../lib/store"
+import { reveal } from "../lib/utils"
 
 const ASPECT_ICON: Record<FocusAspectKind, LucideIcon> = {
   ux: MousePointerClick,
@@ -30,7 +34,7 @@ export function ReviewList() {
   const problems = r.items.filter((x) => PROBLEMS.includes(x.status)).sort((a, b) => PROBLEMS.indexOf(a.status) - PROBLEMS.indexOf(b.status))
   const ok = r.items.filter((x) => !PROBLEMS.includes(x.status))
   return (
-    <div className="grid gap-3">
+    <div data-review-list className="grid gap-3">
       <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
         <ReviewCounts items={r.items} />
         {r.source && <code className="text-xs">{r.source}</code>}
@@ -62,6 +66,47 @@ export function ReviewList() {
       )}
       {r.omitted && <p className="text-sm text-muted-foreground">見なくてよい変更: {r.omitted}</p>}
     </div>
+  )
+}
+
+/**
+ * 照合の件数の要約。文書の題の直下に、書き手が何も書かなくても出す。
+ * 件数が末尾の一覧にしかないと、冒頭の「設計どおり」という文と照合の結果が食い違っても気づけないため。
+ * 設計と違う・未実装があれば枠ごと目立つ色にし、件数を押すと結果の一覧(```devview review)へ移る
+ */
+export function ReviewSummary() {
+  const { model } = useSpecData()
+  const items = model.spec.review?.items ?? []
+  const hasList = useMemo(() => parseDoc(docText(model.spec)).some((b) => b.type === "list" && b.what === "review"), [model.spec])
+  if (!items.length) return null
+  const count = (st: ReviewStatusKind) => items.filter((x) => x.status === st).length
+  const bad = PROBLEMS.some((st) => count(st) > 0)
+  return (
+    <p
+      data-review-summary={bad ? "problems" : "ok"}
+      className={cn("mt-2.5 flex w-fit flex-wrap items-center gap-x-1 gap-y-1 rounded-lg border px-1.5 py-1 text-sm", bad ? "border-err/40 bg-err/10" : "border-line bg-soft")}
+    >
+      {ReviewStatus.options.map((st) => {
+        const n = count(st)
+        const body = (
+          <>
+            <ReviewMark status={st} />
+            <span className="text-muted-foreground">{REVIEW_LABEL[st]}</span>
+            <span data-n className={cn("tabular-nums", n > 0 && PROBLEMS.includes(st) ? "font-semibold text-err" : "text-ink")}>{n}</span>
+          </>
+        )
+        const cls = "inline-flex items-center gap-1.5 rounded-md px-1.5 py-0.5"
+        return hasList ? (
+          <button key={st} type="button" data-count={st} className={cn(cls, "cursor-pointer hover:bg-hover")} onClick={() => reveal(document.querySelector("main article [data-review-list]"), "start")}>
+            {body}
+          </button>
+        ) : (
+          <span key={st} data-count={st} className={cls}>
+            {body}
+          </span>
+        )
+      })}
+    </p>
   )
 }
 

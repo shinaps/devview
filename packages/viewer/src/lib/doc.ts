@@ -1,5 +1,5 @@
 import { reveal } from "./utils"
-import { parseDoc, type Spec } from "@shinaps/devview-schema"
+import { parseDoc, type DocBlock, type Spec } from "@shinaps/devview-schema"
 
 /**
  * 画面に出す文書。文書のないスペック(データだけ書いたもの)は、データにある種類を一覧で並べた文書を組み立てて出す
@@ -20,16 +20,39 @@ export function docText(spec: Spec): string {
   return parts.join("\n\n")
 }
 
-/** 文書の見出し(右の目次と検索に出す)。並びは画面の [data-heading] の並びと同じ */
-export function outline(md: string): { level: number; text: string }[] {
-  return parseDoc(md).flatMap((b) =>
-    b.type === "md"
-      ? b.text.split("\n").flatMap((l) => {
-          const m = /^(#{1,3})\s+(.*)$/.exec(l.trimEnd())
-          return m ? [{ level: m[1].length, text: m[2].replace(/\*\*|`|\[\[|\]\]/g, "") }] : []
-        })
-      : [],
-  )
+const HEADING = /^(#{1,3})\s+(.*)$/
+const headsOf = (text: string) =>
+  text.split("\n").flatMap((l) => {
+    const m = HEADING.exec(l.trimEnd())
+    return m ? [{ level: m[1].length, text: m[2].replace(/\*\*|`|\[\[|\]\]/g, "") }] : []
+  })
+
+/** 見出しより前に置いた未決事項の部品の、目次での呼び名 */
+export const QUESTIONS_HEAD = "決めてほしいこと"
+
+/**
+ * 最初の見出しより前に置いた未決事項の部品(```devview Q-1 や ```devview questions)のブロックの番号。なければ -1。
+ * 文書の冒頭で「決めてほしいこと」を先に見せる書き方はよくあるが、見出しがないと目次から辿れないので、目次に項目を足す。
+ * 見出しの下に置いた部品は、その見出しから辿れるので足さない
+ */
+export function headlessQuestions(spec: Spec, blocks: DocBlock[]): number {
+  const ids = new Set(spec.questions.map((q) => q.id))
+  for (let i = 0; i < blocks.length; i++) {
+    const b = blocks[i]
+    if (b.type === "md" && headsOf(b.text).length) return -1
+    if ((b.type === "embed" && b.ids.some((id) => ids.has(id))) || (b.type === "list" && b.what === "questions")) return i
+  }
+  return -1
+}
+
+/**
+ * 文書の見出し(右の目次と検索に出す)。並びは画面の [data-heading] の並びと同じ。
+ * 見出しより前の未決事項の部品は、ビューアがその前に [data-heading] の目印を置くので、ここでも項目にする
+ */
+export function outline(spec: Spec): { level: number; text: string }[] {
+  const blocks = parseDoc(docText(spec))
+  const q = headlessQuestions(spec, blocks)
+  return blocks.flatMap((b, i) => (i === q ? [{ level: 2, text: QUESTIONS_HEAD }] : b.type === "md" ? headsOf(b.text) : []))
 }
 
 /** 文書の i 番目の見出しへ送る */

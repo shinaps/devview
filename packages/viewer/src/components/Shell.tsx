@@ -2,7 +2,7 @@ import { Check, ChevronDown, CircleAlert, CircleCheck, FileText, Moon, Search, S
 import { useEffect, useRef, useState } from "react"
 import { cn } from "@/lib/utils"
 import { storage } from "../lib/storage"
-import { docText, jumpToHeading, outline } from "../lib/doc"
+import { jumpToHeading, outline } from "../lib/doc"
 import { useIssues, useSpecData, useUI } from "../lib/store"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -83,7 +83,7 @@ export function TopBar({ onSearch }: { onSearch: () => void }) {
  */
 export function Toc() {
   const { model } = useSpecData()
-  const heads = outline(docText(model.spec))
+  const heads = outline(model.spec)
   const [active, setActive] = useState(0)
   const nav = useRef<HTMLElement>(null)
   const key = heads.map((h) => h.text).join("\n")
