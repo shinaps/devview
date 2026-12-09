@@ -1,9 +1,19 @@
-文書(`.devview/<id>.md`)で使える書き方と部品の一覧です。各項目は、上が書き方、下がその描かれ方です。部品は詳しい中身を最初から全部出し、押して開く所はありません。文書だけで全部わかるように、詳細は読む流れの所に部品として置きます。「地の文」と「文書だけで使える部品」はデータなしで使えます。データを使う部品の中身は、サンプル「写真のアップロード」のものです。
+文書(`.devview/<id>.md`)で使える書き方と部品の一覧です。各項目は、上が描かれ方、下がその書き方(枠の中の文書のソース)です。部品は詳しい中身を最初から全部出し、押して開く所はありません。文書だけで全部わかるように、詳細は読む流れの所に部品として置きます。「地の文」と「文書だけで使える部品」はデータなしで使えます。データを使う部品の中身は、サンプル「写真のアップロード」のものです。
 
 ## 地の文
 
 ### 見出し・段落・箇条書き
 
+### 決めてほしいこと
+
+URL の期限は5分にしました。理由は次の2つです。
+
+- 漏れたときの被害を短くする
+- アップロードには十分な長さ
+
+1. 期限を決める
+2. サイズの上限を決める
+
 ````markdown
 ### 決めてほしいこと
 
@@ -15,19 +25,15 @@ URL の期限は5分にしました。理由は次の2つです。
 1. 期限を決める
 2. サイズの上限を決める
 ````
-
-### 決めてほしいこと
-
-URL の期限は5分にしました。理由は次の2つです。
-
-- 漏れたときの被害を短くする
-- アップロードには十分な長さ
-
-1. 期限を決める
-2. サイズの上限を決める
 
 ### 強調・コード・引用・リンク
 
+**ここが一番大事です。** 列は `thumb_key` です。
+
+> 消した写真は戻せません。
+
+[公式の説明](https://developers.cloudflare.com/r2/) と [API の E-1](#E-1)
+
 ````markdown
 **ここが一番大事です。** 列は `thumb_key` です。
 
@@ -35,41 +41,44 @@ URL の期限は5分にしました。理由は次の2つです。
 
 [公式の説明](https://developers.cloudflare.com/r2/) と [API の E-1](#E-1)
 ````
-
-**ここが一番大事です。** 列は `thumb_key` です。
-
-> 消した写真は戻せません。
-
-[公式の説明](https://developers.cloudflare.com/r2/) と [API の E-1](#E-1)
 
 ### 要素へのチップ
 
 文の中で `[[ID]]` と書くと、その要素へのチップになります。指を置くと概要が出て、押すと文書の中のその要素へ移ります。チップは名前だけなので、中身はその要素の部品を文書に置いて見せます(チップだけで部品のない要素は check が知らせます)。
 
+登録は [[E-2]]、テーブルは [[photos]]、見るべき所は [[R-1]] です。
+
 ````markdown
 登録は [[E-2]]、テーブルは [[photos]]、見るべき所は [[R-1]] です。
 ````
-
-登録は [[E-2]]、テーブルは [[photos]]、見るべき所は [[R-1]] です。
 
 ## 文書だけで使える部品
 
 ### チェックリスト
 
+- [x] ステージングで動作を確かめる
+- [ ] 本番に出す
+- [ ] 30 分間エラー率を見る
+
 ````markdown
 - [x] ステージングで動作を確かめる
 - [ ] 本番に出す
 - [ ] 30 分間エラー率を見る
 ````
-
-- [x] ステージングで動作を確かめる
-- [ ] 本番に出す
-- [ ] 30 分間エラー率を見る
 
 ### 囲み
 
 `> [!種類]` の次の行から中身を書きます。種類は `IMPORTANT`(決めてほしいこと)・`WARNING`(注意)・`CAUTION`(危険)・`NOTE`(メモ)・`TIP`(ヒント)です。`> [!IMPORTANT] 戻す基準` のように種類の後ろに見出しを書くと、既定の見出しの代わりにそのまま出ます(決めてほしいことではない決まりや基準を目立たせるとき)。`IMPORTANT` は感嘆符のアイコンと濃い枠で出し、未決事項(問い)の「?」とアクセント色は使いません(基準や決まりが問いに見えないように)。
 
+> [!IMPORTANT]
+> 原本を即時に消すか、30 日残すかを決めてください。
+
+> [!IMPORTANT] 戻す基準
+> 5xx の割合が 1% を超えたら、前の版に戻す。
+
+> [!WARNING]
+> 切り戻すと、この間に上げた写真は一覧から見えなくなります。
+
 ````markdown
 > [!IMPORTANT]
 > 原本を即時に消すか、30 日残すかを決めてください。
@@ -80,20 +89,21 @@ URL の期限は5分にしました。理由は次の2つです。
 > [!WARNING]
 > 切り戻すと、この間に上げた写真は一覧から見えなくなります。
 ````
-
-> [!IMPORTANT]
-> 原本を即時に消すか、30 日残すかを決めてください。
-
-> [!IMPORTANT] 戻す基準
-> 5xx の割合が 1% を超えたら、前の版に戻す。
-
-> [!WARNING]
-> 切り戻すと、この間に上げた写真は一覧から見えなくなります。
 
 ### 表
 
 セルに記号を1つだけ書くと、色が付きます(`✓` `○` はあり、`✗` `×` はなし、`△` は一部)。権限(ロール × 操作)や、テストの網羅(観点 × ケース)の表を一目で読めます。
 
+| 操作 | 閲覧者 | 編集者 | 管理者 |
+|---|---|---|---|
+| 写真を見る | ✓ | ✓ | ✓ |
+| 写真を消す | ✗ | △ | ✓ |
+
+| 案 | 長所 | 短所 |
+|---|---|---|
+| 即時に消す | 実装が簡単 | 誤操作を戻せない |
+| 30 日残す | ごみ箱を作れる | 保存の費用が増える |
+
 ````markdown
 | 操作 | 閲覧者 | 編集者 | 管理者 |
 |---|---|---|---|
@@ -101,27 +111,23 @@ URL の期限は5分にしました。理由は次の2つです。
 | 写真を消す | ✗ | △ | ✓ |
 ````
 
-| 操作 | 閲覧者 | 編集者 | 管理者 |
-|---|---|---|---|
-| 写真を見る | ✓ | ✓ | ✓ |
-| 写真を消す | ✗ | △ | ✓ |
-
 ````markdown
 | 案 | 長所 | 短所 |
 |---|---|---|
 | 即時に消す | 実装が簡単 | 誤操作を戻せない |
 | 30 日残す | ごみ箱を作れる | 保存の費用が増える |
 ````
-
-| 案 | 長所 | 短所 |
-|---|---|---|
-| 即時に消す | 実装が簡単 | 誤操作を戻せない |
-| 30 日残す | ごみ箱を作れる | 保存の費用が増える |
 
 ### 時系列
 
 `timeline` の囲みに「時刻 出来事」の行を書きます。時刻に空白を含むときは `|` で区切ります。出来事の中でも `[[ID]]` などが使えます。
 
+```timeline
+09:12 アップロードの失敗がふえ、アラートが鳴る
+09:20 [[api]] の URL 発行が 500 を返していると特定
+2026-12-09 09:41 | 署名の鍵を戻して復旧
+```
+
 ````markdown
 ```timeline
 09:12 アップロードの失敗がふえ、アラートが鳴る
@@ -129,17 +135,24 @@ URL の期限は5分にしました。理由は次の2つです。
 2026-12-09 09:41 | 署名の鍵を戻して復旧
 ```
 ````
-
-```timeline
-09:12 アップロードの失敗がふえ、アラートが鳴る
-09:20 [[api]] の URL 発行が 500 を返していると特定
-2026-12-09 09:41 | 署名の鍵を戻して復旧
-```
 
 ### 時系列グラフ
 
 `chart` の囲みの1行目に「時刻 | 系列 | 系列」の見出し、続けて「時刻 | 値 | 値」の行を書きます。`= 値 | ラベル` でしきい値の横線、`@ 時刻 | 出来事` で出来事の縦線を引きます(時刻は行の時刻でなくても、行の範囲の中なら前後の行の間に引きます)。障害の振り返りや負荷の推移で、線の動きと出来事の前後を読ませます。軸は1本なので、単位の違う数は別のグラフにします。マウスを乗せると、その時刻の値が出ます。
 
+```chart
+時刻 | エラー率(%) | 5xx の割合(%)
+09:00 | 0.2 | 0.1
+09:10 | 0.3 | 0.1
+09:20 | 2.4 | 1.9
+09:30 | 3.1 | 2.6
+09:40 | 0.4 | 0.2
+09:50 | 0.3 | 0.1
+= 1 | しきい値 1%
+@ 09:10 | 鍵を入れ替え
+@ 09:40 | 鍵を戻す
+```
+
 ````markdown
 ```chart
 時刻 | エラー率(%) | 5xx の割合(%)
@@ -154,24 +167,19 @@ URL の期限は5分にしました。理由は次の2つです。
 @ 09:40 | 鍵を戻す
 ```
 ````
-
-```chart
-時刻 | エラー率(%) | 5xx の割合(%)
-09:00 | 0.2 | 0.1
-09:10 | 0.3 | 0.1
-09:20 | 2.4 | 1.9
-09:30 | 3.1 | 2.6
-09:40 | 0.4 | 0.2
-09:50 | 0.3 | 0.1
-= 1 | しきい値 1%
-@ 09:10 | 鍵を入れ替え
-@ 09:40 | 鍵を戻す
-```
 
 ### トレース
 
 `trace` の囲みに「区間 | 始まり(ms) | 長さ(ms)」の行を書きます。2文字の字下げで入れ子にし、遅い区間には4つ目に `slow` と書くと赤くなります。1つのリクエストのどこで時間を使っているかを見せます。
 
+```trace
+POST /photos | 0 | 420
+  認証 | 2 | 12
+  R2 にあるか確かめる | 16 | 28
+  photos に INSERT | 46 | 360 | slow
+  署名付き URL を作る | 408 | 9
+```
+
 ````markdown
 ```trace
 POST /photos | 0 | 420
@@ -181,19 +189,18 @@ POST /photos | 0 | 420
   署名付き URL を作る | 408 | 9
 ```
 ````
-
-```trace
-POST /photos | 0 | 420
-  認証 | 2 | 12
-  R2 にあるか確かめる | 16 | 28
-  photos に INSERT | 46 | 360 | slow
-  署名付き URL を作る | 408 | 9
-```
 
 ### 状態遷移図
 
 `states` の囲みに「状態 -> 状態: きっかけ」の行を書きます。画面・ジョブ・データの状態のように、どの状態から何をするとどこへ行くかを見せます。
 
+```states
+待機 -> アップロード中: 写真を選ぶ
+アップロード中 -> 登録済み: PUT が成功
+アップロード中 -> 失敗: URL の期限切れ
+失敗 -> 待機: やり直す
+```
+
 ````markdown
 ```states
 待機 -> アップロード中: 写真を選ぶ
@@ -202,18 +209,20 @@ POST /photos | 0 | 420
 失敗 -> 待機: やり直す
 ```
 ````
-
-```states
-待機 -> アップロード中: 写真を選ぶ
-アップロード中 -> 登録済み: PUT が成功
-アップロード中 -> 失敗: URL の期限切れ
-失敗 -> 待機: やり直す
-```
 
 ### ファイルツリー
 
 `tree` の囲みに、2文字の字下げで入れ子にしたパスを書きます。フォルダは名前を `/` で終えます。名前の後ろに `+`(新規)・`~`(変更)・`-`(削除)と説明を添えられます。実装レビューで触った所や、設計でどこに何を置くかを見せます。
 
+```tree
+api/src/
+  routes/
+    photos.ts ~ URL 発行と登録に分けた
+    upload.ts - 直接受け取る旧 API
+  lib/
+    sign.ts + 署名付き URL を作る
+```
+
 ````markdown
 ```tree
 api/src/
@@ -224,20 +233,17 @@ api/src/
     sign.ts + 署名付き URL を作る
 ```
 ````
-
-```tree
-api/src/
-  routes/
-    photos.ts ~ URL 発行と登録に分けた
-    upload.ts - 直接受け取る旧 API
-  lib/
-    sign.ts + 署名付き URL を作る
-```
 
 ### 数値
 
 `stats` の囲みに「値 | 説明 | 補足 | 良し悪し」の行を書きます。良し悪しは `good` / `bad` / `warn` で、数字の色になります(書かなければふつうの色)。しきい値・目標・計測の結果のように、判断の決め手になる数を大きく見せます。
 
+```stats
+0.4% | エラー率 | しきい値 1% | good
+1.8s | p95 の応答時間 | 目標 1s を超えた | bad
+12万件 | 作り直す写真 | 一覧を開いたとき | warn
+```
+
 ````markdown
 ```stats
 0.4% | エラー率 | しきい値 1% | good
@@ -245,17 +251,19 @@ api/src/
 12万件 | 作り直す写真 | 一覧を開いたとき | warn
 ```
 ````
-
-```stats
-0.4% | エラー率 | しきい値 1% | good
-1.8s | p95 の応答時間 | 目標 1s を超えた | bad
-12万件 | 作り直す写真 | 一覧を開いたとき | warn
-```
 
 ### 左右の比較
 
 `compare` の後ろに左右の見出しを `|` で区切って書き、中身を `---` の行で左右に分けます。中身は Markdown です。変更前と変更後、案 A と案 B のように、同じ観点の2つを並べます。
 
+```compare 変更前 | 変更後
+- Worker が写真を受け取って R2 に書く
+- 10MB を超えると落ちる
+---
+- 画面が署名付き URL で R2 に直接送る
+- Worker は中身を通さない
+```
+
 ````markdown
 ```compare 変更前 | 変更後
 - Worker が写真を受け取って R2 に書く
@@ -265,14 +273,6 @@ api/src/
 - Worker は中身を通さない
 ```
 ````
-
-```compare 変更前 | 変更後
-- Worker が写真を受け取って R2 に書く
-- 10MB を超えると落ちる
----
-- 画面が署名付き URL で R2 に直接送る
-- Worker は中身を通さない
-```
 
 ## 要素の部品
 
@@ -287,30 +287,25 @@ API ごとのカードに、説明・受け取る項目・返す項目・エラ�
 
 どちらでもない経路(部品が4つ以上か途中で分かれ、手順図にもない)は、フローと同じ手順図で、構成図の上の通る線に番号とラベルを付けて見せます(再生もできます)。
 
-````markdown
-```devview E-1 E-2 E-3
-```
-````
-
 ```devview E-1 E-2 E-3
 ```
 
 tRPC・GraphQL・gRPC のような手続き名で呼ぶ API は、`method` に `query`(読む)・`mutation`(変える)・`subscription`(購読)・`rpc`(そのほか)を、`path` に手続き名(例: `photo.rename`)を書きます。カードではメソッドの札にその値を、パスの所に手続き名を出します。エラーは `status`(HTTP の数字)と `code`(エラーの名前)のどちらかを書けばよく、数字のないエラーは名前を赤い列に出します。
 
+```devview E-9
+```
+
+````markdown
+```devview E-1 E-2 E-3
+```
+````
+
 ````markdown
 ```devview E-9
 ```
 ````
-
-```devview E-9
-```
 
 ### テーブル・バケット
-
-````markdown
-```devview photos uploads
-```
-````
 
 ```devview photos uploads
 ```
@@ -332,6 +327,17 @@ tRPC・GraphQL・gRPC のような手続き名で呼ぶ API は、`method` に `
   ] }
 ```
 
+```devview audit_logs
+```
+
+```devview product_tags
+```
+
+````markdown
+```devview photos uploads
+```
+````
+
 ````markdown
 ```devview audit_logs
 ```
@@ -339,102 +345,96 @@ tRPC・GraphQL・gRPC のような手続き名で呼ぶ API は、`method` に `
 ```devview product_tags
 ```
 ````
-
-```devview audit_logs
-```
-
-```devview product_tags
-```
 
 ### ER図
 
 `devview` の後ろに外部キーでつながったテーブルを2つ以上書くと、ER 図になります(テーブル1つならテーブルの部品)。すべてのテーブルの ER 図は `devview tables` と書きます。データの列に、外部キーの参照先(`ref`: `テーブル名.列名`)と NULL を許すか(`null`)を書くと線を引きます。線の端の印と「1」「N」「0..1」で何対何かを読めます(外部キーの列が `UQ` なら1対1)。列の変わったテーブルは箱が変更前と変更後の左右に分かれるので(下の「ER図の変更前と変更後」)、マイグレーションのレビューにも使えます。列の説明(`desc`)は、テーブルのカードと同じく、指を置かなくても列の下に小さく常に出ます(長い説明は箱の中で折り返し、箱が縦に伸びます)。箱の見出しには置き場所の部品の名前が小さく出て、テーブルの説明(`desc`)と保持期限(`retention`)は見出しの下に出ます。
-
-````markdown
-```devview tables
-```
-````
 
 ```devview photos users
 ```
 
 テーブルが多くても読めるように、線は参照される列の右の辺から外部キーの列の左の辺へ、構成図と同じ直交の線で結びます。テーブルに指を置くと、そのテーブルの線とつながる相手だけが強調されます。図は構成図と同じく、ボタンか Ctrl/⌘ + ホイール(ピンチ)で拡大縮小し、ドラッグで動かせます。次は EC(マルチテナントの SaaS)の15個のテーブルです。1対多・1対1(`payments.order_id` は `UQ`、`member_profiles.member_id` は主キー)・多対多の中間テーブル(`product_tags`)・自己参照(`categories.parent_id`、`members.invited_by`)・同じテーブルへの複数の外部キー(`orders` の届け先と請求先)を含みます。
 
+```devview plans tenants members member_profiles addresses stores categories products tags product_tags orders order_items payments shipments audit_logs
+```
+
+````markdown
+```devview tables
+```
+````
+
 ````markdown
 ```devview plans tenants members member_profiles addresses stores categories products tags product_tags orders order_items payments shipments audit_logs
 ```
 ````
-
-```devview plans tenants members member_profiles addresses stores categories products tags product_tags orders order_items payments shipments audit_logs
-```
 
 ### ER図の変更前と変更後
 
 変更のあるテーブル(列に `change` があるもの、またはテーブルごと新規・削除したもの)は、どの ER 図でも箱が左右に分かれ、「変更前」「変更後」の見出しが付きます。書き方を変える必要はありません。箱の左が変更前、右が変更後の列の定義で、ファイルの差分の左右表示と同じ読み方です。同じ列は同じ行に並び、追加した列は右だけに緑で、削除した列は左だけに赤で出て、反対側は空き行になります。変更した列(`change: "modified"`)は両側に並び、反対側にない語だけが濃く強調されます(索引を足したなら `IDX` だけ、型を変えたなら型だけ)。変更前の値は、列の `before` に変わった属性だけを書きます(例: `"before": { "type": "REAL", "null": true }`)。変わっていないテーブルはふつうの箱のままです。テーブルごと新規なら左(変更前)が空、削除なら右(変更後)が空になり、見出しにピルが付きます。列の説明は、今の定義の側(変更後。削除する列は変更前)の列名の下に1度だけ出ます。参照先を変えた外部キーは、前の線を赤の点線、今の線を緑で引きます。関係をたどりながら、変わったテーブルだけを読み比べられます。マイグレーションのレビューに使います。
 
+```devview orders addresses members payments audit_logs tenants
+```
+
 ````markdown
 ```devview orders addresses members payments audit_logs tenants
 ```
 ````
-
-```devview orders addresses members payments audit_logs tenants
-```
 
 ### 列の名前の変更
 
 列の名前を変えたときは、`name` に今の名前、`renamedFrom` に前の名前を書き、`change` を `modified` にします(例: `{ "name": "label", "renamedFrom": "name", "change": "modified" }`)。ER 図の左右に分けた箱では、変更前の側に前の名前、変更後の側に今の名前が同じ行に並び、名前が濃く強調されます(名前に指を置くと「名前を変更: 前 → 今」と出ます)。テーブルの部品では、今の名前の横に前の名前が打ち消し線で添えられます。型などほかの属性も変えたなら、`before` に書きます(`before` の `name` は使わず、`renamedFrom` に書きます)。
 
+```devview tags product_tags
+```
+
 ````markdown
 ```devview tags product_tags
 ```
 ````
-
-```devview tags product_tags
-```
 
 ### ストーリーとフロー
 
 ストーリーとフローは同じ部品です。上に誰が・何をしたいか・なぜと受け入れ条件、下に手順図を出します。手順図は、その手順に出てくる部品(と、それを囲むゾーン)だけの構成図と、その下の再生の操作です。構成図では、フローがたどる線に、接続のラベルの代わりに手順の番号とラベル(「① 招待を受け入れる」)が付き、再生しなくても何をするかが読めます。同じ線を通る手順が複数あれば、番号順に1つのラベルに並べます(「③ 招待を引き当てる ④ 招待の行」)。ラベルは部品やほかのラベルに重ならない場所に置き、省略しません。構成図に線のない手順は、その手順の線を足して描きます。送り手と受け手が同じ部品の手順(自分自身への手順)は、その部品の箱の中に、ループの矢印と番号とラベルの行で出ます。図の下の再生ボタンを押すと、手順が順に光り、線の上をやりとりの向きに点が流れます(待たない手順の次は同時に流れ、返す手順は逆向き)。再生中は、光っている線(自分自身への手順はその部品)のそばに吹き出しで、その場面の手順と説明(データの `say`)が出て、図の動きと一緒に読めます。説明の長い場面は長めに見せます。下のバーは時間とともに伸び、場面の区切りを越えると次の場面に変わります。区切りの間を押すとその場面に移ります。前へ・次へ・速さでも動かせ、スペースで再生/停止、←→で1場面ずつ進みます。再生する前のバーの右には手順の数(「5手順」)、再生中はいまの手順の番号(「2 / 5」)が出ます。図が背が高く、いまの場面の吹き出しが画面の外にあるときは、吹き出しが見える所まで本文が滑らかにスクロールします(見えていれば動きません。動きを減らす設定では瞬時に送ります)。ストーリーの ID ならそのフローをすべて、フローの ID ならそのフローの手順図だけを描きます(ストーリーの見出しは付けません)。文書のほかの場所にフローの ID で置いた手順図は、ストーリーの部品では描き直さず、そこへのチップにします。
 
-````markdown
 ```devview US-1
 ```
-````
-
-```devview US-1
-```
-
-````markdown
-```devview F-1
-```
-````
 
 ```devview F-1
 ```
 
 見落とすと困る手順には `must: true` を付けます。その手順のラベルと説明が、再生しなくても読めるよう図の下(再生の操作のすぐ下)に注意の囲みで出ます(本文に書き写す必要はありません)。番号は図の線のラベルと同じ丸数字(「③」)で出るので、図の中のどの線の話かを探せます。
 
+````markdown
+```devview US-1
+```
+````
+
+````markdown
+```devview F-1
+```
+````
+
 ### 影響
 
 きっかけと起きることを左に、判断の材料を右に1文ずつ出します。元に戻せるか(`reversible`: `yes` / `partial` / `no` と、理由の `reversibleWhy`)・費用や負荷(`cost`)・範囲(`scope`)は、「取り消しても元に戻せない。〜」のように問いの答えの文で読めます。戻せない・一部しか戻せない・費用が増えるものは、強い色と札で目立たせます。
 
+```devview I-1 I-2
+```
+
 ````markdown
 ```devview I-1 I-2
 ```
 ````
-
-```devview I-1 I-2
-```
 
 ### 実装レビューの見るべき所
 
+```devview R-2
+```
+
 ````markdown
 ```devview R-2
 ```
 ````
-
-```devview R-2
-```
 
 ### 判断・未決事項
 
@@ -442,74 +442,90 @@ tRPC・GraphQL・gRPC のような手続き名で呼ぶ API は、`method` に `
 
 文書の冒頭など、見出しより前に置いた未決事項の部品は、右の目次の「決めてほしいこと」から辿れます(書き方を変える必要はありません)。見出しの下に置いた部品は、その見出しから辿ります。
 
+```devview D-1 Q-1
+```
+
 ````markdown
 ```devview D-1 Q-1
 ```
 ````
-
-```devview D-1 Q-1
-```
 
 ## 一覧
 
 `devview` の後ろに種類の名前を1つだけ書くと、データにあるその種類の要素を、埋め込んだときと同じ部品で全部並べます。種類は `api` / `stories` / `data` / `impacts` / `decisions` / `questions` / `review` です。
-
-````markdown
-```devview review
-```
-````
 
 ```devview review
 ```
 
 実装レビューのデータ(`review.items`)があると、文書の題の直下に、照合の件数(設計どおり・設計と違う・未実装)の要約が自動で出ます。設計と違う・未実装があれば枠ごと赤くなり、件数を押すとこの結果の一覧へ移ります。冒頭の文と照合の結果が食い違っても、読み始めに気づけます。
 
+```devview data
+```
+
+````markdown
+```devview review
+```
+````
+
 ````markdown
 ```devview data
 ```
 ````
-
-```devview data
-```
 
 ## 前提
 
 データの前提(`assumptions`)は、ふつうは文書の終わりに「前提」として出ます。`devview assumptions` を置くと、終わりではなくその所に出ます。「Node 22 が要る」のように手順より前に読んでほしい前提は、その手順の前に置きます(1つの文書に1つだけ)。
 
+```devview assumptions
+```
+
 ````markdown
 ```devview assumptions
 ```
 ````
-
-```devview assumptions
-```
 
 ## 構成図
 
 `devview` の後ろに部品(またはゾーン)の ID を書くと、構成図になり、書いた部品を強調します。全体の構成図は `devview components` と書きます。部品と API など種類の違う ID を並べても、部品は1枚の構成図に、ほかはその種類の部品にまとめて出します(書き手は部品を選びません)。役割(データの `desc`)のある部品は名前に青い点線の下線が付き(指を置くと形が「?」に変わります)、指を置くかキーボードで選ぶと、その箱のそばに吹き出しで役割が出ます(図の箱には名前と技術だけを入れ、線と部品を読みやすく保つため)。図の配置は枠に合わせて選びます。本文の列では等倍のまま列の幅に入るよう縦にも並べ、「大きく見る」で開くと横に広げます。図は最初から縮めず、枠の真ん中に置きます。
-
-````markdown
-```devview api files
-```
-````
 
 ```devview api files
 ```
 
 部品の ID だけを書いても、その部品を強調した構成図になります。
 
+```devview web
+```
+
+````markdown
+```devview api files
+```
+````
+
 ````markdown
 ```devview web
 ```
 ````
-
-```devview web
-```
 
 ### 障害の起きた部品
 
 障害の振り返りでは、部品に `status` を書くと、構成図で正常な部品と見分けられます。`"down"`(障害: 止まった・失敗した)は箱に赤い太い縁と下の縁に「障害」の札、`"degraded"`(劣化: 遅い・一部失敗)は黄色い縁と「劣化」の札が付きます。新規・変更・削除の `change` とは別の印なので、両方付けられます(下の CACHE は変更かつ劣化)。
 
+```devview
+{
+  "components": [
+    {"id": "web", "name": "Web", "kind": "browser", "tech": "React"},
+    {"id": "api", "name": "API", "kind": "worker", "tech": "Workers"},
+    {"id": "db", "name": "DB", "kind": "postgres", "tech": "PostgreSQL", "status": "down", "desc": "接続の上限に達し、新しい接続を断った。"},
+    {"id": "cache", "name": "CACHE", "kind": "cache", "tech": "KV", "status": "degraded", "change": "modified", "desc": "DB に読みに行く分が増え、応答が遅れた。"}
+  ],
+  "connections": [
+    {"from": "web", "to": "api", "label": "呼ぶ"},
+    {"from": "api", "to": "db", "label": "読み書き"},
+    {"from": "api", "to": "cache", "label": "読む"}
+  ]
+}
+```
+
 ````markdown
 ```devview
 {
@@ -527,22 +543,6 @@ tRPC・GraphQL・gRPC のような手続き名で呼ぶ API は、`method` に `
 }
 ```
 ````
-
-```devview
-{
-  "components": [
-    {"id": "web", "name": "Web", "kind": "browser", "tech": "React"},
-    {"id": "api", "name": "API", "kind": "worker", "tech": "Workers"},
-    {"id": "db", "name": "DB", "kind": "postgres", "tech": "PostgreSQL", "status": "down", "desc": "接続の上限に達し、新しい接続を断った。"},
-    {"id": "cache", "name": "CACHE", "kind": "cache", "tech": "KV", "status": "degraded", "change": "modified", "desc": "DB に読みに行く分が増え、応答が遅れた。"}
-  ],
-  "connections": [
-    {"from": "web", "to": "api", "label": "呼ぶ"},
-    {"from": "api", "to": "db", "label": "読み書き"},
-    {"from": "api", "to": "cache", "label": "読む"}
-  ]
-}
-```
 
 ### インフラ構成図(クラウドのサービス)
 
@@ -559,6 +559,45 @@ tRPC・GraphQL・gRPC のような手続き名で呼ぶ API は、`method` に `
 クラウドの公式アイコンを使いたいときは、利用者が自分で入手した画像(SVG / PNG)を置き、部品の `icon` にデータの JSON からの相対パスを書きます。書き出す HTML には、使った画像だけが入ります。
 
 データの部品とは別の構成図を1枚だけ見せたいときは、`devview` の中に、zones・components・connections の JSON をその場で書きます(データに書いた部品とは混ざりません)。下は Google Cloud・Cloudflare・AWS を混ぜた例です。
+
+```devview
+{
+  "zones": [
+    {"id": "user", "name": "利用者の端末"},
+    {"id": "cf", "name": "本番アカウント", "provider": "cloudflare"},
+    {"id": "gcp", "name": "prod-project", "provider": "gcp"},
+    {"id": "tokyo", "name": "asia-northeast1", "in": "gcp"},
+    {"id": "vpc", "name": "VPC(非公開)", "in": "tokyo"},
+    {"id": "aws", "name": "アーカイブ用アカウント", "provider": "aws"},
+    {"id": "virginia", "name": "us-east-1", "in": "aws"}
+  ],
+  "components": [
+    {"id": "web", "name": "Web", "kind": "browser", "tech": "React", "zone": "user", "desc": "利用者が開く画面。"},
+    {"id": "edge", "name": "エッジ", "kind": "worker", "service": "cloudflare/workers", "zone": "cf", "desc": "静的ファイルを返し、API の呼び出しを Google Cloud へ流す。"},
+    {"id": "cache", "name": "CACHE", "kind": "cache", "service": "cloudflare/kv", "zone": "cf", "desc": "公開ページの応答を短い間だけ持つ。"},
+    {"id": "assets", "name": "ASSETS", "kind": "storage", "service": "cloudflare/r2", "zone": "cf", "change": "new", "desc": "画像と配布ファイルを置く。"},
+    {"id": "lb", "name": "外部 LB", "kind": "gateway", "service": "gcp/load-balancing", "zone": "tokyo", "desc": "エッジからだけ受け付け、API へ振り分ける。"},
+    {"id": "api", "name": "API", "kind": "worker", "service": "gcp/cloud-run", "zone": "vpc", "change": "modified", "desc": "業務の処理。VPC の中から DB に入る。"},
+    {"id": "db", "name": "DB", "kind": "postgres", "service": "gcp/cloud-sql", "zone": "vpc", "desc": "注文と利用者を持つ。"},
+    {"id": "events", "name": "EVENTS", "kind": "queue", "service": "gcp/pubsub", "zone": "tokyo", "change": "new", "desc": "注文の出来事を分析へ流す。"},
+    {"id": "bq", "name": "分析", "kind": "warehouse", "service": "gcp/bigquery", "zone": "gcp", "change": "new", "desc": "出来事を貯めて集計する。"},
+    {"id": "secrets", "name": "秘密の値", "kind": "secret", "service": "gcp/secret-manager", "zone": "gcp", "desc": "DB のパスワードと外部の API キー。"},
+    {"id": "archive", "name": "ARCHIVE", "kind": "storage", "service": "aws/s3", "zone": "virginia", "desc": "1年を過ぎた注文の記録を長く保管する。"}
+  ],
+  "connections": [
+    {"from": "web", "to": "edge", "label": "HTTPS"},
+    {"from": "edge", "to": "cache", "label": "読む"},
+    {"from": "edge", "to": "assets", "label": "配信", "change": "new"},
+    {"from": "edge", "to": "lb", "label": "API"},
+    {"from": "lb", "to": "api", "label": "振り分け"},
+    {"from": "api", "to": "db", "label": "読み書き"},
+    {"from": "api", "to": "secrets", "label": "読む"},
+    {"from": "api", "to": "events", "label": "発行", "async": true, "change": "new"},
+    {"from": "events", "to": "bq", "label": "取り込み", "async": true, "change": "new"},
+    {"from": "api", "to": "archive", "label": "移す", "async": true}
+  ]
+}
+```
 
 `````markdown
 ```devview
@@ -601,59 +640,9 @@ tRPC・GraphQL・gRPC のような手続き名で呼ぶ API は、`method` に `
 ```
 `````
 
-```devview
-{
-  "zones": [
-    {"id": "user", "name": "利用者の端末"},
-    {"id": "cf", "name": "本番アカウント", "provider": "cloudflare"},
-    {"id": "gcp", "name": "prod-project", "provider": "gcp"},
-    {"id": "tokyo", "name": "asia-northeast1", "in": "gcp"},
-    {"id": "vpc", "name": "VPC(非公開)", "in": "tokyo"},
-    {"id": "aws", "name": "アーカイブ用アカウント", "provider": "aws"},
-    {"id": "virginia", "name": "us-east-1", "in": "aws"}
-  ],
-  "components": [
-    {"id": "web", "name": "Web", "kind": "browser", "tech": "React", "zone": "user", "desc": "利用者が開く画面。"},
-    {"id": "edge", "name": "エッジ", "kind": "worker", "service": "cloudflare/workers", "zone": "cf", "desc": "静的ファイルを返し、API の呼び出しを Google Cloud へ流す。"},
-    {"id": "cache", "name": "CACHE", "kind": "cache", "service": "cloudflare/kv", "zone": "cf", "desc": "公開ページの応答を短い間だけ持つ。"},
-    {"id": "assets", "name": "ASSETS", "kind": "storage", "service": "cloudflare/r2", "zone": "cf", "change": "new", "desc": "画像と配布ファイルを置く。"},
-    {"id": "lb", "name": "外部 LB", "kind": "gateway", "service": "gcp/load-balancing", "zone": "tokyo", "desc": "エッジからだけ受け付け、API へ振り分ける。"},
-    {"id": "api", "name": "API", "kind": "worker", "service": "gcp/cloud-run", "zone": "vpc", "change": "modified", "desc": "業務の処理。VPC の中から DB に入る。"},
-    {"id": "db", "name": "DB", "kind": "postgres", "service": "gcp/cloud-sql", "zone": "vpc", "desc": "注文と利用者を持つ。"},
-    {"id": "events", "name": "EVENTS", "kind": "queue", "service": "gcp/pubsub", "zone": "tokyo", "change": "new", "desc": "注文の出来事を分析へ流す。"},
-    {"id": "bq", "name": "分析", "kind": "warehouse", "service": "gcp/bigquery", "zone": "gcp", "change": "new", "desc": "出来事を貯めて集計する。"},
-    {"id": "secrets", "name": "秘密の値", "kind": "secret", "service": "gcp/secret-manager", "zone": "gcp", "desc": "DB のパスワードと外部の API キー。"},
-    {"id": "archive", "name": "ARCHIVE", "kind": "storage", "service": "aws/s3", "zone": "virginia", "desc": "1年を過ぎた注文の記録を長く保管する。"}
-  ],
-  "connections": [
-    {"from": "web", "to": "edge", "label": "HTTPS"},
-    {"from": "edge", "to": "cache", "label": "読む"},
-    {"from": "edge", "to": "assets", "label": "配信", "change": "new"},
-    {"from": "edge", "to": "lb", "label": "API"},
-    {"from": "lb", "to": "api", "label": "振り分け"},
-    {"from": "api", "to": "db", "label": "読み書き"},
-    {"from": "api", "to": "secrets", "label": "読む"},
-    {"from": "api", "to": "events", "label": "発行", "async": true, "change": "new"},
-    {"from": "events", "to": "bq", "label": "取り込み", "async": true, "change": "new"},
-    {"from": "api", "to": "archive", "label": "移す", "async": true}
-  ]
-}
-```
-
 ## 差分
 
 `diff` の後ろにパス(と行)を書き、中身に unified 形式の差分を書くと、変更前(左)と変更後(右)を同じ幅で並べて出します。`@@` の行は出さず、行番号を左右に出します。行が続かない所には細い区切りを入れます。長い行は折り返さず、左右それぞれ横にスクロールでき(片側を動かすともう片側も同じだけ動き、行番号は留まる)、枠の外に続きがある側の端はフェードして見えます。追加だけ(新規ファイルなど)・削除だけの差分は左右に分けず、枠の幅いっぱいの1枚で出します。
-
-````markdown
-```diff api/src/routes/photos.ts:31
-@@ -28,5 +28,6 @@ export const create = route.post(async (c) => {
-   const row = await insertPhoto(c, key)
--  return c.json({ id: row.id }, 201)
-+  const url = await sign(c.env.PHOTOS, key, { method: "GET", expiresIn: 3600 })
-+  return c.json({ id: row.id, url }, 201)
- })
-```
-````
 
 ```diff api/src/routes/photos.ts:31
 @@ -28,5 +28,6 @@ export const create = route.post(async (c) => {
@@ -666,6 +655,24 @@ tRPC・GraphQL・gRPC のような手続き名で呼ぶ API は、`method` に `
 
 追加だけの差分は1枚で出ます。
 
+```diff api/src/lib/sign.ts
+@@ -0,0 +1,3 @@
++export async function sign(bucket: R2Bucket, key: string, opts: SignOptions) {
++  return bucket.createPresignedUrl(key, opts)
++}
+```
+
+````markdown
+```diff api/src/routes/photos.ts:31
+@@ -28,5 +28,6 @@ export const create = route.post(async (c) => {
+   const row = await insertPhoto(c, key)
+-  return c.json({ id: row.id }, 201)
++  const url = await sign(c.env.PHOTOS, key, { method: "GET", expiresIn: 3600 })
++  return c.json({ id: row.id, url }, 201)
+ })
+```
+````
+
 ````markdown
 ```diff api/src/lib/sign.ts
 @@ -0,0 +1,3 @@
@@ -674,18 +681,19 @@ tRPC・GraphQL・gRPC のような手続き名で呼ぶ API は、`method` に `
 +}
 ```
 ````
-
-```diff api/src/lib/sign.ts
-@@ -0,0 +1,3 @@
-+export async function sign(bucket: R2Bucket, key: string, opts: SignOptions) {
-+  return bucket.createPresignedUrl(key, opts)
-+}
-```
 
 ## ふつうのコード
 
 `devview`・`diff` などの部品以外の言語の囲みは、その言語で色を付けたコードとして出します。API のリクエストやレスポンスの例は `json`、コマンドは `sh` のように書きます。
 
+```json
+{
+  "id": "ph_01J9",
+  "url": "https://files.example.com/u_1/ph_01J9.jpg",
+  "createdAt": "2026-12-09T09:12:00Z"
+}
+```
+
 ````markdown
 ```json
 {
@@ -695,14 +703,6 @@ tRPC・GraphQL・gRPC のような手続き名で呼ぶ API は、`method` に `
 }
 ```
 ````
-
-```json
-{
-  "id": "ph_01J9",
-  "url": "https://files.example.com/u_1/ph_01J9.jpg",
-  "createdAt": "2026-12-09T09:12:00Z"
-}
-```
 
 ## 例: 運用手順(文書だけ)
 
