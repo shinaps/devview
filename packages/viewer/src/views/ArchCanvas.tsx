@@ -23,7 +23,7 @@ const LABEL_PAD_X = 14
 type Pt = { x: number; y: number }
 type CompData = { id: string; name: string; tech: string; kind: ComponentKind; change?: ChangeKind; review?: ReviewStatusKind; state: "sel" | "rel" | "dim" | "idle"; flash: boolean; part: boolean; impacts: string[] }
 type ZoneData = { name: string }
-type EdgeData = { points: Pt[]; label: string; labelBox?: Box; nums?: number[]; async?: boolean; removed?: boolean; state: "on" | "dim" | "idle"; onHover: (on: boolean) => void }
+type EdgeData = { points: Pt[]; label: string; labelBox?: Box; nums?: number[]; travel?: "forward" | "back"; async?: boolean; removed?: boolean; state: "on" | "dim" | "idle"; onHover: (on: boolean) => void }
 
 /* ---------- ラベルの幅 ---------- */
 
@@ -459,6 +459,12 @@ function ElkEdge({ data, markerEnd, markerStart }: EdgeProps<Edge<EdgeData>>) {
   return (
     <>
       <BaseEdge path={roundedPath(data.points)} markerEnd={markerEnd} markerStart={markerStart} style={edgeStyle(data)} />
+      {data.travel && (
+        // 手順を1つ光らせているときは、やりとりの向きに点を流す(返す手順は線の向きと逆に流れる)。動きを減らす設定では出さない
+        <circle r={4} className="fill-primary motion-reduce:hidden">
+          <animateMotion dur="1.2s" repeatCount="indefinite" path={roundedPath(data.points)} {...(data.travel === "back" ? { keyPoints: "1;0", keyTimes: "0;1", calcMode: "linear" } : {})} />
+        </circle>
+      )}
       {data.label && box && (
         <EdgeLabelRenderer>
           <div
@@ -495,8 +501,8 @@ function ElkEdge({ data, markerEnd, markerStart }: EdgeProps<Edge<EdgeData>>) {
 const mid = (pts: Pt[]) => pts[Math.floor(pts.length / 2)] ?? { x: 0, y: 0 }
 const circled = (n: number) => (n <= 20 ? String.fromCodePoint(0x2460 + n - 1) : `(${n})`)
 
-/** フローの手順を構成図の上にたどるときの指定。active は光らせる手順(0 から)。なければ手順すべて */
-export type Route = { steps: { from: string; to: string }[]; active?: number }
+/** フローの手順を構成図の上にたどるときの指定。active は光らせる手順(0 から、並行に進む手順は複数)。なければ手順すべて */
+export type Route = { steps: { from: string; to: string }[]; active?: number[] }
 
 const nodeTypes = { comp: CompNode, zone: ZoneNode }
 const edgeTypes = { elk: ElkEdge }
@@ -599,10 +605,10 @@ function Canvas({ spec: given, compact, highlight: given_hl, route }: { spec?: S
   const { selected, select, focus } = useUI()
   const spec = given ?? model.spec
   // 手順をたどるときは、光らせる手順の部品(なければ手順に出てくる部品すべて)を強調する
-  const routeSteps = route ? (route.active !== undefined ? [route.steps[route.active]] : route.steps) : undefined
+  const routeSteps = route ? (route.active ? route.active.map((i) => route.steps[i]) : route.steps) : undefined
   const highlight = routeSteps ? routeSteps.flatMap((x) => [x.from, x.to]) : given_hl
   const hlGiven = given_hl?.join(" ") ?? ""
-  const routeKey = route ? `${route.steps.map((x) => `${x.from}>${x.to}`).join(" ")}|${route.active ?? ""}` : ""
+  const routeKey = route ? `${route.steps.map((x) => `${x.from}>${x.to}`).join(" ")}|${route.active?.join(",") ?? ""}` : ""
   const [all, setAll] = useState<Awaited<ReturnType<typeof layout>> | null>(null)
   const [dir, setDir] = useState<Dir>("RIGHT")
   const laid = all?.[dir]
@@ -708,11 +714,14 @@ function Canvas({ spec: given, compact, highlight: given_hl, route }: { spec?: S
     const reach = impact ? impactComponents(model, impact.targets) : !hover && !selComp ? marked : undefined
     // 手順をたどるときは、手順のやりとりにあたる線(向きは問わない)と、その手順の番号
     const nums = new Map<Spec["connections"][number], number[]>()
+    const travel = new Map<Spec["connections"][number], "forward" | "back">()
     if (route && reach === marked)
       route.steps.forEach((x, j) => {
-        if (route.active !== undefined && route.active !== j) return
+        if (route.active && !route.active.includes(j)) return
         const k = spec.connections.find((k) => (k.from === x.from && k.to === x.to) || (k.from === x.to && k.to === x.from))
-        if (k) nums.set(k, [...(nums.get(k) ?? []), j + 1])
+        if (!k) return
+        nums.set(k, [...(nums.get(k) ?? []), j + 1])
+        if (route.active) travel.set(k, k.from === x.from ? "forward" : "back")
       })
     // 強調の起点: ホバー中の線 > ホバー中の部品 > 選択中の部品
     const hoverEdge = hover && "edge" in hover ? spec.connections[hover.edge] : undefined
@@ -757,7 +766,7 @@ function Canvas({ spec: given, compact, highlight: given_hl, route }: { spec?: S
         type: "elk",
         markerEnd: marker,
         markerStart: k.both ? marker : undefined,
-        data: { points: laid.paths[i], label: k.label, labelBox: laid.labelBoxes[i], nums: state === "on" ? nums.get(k) : undefined, async: k.async, removed: k.change === "removed", state, onHover: (on) => setHover(on ? { edge: i } : null) },
+        data: { points: laid.paths[i], label: k.label, labelBox: laid.labelBoxes[i], nums: state === "on" ? nums.get(k) : undefined, travel: state === "on" ? travel.get(k) : undefined, async: k.async, removed: k.change === "removed", state, onHover: (on) => setHover(on ? { edge: i } : null) },
       }
     })
     // 選択に関わる線を最後に描いて上に出す(zIndex を使うとラベルより上に来てしまう)

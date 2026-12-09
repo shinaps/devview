@@ -140,6 +140,20 @@ for (const [name, sandbox] of Object.entries(frames)) {
             if (!(await app.locator("main article [data-block]").count())) bad.push("ブロックが1つも描かれていない")
             if (bad.length) throw new Error(bad.slice(0, 3).join(" / "))
           })
+        // 手順図の再生: 再生すると時間で場面が進み、その手順が光る。スペースで止まる
+        if (v === "stories" && (await app.locator("main [data-player]").count()))
+          await step(`spec ${s} flow play`, async () => {
+            const player = app.locator("main [data-player]").first()
+            const flow = player.locator("xpath=ancestor::section[1]")
+            await player.locator('button[aria-label="再生"]').click()
+            await page.waitForTimeout(2200)
+            const at = await player.locator("span").first().innerText()
+            if (!at.startsWith("2")) throw new Error(`再生して 2 秒で 2 場面目に進まない(${at})`)
+            if (!(await flow.locator('[aria-current="step"]').count())) throw new Error("再生中の手順が光らない")
+            await page.keyboard.press(" ")
+            await page.waitForTimeout(2000)
+            if ((await player.locator("span").first().innerText()) !== at) throw new Error("スペースで止まらない")
+          })
         // 影響: 影響のビューでカードを選ぶと、横の構成図で波及する部品が浮き、ほかは薄くなる
         if (v === "impacts")
           await step(`spec ${s} impact`, async () => {
