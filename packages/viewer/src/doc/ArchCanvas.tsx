@@ -1,5 +1,5 @@
 import { type ChangeKind, type ComponentKind, type ReviewStatusKind, type Spec } from "@shinaps/devview-schema"
-import { Background, BaseEdge, EdgeLabelRenderer, Handle, MarkerType, MiniMap, Position, ReactFlow, ReactFlowProvider, useReactFlow, useViewport, type Edge, type EdgeProps, type Node, type NodeProps } from "@xyflow/react"
+import { Background, BaseEdge, EdgeLabelRenderer, Handle, MarkerType, Position, ReactFlow, ReactFlowProvider, useReactFlow, useViewport, type Edge, type EdgeProps, type Node, type NodeProps } from "@xyflow/react"
 import "@xyflow/react/dist/style.css"
 import ELK, { type ElkExtendedEdge, type ElkNode } from "elkjs/lib/elk.bundled.js"
 import { Zap } from "lucide-react"
@@ -528,8 +528,10 @@ const narrow = (width: number) => width < NARROW
 const padFor = (width: number) => (narrow(width) ? 16 : FIT_PAD)
 /** 全体を入れるときの最大の倍率。小さな図も枠いっぱいに大きく描く(図は文書の主役なので、余白を残して小さく置かない) */
 const MAX_ZOOM = 1.4
-/** 画面の幅に合わせた全体表示の設定(狭い画面では小さくしてでも全体を入れる) */
-const fitOptions = (width: number) => ({ padding: `${padFor(width)}px` as const, minZoom: narrow(width) ? 0.25 : 0.45, maxZoom: MAX_ZOOM })
+/** 全体表示の設定。本文の列の幅に図の全体を入れる(細かい所は読み手が拡大して見る) */
+const fitOptions = (width: number) => ({ padding: `${padFor(width)}px` as const, minZoom: MIN_ZOOM, maxZoom: MAX_ZOOM })
+/** 全体を入れるときの最小の倍率。これより小さくすると部品の形も見分けられない */
+const MIN_ZOOM = 0.2
 
 /**
  * 枠の高さの上限。図の全体が1画面に収まる高さ(画面の高さから上の見出しなどの分を引く)。
@@ -552,16 +554,9 @@ function pickDir(l: Record<Dir, Laid>, width: number): Dir {
   return !narrow(width) && fitZoom(l.RIGHT.out, width) < READABLE && fitZoom(l.DOWN.out, width) >= READABLE ? "DOWN" : "RIGHT"
 }
 
-/**
- * 部品の文字が読める最小の倍率。全体を入れるとこれより小さくなる図は、全体を入れずにこの倍率で描き、
- * ドラッグとミニマップで見て回れるようにする(小さすぎて読めない全体図より、読める一部のほうが役に立つ)。
- * 狭い画面では全体を入れるほうを優先する
- */
+/** 部品の文字が読める最小の倍率。横に流すと全体がこれより小さくなり、縦なら読める大きさで入るときは縦に流す */
 const READABLE = 0.8
-const viewZoom = (graph: { width?: number; height?: number }, width: number) =>
-  narrow(width) ? Math.max(fitOptions(width).minZoom, fitZoom(graph, width)) : Math.max(READABLE, fitZoom(graph, width))
-/** 全体を入れると読めないほど小さくなるか */
-const overflows = (graph: { width?: number; height?: number }, width: number) => !narrow(width) && fitZoom(graph, width) < READABLE
+const viewZoom = (graph: { width?: number; height?: number }, width: number) => Math.max(MIN_ZOOM, fitZoom(graph, width))
 
 /** 図の縦横比に合わせた枠の高さ(全体を入れたときに上下が大きく空かないように) */
 function frameHeight(graph: { width?: number; height?: number }, width: number) {
@@ -597,7 +592,6 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
   const [all, setAll] = useState<Awaited<ReturnType<typeof layout>> | null>(null)
   const [dir, setDir] = useState<Dir>("RIGHT")
   const laid = all?.[dir]
-  const [overflow, setOverflow] = useState(false)
   const [fitted, setFitted] = useState(false)
   const [height, setHeight] = useState(480)
   // ホバー中の部品か線。それに関わる部品と線を浮かせる
@@ -616,35 +610,14 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
     }
   }, [spec])
 
-  // 図を寄せる先。手順をたどるときは手順すべての部品にする(手順にマウスを乗せるたびに図が動かないように)
-  const hlKey = (route ? route.steps.flatMap((x) => [x.from, x.to]) : highlight)?.join(" ") ?? ""
-  /** 図を枠に入れる。読めないほど小さくなるなら、読める倍率で流れの始まり(左か上)から見せる。whole なら必ず全体を入れる */
+  /** 図の全体を枠に入れる */
   const fit = useCallback(
-    (duration = 0, whole = false) => {
+    (duration = 0) => {
       const w = wrap.current?.clientWidth ?? 1000
-      const g = laid?.out
-      // 強調する部品があり全体が読めない大きさなら、強調した部品が読める大きさで入るように寄せる(文書の構成図はそこを話している)
-      const hl = hlKey ? hlKey.split(" ") : []
-      const focusIds = spec.components.filter((c) => hl.includes(c.id) || (c.zone && hl.includes(c.zone))).map((c) => ({ id: c.id }))
-      if (!whole && g && overflows(g, w) && focusIds.length) {
-        void rf.fitView({ nodes: focusIds, padding: `${padFor(w)}px`, minZoom: READABLE, maxZoom: MAX_ZOOM, duration }).then(() => setFitted(true))
-        return
-      }
-      if (!whole && g && overflows(g, w)) {
-        const z = READABLE
-        const h = frameHeight(g, w)
-        const gw = (g.width ?? 0) * z
-        const gh = (g.height ?? 0) * z
-        // はみ出さない向きは中央に、はみ出す向きは始まりの端に寄せる
-        const x = gw + 2 * FIT_PAD <= w ? (w - gw) / 2 : FIT_PAD
-        const y = gh + 2 * FIT_PAD + 24 <= h ? (h - 24 - gh) / 2 : FIT_PAD
-        void rf.setViewport({ x, y, zoom: z }, { duration }).then(() => setFitted(true))
-        return
-      }
       void rf.fitView({ ...fitOptions(w), duration }).then(() => setFitted(true))
     },
     // 強調は配列の中身で比べる(呼び出し側が毎回新しい配列を渡しても、図を入れ直さない)
-    [rf, laid, hlKey, spec],
+    [rf],
   )
 
   // 配置が決まったとき、と枠の幅が変わったとき(画面の幅を変えたときなど)に全体を入れ直す
@@ -656,7 +629,6 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
       const w = wrap.current?.clientWidth ?? 1000
       const d = pickDir(all, w)
       setDir(d)
-      setOverflow(overflows(all[d].out, w))
       // 高さを変えてから(次のフレームで)全体を入れる
       setHeight(frameHeight(all[d].out, w))
       frame = requestAnimationFrame(() => requestAnimationFrame(() => fit()))
@@ -762,9 +734,8 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
   return (
     <div
       ref={wrap}
-      className="relative max-w-full min-w-full overflow-hidden rounded-xl border border-line bg-panel shadow-xs"
-      // 自然な幅は、横に流した図を等倍で描いた幅。広い部品の枠(WIDE)はこの幅まで広がる
-      style={{ height, width: all ? (all.RIGHT.out.width ?? 0) + 2 * FIT_PAD : undefined }}
+      className="relative overflow-hidden rounded-xl border border-line bg-panel shadow-xs"
+      style={{ height }}
     >
       {!laid && <div className="absolute inset-0 grid place-items-center text-sm text-faint">配置を計算中…</div>}
       <ReactFlow
@@ -793,25 +764,9 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
         className={cn("[--xy-background-color:transparent]", !fitted && "invisible")}
       >
         <Background gap={18} size={1} color="var(--color-grid)" />
-        {/* 全体が入りきらないときだけ、どこを見ているかと残りの部分を示す */}
-        {overflow && (
-          <MiniMap
-            pannable
-            zoomable
-            position="bottom-left"
-            ariaLabel="ミニマップ"
-            bgColor="var(--color-raised)"
-            nodeColor={(n) => (n.type === "zone" ? "var(--color-soft)" : "var(--color-line-2)")}
-            maskColor="color-mix(in srgb, var(--color-ink) 5%, transparent)"
-            maskStrokeColor="var(--color-primary)"
-            maskStrokeWidth={2}
-            className="m-3! overflow-hidden rounded-lg border border-line shadow-xs"
-            style={{ width: 168, height: 100 }}
-          />
-        )}
       </ReactFlow>
       <div className="absolute right-0 bottom-0 p-3">
-        <Controls onFit={() => fit(200, true)} />
+        <Controls onFit={() => fit(200)} />
       </div>
     </div>
   )

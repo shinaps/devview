@@ -387,8 +387,8 @@ function DiffSide({ cell, first }: { cell?: DiffCell; first?: boolean }) {
       <span aria-hidden="true" className={cn("pr-2 pl-3 text-right tabular-nums select-none", DIFF_BG[cell.kind], DIFF_NUM[cell.kind], !first && "border-l border-line")}>
         {cell.n ?? (cell.kind === " " ? "" : cell.kind)}
       </span>
-      {/* 片側の幅が狭いので、長い行は横にスクロールさせず折り返す */}
-      <span className={cn("min-w-0 pr-3 [&>span]:wrap-anywhere [&>span]:whitespace-pre-wrap", DIFF_BG[cell.kind])}>
+      {/* 長い行は折り返さず、差分の枠の中で横にスクロールする(折り返すとコードの形が崩れて読みにくい) */}
+      <span className={cn("pr-3 whitespace-pre", DIFF_BG[cell.kind])}>
         <CodeLine tokens={cell.tokens} />
       </span>
     </>
@@ -418,7 +418,7 @@ export function CodeBlock({ code }: { code: CodeRef }) {
       <figcaption className="border-b border-line bg-soft px-3 py-1.5">
         <CodePath c={code} />
       </figcaption>
-      <pre className="grid grid-cols-[auto_minmax(0,1fr)_auto_minmax(0,1fr)] py-1.5 font-mono text-xs leading-5 [font-variant-ligatures:none]">
+      <pre className="grid grid-cols-[auto_minmax(max-content,1fr)_auto_minmax(max-content,1fr)] overflow-x-auto py-1.5 font-mono text-xs leading-5 [font-variant-ligatures:none]">
         {rows.map((r, i) =>
           "gap" in r ? (
             <div key={i} data-gap aria-hidden="true" className="col-span-4 my-1.5 h-px bg-line" />

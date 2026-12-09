@@ -91,9 +91,8 @@ export function ZoomPane({ width, height, label, children, panes }: { width: num
       ref={box}
       role="group"
       aria-label={label}
-      // 自然な幅は図を等倍で描いた幅。広い部品の枠(WIDE)はこの幅まで広がり、枠より狭いときは枠いっぱいに描く
-      className="relative max-w-full min-w-full cursor-grab touch-none overflow-hidden rounded-xl border border-line bg-panel select-none active:cursor-grabbing"
-      style={{ width: n * (width + 2 * PAD), height: frameH }}
+      className="relative cursor-grab touch-none overflow-hidden rounded-xl border border-line bg-panel select-none active:cursor-grabbing"
+      style={{ height: frameH }}
       onPointerDown={(e) => {
         if ((e.target as HTMLElement).closest("button")) return
         drag.current = { x: e.clientX, y: e.clientY }

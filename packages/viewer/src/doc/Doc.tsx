@@ -7,7 +7,6 @@ import { cn } from "@/lib/utils"
 import { Markdown } from "../components/Markdown"
 import { useSpecData } from "../lib/store"
 import { highlightLines } from "../lib/highlight"
-import { WIDE } from "../lib/layout"
 import { REM } from "../lib/measure"
 import { ArchCanvas } from "./ArchCanvas"
 import { Compare, FileTree, Stats } from "./Blocks"
@@ -52,7 +51,7 @@ export function Doc() {
 }
 
 /** 本文の列の既定の幅(rem)。日本語の文が読みやすい行の長さ(1行に約40字)にする */
-const COL_DEFAULT = 46
+const COL_DEFAULT = 52
 const COL_MIN = 26
 const COL_KEY = "devview:column"
 const savedColumn = () => {
@@ -66,7 +65,7 @@ const savedColumn = () => {
 }
 
 /**
- * 本文の列。文はこの幅で折り返し、広い部品(WIDE)はここからはみ出して左右に広がる。
+ * 本文の列。文も図・表・差分などの部品も、左右の端をこの幅に揃える(はみ出す部品が混ざると端がばらばらで読みにくい)。広く見たいときは列ごと広げる。
  * 列の左右の端をドラッグすると左右対称に幅が変わり(読み手が好みの行の長さにできる)、ダブルクリックで既定の幅に戻る。幅は次に開いたときも使う
  */
 function Column({ children }: { children: ReactNode }) {
@@ -113,9 +112,8 @@ function Column({ children }: { children: ReactNode }) {
     </div>
   )
   return (
-    // 列の外側(本文の領域)を基準の入れ物にして、広い部品がはみ出せる幅(100cqw)を決める
-    <div className="min-w-0 @container">
-      <div ref={box} data-column className="relative mx-auto w-full" style={{ maxWidth: `${col}rem`, ["--col" as string]: `${col}rem` }}>
+    <div className="min-w-0">
+      <div ref={box} data-column className="relative mx-auto w-full" style={{ maxWidth: `${col}rem` }}>
         {handle("left")}
         {handle("right")}
         {children}
@@ -130,20 +128,20 @@ function Block({ block: b }: { block: DocBlock }) {
       return <Markdown text={b.text} />
     case "arch":
       return (
-        <div data-block="arch" className={cn(WIDE, "my-6 text-sm leading-normal")}>
+        <div data-block="arch" className="my-6 text-sm leading-normal">
           <ArchCanvas highlight={b.ids} />
           <CompLegend ids={b.ids} />
         </div>
       )
     case "chart":
       return (
-        <div data-block="chart" className={cn(WIDE, "my-6 leading-normal")}>
+        <div data-block="chart" className="my-6 leading-normal">
           <LineChart chart={b.chart} />
         </div>
       )
     case "trace":
       return (
-        <div data-block="trace" className={cn(WIDE, "my-6 leading-normal")}>
+        <div data-block="trace" className="my-6 leading-normal">
           <Trace spans={b.spans} />
         </div>
       )
@@ -151,13 +149,13 @@ function Block({ block: b }: { block: DocBlock }) {
       return <ErBlock ids={b.ids} diff={b.diff} />
     case "diff":
       return (
-        <div data-block="diff" className={cn(WIDE, "my-6 leading-normal")}>
+        <div data-block="diff" className="my-6 leading-normal">
           <CodeBlock code={b.code} />
         </div>
       )
     case "code":
       return (
-        <pre className={cn(WIDE, "my-6 overflow-x-auto rounded-lg border border-line bg-soft px-4 py-3 font-mono text-xs leading-5")}>
+        <pre data-block="code" className="my-6 overflow-x-auto rounded-lg border border-line bg-soft px-4 py-3 font-mono text-xs leading-5">
           <code className="grid">
             {highlightLines(b.text, fencePath(b.lang)).map((t, k) => (
               <CodeLine key={k} tokens={t} />
@@ -191,7 +189,7 @@ function Block({ block: b }: { block: DocBlock }) {
       )
     case "states":
       return (
-        <div data-block="states" className={cn(WIDE, "my-6 leading-normal")}>
+        <div data-block="states" className="my-6 leading-normal">
           <StateDiagram edges={b.edges} />
         </div>
       )
@@ -229,15 +227,7 @@ function Embed({ id }: { id: string }) {
   const { model } = useSpecData()
   const s = model.spec
   const focus = s.review?.focus.find((x) => x.id === id)
-  // 差分のある見るべき所は、コードを折り返さずに読めるよう、カードごと列からはみ出して広げる(文は列の幅のまま)
-  if (focus)
-    return focus.code.some((c) => c.diff) ? (
-      <div className={WIDE}>
-        <FocusCard f={focus} />
-      </div>
-    ) : (
-      <FocusCard f={focus} />
-    )
+  if (focus) return <FocusCard f={focus} />
   const ref = model.refs.get(id)
   if (!ref) return null
   switch (ref.kind) {
@@ -251,15 +241,11 @@ function Embed({ id }: { id: string }) {
       return <ImpactCard impact={model.impacts.get(id)!} />
     case "story":
     case "flow":
-      return (
-        <div className={WIDE}>
-          <StoryFlow id={id} />
-        </div>
-      )
+      return <StoryFlow id={id} />
     case "component":
     case "zone":
       return (
-        <div className={cn(WIDE, "mb-5")}>
+        <div className="mb-5">
           <ArchCanvas highlight={[id]} />
         </div>
       )
@@ -383,7 +369,7 @@ function ErBlock({ ids, diff }: { ids: string[]; diff?: boolean }) {
   const all = model.spec.data.tables
   const tables = ids.length ? all.filter((t) => ids.includes(t.name)) : all
   return (
-    <div data-block="er" className={cn(WIDE, "my-6 text-sm leading-normal")}>
+    <div data-block="er" className="my-6 text-sm leading-normal">
       <ErDiagram tables={tables} diff={diff} />
     </div>
   )

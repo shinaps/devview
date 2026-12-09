@@ -71,8 +71,7 @@ export function FocusCard({ f }: { f: Focus }) {
   return (
     <Card data-ref={f.id} className="p-0">
       <div className="grid gap-3 px-4.5 py-4">
-        {/* 文の部分は本文の列の幅で折り返す。カードが差分のために列からはみ出して広がっても、文の行は長くしない */}
-        <div className="grid max-w-[calc(var(--col,100%)-2.25rem)] gap-3">
+        <div className="grid gap-3">
           {/* 題・説明・聞きたいこと・関係する要素は ID の列の右で頭をそろえる(観点の札の幅で題の位置が変わらないよう、札は右端に置く)。コードは幅を使うので左端から */}
           <div className="grid grid-cols-[44px_minmax(0,1fr)_auto] items-start gap-x-3">
             <RowId>{f.id}</RowId>

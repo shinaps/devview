@@ -102,7 +102,7 @@ const base = `http://127.0.0.1:${server.address().port}/`
 const browser = await launch()
 
 // 広い画面(1280〜4K)と、ブラウザの倍率 150%・200%(CSS の幅が狭くなる): 本文の列は画面の中央、目次は右端。
-// 広い部品は列の中央を軸に左右対称に広がり、目次と重ならない。文は列の左端から始まる
+// 本文の列は画面の中央、目次は右端。文も部品も、左右の端を列の端に揃える(はみ出しも、中身の幅での縮みもない)
 for (const [width, zoom] of [[1280, 1], [1920, 1], [2560, 1], [3840, 1], [1920, 1.5], [1920, 2]]) {
   const tag = `[幅 ${width}${zoom > 1 ? ` 倍率 ${zoom * 100}%` : ""}]`
   const ctx = await browser.newContext({ viewport: { width: Math.round(width / zoom), height: Math.round((width * 0.5625) / zoom) }, deviceScaleFactor: zoom })
@@ -115,27 +115,30 @@ for (const [width, zoom] of [[1280, 1], [1920, 1], [2560, 1], [3840, 1], [1920, 
     const col = box(document.querySelector("[data-column]"))
     const tocEl = document.querySelector('nav[aria-label="目次"]')
     const toc = tocEl && tocEl.offsetParent ? box(tocEl) : null
-    const wides = [...document.querySelectorAll('main article > [data-block="arch"], main article > [data-block="diff"], main article > [data-block="er"]')].map(box)
     const paras = [...document.querySelectorAll("main article > p")].map(box)
-    // 列の幅の部品(カード・ファイルツリー・数値・比較・時系列・一覧・囲み)は、中身の幅で縮まず列の幅いっぱいになる
-    const fixed = [...document.querySelectorAll('main article > [data-block="tree"], main article > [data-block="stats"], main article > [data-block="compare"], main article > [data-block="timeline"], main article > [data-block="list"], main article > [data-block="embed"] > [data-ref], main article > [data-alert]')]
-      .map((e) => ({ name: e.dataset.block ?? e.dataset.ref ?? "囲み", w: box(e).width }))
-    return { fixed, vw: innerWidth, col: { l: col.left, r: col.right, w: col.width }, toc: toc && { l: toc.left, r: toc.right }, wides: wides.map((r) => ({ l: r.left, r: r.right, w: r.width })), paras: paras.map((r) => r.left) }
+    // 部品の見える枠: 枠そのものの部品(コード・時系列)は自身、埋め込みはカード、ほかは包みの最初の子。囲みと表も
+    const frames = [...document.querySelectorAll("main article > [data-block]")].flatMap((e) =>
+      e.tagName === "PRE" || e.tagName === "OL" ? [e] : e.dataset.block === "embed" ? [...e.querySelectorAll(":scope > [data-ref]")] : e.firstElementChild ? [e.firstElementChild] : [],
+    )
+    const parts = [...frames, ...document.querySelectorAll("main article > [data-alert], main article > [data-table]")]
+      .map((e) => {
+        const r = box(e)
+        const b = e.closest("[data-block]")
+        return { name: b?.dataset.block ?? (e.dataset.alert !== undefined ? "囲み" : "表"), l: r.left, r: r.right }
+      })
+    return { parts, vw: innerWidth, col: { l: col.left, r: col.right, w: col.width }, toc: toc && { l: toc.left, r: toc.right }, paras: paras.map((r) => r.left) }
   })
   const center = (m.col.l + m.col.r) / 2
   if (m.toc) {
     if (m.vw - m.toc.r > 64) failures.push(`${tag} 目次が画面の右端にない(右に ${Math.round(m.vw - m.toc.r)}px 空いている)`)
     if (Math.abs(center - m.vw / 2) > 2) failures.push(`${tag} 本文の列が画面の中央にない(中心が ${Math.round(center - m.vw / 2)}px ずれている)`)
+    if (m.col.r > m.toc.l) failures.push(`${tag} 本文の列が目次に重なる`)
   }
-  for (const w of m.wides) {
-    if (Math.abs((w.l + w.r) / 2 - center) > 2) failures.push(`${tag} 広い部品が列の中央を軸に広がっていない`)
-    if (w.w < m.col.w - 1) failures.push(`${tag} 広い部品が列より狭い(${Math.round(w.w)}px)`)
-    if (m.toc && w.r > m.toc.l) failures.push(`${tag} 広い部品が目次に重なる`)
-    if (w.l < 0) failures.push(`${tag} 広い部品が画面の左にはみ出す`)
-  }
-  if (width >= 2560 && zoom === 1 && !m.wides.some((w) => w.w > m.col.w + 100)) failures.push(`${tag} 広い画面でも図や差分が列の幅のまま`)
+  if (m.parts.length < 10) failures.push(`${tag} 幅を確かめる部品が見つからない(${m.parts.length} 個)`)
+  for (const p of m.parts)
+    if (Math.abs(p.l - m.col.l) > 1 || Math.abs(p.r - m.col.r) > 1)
+      failures.push(`${tag} ${p.name} の左右の端が列と揃っていない(左 ${Math.round(p.l - m.col.l)}px・右 ${Math.round(p.r - m.col.r)}px)`)
   if (m.paras.some((l) => Math.abs(l - m.col.l) > 1)) failures.push(`${tag} 文の始まりが列の左端に揃っていない`)
-  for (const f of m.fixed) if (Math.abs(f.w - m.col.w) > 1) failures.push(`${tag} ${f.name} の幅が列の幅と違う(${Math.round(f.w)}px / 列 ${Math.round(m.col.w)}px)`)
   // 列の端をドラッグすると左右対称に幅が変わり、ダブルクリックで元の幅に戻る
   if (width === 1920 && zoom === 1) {
     const h = await page.locator('[data-col-handle="right"]').boundingBox()

@@ -2,7 +2,6 @@ import { Check, CircleAlert, CircleHelp, Info, Lightbulb, TriangleAlert, type Lu
 import { Fragment, type ReactNode } from "react"
 import { cn } from "@/lib/utils"
 import { useSpecData } from "../lib/store"
-import { WIDE } from "../lib/layout"
 import { RefChip, RowId } from "./parts"
 
 /**
@@ -93,7 +92,7 @@ function blocks(lines: string[]): ReactNode[] {
       case "table": {
         const [head, ...body] = p.rows
         return (
-          <div key={i} className={cn(WIDE, "my-4 overflow-x-auto rounded-lg border border-line")}>
+          <div key={i} data-table className="my-4 overflow-x-auto rounded-lg border border-line">
             <table className="w-full border-collapse text-sm">
               <thead className="bg-soft text-left">
                 <tr>

@@ -1,6 +1,6 @@
 import type { Chart, Span } from "@shinaps/devview-schema"
 import { useLayoutEffect, useRef, useState } from "react"
-import { rem } from "../lib/measure"
+import { FONT, rem, textWidth } from "../lib/measure"
 import { cn } from "../lib/utils"
 
 /** 系列の色の順。5つ目からは色を作らず、グラフを分けてもらう(check ではなく描く側で4つまでにする) */
@@ -8,8 +8,8 @@ const SERIES = ["var(--color-series-1)", "var(--color-series-2)", "var(--color-s
 /** 幅は枠に合わせて測る(viewBox で拡大すると、広い画面で文字まで大きくなる)。高さは決めておく */
 const H = rem(18)
 const BASE = { top: rem(1.75), right: rem(1.5), bottom: rem(2), left: rem(3.5) }
-/** 線の右端に名前を添えるときの右の余白 */
-const LABEL_ROOM = rem(7.5)
+/** 線の右端に名前を添えるときの右の余白。いちばん長い名前が枠の中に収まる幅(点・間・枠との余白の分を足す) */
+const labelRoom = (names: string[]) => Math.max(...names.map((n) => textWidth(n, FONT.sm, 500))) + rem(0.5) + 8 + rem(0.75)
 
 /** 目盛りを 1・2・5 の切りのよい間隔で4〜6本にする */
 function ticks(lo: number, hi: number) {
@@ -40,7 +40,7 @@ export function LineChart({ chart }: { chart: Chart }) {
     return () => ro.disconnect()
   }, [])
   const series = chart.series.slice(0, SERIES.length)
-  const M = { ...BASE, right: series.length > 1 ? LABEL_ROOM : BASE.right }
+  const M = { ...BASE, right: series.length > 1 ? labelRoom(series) : BASE.right }
   const n = chart.rows.length
   const vals = [...chart.rows.flatMap((r) => r.values.slice(0, series.length)), ...chart.limits.map((l) => l.value)].filter((v): v is number => v !== null)
   const ys = ticks(Math.min(0, ...vals), Math.max(...vals))
@@ -61,8 +61,7 @@ export function LineChart({ chart }: { chart: Chart }) {
     return d.replace(/ M/g, "M").trim()
   }
   return (
-    // 自然な幅は、点の間を約 3rem 取った幅(時刻の多いグラフほど広がる)。広い部品の枠(WIDE)はこの幅まで広がる
-    <figure className="max-w-full min-w-full rounded-xl border border-line bg-panel px-4 pt-3 pb-2" style={{ width: n * rem(3) + M.left + M.right + rem(2) }}>
+    <figure className="rounded-xl border border-line bg-panel px-4 pt-3 pb-2">
       {series.length > 1 && (
         <figcaption className="mb-1 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
           {series.map((s, i) => (
@@ -159,8 +158,7 @@ export function Trace({ spans }: { spans: Span[] }) {
   // 右端の棒の長さの数字が切れないよう、時間の軸の右に余白を取る
   const pct = (v: number) => `${(v / (end * 1.12)) * 100}%`
   return (
-    // 時間の軸は広いほど短い処理も読めるので、本文の領域が広ければ 60rem まで広げる
-    <figure className="max-w-full min-w-full overflow-x-auto rounded-xl border border-line bg-panel px-4 py-3" style={{ width: rem(60) }}>
+    <figure className="overflow-x-auto rounded-xl border border-line bg-panel px-4 py-3">
       <div className="grid min-w-[560px] grid-cols-[minmax(10rem,max-content)_minmax(0,1fr)] gap-x-4 text-sm">
         <div />
         <div className="relative mb-1 h-5 text-fine text-faint tabular-nums">
