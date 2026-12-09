@@ -48,23 +48,28 @@ export function placeBubble(size: { w: number; h: number }, target: Rect, gap: n
   const xs = { center: cx - w / 2, start: target.x - gap, end: target.x + target.w - w + gap }
   const ys = { center: cy - h / 2, start: target.y - gap, end: target.y + target.h - h + gap }
   const cands: Placement[] = []
-  // 上・下を先に(文は横に長いので、上下に置くほうが線をまたぎにくい)。同じ点なら先の候補を選ぶ
-  for (const side of ["top", "bottom", "right", "left"] as const)
-    for (const align of ["center", "start", "end"] as const) {
-      const vertical = side === "top" || side === "bottom"
-      const x = vertical ? xs[align] : side === "right" ? target.x + target.w + gap : target.x - gap - w
-      const y = vertical ? (side === "top" ? target.y - gap - h : target.y + target.h + gap) : ys[align]
-      const tail = vertical ? Math.min(w - 12, Math.max(12, cx - x)) : Math.min(h - 12, Math.max(12, cy - y))
-      cands.push({ x, y, side, tail, key: `${side}:${align}` })
-    }
+  // 上・下を先に(文は横に長いので、上下に置くほうが線をまたぎにくい)。同じ点なら先の候補を選ぶ。
+  // すぐそばに隠さない場所がなければ、少しずつ離した所も候補にする(線や箱に被さるより、少し離れても見えるほうがよい)
+  for (const far of [0, 1, 2.5, 4.5])
+    for (const side of ["top", "bottom", "right", "left"] as const)
+      for (const align of ["center", "start", "end"] as const) {
+        const vertical = side === "top" || side === "bottom"
+        const d = gap + far * 32
+        const x = vertical ? xs[align] : side === "right" ? target.x + target.w + d : target.x - d - w
+        const y = vertical ? (side === "top" ? target.y - d - h : target.y + target.h + d) : ys[align]
+        const tail = vertical ? Math.min(w - 12, Math.max(12, cx - x)) : Math.min(h - 12, Math.max(12, cy - y))
+        cands.push({ x, y, side, tail, key: `${side}:${align}:${far}` })
+      }
   const score = (p: Placement, i: number) => {
     const r = { x: p.x, y: p.y, w, h }
     const a = area(r)
     let s = 0
-    for (const v of o.avoid ?? []) s += (10 * cut(r, v)) / a
-    for (const l of o.lines ?? []) s += (10 * inside(r, l)) / Math.max(w, h)
+    // 隠してはいけないもの(光っている線・両端の箱)と、枠の外(見えない)は、ほかの箱との重なりより桁違いに重く数える。
+    // 同じ重さだと、ほかの箱を避けるために大事な線の上へ乗ることがあった
+    for (const v of o.avoid ?? []) s += (100 * cut(r, v)) / a
+    for (const l of o.lines ?? []) s += (100 * inside(r, l)) / Math.max(w, h)
     for (const v of o.others ?? []) s += cut(r, v) / a
-    if (o.bounds) s += (20 * (a - cut(r, o.bounds))) / a
+    if (o.bounds) s += (100 * (a - cut(r, o.bounds))) / a
     // 場面が変わっても、同じ置き方で済むならそのままにする(吹き出しが飛び回らないように)
     return s + i * 0.002 - (p.key === prev ? 0.05 : 0)
   }

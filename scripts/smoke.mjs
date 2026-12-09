@@ -376,6 +376,41 @@ const checkFrame = async (name, sandbox, scheme) => {
           await page.keyboard.press(" ")
           await ctx.clock.runFor(2000)
           if ((await player.locator("[data-pos]").innerText()) !== at) throw new Error("スペースで止まらない")
+          // どの場面でも、吹き出しは光っている線と両端の部品を隠さない(場面ごとに選んで確かめる)
+          const scenes = await player.locator('[aria-label^="場面 "]').count()
+          const covered = []
+          for (let k = 0; k < scenes; k++) {
+            await player.locator(`[aria-label="場面 ${k + 1}"]`).click()
+            await ctx.clock.runFor(100)
+            const bad = await flow.evaluate((f) => {
+              const b = f.querySelector("[data-bubble] > div")
+              if (!b) return ""
+              const r = b.getBoundingClientRect()
+              const inR = (x, y) => x > r.left + 1 && x < r.right - 1 && y > r.top + 1 && y < r.bottom - 1
+              const out = []
+              for (const n of f.querySelectorAll(".react-flow__node-comp [data-ref]")) {
+                if (n.className.includes("opacity-45")) continue
+                const q = n.getBoundingClientRect()
+                const c = Math.max(0, Math.min(r.right, q.right) - Math.max(r.left, q.left)) * Math.max(0, Math.min(r.bottom, q.bottom) - Math.max(r.top, q.top))
+                if (c > 0.05 * q.width * q.height) out.push(n.getAttribute("data-ref"))
+              }
+              for (const c of f.querySelectorAll("circle animateMotion")) {
+                const path = c.closest("g")?.querySelector("path.react-flow__edge-path")
+                if (!path) continue
+                const m = path.getScreenCTM()
+                const L = path.getTotalLength()
+                let hit = 0
+                for (let t = 0; t <= L; t += 4) {
+                  const p = path.getPointAtLength(t)
+                  if (inR(m.a * p.x + m.c * p.y + m.e, m.b * p.x + m.d * p.y + m.f)) hit += 4
+                }
+                if (hit > 24) out.push(`線 ${Math.round(hit)}px`)
+              }
+              return out.join(", ")
+            })
+            if (bad) covered.push(`場面 ${k + 1}: ${bad}`)
+          }
+          if (covered.length) throw new Error(`吹き出しが光っている線・部品を隠す(${covered.slice(0, 3).join(" / ")})`)
         })
       // 要素の ID のリンク(#I-1 など)で、文書の中のその要素まで送る(詳しい中身は最初から文書に出ている)
       const lastRef = await app.locator("main article [data-ref]").last().getAttribute("data-ref").catch(() => null)
