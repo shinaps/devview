@@ -393,6 +393,8 @@ export function specCodes(spec: Spec) {
  * - ```timeline``` + 「時刻 出来事」の行 : 時系列
  * - ```states``` + 「状態 -> 状態: きっかけ」の行 : 状態遷移図
  * - ```tree``` + 字下げしたパスの行(後ろに + / ~ / - と説明) : ファイルツリー
+ * - ```chart``` + 見出し「時刻 | 系列」と「時刻 | 値」の行(「= 値 | ラベル」でしきい値、「@ 時刻 | 出来事」で出来事) : 時系列グラフ
+ * - ```trace``` + 「区間 | 始まり(ms) | 長さ(ms) | slow」の行(字下げで入れ子) : トレースのウォーターフォール
  * - ```stats``` + 「値 | 説明 | 補足 | good/bad/warn」の行 : 数値の強調
  * - ```compare 変更前 | 変更後``` + 左右の中身を --- の行で区切る : 左右の比較
  * 囲みの中身は、devview のブロックでは使わない。ほかの言語の囲みは、ふつうのコードとして出す
@@ -409,9 +411,15 @@ export type DocBlock =
   | { type: "states"; edges: StateEdge[]; bad: number[]; line: number }
   | { type: "tree"; items: TreeItem[]; line: number }
   | { type: "stats"; items: StatItem[]; line: number }
+  | { type: "chart"; chart: Chart; bad: number[]; line: number }
+  | { type: "trace"; spans: Span[]; bad: number[]; line: number }
   | { type: "compare"; heads: string[]; sides: string[]; line: number }
 export type StateEdge = { from: string; to: string; label: string }
 export type TreeItem = { depth: number; name: string; dir: boolean; change?: ChangeKind; note: string }
+/** 時系列グラフ。series は見出しの2列目から。値のない所は null(線を切る) */
+export type Chart = { x: string; series: string[]; rows: { at: string; values: (number | null)[] }[]; limits: { value: number; label: string }[]; events: { at: string; label: string }[] }
+/** トレースの区間。start と ms はミリ秒。depth は字下げ(2文字で1段) */
+export type Span = { name: string; depth: number; start: number; ms: number; slow: boolean }
 export type StatItem = { value: string; label: string; note: string; tone?: "good" | "bad" | "warn" }
 const TREE_MARK = { "+": "new", "~": "modified", "-": "removed" } as const
 const STAT_TONES = new Set(["good", "bad", "warn"])
@@ -446,6 +454,57 @@ function parseStats(body: string[]): StatItem[] {
       const [value = "", label = "", note = "", tone = ""] = l.split("|").map((x) => x.trim())
       return { value, label, note, tone: STAT_TONES.has(tone) ? (tone as StatItem["tone"]) : undefined }
     })
+}
+
+const num = (t: string) => {
+  const v = Number(t.replace(/[,_\s]/g, "").replace(/(ms|s|%)$/i, ""))
+  return t.trim() === "" || Number.isNaN(v) ? null : v
+}
+
+/**
+ * 時系列グラフの中身。1行目が見出し(「時刻 | 系列1 | 系列2」)、続く行が「時刻 | 値 | 値」。
+ * 「= 値 | ラベル」はしきい値の横線、「@ 時刻 | 出来事」は出来事の縦線。読めない行の番号は bad に返す
+ */
+function parseChart(body: string[]): { chart: Chart; bad: number[] } {
+  const chart: Chart = { x: "", series: [], rows: [], limits: [], events: [] }
+  const bad: number[] = []
+  let head = false
+  body.forEach((raw, k) => {
+    const l = raw.trim()
+    if (!l) return
+    const cells = l.replace(/^[=@]\s*/, "").split("|").map((x) => x.trim())
+    if (l.startsWith("=")) {
+      const v = num(cells[0])
+      if (v === null) bad.push(k)
+      else chart.limits.push({ value: v, label: cells[1] ?? "" })
+    } else if (l.startsWith("@")) chart.events.push({ at: cells[0], label: cells[1] ?? "" })
+    else if (!head) {
+      head = true
+      chart.x = cells[0]
+      chart.series = cells.slice(1)
+    } else {
+      const values = chart.series.map((_, i) => num(cells[i + 1] ?? ""))
+      if (values.every((v) => v === null)) bad.push(k)
+      chart.rows.push({ at: cells[0], values })
+    }
+  })
+  return { chart, bad }
+}
+
+/** トレースの中身。「区間の名前 | 始まり(ms) | 長さ(ms) | slow」の行を、字下げで入れ子にする */
+function parseTrace(body: string[]): { spans: Span[]; bad: number[] } {
+  const spans: Span[] = []
+  const bad: number[] = []
+  body.forEach((raw, k) => {
+    if (!raw.trim()) return
+    const depth = Math.floor((raw.length - raw.trimStart().length) / 2)
+    const [name = "", start = "", ms = "", flag = ""] = raw.trim().split("|").map((x) => x.trim())
+    const s0 = num(start)
+    const d = num(ms)
+    if (s0 === null || d === null) return void bad.push(k)
+    spans.push({ name, depth, start: s0, ms: d, slow: flag.toLowerCase() === "slow" })
+  })
+  return { spans, bad }
 }
 
 export function parseDoc(md: string): DocBlock[] {
@@ -486,6 +545,8 @@ export function parseDoc(md: string): DocBlock[] {
     else if (lang === "states") out.push({ type: "states", line, ...parseStates(body) })
     else if (lang === "tree") out.push({ type: "tree", line, items: parseTree(body) })
     else if (lang === "stats") out.push({ type: "stats", line, items: parseStats(body) })
+    else if (lang === "chart") out.push({ type: "chart", line, ...parseChart(body) })
+    else if (lang === "trace") out.push({ type: "trace", line, ...parseTrace(body) })
     else if (lang === "compare") {
       const heads = rest.split("|").map((x) => x.trim())
       const at = body.findIndex((l) => /^-{3,}\s*$/.test(l))
@@ -526,7 +587,7 @@ export function docMentions(spec: Spec, blocks = parseDoc(spec.doc ?? ""), chips
     // 何も書かない ER 図は、すべてのテーブルを出す
     if (b.type === "er") (b.ids.length ? b.ids : spec.data.tables.map((t) => t.name)).forEach((id) => out.add(id))
     if (b.type === "list" && b.what in LIST_KINDS) LIST_KINDS[b.what as ListKind].ids(spec).forEach((id) => out.add(id))
-    if (chips && (b.type === "md" || b.type === "timeline" || b.type === "compare" || b.type === "tree" || b.type === "stats" || b.type === "states")) for (const m of JSON.stringify(b).matchAll(/\[\[([^\]]+)\]\]/g)) out.add(m[1].trim())
+    if (chips && (b.type === "md" || b.type === "timeline" || b.type === "compare" || b.type === "tree" || b.type === "stats" || b.type === "states" || b.type === "chart" || b.type === "trace")) for (const m of JSON.stringify(b).matchAll(/\[\[([^\]]+)\]\]/g)) out.add(m[1].trim())
   }
   // ストーリーとフローは1つの部品なので、どちらを置いても両方が描かれる
   for (const st of spec.stories) {
@@ -715,6 +776,15 @@ export function validate(raw: unknown): Validation {
       if (b.type === "states") {
         need(b.edges.length > 0, at, "```states の中に「状態 -> 状態: きっかけ」の行を書いてください")
         b.bad.forEach((k) => warnings.push({ path: `文書 ${b.line + k + 1} 行目`, message: "状態遷移の行は「状態 -> 状態: きっかけ」の形で書いてください" }))
+      }
+      if (b.type === "chart") {
+        need(b.chart.series.length > 0 && b.chart.rows.length > 1, at, "```chart の1行目に「時刻 | 系列」の見出し、続けて「時刻 | 値」の行を2行以上書いてください")
+        b.bad.forEach((k) => warnings.push({ path: `文書 ${b.line + k + 1} 行目`, message: "グラフの行の値が数として読めません" }))
+        b.chart.events.forEach((e) => b.chart.rows.some((r) => r.at === e.at) || warnings.push({ path: at, message: `出来事の時刻 "${e.at}" が行の時刻にありません。行の時刻のどれかで書いてください` }))
+      }
+      if (b.type === "trace") {
+        need(b.spans.length > 0, at, "```trace の中に「区間 | 始まり(ms) | 長さ(ms)」の行を書いてください")
+        b.bad.forEach((k) => warnings.push({ path: `文書 ${b.line + k + 1} 行目`, message: "トレースの行は「区間 | 始まり(ms) | 長さ(ms) | slow」の形で、数で書いてください" }))
       }
       if (b.type === "compare") need(b.sides[1].trim() !== "", at, "```compare の中を --- の行で左右に分けてください")
       if (b.type === "stats") b.items.forEach((x, k) => x.label || warnings.push({ path: `文書 ${b.line + k + 1} 行目`, message: "数値の行は「値 | 説明 | 補足 | good/bad/warn」の形で、説明まで書いてください" }))

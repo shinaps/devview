@@ -10,6 +10,7 @@ import { ArchCanvas } from "./ArchCanvas"
 import { Compare, FileTree, Stats } from "./Blocks"
 import { StateDiagram } from "./States"
 import { ErDiagram } from "./Er"
+import { LineChart, Trace } from "./Charts"
 import { BucketCard, TableCard } from "./Data"
 import { ImpactCard } from "./Impacts"
 import { FocusCard, ReviewList } from "./Review"
@@ -58,6 +59,18 @@ function Block({ block: b }: { block: DocBlock }) {
       return (
         <div data-block="arch" className="my-6 text-sm leading-normal">
           <ArchCanvas highlight={b.ids} />
+        </div>
+      )
+    case "chart":
+      return (
+        <div data-block="chart" className="my-6 leading-normal">
+          <LineChart chart={b.chart} />
+        </div>
+      )
+    case "trace":
+      return (
+        <div data-block="trace" className="my-6 leading-normal">
+          <Trace spans={b.spans} />
         </div>
       )
     case "er":

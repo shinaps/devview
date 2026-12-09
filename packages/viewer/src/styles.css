@@ -38,6 +38,11 @@
   --color-mod: light-dark(#c25e00, #f5a454);
   --color-err: light-dark(#d93f3f, #f07070);
   --color-edge: light-dark(#8f939c, #6a6e78);
+  /* グラフの系列の色。決まった順に使う(色覚の違いでも隣どうしが見分けられる組。明暗それぞれの面に合わせた段) */
+  --color-series-1: light-dark(#257de0, #338ced);
+  --color-series-2: light-dark(#f47230, #e76624);
+  --color-series-3: light-dark(#00b894, #00a888);
+  --color-series-4: light-dark(#f2a600, #d28e05);
   --color-grid: light-dark(#d9dae0, #25272d);
   --color-tip: light-dark(#1b1b1f, #2a2b31);
   --color-tip-ink: #f3f3f5;

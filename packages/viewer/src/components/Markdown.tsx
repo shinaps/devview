@@ -108,7 +108,7 @@ function blocks(lines: string[]): ReactNode[] {
                   <tr key={j} className="border-b border-line last:border-0">
                     {head.map((_, k) => (
                       <td key={k} className="px-3 py-2 align-top">
-                        {inline(r[k] ?? "")}
+                        <Cell text={r[k] ?? ""} />
                       </td>
                     ))}
                   </tr>
@@ -226,5 +226,25 @@ function InlineRef({ id }: { id: string }) {
     >
       <RowId>{id}</RowId>
     </button>
+  )
+}
+
+/** 表のセルが記号1つだけなら、色を付けて目立たせる(権限・設定・テストの網羅の表を、色で一目に読めるように。色だけに頼らず記号はそのまま) */
+const MARKS: Record<string, [string, string]> = {
+  "✓": ["text-new", "あり"],
+  "✔": ["text-new", "あり"],
+  "○": ["text-new", "あり"],
+  "✗": ["text-err", "なし"],
+  "×": ["text-err", "なし"],
+  "△": ["text-mod", "一部"],
+}
+
+function Cell({ text }: { text: string }) {
+  const m = MARKS[text.trim()]
+  if (!m) return <>{inline(text)}</>
+  return (
+    <span aria-label={m[1]} className={`text-base leading-none font-semibold ${m[0]}`}>
+      {text.trim()}
+    </span>
   )
 }

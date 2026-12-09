@@ -141,6 +141,8 @@ for (const [name, sandbox] of Object.entries(frames)) {
               ...[...a.querySelectorAll('[title="参照先が見つかりません"]')].map((c) => `「${c.textContent}」の参照先がない`),
             ])
             if (!(await app.locator("main article [data-block]").count())) bad.push("ブロックが1つも描かれていない")
+            // ER図は、外部キーの線が引けている
+            for (const er of await app.locator('main [data-block="er"]').all()) await er.locator("[data-rel]").first().waitFor({ timeout: 5000 }).catch(() => bad.push("ER図に関係の線がない"))
             if (bad.length) throw new Error(bad.slice(0, 3).join(" / "))
           })
         // 目次: 右の目次の見出しを押すと、文書のその見出しまで送り、目次ではその見出しが光る
@@ -360,16 +362,18 @@ for (const [name, sandbox] of Object.entries(frames)) {
   await check("文書を消す", src.feature.title)
   put("a.json", { ...src, feature: { ...src.feature, id: "renamed" } })
   await check("feature.id を変える", src.feature.title)
-  // データのない、文書だけのスペック: 題は最初の # 見出しから。チェックリスト・囲み・表・時系列・状態遷移・ファイルツリー・数値・比較が描かれる
+  // データのない、文書だけのスペック: 題は最初の # 見出しから。チェックリスト・囲み・表・時系列・状態遷移・ファイルツリー・数値・比較・グラフ・トレースが描かれる
   put(
     "ops.md",
     [
-      "# リリースの手順\n\n> [!WARNING]\n> 金曜は出さない。\n\n- [ ] main を確かめる\n\n| 状態 | すること |\n|---|---|\n| 失敗 | 切り戻す |\n",
+      "# リリースの手順\n\n> [!WARNING]\n> 金曜は出さない。\n\n- [ ] main を確かめる\n\n| 状態 | すること |\n|---|---|\n| 失敗 | 切り戻す |\n| 監視 | ✓ |\n",
       "```timeline\n09:00 出す\n```\n",
       "```states\n待機 -> 配布中: 出す\n配布中 -> 完了: 全台に届く\n配布中 -> 待機: 切り戻す\n```\n",
       "```tree\nsrc/\n  deploy.ts ~ 切り戻しを足した\n  old.ts -\n```\n",
       "```stats\n0.4% | エラー率 | しきい値 1% | good\n```\n",
       "```compare 変更前 | 変更後\n手で出す\n---\nCI で出す\n```\n",
+      "```chart\n時刻 | エラー率 | p95\n09:00 | 0.2 | 0.5\n09:10 | 2.1 | 0.9\n09:20 | 0.3 | 0.6\n= 1 | しきい値\n@ 09:10 | 出した\n```\n",
+      "```trace\nPOST /photos | 0 | 420\n  DB | 15 | 380 | slow\n```\n",
     ].join("\n"),
   )
   await check("文書だけのスペックを足す")
@@ -387,6 +391,9 @@ for (const [name, sandbox] of Object.entries(frames)) {
     ['main [data-block="tree"] li', "ファイルツリー"],
     ['main [data-block="stats"]', "数値"],
     ['main [data-block="compare"] section', "比較"],
+    ['main [data-block="chart"] svg path', "グラフ"],
+    ['main [data-block="trace"] [data-span]', "トレース"],
+    ['main td [aria-label="あり"]', "表の記号"],
   ])
     if (!(await page.locator(sel).count())) failures.push(`[serve] 文書だけのスペックで${what}が描かれない`)
   try {
