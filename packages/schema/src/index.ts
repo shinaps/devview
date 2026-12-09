@@ -235,7 +235,7 @@ const Step = z.object({
   to: doc(Id, "participants のどれか"),
   label: doc(Text, "何をするかを短く(例: 写真の URL をもらう)。図では「from → to: label」と1行で読む"),
   type: doc(z.enum(["call", "return", "async"]).optional(), "`call` 既定 / `return` / `async`"),
-  must: doc(z.boolean().optional(), "見落とすと困る要点なら true。再生しなくても読めるよう、その手順の say を手順図の下に注意の囲みで出す"),
+  must: doc(z.boolean().optional(), "見落とすと困る要点なら true。再生しなくても読めるよう、手順図のその手順のラベルに印を付け、その下に say を出す"),
   say: doc(Text.optional(), "その手順の説明(1〜2文)。何が起きて、なぜそうするかを語るように書く。再生のときに図と一緒に出す"),
   /** 図では連続する同じストーリーのステップを帯でまとめる */
   story: doc(Id.optional(), "US-n"),

@@ -1,0 +1,41 @@
+{
+  "specVersion": "0.1",
+  "feature": { "id": "sso", "title": "SSO のログイン", "summary": "社内の IdP でログインし、アプリのセッションを作る。手順が多く、戻りの手順と同じ組の行き来がある流れ。", "updated": "2026-12-10" },
+  "zones": [{ "id": "app", "name": "アプリ" }],
+  "components": [
+    { "id": "browser", "name": "ブラウザ", "kind": "browser", "tech": "利用者の端末" },
+    { "id": "web", "name": "Web アプリ", "kind": "worker", "tech": "Next.js", "zone": "app", "change": "modified" },
+    { "id": "session", "name": "セッション", "kind": "cache", "tech": "Redis", "zone": "app" },
+    { "id": "idp", "name": "社内 IdP", "kind": "external", "tech": "OpenID Connect" },
+    { "id": "users", "name": "利用者 DB", "kind": "postgres", "tech": "PostgreSQL", "zone": "app", "change": "new" }
+  ],
+  "connections": [
+    { "from": "browser", "to": "web", "label": "HTTPS" },
+    { "from": "web", "to": "session", "label": "セッションを読み書き" },
+    { "from": "browser", "to": "idp", "label": "ログイン画面" },
+    { "from": "web", "to": "idp", "label": "トークンを取る" },
+    { "from": "web", "to": "users", "label": "利用者を読み書き" },
+    { "from": "idp", "to": "users", "label": "利用者を同期(SCIM)" }
+  ],
+  "flows": [
+    {
+      "id": "F-1",
+      "title": "IdP でログインしてセッションを作る",
+      "participants": ["browser", "web", "session", "idp", "users"],
+      "steps": [
+        { "from": "browser", "to": "web", "label": "保護されたページを開く", "say": "ログインしていない利用者が、社内のページを開きます。" },
+        { "from": "web", "to": "session", "label": "セッションを探す", "say": "Cookie のセッション ID でセッションを探します。" },
+        { "from": "session", "to": "web", "label": "見つからない", "type": "return" },
+        { "from": "web", "to": "browser", "label": "IdP へ移らせる", "type": "return", "must": true, "say": "推測できない state を作ってセッションに控え、IdP へのリダイレクトに付けます。" },
+        { "from": "browser", "to": "idp", "label": "ログイン画面を開く" },
+        { "from": "idp", "to": "idp", "label": "本人を確かめる", "say": "パスワードと多要素認証で本人を確かめます。" },
+        { "from": "idp", "to": "browser", "label": "認可コードを返す", "type": "return" },
+        { "from": "browser", "to": "web", "label": "コールバックを開く", "say": "認可コードと state を付けて、アプリのコールバックを開きます。" },
+        { "from": "web", "to": "idp", "label": "コードをトークンに替える", "must": true, "say": "state が控えと同じときだけ交換します。違えば偽のログインとして断ります。" },
+        { "from": "idp", "to": "web", "label": "ID トークンを返す", "type": "return" },
+        { "from": "web", "to": "users", "label": "利用者を引き当てる", "say": "ID トークンのメールで利用者を探し、いなければ作ります。" },
+        { "from": "web", "to": "browser", "label": "Cookie を付けて元のページへ戻す", "type": "return" }
+      ]
+    }
+  ]
+}
