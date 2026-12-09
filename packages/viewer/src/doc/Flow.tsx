@@ -20,29 +20,90 @@ function Part({ head, children }: { head: ReactNode; children: ReactNode }) {
   )
 }
 
+/**
+ * 変わった属性の、前の値(取り消し線)と今の値を「前 → 今」と並べる。テーブルの列の変更前・変更後と同じく、変わった所だけを見せる。
+ * 前の値がなければ今の値だけ
+ */
+function Was({ was, children }: { was?: ReactNode; children: ReactNode }) {
+  if (was === undefined) return children
+  return (
+    // 狭くて折り返すときは「前」と「→ 今」に分ける(矢印が行末に残ると、次の行の値とのつながりが読めない)
+    <span data-was className="inline-flex flex-wrap items-center gap-x-1">
+      <del className="text-muted-foreground line-through decoration-err/70">{was}</del>
+      <span className="inline-flex items-center gap-1">
+        <span aria-hidden="true" className="text-faint">
+          →
+        </span>
+        {children}
+      </span>
+    </span>
+  )
+}
+
 /** 受け取る・返す項目の表(名前・型・説明)。入れ子の項目は木で出す */
 function Fields({ fields, optional }: { fields: Field[]; optional: string }) {
+  // 必須かどうかは、ふだんは必須でないときだけ札を出す。前後で変わったときは、両方の言葉を並べないと何が変わったか読めない
+  const need = (required: boolean | undefined) => (required ? "必須" : optional)
   return (
     <div className="overflow-hidden rounded-lg border border-line">
       <FieldTable cols={["name", "type", "desc"]}>
         <FieldTree
           items={fields}
-          row={(f, name) => (
-            <TableRow data-change={f.change}>
-              <TableCell>
-                <span className="inline-flex flex-wrap items-center gap-1.5">
-                  {name}
-                  {f.in && f.in !== "body" && <Tag className="ml-0.5">{f.in}</Tag>}
-                  {!f.required && <span className="text-xs text-faint">{optional}</span>}
-                  {f.change && <Change change={f.change} />}
+          // 名前を変えた項目は、前の名前を取り消し線で今の名前の前に置き、1行で「source → payment_method」と読ませる(入れ子の字下げの内側に置く)
+          lead={(f) =>
+            f.renamedFrom && f.renamedFrom !== f.name ? (
+              <span data-renamed-from className="mr-1 inline-flex items-center gap-1 font-mono">
+                <del className="text-muted-foreground line-through decoration-err/70">{f.renamedFrom}</del>
+                <span aria-hidden="true" className="text-faint">
+                  →
                 </span>
-              </TableCell>
-              <TableCell>
-                <FieldType>{f.type}</FieldType>
-              </TableCell>
-              <TableCell className="text-muted-foreground">{f.desc && <Prose text={f.desc} />}</TableCell>
-            </TableRow>
-          )}
+              </span>
+            ) : null
+          }
+          row={(f, name) => {
+            const b = f.before ?? {}
+            const inNow = f.in ?? "body"
+            const nullable = (v: boolean | undefined) => (v ? "null 可" : "null 不可")
+            return (
+              <TableRow data-change={f.change}>
+                <TableCell>
+                  <span className="inline-flex flex-wrap items-center gap-1.5">
+                    {name}
+                    {b.in && b.in !== inNow ? (
+                      <Was was={<span className="font-mono text-xs">{b.in}</span>}>
+                        <Tag>{inNow}</Tag>
+                      </Was>
+                    ) : (
+                      inNow !== "body" && <Tag className="ml-0.5">{inNow}</Tag>
+                    )}
+                    {b.required !== undefined && b.required !== !!f.required ? (
+                      <span className="text-xs text-faint">
+                        <Was was={need(b.required)}>{need(f.required)}</Was>
+                      </span>
+                    ) : (
+                      !f.required && <span className="text-xs text-faint">{optional}</span>
+                    )}
+                    {f.change && <Change change={f.change} />}
+                  </span>
+                </TableCell>
+                <TableCell>
+                  <span className="inline-flex flex-wrap items-center gap-x-1.5">
+                    <Was was={b.type !== undefined && b.type !== f.type ? <FieldType>{b.type}</FieldType> : undefined}>
+                      <FieldType>{f.type}</FieldType>
+                    </Was>
+                    {b.null !== undefined && b.null !== !!f.null ? (
+                      <span className="font-mono text-xs text-faint">
+                        <Was was={nullable(b.null)}>{nullable(f.null)}</Was>
+                      </span>
+                    ) : (
+                      f.null && <span className="font-mono text-xs text-faint">null</span>
+                    )}
+                  </span>
+                </TableCell>
+                <TableCell className="text-muted-foreground">{f.desc && <Prose text={f.desc} />}</TableCell>
+              </TableRow>
+            )
+          }}
         />
       </FieldTable>
     </div>
@@ -57,6 +118,18 @@ export function EndpointCard({ e }: { e: Endpoint }) {
   return (
     <Card data-ref={e.id}>
       <CardHead>
+        {/* 版を上げた API は、前のメソッドとパスを取り消し線で今の前に置き、「POST /v1/charges → POST /v2/payments」と1枚で読ませる */}
+        {(e.before?.method || e.before?.path) && (
+          <span data-was-endpoint className="inline-flex min-w-0 items-center gap-1.5">
+            {/* 札(inline-block)には親の取り消し線が届かないので、前の方は札にせず1つの文字列で打ち消す */}
+            <del className="min-w-0 font-mono text-sm wrap-anywhere text-muted-foreground line-through decoration-err/70">
+              {e.before.method ?? e.method} {e.before.path ?? e.path}
+            </del>
+            <span aria-hidden="true" className="text-faint">
+              →
+            </span>
+          </span>
+        )}
         <Method method={e.method} />
         <code className="min-w-0 text-base font-semibold wrap-anywhere">{e.path}</code>
         <Change change={e.change} />

@@ -163,7 +163,7 @@ const INDENT = 18
  * 入れ子のフィールドを、字下げした行の並びに開く。畳まない(中身は全部、最初から読めるように)。
  * row には各行の要素を返させ、最初のセルに name(字下げと名前)を置かせる。
  */
-export function FieldTree<T extends Nested>({ items, row }: { items: T[]; row: (f: T, name: ReactNode, path: string) => ReactNode }) {
+export function FieldTree<T extends Nested>({ items, row, lead }: { items: T[]; row: (f: T, name: ReactNode, path: string) => ReactNode; lead?: (f: T) => ReactNode }) {
   const out: ReactNode[] = []
   const walk = (fs: T[], depth: number, prefix: string) =>
     fs.forEach((f) => {
@@ -172,7 +172,7 @@ export function FieldTree<T extends Nested>({ items, row }: { items: T[]; row: (
         // 字下げは余白で付ける(空の要素を置くと、行の文字のベースラインがずれる)。子の行は親の名前の下から始まる印を付ける
         <span className="inline-flex min-w-0 items-center" style={{ paddingLeft: depth * INDENT }}>
           {depth > 0 && <span aria-hidden="true" className="mr-1.5 text-faint">└</span>}
-          <FieldName>{f.name}</FieldName>
+          {lead?.(f)}<FieldName>{f.name}</FieldName>
         </span>
       )
       out.push(<Fragment key={path}>{row(f, name, path)}</Fragment>)

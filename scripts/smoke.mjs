@@ -118,6 +118,26 @@ execFileSync("node", [join(root, "packages/cli/bin/devview.js"), "publish", join
   if (!validate({ ...bare, doc: md }).errors.some((e) => e.path === "endpoints.0.errors.2")) failures.push("[procedure] status も code もないエラーを check が知らせない")
 }
 
+// API の変更前と変更後を確かめる文書も、単独で書き出す
+execFileSync("node", [join(root, "packages/cli/bin/devview.js"), "publish", join(root, "scripts/fixtures/api-migration.json"), "-o", join(dir, "api-migration.html")], { stdio: "ignore" })
+// check: 前の値のない変更の項目と、説明で改名と分かる削除と新規の対を知らせる(説明に改名の言葉がなければ知らせない)
+{
+  const spec = JSON.parse(readFileSync(join(root, "scripts/fixtures/api-migration.json"), "utf8"))
+  const doc = readFileSync(join(root, "scripts/fixtures/api-migration.md"), "utf8")
+  const fail = (m) => failures.push(`[api-migration] ${m}`)
+  const has = (s, path, word) => validate({ ...s, doc }).warnings.some((w) => w.path === path && w.message.includes(word))
+  const clean = validate({ ...spec, doc })
+  if (!clean.ok || clean.warnings.length) fail(`見本が check を注意なしで通らない(${[...clean.errors, ...clean.warnings].map((w) => w.message).join(" / ")})`)
+  const bare = structuredClone(spec)
+  delete bare.endpoints[0].request[0].before
+  if (!has(bare, "endpoints.0.request.0", "before")) fail("変更(modified)の項目に before も renamedFrom もないのに、check が知らせない")
+  const split = structuredClone(spec)
+  split.endpoints[0].request.splice(1, 1, { name: "source", type: "string", desc: "支払い手段", change: "removed" }, { name: "payment_method", type: "string", desc: "source を改名したもの", change: "new" })
+  if (!has(split, "endpoints.0.request.2", 'renamedFrom を "source"')) fail("説明で改名と分かる削除と新規の項目の対を、check が renamedFrom に促さない")
+  split.endpoints[0].request[2].desc = "支払い手段の ID"
+  if (validate({ ...split, doc }).warnings.some((w) => w.message.includes("名前の変更に見えます"))) fail("改名の言葉のない削除と新規の項目の対まで、check が改名として知らせる")
+}
+
 // 埋め込みの枠。claude.ai のアーティファクトがどちらで開くかは決まっていないので両方試す
 const frames = {
   top: null,
@@ -1247,6 +1267,47 @@ const checkDecide = async () => {
   await ctx.close()
 }
 
+// API の変更前と変更後: 項目の前の型が取り消し線で今の型と並び、改名が1行で出て、見出しに前のパスが出る。
+// 影響のカードの赤い縁は戻せるかで決まり、費用があっても戻せる影響は赤くない
+const checkApiMigration = async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" })
+  const page = await ctx.newPage()
+  const fail = (m) => failures.push(`[api-migration] ${m}`)
+  await page.goto(base + "api-migration.html")
+  await page.locator('main article [data-ref="E-1"]').first().waitFor({ timeout: 10000 }).catch(() => {})
+  const r = await page.evaluate(() => {
+    const card = document.querySelector('main article [data-ref="E-1"]')
+    const rows = [...(card?.querySelectorAll("tr") ?? [])]
+    const row = (name) => rows.find((tr) => tr.querySelector("td")?.textContent?.includes(name))
+    const struck = (e) => !!e && getComputedStyle(e).textDecorationLine.includes("line-through")
+    const amount = row("amount")
+    const renamed = row("payment_method")
+    const impact = (id) => {
+      const c = document.querySelector(`main article [data-ref="${id}"]`)
+      return { severe: c?.hasAttribute("data-severe"), border: c ? getComputedStyle(c).borderTopColor : "" }
+    }
+    return {
+      type: amount?.querySelector("td:nth-child(2)")?.textContent ?? "",
+      typeStruck: struck(amount?.querySelector("td:nth-child(2) del")) && amount?.querySelector("td:nth-child(2) del")?.textContent === "string",
+      renamedRows: rows.filter((tr) => /source|payment_method/.test(tr.querySelector("td")?.textContent ?? "")).length,
+      renamed: renamed?.querySelector("td")?.textContent ?? "",
+      renamedStruck: struck(renamed?.querySelector("[data-renamed-from] del")),
+      head: card?.querySelector("[data-was-endpoint]")?.textContent ?? "",
+      headStruck: struck(card?.querySelector("[data-was-endpoint] del")),
+      i1: impact("I-1"),
+      i2: impact("I-2"),
+      i1Cost: document.querySelector('main article [data-ref="I-1"] [data-fact="cost"]')?.textContent ?? "",
+    }
+  })
+  if (!r.type.replace(/\s/g, "").startsWith("string→integer") || !r.typeStruck) fail(`項目の前の型が取り消し線で今の型と並ばない(${r.type})`)
+  if (r.renamedRows !== 1 || !r.renamed.replace(/\s/g, "").startsWith("source→payment_method") || !r.renamedStruck) fail(`改名した項目が1行の「source → payment_method」で出ない(${r.renamedRows} 行: ${r.renamed})`)
+  if (!r.head.includes("POST /v1/charges") || !r.headStruck) fail(`API の見出しに前のパスが取り消し線で出ない(${r.head})`)
+  if (r.i1.severe || r.i1.border === r.i2.border) fail("戻せる影響のカードが、戻せない影響と同じ赤い縁になる")
+  if (!r.i2.severe) fail("戻せない影響のカードが赤い縁にならない")
+  if (!r.i1Cost.includes("費用")) fail("戻せる影響の費用が見出しの札に出ない")
+  await ctx.close()
+}
+
 // IMPORTANT の囲みは未決事項(問い)と別のアイコン・色で、書き手の見出しのまま出る。前提は ```devview assumptions の所に1度だけ出る。
 // 手続き型の API のカードは、メソッドの札・手続き名・エラーの名前(数字のないもの)を出す
 const checkProcedure = async () => {
@@ -1658,6 +1719,7 @@ await Promise.all([
   timed("layout", checkLayout),
   timed("decide", checkDecide),
   timed("procedure", checkProcedure),
+  timed("api-migration", checkApiMigration),
   ...["icon.html", ...archFiles.map((f) => `${f.split("/").pop()}.html`)].flatMap((f) => [1280, 800].map((w) => timed(`arch ${f} ${w}`, () => checkArch([f, w])))),
   timed("data", checkData),
   ...[[1280, 1], [1920, 1.5], [1920, 2]].map((w) => timed(`文字 ${w.join(" ")}`, () => checkText("text.html", w))),
