@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { dirname, join } from "node:path"
+import { createInterface } from "node:readline/promises"
 import { inflateRawSync } from "node:zlib"
 import { parseDoc, parseInlineArch, zoneService, type Spec } from "@shinaps/devview-schema"
 
@@ -9,6 +10,8 @@ import { parseDoc, parseInlineArch, zoneService, type Spec } from "@shinaps/devv
  * 各社の規約は「図での利用」を認めるが、ツールに同梱して配ることは認めていない(書いていない)ので、devview には入れない。
  * 利用者が `devview icons` で各社の公式の配布元から自分のマシンに取得し、publish・serve はその文書で使ったものだけを埋め込む。
  * Cloudflare は図に使える製品アイコンを配っておらず、ロゴの利用には書面の許可が要るので取得しない(自前のアイコンと札で描く)。
+ * 配布ページで規約への同意を求める提供元(Azure)は、利用者本人が同意を示したとき(--accept か、端末での y)だけ取得する。
+ * 黙って取ると、実行したエージェントやインストールの手順が利用者に代わって同意したことになるため
  * 判断と根拠の URL は catalog/parts.md の「インフラ構成図(クラウドのサービス)」に書く
  */
 
@@ -24,6 +27,8 @@ type Source = {
   /** 配布 zip の URL。日付やハッシュ入りで版ごとに変わるものは、規約のページから今のリンクを探し、見つからなければこれを使う */
   zip: string
   find?: RegExp
+  /** 配布ページで規約への同意(チェックボックス)を求める。利用者が同意したときだけ取得する */
+  consent?: boolean
 }
 
 const SOURCES = {
@@ -40,6 +45,7 @@ const SOURCES = {
     summary: "アーキテクチャ図・研修資料・ドキュメントに使える。複製・配布はその用途に限る",
     zip: "https://arch-center.azureedge.net/icons/Azure_Public_Service_Icons_V25.zip",
     find: /https:\/\/arch-center\.azureedge\.net\/icons\/[^"'\s]+\.zip/,
+    consent: true,
   },
   gcp: {
     provider: "Google Cloud",
@@ -203,20 +209,59 @@ async function zipUrl(s: Source): Promise<string> {
   }
 }
 
-/** devview icons: 各社の公式の配布元からアイコンを取得し、対応表にあるものだけをキャッシュに置く。1つでも取得できれば成功 */
-export async function downloadIcons(log: (s: string) => void, warn: (s: string) => void): Promise<number> {
+/**
+ * 配布 zip の中身。DEVVIEW_ICON_ZIPS(フォルダ)があれば、ネットにつながず <id>.zip を読む
+ * (smoke が fixtures の zip で取得の流れを確かめるため)
+ */
+async function zipOf(id: string, s: Source): Promise<{ url: string; buf: Buffer }> {
+  const local = process.env.DEVVIEW_ICON_ZIPS
+  if (local) return { url: join(local, `${id}.zip`), buf: readFileSync(join(local, `${id}.zip`)) }
+  const url = await zipUrl(s)
+  const res = await fetch(url)
+  if (!res.ok) throw new Error(`HTTP ${res.status}`)
+  return { url, buf: Buffer.from(await res.arrayBuffer()) }
+}
+
+/** 同意が要る提供元の id(--accept に書ける値) */
+export const CONSENT_IDS = (Object.entries(SOURCES) as [string, Source][]).filter(([, s]) => s.consent).map(([id]) => id)
+
+/** 同意が要る提供元を取得してよいか。--accept で示したか、端末で規約を見せて y と答えたときだけ。端末でなければ聞かない(エージェントやインストールが代わりに答えないため) */
+async function consented(id: string, s: Source, accept: string[], log: (s: string) => void): Promise<boolean> {
+  if (accept.includes(id)) return true
+  if (!process.stdin.isTTY || !process.stdout.isTTY) return false
+  log(`  ${s.provider} は、配布ページで次の規約への同意を求めています: ${s.summary}。${s.terms}`)
+  const rl = createInterface({ input: process.stdin, output: process.stdout })
+  try {
+    return /^y(es)?$/i.test((await rl.question(`  規約を読み、同意して ${s.provider} のアイコンを取得しますか? [y/N] `)).trim())
+  } finally {
+    rl.close()
+  }
+}
+
+/**
+ * devview icons: 各社の公式の配布元からアイコンを取得し、対応表にあるものだけをキャッシュに置く。1つでも取得できれば成功。
+ * 同意が要る提供元は、利用者が同意したときだけ取得し、そうでなければ同意の仕方を案内して飛ばす
+ */
+export async function downloadIcons(accept: string[], log: (s: string) => void, warn: (s: string) => void): Promise<number> {
+  const unknown = accept.filter((a) => !CONSENT_IDS.includes(a))
+  if (unknown.length) {
+    warn(`--accept に書けるのは ${CONSENT_IDS.join(" / ")} です(${unknown.join(" ")} は同意なしで取得するか、取得しません)`)
+    return 1
+  }
   log("クラウドの公式アイコンを、各社の配布元から取得します。使えるのは各社の規約の範囲です(devview には同梱していません)。")
-  for (const s of Object.values(SOURCES).filter((s, i, all) => all.findIndex((x) => x.terms === s.terms) === i)) log(`  ${s.provider}: ${s.summary}。${s.terms}`)
+  for (const s of (Object.values(SOURCES) as Source[]).filter((s, i, all) => all.findIndex((x) => x.terms === s.terms) === i)) log(`  ${s.provider}: ${s.summary}。${s.terms}${s.consent ? "(取得には同意が要ります)" : ""}`)
   log("  Cloudflare: 図に使える製品アイコンを配っていないので取得しません(自前のアイコンと札で描きます)")
   let saved = 0
   const missing: string[] = []
   for (const [id, s] of Object.entries(SOURCES) as [keyof typeof SOURCES, Source][]) {
     const keys = Object.keys(ICONS).filter((k) => ICONS[k][0] === id)
+    if (s.consent && !(await consented(id, s, accept, log))) {
+      warn(`  ${s.provider} は同意がないので取得しません。規約(${s.terms})を読んで同意するなら devview icons --accept ${id}`)
+      continue
+    }
     try {
-      const url = await zipUrl(s)
-      const res = await fetch(url)
-      if (!res.ok) throw new Error(`HTTP ${res.status}`)
-      const entries = readZip(Buffer.from(await res.arrayBuffer())).filter((e) => !e.name.startsWith("__MACOSX/"))
+      const { url, buf } = await zipOf(id, s)
+      const entries = readZip(buf).filter((e) => !e.name.startsWith("__MACOSX/"))
       for (const key of keys) {
         const hit = entries.find((e) => e.name.endsWith(ICONS[key][1]))
         const svg = hit?.read()

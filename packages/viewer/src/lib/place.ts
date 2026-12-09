@@ -5,9 +5,9 @@
  */
 export type Rect = { x: number; y: number; w: number; h: number }
 export type Pt = { x: number; y: number }
-export type Side = "top" | "bottom" | "left" | "right"
+type Side = "top" | "bottom" | "left" | "right"
 /** x, y は吹き出しの左上。tail は吹き出しの辺に沿った尾の位置(辺の始まりから) */
-export type Placement = { x: number; y: number; side: Side; tail: number; key: string }
+type Placement = { x: number; y: number; side: Side; tail: number; key: string }
 
 export type Obstacles = {
   /** 隠してはいけない箱 */

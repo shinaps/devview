@@ -591,7 +591,7 @@
               {
                 "name": "kind",
                 "type": "string",
-                "desc": "worker、r2、d1、queue、client、file、cli など。アイコンを決める"
+                "desc": "worker、storage、db、queue、client、file、cli など。アイコンを決める"
               },
               {
                 "name": "zone",

@@ -40,7 +40,7 @@
     {
       "id": "files",
       "name": "PHOTOS",
-      "kind": "r2",
+      "kind": "storage",
       "zone": "cf",
       "change": "new",
       "desc": "写真の原本を置く。",
@@ -49,7 +49,7 @@
     {
       "id": "db",
       "name": "DB",
-      "kind": "d1",
+      "kind": "db",
       "zone": "cf",
       "desc": "写真のメタデータを持つ。",
       "service": "cloudflare/d1"

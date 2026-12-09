@@ -1,14 +1,15 @@
 // 書き出した HTML を実際のブラウザで開き、すべての文書・部品・要素・コードの場所を触って、描画の失敗がないかを確かめる。
 // アーティファクトのような埋め込みの枠(同一オリジンあり/なし)でも同じことをする。
 // pnpm smoke で動く。Chrome は DEVVIEW_CHROME、なければインストール済みの Chrome、Playwright のキャッシュの順に探す。
-import { execFileSync } from "node:child_process"
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { execFile, execFileSync, spawn } from "node:child_process"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { createServer } from "node:http"
 import { homedir, tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
+import { crc32 } from "node:zlib"
 import { chromium } from "playwright-core"
-import { Kind, validate } from "../packages/schema/src/index.ts"
+import { Kind, Spec, validate } from "../packages/schema/src/index.ts"
 
 const root = resolve(fileURLToPath(import.meta.url), "../..")
 const dir = mkdtempSync(join(tmpdir(), "devview-smoke-"))
@@ -42,6 +43,17 @@ const until = async (fn, ms = 3000) => {
   }
 }
 
+/** 動きが止まる(続けて読んだ値が同じになる)まで待つ。配置やアニメーションの終わりを、固定の時間ではなく実際の位置で見る */
+const still = async (read, ms = 3000) => {
+  let last
+  return until(async () => {
+    const now = JSON.stringify(await read())
+    const same = now === last
+    last = now
+    return same
+  }, ms)
+}
+
 // 部品の種類ごとの色: CSS の色は型で照合されないので、種類を足したのに色がない(くすんだ既定色になる)を見つける
 {
   const css = readFileSync(join(root, "packages/viewer/src/styles.css"), "utf8")
@@ -49,83 +61,161 @@ const until = async (fn, ms = 3000) => {
   if (missing.length) throw new Error(`styles.css に部品の種類の色がありません: ${missing.join(", ")}`)
 }
 
-// スキル: 早見表がスキーマから作ったものと同じか、ひな形が check を通るか(どちらも手で合わせるとずれる)
-execFileSync("pnpm", ["skill", "--check"], { cwd: root, stdio: ["ignore", "ignore", "inherit"] })
-{
-  const skill = readFileSync(join(root, ".claude/skills/devview/devview.md"), "utf8")
-  const tpl = [...skill.matchAll(/```json\n([\s\S]*?)```/g)].map((m) => m[1]).find((b) => b.includes('"components"'))
-  writeFileSync(join(dir, "template.json"), tpl)
-  execFileSync("node", [join(root, "packages/cli/bin/devview.js"), "check", join(dir, "template.json")], { stdio: ["ignore", "ignore", "inherit"] })
-}
-execFileSync("node", [join(root, "packages/cli/bin/devview.js"), "publish", ...examples, "-o", html], { stdio: "inherit" })
-// 文字の折れ・重なり・切れを確かめる文書だけの書き出し(最初に開く文書にする)
-execFileSync("node", [join(root, "packages/cli/bin/devview.js"), "publish", join(root, "scripts/fixtures/text.json"), "-o", join(dir, "text.html")], { stdio: ["ignore", "ignore", "inherit"] })
-// 部品カタログ: 書き出せる(カタログの書き方が check を通る)
-execFileSync("pnpm", ["catalog", "-o", join(dir, "catalog.html")], { cwd: root, stdio: ["ignore", "ignore", "inherit"] })
-
-// 書き出しの中身: 参照するファイルの中身は入れない(本物の .env も)。参照するファイルの言語の文法だけが入る。
-// .env は利用者のグローバルの git ignore で無視されがちなので、リポジトリに置かずここで作る
-{
-  const repo = join(dir, "envcase")
-  execFileSync("mkdir", ["-p", repo])
-  const files = { ".env": "TOKEN=smoke-secret-1\n", ".env.local": "TOKEN=smoke-secret-2\n", ".env.example": "TOKEN=smoke-example\n", Dockerfile: "FROM node:22\n", "main.tf": 'resource "x" "y" {}\n' }
-  for (const [f, t] of Object.entries(files)) writeFileSync(join(repo, f), t)
-  symlinkSync(".env", join(repo, "config.txt"))
-  const spec = JSON.parse(readFileSync(join(root, "examples/cloudflare-upload.json"), "utf8"))
-  spec.review.items[0].code = [...Object.keys(files), "config.txt"].map((path) => ({ path, diff: "@@ -1 +1 @@\n+TOKEN=xxx\n" }))
-  writeFileSync(join(repo, "spec.json"), JSON.stringify(spec))
-  const out = join(dir, "envcase.html")
-  execFileSync("node", [join(root, "packages/cli/bin/devview.js"), "publish", join(repo, "spec.json"), "-o", out], { stdio: "ignore" })
-  const text = readFileSync(out, "utf8")
-  const data = JSON.parse(text.match(/<script type="application\/json" id="spec">([\s\S]*?)<\/script>/)[1])
-  const names = data.grammars.map((g) => g.name)
-  if (/smoke-secret/.test(text)) failures.push("[envcase] 本物の .env の中身が HTML に入っている")
-  for (const l of ["dotenv", "docker", "terraform"]) if (!names.includes(l)) failures.push(`[envcase] ${l} の文法が入っていない`)
-  if (names.includes("python")) failures.push("[envcase] 参照していない言語の文法が入っている")
-}
-
-// 部品のアイコン(icon): データの JSON からの相対パスの画像を data URL にして入れる。ない画像は知らせて外す
-{
-  const repo = join(dir, "iconcase")
-  execFileSync("mkdir", ["-p", repo])
-  writeFileSync(join(repo, "run.svg"), '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16" fill="#4285f4"/></svg>')
-  const spec = JSON.parse(readFileSync(join(root, "examples/infra-multicloud.json"), "utf8"))
-  spec.components.find((c) => c.id === "api").icon = "run.svg"
-  spec.components.find((c) => c.id === "db").icon = "missing.svg"
-  writeFileSync(join(repo, "infra.json"), JSON.stringify(spec))
-  const out = execFileSync("node", [join(root, "packages/cli/bin/devview.js"), "check", join(repo, "infra.json")], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] })
-  if (!out.includes("missing.svg")) failures.push("[icon] ない画像のアイコンを check が知らせない")
-  execFileSync("node", [join(root, "packages/cli/bin/devview.js"), "publish", join(repo, "infra.json"), "-o", join(dir, "icon.html")], { stdio: "ignore" })
-  const n = (readFileSync(join(dir, "icon.html"), "utf8").match(/data:image\/svg\+xml;base64,/g) ?? []).length
-  if (n !== 1) failures.push(`[icon] 使ったアイコンの画像が1つだけ入っていない(${n} 個)`)
-  // 公式アイコン: キャッシュにあり、文書で使った service(部品とゾーン)のものだけが入る。使っていないもの(aws/lambda)は入らない
-  execFileSync("node", [join(root, "packages/cli/bin/devview.js"), "publish", join(repo, "infra.json"), "-o", join(dir, "cloudicon.html")], { stdio: "ignore", env: { ...process.env, DEVVIEW_ICONS: iconFixtures } })
-  const text = readFileSync(join(dir, "cloudicon.html"), "utf8")
-  const icons = JSON.parse(text.match(/<script type="application\/json" id="spec">([\s\S]*?)<\/script>/)[1]).icons
-  const keys = Object.keys(icons).sort().join(" ")
-  // api は自分の icon で描くので、gcp/cloud-run の公式アイコンは入れない
-  if (keys !== "gcp/cloud-sql gcp/vpc") failures.push(`[cloud icon] 文書で使った公式アイコンだけが入っていない(${keys})`)
-  if (text.includes(readFileSync(join(iconFixtures, "aws/lambda.svg")).toString("base64"))) failures.push("[cloud icon] 使っていない公式アイコンが HTML に入っている")
-  // 文書の中にその場で書いた構成図(データなしの文書だけ)の service からも選ぶ
-  const inline = readFileSync(join(root, "catalog/parts.md"), "utf8").match(/```devview\n(\{\n  "zones"[\s\S]*?\n\})\n```/)[1]
-  writeFileSync(join(repo, "inline.md"), `# その場の構成図\n\n\`\`\`devview\n${inline}\n\`\`\`\n`)
-  execFileSync("node", [join(root, "packages/cli/bin/devview.js"), "publish", join(repo, "inline.md"), "-o", join(dir, "inline-icon.html")], { stdio: "ignore", env: { ...process.env, DEVVIEW_ICONS: iconFixtures } })
-  const inlineKeys = Object.keys(JSON.parse(readFileSync(join(dir, "inline-icon.html"), "utf8").match(/<script type="application\/json" id="spec">([\s\S]*?)<\/script>/)[1]).icons).sort().join(" ")
-  if (inlineKeys !== "gcp/cloud-run gcp/cloud-sql gcp/vpc") failures.push(`[cloud icon] その場で書いた構成図の公式アイコンが入っていない(${inlineKeys})`)
-}
+// 書き出しと check は別々のプロセスで、互いに関係しないので同時に走らせる(1つずつだと数秒かかる)
+// 同時に走る出力が混ざらないよう、知らせ(stderr)は失敗したときだけ出す
+const run = (cmd, args, opts = {}) =>
+  new Promise((ok, fail) =>
+    execFile(cmd, args, { encoding: "utf8", ...opts }, (e, stdout, stderr) => {
+      if (!e) return ok(stdout)
+      process.stderr.write(stderr)
+      fail(e)
+    }),
+  )
+const cli = (...args) => run("node", [join(root, "packages/cli/bin/devview.js"), ...args])
+/** 公式アイコンのキャッシュを fixtures の小さなテスト用 SVG にして CLI を走らせる */
+const cliIcons = (...args) => run("node", [join(root, "packages/cli/bin/devview.js"), ...args], { env: { ...process.env, DEVVIEW_ICONS: iconFixtures } })
 
 // 構成図の箱の文字・線と見出し・影響の ID を確かめる構成は、単独でも書き出す(最初に開く文書にする)
 const archFiles = ["scripts/fixtures/arch-text", "scripts/fixtures/wide", "scripts/fixtures/dense", "scripts/fixtures/migration", "examples/cloudflare-upload", "examples/devview"]
-for (const f of archFiles) execFileSync("node", [join(root, "packages/cli/bin/devview.js"), "publish", join(root, `${f}.json`), "-o", join(dir, `${f.split("/").pop()}.html`)], { stdio: "ignore" })
 
-// 未決事項・目次・実装レビューの要約・列の名前の変更を確かめる文書は、単独でも書き出す(文書の切り替えの並びに頼らずに開くため)
-execFileSync("node", [join(root, "packages/cli/bin/devview.js"), "publish", join(root, "scripts/fixtures/decide-review.json"), "-o", join(dir, "decide.html")], { stdio: "ignore" })
-execFileSync("node", [join(root, "packages/cli/bin/devview.js"), "publish", join(root, "scripts/fixtures/warehouse.json"), "-o", join(dir, "warehouse.html")], { stdio: "ignore" })
-// 参照先を変えた外部キーと、削除する外部キーのある ER 図
-execFileSync("node", [join(root, "packages/cli/bin/devview.js"), "publish", join(root, "scripts/fixtures/er-moved.json"), "-o", join(dir, "er-moved.html")], { stdio: "ignore" })
+await Promise.all([
+  // スキル: 早見表がスキーマから作ったものと同じか、ひな形が check を通るか(どちらも手で合わせるとずれる)
+  run("pnpm", ["skill", "--check"], { cwd: root }),
+  (async () => {
+    const skill = readFileSync(join(root, ".claude/skills/devview/devview.md"), "utf8")
+    const tpl = [...skill.matchAll(/```json\n([\s\S]*?)```/g)].map((m) => m[1]).find((b) => b.includes('"components"'))
+    writeFileSync(join(dir, "template.json"), tpl)
+    await cli("check", join(dir, "template.json"))
+  })(),
+  cli("publish", ...examples, "-o", html).then((out) => process.stdout.write(out)),
+  // 文字の折れ・重なり・切れを確かめる文書だけの書き出し(最初に開く文書にする)
+  cli("publish", join(root, "scripts/fixtures/text.json"), "-o", join(dir, "text.html")),
+  // 部品カタログ: 書き出せる(カタログの書き方が check を通る)
+  run("pnpm", ["catalog", "-o", join(dir, "catalog.html")], { cwd: root }),
+  // 書き出しの中身: 参照するファイルの中身は入れない(本物の .env も)。参照するファイルの言語の文法だけが入る。
+  // .env は利用者のグローバルの git ignore で無視されがちなので、リポジトリに置かずここで作る
+  (async () => {
+    const repo = join(dir, "envcase")
+    mkdirSync(repo)
+    const files = { ".env": "TOKEN=smoke-secret-1\n", ".env.local": "TOKEN=smoke-secret-2\n", ".env.example": "TOKEN=smoke-example\n", Dockerfile: "FROM node:22\n", "main.tf": 'resource "x" "y" {}\n' }
+    for (const [f, t] of Object.entries(files)) writeFileSync(join(repo, f), t)
+    symlinkSync(".env", join(repo, "config.txt"))
+    const spec = JSON.parse(readFileSync(join(root, "examples/cloudflare-upload.json"), "utf8"))
+    spec.review.items[0].code = [...Object.keys(files), "config.txt"].map((path) => ({ path, diff: "@@ -1 +1 @@\n+TOKEN=xxx\n" }))
+    writeFileSync(join(repo, "spec.json"), JSON.stringify(spec))
+    const out = join(dir, "envcase.html")
+    await cli("publish", join(repo, "spec.json"), "-o", out)
+    const text = readFileSync(out, "utf8")
+    const data = JSON.parse(text.match(/<script type="application\/json" id="spec">([\s\S]*?)<\/script>/)[1])
+    const names = data.grammars.map((g) => g.name)
+    if (/smoke-secret/.test(text)) failures.push("[envcase] 本物の .env の中身が HTML に入っている")
+    for (const l of ["dotenv", "docker", "terraform"]) if (!names.includes(l)) failures.push(`[envcase] ${l} の文法が入っていない`)
+    if (names.includes("python")) failures.push("[envcase] 参照していない言語の文法が入っている")
+  })(),
+  // 部品のアイコン(icon): データの JSON からの相対パスの画像を data URL にして入れる。ない画像は知らせて外す
+  (async () => {
+    const repo = join(dir, "iconcase")
+    mkdirSync(repo)
+    writeFileSync(join(repo, "run.svg"), '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16" fill="#4285f4"/></svg>')
+    const spec = JSON.parse(readFileSync(join(root, "examples/infra-multicloud.json"), "utf8"))
+    spec.components.find((c) => c.id === "api").icon = "run.svg"
+    spec.components.find((c) => c.id === "db").icon = "missing.svg"
+    writeFileSync(join(repo, "infra.json"), JSON.stringify(spec))
+    const out = await cli("check", join(repo, "infra.json"))
+    if (!out.includes("missing.svg")) failures.push("[icon] ない画像のアイコンを check が知らせない")
+    await cli("publish", join(repo, "infra.json"), "-o", join(dir, "icon.html"))
+    const n = (readFileSync(join(dir, "icon.html"), "utf8").match(/data:image\/svg\+xml;base64,/g) ?? []).length
+    if (n !== 1) failures.push(`[icon] 使ったアイコンの画像が1つだけ入っていない(${n} 個)`)
+    // 公式アイコン: キャッシュにあり、文書で使った service(部品とゾーン)のものだけが入る。使っていないもの(aws/lambda)は入らない
+    await cliIcons("publish", join(repo, "infra.json"), "-o", join(dir, "cloudicon.html"))
+    const text = readFileSync(join(dir, "cloudicon.html"), "utf8")
+    const icons = JSON.parse(text.match(/<script type="application\/json" id="spec">([\s\S]*?)<\/script>/)[1]).icons
+    const keys = Object.keys(icons).sort().join(" ")
+    // api は自分の icon で描くので、gcp/cloud-run の公式アイコンは入れない
+    if (keys !== "gcp/cloud-sql gcp/vpc") failures.push(`[cloud icon] 文書で使った公式アイコンだけが入っていない(${keys})`)
+    if (text.includes(readFileSync(join(iconFixtures, "aws/lambda.svg")).toString("base64"))) failures.push("[cloud icon] 使っていない公式アイコンが HTML に入っている")
+    // 文書の中にその場で書いた構成図(データなしの文書だけ)の service からも選ぶ
+    const inline = readFileSync(join(root, "catalog/parts.md"), "utf8").match(/```devview\n(\{\n  "zones"[\s\S]*?\n\})\n```/)[1]
+    writeFileSync(join(repo, "inline.md"), `# その場の構成図\n\n\`\`\`devview\n${inline}\n\`\`\`\n`)
+    await cliIcons("publish", join(repo, "inline.md"), "-o", join(dir, "inline-icon.html"))
+    const inlineKeys = Object.keys(JSON.parse(readFileSync(join(dir, "inline-icon.html"), "utf8").match(/<script type="application\/json" id="spec">([\s\S]*?)<\/script>/)[1]).icons).sort().join(" ")
+    if (inlineKeys !== "gcp/cloud-run gcp/cloud-sql gcp/vpc") failures.push(`[cloud icon] その場で書いた構成図の公式アイコンが入っていない(${inlineKeys})`)
+  })(),
+  // devview icons: 配布ページで同意を求める提供元(Azure)は、利用者が --accept で同意したときだけ取る。同意の要らない AWS はそのまま取る。
+  // ネットにはつながず、fixtures の SVG を各社の zip と同じ名前で入れた小さな zip を DEVVIEW_ICON_ZIPS から読ませる
+  (async () => {
+    const zips = join(dir, "icon-zips")
+    mkdirSync(zips)
+    /** 無圧縮の zip(CLI の zip の読み方を通すだけの最小のもの) */
+    const zip = (files) => {
+      const local = []
+      const central = []
+      let at = 0
+      for (const [name, data] of files) {
+        const n = Buffer.from(name)
+        const h = Buffer.alloc(30)
+        h.writeUInt32LE(0x04034b50, 0)
+        h.writeUInt32LE(crc32(data), 14)
+        h.writeUInt32LE(data.length, 18)
+        h.writeUInt32LE(data.length, 22)
+        h.writeUInt16LE(n.length, 26)
+        const c = Buffer.alloc(46)
+        c.writeUInt32LE(0x02014b50, 0)
+        c.writeUInt32LE(crc32(data), 16)
+        c.writeUInt32LE(data.length, 20)
+        c.writeUInt32LE(data.length, 24)
+        c.writeUInt16LE(n.length, 28)
+        c.writeUInt32LE(at, 42)
+        local.push(h, n, data)
+        central.push(c, n)
+        at += 30 + n.length + data.length
+      }
+      const cd = Buffer.concat(central)
+      const end = Buffer.alloc(22)
+      end.writeUInt32LE(0x06054b50, 0)
+      end.writeUInt16LE(files.length, 8)
+      end.writeUInt16LE(files.length, 10)
+      end.writeUInt32LE(cd.length, 12)
+      end.writeUInt32LE(at, 16)
+      return Buffer.concat([...local, cd, end])
+    }
+    const svg = readFileSync(join(iconFixtures, "aws/lambda.svg"))
+    writeFileSync(join(zips, "aws.zip"), zip([["Architecture-Service-Icons_X/Arch_Compute/48/Arch_AWS-Lambda_48.svg", svg]]))
+    writeFileSync(join(zips, "azure.zip"), zip([["Azure_Public_Service_Icons/Icons/compute/10029-icon-service-Function-Apps.svg", svg]]))
+    // 案内は注意として stderr に出るので、両方を読む(終わりの状態は問わない)。stdin は端末でないので、y/N は聞かれない
+    const icons = (cache, ...args) =>
+      new Promise((ok) =>
+        execFile("node", [join(root, "packages/cli/bin/devview.js"), "icons", ...args], { encoding: "utf8", env: { ...process.env, DEVVIEW_ICONS: cache, DEVVIEW_ICON_ZIPS: zips } }, (_, stdout, stderr) => ok(`${stdout}${stderr}`)),
+      )
+    const plain = join(dir, "icons-plain")
+    const agreed = join(dir, "icons-agreed")
+    const [out] = await Promise.all([icons(plain), icons(agreed, "--accept", "azure")])
+    if (!existsSync(join(plain, "aws/lambda.svg"))) failures.push("[icons] 同意の要らない AWS のアイコンを取得していない")
+    if (existsSync(join(plain, "azure/functions.svg"))) failures.push("[icons] 同意していないのに Azure のアイコンを取得している")
+    if (!out.includes("devview icons --accept azure")) failures.push("[icons] Azure を飛ばしたときに、同意の仕方(--accept azure)を案内していない")
+    if (!existsSync(join(agreed, "azure/functions.svg"))) failures.push("[icons] --accept azure で同意しても Azure のアイコンを取得しない")
+  })(),
+  ...archFiles.map((f) => cli("publish", join(root, `${f}.json`), "-o", join(dir, `${f.split("/").pop()}.html`))),
+  // 未決事項・目次・実装レビューの要約・列の名前の変更を確かめる文書は、単独でも書き出す(文書の切り替えの並びに頼らずに開くため)
+  cli("publish", join(root, "scripts/fixtures/decide-review.json"), "-o", join(dir, "decide.html")),
+  cli("publish", join(root, "scripts/fixtures/warehouse.json"), "-o", join(dir, "warehouse.html")),
+  // 参照先を変えた外部キーと、削除する外部キーのある ER 図
+  cli("publish", join(root, "scripts/fixtures/er-moved.json"), "-o", join(dir, "er-moved.html")),
+  // 手続き型の API・前提の置き場所・IMPORTANT の囲みを確かめる文書も、単独で書き出す
+  cli("publish", join(root, "scripts/fixtures/procedure.json"), "-o", join(dir, "procedure.html")),
+  // API の変更前と変更後を確かめる文書も、単独で書き出す
+  cli("publish", join(root, "scripts/fixtures/api-migration.json"), "-o", join(dir, "api-migration.html")),
+])
 
-// 手続き型の API・前提の置き場所・IMPORTANT の囲みを確かめる文書も、単独で書き出す
-execFileSync("node", [join(root, "packages/cli/bin/devview.js"), "publish", join(root, "scripts/fixtures/procedure.json"), "-o", join(dir, "procedure.html")], { stdio: "ignore" })
+// 前の種類の名前(r2・d1・kv)で書いたデータも通り、今の名前で読まれる(examples は今の名前で書くので、前の名前はここで確かめる)
+{
+  const old = { r2: "storage", d1: "db", kv: "cache" }
+  const spec = JSON.parse(readFileSync(join(root, "examples/cloudflare-upload.json"), "utf8"))
+  spec.components.push(...Object.keys(old).map((k) => ({ id: `old-${k}`, name: k, kind: k })))
+  const got = Object.keys(old).map((k) => Spec.safeParse(spec).data?.components.find((c) => c.id === `old-${k}`)?.kind)
+  if (!validate(spec).ok || got.join() !== Object.values(old).join()) failures.push(`[kind] 前の種類の名前 r2・d1・kv が今の名前で読まれない(${got.join(", ")})`)
+}
+
 // check: 前提の置き場所を2つ書いたら注意し、status も code もないエラーは通さない
 {
   const spec = JSON.parse(readFileSync(join(root, "scripts/fixtures/procedure.json"), "utf8"))
@@ -138,8 +228,6 @@ execFileSync("node", [join(root, "packages/cli/bin/devview.js"), "publish", join
   if (!validate({ ...bare, doc: md }).errors.some((e) => e.path === "endpoints.0.errors.2")) failures.push("[procedure] status も code もないエラーを check が知らせない")
 }
 
-// API の変更前と変更後を確かめる文書も、単独で書き出す
-execFileSync("node", [join(root, "packages/cli/bin/devview.js"), "publish", join(root, "scripts/fixtures/api-migration.json"), "-o", join(dir, "api-migration.html")], { stdio: "ignore" })
 // check: 前の値のない変更の項目と、説明で改名と分かる削除と新規の対を知らせる(説明に改名の言葉がなければ知らせない)
 {
   const spec = JSON.parse(readFileSync(join(root, "scripts/fixtures/api-migration.json"), "utf8"))
@@ -328,7 +416,8 @@ const checkWidth = async ([width, zoom]) => {
   await ctx.close()
 }
 
-const checkFrame = async (name, sandbox, scheme) => {
+/** part/parts: 文書を parts 組に分け、part 番目の組だけを確かめる(全部の確かめをする組は重いので、別のコンテキストで並べて走らせる) */
+const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
   // 動きを減らす設定にして、見出しや要素へ送るときになめらかに動かさない(送った先が正しいかだけを見る)
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: scheme, reducedMotion: "reduce" })
   // 時計を差し替え、手順図の再生は時間を早送りして確かめる(場面は最長 8 秒あり、実時間で待つと遅い)
@@ -352,10 +441,13 @@ const checkFrame = async (name, sandbox, scheme) => {
       errors.push(process.env.SMOKE_TRACE ? e.message : e.message.split("\n")[0])
     }
     if (process.env.SMOKE_TIME) console.error(`    ${((performance.now() - ts) / 1000).toFixed(1)}s [${name} ${scheme}] ${label}`)
-    const blank = await app.locator("#root").evaluate((el) => el.innerText.trim().length === 0 || !!el.querySelector('[role="alert"]')).catch(() => true)
+    // textContent で見る(innerText は文書全体の配置を計算させるので、手順ごとに呼ぶと重い。落ちた画面は中身ごと消えるので textContent でも分かる)
+    const blank = await app.locator("#root").evaluate((el) => el.textContent.trim().length === 0 || !!el.querySelector('[role="alert"]')).catch(() => true)
     if (errors.length > before || blank) failures.push(`[${name} ${scheme}] ${label}: ${blank ? "画面が空/エラー表示 " : ""}${errors.slice(before).join(" | ")}`)
   }
   await step("load", () => app.locator("main article").first().waitFor({ timeout: 10000 }))
+  // 同じ仕組みで、組によって変わらない確かめ(たどる部品・手順図の印・次へで送る・全部の部品を大きく見る)は、通常の表示のライトだけで行う
+  const full = name === "top" && scheme === "light"
   // 複数の文書は、上のバーのメニューで切り替える
   const specs = Number((await app.locator('[aria-label="文書を切り替える"]').getAttribute("data-specs").catch(() => null)) ?? 0)
   const openSpec = async (n) => {
@@ -370,6 +462,7 @@ const checkFrame = async (name, sandbox, scheme) => {
     if (!(await until(async () => (await sw.innerText()).trim() === title))) throw new Error(`「${title}」に切り替わらない(${(await sw.innerText()).trim()})`)
   }
   for (let s = 0; s < Math.max(specs, 1); s++) {
+    if (s % parts !== part) continue
     if (specs) await step(`spec ${s}`, () => openSpec(s))
     {
       const v = "doc"
@@ -422,7 +515,7 @@ const checkFrame = async (name, sandbox, scheme) => {
         if (!(await until(() => lit(0)))) throw new Error("先頭に戻っても、目次の光る見出しが戻らない")
       })
       // 短い経路・手順のラベル・自分自身への手順・障害の印(手順のラベルは再生する前に見る)。同じ仕組みなので通常の表示のライトだけで確かめ、どの文書にも出てこなければ最後に失敗にする
-      if (name === "top" && scheme === "light")
+      if (full)
         await step(`spec ${s} calls steps loop status`, async () => {
           const bad = []
           // 部品が3つ以下の一本道のたどる部品は、図(と再生バー)ではなく1行の流れで出る
@@ -475,7 +568,7 @@ const checkFrame = async (name, sandbox, scheme) => {
         })
       // 再生する前の手順図: 数字は「N手順」と何の数か分かる書き方。must の注意は図より下にあり、番号は図の線のラベルと同じ丸数字。
       // 文書に描いた手順図に含まれる API の経路は、図にせず1行の流れとその手順図へのリンクにする
-      if (name === "top" && scheme === "light")
+      if (full)
         await step(`spec ${s} flow count must same-route`, async () => {
           const bad = []
           for (const p of await app.locator("main article [data-pos]").all()) {
@@ -540,19 +633,6 @@ const checkFrame = async (name, sandbox, scheme) => {
           // いまの場面の説明が、線(自分自身への手順はその部品)のそばの吹き出しに出る
           const said = await flow.locator("[data-bubble]").first().innerText({ timeout: 2000 })
           if (!said.includes(":")) throw new Error("再生中に、場面の説明が出ない")
-          // 吹き出しは、光っている部品(手順の両端)を隠さない
-          const hidden = await flow.evaluate((f) => {
-            const b = f.querySelector("[data-bubble] > div")
-            if (!b) return []
-            const r = b.getBoundingClientRect()
-            const cut = (n) => {
-              const q = n.getBoundingClientRect()
-              return Math.max(0, Math.min(r.right, q.right) - Math.max(r.left, q.left)) * Math.max(0, Math.min(r.bottom, q.bottom) - Math.max(r.top, q.top))
-            }
-            return [...f.querySelectorAll(".react-flow__node-comp [data-ref]")].filter((n) => !n.className.includes("opacity-45") && cut(n) > 0.05 * q2(n)).map((n) => n.getAttribute("data-ref"))
-            function q2(n) { const q = n.getBoundingClientRect(); return q.width * q.height }
-          })
-          if (hidden.length) throw new Error(`再生中の吹き出しが、光っている部品を隠している: ${hidden.join(", ")}`)
           await page.keyboard.press(" ")
           await ctx.clock.runFor(2000)
           if ((await player.locator("[data-pos]").innerText()) !== at) throw new Error("スペースで止まらない")
@@ -563,16 +643,12 @@ const checkFrame = async (name, sandbox, scheme) => {
             await player.locator(`[aria-label="場面 ${k + 1}"]`).click()
             await ctx.clock.runFor(100)
             // 吹き出しは前の場面の場所から動いてくるので、止まってから測る(動いている途中は線の上を通ることがある)
-            let last = ""
-            await until(async () => {
-              const now = await flow.evaluate((f) => {
+            await still(() =>
+              flow.evaluate((f) => {
                 const r = f.querySelector("[data-bubble] > div")?.getBoundingClientRect()
                 return r ? `${Math.round(r.left)},${Math.round(r.top)}` : ""
-              })
-              const still = now === last
-              last = now
-              return still
-            }, 2000)
+              }),
+            2000)
             const bad = await flow.evaluate((f) => {
               const b = f.querySelector("[data-bubble] > div")
               if (!b) return ""
@@ -610,7 +686,7 @@ const checkFrame = async (name, sandbox, scheme) => {
           if (covered.length) throw new Error(`吹き出しが光っている線・部品・ラベルを隠す(${covered.slice(0, 3).join(" / ")})`)
         })
       // 背の高い手順図: 再生の操作を画面の上端に置くと、図(と吹き出し)は画面の上の外になる。次へで進めると、吹き出しが画面に入るまで本文が送られる
-      if (name === "top" && scheme === "light" && (await app.locator("main article [data-player]").count()))
+      if (full && (await app.locator("main article [data-player]").count()))
         await step(`spec ${s} flow follow`, async () => {
           const players = app.locator("main article [data-player]")
           for (let k = 0; k < (await players.count()) && !seen.has(`follow ${s}`); k++) {
@@ -642,7 +718,9 @@ const checkFrame = async (name, sandbox, scheme) => {
           }
         })
       // 要素の ID のリンク(#I-1 など)で、文書の中のその要素まで送る(詳しい中身は最初から文書に出ている)
-      const lastRef = await app.locator("main article [data-ref]").last().getAttribute("data-ref").catch(() => null)
+      // 要素のない文書もある。getAttribute は要素が出るまで既定の 15 秒待ち続けるので、短く区切って探す
+      let lastRef = null
+      await until(async () => (lastRef = await app.locator("main article [data-ref]").evaluateAll((es) => es.at(-1)?.getAttribute("data-ref") ?? null)) !== null, 1500)
       if (lastRef)
         await step(`spec ${s} hash`, async () => {
           await app.locator("main").evaluate((m) => m.scrollTo(0, 0))
@@ -661,7 +739,7 @@ const checkFrame = async (name, sandbox, scheme) => {
       // すべての部品はライトの通常表示で、枠の中(サンドボックス)とダークでは最初の部品だけ確かめる(同じ仕組みなので)
       await step(`spec ${s} expand`, async () => {
         const buttons = app.locator("main article [data-expand]")
-        const n = name === "top" && scheme === "light" ? await buttons.count() : Math.min(1, await buttons.count())
+        const n = full ? await buttons.count() : Math.min(1, await buttons.count())
         if (!(await buttons.count())) throw new Error("大きく見るボタンが1つもない")
         for (let k = 0; k < n; k++) {
           const btn = buttons.nth(k)
@@ -852,7 +930,8 @@ const checkFrame = async (name, sandbox, scheme) => {
           await app.locator("main .react-flow__node-comp").first().waitFor({ timeout: 5000 })
           // 配置の候補を全部計算し終え、最初の見え方を決めるまでは図を隠している。隠れている間の途中の配置は見ない
           await until(async () => !(await app.locator("main .react-flow.invisible").count()), 5000)
-          await page.waitForTimeout(300)
+          // ラベルと部品の位置が落ち着いてから見る
+          await still(() => app.locator("main").evaluate((m) => [...m.querySelectorAll(".react-flow__edgelabel-renderer > div, .react-flow__node-comp")].map((e) => { const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top)] })))
           const bad = await app.locator("main").evaluate((m) => {
             const ov = (a, b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1
             const out = []
@@ -913,7 +992,7 @@ const checkFrame = async (name, sandbox, scheme) => {
     }
   }
   // 別のスペックへ切り替えて戻る
-  if (specs > 1) {
+  if (specs > 1 && part === 0) {
     await step("switch and back", async () => {
       await openSpec(1)
       await openSpec(0)
@@ -924,7 +1003,7 @@ const checkFrame = async (name, sandbox, scheme) => {
 // serve: 編集中の保存(線や部品の追加・削除、壊れた JSON、id の変更)で、画面が落ちず、直せば戻るか
 const checkServe = async () => {
   const live = join(dir, "live")
-  execFileSync("mkdir", ["-p", live])
+  mkdirSync(live)
   const src = JSON.parse(readFileSync(join(root, "examples/cloudflare-upload.json"), "utf8"))
   const put = (name, data) => writeFileSync(join(live, name), typeof data === "string" ? data : JSON.stringify(data))
   put("a.json", src)
@@ -937,7 +1016,6 @@ const checkServe = async () => {
       s.close(() => r(port))
     })
   })
-  const { spawn } = await import("node:child_process")
   const proc = spawn("node", [join(root, "packages/cli/bin/devview.js"), "serve", live, "--port", String(port)], { stdio: "ignore" })
   // 途中で例外になっても serve を残さない
   process.on("exit", () => proc.kill())
@@ -1201,7 +1279,7 @@ const checkLayout = async () => {
   for (const part of await page.locator('main [data-block="er"], main [data-block="states"], main [data-block="arch"]').all()) {
     await part.scrollIntoViewIfNeeded()
     await until(() => part.evaluate((e) => !!e.querySelector("[data-zoom-view], .react-flow__node") && !e.querySelector(".react-flow.invisible")), 5000)
-    await page.waitForTimeout(100)
+    await still(() => part.evaluate((e) => [...e.querySelectorAll("[data-zoom-view], .react-flow__node")].map((n) => { const r = n.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.width)] })))
     const g = await part.evaluate((e) => {
       const flow = e.querySelector(".react-flow")
       const frame = (flow ?? e.querySelector('[role="group"]')).getBoundingClientRect()
@@ -1777,7 +1855,7 @@ const checkProcedure = async () => {
 }
 
 // テーブル: カードの見出しに置き場所が出る。PART・CLUSTER の札、複合主キーの印、テーブルの説明と保持期限がカードと ER 図に出る。
-// 同じ文書のカードどうしで、型・札・説明の列の左端がそろう。ER 図では列の説明が指を置く前から箱の中に出る
+// 同じ文書のカードどうしで、型・札・説明の列の左端がそろう。左右に分けた ER 図の箱では、列の説明が変更後の側に出る(列の説明が常に出ることは layout が見る)
 const checkData = async () => {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" })
   const page = await ctx.newPage()
@@ -1805,7 +1883,6 @@ const checkData = async () => {
       erDesc: text(box("expenses"), "[data-table-desc]"),
       erRet: text(box("expenses"), "[data-retention]"),
       erKeys: text(box("expenses"), '[data-col="expense_no"] [data-keys]'),
-      erColDesc: text(box("expenses"), '[data-col="spent_on"] [data-col-desc]'),
       erSplitDesc: text(box("daily_spend"), '[data-cell="after:expense_count"] [data-col-desc]'),
       // 列ごとの左端: どのカードのどの行でも同じ値になるはず
       cols: [2, 3, 4].map((i) => [...new Set(cards.flatMap((c) => left(c, i)))]),
@@ -1822,7 +1899,6 @@ const checkData = async () => {
   if (r.erStore !== "clean") fail(`ER 図の箱の見出しに置き場所の名前が出ない(${r.erStore})`)
   if (!r.erDesc.includes("支出1件が1行") || !r.erRet.includes("無期限")) fail(`ER 図の箱にテーブルの説明・保持期限が出ない(${r.erDesc} / ${r.erRet})`)
   if (!r.erKeys.includes("複合")) fail(`ER 図で複合主キーだと分からない(${r.erKeys})`)
-  if (r.erColDesc !== "日本時間") fail(`ER 図で列の説明が指を置く前から出ていない(${r.erColDesc})`)
   if (r.erSplitDesc !== "その日の支出の件数") fail(`左右に分けた ER 図の箱で、列の説明が変更後の側に出ない(${r.erSplitDesc})`)
   const names = ["型", "札", "説明"]
   r.cols.forEach((xs, i) => xs.length !== 1 && fail(`カードどうしで${names[i]}の列の左端がそろわない(${xs.join(", ")}px)`))
@@ -2116,7 +2192,13 @@ const checkChart = async ([width, zoom]) => {
 // 組ごとに別のコンテキストで、同時に確かめる(1つのブラウザの中で並べる)
 await Promise.all([
   ...[[1280, 1], [1920, 1], [2560, 1], [3840, 1], [1920, 1.5], [1920, 2]].map((w) => timed(`幅 ${w.join(" ")}`, () => checkWidth(w))),
-  ...Object.entries(frames).flatMap(([name, sandbox]) => ["light", "dark"].map((scheme) => timed(`${name} ${scheme}`, () => checkFrame(name, sandbox, scheme)))),
+  ...Object.entries(frames).flatMap(([name, sandbox]) =>
+    ["light", "dark"].flatMap((scheme) => {
+      // 1つの組で全部の文書を順に確かめると smoke 全体の長さを決めるので、文書を分けて別のコンテキストで並べる。通常の表示のライトは全部の部品を大きく見るなど重いので多めに分ける
+      const parts = name === "top" && scheme === "light" ? 3 : 2
+      return Array.from({ length: parts }, (_, k) => timed(`${name} ${scheme}${parts > 1 ? ` ${k + 1}/${parts}` : ""}`, () => checkFrame(name, sandbox, scheme, k, parts)))
+    }),
+  ),
   timed("serve", checkServe),
   timed("infra", checkInfra),
   timed("layout", checkLayout),

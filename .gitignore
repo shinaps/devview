@@ -4,3 +4,5 @@ dist
 .DS_Store
 *.tsbuildinfo
 .devview/
+# pnpm catalog の既定の書き出し先(見るための使い捨て。残っていると pnpm release が未コミットの変更として止まる)
+devview-catalog.html

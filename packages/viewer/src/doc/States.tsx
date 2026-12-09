@@ -2,6 +2,8 @@ import type { StateEdge } from "@shinaps/devview-schema"
 import ELK, { type ElkNode } from "elkjs/lib/elk.bundled.js"
 import { aimOptions, type Aim } from "../lib/fit"
 import { FONT, rem, textWidth } from "../lib/measure"
+import { sectionPoints } from "../lib/path"
+import type { Pt } from "../lib/place"
 import { useFitLayout, ZoomPane } from "../components/ZoomPane"
 
 const elk = new ELK()
@@ -9,7 +11,6 @@ const NODE_H = rem(2.5)
 const PAD_X = rem(2)
 const LABEL_H = rem(1.25)
 
-type Pt = { x: number; y: number }
 type Laid = { width: number; height: number; nodes: { id: string; x: number; y: number; w: number }[]; edges: { pts: Pt[]; label?: { text: string; x: number; y: number; w: number } }[] }
 
 async function layout(edges: StateEdge[], aim: Aim): Promise<Laid> {
@@ -45,7 +46,7 @@ async function layout(edges: StateEdge[], aim: Aim): Promise<Laid> {
     nodes: (out.children ?? []).map((n) => ({ id: n.id, x: n.x ?? 0, y: n.y ?? 0, w: n.width ?? 0 })),
     edges: (out.edges ?? []).map((e) => {
       const s = e.sections?.[0]
-      const pts = s ? [s.startPoint, ...(s.bendPoints ?? []), s.endPoint] : []
+      const pts = s ? sectionPoints(s) : []
       const l = e.labels?.[0]
       return { pts, label: l?.text ? { text: l.text, x: l.x ?? 0, y: l.y ?? 0, w: l.width ?? 0 } : undefined }
     }),

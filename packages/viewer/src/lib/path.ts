@@ -1,4 +1,7 @@
-type Pt = { x: number; y: number }
+import type { Pt } from "./place"
+
+/** ELK が引いた線の区間を、始点・曲がり角・終点の点の並びにする */
+export const sectionPoints = (s: { startPoint: Pt; endPoint: Pt; bendPoints?: Pt[] }): Pt[] => [s.startPoint, ...(s.bendPoints ?? []), s.endPoint]
 
 /** ELK が引いた直交ルートを、角を丸めたパスにする(構成図・手順図・ER図で同じ線の描き方にする) */
 export function roundedPath(pts: Pt[], r = 14) {

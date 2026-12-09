@@ -6,6 +6,7 @@ import { useFitLayout, ZoomPane } from "../components/ZoomPane"
 import { type Aim } from "../lib/fit"
 import { FONT, rem, textWidth, useFontsVersion } from "../lib/measure"
 import { roundedPath } from "../lib/path"
+import type { Pt } from "../lib/place"
 import { useSpecData } from "../lib/store"
 import { cn } from "../lib/utils"
 import { routeWires, type Rect, type Wire } from "../lib/wire"
@@ -40,7 +41,6 @@ const PILL = rem(3.25)
 /** 線の端の印を置く、箱からの距離。印と「1」「N」の札が線の曲がり角にかからないよう、線は箱からこれ以上まっすぐ出す */
 const END = rem(1.5)
 
-type Pt = { x: number; y: number }
 type Rel = { id: string; from: string; fromCol: string; to: string; toCol?: string; one: boolean; optional: boolean; change?: ChangeKind }
 /** split: 変更前後の左右表示で箱を左右に分けるときの片側の幅と、片側の中の列の幅 */
 type Split = { half: number; keyW: number; nameW: number; typeW: number }

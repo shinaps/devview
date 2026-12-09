@@ -13,14 +13,14 @@ export type Aim = { dir: "RIGHT" | "DOWN"; aspect: number; width: number }
 export type Fit = { index: number; scale: number; frameH: number; whole: boolean }
 
 /** 最初の見え方の最小の倍率。図の中の小さな字(text-fine)も本文の最小の文字の大きさを保つよう、等倍より縮めない */
-export const READABLE = 1
+const READABLE = 1
 /**
  * 全体が1画面に入らない図で、枠を伸ばしてよい高さ(画面の高さに対する倍数)。列の幅に読める大きさで入るなら、ページを送って全体を読めるよう縦には大きく伸ばす。
  * これより高い図は、伸ばしても全体をたどれないので中を動かして見る
  */
 const TALL = 4
 /** オーバーレイでの最大の倍率。小さな図が巨大にならないよう止める */
-export const OVERLAY_MAX = 2
+const OVERLAY_MAX = 2
 
 /** 文書の中の枠の高さの上限。見出しや上のバーの分を引いた、1画面の高さ */
 export const screenFrame = () => Math.max(360, window.innerHeight - 160)
