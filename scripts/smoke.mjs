@@ -515,6 +515,17 @@ const checkFrame = async (name, sandbox, scheme) => {
           for (let k = 0; k < scenes; k++) {
             await player.locator(`[aria-label="場面 ${k + 1}"]`).click()
             await ctx.clock.runFor(100)
+            // 吹き出しは前の場面の場所から動いてくるので、止まってから測る(動いている途中は線の上を通ることがある)
+            let last = ""
+            await until(async () => {
+              const now = await flow.evaluate((f) => {
+                const r = f.querySelector("[data-bubble] > div")?.getBoundingClientRect()
+                return r ? `${Math.round(r.left)},${Math.round(r.top)}` : ""
+              })
+              const still = now === last
+              last = now
+              return still
+            }, 2000)
             const bad = await flow.evaluate((f) => {
               const b = f.querySelector("[data-bubble] > div")
               if (!b) return ""
