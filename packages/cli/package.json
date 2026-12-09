@@ -1,6 +1,6 @@
 {
   "name": "@shinaps/devview",
-  "version": "0.16.0",
+  "version": "0.17.0",
   "private": true,
   "type": "module",
   "description": "設計スペックを検証し、ビューアで表示する CLI",
