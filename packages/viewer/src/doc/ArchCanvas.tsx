@@ -6,6 +6,7 @@ import ELK, { type ElkExtendedEdge, type ElkNode } from "elkjs/lib/elk.bundled.j
 import { IterationCw, Zap } from "lucide-react"
 import { createContext, memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { cn } from "@/lib/utils"
+import { zoneIcon } from "@/lib/cloudIcons"
 import { HAS_TIP, Bubble, circled, KindIcon, Pill, ProviderTag, ReviewMark, StatusPill } from "../components/parts"
 import type { Obstacles, Rect } from "../lib/place"
 import { ZoomButtons } from "../components/ZoomPane"
@@ -136,7 +137,7 @@ type CompData = { w: number; h: number; id: string; name: string; tech: string; 
 type Loop = { n: number; label: string }
 type Loops = Map<string, Loop[]>
 /** titleX: 見出し(名前とクラウドの札)の左端のゾーンの中での位置。線の通らない所に置く(placeTitle) */
-type ZoneData = { name: string; provider?: Provider; titleX: number }
+type ZoneData = { name: string; provider?: Provider; icon?: string; titleX: number }
 /**
  * 吹き出しが避けるもの。部品の位置(図全体の座標)・図の外枠・いま光っている線とその両端の部品。
  * 部品と線は React Flow の別々の部品なので、図を組み立てたときにまとめて渡す
@@ -402,8 +403,8 @@ type Laid = { out: ElkNode; paths: Pt[][]; labelBoxes: (Box | undefined)[]; titl
 const TITLE_X = rem(0.875)
 const TITLE_Y = rem(0.625)
 const TITLE_H = rem(1.5)
-/** 見出しの幅。名前(text-xs の 600)と、間(gap-2)とクラウドの札(text-fine の 600・左右の余白 px-1.5・枠線) */
-const titleWidth = (z: Spec["zones"][number]) => textWidth(z.name, FONT.sm, 600) + (z.provider ? rem(0.5) + textWidth(PROVIDERS[z.provider], FONT.fine, 600) + rem(0.75) + 2 : 0)
+/** 見出しの幅。公式アイコン(size-4 と gap-2)、名前(text-xs の 600)と、間(gap-2)とクラウドの札(text-fine の 600・左右の余白 px-1.5・枠線) */
+const titleWidth = (z: Spec["zones"][number]) => textWidth(z.name, FONT.sm, 600) + (zoneIcon(z) ? rem(1.5) : 0) + (z.provider ? rem(0.5) + textWidth(PROVIDERS[z.provider], FONT.fine, 600) + rem(0.75) + 2 : 0)
 
 /**
  * ゾーンの見出しを置く位置(ゾーンの左端から)。線が見出しの上を通ると文字が読めないので、見出しの帯を横切る線と
@@ -749,6 +750,7 @@ const ZoneNode = memo(function ZoneNode({ data }: NodeProps<Node<ZoneData>>) {
     // 入れ子のゾーンも同じ見た目にする。半透明の地を重ねるので、内側ほど少し濃く見え、深さがわかる
     <div className="size-full rounded-xl border border-dashed border-line-2 bg-soft/60">
       <span data-zone-title className="absolute top-2.5 flex items-center gap-2 text-xs font-semibold whitespace-nowrap text-muted-foreground" style={{ left: data.titleX }}>
+        {data.icon && <img data-zone-icon src={data.icon} alt="" className="size-4 object-contain" />}
         {data.name}
         {data.provider && <ProviderTag provider={data.provider} />}
       </span>
@@ -1023,7 +1025,7 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
       for (const n of ns) {
         if (n.id.startsWith("zone:")) {
           const z = zones.get(n.id.slice(5))!
-          nodes.push({ id: n.id, type: "zone", parentId, position: { x: n.x!, y: n.y! }, data: { name: z.name, provider: z.provider, titleX: laid.titles.get(z.id) ?? TITLE_X }, style: { width: n.width, height: n.height }, className: "transition-[transform,width,height] duration-300 motion-reduce:transition-none", selectable: false, draggable: false, focusable: false, zIndex: -1 })
+          nodes.push({ id: n.id, type: "zone", parentId, position: { x: n.x!, y: n.y! }, data: { name: z.name, provider: z.provider, icon: zoneIcon(z), titleX: laid.titles.get(z.id) ?? TITLE_X }, style: { width: n.width, height: n.height }, className: "transition-[transform,width,height] duration-300 motion-reduce:transition-none", selectable: false, draggable: false, focusable: false, zIndex: -1 })
           add(n.children ?? [], n.id, ox + n.x!, oy + n.y!)
         } else {
           nodes.push(compNode(n, parentId))

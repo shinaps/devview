@@ -548,15 +548,26 @@ tRPC・GraphQL・gRPC のような手続き名で呼ぶ API は、`method` に `
 
 構成図はインフラ構成図にも使えます。部品の `service` に「クラウド/サービス」を書くと、箱の左上にクラウドの札が付き、`tech` を書かなければサービス名が出ます(上の図の部品は `cloudflare/workers`・`cloudflare/r2` など)。Google Cloud・AWS・Azure・Cloudflare を同じ書き方で混ぜられます。
 
-ゾーンには `provider`(そのクラウドのアカウントやプロジェクト)と `in`(外側のゾーン)を書けます。`in` で、クラウド > リージョン > VPC のように入れ子にします。同じクラウドのゾーンの中の部品には、札を繰り返しません。
+ゾーンには `provider`(そのクラウドのアカウントやプロジェクト)と `in`(外側のゾーン)を書けます。`in` で、クラウド > リージョン > VPC のように入れ子にします。同じクラウドのゾーンの中の部品には、札を繰り返しません。ゾーンの `service` には VPC・リージョン・サブネットなどの種類(`gcp/vpc`・`aws/region` など)を書けます。
 
 ```json
 { "id": "gcp", "name": "prod-project", "provider": "gcp" },
 { "id": "tokyo", "name": "asia-northeast1", "in": "gcp" },
-{ "id": "api", "name": "API", "kind": "worker", "service": "gcp/cloud-run", "zone": "tokyo" }
+{ "id": "vpc", "name": "VPC(非公開)", "in": "tokyo", "service": "gcp/vpc" },
+{ "id": "api", "name": "API", "kind": "worker", "service": "gcp/cloud-run", "zone": "vpc" }
 ```
 
-クラウドの公式アイコンを使いたいときは、利用者が自分で入手した画像(SVG / PNG)を置き、部品の `icon` にデータの JSON からの相対パスを書きます。書き出す HTML には、使った画像だけが入ります。
+`devview icons` を一度実行すると、AWS・Google Cloud・Azure の公式アイコンを各社の配布元から取得し、利用者のマシン(`~/.cache/devview/icons`)に置きます。そのあとは `service` を書くだけで、部品の箱は種類のアイコンの代わりにそのサービスの公式アイコンで、ゾーンは見出しの名前の前に VPC・リージョン・アカウントの公式アイコン付きで描かれます(`provider` だけのゾーンはアカウント・プロジェクト・サブスクリプションのアイコン)。publish・serve は、キャッシュにあるもののうち、その文書で使ったものだけを HTML に埋め込みます。取得していないとき、対応表にないサービス、Cloudflare は、今までどおり自前のアイコンと札で描きます。部品に `icon` を書いたときは、そちらを優先します。
+
+| 提供元 | 図での利用 | 同梱・再配布 | devview の扱い | 根拠 |
+| --- | --- | --- | --- | --- |
+| AWS Architecture Icons | 顧客・パートナーがアーキテクチャ図に使える | 書かれていない(サイト規約は個人的な閲覧に限る) | 同梱しない。`devview icons` で取得 | [アイコン](https://aws.amazon.com/architecture/icons/)・[サイト規約](https://aws.amazon.com/terms/) |
+| Google Cloud の製品アイコン | 図や技術文書に使える | 書かれていない | 同梱しない。`devview icons` で取得 | [アイコン](https://cloud.google.com/icons) |
+| Azure architecture icons | 図・研修資料・ドキュメントに使える | その用途に限る(ツールへの同梱は含まれない) | 同梱しない。`devview icons` で取得 | [アイコン](https://learn.microsoft.com/en-us/azure/architecture/icons/) |
+| Cloudflare の製品アイコン | 図向けに配っていない。ロゴの利用は書面の許可が要る | ドキュメントの CC BY 4.0 はロゴ・商標を含まない | 取得しない(自前のアイコンと札) | [商標の規約](https://www.cloudflare.com/trademark/)・[ドキュメントのライセンス](https://github.com/cloudflare/cloudflare-docs#license-and-legal-notices) |
+| Iconify の logos・npm の aws-icons など | 集約した第三者が CC0・MIT としている | 権利者の許諾ではない | 使わない | [Iconify logos](https://icon-sets.iconify.design/logos/) |
+
+同梱してよいと規約で明らかなものはなかったため、devview は公式アイコンを1つも同梱しません。取得は利用者の操作で行い、インストール(`scripts/install.sh`)では自動で取得しません(Azure は配布ページで規約への同意を求めるため、利用者が規約を見てから実行します)。部品に自分で入手した画像を使うときは、`icon` にデータの JSON からの相対パスを書きます。
 
 データの部品とは別の構成図を1枚だけ見せたいときは、`devview` の中に、zones・components・connections の JSON をその場で書きます(データに書いた部品とは混ざりません)。下は Google Cloud・Cloudflare・AWS を混ぜた例です。
 
@@ -567,9 +578,9 @@ tRPC・GraphQL・gRPC のような手続き名で呼ぶ API は、`method` に `
     {"id": "cf", "name": "本番アカウント", "provider": "cloudflare"},
     {"id": "gcp", "name": "prod-project", "provider": "gcp"},
     {"id": "tokyo", "name": "asia-northeast1", "in": "gcp"},
-    {"id": "vpc", "name": "VPC(非公開)", "in": "tokyo"},
+    {"id": "vpc", "name": "VPC(非公開)", "in": "tokyo", "service": "gcp/vpc"},
     {"id": "aws", "name": "アーカイブ用アカウント", "provider": "aws"},
-    {"id": "virginia", "name": "us-east-1", "in": "aws"}
+    {"id": "virginia", "name": "us-east-1", "in": "aws", "service": "aws/region"}
   ],
   "components": [
     {"id": "web", "name": "Web", "kind": "browser", "tech": "React", "zone": "user", "desc": "利用者が開く画面。"},
@@ -607,9 +618,9 @@ tRPC・GraphQL・gRPC のような手続き名で呼ぶ API は、`method` に `
     {"id": "cf", "name": "本番アカウント", "provider": "cloudflare"},
     {"id": "gcp", "name": "prod-project", "provider": "gcp"},
     {"id": "tokyo", "name": "asia-northeast1", "in": "gcp"},
-    {"id": "vpc", "name": "VPC(非公開)", "in": "tokyo"},
+    {"id": "vpc", "name": "VPC(非公開)", "in": "tokyo", "service": "gcp/vpc"},
     {"id": "aws", "name": "アーカイブ用アカウント", "provider": "aws"},
-    {"id": "virginia", "name": "us-east-1", "in": "aws"}
+    {"id": "virginia", "name": "us-east-1", "in": "aws", "service": "aws/region"}
   ],
   "components": [
     {"id": "web", "name": "Web", "kind": "browser", "tech": "React", "zone": "user", "desc": "利用者が開く画面。"},

@@ -1,4 +1,5 @@
 import { CHANGE_LABEL, elements, specCodes, type Bucket, type CodeRef, type Component, type Decision, type ElementKind, type Endpoint, type Flow, type Impact, type Question, type ReviewItem, type Spec, type Story, type Table, type Validation, SERVICES } from "@shinaps/devview-schema"
+import { compIcon } from "./cloudIcons"
 
 export { CHANGE_LABEL }
 
@@ -100,8 +101,9 @@ const add = (m: Map<string, Set<string>>, k: string, v: string) => {
 const byId = <T extends { id: string }>(xs: T[]) => new Map(xs.map((x) => [x.id, x]))
 
 export function buildModel(given: Spec, file?: string): Model {
-  // サービス(service)を書いて技術(tech)を書かなかった部品は、サービス名を技術として出す
-  const spec = { ...given, components: given.components.map((c) => (!c.tech && c.service && SERVICES[c.service] ? { ...c, tech: SERVICES[c.service].name } : c)) }
+  // サービス(service)を書いて技術(tech)を書かなかった部品は、サービス名を技術として出す。
+  // アイコンは、部品に書いた icon がなければ service の公式アイコン(利用者が取得してあるとき)
+  const spec = { ...given, components: given.components.map((c) => ({ ...c, icon: compIcon(c), ...(!c.tech && c.service && SERVICES[c.service] ? { tech: SERVICES[c.service].name } : {}) })) }
   const raw = new Map<string, { replacedBy?: string }>()
   const all = elements(spec)
   for (const e of all) raw.set(e.id, e.item)
