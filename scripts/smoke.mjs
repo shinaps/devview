@@ -71,7 +71,7 @@ const base = `http://127.0.0.1:${server.address().port}/`
 
 const browser = await chromium.launch(chrome())
 const failures = []
-const VIEWS = ["overview", "stories", "flows", "api", "data", "review"]
+const VIEWS = ["overview", "stories", "api", "data", "review"]
 
 for (const [name, sandbox] of Object.entries(frames)) {
   for (const scheme of ["light", "dark"]) {
@@ -212,6 +212,24 @@ for (const [name, sandbox] of Object.entries(frames)) {
   await check("直す", src.feature.title)
   put("a.json", { ...src, feature: { ...src.feature, id: "renamed" } })
   await check("feature.id を変える", src.feature.title)
+  // 作業範囲の分だけ書いたスペック: 中身のないビュー(API・データ)はサイドバーに出さず、そのビューを指すリンクは概要で開く。
+  // ストーリーのないフローも、ストーリーのビューに出る(フローのビューはストーリーにまとめた。古い #flows はストーリーで開く)
+  put("a.json", {
+    feature: { id: "small", title: "小さな依頼" },
+    components: [{ id: "web", name: "Web", kind: "client" }, { id: "api", name: "API", kind: "worker" }],
+    connections: [{ from: "web", to: "api", label: "呼ぶ" }],
+    flows: [{ id: "F-9", title: "ひとつだけのフロー", participants: ["web", "api"], steps: [{ from: "web", to: "api", label: "呼ぶ" }] }],
+  })
+  await check("中身の少ないスペック", "小さな依頼")
+  const navs = await page.locator("nav a").evaluateAll((as) => as.map((a) => a.getAttribute("href")))
+  for (const v of ["#api", "#data", "#review", "#flows"]) if (navs.includes(v)) failures.push(`[serve] 中身のない ${v} がサイドバーに出る`)
+  if (!navs.includes("#stories")) failures.push("[serve] フローだけのスペックでストーリーのビューが出ない")
+  await page.goto(`http://127.0.0.1:${port}/#flows`)
+  await page.locator('main [data-ref="F-9"]').waitFor({ timeout: 5000 }).catch(() => failures.push("[serve] #flows でストーリーのビューにフローが出ない"))
+  await page.goto(`http://127.0.0.1:${port}/#api`)
+  await page.locator("main .react-flow__node-comp").first().waitFor({ timeout: 5000 }).catch(() => failures.push("[serve] 中身のない #api で概要に戻らない"))
+  await page.goto(`http://127.0.0.1:${port}/#F-9`)
+  await page.locator('main [data-ref="F-9"] [aria-current]').waitFor({ timeout: 5000 }).catch(() => failures.push("[serve] #F-9 でストーリーのビューのフローが選ばれない"))
   await ctx.close()
   proc.kill()
 }

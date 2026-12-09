@@ -33,8 +33,10 @@ const DataCtx = createContext<DataStore | null>(null)
 const UICtx = createContext<UIStore | null>(null)
 
 const viewFromHash = (): View => {
-  const h = location.hash.slice(1) as View
-  return VIEWS.includes(h) ? h : "overview"
+  const h = location.hash.slice(1)
+  // フローのビューはストーリーにまとめた。前に共有された #flows のリンクはストーリーで開く
+  if (h === "flows") return "stories"
+  return VIEWS.includes(h as View) ? (h as View) : "overview"
 }
 
 export function SpecProvider({ initial, children }: { initial: Loaded; children: ReactNode }) {
@@ -141,7 +143,7 @@ function UIProvider({ children }: { children: ReactNode }) {
     [model.refs, setView],
   )
 
-  // #flows のようなビュー名に加えて、#E-2 のような要素のIDでも開ける(レビューの指摘で場所を指すリンク用)
+  // #stories のようなビュー名に加えて、#E-2 のような要素のIDでも開ける(レビューの指摘で場所を指すリンク用)
   const onHash = useEffectEvent(() => {
     // ビュー名を先に見る。部品の id がビュー名と同じ(api など)でも、ビューの切り替えで書いた #api を要素と取り違えない
     let h = location.hash.slice(1)
@@ -150,7 +152,7 @@ function UIProvider({ children }: { children: ReactNode }) {
     } catch {
       /* 手で書いた不正なエンコードはそのまま使う */
     }
-    if (!VIEWS.includes(h as View) && model.refs.has(h)) go(h)
+    if (h !== "flows" && !VIEWS.includes(h as View) && model.refs.has(h)) go(h)
     else setViewState(viewFromHash())
   })
   useEffect(() => {

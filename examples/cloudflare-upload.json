@@ -190,7 +190,18 @@
       "summary": "アップロード用の署名付きURLを返す。",
       "auth": "セッション",
       "cache": "しない(毎回新しい URL を発行)",
-      "calls": [{"from": "web", "to": "api", "label": "POST /photos/upload-url"}, {"to": "files", "label": "署名付きURLを作る", "change": "new"}],
+      "calls": [
+        {
+          "from": "web",
+          "to": "api",
+          "label": "POST /photos/upload-url"
+        },
+        {
+          "to": "files",
+          "label": "署名付きURLを作る",
+          "change": "new"
+        }
+      ],
       "change": "new",
       "request": [
         {
@@ -239,7 +250,23 @@
       "summary": "上げ終えた写真を登録する。",
       "auth": "セッション",
       "cache": "しない",
-      "calls": [{"from": "web", "to": "api", "label": "POST /photos"}, {"to": "files", "label": "アップロード済みか確かめる", "change": "new"}, {"to": "db", "label": "photos に INSERT", "change": "new"}],
+      "calls": [
+        {
+          "from": "web",
+          "to": "api",
+          "label": "POST /photos"
+        },
+        {
+          "to": "files",
+          "label": "アップロード済みか確かめる",
+          "change": "new"
+        },
+        {
+          "to": "db",
+          "label": "photos に INSERT",
+          "change": "new"
+        }
+      ],
       "change": "new",
       "request": [
         {
@@ -290,7 +317,17 @@
       "summary": "自分の写真を新しい順に返す。",
       "auth": "セッション",
       "cache": "ブラウザ 30秒(private)。投稿後は取り直す",
-      "calls": [{"from": "web", "to": "api", "label": "GET /photos"}, {"to": "db", "label": "photos を新しい順に SELECT"}],
+      "calls": [
+        {
+          "from": "web",
+          "to": "api",
+          "label": "GET /photos"
+        },
+        {
+          "to": "db",
+          "label": "photos を新しい順に SELECT"
+        }
+      ],
       "change": "new",
       "request": [
         {
@@ -347,7 +384,19 @@
       "summary": "Worker が写真を受けて R2 に書く(旧方式)。",
       "auth": "セッション",
       "cache": "しない",
-      "calls": [{"from": "web", "to": "api", "label": "POST /photos/upload", "change": "removed"}, {"to": "files", "label": "受けた写真を書く", "change": "removed"}],
+      "calls": [
+        {
+          "from": "web",
+          "to": "api",
+          "label": "POST /photos/upload",
+          "change": "removed"
+        },
+        {
+          "to": "files",
+          "label": "受けた写真を書く",
+          "change": "removed"
+        }
+      ],
       "change": "removed",
       "replacedBy": "E-1",
       "request": [
@@ -443,7 +492,10 @@
         "photos.thumb_key",
         "E-3",
         "thumbs"
-      ]
+      ],
+      "scope": "既存の写真すべての一覧表示",
+      "cost": "一覧のたびに原本を縮小して返すので、転送量と Worker の処理が増える",
+      "reversible": true
     },
     {
       "id": "I-2",
@@ -453,7 +505,9 @@
         "E-1",
         "E-2",
         "uploads"
-      ]
+      ],
+      "scope": "発行した URL ごと(期限5分)",
+      "reversible": false
     }
   ],
   "questions": [
@@ -632,6 +686,25 @@
         ]
       },
       {
+        "id": "R-5",
+        "title": "写真を消すと、R2 の原本も同じリクエストで消える → 消したら戻せない",
+        "aspect": "impact",
+        "why": "設計の影響(impacts)に書いていない。範囲は消した写真ごと、元に戻せない。誤操作の取り消しやゴミ箱はない。",
+        "ask": "即時に消してよいか、しばらく残す(論理削除)か。",
+        "targets": [
+          "photos",
+          "uploads",
+          "E-3"
+        ],
+        "code": [
+          {
+            "path": "api/src/routes/photos.ts",
+            "line": 72,
+            "diff": "@@ -70,3 +70,6 @@ app.delete('/photos/:id', async (c) => {\n   const row = await getPhoto(c, id)\n+  await c.env.FILES.delete(row.r2_key)\n+  await c.env.DB.prepare('DELETE FROM photos WHERE id = ?').bind(id).run()\n+  return c.body(null, 204)\n })"
+          }
+        ]
+      },
+      {
         "id": "R-3",
         "title": "アップロード完了後に一覧を読み直さない",
         "aspect": "ux",
@@ -663,6 +736,33 @@
           {
             "path": "api/src/routes/upload.ts",
             "diff": "@@ -1,12 +0,0 @@\n-export const upload = route.post(async (c) => {\n-  const form = await c.req.formData()\n-  const file = form.get(\"file\") as File\n-  const key = `${c.var.user.id}/${crypto.randomUUID()}`\n-  await c.env.PHOTOS.put(key, file.stream())\n-  await c.env.THUMBS.send({ key })\n-  return c.json({ key }, 201)\n-})\n"
+          }
+        ]
+      },
+      {
+        "id": "R-6",
+        "title": "thumb_key 列を落とすマイグレーションと ORM のスキーマ",
+        "aspect": "data",
+        "why": "SQL だけ消しても ORM のスキーマや読む箇所に列が残ると、実行時に存在しない列を読む。3か所が揃っているかを見る。",
+        "targets": [
+          "photos",
+          "E-3"
+        ],
+        "code": [
+          {
+            "path": "api/migrations/0004_drop_thumb_key.sql",
+            "line": 1,
+            "diff": "@@ -0,0 +1,2 @@\n+-- サムネイルをやめたので列を落とす(既存のサムネイルの R2 オブジェクトは消さない)\n+ALTER TABLE photos DROP COLUMN thumb_key;"
+          },
+          {
+            "path": "api/src/db/schema.ts",
+            "line": 12,
+            "diff": "@@ -8,7 +8,6 @@ export const photos = sqliteTable('photos', {\n   id: text('id').primaryKey(),\n   userId: text('user_id').notNull(),\n   r2Key: text('r2_key').notNull(),\n-  thumbKey: text('thumb_key'),\n   createdAt: text('created_at').notNull(),\n })"
+          },
+          {
+            "path": "api/src/routes/photos.ts",
+            "line": 61,
+            "diff": "@@ -58,6 +58,6 @@ app.get('/photos', async (c) => {\n   const rows = await db.select().from(photos).where(eq(photos.userId, uid))\n-  return c.json(rows.map((r) => ({ id: r.id, url: sign(r.thumbKey ?? r.r2Key) })))\n+  return c.json(rows.map((r) => ({ id: r.id, url: sign(r.r2Key) })))\n })"
           }
         ]
       }

@@ -63,7 +63,9 @@ sv() { if command -v specview >/dev/null; then specview "$@"; else node "${SPECV
 
 1. **差分を全部読む。** 実装のブランチ・PR の差分を、スペックの要素と照らしながら読む。
 2. **見るべき所(`review.focus`)を選ぶ。** 差分の中から、人が判断すべき所だけを大事な順に 3〜7 件ほど選ぶ。選ぶのは、体験(`ux`)・設計(`design`)・拡張性(`extensibility`)・性能(`performance`)・セキュリティ(`security`)・データ(`data`)・信頼性(`reliability`、エラー処理や再試行)に効く所と、消したコード・リファクタリングのうち挙動や設計に影響する所(`cleanup`。呼び出し元が残っていないか、置き換え先で同じことができるか)。コメント・整形・型の整理・名前の変更・テストの機械的な更新のような、判断の要らない変更は選ばない(`review.omitted` に1文でまとめる)。
+   - 設計の `impacts` に書いていない影響がコードにあれば、`aspect: "impact"` で出し、受け入れるかを `ask` で聞く。
    - 1件ごとに `title`(何がどうなっているか)、`aspect`、`why`(なぜ見るべきか、何に効くか)、人に決めてほしいことがあれば `ask`、関係する設計の要素 `targets`、`code` を書く。
+   - `code` には、人がその判断を下すのに照らし合わせる箇所をすべて、読む順に並べる。変えたファイルが1つでも、それと食い違うと壊れる定義や使う側があれば添える。
    - `code` には、その判断に要る部分だけの差分を `diff` に入れる(unified 形式の行。`@@` の見出しと前後数行を含め、1か所 20 行ほどまで)。`path`(リポジトリのルートからの相対パス)と `line` も。差分を丸ごと貼らない。外部のリンクは書かない。`publish` が `path` のファイルの中身を HTML に埋め込み、ビューアの右のパネルでファイル全体をその場で開けるようにする(書き出した HTML にファイルとリポジトリの絶対パスが入るので、秘密を含むファイルは指さない)。本物の `.env`(`.env`・`.env.local`・`.env.production`・`.envrc` など)の中身は `publish` も `serve` も入れない(`.env.example`・`.env.sample`・`.env.template` のような見本だけは入れる)。ただし `diff` に書いた行はそのまま HTML に入るので、`.env` の差分は値を `xxx` などに伏せて書く。コードの色付けは拡張子・ファイル名(`Dockerfile`・`Makefile`・`.env` など)から言語を決め、参照するファイルの言語の文法だけを HTML に入れる(shiki の全言語に対応)。手元で開いた HTML では右のパネルから、利用者が選んだエディタ(VS Code・Cursor・WebStorm など)でその行を開ける(アーティファクトの中ではエディタを起動できないので、パスと行のコピーになる)。使うエディタはビューアで一度選べば覚えるので、利用者に聞かなくてよい。
 3. **設計との照合(`review.items`)を書く。** 新規・変更・削除の部品・エンドポイント・テーブル・バケットと、すべてのストーリーについて1件ずつ。削除は、実際に消えていれば `ok`、コードや設定が残っていれば `missing`。`status` は `ok`(設計どおり)/ `diff`(設計と違う)/ `missing`(未実装・未完了)。`diff` と `missing` には、何がどう違う・何が残っているかを `note` に1〜2文で書き、`code` に場所を付ける。
 4. **全体を書く。** `review.summary` に実装の全体像を1〜2文、`review.source` にレビューした実装(ブランチとコミット、PR の URL)、`review.updated` に日付。
@@ -89,18 +91,13 @@ sv() { if command -v specview >/dev/null; then specview "$@"; else node "${SPECV
 ### 全体の方針
 
 - 書くのは、この依頼で新しくなる・変わるものと、それを理解するのに要る最小限の既存部分だけ。システム全体を描かない。
+- 項目は作業範囲にあるものだけ書く。API の変わらない依頼なら `endpoints`、データの変わらない依頼なら `data` は空でよい(ビューアは中身のないビューをサイドバーに出さない)。埋めるために既存のものを書き足さない。
 - 新規・変更・削除には `change: "new" | "modified" | "removed"` を付ける。既存のままなら付けない。
 - 削除・リファクタリングも設計の一部として書く。消える部品・つながり・エンドポイント・テーブル・バケット・フローのステップ・フィールドは、スペックから外さずに `change: "removed"` で残す(ビューアが取り消し線で描き、概要の「なくなるもの」に集める)。役目を引き継ぐ要素があれば `replacedBy` にその ID を書き、`desc` になぜ消すかを1文で書く。
 - 文章は日本語で短く。`summary` と `desc` は1文、`label` は2〜6文字程度の動詞句(「保存」「URL発行」)。UI を見ればわかることや、名前の言い換えは書かない(不要なら `desc` は省略してよい)。
 - 決めていないことは `questions`、確かめていない前提は `assumptions`。推測を事実のように書かない。
 - 判断の分かれ目は `decisions` に、理由(`why`)と採らなかった案(`alt`)を添えて書く。
-- **影響(波及・副作用)は `impacts` に必ず書き出す。** ある操作やデータの変更が、別のデータ・処理・費用に波及するもの。細部(列の説明・フローの注記)に書いただけでは人が見落とすので、ビューアは概要のいちばん上と対象の要素に印を付けて出し、選ぶと構成図で波及する部品を浮かせる。書く前に、新規・変更のテーブル・列・API・部品ごとに次を確かめる。
-  - 既存のデータが消える・初期化される・作り直される(例: 列を更新すると、AI で作った要約が消え、次のアクセスで作り直される)
-  - 連鎖して消える・無効になるもの(外部キーの削除、キャッシュの破棄、発行済みのトークンや URL)
-  - 既存の行の移行・再計算・後から埋める処理
-  - 費用や負荷が増えるもの(AI・外部 API の呼び出し、再生成、転送量)
-  - 利用者に見える変化(通知・メールが飛ぶ、表示が変わる、権限が変わる)
-  `when`(きっかけ)と `then`(起きること)は1文ずつ具体的に書き、`targets` にはきっかけ側と影響を受ける側の両方を入れる。列は「テーブル名.列名」で指せる。該当がなければ書かない。
+- **影響(波及・副作用)は `impacts` に書き出す。** 変更が、既存のデータ・ほかの処理・費用・利用者の体験に波及するもの(消える・作り直される・無効になる・移行が要る・負荷が増える など)。細部に書いただけでは人が見落とすので、新規・変更の要素ごとに自分で洗い出し、ここに集める。`when`(きっかけ)と `then`(起きること)は具体的に1文ずつ、`targets` にはきっかけ側と受ける側の両方(列は「テーブル名.列名」)。判断の材料として、わかれば `scope`(範囲)・`reversible`(元に戻せるか)・`cost`(費用・負荷)も書く。
 
 ### セクション早見表
 
@@ -119,10 +116,10 @@ sv() { if command -v specview >/dev/null; then specview "$@"; else node "${SPECV
 | `data.tables[]` | **`store`**(部品 id), **`name`**, `file`, `change`, `accessedBy[]`(部品 id), `columns[]`, `replacedBy` |
 | `data.buckets[]` | **`store`**, **`name`**, `key`(例: `{user_id}/{uuid}`), `change`, `rules[]`, `replacedBy` |
 | `decisions[]` | **`id`** `D-n`, **`title`**, `why`, `alt`, `targets[]`(任意の ID) |
-| `impacts[]` | **`id`** `I-n`, **`when`**(きっかけ), **`then`**(起きること), `why`, `targets[]`(任意の ID か「テーブル名.列名」) |
+| `impacts[]` | **`id`** `I-n`, **`when`**(きっかけ), **`then`**(起きること), `why`, `scope`(範囲), `reversible`(元に戻せるか), `cost`(費用・負荷), `targets[]`(任意の ID か「テーブル名.列名」) |
 | `questions[]` | **`id`** `Q-n`, **`target`**(任意の ID), **`text`** |
 | `assumptions[]` | 文字列 |
-| `review` | 実装後に足す。`updated`, `source`, `summary`, `focus[]`(**`id`** `R-n`, **`title`**, **`aspect`**(`ux` / `design` / `extensibility` / `performance` / `security` / `data` / `reliability` / `cleanup`), `why`, `ask`, `targets[]`, `code[]`), `omitted`, `items[]`(**`target`**, **`status`**: `ok` / `diff` / `missing`, `note`, `code[]`)。`code` の要素は `{ path, line, diff }`(`path` はリポジトリのルートからの相対パス) |
+| `review` | 実装後に足す。`updated`, `source`, `summary`, `focus[]`(**`id`** `R-n`, **`title`**, **`aspect`**(`ux` / `design` / `extensibility` / `performance` / `security` / `data` / `reliability` / `cleanup` / `impact`), `why`, `ask`, `targets[]`, `code[]`), `omitted`, `items[]`(**`target`**, **`status`**: `ok` / `diff` / `missing`, `note`, `code[]`)。`code` の要素は `{ path, line, diff }`(`path` はリポジトリのルートからの相対パス) |
 
 - `kind` は部品の役割を表す(図のアイコンと色だけに効き、サービス名は `tech` に書く)。名前は Cloudflare 由来だが、ほかのクラウドも役割の近いものを選ぶ。
   - 画面: `browser`(Web)、`client`(アプリ)。処理: `worker`(サーバー・関数・コンテナ。Cloud Run、Lambda など)、`cli`、`agent`(AI エージェント)、`ai`(モデルの API)
@@ -167,7 +164,7 @@ sv() { if command -v specview >/dev/null; then specview "$@"; else node "${SPECV
     "response": { "status": "200", "fields": [{ "name": "url", "type": "string", "required": true, "desc": "PUT 先。" }] },
     "errors": [{ "status": "413", "code": "too_large", "desc": "10MB を超えている。" }] }],
   "decisions": [{ "id": "D-1", "title": "R2 へ直接上げる", "why": "Worker のリクエストサイズ上限を避ける。", "alt": "Worker が受けて R2 に書く", "targets": ["E-1"] }],
-  "impacts": [{ "id": "I-1", "when": "アップロード用の URL を発行したとき", "then": "期限の5分間は同じ URL で何度でも上書きできる。", "targets": ["E-1", "photos"] }],
+  "impacts": [{ "id": "I-1", "when": "アップロード用の URL を発行したとき", "then": "期限の5分間は同じ URL で何度でも上書きできる。", "scope": "発行した URL ごと", "reversible": false, "targets": ["E-1", "photos"] }],
   "questions": [{ "id": "Q-1", "target": "US-1", "text": "HEIC も受け付けるか。" }],
   "assumptions": ["認証は既存のセッションを使う"]
 }

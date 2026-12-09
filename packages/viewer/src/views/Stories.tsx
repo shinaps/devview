@@ -6,11 +6,29 @@ import { Card, Checks, chipsClass, Collapse, LeavesView, Method, Page, RefChip, 
 import { Sequence } from "../components/Sequence"
 import { useSpecData, useUI } from "../lib/store"
 
-/** ストーリーごとに、受け入れ条件と、それを実現するフロー(シーケンス図)・API・部品を並べて見せる */
+/**
+ * ストーリーごとに、受け入れ条件と、それを実現するフロー(シーケンス図)・API・部品を並べて見せる。
+ * フローは独立したビューにせず、関わるストーリーの中に出す(どのストーリーにも属さないフローは下にまとめる)
+ */
 export function Stories() {
   const { model } = useSpecData()
+  const { selected } = useUI()
   const s = model.spec
+  // ストーリーとフローの所属: refs に入れたものと、ステップの帯(story)で示したもの
+  const flowsOf = (st: Story) => s.flows.filter((f) => st.refs.includes(f.id) || f.steps.some((x) => x.story === st.id))
+  const owned = s.stories.map((st) => [st, flowsOf(st)] as const)
+  // 同じフローが複数のストーリーに出るときは、最初の出現だけを選んだときのスクロール先(data-ref)にする
+  const home = new Map<string, string>()
+  for (const [st, fs] of owned) for (const f of fs) if (!home.has(f.id)) home.set(f.id, st.id)
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set())
+  // 畳んだストーリーの中のフローを選んだとき(#F-1 のリンクや検索から来たとき)は、そのストーリーを開く。
+  // 表示ではなく開閉の状態を変えるので、開閉のボタンと見た目が食い違わず、選択を外しても開いたままになる
+  const [seen, setSeen] = useState(selected)
+  if (seen !== selected) {
+    setSeen(selected)
+    const st = selected && home.get(selected)
+    if (st && closed.has(st)) setClosed(new Set([...closed].filter((x) => x !== st)))
+  }
   const toggle = (id: string) =>
     setClosed((prev) => {
       const next = new Set(prev)
@@ -19,12 +37,23 @@ export function Stories() {
       return next
     })
   const linked = new Set(s.stories.flatMap((st) => st.refs))
-  const orphans = [...s.flows.map((f) => f.id), ...s.endpoints.map((e) => e.id)].filter((id) => !linked.has(id))
+  const looseFlows = s.flows.filter((f) => !home.has(f.id))
+  const orphans = s.endpoints.map((e) => e.id).filter((id) => !linked.has(id))
   return (
     <Page title="ストーリー">
-      {s.stories.map((st) => (
-        <StoryCard key={st.id} story={st} open={!closed.has(st.id)} onToggle={() => toggle(st.id)} />
+      {owned.map(([st, flows]) => (
+        <StoryCard key={st.id} story={st} flows={flows} home={home} open={!closed.has(st.id)} onToggle={() => toggle(st.id)} />
       ))}
+      {looseFlows.length > 0 && (
+        <section className={s.stories.length ? "mt-10" : undefined}>
+          {s.stories.length > 0 && <h2 className="mb-3 text-sm font-semibold text-muted-foreground">どのストーリーにも属さないフロー</h2>}
+          {looseFlows.map((f) => (
+            <Card key={f.id} className="mb-6">
+              <FlowBlock flow={f} first anchor />
+            </Card>
+          ))}
+        </section>
+      )}
       {orphans.length > 0 && (
         <div className="mt-8 flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-muted-foreground">
           <span className="inline-flex items-center gap-1.5 text-mod">
@@ -42,10 +71,9 @@ export function Stories() {
   )
 }
 
-function StoryCard({ story: st, open, onToggle }: { story: Story; open: boolean; onToggle: () => void }) {
+function StoryCard({ story: st, flows, home, open, onToggle }: { story: Story; flows: Flow[]; home: Map<string, string>; open: boolean; onToggle: () => void }) {
   const { model } = useSpecData()
   const { select, selected } = useUI()
-  const flows = st.refs.flatMap((r) => model.flows.get(r) ?? [])
   const endpoints = st.refs.flatMap((r) => model.endpoints.get(r) ?? [])
   // 部品は直接の参照と API の持ち主。フローの参加者は図に出ているので重ねない
   const inFlows = new Set(flows.flatMap((f) => f.participants))
@@ -100,7 +128,7 @@ function StoryCard({ story: st, open, onToggle }: { story: Story; open: boolean;
             </div>
           )}
           {flows.map((f) => (
-            <FlowBlock key={f.id} flow={f} story={st.id} />
+            <FlowBlock key={f.id} flow={f} story={st.id} anchor={home.get(f.id) === st.id} />
           ))}
         </div>
       </Collapse>
@@ -128,15 +156,25 @@ function Endpoints({ items }: { items: Endpoint[] }) {
   )
 }
 
-function FlowBlock({ flow, story }: { flow: Flow; story: string }) {
-  const { go } = useUI()
+/** フローの見出しとシーケンス図。同じフローが複数のストーリーに出るときも、選択と影響・実装の印はどこでも同じに出す */
+function FlowBlock({ flow, story, first, anchor }: { flow: Flow; story?: string; first?: boolean; anchor: boolean }) {
+  const { select, selected } = useUI()
+  const current = selected === flow.id
   return (
-    <section className="border-t border-line">
-      <button type="button" className="group/leave flex w-full cursor-pointer items-center gap-2.5 px-4.5 pt-3.5 pb-1 text-left text-sm hover:text-ink" onClick={() => go(flow.id)}>
+    <section {...(anchor ? { "data-ref": flow.id } : { "data-copy": flow.id })} className={cn(!first && "border-t border-line", current && "bg-[color-mix(in_srgb,var(--color-primary)_5%,transparent)]")}>
+      <button
+        type="button"
+        aria-current={current || undefined}
+        className="flex w-full cursor-pointer items-center gap-2.5 px-4.5 pt-3.5 pb-1 text-left text-sm hover:text-ink focus-visible:-outline-offset-2"
+        onClick={() => select(flow.id)}
+      >
         <Workflow size={14} strokeWidth={1.75} aria-hidden="true" className="text-faint" />
         <RowId>{flow.id}</RowId>
-        <span className="min-w-0 truncate font-medium">{flow.title}</span>
-        <LeavesView id={flow.id} />
+        <span className={cn("min-w-0 truncate font-medium", current && "text-primary")}>{flow.title}</span>
+        <span className="ml-auto flex items-center gap-2">
+          <ImpactOf id={flow.id} />
+          <ReviewOf id={flow.id} label />
+        </span>
       </button>
       <ScrollX className="px-1 pb-2">
         <Sequence flow={flow} emphasis={story} />

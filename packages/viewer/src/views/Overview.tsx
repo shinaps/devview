@@ -1,6 +1,6 @@
 import type { ReviewStatusKind } from "@specview/schema"
 import { ArrowRight, CircleHelp, Lightbulb, ListChecks, ScanSearch, Trash2, Zap } from "lucide-react"
-import { ChipText, List, Page, Prose, RefTag, REVIEW_META, ReviewMark, Row, RowId, RowSide, Section } from "../components/parts"
+import { ChipText, ImpactFacts, impactSevere, List, Page, Prose, RefTag, REVIEW_META, ReviewMark, Row, RowId, RowSide, Section } from "../components/parts"
 import { refTitle } from "../lib/model"
 import { useSpecData, useUI } from "../lib/store"
 import { ArchCanvas } from "./ArchCanvas"
@@ -21,13 +21,14 @@ export function Overview() {
             <List className="border-[color-mix(in_srgb,var(--color-mod)_40%,var(--color-line))]">
               {s.impacts.map((x) => (
                 <Row key={x.id} data-ref={x.id} selected={selected === x.id} onClick={() => select(x.id)}>
-                  <RowId tone="warn">{x.id}</RowId>
+                  <RowId tone={impactSevere(x) ? "error" : "warn"}>{x.id}</RowId>
                   <span>
                     <span className="font-medium">{x.when}</span>
                     <span className="mt-0.5 flex gap-1.5">
                       <ArrowRight size={14} aria-hidden="true" className="mt-1 flex-none text-mod" />
                       <span>{x.then}</span>
                     </span>
+                    <ImpactFacts impact={x} className="mt-1.5" />
                     {x.why && <span className="mt-1 block text-sm text-muted-foreground">{x.why}</span>}
                   </span>
                   <RowSide>

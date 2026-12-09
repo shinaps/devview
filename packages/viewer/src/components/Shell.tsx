@@ -23,8 +23,7 @@ export function Sidebar({ onSearch }: { onSearch: () => void }) {
   const s = model.spec
   const counts: Record<string, number | undefined> = {
     overview: s.components.length,
-    stories: s.stories.length,
-    flows: s.flows.length,
+    stories: s.stories.length || s.flows.length,
     api: s.endpoints.length,
     data: s.data.tables.length + s.data.buckets.length,
     review: s.review?.focus.length,
@@ -91,7 +90,7 @@ export function Sidebar({ onSearch }: { onSearch: () => void }) {
                   key={v}
                   href={`#${v}`}
                   className={sideItemClass}
-                  aria-current={view === v ? "page" : undefined}
+                  aria-current={(views.includes(view) ? view : "overview") === v ? "page" : undefined}
                   aria-label={M.label}
                   onClick={(e) => {
                     e.preventDefault()

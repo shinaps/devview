@@ -1,4 +1,4 @@
-import type { CodeRef } from "@specview/schema"
+import type { CodeRef, Impact } from "@specview/schema"
 import { CHANGE_LABEL, CODE_PREFIX, REVIEW_LABEL, type Model, type RefKind } from "./model"
 
 /*
@@ -9,6 +9,12 @@ import { CHANGE_LABEL, CODE_PREFIX, REVIEW_LABEL, type Model, type RefKind } fro
 /** chat: 会話の書き出し(名前だけのコピーと見分けてアイコンを変える) */
 export type CopyItem = { label: string; text: string; chat?: boolean }
 export type CopyTarget = { title: string; items: CopyItem[] }
+
+/** 影響の性質を「(元に戻せない / 費用・負荷: … / 範囲: …)」の形で添える */
+const facts = (x: Impact) => {
+  const xs = [x.reversible === false ? "元に戻せない" : x.reversible ? "元に戻せる" : "", x.cost && `費用・負荷: ${x.cost}`, x.scope && `範囲: ${x.scope}`].filter(Boolean)
+  return xs.length ? `(${xs.join(" / ")})` : ""
+}
 
 const KIND_LABEL: Record<RefKind, string> = { component: "部品", story: "ストーリー", flow: "フロー", endpoint: "API", table: "データ", decision: "決定", impact: "影響", question: "未決事項", zone: "ゾーン" }
 
@@ -87,8 +93,8 @@ export function copyTarget(model: Model, key: string): CopyTarget | undefined {
         ep?.cache && `- キャッシュ: ${ep.cache}`,
         ...(ep?.calls ?? []).map((k) => `- 構成: ${compName(k.from ?? ep!.component)} → ${compName(k.to)}${k.label ? `(${k.label})` : ""}`),
         review && `- 実装レビュー: ${REVIEW_LABEL[review.status]}${review.note ? `。${review.note}` : ""}`,
-        ...(model.impacts.has(key) ? [`- 起きること: ${model.impacts.get(key)!.then}`, `- 対象: ${model.impacts.get(key)!.targets.join(", ")}`] : []),
-        ...model.impactsFor(key).map((x) => `- 影響 ${x.id}: ${x.when} → ${x.then}`),
+        ...(model.impacts.has(key) ? [`- 起きること: ${model.impacts.get(key)!.then}${facts(model.impacts.get(key)!)}`, `- 対象: ${model.impacts.get(key)!.targets.join(", ")}`] : []),
+        ...model.impactsFor(key).map((x) => `- 影響 ${x.id}: ${x.when} → ${x.then}${facts(x)}`),
         ...model.questionsFor(key).map((q) => `- 未決事項 ${q.id}: ${q.text}`),
       ],
       review?.code.map(fenced),

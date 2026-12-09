@@ -171,6 +171,12 @@ export const Impact = z.object({
   then: Text,
   /** なぜそうするか。見送った案があれば書く */
   why: Text.default(""),
+  /** 範囲: どのデータの何件に効くか(例: 「既存の全ユーザーの要約、約12万件」) */
+  scope: Text.default(""),
+  /** 元に戻せるか。false(消えたら戻せない)は強い色で出す。わからなければ書かない */
+  reversible: z.boolean().optional(),
+  /** 費用・負荷: AI や外部 API の呼び出し回数、再生成、転送量などの増え方。書いたものは強い色で出す */
+  cost: Text.default(""),
   targets: z.array(Id).default([]),
 })
 
@@ -188,8 +194,8 @@ export const ReviewItem = z.object({
   note: Text.default(""),
   code: z.array(CodeRef).default([]),
 })
-/** 人が重点的に見るべき観点 */
-export const FocusAspect = z.enum(["ux", "design", "extensibility", "performance", "security", "data", "reliability", "cleanup"])
+/** 人が重点的に見るべき観点。impact は、設計の impacts に書いていない影響(波及・副作用)がコードにあったもの */
+export const FocusAspect = z.enum(["ux", "design", "extensibility", "performance", "security", "data", "reliability", "cleanup", "impact"])
 /**
  * 差分全体から、人が重点的に見るべき所だけを抜き出したもの。
  * コメントや整形のような判断の要らない変更は入れず、体験・設計・拡張性・性能などに効く所だけを選ぶ。

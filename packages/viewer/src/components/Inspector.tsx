@@ -10,7 +10,7 @@ import { addedLines, highlightLines } from "../lib/highlight"
 import { CODE_PREFIX, findRaw, type Model, type Ref, type RefKind } from "../lib/model"
 import { copyTarget } from "../lib/copy"
 import { useSpecData, useUI } from "../lib/store"
-import { Change, Checks, chipsClass, CodeBlock, CodeLine, CodeLocations, CopyButton, Collapse, IconButton, KindGlyph, KindIcon, LeavesView, Method, MiniFields, RefChip, ReviewMark } from "./parts"
+import { Change, Checks, chipsClass, CodeBlock, CodeLine, CodeLocations, CopyButton, Collapse, IconButton, KindGlyph, KindIcon, LeavesView, Method, MiniFields, RefChip, ReviewMark, ImpactFacts } from "./parts"
 
 const groupClass = "mt-6 border-t border-line pt-4"
 const groupHeadClass = "mb-2.5 text-xs font-medium text-faint"
@@ -262,6 +262,7 @@ function ImpactDetail({ model, id }: DetailProps) {
       </Title>
       <Group title="起きること">
         <p className="text-sm">{x.then}</p>
+        <ImpactFacts impact={x} className="mt-2" />
       </Group>
       {x.why && (
         <Group title="理由">
@@ -396,6 +397,7 @@ export function Inspector({ shown }: { shown?: string | null }) {
             <Item key={x.id} id={x.id} icon={<Zap size={14} aria-hidden="true" className="text-mod" />}>
               <div className="font-medium">{x.when}</div>
               <p className={subClass}>→ {x.then}</p>
+              <ImpactFacts impact={x} className="mt-1" />
             </Item>
           ))}
         </Group>

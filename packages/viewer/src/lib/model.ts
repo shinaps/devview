@@ -1,9 +1,21 @@
 import type { Bucket, CodeRef, Component, Decision, Endpoint, Flow, Impact, Question, ReviewItem, Spec, Story, Table, Validation } from "@specview/schema"
 
-export type View = "overview" | "stories" | "flows" | "api" | "data" | "review"
-export const VIEWS: View[] = ["overview", "stories", "flows", "api", "data", "review"]
-/** そのスペックで開けるビュー。実装レビューは review を書き足したあとだけ出す */
-export const viewsFor = (spec: Spec): View[] => VIEWS.filter((v) => v !== "review" || spec.review)
+export type View = "overview" | "stories" | "api" | "data" | "review"
+export const VIEWS: View[] = ["overview", "stories", "api", "data", "review"]
+/**
+ * スペックに中身のあるビューだけ。エージェントは作業範囲の分だけ書くので、API やデータのない依頼もある(空のビューを並べない)。
+ * フローはストーリーのビューで、関わるストーリーの中に出す
+ */
+export const viewsFor = (spec: Spec): View[] => {
+  const has: Record<View, unknown> = {
+    overview: true,
+    stories: spec.stories.length || spec.flows.length,
+    api: spec.endpoints.length,
+    data: spec.data.tables.length || spec.data.buckets.length,
+    review: spec.review,
+  }
+  return VIEWS.filter((v) => has[v])
+}
 
 export type RefKind = "component" | "story" | "flow" | "endpoint" | "table" | "decision" | "impact" | "question" | "zone"
 
@@ -66,7 +78,7 @@ export function buildModel(spec: Spec, sources: Record<string, string> = {}, roo
   for (const z of spec.zones) refs.set(z.id, { id: z.id, kind: "zone", view: "overview", label: z.name })
   for (const c of spec.components) refs.set(c.id, { id: c.id, kind: "component", view: "overview", label: c.name, title: c.tech })
   for (const s of spec.stories) refs.set(s.id, { id: s.id, kind: "story", view: "stories", label: s.id, title: s.want })
-  for (const f of spec.flows) refs.set(f.id, { id: f.id, kind: "flow", view: "flows", label: f.id, title: f.title })
+  for (const f of spec.flows) refs.set(f.id, { id: f.id, kind: "flow", view: "stories", label: f.id, title: f.title })
   for (const e of spec.endpoints) refs.set(e.id, { id: e.id, kind: "endpoint", view: "api", label: `${e.method} ${e.path}`, title: e.summary })
   for (const t of [...spec.data.tables, ...spec.data.buckets]) refs.set(t.name, { id: t.name, kind: "table", view: "data", label: t.name })
   for (const d of spec.decisions) refs.set(d.id, { id: d.id, kind: "decision", view: "overview", label: d.id, title: d.title })

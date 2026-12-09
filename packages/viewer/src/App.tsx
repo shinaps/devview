@@ -14,12 +14,11 @@ import { storage } from "./lib/storage"
 import { SpecProvider, useSpecData, useUI } from "./lib/store"
 import { Api } from "./views/Api"
 import { Data } from "./views/Data"
-import { Flows } from "./views/Flows"
 import { Overview } from "./views/Overview"
 import { Review } from "./views/Review"
 import { Stories } from "./views/Stories"
 
-const PAGES = { overview: Overview, stories: Stories, flows: Flows, api: Api, data: Data, review: Review }
+const PAGES = { overview: Overview, stories: Stories, api: Api, data: Data, review: Review }
 
 function Shell() {
   const { view, setView, inspector, selected, select } = useUI()
@@ -27,7 +26,7 @@ function Shell() {
   const showSide = inspector && selected !== null
   const [palette, setPalette] = useState(false)
   const wide = useMinWidth("xl")
-  // #review で開いても、レビューのないスペックなら概要を出す
+  // #review や #api で開いても、中身のないビューなら概要を出す
   const Page = PAGES[viewsFor(model.spec).includes(view) ? view : "overview"]
 
   useEffect(() => {

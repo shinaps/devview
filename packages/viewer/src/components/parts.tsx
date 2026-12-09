@@ -1,4 +1,4 @@
-import type { ChangeKind, CodeRef, ComponentKind, ReviewStatusKind } from "@specview/schema"
+import type { ChangeKind, CodeRef, ComponentKind, Impact, ReviewStatusKind } from "@specview/schema"
 import { cva, type VariantProps } from "class-variance-authority"
 import {
   AppWindow,
@@ -28,7 +28,6 @@ import {
   Sparkles,
   SquareTerminal,
   Users,
-  Workflow,
   Zap,
   type LucideIcon,
 } from "lucide-react"
@@ -67,10 +66,9 @@ export const KIND_ICON: Record<ComponentKind, LucideIcon> = {
 export const VIEW_META: Record<View, { label: string; icon: LucideIcon; key: string; group: "設計" | "実装" }> = {
   overview: { label: "概要と構成", icon: Network, key: "1", group: "設計" },
   stories: { label: "ストーリー", icon: Users, key: "2", group: "設計" },
-  flows: { label: "フロー", icon: Workflow, key: "3", group: "設計" },
-  api: { label: "API", icon: Braces, key: "4", group: "設計" },
-  data: { label: "データ", icon: Database, key: "5", group: "設計" },
-  review: { label: "実装レビュー", icon: ScanSearch, key: "6", group: "実装" },
+  api: { label: "API", icon: Braces, key: "3", group: "設計" },
+  data: { label: "データ", icon: Database, key: "4", group: "設計" },
+  review: { label: "実装レビュー", icon: ScanSearch, key: "5", group: "実装" },
 }
 
 /* ---------- ページの骨組み ---------- */
@@ -352,6 +350,25 @@ export function columnTable(model: Model, id: string): string | undefined {
   return model.refs.has(id) ? undefined : model.columns.get(id)
 }
 
+/** 戻せない・費用が増える影響は、ほかより強い色で出す */
+export const impactSevere = (x: Impact) => x.reversible === false || !!x.cost
+
+const factClass = "inline-flex h-5.5 items-center gap-1 rounded-md border px-1.5 text-2xs font-medium whitespace-nowrap"
+const severeClass = "border-[color-mix(in_srgb,var(--color-err)_45%,var(--color-line))] bg-[color-mix(in_srgb,var(--color-err)_10%,transparent)] text-err"
+
+/** 影響の性質(元に戻せるか・費用や負荷・範囲)。判断に効く順に並べ、戻せない・費用増は強い色にする */
+export function ImpactFacts({ impact: x, className }: { impact: Impact; className?: string }) {
+  if (x.reversible === undefined && !x.cost && !x.scope) return null
+  return (
+    <span className={cn("flex flex-wrap items-center gap-1.5", className)}>
+      {x.reversible === false && <span className={cn(factClass, severeClass)}>元に戻せない</span>}
+      {x.reversible === true && <span className={cn(factClass, "border-line text-muted-foreground")}>元に戻せる</span>}
+      {x.cost && <span className={cn(factClass, severeClass, "whitespace-normal")}>費用・負荷: {x.cost}</span>}
+      {x.scope && <span className={cn(factClass, "border-line text-foreground whitespace-normal")}>範囲: {x.scope}</span>}
+    </span>
+  )
+}
+
 /**
  * その要素(列は「テーブル名.列名」)に関わる影響の印。細部を読まなくても目に入るよう、要素の見出しや行に置く
  */
@@ -367,7 +384,10 @@ export function ImpactOf({ id, className }: { id: string; className?: string }) 
           key={x.id}
           data-copy={x.id}
           title={`${x.when} → ${x.then}`}
-          className="inline-flex h-5.5 items-center gap-1 rounded-md border border-[color-mix(in_srgb,var(--color-mod)_45%,var(--color-line))] bg-[color-mix(in_srgb,var(--color-mod)_10%,transparent)] px-1.5 font-mono text-2xs font-medium whitespace-nowrap text-mod"
+          className={cn(
+            "inline-flex h-5.5 items-center gap-1 rounded-md border px-1.5 font-mono text-2xs font-medium whitespace-nowrap",
+            impactSevere(x) ? severeClass : "border-[color-mix(in_srgb,var(--color-mod)_45%,var(--color-line))] bg-[color-mix(in_srgb,var(--color-mod)_10%,transparent)] text-mod",
+          )}
         >
           <Zap size={12} strokeWidth={2.25} aria-hidden="true" />
           {x.id}
