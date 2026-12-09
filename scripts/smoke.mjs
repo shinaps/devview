@@ -203,18 +203,44 @@ const checkWidth = async ([width, zoom]) => {
     const h = await page.locator('[data-col-handle="right"]').boundingBox()
     if (!h) failures.push(`${tag} 本文の幅を変える取っ手がない`)
     else {
+      // 幅を変えても、画面の縦の真ん中にある内容が動かない(読んでいた所が画面の外へ飛ばない)
+      const mid = () => page.evaluate(() => {
+        const m = document.querySelector("main").getBoundingClientRect()
+        const cy = m.top + m.height / 2
+        if (!window.__mid) {
+          const col = document.querySelector("[data-column]").getBoundingClientRect()
+          // 真ん中の高さにかかる、いちばん背の低い段落・部品(図は中の配置が幅で組み変わるので、図の枠を単位にする)
+          const el = [...document.querySelectorAll("[data-column] article :is(p, li, h2, h3, pre, table, .react-flow, [data-block])")].filter((e) => !e.parentElement.closest(".react-flow")).filter((e) => { const r = e.getBoundingClientRect(); return r.height > 0 && r.top <= cy && cy < r.bottom && r.left >= col.left - 1 }).sort((a, b) => a.getBoundingClientRect().height - b.getBoundingClientRect().height)[0]
+          if (!el) return null
+          const r = el.getBoundingClientRect()
+          window.__mid = { el, ratio: (cy - r.top) / r.height }
+        }
+        const r = window.__mid.el.getBoundingClientRect()
+        return r.top + window.__mid.ratio * r.height - cy
+      })
       // 上の拡大でページが送られていても、画面の中の高さで掴む
       const y = Math.max(h.y, 0) + 200
+      await page.evaluate(() => { delete window.__mid })
+      await page.locator("main").evaluate((e) => (e.scrollTop = e.scrollHeight / 3))
+      await page.waitForTimeout(100)
+      const mid0 = await mid()
       await page.mouse.move(h.x + h.width / 2, y)
       await page.mouse.down()
       await page.mouse.move(h.x + h.width / 2 + 100, y, { steps: 5 })
       await page.mouse.up()
       const after = await page.locator("[data-column]").boundingBox()
+      await page.waitForTimeout(300)
+      const mid1 = await mid()
+      if (mid0 === null) failures.push(`${tag} 画面の真ん中に本文が見つからない(幅を変えたときの位置を確かめられない)`)
+      else if (Math.abs(mid1 - mid0) > 4) failures.push(`${tag} 列の幅を変えると、画面の真ん中にあった段落が ${Math.round(mid1 - mid0)}px 動く`)
       if (Math.abs(after.width - m.col.w - 200) > 8) failures.push(`${tag} 取っ手を 100px 動かしても列の幅が左右に 100px ずつ広がらない(${Math.round(after.width - m.col.w)}px)`)
       if (Math.abs(after.x + after.width / 2 - center) > 2) failures.push(`${tag} 幅を変えると列が中央からずれる`)
       await page.locator('[data-col-handle="right"]').dblclick()
       const reset = await page.locator("[data-column]").boundingBox()
       if (Math.abs(reset.width - m.col.w) > 1) failures.push(`${tag} ダブルクリックで元の幅に戻らない`)
+      await page.waitForTimeout(300)
+      const mid2 = await mid()
+      if (mid0 !== null && Math.abs(mid2 - mid0) > 4) failures.push(`${tag} ダブルクリックで元の幅に戻すと、画面の真ん中にあった段落が ${Math.round(mid2 - mid0)}px 動く`)
     }
     // 枠の幅の変化は ResizeObserver で次のフレーム以降に届くので、少し待ってから見る
     await page.waitForTimeout(300)

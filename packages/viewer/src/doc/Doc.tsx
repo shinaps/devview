@@ -9,6 +9,7 @@ import { Expand } from "../components/Expand"
 import { ScopedSpec, useSpecData } from "../lib/store"
 import { highlightLines } from "../lib/highlight"
 import { REM } from "../lib/measure"
+import { useKeepCenter } from "../lib/keepCenter"
 import { ArchCanvas } from "./ArchCanvas"
 import { Compare, FileTree, Stats } from "./Blocks"
 import { StateDiagram } from "./States"
@@ -85,6 +86,8 @@ const savedColumn = () => {
 function Column({ children }: { children: ReactNode }) {
   const [col, setCol] = useState(savedColumn)
   const box = useRef<HTMLDivElement>(null)
+  // 幅を変えても、読んでいた所(画面の真ん中)を動かさない
+  useKeepCenter(box)
   // ドラッグを始めたときの指の位置と列の幅。動かした分の2倍だけ幅を変える(左右対称に広がるので)
   const start = useRef<{ x: number; px: number } | null>(null)
   const save = (v: number) => {
