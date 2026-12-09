@@ -318,7 +318,7 @@ export const Endpoint = z.object({
   /** 特定の CDN やクラウドに寄せないよう自由記述にする。空なら未記入 */
   cache: doc(Text.default(""), "どこで・どれだけ・何で破棄するか。しないなら「しない」"),
   /** 処理がたどる部品の順。API のカードに出す */
-  calls: doc(z.array(Connection.extend({ from: doc(CompId.optional(), "省くとこの API の部品") })).default([]), "この API の処理がたどる部品のつながり。呼び出し元からその先のストアまで。新規・変更の API には書く(構成図でこの API の通る線を強調し、カードに流れを出すのに使う。書かないと check が注意する)"),
+  calls: doc(z.array(Connection.extend({ from: doc(CompId.optional(), "省くとこの API の部品") })).default([]), "この API の処理がたどる部品のつながり。呼び出し元からその先のストアまで。新規・変更の API には書く(API のカードに、呼び出し元からストアまでの流れを手順図か1行で出すのに使う。書かないと check が注意する)"),
   change: Change.optional(),
   // 版を上げた API(POST /v1/charges → POST /v2/payments など)を、削除と新規の2枚に分けずに1枚で読めるように
   before: doc(
@@ -1073,7 +1073,7 @@ export function validate(raw: unknown): Validation {
     })
     // 新規・変更した API は、どの部品をたどるかがわからないと設計を判断できない
     if ((e.change === "new" || e.change === "modified") && !e.calls.length)
-      warnings.push({ path: `endpoints.${i}.calls`, message: `${e.id} は${CHANGE_LABEL[e.change]}ですが、たどる部品(calls)がありません。書くと、構成図でこの API の通る線が強調され、カードに呼び出し元からストアまでの流れが出ます(どこに効く変更かが読めるように)` })
+      warnings.push({ path: `endpoints.${i}.calls`, message: `${e.id} は${CHANGE_LABEL[e.change]}ですが、たどる部品(calls)がありません。書くと、API のカードに呼び出し元からストアまでの流れが出ます(どの部品に効く変更かが読めるように)` })
   })
   spec.data.tables.forEach((t, i) => {
     need(comps.has(t.store), `data.tables.${i}.store`, `ストア "${t.store}" が部品にありません`)

@@ -361,7 +361,7 @@ const MARKS: Record<string, [string, string]> = {
 
 function Cell({ text, o }: { text: string; o: InlineOpts }) {
   // 再発防止策・対応の表の状態は、色つきのピルにする(どれが残っているかを一目で拾えるように)
-  if (text.trim() in TASK_STATUS) return <TaskPill status={text.trim() as TaskStatus} />
+  if (Object.hasOwn(TASK_STATUS, text.trim())) return <TaskPill status={text.trim() as TaskStatus} />
   const m = MARKS[text.trim()]
   if (!m) return <>{inline(text, o)}</>
   return (
