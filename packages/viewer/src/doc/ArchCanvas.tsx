@@ -1032,7 +1032,7 @@ function ElkEdge({ id, data, markerEnd, markerStart }: EdgeProps<Edge<EdgeData>>
             <div
               key={st.row}
               // ラベルにホバーしても線にホバーしたのと同じに扱う(細い線より狙いやすい)
-              onPointerEnter={() => data.onHover(true)}
+              onPointerMove={() => data.onHover(true)}
               onPointerLeave={() => data.onHover(false)}
               data-on={(st.on ?? data.state === "on") || undefined}
               data-must={st.must || undefined}
@@ -1231,12 +1231,19 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
   const [fitted, setFitted] = useState(false)
   const [height, setHeight] = useState(480)
   // ホバー中の部品か線。それに関わる部品と線を浮かせる
-  // ホバーは、立ったときの場面(再生中の光らせる手順)と組で持ち、場面が変わったら外す。手順を選ぶと本文と図が送られ、止まった指の下を通った部品への
-  // ホバー(マウスの入り)だけが残り、出たことが届かないまま、ホバーした部品の扱いが再生の吹き出しより先に立ち続けることがあるため(次に指を動かせば、またホバーが立つ)
+  // ホバーは指の入り(enter)ではなく指の動き(move)で立てる。手順を選ぶと図が描き直され、止まった指の下に部品やラベルが来たり作り直されたりすると、
+  // ブラウザは指を動かしていないのに入りを送り、そのあと要素が消えたり離れたりしても出(leave)を送らないことがある。残ったホバーが
+  // 再生の吹き出しを止めるため、読み手が実際に指を動かしたときだけホバーとする
+  // また、ホバーは立ったときの場面(再生中の光らせる手順)と組で持ち、場面が変わったら外す(指を部品に置いたまま次の手順へ進めても、吹き出しが出るように)
   const activeKey = route?.active?.join(",")
   const [hoverAt, setHoverAt] = useState<{ h: { node: string } | { edge: number }; at?: string } | null>(null)
   const hover = hoverAt && hoverAt.at === activeKey ? hoverAt.h : null
-  const setHover = useCallback((h: { node: string } | { edge: number } | null) => setHoverAt(h && { h, at: activeKey }), [activeKey])
+  // 指の動き(move)のたびに呼ばれるので、同じホバーなら状態を変えない(描き直さない)
+  const setHover = useCallback(
+    (h: { node: string } | { edge: number } | null) =>
+      setHoverAt((prev) => (h && prev && prev.at === activeKey && JSON.stringify(prev.h) === JSON.stringify(h) ? prev : h && { h, at: activeKey })),
+    [activeKey],
+  )
   const rf = useReactFlow()
   const wrap = useRef<HTMLDivElement>(null)
   // オーバーレイの中なら、枠に使える高さ。図を画面いっぱいに大きく描く
@@ -1526,9 +1533,9 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
         nodesFocusable={false}
         edgesFocusable={false}
         elementsSelectable={false}
-        onNodeMouseEnter={(_, n) => n.type === "comp" && setHover({ node: n.id })}
+        onNodeMouseMove={(_, n) => n.type === "comp" && setHover({ node: n.id })}
         onNodeMouseLeave={() => setHover(null)}
-        onEdgeMouseEnter={(_, e) => setHover({ edge: parseInt(e.id.slice(1)) })}
+        onEdgeMouseMove={(_, e) => setHover({ edge: parseInt(e.id.slice(1)) })}
         onEdgeMouseLeave={() => setHover(null)}
         // 読み手の操作(ドラッグ・ピンチ・Ctrl/⌘ + ホイール)だけ印を付ける。プログラムで動かしたときは event がない
         onMoveStart={(e) => e && (moved.current = true)}
