@@ -167,20 +167,31 @@ export function EndpointCard({ e }: { e: Endpoint }) {
         {e.errors.length > 0 && (
           <Part head="エラー">
             <ul className="grid gap-1">
-              {e.errors.map((x, i) => (
-                // HTTP の数字がないエラー(tRPC のエラーコードなど)は、数字の代わりにエラーの名前を赤い列に出す
-                <li key={i} data-error className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-2.5">
-                  <code className="text-err">{x.status ?? x.code}</code>
-                  <span>
-                    {x.status && x.code && <code className="text-xs">{x.code}</code>}
-                    {x.desc && (
-                      <span className={cn(x.status && x.code && "ml-2", "text-muted-foreground")}>
-                        <Prose text={x.desc} />
-                      </span>
+              {e.errors.map((x, i) => {
+                // 削除するエラーは、項目の表と同じく、数字と名前に取り消し線を引く(説明は理由を読めるよう線を引かない)
+                const struck = x.change === "removed" && "line-through decoration-err/70"
+                return (
+                  // HTTP の数字がないエラー(tRPC のエラーコードなど)は、数字の代わりにエラーの名前を赤い列に出す
+                  <li key={i} data-error data-change={x.change} className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-2.5 gap-y-1.5">
+                    <code className={cn("text-err", struck)}>{x.status ?? x.code}</code>
+                    <span className="inline-flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                      {x.status && x.code && <code className={cn("text-xs", struck)}>{x.code}</code>}
+                      {x.desc && (
+                        <span className="text-muted-foreground">
+                          <Prose text={x.desc} />
+                        </span>
+                      )}
+                      {x.change && <Change change={x.change} className="self-center" />}
+                    </span>
+                    {/* そのエラーのときだけ返すヘッダ(429 の Retry-After など)。返す項目と同じ表で、型と必須かを読めるように */}
+                    {x.headers.length > 0 && (
+                      <div data-error-headers className="col-start-2 max-md:col-span-2 max-md:col-start-1">
+                        <Fields fields={x.headers} optional="省略あり" />
+                      </div>
                     )}
-                  </span>
-                </li>
-              ))}
+                  </li>
+                )
+              })}
             </ul>
           </Part>
         )}

@@ -207,6 +207,8 @@ await Promise.all([
   cli("publish", join(root, "scripts/fixtures/er-moved.json"), "-o", join(dir, "er-moved.html")),
   // 手続き型の API・前提の置き場所・IMPORTANT の囲みを確かめる文書も、単独で書き出す
   cli("publish", join(root, "scripts/fixtures/procedure.json"), "-o", join(dir, "procedure.html")),
+  // 実装レビューの根拠・API の変更の区分・エラーのヘッダ・複合索引・新規のテーブルを確かめる文書も、単独で書き出す
+  cli("publish", join(root, "scripts/fixtures/order-history.json"), "-o", join(dir, "order-history.html")),
   // API の変更前と変更後を確かめる文書も、単独で書き出す
   cli("publish", join(root, "scripts/fixtures/api-migration.json"), "-o", join(dir, "api-migration.html")),
   // 運用手順書(コードのコピー・見出しへのリンクなど)も単独で書き出し、サンドボックスの枠で開くページも作る
@@ -268,6 +270,24 @@ await Promise.all([
   if (links.length !== 1 || !links[0].message.includes("#ない")) fail(`見出しへのリンクと行き先のないリンクの見分けが違う(${links.map((w) => w.message).join(" / ")})`)
   const many = run("```devview components\n```", { components: [{ id: "jobs", name: "業務システム", kind: "external", count: 5 }] })
   if (!many.ok || Spec.safeParse({ feature: { id: "x", title: "x" }, components: [{ id: "a", name: "a", kind: "worker", count: 1 }] }).success) fail("部品の count(2以上)の検証が違う")
+}
+
+// check: 見るべき所の対象は「テーブル名.列名」も受ける。すべてのメソッドは ANY(* でも同じ)。エラーに change と headers を書ける。
+// 索引の列はそのテーブルの列で、降順は「列名 DESC」
+{
+  const fail = (m) => failures.push(`[order-history] ${m}`)
+  const spec = JSON.parse(readFileSync(join(root, "scripts/fixtures/order-history.json"), "utf8"))
+  const doc = readFileSync(join(root, "scripts/fixtures/order-history.md"), "utf8")
+  const clean = validate({ ...spec, doc })
+  if (!clean.ok || clean.warnings.length) fail(`見本が check を注意なしで通らない(${[...clean.errors, ...clean.warnings].map((w) => `${w.path} ${w.message}`).join(" / ")})`)
+  if (clean.spec?.endpoints.find((e) => e.id === "E-2")?.method !== "ANY") fail("method の * が ANY に読まれない")
+  if (clean.spec?.endpoints.find((e) => e.id === "E-2")?.errors[0].headers[0]?.name !== "Retry-After") fail("エラーの headers が読まれない")
+  const bad = structuredClone(spec)
+  bad.review.focus[0].targets.push("orders.nothing")
+  if (!validate({ ...bad, doc }).errors.some((e) => e.path === "review.focus.0.targets.2")) fail("見るべき所の対象のない列を check が知らせない")
+  const idx = structuredClone(spec)
+  idx.data.tables[0].indexes[0].columns.push("nothing DESC")
+  if (!validate({ ...idx, doc }).errors.some((e) => e.path === "data.tables.0.indexes.0.columns" && e.message.includes('"nothing"'))) fail("索引のない列を check が知らせない(DESC を除いた列名で照らす)")
 }
 
 // check: 削除する部品をレビューで未実装(missing)にしたら注意する(構成図ではこの印を出さないので、書き手に直してもらう)
@@ -1674,8 +1694,8 @@ const checkDecide = async () => {
   if (sum.head.join(",") !== "1,1,1" || sum.head.join(",") !== sum.list.join(",")) fail(`要約の件数が一覧と合わない(要約 ${sum.head.join(",")}・一覧 ${sum.list.join(",")})`)
   if (sum.tone !== "problems") fail("設計と違う・未実装があるのに、要約が目立たない")
   await page.locator('main header [data-review-summary] [data-count="diff"]').click().catch(() => fail("要約の件数を押せない"))
-  const listSeen = () => page.locator("main article [data-review-list]").evaluate((e) => { const r = e.getBoundingClientRect(); return r.top >= 0 && r.top < innerHeight })
-  if (!(await until(listSeen))) fail("要約の件数を押しても、結果の一覧へ移らない")
+  const rowSeen = () => page.locator('main article [data-review-list] [data-review-item="diff"]').evaluate((e) => { const r = e.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight })
+  if (!(await until(rowSeen))) fail("要約の件数を押しても、結果の一覧のその状態の行へ移らない")
   // 名前を変えた列: 変更前の側は前の名前、変更後の側は今の名前で、名前が変わったことを示す
   const er = page.locator('main article [data-block="er"]').first()
   await er.locator('[data-cell="before:role"]').waitFor({ timeout: 5000 }).catch(() => {})
@@ -1684,6 +1704,89 @@ const checkDecide = async () => {
   if (!left.includes("is_admin") || left.includes("role")) fail(`名前を変えた列の変更前が前の名前で出ない(${left})`)
   if (!right.includes("role") || right.includes("is_admin")) fail(`名前を変えた列の変更後が今の名前で出ない(${right})`)
   if (!(await er.locator('[data-renamed="before"] [data-changed="name"]').count())) fail("名前を変えた列の名前が強調されない")
+  await ctx.close()
+}
+
+// 実装レビュー・API・データの見え方(scripts/fixtures/order-history):
+// - 設計どおりの照合も、根拠(note)を書いたものは一覧に出る。件数を押すと、その状態の行そのものが画面に入り、目次がその節になる
+// - ストーリーの概要(ホバー)の受け入れ条件にチェックの印がなく、照合の結果と根拠が出る
+// - API の概要は、受け取る・返す項目に変更の区分(削除の取り消し線・ピル)を付ける
+// - エラーに変更のピルと返すヘッダが出る。ANY の札
+// - 複合索引は1つの行に列の順と DESC で出て、ER 図の箱からはみ出さない。新規のテーブルは左右に分けない。保持期限の [[ID]] はチップになる
+const checkOrderHistory = async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" })
+  const page = await ctx.newPage()
+  const fail = (m) => failures.push(`[order-history] ${m}`)
+  await page.goto(base + "order-history.html")
+  await page.locator("main article").first().waitFor({ timeout: 10000 }).catch(() => {})
+  await page.evaluate(() => document.fonts.ready)
+  const text = (loc) => loc.first().textContent({ timeout: 3000 }).catch(() => "")
+  const list = page.locator("main article [data-review-list]")
+  if (!(await text(list.locator('[data-review-item="ok"][data-copy="US-1"]'))).includes("0.38")) fail("設計どおりの照合の根拠(note)が一覧に出ない")
+  // 件数を押すと、違いのある行が画面に収まり、目次はその節になる
+  await page.locator('main header [data-review-summary] [data-count="diff"]').click().catch(() => fail("要約の件数を押せない"))
+  const row = list.locator('[data-review-item="diff"]')
+  const inView = () => row.evaluate((e) => { const r = e.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight })
+  if (!(await until(inView))) fail("要約の「設計と違う」を押しても、違いのある行が画面に収まらない")
+  const current = () => text(page.locator('nav[aria-label="目次"] a[aria-current]'))
+  if (!(await until(async () => (await current()) === "設計との照合"))) fail(`件数を押した後の目次の現在地が行の節にならない(${await current()})`)
+  // ストーリーの概要: チェックの印なし、照合の根拠あり
+  await page.locator('main article p button[data-copy="US-1"]').first().hover()
+  const pop = page.locator('[data-slot="hover-card-content"]').filter({ hasText: "注文履歴をすぐに見たい" })
+  await pop.first().waitFor({ timeout: 3000 }).catch(() => fail("ストーリーのチップに指を置いても概要が出ない"))
+  const story = await pop.first().evaluate((e) => ({ bullets: e.querySelectorAll("[data-bullet]").length, checks: e.querySelectorAll("svg.lucide-check").length, note: e.querySelector('[data-review-note="ok"]')?.textContent ?? "" })).catch(() => ({}))
+  if (story.bullets !== 2 || story.checks) fail(`ストーリーの概要の受け入れ条件にチェックの印が付く(点 ${story.bullets}・チェック ${story.checks})`)
+  if (!story.note?.includes("0.38")) fail(`ストーリーの概要に照合の根拠が出ない(${story.note})`)
+  await page.mouse.move(0, 0)
+  // API の概要: 削除した項目は取り消し線と「削除」、受け取る項目も出る
+  await page.locator('main article p button[data-copy="E-1"]').first().hover()
+  const api = page.locator('[data-slot="hover-card-content"]').filter({ hasText: "total_pages" })
+  await api.first().waitFor({ timeout: 3000 }).catch(() => fail("API のチップに指を置いても概要が出ない"))
+  const fields = await api.first().evaluate((e) => {
+    const f = (n) => e.querySelector(`[data-mini-field="${n}"]`)
+    const struck = (n) => getComputedStyle(f(n)?.querySelector("code") ?? e).textDecorationLine
+    return { total: f("total_pages")?.dataset.change, totalText: f("total_pages")?.textContent ?? "", struck: struck("total_pages"), page: f("page")?.dataset.change, cursor: f("cursor")?.textContent ?? "" }
+  }).catch(() => ({}))
+  if (fields.total !== "removed" || !fields.totalText.includes("削除") || !fields.struck?.includes("line-through")) fail(`API の概要で、削除した返す項目に取り消し線と「削除」がない(${fields.totalText} / ${fields.struck})`)
+  if (fields.page !== "removed" || !fields.cursor.includes("新規")) fail("API の概要に、受け取る項目の変更が出ない")
+  await page.mouse.move(0, 0)
+  // エラー: 変更のピル・取り消し線・返すヘッダ。すべてのメソッドの札
+  const errs = await page.evaluate(() => {
+    const card = (id) => document.querySelector(`main article [data-ref="${id}"]`)
+    const e1 = [...(card("E-1")?.querySelectorAll("[data-error]") ?? [])]
+    const e2 = card("E-2")?.querySelector("[data-error]")
+    return {
+      method: card("E-2")?.querySelector("[data-method]")?.textContent,
+      newPill: e1.find((x) => x.dataset.change === "new")?.textContent ?? "",
+      removedStruck: (() => { const x = e1.find((y) => y.dataset.change === "removed")?.querySelector("code"); return x ? getComputedStyle(x).textDecorationLine : "" })(),
+      headers: e2?.querySelector("[data-error-headers]")?.textContent ?? "",
+    }
+  })
+  if (errs.method !== "ANY") fail(`すべてのメソッドの API の札が ANY にならない(${errs.method})`)
+  if (!errs.newPill.includes("新規") || !errs.removedStruck.includes("line-through")) fail(`エラーの新規・削除の区分が出ない(${errs.newPill} / ${errs.removedStruck})`)
+  if (!errs.headers.includes("Retry-After") || !errs.headers.includes("integer")) fail(`エラーの返すヘッダが出ない(${errs.headers})`)
+  // ER 図: 複合索引は1行、新規のテーブルは左右に分けない、保持期限のチップ、はみ出さない
+  const er = page.locator('main article [data-block="er"]').first()
+  await er.locator("[data-index]").first().waitFor({ timeout: 5000 }).catch(() => {})
+  const box = await er.evaluate((root) => {
+    const b = (n) => root.querySelector(`[data-copy="${n}"]`)
+    const inside = (n) => { const o = b(n)?.getBoundingClientRect(); return [...(b(n)?.querySelectorAll("[data-index], [data-retention]") ?? [])].every((e) => { const r = e.getBoundingClientRect(); return o && r.right <= o.right + 0.5 && r.bottom <= o.bottom && e.scrollWidth <= e.clientWidth + 0.5 }) }
+    const idx = [...(b("orders")?.querySelectorAll("[data-index]") ?? [])]
+    return {
+      cols: idx.map((e) => e.querySelector("[data-index-cols]")?.textContent),
+      changes: idx.map((e) => e.dataset.change),
+      removedStruck: idx[1] ? getComputedStyle(idx[1].querySelector("[data-index-cols]")).textDecorationLine : "",
+      newSplit: !!b("order_events")?.hasAttribute("data-split"),
+      newEmpty: b("order_events")?.querySelectorAll("[data-empty]").length,
+      chip: !!b("order_events")?.querySelector('[data-retention] button[data-copy="Q-1"]'),
+      inside: inside("orders") && inside("order_events"),
+    }
+  })
+  if (box.cols.join(" | ") !== "user_id, created_at DESC, id DESC | user_id") fail(`ER 図の箱で、複合索引が列の順と DESC の1行にならない(${box.cols.join(" | ")})`)
+  if (box.changes.join() !== "new,removed" || !box.removedStruck.includes("line-through")) fail(`ER 図の箱で、足した・消した索引の区分が出ない(${box.changes.join()} / ${box.removedStruck})`)
+  if (box.newSplit || box.newEmpty) fail("新規のテーブルの ER 図の箱が、空の変更前の欄と左右に分かれる")
+  if (!box.chip) fail("ER 図の箱の保持期限の [[Q-1]] がチップにならない")
+  if (!box.inside) fail("ER 図の箱の索引・保持期限の行が箱からはみ出す")
   await ctx.close()
 }
 
@@ -2251,7 +2354,8 @@ const checkData = async () => {
   if (r.wasOld !== "DATE" || !r.wasStruck.includes("line-through") || !r.wasText.includes("TIMESTAMP")) fail(`テーブルのカードで、変えた型が「~~DATE~~ → TIMESTAMP」で出ない(${r.wasText} / ${r.wasStruck})`)
   if (!r.added.includes("CLUSTER") || !r.added.includes("追加")) fail(`足したキーの札に「追加」が出ない(${r.added})`)
   if (!r.removed.includes("IDX") || !r.removed.includes("削除") || !r.removedStruck.includes("line-through")) fail(`外したキーの札が取り消し線と「削除」で出ない(${r.removed} / ${r.removedStruck})`)
-  if (r.layoutPart.join(" ") !== "ordered_at" || r.layoutCluster.join(" ") !== "shop_id order_id" || !r.layoutText.includes("分割") || !r.layoutText.includes("クラスタ")) fail(`分割・クラスタの要約の行が「分割: ordered_at / クラスタ: shop_id → order_id」にならない(${r.layoutText})`)
+  // 要約の札は表の札と同じ文字(PART・CLUSTER)
+  if (r.layoutPart.join(" ") !== "ordered_at" || r.layoutCluster.join(" ") !== "shop_id order_id" || !r.layoutText.includes("PART") || !r.layoutText.includes("CLUSTER")) fail(`分割・クラスタの要約の行が「PART ordered_at / CLUSTER shop_id → order_id」にならない(${r.layoutText})`)
   if (new Set(r.tones).size !== 3 || r.tones.some((t) => !t)) fail(`PART・CLUSTER・PK の札が別の色で出ない(${r.tones.join(" / ")})`)
   if (r.overflow.length) fail(`テーブルのカードの表がカードからはみ出す(${r.overflow.join(", ")})`)
   if (!r.tags.includes("PART") || !r.tags.includes("CLUSTER")) fail(`PART・CLUSTER の札が出ない(${r.tags.join(" ")})`)
@@ -2679,6 +2783,7 @@ await Promise.all([
   timed("layout", checkLayout),
   timed("er", checkErLayout),
   timed("decide", checkDecide),
+  timed("order-history", checkOrderHistory),
   timed("procedure", checkProcedure),
   timed("api-migration", checkApiMigration),
   timed("runbook", checkRunbook),

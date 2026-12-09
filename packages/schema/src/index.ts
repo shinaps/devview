@@ -302,14 +302,16 @@ export const Field = z.object({
   },
 })
 
-const Method = z.enum(["GET", "POST", "PUT", "PATCH", "DELETE", "query", "mutation", "subscription", "rpc"])
+const MethodName = z.enum(["GET", "POST", "PUT", "PATCH", "DELETE", "ANY", "query", "mutation", "subscription", "rpc"])
+// 「すべてのメソッド」は ANY。ルーターの書き方(`*`・`all`)で書いても同じに読む
+const Method = z.preprocess((v) => (v === "*" || v === "all" || v === "ALL" ? "ANY" : v), MethodName)
 
 export const Endpoint = z.object({
   id: doc(Id, "E-n"),
   // REST の動詞だけだと、tRPC・GraphQL・gRPC のような手続き名の API を「POST /api/trpc/x」と無理に書くことになるので、手続き型の種類も受ける
   method: doc(
     Method,
-    "REST は `GET` / `POST` / `PUT` / `PATCH` / `DELETE`。手続き名で呼ぶ API(tRPC・GraphQL・gRPC など)は `query`(読む)/ `mutation`(変える)/ `subscription`(購読)/ `rpc`(そのほか)",
+    "REST は `GET` / `POST` / `PUT` / `PATCH` / `DELETE`。すべてのメソッドを受けるなら `ANY`(`*` も可)。手続き名で呼ぶ API(tRPC・GraphQL・gRPC など)は `query`(読む)/ `mutation`(変える)/ `subscription`(購読)/ `rpc`(そのほか)",
   ),
   path: doc(Text, "REST はパス(例: `/photos/:id`)。手続き型(query など)は手続き名(例: `expense.create`)"),
   component: Id,
@@ -330,7 +332,18 @@ export const Endpoint = z.object({
   response: z.object({ status: Text, fields: z.array(Field).default([]) }),
   // HTTP の数字を持たない API(tRPC のエラーコードなど)もあるので、status と code はどちらか一方でよい(両方ないものは check が知らせる)
   errors: doc(
-    z.array(z.object({ status: doc(Text.optional(), "HTTP の状態(例: `404`)"), code: doc(Text.optional(), "エラーの名前(例: `UNAUTHORIZED`)"), desc: Text.default("") })).default([]),
+    z
+      .array(
+        z.object({
+          status: doc(Text.optional(), "HTTP の状態(例: `404`)"),
+          code: doc(Text.optional(), "エラーの名前(例: `UNAUTHORIZED`)"),
+          desc: Text.default(""),
+          change: Change.optional(),
+          // 429 の Retry-After のように、エラーのときだけ返すヘッダがある。説明の文に埋めると、型も必須かも表に出ない
+          headers: doc(z.array(Field).default([]), "そのエラーのときに返すヘッダ(例: 429 の `Retry-After`)。書き方は項目と同じ"),
+        }),
+      )
+      .default([]),
     "`status` と `code` のどちらかは書く。HTTP の数字がない API は `code` だけ",
   ),
 })
@@ -341,7 +354,7 @@ export const Column = z.object({
   type: Text,
   key: doc(
     Text.default(""),
-    "`PK`(主キー) / `UQ`(一意) / `IDX`(インデックス) / `PART`(パーティションのキー) / `CLUSTER`(クラスタのキー)を空白で区切って(例: `PK`、`UQ IDX`、`PART`)。複合主キーは、組になる列それぞれに `PK` を付ける(札に「複合」と出る)。外部キーは `ref` に書く",
+    "`PK`(主キー) / `UQ`(一意) / `IDX`(1列だけの索引。複合索引はテーブルの indexes に) / `PART`(パーティションのキー) / `CLUSTER`(クラスタのキー)を空白で区切って(例: `PK`、`UQ IDX`、`PART`)。複合主キーは、組になる列それぞれに `PK` を付ける(札に「複合」と出る)。外部キーは `ref` に書く",
   ),
   ref: doc(Text.optional(), "外部キーの参照先。`テーブル名.列名` か `テーブル名`(主キーを指す)。ER図に線を引き、`UQ` なら1対1、なければ1対多で描く"),
   null: doc(z.boolean().optional(), "NULL を許すなら true。外部キーなら「相手がいなくてもよい」(0か1)として描く"),
@@ -360,6 +373,19 @@ export const Column = z.object({
   },
 })
 
+/**
+ * テーブルの索引。列ごとの IDX の札では、複合索引が単独の索引の並びに見えるので、1つの索引を1つの定義に書く。
+ * 列の順と降順(DESC)は索引の使われ方を決めるので、書いた順に並べる
+ */
+const IndexDef = z.object({
+  name: doc(Text.optional(), "索引の名前"),
+  columns: doc(z.array(Text).min(1), "列名を索引の順に。降順は `created_at DESC`"),
+  unique: doc(z.boolean().optional(), "一意の索引なら true"),
+  desc: Text.default(""),
+  change: Change.optional(),
+  before: doc(z.object({ columns: z.array(Text).min(1), unique: z.boolean() }).partial().optional(), "変更(modified)の索引の、変更前の値。変わった属性だけを書く"),
+})
+
 export const Table = z.object({
   store: CompId,
   name: Text,
@@ -370,6 +396,7 @@ export const Table = z.object({
   retention: doc(Text.optional(), "保持期限(例: `400日`、`無期限`、`パーティションごとに90日`)。カードとER図の箱に出す"),
   accessedBy: doc(z.array(Id).default([]), "部品 id"),
   columns: z.array(Column).default([]),
+  indexes: doc(z.array(IndexDef).default([]), "索引(複合索引も1つで)。カードと ER 図の箱に1つの索引として出す。複合索引の列に key の IDX を付けない(単独の索引があるように見える)"),
 })
 
 export const Bucket = z.object({
@@ -436,7 +463,7 @@ export const CodeRef = z.object({ path: doc(Text, "リポジトリのルート�
 export const ReviewItem = z.object({
   target: doc(Id, "要素の ID"),
   status: ReviewStatus,
-  note: doc(Text.default(""), "diff なら設計とどう違うか、missing なら何が残っているか"),
+  note: doc(Text.default(""), "ok なら確かめた根拠(測った値など)、diff なら設計とどう違うか、missing なら何が残っているか"),
   code: z.array(CodeRef).default([]),
 })
 /** 人が重点的に見るべき観点。impact は、設計の impacts に書いていない影響(波及・副作用)がコードにあったもの */
@@ -451,7 +478,7 @@ export const Focus = z.object({
   aspect: FocusAspect,
   why: doc(Text.default(""), "なぜ見るべきか、何に効くか"),
   ask: doc(Text.optional(), "人に決めてほしいこと"),
-  targets: doc(z.array(Id).default([]), "関係する設計の要素"),
+  targets: doc(z.array(Id).default([]), "関係する設計の要素の ID か「テーブル名.列名」"),
   code: doc(z.array(CodeRef).default([]), "照らし合わせる箇所を読む順に"),
 })
 const Review = doc(
@@ -502,6 +529,13 @@ type Step = z.infer<typeof Step>
 export type Endpoint = z.infer<typeof Endpoint>
 export type Field = z.infer<typeof Field>
 export type Column = z.infer<typeof Column>
+export type IndexDef = z.infer<typeof IndexDef>
+
+/** 索引の列の書き方「created_at DESC」を、列名と降順に分ける */
+export function indexColumn(text: string): { name: string; desc: boolean } {
+  const m = /^(.*?)\s+(ASC|DESC)$/i.exec(text.trim())
+  return m ? { name: m[1], desc: m[2].toUpperCase() === "DESC" } : { name: text.trim(), desc: false }
+}
 
 /** 列の外部キーの参照先。以前の書き方(key に「→ 参照先」)も読む */
 export function columnRef(c: Pick<Column, "key" | "ref">): string | undefined {
@@ -1226,13 +1260,32 @@ export function validate(raw: unknown): Validation {
     })
   }
   spec.endpoints.forEach((e, i) => {
-    e.errors.forEach((x, j) => need(!!(x.status || x.code), `endpoints.${i}.errors.${j}`, `${e.id} のエラーに status(HTTP の状態)か code(エラーの名前)を書いてください`))
+    e.errors.forEach((x, j) => {
+      need(!!(x.status || x.code), `endpoints.${i}.errors.${j}`, `${e.id} のエラーに status(HTTP の状態)か code(エラーの名前)を書いてください`)
+      checkFields(x.headers, `endpoints.${i}.errors.${j}.headers`)
+      checkFieldChanges(e.id, x.headers, `endpoints.${i}.errors.${j}.headers`)
+    })
     checkFields(e.request, `endpoints.${i}.request`)
     checkFields(e.response.fields, `endpoints.${i}.response.fields`)
     checkFieldChanges(e.id, e.request, `endpoints.${i}.request`)
     checkFieldChanges(e.id, e.response.fields, `endpoints.${i}.response.fields`)
   })
   spec.data.tables.forEach((t, i) => checkFields(t.columns, `data.tables.${i}.columns`))
+  // 索引: 列はそのテーブルにあるもの。名前は一意
+  spec.data.tables.forEach((t, i) => {
+    const names = new Set(t.columns.map((c) => c.name))
+    const seenIdx = new Set<string>()
+    t.indexes.forEach((x, j) => {
+      const p = `data.tables.${i}.indexes.${j}`
+      for (const [k, col] of [...x.columns, ...(x.before?.columns ?? [])].entries())
+        need(names.has(indexColumn(col).name), `${p}.columns`, `${t.name} の索引の列 "${indexColumn(col).name}" がテーブルにありません(${k < x.columns.length ? "columns" : "before.columns"})`)
+      if (x.name) {
+        if (seenIdx.has(x.name)) errors.push({ path: `${p}.name`, message: `${t.name} の索引 "${x.name}" が重複しています` })
+        seenIdx.add(x.name)
+      }
+      if (x.change === "modified" && !x.before) warnings.push({ path: p, message: `${t.name} の索引${x.name ? ` "${x.name}"` : ""} は変更(modified)ですが、変更前の値(before)がありません。列の並びを変えたなら before: { columns: [...] } を書いてください` })
+    })
+  })
 
   // 置き換え先は削除した要素にだけ書く
   for (const x of elements(spec)) {
@@ -1263,7 +1316,7 @@ export function validate(raw: unknown): Validation {
     spec.review.focus.forEach((f, i) => {
       if (focusIds.has(f.id) || all.has(f.id)) errors.push({ path: `review.focus.${i}.id`, message: `ID "${f.id}" が重複しています` })
       focusIds.add(f.id)
-      f.targets.forEach((t, j) => need(all.has(t), `review.focus.${i}.targets.${j}`, `参照 "${t}" がありません`))
+      f.targets.forEach((t, j) => need(all.has(t) || columns.has(t), `review.focus.${i}.targets.${j}`, `参照 "${t}" がありません(要素ID か「テーブル名.列名」)`))
       if (!f.code.length) warnings.push({ path: `review.focus.${i}.code`, message: `${f.id} に見るべきコード(code)がありません` })
     })
     if (spec.review.focus.length > MAX_FOCUS)

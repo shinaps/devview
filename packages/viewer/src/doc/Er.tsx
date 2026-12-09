@@ -1,7 +1,9 @@
-import { columnKeys, columnRef, primaryKey, type ChangeKind, type Column, type Table } from "@shinaps/devview-schema"
+import { columnKeys, columnRef, primaryKey, type ChangeKind, type Column, type IndexDef, type Table } from "@shinaps/devview-schema"
 import { Clock, Database } from "lucide-react"
 import { Fragment, useRef, useState } from "react"
-import { Change, DIFF_BG, DIFF_NUM, KindIcon } from "../components/parts"
+import { Change, DIFF_BG, DIFF_NUM, inlineIdOnly, KindIcon } from "../components/parts"
+import { Prose } from "../components/Markdown"
+import { IndexColumns } from "./Data"
 import { useFitLayout, ZoomPane } from "../components/ZoomPane"
 import { type Aim } from "../lib/fit"
 import { FONT, rem, textWidth, useFontsVersion } from "../lib/measure"
@@ -78,10 +80,17 @@ function relations(tables: Table[]): Rel[] {
 }
 
 /**
- * 箱を左右(変更前・変更後)に分けるテーブル: 変更のあるテーブルはすべて。コードの差分の左右表示と同じく、
- * テーブルごと新規なら左(変更前)を空に、削除なら右(変更後)を空にする(どの変更も同じ形で読めるように)
+ * 箱を左右(変更前・変更後)に分けるテーブル: 列に変更があり、変更前と変更後の両方に列があるもの。
+ * コードの差分の1枚表示と同じく、片側が丸ごと空になるテーブル(テーブルごと新規・削除)は分けず、1つの箱と見出しのピルで示す
+ * (空の「変更前」の欄が幅の半分を取り、列が狭く詰まるため)
  */
-const isSplit = (t: Table) => t.change === "new" || t.change === "removed" || t.columns.some((c) => c.change)
+const isSplit = (t: Table) =>
+  t.change !== "new" && t.change !== "removed" && t.columns.some((c) => c.change) && t.columns.some((c) => c.change !== "new") && t.columns.some((c) => c.change !== "removed")
+
+/** 索引の行の札。一意の索引は UQ */
+const indexKind = (x: IndexDef) => (x.unique ? "UQ" : "IDX")
+/** 索引の行の文字(幅を測るため。描くのは IndexColumns と同じ並び) */
+const indexText = (x: IndexDef) => x.columns.join(", ")
 
 /** 箱の片側の1行に並べる列の定義。変わったかは語の単位で比べる(参照先は線で見せるので行には出さないが、変わったかには含める) */
 type Def = { keys: string; name: string; type: string; ref: string }
@@ -135,16 +144,18 @@ const rowCenter = (i: number, tops: number[]) => (i < 0 ? HEAD / 2 : tops[i] + R
  * 1つのテーブルに入る線は列の行ごとに分かれ、同じ親の列から出る線だけが幹を共有する。
  * 層に分けて並べる配置(ELK)は使わない: つながりの深さだけ段が増えて縦1列に伸び、層をまたぐ線が図の外周を回るため
  */
-async function layout(tables: Table[], rels: Rel[], aim: Aim, stores: Map<string, string>): Promise<Laid> {
+async function layout(tables: Table[], rels: Rel[], aim: Aim, stores: Map<string, string>, plain: (text: string) => string): Promise<Laid> {
   // 説明の高さを測るので、文字の形が決まってから並べる
   await document.fonts?.ready
   const sizes = new Map(
     tables.map((t) => {
       const split = isSplit(t)
-      const descs = t.columns.map((c) => c.desc).filter(Boolean)
+      const descs = t.columns.map((c) => c.desc).filter(Boolean).map(plain)
       const descW = Math.max(0, ...descs.map((d) => textWidth(d, FONT.fine, 400)))
-      const tableDescW = t.desc ? textWidth(t.desc, FONT.fine, 400) : 0
-      const retW = t.retention ? rem(1.25) + textWidth(`保持期限 ${t.retention}`, FONT.fine, 400) : 0
+      const tableDescW = t.desc ? textWidth(plain(t.desc), FONT.fine, 400) : 0
+      const retW = t.retention ? rem(1.25) + textWidth(`保持期限 ${plain(t.retention)}`, FONT.fine, 400) : 0
+      // 索引の行: 札・列の並び・ピル(新規・削除など)
+      const idxW = Math.max(0, ...t.indexes.map((x) => textWidth(indexKind(x), FONT.fine, 600, true) + GAP / 2 + textWidth(indexText(x), FONT.fine, 400, true) + (x.change ? GAP / 2 + PILL : 0)))
       const store = stores.get(t.store) ?? t.store
       const head = PAD * 2 + ICON + textWidth(t.name, FONT.base, 600) + GAP + textWidth(store, FONT.fine, 400) + (t.change ? PILL + GAP : 0)
       const info = (w: number) => Math.min(DESC_MAX, Math.max(w, 0)) + PAD * 2
@@ -161,7 +172,7 @@ async function layout(tables: Table[], rels: Rel[], aim: Aim, stores: Map<string
         // 列の説明は片側(今の定義の側)の列名の頭にそろえて出す。片側の幅は説明のために少しだけ広げ、長い説明は折り返す
         descX = MARK + (keyW ? keyW + GAP : 0)
         const descHalf = descs.length ? Math.min(DESC_MAX / 2, descW) + descX + PAD : 0
-        w = Math.ceil(Math.max(head, 2 * half, 2 * descHalf, info(tableDescW), info(retW)))
+        w = Math.ceil(Math.max(head, 2 * half, 2 * descHalf, info(tableDescW), info(retW), info(idxW)))
         // 左右の片側は、箱の枠(左右 1px ずつ)の内側を半分ずつ使う(枠の分まで並べると、右の側の端が枠で切れる)
         sp = { half: (w - 2) / 2, keyW, nameW, typeW }
       } else {
@@ -171,17 +182,20 @@ async function layout(tables: Table[], rels: Rel[], aim: Aim, stores: Map<string
         const typeW = Math.max(0, ...t.columns.map((c) => textWidth(c.type + (c.null ? " NULL" : ""), FONT.sm, 400, true)))
         descX = PAD + (keyW ? keyW + GAP : 0)
         const body = descX + nameW + GAP + typeW + PAD
-        w = Math.ceil(Math.max(rem(13), body, head, info(tableDescW), info(retW), descs.length ? Math.min(DESC_MAX, descW) + descX + PAD : 0))
+        w = Math.ceil(Math.max(rem(13), body, head, info(tableDescW), info(retW), info(idxW), descs.length ? Math.min(DESC_MAX, descW) + descX + PAD : 0))
       }
       // 文字が並ぶ幅は、箱の枠(左右 1px ずつ)の内側で測る(枠の分だけ広く測ると、描いたときに1行多く折り返して切れる)
       const inner = w - 2
-      const infoH = t.desc || t.retention ? INFO_PY * 2 + (t.desc ? measureText(t.desc, inner - PAD * 2, DESC) : 0) + (t.retention ? INFO_LINE : 0) : 0
+      const infoH =
+        t.desc || t.retention || t.indexes.length
+          ? INFO_PY * 2 + (t.desc ? measureText(plain(t.desc), inner - PAD * 2, DESC) : 0) + (t.retention ? INFO_LINE : 0) + t.indexes.length * INFO_LINE
+          : 0
       const tops: number[] = []
       let y = HEAD + infoH + (split ? SUB : 0)
       for (const c of t.columns) {
         tops.push(y)
         // 左右に分けた箱では、説明は片側の幅に収める
-        y += ROW + (c.desc ? measureText(c.desc, (sp ? sp.half : inner) - descX - PAD, DESC) - DESC_UP + DESC_PB : 0)
+        y += ROW + (c.desc ? measureText(plain(c.desc), (sp ? sp.half : inner) - descX - PAD, DESC) - DESC_UP + DESC_PB : 0)
       }
       // 箱の枠(上下 1px ずつ)の分を足す。足さないと最後の行の説明の下が枠の内側で切れる
       const h = Math.ceil((t.columns.length ? y : y + ROW) + 2)
@@ -419,7 +433,7 @@ function ColumnDesc({ c, x }: { c: Column; x: number }) {
   if (!c.desc) return null
   return (
     <div data-col-desc className={DESC} style={{ marginTop: -DESC_UP, paddingLeft: x, paddingRight: PAD, paddingBottom: DESC_PB }}>
-      {c.desc}
+      <Prose text={c.desc} />
     </div>
   )
 }
@@ -458,15 +472,37 @@ function TableBox({ b, dim, onHover }: { b: Box; dim: boolean; onHover: (on: boo
         <div className="grid content-center border-b border-line" style={{ height: b.info, paddingInline: PAD }}>
           {t.desc && (
             <p data-table-desc className={DESC}>
-              {t.desc}
+              <Prose text={t.desc} />
             </p>
           )}
           {t.retention && (
             <p data-retention className="flex items-center gap-1 font-sans text-fine whitespace-nowrap text-muted-foreground" style={{ height: INFO_LINE }}>
               <Clock aria-hidden="true" className="flex-none text-faint" />
-              保持期限 {t.retention}
+              <span>
+                保持期限 <Prose text={t.retention} />
+              </span>
             </p>
           )}
+          {/* 索引は1つを1行に(複合索引を列ごとの IDX で描くと、単独の索引がいくつもあるように見える)。名前は指を置くと出る */}
+          {t.indexes.map((x, i) => {
+            const struck = x.change === "removed" && "line-through decoration-err/70"
+            return (
+              <p
+                key={i}
+                data-index={x.name ?? x.columns.join(",")}
+                data-change={x.change}
+                title={[x.name, x.change === "modified" && x.before?.columns ? `変更前: ${x.before.columns.join(", ")}` : ""].filter(Boolean).join("\n") || undefined}
+                className="flex items-center font-mono text-fine whitespace-nowrap"
+                style={{ height: INFO_LINE, gap: GAP / 2 }}
+              >
+                <span className={cn("font-semibold text-primary", struck)}>{indexKind(x)}</span>
+                <span data-index-cols className={cn("text-ink", struck)}>
+                  <IndexColumns columns={x.columns} />
+                </span>
+                {x.change && <Change change={x.change} />}
+              </p>
+            )
+          })}
         </div>
       )}
       {b.split && (
@@ -620,6 +656,13 @@ export function ErDiagram({ tables }: { tables: Table[] }) {
   const rels = relations(tables)
   // 見出しに出す置き場所の名前(箱の幅を決めるのに要る)
   const stores = new Map(tables.map((t) => [t.store, model.components.get(t.store)?.name ?? t.store]))
+  // 説明の [[ID]] はチップで描くので、幅と高さはチップに出る文字で測る(チップの枠と余白の分に1字、名前で出るチップはアイコンの分にもう1字足す)
+  const plain = (text: string) =>
+    text.replace(/\[\[([^\]]+)\]\]/g, (_, raw: string) => {
+      const id = raw.trim()
+      const ref = model.refs.get(id)
+      return inlineIdOnly(ref) ? `${id}\u2003` : `${ref?.label ?? id}\u2003\u2003`
+    })
   // tables は描くたびに新しい配列になるので、中身で比べる
   // 文字の形を読み終えたら並べ直す(説明の行数と箱の幅は、実際の文字の形で測るため)
   const fonts = useFontsVersion()
@@ -629,7 +672,7 @@ export function ErDiagram({ tables }: { tables: Table[] }) {
   const { ref, laid, onMove } = useFitLayout(key, (aim) => {
     if (memo.current.key !== key) memo.current = { key, byWidth: new Map() }
     const m = memo.current.byWidth
-    if (!m.has(aim.width)) m.set(aim.width, layout(tables, rels, aim, stores))
+    if (!m.has(aim.width)) m.set(aim.width, layout(tables, rels, aim, stores, plain))
     return m.get(aim.width)!
   })
   return (
