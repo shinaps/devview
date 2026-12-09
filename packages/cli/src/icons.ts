@@ -139,10 +139,13 @@ const ICON_MAX = 100 * 1024
 /** キャッシュの中のファイル。名前は対応表のキーから作り、zip の中のパスは使わない(zip のパスでキャッシュの外に書かないため) */
 const cached = (key: string) => join(iconCache(), `${key}.svg`)
 
-/** 文書で使っている service(データの部品・ゾーンと、文書の中にその場で書いた構成図の分) */
+/**
+ * 文書で使っている service(データの部品・ゾーンと、文書の中にその場で書いた構成図の分)。
+ * 自分の icon(埋め込み済みの data URL)で描く部品の分は入れない(HTML に使わない画像を入れない)
+ */
 function usedServices(spec: Spec): Set<string> {
   const specs = [spec, ...parseDoc(spec.doc ?? "").flatMap((b) => (b.type === "arch" && b.inline ? [parseInlineArch(b.inline)] : [])).flatMap((r) => ("spec" in r ? [r.spec] : []))]
-  return new Set(specs.flatMap((s) => [...s.components.map((c) => c.service), ...s.zones.map(zoneService)]).filter((k): k is string => !!k))
+  return new Set(specs.flatMap((s) => [...s.components.map((c) => (c.icon?.startsWith("data:") ? undefined : c.service)), ...s.zones.map(zoneService)]).filter((k): k is string => !!k))
 }
 
 /** 文書で使っていて、キャッシュにある公式アイコンを data URL で。HTML には使ったものだけを入れる */

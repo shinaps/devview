@@ -103,8 +103,15 @@ execFileSync("pnpm", ["catalog", "-o", join(dir, "catalog.html")], { cwd: root, 
   const text = readFileSync(join(dir, "cloudicon.html"), "utf8")
   const icons = JSON.parse(text.match(/<script type="application\/json" id="spec">([\s\S]*?)<\/script>/)[1]).icons
   const keys = Object.keys(icons).sort().join(" ")
-  if (keys !== "gcp/cloud-run gcp/cloud-sql gcp/vpc") failures.push(`[cloud icon] 文書で使った公式アイコンだけが入っていない(${keys})`)
+  // api は自分の icon で描くので、gcp/cloud-run の公式アイコンは入れない
+  if (keys !== "gcp/cloud-sql gcp/vpc") failures.push(`[cloud icon] 文書で使った公式アイコンだけが入っていない(${keys})`)
   if (text.includes(readFileSync(join(iconFixtures, "aws/lambda.svg")).toString("base64"))) failures.push("[cloud icon] 使っていない公式アイコンが HTML に入っている")
+  // 文書の中にその場で書いた構成図(データなしの文書だけ)の service からも選ぶ
+  const inline = readFileSync(join(root, "catalog/parts.md"), "utf8").match(/```devview\n(\{\n  "zones"[\s\S]*?\n\})\n```/)[1]
+  writeFileSync(join(repo, "inline.md"), `# その場の構成図\n\n\`\`\`devview\n${inline}\n\`\`\`\n`)
+  execFileSync("node", [join(root, "packages/cli/bin/devview.js"), "publish", join(repo, "inline.md"), "-o", join(dir, "inline-icon.html")], { stdio: "ignore", env: { ...process.env, DEVVIEW_ICONS: iconFixtures } })
+  const inlineKeys = Object.keys(JSON.parse(readFileSync(join(dir, "inline-icon.html"), "utf8").match(/<script type="application\/json" id="spec">([\s\S]*?)<\/script>/)[1]).icons).sort().join(" ")
+  if (inlineKeys !== "gcp/cloud-run gcp/cloud-sql gcp/vpc") failures.push(`[cloud icon] その場で書いた構成図の公式アイコンが入っていない(${inlineKeys})`)
 }
 
 // 構成図の箱の文字・線と見出し・影響の ID を確かめる構成は、単独でも書き出す(最初に開く文書にする)
@@ -1034,7 +1041,7 @@ const checkInfra = async () => {
   const src = (id) => arch.evaluate((a, id) => a.querySelector(`.react-flow__node-comp[data-id="${id}"] [data-icon] img`)?.getAttribute("src") ?? "", id)
   const b64 = (f) => readFileSync(f).toString("base64")
   if (!(await src("db")).includes(b64(join(iconFixtures, "gcp/cloud-sql.svg")))) failures.push("[cloud icon] service の公式アイコンが部品に描かれていない(db)")
-  if ((await src("api")).includes(b64(join(iconFixtures, "gcp/cloud-run.svg")))) failures.push("[cloud icon] 部品に書いた icon より公式アイコンが優先されている(api)")
+  if (!(await src("api")).includes(b64(join(dir, "iconcase/run.svg")))) failures.push("[cloud icon] 部品に書いた icon より公式アイコンが優先されている(api)")
   if (await src("lb")) failures.push("[cloud icon] キャッシュにない公式アイコンの部品に画像が出ている(lb)")
   const zoneIcon = await arch.evaluate((a) => a.querySelector('.react-flow__node-zone[data-id="zone:vpc"] [data-zone-icon]')?.getAttribute("src") ?? "")
   if (!zoneIcon.includes(b64(join(iconFixtures, "gcp/vpc.svg")))) failures.push("[cloud icon] ゾーンの見出しに公式アイコンが出ていない(vpc)")
