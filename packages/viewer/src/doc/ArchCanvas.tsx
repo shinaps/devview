@@ -906,9 +906,10 @@ function ElkEdge({ data, markerEnd, markerStart }: EdgeProps<Edge<EdgeData>>) {
               className={cn(
                 "nodrag nopan pointer-events-auto absolute rounded-sm border border-line-2 bg-panel text-center text-fine font-medium whitespace-nowrap text-muted-foreground",
                 data.removed && "text-err line-through",
-                row.must && "border-mod/50 text-mod",
                 row.note && "font-normal",
                 (row.on ?? data.state === "on") && "border-primary-ring bg-primary-soft text-primary",
+                // 見落とすと困る手順は、いまの手順として光らせているとき以外は印の色にする(再生していない図で、線ごと光っていても見分けられるように)
+                row.must && !row.on && "border-mod/50 bg-panel text-mod",
                 data.state === "dim" && "opacity-45",
               )}
               style={{ width: box.w, height: LABEL_H, lineHeight: `${LABEL_H - 2}px`, transform: `translate(${box.x}px, ${box.y + k * LABEL_H}px)` }}
