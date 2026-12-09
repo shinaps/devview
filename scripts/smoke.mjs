@@ -1188,6 +1188,63 @@ const checkLayout = async () => {
   await ctx.close()
 }
 
+// テーブルの多い ER 図(カタログの15テーブル)を 1440px の幅で: 箱が横にも並んで図が低くなり、線は両端の箱の近くだけを通り、
+// 1つのテーブルに入る線は列の行ごとに分かれる。大きく見るで開いた直後は、全体が枠に入るか、図の上端・中央から始まる
+const checkErLayout = async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" })
+  const page = await ctx.newPage()
+  const fail = (m) => failures.push(`[er] ${m}`)
+  await page.goto(base + "catalog.html")
+  const er = page.locator('main [data-block="er"]').filter({ has: page.locator('[data-copy="audit_logs"]') }).filter({ has: page.locator('[data-copy="plans"]') }).first()
+  await er.scrollIntoViewIfNeeded().catch(() => {})
+  if (!(await until(async () => (await er.locator("[data-copy]").count()) >= 10 && (await er.locator("[data-rel]").count()) > 0, 8000))) {
+    fail("テーブルの多い ER 図が見つからない")
+    return ctx.close()
+  }
+  await page.waitForTimeout(300)
+  // 線から離れてよい量。線を引くときに、両端の箱を囲む矩形の外へ出てよい量(4rem)と、升の丸めの分
+  const slack = 72
+  const g = await er.evaluate((e, slack) => {
+    const view = e.querySelector("[data-zoom-view]")
+    const boxes = new Map([...view.querySelectorAll("[data-copy]")].map((b) => [b.dataset.copy, { x: b.offsetLeft, y: b.offsetTop, w: b.offsetWidth, h: b.offsetHeight }]))
+    const list = [...boxes.values()]
+    const side = list.some((a) => list.some((b) => a !== b && a.y < b.y + b.h && b.y < a.y + a.h && (a.x + a.w <= b.x || b.x + b.w <= a.x)))
+    const sum = list.reduce((s, b) => s + b.h, 0)
+    const far = []
+    const ends = new Map()
+    for (const r of view.querySelectorAll("g[data-rel]")) {
+      const d = r.querySelector("path").getAttribute("d")
+      const n = (d.match(/-?[\d.]+/g) ?? []).map(Number)
+      const pts = n.reduce((a, v, i) => (i % 2 ? (a[a.length - 1].y = v, a) : [...a, { x: v, y: 0 }]), [])
+      const a = boxes.get(r.dataset.from), b = boxes.get(r.dataset.to)
+      if (!a || !b || !pts.length) continue
+      const u = { l: Math.min(a.x, b.x) - slack, r: Math.max(a.x + a.w, b.x + b.w) + slack, t: Math.min(a.y, b.y) - slack, b: Math.max(a.y + a.h, b.y + b.h) + slack }
+      if (pts.some((p) => p.x < u.l || p.x > u.r || p.y < u.t || p.y > u.b)) far.push(r.dataset.rel)
+      // 子の側(外部キーの列)の端の点。同じテーブルに入る線は、どれも違う点に入る
+      const p = pts[pts.length - 1]
+      const key = `${r.dataset.to}@${Math.round(p.x)},${Math.round(p.y)}`
+      ends.set(key, [...(ends.get(key) ?? []), r.dataset.rel])
+    }
+    return { side, sum, height: view.offsetHeight, far, same: [...ends.values()].filter((v) => v.length > 1).map((v) => v.join(" と ")) }
+  }, slack)
+  if (!g.side) fail("1440px の幅で、テーブルの箱が横に並んでいない(縦1列)")
+  if (g.height > g.sum * 0.9) fail(`図の高さ(${g.height}px)が、箱の高さの合計(${g.sum}px)よりはっきり低くない`)
+  if (g.far.length) fail(`両端のテーブルから離れて大回りする線がある: ${g.far.slice(0, 3).join(", ")}`)
+  if (g.same.length) fail(`同じテーブルの同じ点に入る線がある: ${g.same.slice(0, 3).join(" / ")}`)
+  // 大きく見る: 開いた直後は、全体が枠に入るか、入らなければ図の上端から(横は中央)
+  await er.locator(":scope > [data-expand]").click()
+  const ov = page.locator("[data-overlay]")
+  await until(async () => (await ov.locator("[data-copy]").count()) >= 10, 5000).catch(() => {})
+  await page.waitForTimeout(400)
+  const o = await ov.evaluate((e) => {
+    const f = e.querySelector('[role="group"]').getBoundingClientRect()
+    const v = e.querySelector("[data-zoom-view]").getBoundingClientRect()
+    return { inside: v.left >= f.left - 1 && v.right <= f.right + 1 && v.top >= f.top - 1 && v.bottom <= f.bottom + 1, top: v.top - f.top, mid: v.left + v.width / 2 - (f.left + f.width / 2) }
+  })
+  if (!o.inside && (o.top < 0 || o.top > 40 || Math.abs(o.mid) > 2)) fail(`大きく見るで開いた直後に、全体が枠に入らず、図の上端・中央からも始まらない(上 ${Math.round(o.top)}px・中心のずれ ${Math.round(o.mid)}px)`)
+  await ctx.close()
+}
+
 // 未決事項のカードに決める人・期限・推す理由が出る。見出しより前の未決事項は目次から辿れる。
 // 実装レビューの照合の件数が題の直下に出て、末尾の一覧と合う。名前を変えた列は、ER 図の変更前の側に前の名前で出る
 const checkDecide = async () => {
@@ -1492,6 +1549,7 @@ await Promise.all([
   timed("serve", checkServe),
   timed("infra", checkInfra),
   timed("layout", checkLayout),
+  timed("er", checkErLayout),
   timed("decide", checkDecide),
   timed("procedure", checkProcedure),
   ...["icon.html", ...archFiles.map((f) => `${f.split("/").pop()}.html`)].flatMap((f) => [1280, 800].map((w) => timed(`arch ${f} ${w}`, () => checkArch([f, w])))),
