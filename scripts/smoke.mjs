@@ -810,8 +810,14 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
           const part = btn.locator("xpath=..")
           const kind = (await part.getAttribute("data-block")) ?? "表"
           // ボタンは部品の枠のすぐ上に置き、枠の縁にまたがせない(枠線がボタンを横切って見える)
-          const straddle = await btn.evaluate((b) => b.getBoundingClientRect().bottom - b.parentElement.getBoundingClientRect().top)
+          // 前の部品の枠の下の縁にもかからない
+          const [straddle, prev] = await btn.evaluate((b) => {
+            const r = b.getBoundingClientRect()
+            const p = b.parentElement.previousElementSibling?.getBoundingClientRect()
+            return [r.bottom - b.parentElement.getBoundingClientRect().top, p && p.height && p.right > r.left ? p.bottom - r.top : 0]
+          })
           if (straddle > 0.5) failures.push(`spec ${s} ${name} ${scheme} ${kind} の大きく見るボタンが、枠の上の縁に ${Math.round(straddle)}px かかる`)
+          if (prev > 0.5) failures.push(`spec ${s} ${name} ${scheme} ${kind} の大きく見るボタンが、前の要素に ${Math.round(prev)}px かかる`)
           await btn.click()
           const ov = app.locator("[data-overlay]")
           await ov.waitFor({ timeout: 3000 })

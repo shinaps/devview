@@ -6,7 +6,7 @@ import { cn } from "../lib/utils"
 
 /** 系列の色の順。5つ目からは色を作らず、グラフを分けてもらう(check ではなく描く側で4つまでにする) */
 const SERIES = ["var(--color-series-1)", "var(--color-series-2)", "var(--color-series-3)", "var(--color-series-4)"]
-/** 幅は枠に合わせて測る(viewBox で拡大すると、広い画面で文字まで大きくなる)。高さは決めておく */
+/** 幅は枠に合わせて測る(viewBox で拡大すると、広い画面で文字まで大きくなる)。高さは決めておく(出来事・範囲の名前が2段以上になれば、その分だけ高くする) */
 const H = rem(18)
 /** 桁ごとに分けたときの、1つのグラフの線を描く所の高さ。縦に並べるので1枚のときより低くする(4枚で画面を埋めないように) */
 const SPLIT_PLOT = rem(9)
@@ -198,7 +198,8 @@ export function LineChart({ chart }: { chart: Chart }) {
   // 枠の上下の余白と枠線(1.5rem ほど)、各グラフの凡例の行(LEGEND)とグラフの間(0.75rem)を引いた残りを、グラフの数で分ける。文書の中の高さより低くはしない
   const LEGEND = rem(1.75)
   const plotH = (() => {
-    const normal = split ? SPLIT_PLOT : H - margins[0].top - margins[0].bottom
+    // 名前の段が増えても、線を描く所は縮めない(段の分だけグラフを高くする)
+    const normal = split ? SPLIT_PLOT : H - BASE.top - BASE.bottom
     if (overlay === null) return normal
     const room = overlay - rem(1.5) - groups.length * LEGEND - (groups.length - 1) * rem(0.75) - margins.reduce((a, m) => a + m.top + m.bottom, 0)
     return Math.max(normal, Math.floor(room / groups.length))

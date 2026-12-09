@@ -22,6 +22,8 @@ export function textWidth(text: string, size: number, weight: number, mono = fal
 }
 
 let probe: HTMLSpanElement | null = null
+const cssCache = new Map<string, number>()
+let cssFonts = -1
 
 /**
  * 本文と同じ字形の設定(font-feature-settings)で出す文字の幅。tabular なら数字を等幅にする。canvas ではこれらを指定できず、
@@ -29,6 +31,16 @@ let probe: HTMLSpanElement | null = null
  */
 export function cssWidth(text: string, size: number, weight: number, tabular = false) {
   if (typeof document === "undefined") return textWidth(text, size, weight)
+  // 測るたびに配置を計算し直すので、同じ文字は覚えておく(グラフはマウスを動かすたびに描き直し、目盛りを全部測る)。
+  // フォントを読み終えたら幅が変わるので、読み込み済みのフォントの数が変わったら忘れる
+  const fonts = document.fonts ? [...document.fonts].filter((f) => f.status === "loaded").length : 0
+  if (fonts !== cssFonts) {
+    cssCache.clear()
+    cssFonts = fonts
+  }
+  const key = `${weight} ${size} ${tabular ? 1 : 0} ${text}`
+  const hit = cssCache.get(key)
+  if (hit !== undefined) return hit
   if (!probe) {
     probe = document.createElement("span")
     probe.setAttribute("aria-hidden", "true")
@@ -40,7 +52,9 @@ export function cssWidth(text: string, size: number, weight: number, tabular = f
   probe.style.font = `${weight} ${size}px ${font}`
   probe.style.fontVariantNumeric = tabular ? "tabular-nums" : ""
   probe.textContent = text
-  return Math.ceil(probe.getBoundingClientRect().width)
+  const w = Math.ceil(probe.getBoundingClientRect().width)
+  cssCache.set(key, w)
+  return w
 }
 
 /**
