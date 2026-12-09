@@ -563,6 +563,8 @@ const edgeTypes = { elk: ElkEdge }
 
 /** 全体表示のときの図の周りの余白(px)。React Flow の padding は数値だと px として扱われる */
 const FIT_PAD = 32
+/** 枠を本文の列より広げるときに、表示領域の左右に残す余白 */
+const BREAKOUT_MARGIN = 40
 /** これより狭い枠(スマートフォンや細い埋め込み)では、余白を詰め、読める大きさより全体が入ることを優先する */
 const NARROW = 640
 const narrow = (width: number) => width < NARROW
@@ -608,6 +610,9 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
   const [hover, setHover] = useState<{ node: string } | { edge: number } | null>(null)
   const rf = useReactFlow()
   const wrap = useRef<HTMLDivElement>(null)
+  // 本文の列(枠の幅の基準)。図が列に等倍で入らないときは、枠を列の左右の余白まで広げる
+  const col = useRef<HTMLDivElement>(null)
+  const [wide, setWide] = useState<number | null>(null)
   // オーバーレイの中なら、枠に使える高さ。図を画面いっぱいに大きく描く
   const overlay = useOverlayHeight()
   // 読み手が拡大・移動したか。したあとは、列の幅を変えても最初の見え方に戻さず、倍率と見ていた所を保つ
@@ -657,9 +662,16 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
     let frame = 0
     const schedule = () => {
       cancelAnimationFrame(frame)
-      const w = wrap.current?.clientWidth ?? 1000
+      const colW = col.current?.clientWidth ?? 1000
+      const cands = [all.RIGHT.out, all.DOWN.out].map((g) => ({ width: g.width ?? 0, height: g.height ?? 0 }))
+      // 列に等倍で入らない図は、枠を本文の外(目次の側の余白)まで左右に広げて、縮めずに全体を枠の真ん中に入れる。
+      // 広げられるのは表示領域の幅まで(左右の余白を残す)。オーバーレイは画面いっぱいなので広げない
+      const room = Math.max(colW, (wrap.current?.closest("main")?.clientWidth ?? colW) - 2 * BREAKOUT_MARGIN)
+      const need = Math.min(...cands.map((c) => c.width)) + 2 * padFor(colW)
+      const w = !overlay && need > colW ? Math.min(room, Math.ceil(need)) : colW
+      setWide(w > colW ? w : null)
       // 横に流す配置と縦に流す配置から、枠に大きく入るほうを選ぶ(ER図・状態遷移図と同じ決め方)。右下の操作ボタンの分だけ枠の下を足す
-      const f = chooseFit([all.RIGHT.out, all.DOWN.out].map((g) => ({ width: g.width ?? 0, height: g.height ?? 0 })), w, { pad: padFor(w), overlay, extra: 24 })
+      const f = chooseFit(cands, w, { pad: padFor(w), overlay, extra: 24 })
       const d: Dir = f.index ? "DOWN" : "RIGHT"
       setDir(d)
       first.current = f
@@ -667,7 +679,8 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
       setHeight(f.frameH)
       frame = requestAnimationFrame(() => requestAnimationFrame(() => initial()))
     }
-    let lastW = wrap.current.clientWidth
+    if (!col.current) return
+    let lastW = col.current.clientWidth
     const ro = new ResizeObserver(([e]) => {
       const w = e.contentRect.width
       if (Math.abs(w - lastW) < 1) return
@@ -682,7 +695,7 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
       lastW = w
       schedule()
     })
-    ro.observe(wrap.current)
+    ro.observe(col.current)
     schedule()
     return () => {
       ro.disconnect()
@@ -793,10 +806,12 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
   }, [all, laid, dir, model, changed, hover, hlGiven, routeKey])
 
   return (
+    <div ref={col}>
     <div
       ref={wrap}
       className="relative overflow-hidden rounded-xl border border-line bg-panel shadow-xs"
-      style={{ height }}
+      // 広げた枠は列の真ん中に揃える(左右に同じだけはみ出す)
+      style={{ height, ...(wide ? { width: wide, marginLeft: `calc((100% - ${wide}px) / 2)` } : {}) }}
     >
       {!laid && <div className="absolute inset-0 grid place-items-center text-sm text-faint">配置を計算中…</div>}
       <SceneCtx value={scene ?? EMPTY_SCENE}>
@@ -833,6 +848,7 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
       <div className="absolute right-0 bottom-0 p-3">
         <Controls onFit={() => fit(200)} onZoom={() => (moved.current = true)} />
       </div>
+    </div>
     </div>
   )
 }

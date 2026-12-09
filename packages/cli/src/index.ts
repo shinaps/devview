@@ -180,7 +180,9 @@ function check(targets: string[]): number {
   let bad = missing.length
   for (const f of files) {
     const v = load(f)
-    const name = basename(f)
+    // 文書(.md)も一緒に確かめたことがわかるように、組になった文書の名前も出す
+    const md = f.endsWith(".json") && existsSync(f.replace(/\.json$/, ".md")) ? ` + ${basename(f.replace(/\.json$/, ".md"))}` : ""
+    const name = basename(f) + md
     if (v.ok) console.log(`${c.green}✓${c.reset} ${name}${v.warnings.length ? ` ${c.yellow}(注意 ${v.warnings.length})${c.reset}` : ""}`)
     else {
       bad++

@@ -1,4 +1,4 @@
-import type { Chart, Span } from "@shinaps/devview-schema"
+import { chartPos, type Chart, type Span } from "@shinaps/devview-schema"
 import { useLayoutEffect, useRef, useState } from "react"
 import { FONT, rem, textWidth } from "../lib/measure"
 import { cn } from "../lib/utils"
@@ -48,7 +48,7 @@ export function LineChart({ chart }: { chart: Chart }) {
   const hi = ys[ys.length - 1]
   const x = (i: number) => M.left + (n === 1 ? 0 : (i / (n - 1)) * (W - M.left - M.right))
   const y = (v: number) => M.top + (1 - (v - lo) / (hi - lo || 1)) * (H - M.top - M.bottom)
-  const at = (label: string) => chart.rows.findIndex((r) => r.at === label)
+  const at = (label: string) => chartPos(chart, label)
   // 時刻の目盛りは重ならない数だけ間引く
   const every = Math.max(1, Math.ceil(n / 8))
   const line = (s: number) => {

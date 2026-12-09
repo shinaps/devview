@@ -537,6 +537,28 @@ export type DocBlock =
 export type StateEdge = { from: string; to: string; label: string }
 export type TreeItem = { depth: number; name: string; dir: boolean; change?: ChangeKind; note: string }
 /** 時系列グラフ。series は見出しの2列目から。値のない所は null(線を切る) */
+/** 時刻の文字を比べられる数にする(時:分(:秒)・数・日付)。読めなければ NaN */
+const timeValue = (t: string) => {
+  const m = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(t.trim())
+  if (m) return Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3] ?? 0)
+  return /^-?\d+(\.\d+)?$/.test(t.trim()) ? Number(t) : Date.parse(t)
+}
+/**
+ * 出来事の時刻が、グラフの行のどこに当たるか(行の番号。行と行の間なら小数)。行の時刻と同じでなくても、
+ * 前後の行の間に置く(出来事のためだけにデータの行を足させないように)。行の範囲の外や読めない時刻は -1
+ */
+export function chartPos(chart: Chart, at: string): number {
+  const exact = chart.rows.findIndex((r) => r.at === at)
+  if (exact >= 0) return exact
+  const v = timeValue(at)
+  for (let i = 1; i < chart.rows.length; i++) {
+    const a = timeValue(chart.rows[i - 1].at)
+    const b = timeValue(chart.rows[i].at)
+    if (v >= Math.min(a, b) && v <= Math.max(a, b) && a !== b) return i - 1 + (v - a) / (b - a)
+  }
+  return -1
+}
+
 export type Chart = { x: string; series: string[]; rows: { at: string; values: (number | null)[] }[]; limits: { value: number; label: string }[]; events: { at: string; label: string }[] }
 /** トレースの区間。start と ms はミリ秒。depth は字下げ(2文字で1段) */
 export type Span = { name: string; depth: number; start: number; ms: number; slow: boolean }
@@ -972,7 +994,8 @@ export function validate(raw: unknown): Validation {
           need(false, at, `「${old}」はなくなりました。\`\`\`devview の後ろには ID だけを書きます(部品は ID の種類で決まります)。全体の構成図は components、全テーブルの ER 図は tables、一覧は ${Object.keys(LIST_KINDS).join(" / ")} と書きます`)
           continue
         }
-        b.ids.forEach((id) => need(all.has(id) || focusIds.has(id), at, `参照 "${id}" がありません`))
+        // 小文字の語だけなら、種類の名前のつもりのことが多い。書ける種類を添える
+        b.ids.forEach((id) => need(all.has(id) || focusIds.has(id), at, /^[a-z]+$/.test(id) ? `参照 "${id}" がありません(種類の名前として書けるのは components / tables / ${Object.keys(LIST_KINDS).join(" / ")})` : `参照 "${id}" がありません`))
       }
       if (b.type === "arch" && b.inline !== undefined) {
         const r = parseInlineArch(b.inline)
@@ -996,7 +1019,7 @@ export function validate(raw: unknown): Validation {
       if (b.type === "chart") {
         need(b.chart.series.length > 0 && b.chart.rows.length > 1, at, "```chart の1行目に「時刻 | 系列」の見出し、続けて「時刻 | 値」の行を2行以上書いてください")
         b.bad.forEach((k) => warnings.push({ path: `文書 ${b.line + k + 1} 行目`, message: "グラフの行の値が数として読めません" }))
-        b.chart.events.forEach((e) => b.chart.rows.some((r) => r.at === e.at) || warnings.push({ path: at, message: `出来事の時刻 "${e.at}" が行の時刻にありません。行の時刻のどれかで書いてください` }))
+        b.chart.events.forEach((e) => chartPos(b.chart, e.at) >= 0 || warnings.push({ path: at, message: `出来事の時刻 "${e.at}" が、グラフの行の時刻の範囲にありません(読めないか、最初の行より前・最後の行より後)` }))
       }
       if (b.type === "trace") {
         need(b.spans.length > 0, at, "```trace の中に「区間 | 始まり(ms) | 長さ(ms)」の行を書いてください")

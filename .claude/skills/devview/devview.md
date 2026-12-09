@@ -4,13 +4,13 @@ devview は、人に見せたいことを1枚の文書にして見せる。文�
 
 ## devview の呼び出し
 
-シェルは呼び出しごとに新しいので、毎回この関数を定義してから `sv …` で呼ぶ。
+`devview …` で呼ぶ。PATH になければ(シェルは呼び出しごとに新しいので毎回)、先にこの行で代わりを定義する。
 
 ```sh
-sv() { if command -v devview >/dev/null; then devview "$@"; else node "${DEVVIEW_HOME:-$HOME/shinaps/devview-project/devview}/packages/cli/bin/devview.js" "$@"; fi; }
+command -v devview >/dev/null || devview() { node "${DEVVIEW_HOME:-$HOME/shinaps/devview-project/devview}/packages/cli/bin/devview.js" "$@"; }
 ```
 
-- `sv check [file|dir...]` 検証(既定は `.devview`)。`sv publish <file> -o <out.html>` 外部通信のない単一 HTML に書き出す。`sv serve [dir]` ローカルで開き、保存で再読み込み。
+- `devview check [file|dir...]` 検証(既定は `.devview`)。`devview publish <file> -o <out.html>` 外部通信のない単一 HTML に書き出す。`devview serve [dir]` ローカルで開き、保存で再読み込み。
 - 見つからない・「ビルドされていません」と出たら、devview の README の「エージェント向け: インストール手順」を伝えて止まる。勝手にインストールしない。
 
 ## 指摘の反映
@@ -28,8 +28,8 @@ devview やこのスキルの問題に気づいたら、作業中のプロジェ
 
 ## 見せ方
 
-- `sv publish .devview/<id>.md -o .devview/<id>.html` は、外部通信のない単一 HTML に書き出す。アーティファクトを公開できるなら、HTML は数MBあるので中身を読まずにファイルのパスで送り、URL を `.devview/<id>.artifact` に残して2回目からは同じアーティファクトに出し直す。できなければブラウザで開く(何度も直すなら `sv serve`)。
-- `.devview/` はコミットしない(`sv check` が利用者のグローバルの git ignore に登録する)。
+- `devview publish .devview/<id>.md -o .devview/<id>.html` は、外部通信のない単一 HTML に書き出す。アーティファクトを公開できるなら、HTML は数MBあるので中身を読まずにファイルのパスで送り、URL を `.devview/<id>.artifact` に残して2回目からは同じアーティファクトに出し直す。できなければブラウザで開く(何度も直すなら `devview serve`)。
+- `.devview/` はコミットしない(git リポジトリの中で、まだ無視されていなければ、`devview check` が利用者のグローバルの git ignore に `.devview/` を1行足して知らせる。それ以外のファイルは変えない)。
 
 ## 文書の書き方
 
