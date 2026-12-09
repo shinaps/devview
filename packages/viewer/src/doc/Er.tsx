@@ -1,16 +1,15 @@
 import { columnKeys, columnRef, primaryKey, type ChangeKind, type Column, type Table } from "@shinaps/devview-schema"
-import ELK, { type ElkExtendedEdge, type ElkNode } from "elkjs/lib/elk.bundled.js"
 import { Clock, Database } from "lucide-react"
-import { Fragment, useState } from "react"
+import { Fragment, useRef, useState } from "react"
 import { Change, DIFF_BG, DIFF_NUM, KindIcon } from "../components/parts"
 import { useFitLayout, ZoomPane } from "../components/ZoomPane"
-import { aimOptions, type Aim } from "../lib/fit"
+import { type Aim } from "../lib/fit"
 import { FONT, rem, textWidth, useFontsVersion } from "../lib/measure"
 import { roundedPath } from "../lib/path"
 import { useSpecData } from "../lib/store"
 import { cn } from "../lib/utils"
+import { routeWires, type Rect, type Wire } from "../lib/wire"
 
-const elk = new ELK()
 /** 箱の寸法(rem から取る)。見出しの行・列の行の高さと、左右の余白・列の間 */
 const HEAD = rem(2.75)
 const ROW = rem(2.125)
@@ -131,9 +130,10 @@ const targetIndex = (t: Table, col?: string) => (col === undefined ? t.columns.f
 const rowCenter = (i: number, tops: number[]) => (i < 0 ? HEAD / 2 : tops[i] + ROW / 2)
 
 /**
- * テーブルを ELK で並べ、線も ELK に直交で引かせる(構成図・手順図と同じ規則の線)。
- * 線は列の行の左右の辺(ポート)から出入りする: 参照される列は右の辺から出て、外部キーの列の左の辺に入る。
- * 自分自身を参照する線は、どちらも右の辺から出入りして箱の右で折り返す
+ * テーブルを列の幅(aim.width)に入るだけ横に並べ(place)、線を直交で引く(routeWires)。
+ * 線は、参照される列の行と外部キーの列の行を、両端の箱の近いほうの辺(左右)どうしで結ぶ。
+ * 1つのテーブルに入る線は列の行ごとに分かれ、同じ親の列から出る線だけが幹を共有する。
+ * 層に分けて並べる配置(ELK)は使わない: つながりの深さだけ段が増えて縦1列に伸び、層をまたぐ線が図の外周を回るため
  */
 async function layout(tables: Table[], rels: Rel[], aim: Aim, stores: Map<string, string>): Promise<Laid> {
   // 説明の高さを測るので、文字の形が決まってから並べる
@@ -188,74 +188,171 @@ async function layout(tables: Table[], rels: Rel[], aim: Aim, stores: Map<string
       return [t.name, { keyW, nameW, w, h, info: infoH, tops, descX, split: sp }]
     }),
   )
-  // 列ごとのポート。使う辺だけ作る(右: 参照される列、左: 外部キーの列。自己参照の外部キーは右)
-  const ports = new Map<string, { id: string; side: "WEST" | "EAST"; y: number }[]>()
-  const port = (table: string, i: number, side: "WEST" | "EAST", tag: string) => {
-    const id = `${table}::${tag}::${side}`
-    const list = ports.get(table) ?? []
-    if (!list.some((p) => p.id === id)) list.push({ id, side, y: rowCenter(i, sizes.get(table)!.tops) })
-    ports.set(table, list)
-    return id
-  }
   const byName = new Map(tables.map((t) => [t.name, t]))
-  const edges: ElkExtendedEdge[] = rels.map((r) => {
-    const self = r.from === r.to
-    const src = port(r.to, targetIndex(byName.get(r.to)!, r.toCol), "EAST", `t${targetIndex(byName.get(r.to)!, r.toCol)}`)
-    const dst = port(r.from, byName.get(r.from)!.columns.findIndex((c) => c.name === r.fromCol), self ? "EAST" : "WEST", `f${r.fromCol}`)
-    return { id: r.id, sources: [src], targets: [dst] }
+  const pos = place(tables, rels, sizes, aim.width)
+  const names = [...pos.keys()]
+  const rects: Rect[] = names.map((n) => ({ ...pos.get(n)!, w: sizes.get(n)!.w, h: sizes.get(n)!.h }))
+  const at = new Map(names.map((n, i) => [n, i]))
+  // 参照先を変えた外部キーは、同じ列の行に前の線(削除)と今の線(新規)の2本が入る。重ならないよう、前の線を少し上に、今の線を少し下にずらす
+  const rowOf = (r: Rel) => byName.get(r.from)!.columns.findIndex((c) => c.name === r.fromCol)
+  const twice = new Set(rels.filter((r, i) => rels.findIndex((q) => q.from === r.from && q.fromCol === r.fromCol) !== i).map((r) => `${r.from}.${r.fromCol}`))
+  const wires: Wire[] = rels.map((r) => {
+    const ti = targetIndex(byName.get(r.to)!, r.toCol)
+    const shift = twice.has(`${r.from}.${r.fromCol}`) ? (r.change === "removed" ? -TWIN : TWIN) : 0
+    const end = (name: string, y: number) => ({ rect: at.get(name)!, y: pos.get(name)!.y + y })
+    return { id: r.id, group: `${r.to}:${ti}`, from: end(r.to, rowCenter(ti, sizes.get(r.to)!.tops)), to: end(r.from, rowCenter(rowOf(r), sizes.get(r.from)!.tops) + shift) }
   })
-  const down = aim.dir === "DOWN"
-  const graph: ElkNode = {
-    id: "root",
-    layoutOptions: {
-      "elk.algorithm": "layered",
-      // 参照される側(親)を左(縦に流すときは上)に、参照する側(子)を右(下)に並べる
-      "elk.layered.nodePlacement.strategy": "NETWORK_SIMPLEX",
-      ...aimOptions(aim, [...sizes.values()].reduce((a, x) => a + x.w, 0) / Math.max(1, sizes.size), rem(2.5)),
-      "elk.edgeRouting": "ORTHOGONAL",
-      "elk.layered.crossingMinimization.strategy": "LAYER_SWEEP",
-      "elk.layered.spacing.nodeNodeBetweenLayers": String(rem(7)),
-      "elk.layered.spacing.edgeNodeBetweenLayers": String(rem(1.5)),
-      "elk.layered.spacing.edgeEdgeBetweenLayers": String(rem(0.875)),
-      "elk.spacing.edgeEdge": String(rem(0.875)),
-      "elk.spacing.edgeNode": String(rem(1.25)),
-      "elk.spacing.nodeNode": String(rem(2.5)),
-      "elk.spacing.componentComponent": String(rem(3.5)),
-      "elk.padding": `[top=${rem(1.5)},left=${rem(1.5)},bottom=${rem(1.5)},right=${rem(1.5)}]`,
-    },
-    children: tables.map((t) => {
-      const s = sizes.get(t.name)!
-      return {
-        id: t.name,
-        width: s.w,
-        height: s.h,
-        ...(down
-          ? // 上から下へ流すときは、線を箱の下の辺(参照される側)から上の辺(外部キーの側)へ結ぶ。
-            // 列の行の左右から出すと、子の箱を親の右へずらさないと線がまっすぐ引けず、図が階段状に横へ広がるため
-            { layoutOptions: { "elk.portConstraints": "FIXED_SIDE" }, ports: (ports.get(t.name) ?? []).map((p) => ({ id: p.id, width: 1, height: 1, layoutOptions: { "elk.port.side": p.side === "EAST" ? "SOUTH" : "NORTH" } })) }
-          : {
-              layoutOptions: { "elk.portConstraints": "FIXED_POS" },
-              ports: (ports.get(t.name) ?? []).map((p) => ({ id: p.id, width: 1, height: 1, x: p.side === "EAST" ? s.w : -1, y: p.y, layoutOptions: { "elk.port.side": p.side } })),
-            }),
-      }
-    }),
-    edges,
+  // 近いテーブルどうしの線から引く(先に引いた線ほど短い道を取れるので、短く引ける線に譲る)。同じ親から出る線は続けて引き、幹を共有させる
+  const dist = (w: Wire) => {
+    const a = rects[w.from.rect], b = rects[w.to.rect]
+    return Math.abs(a.x + a.w / 2 - b.x - b.w / 2) + Math.abs(w.from.y - w.to.y)
   }
-  const out = await elk.layout(graph)
-  const boxes = new Map(
-    (out.children ?? []).map((n) => {
-      const s = sizes.get(n.id)!
-      return [n.id, { t: byName.get(n.id)!, x: n.x ?? 0, y: n.y ?? 0, ...s }]
-    }),
-  )
-  const lines = new Map(
-    (out.edges ?? []).flatMap((e) => {
-      const sec = e.sections?.[0]
-      if (!sec) return []
-      return [[e.id, [sec.startPoint, ...(sec.bendPoints ?? []), sec.endPoint].map((p) => ({ x: p.x, y: p.y }))] as const]
-    }),
-  )
-  return { width: out.width ?? 0, height: out.height ?? 0, boxes, lines }
+  const near = new Map<string, number>()
+  for (const w of wires) near.set(w.group, Math.min(near.get(w.group) ?? Infinity, dist(w)))
+  wires.sort((a, b) => near.get(a.group)! - near.get(b.group)! || a.group.localeCompare(b.group) || dist(a) - dist(b))
+  const right = Math.max(0, ...rects.map((r) => r.x + r.w))
+  const bottom = Math.max(0, ...rects.map((r) => r.y + r.h))
+  // 線を通す範囲は列の幅まで(広い箱の脇が狭ければ、線のまっすぐな部分を短くして中に収める)
+  const room = Math.max(aim.width - 2 * MARGIN, right)
+  const routed = routeWires(rects, wires, { x: 0, y: -GAP_Y, w: room, h: bottom + 2 * GAP_Y }, { stub: STUB, detour: DETOUR })
+  // 箱と線の全体を、余白を付けて左上から置く
+  const pts = [...routed.values()].flat()
+  const minX = Math.min(...rects.map((r) => r.x), ...pts.map((p) => p.x)) - MARGIN
+  const minY = Math.min(...rects.map((r) => r.y), ...pts.map((p) => p.y)) - MARGIN
+  const maxX = Math.max(...rects.map((r) => r.x + r.w), ...pts.map((p) => p.x)) + MARGIN
+  const maxY = Math.max(...rects.map((r) => r.y + r.h), ...pts.map((p) => p.y)) + MARGIN
+  const boxes = new Map(names.map((n, i) => [n, { t: byName.get(n)!, ...sizes.get(n)!, x: rects[i].x - minX, y: rects[i].y - minY }]))
+  const lines = new Map([...routed].map(([id, ps]) => [id, ps.map((p) => ({ x: p.x - minX, y: p.y - minY }))]))
+  return { width: Math.ceil(maxX - minX), height: Math.ceil(maxY - minY), boxes, lines }
+}
+
+/** 箱の並びの間(横・縦)。横の間は線の通り道なので、縦の間より広くとる */
+const GAP_X = rem(6)
+const GAP_Y = rem(3)
+/** 線が箱からまっすぐ出る長さ。端の印と「1」「N」の札を、線の曲がり角にかからない所に置く */
+const STUB = END + rem(0.5)
+/** 横に何も並ばない箱の脇に、線を通すのに要る幅 */
+const ROOM = STUB + rem(1)
+/** 線が両端の箱を囲む矩形からはみ出してよい量。これより遠回りする線は作らない(図の外周を大回りしないため) */
+const DETOUR = rem(4)
+/** 図の外側の余白。枠(ZoomPane)にも余白があるので、ここは小さくし、広い箱の脇に線を通す幅を残す */
+const MARGIN = rem(0.25)
+/** 同じ列の行に入る2本の線(参照先を変えた外部キーの前と今)の、行の中央からのずれ */
+const TWIN = rem(0.3125)
+
+/**
+ * テーブルの箱の位置。参照の多いテーブルから、つながる順(幅優先)に並べ、列の幅(width)に入るだけの縦の列に詰める
+ * (次の箱は、いちばん短い列の下へ)。列と列の間は上から下まで空けておき、線の通り道にする。左端の列の箱は右に、
+ * 右端の列の箱は左に寄せ、通り道の両側に箱の辺が並ぶようにする(線が短く、箱の近い辺どうしで結べる)。
+ * 列に入らない広い箱は、列の上と下に1つずつ積む(列の途中に置くと、通り道がふさがり、上下の箱を結ぶ線が図の外周を回る)。
+ * 列の数は、図がいちばん低くなるものを選ぶ(1割も低くならないなら少ないほう。列が多いほど、離れた列を結ぶ線が増えるため)
+ */
+function place(tables: Table[], rels: Rel[], sizes: Map<string, { w: number; h: number }>, width: number) {
+  // 箱を並べる幅。列に並べる箱は、外側の辺に少しだけ線を通す余白を残す(線はおもに列の間を通る)
+  const hard = width - 2 * MARGIN
+  const soft = hard - rem(2)
+  const adj = new Map(tables.map((t) => [t.name, new Set<string>()]))
+  for (const r of rels) {
+    if (r.from === r.to) continue
+    adj.get(r.from)!.add(r.to)
+    adj.get(r.to)!.add(r.from)
+  }
+  const order = new Map(tables.map((t, i) => [t.name, i]))
+  const byDeg = (a: string, b: string) => adj.get(b)!.size - adj.get(a)!.size || order.get(a)! - order.get(b)!
+  /** roots から、つながる順(幅優先)。つながらないテーブルは、参照の多いものから同じように続ける */
+  const bfs = (roots: string[]) => {
+    const seq: string[] = []
+    const seen = new Set<string>()
+    for (const root of [...roots, ...[...adj.keys()].sort(byDeg)]) {
+      if (seen.has(root)) continue
+      seen.add(root)
+      const queue = [root]
+      while (queue.length) {
+        const t = queue.shift()!
+        seq.push(t)
+        for (const u of [...adj.get(t)!].sort(byDeg)) {
+          if (seen.has(u)) continue
+          seen.add(u)
+          queue.push(u)
+        }
+      }
+    }
+    return seq
+  }
+  const seq = bfs([])
+  const w = (n: string) => sizes.get(n)!.w
+  const h = (n: string) => sizes.get(n)!.h
+  /** roots からの、つながりをたどった距離 */
+  const hops = (roots: string[]) => {
+    const d = new Map(roots.map((r) => [r, 0]))
+    const queue = [...roots]
+    while (queue.length) {
+      const t = queue.shift()!
+      for (const u of adj.get(t)!) {
+        if (d.has(u)) continue
+        d.set(u, d.get(t)! + 1)
+        queue.push(u)
+      }
+    }
+    return (n: string) => d.get(n) ?? Infinity
+  }
+  const plan = (k: number) => {
+    const colW = (soft - (k - 1) * GAP_X) / k
+    const inCols = k === 1 ? seq : seq.filter((n) => w(n) <= colW)
+    // 列に入らない広い箱は、広いものから上・下・上…と交互に、列の外側へ積む。脇に線を通す幅のない広い箱ほど図の端に来て、
+    // 列と広い箱を結ぶ線が、ほかの広い箱の脇を回らずに済む
+    const wide = seq.filter((n) => !inCols.includes(n)).sort((a, b) => w(b) - w(a))
+    const above = wide.filter((_, i) => i % 2 === 0)
+    const below = wide.filter((_, i) => i % 2 === 1).reverse()
+    // 上の広い箱とつながるテーブルほど列の上に、下の広い箱とつながるテーブルほど列の下に置く
+    const up = hops(above), down = hops(below)
+    // 近さは距離の逆数(つながらなければ 0)。上に近いほど小さく、下に近いほど大きい
+    const lean = (n: string) => 1 / down(n) - 1 / up(n)
+    const fill = [...inCols].sort((a, b) => lean(a) - lean(b))
+    const cols: string[][] = Array.from({ length: k }, () => [])
+    const tall = Array<number>(k).fill(0)
+    for (const n of fill) {
+      // 次の箱は、いちばん短い列の下へ
+      const c = tall.indexOf(Math.min(...tall))
+      cols[c].push(n)
+      tall[c] += h(n) + GAP_Y
+    }
+    const used = cols.filter((c) => c.length)
+    const stack = (ns: string[]) => ns.reduce((a, n) => a + h(n) + GAP_Y, 0)
+    return { cols: used, above, below, height: stack(above) + Math.max(0, ...tall) + stack(below) - GAP_Y, ok: k === 1 || used.length === k }
+  }
+  let best = plan(1)
+  for (let k = 2; (soft - (k - 1) * GAP_X) / k >= Math.min(...seq.map(w)); k++) {
+    const p = plan(k)
+    if (p.ok && p.height < best.height * 0.9) best = p
+  }
+  const pos = new Map<string, { x: number; y: number }>()
+  let y = 0
+  const stack = (ns: string[]) => {
+    for (const n of ns) {
+      // 真ん中に置く。両脇に線を通す幅がなければ、右の脇だけでも空ける
+      pos.set(n, { x: Math.max(0, Math.min((hard - w(n)) / 2, hard - w(n) - ROOM)), y })
+      y += h(n) + GAP_Y
+    }
+  }
+  stack(best.above)
+  const colW = best.cols.map((c) => Math.max(...c.map(w)))
+  let x = (hard - colW.reduce((a, b) => a + b, 0) - (colW.length - 1) * GAP_X) / 2
+  const top = y
+  best.cols.forEach((c, i) => {
+    let cy = top
+    for (const n of c) {
+      // 左端の列は右へ、右端の列は左へ、間の列は真ん中に寄せる
+      const slack = colW[i] - w(n)
+      const dx = best.cols.length === 1 ? slack / 2 : i === 0 ? slack : i === best.cols.length - 1 ? 0 : slack / 2
+      pos.set(n, { x: x + dx, y: cy })
+      cy += h(n) + GAP_Y
+    }
+    y = Math.max(y, cy)
+    x += colW[i] + GAP_X
+  })
+  stack(best.below)
+  return pos
 }
 
 /** 線の端から線に沿って d だけ進んだ点と、その向き(端の印を線の向きに合わせて描く) */
@@ -287,7 +384,7 @@ function RelLine({ r, pts, state, parent, tone }: { r: Rel; pts: Pt[]; state: "o
   const pl = labelAt(s, parent?.optional ? END + rem(0.5) : END)
   const cl = labelAt(e, END)
   return (
-    <g data-rel={r.id} data-change={tone} className={cn("transition-opacity", state === "on" ? "text-primary" : tone ? LINE_TONE[tone] : "text-faint", state === "dim" && "opacity-25")}>
+    <g data-rel={r.id} data-from={r.to} data-to={r.from} data-change={tone} className={cn("transition-opacity", state === "on" ? "text-primary" : tone ? LINE_TONE[tone] : "text-faint", state === "dim" && "opacity-25")}>
       {/* なくなる関係は点線にして、今もある線と見分ける */}
       <path d={roundedPath(pts, rem(0.75))} fill="none" stroke="currentColor" strokeWidth={state === "on" ? 2 : 1.5} strokeDasharray={tone === "removed" ? "5 4" : undefined} />
       <path d={parentMark + childMark} fill="none" stroke="currentColor" strokeWidth={1.5} />
@@ -509,9 +606,10 @@ function ErCanvas({ laid, rels, hover, setHover }: { laid: Laid; rels: Rel[]; ho
   )
 }
 
+
 /**
- * ER図(```devview の後ろのつながったテーブル、または tables)。テーブルを箱、外部キー(列の ref)を線にして、参照される側を左に並べる。
- * 線は参照される列の右の辺から、外部キーの列の左の辺へ、構成図と同じ直交の線で結ぶ。
+ * ER図(```devview の後ろのつながったテーブル、または tables)。テーブルを箱、外部キー(列の ref)を線にして、列の幅に入るだけ横にも並べる。
+ * 線は参照される列の行と外部キーの列の行を、両端の箱の近い辺どうしで、構成図と同じ直交の線で結ぶ。
  * テーブルに指を置くと、そのテーブルの線とつながる相手だけを強調する(テーブルが多いと線をたどりにくいため)。
  * 列の変わったテーブルの箱は、いつも左右に分け、左に変更前・右に変更後の列の定義を並べる(コードレビューの左右表示と同じ読み方)。
  * 図は1枚のままなので、関係をたどりながら変わったテーブルだけを読み比べられる。参照先を変えた外部キーは、前の線を赤の点線、今の線を緑で引く
@@ -525,7 +623,15 @@ export function ErDiagram({ tables }: { tables: Table[] }) {
   // tables は描くたびに新しい配列になるので、中身で比べる
   // 文字の形を読み終えたら並べ直す(説明の行数と箱の幅は、実際の文字の形で測るため)
   const fonts = useFontsVersion()
-  const { ref, laid, onMove } = useFitLayout(JSON.stringify([tables, [...stores], fonts]), (aim) => layout(tables, rels, aim, stores))
+  const key = JSON.stringify([tables, [...stores], fonts])
+  // 配置は列の幅だけで決まり、流す向き(aim.dir)には依らない。useFitLayout は向きの候補ごとに呼ぶので、同じ中身・同じ幅の配置は1度だけ求める
+  const memo = useRef<{ key: string; byWidth: Map<number, Promise<Laid>> }>({ key: "", byWidth: new Map() })
+  const { ref, laid, onMove } = useFitLayout(key, (aim) => {
+    if (memo.current.key !== key) memo.current = { key, byWidth: new Map() }
+    const m = memo.current.byWidth
+    if (!m.has(aim.width)) m.set(aim.width, layout(tables, rels, aim, stores))
+    return m.get(aim.width)!
+  })
   return (
     <div ref={ref}>
       {laid ? (
