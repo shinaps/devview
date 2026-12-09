@@ -1,6 +1,7 @@
 import { Check, CircleAlert, CircleHelp, Info, Lightbulb, TriangleAlert, type LucideIcon } from "lucide-react"
 import { Fragment, type ReactNode } from "react"
 import { cn, reveal } from "@/lib/utils"
+import { Expand } from "./Expand"
 import { useSpecData } from "../lib/store"
 import { RefChip, RowId } from "./parts"
 
@@ -91,8 +92,7 @@ function blocks(lines: string[]): ReactNode[] {
         return <hr key={i} className="my-8 border-line" />
       case "table": {
         const [head, ...body] = p.rows
-        return (
-          <div key={i} data-table className="my-4 overflow-x-auto rounded-lg border border-line">
+        const table = (
             <table className="w-full border-collapse text-sm">
               <thead className="bg-soft text-left">
                 <tr>
@@ -115,6 +115,14 @@ function blocks(lines: string[]): ReactNode[] {
                 ))}
               </tbody>
             </table>
+        )
+        return (
+          // 右上のボタンで、画面いっぱいのオーバーレイで大きく見る(横に長い表も全部見える)
+          <div key={i} data-table className="group/part relative my-4 rounded-lg border border-line">
+            <div className="overflow-x-auto rounded-lg">{table}</div>
+            <Expand label="表">
+              <div className="overflow-x-auto rounded-lg border border-line">{table}</div>
+            </Expand>
           </div>
         )
       }

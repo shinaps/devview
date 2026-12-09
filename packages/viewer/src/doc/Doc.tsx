@@ -5,6 +5,7 @@ import { Toc } from "../components/Shell"
 import { docText } from "../lib/doc"
 import { cn } from "@/lib/utils"
 import { Markdown } from "../components/Markdown"
+import { Expand } from "../components/Expand"
 import { useSpecData } from "../lib/store"
 import { highlightLines } from "../lib/highlight"
 import { REM } from "../lib/measure"
@@ -128,50 +129,53 @@ function Block({ block: b }: { block: DocBlock }) {
       return <Markdown text={b.text} />
     case "arch":
       return (
-        <div data-block="arch" className="my-6 text-sm leading-normal">
+        <Part name="arch" label="構成図" className="text-sm leading-normal">
           <ArchCanvas highlight={b.ids} />
           <CompLegend ids={b.ids} />
-        </div>
+        </Part>
       )
     case "chart":
       return (
-        <div data-block="chart" className="my-6 leading-normal">
+        <Part name="chart" label="グラフ" className="leading-normal">
           <LineChart chart={b.chart} />
-        </div>
+        </Part>
       )
     case "trace":
       return (
-        <div data-block="trace" className="my-6 leading-normal">
+        <Part name="trace" label="トレース" className="leading-normal">
           <Trace spans={b.spans} />
-        </div>
+        </Part>
       )
     case "er":
       return <ErBlock ids={b.ids} diff={b.diff} />
     case "diff":
       return (
-        <div data-block="diff" className="my-6 leading-normal">
+        <Part name="diff" label="差分" className="leading-normal">
           <CodeBlock code={b.code} />
-        </div>
+        </Part>
       )
     case "code":
       return (
-        <pre data-block="code" className="my-6 overflow-x-auto rounded-lg border border-line bg-soft px-4 py-3 font-mono text-xs leading-5">
-          <code className="grid">
-            {highlightLines(b.text, fencePath(b.lang)).map((t, k) => (
-              <CodeLine key={k} tokens={t} />
-            ))}
-          </code>
-        </pre>
+        <Part name="code" label="コード">
+          <pre className="overflow-x-auto rounded-lg border border-line bg-soft px-4 py-3 font-mono text-xs leading-5">
+            <code className="grid">
+              {highlightLines(b.text, fencePath(b.lang)).map((t, k) => (
+                <CodeLine key={k} tokens={t} />
+              ))}
+            </code>
+          </pre>
+        </Part>
       )
     case "list":
       return (
-        <div data-block="list" className="my-6 text-sm leading-normal">
+        <Part name="list" label={LIST_KINDS[b.what as ListKind]?.label ?? "一覧"} className="text-sm leading-normal">
           <ListBlock what={b.what as ListKind} />
-        </div>
+        </Part>
       )
     case "timeline":
       return (
-        <ol data-block="timeline" className="my-6 grid grid-cols-[max-content_1rem_minmax(0,1fr)] gap-x-3 text-sm leading-normal">
+        <Part name="timeline" label="時系列">
+        <ol className="grid grid-cols-[max-content_1rem_minmax(0,1fr)] gap-x-3 text-sm leading-normal">
           {b.items.map((x, i) => (
             // 時刻の列を全行でそろえ(行は contents にして ol の列に載せる)、点と縦線でつなぐ。障害の振り返りや作業の記録を、上から時間の順に読む
             <li key={i} className="contents">
@@ -186,38 +190,40 @@ function Block({ block: b }: { block: DocBlock }) {
             </li>
           ))}
         </ol>
+        </Part>
       )
     case "states":
       return (
-        <div data-block="states" className="my-6 leading-normal">
+        <Part name="states" label="状態遷移図" className="leading-normal">
           <StateDiagram edges={b.edges} />
-        </div>
+        </Part>
       )
     case "tree":
       return (
-        <div data-block="tree" className="my-6">
+        <Part name="tree" label="ファイルツリー">
           <FileTree items={b.items} />
-        </div>
+        </Part>
       )
     case "stats":
       return (
-        <div data-block="stats" className="my-6 leading-normal">
+        <Part name="stats" label="数値" className="leading-normal">
           <Stats items={b.items} />
-        </div>
+        </Part>
       )
     case "compare":
       return (
-        <div data-block="compare" className="my-6">
+        <Part name="compare" label="比較">
           <Compare heads={b.heads} sides={b.sides} />
-        </div>
+        </Part>
       )
     case "embed":
       return (
-        <div data-block="embed" className="my-6 text-sm leading-normal [&>*:last-child]:mb-0">
+        // ボタンが最後の子に入るので、最後の部品の下の余白は「後ろから2番目」で消す
+        <Part name="embed" label={b.ids.join(" ")} className="text-sm leading-normal [&>*:nth-last-child(2)]:mb-0">
           {b.ids.map((id) => (
             <Embed key={id} id={id} />
           ))}
-        </div>
+        </Part>
       )
   }
 }
@@ -363,15 +369,30 @@ function ListBlock({ what }: { what: ListKind }) {
   )
 }
 
+/**
+ * 埋め込んだ部品の包み。右上に、画面いっぱいのオーバーレイで大きく見るボタンを付ける(どの部品も同じ仕組み)。
+ * className は文書の中とオーバーレイの中の両方の中身に効く
+ */
+function Part({ name, label, className, children }: { name: string; label: string; className?: string; children: ReactNode }) {
+  return (
+    <div data-block={name} className={cn("group/part relative my-6", className)}>
+      {children}
+      <Expand label={label} className={className}>
+        {children}
+      </Expand>
+    </div>
+  )
+}
+
 /** ER図。テーブル名を書けばそのテーブルだけ、なければすべて */
 function ErBlock({ ids, diff }: { ids: string[]; diff?: boolean }) {
   const { model } = useSpecData()
   const all = model.spec.data.tables
   const tables = ids.length ? all.filter((t) => ids.includes(t.name)) : all
   return (
-    <div data-block="er" className="my-6 text-sm leading-normal">
+    <Part name="er" label={diff ? "ER図(変更前と変更後)" : "ER図"} className="text-sm leading-normal">
       <ErDiagram tables={tables} diff={diff} />
-    </div>
+    </Part>
   )
 }
 

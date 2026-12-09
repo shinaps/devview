@@ -1,3 +1,4 @@
+import { useOverlayHeight } from "@/lib/overlay"
 import { type ChangeKind, type ComponentKind, type ReviewStatusKind, type Spec } from "@shinaps/devview-schema"
 import { Background, BaseEdge, EdgeLabelRenderer, Handle, MarkerType, Position, ReactFlow, ReactFlowProvider, useReactFlow, useViewport, type Edge, type EdgeProps, type Node, type NodeProps } from "@xyflow/react"
 import "@xyflow/react/dist/style.css"
@@ -528,6 +529,8 @@ const narrow = (width: number) => width < NARROW
 const padFor = (width: number) => (narrow(width) ? 16 : FIT_PAD)
 /** 全体を入れるときの最大の倍率。小さな図も枠いっぱいに大きく描く(図は文書の主役なので、余白を残して小さく置かない) */
 const MAX_ZOOM = 1.4
+/** オーバーレイで全体を入れるときの最大の倍率。大きく見るために開くので等倍より大きくするが、小さな図が巨大にならないよう止める */
+const OVERLAY_ZOOM = 2
 /** 全体表示の設定。本文の列の幅に図の全体を入れる(細かい所は読み手が拡大して見る) */
 const fitOptions = (width: number) => ({ padding: `${padFor(width)}px` as const, minZoom: MIN_ZOOM, maxZoom: MAX_ZOOM })
 /** 全体を入れるときの最小の倍率。これより小さくすると部品の形も見分けられない */
@@ -537,12 +540,12 @@ const MIN_ZOOM = 0.2
  * 枠の高さの上限。図の全体が1画面に収まる高さ(画面の高さから上の見出しなどの分を引く)。
  * これより高くすると大きく描けても全体を見渡せなくなる
  */
-const maxFrame = () => Math.min(1100, Math.max(480, window.innerHeight - 200))
+const docFrame = () => Math.min(1100, Math.max(480, window.innerHeight - 200))
 
 /** 枠の幅で図の全体を入れたときの倍率(高さは上限まで伸ばせるとする) */
-function fitZoom(graph: { width?: number; height?: number }, width: number) {
+function fitZoom(graph: { width?: number; height?: number }, width: number, max: number) {
   const pad = padFor(width)
-  return Math.min(fitOptions(width).maxZoom, (width - 2 * pad) / (graph.width ?? 1), (maxFrame() - 2 * pad - 24) / (graph.height ?? 1))
+  return Math.min(fitOptions(width).maxZoom, (width - 2 * pad) / (graph.width ?? 1), (max - 2 * pad - 24) / (graph.height ?? 1))
 }
 
 /**
@@ -550,19 +553,19 @@ function fitZoom(graph: { width?: number; height?: number }, width: number) {
  * 縦なら全体を読める大きさで入るときだけ縦にする。どちらでも入りきらないなら横のまま、横へ見て回る
  * (縦にすると縦横の両方にはみ出しやすく、かえって追いにくい)
  */
-function pickDir(l: Record<Dir, Laid>, width: number): Dir {
-  return !narrow(width) && fitZoom(l.RIGHT.out, width) < READABLE && fitZoom(l.DOWN.out, width) >= READABLE ? "DOWN" : "RIGHT"
+function pickDir(l: Record<Dir, Laid>, width: number, max: number): Dir {
+  return !narrow(width) && fitZoom(l.RIGHT.out, width, max) < READABLE && fitZoom(l.DOWN.out, width, max) >= READABLE ? "DOWN" : "RIGHT"
 }
 
 /** 部品の文字が読める最小の倍率。横に流すと全体がこれより小さくなり、縦なら読める大きさで入るときは縦に流す */
 const READABLE = 0.8
 
 /** 枠の高さ。最初は等倍(図の文字を本文の段階どおりの大きさ)で描くので、等倍の図の高さに合わせる。高すぎる図は上限で切って中で動かす */
-function frameHeight(graph: { width?: number; height?: number }, width: number) {
+function frameHeight(graph: { width?: number; height?: number }, width: number, max: number) {
   const pad = padFor(width)
   const zoom = 1
   // 右下の操作ボタンと図が重ならないよう、下に少し足す
-  return Math.round(Math.min(maxFrame(), Math.max(160, (graph.height ?? 1) * zoom + 2 * pad + 24)))
+  return Math.round(Math.min(max, Math.max(160, (graph.height ?? 1) * zoom + 2 * pad + 24)))
 }
 
 const ARIA_LABELS = {
@@ -574,9 +577,9 @@ const ARIA_LABELS = {
   "handle.ariaLabel": "接続点",
 }
 
-function Controls({ onFit }: { onFit: () => void }) {
+function Controls({ onFit, onZoom }: { onFit: () => void; onZoom: () => void }) {
   const rf = useReactFlow()
-  return <ZoomButtons onOut={() => rf.zoomOut({ duration: 150 })} onIn={() => rf.zoomIn({ duration: 150 })} onFit={onFit} />
+  return <ZoomButtons onOut={() => (onZoom(), rf.zoomOut({ duration: 150 }))} onIn={() => (onZoom(), rf.zoomIn({ duration: 150 }))} onFit={onFit} />
 }
 
 function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: Route }) {
@@ -597,6 +600,10 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
   const [hover, setHover] = useState<{ node: string } | { edge: number } | null>(null)
   const rf = useReactFlow()
   const wrap = useRef<HTMLDivElement>(null)
+  // オーバーレイの中なら、枠に使える高さ。図を画面いっぱいに大きく描く
+  const overlay = useOverlayHeight()
+  // 読み手が拡大・移動したか。したあとは、列の幅を変えても最初の見え方に戻さず、倍率と見ていた所を保つ
+  const moved = useRef(false)
 
   useEffect(() => {
     let alive = true
@@ -627,6 +634,11 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
     if (!g) return
     const gw = g.width ?? 0
     const gh = g.height ?? 0
+    // オーバーレイでは、全体を画面いっぱいに入れる(等倍より大きくしてよい。大きく見るために開くので)
+    if (overlay) {
+      void rf.fitView({ padding: `${FIT_PAD}px`, minZoom: MIN_ZOOM, maxZoom: OVERLAY_ZOOM }).then(() => setFitted(true))
+      return
+    }
     const fits = gw + 2 * FIT_PAD <= w && gh + 2 * FIT_PAD + 24 <= h
     const hl = hlKey ? hlKey.split(" ") : []
     const focusIds = spec.components.filter((c) => hl.includes(c.id) || (c.zone && hl.includes(c.zone))).map((c) => ({ id: c.id }))
@@ -638,7 +650,7 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
     const y = gh + 2 * FIT_PAD + 24 <= h ? (h - 24 - gh) / 2 : FIT_PAD
     void rf.setViewport({ x, y, zoom: 1 }).then(() => setFitted(true))
     // 強調は配列の中身(hlKey)で比べる(呼び出し側が毎回新しい配列を渡しても、図を入れ直さない)
-  }, [rf, laid, hlKey, spec])
+  }, [rf, laid, hlKey, spec, overlay])
 
   // 配置が決まったとき、と枠の幅が変わったとき(画面の幅を変えたときなど)に最初の見え方に戻す
   useEffect(() => {
@@ -647,16 +659,25 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
     const schedule = () => {
       cancelAnimationFrame(frame)
       const w = wrap.current?.clientWidth ?? 1000
-      const d = pickDir(all, w)
+      const max = overlay ?? docFrame()
+      const d = pickDir(all, w, max)
       setDir(d)
-      // 高さを変えてから(次のフレームで)最初の見え方にする
-      setHeight(frameHeight(all[d].out, w))
+      // 高さを変えてから(次のフレームで)最初の見え方にする。オーバーレイでは枠を画面いっぱいにする
+      setHeight(overlay ?? frameHeight(all[d].out, w, max))
       frame = requestAnimationFrame(() => requestAnimationFrame(() => initial()))
     }
     let lastW = wrap.current.clientWidth
     const ro = new ResizeObserver(([e]) => {
       const w = e.contentRect.width
       if (Math.abs(w - lastW) < 1) return
+      // 読み手が拡大・移動したあとは、倍率を保ったまま、見ていた所が枠の中で同じ位置に来るよう横にずらすだけにする
+      // (列の幅を変えるたびに最初の見え方へ戻ると、拡大して見ていた所を見失う)
+      if (moved.current) {
+        const v = rf.getViewport()
+        void rf.setViewport({ ...v, x: v.x + (w - lastW) / 2 })
+        lastW = w
+        return
+      }
       lastW = w
       schedule()
     })
@@ -666,7 +687,7 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
       ro.disconnect()
       cancelAnimationFrame(frame)
     }
-  }, [all, initial])
+  }, [all, initial, overlay, rf])
 
   // 検索やリンクから部品へ移動してきたら、その部品と接続先が見えるように寄せる
   useEffect(() => {
@@ -772,13 +793,15 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
         onNodeMouseLeave={() => setHover(null)}
         onEdgeMouseEnter={(_, e) => setHover({ edge: Number(e.id.slice(1)) })}
         onEdgeMouseLeave={() => setHover(null)}
+        // 読み手の操作(ドラッグ・ピンチ・Ctrl/⌘ + ホイール)だけ印を付ける。プログラムで動かしたときは event がない
+        onMoveStart={(e) => e && (moved.current = true)}
         // ホイールはページのスクロールに使う。拡大縮小は Ctrl/⌘ + ホイール、ピンチ、ボタンで
         zoomOnScroll={false}
         panOnScroll={false}
         preventScrolling={false}
         zoomActivationKeyCode={["Meta", "Control"]}
         minZoom={0.2}
-        maxZoom={1.8}
+        maxZoom={OVERLAY_ZOOM * 1.2}
         ariaLabelConfig={ARIA_LABELS}
         proOptions={{ hideAttribution: true }}
         className={cn("[--xy-background-color:transparent]", !fitted && "invisible")}
@@ -786,7 +809,7 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
         <Background gap={18} size={1} color="var(--color-grid)" />
       </ReactFlow>
       <div className="absolute right-0 bottom-0 p-3">
-        <Controls onFit={() => fit(200)} />
+        <Controls onFit={() => fit(200)} onZoom={() => (moved.current = true)} />
       </div>
     </div>
   )

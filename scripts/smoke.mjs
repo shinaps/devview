@@ -156,10 +156,39 @@ const checkWidth = async ([width, zoom]) => {
   if (m.paras.some((l) => Math.abs(l - m.col.l) > 1)) failures.push(`${tag} 文の始まりが列の左端に揃っていない`)
   // 列の端をドラッグすると左右対称に幅が変わり、ダブルクリックで元の幅に戻る
   if (width === 1920 && zoom === 1) {
+    const scales = () =>
+      page.evaluate(() =>
+        [...document.querySelectorAll("main article .react-flow__viewport, main article [data-zoom-view]")].map((e) => {
+          const m = getComputedStyle(e).transform
+          return m === "none" ? 1 : new DOMMatrix(m).a
+        }),
+      )
+    // 線でつながる図は、最初は等倍(図の文字がほかの部品の文字と同じ大きさ)で描く。描き終えるまで待ってから見る
+    let first = []
+    await until(async () => (first = await scales()).length > 0 && first.every((k) => Math.abs(k - 1) < 0.01))
+    if (!first.length) failures.push(`${tag} 拡大縮小できる図が見つからない`)
+    if (first.some((k) => Math.abs(k - 1) > 0.01)) failures.push(`${tag} 図の最初の倍率が等倍でない(${first.map((k) => k.toFixed(2)).join(" ")})`)
+    // 拡大した図は、列の幅を変えても(下のドラッグとダブルクリック)倍率を保つ。構成図と、そのほかの図(ER図)で1つずつ確かめる
+    const zoomed = ['main [data-block="arch"]', 'main [data-block="er"]']
+    for (const sel of zoomed) await page.locator(sel).first().getByRole("button", { name: "拡大", exact: true }).click()
+    const at = async () => (await Promise.all(zoomed.map((sel) => page.locator(sel).first().locator(".react-flow__viewport, [data-zoom-view]").first().evaluate((e) => new DOMMatrix(getComputedStyle(e).transform).a))))
+    // 拡大のアニメーションが終わる(続けて読んだ値が同じになる)まで待つ
+    const settled = async () => {
+      let prev = await at()
+      for (;;) {
+        await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+        const now = await at()
+        if (now.every((k, i) => Math.abs(k - prev[i]) < 0.001)) return now
+        prev = now
+      }
+    }
+    const before = await settled()
+    if (!before.every((k) => k > 1.05)) failures.push(`${tag} 拡大のボタンで図が大きくならない(${before.map((k) => k.toFixed(2)).join(" ")})`)
     const h = await page.locator('[data-col-handle="right"]').boundingBox()
     if (!h) failures.push(`${tag} 本文の幅を変える取っ手がない`)
     else {
-      const y = h.y + 200
+      // 上の拡大でページが送られていても、画面の中の高さで掴む
+      const y = Math.max(h.y, 0) + 200
       await page.mouse.move(h.x + h.width / 2, y)
       await page.mouse.down()
       await page.mouse.move(h.x + h.width / 2 + 100, y, { steps: 5 })
@@ -171,16 +200,10 @@ const checkWidth = async ([width, zoom]) => {
       const reset = await page.locator("[data-column]").boundingBox()
       if (Math.abs(reset.width - m.col.w) > 1) failures.push(`${tag} ダブルクリックで元の幅に戻らない`)
     }
-    // 線でつながる図は、最初は等倍(図の文字がほかの部品の文字と同じ大きさ)で描く
-    await page.waitForTimeout(500)
-    const scales = await page.evaluate(() =>
-      [...document.querySelectorAll("main article .react-flow__viewport, main article [data-zoom-view]")].map((e) => {
-        const m = getComputedStyle(e).transform
-        return m === "none" ? 1 : new DOMMatrix(m).a
-      }),
-    )
-    if (!scales.length) failures.push(`${tag} 拡大縮小できる図が見つからない`)
-    if (scales.some((k) => Math.abs(k - 1) > 0.01)) failures.push(`${tag} 図の最初の倍率が等倍でない(${scales.map((k) => k.toFixed(2)).join(" ")})`)
+    // 枠の幅の変化は ResizeObserver で次のフレーム以降に届くので、少し待ってから見る
+    await page.waitForTimeout(300)
+    const after2 = await settled()
+    zoomed.forEach((sel, k) => Math.abs(after2[k] - before[k]) > 0.01 && failures.push(`${tag} ${sel} を拡大したあと列の幅を変えると、倍率が戻る(${before[k].toFixed(2)} → ${after2[k].toFixed(2)})`))
     // ER図の変更前後: 列の変わった photos の箱だけが左右に分かれる。削除した列は左(変更前)だけにあり、右の同じ行は空き行。変更した列は両側に並び、変わった語だけを強調する
     const sd = page.locator('main [data-block="er"]').filter({ has: page.locator("[data-cell]") }).first()
     if (await sd.locator('[data-copy="users"] [data-cell]').count()) failures.push(`${tag} ER図の変更前後で、変わっていない users の箱まで左右に分かれている`)
@@ -312,9 +335,40 @@ const checkFrame = async (name, sandbox, scheme) => {
           if (!seen) throw new Error(`#${lastRef} で、文書のその要素まで送られない`)
           await app.locator("#root").evaluate(() => history.replaceState(null, "", location.pathname + location.search))
         })
+      // 大きく見る: 部品の右上のボタンで、画面いっぱいのオーバーレイに同じ部品を大きく描き、Esc で閉じる。
+      // すべての部品はライトの通常表示で、枠の中(サンドボックス)とダークでは最初の部品だけ確かめる(同じ仕組みなので)
+      await step(`spec ${s} expand`, async () => {
+        const buttons = app.locator("main article [data-expand]")
+        const n = name === "top" && scheme === "light" ? await buttons.count() : Math.min(1, await buttons.count())
+        if (!(await buttons.count())) throw new Error("大きく見るボタンが1つもない")
+        for (let k = 0; k < n; k++) {
+          const btn = buttons.nth(k)
+          const part = btn.locator("xpath=..")
+          const kind = (await part.getAttribute("data-block")) ?? "表"
+          await btn.click()
+          const ov = app.locator("[data-overlay]")
+          await ov.waitFor({ timeout: 3000 })
+          const bad = await ov.evaluate((o, kind) => {
+            const body = o.lastElementChild
+            if (!body?.textContent?.trim() && !body?.querySelector("svg")) return `${kind} のオーバーレイが空`
+            const box = o.getBoundingClientRect()
+            if (box.width < innerWidth * 0.9 || box.height < innerHeight * 0.9) return `${kind} のオーバーレイが画面いっぱいでない`
+            // 図は、オーバーレイの高さいっぱいの枠に描く
+            const frame = o.querySelector(".react-flow, [data-zoom-view]")?.closest("[role=group], .react-flow")?.parentElement
+            if (frame && frame.getBoundingClientRect().height < body.clientHeight * 0.8) return `${kind} の図がオーバーレイで大きくならない`
+            return ""
+          }, kind)
+          // 閉じる: 1つ目は Esc、ほかは閉じるボタン(どちらでも閉じる)
+          if (k === 0) await page.keyboard.press("Escape")
+          else await ov.getByRole("button", { name: "閉じる" }).click()
+          if (!(await until(async () => !(await ov.count())))) throw new Error(`${kind} のオーバーレイが${k === 0 ? " Esc で" : "閉じるボタンで"}閉じない`)
+          if (bad) throw new Error(bad)
+        }
+      })
       // 押して開く所を作らない: インスペクタや開閉の部品が残っていない
       await step(`spec ${s} no inspector`, async () => {
-        const left = await app.locator('aside[aria-label="インスペクタ"], main [aria-expanded]').count()
+        // 大きく見るボタン(data-expand)は、中身を隠さず同じ部品を大きく描き直すだけなので除く
+        const left = await app.locator('aside[aria-label="インスペクタ"], main [aria-expanded]:not([data-expand])').count()
         if (left) throw new Error(`押して開く所が ${left} 個ある`)
       })
       // 文字は 1rem 以上。1rem 未満は text-fine(ピル・札・図の線の上の札・目盛り・ID など、styles.css に理由とともに書いた例外)だけに許す

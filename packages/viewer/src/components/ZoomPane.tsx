@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "re
 import { Button } from "@/components/ui/button"
 import { ButtonGroup } from "@/components/ui/button-group"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { useOverlayHeight } from "@/lib/overlay"
 
 /** 図の拡大縮小のボタン(縮小・拡大・全体を表示)。構成図・手順図と、そのほかの図で同じ見た目と並びにする */
 export function ZoomButtons({ onOut, onIn, onFit }: { onOut: () => void; onIn: () => void; onFit: () => void }) {
@@ -31,6 +32,8 @@ const MAX = 2.4
 const STEP = 1.2
 /** 枠の高さの上限。構成図と同じく、図の全体が1画面に収まる高さにする */
 const maxFrame = () => Math.min(1100, Math.max(420, window.innerHeight - 200))
+/** オーバーレイで全体を入れるときの最大の倍率。大きく見るために開くので等倍より大きくするが、小さな図が巨大にならないよう止める */
+const OVERLAY_SCALE = 2
 
 /**
  * 大きさの決まった図(ER図・状態遷移図など)を、構成図と同じ操作で拡大縮小・移動できる枠に入れる。
@@ -41,12 +44,22 @@ const maxFrame = () => Math.min(1100, Math.max(420, window.innerHeight - 200))
 export function ZoomPane({ width, height, label, children }: { width: number; height: number; label: string; children: ReactNode }) {
   const box = useRef<HTMLDivElement>(null)
   const [frameW, setFrameW] = useState(0)
-  const frameH = Math.round(Math.min(maxFrame(), height + 2 * PAD))
-  // 動かした後の見え方。枠の幅や図の大きさが変わったら(key が変わったら)、最初の等倍の見え方に戻す
-  const key = `${frameW}:${width}:${height}`
+  // オーバーレイの中なら、枠を画面いっぱいにする
+  const overlay = useOverlayHeight()
+  const frameH = overlay ?? Math.round(Math.min(maxFrame(), height + 2 * PAD))
+  // 動かした後の見え方。図の大きさが変わったら(key が変わったら)、最初の見え方に戻す。
+  // 枠の幅が変わっても(列の幅を変えたとき)倍率は保ち、見ていた所が同じ位置に来るよう横にずらすだけにする
+  const key = `${width}:${height}`
   const [moved, setMoved] = useState<{ key: string; s: number; x: number; y: number } | null>(null)
-  // 等倍。入りきる向きは中央に、入りきらない向きは左上(図の始まり)から見せる
-  const natural = () => ({ s: 1, x: width + 2 * PAD <= frameW ? (frameW - width) / 2 : PAD, y: height + 2 * PAD <= frameH ? (frameH - height) / 2 : PAD })
+  const lastW = useRef(0)
+  // 文書の中では等倍。入りきる向きは中央に、入りきらない向きは左上(図の始まり)から見せる。オーバーレイでは全体を画面いっぱいに入れる
+  const natural = () => {
+    if (overlay) {
+      const s = Math.max(MIN, Math.min(OVERLAY_SCALE, (frameW - 2 * PAD) / width, (frameH - 2 * PAD) / height))
+      return { s, x: (frameW - width * s) / 2, y: (frameH - height * s) / 2 }
+    }
+    return { s: 1, x: width + 2 * PAD <= frameW ? (frameW - width) / 2 : PAD, y: height + 2 * PAD <= frameH ? (frameH - height) / 2 : PAD }
+  }
   const view = moved?.key === key ? moved : natural()
   const setView = (f: (v: { s: number; x: number; y: number }) => { s: number; x: number; y: number }) => setMoved((m) => ({ key, ...f(m?.key === key ? m : natural()) }))
   /** 全体を枠に入れる。等倍より大きくはしない */
@@ -57,7 +70,13 @@ export function ZoomPane({ width, height, label, children }: { width: number; he
   useLayoutEffect(() => {
     const el = box.current
     if (!el) return
-    const ro = new ResizeObserver(([e]) => setFrameW(Math.round(e.contentRect.width)))
+    const ro = new ResizeObserver(([e]) => {
+      const w = Math.round(e.contentRect.width)
+      const d = lastW.current ? w - lastW.current : 0
+      lastW.current = w
+      if (d) setMoved((m) => m && { ...m, x: m.x + d / 2 })
+      setFrameW(w)
+    })
     ro.observe(el)
     return () => ro.disconnect()
   }, [])

@@ -1,0 +1,62 @@
+import { Maximize2 } from "lucide-react"
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react"
+import { Button } from "@/components/ui/button"
+import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
+import { OverlayCtx } from "@/lib/overlay"
+import { cn } from "@/lib/utils"
+
+/**
+ * 部品を画面いっぱいのオーバーレイで大きく見るボタン。部品の右上に置き、ホバーかフォーカスで出す(読む邪魔をしない)。
+ * 押すと children をもう一度オーバーレイの中に描く。文書の中の部品はそのまま残るので、図の倍率や位置は閉じても変わらない。
+ * 置く側の要素は relative にし、このボタンを最後の子に置く
+ */
+export function Expand({ label, className, children }: { label: string; className?: string; children: ReactNode }) {
+  return (
+    <Dialog>
+      {/* 札(ツールチップ)は付けない。Esc で閉じるとボタンにフォーカスが戻り、札が出て部品の上に重なるため */}
+      <DialogTrigger
+        render={
+          <Button
+            variant="outline"
+            size="icon-sm"
+            aria-label={`${label}を大きく見る`}
+            title="大きく見る"
+            data-expand
+            className="absolute top-2 right-2 z-10 bg-raised opacity-0 shadow-xs transition-opacity group-hover/part:opacity-100 focus-visible:opacity-100 motion-reduce:transition-none"
+          />
+        }
+      >
+        <Maximize2 aria-hidden="true" />
+      </DialogTrigger>
+      <DialogContent
+        data-overlay
+        className="top-4 left-4 h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] max-w-none translate-x-0 translate-y-0 gap-0 p-0 motion-reduce:transition-none"
+      >
+        <DialogTitle className="flex-none border-b border-line px-6 py-3 pr-14">{label}</DialogTitle>
+        <Body className={className}>{children}</Body>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+/** オーバーレイの中身。測った高さを図に渡し(図は枠をこの高さにする)、入りきらない分は縦にスクロールする */
+function Body({ className, children }: { className?: string; children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null)
+  const [h, setH] = useState<number | null>(null)
+  useLayoutEffect(() => {
+    const el = box.current
+    if (!el) return
+    const ro = new ResizeObserver(([e]) => setH(Math.round(e.contentRect.height)))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+  return (
+    <div ref={box} className="min-h-0 flex-1 overflow-auto p-6">
+      {h !== null && (
+        <OverlayCtx value={h}>
+          <div className={cn("text-base leading-[1.8]", className)}>{children}</div>
+        </OverlayCtx>
+      )}
+    </div>
+  )
+}
