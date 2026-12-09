@@ -1,0 +1,41 @@
+{
+  "feature": { "id": "api-migration", "title": "決済 API の v1 から v2 への移行", "summary": "請求の API を支払いの API に置き換える。" },
+  "components": [
+    { "id": "app", "name": "加盟店のアプリ", "kind": "browser" },
+    { "id": "api", "name": "決済 API", "kind": "worker" },
+    { "id": "db", "name": "DB", "kind": "postgres", "tech": "PostgreSQL" }
+  ],
+  "connections": [
+    { "from": "app", "to": "api", "label": "支払いを作る" },
+    { "from": "api", "to": "db", "label": "記録する" }
+  ],
+  "endpoints": [
+    {
+      "id": "E-1",
+      "method": "POST",
+      "path": "/v2/payments",
+      "before": { "path": "/v1/charges" },
+      "component": "api",
+      "summary": "支払いを1件作る。",
+      "change": "modified",
+      "calls": [{ "from": "app", "to": "api", "label": "支払いを作る" }, { "to": "db", "label": "記録する" }],
+      "request": [
+        { "name": "amount", "type": "integer", "required": true, "desc": "金額(最小の通貨単位)", "change": "modified", "before": { "type": "string" } },
+        { "name": "payment_method", "renamedFrom": "source", "type": "string", "required": true, "desc": "支払い手段の ID", "change": "modified" },
+        { "name": "idempotency_key", "in": "header", "type": "string", "required": true, "desc": "同じ支払いを2度作らないためのキー", "change": "modified", "before": { "required": false } },
+        { "name": "description", "type": "string", "desc": "明細に出す文", "change": "removed" }
+      ],
+      "response": {
+        "status": "201",
+        "fields": [
+          { "name": "id", "type": "string", "desc": "支払いの ID" },
+          { "name": "captured_at", "type": "string", "null": true, "desc": "売上を確定した時刻。確定前は null", "change": "modified", "before": { "null": false } }
+        ]
+      }
+    }
+  ],
+  "impacts": [
+    { "id": "I-1", "when": "v2 に切り替える", "then": "旧い金額の文字列を整数に変える処理が増える", "reversible": "yes", "reversibleWhy": "v1 に戻せば元の処理に戻る", "cost": "変換の分だけ API の CPU が増える", "targets": ["E-1"] },
+    { "id": "I-2", "when": "v1 の請求を消す", "then": "v1 の請求の記録が読めなくなる", "reversible": "no", "reversibleWhy": "消した記録は戻らない", "targets": ["E-1"] }
+  ]
+}

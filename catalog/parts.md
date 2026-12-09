@@ -305,6 +305,29 @@ tRPC・GraphQL・gRPC のような手続き名で呼ぶ API は、`method` に `
 ```
 ````
 
+#### API の変更前と変更後
+
+版を上げた API は、削除と新規の2枚に分けず、変更(`modified`)の1枚に書きます。前のメソッドやパスは `before`(変わった方だけ)に書くと、見出しに「POST /v1/charges → POST /v2/payments」と前の方が取り消し線で出ます。項目も、テーブルの列と同じく、変わった属性の前の値を `before` に、前の名前を `renamedFrom` に書きます。表では前の型が取り消し線で今の型と並び(`string → integer`)、改名は1行の「source → payment_method」で出ます。null を返す項目は `null: true` で型の横に「null」と出ます。
+
+```devview E-10
+```
+
+````markdown
+```devview E-10
+```
+````
+
+```json
+{ "id": "E-10", "method": "POST", "path": "/v2/payments", "before": { "path": "/v1/charges" }, "change": "modified",
+  "request": [
+    { "name": "amount", "type": "integer", "change": "modified", "before": { "type": "string" } },
+    { "name": "payment_method", "renamedFrom": "source", "type": "string", "change": "modified" }
+  ],
+  "response": { "status": "201", "fields": [{ "name": "captured_at", "type": "string", "null": true, "change": "modified", "before": { "null": false } }] } }
+```
+
+変更の項目に `before` も `renamedFrom` もないとき、削除と新規の項目の対の説明に「改名」などの言葉があるときは、`check` が書き方を知らせます。
+
 ### テーブル・バケット
 
 ```devview photos uploads
@@ -416,7 +439,7 @@ tRPC・GraphQL・gRPC のような手続き名で呼ぶ API は、`method` に `
 
 ### 影響
 
-きっかけと起きることを左に、判断の材料を右に1文ずつ出します。元に戻せるか(`reversible`: `yes` / `partial` / `no` と、理由の `reversibleWhy`)・費用や負荷(`cost`)・範囲(`scope`)は、「取り消しても元に戻せない。〜」のように問いの答えの文で読めます。戻せない・一部しか戻せない・費用が増えるものは、強い色と札で目立たせます。
+きっかけと起きることを左に、判断の材料を右に1文ずつ出します。元に戻せるか(`reversible`: `yes` / `partial` / `no` と、理由の `reversibleWhy`)・費用や負荷(`cost`)・範囲(`scope`)は、「取り消しても元に戻せない。〜」のように問いの答えの文で読めます。戻せない・一部しか戻せないものは、カードの縁と札を赤くして目立たせます。費用・負荷が増えるものは見出しの札で知らせますが、取り消せば戻せるなら縁は赤くしません(I-1 は戻せて費用が増える影響、I-2 は戻せない影響です)。
 
 ```devview I-1 I-2
 ```

@@ -75,7 +75,8 @@ export const columnTable = (m: Pick<Model, "refs" | "columns">, id: string): str
 /**
  * 影響の性質の1文。「元に戻せるか」「範囲」のような見出しと値を並べると、何を問うた答えなのか読み取れないので、
  * 問いの答えをそのまま言い切った頭(lead)と、その中身・理由(detail)で、1文として読めるようにする。
- * 戻せない・一部しか戻せない・費用増は severe(強い色で出す)。short は札に出す短い言葉
+ * 戻せない・一部しか戻せないものは severe(強い色で出す)。危険度は戻せるかで決まるので、費用増は札(short)だけで知らせ severe にしない。
+ * short は札に出す短い言葉
  */
 type ImpactFact = { key: "reversible" | "cost" | "scope"; lead: string; detail: string; severe: boolean; short?: string; text: string }
 const fact = (key: ImpactFact["key"], lead: string, detail: string, severe: boolean, short?: string): ImpactFact => ({ key, lead, detail, severe, short, text: detail ? `${lead}。${detail}` : lead })
@@ -88,7 +89,7 @@ const REVERSIBLE = {
 export const impactFacts = (x: Impact) =>
   [
     x.reversible && fact("reversible", REVERSIBLE[x.reversible][0], x.reversibleWhy, REVERSIBLE[x.reversible][1], REVERSIBLE[x.reversible][2]),
-    x.cost && fact("cost", "費用・負荷が増える", x.cost, true, "費用・負荷が増える"),
+    x.cost && fact("cost", "費用・負荷が増える", x.cost, false, "費用・負荷が増える"),
     x.scope && fact("scope", `影響が及ぶのは、${x.scope.replace(/。$/, "")}`, "", false),
   ].filter((f): f is ImpactFact => !!f)
 

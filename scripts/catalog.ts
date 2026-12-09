@@ -25,6 +25,22 @@ spec.endpoints.push({
   response: { status: "200", fields: [] },
   errors: [{ code: "UNAUTHORIZED", desc: "ログインしていない" }, { code: "NOT_FOUND", desc: "写真がない" }],
 })
+// API の変更前と変更後(版を上げたパス・型の変更・改名)の見本も、カタログでだけ足す
+spec.endpoints.push({
+  id: "E-10",
+  method: "POST",
+  path: "/v2/payments",
+  before: { path: "/v1/charges" },
+  component: "api",
+  summary: "支払いを1件作る。",
+  change: "modified",
+  calls: [{ from: "web", to: "api", label: "支払いを作る" }, { to: "db", label: "記録する" }],
+  request: [
+    { name: "amount", type: "integer", required: true, desc: "金額(最小の通貨単位)", change: "modified", before: { type: "string" } },
+    { name: "payment_method", renamedFrom: "source", type: "string", required: true, desc: "支払い手段の ID", change: "modified" },
+  ],
+  response: { status: "201", fields: [{ name: "captured_at", type: "string", null: true, desc: "売上を確定した時刻", change: "modified", before: { null: false } }] },
+})
 spec.feature = { ...spec.feature, id: "catalog", title: "devview 部品カタログ", summary: "文書に埋め込める書き方と部品の一覧" }
 const file = join(mkdtempSync(join(tmpdir(), "devview-catalog-")), "catalog.json")
 writeFileSync(file, JSON.stringify(spec))
