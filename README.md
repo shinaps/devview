@@ -50,6 +50,7 @@ node packages/cli/bin/devview.js publish .devview/<id>.md -o out.html
    - `pnpm install` と `pnpm build`。
    - CLI を `~/.local/bin/devview` に、スキルを `~/.claude/skills/devview` にリンクする。別の場所の devview を指すリンク(フォルダを移したときなど)は張り替え、前の名前のリンク(`~/.local/bin/specview`、`~/.claude/skills/design-spec`・`devview-design`・`devview-review`)は外す。CLI とスキルはリポジトリへのリンクなので、リポジトリを最新にすれば両方とも最新版になる。既に別のファイルや別の場所へのリンクがあれば上書きせず、伝えて止まる。
    - 別のディレクトリから `devview check` が通ることを確かめる。
+   - 入れた版(`devview --version`)を表示する。版ごとの変更は `CHANGELOG.md` にある。
 
    置き場所を変えるときは `DEVVIEW_HOME`、リンクの置き場所を変えるときは `DEVVIEW_BIN_DIR`・`DEVVIEW_SKILLS_DIR` を指定します。既定と別の場所なら、シェルの設定にも `DEVVIEW_HOME` を入れます(スキルは CLI が PATH にないとき `DEVVIEW_HOME` を使います)。Codex など別のエージェントでは、`SKILL.md` をそのツールのスキル(またはプロンプト)の置き場所にコピーします。
 

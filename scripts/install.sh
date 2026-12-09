@@ -48,4 +48,4 @@ done
 (cd /tmp && node "$bin_dir/devview" check "$home/examples" >/dev/null)
 case ":$PATH:" in *":$bin_dir:"*) ;; *) echo "注意: $bin_dir が PATH にありません。シェルの設定で PATH に足してください(スキルは PATH になくても DEVVIEW_HOME から呼べます)。" >&2 ;; esac
 [ "$home" = "$default_home" ] || echo "注意: 既定と別の場所なので、シェルの設定で DEVVIEW_HOME=$home を入れてください。" >&2
-echo "devview $(git -C "$home" rev-parse --short HEAD) をインストールしました(CLI: $bin_dir/devview、スキル: $skills_dir/devview)"
+echo "devview $(node "$bin_dir/devview" --version)($(git -C "$home" rev-parse --short HEAD))をインストールしました(CLI: $bin_dir/devview、スキル: $skills_dir/devview)"

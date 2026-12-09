@@ -307,13 +307,19 @@ const flag = (name: string) => {
   const i = args.indexOf(name)
   return i >= 0 ? args.splice(i, 2)[1] : undefined
 }
+const VERSION: string = JSON.parse(readFileSync(resolve(here, "../package.json"), "utf8")).version
 const help = `devview <command>
 
   check [dir|file...]      スペックを検証する(既定: .devview)
   serve [dir] [--port n]   ビューアをローカルで開く(既定: .devview, 4173)
-  publish <file...> [-o out]  スペック埋め込みの単一 HTML を書き出す(複数なら切り替えられる)`
+  publish <file...> [-o out]  スペック埋め込みの単一 HTML を書き出す(複数なら切り替えられる)
+  --version                版を出す`
 
 switch (cmd) {
+  case "--version":
+  case "-v":
+    console.log(VERSION)
+    process.exit(0)
   case "check":
     process.exit(check(args.length ? args : [".devview"]))
   case "serve": {
