@@ -181,8 +181,9 @@ export function FlowSteps({ flow }: { flow: Flow }) {
               />
             ))}
           </div>
-          <span data-pos className="w-10 text-center text-muted-foreground tabular-nums">
-            {pos === null ? "–" : pos + 1} / {moments.length}
+          {/* 場面の数ではなく手順の番号で出す(待たない手順はまとめて1場面になるので、場面の番号だと本文の「手順 N」と合わない) */}
+          <span data-pos className="min-w-14 text-center whitespace-nowrap text-muted-foreground tabular-nums">
+            {pos === null ? "–" : moments[pos].length > 1 ? `${moments[pos][0] + 1}–${moments[pos].at(-1)! + 1}` : moments[pos][0] + 1} / {flow.steps.length}
           </span>
           <button
             type="button"

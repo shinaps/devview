@@ -507,7 +507,8 @@ const CompNode = memo(function CompNode({ data }: NodeProps<Node<CompData>>) {
       <KindIcon kind={data.kind} icon={data.icon} />
       <span className="flex min-w-0 flex-col">
         {/* 箱の大きさは文字を測って決めている(compSize)。入らない分は折り返す。英数字の語は途中で切らない */}
-        <span data-has-tip={data.desc ? "" : undefined} className={cn("min-w-0 text-base font-semibold wrap-break-word", data.desc && data.change !== "removed" && HAS_TIP, data.change === "removed" && "text-muted-foreground line-through")} >
+        {/* 削除する部品も名前は普通に出す(取り消し線を引くと読みにくい。削除は右上の札と箱の色で分かる) */}
+        <span data-has-tip={data.desc ? "" : undefined} className={cn("min-w-0 text-base font-semibold wrap-break-word", data.desc && HAS_TIP)} >
           {data.name}
         </span>
         <span className="min-w-0 text-sm text-muted-foreground wrap-break-word">

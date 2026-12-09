@@ -13,6 +13,10 @@ const elk = new ELK()
 /** 箱の寸法(rem から取る)。見出しの行・列の行の高さと、左右の余白・列の間 */
 const HEAD = rem(2.75)
 const ROW = rem(2.125)
+/** 左右に分けた箱の「変更前」「変更後」の見出しの帯の高さ */
+const SUB = rem(1.5)
+/** 列の行の始まり(見出しの下)。左右に分けた箱は「変更前」「変更後」の帯の分だけ下がる */
+const rowsTop = (split: unknown) => HEAD + (split ? SUB : 0)
 const PAD = rem(0.875)
 const GAP = rem(0.75)
 /** 左右に分けた箱の行の頭の、−/+ の印の幅 */
@@ -78,7 +82,7 @@ const keysOf = (c: Column) => [...columnKeys(c), ...(columnRef(c) ? ["FK"] : [])
 
 /** 参照先の列。指定がなければ主キー(なければ見出し) */
 const targetIndex = (t: Table, col?: string) => (col === undefined ? t.columns.findIndex((c) => columnKeys(c).includes("PK")) : t.columns.findIndex((c) => c.name === col))
-const rowCenter = (i: number) => (i < 0 ? HEAD / 2 : HEAD + i * ROW + ROW / 2)
+const rowCenter = (i: number, split?: unknown) => (i < 0 ? HEAD / 2 : rowsTop(split) + i * ROW + ROW / 2)
 
 /**
  * テーブルを ELK で並べ、線も ELK に直交で引かせる(構成図・手順図と同じ規則の線)。
@@ -97,7 +101,7 @@ async function layout(tables: Table[], rels: Rel[], aim: Aim): Promise<Laid> {
         const half = Math.ceil(MARK + (keyW ? keyW + GAP : 0) + nameW + GAP + typeW + PAD)
         const head = PAD * 2 + rem(1.5) + textWidth(t.name, FONT.base, 600) + PILL + GAP
         const w = Math.max(head, 2 * half)
-        return [t.name, { keyW, nameW, w, h: HEAD + Math.max(1, t.columns.length) * ROW, split: { half: w / 2, keyW, nameW, typeW } }]
+        return [t.name, { keyW, nameW, w, h: HEAD + SUB + Math.max(1, t.columns.length) * ROW, split: { half: w / 2, keyW, nameW, typeW } }]
       }
       const keyW = Math.max(0, ...t.columns.map((c) => (keysOf(c).length ? textWidth(keysOf(c).join(" "), FONT.fine, 600, true) : 0)))
       const nameW = Math.max(0, ...t.columns.map((c) => textWidth(c.name, FONT.sm, 500, true)))
@@ -112,7 +116,7 @@ async function layout(tables: Table[], rels: Rel[], aim: Aim): Promise<Laid> {
   const port = (table: string, i: number, side: "WEST" | "EAST", tag: string) => {
     const id = `${table}::${tag}::${side}`
     const list = ports.get(table) ?? []
-    if (!list.some((p) => p.id === id)) list.push({ id, side, y: rowCenter(i) })
+    if (!list.some((p) => p.id === id)) list.push({ id, side, y: rowCenter(i, sizes.get(table)?.split) })
     ports.set(table, list)
     return id
   }
@@ -239,7 +243,7 @@ function ColumnTip({ laid, b, row, lit }: { laid: Laid; b: Box; row: number; lit
   // 指している箱と、その箱の光っている線は隠さない。ほかの箱もなるべく隠さない
   return (
     <Bubble
-      target={{ x: b.x, y: b.y + HEAD + row * ROW, w: b.w, h: ROW }}
+      target={{ x: b.x, y: b.y + rowsTop(b.split) + row * ROW, w: b.w, h: ROW }}
       avoid={{ avoid: [rect(b)], lines: lit, others: [...laid.boxes.values()].filter((x) => x !== b).map(rect), bounds: { x: 0, y: 0, w: laid.width, h: laid.height } }}
       zoom={zoom}
       tone="plain"
@@ -279,6 +283,13 @@ function TableBox({ b, dim, onHover, onTip }: { b: Box; dim: boolean; onHover: (
         <span className={cn("min-w-0 text-base font-semibold", tc === "removed" && "line-through decoration-err/70")}>{t.name}</span>
         {tc && <Change change={tc} className="ml-auto" />}
       </div>
+      {b.split && (
+        // 左右のどちらが変更前かを見出しで示す(見出しがないと、同じ列が2回並んでいるように見える)
+        <div aria-hidden="true" className="flex border-b border-line text-fine font-semibold text-muted-foreground" style={{ height: SUB }}>
+          <span className="flex items-center" style={{ width: b.split.half, paddingInline: PAD }}>変更前</span>
+          <span className="flex items-center border-l border-line" style={{ width: b.split.half, paddingInline: PAD }}>変更後</span>
+        </div>
+      )}
       {b.split && <SplitRows t={t} s={b.split} onTip={onTip} />}
       {!b.split && t.columns.map((c, i) => {
         // 列ごとの色の帯・ピルは出さない(列が変わったテーブルは左右に分けて描き、テーブルごとの新規・削除は見出しのピル1つで示す)
