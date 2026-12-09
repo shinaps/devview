@@ -1,11 +1,11 @@
-import { zonesOf, type Flow, type Spec } from "@shinaps/devview-schema"
+import { CHANGE_LABEL, zonesOf, type Flow, type Spec } from "@shinaps/devview-schema"
 import { ArrowRight, ChevronLeft, ChevronRight, CornerDownLeft, IterationCw, Pause, Play } from "lucide-react"
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react"
 import { cn, reveal } from "@/lib/utils"
 import { ScopedSpec, useSpecData } from "../lib/store"
 import { ArchCanvas } from "../doc/ArchCanvas"
 import { Markdown } from "./Markdown"
-import { circled, CompName, Pill } from "./parts"
+import { circled, CompName } from "./parts"
 
 /** 1つの場面を光らせておく最短の時間(等速のとき)。点が線を1回半ほど流れる長さ */
 const STEP_MS = 1800
@@ -329,7 +329,11 @@ function StepRow({ flow, i }: { flow: Flow; i: number }) {
           <span>:</span>
           <span className={cn("font-medium text-ink", s.change === "removed" && "text-err line-through")}>{s.label}</span>
           {s.type === "async" && <span className="rounded border border-line px-1 text-fine">待たない</span>}
-          {s.change && <Pill change={s.change} />}
+          {/*
+            手順の変更の区分は、節点のピル(新規・変更・削除)と別の言葉・見た目の地の文で出す。
+            同じピルだと、吹き出しの中で部品の区分なのか手順の状態なのかが紛れるため
+          */}
+          {s.change && <span>この手順は{CHANGE_LABEL[s.change]}</span>}
         </span>
         {sayOf(s) && <Markdown text={sayOf(s)} inline />}
       </span>

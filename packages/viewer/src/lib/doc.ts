@@ -87,3 +87,17 @@ export function drawnFlows(spec: Spec, flowsOf: (storyId: string) => { id: strin
   }
   return out
 }
+
+/**
+ * 文書に API のカードが出てくる順の API の ID(同じ API が2度出るときは最初の所)。```devview api の一覧はデータの順で並ぶ。
+ * 「前の API と同じ経路」を、読み手がすでに見た図を指すように決めるため
+ */
+export function placedEndpoints(spec: Spec): string[] {
+  const ids = new Set(spec.endpoints.map((e) => e.id))
+  const out = new Set<string>()
+  for (const b of parseDoc(docText(spec))) {
+    if (b.type === "list" && b.what === "api") ids.forEach((id) => out.add(id))
+    if (b.type === "embed") for (const id of b.ids) if (ids.has(id)) out.add(id)
+  }
+  return [...out]
+}

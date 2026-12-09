@@ -76,7 +76,7 @@ const cli = (...args) => run("node", [join(root, "packages/cli/bin/devview.js"),
 const cliIcons = (...args) => run("node", [join(root, "packages/cli/bin/devview.js"), ...args], { env: { ...process.env, DEVVIEW_ICONS: iconFixtures } })
 
 // 構成図の箱の文字・線と見出し・影響の ID を確かめる構成は、単独でも書き出す(最初に開く文書にする)
-const archFiles = ["scripts/fixtures/arch-text", "scripts/fixtures/wide", "scripts/fixtures/dense", "scripts/fixtures/migration", "examples/cloudflare-upload", "examples/devview"]
+const archFiles = ["scripts/fixtures/arch-text", "scripts/fixtures/wide", "scripts/fixtures/dense", "scripts/fixtures/migration", "scripts/fixtures/gateway", "scripts/fixtures/incident", "examples/infra-multicloud", "examples/cloudflare-upload", "examples/devview"]
 
 await Promise.all([
   // スキル: 早見表がスキーマから作ったものと同じか、ひな形が check を通るか(どちらも手で合わせるとずれる)
@@ -244,6 +244,15 @@ await Promise.all([
   if (!has(split, "endpoints.0.request.2", 'renamedFrom を "source"')) fail("説明で改名と分かる削除と新規の項目の対を、check が renamedFrom に促さない")
   split.endpoints[0].request[2].desc = "支払い手段の ID"
   if (validate({ ...split, doc }).warnings.some((w) => w.message.includes("名前の変更に見えます"))) fail("改名の言葉のない削除と新規の項目の対まで、check が改名として知らせる")
+}
+
+// check: 削除する部品をレビューで未実装(missing)にしたら注意する(構成図ではこの印を出さないので、書き手に直してもらう)
+{
+  const spec = JSON.parse(readFileSync(join(root, "scripts/fixtures/gateway.json"), "utf8"))
+  const doc = `${readFileSync(join(root, "scripts/fixtures/gateway.md"), "utf8")}\n## レビュー\n\n\`\`\`devview review\n\`\`\`\n`
+  const warned = (status) => validate({ ...spec, doc, review: { items: [{ target: "legacy", status, note: "残っている" }] } }).warnings.some((w) => w.path === "review.items.0.status")
+  if (!warned("missing")) failures.push("[gateway] 削除する部品をレビューで未実装にしても、check が注意しない")
+  if (warned("diff")) failures.push("[gateway] 削除する部品のレビューが diff でも、check が未実装の注意を出す")
 }
 
 // 埋め込みの枠。claude.ai のアーティファクトがどちらで開くかは決まっていないので両方試す
@@ -603,7 +612,15 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
             if (!(await card.locator("[data-chain]").count())) bad.push(`${id} は手順図と同じ経路なのに1行の流れがない`)
             if (!(await same.innerText()).includes("と同じ経路")) bad.push(`${id} に「と同じ経路」がない`)
             const to = await same.locator("[data-copy]").first().getAttribute("data-copy")
-            if (!(await app.locator(`main article [data-ref="${to}"] [data-player]`).count())) bad.push(`${id} のリンク先の手順図 ${to} が文書にない`)
+            if ((await same.getAttribute("data-same-route")) === "api") {
+              // 前の API と同じ経路: リンク先の API のカードが文書でこのカードより前にあり、その経路(1行の流れか図)が出ている
+              const before = await card.evaluate((c, to) => {
+                const t = document.querySelector(`main article [data-ref="${to}"]`)
+                return !!t && !!(t.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING) && !!t.querySelector("[data-chain], [data-player]")
+              }, to)
+              if (!before) bad.push(`${id} のリンク先の API ${to} が、前に経路つきで出ていない`)
+              else seen.add("sameApi")
+            } else if (!(await app.locator(`main article [data-ref="${to}"] [data-player]`).count())) bad.push(`${id} のリンク先の手順図 ${to} が文書にない`)
             else seen.add("same")
           }
           if (bad.length) throw new Error(bad.slice(0, 3).join(" / "))
@@ -1168,10 +1185,12 @@ const checkArch = async ([file, width]) => {
   const ctx = await browser.newContext({ viewport: { width, height: 1000 }, reducedMotion: "reduce" })
   const page = await ctx.newPage()
   await page.goto(base + file)
+  await page.locator("main .react-flow__node-comp").first().waitFor({ timeout: 10000 }).catch(() => {})
+  // 箱の文字の確かめは文書の最初の構成図で行う。構成図の部品(data-block=arch)のない文書(部品カタログのその場の構成図など)は、下の図ごとの確かめだけにする
   const arch = page.locator('main [data-block="arch"]').first()
-  await arch.locator(".react-flow__node-comp").first().waitFor({ timeout: 10000 }).catch(() => {})
-  await until(() => arch.evaluate((a) => !a.querySelector(".react-flow.invisible")), 5000)
-  const r = await arch.evaluate((a) => {
+  const hasArch = (await arch.count()) > 0
+  if (hasArch) await until(() => arch.evaluate((a) => !a.querySelector(".react-flow.invisible")), 5000)
+  const r = !hasArch ? { bad: [], lines: 0, titles: 0, impacts: [] } : await arch.evaluate((a) => {
     const bad = []
     const alnum = /[A-Za-z0-9]/
     const kana = /[ァ-ヺー]/
@@ -1205,20 +1224,7 @@ const checkArch = async ([file, width]) => {
         if (chars.some((c) => c.right > box.right - 2)) bad.push(`「${el.textContent}」が箱からはみ出す`)
       }
     }
-    // 線を細かくたどり、ゾーンの見出し(題とクラウドの札)の矩形に入る点があれば、線が見出しの上を通っている
-    const titles = [...a.querySelectorAll(".react-flow__node-zone [data-zone-title]")].map((e) => ({ name: e.textContent, r: e.getBoundingClientRect() }))
-    for (const path of a.querySelectorAll(".react-flow__edge-path")) {
-      const m = path.getScreenCTM()
-      const len = path.getTotalLength()
-      for (let d = 0; d <= len; d += 2) {
-        const p = new DOMPoint(path.getPointAtLength(d).x, path.getPointAtLength(d).y).matrixTransform(m)
-        const hit = titles.find(({ r }) => p.x > r.left + 1 && p.x < r.right - 1 && p.y > r.top + 1 && p.y < r.bottom - 1)
-        if (hit) {
-          bad.push(`線がゾーンの見出し「${hit.name}」の上を通る`)
-          break
-        }
-      }
-    }
+    const titles = [...a.querySelectorAll(".react-flow__node-zone [data-zone-title]")]
     const impacts = [...a.querySelectorAll(".react-flow__node-comp [data-impacts]")].map((e) => ({ zap: !!e.querySelector("svg"), text: e.textContent.trim() }))
     return { bad, lines, titles: titles.length, impacts }
   })
@@ -1252,6 +1258,45 @@ const checkArch = async ([file, width]) => {
     return [...new Set(out)]
   })
   for (const b of stuck) failures.push(`${tag} ${b}`)
+  // 文書のどの図(構成図・手順図・API の手順図)でも見る:
+  // - 線を細かくたどり、ゾーンの見出し(題とクラウドの札)の矩形に入る点があれば、線が見出しの上を通っている
+  // - 見出しから中の最初の部品(内側のゾーン)までは、通常の余白ほど(曲がる所のために 150px ほど空いていた)
+  // - 線の読み上げは「部品の名前 → 部品の名前: ラベル」の日本語(React Flow の既定は英語の「Edge from a to b」)
+  const frameBad = await page.locator("main").evaluate((m) => {
+    const out = []
+    for (const f of m.querySelectorAll(".react-flow")) {
+      const where = f.closest("[data-ref]")?.getAttribute("data-ref") ?? "構成図"
+      const titles = [...f.querySelectorAll(".react-flow__node-zone [data-zone-title]")].map((e) => ({ name: e.textContent, r: e.getBoundingClientRect(), zone: e.closest(".react-flow__node-zone") }))
+      for (const path of f.querySelectorAll(".react-flow__edge-path")) {
+        const mx = path.getScreenCTM()
+        const len = path.getTotalLength()
+        for (let d = 0; d <= len; d += 2) {
+          const p = new DOMPoint(path.getPointAtLength(d).x, path.getPointAtLength(d).y).matrixTransform(mx)
+          const hit = titles.find(({ r }) => p.x > r.left + 1 && p.x < r.right - 1 && p.y > r.top + 1 && p.y < r.bottom - 1)
+          if (hit) {
+            out.push(`${where}: 線がゾーンの見出し「${hit.name}」の上を通る`)
+            break
+          }
+        }
+      }
+      for (const t of titles) {
+        const z = t.zone.getBoundingClientRect()
+        const inner = [...f.querySelectorAll(".react-flow__node-comp, .react-flow__node-zone")].filter((n) => n !== t.zone).map((n) => n.getBoundingClientRect()).filter((q) => q.left >= z.left && q.right <= z.right && q.top >= z.top && q.bottom <= z.bottom)
+        const gap = Math.min(...inner.map((q) => q.top)) - t.r.bottom
+        // 見出しの下の余白(ゾーンの上の余白から見出しの高さを引いた分)は 6px ほど。倍率を掛けても 24px を超えるなら空きすぎ
+        if (inner.length && gap > 24) out.push(`${where}: ゾーンの見出し「${t.name}」から中の部品まで ${Math.round(gap)}px 空く`)
+      }
+      for (const e of f.querySelectorAll(".react-flow__edge")) {
+        const l = e.getAttribute("aria-label") ?? ""
+        if (!/^.+ [→↔] .+/.test(l) || /Edge from/.test(l)) {
+          out.push(`${where}: 線の読み上げが「部品 → 部品: ラベル」の日本語でない(${l})`)
+          break
+        }
+      }
+    }
+    return [...new Set(out)]
+  })
+  for (const b of frameBad) failures.push(`${tag} ${b}`)
   await ctx.close()
 }
 
@@ -1498,6 +1543,45 @@ const checkDecide = async () => {
 
 // API の変更前と変更後: 項目の前の型が取り消し線で今の型と並び、改名が1行で出て、見出しに前のパスが出る。
 // 影響のカードの赤い縁は戻せるかで決まり、費用があっても戻せる影響は赤くない
+// API ゲートウェイの文書(scripts/fixtures/gateway): 4つの部品の一直線の API は1行の流れ、前の API と同じ経路の API は図を省いてリンク、
+// 分岐のある API・手順図・構成図では、呼び出し元(加盟店)が先(縦に流す配置では上、横に流す配置では左)に来る(戻る向きの Webhook に引っぱられない)
+const checkGateway = async (width) => {
+  const ctx = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce" })
+  const page = await ctx.newPage()
+  const fail = (m) => failures.push(`[gateway 幅 ${width}] ${m}`)
+  await page.goto(base + "gateway.html")
+  await page.locator('main article [data-ref="E-3"] .react-flow__node-comp').first().waitFor({ timeout: 10000 }).catch(() => {})
+  await until(() => page.locator("main").evaluate((m) => m.querySelectorAll(".react-flow").length >= 3 && !m.querySelector(".react-flow.invisible")), 8000)
+  const r = await page.evaluate(() => {
+    const card = (id) => document.querySelector(`main article [data-ref="${id}"]`)
+    const e1 = card("E-1")
+    const e2 = card("E-2")
+    const first = [...document.querySelectorAll("main .react-flow")].map((f) => {
+      const where = f.closest("[data-ref]")?.getAttribute("data-ref") ?? "構成図"
+      const dir = f.closest("[data-layout]")?.getAttribute("data-layout")
+      const at = (id) => f.querySelector(`.react-flow__node-comp [data-ref="${id}"]`)?.getBoundingClientRect()
+      const [m, g] = [at("merchant"), at("gateway")]
+      return { where, dir, ok: !!m && !!g && (dir === "RIGHT" ? m.left < g.left : m.top < g.top) }
+    })
+    return {
+      e1Chips: e1?.querySelectorAll("[data-chain] .rounded-md").length ?? 0,
+      e1Chain: !!e1?.querySelector("[data-chain]"),
+      e1Graph: !!e1?.querySelector(".react-flow, [data-player]"),
+      e2Same: e2?.querySelector('[data-same-route="api"]')?.textContent ?? "",
+      e2SameTo: e2?.querySelector('[data-same-route="api"] [data-copy]')?.getAttribute("data-copy"),
+      e2Graph: !!e2?.querySelector(".react-flow, [data-player]"),
+      first,
+    }
+  })
+  if (!r.e1Chain || r.e1Graph) fail(`4つの部品の一直線の API(E-1)が1行の流れで出ない(1行 ${r.e1Chain}・図 ${r.e1Graph})`)
+  if (r.e1Chips !== 4) fail(`E-1 の1行の流れに部品が4つ並ばない(${r.e1Chips})`)
+  if (!r.e2Same.includes("と同じ経路") || r.e2SameTo !== "E-1" || r.e2Graph) fail(`前の API と同じ経路の E-2 が、図を省いて E-1 を指さない(${r.e2Same} → ${r.e2SameTo}・図 ${r.e2Graph})`)
+  const wheres = r.first.map((x) => x.where).sort().join(" ")
+  if (wheres !== "E-3 F-1 構成図") fail(`構成図・手順図・分岐のある API の図がそろわない(${wheres})`)
+  for (const x of r.first) if (!x.ok) fail(`${x.where} の図(${x.dir})で、呼び出し元の加盟店が API ゲートウェイより先に来ない`)
+  await ctx.close()
+}
+
 const checkApiMigration = async () => {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" })
   const page = await ctx.newPage()
@@ -2038,8 +2122,10 @@ await Promise.all([
   timed("decide", checkDecide),
   timed("procedure", checkProcedure),
   timed("api-migration", checkApiMigration),
+  ...[1440, 1280, 800].map((w) => timed(`gateway ${w}`, () => checkGateway(w))),
   timed("migration", checkMigration),
-  ...["icon.html", "cloudicon.html", ...archFiles.map((f) => `${f.split("/").pop()}.html`)].flatMap((f) => [1280, 800].map((w) => timed(`arch ${f} ${w}`, () => checkArch([f, w])))),
+  // ゾーンのある材料はすべて見る(文字の確かめの文書と、部品カタログのその場で書いた構成図も)
+  ...["icon.html", "cloudicon.html", "text.html", "catalog.html", ...archFiles.map((f) => `${f.split("/").pop()}.html`)].flatMap((f) => [1440, 1280, 800].map((w) => timed(`arch ${f} ${w}`, () => checkArch([f, w])))),
   timed("data", checkData),
   ...[[1280, 1], [1920, 1.5], [1920, 2]].map((w) => timed(`文字 ${w.join(" ")}`, () => checkText("text.html", w))),
   timed("文字 catalog", () => checkText("catalog.html", [1280, 1])),
@@ -2048,7 +2134,7 @@ await Promise.all([
 
 if (!diffSeen.single) failures.push("[diff] 追加だけ・削除だけの差分を1枚で出している所が見つからない")
 if (!diffSeen.more) failures.push("[diff] 横にはみ出している差分の枠が見つからない(続きの印を確かめられていない)")
-for (const [k, what] of Object.entries({ chain: "短い経路の API の1行の流れ", graph: "分岐のある API の手順図", same: "手順図と同じ経路の API の1行の流れとリンク", count: "再生前の手順図の「N手順」", must: "図の下の must の注意", follow: "再生で次へ進めたときの吹き出しへのスクロール", steps: "再生していない手順図の手順のラベル", loop: "自分自身への手順のループ", down: "障害の部品の札", degraded: "劣化の部品の札" }))
+for (const [k, what] of Object.entries({ chain: "短い経路の API の1行の流れ", graph: "分岐のある API の手順図", same: "手順図と同じ経路の API の1行の流れとリンク", sameApi: "前の API と同じ経路の API のリンク", count: "再生前の手順図の「N手順」", must: "図の下の must の注意", follow: "再生で次へ進めたときの吹き出しへのスクロール", steps: "再生していない手順図の手順のラベル", loop: "自分自身への手順のループ", down: "障害の部品の札", degraded: "劣化の部品の札" }))
   if (!seen.has(k)) failures.push(`[部品] ${what}がどの文書にも出てこず、確かめられなかった`)
 
 await browser.close()

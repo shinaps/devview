@@ -14,6 +14,7 @@ import { chooseFit, type Fit } from "../lib/fit"
 import { FONT, rem, textWidth } from "../lib/measure"
 import { roundedPath, sectionPoints } from "../lib/path"
 import { useSpecData, useUI } from "../lib/store"
+import { backEdges } from "../lib/layering"
 
 const elk = new ELK()
 /** 部品の箱の大きさ(rem から取る)。ELK・React Flow・ノードの見た目はすべてこの値を使う */
@@ -501,8 +502,11 @@ function nudge(title: Rect, paths: Pt[][], ctx: { fixed: Set<number>; ends: [Rec
       // 横の区間(帯に沿って走る線)と、ELK がラベルの場所を取った線はずらせない
       if (!same(a.x, b.x) || ctx.fixed.has(i)) return false
       const onSide = (p: Pt, n?: Rect) => !!n && (same(p.y, n.y) || same(p.y, n.y + n.h))
-      const fits = (x: number, n?: Rect) => !!n && x >= n.x + 8 && x <= n.x + n.w - 8
-      const ok = [title.x + title.w + 4, title.x - 4].find(
+      // 矢じり(幅 7px ほど)が箱の角の丸み(8px)にかからない所まで
+      const fits = (x: number, n?: Rect) => !!n && x >= n.x + 6 && x <= n.x + n.w - 6
+      // 見出しの文字から 10px 離せる所を先に、入らなければ 4px の所を試す。部品1つの細いゾーンでは、長い見出しがゾーンの幅いっぱいになり、
+      // 10px 離すと線の端が部品の箱から外れて、線が見出しを貫いたままになるため(title は文字の左右に 6px の余白を含む)
+      const ok = [title.x + title.w + 4, title.x - 4, title.x + title.w - 2, title.x + 2].find(
         (x) => (k > 0 || (onSide(a, ctx.ends[i][0]) && fits(x, ctx.ends[i][0]))) && (k + 1 < pts.length - 1 || (onSide(b, ctx.ends[i][1]) && fits(x, ctx.ends[i][1]))),
       )
       if (ok === undefined) return false
@@ -517,6 +521,31 @@ function nudge(title: Rect, paths: Pt[][], ctx: { fixed: Set<number>; ends: [Rec
   return true
 }
 
+/** ゾーンの内側の余白。上は見出し(TITLE_Y + TITLE_H)と通常の余白の分 */
+const ZONE_PAD = rem(0.875)
+const ZONE_TOP = rem(2.5)
+
+/**
+ * ゾーンの上下の辺を、中身(部品と内側のゾーン)に余白 ZONE_TOP・ZONE_PAD を足した所まで詰める。
+ * ELK はゾーンの外から入る線の曲がる所をゾーンの内側に取るので、線の多いゾーンでは見出しから中の部品まで 150px ほど空き、
+ * 見出しがどの部品の題か分からなくなる。線は図全体の座標(edgeCoords: ROOT)なので動かさず、曲がる所はゾーンの外に出るだけ。
+ * 内側のゾーンを先に詰め、外側はその結果から詰める
+ */
+function tighten(n: ElkNode) {
+  for (const z of n.children ?? []) {
+    if (!z.id.startsWith("zone:") || !z.children?.length) continue
+    tighten(z)
+    const top = Math.min(...z.children.map((c) => c.y ?? 0))
+    const bottom = Math.max(...z.children.map((c) => (c.y ?? 0) + (c.height ?? 0)))
+    const dy = top - ZONE_TOP
+    if (dy > 0) {
+      z.y = (z.y ?? 0) + dy
+      for (const c of z.children) c.y = (c.y ?? 0) - dy
+    }
+    z.height = Math.min(z.height ?? 0, bottom - Math.max(0, dy) + ZONE_PAD)
+  }
+}
+
 /** 縦に流す配置では x と y を入れ替えて、横に流す配置と同じ処理(段差の除去)を使う */
 const swap = (p: Pt): Pt => ({ x: p.y, y: p.x })
 
@@ -525,7 +554,7 @@ const swap = (p: Pt): Pt => ({ x: p.y, y: p.x })
  * 部品やほかのラベルに重なる位置しかなかった線だけ、ELK にラベルの場所を取らせて配置し直す。
  * これでラベルが部品の下に隠れたり、ラベルどうしが重なったりしない。
  */
-async function layoutDir(spec: Spec, sizes: Sizes, dir: Dir, bound?: number): Promise<Laid> {
+async function layoutDir(spec: Spec, sizes: Sizes, dir: Dir, bound: number | undefined, back: Set<number>): Promise<Laid> {
   // 参照エラーのあるスペック(serve で編集中など)でも図を描けるよう、ない zone に属する部品はトップレベルに置き、
   // ない部品につながる線は配置に渡さない(ELK は存在しない端点で失敗する)
   const zoneIds = new Set(spec.zones.map((z) => z.id))
@@ -551,7 +580,7 @@ async function layoutDir(spec: Spec, sizes: Sizes, dir: Dir, bound?: number): Pr
     : {}
   const zoneNode = (z: Spec["zones"][number]): ElkNode => ({
     id: `zone:${z.id}`,
-    layoutOptions: { ...SPACING, ...narrowOpts, "elk.padding": `[top=${rem(2.5)},left=${rem(0.875)},bottom=${rem(0.875)},right=${rem(0.875)}]` },
+    layoutOptions: { ...SPACING, ...narrowOpts, "elk.padding": `[top=${ZONE_TOP},left=${ZONE_PAD},bottom=${ZONE_PAD},right=${ZONE_PAD}]` },
     children: [...spec.zones.filter((x) => parent.get(x.id) === z.id && filled(x.id)).map(zoneNode), ...spec.components.filter((c) => c.zone === z.id).map((c) => leaf(c.id))],
   })
   const leaf = (id: string): ElkNode => ({ id, width: sizes.get(id)?.w ?? NW, height: sizes.get(id)?.h ?? NH })
@@ -586,11 +615,13 @@ async function layoutDir(spec: Spec, sizes: Sizes, dir: Dir, bound?: number): Pr
       ],
       edges: spec.connections.flatMap((k, i) =>
         compIds.has(k.from) && compIds.has(k.to)
-          ? [{ id: `e${i}`, sources: [k.from], targets: [k.to], labels: reserved.has(i) ? [{ id: `l${i}`, text: labels[i], width: labelWidth(labels[i]!), height: LABEL_H }] : [] }]
+          ? // 戻る向きの線(backEdges)は向きを入れ替えて渡し、層の計算で呼び出し元が先(上・左)に来るようにする。描く点の並びはあとで戻す
+            [{ id: `e${i}`, sources: [back.has(i) ? k.to : k.from], targets: [back.has(i) ? k.from : k.to], labels: reserved.has(i) ? [{ id: `l${i}`, text: labels[i], width: labelWidth(labels[i]!), height: LABEL_H }] : [] }]
           : [],
       ),
     }
     const out = await elk.layout(graph)
+    tighten(out)
     const raw: ElkExtendedEdge[] = []
     const walk = (n: ElkNode) => {
       raw.push(...((n.edges ?? []) as ElkExtendedEdge[]))
@@ -622,6 +653,7 @@ async function layoutDir(spec: Spec, sizes: Sizes, dir: Dir, bound?: number): Pr
       const sec = byIndex.get(i)?.sections?.[0]
       if (!sec) return []
       const pts = sectionPoints(sec)
+      if (back.has(i)) pts.reverse()
       return dir === "RIGHT" ? straighten(pts) : straighten(pts.map(swap)).map(swap)
     })
     // ELK が場所を取ったラベルはその位置に置き、残りのラベルの障害物にする
@@ -651,17 +683,22 @@ async function layoutDir(spec: Spec, sizes: Sizes, dir: Dir, bound?: number): Pr
   return result!
 }
 
-async function layout(spec: Spec, loops: Loops) {
+async function layout(spec: Spec, loops: Loops, back: Set<number>) {
   // ラベルの幅を実際のフォントで測るため、フォントの読み込みを待つ
   await document.fonts?.ready
   // 横に流す配置と縦に流す配置の両方を作っておき、枠の幅に合わせて大きく見えるほうを使う
   const impacts = (id: string) => spec.impacts.filter((x) => x.targets.includes(id)).map((x) => x.id)
-  const reviewed = (id: string) => !!spec.review?.items.some((x) => x.target === id)
-  const sizes: Sizes = new Map(spec.components.map((c) => [c.id, compSize(c, impacts(c.id), reviewed(c.id), loops.get(c.id))]))
-  const [RIGHT, DOWN, NARROW] = await Promise.all([layoutDir(spec, sizes, "RIGHT"), layoutDir(spec, sizes, "DOWN"), layoutDir(spec, sizes, "DOWN", 2)])
+  const sizes: Sizes = new Map(spec.components.map((c) => [c.id, compSize(c, impacts(c.id), !!reviewMark(c, spec.review?.items.find((x) => x.target === c.id)?.status), loops.get(c.id))]))
+  const [RIGHT, DOWN, NARROW] = await Promise.all([layoutDir(spec, sizes, "RIGHT", undefined, back), layoutDir(spec, sizes, "DOWN", undefined, back), layoutDir(spec, sizes, "DOWN", 2, back)])
   // 配置を計算したスペックも返す。live reload で新しいスペックが来ても、配置が追いつくまでは古い配置と古いスペックの組で描く
   return { spec, loops, sizes, RIGHT, DOWN, NARROW }
 }
+
+/**
+ * 部品の箱に出すレビューの印。削除する部品の「未実装」は出さない: 削除で未実装は「まだ消していない」のか「作っていない」のかが重なり、
+ * 初見で意味が取れないため(check が注意する)。配置(箱の幅)と描画の両方がこれで決める
+ */
+const reviewMark = (c: Spec["components"][number], status?: ReviewStatusKind) => (c.change === "removed" && status === "missing" ? undefined : status)
 
 /* ---------- ノードと線 ---------- */
 
@@ -928,6 +965,9 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
     for (const [id, n, label] of JSON.parse(loopKey) as [string, number, string][]) m.set(id, [...(m.get(id) ?? []), { n, label }])
     return m
   }, [loopKey])
+  // 層の計算で逆向きに数える線。手順のある図は手順の順で、ほかは接続を書いた順で決める(backEdges)
+  const backKey = [...backEdges(spec.connections, route?.steps, route?.edges)].join(",")
+  const back = useMemo(() => new Set(backKey ? backKey.split(",").map(Number) : []), [backKey])
   const [all, setAll] = useState<Awaited<ReturnType<typeof layout>> | null>(null)
   const [dir, setDir] = useState<Key>("RIGHT")
   const laid = all?.[dir]
@@ -946,14 +986,14 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
 
   useEffect(() => {
     let alive = true
-    layout(spec, loops).then(
+    layout(spec, loops, back).then(
       (l) => alive && setAll(l),
       (e) => console.warn("構成図の配置に失敗しました", e),
     )
     return () => {
       alive = false
     }
-  }, [spec, loops])
+  }, [spec, loops, back])
 
   /** 図の全体を枠に入れる(「全体を表示」のボタン)。等倍より大きくはしない */
   const fit = useCallback((duration = 0) => {
@@ -1087,7 +1127,7 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
         type: "comp",
         parentId,
         position: { x: n.x!, y: n.y! },
-        data: { w: n.width ?? NW, h: n.height ?? NH, id: c.id, name: c.name, tech: c.tech, desc: c.desc, kind: c.kind, icon: c.icon, provider: ownProvider(c), change: c.change, status: c.status, review: model.review.get(c.id)?.status, state, flash: changed.has(c.id), impacts: box?.impacts ?? [], nameLines: box?.name ?? [c.name], techLines: box?.tech ?? [c.tech], loops: all.loops.get(c.id), loopsOn: [...loopsOn], bubble: c.id === bubbleNode ? route?.bubble?.content : undefined, tags: laid.tags.get(c.id) ?? {} },
+        data: { w: n.width ?? NW, h: n.height ?? NH, id: c.id, name: c.name, tech: c.tech, desc: c.desc, kind: c.kind, icon: c.icon, provider: ownProvider(c), change: c.change, status: c.status, review: reviewMark(c, model.review.get(c.id)?.status), state, flash: changed.has(c.id), impacts: box?.impacts ?? [], nameLines: box?.name ?? [c.name], techLines: box?.tech ?? [c.tech], loops: all.loops.get(c.id), loopsOn: [...loopsOn], bubble: c.id === bubbleNode ? route?.bubble?.content : undefined, tags: laid.tags.get(c.id) ?? {} },
         draggable: false,
         // 指を置いた部品を、ほかの部品より前に出す(説明の吹き出しが隠れないように)。React Flow が z-index をインラインで書くので ! で上書きする
         // 並べ直したとき(枠の幅で向きが変わったとき)は、部品が新しい位置へ動く
@@ -1126,6 +1166,8 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
         type: "elk",
         markerEnd: marker,
         markerStart: k.both ? marker : undefined,
+        // 読み上げは「画面 → Redux ストア: dispatch / select」の形にする(React Flow の既定は英語の「Edge from ui to redux」で、部品の ID しか出ない)
+        ariaLabel: `${comps.get(k.from)!.name} ${k.both ? "↔" : "→"} ${comps.get(k.to)!.name}${k.label ? `: ${k.label}` : ""}`,
         data: { points: laid.paths[i], label: k.label, labelBox: laid.labelBoxes[i], travel: state === "on" ? travel.get(k) : undefined, bubble: k === bubbleEdge && route?.bubble ? { content: route.bubble.content, ends: [k.from, k.to] } : undefined, async: k.async, removed: k.change === "removed", back, state, onHover: (on) => setHover(on ? { edge: i } : null) },
       }
     })
