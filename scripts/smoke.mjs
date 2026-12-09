@@ -172,7 +172,8 @@ for (const [name, sandbox] of Object.entries(frames)) {
         if (await app.locator("main [data-player]").count())
           await step(`spec ${s} flow play`, async () => {
             const player = app.locator("main [data-player]").first()
-            const flow = player.locator("xpath=ancestor::section[1]")
+            // 手順図はフローの section か、API のカード(たどる部品)の中にある
+            const flow = player.locator("xpath=ancestor::*[self::section or @data-ref][1]")
             await player.scrollIntoViewIfNeeded()
             await player.locator('button[aria-label="再生"]').click()
             // 場面の長さは説明の長さで変わる(最長 8 秒)ので、2 場面目に進むまで待つ

@@ -225,7 +225,6 @@
           "to": "claudemd",
           "label": "CLAUDE.md を読む",
           "say": "Claude Code は、まずリポジトリの CLAUDE.md で、スペックの置き場所と書き方の決まりを確かめます。",
-          "note": "スペックの置き場所と書き方のルールを確認する。",
           "story": "US-1"
         },
         {
@@ -260,7 +259,6 @@
           "label": "エラー一覧",
           "say": "エラーがあれば一覧で返り、Claude Code が直して、通るまで繰り返します。",
           "type": "return",
-          "note": "エラーがあればClaude Codeが直して再実行する。",
           "story": "US-1"
         },
         {
@@ -276,7 +274,7 @@
           "to": "viewer",
           "label": "SSE spec-updated",
           "type": "async",
-          "note": "開いている画面が自動で更新される。",
+          "say": "開いている画面が自動で更新される。",
           "story": "US-2"
         },
         {
@@ -309,7 +307,7 @@
           "from": "artifact",
           "to": "cc",
           "label": "コメントを Claude に送る",
-          "note": "アーティファクトのコメント、またはチャットで要素のIDを挙げて指摘する。",
+          "say": "アーティファクトのコメント、またはチャットで要素のIDを挙げて指摘する。",
           "story": "US-3"
         },
         {
@@ -335,7 +333,7 @@
           "from": "cc",
           "to": "artifact",
           "label": "publish して上書き",
-          "note": "同じアーティファクトに新しい版として公開し、コメントのスレッドに返信する。",
+          "say": "同じアーティファクトに新しい版として公開し、コメントのスレッドに返信する。",
           "story": "US-3"
         }
       ]
@@ -366,7 +364,7 @@
           "from": "viewer",
           "to": "artifact",
           "label": "単一HTMLを公開",
-          "note": "公開は今まで通りClaude Codeのアーティファクト機能を使う。",
+          "say": "公開は今まで通りClaude Codeのアーティファクト機能を使う。",
           "story": "US-4"
         }
       ]

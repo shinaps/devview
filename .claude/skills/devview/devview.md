@@ -36,8 +36,10 @@ devview やこのスキルの問題に気づいたら、作業中のプロジェ
 人が読むのは文書1枚。上から読んで判断・理解できるように書く。
 
 - **読む順に書く。** 結論 → 決めてほしいこと → 理由 → 詳細。最初の数行だけ読めば、何を決めればよいかわかるようにする。最初の `# 題` が題名になる(データがあれば `feature.title`)。
+- **詰めるより分かりやすさ。** 読む人の理解を邪魔するもの(言わなくてもわかる説明・重複)は消し、理解に要るものはその情報に合った部品で見せる。量を減らすことも詰め込むことも目的にしない。
 - **短く。** 地の文は1ページで読み切れる長さ(check の目安は2500字)。細部は部品に任せ、部品の中身を文で繰り返さない。
 - **文書だけで全部わかるように書く。** 部品は詳しい中身を最初から全部出し、押して開く所はない。判断に要る詳細は、読む流れの中でその話をしている所に部品として置く(後ろの一覧や別の場所に追いやらない)。
+- 手順図の説明は再生しないと読めない。見落とすと困る要点はデータの手順の `note` に書き、同じ文を図の前後の地の文にも書く(check が確かめる)。
 - 書けるものの一覧と見た目は、devview リポジトリの部品カタログ(`catalog/parts.md`)にある。
 
 文書だけで使えるもの(Markdown):
@@ -90,7 +92,7 @@ devview やこのスキルの問題に気づいたら、作業中のプロジェ
 | `connections[]` | **`from`**(部品 id), **`to`**(部品 id), `label`(短い動詞), `async`, `both`(双方向), `change` |
 | `stories[]` | **`id`** `US-n`, **`who`**, **`want`**, `why`, `acceptance[]`, `refs[]`(実現する `F-n` / `E-n` / 部品 id) |
 | `flows[]` | **`id`** `F-n`, **`title`**, **`participants[]`**(フローに出てくる部品 id), **`steps[]`** |
-| `flows[].steps[]` | **`from`**(participants のどれか), **`to`**(participants のどれか), **`label`**(何をするかを短く(例: 写真の URL をもらう)。図では「from → to: label」と1行で読む), `type`(`call` 既定 / `return` / `async`), `note`(手順の一覧に添える補足(1文)), `say`(再生のときに図と一緒に読ませる説明(1〜2文)。何が起きて、なぜそうするかを語るように書く。なければ note を出す), `story` `US-n`, `change` |
+| `flows[].steps[]` | **`from`**(participants のどれか), **`to`**(participants のどれか), **`label`**(何をするかを短く(例: 写真の URL をもらう)。図では「from → to: label」と1行で読む), `type`(`call` 既定 / `return` / `async`), `note`(見落とすと困る要点(短く)。手順図では再生しないと読めないので、同じことを文書の地の文にも書く(check が確かめる)。ただの説明は say に書く), `say`(再生のときに図と一緒に読ませる説明(1〜2文)。何が起きて、なぜそうするかを語るように書く。なければ note を出す), `story` `US-n`, `change` |
 | `endpoints[]` | **`id`** `E-n`, **`method`**(`GET` / `POST` / `PUT` / `PATCH` / `DELETE`), **`path`**, **`component`**, `summary`, `auth`, `cache`(どこで・どれだけ・何で破棄するか。しないなら「しない」), `calls[]`(この API の処理がたどる部品のつながり。呼び出し元からその先のストアまで), `change`, `replacedBy`, `request[]`, **`response {status, fields}`**, `errors[]` |
 | `endpoints[].calls[]` | `from`(省くとこの API の部品), **`to`**(部品 id), `label`(短い動詞), `async`, `both`(双方向), `change` |
 | `endpoints[].request[]`・`endpoints[].response.fields[]` | **`name`**, `in`(`path` / `query` / `header` / `body` 既定), **`type`**, `required`, `desc`, `change`, `fields[]`(中身を入れ子で) |

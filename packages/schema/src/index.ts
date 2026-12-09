@@ -86,7 +86,7 @@ export const Step = z.object({
   to: doc(Id, "participants のどれか"),
   label: doc(Text, "何をするかを短く(例: 写真の URL をもらう)。図では「from → to: label」と1行で読む"),
   type: doc(z.enum(["call", "return", "async"]).optional(), "`call` 既定 / `return` / `async`"),
-  note: doc(Text.optional(), "手順の一覧に添える補足(1文)"),
+  note: doc(Text.optional(), "見落とすと困る要点(短く)。手順図では再生しないと読めないので、同じことを文書の地の文にも書く(check が確かめる)。ただの説明は say に書く"),
   say: doc(Text.optional(), "再生のときに図と一緒に読ませる説明(1〜2文)。何が起きて、なぜそうするかを語るように書く。なければ note を出す"),
   /** 図では連続する同じストーリーのステップを帯でまとめる */
   story: doc(Id.optional(), "US-n"),
@@ -691,6 +691,18 @@ export function validate(raw: unknown): Validation {
     }
     const prose = blocks.reduce((n, b) => n + (b.type === "md" ? b.text.replace(/\s/g, "").length : 0), 0)
     if (prose > MAX_DOC_CHARS) warnings.push({ path: "doc", message: `文書の地の文が ${prose} 字あります。結論を先に、${MAX_DOC_CHARS} 字までに絞り、細部は部品に任せてください` })
+    // 手順の注記(note)は、手順図では再生しないと読めない。見落とすと困る要点なので、地の文にも書かせる。
+    // 言い換えは機械で見分けられないので、空白と句読点を除いた注記が地の文に含まれるかで見る
+    const squash = (t: string) => t.replace(/[\s、。,.!?！？「」『』()()`*_・:：]/g, "")
+    const proseText = squash(blocks.map((b) => (b.type === "md" ? b.text : "")).join(""))
+    const placedFlows = docMentions(spec, blocks, false)
+    spec.flows.forEach((f, i) => {
+      const inDoc = placedFlows.has(f.id) || spec.stories.some((st) => placedFlows.has(st.id) && st.refs.includes(f.id))
+      if (!inDoc) return
+      const miss = f.steps.flatMap((s, j) => (s.note && !proseText.includes(squash(s.note)) ? [j + 1] : []))
+      if (miss.length)
+        warnings.push({ path: `flows.${i}`, message: `${f.id} の手順 ${miss.join("・")} の注記(note)は、再生しないと読めません。大事なら同じ文を図の前後の地の文に書き、ただの説明なら say に移してください` })
+    })
     const shown = docMentions(spec, blocks)
     // 文書だけで全部わかるように、詳しい中身は押して開かせず、部品として文書に置く。[[ID]] のチップは名前だけなので、それだけでは中身が出ない
     const placed = docMentions(spec, blocks, false)

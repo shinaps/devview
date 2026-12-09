@@ -1,10 +1,9 @@
 import type { Endpoint, Field, Flow } from "@shinaps/devview-schema"
-import { ArrowDownToLine, ArrowRight, ArrowUpFromLine, Workflow } from "lucide-react"
+import { ArrowDownToLine, ArrowUpFromLine, Workflow } from "lucide-react"
 import type { ReactNode } from "react"
 import { TableCell, TableRow } from "@/components/ui/table"
-import { Card, CardHead, Change, CompName, FieldTable, FieldTree, FieldType, ImpactOf, Method, RefChip, ReviewOf, RowId, Tag } from "../components/parts"
+import { Card, CardHead, Change, FieldTable, FieldTree, FieldType, ImpactOf, Method, RefChip, ReviewOf, RowId, Tag } from "../components/parts"
 import { FlowSteps } from "../components/FlowSteps"
-import { useSpecData } from "../lib/store"
 
 /** API の詳細の1項目。見出しは小さく、中身は見出しの右にそろえる */
 function Part({ head, children }: { head: ReactNode; children: ReactNode }) {
@@ -46,11 +45,10 @@ function Fields({ fields, optional }: { fields: Field[]; optional: string }) {
 }
 
 /**
- * API 1つのカード。詳しい中身(受け取るもの・返すもの・エラー・キャッシュ・たどる部品)を最初から全部出す。
+ * API 1つのカード。詳しい中身(受け取るもの・返すもの・エラー・キャッシュ・たどる部品の手順図)を最初から全部出す。
  * 文書だけで全部わかるように、押して開く所は作らない
  */
 export function EndpointCard({ e }: { e: Endpoint }) {
-  const { model } = useSpecData()
   return (
     <Card data-ref={e.id}>
       <CardHead>
@@ -104,24 +102,21 @@ export function EndpointCard({ e }: { e: Endpoint }) {
           </Part>
         )}
         {e.cache && <Part head="キャッシュ">{e.cache}</Part>}
-        {/* 処理がたどる部品の順 */}
-        {e.calls.length > 0 && (
-          <Part head="たどる部品">
-            <ol className="grid gap-1">
-              {e.calls.map((k, i) => (
-                <li key={i} className="flex flex-wrap items-center gap-x-1.5">
-                  <CompName model={model} id={k.from ?? e.component} />
-                  <ArrowRight size={12} className="text-faint" aria-label="へ" />
-                  <CompName model={model} id={k.to} />
-                  <span className="text-muted-foreground">{k.label}</span>
-                </li>
-              ))}
-            </ol>
-          </Part>
-        )}
       </div>
+      {/* 処理がたどる部品は、ストーリーのフローと同じ手順図で見せる(名前を並べるより、構成図の上の線で経路がわかる) */}
+      {e.calls.length > 0 && (
+        <div className="border-t border-line">
+          <FlowSteps flow={callsFlow(e)} />
+        </div>
+      )}
     </Card>
   )
+}
+
+/** API の calls を、手順図で描くためのフローにする(呼び出し元を省いた手順は API の部品から) */
+function callsFlow(e: Endpoint): Flow {
+  const steps = e.calls.map((k) => ({ from: k.from ?? e.component, to: k.to, label: k.label, type: k.async ? ("async" as const) : undefined, change: k.change }))
+  return { id: `${e.id}:calls`, title: e.path, participants: [...new Set(steps.flatMap((s) => [s.from, s.to]))], steps } as Flow
 }
 
 /** フローの見出しと手順図 */
