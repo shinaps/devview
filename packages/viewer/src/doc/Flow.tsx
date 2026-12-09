@@ -1,9 +1,9 @@
 import { endpointLinks, type Endpoint, type Field, type Flow } from "@shinaps/devview-schema"
-import { Markdown, Prose } from "../components/Markdown"
+import { Prose } from "../components/Markdown"
 import { ArrowDownToLine, ArrowUpFromLine, MoveRight, Workflow } from "lucide-react"
 import { useMemo, type ReactNode } from "react"
 import { TableCell, TableRow } from "@/components/ui/table"
-import { Card, CardHead, Change, CompName, circled, FieldTable, FieldTree, FieldType, ImpactOf, Method, Pill, RefChip, ReviewOf, RowId, Tag } from "../components/parts"
+import { Card, CardHead, Change, CompName, FieldTable, FieldTree, FieldType, ImpactOf, Method, Pill, RefChip, ReviewOf, RowId, Tag } from "../components/parts"
 import { useSpecData } from "../lib/store"
 import { drawnFlows, placedEndpoints } from "../lib/doc"
 import { FlowSteps } from "../components/FlowSteps"
@@ -303,18 +303,8 @@ export function FlowBlock({ flow }: { flow: Flow }) {
           <ReviewOf id={flow.id} label />
         </span>
       </div>
-      <FlowSteps flow={flow}>
-        {/*
-          見落とすと困る手順(must)の説明は、再生しなくても読めるよう注意の囲みで出す(書き手が本文に書き写さなくてよいように)。
-          置き場所は図の下: 図より上に置くと、読み手がまだ図の番号を見ていないうちに「③」を読むことになる。
-          番号は図の線のラベルと同じ丸数字にし、図の中のどの線の話かを目で探せるようにする
-        */}
-        {flow.steps.some((s) => s.must && s.say) && (
-          <div data-must>
-            <Markdown text={"> [!WARNING]\n" + flow.steps.flatMap((s, i) => (s.must && s.say ? [`> ${circled(i + 1)} **${s.label}** ${s.say}`] : [])).join("\n>\n")} data />
-          </div>
-        )}
-      </FlowSteps>
+      {/* 見落とすと困る手順(must)は、図の線のラベルに印と要点の文で出る(図の下に注意の箱を並べると、吹き出しの文の繰り返しになる) */}
+      <FlowSteps flow={flow} />
     </section>
   )
 }

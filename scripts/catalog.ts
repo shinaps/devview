@@ -25,6 +25,26 @@ spec.endpoints.push({
   response: { status: "200", fields: [] },
   errors: [{ code: "UNAUTHORIZED", desc: "ログインしていない" }, { code: "NOT_FOUND", desc: "写真がない" }],
 })
+// 手順の多い流れ(続きの手順図に区切って描かれる)の見本も、カタログでだけ足す。同じ組の行き来と戻りがある12手順
+spec.flows.push({
+  id: "F-9",
+  title: "写真を差し替える",
+  participants: ["web", "api", "files", "db", "thumbs"],
+  steps: [
+    { from: "web", to: "api", label: "差し替えを頼む", say: "利用者が写真の差し替えを選ぶと、画面は API に差し替え用の URL を頼みます。" },
+    { from: "api", to: "db", label: "持ち主を確かめる", say: "写真の持ち主が頼んだ利用者か確かめます。" },
+    { from: "db", to: "api", label: "持ち主", type: "return" },
+    { from: "api", to: "files", label: "署名", must: true, say: "新しい写真の置き場所に、5分だけ有効な書き込み用の URL を署名します。前の写真の URL は使い回しません。" },
+    { from: "api", to: "web", label: "URL", type: "return" },
+    { from: "web", to: "files", label: "PUT", say: "画面は新しい写真を直接 PUT します。" },
+    { from: "web", to: "api", label: "差し替えを確定", say: "送り終えたら、画面は API に確定を伝えます。" },
+    { from: "api", to: "db", label: "UPDATE", must: true, say: "版の番号が頼んだときと同じときだけ書き換えます。違えば、ほかの端末が先に差し替えたので断ります。" },
+    { from: "api", to: "thumbs", label: "サムネイルを作り直す", type: "async" },
+    { from: "api", to: "files", label: "前の写真を消す" },
+    { from: "api", to: "api", label: "キャッシュを消す" },
+    { from: "api", to: "web", label: "差し替え済み", type: "return" },
+  ],
+})
 // API の変更前と変更後(版を上げたパス・型の変更・改名)の見本も、カタログでだけ足す
 spec.endpoints.push({
   id: "E-10",
