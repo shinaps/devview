@@ -294,7 +294,15 @@ export const Decision = z.object({
   targets: doc(z.array(Id).default([]), "任意の ID"),
 })
 
-export const Question = z.object({ id: doc(Id, "Q-n"), target: doc(Id, "任意の ID"), text: Text })
+/** 未決事項の案。決めてほしい人が案を比べられるよう、長所と短所を1文ずつ */
+const QuestionOption = z.object({ title: Text, pros: doc(Text.optional(), "長所(1文)"), cons: doc(Text.optional(), "短所(1文)") })
+export const Question = z.object({
+  id: doc(Id, "Q-n"),
+  target: doc(Id, "任意の ID"),
+  text: Text,
+  options: doc(z.array(QuestionOption), "案(比べてほしい選択肢)。カードに案ごとの長所・短所を並べる").default([]),
+  recommend: doc(z.number().int().min(1).optional(), "推す案の番号(options の1から)。カードで推す案に印を付ける"),
+})
 
 /**
  * 影響(波及・副作用)。ある操作やデータの変更が、別のデータ・処理・費用に波及すること
@@ -933,6 +941,7 @@ export function validate(raw: unknown): Validation {
   )
   spec.impacts.forEach((x, i) => x.targets.forEach((t, j) => need(all.has(t) || columns.has(t), `impacts.${i}.targets.${j}`, `参照 "${t}" がありません(要素ID か「テーブル名.列名」)`)))
   spec.questions.forEach((q, i) => need(all.has(q.target), `questions.${i}.target`, `参照 "${q.target}" がありません`))
+  spec.questions.forEach((q, i) => need(!q.recommend || q.recommend <= q.options.length, `questions.${i}.recommend`, `推す案の番号 ${q.recommend} に当たる案がありません(options は ${q.options.length} 個)`))
 
   // フィールドは1行に1つ。配列は type で示し、中身は fields に入れ子で書く(ビューアが木で描く)
   const checkFields = (fs: { name: string; fields?: { name: string; fields?: unknown[] }[] }[] | undefined, path: string) => {

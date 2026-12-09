@@ -550,7 +550,12 @@
     {
       "id": "Q-1",
       "target": "US-1",
-      "text": "HEIC も受け付けるか。"
+      "text": "HEIC も受け付けるか。",
+      "options": [
+        { "title": "受け付けて、サーバーで JPEG に変える", "pros": "iPhone の写真をそのまま上げられる", "cons": "変換の処理と費用が増える" },
+        { "title": "受け付けない(JPEG・PNG だけ)", "pros": "今の処理のままで済む", "cons": "iPhone の利用者は書き出し直しが要る" }
+      ],
+      "recommend": 1
     }
   ],
   "assumptions": [

@@ -111,7 +111,8 @@ devview やこのスキルの問題に気づいたら、作業中のプロジェ
 | `data.buckets[]` | **`store`**(部品 id), **`name`**, `key`(例: `{user_id}/{uuid}`), `change`, `replacedBy`, `rules[]` |
 | `decisions[]` | **`id`** `D-n`, **`title`**, `why`, `alt`(採らなかった案), `targets[]`(任意の ID) |
 | `impacts[]` | **`id`** `I-n`, **`when`**(きっかけ), **`then`**(起きること), `why`, `scope`(範囲: どのデータの何件に効くか), `reversible`(元に戻せるか: `yes` / `partial`(一部だけ) / `no`。わからなければ書かない), `reversibleWhy`(戻せる・戻せない理由や、戻すときの手順(1文)), `cost`(費用・負荷の増え方), `targets[]`(任意の ID か「テーブル名.列名」。きっかけ側と受ける側の両方) |
-| `questions[]` | **`id`** `Q-n`, **`target`**(任意の ID), **`text`** |
+| `questions[]` | **`id`** `Q-n`, **`target`**(任意の ID), **`text`**, `options[]`(案(比べてほしい選択肢)。カードに案ごとの長所・短所を並べる), `recommend`(推す案の番号(options の1から)。カードで推す案に印を付ける) |
+| `questions[].options[]` | **`title`**, `pros`(長所(1文)), `cons`(短所(1文)) |
 | `assumptions[]` | 前提(文字列)。文書の終わりに「前提」として必ず出るので、本文に書き写さない |
 | `review` | `updated`, `source`(ブランチ・コミット・PR), `summary`(実装の全体像を1〜2文), `focus[]`(見るべき所。大事な順), `omitted`(判断の要らない変更の要約), `items[]`(設計との照合)。実装後に足す |
 | `review.focus[]` | **`id`** `R-n`, **`title`**, **`aspect`**, `why`(なぜ見るべきか、何に効くか), `ask`(人に決めてほしいこと), `targets[]`(関係する設計の要素), `code[]`(照らし合わせる箇所を読む順に) |

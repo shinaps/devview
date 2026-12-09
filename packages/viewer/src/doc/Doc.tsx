@@ -338,7 +338,36 @@ function QuestionCard({ id }: { id: string }) {
         </RowId>
         <span className="min-w-0 flex-1 text-base font-semibold">{q.text}</span>
       </CardHead>
-      <div className="pt-3.5 pr-4.5 pb-4 pl-[62px] max-md:pl-4.5">
+      <div className="grid gap-3 pt-3.5 pr-4.5 pb-4 pl-[62px] max-md:pl-4.5">
+        {/* 案を比べられるよう、案ごとに長所・短所を並べ、推す案に印を付ける */}
+        {q.options.length > 0 && (
+          <ol className="grid gap-2">
+            {q.options.map((o, i) => {
+              const rec = q.recommend === i + 1
+              return (
+                <li key={i} data-option={rec ? "recommend" : ""} className={cn("grid gap-1 rounded-lg border px-3.5 py-2.5 text-sm", rec ? "border-primary-ring bg-primary-soft" : "border-line")}>
+                  <span className="flex items-baseline gap-2">
+                    <span className="font-mono text-fine text-faint">案{i + 1}</span>
+                    <span className="font-semibold">{o.title}</span>
+                    {rec && <span className="ml-auto flex-none rounded-full bg-primary px-2 text-fine font-semibold text-white">推す案</span>}
+                  </span>
+                  {o.pros && (
+                    <span>
+                      <span className="mr-1.5 text-new">＋</span>
+                      {o.pros}
+                    </span>
+                  )}
+                  {o.cons && (
+                    <span>
+                      <span className="mr-1.5 text-err">−</span>
+                      {o.cons}
+                    </span>
+                  )}
+                </li>
+              )
+            })}
+          </ol>
+        )}
         <Targets ids={[q.target]} />
       </div>
     </Card>
