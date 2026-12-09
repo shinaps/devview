@@ -1,14 +1,14 @@
-import { embedGroups, fencePath, LIST_KINDS, parseDoc, parseInlineArch, type DocBlock, type ListKind, type Story } from "@shinaps/devview-schema"
+import { embedGroups, LIST_KINDS, parseDoc, parseInlineArch, type DocBlock, type ListKind, type Story } from "@shinaps/devview-schema"
 import { CalendarClock, Lightbulb, UserRound } from "lucide-react"
 import { createContext, Fragment, useContext, useMemo, useRef, useState, type ReactNode } from "react"
-import { Card, CardHead, Checks, chipsClass, CodeBlock, CodeLine, RefChip, RowId } from "../components/parts"
+import { Card, CardHead, Checks, chipsClass, CodeBlock, RefChip, RowId } from "../components/parts"
+import { CodeFence } from "../components/CodeFence"
 import { Toc } from "../components/Shell"
-import { ASSUMPTIONS_HEAD, autoSections, docText, QUESTIONS_HEAD } from "../lib/doc"
+import { ASSUMPTIONS_HEAD, autoSections, docText, outline, QUESTIONS_HEAD } from "../lib/doc"
 import { cn } from "@/lib/utils"
 import { Heading, Markdown, Prose } from "../components/Markdown"
 import { Expand } from "../components/Expand"
 import { ScopedSpec, useSpecData } from "../lib/store"
-import { highlightLines } from "../lib/highlight"
 import { REM } from "../lib/measure"
 import { useKeepCenter } from "../lib/keepCenter"
 import { ArchCanvas } from "./ArchCanvas"
@@ -37,6 +37,9 @@ export function Doc() {
   const placed = useMemo(() => new Set(blocks.flatMap((b) => (b.type === "embed" ? b.ids.filter((id) => model.flows.has(id)) : []))), [blocks, model.flows])
   // ビューアが足す節(見出しより前の未決事項・終わりの前提)。本文に見出しを出し、目次は outline が同じ規則で項目にする
   const auto = useMemo(() => autoSections(model.spec, blocks), [model.spec, blocks])
+  // 見出しの id は目次と同じ outline で文書全体を通して決め、ブロックごとに渡す(同じ見出しが別のブロックにあっても一意になる)
+  const heads = useMemo(() => outline(model.spec), [model.spec])
+  const idsOf = (block: number | "end") => heads.filter((h) => h.block === block).map((h) => h.id)
   return (
     // 本文の列は画面の中央に置き(左右に目次と同じ幅の余白)、目次は右端に留める。画面が狭いときは目次を畳む
     <div className="@container/doc">
@@ -55,17 +58,17 @@ export function Doc() {
                 b.type === "assumptions" && blocks.findIndex((x) => x.type === "assumptions") !== i ? null : (
                   <Fragment key={i}>
                     {i === auto.questions && (
-                      <Heading level={2} toc data-toc="questions">
+                      <Heading level={2} toc id={idsOf(i)[0]} data-toc="questions">
                         {QUESTIONS_HEAD}
                       </Heading>
                     )}
-                    <Block block={b} />
+                    <Block block={b} headIds={idsOf(i)} />
                   </Fragment>
                 ),
               )}
             </PlacedFlows>
             {/* 書き手が前提の置き場所(```devview assumptions)を選ばなかったときも、終わりに必ず出す(数字や判断の前提が読み手に見えないままにならないように) */}
-            {auto.end && <Assumptions end />}
+            {auto.end && <Assumptions end id={idsOf("end")[0]} />}
           </article>
         </Column>
         <Toc />
@@ -80,14 +83,14 @@ export function Doc() {
  * 終わりに出すときは文書の1つの節なので、書き手の ## と同じ見出しにして目次にも載せる(outline が同じ規則で項目にする)。
  * 置いた所に出すときは節の途中の囲みなので、見出しではなく囲みの札にする(目次に載せると、節の途中の囲みが節に見える)
  */
-function Assumptions({ end }: { end?: boolean }) {
+function Assumptions({ end, id }: { end?: boolean; id?: string }) {
   const { model } = useSpecData()
   if (!model.spec.assumptions.length) return null
   const list = <Markdown text={model.spec.assumptions.map((a) => `- ${a}`).join("\n")} data />
   if (end)
     return (
       <section data-assumptions>
-        <Heading level={2} toc>
+        <Heading level={2} toc id={id}>
           {ASSUMPTIONS_HEAD}
         </Heading>
         {list}
@@ -188,10 +191,10 @@ function InlineArch({ text, ids }: { text: string; ids: string[] }) {
   )
 }
 
-function Block({ block: b }: { block: DocBlock }) {
+function Block({ block: b, headIds }: { block: DocBlock; headIds: string[] }) {
   switch (b.type) {
     case "md":
-      return <Markdown text={b.text} doc />
+      return <Markdown text={b.text} doc headIds={headIds} />
     case "arch":
       return b.inline !== undefined ? (
         <InlineArch text={b.inline} ids={b.ids} />
@@ -223,13 +226,7 @@ function Block({ block: b }: { block: DocBlock }) {
     case "code":
       return (
         <Part name="code" label="コード">
-          <pre className="overflow-x-auto rounded-lg border border-line bg-soft px-4 py-3 font-mono text-xs leading-5">
-            <code className="grid">
-              {highlightLines(b.text, fencePath(b.lang)).map((t, k) => (
-                <CodeLine key={k} tokens={t} />
-              ))}
-            </code>
-          </pre>
+          <CodeFence lang={b.lang} text={b.text} />
         </Part>
       )
     case "list":

@@ -1,9 +1,11 @@
-import { BadgeAlert, Check, CircleAlert, Info, Lightbulb, TriangleAlert, type LucideIcon } from "lucide-react"
-import { Fragment, useMemo, type ReactNode } from "react"
+import { BadgeAlert, CircleAlert, Info, Lightbulb, TriangleAlert, type LucideIcon } from "lucide-react"
+import { Fragment, useMemo, useState, type MouseEvent, type ReactNode } from "react"
 import { FONT, rem, textWidth } from "@/lib/measure"
 import { cn, reveal } from "@/lib/utils"
 import { Expand } from "./Expand"
-import { useSpecData } from "../lib/store"
+import { useSpecData, useUI } from "../lib/store"
+import { storage } from "../lib/storage"
+import { findHeading, jumpToHeading } from "../lib/doc"
 import { inlineChipClass, RefChip } from "./parts"
 
 /**
@@ -11,13 +13,14 @@ import { inlineChipClass, RefChip } from "./parts"
  * 見出し(# 〜 ###)・段落・箇条書き(- と 1.)・チェックリスト(- [ ] / - [x])・引用(>)・囲み(> [!NOTE] など)・表(| a | b |)・区切り線(---)と、
  * 行の中の `コード`・**強調**・[文](https://… か #要素ID)・[[要素ID]](その要素へのチップ)だけを扱う。ほかはそのまま文字で出す
  */
-export function Markdown({ text, inline: only, doc, data }: { text: string; inline?: boolean; doc?: boolean; data?: boolean }) {
+export function Markdown({ text, inline: only, doc, data, headIds }: { text: string; inline?: boolean; doc?: boolean; data?: boolean; headIds?: string[] }) {
   // inline: 段落にせず行の中の書き方だけを使う(時系列の出来事など、1行の文に)
   // doc: 文書そのものの地の文。見出しに目次の送り先の印(data-heading)を付けるのはこのときだけ
   //(囲み・比較・部品の説明の中の見出しにまで付けると、目次の項目と本文の見出しの並びがずれ、目次を押すと別の見出しへ送られる)
   // data: データの文を組み込んだ Markdown(手順の must の注意など)。[[ ]] のない ID もチップにする(Prose と同じ)
+  // headIds: doc のときの見出しの id(文書全体で一意になるよう、目次と同じ outline で決めたもの)を、このブロックの見出しの順に
   const ids = useBareIds()
-  const o = { doc, ids: data ? ids : undefined }
+  const o = { doc, ids: data ? ids : undefined, heads: headIds }
   return <>{only ? inline(text, o) : blocks(text.split("\n"), o)}</>
 }
 
@@ -39,9 +42,10 @@ function useBareIds() {
   return useMemo(() => new Set([...model.refs.keys(), ...(model.spec.review?.focus.map((f) => f.id) ?? [])].filter((id) => BARE_ID.test(id))), [model])
 }
 
-type InlineOpts = { doc?: boolean; ids?: Set<string> }
+// cell: 表のセルの中(識別子とコードを語の途中で折らない)
+type InlineOpts = { doc?: boolean; ids?: Set<string>; heads?: string[]; cell?: boolean }
 
-type Para = { kind: "p" | "quote"; lines: string[] } | { kind: "h"; level: number; text: string } | { kind: "ul" | "ol"; items: string[] } | { kind: "hr" } | { kind: "table"; rows: string[][] }
+type Para = { kind: "p" | "quote"; lines: string[] } | { kind: "h"; level: number; text: string } | { kind: "ul" | "ol"; items: string[]; start?: number } | { kind: "hr" } | { kind: "table"; rows: string[][] }
 
 // 表のセル。\| はセルの区切りではなく、文字の | として出す
 const cells = (line: string) =>
@@ -59,7 +63,7 @@ function parse(lines: string[]): Para[] {
     const last = out.at(-1)
     const h = /^(#{1,3})\s+(.*)$/.exec(line)
     const ul = /^\s*[-*]\s+(.*)$/.exec(line)
-    const ol = /^\s*\d+[.)]\s+(.*)$/.exec(line)
+    const ol = /^\s*(\d+)[.)]\s+(.*)$/.exec(line)
     const quote = /^>\s?(.*)$/.exec(line)
     const row = /^\s*\|.*\|\s*$/.test(line)
     if (!line.trim()) out.push({ kind: "p", lines: [] })
@@ -75,8 +79,8 @@ function parse(lines: string[]): Para[] {
       if (last?.kind === "ul") last.items.push(ul[1])
       else out.push({ kind: "ul", items: [ul[1]] })
     } else if (ol) {
-      if (last?.kind === "ol") last.items.push(ol[1])
-      else out.push({ kind: "ol", items: [ol[1]] })
+      if (last?.kind === "ol") last.items.push(ol[2])
+      else out.push({ kind: "ol", items: [ol[2]], start: Number(ol[1]) })
     } else if (quote) {
       if (last?.kind === "quote") last.lines.push(quote[1])
       else out.push({ kind: "quote", lines: [quote[1]] })
@@ -98,7 +102,9 @@ const ALERTS: Record<string, { label: string; icon: LucideIcon; className: strin
   TIP: { label: "ヒント", icon: Lightbulb, className: "border-[color-mix(in_srgb,var(--color-new)_35%,transparent)] bg-[color-mix(in_srgb,var(--color-new)_7%,transparent)] [&>svg]:text-new" },
   // 問いのアイコン・アクセント色(未決事項の部品の見た目)にしない。基準や決まりを目立たせるのにも使われ、問いの色だと判断を求められていると読み違える。
   // 感嘆符と、どの種類の色でもない濃い地の色の枠にする
-  IMPORTANT: { label: "決めてほしいこと", icon: BadgeAlert, className: "border-[color-mix(in_srgb,var(--color-ink)_45%,transparent)] bg-soft [&>svg]:text-ink" },
+  // 文書の中でいちばん強い囲み(戻す基準・エスカレーションの基準など、読み落とすと困ること)。太い左の罫と色の地で、細い枠の WARNING・CAUTION と形でも分ける。
+  // 色は主色(橙の WARNING・赤の CAUTION・緑の TIP と別の色で、トークンのうち残る色はこれだけ)。灰色の地だと WARNING より弱く見え、読み飛ばされる
+  IMPORTANT: { label: "決めてほしいこと", icon: BadgeAlert, className: "border-primary-ring border-l-4 border-l-primary bg-primary-soft [&>svg]:text-primary [&_[data-alert-label]]:text-primary" },
   WARNING: { label: "注意", icon: TriangleAlert, className: "border-[color-mix(in_srgb,var(--color-mod)_40%,transparent)] bg-[color-mix(in_srgb,var(--color-mod)_8%,transparent)] [&>svg]:text-mod" },
   CAUTION: { label: "危険", icon: CircleAlert, className: "border-[color-mix(in_srgb,var(--color-err)_40%,transparent)] bg-[color-mix(in_srgb,var(--color-err)_7%,transparent)] [&>svg]:text-err" },
 }
@@ -114,7 +120,7 @@ const H_CLASS = ["", "mt-16 mb-4 text-xl font-bold tracking-[-0.02em]", "mt-14 m
  * 文書の見出し(# 〜 ###)。目次の項目に対応する見出しには data-heading を付ける(目次はその並びで送り先を決める)。
  * ビューアが自動で足す節(冒頭の未決事項・終わりの前提)の見出しもこれで描き、書き手の見出しと同じ見た目にする
  */
-export function Heading({ level, toc, children, ...rest }: { level: number; toc?: boolean; children: ReactNode; [k: `data-${string}`]: string | undefined }) {
+export function Heading({ level, toc, children, ...rest }: { level: number; toc?: boolean; id?: string; children: ReactNode; [k: `data-${string}`]: string | undefined }) {
   const Tag = (["h2", "h3", "h4"] as const)[level - 1]
   return (
     <Tag data-heading={toc ? "" : undefined} data-level={level} className={cn(H_CLASS[level], "scroll-mt-6 first:mt-0")} {...rest}>
@@ -124,11 +130,12 @@ export function Heading({ level, toc, children, ...rest }: { level: number; toc?
 }
 
 function blocks(lines: string[], o: InlineOpts = {}): ReactNode[] {
+  let head = 0
   return parse(lines).map((p, i) => {
     switch (p.kind) {
       case "h":
         return (
-          <Heading key={i} level={p.level} toc={o.doc}>
+          <Heading key={i} level={p.level} toc={o.doc} id={o.doc ? o.heads?.[head++] : undefined}>
             {inline(p.text, o)}
           </Heading>
         )
@@ -143,7 +150,7 @@ function blocks(lines: string[], o: InlineOpts = {}): ReactNode[] {
                 <tr>
                   {head.map((c, j) => (
                     <th key={j} className={cn("border-b border-line px-3 py-2 font-medium", cols[j].num && "text-right")} style={{ minWidth: cols[j].min }}>
-                      {inline(c, o)}
+                      {inline(c, { ...o, cell: true })}
                     </th>
                   ))}
                 </tr>
@@ -153,7 +160,7 @@ function blocks(lines: string[], o: InlineOpts = {}): ReactNode[] {
                   <tr key={j} className="border-b border-line last:border-0">
                     {head.map((_, k) => (
                       <td key={k} className={cn("px-3 py-2 align-top", cols[k].num && "text-right tabular-nums")}>
-                        <Cell text={r[k] ?? ""} o={o} />
+                        <Cell text={r[k] ?? ""} o={{ ...o, cell: true }} />
                       </td>
                     ))}
                   </tr>
@@ -175,7 +182,7 @@ function blocks(lines: string[], o: InlineOpts = {}): ReactNode[] {
       case "ol": {
         const Tag = p.kind
         return (
-          <Tag key={i} className={`my-3 grid gap-1.5 pl-5 ${p.kind === "ul" ? "list-disc" : "list-decimal"} marker:text-faint`}>
+          <Tag key={i} start={p.kind === "ol" && p.start !== 1 ? p.start : undefined} className={`my-3 grid gap-1.5 pl-5 ${p.kind === "ul" ? "list-disc" : "list-decimal"} marker:text-faint`}>
             {p.items.map((x, j) => {
               // チェックリストの項目は、行頭の点の代わりに四角を出す(手順の確認などに使う)
               const task = /^\[([ xX])\]\s+(.*)$/.exec(x)
@@ -184,15 +191,7 @@ function blocks(lines: string[], o: InlineOpts = {}): ReactNode[] {
                   {inline(x, o)}
                 </li>
               )
-              const done = task[1] !== " "
-              return (
-                <li key={j} className="-ml-5 flex list-none items-start gap-2">
-                  <span className={cn("mt-1 grid size-4 flex-none place-items-center rounded border", done ? "border-primary bg-primary text-white" : "border-line-2 bg-panel")} aria-label={done ? "済み" : "未"}>
-                    {done && <Check strokeWidth={3} aria-hidden="true" />}
-                  </span>
-                  <span className={cn(done && "text-muted-foreground")}>{inline(task[2], o)}</span>
-                </li>
-              )
+              return <TaskItem key={j} at={`${i}.${j}`} text={task[2]} initial={task[1] !== " "} o={o} />
             })}
           </Tag>
         )
@@ -214,7 +213,7 @@ function blocks(lines: string[], o: InlineOpts = {}): ReactNode[] {
             <div key={i} data-alert className={cn("my-4 grid grid-cols-[auto_minmax(0,1fr)] gap-x-2.5 rounded-lg border px-3.5 py-2.5", A.className)}>
               <A.icon aria-hidden="true" className="mt-1" />
               <div>
-                <span className="block text-xs font-semibold">{inline(label, o)}</span>
+                <span data-alert-label className="block text-xs font-semibold">{inline(label, o)}</span>
                 {/* 囲みの中も箇条書き・段落を描く(1段落に詰めると、決めてほしい項目が読み分けられない) */}
                 <div className="[&>:first-child]:mt-1 [&>:last-child]:mb-0">{blocks(body, { ids: o.ids })}</div>
               </div>
@@ -256,7 +255,7 @@ function inline(text: string, opts: InlineOpts = {}): ReactNode {
     // 囲みの内側の空白1つずつは、バッククォートと中身を離すためのものなので外す
     const code = rawCode && /^ .* $/.test(rawCode) && rawCode.trim() ? rawCode.slice(1, -1) : rawCode
     const k = m.index
-    if (code) out.push(<code key={k} className="rounded bg-soft px-1 py-0.5 font-mono wrap-anywhere">{code}</code>)
+    if (code) out.push(opts.cell ? <CellCode key={k} code={code} /> : <code key={k} className="rounded bg-soft px-1 py-0.5 font-mono wrap-anywhere">{code}</code>)
     else if (strong) out.push(<strong key={k} className="font-semibold">{inline(strong, opts)}</strong>)
     else if (ref) {
       // チップの直後の閉じ括弧・句読点と、直前の開き括弧とその前の1文字は、チップと一緒に改行する
@@ -285,15 +284,133 @@ function inline(text: string, opts: InlineOpts = {}): ReactNode {
     // 外へのリンクは http(s) だけ、中は #要素ID だけ(書き手はエージェントなので、それ以外の形は文字のまま出す)
     else if (label && /^(https?:\/\/|#)/.test(href))
       out.push(
-        <a key={k} href={href} className="text-primary underline decoration-primary/40 underline-offset-2 hover:decoration-primary" {...(href.startsWith("#") ? {} : { target: "_blank", rel: "noreferrer" })}>
-          {label}
-        </a>,
+        href.startsWith("#") ? (
+          <DocLink key={k} href={href}>
+            {label}
+          </DocLink>
+        ) : (
+          <a key={k} href={href} className={LINK} target="_blank" rel="noreferrer">
+            {label}
+          </a>
+        ),
       )
     else out.push(all)
     at = m.index + all.length
   }
   if (at < text.length) out.push(text.slice(at))
-  return out.map((x, i) => (typeof x === "string" ? <Fragment key={`t${i}`}>{x}</Fragment> : x))
+  return out.map((x, i) => (typeof x === "string" ? <Fragment key={`t${i}`}>{opts.cell ? breakIdentifiers(x) : x}</Fragment> : x))
+}
+
+const LINK = "text-primary underline decoration-primary/40 underline-offset-2 hover:decoration-primary"
+
+/**
+ * 文書の中へのリンク([文](#E-1)・[文](#手順-a)・見出しの文字のままの [文](#手順A))。要素の ID ならその部品へ、そうでなければ見出しへ送る。
+ * 要素を先に見る(前から書かれている [API の E-1](#E-1) の行き先を変えない)。
+ * 押したときにこちらで送る(同じリンクを2度押すと hashchange が起きず、ブラウザ任せでは2度目に飛ばない。見出しの文字のままの # はブラウザでは見つからない)
+ */
+function DocLink({ href, children }: { href: string; children: ReactNode }) {
+  const { go } = useUI()
+  const onClick = (e: MouseEvent) => {
+    let target = href.slice(1)
+    try {
+      target = decodeURIComponent(target)
+    } catch {
+      /* 手で書いた不正なエンコードはそのまま使う */
+    }
+    if (document.querySelector(`main [data-ref="${CSS.escape(target)}"]`)) {
+      e.preventDefault()
+      go(target)
+      return
+    }
+    const h = findHeading(target)
+    if (!h) return
+    e.preventDefault()
+    jumpToHeading(h)
+  }
+  return (
+    <a href={href} className={LINK} onClick={onClick}>
+      {children}
+    </a>
+  )
+}
+
+/**
+ * チェックリストの1項目。押してチェックでき、状態は文書ごとに覚える(読み返したときに、どこまで済んだか分かるように)。
+ * 保存先が使えない枠(サンドボックスの iframe)では、そのページを開いている間だけ覚える(storage がそこで切り替える)。
+ * 覚えるときの名前は、ブロックの中の位置と項目の文。複数の文書をまとめた HTML でも混ざらないよう、文書の id ごとに分ける
+ */
+function TaskItem({ at, text, initial, o }: { at: string; text: string; initial: boolean; o: InlineOpts }) {
+  const { model } = useSpecData()
+  const key = `devview:checks:${model.spec.feature.id}`
+  const name = `${at}:${text}`
+  const [done, setDone] = useState(() => {
+    try {
+      const v = (JSON.parse(storage.getItem(key) ?? "{}") as Record<string, boolean>)[name]
+      return typeof v === "boolean" ? v : initial
+    } catch {
+      return initial
+    }
+  })
+  const toggle = (v: boolean) => {
+    setDone(v)
+    try {
+      const all = JSON.parse(storage.getItem(key) ?? "{}") as Record<string, boolean>
+      storage.setItem(key, JSON.stringify({ ...all, [name]: v }))
+    } catch {
+      /* 覚えられなくても、今の表示のチェックは変わる */
+    }
+  }
+  return (
+    <li className="-ml-5 list-none">
+      <label className="flex cursor-pointer items-start gap-2">
+        <input type="checkbox" checked={done} onChange={(e) => toggle(e.currentTarget.checked)} className="mt-1.5 size-4 flex-none cursor-pointer accent-primary" />
+        <span className={cn(done && "text-muted-foreground")}>{inline(text, o)}</span>
+      </label>
+    </li>
+  )
+}
+
+/** 識別子の折ってよい所: _ - . / の後と、キャメルケースの切れ目(小文字の後の大文字の前) */
+const BREAK_AT = /(?<=[_\-./])(?=[^_\-./])|(?<=[a-z])(?=[A-Z])/
+/** 表のセルの文の中の、識別子らしい英数字の並び(記号かキャメルケースの切れ目を含むもの) */
+const IDENT = /[A-Za-z0-9]+(?:[_\-./][A-Za-z0-9]+)+|[A-Za-z0-9]*[a-z][A-Z][A-Za-z0-9]*/g
+
+/**
+ * 識別子を、折ってよい所でだけ折れるようにする(<wbr> を入れる。文字は足さないので、コピーした文字は変わらない)。
+ * 切れ目の間の1つがセルの1語の上限(UNBREAKABLE)より長いとき(長いハッシュなど)だけ、どこででも折る(表が本文の列より極端に広がらないように)
+ */
+function Breakable({ text, mono }: { text: string; mono?: boolean }) {
+  const parts = text.split(BREAK_AT)
+  const wide = parts.some((p) => textWidth(p, FONT.sm, 400, mono) > UNBREAKABLE)
+  const out = parts.flatMap((p, i) => (i ? [<wbr key={`w${i}`} />, p] : [p]))
+  return wide ? <span className="wrap-anywhere">{out}</span> : <>{out}</>
+}
+
+function breakIdentifiers(text: string): ReactNode {
+  const out: ReactNode[] = []
+  let at = 0
+  for (const m of text.matchAll(IDENT)) {
+    // 日付や「1.8s」のような数の並びは折らない(短く、記号の後で折れると別の2つの数に読める)
+    if (m[0].length < 8 || !/[A-Za-z]{2}/.test(m[0])) continue
+    if (m.index > at) out.push(text.slice(at, m.index))
+    out.push(<Breakable key={m.index} text={m[0]} />)
+    at = m.index + m[0].length
+  }
+  if (!out.length) return text
+  if (at < text.length) out.push(text.slice(at))
+  return out
+}
+
+/**
+ * 表のセルの中のコード。語の途中では折らず、Breakable の切れ目でだけ折る
+ *(`ApproximateAgeOfOldestMessage` が「Approxim/ateAge…」と折れると、コピーして使う名前を読み違える)
+ */
+function CellCode({ code }: { code: string }) {
+  return (
+    <code data-cell-code className="rounded bg-soft px-1 py-0.5 font-mono wrap-normal">
+      <Breakable text={code} mono />
+    </code>
+  )
 }
 
 /**

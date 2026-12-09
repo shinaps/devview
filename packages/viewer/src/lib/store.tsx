@@ -1,4 +1,5 @@
 import { reveal } from "./utils"
+import { findHeading, jumpToHeading } from "./doc"
 import { createContext, useCallback, useContext, useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from "react"
 import { loadSpec } from "./load"
 import { buildModel, pathToId, type Loaded } from "./model"
@@ -115,7 +116,13 @@ function UIProvider({ children }: { children: ReactNode }) {
     } catch {
       /* 手で書いた不正なエンコードはそのまま使う */
     }
-    if (h) go(h)
+    if (!h) return
+    // 要素の ID を先に見る(#E-2 の行き先を変えない)。要素でなければ見出しの id か見出しの文字として探す
+    requestAnimationFrame(() => {
+      const heading = !document.querySelector(`main [data-ref="${CSS.escape(h)}"]`) && findHeading(h)
+      if (heading) jumpToHeading(heading)
+      else go(h)
+    })
   })
   useEffect(() => {
     const on = () => onHash()

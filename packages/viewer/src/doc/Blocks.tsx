@@ -1,6 +1,6 @@
 import type { StatItem, TreeItem } from "@shinaps/devview-schema"
 import { File, Folder } from "lucide-react"
-import { useLayoutEffect, useRef, useState } from "react"
+import { useLayoutEffect, useRef, useState, type CSSProperties } from "react"
 import { cn } from "@/lib/utils"
 import { Markdown } from "../components/Markdown"
 import { Pill } from "../components/parts"
@@ -130,17 +130,82 @@ function StatValue({ value, className }: { value: string; className: string }) {
   )
 }
 
+/** 箇条書きの項目の行(字下げした続きの行は、直前の項目に含める) */
+const ITEM = /^\s*([-*]|\d+[.)])\s+/
+
+/**
+ * 比較の片側を、行に並べる単位に分ける。箇条書きだけなら項目ごと、そうでなければ空行で区切った塊ごと。
+ * 番号付きの箇条書きは、項目ごとに分けても番号が 1 に戻らないよう、元の番号のまま渡す
+ */
+function units(md: string): string[] {
+  const lines = md.split("\n").filter((l) => l.trim())
+  if (lines.length && ITEM.test(lines[0]) && lines.every((l) => ITEM.test(l) || /^\s+\S/.test(l))) {
+    const out: string[] = []
+    for (const l of lines) {
+      if (ITEM.test(l)) out.push(l)
+      else out[out.length - 1] += `\n${l}`
+    }
+    return out
+  }
+  return md
+    .split(/\n\s*\n/)
+    .map((b) => b.trim())
+    .filter(Boolean)
+}
+
+const sideBody = "text-sm leading-relaxed [&>*:first-child]:mt-0 [&>*:last-child]:mb-0"
+const sideHead = "border-b border-line bg-soft px-4 py-2 text-xs font-semibold text-muted-foreground"
+
 /**
  * 左右の比較(```compare 変更前 | 変更後)。変更前と変更後、案 A と案 B のように、同じ観点の2つを並べて違いを読ませる。
- * 狭い画面では上下に積む
+ * 左右の項目の数が同じなら、項目ごとに同じ行に置き、行の高さをそろえる(長さの違う項目が並ぶと、どの左がどの右に当たるかを目で追えない)。
+ * 数が違えば、対応が決められないので左右をそれぞれ上から積む。狭い画面では上下に積む(左の項目をまとめてから右)
  */
 export function Compare({ heads, sides }: { heads: string[]; sides: string[] }) {
+  const [left, right] = sides.map(units)
+  if (left.length > 1 && left.length === right.length) {
+    const n = left.length
+    // 狭い画面では1列になるので、左の見出しと項目、右の見出しと項目の順に並べ直す(行の順のままだと左右が交互に混ざる)
+    const order = (side: number, row: number) => ({ "--o": side * (n + 1) + row }) as CSSProperties
+    const head = (i: number) =>
+      heads.some(Boolean) ? (
+        <h4 key={`h${i}`} className={cn(sideHead, "max-md:order-(--o)", i > 0 && "md:border-l max-md:border-t")} style={order(i, 0)}>
+          {heads[i]}
+        </h4>
+      ) : null
+    return (
+      <div data-compare-rows={n} className="grid overflow-hidden rounded-xl border border-line bg-panel md:grid-cols-2">
+        {head(0)}
+        {head(1)}
+        {left.map((_, r) =>
+          [left, right].map((us, i) => (
+            <div
+              key={`${i}-${r}`}
+              data-side={i}
+              data-row={r}
+              className={cn(
+                sideBody,
+                "px-4 py-2 max-md:order-(--o)",
+                r === 0 ? "pt-3" : "md:border-t md:border-line/60",
+                r === n - 1 && "pb-3",
+                i > 0 && "border-line md:border-l",
+                i > 0 && r === 0 && "max-md:border-t",
+              )}
+              style={order(i, r + 1)}
+            >
+              <Markdown text={us[r]} />
+            </div>
+          )),
+        )}
+      </div>
+    )
+  }
   return (
     <div className="grid overflow-hidden rounded-xl border border-line bg-panel md:grid-cols-2">
       {sides.map((side, i) => (
-        <section key={i} className={cn("grid content-start", i > 0 && "border-line max-md:border-t md:border-l")}>
-          {heads[i] && <h4 className="border-b border-line bg-soft px-4 py-2 text-xs font-semibold text-muted-foreground">{heads[i]}</h4>}
-          <div className="px-4 py-3 text-sm leading-relaxed [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
+        <section key={i} data-side={i} className={cn("grid content-start", i > 0 && "border-line max-md:border-t md:border-l")}>
+          {heads[i] && <h4 className={sideHead}>{heads[i]}</h4>}
+          <div className={cn(sideBody, "px-4 py-3")}>
             <Markdown text={side} />
           </div>
         </section>

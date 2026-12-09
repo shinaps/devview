@@ -2,7 +2,7 @@ import { Check, ChevronDown, CircleAlert, CircleCheck, FileText, Moon, Search, S
 import { useEffect, useRef, useState } from "react"
 import { cn } from "@/lib/utils"
 import { storage } from "../lib/storage"
-import { jumpToHeading, outline } from "../lib/doc"
+import { JUMP_EVENT, jumpToHeading, outline } from "../lib/doc"
 import { useIssues, useSpecData, useUI } from "../lib/store"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -79,36 +79,70 @@ export function TopBar({ onSearch }: { onSearch: () => void }) {
 
 /**
  * 文書の右に置く目次。押すとその見出しへ送り、スクロールに合わせて、いま読んでいる見出しを光らせる。
- * 光らせるのは「上端を過ぎた最後の見出し」。いちばん下まで読んだときは、画面に入っている最後の見出しにする(短い節が最後にあると、上端まで届かないため)
+ * 光らせるのは「上端を過ぎた最後の見出し」。いちばん下まで読んだときは、画面に入っている最後の見出しにする(短い節が最後にあると、上端まで届かないため)。
+ * 目次・リンク・URL の # で見出しへ送ったときは、送った見出しが画面にある間はそれを光らせる(終わりの短い節は上端まで届かず、
+ * スクロールの位置からは別の見出しが光る)。読み手が自分でスクロールし始めたら、位置から決める光らせ方に戻す
  */
 export function Toc() {
   const { model } = useSpecData()
   const heads = outline(model.spec)
   const [active, setActive] = useState(0)
   const nav = useRef<HTMLElement>(null)
-  const key = heads.map((h) => h.text).join("\n")
+  const key = heads.map((h) => h.id).join("\n")
   useEffect(() => {
     let frame = 0
-    const update = () => {
-      frame = 0
-      // 本文をスクロールする箱: 広い画面では <main>、狭い画面ではページ全体。描画の途中で変わることがある(読み込み直後はスタイルが
-      // まだ効いていない枠など)ので、毎回決め直す。目次の祖先から探すと、目次自身のスクロールの箱を拾うことがあった
+    // 送った見出しの id と、送り終えたときのスクロールの位置(送っている途中は undefined)。そこから動いたら留めるのをやめる
+    let pinned: string | undefined
+    let settled: number | undefined
+    let moved = false
+    let timer: ReturnType<typeof setTimeout> | undefined
+    // 本文をスクロールする箱: 広い画面では <main>、狭い画面ではページ全体。描画の途中で変わることがある(読み込み直後はスタイルが
+    // まだ効いていない枠など)ので、毎回決め直す。目次の祖先から探すと、目次自身のスクロールの箱を拾うことがあった
+    const scroller = () => {
       const main = document.querySelector("main")
       const page = !main || !/(auto|scroll)/.test(getComputedStyle(main).overflowY)
-      const box = page ? (document.scrollingElement as HTMLElement) : main
+      return { page, box: page ? (document.scrollingElement as HTMLElement) : main }
+    }
+    const update = () => {
+      frame = 0
+      const { page, box } = scroller()
       const top = page ? 0 : box.getBoundingClientRect().top
       const height = page ? innerHeight : box.clientHeight
-      const hs = [...document.querySelectorAll("main article [data-heading]")].map((h) => h.getBoundingClientRect().top - top)
+      const els = [...document.querySelectorAll("main article [data-heading]")]
+      const hs = els.map((h) => h.getBoundingClientRect().top - top)
+      if (pinned !== undefined) {
+        if (settled === undefined) moved = true
+        else if (Math.abs(box.scrollTop - settled) > 4) pinned = undefined
+      }
+      const pin = pinned === undefined ? -1 : els.findIndex((h) => h.id === pinned)
+      if (pin >= 0 && hs[pin] >= -1 && hs[pin] < height) return setActive(pin)
       let i = hs.findLastIndex((y) => y <= 80)
       if (box.scrollTop + height >= box.scrollHeight - 2) i = Math.max(i, hs.findLastIndex((y) => y < height))
       setActive(Math.max(i, 0))
     }
     const on = () => (frame ||= requestAnimationFrame(update))
+    const settle = () => {
+      if (pinned !== undefined && settled === undefined) settled = scroller().box.scrollTop
+    }
+    const onJump = (e: Event) => {
+      pinned = (e as CustomEvent<string>).detail
+      settled = undefined
+      moved = false
+      clearTimeout(timer)
+      // 送り終わりは scrollend で知る。もう送る先にいて動かなかったときは scrollend が来ないので、少し待って動いていなければ送り終えたとみなす
+      timer = setTimeout(() => !moved && settle(), 300)
+      on()
+    }
     update()
     // スクロールの通知は泡立たないので、どの箱のスクロールも拾えるよう捕捉の段階で受ける
     document.addEventListener("scroll", on, { passive: true, capture: true })
+    document.addEventListener("scrollend", settle, { passive: true, capture: true })
+    addEventListener(JUMP_EVENT, onJump)
     return () => {
       document.removeEventListener("scroll", on, { capture: true })
+      document.removeEventListener("scrollend", settle, { capture: true })
+      removeEventListener(JUMP_EVENT, onJump)
+      clearTimeout(timer)
       cancelAnimationFrame(frame)
     }
   }, [key])
@@ -126,9 +160,9 @@ export function Toc() {
       <p className="mb-2 text-xs font-medium text-faint">目次</p>
       <ol className="border-l border-line">
         {heads.map((h, i) => (
-          <li key={i}>
+          <li key={h.id}>
             <a
-              href="#"
+              href={`#${h.id}`}
               aria-current={i === active ? "location" : undefined}
               // 折り返す項目は行の長さを揃える(目次の列は狭く、そのままだと「切り替/え」のように1文字だけ次の行に落ちる)
               className={cn(

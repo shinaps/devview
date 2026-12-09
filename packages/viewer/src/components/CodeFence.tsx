@@ -1,0 +1,202 @@
+import { fencePath } from "@shinaps/devview-schema"
+import { Check, Copy } from "lucide-react"
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { Button } from "@/components/ui/button"
+import { cn } from "@/lib/utils"
+import { copyText } from "../lib/clipboard"
+import { highlightLines, type Token } from "../lib/highlight"
+
+/** 1行ずつ(行継続の \ を含めて1つのコマンド)コピーできる言語。console は行頭のプロンプト($ か %)の行だけをコマンドとみなす */
+const SHELL = new Set(["sh", "bash", "shell", "zsh", "console", "shellsession"])
+const CONSOLE = new Set(["console", "shellsession"])
+
+/**
+ * <1つ前の版> のような差し替える所を色で見せる言語。HTML・JSX・型引数(Array<string>)を書く言語では < > が普通の書き方なので入れない
+ */
+const PLACEHOLDER_LANGS = new Set(["", "text", "txt", "plaintext", ...SHELL, "yaml", "yml", "json", "jsonc", "toml", "ini", "env", "dotenv", "sql", "http", "conf"])
+// < と > のすぐ内側が空白なら差し替える所ではない(シェルの「sort < a.txt > b.txt」のリダイレクト)
+const PLACEHOLDER = /<[^\s<>](?:[^<>\n]*[^\s<>])?>/g
+
+type Mark = Token & { ph?: boolean }
+
+/** 行のトークンを、差し替える所の境目で切り、その中に印を付ける(文法によっては < と中身と > が別のトークンになるので、行の文字で探す) */
+function markPlaceholders(tokens: Token[]): Mark[] {
+  const line = tokens.map((t) => t.content).join("")
+  const ranges = [...line.matchAll(PLACEHOLDER)].map((m) => [m.index, m.index + m[0].length] as const)
+  if (!ranges.length) return tokens
+  const out: Mark[] = []
+  let pos = 0
+  for (const t of tokens) {
+    const end = pos + t.content.length
+    const cuts = new Set([0, t.content.length])
+    for (const [a, b] of ranges) for (const c of [a, b]) if (c > pos && c < end) cuts.add(c - pos)
+    const cs = [...cuts].sort((x, y) => x - y)
+    for (let k = 0; k < cs.length - 1; k++) {
+      const at = pos + cs[k]
+      const content = t.content.slice(cs[k], cs[k + 1])
+      const ph = ranges.some(([a, b]) => at >= a && at < b)
+      const prev = out.at(-1)
+      // 差し替える所は1つの印にまとめる(トークンごとに切れていると、角の丸い地が途中で途切れる)。ただし隣り合う別の差し替える所とはつなげない
+      if (ph && prev?.ph && !ranges.some(([a]) => a === at)) prev.content += content
+      else out.push({ ...t, content, ph })
+    }
+    pos = end
+  }
+  return out
+}
+
+type Command = { from: number; to: number; text: string }
+
+/**
+ * シェルのコードを、コピーする単位のコマンドに分ける。空行とコメント(#)の行は飛ばし、行末が \ の行は次の行と1つのコマンドにする。
+ * console では、プロンプト($ か %)で始まる行だけがコマンドで、ほかの行は出力なので飛ばす(プロンプトはコピーしない)
+ */
+export function shellCommands(lines: string[], prompt: boolean): Command[] {
+  const out: Command[] = []
+  for (let i = 0; i < lines.length; i++) {
+    const first = lines[i]
+    if (prompt ? !/^\s*[$%]\s?/.test(first) : !first.trim() || /^\s*#/.test(first)) continue
+    const from = i
+    const parts = [prompt ? first.replace(/^\s*[$%]\s?/, "") : first]
+    while (/\\$/.test(lines[i]) && i + 1 < lines.length) {
+      i++
+      parts.push(prompt ? lines[i].replace(/^>\s?/, "") : lines[i])
+    }
+    out.push({ from, to: i, text: parts.join("\n") })
+  }
+  return out
+}
+
+type Result = "ok" | "selected" | "ng"
+
+/**
+ * コピーする。クリップボードが使えない枠(サンドボックスの iframe など)では、コピーする所を選択して、キーで写せるようにする
+ *(何も起きないと、写せたのか分からないまま貼り付けて間違える)
+ */
+async function copyOrSelect(text: string, select: () => void): Promise<Result> {
+  if (await copyText(text)) return "ok"
+  try {
+    select()
+    return "selected"
+  } catch {
+    return "ng"
+  }
+}
+
+const isMac = () => /mac|iphone|ipad/i.test(navigator.userAgent)
+const MESSAGE: Record<Result, () => string> = {
+  ok: () => "コピーしました",
+  selected: () => `選択しました。${isMac() ? "⌘" : "Ctrl+"}C でコピーできます`,
+  ng: () => "コピーできませんでした",
+}
+
+/**
+ * 文書の中のコード(```sh など)。右上に、いつも見えるコピーのボタンを置く(運用の手順では、コマンドを打ち写すと間違える)。
+ * シェルのコードは、コマンドごとに左の印からも1つずつコピーできる。<…> の差し替える所は色で見せる
+ */
+export function CodeFence({ lang, text }: { lang: string; text: string }) {
+  const l = lang.toLowerCase()
+  const lines = useMemo(() => highlightLines(text, fencePath(l)), [text, l])
+  const raw = useMemo(() => text.split("\n"), [text])
+  const shell = SHELL.has(l)
+  const cmds = useMemo(() => (shell ? shellCommands(raw, CONSOLE.has(l)) : []), [shell, raw, l])
+  const marks = PLACEHOLDER_LANGS.has(l)
+  const code = useRef<HTMLElement>(null)
+  const [notice, setNotice] = useState<{ result: Result; line?: number }>()
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  useEffect(() => () => clearTimeout(timer.current), [])
+
+  // 選ぶのは指定した行の範囲(行の印のボタンと、行番号の余白は選ばない)
+  const selectRows = (from: number, to: number) => {
+    const rows = code.current?.querySelectorAll<HTMLElement>("[data-code-line]")
+    if (!rows?.[from] || !rows[to]) throw new Error("no rows")
+    const range = document.createRange()
+    range.setStart(rows[from], 0)
+    range.setEnd(rows[to], rows[to].childNodes.length)
+    const sel = getSelection()
+    if (!sel) throw new Error("no selection")
+    sel.removeAllRanges()
+    sel.addRange(range)
+  }
+  const copy = async (value: string, from: number, to: number, line?: number) => {
+    const result = await copyOrSelect(value, () => selectRows(from, to))
+    clearTimeout(timer.current)
+    setNotice({ result, line })
+    // 選択に倒したときは、キーを押すまで読めるよう長めに出す
+    timer.current = setTimeout(() => setNotice(undefined), result === "ok" ? 1600 : 4000)
+  }
+  const whole = CONSOLE.has(l) ? cmds.map((c) => c.text).join("\n") : text
+  const starts = new Map(cmds.map((c) => [c.from, c]))
+
+  return (
+    <div data-code className="overflow-hidden rounded-lg border border-line bg-soft">
+      {/* 右端は空ける(部品を大きく見るボタンが、指を載せたときに右上の縁に出る) */}
+      <div className="flex min-h-9 items-center justify-end gap-2 border-b border-line py-1 pr-11 pl-3">
+        <span role="status" data-copy-status className={cn("text-sm", notice?.result === "ng" ? "text-err" : "text-muted-foreground")}>
+          {notice && MESSAGE[notice.result]()}
+        </span>
+        <Button
+          variant="ghost"
+          size="sm"
+          data-copy-code
+          className="h-7 gap-1.5 px-2 text-sm font-normal text-muted-foreground hover:text-ink"
+          onClick={() => void copy(whole, 0, raw.length - 1)}
+        >
+          {notice?.result === "ok" && notice.line === undefined ? <Check aria-hidden="true" className="text-new" /> : <Copy aria-hidden="true" />}
+          コピー
+        </Button>
+      </div>
+      <pre className="overflow-x-auto py-3 pr-4 font-mono text-xs leading-5 [font-variant-ligatures:none]">
+        <code ref={code} className={cn("grid", shell ? "grid-cols-[2rem_minmax(max-content,1fr)]" : "grid-cols-1 pl-4")}>
+          {lines.map((tokens, k) => {
+            const cmd = starts.get(k)
+            const done = notice?.result === "ok" && notice.line === k
+            return (
+              <FenceRow key={k} tokens={marks ? markPlaceholders(tokens) : tokens}>
+                {shell && (
+                  <span className="flex justify-center select-none">
+                    {cmd && (
+                      <button
+                        type="button"
+                        data-copy-line={k}
+                        aria-label={`${k + 1}行目のコマンドをコピー`}
+                        title="このコマンドをコピー"
+                        className="grid size-5 cursor-pointer place-items-center rounded text-faint hover:bg-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-primary [&_svg]:size-3.5"
+                        onClick={() => void copy(cmd.text, cmd.from, cmd.to, k)}
+                      >
+                        {done ? <Check aria-hidden="true" className="text-new" /> : <Copy aria-hidden="true" />}
+                      </button>
+                    )}
+                  </span>
+                )}
+              </FenceRow>
+            )
+          })}
+        </code>
+      </pre>
+    </div>
+  )
+}
+
+/** コードの1行。children は左の印(シェルのとき)。fontStyle は shiki のビット(1: 斜体, 2: 太字) */
+function FenceRow({ tokens, children }: { tokens: Mark[]; children?: ReactNode }) {
+  return (
+    <>
+      {children}
+      <span data-code-line className="whitespace-pre">
+        {tokens.map((t, i) => (
+          <span
+            key={i}
+            data-placeholder={t.ph || undefined}
+            // 差し替える所は、地の色と太さでも分ける(色だけに頼らない)
+            className={t.ph ? "rounded-sm bg-[color-mix(in_srgb,var(--color-mod)_16%,transparent)] font-semibold text-mod" : undefined}
+            style={t.ph ? undefined : { color: t.color, fontStyle: t.fontStyle && t.fontStyle & 1 ? "italic" : undefined, fontWeight: t.fontStyle && t.fontStyle & 2 ? 600 : undefined }}
+          >
+            {t.content}
+          </span>
+        ))}
+        {!tokens.some((t) => t.content) && " "}
+      </span>
+    </>
+  )
+}
