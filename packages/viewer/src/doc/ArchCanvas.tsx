@@ -556,12 +556,11 @@ function pickDir(l: Record<Dir, Laid>, width: number): Dir {
 
 /** 部品の文字が読める最小の倍率。横に流すと全体がこれより小さくなり、縦なら読める大きさで入るときは縦に流す */
 const READABLE = 0.8
-const viewZoom = (graph: { width?: number; height?: number }, width: number) => Math.max(MIN_ZOOM, fitZoom(graph, width))
 
-/** 図の縦横比に合わせた枠の高さ(全体を入れたときに上下が大きく空かないように) */
+/** 枠の高さ。最初は等倍(図の文字を本文の段階どおりの大きさ)で描くので、等倍の図の高さに合わせる。高すぎる図は上限で切って中で動かす */
 function frameHeight(graph: { width?: number; height?: number }, width: number) {
   const pad = padFor(width)
-  const zoom = viewZoom(graph, width)
+  const zoom = 1
   // 右下の操作ボタンと図が重ならないよう、下に少し足す
   return Math.round(Math.min(maxFrame(), Math.max(160, (graph.height ?? 1) * zoom + 2 * pad + 24)))
 }
@@ -610,17 +609,38 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
     }
   }, [spec])
 
-  /** 図の全体を枠に入れる */
-  const fit = useCallback(
-    (duration = 0) => {
-      const w = wrap.current?.clientWidth ?? 1000
-      void rf.fitView({ ...fitOptions(w), duration }).then(() => setFitted(true))
-    },
-    // 強調は配列の中身で比べる(呼び出し側が毎回新しい配列を渡しても、図を入れ直さない)
-    [rf],
-  )
+  // 最初に見せる所。手順をたどるときは手順すべての部品、強調があればその部品
+  const hlKey = (route ? route.steps.flatMap((x) => [x.from, x.to]) : highlight)?.join(" ") ?? ""
+  /** 図の全体を枠に入れる(「全体を表示」のボタン)。等倍より大きくはしない */
+  const fit = useCallback((duration = 0) => {
+    const w = wrap.current?.clientWidth ?? 1000
+    void rf.fitView({ ...fitOptions(w), maxZoom: 1, duration })
+  }, [rf])
+  /**
+   * 最初の見え方。図の文字をほかの部品の文字と同じ大きさにするため等倍で描く。
+   * 枠に入りきるなら中央に、入りきらないなら強調した部品(なければ流れの始まりの左上)を見せ、残りはドラッグで見る
+   */
+  const initial = useCallback(() => {
+    const w = wrap.current?.clientWidth ?? 1000
+    const h = wrap.current?.clientHeight ?? 480
+    const g = laid?.out
+    if (!g) return
+    const gw = g.width ?? 0
+    const gh = g.height ?? 0
+    const fits = gw + 2 * FIT_PAD <= w && gh + 2 * FIT_PAD + 24 <= h
+    const hl = hlKey ? hlKey.split(" ") : []
+    const focusIds = spec.components.filter((c) => hl.includes(c.id) || (c.zone && hl.includes(c.zone))).map((c) => ({ id: c.id }))
+    if (!fits && focusIds.length) {
+      void rf.fitView({ nodes: focusIds, padding: `${FIT_PAD}px`, minZoom: 1, maxZoom: 1 }).then(() => setFitted(true))
+      return
+    }
+    const x = gw + 2 * FIT_PAD <= w ? (w - gw) / 2 : FIT_PAD
+    const y = gh + 2 * FIT_PAD + 24 <= h ? (h - 24 - gh) / 2 : FIT_PAD
+    void rf.setViewport({ x, y, zoom: 1 }).then(() => setFitted(true))
+    // 強調は配列の中身(hlKey)で比べる(呼び出し側が毎回新しい配列を渡しても、図を入れ直さない)
+  }, [rf, laid, hlKey, spec])
 
-  // 配置が決まったとき、と枠の幅が変わったとき(画面の幅を変えたときなど)に全体を入れ直す
+  // 配置が決まったとき、と枠の幅が変わったとき(画面の幅を変えたときなど)に最初の見え方に戻す
   useEffect(() => {
     if (!all || !wrap.current) return
     let frame = 0
@@ -629,9 +649,9 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
       const w = wrap.current?.clientWidth ?? 1000
       const d = pickDir(all, w)
       setDir(d)
-      // 高さを変えてから(次のフレームで)全体を入れる
+      // 高さを変えてから(次のフレームで)最初の見え方にする
       setHeight(frameHeight(all[d].out, w))
-      frame = requestAnimationFrame(() => requestAnimationFrame(() => fit()))
+      frame = requestAnimationFrame(() => requestAnimationFrame(() => initial()))
     }
     let lastW = wrap.current.clientWidth
     const ro = new ResizeObserver(([e]) => {
@@ -646,7 +666,7 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
       ro.disconnect()
       cancelAnimationFrame(frame)
     }
-  }, [all, fit])
+  }, [all, initial])
 
   // 検索やリンクから部品へ移動してきたら、その部品と接続先が見えるように寄せる
   useEffect(() => {

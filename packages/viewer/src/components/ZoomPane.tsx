@@ -26,7 +26,6 @@ export function ZoomButtons({ onOut, onIn, onFit }: { onOut: () => void; onIn: (
 }
 
 const PAD = 24
-const MAX_FIT = 1.4
 const MIN = 0.2
 const MAX = 2.4
 const STEP = 1.2
@@ -35,24 +34,26 @@ const maxFrame = () => Math.min(1100, Math.max(420, window.innerHeight - 200))
 
 /**
  * 大きさの決まった図(ER図・状態遷移図など)を、構成図と同じ操作で拡大縮小・移動できる枠に入れる。
- * 最初は枠の幅に合わせて全体を入れる(小さい図は 1.4 倍まで大きく描く)。ドラッグで移動、Ctrl/⌘ + ホイールかピンチで拡大縮小。
+ * 最初は等倍で描く(図の文字をほかの部品の文字と同じ大きさにする)。枠の高さは図に合わせ、入りきらない分はドラッグで見る。
+ * 「全体を表示」で枠に全体を入れる。Ctrl/⌘ + ホイールかピンチで拡大縮小。
  * ホイールだけではページのスクロールに使い、図に奪わせない
  */
 export function ZoomPane({ width, height, label, children }: { width: number; height: number; label: string; children: ReactNode }) {
   const box = useRef<HTMLDivElement>(null)
   const [frameW, setFrameW] = useState(0)
-  const fitScale = (fw: number) => Math.max(MIN, Math.min(MAX_FIT, (fw - 2 * PAD) / width, (maxFrame() - 2 * PAD) / height))
-  const frameH = Math.round(height * fitScale(frameW || 800) + 2 * PAD)
-  // 動かした後の見え方。枠の幅や図の大きさが変わったら(key が変わったら)、動かす前と同じく全体を入れた見え方に戻す
+  const frameH = Math.round(Math.min(maxFrame(), height + 2 * PAD))
+  // 動かした後の見え方。枠の幅や図の大きさが変わったら(key が変わったら)、最初の等倍の見え方に戻す
   const key = `${frameW}:${width}:${height}`
   const [moved, setMoved] = useState<{ key: string; s: number; x: number; y: number } | null>(null)
-  const fitted = () => {
-    const s = fitScale(frameW)
-    return { s, x: (frameW - width * s) / 2, y: (frameH - height * s) / 2 }
+  // 等倍。入りきる向きは中央に、入りきらない向きは左上(図の始まり)から見せる
+  const natural = () => ({ s: 1, x: width + 2 * PAD <= frameW ? (frameW - width) / 2 : PAD, y: height + 2 * PAD <= frameH ? (frameH - height) / 2 : PAD })
+  const view = moved?.key === key ? moved : natural()
+  const setView = (f: (v: { s: number; x: number; y: number }) => { s: number; x: number; y: number }) => setMoved((m) => ({ key, ...f(m?.key === key ? m : natural()) }))
+  /** 全体を枠に入れる。等倍より大きくはしない */
+  const fit = () => {
+    const s = Math.max(MIN, Math.min(1, (frameW - 2 * PAD) / width, (frameH - 2 * PAD) / height))
+    setMoved({ key, s, x: (frameW - width * s) / 2, y: (frameH - height * s) / 2 })
   }
-  const view = moved?.key === key ? moved : fitted()
-  const setView = (f: (v: { s: number; x: number; y: number }) => { s: number; x: number; y: number }) => setMoved((m) => ({ key, ...f(m?.key === key ? m : fitted()) }))
-  const fit = () => setMoved(null)
   useLayoutEffect(() => {
     const el = box.current
     if (!el) return
@@ -102,7 +103,7 @@ export function ZoomPane({ width, height, label, children }: { width: number; he
       onPointerUp={() => (drag.current = null)}
     >
       <div className="absolute inset-0" style={{ backgroundImage: "radial-gradient(var(--color-grid) 1px, transparent 1px)", backgroundSize: "18px 18px" }}>
-        <div className="absolute top-0 left-0 origin-top-left" style={{ width, height, transform: `translate(${view.x}px, ${view.y}px) scale(${view.s})` }}>
+        <div data-zoom-view className="absolute top-0 left-0 origin-top-left" style={{ width, height, transform: `translate(${view.x}px, ${view.y}px) scale(${view.s})` }}>
           {children}
         </div>
       </div>

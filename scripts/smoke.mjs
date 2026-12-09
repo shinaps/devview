@@ -156,6 +156,16 @@ for (const [width, zoom] of [[1280, 1], [1920, 1], [2560, 1], [3840, 1], [1920, 
       const reset = await page.locator("[data-column]").boundingBox()
       if (Math.abs(reset.width - m.col.w) > 1) failures.push(`${tag} ダブルクリックで元の幅に戻らない`)
     }
+    // 線でつながる図は、最初は等倍(図の文字がほかの部品の文字と同じ大きさ)で描く
+    await page.waitForTimeout(500)
+    const scales = await page.evaluate(() =>
+      [...document.querySelectorAll("main article .react-flow__viewport, main article [data-zoom-view]")].map((e) => {
+        const m = getComputedStyle(e).transform
+        return m === "none" ? 1 : new DOMMatrix(m).a
+      }),
+    )
+    if (!scales.length) failures.push(`${tag} 拡大縮小できる図が見つからない`)
+    if (scales.some((k) => Math.abs(k - 1) > 0.01)) failures.push(`${tag} 図の最初の倍率が等倍でない(${scales.map((k) => k.toFixed(2)).join(" ")})`)
     // ER図の変更前後: 列の変わった photos の箱だけが左右に分かれる。削除した列は左(変更前)だけにあり、右の同じ行は空き行。変更した列は両側に並び、変わった語だけを強調する
     const sd = page.locator('main [data-block="er"]').filter({ has: page.locator("[data-cell]") }).first()
     if (await sd.locator('[data-copy="users"] [data-cell]').count()) failures.push(`${tag} ER図の変更前後で、変わっていない users の箱まで左右に分かれている`)
