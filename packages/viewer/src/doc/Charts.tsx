@@ -18,7 +18,11 @@ function ticks(lo: number, hi: number) {
   const p = 10 ** Math.floor(Math.log10(raw))
   const step = [1, 2, 5, 10].map((m) => m * p).find((s) => s >= raw) ?? p * 10
   const out: number[] = []
-  for (let v = Math.floor(lo / step) * step; v <= hi + step / 2; v += step) out.push(+v.toFixed(10))
+  // 最大値を必ず含むところまで目盛りを伸ばす(上の目盛りが最大値より下だと、線の頂点が枠の外で切れる)
+  for (let v = Math.floor(lo / step) * step; ; v += step) {
+    out.push(+v.toFixed(10))
+    if (v >= hi - step * 1e-9) break
+  }
   return out
 }
 
@@ -85,6 +89,8 @@ export function LineChart({ chart }: { chart: Chart }) {
   }
   return (
     <figure className="rounded-xl border border-line bg-panel px-4 pt-3 pb-2">
+      {/* 1系列でも、何の数か(単位を含む系列名)を縦軸の上に出す(数字だけでは、% なのか件数なのか読めない) */}
+      {series.length === 1 && <figcaption className="mb-1 text-xs font-medium text-muted-foreground">{series[0]}</figcaption>}
       {series.length > 1 && (
         <figcaption className="mb-1 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
           {series.map((s, i) => (

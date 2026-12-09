@@ -154,19 +154,22 @@ function blocks(lines: string[]): ReactNode[] {
       }
       case "quote": {
         // GitHub と同じ囲みの書き方(> [!NOTE] など)。種類で色とアイコンを変える
-        const alert = /^\[!(\w+)\]\s*$/.exec(p.lines[0] ?? "")
+        // 「> [!IMPORTANT] 戻す基準」のように種類の後ろに見出しを書けば、既定の見出しの代わりに出す
+        //(決まりや基準を目立たせたいだけの囲みに「決めてほしいこと」と出ると、判断を求められていると読み違える)
+        const alert = /^\[!(\w+)\]\s*(.*)$/.exec(p.lines[0] ?? "")
         const A = alert && ALERTS[alert[1].toUpperCase()]
         if (A) {
+          const label = alert[2].trim() || A.label
           // 1行目に囲みの見出しと同じ言葉(「決めてほしいこと」など)を書いた文書は多い。二重に出さないよう落とす
           const body = p.lines.slice(1)
-          const same = (l: string) => l.replace(/[*:：。\s]/g, "") === A.label
+          const same = (l: string) => l.replace(/[*:：。\s]/g, "") === label.replace(/[*:：。\s]/g, "")
           while (body.length && !body[0].trim()) body.shift()
           if (body.length && same(body[0])) body.shift()
           return (
             <div key={i} data-alert className={cn("my-4 grid grid-cols-[auto_minmax(0,1fr)] gap-x-2.5 rounded-lg border px-3.5 py-2.5", A.className)}>
               <A.icon aria-hidden="true" className="mt-1" />
               <div>
-                <span className="block text-xs font-semibold">{A.label}</span>
+                <span className="block text-xs font-semibold">{inline(label)}</span>
                 {/* 囲みの中も箇条書き・段落を描く(1段落に詰めると、決めてほしい項目が読み分けられない) */}
                 <div className="[&>:first-child]:mt-1 [&>:last-child]:mb-0">{blocks(body)}</div>
               </div>

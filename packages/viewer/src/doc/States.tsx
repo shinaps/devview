@@ -24,9 +24,13 @@ async function layout(edges: StateEdge[], aim: Aim): Promise<Laid> {
       "elk.spacing.nodeNode": String(rem(1.75)),
       "elk.spacing.edgeLabel": "4",
       "elk.edgeLabels.inline": "true",
+      // 書いた順を流れの向きとして読む: 先に書いた状態から後の状態へが順向き、逆は戻る線。
+      // 最初に書いた状態(始まり)を先頭の段に置く(既定の判断だと、戻る線の多い状態が先頭に来て、始まりが中段に埋もれる)
+      "elk.layered.cycleBreaking.strategy": "MODEL_ORDER",
+      "elk.layered.considerModelOrder.strategy": "NODES_AND_EDGES",
       "elk.padding": `[top=${rem(0.75)},left=${rem(0.75)},bottom=${rem(0.75)},right=${rem(0.75)}]`,
     },
-    children: names.map((n) => ({ id: n, width: textWidth(n, FONT.sm, 600) + PAD_X, height: NODE_H })),
+    children: names.map((n, i) => ({ id: n, width: textWidth(n, FONT.sm, 600) + PAD_X, height: NODE_H, layoutOptions: i === 0 ? { "elk.layered.layering.layerConstraint": "FIRST" } : undefined })),
     edges: edges.map((e, i) => ({
       id: `e${i}`,
       sources: [e.from],
