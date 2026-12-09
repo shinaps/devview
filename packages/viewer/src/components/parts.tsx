@@ -1,7 +1,7 @@
 import { PROVIDERS, ReviewStatus, type ChangeKind, type CodeRef, type ComponentKind, type Impact, type Provider, type ReviewStatusKind } from "@shinaps/devview-schema"
 import { cva, type VariantProps } from "class-variance-authority"
 import { AppWindow, Archive, Bot, Box, ChartColumnBig, Check, CircleAlert, CircleCheck, CircleDashed, Cpu, Database, DatabaseZap, FileCode, FileJson, Globe, KeyRound, ListOrdered, LockKeyhole, Monitor, RadioTower, Sparkles, Split, SquareTerminal, Zap, type LucideIcon } from "lucide-react"
-import { Fragment, useLayoutEffect, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode } from "react"
+import { Fragment, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode } from "react"
 import { placeBubble, type Obstacles, type Rect } from "../lib/place"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -371,21 +371,42 @@ function splitDiff(diff: string, path: string): DiffRow[] {
 export const HAS_TIP = "underline decoration-dotted decoration-primary/75 decoration-2 underline-offset-[5px] cursor-help"
 
 export const DIFF_BG = { "-": "bg-err/10", "+": "bg-new/10", " ": "" }
+/** 留めた行番号の地。下のコードが透けないよう、地の色に差分の色を重ねた不透明な色にする */
+const DIFF_GUTTER = { "-": "bg-[color-mix(in_srgb,var(--color-err)_10%,var(--color-panel))]", "+": "bg-[color-mix(in_srgb,var(--color-new)_10%,var(--color-panel))]", " ": "bg-panel" }
 export const DIFF_NUM = { "-": "text-err", "+": "text-new", " ": "text-faint" }
 
 /** 左右に並べた差分の片側。空の側は地の色を変えて、行がないことを示す */
-function DiffSide({ cell, first }: { cell?: DiffCell; first?: boolean }) {
-  if (!cell) return <div className={cn("col-span-2 bg-soft", !first && "border-l border-line")} />
+/** 片側を横に動かしたら、もう片側を同じ位置にする。動かされた側の scroll でまた動かし返さないよう、位置が同じなら何もしない */
+function mirror(pane: HTMLElement) {
+  for (const other of pane.parentElement?.querySelectorAll<HTMLElement>("[data-diff-pane]") ?? []) if (other !== pane && other.scrollLeft !== pane.scrollLeft) other.scrollLeft = pane.scrollLeft
+}
+
+/**
+ * 差分の片側(変更前か変更後)。行番号の列は横にスクロールしても左に留める(どの行かを見失わないように)。
+ * 行は折り返さないので高さが揃い、左右の同じ行が同じ高さに並ぶ
+ */
+function DiffPane({ rows, side, numW }: { rows: DiffRow[]; side: "left" | "right"; numW: string }) {
   return (
-    <>
-      <span aria-hidden="true" className={cn("pr-2 pl-3 text-right tabular-nums select-none", DIFF_BG[cell.kind], DIFF_NUM[cell.kind], !first && "border-l border-line")}>
-        {cell.n ?? (cell.kind === " " ? "" : cell.kind)}
-      </span>
-      {/* 長い行は折り返さず、差分の枠の中で横にスクロールする(折り返すとコードの形が崩れて読みにくい) */}
-      <span className={cn("pr-3 whitespace-pre", DIFF_BG[cell.kind])}>
-        <CodeLine tokens={cell.tokens} />
-      </span>
-    </>
+    // 長い行は折り返さず、片側ずつ横にスクロールする(折り返すとコードの形が崩れて読みにくい)。もう片側も同じだけ動かす
+    <div data-diff-pane={side} onScroll={(e) => mirror(e.currentTarget)} className={cn("min-w-0 overflow-x-auto py-1.5", side === "right" && "border-l border-line")}>
+      <div className="grid w-max min-w-full" style={{ gridTemplateColumns: `${numW} minmax(max-content, 1fr)` }}>
+        {rows.map((r, i) => {
+          if ("gap" in r) return <div key={i} data-gap aria-hidden="true" className="col-span-2 my-1.5 h-px bg-line" />
+          const cell = r[side]
+          if (!cell) return <div key={i} className="col-span-2 h-5 bg-soft" />
+          return (
+            <Fragment key={i}>
+              <span aria-hidden="true" className={cn("sticky left-0 z-[1] pr-2 pl-3 text-right tabular-nums select-none", DIFF_NUM[cell.kind], cell.kind === " " ? "bg-panel" : DIFF_GUTTER[cell.kind])}>
+                {cell.n ?? (cell.kind === " " ? "" : cell.kind)}
+              </span>
+              <span className={cn("pr-3 whitespace-pre", DIFF_BG[cell.kind])}>
+                <CodeLine tokens={cell.tokens} />
+              </span>
+            </Fragment>
+          )
+        })}
+      </div>
+    </div>
   )
 }
 
@@ -406,23 +427,27 @@ export function CodeLine({ tokens = [] }: { tokens?: Token[] }) {
 /** コードの場所と、あれば差分。差分は変更前(左)と変更後(右)を並べる */
 export function CodeBlock({ code }: { code: CodeRef }) {
   if (!code.diff) return <CodePath c={code} className="py-0.5" />
-  const rows = splitDiff(code.diff, code.path)
+  return <SplitDiff code={code} />
+}
+
+/**
+ * 左右に並べた差分。エディタの差分の見え方に合わせる:
+ * - 左右はいつも同じ幅(区切りは枠の真ん中)。行番号の列の幅も左右で揃える(中身の長さで幅が変わらない)
+ * - 横のスクロールは片側ずつ持ち、片側を動かすともう片側も同じだけ動く。行番号は動かない。縦はページのスクロールのまま
+ */
+function SplitDiff({ code }: { code: CodeRef }) {
+  const rows = useMemo(() => splitDiff(code.diff!, code.path), [code.diff, code.path])
+  const digits = Math.max(1, ...rows.flatMap((r) => ("gap" in r ? [] : [r.left?.n, r.right?.n].map((n) => String(n ?? "").length))))
+  // 行番号の桁数 + 左右の余白(pl-3・pr-2)
+  const numW = `calc(${digits}ch + 1.25rem)`
   return (
     <figure data-copy={codeKey(code)} className="overflow-hidden rounded-lg border border-line bg-panel">
       <figcaption className="border-b border-line bg-soft px-3 py-1.5">
         <CodePath c={code} />
       </figcaption>
-      <pre className="grid grid-cols-[auto_minmax(max-content,1fr)_auto_minmax(max-content,1fr)] overflow-x-auto py-1.5 font-mono text-xs leading-5 [font-variant-ligatures:none]">
-        {rows.map((r, i) =>
-          "gap" in r ? (
-            <div key={i} data-gap aria-hidden="true" className="col-span-4 my-1.5 h-px bg-line" />
-          ) : (
-            <Fragment key={i}>
-              <DiffSide cell={r.left} first />
-              <DiffSide cell={r.right} />
-            </Fragment>
-          ),
-        )}
+      <pre data-split-diff className="grid grid-cols-2 font-mono text-xs leading-5 [font-variant-ligatures:none]">
+        <DiffPane rows={rows} side="left" numW={numW} />
+        <DiffPane rows={rows} side="right" numW={numW} />
       </pre>
     </figure>
   )

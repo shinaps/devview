@@ -452,6 +452,42 @@ const checkFrame = async (name, sandbox, scheme) => {
         )
         if (cut.length) throw new Error(`… で省略している: ${cut.slice(0, 3).join(" / ")}`)
       })
+      // 左右に並べた差分: 左右は同じ幅で区切りが枠の真ん中。片側を横に動かすともう片側も同じ位置に動き、行番号は動かない
+      if (await app.locator("main [data-split-diff]").count())
+        await step(`spec ${s} ${v} split diff`, async () => {
+          const bad = await app.locator("main").evaluate(async (m) => {
+            const out = []
+            for (const d of m.querySelectorAll("[data-split-diff]")) {
+              const [l, r] = d.querySelectorAll("[data-diff-pane]")
+              const lw = l.getBoundingClientRect().width
+              const rw = r.getBoundingClientRect().width
+              if (Math.abs(lw - rw) > 1.5) out.push(`左右の幅が違う(${lw.toFixed(0)} と ${rw.toFixed(0)})`)
+              // ER図の変更前後の箱も、左右の半分が同じ幅
+              if (l.scrollWidth > l.clientWidth || r.scrollWidth > r.clientWidth) {
+                // はみ出しの大きい側を動かす(小さい側は端で止まるので、もう片側の位置は動かした側の位置までしか合わない)
+                const pane = l.scrollWidth - l.clientWidth >= r.scrollWidth - r.clientWidth ? l : r
+                const other = pane === l ? r : l
+                const num = pane.querySelector("span.sticky")
+                const before = num?.getBoundingClientRect().left
+                pane.scrollLeft = 40
+                pane.dispatchEvent(new Event("scroll"))
+                await new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)))
+                const want = Math.min(pane.scrollLeft, other.scrollWidth - other.clientWidth)
+                if (Math.abs(other.scrollLeft - want) > 1) out.push(`片側を横に動かしても、もう片側が ${other.scrollLeft} のまま(${want} になるはず)`)
+                if (num && Math.abs(num.getBoundingClientRect().left - before) > 1) out.push("横に動かすと行番号も動く")
+                pane.scrollLeft = 0
+                pane.dispatchEvent(new Event("scroll"))
+              }
+            }
+            for (const box of m.querySelectorAll("[data-split]")) {
+              const b = [...box.querySelectorAll('[data-cell^="before:"], [data-empty^="before:"]')][0]
+              const a = [...box.querySelectorAll('[data-cell^="after:"], [data-empty^="after:"]')][0]
+              if (a && b && Math.abs(a.getBoundingClientRect().width - b.getBoundingClientRect().width) > 1) out.push("ER図の変更前と変更後の幅が違う")
+            }
+            return out
+          })
+          if (bad.length) throw new Error(bad.slice(0, 3).join(" / "))
+        })
       // 図の中の文字は、箱からはみ出したり切れたりしない(箱の大きさは文字を測って決め、入らなければ折り返す)
       await step(`spec ${s} ${v} diagram text fits`, async () => {
         await until(async () => !(await app.locator("main .react-flow.invisible").count()), 5000)
