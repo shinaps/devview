@@ -1,6 +1,6 @@
 import { PROVIDERS, ReviewStatus, type ChangeKind, type CodeRef, type ComponentKind, type ComponentStatus, type Impact, type Provider, type ReviewStatusKind } from "@shinaps/devview-schema"
 import { cva, type VariantProps } from "class-variance-authority"
-import { AppWindow, Archive, Bot, Box, ChartColumnBig, Check, CircleAlert, CircleCheck, CircleDashed, Cpu, Database, OctagonX, TriangleAlert, DatabaseZap, FileCode, FileJson, Globe, KeyRound, ListOrdered, LockKeyhole, Monitor, RadioTower, Sparkles, Split, SquareTerminal, Zap, type LucideIcon } from "lucide-react"
+import { AppWindow, Archive, Bot, Box, ChartColumnBig, Check, CircleAlert, CircleCheck, CircleDashed, Cpu, Database, OctagonX, TriangleAlert, DatabaseZap, FileCode, FileJson, Globe, KeyRound, ListOrdered, LockKeyhole, Monitor, RadioTower, Sparkles, Split, SquareDashed, SquareTerminal, Zap, type LucideIcon } from "lucide-react"
 import { Fragment, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode } from "react"
 import { placeBubble, type Obstacles, type Rect } from "../lib/place"
 import { Badge } from "@/components/ui/badge"
@@ -198,6 +198,26 @@ export function Tag({ className, children }: { className?: string; children: Rea
     <Badge variant="secondary" className={cn("flex-none", className)}>
       <span className="min-w-0">{children}</span>
     </Badge>
+  )
+}
+
+/**
+ * 変わった属性の、前の値(取り消し線)と今の値を「前 → 今」と並べる。テーブルの列・API の項目の変更前・変更後で、変わった所だけを見せる。
+ * 前の値がなければ今の値だけ
+ */
+export function Was({ was, children }: { was?: ReactNode; children: ReactNode }) {
+  if (was === undefined) return children
+  return (
+    // 狭くて折り返すときは「前」と「→ 今」に分ける(矢印が行末に残ると、次の行の値とのつながりが読めない)
+    <span data-was className="inline-flex flex-wrap items-center gap-x-1">
+      <del className="text-muted-foreground line-through decoration-err/70">{was}</del>
+      <span className="inline-flex items-center gap-1">
+        <span aria-hidden="true" className="text-faint">
+          →
+        </span>
+        {children}
+      </span>
+    </span>
   )
 }
 
@@ -671,15 +691,43 @@ export const chipsClass = "flex min-w-0 flex-wrap gap-1.5"
 const chipClass = "inline-flex min-h-6 max-w-full items-center gap-1.5 rounded-md border border-line bg-panel px-2 py-0.5 text-xs"
 const chipButtonClass = "h-auto min-h-6 max-w-full justify-start gap-1.5 py-0.5 text-left font-normal whitespace-normal text-foreground shadow-none"
 
+/**
+ * 参照のアイコン。部品は種類のアイコン、テーブル・バケット・列は置き場所の部品の種類のアイコン(BigQuery なら倉庫の形)、
+ * 置き場所が部品にないときはデータベース・箱のアイコン、ゾーンは囲みのアイコン。ほかの種類(判断・API など)は出さない
+ */
+function RefIcon({ model, id, className }: { model: Model; id: string; className?: string }) {
+  const ref = model.refs.get(id)
+  const kind = ref?.kind ?? (columnTable(model, id) ? "table" : undefined)
+  if (kind === "component") {
+    const c = model.components.get(id)
+    return c ? <KindGlyph kind={c.kind} className={className} /> : null
+  }
+  if (kind === "zone")
+    return (
+      <span className={cn("inline-flex flex-none text-faint", className)}>
+        <SquareDashed strokeWidth={2} aria-hidden="true" />
+      </span>
+    )
+  if (kind !== "table" && kind !== "bucket") return null
+  const data = model.tables.get(ref ? id : columnTable(model, id)!)
+  const store = data && model.components.get(data.store)
+  if (store) return <KindGlyph kind={store.kind} className={className} />
+  const Icon = kind === "bucket" ? Archive : Database
+  return (
+    <span className={cn("inline-flex flex-none text-faint", className)}>
+      <Icon strokeWidth={2} aria-hidden="true" />
+    </span>
+  )
+}
+
 /** チップの中身: 種類のアイコン、ID、タイトル */
 function RefContent({ model, id, idOnly }: { model: Model; id: string; idOnly?: boolean }) {
   const ref = model.refs.get(id)!
-  const kind = ref.kind === "component" ? model.components.get(id)?.kind : undefined
   const titled = !idOnly && ref.title && KIND[ref.kind].titled
   const ep = ref.kind === "endpoint" ? model.endpoints.get(id) : undefined
   return (
     <>
-      {kind && <KindGlyph kind={kind} />}
+      <RefIcon model={model} id={id} />
       {ep ? (
         <>
           <span className={cn("flex-none font-mono text-fine font-semibold", METHOD_TONE[ep.method] ?? "text-muted-foreground")}>{ep.method}</span>
@@ -694,12 +742,29 @@ function RefContent({ model, id, idOnly }: { model: Model; id: string; idOnly?: 
 }
 
 /**
- * 文や表の中に置くチップの見た目。行の高さを越えないよう、枠と余白を文字の大きさ(em)に合わせて細くし、ID だけを1行で出す
+ * 文や表の中に置くチップの見た目。行の高さを越えないよう、枠と余白を文字の大きさ(em)に合わせて細くし、名前(か ID)を1行で出す
  * (高さの決まった箱にすると、チップのある行だけ行間が広がり、括弧との間も空いて「中( I-4 )」のように読める)。
  * 題は文の途中で折り返して文を読めなくするので出さず、ホバーで出す
  */
 export const inlineChipClass =
   "inline-flex cursor-pointer items-baseline rounded border border-line bg-soft px-[0.3em] align-baseline font-mono text-fine leading-[1.3] whitespace-nowrap text-muted-foreground hover:border-line-2 hover:text-ink"
+
+/**
+ * 文の中のチップの中身。部品・ゾーン・テーブル・列など名前で呼ぶ要素は、アイコンと表示名(部品の ID ではなく名前)で出す。
+ * 判断・影響など題を持つ要素(D-1 など)は、文の途中で長い題を出すと文が読めなくなるので ID だけ(題はホバーで出す)
+ */
+function InlineRefContent({ model, id }: { model: Model; id: string }) {
+  const ref = model.refs.get(id)
+  if (ref && KIND[ref.kind].titled) return id
+  // 部品・ゾーンの名前はふつうの文字、テーブル・列・API は識別子なので等幅のまま
+  const named = ref?.kind === "component" || ref?.kind === "zone"
+  return (
+    <>
+      <RefIcon model={model} id={id} className="mr-[0.3em] self-center" />
+      <span className={cn(named && "font-sans")}>{ref?.label ?? id}</span>
+    </>
+  )
+}
 
 /**
  * IDで別の要素へ移動するチップ。ストーリーやフローはタイトルも出す。
@@ -719,12 +784,14 @@ export function RefChip({ id, idOnly, inline }: { id: string; idOnly?: boolean; 
       )
     if (!ref) return (
       <button type="button" data-copy={table} title={table} className={inlineChipClass} onClick={() => go(table!)}>
-        {id}
+        <InlineRefContent model={model} id={id} />
       </button>
     )
     return (
       <HoverCard>
-        <HoverCardTrigger render={<button type="button" data-copy={id} aria-label={ref.title ? `${id} ${ref.title}` : undefined} className={inlineChipClass} onClick={() => go(id)} />}>{id}</HoverCardTrigger>
+        <HoverCardTrigger render={<button type="button" data-copy={id} aria-label={ref.title ? `${KIND[ref.kind].titled ? id : ref.label} ${ref.title}` : undefined} className={inlineChipClass} onClick={() => go(id)} />}>
+          <InlineRefContent model={model} id={id} />
+        </HoverCardTrigger>
         <HoverCardContent>
           <RefSummary id={id} />
         </HoverCardContent>
@@ -734,7 +801,7 @@ export function RefChip({ id, idOnly, inline }: { id: string; idOnly?: boolean; 
   if (!ref && table)
     return (
       <Button variant="outline" size="xs" data-copy={table} className={chipButtonClass} onClick={() => go(table)}>
-        <Database aria-hidden="true" className="flex-none text-faint" />
+        <RefIcon model={model} id={id} />
         <code className="min-w-0 wrap-anywhere">{id}</code>
       </Button>
     )
@@ -900,7 +967,7 @@ export function RefTag({ id }: { id: string }) {
   if (!ref && columnTable(model, id))
     return (
       <span className={cn(chipClass, "text-foreground")}>
-        <Database aria-hidden="true" className="flex-none text-faint" />
+        <RefIcon model={model} id={id} />
         <code className="min-w-0 wrap-anywhere">{id}</code>
       </span>
     )

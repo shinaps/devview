@@ -859,6 +859,15 @@ export function embedGroups(spec: Spec, ids: string[]): EmbedGroup[] {
 }
 
 /**
+ * 文の中の [[ID]](チップ)。`コード` の中の [[ ]] は書き方の例などでチップにならない(ビューアもコードとして出す)ので数えない
+ */
+function chipIds(b: DocBlock): string[] {
+  if (!(b.type === "md" || b.type === "timeline" || b.type === "compare" || b.type === "tree" || b.type === "stats" || b.type === "states" || b.type === "chart" || b.type === "trace")) return []
+  const text = JSON.stringify(b).replace(/(`+)(.+?)(?<!`)\1(?!`)/g, "")
+  return [...text.matchAll(/\[\[([^\]]+)\]\]/g)].map((m) => m[1].trim())
+}
+
+/**
  * 文書に出てくる要素の ID(埋め込み・構成図・一覧・文の中の [[ID]])。データに書いたのに文書に出てこない要素を見つけるのに使う。
  * chips を false にすると、文の中の [[ID]](名前のチップだけで、中身は出ない)を数えない
  */
@@ -872,7 +881,7 @@ function docMentions(spec: Spec, blocks = parseDoc(spec.doc ?? ""), chips = true
     // 何も書かない ER 図は、すべてのテーブルを出す
     if (b.type === "er") (b.ids.length ? b.ids : spec.data.tables.map((t) => t.name)).forEach((id) => out.add(id))
     if (b.type === "list" && b.what in LIST_KINDS) LIST_KINDS[b.what as ListKind].ids(spec).forEach((id) => out.add(id))
-    if (chips && (b.type === "md" || b.type === "timeline" || b.type === "compare" || b.type === "tree" || b.type === "stats" || b.type === "states" || b.type === "chart" || b.type === "trace")) for (const m of JSON.stringify(b).matchAll(/\[\[([^\]]+)\]\]/g)) out.add(m[1].trim())
+    if (chips) chipIds(b).forEach((id) => out.add(id))
   }
   // ストーリーとフローは1つの部品なので、どちらを置いても両方が描かれる
   for (const st of spec.stories) {
@@ -1129,8 +1138,12 @@ export function validate(raw: unknown): Validation {
   else {
     const focusIds = new Set(spec.review?.focus.map((f) => f.id))
     const blocks = parseDoc(spec.doc)
+    const columnIds = new Set(spec.data.tables.flatMap((t) => t.columns.map((c) => `${t.name}.${c.name}`)))
     for (const b of blocks) {
       const at = `文書 ${b.line} 行目`
+      // 引けない [[ ]] は、ビューアで名前もアイコンもない警告色のチップになり、何を指したかったのか読めない
+      for (const id of new Set(chipIds(b)))
+        need(all.has(id) || focusIds.has(id) || columnIds.has(id), at, `[[${id}]] の参照先がありません。部品・テーブル・判断などの ID か、「テーブル名.列名」を書いてください`)
       if (b.type === "embed") {
         need(b.ids.length > 0, at, "```devview の後ろに、出す要素の ID を書いてください")
         // 部品を選ぶ言葉はなくなった(ID の種類で決める)。前の書き方を知らせる

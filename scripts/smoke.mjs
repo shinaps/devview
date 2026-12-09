@@ -1988,7 +1988,11 @@ const checkData = async () => {
     const box = (n) => document.querySelector(`main [data-block="er"] [data-copy="${n}"]`)
     const text = (e, sel) => e?.querySelector(sel)?.textContent ?? ""
     const left = (c, i) => [...c.querySelectorAll(`[data-field] > td:nth-child(${i})`)].map((td) => Math.round(td.getBoundingClientRect().left))
-    const cards = ["events", "expenses", "users"].map(card).filter(Boolean)
+    const cards = ["events", "expenses", "users", "orders"].map(card).filter(Boolean)
+    const orders = card("orders")
+    const field = (n) => orders?.querySelector(`[data-field="${n}"]`)
+    const was = field("ordered_at")?.querySelector("[data-was]")
+    const tone = (k) => { const e = card("events")?.querySelector(`[data-key="${k}"] > *`) ?? card("expenses")?.querySelector(`[data-key="${k}"] > *`); return e ? `${getComputedStyle(e).backgroundColor} ${getComputedStyle(e).color}` : "" }
     return {
       cards: cards.length,
       store: cards.map((c) => text(c, "[data-store]")),
@@ -2006,10 +2010,30 @@ const checkData = async () => {
       cols: [2, 3, 4].map((i) => [...new Set(cards.flatMap((c) => left(c, i)))]),
       // 複合主キーの列から引く外部キーは1対多(「N」)
       erLine: [...document.querySelectorAll('main [data-block="er"] [data-rel="expenses.user_id"] text')].map((t) => t.textContent),
+      // テーブルのカードの列の変更前: 型は「~~DATE~~ → TIMESTAMP」、足した・外したキーは札に「追加」「削除」
+      wasOld: was?.querySelector("del")?.textContent ?? "",
+      wasStruck: was ? getComputedStyle(was.querySelector("del")).textDecorationLine : "",
+      wasText: was?.textContent ?? "",
+      added: field("order_id")?.querySelector('[data-key-change="added"]')?.textContent ?? "",
+      removed: field("status")?.querySelector('[data-key-change="removed"]')?.textContent ?? "",
+      removedStruck: (() => { const e = field("status")?.querySelector('[data-key-change="removed"] [data-key] > *'); return e ? getComputedStyle(e).textDecorationLine : "" })(),
+      // 分割・クラスタの要約の行(クラスタは列の並びの順)と、PART・CLUSTER・PK の札の色の違い
+      layoutPart: [...(orders?.querySelectorAll('[data-layout] [data-layout-key="PART"] code') ?? [])].map((e) => e.textContent),
+      layoutCluster: [...(orders?.querySelectorAll('[data-layout] [data-layout-key="CLUSTER"] code') ?? [])].map((e) => e.textContent),
+      layoutText: orders?.querySelector("[data-layout]")?.textContent ?? "",
+      tones: ["PART", "CLUSTER", "PK"].map(tone),
+      // カードの表は、カードの幅からはみ出さない
+      overflow: cards.filter((c) => c.scrollWidth > c.clientWidth + 0.5).map((c) => c.dataset.ref),
     }
   })
-  if (r.cards !== 3) fail(`テーブルのカードが3枚出ない(${r.cards})`)
-  if (r.store.join(" ") !== "raw clean clean") fail(`カードの見出しに置き場所の名前が出ない(${r.store.join(" / ")})`)
+  if (r.cards !== 4) fail(`テーブルのカードが4枚出ない(${r.cards})`)
+  if (r.store.join(" ") !== "raw clean clean clean") fail(`カードの見出しに置き場所の名前が出ない(${r.store.join(" / ")})`)
+  if (r.wasOld !== "DATE" || !r.wasStruck.includes("line-through") || !r.wasText.includes("TIMESTAMP")) fail(`テーブルのカードで、変えた型が「~~DATE~~ → TIMESTAMP」で出ない(${r.wasText} / ${r.wasStruck})`)
+  if (!r.added.includes("CLUSTER") || !r.added.includes("追加")) fail(`足したキーの札に「追加」が出ない(${r.added})`)
+  if (!r.removed.includes("IDX") || !r.removed.includes("削除") || !r.removedStruck.includes("line-through")) fail(`外したキーの札が取り消し線と「削除」で出ない(${r.removed} / ${r.removedStruck})`)
+  if (r.layoutPart.join(" ") !== "ordered_at" || r.layoutCluster.join(" ") !== "shop_id order_id" || !r.layoutText.includes("分割") || !r.layoutText.includes("クラスタ")) fail(`分割・クラスタの要約の行が「分割: ordered_at / クラスタ: shop_id → order_id」にならない(${r.layoutText})`)
+  if (new Set(r.tones).size !== 3 || r.tones.some((t) => !t)) fail(`PART・CLUSTER・PK の札が別の色で出ない(${r.tones.join(" / ")})`)
+  if (r.overflow.length) fail(`テーブルのカードの表がカードからはみ出す(${r.overflow.join(", ")})`)
   if (!r.tags.includes("PART") || !r.tags.includes("CLUSTER")) fail(`PART・CLUSTER の札が出ない(${r.tags.join(" ")})`)
   if (r.composite.length !== 2 || !r.composite.every((t) => t.includes("複合"))) fail(`複合主キーの列の PK の札に「複合」が出ない(${r.composite.join(" / ")})`)
   if (r.single) fail("1列だけの主キーにも「複合」が出る")
@@ -2037,7 +2061,7 @@ const checkText = async (file, [width, zoom]) => {
     const bad = []
     const box = (e) => e.getBoundingClientRect()
     const hit = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5
-    const counts = { chart: 0, trace: 0, table: 0, stat: 0, chip: 0, h2: 0, inlineChip: 0, statRow: 0, toc: 0 }
+    const counts = { chart: 0, trace: 0, table: 0, stat: 0, chip: 0, h2: 0, inlineChip: 0, statRow: 0, toc: 0, tableFit: 0, stateLabel: 0, tocPhrase: 0 }
     // 文字ごとの行に分ける(行の高さの半分より縦に離れていれば別の行)
     const lines = (root) => {
       const out = []
@@ -2190,17 +2214,86 @@ const checkText = async (file, [width, zoom]) => {
       }
       p.style.maxWidth = ""
     }
+    // 表は本文の列の幅に収まる(横にはみ出してスクロールしない)
+    for (const t of document.querySelectorAll("main article [data-table]")) {
+      const table = t.querySelector("table")
+      if (!table) continue
+      counts.tableFit++
+      if (table.offsetWidth > t.clientWidth + 0.5) bad.push(`表(列「${table.querySelector("th")?.textContent}」から始まる)が本文の列から ${Math.round(table.offsetWidth - t.clientWidth)}px はみ出す`)
+    }
+    // 状態遷移図のラベルは自分の矢印の中ほどに乗り、ほかの矢印やラベルに重ならない(どの矢印のきっかけかを位置で読めるように)
+    for (const svg of document.querySelectorAll('main article [data-block="states"] svg[role="img"]')) {
+      const paths = [...svg.querySelectorAll("[data-state-edge]")].map((p) => {
+        const m = p.getScreenCTM()
+        const out = []
+        for (let d = 0, len = p.getTotalLength(); d <= len; d += 1) {
+          const q = p.getPointAtLength(d)
+          out.push({ x: q.x * m.a + q.y * m.c + m.e, y: q.x * m.b + q.y * m.d + m.f })
+        }
+        return out
+      })
+      const labels = [...svg.querySelectorAll("[data-state-label]")].map((g) => ({ i: +g.dataset.stateLabel, name: g.textContent, r: box(g.querySelector("rect")) }))
+      for (const l of labels) {
+        counts.stateLabel++
+        const c = { x: (l.r.left + l.r.right) / 2, y: (l.r.top + l.r.bottom) / 2 }
+        const own = Math.min(...(paths[l.i] ?? []).map((p) => Math.hypot(p.x - c.x, p.y - c.y)))
+        if (!(own <= 3)) bad.push(`状態遷移図のラベル「${l.name}」が自分の矢印の上にない(${Math.round(own)}px 離れる)`)
+        const inside = (p) => p.x > l.r.left + 1 && p.x < l.r.right - 1 && p.y > l.r.top + 1 && p.y < l.r.bottom - 1
+        paths.forEach((ps, j) => j !== l.i && ps.some(inside) && bad.push(`状態遷移図のラベル「${l.name}」の上を別の矢印(${j + 1}本目)が通る`))
+      }
+      for (let a = 0; a < labels.length; a++) for (let b = a + 1; b < labels.length; b++) if (hit(labels[a].r, labels[b].r)) bad.push(`状態遷移図のラベル「${labels[a].name}」と「${labels[b].name}」が重なる`)
+    }
+    // 目次の項目は、日本語の文節で折れる環境(word-break: auto-phrase)では語の途中で折れない。目次の幅を少しずつ狭めて、折れた所が語の区切りかを確かめる
+    const phrase = tocShown && CSS.supports("word-break", "auto-phrase")
+    if (phrase) {
+      const seg = new Intl.Segmenter("ja", { granularity: "word" })
+      const seen = new Set()
+      const full = Math.floor(box(toc).width)
+      // 160px より狭くすると、1つの文節(「アカウントとの」など)が1行に入らず、文字の途中で折るのが正しい戻り方になるので、そこまでは狭めない
+      for (let w = full; w >= 160; w -= 8) {
+        toc.style.width = `${w}px`
+        for (const a of toc.querySelectorAll("a")) {
+          const t = a.firstChild
+          if (a.childNodes.length !== 1 || t.nodeType !== Node.TEXT_NODE) continue
+          const edges = new Set([...seg.segment(t.data)].map((s) => s.index))
+          const range = document.createRange()
+          let prev = null
+          for (let i = 0; i < t.length; i++) {
+            if (/\s/.test(t.data[i])) continue
+            range.setStart(t, i)
+            range.setEnd(t, i + 1)
+            const r = range.getBoundingClientRect()
+            if (prev && r.top > prev.top + r.height / 2 && !edges.has(i)) {
+              const key = t.data + i
+              if (!seen.has(key)) bad.push(`目次の項目「${t.data.slice(0, i)}/${t.data.slice(i)}」が語の途中で折れる(目次の幅 ${w}px)`)
+              seen.add(key)
+            }
+            counts.tocPhrase++
+            prev = r
+          }
+        }
+      }
+      toc.style.width = ""
+    }
+    // 文の中の部品のチップは、部品の ID ではなく、種類のアイコンと名前で出る
+    const comp = document.querySelector('main article p [data-inline-ref] [data-copy="search"]')
+    const compChip = comp && { text: comp.textContent, icon: !!comp.querySelector("svg") }
+    // 「段階 | すること」の表: 短い「段階」の列は狭く、長い「すること」の列に幅を回す
+    const steps = [...document.querySelectorAll("main article [data-table] table")].find((t) => t.querySelector("th")?.textContent === "段階")
+    const stepCols = steps && [...steps.querySelectorAll("th")].map((th) => Math.round(box(th).width))
     // データの文(判断の理由など)の中の、[[ ]] で囲まない ID: 文書にある要素ならチップに、ない ID や語の一部(COVID-19)は文字のまま
     const d2 = document.querySelector('main article [data-ref="D-2"]')
     const data = d2 && {
       chips: [...d2.querySelectorAll("p [data-inline-ref]")].map((c) => c.textContent),
       text: d2.querySelector("p")?.textContent ?? "",
     }
-    return { bad, counts, tocShown, data }
+    return { bad, counts, tocShown, phrase, data, compChip, stepCols }
   })
   for (const b of bad.bad) failures.push(`${tag} ${b}`)
   if (file === "text.html") {
-    for (const [k, n] of Object.entries(bad.counts)) if (!n && !(k === "toc" && !bad.tocShown)) failures.push(`${tag} 確かめる ${k} が見つからない`)
+    for (const [k, n] of Object.entries(bad.counts)) if (!n && !(k === "toc" && !bad.tocShown) && !(k === "tocPhrase" && !bad.phrase)) failures.push(`${tag} 確かめる ${k} が見つからない`)
+    if (bad.compChip?.text !== "全文検索" || !bad.compChip.icon) failures.push(`${tag} 文の中の [[search]] が部品の名前とアイコンのチップにならない(${JSON.stringify(bad.compChip)})`)
+    if (!bad.stepCols || !(bad.stepCols[0] * 3 < bad.stepCols[1])) failures.push(`${tag} 「段階 | すること」の表で、短い「段階」の列が狭く、「すること」の列が広くならない(${bad.stepCols?.join(" / ")}px)`)
     const d = bad.data
     if (!d) failures.push(`${tag} 判断 D-2 のカードが見つからない`)
     else {
