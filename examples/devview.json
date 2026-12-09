@@ -865,7 +865,7 @@
   ],
   "review": {
     "updated": "2026-12-08",
-    "source": "shinaps/specview main",
+    "source": "shinaps/devview main",
     "summary": "第一版の設計はひととおり実装済み。そのうえで、設計になかった実装レビュー・削除の表示・要素IDのリンクを足し、ビューアは React と自動配置のライブラリで作った。",
     "focus": [
       {

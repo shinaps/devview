@@ -5,7 +5,7 @@
 set -euo pipefail
 
 # 既定の置き場所。スキルと README も、DEVVIEW_HOME がないときはここを見る
-default_home="$HOME/shinaps/specview-project/specview"
+default_home="$HOME/shinaps/devview-project/devview"
 home="${DEVVIEW_HOME:-$default_home}"
 bin_dir="${DEVVIEW_BIN_DIR:-$HOME/.local/bin}"
 skills_dir="${DEVVIEW_SKILLS_DIR:-$HOME/.claude/skills}"
@@ -15,30 +15,34 @@ if [ -d "$home/.git" ]; then
   git -C "$home" pull --ff-only origin main
 else
   mkdir -p "$(dirname "$home")"
-  gh repo clone shinaps/specview "$home" || git clone git@github.com:shinaps/specview.git "$home"
+  gh repo clone shinaps/devview "$home" || git clone git@github.com:shinaps/devview.git "$home"
 fi
 
 pnpm --dir "$home" install --frozen-lockfile
 pnpm --dir "$home" build
 
-# リンクを置く。同じ場所を指すリンクが既にあれば何もしない
+# リンクを置く。同じ場所を指すリンクが既にあれば何もしない。
+# 別の場所の devview(同じファイル名で終わるリンク。フォルダを移した・別の clone)を指すリンクは張り替える。それ以外の既存のものは利用者のものなので止まる
+ours() { [ -L "$1" ] && case "$(readlink "$1")" in */"$2") true ;; *) false ;; esac; }
 link() {
-  local target="$1" dest="$2"
+  local rel="$1" dest="$2" target="$home/$1"
   mkdir -p "$(dirname "$dest")"
   if [ -L "$dest" ] && [ "$(readlink "$dest")" = "$target" ]; then return; fi
-  if [ -e "$dest" ] || [ -L "$dest" ]; then
+  if ours "$dest" "$rel"; then
+    rm "$dest"
+  elif [ -e "$dest" ] || [ -L "$dest" ]; then
     echo "既に $dest があります(→ $(readlink "$dest" 2>/dev/null || echo 'リンクではないファイル'))。上書きしないので、確かめてから消して実行し直してください。" >&2
     exit 1
   fi
   ln -s "$target" "$dest"
 }
-link "$home/packages/cli/bin/devview.js" "$bin_dir/devview"
-link "$home/.claude/skills/devview-design" "$skills_dir/devview-design"
-link "$home/.claude/skills/devview-review" "$skills_dir/devview-review"
+link packages/cli/bin/devview.js "$bin_dir/devview"
+link .claude/skills/devview-design "$skills_dir/devview-design"
+link .claude/skills/devview-review "$skills_dir/devview-review"
 
-# 改名前の名前(specview・design-spec)のリンクは、このリポジトリを指すものだけ外す(利用者が置いた別物は触らない)
-for old in "$bin_dir/specview" "$skills_dir/design-spec"; do
-  if [ -L "$old" ] && case "$(readlink "$old")" in "$home"/*) true ;; *) false ;; esac; then rm "$old" && echo "古いリンク $old を外しました"; fi
+# 改名前の名前(specview・design-spec)のリンクは、devview の前身を指すものだけ外す(利用者が置いた別物は触らない)
+for old in "$bin_dir/specview:packages/cli/bin/specview.js" "$skills_dir/design-spec:.claude/skills/design-spec"; do
+  if ours "${old%%:*}" "${old#*:}"; then rm "${old%%:*}" && echo "古いリンク ${old%%:*} を外しました"; fi
 done
 
 # 別のディレクトリから呼べるか確かめる

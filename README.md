@@ -44,14 +44,14 @@ node packages/cli/bin/devview.js publish .devview/<id>.json -o out.html
 2. インストール(または更新)のスクリプトを実行します。初めてのPCでは GitHub から直接実行し、2回目以降は手元のものを実行します。
 
    ```sh
-   gh api repos/shinaps/specview/contents/scripts/install.sh -H "Accept: application/vnd.github.raw" | bash
-   # 2回目以降: "${DEVVIEW_HOME:-$HOME/shinaps/specview-project/specview}/scripts/install.sh"
+   gh api repos/shinaps/devview/contents/scripts/install.sh -H "Accept: application/vnd.github.raw" | bash
+   # 2回目以降: "${DEVVIEW_HOME:-$HOME/shinaps/devview-project/devview}/scripts/install.sh"
    ```
 
    スクリプトがすること:
-   - リポジトリを `DEVVIEW_HOME`(既定は `~/shinaps/specview-project/specview`)に clone する。既にあれば `git pull --ff-only` で最新にする(手元の変更は消さず、早送りできなければ止まる)。
+   - リポジトリを `DEVVIEW_HOME`(既定は `~/shinaps/devview-project/devview`)に clone する。既にあれば `git pull --ff-only` で最新にする(手元の変更は消さず、早送りできなければ止まる)。
    - `pnpm install` と `pnpm build`。
-   - CLI を `~/.local/bin/devview` に、スキルを `~/.claude/skills/devview-design`・`devview-review` にリンクする。古い名前のリンク(`~/.local/bin/specview`、`~/.claude/skills/design-spec`)がこのリポジトリを指していれば外す。CLI とスキルはリポジトリへのリンクなので、リポジトリを最新にすれば両方とも最新版になる。既に別のファイルや別の場所へのリンクがあれば上書きせず、伝えて止まる。
+   - CLI を `~/.local/bin/devview` に、スキルを `~/.claude/skills/devview-design`・`devview-review` にリンクする。別の場所の devview を指すリンク(フォルダを移したときなど)は張り替え、改名前の名前のリンク(`~/.local/bin/specview`、`~/.claude/skills/design-spec`)は外す。CLI とスキルはリポジトリへのリンクなので、リポジトリを最新にすれば両方とも最新版になる。既に別のファイルや別の場所へのリンクがあれば上書きせず、伝えて止まる。
    - 別のディレクトリから `devview check` が通ることを確かめる。
 
    置き場所を変えるときは `DEVVIEW_HOME`、リンクの置き場所を変えるときは `DEVVIEW_BIN_DIR`・`DEVVIEW_SKILLS_DIR` を指定します。既定と別の場所なら、シェルの設定にも `DEVVIEW_HOME` を入れます(スキルは CLI が PATH にないとき `DEVVIEW_HOME` を使います)。Codex など別のエージェントでは、`SKILL.md` をそのツールのスキル(またはプロンプト)の置き場所にコピーします。

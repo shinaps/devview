@@ -7,7 +7,7 @@ devview-design(実装前に設計を見せる)と devview-review(実装後に変
 シェルは呼び出しごとに新しいので、毎回この関数を定義してから `sv …` で呼ぶ。
 
 ```sh
-sv() { if command -v devview >/dev/null; then devview "$@"; else node "${DEVVIEW_HOME:-$HOME/shinaps/specview-project/specview}/packages/cli/bin/devview.js" "$@"; fi; }
+sv() { if command -v devview >/dev/null; then devview "$@"; else node "${DEVVIEW_HOME:-$HOME/shinaps/devview-project/devview}/packages/cli/bin/devview.js" "$@"; fi; }
 ```
 
 - `sv check [file|dir...]` 検証(既定は `.devview`)。`sv publish <file> -o <out.html>` 外部通信のない単一 HTML に書き出す。`sv serve [dir]` ローカルで開き、保存で再読み込み。
