@@ -2214,12 +2214,18 @@ const checkText = async (file, [width, zoom]) => {
       }
       p.style.maxWidth = ""
     }
-    // 表は本文の列の幅に収まる(横にはみ出してスクロールしない)
+    // 表は本文の列の幅に収まる(横にスクロールしない)。列の幅は固定で配るので、セルの中身が隣のセルへはみ出していないかも見る
     for (const t of document.querySelectorAll("main article [data-table]")) {
-      const table = t.querySelector("table")
-      if (!table) continue
+      const scroller = t.firstElementChild
+      if (!scroller?.querySelector("table")) continue
       counts.tableFit++
-      if (table.offsetWidth > t.clientWidth + 0.5) bad.push(`表(列「${table.querySelector("th")?.textContent}」から始まる)が本文の列から ${Math.round(table.offsetWidth - t.clientWidth)}px はみ出す`)
+      if (scroller.scrollWidth > scroller.clientWidth + 0.5) bad.push(`表(列「${scroller.querySelector("th")?.textContent}」から始まる)が本文の列から ${Math.round(scroller.scrollWidth - scroller.clientWidth)}px はみ出す`)
+      for (const cell of scroller.querySelectorAll("th, td")) {
+        const range = document.createRange()
+        range.selectNodeContents(cell)
+        const right = Math.max(...[...range.getClientRects()].map((r) => r.right))
+        if (right > box(cell).right + 0.5) bad.push(`表のセル「${cell.textContent.trim().slice(0, 20)}」の中身がセルの右から ${Math.round(right - box(cell).right)}px はみ出す`)
+      }
     }
     // 状態遷移図のラベルは自分の矢印の中ほどに乗り、ほかの矢印やラベルに重ならない(どの矢印のきっかけかを位置で読めるように)
     for (const svg of document.querySelectorAll('main article [data-block="states"] svg[role="img"]')) {
