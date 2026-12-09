@@ -90,6 +90,9 @@ execFileSync("pnpm", ["catalog", "-o", join(dir, "catalog.html")], { cwd: root, 
   if (n !== 1) failures.push(`[icon] 使ったアイコンの画像が1つだけ入っていない(${n} 個)`)
 }
 
+// 未決事項・目次・実装レビューの要約・列の名前の変更を確かめる文書は、単独でも書き出す(文書の切り替えの並びに頼らずに開くため)
+execFileSync("node", [join(root, "packages/cli/bin/devview.js"), "publish", join(root, "scripts/fixtures/decide-review.json"), "-o", join(dir, "decide.html")], { stdio: "ignore" })
+
 // 埋め込みの枠。claude.ai のアーティファクトがどちらで開くかは決まっていないので両方試す
 const frames = {
   top: null,
@@ -887,6 +890,58 @@ const checkLayout = async () => {
   await ctx.close()
 }
 
+// 未決事項のカードに決める人・期限・推す理由が出る。見出しより前の未決事項は目次から辿れる。
+// 実装レビューの照合の件数が題の直下に出て、末尾の一覧と合う。名前を変えた列は、ER 図の変更前の側に前の名前で出る
+const checkDecide = async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" })
+  const page = await ctx.newPage()
+  const fail = (m) => failures.push(`[decide] ${m}`)
+  await page.goto(base + "decide.html")
+  await page.locator("main article").first().waitFor({ timeout: 10000 }).catch(() => {})
+  const card = page.locator('main article [data-ref="Q-1"]').first()
+  const text = (loc) => loc.first().textContent({ timeout: 3000 }).catch(() => "")
+  if (!(await text(card.locator("[data-owner]"))).includes("PM")) fail("未決事項のカードに決める人(owner)が出ない")
+  if (!(await text(card.locator("[data-due]"))).includes("2026-12-20")) fail("未決事項のカードに期限(due)が出ない")
+  if (!(await text(card.locator('[data-option="recommend"] [data-reason]'))).includes("同意なし")) fail("推す理由(reason)が推す案の中に出ない")
+  // 目次: 見出しより前の未決事項は「決めてほしいこと」の項目になり、押すとその部品へ送る
+  const links = page.locator('nav[aria-label="目次"] a')
+  if ((await text(links)) !== "決めてほしいこと") fail(`見出しより前の未決事項が目次に出ない(目次の先頭: ${await text(links)})`)
+  else {
+    await until(() => page.locator("main").evaluate((m) => !m.querySelector(".react-flow.invisible")), 5000)
+    await page.locator("main").evaluate((m) => m.scrollTo(0, m.scrollHeight))
+    await links.first().click()
+    const seen = () => card.evaluate((e) => { const r = e.getBoundingClientRect(); return r.top >= 0 && r.top < innerHeight })
+    if (!(await until(seen))) fail("目次の「決めてほしいこと」を押しても、未決事項の部品へ送られない")
+    if (!(await until(async () => (await links.first().getAttribute("aria-current")) === "location"))) fail("未決事項の部品へ送っても、目次の「決めてほしいこと」が光らない")
+  }
+  // 実装レビューの要約: 題の直下にあり、件数が末尾の一覧と合い、違う・未実装があれば目立たせる。件数を押すと一覧へ移る
+  const sum = await page.evaluate(() => {
+    const s = document.querySelector("main header [data-review-summary]")
+    const list = document.querySelector("main article [data-review-list]")
+    return {
+      under: !!s && document.querySelector("main header h1")?.nextElementSibling === s,
+      tone: s?.getAttribute("data-review-summary"),
+      head: s ? [...s.querySelectorAll("[data-n]")].map((n) => Number(n.textContent)) : [],
+      list: list ? [...list.querySelectorAll(":scope > p > span")].map((x) => Number(x.lastElementChild?.textContent)) : [],
+    }
+  })
+  if (!sum.under) fail("実装レビューの件数の要約が題の直下にない")
+  if (sum.head.join(",") !== "1,1,1" || sum.head.join(",") !== sum.list.join(",")) fail(`要約の件数が一覧と合わない(要約 ${sum.head.join(",")}・一覧 ${sum.list.join(",")})`)
+  if (sum.tone !== "problems") fail("設計と違う・未実装があるのに、要約が目立たない")
+  await page.locator('main header [data-review-summary] [data-count="diff"]').click().catch(() => fail("要約の件数を押せない"))
+  const listSeen = () => page.locator("main article [data-review-list]").evaluate((e) => { const r = e.getBoundingClientRect(); return r.top >= 0 && r.top < innerHeight })
+  if (!(await until(listSeen))) fail("要約の件数を押しても、結果の一覧へ移らない")
+  // 名前を変えた列: 変更前の側は前の名前、変更後の側は今の名前で、名前が変わったことを示す
+  const er = page.locator('main article [data-block="er"]').first()
+  await er.locator('[data-cell="before:role"]').waitFor({ timeout: 5000 }).catch(() => {})
+  const left = await text(er.locator('[data-cell="before:role"]'))
+  const right = await text(er.locator('[data-cell="after:role"]'))
+  if (!left.includes("is_admin") || left.includes("role")) fail(`名前を変えた列の変更前が前の名前で出ない(${left})`)
+  if (!right.includes("role") || right.includes("is_admin")) fail(`名前を変えた列の変更後が今の名前で出ない(${right})`)
+  if (!(await er.locator('[data-renamed="before"] [data-changed="name"]').count())) fail("名前を変えた列の名前が強調されない")
+  await ctx.close()
+}
+
 // 組ごとに別のコンテキストで、同時に確かめる(1つのブラウザの中で並べる)
 await Promise.all([
   ...[[1280, 1], [1920, 1], [2560, 1], [3840, 1], [1920, 1.5], [1920, 2]].map((w) => timed(`幅 ${w.join(" ")}`, () => checkWidth(w))),
@@ -894,6 +949,7 @@ await Promise.all([
   timed("serve", checkServe),
   timed("infra", checkInfra),
   timed("layout", checkLayout),
+  timed("decide", checkDecide),
 ])
 
 await browser.close()

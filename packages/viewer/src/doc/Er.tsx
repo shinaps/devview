@@ -70,8 +70,8 @@ const def = (c: Pick<Column, "name" | "type" | "key" | "ref" | "null">): Def => 
   type: c.type + (c.null ? " NULL" : ""),
   ref: columnRef(c) ?? "",
 })
-/** 変更前の定義。before に書いた属性だけ差し替える(書いていない属性は変わっていない) */
-const beforeDef = (c: Column) => def({ ...c, ...c.before })
+/** 変更前の定義。before に書いた属性だけ差し替える(書いていない属性は変わっていない)。名前を変えた列は前の名前(renamedFrom)で出す */
+const beforeDef = (c: Column) => def({ ...c, ...c.before, name: c.renamedFrom ?? c.before?.name ?? c.name })
 type Kind = "-" | "+" | " "
 /** 列の行の左右。同じ列は同じ行に、片側にしかない列の反対側は空き行にする(ファイルの差分の左右表示と同じ) */
 function sides(c: Column, table?: Table["change"]) {
@@ -325,7 +325,10 @@ const WORD = { "-": "rounded-sm bg-err/25 px-0.5", "+": "rounded-sm bg-new/25 px
  * 変更の列では、反対側の同じ属性にない語だけを強調する(索引を足しただけなら IDX だけ、型を変えたなら型だけ)
  */
 function SplitRows({ t, s, onTip }: { t: Table; s: Split; onTip: (row: number | null) => void }) {
-  const half = (row: string, side: "before" | "after", d: Def | undefined, other: Def | undefined, kind: Kind, tip: boolean) => {
+  const half = (c: Column, side: "before" | "after", d: Def | undefined, other: Def | undefined, kind: Kind, tip: boolean) => {
+    const row = c.name
+    // 名前を変えた列は、両側の名前が語の強調で光る。同じ列だと分かるよう、名前に指を置くと変更前後の名前を出す
+    const renamed = c.change === "modified" && !!d && !!other && d.name !== other.name
     if (!d) return <div data-empty={`${side}:${row}`} className={cn("h-full bg-soft", side === "after" && "border-l border-line")} style={{ width: s.half }} />
     const words = (a: "keys" | "name" | "type") => {
       const theirs = new Set(other?.[a].split(" "))
@@ -351,7 +354,13 @@ function SplitRows({ t, s, onTip }: { t: Table; s: Split; onTip: (row: number | 
             {d.keys && words("keys")}
           </span>
         )}
-        <span data-has-tip={tip ? "" : undefined} className={cn("flex-none text-sm font-medium text-ink", tip && HAS_TIP)} style={{ width: s.nameW }}>
+        <span
+          data-has-tip={tip ? "" : undefined}
+          data-renamed={renamed ? side : undefined}
+          title={renamed ? `名前を変更: ${side === "before" ? d.name : other.name} → ${side === "before" ? other.name : d.name}` : undefined}
+          className={cn("flex-none text-sm font-medium text-ink", tip && HAS_TIP)}
+          style={{ width: s.nameW }}
+        >
           {words("name")}
         </span>
         <span className="flex-none text-sm text-muted-foreground">{words("type")}</span>
@@ -362,8 +371,8 @@ function SplitRows({ t, s, onTip }: { t: Table; s: Split; onTip: (row: number | 
     const x = sides(c, t.change)
     return (
       <div key={c.name} data-col={c.name} aria-description={c.desc || undefined} {...tipProps(c.desc, i, onTip)} className="flex font-mono outline-none focus-visible:bg-primary/10" style={{ height: ROW }}>
-        {half(c.name, "before", x.left, x.right, x.kind.left, !!c.desc)}
-        {half(c.name, "after", x.right, x.left, x.kind.right, !!c.desc)}
+        {half(c, "before", x.left, x.right, x.kind.left, !!c.desc)}
+        {half(c, "after", x.right, x.left, x.kind.right, !!c.desc)}
       </div>
     )
   })

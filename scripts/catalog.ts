@@ -12,6 +12,8 @@ const out = resolve(i >= 0 ? process.argv[i + 1] : "devview-catalog.html")
 const spec = JSON.parse(readFileSync(join(root, "examples/cloudflare-upload.json"), "utf8"))
 // ER図の見本には、テーブルの多い EC(マルチテナントの SaaS)のデータを足す(写真のアップロードのテーブルだけでは、複雑な図が読めるかを見せられない)
 spec.data.tables.push(...JSON.parse(readFileSync(join(root, "catalog/shop-tables.json"), "utf8")).tables)
+// 未決事項の決める人・期限・推す理由の見本は、サンプルのデータを変えずにカタログでだけ足す
+Object.assign(spec.questions.find((q: { id: string }) => q.id === "Q-1"), { owner: "PM", due: "2026-12-20", reason: "iPhone の利用者が多く、書き出し直しの手間で投稿をやめる人を減らしたいため。" })
 spec.feature = { ...spec.feature, id: "catalog", title: "devview 部品カタログ", summary: "文書に埋め込める書き方と部品の一覧" }
 const file = join(mkdtempSync(join(tmpdir(), "devview-catalog-")), "catalog.json")
 writeFileSync(file, JSON.stringify(spec))

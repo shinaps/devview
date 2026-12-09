@@ -1,8 +1,9 @@
 import { embedGroups, fencePath, LIST_KINDS, parseDoc, parseInlineArch, type DocBlock, type ListKind, type Story } from "@shinaps/devview-schema"
+import { CalendarClock, Lightbulb, UserRound } from "lucide-react"
 import { createContext, useContext, useMemo, useRef, useState, type ReactNode } from "react"
 import { Card, CardHead, Checks, chipsClass, CodeBlock, CodeLine, RefChip, RowId } from "../components/parts"
 import { Toc } from "../components/Shell"
-import { docText } from "../lib/doc"
+import { docText, headlessQuestions } from "../lib/doc"
 import { cn } from "@/lib/utils"
 import { Markdown } from "../components/Markdown"
 import { Expand } from "../components/Expand"
@@ -17,7 +18,7 @@ import { ErDiagram } from "./Er"
 import { LineChart, Trace } from "./Charts"
 import { BucketCard, TableCard } from "./Data"
 import { ImpactCard } from "./Impacts"
-import { FocusCard, ReviewList } from "./Review"
+import { FocusCard, ReviewList, ReviewSummary } from "./Review"
 import { EndpointCard, FlowBlock } from "./Flow"
 
 /**
@@ -34,6 +35,8 @@ export function Doc() {
   // 構成図に渡す強調の配列を、描き直しのたびに作り直さない(作り直すと配置し直しになる)
   const blocks = useMemo(() => parseDoc(docText(model.spec)), [model.spec])
   const placed = useMemo(() => new Set(blocks.flatMap((b) => (b.type === "embed" ? b.ids.filter((id) => model.flows.has(id)) : []))), [blocks, model.flows])
+  // 見出しより前に置いた未決事項の部品。目次から辿れるよう、その前に見出しの目印を置く(目次の項目は outline が同じ規則で足す)
+  const headless = useMemo(() => headlessQuestions(model.spec, blocks), [model.spec, blocks])
   return (
     // 本文の列は画面の中央に置き(左右に目次と同じ幅の余白)、目次は右端に留める。画面が狭いときは目次を畳む
     <div className="@container/doc">
@@ -42,13 +45,21 @@ export function Doc() {
         <Column>
           <header className="mb-6">
             <h1 className="text-xl font-semibold tracking-[-0.02em]">{f.title}</h1>
+            <ReviewSummary />
             {f.summary && <p className="mt-1.5 text-base text-muted-foreground">{f.summary}</p>}
           </header>
           <article className="text-base leading-[1.8]">
             <PlacedFlows value={placed}>
-              {blocks.map((b, i) => (
-                <Block key={i} block={b} />
-              ))}
+              {blocks.map((b, i) =>
+                i === headless ? (
+                  // 目次の項目の送り先。中身の部品ごと包む(1つの書き方から部品が複数出ることがあるので、最初の部品の上を指す)
+                  <div key={i} data-heading data-toc="questions" className="scroll-mt-6">
+                    <Block block={b} />
+                  </div>
+                ) : (
+                  <Block key={i} block={b} />
+                ),
+              )}
             </PlacedFlows>
             {/* データに書いた前提は、文書のどこに置くかを書き手に選ばせず、終わりに必ず出す(数字や判断の前提が読み手に見えないままにならないように) */}
             {model.spec.assumptions.length > 0 && (
@@ -329,10 +340,16 @@ function DecisionCard({ id }: { id: string }) {
   )
 }
 
-/** 未決事項。決めてほしいことと、その対象 */
+/** 未決事項。決めてほしいこと・誰がいつまでに決めるか・案と推す案(とその理由)・対象 */
 function QuestionCard({ id }: { id: string }) {
   const { model } = useSpecData()
   const q = model.questions.get(id)!
+  const reason = q.reason && (
+    <span data-reason className="flex gap-1.5">
+      <Lightbulb aria-hidden="true" className="mt-1 size-3.5 flex-none text-primary" />
+      {q.reason}
+    </span>
+  )
   return (
     <Card data-ref={id}>
       <CardHead>
@@ -342,6 +359,23 @@ function QuestionCard({ id }: { id: string }) {
         <span className="min-w-0 flex-1 text-base font-semibold">{q.text}</span>
       </CardHead>
       <div className="grid gap-3 pt-3.5 pr-4.5 pb-4 pl-[62px] max-md:pl-4.5">
+        {/* 誰が・いつまでに決めるかは、問いのすぐ下に出す(本文に散らすと、頼まれた人が自分の番だと気づけない) */}
+        {(q.owner || q.due) && (
+          <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+            {q.owner && (
+              <span data-owner className="inline-flex items-center gap-1.5" title="決める人">
+                <UserRound aria-label="決める人" className="size-3.5 flex-none text-muted-foreground" />
+                {q.owner}
+              </span>
+            )}
+            {q.due && (
+              <span data-due className="inline-flex items-center gap-1.5" title="期限">
+                <CalendarClock aria-label="期限" className="size-3.5 flex-none text-muted-foreground" />
+                {q.due}
+              </span>
+            )}
+          </p>
+        )}
         {/* 案を比べられるよう、案ごとに長所・短所を並べ、推す案に印を付ける */}
         {q.options.length > 0 && (
           <ol className="grid gap-2">
@@ -366,11 +400,15 @@ function QuestionCard({ id }: { id: string }) {
                       {o.cons}
                     </span>
                   )}
+                  {/* 推す理由は、推す案の長所・短所と見比べて読めるよう、その案の中に置く */}
+                  {rec && reason && <span className="mt-1 border-t border-primary-ring pt-1.5">{reason}</span>}
                 </li>
               )
             })}
           </ol>
         )}
+        {/* 推す案がない(check が知らせる)ときも、書いた理由は捨てずに出す */}
+        {!(q.recommend && q.recommend <= q.options.length) && reason && <p className="text-sm">{reason}</p>}
         {q.target && <Targets ids={[q.target]} />}
       </div>
     </Card>

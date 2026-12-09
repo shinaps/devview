@@ -267,7 +267,11 @@ export const Column = z.object({
   change: Change.optional(),
   before: doc(
     z.object({ name: Text, type: Text, key: Text, ref: Text, null: z.boolean() }).partial().optional(),
-    "変更(modified)の列の、変更前の値。変わった属性だけを書く(例: `{ type: \"INTEGER\" }`)。ER図で、変わった所を強調する",
+    "変更(modified)の列の、変更前の値。変わった属性だけを書く(例: `{ type: \"INTEGER\" }`)。ER図で、変わった所を強調する。列の名前を変えたときは renamedFrom に書く",
+  ),
+  renamedFrom: doc(
+    Text.optional(),
+    "名前を変えた列の、変更前の列名(例: `is_admin` を `role` にしたなら、name は `role`、renamedFrom は `is_admin`)。change は `modified` にする。ER図の変更前の側に前の名前で出す。型などほかの属性の変更は before に書く",
   ),
   get fields() {
     return z.array(Column).optional().meta({ doc: "中身を入れ子で" })
@@ -309,6 +313,9 @@ export const Question = z.object({
   text: Text,
   options: doc(z.array(QuestionOption), "案(比べてほしい選択肢)。カードに案ごとの長所・短所を並べる").default([]),
   recommend: doc(z.number().int().min(1).optional(), "推す案の番号(options の1から)。カードで推す案に印を付ける"),
+  reason: doc(Text.optional(), "推す理由(1〜2文)。recommend と一緒に書く。カードで推す案のそばに出す"),
+  owner: doc(Text.optional(), "決める人か役割(例: `PM`・`山田`)。カードの見出しの下に出す"),
+  due: doc(Text.optional(), "いつまでに決めてほしいか(例: `2026-12-20`・`次のリリース前`)。カードの見出しの下に出す"),
 })
 
 /**
@@ -942,6 +949,9 @@ export function validate(raw: unknown): Validation {
   const tableNames = new Set(spec.data.tables.map((t) => t.name))
   spec.data.tables.forEach((t, i) =>
     t.columns.forEach((c, j) => {
+      // 名前の変更は変更(modified)の列の変更前の値なので、ほかの変更では ER 図に出せない
+      if (c.renamedFrom && c.change !== "modified")
+        warnings.push({ path: `data.tables.${i}.columns.${j}.renamedFrom`, message: `${t.name}.${c.name} に変更前の列名(renamedFrom)がありますが、change が modified ではありません` })
       const r = columnRef(c)
       if (r) need(tableNames.has(r) || columns.has(r), `data.tables.${i}.columns.${j}.ref`, `参照先 "${r}" がありません(テーブル名か「テーブル名.列名」)`)
     }),
@@ -950,6 +960,8 @@ export function validate(raw: unknown): Validation {
   spec.questions.forEach((q, i) => need(!q.target || all.has(q.target), `questions.${i}.target`, `参照 "${q.target}" がありません`))
   // 「A か、B か」と選ばせる問いは、案を options に書くとカードで案を比べられ、推す案(recommend)に印が付く
   spec.questions.forEach((q, i) => !q.options.length && /か[、,].+か[。?？]?\s*$/.test(q.text) && warnings.push({ path: `questions.${i}`, message: `${q.id} は案を選ばせる問いです。案を options(title・pros・cons)に、推す案を recommend に書くと、カードで比べられます` }))
+  // 推す理由は推す案のそばに出すので、推す案がないと置き場所がない
+  spec.questions.forEach((q, i) => q.reason && !q.recommend && warnings.push({ path: `questions.${i}.reason`, message: `${q.id} に推す理由(reason)がありますが、推す案(recommend)がありません` }))
   spec.questions.forEach((q, i) => need(!q.recommend || q.recommend <= q.options.length, `questions.${i}.recommend`, `推す案の番号 ${q.recommend} に当たる案がありません(options は ${q.options.length} 個)`))
 
   // フィールドは1行に1つ。配列は type で示し、中身は fields に入れ子で書く(ビューアが木で描く)
@@ -1032,7 +1044,7 @@ export function validate(raw: unknown): Validation {
         const drawn = b.ids.length ? spec.data.tables.filter((t) => b.ids.includes(t.name)) : spec.data.tables
         for (const t of drawn)
             for (const c of t.columns)
-              if (c.change === "modified" && !c.before) warnings.push({ path: at, message: `${t.name}.${c.name} は変更(modified)ですが、変更前の値(before)がありません。何が変わったかを強調できません` })
+              if (c.change === "modified" && !c.before && !c.renamedFrom) warnings.push({ path: at, message: `${t.name}.${c.name} は変更(modified)ですが、変更前の値(before)がありません。何が変わったかを強調できません` })
       }
       if (b.type === "list") need(b.what in LIST_KINDS, at, `一覧 "${b.what}" はありません(${Object.keys(LIST_KINDS).join(" / ")})`)
       if (b.type === "diff") need(!!b.code.diff?.trim(), at, `${b.code.path} の差分が空です`)

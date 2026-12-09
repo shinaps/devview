@@ -124,11 +124,11 @@ devview やこのスキルの問題に気づいたら、作業中のプロジェ
 | `endpoints[].request[]`・`endpoints[].response.fields[]` | **`name`**, `in`(`path` / `query` / `header` / `body` 既定), **`type`**, `required`, `desc`, `change`, `fields[]`(中身を入れ子で) |
 | `endpoints[].errors[]` | **`status`**, **`code`**, `desc` |
 | `data.tables[]` | **`store`**(部品 id), **`name`**, `file`, `change`, `replacedBy`, `accessedBy[]`(部品 id), `columns[]` |
-| `data.tables[].columns[]` | **`name`**, **`type`**, `key`(`PK` / `UQ` / `IDX` を空白で区切って(例: `PK`、`UQ IDX`)。外部キーは `ref` に書く), `ref`(外部キーの参照先。`テーブル名.列名` か `テーブル名`(主キーを指す)。ER図に線を引き、`UQ` なら1対1、なければ1対多で描く), `null`(NULL を許すなら true。外部キーなら「相手がいなくてもよい」(0か1)として描く), `desc`, `change`, `before {name, type, key, ref, null}`(変更(modified)の列の、変更前の値。変わった属性だけを書く(例: `{ type: "INTEGER" }`)。ER図で、変わった所を強調する), `fields[]`(中身を入れ子で) |
+| `data.tables[].columns[]` | **`name`**, **`type`**, `key`(`PK` / `UQ` / `IDX` を空白で区切って(例: `PK`、`UQ IDX`)。外部キーは `ref` に書く), `ref`(外部キーの参照先。`テーブル名.列名` か `テーブル名`(主キーを指す)。ER図に線を引き、`UQ` なら1対1、なければ1対多で描く), `null`(NULL を許すなら true。外部キーなら「相手がいなくてもよい」(0か1)として描く), `desc`, `change`, `before {name, type, key, ref, null}`(変更(modified)の列の、変更前の値。変わった属性だけを書く(例: `{ type: "INTEGER" }`)。ER図で、変わった所を強調する。列の名前を変えたときは renamedFrom に書く), `renamedFrom`(名前を変えた列の、変更前の列名(例: `is_admin` を `role` にしたなら、name は `role`、renamedFrom は `is_admin`)。change は `modified` にする。ER図の変更前の側に前の名前で出す。型などほかの属性の変更は before に書く), `fields[]`(中身を入れ子で) |
 | `data.buckets[]` | **`store`**(部品 id), **`name`**, `key`(例: `{user_id}/{uuid}`), `change`, `replacedBy`, `rules[]` |
 | `decisions[]` | **`id`** `D-n`, **`title`**, `why`, `alt`(採らなかった案), `targets[]`(任意の ID) |
 | `impacts[]` | **`id`** `I-n`, **`when`**(きっかけ), **`then`**(起きること), `why`, `scope`(範囲: どのデータの何件に効くか), `reversible`(元に戻せるか: `yes` / `partial`(一部だけ) / `no`。わからなければ書かない), `reversibleWhy`(戻せる・戻せない理由や、戻すときの手順(1文)), `cost`(費用・負荷の増え方), `targets[]`(任意の ID か「テーブル名.列名」。きっかけ側と受ける側の両方) |
-| `questions[]` | **`id`** `Q-n`, `target`(関係する要素の ID(事業の判断など、合う要素がなければ書かない)), **`text`**, `options[]`(案(比べてほしい選択肢)。カードに案ごとの長所・短所を並べる), `recommend`(推す案の番号(options の1から)。カードで推す案に印を付ける) |
+| `questions[]` | **`id`** `Q-n`, `target`(関係する要素の ID(事業の判断など、合う要素がなければ書かない)), **`text`**, `options[]`(案(比べてほしい選択肢)。カードに案ごとの長所・短所を並べる), `recommend`(推す案の番号(options の1から)。カードで推す案に印を付ける), `reason`(推す理由(1〜2文)。recommend と一緒に書く。カードで推す案のそばに出す), `owner`(決める人か役割(例: `PM`・`山田`)。カードの見出しの下に出す), `due`(いつまでに決めてほしいか(例: `2026-12-20`・`次のリリース前`)。カードの見出しの下に出す) |
 | `questions[].options[]` | **`title`**, `pros`(長所(1文)), `cons`(短所(1文)) |
 | `assumptions[]` | 前提(文字列)。文書の終わりに「前提」として必ず出るので、本文に書き写さない |
 | `review` | `updated`, `source`(ブランチ・コミット・PR), `summary`(実装の全体像を1〜2文), `focus[]`(見るべき所。大事な順), `omitted`(判断の要らない変更の要約), `items[]`(設計との照合)。実装後に足す |
