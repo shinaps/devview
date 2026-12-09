@@ -1,23 +1,8 @@
 import type { Bucket, Table } from "@shinaps/devview-schema"
 import { FileJson } from "lucide-react"
 import { TableCell, TableRow } from "@/components/ui/table"
-import { Card, CardFoot, CardHead, CardTitle, Change, Checks, chipsClass, FieldTable, FieldTree, FieldType, KindIcon, Page, RefChip, ImpactOf, ReviewOf, Tag } from "../components/parts"
+import { Card, CardFoot, CardHead, CardTitle, Change, Checks, chipsClass, FieldTable, FieldTree, FieldType, KindIcon, RefChip, ImpactOf, ReviewOf, Tag } from "../components/parts"
 import { useSpecData, useUI } from "../lib/store"
-
-export function Data() {
-  const { model } = useSpecData()
-  const s = model.spec
-  return (
-    <Page title="データ">
-      {s.data.tables.map((t) => (
-        <TableCard key={t.name} t={t} />
-      ))}
-      {s.data.buckets.map((b) => (
-        <BucketCard key={b.name} b={b} />
-      ))}
-    </Page>
-  )
-}
 
 const top = (cols: { name: string }[]) => new Set(cols.map((c) => c.name))
 
@@ -31,7 +16,7 @@ function KeyTag({ k, table, names }: { k: string; table: string; names: Set<stri
   const target = k.startsWith("→") ? k.slice(1).trim() : ""
   const hint = target ? `参照: ${target} の ID を入れる` : { PK: "主キー", FK: "外部キー", IDX: "インデックス", UQ: "一意" }[k.toUpperCase()]
   const row = names.has(target)
-  const other = !row && model.refs.has(target) && model.refs.get(target)?.view === "data"
+  const other = !row && model.refs.has(target) && ["table", "bucket"].includes(model.refs.get(target)!.kind)
   if (!row && !other) {
     return (
       <span title={hint}>

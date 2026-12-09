@@ -1,17 +1,22 @@
+import { Check, CircleAlert, CircleHelp, Info, Lightbulb, TriangleAlert, type LucideIcon } from "lucide-react"
 import { Fragment, type ReactNode } from "react"
+import { cn } from "@/lib/utils"
 import { useSpecData } from "../lib/store"
 import { RefChip, RowId } from "./parts"
 
 /**
  * 文書の地の文を描く、小さな Markdown。エージェントが書いた文をそのまま HTML にしないよう、要る書き方だけを React で組む。
- * 見出し(# 〜 ###)・段落・箇条書き(- と 1.)・引用(>)・区切り線(---)と、
+ * 見出し(# 〜 ###)・段落・箇条書き(- と 1.)・チェックリスト(- [ ] / - [x])・引用(>)・囲み(> [!NOTE] など)・表(| a | b |)・区切り線(---)と、
  * 行の中の `コード`・**強調**・[文](https://… か #要素ID)・[[要素ID]](その要素へのチップ)だけを扱う。ほかはそのまま文字で出す
  */
-export function Markdown({ text }: { text: string }) {
-  return <>{blocks(text.split("\n"))}</>
+export function Markdown({ text, inline: only }: { text: string; inline?: boolean }) {
+  // inline: 段落にせず行の中の書き方だけを使う(時系列の出来事など、1行の文に)
+  return <>{only ? inline(text) : blocks(text.split("\n"))}</>
 }
 
-type Para = { kind: "p" | "quote"; lines: string[] } | { kind: "h"; level: number; text: string } | { kind: "ul" | "ol"; items: string[] } | { kind: "hr" }
+type Para = { kind: "p" | "quote"; lines: string[] } | { kind: "h"; level: number; text: string } | { kind: "ul" | "ol"; items: string[] } | { kind: "hr" } | { kind: "table"; rows: string[][] }
+
+const cells = (line: string) => line.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((c) => c.trim())
 
 function parse(lines: string[]): Para[] {
   const out: Para[] = []
@@ -22,7 +27,14 @@ function parse(lines: string[]): Para[] {
     const ul = /^\s*[-*]\s+(.*)$/.exec(line)
     const ol = /^\s*\d+[.)]\s+(.*)$/.exec(line)
     const quote = /^>\s?(.*)$/.exec(line)
+    const row = /^\s*\|.*\|\s*$/.test(line)
     if (!line.trim()) out.push({ kind: "p", lines: [] })
+    // 表。2行目の |---|---| は区切りなので行にしない
+    else if (row) {
+      if (/^[\s|:-]+$/.test(line)) continue
+      if (last?.kind === "table") last.rows.push(cells(line))
+      else out.push({ kind: "table", rows: [cells(line)] })
+    }
     else if (h) out.push({ kind: "h", level: h[1].length, text: h[2] })
     else if (/^(-{3,}|\*{3,})$/.test(line.trim())) out.push({ kind: "hr" })
     else if (ul) {
@@ -47,6 +59,14 @@ function parse(lines: string[]): Para[] {
 const join = (a: string, b: string) => (/[　-鿿＀-￯]$/.test(a) && /^[　-鿿＀-￯]/.test(b) ? b : ` ${b}`)
 const joinLines = (lines: string[]) => lines.reduce((acc, l, i) => (i ? acc + join(acc, l) : l), "")
 
+const ALERTS: Record<string, { label: string; icon: LucideIcon; className: string }> = {
+  NOTE: { label: "メモ", icon: Info, className: "border-line bg-soft" },
+  TIP: { label: "ヒント", icon: Lightbulb, className: "border-[color-mix(in_srgb,var(--color-new)_35%,transparent)] bg-[color-mix(in_srgb,var(--color-new)_7%,transparent)] [&>svg]:text-new" },
+  IMPORTANT: { label: "決めてほしいこと", icon: CircleHelp, className: "border-primary-ring bg-primary-soft [&>svg]:text-primary" },
+  WARNING: { label: "注意", icon: TriangleAlert, className: "border-[color-mix(in_srgb,var(--color-mod)_40%,transparent)] bg-[color-mix(in_srgb,var(--color-mod)_8%,transparent)] [&>svg]:text-mod" },
+  CAUTION: { label: "危険", icon: CircleAlert, className: "border-[color-mix(in_srgb,var(--color-err)_40%,transparent)] bg-[color-mix(in_srgb,var(--color-err)_7%,transparent)] [&>svg]:text-err" },
+}
+
 const H_CLASS = ["", "mt-10 mb-3 text-lg font-semibold tracking-[-0.01em] first:mt-0", "mt-8 mb-2.5 text-base font-semibold first:mt-0", "mt-6 mb-2 text-sm font-semibold first:mt-0"]
 
 function blocks(lines: string[]): ReactNode[] {
@@ -55,32 +75,88 @@ function blocks(lines: string[]): ReactNode[] {
       case "h": {
         const Tag = (["h2", "h3", "h4"] as const)[p.level - 1]
         return (
-          <Tag key={i} className={H_CLASS[p.level]}>
+          <Tag key={i} data-heading className={cn(H_CLASS[p.level], "scroll-mt-6")}>
             {inline(p.text)}
           </Tag>
         )
       }
       case "hr":
         return <hr key={i} className="my-8 border-line" />
+      case "table": {
+        const [head, ...body] = p.rows
+        return (
+          <div key={i} className="my-4 overflow-x-auto rounded-lg border border-line">
+            <table className="w-full border-collapse text-sm">
+              <thead className="bg-soft text-left">
+                <tr>
+                  {head.map((c, j) => (
+                    <th key={j} className="border-b border-line px-3 py-2 font-medium">
+                      {inline(c)}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {body.map((r, j) => (
+                  <tr key={j} className="border-b border-line last:border-0">
+                    {head.map((_, k) => (
+                      <td key={k} className="px-3 py-2 align-top">
+                        {inline(r[k] ?? "")}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )
+      }
       case "ul":
       case "ol": {
         const Tag = p.kind
         return (
           <Tag key={i} className={`my-3 grid gap-1.5 pl-5 ${p.kind === "ul" ? "list-disc" : "list-decimal"} marker:text-faint`}>
-            {p.items.map((x, j) => (
-              <li key={j} className="pl-1">
-                {inline(x)}
-              </li>
-            ))}
+            {p.items.map((x, j) => {
+              // チェックリストの項目は、行頭の点の代わりに四角を出す(手順の確認などに使う)
+              const task = /^\[([ xX])\]\s+(.*)$/.exec(x)
+              if (!task) return (
+                <li key={j} className="pl-1">
+                  {inline(x)}
+                </li>
+              )
+              const done = task[1] !== " "
+              return (
+                <li key={j} className="-ml-5 flex list-none items-start gap-2">
+                  <span className={cn("mt-1 grid size-4 flex-none place-items-center rounded border", done ? "border-primary bg-primary text-white" : "border-line-2 bg-panel")} aria-label={done ? "済み" : "未"}>
+                    {done && <Check size={11} strokeWidth={3} aria-hidden="true" />}
+                  </span>
+                  <span className={cn(done && "text-muted-foreground")}>{inline(task[2])}</span>
+                </li>
+              )
+            })}
           </Tag>
         )
       }
-      case "quote":
+      case "quote": {
+        // GitHub と同じ囲みの書き方(> [!NOTE] など)。種類で色とアイコンを変える
+        const alert = /^\[!(\w+)\]\s*$/.exec(p.lines[0] ?? "")
+        const A = alert && ALERTS[alert[1].toUpperCase()]
+        if (A)
+          return (
+            <div key={i} className={cn("my-4 grid grid-cols-[auto_minmax(0,1fr)] gap-x-2.5 rounded-lg border px-3.5 py-2.5", A.className)}>
+              <A.icon size={16} aria-hidden="true" className="mt-1" />
+              <div>
+                <span className="block text-xs font-semibold">{A.label}</span>
+                {inline(joinLines(p.lines.slice(1)))}
+              </div>
+            </div>
+          )
         return (
           <blockquote key={i} className="my-4 border-l-2 border-primary/50 bg-primary-soft/50 py-1.5 pr-3 pl-3.5">
             {inline(joinLines(p.lines))}
           </blockquote>
         )
+      }
       default:
         return (
           <p key={i} className="my-3">

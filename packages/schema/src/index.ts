@@ -365,11 +365,15 @@ export function specCodes(spec: Spec) {
  * - ```devview E-1 I-2``` : 要素(ID)ごとに、その種類の部品(API のカード・影響のカードなど)を出す。見るべき所(R-n)も指せる
  * - ```devview arch API PHOTOS``` : 構成図。部品 ID を書くと、その部品を強調する
  * - ```diff path/to/file.ts:58``` + 中身(unified 形式) : 左右に並べた差分
+ * - ```devview list api``` : 一覧(LIST_KINDS)。データにあるその種類の要素を並べる
+ * - ```timeline``` + 「時刻 出来事」の行 : 時系列
  * 囲みの中身は、devview のブロックでは使わない。ほかの言語の囲みは、ふつうのコードとして出す
  */
 export type DocBlock =
   | { type: "md"; text: string; line: number }
   | { type: "embed"; ids: string[]; line: number }
+  | { type: "list"; what: string; line: number }
+  | { type: "timeline"; items: { at: string; text: string }[]; line: number }
   | { type: "arch"; ids: string[]; line: number }
   | { type: "diff"; code: CodeRef; line: number }
   | { type: "code"; lang: string; text: string; line: number }
@@ -396,7 +400,18 @@ export function parseDoc(md: string): DocBlock[] {
     for (; j < lines.length && !lines[j].startsWith(fence); j++) body.push(lines[j])
     const line = i + 1
     const words = rest.split(/[\s,]+/).filter(Boolean)
-    if (lang === "devview") out.push(words[0] === "arch" ? { type: "arch", ids: words.slice(1), line } : { type: "embed", ids: words, line })
+    if (lang === "devview")
+      out.push(words[0] === "arch" ? { type: "arch", ids: words.slice(1), line } : words[0] === "list" ? { type: "list", what: words[1] ?? "", line } : { type: "embed", ids: words, line })
+    else if (lang === "timeline")
+      out.push({
+        type: "timeline",
+        line,
+        // 「時刻 | 出来事」か「時刻 出来事」(最初の空白まで)。日付と時刻を空白で並べたいときは | で区切る
+        items: body.filter((l) => l.trim()).map((l) => {
+          const m = /^\s*(.+?)\s+\|\s+(.*)$/.exec(l) ?? /^\s*(\S+)\s+(.*)$/.exec(l)
+          return m ? { at: m[1], text: m[2] } : { at: "", text: l.trim() }
+        }),
+      })
     else if (lang === "diff" && words[0]) {
       const m = /^(.+?)(?::(\d+))?$/.exec(words[0])!
       out.push({ type: "diff", code: { path: m[1], line: m[2] ? Number(m[2]) : undefined, diff: body.join("\n") }, line })
@@ -405,6 +420,36 @@ export function parseDoc(md: string): DocBlock[] {
     start = j + 2
   }
   flush()
+  return out
+}
+
+/** 一覧のブロックで並べられる種類と、そこに出る要素 */
+export const LIST_KINDS = {
+  api: { label: "API", ids: (s: Spec) => s.endpoints.map((x) => x.id) },
+  stories: { label: "ストーリー", ids: (s: Spec) => [...s.stories.map((x) => x.id), ...s.flows.map((x) => x.id)] },
+  data: { label: "テーブル・バケット", ids: (s: Spec) => [...s.data.tables.map((x) => x.name), ...s.data.buckets.map((x) => x.name)] },
+  impacts: { label: "影響", ids: (s: Spec) => s.impacts.map((x) => x.id) },
+  decisions: { label: "判断", ids: (s: Spec) => s.decisions.map((x) => x.id) },
+  questions: { label: "未決事項", ids: (s: Spec) => s.questions.map((x) => x.id) },
+  review: { label: "実装レビューの結果", ids: (s: Spec) => [...(s.review?.focus.map((x) => x.id) ?? []), ...(s.review?.items.map((x) => x.target) ?? [])] },
+} as const
+export type ListKind = keyof typeof LIST_KINDS
+
+/** 文書に出てくる要素の ID(埋め込み・構成図・一覧・文の中の [[ID]])。データに書いたのに文書に出てこない要素を見つけるのに使う */
+export function docMentions(spec: Spec, blocks = parseDoc(spec.doc ?? "")): Set<string> {
+  const out = new Set<string>()
+  for (const b of blocks) {
+    if (b.type === "embed") b.ids.forEach((id) => out.add(id))
+    // 何も書かない構成図は全体を出す
+    if (b.type === "arch") (b.ids.length ? b.ids : [...spec.components.map((c) => c.id), ...spec.zones.map((z) => z.id)]).forEach((id) => out.add(id))
+    if (b.type === "list" && b.what in LIST_KINDS) LIST_KINDS[b.what as ListKind].ids(spec).forEach((id) => out.add(id))
+    if (b.type === "md" || b.type === "timeline") for (const m of JSON.stringify(b).matchAll(/\[\[([^\]]+)\]\]/g)) out.add(m[1].trim())
+  }
+  // ストーリーとフローは1つの部品なので、どちらを置いても両方が描かれる
+  for (const st of spec.stories) {
+    if (out.has(st.id)) st.refs.forEach((r) => out.add(r))
+    else if (st.refs.some((r) => spec.flows.some((f) => f.id === r) && out.has(r))) out.add(st.id)
+  }
   return out
 }
 
@@ -561,15 +606,12 @@ export function validate(raw: unknown): Validation {
     })
     if (spec.review.focus.length > MAX_FOCUS)
       warnings.push({ path: "review.focus", message: `見るべき所が ${spec.review.focus.length} 件あります。人が判断すべき所だけ、${MAX_FOCUS} 件までに絞ってください` })
-    // 新規・変更した要素は、どれもレビューで確かめる
-    // 削除も、実際に消えたかを確かめる
-    for (const x of elements(spec))
-      if (((x.changeable && x.change) || x.kind === "story") && !seenTargets.has(x.id))
-        warnings.push({ path: x.path, message: `${x.id} は${x.change ? `${CHANGE_LABEL[x.change]}ですが、` : ""}実装レビューにありません` })
   }
 
-  // 文書: 埋め込んだ ID が引けるか、地の文が1ページで読み切れる長さか
-  if (spec.doc !== undefined) {
+  // 文書: 埋め込んだ ID が引けるか、地の文が1ページで読み切れる長さか、データに書いたことが文書に出てくるか。
+  // データは文書の部品の材料なので網羅は求めない。代わりに、書いたのに文書で見せていないもの(とくに設計と違う実装)を注意する
+  if (!spec.doc?.trim()) warnings.push({ path: "doc", message: "文書がありません。人に見せたいことを、同じ名前の .md に書いてください" })
+  else {
     const focusIds = new Set(spec.review?.focus.map((f) => f.id))
     const blocks = parseDoc(spec.doc)
     for (const b of blocks) {
@@ -579,21 +621,24 @@ export function validate(raw: unknown): Validation {
         b.ids.forEach((id) => need(all.has(id) || focusIds.has(id), at, `参照 "${id}" がありません`))
       }
       if (b.type === "arch") b.ids.forEach((id) => need(comps.has(id) || zones.has(id), at, `部品 "${id}" がありません`))
+      if (b.type === "list") need(b.what in LIST_KINDS, at, `一覧 "${b.what}" はありません(${Object.keys(LIST_KINDS).join(" / ")})`)
       if (b.type === "diff") need(!!b.code.diff?.trim(), at, `${b.code.path} の差分が空です`)
     }
     const prose = blocks.reduce((n, b) => n + (b.type === "md" ? b.text.replace(/\s/g, "").length : 0), 0)
-    if (prose > MAX_DOC_CHARS) warnings.push({ path: "doc", message: `文書の地の文が ${prose} 字あります。結論を先に、${MAX_DOC_CHARS} 字までに絞り、細部は埋め込む部品に任せてください` })
-    if (!blocks.some((b) => b.type !== "md" && b.type !== "code")) warnings.push({ path: "doc", message: "文書に部品・構成図・差分のブロックがありません。文だけでは伝わりにくい所に埋め込んでください" })
+    if (prose > MAX_DOC_CHARS) warnings.push({ path: "doc", message: `文書の地の文が ${prose} 字あります。結論を先に、${MAX_DOC_CHARS} 字までに絞り、細部は部品に任せてください` })
+    const shown = docMentions(spec, blocks)
+    // 部品・ゾーンは構成図やフローの材料なので、文書に名指しで出てこなくてよい
+    for (const x of elements(spec))
+      if (x.kind !== "component" && x.kind !== "zone" && !shown.has(x.id)) warnings.push({ path: x.path, message: `${x.id} は文書に出てきません。文書に置くか、データから消してください` })
+    spec.review?.focus.forEach((f, i) => shown.has(f.id) || warnings.push({ path: `review.focus.${i}`, message: `${f.id} は文書に出てきません` }))
+    if (spec.review) {
+      if (!blocks.some((b) => b.type === "list" && b.what === "review")) warnings.push({ path: "doc", message: "実装レビューの文書には、結果の一覧(```devview list review)を入れてください" })
+      spec.review.items.forEach((r, i) => {
+        if ((r.status === "diff" || r.status === "missing") && !shown.has(r.target))
+          warnings.push({ path: `review.items.${i}`, message: `${r.target} は${r.status === "diff" ? "設計と違います" : "未実装です"}が、文書に出てきません` })
+      })
+    }
   }
-
-  const referenced = new Set(spec.stories.flatMap((s) => s.refs))
-  spec.flows.forEach((f, i) => referenced.has(f.id) || warnings.push({ path: `flows.${i}`, message: `${f.id} はどのストーリーにも紐づいていません` }))
-  for (const e of unlinkedEndpoints(spec)) warnings.push({ path: `endpoints.${spec.endpoints.indexOf(e)}`, message: `${e.id} はどのストーリーにも紐づいていません` })
-  const used = new Set([...spec.flows.flatMap((f) => f.participants), ...spec.endpoints.flatMap((e) => [...endpointLinks(e).components])])
-  spec.components.forEach((c, i) => {
-    if (c.change && c.change !== "removed" && !used.has(c.id))
-      warnings.push({ path: `components.${i}`, message: `${c.name} は${CHANGE_LABEL[c.change]}ですが、どのフローにもAPIにも出てきません` })
-  })
 
   return { ok: errors.length === 0, spec, errors, warnings }
 }

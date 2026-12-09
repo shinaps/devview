@@ -1,4 +1,4 @@
-// 書き出した HTML を実際のブラウザで開き、すべてのスペック・ビュー・要素・コードの場所を触って、描画の失敗がないかを確かめる。
+// 書き出した HTML を実際のブラウザで開き、すべての文書・部品・要素・コードの場所を触って、描画の失敗がないかを確かめる。
 // アーティファクトのような埋め込みの枠(同一オリジンあり/なし)でも同じことをする。
 // pnpm smoke で動く。Chrome は DEVVIEW_CHROME、なければインストール済みの Chrome、Playwright のキャッシュの順に探す。
 import { execFileSync } from "node:child_process"
@@ -9,7 +9,6 @@ import { join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { chromium } from "playwright-core"
 import { Kind } from "../packages/schema/src/index.ts"
-import { VIEWS } from "../packages/viewer/src/lib/model.ts"
 
 const root = resolve(fileURLToPath(import.meta.url), "../..")
 const dir = mkdtempSync(join(tmpdir(), "devview-smoke-"))
@@ -30,7 +29,7 @@ const failures = []
 // スキル: 早見表がスキーマから作ったものと同じか、ひな形が check を通るか(どちらも手で合わせるとずれる)
 execFileSync("pnpm", ["skill", "--check"], { cwd: root, stdio: ["ignore", "ignore", "inherit"] })
 {
-  const skill = readFileSync(join(root, ".claude/skills/devview-design/devview.md"), "utf8")
+  const skill = readFileSync(join(root, ".claude/skills/devview/devview.md"), "utf8")
   const tpl = [...skill.matchAll(/```json\n([\s\S]*?)```/g)].map((m) => m[1]).find((b) => b.includes('"components"'))
   writeFileSync(join(dir, "template.json"), tpl)
   execFileSync("node", [join(root, "packages/cli/bin/devview.js"), "check", join(dir, "template.json")], { stdio: ["ignore", "ignore", "inherit"] })
@@ -126,13 +125,10 @@ for (const [name, sandbox] of Object.entries(frames)) {
     const specs = await app.locator('aside h2:text("スペック") ~ button').count()
     for (let s = 0; s < Math.max(specs, 1); s++) {
       if (specs) await step(`spec ${s}`, () => app.locator('aside h2:text("スペック") ~ button').nth(s).click())
-      for (const v of VIEWS) {
-        const link = app.locator(`nav a[href="#${v}"]`)
-        if (!(await link.count())) continue
-        await step(`spec ${s} view ${v}`, () => link.click())
+      {
+        const v = "doc"
         // 文書: 埋め込んだブロックはどれも中身が描かれ、地の文の [[ID]] も参照先が見つかる
-        if (v === "doc")
-          await step(`spec ${s} doc blocks`, async () => {
+        await step(`spec ${s} doc blocks`, async () => {
             const bad = await app.locator("main article").evaluate((a) => [
               ...[...a.querySelectorAll("[data-block]")].filter((b) => !b.textContent.trim() && !b.querySelector("svg, .react-flow")).map((b) => `${b.dataset.block} のブロックが空`),
               ...[...a.querySelectorAll('[title="参照先が見つかりません"]')].map((c) => `「${c.textContent}」の参照先がない`),
@@ -140,11 +136,29 @@ for (const [name, sandbox] of Object.entries(frames)) {
             if (!(await app.locator("main article [data-block]").count())) bad.push("ブロックが1つも描かれていない")
             if (bad.length) throw new Error(bad.slice(0, 3).join(" / "))
           })
+        // 目次: サイドバーの見出しを押すと、文書のその見出しまで送る
+        await step(`spec ${s} outline`, async () => {
+          const links = app.locator('nav[aria-label="目次"] a')
+          const k = await links.count()
+          if (!k) throw new Error("目次がない")
+          await links.nth(k - 1).click()
+          // なめらかに送るので、着くまで少し待つ
+          let seen = false
+          for (let t = 0; t < 15 && !seen; t++) {
+            await page.waitForTimeout(200)
+            seen = await app.locator("main article [data-heading]").nth(k - 1).evaluate((h) => {
+              const r = h.getBoundingClientRect()
+              return r.top >= 0 && r.top < innerHeight
+            })
+          }
+          if (!seen) throw new Error("目次の最後の見出しを押しても、そこまで送られない")
+        })
         // 手順図の再生: 再生すると時間で場面が進み、その手順が光る。スペースで止まる
-        if (v === "stories" && (await app.locator("main [data-player]").count()))
+        if (await app.locator("main [data-player]").count())
           await step(`spec ${s} flow play`, async () => {
             const player = app.locator("main [data-player]").first()
             const flow = player.locator("xpath=ancestor::section[1]")
+            await player.scrollIntoViewIfNeeded()
             await player.locator('button[aria-label="再生"]').click()
             await page.waitForTimeout(2200)
             const at = await player.locator("span").first().innerText()
@@ -154,28 +168,22 @@ for (const [name, sandbox] of Object.entries(frames)) {
             await page.waitForTimeout(2000)
             if ((await player.locator("span").first().innerText()) !== at) throw new Error("スペースで止まらない")
           })
-        // 影響: 影響のビューでカードを選ぶと、横の構成図で波及する部品が浮き、ほかは薄くなる
-        if (v === "impacts")
-          await step(`spec ${s} impact`, async () => {
-            await app.locator("main [data-ref^='I-']").first().click()
-            await app.locator("main .react-flow__node-comp .opacity-45").first().waitFor({ timeout: 3000 }).catch(() => {
-              throw new Error("影響を選んでも構成図で波及する部品が浮かない")
+        // 要素の ID のリンク(#I-1 など)で、その要素の詳しい中身がインスペクタに出る
+        const firstRef = await app.locator("main [data-ref]").first().getAttribute("data-ref").catch(() => null)
+        if (firstRef && !firstRef.startsWith("R-"))
+          await step(`spec ${s} hash`, async () => {
+            await app.locator("#root").evaluate((_, h) => (location.hash = h), firstRef)
+            await app.locator('aside[aria-label="インスペクタ"] h2').first().waitFor({ timeout: 2000 }).catch(() => {
+              throw new Error(`#${firstRef} でインスペクタに出ない`)
             })
-            // #I-1 のような要素のリンクで開いても、影響のビューに出る
-            const id = await app.locator("main [data-ref^='I-']").first().getAttribute("data-ref")
-            await app.locator('nav a[href="#overview"]').click()
-            await app.locator("#root").evaluate((_, h) => (location.hash = h), id)
-            await app.locator('nav a[href="#impacts"][aria-current="page"]').waitFor({ timeout: 2000 })
+            await page.keyboard.press("Escape")
           })
-        // 概要の先頭の要約(重い影響)から、影響のビューの同じ影響に移る
-        if (v === "overview" && (await app.locator("main [data-ref^='I-']").count()))
-          await step(`spec ${s} impact summary`, async () => {
-            const id = await app.locator("main [data-ref^='I-']").first().getAttribute("data-ref")
-            await app.locator("main [data-ref^='I-']").first().click()
-            await app.locator('nav a[href="#impacts"][aria-current="page"]').waitFor({ timeout: 2000 })
-            await app.locator(`main [data-ref="${id}"]`).waitFor({ timeout: 2000 })
-            await link.click()
-          })
+        // ⌘K: 文書にない要素も検索から開ける
+        await step(`spec ${s} palette`, async () => {
+          await page.keyboard.press(process.platform === "darwin" ? "Meta+k" : "Control+k")
+          await app.getByRole("dialog").waitFor({ timeout: 2000 })
+          await page.keyboard.press("Escape")
+        })
         // 列をそろえた一覧・表(data-cols): 同じ列の中身は、どの行でも同じ位置から始まる(行ごとに列を決めるとずれる)
         await step(`spec ${s} ${v} columns`, async () => {
           const bad = await app.locator("main").evaluate((m) => {
@@ -201,7 +209,7 @@ for (const [name, sandbox] of Object.entries(frames)) {
         })
         // 構成図: 線のラベルが部品の下に隠れたり、ラベルどうしが重なったりしない
         // API のビューでは、API ごとの構成図(calls があるときだけ出る)も同じく確かめる
-        if (v === "overview" || v === "impacts" || (v === "api" && (await app.locator("main .react-flow").count())))
+        if (await app.locator("main .react-flow").count())
           await step(`spec ${s} ${v} labels`, async () => {
             await app.locator("main .react-flow__node-comp").first().waitFor({ timeout: 5000 })
             await page.waitForTimeout(300)
@@ -236,7 +244,6 @@ for (const [name, sandbox] of Object.entries(frames)) {
         // 要素(行・カード・図の部品)を順に選ぶ。インスペクタの中身の描画も通す
         const refs = app.locator("main [data-ref], main .react-flow__node-comp")
         const n = Math.min(await refs.count(), 25)
-        // 別のビューに移る要素(概要の影響の要約など)もあるので、移ったら元のビューに戻ってから次を押す
         for (let i = 0; i < n; i++)
           await step(`spec ${s} ${v} ref ${i}`, async () => {
             // 構成図の部品は、人に見えていて押せる所だけ押す。読める倍率で一部だけ見せている図の枠の外や、ズームのボタンの下は飛ばす。
@@ -253,7 +260,6 @@ for (const [name, sandbox] of Object.entries(frames)) {
             if (where === "hidden") return
             if (where === "flow") await refs.nth(i).click({ timeout: 1500 }).catch(() => refs.nth(i).click({ timeout: 2000, force: true }))
             else await refs.nth(i).click({ timeout: 2000 })
-            if ((await link.getAttribute("aria-current")) !== "page") await link.click()
           })
         // コードの場所を開く
         const codes = app.locator("main figcaption button, main button:has(svg.lucide-file-code)")
@@ -271,8 +277,7 @@ for (const [name, sandbox] of Object.entries(frames)) {
     // 要素を選んだまま別のスペックへ切り替える(実際に落ちた操作)
     if (specs > 1) {
       await step("select then switch", async () => {
-        await app.locator('nav a[href="#overview"]').click()
-        await app.locator("main .react-flow__node-comp").first().click({ timeout: 2000 })
+        await app.locator("main [data-ref]").first().click({ timeout: 2000 })
         await app.locator('aside h2:text("スペック") ~ button').nth(1).click()
         await app.locator('aside h2:text("スペック") ~ button').nth(0).click()
       })
@@ -310,7 +315,7 @@ for (const [name, sandbox] of Object.entries(frames)) {
     const bad = !text.trim() || (await page.locator('[role="alert"]').count()) > 0
     if (errors.length || bad || (expect && !text.includes(expect))) failures.push(`[serve] ${label}: ${bad ? "画面が空/エラー表示 " : ""}${expect && !text.includes(expect) ? `「${expect}」が出ない ` : ""}${errors.splice(0).join(" | ")}`)
   }
-  await page.goto(`http://127.0.0.1:${port}/#overview`)
+  await page.goto(`http://127.0.0.1:${port}/`)
   await page.locator("main .react-flow__node-comp").first().waitFor({ timeout: 10000 }).catch(() => {})
   await page.locator("main .react-flow__node-comp").first().click({ timeout: 2000 }).catch(() => {})
   const s1 = structuredClone(src)
@@ -327,30 +332,25 @@ for (const [name, sandbox] of Object.entries(frames)) {
   await check("壊れた JSON", "読めません")
   put("a.json", src)
   await check("直す", src.feature.title)
-  // 文書(.md)を保存しても読み直す。文書ができればサイドバーに文書のビューが出る
-  put("a.md", "## 文書の保存\n\n```devview api\n```\n")
-  await check("文書を足す", src.feature.title)
-  if (!(await page.locator('nav a[href="#doc"]').count())) failures.push("[serve] .md を保存しても文書のビューが出ない")
+  // 文書(.md)を保存しても読み直す
+  put("a.md", "## 文書の保存\n\n```devview list api\n```\n")
+  await check("文書を足す", "文書の保存")
   rmSync(join(live, "a.md"))
   await check("文書を消す", src.feature.title)
   put("a.json", { ...src, feature: { ...src.feature, id: "renamed" } })
   await check("feature.id を変える", src.feature.title)
-  // 作業範囲の分だけ書いたスペック: 中身のないビュー(API・データ)はサイドバーに出さず、そのビューを指すリンクは概要で開く。
-  // ストーリーのないフローも、ストーリーのビューに出る
-  put("a.json", {
-    feature: { id: "small", title: "小さな依頼" },
-    components: [{ id: "web", name: "Web", kind: "client" }, { id: "api", name: "API", kind: "worker" }],
-    connections: [{ from: "web", to: "api", label: "呼ぶ" }],
-    flows: [{ id: "F-9", title: "ひとつだけのフロー", participants: ["web", "api"], steps: [{ from: "web", to: "api", label: "呼ぶ" }] }],
-  })
-  await check("中身の少ないスペック", "小さな依頼")
-  const navs = await page.locator("nav a").evaluateAll((as) => as.map((a) => a.getAttribute("href")))
-  for (const v of ["#api", "#data", "#review"]) if (navs.includes(v)) failures.push(`[serve] 中身のない ${v} がサイドバーに出る`)
-  if (!navs.includes("#stories")) failures.push("[serve] フローだけのスペックでストーリーのビューが出ない")
-  await page.goto(`http://127.0.0.1:${port}/#api`)
-  await page.locator("main .react-flow__node-comp").first().waitFor({ timeout: 5000 }).catch(() => failures.push("[serve] 中身のない #api で概要に戻らない"))
-  await page.goto(`http://127.0.0.1:${port}/#F-9`)
-  await page.locator('main [data-ref="F-9"] [aria-current]').waitFor({ timeout: 5000 }).catch(() => failures.push("[serve] #F-9 でストーリーのビューのフローが選ばれない"))
+  // データのない、文書だけのスペック: 題は最初の # 見出しから。チェックリスト・囲み・表・時系列が描かれる
+  put("ops.md", "# リリースの手順\n\n> [!WARNING]\n> 金曜は出さない。\n\n- [ ] main を確かめる\n\n| 状態 | すること |\n|---|---|\n| 失敗 | 切り戻す |\n\n```timeline\n09:00 出す\n```\n")
+  await check("文書だけのスペックを足す")
+  await page.locator('aside button:has-text("リリースの手順")').click({ timeout: 3000 }).catch(() => failures.push("[serve] 文書だけのスペックがサイドバーに出ない"))
+  await check("文書だけのスペックを開く", "切り戻す")
+  for (const [sel, what] of [["main table", "表"], ['main [aria-label="未"]', "チェックリスト"], ['main [data-block="timeline"]', "時系列"]])
+    if (!(await page.locator(sel).count())) failures.push(`[serve] 文書だけのスペックで${what}が描かれない`)
+  try {
+    execFileSync("node", [join(root, "packages/cli/bin/devview.js"), "check", join(live, "ops.md")], { stdio: "ignore" })
+  } catch {
+    failures.push("[serve] 文書だけのスペックが check を通らない")
+  }
   await ctx.close()
   proc.kill()
 }
@@ -364,4 +364,4 @@ if (failures.length) {
   for (const f of [...new Set(failures)].slice(0, 40)) console.error("  " + f)
   process.exit(1)
 }
-console.log("✓ スモークテスト: すべてのスペック・ビュー・要素・コードを通常の表示と埋め込みの枠(ライト/ダーク)で開け、serve での編集中の保存でも落ちなかった")
+console.log("✓ スモークテスト: すべての文書・部品・要素・コードを通常の表示と埋め込みの枠(ライト/ダーク)で開け、serve での編集中の保存でも落ちなかった")

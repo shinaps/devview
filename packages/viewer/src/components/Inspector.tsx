@@ -10,7 +10,7 @@ import { addedLines, highlightLines } from "../lib/highlight"
 import { CODE_PREFIX, codeText, KIND, type Model, type Ref, type RefKind } from "../lib/model"
 import { copyTarget } from "../lib/copy"
 import { useSpecData, useUI } from "../lib/store"
-import { Change, Checks, chipsClass, CodeBlock, CodeLine, CodeLocations, CompName, CopyButton, Collapse, IconButton, KindGlyph, KindIcon, LeavesView, Method, MiniFields, RefChip, ReviewMark, ImpactFacts } from "./parts"
+import { Change, Checks, chipsClass, CodeBlock, CodeLine, CodeLocations, CompName, CopyButton, Collapse, IconButton, KindGlyph, KindIcon, Method, MiniFields, RefChip, ReviewMark, ImpactFacts } from "./parts"
 
 const groupClass = "mt-6 border-t border-line pt-4"
 const groupHeadClass = "mb-2.5 text-xs font-medium text-faint"
@@ -64,7 +64,6 @@ function Item({ id, icon, more, children }: { id: string; icon?: ReactNode; more
         )}
         <button type="button" onClick={() => go(id)} className={cn("group/leave flex min-w-0 flex-1 cursor-pointer items-start gap-2 py-1.5 pr-2 text-left text-sm", more || icon ? "pl-1" : "pl-2")}>
           <span className="min-w-0 flex-1">{children}</span>
-          <LeavesView id={id} className="mt-1" />
         </button>
       </div>
       {more && (

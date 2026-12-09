@@ -24,27 +24,53 @@ function viewerIsStale(): boolean {
 }
 const STALE = `ビューアのソースがビルドより新しくなっています。pnpm --dir ${resolve(here, "../../..")} build で作り直してください。`
 
-const isSpecFile = (f: string) => f.endsWith(".json")
+/**
+ * スペックは、文書(<id>.md)と、部品のデータ(<id>.json)の組。データは文書の部品の材料なので、なくてもよい(文書だけのスペック)。
+ * フォルダからは、.json と、同じ名前の .json がない .md をスペックとして読む
+ */
+const isSpecFile = (f: string) => f.endsWith(".json") || f.endsWith(".md")
 
 function specFiles(target: string): string[] {
   const p = resolve(target)
   if (!existsSync(p)) return []
   if (statSync(p).isFile()) return [p]
-  return readdirSync(p).filter(isSpecFile).map((f) => join(p, f)).sort()
+  const names = readdirSync(p)
+  return names
+    .filter((f) => f.endsWith(".json") || (f.endsWith(".md") && !names.includes(f.replace(/\.md$/, ".json"))))
+    .map((f) => join(p, f))
+    .sort()
 }
 
 /** スペックの文書は、JSON と同じ名前の .md(.devview/<id>.json なら .devview/<id>.md) */
 const docFile = (file: string) => file.replace(/\.json$/, ".md")
 
+/** 文書の最初の「# 題」を題名にし、本文からは外す(画面では題名として上に出す) */
+function splitTitle(md: string): { title?: string; body: string } {
+  const m = /^\s*#\s+(.+)\n?/.exec(md)
+  return m ? { title: m[1].trim(), body: md.slice(m[0].length) } : { body: md }
+}
+
 function load(file: string): Validation & { file: string } {
+  // 文書だけのスペック。同じ名前の .json があればそちらから読む
+  if (file.endsWith(".md")) {
+    const json = file.replace(/\.md$/, ".json")
+    if (existsSync(json)) return load(json)
+    const id = basename(file, ".md")
+    const { title, body } = splitTitle(readFileSync(file, "utf8"))
+    return { file, ...validate({ feature: { id, title: title ?? id }, doc: body }) }
+  }
   try {
     const raw = JSON.parse(readFileSync(file, "utf8"))
     // 文書は .md にだけ書く。JSON に doc があっても使わない(書き場所を1つにする)
     const inJson = raw && typeof raw === "object" && "doc" in raw
     if (raw && typeof raw === "object") {
       const md = docFile(file)
-      if (existsSync(md)) raw.doc = readFileSync(md, "utf8")
-      else delete raw.doc
+      if (existsSync(md)) {
+        const { title, body } = splitTitle(readFileSync(md, "utf8"))
+        raw.doc = body
+        // 題名はデータの feature.title を優先し、なければ文書の「# 題」を使う
+        if (title && raw.feature && typeof raw.feature === "object" && !raw.feature.title) raw.feature.title = title
+      } else delete raw.doc
     }
     const v = validate(raw)
     if (inJson) v.warnings.push({ path: "doc", message: `文書は JSON ではなく ${basename(docFile(file))} に書いてください(JSON の doc は使いません)` })
@@ -167,7 +193,7 @@ function serve(target: string, port: number) {
     const m = new Map<string, { v: Validation & { file: string }; f: string }>()
     for (const f of specFiles(dir)) {
       const v = load(f)
-      const id = v.spec?.feature.id ?? basename(f, ".json")
+      const id = v.spec?.feature.id ?? basename(f).replace(/\.(json|md)$/, "")
       m.set(m.has(id) ? `${id} (${basename(f)})` : id, { v, f })
     }
     return m
@@ -182,15 +208,15 @@ function serve(target: string, port: number) {
 
   let timer: NodeJS.Timeout | undefined
   watch(dir, (_e, name) => {
-    // 文書(.md)を保存したときも、同じ名前のスペックを読み直す
-    const spec = name?.endsWith(".md") ? name.replace(/\.md$/, ".json") : name
+    // 文書(.md)を保存したときは、同じ名前の .json があればそのスペックを読み直す
+    const spec = name?.endsWith(".md") && existsSync(join(dir, name.replace(/\.md$/, ".json"))) ? name.replace(/\.md$/, ".json") : name
     if (!spec || !isSpecFile(spec)) return
     clearTimeout(timer)
     timer = setTimeout(() => {
       const f = join(dir, spec)
       if (!existsSync(f)) return
       const v = load(f)
-      send(v.ok ? "spec-updated" : "spec-invalid", { id: v.spec?.feature.id ?? basename(spec, ".json"), file: basename(spec) })
+      send(v.ok ? "spec-updated" : "spec-invalid", { id: v.spec?.feature.id ?? basename(spec).replace(/\.(json|md)$/, ""), file: basename(spec) })
     }, 80)
   })
 

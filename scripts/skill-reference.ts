@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { referenceTable } from "../packages/schema/src/reference"
 
-const file = join(import.meta.dirname, "../.claude/skills/devview-design/devview.md")
+const file = join(import.meta.dirname, "../.claude/skills/devview/devview.md")
 const START = "<!-- 早見表: スキーマから生成。手で直さず pnpm skill を実行する -->"
 const END = "<!-- 早見表ここまで -->"
 const text = readFileSync(file, "utf8")

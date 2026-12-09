@@ -2,52 +2,28 @@ import { CHANGE_LABEL, elements, endpointLinks, specCodes, type Bucket, type Cod
 
 export { CHANGE_LABEL }
 
-export type View = "doc" | "overview" | "impacts" | "stories" | "api" | "data" | "review"
-/** 並びはサイドバーの順。文書があればいちばん上で、最初に開くページになる(viewsFor の先頭) */
-export const VIEWS: View[] = ["doc", "overview", "impacts", "stories", "api", "data", "review"]
-/**
- * ビューごとの件数(サイドバーに出す)。0 のビューは出さない: エージェントは作業範囲の分だけ書くので、API やデータのない依頼もある。
- * 概要はいつも出す。フローはストーリーのビューで、関わるストーリーの中に出す
- */
-export const viewCounts = (spec: Spec): Record<View, number | undefined> => ({
-  // 文書は1枚なので件数は出さない(出すかどうかは viewsFor で決める)
-  doc: undefined,
-  overview: spec.components.length,
-  impacts: spec.impacts.length,
-  stories: spec.stories.length || spec.flows.length,
-  api: spec.endpoints.length,
-  data: spec.data.tables.length + spec.data.buckets.length,
-  // 見るべき所がなければ、照合した要素の数
-  review: spec.review ? spec.review.focus.length || spec.review.items.length : 0,
-})
-export const viewsFor = (spec: Spec): View[] => {
-  const n = viewCounts(spec)
-  return VIEWS.filter((v) => v === "overview" || (v === "doc" ? !!spec.doc?.trim() : (n[v] ?? 0) > 0))
-}
-
 export type RefKind = ElementKind
 
 /**
- * 種類ごとの呼び名・開くビュー・タイトルで出すか(ID より中身の文が大事な種類)。
+ * 種類ごとの呼び名・タイトルで出すか(ID より中身の文が大事な種類)。
  * コピーの文・検索・インスペクタ・概要の見出しで同じ言葉を使う
  */
-export const KIND: Record<RefKind, { label: string; view: View; titled?: boolean }> = {
-  zone: { label: "ゾーン", view: "overview" },
-  component: { label: "部品", view: "overview" },
-  story: { label: "ストーリー", view: "stories", titled: true },
-  flow: { label: "フロー", view: "stories", titled: true },
-  endpoint: { label: "API", view: "api" },
-  table: { label: "テーブル", view: "data" },
-  bucket: { label: "バケット", view: "data" },
-  decision: { label: "判断", view: "overview", titled: true },
-  impact: { label: "影響", view: "impacts", titled: true },
-  question: { label: "未決事項", view: "overview", titled: true },
+export const KIND: Record<RefKind, { label: string; titled?: boolean }> = {
+  zone: { label: "ゾーン" },
+  component: { label: "部品" },
+  story: { label: "ストーリー", titled: true },
+  flow: { label: "フロー", titled: true },
+  endpoint: { label: "API" },
+  table: { label: "テーブル" },
+  bucket: { label: "バケット" },
+  decision: { label: "判断", titled: true },
+  impact: { label: "影響", titled: true },
+  question: { label: "未決事項", titled: true },
 }
 
 export interface Ref {
   id: string
   kind: RefKind
-  view: View
   label: string
   title?: string
 }
@@ -132,7 +108,7 @@ export function buildModel(spec: Spec, sources: Record<string, string> = {}, roo
     const x = e.item as Record<string, string>
     const label = e.kind === "endpoint" ? `${x.method} ${x.path}` : e.kind === "component" || e.kind === "zone" ? x.name : e.id
     const title = { component: x.tech, story: x.want, flow: x.title, endpoint: x.summary, decision: x.title, impact: x.when, question: x.text }[e.kind as string]
-    refs.set(e.id, { id: e.id, kind: e.kind, view: KIND[e.kind].view, label, title })
+    refs.set(e.id, { id: e.id, kind: e.kind, label, title })
   }
   const flowsOfStory = new Map(spec.stories.map((st) => [st.id, spec.flows.filter((f) => st.refs.includes(f.id) || f.steps.some((x) => x.story === st.id))]))
 

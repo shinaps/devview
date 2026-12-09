@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from "react"
 import { loadSpec } from "./load"
-import { pathToId, VIEWS, type Loaded, type View } from "./model"
+import { pathToId, type Loaded } from "./model"
 
 /** スペックの中身と読み込み。更新されたときだけ変わる。 */
 interface DataStore extends Loaded {
@@ -11,17 +11,15 @@ interface DataStore extends Loaded {
 }
 
 export interface SelectOptions {
-  /** false ならインスペクタを開かない(詳細がその場に出ているビュー用) */
+  /** false ならインスペクタを開かない(詳細がその場に出ている部品用) */
   inspector?: boolean
 }
 
-/** 画面の状態。選択やビューの切り替えで変わる。 */
+/** 画面の状態。選択で変わる。 */
 interface UIStore {
-  view: View
-  setView: (v: View) => void
   selected: string | null
   select: (id: string | null, opts?: SelectOptions) => void
-  /** 要素のビューへ移動して選択する */
+  /** 要素を選んでインスペクタで開き、文書にあればそこまで送る */
   go: (id: string) => void
   /** go で移動した要素(構成図がそこへ寄せる)。n は同じ要素への再移動を区別する */
   focus: { id: string; n: number } | null
@@ -30,12 +28,6 @@ interface UIStore {
 
 const DataCtx = createContext<DataStore | null>(null)
 const UICtx = createContext<UIStore | null>(null)
-
-const viewFromHash = (): View => {
-  const h = location.hash.slice(1)
-  // ビュー名のない URL は先頭のビュー(文書があれば文書、なければ概要。中身のないビューは viewsFor の先頭に倒す)
-  return VIEWS.includes(h as View) ? (h as View) : "doc"
-}
 
 export function SpecProvider({ initial, children }: { initial: Loaded; children: ReactNode }) {
   const [data, setData] = useState(initial)
@@ -108,16 +100,10 @@ export function SpecProvider({ initial, children }: { initial: Loaded; children:
 
 function UIProvider({ children }: { children: ReactNode }) {
   const { model } = useSpecData()
-  const [view, setViewState] = useState<View>(viewFromHash)
   const [selected, setSelected] = useState<string | null>(null)
   const [inspector, setInspector] = useState(true)
   const [focus, setFocus] = useState<UIStore["focus"]>(null)
 
-
-  const setView = useCallback((v: View) => {
-    if (location.hash.slice(1) !== v) location.hash = v
-    setViewState(v)
-  }, [])
 
   const select = useCallback((id: string | null, opts?: SelectOptions) => {
     setSelected(id)
@@ -126,32 +112,29 @@ function UIProvider({ children }: { children: ReactNode }) {
 
   const go = useCallback(
     (id: string) => {
-      const ref = model.refs.get(id)
-      if (!ref) return
-      setView(ref.view)
+      const known = model.refs.has(id)
+      // 見るべき所(R-n)は要素ではなく文書の中のカードなので、インスペクタは開かずそこまで送るだけにする
+      if (!known && !model.spec.review?.focus.some((f) => f.id === id)) return
       setSelected(id)
-      // API と影響のビューは、ページの中に詳細(カード)があるので、インスペクタを開かず幅を図とカードに使う
-      setInspector(ref.view !== "api" && ref.view !== "impacts")
+      setInspector(known)
       setFocus((f) => ({ id, n: (f?.n ?? 0) + 1 }))
       requestAnimationFrame(() => {
-        const el = document.querySelector(`[data-ref="${CSS.escape(id)}"]`)
+        const el = document.querySelector(`main [data-ref="${CSS.escape(id)}"]`)
         el?.scrollIntoView({ block: "center", behavior: "smooth" })
       })
     },
-    [model.refs, setView],
+    [model.refs, model.spec.review],
   )
 
-  // #stories のようなビュー名に加えて、#E-2 のような要素のIDでも開ける(レビューの指摘で場所を指すリンク用)
+  // #E-2 のような要素の ID で開ける(レビューの指摘や文書の中のリンクで場所を指す用)
   const onHash = useEffectEvent(() => {
-    // ビュー名を先に見る。部品の id がビュー名と同じ(api など)でも、ビューの切り替えで書いた #api を要素と取り違えない
     let h = location.hash.slice(1)
     try {
       h = decodeURIComponent(h)
     } catch {
       /* 手で書いた不正なエンコードはそのまま使う */
     }
-    if (!VIEWS.includes(h as View) && model.refs.has(h)) go(h)
-    else setViewState(viewFromHash())
+    if (h) go(h)
   })
   useEffect(() => {
     const on = () => onHash()
@@ -160,7 +143,7 @@ function UIProvider({ children }: { children: ReactNode }) {
     return () => removeEventListener("hashchange", on)
   }, [])
 
-  const value = useMemo<UIStore>(() => ({ view, setView, selected, select, go, focus, inspector }), [view, setView, selected, select, go, focus, inspector])
+  const value = useMemo<UIStore>(() => ({ selected, select, go, focus, inspector }), [selected, select, go, focus, inspector])
   return <UICtx.Provider value={value}>{children}</UICtx.Provider>
 }
 

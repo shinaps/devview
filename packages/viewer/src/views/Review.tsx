@@ -2,7 +2,7 @@ import { ASPECT_LABEL, type Focus, type FocusAspectKind, type ReviewStatusKind }
 import { CircleHelp, Database, Eraser, Gauge, LifeBuoy, MousePointerClick, Puzzle, Shapes, ShieldCheck, Zap, type LucideIcon } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { cn } from "@/lib/utils"
-import { Card, chipsClass, CodeLocations, List, Page, Prose, RefChip, RefTag, ReviewCounts, ReviewMark, Row, RowId, Section } from "../components/parts"
+import { Card, chipsClass, CodeLocations, List, RefChip, RefTag, ReviewCounts, ReviewMark, Row, RowId } from "../components/parts"
 import { useSpecData } from "../lib/store"
 
 const ASPECT_ICON: Record<FocusAspectKind, LucideIcon> = {
@@ -20,62 +20,52 @@ const ASPECT_ICON: Record<FocusAspectKind, LucideIcon> = {
 const PROBLEMS: ReviewStatusKind[] = ["diff", "missing"]
 
 /**
- * 実装レビュー。差分全体ではなく、人が判断すべき所(見るべき所)と設計との違いだけを並べる。
- * 見るべき所は、説明・判断してほしいこと・関係する設計の要素・コードを1枚のカードにまとめ、行き来せずに読めるようにする。
+ * 実装レビューの結果の一覧(```devview list review)。設計との違い・未実装を先に、理由とコードの場所つきで並べ、
+ * 設計どおりのものは名前だけまとめる(全部を同じ重さで並べると、違う所が埋もれる)
  */
-export function Review() {
+export function ReviewList() {
   const { model } = useSpecData()
   const r = model.spec.review
   if (!r) return null
   const problems = r.items.filter((x) => PROBLEMS.includes(x.status)).sort((a, b) => PROBLEMS.indexOf(a.status) - PROBLEMS.indexOf(b.status))
+  const ok = r.items.filter((x) => !PROBLEMS.includes(x.status))
   return (
-    <Page title="実装レビュー" sub={r.summary}>
-      <p className="-mt-3 mb-8 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
+    <div className="grid gap-3">
+      <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
         <ReviewCounts items={r.items} />
         {r.source && <code className="text-xs">{r.source}</code>}
-        {r.updated && <span className="text-xs">{r.updated}</span>}
       </p>
-
-      {r.focus.length > 0 && (
-        <Section title="見るべき所" count={r.focus.length}>
-          {r.focus.map((f) => (
-            <FocusCard key={f.id} f={f} />
-          ))}
-        </Section>
-      )}
-
       {problems.length > 0 && (
-        <Section title="設計との違い" count={problems.length}>
-          <List>
-            {problems.map((x) => (
-              // 行を押せるボタンにしない(中のコードの場所もボタンなので入れ子になる)。要素へは RefTag で移る
-              <Row key={x.target} lead="icon" data-copy={x.target}>
-                <ReviewMark status={x.status} className="h-5.5" />
-                <span className="grid min-w-0 justify-items-start gap-1">
-                  <RefTag id={x.target} />
-                  {x.note}
-                  <span className="w-full">
-                    <CodeLocations code={x.code} />
-                  </span>
+        <List>
+          {problems.map((x) => (
+            // 行を押せるボタンにしない(中のコードの場所もボタンなので入れ子になる)。要素へは RefTag で移る
+            <Row key={x.target} lead="icon" data-copy={x.target}>
+              <ReviewMark status={x.status} className="h-5.5" />
+              <span className="grid min-w-0 justify-items-start gap-1">
+                <RefTag id={x.target} />
+                {x.note}
+                <span className="w-full">
+                  <CodeLocations code={x.code} />
                 </span>
-              </Row>
-            ))}
-          </List>
-        </Section>
+              </span>
+            </Row>
+          ))}
+        </List>
       )}
-
-      {r.omitted && (
-        <Prose className="mt-10">
-          <Section title="見なくてよい変更">
-            <p className="text-sm text-muted-foreground">{r.omitted}</p>
-          </Section>
-        </Prose>
+      {ok.length > 0 && (
+        <div className={cn(chipsClass, "items-center")}>
+          <ReviewMark status="ok" label />
+          {ok.map((x) => (
+            <RefChip key={x.target} id={x.target} />
+          ))}
+        </div>
       )}
-    </Page>
+      {r.omitted && <p className="text-sm text-muted-foreground">見なくてよい変更: {r.omitted}</p>}
+    </div>
   )
 }
 
-/** 見るべき所1件のカード(題・観点・理由・聞きたいこと・関係する要素・コード)。実装レビューのビューと文書の埋め込みで使う */
+/** 見るべき所1件のカード(題・観点・理由・聞きたいこと・関係する要素・コード) */
 export function FocusCard({ f }: { f: Focus }) {
   const Icon = ASPECT_ICON[f.aspect]
   return (

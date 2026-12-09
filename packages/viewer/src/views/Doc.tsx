@@ -1,25 +1,27 @@
-import { parseDoc, type DocBlock } from "@shinaps/devview-schema"
+import { LIST_KINDS, parseDoc, type DocBlock, type ListKind } from "@shinaps/devview-schema"
 import { useMemo } from "react"
-import { Card, CardHead, CodeBlock, Page, RowId } from "../components/parts"
+import { Card, CardHead, Change, CodeBlock, ImpactOf, List, Page, ReviewOf, Row, RowId, RowSide } from "../components/parts"
+import { docText } from "../lib/doc"
+import { refTitle } from "../lib/model"
 import { cn } from "@/lib/utils"
 import { Markdown } from "../components/Markdown"
 import { useSpecData, useUI } from "../lib/store"
 import { ArchCanvas } from "./ArchCanvas"
 import { BucketCard, TableCard } from "./Data"
 import { ImpactCard } from "./Impacts"
-import { FocusCard } from "./Review"
-import { Endpoints, FlowBlock } from "./Stories"
+import { FocusCard, ReviewList } from "./Review"
+import { Endpoints, FlowBlock } from "./Flow"
 
 /**
- * 文書のビュー。エージェントが人に読ませる順に書いた Markdown を上から描き、間に部品(API・テーブル・影響・見るべき所・
- * フロー・構成図・差分)を埋め込む。部品はほかのビューと同じものなので、選ぶ・右クリックでコピー・コメントがそのまま効く。
+ * 画面そのもの。エージェントが人に見せたいことを読む順に書いた Markdown を上から描き、間に部品(API・テーブル・影響・見るべき所・
+ * ストーリーとフロー・構成図・差分・一覧・時系列)を埋め込む。部品を押すと、詳しい中身をインスペクタに出す。
  * 文は読みやすい幅で折り返し、部品は幅いっぱいに広げる。どちらも同じ左端から始める
  */
 export function Doc() {
   const { model } = useSpecData()
   const f = model.spec.feature
   // 構成図に渡す強調の配列を、描き直しのたびに作り直さない(作り直すと配置し直しになる)
-  const blocks = useMemo(() => parseDoc(model.spec.doc ?? ""), [model.spec.doc])
+  const blocks = useMemo(() => parseDoc(docText(model.spec)), [model.spec])
   return (
     <Page title={f.title} sub={f.summary}>
       <article className="text-[15px] leading-[1.8]">
@@ -57,6 +59,30 @@ function Block({ block: b }: { block: DocBlock }) {
         <pre className="my-6 overflow-x-auto rounded-lg border border-line bg-soft px-4 py-3 font-mono text-xs leading-5">
           <code>{b.text}</code>
         </pre>
+      )
+    case "list":
+      return (
+        <div data-block="list" className="my-6 text-sm leading-normal">
+          <ListBlock what={b.what as ListKind} />
+        </div>
+      )
+    case "timeline":
+      return (
+        <ol data-block="timeline" className="my-6 grid max-w-[80ch] grid-cols-[max-content_1rem_minmax(0,1fr)] gap-x-3 text-sm leading-normal">
+          {b.items.map((x, i) => (
+            // 時刻の列を全行でそろえ(行は contents にして ol の列に載せる)、点と縦線でつなぐ。障害の振り返りや作業の記録を、上から時間の順に読む
+            <li key={i} className="contents">
+              <span className="py-1.5 text-right font-mono text-xs text-muted-foreground tabular-nums">{x.at}</span>
+              <span className="relative flex justify-center">
+                <span className={cn("absolute w-px bg-line", i === 0 ? "top-3" : "top-0", i === b.items.length - 1 ? "h-3" : "bottom-0")} />
+                <span className="relative mt-2.5 size-2.5 rounded-full border-2 border-primary bg-panel" />
+              </span>
+              <span className="py-1.5">
+                <Markdown text={x.text} inline />
+              </span>
+            </li>
+          ))}
+        </ol>
       )
     case "embed":
       return (
@@ -154,5 +180,33 @@ function StoryFlow({ id }: { id: string }) {
         </div>
       ))}
     </Card>
+  )
+}
+
+/** 一覧(```devview list <種類>)。API はメソッドとパスの一覧、実装レビューは結果の一覧、ほかは ID と題の行。行を押すと詳しい中身をインスペクタに出す */
+function ListBlock({ what }: { what: ListKind }) {
+  const { model } = useSpecData()
+  const { selected, select } = useUI()
+  if (what === "review") return <ReviewList />
+  if (what === "api") return <EndpointList ids={model.spec.endpoints.map((e) => e.id)} />
+  const ids = LIST_KINDS[what].ids(model.spec).filter((id) => model.refs.has(id))
+  return (
+    <List>
+      {ids.map((id) => {
+        const ref = model.refs.get(id)!
+        return (
+          <Row key={id} data-ref={id} selected={selected === id} onClick={() => select(id)}>
+            <RowId tone={ref.kind === "question" ? "warn" : undefined}>{id}</RowId>
+            {/* テーブルやバケットは ID が名前なので、名前の代わりに説明を出す */}
+            <span className="min-w-0">{ref.kind === "table" || ref.kind === "bucket" ? (model.raw.get(id) as { desc?: string } | undefined)?.desc : refTitle(model, id)}</span>
+            <RowSide>
+              <Change quiet change={(model.raw.get(id) as { change?: never } | undefined)?.change} />
+              <ImpactOf id={id} />
+              <ReviewOf id={id} />
+            </RowSide>
+          </Row>
+        )
+      })}
+    </List>
   )
 }

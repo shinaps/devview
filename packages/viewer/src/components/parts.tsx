@@ -1,13 +1,10 @@
 import { ReviewStatus, type ChangeKind, type CodeRef, type ComponentKind, type Impact, type ReviewStatusKind } from "@shinaps/devview-schema"
 import { cva, type VariantProps } from "class-variance-authority"
 import {
-  BookOpen,
   AppWindow,
   Archive,
-  ArrowUpRight,
   Bot,
   Box,
-  Braces,
   Check,
   ChevronRight,
   CircleAlert,
@@ -23,12 +20,9 @@ import {
   KeyRound,
   ListOrdered,
   Monitor,
-  Network,
   PanelRightOpen,
-  ScanSearch,
   Sparkles,
   SquareTerminal,
-  Users,
   Zap,
   type LucideIcon,
 } from "lucide-react"
@@ -43,7 +37,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { cn } from "@/lib/utils"
 import { copyText } from "../lib/clipboard"
 import { highlightLines, parseHunk, type Token } from "../lib/highlight"
-import { CHANGE_LABEL, codeKey, codeText, columnTable, impactFacts, KIND, REVIEW_LABEL, type Model, type View } from "../lib/model"
+import { CHANGE_LABEL, codeKey, codeText, columnTable, impactFacts, KIND, REVIEW_LABEL, type Model } from "../lib/model"
 import { useSpecData, useUI } from "../lib/store"
 
 export const KIND_ICON: Record<ComponentKind, LucideIcon> = {
@@ -61,17 +55,6 @@ export const KIND_ICON: Record<ComponentKind, LucideIcon> = {
   browser: AppWindow,
   agent: Bot,
   external: Globe,
-}
-
-/** group: サイドバーで、設計を見るビューと実装を見るビューを分けて並べる */
-export const VIEW_META: Record<View, { label: string; icon: LucideIcon; key: string; group: "読む" | "設計" | "実装" }> = {
-  doc: { label: "文書", icon: BookOpen, key: "1", group: "読む" },
-  overview: { label: "概要と構成", icon: Network, key: "2", group: "設計" },
-  impacts: { label: "影響", icon: Zap, key: "3", group: "設計" },
-  stories: { label: "ストーリー", icon: Users, key: "4", group: "設計" },
-  api: { label: "API", icon: Braces, key: "5", group: "設計" },
-  data: { label: "データ", icon: Database, key: "6", group: "設計" },
-  review: { label: "実装レビュー", icon: ScanSearch, key: "7", group: "実装" },
 }
 
 /* ---------- ページの骨組み ---------- */
@@ -699,18 +682,6 @@ function RefContent({ model, id, idOnly }: { model: Model; id: string; idOnly?: 
 }
 
 /**
- * 押すと別のビューへ移る印。同じ画面の中で選択やフォーカスが変わるだけのものには付けない
- * (外へ飛ぶように見える矢印は、ページが切り替わるときだけに使う)。
- */
-export function LeavesView({ id, className }: { id: string; className?: string }) {
-  const { model } = useSpecData()
-  const { view } = useUI()
-  const target = model.refs.get(id)?.view
-  if (!target || target === view) return null
-  return <ArrowUpRight size={12} strokeWidth={2} aria-hidden="true" className={cn("flex-none text-faint transition-colors group-hover/leave:text-ink", className)} />
-}
-
-/**
  * IDで別の要素へ移動するチップ。ストーリーやフローはタイトルも出す。
  * 参照先がなければ警告色で出す。
  */
@@ -737,7 +708,6 @@ export function RefChip({ id, idOnly }: { id: string; idOnly?: boolean }) {
     <HoverCard>
       <HoverCardTrigger render={<Button variant="outline" size="xs" data-copy={id} className={cn(chipButtonClass, "group/leave")} onClick={() => go(id)} />}>
         <RefContent model={model} id={id} idOnly={idOnly} />
-        <LeavesView id={id} className="-mr-0.5" />
       </HoverCardTrigger>
       <HoverCardContent>
         <RefSummary id={id} />

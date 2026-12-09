@@ -151,7 +151,7 @@
       "want": "Claude Codeに機能の設計をスペックとして書き出させたい",
       "why": "どの機能でも同じ形で設計を確認できる",
       "acceptance": [
-        "/devview-design で .devview/<id>.json が作られる",
+        "/devview で .devview/<id>.md と .json が作られる",
         "スキーマ違反と参照切れは check で検出され、Claude Codeが自分で直せる",
         "決めていないことは questions、推測は assumptions に入る"
       ],
@@ -968,7 +968,7 @@
         "status": "ok",
         "code": [
           {
-            "path": ".claude/skills/devview-design/SKILL.md"
+            "path": ".claude/skills/devview/SKILL.md"
           }
         ]
       },
@@ -1008,7 +1008,7 @@
         "status": "ok",
         "code": [
           {
-            "path": ".claude/skills/devview-design/SKILL.md"
+            "path": ".claude/skills/devview/SKILL.md"
           }
         ]
       },

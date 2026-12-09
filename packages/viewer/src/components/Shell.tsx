@@ -3,14 +3,14 @@ import { useEffect, useState } from "react"
 import { cn } from "@/lib/utils"
 import { storage } from "../lib/storage"
 import { useMinWidth } from "../lib/breakpoints"
-import { viewCounts, viewsFor } from "../lib/model"
+import { docText, jumpToHeading, outline } from "../lib/doc"
 import { useIssues, useSpecData, useUI } from "../lib/store"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Kbd } from "@/components/ui/kbd"
 import { Popover, PopoverContent, PopoverHeader, PopoverTitle, PopoverTrigger } from "@/components/ui/popover"
 import { ScrollArea } from "@/components/ui/scroll-area"
-import { IconButton, VIEW_META } from "./parts"
+import { IconButton } from "./parts"
 
 const sideItemClass =
   "box-border flex h-8 flex-none cursor-pointer items-center gap-2.5 rounded-md px-2.5 text-sm font-medium text-muted-foreground hover:bg-hover hover:text-ink aria-[current]:bg-active aria-[current]:text-ink"
@@ -19,12 +19,8 @@ const sideHeadClass = "px-2.5 pt-1 pb-0.5 text-2xs font-medium text-faint"
 
 export function Sidebar({ onSearch }: { onSearch: () => void }) {
   const { model, specs, currentId, openSpec } = useSpecData()
-  const { view, setView } = useUI()
-  const s = model.spec
-  const counts = viewCounts(s)
+  const heads = outline(docText(model.spec))
   const mac = isMac()
-  const views = viewsFor(s)
-  const groups = [...new Set(views.map((v) => VIEW_META[v].group))].map((g) => [g, views.filter((v) => VIEW_META[v].group === g)] as const)
   return (
     <aside className="flex flex-col overflow-y-auto border-r border-line bg-side px-2.5 py-3 max-md:sticky max-md:top-0 max-md:z-10 max-md:flex-row max-md:items-center max-md:gap-1.5 max-md:overflow-x-auto max-md:border-r-0 max-md:border-b max-md:px-2.5 max-md:py-1.5">
       <div className="flex items-center gap-2.25 px-2.5 pt-1 pb-4 font-semibold tracking-[-0.01em] max-md:p-0 max-md:pr-1">
@@ -51,7 +47,7 @@ export function Sidebar({ onSearch }: { onSearch: () => void }) {
         <Kbd className="ml-auto max-md:hidden">{mac ? "⌘" : "Ctrl"} K</Kbd>
       </Button>
 
-      {/* 複数のスペックを1つの HTML にまとめたときは、スペックの切り替えとビューの切り替えが並ぶので、見出しで分ける */}
+      {/* 複数のスペックを1つの HTML にまとめたときは、スペックの切り替えと目次が並ぶので、見出しで分ける */}
       {specs.length > 1 && (
         <div className="mb-4 flex flex-col gap-1 max-md:hidden">
           <h2 className={sideHeadClass}>スペック</h2>
@@ -72,34 +68,25 @@ export function Sidebar({ onSearch }: { onSearch: () => void }) {
         </div>
       )}
 
-      <nav className="flex flex-col gap-4 max-md:flex-row max-md:gap-1.5" aria-label="ビュー">
-        {groups.map(([g, vs], gi) => (
-          // 設計と実装のビューは、見出しと間隔で別のまとまりに見せる(狭い幅では区切り線)
-          <div key={g} className={cn("flex flex-col gap-1 max-md:flex-row", gi > 0 && "max-md:border-l max-md:border-line max-md:pl-1.5")}>
-            {(groups.length > 1 || specs.length > 1) && <h2 className={cn(sideHeadClass, "max-md:hidden")}>{groups.length > 1 ? g : "選んだスペックの中身"}</h2>}
-            {vs.map((v) => {
-              const M = VIEW_META[v]
-              return (
-                <a
-                  key={v}
-                  href={`#${v}`}
-                  className={sideItemClass}
-                  aria-current={(views.includes(view) ? view : views[0]) === v ? "page" : undefined}
-                  aria-label={M.label}
-                  onClick={(e) => {
-                    e.preventDefault()
-                    setView(v)
-                  }}
-                >
-                  <M.icon size={15} strokeWidth={1.75} aria-hidden="true" />
-                  <span className="max-md:hidden">{M.label}</span>
-                  {counts[v] !== undefined && <span className="ml-auto text-xs text-faint tabular-nums max-md:hidden">{counts[v]}</span>}
-                </a>
-              )
-            })}
-          </div>
-        ))}
-      </nav>
+      {/* 文書の目次。押すとその見出しへ送る。狭い幅では上のバーに収まらないので出さない(検索から見出しへ飛べる) */}
+      {heads.length > 0 && (
+        <nav className="flex flex-col gap-0.5 max-md:hidden" aria-label="目次">
+          <h2 className={sideHeadClass}>目次</h2>
+          {heads.map((h, i) => (
+            <a
+              key={i}
+              href="#"
+              className={cn(sideItemClass, "h-auto min-h-7 py-1 text-[13px] leading-snug", h.level === 3 && "pl-5 font-normal")}
+              onClick={(e) => {
+                e.preventDefault()
+                jumpToHeading(i)
+              }}
+            >
+              <span className="min-w-0 wrap-anywhere">{h.text}</span>
+            </a>
+          ))}
+        </nav>
+      )}
       <Controls />
     </aside>
   )

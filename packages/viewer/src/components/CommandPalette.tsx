@@ -1,10 +1,10 @@
 import { useState } from "react"
-import { Braces, CircleHelp, Copy, Database, Lightbulb, Users, Workflow, Zap } from "lucide-react"
-import { CommandDialog, Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandShortcut } from "@/components/ui/command"
-import { Kbd } from "@/components/ui/kbd"
-import { KIND, viewsFor, type RefKind } from "../lib/model"
+import { Braces, CircleHelp, Copy, Database, Hash, Lightbulb, Users, Workflow, Zap } from "lucide-react"
+import { CommandDialog, Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command"
+import { docText, jumpToHeading, outline } from "../lib/doc"
+import { KIND, type RefKind } from "../lib/model"
 import { useSpecData, useUI } from "../lib/store"
-import { KindGlyph, VIEW_META } from "./parts"
+import { KindGlyph } from "./parts"
 import { copyText } from "../lib/clipboard"
 
 /** 検索に出す種類と並び(ゾーンは出さない)。部品は種類ごとのアイコンで出す */
@@ -29,7 +29,8 @@ function Hi({ text, q }: { text: string; q: string }) {
 
 export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
   const { model } = useSpecData()
-  const { setView, go } = useUI()
+  const { go } = useUI()
+  const heads = outline(docText(model.spec))
   const groups = (Object.keys(KIND_ICON2) as RefKind[]).map((kind) => ({
     kind,
     label: KIND[kind].label,
@@ -39,7 +40,7 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
   const run = (value: string) => {
     onOpenChange(false)
     setQ("")
-    if (value.startsWith("view:")) setView(value.slice(5) as never)
+    if (value.startsWith("head:")) jumpToHeading(Number(value.slice(5)))
     else if (value === "act:copy") void copyText(JSON.stringify(model.spec, null, 2))
     else go(value.slice(4))
   }
@@ -53,23 +54,19 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
       title="検索・移動"
     >
       <Command loop filter={filter}>
-        <CommandInput value={q} onValueChange={setQ} aria-label="検索" placeholder="部品、API、ストーリー、ビューを検索…" />
+        <CommandInput value={q} onValueChange={setQ} aria-label="検索" placeholder="見出し、部品、API、ストーリーを検索…" />
         <CommandList>
           <CommandEmpty>見つかりません</CommandEmpty>
-          <CommandGroup heading="ビュー">
-            {viewsFor(model.spec).map((v) => {
-              const M = VIEW_META[v]
-              return (
-                <CommandItem key={v} value={`view:${v}`} keywords={[M.label]} onSelect={run}>
-                  <M.icon size={15} strokeWidth={1.75} aria-hidden="true" />
-                  <Hi text={M.label} q={q} />
-                  <CommandShortcut>
-                    <Kbd>{M.key}</Kbd>
-                  </CommandShortcut>
+          {heads.length > 0 && (
+            <CommandGroup heading="見出し">
+              {heads.map((h, i) => (
+                <CommandItem key={i} value={`head:${i}`} keywords={[h.text]} onSelect={run}>
+                  <Hash size={15} strokeWidth={1.75} aria-hidden="true" />
+                  <Hi text={h.text} q={q} />
                 </CommandItem>
-              )
-            })}
-          </CommandGroup>
+              ))}
+            </CommandGroup>
+          )}
           {groups.map((g) =>
             g.items.length ? (
               <CommandGroup key={g.kind} heading={g.label}>

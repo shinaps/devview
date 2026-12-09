@@ -1,38 +1,9 @@
 import type { Impact } from "@shinaps/devview-schema"
 import { ArrowRight } from "lucide-react"
 import { Fragment } from "react"
-import { Card, CardHead, chipsClass, Page, RefChip, RowId, SevereBadge } from "../components/parts"
+import { Card, CardHead, chipsClass, RefChip, RowId, SevereBadge } from "../components/parts"
 import { impactFacts, severeLabel } from "../lib/model"
-import { useSpecData, useUI } from "../lib/store"
 import { cn } from "../lib/utils"
-import { ArchCanvas } from "./ArchCanvas"
-
-/**
- * 影響のビュー。1件ずつ大きなカードで読み、選んだ影響が構成図のどこに及ぶかを横で見る。
- * 広い画面ではカードと構成図を左右に並べ、構成図はスクロールしても見えるように留める。狭い画面では構成図を上に置く
- */
-export function Impacts() {
-  const { model } = useSpecData()
-  const { selected, select } = useUI()
-  return (
-    <Page title="影響" sub="この変更が、既存のデータ・ほかの処理・費用・利用者の体験に波及すること">
-      <div className="@container">
-        <div className="grid gap-6 @min-[1100px]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-          <div className="@min-[1100px]:order-2">
-            <div className="@min-[1100px]:sticky @min-[1100px]:top-6">
-              <ArchCanvas compact />
-            </div>
-          </div>
-          <div>
-            {model.spec.impacts.map((x) => (
-              <ImpactCard key={x.id} impact={x} selected={selected === x.id} onSelect={() => select(x.id, { inspector: false })} />
-            ))}
-          </div>
-        </div>
-      </div>
-    </Page>
-  )
-}
 
 /**
  * 影響1件のカード。一覧の1行に詰めると、きっかけ・起きること・性質の区別がつかないので、1件ずつ場所を取る。

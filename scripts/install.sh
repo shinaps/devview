@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# devview の CLI とスキル(devview-design・devview-review)を、origin main の最新版でインストールする。何度実行してもよく、2回目以降は最新版への更新になる。
+# devview の CLI とスキル(devview)を、origin main の最新版でインストールする。何度実行してもよく、2回目以降は最新版への更新になる。
 # CLI とスキルはこのリポジトリへのリンクなので、リポジトリを最新にしてビルドすれば、両方とも最新版になる。
 # 既にある別のファイル・別の場所へのリンクは上書きせず、知らせて止まる(利用者が自分で置いたものを壊さない)。
 set -euo pipefail
@@ -37,11 +37,10 @@ link() {
   ln -s "$target" "$dest"
 }
 link packages/cli/bin/devview.js "$bin_dir/devview"
-link .claude/skills/devview-design "$skills_dir/devview-design"
-link .claude/skills/devview-review "$skills_dir/devview-review"
+link .claude/skills/devview "$skills_dir/devview"
 
-# 改名前の名前(specview・design-spec)のリンクは、devview の前身を指すものだけ外す(利用者が置いた別物は触らない)
-for old in "$bin_dir/specview:packages/cli/bin/specview.js" "$skills_dir/design-spec:.claude/skills/design-spec"; do
+# 前の名前(specview・design-spec・devview-design・devview-review)のリンクは、devview の前身を指すものだけ外す(利用者が置いた別物は触らない)
+for old in "$bin_dir/specview:packages/cli/bin/specview.js" "$skills_dir/design-spec:.claude/skills/design-spec" "$skills_dir/devview-design:.claude/skills/devview-design" "$skills_dir/devview-review:.claude/skills/devview-review"; do
   if ours "${old%%:*}" "${old#*:}"; then rm "${old%%:*}" && echo "古いリンク ${old%%:*} を外しました"; fi
 done
 
@@ -49,4 +48,4 @@ done
 (cd /tmp && node "$bin_dir/devview" check "$home/examples" >/dev/null)
 case ":$PATH:" in *":$bin_dir:"*) ;; *) echo "注意: $bin_dir が PATH にありません。シェルの設定で PATH に足してください(スキルは PATH になくても DEVVIEW_HOME から呼べます)。" >&2 ;; esac
 [ "$home" = "$default_home" ] || echo "注意: 既定と別の場所なので、シェルの設定で DEVVIEW_HOME=$home を入れてください。" >&2
-echo "devview $(git -C "$home" rev-parse --short HEAD) をインストールしました(CLI: $bin_dir/devview、スキル: $skills_dir/devview-design・devview-review)"
+echo "devview $(git -C "$home" rev-parse --short HEAD) をインストールしました(CLI: $bin_dir/devview、スキル: $skills_dir/devview)"

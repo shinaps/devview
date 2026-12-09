@@ -1,1 +1,0 @@
-../devview-design/devview.md
