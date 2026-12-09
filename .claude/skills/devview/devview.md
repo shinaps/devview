@@ -43,7 +43,7 @@ devview やこのスキルの問題に気づいたら、作業中のプロジェ
 - **意味を書き、見せ方は任せる。** データには何があるか・何が変わるか・何を決めてほしいかを書く。図の向き・左右の分け方・配置・大きさは devview がデータと表示する場所から決めるので、指定しない。
 - **見落とすと困ることは本文に。** 吹き出しや再生、図の端の小さな字だけに置かない。判断を左右することは地の文か囲み(`> [!WARNING]` など)にも書く。
 - **文書だけで全部わかるように書く。** 部品は詳しい中身を最初から全部出し、押して開く所はない。判断に要る詳細は、読む流れの中でその話をしている所に部品として置く(後ろの一覧や別の場所に追いやらない)。
-- 手順図の説明は再生しないと読めない。見落とすと困る要点はデータの手順の `note` に書き、同じ文を図の前後の地の文にも書く(check が確かめる)。
+- 手順の説明は `say` に書く。見落とすと困る手順には `must: true` を付ける(図の上に注意の囲みで出るので、本文に書き写さない)。
 - 書けるものの一覧と見た目は、devview リポジトリの部品カタログ(`catalog/parts.md`)にある。
 
 文書だけで使えるもの(Markdown):
@@ -65,10 +65,11 @@ devview やこのスキルの問題に気づいたら、作業中のプロジェ
 
 データ(JSON)の要素を使うもの:
 
-- `` ```devview E-1 I-2 `` : 要素ごとに、その種類の部品を出す。見るべき所(`R-n`)も指せる。ストーリーとフローは同じ部品で、上に誰が・何を・なぜ、下に手順図(再生もできる)
-- `` ```devview arch api files `` : 構成図。書いた部品(ゾーンも可)を強調する。何も書かなければ全体。インフラ構成図にも使う(部品の `service` でクラウドのサービスを、ゾーンの `provider` と `in` でアカウント・リージョン・VPC の入れ子を書く)。データとは別の構成図を1枚だけ見せたいときは、中に `{ "zones": [...], "components": [...], "connections": [...] }` を書く
-- `` ```devview er users photos `` : ER図(何も書かなければ全テーブル)。列の `ref`(外部キーの参照先)と `null` から線と何対何かを描く。列の `change`(新規・変更・削除)と、変更の列の `before`(変わった属性の変更前の値だけ)を書けば、変わったテーブルは自動で左に変更前・右に変更後の箱に分かれる。マイグレーションのレビューにも
-- `` ```devview list api `` : 一覧。`api` / `stories` / `data` / `impacts` / `decisions` / `questions` / `review`(実装レビューの結果)
+- `` ```devview E-1 api files users photos `` : 見せたい要素の ID を並べるだけ。部品は ID の種類で決まる。部品・ゾーンは1枚の構成図にまとめて強調し、外部キーでつながったテーブルは ER 図、ほかは API・影響・ストーリーなどその種類の部品になる。見るべき所(`R-n`)も指せる
+- `` ```devview components `` / `` ```devview tables `` : 全体の構成図 / すべてのテーブルの ER 図
+- `` ```devview api `` : 種類の名前を1つだけ書くと一覧。`api` / `stories` / `data` / `impacts` / `decisions` / `questions` / `review`(実装レビューの結果)
+- 構成図は、部品の `service` でクラウドのサービスを、ゾーンの `provider` と `in` でアカウント・リージョン・VPC の入れ子を書けば、インフラ構成図になる。データとは別の構成図を1枚だけ見せたいときは、`` ```devview `` の中に `{ "zones": [...], "components": [...], "connections": [...] }` を書く
+- テーブルの列に `change`(新規・変更・削除)と、変更の列の `before`(変わった属性の変更前の値だけ)を書けば、変わったテーブルは ER 図で自動で左に変更前・右に変更後の箱に分かれる
 - 文の中の `[[E-1]]` は、その要素へのチップになる(名前だけ。中身はその要素の部品を置いて見せる)
 
 データに書いたのに文書に出てこない要素と、チップだけで部品を置いていない要素は check が知らせる。
@@ -100,7 +101,7 @@ devview やこのスキルの問題に気づいたら、作業中のプロジェ
 | `connections[]` | **`from`**(部品 id), **`to`**(部品 id), `label`(短い動詞), `async`, `both`(双方向), `change` |
 | `stories[]` | **`id`** `US-n`, **`who`**, **`want`**, `why`, `acceptance[]`, `refs[]`(実現する `F-n` / `E-n` / 部品 id) |
 | `flows[]` | **`id`** `F-n`, **`title`**, **`participants[]`**(フローに出てくる部品 id), **`steps[]`** |
-| `flows[].steps[]` | **`from`**(participants のどれか), **`to`**(participants のどれか), **`label`**(何をするかを短く(例: 写真の URL をもらう)。図では「from → to: label」と1行で読む), `type`(`call` 既定 / `return` / `async`), `note`(見落とすと困る要点(短く)。手順図では再生しないと読めないので、同じことを文書の地の文にも書く(check が確かめる)。ただの説明は say に書く), `say`(再生のときに図と一緒に読ませる説明(1〜2文)。何が起きて、なぜそうするかを語るように書く。なければ note を出す), `story` `US-n`, `change` |
+| `flows[].steps[]` | **`from`**(participants のどれか), **`to`**(participants のどれか), **`label`**(何をするかを短く(例: 写真の URL をもらう)。図では「from → to: label」と1行で読む), `type`(`call` 既定 / `return` / `async`), `must`(見落とすと困る要点なら true。再生しなくても読めるよう、その手順の say を手順図のすぐ上に注意の囲みで出す), `say`(その手順の説明(1〜2文)。何が起きて、なぜそうするかを語るように書く。再生のときに図と一緒に出す), `story` `US-n`, `change` |
 | `endpoints[]` | **`id`** `E-n`, **`method`**(`GET` / `POST` / `PUT` / `PATCH` / `DELETE`), **`path`**, **`component`**, `summary`, `auth`, `cache`(どこで・どれだけ・何で破棄するか。しないなら「しない」), `calls[]`(この API の処理がたどる部品のつながり。呼び出し元からその先のストアまで), `change`, `replacedBy`, `request[]`, **`response {status, fields}`**, `errors[]` |
 | `endpoints[].calls[]` | `from`(省くとこの API の部品), **`to`**(部品 id), `label`(短い動詞), `async`, `both`(双方向), `change` |
 | `endpoints[].request[]`・`endpoints[].response.fields[]` | **`name`**, `in`(`path` / `query` / `header` / `body` 既定), **`type`**, `required`, `desc`, `change`, `fields[]`(中身を入れ子で) |
@@ -133,7 +134,7 @@ devview やこのスキルの問題に気づいたら、作業中のプロジェ
 ### ストーリーとフロー
 
 - ストーリーは利用者から見た価値の単位。受け入れ条件は確かめられる文で書く。
-- ステップには実現するストーリーを `story` で付け、補足は `note` に1文で。再生すると図の線のそばに `say`(なければ `note`)が吹き出しで出るので、流れを人に説明したいフローでは、何が起きて、なぜそうするのかを `say` に1〜2文で語るように書く。返り値が大事なときだけ `type: "return"`、非同期は `type: "async"`(つながりにも `async: true`)。
+- ステップには実現するストーリーを `story` で付ける。再生すると図の線のそばに `say` が吹き出しで出るので、流れを人に説明したいフローでは、何が起きて、なぜそうするのかを `say` に1〜2文で語るように書く。返り値が大事なときだけ `type: "return"`、非同期は `type: "async"`(つながりにも `async: true`)。
 
 ### ひな形
 
@@ -151,7 +152,7 @@ devview やこのスキルの問題に気づいたら、作業中のプロジェ
   "flows": [{ "id": "F-1", "title": "アップロード", "participants": ["web", "api", "photos"], "steps": [
     { "from": "web", "to": "api", "label": "URL発行", "story": "US-1" },
     { "from": "api", "to": "web", "label": "URL", "type": "return", "story": "US-1" },
-    { "from": "web", "to": "photos", "label": "PUT", "story": "US-1", "note": "Worker を通さず直接送る。", "say": "画面はもらった URL に写真を直接送ります。Worker を通らないので、大きさの上限にかかりません。" }
+    { "from": "web", "to": "photos", "label": "PUT", "story": "US-1", "must": true, "say": "画面はもらった URL に写真を直接送ります。Worker を通らないので、大きさの上限にかかりません。" }
   ] }],
   "endpoints": [{ "id": "E-1", "method": "POST", "path": "/photos/upload-url", "component": "api", "summary": "署名付きURLを返す。", "auth": "セッション", "cache": "しない", "calls": [{ "from": "web", "to": "api", "label": "POST /photos/upload-url" }, { "to": "photos", "label": "署名付きURLを作る" }], "change": "new",
     "request": [{ "name": "size", "type": "number", "required": true, "desc": "バイト数。" }],

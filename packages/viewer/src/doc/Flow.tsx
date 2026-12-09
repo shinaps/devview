@@ -1,4 +1,5 @@
 import type { Endpoint, Field, Flow } from "@shinaps/devview-schema"
+import { Markdown } from "../components/Markdown"
 import { ArrowDownToLine, ArrowUpFromLine, Workflow } from "lucide-react"
 import type { ReactNode } from "react"
 import { TableCell, TableRow } from "@/components/ui/table"
@@ -132,6 +133,12 @@ export function FlowBlock({ flow, first, anchor }: { flow: Flow; first?: boolean
           <ReviewOf id={flow.id} label />
         </span>
       </div>
+      {/* 見落とすと困る手順(must)の説明は、再生しなくても読めるよう図の上に注意の囲みで出す(書き手が本文に書き写さなくてよいように) */}
+      {flow.steps.some((s) => s.must && s.say) && (
+        <div data-must className="px-4.5 pt-2 text-sm">
+          <Markdown text={"> [!WARNING]\n" + flow.steps.flatMap((s, i) => (s.must && s.say ? [`> **手順 ${i + 1}** ${s.say}`] : [])).join("\n>\n")} />
+        </div>
+      )}
       <FlowSteps flow={flow} />
     </section>
   )

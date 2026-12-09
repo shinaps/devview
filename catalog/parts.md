@@ -296,24 +296,24 @@ API ごとのカードに、説明・受け取る項目・返す項目・エラ�
 
 ### ER図
 
-`devview er` の後ろにテーブル名を書くと、そのテーブルの ER 図を出します(書かなければすべて)。データの列に、外部キーの参照先(`ref`: `テーブル名.列名`)と NULL を許すか(`null`)を書くと線を引きます。線の端の印と「1」「N」「0..1」で何対何かを読めます(外部キーの列が `UQ` なら1対1)。列の変わったテーブルは箱が変更前と変更後の左右に分かれるので(下の「ER図の変更前と変更後」)、マイグレーションのレビューにも使えます。説明(`desc`)のある列は名前に点線の下線が付き、指を置くかキーボードで選ぶと説明が吹き出しで出ます。説明を最初から並べて見せたいときは、テーブルの部品(上)を並べます。
+`devview` の後ろに外部キーでつながったテーブルを2つ以上書くと、ER 図になります(テーブル1つならテーブルの部品)。すべてのテーブルの ER 図は `devview tables` と書きます。データの列に、外部キーの参照先(`ref`: `テーブル名.列名`)と NULL を許すか(`null`)を書くと線を引きます。線の端の印と「1」「N」「0..1」で何対何かを読めます(外部キーの列が `UQ` なら1対1)。列の変わったテーブルは箱が変更前と変更後の左右に分かれるので(下の「ER図の変更前と変更後」)、マイグレーションのレビューにも使えます。説明(`desc`)のある列は名前に点線の下線が付き、指を置くかキーボードで選ぶと説明が吹き出しで出ます。説明を最初から並べて見せたいときは、テーブルの部品(上)を並べます。
 
 ````markdown
-```devview er
+```devview tables
 ```
 ````
 
-```devview er photos users
+```devview photos users
 ```
 
 テーブルが多くても読めるように、線は参照される列の右の辺から外部キーの列の左の辺へ、構成図と同じ直交の線で結びます。テーブルに指を置くと、そのテーブルの線とつながる相手だけが強調されます。図は構成図と同じく、ボタンか Ctrl/⌘ + ホイール(ピンチ)で拡大縮小し、ドラッグで動かせます。次は EC(マルチテナントの SaaS)の15個のテーブルです。1対多・1対1(`payments.order_id` は `UQ`、`member_profiles.member_id` は主キー)・多対多の中間テーブル(`product_tags`)・自己参照(`categories.parent_id`、`members.invited_by`)・同じテーブルへの複数の外部キー(`orders` の届け先と請求先)を含みます。
 
 ````markdown
-```devview er plans tenants members member_profiles addresses stores categories products tags product_tags orders order_items payments shipments audit_logs
+```devview plans tenants members member_profiles addresses stores categories products tags product_tags orders order_items payments shipments audit_logs
 ```
 ````
 
-```devview er plans tenants members member_profiles addresses stores categories products tags product_tags orders order_items payments shipments audit_logs
+```devview plans tenants members member_profiles addresses stores categories products tags product_tags orders order_items payments shipments audit_logs
 ```
 
 ### ER図の変更前と変更後
@@ -321,16 +321,16 @@ API ごとのカードに、説明・受け取る項目・返す項目・エラ�
 列の変わったテーブル(列に `change` があるもの)は、どの ER 図でも箱が左右に分かれます。書き方を変える必要はありません。箱の左が変更前、右が変更後の列の定義で、ファイルの差分の左右表示と同じ読み方です。同じ列は同じ行に並び、追加した列は右だけに緑で、削除した列は左だけに赤で出て、反対側は空き行になります。変更した列(`change: "modified"`)は両側に並び、反対側にない語だけが濃く強調されます(索引を足したなら `IDX` だけ、型を変えたなら型だけ)。変更前の値は、列の `before` に変わった属性だけを書きます(例: `"before": { "type": "REAL", "null": true }`)。変わっていないテーブルはふつうの箱のまま、テーブルごと新規・削除したもの(テーブルの `change`)はピルの付いた1つの箱で出ます。参照先を変えた外部キーは、前の線を赤の点線、今の線を緑で引きます。関係をたどりながら、変わったテーブルだけを読み比べられます。マイグレーションのレビューに使います。
 
 ````markdown
-```devview er orders addresses members payments audit_logs tenants
+```devview orders addresses members payments audit_logs tenants
 ```
 ````
 
-```devview er orders addresses members payments audit_logs tenants
+```devview orders addresses members payments audit_logs tenants
 ```
 
 ### ストーリーとフロー
 
-ストーリーとフローは同じ部品です。上に誰が・何をしたいか・なぜと受け入れ条件、下に手順図を出します。手順図は幅いっぱいの構成図と、その下の再生の操作です。構成図では、フローがたどる線に手順の番号(①②③)が付きます。返す手順は番号が白抜き、待たない手順には印が付きます。図の下の再生ボタンを押すと、手順が順に光り、線の上をやりとりの向きに点が流れます(待たない手順の次は同時に流れ、返す手順は逆向き)。再生中は、光っている線のそばに吹き出しで、その場面の手順と説明(データの `say`、なければ `note`)が出て、図の動きと一緒に読めます(構成図に線のない手順は図の下に出ます)。説明の長い場面は長めに見せます。下のバーは時間とともに伸び、場面の区切りを越えると次の場面に変わります。区切りの間を押すとその場面に移ります。前へ・次へ・速さでも動かせ、スペースで再生/停止、←→で1場面ずつ進みます。ストーリーの ID ならそのフローをすべて、フローの ID ならそのフローだけを描きます。
+ストーリーとフローは同じ部品です。上に誰が・何をしたいか・なぜと受け入れ条件、下に手順図を出します。手順図は幅いっぱいの構成図と、その下の再生の操作です。構成図では、フローがたどる線に手順の番号(①②③)が付きます。返す手順は番号が白抜き、待たない手順には印が付きます。図の下の再生ボタンを押すと、手順が順に光り、線の上をやりとりの向きに点が流れます(待たない手順の次は同時に流れ、返す手順は逆向き)。再生中は、光っている線のそばに吹き出しで、その場面の手順と説明(データの `say`)が出て、図の動きと一緒に読めます(構成図に線のない手順は図の下に出ます)。説明の長い場面は長めに見せます。下のバーは時間とともに伸び、場面の区切りを越えると次の場面に変わります。区切りの間を押すとその場面に移ります。前へ・次へ・速さでも動かせ、スペースで再生/停止、←→で1場面ずつ進みます。ストーリーの ID ならそのフローをすべて、フローの ID ならそのフローだけを描きます。
 
 ````markdown
 ```devview US-1
@@ -348,7 +348,7 @@ API ごとのカードに、説明・受け取る項目・返す項目・エラ�
 ```devview F-1
 ```
 
-再生しないと読めない手順の説明のうち、見落とすと困る要点(データの手順の `note`)は、図の前後の文にも書きます。この例なら「URL の有効期限は5分」です(書いていなければ check が知らせます)。
+見落とすと困る手順には `must: true` を付けます。その手順の説明が、再生しなくても読めるよう図のすぐ上に注意の囲みで出ます(本文に書き写す必要はありません)。
 
 ### 影響
 
@@ -384,34 +384,34 @@ API ごとのカードに、説明・受け取る項目・返す項目・エラ�
 
 ## 一覧
 
-`devview list` の後ろに種類を書くと、データにあるその種類の要素を、埋め込んだときと同じ部品で全部並べます。種類は `api` / `stories` / `data` / `impacts` / `decisions` / `questions` / `review` です。
+`devview` の後ろに種類の名前を1つだけ書くと、データにあるその種類の要素を、埋め込んだときと同じ部品で全部並べます。種類は `api` / `stories` / `data` / `impacts` / `decisions` / `questions` / `review` です。
 
 ````markdown
-```devview list review
+```devview review
 ```
 ````
 
-```devview list review
+```devview review
 ```
 
 ````markdown
-```devview list data
+```devview data
 ```
 ````
 
-```devview list data
+```devview data
 ```
 
 ## 構成図
 
-`arch` の後ろに部品(またはゾーン)の ID を書くと、それを強調します。何も書かなければ全体を出します。役割(データの `desc`)のある部品は名前に点線の下線が付き、指を置くかキーボードで選ぶと、その箱のそばに吹き出しで役割が出ます(図の箱には名前と技術だけを入れ、線と部品を読みやすく保つため)。図の配置は枠に合わせて選びます。本文の列では等倍のまま列の幅に入るよう縦にも並べ、「大きく見る」で開くと横に広げます。図は最初から縮めず、枠の真ん中に置きます。
+`devview` の後ろに部品(またはゾーン)の ID を書くと、構成図になり、書いた部品を強調します。全体の構成図は `devview components` と書きます。部品と API など種類の違う ID を並べても、部品は1枚の構成図に、ほかはその種類の部品にまとめて出します(書き手は部品を選びません)。役割(データの `desc`)のある部品は名前に点線の下線が付き、指を置くかキーボードで選ぶと、その箱のそばに吹き出しで役割が出ます(図の箱には名前と技術だけを入れ、線と部品を読みやすく保つため)。図の配置は枠に合わせて選びます。本文の列では等倍のまま列の幅に入るよう縦にも並べ、「大きく見る」で開くと横に広げます。図は最初から縮めず、枠の真ん中に置きます。
 
 ````markdown
-```devview arch api files
+```devview api files
 ```
 ````
 
-```devview arch api files
+```devview api files
 ```
 
 部品の ID だけを書いても、その部品を強調した構成図になります。
@@ -438,10 +438,10 @@ API ごとのカードに、説明・受け取る項目・返す項目・エラ�
 
 クラウドの公式アイコンを使いたいときは、利用者が自分で入手した画像(SVG / PNG)を置き、部品の `icon` にデータの JSON からの相対パスを書きます。書き出す HTML には、使った画像だけが入ります。
 
-データの部品とは別の構成図を1枚だけ見せたいときは、`devview arch` の中に、zones・components・connections の JSON をその場で書きます(データに書いた部品とは混ざりません)。下は Google Cloud・Cloudflare・AWS を混ぜた例です。
+データの部品とは別の構成図を1枚だけ見せたいときは、`devview` の中に、zones・components・connections の JSON をその場で書きます(データに書いた部品とは混ざりません)。下は Google Cloud・Cloudflare・AWS を混ぜた例です。
 
 `````markdown
-```devview arch
+```devview
 {
   "zones": [
     {"id": "user", "name": "利用者の端末"},
@@ -481,7 +481,7 @@ API ごとのカードに、説明・受け取る項目・返す項目・エラ�
 ```
 `````
 
-```devview arch
+```devview
 {
   "zones": [
     {"id": "user", "name": "利用者の端末"},

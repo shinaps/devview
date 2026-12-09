@@ -1,4 +1,4 @@
-import { fencePath, LIST_KINDS, parseDoc, parseInlineArch, type DocBlock, type ListKind, type Story } from "@shinaps/devview-schema"
+import { embedGroups, fencePath, LIST_KINDS, parseDoc, parseInlineArch, type DocBlock, type ListKind, type Story } from "@shinaps/devview-schema"
 import { useMemo, useRef, useState, type ReactNode } from "react"
 import { Card, CardHead, Checks, chipsClass, CodeBlock, CodeLine, RefChip, RowId } from "../components/parts"
 import { Toc } from "../components/Shell"
@@ -231,15 +231,29 @@ function Block({ block: b }: { block: DocBlock }) {
         </Part>
       )
     case "embed":
-      return (
-        // ボタンが最後の子に入るので、最後の部品の下の余白は「後ろから2番目」で消す
-        <Part name="embed" label={b.ids.join(" ")} className="text-sm leading-normal [&>*:nth-last-child(2)]:mb-0">
-          {b.ids.map((id) => (
-            <Embed key={id} id={id} />
-          ))}
-        </Part>
-      )
+      return <Embeds ids={b.ids} />
   }
+}
+
+/** 並べた ID を、種類ごとの部品にして出す(部品・ゾーンは構成図、つながったテーブルは ER 図、ほかはカード) */
+function Embeds({ ids }: { ids: string[] }) {
+  const { model } = useSpecData()
+  return embedGroups(model.spec, ids).map((g) =>
+    g.kind === "arch" ? (
+      <Part key={g.ids.join(" ")} name="arch" label="構成図" className="text-sm leading-normal">
+        <ArchCanvas highlight={g.ids} />
+      </Part>
+    ) : g.kind === "er" ? (
+      <ErBlock key={g.ids.join(" ")} ids={g.ids} />
+    ) : (
+      // ボタンが最後の子に入るので、最後の部品の下の余白は「後ろから2番目」で消す
+      <Part key={g.ids.join(" ")} name="embed" label={g.ids.join(" ")} className="text-sm leading-normal [&>*:nth-last-child(2)]:mb-0">
+        {g.ids.map((id) => (
+          <Embed key={id} id={id} />
+        ))}
+      </Part>
+    ),
+  )
 }
 
 /** ID の種類に合わせた部品。どれも詳しい中身を最初から全部出す(押して開く所は作らない) */
@@ -366,7 +380,7 @@ function StoryFlow({ id }: { id: string }) {
 }
 
 /**
- * 一覧(```devview list <種類>)。その種類の要素を、文書に埋め込んだときと同じ詳しい部品で全部並べる。実装レビューは結果の一覧。
+ * 一覧(```devview <種類>)。その種類の要素を、文書に埋め込んだときと同じ詳しい部品で全部並べる。実装レビューは結果の一覧。
  * ストーリーは手順図ごと出す(どのストーリーにも属さないフローは単独で)
  */
 function ListBlock({ what }: { what: ListKind }) {

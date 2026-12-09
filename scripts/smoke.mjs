@@ -572,7 +572,7 @@ const checkServe = async () => {
   await check("壊れた JSON", "読めません", () => put("a.json", "{ broken"))
   await check("直す", src.feature.title, () => put("a.json", src))
   // 文書(.md)を保存しても読み直す
-  await check("文書を足す", "文書の保存", () => put("a.md", "## 文書の保存\n\n```devview list api\n```\n"))
+  await check("文書を足す", "文書の保存", () => put("a.md", "## 文書の保存\n\n```devview api\n```\n"))
   await check("文書を消す", src.feature.title, () => rmSync(join(live, "a.md")))
   await check("feature.id を変える", src.feature.title, () => put("a.json", { ...src, feature: { ...src.feature, id: "renamed" } }))
   // データのない、文書だけのスペック: 題は最初の # 見出しから。チェックリスト・囲み・表・時系列・状態遷移・ファイルツリー・数値・比較・グラフ・トレースが描かれる

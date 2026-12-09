@@ -13,8 +13,8 @@ const STEP_MS = 1800
 const CHAR_MS = 110
 const MAX_MS = 8000
 
-/** 再生のときに図と一緒に出す説明。say がなければ note */
-const sayOf = (s: Flow["steps"][number]) => s.say || s.note || ""
+/** 再生のときに図と一緒に出す説明 */
+const sayOf = (s: Flow["steps"][number]) => s.say ?? ""
 const RATES = [0.5, 1, 2]
 
 /**

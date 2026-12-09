@@ -9,14 +9,14 @@ export function docText(spec: Spec): string {
   if (spec.doc?.trim()) return spec.doc
   const parts: string[] = []
   const block = (head: string, body: string) => parts.push(`## ${head}\n\n\`\`\`devview ${body}\n\`\`\``)
-  if (spec.components.length) block("構成", "arch")
-  if (spec.review) block("実装レビューの結果", "list review")
-  if (spec.impacts.length) block("影響", "list impacts")
-  if (spec.stories.length || spec.flows.length) block("ストーリー", "list stories")
-  if (spec.endpoints.length) block("API", "list api")
-  if (spec.data.tables.length || spec.data.buckets.length) block("データ", "list data")
-  if (spec.decisions.length) block("判断", "list decisions")
-  if (spec.questions.length) block("未決事項", "list questions")
+  if (spec.components.length) block("構成", "components")
+  if (spec.review) block("実装レビューの結果", "review")
+  if (spec.impacts.length) block("影響", "impacts")
+  if (spec.stories.length || spec.flows.length) block("ストーリー", "stories")
+  if (spec.endpoints.length) block("API", "api")
+  if (spec.data.tables.length || spec.data.buckets.length) block("データ", "data")
+  if (spec.decisions.length) block("判断", "decisions")
+  if (spec.questions.length) block("未決事項", "questions")
   return parts.join("\n\n")
 }
 

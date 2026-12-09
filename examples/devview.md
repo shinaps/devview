@@ -28,7 +28,7 @@
 
 Claude Code がスキルに沿ってスペックを書き、`check` で確かめ、`serve` か書き出した HTML で人が見ます。
 
-```devview arch skill spec check serve viewer
+```devview skill spec check serve viewer
 ```
 
 ```devview US-1
@@ -51,13 +51,13 @@ serve 中にスペックを保存すると、開いているビューアがす�
 
 ## 実装レビューの結果
 
-```devview list review
+```devview review
 ```
 
 ## ストーリーと判断
 
-```devview list stories
+```devview stories
 ```
 
-```devview list decisions
+```devview decisions
 ```

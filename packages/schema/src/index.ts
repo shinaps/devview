@@ -201,8 +201,8 @@ export const Step = z.object({
   to: doc(Id, "participants のどれか"),
   label: doc(Text, "何をするかを短く(例: 写真の URL をもらう)。図では「from → to: label」と1行で読む"),
   type: doc(z.enum(["call", "return", "async"]).optional(), "`call` 既定 / `return` / `async`"),
-  note: doc(Text.optional(), "見落とすと困る要点(短く)。手順図では再生しないと読めないので、同じことを文書の地の文にも書く(check が確かめる)。ただの説明は say に書く"),
-  say: doc(Text.optional(), "再生のときに図と一緒に読ませる説明(1〜2文)。何が起きて、なぜそうするかを語るように書く。なければ note を出す"),
+  must: doc(z.boolean().optional(), "見落とすと困る要点なら true。再生しなくても読めるよう、その手順の say を手順図のすぐ上に注意の囲みで出す"),
+  say: doc(Text.optional(), "その手順の説明(1〜2文)。何が起きて、なぜそうするかを語るように書く。再生のときに図と一緒に出す"),
   /** 図では連続する同じストーリーのステップを帯でまとめる */
   story: doc(Id.optional(), "US-n"),
   change: Change.optional(),
@@ -504,12 +504,12 @@ export function specCodes(spec: Spec) {
 
 /**
  * 文書の中身。Markdown の地の文と、埋め込みのブロックに分ける。check とビューアが同じ読み方をするよう、ここだけで読む。
- * - ```devview E-1 I-2``` : 要素(ID)ごとに、その種類の部品(API のカード・影響のカードなど)を出す。見るべき所(R-n)も指せる
- * - ```devview arch API PHOTOS``` : 構成図。部品 ID を書くと、その部品を強調する
- * - ```devview er users photos``` : ER図。テーブル名を書くとそのテーブルだけ、なければ全部。線は列の ref から引く。
- *   列の変わったテーブルは、いつも箱を変更前(左)と変更後(右)に分けて並べる(書き手が見せ方を選ばなくてよいように)
+ * - ```devview E-1 api photos users``` : 見せたい要素の ID を並べるだけ。部品は ID の種類で決まる(embedGroups):
+ *   部品・ゾーンは1枚の構成図(強調付き)、外部キーでつながったテーブルは ER 図、ほかはその種類のカード。見るべき所(R-n)も指せる
+ * - ```devview components``` / ```devview tables``` : 全体の構成図 / すべてのテーブルの ER 図
+ * - ```devview``` + 中身の JSON(zones・components・connections) : データとは別の構成図をその場で描く
  * - ```diff path/to/file.ts:58``` + 中身(unified 形式) : 左右に並べた差分
- * - ```devview list api``` : 一覧(LIST_KINDS)。データにあるその種類の要素を並べる
+ * - ```devview api``` : 種類の名前を1つだけ書くと一覧(LIST_KINDS)。データにあるその種類の要素を並べる
  * - ```timeline``` + 「時刻 出来事」の行 : 時系列
  * - ```states``` + 「状態 -> 状態: きっかけ」の行 : 状態遷移図
  * - ```tree``` + 字下げしたパスの行(後ろに + / ~ / - と説明) : ファイルツリー
@@ -653,8 +653,19 @@ export function parseDoc(md: string): DocBlock[] {
     for (; j < lines.length && !lines[j].startsWith(fence); j++) body.push(lines[j])
     const line = i + 1
     const words = rest.split(/[\s,]+/).filter(Boolean)
+    // 書き手は ID か種類の名前を書くだけ。どの部品で見せるかは、ID の種類から devview が決める(embedGroups)
     if (lang === "devview")
-      out.push(words[0] === "arch" ? { type: "arch", ids: words.slice(1), ...(body.join("").trim() ? { inline: body.join("\n") } : {}), line } : words[0] === "er" ? { type: "er", ids: words.slice(1), line } : words[0] === "list" ? { type: "list", what: words[1] ?? "", line } : { type: "embed", ids: words, line })
+      out.push(
+        body.join("").trim()
+          ? { type: "arch", ids: words, inline: body.join("\n"), line }
+          : words.length === 1 && words[0] === "components"
+            ? { type: "arch", ids: [], line }
+            : words.length === 1 && words[0] === "tables"
+              ? { type: "er", ids: [], line }
+              : words.length === 1 && words[0] in LIST_KINDS
+                ? { type: "list", what: words[0], line }
+                : { type: "embed", ids: words, line },
+      )
     else if (lang === "timeline")
       out.push({
         type: "timeline",
@@ -696,6 +707,33 @@ export const LIST_KINDS = {
   review: { label: "実装レビューの結果", ids: (s: Spec) => [...(s.review?.focus.map((x) => x.id) ?? []), ...(s.review?.items.map((x) => x.target) ?? [])] },
 } as const
 export type ListKind = keyof typeof LIST_KINDS
+
+/**
+ * ```devview の後ろに並べた ID を、見せる部品ごとにまとめる。書き手は部品を選ばず、ID の種類で決める。
+ * - 部品・ゾーンは1枚の構成図にまとめ、その部品を強調する
+ * - テーブルは、2つ以上あって外部キーでつながっていれば ER 図、そうでなければテーブルのカード
+ * - そのほか(API・影響・ストーリーなど)はその種類のカード
+ * 並びは、それぞれの種類が最初に出てきた順
+ */
+export type EmbedGroup = { kind: "arch" | "er" | "cards"; ids: string[] }
+export function embedGroups(spec: Spec, ids: string[]): EmbedGroup[] {
+  const comps = new Set([...spec.components.map((c) => c.id), ...spec.zones.map((z) => z.id)])
+  const tables = new Map(spec.data.tables.map((t) => [t.name, t]))
+  const picked = ids.filter((id) => tables.has(id))
+  const refTable = (r?: string) => (r ? (tables.has(r) ? r : r.slice(0, r.lastIndexOf("."))) : undefined)
+  const linked =
+    picked.length > 1 && picked.some((n) => tables.get(n)!.columns.some((c) => { const to = refTable(c.ref ?? c.before?.ref); return !!to && to !== n && picked.includes(to) }))
+  const groupOf = (id: string): EmbedGroup["kind"] => (comps.has(id) ? "arch" : tables.has(id) && linked ? "er" : "cards")
+  const out: EmbedGroup[] = []
+  for (const id of ids) {
+    const k = groupOf(id)
+    // 構成図と ER 図は1枚にまとめる。カードは並んだ順のまま、続くものだけまとめる
+    const g = k === "cards" ? (out.at(-1)?.kind === "cards" ? out.at(-1) : undefined) : out.find((x) => x.kind === k)
+    if (g) g.ids.push(id)
+    else out.push({ kind: k, ids: [id] })
+  }
+  return out
+}
 
 /**
  * 文書に出てくる要素の ID(埋め込み・構成図・一覧・文の中の [[ID]])。データに書いたのに文書に出てこない要素を見つけるのに使う。
@@ -757,7 +795,7 @@ const MAX_DIFF_LINES = 40
 const MAX_DOC_CHARS = 2500
 
 /**
- * 文書の中にその場で書いた構成図(```devview arch の中身の JSON: zones・components・connections)を読む。
+ * 文書の中にその場で書いた構成図(```devview の中身の JSON: zones・components・connections)を読む。
  * データ(.json)の部品とは別の図なので、データとは混ぜずに1枚のスペックとして検証する
  */
 export function parseInlineArch(text: string): { spec: Spec } | { error: string } {
@@ -928,6 +966,12 @@ export function validate(raw: unknown): Validation {
       const at = `文書 ${b.line} 行目`
       if (b.type === "embed") {
         need(b.ids.length > 0, at, "```devview の後ろに、出す要素の ID を書いてください")
+        // 部品を選ぶ言葉はなくなった(ID の種類で決める)。前の書き方を知らせる
+        const old = b.ids[0]
+        if ((old === "arch" || old === "er" || old === "list") && !all.has(old)) {
+          need(false, at, `「${old}」はなくなりました。\`\`\`devview の後ろには ID だけを書きます(部品は ID の種類で決まります)。全体の構成図は components、全テーブルの ER 図は tables、一覧は ${Object.keys(LIST_KINDS).join(" / ")} と書きます`)
+          continue
+        }
         b.ids.forEach((id) => need(all.has(id) || focusIds.has(id), at, `参照 "${id}" がありません`))
       }
       if (b.type === "arch" && b.inline !== undefined) {
@@ -963,18 +1007,6 @@ export function validate(raw: unknown): Validation {
     }
     const prose = blocks.reduce((n, b) => n + (b.type === "md" ? b.text.replace(/\s/g, "").length : 0), 0)
     if (prose > MAX_DOC_CHARS) warnings.push({ path: "doc", message: `文書の地の文が ${prose} 字あります。結論を先に、${MAX_DOC_CHARS} 字までに絞り、細部は部品に任せてください` })
-    // 手順の注記(note)は、手順図では再生しないと読めない。見落とすと困る要点なので、地の文にも書かせる。
-    // 言い換えは機械で見分けられないので、空白と句読点を除いた注記が地の文に含まれるかで見る
-    const squash = (t: string) => t.replace(/[\s、。,.!?！？「」『』()()`*_・:：]/g, "")
-    const proseText = squash(blocks.map((b) => (b.type === "md" ? b.text : "")).join(""))
-    const placedFlows = docMentions(spec, blocks, false)
-    spec.flows.forEach((f, i) => {
-      const inDoc = placedFlows.has(f.id) || spec.stories.some((st) => placedFlows.has(st.id) && st.refs.includes(f.id))
-      if (!inDoc) return
-      const miss = f.steps.flatMap((s, j) => (s.note && !proseText.includes(squash(s.note)) ? [j + 1] : []))
-      if (miss.length)
-        warnings.push({ path: `flows.${i}`, message: `${f.id} の手順 ${miss.join("・")} の注記(note)は、再生しないと読めません。大事なら同じ文を図の前後の地の文に書き、ただの説明なら say に移してください` })
-    })
     const shown = docMentions(spec, blocks)
     // 文書だけで全部わかるように、詳しい中身は押して開かせず、部品として文書に置く。[[ID]] のチップは名前だけなので、それだけでは中身が出ない
     const placed = docMentions(spec, blocks, false)
@@ -989,7 +1021,7 @@ export function validate(raw: unknown): Validation {
       else if (!placed.has(f.id)) warnings.push({ path: `review.focus.${i}`, message: `${f.id} は [[${f.id}]] で名前が出るだけで、中身が文書にありません。読む流れの所に \`\`\`devview ${f.id} で置いてください` })
     })
     if (spec.review) {
-      if (!blocks.some((b) => b.type === "list" && b.what === "review")) warnings.push({ path: "doc", message: "実装レビューの文書には、結果の一覧(```devview list review)を入れてください" })
+      if (!blocks.some((b) => b.type === "list" && b.what === "review")) warnings.push({ path: "doc", message: "実装レビューの文書には、結果の一覧(```devview review)を入れてください" })
       spec.review.items.forEach((r, i) => {
         if ((r.status === "diff" || r.status === "missing") && !shown.has(r.target))
           warnings.push({ path: `review.items.${i}`, message: `${r.target} は${r.status === "diff" ? "設計と違います" : "未実装です"}が、文書に出てきません` })

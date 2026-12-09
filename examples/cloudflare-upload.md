@@ -42,7 +42,7 @@
 ```devview D-1
 ```
 
-```devview arch web api files
+```devview web api files
 ```
 
 ```devview F-1
@@ -67,20 +67,20 @@ wrangler の設定に、キューのバインディングが残っています([
 
 ## 実装レビューの結果
 
-```devview list review
+```devview review
 ```
 
 ## API とデータ
 
-```devview list api
+```devview api
 ```
 
 写真は持ち主(users)に1対多でつながります。
 
 このマイグレーションで、photos の user_id に索引を足し、thumb_key を落とします。
 
-```devview er
+```devview tables
 ```
 
-```devview list data
+```devview data
 ```

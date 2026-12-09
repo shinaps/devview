@@ -20,7 +20,7 @@ const ASPECT_ICON: Record<FocusAspectKind, LucideIcon> = {
 const PROBLEMS: ReviewStatusKind[] = ["diff", "missing"]
 
 /**
- * 実装レビューの結果の一覧(```devview list review)。設計との違い・未実装を先に、理由とコードの場所つきで並べ、
+ * 実装レビューの結果の一覧(```devview review)。設計との違い・未実装を先に、理由とコードの場所つきで並べ、
  * 設計どおりのものは名前だけまとめる(全部を同じ重さで並べると、違う所が埋もれる)
  */
 export function ReviewList() {
