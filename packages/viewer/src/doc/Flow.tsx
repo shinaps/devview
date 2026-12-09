@@ -1,5 +1,5 @@
 import { endpointLinks, type Endpoint, type Field, type Flow } from "@shinaps/devview-schema"
-import { Markdown } from "../components/Markdown"
+import { Markdown, Prose } from "../components/Markdown"
 import { ArrowDownToLine, ArrowUpFromLine, MoveRight, Workflow } from "lucide-react"
 import { useMemo, type ReactNode } from "react"
 import { TableCell, TableRow } from "@/components/ui/table"
@@ -40,7 +40,7 @@ function Fields({ fields, optional }: { fields: Field[]; optional: string }) {
               <TableCell>
                 <FieldType>{f.type}</FieldType>
               </TableCell>
-              <TableCell className="text-muted-foreground">{f.desc}</TableCell>
+              <TableCell className="text-muted-foreground">{f.desc && <Prose text={f.desc} />}</TableCell>
             </TableRow>
           )}
         />
@@ -100,7 +100,11 @@ export function EndpointCard({ e }: { e: Endpoint }) {
                   <code className="text-err">{x.status ?? x.code}</code>
                   <span>
                     {x.status && x.code && <code className="text-xs">{x.code}</code>}
-                    {x.desc && <span className={cn(x.status && x.code && "ml-2", "text-muted-foreground")}>{x.desc}</span>}
+                    {x.desc && (
+                      <span className={cn(x.status && x.code && "ml-2", "text-muted-foreground")}>
+                        <Prose text={x.desc} />
+                      </span>
+                    )}
                   </span>
                 </li>
               ))}
@@ -224,7 +228,7 @@ export function FlowBlock({ flow, first, anchor }: { flow: Flow; first?: boolean
         */}
         {flow.steps.some((s) => s.must && s.say) && (
           <div data-must>
-            <Markdown text={"> [!WARNING]\n" + flow.steps.flatMap((s, i) => (s.must && s.say ? [`> ${circled(i + 1)} **${s.label}** ${s.say}`] : [])).join("\n>\n")} />
+            <Markdown text={"> [!WARNING]\n" + flow.steps.flatMap((s, i) => (s.must && s.say ? [`> ${circled(i + 1)} **${s.label}** ${s.say}`] : [])).join("\n>\n")} data />
           </div>
         )}
       </FlowSteps>

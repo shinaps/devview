@@ -700,14 +700,43 @@ function RefContent({ model, id, idOnly }: { model: Model; id: string; idOnly?: 
 }
 
 /**
- * IDで別の要素へ移動するチップ。ストーリーやフローはタイトルも出す。
- * 参照先がなければ警告色で出す。
+ * 文や表の中に置くチップの見た目。行の高さを越えないよう、枠と余白を文字の大きさ(em)に合わせて細くし、ID だけを1行で出す
+ * (高さの決まった箱にすると、チップのある行だけ行間が広がり、括弧との間も空いて「中( I-4 )」のように読める)。
+ * 題は文の途中で折り返して文を読めなくするので出さず、ホバーで出す
  */
-export function RefChip({ id, idOnly }: { id: string; idOnly?: boolean }) {
+export const inlineChipClass =
+  "inline-flex cursor-pointer items-baseline rounded border border-line bg-soft px-[0.3em] align-baseline font-mono text-fine leading-[1.3] whitespace-nowrap text-muted-foreground hover:border-line-2 hover:text-ink"
+
+/**
+ * IDで別の要素へ移動するチップ。ストーリーやフローはタイトルも出す。
+ * 参照先がなければ警告色で出す。inline は文や表の中に置く細い版(inlineChipClass)
+ */
+export function RefChip({ id, idOnly, inline }: { id: string; idOnly?: boolean; inline?: boolean }) {
   const { model } = useSpecData()
   const { go } = useUI()
   const ref = model.refs.get(id)
   const table = columnTable(model, id)
+  if (inline) {
+    if (!ref && !table)
+      return (
+        <span className={cn(inlineChipClass, "cursor-default border-mod text-mod")} title="参照先が見つかりません">
+          {id}
+        </span>
+      )
+    if (!ref) return (
+      <button type="button" data-copy={table} title={table} className={inlineChipClass} onClick={() => go(table!)}>
+        {id}
+      </button>
+    )
+    return (
+      <HoverCard>
+        <HoverCardTrigger render={<button type="button" data-copy={id} aria-label={ref.title ? `${id} ${ref.title}` : undefined} className={inlineChipClass} onClick={() => go(id)} />}>{id}</HoverCardTrigger>
+        <HoverCardContent>
+          <RefSummary id={id} />
+        </HoverCardContent>
+      </HoverCard>
+    )
+  }
   if (!ref && table)
     return (
       <Button variant="outline" size="xs" data-copy={table} className={chipButtonClass} onClick={() => go(table)}>

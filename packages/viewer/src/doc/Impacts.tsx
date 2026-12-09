@@ -3,6 +3,7 @@ import { ArrowRight, Coins, Target, Undo2 } from "lucide-react"
 import { Card, CardHead, chipsClass, RefChip, RowId, SevereBadge } from "../components/parts"
 import { impactFacts } from "../lib/model"
 import { cn } from "../lib/utils"
+import { Prose } from "../components/Markdown"
 
 /**
  * 影響1件のカード。一覧の1行に詰めると、きっかけ・起きること・性質の区別がつかないので、1件ずつ場所を取る。
@@ -28,9 +29,15 @@ export function ImpactCard({ impact: x }: { impact: Impact }) {
         <div className="grid content-start gap-3">
           <p className="-ml-6 flex gap-2 text-base leading-relaxed">
             <ArrowRight aria-hidden="true" className="mt-1 flex-none text-mod" />
-            <span>{x.then}</span>
+            <span>
+              <Prose text={x.then} />
+            </span>
           </p>
-          {x.why && <p className="text-sm text-muted-foreground">{x.why}</p>}
+          {x.why && (
+            <p className="text-sm text-muted-foreground">
+              <Prose text={x.why} />
+            </p>
+          )}
         </div>
         <div className="grid content-start gap-2.5 text-sm">
           {facts.map((f) => {

@@ -8,6 +8,7 @@ import { docText } from "../lib/doc"
 import { REVIEW_LABEL } from "../lib/model"
 import { useSpecData } from "../lib/store"
 import { reveal } from "../lib/utils"
+import { Prose } from "../components/Markdown"
 
 const ASPECT_ICON: Record<FocusAspectKind, LucideIcon> = {
   ux: MousePointerClick,
@@ -47,7 +48,11 @@ export function ReviewList() {
               <ReviewMark status={x.status} className="h-5.5" />
               <span className="grid min-w-0 justify-items-start gap-1">
                 <RefTag id={x.target} />
-                {x.note}
+                {x.note && (
+                  <span>
+                    <Prose text={x.note} />
+                  </span>
+                )}
                 <span className="w-full">
                   <CodeLocations code={x.code} />
                 </span>
@@ -126,7 +131,11 @@ export function FocusCard({ f }: { f: Focus }) {
               {ASPECT_LABEL[f.aspect]}
             </Badge>
           </div>
-          {f.why && <p className="ml-14 text-sm text-muted-foreground max-md:ml-0">{f.why}</p>}
+          {f.why && (
+            <p className="ml-14 text-sm text-muted-foreground max-md:ml-0">
+              <Prose text={f.why} />
+            </p>
+          )}
           {f.ask && (
             <p className="ml-14 flex gap-2 rounded-lg bg-primary-soft px-3 py-2 text-sm max-md:ml-0">
               <CircleHelp aria-hidden="true" className="mt-0.5 flex-none text-primary" />

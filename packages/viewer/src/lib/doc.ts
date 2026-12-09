@@ -24,11 +24,13 @@ const HEADING = /^(#{1,3})\s+(.*)$/
 const headsOf = (text: string) =>
   text.split("\n").flatMap((l) => {
     const m = HEADING.exec(l.trimEnd())
-    return m ? [{ level: m[1].length, text: m[2].replace(/\*\*|`|\[\[|\]\]/g, "") }] : []
+    return m ? [{ level: m[1].length, text: m[2].replace(/\[([^\]]+)\]\([^)\s]+\)/g, "$1").replace(/\*\*|`|\[\[|\]\]/g, "") }] : []
   })
 
-/** 見出しより前に置いた未決事項の部品の、目次での呼び名 */
+/** 見出しより前に置いた未決事項の部品の前に、ビューアが足す見出し */
 export const QUESTIONS_HEAD = "決めてほしいこと"
+/** 前提の置き場所を書かなかった文書の終わりに、ビューアが足す節の見出し */
+export const ASSUMPTIONS_HEAD = "前提"
 
 /**
  * 最初の見出しより前に置いた未決事項の部品(```devview Q-1 や ```devview questions)のブロックの番号。なければ -1。
@@ -46,13 +48,25 @@ export function headlessQuestions(spec: Spec, blocks: DocBlock[]): number {
 }
 
 /**
+ * ビューアが自動で足す節。questions は見出しを足す未決事項のブロックの番号(なければ -1)、end は文書の終わりに前提の節を足すか
+ * (データに前提があり、書き手が置き場所 ```devview assumptions を選ばなかったとき)。
+ * 本文の描画(Doc)と目次(outline)の両方がこれで決める(別々に決めると、目次にあって本文にない見出しや、その逆ができる)
+ */
+export function autoSections(spec: Spec, blocks: DocBlock[]) {
+  return { questions: headlessQuestions(spec, blocks), end: spec.assumptions.length > 0 && !blocks.some((b) => b.type === "assumptions") }
+}
+
+/**
  * 文書の見出し(右の目次と検索に出す)。並びは画面の [data-heading] の並びと同じ。
- * 見出しより前の未決事項の部品は、ビューアがその前に [data-heading] の目印を置くので、ここでも項目にする
+ * ビューアが自動で足す節(autoSections)の見出しも、本文に同じ見出しを出すので項目にする
  */
 export function outline(spec: Spec): { level: number; text: string }[] {
   const blocks = parseDoc(docText(spec))
-  const q = headlessQuestions(spec, blocks)
-  return blocks.flatMap((b, i) => (i === q ? [{ level: 2, text: QUESTIONS_HEAD }] : b.type === "md" ? headsOf(b.text) : []))
+  const auto = autoSections(spec, blocks)
+  return [
+    ...blocks.flatMap((b, i) => [...(i === auto.questions ? [{ level: 2, text: QUESTIONS_HEAD }] : []), ...(b.type === "md" ? headsOf(b.text) : [])]),
+    ...(auto.end ? [{ level: 2, text: ASSUMPTIONS_HEAD }] : []),
+  ]
 }
 
 /** 文書の i 番目の見出しへ送る */
