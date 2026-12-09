@@ -364,7 +364,11 @@ function splitDiff(diff: string, path: string): DiffRow[] {
  * 指を置くと説明の吹き出しが出る文字に付ける印(点線の下線)。説明を持つものにだけ付け、出ないものと見分けられるようにする。
  * 下線は文字の幅を変えないので、図の配置の計算に響かない
  */
-export const HAS_TIP = "underline decoration-dotted decoration-muted-foreground/70 decoration-[1.5px] underline-offset-[5px]"
+/**
+ * 指を置くと説明の吹き出しが出る文字の印。点線の下線を主の色で引き、指の形を「?」付きにする(説明があると気づけるように。
+ * 灰色の下線だけでは、ただの飾りや区切りに見えて見過ごされる)
+ */
+export const HAS_TIP = "underline decoration-dotted decoration-primary/75 decoration-2 underline-offset-[5px] cursor-help"
 
 export const DIFF_BG = { "-": "bg-err/10", "+": "bg-new/10", " ": "" }
 export const DIFF_NUM = { "-": "text-err", "+": "text-new", " ": "text-faint" }
