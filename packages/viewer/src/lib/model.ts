@@ -1,4 +1,4 @@
-import { CHANGE_LABEL, elements, endpointLinks, specCodes, type Bucket, type CodeRef, type Component, type Decision, type ElementKind, type Endpoint, type Flow, type Impact, type Question, type ReviewItem, type Spec, type Story, type Table, type Validation } from "@shinaps/devview-schema"
+import { CHANGE_LABEL, elements, specCodes, type Bucket, type CodeRef, type Component, type Decision, type ElementKind, type Endpoint, type Flow, type Impact, type Question, type ReviewItem, type Spec, type Story, type Table, type Validation } from "@shinaps/devview-schema"
 
 export { CHANGE_LABEL }
 
@@ -6,7 +6,7 @@ export type RefKind = ElementKind
 
 /**
  * 種類ごとの呼び名・タイトルで出すか(ID より中身の文が大事な種類)。
- * コピーの文・検索・インスペクタ・概要の見出しで同じ言葉を使う
+ * コピーの文・検索・インスペクタ・文書の部品で同じ言葉を使う
  */
 export const KIND: Record<RefKind, { label: string; titled?: boolean }> = {
   zone: { label: "ゾーン" },
@@ -76,7 +76,7 @@ export const codeKey = (c: CodeRef) => `${CODE_PREFIX}${codeText(c)}`
 /** 「テーブル名.列名」の参照なら、そのテーブル名(影響の対象は列も指せる) */
 export const columnTable = (m: Pick<Model, "refs" | "columns">, id: string): string | undefined => (m.refs.has(id) ? undefined : m.columns.get(id))
 
-export type ImpactFact = { label: string; value: string; note?: string; severe: boolean; text: string }
+type ImpactFact = { label: string; value: string; note?: string; severe: boolean; text: string }
 const fact = (label: string, value: string, severe: boolean, note?: string): ImpactFact => ({ label, value, note, severe, text: `${label}: ${value}` })
 /**
  * 影響の性質。判断に効く順に並べ、戻せない・費用増は severe(強い色で出す)。
@@ -89,7 +89,7 @@ export const impactFacts = (x: Impact) =>
     x.cost && fact("費用・負荷", x.cost, true),
     x.scope && fact("範囲", x.scope, false),
   ].filter((f): f is ImpactFact => !!f)
-/** 強く知らせる性質の札の言葉(概要の要約と影響のカードで同じにする) */
+/** 強く知らせる性質の札の言葉(影響のカードと一覧で同じにする) */
 export const severeLabel = (f: ImpactFact) => (f.label === "元に戻せるか" ? "元に戻せない" : "費用・負荷が増える")
 
 const add = (m: Map<string, Set<string>>, k: string, v: string) => {
@@ -184,13 +184,3 @@ export interface Loaded {
 
 export const REVIEW_LABEL = { ok: "設計どおり", diff: "設計と違う", missing: "未実装" } as const
 
-/**
- * API ごとの構成図に描くスペック。calls に出てくる部品とそのつながりだけにする(ゾーンは、その部品が入るものだけ)。
- * calls の from を省いた線は、その API の部品から出る
- */
-export function endpointSpec(spec: Spec, e: Endpoint): Spec {
-  const { links: connections, components: ids } = endpointLinks(e)
-  const components = spec.components.filter((c) => ids.has(c.id))
-  const zones = spec.zones.filter((z) => components.some((c) => c.zone === z.id))
-  return { ...spec, components, zones, connections }
-}

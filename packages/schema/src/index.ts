@@ -125,7 +125,7 @@ export const Endpoint = z.object({
   auth: Text.default(""),
   /** 特定の CDN やクラウドに寄せないよう自由記述にする。空なら未記入 */
   cache: doc(Text.default(""), "どこで・どれだけ・何で破棄するか。しないなら「しない」"),
-  /** API のビューで構成図として出す */
+  /** 処理がたどる部品の順。インスペクタに出し、構成図でこの API を選ぶと同じ部品が浮かぶ */
   calls: doc(z.array(Connection.extend({ from: doc(CompId.optional(), "省くとこの API の部品") })).default([]), "この API の処理がたどる部品のつながり。呼び出し元からその先のストアまで"),
   change: Change.optional(),
   replacedBy: Id.optional(),
@@ -452,12 +452,6 @@ export function docMentions(spec: Spec, blocks = parseDoc(spec.doc ?? "")): Set<
     else if (st.refs.some((r) => spec.flows.some((f) => f.id === r) && out.has(r))) out.add(st.id)
   }
   return out
-}
-
-/** どのストーリーにも紐づかない API(削除するものは除く) */
-export const unlinkedEndpoints = (spec: Spec) => {
-  const referenced = new Set(spec.stories.flatMap((s) => s.refs))
-  return spec.endpoints.filter((e) => !referenced.has(e.id) && e.change !== "removed")
 }
 
 /**

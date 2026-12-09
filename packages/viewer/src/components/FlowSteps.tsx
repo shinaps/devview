@@ -3,7 +3,7 @@ import { ArrowRight, ChevronLeft, ChevronRight, CornerDownLeft, Pause, Play } fr
 import { useEffect, useMemo, useState, type KeyboardEvent } from "react"
 import { cn } from "@/lib/utils"
 import { useSpecData } from "../lib/store"
-import { ArchCanvas } from "../views/ArchCanvas"
+import { ArchCanvas } from "../doc/ArchCanvas"
 import { Markdown } from "./Markdown"
 import { CompName, Pill } from "./parts"
 
@@ -138,7 +138,7 @@ export function FlowSteps({ flow, story }: { flow: Flow; story?: string }) {
         </ol>
         <div className="text-sm leading-normal">
           <div className="grid gap-2 @min-[760px]:sticky @min-[760px]:top-6">
-            <ArchCanvas compact route={route} />
+            <ArchCanvas route={route} />
             <Caption flow={flow} steps={active} />
             <div data-player className="flex items-center gap-1.5 rounded-lg border border-line bg-panel px-2 py-1.5 text-xs">
               <PlayerButton label="前へ" onClick={() => move(-1)}>

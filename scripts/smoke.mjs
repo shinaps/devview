@@ -228,7 +228,6 @@ for (const [name, sandbox] of Object.entries(frames)) {
           if (cut.length) throw new Error(`… で省略している: ${cut.slice(0, 3).join(" / ")}`)
         })
         // 構成図: 線のラベルが部品の下に隠れたり、ラベルどうしが重なったりしない
-        // API のビューでは、API ごとの構成図(calls があるときだけ出る)も同じく確かめる
         if (await app.locator("main .react-flow").count())
           await step(`spec ${s} ${v} labels`, async () => {
             await app.locator("main .react-flow__node-comp").first().waitFor({ timeout: 5000 })

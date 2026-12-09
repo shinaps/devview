@@ -206,6 +206,41 @@ function EndpointDetail({ model, id, back }: DetailProps) {
       <section className={groupClass}>
         <Fields request={e.request} response={e.response.fields} status={e.response.status} />
       </section>
+      {e.errors.length > 0 && (
+        <Group title="エラー">
+          <ul className="grid gap-1.5 text-sm">
+            {e.errors.map((x) => (
+              <li key={`${x.status}${x.code}`} className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-2.5">
+                <code className="text-err">{x.status}</code>
+                <span>
+                  <code className="text-xs">{x.code}</code>
+                  {x.desc && <span className="block text-xs text-muted-foreground">{x.desc}</span>}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </Group>
+      )}
+      {e.cache && (
+        <Group title="キャッシュ">
+          <p className="text-sm">{e.cache}</p>
+        </Group>
+      )}
+      {/* 処理がたどる部品の順。構成図ではこの API を選ぶと同じ部品が浮かぶ */}
+      {e.calls.length > 0 && (
+        <Group title="たどる部品">
+          <ol className="grid gap-1 text-sm">
+            {e.calls.map((k, i) => (
+              <li key={i} className="flex flex-wrap items-center gap-x-1.5">
+                <CompName model={model} id={k.from ?? e.component} />
+                <ArrowRight size={12} className="text-faint" aria-label="へ" />
+                <CompName model={model} id={k.to} />
+                <span className="text-muted-foreground">{k.label}</span>
+              </li>
+            ))}
+          </ol>
+        </Group>
+      )}
       <Related model={model} ids={back} kinds={["story"]} />
     </>
   )
@@ -322,7 +357,7 @@ export function Inspector({ shown }: { shown?: string | null }) {
     if (!previous) return
     setGoingBack(true)
     setHistory((h) => h.slice(0, -1))
-    // コードの場所はビューを持たないので、選び直すだけにする
+    // コードの場所は文書の中に場所を持たないので、選び直すだけにする
     if (previous.startsWith(CODE_PREFIX)) select(previous)
     else go(previous)
   }

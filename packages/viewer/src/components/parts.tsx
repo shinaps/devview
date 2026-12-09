@@ -40,7 +40,7 @@ import { highlightLines, parseHunk, type Token } from "../lib/highlight"
 import { CHANGE_LABEL, codeKey, codeText, columnTable, impactFacts, KIND, REVIEW_LABEL, type Model } from "../lib/model"
 import { useSpecData, useUI } from "../lib/store"
 
-export const KIND_ICON: Record<ComponentKind, LucideIcon> = {
+const KIND_ICON: Record<ComponentKind, LucideIcon> = {
   client: Monitor,
   worker: Cpu,
   r2: Archive,
@@ -59,45 +59,18 @@ export const KIND_ICON: Record<ComponentKind, LucideIcon> = {
 
 /* ---------- ページの骨組み ---------- */
 
-/** 節の見出し。ページや節の最初に来るときは上の余白を取らない */
-export function SectionHead({ icon: Icon, title, count, actions }: { icon?: LucideIcon; title: string; count?: number; actions?: ReactNode }) {
-  return (
-    <div className="mt-10 mb-3 flex items-center gap-2 text-sm font-semibold first:mt-0">
-      {Icon && <Icon size={14} strokeWidth={1.75} aria-hidden="true" className="text-faint" />}
-      <span>{title}</span>
-      {count !== undefined && <span className="font-normal text-faint">{count}</span>}
-      {actions && <span className="ml-auto inline-flex items-center gap-2 font-normal">{actions}</span>}
-    </div>
-  )
-}
-
-/** 文章や短いリストを読みやすい幅に収める。図や表は入れない */
-export function Prose({ className, children }: { className?: string; children: ReactNode }) {
-  return <div className={cn("max-w-[920px]", className)}>{children}</div>
-}
-
-/** 見出し付きの節。ページや列の最初に来るときは上の余白を取らない */
-export function Section({ className, children, ...head }: Parameters<typeof SectionHead>[0] & { className?: string; children: ReactNode }) {
-  return (
-    <section className={cn("mt-10 first:mt-0", className)}>
-      <SectionHead {...head} />
-      {children}
-    </section>
-  )
-}
-
 /** 枠付きのリスト。子(行)の間に罫線を引く。 */
 export function List({ className, ...props }: ComponentProps<"div">) {
   return <div className={cn(listClass, className)} {...props} />
 }
-export const listClass = "divide-y divide-line overflow-hidden rounded-xl border border-line bg-panel shadow-xs"
+const listClass = "divide-y divide-line overflow-hidden rounded-xl border border-line bg-panel shadow-xs"
 
 /**
  * 行のグリッド。先頭は ID の列(44px)、アイコンだけの行は 16px。
  * 本文が折り返しても ID と右端は1行目に揃える(上揃え)。狭い画面では右端の列を本文の下へ回す。
  * 一覧は図と同じ幅に広げるので、本文は読める長さ(80字)で折り返す。
  */
-export const rowClass = cva("grid w-full min-h-12 items-start gap-3 px-4.5 py-3 text-left text-base [&>:nth-child(2)]:max-w-[80ch]", {
+const rowClass = cva("grid w-full min-h-12 items-start gap-3 px-4.5 py-3 text-left text-base [&>:nth-child(2)]:max-w-[80ch]", {
   variants: {
     lead: {
       id: "grid-cols-[44px_minmax(0,1fr)_auto] max-md:grid-cols-[44px_minmax(0,1fr)]",
@@ -129,8 +102,6 @@ export function RowId({ tone, className, children }: { tone?: Tone; className?: 
 export function RowSide({ className, children }: { className?: string; children: ReactNode }) {
   return <span className={cn("-my-px inline-flex max-w-[320px] flex-wrap justify-end gap-1.5 max-md:col-start-2 max-md:max-w-full max-md:justify-start", className)}>{children}</span>
 }
-
-export const emptyClass = "px-4.5 py-4 text-sm text-muted-foreground"
 
 export function Card({ className, current, ...props }: ComponentProps<"div"> & { current?: boolean }) {
   return <UICard className={cn("mb-5", current && "border-primary shadow-selected", className)} {...props} />
@@ -170,9 +141,9 @@ const COL_TRACK = {
   status: "max-content",
   desc: "minmax(12rem,1fr)",
 } as const
-export type FieldCol = keyof typeof COL_TRACK
+type FieldCol = keyof typeof COL_TRACK
 /** 列の幅の並び(grid-template-columns)。表を並べる親が、列をそろえるために使う */
-export const fieldTracks = (cols: FieldCol[]) => cols.map((c) => COL_TRACK[c]).join(" ")
+const fieldTracks = (cols: FieldCol[]) => cols.map((c) => COL_TRACK[c]).join(" ")
 
 /**
  * フィールド表。罫線と、変更のある行の左端の色を持つ。
@@ -210,7 +181,7 @@ function breakable(text: string) {
   return parts.flatMap((p, i) => (i < parts.length - 1 ? [p, <wbr key={i} />] : [p]))
 }
 
-export function FieldName({ children }: { children: string }) {
+function FieldName({ children }: { children: string }) {
   return <code className="font-medium">{breakable(children)}</code>
 }
 
@@ -295,11 +266,6 @@ export function Checks({ items, className }: { items: string[]; className?: stri
   )
 }
 
-/** 横にスクロールする箱(幅の広い表など)。端のぼかしなどの重ねる表示は付けない */
-export function ScrollX({ className, children }: { className?: string; children: ReactNode }) {
-  return <div className={cn("overflow-x-auto", className)}>{children}</div>
-}
-
 /* ---------- 小さな部品 ---------- */
 
 export function Tag({ className, children }: { className?: string; children: ReactNode }) {
@@ -323,7 +289,7 @@ export function Pill({ change, className }: { change: ChangeKind; className?: st
 /* ---------- 影響 ---------- */
 
 /** 戻せない・費用が増える影響は、ほかより強い色で出す */
-export const impactSevere = (x: Impact) => impactFacts(x).some((f) => f.severe)
+const impactSevere = (x: Impact) => impactFacts(x).some((f) => f.severe)
 
 // 費用や範囲は長い文になり、狭いインスペクタでは折り返すので、高さは固定せず中身に合わせる
 const factClass = "inline-flex min-h-5.5 items-center gap-1 rounded-md border px-1.5 py-0.5 text-2xs leading-snug font-medium"
@@ -356,7 +322,7 @@ export function ImpactOf({ id, className }: { id: string; className?: string }) 
   const { model } = useSpecData()
   const xs = model.impactsFor(id)
   if (!xs.length) return null
-  // 押せる見出しや一覧の行の中に置くので、ボタンにはしない(中身はインスペクタと概要の一覧で開く)。右クリックではコピーできる
+  // 押せる見出しや一覧の行の中に置くので、ボタンにはしない(中身はインスペクタや影響の一覧で開く)。右クリックではコピーできる
   return (
     <span className={cn("inline-flex flex-none flex-wrap items-center gap-1", className)}>
       {xs.map((x) => (
@@ -379,7 +345,7 @@ export function ImpactOf({ id, className }: { id: string; className?: string }) 
 
 /* ---------- 実装レビュー ---------- */
 
-export const REVIEW_META: Record<ReviewStatusKind, { label: string; icon: LucideIcon; className: string }> = {
+const REVIEW_META: Record<ReviewStatusKind, { label: string; icon: LucideIcon; className: string }> = {
   ok: { label: REVIEW_LABEL.ok, icon: CircleCheck, className: "text-new" },
   diff: { label: REVIEW_LABEL.diff, icon: CircleAlert, className: "text-err" },
   missing: { label: REVIEW_LABEL.missing, icon: CircleDashed, className: "text-mod" },
@@ -397,7 +363,7 @@ export function ReviewMark({ status, label, className }: { status: ReviewStatusK
   )
 }
 
-/** 照合の状態ごとの件数(概要と実装レビューの見出しで同じ並びにする) */
+/** 照合の状態ごとの件数 */
 export function ReviewCounts({ items }: { items: { status: ReviewStatusKind }[] }) {
   return ReviewStatus.options.map((st) => (
     <span key={st} className="inline-flex items-center gap-1.5">
@@ -413,22 +379,6 @@ export function ReviewOf({ id, label, className }: { id: string; label?: boolean
   const { model } = useSpecData()
   const r = model.review.get(id)
   return r ? <ReviewMark status={r.status} label={label} className={className} /> : null
-}
-
-/** 設計どおりでない要素の、違い・残りの説明。インスペクタを開かないビュー(API)のカードに出す */
-export function ReviewNote({ id }: { id: string }) {
-  const { model } = useSpecData()
-  const r = model.review.get(id)
-  if (!r || r.status === "ok" || (!r.note && !r.code.length)) return null
-  return (
-    <div className="flex gap-2.5 border-b border-line bg-soft px-4.5 py-3 text-sm">
-      <ReviewMark status={r.status} className="mt-0.5 self-start" />
-      <div className="min-w-0">
-        {r.note}
-        <CodeLocations code={r.code} />
-      </div>
-    </div>
-  )
 }
 
 /** コードの場所。押すとインスペクタにファイルを開く(外部のリンクへは飛ばさない) */
@@ -700,7 +650,7 @@ export function RefChip({ id, idOnly }: { id: string; idOnly?: boolean }) {
   )
 }
 
-/** 入れ子のフィールドを名前と型だけで小さく並べる(インスペクタや概要のカード用) */
+/** 入れ子のフィールドを名前と型だけで小さく並べる(インスペクタやカード用) */
 export function MiniFields({ fields }: { fields: { name: string; type: string; fields?: { name: string; type: string; fields?: unknown[] }[] }[] }) {
   return (
     <ul className="grid gap-0.5">
@@ -722,7 +672,7 @@ export function MiniFields({ fields }: { fields: { name: string; type: string; f
 }
 
 /** 要素の概要。ホバーカードの中身 */
-export function RefSummary({ id }: { id: string }) {
+function RefSummary({ id }: { id: string }) {
   const { model } = useSpecData()
   const ref = model.refs.get(id)
   if (!ref) return null
@@ -834,11 +784,6 @@ export function RefSummary({ id }: { id: string }) {
     default:
       return title(ref.label)
   }
-}
-
-/** チップと同じ大きさの文字(「+2」など) */
-export function ChipText({ children }: { children: ReactNode }) {
-  return <span className={cn(chipClass, "text-muted-foreground")}>{children}</span>
 }
 
 /** RefChip と同じ見た目の、押せない版(ボタンの行の中で使う) */

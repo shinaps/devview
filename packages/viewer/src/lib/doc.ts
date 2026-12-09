@@ -19,7 +19,7 @@ export function docText(spec: Spec): string {
   return parts.join("\n\n")
 }
 
-/** 文書の見出し(サイドバーの目次と検索に出す)。並びは画面の [data-heading] の並びと同じ */
+/** 文書の見出し(右の目次と検索に出す)。並びは画面の [data-heading] の並びと同じ */
 export function outline(md: string): { level: number; text: string }[] {
   return parseDoc(md).flatMap((b) =>
     b.type === "md"

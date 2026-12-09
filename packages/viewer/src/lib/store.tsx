@@ -10,7 +10,7 @@ interface DataStore extends Loaded {
   changed: Set<string>
 }
 
-export interface SelectOptions {
+interface SelectOptions {
   /** false ならインスペクタを開かない(詳細がその場に出ている部品用) */
   inspector?: boolean
 }
@@ -161,7 +161,7 @@ export function useUI() {
 }
 
 /** 検証の指摘を、画面に出す形(重さと、移れる要素)にしたもの */
-export type ShownIssue = { message: string; path: string; tone: "error" | "warn"; id?: string; key: string }
+type ShownIssue = { message: string; path: string; tone: "error" | "warn"; id?: string; key: string }
 
 /** 検証のエラーと警告を1つのリストにする(トップバーの検証結果で使う) */
 export function useIssues(): ShownIssue[] {

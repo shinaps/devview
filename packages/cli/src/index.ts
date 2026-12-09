@@ -282,7 +282,7 @@ function serve(target: string, port: number) {
 }
 
 /* ---------- publish ---------- */
-/** 複数のスペックを渡すと1つの HTML にまとめ、ビューアのサイドバーで切り替えられるようにする */
+/** 複数のスペックを渡すと1つの HTML にまとめ、ビューアの上のバーで切り替えられるようにする */
 async function publish(files: string[], out?: string): Promise<number> {
   const vs = files.map((f) => load(resolve(f)))
   const bad = vs.filter((v) => !v.ok || !v.spec)

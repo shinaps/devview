@@ -45,7 +45,7 @@ let embeddedAll: Loaded[] | undefined
 
 /** 読み込み順: 埋め込み(publish) → serve の API → 同梱サンプル */
 export async function loadSpec(wantId?: string): Promise<Loaded> {
-  // publish はスペックごとに、実装レビューが指すファイルの中身と一緒に埋め込む。複数あればサイドバーで切り替える。
+  // publish はスペックごとに、実装レビューが指すファイルの中身と一緒に埋め込む。複数あれば上のバーで切り替える。
   // 埋め込みは変わらないので、解析と検証は最初の1回だけにする(切り替えのたびに全スペックを検証し直さない)
   if (!embeddedAll) {
     const data = embedded() as { specs?: ({ spec: unknown } & Code)[]; grammars?: LanguageRegistration[] } | null

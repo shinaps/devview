@@ -11,7 +11,7 @@ import { CODE_PREFIX, type Loaded } from "./lib/model"
 import { useMinWidth } from "./lib/breakpoints"
 import { storage } from "./lib/storage"
 import { SpecProvider, useSpecData, useUI } from "./lib/store"
-import { Doc } from "./views/Doc"
+import { Doc } from "./doc/Doc"
 
 function Shell() {
   const { inspector, selected, select } = useUI()

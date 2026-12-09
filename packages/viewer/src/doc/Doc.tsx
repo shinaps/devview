@@ -56,7 +56,7 @@ function Block({ block: b }: { block: DocBlock }) {
     case "arch":
       return (
         <div data-block="arch" className="my-6 text-sm leading-normal">
-          <ArchCanvas highlight={b.ids} compact />
+          <ArchCanvas highlight={b.ids} />
         </div>
       )
     case "diff":
@@ -125,7 +125,7 @@ function Embed({ id }: { id: string }) {
       return <StoryFlow id={id} />
     case "component":
     case "zone":
-      return <ArchCanvas highlight={[id]} compact />
+      return <ArchCanvas highlight={[id]} />
     default:
       // 判断・未決事項は、題と中身の文だけの小さなカードにする
       return (
