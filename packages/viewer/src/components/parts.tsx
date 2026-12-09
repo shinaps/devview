@@ -375,37 +375,80 @@ export const DIFF_BG = { "-": "bg-err/10", "+": "bg-new/10", " ": "" }
 const DIFF_GUTTER = { "-": "bg-[color-mix(in_srgb,var(--color-err)_10%,var(--color-panel))]", "+": "bg-[color-mix(in_srgb,var(--color-new)_10%,var(--color-panel))]", " ": "bg-panel" }
 export const DIFF_NUM = { "-": "text-err", "+": "text-new", " ": "text-faint" }
 
-/** 左右に並べた差分の片側。空の側は地の色を変えて、行がないことを示す */
-/** 片側を横に動かしたら、もう片側を同じ位置にする。動かされた側の scroll でまた動かし返さないよう、位置が同じなら何もしない */
+/**
+ * 片側を横に動かしたら、もう片側を同じ位置にする。動かされた側の scroll では動かし返さない:
+ * 行の短い側は端で止まる(位置が合わない)ので、位置の比較だけでは止まらず、長い側を短い側の端まで引き戻してしまい、
+ * 長い側の行末が見られなくなる。そこで、合わせた側に合わせた位置を覚えさせ、その位置からの scroll は送り返さない
+ */
 function mirror(pane: HTMLElement) {
-  for (const other of pane.parentElement?.querySelectorAll<HTMLElement>("[data-diff-pane]") ?? []) if (other !== pane && other.scrollLeft !== pane.scrollLeft) other.scrollLeft = pane.scrollLeft
+  if (pane.dataset.synced === String(pane.scrollLeft)) return
+  delete pane.dataset.synced
+  for (const other of pane.closest("[data-split-diff]")?.querySelectorAll<HTMLElement>("[data-diff-pane]") ?? [])
+    if (other !== pane && other.scrollLeft !== pane.scrollLeft) {
+      other.scrollLeft = pane.scrollLeft
+      other.dataset.synced = String(other.scrollLeft)
+    }
 }
 
 /**
- * 差分の片側(変更前か変更後)。行番号の列は横にスクロールしても左に留める(どの行かを見失わないように)。
- * 行は折り返さないので高さが揃い、左右の同じ行が同じ高さに並ぶ
+ * 差分の片側(変更前か変更後)、または追加だけ・削除だけの差分の1枚。行番号の列は横にスクロールしても左に留める(どの行かを見失わないように)。
+ * 行は折り返さないので高さが揃い、左右の同じ行が同じ高さに並ぶ。空の側は地の色を変えて、行がないことを示す
  */
-function DiffPane({ rows, side, numW }: { rows: DiffRow[]; side: "left" | "right"; numW: string }) {
+function DiffPane({ rows, side, numW, divided }: { rows: DiffRow[]; side: "left" | "right"; numW: string; divided?: boolean }) {
+  const ref = useRef<HTMLDivElement>(null)
+  // 枠の外に続きがある向き。macOS ではスクロールバーが隠れるので、端をフェードさせて、はみ出していることに気づけるようにする
+  const [more, setMore] = useState({ left: false, right: false })
+  const measure = () => {
+    const el = ref.current
+    if (!el) return
+    const max = el.scrollWidth - el.clientWidth
+    // 端に着いたかは 1px の余裕で見る(拡大率によって scrollLeft が端の手前の小数で止まる)
+    const next = { left: el.scrollLeft > 1, right: el.scrollLeft < max - 1 }
+    setMore((m) => (m.left === next.left && m.right === next.right ? m : next))
+  }
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    measure()
+    // 枠の幅が変わる(画面の幅・左右の列の開け閉め)と、はみ出すかどうかも変わる
+    const ro = new ResizeObserver(measure)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+  const fade = "pointer-events-none absolute inset-y-0 z-[2] w-8 from-panel to-transparent"
   return (
-    // 長い行は折り返さず、片側ずつ横にスクロールする(折り返すとコードの形が崩れて読みにくい)。もう片側も同じだけ動かす
-    <div data-diff-pane={side} onScroll={(e) => mirror(e.currentTarget)} className={cn("min-w-0 overflow-x-auto py-1.5", side === "right" && "border-l border-line")}>
-      <div className="grid w-max min-w-full" style={{ gridTemplateColumns: `${numW} minmax(max-content, 1fr)` }}>
-        {rows.map((r, i) => {
-          if ("gap" in r) return <div key={i} data-gap aria-hidden="true" className="col-span-2 my-1.5 h-px bg-line" />
-          const cell = r[side]
-          if (!cell) return <div key={i} className="col-span-2 h-5 bg-soft" />
-          return (
-            <Fragment key={i}>
-              <span aria-hidden="true" className={cn("sticky left-0 z-[1] pr-2 pl-3 text-right tabular-nums select-none", DIFF_NUM[cell.kind], cell.kind === " " ? "bg-panel" : DIFF_GUTTER[cell.kind])}>
-                {cell.n ?? (cell.kind === " " ? "" : cell.kind)}
-              </span>
-              <span className={cn("pr-3 whitespace-pre", DIFF_BG[cell.kind])}>
-                <CodeLine tokens={cell.tokens} />
-              </span>
-            </Fragment>
-          )
-        })}
+    <div data-more-left={more.left || undefined} data-more-right={more.right || undefined} className={cn("relative min-w-0", divided && "border-l border-line")}>
+      {/* 長い行は折り返さず、片側ずつ横にスクロールする(折り返すとコードの形が崩れて読みにくい)。もう片側も同じだけ動かす */}
+      <div
+        ref={ref}
+        data-diff-pane={side}
+        onScroll={(e) => {
+          mirror(e.currentTarget)
+          measure()
+        }}
+        className="overflow-x-auto py-1.5"
+      >
+        <div className="grid w-max min-w-full" style={{ gridTemplateColumns: `${numW} minmax(max-content, 1fr)` }}>
+          {rows.map((r, i) => {
+            if ("gap" in r) return <div key={i} data-gap aria-hidden="true" className="col-span-2 my-1.5 h-px bg-line" />
+            const cell = r[side]
+            if (!cell) return <div key={i} className="col-span-2 h-5 bg-soft" />
+            return (
+              <Fragment key={i}>
+                <span aria-hidden="true" className={cn("sticky left-0 z-[1] pr-2 pl-3 text-right tabular-nums select-none", DIFF_NUM[cell.kind], cell.kind === " " ? "bg-panel" : DIFF_GUTTER[cell.kind])}>
+                  {cell.n ?? (cell.kind === " " ? "" : cell.kind)}
+                </span>
+                <span data-line={cell.kind} className={cn("pr-3 whitespace-pre", DIFF_BG[cell.kind])}>
+                  <CodeLine tokens={cell.tokens} />
+                </span>
+              </Fragment>
+            )
+          })}
+        </div>
       </div>
+      {/* 左の印は留めた行番号の右に置く(行番号の下にコードが隠れているので) */}
+      <div aria-hidden="true" data-more="left" className={cn(fade, "bg-linear-to-r", more.left ? "opacity-100" : "opacity-0")} style={{ left: numW }} />
+      <div aria-hidden="true" data-more="right" className={cn(fade, "right-0 bg-linear-to-l", more.right ? "opacity-100" : "opacity-0")} />
     </div>
   )
 }
@@ -434,9 +477,16 @@ export function CodeBlock({ code }: { code: CodeRef }) {
  * 左右に並べた差分。エディタの差分の見え方に合わせる:
  * - 左右はいつも同じ幅(区切りは枠の真ん中)。行番号の列の幅も左右で揃える(中身の長さで幅が変わらない)
  * - 横のスクロールは片側ずつ持ち、片側を動かすともう片側も同じだけ動く。行番号は動かない。縦はページのスクロールのまま
+ * - 追加だけ(新規ファイルなど)・削除だけの差分は左右に分けず、枠の幅いっぱいの1枚で出す(片側が丸ごと空いたまま幅の半分を取り、
+ *   もう片側のコードが狭く切れてしまうため)
  */
 function SplitDiff({ code }: { code: CodeRef }) {
   const rows = useMemo(() => splitDiff(code.diff!, code.path), [code.diff, code.path])
+  const cells = rows.flatMap((r) => ("gap" in r ? [] : [r.left, r.right]))
+  const hasDel = cells.some((c) => c?.kind === "-")
+  const hasAdd = cells.some((c) => c?.kind === "+")
+  // 1枚のときは、追加だけなら変更後、削除だけなら変更前の行番号で出す
+  const sides: ("left" | "right")[] = hasDel && hasAdd ? ["left", "right"] : hasDel ? ["left"] : ["right"]
   const digits = Math.max(1, ...rows.flatMap((r) => ("gap" in r ? [] : [r.left?.n, r.right?.n].map((n) => String(n ?? "").length))))
   // 行番号の桁数 + 左右の余白(pl-3・pr-2)
   const numW = `calc(${digits}ch + 1.25rem)`
@@ -445,9 +495,10 @@ function SplitDiff({ code }: { code: CodeRef }) {
       <figcaption className="border-b border-line bg-soft px-3 py-1.5">
         <CodePath c={code} />
       </figcaption>
-      <pre data-split-diff className="grid grid-cols-2 font-mono text-xs leading-5 [font-variant-ligatures:none]">
-        <DiffPane rows={rows} side="left" numW={numW} />
-        <DiffPane rows={rows} side="right" numW={numW} />
+      <pre data-split-diff className={cn("grid font-mono text-xs leading-5 [font-variant-ligatures:none]", sides.length === 2 ? "grid-cols-2" : "grid-cols-1")}>
+        {sides.map((side, i) => (
+          <DiffPane key={side} rows={rows} side={side} numW={numW} divided={i > 0} />
+        ))}
       </pre>
     </figure>
   )

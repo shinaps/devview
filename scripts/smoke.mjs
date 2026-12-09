@@ -18,6 +18,8 @@ const jsons = (d) => readdirSync(join(root, d)).filter((f) => f.endsWith(".json"
 const examples = [...jsons("examples"), ...jsons("scripts/fixtures")]
 // 見つけた不具合。途中で落ちずに最後まで調べ、まとめて出す
 const failures = []
+// 差分の確かめが空回りしていないか(1枚の差分・はみ出す枠を、どこかで1度は見たか)。scripts/fixtures/diff の文書が両方を持つ
+const diffSeen = { single: 0, more: 0 }
 // SMOKE_TIME=1 で、確かめる組ごと・手順ごとにかかった時間を出す(遅くなった所を見つけるため)
 const timed = async (label, fn) => {
   const t = performance.now()
@@ -529,10 +531,42 @@ const checkFrame = async (name, sandbox, scheme) => {
       // 左右に並べた差分: 左右は同じ幅で区切りが枠の真ん中。片側を横に動かすともう片側も同じ位置に動き、行番号は動かない
       if (await app.locator("main [data-split-diff]").count())
         await step(`spec ${s} ${v} split diff`, async () => {
-          const bad = await app.locator("main").evaluate(async (m) => {
+          const { bad, single, more } = await app.locator("main").evaluate(async (m) => {
             const out = []
+            let single = 0
+            let more = 0
+            const frame = () => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)))
+            // 枠からはみ出している側にだけ、続きがある印(端のフェード)が見える。端までスクロールすると消える
+            const shown = (pane, side) => getComputedStyle(pane.parentElement.querySelector(`[data-more="${side}"]`)).opacity !== "0"
+            for (const pane of m.querySelectorAll("[data-diff-pane]")) {
+              if (pane.scrollWidth <= pane.clientWidth + 1) {
+                if (shown(pane, "right")) out.push("はみ出していない枠に続きの印が出ている")
+                continue
+              }
+              more++
+              if (!shown(pane, "right")) out.push("はみ出している枠の右端に続きの印がない")
+              if (shown(pane, "left")) out.push("左端に着いているのに左の続きの印が出ている")
+              // scroll は非同期に届き、隠れた画面では届かないこともあるので、左右の連動の確かめと同じく自分で送る
+              pane.scrollLeft = pane.scrollWidth
+              pane.dispatchEvent(new Event("scroll"))
+              await frame()
+              if (shown(pane, "right")) out.push("右端までスクロールしても右の続きの印が消えない")
+              if (!shown(pane, "left")) out.push("右へスクロールしても左の続きの印が出ない")
+              pane.scrollLeft = 0
+              pane.dispatchEvent(new Event("scroll"))
+              await frame()
+            }
             for (const d of m.querySelectorAll("[data-split-diff]")) {
-              const [l, r] = d.querySelectorAll("[data-diff-pane]")
+              const panes = [...d.querySelectorAll("[data-diff-pane]")]
+              const has = (p, k) => !!p.querySelector(`[data-line="${k}"]`)
+              // 追加だけ・削除だけの差分は1枚(左右に分けると片側が丸ごと空き、もう片側が狭く切れる)。左右に分けるのは両方ある差分だけ
+              if (panes.length === 1) {
+                single++
+                if (Math.abs(panes[0].getBoundingClientRect().width - d.getBoundingClientRect().width) > 1.5) out.push("1枚の差分が枠の幅いっぱいになっていない")
+                continue
+              }
+              const [l, r] = panes
+              if (!has(l, "-") || !has(r, "+")) out.push("追加だけ・削除だけの差分が左右に分かれている")
               const lw = l.getBoundingClientRect().width
               const rw = r.getBoundingClientRect().width
               if (Math.abs(lw - rw) > 1.5) out.push(`左右の幅が違う(${lw.toFixed(0)} と ${rw.toFixed(0)})`)
@@ -558,8 +592,10 @@ const checkFrame = async (name, sandbox, scheme) => {
               const a = [...box.querySelectorAll('[data-cell^="after:"], [data-empty^="after:"]')][0]
               if (a && b && Math.abs(a.getBoundingClientRect().width - b.getBoundingClientRect().width) > 1) out.push("ER図の変更前と変更後の幅が違う")
             }
-            return out
+            return { bad: out, single, more }
           })
+          diffSeen.single += single
+          diffSeen.more += more
           if (bad.length) throw new Error(bad.slice(0, 3).join(" / "))
         })
       // 図の中の文字は、箱からはみ出したり切れたりしない(箱の大きさは文字を測って決め、入らなければ折り返す)
@@ -895,6 +931,9 @@ await Promise.all([
   timed("infra", checkInfra),
   timed("layout", checkLayout),
 ])
+
+if (!diffSeen.single) failures.push("[diff] 追加だけ・削除だけの差分を1枚で出している所が見つからない")
+if (!diffSeen.more) failures.push("[diff] 横にはみ出している差分の枠が見つからない(続きの印を確かめられていない)")
 
 await browser.close()
 server.close()
