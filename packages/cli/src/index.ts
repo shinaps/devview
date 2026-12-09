@@ -346,7 +346,8 @@ const help = `devview <command>
   check [dir|file...]      スペックを検証する(既定: .devview)
   serve [dir] [--port n]   ビューアをローカルで開く(既定: .devview, 4173)
   publish <file...> [-o out]  スペック埋め込みの単一 HTML を書き出す(複数なら切り替えられる)
-  icons                    クラウドの公式アイコンを各社の配布元から取得する(service から自動で出る)
+  icons [--accept azure]   クラウドの公式アイコンを各社の配布元から取得する(service から自動で出る)。
+                           配布ページで同意を求める提供元は、規約を読んで同意したときだけ --accept で取る
   --version                版を出す`
 
 switch (cmd) {
@@ -374,7 +375,7 @@ switch (cmd) {
     process.exit(await publish(args, out))
   }
   case "icons":
-    process.exit(await downloadIcons(console.log, (s) => console.warn(`${c.yellow}${s}${c.reset}`)))
+    process.exit(await downloadIcons((flag("--accept") ?? "").split(",").filter(Boolean), console.log, (s) => console.warn(`${c.yellow}${s}${c.reset}`)))
   default:
     console.log(help)
     process.exit(cmd ? 1 : 0)

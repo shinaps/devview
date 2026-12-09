@@ -1,12 +1,13 @@
 // 書き出した HTML を実際のブラウザで開き、すべての文書・部品・要素・コードの場所を触って、描画の失敗がないかを確かめる。
 // アーティファクトのような埋め込みの枠(同一オリジンあり/なし)でも同じことをする。
 // pnpm smoke で動く。Chrome は DEVVIEW_CHROME、なければインストール済みの Chrome、Playwright のキャッシュの順に探す。
-import { execFileSync } from "node:child_process"
+import { execFileSync, spawnSync } from "node:child_process"
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { createServer } from "node:http"
 import { homedir, tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
+import { crc32 } from "node:zlib"
 import { chromium } from "playwright-core"
 import { Kind, validate } from "../packages/schema/src/index.ts"
 
@@ -112,6 +113,62 @@ execFileSync("pnpm", ["catalog", "-o", join(dir, "catalog.html")], { cwd: root, 
   execFileSync("node", [join(root, "packages/cli/bin/devview.js"), "publish", join(repo, "inline.md"), "-o", join(dir, "inline-icon.html")], { stdio: "ignore", env: { ...process.env, DEVVIEW_ICONS: iconFixtures } })
   const inlineKeys = Object.keys(JSON.parse(readFileSync(join(dir, "inline-icon.html"), "utf8").match(/<script type="application\/json" id="spec">([\s\S]*?)<\/script>/)[1]).icons).sort().join(" ")
   if (inlineKeys !== "gcp/cloud-run gcp/cloud-sql gcp/vpc") failures.push(`[cloud icon] その場で書いた構成図の公式アイコンが入っていない(${inlineKeys})`)
+}
+
+// devview icons: 配布ページで同意を求める提供元(Azure)は、利用者が --accept で同意したときだけ取る。同意の要らない AWS はそのまま取る。
+// ネットにはつながず、fixtures の SVG を各社の zip と同じ名前で入れた小さな zip を DEVVIEW_ICON_ZIPS から読ませる
+{
+  const zips = join(dir, "icon-zips")
+  execFileSync("mkdir", ["-p", zips])
+  /** 無圧縮の zip(CLI の zip の読み方を通すだけの最小のもの) */
+  const zip = (files) => {
+    const local = []
+    const central = []
+    let at = 0
+    for (const [name, data] of files) {
+      const n = Buffer.from(name)
+      const h = Buffer.alloc(30)
+      h.writeUInt32LE(0x04034b50, 0)
+      h.writeUInt32LE(crc32(data), 14)
+      h.writeUInt32LE(data.length, 18)
+      h.writeUInt32LE(data.length, 22)
+      h.writeUInt16LE(n.length, 26)
+      const c = Buffer.alloc(46)
+      c.writeUInt32LE(0x02014b50, 0)
+      c.writeUInt32LE(crc32(data), 16)
+      c.writeUInt32LE(data.length, 20)
+      c.writeUInt32LE(data.length, 24)
+      c.writeUInt16LE(n.length, 28)
+      c.writeUInt32LE(at, 42)
+      local.push(h, n, data)
+      central.push(c, n)
+      at += 30 + n.length + data.length
+    }
+    const cd = Buffer.concat(central)
+    const end = Buffer.alloc(22)
+    end.writeUInt32LE(0x06054b50, 0)
+    end.writeUInt16LE(files.length, 8)
+    end.writeUInt16LE(files.length, 10)
+    end.writeUInt32LE(cd.length, 12)
+    end.writeUInt32LE(at, 16)
+    return Buffer.concat([...local, cd, end])
+  }
+  const svg = readFileSync(join(iconFixtures, "aws/lambda.svg"))
+  writeFileSync(join(zips, "aws.zip"), zip([["Architecture-Service-Icons_X/Arch_Compute/48/Arch_AWS-Lambda_48.svg", svg]]))
+  writeFileSync(join(zips, "azure.zip"), zip([["Azure_Public_Service_Icons/Icons/compute/10029-icon-service-Function-Apps.svg", svg]]))
+  // 案内は注意として stderr に出るので、両方を読む。stdin は端末でないので、y/N は聞かれない
+  const icons = (cache, ...args) => {
+    const r = spawnSync("node", [join(root, "packages/cli/bin/devview.js"), "icons", ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, DEVVIEW_ICONS: cache, DEVVIEW_ICON_ZIPS: zips } })
+    return `${r.stdout}${r.stderr}`
+  }
+  const plain = join(dir, "icons-plain")
+  const out = icons(plain)
+  if (!existsSync(join(plain, "aws/lambda.svg"))) failures.push("[icons] 同意の要らない AWS のアイコンを取得していない")
+  if (existsSync(join(plain, "azure/functions.svg"))) failures.push("[icons] 同意していないのに Azure のアイコンを取得している")
+  if (!out.includes("devview icons --accept azure")) failures.push("[icons] Azure を飛ばしたときに、同意の仕方(--accept azure)を案内していない")
+  const agreed = join(dir, "icons-agreed")
+  icons(agreed, "--accept", "azure")
+  if (!existsSync(join(agreed, "azure/functions.svg"))) failures.push("[icons] --accept azure で同意しても Azure のアイコンを取得しない")
 }
 
 // 構成図の箱の文字・線と見出し・影響の ID を確かめる構成は、単独でも書き出す(最初に開く文書にする)
