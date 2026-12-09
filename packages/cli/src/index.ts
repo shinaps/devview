@@ -231,8 +231,10 @@ async function publish(files: string[], out?: string): Promise<number> {
     return 1
   }
   if (viewerIsStale()) console.warn(`${c.yellow}注意${c.reset} ${STALE}`)
+  // U+FFFD は文法の文字範囲などに正しく含まれるが、そのまま書くと壊れた UTF-8 と見分けられず、アーティファクトのアップロードが拒否する。
+  // JSON のエスケープにすると読み込み後の値は同じになる
+  const data = JSON.stringify({ specs: entries, grammars }).replace(/</g, "\\u003c").replace(/\uFFFD/g, "\\ufffd")
   // 置き換えは関数で渡す。埋め込むコードに含まれる $& などを置換パターンとして読ませない
-  const data = JSON.stringify({ specs: entries, grammars }).replace(/</g, "\\u003c")
   const html = readFileSync(tpl, "utf8").replace(/<script type="application\/json" id="spec">[\s\S]*?<\/script>/, () => `<script type="application/json" id="spec">${data}</script>`)
   // 既定のファイル名は id から作る。区切りや .. を含む id でも、今のフォルダの外やない場所に書かない
   const dest = resolve(out ?? `${entries[0].spec.feature.id.replace(/[\\/:*?"<>|]|\.\./g, "_")}.html`)
