@@ -5,7 +5,7 @@ import { useMemo, type ReactNode } from "react"
 import { TableCell, TableRow } from "@/components/ui/table"
 import { Card, CardHead, Change, CompName, circled, FieldTable, FieldTree, FieldType, ImpactOf, Method, Pill, RefChip, ReviewOf, RowId, Tag } from "../components/parts"
 import { useSpecData } from "../lib/store"
-import { drawnFlows } from "../lib/doc"
+import { drawnFlows, placedEndpoints } from "../lib/doc"
 import { FlowSteps } from "../components/FlowSteps"
 import { cn } from "@/lib/utils"
 
@@ -188,32 +188,42 @@ export function EndpointCard({ e }: { e: Endpoint }) {
       </div>
       {/*
         処理がたどる部品は、ストーリーのフローと同じ手順図で見せる(名前を並べるより、構成図の上の線で経路がわかる)。
-        ただし次の2つは1行の流れにする:
+        ただし次の3つは1行の流れにする:
         - 文書に描いた手順図の手順に含まれる経路: 同じ部品・同じ線の図が続けて並び、文書が長くなるだけなので、その手順図へのリンクを添える
-        - 短い一本道: 2〜3段の経路に高い図と再生バーを付けると、同じような図が API の数だけ並んで文書が長くなり、図から得るものもない
+        - 文書で前に出た API と同じ経路: 同じ図が API の数だけ並ぶだけなので、その API へのリンクを添える
+        - 分岐のない一本道: 一直線の経路に高い図と再生バーを付けても図から得るものがなく、同じような図が API の数だけ並んで文書が長くなる
       */}
       {e.calls.length > 0 && <Calls e={e} />}
     </Card>
   )
 }
 
-/** 1行の流れで足りる経路の部品の数の上限。これを超えると、1行では折り返して流れが追えなくなる */
-const CHAIN_MAX = 3
-
-/** たどる部品が一本道(前の行き先から次が出て、同じ部品に戻らない)で、部品が CHAIN_MAX 個以下か */
+/**
+ * たどる部品が分岐のない一本道(前の行き先から次が出て、同じ部品に戻らない)か。部品の数は問わない:
+ * 1行の流れは折り返しても矢印でつながって読め、4段の一直線に高い図を出すより短い
+ */
 function isChain(e: Endpoint): boolean {
   const { links, components } = endpointLinks(e)
-  return components.size <= CHAIN_MAX && components.size === links.length + 1 && links.every((k, i) => k.from !== k.to && (i === 0 || k.from === links[i - 1].to))
+  return components.size === links.length + 1 && links.every((k, i) => k.from !== k.to && (i === 0 || k.from === links[i - 1].to))
 }
 
+/** 2つの経路が、同じ線(呼ぶ側 → 呼ばれる側)を同じ順にたどるか。ラベルは比べない(手順図と同じ経路の扱いとそろえる) */
+const sameLinks = (a: { from: string; to: string }[], b: { from: string; to: string }[]) => a.length === b.length && a.every((k, i) => k.from === b[i].from && k.to === b[i].to)
+
 /**
- * たどる部品の見せ方。文書に描いた手順図に同じ経路があればその手順図へのリンク付きの1行、短い一本道なら1行、ほかは手順図
+ * たどる部品の見せ方。文書に描いた手順図に同じ経路があればその手順図へのリンク付きの1行、
+ * 文書で前に出た API と同じ経路ならその API へのリンク付きの1行、一本道なら1行、ほかは手順図
  */
 function Calls({ e }: { e: Endpoint }) {
   const { model } = useSpecData()
   const drawn = useMemo(() => drawnFlows(model.spec, model.flowsOf), [model])
+  const placed = useMemo(() => placedEndpoints(model.spec), [model])
   const { links } = endpointLinks(e)
-  const same = model.spec.flows.find((f) => drawn.has(f.id) && within(links, f.steps))
+  const flow = model.spec.flows.find((f) => drawn.has(f.id) && within(links, f.steps))
+  // 前の API は、同じ経路のうち文書でいちばん先に出たもの(E-3 が E-2 を、E-2 が E-1 を指すと、図まで2回たどることになる)
+  const earlier = placed.slice(0, Math.max(0, placed.indexOf(e.id)))
+  const prev = flow ? undefined : earlier.map((id) => model.endpoints.get(id)).find((x) => !!x?.calls.length && sameLinks(endpointLinks(x).links, links))
+  const same = flow ?? prev
   if (!same && !isChain(e))
     return (
       <div className="border-t border-line">
@@ -224,7 +234,7 @@ function Calls({ e }: { e: Endpoint }) {
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line px-4.5 py-3">
       <CallsChain e={e} />
       {same && (
-        <span data-same-route className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+        <span data-same-route={flow ? "flow" : "api"} className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
           <RefChip id={same.id} />
           と同じ経路
         </span>

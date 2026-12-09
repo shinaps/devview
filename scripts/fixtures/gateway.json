@@ -1,0 +1,253 @@
+{
+  "feature": {
+    "id": "gateway",
+    "title": "API ゲートウェイ経由の決済 API",
+    "summary": "加盟店からの API 呼出をゲートウェイで受け、決済コアが処理して結果を Webhook で返す。",
+    "updated": "2026-12-10"
+  },
+  "zones": [
+    {
+      "id": "ext",
+      "name": "外部(加盟店)"
+    },
+    {
+      "id": "backend",
+      "name": "バックエンド"
+    }
+  ],
+  "components": [
+    {
+      "id": "merchant",
+      "name": "加盟店のサーバー",
+      "kind": "worker",
+      "zone": "ext"
+    },
+    {
+      "id": "gateway",
+      "name": "API ゲートウェイ",
+      "kind": "gateway",
+      "zone": "backend"
+    },
+    {
+      "id": "core",
+      "name": "決済コア",
+      "kind": "worker",
+      "tech": "Go",
+      "zone": "backend"
+    },
+    {
+      "id": "db",
+      "name": "決済 DB",
+      "kind": "db",
+      "tech": "PostgreSQL",
+      "zone": "backend"
+    },
+    {
+      "id": "legacy",
+      "name": "旧請求サービス",
+      "kind": "worker",
+      "tech": "Rails",
+      "zone": "backend",
+      "change": "removed"
+    }
+  ],
+  "connections": [
+    {
+      "from": "merchant",
+      "to": "gateway",
+      "label": "API 呼出"
+    },
+    {
+      "from": "gateway",
+      "to": "core",
+      "label": "転送"
+    },
+    {
+      "from": "core",
+      "to": "db",
+      "label": "記録"
+    },
+    {
+      "from": "core",
+      "to": "merchant",
+      "label": "Webhook",
+      "async": true
+    },
+    {
+      "from": "gateway",
+      "to": "legacy",
+      "label": "旧経路",
+      "change": "removed"
+    }
+  ],
+  "endpoints": [
+    {
+      "id": "E-1",
+      "method": "POST",
+      "path": "/v2/payments",
+      "component": "gateway",
+      "summary": "支払いを1件作る。",
+      "calls": [
+        {
+          "from": "merchant",
+          "to": "gateway",
+          "label": "支払いを作る"
+        },
+        {
+          "to": "core",
+          "label": "転送する"
+        },
+        {
+          "from": "core",
+          "to": "db",
+          "label": "記録する"
+        }
+      ],
+      "request": [
+        {
+          "name": "amount",
+          "type": "integer",
+          "required": true,
+          "desc": "金額"
+        }
+      ],
+      "response": {
+        "status": "201",
+        "fields": [
+          {
+            "name": "id",
+            "type": "string",
+            "desc": "支払いの ID"
+          }
+        ]
+      }
+    },
+    {
+      "id": "E-2",
+      "method": "POST",
+      "path": "/v2/refunds",
+      "component": "gateway",
+      "summary": "支払いを返金する。",
+      "calls": [
+        {
+          "from": "merchant",
+          "to": "gateway",
+          "label": "返金を頼む"
+        },
+        {
+          "to": "core",
+          "label": "転送する"
+        },
+        {
+          "from": "core",
+          "to": "db",
+          "label": "返金を記録する"
+        }
+      ],
+      "request": [
+        {
+          "name": "payment_id",
+          "type": "string",
+          "required": true,
+          "desc": "支払いの ID"
+        }
+      ],
+      "response": {
+        "status": "201",
+        "fields": [
+          {
+            "name": "id",
+            "type": "string",
+            "desc": "返金の ID"
+          }
+        ]
+      }
+    },
+    {
+      "id": "E-3",
+      "method": "POST",
+      "path": "/v2/captures",
+      "component": "gateway",
+      "summary": "売上を確定し、結果を Webhook で知らせる。",
+      "calls": [
+        {
+          "from": "merchant",
+          "to": "gateway",
+          "label": "確定を頼む"
+        },
+        {
+          "to": "core",
+          "label": "転送する"
+        },
+        {
+          "from": "core",
+          "to": "db",
+          "label": "確定を記録する"
+        },
+        {
+          "from": "core",
+          "to": "merchant",
+          "label": "Webhook で知らせる",
+          "async": true
+        }
+      ],
+      "request": [
+        {
+          "name": "payment_id",
+          "type": "string",
+          "required": true,
+          "desc": "支払いの ID"
+        }
+      ],
+      "response": {
+        "status": "202",
+        "fields": []
+      }
+    }
+  ],
+  "flows": [
+    {
+      "id": "F-1",
+      "title": "支払いを作って結果を知らせる",
+      "participants": [
+        "merchant",
+        "gateway",
+        "core"
+      ],
+      "steps": [
+        {
+          "from": "merchant",
+          "to": "gateway",
+          "label": "支払いを作る",
+          "say": "加盟店のサーバーが API を呼びます。"
+        },
+        {
+          "from": "gateway",
+          "to": "core",
+          "label": "転送する",
+          "say": "認証したあと決済コアへ渡します。決済コアは支払いを記録します。"
+        },
+        {
+          "from": "core",
+          "to": "gateway",
+          "label": "支払いの ID",
+          "type": "return"
+        },
+        {
+          "from": "gateway",
+          "to": "merchant",
+          "label": "201",
+          "type": "return",
+          "change": "new"
+        },
+        {
+          "from": "core",
+          "to": "merchant",
+          "label": "Webhook で知らせる",
+          "type": "async",
+          "say": "確定したら Webhook で知らせます。"
+        }
+      ]
+    }
+  ]
+}

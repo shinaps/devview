@@ -1108,6 +1108,9 @@ export function validate(raw: unknown): Validation {
       if (seenTargets.has(r.target)) errors.push({ path: `review.items.${i}.target`, message: `"${r.target}" のレビューが重複しています` })
       seenTargets.add(r.target)
       if (r.status !== "ok" && !r.note) warnings.push({ path: `review.items.${i}.note`, message: `${r.target} の note に、何が違うか・何が残っているかを書いてください` })
+      // 削除する部品の「未実装」は、まだ消していないのか作っていないのかが重なって読めない。構成図にもこの印は出さない
+      if (r.status === "missing" && spec.components.find((c) => c.id === r.target)?.change === "removed")
+        warnings.push({ path: `review.items.${i}.status`, message: `${r.target} は削除する部品なので、未実装(missing)では意味が重なります。まだ消していないなら diff にし、note に残っているものを書いてください` })
     })
     const focusIds = new Set<string>()
     spec.review.focus.forEach((f, i) => {
