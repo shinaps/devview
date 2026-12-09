@@ -1,29 +1,28 @@
-import { CircleAlert, CircleCheck, FileText, Moon, Search, Sun, TriangleAlert } from "lucide-react"
-import { useEffect, useState } from "react"
+import { Check, ChevronDown, CircleAlert, CircleCheck, FileText, Moon, Search, Sun, TriangleAlert } from "lucide-react"
+import { useEffect, useRef, useState } from "react"
 import { cn } from "@/lib/utils"
 import { storage } from "../lib/storage"
-import { useMinWidth } from "../lib/breakpoints"
 import { docText, jumpToHeading, outline } from "../lib/doc"
 import { useIssues, useSpecData, useUI } from "../lib/store"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Kbd } from "@/components/ui/kbd"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Popover, PopoverContent, PopoverHeader, PopoverTitle, PopoverTrigger } from "@/components/ui/popover"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { IconButton } from "./parts"
 
-const sideItemClass =
-  "box-border flex h-8 flex-none cursor-pointer items-center gap-2.5 rounded-md px-2.5 text-sm font-medium text-muted-foreground hover:bg-hover hover:text-ink aria-[current]:bg-active aria-[current]:text-ink"
-
-const sideHeadClass = "px-2.5 pt-1 pb-0.5 text-2xs font-medium text-faint"
-
-export function Sidebar({ onSearch }: { onSearch: () => void }) {
-  const { model, specs, currentId, openSpec } = useSpecData()
-  const heads = outline(docText(model.spec))
+/**
+ * 上の細いバー。画面は文書1枚なので、左のサイドバーは置かない(目次は文書の右、詳細はインスペクタ)。
+ * ここには、文書の切り替え(複数の文書をまとめた HTML のときだけ)・検索・検証・テーマだけを置く
+ */
+export function TopBar({ onSearch }: { onSearch: () => void }) {
+  const { specs, currentId, openSpec } = useSpecData()
   const mac = isMac()
+  const current = specs.find((x) => x.id === currentId)
   return (
-    <aside className="flex flex-col overflow-y-auto border-r border-line bg-side px-2.5 py-3 max-md:sticky max-md:top-0 max-md:z-10 max-md:flex-row max-md:items-center max-md:gap-1.5 max-md:overflow-x-auto max-md:border-r-0 max-md:border-b max-md:px-2.5 max-md:py-1.5">
-      <div className="flex items-center gap-2.25 px-2.5 pt-1 pb-4 font-semibold tracking-[-0.01em] max-md:p-0 max-md:pr-1">
+    <header className="flex h-12 flex-none items-center gap-2 border-b border-line bg-panel px-3 max-md:sticky max-md:top-0 max-md:z-10">
+      <div className="flex flex-none items-center gap-2.25 pr-2 pl-1 text-sm font-semibold tracking-[-0.01em]">
         <span
           className="grid size-5.5 flex-none place-items-center rounded-md bg-linear-to-b from-[color-mix(in_srgb,var(--color-primary)_88%,white)] to-primary shadow-[inset_0_0_0_1px_rgb(255_255_255/0.12)]"
           aria-hidden="true"
@@ -36,59 +35,114 @@ export function Sidebar({ onSearch }: { onSearch: () => void }) {
         </span>
         <span className="max-md:hidden">devview</span>
       </div>
-      <Button
-        variant="outline"
-        className="mb-4 justify-start gap-2 px-2.5 text-sm font-normal text-faint hover:text-muted-foreground max-md:mb-0 max-md:w-8 max-md:flex-none max-md:justify-center max-md:p-0"
-        aria-label="検索"
-        onClick={onSearch}
-      >
-        <Search size={14} aria-hidden="true" />
-        <span className="max-md:hidden">検索</span>
-        <Kbd className="ml-auto max-md:hidden">{mac ? "⌘" : "Ctrl"} K</Kbd>
-      </Button>
-
-      {/* 複数のスペックを1つの HTML にまとめたときは、スペックの切り替えと目次が並ぶので、見出しで分ける */}
       {specs.length > 1 && (
-        <div className="mb-4 flex flex-col gap-1 max-md:hidden">
-          <h2 className={sideHeadClass}>スペック</h2>
-          {specs.map((x) => (
-            <button key={x.id} type="button" className={sideItemClass} aria-current={x.id === currentId ? "true" : undefined} onClick={() => openSpec(x.id)}>
-              <FileText size={15} strokeWidth={1.75} aria-hidden="true" />
-              {/* 中身がわかるよう題名を出す。ID(イシュー番号など)はホバーで見られる。サイドバーは幅が決まっているので、長い題名だけは切って全文をホバーで出す */}
-              <span data-clip className="min-w-0 truncate" title={x.title ? `${x.title}(${x.id})` : x.id}>
-                {x.title || x.id}
-              </span>
-              {x.errors > 0 && (
-                <Badge variant="destructive" className="ml-auto rounded-full tabular-nums">
-                  {x.errors}
-                </Badge>
-              )}
-            </button>
-          ))}
-        </div>
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            render={<Button variant="ghost" size="sm" aria-label="文書を切り替える" data-specs={specs.length} className="min-w-0 gap-1.5 font-normal text-muted-foreground hover:text-ink" />}
+          >
+            <FileText size={14} strokeWidth={1.75} aria-hidden="true" />
+            {/* 幅が決まっていないバーの中なので、長い題名だけ切って全文をホバーで出す */}
+            <span data-clip className="max-w-[40ch] min-w-0 truncate" title={current?.title}>
+              {current?.title || currentId}
+            </span>
+            <ChevronDown size={13} aria-hidden="true" className="flex-none text-faint" />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="min-w-64">
+            {specs.map((x) => (
+              <DropdownMenuItem key={x.id} onClick={() => openSpec(x.id)} className={cn(x.id === currentId && "font-medium text-ink")}>
+                <FileText size={14} strokeWidth={1.75} aria-hidden="true" />
+                <span className="min-w-0 flex-1 wrap-anywhere" title={x.id}>
+                  {x.title || x.id}
+                </span>
+                {x.errors > 0 && (
+                  <Badge variant="destructive" className="rounded-full tabular-nums">
+                    {x.errors}
+                  </Badge>
+                )}
+                {x.id === currentId && <Check size={14} aria-hidden="true" />}
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
       )}
+      <div className="ml-auto flex flex-none items-center gap-1">
+        <Button variant="outline" size="sm" className="w-52 justify-start gap-2 font-normal text-faint hover:text-muted-foreground max-md:w-8 max-md:justify-center max-md:p-0" aria-label="検索" onClick={onSearch}>
+          <Search size={14} aria-hidden="true" />
+          <span className="max-md:hidden">検索</span>
+          <Kbd className="ml-auto max-md:hidden">{mac ? "⌘" : "Ctrl"} K</Kbd>
+        </Button>
+        <Controls />
+      </div>
+    </header>
+  )
+}
 
-      {/* 文書の目次。押すとその見出しへ送る。狭い幅では上のバーに収まらないので出さない(検索から見出しへ飛べる) */}
-      {heads.length > 0 && (
-        <nav className="flex flex-col gap-0.5 max-md:hidden" aria-label="目次">
-          <h2 className={sideHeadClass}>目次</h2>
-          {heads.map((h, i) => (
+/**
+ * 文書の右に置く目次。押すとその見出しへ送り、スクロールに合わせて、いま読んでいる見出しを光らせる。
+ * 光らせるのは「上端を過ぎた最後の見出し」。いちばん下まで読んだときは、画面に入っている最後の見出しにする(短い節が最後にあると、上端まで届かないため)
+ */
+export function Toc() {
+  const { model } = useSpecData()
+  const heads = outline(docText(model.spec))
+  const [active, setActive] = useState(0)
+  const nav = useRef<HTMLElement>(null)
+  const key = heads.map((h) => h.text).join("\n")
+  useEffect(() => {
+    // 本文をスクロールする箱。広い画面では main、インスペクタを下に出す幅ではその外の箱になる
+    let root = nav.current?.parentElement ?? null
+    while (root && !/(auto|scroll)/.test(getComputedStyle(root).overflowY)) root = root.parentElement
+    if (!root) return
+    const box = root
+    let frame = 0
+    const update = () => {
+      frame = 0
+      const top = box.getBoundingClientRect().top
+      const hs = [...box.querySelectorAll("article [data-heading]")].map((h) => h.getBoundingClientRect().top - top)
+      let i = hs.findLastIndex((y) => y <= 80)
+      if (box.scrollTop + box.clientHeight >= box.scrollHeight - 2) i = Math.max(i, hs.findLastIndex((y) => y < box.clientHeight))
+      setActive(Math.max(i, 0))
+    }
+    const on = () => (frame ||= requestAnimationFrame(update))
+    update()
+    box.addEventListener("scroll", on, { passive: true })
+    return () => {
+      box.removeEventListener("scroll", on)
+      cancelAnimationFrame(frame)
+    }
+  }, [key])
+  // 目次そのものが長くてはみ出すときは、光っている項目が見える所まで目次だけを送る(本文は動かさない)
+  useEffect(() => {
+    const n = nav.current
+    const a = n?.querySelector<HTMLElement>("[aria-current]")
+    if (!n || !a) return
+    if (a.offsetTop < n.scrollTop) n.scrollTop = a.offsetTop - 8
+    else if (a.offsetTop + a.offsetHeight > n.scrollTop + n.clientHeight) n.scrollTop = a.offsetTop + a.offsetHeight - n.clientHeight + 8
+  }, [active])
+  if (heads.length < 2) return null
+  return (
+    <nav ref={nav} aria-label="目次" className="sticky top-9 hidden max-h-[calc(100dvh-7rem)] self-start overflow-y-auto @min-[1100px]/doc:block">
+      <p className="mb-2 text-xs font-medium text-faint">目次</p>
+      <ol className="border-l border-line">
+        {heads.map((h, i) => (
+          <li key={i}>
             <a
-              key={i}
               href="#"
-              className={cn(sideItemClass, "h-auto min-h-7 py-1 text-[13px] leading-snug", h.level === 3 && "pl-5 font-normal")}
+              aria-current={i === active ? "location" : undefined}
+              className={cn(
+                "-ml-px block border-l-2 border-transparent py-1 pr-1 pl-3 text-[13px] leading-snug text-muted-foreground hover:text-ink aria-[current]:border-primary aria-[current]:font-medium aria-[current]:text-ink",
+                h.level === 3 && "pl-6",
+              )}
               onClick={(e) => {
                 e.preventDefault()
                 jumpToHeading(i)
               }}
             >
-              <span className="min-w-0 wrap-anywhere">{h.text}</span>
+              {h.text}
             </a>
-          ))}
-        </nav>
-      )}
-      <Controls />
-    </aside>
+          </li>
+        ))}
+      </ol>
+    </nav>
   )
 }
 
@@ -175,23 +229,21 @@ function ValidationButton({ side }: { side: "top" | "bottom" }) {
   )
 }
 
-/** 検証・テーマ・接続状態。広い画面ではサイドバーの下端、狭い画面では上のバーの右端に置く */
+/** 検証・テーマ・接続状態。上のバーの右端に置く */
 function Controls() {
   const { live, source } = useSpecData()
-  const wide = useMinWidth("md")
-  const side = wide ? "top" : "bottom"
   return (
-    <div className="flex flex-none items-center gap-1 pt-3 max-md:ml-auto max-md:pt-0 md:mt-auto md:px-1">
-      <ValidationButton side={side} />
-      <ThemeButton side={side} />
+    <>
+      <ValidationButton side="bottom" />
+      <ThemeButton side="bottom" />
       {source === "api" && (
         <span
-          className={cn("mx-2.5 size-2 rounded-full md:ml-auto", live ? "bg-new shadow-[0_0_0_3px_color-mix(in_srgb,var(--color-new)_22%,transparent)]" : "bg-faint")}
+          className={cn("mx-2 size-2 rounded-full", live ? "bg-new shadow-[0_0_0_3px_color-mix(in_srgb,var(--color-new)_22%,transparent)]" : "bg-faint")}
           title={live ? "保存すると自動で更新されます" : "serve との接続が切れています"}
           role="status"
           aria-label={live ? "接続中" : "切断"}
         />
       )}
-    </div>
+    </>
   )
 }

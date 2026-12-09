@@ -59,22 +59,6 @@ export const KIND_ICON: Record<ComponentKind, LucideIcon> = {
 
 /* ---------- ページの骨組み ---------- */
 
-/**
- * ページ。図・表・カードは使える幅いっぱいに広げる(とても広い画面でも間延びしないよう上限だけ置く)。
- * 文章が中心の節は Prose に入れて、読みやすい幅に収める。
- */
-export function Page({ title, sub, children }: { title: string; sub?: string; children: ReactNode }) {
-  return (
-    <div className="max-w-[1760px] animate-page-in px-10 pt-9 pb-24 motion-reduce:animate-none max-md:px-4 max-md:pt-5 max-md:pb-12">
-      <header className="mb-6">
-        <h1 className="text-xl font-semibold tracking-[-0.02em]">{title}</h1>
-        {sub && <p className="mt-1.5 max-w-[70ch] text-base text-muted-foreground">{sub}</p>}
-      </header>
-      {children}
-    </div>
-  )
-}
-
 /** 節の見出し。ページや節の最初に来るときは上の余白を取らない */
 export function SectionHead({ icon: Icon, title, count, actions }: { icon?: LucideIcon; title: string; count?: number; actions?: ReactNode }) {
   return (

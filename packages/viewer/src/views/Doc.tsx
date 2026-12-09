@@ -1,6 +1,7 @@
 import { LIST_KINDS, parseDoc, type DocBlock, type ListKind } from "@shinaps/devview-schema"
 import { useMemo } from "react"
-import { Card, CardHead, Change, CodeBlock, ImpactOf, List, Page, ReviewOf, Row, RowId, RowSide } from "../components/parts"
+import { Card, CardHead, Change, CodeBlock, ImpactOf, List, ReviewOf, Row, RowId, RowSide } from "../components/parts"
+import { Toc } from "../components/Shell"
 import { docText } from "../lib/doc"
 import { refTitle } from "../lib/model"
 import { cn } from "@/lib/utils"
@@ -23,13 +24,23 @@ export function Doc() {
   // 構成図に渡す強調の配列を、描き直しのたびに作り直さない(作り直すと配置し直しになる)
   const blocks = useMemo(() => parseDoc(docText(model.spec)), [model.spec])
   return (
-    <Page title={f.title} sub={f.summary}>
-      <article className="text-[15px] leading-[1.8]">
-        {blocks.map((b, i) => (
-          <Block key={i} block={b} />
-        ))}
-      </article>
-    </Page>
+    // 目次は本文の右に並べ、スクロールしても見えるように留める。インスペクタを開いて本文が狭くなったら目次は畳む(本文の幅を優先する)
+    <div className="@container/doc">
+      <div className="grid max-w-[1760px] animate-page-in gap-x-12 px-10 pt-9 pb-24 motion-reduce:animate-none max-md:px-4 max-md:pt-5 max-md:pb-12 @min-[1100px]/doc:grid-cols-[minmax(0,1fr)_13rem]">
+        <div className="min-w-0">
+          <header className="mb-6">
+            <h1 className="text-xl font-semibold tracking-[-0.02em]">{f.title}</h1>
+            {f.summary && <p className="mt-1.5 max-w-[70ch] text-base text-muted-foreground">{f.summary}</p>}
+          </header>
+          <article className="text-[15px] leading-[1.8]">
+            {blocks.map((b, i) => (
+              <Block key={i} block={b} />
+            ))}
+          </article>
+        </div>
+        <Toc />
+      </div>
+    </div>
   )
 }
 

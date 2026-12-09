@@ -6,7 +6,7 @@ import { cn, isTyping } from "@/lib/utils"
 import { CommandPalette } from "./components/CommandPalette"
 import { CopyMenu } from "./components/CopyMenu"
 import { Inspector } from "./components/Inspector"
-import { Sidebar } from "./components/Shell"
+import { TopBar } from "./components/Shell"
 import { CODE_PREFIX, type Loaded } from "./lib/model"
 import { useMinWidth } from "./lib/breakpoints"
 import { storage } from "./lib/storage"
@@ -41,9 +41,9 @@ function Shell() {
     </main>
   )
   return (
-    <div className="grid h-full grid-cols-[236px_minmax(0,1fr)] max-md:h-auto max-md:grid-cols-[minmax(0,1fr)]">
-      <Sidebar onSearch={() => setPalette(true)} />
-      <div className="flex h-full flex-col overflow-hidden max-md:h-auto max-md:overflow-visible">
+    <div className="flex h-full flex-col max-md:h-auto">
+      <TopBar onSearch={() => setPalette(true)} />
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden max-md:h-auto max-md:overflow-visible">
         <CopyMenu>
           {wide ? (
             <Split main={main} open={showSide} />

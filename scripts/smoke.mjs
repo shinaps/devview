@@ -121,10 +121,15 @@ for (const [name, sandbox] of Object.entries(frames)) {
       const blank = await app.locator("#root").evaluate((el) => el.innerText.trim().length === 0 || !!el.querySelector('[role="alert"]')).catch(() => true)
       if (errors.length > before || blank) failures.push(`[${name} ${scheme}] ${label}: ${blank ? "画面が空/エラー表示 " : ""}${errors.slice(before).join(" | ")}`)
     }
-    await step("load", () => app.locator("aside").first().waitFor({ timeout: 10000 }))
-    const specs = await app.locator('aside h2:text("スペック") ~ button').count()
+    await step("load", () => app.locator("main article").first().waitFor({ timeout: 10000 }))
+    // 複数の文書は、上のバーのメニューで切り替える
+    const specs = Number((await app.locator('[aria-label="文書を切り替える"]').getAttribute("data-specs").catch(() => null)) ?? 0)
+    const openSpec = async (n) => {
+      await app.locator('[aria-label="文書を切り替える"]').click()
+      await app.getByRole("menuitem").nth(n).click()
+    }
     for (let s = 0; s < Math.max(specs, 1); s++) {
-      if (specs) await step(`spec ${s}`, () => app.locator('aside h2:text("スペック") ~ button').nth(s).click())
+      if (specs) await step(`spec ${s}`, () => openSpec(s))
       {
         const v = "doc"
         // 文書: 埋め込んだブロックはどれも中身が描かれ、地の文の [[ID]] も参照先が見つかる
@@ -136,22 +141,30 @@ for (const [name, sandbox] of Object.entries(frames)) {
             if (!(await app.locator("main article [data-block]").count())) bad.push("ブロックが1つも描かれていない")
             if (bad.length) throw new Error(bad.slice(0, 3).join(" / "))
           })
-        // 目次: サイドバーの見出しを押すと、文書のその見出しまで送る
+        // 目次: 右の目次の見出しを押すと、文書のその見出しまで送り、目次ではその見出しが光る
         await step(`spec ${s} outline`, async () => {
           const links = app.locator('nav[aria-label="目次"] a')
           const k = await links.count()
-          if (!k) throw new Error("目次がない")
+          // 見出しが1つ以下の文書には目次を出さない
+          if (!k) return
           await links.nth(k - 1).click()
           // なめらかに送るので、着くまで少し待つ
           let seen = false
-          for (let t = 0; t < 15 && !seen; t++) {
+          let lit = false
+          for (let t = 0; t < 15 && !(seen && lit); t++) {
             await page.waitForTimeout(200)
             seen = await app.locator("main article [data-heading]").nth(k - 1).evaluate((h) => {
               const r = h.getBoundingClientRect()
               return r.top >= 0 && r.top < innerHeight
             })
+            lit = (await links.nth(k - 1).getAttribute("aria-current")) === "location"
           }
           if (!seen) throw new Error("目次の最後の見出しを押しても、そこまで送られない")
+          if (!lit) throw new Error("送った先の見出しが目次で光らない")
+          // 先頭に戻ると、光る見出しも先頭に戻る(スクロールに連動する)
+          await app.locator("main").evaluate((m) => m.scrollTo(0, 0))
+          await page.waitForTimeout(300)
+          if ((await links.nth(0).getAttribute("aria-current")) !== "location") throw new Error("先頭に戻っても、目次の光る見出しが戻らない")
         })
         // 手順図の再生: 再生すると時間で場面が進み、その手順が光る。スペースで止まる
         if (await app.locator("main [data-player]").count())
@@ -278,8 +291,8 @@ for (const [name, sandbox] of Object.entries(frames)) {
     if (specs > 1) {
       await step("select then switch", async () => {
         await app.locator("main [data-ref]").first().click({ timeout: 2000 })
-        await app.locator('aside h2:text("スペック") ~ button').nth(1).click()
-        await app.locator('aside h2:text("スペック") ~ button').nth(0).click()
+        await openSpec(1)
+        await openSpec(0)
       })
     }
     await ctx.close()
@@ -342,7 +355,11 @@ for (const [name, sandbox] of Object.entries(frames)) {
   // データのない、文書だけのスペック: 題は最初の # 見出しから。チェックリスト・囲み・表・時系列が描かれる
   put("ops.md", "# リリースの手順\n\n> [!WARNING]\n> 金曜は出さない。\n\n- [ ] main を確かめる\n\n| 状態 | すること |\n|---|---|\n| 失敗 | 切り戻す |\n\n```timeline\n09:00 出す\n```\n")
   await check("文書だけのスペックを足す")
-  await page.locator('aside button:has-text("リリースの手順")').click({ timeout: 3000 }).catch(() => failures.push("[serve] 文書だけのスペックがサイドバーに出ない"))
+  await page
+    .locator('[aria-label="文書を切り替える"]')
+    .click({ timeout: 3000 })
+    .then(() => page.getByRole("menuitem", { name: "リリースの手順" }).click({ timeout: 3000 }))
+    .catch(() => failures.push("[serve] 文書だけのスペックが切り替えのメニューに出ない"))
   await check("文書だけのスペックを開く", "切り戻す")
   for (const [sel, what] of [["main table", "表"], ['main [aria-label="未"]', "チェックリスト"], ['main [data-block="timeline"]', "時系列"]])
     if (!(await page.locator(sel).count())) failures.push(`[serve] 文書だけのスペックで${what}が描かれない`)
