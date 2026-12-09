@@ -173,13 +173,15 @@ async function layout(tables: Table[], rels: Rel[], aim: Aim, stores: Map<string
         const body = descX + nameW + GAP + typeW + PAD
         w = Math.ceil(Math.max(rem(13), body, head, info(tableDescW), info(retW), descs.length ? Math.min(DESC_MAX, descW) + descX + PAD : 0))
       }
-      const infoH = t.desc || t.retention ? INFO_PY * 2 + (t.desc ? measureText(t.desc, w - PAD * 2, DESC) : 0) + (t.retention ? INFO_LINE : 0) : 0
+      // 文字が並ぶ幅は、箱の枠(左右 1px ずつ)の内側で測る(枠の分だけ広く測ると、描いたときに1行多く折り返して切れる)
+      const inner = w - 2
+      const infoH = t.desc || t.retention ? INFO_PY * 2 + (t.desc ? measureText(t.desc, inner - PAD * 2, DESC) : 0) + (t.retention ? INFO_LINE : 0) : 0
       const tops: number[] = []
       let y = HEAD + infoH + (split ? SUB : 0)
       for (const c of t.columns) {
         tops.push(y)
         // 左右に分けた箱では、説明は片側の幅に収める
-        y += ROW + (c.desc ? measureText(c.desc, (sp ? sp.half : w) - descX - PAD, DESC) - DESC_UP + DESC_PB : 0)
+        y += ROW + (c.desc ? measureText(c.desc, (sp ? sp.half : inner) - descX - PAD, DESC) - DESC_UP + DESC_PB : 0)
       }
       // 箱の枠(上下 1px ずつ)の分を足す。足さないと最後の行の説明の下が枠の内側で切れる
       const h = Math.ceil((t.columns.length ? y : y + ROW) + 2)

@@ -984,6 +984,18 @@ const checkLayout = async () => {
       if (!d.textContent || getComputedStyle(d).visibility !== "visible" || r.height < 1) out.bad.push(`${d.closest("[data-col]").dataset.col} が見えない`)
       else if (r.bottom > box.bottom - 1 + 0.5 || r.right > box.right - 1 + 0.5) out.bad.push(`${d.closest("[data-col]").dataset.col} が箱で切れる`)
     }
+    // 説明の行数を測り違えると、その行から下が押し下がって最後の行が箱の外に出る。テーブルの説明は帯からはみ出す
+    for (const box of m.querySelectorAll("[data-block=er] [data-copy]")) {
+      const b = box.getBoundingClientRect()
+      const rows = box.querySelectorAll("[data-col]")
+      if (rows.length && rows[rows.length - 1].getBoundingClientRect().bottom > b.bottom - 1 + 0.5) out.bad.push(`${box.dataset.copy} の最後の列が箱の外に出る`)
+      const td = box.querySelector("[data-table-desc]")
+      if (td) {
+        const range = document.createRange()
+        range.selectNodeContents(td)
+        if (range.getBoundingClientRect().bottom > td.parentElement.getBoundingClientRect().bottom + 0.5) out.bad.push(`${box.dataset.copy} のテーブルの説明が帯からはみ出す`)
+      }
+    }
     return out
   })
   if (!descs.n) failures.push("[layout] ER 図の列の説明が、指を置く前から出ていない")

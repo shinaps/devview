@@ -5,6 +5,7 @@ import { useMemo } from "react"
 import { TableCell, TableRow } from "@/components/ui/table"
 import { Card, CardFoot, CardHead, CardTitle, Change, Checks, chipsClass, FieldTable, FieldTree, FieldType, KindIcon, RefChip, ImpactOf, ReviewOf, Tag } from "../components/parts"
 import { FONT, rem, textWidth, useFontsVersion } from "../lib/measure"
+import { CHANGE_LABEL } from "../lib/model"
 import { useSpecData, useUI } from "../lib/store"
 
 const top = (cols: { name: string }[]) => new Set(cols.map((c) => c.name))
@@ -43,8 +44,13 @@ function useTableTracks(): string {
     const walk = (t: Table, cols: Column[], depth: number) =>
       cols.forEach((c) => {
         const head = depth ? depth * INDENT + textWidth("└", FONT.sm, 400) + TREE_MARK_GAP : 0
-        const renamed = c.renamedFrom ? rem(0.375) + textWidth(c.renamedFrom, FONT.sm, 400, true) : 0
-        name = Math.max(name, head + textWidth(c.name, FONT.sm, 500, true) + renamed)
+        // 名前の横に並ぶもの(前の名前・変更のピル・影響のチップ)も同じ行に入る幅にする(入らないとピルだけ次の行に落ちる)
+        const beside = [
+          c.renamedFrom ? textWidth(c.renamedFrom, FONT.sm, 400, true) : 0,
+          c.change ? textWidth(CHANGE_LABEL[c.change], FONT.fine, 600) + TAG_CHROME : 0,
+          ...(depth ? [] : model.impactsFor(`${t.name}.${c.name}`).map((x) => FONT.fine + TAG_GAP + textWidth(x.id, FONT.fine, 500, true) + TAG_CHROME)),
+        ].filter(Boolean)
+        name = Math.max(name, head + textWidth(c.name, FONT.sm, 500, true) + beside.reduce((a, w) => a + rem(0.375) + w, 0))
         type = Math.max(type, textWidth(c.type, FONT.sm, 400, true) + (c.null ? rem(0.375) + textWidth("NULL", FONT.sm, 400, true) : 0))
         const tags = keyTags(c, primaryKey(t).length > 1)
         const ws = tags.map((k) => textWidth(k, FONT.fine, 400) + TAG_CHROME)
