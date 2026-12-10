@@ -1228,13 +1228,15 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
         })
         if (small.length) throw new Error(`1rem 未満の文字が ${small.length} 個(例外の text-fine でない): ${small.slice(0, 5).join(" / ")}`)
       })
-      // ⌘K: 出す要素はどれも、文書の中に移り先の部品がある(押しても何も起きない候補を出さない)
+      // ⌘K: 出す要素はどれも、文書の中に移り先の部品がある(押しても何も起きない候補を出さない)。
+      // 段階に添付した図(view)は文書に置かず、選ぶとモーダルで開くので、文書に図の印かチップがあればよい
       await step(`spec ${s} palette`, async () => {
         await page.keyboard.press(process.platform === "darwin" ? "Meta+k" : "Control+k")
         const dialog = app.getByRole("dialog")
         await dialog.waitFor({ timeout: 2000 })
         const dead = await app.locator("#root").evaluate(() => {
           const placed = new Set([...document.querySelectorAll("main [data-ref]")].map((e) => e.getAttribute("data-ref")))
+          for (const e of document.querySelectorAll("main [data-attach], main [data-view-chip]")) placed.add(e.getAttribute("data-attach") ?? e.getAttribute("data-view-chip"))
           return [...document.querySelectorAll('[cmdk-item][data-value^="ref:"]')].map((e) => e.getAttribute("data-value").slice(4)).filter((id) => !placed.has(id))
         })
         await page.keyboard.press("Escape")
