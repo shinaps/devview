@@ -25,6 +25,60 @@ const examples = [...jsons("examples"), ...jsons("scripts/fixtures")]
 const failures = []
 // 差分の確かめが空回りしていないか(1枚の差分・はみ出す枠を、どこかで1度は見たか)。scripts/fixtures/diff の文書が両方を持つ
 const diffSeen = { single: 0, more: 0 }
+// 最初の表示の差分で、変わった所まで横に動かした見出し(moved)と、行の頭の近くが変わって動かさなかった見出し(still)を見たか。scripts/fixtures/diff-fit が両方を持つ
+const fitSeen = { moved: 0, still: 0, overlay: 0 }
+/**
+ * 最初の表示で、見出し(hunk)ごとに、行の中の変わった所(data-word)が左右の列の見える範囲(留めた行番号の右から枠の右端まで)に入っているか。
+ * 左右の変わった所が一緒に入りきらない幅なら変更後(右)だけ、右だけでも入りきらないなら右の変わった所のどれかが見えていればよい。
+ * 変わった所が初めから見える見出しは動かさない(0 のまま)。ブラウザの中で動かす(evaluate に渡す)ので、外の変数を使わない
+ */
+const diffFit = async (root) => {
+  await document.fonts.ready
+  await new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)))
+  const out = []
+  let moved = 0
+  let still = 0
+  const FADE = 32
+  for (const h of root.querySelectorAll("[data-diff-hunk]")) {
+    const panes = [...h.querySelectorAll("[data-diff-pane]")]
+    if (!panes[0].clientWidth) continue
+    const words = (p) => [...p.querySelectorAll("[data-word]")]
+    const all = panes.flatMap(words)
+    const where = h.closest("[data-copy]")?.dataset.copy ?? ""
+    if (!all.length) {
+      if (panes.some((p) => p.scrollLeft > 1)) out.push(`${where}: 変わった所のない見出しが横に動いている`)
+      continue
+    }
+    const right = panes[panes.length - 1]
+    const gutter = right.querySelector(".sticky")?.offsetWidth ?? 0
+    const room = right.clientWidth - gutter - 2 * FADE
+    // 動かす前の位置(内容の左端から)での幅
+    const extent = (ws) => {
+      const xs = ws.map((w) => { const p = w.closest("[data-diff-pane]"); const b = w.getBoundingClientRect(); const o = p.getBoundingClientRect().left - p.scrollLeft; return [b.left - o, b.right - o] })
+      return { a: Math.min(...xs.map((x) => x[0])), b: Math.max(...xs.map((x) => x[1])) }
+    }
+    // 見えている幅(留めた行番号の右から枠の右端まで)
+    const shown = (w) => {
+      const p = w.closest("[data-diff-pane]")
+      const r = p.getBoundingClientRect()
+      const g = p.querySelector(".sticky")?.getBoundingClientRect().right ?? r.left
+      const b = w.getBoundingClientRect()
+      return Math.max(0, Math.min(b.right, r.right) - Math.max(b.left, g))
+    }
+    const whole = (w) => shown(w) >= w.getBoundingClientRect().width - 0.5
+    const span = (ws) => { const e = extent(ws); return e.b - e.a }
+    const rw = words(right)
+    // 一緒に入りきらないときも、変更後(右)の変わった所のどれかは、見て分かるだけ(40px か、その語の幅)見えている
+    const ok = span(all) <= room ? all.every(whole) : rw.length && span(rw) <= room ? rw.every(whole) : (rw.length ? rw : all).some((w) => shown(w) >= Math.min(40, w.getBoundingClientRect().width - 0.5))
+    if (!ok) out.push(`${where}: 最初の表示で、行の中の変わった所が列の見える範囲に入っていない(${all.map((w) => w.textContent.trim()).join(" / ").slice(0, 60)})`)
+    // 初めから見える所にあるなら動かさない
+    const e = extent(all)
+    if (e.b + FADE <= right.clientWidth && panes.some((p) => p.scrollLeft > 1)) out.push(`${where}: 変わった所が初めから見えるのに横に動いている`)
+    if (panes[0].scrollLeft > 1 || right.scrollLeft > 1) moved++
+    else still++
+  }
+  return { out, moved, still }
+}
 // 文書のどこかに出るはずの部品の形。サンプルにないと確かめが黙って飛ばされるので、最後に全部見たかを確かめる
 const seen = new Set()
 // SMOKE_TIME=1 で、確かめる組ごと・手順ごとにかかった時間を出す(遅くなった所を見つけるため)
@@ -934,6 +988,12 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
             if (fig && fig.getBoundingClientRect().height < body.clientHeight * 0.8) return `グラフがオーバーレイで大きくならない(グラフ ${Math.round(fig.getBoundingClientRect().height)}px / 枠 ${body.clientHeight}px)`
             return ""
           }, kind)
+          // 差分は、大きく見ても最初の表示で変わった所が見える位置まで動いている(枠の幅が違うので、置かれた所ごとに合わせる)
+          if (kind === "diff") {
+            const fit = await ov.evaluate(diffFit)
+            fitSeen.overlay += fit.moved
+            if (fit.out.length) failures.push(`spec ${s} ${name} ${scheme} 大きく見た差分: ${fit.out.slice(0, 3).join(" / ")}`)
+          }
           // 構成図は、開いた直後に図の全体の中心が枠の中心に来る(列での向きのまま測って、図が枠の外へずれていたことがある)。
           // 縦に入りきらない図は、横は真ん中のまま上端から見せる(縦も真ん中に合わせると、等倍の真ん中あたりしか出ず、上下の端の部品が見えない)
           const off = async () =>
@@ -1016,6 +1076,11 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
       // 左右に並べた差分: 左右は同じ幅で区切りが枠の真ん中。片側を横に動かすともう片側も同じ位置に動き、行番号は動かない
       if (await app.locator("main [data-split-diff]").count())
         await step(`spec ${s} ${v} split diff`, async () => {
+          // 下の確かめは横に動かすので、最初の表示はその前に見る
+          const fit = await app.locator("main").evaluate(diffFit)
+          fitSeen.moved += fit.moved
+          fitSeen.still += fit.still
+          if (fit.out.length) throw new Error(fit.out.slice(0, 3).join(" / "))
           const { bad, single, more } = await app.locator("main").evaluate(async (m) => {
             const out = []
             let single = 0
@@ -1029,8 +1094,9 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
                 continue
               }
               more++
-              if (!shown(pane, "right")) out.push("はみ出している枠の右端に続きの印がない")
-              if (shown(pane, "left")) out.push("左端に着いているのに左の続きの印が出ている")
+              // 最初の表示で変わった所まで横に動かした枠は、右端に着いていることもある(右の印はそのとき出ない)
+              if (shown(pane, "right") !== pane.scrollLeft < pane.scrollWidth - pane.clientWidth - 1) out.push("右の続きの印が、右に続きがあるかと合わない")
+              if (shown(pane, "left") !== pane.scrollLeft > 1) out.push("左の続きの印が、左にスクロールした分があるかと合わない")
               // scroll は非同期に届き、隠れた画面では届かないこともあるので、左右の連動の確かめと同じく自分で送る
               pane.scrollLeft = pane.scrollWidth
               pane.dispatchEvent(new Event("scroll"))
@@ -1043,33 +1109,36 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
             }
             for (const d of m.querySelectorAll("[data-split-diff]")) {
               const panes = [...d.querySelectorAll("[data-diff-pane]")]
-              const has = (p, k) => !!p.querySelector(`[data-line="${k}"]`)
+              const has = (side, k) => !!d.querySelector(`[data-diff-pane="${side}"] [data-line="${k}"]`)
               // 追加だけ・削除だけの差分は1枚(左右に分けると片側が丸ごと空き、もう片側が狭く切れる)。左右に分けるのは両方ある差分だけ
-              if (panes.length === 1) {
+              if (new Set(panes.map((p) => p.dataset.diffPane)).size === 1) {
                 single++
-                if (Math.abs(panes[0].getBoundingClientRect().width - d.getBoundingClientRect().width) > 1.5) out.push("1枚の差分が枠の幅いっぱいになっていない")
+                if (panes.some((p) => Math.abs(p.getBoundingClientRect().width - d.getBoundingClientRect().width) > 1.5)) out.push("1枚の差分が枠の幅いっぱいになっていない")
                 continue
               }
-              const [l, r] = panes
-              if (!has(l, "-") || !has(r, "+")) out.push("追加だけ・削除だけの差分が左右に分かれている")
-              const lw = l.getBoundingClientRect().width
-              const rw = r.getBoundingClientRect().width
-              if (Math.abs(lw - rw) > 1.5) out.push(`左右の幅が違う(${lw.toFixed(0)} と ${rw.toFixed(0)})`)
-              // ER図の変更前後の箱も、左右の半分が同じ幅
-              if (l.scrollWidth > l.clientWidth || r.scrollWidth > r.clientWidth) {
-                // はみ出しの大きい側を動かす(小さい側は端で止まるので、もう片側の位置は動かした側の位置までしか合わない)
-                const pane = l.scrollWidth - l.clientWidth >= r.scrollWidth - r.clientWidth ? l : r
-                const other = pane === l ? r : l
-                const num = pane.querySelector("span.sticky")
-                const before = num?.getBoundingClientRect().left
-                pane.scrollLeft = 40
-                pane.dispatchEvent(new Event("scroll"))
-                await new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)))
-                const want = Math.min(pane.scrollLeft, other.scrollWidth - other.clientWidth)
-                if (Math.abs(other.scrollLeft - want) > 1) out.push(`片側を横に動かしても、もう片側が ${other.scrollLeft} のまま(${want} になるはず)`)
-                if (num && Math.abs(num.getBoundingClientRect().left - before) > 1) out.push("横に動かすと行番号も動く")
-                pane.scrollLeft = 0
-                pane.dispatchEvent(new Event("scroll"))
+              if (!has("left", "-") || !has("right", "+")) out.push("追加だけ・削除だけの差分が左右に分かれている")
+              // 横のスクロールは見出し(hunk)ごとに左右で連動する
+              for (const h of d.querySelectorAll("[data-diff-hunk]")) {
+                const [l, r] = h.querySelectorAll("[data-diff-pane]")
+                const lw = l.getBoundingClientRect().width
+                const rw = r.getBoundingClientRect().width
+                if (Math.abs(lw - rw) > 1.5) out.push(`左右の幅が違う(${lw.toFixed(0)} と ${rw.toFixed(0)})`)
+                // ER図の変更前後の箱も、左右の半分が同じ幅
+                if (l.scrollWidth > l.clientWidth || r.scrollWidth > r.clientWidth) {
+                  // はみ出しの大きい側を動かす(小さい側は端で止まるので、もう片側の位置は動かした側の位置までしか合わない)
+                  const pane = l.scrollWidth - l.clientWidth >= r.scrollWidth - r.clientWidth ? l : r
+                  const other = pane === l ? r : l
+                  const num = pane.querySelector("span.sticky")
+                  const before = num?.getBoundingClientRect().left
+                  pane.scrollLeft = 40
+                  pane.dispatchEvent(new Event("scroll"))
+                  await new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)))
+                  const want = Math.min(pane.scrollLeft, other.scrollWidth - other.clientWidth)
+                  if (Math.abs(other.scrollLeft - want) > 1) out.push(`片側を横に動かしても、もう片側が ${other.scrollLeft} のまま(${want} になるはず)`)
+                  if (num && Math.abs(num.getBoundingClientRect().left - before) > 1) out.push("横に動かすと行番号も動く")
+                  pane.scrollLeft = 0
+                  pane.dispatchEvent(new Event("scroll"))
+                }
               }
             }
             for (const box of m.querySelectorAll("[data-split]")) {
@@ -3518,6 +3587,9 @@ await Promise.all([
 
 if (!diffSeen.single) failures.push("[diff] 追加だけ・削除だけの差分を1枚で出している所が見つからない")
 if (!diffSeen.more) failures.push("[diff] 横にはみ出している差分の枠が見つからない(続きの印を確かめられていない)")
+if (!fitSeen.moved) failures.push("[diff] 最初の表示で、変わった所まで横に動かした差分の見出しが見つからない")
+if (!fitSeen.still) failures.push("[diff] 最初の表示で、行の頭の近くが変わって動かさなかった差分の見出しが見つからない")
+if (!fitSeen.overlay) failures.push("[diff] 大きく見た差分で、変わった所まで横に動かした見出しが見つからない")
 for (const [k, what] of Object.entries({ chain: "短い経路の API の1行の流れ", graph: "分岐のある API の手順図", same: "手順図と同じ経路の API の1行の流れとリンク", sameApi: "前の API と同じ経路の API のリンク", count: "再生前の手順図の「N手順」", must: "手順図の線のラベルの must の印", follow: "再生で次へ進めたときの吹き出しへのスクロール", steps: "再生していない手順図の手順のラベル", loop: "自分自身への手順のループ", down: "障害の部品の札", degraded: "劣化の部品の札", legend: "構成図の状態の凡例", replaced: "削除した部品の置き換え先の札", tip: "構成図の部品の説明の吹き出し" }))
   if (!seen.has(k)) failures.push(`[部品] ${what}がどの文書にも出てこず、確かめられなかった`)
 
