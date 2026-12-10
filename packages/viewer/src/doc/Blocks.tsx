@@ -84,11 +84,11 @@ export function Stats({ items }: { items: StatItem[] }) {
             {items.slice(from, from + count).map((x, i) => (
               <div key={i} className="grid content-start gap-1 rounded-xl border border-line bg-panel px-4 py-3.5">
                 <StatValue value={x.value} className={x.tone ? TONE[x.tone] : "text-ink"} />
-                <span data-stat-label className="text-sm font-medium">
+                <span className="text-sm font-medium">
                   <Markdown text={x.label} inline />
                 </span>
                 {x.note && (
-                  <span data-stat-note className="text-xs text-muted-foreground">
+                  <span className="text-xs text-muted-foreground">
                     <Markdown text={x.note} inline />
                   </span>
                 )}

@@ -2596,7 +2596,7 @@ const checkText = async (file, [width, zoom]) => {
     const bad = []
     const box = (e) => e.getBoundingClientRect()
     const hit = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5
-    const counts = { chart: 0, trace: 0, table: 0, stat: 0, chip: 0, h2: 0, inlineChip: 0, statRow: 0, toc: 0, tableFit: 0, stateLabel: 0, tocPhrase: 0, compareTrace: 0, sentence: 0, sentPhrase: 0 }
+    const counts = { chart: 0, trace: 0, table: 0, stat: 0, chip: 0, h2: 0, inlineChip: 0, statRow: 0, toc: 0, tableFit: 0, stateLabel: 0, tocPhrase: 0, compareTrace: 0, paraEdge: 0 }
     // 文字ごとの行に分ける(行の高さの半分より縦に離れていれば別の行)
     const lines = (root) => {
       const out = []
@@ -2827,40 +2827,45 @@ const checkText = async (file, [width, zoom]) => {
         for (let i = 1; i < ticks.length; i++) if (ticks[i].left < ticks[i - 1].right) bad.push("比較の中のトレースの目盛りの数字が重なる")
       }
     }
-    // 文の最後の行が1文字だけ(句読点・括弧は数えない)にならない。日本語の文節で折れる環境では、文や表の見出しが語の途中で折れない
-    // (文節で折れる所はどれも語の区切りなので、語の区切りでない所で折れていれば文節の途中)
-    const sentences = [...document.querySelectorAll("main article :is(p, li, th, [data-stat-label], [data-stat-note])")].filter((e) => !e.closest("td, [data-block=arch], [data-block=er], [data-block=states], pre") && e.textContent.trim().length > 6)
-    const seg = new Intl.Segmenter("ja", { granularity: "word" })
-    const canPhrase = CSS.supports("word-break", "auto-phrase")
-    for (const e of sentences) {
-      counts.sentence++
-      const ls = []
+    // 本文の段落は行末まで流し込む(文節で折ると、行の右端が揃わない)。最後の行を除く各行の右端と段落の右端との隙間は、
+    // 次の行の頭の折れない塊(英数字の語・チップ・禁則で行頭に置けない句読点と、その前の文字)が入らなかった分まで
+    const LATIN = /[\x21-\x7e]/
+    const NO_START = /[、。，．,.)）\]］」』】〕〉》！？!?:：;；ーぁぃぅぇぉっゃゅょァィゥェォッャュョ々…]/
+    const NO_END = /[(（\[［「『【〔〈《]/
+    // 2つの文字の間で折れないか(行の折り方の規則を、ここで要る分だけ簡単にしたもの)
+    const glued = (a, b) => !b.sp && ((a.glue && a.glue === b.glue) || (LATIN.test(a.c) && LATIN.test(b.c)) || NO_START.test(b.c) || NO_END.test(a.c) || /["']/.test(a.c + b.c))
+    const paras = [...document.querySelectorAll("main article p")].filter((e) => !e.closest("td, th, li, [data-block], [data-ref], [data-assumptions]") && e.textContent.trim().length > 40)
+    for (const e of paras) {
+      const chars = []
       const walk = document.createTreeWalker(e, NodeFilter.SHOW_TEXT)
       const range = document.createRange()
-      for (let t; (t = walk.nextNode()); ) {
-        const edges = canPhrase ? new Set([...seg.segment(t.data)].map((s) => s.index)) : null
-        let prev = null
+      for (let t; (t = walk.nextNode()); )
         for (let i = 0; i < t.length; i++) {
           if (/\s/.test(t.data[i])) continue
           range.setStart(t, i)
           range.setEnd(t, i + 1)
           const r = range.getBoundingClientRect()
-          if (!r.height) continue
-          const cy = (r.top + r.bottom) / 2
-          const line = ls.find((l) => Math.abs(l.cy - cy) < r.height / 2)
-          if (line) line.s += t.data[i]
-          else ls.push({ cy, s: t.data[i] })
-          // 同じ文字の並びの中で行が変わった所が、語の区切りか(表の見出しは列が狭いと文節より狭くなることがあるので、文だけで見る)
-          if (edges && prev && r.top > prev.top + r.height / 2 && e.tagName !== "TH") {
-            counts.sentPhrase++
-            if (!edges.has(i)) bad.push(`文「${t.data.slice(Math.max(0, i - 8), i)}/${t.data.slice(i, i + 8)}」が語の途中で折れる`)
-          }
-          prev = r
+          if (r.height) chars.push({ c: t.data[i], r, glue: t.parentElement.closest(".whitespace-nowrap, [data-inline-ref]"), sp: i > 0 && /\s/.test(t.data[i - 1]) })
         }
+      const ls = []
+      for (const ch of chars) {
+        const cy = (ch.r.top + ch.r.bottom) / 2
+        const l = ls.at(-1)
+        if (l && Math.abs(l.cy - cy) < ch.r.height / 2) l.cs.push(ch)
+        else ls.push({ cy, cs: [ch] })
       }
-      ls.sort((a, b) => a.cy - b.cy)
-      const last = ls.at(-1)?.s.replace(/[、。,.，．)）」』】\]:：!！?？]/g, "") ?? ""
-      if (ls.length > 1 && [...last].length < 2) bad.push(`文「${e.textContent.trim().slice(0, 24)}」の最後の行が「${ls.at(-1).s}」だけ`)
+      if (ls.length < 2) continue
+      counts.paraEdge++
+      const right = e.getBoundingClientRect().right - parseFloat(getComputedStyle(e).paddingRight)
+      const em = parseFloat(getComputedStyle(e).fontSize)
+      for (let k = 0; k < ls.length - 1; k++) {
+        const end = Math.max(...ls[k].cs.map((c) => c.r.right))
+        const next = ls[k + 1].cs
+        let n = 1
+        while (n < next.length && glued(next[n - 1], next[n])) n++
+        const unit = next[n - 1].r.right - next[0].r.left
+        if (right - end > unit + em) bad.push(`段落「${e.textContent.trim().slice(0, 20)}」の${k + 1}行目が右端まで流し込まれていない(右に ${Math.round(right - end)}px 空く)`)
+      }
     }
     // 文の中の部品のチップは、部品の ID ではなく、種類のアイコンと名前で出る
     const comp = document.querySelector('main article p [data-inline-ref] [data-copy="search"]')
@@ -2878,7 +2883,7 @@ const checkText = async (file, [width, zoom]) => {
   })
   for (const b of bad.bad) failures.push(`${tag} ${b}`)
   if (file === "text.html") {
-    for (const [k, n] of Object.entries(bad.counts)) if (!n && !(k === "toc" && !bad.tocShown) && !((k === "tocPhrase" || k === "sentPhrase") && !bad.phrase)) failures.push(`${tag} 確かめる ${k} が見つからない`)
+    for (const [k, n] of Object.entries(bad.counts)) if (!n && !(k === "toc" && !bad.tocShown) && !(k === "tocPhrase" && !bad.phrase)) failures.push(`${tag} 確かめる ${k} が見つからない`)
     if (bad.compChip?.text !== "全文検索" || !bad.compChip.icon) failures.push(`${tag} 文の中の [[search]] が部品の名前とアイコンのチップにならない(${JSON.stringify(bad.compChip)})`)
     if (!bad.stepCols || !(bad.stepCols[0] * 3 < bad.stepCols[1])) failures.push(`${tag} 「段階 | すること」の表で、短い「段階」の列が狭く、「すること」の列が広くならない(${bad.stepCols?.join(" / ")}px)`)
     const d = bad.data
