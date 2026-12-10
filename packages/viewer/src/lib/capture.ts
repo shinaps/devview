@@ -57,7 +57,10 @@ export function registerStage(part: HTMLElement, stage: Stage) {
 
 export type PartInfo = { el: HTMLElement; name: string; ids: string[]; title: string; heading: string }
 
-/** 写せる部品(大きく見るボタンのある部品)を、文書の上から順に。名前は図の題、なければ要素の ID、なければ前の見出し */
+/**
+ * 写せる部品(大きく見るボタンのある部品)を、文書の上から順に。名前は図の題: 1つの要素の部品はその題、いくつもの要素を並べた部品(構成図など)は
+ * 画像の題と同じ前の見出し(部品の名前を並べると長いファイル名になる)。なければ要素の ID、部品の種類
+ */
 export function captureParts(): PartInfo[] {
   const doc = document.querySelector<HTMLElement>("main article[data-doc-id]")?.dataset.docId ?? "devview"
   const els = [...document.querySelectorAll<HTMLElement>(`main article :is(${PARTS})`)].filter((el) => el.querySelector(":scope > [data-expand]"))
@@ -67,7 +70,8 @@ export function captureParts(): PartInfo[] {
     const title = el.dataset.partTitle ?? ""
     const heading = headingOf(el)
     const headText = heading?.dataset.headingText ?? heading?.textContent?.trim() ?? ""
-    const base = fileName(`${doc}-${title || (ids.length ? ids.join("-") : headText || el.dataset.block || "table")}`)
+    const name = ids.length > 1 ? headText || title : title
+    const base = fileName(`${doc}-${name || (ids.length ? ids.join("-") : headText || el.dataset.block || "table")}`)
     // 同じ名前の部品が複数あるときは、2つ目から番号を付けて上書きしない
     const n = (used.get(base) ?? 0) + 1
     used.set(base, n)

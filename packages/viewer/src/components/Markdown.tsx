@@ -4,6 +4,7 @@ import { Fragment, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, 
 import { FONT, rem, textWidth, useFontsVersion } from "@/lib/measure"
 import { cn } from "@/lib/utils"
 import { Expand } from "./Expand"
+import { SharedScope } from "../lib/share"
 import { useSpecData, useUI } from "../lib/store"
 import { findHeading, jumpToHeading } from "../lib/doc"
 import { inlineChipClass, inlineIdOnly, RefChip, TASK_STATUS, TaskPill, type TaskStatus } from "./parts"
@@ -149,14 +150,17 @@ function blocks(lines: string[], o: InlineOpts = {}): ReactNode[] {
       case "table": {
         return (
           // 右上のボタンで、画面いっぱいのオーバーレイで大きく見る(横に長い表も全部見える)。上の余白は、枠のすぐ上に出るボタン(1.5rem と 1px)が前の部品の枠にかからない高さにする
-          <div key={i} data-table className="group/part relative mt-7 mb-4 rounded-lg border border-line">
-            <MdTable rows={p.rows} o={o} />
-            <Expand label="表">
-              <div className="rounded-lg border border-line">
-                <MdTable rows={p.rows} o={o} />
-              </div>
-            </Expand>
-          </div>
+          // 表の大きく見る画面は、表の包み(SharedScope)を持ち主にする(カードの中の表を開いても、カードの手順図の「自分を大きく見ている」と取り違えない)
+          <SharedScope key={i}>
+            <div data-table className="group/part relative mt-7 mb-4 rounded-lg border border-line">
+              <MdTable rows={p.rows} o={o} />
+              <Expand label="表">
+                <div className="rounded-lg border border-line">
+                  <MdTable rows={p.rows} o={o} />
+                </div>
+              </Expand>
+            </div>
+          </SharedScope>
         )
       }
       case "ul":

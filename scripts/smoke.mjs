@@ -2531,11 +2531,12 @@ const checkOrient = async () => {
     if (!(await until(tools, 2000))) fail("画面より高い構成図の途中に指を置いても、画像・大きく見るのボタンが画面の中に出ない")
   }
   await open(arch)
-  // 自動: hub は文書の中の配置でも横に流す配置でも、全体は読める大きさで入らない。横を等倍で左端から見せると図の左の一部しか見えず、
-  // 背の高い右の部分に合わせた上の空きが残るので、文書の中の配置のまま等倍で上端から見せる(画面の幅に入り、縦に送るだけで全体を読める)
+  // 自動: hub は文書の中の配置でも横に流す配置でも、全体は読める大きさで入らない。横を左端から見せると図の左の一部しか見えず、
+  // 背の高い右の部分に合わせた上の空きが残るので、文書の中の配置のまま読める大きさの下限(等倍の 0.8 倍。図の文字が本文の 0.75 倍)で上端から見せる
+  // (全体を見るための画面なので、等倍より多くを1画面に入れる。画面の幅に入り、縦に送るだけで全体を読める)
   const auto = await read()
   if (auto.pressed !== "auto" || auto.layout === "RIGHT") fail(`大きく見る画面の自動が、横でも全体の入らない hub で横を選ぶ(${auto.pressed ?? "切り替えがない"}・${auto.layout})`)
-  if (Math.abs(auto.s - 1) > 0.01) fail(`自動の最初の表示が等倍でない(倍率 ${auto.s})`)
+  if (Math.abs(auto.s - 0.8) > 0.01) fail(`自動の最初の表示が読める大きさの下限(0.8)でない(倍率 ${auto.s})`)
   if (auto.r.l < auto.f.l - 1 || auto.r.r > auto.f.r + 1 || auto.r.t - auto.f.t > 40) fail(`自動の図が枠の幅に入らないか、上端から始まらない(左 ${Math.round(auto.r.l - auto.f.l)}・右 ${Math.round(auto.f.r - auto.r.r)}・上 ${Math.round(auto.r.t - auto.f.t)}px)`)
   // 大きく見る画面: 拡大縮小のボタンは図の枠の外(下の帯)にあり、画像のボタンもある。縮めて枠に入った向きは真ん中に置かれる
   const band = await ov.evaluate((o) => {
@@ -2566,7 +2567,7 @@ const checkOrient = async () => {
   await settle()
   const right = await read()
   if (right.layout !== "RIGHT") fail(`横を選んでも横に流す配置にならない(${right.layout})`)
-  if (Math.abs(right.s - 1) > 0.01) fail(`横の最初の表示が等倍でない(倍率 ${right.s})`)
+  if (Math.abs(right.s - 0.8) > 0.01) fail(`横の最初の表示が読める大きさの下限(0.8)でない(倍率 ${right.s})`)
   if (!(right.aspect > down.aspect)) fail(`横の図が縦の図より横長でない(横 ${right.aspect.toFixed(2)}・縦 ${down.aspect.toFixed(2)})`)
   if (!(right.wires < down.wires * 0.8)) fail(`横にしても線の長さの合計がはっきり短くならない(横 ${Math.round(right.wires)}・縦 ${Math.round(down.wires)})`)
   if (right.r.t < right.f.t - 1 || right.r.b > right.f.b + 1) fail("横の図の高さが枠に入らない")
@@ -2620,8 +2621,17 @@ const checkOrient = async () => {
   await ov.locator('[data-orient="right"]').click()
   await until(async () => (await read()).layout === "RIGHT", 5000)
   await settle()
+  // 読める大きさの下限で横に全部入るときは、拡大して右の外に手順がある状態にしてから確かめる
+  for (let i = 0; i < 4; i++) {
+    const r = await read()
+    if (r.r.r > r.f.r + 1) break
+    await ov.locator('[data-zoom-band] [aria-label="拡大"]').first().click()
+    await settle()
+  }
   let sent = false
-  for (let k = 0; k < 4; k++) {
+  // 右の外の手順に着くまで進める(読める大きさで描くと、左の数手順は枠の中にある)
+  const steps = Math.min(12, await ov.locator('[data-player] button[aria-label^="手順 "]').count())
+  for (let k = 0; k < steps && !sent; k++) {
     await ov.locator('[data-player] button[aria-label="次へ"]').click()
     let r
     await until(async () => {
@@ -2645,6 +2655,8 @@ const checkOrient = async () => {
   await until(async () => (await read()).layout !== "RIGHT", 5000)
   await settle()
   const total = Number(/\/\s*(\d+)/.exec(await ov.locator("[data-player] [data-pos]").innerText())?.[1] ?? 0)
+  // 横で進めた手順から始めず、最初の手順から順に進める
+  await ov.locator('[data-player] button[aria-label="手順 1"]').click()
   let stagesSeen = new Set()
   for (let k = 0; k < total; k++) {
     await ov.locator('[data-player] button[aria-label="次へ"]').click()
@@ -2856,12 +2868,17 @@ const checkLayout = async (shared) => {
   const ov = page.locator("[data-overlay]")
   await until(async () => (await ov.locator("[data-copy]").count()) === 6, 5000).catch(() => {})
   await page.waitForTimeout(300)
-  // オーバーレイでも縮めない(全体が入らなければ等倍で、中を動かして見る)
+  // オーバーレイは全体を見るための画面なので、読める大きさ(等倍の 0.8 倍。図の文字が本文の 0.75 倍)までは縮めてよい。
+  // それより小さくはせず、縮めても全体が入らなければ、はみ出す向きの端をぼかして続きを示す
   const big = await ov.evaluate((e) => {
     const v = e.querySelector("[data-zoom-view]")
-    return v.getBoundingClientRect().width / v.offsetWidth
+    const pane = v.closest('[role="group"]').getBoundingClientRect()
+    const r = v.getBoundingClientRect()
+    const out = r.top < pane.top - 1 || r.bottom > pane.bottom + 1 || r.left < pane.left - 1 || r.right > pane.right + 1
+    return { s: r.width / v.offsetWidth, out, fades: e.querySelectorAll("[data-edge-more]").length }
   })
-  if (big < 0.99) failures.push(`[layout] オーバーレイの ER 図が縮めて描かれている(倍率 ${big.toFixed(2)})`)
+  if (big.s < 0.79) failures.push(`[layout] オーバーレイの ER 図が読める大きさより縮めて描かれている(倍率 ${big.s.toFixed(2)})`)
+  if (big.out !== big.fades > 0) failures.push(`[layout] オーバーレイの ER 図の端のぼかしが、はみ出しと合わない(はみ出し ${big.out}・ぼかし ${big.fades})`)
   await ctx?.close()
 }
 
@@ -5498,6 +5515,7 @@ const checkViews = async () => {
   if (!(await until(async () => (await page.locator("[data-bubble-attach] [data-attach]").count()) > 0, 5000))) fail("再生中の吹き出しに、添付した図の印が出ない")
   if (await modal.count()) fail("再生で添付のある手順に来ると、図が自動で開く")
   await page.keyboard.press(" ").catch(() => {})
+  await checkPlayHandoff(page, fail)
   // 検索: 図(スナップショット)の中だけにある列名で、その図が当たる
   await page.keyboard.press(process.platform === "darwin" ? "Meta+k" : "Control+k")
   await page.locator("[cmdk-input]").fill("legacy_nickname_backup")
@@ -5508,6 +5526,51 @@ const checkViews = async () => {
     if (!(await at("V-3"))) fail("検索で図を選んでも、その図のモーダルが開かない")
   }
   await ctx.close()
+}
+
+/**
+ * 手順図の再生の状態(staged-er の views の組の中で): 大きく見る画面は本文の今の手順・再生中かを引き継ぎ、開いている間は本文の再生が進まず、
+ * 閉じると大きく見る画面で進めた手順が本文に戻る。添付の図のモーダルを開くと再生が止まる(裏で手順が進まない)
+ */
+const checkPlayHandoff = async (page, fail) => {
+  const flow = page.locator("main [data-flow-steps]").first()
+  const pos = (f) => f.locator("[data-pos]").innerText()
+  const playing = async (f) => (await f.locator('button[aria-label="止める"]').count()) > 0
+  await flow.scrollIntoViewIfNeeded()
+  // 2つ目の手順を選んで、2倍の速さでそこから再生する(1つの手順は等速で 1.8 秒以上見せるので、すぐ開けば2つ目のまま)
+  await flow.locator('button[aria-label^="再生の速さ"]').click()
+  await flow.locator('button[aria-label="手順 2"]').click()
+  await flow.locator('button[aria-label="再生"]').click()
+  const part = flow.locator("xpath=ancestor::*[@data-block][1]")
+  await part.hover()
+  await part.locator(":scope > [data-expand]").click()
+  const ov = page.locator("[data-overlay] [data-flow-steps]").first()
+  if (!(await ov.waitFor({ timeout: 3000 }).then(() => true, () => false))) return fail("手順図を大きく見る画面が開かない")
+  const first = await pos(ov)
+  if (!/^[23] \//.test(first) || !(await playing(ov))) fail(`再生中の手順図を大きく見ると、今の手順・再生中を引き継がない(大きく見る画面: ${first}・${(await playing(ov)) ? "再生中" : "止まっている"})`)
+  // 開いている間は本文の再生は自分では進まず、大きく見る画面と同じ1つの再生になる(本文が別に進むと、閉じたときに見ていない手順まで進んでいる)。
+  // 大きく見る画面が最後の手順へ進むまで、本文の手順が大きく見る画面と食い違わないことを見る
+  let drift = ""
+  if (!(await until(async () => {
+    // 同じ時に読む(別々に読むと、間に手順が変わって食い違って見える)
+    const [o, d] = await page.evaluate(() => ["[data-overlay] [data-flow-steps] [data-pos]", "main [data-flow-steps] [data-pos]"].map((q) => document.querySelector(q)?.textContent ?? ""))
+    if (o !== d) drift ||= `大きく見る画面 ${o}・本文 ${d}`
+    return o.startsWith("3 /")
+  }, 6000))) fail("大きく見る画面で再生が進まない")
+  if (drift) fail(`大きく見る画面を開いている間に、本文の再生が裏で別に進む(${drift})`)
+  const last = await pos(ov)
+  await page.keyboard.press("Escape")
+  await until(async () => (await page.locator("[data-overlay]").count()) === 0)
+  if ((await pos(flow)) !== last) fail(`大きく見る画面を閉じても、そこで進めた手順が本文に戻らない(大きく見る画面 ${last}・本文 ${await pos(flow)})`)
+  // 再生中に添付の図のモーダルを開くと止まり、閉じても止まったまま
+  await flow.locator('button[aria-label="手順 1"]').click()
+  await flow.locator('button[aria-label="再生"]').click()
+  await flow.locator("[data-attach]").first().click()
+  await page.locator("[data-view-modal]").waitFor({ timeout: 3000 }).catch(() => {})
+  if (!(await until(async () => !(await playing(flow)), 2000))) fail("添付の図のモーダルを開いても、裏で手順図の再生が続く")
+  await page.keyboard.press("Escape")
+  await until(async () => (await page.locator("[data-view-modal]").count()) === 0)
+  if (await playing(flow)) fail("添付の図のモーダルを閉じると、止まっていた再生が勝手に続く")
 }
 
 // 未決事項の案を数で比べる表(数は右揃え・桁区切り、良い向きの項目はいちばん良い値を強調)と、構成図の部品の量の変更前後
@@ -5839,6 +5902,13 @@ const checkCaptureFrames = async () => {
       if (process.env.SMOKE_TRACE) console.error(`[画像] ${name} ${k}: ${copied ? "コピーできた" : shown ? "画像を出した" : "どちらもない"}`)
       if (!shown && !copied) fail(`${name}: 「${k === "copy" ? "画像をコピー" : "画像で保存"}」を押しても、コピーも画像の表示もされない`)
       if (shown && !(await app.locator("[data-capture-preview]").innerText()).includes("右クリック")) fail(`${name}: 画像のダイアログに、右クリックでコピー・保存できることが出ない`)
+      // 画像は画面に入る大きさで全体を見せ(等倍だと縦横に送らないと見えない)、枠の中では止められる保存のリンクは出さない
+      const look = shown && (await app.locator("[data-capture-preview]").evaluate((d) => {
+        const r = d.querySelector("img").getBoundingClientRect()
+        return { link: !!d.querySelector("a[download]"), fits: r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1 && r.left >= -1 && r.top >= -1 }
+      }))
+      if (look?.link) fail(`${name}: 枠の中の画像のダイアログに、止められる保存のリンクが出る`)
+      if (look && !look.fits) fail(`${name}: 画像のダイアログの画像が画面に入らない(縦横に送らないと全体が見えない)`)
       await p.keyboard.press("Escape")
       await p.waitForTimeout(200)
     }
@@ -6012,7 +6082,22 @@ const checkLandingReview = async (page, fail) => {
     // 押した状態と外した状態は、地の色だけでなく縁と印(✓)でも違って見える
     if (!wrapped.look.endsWith(" true") || plain.look.endsWith(" true") || wrapped.look.split(" true")[0] === plain.look.split(" false")[0]) fail(`差分の「折り返す」の押した状態が見た目で分からない(押した ${wrapped.look} / 外した ${plain.look})`)
     for (const [l, r] of plain.halves) if (!r || Math.abs(l - r) > 1.5) fail(`折り返さない差分の左右の幅が違う(${Math.round(l)}:${Math.round(r ?? 0)})`)
-    await fig.locator("[data-diff-wrap]").click()
+    // 大きく見る画面は、本文の折り返しの設定(ここでは折り返さない)を引き継ぎ、そこで変えた設定は閉じると本文へ戻る
+    const part = fig.locator("xpath=ancestor::*[@data-block][1]")
+    await part.hover()
+    await part.locator(":scope > [data-expand]").click()
+    const ovWrap = page.locator("[data-overlay] [data-diff-wrap]").first()
+    if (!(await ovWrap.waitFor({ timeout: 3000 }).then(() => true, () => false))) fail("差分を大きく見る画面が開かない")
+    else {
+      if ((await ovWrap.getAttribute("aria-pressed")) !== "false") fail("本文で折り返さない表示にした差分を大きく見ると、折り返して出る")
+      await ovWrap.click()
+      await page.keyboard.press("Escape")
+      await until(async () => (await page.locator("[data-overlay]").count()) === 0)
+    }
+    if ((await fig.locator("[data-diff-wrap]").getAttribute("aria-pressed")) !== "true") {
+      fail("大きく見る画面で変えた折り返しの設定が、閉じても本文に戻らない")
+      await fig.locator("[data-diff-wrap]").click()
+    }
   } else fail("左右に並べた差分が見つからない")
   const tones = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll("main header [data-review-summary] [data-count]")].map((b) => [b.dataset.count, getComputedStyle(b).backgroundColor])))
   if (!tones.ok || tones.ok === tones.diff) fail(`照合の件数の「設計どおり」が「設計と違う」と同じ色で出る(${JSON.stringify(tones)})`)
