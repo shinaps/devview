@@ -3181,10 +3181,11 @@ const checkGrammars = async () => {
 // 続きの手順図(長い流れを区切った図)どうしで、共通の部品の相対的な並びが一致する(9周目のレビュー: 図ごとに配置し直していたので、
 // sso の社内 IdP が1枚目は2段目・2枚目は一番下に、saga-bus の注文 DB と注文イベントが図ごとに左右・上下入れ替わって出ていた)。
 // 部品の組ごとに、上下(箱の縦の範囲が重ならない)か、同じ段なら左右かを比べる。続きの図のない流れ(saga)は比べる組がなく、通るだけ
-const checkFlowAlign = async (file) => {
-  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" })
+// 狭い列では続きの図ごとに1段に並べる数を絞った配置を選ぶことがあるので、広い列と狭い列の両方で見る
+const checkFlowAlign = async (file, width) => {
+  const ctx = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce" })
   const page = await ctx.newPage()
-  const fail = (m) => failures.push(`[flow-align ${file}] ${m}`)
+  const fail = (m) => failures.push(`[flow-align ${file} ${width}] ${m}`)
   await page.goto(base + file)
   const flows = page.locator("main section[data-ref]").filter({ has: page.locator("[data-stage]") })
   await until(() => page.locator("main").evaluate((m) => [...m.querySelectorAll("[data-stage] [data-canvas]")].every((c) => c.querySelector("[data-layout]") && c.querySelector(".react-flow__node-comp"))), 10000)
@@ -4159,7 +4160,7 @@ const jobs = [
   ...["text.html", "icon.html", "cloudicon.html", "catalog.html", ...archFiles.map((f) => `${f.split("/").pop()}.html`)].flatMap((f) => [1440, 1280, 800].map((w) => [`arch ${f} ${w}`, () => checkArch([f, w])])),
   ["saga", checkSaga],
   ...["saga-bus.html", "saga.html"].map((f) => [`flow-cover ${f}`, () => checkFlowCover(f)]),
-  ...["sso.html", "saga.html", "saga-bus.html"].map((f) => [`flow-align ${f}`, () => checkFlowAlign(f)]),
+  ...["sso.html", "saga.html", "saga-bus.html"].flatMap((f) => [1440, 800].map((w) => [`flow-align ${f} ${w}`, () => checkFlowAlign(f, w)])),
   ["文法", checkGrammars],
   ["flow-branch", checkFlowBranch],
   // 並びの材料は、箱の文字・線の確かめも広い列の1つだけ
