@@ -1,6 +1,6 @@
 import { useOverlayHeight } from "@/lib/overlay"
 import { CHANGE_LABEL, PROVIDERS, serviceProvider, zonesOf, type ChangeKind, type ComponentKind, type ComponentStatus, type Provider, type ReviewStatusKind, type Spec } from "@shinaps/devview-schema"
-import { Background, BaseEdge, EdgeLabelRenderer, Handle, MarkerType, Position, ReactFlow, ReactFlowProvider, useReactFlow, useViewport, useViewportStore, type Edge, type EdgeProps, type Node, type NodeProps } from "@xyflow/react"
+import { Background, BaseEdge, EdgeLabelRenderer, Handle, MarkerType, PanOnScrollMode, Position, ReactFlow, ReactFlowProvider, useReactFlow, useViewport, useViewportStore, type Edge, type EdgeProps, type Node, type NodeProps } from "@xyflow/react"
 import "@xyflow/react/dist/style.css"
 import ELK, { type ElkExtendedEdge, type ElkNode } from "elkjs/lib/elk.bundled.js"
 import { IterationCw, Zap } from "lucide-react"
@@ -524,7 +524,8 @@ const BOUNDS: Partial<Record<Key, Bound>> = { NARROW: { outer: 2, leaf: 2 }, STA
 /** clash: 線のラベルが部品に重なってしまった配置(段の数を絞った候補で起きる。選ばない)。tags: 部品の札を置く角(tagCorners) */
 /** ext: 中身(ゾーン・部品・線・ラベル)の範囲に余白を足した矩形。最初の見え方と枠の高さはこれで決める */
 /** crossed: 線がゾーンの見出しの上を通ってしまった配置(ゾーンの上の辺から入る線が多く、見出しを置く隙間がない。ほかに列に入る配置があれば選ばない) */
-type Laid = { out: ElkNode; paths: Pt[][]; labelBoxes: (Rect | undefined)[]; titles: Map<string, { x: number; w: number; h: number; lines?: string[] }>; tags: Map<string, Tags>; ext: Rect; clash?: boolean; crossed?: boolean }
+/** touched: 2行以上のラベル(手順の説明など)に、ほかの線が接する・くぐる配置(1行のラベルは線の脇に寄せられるが、背の高い箱は線をまたいで文字が読みにくい) */
+type Laid = { out: ElkNode; paths: Pt[][]; labelBoxes: (Rect | undefined)[]; titles: Map<string, { x: number; w: number; h: number; lines?: string[] }>; tags: Map<string, Tags>; ext: Rect; clash?: boolean; crossed?: boolean; touched?: boolean }
 
 /* ---------- 部品の札の角 ---------- */
 
@@ -876,7 +877,7 @@ async function layoutDir(spec: Spec, sizes: Sizes, dir: Dir, bound: Bound | unde
     const placed = placeLabels(paths, rest, [...boxes, ...zoneTitles, ...zoneEdges([...zoneBoxes.values()]), ...elkBoxes.filter((b) => !!b)], { x: 0, y: 0, w: out.width ?? 0, h: out.height ?? 0 })
     const labelBoxes = elkBoxes.map((b, i) => b ?? placed.boxes[i])
     // 少しの余白を見て判定する(ぎりぎりで接するラベルは、拡大したときに部品と重なって見える)
-    result = { out, paths, labelBoxes, titles, tags: tagCorners(spec, boxById, paths), ext: extent([...boxes, ...zoneBoxes.values(), ...labelBoxes.filter((b) => !!b), ...paths.flat().map((p) => ({ ...p, w: 0, h: 0 }))]), clash: labelBoxes.some((l) => l && boxes.some((b) => overlap(l, b, 4))), crossed: zoneTitles.some(crosses) }
+    result = { out, paths, labelBoxes, titles, tags: tagCorners(spec, boxById, paths), ext: extent([...boxes, ...zoneBoxes.values(), ...labelBoxes.filter((b) => !!b), ...paths.flat().map((p) => ({ ...p, w: 0, h: 0 }))]), clash: labelBoxes.some((l) => l && boxes.some((b) => overlap(l, b, 4))), crossed: zoneTitles.some(crosses), touched: labelBoxes.some((l, i) => l && l.h > 2 * rem(1.25) && paths.some((p, j) => j !== i && segs(p, j).some((g) => overlap(segBox(g), l, 1.5)))) }
     if (!placed.failed.length) break
     placed.failed.forEach((i) => reserved.add(i))
   }
@@ -1385,6 +1386,9 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
   // 描かれていて、全体が枠の外へずれる(「大きく見る」を開くと、列での向きのまま測って図が左上の外に出ていた)。
   // オーバーレイでは chooseFit が画面いっぱいに入る倍率を選ぶ(等倍より大きくしてよい。大きく見るために開くので)
   // 枠の高さは、選んだ高さ(h)を使う。測ると、高さを変えた描画がまだ終わっていないとき前の高さが返り、上下にずれる
+  // 大きく見る画面で、等倍では図がダイアログの高さに入らないとき: ホイールで図を縦に送る(ページを送るのと同じ手で、切れて見える残りを読める)。
+  // 枠はダイアログに収める(枠を伸ばしてダイアログを送ると、再生の操作が下に押し出される)。縮めて入れると、図の文字が読めない大きさになる
+  const [wheelPan, setWheelPan] = useState(false)
   const initial = useCallback((ext: Rect, zoom: number, h: number) => {
     const w = wrap.current?.clientWidth ?? 1000
     const fits = (ext.h - 2 * EXT_PAD) * zoom <= h
@@ -1401,9 +1405,10 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
       // ラベルが部品に重なる候補(段の数を絞った配置)は選ばれないよう、無限に大きいことにする。ふつうの向きは重なっても候補に残す
       const pad = Math.max(8, padFor(w) - EXT_PAD)
       const pick = (bad: (l: Laid) => boolean | undefined) => KEYS.map((k) => (bad(all[k]) && BOUNDS[k] ? { width: Infinity, height: Infinity } : { width: all[k].ext.w, height: all[k].ext.h }))
-      // 線が見出しを通る配置は、ほかに列の幅に等倍で入る配置があるときだけ外す(外すと何も入らないなら、列をはみ出すより見出しに線が通るほうがよい)
-      const strict = pick((l) => l.clash || l.crossed)
-      const cands = strict.some((c) => c.width <= w - 2 * pad) ? strict : pick((l) => l.clash)
+      // 線が見出しを通る配置・線が背の高いラベルに接する配置は、ほかに列の幅に等倍で入る配置があるときだけ外す
+      // (外すと何も入らないなら、列をはみ出すより線が通るほうがよい)。見出しは2行に折る手が先に効いているので、ラベルのほうを重く見る
+      const tiers = [(l: Laid) => l.clash || l.crossed || l.touched, (l: Laid) => l.clash || l.touched, (l: Laid) => l.clash]
+      const cands = tiers.map(pick).find((cs) => cs.some((c) => c.width <= w - 2 * pad)) ?? pick((l) => l.clash)
       // 横に流す配置と縦に流す配置から、枠に大きく入るほうを選ぶ(ER図・状態遷移図と同じ決め方)。右下の操作ボタン・左下の凡例の分だけ枠の下を足す。
       // 文書の中では枠を中身の高さまで伸ばす(grow)。上下の端の部品(外部の帯など)が枠の外に出て、図の入口と出口が読めなくなるため
       // 中身の範囲(ext)はもう周りの余白(EXT_PAD)を含むので、枠の余白はその分を引いて数える(二重に空けると、列にちょうど入る図が入らないとみなされ、縦に長い配置になる)
@@ -1417,6 +1422,7 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
       const d = KEYS[f.index]
       setDir(d)
       first.current = f
+      setWheelPan(overlay !== null && !f.whole)
       // 高さを変えてから(次のフレームで)最初の見え方にする
       setHeight(f.frameH)
       frame = requestAnimationFrame(() => requestAnimationFrame(() => initial(all[d].ext, f.scale, f.frameH)))
@@ -1659,8 +1665,9 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
         onMoveStart={(e) => e && (moved.current = true)}
         // ホイールはページのスクロールに使う。拡大縮小は Ctrl/⌘ + ホイール、ピンチ、ボタンで
         zoomOnScroll={false}
-        panOnScroll={false}
-        preventScrolling={false}
+        panOnScroll={wheelPan}
+        panOnScrollMode={PanOnScrollMode.Vertical}
+        preventScrolling={wheelPan}
         zoomActivationKeyCode={["Meta", "Control"]}
         minZoom={0.2}
         maxZoom={OVERLAY_ZOOM * 1.2}

@@ -4,7 +4,7 @@
  * - 最初の見え方では図を縮めない(等倍より小さくすると、図の文字が本文の最小の文字より小さくなる)。縮めて全体を見るのは「全体を表示」を押したときだけ
  * - 文書の中では、等倍で1画面(枠の高さの上限)に入る配置を選ぶ。入らなければ、列の幅に等倍で入る配置(縦に流す)にし、枠を図の高さまで縦に伸ばす(画面の高さの TALL 倍まで)
  * - それでも入らなければ、はみ出しのいちばん少ない配置を等倍で入れ、中を動かして見る
- * - オーバーレイでは画面いっぱいに入れる(大きく見るために開くので、等倍より大きくしてよい。小さくはしない)。等倍で画面の高さに入らない構成図・手順図(grow)は、枠を図の高さまで伸ばしてオーバーレイを縦に送る
+ * - オーバーレイでは画面いっぱいに入れる(大きく見るために開くので、等倍より大きくしてよい。小さくはしない)。等倍で入らない図は whole: false にし、図の側でホイールで縦に送れるようにする(枠はダイアログに収め、再生の操作を押し出さない)
  * 配置の候補(横に流す・縦に流す・折り返すなど)があれば、いちばん大きく入るものを選ぶ。並びが同じ大きさなら先の候補(ふつうの向き)にする
  */
 /** 配置の求め方。dir は流す向き、aspect は枠の横÷縦(離れた塊の並べ方の目安)、width は枠の幅 */
@@ -48,9 +48,6 @@ export function chooseFit(cands: { width: number; height: number }[], frameW: nu
     // 一番幅の狭い配置を選ぶと、広い画面の真ん中に細い列が縦に長く伸び、左右が空いたままになる)
     const fits = cands.map((c, i) => ({ c, i })).filter(({ c }) => c.width * READABLE <= frameW - 2 * pad)
     const index = fits.length ? fits.reduce((b, x) => (x.c.height < b.c.height ? x : b)).i : narrowest()
-    // grow(構成図・手順図): 枠をオーバーレイの高さで止めず図の高さまで伸ばし、オーバーレイの中を縦に送って全体を読む。
-    // 枠の中を動かして見る形だと、背の高い図は最初に一部しか見えず、残りがあることに気づきにくい(文書の中では全体が入っているのに、大きく見ると切れて見える)
-    if (opts.grow && fits.some((x) => x.i === index)) return { index, scale: READABLE, frameH: frame(cands[index], READABLE, Infinity), whole: true }
     return { index, scale: READABLE, frameH: overlay, whole: false }
   }
   const screen = screenFrame()
