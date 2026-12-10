@@ -84,8 +84,9 @@ const diffFit = async (root) => {
     const ok = span(all) <= room ? all.every(whole) : rw.length && span(rw) <= room ? rw.every(whole) : (rw.length ? rw : all).some((w) => shown(w) >= Math.min(40, w.getBoundingClientRect().width - 0.5))
     if (!ok) out.push(`${where}: 最初の表示で、行の中の変わった所が列の見える範囲に入っていない(${all.map((w) => w.textContent.trim()).join(" / ").slice(0, 60)})`)
     // 初めから見える所にあるなら動かさない
-    const e = extent(all)
-    if (e.b + FADE <= right.clientWidth && panes.some((p) => p.scrollLeft > 1)) out.push(`${where}: 変わった所が初めから見えるのに横に動いている`)
+    // 左右の幅は行の長さで配るので違うことがある。見えるかは、それぞれの側の変わった所をその側の幅で見る
+    const seenAtStart = panes.every((p) => { const ws = words(p); return !ws.length || extent(ws).b + FADE <= p.clientWidth })
+    if (seenAtStart && panes.some((p) => p.scrollLeft > 1)) out.push(`${where}: 変わった所が初めから見えるのに横に動いている`)
     if (panes[0].scrollLeft > 1 || right.scrollLeft > 1) moved++
     else still++
   }
@@ -1418,7 +1419,10 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
                 const [l, r] = h.querySelectorAll("[data-diff-pane]")
                 const lw = l.getBoundingClientRect().width
                 const rw = r.getBoundingClientRect().width
-                if (Math.abs(lw - rw) > 1.5) out.push(`左右の幅が違う(${lw.toFixed(0)} と ${rw.toFixed(0)})`)
+                // 左右の幅は、それぞれの側のいちばん長い行に合わせて配る(長い行の側を狭くしない。差の小さいときは問わない)
+                const len = (p) => Math.max(0, ...[...p.querySelectorAll("[data-line]")].map((x) => x.textContent.length))
+                const [ll, rl] = [len(l), len(r)]
+                if (Math.abs(ll - rl) > Math.max(ll, rl) * 0.3 && ll > rl !== lw > rw) out.push(`左右の幅が行の長さに合わない(行 ${ll}:${rl}・幅 ${lw.toFixed(0)}:${rw.toFixed(0)})`)
                 // ER図の変更前後の箱も、左右の半分が同じ幅
                 if (l.scrollWidth > l.clientWidth || r.scrollWidth > r.clientWidth) {
                   // はみ出しの大きい側を動かす(小さい側は端で止まるので、もう片側の位置は動かした側の位置までしか合わない)
@@ -2363,6 +2367,8 @@ const checkLayout = async () => {
         s = r.width / v.offsetWidth
       }
       const gaps = { l: r.left - frame.left, r: frame.right - r.right, t: r.top - frame.top, b: frame.bottom - r.bottom }
+      // 拡大縮小の枠(ER 図・状態遷移図)は、右下のボタンの置き場所(40px)を図の下に空けるので、その分を除いて真ん中かを見る
+      if (!flow) gaps.b -= 40
       return { s, gaps, label: e.getAttribute("data-block") }
     })
     const { l, r, t, b } = g.gaps
@@ -2547,6 +2553,7 @@ const checkErLayout = async () => {
   if (!(xs.buddies > Math.min(xs.buddy_builtins, xs.buddy_profiles) && xs.buddies < Math.max(xs.buddy_builtins, xs.buddy_profiles))) fail("er-straight を大きく見ると、2つがつながる buddies が真ん中に来ない")
   if (Object.values(wide).length !== 2 || Object.values(wide).some((b) => b)) fail(`er-straight を大きく見ると、線が直線にならない(${JSON.stringify(wide)})`)
   await page.keyboard.press("Escape")
+  await checkZoomRoom(page, fail)
   await ctx.close()
 }
 
@@ -2695,6 +2702,7 @@ const checkOrderHistory = async () => {
   if (box.newSplit || box.newEmpty) fail("新規のテーブルの ER 図の箱が、空の変更前の欄と左右に分かれる")
   if (!box.chip) fail("ER 図の箱の保持期限の [[Q-1]] がチップにならない")
   if (!box.inside) fail("ER 図の箱の索引・保持期限の行が箱からはみ出す")
+  await checkLandingReview(page, fail)
   await ctx.close()
 }
 
@@ -2735,6 +2743,16 @@ const checkRunbook = async () => {
   if (!whole.startsWith("# 今の版を確かめる") || !whole.includes("--attribute-names All")) fail(`コピーのボタンでコードがそのまま入らない(${whole.slice(0, 40)})`)
   await page.locator("main [data-copy-line]").first().click()
   const line = await page.evaluate(() => navigator.clipboard.readText()).catch(() => "")
+  // 1行だけコピーした知らせは、押したコマンドの最後の行の後ろに出し、上の欄(全部をコピーしたときの知らせ)には出さない
+  const lineNote = await until(() => page.evaluate(() => {
+    const btn = document.querySelector("main [data-copy-line]")
+    const block = btn.closest('[data-block="code"]')
+    const note = block.querySelector("[data-copy-line-status]")
+    const rows = [...block.querySelectorAll("[data-code-line]")]
+    const last = rows.find((r) => r.nextElementSibling === note)
+    return !!note && note.textContent === "コピーしました" && !!last && !block.querySelector("[data-copy-status]").textContent && Math.abs(last.getBoundingClientRect().top - note.getBoundingClientRect().top) < 6
+  }))
+  if (!lineNote) fail("1行だけコピーした知らせが、そのコマンドの行の後ろに出ないか、上の欄に出る")
   if (line !== "kubectl -n orders get deploy order-worker \\\n  -o jsonpath='{.spec.template.spec.containers[0].image}'") fail(`行継続のコマンドが1つのコマンドとしてコピーされない(${JSON.stringify(line)})`)
   // ヒアドキュメントは終わりの行までが1つのコマンド(本文の行に印を付けて1行目だけを貼ると、端末が続きを待って止まる)
   const heredoc = page.locator('main [data-block="code"]', { hasText: "<<EOF" })
@@ -2837,7 +2855,8 @@ const checkRunbook = async () => {
     if (!rows.some((r) => r.lh > 40)) fail("比較の行が高さを持たず、行がそろっているかを確かめられない")
   }
 
-  // チェックリスト: input の checkbox で、押すとチェックでき、開き直しても覚えている
+  // チェックリスト: input の checkbox で、押すとチェックできる。印は保存せず、開き直すと書いたとおり([ ] / [x])に戻る
+  // (前の訓練の印が残ると、本番で手順を飛ばす)
   const boxes = page.locator('main article li input[type="checkbox"]')
   const n = await boxes.count()
   if (n < 3) fail(`チェックリストが checkbox になっていない(${n} 個)`)
@@ -2847,7 +2866,9 @@ const checkRunbook = async () => {
     if (!(await boxes.nth(1).isChecked())) fail("チェックリストの項目を押してもチェックされない")
     await page.reload()
     await page.locator('main article li input[type="checkbox"]').nth(1).waitFor({ timeout: 10000 }).catch(() => {})
-    if (!(await page.locator('main article li input[type="checkbox"]').nth(1).isChecked().catch(() => false))) fail("チェックした項目を、開き直すと忘れる")
+    const after = page.locator('main article li input[type="checkbox"]')
+    if (await after.nth(1).isChecked().catch(() => true)) fail("チェックした項目の印が、開き直しても残る(保存しない)")
+    if (!(await after.nth(2).isChecked().catch(() => false))) fail("開き直した後、[x] の項目がチェック済みに戻らない")
   }
   if (errors.length) fail(`画面のエラー: ${errors.join(" | ")}`)
   await ctx.close()
@@ -2879,7 +2900,9 @@ const checkRunbook = async () => {
   const app = fpage.frameLocator("iframe")
   await app.locator("main article").first().waitFor({ timeout: 10000 }).catch(() => {})
   await app.locator('main [data-block="code"] [data-copy-code]').first().click().catch(() => {})
-  const fstatus = await app.locator('main [data-block="code"] [data-copy-status]').first().textContent().catch(() => "")
+  // 知らせはコピー(か選択)を終えてから出るので、出るまで待つ
+  let fstatus = ""
+  await until(async () => /コピーしました|選択しました/.test((fstatus = await app.locator('main [data-block="code"] [data-copy-status]').first().textContent())))
   if (!/コピーしました|選択しました/.test(fstatus)) fail(`サンドボックスの枠でコピーのボタンを押しても知らせが出ない(${fstatus})`)
   await app.getByRole("checkbox", { name: "ワーカーを止める" }).click().catch(() => {})
   if (!(await app.getByRole("checkbox", { name: "ワーカーを止める" }).isChecked().catch(() => false))) fail("サンドボックスの枠でチェックリストを押してもチェックされない")
@@ -3672,6 +3695,7 @@ const checkSaga = async () => {
     const ok = await until(() => page.evaluate((t) => document.querySelector('nav[aria-label="目次"] [aria-current]')?.textContent === t, text), 2000)
     if (!ok) fail(`見出し「${text}」が画面の上の方にあるのに、目次が別の節を指す`)
   }
+  await checkLandingSaga(page, fail)
   await ctx.close()
 }
 
@@ -5001,6 +5025,159 @@ const checkCapture = async () => {
   if (all.length < 2 || !all.every((f) => f.startsWith("infra-multicloud-") && f.endsWith(".png"))) fail(`devview image --all で図ごとの PNG ができない(${all.join(", ")})`)
   const bad = await cli("image", join(root, "examples/infra-multicloud.md"), "ない見出し", "-o", join(out, "x.png")).then(() => true, () => false)
   if (bad) fail("devview image に当たらない図を指定しても失敗にならない")
+}
+
+// 移った先の見せ方(チップ・影響の札・照合の件数・検索の Enter): 本文の箱の上端の近く(120px 以内)に着くか、文書の終わりで送りきって画面に入り、
+// 着いた印(data-landed)が付く。図の中の要素なら、図の頭が画面に入る。既存の組のページの終わりで確かめる(ページを増やさない)
+// 印の付いた要素(図の中の要素なら図の頭)の上端が本文の箱の上端から 120px 以内か、箱が送りきっていて要素が画面に入っている
+const arrivedAt = (page, sel) =>
+  until(() =>
+    page.evaluate((sel) => {
+      const el = [...document.querySelectorAll(`main ${sel}`)].find((e) => e.hasAttribute("data-landed"))
+      if (!el) return false
+      const main = document.querySelector("main")
+      const box = main.getBoundingClientRect()
+      const anchor = (el.closest(".react-flow") && el.parentElement.closest("section[data-ref], [data-block]")) || el
+      const a = anchor.getBoundingClientRect()
+      const r = el.getBoundingClientRect()
+      const end = main.scrollTop + main.clientHeight >= main.scrollHeight - 2
+      return (a.top >= box.top - 1 && a.top <= box.top + 120) || (end && r.top >= box.top && r.top < box.bottom)
+    }, sel),
+  5000)
+
+/** 文の中のチップ・影響の札・検索(割れない・所属・内部の ID を出さない・Enter で着く)・目次のフォーカスの枠(saga.html の組の終わりで) */
+const checkLandingSaga = async (page, fail) => {
+  const arrived = (sel) => arrivedAt(page, sel)
+  const key = process.platform === "darwin" ? "Meta+k" : "Control+k"
+  // 文の中のチップ
+  await page.locator('main article p button[data-copy="processed_events"]').first().click().catch(() => fail("文の中のチップ processed_events を押せない"))
+  if (!(await arrived('[data-ref="processed_events"]'))) fail("文の中のチップで移った先が、画面の上端の近くに着かないか、着いた印がない")
+  // 図の影響の札: 複数の ID の札は、押した ID(最後の ID)の影響へ移る
+  const multi = page.locator('main [data-block="arch"] .react-flow [data-impacts]').filter({ hasText: "·" }).first()
+  if (await multi.count()) {
+    await multi.scrollIntoViewIfNeeded()
+    const at = await multi.evaluate((el) => {
+      const t = [...el.childNodes].find((n) => n.nodeType === 3 && n.textContent.includes("·"))
+      const id = t.data.split("·").at(-1).trim()
+      const i = t.data.lastIndexOf(id)
+      const rg = document.createRange()
+      rg.setStart(t, i)
+      rg.setEnd(t, i + 1)
+      const b = rg.getBoundingClientRect()
+      return { x: b.left + b.width / 2, y: b.top + b.height / 2, id }
+    })
+    await page.mouse.click(at.x, at.y)
+    if (!(await arrived(`[data-ref="${at.id}"]`))) fail(`影響の札の ${at.id} を押しても、その影響のカードに着かない`)
+  }
+  // 検索: 候補の文が一致した語の前後で割れず、所属が添えられ、Enter で移った先に着く
+  await page.keyboard.press(key)
+  await page.locator("[cmdk-input]").fill("ack 前")
+  await until(() => page.evaluate(() => !!document.querySelector("[cmdk-item][data-value^='txt:']")), 2000)
+  const hit = await page.evaluate(() => {
+    const items = [...document.querySelectorAll("[cmdk-item]")]
+    // 強調(mark)の行の箱が、直前の文字と同じ高さにある(別の段に割れていない)
+    const split = items.filter((it) => [...it.querySelectorAll("mark")].some((m) => {
+      const prev = m.previousSibling
+      if (!prev || prev.nodeType !== 3 || !prev.data.trim()) return false
+      const rg = document.createRange()
+      rg.setStart(prev, prev.data.length - 1)
+      rg.setEnd(prev, prev.data.length)
+      return Math.abs(rg.getBoundingClientRect().top - m.getBoundingClientRect().top) > 4
+    })).map((it) => it.textContent)
+    const txt = items.find((it) => it.dataset.value?.startsWith("txt:"))
+    return { split, where: txt?.querySelector("[data-hit-where]")?.textContent ?? "", value: txt?.dataset.value }
+  })
+  if (hit.split.length) fail(`検索の候補の文が、一致した語の前後で割れる(${hit.split[0]})`)
+  if (!hit.where.includes("受け手が処理中に落ちる")) fail(`表のセルの検索の候補に、表の行の1列目が添えられない(${hit.where})`)
+  if (hit.value) {
+    await page.locator(`[cmdk-item][data-value="${hit.value}"]`).click()
+    if (!(await arrived("article td, article p, article li"))) fail("検索の Enter で移った先が、画面の上端の近くに着かないか、着いた印がない")
+  }
+  // 内部の ID のままの値(手順の from・to)は、検索の候補に表示名で出す
+  await page.keyboard.press(key)
+  await page.locator("[cmdk-input]").fill("dlq")
+  await until(() => page.evaluate(() => document.querySelectorAll("[cmdk-item]:not([data-value='act:copy'])").length > 0), 2000)
+  const raw = await page.evaluate(() => [...document.querySelectorAll("[cmdk-item] [data-hit-text]")].map((e) => e.textContent.trim()).filter((t) => t.toLowerCase() === "dlq"))
+  if (raw.length) fail(`検索の候補に内部の ID がそのまま出る(${raw.join(", ")})`)
+  await page.keyboard.press("Escape")
+  // 目次をマウスで押した後に、フォーカスの枠が残らない
+  const toc = page.locator('nav[aria-label="目次"] a').nth(2)
+  if (await toc.count()) {
+    await toc.click()
+    const ring = await page.evaluate(() => !!document.activeElement?.closest('nav[aria-label="目次"]') && document.activeElement.matches(":focus-visible"))
+    if (ring) fail("目次をマウスで押した後に、フォーカスの枠が残る")
+  }
+}
+
+/** 差分の左右の幅と「折り返す」、照合の件数の色と着く所(order-history.html の組の終わりで) */
+const checkLandingReview = async (page, fail) => {
+  const arrived = (sel) => arrivedAt(page, sel)
+  // 照合の件数: 件数ごとの色で、設計どおりは赤くない。押すとその状態の最初の行に着く
+  // 差分: 「折り返す」で左右それぞれの中で折り返し、左右の行が同じ段に並び、横にはみ出さない。左右の幅は長い行の側が広い
+  // 折り返すと左右の枠([data-diff-pane])が消えるので、左右のある差分を並びの番号で指す
+  const figs = page.locator("main article figure:has([data-split-diff])")
+  const k = await figs.evaluateAll((fs) => fs.findIndex((f) => f.querySelector('[data-diff-pane="left"]')))
+  const fig = figs.nth(Math.max(0, k))
+  if (k >= 0) {
+    const share = await fig.evaluate((f) =>
+      [...f.querySelectorAll("[data-diff-hunk]")].map((h) => {
+        const len = (sd) => Math.max(0, ...[...h.querySelectorAll(`[data-diff-pane="${sd}"] [data-line]`)].map((e) => e.textContent.length))
+        const w = (sd) => h.querySelector(`[data-diff-pane="${sd}"]`)?.getBoundingClientRect().width ?? 0
+        return { l: len("left"), r: len("right"), wl: w("left"), wr: w("right") }
+      }),
+    )
+    for (const x of share) if (Math.abs(x.l - x.r) > Math.max(x.l, x.r) * 0.3 && (x.l > x.r) !== (x.wl > x.wr)) fail(`差分の左右の幅が行の長さに合わない(行 ${x.l}:${x.r}・幅 ${Math.round(x.wl)}:${Math.round(x.wr)})`)
+    await fig.locator("[data-diff-wrap]").click()
+    const wrapped = await fig.evaluate((f) => {
+      const hs = [...f.querySelectorAll("[data-wrapped]")]
+      const over = hs.some((h) => h.scrollWidth > h.clientWidth + 1)
+      // 段ごとに、左右の行(行番号とコードの組)がそろって並ぶ: 同じ段の上端に、列の数だけの組が乗る
+      const bad = hs.some((h) => {
+        const cols = getComputedStyle(h).gridTemplateColumns.split(" ").length
+        const rows = new Map()
+        for (const c of h.children) {
+          const span = c.matches(".col-span-2") ? 2 : 1
+          const top = Math.round(c.getBoundingClientRect().top)
+          rows.set(top, (rows.get(top) ?? 0) + span)
+        }
+        return [...rows.values()].some((n) => n !== cols)
+      })
+      return { n: hs.length, over, bad, pressed: f.querySelector("[data-diff-wrap]").getAttribute("aria-pressed") }
+    })
+    if (!wrapped.n || wrapped.pressed !== "true") fail("差分の「折り返す」を押しても、折り返した表示にならない")
+    if (wrapped.over) fail("折り返した差分が横にはみ出す")
+    if (wrapped.bad) fail("折り返した差分で、左右の行が同じ段に並ばない")
+  } else fail("左右に並べた差分が見つからない")
+  const tones = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll("main header [data-review-summary] [data-count]")].map((b) => [b.dataset.count, getComputedStyle(b).backgroundColor])))
+  if (!tones.ok || tones.ok === tones.diff) fail(`照合の件数の「設計どおり」が「設計と違う」と同じ色で出る(${JSON.stringify(tones)})`)
+  if (tones.diff && tones.diff === tones.missing) fail(`照合の件数の「設計と違う」と「未実装」が同じ色で出る(${JSON.stringify(tones)})`)
+  for (const st of ["diff", "missing", "ok"]) {
+    const n = Number(await page.locator(`main header [data-review-summary] [data-count="${st}"] [data-n]`).textContent().catch(() => "0"))
+    const row = await page.locator(`main article [data-review-list] [data-review-item="${st}"]`).count()
+    if (!n || !row) continue
+    await page.locator(`main header [data-review-summary] [data-count="${st}"]`).click()
+    const first = await until(() => page.evaluate((st) => document.querySelector(`main article [data-review-list] [data-review-item="${st}"]`)?.hasAttribute("data-landed"), st))
+    if (!first || !(await arrived(`[data-review-item="${st}"]`))) fail(`照合の件数「${st}」を押しても、その状態の最初の行に着かないか、着いた印がない`)
+  }
+}
+
+/** 拡大縮小の枠(ER 図など)の右下のボタンが、全体が入る最初の表示で図の箱に重ならない(er の組の終わりで) */
+const checkZoomRoom = async (page, fail) => {
+  // 図の拡大縮小のボタンが、全体が入る最初の表示で図の箱に重ならない
+  const covered = await page.evaluate(() =>
+    [...document.querySelectorAll("main [data-zoom-view]")].flatMap((v) => {
+      const pane = v.closest('[role="group"]').getBoundingClientRect()
+      const r = v.getBoundingClientRect()
+      if (r.top < pane.top || r.bottom > pane.bottom || r.left < pane.left || r.right > pane.right) return []
+      const btn = v.closest('[role="group"]').querySelector('[aria-label="キャンバス操作"]').getBoundingClientRect()
+      return [...v.querySelectorAll("[data-copy]")].filter((b) => {
+        const x = b.getBoundingClientRect()
+        return x.left < btn.right && x.right > btn.left && x.top < btn.bottom && x.bottom > btn.top
+      }).map((b) => b.getAttribute("data-copy"))
+    }),
+  )
+  if (covered.length) fail(`図の拡大縮小のボタンが図の箱に重なる(${covered.join(", ")})`)
+
 }
 
 // 確かめる組。同時に開くページを JOBS 個までにして、1つのブラウザの中で並べる。

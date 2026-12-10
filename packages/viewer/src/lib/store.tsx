@@ -1,4 +1,4 @@
-import { reveal } from "./utils"
+import { land } from "./land"
 import { findHeading, jumpToHeading } from "./doc"
 import { createContext, useCallback, useContext, useEffect, useEffectEvent, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react"
 import { loadSpec } from "./load"
@@ -17,7 +17,7 @@ interface DataStore extends Loaded {
  * 画面の状態。詳しい中身はすべて文書に最初から出ているので、選択や開閉の状態は持たない。持つのは「ここへ移る」だけ
  */
 interface UIStore {
-  /** 文書の中のその要素まで送り、一瞬だけ塗ってどこへ来たかを示す */
+  /** 文書の中のその要素を画面の上端の近くまで送り、光らせてどこへ来たかを示す(land) */
   go: (id: string) => void
   /** go で移動した要素(構成図がそこへ寄せる)。n は同じ要素への再移動を区別する */
   focus: { id: string; n: number } | null
@@ -131,9 +131,7 @@ function UIProvider({ children }: { children: ReactNode }) {
     setFocus((f) => ({ id, n: (f?.n ?? 0) + 1 }))
     requestAnimationFrame(() => {
       const el = document.querySelector(`main [data-ref="${CSS.escape(id)}"]`)
-      if (!el) return
-      reveal(el, "center")
-      el.animate([{ boxShadow: "0 0 0 3px var(--color-primary-ring)" }, { boxShadow: "0 0 0 3px transparent" }], { duration: 1600, easing: "ease-out" })
+      land(el)
     })
   }, [])
 

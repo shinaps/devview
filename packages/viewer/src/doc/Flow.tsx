@@ -20,13 +20,26 @@ function Part({ head, children }: { head: ReactNode; children: ReactNode }) {
   )
 }
 
+/**
+ * 説明の列が1行で収まるのに要る幅の見込み(rem)。全角は 1 字、半角は 0.55 字として text-sm(0.875rem)で数え、セルの左右の余白を足す。
+ * 名前の列は中身(名前の横の「任意」などの札まで含めた1行の幅)まで広がろうとするので、説明に最低の幅を渡さないと、
+ * 名前の列に余白が残ったまま説明が折り返す。最低の幅は 20rem か表の幅の半分まで(長い説明は折り返してよい。狭い列で名前と型を1字ずつに潰さない)
+ */
+function descRoom(fields: Field[]): number {
+  const all: Field[] = []
+  const walk = (fs: Field[]) => fs.forEach((f) => (all.push(f), f.fields && walk(f.fields)))
+  walk(fields)
+  const em = Math.max(0, ...all.map((f) => [...(f.desc ?? "")].reduce((n, c) => n + (c.charCodeAt(0) < 0x2e80 ? 0.55 : 1), 0)))
+  return Math.min(20, em * 0.875 + 2)
+}
+
 /** 受け取る・返す項目の表(名前・型・説明)。入れ子の項目は木で出す */
 function Fields({ fields, optional }: { fields: Field[]; optional: string }) {
   // 必須かどうかは、ふだんは必須でないときだけ札を出す。前後で変わったときは、両方の言葉を並べないと何が変わったか読めない
   const need = (required: boolean | undefined) => (required ? "必須" : optional)
   return (
     <div className="overflow-hidden rounded-lg border border-line">
-      <FieldTable cols={["name", "type", "desc"]}>
+      <FieldTable cols={["name", "type", "desc"]} tracks={`fit-content(16rem) fit-content(28rem) minmax(min(${descRoom(fields).toFixed(2)}rem,50%),1fr)`}>
         <FieldTree
           items={fields}
           // 名前を変えた項目は、前の名前を取り消し線で今の名前の前に置き、1行で「source → payment_method」と読ませる(入れ子の字下げの内側に置く)
@@ -219,10 +232,15 @@ function EventRoute({ e }: { e: Endpoint }) {
     <div data-event-route className="flex flex-wrap items-center gap-x-2 gap-y-2">
       <span className="text-xs text-muted-foreground">発行</span>
       <span data-publisher={e.component}>{chip(e.component)}</span>
-      {arrow}
-      <code data-topic className="rounded-sm bg-soft px-1.5 py-0.5 font-mono text-sm font-semibold">{e.path}</code>
-      {arrow}
-      <span className="text-xs text-muted-foreground">受ける</span>
+      {/* 矢印は行き先と1つにまとめて折る(矢印だけが行末に残らないように) */}
+      <span className="inline-flex min-w-0 items-center gap-2">
+        {arrow}
+        <code data-topic className="min-w-0 rounded-sm bg-soft px-1.5 py-0.5 font-mono text-sm font-semibold wrap-anywhere">{e.path}</code>
+      </span>
+      <span className="inline-flex items-center gap-2">
+        {arrow}
+        <span className="text-xs text-muted-foreground">受ける</span>
+      </span>
       {e.consumers.length ? (
         <span data-consumers={e.consumers.join(" ")} className="inline-flex flex-wrap items-center gap-1.5">
           {e.consumers.map(chip)}
@@ -318,13 +336,18 @@ function CallsChain({ e }: { e: Endpoint }) {
         <span key={i} className="contents">
           {i > 0 && k.from !== links[i - 1].to && <span aria-hidden="true" className="mx-1 h-4 w-px bg-line-2" />}
           {(i === 0 || k.from !== links[i - 1].to) && chip(k.from)}
-          <span className={cn("inline-flex items-center gap-1.5 text-xs text-muted-foreground", k.change === "removed" && STRUCK)}>
-            {k.label && <span>{k.label}</span>}
-            {k.async && <span className="rounded-sm border border-line px-1 text-fine">待たない</span>}
-            {k.change && <Pill change={k.change} />}
+          {(k.label || k.async || k.change) && (
+            <span className={cn("inline-flex items-center gap-1.5 text-xs text-muted-foreground", k.change === "removed" && STRUCK)}>
+              {k.label && <span>{k.label}</span>}
+              {k.async && <span className="rounded-sm border border-line px-1 text-fine">待たない</span>}
+              {k.change && <Pill change={k.change} />}
+            </span>
+          )}
+          {/* 矢印と行き先は1つにまとめて折る(別々だと、矢印だけが行末に残り、行き先が次の行に送られる) */}
+          <span data-chain-to className="inline-flex items-center gap-2">
             <MoveRight aria-label="へ" className="flex-none text-faint" />
+            {chip(k.to)}
           </span>
-          {chip(k.to)}
         </span>
       ))}
     </div>

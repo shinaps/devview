@@ -1,6 +1,6 @@
 import { diffSides, lineInDiff, PROVIDERS, ReviewStatus, STATUS_LABEL, type ChangeKind, type CodeRef, type ComponentKind, type ComponentStatus, type Impact, type Provider, type ReviewStatusKind } from "@shinaps/devview-schema"
 import { cva, type VariantProps } from "class-variance-authority"
-import { Activity, AppWindow, Archive, ArrowDownToLine, ArrowUpFromLine, Bot, Box, ChartColumnBig, CircleAlert, CircleCheck, CircleDashed, Cpu, Database, OctagonX, TriangleAlert, DatabaseZap, FileCode, FileJson, Globe, IdCard, KeyRound, Layers, ListOrdered, LockKeyhole, Monitor, RadioTower, Sparkles, Split, SquareDashed, SquareTerminal, Waves, Zap, type LucideIcon } from "lucide-react"
+import { Activity, AppWindow, Archive, ArrowDownToLine, ArrowUpFromLine, Bot, Box, ChartColumnBig, CircleAlert, CircleCheck, CircleDashed, Cpu, Database, OctagonX, TriangleAlert, DatabaseZap, FileCode, FileJson, Globe, IdCard, KeyRound, Layers, ListOrdered, LockKeyhole, Monitor, RadioTower, Sparkles, Split, SquareDashed, SquareTerminal, Waves, WrapText, Zap, type LucideIcon } from "lucide-react"
 import { Fragment, useCallback, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type ReactElement, type ReactNode } from "react"
 import { isInkIcon } from "../lib/cloudIcons"
 import type { Rect } from "../lib/geom"
@@ -642,7 +642,7 @@ function fitHunk(panes: HTMLElement[]) {
 }
 
 /** 見出し(hunk)1つ分の左右。最初の表示と、人が横に動かすまでの幅の変化・文字の読み込みのたびに、変わった所が見える位置に合わせる */
-function DiffHunk({ rows, sides, numW, at }: { rows: DiffLine[]; sides: ("left" | "right")[]; numW: string; at?: { side: "left" | "right"; n: number } }) {
+function DiffHunk({ rows, sides, numW, at, tracks }: { rows: DiffLine[]; sides: ("left" | "right")[]; numW: string; at?: { side: "left" | "right"; n: number }; tracks?: string }) {
   const ref = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     const el = ref.current
@@ -668,12 +668,54 @@ function DiffHunk({ rows, sides, numW, at }: { rows: DiffLine[]; sides: ("left" 
     }
   }, [])
   return (
-    <div ref={ref} data-diff-hunk className={cn("grid", sides.length === 2 ? "grid-cols-2" : "grid-cols-1")}>
+    <div ref={ref} data-diff-hunk className="grid" style={{ gridTemplateColumns: sides.length === 2 && tracks ? tracks : "minmax(0,1fr)" }}>
       {sides.map((side, i) => (
         <DiffPane key={side} rows={rows} side={side} numW={numW} divided={i > 0} at={at} />
       ))}
     </div>
   )
+}
+
+/**
+ * 折り返して読む見出し(hunk)1つ分。左右それぞれの中で折り返す。左右の同じ行を1つのグリッドの同じ段に置き、
+ * 折り返して背が伸びた行に、反対側の行の高さもそろえる(左右を別の枠にすると、折り返した行の数だけ左右の行がずれる)
+ */
+function DiffWrapped({ rows, sides, numW, at, tracks }: { rows: DiffLine[]; sides: ("left" | "right")[]; numW: string; at?: { side: "left" | "right"; n: number }; tracks?: string }) {
+  const cols = sides.length === 2 && tracks ? tracks.split(" ").flatMap((t) => [numW, t]).join(" ") : `${numW} minmax(0,1fr)`
+  return (
+    <div data-diff-hunk data-wrapped className="grid py-1.5" style={{ gridTemplateColumns: cols }}>
+      {rows.map((r, i) =>
+        sides.map((side, k) => {
+          const cell = r[side]
+          const edge = k > 0 && "border-l border-line"
+          if (!cell) return <div key={`${i}:${side}`} className={cn("col-span-2 min-h-5 bg-soft", edge)} />
+          const here = at?.side === side && cell.n === at.n
+          return (
+            <Fragment key={`${i}:${side}`}>
+              <span aria-hidden="true" className={cn("pr-2 pl-3 text-right tabular-nums select-none", DIFF_NUM[cell.kind], cell.kind === " " ? "bg-panel" : DIFF_GUTTER[cell.kind], here && "font-bold text-ink shadow-[inset_3px_0_0_var(--color-primary)]", edge)}>
+                {cell.n ?? (cell.kind === " " ? "" : cell.kind)}
+              </span>
+              <span data-line={cell.kind} data-at-line={here ? "" : undefined} className={cn("min-w-0 pr-3", DIFF_BG[cell.kind], here && "bg-primary-soft")}>
+                <CodeLine tokens={cell.tokens} word={cell.word} kind={cell.kind} wrap />
+              </span>
+            </Fragment>
+          )
+        }),
+      )}
+    </div>
+  )
+}
+
+/**
+ * 左右の列の幅の配分。それぞれの側のいちばん長い行の文字数に合わせる(短い側を狭く)。半々に割ると、左に空きがあっても
+ * 右の長い行の変わった所が切れる。片側が細くなりすぎて行番号とわずかな文字しか見えなくならないよう、どちらも全体の3割は残す
+ */
+function diffTracks(rows: DiffRow[]): string {
+  const len = (sd: "left" | "right") => Math.max(1, ...rows.flatMap((r) => ("gap" in r || !r[sd] ? [] : [lineText(r[sd]!.tokens).length])))
+  const [l, rr] = [len("left"), len("right")]
+  const floor = (l + rr) * 0.3
+  const [a, b] = [Math.max(l, floor), Math.max(rr, floor)]
+  return `minmax(0,${a.toFixed(1)}fr) minmax(0,${b.toFixed(1)}fr)`
 }
 
 const DIFF_WORD = { "-": "rounded-sm bg-err/30", "+": "rounded-sm bg-new/30", " ": "" }
@@ -682,7 +724,7 @@ const DIFF_WORD = { "-": "rounded-sm bg-err/30", "+": "rounded-sm bg-new/30", " 
  * 色付けしたコードの1行。fontStyle は shiki のビット(1: 斜体, 2: 太字)。
  * word があれば、その範囲(行の中で変わった所)を差分の色で強調する。色付けの区切りが範囲の端をまたぐときは、端で分ける
  */
-export function CodeLine({ tokens = [], word = [], kind = " " }: { tokens?: Token[]; word?: [number, number][]; kind?: DiffCell["kind"] }) {
+export function CodeLine({ tokens = [], word = [], kind = " ", wrap }: { tokens?: Token[]; word?: [number, number][]; kind?: DiffCell["kind"]; wrap?: boolean }) {
   // 色付けの区切りを、変わった所の端でも分け、区切りごとに入る変わった所の番号(-1 は外)を持たせる
   const pieces: { t: Token; text: string; w: number }[] = []
   const edges = word.flat()
@@ -708,7 +750,7 @@ export function CodeLine({ tokens = [], word = [], kind = " " }: { tokens?: Toke
     else groups.push([p])
   }
   return (
-    <span className="whitespace-pre">
+    <span className={wrap ? "whitespace-pre-wrap wrap-anywhere" : "whitespace-pre"}>
       {groups.map((g, i) =>
         g[0].w < 0 ? (
           <Fragment key={i}>{g.map(draw)}</Fragment>
@@ -731,7 +773,8 @@ export function CodeBlock({ code }: { code: CodeRef }) {
 
 /**
  * 左右に並べた差分。エディタの差分の見え方に合わせる:
- * - 左右はいつも同じ幅(区切りは枠の真ん中)。行番号の列の幅も左右で揃える(中身の長さで幅が変わらない)
+ * - 左右の幅は、それぞれの側のいちばん長い行に合わせて配る(diffTracks)。行番号の列の幅は左右で揃える(中身の長さで幅が変わらない)
+ * - 見出しの「折り返す」で、左右それぞれの中で折り返して読める(既定は折り返さない)
  * - 横のスクロールは見出し(hunk)ごと・片側ずつ持ち、片側を動かすともう片側も同じだけ動く。行番号は動かない。縦はページのスクロールのまま。
  *   見出しごとに分けるのは、変わった所の横の位置が見出しごとに違うため(最初の表示で、見出しごとに変わった所が見える位置まで動かしておく)
  * - 追加だけ(新規ファイルなど)・削除だけの差分は左右に分けず、枠の幅いっぱいの1枚で出す(片側が丸ごと空いたまま幅の半分を取り、
@@ -754,6 +797,9 @@ function SplitDiff({ code }: { code: CodeRef }) {
   const outside = lineInDiff(code) === false
   // 見出し(hunk)ごとの行。行が続かない見出しの所(gap)で分ける
   const hunks = rows.reduce<DiffLine[][]>((hs, r) => ("gap" in r ? [...hs, []] : (hs[hs.length - 1].push(r), hs)), [[]])
+  const tracks = useMemo(() => diffTracks(rows), [rows])
+  // 既定は折り返さない(コードの形のまま横に送り、変わった所へ寄せる)。押すと左右それぞれの中で折り返す
+  const [wrap, setWrap] = useState(false)
   return (
     <figure data-copy={codeKey(code)} className="overflow-hidden rounded-lg border border-line bg-panel">
       <figcaption className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line bg-soft px-3 py-1.5">
@@ -765,12 +811,22 @@ function SplitDiff({ code }: { code: CodeRef }) {
             {code.line} 行目は下の差分の外
           </span>
         )}
+        <button
+          type="button"
+          data-diff-wrap
+          aria-pressed={wrap}
+          onClick={() => setWrap((w) => !w)}
+          className="ml-auto inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-xs text-muted-foreground hover:bg-hover hover:text-ink aria-pressed:bg-primary-soft aria-pressed:text-primary"
+        >
+          <WrapText aria-hidden="true" className="size-3.5" />
+          折り返す
+        </button>
       </figcaption>
       <pre data-split-diff className="font-mono text-xs leading-5 [font-variant-ligatures:none]">
         {hunks.map((h, i) => (
           <Fragment key={i}>
             {i > 0 && <div aria-hidden="true" className="h-px bg-line" />}
-            <DiffHunk rows={h} sides={sides} numW={numW} at={at} />
+            {wrap ? <DiffWrapped rows={h} sides={sides} numW={numW} at={at} tracks={tracks} /> : <DiffHunk rows={h} sides={sides} numW={numW} at={at} tracks={tracks} />}
           </Fragment>
         ))}
       </pre>
