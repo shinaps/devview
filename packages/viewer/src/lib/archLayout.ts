@@ -278,3 +278,46 @@ export function nudgeLabels(boxes: (Rect | undefined)[], paths: Pt[][], obstacle
       }
   })
 }
+
+/**
+ * 縦に流す配置で、何も置かれていない横の帯を keep の高さまで詰める y の写し方。詰める所がなければ undefined。
+ * ELK は兄弟のゾーンの間の段に、ゾーンをまたぐ線の曲がる所の分の通り道を取り、ゾーンを詰めた(tighten)後にはその帯が 300px ほど空いたまま残る。
+ * blocks は詰めてはいけない縦の範囲(部品・ゾーンの上下の枠・横の線の区間・ELK が置いたラベル)。帯を通るのは縦の線だけなので、縦の線は縮むだけで形は変わらない。
+ * 帯の真ん中を削り、上下の物から keep / 2 ずつは空けたままにする
+ */
+export function closeGaps(blocks: { lo: number; hi: number }[], keep: number): ((y: number) => number) | undefined {
+  const sorted = [...blocks].sort((a, b) => a.lo - b.lo)
+  const cuts: { at: number; d: number }[] = []
+  let end = -Infinity
+  for (const b of sorted) {
+    if (Number.isFinite(end) && b.lo - end > keep) cuts.push({ at: end + keep / 2, d: b.lo - end - keep })
+    end = Math.max(end, b.hi)
+  }
+  if (!cuts.length) return undefined
+  return (y) => {
+    let out = y
+    for (const c of cuts) if (y > c.at) out -= Math.min(c.d, y - c.at)
+    return out
+  }
+}
+
+/** 縁を走るとみなす縦の区間の長さの下限。図の高さの4分の1か、これの長いほう */
+const RIM_MIN = 320
+/**
+ * 図の縁の通り道を長く走る線の長さの合計。縦の区間で、その高さの範囲にある部品の箱がすべて片側にあるもの(図の外側を回る線)。
+ * 縁を走る線は、出発点と行き先が離れ、隣に並ぶ線と見分けにくいまま図の半分ほどの高さを追うことになる。配置を選ぶときの減点に使う
+ */
+export function rimLength(paths: Pt[][], boxes: Rect[], height: number): number {
+  const min = Math.max(RIM_MIN, height / 4)
+  let n = 0
+  for (const p of paths)
+    for (let k = 0; k + 1 < p.length; k++) {
+      const [a, b] = [p[k], p[k + 1]]
+      const len = Math.abs(b.y - a.y)
+      if (Math.abs(a.x - b.x) > 0.5 || len < min) continue
+      const [lo, hi] = [Math.min(a.y, b.y), Math.max(a.y, b.y)]
+      const beside = boxes.filter((r) => r.y < hi && r.y + r.h > lo)
+      if (beside.length && (beside.every((r) => r.x > a.x) || beside.every((r) => r.x + r.w < a.x))) n += len
+    }
+  return n
+}

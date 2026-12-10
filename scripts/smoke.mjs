@@ -637,6 +637,12 @@ figureSchemaChecks((m) => failures.push(`[量と木の図] ${m}`))
   if (late.length !== 1 || late[0].path !== "文書 3 行目" || !late[0].message.includes("遅れとして描きます")) fail(`作業中で終わりの日が過ぎたガントの行を、check がその行で知らせない(${late.map((w) => `${w.path}: ${w.message}`).join(" / ")})`)
   // 部品の量の名前に矢印があると、箱の「名前 前 → 後」の矢印と混ざる
   if (!run("", { components: [{ id: "a", name: "A", kind: "worker", metric: { label: "月額(A → B)", before: "1万円", after: "2万円" } }] }).warnings.some((w) => w.message.includes("矢印があります"))) fail("部品の量の名前の矢印を check が知らせない")
+  // 縦に長くなる構成図(部品・描く線が多い)は、hub: true か図を分けるよう check が注意する。ハブへまとめる線は数えない
+  // from 個の部品から c9 へ、ラベルの違う線を per 本ずつ。5つ以上から入る c9 はハブになり、線を描かない
+  const fan = (from, per) => ({ components: [...Array(10)].map((_, i) => ({ id: `c${i}`, name: `C${i}`, kind: "worker" })), connections: [...Array(from)].flatMap((_, i) => [...Array(per)].map((_, j) => ({ from: `c${i}`, to: "c9", label: `L${j}` }))) })
+  const tallWarn = (from, per) => run("", fan(from, per)).warnings.filter((w) => w.message.includes("縦に長く")).map((w) => w.message).join(" / ")
+  if (tallWarn(9, 2)) fail(`ハブへまとめる線まで数えて、構成図が縦に長いと check が知らせる(${tallWarn(9, 2)})`)
+  if (!tallWarn(4, 5).includes("hub: true") || !tallWarn(4, 5).includes("c9")) fail(`描く線の多い構成図に、check が hub: true を勧めない(${tallWarn(4, 5)})`)
   // クラス図の箱に modified を付け、属性の change だけで変更を書いたときは、before を求めずに箱の change を外す案内をする
   const boxWarn = run("", { models: [{ id: "m", boxes: [{ id: "S", change: "modified", attrs: [{ name: "x", change: "new" }] }] }] }).warnings.map((w) => w.message).join(" / ")
   if (!boxWarn.includes("箱の change は外してください") || boxWarn.includes("変更前の値(before)がありません")) fail(`属性の change だけの箱の modified に、箱の change を外す案内が出ない(${boxWarn})`)
@@ -2566,7 +2572,7 @@ const checkZoomRelayout = async () => {
   await wheelZoom(frame, 30)
   await still(() => frame.evaluate((f) => f.querySelector(".react-flow__viewport").style.transform), 2000)
   const mid = await nearest()
-  if (!(await until(async () => (await layout()) === "RIGHT", 3000))) fail(`横なら入る倍率まで縮めても、横に組み替わらない(${await layout()})`)
+  if (!(await until(async () => (await layout()) === "RIGHT", 3000))) fail(`横なら入る倍率まで縮めても、横に組み替わらない(${start} のまま: ${await layout()})`)
   await still(() => frame.evaluate((f) => f.querySelector(".react-flow__viewport").style.transform), 2000)
   if (mid && !(await seen(mid))) fail(`組み替えたあと、見えていた所の真ん中にあった ${mid} が画面の外に出る`)
   await wheelZoom(frame, -30)
