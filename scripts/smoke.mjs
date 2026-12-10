@@ -103,7 +103,8 @@ const seen = new Set()
 const timed = async (label, fn) => {
   const t = performance.now()
   const r = await fn()
-  if (process.env.SMOKE_TIME) console.error(`  ${((performance.now() - t) / 1000).toFixed(1)}s ${label}`)
+  // 始まった時刻(smoke の開始から)も出す。最後に残る長い組や、空いている時間を見つけるため
+  if (process.env.SMOKE_TIME) console.error(`  ${((performance.now() - t) / 1000).toFixed(1)}s ${label} (${(t / 1000).toFixed(1)}s から)`)
   return r
 }
 /** 条件が満たされるまで短い間隔で確かめる。固定の時間で待つと、遅い機械では早すぎ、速い機械では無駄になる */
@@ -218,8 +219,11 @@ const eachDoc = async (label, viewport, files, part, parts, check) => {
   await page.locator("main article").first().waitFor({ timeout: 10000 }).catch(() => {})
   for (const [i, f] of files.entries()) {
     if (i % parts !== part) continue
+    const t = performance.now()
     const ok = await switchDoc(page, docId(f)).then(() => true, (e) => (failures.push(`[${label} ${f.split("/").pop()}] ${e.message.split("\n")[0]}`), false))
+    const t1 = performance.now()
     if (ok) await check(f, page)
+    if (process.env.SMOKE_TIME) console.error(`    ${((performance.now() - t) / 1000).toFixed(1)}s [${label} ${viewport.width}x${viewport.height}] ${f.split("/").pop()}(切り替え ${((t1 - t) / 1000).toFixed(1)}s)`)
   }
   await ctx.close()
 }
@@ -1215,8 +1219,9 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
           const w2 = await bar.evaluate((e) => e.getBoundingClientRect().width)
           if (!(w2 > w1)) throw new Error(`再生中にバーが伸びない(${w1} → ${w2})`)
           // いまの場面の説明が、線(自分自身への手順はその部品)のそばの吹き出しに出る
-          // 吹き出しは図の描き直しのあとに置かれるので、出るまで待つ
-          if (!(await until(async () => (await flow.locator("[data-bubble]").first().innerText({ timeout: 500 })).includes(":"), 5000))) throw new Error("再生中に、場面の説明が出ない")
+          // 吹き出しは図の描き直しのあとに置かれるので、出るまで待つ。描き直しは実時間で終わり、そのあとの配置は偽の時計の
+          // requestAnimationFrame を待つので、時計も少しずつ進める(重い機械で描き直しが runFor のあとにずれると、止まった時計のまま出ない)
+          if (!(await until(async () => (await ctx.clock.runFor(16), await flow.locator("[data-bubble]").first().innerText({ timeout: 500 })).includes(":"), 5000))) throw new Error("再生中に、場面の説明が出ない")
           // 止まったあとの手順と、時計を進めたあとの手順を比べる。押す前に読むと、押したキーが届くまでの間にも時計が進み、
           // 短い手順では次の手順に変わっていて、止まっているのに止まらないと見誤る。止まると再生のボタンに戻る
           // 最後まで再生し終えても再生のボタンに戻るので、バーが満ちきっていない(途中で止まった)ことも見る
@@ -1808,7 +1813,8 @@ const checkArch = async ([file, width], shared) => {
   const ctx = shared ? null : await browser.newContext({ viewport: { width, height: 1000 }, reducedMotion: "reduce" })
   const page = shared ?? (await ctx.newPage())
   if (!shared) await page.goto(base + file)
-  await page.locator("main .react-flow__node-comp").first().waitFor({ timeout: 10000 }).catch(() => {})
+  // 構成図の箱が出るか、箱のない文書(text など)は本文と図が描き終わるまで待つ。箱だけを待つと、箱のない文書で上限まで待つ
+  await until(() => page.locator("main").evaluate((m) => !!m.querySelector(".react-flow__node-comp") || (!!m.querySelector("article") && !m.querySelector(".react-flow.invisible"))), 10000)
   // 箱の文字の確かめは文書の最初の構成図で行う。構成図の部品(data-block=arch)のない文書(部品カタログのその場の構成図など)は、下の図ごとの確かめだけにする
   const arch = page.locator('main [data-block="arch"]').first()
   const hasArch = (await arch.count()) > 0
