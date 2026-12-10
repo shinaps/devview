@@ -30,7 +30,7 @@ import { GitGraph } from "./GitGraph"
 import { Figure } from "./figures"
 import { ImpactCard } from "./Impacts"
 import { FocusCard, ReviewList, ReviewSummary } from "./Review"
-import { EndpointCard, FlowBlock, RouteGraph, routeGraph } from "./Flow"
+import { EndpointCard, EndpointGroup, FlowBlock, RouteGraph, routeGraph } from "./Flow"
 import { BoxDiagram } from "./BoxDiagrams"
 
 /**
@@ -337,7 +337,9 @@ function Embeds({ ids }: { ids: string[] }) {
       <Part key={g.ids.join(" ")} name="embed" id={g.ids.join(" ")} className="text-sm leading-normal [&>*:last-child]:mb-0">
         <RouteGraph.Provider value={routeGraph(g.ids.map((id) => model.endpoints.get(id)))}>
           {/* 操作のボタンは1つの部品に1組。並べた要素のうち最初の要素の見出しの行に置く */}
-          <CardGroupProvider ids={g.ids}>{g.ids.map((id, k) => (k ? <NoTools key={id}><Embed id={id} /></NoTools> : <Embed key={id} id={id} />))}</CardGroupProvider>
+          <EndpointGroup ids={g.ids}>
+            <CardGroupProvider ids={g.ids}>{g.ids.map((id, k) => (k ? <NoTools key={id}><Embed id={id} /></NoTools> : <Embed key={id} id={id} />))}</CardGroupProvider>
+          </EndpointGroup>
         </RouteGraph.Provider>
       </Part>
     ),
@@ -743,7 +745,9 @@ function ListBlock({ what, ids }: { what: ListKind; ids: string[] }) {
         )}
         {/* 操作のボタンは1つの部品に1組。並べた要素のうち最初の要素の見出しの行に置く */}
         <SharedAccess value={shared}>
-          <CardGroupProvider ids={ids}>{ids.map((id, k) => (k ? <NoTools key={id}><Embed id={id} /></NoTools> : <Embed key={id} id={id} />))}</CardGroupProvider>
+          <EndpointGroup ids={ids}>
+            <CardGroupProvider ids={ids}>{ids.map((id, k) => (k ? <NoTools key={id}><Embed id={id} /></NoTools> : <Embed key={id} id={id} />))}</CardGroupProvider>
+          </EndpointGroup>
         </SharedAccess>
       </div>
     </RouteGraph.Provider>

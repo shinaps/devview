@@ -1,6 +1,6 @@
 import { diffSides, lineInDiff, PROVIDERS, ReviewStatus, STATUS_LABEL, type ChangeKind, type CodeRef, type ComponentKind, type ComponentStatus, type Provider, type ReviewStatusKind } from "@shinaps/devview-schema"
 import { cva, type VariantProps } from "class-variance-authority"
-import { Activity, AppWindow, Archive, ChevronLeft, ChevronRight, ArrowDownToLine, ArrowUpFromLine, Bot, Box, ChartColumnBig, CircleAlert, CircleCheck, CircleDashed, Clock, Cpu, Database, DatabaseZap, FileJson, Globe, IdCard, KeyRound, Layers, ListOrdered, LockKeyhole, Monitor, OctagonX, RadioTower, Sparkles, Split, SquareDashed, SquareTerminal, TriangleAlert, type LucideIcon, Waves, Workflow, WrapText } from "lucide-react"
+import { Activity, AppWindow, Archive, ChevronLeft, ChevronRight, ArrowDownToLine, ArrowUpFromLine, Bot, Box, ChartColumnBig, CircleAlert, CircleCheck, CircleMinus, Clock, Cpu, Database, DatabaseZap, FileJson, Globe, IdCard, KeyRound, Layers, ListOrdered, LockKeyhole, Monitor, OctagonX, RadioTower, Sparkles, Split, SquareDashed, SquareTerminal, TriangleAlert, type LucideIcon, Waves, Workflow, WrapText } from "lucide-react"
 import { Fragment, useCallback, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type ReactElement, type ReactNode } from "react"
 import { isInkIcon } from "../lib/cloudIcons"
 import type { Rect } from "../lib/geom"
@@ -407,7 +407,8 @@ export function ImpactOf({ id, className }: { id: string; className?: string }) 
 const REVIEW_META: Record<ReviewStatusKind, { label: string; icon: LucideIcon; className: string }> = {
   ok: { label: REVIEW_LABEL.ok, icon: CircleCheck, className: "text-new" },
   diff: { label: REVIEW_LABEL.diff, icon: CircleAlert, className: "text-err" },
-  missing: { label: REVIEW_LABEL.missing, icon: CircleDashed, className: "text-mod" },
+  // 未実装は「欠けている」と形で読める印にする(点線の丸は読み込み中にも、ガントチャートの未着手にも見える)
+  missing: { label: REVIEW_LABEL.missing, icon: CircleMinus, className: "text-mod" },
 }
 
 /** 実装レビューの状態。アイコンと色で示し、label なしでは文字を出さない(行の中など狭い所用) */
@@ -433,11 +434,15 @@ export function ReviewCounts({ items }: { items: { status: ReviewStatusKind }[] 
   ))
 }
 
-/** 要素IDから実装レビューの状態を引いて出す。レビューがなければ何も出さない */
-export function ReviewOf({ id, label, className }: { id: string; label?: boolean; className?: string }) {
+/**
+ * 要素IDから実装レビューの状態を引いて出す。レビューがなければ何も出さない。
+ * onlyIssues は「設計どおり」を出さない(API・テーブルのカードの見出し。合っているのが普通で、全カードに出ると違うカードが埋もれる。
+ * 合っている件数は文書の頭の照合の要約と実装レビューの一覧に出る)
+ */
+export function ReviewOf({ id, label, onlyIssues, className }: { id: string; label?: boolean; onlyIssues?: boolean; className?: string }) {
   const { model } = useSpecData()
   const r = model.review.get(id)
-  return r ? <ReviewMark status={r.status} label={label} className={className} /> : null
+  return r && !(onlyIssues && r.status === "ok") ? <ReviewMark status={r.status} label={label} className={className} /> : null
 }
 
 /** コードの場所。右クリックでパスをコピーできる */

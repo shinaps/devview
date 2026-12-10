@@ -174,6 +174,36 @@ function ErrorHeaders({ fields }: { fields: Field[] }) {
 }
 
 /**
+ * 並べた API(1つの埋め込み・一覧)がどれも同じ認証の方式なら、その方式。並びの頭に1回だけ出し、カードごとには繰り返さない
+ * (同じ「認証 セッション」が全カードの見出しに並ぶと、違いのない情報で見出しが長くなる。テーブルの読み書きの部品と同じ扱い)
+ */
+const SharedAuth = createContext<string | null>(null)
+
+/** 並べる API がどれも同じ認証の方式なら、その方式。違うか、2つ未満なら null */
+function sharedAuthOf(endpoints: (Endpoint | undefined)[]): string | null {
+  const es = endpoints.filter((e): e is Endpoint => !!e)
+  const keys = new Set(es.map((e) => e.auth ?? ""))
+  const [key] = keys
+  return es.length > 1 && keys.size === 1 && key ? key : null
+}
+
+/** 並べた API の包み。どれも同じ認証の方式なら、並びの頭に1回だけ出す */
+export function EndpointGroup({ ids, children }: { ids: string[]; children: ReactNode }) {
+  const { model } = useSpecData()
+  const auth = sharedAuthOf(ids.map((id) => model.endpoints.get(id)))
+  return (
+    <SharedAuth.Provider value={auth}>
+      {auth && (
+        <p data-shared-auth className="mb-3 flex flex-wrap items-baseline gap-x-2 text-xs text-muted-foreground">
+          どの API も認証<span className="text-sm text-foreground">{auth}</span>
+        </p>
+      )}
+      {children}
+    </SharedAuth.Provider>
+  )
+}
+
+/**
  * API 1つのカード。詳しい中身(受け取るもの・返すもの・エラー・キャッシュ・たどる部品の手順図)を最初から全部出す。
  * 文書だけで全部わかるように、押して開く所は作らない
  */
@@ -188,6 +218,7 @@ export function EndpointCard({ e }: { e: Endpoint }) {
     [e],
   )
   const tracks = useFieldTracks(lists)
+  const sharedAuth = useContext(SharedAuth)
   return (
     <Card data-ref={e.id}>
       <CardHead>
@@ -206,11 +237,11 @@ export function EndpointCard({ e }: { e: Endpoint }) {
         <Method method={e.method} />
         <code className="min-w-0 text-base font-semibold wrap-anywhere">{e.path}</code>
         <Change change={e.change} />
-        <ReviewOf id={e.id} label />
+        <ReviewOf id={e.id} label onlyIssues />
         <ImpactOf id={e.id} />
         <span className="ml-auto flex items-center gap-2 text-xs text-muted-foreground">
           {/* 認証の方式は見出しを付けて出す(「セッション」だけでは何の値か読めない) */}
-          {e.auth && <span data-auth>認証 {e.auth}</span>}
+          {e.auth && e.auth !== sharedAuth && <span data-auth>認証 {e.auth}</span>}
           <RefChip id={e.component} />
         </span>
       </CardHead>

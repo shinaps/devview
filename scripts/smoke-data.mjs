@@ -44,3 +44,22 @@ export async function checkDataParts({ failures, until }, page) {
   for (const m of (await here()).out) fail(`差分(折り返さない): ${m}`)
   for (let i = 0; i < (await toggles.count()); i++) await toggles.nth(i).click()
 }
+
+/** API・テーブルのカードの見出し: 照合は違うもの(設計と違う・未実装)だけ、並べた API で同じ認証の方式は並びの頭に1回 */
+export async function checkCardHeads({ failures }, page) {
+  const fail = (m) => failures.push(`[データ ${page.viewportSize().width}] ${m}`)
+  const r = await page.evaluate(() => {
+    const keys = ["api-2", "apierror-headers", "apidiff", "event", "table", "tableindexes"]
+    const cards = keys.flatMap((k) => window.__section(k).flatMap((e) => [...e.querySelectorAll("[data-ref]")].filter((c) => c.querySelector(":scope > [data-slot=card-head], :scope > div")))).filter((c) => !c.parentElement.closest("[data-ref]"))
+    const heads = cards.map((c) => c.firstElementChild)
+    const groups = window.__section("api-2").map((e) => ({ cards: e.querySelectorAll("[data-ref]:has([data-auth]), [data-ref]").length, auth: e.querySelectorAll("[data-auth]").length, shared: e.querySelectorAll("[data-shared-auth]").length })).filter((g) => g.cards > 1)
+    return {
+      ok: heads.filter((h) => h.querySelector('[data-review="ok"]')).map((h) => h.closest("[data-ref]").dataset.ref),
+      issues: heads.filter((h) => h.querySelector('[data-review="diff"], [data-review="missing"]')).length,
+      groups,
+    }
+  })
+  if (r.ok.length) fail(`API・テーブルのカードの見出しに「設計どおり」が出る(${r.ok.join(", ")})`)
+  if (!r.issues) fail("API・テーブルのカードの見出しに「設計と違う」「未実装」が1つもない(確かめられない)")
+  for (const g of r.groups) if (g.auth || g.shared !== 1) fail(`並べた API で同じ認証の方式が、頭に1回ではなくカードごとに出る(カード ${g.auth} 枚・頭 ${g.shared} 回)`)
+}

@@ -326,7 +326,7 @@ export function TableCard({ t }: { t: Table }) {
           {model.components.get(t.store)?.name ?? t.store}
         </span>
         <Change change={t.change} />
-        <ReviewOf id={t.name} label />
+        <ReviewOf id={t.name} label onlyIssues />
         <ImpactOf id={t.name} />
         {t.file && <code className="min-w-0 text-xs wrap-anywhere text-muted-foreground">{t.file}</code>}
       </CardHead>
@@ -439,7 +439,7 @@ export function BucketCard({ b }: { b: Bucket }) {
         <StoreIcon store={b.store} />
         <CardTitle removed={b.change === "removed"}>{b.name}</CardTitle>
         <Change change={b.change} />
-        <ReviewOf id={b.name} label />
+        <ReviewOf id={b.name} label onlyIssues />
         <ImpactOf id={b.name} />
       </CardHead>
       {/* キーの形は見出しの下に名前を付けて出す(見出しの行の照合・影響のチップの後ろに並べると、何の文字列か分からない) */}
