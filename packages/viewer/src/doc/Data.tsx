@@ -1,9 +1,10 @@
 import { reveal } from "@/lib/utils"
 import { columnKeys, columnRef, indexColumn, primaryKey, type Bucket, type Column, type IndexDef, type Table } from "@shinaps/devview-schema"
-import { Clock, FileJson } from "lucide-react"
-import { Fragment, useMemo } from "react"
+import { FileJson } from "lucide-react"
+import { createContext, Fragment, useContext, useMemo, type ReactNode } from "react"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { TableCell, TableRow } from "@/components/ui/table"
-import { Card, CardFoot, CardHead, CardTitle, Change, Checks, chipsClass, FieldTable, FieldTree, FieldType, ImpactOf, KindIcon, RefChip, ReviewOf, StatesMark, STRUCK, Tag, Was } from "../components/parts"
+import { Card, CardFoot, CardHead, CardTitle, Change, Checks, chipsClass, FieldTable, FieldTree, FieldType, IMPACT_WORD, ImpactOf, KindIcon, Pill, RefChip, ReviewOf, sharedTracks, StatesMark, STRUCK, Tag, Was } from "../components/parts"
 import { cn } from "@/lib/utils"
 import { BADGE_CHROME, FONT, rem, textWidth, useFontsVersion } from "../lib/measure"
 import { CHANGE_LABEL } from "../lib/model"
@@ -16,15 +17,14 @@ const top = (cols: { name: string }[]) => new Set(cols.map((c) => c.name))
 const keyText = (k: string, composite: boolean) => (k === "PK" && composite ? "PK 複合" : k)
 const KEY_HINT: Record<string, string> = { PK: "主キー", FK: "外部キー", IDX: "インデックス", UQ: "一意", PART: "パーティションのキー", CLUSTER: "クラスタのキー" }
 /**
- * 分割(PART)とクラスタ(CLUSTER)の札の色。どちらも読み方(どの範囲を読むか・どの順に並ぶか)を決める大事な印なので、
- * ほかの灰色の札と分け、互いにも違う色にする(同じ灰色だと、どれが分割でどれがクラスタかを文字を読むまで見分けられない)
+ * 札に出す文字。PK・IDX・UQ は DB の慣用の略号なのでそのまま、分割とクラスタは日本語で書く
+ * (大文字の英字の札が並ぶと読み分けにくく、PART・CLUSTER は略号として通じない)。札はすべて同じ灰色(色に意味を持たせない)
  */
-const KEY_TONE: Record<string, string> = {
-  PART: "border-primary/40 bg-primary-soft font-semibold text-primary",
-  CLUSTER: "border-series-3/55 bg-series-3/15 font-semibold text-ink",
-}
-const MARK_TEXT = { added: "追加", removed: "削除" } as const
-type KeyItem = { k: string; mark?: keyof typeof MARK_TEXT }
+const KEY_LABEL: Record<string, string> = { PART: "パーティション", CLUSTER: "クラスタ" }
+const keyLabel = (k: string) => KEY_LABEL[k] ?? k
+/** 変更の列で足した・外した札の印。ほかの所と同じ新規・削除のピルで出す */
+const MARK_CHANGE = { added: "new", removed: "removed" } as const
+type KeyItem = { k: string; mark?: keyof typeof MARK_CHANGE }
 
 /* フィールド表の1つのセルの左右の余白(px-4.5 の両側)。列の幅はセルの余白を含めて決める */
 const CELL_PAD = rem(2.25)
@@ -40,15 +40,29 @@ const WAS_GAP = rem(0.25)
 const SLACK = 2
 
 /**
- * 文書の中のテーブルのカードの列の幅(名前・型・札・説明)。カードは別々の要素で1つのグリッドに乗せられないので、
- * すべてのテーブルの中身から幅を測って、どのカードにも同じ幅を渡す(カードごとに中身に合わせると、型や説明の列の始まりがカードごとにずれる)。
- * 上限は1枚のカードのときと同じ(名前 16rem・型 28rem)で、それを超える名前や型は折り返す
+ * 1つの埋め込み(同じ ```devview の囲み・一覧)に並べた要素の ID。並べたテーブルのカードどうしで列の幅をそろえるために使う。
+ * 囲みの外(ほかの埋め込み)のテーブルには合わせない(文書のどこかの長い型に合わせると、短い型だけのカードで型の列が空き、説明が折れる)
  */
-function useTableTracks(): string {
+export const CardGroup = createContext<string[] | null>(null)
+export function CardGroupProvider({ ids, children }: { ids: string[]; children: ReactNode }) {
+  return <CardGroup.Provider value={ids}>{children}</CardGroup.Provider>
+}
+
+/** 型の列の上限。これより長い型は折り返す(長い型1つのために、ほかの行の説明の列を狭めない) */
+const TYPE_CAP = rem(12)
+
+/**
+ * テーブルのカードの列の幅(名前・型・札・説明)。カードは別々の要素で1つのグリッドに乗せられないので、
+ * 同じ埋め込みに並べたテーブルの中身から幅を測って、そのどのカードにも同じ幅を渡す(カードごとに中身に合わせると、型や説明の列の始まりがカードごとにずれる)。
+ * 上限は名前 16rem・型 12rem で、それを超える名前や型は折り返す
+ */
+function useTableTracks(t0: Table): string {
   const { model } = useSpecData()
+  const group = useContext(CardGroup)
   const fonts = useFontsVersion()
   return useMemo(() => {
-    const tables = [...model.tables.values()].filter((t): t is Table => "columns" in t)
+    const listed = (group ?? []).map((id) => model.tables.get(id)).filter((t): t is Table => !!t && "columns" in t)
+    const tables = listed.includes(t0) ? listed : [t0]
     let name = 0
     let type = 0
     let tag = 0
@@ -59,26 +73,25 @@ function useTableTracks(): string {
         const beside = [
           oldNameOf(c) ? textWidth(oldNameOf(c)!, FONT.sm, 400, true) : 0,
           c.change ? textWidth(CHANGE_LABEL[c.change], FONT.fine, 600) + BADGE_CHROME : 0,
-          ...(depth ? [] : model.impactsFor(`${t.name}.${c.name}`).map((x) => FONT.fine + TAG_GAP + textWidth(x.id, FONT.fine, 500, true) + BADGE_CHROME)),
+          ...(depth ? [] : model.impactsFor(`${t.name}.${c.name}`).map((x) => textWidth(IMPACT_WORD, FONT.fine, 500) + TAG_GAP + textWidth(x.id, FONT.fine, 500, true) + BADGE_CHROME)),
         ].filter(Boolean)
         name = Math.max(name, head + textWidth(c.name, FONT.sm, 500, true) + beside.reduce((a, w) => a + rem(0.375) + w, 0))
         const b = beforeOf(c)
         const was = (now: string, old: string | undefined, size: number) => textWidth(now, size, 400, true) + (old === undefined || old === now ? 0 : textWidth(old, size, 400, true) + WAS_GAP * 2 + textWidth("→", size, 400))
         const nulls = b.null !== undefined && b.null !== !!c.null
-        const nul = nulls ? was(nullText(c.null), nullText(b.null), FONT.fine) : c.null ? textWidth("NULL", FONT.fine, 400, true) : 0
+        const nul = nulls ? was(nullText(c.null), nullText(b.null), FONT.sm) : c.null ? textWidth("NULL", FONT.sm, 400, true) : 0
         type = Math.max(type, was(c.type, b.type, FONT.sm) + (nul ? rem(0.375) + nul : 0))
         // 札の列は、いちばん広い札1枚(と印)の幅にする。札が2枚以上の行は縦に重ねる(札の合計の幅を取ると、ほとんどの行で空いたまま説明の列が細くなる)
-        for (const x of keyItems(t, c)) tag = Math.max(tag, textWidth(x.k, FONT.fine, KEY_TONE[x.k] ? 600 : 400) + BADGE_CHROME + (x.mark ? MARK_GAP + textWidth(MARK_TEXT[x.mark], FONT.fine, 600) : 0))
+        for (const x of keyItems(t, c)) tag = Math.max(tag, textWidth(keyLabel(x.k), FONT.fine, 400) + BADGE_CHROME + (x.mark ? MARK_GAP + textWidth(CHANGE_LABEL[MARK_CHANGE[x.mark]], FONT.fine, 600) + BADGE_CHROME : 0))
         if (c.fields?.length) walk(t, c.fields, depth + 1)
       })
     for (const t of tables) walk(t, t.columns, 0)
-    // 下限は中身の最小の幅にして、狭い画面では列を縮めて説明の列を残す(そのときだけ、カードどうしの位置のずれを許す)。
-    // 幅に余裕があれば、どのカードの列も測った幅まで広がる(説明の列(fr)より先に広がる)のでそろう
-    const track = (w: number, cap = Infinity) => `minmax(min-content,${Math.ceil(Math.min(w + SLACK, cap) + CELL_PAD)}px)`
-    return `${track(name, rem(16))} ${track(type, rem(28))} ${track(tag)} minmax(12rem,1fr)`
+    // 幅に余裕があれば、どのカードの列も測った幅になる。狭いときは、どのカードも同じ割合で縮めるので、そろったまま説明の列が残る
+    const track = (w: number, cap = Infinity) => Math.min(w + SLACK, cap) + CELL_PAD
+    return sharedTracks([track(name, rem(16)), track(type, TYPE_CAP), track(tag)], rem(12))
     // fonts は中では使わないが、文字の形を読み終えたら測り直すために依存に入れる
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [model, fonts])
+  }, [model, fonts, group, t0])
 }
 
 /** 列の札の元の印(PK / UQ / IDX / PART / CLUSTER と、参照の「→ 参照先」) */
@@ -119,7 +132,22 @@ function keyItems(t: Table, c: Column): KeyItem[] {
 const layoutKeys = (t: Table, k: "PART" | "CLUSTER") => t.columns.filter((c) => c.change !== "removed" && columnKeys(c).includes(k)).map((c) => c.name)
 
 /**
- * key 列の記号。表の中では短い記号のまま、ホバーで意味を出す。
+ * 札の意味をすぐに出すツールチップ。ほかの部品の吹き出しと同じく、指を置くかキーボードで札に移るとすぐ出す
+ * (ブラウザの title は出るまで1秒ほど待たされ、キーボードでは出ない)
+ */
+function Hint({ hint, children, render }: { hint: string; children: ReactNode; render?: React.ReactElement }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger delay={0} render={render ?? <span tabIndex={0} className="inline-flex rounded-md" />}>
+        {children}
+      </TooltipTrigger>
+      <TooltipContent>{hint}</TooltipContent>
+    </Tooltip>
+  )
+}
+
+/**
+ * key 列の記号。表の中では短い記号のまま、指を置くと意味を出す。
  * 「→ X」は参照で、X が同じ表の項目か別の表なら、押すとそこへ移る(押せそうに見えて何も起きない、をなくす)
  */
 function KeyTag({ k, table, names, pk, struck }: { k: string; table: string; names: Set<string>; pk: string[]; struck?: boolean }) {
@@ -133,11 +161,13 @@ function KeyTag({ k, table, names, pk, struck }: { k: string; table: string; nam
   const row = names.has(target)
   const other = !row && model.refs.has(target) && ["table", "bucket"].includes(model.refs.get(target)!.kind)
   // 外した札は取り消し線で(札は inline-flex なので、外の要素の取り消し線は中の文字に伝わらない。札の文字に直接引く)
-  const tone = cn(KEY_TONE[k], struck && STRUCK)
+  const tone = cn(struck && STRUCK)
   if (!row && !other) {
     return (
-      <span title={hint} data-key={composite ? "PK" : k} data-composite={composite ? "" : undefined}>
-        <Tag className={tone}>{k}</Tag>
+      <span data-key={composite ? "PK" : k} data-composite={composite ? "" : undefined} className="inline-flex">
+        <Hint hint={hint}>
+          <Tag className={tone}>{keyLabel(k)}</Tag>
+        </Hint>
       </span>
     )
   }
@@ -153,34 +183,34 @@ function KeyTag({ k, table, names, pk, struck }: { k: string; table: string; nam
     for (const td of cells) td.animate([{ backgroundColor: "var(--color-hover)" }, { backgroundColor: "transparent" }], { duration: 1600, easing: "ease-out" })
   }
   return (
-    <button type="button" title={`${hint}(押すと ${target} へ移る)`} onClick={jump} className="cursor-pointer rounded-md hover:opacity-80">
+    <Hint hint={`${hint}(押すと ${target} へ移る)`} render={<button type="button" onClick={jump} className="cursor-pointer rounded-md hover:opacity-80" />}>
       <Tag className={cn(!struck && "underline decoration-dotted underline-offset-2", tone)}>{k}</Tag>
-    </button>
+    </Hint>
   )
 }
 
-/** 札と、足した・外した印(「追加」「削除」)。印は札の外に置く(札の文字は印のない PK・PART などのまま読めるように) */
+/** 札と、足した・外した印(新規・削除のピル)。印は札の外に置く(札の文字は印のない PK などのまま読めるように) */
 function KeyMark({ item, table, names, pk }: { item: KeyItem; table: string; names: Set<string>; pk: string[] }) {
   const tag = <KeyTag k={item.k} table={table} names={names} pk={pk} struck={item.mark === "removed"} />
   if (!item.mark) return tag
   return (
     <span data-key-change={item.mark} className="inline-flex items-center gap-0.5">
       {tag}
-      <span className={cn("text-fine font-semibold", item.mark === "added" ? "text-new" : "text-err")}>{MARK_TEXT[item.mark]}</span>
+      <Pill change={MARK_CHANGE[item.mark]} />
     </span>
   )
 }
 
 /**
- * 分割・クラスタの要約の1つ。札は表の列の札と同じ文字(PART・CLUSTER)と色にする
- * (要約だけ「分割」「クラスタ」と書くと、表の札と同じものだと結び付けて読めない)。意味は指を置くと出る
+ * 分割・クラスタの要約の1つ。札は表の列の札と同じ文字(パーティション・クラスタ)にする
+ * (要約だけ別の言葉で書くと、表の札と同じものだと結び付けて読めない)。意味は指を置くと出る
  */
 function LayoutPart({ k, cols, sep }: { k: "PART" | "CLUSTER"; cols: string[]; sep: string }) {
   return (
     <span data-layout-key={k} className="inline-flex flex-wrap items-center gap-1.5">
-      <span title={KEY_HINT[k]}>
-        <Tag className={KEY_TONE[k]}>{k}</Tag>
-      </span>
+      <Hint hint={KEY_HINT[k]}>
+        <Tag>{keyLabel(k)}</Tag>
+      </Hint>
       {cols.map((c, i) => (
         <span key={c} className="inline-flex items-center gap-1.5">
           {i > 0 && (
@@ -195,7 +225,7 @@ function LayoutPart({ k, cols, sep }: { k: "PART" | "CLUSTER"; cols: string[]; s
   )
 }
 
-/** 索引の列の並び。順が索引の使われ方を決めるので書いた順のまま、降順は列名の後ろに小さく DESC と添える */
+/** 索引の列の並び。順が索引の使われ方を決めるので書いた順のまま、降順は列名の後ろに同じ字で DESC と添える */
 export function IndexColumns({ columns }: { columns: string[] }) {
   return columns.map((text, i) => {
     const c = indexColumn(text)
@@ -203,7 +233,7 @@ export function IndexColumns({ columns }: { columns: string[] }) {
       <Fragment key={i}>
         {i > 0 && ", "}
         {c.name}
-        {c.desc && <span className="text-fine text-muted-foreground"> DESC</span>}
+        {c.desc && " DESC"}
       </Fragment>
     )
   })
@@ -219,31 +249,35 @@ function IndexLine({ x }: { x: IndexDef }) {
   const was = b.columns && b.columns.join() !== x.columns.join() ? b.columns : undefined
   const kind = (u?: boolean) => (u ? "UQ" : "IDX")
   return (
-    <p data-index={x.name ?? x.columns.join(",")} data-change={x.change} className="flex flex-wrap items-center gap-x-2 gap-y-1">
-      <span title={x.unique ? "一意の索引" : "索引"}>
-        {b.unique !== undefined && b.unique !== !!x.unique ? (
-          <Was was={<span className="font-mono text-xs">{kind(b.unique)}</span>}>
-            <Tag>{kind(x.unique)}</Tag>
+    <div data-index={x.name ?? x.columns.join(",")} data-change={x.change} className="grid gap-0.5">
+      <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <Hint hint={x.unique ? "一意の索引" : "索引"}>
+          {b.unique !== undefined && b.unique !== !!x.unique ? (
+            <Was was={<span className="font-mono text-xs">{kind(b.unique)}</span>}>
+              <Tag>{kind(x.unique)}</Tag>
+            </Was>
+          ) : (
+            <Tag className={cn(struck)}>{kind(x.unique)}</Tag>
+          )}
+        </Hint>
+        <code data-index-cols className={cn("text-ink", struck)}>
+          <Was was={was && <IndexColumns columns={was} />}>
+            <span>
+              <IndexColumns columns={x.columns} />
+            </span>
           </Was>
-        ) : (
-          <Tag className={cn(struck)}>{kind(x.unique)}</Tag>
-        )}
-      </span>
-      <code data-index-cols className={cn("text-ink", struck)}>
-        <Was was={was && <IndexColumns columns={was} />}>
-          <span>
-            <IndexColumns columns={x.columns} />
-          </span>
-        </Was>
-      </code>
-      {x.name && <code className={cn("text-xs wrap-anywhere", struck)}>{x.name}</code>}
-      {x.change && <Change change={x.change} />}
+        </code>
+        {/* 索引の名前は括弧に入れる(列の並びと同じ等幅で続けると、どこまでが列でどこからが名前か読めない) */}
+        {x.name && <code data-index-name className={cn("text-xs wrap-anywhere", struck)}>({x.name})</code>}
+        {x.change && <Change change={x.change} />}
+      </p>
+      {/* 説明はどの索引でも次の行に字下げして置く(新規と削除で置き方がそろい、どの索引の説明かが読める) */}
       {x.desc && (
-        <span>
+        <p data-index-desc className="pl-4">
           <Prose text={x.desc} />
-        </span>
+        </p>
       )}
-    </p>
+    </div>
   )
 }
 
@@ -263,7 +297,7 @@ function StoreIcon({ store }: { store: string }) {
 /** テーブル1つのカード(列の木と、使う部品)。データのビューと文書の埋め込みで使う */
 export function TableCard({ t }: { t: Table }) {
   const { model } = useSpecData()
-  const tracks = useTableTracks()
+  const tracks = useTableTracks(t)
   const pk = primaryKey(t)
   const names = top(t.columns)
   const part = layoutKeys(t, "PART")
@@ -290,11 +324,8 @@ export function TableCard({ t }: { t: Table }) {
             </p>
           )}
           {t.retention && (
-            <p data-retention className="flex items-center gap-1.5">
-              <Clock aria-hidden="true" className="flex-none text-faint" />
-              <span>
-                保持期限 <Prose text={t.retention} />
-              </span>
+            <p data-retention>
+              保持期限 <Prose text={t.retention} />
             </p>
           )}
           {/* 分割とクラスタは表の札を拾い読みしないと分からないので、見出しの下に1行で要約する(クラスタは並びの順が意味を持つので矢印でつなぐ) */}
@@ -373,7 +404,9 @@ export function TableCard({ t }: { t: Table }) {
       </FieldTable>
       {t.accessedBy.length > 0 && (
         <CardFoot>
-          <div className={chipsClass}>
+          {/* 帯の頭に何のチップかを書く(部品の名前だけ並ぶと、何の部品か読めない) */}
+          <div data-accessed-by className={cn(chipsClass, "items-center")}>
+            <span className="text-xs text-muted-foreground">読み書き</span>
             {t.accessedBy.map((a) => (
               <RefChip key={a} id={a} />
             ))}
@@ -394,9 +427,15 @@ export function BucketCard({ b }: { b: Bucket }) {
         <Change change={b.change} />
         <ReviewOf id={b.name} label />
         <ImpactOf id={b.name} />
-        <code className="min-w-0 text-xs text-muted-foreground">{b.key}</code>
       </CardHead>
-      <Checks items={b.rules} className="px-4.5 py-3.5" />
+      {/* キーの形は見出しの下に名前を付けて出す(見出しの行の照合・影響のチップの後ろに並べると、何の文字列か分からない) */}
+      <div className="grid gap-2 px-4.5 py-3.5">
+        <p data-bucket-key className="flex flex-wrap items-baseline gap-2 text-sm">
+          <span className="text-xs text-muted-foreground">キー</span>
+          <code className="min-w-0 wrap-anywhere text-ink">{b.key}</code>
+        </p>
+        <Checks items={b.rules} />
+      </div>
     </Card>
   )
 }

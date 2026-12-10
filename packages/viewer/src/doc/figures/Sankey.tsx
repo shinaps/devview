@@ -4,7 +4,7 @@ import { useState } from "react"
 import { useOverlayHeight } from "@/lib/overlay"
 import { cn } from "@/lib/utils"
 import { FONT, rem, useFontsVersion } from "../../lib/measure"
-import { color, FRAME, LINE, Lines, linesWidth, NEUTRAL, pct, SERIES, Tip, TipRow, useTip, useWidth, withUnit, wrapLabel } from "./common"
+import { color, FRAME, LINE, Lines, linesWidth, NEUTRAL, pct, SERIES, Tip, TipRow, useTip, useWidth, ValueTable, withUnit, wrapLabel } from "./common"
 
 type S = Extract<Figure, { kind: "sankey" }>
 
@@ -13,8 +13,8 @@ const NODE_W = rem(0.75)
 const LABEL_PAD = rem(0.375)
 /** 同じ列の節どうしの間 */
 const NODE_GAP = rem(0.75)
-/** 出る帯の下にラベルを置くときの、帯との間 */
-const LABEL_GAP = rem(0.25)
+/** ラベルと帯・棒の間(列を飛ばしてラベルのすぐ下を通る帯とも、この間をあける) */
+const LABEL_GAP = rem(0.5)
 /** 列の間のうち、ラベルを置くために帯をまっすぐ引く所の割合の上限(残りで帯を曲げる) */
 const STRAIGHT_MAX = 0.6
 /** いくつもの区分が混ざる節(合計の節など)の色。系列の色を使い切った後の灰色(その他)と見分けられる濃い灰色 */
@@ -34,7 +34,7 @@ type Item = { id: string; real: boolean; value: number; col: number }
  * サンキー(```sankey)。「元 | 先 | 量」の流れを、左から右への帯で描く。帯の太さと節の棒の高さは量に比例させる(全部の列で同じ比)。
  * 列は、元のない節を左端、ほかは元の列の次(行き先のない節も、その深さに置く)。列を飛ばす帯は、途中の列に自分の太さの通り道をとって通す
  * (節の棒の裏を通ると、その節を経由した流れに読める)。列の中の並びは、隣の列の高さの重み付きの平均で並べ替えて交差を減らす。
- * ラベル(名前と量)は帯に重ねない: 棒の右の、出る帯の下の空き(行き先のない節なら棒の真横)に置き、入らなければ棒の下へはみ出させて、その分の枠をとる。
+ * ラベル(名前と量)は帯に重ねない: 棒の右の、出る帯の下の空き(行き先のない節なら棒の真横)に置き、入らなければ棒の上端の右に置いて、その分の枠をとる。
  * 帯は棒を出てからラベルの幅だけまっすぐ引き、その先で曲げるので、隣の節から出て曲がる帯もラベルにかからない。右端の列のラベルは右の余白に置く。
  * 色は、節が2つ以上ある一番左の列(区分の列)の節ごとに系列の色を付け、その先の節と帯は元の区分の色、手前の帯は行き先の区分の色にする
  * (いくつもの区分が混ざる節は濃い灰色)。帯と棒に指を置くと、量と、元から出る量の中の割合が出る
@@ -102,7 +102,9 @@ export function Sankey({ f }: { f: S }) {
       return { slot, off: (slot - H0) / 2, label: (slot - L) / 2 }
     }
     if (H0 - out >= L + LABEL_GAP * 2) return { slot: H0, off: 0, label: out + (H0 - out - L) / 2 }
-    return { slot: Math.max(H0, out + LABEL_GAP + L), off: 0, label: out + LABEL_GAP }
+    // 出る帯の下に入らなければ、棒の上端の右に置く(棒の下にはみ出させると、高い棒では名前が目の行く上端から遠くなり、
+    // 棒の右と下に置く節が混ざって置き方の決まりが見えなくなる)
+    return { slot: L + LABEL_GAP + H0, off: L + LABEL_GAP, label: 0 }
   }
   const frames = new Map([...items.keys()].map((id) => [id, frame(id)]))
   const slot = (id: string) => frames.get(id)!.slot
@@ -201,7 +203,7 @@ export function Sankey({ f }: { f: S }) {
     <figure data-figure="sankey" className={cn(FRAME, "px-4 pt-3 pb-2")}>
       <FigureBar className={FIGURE_BAR} />
       <div ref={box} className="relative" onPointerLeave={() => (hide(), setHot(null))}>
-        <svg width={W} height={H} role="img" aria-label="流れの量のサンキー図" className="block">
+        <svg width={W} height={H} role="img" aria-label={`${f.title || "流れの量"}のサンキー図`} className="block">
           {bands.map((b, i) => {
             const on = hot === null || hot === b.l.from || hot === b.l.to || hot === `${i}`
             return (
@@ -270,6 +272,7 @@ export function Sankey({ f }: { f: S }) {
         </svg>
         <Tip tip={tip} width={W} />
       </div>
+      <ValueTable caption={`${f.title || "流れの量"}の流れ`} head={["元", "先", f.title || "量"]} rows={kept.map((l) => [shown(l.from), shown(l.to), withUnit(l.value, unit)])} />
     </figure>
   )
 }

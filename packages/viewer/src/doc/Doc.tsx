@@ -28,7 +28,7 @@ import { Gantt } from "./Gantt"
 import { Journey } from "./Journey"
 import { GitGraph } from "./GitGraph"
 import { Figure } from "./figures"
-import { BucketCard, TableCard } from "./Data"
+import { BucketCard, CardGroupProvider, TableCard } from "./Data"
 import { ImpactCard } from "./Impacts"
 import { FocusCard, ReviewList, ReviewSummary } from "./Review"
 import { EndpointCard, FlowBlock, RouteGraph, routeGraph } from "./Flow"
@@ -337,7 +337,7 @@ function Embeds({ ids }: { ids: string[] }) {
       <Part key={g.ids.join(" ")} name="embed" id={g.ids.join(" ")} className="text-sm leading-normal [&>*:last-child]:mb-0">
         <RouteGraph.Provider value={routeGraph(g.ids.map((id) => model.endpoints.get(id)))}>
           {/* 操作のボタンは1つの部品に1組。並べた要素のうち最初の要素の見出しの行に置く */}
-          {g.ids.map((id, k) => (k ? <NoTools key={id}><Embed id={id} /></NoTools> : <Embed key={id} id={id} />))}
+          <CardGroupProvider ids={g.ids}>{g.ids.map((id, k) => (k ? <NoTools key={id}><Embed id={id} /></NoTools> : <Embed key={id} id={id} />))}</CardGroupProvider>
         </RouteGraph.Provider>
       </Part>
     ),
@@ -667,7 +667,7 @@ function ListBlock({ what, ids }: { what: ListKind; ids: string[] }) {
     <RouteGraph.Provider value={routeGraph(ids.map((id) => model.endpoints.get(id)))}>
       <div>
         {/* 操作のボタンは1つの部品に1組。並べた要素のうち最初の要素の見出しの行に置く */}
-        {ids.map((id, k) => (k ? <NoTools key={id}><Embed id={id} /></NoTools> : <Embed key={id} id={id} />))}
+        <CardGroupProvider ids={ids}>{ids.map((id, k) => (k ? <NoTools key={id}><Embed id={id} /></NoTools> : <Embed key={id} id={id} />))}</CardGroupProvider>
       </div>
     </RouteGraph.Provider>
   )

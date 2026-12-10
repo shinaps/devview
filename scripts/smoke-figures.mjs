@@ -156,6 +156,22 @@ export async function checkFigures({ browser, base, failures, until }, width, sh
           const inside = pts.slice(1).some(([x, y], i) => [...Array(11).keys()].some((t) => { const [px, py] = pts[i]; return Math.hypot(px + ((x - px) * t) / 10 - cx, py + ((y - py) * t) / 10 - cy) < r - 1 }))
           if (inside) bad.push(`割合の「${pl.dataset.pieLeader}」の引き出し線が円の上を通る`)
         }
+      // 引き出し線どうしは交わらない(小さな区切りが続いてラベルをずらしても、どの線がどのラベルへ行くか追える)
+      const cross = (a, b, c, d) => { const o = (p, q, r) => Math.sign((q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])); return o(a, b, c) * o(a, b, d) < 0 && o(c, d, a) * o(c, d, b) < 0 }
+      const leaders = [...p.querySelectorAll("[data-pie-leader]")].map((pl) => ({ n: pl.dataset.pieLeader, pts: pl.getAttribute("points").trim().split(/\s+/).map((q) => q.split(",").map(Number)) }))
+      leaders.forEach((a, i) => leaders.slice(i + 1).forEach((b) => {
+        if (a.pts.slice(1).some((q, j) => b.pts.slice(1).some((t, k) => cross(a.pts[j], q, b.pts[k], t)))) bad.push(`割合の「${a.n}」と「${b.n}」の引き出し線が交わる`)
+      }))
+      // まとめた「その他」は、どの区切りの色とも取り違えない灰色(系列の色を付けると、1つの項目に見える)
+      const other = p.querySelector('[data-pie-slice="その他"]')
+      if (other) {
+        const probe = document.createElement("span")
+        probe.style.color = "var(--color-faint)"
+        p.append(probe)
+        if (getComputedStyle(other).fill !== getComputedStyle(probe).color) bad.push(`割合の「その他」が灰色でない(${getComputedStyle(other).fill})`)
+        probe.remove()
+      }
+      if (!p.closest("[data-block]")?.querySelector("table[data-value-table]")) bad.push("割合の図に、値を読み上げで届ける隠した表がない")
     }
     const pies = [...art.querySelectorAll('[data-figure="pie"]')]
     const seven = pies.find((p) => p.textContent.includes("監視"))
@@ -169,6 +185,10 @@ export async function checkFigures({ browser, base, failures, until }, width, sh
       if (!flat(nodes, 0.02)) bad.push(`サンキーの節の高さが量に比例しない(${nodes.map((x) => x.toFixed(3)).join(", ")})`)
       if (Math.abs(links[0] - nodes[0]) / nodes[0] > 0.02) bad.push("サンキーの帯の太さと節の高さの比が違う")
       bad.push(...pairs([...s.querySelectorAll("[data-sankey-label]")], "サンキーのラベル"))
+      // 読み上げの名前は、何の流れかを図の題(見出しの3列目)で言う
+      const named = s.querySelector("svg[role=img]")?.getAttribute("aria-label") ?? ""
+      if (!/^(?!流れの量).+のサンキー図$/.test(named)) bad.push(`サンキーの読み上げの名前に図の題が入らない(${named})`)
+      if (!s.closest("[data-block]")?.querySelector("table[data-value-table]")) bad.push("サンキーに、値を読み上げで届ける隠した表がない")
       // 帯は、つなぐ2つの節のほかの節の棒の裏を通らない(列を飛ばす帯が途中の節を経由したように読めないように)。
       // ラベルは帯に重ならない(交差する帯に潰されない)。帯の面の中かを、棒とラベルの中の格子の点で確かめる
       const svg = s.querySelector("svg:not([data-figure-bar] *)")
