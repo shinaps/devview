@@ -9,7 +9,7 @@ import { join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { crc32, gzipSync } from "node:zlib"
 import { chromium } from "playwright-core"
-import { chartAxisKind, chartTimes, docProse, flowScenes, Kind, limitSeries, metricTrend, parseDoc, quantity, Spec, timelineTimes, unitMismatch, validate, waterfallBars } from "../packages/schema/src/index.ts"
+import { allBlocks, chartAxisKind, chartTimes, docProse, flowScenes, ganttSchedule, ganttShown, gitCommits, Kind, limitSeries, metricTrend, parseDoc, quantity, Spec, timelineTimes, timingRange, timingSegments, unitMismatch, validate, waterfallBars } from "../packages/schema/src/index.ts"
 import { grammarsFor } from "../packages/cli/src/highlight.ts"
 import { catalogItems } from "./catalog-doc.ts"
 
@@ -570,6 +570,58 @@ await Promise.all([
   if (links.length !== 1 || !links[0].message.includes("#ない")) fail(`見出しへのリンクと行き先のないリンクの見分けが違う(${links.map((w) => w.message).join(" / ")})`)
   const many = run("```devview components\n```", { components: [{ id: "jobs", name: "業務システム", kind: "external", count: 5 }] })
   if (!many.ok || Spec.safeParse({ feature: { id: "x", title: "x" }, components: [{ id: "a", name: "a", kind: "worker", count: 1 }] }).success) fail("部品の count(2以上)の検証が違う")
+}
+
+// 時間とレーンの図(gantt・journey・kanban・gitgraph・timing)の読み方と、書き間違いを check が知らせること
+{
+  const fail = (m) => failures.push(`[レーン] ${m}`)
+  const warn = (head, body) => validate({ feature: { id: "x", title: "x" }, doc: "```" + head + "\n" + body + "\n```" }).warnings.map((w) => w.message).join(" / ")
+  const D = 86400000
+  const [g] = parseDoc("```gantt\ntoday 2026-12-10\nsection 準備\n設計 | 2026-12-01 | 2026-12-03 | 田中 | 済み\n実装 | after 設計 | 2w | 佐藤 | 作業中\n◆ 出す | after 実装\n```")
+  const sch = ganttSchedule(g.gantt)
+  // 終了の日付はその日を含み、after は前の作業が終わった次の日から、期間の 2w は14日
+  if (sch.spans[0].to - sch.spans[0].from !== 3 * D || sch.spans[1].from !== sch.spans[0].to || sch.spans[1].to - sch.spans[1].from !== 14 * D || sch.spans[2].from !== sch.spans[2].to || sch.spans[2].from !== sch.spans[1].to || sch.problems.length)
+    fail(`ガントの日付の解決が違う(${JSON.stringify(sch)})`)
+  if (g.gantt.tasks[0].section !== "準備" || g.gantt.tasks[1].assignee !== "佐藤" || g.gantt.tasks[1].status !== "active" || !g.gantt.tasks[2].milestone) fail(`ガントの行の読み方が違う(${JSON.stringify(g.gantt.tasks)})`)
+  // 今日の線を書いたら、済みでなく終わりが今日より前の作業は遅れとして描く
+  const [late] = parseDoc("```gantt\ntoday 2026-12-10\nA | 2026-12-01 | 3d | | 作業中\nB | 2026-12-01 | 3d | | 済み\n```")
+  const ls = ganttSchedule(late.gantt)
+  if (ganttShown(late.gantt.tasks[0], ls.spans[0], ls.today) !== "late" || ganttShown(late.gantt.tasks[1], ls.spans[1], ls.today) !== "done") fail("今日より前に終わるはずの済みでない作業が、遅れにならない")
+  const good = "today 2026-12-10\nA | 2026-12-01 | 3d | | 済み\nB | after A | 1w | 佐藤 | 未着手\n◆ C | 2026-12-20"
+  if (warn("gantt", good)) fail(`正しいガントを check が警告する(${warn("gantt", good)})`)
+  if (!warn("gantt", "A | after Z | 3d").includes("「Z」という作業がありません")) fail("ガントのない作業への after を check が知らせない")
+  if (!warn("gantt", "A | after B | 3d\nB | after A | 3d").includes("自分を指しています")) fail("ガントの循環する after を check が知らせない")
+  if (!warn("gantt", "A | 2026-12-01 | 3d | | 終わった").includes("状態「終わった」は読めません")) fail("ガントの読めない状態を check が知らせない")
+  if (!warn("gantt", "A | 2026-12-05 | 2026-12-01").includes("始まりより前")) fail("ガントの終わりが始まりより前の作業を check が知らせない")
+  if (!warn("gantt", "A | あした | 3d").includes("日付として読めません")) fail("ガントの読めない開始を check が知らせない")
+  if (!warn("gantt more", "A | 2026-12-01 | 3d").includes('"more" は読めません')) fail("```gantt の後ろの書き間違いを check が知らせない")
+  const [j] = parseDoc("```journey\nsection 探す\n選ぶ | 4 | 利用者, 家族\n```")
+  if (j.journey.steps[0].score !== 4 || j.journey.steps[0].actors.join() !== "利用者,家族" || j.journey.steps[0].section !== "探す") fail(`ジャーニーの読み方が違う(${JSON.stringify(j.journey)})`)
+  if (!warn("journey", "section a\n選ぶ | 6 | 利用者").includes("1〜5 の整数")) fail("ジャーニーの範囲の外の満足度を check が知らせない")
+  const [kb] = parseDoc("```kanban\nsection 未着手\n作る | 田中 | 高 | UP-1\n直す\n```")
+  if (kb.kanban.columns[0].cards.length !== 2 || kb.kanban.columns[0].cards[0].priority !== 3 || kb.kanban.columns[0].cards[0].id !== "UP-1") fail(`かんばんの読み方が違う(${JSON.stringify(kb.kanban)})`)
+  if (!warn("kanban", "作る | 田中").includes("section 列の名前")) fail("かんばんの列より前のカードを check が知らせない")
+  if (!warn("kanban", "section a\n作る | 田中 | すごく").includes("優先度は")) fail("かんばんの読めない優先度を check が知らせない")
+  const [gg] = parseDoc("```gitgraph\ncommit a\nbranch dev\ncommit b\ncheckout main\ncommit c\nmerge dev | v1\nbranch fix\ncommit d\ncheckout dev\ncherry-pick d\n```")
+  const gc = gitCommits(gg.git)
+  const merge = gc.commits.find((c) => c.kind === "merge")
+  const pick = gc.commits.find((c) => c.kind === "cherry-pick")
+  if (gc.problems.length || gc.branches.join() !== "main,dev,fix" || merge?.parents.join() !== "2,1" || merge?.tags.join() !== "v1" || pick?.branch !== "dev" || gc.commits[pick?.source]?.text !== "d") fail(`ブランチ図のたどり方が違う(${JSON.stringify(gc)})`)
+  if (!warn("gitgraph", "commit a\ncheckout dev").includes("ブランチ「dev」がありません")) fail("ブランチ図のない checkout を check が知らせない")
+  if (!warn("gitgraph", "commit a\nmerge main").includes("自分自身をマージ")) fail("ブランチ図の自分自身へのマージを check が知らせない")
+  if (!warn("gitgraph", "commit a\ncherry-pick z").includes("「z」というコミットがありません")) fail("ブランチ図のない cherry-pick を check が知らせない")
+  if (!warn("gitgraph", "commit a\npush").includes("ブランチ図の行は")) fail("ブランチ図の読めない行を check が知らせない")
+  const [tm] = parseDoc("```timing\n時刻 | 画面 | CLK\n0ms | 待機 | 0\n50ms | | 1\n1s | 完了 | 0\n@ 50ms | 押す\n```")
+  const seg = timingSegments(tm.timing, timingRange(tm.timing).to)
+  // 空のセルは前の値のまま(待機は 0〜1s まで続く)。時刻は ms と s を混ぜても同じ物差しで読む
+  if (`${seg[0][0].value}:${seg[0][0].from}-${seg[0][0].to}` !== "待機:0-1000" || seg[1].length !== 3 || tm.timing.events[0].t !== 50) fail(`タイミング図の読み方が違う(${JSON.stringify(seg)})`)
+  if (!warn("timing", "t | a\n10ms | x\n5ms | y").includes("時間の順に")) fail("タイミング図の時間の逆順の行を check が知らせない")
+  if (!warn("timing", "t | a | b\n0 | x |\n5 | y | z").includes("最初の状態")) fail("タイミング図の最初の値のないレーンを check が知らせない")
+  // 図の添付「attach V-1」のセルは、どの位置に書いても抜き出し、ほかの欄の位置をずらさない。ない図は check が知らせる
+  const [at] = parseDoc("```gantt\nA | 2026-12-01 | attach V-9 | 3d | 田中\n```")
+  if (at.gantt.tasks[0].attach.join() !== "V-9" || at.gantt.tasks[0].end !== "3d" || at.gantt.tasks[0].assignee !== "田中") fail(`ガントの attach のセルの読み方が違う(${JSON.stringify(at.gantt.tasks[0])})`)
+  const noView = validate({ feature: { id: "x", title: "x" }, doc: "```kanban\nsection a\n作る | | | | attach V-9\n```" })
+  if (!noView.errors.some((e) => e.message.includes('"V-9" が views にありません'))) fail("かんばんのカードに添付したない図を check が知らせない")
 }
 
 // 書き手が繰り返し困った所: 地の文の字数、ID の名前空間、チップだけの部品、グラフの空のセル
@@ -3978,6 +4030,152 @@ const checkChart = async ([width, zoom]) => {
 
 // 系列の多いグラフと積み上げ(text.md の費用の内訳): 桁が1つ違わない5系列は1枚に全部描かれる(分けると上下で目盛りが違い、同じ増え方が違って見える)。
 // 積み上げは面が系列の数だけ重なり、縦軸は 0 から、一番上に合計の線、吹き出しに合計と全系列が出る
+// 時間とレーンの図の描かれ方(部品カタログの見本で): 横軸が日付・時刻の間隔どおり、依存の矢印の向き、重ならない・枠からはみ出さない、
+// 長いものは縮めずに枠の中で横にスクロールする。大きく見る画面でも同じ図が描かれる
+const checkLanes = async (width) => {
+  const ctx = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce" })
+  const page = await ctx.newPage()
+  const fail = (m) => failures.push(`[レーン ${width}] ${m}`)
+  // 依存(after)は、カタログの書き方から読む(画面の矢印の数だけでは、どれとどれがつながるべきか分からない)
+  const deps = allBlocks(parseDoc(readFileSync(join(root, "catalog/parts.md"), "utf8")))
+    .filter((b) => b.type === "gantt")
+    .map((b) => b.gantt.tasks.flatMap((t) => t.after.map((a) => [a, t.name])))
+  await page.goto(base + "catalog.html")
+  await page.locator("main article").first().waitFor({ timeout: 10000 }).catch(() => {})
+  await page.evaluate(() => document.fonts.ready)
+  await page.waitForTimeout(300)
+  const r = await page.evaluate((deps) => {
+    const bad = []
+    const seen = { gantt: 0, scroll: 0, journey: 0, kanban: 0, git: 0, timing: 0, today: 0 }
+    const box = (e) => e.getBoundingClientRect()
+    const hit = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5
+    const overlapAll = (what, els) => {
+      const bs = els.map((e) => ({ t: e.textContent.trim(), r: box(e) }))
+      for (let i = 0; i < bs.length; i++) for (let k = i + 1; k < bs.length; k++) if (hit(bs[i].r, bs[k].r)) bad.push(`${what}「${bs[i].t}」と「${bs[k].t}」が重なる`)
+    }
+    /** 枠の中身が、枠(横はスクロールの幅まで)からはみ出さない */
+    const inside = (what, fig) => {
+      const f = box(fig)
+      const right = f.left + fig.scrollWidth + 0.5
+      for (const e of fig.querySelectorAll("span, text, circle, polygon, article, [data-kanban-column]")) {
+        const b = box(e)
+        if (!b.width && !b.height) continue
+        if (b.left < f.left - 0.5 || b.right > right || b.top < f.top - 0.5 || b.bottom > f.bottom + 0.5) {
+          bad.push(`${what}の「${(e.textContent || e.tagName).trim().slice(0, 20)}」が枠からはみ出す`)
+          break
+        }
+      }
+    }
+    const figs = (name) => [...document.querySelectorAll(`main article [data-block="${name}"] figure`)].filter((f) => !f.closest("[data-overlay]"))
+    figs("gantt").forEach((fig, n) => {
+      seen.gantt++
+      inside("ガント", fig)
+      if (fig.scrollWidth > fig.clientWidth + 1) seen.scroll++
+      const bars = [...fig.querySelectorAll("[data-gantt-bar]")].map((e) => ({ name: e.dataset.ganttBar, from: +e.dataset.from, to: +e.dataset.to, r: box(e), ms: e.dataset.from === e.dataset.to }))
+      // 横軸は日付の間隔どおり: 棒の左端(マイルストーンは中心)の位置は、始まりの日に比例する
+      const pos = (b) => (b.ms ? (b.r.left + b.r.right) / 2 : b.r.left - 1)
+      const a = bars.find((b) => !b.ms)
+      const z = bars.filter((b) => b.from !== a.from).sort((p, q) => q.from - p.from)[0]
+      const perDay = (pos(z) - pos(a)) / ((z.from - a.from) / 86400000)
+      for (const b of bars) {
+        const want = pos(a) + ((b.from - a.from) / 86400000) * perDay
+        if (Math.abs(pos(b) - want) > 1.5) bad.push(`ガントの「${b.name}」の位置が日付の間隔どおりでない(${Math.round(pos(b) - want)}px ずれる)`)
+        if (!b.ms && Math.abs(b.r.width + 2 - ((b.to - b.from) / 86400000) * perDay) > 1.5) bad.push(`ガントの「${b.name}」の長さが期間どおりでない`)
+      }
+      // 最初の表示で縮めない: 1日の幅は下限(0.5rem)より狭くならない
+      if (perDay < parseFloat(getComputedStyle(document.documentElement).fontSize) * 0.5 - 0.01) bad.push(`ガントの1日の幅が ${perDay.toFixed(1)}px に縮んでいる`)
+      const today = fig.querySelector("[data-gantt-today]")
+      if (today) {
+        seen.today++
+        const x = box(today).left
+        const want = pos(a) + ((+today.dataset.ganttToday - a.from) / 86400000) * perDay
+        if (Math.abs(x - want) > 1.5) bad.push(`ガントの今日の線が日付の位置にない(${Math.round(x - want)}px ずれる)`)
+      }
+      // 後の作業は前の作業が終わってから始まる(棒の左端が前の棒の右端より左に来ない)
+      for (const [p, c] of deps[n] ?? []) {
+        const pb = bars.find((b) => b.name === p)
+        const cb = bars.find((b) => b.name === c)
+        if (pb && cb && pos(cb) < (pb.ms ? pos(pb) : pb.r.right + 1) - 1) bad.push(`ガントの「${c}」が「${p}」の終わりより前に始まる`)
+      }
+      if (fig.querySelectorAll("[data-gantt-dep]").length !== (deps[n] ?? []).length) bad.push(`ガントの依存の矢印が ${fig.querySelectorAll("[data-gantt-dep]").length} 本(after は ${(deps[n] ?? []).length} 本)`)
+      overlapAll("ガントの目盛り", [...fig.querySelectorAll("[data-gantt-axis] span")])
+      if (n === 0 && fig.querySelectorAll("[data-gantt-task] [data-attach]").length !== 3) bad.push(`ガントの作業に添付した図の印が ${fig.querySelectorAll("[data-gantt-task] [data-attach]").length} 個(attach は3つ)`)
+      // 名前の列は、横にスクロールしても左に残る(棒の行と重ならない)
+      for (const row of fig.querySelectorAll("[data-gantt-task]")) if (getComputedStyle(row).position !== "sticky") bad.push("ガントの名前の列が左に留まらない")
+    })
+    for (const fig of figs("journey")) {
+      seen.journey++
+      inside("ジャーニー", fig)
+      const faces = [...fig.querySelectorAll("[data-journey-face]")]
+      overlapAll("ジャーニーの顔", faces)
+      // 満足度の高い顔ほど上にある
+      for (const f of faces) for (const g of faces) if (+f.dataset.journeyFace > +g.dataset.journeyFace && box(f).top >= box(g).top) bad.push(`ジャーニーの満足度 ${f.dataset.journeyFace} の顔が ${g.dataset.journeyFace} より上にない`)
+      overlapAll("ジャーニーの行動", [...fig.querySelectorAll("[data-journey-step]")])
+    }
+    for (const fig of figs("kanban")) {
+      seen.kanban++
+      inside("かんばん", fig)
+      for (const col of fig.querySelectorAll("[data-kanban-column]")) {
+        const c = box(col)
+        for (const card of col.querySelectorAll("[data-kanban-card]")) {
+          const b = box(card)
+          if (b.left < c.left || b.right > c.right + 0.5 || b.bottom > c.bottom + 0.5) bad.push(`かんばんのカード「${card.textContent.slice(0, 12)}」が列「${col.dataset.kanbanColumn}」からはみ出す`)
+        }
+      }
+      overlapAll("かんばんのカード", [...fig.querySelectorAll("[data-kanban-card]")])
+    }
+    for (const fig of figs("gitgraph")) {
+      seen.git++
+      inside("ブランチ図", fig)
+      const rows = [...fig.querySelectorAll("[data-git-commit]")]
+      const xs = new Map()
+      for (const row of rows) {
+        const dot = fig.querySelector(`[data-git-dot="${row.dataset.gitCommit}"]`)
+        if (!dot) {
+          bad.push(`ブランチ図のコミット ${row.dataset.gitCommit} の丸がない`)
+          continue
+        }
+        const d = box(dot)
+        const r = box(row)
+        // 丸はコミットの行の高さの真ん中、同じブランチのコミットは同じ縦のレーン
+        if (Math.abs((d.top + d.bottom) / 2 - (r.top + r.bottom) / 2) > 1.5) bad.push(`ブランチ図のコミット「${row.textContent.trim().slice(0, 16)}」の丸が行の高さにない`)
+        const cx = (d.left + d.right) / 2
+        const want = xs.get(row.dataset.gitBranch)
+        if (want === undefined) xs.set(row.dataset.gitBranch, cx)
+        else if (Math.abs(want - cx) > 0.5) bad.push(`ブランチ図の「${row.dataset.gitBranch}」のコミットが同じレーンにない`)
+      }
+      if (new Set([...xs.values()].map(Math.round)).size !== xs.size) bad.push("ブランチ図の別のブランチが同じレーンに重なる")
+      if (!fig.querySelector('[data-git-kind="merge"]') || !fig.querySelector('[data-git-kind="cherry-pick"]') || !fig.querySelector("[data-git-tag]")) bad.push("ブランチ図の見本にマージ・cherry-pick・タグが描かれない")
+    }
+    for (const fig of figs("timing")) {
+      seen.timing++
+      inside("タイミング図", fig)
+      // 状態の変わり目は時刻の間隔どおり、状態の名前は帯の中に収まる
+      const states = [...fig.querySelectorAll("[data-timing-state]")].map((g) => ({ g, from: +g.dataset.from, r: box(g.querySelector("polygon")), t: box(g.querySelector("text")) }))
+      const a = states[0]
+      const z = states.filter((s) => s.from !== a.from).sort((p, q) => q.from - p.from)[0]
+      const per = (z.r.left - a.r.left) / (z.from - a.from)
+      for (const s of states) {
+        if (Math.abs(s.r.left - (a.r.left + (s.from - a.from) * per)) > 1.5) bad.push(`タイミング図の「${s.g.dataset.timingState}」の始まりが時刻の間隔どおりでない`)
+        if (s.t.left < s.r.left || s.t.right > s.r.right) bad.push(`タイミング図の「${s.g.dataset.timingState}」の名前が帯からはみ出す`)
+      }
+      if (!fig.querySelector("[data-timing-wave]")) bad.push("タイミング図の 0/1 のレーンが波で描かれない")
+      overlapAll("タイミング図の目盛り", [...fig.querySelectorAll("[data-timing-tick]")])
+      overlapAll("タイミング図の出来事", [...fig.querySelectorAll("[data-timing-note]")])
+    }
+    return { bad, seen }
+  }, deps)
+  r.bad.forEach(fail)
+  for (const [k, n] of Object.entries(r.seen)) if (!n) fail(`カタログに ${k} の図が見つからず、確かめられなかった`)
+  // 大きく見る画面でも描かれる(図の id が二重にならず、矢印も出る)
+  const gantt = page.locator('main article [data-block="gantt"]').first()
+  await gantt.hover()
+  await gantt.locator("[data-expand]").click({ timeout: 3000 }).catch(() => fail("ガントの大きく見るボタンが押せない"))
+  // 大きく見る画面は枠の高さを測ってから中身を描くので、出るのを待つ
+  await page.locator("[data-overlay] [data-gantt-dep]").first().waitFor({ timeout: 3000 }).catch(() => fail("大きく見たガントに依存の矢印が描かれない"))
+  await ctx.close()
+}
+
 const checkStacked = async () => {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, reducedMotion: "reduce" })
   const page = await ctx.newPage()
@@ -4636,6 +4834,7 @@ const jobs = [
   ["data", checkData],
   ["書き方", checkWriter],
   ["積み上げ", checkStacked],
+  ...[1280, 800].map((w) => [`レーン ${w}`, () => checkLanes(w)]),
   ...["light", "dark"].map((c) => [`ウォーターフォール ${c}`, () => checkWaterfall(c)]),
   ...["light", "dark"].map((c) => [`しきい値 ${c}`, () => checkThreshold(c)]),
   ...[1440, 1280, 800].map((w) => [`gateway ${w}`, () => checkGateway(w)]),

@@ -568,6 +568,206 @@ POST /photos | 0 | 420
 ```
 ````
 
+### ガントチャート
+
+`gantt` の囲みに「名前 | 開始 | 期間か終了 | 担当 | 状態」の行を書きます。開始は日付か `after 前の作業の名前`(前の作業が終わった次の日から。`after A, B` ならどちらも終わってから)、期間は `3d`・`2w`・`3日`・`2週`、終了は日付(その日を含む)です。状態は表のピルと同じ `済み`・`作業中`・`未着手` に `遅れ` を足した4つで(Mermaid の `done`・`active`・`crit` も読みます)、棒の形と印で見分けます(済みは塗りと ✓、作業中は途中まで塗り、未着手は破線の枠、遅れは赤と !)。`◆ 名前 | 日付` はマイルストーン、`section 名前` は段階の見出しで、段階の作業全体の範囲を細い帯で示します。`today 日付` で今日の線を引き、済みでないのに終わりの日が今日より前の作業は遅れとして描きます。行のどこかに `attach V-1` のセルを書くと、その段階の図(`views[]`)を添付でき、名前の後ろの印を押すと開きます(手順や部品の `attach` と同じ。ジャーニーの行動・かんばんのカードにも書けます)。横軸は日付の間隔どおりで、長い計画は縮めずに枠の中で横にスクロールします(名前の列は左に残ります)。移行や段階リリースの計画に使います。
+
+```gantt
+today 2026-12-10
+section 準備
+列 display_name を足す | 2026-12-01 | 3d | 田中 | 済み | attach V-1
+両方の列に書く | after 列 display_name を足す | 4d | 田中 | 済み | attach V-2
+過去の行を移す | after 両方の列に書く | 2026-12-11 | 佐藤 | 作業中
+section 段階リリース
+10% に出す | after 過去の行を移す | 3d | 佐藤
+◆ 10% の判定 | after 10% に出す
+50% に出す | after 10% の判定 | 4d | 佐藤
+100% に出す | after 50% に出す | 3d | 佐藤
+section 片付け
+古い列 name を消す | after 100% に出す | 2d | 田中 | attach V-3
+◆ 移行の完了 | after 古い列 name を消す
+```
+
+````markdown
+```gantt
+today 2026-12-10
+section 準備
+列 display_name を足す | 2026-12-01 | 3d | 田中 | 済み | attach V-1
+両方の列に書く | after 列 display_name を足す | 4d | 田中 | 済み | attach V-2
+過去の行を移す | after 両方の列に書く | 2026-12-11 | 佐藤 | 作業中
+section 段階リリース
+10% に出す | after 過去の行を移す | 3d | 佐藤
+◆ 10% の判定 | after 10% に出す
+50% に出す | after 10% の判定 | 4d | 佐藤
+100% に出す | after 50% に出す | 3d | 佐藤
+section 片付け
+古い列 name を消す | after 100% に出す | 2d | 田中 | attach V-3
+◆ 移行の完了 | after 古い列 name を消す
+```
+````
+
+半年ほどの長い計画は、1日の幅を縮めすぎず(週の目盛りが読める幅で止め)、枠の中で横にスクロールします。
+
+```gantt
+today 2026-12-10
+section 調査
+要件を固める | 2026-10-01 | 2026-10-24 | PM | 済み
+section 開発
+API を作る | after 要件を固める | 6w | 開発 | 遅れ
+画面を作る | after 要件を固める | 8w | デザイン | 作業中
+section 公開
+ベータ | after API を作る, 画面を作る | 3w | 開発
+◆ 正式公開 | 2027-03-01
+```
+
+````markdown
+```gantt
+today 2026-12-10
+section 調査
+要件を固める | 2026-10-01 | 2026-10-24 | PM | 済み
+section 開発
+API を作る | after 要件を固める | 6w | 開発 | 遅れ
+画面を作る | after 要件を固める | 8w | デザイン | 作業中
+section 公開
+ベータ | after API を作る, 画面を作る | 3w | 開発
+◆ 正式公開 | 2027-03-01
+```
+````
+
+### ユーザージャーニー
+
+`journey` の囲みに `section 段階` と「行動 | 満足度 | 人, 人」の行を書きます。満足度は 1〜5 の整数で、顔の印(5 は笑顔、1 は怒り顔)とそれをつなぐ線で見せます。どの段階で気持ちが落ちるかを線の谷で読ませます。行動の数が多いときは、縮めずに枠の中で横にスクロールします。
+
+```journey
+section 探す
+写真を選ぶ | 4 | 利用者
+アップロードを押す | 3 | 利用者
+section 待つ
+送り終わるのを待つ | 2 | 利用者
+大きすぎて [[api]] に断られる | 1 | 利用者
+section 見る
+一覧に出る | 5 | 利用者, 家族
+```
+
+````markdown
+```journey
+section 探す
+写真を選ぶ | 4 | 利用者
+アップロードを押す | 3 | 利用者
+section 待つ
+送り終わるのを待つ | 2 | 利用者
+大きすぎて [[api]] に断られる | 1 | 利用者
+section 見る
+一覧に出る | 5 | 利用者, 家族
+```
+````
+
+### かんばん
+
+`kanban` の囲みに `section 列の名前`(状態)と、その下に「題 | 担当 | 優先度 | ID」の行を書きます。担当・優先度・ID は省けます(空のセルにします)。優先度は `最高`・`高`・`中`・`低`・`最低` で、矢印の向きと数で見分けます(Mermaid の `Very High`・`High`・`Low` なども読みます)。列が多いときは、縮めずに枠の中で横にスクロールします。
+
+```kanban
+section 未着手
+HEIC を JPEG に変える | 佐藤 | 高 | UP-12
+一覧の並び替え | | 低 | UP-15
+section 作業中
+署名付き URL の期限を短くする | 田中 | 最高 | UP-9
+section レビュー待ち
+[[api]] のエラーの文言を揃える | 鈴木 | 中 | UP-7
+section 済み
+アップロードの上限を 20MB にする | 田中 | | UP-3
+```
+
+````markdown
+```kanban
+section 未着手
+HEIC を JPEG に変える | 佐藤 | 高 | UP-12
+一覧の並び替え | | 低 | UP-15
+section 作業中
+署名付き URL の期限を短くする | 田中 | 最高 | UP-9
+section レビュー待ち
+[[api]] のエラーの文言を揃える | 鈴木 | 中 | UP-7
+section 済み
+アップロードの上限を 20MB にする | 田中 | | UP-3
+```
+````
+
+### Git のブランチ図
+
+`gitgraph` の囲みに、Mermaid の gitGraph と同じ語を1行に1つ書きます: `commit 説明`・`branch 名前`(作って移る)・`checkout 名前`・`merge 名前`・`cherry-pick コミットの説明`・`tag 名前`。`commit`・`merge`・`cherry-pick` の後ろに `| v1.2.0` と書くとタグを付けます。最初のブランチは `main` です。コミットを上から順に1行ずつ並べ、ブランチを左のレーンにします(マージは二重丸、cherry-pick は破線の丸)。リリースの流れの説明に使います。
+
+```gitgraph
+commit 最初の版
+branch develop
+commit アップロードを足す
+branch feature/heic
+commit HEIC を読む
+checkout develop
+commit 上限を 20MB に
+merge feature/heic
+branch release/1.2
+commit 版を 1.2.0 に
+checkout main
+merge release/1.2 | v1.2.0
+branch hotfix/url
+commit 署名の期限を直す
+checkout main
+merge hotfix/url | v1.2.1
+checkout develop
+cherry-pick 署名の期限を直す
+```
+
+````markdown
+```gitgraph
+commit 最初の版
+branch develop
+commit アップロードを足す
+branch feature/heic
+commit HEIC を読む
+checkout develop
+commit 上限を 20MB に
+merge feature/heic
+branch release/1.2
+commit 版を 1.2.0 に
+checkout main
+merge release/1.2 | v1.2.0
+branch hotfix/url
+commit 署名の期限を直す
+checkout main
+merge hotfix/url | v1.2.1
+checkout develop
+cherry-pick 署名の期限を直す
+```
+````
+
+### タイミング図
+
+`timing` の囲みに、時系列グラフと同じ表の形で書きます。1行目が見出し「時刻 | レーン | レーン」、続く行が「時刻 | 値 | 値」で、空のセルは前の値のままです。時刻は `120ms`・`1.5s`(単位なしは ms)か `09:00:05` で、横軸は間隔どおりに描きます。`0`・`1`(`high`・`low`)だけのレーンは四角い波、それ以外は値の名前を入れた帯にします。`@ 時刻 | 出来事` で縦の破線を引きます。一番短い状態にも名前が入る幅で描き、入らなければ縮めずに横にスクロールします。
+
+```timing
+時刻 | 画面 | API | 再送のタイマー
+0s | 待機 | 待機 | 0
+0.5s | 送信中 | 受付 | 1
+1s | | 処理中 |
+2.5s | 再送 | 受付 | 0
+3s | | 処理中 |
+4s | 完了 | 待機 |
+@ 2.5s | タイムアウト
+```
+
+````markdown
+```timing
+時刻 | 画面 | API | 再送のタイマー
+0s | 待機 | 待機 | 0
+0.5s | 送信中 | 受付 | 1
+1s | | 処理中 |
+2.5s | 再送 | 受付 | 0
+3s | | 処理中 |
+4s | 完了 | 待機 |
+@ 2.5s | タイムアウト
+```
+````
+
 ### 状態遷移図
 
 `states` の囲みに「状態 -> 状態: きっかけ」の行を書きます。画面・ジョブ・データの状態のように、どの状態から何をするとどこへ行くかを見せます。

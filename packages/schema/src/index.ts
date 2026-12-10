@@ -1,6 +1,8 @@
 import { z } from "zod"
 import { Activity, checkDiagrams, ClassModel, diagramAttachables, RequirementDiagram, UseCaseDiagram } from "./diagrams.ts"
 export * from "./diagrams.ts"
+import { isLane, LANE_TYPES, laneAttachments, laneWarnings, parseLane, type LaneBlock } from "./lanes.js"
+export * from "./lanes.js"
 
 /**
  * 設計スペックのスキーマ。ビューアと CLI の両方がこれを使う。
@@ -837,6 +839,7 @@ const ATTACHABLE: ((s: Spec) => { group: string; path: string; attach?: string[]
   (s) => s.flows.flatMap((f, i) => f.steps.map((x, j) => ({ group: f.id, path: `flows.${i}.steps.${j}.attach`, attach: x.attach }))),
   (s) => s.components.map((c, i) => ({ group: `components.${c.id}`, path: `components.${i}.attach`, attach: c.attach })),
   diagramAttachables,
+  (s) => allBlocks(parseDoc(s.doc ?? "")).flatMap((b) => (isLane(b) ? laneAttachments(b) : [])),
 ]
 /** 文の中に出てくる図(view)の ID を、出てきた順に([[V-1]] も、囲まずに書いた V-1 も)。`コード` の中は数えない */
 function viewMentions(b: DocBlock, views: Set<string>): string[] {
@@ -933,6 +936,7 @@ export function specCodes(spec: Spec) {
  * - ```stats``` + 「値 | 説明 | 補足 | good/bad/warn」の行 : 数値の強調
  * - ```compare 変更前 | 変更後``` + 左右の中身を --- の行で区切る : 左右の比較。左右の中身は文書と同じ読み方で、trace・chart などの囲みも置ける
  *   (囲みを入れるときは、外側を ```` のように長くする)
+ * - ```gantt```・```journey```・```kanban```・```gitgraph```・```timing``` : 時間とレーンの図(書き方と組み立ては lanes.ts)
  * 囲みの中身は、devview のブロックでは使わない。ほかの言語の囲みは、ふつうのコードとして出す
  */
 export type DocBlock =
@@ -951,6 +955,7 @@ export type DocBlock =
   | { type: "chart"; chart: Chart; bad: number[]; badSide: number[]; unknown: string[]; line: number }
   | { type: "trace"; spans: Span[]; bad: number[]; line: number }
   | { type: "compare"; heads: string[]; sides: string[]; parts: DocBlock[][]; closedBy?: string; line: number }
+  | LaneBlock
 export type StateEdge = { from: string; to: string; label: string }
 /** 時系列の行。phase は検知・判断・対処・復旧のような段階の札(書き手が段階の始まりの行にだけ書く) */
 export type TimelineItem = { at: string; phase?: string; text: string }
@@ -960,11 +965,11 @@ export type TreeItem = { depth: number; name: string; dir: boolean; change?: Cha
  * 日付(時刻つきも)。年は省ける(「12/3」「12月3日」)。区切りは - / . 年月日。
  * Date.parse に任せず自分で読む(「1月5日」が読めず等間隔に描かれる。「2026-01-05」は UTC、「2026/01/05」は現地時刻と読まれ、混ぜると間隔がずれる)
  */
-const DATE = /^(?:(\d{4})\s*[-/.年]\s*)?(\d{1,2})\s*[-/.月]\s*(\d{1,2})\s*日?(?:(?:\s+|T)(\d{1,2}):(\d{2})(?::(\d{2}))?)?$/
+export const DATE = /^(?:(\d{4})\s*[-/.年]\s*)?(\d{1,2})\s*[-/.月]\s*(\d{1,2})\s*日?(?:(?:\s+|T)(\d{1,2}):(\d{2})(?::(\d{2}))?)?$/
 /** 年を省いた日付の年(うるう年にして 2/29 も読めるように)。年をまたぐ行は時間の順にならないので、横軸は行の等間隔になる */
 const NO_YEAR = 2000
 /** 時刻の文字を比べられる数にする(時:分(:秒)・数・日付)。読めなければ NaN */
-const timeValue = (t: string) => {
+export const timeValue = (t: string) => {
   const s = t.trim()
   const m = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(s)
   if (m) return Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3] ?? 0)
@@ -1251,7 +1256,7 @@ function parseChart(body: string[], words: string[] = []): { chart: Chart; bad: 
 
 /** 時間の長さをミリ秒で読む。単位がなければ ms。分単位の遅延を「420000」と書かせると桁を読み違えるので、s・min・h も書ける */
 const DUR_UNIT: Record<string, number> = { ms: 1, s: 1000, sec: 1000, 秒: 1000, min: 60000, 分: 60000, h: 3600000, 時間: 3600000 }
-function dur(t: string): number | null {
+export function dur(t: string): number | null {
   const m = /^(-?[\d,_.]+)\s*(ms|sec|s|min|h|秒|分|時間)?$/i.exec(t.trim())
   if (!m) return null
   const v = Number(m[1].replace(/[,_]/g, ""))
@@ -1370,7 +1375,8 @@ export function parseDoc(md: string, base = 0): DocBlock[] {
       // 閉じた行の後ろに言語が書いてあれば、中に置くつもりの囲みの開きで比較が閉じてしまっている(外側の ` が中と同じ数)
       const closedBy = FENCE.exec(lines[j] ?? "")?.[2] || undefined
       out.push({ type: "compare", line, heads: [heads[0] || "", heads[1] || ""], sides, parts: [parseDoc(sides[0], line), parseDoc(sides[1], line + at + 1)], ...(closedBy ? { closedBy } : {}) })
-    } else if (lang === "diff" && words[0]) {
+    } else if ((LANE_TYPES as readonly string[]).includes(lang)) out.push(parseLane(lang, body, words, line)!)
+    else if (lang === "diff" && words[0]) {
       const m = /^(.+?)(?::(\d+))?$/.exec(words[0])!
       out.push({ type: "diff", code: { path: m[1], line: m[2] ? Number(m[2]) : undefined, diff: body.join("\n") }, line })
     } else out.push({ type: "code", lang, text: body.join("\n"), line })
@@ -1513,7 +1519,7 @@ export function embedGroups(spec: Spec, ids: string[]): EmbedGroup[] {
  */
 function chipIds(b: DocBlock): string[] {
   // 比較の中のチップは、左右のブロック(allBlocks)で数える
-  if (!(b.type === "md" || b.type === "timeline" || b.type === "tree" || b.type === "stats" || b.type === "states" || b.type === "chart" || b.type === "trace")) return []
+  if (!(b.type === "md" || b.type === "timeline" || b.type === "tree" || b.type === "stats" || b.type === "states" || b.type === "chart" || b.type === "trace" || b.type === "gantt" || b.type === "journey" || b.type === "kanban" || b.type === "gitgraph" || b.type === "timing")) return []
   const text = JSON.stringify(b).replace(/(`+)(.+?)(?<!`)\1(?!`)/g, "")
   return [...text.matchAll(/\[\[([^\]]+)\]\]/g)].map((m) => m[1].trim())
 }
@@ -2040,6 +2046,7 @@ export function validate(raw: unknown): Validation {
           need(false, at, `\`\`\`compare の中の \`\`\`${b.closedBy} の行で、比較が閉じています。中に囲みを置くときは、比較の外側を \`\`\`\`compare のように4つ以上の \` で囲み、閉じも同じ数にしてください`)
         else need(b.sides[1].trim() !== "", at, "```compare の中を --- の行で左右に分けてください")
       }
+      if (b.type === "gantt" || b.type === "journey" || b.type === "kanban" || b.type === "gitgraph" || b.type === "timing") warnings.push(...laneWarnings(b))
       // 表の合計の行(最後の行の1列目が「合計」「計」)が、数値の列の和と合うか(ビューアが太字で区切って合計として見せるので、合わないと読み手が誤った合計を信じる)
       if (b.type === "md") {
         const tables: { line: number; rows: string[][] }[] = []
