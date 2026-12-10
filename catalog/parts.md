@@ -1873,7 +1873,7 @@ tRPC・GraphQL・gRPC のような手続き名で呼ぶ API は、`method` に `
 | AWS Architecture Icons | 顧客・パートナーがアーキテクチャ図に使える | 書かれていない(サイト規約は個人的な閲覧に限る) | 同梱しない。`devview icons` で取得(配布ページに同意の画面はない) | [アイコン](https://aws.amazon.com/architecture/icons/)・[サイト規約](https://aws.amazon.com/terms/) |
 | Google Cloud の製品アイコン | 図や技術文書に使える | 書かれていない | 同梱しない。`devview icons` で取得(同意の画面はない。Cookie の同意だけ) | [アイコン](https://cloud.google.com/icons) |
 | Azure architecture icons | 図・研修資料・ドキュメントに使える | その用途に限る(ツールへの同梱は含まれない) | 同梱しない。配布ページで「I agree to the above terms」へのチェックを求めるので、利用者が同意したときだけ `devview icons --accept azure` で取得 | [アイコン](https://learn.microsoft.com/en-us/azure/architecture/icons/) |
-| Cloudflare の製品アイコン | 図向けに配っていない。ロゴの利用は書面の許可が要る | ドキュメントの CC BY 4.0 はロゴ・商標を含まない | 公式は取得しない。アイコン集のロゴで描く | [商標の規約](https://www.cloudflare.com/trademark/)・[ドキュメントのライセンス](https://github.com/cloudflare/cloudflare-docs#license-and-legal-notices) |
+| Cloudflare の製品アイコン | 図向けに配っていない。ロゴの利用は書面の許可が要る | ドキュメントの CC BY 4.0 はロゴ・商標を含まない | 公式は取得しない。固有のロゴがアイコン集にある Workers・Pages だけロゴで、ほかの製品(R2・D1・KV・Queues など)は種類のアイコンで描く(会社の雲のロゴを当てると全部の部品が同じ絵になる) | [商標の規約](https://www.cloudflare.com/trademark/)・[ドキュメントのライセンス](https://github.com/cloudflare/cloudflare-docs#license-and-legal-notices) |
 | Iconify の logos・simple-icons | 集約した第三者が CC0 としている(各集の license の欄) | 権利者の許諾ではない。ロゴの商標は各社のもの | 利用者が非公式のアイコン集でよいと決めたので、公式アイコンのないサービスに使う。同梱しない。`devview icons` が npm レジストリの `@iconify-json/logos`・`@iconify-json/simple-icons` から取得し、集の名前・版・利用条件を出す | [logos](https://icon-sets.iconify.design/logos/)・[simple-icons](https://icon-sets.iconify.design/simple-icons/) |
 
 同梱してよいと規約で明らかなものはなかったため、devview は公式アイコンもアイコン集のロゴも1つも同梱しません。取得は利用者の操作で行い、インストール(`scripts/install.sh`)では自動で取得しません。エージェントは `--accept` を自分で付けず、同意するかは利用者に任せます。部品に自分で入手した画像を使うときは、`icon` にデータの JSON からの相対パスを書きます。
@@ -1962,7 +1962,7 @@ tRPC・GraphQL・gRPC のような手続き名で呼ぶ API は、`method` に `
 
 ### 構成図(ロゴのアイコン)
 
-公式の図用アイコンがないサービスは、Iconify のアイコン集のロゴで描きます。`devview icons` が npm レジストリから logos(カラー)と simple-icons(単色)を取得し、手元のキャッシュに置きます(devview には同梱しません)。使う順は、公式アイコン → アイコン集のロゴ → 種類のアイコンです。公式アイコンのあるサービス(下の `aws/lambda`・`aws/cognito`・`gcp/bigquery`)は公式のまま描きます。クラウドに属さないもの(`kafka`・`redis`・`postgresql`・`datadog`・`stripe` など)は `service` に名前だけを書き、クラウドの札は付きません。単色のロゴは文字の色で塗るので、ダークモードでも見えます。書ける値は手引きの早見表の `service` の一覧です。
+公式の図用アイコンがないサービスは、Iconify のアイコン集のロゴで描きます。`devview icons` が npm レジストリから logos(カラー)と simple-icons(単色)を取得し、手元のキャッシュに置きます(devview には同梱しません)。使う順は、公式アイコン → アイコン集のロゴ → 種類のアイコンです。公式アイコンのあるサービス(下の `aws/lambda`・`aws/cognito`・`gcp/bigquery`)は公式のまま描きます。製品ごとのロゴがアイコン集にない Cloudflare の R2・D1・KV・Queues などは、会社のロゴを当てずに種類のアイコン(ストレージ・DB・キャッシュ・キュー)で描きます(どれも同じ雲の絵になると部品の種類を見分けられず、クラウドの名前はゾーンの札が言うため)。クラウドに属さないもの(`kafka`・`redis`・`postgresql`・`datadog`・`stripe` など)は `service` に名前だけを書き、クラウドの札は付きません。単色のロゴは文字の色で塗るので、ダークモードでも見えます。書ける値は手引きの早見表の `service` の一覧です。
 
 ```devview
 {

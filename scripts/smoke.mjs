@@ -450,15 +450,17 @@ const prep = Promise.all([
         { id: "events", name: "EVENTS", kind: "stream", service: "kafka" },
         { id: "dash", name: "ダッシュボード", kind: "monitor", service: "grafana" },
         { id: "db", name: "DB", kind: "postgres", service: "gcp/cloud-sql" },
+        // 製品ごとのロゴのない Cloudflare の R2 は、キャッシュに古い雲のロゴが残っていても入れず、種類のアイコンにする
+        { id: "files", name: "FILES", kind: "storage", service: "cloudflare/r2" },
       ],
-      connections: [{ from: "events", to: "dash" }, { from: "events", to: "db" }],
+      connections: [{ from: "events", to: "dash" }, { from: "events", to: "db" }, { from: "events", to: "files" }],
     }
     writeFileSync(join(repo, "library.json"), JSON.stringify(spec))
     writeFileSync(join(repo, "library.md"), "## 構成\n\n```devview components\n```\n\n[[events]] から [[dash]] へ。\n")
     await cliIcons("publish", join(repo, "library.json"), "-o", join(dir, "library.html"))
     const icons = JSON.parse(readFileSync(join(dir, "library.html"), "utf8").match(/<script type="application\/json" id="spec">([\s\S]*?)<\/script>/)[1]).icons
     const keys = Object.keys(icons).sort().join(" ")
-    if (keys !== "gcp/cloud-sql grafana kafka") failures.push(`[library icon] 文書で使ったアイコン集のロゴだけが入っていない(${keys})`)
+    if (keys !== "gcp/cloud-sql grafana kafka") failures.push(`[library icon] 文書で使ったアイコン集のロゴだけが入っていない(製品ごとのロゴのない Cloudflare の R2 に雲のロゴが入る、など)(${keys})`)
     // 公式の対応表にあるサービスは、アイコン集のキャッシュに同じキーがあっても公式で描く
     if (icons["gcp/cloud-sql"] !== `data:image/svg+xml;base64,${readFileSync(join(iconFixtures, "gcp/cloud-sql.svg")).toString("base64")}`) failures.push("[library icon] 公式アイコンのあるサービスが、アイコン集のロゴで描かれている")
 
