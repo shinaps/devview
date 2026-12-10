@@ -6376,6 +6376,17 @@ const checkMetrics = async (shared) => {
     if (t.fits === null) fail("案を比べる表が、続きのある端をフェードさせる横送りの枠に入っていない")
     else if (!t.fits) fail("案3つ・項目4つの表が、本文の列に入らず横に送られる")
   }
+  // ○×表の △ は墨(琥珀は文書全体で「変更」の色なので使わない)。見本は部品カタログの check-matrix
+  const partial = await page.evaluate(() => {
+    const probe = document.createElement("i")
+    document.body.append(probe)
+    const tone = (v) => ((probe.style.color = `var(${v})`), getComputedStyle(probe).color)
+    const ink = tone("--color-ink")
+    probe.remove()
+    return { ink, colors: [...new Set([...document.querySelectorAll('main article td [aria-label="一部"]')].map((e) => getComputedStyle(e).color))] }
+  })
+  if (!partial.colors.length) fail("部品カタログの ○×表に △ のセルがない")
+  else if (partial.colors.some((c) => c !== partial.ink)) fail(`○×表の △ が墨でない(${partial.colors.join(" / ")})`)
   const box = (id) => page.locator(`main [data-ref="${id}"]:has([data-metric])`).first()
   if (!(await box("api").waitFor({ timeout: 10000 }).then(() => true, () => false))) fail("metric を書いた部品の箱に、量の行が出ない")
   else {
