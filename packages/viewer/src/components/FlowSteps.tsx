@@ -2,6 +2,7 @@ import { attachIds, CHANGE_LABEL, flowScenes, stepMark, zonesOf, type Flow, type
 import { ArrowRight, ChevronLeft, ChevronRight, CornerDownLeft, IterationCw, Pause, Play } from "lucide-react"
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react"
 import { OverlayCtx, useOverlayHeight } from "@/lib/overlay"
+import { useInOwnExpand, useLayers, useOwnOpen, useShared } from "@/lib/share"
 import { cn, scrollBehavior, scrollBox } from "@/lib/utils"
 import { backEdges, flowOrder, layerPlan, type Order } from "../lib/layering"
 import { ScopedSpec, useSpecData } from "../lib/store"
@@ -141,6 +142,10 @@ const sayOf = (s: Flow["steps"][number]) => (s.must ? "" : (s.say ?? ""))
 const readOf = (s: Flow["steps"][number]) => (s.say ?? "").length
 const RATES = [0.5, 1, 2]
 
+/** 手順図の外(検索など)から手順を選ぶ口。flow はフローの ID、scene は場面の位置(0 から。分岐は1つと数える)。選ぶと止めて、その手順を光らせる */
+const STEP_EVENT = "devview:step"
+export const selectStep = (flow: string, scene: number) => dispatchEvent(new CustomEvent(STEP_EVENT, { detail: { flow, scene } }))
+
 /**
  * 図に描く手順。枝の続きは条件の札を出さないので when を外し、並列のまとまりの手順にだけ parallel を残す
  * (1つだけの parallel は検証の誤りで、番号も -1 にならないので札も出さない)
@@ -174,34 +179,50 @@ export function FlowSteps({ flow }: { flow: Flow }) {
     })
   }, [model.spec, drawn, scenes, nums, tied])
   const last = scenes.length - 1
-  const [pos, setPos] = useState<number | null>(null)
-  const [playing, setPlaying] = useState(false)
-  const [rate, setRate] = useState(1)
+  // 再生の状態は、文書の中の手順図と大きく見る画面の手順図で分け合う(開くと今の手順・再生中かを引き継ぎ、閉じると大きく見る画面での状態が文書へ戻る)
+  const [pos, setPos] = useShared<number | null>(`flow:${flow.id}:pos`, null)
+  const [playing, setPlaying] = useShared(`flow:${flow.id}:playing`, false)
+  const [rate, setRate] = useShared(`flow:${flow.id}:rate`, 1)
+  // 大きく見る画面の中なら、図の枠に使える高さ
+  const overlay = useOverlayHeight()
+  // 自分を描いている所のほかに開いているもの(添付の図のモーダル・ほかの部品の大きく見る画面)の数と、自分の部品を大きく見ているか・自分がその中か
+  const others = useLayers(true)
+  const expanded = useOwnOpen()
+  const inExpand = useInOwnExpand()
+  // 止めて待つ間(時間を進めない): ほかのものが開いている間と、文書の中の図は自分を大きく見ている間(大きく見る画面の図が進める)、
+  // 大きく見る画面の図は閉じる途中(消える動きの間に、文書の図と二重に進めない)
+  const frozen = others > 0 || (inExpand ? !expanded : expanded)
+  // ほかのものが開いたら、再生を止める。閉じても勝手に続けない
+  const covered = others > 0
+  useEffect(() => {
+    if (covered) setPlaying(false)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [covered])
   // 手順ごとの長さ(等速)と、その始まりの時刻。バーの区切りはこの比で並べる
   const durs = useMemo(() => scenes.map((sc) => Math.min(MAX_MS, Math.max(STEP_MS, sc.reduce((n, i) => n + readOf(flow.steps[i]), 0) * CHAR_MS))), [flow.steps, scenes])
   const total = durs.reduce((a, b) => a + b, 0)
   const starts = durs.map((_, i) => durs.slice(0, i).reduce((a, b) => a + b, 0))
   // いまの手順の中で進んだ時間。毎フレーム変わるので state にせず、バーの幅を直接書き換える(図や手順を毎フレーム描き直さない)
-  const elapsed = useRef(0)
+  const [elapsedRef] = useShared(`flow:${flow.id}:elapsed`, () => ({ current: 0 }))
   const fill = useRef<HTMLDivElement>(null)
   const paint = useEffectEvent(() => {
-    if (fill.current) fill.current.style.width = `${pos === null ? 0 : ((starts[pos] + Math.min(elapsed.current, durs[pos])) / total) * 100}%`
+    if (fill.current) fill.current.style.width = `${pos === null ? 0 : ((starts[pos] + Math.min(elapsedRef.current, durs[pos])) / total) * 100}%`
   })
   useLayoutEffect(() => paint())
   useEffect(() => {
-    if (!playing || pos === null) return
+    if (!playing || pos === null || frozen) return
     let frame = 0
     let prev = performance.now()
     const tick = (now: number) => {
-      elapsed.current += (now - prev) * rate
+      elapsedRef.current += (now - prev) * rate
       prev = now
-      if (elapsed.current >= durs[pos]) {
+      if (elapsedRef.current >= durs[pos]) {
         // 区切りに着いたら次の手順へ。最後の手順も同じだけ見せてから止め、止めたあとも光らせたままにする
         if (pos < last) {
-          elapsed.current = 0
+          elapsedRef.current = 0
           setPos(pos + 1)
         } else {
-          elapsed.current = durs[pos]
+          elapsedRef.current = durs[pos]
           setPlaying(false)
         }
         paint()
@@ -212,11 +233,12 @@ export function FlowSteps({ flow }: { flow: Flow }) {
     }
     frame = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(frame)
-  }, [playing, pos, last, rate, durs])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [playing, pos, last, rate, durs, frozen])
   /** 手順を選ぶ(止めて、その手順の終わりまでバーを満たす) */
   const goTo = (p: number | null) => {
     setPlaying(false)
-    elapsed.current = p === null ? 0 : durs[p]
+    elapsedRef.current = p === null ? 0 : durs[p]
     setPos(p)
   }
   // 手順が変わったら、いまの手順のラベルと吹き出しが画面の外にあるとき、見える所まで本文を送る。
@@ -226,7 +248,8 @@ export function FlowSteps({ flow }: { flow: Flow }) {
   const box = useRef<HTMLDivElement>(null)
   const player = useRef<HTMLDivElement>(null)
   useEffect(() => {
-    if (pos === null) return
+    // 大きく見る画面を開いている間は、裏の本文を送らない(閉じたら、大きく見る画面で進めた手順へ送る)
+    if (pos === null || frozen) return
     let frame = 0
     let left = 90
     let prev = ""
@@ -250,18 +273,29 @@ export function FlowSteps({ flow }: { flow: Flow }) {
     }
     frame = requestAnimationFrame(look)
     return () => cancelAnimationFrame(frame)
-  }, [pos])
+  }, [pos, frozen])
   const toggle = () => {
     if (playing) setPlaying(false)
     else {
       // どこも選んでいないか最後まで見たあとは最初から。途中で止めていたらそこから続け、手順を選んで止めていたらその手順から見せる
-      if (pos === null || (pos === last && elapsed.current >= durs[last])) {
-        elapsed.current = 0
+      if (pos === null || (pos === last && elapsedRef.current >= durs[last])) {
+        elapsedRef.current = 0
         setPos(0)
-      } else if (elapsed.current >= durs[pos]) elapsed.current = 0
+      } else if (elapsedRef.current >= durs[pos]) elapsedRef.current = 0
       setPlaying(true)
     }
   }
+  // 外から手順を選ぶ口(selectStep)。受けるのは文書の中の手順図だけ(状態は大きく見る画面と分け合うので、大きく見る画面にもそのまま出る)
+  const pick = useEffectEvent((scene: number) => goTo(Math.min(last, Math.max(0, scene))))
+  useEffect(() => {
+    if (overlay !== null) return
+    const on = (e: Event) => {
+      const { flow: id, scene } = (e as CustomEvent<{ flow: string; scene: number }>).detail
+      if (id === flow.id) pick(scene)
+    }
+    addEventListener(STEP_EVENT, on)
+    return () => removeEventListener(STEP_EVENT, on)
+  }, [overlay, flow.id])
   const move = (d: number) => goTo(Math.min(last, Math.max(0, (pos ?? (d > 0 ? -1 : last + 1)) + d)))
   const onKey = (e: KeyboardEvent) => {
     if (e.key === " ") {
@@ -272,37 +306,40 @@ export function FlowSteps({ flow }: { flow: Flow }) {
       move(e.key === "ArrowRight" ? 1 : -1)
     }
   }
-  // 大きく見る画面では、図の場所(stagesBox)の高さを、画面から図以外(カードの見出し・再生の操作・余白)の分を引いた高さにする。
-  // 画面の高さのまま渡すと、再生の操作が画面の下の外に押し出される。続きの図が複数あるときは、図の場所の中を縦に送り、1枚ずつ図の場所に入る高さにする
-  const overlay = useOverlayHeight()
+  // 大きく見る画面では、図に画面の高さを使う。続きの図の1枚ずつ(stagesBox の中の図)の高さを、画面の高さから、この流れの見出し(手順図の題の行)と
+  // 再生の操作・余白の分を引いた高さにする(図の場所の中に別のスクロールを作らない。ストーリーのカードごと開いても、カードの見出しの分で図を縮めず、
+  // 画面ごと送って見る)。画面の高さのまま渡すと、再生の操作が画面の下の外に押し出される
   const stagesBox = useRef<HTMLDivElement>(null)
   const [room, setRoom] = useState<number | null>(null)
   useLayoutEffect(() => {
     const root = box.current
-    const content = root?.closest("[data-overlay] .overflow-auto")?.firstElementChild
-    if (overlay === null || !root || !content || !stagesBox.current) return
+    const host = stagesBox.current
+    if (overlay === null || !root || !host) return
+    // 流れの見出しは、手順図の題の行(FlowBlock の section の頭)。API のたどる部品のように題の行のない手順図は、自分の頭から
+    const own = root.parentElement?.matches("section[data-ref]") ? root.parentElement : root
     const measure = () => {
-      const other = content.getBoundingClientRect().height - (stagesBox.current?.offsetHeight ?? 0)
-      const next = Math.max(240, Math.floor(overlay - other))
+      const head = host.getBoundingClientRect().top - own.getBoundingClientRect().top
+      const tail = root.getBoundingClientRect().bottom - host.getBoundingClientRect().bottom
+      const next = Math.max(240, Math.floor(overlay - head - tail))
       setRoom((r) => (r !== null && Math.abs(r - next) < 2 ? r : next))
     }
     measure()
     const ro = new ResizeObserver(measure)
-    ro.observe(content)
+    ro.observe(root)
     return () => ro.disconnect()
   }, [overlay, stages.length])
-  // 大きく見る画面で続きの図が複数あるときは、いまの手順の図の頭(図の番号の行)を図の場所の上端に合わせる。
-  // 1枚ずつ図の場所に入る高さにしてあるので、頭を合わせれば図の全体(光っている線の行き先の部品まで)が見える。
-  // 吹き出しとラベルだけを見える所へ送ると(show)、図が途中で切れたまま止まり、光っている線の行き先が図の場所の下に隠れていた
+  // 大きく見る画面では、いまの手順の図を画面の上端に合わせる(1枚目は流れの見出しから。どの図も画面に入る高さにしてあるので、頭を合わせれば
+  // 光っている線の行き先の部品まで見える)。吹き出しとラベルだけを見える所へ送ると(show)、図が途中で切れたまま止まり、行き先が画面の下に隠れていた
   const stageAt = pos === null ? -1 : stages.findIndex((st) => pos >= st.sa && pos < st.sb)
   useEffect(() => {
-    const host = stagesBox.current
-    if (overlay === null || stages.length < 2 || stageAt < 0 || !host) return
-    const el = host.querySelectorAll<HTMLElement>("[data-stage]")[stageAt]
+    const root = box.current
+    const sc = root?.closest<HTMLElement>("[data-overlay-scroll]")
+    if (overlay === null || stageAt < 0 || !root || !sc || room === null) return
+    const el = stageAt === 0 ? (root.parentElement?.matches("section[data-ref]") ? root.parentElement : root) : stagesBox.current?.querySelectorAll<HTMLElement>("[data-stage]")[stageAt]
     if (!el) return
-    const top = el.getBoundingClientRect().top - host.getBoundingClientRect().top + host.scrollTop
-    if (Math.abs(host.scrollTop - top) > 1) host.scrollTo({ top, behavior: scrollBehavior() })
-  }, [overlay, stages.length, stageAt])
+    const top = el.getBoundingClientRect().top - sc.getBoundingClientRect().top - parseFloat(getComputedStyle(sc).paddingTop) + sc.scrollTop
+    if (Math.abs(sc.scrollTop - top) > 1) sc.scrollTo({ top, behavior: scrollBehavior() })
+  }, [overlay, stageAt, room])
   return (
     // スペースはボタンの上でも再生/停止にする。ボタンが押されるのは離したとき(keyup)なので、そこで止めて二重に切り替えない
     <div ref={box} data-flow-steps className="px-4.5 pt-1 pb-4" onKeyDown={onKey} onKeyUp={(e) => e.key === " " && e.preventDefault()}>
@@ -312,8 +349,7 @@ export function FlowSteps({ flow }: { flow: Flow }) {
         <div
           ref={stagesBox}
           data-stages
-          className={cn("grid grid-cols-[minmax(0,1fr)] gap-2", overlay !== null && stages.length > 1 && "overflow-y-auto")}
-          style={overlay !== null && stages.length > 1 && room !== null ? { height: room } : undefined}
+          className="grid grid-cols-[minmax(0,1fr)] gap-2"
         >
           {/* 続きの図の1枚には、図の場所から図の番号の行(STAGE_CAPTION)を除いた高さを渡す */}
           <OverlayCtx value={overlay === null ? null : stages.length > 1 ? (room ?? overlay) - STAGE_CAPTION : (room ?? overlay)}>
@@ -359,6 +395,7 @@ export function FlowSteps({ flow }: { flow: Flow }) {
             type="button"
             className="cursor-pointer rounded-md px-1.5 py-1 text-muted-foreground tabular-nums hover:bg-hover hover:text-ink"
             title="速さ"
+            aria-label={`再生の速さ ${rate}×`}
             onClick={() => setRate((r) => RATES[(RATES.indexOf(r) + 1) % RATES.length])}
           >
             {rate}×

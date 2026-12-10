@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type 
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { OverlayCtx } from "@/lib/overlay"
+import { InLayer, useLayer } from "@/lib/share"
 import { cn } from "@/lib/utils"
 import { useSpecData } from "../lib/store"
 
@@ -69,6 +70,9 @@ export function ViewHost({ body }: { body: (v: View) => ReactNode }) {
     return () => removeEventListener(VIEW_EVENT, on)
   }, [spec])
   const view = at ? spec.views.find((v) => v.id === at.id) : undefined
+  // 開いている間は、裏の手順図の再生を止める(lib/share)。中に描いた手順図(図の ids に手順図を並べたとき)は止めない
+  const [owner] = useState(() => ({}))
+  useLayer(!!view, owner)
   const i = at ? at.seq.indexOf(at.id) : -1
   const n = at?.seq.length ?? 0
   const move = (d: number) => at && at.seq[i + d] && setAt({ ...at, id: at.seq[i + d] })
@@ -104,7 +108,11 @@ export function ViewHost({ body }: { body: (v: View) => ReactNode }) {
           <Layers strokeWidth={2.25} aria-hidden="true" className="ml-1 size-4 flex-none text-primary" />
           <DialogTitle className="min-w-0">{view?.title}</DialogTitle>
         </div>
-        {view && <Body key={view.id}>{body(view)}</Body>}
+        {view && (
+          <InLayer owner={owner}>
+            <Body key={view.id}>{body(view)}</Body>
+          </InLayer>
+        )}
       </DialogContent>
     </Dialog>
   )

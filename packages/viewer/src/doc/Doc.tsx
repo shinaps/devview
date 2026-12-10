@@ -15,6 +15,7 @@ import { REM } from "../lib/measure"
 import { useKeepCenter } from "../lib/keepCenter"
 import { storage } from "../lib/storage"
 import { OrientKeyCtx } from "../lib/overlay"
+import { SharedScope } from "../lib/share"
 import { ArchCanvas } from "./ArchCanvas"
 import { Compare, FileTree, Stats } from "./Blocks"
 import { StateDiagram } from "./States"
@@ -673,15 +674,18 @@ function ListBlock({ what }: { what: ListKind }) {
 function Part({ name, label, id, className, expand = true, children }: { name: string; label?: string; id?: string; className?: string; expand?: boolean; children: ReactNode }) {
   const { model } = useSpecData()
   const title = id ? partTitle(model.refs, id) : undefined
+  // 文書の中の部品と大きく見る画面の部品とで、再生の状態・差分の折り返しなどを分け合う(lib/share)
   return (
-    <div data-block={name} data-part-id={id || undefined} data-part-title={title} className={cn("group/part relative mt-7 mb-6", className)}>
-      {children}
-      {expand && (
-        <Expand label={label ?? (id && partTitle(model.refs, id, true)) ?? id ?? name} className={className}>
-          {children}
-        </Expand>
-      )}
-    </div>
+    <SharedScope>
+      <div data-block={name} data-part-id={id || undefined} data-part-title={title} className={cn("group/part relative mt-7 mb-6", className)}>
+        {children}
+        {expand && (
+          <Expand label={label ?? (id && partTitle(model.refs, id, true)) ?? id ?? name} className={className}>
+            {children}
+          </Expand>
+        )}
+      </div>
+    </SharedScope>
   )
 }
 

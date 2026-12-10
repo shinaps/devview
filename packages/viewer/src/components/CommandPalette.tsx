@@ -7,6 +7,7 @@ import { jumpToHeading, outline } from "../lib/doc"
 import { KIND, type Model, type RefKind } from "../lib/model"
 import { useSpecData, useUI } from "../lib/store"
 import { KindGlyph } from "./parts"
+import { selectStep } from "./FlowSteps"
 import { copyText } from "../lib/clipboard"
 import { arrive, land, mark } from "../lib/land"
 import { pushPlace } from "../lib/nav"
@@ -112,7 +113,7 @@ function Hi({ text, q }: { text: string; q: string }) {
 
 /**
  * 手順の文に当たったフローの候補を選んだとき、当たった手順を選んだ状態にして吹き出しを出し、光らせる(フローのカードに着くだけだと、
- * 文は吹き出しにしか出ないので、何も書かれていない図に着いたように見える)。手順を選ぶのは再生の操作のバーの区切りのボタンで、
+ * 文は吹き出しにしか出ないので、何も書かれていない図に着いたように見える)。手順は手順図の口(selectStep)で選び、フォーカスは再生の操作のバーのその区切りのボタンへ移す。
  * 区切った続きの図ではその手順の図が今の図になる。カードへ送り終えてから選ぶ(送っている途中に選ぶと、再生の側の吹き出しへの送りと重なる)。
  * 着いた先(フォーカスを移す所)の区切りのボタンを返す。見つからなければ undefined(呼び手はカードへ移る)
  */
@@ -122,7 +123,7 @@ function goStep(id: string, scene: number): HTMLElement | undefined {
   if (!card || !seg) return undefined
   pushPlace(id)
   arrive(card, () => {
-    seg.click()
+    selectStep(id, scene)
     // 吹き出しが出て、再生の側が見える所まで送り終える(位置が数フレーム止まる)のを待ってから光らせる
     const find = () => card.querySelector<HTMLElement>(`[data-stage][data-current] [data-bubble][data-side] > div:has([data-scene="${scene}"])`)
     let last = ""

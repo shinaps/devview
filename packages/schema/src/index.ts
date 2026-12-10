@@ -1675,7 +1675,7 @@ export function matchHeading<T extends { id: string; text: string }>(heads: T[],
 }
 
 /** なくしたブロック図(```block)を書いたときの案内 */
-const NO_BLOCK = "ブロック図はありません。部品と線は構成図で書いてください(書き方は部品カタログ catalog.md の「構成図」の節。データなしなら ```devview の中に zones・components・connections の JSON をその場で書けます)"
+const NO_BLOCK = "ブロック図はありません。部品と線は構成図 `architecture` で書いてください(書き方は部品カタログ catalog.md の「構成図」の節。データなしなら ```devview の中に zones・components・connections の JSON をその場で書けます)"
 
 /** 一覧のブロックで並べられる種類と、そこに出る要素 */
 export const LIST_KINDS = {
@@ -1924,20 +1924,21 @@ const KIND_NAME: Record<ElementKind, string> = {
 /**
  * なくした部品。役割の重なる図は、用途ごとにいちばん見やすい1つだけを持つ(道具が多いと、書き手はいちばん楽なものを選んでしまう)。
  * 前の書き方は、黙って捨てたりコードとして出したりせず、check が代わりの部品とその書き方(部品カタログの節)を案内するエラーにする。
- * キーは書き方のまま: 囲みは「```言語」、データは項目の名前、クラス図の箱は「kind: object」
+ * キーは書き方のまま: 囲みは「```言語」、データは項目の名前、クラス図の箱は「kind: object」。
+ * 代わりの表現には、カタログの表現のキー(`flow` など)を添える(書き手がキーで覚えていても、名前で覚えていても引けるように)
  */
 const REMOVED_PARTS: Record<string, [name: string, instead: string]> = {
-  activities: ["アクティビティ図(泳ぎ線)", "手順図(部品カタログ catalog.md の「手順図」の節。分岐は「手順図(分岐)」、並列は「手順図(並列)」の節。データの flows)"],
-  usecases: ["ユースケース図", "ストーリーと手順図(部品カタログ catalog.md の「ストーリー」「手順図」の節。データの stories と flows)"],
-  requirements: ["要件図", "判断・未決事項(部品カタログ catalog.md の「判断・未決事項」の節。データの decisions と questions)か、チェックリスト(「チェックリスト」の節)"],
-  "kind: object": ["オブジェクト図", "クラス図(部品カタログ catalog.md の「クラス図」の節。箱の kind は class・entity・value など)"],
-  "```wbs": ["WBS", "ガントチャート(部品カタログ catalog.md の「ガントチャート」の節)か、チェックリスト(「チェックリスト」の節)"],
-  "```kanban": ["かんばん", "対策表(部品カタログ catalog.md の「対策表」の節。状態のセルは 済み・作業中・未着手 のピルになる)"],
-  "```treemap": ["ツリーマップ", "円グラフ(部品カタログ catalog.md の「円グラフ」の節)か、サンキー(「サンキー」の節)"],
-  "```mindmap": ["マインドマップ", "伝えたい構造に合う部品(部品カタログ catalog.md の「構成図」「ファイルツリー」「比較表」の節や、箇条書き)"],
-  "```timing": ["タイミング図", "タイムライン(部品カタログ catalog.md の「タイムライン」の節)か、ガントチャート(「ガントチャート」の節)"],
-  "```packet": ["パケット図", "Markdown の表(部品カタログ catalog.md の「比較表」の節と同じ書き方。ビットの範囲とフィールドを1行ずつ)"],
-  "```radar": ["レーダー", "比較表(部品カタログ catalog.md の「比較表」の節。案を列、観点を行に)"],
+  activities: ["アクティビティ図(泳ぎ線)", "手順図 `flow`(部品カタログ catalog.md の「手順図」の節。分岐は「手順図(分岐)」`flow/branch`、並列は「手順図(並列)」`flow/parallel` の節。データの flows)"],
+  usecases: ["ユースケース図", "ストーリー `story` と手順図 `flow`(部品カタログ catalog.md の「ストーリー」「手順図」の節。データの stories と flows)"],
+  requirements: ["要件図", "判断・未決事項 `decision`(部品カタログ catalog.md の「判断・未決事項」の節。データの decisions と questions)か、チェックリスト `checklist`(「チェックリスト」の節)"],
+  "kind: object": ["オブジェクト図", "クラス図 `class`(部品カタログ catalog.md の「クラス図」の節。箱の kind は class・entity・value など)"],
+  "```wbs": ["WBS", "ガントチャート `gantt`(部品カタログ catalog.md の「ガントチャート」の節)か、チェックリスト `checklist`(「チェックリスト」の節)"],
+  "```kanban": ["かんばん", "対策表 `action-table`(部品カタログ catalog.md の「対策表」の節。状態のセルは 済み・作業中・未着手 のピルになる)"],
+  "```treemap": ["ツリーマップ", "円グラフ `pie`(部品カタログ catalog.md の「円グラフ」の節)か、サンキー `sankey`(「サンキー」の節)"],
+  "```mindmap": ["マインドマップ", "伝えたい構造に合う部品(構成図 `architecture`・ファイルツリー `file-tree`・比較表 `comparison-table`。部品カタログ catalog.md の「構成図」「ファイルツリー」「比較表」の節)や、箇条書き"],
+  "```timing": ["タイミング図", "タイムライン `timeline`(部品カタログ catalog.md の「タイムライン」の節)か、ガントチャート `gantt`(「ガントチャート」の節)"],
+  "```packet": ["パケット図", "Markdown の表(比較表 `comparison-table` と同じ書き方。部品カタログ catalog.md の「比較表」の節。ビットの範囲とフィールドを1行ずつ)"],
+  "```radar": ["レーダー", "比較表 `comparison-table`(部品カタログ catalog.md の「比較表」の節。案を列、観点を行に)"],
 }
 /** なくした部品の書き方なら、代わりを案内する文。違えば undefined */
 export function removedPart(key: string): string | undefined {

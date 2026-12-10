@@ -1,17 +1,20 @@
 // 人が見る部品カタログの文書を、書き手の資料 catalog/parts.md から組み立てる。
-// parts.md の頭の「表現の名前」の表が、名前・まとめ(伝えたいこと)・書き方・向くことの正本。各項目の見出しはその名前で、
+// parts.md の頭の「表現の名前」の表が、キー・名前・まとめ(伝えたいこと)・書き方・向くことの正本。各項目の見出しはその名前で、
 // 項目は「描かれ方(文書のソースそのもの)・説明の文・書き方(````markdown の囲み)」でできている。
 // 書き出しには、名前の一覧(目次)と、名前・向くこと・描かれ方だけを残す: 書き方の囲みの中身と同じ文が、その前に描かれ方として書いてあるので、そこを残し、
 // 書き方の囲み・説明の文・データの形の見本(json のコード)は外す。項目ごとの手作業はしない(名前の表に行を足し、同じ見出しの節を書けば、そのまま並ぶ)
 import { parseDoc } from "../packages/schema/src/index.ts"
 
-/** 表現の名前の表の1行。group は伝えたいことのまとめ、how は書き手向けの書き方、use は人に見せる「何を伝えるのに向くか」 */
-export type Expression = { name: string; group: string; how: string; use: string }
+/**
+ * 表現の名前の表の1行。key は利用者・エージェントが英語で呼べる一意の識別子(小文字の kebab-case。変わり種は元のキーに / で添える)、
+ * name は日本語の名前(節の見出し)、group は伝えたいことのまとめ、how は書き手向けの書き方、use は人に見せる「何を伝えるのに向くか」
+ */
+export type Expression = { key: string; name: string; group: string; how: string; use: string }
 export type CatalogItem = Expression & { body: string }
 
 const NAMES_HEAD = "## 表現の名前"
 
-/** parts.md の頭の「表現の名前」の表を読む。まとめは ### の見出し、行は「名前 | 書き方 | 向くこと」 */
+/** parts.md の頭の「表現の名前」の表を読む。まとめは ### の見出し、行は「キー | 名前 | 書き方 | 向くこと」(キーはコードの書き方で) */
 export function expressions(md: string): Expression[] {
   const lines = md.split("\n")
   const start = lines.indexOf(NAMES_HEAD)
@@ -23,9 +26,9 @@ export function expressions(md: string): Expression[] {
     const h = /^### (.+)$/.exec(l)
     if (h) group = h[1].trim()
     const cells = /^\|(.*)\|\s*$/.exec(l)?.[1].split("|").map((x) => x.trim())
-    if (!cells || cells[0] === "名前" || /^-+$/.test(cells[0])) continue
-    if (cells.length !== 3 || !group) throw new Error(`catalog/parts.md の表現の名前の行が「名前 | 書き方 | 向くこと」の3つではないか、まとめの見出しの下にありません: ${l}`)
-    out.push({ name: cells[0], group, how: cells[1], use: cells[2] })
+    if (!cells || cells[0] === "キー" || /^-+$/.test(cells[0])) continue
+    if (cells.length !== 4 || !group) throw new Error(`catalog/parts.md の表現の名前の行が「キー | 名前 | 書き方 | 向くこと」の4つではないか、まとめの見出しの下にありません: ${l}`)
+    out.push({ key: cells[0].replace(/^`|`$/g, ""), name: cells[1], group, how: cells[2], use: cells[3] })
   }
   return out
 }
@@ -94,28 +97,40 @@ export function catalogItems(md: string): CatalogItem[] {
   const missing = names.filter((x) => !items.some((d) => d.title === x.name)).map((x) => x.name)
   if (unnamed.length || missing.length)
     throw new Error(
-      [unnamed.length && `表現の名前の表にない節: ${unnamed.join("・")}(表に名前・書き方・向くことの行を足してください)`, missing.length && `節のない名前: ${missing.join("・")}(同じ見出しの節を書いてください)`].filter(Boolean).join(" / "),
+      [unnamed.length && `表現の名前の表にない節: ${unnamed.join("・")}(表にキー・名前・書き方・向くことの行を足してください)`, missing.length && `節のない名前: ${missing.join("・")}(同じ見出しの節を書いてください)`].filter(Boolean).join(" / "),
     )
   return names.map((x) => ({ ...x, body: items.find((d) => d.title === x.name)!.parts.join("\n\n") }))
 }
 
 /**
- * 名前の一覧から節の見出しへ送るリンクの行き先。見出しの文字から空白・記号を外したもの(大文字・小文字はそのまま)。
- * # の行き先は要素の ID を先に探すので、見出しの id の規則(小文字にする)で「API」を api と書くと、見出しではなく api の部品へ送ってしまう。
- * 見出しの文字のまま(空白・記号なし)なら、要素の ID に当たらず、見出しの文字との照らし合わせで、その名前の節に送られる
+ * 書き出しの節の見出しはキーだけにし、日本語の名前はすぐ下の行の頭に太字で添える(「`sankey`」の下に「**サンキー** 量が…」)。
+ * 見出しはそのまま右の目次に載り、目次の列は狭い(1440 の幅で約 200px)。キーと名前を並べた見出しは、変わり種の多くが2行に折れて目次が読みにくくなる
  */
-const headHref = (name: string) => `#${name.replace(/[^\p{L}\p{N}]/gu, "")}`
+export const itemHeading = (x: Pick<Expression, "key">) => `\`${x.key}\``
+/** 頭の一覧のリンクの文字。キーと名前の組(リンクの中のコードの書き方は描かれないので、キーは地の文字で) */
+export const itemLink = (x: Pick<Expression, "key" | "name">) => `${x.key} ${x.name}`
+/** 見出しのすぐ下の行。日本語の名前と、向くこと */
+export const itemLead = (x: Pick<Expression, "name" | "use">) => `**${x.name}** ${x.use}`
 
 /**
- * 書き出す文書。頭に伝えたいことごとの名前の一覧(押すとその節へ移る)、続けてまとめごとの見出しの下に、名前・向くこと・描かれ方を並べる。
+ * 一覧から節の見出しへ送るリンクの行き先。キーを大文字にしたもの。
+ * # の行き先は要素の ID を先に探すので、キーのまま(`api`)だと、見出しではなく同じ ID の部品(api)へ送ってしまう。
+ * 要素の ID の照らし合わせは大文字・小文字を区別し、見出しの文字との照らし合わせは区別しないので、大文字ならその節に送られる
+ */
+export const headHref = (x: Pick<Expression, "key">) => `#${x.key.toUpperCase()}`
+
+/**
+ * 書き出す文書。頭に伝えたいことごとのキーと名前の一覧(押すとその節へ移る)、続けてまとめごとの見出しの下に、キー・名前と向くこと・描かれ方を並べる。
+ * 描かれ方の中の節へのリンク(parts.md の見出しの名前を指す [文](#囲み))は、書き出しの見出しへ付け替える。
  * 文章の書き方は表の最後のまとめなので、最後に並ぶ
  */
 export function catalogDoc(md: string): string {
   const items = catalogItems(md)
   const groups = groupsOf(items)
+  const relink = (body: string) => items.reduce((b, x) => b.replaceAll(`](#${x.name})`, `](${headHref(x)})`), body)
   const toc = [
-    "名前で「これで表現して」と頼めます。括弧の付いた名前は、同じ部品の変わり種です。",
-    "| 伝えたいこと | 名前 |\n|---|---|\n" + groups.map((g) => `| ${g} | ${items.filter((x) => x.group === g).map((x) => `[${x.name}](${headHref(x.name)})`).join("、")} |`).join("\n"),
+    "キーか名前で「これで表現して」と頼めます。`/` の付いたキーと括弧の付いた名前は、同じ部品の変わり種です。",
+    "| 伝えたいこと | キーと名前 |\n|---|---|\n" + groups.map((g) => `| ${g} | ${items.filter((x) => x.group === g).map((x) => `[${itemLink(x)}](${headHref(x)})`).join("、")} |`).join("\n"),
   ]
-  return [...toc, ...groups.flatMap((g) => [`## ${g}`, ...items.filter((x) => x.group === g).flatMap((x) => [`### ${x.name}`, x.use, x.body])])].join("\n\n") + "\n"
+  return [...toc, ...groups.flatMap((g) => [`## ${g}`, ...items.filter((x) => x.group === g).flatMap((x) => [`### ${itemHeading(x)}`, itemLead(x), relink(x.body)])])].join("\n\n") + "\n"
 }
