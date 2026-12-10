@@ -20,7 +20,7 @@ spec.questions.push({
   text: "サムネイルをどこで作るか。",
   metrics: [
     { name: "月額", unit: "円", better: "lower" },
-    { name: "工数", unit: "人日", better: "lower" },
+    { name: "工数", unit: "人日" },
     { name: "p95", unit: "ms", better: "lower" },
     { name: "処理量", unit: "枚/秒", better: "higher" },
   ],

@@ -375,6 +375,8 @@ function QuestionCard({ id }: { id: string }) {
       </span>
     </span>
   )
+  const table = q.metrics.length > 0 && q.options.length > 0
+  const listed = q.options.map((o, i) => ({ o, i })).filter(({ o, i }) => !table || o.pros || o.cons || q.recommend === i + 1)
   return (
     <Card data-ref={id}>
       <CardHead>
@@ -403,10 +405,11 @@ function QuestionCard({ id }: { id: string }) {
             )}
           </p>
         )}
-        {/* 案を比べられるよう、案ごとに長所・短所を並べ、推す案に印を付ける */}
-        {q.options.length > 0 && (
+        {/* 案を比べられるよう、案ごとに長所・短所を並べ、推す案に印を付ける。
+            数の表を出すときは、題だけの案は表の見出しと同じことの繰り返しなので並べない(推す案は理由を読ませるため残す) */}
+        {listed.length > 0 && (
           <ol className="grid gap-2">
-            {q.options.map((o, i) => {
+            {listed.map(({ o, i }) => {
               const rec = q.recommend === i + 1
               return (
                 <li key={i} data-option={rec ? "recommend" : ""} className={cn("grid gap-1 rounded-lg border px-3.5 py-2.5 text-sm", rec ? "border-primary-ring bg-primary-soft" : "border-line")}>
@@ -434,7 +437,7 @@ function QuestionCard({ id }: { id: string }) {
             })}
           </ol>
         )}
-        {q.metrics.length > 0 && q.options.length > 0 && <OptionTable q={q} />}
+        {table && <OptionTable q={q} />}
         {/* 推す案がない(check が知らせる)ときも、書いた理由は捨てずに出す */}
         {!(q.recommend && q.recommend <= q.options.length) && reason && <p className="text-sm">{reason}</p>}
         {q.target && <Targets ids={[q.target]} />}
@@ -445,7 +448,7 @@ function QuestionCard({ id }: { id: string }) {
 
 /**
  * 案を数で比べる表。案を横に、項目を縦に並べる(案ごとのカードに数を散らすと、同じ項目を見比べるのに目が上下に飛ぶ)。
- * 数は右揃え・桁区切り・等幅の数字で桁をそろえ、良い向き(better)を書いた項目はいちばん良い値を強調する(並んだら全部)。
+ * 数は右揃え・桁区切り・等幅の数字で桁をそろえ、良い向き(better。既定は小さいほど良い)でいちばん良い値を強調する(並んだら全部)。
  * 案が多いときは表だけを横に送る
  */
 function OptionTable({ q }: { q: Question }) {
@@ -466,7 +469,8 @@ function OptionTable({ q }: { q: Question }) {
         {q.metrics.map((m) => {
           const vals = q.options.map((o) => o.values?.[m.name])
           const nums = vals.filter((v): v is number => v !== undefined)
-          const best = m.better && new Set(nums).size > 1 ? (m.better === "lower" ? Math.min(...nums) : Math.max(...nums)) : undefined
+          // 向きを書かなければ小さいほど良い(部品の量と同じ。月額・工数・遅延など、比べる数の多くがそうなので)
+          const best = new Set(nums).size > 1 ? ((m.better ?? "lower") === "lower" ? Math.min(...nums) : Math.max(...nums)) : undefined
           return (
             <TableRow key={m.name} data-metric-row={m.name}>
               <TableCell className="font-medium whitespace-nowrap">

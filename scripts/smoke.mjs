@@ -9,7 +9,7 @@ import { join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { crc32, gzipSync } from "node:zlib"
 import { chromium } from "playwright-core"
-import { chartTimes, docProse, flowScenes, Kind, metricTrend, parseDoc, quantity, Spec, validate } from "../packages/schema/src/index.ts"
+import { chartTimes, docProse, flowScenes, Kind, metricTrend, parseDoc, quantity, Spec, unitMismatch, validate } from "../packages/schema/src/index.ts"
 
 const root = resolve(fileURLToPath(import.meta.url), "../..")
 const dir = mkdtempSync(join(tmpdir(), "devview-smoke-"))
@@ -416,6 +416,10 @@ await Promise.all([
   for (const [t, v] of [["¥320k", 320000], ["1,200万円", 12000000], ["$1.5M", 1500000], ["120ms", 120], ["92%", 92]]) if (quantity(t) !== v) fail(`量の文字 ${t} を ${v} と読まない(${quantity(t)})`)
   if (metricTrend({ before: "¥320k", after: "¥120k" }) !== 1) fail("費用が減ったのを良くなったと決めない")
   if (metricTrend({ before: "90%", after: "80%", better: "higher" }) !== -1) fail("大きいほど良い量が減ったのを悪くなったと決めない")
+  if (!unitMismatch("120ms", "1.2s") || !unitMismatch("¥320k", "$3k")) fail("前後で単位(ms と s、¥ と $)が違うのを見分けない")
+  if (unitMismatch("¥320k", "¥1,200,000") || unitMismatch("1.5MB", "800KB") || unitMismatch("¥320k", 120000) || unitMismatch("320k", "120k円")) fail("同じ単位か、片方にしか単位のない前後を違う単位とみなす")
+  const mixed = validate({ feature: { id: "x", title: "x" }, components: [{ id: "a", name: "a", kind: "worker", metric: { before: "120ms", after: "1.2s" } }] })
+  if (!mixed.warnings.some((w) => w.path === "components.0.metric")) fail("部品の量の前後の単位が違う(120ms と 1.2s)のを check が知らせない")
   if (metricTrend({ after: "¥120k" }) !== 0 || metricTrend({ before: "多い", after: "少ない" }) !== 0) fail("片方だけ・読めない量に良し悪しの色を付ける")
 }
 
@@ -3918,12 +3922,16 @@ const checkMetrics = async () => {
         align: row("月額").map((c) => getComputedStyle(c).textAlign),
         bestCost: row("月額").map((c) => c.dataset.best !== undefined),
         bestRate: row("処理量").map((c) => c.dataset.best !== undefined),
+        bestWork: row("工数").map((c) => c.dataset.best !== undefined),
+        listed: [...e.closest('[data-ref="Q-9"]').querySelectorAll("li[data-option]")].map((li) => li.dataset.option),
       }
     })
     if (t.heads !== 3) fail(`案を比べる表の列が案の数(3)でない(${t.heads})`)
     if (t.cost[0] !== "1,280,000") fail(`案を比べる表の数が桁区切りで出ない(${t.cost[0]})`)
     if (!t.align.every((a) => a === "right")) fail(`案を比べる表の数が右揃えでない(${t.align.join(",")})`)
     if (t.bestCost.join() !== "false,false,true") fail(`小さいほど良い項目(月額)で、いちばん小さい値だけが強調されない(${t.bestCost.join()})`)
+    if (t.bestWork.join() !== "true,false,false") fail(`良い向きを書かない項目(工数)が、小さいほど良いとして強調されない(${t.bestWork.join()})`)
+    if (t.listed.join() !== "recommend") fail(`表を出すとき、題だけの案が一覧に残るか、推す案が消える(${t.listed.join() || "なし"})`)
     if (t.bestRate.join() !== "false,true,true") fail(`大きいほど良い項目(処理量)で、並んだいちばん大きい値の両方が強調されない(${t.bestRate.join()})`)
   }
   const box = (id) => page.locator(`main [data-ref="${id}"]:has([data-metric])`).first()

@@ -241,6 +241,8 @@ const Zone = doc(
 export const Better = z.enum(["lower", "higher"])
 export type Better = z.infer<typeof Better>
 
+/** 量の文字の形: 前の記号(¥・$)・数・桁の単位(k・万)・後ろの単位(円・ms) */
+const QTY = /^([^\d+\-.]*)([-+]?(?:\d[\d,_]*)?\.?\d+)\s*([kKMBG千万億])?\s*(.*)$/
 /**
  * 「¥320k」「1,200万円」「120ms」のような量の文字を、比べるための数にする(読めなければ null)。
  * 書いたままの文字を出しつつ、増えたか減ったかだけを決めるのに使う。単位(円・ms など)は読み飛ばすので、比べる2つは同じ単位で書く
@@ -248,10 +250,22 @@ export type Better = z.infer<typeof Better>
 const QTY_SCALE: Record<string, number> = { k: 1e3, K: 1e3, 千: 1e3, M: 1e6, 万: 1e4, B: 1e9, G: 1e9, 億: 1e8 }
 export function quantity(v: string | number | undefined): number | null {
   if (typeof v === "number") return Number.isFinite(v) ? v : null
-  const m = /^[^\d+\-.]*([-+]?(?:\d[\d,_]*)?\.?\d+)\s*([kKMBG千万億])?/.exec(v?.trim() ?? "")
+  const m = QTY.exec(v?.trim() ?? "")
   if (!m) return null
-  const n = Number(m[1].replace(/[,_]/g, ""))
-  return Number.isNaN(n) ? null : n * (m[2] ? QTY_SCALE[m[2]] : 1)
+  const n = Number(m[2].replace(/[,_]/g, ""))
+  return Number.isNaN(n) ? null : n * (m[3] ? QTY_SCALE[m[3]] : 1)
+}
+
+/**
+ * 前後の量の単位が明らかに違うか(「120ms」と「1.2s」、「¥」と「$」)。数の前の記号どうし・後ろの単位どうしを、両方に書いてあるときだけ比べる。
+ * 量は単位を読み飛ばして比べるので、違う単位だと良し悪しの向きを取り違える
+ */
+export function unitMismatch(a: string | number | undefined, b: string | number | undefined): boolean {
+  const pa = typeof a === "string" ? QTY.exec(a.trim()) : null
+  const pb = typeof b === "string" ? QTY.exec(b.trim()) : null
+  if (!pa || !pb) return false
+  const differ = (x: string, y: string) => !!x.trim() && !!y.trim() && x.trim() !== y.trim()
+  return differ(pa[1], pb[1]) || differ(pa[4], pb[4])
 }
 
 /**
@@ -553,7 +567,7 @@ const QuestionOption = z.object({
 const QuestionMetric = z.object({
   name: doc(Text, "項目の名前(案の values の名前)"),
   unit: doc(Text.optional(), "単位(例: `円`・`人日`・`ms`)。表の項目名の横に出す"),
-  better: doc(Better.optional(), "`lower` 小さいほど良い / `higher` 大きいほど良い。書くと表でいちばん良い値を強調する"),
+  better: doc(Better.optional(), "`lower` 小さいほど良い(既定) / `higher` 大きいほど良い。表でいちばん良い値を強調する"),
 })
 export const Question = z.object({
   id: doc(Id, "Q-n"),
@@ -1515,6 +1529,7 @@ export function validate(raw: unknown): Validation {
   spec.questions.forEach((q, i) => !q.options.length && /か[、,].+か[。?？]?\s*$/.test(q.text) && warnings.push({ path: `questions.${i}`, message: `${q.id} は案を選ばせる問いです。案を options(title・pros・cons)に、推す案を recommend に書くと、カードで比べられます` }))
   // 推す理由は推す案のそばに出すので、推す案がないと置き場所がない
   spec.questions.forEach((q, i) => q.reason && !q.recommend && warnings.push({ path: `questions.${i}.reason`, message: `${q.id} に推す理由(reason)がありますが、推す案(recommend)がありません` }))
+  spec.components.forEach((c, i) => c.metric && unitMismatch(c.metric.before, c.metric.after) && warnings.push({ path: `components.${i}.metric`, message: `${c.id} の量の前後(${c.metric.before} → ${c.metric.after})の単位が違います。単位を読み飛ばして比べるので、良くなったか悪くなったかを取り違えます。同じ単位で書いてください` }))
   // 項目に書いていない名前の数は表に出ない(書き間違いで黙って消えないように知らせる)
   spec.questions.forEach((q, i) =>
     q.options.forEach((o, j) =>
