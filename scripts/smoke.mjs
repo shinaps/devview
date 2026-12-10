@@ -2760,13 +2760,15 @@ const checkOrient = async () => {
   if (auto.pressed !== "auto" || auto.layout === "RIGHT") fail(`大きく見る画面の自動が、横でも全体の入らない hub で横を選ぶ(${auto.pressed ?? "切り替えがない"}・${auto.layout})`)
   if (auto.s < 0.79 || auto.s > 1.01) fail(`自動の最初の表示が、等倍か、幅に入れるために縮めた大きさ(0.8 まで)でない(倍率 ${auto.s})`)
   if (auto.r.l < auto.f.l - 1 || auto.r.r > auto.f.r + 1 || auto.r.t - auto.f.t > 40) fail(`自動の図が枠の幅に入らないか、上端から始まらない(左 ${Math.round(auto.r.l - auto.f.l)}・右 ${Math.round(auto.f.r - auto.r.r)}・上 ${Math.round(auto.r.t - auto.f.t)}px)`)
-  // 大きく見る画面: 拡大縮小のボタンは図の枠の外(下の帯)にあり、画像のボタンもある。縮めて枠に入った向きは真ん中に置かれる
+  // 大きく見る画面: 拡大縮小のボタンは図の枠の内側の一番上の行(文書で図の操作のボタンを置く行)にあり、図を動かす所に重ならない。画像のボタンもある。
+  // 縮めて枠に入った向きは真ん中に置かれる
   const band = await ov.evaluate((o) => {
     const f = o.querySelector("[data-layout]").getBoundingClientRect()
+    const frame = o.querySelector("[data-zoom-frame]")?.getBoundingClientRect()
     const b = o.querySelector('[data-zoom-band] [aria-label="縮小"]')?.getBoundingClientRect()
-    return { below: !!b && b.top >= f.bottom, capture: !!o.querySelector('[data-capture="copy"]') && !!o.querySelector('[data-capture="save"]') }
+    return { top: !!b && !!frame && b.bottom <= f.top + 0.5 && b.top >= frame.top && b.right <= frame.right, capture: !!o.querySelector('[data-capture="copy"]') && !!o.querySelector('[data-capture="save"]') }
   })
-  if (!band.below) fail("大きく見る画面の拡大縮小のボタンが、図の枠の外(下の帯)にない")
+  if (!band.top) fail("大きく見る画面の拡大縮小のボタンが、図の枠の内側の一番上の行(図を動かす所の上)にない")
   if (!band.capture) fail("大きく見る画面に、画像をコピー・画像で保存のボタンがない")
   for (let i = 0; i < 4; i++) await ov.locator('[data-zoom-band] [aria-label="縮小"]').click()
   const centered = async () => {

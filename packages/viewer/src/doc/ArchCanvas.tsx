@@ -2172,10 +2172,18 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
       const R = KEYS.indexOf("RIGHT")
       const D = KEYS.indexOf("DOWN")
       // 横を選んだときは横に流す配置(RIGHT)、縦を選んだときは上から下の配置(DOWN)に決める。
-      // 「自動」では、横に流す配置で全体が読める大きさで入るならそれを選ぶ。入らなければ上から下の配置を上端から見せ、縦に送って読む
-      // (横に流す配置を読める大きさで左端から見せると、図の左の一部しか見えない)
+      // 「自動」では、全体が読める大きさで入る配置のうち、いちばん大きく入るものを選ぶ(本文の縮図と同じ向きを先の候補にし、わずかな差では変えない)。
+      // どちらも入らなければ、画面の幅に入る配置のうち背の低いものを上端から見せ、縦に送って読む(chooseFit)。
+      // 横に流す配置が入らないからと上から下の配置に決めると、枠より背の高い図になって光っている手順の行き先が枠の外に切れ、
+      // 横に流す配置が入れば小さくても選ぶと、背の低い図が枠の上に寄って下の半分が空いていた
       const across = one(R)
-      const f = wide ? across : orient === "down" ? one(D) : across.whole ? across : one(D)
+      const thumbDir = LAYS[landscape(LAYS.map((k) => ({ width: all[k].ext.w, height: all[k].ext.h })))]
+      const order = thumbDir === "DOWN" ? [D, R] : [R, D]
+      const auto = (): Fit => {
+        const c = chooseFit(order.map((i) => cands[i]), w, opts)
+        return { ...c, index: order[c.index] }
+      }
+      const f = wide ? across : orient === "down" ? one(D) : auto()
       const d = KEYS[f.index]
       const ext = all[d].ext
       const left = d === "RIGHT" && ext.w * f.scale > w
@@ -2522,7 +2530,7 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
         if (id) setHover({ node: id })
       }}
       onBlur={() => setHover(null)}
-      className={cn("relative overflow-hidden", !thumb && "rounded-xl border border-line bg-panel", gliding && "[&_.react-flow__node]:transition-transform [&_.react-flow__node]:duration-300")}
+      className={cn("relative overflow-hidden", !thumb && "bg-panel", gliding && "[&_.react-flow__node]:transition-transform [&_.react-flow__node]:duration-300")}
       style={{ height, width: thumb && laid ? laid.ext.w : undefined }}
     >
       {!laid && <div data-capture-busy className="absolute inset-0 grid place-items-center text-sm text-faint">配置を計算中…</div>}
@@ -2586,11 +2594,12 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
         配置を計算中…
       </div>
     )
+  // 大きく見る画面: 枠の内側の一番上の行に拡大縮小のボタンを置き(ZoomBand)、その下を図を動かす所にする
   return (
-    <>
-      {canvas}
+    <div data-zoom-frame className="overflow-hidden rounded-xl border border-line bg-panel">
       <ZoomBand>{controls}</ZoomBand>
-    </>
+      {canvas}
+    </div>
   )
 }
 

@@ -30,10 +30,16 @@ export function ZoomButtons({ onOut, onIn, onFit }: { onOut: () => void; onIn: (
   )
 }
 
-/** 大きく見る画面で、拡大縮小のボタンを置く枠の下の帯(高さは ZOOM_BAND。上の余白 12px とボタン 28px)。図に重ならないよう、枠の外に置く */
-export function ZoomBand({ children }: { children: ReactNode }) {
+/**
+ * 大きく見る画面で、拡大縮小のボタンを置く枠の内側の一番上の行(高さは ZOOM_BAND: 上の余白 8px・ボタン 28px・下の余白 4px)。
+ * 文書の中で図の操作のボタン(画像・大きく見る)を置いていた行と同じ所にする(大きく見る画面ではその行のボタンを外し、画像のボタンは画面の右上に出す)。
+ * 拡大縮小はその枠の図だけに効くので、画面の上の行ではなく枠ごとに持つ(続きの手順図のように、1つの画面に枠が何枚も並ぶ)。
+ * 図を動かす所の外に置き、図の箱や線に重ねない(右上に重ねると、等倍で入らない図では右上の部品を隠す)。left は行の左に置くもの(図の見出し)
+ */
+export function ZoomBand({ left, children }: { left?: ReactNode; children: ReactNode }) {
   return (
-    <div data-zoom-band className="flex justify-end pt-3">
+    <div data-zoom-band className="flex items-start gap-3 px-2 pt-2 pb-1">
+      <div className="min-w-0 flex-1 pl-1">{left}</div>
       {children}
     </div>
   )
@@ -272,7 +278,7 @@ type PaneProps = {
   onSettle?: (v: View, frame: { w: number; h: number }, center: { x: number; y: number }) => void
   /** 枠の左上に、図と一緒に動かさずに置くもの(列に結んだ状態遷移図の列のチップ)。図の側で、その高さの分を上に空けておく */
   corner?: ReactNode
-  /** 枠の内側の一番上の行(図を動かす所の上)に置く見出し(クラス図の種類のアイコン・ID・題)。同じ行の右端に図の操作のボタンが入る(FigureBar) */
+  /** 枠の内側の一番上の行(図を動かす所の上)に置く見出し(クラス図の種類のアイコン・ID・題)。同じ行の右端に、文書では図の操作のボタン(FigureBar)、大きく見る画面では拡大縮小のボタン(ZoomBand)が入る */
   head?: ReactNode
   /** 選ばなかった配置の大きさ(縮図の data-thumb-alts) */
   alts?: { width: number; height: number }[]
@@ -421,9 +427,11 @@ function OverlayPane({ width, height, label, wide = false, hold, onMove, onSettl
   useFocusFollow(box, true, (dx, dy) => (onMove?.(), setView((v) => ({ ...v, x: v.x + dx, y: v.y + dy }))))
   return (
     <>
-      {/* 枠。一番上の行(見出し)は図を動かす所の外に置き、図の箱や線に重ねない。行がなければ枠は図を動かす所だけ */}
+      {/* 枠。一番上の行(見出しと拡大縮小のボタン)は図を動かす所の外に置き、図の箱や線に重ねない */}
       <div className="overflow-hidden rounded-xl border border-line bg-panel">
-      <FigureBar className="px-3 pt-2.5">{head}</FigureBar>
+      <ZoomBand left={head}>
+        <ZoomButtons onOut={() => zoomAt(1 / STEP, frameW / 2, frameH / 2)} onIn={() => zoomAt(STEP, frameW / 2, frameH / 2)} onFit={() => fit()} />
+      </ZoomBand>
       <div
         ref={box}
         role="group"
@@ -455,9 +463,6 @@ function OverlayPane({ width, height, label, wide = false, hold, onMove, onSettl
         {corner && <div data-zoom-corner className="absolute top-3 left-3">{corner}</div>}
       </div>
       </div>
-      <ZoomBand>
-        <ZoomButtons onOut={() => zoomAt(1 / STEP, frameW / 2, frameH / 2)} onIn={() => zoomAt(STEP, frameW / 2, frameH / 2)} onFit={() => fit()} />
-      </ZoomBand>
     </>
   )
 }

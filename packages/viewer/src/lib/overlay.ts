@@ -8,11 +8,11 @@ export const OverlayCtx = createContext<number | null>(null)
 export const useOverlayHeight = () => useContext(OverlayCtx)
 
 /**
- * 大きく見る画面で、拡大縮小できる図(構成図・手順図・ZoomPane の図)の枠の下に空ける帯の高さ。拡大縮小のボタン(28px)と上の余白(12px)。
- * ボタンを枠の中の右下に重ねると、等倍で枠に入りきらない図では右下の部品に重なって読めない。大きく見る画面では枠をこの分だけ低くし、ボタンは枠の外の帯に置く
+ * 大きく見る画面で、拡大縮小できる図(構成図・手順図・ZoomPane の図)の枠の内側の一番上の行の高さ。拡大縮小のボタン(28px)と上下の余白(8px・4px)。
+ * ボタンを図の上に重ねると、等倍で枠に入りきらない図では端の部品に重なって読めない。図を動かす所をこの分だけ低くし、ボタンはその上の行に置く(components/ZoomPane の ZoomBand)
  */
 export const ZOOM_BAND = 40
-/** 拡大縮小できる図の枠に使える高さ。大きく見る画面では、下の帯(ZOOM_BAND)の分を引く。文書の中では null */
+/** 拡大縮小できる図の、図を動かす所に使える高さ。大きく見る画面では、上の行(ZOOM_BAND)の分を引く。文書の中では null */
 export const useZoomFrameHeight = () => {
   const h = useContext(OverlayCtx)
   return h === null ? null : h - ZOOM_BAND
