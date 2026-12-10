@@ -14,12 +14,36 @@ const LABEL_H = rem(1.25)
 const LANE_GAP = rem(0.75)
 /** 図の外周の余白(曲げた線やラベルが枠に触れないように) */
 const PAD = rem(0.75)
+/** ラベルと、ほかのラベル・ほかの線・状態の箱との最小の間(接して見えると、どの線のラベルか読み違える) */
+const STATE_LABEL_GAP = 4
+/** 線の終わりの、矢じりの長さ。ほかの線のラベルでここを隠さない */
+const TIP = rem(0.75)
 
-type Label = { text: string; x: number; y: number; w: number }
+/** きっかけのラベル。同じ向きの同じ2つの状態の間の線は1本にまとめるので、きっかけを行に並べる */
+type Label = { lines: string[]; x: number; y: number; w: number; h: number }
+/** 線を描く単位。書いた行のうち、from と to が同じものを1本にまとめたもの */
+type Way = { from: string; to: string; lines: string[] }
 /** dx・dy は、曲げた線やラベルが ELK の枠の左・上にはみ出す分のずらし(図全体をこの分だけ動かして描く) */
-type Laid = { width: number; height: number; dx: number; dy: number; nodes: { id: string; x: number; y: number; w: number }[]; edges: { d: string; label?: Label }[] }
+type Laid = { width: number; height: number; dx: number; dy: number; nodes: { id: string; x: number; y: number; w: number }[]; edges: { from: string; to: string; d: string; label?: Label }[] }
 
-const labelWidth = (text: string) => textWidth(text, FONT.fine, 500) + rem(0.75)
+const labelWidth = (lines: string[]) => Math.max(0, ...lines.map((t) => textWidth(t, FONT.fine, 500))) + rem(0.75)
+/** ラベルの2行目からの行の送り */
+const LABEL_LINE = rem(1)
+const labelHeight = (lines: string[]) => LABEL_H + Math.max(0, lines.length - 1) * LABEL_LINE
+
+/**
+ * 同じ向きの同じ2つの状態の間の線を1本にまとめる(RESERVED -> CANCELLING を PaymentFailed と「予約の期限切れ」の2行で書いたときなど)。
+ * 2本の線を両側へ膨らませて描くと、外側の線が隣の状態の脇を回り、ほかの線とラベルに重なるため。行き先が同じなら、どのきっかけでも同じ遷移なので1本で読める
+ */
+function ways(edges: StateEdge[]): Way[] {
+  const out = new Map<string, Way>()
+  for (const e of edges) {
+    const k = `${e.from}\u0000${e.to}`
+    const w = out.get(k) ?? out.set(k, { from: e.from, to: e.to, lines: [] }).get(k)!
+    if (e.label && !w.lines.includes(e.label)) w.lines.push(e.label)
+  }
+  return [...out.values()]
+}
 
 /** 3次ベジェの組(ELK の SPLINES)か折れ線の点列を、細かい点の並びにする(長さの中ほどを求めるため) */
 function samples(pts: Pt[]): Pt[] {
@@ -38,10 +62,10 @@ function samples(pts: Pt[]): Pt[] {
   return out
 }
 
-/** 点の並びの、長さでちょうど半分の所 */
-function halfway(line: Pt[]): Pt {
+/** 点の並びの、長さで t(0〜1)の所 */
+function along(line: Pt[], t: number): Pt {
   const seg = line.slice(1).map((p, i) => Math.hypot(p.x - line[i].x, p.y - line[i].y))
-  let left = seg.reduce((a, s) => a + s, 0) / 2
+  let left = seg.reduce((a, s) => a + s, 0) * t
   for (let i = 0; i < seg.length; i++) {
     if (left <= seg[i] && seg[i] > 0) {
       const t = left / seg[i]
@@ -60,19 +84,58 @@ function rim(c: Pt, hw: number, hh: number, d: Pt): Pt {
   return { x: c.x + dx * t, y: c.y + dy * t }
 }
 
-async function layout(edges: StateEdge[], aim: Aim): Promise<Laid> {
+/**
+ * 状態の並び。最初の状態からの深さ優先で、戻る線(たどっている途中の状態へ戻る線)だけを逆向きと見なし、残りの線の向きに沿って並べる
+ * (同じ順になれる所は書いた順)。ELK には書いた順を流れの向きとして渡すので、初めて出た順のままだと、先に終わりの状態
+ * (PENDING -> CANCELLED)を書いただけで、後の CANCELLING -> CANCELLED が戻る線として上へ逆流し、無関係な状態の脇を回る
+ */
+function stateOrder(edges: Way[]): string[] {
   const names = [...new Set(edges.flatMap((e) => [e.from, e.to]))]
-  const widest = Math.max(0, ...edges.map((e) => (e.label ? labelWidth(e.label) : 0)))
+  const out = new Map(names.map((n) => [n, edges.filter((e) => e.from === n && e.to !== n).map((e) => e.to)]))
+  const back = new Set<string>()
+  const state = new Map<string, "open" | "done">()
+  const visit = (n: string) => {
+    state.set(n, "open")
+    for (const m of out.get(n)!) {
+      if (state.get(m) === "open") back.add(`${n}\u0000${m}`)
+      else if (!state.has(m)) visit(m)
+    }
+    state.set(n, "done")
+  }
+  for (const n of names) if (!state.has(n)) visit(n)
+  const fwd = edges.filter((e) => e.from !== e.to && !back.has(`${e.from}\u0000${e.to}`))
+  const indeg = new Map(names.map((n) => [n, fwd.filter((e) => e.to === n).length]))
+  const order: string[] = []
+  while (order.length < names.length) {
+    const next = names.find((n) => !order.includes(n) && indeg.get(n) === 0) ?? names.find((n) => !order.includes(n))!
+    order.push(next)
+    for (const e of fwd) if (e.from === next) indeg.set(e.to, indeg.get(e.to)! - 1)
+  }
+  return order
+}
+
+async function layout(written: StateEdge[], aim: Aim): Promise<Laid> {
+  const edges = ways(written)
+  const names = stateOrder(edges)
+  const widest = Math.max(0, ...edges.map((e) => (e.lines.length ? labelWidth(e.lines) : 0)))
+  const tallest = Math.max(0, ...edges.map((e) => (e.lines.length ? labelHeight(e.lines) : 0)))
+  // 縦に流すとき、同じ段に並ぶ状態の間はラベルの半分の幅だけ空ける(1つの状態から分かれる線は、下の状態どうしが離れるほど早く分かれ、
+  // 線の中ほどのラベルが横に並べる。詰めると、隣どうしのラベルが重なるか、矢じりの上に押し出される)
+  const sideGap = aim.dir === "DOWN" ? Math.max(rem(1.75), widest / 2) : rem(1.75)
   const graph: ElkNode = {
     id: "root",
     layoutOptions: {
       "elk.algorithm": "layered",
-      ...aimOptions(aim, Math.max(...names.map((n) => textWidth(n, FONT.sm, 600) + PAD_X)), rem(1.75)),
+      ...aimOptions(aim, Math.max(...names.map((n) => textWidth(n, FONT.sm, 600) + PAD_X)), sideGap),
       "elk.edgeRouting": "SPLINES",
       // ラベルは ELK に置かせず、線の中ほどに自分で置く(ELK の inline のラベルは段の間の1列に並び、どの線のものか読めない)。
       // その分、横に流すときは段の間をいちばん長いラベルが線の上に乗る幅だけ空ける
-      "elk.layered.spacing.nodeNodeBetweenLayers": String(Math.max(rem(4.5), aim.dir === "DOWN" ? 0 : widest + rem(2))),
-      "elk.spacing.nodeNode": String(rem(1.75)),
+      // 縦に流すときは、同じ状態から分かれる線のラベルが横に並びきらなくても上下にずらして置けるよう、いちばん高いラベルの上下に1行のラベルが入る高さを空ける
+      "elk.layered.spacing.nodeNodeBetweenLayers": String(Math.max(rem(4.5), aim.dir === "DOWN" ? tallest + 2 * (LABEL_H + 2 * STATE_LABEL_GAP) : widest + rem(2))),
+      "elk.spacing.nodeNode": String(sideGap),
+      // 段をまたぐ線は、状態の箱からラベルの半分の幅より離して通す(縦に流すとラベルは線をまたいで横に広がるので、近いと
+      // その線のラベルが隣の箱に、隣の線のラベルがその線にかかる)
+      ...(aim.dir === "DOWN" ? { "elk.spacing.edgeNode": String(widest / 2 + STATE_LABEL_GAP * 2) } : {}),
       // 書いた順を流れの向きとして読む: 先に書いた状態から後の状態へが順向き、逆は戻る線。
       // 最初に書いた状態(始まり)を先頭の段に置く(既定の判断だと、戻る線の多い状態が先頭に来て、始まりが中段に埋もれる)
       "elk.layered.cycleBreaking.strategy": "MODEL_ORDER",
@@ -90,7 +153,7 @@ async function layout(edges: StateEdge[], aim: Aim): Promise<Laid> {
     return { x: n.x + n.w / 2, y: n.y + NODE_H / 2 }
   }
   // 同じ2つの状態の間の線(向きは問わない)を組にする。2本以上の組は重ならないよう、両側へ曲げて離す
-  const pair = (e: StateEdge) => [e.from, e.to].sort().join("\u0000")
+  const pair = (e: Way) => [e.from, e.to].sort().join("\u0000")
   const groups = new Map<string, number[]>()
   edges.forEach((e, i) => e.from !== e.to && groups.set(pair(e), [...(groups.get(pair(e)) ?? []), i]))
   const offset = new Map<number, number>()
@@ -100,7 +163,7 @@ async function layout(edges: StateEdge[], aim: Aim): Promise<Laid> {
     const len = Math.hypot(b.x - a.x, b.y - a.y) || 1
     const n = { x: -(b.y - a.y) / len, y: (b.x - a.x) / len }
     // 線と直角の向きに測ったラベルの半分の幅。隣の線のラベルどうしが重ならない間隔で並べ、組の真ん中を2つの状態を結ぶ直線に合わせる
-    const half = g.map((i) => (edges[i].label ? (Math.abs(n.x) * labelWidth(edges[i].label!)) / 2 + (Math.abs(n.y) * LABEL_H) / 2 : rem(0.25)))
+    const half = g.map((i) => (edges[i].lines.length ? (Math.abs(n.x) * labelWidth(edges[i].lines)) / 2 + (Math.abs(n.y) * labelHeight(edges[i].lines)) / 2 : rem(0.25)))
     const pos = [0]
     for (let k = 1; k < g.length; k++) pos.push(pos[k - 1] + half[k - 1] + half[k] + LANE_GAP)
     const mid = (pos[0] + pos.at(-1)!) / 2
@@ -132,17 +195,65 @@ async function layout(edges: StateEdge[], aim: Aim): Promise<Laid> {
         return { x: (1 - u) * (1 - u) * s.x + 2 * (1 - u) * u * c.x + u * u * t.x, y: (1 - u) * (1 - u) * s.y + 2 * (1 - u) * u * c.y + u * u * t.y }
       })
     }
-    // ラベルは、その線の長さの中ほどに置く(どの線のきっかけかを、線に乗っている位置で読めるように)
-    const h = halfway(line)
-    const w = e.label ? labelWidth(e.label) : 0
-    return { d, line, label: e.label ? { text: e.label, x: h.x - w / 2, y: h.y - LABEL_H / 2, w } : undefined }
+    return { d, line }
   })
+  // ラベルは、その線の長さの中ほどに置く(どの線のきっかけかを、線に乗っている位置で読めるように)。
+  // 中ほどがほかのラベル・ほかの線・状態の箱・矢じりに STATE_LABEL_GAP より近ければ、自分の線に乗せたまま前後へずらす。
+  // どこも空かなければ、ぶつかる点の一番少ない所にする
+  type Box = { x: number; y: number; w: number; h: number }
+  const boxes: Box[] = nodes.map((n) => ({ x: n.x, y: n.y, w: n.w, h: NODE_H }))
+  const near = (b: Box, p: Pt) => p.x > b.x - STATE_LABEL_GAP && p.x < b.x + b.w + STATE_LABEL_GAP && p.y > b.y - STATE_LABEL_GAP && p.y < b.y + b.h + STATE_LABEL_GAP
+  const touch = (a: Box, b: Box) => a.x < b.x + b.w + STATE_LABEL_GAP && b.x < a.x + a.w + STATE_LABEL_GAP && a.y < b.y + b.h + STATE_LABEL_GAP && b.y < a.y + a.h + STATE_LABEL_GAP
+  // 矢じりは線の終わりの TIP の長さ。自分の線のラベルでも隠さない
+  const tips = laidEdges.map((e) => {
+    const end = e.line.at(-1)
+    return end ? e.line.filter((p) => Math.hypot(p.x - end.x, p.y - end.y) <= TIP) : []
+  })
+  // 線の長さの 50% から、前後へ 4% ずつ 14%〜86% まで
+  const ts = [0.5, ...Array.from({ length: 9 }, (_, k) => [0.5 - (k + 1) * 0.04, 0.5 + (k + 1) * 0.04]).flat()]
+  const placeAll = (order: number[]) => {
+    const placed: Box[] = []
+    const labels: (Label | undefined)[] = edges.map(() => undefined)
+    let cost = 0
+    for (const i of order) {
+      const e = edges[i]
+      if (!e.lines.length) continue
+      const w = labelWidth(e.lines)
+      const lh = labelHeight(e.lines)
+      const others = laidEdges.flatMap((o, j) => (j === i ? tips[j] : o.line))
+      let best: { b: Box; n: number } | undefined
+      for (const t of ts) {
+        const c = along(laidEdges[i].line, t)
+        const b = { x: c.x - w / 2, y: c.y - lh / 2, w, h: lh }
+        const n = placed.filter((o) => touch(b, o)).length * 1000 + boxes.filter((o) => touch(b, o)).length * 1000 + others.filter((p) => near(b, p)).length
+        if (!best || n < best.n) best = { b, n }
+        if (n === 0) break
+      }
+      placed.push(best!.b)
+      cost += best!.n
+      labels[i] = { lines: e.lines, x: best!.b.x, y: best!.b.y, w, h: lh }
+    }
+    return { labels, cost }
+  }
+  // 先に置いたラベルが後のラベルの置き場所をふさぐことがあるので、置く順を何通りか試し、ぶつかりの一番少ないものにする
+  //(大きい順・小さい順・書いた順・その逆。ラベルは多くても十数個なので、全部試しても軽い)
+  const size = (i: number) => labelWidth(edges[i].lines) * labelHeight(edges[i].lines)
+  const idx = edges.map((_, i) => i)
+  const orders = [[...idx].sort((p, q) => size(q) - size(p)), [...idx].sort((p, q) => size(p) - size(q)), idx, [...idx].reverse()]
+  let labels: (Label | undefined)[] = []
+  let least = Infinity
+  for (const o of orders) {
+    const r = placeAll(o)
+    if (r.cost < least) [labels, least] = [r.labels, r.cost]
+    if (least === 0) break
+  }
+  const laid = laidEdges.map((e, i) => ({ ...e, label: labels[i] }))
   // 曲げた線とラベルが ELK の枠からはみ出す分だけ、図を広げてずらす
-  const xs = [0, out.width ?? 0, ...laidEdges.flatMap((e) => [...e.line.map((p) => p.x), ...(e.label ? [e.label.x - PAD, e.label.x + e.label.w + PAD] : [])])]
-  const ys = [0, out.height ?? 0, ...laidEdges.flatMap((e) => [...e.line.map((p) => p.y), ...(e.label ? [e.label.y - PAD, e.label.y + LABEL_H + PAD] : [])])]
+  const xs = [0, out.width ?? 0, ...laid.flatMap((e) => [...e.line.map((p) => p.x), ...(e.label ? [e.label.x - PAD, e.label.x + e.label.w + PAD] : [])])]
+  const ys = [0, out.height ?? 0, ...laid.flatMap((e) => [...e.line.map((p) => p.y), ...(e.label ? [e.label.y - PAD, e.label.y + e.label.h + PAD] : [])])]
   const dx = -Math.min(...xs)
   const dy = -Math.min(...ys)
-  return { width: Math.max(...xs) + dx, height: Math.max(...ys) + dy, dx, dy, nodes, edges: laidEdges.map(({ d, label }) => ({ d, label })) }
+  return { width: Math.max(...xs) + dx, height: Math.max(...ys) + dy, dx, dy, nodes, edges: laid.map(({ d, label }, i) => ({ from: edges[i].from, to: edges[i].to, d, label })) }
 }
 
 /** ELK の SPLINES の点列(始点・制御点の組・終点)を、3次ベジェの path にする。組にならない点列は折れ線で結ぶ */
@@ -177,16 +288,18 @@ export function StateDiagram({ edges }: { edges: StateEdge[] }) {
         <g transform={`translate(${laid.dx},${laid.dy})`}>
         {/* 並べ直したときは、線と札を新しい配置で描き直して浮かび上がらせ、状態の箱は新しい位置へ動かす */}
         {laid.edges.map((e, i) => (
-          <path key={`${i}:${laid.width}x${laid.height}`} data-state-edge={i} d={e.d} fill="none" className="animate-page-in stroke-muted-foreground motion-reduce:animate-none" strokeWidth={1.5} markerEnd="url(#state-arrow)" />
+          <path key={`${i}:${laid.width}x${laid.height}`} data-state-edge={i} data-from={e.from} data-to={e.to} d={e.d} fill="none" className="animate-page-in stroke-muted-foreground motion-reduce:animate-none" strokeWidth={1.5} markerEnd="url(#state-arrow)" />
         ))}
         {laid.edges.map(
           (e, i) =>
             e.label && (
               <g key={`${i}:${laid.width}x${laid.height}`} data-state-label={i} className="animate-page-in motion-reduce:animate-none">
-                <rect x={e.label.x} y={e.label.y} width={e.label.w} height={LABEL_H} rx={4} className="fill-panel stroke-line" />
-                <text x={e.label.x + e.label.w / 2} y={e.label.y + LABEL_H / 2} textAnchor="middle" dominantBaseline="central" className="fill-muted-foreground text-fine font-medium">
-                  {e.label.text}
-                </text>
+                <rect x={e.label.x} y={e.label.y} width={e.label.w} height={e.label.h} rx={4} className="fill-panel stroke-line" />
+                {e.label.lines.map((t, k) => (
+                  <text key={k} x={e.label!.x + e.label!.w / 2} y={e.label!.y + LABEL_H / 2 + k * LABEL_LINE} textAnchor="middle" dominantBaseline="central" className="fill-muted-foreground text-fine font-medium">
+                    {t}
+                  </text>
+                ))}
               </g>
             ),
         )}

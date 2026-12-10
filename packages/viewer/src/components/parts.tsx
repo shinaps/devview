@@ -371,9 +371,55 @@ function CodePath({ c, className }: { c: CodeRef; className?: string }) {
   )
 }
 
-/** 差分の片側の1行。n は行番号(差分の見出しがなく分からなければ undefined) */
-type DiffCell = { kind: "-" | "+" | " "; n?: number; tokens: Token[] }
-type DiffRow = { gap: true } | { left?: DiffCell; right?: DiffCell }
+/** 差分の片側の1行。n は行番号(差分の見出しがなく分からなければ undefined)。word は行の中で変わった所(文字の位置の [始め, 終わり)) */
+type DiffCell = { kind: "-" | "+" | " "; n?: number; tokens: Token[]; word?: [number, number][] }
+type DiffLine = { left?: DiffCell; right?: DiffCell }
+type DiffRow = { gap: true } | DiffLine
+
+/** 行の中の変わった所を語の単位で比べる(文字の単位だと、語の途中だけが強調されて読みにくい)。語より長い行は比べない(LCS の表が大きくなりすぎる) */
+const WORD = /[\p{L}\p{N}_]+|\s+|[^\p{L}\p{N}_\s]/gu
+const MAX_WORDS = 400
+
+/**
+ * 組にした消した行と足した行の、変わった所(語の並びの最長共通部分列に入らない語)。間が空白だけの変わった所は1つにつなぐ。
+ * 同じ所(空白を除く)が長い方の 1/3 に満たない行は書き直しとみなし、強調しない(行のほとんどが強調で埋まると、どこが変わったかの手がかりにならない)
+ */
+function wordChange(a: string, b: string): { a?: [number, number][]; b?: [number, number][] } {
+  const x = a.match(WORD) ?? []
+  const y = b.match(WORD) ?? []
+  if (x.length > MAX_WORDS || y.length > MAX_WORDS) return {}
+  // 後ろから埋める LCS の表。L[i][j] = x[i..] と y[j..] の共通部分列の長さ
+  const L = Array.from({ length: x.length + 1 }, () => new Uint16Array(y.length + 1))
+  for (let i = x.length - 1; i >= 0; i--) for (let j = y.length - 1; j >= 0; j--) L[i][j] = x[i] === y[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1])
+  const keepX = new Array<boolean>(x.length).fill(false)
+  const keepY = new Array<boolean>(y.length).fill(false)
+  for (let i = 0, j = 0; i < x.length && j < y.length; )
+    if (x[i] === y[j]) {
+      keepX[i++] = true
+      keepY[j++] = true
+    } else if (L[i + 1][j] >= L[i][j + 1]) i++
+    else j++
+  const solid = (ws: string[], keep: boolean[]) => ws.reduce((n, w, i) => n + (keep[i] && !/^\s/.test(w) ? w.length : 0), 0)
+  const all = (t: string) => t.replace(/\s/g, "").length
+  if (solid(x, keepX) * 3 < Math.max(all(a), all(b))) return {}
+  const ranges = (t: string, ws: string[], keep: boolean[]) => {
+    const out: [number, number][] = []
+    let at = 0
+    ws.forEach((w, i) => {
+      const start = at
+      at += w.length
+      // 空白だけの語は強調しない(変わった所の端に、空白の強調が残る)
+      if (keep[i] || /^\s+$/.test(w)) return
+      const last = out.at(-1)
+      // 直前の変わった所との間が空白だけなら、つなぐ
+      if (last && /^\s*$/.test(t.slice(last[1], start))) last[1] = at
+      else out.push([start, at])
+    })
+    return out.length ? out : undefined
+  }
+  return { a: ranges(a, x, keepX), b: ranges(b, y, keepY) }
+}
+const lineText = (tokens: Token[] = []) => tokens.map((t) => t.content).join("")
 
 /**
  * unified diff を左右に並べる行にする。消した行の並びと、その直後に足した行の並びを上から順に組にし、
@@ -395,7 +441,15 @@ function splitDiff(diff: string, path: string): DiffRow[] {
   let dels: DiffCell[] = []
   let adds: DiffCell[] = []
   const flush = () => {
-    for (let i = 0; i < Math.max(dels.length, adds.length); i++) rows.push({ left: dels[i], right: adds[i] })
+    for (let i = 0; i < Math.max(dels.length, adds.length); i++) {
+      const [left, right] = [dels[i], adds[i]]
+      if (left && right) {
+        const w = wordChange(lineText(left.tokens), lineText(right.tokens))
+        left.word = w.a
+        right.word = w.b
+      }
+      rows.push({ left, right })
+    }
     dels = []
     adds = []
   }
@@ -449,7 +503,7 @@ export const DIFF_NUM = { "-": "text-err", "+": "text-new", " ": "text-faint" }
 function mirror(pane: HTMLElement) {
   if (pane.dataset.synced === String(pane.scrollLeft)) return
   delete pane.dataset.synced
-  for (const other of pane.closest("[data-split-diff]")?.querySelectorAll<HTMLElement>("[data-diff-pane]") ?? [])
+  for (const other of pane.closest("[data-diff-hunk]")?.querySelectorAll<HTMLElement>("[data-diff-pane]") ?? [])
     if (other !== pane && other.scrollLeft !== pane.scrollLeft) {
       other.scrollLeft = pane.scrollLeft
       other.dataset.synced = String(other.scrollLeft)
@@ -460,7 +514,7 @@ function mirror(pane: HTMLElement) {
  * 差分の片側(変更前か変更後)、または追加だけ・削除だけの差分の1枚。行番号の列は横にスクロールしても左に留める(どの行かを見失わないように)。
  * 行は折り返さないので高さが揃い、左右の同じ行が同じ高さに並ぶ。空の側は地の色を変えて、行がないことを示す
  */
-function DiffPane({ rows, side, numW, divided }: { rows: DiffRow[]; side: "left" | "right"; numW: string; divided?: boolean }) {
+function DiffPane({ rows, side, numW, divided }: { rows: DiffLine[]; side: "left" | "right"; numW: string; divided?: boolean }) {
   const ref = useRef<HTMLDivElement>(null)
   // 枠の外に続きがある向き。macOS ではスクロールバーが隠れるので、端をフェードさせて、はみ出していることに気づけるようにする
   const [more, setMore] = useState({ left: false, right: false })
@@ -496,7 +550,6 @@ function DiffPane({ rows, side, numW, divided }: { rows: DiffRow[]; side: "left"
       >
         <div className="grid w-max min-w-full" style={{ gridTemplateColumns: `${numW} minmax(max-content, 1fr)` }}>
           {rows.map((r, i) => {
-            if ("gap" in r) return <div key={i} aria-hidden="true" className="col-span-2 my-1.5 h-px bg-line" />
             const cell = r[side]
             if (!cell) return <div key={i} className="col-span-2 h-5 bg-soft" />
             return (
@@ -505,7 +558,7 @@ function DiffPane({ rows, side, numW, divided }: { rows: DiffRow[]; side: "left"
                   {cell.n ?? (cell.kind === " " ? "" : cell.kind)}
                 </span>
                 <span data-line={cell.kind} className={cn("pr-3 whitespace-pre", DIFF_BG[cell.kind])}>
-                  <CodeLine tokens={cell.tokens} />
+                  <CodeLine tokens={cell.tokens} word={cell.word} kind={cell.kind} />
                 </span>
               </Fragment>
             )
@@ -519,15 +572,138 @@ function DiffPane({ rows, side, numW, divided }: { rows: DiffRow[]; side: "left"
   )
 }
 
-/** 色付けしたコードの1行。fontStyle は shiki のビット(1: 斜体, 2: 太字) */
-export function CodeLine({ tokens = [] }: { tokens?: Token[] }) {
+/**
+ * 最初の表示で、行の中の変わった所(data-word)が左右とも見える位置まで横に動かしておく。列が狭いと、変わった所が右端の外にあって
+ * 見落とされる(実際に、行の後ろの方に引数を足した変更が、レビューで読み飛ばされた)。
+ * 左右は連動したまま同じ位置にする。位置は、見て分かる変わった所が一番多くなる所を選ぶ。変更後(右)の数、変更前(左)の数、
+ * 右・左の見える幅、左に近い方の順に比べる(両方が入るなら両方が、入らなければ変更後が、なるべく多く見える)。
+ * 変わった所が初めから見えているなら動かさない(0 のまま)。端のフェード(FADE。w-8)の下は見えない所として数える
+ */
+function fitHunk(panes: HTMLElement[]) {
+  const FADE = 32
+  const measure = (p: HTMLElement) => {
+    const base = p.getBoundingClientRect().left - p.scrollLeft
+    const words = [...p.querySelectorAll<HTMLElement>("[data-word]")].map((w) => {
+      const r = w.getBoundingClientRect()
+      return { a: r.left - base, b: r.right - base }
+    })
+    return { words, gutter: p.querySelector<HTMLElement>(".sticky")?.offsetWidth ?? 0, width: p.clientWidth, max: p.scrollWidth - p.clientWidth }
+  }
+  const sides = panes.map(measure)
+  if (!sides.some((x) => x.words.length) || !sides[0].width) return
+  // 位置 s のとき、片側の変わった所ごとの見える幅(留めた行番号の右から右端まで。スクロールした分があれば左のフェード、続きがあれば右のフェードを除く)
+  const shown = (x: (typeof sides)[number], s: number) => {
+    const at = Math.min(s, Math.max(0, x.max))
+    const lo = at + x.gutter + (at > 1 ? FADE : 0)
+    const hi = at + x.width - (at < x.max - 1 ? FADE : 0)
+    return x.words.map((w) => ({ px: Math.max(0, Math.min(w.b, hi) - Math.max(w.a, lo)), w: w.b - w.a }))
+  }
+  // 見て分かる変わった所の数(全部か、40px 以上見えていれば数える)と、見える幅の合計。1px 未満の差は同じとみなす(小数の差で、わずかに動かす位置を選ばないように)
+  const seen = (x: (typeof sides)[number] | undefined, s: number) => {
+    const v = x ? shown(x, s) : []
+    return [v.filter((y) => y.px >= Math.min(40, y.w - 0.5)).length, Math.round(v.reduce((n, y) => n + y.px, 0))]
+  }
+  // 候補は、0 と、変わった所の始めを左に・終わりを右に合わせる位置
+  const tries = [0, ...sides.flatMap((x) => x.words.flatMap((w) => [w.a - x.gutter - FADE, w.b - x.width + FADE]))].map((s) => Math.max(0, Math.round(s)))
+  const right = sides[sides.length - 1]
+  const left = sides.length === 2 ? sides[0] : undefined
+  const score = (s: number) => {
+    const [rn, rpx] = seen(right, s)
+    const [ln, lpx] = seen(left, s)
+    return [rn, ln, rpx, lpx, -s]
+  }
+  const better = (p: number[], q: number[]) => (p.map((v, i) => v - q[i]).find((d) => d !== 0) ?? 0) > 0
+  let s = 0
+  for (const t of tries) if (better(score(t), score(s))) s = t
+  // フェードの幅ほど動かしても見て分かる数が変わらないなら、動かさない(見える幅がわずかに増えるだけで、行の頭が切れる)
+  const [a, b] = [score(s), score(0)]
+  if (s <= FADE && a[0] === b[0] && a[1] === b[1]) s = 0
+  for (const p of panes) {
+    p.scrollLeft = s
+    // 合わせた位置を覚えさせ、届く scroll で相手を動かし返さない(mirror)。短い側が端で止まっても、長い側を引き戻さない
+    p.dataset.synced = String(p.scrollLeft)
+    // フェードを付け直す(scroll は非同期で、隠れた画面では届かないこともある)
+    p.dispatchEvent(new Event("scroll"))
+  }
+}
+
+/** 見出し(hunk)1つ分の左右。最初の表示と、人が横に動かすまでの幅の変化・文字の読み込みのたびに、変わった所が見える位置に合わせる */
+function DiffHunk({ rows, sides, numW }: { rows: DiffLine[]; sides: ("left" | "right")[]; numW: string }) {
+  const ref = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const panes = [...el.querySelectorAll<HTMLElement>("[data-diff-pane]")]
+    // 人が触ったら、それ以降は合わせ直さない。scroll では見分けない(行の短い側が、幅の変化で端に押し戻されたときにも scroll が来る)
+    let touched = false
+    const touch = () => (touched = true)
+    const input = ["wheel", "pointerdown", "keydown", "touchstart"] as const
+    for (const e of input) el.addEventListener(e, touch, { passive: true })
+    const fit = () => touched || fitHunk(panes)
+    // 最初の合わせは ResizeObserver の最初の知らせで行う(描いた直後にまとめて来る。描く途中で見出しごとに配置を測らせない)
+    let live = true
+    document.fonts?.ready.then(() => live && fit())
+    // 枠の幅と、行の幅(文字の読み込みで変わる)の変化で合わせ直す
+    const ro = new ResizeObserver(fit)
+    ro.observe(el)
+    for (const p of panes) if (p.firstElementChild) ro.observe(p.firstElementChild)
+    return () => {
+      live = false
+      ro.disconnect()
+      for (const e of input) el.removeEventListener(e, touch)
+    }
+  }, [])
+  return (
+    <div ref={ref} data-diff-hunk className={cn("grid", sides.length === 2 ? "grid-cols-2" : "grid-cols-1")}>
+      {sides.map((side, i) => (
+        <DiffPane key={side} rows={rows} side={side} numW={numW} divided={i > 0} />
+      ))}
+    </div>
+  )
+}
+
+const DIFF_WORD = { "-": "rounded-sm bg-err/30", "+": "rounded-sm bg-new/30", " ": "" }
+
+/**
+ * 色付けしたコードの1行。fontStyle は shiki のビット(1: 斜体, 2: 太字)。
+ * word があれば、その範囲(行の中で変わった所)を差分の色で強調する。色付けの区切りが範囲の端をまたぐときは、端で分ける
+ */
+export function CodeLine({ tokens = [], word = [], kind = " " }: { tokens?: Token[]; word?: [number, number][]; kind?: DiffCell["kind"] }) {
+  // 色付けの区切りを、変わった所の端でも分け、区切りごとに入る変わった所の番号(-1 は外)を持たせる
+  const pieces: { t: Token; text: string; w: number }[] = []
+  const edges = word.flat()
+  let at = 0
+  for (const t of tokens) {
+    const cuts = [...new Set([0, t.content.length, ...edges.map((e) => e - at)])].filter((c) => c >= 0 && c <= t.content.length).sort((x, y) => x - y)
+    for (let i = 1; i < cuts.length; i++) {
+      const start = at + cuts[i - 1]
+      pieces.push({ t, text: t.content.slice(cuts[i - 1], cuts[i]), w: word.findIndex(([s, e]) => start >= s && start < e) })
+    }
+    at += t.content.length
+  }
+  const draw = ({ t, text }: (typeof pieces)[number], key: number) => (
+    <span key={key} style={{ color: t.color, fontStyle: t.fontStyle && t.fontStyle & 1 ? "italic" : undefined, fontWeight: t.fontStyle && t.fontStyle & 2 ? 600 : undefined }}>
+      {text}
+    </span>
+  )
+  // 変わった所は1つずつまとめて囲む(角の丸みも、位置を測るのも、変わった所ごとに1つ)
+  const groups: (typeof pieces)[] = []
+  for (const p of pieces) {
+    const last = groups.at(-1)
+    if (last && last[0].w === p.w) last.push(p)
+    else groups.push([p])
+  }
   return (
     <span className="whitespace-pre">
-      {tokens.map((t, i) => (
-        <span key={i} style={{ color: t.color, fontStyle: t.fontStyle && t.fontStyle & 1 ? "italic" : undefined, fontWeight: t.fontStyle && t.fontStyle & 2 ? 600 : undefined }}>
-          {t.content}
-        </span>
-      ))}
+      {groups.map((g, i) =>
+        g[0].w < 0 ? (
+          <Fragment key={i}>{g.map(draw)}</Fragment>
+        ) : (
+          <span key={i} data-word={kind} className={DIFF_WORD[kind]}>
+            {g.map(draw)}
+          </span>
+        ),
+      )}
       {!tokens.some((t) => t.content) && " "}
     </span>
   )
@@ -542,7 +718,8 @@ export function CodeBlock({ code }: { code: CodeRef }) {
 /**
  * 左右に並べた差分。エディタの差分の見え方に合わせる:
  * - 左右はいつも同じ幅(区切りは枠の真ん中)。行番号の列の幅も左右で揃える(中身の長さで幅が変わらない)
- * - 横のスクロールは片側ずつ持ち、片側を動かすともう片側も同じだけ動く。行番号は動かない。縦はページのスクロールのまま
+ * - 横のスクロールは見出し(hunk)ごと・片側ずつ持ち、片側を動かすともう片側も同じだけ動く。行番号は動かない。縦はページのスクロールのまま。
+ *   見出しごとに分けるのは、変わった所の横の位置が見出しごとに違うため(最初の表示で、見出しごとに変わった所が見える位置まで動かしておく)
  * - 追加だけ(新規ファイルなど)・削除だけの差分は左右に分けず、枠の幅いっぱいの1枚で出す(片側が丸ごと空いたまま幅の半分を取り、
  *   もう片側のコードが狭く切れてしまうため)
  */
@@ -556,14 +733,19 @@ function SplitDiff({ code }: { code: CodeRef }) {
   const digits = Math.max(1, ...rows.flatMap((r) => ("gap" in r ? [] : [r.left?.n, r.right?.n].map((n) => String(n ?? "").length))))
   // 行番号の桁数 + 左右の余白(pl-3・pr-2)
   const numW = `calc(${digits}ch + 1.25rem)`
+  // 見出し(hunk)ごとの行。行が続かない見出しの所(gap)で分ける
+  const hunks = rows.reduce<DiffLine[][]>((hs, r) => ("gap" in r ? [...hs, []] : (hs[hs.length - 1].push(r), hs)), [[]])
   return (
     <figure data-copy={codeKey(code)} className="overflow-hidden rounded-lg border border-line bg-panel">
       <figcaption className="border-b border-line bg-soft px-3 py-1.5">
         <CodePath c={code} />
       </figcaption>
-      <pre data-split-diff className={cn("grid font-mono text-xs leading-5 [font-variant-ligatures:none]", sides.length === 2 ? "grid-cols-2" : "grid-cols-1")}>
-        {sides.map((side, i) => (
-          <DiffPane key={side} rows={rows} side={side} numW={numW} divided={i > 0} />
+      <pre data-split-diff className="font-mono text-xs leading-5 [font-variant-ligatures:none]">
+        {hunks.map((h, i) => (
+          <Fragment key={i}>
+            {i > 0 && <div aria-hidden="true" className="h-px bg-line" />}
+            <DiffHunk rows={h} sides={sides} numW={numW} />
+          </Fragment>
         ))}
       </pre>
     </figure>
