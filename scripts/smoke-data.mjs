@@ -232,6 +232,8 @@ export async function checkTableCards({ failures }, page) {
  */
 export async function checkLineCharts({ failures }, page) {
   const fail = (m) => failures.push(`[データ ${page.viewportSize().width}] ${m}`)
+  // full だけの組は checkDataParts を通らずにここへ来るので、節を引く関数もここで入れる
+  await page.evaluate(`window.__section = ${SECTION}`)
   const r = await page.evaluate(() =>
     ["line-chart", "line-chartstacked"].flatMap((k) => window.__section(k)).flatMap((e) => [...e.querySelectorAll("figure[data-chart-series]")]).map((fig) => {
       const legend = fig.querySelector("[data-chart-legend]")?.textContent ?? ""
