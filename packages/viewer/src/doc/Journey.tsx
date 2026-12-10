@@ -5,6 +5,7 @@ import { Markdown } from "../components/Markdown"
 import { rem } from "../lib/measure"
 import { cn } from "../lib/utils"
 import { LANE_COLORS } from "./laneKit"
+import { LaneAttach } from "./LaneAttach"
 
 /** 満足度の顔。色だけでなく顔の形で 1〜5 を見分ける */
 const FACE = {
@@ -66,6 +67,7 @@ export function Journey({ journey }: { journey: JourneyData }) {
         {steps.map((s, i) => (
           <div key={i} data-journey-step className="border-t border-line pt-2 leading-snug" style={{ gridColumn: i + 1 }}>
             <Markdown text={s.text} inline />
+            <LaneAttach ids={s.attach} />
             {s.actors.length > 0 && (
               <div className="mt-1.5 flex flex-wrap gap-1">
                 {s.actors.map((a) => (

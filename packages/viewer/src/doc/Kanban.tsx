@@ -3,6 +3,7 @@ import { ChevronDown, ChevronsDown, ChevronsUp, ChevronUp, Equal, UserRound } fr
 import { Badge } from "@/components/ui/badge"
 import { Markdown } from "../components/Markdown"
 import { cn } from "../lib/utils"
+import { LaneAttach } from "./LaneAttach"
 
 /** 優先度の印。色だけでなく矢印の向きと数で段を見分ける(高いほど上向きの矢印が増える) */
 const PRIORITY = [
@@ -35,6 +36,7 @@ export function Kanban({ kanban }: { kanban: KanbanData }) {
                 <article key={i} data-kanban-card className="rounded-md border border-line bg-raised px-3 py-2 leading-snug shadow-xs">
                   <div className="text-ink">
                     <Markdown text={card.title} inline />
+                    <LaneAttach ids={card.attach} />
                   </div>
                   {(card.assignee || p || card.id) && (
                     <div className="mt-1.5 flex flex-wrap items-center gap-1.5">

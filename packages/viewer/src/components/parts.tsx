@@ -1,6 +1,6 @@
 import { lineInDiff, PROVIDERS, ReviewStatus, STATUS_LABEL, type ChangeKind, type CodeRef, type ComponentKind, type ComponentStatus, type Impact, type Provider, type ReviewStatusKind } from "@shinaps/devview-schema"
 import { cva, type VariantProps } from "class-variance-authority"
-import { Activity, AppWindow, Archive, ArrowDownToLine, ArrowUpFromLine, Bot, Box, ChartColumnBig, CircleAlert, CircleCheck, CircleDashed, Cpu, Database, OctagonX, TriangleAlert, DatabaseZap, FileCode, FileJson, Globe, IdCard, KeyRound, ListOrdered, LockKeyhole, Monitor, RadioTower, Sparkles, Split, SquareDashed, SquareTerminal, Waves, Zap, type LucideIcon } from "lucide-react"
+import { Activity, AppWindow, Archive, ArrowDownToLine, ArrowUpFromLine, Bot, Box, ChartColumnBig, CircleAlert, CircleCheck, CircleDashed, Cpu, Database, OctagonX, TriangleAlert, DatabaseZap, FileCode, FileJson, Globe, IdCard, KeyRound, Layers, ListOrdered, LockKeyhole, Monitor, RadioTower, Sparkles, Split, SquareDashed, SquareTerminal, Waves, Zap, type LucideIcon } from "lucide-react"
 import { Fragment, useCallback, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type ReactElement, type ReactNode } from "react"
 import { isInkIcon } from "../lib/cloudIcons"
 import type { Rect } from "../lib/geom"
@@ -16,6 +16,7 @@ import { highlightLines, parseHunk, type Token } from "../lib/highlight"
 import { CHANGE_LABEL, codeKey, codeText, columnTable, impactFacts, KIND, REVIEW_LABEL, type Model } from "../lib/model"
 import { useSpecData, useUI } from "../lib/store"
 import { Prose } from "./Markdown"
+import { chipSequence, openView } from "./ViewModal"
 
 const KIND_ICON: Record<ComponentKind, LucideIcon> = {
   client: Monitor,
@@ -1027,6 +1028,21 @@ export function RefChip({ id, inline }: { id: string; inline?: boolean }) {
   const { go } = useUI()
   const ref = model.refs.get(id)
   const table = columnTable(model, id)
+  // 図(view)のチップは、その図へ移るのではなく全画面のモーダルで開く(図は文書に置かず、段階に添付して見せるもののため)。表の行・時系列の行に段階の図を添えるのにも使う
+  if (ref?.kind === "view")
+    return (
+      <button
+        type="button"
+        data-view-chip={id}
+        data-copy={id}
+        title={`${ref.title}を開く`}
+        className={cn(inline ? inlineChipClass : chipClass, "cursor-pointer gap-1 border-primary-ring bg-primary-soft font-sans font-semibold text-primary hover:border-primary hover:text-primary", !inline && "items-center")}
+        onClick={(e) => openView(id, chipSequence(e.currentTarget))}
+      >
+        <Layers strokeWidth={2.25} aria-hidden="true" className={cn("flex-none", inline ? "size-[1em] self-center" : "size-3.5")} />
+        {ref.title}
+      </button>
+    )
   if (inline) {
     if (!ref && !table)
       return (

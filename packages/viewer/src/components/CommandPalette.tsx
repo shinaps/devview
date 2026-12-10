@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react"
-import { Braces, CircleHelp, Copy, Database, Hash, Lightbulb, TextSearch, Users, Workflow, Zap } from "lucide-react"
+import { Braces, CircleHelp, Copy, Database, Hash, Layers, Lightbulb, TextSearch, Users, Workflow, Zap } from "lucide-react"
 import { CommandDialog, Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command"
 import { jumpToHeading, outline } from "../lib/doc"
 import { KIND, type RefKind } from "../lib/model"
@@ -7,6 +7,7 @@ import { useSpecData, useUI } from "../lib/store"
 import { KindGlyph } from "./parts"
 import { copyText } from "../lib/clipboard"
 import { reveal } from "@/lib/utils"
+import { openView } from "./ViewModal"
 
 /** 要素のデータに書いた文字すべて(手順のラベル・説明、項目の名前・説明、列名など)。名前だけで引くと、文書に出ている文で探して「見つかりません」になる */
 function texts(v: unknown, out: string[] = []): string[] {
@@ -40,7 +41,7 @@ function docTexts(): { el: HTMLElement; text: string }[] {
 }
 
 /** 検索に出す種類と並び(ゾーンは出さない)。部品は種類ごとのアイコンで出す */
-const KIND_ICON2 = { component: Workflow, story: Users, flow: Workflow, endpoint: Braces, table: Database, bucket: Database, decision: Lightbulb, impact: Zap, question: CircleHelp }
+const KIND_ICON2 = { component: Workflow, story: Users, flow: Workflow, endpoint: Braces, table: Database, bucket: Database, decision: Lightbulb, impact: Zap, question: CircleHelp, view: Layers }
 
 /** 部分一致で絞り込む(cmdk 既定のあいまい一致だと無関係な候補が残る)。 */
 const filter = (_value: string, search: string, keywords?: string[]) => ((keywords ?? []).join("\n").toLowerCase().includes(search.trim().toLowerCase()) ? 1 : 0)
@@ -68,7 +69,8 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
   const groups = (Object.keys(KIND_ICON2) as RefKind[]).map((kind) => ({
     kind,
     label: KIND[kind].label,
-    items: [...model.refs.values()].filter((r) => r.kind === kind && placed.has(r.id)),
+    // 図(view)は文書に置かず段階に添付して見せるので、置いた所の有無で絞らない(選ぶとモーダルで開く)
+    items: [...model.refs.values()].filter((r) => r.kind === kind && (kind === "view" || placed.has(r.id))),
   }))
   const body = useMemo(() => (open ? docTexts() : []), [open])
   const [q, setQ] = useState("")
@@ -85,6 +87,7 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
       el?.animate([{ backgroundColor: "var(--color-primary-soft)" }, { backgroundColor: "transparent" }], { duration: 1600, easing: "ease-out" })
     }
     else if (value === "act:copy") void copyText(JSON.stringify(model.spec, null, 2))
+    else if (model.refs.get(value.slice(4))?.kind === "view") openView(value.slice(4))
     else go(value.slice(4))
   }
   return (
@@ -117,7 +120,9 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
                   const comp = g.kind === "component" ? model.components.get(r.id) : undefined
                   const Icon = KIND_ICON2[g.kind as keyof typeof KIND_ICON2]
                   const text = KIND[r.kind].titled ? `${r.label} ${r.title ?? ""}` : r.label
-                  const more = texts(model.raw.get(r.id))
+                  // 図(view)は、ID の並びで見せる要素の中身の文でも引けるようにする(スナップショットの列名などは図のデータそのものに入っている)
+                  const view = g.kind === "view" ? model.spec.views.find((v) => v.id === r.id) : undefined
+                  const more = texts([model.raw.get(r.id), ...(view?.ids ?? []).map((id) => model.raw.get(id))])
                   // 名前に当たらず中身の文に当たったときは、当たった文を下に出す(なぜ候補に出たのか分かるように)
                   const inner = needle && !`${text} ${r.id}`.toLowerCase().includes(needle) ? more.find((t) => t.toLowerCase().includes(needle)) : undefined
                   return (

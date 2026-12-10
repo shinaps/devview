@@ -9,6 +9,15 @@ import { DATE, dur, timeValue } from "./index.js"
 /** 「section 名前」の行。ガント・ジャーニー・かんばんで共通のまとまりの書き方 */
 const SECTION = /^section\s+(.+)$/i
 const cellsOf = (l: string) => l.split("|").map((x) => x.trim())
+/**
+ * 行のセルから「attach V-1, V-2」のセルを抜き出す(データの手順・部品の attach と同じ語)。どの位置に書いてもよく、
+ * 残りのセルは書いた順のまま(ほかの欄を空にしなくても、行の終わりに足すだけで添付できるように)
+ */
+const ATTACH_CELL = /^attach\s+(.+)$/i
+function splitAttach(cells: string[]): { cells: string[]; attach: string[] } {
+  const attach = cells.flatMap((c) => ATTACH_CELL.exec(c)?.[1].split(/[\s,、]+/).filter(Boolean) ?? [])
+  return { cells: cells.filter((c) => !ATTACH_CELL.test(c)), attach }
+}
 const DAY = 86400000
 
 /** 文書の行の位置の付いた注意。path は check と同じ「文書 N 行目」 */
@@ -37,6 +46,8 @@ export type GanttTask = {
   /** 状態の欄に書いたが読めなかった言葉 */
   badStatus?: string
   milestone: boolean
+  /** 添付する図(view)の ID。「attach V-1」のセルに書く */
+  attach: string[]
   /** 中身の何行目か(0 から) */
   k: number
 }
@@ -70,7 +81,8 @@ export function parseGantt(body: string[]): Gantt {
       return
     }
     const ms = /^(?:◆|milestone\s+)\s*(.*)$/i.exec(l)
-    const [name = "", start = "", end = "", assignee = "", status = ""] = cellsOf(ms ? ms[1] : l)
+    const { cells, attach } = splitAttach(cellsOf(ms ? ms[1] : l))
+    const [name = "", start = "", end = "", assignee = "", status = ""] = cells
     if (!name || !start) return void g.bad.push(k)
     const after = /^after\s+(.+)$/i.exec(start)
     const st = GANTT_STATUS[status.toLowerCase()] ?? GANTT_STATUS[status]
@@ -84,6 +96,7 @@ export function parseGantt(body: string[]): Gantt {
       status: st ?? "todo",
       ...(status && !st ? { badStatus: status } : {}),
       milestone: !!ms,
+      attach,
       k,
     })
   })
@@ -153,7 +166,7 @@ export const ganttShown = (t: GanttTask, s: GanttSpan | null, today: number | nu
 
 // ---- ユーザージャーニー ----
 
-export type JourneyStep = { text: string; section: string; score: number; actors: string[]; k: number }
+export type JourneyStep = { text: string; section: string; score: number; actors: string[]; attach: string[]; k: number }
 export type Journey = { steps: JourneyStep[]; bad: number[] }
 
 /** `section 段階` と `行動 | 満足度(1〜5) | 人, 人` の行 */
@@ -165,10 +178,11 @@ export function parseJourney(body: string[]): Journey {
     if (!l) return
     const sec = SECTION.exec(l)
     if (sec) return void (section = sec[1].trim())
-    const [text = "", score = "", actors = ""] = cellsOf(l)
+    const { cells, attach } = splitAttach(cellsOf(l))
+    const [text = "", score = "", actors = ""] = cells
     const v = Number(score)
     if (!text || !Number.isInteger(v) || v < 1 || v > 5) return void j.bad.push(k)
-    j.steps.push({ text, section, score: v, actors: actors.split(/[,、]/).map((x) => x.trim()).filter(Boolean), k })
+    j.steps.push({ text, section, score: v, actors: actors.split(/[,、]/).map((x) => x.trim()).filter(Boolean), attach, k })
   })
   return j
 }
@@ -177,7 +191,7 @@ export function parseJourney(body: string[]): Journey {
 
 /** 優先度の段(大きいほど高い)。Mermaid の Very High・High・Low・Very Low と、日本語の言葉を読む */
 export const KANBAN_PRIORITY: Record<string, number> = { 最高: 4, "very high": 4, highest: 4, 高: 3, high: 3, 中: 2, medium: 2, 低: 1, low: 1, 最低: 0, "very low": 0, lowest: 0 }
-export type KanbanCard = { title: string; assignee: string; priority?: number; priorityText: string; id: string; k: number }
+export type KanbanCard = { title: string; assignee: string; priority?: number; priorityText: string; id: string; attach: string[]; k: number }
 export type Kanban = { columns: { name: string; cards: KanbanCard[] }[]; bad: number[]; badPriority: number[] }
 
 /** `section 列(状態)` と `題 | 担当 | 優先度 | ID` の行 */
@@ -188,12 +202,13 @@ export function parseKanban(body: string[]): Kanban {
     if (!l) return
     const sec = SECTION.exec(l)
     if (sec) return void b.columns.push({ name: sec[1].trim(), cards: [] })
-    const [title = "", assignee = "", pr = "", id = ""] = cellsOf(l)
+    const { cells, attach } = splitAttach(cellsOf(l))
+    const [title = "", assignee = "", pr = "", id = ""] = cells
     const col = b.columns.at(-1)
     if (!title || !col) return void b.bad.push(k)
     const priority = pr ? KANBAN_PRIORITY[pr.toLowerCase()] : undefined
     if (pr && priority === undefined) b.badPriority.push(k)
-    col.cards.push({ title, assignee, ...(priority !== undefined ? { priority } : {}), priorityText: pr, id, k })
+    col.cards.push({ title, assignee, ...(priority !== undefined ? { priority } : {}), priorityText: pr, id, attach, k })
   })
   return b
 }
@@ -421,6 +436,15 @@ export function parseLane(lang: string, body: string[], words: string[], line: n
   if (lang === "kanban") return { type: "kanban", kanban: parseKanban(body), unknown, line }
   if (lang === "gitgraph") return { type: "gitgraph", git: parseGitGraph(body), unknown, line }
   if (lang === "timing") return { type: "timing", timing: parseTiming(body), unknown, line }
+}
+
+/**
+ * 図(view)の添付(ガントの作業・ジャーニーの行動・かんばんのカード)。前後の移りのまとまりは囲みごとで、並びは書いた順
+ * (段階の計画の作業の順に、段階ごとの図を前 / 次で追えるように)。path は添付を書いた行
+ */
+export function laneAttachments(b: LaneBlock): { group: string; path: string; attach: string[] }[] {
+  const items: { attach: string[]; k: number }[] = b.type === "gantt" ? b.gantt.tasks : b.type === "journey" ? b.journey.steps : b.type === "kanban" ? b.kanban.columns.flatMap((c) => c.cards) : []
+  return items.map((x) => ({ group: `文書 ${b.line} 行目`, path: `文書 ${b.line + x.k + 1} 行目`, attach: x.attach }))
 }
 
 /** 時間とレーンの図の囲みの言語 */

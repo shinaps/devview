@@ -5,6 +5,7 @@ import { Markdown } from "../components/Markdown"
 import { FONT, rem, textWidth, useFontsVersion } from "../lib/measure"
 import { cn } from "../lib/utils"
 import { useBoxWidth, useRowCenters } from "./laneKit"
+import { LaneAttach } from "./LaneAttach"
 
 const DAY = 86400000
 /**
@@ -201,6 +202,7 @@ function Task({ k, gantt, i, span, today, x, dayW }: { k: number; gantt: GanttDa
               {t.assignee}
             </span>
           )}
+          <LaneAttach ids={t.attach} />
         </span>
       </div>
       <div className="relative flex items-center" style={{ gridRow: k + 2, gridColumn: 2 }} title={`${t.name}: ${when}(${s.label})`}>

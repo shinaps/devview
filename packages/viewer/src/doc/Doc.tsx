@@ -1,4 +1,4 @@
-import { embedGroups, LIST_KINDS, parseDoc, parseInlineArch, type DocBlock, type ListKind, type Question, type Story } from "@shinaps/devview-schema"
+import { embedGroups, LIST_KINDS, parseDoc, parseInlineArch, type DocBlock, type ListKind, type Question, type Spec, type Story, type View } from "@shinaps/devview-schema"
 import { CalendarClock, Lightbulb, UserRound } from "lucide-react"
 import { createContext, Fragment, useContext, useMemo, useRef, useState, type ReactNode } from "react"
 import { Card, CardHead, Checks, chipsClass, CodeBlock, PhaseTag, RefChip, RowId } from "../components/parts"
@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Heading, Markdown, Prose } from "../components/Markdown"
 import { Expand } from "../components/Expand"
+import { ViewHost } from "../components/ViewModal"
 import { ScopedSpec, useSpecData } from "../lib/store"
 import { REM } from "../lib/measure"
 import { useKeepCenter } from "../lib/keepCenter"
@@ -80,6 +81,7 @@ export function Doc() {
         </Column>
         <Toc />
       </div>
+      <ViewHost body={(v) => <ViewBody view={v} />} />
     </div>
   )
 }
@@ -182,10 +184,13 @@ function Column({ children }: { children: ReactNode }) {
 
 /** 文書の中にその場で書いた構成図。データの部品とは別の1枚として描く(読めない中身は check が知らせ、ここでは描かない) */
 function InlineArch({ text, ids }: { text: string; ids: string[] }) {
+  const { model } = useSpecData()
   const r = useMemo(() => parseInlineArch(text), [text])
-  if ("error" in r) return null
+  // 部品に添付した図(attach)の題は文書のデータの views から引くので、その場の構成図にも渡す
+  const spec = useMemo(() => ("error" in r ? undefined : { ...r.spec, views: model.spec.views }), [r, model.spec.views])
+  if (!spec) return null
   return (
-    <ScopedSpec spec={r.spec}>
+    <ScopedSpec spec={spec}>
       <Part name="arch" label="構成図" className="text-sm leading-normal">
         <ArchCanvas highlight={ids} />
       </Part>
@@ -368,11 +373,53 @@ function Embed({ id }: { id: string }) {
           <ArchCanvas highlight={[id]} />
         </div>
       )
+    case "view":
+      return (
+        <div className="mb-5">
+          <ViewBody view={s.views.find((v) => v.id === id)!} />
+        </div>
+      )
     case "decision":
       return <DecisionCard id={id} />
     case "question":
       return <QuestionCard id={id} />
   }
+}
+
+/**
+ * 段階に添付した図(view)の中身。モーダルと、```devview V-1 で文書に置いたときに描く。
+ * ID の並びなら文書に置いたときと同じ部品で、スナップショットならその時点のテーブル(ER 図)と構成(構成図)を、データとは別の1枚として描く。
+ * テーブルは change・before をそのまま渡すので、変更前後の色は文書の ER 図と同じになる
+ */
+function ViewBody({ view }: { view: View }) {
+  const { model } = useSpecData()
+  const s = model.spec
+  const scoped = useMemo((): Spec | undefined => {
+    if (view.ids) return undefined
+    const comps = view.components ?? []
+    const own = new Set(comps.map((c) => c.id))
+    // ストアの名前とアイコンは、この図の部品になければデータの部品から引く
+    const components = [...comps, ...s.components.filter((c) => !own.has(c.id) && (view.tables ?? []).some((t) => t.store === c.id))]
+    const zoneIds = new Set(view.zones?.map((z) => z.id))
+    const zones = [...(view.zones ?? []), ...s.zones.filter((z) => !zoneIds.has(z.id) && comps.some((c) => c.zone === z.id))]
+    return { ...s, zones, components, connections: view.connections ?? [], data: { tables: view.tables ?? [], buckets: [] } }
+  }, [view, s])
+  if (!scoped) return <Embeds ids={view.ids ?? []} />
+  const archIds = (view.components ?? []).map((c) => c.id)
+  return (
+    <ScopedSpec spec={scoped}>
+      {archIds.length > 0 && (
+        <div data-block="arch" className="mb-6">
+          <ArchCanvas highlight={[]} />
+        </div>
+      )}
+      {(view.tables?.length ?? 0) > 0 && (
+        <div data-block="er">
+          <ErDiagram tables={view.tables!} />
+        </div>
+      )}
+    </ScopedSpec>
+  )
 }
 
 /** 判断。何を選んだか・なぜ・見送った案・対象 */
