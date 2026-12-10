@@ -1,6 +1,6 @@
 import { embedGroups, FIGURE_LABEL, LIST_KINDS, parseDoc, parseInlineArch, type DocBlock, type ListKind, type Question, type Spec, type Story, type View, viewTables } from "@shinaps/devview-schema"
 import { createContext, Fragment, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from "react"
-import { Card, Checks, chipsClass, CodeBlock, HScroll, ItemHead, itemBody, RefChip, RowId, STATES_COLUMN_ATTR } from "../components/parts"
+import { Card, Checks, chipsClass, CodeBlock, ColumnLink, HScroll, ItemHead, itemBody, RefChip, RowId, STATES_COLUMN_ATTR } from "../components/parts"
 import { CodeFence } from "../components/CodeFence"
 import { Toc } from "../components/Shell"
 import { ASSUMPTIONS_HEAD, autoSections, docText, outline, QUESTIONS_HEAD } from "../lib/doc"
@@ -271,7 +271,7 @@ function Block({ block: b, headIds }: { block: DocBlock; headIds: string[] }) {
             corner={
               b.column && (
                 <div data-states-column-chip className="flex">
-                  <RefChip id={b.column} />
+                  <ColumnLink id={b.column} />
                 </div>
               )
             }

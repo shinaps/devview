@@ -3427,6 +3427,9 @@ const checkErLayout = async (shared) => {
     const shown = await until(() => states.evaluate((s) => { const r = s.getBoundingClientRect(); return r.top >= 0 && r.top < innerHeight }), 3000)
     if (!shown) fail("ER 図の列の札を押しても、結んだ状態遷移図が画面に出ない")
     if (!(await states.locator('[data-states-column-chip] [data-copy="orders"]').count())) fail("列に結んだ状態遷移図の上に、列のチップ(押すとテーブルへ移る)がない")
+    // 列へのリンクは枠の中の枠にしない(縁のない、下線の付いた文字のリンク)
+    const chipLook = await states.locator('[data-states-column-chip] [data-copy="orders"]').first().evaluate((e) => { const c = getComputedStyle(e); return { border: parseFloat(c.borderTopWidth), line: c.textDecorationLine } }).catch(() => null)
+    if (chipLook && (chipLook.border > 0 || !chipLook.line.includes("underline"))) fail(`列に結んだ状態遷移図の列へのリンクが、縁のない下線の付いた文字でない(縁 ${chipLook.border}px・${chipLook.line})`)
     // 始まり([*] -> pending)は黒丸1つ、終わり(shipped・cancelled -> [*])は二重丸が終わる状態ごとに。
     // 自分自身への遷移(pending -> pending)は箱の外へ出る輪で描かれ、そのラベルはどの状態の箱にも重ならない
     const g = await states.evaluate((s) => {

@@ -1195,6 +1195,23 @@ export function RefChip({ id, inline, wrap }: { id: string; inline?: boolean; wr
 }
 
 /**
+ * 図の題の位置に置く、列へ移るリンク(状態遷移図を結んだ列)。枠の中に縁取りのチップを置くと枠の中の枠になるので、
+ * ほかの図の添付の印(LINK_MARK)と同じ、アイコンと下線の付いた文字にする。列は識別子なので等幅で書く
+ */
+export function ColumnLink({ id }: { id: string }) {
+  const { model } = useSpecData()
+  const { go } = useUI()
+  const table = columnTable(model, id)
+  const to = model.refs.get(id) ? id : table
+  return (
+    <button type="button" data-copy={to ?? id} disabled={!to} className={cn(LINK_MARK, "font-mono text-xs font-medium disabled:cursor-default disabled:text-mod disabled:no-underline")} onClick={() => to && go(to)}>
+      <RefIcon model={model} id={id} className="size-3.5 flex-none" />
+      {id}
+    </button>
+  )
+}
+
+/**
  * チップにホバーしたときの要素の概要。本文の列の中のチップなら、概要も本文の列の中に収める
  * (画面の端まで使うと、右に留めた目次の上に重なり、目次の項目が読めなくなる)。列の外(大きく見る枠など)では画面の中に収める
  */
