@@ -1589,6 +1589,41 @@ export function parseDoc(md: string, base = 0): DocBlock[] {
 /** 文書のブロックと、比較の左右に置いたブロック(左右の中の囲みも、文書に直接置いたものと同じに確かめ、同じに数える) */
 export const allBlocks = (blocks: DocBlock[]): DocBlock[] => blocks.flatMap((b) => (b.type === "compare" ? [b, ...allBlocks(b.parts.flat())] : [b]))
 
+/**
+ * 画像(スクリーンショット)の行。1行が丸ごと ![説明](パス) のときだけ画像にする(文の途中の ![ ] は文字のまま)。
+ * ビューア(本文の描画)と check・CLI(埋め込み)が同じ規則で見分ける。別々に決めると、check が通した行がビューアで文字のまま出る
+ */
+export const IMAGE_LINE = /^\s*!\[([^\]]*)\]\(\s*<?([^<>)]*?)>?\s*\)\s*$/
+/** 埋め込める画像の種類。スクリーンショットの形式だけ(SVG はスクリプトを含められ、寸法も読みにくいので外す) */
+export const IMAGE_TYPES: Record<string, string> = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif" }
+
+/** 文書の画像の行(比較の左右の中も)。path は書いたままの文字(埋め込んだ画像を引く鍵) */
+export function docImages(blocks: DocBlock[]): { alt: string; path: string; line: number }[] {
+  return allBlocks(blocks).flatMap((b) =>
+    b.type === "md"
+      ? b.text.split("\n").flatMap((l, k) => {
+          const m = IMAGE_LINE.exec(l)
+          return m ? [{ alt: m[1].trim(), path: m[2].trim(), line: b.line + k }] : []
+        })
+      : [],
+  )
+}
+
+/**
+ * 画像の行の、ファイルを読まずにわかる誤り。文書の HTML は1枚で完結させ、外の URL は読めない(claude.ai のサンドボックスの枠も外を読まない)。
+ * 文書のフォルダの外は、秘密のファイルを誤って埋め込まないよう指させない
+ */
+export function imageProblem(x: { alt: string; path: string }): string | undefined {
+  if (!x.alt) return `画像 ${x.path || "(パスなし)"} に説明がありません。![画面の何を見せるか](パス) のように、読み上げとキャプションに使う説明を書いてください`
+  if (/^[a-z][a-z0-9+.-]*:/i.test(x.path))
+    return `画像 ${x.path} は URL です。文書は1枚の HTML で完結させ、外の URL は読みません。画像を文書のフォルダに保存し、文書からの相対パスで貼ってください`
+  if (!x.path) return `画像「${x.alt}」のパスがありません。文書からの相対パスを書いてください`
+  if (/^[/\\~]/.test(x.path) || x.path.split(/[/\\]/).includes(".."))
+    return `画像 ${x.path} が文書のフォルダの外を指しています。秘密のファイルを誤って埋め込まないよう、文書と同じフォルダか、その下に置いて相対パスで貼ってください`
+  const ext = /\.[^./\\]+$/.exec(x.path)?.[0].toLowerCase() ?? ""
+  if (!IMAGE_TYPES[ext]) return `画像 ${x.path} は貼れない形式です。${Object.keys(IMAGE_TYPES).join("・")} のどれかにしてください`
+}
+
 /*
  * 文書の見出しと、その送り先の名前(id)。ビューア(本文の見出し・目次・# のリンク)と check(リンクの行き先の確かめ)が同じ規則で決める
  * (別々に決めると、check が通したリンクがビューアで動かない、またはその逆が起きる)
@@ -1675,7 +1710,7 @@ export function matchHeading<T extends { id: string; text: string }>(heads: T[],
 }
 
 /** なくしたブロック図(```block)を書いたときの案内 */
-const NO_BLOCK = "ブロック図はありません。部品と線は構成図で書いてください(書き方は部品カタログ catalog.md の「構成図」の節。データなしなら ```devview の中に zones・components・connections の JSON をその場で書けます)"
+const NO_BLOCK = "ブロック図はありません。部品と線は構成図 `architecture` で書いてください(書き方は部品カタログ catalog.md の「構成図」の節。データなしなら ```devview の中に zones・components・connections の JSON をその場で書けます)"
 
 /** 一覧のブロックで並べられる種類と、そこに出る要素 */
 export const LIST_KINDS = {
@@ -1924,20 +1959,21 @@ const KIND_NAME: Record<ElementKind, string> = {
 /**
  * なくした部品。役割の重なる図は、用途ごとにいちばん見やすい1つだけを持つ(道具が多いと、書き手はいちばん楽なものを選んでしまう)。
  * 前の書き方は、黙って捨てたりコードとして出したりせず、check が代わりの部品とその書き方(部品カタログの節)を案内するエラーにする。
- * キーは書き方のまま: 囲みは「```言語」、データは項目の名前、クラス図の箱は「kind: object」
+ * キーは書き方のまま: 囲みは「```言語」、データは項目の名前、クラス図の箱は「kind: object」。
+ * 代わりの表現には、カタログの表現のキー(`flow` など)を添える(書き手がキーで覚えていても、名前で覚えていても引けるように)
  */
 const REMOVED_PARTS: Record<string, [name: string, instead: string]> = {
-  activities: ["アクティビティ図(泳ぎ線)", "手順図(部品カタログ catalog.md の「手順図」の節。分岐は「手順図(分岐)」、並列は「手順図(並列)」の節。データの flows)"],
-  usecases: ["ユースケース図", "ストーリーと手順図(部品カタログ catalog.md の「ストーリー」「手順図」の節。データの stories と flows)"],
-  requirements: ["要件図", "判断・未決事項(部品カタログ catalog.md の「判断・未決事項」の節。データの decisions と questions)か、チェックリスト(「チェックリスト」の節)"],
-  "kind: object": ["オブジェクト図", "クラス図(部品カタログ catalog.md の「クラス図」の節。箱の kind は class・entity・value など)"],
-  "```wbs": ["WBS", "ガントチャート(部品カタログ catalog.md の「ガントチャート」の節)か、チェックリスト(「チェックリスト」の節)"],
-  "```kanban": ["かんばん", "対策表(部品カタログ catalog.md の「対策表」の節。状態のセルは 済み・作業中・未着手 のピルになる)"],
-  "```treemap": ["ツリーマップ", "円グラフ(部品カタログ catalog.md の「円グラフ」の節)か、サンキー(「サンキー」の節)"],
-  "```mindmap": ["マインドマップ", "伝えたい構造に合う部品(部品カタログ catalog.md の「構成図」「ファイルツリー」「比較表」の節や、箇条書き)"],
-  "```timing": ["タイミング図", "タイムライン(部品カタログ catalog.md の「タイムライン」の節)か、ガントチャート(「ガントチャート」の節)"],
-  "```packet": ["パケット図", "Markdown の表(部品カタログ catalog.md の「比較表」の節と同じ書き方。ビットの範囲とフィールドを1行ずつ)"],
-  "```radar": ["レーダー", "比較表(部品カタログ catalog.md の「比較表」の節。案を列、観点を行に)"],
+  activities: ["アクティビティ図(泳ぎ線)", "手順図 `flow`(部品カタログ catalog.md の「手順図」の節。分岐は「手順図(分岐)」`flow/branch`、並列は「手順図(並列)」`flow/parallel` の節。データの flows)"],
+  usecases: ["ユースケース図", "ストーリー `story` と手順図 `flow`(部品カタログ catalog.md の「ストーリー」「手順図」の節。データの stories と flows)"],
+  requirements: ["要件図", "判断・未決事項 `decision`(部品カタログ catalog.md の「判断・未決事項」の節。データの decisions と questions)か、チェックリスト `checklist`(「チェックリスト」の節)"],
+  "kind: object": ["オブジェクト図", "クラス図 `class`(部品カタログ catalog.md の「クラス図」の節。箱の kind は class・entity・value など)"],
+  "```wbs": ["WBS", "ガントチャート `gantt`(部品カタログ catalog.md の「ガントチャート」の節)か、チェックリスト `checklist`(「チェックリスト」の節)"],
+  "```kanban": ["かんばん", "対策表 `action-table`(部品カタログ catalog.md の「対策表」の節。状態のセルは 済み・作業中・未着手 のピルになる)"],
+  "```treemap": ["ツリーマップ", "円グラフ `pie`(部品カタログ catalog.md の「円グラフ」の節)か、サンキー `sankey`(「サンキー」の節)"],
+  "```mindmap": ["マインドマップ", "伝えたい構造に合う部品(構成図 `architecture`・ファイルツリー `file-tree`・比較表 `comparison-table`。部品カタログ catalog.md の「構成図」「ファイルツリー」「比較表」の節)や、箇条書き"],
+  "```timing": ["タイミング図", "タイムライン `timeline`(部品カタログ catalog.md の「タイムライン」の節)か、ガントチャート `gantt`(「ガントチャート」の節)"],
+  "```packet": ["パケット図", "Markdown の表(比較表 `comparison-table` と同じ書き方。部品カタログ catalog.md の「比較表」の節。ビットの範囲とフィールドを1行ずつ)"],
+  "```radar": ["レーダー", "比較表 `comparison-table`(部品カタログ catalog.md の「比較表」の節。案を列、観点を行に)"],
 }
 /** なくした部品の書き方なら、代わりを案内する文。違えば undefined */
 export function removedPart(key: string): string | undefined {
@@ -2298,6 +2334,11 @@ export function validate(raw: unknown): Validation {
     const columnIds = new Set(spec.data.tables.flatMap((t) => t.columns.map((c) => `${t.name}.${c.name}`)))
     // 比較の左右に置いたブロックの番号。左右の幅は半分なので、幅の要る部品は外に出させる
     const inCompare = new Set(blocks.flatMap((b) => (b.type === "compare" ? allBlocks(b.parts.flat()) : [])))
+    // 画像の、ファイルを読まずにわかる誤り(ファイルがない・大きすぎるなどは、読み込む CLI が確かめる)
+    for (const x of docImages(blocks)) {
+      const problem = imageProblem(x)
+      if (problem) errors.push({ path: `文書 ${x.line} 行目`, message: problem })
+    }
     for (const b of allBlocks(blocks)) {
       const at = `文書 ${b.line} 行目`
       if (b.type === "code" && removedPart("```" + b.lang)) need(false, at, removedPart("```" + b.lang)!)

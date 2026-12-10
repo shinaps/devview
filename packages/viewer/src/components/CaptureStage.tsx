@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react"
 import { createPortal } from "react-dom"
 import { CANVAS, registerStage, type Stage } from "@/lib/capture"
 import { OrientCtx, OverlayCtx, type Orient } from "@/lib/overlay"
+import { Unshared } from "@/lib/share"
 import { cn } from "@/lib/utils"
 
 type Job = { id: number; width: number; overlay: number | null; orient: { orient: Orient; register: () => void } }
@@ -50,7 +51,7 @@ export function useCaptureStage(children: ReactNode, className?: string) {
           <OverlayCtx value={j.overlay}>
             <OrientCtx value={j.orient}>
               <div ref={(el) => void (el && mounted.current.get(j.id)?.(el))} className={cn("relative", className)}>
-                {children}
+                <Unshared>{children}</Unshared>
               </div>
             </OrientCtx>
           </OverlayCtx>

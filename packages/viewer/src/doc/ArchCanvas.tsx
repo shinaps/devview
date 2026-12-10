@@ -4,14 +4,14 @@ import { Background, BaseEdge, EdgeLabelRenderer, Handle, MarkerType, Position, 
 import "@xyflow/react/dist/style.css"
 import ELK, { type ElkExtendedEdge, type ElkNode } from "elkjs/lib/elk.bundled.js"
 import { IterationCw, Zap } from "lucide-react"
-import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react"
 import { cn, scrollBehavior } from "@/lib/utils"
 import { land } from "../lib/land"
 import { zoneIcon } from "@/lib/cloudIcons"
 import { HAS_TIP, Bubble, CHANGE_BORDER, KindIcon, Pill, ProviderTag, ReviewMark, STRUCK, StatusPill, TimerTag, timerTagWidth } from "../components/parts"
 import { overlap, segRects, type Pt, type Rect } from "../lib/geom"
 import type { Obstacles } from "../lib/place"
-import { ZoomBand, ZoomButtons } from "../components/ZoomPane"
+import { EdgeFades, overflowOf, useFocusFollow, ZoomBand, ZoomButtons } from "../components/ZoomPane"
 import { chooseFit, type Fit, placeAxis, seenMid, wireCost } from "../lib/fit"
 import { badgeWidth, FONT, rem, textWidth } from "../lib/measure"
 import { roundedPath, sectionPoints } from "../lib/path"
@@ -1815,8 +1815,8 @@ function EndTag({ className }: { className?: string }) {
 }
 
 /**
- * ラベルの箱から自分の線への短い引き出し線と、線の上の点。ラベルを線の脇に置いたとき、すぐ隣を別の線が平行に走ると、
- * どちらの線のラベルか見分けられないため(箱が線に載っているときは描かない)
+ * ラベルの箱から自分の線への短い引き出し線。ラベルを線の脇に置いたとき、すぐ隣を別の線が平行に走ると、
+ * どちらの線のラベルか見分けられないため(箱が線に載っているときは描かない)。線の上の点は、意味が読み取れず飾りに見えるので付けない
  */
 function Leader({ box, points, state }: { box: Rect; points: Pt[]; state: EdgeData["state"] }) {
   let best: { d: number; p: Pt; q: Pt } | undefined
@@ -1836,7 +1836,6 @@ function Leader({ box, points, state }: { box: Rect; points: Pt[]; state: EdgeDa
   return (
     <svg data-leader className="pointer-events-none absolute overflow-visible" style={{ left: 0, top: 0, width: 1, height: 1, opacity: state === "dim" ? 0.35 : 1 }}>
       <line x1={best.q.x} y1={best.q.y} x2={best.p.x} y2={best.p.y} stroke={color} strokeWidth={1.25} />
-      <circle cx={best.p.x} cy={best.p.y} r={3} fill={color} />
     </svg>
   )
 }
@@ -2350,6 +2349,10 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
         className: (c.id === bubbleNode ? "z-[1000]! " : "") + "group/node hover:z-[1001]! transition-transform duration-300 motion-reduce:transition-none",
         width: n.width ?? NW,
         height: n.height ?? NH,
+        // 大きさを測り終えたものとして渡す(ゾーンも同じ)。部品は場面が変わるたびに作り直すので、measured がないと React Flow は
+        // 測り直すまで接続点を捨て、その間は線(と線に付く再生の吹き出し)を1本も描かず、大きさを style だけで渡すゾーンは隠す。
+        // 遅い PC では測り直しが数秒遅れ、場面の説明が出なかった。実際の大きさが変わったときは、React Flow の ResizeObserver が測り直す
+        measured: { width: n.width ?? NW, height: n.height ?? NH },
       }
     }
     const rects = new Map<string, Rect>()
@@ -2360,7 +2363,7 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
         if (n.id.startsWith("zone:")) {
           const z = zones.get(n.id.slice(5))!
           const t = laid.titles.get(z.id)
-          nodes.push({ id: n.id, type: "zone", parentId, position: { x: n.x!, y: n.y! }, data: { name: z.name, provider: zoneProvider(z), icon: zoneIcon(z), titleX: t?.x ?? TITLE_X, titleLines: t?.lines }, style: { width: n.width, height: n.height }, className: "transition-[transform,width,height] duration-300 motion-reduce:transition-none", selectable: false, draggable: false, focusable: false, zIndex: -1 })
+          nodes.push({ id: n.id, type: "zone", parentId, position: { x: n.x!, y: n.y! }, data: { name: z.name, provider: zoneProvider(z), icon: zoneIcon(z), titleX: t?.x ?? TITLE_X, titleLines: t?.lines }, style: { width: n.width, height: n.height }, measured: { width: n.width, height: n.height }, className: "transition-[transform,width,height] duration-300 motion-reduce:transition-none", selectable: false, draggable: false, focusable: false, zIndex: -1 })
           titles.push({ x: ox + n.x! + (t?.x ?? TITLE_X), y: oy + n.y! + TITLE_Y, w: t?.w ?? titleWidth(z), h: t?.h ?? TITLE_H })
           add(n.children ?? [], n.id, ox + n.x!, oy + n.y!)
         } else {
@@ -2422,6 +2425,12 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
     if (dx || dy) void rf.setViewport({ ...v, x: v.x + dx, y: v.y + dy }, { duration: 300 })
   }, [scene, fitted, activeKey, rf, height])
 
+  // 大きく見る画面で、キーボードで選んだ部品の名前などが枠の外なら、枠の中へ送る
+  useFocusFollow(wrap, overlay !== null, (dx, dy) => {
+    moved.current = true
+    const v = rf.getViewport()
+    void rf.setViewport({ ...v, x: v.x + dx, y: v.y + dy }, { duration: 200 })
+  })
   // ボタンを続けて押したときは、前の押しの置き直し(settleView)を取り消す。待ちが次の拡大縮小の動きの途中で走ると、その動きを止めて倍率が1段分足りなくなる
   const controls = <Controls onFit={() => ((zoomed.current = true), fit(200))} onZoom={() => ((moved.current = true), (zoomed.current = true), clearTimeout(settle.current))} />
   return (
@@ -2480,11 +2489,28 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
       </JumpCtx>
       </SceneCtx>
       {all && laid && <Legend spec={all.spec} back={edges.some((e) => e.data?.back)} scene={scene ?? EMPTY_SCENE} />}
+      {overlay !== null && laid && fitted && <ArchFades ext={laid.ext} height={height} frame={wrap} />}
       {overlay === null && <div className="absolute right-0 bottom-0 p-3">{controls}</div>}
     </div>
     {overlay !== null && <ZoomBand>{controls}</ZoomBand>}
     </>
   )
+}
+
+/** 大きく見る画面で、図の中身(周りの余白 EXT_PAD を除く)が枠からはみ出している向きの端をぼかす(EdgeFades)。見え方が動くたびに描き直すので、図とは別の小さな部品にする */
+function ArchFades({ ext, height, frame }: { ext: Rect; height: number; frame: RefObject<HTMLDivElement | null> }) {
+  const { x, y, zoom } = useViewport()
+  const [w, setW] = useState(0)
+  useLayoutEffect(() => {
+    const el = frame.current
+    if (!el) return
+    const ro = new ResizeObserver(() => setW(el.clientWidth))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [frame])
+  const x0 = (ext.x + EXT_PAD) * zoom + x
+  const y0 = (ext.y + EXT_PAD) * zoom + y
+  return <EdgeFades more={overflowOf(x0, y0, x0 + (ext.w - 2 * EXT_PAD) * zoom, y0 + (ext.h - 2 * EXT_PAD) * zoom, w, height)} />
 }
 
 /**

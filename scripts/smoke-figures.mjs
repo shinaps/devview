@@ -117,6 +117,21 @@ export async function checkFigures({ browser, base, failures, until }, width, sh
         const cy = (d.top + d.bottom) / 2
         if ((cx < mx ? b.right > mx : b.left < mx) || (cy < my ? b.bottom > my : b.top < my)) bad.push(`象限図のラベル「${l.textContent}」が点の象限の外に出る`)
       }
+      // 点は枠の中に収まる(端の 0・1 の点も半分が枠の外に出ない)。象限の名前は点・点からの線に重ならない(名前と線がつながって1つのラベルに読めないように)
+      for (const d of q.querySelectorAll("[data-quadrant-point]")) {
+        const b = box(d)
+        if (b.left < plot.left - 0.5 || b.right > plot.right + 0.5 || b.top < plot.top - 0.5 || b.bottom > plot.bottom + 0.5) bad.push(`象限図の点「${d.dataset.quadrantPoint}」が枠からはみ出す`)
+        for (const n of names) if (overlap(b, box(n), 0.5)) bad.push(`象限図の点「${d.dataset.quadrantPoint}」が象限の名前「${n.textContent}」に重なる`)
+      }
+      for (const ln of q.querySelectorAll("[data-quadrant-leader]")) {
+        const s = box(q.querySelector("svg"))
+        const [x1, y1, x2, y2] = ["x1", "y1", "x2", "y2"].map((a) => Number(ln.getAttribute(a)))
+        for (const n of names) {
+          const b = box(n)
+          const hit = [...Array(21).keys()].some((t) => { const x = s.left + x1 + ((x2 - x1) * t) / 20; const y = s.top + y1 + ((y2 - y1) * t) / 20; return x > b.left && x < b.right && y > b.top && y < b.bottom })
+          if (hit) bad.push(`象限図の「${ln.dataset.quadrantLeader}」の点からの線が象限の名前「${n.textContent}」を横切る`)
+        }
+      }
     }
     // 割合: 区切りの角度が量に比例し、6つまで(超えた分は「その他」)、ラベルどうしが重ならない、凡例がある
     for (const p of art.querySelectorAll('[data-figure="pie"]')) {
@@ -126,8 +141,21 @@ export async function checkFigures({ browser, base, failures, until }, width, sh
       if (!flat(ratio, 0.001)) bad.push(`割合の区切りの角度が量に比例しない(${ratio.map((x) => x.toFixed(3)).join(", ")})`)
       if (slices.length > 6) bad.push(`割合の区切りが ${slices.length} 個ある(6つまで)`)
       bad.push(...pairs([...p.querySelectorAll("[data-pie-label]")], "割合のラベル"))
-      const legend = p.querySelectorAll("[data-figure-legend] > span").length
-      if (legend !== slices.length) bad.push(`割合の凡例が区切りの数だけない(凡例 ${legend}・区切り ${slices.length})`)
+      // 区切りのラベルに名前が出るので、同じ名前を並べる凡例は出さない
+      if (p.querySelector("[data-figure-legend]")) bad.push("割合に、区切りのラベルと同じ名前の凡例が出る")
+      // 割合の小数の桁は、図の中でそろえる(8% と 5.7% を並べない)
+      const digits = new Set([...p.querySelectorAll("[data-pie-label]")].flatMap((l) => [...l.textContent.matchAll(/([\d.]+)%/g)].map((m) => (m[1].split(".")[1] ?? "").length)))
+      if (digits.size > 1) bad.push(`割合の小数の桁がそろわない(${[...p.querySelectorAll("[data-pie-label]")].map((l) => l.textContent).join(" / ")})`)
+      // 引き出し線は円の上を通らない(小さな区切りが続いてラベルを下へずらしても、線が円を横切らない)
+      const svg = p.querySelector("svg")
+      const [cx, cy, r] = (svg.dataset.pieCircle ?? "").split(",").map(Number)
+      if (!r) bad.push("割合の円の中心と半径(data-pie-circle)がない")
+      else
+        for (const pl of p.querySelectorAll("[data-pie-leader]")) {
+          const pts = pl.getAttribute("points").trim().split(/\s+/).map((q) => q.split(",").map(Number))
+          const inside = pts.slice(1).some(([x, y], i) => [...Array(11).keys()].some((t) => { const [px, py] = pts[i]; return Math.hypot(px + ((x - px) * t) / 10 - cx, py + ((y - py) * t) / 10 - cy) < r - 1 }))
+          if (inside) bad.push(`割合の「${pl.dataset.pieLeader}」の引き出し線が円の上を通る`)
+        }
     }
     const pies = [...art.querySelectorAll('[data-figure="pie"]')]
     const seven = pies.find((p) => p.textContent.includes("監視"))
@@ -141,6 +169,20 @@ export async function checkFigures({ browser, base, failures, until }, width, sh
       if (!flat(nodes, 0.02)) bad.push(`サンキーの節の高さが量に比例しない(${nodes.map((x) => x.toFixed(3)).join(", ")})`)
       if (Math.abs(links[0] - nodes[0]) / nodes[0] > 0.02) bad.push("サンキーの帯の太さと節の高さの比が違う")
       bad.push(...pairs([...s.querySelectorAll("[data-sankey-label]")], "サンキーのラベル"))
+      // 帯は、つなぐ2つの節のほかの節の棒の裏を通らない(列を飛ばす帯が途中の節を経由したように読めないように)。
+      // ラベルは帯に重ならない(交差する帯に潰されない)。帯の面の中かを、棒とラベルの中の格子の点で確かめる
+      const svg = s.querySelector("svg")
+      const o = box(svg)
+      const bands = [...s.querySelectorAll("[data-sankey-link]")]
+      const grid = (b, n = 6) => [...Array(n * n).keys()].map((i) => new DOMPoint(b.left - o.left + (b.width * ((i % n) + 0.5)) / n, b.top - o.top + (b.height * (Math.floor(i / n) + 0.5)) / n))
+      for (const nd of s.querySelectorAll("[data-sankey-node]"))
+        for (const bd of bands) {
+          const [a, z] = bd.dataset.sankeyLink.split("→")
+          if (a === nd.dataset.sankeyNode || z === nd.dataset.sankeyNode) continue
+          if (grid(box(nd), 3).some((pt) => bd.isPointInFill(pt))) bad.push(`サンキーの帯「${bd.dataset.sankeyLink}」が節「${nd.dataset.sankeyNode}」の棒の裏を通る`)
+        }
+      for (const lb of s.querySelectorAll("[data-sankey-label]"))
+        for (const bd of bands) if (grid(box(lb)).some((pt) => bd.isPointInFill(pt))) bad.push(`サンキーのラベル「${lb.textContent}」が帯「${bd.dataset.sankeyLink}」に重なる`)
     }
     return bad
   })

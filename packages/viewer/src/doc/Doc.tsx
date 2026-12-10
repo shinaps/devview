@@ -15,6 +15,7 @@ import { REM } from "../lib/measure"
 import { useKeepCenter } from "../lib/keepCenter"
 import { storage } from "../lib/storage"
 import { OrientKeyCtx } from "../lib/overlay"
+import { ShareAt, SharedScope } from "../lib/share"
 import { ArchCanvas } from "./ArchCanvas"
 import { Compare, FileTree, Stats } from "./Blocks"
 import { StateDiagram } from "./States"
@@ -24,8 +25,7 @@ import { Timeline } from "./Timeline"
 import { Gantt } from "./Gantt"
 import { Journey } from "./Journey"
 import { GitGraph } from "./GitGraph"
-import { docNameColors, Figure } from "./figures"
-import { NameColorProvider } from "./figures/common"
+import { Figure } from "./figures"
 import { BucketCard, TableCard } from "./Data"
 import { ImpactCard } from "./Impacts"
 import { FocusCard, ReviewList, ReviewSummary } from "./Review"
@@ -50,7 +50,6 @@ export function Doc() {
   const auto = useMemo(() => autoSections(model.spec, blocks), [model.spec, blocks])
   // 見出しの id は目次と同じ outline で文書全体を通して決め、ブロックごとに渡す(同じ見出しが別のブロックにあっても一意になる)
   const heads = useMemo(() => outline(model), [model])
-  const nameColors = useMemo(() => docNameColors(blocks.flatMap((b) => (b.type === "figure" ? [b.figure] : []))), [blocks])
   const idsOf = (block: number | "end") => heads.filter((h) => h.block === block).map((h) => h.id)
   return (
     // 本文の列は画面の中央に置き(左右に目次と同じ幅の余白)、目次は右端に留める。画面が狭いときは目次を畳む
@@ -69,7 +68,6 @@ export function Doc() {
           </header>
           {/* data-doc-id は部品の画像のファイル名に使う(lib/capture) */}
           <article data-doc-id={f.id} className="text-base leading-[1.8]">
-            <NameColorProvider value={nameColors}>
             <PlacedFlows value={placed}>
               {blocks.map((b, i) =>
                 // 前提は最初の置き場所にだけ出す(2つ目からは同じ前提が重なるだけ。check が知らせる)
@@ -85,7 +83,6 @@ export function Doc() {
                 ),
               )}
             </PlacedFlows>
-            </NameColorProvider>
             {/* 書き手が前提の置き場所(```devview assumptions)を選ばなかったときも、終わりに必ず出す(数字や判断の前提が読み手に見えないままにならないように) */}
             {auto.end && <Assumptions end id={idsOf("end")[0]} />}
           </article>
@@ -350,8 +347,17 @@ function Embeds({ ids }: { ids: string[] }) {
   )
 }
 
-/** ID の種類に合わせた部品。どれも詳しい中身を最初から全部出す(押して開く所は作らない) */
+/** ID の種類に合わせた部品。並べた部品が同じ手順図などを持っても、再生の状態は部品ごとに分ける */
 function Embed({ id }: { id: string }) {
+  return (
+    <ShareAt at={id}>
+      <EmbedBody id={id} />
+    </ShareAt>
+  )
+}
+
+/** ID の種類に合わせた部品の中身。どれも詳しい中身を最初から全部出す(押して開く所は作らない) */
+function EmbedBody({ id }: { id: string }) {
   const { model } = useSpecData()
   const s = model.spec
   const focus = s.review?.focus.find((x) => x.id === id)
@@ -677,15 +683,18 @@ function ListBlock({ what }: { what: ListKind }) {
 function Part({ name, label, id, className, expand = true, children }: { name: string; label?: string; id?: string; className?: string; expand?: boolean; children: ReactNode }) {
   const { model } = useSpecData()
   const title = id ? partTitle(model.refs, id) : undefined
+  // 文書の中の部品と大きく見る画面の部品とで、再生の状態・差分の折り返しなどを分け合う(lib/share)
   return (
-    <div data-block={name} data-part-id={id || undefined} data-part-title={title} className={cn("group/part relative mt-7 mb-6", className)}>
-      {children}
-      {expand && (
-        <Expand label={label ?? (id && partTitle(model.refs, id, true)) ?? id ?? name} className={className}>
-          {children}
-        </Expand>
-      )}
-    </div>
+    <SharedScope>
+      <div data-block={name} data-part-id={id || undefined} data-part-title={title} className={cn("group/part relative mt-7 mb-6", className)}>
+        {children}
+        {expand && (
+          <Expand label={label ?? (id && partTitle(model.refs, id, true)) ?? id ?? name} className={className}>
+            {children}
+          </Expand>
+        )}
+      </div>
+    </SharedScope>
   )
 }
 

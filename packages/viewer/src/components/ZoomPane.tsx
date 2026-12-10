@@ -1,5 +1,5 @@
 import { Maximize, Minus, Plus } from "lucide-react"
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react"
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react"
 import { Button } from "@/components/ui/button"
 import { ButtonGroup } from "@/components/ui/button-group"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
@@ -36,6 +36,60 @@ export function ZoomBand({ children }: { children: ReactNode }) {
       {children}
     </div>
   )
+}
+
+/**
+ * 大きく見る画面で、図が枠からはみ出している向きの端のぼかし。等倍に近い読める大きさで開いた図は、全体が入らないことがあり、
+ * 枠の縁でちょうど部品が切れると、続きがあることに気づけない(図の切れ目と枠の縁が重なって、そこで図が終わっているように見える)。
+ * はみ出していない向きには出さない。画像には写さない(data-capture-hide)
+ */
+export function EdgeFades({ more }: { more: { left: boolean; right: boolean; top: boolean; bottom: boolean } }) {
+  const base = "pointer-events-none absolute z-[3] from-panel to-transparent"
+  const sides = [
+    ["left", "inset-y-0 left-0 w-12 bg-linear-to-r"],
+    ["right", "inset-y-0 right-0 w-12 bg-linear-to-l"],
+    ["top", "inset-x-0 top-0 h-12 bg-linear-to-b"],
+    ["bottom", "inset-x-0 bottom-0 h-12 bg-linear-to-t"],
+  ] as const
+  return (
+    <>
+      {sides.map(([k, c]) => more[k] && <div key={k} aria-hidden="true" data-capture-hide data-edge-more={k} className={cn(base, c)} />)}
+    </>
+  )
+}
+
+/** 図の範囲(倍率を掛けた後、枠の左上から)が、枠の大きさ(w・h)からどの向きにはみ出しているか。1px までは入っているとみなす */
+export const overflowOf = (x0: number, y0: number, x1: number, y1: number, w: number, h: number) => ({ left: x0 < -1, right: x1 > w + 1, top: y0 < -1, bottom: y1 > h + 1 })
+
+/**
+ * 大きく見る画面で、キーボードで選んだ要素(部品の名前など)が枠の外にあれば、枠の中へ送る(フォーカスが見えない所へ移っても、表示が追わなかった)。
+ * pan は今の見え方をずらす量(dx・dy)を受け取って動かす
+ */
+export function useFocusFollow(frame: RefObject<HTMLElement | null>, on: boolean, pan: (dx: number, dy: number) => void) {
+  const panRef = useRef(pan)
+  useEffect(() => {
+    panRef.current = pan
+  })
+  useEffect(() => {
+    const el = frame.current
+    if (!el || !on) return
+    const follow = (e: FocusEvent) => {
+      const t = e.target as HTMLElement
+      if (t === el || !t.matches(":focus-visible")) return
+      // ブラウザはフォーカスした要素を見せようと、はみ出しを隠した枠の中を(図を動かさずに)スクロールしてしまう。図の位置は見え方(transform)で決めるので、
+      // そのずれを戻してから測り、見え方のほうを動かす(ずれたままだと、図が枠の中で切れた位置に残る)
+      for (let n = t.parentElement; n && n !== el.parentElement; n = n.parentElement) if (n.scrollTop || n.scrollLeft) n.scrollTo(0, 0)
+      const f = el.getBoundingClientRect()
+      const r = t.getBoundingClientRect()
+      const m = 32
+      const shift = (lo: number, hi: number, flo: number, fhi: number) => (lo < flo + m ? flo + m - lo : hi > fhi - m ? Math.max(flo + m - lo, fhi - m - hi) : 0)
+      const dx = shift(r.left, r.right, f.left, f.right)
+      const dy = shift(r.top, r.bottom, f.top, f.bottom)
+      if (dx || dy) panRef.current(dx, dy)
+    }
+    el.addEventListener("focusin", follow)
+    return () => el.removeEventListener("focusin", follow)
+  }, [frame, on])
 }
 
 const PAD = 24
@@ -314,6 +368,7 @@ export function ZoomPane({
     return () => el.removeEventListener("wheel", on)
   })
   const drag = useRef<{ x: number; y: number } | null>(null)
+  useFocusFollow(box, overlay !== null, (dx, dy) => (onMove?.(), setView((v) => ({ ...v, x: v.x + dx, y: v.y + dy }))))
   const buttons = <ZoomButtons onOut={() => zoomAt(1 / STEP, frameW / 2, areaH / 2)} onIn={() => zoomAt(STEP, frameW / 2, areaH / 2)} onFit={() => fit()} />
   return (
     <>
@@ -349,6 +404,7 @@ export function ZoomPane({
         {across && view.x + width * view.s > frameW + 0.5 && <div data-capture-hide data-edge="right" className="pointer-events-none absolute inset-y-0 right-0 w-10 bg-linear-to-l from-panel to-transparent" />}
       </div>
       {corner && <div data-zoom-corner className="absolute top-3 left-3">{corner}</div>}
+      {overlay !== null && frameW > 0 && <EdgeFades more={overflowOf(view.x, view.y, view.x + width * view.s, view.y + height * view.s, frameW, areaH)} />}
       {overlay === null && <div className="absolute right-3 bottom-3">{buttons}</div>}
     </div>
     {overlay !== null && <ZoomBand>{buttons}</ZoomBand>}

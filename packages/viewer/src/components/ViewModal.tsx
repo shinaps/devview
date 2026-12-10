@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { OrientToggle, useOrientChoice } from "@/components/Expand"
 import { OrientCtx, OverlayCtx } from "@/lib/overlay"
+import { InLayer, useLayer } from "@/lib/share"
 import { cn } from "@/lib/utils"
 import { useSpecData } from "../lib/store"
 
@@ -70,6 +71,9 @@ export function ViewHost({ body }: { body: (v: View) => ReactNode }) {
     return () => removeEventListener(VIEW_EVENT, on)
   }, [spec])
   const view = at ? spec.views.find((v) => v.id === at.id) : undefined
+  // 開いている間は、裏の手順図の再生を止める(lib/share)。中に描いた手順図(図の ids に手順図を並べたとき)は止めない
+  const [owner] = useState(() => ({}))
+  useLayer(!!view, owner)
   const i = at ? at.seq.indexOf(at.id) : -1
   const n = at?.seq.length ?? 0
   const move = (d: number) => at && at.seq[i + d] && setAt({ ...at, id: at.seq[i + d] })
@@ -88,7 +92,7 @@ export function ViewHost({ body }: { body: (v: View) => ReactNode }) {
         className="top-4 left-4 h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] max-w-none translate-x-0 translate-y-0 gap-0 p-0 motion-reduce:transition-none"
       >
         {view && (
-          <Frame key={view.id} title={view.title} i={i} n={n} move={move}>
+          <Frame key={view.id} title={view.title} i={i} n={n} move={move} owner={owner}>
             {body(view)}
           </Frame>
         )}
@@ -101,7 +105,7 @@ export function ViewHost({ body }: { body: (v: View) => ReactNode }) {
  * 1つの図の題・前後の移りと中身。図ごとに作り直す(key)ので、向きを変えられる図(構成図・クラス図など)のときだけ縦・横の切り替えが出る。
  * 向きは「大きく見る」と同じ保存先から読み書きする(添付の図を開くのは大きく見る画面の中からのことも多く、選んだ向きをそろえる)
  */
-function Frame({ title, i, n, move, children }: { title: string; i: number; n: number; move: (d: number) => void; children: ReactNode }) {
+function Frame({ title, i, n, move, owner, children }: { title: string; i: number; n: number; move: (d: number) => void; owner: Parameters<typeof InLayer>[0]["owner"]; children: ReactNode }) {
   const { orient, orientable, choose, ctx } = useOrientChoice()
   return (
     <>
@@ -124,9 +128,11 @@ function Frame({ title, i, n, move, children }: { title: string; i: number; n: n
         <DialogTitle className="min-w-0">{title}</DialogTitle>
         {orientable && <OrientToggle orient={orient} choose={choose} className="ml-auto flex-none" />}
       </div>
-      <Body>
-        <OrientCtx value={ctx}>{children}</OrientCtx>
-      </Body>
+      <InLayer owner={owner}>
+        <Body>
+          <OrientCtx value={ctx}>{children}</OrientCtx>
+        </Body>
+      </InLayer>
     </>
   )
 }

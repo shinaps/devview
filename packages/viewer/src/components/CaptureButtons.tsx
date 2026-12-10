@@ -74,15 +74,15 @@ export function CaptureActions({ label, part: partOf, orient, className, ref }: 
     }
     wrote.then(
       () => finish("copy"),
-      () => png.then((blob) => show(blob, t.name, "ここではクリップボードに書き込めません。画像を右クリックしてコピーするか、保存してください。"), failed),
+      () => png.then((blob) => show(blob, t.name, inFrame() ? "ここではクリップボードに書き込めません。画像を右クリックして、コピーか保存を選んでください。" : "ここではクリップボードに書き込めません。画像を右クリックしてコピーするか、下のリンクから保存してください。"), failed),
     )
   }
   const save = (button: HTMLElement) => {
     void (async () => {
       const t = target(button)
       const blob = await capturePart(t.part, label, { orient })
-      // 枠の中では、ダウンロードが止められても知る手段がないので、画像を出して右クリックでも保存できるようにする
-      if (inFrame()) show(blob, t.name, "埋め込みの枠では保存が止められることがあります。保存されないときは、画像を右クリックして保存してください。")
+      // 枠の中では、ダウンロードが止められても知る手段がないので、画像を出して右クリックで保存してもらう
+      if (inFrame()) show(blob, t.name, "埋め込みの枠の中では、ここから保存できないことがあります。画像を右クリックして保存してください。")
       else {
         download(blob, t.name)
         finish("save")
@@ -118,12 +118,15 @@ export function CaptureActions({ label, part: partOf, orient, className, ref }: 
           <DialogDescription>{shown?.reason}</DialogDescription>
           {shown?.url && (
             <>
-              <div className="max-h-[70dvh] overflow-auto rounded-lg border border-line">
-                <img src={shown.url} alt={label} className="block max-w-none" style={{ width: "50%" }} onLoad={(e) => (e.currentTarget.style.width = `${e.currentTarget.naturalWidth / 2}px`)} />
-              </div>
-              <a href={shown.url} download={`${shown.name}.png`} className="self-end text-sm font-medium text-primary underline-offset-4 hover:underline">
-                {shown.name}.png を保存
-              </a>
+              {/* 画面に入る大きさで全体を見せる(等倍だと縦横に送らないと全体が見えない)。右クリックで保存・コピーされるのは原寸(等倍の2倍)の画像 */}
+              {/* 画像は等倍の2倍で描いてあるので、小さな部品は等倍(幅の半分)より大きく見せない */}
+              <img src={shown.url} alt={label} data-capture-image className="mx-auto block max-h-[70dvh] max-w-full rounded-lg border border-line object-contain" onLoad={(e) => (e.currentTarget.style.width = `${e.currentTarget.naturalWidth / 2}px`)} />
+              {/* 埋め込みの枠の中では、保存のリンク(download)が止められて押しても何も起きないので出さない(案内の文で右クリックを勧める) */}
+              {!inFrame() && (
+                <a href={shown.url} download={`${shown.name}.png`} className="self-end text-sm font-medium text-primary underline-offset-4 hover:underline">
+                  {shown.name}.png を保存
+                </a>
+              )}
             </>
           )}
         </DialogContent>
