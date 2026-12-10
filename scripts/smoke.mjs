@@ -4264,7 +4264,7 @@ const checkSso = async () => {
 // 分岐の枝の続き・終わり・新規の手順・説明のホバー・並列(請求書の IDOR の材料):
 // - 枝の条件の札は枝の頭(⑥a・⑥b)にだけあり、枝の続き(⑦a)にはない。枝の終わり(⑥b)には「終わり」の札がある
 // - 数(count)のある部品の名前の「×N」は、手順図でも1回だけ出る
-// - 並列の手順(F-2)は同じ番号の -1・-2 で「並列」の札を持ち、再生では1つの場面で同時に光り、吹き出しは並列と分かる
+// - 並列の手順(F-2)は同じ番号の -1・-2 で、ラベルに「並列」の札を重ねず、再生では1つの場面で同時に光り、吹き出しは並列と分かる
 // - 枝・並列を並べる吹き出しの番号の丸は、どれも同じ見た目(1つだけ塗ると、それだけがいまの手順に見える)
 // - 新規の手順のラベルには新規のピルがある
 // - 枝の続きの場面の吹き出しは、枝の続きと分かる
@@ -4333,10 +4333,11 @@ const checkFlowContinue = async () => {
   const par = page.locator('main section[data-ref="F-2"]')
   const psteps = spec.flows[1].steps
   const pf = flowScenes(psteps)
-  const plabels = await par.evaluate((f) => Object.fromEntries([...f.querySelectorAll(".react-flow__edgelabel-renderer > [data-step]")].map((b) => [b.getAttribute("data-step"), !!b.querySelector("[data-par-tag]")])))
+  const plabels = await par.evaluate((f) => Object.fromEntries([...f.querySelectorAll(".react-flow__edgelabel-renderer > [data-step]")].map((b) => [b.getAttribute("data-step"), b.textContent.includes("並列")])))
   psteps.forEach((s, i) => {
     if (s.parallel && !/-\d+$/.test(pf.nums[i])) fail(`並列の手順の番号が -1・-2 にならない(${pf.nums[i]})`)
-    if (!!s.parallel !== !!plabels[pf.nums[i]]) fail(`手順 ${pf.nums[i]} の「並列」の札が parallel と合わない`)
+    // 並列は番号の -1・-2 と吹き出しの見出しで示し、線のラベルに「並列」の札を重ねない(同じことを3か所で言わない)
+    if (plabels[pf.nums[i]]) fail(`手順 ${pf.nums[i]} のラベルに「並列」の札がある`)
   })
   const pk = pf.scenes.findIndex((sc) => sc.length > 1)
   if (pk < 0) fail("並列の手順が1つの場面にならない")
@@ -4458,9 +4459,10 @@ const checkFlowBranch = async () => {
         const b = f.querySelector("[data-bubble] > div")
         // 説明も添付もない1つだけの手順の場面は、吹き出しを出さない(ラベルと同じことを繰り返すだけなので)。ここでは出ている吹き出しの文だけを見る
         if (!b) return null
-        // 吹き出しの文は行末まで流し込む(文節で折らない)。番号はいつも塗りの丸(返す手順も白抜きにしない)
+        // 吹き出しの文は行末まで流し込む(文節で折らない)。番号は図の線のラベルと同じ丸数字の太字(塗りの丸の「1」にすると、同じ手順が2つの見た目になる)
         if (getComputedStyle(b.querySelector("[data-scene]") ?? b).wordBreak === "auto-phrase") return "吹き出しの文を文節で折る"
-        if ([...b.querySelectorAll("[data-step-badge]")].some((x) => parseFloat(getComputedStyle(x).borderTopWidth) > 0)) return "番号の丸が白抜き(縁だけ)になる"
+        const odd = [...b.querySelectorAll("[data-step-badge]")].find((x) => !/^[\u2460-\u2473(]/.test(x.textContent) || getComputedStyle(x).backgroundColor !== "rgba(0, 0, 0, 0)")
+        if (odd) return `吹き出しの番号「${odd.textContent}」が図のラベルと同じ書き方(丸数字の太字)でない`
         const said = b.innerText
         const notes = [...f.querySelectorAll(".react-flow [data-note]")].map((e) => e.textContent.trim()).filter((t) => t.length >= 8)
         const dup = notes.find((t) => said.includes(t))

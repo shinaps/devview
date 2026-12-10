@@ -6,7 +6,7 @@ import { useLayers } from "@/lib/share"
 import { cn, scrollBehavior, scrollBox } from "@/lib/utils"
 import { backEdges, flowOrder, layerPlan, type Order } from "../lib/layering"
 import { ScopedSpec, useSpecData } from "../lib/store"
-import { ArchCanvas, StagesCtx, useStages, attachMark, changeMark, condMark, END_MARK, MUST_MARK, PAR_MARK, timerMark } from "../doc/ArchCanvas"
+import { ArchCanvas, StagesCtx, useStages, attachMark, changeMark, condMark, END_MARK, MUST_MARK, timerMark } from "../doc/ArchCanvas"
 import { AttachMark, viewTitle } from "./ViewModal"
 import { Markdown } from "./Markdown"
 import { CompName, STRUCK, TimerTag } from "./parts"
@@ -29,6 +29,7 @@ const plain = (md: string) => md.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replace
  * 再生しなくても手順の中身が図で読めるように(接続のラベルと番号だけでは、何をするかが再生しないとわからない)。
  * 1本の線に複数の手順が載るときは、手順ごとに1行にして縦に積む(1行に並べると「② … ⑪ …」が1つの文に読める)。
  * 見落とすと困る手順(must)は、行の頭に印を付け、その下に要点の文(say)を続ける(図の下に注意の箱を出すと、吹き出しと同じ文の繰り返しになる)。
+ * 本文の縮図と大きく見る画面とで同じ文にする(ラベルの大きさが変わると配置が変わり、縮図と大きく見る画面とで部品の並びが違って見えるため)。
  * ラベルは線のラベルと同じ仕組みで、部品やほかのラベルに重ならない場所に置かれる。
  * 構成図に線のない手順(API のたどる部品など)は、その手順の線を足して描く(図の外に字幕で出すと、図と文を目で行き来することになる)
  *
@@ -40,7 +41,8 @@ const plain = (md: string) => md.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replace
  * nums は手順ごとの番号(「⑤」、分岐の枝は「⑤a」。長い流れを区切った続きの図でも、番号を通しで振る)。
  * 分岐の枝は、番号の後ろに条件の札(when)を付ける(どの場合の手順かを、再生しなくても線のそばで読めるように)。
  * 札は枝の頭にだけ付け、枝の続き(⑥a)には付けない(続きは番号の a で同じ枝と読める。続きの全部に同じ札が並ぶと、分岐でない手順まで分かれ目に見える)。
- * 渡す steps は、枝の続きの when を外したもの(drawnSteps)。並列のまとまりの手順は、番号の後ろに「並列」の札を付ける。
+ * 渡す steps は、枝の続きの when を外したもの(drawnSteps)。並列のまとまりの手順は、番号の -1・-2 と吹き出しの見出し(「2つが同時に進む」)で示し、札は付けない
+ * (札も付けると同じことを3か所で言う。枝の札が頭にしか付かないのと同じ考え)。
  * 新規・変更・削除の手順は、ラベルの後ろに区分のピルを付ける(線の色だけでは、ほかの手順と見分けられない)。枝がその手順で終わるなら「終わり」の札を付ける
  */
 function scopeTo(spec: Spec, steps: Flow["steps"], nums: string[]): { spec: Spec; edges: (number | undefined)[] } {
@@ -87,7 +89,7 @@ function scopeTo(spec: Spec, steps: Flow["steps"], nums: string[]): { spec: Spec
     const label = g.steps
       .map((i) => {
         const s = steps[i]
-        const line = `${nums[i]} ${s.when ? condMark(s.when) : ""}${s.timer ? timerMark(s.timer) : ""}${s.parallel ? PAR_MARK : ""}${s.must ? MUST_MARK : ""}${s.label}${s.change ? changeMark(s.change) : ""}${s.end ? END_MARK : ""}${attachIds(s).map((id) => attachMark(id, viewTitle(spec.views ?? [], id))).join("")}`
+        const line = `${nums[i]} ${s.when ? condMark(s.when) : ""}${s.timer ? timerMark(s.timer) : ""}${s.must ? MUST_MARK : ""}${s.label}${s.change ? changeMark(s.change) : ""}${s.end ? END_MARK : ""}${attachIds(s).map((id) => attachMark(id, viewTitle(spec.views ?? [], id))).join("")}`
         return s.must && s.say ? `${line}\n${plain(s.say)}` : line
       })
       .join("\n")
@@ -580,13 +582,12 @@ function StepRow({ flow, i, num, brief, cond, hideStory }: { flow: Flow; i: numb
   const s = flow.steps[i]
   const back = s.type === "return"
   const self = s.from === s.to
-  // 番号の丸を外した数字(「5」「5a」「5-1」)。丸数字は吹き出しの小さな丸の中では読みにくい
-  const label = num.replace(/^[\u2460-\u2473]/, (c) => String(c.codePointAt(0)! - 0x2460 + 1)).replace(/^\((\d+)\)/, "$1")
   return (
     <div className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-2">
-      {/* 番号はいつも塗りの丸にする。返す手順であることは、名前の行の戻りの矢印(↵)で示す(白抜きの意味は覚えられない) */}
-      <span data-step-badge className="mt-px grid h-5.5 min-w-5.5 place-items-center rounded-full bg-primary px-1 text-xs font-semibold text-primary-foreground tabular-nums">
-        {label}
+      {/* 番号は図の線のラベルと同じ書き方(「①」「⑤a」)の太字にする(塗りの丸の「1」にすると、同じ手順が図と吹き出しで別の見た目になる)。
+          返す手順であることは、名前の行の戻りの矢印(↵)で示す */}
+      <span data-step-badge className="text-sm leading-5 font-semibold whitespace-nowrap text-ink tabular-nums">
+        {num}
       </span>
       <span className="grid min-w-0 gap-0.5">
         {multi && s.story && !hideStory && (
