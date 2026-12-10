@@ -495,14 +495,14 @@ export const Decision = z.object({
   title: Text,
   why: Text.default(""),
   alt: doc(Text.default(""), "採らなかった案"),
-  targets: doc(z.array(Id).default([]), "任意の ID"),
+  targets: doc(z.array(Id).default([]), "任意の ID か「テーブル名.列名」"),
 })
 
 /** 未決事項の案。決めてほしい人が案を比べられるよう、長所と短所を1文ずつ */
 const QuestionOption = z.object({ title: Text, pros: doc(Text.optional(), "長所(1文)"), cons: doc(Text.optional(), "短所(1文)") })
 export const Question = z.object({
   id: doc(Id, "Q-n"),
-  target: doc(Id.optional(), "関係する要素の ID(事業の判断など、合う要素がなければ書かない)"),
+  target: doc(Id.optional(), "関係する要素の ID か「テーブル名.列名」(事業の判断など、合う要素がなければ書かない)"),
   text: Text,
   options: doc(z.array(QuestionOption), "案(比べてほしい選択肢)。カードに案ごとの長所・短所を並べる").default([]),
   recommend: doc(z.number().int().min(1).optional(), "推す案の番号(options の1から)。カードで推す案に印を付ける"),
@@ -810,7 +810,9 @@ const timeValue = (t: string) => {
   const d = DATE.exec(s)
   // 年のない「1.5」は数として上で読むので、ここで . を日付の区切りに読むのは年のあるときだけ
   if (d && (d[1] || !/^\d+\.\d+$/.test(s))) return Date.UTC(d[1] ? Number(d[1]) : NO_YEAR, Number(d[2]) - 1, Number(d[3]), Number(d[4] ?? 0), Number(d[5] ?? 0), Number(d[6] ?? 0))
-  return Date.parse(s)
+  // Date.parse は「1%」「5%」まで日付に読む(段階を横軸にしたグラフが、でたらめな間隔の時間軸になる)ので、4桁の年があるときだけ任せる。
+  // ほかは読めない(NaN)として、横軸を行の等間隔(文字の軸)にする
+  return /\d{4}/.test(s) ? Date.parse(s) : NaN
 }
 /**
  * 出来事の時刻が、グラフの行のどこに当たるか(行の番号。行と行の間なら小数)。行の時刻と同じでなくても、
@@ -834,7 +836,7 @@ export function chartTimes(chart: Chart): number[] | null {
   return t.length > 1 && t.every((v, i) => Number.isFinite(v) && (i === 0 || v > t[i - 1])) ? t : null
 }
 
-/** しきい値。series はどの系列のものか(書いたときだけ。系列名か、単位の括弧書きを除いた名前) */
+/** しきい値。series はどの系列のものか(書いたときだけ。系列名か、末尾の単位・「(見込み)」を省いた名前) */
 export type ChartLimit = { value: number; label: string; series?: string }
 /** 時間の範囲(「最初の数日は除く」「障害の時間帯」など)。from・to は書いた時刻のまま(出来事と同じく行の間にも置ける) */
 export type ChartRange = { from: string; to: string; label: string }
@@ -928,14 +930,22 @@ export const SERIES_FORECAST = /\s*[(（]見込み[)）]/
 /** 系列名から見込みの印を外したもの(単位は残す) */
 export const seriesPlain = (s: string) => s.replace(SERIES_FORECAST, "").trim()
 /**
- * しきい値に書いた系列が、見出しの何番目の系列か(なければ -1)。単位の括弧書きは省いて書いてよい
- * (見出しが「5xx の割合(%)」でも、書き手は「5xx の割合」と書きがちなので)
+ * しきい値に書いた系列に当たる、見出しの系列の番号(当たらなければ空)。末尾の単位と「(見込み)」は省いて書いてよい
+ * (見出しが「売上(見込み)(万円)」でも、書き手は「売上(見込み)」や「売上」と書きがちなので)。
+ * そのまま同じ名前 → 単位だけ省いた名前(見込みかどうかは合わせる)→ 単位も見込みも省いた名前、の順に探し、最初に当たった段の候補を返す
  */
-export function limitSeries(chart: Pick<Chart, "series">, name: string): number {
-  const bare = (t: string) => t.replace(SERIES_UNIT, "").trim()
-  const exact = chart.series.findIndex((s) => s.trim() === name.trim())
-  return exact >= 0 ? exact : chart.series.findIndex((s) => bare(s) === bare(name))
+export function limitMatches(chart: Pick<Chart, "series">, name: string): number[] {
+  const base = (t: string) => seriesPlain(t).replace(SERIES_UNIT, "").trim()
+  const forecast = (t: string) => SERIES_FORECAST.test(t)
+  const tiers = [(s: string) => s.trim() === name.trim(), (s: string) => base(s) === base(name) && forecast(s) === forecast(name), (s: string) => base(s) === base(name)]
+  for (const hit of tiers) {
+    const xs = chart.series.flatMap((s, i) => (hit(s) ? [i] : []))
+    if (xs.length) return xs
+  }
+  return []
 }
+/** しきい値に書いた系列が、見出しの何番目の系列か(なければ -1)。候補が複数なら最初のもの(check が候補を知らせる) */
+export const limitSeries = (chart: Pick<Chart, "series">, name: string): number => limitMatches(chart, name)[0] ?? -1
 /** トレースの区間。start と ms はミリ秒(書き手が s・min で書いても読むときにミリ秒にそろえる)。depth は字下げ(2文字で1段) */
 export type Span = { name: string; depth: number; start: number; ms: number; slow: boolean }
 export type StatItem = { value: string; label: string; note: string; tone?: "good" | "bad" | "warn" }
@@ -1458,7 +1468,12 @@ export function validate(raw: unknown): Validation {
     need(comps.has(k.from), `connections.${i}.from`, `部品 "${k.from}" がありません`)
     need(comps.has(k.to), `connections.${i}.to`, `部品 "${k.to}" がありません`)
   })
-  spec.stories.forEach((s, i) => s.refs.forEach((r, j) => need(linkable.has(r), `stories.${i}.refs.${j}`, `参照 "${r}" がありません`)))
+  // ストーリーの refs は、ストーリーと一緒に描くフローと、たどる API・部品をつなぐもの。テーブルはストーリーの部品に描かれないので、文の [[テーブル名]] で指す
+  spec.stories.forEach((s, i) =>
+    s.refs.forEach((r, j) =>
+      need(linkable.has(r), `stories.${i}.refs.${j}`, all.has(r) || r.includes(".") ? `refs に書けるのはフロー・API・部品の ID です("${r}")。テーブルや列は why・acceptance の文に [[${r}]] で書いてください` : `参照 "${r}" がありません`),
+    ),
+  )
   spec.flows.forEach((f, i) => {
     const ps = new Set(f.participants)
     f.participants.forEach((p, j) => need(comps.has(p), `flows.${i}.participants.${j}`, `部品 "${p}" がありません`))
@@ -1514,8 +1529,10 @@ export function validate(raw: unknown): Validation {
     t.accessedBy.forEach((a, j) => need(comps.has(a), `data.tables.${i}.accessedBy.${j}`, `部品 "${a}" がありません`))
   })
   spec.data.buckets.forEach((b, i) => need(comps.has(b.store), `data.buckets.${i}.store`, `ストア "${b.store}" が部品にありません`))
-  spec.decisions.forEach((d, i) => d.targets.forEach((t, j) => need(all.has(t), `decisions.${i}.targets.${j}`, `参照 "${t}" がありません`)))
+  // 要素や列を指す欄(判断・影響・未決事項・見るべき所)は、どれも要素の ID か「テーブル名.列名」を受け付ける(欄ごとに指し方を変えない)
   const columns = new Set(spec.data.tables.flatMap((t) => t.columns.map((c) => `${t.name}.${c.name}`)))
+  const target = (t: string, path: string) => need(all.has(t) || columns.has(t), path, `参照 "${t}" がありません(要素ID か「テーブル名.列名」)`)
+  spec.decisions.forEach((d, i) => d.targets.forEach((t, j) => target(t, `decisions.${i}.targets.${j}`)))
   // 外部キーの参照先は、テーブルか「テーブル名.列名」
   const tableNames = new Set(spec.data.tables.map((t) => t.name))
   spec.data.tables.forEach((t, i) =>
@@ -1527,8 +1544,8 @@ export function validate(raw: unknown): Validation {
       if (r) need(tableNames.has(r) || columns.has(r), `data.tables.${i}.columns.${j}.ref`, `参照先 "${r}" がありません(テーブル名か「テーブル名.列名」)`)
     }),
   )
-  spec.impacts.forEach((x, i) => x.targets.forEach((t, j) => need(all.has(t) || columns.has(t), `impacts.${i}.targets.${j}`, `参照 "${t}" がありません(要素ID か「テーブル名.列名」)`)))
-  spec.questions.forEach((q, i) => need(!q.target || all.has(q.target), `questions.${i}.target`, `参照 "${q.target}" がありません`))
+  spec.impacts.forEach((x, i) => x.targets.forEach((t, j) => target(t, `impacts.${i}.targets.${j}`)))
+  spec.questions.forEach((q, i) => q.target && target(q.target, `questions.${i}.target`))
   // 「A か、B か」と選ばせる問いは、案を options に書くとカードで案を比べられ、推す案(recommend)に印が付く
   spec.questions.forEach((q, i) => !q.options.length && /か[、,].+か[。?？]?\s*$/.test(q.text) && warnings.push({ path: `questions.${i}`, message: `${q.id} は案を選ばせる問いです。案を options(title・pros・cons)に、推す案を recommend に書くと、カードで比べられます` }))
   // 推す理由は推す案のそばに出すので、推す案がないと置き場所がない
@@ -1620,7 +1637,8 @@ export function validate(raw: unknown): Validation {
   if (spec.review) {
     const seenTargets = new Set<string>()
     spec.review.items.forEach((r, i) => {
-      need(all.has(r.target), `review.items.${i}.target`, `参照 "${r.target}" がありません`)
+      // 照合は要素ごと(要素の印やカードに出す)なので、列ではなくそのテーブルに付ける
+      need(all.has(r.target), `review.items.${i}.target`, columns.has(r.target) ? `"${r.target}" は列です。照合はテーブル "${r.target.slice(0, r.target.lastIndexOf("."))}" に付け、列のことは note に書いてください` : `参照 "${r.target}" がありません`)
       if (seenTargets.has(r.target)) errors.push({ path: `review.items.${i}.target`, message: `"${r.target}" のレビューが重複しています` })
       seenTargets.add(r.target)
       if (r.status !== "ok" && !r.note) warnings.push({ path: `review.items.${i}.note`, message: `${r.target} の note に、何が違うか・何が残っているかを書いてください` })
@@ -1632,7 +1650,7 @@ export function validate(raw: unknown): Validation {
     spec.review.focus.forEach((f, i) => {
       if (focusIds.has(f.id) || all.has(f.id)) errors.push({ path: `review.focus.${i}.id`, message: `ID "${f.id}" が重複しています` })
       focusIds.add(f.id)
-      f.targets.forEach((t, j) => need(all.has(t) || columns.has(t), `review.focus.${i}.targets.${j}`, `参照 "${t}" がありません(要素ID か「テーブル名.列名」)`))
+      f.targets.forEach((t, j) => target(t, `review.focus.${i}.targets.${j}`))
       if (!f.code.length) warnings.push({ path: `review.focus.${i}.code`, message: `${f.id} に見るべきコード(code)がありません` })
     })
     if (spec.review.focus.length > MAX_FOCUS)
@@ -1707,7 +1725,12 @@ export function validate(raw: unknown): Validation {
           if (bad.length) warnings.push({ path: at, message: `範囲の時刻 ${bad.map((t) => `"${t}"`).join("・")} が、グラフの行の時刻の範囲にありません(読めないか、最初の行より前・最後の行より後)` })
           else if (chartPos(b.chart, r.from) >= chartPos(b.chart, r.to)) warnings.push({ path: at, message: `範囲 "${r.from}..${r.to}" は、開始を終了より前に書いてください` })
         })
-        b.chart.limits.forEach((l) => !l.series || limitSeries(b.chart, l.series) >= 0 || warnings.push({ path: at, message: `しきい値の系列 "${l.series}" が見出しにありません(書けるのは ${b.chart.series.join(" / ")})` }))
+        b.chart.limits.forEach((l) => {
+          if (!l.series) return
+          const hits = limitMatches(b.chart, l.series)
+          if (!hits.length) warnings.push({ path: at, message: `しきい値の系列 "${l.series}" が見出しにありません(書けるのは ${b.chart.series.join(" / ")})` })
+          else if (hits.length > 1) warnings.push({ path: at, message: `しきい値の系列 "${l.series}" が ${hits.map((i) => b.chart.series[i]).join(" / ")} に当たります。どれか1つの名前を書いてください(今は ${b.chart.series[hits[0]]} のグラフに引きます)` })
+        })
         if (b.unknown.length) warnings.push({ path: at, message: `\`\`\`chart の後ろの ${b.unknown.map((w) => `"${w}"`).join("・")} は読めません(書けるのは ${CHART_WORDS.join(" / ")})` })
         if (b.chart.series.length > CHART_COLORS) warnings.push({ path: at, message: `系列が ${b.chart.series.length} つあり、色が ${CHART_COLORS} つを超えて繰り返されます(7つ目からは同じ色の点線)。系列をまとめるか、グラフを分けてください` })
         if (b.chart.stacked) {
