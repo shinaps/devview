@@ -2533,6 +2533,50 @@ const checkOrient = async () => {
     stagesSeen.add(r.stage)
   }
   if (stagesSeen.size < 2) fail(`縦の大きく見る画面で、続きの図をまたいで再生できていない(${[...stagesSeen].join(" ")})`)
+  // ストーリーの部品(ストーリーとフローが何組も並ぶ)を大きく見る: 横を選ぶと、どのフローの図も横に流す配置になり、図の高さが枠に入る
+  // (ほかのストーリーの高さまで引いて、枠が 170px ほどに潰れていた)。次へで進めても横のまま、再生中に縦を選べば縦に組み替わる
+  await page.goto(base + "smoke.html")
+  await switchDoc(page, docId(join(root, "examples/devview.json")))
+  const stories = page.locator("main [data-block]").filter({ has: page.locator("[data-flow-steps] ~ *, [data-flow-steps]") }).filter({ has: page.locator('[data-ref="US-2"]') }).first()
+  await stories.locator(".react-flow__node-comp").first().waitFor({ timeout: 10000 }).catch(() => {})
+  await open(stories)
+  const lays = () =>
+    ov.evaluate((o) =>
+      [...o.querySelectorAll("[data-layout]")].map((w) => {
+        const f = w.getBoundingClientRect()
+        const rs = [...w.querySelectorAll(".react-flow__node")].map((n) => n.getBoundingClientRect())
+        return { layout: w.dataset.layout, frame: Math.round(f.height), h: Math.round(Math.max(...rs.map((x) => x.bottom)) - Math.min(...rs.map((x) => x.top))) }
+      }),
+    )
+  await ov.locator('[data-orient="right"]').click()
+  let ls = []
+  if (!(await until(async () => (ls = await lays()).length > 1 && ls.every((l) => l.layout === "RIGHT" && l.h <= l.frame + 1), 5000)))
+    fail(`ストーリーの部品で横を選んでも、横に流す配置で枠に入らない図がある(${ls.map((l) => `${l.layout} 枠${l.frame}・図${l.h}`).join(" / ")})`)
+  const play = ov.locator("[data-flow-steps]").first().locator("[data-player]")
+  for (let k = 0; k < 3; k++) await play.locator('button[aria-label="次へ"]').click()
+  if ((await lays()).some((l) => l.layout !== "RIGHT")) fail("ストーリーの部品で横を選んで次へ進めると、横の配置が保たれない")
+  await play.locator('button[aria-label="再生"]').click()
+  await ov.locator('[data-orient="down"]').click()
+  if (!(await until(async () => (await lays()).every((l) => l.layout !== "RIGHT"), 5000))) fail("ストーリーの部品の再生中に縦を選んでも、縦に組み替わらない")
+  await play.locator('button[aria-label="止める"]').click().catch(() => {})
+  await page.keyboard.press("Escape")
+  // 段階に添付した図(クラス図)のモーダルにも縦・横の切り替えが出て、選ぶと配置が変わる
+  await page.goto(base + "box-diagrams.html")
+  const mark = page.locator('main [data-attach="V-12"]').first()
+  await mark.waitFor({ timeout: 10000 }).catch(() => {})
+  await mark.scrollIntoViewIfNeeded()
+  await mark.click()
+  const modal = page.locator('[data-view-modal="V-12"]')
+  const shape = () => modal.evaluate((m) => m.querySelector("[data-zoom-view]")?.getBoundingClientRect()).then((r) => r && r.width / r.height)
+  if (!(await until(async () => (await modal.locator("[data-node]").count()) > 5, 5000))) fail("添付した図 V-12 のモーダルにクラス図が出ない")
+  else if (!(await modal.locator("[data-orient-toggle]").count())) fail("添付した図のモーダルに、縦・横の切り替えがない")
+  else {
+    await modal.locator('[data-orient="down"]').click()
+    await still(shape)
+    const tall = await shape()
+    await modal.locator('[data-orient="right"]').click()
+    if (!(await until(async () => (await shape()) > tall * 1.2, 5000))) fail(`添付した図のモーダルで横を選んでも、横長の配置にならない(縦 ${tall?.toFixed(2)}・横 ${(await shape())?.toFixed(2)})`)
+  }
   await ctx.close()
 }
 

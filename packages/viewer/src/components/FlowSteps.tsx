@@ -272,23 +272,26 @@ export function FlowSteps({ flow }: { flow: Flow }) {
       move(e.key === "ArrowRight" ? 1 : -1)
     }
   }
-  // 大きく見る画面では、図の場所(stagesBox)の高さを、画面から図以外(カードの見出し・再生の操作・余白)の分を引いた高さにする。
-  // 画面の高さのまま渡すと、再生の操作が画面の下の外に押し出される。続きの図が複数あるときは、図の場所の中を縦に送り、1枚ずつ図の場所に入る高さにする
+  // 大きく見る画面では、図の場所(stagesBox)の高さを、画面からこのフローの図以外(フローの見出し・再生の操作・余白)の分を引いた高さにする。
+  // 画面の高さのまま渡すと、再生の操作が画面の下の外に押し出される。続きの図が複数あるときは、図の場所の中を縦に送り、1枚ずつ図の場所に入る高さにする。
+  // 引くのはこのフローの見出しの節(FlowBlock の section)の中だけ。大きく見る画面の中身全体から引くと、ストーリーの部品(ストーリーの文と
+  // フローが何組も並ぶ)では、ほかのストーリーとフローの高さまで引いて図の枠が最低の高さ(170px ほど)に潰れ、縦・横を選んでも図の端しか見えなかった。
+  // ストーリーの文はフローの上に送って読む(再生の操作は sticky で画面の下に留まる)
   const overlay = useOverlayHeight()
   const stagesBox = useRef<HTMLDivElement>(null)
   const [room, setRoom] = useState<number | null>(null)
   useLayoutEffect(() => {
     const root = box.current
-    const content = root?.closest("[data-overlay] .overflow-auto")?.firstElementChild
-    if (overlay === null || !root || !content || !stagesBox.current) return
+    const own = root?.closest("[data-overlay] section[data-ref]") ?? root
+    if (overlay === null || !root || !own || !stagesBox.current) return
     const measure = () => {
-      const other = content.getBoundingClientRect().height - (stagesBox.current?.offsetHeight ?? 0)
+      const other = own.getBoundingClientRect().height - (stagesBox.current?.offsetHeight ?? 0)
       const next = Math.max(240, Math.floor(overlay - other))
       setRoom((r) => (r !== null && Math.abs(r - next) < 2 ? r : next))
     }
     measure()
     const ro = new ResizeObserver(measure)
-    ro.observe(content)
+    ro.observe(own)
     return () => ro.disconnect()
   }, [overlay, stages.length])
   // 大きく見る画面で続きの図が複数あるときは、いまの手順の図の頭(図の番号の行)を図の場所の上端に合わせる。

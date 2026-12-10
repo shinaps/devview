@@ -123,13 +123,11 @@ const ORIENTS: { v: Orient; label: string; icon: typeof ArrowDownFromLine }[] = 
 ]
 
 /**
- * オーバーレイの中身。測った高さを図に渡し(図は枠をこの高さにする)、入りきらない分は縦にスクロールする。
- * 向きを変えられる図(OrientCtx の register を呼ぶ図)があれば、左上に縦・横の切り替えを出す。右上(閉じるボタンの左)には、画像をコピー・画像で保存を出す。
- * 向きは開くたびに保存先から読む(ダイアログは閉じると中身を外すので、ここは開くたびに作られる。同じ文書のほかの図で選んだ向きも次に開いたときに効く)
+ * 図を大きく描く画面(大きく見る画面と、段階に添付した図のモーダル)の向きの選択。中の図へ渡す OrientCtx の値と、選ぶボタンを出すかを返す。
+ * 向きを変えられる図(OrientCtx の register を呼ぶ図)があるときだけボタンを出す。
+ * 向きは開くたびに保存先から読み、選んだら書く(画面は閉じると中身を外すので、開くたびに作られる。同じ文書のほかの図や、添付の図で選んだ向きも次に開いたときに効く)
  */
-function Body({ label, part, className, children }: { label: string; part: () => HTMLElement | null; className?: string; children: ReactNode }) {
-  const box = useRef<HTMLDivElement>(null)
-  const [h, setH] = useState<number | null>(null)
+export function useOrientChoice() {
   const key = useContext(OrientKeyCtx)
   const [orient, setOrient] = useState<Orient>(() => {
     const v = storage.getItem(key)
@@ -146,6 +144,39 @@ function Body({ label, part, className, children }: { label: string; part: () =>
       // 保存できなくても、今開いている画面の向きは変わる
     }
   }
+  return { orient, orientable, choose, ctx }
+}
+
+/** 図の向き(自動・縦・横)を選ぶボタン */
+export function OrientToggle({ orient, choose, className }: { orient: Orient; choose: (v: Orient) => void; className?: string }) {
+  return (
+    <ButtonGroup data-orient-toggle className={className} aria-label="図の向き">
+      {ORIENTS.map((o) => (
+        <Button
+          key={o.v}
+          variant="outline"
+          size="sm"
+          aria-pressed={orient === o.v}
+          data-orient={o.v}
+          className="text-xs aria-pressed:border-line-2 aria-pressed:bg-accent aria-pressed:text-foreground"
+          onClick={() => choose(o.v)}
+        >
+          <o.icon aria-hidden="true" />
+          {o.label}
+        </Button>
+      ))}
+    </ButtonGroup>
+  )
+}
+
+/**
+ * オーバーレイの中身。測った高さを図に渡し(図は枠をこの高さにする)、入りきらない分は縦にスクロールする。
+ * 向きを変えられる図があれば、左上に縦・横の切り替えを出す(useOrientChoice)。右上(閉じるボタンの左)には、画像をコピー・画像で保存を出す
+ */
+function Body({ label, part, className, children }: { label: string; part: () => HTMLElement | null; className?: string; children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null)
+  const [h, setH] = useState<number | null>(null)
+  const { orient, orientable, choose, ctx } = useOrientChoice()
   useLayoutEffect(() => {
     const el = box.current
     if (!el) return
@@ -155,24 +186,7 @@ function Body({ label, part, className, children }: { label: string; part: () =>
   }, [])
   return (
     <>
-      {orientable && (
-        <ButtonGroup data-orient-toggle className="absolute top-3 left-6 z-10" aria-label="図の向き">
-          {ORIENTS.map((o) => (
-            <Button
-              key={o.v}
-              variant="outline"
-              size="sm"
-              aria-pressed={orient === o.v}
-              data-orient={o.v}
-              className="text-xs aria-pressed:border-line-2 aria-pressed:bg-accent aria-pressed:text-foreground"
-              onClick={() => choose(o.v)}
-            >
-              <o.icon aria-hidden="true" />
-              {o.label}
-            </Button>
-          ))}
-        </ButtonGroup>
-      )}
+      {orientable && <OrientToggle orient={orient} choose={choose} className="absolute top-3 left-6 z-10" />}
       {/* 閉じるボタン(right-3、1.75rem)の左に、0.5rem 空けて並べる。高さは閉じるボタンの真ん中に揃える */}
       {/* 写すのは文書の中の部品(ダイアログは body の直下にあるので、Expand から渡す)。向きは読み手が選んだもの(画像の配置も揃える) */}
       <CaptureActions label={label} part={part} orient={orient} className="absolute top-3.5 right-[calc(0.75rem+2.25rem)] z-10 flex gap-1" />
