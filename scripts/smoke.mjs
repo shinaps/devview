@@ -1389,10 +1389,12 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
       if (moves) await step(`spec ${s} expand`, async () => {
         const buttons = app.locator("main article [data-expand]")
         // ボタンは部品の枠のすぐ上に置き、枠の縁にまたがせない(枠線がボタンを横切って見える)
-        // 前の部品の枠の下の縁にもかからない
+        // 前の部品の枠の下の縁にもかからない。画面より高い部品で画面の中へ下げている分(translate)は除き、元の置き場所で見る
         const all = await buttons.evaluateAll((bs) =>
           bs.map((b) => {
-            const r = b.getBoundingClientRect()
+            const ty = parseFloat(getComputedStyle(b).translate.split(" ")[1]) || 0
+            const rr = b.getBoundingClientRect()
+            const r = { top: rr.top - ty, bottom: rr.bottom - ty, left: rr.left }
             const part = b.parentElement
             const p = part.previousElementSibling?.getBoundingClientRect()
             const kind = part.getAttribute("data-block") ?? "表"
@@ -2391,13 +2393,41 @@ const checkOrient = async () => {
     })
   }, degree)
   if (nearHub.length) fail(`線の集まる部品のそばに、長い線のラベルの写しが出る(${nearHub.join(" / ")})`)
+  // 画面より高い部品の途中に指を置くと、部品の上のボタン(画像・大きく見る)が画面の中に下りてくる
+  const tall = await arch.evaluate((a) => a.offsetHeight > innerHeight)
+  if (tall) {
+    await arch.evaluate((a) => a.scrollIntoView({ block: "center" }))
+    const box = await arch.boundingBox()
+    await page.mouse.move(box.x + box.width / 2, 450)
+    const tools = async () => arch.evaluate((a) => [...a.querySelectorAll(":scope > [data-expand], :scope > [data-capture-hide] button")].map((b) => b.getBoundingClientRect()).every((r) => r.top >= 0 && r.bottom <= innerHeight))
+    if (!(await until(tools, 2000))) fail("画面より高い構成図の途中に指を置いても、画像・大きく見るのボタンが画面の中に出ない")
+  }
   await open(arch)
-  // 自動: hub は文書の中の縦の配置では全体が等倍で入らず、横のほうが画面の縦横の比に合うので、最初から横を選ぶ
-  // (縦のまま開くと、縮めて横に組み替わるころには文字が読めない)。横でも全体は入らないので、等倍で左端から見せる
+  // 自動: hub は文書の中の配置でも横に流す配置でも、全体は読める大きさで入らない。横を等倍で左端から見せると図の左の一部しか見えず、
+  // 背の高い右の部分に合わせた上の空きが残るので、文書の中の配置のまま等倍で上端から見せる(画面の幅に入り、縦に送るだけで全体を読める)
   const auto = await read()
-  if (auto.pressed !== "auto" || auto.layout !== "RIGHT") fail(`大きく見る画面の自動が、縦に長い hub で最初から横を選ばない(${auto.pressed ?? "切り替えがない"}・${auto.layout})`)
-  if (Math.abs(auto.s - 1) > 0.01) fail(`自動で横を選んだ最初の表示が等倍でない(倍率 ${auto.s})`)
-  if (auto.r.l < auto.f.l || auto.r.l - auto.f.l > 80) fail(`自動で横を選んだ図が左端から始まらない(枠の左から ${Math.round(auto.r.l - auto.f.l)}px)`)
+  if (auto.pressed !== "auto" || auto.layout === "RIGHT") fail(`大きく見る画面の自動が、横でも全体の入らない hub で横を選ぶ(${auto.pressed ?? "切り替えがない"}・${auto.layout})`)
+  if (Math.abs(auto.s - 1) > 0.01) fail(`自動の最初の表示が等倍でない(倍率 ${auto.s})`)
+  if (auto.r.l < auto.f.l - 1 || auto.r.r > auto.f.r + 1 || auto.r.t - auto.f.t > 40) fail(`自動の図が枠の幅に入らないか、上端から始まらない(左 ${Math.round(auto.r.l - auto.f.l)}・右 ${Math.round(auto.f.r - auto.r.r)}・上 ${Math.round(auto.r.t - auto.f.t)}px)`)
+  // 大きく見る画面: 拡大縮小のボタンは図の枠の外(下の帯)にあり、画像のボタンもある。縮めて枠に入った向きは真ん中に置かれる
+  const band = await ov.evaluate((o) => {
+    const f = o.querySelector("[data-layout]").getBoundingClientRect()
+    const b = o.querySelector('[data-zoom-band] [aria-label="縮小"]')?.getBoundingClientRect()
+    return { below: !!b && b.top >= f.bottom, capture: !!o.querySelector('[data-capture="copy"]') && !!o.querySelector('[data-capture="save"]') }
+  })
+  if (!band.below) fail("大きく見る画面の拡大縮小のボタンが、図の枠の外(下の帯)にない")
+  if (!band.capture) fail("大きく見る画面に、画像をコピー・画像で保存のボタンがない")
+  for (let i = 0; i < 4; i++) await ov.locator('[data-zoom-band] [aria-label="縮小"]').click()
+  const centered = async () => {
+    const r = await read()
+    const g = { l: r.r.l - r.f.l, r: r.f.r - r.r.r, t: r.r.t - r.f.t, b: r.f.b - r.r.b }
+    // 部品の外接で見るので、図の範囲(余白・線のラベル込み)との差の分だけ許す。直す前は片側に 360px 寄っていた
+    // 入らない向きは、片側だけ空いていない(空きは図の周りの余白まで)
+    const axis = (a, z) => (Math.min(a, z) < -1 ? Math.max(a, z) <= 40 : Math.abs(a - z) <= 30)
+    return axis(g.l, g.r) && axis(g.t, g.b) ? true : g
+  }
+  let c
+  if (!(await until(async () => (c = await centered()) === true, 3000))) fail(`大きく見る画面で縮めて枠に入った図が、真ん中に置かれない(${JSON.stringify(c)})`)
   await ov.locator('[data-orient="down"]').click()
   await until(async () => (await read()).layout !== "RIGHT", 5000)
   await settle()
@@ -2761,6 +2791,18 @@ const checkErLayout = async (shared) => {
     return { inside: v.left >= f.left - 1 && v.right <= f.right + 1 && v.top >= f.top - 1 && v.bottom <= f.bottom + 1, top: v.top - f.top, mid: v.left + v.width / 2 - (f.left + f.width / 2) }
   })
   if (!o.inside && (o.top < 0 || o.top > 40 || Math.abs(o.mid) > 2)) fail(`大きく見るで開いた直後に、全体が枠に入らず、図の上端・中央からも始まらない(上 ${Math.round(o.top)}px・中心のずれ ${Math.round(o.mid)}px)`)
+  // ER 図の配置は流す向きに依らないので、縦・横の切り替えは出さない。縮めて枠に入ったら、枠の真ん中に置く(ボタンは枠の外の帯)
+  if (await ov.locator("[data-orient-toggle]").count()) fail("大きく見た ER 図に、効かない縦・横の切り替えが出る")
+  for (let i = 0; i < 5; i++) await ov.locator('[data-zoom-band] [aria-label="縮小"]').click()
+  const mid = () =>
+    ov.evaluate((e) => {
+      const f = e.querySelector('[role="group"]').getBoundingClientRect()
+      const v = e.querySelector("[data-zoom-view]").getBoundingClientRect()
+      const g = [v.left - f.left, f.right - v.right, v.top - f.top, f.bottom - v.bottom]
+      return Math.min(...g) >= -1 && Math.abs(g[0] - g[1]) <= 4 && Math.abs(g[2] - g[3]) <= 4 ? true : g.map(Math.round).join(",")
+    })
+  let m
+  if (!(await until(async () => (m = await mid()) === true, 3000))) fail(`大きく見た ER 図を縮めても、枠の真ん中に置かれない(左・右・上・下 ${m})`)
   await page.keyboard.press("Escape")
   // 状態遷移図に結んだ列(orders.status): ER 図の列の札は列名の欄に収まり、押すと本文のその状態遷移図が画面に出る。図の上には列のチップ
   const mark = er.locator('[data-states-mark="orders.status"]')
@@ -5401,6 +5443,8 @@ const checkBoxDiagrams = async ([width, scheme]) => {
   if (await expand.count()) {
     await expand.click()
     if (!(await until(async () => (await page.locator("[data-overlay] [data-node]").count()) > 5, 5000))) fail("大きく見るで開いてもクラス図の箱が出ない")
+    // 箱の図も向きで配置を組み替えるので、縦・横の切り替えを出す
+    if (!(await page.locator("[data-overlay] [data-orient-toggle]").count())) fail("大きく見たクラス図に縦・横の切り替えがない")
     await page.keyboard.press("Escape")
   } else fail("クラス図に大きく見るのボタンがない")
   await ctx.close()

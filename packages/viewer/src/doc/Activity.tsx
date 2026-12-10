@@ -351,7 +351,7 @@ function NodeView({ p }: { p: Laid["nodes"][number] }) {
 export function ActivityDiagram({ a }: { a: Activity }) {
   const fonts = useFontsVersion()
   const views = useSpecData().model.spec.views
-  const { ref, laid, onMove } = useFitLayout(`${JSON.stringify(a)}:${fonts}`, async (aim) => {
+  const { ref, laid, wide, hold, onSettle, onMove } = useFitLayout(`${JSON.stringify(a)}:${fonts}`, async (aim) => {
     await document.fonts?.ready
     const tries = FITS.map((f) => layout(a, aim.dir, f, (id) => viewTitle(views, id)))
     return tries.find((l) => l.width <= aim.width - 48) ?? tries.reduce((x, y) => (y.width < x.width ? y : x))
@@ -360,7 +360,7 @@ export function ActivityDiagram({ a }: { a: Activity }) {
   const down = laid.dir === "DOWN"
   return (
     <div ref={ref}>
-      <ZoomPane width={laid.width} height={laid.height} label="アクティビティ図" onMove={onMove}>
+      <ZoomPane width={laid.width} height={laid.height} label="アクティビティ図" wide={wide} hold={hold} onMove={onMove} onSettle={onSettle}>
         <div data-activity={down ? "down" : "right"} className="relative" style={{ width: laid.width, height: laid.height }}>
           {laid.lanes.map((l, i) => (
             <div key={l.id} data-lane={l.id} className={cn("absolute border-line", i % 2 ? "bg-soft/50" : "", i > 0 && (down ? "border-l" : "border-t"))} style={{ left: l.rect.x, top: l.rect.y, width: l.rect.w, height: l.rect.h }}>

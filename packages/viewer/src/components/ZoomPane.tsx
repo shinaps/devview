@@ -3,9 +3,9 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "re
 import { Button } from "@/components/ui/button"
 import { ButtonGroup } from "@/components/ui/button-group"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
-import { chooseFit, screenFrame, type Aim } from "@/lib/fit"
+import { chooseFit, placeAxis, screenFrame, seenMid, type Aim } from "@/lib/fit"
 import { cn } from "@/lib/utils"
-import { useOrient, useOverlayHeight } from "@/lib/overlay"
+import { useOrient, useZoomFrameHeight } from "@/lib/overlay"
 
 /** 図の拡大縮小のボタン(縮小・拡大・全体を表示)。構成図・手順図と、そのほかの図で同じ見た目と並びにする */
 export function ZoomButtons({ onOut, onIn, onFit }: { onOut: () => void; onIn: () => void; onFit: () => void }) {
@@ -29,11 +29,20 @@ export function ZoomButtons({ onOut, onIn, onFit }: { onOut: () => void; onIn: (
   )
 }
 
+/** 大きく見る画面で、拡大縮小のボタンを置く枠の下の帯(高さは ZOOM_BAND。上の余白 12px とボタン 28px)。図に重ならないよう、枠の外に置く */
+export function ZoomBand({ children }: { children: ReactNode }) {
+  return (
+    <div data-zoom-band className="flex justify-end pt-3">
+      {children}
+    </div>
+  )
+}
+
 const PAD = 24
 const MIN = 0.2
 const MAX = 2.4
 const STEP = 1.2
-/** 右下の拡大縮小のボタンの置き場所(ボタンの高さ 28px と下の余白 12px)。図の箱がボタンの下に重ならないよう、その分を図の下に空ける */
+/** 文書の中での、右下の拡大縮小のボタンの置き場所(ボタンの高さ 28px と下の余白 12px)。図の箱がボタンの下に重ならないよう、その分を図の下に空ける(大きく見る画面では枠の外の帯に置く) */
 const BAR = 40
 /** 配置の候補。ふつうの向き(左から右)と上から下。枠の縦横に合うほうを選ぶ */
 const AIMS: Omit<Aim, "aspect" | "width">[] = [{ dir: "RIGHT" }, { dir: "DOWN" }]
@@ -42,7 +51,8 @@ const AIMS: Omit<Aim, "aspect" | "width">[] = [{ dir: "RIGHT" }, { dir: "DOWN" }
  * 枠(本文の列やオーバーレイ)の幅と高さに合わせて図を配置し直し、候補からいちばん大きく入る配置を選ぶ(狭い列では縦寄り、広い所では横寄りになる)。
  * 幅の変化は少し待ってからまとめて配置し直す(列の境目をドラッグしている間に何度も計算しない)。
  * 読み手が図を拡大・移動したら、その後は幅が変わっても配置し直さない(見ていた所を見失わないため。onMove を ZoomPane に渡す)。
- * orient: 大きく見る画面で縦・横を切り替えられる図(流す向きのある図)。横を選んだら横に流す配置だけを作る(wide を ZoomPane に渡す)。
+ * 大きく見る画面では縦・横を切り替えられる(make が流す向き aim.dir で配置を変える図はどれも)。縦を選んだら縦に流す配置だけ、横を選んだら横に流す配置だけを作る(wide を ZoomPane に渡す)。
+ * orient: false は、配置が流す向きに依らない図(ER 図は列の幅だけで決まる)。切り替えても同じ配置なので、切り替えの操作を出さない。
  *
  * 拡大縮小のあと(と、動かしたあとに枠の幅が変わったとき)は、今の倍率で枠に見える範囲(枠の幅・高さ ÷ 倍率)に合わせて配置を選び直す(onSettle を ZoomPane に渡す)。
  * 候補は最初に選んだ配置と、見える範囲の幅で横に流した配置(ER 図は見える範囲の幅に詰めた配置)。片方だけ入ればそれに、両方入れば線を短く・曲がり少なくたどれるほう
@@ -55,12 +65,14 @@ export function useFitLayout<L extends { width: number; height: number }>(
   opts: { orient?: boolean; cost?: (l: L) => number; points?: (l: L) => Map<string, { x: number; y: number }> } = {},
 ) {
   const ref = useRef<HTMLDivElement>(null)
-  const overlay = useOverlayHeight()
+  const overlay = useZoomFrameHeight()
   const { orient, register } = useOrient()
-  const wide = !!opts.orient && overlay !== null && orient === "right"
+  const orientable = opts.orient !== false && overlay !== null
+  const wide = orientable && orient === "right"
+  const down = orientable && orient === "down"
   useEffect(() => {
-    if (opts.orient && overlay !== null) register()
-  }, [opts.orient, overlay, register])
+    if (orientable) register()
+  }, [orientable, register])
   const [w, setW] = useState(0)
   const [state, setState] = useState<{ l: L; hold?: Hold } | null>(null)
   const pinned = useRef(false)
@@ -91,7 +103,7 @@ export function useFitLayout<L extends { width: number; height: number }>(
     let live = true
     // 横に流すときは、離れた塊も横に並べる(縦横の比を上限まで横長にする)
     const aspect = wide ? 4 : w / (overlay ?? screenFrame())
-    const aims = wide ? AIMS.filter((a) => a.dir === "RIGHT") : AIMS
+    const aims = wide ? AIMS.filter((a) => a.dir === "RIGHT") : down ? AIMS.filter((a) => a.dir === "DOWN") : AIMS
     void Promise.all(aims.map((a) => make({ ...a, aspect, width: w }))).then((ls) => {
       if (!live) return
       const l = ls[chooseFit(ls, w, { pad: PAD, overlay }).index]
@@ -103,11 +115,13 @@ export function useFitLayout<L extends { width: number; height: number }>(
     }
     // make は描くたびに作り直されるので、図の中身(key)と枠で決める
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, w, overlay, wide])
-  const onSettle = async (v: View, frameW: number, frameH: number, center: { x: number; y: number }) => {
+  }, [key, w, overlay, wide, down])
+  // frame: 枠の幅(w)と、図を置ける高さ(h。文書の中では右下のボタンの分を除く)と、枠の高さ(full)
+  const onSettle = async (v: View, frame: { w: number; h: number; full: number }, center: { x: number; y: number }) => {
     const b = base.current
     const now = cur.current
-    if (!b || !now || wide || (opts.orient && overlay !== null && orient !== "auto")) return
+    const { w: frameW, h: frameH } = frame
+    if (!b || !now || (orientable && orient !== "auto")) return
     const W = frameW / v.s
     const H = frameH / v.s
     const across = await make({ dir: "RIGHT", aspect: W / H, width: Math.round(W) })
@@ -126,10 +140,9 @@ export function useFitLayout<L extends { width: number; height: number }>(
       const d = Math.hypot(p.x - at.x, p.y - at.y)
       if (d < best && p1.has(k)) [best, id] = [d, k]
     }
-    const into = (p: number, size: number, frame: number) => Math.min(Math.max(0, frame - size * v.s), Math.max(0, p))
-    const x = id ? v.x + (p0.get(id)!.x - p1.get(id)!.x) * v.s : (frameW - next.width * v.s) / 2
-    const y = id ? v.y + (p0.get(id)!.y - p1.get(id)!.y) * v.s : (frameH - next.height * v.s) / 2
-    setState({ l: next, hold: { s: v.s, x: into(x, next.width, frameW), y: into(y, next.height, frameH), frameH } })
+    const x = id ? v.x + (p0.get(id)!.x - p1.get(id)!.x) * v.s : 0
+    const y = id ? v.y + (p0.get(id)!.y - p1.get(id)!.y) * v.s : 0
+    setState({ l: next, hold: { s: v.s, x: placeAxis(x, 0, next.width, v.s, frameW, center.x), y: placeAxis(y, 0, next.height, v.s, frameH, center.y), frameH: frame.full } })
   }
   return { ref, laid: state?.l ?? null, hold: state?.hold, wide, onSettle, onMove: () => (pinned.current = true) }
 }
@@ -163,18 +176,18 @@ export function ZoomPane({
   wide?: boolean
   hold?: Hold
   onMove?: () => void
-  onSettle?: (v: View, frameW: number, frameH: number, center: { x: number; y: number }) => void
+  onSettle?: (v: View, frame: { w: number; h: number; full: number }, center: { x: number; y: number }) => void
   children: ReactNode
 }) {
   const box = useRef<HTMLDivElement>(null)
   const [frameW, setFrameW] = useState(0)
-  // オーバーレイの中なら、枠を画面いっぱいにする
-  const overlay = useOverlayHeight()
+  // オーバーレイの中なら、枠を画面いっぱい(下の帯の分を除く)にする
+  const overlay = useZoomFrameHeight()
   const first = chooseFit([{ width, height }], frameW || 800, { pad: PAD, overlay })
-  // 文書の中では、ボタンの置き場所の分だけ枠を高くする。オーバーレイでは枠は画面いっぱいのまま、図をその分だけ上に置く。
+  // 文書の中では、ボタンの置き場所の分だけ枠を高くし、図はその上の部分(areaH)に置く。オーバーレイではボタンを枠の外の帯に置くので、枠の全部に置く。
   // 組み替えの間(hold)は、組み替える前の枠の高さ(ボタンの分を含む)のまま
   const frameH = hold?.frameH ?? (overlay ? first.frameH : first.frameH + BAR)
-  const areaH = frameH - BAR
+  const areaH = overlay ? frameH : frameH - BAR
   // 動かした後の見え方。図の大きさが変わったら(key が変わったら)、最初の見え方に戻す。
   // 枠の幅が変わっても(列の幅を変えたとき)倍率は保ち、見ていた所が同じ位置に来るよう横にずらすだけにする
   const key = `${width}:${height}:${wide}`
@@ -200,9 +213,9 @@ export function ZoomPane({
     kick()
   }
   // 拡大縮小が止まったら、今の倍率で見える範囲に入る配置を選び直す。待ちの中では最新の見え方を読む
-  const latest = useRef({ view, frameW, frameH })
+  const latest = useRef({ view, frameW, frameH, areaH })
   useEffect(() => {
-    latest.current = { view, frameW, frameH }
+    latest.current = { view, frameW, frameH, areaH }
   })
   const settle = useRef(0)
   useEffect(() => () => clearTimeout(settle.current), [])
@@ -212,10 +225,9 @@ export function ZoomPane({
     settle.current = window.setTimeout(() => {
       const el = box.current
       if (!el) return
-      const { view: v, frameW: fw, frameH: fh } = latest.current
+      const { view: v, frameW: fw, frameH: fh, areaH: ah } = latest.current
       // 見えている所(枠と画面の重なり)の真ん中。文書の中の枠は画面より高いことがあるので、枠の真ん中では見ていた所とずれる
-      const r = el.getBoundingClientRect()
-      onSettle(v, fw, fh, { x: (Math.max(r.left, 0) + Math.min(r.right, innerWidth)) / 2 - r.left, y: (Math.max(r.top, 0) + Math.min(r.bottom, innerHeight)) / 2 - r.top })
+      onSettle(v, { w: fw, h: ah, full: fh }, seenMid(el, ah))
     }, SETTLE_MS)
   }
   useEffect(() => {
@@ -236,12 +248,15 @@ export function ZoomPane({
     ro.observe(el)
     return () => ro.disconnect()
   }, [])
+  // 指の所(cx, cy)を中心に拡大縮小し、図が枠に入る向きは枠の真ん中に置く(placeAxis)。ホイールの登録は図ごとに1度なので、枠の大きさは最新の値を読む
   const zoomAt = (k: number, cx: number, cy: number) => (
     onMove?.(),
     kick(),
     setView((v) => {
       const s = Math.max(MIN, Math.min(MAX, v.s * k))
-      return { s, x: cx - ((cx - v.x) * s) / v.s, y: cy - ((cy - v.y) * s) / v.s }
+      const { frameW: fw, areaH: ah } = latest.current
+      const mid = box.current ? seenMid(box.current, ah) : { x: fw / 2, y: ah / 2 }
+      return { s, x: placeAxis(cx - ((cx - v.x) * s) / v.s, 0, width, s, fw, mid.x), y: placeAxis(cy - ((cy - v.y) * s) / v.s, 0, height, s, ah, mid.y) }
     })
   )
   // Ctrl/⌘ + ホイール(トラックパッドのピンチも Ctrl 付きのホイールで届く)だけを拡大縮小にする。止めるには passive でない登録が要る
@@ -269,7 +284,7 @@ export function ZoomPane({
       const [dx, dy] = e.shiftKey && !e.deltaX ? [e.deltaY * k, 0] : [e.deltaX * k, e.deltaY * k]
       const clamp = (p: number, d: number, size: number, frame: number) => (size * view.s + 2 * PAD <= frame ? p : Math.max(frame - size * view.s - PAD, Math.min(PAD, p - d)))
       const x = clamp(view.x, dx, width, frameW)
-      const y = clamp(view.y, dy, height, frameH)
+      const y = clamp(view.y, dy, height, areaH)
       if (Math.abs(x - view.x) < 0.5 && Math.abs(y - view.y) < 0.5) return
       e.preventDefault()
       onMove?.()
@@ -279,7 +294,9 @@ export function ZoomPane({
     return () => el.removeEventListener("wheel", on)
   })
   const drag = useRef<{ x: number; y: number } | null>(null)
+  const buttons = <ZoomButtons onOut={() => zoomAt(1 / STEP, frameW / 2, areaH / 2)} onIn={() => zoomAt(STEP, frameW / 2, areaH / 2)} onFit={() => fit()} />
   return (
+    <>
     <div
       ref={box}
       role="group"
@@ -308,9 +325,9 @@ export function ZoomPane({
           {children}
         </div>
       </div>
-      <div className="absolute right-3 bottom-3">
-        <ZoomButtons onOut={() => zoomAt(1 / STEP, frameW / 2, frameH / 2)} onIn={() => zoomAt(STEP, frameW / 2, frameH / 2)} onFit={() => fit()} />
-      </div>
+      {overlay === null && <div className="absolute right-3 bottom-3">{buttons}</div>}
     </div>
+    {overlay !== null && <ZoomBand>{buttons}</ZoomBand>}
+    </>
   )
 }

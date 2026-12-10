@@ -71,6 +71,30 @@ export function chooseFit(cands: { width: number; height: number }[], frameW: nu
 }
 
 /**
+ * 拡大縮小したあとの図の位置(横か縦の1つの向き)。構成図・手順図と ZoomPane の図で同じ決め方にする。
+ * 図がその向きで枠に入るなら、見えている所の真ん中(mid)に置き、枠からははみ出さない(拡大縮小は枠の真ん中や指の所を中心にするので、
+ * 縮めて入ったときに片側だけ空き、反対側が切れて見えていた)。大きく見る画面では枠の全部が見えているので、枠の真ん中になる。
+ * 文書の中の枠は画面より高いことがあり、枠の真ん中に置くと画面の外へ出るので、見えている所の真ん中にする。
+ * 入らないなら、拡大縮小した所を保ったまま、枠の端に空きが出ないよう寄せる。
+ * pos は図の座標 0 を置く位置、lo は図の範囲の始まり(倍率を掛ける前)、size は図の範囲の大きさ、s は倍率、frame は枠の大きさ、mid は見えている所の真ん中(枠の始まりから)。返すのは新しい pos
+ */
+export function placeAxis(pos: number, lo: number, size: number, s: number, frame: number, mid = frame / 2): number {
+  const len = size * s
+  if (len <= frame + 0.5) return Math.max(0, Math.min(frame - len, mid - len / 2)) - lo * s
+  return Math.min(-lo * s, Math.max(frame - len - lo * s, pos))
+}
+
+/**
+ * 枠の中の、画面に見えている所の真ん中(枠の左上から)。文書の中の枠は画面より高く、上か下が画面の外にあることがある。
+ * h は図を置く部分の高さ(枠の下に操作のボタンの置き場所があれば、それを除く)
+ */
+export function seenMid(el: Element, h?: number): { x: number; y: number } {
+  const r = el.getBoundingClientRect()
+  const bottom = h === undefined ? r.bottom : r.top + h
+  return { x: (Math.max(r.left, 0) + Math.min(r.right, innerWidth)) / 2 - r.left, y: (Math.max(r.top, 0) + Math.min(bottom, innerHeight)) / 2 - r.top }
+}
+
+/**
  * 配置の求め方を ELK の設定にする。離れた塊は枠の縦横の比に合わせて並べる。
  * 上から下へ流すときは、1段に並べる数を枠の幅に入る数までにする(段の横幅で枠をはみ出さないように)。nodeW は箱の幅のめやす、gap は箱の間
  */

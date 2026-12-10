@@ -347,7 +347,6 @@ export function StateDiagram({ edges }: { edges: StateEdge[] }) {
   // edges は描くたびに新しい配列になるので、中身で比べる
   // 拡大縮小のあとに選び直すときは、線(SVG の道の点)の長さと曲がりで読みやすさを比べ、状態の箱の真ん中を目印にする
   const { ref, laid, wide, hold, onSettle, onMove } = useFitLayout(JSON.stringify(edges), (aim) => layout(edges, aim), {
-    orient: true,
     cost: (l) => wireCost(l.edges.map((e) => pathPoints(e.d))),
     points: (l) => new Map(l.nodes.map((n) => [n.id, { x: n.x + l.dx + n.w / 2, y: n.y + l.dy + n.h / 2 }])),
   })

@@ -12,7 +12,8 @@ import { capturePart, captureParts, download, inFrame } from "@/lib/capture"
  * 埋め込みの枠(サンドボックスの iframe)では、クリップボードへの書き込みやダウンロードが止められることがある。
  * コピーが断られたとき、と枠の中で保存するときは、画像をダイアログに出す。ブラウザの右クリックのメニューでのコピー・保存は、枠の中でも働くため
  */
-export function CaptureButtons({ label }: { label: string }) {
+/** part: 写す部品(大きく見る画面では、ボタンの並びの親ではなく文書の中の部品を写す)。className: 置き場所(既定は部品の枠のすぐ上、大きく見るボタンの左) */
+export function CaptureButtons({ label, part: given, className }: { label: string; part?: () => HTMLElement | null; className?: string }) {
   const [done, setDone] = useState<"copy" | "save">()
   // 最後に済んだ操作。チェックの印はすぐ消えるので、済んだかどうかを後から確かめられるよう残す(smoke が読む)
   const [last, setLast] = useState<"copy" | "save">()
@@ -28,7 +29,7 @@ export function CaptureButtons({ label }: { label: string }) {
 
   // 部品は、ボタンの並びの親(Expand を置いた部品の要素)
   const target = (button: HTMLElement) => {
-    const part = button.parentElement?.parentElement
+    const part = given ? given() : button.parentElement?.parentElement
     if (!part) throw new Error("部品が見つかりません")
     const name = captureParts().find((p) => p.el === part)?.name ?? "devview"
     return { part, name }
@@ -75,8 +76,8 @@ export function CaptureButtons({ label }: { label: string }) {
   ]
   return (
     <>
-      {/* 大きく見るボタン(right-3、1.5rem)の左に、0.25rem 空けて並べる */}
-      <div data-capture-hide data-capture-done={last} className="absolute right-[calc(0.75rem+1.75rem)] bottom-[calc(100%+1px)] z-10 flex gap-1 opacity-0 transition-opacity group-hover/part:opacity-100 group-focus-within/part:opacity-100">
+      {/* 大きく見るボタン(right-3、1.5rem)の左に、0.25rem 空けて並べる。部品が画面より高いときは、大きく見るボタンと一緒に画面の中へ下げる(--part-tools-y。Expand) */}
+      <div data-capture-hide data-capture-done={last} className={className ?? "absolute right-[calc(0.75rem+1.75rem)] bottom-[calc(100%+1px)] z-10 flex translate-y-[var(--part-tools-y,0px)] gap-1 opacity-0 transition-opacity group-hover/part:opacity-100 group-focus-within/part:opacity-100"}>
         {items.map((it) => (
           <Button
             key={it.k}
