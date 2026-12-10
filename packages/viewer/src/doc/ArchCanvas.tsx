@@ -4,7 +4,7 @@ import { BaseEdge, EdgeLabelRenderer, Handle, MarkerType, Position, ReactFlow, R
 import "@xyflow/react/dist/style.css"
 import ELK, { type ElkExtendedEdge, type ElkNode } from "elkjs/lib/elk.bundled.js"
 import { IterationCw, Zap } from "lucide-react"
-import { createContext, memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { createContext, memo, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react"
 import { cn, scrollBehavior } from "@/lib/utils"
 import { land } from "../lib/land"
 import { zoneIcon } from "@/lib/cloudIcons"
@@ -1781,7 +1781,7 @@ const edgeTypes = { elk: ElkEdge }
 /** 拡大縮小が止まってから配置を選び直すまでの待ち(操作の途中で何度も組み替えないように)と、組み替えで部品を動かす時間 */
 const SETTLE_MS = 200
 const GLIDE_MS = 300
-/** 枠の下に足す高さ。右下の操作ボタンと左下の凡例が、図の下の端の部品に重ならないように */
+/** 枠の下に足す高さ。凡例の帯(Legend)を、図の下の端の部品に重ねずに置く */
 const FRAME_EXTRA = 24
 /** 全体表示のときの図の周りの余白(px)。React Flow の padding は数値だと px として扱われる */
 const FIT_PAD = 32
@@ -2354,7 +2354,7 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
       </ReactFlow>
       </JumpCtx>
       </SceneCtx>
-      {all && laid && <Legend spec={all.spec} back={edges.some((e) => e.data?.back)} scene={scene ?? EMPTY_SCENE} />}
+      {all && laid && <Legend spec={all.spec} back={edges.some((e) => e.data?.back)} flow={!!route} />}
     </div>
   )
   if (thumb)
@@ -2378,36 +2378,14 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
 
 /**
  * 色の凡例。部品の状態(障害・劣化)と変更の区分(新規・変更・削除)のうち、この図で使っているものだけを、箱と同じ縁の色の見本で出す。
- * 札の文字だけでは輪や縁の色の意味が読み取れず、本文で説明するしかなかったため。枠の左下(操作ボタンの反対の角)に置き、
- * 枠の下に足した高さ(FRAME_EXTRA)と図の余白の中に収めて、部品に重ねない
+ * 札の文字だけでは輪や縁の色の意味が読み取れず、本文で説明するしかなかったため。
+ * 枠の下の端の帯(枠の下に足した高さ FRAME_EXTRA)に1行で置き、位置は動かさない(部品の配置で角を跳ぶと、どこを見ればよいか毎回探す)。
+ * 箱の枠は付けない(図の枠の中の枠になる)。大きく見る画面で動かした図が帯の下を通っても読めるよう、帯には地を敷く。
+ * 手順図(flow)では新規・変更の見本を出さない。部品の箱のピルと同じことの繰り返しで、線の見本(削除する線・戻り・非同期)だけが図から読めないため
  */
-function Legend({ spec, back, scene }: { spec: Spec; back: boolean; scene: Scene }) {
-  // 置く角。ふだんは左下。大きく見る画面などで図が枠の下の端まであり、部品・ラベル・見出しが左下に来るときは、空いている左上・右上へ移す
-  // (地を敷いた凡例が手順のラベルを隠し、再生しないと読めなくなっていたため)
-  const inner = useRef<HTMLDivElement>(null)
-  const [size, setSize] = useState<{ w: number; h: number } | null>(null)
-  useLayoutEffect(() => {
-    const el = inner.current
-    if (!el) return
-    const read = () => setSize((v) => (v && v.w === el.offsetWidth && v.h === el.offsetHeight ? v : { w: el.offsetWidth, h: el.offsetHeight }))
-    read()
-    const ro = new ResizeObserver(read)
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [])
-  const [tx, ty, zoom] = useViewportStore((st) => st.transform)
-  const fw = useViewportStore((st) => st.width)
-  const fh = useViewportStore((st) => st.height)
-  const corner = (() => {
-    if (!size || !fw || !fh) return "bl"
-    const pad = 12
-    const items = [...scene.rects.values(), ...scene.marks, ...scene.litLabels].map((r) => ({ x: r.x * zoom + tx, y: r.y * zoom + ty, w: r.w * zoom, h: r.h * zoom }))
-    const at = { bl: { x: pad, y: fh - pad - size.h }, tl: { x: pad, y: pad }, tr: { x: fw - pad - size.w, y: pad } } as const
-    const free = (k: keyof typeof at) => !items.some((r) => overlap(r, { ...at[k], ...size }, 2))
-    return (["bl", "tl", "tr"] as const).find(free) ?? "bl"
-  })()
+function Legend({ spec, back, flow }: { spec: Spec; back: boolean; flow: boolean }) {
   const statuses = (["down", "degraded"] as const).filter((k) => spec.components.some((c) => c.status === k))
-  const changes = (["new", "modified", "removed"] as const).filter((k) => spec.components.some((c) => c.change === k))
+  const changes = flow ? [] : (["new", "modified", "removed"] as const).filter((k) => spec.components.some((c) => c.change === k))
   // 線の種類も、この図で使っているものだけ出す(破線が非同期だと図から読めず、本文で説明するしかなかったため)
   const ids = new Set(spec.components.map((c) => c.id))
   const drawn = spec.connections.filter((k) => ids.has(k.from) && ids.has(k.to))
@@ -2424,9 +2402,8 @@ function Legend({ spec, back, scene }: { spec: Spec; back: boolean; scene: Scene
     </span>
   )
   return (
-    <div data-legend={corner} className={cn("pointer-events-none absolute flex max-w-[calc(100%-8rem)] p-3", corner === "bl" ? "bottom-0 left-0" : corner === "tl" ? "top-0 left-0" : "top-0 right-0")}>
-      {/* 動かした図や大きく見る画面では部品が下を通るので、地を敷いて文字を読めるようにする */}
-      <div ref={inner} className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-line bg-raised px-2.5 py-1 text-fine font-medium text-muted-foreground">
+    <div data-legend="bl" className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center bg-panel px-3" style={{ height: FRAME_EXTRA }}>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-fine font-medium text-muted-foreground">
         {statuses.map((k) => item(k, STATUS_LABEL[k], NODE_STATUS[k]))}
         {changes.map((k) => item(k, CHANGE_LABEL[k], NODE_CHANGE[k]))}
         {lines.map((l) => (

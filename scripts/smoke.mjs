@@ -2344,7 +2344,10 @@ const checkArchFit = async ([file, width, height], page) => {
       const dash = (d) => edgePaths.some((e) => e.style.strokeDasharray.replace(/px|,/g, "").replace(/\s+/g, " ").trim() === d)
       const used = [dash("5 4") && "line-async", dash("2 3") && "line-removed", edgePaths.some((e) => /arrow(?!closed)/i.test(e.getAttribute("marker-end") ?? "")) && "line-back"].filter(Boolean).sort()
       if (used.join() !== items.filter((k) => k.startsWith("line-")).sort().join()) bad.push(`凡例の線の種類(${items.join("・")})が図で使っている線(${used.join("・")})と合わない`)
-      // 凡例の枠(div)は左右に広いので、地を敷いた中の箱の矩形で見る
+      // 凡例は枠の下の端の帯に置き、部品の配置で角を跳ばない。枠の中の枠にしない(凡例の箱に縁を付けない)
+      if (legend && legend.dataset.legend !== "bl") bad.push(`凡例が左下の帯でなく ${legend.dataset.legend} の角に移る`)
+      if (legend && [legend, ...legend.querySelectorAll("div")].some((d) => parseFloat(getComputedStyle(d).borderTopWidth) > 0)) bad.push("凡例が縁のある箱になっている(図の枠の中の枠)")
+      // 凡例の枠(div)は左右に広いので、中の文字の並びの矩形で見る
       for (const q of legend ? [...legend.children].map(rect) : [])
         for (const x of nodes) if (q.left < x.r.right && x.r.left < q.right && q.top < x.r.bottom && x.r.top < q.bottom) bad.push(`凡例が ${x.name} に重なる`)
       return { bad, legend: statuses.length > 0 && !!legend, replacedTags: Object.fromEntries([...a.querySelectorAll("[data-replaced]")].map((e) => [e.closest("[data-ref]").dataset.ref, e.dataset.replaced])), texts: [...a.querySelectorAll("[data-replaced]")].map((e) => e.textContent) }
