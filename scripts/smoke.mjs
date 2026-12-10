@@ -1395,10 +1395,12 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
       if (moves) await step(`spec ${s} expand`, async () => {
         const buttons = app.locator("main article [data-expand]")
         // ボタンは部品の枠のすぐ上に置き、枠の縁にまたがせない(枠線がボタンを横切って見える)
-        // 前の部品の枠の下の縁にもかからない
+        // 前の部品の枠の下の縁にもかからない。画面より高い部品で画面の中へ下げている分(translate)は除き、元の置き場所で見る
         const all = await buttons.evaluateAll((bs) =>
           bs.map((b) => {
-            const r = b.getBoundingClientRect()
+            const ty = parseFloat(getComputedStyle(b).translate.split(" ")[1]) || 0
+            const rr = b.getBoundingClientRect()
+            const r = { top: rr.top - ty, bottom: rr.bottom - ty, left: rr.left }
             const part = b.parentElement
             const p = part.previousElementSibling?.getBoundingClientRect()
             const kind = part.getAttribute("data-block") ?? "表"
@@ -2397,13 +2399,41 @@ const checkOrient = async () => {
     })
   }, degree)
   if (nearHub.length) fail(`線の集まる部品のそばに、長い線のラベルの写しが出る(${nearHub.join(" / ")})`)
+  // 画面より高い部品の途中に指を置くと、部品の上のボタン(画像・大きく見る)が画面の中に下りてくる
+  const tall = await arch.evaluate((a) => a.offsetHeight > innerHeight)
+  if (tall) {
+    await arch.evaluate((a) => a.scrollIntoView({ block: "center" }))
+    const box = await arch.boundingBox()
+    await page.mouse.move(box.x + box.width / 2, 450)
+    const tools = async () => arch.evaluate((a) => [...a.querySelectorAll(":scope > [data-expand], :scope > [data-capture-hide] button")].map((b) => b.getBoundingClientRect()).every((r) => r.top >= 0 && r.bottom <= innerHeight))
+    if (!(await until(tools, 2000))) fail("画面より高い構成図の途中に指を置いても、画像・大きく見るのボタンが画面の中に出ない")
+  }
   await open(arch)
-  // 自動: hub は文書の中の縦の配置では全体が等倍で入らず、横のほうが画面の縦横の比に合うので、最初から横を選ぶ
-  // (縦のまま開くと、縮めて横に組み替わるころには文字が読めない)。横でも全体は入らないので、等倍で左端から見せる
+  // 自動: hub は文書の中の配置でも横に流す配置でも、全体は読める大きさで入らない。横を等倍で左端から見せると図の左の一部しか見えず、
+  // 背の高い右の部分に合わせた上の空きが残るので、文書の中の配置のまま等倍で上端から見せる(画面の幅に入り、縦に送るだけで全体を読める)
   const auto = await read()
-  if (auto.pressed !== "auto" || auto.layout !== "RIGHT") fail(`大きく見る画面の自動が、縦に長い hub で最初から横を選ばない(${auto.pressed ?? "切り替えがない"}・${auto.layout})`)
-  if (Math.abs(auto.s - 1) > 0.01) fail(`自動で横を選んだ最初の表示が等倍でない(倍率 ${auto.s})`)
-  if (auto.r.l < auto.f.l || auto.r.l - auto.f.l > 80) fail(`自動で横を選んだ図が左端から始まらない(枠の左から ${Math.round(auto.r.l - auto.f.l)}px)`)
+  if (auto.pressed !== "auto" || auto.layout === "RIGHT") fail(`大きく見る画面の自動が、横でも全体の入らない hub で横を選ぶ(${auto.pressed ?? "切り替えがない"}・${auto.layout})`)
+  if (Math.abs(auto.s - 1) > 0.01) fail(`自動の最初の表示が等倍でない(倍率 ${auto.s})`)
+  if (auto.r.l < auto.f.l - 1 || auto.r.r > auto.f.r + 1 || auto.r.t - auto.f.t > 40) fail(`自動の図が枠の幅に入らないか、上端から始まらない(左 ${Math.round(auto.r.l - auto.f.l)}・右 ${Math.round(auto.f.r - auto.r.r)}・上 ${Math.round(auto.r.t - auto.f.t)}px)`)
+  // 大きく見る画面: 拡大縮小のボタンは図の枠の外(下の帯)にあり、画像のボタンもある。縮めて枠に入った向きは真ん中に置かれる
+  const band = await ov.evaluate((o) => {
+    const f = o.querySelector("[data-layout]").getBoundingClientRect()
+    const b = o.querySelector('[data-zoom-band] [aria-label="縮小"]')?.getBoundingClientRect()
+    return { below: !!b && b.top >= f.bottom, capture: !!o.querySelector('[data-capture="copy"]') && !!o.querySelector('[data-capture="save"]') }
+  })
+  if (!band.below) fail("大きく見る画面の拡大縮小のボタンが、図の枠の外(下の帯)にない")
+  if (!band.capture) fail("大きく見る画面に、画像をコピー・画像で保存のボタンがない")
+  for (let i = 0; i < 4; i++) await ov.locator('[data-zoom-band] [aria-label="縮小"]').click()
+  const centered = async () => {
+    const r = await read()
+    const g = { l: r.r.l - r.f.l, r: r.f.r - r.r.r, t: r.r.t - r.f.t, b: r.f.b - r.r.b }
+    // 部品の外接で見るので、図の範囲(余白・線のラベル込み)との差の分だけ許す。直す前は片側に 360px 寄っていた
+    // 入らない向きは、片側だけ空いていない(空きは図の周りの余白まで)
+    const axis = (a, z) => (Math.min(a, z) < -1 ? Math.max(a, z) <= 40 : Math.abs(a - z) <= 30)
+    return axis(g.l, g.r) && axis(g.t, g.b) ? true : g
+  }
+  let c
+  if (!(await until(async () => (c = await centered()) === true, 3000))) fail(`大きく見る画面で縮めて枠に入った図が、真ん中に置かれない(${JSON.stringify(c)})`)
   await ov.locator('[data-orient="down"]').click()
   await until(async () => (await read()).layout !== "RIGHT", 5000)
   await settle()
@@ -2767,6 +2797,18 @@ const checkErLayout = async (shared) => {
     return { inside: v.left >= f.left - 1 && v.right <= f.right + 1 && v.top >= f.top - 1 && v.bottom <= f.bottom + 1, top: v.top - f.top, mid: v.left + v.width / 2 - (f.left + f.width / 2) }
   })
   if (!o.inside && (o.top < 0 || o.top > 40 || Math.abs(o.mid) > 2)) fail(`大きく見るで開いた直後に、全体が枠に入らず、図の上端・中央からも始まらない(上 ${Math.round(o.top)}px・中心のずれ ${Math.round(o.mid)}px)`)
+  // ER 図の配置は流す向きに依らないので、縦・横の切り替えは出さない。縮めて枠に入ったら、枠の真ん中に置く(ボタンは枠の外の帯)
+  if (await ov.locator("[data-orient-toggle]").count()) fail("大きく見た ER 図に、効かない縦・横の切り替えが出る")
+  for (let i = 0; i < 5; i++) await ov.locator('[data-zoom-band] [aria-label="縮小"]').click()
+  const mid = () =>
+    ov.evaluate((e) => {
+      const f = e.querySelector('[role="group"]').getBoundingClientRect()
+      const v = e.querySelector("[data-zoom-view]").getBoundingClientRect()
+      const g = [v.left - f.left, f.right - v.right, v.top - f.top, f.bottom - v.bottom]
+      return Math.min(...g) >= -1 && Math.abs(g[0] - g[1]) <= 4 && Math.abs(g[2] - g[3]) <= 4 ? true : g.map(Math.round).join(",")
+    })
+  let m
+  if (!(await until(async () => (m = await mid()) === true, 3000))) fail(`大きく見た ER 図を縮めても、枠の真ん中に置かれない(左・右・上・下 ${m})`)
   await page.keyboard.press("Escape")
   // 状態遷移図に結んだ列(orders.status): ER 図の列の札は列名の欄に収まり、押すと本文のその状態遷移図が画面に出る。図の上には列のチップ
   const mark = er.locator('[data-states-mark="orders.status"]')
@@ -5282,7 +5324,7 @@ const checkBoxDiagrams = async ([width, scheme]) => {
   const page = await ctx.newPage()
   const fail = (m) => failures.push(`[box-diagrams ${width} ${scheme}] ${m}`)
   await page.goto(base + "box-diagrams.html")
-  const ids = ["order-domain", "order-sample", "checkout-usecases", "checkout-reqs", "checkout-flow"]
+  const ids = ["order-domain", "order-sample", "reserve-domain", "checkout-usecases", "checkout-reqs", "checkout-flow"]
   if (!(await until(() => page.evaluate((ids) => ids.every((id) => document.querySelector(`main [data-ref="${id}"] [data-node]`)), ids), 10000))) {
     fail("箱と線の図が描かれない")
     return ctx.close()
@@ -5350,7 +5392,36 @@ const checkBoxDiagrams = async ([width, scheme]) => {
         const ov = Math.min(Math.max(s.a[q], s.b[q]), Math.max(t.a[q], t.b[q])) - Math.max(Math.min(s.a[q], s.b[q]), Math.min(t.a[q], t.b[q]))
         if (ov > 80) bundles.push(`${whole[s.k].name}|${whole[t.k].name}`)
       }
-      return { scale, wide: view.offsetWidth * scale > frame.width + 1, overlap, outside, escaped, loose, cross, detour, whole, bundles, edges: edges.map(({ pts, ...e }) => e) }
+      // 縁を走る線: 両端の間の区間(最初と最後の区間は除く。端の箱へまっすぐ入る所は縁を走っても行き先がわかる)が、その区間の範囲にかかる
+      // ほかの箱のどれよりも外側を通り、その箱の並びに沿って 12rem 以上走る所。ほかの箱は両端の箱と、クラス図なら両端の集約の中の箱を除いたもの
+      // (ユースケース図の境界はどの楕円も入るので除かない)。回り込みの長さでは、進む向きに沿って図の縁を下る線は捕まらない
+      const rim = []
+      const sealed = root.dataset.diagram === "model"
+      // 要件図とアクティビティ図(レーンをまたぐ線は、ほかのレーンの手順の外を通るのがふつう)は見ない
+      for (const e of ["model", "usecase"].includes(root.dataset.diagram) ? edges : []) {
+        const own = new Set([e.from, e.to])
+        if (sealed) for (const n of nodes) if (n.group && [byId.get(e.from)?.group, byId.get(e.to)?.group].includes(n.group)) own.add(n.id)
+        for (let i = 2; i < e.pts.length - 1; i++) {
+          const a = e.pts[i - 1], b = e.pts[i]
+          const v = Math.abs(a.x - b.x) < 0.5
+          const [p, q] = v ? ["x", "y"] : ["y", "x"]
+          const lo = Math.min(a[q], b[q]), hi = Math.max(a[q], b[q])
+          const by = nodes.filter((n) => !own.has(n.id) && n[q] < hi && n[q] + n[v ? "h" : "w"] > lo)
+          if (!by.length) continue
+          const outer = a[p] < Math.min(...by.map((n) => n[p])) || a[p] > Math.max(...by.map((n) => n[p] + n[v ? "w" : "h"]))
+          const along = Math.min(hi, Math.max(...by.map((n) => n[q] + n[v ? "h" : "w"]))) - Math.max(lo, Math.min(...by.map((n) => n[q])))
+          if (outer && along >= 192) rim.push(`${e.from}→${e.to}(${Math.round(along)}px)`)
+        }
+      }
+      // ユースケース図のアクターが、境界の左右にあるか(本文の列でもアクターを左右の列に並べる)
+      const sys = frames.get("system")
+      const sides = sys ? nodes.filter((n) => !n.group).every((n) => n.x + n.w <= sys.x || n.x >= sys.x + sys.w) : false
+      // 分岐(decision)の枝が、出口を分けて出るか(1本の横の線を共有すると、どの条件の札がどの枝のものか読めない)
+      const shared = [...view.querySelectorAll('[data-act-kind="decision"]')].filter((d) => {
+        const starts = edges.filter((e) => e.from === d.dataset.node && e.pts.length > 1).map((e) => `${Math.round(e.pts[0].x)},${Math.round(e.pts[0].y)}:${Math.round(e.pts[1].x)},${Math.round(e.pts[1].y)}`)
+        return new Set(starts).size < starts.length
+      }).map((d) => d.dataset.node)
+      return { scale, wide: view.offsetWidth * scale > frame.width + 1, overlap, outside, escaped, loose, cross, detour, whole, bundles, rim, sides, shared, edges: edges.map(({ pts, ...e }) => e) }
     }, id)
     if (r.scale !== 1) fail(`${id} が最初から縮めて出る(scale ${r.scale})`)
     if (r.wide) fail(`${id} が列の幅をはみ出す`)
@@ -5360,14 +5431,19 @@ const checkBoxDiagrams = async ([width, scheme]) => {
     if (r.loose.length) fail(`${id} の線の端が箱の縁にない: ${r.loose.slice(0, 3).join(", ")}`)
     if (r.cross.length) fail(`${id} の線が途中の箱を横切る: ${r.cross.slice(0, 3).join(", ")}`)
     if (r.detour.length) fail(`${id} の線が回り込む: ${r.detour.slice(0, 3).join(", ")}`)
-    if (id === "order-domain") {
+    if (r.rim.length) fail(`${id} の線が図の縁を走る: ${r.rim.slice(0, 3).join(", ")}`)
+    if (id === "checkout-usecases" && width >= 1440 && !r.sides) fail(`${id} のアクターが境界の左右に並ばない(本文の列で縦に積んでいる)`)
+    if (id === "checkout-flow" && r.shared.length) fail(`${id} の分岐の枝が出口を共有する: ${r.shared.join(", ")}`)
+    if (id === "order-domain" || id === "reserve-domain") {
       // クラス図は、囲みの中も含めた線全体の回り込み(端どうしを縦横にまっすぐ結ぶより長い分)を 25rem までにし、線どうしを束にしない。
       // 相手との距離に比べた割合ではなく長さで見るのは、狭い列(800)では部品を2段に積み、2段目の部品への近い線が1段目の部品の脇を回る分
       // (〜20rem、距離の8割ほど)が残るため。集約ルートから囲みの縁を伝って遠くの箱へ回り込む線(〜28rem 以上)を捕まえる。
-      // 進む向きに沿って囲みの外側を長く下る線(狭い列で、ルートの左右から下の箱へ向かう線)は回り込みが小さく、ここでは捕まえない
+      // 進む向きに沿って囲みの外側を長く下る線(狭い列で、ルートの左右から下の箱へ向かう線)は回り込みが小さいので、縁を走る線の確かめで捕まえる
       const far = r.whole.filter((e) => e.extra > 400).map((e) => `${e.name}(${Math.round(e.extra)}px)`)
       if (far.length) fail(`${id} の線が回り込む: ${far.slice(0, 3).join(", ")}`)
       if (r.bundles.length) fail(`${id} の線が束になって並ぶ: ${r.bundles.slice(0, 3).join(", ")}`)
+    }
+    if (id === "order-domain") {
       const want = { inherits: ["end", "triangle"], implements: ["end", "triangle"], composition: ["start", "diamond-filled"], aggregation: ["start", "diamond"] }
       for (const e of r.edges) {
         const w = want[e.kind]
@@ -5407,6 +5483,8 @@ const checkBoxDiagrams = async ([width, scheme]) => {
   if (await expand.count()) {
     await expand.click()
     if (!(await until(async () => (await page.locator("[data-overlay] [data-node]").count()) > 5, 5000))) fail("大きく見るで開いてもクラス図の箱が出ない")
+    // 箱の図も向きで配置を組み替えるので、縦・横の切り替えを出す
+    if (!(await page.locator("[data-overlay] [data-orient-toggle]").count())) fail("大きく見たクラス図に縦・横の切り替えがない")
     await page.keyboard.press("Escape")
   } else fail("クラス図に大きく見るのボタンがない")
   await ctx.close()
@@ -5417,8 +5495,9 @@ const pngSize = (buf) => ({ w: buf.readUInt32BE(16), h: buf.readUInt32BE(20), pn
 
 /**
  * 部品を画像にする(画像をコピー・画像で保存・devview image)。
- * 拡大・移動できる図は、画面に見えている所ではなく図の全体が等倍の2倍で入る(幅は 2 ×(図の範囲 + 枠の中の余白 16px×2 + 周りの余白 24px×2)、
- * 高さは図の範囲より高い)。図を拡大していても同じ画像になる。埋め込みの枠では、断られたら画像をダイアログに出す
+ * 画像は部品を画面の外に描き直して作る。拡大・移動できる図は、本文の列の配置ではなく 16:10 の枠に入る配置で、全体が等倍の2倍で入る
+ * (構成図は本文では縦に長くても、画像は横長)。幅は本文の部品より狭くならない。
+ * 図を拡大していても、図にマウスを載せて強調していても同じ画像になる。埋め込みの枠では、断られたら画像をダイアログに出す
  */
 const checkCapture = async () => {
   const fail = (m) => failures.push(`[画像] ${m}`)
@@ -5429,19 +5508,14 @@ const checkCapture = async () => {
   await page.goto(base + "catalog.html")
   await page.locator("main article").first().waitFor({ timeout: 10000 })
   await until(() => page.evaluate(() => !document.querySelector(".react-flow.invisible") && !document.body.innerText.includes("配置を計算中")), 10000)
-  /** 部品の、図の全体が入ったときの CSS の大きさ(幅は等しく、高さは下限) */
-  const expected = (part) =>
-    part.evaluate((p) => {
-      const f = p.querySelector("[data-capture-box]")
-      if (!f) return { w: p.offsetWidth + 48, h: p.offsetHeight + 48, exact: false }
-      const [, , bw, bh] = f.dataset.captureBox.split(" ").map(Number)
-      return { w: Math.max(p.offsetWidth, p.offsetWidth - f.clientWidth + bw + 32) + 48, h: bh + 32 + 48, exact: true }
-    })
+  /** 部品の、本文の中の CSS の大きさ(画像の幅の下限。拡大・移動できない部品は高さも下限) */
+  const expected = (part) => part.evaluate((p) => ({ w: p.offsetWidth + 48, h: p.offsetHeight + 48, boxed: !!p.querySelector("[data-capture-box]") }))
   const save = async (part) => {
     await part.scrollIntoViewIfNeeded()
     await part.hover()
     const [dl] = await Promise.all([page.waitForEvent("download", { timeout: 10000 }), part.locator(':scope > div > [data-capture="save"]').click()])
-    return { name: dl.suggestedFilename(), ...pngSize(readFileSync(await dl.path())) }
+    const buf = readFileSync(await dl.path())
+    return { name: dl.suggestedFilename(), buf, ...pngSize(buf) }
   }
   const kinds = { arch: 'main [data-block="arch"]', er: 'main [data-block="er"]', states: 'main [data-block="states"]', chart: 'main [data-block="chart"]', table: "main [data-table]" }
   for (const [k, sel] of Object.entries(kinds)) {
@@ -5449,11 +5523,22 @@ const checkCapture = async () => {
     const want = await expected(part).catch(() => null)
     const got = await save(part).catch((e) => (fail(`${k}: 画像で保存できない(${e.message.split("\n")[0]})`), null))
     if (!got || !want) continue
+    if (process.env.SMOKE_TRACE) console.error(`[画像] ${k}: ${got.name} ${got.w}×${got.h}(本文 ${want.w}×${want.h})`)
     if (!got.png || !got.name.startsWith("catalog-") || !got.name.endsWith(".png")) fail(`${k}: PNG のファイル(catalog-….png)にならない(${got.name})`)
-    if (want.exact ? Math.abs(got.w - 2 * want.w) > 4 : got.w < 2 * want.w - 4) fail(`${k}: 幅が図の全体の2倍にならない(${got.w}px、期待 ${2 * want.w}px)`)
-    if (got.h < 2 * want.h - 4) fail(`${k}: 高さが図の全体の2倍より低い(${got.h}px、期待 ${2 * want.h}px 以上)`)
-    // 構成図は拡大してから撮っても、図の全体が等倍で入る(見えている所や倍率に左右されない)
+    if (got.w < 2 * want.w - 4) fail(`${k}: 幅が本文の部品の2倍より狭い(${got.w}px、期待 ${2 * want.w}px 以上)`)
+    if (!want.boxed && got.h < 2 * want.h - 4) fail(`${k}: 高さが部品の2倍より低い(${got.h}px、期待 ${2 * want.h}px 以上)`)
     if (k === "arch") {
+      // 構成図は、本文の列の縦に流す配置ではなく、16:10 の枠に入る横長の配置で写る
+      if (got.h > got.w) fail(`構成図の画像が縦長のまま(${got.w}×${got.h})。16:10 に入る配置で描いていない`)
+      // 図の部品にマウスを載せて強調していても、強調のない画像になる(撮ったものと同じ中身)
+      const i = await part.evaluate((p) => [...document.querySelectorAll("main article :is([data-block], [data-table])")].filter((el) => el.querySelector(":scope > [data-expand]")).indexOf(p))
+      await part.locator(".react-flow__node-comp").first().hover()
+      const hovered = await page.evaluate((i) => window.__devviewCapture.png(i), i)
+      if (hovered !== got.buf.toString("base64")) fail("構成図の部品にマウスを載せたまま画像にすると、強調(ほかを薄くした見た目)が写る")
+      // 向きを決めると、その向きで描く(縦は本文と同じ縦に流す配置で、横より縦に長い)
+      const down = pngSize(Buffer.from(await page.evaluate((i) => window.__devviewCapture.png(i, "down"), i), "base64"))
+      if (down.h / down.w <= got.h / got.w) fail(`構成図を縦(down)で画像にしても、横長の画像と変わらない(${down.w}×${down.h})`)
+      // 拡大してから撮っても、図の全体が等倍で入る(見えている所や倍率に左右されない)
       await part.getByRole("button", { name: "拡大" }).first().click()
       await part.getByRole("button", { name: "拡大" }).first().click()
       await page.waitForTimeout(400)
@@ -5473,6 +5558,20 @@ const checkCapture = async () => {
       if (!size || size.w !== got.w || size.h !== got.h) fail(`画像をコピーしても、クリップボードに図の PNG が入らない(${size ? `${size.w}×${size.h}` : "なし"})`)
     }
   }
+  // クラス図(箱と線の図)も、箱にマウスを載せて強調していても強調のない画像になる。ボタンの名前は要素の ID ではなく図の題
+  const box = page.locator('main [data-block="embed"]').filter({ has: page.locator("[data-capture-box] [data-node]") }).first()
+  if (await box.count()) {
+    const i = await box.evaluate((p) => [...document.querySelectorAll("main article :is([data-block], [data-table])")].filter((el) => el.querySelector(":scope > [data-expand]")).indexOf(p))
+    await box.scrollIntoViewIfNeeded()
+    await page.mouse.move(0, 0)
+    const plain = await page.evaluate((i) => window.__devviewCapture.png(i), i)
+    await box.locator("[data-node]").first().hover()
+    const hovered = await page.evaluate((i) => window.__devviewCapture.png(i), i)
+    if (hovered !== plain) fail("クラス図の箱にマウスを載せたまま画像にすると、強調(ほかを薄くした見た目)が写る")
+    const name = await box.locator(':scope > div > [data-capture="copy"]').getAttribute("aria-label")
+    const id = await box.getAttribute("data-part-id")
+    if (!name || name.startsWith(id)) fail(`クラス図の画像のボタンの名前が、図の題ではなく要素の ID(${name})`)
+  } else fail("カタログにクラス図が見つからず、画像の強調を確かめられなかった")
   if (errors.length) fail(`画像にするときにエラー: ${errors.join(" | ")}`)
   await ctx.close()
 }
@@ -5513,7 +5612,7 @@ const checkImageCli = async () => {
   const out = join(dir, "images")
   const md = join(root, "examples/infra-multicloud.md")
   const [, , bad] = await Promise.all([
-    cli("image", md, "gcp", "-o", join(out, "gcp.png")).catch((e) => fail(`devview image が失敗する(${e.message.split("\n")[0]})`)),
+    cli("image", md, "gcp", "--orient", "right", "-o", join(out, "gcp.png")).catch((e) => fail(`devview image が失敗する(${e.message.split("\n")[0]})`)),
     cli("image", md, "--all", "--dark", "-o", join(out, "all")).catch((e) => fail(`devview image --all が失敗する(${e.message.split("\n")[0]})`)),
     cli("image", md, "ない見出し", "-o", join(out, "x.png")).then(() => true, () => false),
   ])

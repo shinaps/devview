@@ -243,18 +243,40 @@ function layout(a: Activity, dir: Aim["dir"], { max, pad, min }: Fit, titles: (i
   const free = (u: number, va: number, vb: number, skip: Set<string>) =>
     [...placed.values()].every((p) => skip.has(p.n.id) || p.v1 + CLEAR < Math.min(va, vb) || p.v0 - CLEAR > Math.max(va, vb) || u < p.u0 - CLEAR || u > p.u1 + CLEAR) &&
     used.every((x) => Math.abs(x.u - u) >= LANE_STEP - 0.5 || x.b < Math.min(va, vb) || x.a > Math.max(va, vb))
-  const channel = (prefer: number[], va: number, vb: number, skip: Set<string>) => {
+  /** inOrder: prefer を書いた順に試す(書かなければ、空いた所のうち prefer[0] に近い所) */
+  const channel = (prefer: number[], va: number, vb: number, skip: Set<string>, inOrder = false) => {
     const bounds = [0, ...laneStart.slice(1), total]
     const cands = [
       ...prefer,
       ...bounds.flatMap((b) => [1, 2, 3, 4].flatMap((k) => [b + k * LANE_STEP, b - k * LANE_STEP])).filter((u) => u > 0 && u < total),
     ]
-    const ok = cands.filter((u) => free(u, va, vb, skip)).sort((x, y) => Math.abs(x - prefer[0]) - Math.abs(y - prefer[0]))
+    const near = cands.filter((u) => free(u, va, vb, skip)).sort((x, y) => Math.abs(x - prefer[0]) - Math.abs(y - prefer[0]))
+    const ok = inOrder ? [...prefer.filter((u) => free(u, va, vb, skip)), ...near] : near
     // どこも空かなければ図の右の外を回る
     const u = ok[0] ?? total + LANE_STEP * (1 + used.filter((x) => x.u > total).length)
     used.push({ u, a: Math.min(va, vb), b: Math.max(va, vb) })
     return u
   }
+
+  /**
+   * 分岐(decision)の枝の出口。枝が段の間の1本の横の線を共有すると、どの条件の札がどの枝のものか読めないので、枝ごとに出口を分ける。
+   * 行き先がいちばん真下に近い枝は下の辺から、それより手前(左・上)の枝は手前の角から、先の枝は先の角から出す(角から出る枝はそれぞれ1本まで)。
+   * 角から出る枝は、角から行き先の真上(真横)まで進んで行き先へ下りる
+   */
+  const exits = new Map<number, "lo" | "hi">()
+  for (const d of placed.values()) {
+    if (d.n.kind !== "decision") continue
+    const outs = edges.map((e, i) => ({ e, i })).filter(({ e, i }) => e.from === d.n.id && !isBack(i))
+    if (outs.length < 2) continue
+    const mid = outs.reduce((b, x) => (Math.abs(inU(x.e) - d.cu) < Math.abs(inU(b.e) - d.cu) ? x : b))
+    const lo = outs.filter((x) => inU(x.e) < inU(mid.e)).sort((x, y) => inU(x.e) - inU(y.e))
+    const hi = outs.filter((x) => inU(x.e) > inU(mid.e)).sort((x, y) => inU(y.e) - inU(x.e))
+    if (lo.length) exits.set(lo[0].i, "lo")
+    if (hi.length) exits.set(hi[0].i, "hi")
+  }
+  /** 角から行き先までの道に、ほかの箱がないか(横へ進む所は同じ段の箱、下りる所は通り道の判定) */
+  const sideFree = (f: Placed, t: Placed, u0: number, eu: number, v: number) =>
+    [...placed.values()].every((p) => p === f || p === t || p.v1 + CLEAR < v || p.v0 - CLEAR > v || Math.max(u0, eu) < p.u0 - CLEAR || Math.min(u0, eu) > p.u1 + CLEAR) && free(eu, v, t.v0, new Set([f.n.id, t.n.id]))
 
   const routed = edges.map((e, i) => {
     const f = P(e.from), t = P(e.to)
@@ -262,19 +284,30 @@ function layout(a: Activity, dir: Aim["dir"], { max, pad, min }: Fit, titles: (i
     const s = { u: su, v: f.v1 }, end = { u: eu, v: t.v0 }
     const y1 = gapLine(f.row, `o:${e.from}`)
     let pts: { u: number; v: number }[]
+    const side = exits.get(i)
+    const corner = side && { u: side === "lo" ? f.u0 : f.u1, v: (f.v0 + f.v1) / 2 }
+    if (corner && sideFree(f, t, corner.u, eu, corner.v)) {
+      used.push({ u: eu, a: corner.v, b: t.v0 })
+      return { e, i, pts: [corner, { u: eu, v: corner.v }, end], y1, side }
+    }
     if (!isBack(i) && jump(i) === 1) pts = [s, { u: su, v: y1 }, { u: eu, v: y1 }, end]
     else {
       const y2 = gapLine(t.row - 1, `i:${e.to}`)
       const skip = new Set([e.from, e.to])
-      // 先へ飛ぶ線は行き先の真上か元の真下を、戻る線は2つの箱の右の通り道を先に試す
-      const right = Math.max(f.u1, t.u1) + LANE_STEP
-      const uc = isBack(i) ? channel([right, right + LANE_STEP], y1, y2, skip) : channel([eu, su], y1, y2, skip)
+      // 先へ飛ぶ線は行き先の真上か元の真下を先に試す。戻る線は図の外側(2つの箱に近い側の端)の通り道を先に試す
+      // (2つの箱の間を通すと、その間で分かれる枝の横の線と交わり、枝の条件の札にも重なる)
+      const outer = (f.cu + t.cu) / 2 < total / 2
+      const edge = [1, 2, 3, 4].map((k) => (outer ? k * LANE_STEP : total - k * LANE_STEP))
+      // 外側が空いていなければ、2つの箱の内側の脇(戻る線の縦の道は2つの箱の段をまたぐので、2つの箱も避ける)
+      const beside = outer ? Math.min(f.u0, t.u0) - LANE_STEP : Math.max(f.u1, t.u1) + LANE_STEP
+      const inside = outer ? Math.max(f.u1, t.u1) + LANE_STEP : Math.min(f.u0, t.u0) - LANE_STEP
+      const uc = isBack(i) ? channel([beside, ...edge, inside, inside + (outer ? 1 : -1) * LANE_STEP], y1, y2, new Set(), true) : channel([eu, su], y1, y2, skip)
       pts = [s, { u: su, v: y1 }, { u: uc, v: y1 }, { u: uc, v: y2 }, { u: eu, v: y2 }, end]
     }
     // 同じ点の続き・まっすぐ続く点を除く
     const clean = pts.filter((p, k) => k === 0 || p.u !== pts[k - 1].u || p.v !== pts[k - 1].v)
     const simple = clean.filter((p, k) => k === 0 || k === clean.length - 1 || !((clean[k - 1].u === p.u && p.u === clean[k + 1].u) || (clean[k - 1].v === p.v && p.v === clean[k + 1].v)))
-    return { e, i, pts: simple, y1 }
+    return { e, i, pts: simple, y1, side: undefined }
   })
   const width = Math.ceil(down ? Math.max(total, ...used.map((x) => x.u + LANE_STEP)) : totalMain)
   const height = Math.ceil(down ? totalMain : Math.max(total, ...used.map((x) => x.u + LANE_STEP)))
@@ -286,11 +319,25 @@ function layout(a: Activity, dir: Aim["dir"], { max, pad, min }: Fit, titles: (i
     dir,
     lanes: a.lanes.map((l, i) => ({ id: l.id, name: laneName(i), rect: rect(laneStart[i], laneStart[i] + laneSize[i], 0, totalMain), head: rect(laneStart[i], laneStart[i] + laneSize[i], 0, headMain) })),
     nodes: [...placed.values()].map((p) => ({ ...p, rect: rect(p.u0, p.u1, p.v0, p.v1) })),
-    edges: routed.map(({ e, i, pts, y1 }) => {
-      // 条件の札: 分かれた枝が行き先へ向かう線の脇(縦に流すなら右、横に流すなら下)の、段の間の横の線のすぐ先。
-      // まっすぐ下りる枝も同じ高さにする(元の箱のすぐ下に置くと、隣の枝へ分かれる横の線に重なる)
-      const pt = xy({ u: pts.length > 2 ? pts[2].u : pts[0].u, v: y1 })
-      const label = e.label || e.timer ? { text: edgeText(e), clock: !!e.timer, x: pt.x + rem(0.25), y: pt.y + rem(0.125), w: edgeLabelWidth(e), h: LABEL_H } : undefined
+    edges: routed.map(({ e, i, pts, y1, side }) => {
+      const w = edgeLabelWidth(e)
+      // 条件の札。分岐の枝は出口のすぐ外: 角から出る枝は角の外の線の上(縦に流すなら線の上、横に流すなら線の右)、下の辺から出る枝は
+      // 線が曲がる向きと反対の脇(曲がった先の横の線に重ねない)。ほかの線は、行き先へ向かう線の脇(縦に流すなら右、横に流すなら下)の、
+      // 段の間の横の線のすぐ先
+      const [s, last] = [pts[0], pts[pts.length - 1]]
+      const bottom = !side && [...exits.keys()].some((k) => edges[k].from === e.from)
+      const after = last.u <= s.u
+      const pt = xy({ u: pts.length > 2 ? pts[2].u : s.u, v: y1 })
+      const at = side
+        ? down
+          ? { x: side === "lo" ? s.u - rem(0.25) - w : s.u + rem(0.25), y: s.v - LABEL_H - rem(0.125) }
+          : { x: s.v + rem(0.25), y: side === "lo" ? s.u - rem(0.25) - LABEL_H : s.u + rem(0.25) }
+        : bottom
+          ? down
+            ? { x: after ? s.u + rem(0.25) : s.u - rem(0.25) - w, y: s.v + rem(0.125) }
+            : { x: s.v + rem(0.25), y: after ? s.u + rem(0.25) : s.u - rem(0.25) - LABEL_H }
+          : { x: pt.x + rem(0.25), y: pt.y + rem(0.125) }
+      const label = e.label || e.timer ? { text: edgeText(e), clock: !!e.timer, ...at, w, h: LABEL_H } : undefined
       return { i, from: e.from, to: e.to, pts: pts.map(xy), label, change: e.change }
     }),
   }
@@ -351,16 +398,17 @@ function NodeView({ p }: { p: Laid["nodes"][number] }) {
 export function ActivityDiagram({ a }: { a: Activity }) {
   const fonts = useFontsVersion()
   const views = useSpecData().model.spec.views
-  const { ref, laid, onMove } = useFitLayout(`${JSON.stringify(a)}:${fonts}`, async (aim) => {
+  const { ref, laid, wide, hold, onSettle, onMove } = useFitLayout(`${JSON.stringify(a)}:${fonts}`, async (aim) => {
     await document.fonts?.ready
     const tries = FITS.map((f) => layout(a, aim.dir, f, (id) => viewTitle(views, id)))
     return tries.find((l) => l.width <= aim.width - 48) ?? tries.reduce((x, y) => (y.width < x.width ? y : x))
   })
-  if (!laid) return <div ref={ref} className="h-60 rounded-xl border border-line bg-panel" />
+  // 配置を計算している間の枠。画像にするときは、この印がなくなるまで待つ(lib/capture)
+  if (!laid) return <div ref={ref} data-capture-busy className="h-60 rounded-xl border border-line bg-panel" />
   const down = laid.dir === "DOWN"
   return (
     <div ref={ref}>
-      <ZoomPane width={laid.width} height={laid.height} label="アクティビティ図" onMove={onMove}>
+      <ZoomPane width={laid.width} height={laid.height} label="アクティビティ図" wide={wide} hold={hold} onMove={onMove} onSettle={onSettle}>
         <div data-activity={down ? "down" : "right"} className="relative" style={{ width: laid.width, height: laid.height }}>
           {laid.lanes.map((l, i) => (
             <div key={l.id} data-lane={l.id} className={cn("absolute border-line", i % 2 ? "bg-soft/50" : "", i > 0 && (down ? "border-l" : "border-t"))} style={{ left: l.rect.x, top: l.rect.y, width: l.rect.w, height: l.rect.h }}>

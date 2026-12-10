@@ -1,4 +1,4 @@
-import { useOrient, useOverlayHeight } from "@/lib/overlay"
+import { useOrient, useZoomFrameHeight } from "@/lib/overlay"
 import { attachIds, CHANGE_LABEL, metricTrend, PROVIDERS, serviceProvider, STATUS_LABEL, type ChangeKind, type ComponentKind, type ComponentStatus, type Provider, type ReviewStatusKind, type Spec, zonesOf } from "@shinaps/devview-schema"
 import { Background, BaseEdge, EdgeLabelRenderer, Handle, MarkerType, Position, ReactFlow, ReactFlowProvider, useReactFlow, useViewport, useViewportStore, ViewportPortal, type Edge, type EdgeProps, type Node, type NodeProps } from "@xyflow/react"
 import "@xyflow/react/dist/style.css"
@@ -11,8 +11,8 @@ import { zoneIcon } from "@/lib/cloudIcons"
 import { HAS_TIP, Bubble, CHANGE_BORDER, KindIcon, Pill, ProviderTag, ReviewMark, STRUCK, StatusPill, TimerTag, timerTagWidth } from "../components/parts"
 import { overlap, segRects, type Pt, type Rect } from "../lib/geom"
 import type { Obstacles } from "../lib/place"
-import { ZoomButtons } from "../components/ZoomPane"
-import { chooseFit, type Fit, screenFrame, wireCost } from "../lib/fit"
+import { ZoomBand, ZoomButtons } from "../components/ZoomPane"
+import { chooseFit, type Fit, placeAxis, screenFrame, seenMid, wireCost } from "../lib/fit"
 import { badgeWidth, FONT, rem, textWidth } from "../lib/measure"
 import { roundedPath, sectionPoints } from "../lib/path"
 import { goImpactAt, useSpecData, useUI } from "../lib/store"
@@ -1842,6 +1842,10 @@ function chooseLayout(cands: { width: number; height: number; rim: number }[], w
   return { ...chooseFit([cands[k]], w, opts), index: k }
 }
 
+/** placeAxis を中身の範囲(ext)で。中身が余白(EXT_PAD)を除けば枠に入るときは、余白を除いた中身を真ん中に置く(余白の分だけ入らない図を端へ寄せない) */
+const placeExt = (pos: number, lo: number, size: number, s: number, frame: number, mid: number) =>
+  (size - 2 * EXT_PAD) * s <= frame ? placeAxis(pos, lo + EXT_PAD, size - 2 * EXT_PAD, s, frame, mid) : placeAxis(pos, lo, size, s, frame, mid)
+
 /** 文書の中の図が選んだ配置の候補。スペックごと・図(layoutKey)ごと。大きく見る画面はこれを使う */
 const sameLayout = new WeakMap<Spec, Map<string, string>>()
 
@@ -1935,8 +1939,8 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
   )
   const rf = useReactFlow()
   const wrap = useRef<HTMLDivElement>(null)
-  // オーバーレイの中なら、枠に使える高さ。図を画面いっぱいに大きく描く
-  const overlay = useOverlayHeight()
+  // オーバーレイの中なら、枠に使える高さ(下の拡大縮小のボタンの帯の分を除く)。図を画面いっぱいに大きく描く
+  const overlay = useZoomFrameHeight()
   // 大きく見る画面で「横」を選んだとき: 横に流す配置(RIGHT)を等倍で描き、はみ出す幅は横に送って見る。文書の中はいつも縦
   const { orient, register } = useOrient()
   const wide = overlay !== null && orient === "right"
@@ -2003,7 +2007,8 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
       const k = e.deltaMode === 1 ? 16 : 1
       const [dx, dy] = e.shiftKey && !e.deltaX ? [e.deltaY * k, 0] : [e.deltaX * k, e.deltaY * k]
       const ext = wheelPan.ext
-      const clamp = (v: number, lo: number, size: number, frame: number) => Math.max(Math.min(-lo * zoom, frame - (lo + size) * zoom), Math.min(-lo * zoom, v))
+      // 縮めて枠に入った向きは送らない(端に寄せると、真ん中に置いた図が片側へ跳ぶ)
+      const clamp = (v: number, lo: number, size: number, frame: number) => (size * zoom <= frame ? v : Math.max(frame - (lo + size) * zoom, Math.min(-lo * zoom, v)))
       const nx = wheelPan.x ? clamp(x - dx, ext.x, ext.w, el.clientWidth) : x
       const ny = wheelPan.y ? clamp(y - dy, ext.y, ext.h, el.clientHeight) : y
       if (Math.abs(nx - x) < 0.5 && Math.abs(ny - y) < 0.5) return
@@ -2052,14 +2057,14 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
       const inline = wide ? "RIGHT" : overlay ? sameLayout.get(all.src)?.get(layoutKey) : undefined
       const k = inline ? KEYS.indexOf(inline as Key) : -1
       let f = k >= 0 ? { ...chooseFit([cands[k]], w, opts), index: k } : chooseLayout(cands, w, opts)
-      // 大きく見る画面の「自動」で、文書の中の配置では全体が読める大きさで入らないときは、画面の縦横の比に合うほう(全体を大きく入れられるほう)を最初から選ぶ。
-      // 部品の多い図は文書の中で縦に長く、広い画面では左右が空いたまま縦に長く送ることになり、縮めて横に組み替わるころには文字が読めないため。
-      // 横も読める大きさで全体は入らなければ、読める大きさ(READABLE)で左端から見せ、縦横に送って見る
+      // 大きく見る画面の「自動」で、文書の中の配置では全体が読める大きさで入らないときは、横に流す配置(RIGHT)で全体が読める大きさで入るなら、それを最初から選ぶ
+      // (部品の多い図は文書の中で縦に長く、広い画面では左右が空いたまま縦に長く送ることになるため)。
+      // 横でも全体が入らなければ、文書の中の配置のまま上端から見せる。横に流す配置を等倍で左端から見せると、図の左の一部しか見えず、
+      // 背の高い右の部分に合わせた上の空きが残る。文書の中の配置は画面の幅に入るので、縦に送るだけで全体を読める
       const R = KEYS.indexOf("RIGHT")
       if (overlay !== null && orient === "auto" && k >= 0 && k !== R && !f.whole) {
-        const room = overlay - 2 * pad - FRAME_EXTRA
-        const score = (c: { width: number; height: number }) => Math.min((w - 2 * pad) / Math.max(1, c.width), room / Math.max(1, c.height))
-        if (score(cands[R]) > score(cands[k]) * 1.1) f = { ...chooseFit([cands[R]], w, opts), index: R }
+        const across = { ...chooseFit([cands[R]], w, opts), index: R }
+        if (across.whole) f = across
       }
       if (!overlay) sameLayout.set(all.src, (sameLayout.get(all.src) ?? new Map()).set(layoutKey, KEYS[f.index]))
       const d = KEYS[f.index]
@@ -2117,22 +2122,19 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
    * 大きく見る画面で縦・横を手で選んでいれば選び直さない。文書の中の図と見比べるための配置の記録(sameLayout)は書き換えない。
    * 組み替えたら、見えていた所の真ん中にあった部品が同じ所に来るよう図を置き、図が枠からはみ出さないよう寄せる(入る配置にしか組み替えないので、全体が枠に見える)
    */
-  const decide = () => {
+  const decide = (): boolean => {
     const el = wrap.current
     const base = baseKey.current
-    if (!all || !el || !base || base === "RIGHT" || (overlay !== null && orient !== "auto")) return
+    if (!all || !el || !base || base === "RIGHT" || (overlay !== null && orient !== "auto")) return false
     const { x, y, zoom } = rf.getViewport()
-    if (Math.abs(zoom - decidedZoom.current) < 0.005) return
-    decidedZoom.current = zoom
     const fw = el.clientWidth
-    const fits = (k: Key) => all[k].ext.w * zoom <= fw && all[k].ext.h * zoom <= height
+    // 入るかは周りの余白(EXT_PAD)を除いた中身で見る(最初の見え方と同じ。余白だけが入らない配置を外すと、横に流す配置へ組み替わるのが1段遅れる)
+    const fits = (k: Key) => (all[k].ext.w - 2 * EXT_PAD) * zoom <= fw && (all[k].ext.h - 2 * EXT_PAD) * zoom <= height
     const both = fits(base) && fits("RIGHT")
     const next: Key | undefined = both ? (wireCost(all.RIGHT.paths) <= wireCost(all[base].paths) * 1.1 ? "RIGHT" : base) : fits("RIGHT") ? "RIGHT" : fits(base) ? base : undefined
-    if (!next || next === dir) return
+    if (!next || next === dir) return false
     // 見えている所(枠と画面の重なり)の真ん中にいちばん近い部品を目印にする。文書の中の枠は画面より高いことがあるので、枠の真ん中では見ていた所とずれる
-    const fr = el.getBoundingClientRect()
-    const cx = (Math.max(fr.left, 0) + Math.min(fr.right, innerWidth)) / 2 - fr.left
-    const cy = (Math.max(fr.top, 0) + Math.min(fr.bottom, innerHeight)) / 2 - fr.top
+    const { x: cx, y: cy } = seenMid(el)
     const center = { x: (cx - x) / zoom, y: (cy - y) / zoom }
     const now = compBoxes(all[dir].out)
     const after = compBoxes(all[next].out)
@@ -2145,18 +2147,34 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
     const a0 = anchor ? now.get(anchor)! : undefined
     const a1 = anchor ? after.get(anchor)! : undefined
     const ext = all[next].ext
-    const into = (v: number, lo: number, size: number, frame: number) => Math.min(-lo * zoom + Math.max(0, frame - size * zoom), Math.max(-lo * zoom, v))
     const nx = a0 && a1 ? x + (a0.x + a0.w / 2 - (a1.x + a1.w / 2)) * zoom : x
     const ny = a0 && a1 ? y + (a0.y + a0.h / 2 - (a1.y + a1.h / 2)) * zoom : y
     const smooth = scrollBehavior() === "smooth"
     setGliding(smooth)
     setDir(next)
     setWheelPan(null)
-    void rf.setViewport({ x: into(nx, ext.x, ext.w, fw), y: into(ny, ext.y, ext.h, height), zoom }, { duration: smooth ? GLIDE_MS : 0 })
+    void rf.setViewport({ x: placeExt(nx, ext.x, ext.w, zoom, fw, cx), y: placeExt(ny, ext.y, ext.h, zoom, height, cy), zoom }, { duration: smooth ? GLIDE_MS : 0 })
     if (smooth) window.setTimeout(() => setGliding(false), GLIDE_MS + 50)
+    return true
+  }
+  /**
+   * 倍率が変わって止まったら、配置を選び直し(decide)、組み替えなければ今の配置を置き直す: 枠に入る向きは真ん中に、入らない向きは端に空きが出ないよう寄せる(placeAxis)。
+   * 拡大縮小のボタンは枠の真ん中を中心に縮めるので、上端や左端から見せていた図を縮めると、左上が空いて右下が切れたままになっていた。動かしただけ(倍率が同じ)なら何もしない
+   */
+  const settleView = () => {
+    const el = wrap.current
+    const { x, y, zoom } = rf.getViewport()
+    if (!all || !el || Math.abs(zoom - decidedZoom.current) < 0.005) return
+    decidedZoom.current = zoom
+    if (decide()) return
+    const ext = all[dir].ext
+    const mid = seenMid(el)
+    const nx = placeExt(x, ext.x, ext.w, zoom, el.clientWidth, mid.x)
+    const ny = placeExt(y, ext.y, ext.h, zoom, height, mid.y)
+    if (Math.abs(nx - x) > 0.5 || Math.abs(ny - y) > 0.5) void rf.setViewport({ x: nx, y: ny, zoom }, { duration: scrollBehavior() === "smooth" ? GLIDE_MS : 0 })
   }
   useEffect(() => {
-    decideRef.current = decide
+    decideRef.current = settleView
   })
   useEffect(() => () => clearTimeout(settle.current), [])
   const onZoomed = () => {
@@ -2357,7 +2375,10 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
     if (dx || dy) void rf.setViewport({ ...v, x: v.x + dx, y: v.y + dy }, { duration: 300 })
   }, [scene, fitted, activeKey, rf, height])
 
+  // ボタンを続けて押したときは、前の押しの置き直し(settleView)を取り消す。待ちが次の拡大縮小の動きの途中で走ると、その動きを止めて倍率が1段分足りなくなる
+  const controls = <Controls onFit={() => ((zoomed.current = true), fit(200))} onZoom={() => ((moved.current = true), (zoomed.current = true), clearTimeout(settle.current))} />
   return (
+    <>
     <div
       ref={wrap}
       data-layout={laid ? dir : undefined}
@@ -2412,10 +2433,10 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
       </JumpCtx>
       </SceneCtx>
       {all && laid && <Legend spec={all.spec} back={edges.some((e) => e.data?.back)} scene={scene ?? EMPTY_SCENE} />}
-      <div className="absolute right-0 bottom-0 p-3">
-        <Controls onFit={() => ((zoomed.current = true), fit(200))} onZoom={() => ((moved.current = true), (zoomed.current = true))} />
-      </div>
+      {overlay === null && <div className="absolute right-0 bottom-0 p-3">{controls}</div>}
     </div>
+    {overlay !== null && <ZoomBand>{controls}</ZoomBand>}
+    </>
   )
 }
 

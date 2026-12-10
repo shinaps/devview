@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url"
 import { allBlocks, diffSides, docProse, fencePath, MAX_DOC_CHARS, parseDoc, specCodes, validate, type Spec, type Validation } from "@shinaps/devview-schema"
 import { grammarsFor, langsFor } from "./highlight.js"
 import { downloadIcons, iconsFor } from "./icons.js"
-import { image } from "./image.js"
+import { image, isOrient } from "./image.js"
 
 const here = dirname(fileURLToPath(import.meta.url))
 const VIEWER_DIST = resolve(here, "../../viewer/dist")
@@ -384,10 +384,11 @@ const help = `devview <command>
   check [dir|file...]      スペックを検証する(既定: .devview)
   serve [dir] [--port n]   ビューアをローカルで開く(既定: .devview, 4173)
   publish <file...> [-o out]  スペック埋め込みの単一 HTML を書き出す(複数なら切り替えられる)
-  image <file> <ID|見出し> [-o out.png] [--dark]
+  image <file> <ID|題|見出し> [-o out.png] [--dark] [--orient auto|down|right]
                            文書の図を PNG に書き出す(PR に貼る用。等倍の2倍、背景・見出し付き)。
-                           要素の ID か、図の前の見出しの文字で図を選ぶ。手元の Chrome を使う
-  image <file> --all [-o dir] [--dark]
+                           要素の ID か、図の題か、図の前の見出しの文字で図を選ぶ。手元の Chrome を使う。
+                           拡大・移動できる図は 16:10 に収まる向きで組む(--orient down で縦、right で横に決める)
+  image <file> --all [-o dir] [--dark] [--orient auto|down|right]
                            文書の全部の図を1つのフォルダに書き出す(既定: <id>-images)
   icons [--accept azure]   クラウドの公式アイコンを各社の配布元から、公式のないサービスのロゴを
                            Iconify のアイコン集(npm)から取得する(service から自動で出る)。
@@ -424,13 +425,18 @@ switch (cmd) {
       const i = args.indexOf(name)
       return i >= 0 ? (args.splice(i, 1), true) : false
     }
+    const orient = flag("--orient") ?? "auto"
     const all = pick("--all")
     const dark = pick("--dark")
+    if (!isOrient(orient)) {
+      console.error(`${c.red}--orient には auto・down・right のどれかを指定してください。${c.reset}`)
+      process.exit(1)
+    }
     if (!args[0] || (!all && !args[1])) {
       console.error(help)
       process.exit(1)
     }
-    process.exit(await images(args[0], { target: args[1], out, all, dark }))
+    process.exit(await images(args[0], { target: args[1], out, all, dark, orient }))
   }
   case "icons":
     process.exit(await downloadIcons((flag("--accept") ?? "").split(",").filter(Boolean), console.log, (s) => console.warn(`${c.yellow}${s}${c.reset}`)))

@@ -8,10 +8,21 @@ export const OverlayCtx = createContext<number | null>(null)
 export const useOverlayHeight = () => useContext(OverlayCtx)
 
 /**
+ * 大きく見る画面で、拡大縮小できる図(構成図・手順図・ZoomPane の図)の枠の下に空ける帯の高さ。拡大縮小のボタン(28px)と上の余白(12px)。
+ * ボタンを枠の中の右下に重ねると、等倍で枠に入りきらない図では右下の部品に重なって読めない。大きく見る画面では枠をこの分だけ低くし、ボタンは枠の外の帯に置く
+ */
+export const ZOOM_BAND = 40
+/** 拡大縮小できる図の枠に使える高さ。大きく見る画面では、下の帯(ZOOM_BAND)の分を引く。文書の中では null */
+export const useZoomFrameHeight = () => {
+  const h = useContext(OverlayCtx)
+  return h === null ? null : h - ZOOM_BAND
+}
+
+/**
  * 大きく見る画面での図の向き。auto は文書の中と同じ縦に流す配置から始め、拡大縮小のあとに今の倍率で入る配置を選び直す(文書の中の図もこの動き)。
  * down は縦に流す配置のまま、right は横に流す配置(幅は画面をはみ出してよく、横に送って見る)。down・right は読み手が手で選んだ向きで、拡大縮小しても変えない。
- * 文書の中の図は auto(最初は縦)で、切り替えの操作はない。register は向きを変えられる図(構成図・手順図・状態遷移図)が大きく見る画面で呼び、切り替えの操作を出させる
- * (表や差分など向きのない部品の画面には操作を出さない)。
+ * 文書の中の図は auto(最初は縦)で、切り替えの操作はない。register は配置を流す向き(Aim.dir)で組み替えられる図が大きく見る画面で呼び、切り替えの操作を出させる
+ * (構成図・手順図と、useFitLayout で向きの候補から選ぶ図。表や差分などの向きのない部品と、向きに依らず幅だけで配置する ER 図には出さない)。
  * 枠の高さ(OverlayCtx)と別にしているのは、手順図が続きの図ごとに枠の高さを渡し直しても、向きはそのまま中の図へ届くようにするため
  */
 export type Orient = "auto" | "down" | "right"

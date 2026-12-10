@@ -12,6 +12,11 @@
 ```devview order-sample
 ```
 
+予約の集約は、席の数え方と決済の差し替えをインターフェースで切り離します。
+
+```devview reserve-domain
+```
+
 ## 使い方
 
 ```devview checkout-usecases

@@ -828,7 +828,8 @@ export function ErDiagram({ tables }: { tables: Table[] }) {
       if (!m.has(aim.width)) m.set(aim.width, layout(tables, rels, aim, stores, plain, model.stateColumns))
       return m.get(aim.width)!
     },
-    { cost: (l) => wireCost([...l.lines.values()]), points: (l) => new Map([...l.boxes].map(([n, b]) => [n, { x: b.x + b.w / 2, y: b.y + b.h / 2 }])) },
+    // 配置は流す向きに依らないので、大きく見る画面に縦・横の切り替えを出さない(orient: false)
+    { orient: false, cost: (l) => wireCost([...l.lines.values()]), points: (l) => new Map([...l.boxes].map(([n, b]) => [n, { x: b.x + b.w / 2, y: b.y + b.h / 2 }])) },
   )
   return (
     <div ref={ref}>
