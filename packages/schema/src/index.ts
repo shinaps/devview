@@ -580,11 +580,26 @@ export const Bucket = z.object({
  * スナップショットは、その時点のテーブル定義や構成を直接書く(データの tables・components とは別に描く)。
  * デプロイの段階ごとに ER 図が変わっていく、のような移り変わりを、段階ごとの view に change 付きのテーブルで書く
  */
+/**
+ * 図のテーブルの列。base を書いた図では差だけを書くので、型・キー・説明は省ける(元の図の同じ列から引き継ぐ)。
+ * base のない図で型を省くと check が知らせる
+ */
+const ViewColumn = Column.extend({ type: Text.optional(), key: Text.optional(), desc: Text.optional() })
+const ViewTable = Table.extend({ store: CompId.optional(), columns: z.array(ViewColumn).default([]) }).meta({
+  like: "data.tables[]",
+  doc: "`data.tables[]` と同じ書き方。`base` を書いた図では差だけを書き、元の図にあるテーブル・列の `store`・`type` は省ける",
+})
+export type ViewTable = z.infer<typeof ViewTable>
+
 export const View = z.object({
   id: doc(Id, "V-n"),
   title: doc(Text, "印とモーダルに出す題(例: 段階1 列を足す)"),
   ids: doc(z.array(Id).optional(), "見せる要素の ID(文書の devview の囲みに並べるものと同じ)"),
-  tables: doc(z.array(Table).optional(), "その段階のテーブル定義のスナップショット。ER 図で描く(change・before で変わった所を強調)"),
+  base: doc(
+    Id.optional(),
+    "元にする前の図(`V-n`)。元の図の段階を終えた後のテーブル(削除した列・テーブルを除き、change を外したもの)に、この図の tables を差として重ねる。差には足す列(元にない名前)・変える列(同じ名前か renamedFrom。書いた属性だけ差し替え、before は元との違いから作る)・消す列(`change: \"removed\"`)だけを書く。列の説明(desc)はその段階のものなので引き継がない",
+  ),
+  tables: doc(z.array(ViewTable).optional(), "その段階のテーブル定義のスナップショット(base を書いたら差だけ)。ER 図で描く(change・before で変わった所を強調)"),
   zones: doc(z.array(Zone).optional(), "その段階の構成のスナップショット(インラインの構成図と同じ書き方)"),
   components: z.array(Component).optional(),
   connections: z.array(Connection).optional(),
@@ -739,6 +754,136 @@ export function indexColumn(text: string): { name: string; desc: boolean } {
 }
 
 /** 列の外部キーの参照先。以前の書き方(key に「→ 参照先」)も読む */
+export type ViewIssue = { path: string; message: string }
+
+/**
+ * 図(view)のテーブル。base のない図は書いたまま(省いた型・キー・説明は空)、base を書いた図は元の図の段階を終えた後の状態に、
+ * この図の tables を差として重ねたもの。差の列は名前(名前を変えた列は renamedFrom)で元の列に当て、書いた属性だけを差し替える。
+ * 当たらない列・テーブルは新規として足す。変更の列の before は、書かなければ元の列との違いから作る。
+ * issues を渡すと、書き方の誤り(元の図がない・元にない列を変える・型がないなど)を入れる
+ */
+export function viewTables(spec: Spec, view: View, issues?: ViewIssue[]): Table[] {
+  const p = `views.${spec.views.indexOf(view)}`
+  const err = (path: string, message: string) => issues?.push({ path, message })
+  // at が空なら知らせない(元の図のさらに元をたどる途中。その図の誤りはその図の確かめで知らせる)
+  const plain = (ts: ViewTable[], at: string): Table[] =>
+    ts.map((t, j) => {
+      if (at && !t.store) err(`${at}.${j}.store`, `テーブル "${t.name}" にストア(store)がありません`)
+      return {
+        ...t,
+        store: t.store ?? "",
+        columns: t.columns.map((c, k) => {
+          if (at && !c.type) err(`${at}.${j}.columns.${k}.type`, `${t.name}.${c.name} に型(type)がありません`)
+          return { ...c, type: c.type ?? "", key: c.key ?? "", desc: c.desc ?? "" }
+        }),
+      }
+    })
+  if (!view.base) return plain(view.tables ?? [], `${p}.tables`)
+  const b = spec.views.find((x) => x.id === view.base)
+  if (!b) err(`${p}.base`, `元にする図 "${view.base}" が views にありません`)
+  else if (b.ids) err(`${p}.base`, `元にする図 "${b.id}" は ID の並びの図です。base にはテーブル(tables)を書いた図を書いてください`)
+  // 元の図をたどる。ない・輪になる・ID の並びの図に当たったら、そこから先は元なしとして扱う
+  const chain = new Set<string>()
+  const resolve = (v: View, at: string): Table[] => {
+    chain.add(v.id)
+    const from = v.base ? spec.views.find((x) => x.id === v.base) : undefined
+    if (!from || from.ids) return plain(v.tables ?? [], at)
+    if (chain.has(from.id)) {
+      err(`${p}.base`, `${view.id} の base が輪になっています(${[...chain, from.id].join(" → ")})`)
+      return plain(v.tables ?? [], at)
+    }
+    return overlay(settle(resolve(from, "")), v, from.id, at)
+  }
+  return resolve(view, `${p}.tables`)
+
+  /** 段階を終えた後の状態: 削除した列・テーブル・索引を除き、変更の印と段階ごとの列の説明を外す */
+  function settle(ts: Table[]): Table[] {
+    return ts
+      .filter((t) => t.change !== "removed")
+      .map(({ change: _c, replacedBy: _r, ...t }) => ({
+        ...t,
+        columns: t.columns.filter((c) => c.change !== "removed").map(({ change: _a, before: _b, renamedFrom: _n, ...c }) => ({ ...c, desc: "" })),
+        indexes: t.indexes.filter((x) => x.change !== "removed").map(({ change: _a, before: _b, ...x }) => x),
+      }))
+  }
+
+  /** 差を重ねる。at は差の書いてある所(check の path)。空なら知らせない */
+  function overlay(base: Table[], v: View, baseId: string, at: string): Table[] {
+    const out = base.map((t) => ({ ...t, columns: [...t.columns], indexes: [...t.indexes] }))
+    const report = (path: string, message: string) => at && err(path, message)
+    ;(v.tables ?? []).forEach((d, j) => {
+      const here = `${at}.${j}`
+      const ti = out.findIndex((t) => t.name === d.name)
+      if (ti < 0) {
+        if (d.change === "removed" || d.change === "modified") report(`${here}.name`, `テーブル "${d.name}" が元の図 ${baseId} にありません`)
+        if (!d.store) report(`${here}.store`, `テーブル "${d.name}" は元の図 ${baseId} にない新しいテーブルです。ストア(store)を書いてください`)
+        d.columns.forEach((c, k) => !c.type && report(`${here}.columns.${k}.type`, `${d.name}.${c.name} に型(type)がありません`))
+        const [t] = plain([d], "")
+        out.push({ ...t, change: t.change ?? "new" })
+        return
+      }
+      const t = out[ti]
+      if (d.change === "new") report(`${here}.change`, `テーブル "${d.name}" は元の図 ${baseId} にもあります。テーブルには change を書かず、変わる列にだけ書いてください`)
+      const next: Table = {
+        ...t,
+        store: d.store ?? t.store,
+        file: d.file ?? t.file,
+        change: d.change,
+        replacedBy: d.replacedBy,
+        desc: d.desc ?? t.desc,
+        retention: d.retention ?? t.retention,
+        accessedBy: d.accessedBy.length ? d.accessedBy : t.accessedBy,
+      }
+      d.columns.forEach((dc, k) => {
+        const cp = `${here}.columns.${k}`
+        const from = dc.renamedFrom ?? dc.name
+        const i = next.columns.findIndex((c) => c.name === from)
+        if (i < 0) {
+          if (dc.change === "modified" || dc.change === "removed" || dc.renamedFrom) report(`${cp}.name`, `${d.name}.${from} が元の図 ${baseId} にありません`)
+          else if (!dc.type) report(`${cp}.type`, `${d.name}.${dc.name} は元の図 ${baseId} にない列です。型(type)を書いてください`)
+          next.columns.push({ ...dc, type: dc.type ?? "", key: dc.key ?? "", desc: dc.desc ?? "", change: dc.change ?? "new" })
+          return
+        }
+        const was = next.columns[i]
+        if (dc.change === "new") report(`${cp}.change`, `${d.name}.${dc.name} は元の図 ${baseId} にもあります。変えるなら modified、消すなら removed にしてください`)
+        if (dc.change === "removed") {
+          next.columns[i] = { ...was, change: "removed", desc: dc.desc ?? "" }
+          return
+        }
+        // ref に空の文字を書けば、外部キーを外す
+        const now = { type: dc.type ?? was.type, key: dc.key ?? was.key, ref: dc.ref !== undefined ? dc.ref || undefined : was.ref, null: dc.null ?? was.null }
+        // 元との違い(変わった属性の、変更前の値)
+        const before: NonNullable<Column["before"]> = {}
+        if (now.type !== was.type) before.type = was.type
+        if (now.key !== was.key) before.key = was.key
+        if ((now.ref ?? "") !== (was.ref ?? "")) before.ref = was.ref ?? ""
+        if (!!now.null !== !!was.null) before.null = !!was.null
+        const renamed = from !== dc.name
+        const change = dc.change ?? (renamed || Object.keys(before).length ? "modified" : undefined)
+        next.columns[i] = {
+          ...was,
+          ...now,
+          name: dc.name,
+          desc: dc.desc ?? "",
+          change,
+          before: dc.before ?? (change === "modified" && Object.keys(before).length ? before : undefined),
+          renamedFrom: renamed ? from : undefined,
+          fields: dc.fields ?? was.fields,
+        }
+      })
+      // 索引は名前(なければ列の並び)で当てる
+      const idxKey = (x: { name?: string; columns: string[] }) => x.name ?? x.columns.join(",")
+      for (const x of d.indexes) {
+        const i = next.indexes.findIndex((y) => idxKey(y) === idxKey(x))
+        if (i < 0) next.indexes.push({ ...x, change: x.change ?? "new" })
+        else next.indexes[i] = { ...next.indexes[i], ...x }
+      }
+      out[ti] = next
+    })
+    return out
+  }
+}
+
 export function columnRef(c: Pick<Column, "key" | "ref">): string | undefined {
   if (c.ref) return c.ref
   const m = c.key.match(/→\s*(\S+)/)
@@ -1977,25 +2122,30 @@ export function validate(raw: unknown): Validation {
     for (const b of allBlocks(blocks)) if (b.type === "embed") b.ids.forEach((id) => used.add(id))
     spec.views.forEach((v, i) => {
       const p = `views.${i}`
-      const snap = !!(v.tables || v.zones || v.components || v.connections)
+      const snap = !!(v.tables || v.base || v.zones || v.components || v.connections)
       need(!!v.ids !== snap, p, v.ids ? `${v.id} は ids とスナップショット(tables・zones・components・connections)の両方を書いています。どちらか一方にしてください` : `${v.id} に中身がありません。見せる要素の ID を ids に並べるか、その段階のテーブル(tables)や構成(components)を書いてください`)
       v.ids?.forEach((id, j) => need(all.has(id) && !views.has(id), `${p}.ids.${j}`, views.has(id) ? `図の中に図 "${id}" は入れられません` : `参照 "${id}" がありません`))
       const vComps = new Set([...comps, ...(v.components ?? []).map((c) => c.id)])
       const vZones = new Set([...zones, ...(v.zones ?? []).map((z) => z.id)])
-      v.tables?.forEach((t, j) => need(vComps.has(t.store), `${p}.tables.${j}.store`, `ストア "${t.store}" が部品にありません(データの components か、この図の components に書いてください)`))
+      // テーブルは、base を書いた図なら元の図に差を重ねた後のもので確かめる(場所は図の tables で示す)
+      const issues: ViewIssue[] = []
+      const vTables = v.tables || v.base ? viewTables(spec, v, issues) : undefined
+      for (const x of issues) errors.push(x)
+      vTables?.forEach((t, j) => t.store && need(vComps.has(t.store), v.base ? `${p}.tables` : `${p}.tables.${j}.store`, `ストア "${t.store}" が部品にありません(データの components か、この図の components に書いてください)`))
       v.components?.forEach((c, j) => c.zone && need(vZones.has(c.zone), `${p}.components.${j}.zone`, `zone "${c.zone}" がありません`))
       v.connections?.forEach((k, j) => {
         need(vComps.has(k.from), `${p}.connections.${j}.from`, `部品 "${k.from}" がありません`)
         need(vComps.has(k.to), `${p}.connections.${j}.to`, `部品 "${k.to}" がありません`)
       })
-      if (v.tables) {
-        const names = new Set([...v.tables.map((t) => t.name), ...tableNames])
-        const cols = new Set([...v.tables.flatMap((t) => t.columns.map((c) => `${t.name}.${c.name}`)), ...columns])
-        v.tables.forEach((t, j) =>
+      if (vTables) {
+        const names = new Set([...vTables.map((t) => t.name), ...tableNames])
+        const cols = new Set([...vTables.flatMap((t) => t.columns.map((c) => `${t.name}.${c.name}`)), ...columns])
+        const at = (j: number, k: number) => (v.base ? `${p}.tables` : `${p}.tables.${j}.columns.${k}`)
+        vTables.forEach((t, j) =>
           t.columns.forEach((c, k) => {
             const r = columnRef(c)
-            if (r) need(names.has(r) || cols.has(r), `${p}.tables.${j}.columns.${k}.ref`, `参照先 "${r}" がありません(テーブル名か「テーブル名.列名」)`)
-            if (c.change === "modified" && !c.before && !c.renamedFrom) warnings.push({ path: `${p}.tables.${j}.columns.${k}`, message: `${t.name}.${c.name} は変更(modified)ですが、変更前の値(before)がありません。何が変わったかを強調できません` })
+            if (r) need(names.has(r) || cols.has(r), v.base ? at(j, k) : `${at(j, k)}.ref`, `参照先 "${r}" がありません(テーブル名か「テーブル名.列名」)`)
+            if (c.change === "modified" && !c.before && !c.renamedFrom) warnings.push({ path: at(j, k), message: `${t.name}.${c.name} は変更(modified)ですが、変更前の値(before)がありません。何が変わったかを強調できません` })
           }),
         )
       }

@@ -550,10 +550,11 @@ export const CHANGE_BORDER: Record<ChangeKind, string> = {
 
 export const HAS_TIP = "underline decoration-dotted decoration-primary/75 decoration-2 underline-offset-[5px] cursor-help"
 
-export const DIFF_BG = { "-": "bg-err/10", "+": "bg-new/10", " ": "" }
+/** 差分の行の地。`~` は両側にある変更の行(ER 図の列・クラス図の属性)で、削除・追加と見分けられるよう橙にする */
+export const DIFF_BG = { "-": "bg-err/10", "+": "bg-new/10", "~": "bg-mod/10", " ": "" }
 /** 留めた行番号の地。下のコードが透けないよう、地の色に差分の色を重ねた不透明な色にする */
 const DIFF_GUTTER = { "-": "bg-[color-mix(in_srgb,var(--color-err)_10%,var(--color-panel))]", "+": "bg-[color-mix(in_srgb,var(--color-new)_10%,var(--color-panel))]", " ": "bg-panel" }
-export const DIFF_NUM = { "-": "text-err", "+": "text-new", " ": "text-faint" }
+export const DIFF_NUM = { "-": "text-err", "+": "text-new", "~": "text-mod", " ": "text-faint" }
 
 /**
  * 片側を横に動かしたら、もう片側を同じ位置にする。動かされた側の scroll では動かし返さない:

@@ -7,7 +7,8 @@ import { ASPECT_LABEL, Change, FocusAspect, Kind, KIND_ROLE, PROVIDERS, SERVICES
  */
 
 type Any = z.ZodType
-type Meta = { doc?: string; internal?: boolean }
+/** like: ほかの行と同じ書き方の形(少しだけ緩めたもの)。中身は並べ直さず、doc の1文だけの行にする */
+type Meta = { doc?: string; internal?: boolean; like?: string }
 
 const meta = (s: Any): Meta => ((s as unknown as { meta(): Meta | undefined }).meta() ?? {})
 const def = (s: Any) => (s as unknown as { def: { type: string; innerType?: Any; element?: Any; shape?: Record<string, Any>; entries?: Record<string, string>; getter?: () => Any } }).def
@@ -69,6 +70,7 @@ function addRow(label: string, s: Any, rows: Row[], seen: Map<Any, Row>) {
   const row: Row = { labels: [label], schema: s, cells: [], doc: meta(s).doc }
   seen.set(s, row)
   rows.push(row)
+  if (meta(s).like) return
   const shape = def(s).shape!
   for (const [k, v] of Object.entries(shape)) {
     const t = field(k, v, rows, label, seen, s)

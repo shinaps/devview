@@ -1,4 +1,4 @@
-import { embedGroups, FIGURE_LABEL, LIST_KINDS, parseDoc, parseInlineArch, type DocBlock, type ListKind, type Question, type Spec, type Story, type View } from "@shinaps/devview-schema"
+import { embedGroups, FIGURE_LABEL, LIST_KINDS, parseDoc, parseInlineArch, type DocBlock, type ListKind, type Question, type Spec, type Story, type View, viewTables } from "@shinaps/devview-schema"
 import { CalendarClock, Lightbulb, UserRound } from "lucide-react"
 import { createContext, Fragment, useContext, useMemo, useRef, useState, type ReactNode } from "react"
 import { Card, CardHead, Checks, chipsClass, CodeBlock, RefChip, RowId, STATES_COLUMN_ATTR } from "../components/parts"
@@ -406,16 +406,18 @@ function Embed({ id }: { id: string }) {
 function ViewBody({ view }: { view: View }) {
   const { model } = useSpecData()
   const s = model.spec
+  // 前の図を元に差だけを書いた図(base)は、元の図に差を重ねたテーブルを描く
+  const tables = useMemo(() => (view.ids ? [] : viewTables(s, view)), [view, s])
   const scoped = useMemo((): Spec | undefined => {
     if (view.ids) return undefined
     const comps = view.components ?? []
     const own = new Set(comps.map((c) => c.id))
     // ストアの名前とアイコンは、この図の部品になければデータの部品から引く
-    const components = [...comps, ...s.components.filter((c) => !own.has(c.id) && (view.tables ?? []).some((t) => t.store === c.id))]
+    const components = [...comps, ...s.components.filter((c) => !own.has(c.id) && tables.some((t) => t.store === c.id))]
     const zoneIds = new Set(view.zones?.map((z) => z.id))
     const zones = [...(view.zones ?? []), ...s.zones.filter((z) => !zoneIds.has(z.id) && comps.some((c) => c.zone === z.id))]
-    return { ...s, zones, components, connections: view.connections ?? [], data: { tables: view.tables ?? [], buckets: [] } }
-  }, [view, s])
+    return { ...s, zones, components, connections: view.connections ?? [], data: { tables, buckets: [] } }
+  }, [view, s, tables])
   if (!scoped) return <Embeds ids={view.ids ?? []} />
   const archIds = (view.components ?? []).map((c) => c.id)
   return (
@@ -425,9 +427,9 @@ function ViewBody({ view }: { view: View }) {
           <ArchCanvas highlight={[]} />
         </div>
       )}
-      {(view.tables?.length ?? 0) > 0 && (
+      {tables.length > 0 && (
         <div data-block="er">
-          <ErDiagram tables={view.tables!} />
+          <ErDiagram tables={tables} />
         </div>
       )}
     </ScopedSpec>

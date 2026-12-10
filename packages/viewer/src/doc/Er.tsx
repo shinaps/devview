@@ -12,7 +12,7 @@ import { roundedPath } from "../lib/path"
 import type { Pt, Rect } from "../lib/geom"
 import { useSpecData } from "../lib/store"
 import { cn } from "../lib/utils"
-import { routeWires, type Wire } from "../lib/wire"
+import { routeWires, type Side, type Wire } from "../lib/wire"
 
 /** 箱の寸法(rem から取る)。見出しの行・列の行の高さと、左右の余白・列の間 */
 const HEAD = rem(2.75)
@@ -54,7 +54,17 @@ type Split = { half: number; keyW: number; nameW: number; typeW: number }
 type Box = { t: Table; x: number; y: number; w: number; h: number; keyW: number; nameW: number; info: number; tops: number[]; descX: number; split?: Split }
 type Laid = { width: number; height: number; boxes: Map<string, Box>; lines: Map<string, Pt[]> }
 /** 1本の線の両端。a が親(参照される側)のテーブルと、線のつく高さ(箱の上から)、b が子(外部キーの側) */
-type Tie = { id: string; group: string; a: string; ay: number; b: string; by: number }
+type Tie = { id: string; group: string; a: string; ay: number; b: string; by: number; aSide?: Side; bSide?: Side }
+
+/**
+ * 左右に分けた箱で、片側にしかない列の行から出る線の辺。新規の列は変更後(右)の辺、削除の列と参照先を変えた前の線は変更前(左)の辺。
+ * 反対側の辺から出すと、その側の空き行から線が出て、ない列の関係に見える。両側にある列はどちらの辺でもよい
+ */
+function splitSide(t: Table, col: Column | undefined, before = false): Side | undefined {
+  if (!col || !isSplit(t)) return undefined
+  if (before || col.change === "removed") return -1
+  return col.change === "new" ? 1 : undefined
+}
 
 /**
  * 描く列(入れ子は ER 図では出さない)と、外部キーから読む関係。参照先が描くテーブルにない線は引かない。
@@ -107,7 +117,8 @@ const def = (c: Pick<Column, "name" | "type" | "key" | "ref" | "null">): Def => 
 })
 /** 変更前の定義。before に書いた属性だけ差し替える(書いていない属性は変わっていない)。名前を変えた列は前の名前(renamedFrom)で出す */
 const beforeDef = (c: Column) => def({ ...c, ...c.before, name: c.renamedFrom ?? c.before?.name ?? c.name })
-type Kind = "-" | "+" | " "
+/** 行の印。`~` は両側にある列の変更(型・NULL・名前など)で、削除と追加の組に見えないよう両側を橙にする(クラス図の変更の印と同じ) */
+type Kind = "-" | "+" | "~" | " "
 /** 名前を変えた列(変更前の名前が今と違う)。左右の箱では、変更後の側の名前の横に前の名前を出す */
 const renamedCol = (c: Column) => c.change === "modified" && !!c.renamedFrom && c.renamedFrom !== c.name
 const renamedText = (c: Column) => `← ${c.renamedFrom}`
@@ -115,12 +126,13 @@ const renamedText = (c: Column) => `← ${c.renamedFrom}`
 const RENAMED_GAP = rem(0.375)
 /** 列名と、状態遷移図へ移る札の間(ml-1.5) */
 const MARK_GAP = rem(0.375)
-/** 列の行の左右。同じ列は同じ行に、片側にしかない列の反対側は空き行にする(ファイルの差分の左右表示と同じ) */
+/** 列の行の左右。同じ列は同じ行に、片側にしかない列の反対側は空き行にする(ファイルの差分の左右表示と同じ)。両側にあって定義が違う列は変更の行 */
 function sides(c: Column, table?: Table["change"]) {
   const left = table === "new" || c.change === "new" ? undefined : c.change === "modified" ? beforeDef(c) : def(c)
   const right = table === "removed" || c.change === "removed" ? undefined : def(c)
   const same = left && right && (["keys", "name", "type", "ref"] as const).every((a) => left[a] === right[a])
-  return { left, right, kind: (same ? { left: " ", right: " " } : { left: "-", right: "+" }) as { left: Kind; right: Kind } }
+  const kind = (k: Kind) => (same ? " " : left && right ? "~" : k)
+  return { left, right, kind: { left: kind("-"), right: kind("+") } }
 }
 
 const keysOf = (c: Column) => [...columnKeys(c), ...(columnRef(c) ? ["FK"] : [])]
@@ -229,15 +241,18 @@ async function layout(tables: Table[], rels: Rel[], aim: Aim, stores: Map<string
   const ties: Tie[] = rels.map((r) => {
     const ti = targetIndex(byName.get(r.to)!, r.toCol)
     const shift = twice.has(`${r.from}.${r.fromCol}`) ? (r.change === "removed" ? -TWIN : TWIN) : 0
-    return { id: r.id, group: `${r.to}:${ti}`, a: r.to, ay: rowCenter(ti, sizes.get(r.to)!.tops), b: r.from, by: rowCenter(rowOf(r), sizes.get(r.from)!.tops) + shift }
+    const [to, from] = [byName.get(r.to)!, byName.get(r.from)!]
+    const aSide = splitSide(to, to.columns[ti])
+    const bSide = splitSide(from, from.columns[rowOf(r)], r.id.endsWith("~before"))
+    return { id: r.id, group: `${r.to}:${ti}`, a: r.to, ay: rowCenter(ti, sizes.get(r.to)!.tops), b: r.from, by: rowCenter(rowOf(r), sizes.get(r.from)!.tops) + shift, aSide, bSide }
   })
   const route = (pos: Map<string, Pt>) => {
     const names = [...pos.keys()]
     const rects: Rect[] = names.map((n) => ({ ...pos.get(n)!, w: sizes.get(n)!.w, h: sizes.get(n)!.h }))
     const at = new Map(names.map((n, i) => [n, i]))
     const wires: Wire[] = ties.map((t) => {
-      const end = (name: string, y: number) => ({ rect: at.get(name)!, y: pos.get(name)!.y + y })
-      return { id: t.id, group: t.group, from: end(t.a, t.ay), to: end(t.b, t.by) }
+      const end = (name: string, y: number, side?: Side) => ({ rect: at.get(name)!, y: pos.get(name)!.y + y, side })
+      return { id: t.id, group: t.group, from: end(t.a, t.ay, t.aSide), to: end(t.b, t.by, t.bSide) }
     })
     // 揃った線(両端が同じ高さ)を先に引き、ほかの線に道をふさがれずに水平の直線で引けるようにする。
     // 残りは近いテーブルどうしの線から引く(先に引いた線ほど短い道を取れるので、短く引ける線に譲る)。同じ親から出る線は続けて引き、幹を共有させる
@@ -667,10 +682,10 @@ function TableBox({ b, dim, onHover }: { b: Box; dim: boolean; onHover: (on: boo
 }
 
 /** 変わった語を強調する色。行の地より濃くして、ファイルの差分の単語の強調と同じ見え方にする */
-const WORD = { "-": "rounded-sm bg-err/25 px-0.5", "+": "rounded-sm bg-new/25 px-0.5", " ": "" }
+const WORD = { "-": "rounded-sm bg-err/25 px-0.5", "+": "rounded-sm bg-new/25 px-0.5", "~": "rounded-sm bg-mod/25 px-0.5", " ": "" }
 
 /**
- * 左右に分けた箱の列の行。左が変更前、右が変更後で、ファイルの差分の左右表示と同じ色と印で描く。
+ * 左右に分けた箱の列の行。左が変更前、右が変更後で、片側だけの列はファイルの差分の左右表示と同じ色と印(−/+)、両側にある変更の列は橙と ~ で描く。
  * 変更の列では、反対側の同じ属性にない語だけを強調する(索引を足しただけなら IDX だけ、型を変えたなら型だけ)
  */
 function SplitRows({ t, s, descX }: { t: Table; s: Split; descX: number }) {
@@ -696,7 +711,7 @@ function SplitRows({ t, s, descX }: { t: Table; s: Split; descX: number }) {
       })
     }
     return (
-      <div data-cell={`${side}:${row}`} className={cn("h-full", DIFF_BG[kind], side === "after" && "border-l border-line")} style={{ width: s.half }}>
+      <div data-cell={`${side}:${row}`} data-kind={kind} className={cn("h-full", DIFF_BG[kind], side === "after" && "border-l border-line")} style={{ width: s.half }}>
         <div className="flex items-center whitespace-pre" style={{ height: ROW, gap: GAP, paddingRight: PAD }}>
           <span aria-hidden="true" className={cn("flex-none text-center select-none", DIFF_NUM[kind])} style={{ width: MARK, marginRight: -GAP }}>
             {kind === " " ? "" : kind}
