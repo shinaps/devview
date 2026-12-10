@@ -44,8 +44,8 @@ const HALO = { stroke: "var(--color-panel)", strokeWidth: 4, paintOrder: "stroke
 const LABEL_PAD = rem(0.5)
 const LABEL_H = rem(1.25)
 const label = (text: string, at: "center" | "head" | "tail") => ({ text, at, w: textWidth(text, FONT.fine, 600) + LABEL_PAD, h: LABEL_H })
-/** 変わった語の強調(ER 図の左右の箱と同じ) */
-const WORD_NEW = "rounded-sm bg-new/25 px-0.5"
+/** 変更した属性の、変わった語の強調(ER 図の変更の行と同じ橙) */
+const WORD_NEW = "rounded-sm bg-mod/25 px-0.5"
 
 /** 描く側が組み立てる図: 箱(中身の要素つき)・囲み・線(端の印・破線・色) */
 type Graph = {
@@ -249,15 +249,15 @@ function memberSegs(m: ModelMember, object: boolean, method: boolean): Seg[] {
 }
 const segText = (s: Seg[]) => s.map((x) => x.text).join("")
 
-const changeMark = (c?: ChangeKind) => (c === "new" ? "+" : c === "removed" ? "-" : c === "modified" ? "~" : " ")
+const changeMark = (c?: ChangeKind) => (c === "new" ? "+" : c === "removed" ? "-" : c === "modified" ? "~" : " ") as "+" | "-" | "~" | " "
 
 function MemberRow({ m, object, method, marks }: { m: ModelMember; object: boolean; method: boolean; marks: boolean }) {
-  const k = m.change === "new" ? "+" : m.change === "removed" ? "-" : " "
+  const k = changeMark(m.change)
   return (
     <div data-member={m.name} data-change={m.change} className={cn("flex items-center font-mono text-sm whitespace-pre", DIFF_BG[k])} style={{ height: ROW_H, paddingInline: PX, paddingLeft: marks ? 0 : PX }}>
       {marks && (
-        <span aria-hidden="true" className={cn("flex-none text-center select-none", m.change === "modified" ? "text-mod" : DIFF_NUM[k])} style={{ width: MARK + PX / 2 }}>
-          {changeMark(m.change).trim()}
+        <span aria-hidden="true" className={cn("flex-none text-center select-none", DIFF_NUM[k])} style={{ width: MARK + PX / 2 }}>
+          {k.trim()}
         </span>
       )}
       <span className={cn(m.static && "underline", m.change === "removed" && STRUCK)}>

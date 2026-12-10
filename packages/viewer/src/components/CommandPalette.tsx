@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react"
+import { viewTables } from "@shinaps/devview-schema"
 import { Braces, CircleHelp, Copy, Database, Hash, Layers, Lightbulb, TextSearch, Users, Workflow, Zap } from "lucide-react"
 import { DIAGRAM_ICON } from "../doc/BoxDiagrams"
 import { CommandDialog, Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command"
@@ -152,7 +153,8 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
                   // 図(view)は、ID の並びで見せる要素の中身の文でも引けるようにする(スナップショットの列名などは図のデータそのものに入っている)
                   const view = g.kind === "view" ? model.spec.views.find((v) => v.id === r.id) : undefined
                   // 中身の文は、要素の ID だけの値(手順の from・to の「dlq」など)と文の中の [[ID]] を表示名にして出す。引くときは ID のままでも当たる
-                  const raw = texts([model.raw.get(r.id), ...(view?.ids ?? []).map((id) => model.raw.get(id))])
+                  // 前の図を元に差だけを書いた図(base)は、元の図から引き継いだ列名でも引けるよう、差を重ねた後のテーブルも入れる
+                  const raw = texts([model.raw.get(r.id), ...(view?.ids ?? []).map((id) => model.raw.get(id)), view?.base ? viewTables(model.spec, view) : undefined])
                   const more = raw.map((t) => shown(t, model))
                   // 名前に当たらず中身の文に当たったときは、当たった文を下に出す(なぜ候補に出たのか分かるように)
                   const inner = needle && !`${text} ${r.id}`.toLowerCase().includes(needle) ? more.find((t) => t.toLowerCase().includes(needle)) : undefined

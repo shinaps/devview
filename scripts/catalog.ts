@@ -173,8 +173,9 @@ spec.flows.push({
 const stageUsers = (cols: object[]) => [{ store: "db", name: "users", columns: [{ name: "id", type: "TEXT", key: "PK" }, ...cols] }]
 spec.views = [
   { id: "V-1", title: "段階1 列を足す", tables: stageUsers([{ name: "name", type: "TEXT" }, { name: "display_name", type: "TEXT", null: true, change: "new", desc: "新しい表示名。まだ空。" }]) },
-  { id: "V-2", title: "段階2 両方に書く", tables: stageUsers([{ name: "name", type: "TEXT", desc: "前の版のために書き続ける。" }, { name: "display_name", type: "TEXT", change: "modified", before: { null: true }, desc: "埋め終えたので NOT NULL にする。" }]) },
-  { id: "V-3", title: "段階3 古い列を消す", tables: stageUsers([{ name: "name", type: "TEXT", change: "removed" }, { name: "display_name", type: "TEXT" }]) },
+  // 2段階目からは前の図を元に(base)、変わる列だけを書く
+  { id: "V-2", title: "段階2 両方に書く", base: "V-1", tables: [{ name: "users", columns: [{ name: "name", desc: "前の版のために書き続ける。" }, { name: "display_name", null: false, desc: "埋め終えたので NOT NULL にする。" }] }] },
+  { id: "V-3", title: "段階3 古い列を消す", base: "V-2", tables: [{ name: "users", columns: [{ name: "name", change: "removed" }] }] },
 ]
 // 箱と線の図の箱に添付した図(V-11 から。上の段階の図と ID が重ならないように付けてある)
 spec.views.push(...boxes.views)

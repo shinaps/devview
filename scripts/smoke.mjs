@@ -9,7 +9,7 @@ import { join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { crc32, gzipSync } from "node:zlib"
 import { chromium } from "playwright-core"
-import { allBlocks, chartAxisKind, chartTimes, docProse, flowScenes, ganttSchedule, ganttShown, gitCommits, Kind, limitSeries, metricTrend, parseDoc, quantity, Spec, timelineTimes, timingRange, timingSegments, unitMismatch, validate, waterfallBars } from "../packages/schema/src/index.ts"
+import { allBlocks, chartAxisKind, chartTimes, docProse, flowScenes, ganttSchedule, ganttShown, gitCommits, Kind, limitSeries, metricTrend, parseDoc, quantity, Spec, timelineTimes, timingRange, timingSegments, unitMismatch, validate, viewTables, waterfallBars } from "../packages/schema/src/index.ts"
 import { grammarsFor } from "../packages/cli/src/highlight.ts"
 import { catalogItems } from "./catalog-doc.ts"
 import { checkFigures, figureSchemaChecks } from "./smoke-figures.mjs"
@@ -631,6 +631,26 @@ figureSchemaChecks((m) => failures.push(`[量と木の図] ${m}`))
   if (at.gantt.tasks[0].attach.join() !== "V-9" || at.gantt.tasks[0].end !== "3d" || at.gantt.tasks[0].assignee !== "田中") fail(`ガントの attach のセルの読み方が違う(${JSON.stringify(at.gantt.tasks[0])})`)
   const noView = validate({ feature: { id: "x", title: "x" }, doc: "```kanban\nsection a\n作る | | | | attach V-9\n```" })
   if (!noView.errors.some((e) => e.message.includes('"V-9" が views にありません'))) fail("かんばんのカードに添付したない図を check が知らせない")
+  // 前の図を元に差だけを書いた図(base): 元の図の段階を終えた後に差を重ね、変更の before は元との違いから作る。誤った差は check が知らせる
+  const staged = (v2) => ({
+    feature: { id: "x", title: "x" },
+    components: [{ id: "db", name: "DB", kind: "db" }],
+    doc: "[[V-1]] [[V-2]]",
+    views: [
+      { id: "V-1", title: "1", tables: [{ store: "db", name: "users", columns: [{ name: "id", type: "TEXT", key: "PK" }, { name: "nick", type: "TEXT", null: true, change: "new", desc: "1回目だけの説明" }, { name: "old", type: "TEXT", change: "removed" }] }] },
+      { id: "V-2", title: "2", base: "V-1", ...v2 },
+    ],
+  })
+  const goodBase = staged({ tables: [{ name: "users", columns: [{ name: "nick", null: false }, { name: "label", type: "TEXT" }] }] })
+  const gv = validate(goodBase)
+  const v2 = gv.spec && viewTables(gv.spec, gv.spec.views[1]).find((t) => t.name === "users")?.columns
+  if (gv.errors.length || v2?.map((c) => `${c.name}:${c.change ?? ""}:${JSON.stringify(c.before ?? {})}:${c.desc}`).join(" ") !== 'id::{}: nick:modified:{"null":true}: label:new:{}:')
+    fail(`base の図に差を重ねたテーブルが違う(${gv.errors.map((e) => e.message).join(" / ") || JSON.stringify(v2)})`)
+  const bad = validate(staged({ tables: [{ name: "users", columns: [{ name: "gone", change: "removed" }, { name: "x" }, { name: "id", change: "new" }] }] }))
+  for (const want of ["users.gone が元の図 V-1 にありません", "型(type)を書いてください", "users.id は元の図 V-1 にもあります"])
+    if (!bad.errors.some((e) => e.message.includes(want))) fail(`base の図の誤った差を check が知らせない(${want})`)
+  if (!validate(staged({ base: "V-2", tables: [] })).errors.some((e) => e.message.includes("輪になっています"))) fail("自分を元にする図(base)を check が知らせない")
+  if (!validate(staged({ base: "V-9", tables: [] })).errors.some((e) => e.message.includes('"V-9" が views にありません'))) fail("ない図を元にする図(base)を check が知らせない")
 }
 
 // 書き手が繰り返し困った所: 地の文の字数、ID の名前空間、チップだけの部品、グラフの空のセル
@@ -4747,8 +4767,33 @@ const checkViews = async () => {
   await mark.click()
   if (!(await at("V-1"))) fail("手順の印を押しても、その図のモーダルが開かない")
   if (!(await modal.locator('[data-block="er"] [data-copy="users"] [data-col="display_name"]').first().waitFor({ timeout: 5000 }).then(() => true, () => false))) fail("モーダルにその段階の ER 図が描かれない")
+  // 左右に分けた箱の新しい列(users.team_id)の外部キーの線は、変更後(右)の辺から出る(変更前の側の空き行から出さない)
+  let fkEnd = null
+  await until(async () => (fkEnd = await modal.evaluate((m) => {
+    const box = m.querySelector('[data-copy="users"]')
+    const d = m.querySelector('g[data-rel="users.team_id"] path')?.getAttribute("d")
+    if (!box || !d) return null
+    const n = d.match(/-?[\d.]+/g).map(Number)
+    return { x: n[n.length - 2], left: box.offsetLeft, right: box.offsetLeft + box.offsetWidth }
+  })))
+  if (!fkEnd) fail("段階の ER 図に新しい外部キー(users.team_id)の線がない")
+  else if (Math.abs(fkEnd.x - fkEnd.right) > 2) fail(`新しい列の外部キーの線が変更後の側の辺から出ない(線の端 ${Math.round(fkEnd.x)}・箱の左 ${fkEnd.left}・右 ${fkEnd.right})`)
   await modal.locator("[data-view-next]").click()
   if (!(await at("V-2"))) fail("次の図へ移れない")
+  // V-2 は V-1 を元に差だけを書いた図(base)。引き継いだテーブル(teams)も描き、NULL → NOT NULL の列は両側を変更の行(~)にして、変わった語だけを強調する
+  let mod = null
+  await until(async () => (mod = await modal.evaluate((m) => {
+    const cell = (s) => m.querySelector(`[data-copy="users"] [data-cell="${s}:display_name"]`)
+    const [b, a] = [cell("before"), cell("after")]
+    if (!b || !a) return null
+    return { kinds: `${b.dataset.kind}${a.dataset.kind}`, mark: b.textContent.trim()[0], words: [...b.querySelectorAll("[data-changed]")].map((e) => e.textContent).join(" "), teams: !!m.querySelector('[data-copy="teams"]') }
+  })))
+  if (!mod) fail("base で書いた図(V-2)の ER 図に、変更した列 display_name が左右に出ない")
+  else {
+    if (mod.kinds !== "~~" || mod.mark !== "~") fail(`変更した列が両側とも変更の行(~)にならない(${mod.kinds}・印 ${mod.mark})`)
+    if (mod.words !== "NULL") fail(`変更した列で、変わった語だけが強調されない(${mod.words || "なし"})`)
+    if (!mod.teams) fail("base で書いた図に、元の図から引き継いだテーブル(teams)が出ない")
+  }
   await page.keyboard.press("ArrowRight")
   if (!(await at("V-3"))) fail("→ で次の図へ移れない")
   if (!(await modal.locator("[data-view-next]").isDisabled())) fail("最後の段階で次の図のボタンが押せる")
