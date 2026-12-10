@@ -632,6 +632,14 @@ prep.catch(() => {})
   if (validate({ ...split, doc }).warnings.some((w) => w.message.includes("名前の変更に見えます"))) fail("改名の言葉のない削除と新規の項目の対まで、check が改名として知らせる")
 }
 
+// check: どの案にも値(values)のない案の比較の項目(metrics)は、表に列として出ないので知らせる。値のある項目は知らせない
+{
+  const spec = JSON.parse(readFileSync(join(root, "scripts/fixtures/judge.json"), "utf8"))
+  const doc = readFileSync(join(root, "scripts/fixtures/judge.md"), "utf8")
+  const got = validate({ ...spec, doc }).warnings.filter((w) => /^questions\.\d+\.metrics\.\d+$/.test(w.path)).map((w) => w.path).join()
+  if (got !== "questions.0.metrics.2,questions.0.metrics.4,questions.1.metrics.0") failures.push(`[judge] どの案にも値のない項目だけを check が知らせない(${got})`)
+}
+
 // check: イベント(method: event)は受ける部品を書き、ペイロードは fields に。発行を subscription で書いたら event に促す。
 // event 以外は response を書く。review の code の line は差分の見出しの範囲の中。地の文に [[ ]] なしで書いた ID も文書に出てきたものとして数える
 {
