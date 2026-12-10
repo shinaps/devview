@@ -1,6 +1,11 @@
 // 書き出した HTML を実際のブラウザで開き、すべての文書・部品・要素・コードの場所を触って、描画の失敗がないかを確かめる。
 // アーティファクトのような埋め込みの枠(同一オリジンあり/なし)でも同じことをする。
 // pnpm smoke で動く。Chrome は DEVVIEW_CHROME、なければインストール済みの Chrome、Playwright のキャッシュの順に探す。
+// 速く保つ書き方(verify は空いた機械で 30 秒が目安。時間はほぼ CPU で、ページを開くたびのビューア(約 3MB)の読み込みと図の配置が重い):
+// - 確かめは同じ HTML・画面の大きさで開いている既存の組に足す。新しいページは幅・枠・材料が違うときだけ。文書ごとの確かめは smoke.html の中で切り替える(eachDoc)
+// - 固定の時間で待たない(waitForTimeout)。until / still で条件を見る。再生などの時間は ctx.clock で早送りする
+// - テーマや枠で変わらない確かめ(配置・文字・重なり)は通常の表示のライトだけで行う(checkFrame の layout・moves)
+// - 長い組は分けて jobs に並べる。SMOKE_TIME=1 で組ごとの時間と、時間切れまで待った until が出る
 import { execFile, execFileSync, spawn } from "node:child_process"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { createServer } from "node:http"
@@ -98,14 +103,19 @@ const seen = new Set()
 const timed = async (label, fn) => {
   const t = performance.now()
   const r = await fn()
-  if (process.env.SMOKE_TIME) console.error(`  ${((performance.now() - t) / 1000).toFixed(1)}s ${label}`)
+  // 始まった時刻(smoke の開始から)も出す。最後に残る長い組や、空いている時間を見つけるため
+  if (process.env.SMOKE_TIME) console.error(`  ${((performance.now() - t) / 1000).toFixed(1)}s ${label} (${(t / 1000).toFixed(1)}s から)`)
   return r
 }
 /** 条件が満たされるまで短い間隔で確かめる。固定の時間で待つと、遅い機械では早すぎ、速い機械では無駄になる */
 const until = async (fn, ms = 3000) => {
   for (const end = Date.now() + ms; ; ) {
     if (await fn().catch(() => false)) return true
-    if (Date.now() > end) return false
+    if (Date.now() > end) {
+      // 時間切れまで待った所は、条件が満たされないまま上限の分だけ時間を使っている(結果を見ない呼び出しもある)
+      if (process.env.SMOKE_TIME) console.error(`    until が ${ms}ms で時間切れ ${new Error().stack.split("\n").find((l) => /smoke[-\w]*\.mjs/.test(l) && !/at (until|still) /.test(l))?.trim()}`)
+      return false
+    }
     await new Promise((r) => setTimeout(r, 50))
   }
 }
@@ -182,10 +192,47 @@ const cliIcons = (...args) => run("node", [join(root, "packages/cli/bin/devview.
 const fitFiles = examples.filter((f) => JSON.parse(readFileSync(f, "utf8")).components?.length)
 // 構成図の並び(入口から呼ばれる側が上・兄弟の地域が横に並ぶ・大きく見る画面でも同じ並び)を確かめる材料。単独でも書き出す
 const orderFiles = ["scripts/fixtures/recsys", "scripts/fixtures/ratelimit"]
-// 構成図の箱の文字・線と見出し・影響の ID を確かめる構成は、単独でも書き出す(最初に開く文書にする)
+// 構成図の箱の文字・線と見出し・影響の ID を確かめる構成
 const archFiles = ["scripts/fixtures/arch-text", "scripts/fixtures/wide", "scripts/fixtures/dense", "scripts/fixtures/migration", "scripts/fixtures/gateway", "scripts/fixtures/incident", "scripts/fixtures/sso", "examples/infra-multicloud", "examples/cloudflare-upload", "examples/devview"]
+// checkArchFit・checkArch は、材料ごとに書き出した HTML を開き直さず、全部の文書を入れた smoke.html の中で文書を切り替えて見る
+// (ページを開くたびにビューア(約 3MB)を読み込み直すのが重い。切り替えた直後の見え方は、開き直したときと同じ)。
+// checkArch のうち、checkArchFit と同じ画面の大きさ(800 × 1000)のものは、そのページで続けて行う
+const archDocs = ["scripts/fixtures/text", ...archFiles]
+const archShared = new Set(archDocs.filter((f) => fitFiles.includes(join(root, `${f}.json`))).map((f) => `${f.split("/").pop()}.html`))
+/** 材料(.json)の文書の id(上のバーのメニューで切り替える先) */
+const docId = (json) => JSON.parse(readFileSync(json, "utf8")).feature.id
+/** 複数の文書を入れた HTML で、上のバーのメニューから id の文書に切り替える。切り替わったのを見てから戻る */
+const switchDoc = async (app, id) => {
+  const sw = app.locator('[aria-label="文書を切り替える"]')
+  await sw.click()
+  const item = app.getByRole("menuitem").filter({ has: app.locator(`span[title="${id}"]`) }).first()
+  const title = (await item.innerText()).trim()
+  await item.click()
+  if (!(await until(async () => (await sw.innerText()).trim() === title))) throw new Error(`「${title}」に切り替わらない(${(await sw.innerText()).trim()})`)
+}
+/** smoke.html を画面の大きさ viewport で開き、files(.json)の文書のうち part 番目の組の分を順に切り替えて check(file, page) を行う */
+const eachDoc = async (label, viewport, files, part, parts, check) => {
+  const ctx = await browser.newContext({ viewport, reducedMotion: "reduce" })
+  const page = await ctx.newPage()
+  await page.goto(base + "smoke.html")
+  await page.locator("main article").first().waitFor({ timeout: 10000 }).catch(() => {})
+  for (const [i, f] of files.entries()) {
+    if (i % parts !== part) continue
+    const t = performance.now()
+    const ok = await switchDoc(page, docId(f)).then(() => true, (e) => (failures.push(`[${label} ${f.split("/").pop()}] ${e.message.split("\n")[0]}`), false))
+    const t1 = performance.now()
+    if (ok) await check(f, page)
+    if (process.env.SMOKE_TIME) console.error(`    ${((performance.now() - t) / 1000).toFixed(1)}s [${label} ${viewport.width}x${viewport.height}] ${f.split("/").pop()}(切り替え ${((t1 - t) / 1000).toFixed(1)}s)`)
+  }
+  await ctx.close()
+}
 
-await Promise.all([
+// 書き出し・check と並べて Chrome を起動しておく。全部の文書の smoke.html ができたら、ほかの書き出しを待たずにそれを開く組から始める
+const tPrep = performance.now()
+const browserReady = launch()
+const smokeHtml = cli("publish", ...examples, "-o", html).then((out) => process.stdout.write(out))
+const prep = Promise.all([
+  smokeHtml,
   // スキル: 早見表がスキーマから作ったものと同じか、ひな形が check を通るか(どちらも手で合わせるとずれる)
   run("pnpm", ["skill", "--check"], { cwd: root }),
   (async () => {
@@ -194,7 +241,6 @@ await Promise.all([
     writeFileSync(join(dir, "template.json"), tpl)
     await cli("check", join(dir, "template.json"))
   })(),
-  cli("publish", ...examples, "-o", html).then((out) => process.stdout.write(out)),
   // 文字の折れ・重なり・切れを確かめる文書だけの書き出し(最初に開く文書にする)
   cli("publish", join(root, "scripts/fixtures/text.json"), "-o", join(dir, "text.html")),
   // check の成功の行に、地の文の字数と目安が出る(書き手が目安にどれだけ近いかを知れるように)
@@ -378,8 +424,8 @@ await Promise.all([
     if (!existsSync(join(cache, "iconify/grafana.svg"))) failures.push("[icons] アイコン集のカラーのロゴ(grafana)をキャッシュに置いていない")
   })(),
   // orderFiles(ratelimit・recsys)は下で同じ名前に書き出すので、ここでは書き出さない(同じファイルに2回同時に書かない)
-  ...archFiles.map((f) => cli("publish", join(root, `${f}.json`), "-o", join(dir, `${f.split("/").pop()}.html`))),
-  ...fitFiles.map((f) => cli("publish", f, "-o", join(dir, `fit-${f.split("/").pop().replace(/\.json$/, "")}.html`))),
+  // 構成図の材料のうち、ほかの確かめ(gateway・migration・sso)が単独で開くもの。箱の文字・最初の見え方は smoke.html の中で見る
+  ...["gateway", "migration", "sso"].map((f) => cli("publish", join(root, `scripts/fixtures/${f}.json`), "-o", join(dir, `${f}.html`))),
   // 未決事項・目次・実装レビューの要約・列の名前の変更を確かめる文書は、単独でも書き出す(文書の切り替えの並びに頼らずに開くため)
   cli("publish", join(root, "scripts/fixtures/decide-review.json"), "-o", join(dir, "decide.html")),
   cli("publish", join(root, "scripts/fixtures/warehouse.json"), "-o", join(dir, "warehouse.html")),
@@ -418,7 +464,9 @@ await Promise.all([
   // 運用手順書(コードのコピー・見出しへのリンクなど)も単独で書き出し、サンドボックスの枠で開くページも作る
   cli("publish", join(root, "scripts/fixtures/runbook.json"), "-o", join(dir, "runbook.html")),
   (async () => writeFileSync(join(dir, "runbook-frame.html"), `<!doctype html><body style="margin:0"><iframe src="runbook.html" sandbox="allow-scripts" style="border:0;width:100vw;height:100vh"></iframe>`))(),
-])
+]).then(() => process.env.SMOKE_TIME && console.error(`  ${((performance.now() - tPrep) / 1000).toFixed(1)}s 書き出しと check`))
+// 待つのは組を始めるとき。それまでに失敗しても、未処理の拒否で落とさない
+prep.catch(() => {})
 
 // 分岐の枝の続き・終わり・合流の書き方: 同じ when の続きは同じ枝の文字で次の番号、end で終わった枝の続き・すべての枝が終わった後の手順・when のない end は check が知らせる
 {
@@ -766,7 +814,7 @@ figureSchemaChecks((m) => failures.push(`[量と木の図] ${m}`))
 }
 
 // .devview/ の中で check すると、既定の .devview が見つからない。1つ上で実行するよう案内する
-await (async () => {
+const cwdCheck = (async () => {
   const inside = join(dir, "cwd-check", ".devview")
   mkdirSync(inside, { recursive: true })
   writeFileSync(join(inside, "a.md"), "# 題\n\nあ\n")
@@ -863,7 +911,7 @@ const server = createServer((req, res) => {
 await new Promise((r) => server.once("listening", r))
 const base = `http://127.0.0.1:${server.address().port}/`
 
-const browser = await launch()
+const browser = await browserReady
 // 同時に開くページ(確かめる組)の数。SMOKE_JOBS で変えられる
 const JOBS = Number(process.env.SMOKE_JOBS) || Math.max(2, availableParallelism() - 2)
 
@@ -1031,6 +1079,14 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
   await step("load", () => app.locator("main article").first().waitFor({ timeout: 10000 }))
   // 同じ仕組みで、組によって変わらない確かめ(たどる部品・手順図の印・次へで送る・全部の部品を大きく見る)は、通常の表示のライトだけで行う
   const full = name === "top" && scheme === "light"
+  // 配置だけを測る確かめ(文字の大きさ・列・省略・図の文字・線のラベル・差分の左右・押して開く所)は、テーマにも枠にもよらない
+  // (枠は画面いっぱいなので幅が同じ)。文書ごとに図の配置を計算し直すのが重いので、通常の表示のライトだけで行う
+  const layout = full
+  // 枠の中で動くか(目次で送る・大きく見る・手順図の再生)は、制限の強い同一オリジンなしの枠で見る。同一オリジンありの枠は、
+  // 枠であることは同じで、できることは通常の表示と同じなので、オリジンで変わる確かめ(描画・# の行き先・⌘K・右クリックのコピー)だけにする。
+  // ダークは CSS の色が変わるだけ(ビューアの描き方は変わらない)なので、最初からダークで開くのは同一オリジンありの枠にまとめ、
+  // 同一オリジンなしの枠では、ライトで確かめたあと同じページで OS の設定をダークに切り替えて見る(読み込み直さない)
+  const moves = name !== "frame(same-origin)"
   // 複数の文書は、上のバーのメニューで切り替える
   const specs = Number((await app.locator('[aria-label="文書を切り替える"]').getAttribute("data-specs").catch(() => null)) ?? 0)
   const openSpec = async (n) => {
@@ -1050,7 +1106,7 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
     {
       const v = "doc"
       // 文書: 埋め込んだブロックはどれも中身が描かれ、地の文の [[ID]] も参照先が見つかる
-      await step(`spec ${s} doc blocks`, async () => {
+      const blocks = async () => {
           // 図は測ってから描くので、文書を開いた直後は空のことがある。描き終えるまで待ってから見る
           let bad = []
           await until(async () => {
@@ -1064,9 +1120,10 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
           // ER図は、外部キーの線が引けている
           for (const er of await app.locator('main [data-block="er"]').all()) await er.locator("[data-rel]").first().waitFor({ timeout: 5000 }).catch(() => bad.push("ER図に関係の線がない"))
           if (bad.length) throw new Error(bad.slice(0, 3).join(" / "))
-        })
+        }
+      await step(`spec ${s} doc blocks`, blocks)
       // 目次: 右の目次の見出しを押すと、文書のその見出しまで送り、目次ではその見出しが光る
-      await step(`spec ${s} outline`, async () => {
+      if (moves) await step(`spec ${s} outline`, async () => {
         const links = app.locator('nav[aria-label="目次"] a')
         const k = await links.count()
         // 見出しが1つ以下の文書には目次を出さない
@@ -1207,7 +1264,7 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
           if (bad.length) throw new Error(bad.slice(0, 3).join(" / "))
         })
       // 手順図の再生: 再生すると時間で場面が進み、その手順が光る。スペースで止まる
-      if (await app.locator("main [data-player]").count())
+      if (moves && (await app.locator("main [data-player]").count()))
         await step(`spec ${s} flow play`, async () => {
           const player = app.locator("main [data-player]").first()
           // 手順図はフローの section か、API のカード(たどる部品)の中にある
@@ -1229,8 +1286,9 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
           const w2 = await bar.evaluate((e) => e.getBoundingClientRect().width)
           if (!(w2 > w1)) throw new Error(`再生中にバーが伸びない(${w1} → ${w2})`)
           // いまの場面の説明が、線(自分自身への手順はその部品)のそばの吹き出しに出る
-          // 吹き出しは図の描き直しのあとに置かれるので、出るまで待つ
-          if (!(await until(async () => (await flow.locator("[data-bubble]").first().innerText({ timeout: 500 })).includes(":"), 5000))) throw new Error("再生中に、場面の説明が出ない")
+          // 吹き出しは図の描き直しのあとに置かれるので、出るまで待つ。描き直しは実時間で終わり、そのあとの配置は偽の時計の
+          // requestAnimationFrame を待つので、時計も少しずつ進める(重い機械で描き直しが runFor のあとにずれると、止まった時計のまま出ない)
+          if (!(await until(async () => (await ctx.clock.runFor(16), await flow.locator("[data-bubble]").first().innerText({ timeout: 500 })).includes(":"), 5000))) throw new Error("再生中に、場面の説明が出ない")
           // 止まったあとの手順と、時計を進めたあとの手順を比べる。押す前に読むと、押したキーが届くまでの間にも時計が進み、
           // 短い手順では次の手順に変わっていて、止まっているのに止まらないと見誤る。止まると再生のボタンに戻る
           // 最後まで再生し終えても再生のボタンに戻るので、バーが満ちきっていない(途中で止まった)ことも見る
@@ -1298,9 +1356,9 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
           }
         })
       // 要素の ID のリンク(#I-1 など)で、文書の中のその要素まで送る(詳しい中身は最初から文書に出ている)
-      // 要素のない文書もある。getAttribute は要素が出るまで既定の 15 秒待ち続けるので、短く区切って探す
-      let lastRef = null
-      await until(async () => (lastRef = await app.locator("main article [data-ref]").evaluateAll((es) => es.at(-1)?.getAttribute("data-ref") ?? null)) !== null, 1500)
+      // 要素のない文書もある。getAttribute は要素が出るまで既定の 15 秒待ち続けるので、いまある要素から探す
+      // (ブロックが描き終わるのは blocks で待っている。要素のない文書で時間切れまで待たない)
+      const lastRef = await app.locator("main article [data-ref]").evaluateAll((es) => es.at(-1)?.getAttribute("data-ref") ?? null)
       if (lastRef)
         await step(`spec ${s} hash`, async () => {
           await app.locator("main").evaluate((m) => m.scrollTo(0, 0))
@@ -1317,7 +1375,7 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
         })
       // 大きく見る: 部品の右上のボタンで、画面いっぱいのオーバーレイに同じ部品を大きく描き、Esc で閉じる。
       // すべての部品はライトの通常表示で、枠の中(サンドボックス)とダークでは最初の部品だけ確かめる(同じ仕組みなので)
-      await step(`spec ${s} expand`, async () => {
+      if (moves) await step(`spec ${s} expand`, async () => {
         const buttons = app.locator("main article [data-expand]")
         const n = full ? await buttons.count() : Math.min(1, await buttons.count())
         if (!(await buttons.count())) throw new Error("大きく見るボタンが1つもない")
@@ -1386,13 +1444,13 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
         }
       })
       // 押して開く所を作らない: インスペクタや開閉の部品が残っていない
-      await step(`spec ${s} no inspector`, async () => {
+      if (layout) await step(`spec ${s} no inspector`, async () => {
         // 大きく見るボタン(data-expand)は、中身を隠さず同じ部品を大きく描き直すだけなので除く
         const left = await app.locator('aside[aria-label="インスペクタ"], main [aria-expanded]:not([data-expand])').count()
         if (left) throw new Error(`押して開く所が ${left} 個ある`)
       })
       // 文字は 1rem 以上。1rem 未満は text-fine(ピル・札・図の線の上の札・目盛り・ID など、styles.css に理由とともに書いた例外)だけに許す
-      await step(`spec ${s} font size`, async () => {
+      if (layout) await step(`spec ${s} font size`, async () => {
         const small = await app.locator("#root").evaluate((root) => {
           const rem = parseFloat(getComputedStyle(document.documentElement).fontSize)
           const out = []
@@ -1420,7 +1478,7 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
         if (dead.length) throw new Error(`文書に部品のない要素が候補にある: ${dead.slice(0, 3).join(", ")}`)
       })
       // 列をそろえた一覧・表(data-cols): 同じ列の中身は、どの行でも同じ位置から始まる(行ごとに列を決めるとずれる)
-      await step(`spec ${s} ${v} columns`, async () => {
+      if (layout) await step(`spec ${s} ${v} columns`, async () => {
         const bad = await app.locator("main").evaluate((m) => {
           const out = []
           for (const box of m.querySelectorAll("[data-cols]")) {
@@ -1434,7 +1492,7 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
         if (bad.length) throw new Error(`列がそろっていない: ${bad.slice(0, 3).join(" / ")}`)
       })
       // 文や識別子は … で省略しない(読めなくなる)。例外はない
-      await step(`spec ${s} ${v} no ellipsis`, async () => {
+      if (layout) await step(`spec ${s} ${v} no ellipsis`, async () => {
         const cut = await app.locator("#root").evaluate((root) =>
           [...root.querySelectorAll("*")]
             .filter((el) => getComputedStyle(el).textOverflow === "ellipsis" && el.scrollWidth > el.clientWidth + 1)
@@ -1443,7 +1501,7 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
         if (cut.length) throw new Error(`… で省略している: ${cut.slice(0, 3).join(" / ")}`)
       })
       // 左右に並べた差分: 左右は同じ幅で区切りが枠の真ん中。片側を横に動かすともう片側も同じ位置に動き、行番号は動かない
-      if (await app.locator("main [data-split-diff]").count())
+      if (layout && (await app.locator("main [data-split-diff]").count()))
         await step(`spec ${s} ${v} split diff`, async () => {
           // 下の確かめは横に動かすので、最初の表示はその前に見る
           const fit = await app.locator("main").evaluate(diffFit)
@@ -1525,7 +1583,7 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
           if (bad.length) throw new Error(bad.slice(0, 3).join(" / "))
         })
       // 図の中の文字は、箱からはみ出したり切れたりしない(箱の大きさは文字を測って決め、入らなければ折り返す)
-      await step(`spec ${s} ${v} diagram text fits`, async () => {
+      if (layout) await step(`spec ${s} ${v} diagram text fits`, async () => {
         await until(async () => !(await app.locator("main .react-flow.invisible").count()), 5000)
         const cut = await app.locator("main").evaluate((m) =>
           [...m.querySelectorAll(".react-flow__node *, .react-flow__edgelabel-renderer *")]
@@ -1545,7 +1603,7 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
         if (cut.length) throw new Error(`図の文字が切れている: ${cut.slice(0, 3).join(" / ")}`)
       })
       // 構成図: 線のラベルが部品の下に隠れたり、ラベルどうしが重なったりしない(再生の説明の吹き出しは、図の上に重ねて出すものなので除く)
-      if (await app.locator("main .react-flow").count())
+      if (layout && (await app.locator("main .react-flow").count()))
         await step(`spec ${s} ${v} labels`, async () => {
           await app.locator("main .react-flow__node-comp").first().waitFor({ timeout: 5000 })
           // 配置の候補を全部計算し終え、最初の見え方を決めるまでは図を隠している。隠れている間の途中の配置は見ない
@@ -1611,6 +1669,17 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
           const colored = await app.locator("#root").evaluate((r) => r.querySelectorAll('span[style*="--color-primary"]').length)
           if (!colored) throw new Error("コードに色が付いていない")
         })
+      // 枠の中のダーク: 同じページで OS の設定をダークに切り替える。ビューアが切り替えに従い(テーマのボタンが「ライトにする」になる)、
+      // 描き直しても空にならずエラーも出ない
+      if (sandbox && scheme === "light") {
+        await page.emulateMedia({ colorScheme: "dark" })
+        await step(`spec ${s} dark blocks`, async () => {
+          await app.getByRole("button", { name: "ライトにする" }).first().waitFor({ timeout: 3000 })
+          await blocks()
+        })
+        await page.emulateMedia({ colorScheme: "light" })
+        await app.getByRole("button", { name: "ダークにする" }).first().waitFor({ timeout: 3000 }).catch(() => failures.push(`[${name}] spec ${s}: OS の設定をライトに戻してもダークのまま`))
+      }
     }
   }
   // 別のスペックへ切り替えて戻る
@@ -1813,12 +1882,16 @@ const checkInfra = async () => {
 
 // 構成図の箱と線: 箱の中の文字は語の途中で折れず箱からはみ出さない、線はゾーンの見出しやクラウドの札の上を通らない、⚡ の横に影響の ID が出る。
 // 列の幅で配置の向きが変わるので、広い列と狭い列の両方で見る
-const checkArch = async ([file, width]) => {
+// shared: 同じ材料を同じ画面の大きさ(幅 × 高さ 1000)で開いているページ(eachDoc・checkArchFit)。あればそれを使い、開き直さない
+const checkArch = async ([file, width], shared) => {
   const tag = `[arch ${file} 幅 ${width}]`
-  const ctx = await browser.newContext({ viewport: { width, height: 1000 }, reducedMotion: "reduce" })
-  const page = await ctx.newPage()
-  await page.goto(base + file)
-  await page.locator("main .react-flow__node-comp").first().waitFor({ timeout: 10000 }).catch(() => {})
+  const ctx = shared ? null : await browser.newContext({ viewport: { width, height: 1000 }, reducedMotion: "reduce" })
+  const page = shared ?? (await ctx.newPage())
+  if (!shared) await page.goto(base + file)
+  // 構成図の箱が出るか、箱のない文書(text など)は本文と図が描き終わるまで待つ。箱だけを待つと、箱のない文書で上限まで待つ
+  await until(() => page.locator("main").evaluate((m) => !!m.querySelector(".react-flow__node-comp") || (!!m.querySelector("article") && !m.querySelector(".react-flow.invisible"))), 10000)
+  // 図は順に出てくる(recsys では最初の箱から 2 秒ほど箱が増え続ける)ので、箱と図の数が落ち着くまで待つ
+  await still(() => page.evaluate(() => [document.querySelectorAll("main .react-flow__node-comp").length, document.querySelectorAll("main .react-flow").length]))
   // 箱の文字の確かめは文書の最初の構成図で行う。構成図の部品(data-block=arch)のない文書(部品カタログのその場の構成図など)は、下の図ごとの確かめだけにする
   const arch = page.locator('main [data-block="arch"]').first()
   const hasArch = (await arch.count()) > 0
@@ -1879,7 +1952,7 @@ const checkArch = async ([file, width]) => {
         const len = path.getTotalLength()
         // 矢じりの長さ(線の端から 12px)の間の点が、札の矩形に入るか。矢じりは線より幅があるので、札の周り 4px までを札とみる
         for (const d of [0, 3, 6, 9, 12].flatMap((x) => [x, len - x]).filter((x) => x >= 0 && x <= len)) {
-          const p = new DOMPoint(path.getPointAtLength(d).x, path.getPointAtLength(d).y).matrixTransform(mx)
+          const p = path.getPointAtLength(d).matrixTransform(mx)
           const hit = tags.find(({ r }) => p.x > r.left - 4 && p.x < r.right + 4 && p.y > r.top - 4 && p.y < r.bottom + 4)
           if (hit) {
             out.push(`${hit.ref} の「${hit.t}」の札に線の端が刺さる`)
@@ -1904,7 +1977,7 @@ const checkArch = async ([file, width]) => {
         const mx = path.getScreenCTM()
         const len = path.getTotalLength()
         for (let d = 0; d <= len; d += 2) {
-          const p = new DOMPoint(path.getPointAtLength(d).x, path.getPointAtLength(d).y).matrixTransform(mx)
+          const p = path.getPointAtLength(d).matrixTransform(mx)
           const hit = titles.find(({ r }) => p.x > r.left + 1 && p.x < r.right - 1 && p.y > r.top + 1 && p.y < r.bottom - 1)
           if (hit) {
             out.push(`${where}: 線がゾーンの見出し「${hit.name}」の上を通る`)
@@ -1930,7 +2003,7 @@ const checkArch = async ([file, width]) => {
     return [...new Set(out)]
   })
   for (const b of frameBad) failures.push(`${tag} ${b}`)
-  await ctx.close()
+  await ctx?.close()
 }
 
 // 構成図の最初の見え方。文書のすべての構成図(data-block=arch)で見る:
@@ -1944,13 +2017,11 @@ const checkArch = async ([file, width]) => {
 // - 削除した部品の replacedBy に「→ 〇〇 に置き換え」の札が出て、押すと置き換え先の部品が見える所に来る
 // - 部品の説明の吹き出しが、ほかの部品に重ならない(広い列のときに見る)
 // 画面の低いときも見る(枠の高さを画面の何倍かで止めると、上下の端の部品が枠の外に出ていた)
-const checkArchFit = async ([file, width, height]) => {
+// page は、その材料の文書を開いた(切り替えた)直後のページ(eachDoc)
+const checkArchFit = async ([file, width, height], page) => {
   const tag = `[arch-fit ${file.split("/").pop()} ${width}x${height}]`
   const spec = JSON.parse(readFileSync(file, "utf8"))
   const replaced = Object.fromEntries(spec.components.filter((c) => c.change === "removed" && c.replacedBy && spec.components.some((x) => x.id === c.replacedBy)).map((c) => [c.id, c.replacedBy]))
-  const ctx = await browser.newContext({ viewport: { width, height }, reducedMotion: "reduce" })
-  const page = await ctx.newPage()
-  await page.goto(base + `fit-${file.split("/").pop().replace(/\.json$/, "")}.html`)
   await page.locator("main article").first().waitFor({ timeout: 10000 }).catch(() => {})
   const archs = page.locator('main [data-block="arch"]')
   // 構成図を置いていない文書(手順図や ER 図だけの文書)は待たずに飛ばす
@@ -1959,6 +2030,9 @@ const checkArchFit = async ([file, width, height]) => {
     await archs.first().locator(".react-flow__node-comp").first().waitFor({ timeout: 10000 }).catch(() => {})
     await until(() => page.locator("main").evaluate((m) => !m.querySelector('[data-block="arch"] .react-flow.invisible')), 5000)
   }
+  // checkArch は読み取るだけなので、最初の見え方の確かめ(置き換えの札を押す・説明に指を置く)より先に行う
+  const same = `${file.split("/").pop().replace(/\.json$/, "")}.html`
+  if (height === 1000 && archShared.has(same)) await checkArch([same, width], page)
   // hub は札にまとめた後も、列の幅の2列の配置で長い線が3本、右の部品の脇の通り道を走る(図の枠の外は回らない)。線の引き方の課題として、外を回る線の確かめだけ外す
   const around = !file.endsWith("/hub.json")
   for (let i = 0; i < n; i++) {
@@ -2043,7 +2117,7 @@ const checkArchFit = async ([file, width, height]) => {
         const m = p.getScreenCTM()
         const len = p.getTotalLength()
         const pts = []
-        for (let d = 0; d <= len; d += 2) pts.push(new DOMPoint(p.getPointAtLength(d).x, p.getPointAtLength(d).y).matrixTransform(m))
+        for (let d = 0; d <= len; d += 2) pts.push(p.getPointAtLength(d).matrixTransform(m))
         return { id: e.getAttribute("data-id"), name: e.getAttribute("aria-label"), len: len * zoom, pts }
       })
       // 点の列を、縦横の区間にまとめる(角の丸みの所は短い区間になり、20px 未満は数えない)
@@ -2176,7 +2250,6 @@ const checkArchFit = async ([file, width, height]) => {
     }
     await page.mouse.move(0, 0)
   }
-  await ctx.close()
 }
 
 // 構成図の並び(scripts/fixtures の recsys・ratelimit):
@@ -2317,7 +2390,7 @@ const checkOrient = async () => {
       const mx = path.getScreenCTM()
       const len = path.getTotalLength()
       for (let d = 8; d <= len - 8; d += 3) {
-        const p = new DOMPoint(path.getPointAtLength(d).x, path.getPointAtLength(d).y).matrixTransform(mx)
+        const p = path.getPointAtLength(d).matrixTransform(mx)
         const hit = boxes.find(({ r }) => p.x > r.left + 2 && p.x < r.right - 2 && p.y > r.top + 2 && p.y < r.bottom - 2)
         if (hit) {
           out.push(hit.id)
@@ -3776,23 +3849,20 @@ const checkProcedure = async () => {
 // 同じ文書のカードどうしで、型・札・説明の列の左端がそろう。左右に分けた ER 図の箱では、列の説明が変更後の側に出る(列の説明が常に出ることは layout が見る)
 // どの手順図のどの手順でも、吹き出しは光っている線・部品・ラベルを隠さない(部品の間が狭い図・枠の端のラベルで隠していた。
 // saga-bus は9周目の saga の材料で、F-1 の手順13・F-2 の手順8 で隠していた)。手順をすべて選ぶので、ほかの確かめのあとに順に走らせる
-const checkFlowCover = async (file) => {
-  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" })
+const checkFlowCover = async (file, w) => {
+  const ctx = await browser.newContext({ viewport: { width: w, height: 900 }, reducedMotion: "reduce" })
   const page = await ctx.newPage()
   const fail = (m) => failures.push(`[flow-cover ${file}] ${m}`)
   await page.goto(base + file)
   await until(() => page.locator("main").evaluate((m) => m.querySelectorAll(".react-flow").length > 0 && !m.querySelector(".react-flow.invisible")), 8000)
-  for (const w of [1440, 1280]) {
-    await page.setViewportSize({ width: w, height: 900 })
-    for (const sec of await page.locator("main section[data-ref]").filter({ has: page.locator("[data-player]") }).all()) {
-      const player = sec.locator("[data-player]")
-      const n = await player.locator('[aria-label^="手順 "]').count()
-      for (let k = 0; k < n; k++) {
-        await player.locator(`[aria-label="手順 ${k + 1}"]`).click()
-        await still(() => sec.evaluate((f) => { const r = f.querySelector("[data-bubble] > div")?.getBoundingClientRect(); return r ? `${Math.round(r.left)},${Math.round(r.top)}` : "" }), 2000)
-        const bad = await sec.evaluate(bubbleCovers)
-        if (bad) fail(`幅 ${w} の ${await sec.getAttribute("data-ref")} 手順 ${k + 1} で、吹き出しが光っている線・部品・ラベルを隠す(${bad})`)
-      }
+  for (const sec of await page.locator("main section[data-ref]").filter({ has: page.locator("[data-player]") }).all()) {
+    const player = sec.locator("[data-player]")
+    const n = await player.locator('[aria-label^="手順 "]').count()
+    for (let k = 0; k < n; k++) {
+      await player.locator(`[aria-label="手順 ${k + 1}"]`).click()
+      await still(() => sec.evaluate((f) => { const r = f.querySelector("[data-bubble] > div")?.getBoundingClientRect(); return r ? `${Math.round(r.left)},${Math.round(r.top)}` : "" }), 2000)
+      const bad = await sec.evaluate(bubbleCovers)
+      if (bad) fail(`幅 ${w} の ${await sec.getAttribute("data-ref")} 手順 ${k + 1} で、吹き出しが光っている線・部品・ラベルを隠す(${bad})`)
     }
   }
   await ctx.close()
@@ -3874,7 +3944,9 @@ const checkSaga = async () => {
   await page.goto(base + "saga.html")
   await page.locator("main article").first().waitFor({ timeout: 10000 }).catch(() => {})
   await page.evaluate(() => document.fonts.ready)
-  await until(() => page.locator("main").evaluate((m) => m.querySelectorAll(".react-flow").length >= 3 && !m.querySelector(".react-flow.invisible")), 8000)
+  // 図(いまは2つ)が描き終わるまで待つ。図の数を決め打ちにすると、文書が変わったとき毎回時間切れまで待つ
+  await until(() => page.locator("main").evaluate((m) => m.querySelectorAll(".react-flow").length > 0 && !m.querySelector(".react-flow.invisible")), 8000)
+  await still(() => page.locator("main").evaluate((m) => m.querySelectorAll(".react-flow").length))
   const r = await page.evaluate((spec) => {
     const card = (id) => document.querySelector(`main article [data-ref="${id}"]`)
     const events = spec.endpoints.filter((e) => e.method === "event").map((e) => {
@@ -5364,6 +5436,10 @@ const checkCapture = async () => {
   }
   if (errors.length) fail(`画像にするときにエラー: ${errors.join(" | ")}`)
   await ctx.close()
+}
+// 画像の確かめのうち、埋め込みの枠と CLI は互いに関係しないので別の組にして並べる(CLI は自分で Chrome を立てるので時間がかかる)
+const checkCaptureFrames = async () => {
+  const fail = (m) => failures.push(`[画像] ${m}`)
   // 埋め込みの枠: コピーは同一オリジンなら入り、同一オリジンなしでは断られて画像をダイアログに出す。保存は枠の中では画像を出す(右クリックで保存できる)。
   // クリップボードの許可は Chrome の利用者の既定(押した操作での書き込みは許す)に合わせて与える。与えないと Playwright では許可待ちのまま止まる
   for (const name of ["frame(opaque)", "frame(same-origin)"]) {
@@ -5391,15 +5467,21 @@ const checkCapture = async () => {
     }
     await c.close()
   }
-  // CLI: devview image で、要素の ID の図と、--all --dark で全部の図が PNG になる
+}
+// CLI: devview image で、要素の ID の図と、--all --dark で全部の図が PNG になる。当たらない図の指定は失敗にする。3つは互いに関係しないので同時に走らせる
+const checkImageCli = async () => {
+  const fail = (m) => failures.push(`[画像] ${m}`)
   const out = join(dir, "images")
-  await cli("image", join(root, "examples/infra-multicloud.md"), "gcp", "-o", join(out, "gcp.png")).catch((e) => fail(`devview image が失敗する(${e.message.split("\n")[0]})`))
+  const md = join(root, "examples/infra-multicloud.md")
+  const [, , bad] = await Promise.all([
+    cli("image", md, "gcp", "-o", join(out, "gcp.png")).catch((e) => fail(`devview image が失敗する(${e.message.split("\n")[0]})`)),
+    cli("image", md, "--all", "--dark", "-o", join(out, "all")).catch((e) => fail(`devview image --all が失敗する(${e.message.split("\n")[0]})`)),
+    cli("image", md, "ない見出し", "-o", join(out, "x.png")).then(() => true, () => false),
+  ])
   const one = existsSync(join(out, "gcp.png")) && pngSize(readFileSync(join(out, "gcp.png")))
   if (!one?.png || one.w < 1000) fail(`devview image で gcp.png ができない(${JSON.stringify(one)})`)
-  await cli("image", join(root, "examples/infra-multicloud.md"), "--all", "--dark", "-o", join(out, "all")).catch((e) => fail(`devview image --all が失敗する(${e.message.split("\n")[0]})`))
   const all = existsSync(join(out, "all")) ? readdirSync(join(out, "all")) : []
   if (all.length < 2 || !all.every((f) => f.startsWith("infra-multicloud-") && f.endsWith(".png"))) fail(`devview image --all で図ごとの PNG ができない(${all.join(", ")})`)
-  const bad = await cli("image", join(root, "examples/infra-multicloud.md"), "ない見出し", "-o", join(out, "x.png")).then(() => true, () => false)
   if (bad) fail("devview image に当たらない図を指定しても失敗にならない")
 }
 
@@ -5559,19 +5641,25 @@ const checkZoomRoom = async (page, fail) => {
 // 確かめる組。同時に開くページを JOBS 個までにして、1つのブラウザの中で並べる。
 // 全部を一度に開くと、レンダラーが CPU を奪い合って1つずつの待ちが延び、負荷の高い機械では読み込みや操作が時間切れになる。
 // 組はおおよそ長くかかる順に並べる(長い組が最後に残って、ほかが空いたまま待たないように)。1つの組はなるべく 10 秒前後に収める
+// OS のクリップボードはコンテキストをまたいで1つなので、読み書きする組(画像・runbook)は同時に走らせない(互いの中身を読んで落ちる)
+let clipboardFree = Promise.resolve()
+const withClipboard = (fn) => () => {
+  const run = clipboardFree.then(fn)
+  clipboardFree = run.catch(() => {})
+  return run
+}
 const jobs = [
   // 全部の文書を1つの組で順に確かめると長いので、文書を分けて別のコンテキストで並べる。通常の表示のライトは全部の部品を大きく見るなど重いので多めに分ける
-  ...Object.entries(frames).flatMap(([name, sandbox]) =>
-    ["light", "dark"].flatMap((scheme) => {
-      const parts = name === "top" && scheme === "light" ? 6 : 4
-      return Array.from({ length: parts }, (_, k) => [`${name} ${scheme} ${k + 1}/${parts}`, () => checkFrame(name, sandbox, scheme, k, parts)])
-    }),
+  // 文書ごとに図の配置を計算し直すのが重いので、全部の文書を開くのは3通りにする(どの確かめをどこで見るかは checkFrame の頭)
+  ...[["top", "light", 8], ["frame(same-origin)", "dark", 3], ["frame(opaque)", "light", 5]].flatMap(([name, scheme, parts]) =>
+    Array.from({ length: parts }, (_, k) => [`${name} ${scheme} ${k + 1}/${parts}`, () => checkFrame(name, frames[name], scheme, k, parts), smokeHtml]),
   ),
   ["layout", checkLayout],
   // ゾーンのある材料はすべて見る(文字の確かめの文書と、部品カタログのその場で書いた構成図も)
-  ...["text.html", "icon.html", "cloudicon.html", "catalog.html", ...archFiles.map((f) => `${f.split("/").pop()}.html`)].flatMap((f) => [1440, 1280, 800].map((w) => [`arch ${f} ${w}`, () => checkArch([f, w])])),
+  ...["icon.html", "cloudicon.html", "catalog.html"].flatMap((f) => [1440, 1280, 800].map((w) => [`arch ${f} ${w}`, () => checkArch([f, w])])),
+  ...[1440, 1280].flatMap((w) => [0, 1, 2].map((k) => [`arch ${w} ${k + 1}/3`, () => eachDoc("arch", { width: w, height: 1000 }, archDocs.map((f) => join(root, `${f}.json`)), k, 3, (f, page) => checkArch([`${f.split("/").pop().replace(/\.json$/, "")}.html`, w], page)), smokeHtml])),
   ["saga", checkSaga],
-  ...["saga-bus.html", "saga.html"].map((f) => [`flow-cover ${f}`, () => checkFlowCover(f)]),
+  ...["saga-bus.html", "saga.html"].flatMap((f) => [1440, 1280].map((w) => [`flow-cover ${f} ${w}`, () => checkFlowCover(f, w)])),
   ...["sso.html", "saga.html", "saga-bus.html"].flatMap((f) => [1440, 800].map((w) => [`flow-align ${f} ${w}`, () => checkFlowAlign(f, w)])),
   ["文法", checkGrammars],
   ["flow-branch", checkFlowBranch],
@@ -5582,11 +5670,13 @@ const jobs = [
   }]),
   ["er", checkErLayout],
   ["views", checkViews],
-  ["画像", checkCapture],
+  ["画像", withClipboard(checkCapture)],
+  ["画像 枠", withClipboard(checkCaptureFrames)],
+  ["画像 CLI", checkImageCli],
   ["orient", checkOrient],
   ["zoom-relayout", checkZoomRelayout],
   ["serve", checkServe],
-  ["runbook", checkRunbook],
+  ["runbook", withClipboard(checkRunbook)],
   ["order-history", checkOrderHistory],
   ...[[1440, "light"], [1440, "dark"], [800, "light"]].map((w) => [`box-diagrams ${w.join(" ")}`, () => checkBoxDiagrams(w)]),
   ["migration", checkMigration],
@@ -5605,13 +5695,13 @@ const jobs = [
   ...["light", "dark"].map((c) => [`しきい値 ${c}`, () => checkThreshold(c)]),
   ...[1440, 1280, 800].map((w) => [`gateway ${w}`, () => checkGateway(w)]),
   ...[[1280, 1], [800, 1], [1920, 2]].map((w) => [`グラフ ${w.join(" ")}`, () => checkChart(w)]),
-  ...[[1280, 1], [1920, 1], [2560, 1], [3840, 1], [1920, 1.5], [1920, 2]].map((w) => [`幅 ${w.join(" ")}`, () => checkWidth(w)]),
+  ...[[1280, 1], [1920, 1], [2560, 1], [3840, 1], [1920, 1.5], [1920, 2]].map((w) => [`幅 ${w.join(" ")}`, () => checkWidth(w), smokeHtml]),
   ...[[1280, 1], [1920, 1.5], [1920, 2]].map((w) => [`文字 ${w.join(" ")}`, () => checkText("text.html", w)]),
   ["文字 catalog", () => checkText("catalog.html", [1280, 1])],
   ["flow-continue", checkFlowContinue],
   ...[1440, 700].map((w) => [`flow-follow sso ${w}`, () => checkFlowFollow("sso.html", "F-1", w)]),
-  // 構成図の最初の見え方は、部品のある材料ごと・画面の大きさごとに1つの組にする(1つずつは短い)
-  ...fitFiles.flatMap((f) => [[1440, 600], [800, 1000]].map((w) => [`arch-fit ${f.split("/").pop()} ${w.join("x")}`, () => checkArchFit([f, ...w])])),
+  // 構成図の最初の見え方は、画面の大きさごとに材料を4つの組に分け、それぞれ smoke.html の中で文書を切り替えて見る
+  ...[[1440, 600], [800, 1000]].flatMap(([w, h]) => [0, 1, 2, 3].map((k) => [`arch-fit ${w}x${h} ${k + 1}/4`, () => eachDoc("arch-fit", { width: w, height: h }, fitFiles, k, 4, (f, page) => checkArchFit([f, w, h], page)), smokeHtml])),
 ]
 {
   // SMOKE_ONLY=<正規表現> で、名前の合う組だけを走らせる(遅い所・落ちる所を調べるため。全部を見たかの確かめは落ちる)
@@ -5619,11 +5709,14 @@ const jobs = [
   let next = 0
   const worker = async () => {
     while (next < jobs.length) {
-      const [label, fn] = jobs[next++]
+      // 組は、開く HTML の書き出し(既定は全部の書き出しと check)を待ってから始める
+      const [label, fn, ready = prep] = jobs[next++]
+      await ready
       await timed(label, fn)
     }
   }
   await Promise.all(Array.from({ length: JOBS }, worker))
+  await Promise.all([prep, cwdCheck])
 }
 
 if (!diffSeen.single) failures.push("[diff] 追加だけ・削除だけの差分を1枚で出している所が見つからない")
