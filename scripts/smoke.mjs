@@ -5750,10 +5750,13 @@ const checkThreshold = async (scheme) => {
       r.selectNode(body)
       return Math.round(r.getClientRects()[0]?.left ?? 0)
     })
-    return { at: [...new Set(at)], text: [...new Set(text)] }
+    // 日付を添えた行(その日の最初の行にだけ添える)
+    const dates = [...ol.querySelectorAll("[data-timeline-item]")].map((li, i) => (li.querySelector("[data-timeline-date]") ? i : -1)).filter((i) => i >= 0)
+    return { at: [...new Set(at)], text: [...new Set(text)], dates }
   })
   if (!tlCols) fail("段階の札と日付の混ざる時系列の見本が見つからない")
   else {
+    if (tlCols.dates.join() !== "0") fail(`時系列の日付が、その日の最初の行に1度だけ添えられない(日付のある行 ${tlCols.dates.join(" ") || "なし"})`)
     if (tlCols.at.length > 1) fail(`時系列の時刻の列で、日付付きの行だけ字の始まりがずれる(${tlCols.at.join(" ")})`)
     if (tlCols.text.length > 1) fail(`時系列で、段階の札のない行の本文の始まりがそろわない(${tlCols.text.join(" ")})`)
   }
