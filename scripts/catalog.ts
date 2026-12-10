@@ -161,7 +161,7 @@ spec.data.tables.push({
   name: "sessions",
   change: "modified",
   desc: "ログインの記録。1行が1つの端末のログイン。",
-  retention: "最後に使ってから30日([[api]] が毎晩消す)",
+  retention: "最後に使ってから30日。[[api]] が毎晩消す",
   accessedBy: ["api"],
   columns: [
     { name: "id", type: "TEXT", key: "PK" },

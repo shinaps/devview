@@ -180,8 +180,13 @@ function KeyTag({ k, table, names, pk, struck }: { k: string; table: string; nam
     for (const td of cells) td.animate([{ backgroundColor: "var(--color-hover)" }, { backgroundColor: "transparent" }], { duration: 1600, easing: "ease-out" })
   }
   return (
-    <Hint hint={`${hint}(押すと ${target} へ移る)`} render={<button type="button" onClick={jump} className="cursor-pointer rounded-md hover:opacity-80" />}>
-      <Tag className={cn(!struck && "underline decoration-dotted underline-offset-2", tone)}>{k}</Tag>
+    // 押すと移る札は、ほかの押せるチップ(部品・F-1)と同じく枠と、指を置いたときの地で示す
+    // (点線の下線は「指を置くと説明が出る」だけの物の印。押せる物と説明だけの物を同じ印にしない)
+    <Hint
+      hint={`${hint}(押すと ${target} へ移る)`}
+      render={<button type="button" data-key-link onClick={jump} className="inline-flex cursor-pointer items-center rounded-md border border-line bg-panel px-1.5 text-xs leading-5 text-foreground hover:bg-hover" />}
+    >
+      <span className={tone}>{k}</span>
     </Hint>
   )
 }
@@ -199,14 +204,15 @@ function KeyMark({ item, table, names, pk }: { item: KeyItem; table: string; nam
 }
 
 /**
- * 分割・クラスタの要約の1つ。札は表の列の札と同じ文字(パーティション・クラスタ)にする
+ * 分割・クラスタの要約の1つ。見出しは表の列の札と同じ文字(パーティション・クラスタ)にする
  * (要約だけ別の言葉で書くと、表の札と同じものだと結び付けて読めない)。意味は指を置くと出る
  */
 function LayoutPart({ k, cols, sep }: { k: "PART" | "CLUSTER"; cols: string[]; sep: string }) {
   return (
     <span data-layout-key={k} className="inline-flex flex-wrap items-center gap-1.5">
+      {/* 見出しは「保持期限」と同じ灰の文字にする(札の形は列のキーにだけ使う。見出しまで札にすると列の札と同じ物に見える) */}
       <Hint hint={KEY_HINT[k]}>
-        <Tag>{keyLabel(k)}</Tag>
+        <span className="text-muted-foreground">{keyLabel(k)}</span>
       </Hint>
       {cols.map((c, i) => (
         <span key={c} className="inline-flex items-center gap-1.5">
@@ -242,7 +248,8 @@ export function IndexColumns({ columns }: { columns: string[] }) {
  */
 function IndexLine({ x }: { x: IndexDef }) {
   const b = (x.change === "modified" && x.before) || {}
-  const struck = x.change === "removed" && STRUCK
+  // 消した索引は、テーブルの消した列と同じく取り消し線を列の並びにだけ引く(削除の印はピル)。札と名前はそのまま灰で読めるようにする
+  const removed = x.change === "removed"
   const was = b.columns && b.columns.join() !== x.columns.join() ? b.columns : undefined
   const kind = (u?: boolean) => (u ? "UQ" : "IDX")
   return (
@@ -254,10 +261,10 @@ function IndexLine({ x }: { x: IndexDef }) {
               <Tag>{kind(x.unique)}</Tag>
             </Was>
           ) : (
-            <Tag className={cn(struck)}>{kind(x.unique)}</Tag>
+            <Tag>{kind(x.unique)}</Tag>
           )}
         </Hint>
-        <code data-index-cols className={cn("text-ink", struck)}>
+        <code data-index-cols className={cn(removed ? `text-muted-foreground ${STRUCK}` : "text-ink")}>
           <Was was={was && <IndexColumns columns={was} />}>
             <span>
               <IndexColumns columns={x.columns} />
@@ -265,7 +272,7 @@ function IndexLine({ x }: { x: IndexDef }) {
           </Was>
         </code>
         {/* 索引の名前は括弧に入れる(列の並びと同じ等幅で続けると、どこまでが列でどこからが名前か読めない) */}
-        {x.name && <code data-index-name className={cn("text-xs wrap-anywhere", struck)}>({x.name})</code>}
+        {x.name && <code data-index-name className="text-xs wrap-anywhere">({x.name})</code>}
         {x.change && <Change change={x.change} />}
       </p>
       {/* 説明はどの索引でも次の行に字下げして置く(新規と削除で置き方がそろい、どの索引の説明かが読める) */}
@@ -275,6 +282,16 @@ function IndexLine({ x }: { x: IndexDef }) {
         </p>
       )}
     </div>
+  )
+}
+
+/** 置き場所の名前。テーブルとバケットで同じに出す(片方だけにあると、同じ一覧の中で別の種類の情報に見える) */
+function StoreName({ store }: { store: string }) {
+  const { model } = useSpecData()
+  return (
+    <span data-store className="text-sm text-muted-foreground">
+      {model.components.get(store)?.name ?? store}
+    </span>
   )
 }
 
@@ -319,9 +336,7 @@ export function TableCard({ t }: { t: Table }) {
         <StoreIcon store={t.store} />
         <CardTitle removed={t.change === "removed"}>{t.name}</CardTitle>
         {/* 置き場所(BigQuery のデータセットなど)。同じ名前のテーブルが層ごとにあっても、どこの表か分かるように */}
-        <span data-store className="text-sm text-muted-foreground">
-          {model.components.get(t.store)?.name ?? t.store}
-        </span>
+        <StoreName store={t.store} />
         <Change change={t.change} />
         <ReviewOf id={t.name} label onlyIssues />
         <ImpactOf id={t.name} />
@@ -435,6 +450,7 @@ export function BucketCard({ b }: { b: Bucket }) {
       <CardHead>
         <StoreIcon store={b.store} />
         <CardTitle removed={b.change === "removed"}>{b.name}</CardTitle>
+        <StoreName store={b.store} />
         <Change change={b.change} />
         <ReviewOf id={b.name} label onlyIssues />
         <ImpactOf id={b.name} />

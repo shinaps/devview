@@ -196,3 +196,30 @@ export async function checkRoutes({ failures }, page) {
   if (!r.restarts) fail("始め直す経路のある API の1行の流れがない(確かめられない)")
   for (const m of r.out) fail(m)
 }
+
+/**
+ * テーブルのカード: バケットにもテーブルと同じく置き場所の名前が出る。押すと移る外部キーの札は枠の形(点線の下線は説明だけの印)。
+ * 分割・クラスタの要約の見出しは札にしない。消した索引は取り消し線を列の並びにだけ引く
+ */
+export async function checkTableCards({ failures }, page) {
+  const fail = (m) => failures.push(`[データ ${page.viewportSize().width}] ${m}`)
+  const r = await page.evaluate(() => {
+    const sec = ["table", "tableindexes"].flatMap((k) => window.__section(k))
+    const q = (sel) => sec.flatMap((e) => [...e.querySelectorAll(sel)])
+    const removed = q("[data-index][data-change=removed]")
+    return {
+      bucket: q("[data-ref='uploads']").map((c) => c.firstElementChild.querySelector("[data-store]")?.textContent ?? ""),
+      links: q("[data-key^='→'] button, button[data-key-link]").map((b) => ({ line: [b, ...b.querySelectorAll("*")].some((x) => getComputedStyle(x).textDecorationLine.includes("underline")), border: parseFloat(getComputedStyle(b).borderTopWidth) })),
+      layoutTags: q("[data-layout-key] [data-slot=badge]").length,
+      layouts: q("[data-layout-key]").length,
+      removed: removed.map((x) => ({ tag: getComputedStyle(x.querySelector("[data-slot=badge] span, [data-slot=badge]")).textDecorationLine, name: x.querySelector("[data-index-name]") ? getComputedStyle(x.querySelector("[data-index-name]")).textDecorationLine : "none", cols: getComputedStyle(x.querySelector("[data-index-cols]")).textDecorationLine })),
+    }
+  })
+  if (!r.bucket.length || r.bucket.some((t) => !t)) fail(`バケットのカードの見出しに置き場所の名前が出ない(${r.bucket.join(" / ")})`)
+  if (!r.links.length) fail("押すと移る外部キーの札がない(確かめられない)")
+  for (const l of r.links) if (l.line || !l.border) fail(`押すと移る外部キーの札が、点線の下線か枠なしで出る(下線 ${l.line}・枠 ${l.border}px)`)
+  if (!r.layouts) fail("分割・クラスタの要約がない(確かめられない)")
+  if (r.layoutTags) fail(`分割・クラスタの要約の見出しが、列のキーと同じ札の形で出る(${r.layoutTags} 個)`)
+  if (!r.removed.length) fail("消した索引がない(確かめられない)")
+  for (const x of r.removed) if (x.tag.includes("line-through") || x.name.includes("line-through") || !x.cols.includes("line-through")) fail(`消した索引の取り消し線が列の並びだけでない(札 ${x.tag}・名前 ${x.name}・列 ${x.cols})`)
+}
