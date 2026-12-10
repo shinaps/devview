@@ -546,7 +546,8 @@ function OptionTable({ q }: { q: Question }) {
           {q.options.map((o, i) => (
             <TableHead key={i} data-option-head={i + 1} className={cn("min-w-28 max-w-64 text-right align-bottom whitespace-normal", q.recommend === i + 1 && "bg-primary-soft")}>
               <span className="block font-mono text-fine text-faint">案{i + 1}</span>
-              <span className="block text-sm font-semibold text-ink">{o.title}</span>
+              {/* 案の名前は語の切れ目で折る(1文字ずつ折れる日本語は「オンデマンドのま/ま」のように語の途中で切れる) */}
+              <span className="block text-sm font-semibold text-ink [word-break:auto-phrase]">{o.title}</span>
             </TableHead>
           ))}
         </TableRow>

@@ -222,7 +222,11 @@ export function checkDiagrams(spec: Diagrams, errors: Issue[], warnings: Issue[]
       if (b.kind === "aggregate" && b.in) warnings.push({ path: `${p}.in`, message: `集約のルート ${b.id} は、ほかの集約の中に入れられません(集約は入れ子にしない)。in を消してください` })
       if (b.of && b.kind !== "object") warnings.push({ path: `${p}.of`, message: "of は kind: object(オブジェクト図のインスタンス)にだけ書きます" })
       if (b.kind === "enum" && b.methods.length) warnings.push({ path: `${p}.methods`, message: "enum の値は attrs に書きます" })
-      unchanged(b, p, b.id)
+      // 箱の名前・種類を変えずに属性やメソッドだけを変えたなら、それらの change だけで変わった所が描ける(ER 図のテーブルと同じ)。
+      // 箱に modified を付けたくなるのはこの場合が多いので、before を求めるのではなく、箱の change を外す案内にする
+      if (b.change === "modified" && !b.before && [...b.attrs, ...b.methods].some((a) => a.change))
+        warnings.push({ path: `${p}.change`, message: `${b.id} の名前・種類を変えていないなら、属性・メソッドの change だけで変わった所が描けるので、箱の change は外してください(名前・種類を変えたなら before にその前の値を書きます)` })
+      else unchanged(b, p, b.id)
       ;[...b.attrs.map((a, n) => [a, `${p}.attrs.${n}`] as const), ...b.methods.map((a, n) => [a, `${p}.methods.${n}`] as const)].forEach(([a, ap]) => unchanged(a, ap, `${b.id}.${a.name}`))
     })
     m.relations.forEach((r, k) => {

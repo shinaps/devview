@@ -46,10 +46,13 @@ function specFiles(target: string): string[] {
 /** スペックの文書は、JSON と同じ名前の .md(.devview/<id>.json なら .devview/<id>.md) */
 const docFile = (file: string) => file.replace(/\.json$/, ".md")
 
-/** 文書の最初の「# 題」を題名にし、本文からは外す(画面では題名として上に出す) */
+/**
+ * 文書の最初の「# 題」を題名にし、本文からは外す(画面では題名として上に出す)。
+ * 外した行は空の行で残す(check が知らせる「文書 N 行目」を、書き手が開いた .md の行の番号と合わせるため)
+ */
 function splitTitle(md: string): { title?: string; body: string } {
   const m = /^\s*#\s+(.+)\n?/.exec(md)
-  return m ? { title: m[1].trim(), body: md.slice(m[0].length) } : { body: md }
+  return m ? { title: m[1].trim(), body: "\n".repeat(m[0].split("\n").length - 1) + md.slice(m[0].length) } : { body: md }
 }
 
 function load(file: string): Validation & { file: string } {
@@ -65,6 +68,7 @@ function load(file: string): Validation & { file: string } {
     const raw = JSON.parse(readFileSync(file, "utf8"))
     // 文書は .md にだけ書く。JSON に doc があっても使わない(書き場所を1つにする)
     const inJson = raw && typeof raw === "object" && "doc" in raw
+    let hidden: { md: string; data: string } | undefined
     if (raw && typeof raw === "object") {
       const md = docFile(file)
       if (existsSync(md)) {
@@ -72,10 +76,13 @@ function load(file: string): Validation & { file: string } {
         raw.doc = body
         // 題名はデータの feature.title を優先し、なければ文書の「# 題」を使う
         if (title && raw.feature && typeof raw.feature === "object" && !raw.feature.title) raw.feature.title = title
+        // 両方に書いて違うと、文書の「# 題」は画面のどこにも出ない。書き手は文書の題が出ると思って書くので知らせる
+        else if (title && typeof raw.feature?.title === "string" && raw.feature.title.trim() !== title) hidden = { md: title, data: raw.feature.title.trim() }
       } else delete raw.doc
     }
     const v = validate(raw)
     if (v.spec) embedIcons(file, v.spec, v.warnings)
+    if (hidden) v.warnings.push({ path: "feature.title", message: `題名はデータの feature.title「${hidden.data}」になり、文書の最初の「# ${hidden.md}」は出ません。文書の題を出すなら feature.title を消し、データの題でよいなら文書の「# 」の行を消してください` })
     if (inJson) v.warnings.push({ path: "doc", message: `文書は JSON ではなく ${basename(docFile(file))} に書いてください(JSON の doc は使いません)` })
     return { file, ...v }
   } catch (e) {

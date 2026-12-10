@@ -1085,7 +1085,8 @@ function InlineRefContent({ model, id }: { model: Model; id: string }) {
  * IDで別の要素へ移動するチップ。ストーリーやフローはタイトルも出す。
  * 参照先がなければ警告色で出す。inline は文や表の中に置く細い版(inlineChipClass)
  */
-export function RefChip({ id, inline }: { id: string; inline?: boolean }) {
+/** wrap: 表のセルの中。図のチップは題を出すので、列の幅に合わせてチップの中で折り返す(折らないと隣の列にはみ出して重なる) */
+export function RefChip({ id, inline, wrap }: { id: string; inline?: boolean; wrap?: boolean }) {
   const { model } = useSpecData()
   const { go } = useUI()
   const ref = model.refs.get(id)
@@ -1098,7 +1099,7 @@ export function RefChip({ id, inline }: { id: string; inline?: boolean }) {
         data-view-chip={id}
         data-copy={id}
         title={`${ref.title}を開く`}
-        className={cn(inline ? inlineChipClass : chipClass, "cursor-pointer gap-1 border-primary-ring bg-primary-soft font-sans font-semibold text-primary hover:border-primary hover:text-primary", !inline && "items-center")}
+        className={cn(inline ? inlineChipClass : chipClass, "cursor-pointer gap-1 border-primary-ring bg-primary-soft font-sans font-semibold text-primary hover:border-primary hover:text-primary", !inline && "items-center", wrap && "text-left whitespace-normal")}
         onClick={(e) => openView(id, chipSequence(e.currentTarget))}
       >
         <Layers strokeWidth={2.25} aria-hidden="true" className={cn("flex-none", inline ? "size-[1em] self-center" : "size-3.5")} />
