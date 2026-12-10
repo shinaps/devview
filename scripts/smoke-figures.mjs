@@ -226,11 +226,21 @@ export async function checkFigures({ browser, base, failures, until }, width, sh
   for (const m of r) fail(m)
   for (const m of await page.locator("main article").first().evaluate(quadrantIssues)) fail(m)
 
-  // 指を置くと値が出る: 割合の区切り・サンキーの帯(象限図の点は出さない。位置の 0〜1 は書き手が決めた相対の位置で、読み手の判断材料にならない)
-  for (const [sel, want] of [
-    ['[data-figure="pie"] [data-pie-slice="計算"]', "380万円"],
-    ['[data-figure="sankey"] [data-sankey-link="売上→原価"]', "420万円"],
-  ]) {
+  // 指を置くと値が出る: サンキーの帯(象限図の点は出さない。位置の 0〜1 は書き手が決めた相対の位置で、読み手の判断材料にならない)。
+  // 割合の区切りは、どれにも値のラベルがあるので吹き出しを出さず、ほかの区切りを薄くして強調する
+  {
+    const slice = page.locator('main article [data-figure="pie"] [data-pie-slice="計算"]').first()
+    await slice.scrollIntoViewIfNeeded().catch(() => {})
+    const b = await slice.boundingBox()
+    if (b) {
+      await slice.hover({ timeout: 3000 }).catch((e) => fail(`割合の区切りに指を置けない(${String(e.message).split("\n").find((l) => l.includes("intercepts")) ?? ""})`))
+      const dim = await until(() => slice.evaluate((e) => [...e.parentElement.querySelectorAll("[data-pie-slice]")].filter((x) => x !== e).every((x) => Number(x.getAttribute("fill-opacity") ?? 1) < 1)), 2000)
+      if (!dim) fail("割合の区切りに指を置いても、ほかの区切りが薄くならない")
+      if (await page.evaluate(() => [...document.querySelectorAll('main article [data-figure="pie"] [role="tooltip"]')].some((t) => t.textContent.trim()))) fail("割合の区切りに、ラベルと同じ文の吹き出しが出る")
+      await page.mouse.move(0, 0)
+    } else fail("割合の区切り「計算」がない")
+  }
+  for (const [sel, want] of [['[data-figure="sankey"] [data-sankey-link="売上→原価"]', "420万円"]]) {
     const el = page.locator(`main article ${sel}`).first()
     await el.scrollIntoViewIfNeeded().catch(() => {})
     // 線(サンキーの帯)は線の真ん中の点、ほかは箱の真ん中に指を置く

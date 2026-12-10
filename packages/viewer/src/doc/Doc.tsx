@@ -31,7 +31,7 @@ import { GitGraph } from "./GitGraph"
 import { Figure } from "./figures"
 import { ImpactCard } from "./Impacts"
 import { FocusCard, ReviewList, ReviewSummary } from "./Review"
-import { EndpointCard, FlowBlock, RouteGraph, routeGraph } from "./Flow"
+import { EndpointCard, EndpointGroup, FlowBlock, RouteGraph, routeGraph } from "./Flow"
 import { BoxDiagram } from "./BoxDiagrams"
 
 /**
@@ -406,7 +406,9 @@ function EmbedGroup({ ids, beforeOf, before }: { ids: string[]; beforeOf: Map<st
   return (
     <Part name="embed" id={ids.join(" ")} items={at < 0 ? [] : ids} className="text-sm leading-normal [&>*:last-child]:mb-0">
       <RouteGraph.Provider value={routeGraph(ids.map((id) => model.endpoints.get(id)))}>
-        <CardGroupProvider ids={ids}>{ids.map((id, k) => <DrawnBefore key={id} value={beforeOf.get(id) ?? before}>{k !== at ? <NoTools><Embed id={id} /></NoTools> : <Embed id={id} />}</DrawnBefore>)}</CardGroupProvider>
+        <EndpointGroup ids={ids}>
+          <CardGroupProvider ids={ids}>{ids.map((id, k) => <DrawnBefore key={id} value={beforeOf.get(id) ?? before}>{k !== at ? <NoTools><Embed id={id} /></NoTools> : <Embed id={id} />}</DrawnBefore>)}</CardGroupProvider>
+        </EndpointGroup>
       </RouteGraph.Provider>
     </Part>
   )
@@ -836,7 +838,9 @@ function ListBlock({ what, ids, beforeOf, at }: { what: ListKind; ids: string[];
         )}
         {/* 操作のボタンは1つの部品に1組。図を描く最初の要素の見出しの行に置く(firstFigure) */}
         <SharedAccess value={shared}>
-          <CardGroupProvider ids={ids}>{ids.map((id, k) => <DrawnBefore key={id} value={beforeOf.get(id) ?? NONE_DRAWN}>{k !== at ? <NoTools><Embed id={id} /></NoTools> : <Embed id={id} />}</DrawnBefore>)}</CardGroupProvider>
+          <EndpointGroup ids={ids}>
+            <CardGroupProvider ids={ids}>{ids.map((id, k) => <DrawnBefore key={id} value={beforeOf.get(id) ?? NONE_DRAWN}>{k !== at ? <NoTools><Embed id={id} /></NoTools> : <Embed id={id} />}</DrawnBefore>)}</CardGroupProvider>
+          </EndpointGroup>
         </SharedAccess>
       </div>
     </RouteGraph.Provider>

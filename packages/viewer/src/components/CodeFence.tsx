@@ -1,6 +1,6 @@
 import { fencePath } from "@shinaps/devview-schema"
 import { Check, Copy } from "lucide-react"
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 import { copyText } from "../lib/clipboard"
@@ -70,6 +70,15 @@ export function shellCommands(lines: string[], prompt: boolean): Command[] {
   return out
 }
 
+/**
+ * 左右の比較(compare)の中のコード。片側は本文の半分の幅しかなく、横に送る表示では行末が切れても気づけないので、
+ * 差分と同じく折り返し、続きの行を元の字下げより深く下げる。枠の中の枠にならないよう、外枠と「コピー」の行を付けず、
+ * コピーのボタンはコードの右上に、指を載せたとき(とキーボードで選んだとき)だけ出す
+ */
+export const InCompare = createContext(false)
+/** 折り返した続きの行を、その行の字下げより深く下げる字数(差分と同じ) */
+const WRAP_INDENT = 2
+
 type Result = "ok" | "selected" | "ng"
 
 /**
@@ -133,11 +142,19 @@ export function CodeFence({ lang, text }: { lang: string; text: string }) {
   const whole = CONSOLE.has(l) ? cmds.map((c) => c.text).join("\n") : text
   const starts = new Map(cmds.map((c) => [c.from, c]))
   const lineNotice = notice?.line === undefined ? undefined : { at: starts.get(notice.line)?.to ?? notice.line, result: notice.result }
+  const wrap = useContext(InCompare)
 
   return (
-    <div data-code className="overflow-hidden rounded-lg border border-line bg-soft">
-      {/* 右端は空ける(部品を大きく見るボタンが、指を載せたときに右上の縁に出る) */}
-      <div className="flex min-h-9 items-center justify-end gap-2 border-b border-line py-1 pr-11 pl-3">
+    <div data-code data-code-wrap={wrap || undefined} className={cn("group/code relative overflow-hidden rounded-lg bg-soft", !wrap && "border border-line")}>
+      {/* 右端は空ける(部品を大きく見るボタンが、指を載せたときに右上の縁に出る)。比べる表の中ではコードの右上に重ね、指を載せたときだけ出す */}
+      <div
+        className={cn(
+          "flex items-center justify-end gap-2",
+          wrap
+            ? "absolute top-1 right-1 z-[1] rounded-md bg-soft opacity-0 group-hover/code:opacity-100 focus-within:opacity-100 has-[[data-copy-status]:not(:empty)]:opacity-100"
+            : "min-h-9 border-b border-line py-1 pr-11 pl-3",
+        )}
+      >
         <span role="status" data-copy-status className={cn("text-sm", notice?.result === "ng" ? "text-err" : "text-muted-foreground")}>
           {notice?.line === undefined && notice && MESSAGE[notice.result]()}
         </span>
@@ -152,14 +169,15 @@ export function CodeFence({ lang, text }: { lang: string; text: string }) {
           コピー
         </Button>
       </div>
-      <pre className="overflow-x-auto py-3 pr-4 font-mono text-xs leading-5 [font-variant-ligatures:none]">
-        <code ref={code} className={cn("grid", shell ? "grid-cols-[2rem_minmax(max-content,1fr)]" : "grid-cols-1 pl-4")}>
+      <pre className={cn("py-3 pr-4 font-mono text-xs leading-5 [font-variant-ligatures:none]", !wrap && "overflow-x-auto")}>
+        <code ref={code} className={cn("grid", shell ? (wrap ? "grid-cols-[2rem_minmax(0,1fr)]" : "grid-cols-[2rem_minmax(max-content,1fr)]") : "grid-cols-1 pl-4")}>
           {lines.map((tokens, k) => {
             const cmd = starts.get(k)
             const done = notice?.result === "ok" && notice.line === k
             return (
               <FenceRow
                 key={k}
+                wrap={wrap}
                 tokens={marks ? markPlaceholders(tokens) : tokens}
                 after={
                   lineNotice?.at === k ? (
@@ -199,10 +217,28 @@ export function CodeFence({ lang, text }: { lang: string; text: string }) {
  * after は data-code-line の外に置く(コピーできない枠では行の範囲を選択して写させるので、中に置くと知らせの文まで写る)。
  * fontStyle は shiki のビット(1: 斜体, 2: 太字)
  */
-function FenceRow({ tokens, after, children }: { tokens: Mark[]; after?: ReactNode; children?: ReactNode }) {
+/** 行の頭の n 字を除いたトークン */
+function dropLead(tokens: Mark[], n: number): Mark[] {
+  const out: Mark[] = []
+  for (const t of tokens) {
+    const cut = Math.min(n, t.content.length)
+    n -= cut
+    if (cut < t.content.length || cut === 0) out.push({ ...t, content: t.content.slice(cut) })
+  }
+  return out
+}
+
+function FenceRow({ tokens, after, wrap, children }: { tokens: Mark[]; after?: ReactNode; wrap?: boolean; children?: ReactNode }) {
+  // 折り返すときは、行の頭の字下げを字ではなく左の余白で付ける(字のまま置くと、続きの行が字下げの位置にそろわない)
+  const lead = wrap ? (/^[ \t]*/.exec(tokens.map((t) => t.content).join(""))?.[0].length ?? 0) : 0
+  const shown = dropLead(tokens, lead)
   const line = (
-    <span data-code-line className="whitespace-pre">
-      {tokens.map((t, i) => (
+    <span
+      data-code-line
+      className={wrap ? "block min-w-0 whitespace-pre-wrap wrap-anywhere" : "whitespace-pre"}
+      style={wrap ? { paddingLeft: `${Math.min(lead, 24) + WRAP_INDENT}ch`, textIndent: `-${WRAP_INDENT}ch` } : undefined}
+    >
+      {shown.map((t, i) => (
         <span
           key={i}
           data-placeholder={t.ph || undefined}
@@ -213,14 +249,14 @@ function FenceRow({ tokens, after, children }: { tokens: Mark[]; after?: ReactNo
           {t.content}
         </span>
       ))}
-      {!tokens.some((t) => t.content) && " "}
+      {!shown.some((t) => t.content) && " "}
     </span>
   )
   return (
     <>
       {children}
       {/* 知らせのあるなしで入れ物を変えない(変えると行の要素が作り直され、コピーできない枠で選んだ範囲が消える) */}
-      <span className="flex h-5 items-center gap-3">
+      <span className={cn("flex items-center gap-3", wrap ? "min-h-5 min-w-0" : "h-5")}>
         {line}
         {after}
       </span>

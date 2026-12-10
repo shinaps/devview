@@ -2,11 +2,11 @@ import { endpointLinks, type Endpoint, type Field, type Flow } from "@shinaps/de
 import { NoTools, PartTools } from "@/components/PartTools"
 import { Prose } from "../components/Markdown"
 import { MoveRight, Workflow } from "lucide-react"
-import { createContext, useContext, useMemo, type ReactNode } from "react"
+import { createContext, Fragment, useContext, useMemo, type ReactNode } from "react"
 import { BADGE_CHROME, FONT, rem, textWidth, useFontsVersion } from "../lib/measure"
 import { CHANGE_LABEL } from "../lib/model"
 import { TableCell, TableRow } from "@/components/ui/table"
-import { Card, CardHead, Change, CompName, FieldTable, FieldTree, FieldType, ImpactOf, Method, Pill, RefChip, ReviewOf, RowId, sharedTracks, STRUCK, Tag, Was } from "../components/parts"
+import { breakable, Card, CardHead, Change, CompName, FieldTable, FieldTree, FieldType, ImpactOf, Method, Pill, RefChip, ReviewOf, RowId, sharedTracks, STRUCK, Tag, type Tracks, Was } from "../components/parts"
 import { useSpecData } from "../lib/store"
 import { drawnFlows, placedEndpoints } from "../lib/doc"
 import { FlowSteps } from "../components/FlowSteps"
@@ -41,9 +41,9 @@ type FieldList = { fields: Field[]; optional: string }
 /**
  * 1枚の API のカードの中の、すべての項目の表で共有する列の幅(名前・型・説明)。表ごとに中身に合わせると、
  * 受け取ると返すで型や説明の列の始まりがずれ、縦に追えない。名前の列は、名前の横に並ぶもの(前の名前・置き場所の札・任意・変更のピル)まで
- * 1行に入る幅にする(入らないとピルだけ次の行に落ち、行ごとにピルの位置が変わる)。上限は名前 20rem・型 14rem で、超えるものは折る
+ * 1行に入る幅にする(入らないとピルだけ次の行に落ち、行ごとにピルの位置が変わる)。名前と型は折らず、カードに入らなければ説明を下の行に回す
  */
-function useFieldTracks(lists: FieldList[]): string {
+function useFieldTracks(lists: FieldList[], errors: Endpoint["errors"] = []): Tracks {
   const fonts = useFontsVersion()
   return useMemo(() => {
     let name = 0
@@ -68,29 +68,36 @@ function useFieldTracks(lists: FieldList[]): string {
         if (f.fields?.length) walk(f.fields, depth + 1, optional)
       })
     for (const l of lists) walk(l.fields, 0, l.optional)
-    const track = (w: number, cap: number) => Math.min(w + SLACK, cap) + CELL_PAD
-    return sharedTracks([track(name, rem(20)), track(type, rem(14))], rem(12))
+    // エラーの行も同じ表の列に載せる: 名前の列に数字と名前(とピル)、エラーの返すヘッダは入れ子の項目と同じ1段下げた行
+    for (const x of errors) {
+      const label = x.status ?? x.code ?? ""
+      const named = x.status && x.code ? GAP + textWidth(x.code, FONT.sm, 400, true) : 0
+      name = Math.max(name, textWidth(label, FONT.sm, 400, true) + named + (x.change ? GAP + textWidth(CHANGE_LABEL[x.change], FONT.fine, 600) + BADGE_CHROME : 0))
+      walk(x.headers, 1, "省略あり")
+    }
+    const track = (w: number) => w + SLACK + CELL_PAD
+    return sharedTracks([track(name), track(type)])
     // fonts は中では使わないが、文字の形を読み終えたら測り直すために依存に入れる
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lists, fonts])
+  }, [lists, errors, fonts])
 }
 
 /**
  * 受け取る・返す項目の表(名前・型・説明)。入れ子の項目は木で出す。カードの枠の中なので表の外枠は付けず、行の間の横線だけにする
  * (枠の中にもう1つ枠を重ねない)
  */
-function Fields({ fields, optional, tracks }: { fields: Field[]; optional: string; tracks: string }) {
+function Fields({ fields, optional, tracks }: { fields: Field[]; optional: string; tracks: Tracks }) {
   // 必須かどうかは、ふだんは必須でないときだけ言葉を出す。前後で変わったときは、両方の言葉を並べないと何が変わったか読めない
   return (
     <div data-fields>
-      <FieldTable cols={["name", "type", "desc"]} tracks={tracks}>
+      <FieldTable tracks={tracks}>
         <FieldTree
           items={fields}
           // 名前を変えた項目は、前の名前を取り消し線で今の名前の前に置き、1行で「source → payment_method」と読ませる(入れ子の字下げの内側に置く)
           lead={(f) =>
             f.renamedFrom && f.renamedFrom !== f.name ? (
-              <span data-renamed-from className="mr-1 inline-flex items-center gap-1 font-mono">
-                <del className="text-muted-foreground line-through decoration-muted-foreground">{f.renamedFrom}</del>
+              <span data-renamed-from className="mr-1 inline-flex max-w-full items-center gap-1 font-mono">
+                <del className="min-w-0 text-muted-foreground line-through decoration-muted-foreground">{breakable(f.renamedFrom)}</del>
                 <span aria-hidden="true" className="text-faint">
                   →
                 </span>
@@ -147,29 +154,83 @@ function Fields({ fields, optional, tracks }: { fields: Field[]; optional: strin
 }
 
 /**
- * そのエラーのときだけ返すヘッダ(429 の Retry-After など)。エラーの行の下に、入れ子の項目と同じ「└」で字下げした行として出す
- * (エラーの行の下に枠つきの表を置くと、枠の中の枠になり、返す項目の表とも左端がそろわない)
+ * エラーの表。受け取る・返す項目と同じ列(名前・型・説明)に載せ、名前の列に数字(赤)と名前を出す(同じカードの中で、名前と説明の並びを2つの形にしない)。
+ * そのエラーのときだけ返すヘッダ(429 の Retry-After など)は、入れ子の項目と同じく「└」で1段下げた行にする。
+ * 足した・消したエラーは項目の行と同じ地の色とピル。消したエラーは数字を faint にする(数字の赤と削除の赤が見分けられないため。削除の印はピルと取り消し線)
  */
-function ErrorHeaders({ fields }: { fields: Field[] }) {
+function Errors({ errors, tracks }: { errors: Endpoint["errors"]; tracks: Tracks }) {
   return (
-    <ul data-error-headers className="col-start-2 grid gap-1 max-md:col-span-2 max-md:col-start-1">
-      {fields.map((f) => (
-        <li key={f.name} data-error-header={f.name} data-change={f.change} className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-          <span aria-hidden="true" className="text-faint">
-            └
-          </span>
-          <code className={cn("font-medium", f.change === "removed" && STRUCK)}>{f.name}</code>
-          <code className="text-muted-foreground">{f.type}</code>
-          {!f.required && <span className="text-xs text-faint">省略あり</span>}
-          {f.desc && (
-            <span className="text-muted-foreground">
-              <Prose text={f.desc} />
-            </span>
-          )}
-          {f.change && <Change change={f.change} className="self-center" />}
-        </li>
-      ))}
-    </ul>
+    <div data-errors>
+      <FieldTable tracks={tracks}>
+        {errors.map((x, i) => (
+          <Fragment key={i}>
+            {/* HTTP の数字がないエラー(tRPC のエラーコードなど)は、数字の代わりにエラーの名前を赤い列に出す */}
+            <TableRow data-error data-change={x.change}>
+              <TableCell>
+                <span className="inline-flex flex-wrap items-center gap-1.5">
+                  <code className={x.change === "removed" ? "text-faint" : "text-err"}>{x.status ?? x.code}</code>
+                  {x.status && x.code && <code className="min-w-0">{breakable(x.code)}</code>}
+                  {x.change && <Change change={x.change} />}
+                </span>
+              </TableCell>
+              <TableCell />
+              <TableCell className="text-muted-foreground">{x.desc && <Prose text={x.desc} />}</TableCell>
+            </TableRow>
+            {x.headers.map((f) => (
+              // 足した・消したエラーのヘッダは、エラーと同じ地にする(ピルはエラーの行の1つで足りる)
+              <TableRow key={f.name} data-error-header={f.name} data-change={f.change ?? (x.change === "modified" ? undefined : x.change)}>
+                <TableCell>
+                  <span className="inline-flex flex-wrap items-center gap-1.5">
+                    <span className="inline-flex min-w-0 items-center" style={{ paddingLeft: INDENT }}>
+                      <span aria-hidden="true" className="mr-1.5 text-faint">
+                        └
+                      </span>
+                      <code className="font-medium">{f.name}</code>
+                    </span>
+                    {!f.required && <span className="text-xs text-faint">省略あり</span>}
+                    {f.change && <Change change={f.change} />}
+                  </span>
+                </TableCell>
+                <TableCell>
+                  <FieldType>{f.type}</FieldType>
+                </TableCell>
+                <TableCell className="text-muted-foreground">{f.desc && <Prose text={f.desc} />}</TableCell>
+              </TableRow>
+            ))}
+          </Fragment>
+        ))}
+      </FieldTable>
+    </div>
+  )
+}
+
+/**
+ * 並べた API(1つの埋め込み・一覧)がどれも同じ認証の方式なら、その方式。並びの頭に1回だけ出し、カードごとには繰り返さない
+ * (同じ「認証 セッション」が全カードの見出しに並ぶと、違いのない情報で見出しが長くなる。テーブルの読み書きの部品と同じ扱い)
+ */
+const SharedAuth = createContext<string | null>(null)
+
+/** 並べる API がどれも同じ認証の方式なら、その方式。違うか、2つ未満なら null */
+function sharedAuthOf(endpoints: (Endpoint | undefined)[]): string | null {
+  const es = endpoints.filter((e): e is Endpoint => !!e)
+  const keys = new Set(es.map((e) => e.auth ?? ""))
+  const [key] = keys
+  return es.length > 1 && keys.size === 1 && key ? key : null
+}
+
+/** 並べた API の包み。どれも同じ認証の方式なら、並びの頭に1回だけ出す */
+export function EndpointGroup({ ids, children }: { ids: string[]; children: ReactNode }) {
+  const { model } = useSpecData()
+  const auth = sharedAuthOf(ids.map((id) => model.endpoints.get(id)))
+  return (
+    <SharedAuth.Provider value={auth}>
+      {auth && (
+        <p data-shared-auth className="mb-3 flex flex-wrap items-baseline gap-x-2 text-xs text-muted-foreground">
+          どの API も認証<span className="text-sm text-foreground">{auth}</span>
+        </p>
+      )}
+      {children}
+    </SharedAuth.Provider>
   )
 }
 
@@ -187,7 +248,8 @@ export function EndpointCard({ e }: { e: Endpoint }) {
     ],
     [e],
   )
-  const tracks = useFieldTracks(lists)
+  const tracks = useFieldTracks(lists, e.errors)
+  const sharedAuth = useContext(SharedAuth)
   return (
     <Card data-ref={e.id}>
       <CardHead>
@@ -206,12 +268,13 @@ export function EndpointCard({ e }: { e: Endpoint }) {
         <Method method={e.method} />
         <code className="min-w-0 text-base font-semibold wrap-anywhere">{e.path}</code>
         <Change change={e.change} />
-        <ReviewOf id={e.id} label />
+        <ReviewOf id={e.id} label onlyIssues />
         <ImpactOf id={e.id} />
         <span className="ml-auto flex items-center gap-2 text-xs text-muted-foreground">
           {/* 認証の方式は見出しを付けて出す(「セッション」だけでは何の値か読めない) */}
-          {e.auth && <span data-auth>認証 {e.auth}</span>}
-          <RefChip id={e.component} />
+          {e.auth && e.auth !== sharedAuth && <span data-auth>認証 {e.auth}</span>}
+          {/* イベントの発行する部品は、下の経路の頭に出る(同じチップを1枚のカードに2回出さない) */}
+          {e.method !== "event" && <RefChip id={e.component} />}
         </span>
       </CardHead>
       <div className="grid gap-3.5 px-4.5 pt-3.5 pb-4.5 text-sm">
@@ -221,7 +284,11 @@ export function EndpointCard({ e }: { e: Endpoint }) {
             <Fields fields={e.request} optional="任意" tracks={tracks} />
           </Part>
         )}
-        {e.method === "event" && <EventRoute e={e} />}
+        {e.method === "event" && (
+          <Part head="経路">
+            <EventRoute e={e} />
+          </Part>
+        )}
         {e.method === "event" && e.key && (
           <Part head="順序のキー">
             <code data-event-key className="font-mono">{e.key}</code>
@@ -245,28 +312,7 @@ export function EndpointCard({ e }: { e: Endpoint }) {
         )}
         {e.errors.length > 0 && (
           <Part head="エラー">
-            <ul className="grid gap-1">
-              {e.errors.map((x, i) => {
-                // 削除するエラーは、項目の表と同じく、数字と名前に取り消し線を引く(説明は理由を読めるよう線を引かない)
-                const struck = x.change === "removed" && STRUCK
-                return (
-                  // HTTP の数字がないエラー(tRPC のエラーコードなど)は、数字の代わりにエラーの名前を赤い列に出す
-                  <li key={i} data-error data-change={x.change} className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-2.5 gap-y-1.5">
-                    <code className={cn("text-err", struck)}>{x.status ?? x.code}</code>
-                    <span className="inline-flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                      {x.status && x.code && <code className={cn("text-xs", struck)}>{x.code}</code>}
-                      {x.desc && (
-                        <span className="text-muted-foreground">
-                          <Prose text={x.desc} />
-                        </span>
-                      )}
-                      {x.change && <Change change={x.change} className="self-center" />}
-                    </span>
-                    {x.headers.length > 0 && <ErrorHeaders fields={x.headers} />}
-                  </li>
-                )
-              })}
-            </ul>
+            <Errors errors={e.errors} tracks={tracks} />
           </Part>
         )}
         {e.cache && <Part head="キャッシュ">{e.cache}</Part>}
@@ -278,15 +324,15 @@ export function EndpointCard({ e }: { e: Endpoint }) {
         - 文書で前に出た API と同じ経路: 同じ図が API の数だけ並ぶだけなので、その API へのリンクを添える
         - 分岐のない一本道: 一直線の経路に高い図と再生バーを付けても図から得るものがなく、同じような図が API の数だけ並んで文書が長くなる
       */}
-      {/* イベントの行き先は上の「発行 → トピック → 受ける」で読めるので、たどる部品の流れは重ねて出さない */}
+      {/* イベントの行き先は上の経路(発行する部品 → トピック → 受ける部品)で読めるので、たどる部品の流れは重ねて出さない */}
       {e.calls.length > 0 && e.method !== "event" && <Calls e={e} />}
     </Card>
   )
 }
 
 /**
- * イベントの行き先。「発行 注文サービス → order.created → 受ける 在庫・決済」と、発行する部品からトピックを通って受ける部品へ読ませる
- * (購読の API の形で書くと、発行する部品がトピックを購読しているように読めるため)
+ * イベントの行き先。「注文サービス → order.created → 在庫・決済」と、発行する部品からトピックを通って受ける部品へ読ませる
+ * (購読の API の形で書くと、発行する部品がトピックを購読しているように読めるため)。見出しは左の列の「経路」(API のほかの項目と同じ形)
  */
 function EventRoute({ e }: { e: Endpoint }) {
   const { model } = useSpecData()
@@ -298,17 +344,13 @@ function EventRoute({ e }: { e: Endpoint }) {
   const arrow = <MoveRight aria-label="へ" className="flex-none text-faint" />
   return (
     <div data-event-route className="flex flex-wrap items-center gap-x-2 gap-y-2">
-      <span className="text-xs text-muted-foreground">発行</span>
       <span data-publisher={e.component}>{chip(e.component)}</span>
       {/* 矢印は行き先と1つにまとめて折る(矢印だけが行末に残らないように) */}
       <span className="inline-flex min-w-0 items-center gap-2">
         {arrow}
         <code data-topic className="min-w-0 rounded-sm bg-soft px-1.5 py-0.5 font-mono text-sm font-semibold wrap-anywhere">{e.path}</code>
       </span>
-      <span className="inline-flex items-center gap-2">
-        {arrow}
-        <span className="text-xs text-muted-foreground">受ける</span>
-      </span>
+      {arrow}
       {e.consumers.length ? (
         <span data-consumers={e.consumers.join(" ")} className="inline-flex flex-wrap items-center gap-1.5">
           {e.consumers.map(chip)}
@@ -408,7 +450,7 @@ function within(links: { from: string; to: string }[], f: Flow, e: Endpoint, sto
 
 /**
  * たどる部品を、部品の名前のチップを矢印でつないだ1行で出し、矢印に手順のラベルを添える(例: Web → API → photos テーブル)。
- * 前の行き先から出ない手順(API から2つの部品を順に呼ぶなど)は、区切りを入れて呼ぶ側のチップから始め直す(つなげて書くと、呼んでいない線があるように読める)
+ * 前の行き先から出ない手順(API から2つの部品を順に呼ぶなど)は、行を分けて呼ぶ側のチップから始め直す(つなげて書くと、呼んでいない線があるように読める)
  */
 function CallsChain({ e }: { e: Endpoint }) {
   const { model } = useSpecData()
@@ -418,27 +460,30 @@ function CallsChain({ e }: { e: Endpoint }) {
       <CompName model={model} id={id} />
     </span>
   )
+  // 前の行き先から出ない手順で区切った経路ごとの行(API → PHOTOS と API → DB を、1行の折り返しと見分けられるように)
+  const routes = links.reduce<(typeof links)[]>((rs, k, i) => (i > 0 && k.from === links[i - 1].to ? (rs[rs.length - 1].push(k), rs) : [...rs, [k]]), [])
   return (
-    <div data-chain className="flex flex-wrap items-center gap-x-2 gap-y-2">
-      {links.map((k, i) => (
-        <span key={i} className="contents">
-          {/* 前の行き先から出ない手順は、改行して呼ぶ側のチップから始め直す(細い区切りの線では始め直しと読み取れない) */}
-          {i > 0 && k.from !== links[i - 1].to && <span data-chain-restart aria-hidden="true" className="basis-full" />}
-          {(i === 0 || k.from !== links[i - 1].to) && chip(k.from)}
-          {/* 手順のラベル・矢印・行き先は1つにまとめて折る(矢印で区切って折ると、次の行が「→」から始まるか、矢印だけが行末に残る)。
-              折り返した行は手順のラベルから始まり、「〜する → 行き先」と読める */}
-          <span data-chain-to className="inline-flex items-center gap-2">
-            {(k.label || k.async || k.change) && (
-              <span className={cn("inline-flex items-center gap-1.5 text-xs whitespace-nowrap text-muted-foreground", k.change === "removed" && STRUCK)}>
-                {k.label && <span>{k.label}</span>}
-                {k.async && <span className="rounded-sm border border-line px-1 text-fine">待たない</span>}
-                {k.change && <Pill change={k.change} />}
-              </span>
-            )}
-            <MoveRight aria-label="へ" className="flex-none text-faint" />
-            {chip(k.to)}
-          </span>
-        </span>
+    // 経路の間は、折り返した行の間(gap-y-2)より広く空ける(折り返しの続きと次の経路を見分けられるように)
+    <div data-chain className="grid gap-3">
+      {routes.map((route, r) => (
+        <div key={r} data-chain-route className="flex flex-wrap items-center gap-x-2 gap-y-2">
+          {chip(route[0].from)}
+          {route.map((k, i) => (
+            // 手順のラベル・矢印・行き先は1つにまとめて折る(矢印で区切って折ると、次の行が「→」から始まるか、矢印だけが行末に残る)。
+            // 折り返した行は手順のラベルから始まり、「〜する → 行き先」と読める
+            <span key={i} data-chain-to className="inline-flex items-center gap-2">
+              {(k.label || k.async || k.change) && (
+                <span className={cn("inline-flex items-center gap-1.5 text-xs whitespace-nowrap text-muted-foreground", k.change === "removed" && STRUCK)}>
+                  {k.label && <span>{k.label}</span>}
+                  {k.async && <span className="rounded-sm border border-line px-1 text-fine">待たない</span>}
+                  {k.change && <Pill change={k.change} />}
+                </span>
+              )}
+              <MoveRight aria-label="へ" className="flex-none text-faint" />
+              {chip(k.to)}
+            </span>
+          ))}
+        </div>
       ))}
     </div>
   )

@@ -1,7 +1,8 @@
 import type { DocBlock, StatItem, TreeItem } from "@shinaps/devview-schema"
 import { CircleX, File, Folder, TriangleAlert, type LucideIcon } from "lucide-react"
-import { Fragment, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react"
+import { Fragment, useContext, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react"
 import { cn } from "@/lib/utils"
+import { InCompare } from "../components/CodeFence"
 import { Markdown } from "../components/Markdown"
 import { Pill, STRUCK } from "../components/parts"
 
@@ -68,6 +69,8 @@ function statRows(n: number, fit: number): number[] {
  */
 export function Stats({ items }: { items: StatItem[] }) {
   const ref = useRef<HTMLDivElement>(null)
+  // 比べる表の中では、数のカードの枠を付けない(表の行の線の中に、もう1つ枠を重ねない)
+  const bare = useContext(InCompare)
   // 幅を測るまでは、本文の列の既定の幅(4枚入る)で割る
   const [fit, setFit] = useState(4)
   useLayoutEffect(() => {
@@ -92,7 +95,7 @@ export function Stats({ items }: { items: StatItem[] }) {
         return (
           <div key={r} data-stat-row className="grid gap-3" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
             {items.slice(from, from + count).map((x, i) => (
-              <div key={i} data-stat-tone={x.tone} className="grid content-start gap-1 rounded-xl border border-line bg-panel px-4 py-3.5">
+              <div key={i} data-stat-tone={x.tone} className={cn("grid content-start gap-1", !bare && "rounded-xl border border-line bg-panel px-4 py-3.5")}>
                 <StatValue value={x.value} className={x.tone ? TONE[x.tone] : "text-ink"} />
                 <span className="text-sm font-medium">
                   <Markdown text={x.label} inline />
@@ -193,7 +196,7 @@ const sideUnits = (blocks: DocBlock[]): Unit[] => blocks.flatMap((b): Unit[] => 
  */
 export function Compare({ heads, parts, block }: { heads: string[]; parts: DocBlock[][]; block: (b: DocBlock) => ReactNode }) {
   const [left, right] = parts.map(sideUnits)
-  const unit = (u: Unit) => (typeof u === "string" ? <Markdown text={u} /> : block(u))
+  const unit = (u: Unit) => <InCompare.Provider value={true}>{typeof u === "string" ? <Markdown text={u} /> : block(u)}</InCompare.Provider>
   if (left.length > 1 && left.length === right.length) {
     const n = left.length
     // 狭い画面では1列になるので、左の見出しと項目、右の見出しと項目の順に並べ直す(行の順のままだと左右が交互に混ざる)
@@ -217,7 +220,8 @@ export function Compare({ heads, parts, block }: { heads: string[]; parts: DocBl
               data-row={r}
               className={cn(
                 sideBody,
-                "px-4 py-2 @max-[44rem]/compare:order-(--o)",
+                // 項目は行の線で1つずつ区切るので、箇条書きの点は付けない(点と線の両方で区切らない)。番号付きの箇条書きの番号は残す
+                "px-4 py-2 @max-[44rem]/compare:order-(--o) [&>ul]:list-none [&>ul]:pl-0",
                 r === 0 ? "pt-3" : "@min-[44rem]/compare:border-t @min-[44rem]/compare:border-line/60",
                 r === n - 1 && "pb-3",
                 i > 0 && "border-line @min-[44rem]/compare:border-l",
