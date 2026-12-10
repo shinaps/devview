@@ -5316,7 +5316,7 @@ const checkBoxDiagrams = async ([width, scheme]) => {
       const frame = view.parentElement.getBoundingClientRect()
       const scale = Number(/scale\(([\d.]+)\)/.exec(view.style.transform)?.[1] ?? 1)
       const rect = (e) => ({ x: e.offsetLeft, y: e.offsetTop, w: e.offsetWidth, h: e.offsetHeight })
-      const nodes = [...view.querySelectorAll("[data-node]")].map((e) => ({ id: e.dataset.node, ...rect(e), group: e.dataset.inGroup ?? e.dataset.inLane }))
+      const nodes = [...view.querySelectorAll("[data-node]")].map((e) => ({ id: e.dataset.node, ...rect(e), group: e.dataset.inGroup ?? e.dataset.inLane, oval: !!e.querySelector("[data-case]") }))
       const overlap = []
       for (const a of nodes) for (const b of nodes) if (a.id < b.id && a.x < b.x + b.w - 1 && b.x < a.x + a.w - 1 && a.y < b.y + b.h - 1 && b.y < a.y + a.h - 1) overlap.push(`${a.id}/${b.id}`)
       const outside = nodes.filter((n) => n.x < -1 || n.y < -1 || n.x + n.w > view.offsetWidth + 1 || n.y + n.h > view.offsetHeight + 1).map((n) => n.id)
@@ -5325,7 +5325,9 @@ const checkBoxDiagrams = async ([width, scheme]) => {
       const escaped = nodes.filter((n) => { const g = n.group && frames.get(n.group); return g && (n.x < g.x - 1 || n.y < g.y - 1 || n.x + n.w > g.x + g.w + 1 || n.y + n.h > g.y + g.h + 1) }).map((n) => n.id)
       const byId = new Map(nodes.map((n) => [n.id, n]))
       const pts = (g) => ((g.querySelector("[data-line]")?.getAttribute("d") ?? "").match(/-?[\d.]+/g) ?? []).map(Number).reduce((a, v, i) => (i % 2 ? (a[a.length - 1].y = v, a) : [...a, { x: v, y: 0 }]), [])
-      const onEdge = (p, n) => n && p.x >= n.x - 3 && p.x <= n.x + n.w + 3 && p.y >= n.y - 3 && p.y <= n.y + n.h + 3 && (Math.abs(p.x - n.x) < 3 || Math.abs(p.x - n.x - n.w) < 3 || Math.abs(p.y - n.y) < 3 || Math.abs(p.y - n.y - n.h) < 3 || n.h < 40)
+      // ユースケース(楕円)は、楕円の縁の上なら縁にある(狭い列では、線を楕円の左右の端に上下に並べて入れる)
+      const onOval = (p, n) => n?.oval && Math.abs(Math.hypot((p.x - n.x - n.w / 2) / (n.w / 2), (p.y - n.y - n.h / 2) / (n.h / 2)) - 1) < 0.06
+      const onEdge = (p, n) => onOval(p, n) || n && p.x >= n.x - 3 && p.x <= n.x + n.w + 3 && p.y >= n.y - 3 && p.y <= n.y + n.h + 3 && (Math.abs(p.x - n.x) < 3 || Math.abs(p.x - n.x - n.w) < 3 || Math.abs(p.y - n.y) < 3 || Math.abs(p.y - n.y - n.h) < 3 || n.h < 40)
       const edges = [...view.querySelectorAll("g[data-edge]")].map((g) => ({ ...g.dataset, pts: pts(g), dash: g.querySelector("[data-line]")?.getAttribute("stroke-dasharray") ?? "" }))
       const loose = edges.filter((e) => e.pts.length && !(onEdge(e.pts[0], byId.get(e.from)) || onEdge(e.pts[0], byId.get(e.to))) ).map((e) => `${e.from}→${e.to}`)
       // 線が途中の箱を横切らない(両端の箱は除く)
@@ -5392,7 +5394,7 @@ const checkBoxDiagrams = async ([width, scheme]) => {
           if (outer && along >= 192) rim.push(`${e.from}→${e.to}(${Math.round(along)}px)`)
         }
       }
-      // ユースケース図のアクターが、境界の左右にあるか(本文の列でもアクターを左右の列に並べる)
+      // ユースケース図のアクターが、境界の左右にあるか(本文の列でもアクターを左右の列に並べる。狭い列ではユースケースを境界の中に1列に積む)
       const sys = frames.get("system")
       const sides = sys ? nodes.filter((n) => !n.group).every((n) => n.x + n.w <= sys.x || n.x >= sys.x + sys.w) : false
       // 分岐(decision)の枝が、出口を分けて出るか(1本の横の線を共有すると、どの条件の札がどの枝のものか読めない)
@@ -5411,7 +5413,7 @@ const checkBoxDiagrams = async ([width, scheme]) => {
     if (r.cross.length) fail(`${id} の線が途中の箱を横切る: ${r.cross.slice(0, 3).join(", ")}`)
     if (r.detour.length) fail(`${id} の線が回り込む: ${r.detour.slice(0, 3).join(", ")}`)
     if (r.rim.length) fail(`${id} の線が図の縁を走る: ${r.rim.slice(0, 3).join(", ")}`)
-    if (id === "checkout-usecases" && width >= 1440 && !r.sides) fail(`${id} のアクターが境界の左右に並ばない(本文の列で縦に積んでいる)`)
+    if (id === "checkout-usecases" && !r.sides) fail(`${id} のアクターが境界の左右に並ばない(本文の列で縦に積んでいる)`)
     if (id === "checkout-flow" && r.shared.length) fail(`${id} の分岐の枝が出口を共有する: ${r.shared.join(", ")}`)
     if (id === "order-domain" || id === "reserve-domain") {
       // クラス図は、囲みの中も含めた線全体の回り込み(端どうしを縦横にまっすぐ結ぶより長い分)を 25rem までにし、線どうしを束にしない。

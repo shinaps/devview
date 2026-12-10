@@ -12,8 +12,9 @@ import { roundedPath } from "../lib/path"
 import { useSpecData } from "../lib/store"
 import { cn } from "../lib/utils"
 import { AttachMark, viewTitle } from "../components/ViewModal"
+import { caseColumn } from "../lib/caseColumn"
 import { ActivityDiagram } from "./Activity"
-import { attachWidth } from "./ArchCanvas"
+import { attachWidth, wrapLines } from "./ArchCanvas"
 
 /** 検索の種類のアイコン(CommandPalette) */
 export const DIAGRAM_ICON = { model: Boxes, usecase: PersonStanding, requirement: ClipboardList, activity: Waypoints }
@@ -420,7 +421,8 @@ function ClassDiagram({ m }: { m: ClassModel }) {
 
 const ACTOR_FIG = rem(2.75)
 const CASE_MAX = rem(12)
-const CASE_TEXT = "text-sm font-medium text-ink text-center text-balance whitespace-normal wrap-anywhere"
+// 名前は配置のときに文節の切れ目で行に分ける(wrapLines。ブラウザに折らせると「キャンセル待 / ちに登録する」のように語の途中で折れる)
+const CASE_TEXT = "text-sm font-medium text-ink text-center whitespace-pre"
 
 function Actor({ name, change }: { name: string; change?: ChangeKind }) {
   const tone = change === "new" ? "text-new" : change === "removed" ? "text-err" : change === "modified" ? "text-mod" : "text-ink"
@@ -451,8 +453,9 @@ function UseCaseView({ u }: { u: UseCaseDiagram }) {
       }),
       ...u.cases.map((c) => {
         const name = c.name ?? c.id
-        const inner = Math.min(caseMax, textWidth(name, FONT.sm, 500) + 2)
-        const th = measureText(name, inner, CASE_TEXT) + (c.change ? rem(1.5) : 0)
+        const lines = wrapLines(name, FONT.sm, 500, caseMax).map((l) => l.trim())
+        const inner = Math.max(...lines.map((l) => textWidth(l, FONT.sm, 500))) + 2
+        const th = measureText(lines.join("\n"), inner, CASE_TEXT) + (c.change ? rem(1.5) : 0)
         // 楕円の中に文字の矩形が入る大きさ(内接する矩形は、楕円の幅・高さの約 0.7 倍)
         const w = Math.ceil(Math.max(inner / 0.72, rem(8)))
         const h = Math.ceil(Math.max(th / 0.62, rem(3.25)))
@@ -466,7 +469,7 @@ function UseCaseView({ u }: { u: UseCaseDiagram }) {
           el: (
             <div data-case className={cn("grid h-full place-items-center rounded-[50%] border-[1.5px] bg-raised shadow-xs", BOX_TONE(c.change))}>
               <span className="grid justify-items-center gap-0.5" style={{ width: inner }}>
-                <span className={cn(CASE_TEXT, c.change === "removed" && STRUCK)}>{name}</span>
+                <span className={cn(CASE_TEXT, c.change === "removed" && STRUCK)}>{lines.join("\n")}</span>
                 {c.change && <Change change={c.change} />}
               </span>
             </div>
@@ -511,7 +514,7 @@ function UseCaseView({ u }: { u: UseCaseDiagram }) {
    * 本文の列(縦に流す幅)でも、アクターを左右の列に、ユースケースを境界の中の2列に並べる。ふつうの縦の並べ方では、アクターが上に並び、
    * ユースケースが include の深さごとに1段1つの階段になって縦に長く、遠いアクターへの線が図の縁を走って境界をまたぐ。
    * 列は、使う人のアクター・ほかのユースケースから線を受けないユースケース・受けるユースケース・外から呼ばれる側のアクター(served)の順。
-   * 列の幅に入らなければ、ユースケースの名前を狭く折り返して試し、それでも入らなければふつうの並べ方にする
+   * 列の幅に入らなければ、ユースケースの名前を狭く折り返して試す。それでも入らなければ、ユースケースを境界の中に1列に積む(caseColumn)
    */
   const columns = async (aim: Aim, attach: (g: Graph) => Graph) => {
     if (aim.dir !== "DOWN") return undefined
@@ -538,6 +541,12 @@ function UseCaseView({ u }: { u: UseCaseDiagram }) {
         edges.set(e.id, { pts, labels: [] })
       }
       return { ...L, edges, g }
+    }
+    // 2列が入らない狭い列では、ユースケースを境界の中に1列に積む(ELK を使わずに置く)
+    for (const max of [CASE_MAX, rem(8), rem(7), rem(6)]) {
+      const g = attach(build(max))
+      const L = caseColumn(g.nodes, g.groups, g.edges, actors)
+      if (L.width <= aim.width - 48) return { ...L, g }
     }
     return undefined
   }

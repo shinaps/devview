@@ -82,7 +82,7 @@ export function chunks(text: string): string[] {
  * 行は区切り(chunks)の切れ目でだけ分け、枠より長い1つの区切りだけは、やむを得ず文字の間で分ける。
  * 行末の空白は行に残す(描画では行末の空白は見えず、textContent が元の文字のまま残る)
  */
-function wrapLines(text: string, size: number, weight: number, avail: number): string[] {
+export function wrapLines(text: string, size: number, weight: number, avail: number): string[] {
   const lines: string[] = []
   let cur = ""
   const fits = (s: string) => textWidth(s.trimEnd(), size, weight) <= avail
