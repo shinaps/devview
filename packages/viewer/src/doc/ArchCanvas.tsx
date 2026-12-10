@@ -648,7 +648,11 @@ function placeLabels(paths: Pt[][], labels: (string | undefined)[], obstacles: R
     // 線の上に載せる候補を先に、線の脇に置く候補を後に試す
     const onLine: Rect[] = []
     const beside: Rect[] = []
+    // 手順のラベルは区間ごとに(線の上 → 脇の順で)試し、出発点に近い区間の脇を、遠い区間の線の上より先にする。線の上だけを先に全部試すと、
+    // 出発点のそばの区間はほかの線が近くて載せられず、行き先の手前の短い区間に載っていた(部品カタログの F-9 の ⑤ URL)
+    const byPart: Rect[][] = []
     for (const p of parts) {
+      const [l0, b0] = [onLine.length, beside.length]
       const horiz = same(p.a.y, p.b.y)
       const len = horiz ? Math.abs(p.b.x - p.a.x) : Math.abs(p.b.y - p.a.y)
       // 行き先の矢印の手前は空ける
@@ -678,6 +682,7 @@ function placeLabels(paths: Pt[][], labels: (string | undefined)[], obstacles: R
           for (const x of [p.a.x + 4, p.a.x - w - 4]) beside.push({ x, y: cy - h / 2, w, h })
         }
       }
+      byPart.push(h >= 3 * LABEL_H ? [...beside.slice(b0), ...onLine.slice(l0)] : [...onLine.slice(l0), ...beside.slice(b0)])
     }
     // 隣り合う部品の間の短い線は、どの区間も短すぎて候補が出ない。ラベルを落とさないよう、
     // 一番長い区間の中央の上下に置く候補を足す(部品やほかのラベルとの重なりは penalty で避ける)
@@ -690,7 +695,8 @@ function placeLabels(paths: Pt[][], labels: (string | undefined)[], obstacles: R
     let best: Rect | undefined
     let bestScore = Infinity
     // 3行以上のラベル(手順の要点の文つき)は線の脇を先に試す。線の上に載せると、自分の線が大きな箱を貫いて見える
-    for (const [k, c] of (h >= 3 * LABEL_H ? [...beside, ...onLine] : [...onLine, ...beside]).entries()) {
+    const cands = start && byPart.some((b) => b.length) ? byPart.flat() : h >= 3 * LABEL_H ? [...beside, ...onLine] : [...onLine, ...beside]
+    for (const [k, c] of cands.entries()) {
       const score = penalty(c, i) * 1000 + k
       if (score < bestScore) {
         best = c
@@ -939,6 +945,8 @@ function tighten(n: ElkNode) {
  * 段の間の通常の間(edgeNodeBetweenLayers の 64px)より広い帯だけを詰める
  */
 const GAP_KEEP = rem(5)
+/** 横の線の区間どうしの間に残す高さ(closeGaps)。1行のラベル(22px ほど)を間の縦の線に1つ置ける */
+const LINE_KEEP = rem(2.5)
 /** 中身の範囲の周りの余白。ELK の外側の余白(elk.padding)と同じ */
 const EXT_PAD = rem(1.5)
 /**
@@ -1152,9 +1160,10 @@ async function layoutDir(spec: Spec, sizes: Sizes, dir: Dir, bound: Bound | unde
       const l = reserved.has(i) && !moved.includes(i) ? byIndex.get(i)?.labels?.[0] : undefined
       return l ? { x: l.x!, y: l.y!, w: l.width!, h: l.height! } : undefined
     })
-    // 縦に流す配置では、ゾーンの間などに残る何もない横の帯を詰める(closeGaps)。流れ全体の段に従わせる図(pos)は、続きの図と段の高さを揃えるので詰めない
-    if (dir === "DOWN" && !pos) {
-      const flat = paths.flatMap((p) => p.slice(1).flatMap((b, k) => (Math.abs(b.y - p[k].y) < 0.5 ? [{ lo: b.y, hi: b.y }] : [])))
+    // 縦に流す配置では、ゾーンの間などに残る何もない横の帯を詰める(closeGaps)。流れ全体の段に従わせる続きの手順図(pos)も同じに詰める
+    // (詰めるのは y の向きを保つ写し方なので、部品の上下・左右の並びは変わらず、続きの図どうしの並びも揃ったまま。詰めないと Web と API の間に 300px ほどの空きが残っていた)
+    if (dir === "DOWN") {
+      const flat = paths.flatMap((p) => p.slice(1).flatMap((b, k) => (Math.abs(b.y - p[k].y) < 0.5 ? [{ lo: b.y, hi: b.y, pad: LINE_KEEP / 2 }] : [])))
       const f = closeGaps([...boxes.map((b) => ({ lo: b.y, hi: b.y + b.h })), ...[...zoneBoxes.values()].flatMap((z) => [{ lo: z.y, hi: z.y }, { lo: z.y + z.h, hi: z.y + z.h }]), ...flat, ...elkBoxes.flatMap((b) => (b ? [{ lo: b.y, hi: b.y + b.h }] : []))], GAP_KEEP)
       if (f) {
         const walk = (ns: ElkNode[], was: number, now: number) => {

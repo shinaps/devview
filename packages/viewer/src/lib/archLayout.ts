@@ -303,15 +303,19 @@ export function nudgeLabels(boxes: (Rect | undefined)[], paths: Pt[][], obstacle
  * 縦に流す配置で、何も置かれていない横の帯を keep の高さまで詰める y の写し方。詰める所がなければ undefined。
  * ELK は兄弟のゾーンの間の段に、ゾーンをまたぐ線の曲がる所の分の通り道を取り、ゾーンを詰めた(tighten)後にはその帯が 300px ほど空いたまま残る。
  * blocks は詰めてはいけない縦の範囲(部品・ゾーンの上下の枠・横の線の区間・ELK が置いたラベル)。帯を通るのは縦の線だけなので、縦の線は縮むだけで形は変わらない。
- * 帯の真ん中を削り、上下の物から keep / 2 ずつは空けたままにする
+ * 帯の真ん中を削り、上下の物から keep / 2 ずつは空けたままにする。pad のある物(横の線の区間)は、その物の側だけ pad を空ける:
+ * 線の曲がる所は、続きの手順図などで線ごとに段をずらして何本も並び、間が keep に届かないまま Web と API の間に 300px ほど並んでいた
+ * (部品カタログの F-9)。線どうしの間はラベル1つを縦の線に置ける高さだけ残せばよい
  */
-export function closeGaps(blocks: { lo: number; hi: number }[], keep: number): ((y: number) => number) | undefined {
+export function closeGaps(blocks: { lo: number; hi: number; pad?: number }[], keep: number): ((y: number) => number) | undefined {
   const sorted = [...blocks].sort((a, b) => a.lo - b.lo)
   const cuts: { at: number; d: number }[] = []
   let end = -Infinity
+  let endPad = keep / 2
   for (const b of sorted) {
-    if (Number.isFinite(end) && b.lo - end > keep) cuts.push({ at: end + keep / 2, d: b.lo - end - keep })
-    end = Math.max(end, b.hi)
+    const room = endPad + (b.pad ?? keep / 2)
+    if (Number.isFinite(end) && b.lo - end > room) cuts.push({ at: end + endPad, d: b.lo - end - room })
+    if (b.hi >= end) [end, endPad] = [b.hi, b.hi === end ? Math.max(endPad, b.pad ?? keep / 2) : (b.pad ?? keep / 2)]
   }
   if (!cuts.length) return undefined
   return (y) => {
