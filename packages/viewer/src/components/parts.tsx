@@ -89,7 +89,8 @@ export function RowId({ tone, className, children }: { tone?: Tone; className?: 
 export function ItemHead({ id, tone, aside, children }: { id: string; tone?: Tone; aside?: ReactNode; children: ReactNode }) {
   return (
     <div className="flex items-start gap-x-3 px-4.5 pt-3.5">
-      <RowId tone={tone} className="h-6 min-w-8 flex-none whitespace-nowrap">
+      {/* 色の付かない ID は faint にそろえる(題より先に目に入らないように。色はオレンジの「決めてほしいこと」だけ) */}
+      <RowId tone={tone} className={cn("h-6 min-w-8 flex-none whitespace-nowrap", !tone && "text-faint")}>
         {id}
       </RowId>
       <span className="min-w-0 flex-1 text-base font-semibold">{children}</span>
@@ -609,14 +610,14 @@ function DiffPane({ rows, side, numW, divided, at }: { rows: DiffLine[]; side: "
           {rows.map((r, i) => {
             const cell = r[side]
             if (!cell) return <div key={i} className="col-span-2 h-lh bg-soft" />
-            // 見出しの行番号の行。差分のどこを指しているかを、行番号を数えずに読めるよう、行番号を太く・行番号と行に主の色の地を敷く(左に色の縦線を引くと、生成 AI の UI に典型的な片側の縁取りになる)
+            // 見出しの行番号の行。差分のどこを指しているかを、行番号を数えずに読めるよう、行番号を太く・行番号と行に薄い灰色の地を敷く(主の色はリンクと押せる物だけに使う。左に色の縦線を引くと、生成 AI の UI に典型的な片側の縁取りになる)
             const here = at?.side === side && cell.n === at.n
             return (
               <Fragment key={i}>
-                <span aria-hidden="true" className={cn("sticky left-0 z-[1] pr-2 pl-3 text-right tabular-nums select-none", DIFF_NUM[cell.kind], cell.kind === " " ? "bg-panel" : DIFF_GUTTER[cell.kind], here && "bg-primary-soft font-bold text-ink")}>
+                <span aria-hidden="true" className={cn("sticky left-0 z-[1] pr-2 pl-3 text-right tabular-nums select-none", DIFF_NUM[cell.kind], cell.kind === " " ? "bg-panel" : DIFF_GUTTER[cell.kind], here && "bg-hover font-bold text-ink")}>
                   {cell.n ?? (cell.kind === " " ? "" : cell.kind)}
                 </span>
-                <span data-line={cell.kind} data-at-line={here ? "" : undefined} className={cn("pr-3 whitespace-pre", DIFF_BG[cell.kind], here && "bg-primary-soft")}>
+                <span data-line={cell.kind} data-at-line={here ? "" : undefined} className={cn("pr-3 whitespace-pre", DIFF_BG[cell.kind], here && "bg-hover")}>
                   <CodeLine tokens={cell.tokens} word={cell.word} kind={cell.kind} />
                 </span>
               </Fragment>
@@ -729,10 +730,10 @@ function DiffWrapped({ rows, numW, at }: { rows: DiffLine[]; numW: string; at?: 
           const indent = Math.min(lead.width, 24)
           return (
             <Fragment key={`${i}:${side}`}>
-              <span aria-hidden="true" data-diff-side={side} className={cn("pr-2 pl-3 text-right tabular-nums select-none", DIFF_NUM[cell.kind], cell.kind === " " ? "bg-panel" : DIFF_GUTTER[cell.kind], here && "bg-primary-soft font-bold text-ink", edge)}>
+              <span aria-hidden="true" data-diff-side={side} className={cn("pr-2 pl-3 text-right tabular-nums select-none", DIFF_NUM[cell.kind], cell.kind === " " ? "bg-panel" : DIFF_GUTTER[cell.kind], here && "bg-hover font-bold text-ink", edge)}>
                 {cell.n ?? (cell.kind === " " ? "" : cell.kind)}
               </span>
-              <span data-line={cell.kind} data-diff-side={side} data-at-line={here ? "" : undefined} className={cn("min-w-0 pr-3", DIFF_BG[cell.kind], here && "bg-primary-soft")}>
+              <span data-line={cell.kind} data-diff-side={side} data-at-line={here ? "" : undefined} className={cn("min-w-0 pr-3", DIFF_BG[cell.kind], here && "bg-hover")}>
                 {/* 印は、この行の字の高さの中(段の高さではなく)に置く。反対側の行だけが折り返して段が伸びたときに、折り返していない側に印を出さない */}
                 <span className="relative block" style={{ paddingLeft: `${indent + WRAP_INDENT}ch`, textIndent: `-${WRAP_INDENT}ch` }}>
                   <span aria-hidden="true" data-diff-cont className={cn("absolute top-[1lh] bottom-0 -left-3 w-3 bg-current opacity-50", DIFF_NUM[cell.kind])} style={{ maskImage: CONT_MARK, maskRepeat: "repeat-y", maskSize: "0.75rem 1lh" }} />
