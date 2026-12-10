@@ -1,5 +1,5 @@
 import { embedGroups, FIGURE_LABEL, LIST_KINDS, parseDoc, parseInlineArch, type DocBlock, type ListKind, type Question, type Spec, type Story, type View, viewTables } from "@shinaps/devview-schema"
-import { createContext, Fragment, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from "react"
+import { createContext, Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { Card, Checks, chipsClass, CodeBlock, ColumnLink, HScroll, ItemHead, itemBody, RefChip, RowId, STATES_COLUMN_ATTR } from "../components/parts"
 import { CodeFence } from "../components/CodeFence"
 import { Toc } from "../components/Shell"
@@ -52,6 +52,10 @@ export function Doc() {
   // 見出しの id は目次と同じ outline で文書全体を通して決め、ブロックごとに渡す(同じ見出しが別のブロックにあっても一意になる)
   const heads = useMemo(() => outline(model), [model])
   const idsOf = (block: number | "end") => heads.filter((h) => h.block === block).map((h) => h.id)
+  // タブの題は文書の題にする(どの文書でも「devview」だと、複数の文書を開いたときに区別できない)
+  useEffect(() => {
+    document.title = `${f.title} — devview`
+  }, [f.title])
   return (
     // 本文の列は画面の中央に置き(左右に目次と同じ幅の余白)、目次は右端に留める。画面が狭いときは目次を畳む
     // 大きく見る画面で選んだ図の向きは、文書ごとに覚える
@@ -64,8 +68,9 @@ export function Doc() {
         <Column>
           <header className="mb-6">
             <h1 className="text-xl font-semibold tracking-[-0.02em]">{f.title}</h1>
-            <ReviewSummary />
             {f.summary && <p className="mt-1.5 text-base text-muted-foreground">{f.summary}</p>}
+            {/* 照合の件数は要約の後に置く(題と、題を説明する1行の間に挟むと、2つが離れる) */}
+            <ReviewSummary />
           </header>
           {/* data-doc-id は部品の画像のファイル名に使う(lib/capture) */}
           <article data-doc-id={f.id} className="text-base leading-[1.8]">
@@ -460,15 +465,19 @@ function DecisionCard({ id }: { id: string }) {
 
 /**
  * 未決事項。決めてほしいこと・誰がいつまでに決めるか・推す案とその理由・案(数で比べるなら表)・対象。
- * 推す案は、問いのすぐ下の1文「案n を推す。理由」と、案の名前の太さと色のない「推す案」の字だけで示す
- * (塗り・ピル・枠で示すと最初に目に入るのが飾りになり、比べる中身より先に読まれる)。案の名前は1文の中で繰り返さない
+ * 推す案は、問いのすぐ下の1文「案n を推す。理由」だけで示す。案の名前を太くしたり「推す案」の字を添えたりしない
+ * (同じ1つの事実を3か所で言うと、案の一覧がカードでいちばん強い所になり、問いより先に目に入る。
+ * 案の比較の表では、太字は「その列でいちばん良い値」の意味だけにする)。案の名前は1文の中で繰り返さない
  */
 function QuestionCard({ id }: { id: string }) {
   const { model } = useSpecData()
   const q = model.questions.get(id)!
   // 推す案の番号が案の数を超える(check が知らせる)ときは、推す案はないものとして理由だけを出す
   const rec = q.recommend && q.recommend <= q.options.length ? q.recommend : undefined
-  const table = q.metrics.length > 0 && q.options.length > 0
+  // どの案にも値のない項目は列ごと出さない(「—」だけの列は比べる材料にならない。check が知らせる)。
+  // 値のある項目が1つもなければ、表ではなく案の一覧で出す
+  const metrics = q.metrics.filter((m) => q.options.some((o) => o.values?.[m.name] !== undefined))
+  const table = metrics.length > 0 && q.options.length > 0
   return (
     <Card data-ref={id}>
       {/* 決めてほしいことの ID だけオレンジにする(系全体で、オレンジは「決めてほしいこと」の色) */}
@@ -493,12 +502,12 @@ function QuestionCard({ id }: { id: string }) {
         )}
         {(rec || q.reason) && (
           <p data-reason className="text-base leading-relaxed">
-            {rec && <span className="font-semibold">案{rec} を推す。</span>}
+            {rec && <>案{rec} を推す。</>}
             {q.reason && <Prose text={q.reason} />}
           </p>
         )}
         {table ? (
-          <OptionTable q={q} rec={rec} />
+          <OptionTable q={q} metrics={metrics} />
         ) : (
           q.options.length > 0 && (
             // 案どうしは余白で区切る(案ごとに枠で囲むと、カードの枠の中に枠が並ぶ)
@@ -508,7 +517,7 @@ function QuestionCard({ id }: { id: string }) {
                   <OptionNo n={i + 1} />
                   <span className="grid gap-0.5">
                     <span className="flex flex-wrap items-baseline gap-x-2">
-                      <OptionName rec={rec === i + 1}>{o.title}</OptionName>
+                      <OptionName>{o.title}</OptionName>
                     </span>
                     <ProsCons pros={o.pros} cons={o.cons} />
                   </span>
@@ -528,20 +537,13 @@ function OptionNo({ n }: { n: number }) {
   return <span className="font-mono text-fine text-faint">案{n}</span>
 }
 
-/** 案の名前。推す案は太くし、色のない「推す案」の字を添える */
-function OptionName({ rec, children }: { rec: boolean; children: string }) {
+/** 案の名前。推す案かどうかで見た目を変えない(推す案は問いの下の1文で言う) */
+function OptionName({ children }: { children: string }) {
+  // 案の名前は語の切れ目で折る(1文字ずつ折れる日本語は「オンデマンドのま/ま」のように語の途中で切れる)
   return (
-    <>
-      {/* 案の名前は語の切れ目で折る(1文字ずつ折れる日本語は「オンデマンドのま/ま」のように語の途中で切れる) */}
-      <span data-option-name className={cn("[word-break:auto-phrase]", rec ? "font-semibold" : "font-medium")}>
-        {children}
-      </span>
-      {rec && (
-        <span data-recommend className="flex-none text-fine font-semibold">
-          推す案
-        </span>
-      )}
-    </>
+    <span data-option-name className="font-medium [word-break:auto-phrase]">
+      {children}
+    </span>
   )
 }
 
@@ -571,16 +573,17 @@ function ProsCons({ pros, cons }: { pros?: string; cons?: string }) {
 
 /**
  * 案を数で比べる表。行が案、列が項目(案が増えても行が増えるだけで、推す案が画面の外に出ない。案の長所・短所も行の名前の下に入り、案の情報が1か所にまとまる)。
- * 数は右揃え・桁区切り・等幅の数字で桁をそろえ、下に列の最大を 100% にした灰色の棒を置く(8倍の差のような大きさを、桁を数えずに見せる)。
- * 棒は大きさだけを見せ、良し悪しは数の太さだけで示す(良い向き better、既定は小さいほど良い。並んだら全部)。
- * 緑は文書全体で「新規」の意味なので使わない。良い向きは画面から分からないので、列の見出しに単位と並べて書く
+ * 数は右揃え・桁区切り・等幅の数字で桁をそろえる(差の大きさは桁で読める)。良し悪しは数の太さだけで示す(良い向き better、既定は小さいほど良い。並んだら全部)。
+ * 数の下に大きさの棒を置かない(小さいほど良い列では、いちばん長い棒がいちばん悪い値になり、棒の長さと良し悪しの向きが列ごとに逆に読める)。
+ * 緑は文書全体で「新規」の意味なので使わない。良い向きは、既定と違う「多いほど良い」の列だけ見出しに書く
+ * (全部の列に書くと、同じ言葉が並んで見出しの高さの半分を占める。月額・工数・遅延のように、比べる数の多くは少ないほど良い)
  */
-function OptionTable({ q, rec }: { q: Question; rec?: number }) {
-  const cols = q.metrics.map((m) => {
+function OptionTable({ q, metrics }: { q: Question; metrics: Question["metrics"] }) {
+  const cols = metrics.map((m) => {
     const nums = q.options.map((o) => o.values?.[m.name]).filter((v): v is number => v !== undefined)
     // 向きを書かなければ小さいほど良い(部品の量と同じ。月額・工数・遅延など、比べる数の多くがそうなので)
     const best = new Set(nums).size > 1 ? ((m.better ?? "lower") === "lower" ? Math.min(...nums) : Math.max(...nums)) : undefined
-    return { best, max: Math.max(0, ...nums) }
+    return { best }
   })
   return (
     // 項目が多くて列に入らないときだけ横に送る(続きがあることは HScroll の送るボタンで示す)
@@ -591,16 +594,11 @@ function OptionTable({ q, rec }: { q: Question; rec?: number }) {
           <TableHead className="pl-0">
             <span className="sr-only">案</span>
           </TableHead>
-          {q.metrics.map((m) => (
+          {metrics.map((m) => (
             <TableHead key={m.name} data-metric-head={m.name} className="px-2 text-right align-bottom font-normal whitespace-normal [word-break:auto-phrase] last:pr-0">
               <span className="block text-sm font-medium text-ink">{m.name}</span>
               {m.unit && <span className="block text-fine">{m.unit}</span>}
-              {/* 良い向きは、列が狭いときだけ「少ないほど/良い」の切れ目で折る(項目が多くても横に送らずに入るように。語の途中では折らない) */}
-              <span className="block text-fine [word-break:keep-all]">
-                {(m.better ?? "lower") === "lower" ? "少ないほど" : "多いほど"}
-                <wbr />
-                良い
-              </span>
+              {m.better === "higher" && <span className="block text-fine whitespace-nowrap">多いほど良い</span>}
             </TableHead>
           ))}
         </TableRow>
@@ -608,16 +606,18 @@ function OptionTable({ q, rec }: { q: Question; rec?: number }) {
       <TableBody>
         {q.options.map((o, i) => (
           <TableRow key={i} data-option-row={i + 1}>
-            <TableCell className="min-w-36 pl-0 text-sm [word-break:auto-phrase]">
+            {/* 案の列は 16rem を取り、残りを数の列で分ける(取らないと、入らない分を案の列が全部引き受けて、名前と長所・短所が文節ごとに折れる)。
+                入らなければ表ごと横に送る */}
+            <TableCell className="min-w-[16rem] pl-0 text-sm [word-break:auto-phrase]">
               <span className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-2">
                 <OptionNo n={i + 1} />
                 <span className="grid justify-items-start gap-0.5">
-                  <OptionName rec={rec === i + 1}>{o.title}</OptionName>
+                  <OptionName>{o.title}</OptionName>
                   <ProsCons pros={o.pros} cons={o.cons} />
                 </span>
               </span>
             </TableCell>
-            {q.metrics.map((m, k) => {
+            {metrics.map((m, k) => {
               const v = o.values?.[m.name]
               const best = v !== undefined && v === cols[k].best
               return (
@@ -627,12 +627,9 @@ function OptionTable({ q, rec }: { q: Question; rec?: number }) {
                       —
                     </span>
                   ) : (
-                    <>
-                      <span data-num className={cn("block text-right text-base whitespace-nowrap tabular-nums", best && "font-bold")}>
-                        {v.toLocaleString("ja-JP")}
-                      </span>
-                      <span data-bar aria-hidden="true" className="mt-1 block h-1 bg-line-2" style={{ width: `${cols[k].max > 0 ? (Math.max(0, v) / cols[k].max) * 100 : 0}%` }} />
-                    </>
+                    <span data-num className={cn("block text-right text-base whitespace-nowrap tabular-nums", best && "font-bold")}>
+                      {v.toLocaleString("ja-JP")}
+                    </span>
                   )}
                 </TableCell>
               )

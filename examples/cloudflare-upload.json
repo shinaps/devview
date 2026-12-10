@@ -656,7 +656,7 @@
       },
       {
         "target": "thumbs",
-        "status": "missing",
+        "status": "diff",
         "note": "wrangler の設定にキューのバインディングが残っている。",
         "code": [
           {
