@@ -1,6 +1,6 @@
 import { diffSides, lineInDiff, PROVIDERS, STATUS_LABEL, type ChangeKind, type CodeRef, type ComponentKind, type ComponentStatus, type Provider, type ReviewStatusKind } from "@shinaps/devview-schema"
 import { cva, type VariantProps } from "class-variance-authority"
-import { Activity, AppWindow, Archive, ChevronLeft, ChevronRight, ArrowDownToLine, ArrowUpFromLine, Bot, Box, ChartColumnBig, CircleAlert, CircleCheck, CircleDashed, Clock, Cpu, Database, DatabaseZap, FileJson, Globe, IdCard, KeyRound, Layers, ListOrdered, LockKeyhole, Monitor, OctagonX, RadioTower, Sparkles, Split, SquareDashed, SquareTerminal, TriangleAlert, type LucideIcon, Waves, Workflow, WrapText } from "lucide-react"
+import { Activity, AppWindow, Archive, ChevronLeft, ChevronRight, ArrowDownToLine, ArrowUpFromLine, Bot, Box, ChartColumnBig, CircleAlert, CircleCheck, CircleMinus, Clock, Cpu, Database, DatabaseZap, FileJson, Globe, IdCard, KeyRound, Layers, ListOrdered, LockKeyhole, Monitor, OctagonX, RadioTower, Sparkles, Split, SquareDashed, SquareTerminal, TriangleAlert, type LucideIcon, Waves, Workflow, WrapText } from "lucide-react"
 import { Fragment, useCallback, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type ReactElement, type ReactNode } from "react"
 import { isInkIcon } from "../lib/cloudIcons"
 import type { Rect } from "../lib/geom"
@@ -131,66 +131,76 @@ export function CardFoot({ children }: { children: ReactNode }) {
 }
 
 /**
- * フィールド表の列の幅。短い値(名前・型・キーなど)は余白があるかぎり折り返さず、
- * 長い型だけが上限を超えたところで折り返す。説明は残りの幅を使う。
- */
-const COL_TRACK = {
-  name: "fit-content(16rem)",
-  label: "fit-content(14rem)",
-  type: "fit-content(28rem)",
-  key: "max-content",
-  status: "max-content",
-  desc: "minmax(12rem,1fr)",
-} as const
-type FieldCol = keyof typeof COL_TRACK
-/**
  * 並べた表どうしで列の位置をそろえる列の幅。widths は測った列の幅(px、セルの余白込み)で、最後に説明の列(残りの幅)を足す。
- * 幅に余裕があれば各列は測った幅になる。足りないときは、どの表でも同じ割合(測った幅の比)で縮める
- * (下限を中身の最小の幅にすると、表ごとに中身が違うので縮み方が変わり、同じカードの中で列の始まりがずれる)
+ * 名前・型などの識別子の列は測った幅のまま縮めない(縮めると識別子が「payment_ / method」と途中で折れ、型が「string / → integer」と矢印の前で折れる)。
+ * 説明の列は desc 以上の残りの幅をすべて取る。fit は表を3列以上で並べられる最小の幅で、これより狭い表は説明を名前の下の行に回す(FieldTable)。
+ * 測った幅は中身から決まるので、同じ中身から測ったカードどうし(1つの埋め込みに並べたテーブル・1枚の API の表)は、列の始まりがそろう
  */
-export function sharedTracks(widths: number[], desc = 192) {
-  const total = widths.reduce((a, w) => a + w, 0) + desc
-  const share = (w: number) => `${((w / total) * 100).toFixed(2)}%`
-  return [...widths.map((w) => `minmax(min(${Math.ceil(w)}px,${share(w)}),${Math.ceil(w)}px)`), `minmax(min(${desc}px,${share(desc)}),1fr)`].join(" ")
+export function sharedTracks(widths: number[], desc = rem(14)) {
+  const fixed = widths.map((w) => Math.ceil(w))
+  return { tracks: [...fixed.map((w) => `${w}px`), `minmax(${desc}px,1fr)`].join(" "), fit: fixed.reduce((a, w) => a + w, 0) + desc }
 }
+export type Tracks = ReturnType<typeof sharedTracks>
 
-/** 列の幅の並び(grid-template-columns)。表を並べる親が、列をそろえるために使う */
-const fieldTracks = (cols: FieldCol[]) => cols.map((c) => COL_TRACK[c]).join(" ")
+/** 狭い表の積み方: 1行目に名前と型(と札)、2行目に説明。狭い画面(max-md)と、説明の列が残らない幅の表(data-stacked)で同じ形にする */
+const STACKED = cn(
+  "block [&_tbody]:block",
+  "[&_tr]:flex [&_tr]:flex-wrap [&_tr]:items-baseline [&_tr]:gap-x-3 [&_tr]:gap-y-1 [&_tr]:border-b [&_tr]:border-line [&_tr]:px-4.5 [&_tr]:py-2.5 [&_tr:last-child]:border-b-0",
+  "[&_td]:border-0 [&_td]:p-0 [&_td:empty]:hidden [&_td:last-child]:basis-full",
+  "[&_tr[data-change]_td]:bg-transparent [&_tr[data-change=new]]:bg-new/8 [&_tr[data-change=modified]]:bg-mod/8 [&_tr[data-change=removed]]:bg-err/8",
+)
+const STACKED_MD = cn(
+  "max-md:block max-md:[&_tbody]:block",
+  "max-md:[&_tr]:flex max-md:[&_tr]:flex-wrap max-md:[&_tr]:items-baseline max-md:[&_tr]:gap-x-3 max-md:[&_tr]:gap-y-1 max-md:[&_tr]:border-b max-md:[&_tr]:border-line max-md:[&_tr]:px-4.5 max-md:[&_tr]:py-2.5 max-md:[&_tr:last-child]:border-b-0",
+  "max-md:[&_td]:border-0 max-md:[&_td]:p-0 max-md:[&_td:empty]:hidden max-md:[&_td:last-child]:basis-full",
+  "max-md:[&_tr[data-change]_td]:bg-transparent max-md:[&_tr[data-change=new]]:bg-new/8 max-md:[&_tr[data-change=modified]]:bg-mod/8 max-md:[&_tr[data-change=removed]]:bg-err/8",
+)
 
 /**
  * フィールド表。罫線と、変更のある行の地の色を持つ。
  * 列の幅を中身に合わせるため、広い画面では表をグリッドで並べる(table の自動レイアウトは、説明が長いと短い列まで折り返す)。
- * 狭い画面では1行目に名前と型、2行目に説明の形に積む。
+ * 狭い画面と、名前と型を折らずに並べると説明の列が残らない幅(tracks.fit)では、1行目に名前と型、2行目に説明の形に積む。
+ * 列の幅(tracks)は呼び出し側が中身から測って渡す。別々のカードの表どうしで列の位置をそろえるため
+ * (カードは別の要素なので、1つのグリッドには乗せられない)
  */
-/**
- * tracks を渡すと、列の幅(grid-template-columns)をそれで決める。別々のカードの表どうしで列の位置をそろえるときに、
- * 呼び出し側が全部の表の中身から測った幅を渡す(カードは別の要素なので、1つのグリッドには乗せられない)
- */
-export function FieldTable({ cols, tracks, children }: { cols: FieldCol[]; tracks?: string; children: ReactNode }) {
+export function FieldTable({ tracks, children }: { tracks: Tracks; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const [stacked, setStacked] = useState(false)
+  const { fit } = tracks
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const update = () => setStacked(el.clientWidth > 0 && el.clientWidth < fit)
+    update()
+    const ro = new ResizeObserver(update)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [fit])
   return (
-    <Table
-      style={{ "--cols": tracks ?? fieldTracks(cols) } as CSSProperties}
-      className={cn(
-        "md:block md:[&_tbody]:grid md:[&_tbody]:grid-cols-(--cols) md:[&_tr]:contents",
-        // 変わった行は、名前の横のピルと行の地の色で示す(行の左に色の縦線を引くと、生成 AI の UI に典型的な片側の縁取りになる)。
-        // 広い画面では tr が contents で箱を持たないので、地の色は td に塗る
-        "[&_tr[data-change=new]_td]:bg-new/8 [&_tr[data-change=modified]_td]:bg-mod/8 [&_tr[data-change=removed]_td]:bg-err/8",
-        // 削除する行は名前と型に取り消し線を引く(説明は理由を読めるよう線を引かない)
-        // 名前は inline-flex の中にあり、取り消し線が子に伝わらないので code にも直接引く
-        "[&_tr[data-change=removed]_td:not(:last-child)]:line-through [&_tr[data-change=removed]_td:not(:last-child)]:decoration-err/70 [&_tr[data-change=removed]_td:first-child_code]:line-through [&_tr[data-change=removed]_td:first-child_code]:decoration-err/70",
-        "max-md:block max-md:[&_tbody]:block",
-        "max-md:[&_tr]:flex max-md:[&_tr]:flex-wrap max-md:[&_tr]:items-baseline max-md:[&_tr]:gap-x-3 max-md:[&_tr]:gap-y-1 max-md:[&_tr]:border-b max-md:[&_tr]:border-line max-md:[&_tr]:px-4.5 max-md:[&_tr]:py-2.5 max-md:[&_tr:last-child]:border-b-0",
-        "max-md:[&_td]:border-0 max-md:[&_td]:p-0 max-md:[&_td:empty]:hidden max-md:[&_td:last-child]:basis-full",
-        "max-md:[&_tr[data-change]_td]:bg-transparent max-md:[&_tr[data-change=new]]:bg-new/8 max-md:[&_tr[data-change=modified]]:bg-mod/8 max-md:[&_tr[data-change=removed]]:bg-err/8",
-      )}
-    >
-      <TableBody>{children}</TableBody>
-    </Table>
+    <div ref={ref} data-field-table data-stacked={stacked || undefined}>
+      <Table
+        style={{ "--cols": tracks.tracks } as CSSProperties}
+        className={cn(
+          !stacked && "md:block md:[&_tbody]:grid md:[&_tbody]:grid-cols-(--cols) md:[&_tr]:contents",
+          // 変わった行は、名前の横のピルと行の地の色で示す(行の左に色の縦線を引くと、生成 AI の UI に典型的な片側の縁取りになる)。
+          // 広い画面では tr が contents で箱を持たないので、地の色は td に塗る
+          "[&_tr[data-change=new]_td]:bg-new/8 [&_tr[data-change=modified]_td]:bg-mod/8 [&_tr[data-change=removed]_td]:bg-err/8",
+          // 色の地の上では faint の文字(任意・NULL・→・└)が 4.5:1 を割るので、1段濃くする
+          "[&_tr[data-change]_.text-faint]:text-muted-foreground",
+          // 削除する行は名前と型に取り消し線を引く(説明は理由を読めるよう線を引かない)
+          // 名前は inline-flex の中にあり、取り消し線が子に伝わらないので code にも直接引く
+          "[&_tr[data-change=removed]_td:not(:last-child)]:line-through [&_tr[data-change=removed]_td:not(:last-child)]:decoration-err/70 [&_tr[data-change=removed]_td:first-child_code]:line-through [&_tr[data-change=removed]_td:first-child_code]:decoration-err/70",
+          stacked ? STACKED : STACKED_MD,
+        )}
+      >
+        <TableBody>{children}</TableBody>
+      </Table>
+    </div>
   )
 }
 
 /** 識別子を「.」や「/」の後ろでだけ折り返せるようにする(単語の途中で切らない) */
-function breakable(text: string) {
+export function breakable(text: string) {
   const parts = text.split(/(?<=[./_·])/)
   return parts.flatMap((p, i) => (i < parts.length - 1 ? [p, <wbr key={i} />] : [p]))
 }
@@ -418,7 +428,8 @@ export function ImpactOf({ id, className }: { id: string; className?: string }) 
 const REVIEW_META: Record<ReviewStatusKind, { label: string; icon: LucideIcon; className: string }> = {
   ok: { label: REVIEW_LABEL.ok, icon: CircleCheck, className: "text-new" },
   diff: { label: REVIEW_LABEL.diff, icon: CircleAlert, className: "text-err" },
-  missing: { label: REVIEW_LABEL.missing, icon: CircleDashed, className: "text-mod" },
+  // 未実装は「欠けている」と形で読める印にする(点線の丸は読み込み中にも、ガントチャートの未着手にも見える)
+  missing: { label: REVIEW_LABEL.missing, icon: CircleMinus, className: "text-mod" },
 }
 
 /** 実装レビューの状態。アイコンと色で示し、label なしでは文字を出さない(行の中など狭い所用) */
@@ -433,11 +444,15 @@ export function ReviewMark({ status, label, className }: { status: ReviewStatusK
   )
 }
 
-/** 要素IDから実装レビューの状態を引いて出す。レビューがなければ何も出さない */
-export function ReviewOf({ id, label, className }: { id: string; label?: boolean; className?: string }) {
+/**
+ * 要素IDから実装レビューの状態を引いて出す。レビューがなければ何も出さない。
+ * onlyIssues は「設計どおり」を出さない(API・テーブルのカードの見出し。合っているのが普通で、全カードに出ると違うカードが埋もれる。
+ * 合っている件数は文書の頭の照合の要約と実装レビューの一覧に出る)
+ */
+export function ReviewOf({ id, label, onlyIssues, className }: { id: string; label?: boolean; onlyIssues?: boolean; className?: string }) {
   const { model } = useSpecData()
   const r = model.review.get(id)
-  return r ? <ReviewMark status={r.status} label={label} className={className} /> : null
+  return r && !(onlyIssues && r.status === "ok") ? <ReviewMark status={r.status} label={label} className={className} /> : null
 }
 
 /** コードの場所。右クリックでパスをコピーできる */
@@ -583,6 +598,15 @@ export const DIFF_BG = { "-": "bg-err/10", "+": "bg-new/10", "~": "bg-mod/10", "
 /** 留めた行番号の地。下のコードが透けないよう、地の色に差分の色を重ねた不透明な色にする */
 const DIFF_GUTTER = { "-": "bg-[color-mix(in_srgb,var(--color-err)_10%,var(--color-panel))]", "+": "bg-[color-mix(in_srgb,var(--color-new)_10%,var(--color-panel))]", " ": "bg-panel" }
 export const DIFF_NUM = { "-": "text-err", "+": "text-new", "~": "text-mod", " ": "text-faint" }
+/**
+ * 見出しの行番号が指す行の、行番号と行の見た目。行番号を太くし、地で示す(主の色はリンクと押せる物だけに使う。左に色の縦線を引くと、生成 AI の UI に典型的な片側の縁取りになる)。
+ * 足した行・消した行は、行の地と行番号の色を区分のまま残し、行番号の地だけを区分の色の濃い版にする(灰の地で上書きすると、指している行が足した行か消した行か読めなくなる)。
+ * 元からある行は区分の色がないので灰の地
+ */
+const DIFF_HERE_GUTTER = { "-": "bg-[color-mix(in_srgb,var(--color-err)_24%,var(--color-panel))]", "+": "bg-[color-mix(in_srgb,var(--color-new)_24%,var(--color-panel))]", " ": "bg-hover text-ink" }
+/** 行番号の色と地。指す行かどうかで地を選び分ける(同じ要素に2つの地を並べて上書きさせない) */
+const gutterClass = (kind: DiffCell["kind"], here: boolean) => cn(DIFF_NUM[kind], here ? cn("font-bold", DIFF_HERE_GUTTER[kind]) : kind === " " ? "bg-panel" : DIFF_GUTTER[kind])
+const hereLine = (kind: DiffCell["kind"]) => kind === " " && "bg-hover"
 
 /**
  * 片側を横に動かしたら、もう片側を同じ位置にする。動かされた側の scroll では動かし返さない:
@@ -621,14 +645,14 @@ function DiffPane({ rows, side, numW, divided, at }: { rows: DiffLine[]; side: "
           {rows.map((r, i) => {
             const cell = r[side]
             if (!cell) return <div key={i} className="col-span-2 h-lh bg-soft" />
-            // 見出しの行番号の行。差分のどこを指しているかを、行番号を数えずに読めるよう、行番号を太く・行番号と行に薄い灰色の地を敷く(主の色はリンクと押せる物だけに使う。左に色の縦線を引くと、生成 AI の UI に典型的な片側の縁取りになる)
+            // 見出しの行番号の行。差分のどこを指しているかを、行番号を数えずに読めるようにする(hereGutter)
             const here = at?.side === side && cell.n === at.n
             return (
               <Fragment key={i}>
-                <span aria-hidden="true" className={cn("sticky left-0 z-[1] pr-2 pl-3 text-right tabular-nums select-none", DIFF_NUM[cell.kind], cell.kind === " " ? "bg-panel" : DIFF_GUTTER[cell.kind], here && "bg-hover font-bold text-ink")}>
+                <span aria-hidden="true" className={cn("sticky left-0 z-[1] pr-2 pl-3 text-right tabular-nums select-none", gutterClass(cell.kind, here))}>
                   {cell.n ?? (cell.kind === " " ? "" : cell.kind)}
                 </span>
-                <span data-line={cell.kind} data-at-line={here ? "" : undefined} className={cn("pr-3 whitespace-pre", DIFF_BG[cell.kind], here && "bg-hover")}>
+                <span data-line={cell.kind} data-at-line={here ? "" : undefined} className={cn("pr-3 whitespace-pre", DIFF_BG[cell.kind], here && hereLine(cell.kind))}>
                   <CodeLine tokens={cell.tokens} word={cell.word} kind={cell.kind} />
                 </span>
               </Fragment>
@@ -756,10 +780,10 @@ function DiffWrapped({ rows, numW, at }: { rows: DiffLine[]; numW: string; at?: 
           const indent = Math.min(lead.width, 24)
           return (
             <Fragment key={`${i}:${side}`}>
-              <span aria-hidden="true" data-diff-side={side} className={cn("pr-2 pl-3 text-right tabular-nums select-none", DIFF_NUM[cell.kind], cell.kind === " " ? "bg-panel" : DIFF_GUTTER[cell.kind], here && "bg-hover font-bold text-ink", edge)}>
+              <span aria-hidden="true" data-diff-side={side} className={cn("pr-2 pl-3 text-right tabular-nums select-none", gutterClass(cell.kind, here), edge)}>
                 {cell.n ?? (cell.kind === " " ? "" : cell.kind)}
               </span>
-              <span data-line={cell.kind} data-diff-side={side} data-at-line={here ? "" : undefined} className={cn("min-w-0 pr-3", DIFF_BG[cell.kind], here && "bg-hover")}>
+              <span data-line={cell.kind} data-diff-side={side} data-at-line={here ? "" : undefined} className={cn("min-w-0 pr-3", DIFF_BG[cell.kind], here && hereLine(cell.kind))}>
                 {/* 印は、この行の字の高さの中(段の高さではなく)に置く。反対側の行だけが折り返して段が伸びたときに、折り返していない側に印を出さない */}
                 <span className="relative block" style={{ paddingLeft: `${indent + WRAP_INDENT}ch`, textIndent: `-${WRAP_INDENT}ch` }}>
                   <span aria-hidden="true" data-diff-cont className={cn("absolute top-[1lh] bottom-0 -left-3 w-3 bg-current opacity-50", DIFF_NUM[cell.kind])} style={{ maskImage: CONT_MARK, maskRepeat: "repeat-y", maskSize: "0.75rem 1lh" }} />

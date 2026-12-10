@@ -4,7 +4,7 @@ import { FileJson } from "lucide-react"
 import { createContext, Fragment, useContext, useMemo, type ReactNode } from "react"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { TableCell, TableRow } from "@/components/ui/table"
-import { Card, CardFoot, CardHead, CardTitle, Change, Checks, chipsClass, FieldTable, FieldTree, FieldType, IMPACT_WORD, ImpactOf, KindIcon, Pill, RefChip, ReviewOf, sharedTracks, StatesMark, STRUCK, Tag, Was } from "../components/parts"
+import { Card, CardFoot, CardHead, CardTitle, Change, Checks, chipsClass, FieldTable, FieldTree, FieldType, IMPACT_WORD, ImpactOf, KindIcon, Pill, RefChip, ReviewOf, sharedTracks, StatesMark, STRUCK, Tag, type Tracks, Was } from "../components/parts"
 import { cn } from "@/lib/utils"
 import { BADGE_CHROME, FONT, rem, textWidth, useFontsVersion } from "../lib/measure"
 import { CHANGE_LABEL } from "../lib/model"
@@ -48,15 +48,12 @@ export function CardGroupProvider({ ids, children }: { ids: string[]; children: 
   return <CardGroup.Provider value={ids}>{children}</CardGroup.Provider>
 }
 
-/** 型の列の上限。これより長い型は折り返す(長い型1つのために、ほかの行の説明の列を狭めない) */
-const TYPE_CAP = rem(12)
-
 /**
  * テーブルのカードの列の幅(名前・型・札・説明)。カードは別々の要素で1つのグリッドに乗せられないので、
  * 同じ埋め込みに並べたテーブルの中身から幅を測って、そのどのカードにも同じ幅を渡す(カードごとに中身に合わせると、型や説明の列の始まりがカードごとにずれる)。
- * 上限は名前 16rem・型 12rem で、それを超える名前や型は折り返す
+ * 名前と型は折らない。並べると説明の列が残らない幅なら、説明を名前の下の行に回す(FieldTable)
  */
-function useTableTracks(t0: Table): string {
+function useTableTracks(t0: Table): Tracks {
   const { model } = useSpecData()
   const group = useContext(CardGroup)
   const fonts = useFontsVersion()
@@ -86,9 +83,9 @@ function useTableTracks(t0: Table): string {
         if (c.fields?.length) walk(t, c.fields, depth + 1)
       })
     for (const t of tables) walk(t, t.columns, 0)
-    // 幅に余裕があれば、どのカードの列も測った幅になる。狭いときは、どのカードも同じ割合で縮めるので、そろったまま説明の列が残る
-    const track = (w: number, cap = Infinity) => Math.min(w + SLACK, cap) + CELL_PAD
-    return sharedTracks([track(name, rem(16)), track(type, TYPE_CAP), track(tag)], rem(12))
+    // どのカードの列も測った幅になる(名前・型は折らない)。説明の列が残らない幅のカードは、どれも説明を下の行に回す
+    const track = (w: number) => w + SLACK + CELL_PAD
+    return sharedTracks([track(name), track(type), track(tag)])
     // fonts は中では使わないが、文字の形を読み終えたら測り直すために依存に入れる
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [model, fonts, group, t0])
@@ -183,8 +180,13 @@ function KeyTag({ k, table, names, pk, struck }: { k: string; table: string; nam
     for (const td of cells) td.animate([{ backgroundColor: "var(--color-hover)" }, { backgroundColor: "transparent" }], { duration: 1600, easing: "ease-out" })
   }
   return (
-    <Hint hint={`${hint}(押すと ${target} へ移る)`} render={<button type="button" onClick={jump} className="cursor-pointer rounded-md hover:opacity-80" />}>
-      <Tag className={cn(!struck && "underline decoration-dotted underline-offset-2", tone)}>{k}</Tag>
+    // 押すと移る札は、ほかの押せるチップ(部品・F-1)と同じく枠と、指を置いたときの地で示す
+    // (点線の下線は「指を置くと説明が出る」だけの物の印。押せる物と説明だけの物を同じ印にしない)
+    <Hint
+      hint={`${hint}(押すと ${target} へ移る)`}
+      render={<button type="button" data-key-link onClick={jump} className="inline-flex cursor-pointer items-center rounded-md border border-line bg-panel px-1.5 text-xs leading-5 text-foreground hover:bg-hover" />}
+    >
+      <span className={tone}>{k}</span>
     </Hint>
   )
 }
@@ -202,14 +204,15 @@ function KeyMark({ item, table, names, pk }: { item: KeyItem; table: string; nam
 }
 
 /**
- * 分割・クラスタの要約の1つ。札は表の列の札と同じ文字(パーティション・クラスタ)にする
+ * 分割・クラスタの要約の1つ。見出しは表の列の札と同じ文字(パーティション・クラスタ)にする
  * (要約だけ別の言葉で書くと、表の札と同じものだと結び付けて読めない)。意味は指を置くと出る
  */
 function LayoutPart({ k, cols, sep }: { k: "PART" | "CLUSTER"; cols: string[]; sep: string }) {
   return (
     <span data-layout-key={k} className="inline-flex flex-wrap items-center gap-1.5">
+      {/* 見出しは「保持期限」と同じ灰の文字にする(札の形は列のキーにだけ使う。見出しまで札にすると列の札と同じ物に見える) */}
       <Hint hint={KEY_HINT[k]}>
-        <Tag>{keyLabel(k)}</Tag>
+        <span className="text-muted-foreground">{keyLabel(k)}</span>
       </Hint>
       {cols.map((c, i) => (
         <span key={c} className="inline-flex items-center gap-1.5">
@@ -245,7 +248,8 @@ export function IndexColumns({ columns }: { columns: string[] }) {
  */
 function IndexLine({ x }: { x: IndexDef }) {
   const b = (x.change === "modified" && x.before) || {}
-  const struck = x.change === "removed" && STRUCK
+  // 消した索引は、テーブルの消した列と同じく取り消し線を列の並びにだけ引く(削除の印はピル)。札と名前はそのまま灰で読めるようにする
+  const removed = x.change === "removed"
   const was = b.columns && b.columns.join() !== x.columns.join() ? b.columns : undefined
   const kind = (u?: boolean) => (u ? "UQ" : "IDX")
   return (
@@ -257,10 +261,10 @@ function IndexLine({ x }: { x: IndexDef }) {
               <Tag>{kind(x.unique)}</Tag>
             </Was>
           ) : (
-            <Tag className={cn(struck)}>{kind(x.unique)}</Tag>
+            <Tag>{kind(x.unique)}</Tag>
           )}
         </Hint>
-        <code data-index-cols className={cn("text-ink", struck)}>
+        <code data-index-cols className={cn(removed ? `text-muted-foreground ${STRUCK}` : "text-ink")}>
           <Was was={was && <IndexColumns columns={was} />}>
             <span>
               <IndexColumns columns={x.columns} />
@@ -268,7 +272,7 @@ function IndexLine({ x }: { x: IndexDef }) {
           </Was>
         </code>
         {/* 索引の名前は括弧に入れる(列の並びと同じ等幅で続けると、どこまでが列でどこからが名前か読めない) */}
-        {x.name && <code data-index-name className={cn("text-xs wrap-anywhere", struck)}>({x.name})</code>}
+        {x.name && <code data-index-name className="text-xs wrap-anywhere">({x.name})</code>}
         {x.change && <Change change={x.change} />}
       </p>
       {/* 説明はどの索引でも次の行に字下げして置く(新規と削除で置き方がそろい、どの索引の説明かが読める) */}
@@ -278,6 +282,16 @@ function IndexLine({ x }: { x: IndexDef }) {
         </p>
       )}
     </div>
+  )
+}
+
+/** 置き場所の名前。テーブルとバケットで同じに出す(片方だけにあると、同じ一覧の中で別の種類の情報に見える) */
+function StoreName({ store }: { store: string }) {
+  const { model } = useSpecData()
+  return (
+    <span data-store className="text-sm text-muted-foreground">
+      {model.components.get(store)?.name ?? store}
+    </span>
   )
 }
 
@@ -322,11 +336,9 @@ export function TableCard({ t }: { t: Table }) {
         <StoreIcon store={t.store} />
         <CardTitle removed={t.change === "removed"}>{t.name}</CardTitle>
         {/* 置き場所(BigQuery のデータセットなど)。同じ名前のテーブルが層ごとにあっても、どこの表か分かるように */}
-        <span data-store className="text-sm text-muted-foreground">
-          {model.components.get(t.store)?.name ?? t.store}
-        </span>
+        <StoreName store={t.store} />
         <Change change={t.change} />
-        <ReviewOf id={t.name} label />
+        <ReviewOf id={t.name} label onlyIssues />
         <ImpactOf id={t.name} />
         {t.file && <code className="min-w-0 text-xs wrap-anywhere text-muted-foreground">{t.file}</code>}
       </CardHead>
@@ -354,7 +366,7 @@ export function TableCard({ t }: { t: Table }) {
           ))}
         </div>
       )}
-      <FieldTable cols={["name", "type", "key", "desc"]} tracks={tracks}>
+      <FieldTable tracks={tracks}>
         <FieldTree
           items={t.columns}
           row={(c, name, path) => {
@@ -438,8 +450,9 @@ export function BucketCard({ b }: { b: Bucket }) {
       <CardHead>
         <StoreIcon store={b.store} />
         <CardTitle removed={b.change === "removed"}>{b.name}</CardTitle>
+        <StoreName store={b.store} />
         <Change change={b.change} />
-        <ReviewOf id={b.name} label />
+        <ReviewOf id={b.name} label onlyIssues />
         <ImpactOf id={b.name} />
       </CardHead>
       {/* キーの形は見出しの下に名前を付けて出す(見出しの行の照合・影響のチップの後ろに並べると、何の文字列か分からない) */}

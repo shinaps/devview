@@ -1,0 +1,359 @@
+{
+ "feature": {
+  "id": "data-extreme",
+  "title": "極端なデータ",
+  "summary": "長い名前と多い行の API と表",
+  "updated": "2026-12-11"
+ },
+ "components": [
+  {
+   "id": "app",
+   "name": "アプリ",
+   "kind": "client"
+  },
+  {
+   "id": "api",
+   "name": "API",
+   "kind": "worker"
+  },
+  {
+   "id": "db",
+   "name": "DB",
+   "kind": "db"
+  }
+ ],
+ "connections": [
+  {
+   "from": "app",
+   "to": "api",
+   "label": "呼ぶ"
+  },
+  {
+   "from": "api",
+   "to": "db",
+   "label": "読み書き"
+  }
+ ],
+ "stories": [],
+ "endpoints": [
+  {
+   "id": "E-1",
+   "method": "POST",
+   "path": "/v2/customers/{customer_id}/notification_preferences/overrides/bulk_update",
+   "component": "api",
+   "summary": "通知の設定を一度にまとめて上書きする。",
+   "change": "new",
+   "request": [
+    {
+     "name": "customer_notification_preference_override_reason",
+     "type": "string",
+     "required": true,
+     "desc": "通知の設定を上書きした理由。運用者が問い合わせ対応で変えたときに残す",
+     "change": "new"
+    },
+    {
+     "name": "payment_method_fingerprint_v2",
+     "renamedFrom": "legacy_payment_source_fingerprint",
+     "type": "string",
+     "desc": "支払い手段の指紋",
+     "change": "modified"
+    },
+    {
+     "name": "metadata",
+     "type": "Record<string, Array<{ key: string; value: string | number | null }>>",
+     "desc": "任意の付帯情報",
+     "change": "modified",
+     "before": {
+      "type": "Record<string, string>"
+     }
+    },
+    {
+     "name": "line_item_00_amount_including_tax",
+     "type": "integer",
+     "desc": "0番目の明細の税込み金額(最小の通貨単位)。割引の前の金額"
+    },
+    {
+     "name": "line_item_01_amount_including_tax",
+     "type": "integer",
+     "desc": "1番目の明細の税込み金額(最小の通貨単位)。割引の前の金額"
+    },
+    {
+     "name": "line_item_02_amount_including_tax",
+     "type": "integer",
+     "desc": "2番目の明細の税込み金額(最小の通貨単位)。割引の前の金額"
+    },
+    {
+     "name": "line_item_03_amount_including_tax",
+     "type": "integer",
+     "desc": "3番目の明細の税込み金額(最小の通貨単位)。割引の前の金額"
+    },
+    {
+     "name": "line_item_04_amount_including_tax",
+     "type": "integer",
+     "desc": "4番目の明細の税込み金額(最小の通貨単位)。割引の前の金額"
+    },
+    {
+     "name": "line_item_05_amount_including_tax",
+     "type": "integer",
+     "desc": "5番目の明細の税込み金額(最小の通貨単位)。割引の前の金額"
+    },
+    {
+     "name": "line_item_06_amount_including_tax",
+     "type": "integer",
+     "desc": "6番目の明細の税込み金額(最小の通貨単位)。割引の前の金額"
+    },
+    {
+     "name": "line_item_07_amount_including_tax",
+     "type": "integer",
+     "desc": "7番目の明細の税込み金額(最小の通貨単位)。割引の前の金額"
+    },
+    {
+     "name": "line_item_08_amount_including_tax",
+     "type": "integer",
+     "desc": "8番目の明細の税込み金額(最小の通貨単位)。割引の前の金額"
+    },
+    {
+     "name": "line_item_09_amount_including_tax",
+     "type": "integer",
+     "desc": "9番目の明細の税込み金額(最小の通貨単位)。割引の前の金額"
+    },
+    {
+     "name": "line_item_10_amount_including_tax",
+     "type": "integer",
+     "desc": "10番目の明細の税込み金額(最小の通貨単位)。割引の前の金額"
+    },
+    {
+     "name": "line_item_11_amount_including_tax",
+     "type": "integer",
+     "desc": "11番目の明細の税込み金額(最小の通貨単位)。割引の前の金額"
+    },
+    {
+     "name": "line_item_12_amount_including_tax",
+     "type": "integer",
+     "desc": "12番目の明細の税込み金額(最小の通貨単位)。割引の前の金額"
+    },
+    {
+     "name": "line_item_13_amount_including_tax",
+     "type": "integer",
+     "desc": "13番目の明細の税込み金額(最小の通貨単位)。割引の前の金額"
+    },
+    {
+     "name": "line_item_14_amount_including_tax",
+     "type": "integer",
+     "desc": "14番目の明細の税込み金額(最小の通貨単位)。割引の前の金額"
+    },
+    {
+     "name": "line_item_15_amount_including_tax",
+     "type": "integer",
+     "desc": "15番目の明細の税込み金額(最小の通貨単位)。割引の前の金額"
+    },
+    {
+     "name": "line_item_16_amount_including_tax",
+     "type": "integer",
+     "desc": "16番目の明細の税込み金額(最小の通貨単位)。割引の前の金額"
+    },
+    {
+     "name": "line_item_17_amount_including_tax",
+     "type": "integer",
+     "desc": "17番目の明細の税込み金額(最小の通貨単位)。割引の前の金額"
+    },
+    {
+     "name": "line_item_18_amount_including_tax",
+     "type": "integer",
+     "desc": "18番目の明細の税込み金額(最小の通貨単位)。割引の前の金額"
+    },
+    {
+     "name": "line_item_19_amount_including_tax",
+     "type": "integer",
+     "desc": "19番目の明細の税込み金額(最小の通貨単位)。割引の前の金額"
+    },
+    {
+     "name": "line_item_20_amount_including_tax",
+     "type": "integer",
+     "desc": "20番目の明細の税込み金額(最小の通貨単位)。割引の前の金額"
+    },
+    {
+     "name": "line_item_21_amount_including_tax",
+     "type": "integer",
+     "desc": "21番目の明細の税込み金額(最小の通貨単位)。割引の前の金額"
+    },
+    {
+     "name": "line_item_22_amount_including_tax",
+     "type": "integer",
+     "desc": "22番目の明細の税込み金額(最小の通貨単位)。割引の前の金額"
+    },
+    {
+     "name": "line_item_23_amount_including_tax",
+     "type": "integer",
+     "desc": "23番目の明細の税込み金額(最小の通貨単位)。割引の前の金額"
+    },
+    {
+     "name": "line_item_24_amount_including_tax",
+     "type": "integer",
+     "desc": "24番目の明細の税込み金額(最小の通貨単位)。割引の前の金額"
+    },
+    {
+     "name": "line_item_25_amount_including_tax",
+     "type": "integer",
+     "desc": "25番目の明細の税込み金額(最小の通貨単位)。割引の前の金額"
+    },
+    {
+     "name": "line_item_26_amount_including_tax",
+     "type": "integer",
+     "desc": "26番目の明細の税込み金額(最小の通貨単位)。割引の前の金額"
+    },
+    {
+     "name": "line_item_27_amount_including_tax",
+     "type": "integer",
+     "desc": "27番目の明細の税込み金額(最小の通貨単位)。割引の前の金額"
+    },
+    {
+     "name": "line_item_28_amount_including_tax",
+     "type": "integer",
+     "desc": "28番目の明細の税込み金額(最小の通貨単位)。割引の前の金額"
+    },
+    {
+     "name": "line_item_29_amount_including_tax",
+     "type": "integer",
+     "desc": "29番目の明細の税込み金額(最小の通貨単位)。割引の前の金額"
+    }
+   ],
+   "response": {
+    "status": "200",
+    "fields": [
+     {
+      "name": "updated_notification_preference_override_ids",
+      "type": "Array<string>",
+      "desc": "上書きした設定の ID"
+     }
+    ]
+   },
+   "errors": [
+    {
+     "status": "422",
+     "code": "notification_preference_override_reason_too_long",
+     "desc": "理由が長すぎる",
+     "change": "new"
+    }
+   ],
+   "calls": [
+    {
+     "from": "app",
+     "to": "api",
+     "label": "まとめて上書きする"
+    },
+    {
+     "to": "db",
+     "label": "履歴を残す"
+    }
+   ]
+  }
+ ],
+ "data": {
+  "tables": [
+   {
+    "store": "db",
+    "name": "customer_notification_preference_overrides_history",
+    "desc": "上書きの履歴。",
+    "accessedBy": [
+     "api"
+    ],
+    "change": "new",
+    "columns": [
+     {
+      "name": "id",
+      "type": "BIGINT",
+      "key": "PK"
+     },
+     {
+      "name": "customer_notification_preference_override_id",
+      "type": "BIGINT",
+      "key": "FK"
+     },
+     {
+      "name": "customer_notification_preference_override_reason",
+      "type": "VARCHAR(2048) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci",
+      "desc": "理由"
+     },
+     {
+      "name": "previous_value_snapshot_00_serialized_json",
+      "type": "JSON",
+      "desc": "変える前の値"
+     },
+     {
+      "name": "previous_value_snapshot_01_serialized_json",
+      "type": "JSON",
+      "desc": "変える前の値"
+     },
+     {
+      "name": "previous_value_snapshot_02_serialized_json",
+      "type": "JSON",
+      "desc": "変える前の値"
+     },
+     {
+      "name": "previous_value_snapshot_03_serialized_json",
+      "type": "JSON",
+      "desc": "変える前の値"
+     },
+     {
+      "name": "previous_value_snapshot_04_serialized_json",
+      "type": "JSON",
+      "desc": "変える前の値"
+     },
+     {
+      "name": "previous_value_snapshot_05_serialized_json",
+      "type": "JSON",
+      "desc": "変える前の値"
+     },
+     {
+      "name": "previous_value_snapshot_06_serialized_json",
+      "type": "JSON",
+      "desc": "変える前の値"
+     },
+     {
+      "name": "previous_value_snapshot_07_serialized_json",
+      "type": "JSON",
+      "desc": "変える前の値"
+     },
+     {
+      "name": "previous_value_snapshot_08_serialized_json",
+      "type": "JSON",
+      "desc": "変える前の値"
+     },
+     {
+      "name": "previous_value_snapshot_09_serialized_json",
+      "type": "JSON",
+      "desc": "変える前の値"
+     },
+     {
+      "name": "previous_value_snapshot_10_serialized_json",
+      "type": "JSON",
+      "desc": "変える前の値"
+     },
+     {
+      "name": "previous_value_snapshot_11_serialized_json",
+      "type": "JSON",
+      "desc": "変える前の値"
+     },
+     {
+      "name": "created_at",
+      "type": "TIMESTAMP"
+     }
+    ],
+    "indexes": [
+     {
+      "name": "index_overrides_history_on_customer_override_id_and_created_at",
+      "columns": [
+       "customer_notification_preference_override_id",
+       "created_at DESC"
+      ],
+      "change": "new"
+     }
+    ]
+   }
+  ],
+  "buckets": []
+ },
+ "decisions": [],
+ "questions": []
+}
