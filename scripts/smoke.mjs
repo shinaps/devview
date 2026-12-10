@@ -695,6 +695,27 @@ figureSchemaChecks((m) => failures.push(`[量と木の図] ${m}`))
     const [g] = parseDoc("```chart\n段階 | A\n" + xs.map((x, i) => `${x} | ${i}`).join("\n") + "\n```")
     if (chartTimes(g.chart)) fail(`時刻でない横軸 ${xs.join(" / ")} が時間の軸に読まれる(等間隔の文字の軸にならない)`)
   }
+  // ID の重なりは、どの種類のどこと重なったかを両方とも言う(図・クラス図・見るべき所も同じ名前空間)
+  const dupView = validate({ ...base, doc: "x", components: [{ id: "api", name: "API", kind: "worker" }], views: [{ id: "api", title: "v" }] }).errors.find((e) => e.path === "views.0.id")
+  if (!dupView || !/部品\(components\.0\.id\)/.test(dupView.message) || !/図\(views\)\(views\.0\.id\)/.test(dupView.message)) fail(`部品と図の ID の重なりで、重なった両方の場所を言わない(${dupView?.message})`)
+  const dupFocus = validate({ ...base, doc: "x", components: [{ id: "R-1", name: "R", kind: "worker" }], review: { focus: [{ id: "R-1", title: "t", aspect: "ux" }] } }).errors.find((e) => e.path === "review.focus.0.id")
+  if (!dupFocus?.message.includes("components.0.id")) fail(`見るべき所と部品の ID の重なりで、相手の場所を言わない(${dupFocus?.message})`)
+  // 状態遷移図に結んだ列(column:)の値と図の状態のずれ: 図にない値・列にない状態は注意、ない列はエラー、値のない列は values を書くよう注意
+  const stTable = (values) => ({ components: [{ id: "db", name: "DB", kind: "db" }], data: { tables: [{ store: "db", name: "orders", columns: [{ name: "status", type: "TEXT", ...(values ? { values } : {}) }] }] } })
+  const stDoc = (col) => "```devview orders\n```\n\n```states\ncolumn: " + col + "\npending -> paid: 支払い\npaid -> shiped: 発送\n```"
+  const [stBlock] = parseDoc(stDoc("orders.status")).filter((b) => b.type === "states")
+  if (stBlock?.column !== "orders.status" || stBlock.bad.length || stBlock.edges.length !== 2) fail(`状態遷移図の column: の行が、遷移の行と分けて読まれない(${JSON.stringify(stBlock)})`)
+  const stWarn = validate({ ...base, ...stTable(["pending", "paid", "shipped"]), doc: stDoc("orders.status") }).warnings.map((w) => w.message).join(" / ")
+  if (!/値 shipped が状態遷移図にありません/.test(stWarn) || !/状態 shiped が列 orders\.status の values にありません/.test(stWarn)) fail(`列の値と状態遷移図の状態のずれを check が両方とも知らせない(${stWarn})`)
+  if (validate({ ...base, ...stTable(["pending", "paid", "shiped"]), doc: stDoc("orders.status") }).warnings.some((w) => w.message.includes("状態遷移図"))) fail("列の値と状態遷移図の状態が揃っているのに、check がずれを知らせる")
+  // 始まり・終わりの印 [*] は状態として数えない(列の値と照らさない)。[*] -> [*] は書けない
+  if (validate({ ...base, ...stTable(["pending", "paid", "shiped"]), doc: stDoc("orders.status").replace("pending -> paid", "[*] -> pending\npending -> paid").replace("発送\n```", "発送\nshiped -> [*]\n```") }).warnings.some((w) => w.message.includes("状態遷移図"))) fail("状態遷移図の始まり・終わりの印 [*] を、列の値と照らす状態として数える")
+  if (!validate({ ...base, doc: "```states\n[*] -> [*]\n```" }).errors.some((e) => e.message.includes("[*] -> [*]"))) fail("「[*] -> [*]」を check がエラーにしない")
+  if (!validate({ ...base, ...stTable(["pending"]), doc: stDoc("orders.nothing") }).errors.some((e) => e.message.includes("column: orders.nothing"))) fail("状態遷移図の column: のない列を check がエラーにしない")
+  if (!validate({ ...base, ...stTable(), doc: stDoc("orders.status") }).warnings.some((w) => w.message.includes("values"))) fail("値(values)のない列を結んだ状態遷移図で、check が values を書くよう知らせない")
+  // 時刻・時間の条件(timer)だけで分かれる分岐の線は、条件のない線として注意しない
+  const timerAct = { id: "wait", lanes: [{ id: "a" }], nodes: [{ id: "w", kind: "decision", label: "待つ", lane: "a" }, { id: "x", lane: "a" }, { id: "y", lane: "a" }], edges: [{ from: "w", to: "x", label: "届いた" }, { from: "w", to: "y", timer: "30分たったら" }] }
+  if (validate({ ...base, doc: "```devview wait\n```", activities: [timerAct] }).warnings.some((w) => w.message.includes("条件(label"))) fail("timer だけを書いた分岐の線を、条件のない線として check が知らせる")
 }
 
 // .devview/ の中で check すると、既定の .devview が見つからない。1つ上で実行するよう案内する
@@ -2480,6 +2501,48 @@ const checkErLayout = async () => {
   })
   if (!o.inside && (o.top < 0 || o.top > 40 || Math.abs(o.mid) > 2)) fail(`大きく見るで開いた直後に、全体が枠に入らず、図の上端・中央からも始まらない(上 ${Math.round(o.top)}px・中心のずれ ${Math.round(o.mid)}px)`)
   await page.keyboard.press("Escape")
+  // 状態遷移図に結んだ列(orders.status): ER 図の列の札は列名の欄に収まり、押すと本文のその状態遷移図が画面に出る。図の上には列のチップ
+  const mark = er.locator('[data-states-mark="orders.status"]')
+  if (!(await mark.count())) fail("状態遷移図に結んだ列 orders.status に、ER 図で状態遷移図へ移る札がない")
+  else {
+    const fit = await mark.evaluate((m) => m.getBoundingClientRect().right <= m.closest("[data-col]").getBoundingClientRect().right + 0.5 && m.scrollWidth <= m.clientWidth + 1)
+    if (!fit) fail("ER 図の列の、状態遷移図へ移る札が箱からはみ出すか文字が切れる")
+    await mark.click()
+    const states = page.locator('main [data-states-column="orders.status"]')
+    const shown = await until(() => states.evaluate((s) => { const r = s.getBoundingClientRect(); return r.top >= 0 && r.top < innerHeight }), 3000)
+    if (!shown) fail("ER 図の列の札を押しても、結んだ状態遷移図が画面に出ない")
+    if (!(await states.locator('[data-states-column-chip] [data-copy="orders"]').count())) fail("列に結んだ状態遷移図の上に、列のチップ(押すとテーブルへ移る)がない")
+    // 始まり([*] -> pending)は黒丸1つ、終わり(shipped・cancelled -> [*])は二重丸が終わる状態ごとに。
+    // 自分自身への遷移(pending -> pending)は箱の外へ出る輪で描かれ、そのラベルはどの状態の箱にも重ならない
+    const g = await states.evaluate((s) => {
+      const svg = s.querySelector("svg[role=img]")
+      const boxes = [...svg.querySelectorAll("rect.fill-raised")].map((r) => r.getBoundingClientRect())
+      const loop = [...svg.querySelectorAll("[data-state-edge]")].find((p) => p.dataset.from === p.dataset.to)
+      const lb = loop && svg.querySelector(`[data-state-label="${loop.dataset.stateEdge}"] rect`)?.getBoundingClientRect()
+      const lr = loop?.getBoundingClientRect()
+      const over = (a, b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1
+      return {
+        start: svg.querySelectorAll("[data-state-start]").length,
+        end: svg.querySelectorAll("[data-state-end]").length,
+        loop: !!loop && !!lr && ((b) => !!b && (lr.right > b.right + 8 || lr.left < b.left - 8 || lr.top < b.top - 8 || lr.bottom > b.bottom + 8))(svg.querySelector(`[data-state="${CSS.escape(loop.dataset.from)}"] rect`)?.getBoundingClientRect()),
+        label: !!lb && !boxes.some((b) => over(lb, b)),
+      }
+    })
+    if (g.start !== 1 || g.end !== 2) fail(`状態遷移図の始まり・終わりの印の数が違う(始まり ${g.start}・終わり ${g.end}。1 と 2 のはず)`)
+    if (!g.loop) fail("状態遷移図の自分自身への遷移(pending -> pending)が、箱の外へ出る輪で描かれない")
+    if (!g.label) fail("状態遷移図の自分自身への遷移のラベルが、状態の箱に重なる")
+  }
+  // 時刻・時間の条件(timer): 手順図の線のラベルと自分自身への手順の行、アクティビティ図の線に時計の印が出て、ラベルの文字は切れない
+  const f12 = page.locator('main [data-ref="F-12"]').first()
+  await f12.scrollIntoViewIfNeeded().catch(() => {})
+  if (!(await until(async () => (await f12.locator("[data-timer-tag]").count()) >= 2, 5000))) fail("timer を書いた手順(F-12)の線のラベルと自分自身への手順の行に、時計の札が出ない")
+  else {
+    const cut = await f12.evaluate((f) => [...f.querySelectorAll("[data-timer-tag]")].filter((t) => t.scrollWidth > t.clientWidth + 1 || t.parentElement.scrollWidth > t.parentElement.clientWidth + 1).map((t) => t.textContent))
+    if (cut.length) fail(`手順図の時計の札か、そのラベルの文字が切れる: ${cut.join(", ")}`)
+  }
+  const act = page.locator('main [data-ref="payment-wait"]').first()
+  await act.scrollIntoViewIfNeeded().catch(() => {})
+  if (!(await until(async () => (await act.locator("svg [data-timer]").count()) > 0, 5000))) fail("timer を書いたアクティビティ図の線(payment-wait)に時計の印が出ない")
   // どの ER 図も、図の幅が枠(本文の列)をはみ出さない。線の両端は、どれも両端のテーブルの左右の辺の上にある
   // (削除する関係・参照先を変えた関係の線も、その列の箱から出る。er-moved はその材料)。
   // 線は、両端のほかのテーブルの箱を通らない。両端の行の高さが揃った、向かい合う箱どうしの線は、曲がりのない水平の直線
@@ -3974,8 +4037,11 @@ const checkText = async (file, [width, zoom]) => {
       for (const l of labels) {
         counts.stateLabel++
         const c = { x: (l.r.left + l.r.right) / 2, y: (l.r.top + l.r.bottom) / 2 }
-        const own = Math.min(...(paths[l.i] ?? []).map((p) => Math.hypot(p.x - c.x, p.y - c.y)))
-        if (!(own <= 3)) bad.push(`状態遷移図のラベル「${l.name}」が自分の矢印の上にない(${Math.round(own)}px 離れる)`)
+        // 自分自身への遷移のラベルは、箱の横の輪の外に輪と接するほど近くに置く(輪の上に乗せると、輪の中の箱の縁に重なる)
+        const loop = ends[l.i]?.from === ends[l.i]?.to
+        const edge = (p) => Math.hypot(Math.max(l.r.left - p.x, 0, p.x - l.r.right), Math.max(l.r.top - p.y, 0, p.y - l.r.bottom))
+        const own = Math.min(...(paths[l.i] ?? []).map((p) => (loop ? edge(p) : Math.hypot(p.x - c.x, p.y - c.y))))
+        if (!(own <= (loop ? 12 : 3))) bad.push(`状態遷移図のラベル「${l.name}」が自分の${loop ? "輪のそば" : "矢印の上"}にない(${Math.round(own)}px 離れる)`)
         const g = grow(l.r)
         const inside = (p) => p.x > g.left && p.x < g.right && p.y > g.top && p.y < g.bottom
         paths.forEach((ps, j) => j !== l.i && ps.some(inside) && bad.push(`状態遷移図のラベル「${l.name}」の上か脇(${GAP}px 以内)を別の矢印(${j + 1}本目)が通る`))

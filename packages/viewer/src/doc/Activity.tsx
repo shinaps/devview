@@ -1,4 +1,5 @@
 import type { Activity, ActivityNode } from "@shinaps/devview-schema"
+import { Clock } from "lucide-react"
 import { Change, STRUCK } from "../components/parts"
 import { AttachMark, viewTitle } from "../components/ViewModal"
 import { useSpecData } from "../lib/store"
@@ -54,6 +55,12 @@ const GAP = rem(2)
 const LANE_STEP = rem(0.5)
 const LABEL_H = rem(1.25)
 const LABEL_PAD = rem(0.5)
+/** 時刻・時間の条件(timer)の時計の印の大きさと、後ろの文字との間 */
+const CLOCK = FONT.fine
+const CLOCK_GAP = 2
+/** 線の札の文字: 時刻の条件と分岐の条件を1つの札に並べる(時刻の条件は時計の印を頭に付けて見分ける) */
+const edgeText = (e: Activity["edges"][number]) => [e.timer, e.label].filter(Boolean).join(" ")
+const edgeLabelWidth = (e: Activity["edges"][number]) => textWidth(edgeText(e), FONT.fine, 600) + LABEL_PAD + (e.timer ? CLOCK + CLOCK_GAP : 0)
 /** 線と、通り道の判定で避ける箱との間 */
 const CLEAR = rem(0.5)
 
@@ -68,7 +75,7 @@ type Laid = {
   dir: Aim["dir"]
   lanes: { id: string; name: string; rect: Rect; head: Rect }[]
   nodes: (Placed & { rect: Rect })[]
-  edges: { i: number; from: string; to: string; pts: Pt[]; label?: { text: string } & Rect; change?: Activity["edges"][number]["change"] }[]
+  edges: { i: number; from: string; to: string; pts: Pt[]; label?: { text: string; clock: boolean } & Rect; change?: Activity["edges"][number]["change"] }[]
 }
 
 /** 手順の画面での大きさ(幅・高さ)。並列の棒は配置のあとで長さを決める */
@@ -193,7 +200,7 @@ function layout(a: Activity, dir: Aim["dir"], { max, pad, min }: Fit, titles: (i
   const inU = (e: (typeof edges)[number]) => (isBar(P(e.to).n.kind) ? clampTo(P(e.to), P(e.from).cu) : P(e.to).cu)
 
   // 段の間を通る横の線の組。出る線は元ごと、遠くから入る線は行き先ごとにまとめ(同じ元から分かれる線は幹を共有する)、組ごとに高さをずらす
-  const labelMain = (t: string) => (down ? LABEL_H : textWidth(t, FONT.fine, 600) + LABEL_PAD)
+  const labelMain = (e: Activity["edges"][number]) => (down ? LABEL_H : edgeLabelWidth(e))
   const isBack = (i: number) => back.has(i)
   const jump = (i: number) => rowOf.get(edges[i].to)! - rowOf.get(edges[i].from)!
   const gapGroups = Array.from({ length: rows + 1 }, () => new Map<string, number>())
@@ -202,7 +209,7 @@ function layout(a: Activity, dir: Aim["dir"], { max, pad, min }: Fit, titles: (i
     const r = rowOf.get(e.from)!
     const g = gapGroups[r + 1]
     if (!g.has(`o:${e.from}`)) g.set(`o:${e.from}`, g.size)
-    if (e.label) gapLabel[r + 1] = Math.max(gapLabel[r + 1], labelMain(e.label))
+    if (e.label || e.timer) gapLabel[r + 1] = Math.max(gapLabel[r + 1], labelMain(e))
     if (isBack(i) || jump(i) > 1) {
       const t = rowOf.get(e.to)!
       const g2 = gapGroups[t]
@@ -283,7 +290,7 @@ function layout(a: Activity, dir: Aim["dir"], { max, pad, min }: Fit, titles: (i
       // 条件の札: 分かれた枝が行き先へ向かう線の脇(縦に流すなら右、横に流すなら下)の、段の間の横の線のすぐ先。
       // まっすぐ下りる枝も同じ高さにする(元の箱のすぐ下に置くと、隣の枝へ分かれる横の線に重なる)
       const pt = xy({ u: pts.length > 2 ? pts[2].u : pts[0].u, v: y1 })
-      const label = e.label ? { text: e.label, x: pt.x + rem(0.25), y: pt.y + rem(0.125), w: textWidth(e.label, FONT.fine, 600) + LABEL_PAD, h: LABEL_H } : undefined
+      const label = e.label || e.timer ? { text: edgeText(e), clock: !!e.timer, x: pt.x + rem(0.25), y: pt.y + rem(0.125), w: edgeLabelWidth(e), h: LABEL_H } : undefined
       return { i, from: e.from, to: e.to, pts: pts.map(xy), label, change: e.change }
     }),
   }
@@ -370,9 +377,14 @@ export function ActivityDiagram({ a }: { a: Activity }) {
                   <path data-line d={roundedPath(e.pts, rem(0.5))} fill="none" stroke="currentColor" strokeWidth={1.5} strokeDasharray={e.change === "removed" ? "2 3" : undefined} />
                   {m && <path data-mark d={m.d} fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinejoin="round" />}
                   {e.label && (
-                    <text data-label x={e.label.x + LABEL_PAD / 2} y={e.label.y + e.label.h / 2} dominantBaseline="central" {...HALO} className="fill-muted-foreground text-fine font-semibold">
-                      {e.label.text}
-                    </text>
+                    <>
+                      {e.label.clock && (
+                        <Clock data-timer x={e.label.x + LABEL_PAD / 2} y={e.label.y + (e.label.h - CLOCK) / 2} width={CLOCK} height={CLOCK} strokeWidth={2.5} className="text-ink" aria-label="時刻・時間の条件" />
+                      )}
+                      <text data-label x={e.label.x + LABEL_PAD / 2 + (e.label.clock ? CLOCK + CLOCK_GAP : 0)} y={e.label.y + e.label.h / 2} dominantBaseline="central" {...HALO} className="fill-muted-foreground text-fine font-semibold">
+                        {e.label.text}
+                      </text>
+                    </>
                   )}
                 </g>
               )

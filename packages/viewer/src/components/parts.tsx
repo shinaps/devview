@@ -1,6 +1,6 @@
 import { diffSides, lineInDiff, PROVIDERS, ReviewStatus, STATUS_LABEL, type ChangeKind, type CodeRef, type ComponentKind, type ComponentStatus, type Impact, type Provider, type ReviewStatusKind } from "@shinaps/devview-schema"
 import { cva, type VariantProps } from "class-variance-authority"
-import { Activity, AppWindow, Archive, ArrowDownToLine, ArrowUpFromLine, Bot, Box, ChartColumnBig, CircleAlert, CircleCheck, CircleDashed, Cpu, Database, OctagonX, TriangleAlert, DatabaseZap, FileCode, FileJson, Globe, IdCard, KeyRound, Layers, ListOrdered, LockKeyhole, Monitor, RadioTower, Sparkles, Split, SquareDashed, SquareTerminal, Waves, Zap, type LucideIcon } from "lucide-react"
+import { Activity, AppWindow, Archive, ArrowDownToLine, ArrowUpFromLine, Bot, Box, ChartColumnBig, CircleAlert, Clock, CircleCheck, CircleDashed, Cpu, Database, OctagonX, TriangleAlert, DatabaseZap, FileCode, FileJson, Globe, IdCard, KeyRound, Layers, ListOrdered, LockKeyhole, Monitor, RadioTower, Sparkles, Split, SquareDashed, SquareTerminal, Waves, Workflow, Zap, type LucideIcon } from "lucide-react"
 import { Fragment, useCallback, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type ReactElement, type ReactNode } from "react"
 import { isInkIcon } from "../lib/cloudIcons"
 import type { Rect } from "../lib/geom"
@@ -11,7 +11,8 @@ import { Card as UICard, CardFooter, CardHeader, CardTitle as UICardTitle } from
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card"
 import { Table, TableBody } from "@/components/ui/table"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
-import { cn } from "@/lib/utils"
+import { cn, reveal } from "@/lib/utils"
+import { FONT, rem, textWidth } from "../lib/measure"
 import { highlightLines, parseHunk, type Token } from "../lib/highlight"
 import { CHANGE_LABEL, codeKey, codeText, columnTable, impactFacts, KIND, REVIEW_LABEL, type Model } from "../lib/model"
 import { useSpecData, useUI } from "../lib/store"
@@ -244,6 +245,53 @@ export function Pill({ change, className }: { change: ChangeKind; className?: st
     <Badge variant={PILL_VARIANT[change]} className={className}>
       {CHANGE_LABEL[change]}
     </Badge>
+  )
+}
+
+/**
+ * 時刻・時間の条件の札(「5分たったら」「毎日 03:00」)。時計の印で、何かを待つ・時刻で起動する手順だと、ほかの手順や分岐の条件と見分けられるようにする。
+ * 文字は text-fine の 600。幅は timerTagWidth で測る(図のラベルの大きさを、描く札と同じ幅で決めるため)
+ */
+export function TimerTag({ text, className }: { text: string; className?: string }) {
+  return (
+    <span data-timer-tag className={cn("inline-flex items-center gap-0.5 rounded-sm border border-ink px-1 font-semibold whitespace-nowrap text-ink no-underline", className)}>
+      <Clock strokeWidth={2.5} aria-label="時刻・時間の条件" className="size-[1em] flex-none" />
+      {text}
+    </span>
+  )
+}
+/** 時刻の札の幅: 時計の印(1em)・間(gap-0.5)・左右の余白(px-1)・縁(1px ずつ) */
+export const timerTagWidth = (text: string, fontPx: number) => fontPx + 2 + textWidth(text, fontPx, 600) + rem(0.5) + 2
+
+/** 状態遷移図の枠の、結んだ列の印(data 属性)。列の札から図へ移るときに、この印で図を探す */
+export const STATES_COLUMN_ATTR = "data-states-column"
+/** 状態遷移図へ移る札の文字 */
+export const STATES_MARK_TEXT = "状態遷移図"
+/** 状態遷移図へ移る札の幅: 印(size-3)・間(gap-1)・文字(text-fine の 600)・左右の余白(px-1)・縁 */
+export const statesMarkWidth = () => rem(0.75) + rem(0.25) + textWidth(STATES_MARK_TEXT, FONT.fine, 600) + rem(0.5) + 2
+
+/**
+ * 列(status など)から、その列に結んだ状態遷移図(```states の column:)へ移る札。列の値の並びだけでは、どの値からどの値へ移れるかが読めないため。
+ * 文書の中の図を、要素へ移るときと同じく真ん中に出して光らせる(大きく見る枠の中の写しではなく、本文の図へ)
+ */
+export function StatesMark({ column, className }: { column: string; className?: string }) {
+  return (
+    <button
+      type="button"
+      data-states-mark={column}
+      title={`${column} の状態遷移図へ`}
+      className={cn("inline-flex cursor-pointer items-center gap-1 rounded-sm border border-primary-ring bg-primary-soft px-1 font-sans text-fine leading-[1.3] font-semibold whitespace-nowrap text-primary hover:border-primary", className)}
+      onClick={(e) => {
+        e.stopPropagation()
+        const el = document.querySelector(`main [${STATES_COLUMN_ATTR}="${CSS.escape(column)}"]`)
+        if (!el) return
+        reveal(el, "center")
+        el.animate([{ boxShadow: "0 0 0 3px var(--color-primary-ring)" }, { boxShadow: "0 0 0 3px transparent" }], { duration: 1600, easing: "ease-out" })
+      }}
+    >
+      <Workflow strokeWidth={2.25} aria-hidden="true" className="size-3 flex-none" />
+      {STATES_MARK_TEXT}
+    </button>
   )
 }
 

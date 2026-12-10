@@ -1,4 +1,4 @@
-import { CHANGE_LABEL, elements, specCodes, type Bucket, type CodeRef, type Component, type Decision, type ElementKind, type Endpoint, type Flow, type Impact, type Question, type ReviewItem, type Spec, type Story, type Table, type Validation, SERVICES } from "@shinaps/devview-schema"
+import { allBlocks, CHANGE_LABEL, elements, parseDoc, specCodes, type Bucket, type CodeRef, type Component, type Decision, type ElementKind, type Endpoint, type Flow, type Impact, type Question, type ReviewItem, type Spec, type Story, type Table, type Validation, SERVICES } from "@shinaps/devview-schema"
 import { compIcon } from "./cloudIcons"
 
 export { CHANGE_LABEL }
@@ -49,6 +49,8 @@ export interface Model {
   impactsFor: (id: string) => Impact[]
   /** 「テーブル名.列名」→ テーブル名(影響の対象は列も指せる。テーブル名にドットがあっても引けるよう、文字列を分けずに引く) */
   columns: Map<string, string>
+  /** 文書の状態遷移図に結んだ列(「テーブル名.列名」。column: の行)。列から状態遷移図へ札で移るのに使う */
+  stateColumns: Set<string>
   questions: Map<string, Question>
   zones: Map<string, Spec["zones"][number]>
   /** IDから元の要素(更新の差分検出・置き換え先の参照用) */
@@ -155,6 +157,7 @@ export function buildModel(given: Spec, file?: string): Model {
     impacts: byId(spec.impacts),
     impactsFor: (id) => [...(impactsBy.get(id) ?? [])],
     columns,
+    stateColumns: new Set(allBlocks(parseDoc(spec.doc ?? "")).flatMap((b) => (b.type === "states" && b.column ? [b.column] : []))),
     questions: byId(spec.questions),
     zones: byId(spec.zones),
     raw,

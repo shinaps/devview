@@ -362,6 +362,8 @@ const Step = z.object({
   say: doc(Text.optional(), "その手順の説明(1〜2文)。何が起きて、なぜそうするかを語るように書く。再生のときに図と一緒に出す"),
   when: doc(Text.optional(), "分岐の枝の条件(例: 上限内なら)。続けて書いた when のある手順は、どれか1つだけが起きる1つの分岐になり、⑤a・⑤b と同じ番号の枝で描かれる。枝は2つ以上、同じ from から。同じ when をもう一度書いた手順はその枝の続き(⑤a → ⑥a)。when のない手順に戻ると、終わっていない枝の合流"),
   end: doc(z.boolean().optional(), "その枝の流れがこの手順で終わるなら true(when のある手順の、その枝の最後に付ける)。図のラベルに「終わり」の札が付く"),
+  // 「5分たったら」をラベルや when の文に埋めると、何かを待つ・時刻で起動する手順なのか、ほかの手順と見分けられない
+  timer: doc(Text.optional(), "時刻・時間の条件(例: `5分たったら`・`毎日 03:00`・`30秒ごと`)。その時間を待つ・その時刻に起動する手順に書く。図のラベルの頭に時計の印の札で出る(分岐の枝なら when と一緒に書ける)"),
   /** 図では連続する同じストーリーのステップを帯でまとめる */
   story: doc(Id.optional(), "US-n"),
   change: Change.optional(),
@@ -518,6 +520,11 @@ export const Column = z.object({
   ref: doc(Text.optional(), "外部キーの参照先。`テーブル名.列名` か `テーブル名`(主キーを指す)。ER図に線を引き、`UQ`(またはその列だけの一意の索引)なら1対1、なければ1対多で描く"),
   null: doc(z.boolean().optional(), "NULL を許すなら true。外部キーなら「相手がいなくてもよい」(0か1)として描く"),
   desc: Text.default(""),
+  // 状態の列(status など)の値を説明文に埋めると、状態遷移図の状態と食い違っても誰も気づけない。値を並べて書かせ、check が図と照らす
+  values: doc(
+    z.array(Text).optional(),
+    "取りうる値(例: `[\"pending\", \"paid\", \"cancelled\"]`)。テーブルのカードの列に並べて出す。状態遷移図に `column: テーブル名.列名` と書くと、check が図の状態と照らし、カードとER図の列から図へ札で移れる",
+  ),
   change: Change.optional(),
   before: doc(
     z.object({ name: Text, type: Text, key: Text, ref: Text, null: z.boolean() }).partial().optional(),
@@ -931,7 +938,7 @@ export function specCodes(spec: Spec) {
  * - ```devview api``` : 種類の名前を1つだけ書くと一覧(LIST_KINDS)。データにあるその種類の要素を並べる
  * - ```devview assumptions``` : データの前提(assumptions)をそこに出す。置かなければ文書の終わりに出る
  * - ```timeline``` + 「時刻 出来事」か「時刻 | 段階 | 出来事」の行 : 時系列(段階は検知・対処などの任意の札)
- * - ```states``` + 「状態 -> 状態: きっかけ」の行 : 状態遷移図
+ * - ```states``` + 「状態 -> 状態: きっかけ」の行 : 状態遷移図(「column: テーブル名.列名」の行で、状態を持つ列と結ぶ。[*] は始まり・終わりの印)
  * - ```tree``` + 字下げしたパスの行(後ろに + / ~ / - と説明) : ファイルツリー
  * - ```chart``` + 見出し「時刻 | 系列」と「時刻 | 値」の行(「= 値 | ラベル | 系列 | below」でしきい値と危険な側、「@ 時刻 | 出来事」で出来事、「@ 開始..終了 | 文」で時間の範囲の網、値を「9.0 [8.6..9.4]」で信頼区間の帯) : 時系列グラフ。
  *   ```chart stacked``` なら系列を積み上げて合計と一緒に見せる(費用の内訳など)。```chart waterfall``` なら開始から増減を経て合計に至る内訳(ウォーターフォール)
@@ -952,7 +959,7 @@ export type DocBlock =
   | { type: "er"; ids: string[]; line: number }
   | { type: "diff"; code: CodeRef; line: number }
   | { type: "code"; lang: string; text: string; line: number }
-  | { type: "states"; edges: StateEdge[]; bad: number[]; line: number }
+  | { type: "states"; edges: StateEdge[]; bad: number[]; column?: string; line: number }
   | { type: "tree"; items: TreeItem[]; line: number }
   | { type: "stats"; items: StatItem[]; line: number }
   | { type: "chart"; chart: Chart; bad: number[]; badSide: number[]; unknown: string[]; line: number }
@@ -1171,17 +1178,27 @@ export type StatItem = { value: string; label: string; note: string; tone?: "goo
 const TREE_MARK = { "+": "new", "~": "modified", "-": "removed" } as const
 const STAT_TONES = new Set(["good", "bad", "warn"])
 
+/** 状態遷移図の、状態を持つ列の行「column: orders.status」。矢印のない行だけをこう読む(状態の名前が column でも遷移の行は読み違えない) */
+const STATES_COLUMN = /^\s*column\s*:\s*(\S+)\s*$/
+
 function parseStates(body: string[]) {
   const edges: StateEdge[] = []
   const bad: number[] = []
+  let column: string | undefined
   body.forEach((l, i) => {
     if (!l.trim()) return
     const m = /^\s*(.+?)\s*-+>\s*(.+?)\s*(?::\s*(.*))?$/.exec(l)
+    const c = m ? null : STATES_COLUMN.exec(l)
     if (m) edges.push({ from: m[1], to: m[2], label: m[3]?.trim() ?? "" })
+    else if (c) column = c[1]
     else bad.push(i)
   })
-  return { edges, bad }
+  return { edges, bad, ...(column ? { column } : {}) }
 }
+/** 状態遷移図の始まり・終わりの印。「[*] -> 状態」が始まり(黒丸)、「状態 -> [*]」が終わり(二重丸)。Mermaid と同じ書き方 */
+export const STATE_EDGE_MARK = "[*]"
+/** 状態遷移図の状態の名前(書いた順。始まり・終わりの印は除く)。列の取りうる値と照らすのに使う */
+export const stateNames = (edges: StateEdge[]) => [...new Set(edges.flatMap((e) => [e.from, e.to]))].filter((n) => n !== STATE_EDGE_MARK)
 
 /** 字下げ(2 文字で 1 段)で入れ子を表す。名前が / で終われば フォルダ。名前の後ろの + ~ - は新規・変更・削除、その後ろは説明 */
 function parseTree(body: string[]): TreeItem[] {
@@ -1641,6 +1658,46 @@ export function parseInlineArch(text: string): { spec: Spec } | { error: string 
   return { spec: r.spec }
 }
 
+/** 「テーブル名.列名」の列(今の定義。入れ子の列は見ない) */
+export function findColumn(spec: Pick<Spec, "data">, ref: string): Column | undefined {
+  const dot = ref.lastIndexOf(".")
+  const t = spec.data.tables.find((x) => x.name === ref.slice(0, dot))
+  return dot > 0 ? t?.columns.find((c) => c.name === ref.slice(dot + 1)) : undefined
+}
+
+/**
+ * 状態遷移図に結んだ列(column:)の取りうる値と、図の状態の名前を照らす。図にない値は描き忘れた状態か使われない値、
+ * 列にない状態は値の綴りの違いか列に足し忘れた値で、どちらも書き手には見えないまま食い違うため
+ */
+function checkStatesColumn(spec: Spec, ref: string, states: string[], at: string, errors: Issue[], warnings: Issue[]) {
+  const col = findColumn(spec, ref)
+  if (!col) return void errors.push({ path: at, message: `状態遷移図の column: ${ref} に当たる列がありません。「テーブル名.列名」で、データの tables にある列を書いてください` })
+  if (!col.values?.length) return void warnings.push({ path: at, message: `列 ${ref} に取りうる値(values)がないので、図の状態と照らせません。列に values: [${states.map((s) => JSON.stringify(s)).join(", ")}] のように書いてください` })
+  const missing = col.values.filter((v) => !states.includes(v))
+  const extra = states.filter((s) => !col.values!.includes(s))
+  if (missing.length) warnings.push({ path: at, message: `列 ${ref} の値 ${missing.join(" / ")} が状態遷移図にありません。図に状態を足すか、使わない値なら列の values から消してください` })
+  if (extra.length) warnings.push({ path: at, message: `状態遷移図の状態 ${extra.join(" / ")} が列 ${ref} の values にありません(列の値は ${col.values.join(" / ")})。綴りを揃えるか、列の values に足してください` })
+}
+
+/** 要素の種類の呼び名。ID の重なりを知らせるとき、どこで重なったかを読める言葉で出す */
+const KIND_NAME: Record<ElementKind, string> = {
+  zone: "ゾーン",
+  component: "部品",
+  story: "ストーリー",
+  flow: "フロー",
+  endpoint: "API",
+  table: "テーブル",
+  bucket: "バケット",
+  decision: "判断",
+  impact: "影響",
+  question: "未決事項",
+  model: "クラス図",
+  usecase: "ユースケース図",
+  requirement: "要件図",
+  activity: "アクティビティ図",
+  view: "図(views)",
+}
+
 /** スキーマ検証と参照チェックをまとめて行う。 */
 export function validate(raw: unknown): Validation {
   const parsed = Spec.safeParse(raw)
@@ -1661,15 +1718,18 @@ export function validate(raw: unknown): Validation {
   const linkable = new Set([...spec.flows.map((f) => f.id), ...spec.endpoints.map((e) => e.id), ...comps])
   const need = (ok: boolean, path: string, message: string) => ok || errors.push({ path, message })
 
+  // 文書全体の ID は1つの名前空間(文の中の [[id]] や ```devview id がどれを指すか決まるように)。図の中だけの名前(クラス・レーン・手順の id)は数えない
   const seen = new Map<string, string>()
+  const where = (x: { kind: ElementKind; path: string; key: string }) => `${KIND_NAME[x.kind]}(${x.path}.${x.key})`
+  const namespace = [...new Set(Object.values(KIND_NAME))].join("・")
   for (const x of elements(spec)) {
     const prev = seen.get(x.id)
     if (prev)
       errors.push({
         path: `${x.path}.${x.key}`,
-        message: `ID "${x.id}" が ${prev} と重複しています。部品・ゾーンの id、テーブル・バケットの name、ストーリー・フロー・API・判断・影響・未決事項の id は同じ名前空間なので(文の中の [[${x.id}]] がどれか決まらない)、どちらかを別の名前にしてください`,
+        message: `ID "${x.id}" が ${prev} と ${where(x)} で重なっています。${namespace}の ID(テーブル・バケットは name)は同じ名前空間なので(文の中の [[${x.id}]] がどれか決まらない)、どちらかを別の名前にしてください`,
       })
-    else seen.set(x.id, x.path)
+    else seen.set(x.id, where(x))
   }
 
   unknownKeys(raw, spec, "", warnings)
@@ -1894,10 +1954,11 @@ export function validate(raw: unknown): Validation {
       if (r.status === "missing" && spec.components.find((c) => c.id === r.target)?.change === "removed")
         warnings.push({ path: `review.items.${i}.status`, message: `${r.target} は削除する部品なので、未実装(missing)では意味が重なります。まだ消していないなら diff にし、note に残っているものを書いてください` })
     })
-    const focusIds = new Set<string>()
+    const focusAt = new Map<string, string>()
     spec.review.focus.forEach((f, i) => {
-      if (focusIds.has(f.id) || all.has(f.id)) errors.push({ path: `review.focus.${i}.id`, message: `ID "${f.id}" が重複しています` })
-      focusIds.add(f.id)
+      const prev = focusAt.get(f.id) ?? seen.get(f.id)
+      if (prev) errors.push({ path: `review.focus.${i}.id`, message: `ID "${f.id}" が ${prev} と 見るべき所(review.focus.${i}.id)で重なっています。どちらかを別の名前にしてください` })
+      if (!focusAt.has(f.id)) focusAt.set(f.id, `見るべき所(review.focus.${i}.id)`)
       f.targets.forEach((t, j) => target(t, `review.focus.${i}.targets.${j}`))
       if (!f.code.length) warnings.push({ path: `review.focus.${i}.code`, message: `${f.id} に見るべきコード(code)がありません` })
     })
@@ -1993,7 +2054,9 @@ export function validate(raw: unknown): Validation {
       if (b.type === "diff") need(!!b.code.diff?.trim(), at, `${b.code.path} の差分が空です`)
       if (b.type === "states") {
         need(b.edges.length > 0, at, "```states の中に「状態 -> 状態: きっかけ」の行を書いてください")
-        b.bad.forEach((k) => warnings.push({ path: `文書 ${b.line + k + 1} 行目`, message: "状態遷移の行は「状態 -> 状態: きっかけ」の形で書いてください" }))
+        b.bad.forEach((k) => warnings.push({ path: `文書 ${b.line + k + 1} 行目`, message: "状態遷移の行は「状態 -> 状態: きっかけ」の形で書いてください(状態を持つ列は「column: テーブル名.列名」の行)" }))
+        b.edges.forEach((e) => e.from === STATE_EDGE_MARK && e.to === STATE_EDGE_MARK && errors.push({ path: at, message: "「[*] -> [*]」は書けません。[*] は始まり(左)か終わり(右)の片方に書いてください" }))
+        if (b.column) checkStatesColumn(spec, b.column, stateNames(b.edges), at, errors, warnings)
       }
       if (b.type === "chart") {
         need(b.chart.series.length > 0 && b.chart.rows.length > 1, at, "```chart の1行目に「時刻 | 系列」の見出し、続けて「時刻 | 値」の行を2行以上書いてください")

@@ -1,7 +1,7 @@
 import { embedGroups, FIGURE_LABEL, LIST_KINDS, parseDoc, parseInlineArch, type DocBlock, type ListKind, type Question, type Spec, type Story, type View } from "@shinaps/devview-schema"
 import { CalendarClock, Lightbulb, UserRound } from "lucide-react"
 import { createContext, Fragment, useContext, useMemo, useRef, useState, type ReactNode } from "react"
-import { Card, CardHead, Checks, chipsClass, CodeBlock, RefChip, RowId } from "../components/parts"
+import { Card, CardHead, Checks, chipsClass, CodeBlock, RefChip, RowId, STATES_COLUMN_ATTR } from "../components/parts"
 import { CodeFence } from "../components/CodeFence"
 import { Toc } from "../components/Shell"
 import { ASSUMPTIONS_HEAD, autoSections, docText, outline, QUESTIONS_HEAD } from "../lib/doc"
@@ -262,12 +262,20 @@ function Block({ block: b, headIds }: { block: DocBlock; headIds: string[] }) {
           <Timeline items={b.items} />
         </Part>
       )
-    case "states":
-      return (
+    case "states": {
+      const part = (
         <Part name="states" label="状態遷移図" className="leading-normal">
+          {/* 結んだ列(column:)のチップ。押すとその列のテーブルへ移る(列の札から図へ移るのと対になる) */}
+          {b.column && (
+            <div data-states-column-chip className="mb-2 flex">
+              <RefChip id={b.column} />
+            </div>
+          )}
           <StateDiagram edges={b.edges} />
         </Part>
       )
+      return b.column ? <div {...{ [STATES_COLUMN_ATTR]: b.column }}>{part}</div> : part
+    }
     case "tree":
       return (
         <Part name="tree" label="ファイルツリー">
