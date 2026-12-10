@@ -721,7 +721,8 @@ export function specCodes(spec: Spec) {
  * - ```timeline``` + 「時刻 出来事」か「時刻 | 段階 | 出来事」の行 : 時系列(段階は検知・対処などの任意の札)
  * - ```states``` + 「状態 -> 状態: きっかけ」の行 : 状態遷移図
  * - ```tree``` + 字下げしたパスの行(後ろに + / ~ / - と説明) : ファイルツリー
- * - ```chart``` + 見出し「時刻 | 系列」と「時刻 | 値」の行(「= 値 | ラベル | 系列」でしきい値、「@ 時刻 | 出来事」で出来事、「@ 開始..終了 | 文」で時間の範囲の網、値を「9.0 [8.6..9.4]」で信頼区間の帯) : 時系列グラフ
+ * - ```chart``` + 見出し「時刻 | 系列」と「時刻 | 値」の行(「= 値 | ラベル | 系列」でしきい値、「@ 時刻 | 出来事」で出来事、「@ 開始..終了 | 文」で時間の範囲の網、値を「9.0 [8.6..9.4]」で信頼区間の帯) : 時系列グラフ。
+ *   ```chart stacked``` なら系列を積み上げて合計と一緒に見せる(費用の内訳など)
  * - ```trace``` + 「区間 | 始まり | 長さ | slow」の行(字下げで入れ子。数は ms、s・min を付けてもよい) : トレースのウォーターフォール
  * - ```stats``` + 「値 | 説明 | 補足 | good/bad/warn」の行 : 数値の強調
  * - ```compare 変更前 | 変更後``` + 左右の中身を --- の行で区切る : 左右の比較。左右の中身は文書と同じ読み方で、trace・chart などの囲みも置ける
@@ -741,7 +742,7 @@ export type DocBlock =
   | { type: "states"; edges: StateEdge[]; bad: number[]; line: number }
   | { type: "tree"; items: TreeItem[]; line: number }
   | { type: "stats"; items: StatItem[]; line: number }
-  | { type: "chart"; chart: Chart; bad: number[]; line: number }
+  | { type: "chart"; chart: Chart; bad: number[]; unknown: string[]; line: number }
   | { type: "trace"; spans: Span[]; bad: number[]; line: number }
   | { type: "compare"; heads: string[]; sides: string[]; parts: DocBlock[][]; closedBy?: string; line: number }
 export type StateEdge = { from: string; to: string; label: string }
@@ -795,9 +796,21 @@ export type ChartLimit = { value: number; label: string; series?: string }
 export type ChartRange = { from: string; to: string; label: string }
 /** グラフの行。bands は系列ごとの信頼区間 [下限, 上限](値の欄に「9.0 [8.6..9.4]」と書いたときだけ。書かない系列は null) */
 export type ChartRow = { at: string; values: (number | null)[]; bands?: ([number, number] | null)[] }
-export type Chart = { x: string; series: string[]; rows: ChartRow[]; limits: ChartLimit[]; events: { at: string; label: string }[]; ranges: ChartRange[] }
+/** stacked は「```chart stacked」と書いたとき。系列を下から順に積み上げ、一番上の縁を合計として描く */
+export type Chart = { x: string; series: string[]; rows: ChartRow[]; limits: ChartLimit[]; events: { at: string; label: string }[]; ranges: ChartRange[]; stacked?: boolean }
+/** ```chart の後ろに書ける言葉 */
+export const CHART_WORDS = ["stacked"] as const
+/** グラフの系列の色の数(ビューアの --color-series-1〜6)。これを超えると色が繰り返される(2巡目からは点線にして見分ける。破線は見込みの印) */
+export const CHART_COLORS = 6
 /** 系列名の末尾の括弧書き(単位)。全角・半角どちらの括弧も読む */
 export const SERIES_UNIT = /\s*[(（]([^()（）]+)[)）]\s*$/
+/**
+ * 見込み(予測・計画)の系列の印。系列名に「(見込み)」を書くと破線で描き、同じ名前の実績の系列と同じ色にする
+ * (実績と見込みを1本の線の続きとして読ませ、どこからが見込みかを線の種類で分ける)。単位の括弧書きの前後どちらに書いてもよい
+ */
+export const SERIES_FORECAST = /\s*[(（]見込み[)）]/
+/** 系列名から見込みの印を外したもの(単位は残す) */
+export const seriesPlain = (s: string) => s.replace(SERIES_FORECAST, "").trim()
 /**
  * しきい値に書いた系列が、見出しの何番目の系列か(なければ -1)。単位の括弧書きは省いて書いてよい
  * (見出しが「5xx の割合(%)」でも、書き手は「5xx の割合」と書きがちなので)
@@ -855,8 +868,8 @@ const num = (t: string) => {
  * 「= 値 | ラベル | 系列」はしきい値の横線(系列は省ける)、「@ 時刻 | 出来事」は出来事の縦線、
  * 「@ 開始..終了 | 文」は時間の範囲の網(出来事と同じ @ にしたのは、どちらも時刻に付ける注記で、書き手が範囲か点かを .. の有無だけで選べるように)。読めない行の番号は bad に返す
  */
-function parseChart(body: string[]): { chart: Chart; bad: number[] } {
-  const chart: Chart = { x: "", series: [], rows: [], limits: [], events: [], ranges: [] }
+function parseChart(body: string[], words: string[] = []): { chart: Chart; bad: number[]; unknown: string[] } {
+  const chart: Chart = { x: "", series: [], rows: [], limits: [], events: [], ranges: [], ...(words.includes("stacked") ? { stacked: true } : {}) }
   const bad: number[] = []
   let head = false
   body.forEach((raw, k) => {
@@ -885,11 +898,13 @@ function parseChart(body: string[]): { chart: Chart; bad: number[] } {
         const hi = m && num(m[3])
         return lo === null || hi === null || lo === undefined || hi === undefined ? null : [lo, hi]
       })
-      if (values.every((v) => v === null) || parts.some((m, i) => m && !bands[i])) bad.push(k)
+      // 空のセル(と「-」だけのセル)は「値がない」(線を切る。実績と見込みの続きなど)。それ以外で数として読めないセルは書き間違いなので知らせる
+      const unread = chart.series.some((_, i) => values[i] === null && !/^[-–—―]?$/.test((cells[i + 1] ?? "").trim()))
+      if (values.every((v) => v === null) || unread || parts.some((m, i) => m && !bands[i])) bad.push(k)
       chart.rows.push({ at: cells[0], values, ...(bands.some(Boolean) ? { bands } : {}) })
     }
   })
-  return { chart, bad }
+  return { chart, bad, unknown: words.filter((w) => !(CHART_WORDS as readonly string[]).includes(w)) }
 }
 
 /** 時間の長さをミリ秒で読む。単位がなければ ms。分単位の遅延を「420000」と書かせると桁を読み違えるので、s・min・h も書ける */
@@ -993,7 +1008,7 @@ export function parseDoc(md: string, base = 0): DocBlock[] {
     else if (lang === "states") out.push({ type: "states", line, ...parseStates(body) })
     else if (lang === "tree") out.push({ type: "tree", line, items: parseTree(body) })
     else if (lang === "stats") out.push({ type: "stats", line, items: parseStats(body) })
-    else if (lang === "chart") out.push({ type: "chart", line, ...parseChart(body) })
+    else if (lang === "chart") out.push({ type: "chart", line, ...parseChart(body, words) })
     else if (lang === "trace") out.push({ type: "trace", line, ...parseTrace(body) })
     else if (lang === "compare") {
       const heads = rest.split("|").map((x) => x.trim())
@@ -1175,6 +1190,20 @@ function docMentions(spec: Spec, blocks = parseDoc(spec.doc ?? ""), chips = true
 }
 
 /**
+ * 文書のどこかの図に描かれる部品・ゾーン。データの構成図は強調の有無にかかわらず全体を描くので、1つあれば全部。
+ * 構成図がなくても、置いたフローの参加者と、置いた API の処理がたどる部品は、その手順図に描かれる
+ */
+function drawnComponents(spec: Spec, blocks: DocBlock[], placed: Set<string>): Set<string> {
+  const comps = new Set([...spec.components.map((c) => c.id), ...spec.zones.map((z) => z.id)])
+  const arch = allBlocks(blocks).some((b) => (b.type === "arch" && !b.inline) || (b.type === "embed" && b.ids.some((id) => comps.has(id))))
+  if (arch) return comps
+  return new Set([
+    ...spec.flows.filter((f) => placed.has(f.id)).flatMap((f) => f.participants),
+    ...spec.endpoints.filter((e) => placed.has(e.id)).flatMap((e) => [...endpointLinks(e).components]),
+  ])
+}
+
+/**
  * スキーマにない項目を拾う。スキーマは知らない項目を黙って捨てるので、綴りを間違えた項目(storys など)がビューアから消えたことに気づけない。
  * 読んだ元のデータと検証後のデータを並べてたどり、検証後に残らなかったキーを注意として返す。
  */
@@ -1207,7 +1236,15 @@ const MAX_FOCUS = 7
 /** 差分は判断に要る部分だけ。1か所がこれより長いと、要点を探す手間が増える */
 const MAX_DIFF_LINES = 40
 /** 文書の地の文(ブロックを除く)の上限。1ページで読み切れる長さに収め、細部は埋め込んだ部品に任せる */
-const MAX_DOC_CHARS = 2500
+export const MAX_DOC_CHARS = 2500
+
+/**
+ * 文書の地の文の字数。囲み(```)の外の Markdown の空白以外の字で、表・見出し・箇条書きも入る。囲みの部品とコードは数えない。
+ * check の注意と、check の成功の行に出す字数(目安にどれだけ近いかを書き手が知れるように)を同じ数え方にする
+ */
+export function docProse(doc: string, blocks = parseDoc(doc)): number {
+  return blocks.reduce((n, b) => n + (b.type === "md" ? b.text.replace(/\s/g, "").length : 0), 0)
+}
 
 /**
  * 文書の中にその場で書いた構成図(```devview の中身の JSON: zones・components・connections)を読む。
@@ -1248,7 +1285,11 @@ export function validate(raw: unknown): Validation {
   const seen = new Map<string, string>()
   for (const x of elements(spec)) {
     const prev = seen.get(x.id)
-    if (prev) errors.push({ path: `${x.path}.${x.key}`, message: `ID "${x.id}" が ${prev} と重複しています(参照先が決まらないので、別の名前にしてください)` })
+    if (prev)
+      errors.push({
+        path: `${x.path}.${x.key}`,
+        message: `ID "${x.id}" が ${prev} と重複しています。部品・ゾーンの id、テーブル・バケットの name、ストーリー・フロー・API・判断・影響・未決事項の id は同じ名前空間なので(文の中の [[${x.id}]] がどれか決まらない)、どちらかを別の名前にしてください`,
+      })
     else seen.set(x.id, x.path)
   }
 
@@ -1508,7 +1549,7 @@ export function validate(raw: unknown): Validation {
       }
       if (b.type === "chart") {
         need(b.chart.series.length > 0 && b.chart.rows.length > 1, at, "```chart の1行目に「時刻 | 系列」の見出し、続けて「時刻 | 値」の行を2行以上書いてください")
-        b.bad.forEach((k) => warnings.push({ path: `文書 ${b.line + k + 1} 行目`, message: "グラフの行の値が数として読めません" }))
+        b.bad.forEach((k) => warnings.push({ path: `文書 ${b.line + k + 1} 行目`, message: "グラフの行の値が数として読めません(値のない所はセルを空にすれば、その点を描かずに線を切ります)" }))
         b.chart.events.forEach((e) => chartPos(b.chart, e.at) >= 0 || warnings.push({ path: at, message: `出来事の時刻 "${e.at}" が、グラフの行の時刻の範囲にありません(読めないか、最初の行より前・最後の行より後)` }))
         b.chart.rows.forEach((r) =>
           r.bands?.forEach((band, i) => {
@@ -1522,6 +1563,15 @@ export function validate(raw: unknown): Validation {
           else if (chartPos(b.chart, r.from) >= chartPos(b.chart, r.to)) warnings.push({ path: at, message: `範囲 "${r.from}..${r.to}" は、開始を終了より前に書いてください` })
         })
         b.chart.limits.forEach((l) => !l.series || limitSeries(b.chart, l.series) >= 0 || warnings.push({ path: at, message: `しきい値の系列 "${l.series}" が見出しにありません(書けるのは ${b.chart.series.join(" / ")})` }))
+        if (b.unknown.length) warnings.push({ path: at, message: `\`\`\`chart の後ろの ${b.unknown.map((w) => `"${w}"`).join("・")} は読めません(書けるのは ${CHART_WORDS.join(" / ")})` })
+        if (b.chart.series.length > CHART_COLORS) warnings.push({ path: at, message: `系列が ${b.chart.series.length} つあり、色が ${CHART_COLORS} つを超えて繰り返されます(7つ目からは同じ色の点線)。系列をまとめるか、グラフを分けてください` })
+        if (b.chart.stacked) {
+          if (b.chart.series.length < 2) warnings.push({ path: at, message: "```chart stacked は内訳を積み上げる書き方です。系列を2つ以上書いてください" })
+          if (b.chart.rows.some((r) => r.values.some((v) => v !== null && v < 0))) warnings.push({ path: at, message: "```chart stacked に負の値があります。積み上げでは負の値を正しく描けないので、stacked を外してください" })
+          if (b.chart.rows.some((r) => r.bands)) warnings.push({ path: at, message: "```chart stacked では信頼区間の帯は描きません。帯を見せるなら stacked を外してください" })
+          // 積み上げでは空のセルを 0 として積む(線を切ると上の系列が宙に浮く)。見込みの書き方は実績の最後の行を両方の列に書くので、その行が二重に積まれる
+          if (b.chart.series.some((x) => SERIES_FORECAST.test(x))) warnings.push({ path: at, message: "```chart stacked に「(見込み)」の系列があります。積み上げでは空のセルを 0 として積むので、実績と見込みの両方に書いた行が二重に数えられます。見込みは stacked を外したグラフで見せてください" })
+        }
       }
       if (b.type === "trace") {
         need(b.spans.length > 0, at, "```trace の中に「区間 | 始まり | 長さ」の行を書いてください(数は ms。s・min を付けてもよい)")
@@ -1551,7 +1601,7 @@ export function validate(raw: unknown): Validation {
           if (!all.has(t) && !focusIds.has(t) && !matchHeading(heads, t))
             warnings.push({ path: `文書 ${b.line} 行目`, message: `リンクの行き先 "#${t}" が、要素の ID にも見出しにもありません(見出しへは、見出しの id(例: 手順-a)か、見出しの文字を空白・記号なしで書きます)` })
         }
-    const prose = blocks.reduce((n, b) => n + (b.type === "md" ? b.text.replace(/\s/g, "").length : 0), 0)
+    const prose = docProse(spec.doc, blocks)
     // 本文の「手順 N」は、フローの手順の数を超えない(再生の番号や図の線のラベルと照らして読まれるので、ずれると辿れない)
     const most = Math.max(0, ...spec.flows.map((f) => flowScenes(f.steps).scenes.length))
     if (spec.flows.length)
@@ -1565,9 +1615,22 @@ export function validate(raw: unknown): Validation {
     const shown = docMentions(spec, blocks)
     // 文書だけで全部わかるように、詳しい中身は押して開かせず、部品として文書に置く。[[ID]] のチップは名前だけなので、それだけでは中身が出ない
     const placed = docMentions(spec, blocks, false)
-    // 部品・ゾーンは構成図やフローの材料なので、文書に名指しで出てこなくてよい
+    // 部品・ゾーンは構成図やフローの材料なので、文書に名指しで出てこなくてよい。
+    // ただしチップで名指ししたのにどの図にも描かれていなければ、ほかの要素と同じく知らせる(名前だけで、どこにあるか見せられない)
+    const drawn = drawnComponents(spec, blocks, placed)
+    // 種類の名前を1つだけ書いた囲みは一覧(や全体の図)として読むので、同じ名前の要素があっても、その要素の部品にはならない。
+    // その要素がほかの所で出ていれば、書き手は一覧のつもりなので知らせない
+    for (const b of allBlocks(blocks)) {
+      const word = b.type === "list" ? b.what : b.type === "arch" && !b.inline && !b.ids.length ? "components" : b.type === "er" && !b.ids.length ? "tables" : b.type === "assumptions" ? "assumptions" : ""
+      if (word && all.has(word) && !placed.has(word) && !drawn.has(word))
+        warnings.push({ path: `文書 ${b.line} 行目`, message: `\`\`\`devview ${word} は種類の名前として読まれ、要素 "${word}" の部品にはなりません。その要素の id を種類の名前と重ならない名前(例: ${word}-server)に変えてください` })
+    }
     for (const x of elements(spec)) {
-      if (x.kind === "component" || x.kind === "zone") continue
+      if (x.kind === "component" || x.kind === "zone") {
+        if (shown.has(x.id) && !drawn.has(x.id))
+          warnings.push({ path: x.path, message: `${x.id} は [[${x.id}]] で名前が出るだけで、文書のどの図にも描かれていません。構成図(\`\`\`devview components か \`\`\`devview ${x.id})を置いてください` })
+        continue
+      }
       if (!shown.has(x.id)) warnings.push({ path: x.path, message: `${x.id} は文書に出てきません。文書に置くか、データから消してください` })
       else if (!placed.has(x.id)) warnings.push({ path: x.path, message: `${x.id} は [[${x.id}]] で名前が出るだけで、中身が文書にありません。読む流れの所に \`\`\`devview ${x.id} で置いてください` })
     }

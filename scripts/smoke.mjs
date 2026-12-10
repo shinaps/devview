@@ -9,7 +9,7 @@ import { join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { crc32 } from "node:zlib"
 import { chromium } from "playwright-core"
-import { chartTimes, flowScenes, Kind, parseDoc, Spec, validate } from "../packages/schema/src/index.ts"
+import { chartTimes, docProse, flowScenes, Kind, parseDoc, Spec, validate } from "../packages/schema/src/index.ts"
 
 const root = resolve(fileURLToPath(import.meta.url), "../..")
 const dir = mkdtempSync(join(tmpdir(), "devview-smoke-"))
@@ -95,6 +95,13 @@ await Promise.all([
   cli("publish", ...examples, "-o", html).then((out) => process.stdout.write(out)),
   // 文字の折れ・重なり・切れを確かめる文書だけの書き出し(最初に開く文書にする)
   cli("publish", join(root, "scripts/fixtures/text.json"), "-o", join(dir, "text.html")),
+  // check の成功の行に、地の文の字数と目安が出る(書き手が目安にどれだけ近いかを知れるように)
+  (async () => {
+    const f = join(dir, "prose.md")
+    writeFileSync(f, "# 題\n\nあいう えお\n\n```sh\nls\n```\n")
+    const out = await cli("check", f)
+    if (!out.includes("地の文 5字(目安 2500)")) failures.push(`[check] 成功の行に地の文の字数が出ない(${out.trim()})`)
+  })(),
   // 部品カタログ: 書き出せる(カタログの書き方が check を通る)
   run("pnpm", ["catalog", "-o", join(dir, "catalog.html")], { cwd: root }),
   // 書き出しの中身: 参照するファイルの中身は入れない(本物の .env も)。参照するファイルの言語の文法だけが入る。
@@ -300,12 +307,53 @@ await Promise.all([
   if (!rangeWarn("@ 09:08..09:02 | x").includes("開始を終了より前")) fail("逆順の範囲を check が知らせない")
   if (rangeWarn("@ 09:02..09:08 | x")) fail(`正しい範囲を check が警告する(${rangeWarn("@ 09:02..09:08 | x")})`)
   if (!run("```chart\nt | A\n1 | 5 [6..7]\n2 | 2\n```").warnings.some((w) => w.message.includes("下限・値・上限の順"))) fail("値が信頼区間の外にあるのを check が知らせない")
+  // 積み上げ「```chart stacked」: 読めること、書き間違い・積み上げにできない中身・色の尽きる系列の数を check が知らせること
+  const chartWarn = (head, body) => run("```" + head + "\n" + body + "\n```").warnings.map((w) => w.message).join(" / ")
+  const [stk] = parseDoc("```chart stacked\nt | A | B\n1 | 1 | 2\n2 | 2 | 3\n```")
+  if (!stk.chart.stacked || stk.unknown.length) fail(`「chart stacked」が積み上げとして読まれない(${JSON.stringify(stk.chart.stacked)})`)
+  if (chartWarn("chart stacked", "t | A | B\n1 | 1 | 2\n2 | 2 | 3")) fail(`正しい積み上げを check が警告する(${chartWarn("chart stacked", "t | A | B\n1 | 1 | 2\n2 | 2 | 3")})`)
+  if (!chartWarn("chart stack", "t | A | B\n1 | 1 | 2\n2 | 2 | 3").includes('"stack" は読めません')) fail("「chart stack」の書き間違いを check が知らせない")
+  if (!chartWarn("chart stacked", "t | A | B\n1 | -1 | 2\n2 | 2 | 3").includes("負の値")) fail("積み上げの負の値を check が知らせない")
+  if (!chartWarn("chart stacked", "t | A\n1 | 1\n2 | 2").includes("2つ以上")) fail("系列が1つの積み上げを check が知らせない")
+  // 積み上げは空のセルを 0 として積むので、見込みの書き方(実績の最後の行を両方の列に書く)はその行を二重に数える
+  if (!chartWarn("chart stacked", "t | 売上 | 売上(見込み)\n1 | 1 |\n2 | 2 | 2\n3 | | 3").includes("二重に数えられます")) fail("積み上げの見込みの系列を check が知らせない")
+  if (!chartWarn("chart", "t | A | B | C | D | E | F | G\n1 | 1 | 2 | 3 | 4 | 5 | 6 | 7\n2 | 1 | 2 | 3 | 4 | 5 | 6 | 7").includes("色が 6 つを超えて")) fail("色の数を超える系列を check が知らせない")
   const links = run("## 戻し方 の手順\n\n[戻す](#戻し方の手順) と [ない所](#ない)").warnings.filter((w) => w.message.includes("リンクの行き先"))
   // ビューアが自動で足す「前提」の見出しへのリンクも、ビューアと同じく行き先として認める
   if (run("[前提を見る](#前提)", { assumptions: ["a"] }).warnings.some((w) => w.message.includes("リンクの行き先"))) fail("ビューアが足す「前提」の見出しへのリンクを check が行き先なしとする")
   if (links.length !== 1 || !links[0].message.includes("#ない")) fail(`見出しへのリンクと行き先のないリンクの見分けが違う(${links.map((w) => w.message).join(" / ")})`)
   const many = run("```devview components\n```", { components: [{ id: "jobs", name: "業務システム", kind: "external", count: 5 }] })
   if (!many.ok || Spec.safeParse({ feature: { id: "x", title: "x" }, components: [{ id: "a", name: "a", kind: "worker", count: 1 }] }).success) fail("部品の count(2以上)の検証が違う")
+}
+
+// 書き手が繰り返し困った所: 地の文の字数、ID の名前空間、チップだけの部品、グラフの空のセル
+{
+  const fail = (m) => failures.push(`[書き手] ${m}`)
+  const base = { feature: { id: "x", title: "x" } }
+  // 地の文の字数は囲みの外の空白以外の字だけ。check の注意と成功の行で同じ数え方
+  const doc = "## 題\n\nあいう えお\n\n```chart\nt | A\n1 | 1\n2 | 2\n```\n\n| a | b |\n|---|---|\n| c | d |\n"
+  const want = "##題あいうえお|a|b||---|---||c|d|".length
+  if (docProse(doc) !== want) fail(`地の文の字数の数え方が違う(${docProse(doc)} 字。囲みの外の空白以外は ${want} 字)`)
+  const many = "あ".repeat(2501)
+  if (!validate({ ...base, doc: many }).warnings.some((w) => w.message.includes(`${docProse(many)} 字`))) fail("地の文が目安を超えても、check が同じ字数で知らせない")
+  // 部品・テーブルなどの ID は1つの名前空間。重なったら、そのことを言うエラーにする
+  const dup = validate({ ...base, doc: "x", components: [{ id: "orders", name: "注文", kind: "db" }], data: { tables: [{ store: "orders", name: "orders", columns: [{ name: "id", type: "TEXT" }] }] } })
+  if (!dup.errors.some((e) => e.message.includes("同じ名前空間"))) fail(`部品とテーブルの名前が重なったエラーが、同じ名前空間だと言わない(${dup.errors.map((e) => e.message).join(" / ")})`)
+  // チップで名指しした要素は、部品でもほかの要素でも、どこにも描かれていなければ同じく知らせる。部品はどこかの図に描かれていれば足りる
+  const comps = { components: [{ id: "web", name: "Web", kind: "worker" }, { id: "logs", name: "ログ", kind: "monitor" }], connections: [{ from: "web", to: "logs" }], impacts: [{ id: "I-1", when: "a", then: "b" }] }
+  const chipOnly = (d, extra = {}) => validate({ ...base, ...comps, ...extra, doc: d }).warnings.filter((w) => w.message.includes("名前が出るだけ")).map((w) => w.path)
+  if (chipOnly("[[logs]] と [[I-1]]").join() !== "components.1,impacts.0") fail(`チップだけの部品と影響を、そろって知らせない(${chipOnly("[[logs]] と [[I-1]]").join() || "なし"})`)
+  if (chipOnly("[[logs]]\n\n```devview web\n```\n\n```devview I-1\n```").length) fail("構成図(強調付き)に描かれた部品を、チップだけと知らせる")
+  const flow = { flows: [{ id: "F-1", title: "f", participants: ["web", "logs"], steps: [{ from: "web", to: "logs", label: "書く" }] }] }
+  if (chipOnly("[[logs]]\n\n```devview F-1 I-1\n```", flow).length) fail("置いたフローの手順図に描かれた部品を、チップだけと知らせる")
+  // 種類の名前を1つだけ書いた囲みは一覧になるので、同じ id の要素があれば、その要素は出ないと知らせる(id を並べた囲みは構成図なので知らせない)
+  const kindIds = (d) => validate({ ...base, doc: d, components: [{ id: "api", name: "API", kind: "worker" }] }).warnings.filter((w) => w.message.includes("種類の名前として読まれ"))
+  if (kindIds("```devview api\n```").length !== 1 || !kindIds("```devview api\n```")[0].message.includes("api-server")) fail("部品の id と同じ種類の名前を1つだけ書いた囲みを、check が書き換える名前の例つきで知らせない")
+  if (kindIds("```devview api web\n```\n\n```devview components\n```").length) fail("id を並べた囲みまで、種類の名前と重なると知らせる")
+  // グラフの空のセルは値なし(線を切る)で、注意しない。「-」も同じ。空でない読めないセルは知らせる
+  const [gap] = parseDoc("```chart\n月 | 売上 | 売上(見込み)\n1 | 5 |\n2 | 6 | 6\n3 | - | 7\n4 | | 8\n```")
+  if (gap.bad.length || JSON.stringify(gap.chart.rows.map((r) => r.values)) !== "[[5,null],[6,6],[null,7],[null,8]]") fail(`グラフの空のセルが値なしに読まれない(${JSON.stringify(gap.chart.rows.map((r) => r.values))}・読めない行 ${gap.bad})`)
+  if (!validate({ ...base, doc: "```chart\nt | A | B\n1 | 1 | x\n2 | 2 | 3\n```" }).warnings.some((w) => w.message.includes("数として読めません"))) fail("空でない読めないセルを、ほかのセルに値があると check が知らせない")
 }
 
 // check: 見るべき所の対象は「テーブル名.列名」も受ける。すべてのメソッドは ANY(* でも同じ)。エラーに change と headers を書ける。
@@ -2853,7 +2901,8 @@ const checkText = async (file, [width, zoom]) => {
       // しきい値のラベルの上を折れ線が通らない(背景で隠れていても、置き場所が線にかぶっている)
       for (const it of items.filter((x) => x.limit)) {
         const b = it.limit.getBBox()
-        for (const path of svg.querySelectorAll("path")) {
+        // 積み上げの面は線ではない(面の縁の下側がしきい値のラベルの下を通るのは、面の中にラベルを置いただけ)
+        for (const path of svg.querySelectorAll("path:not([data-chart-area])")) {
           const len = path.getTotalLength()
           for (let d = 0; d <= len; d += 2) {
             const p = path.getPointAtLength(d)
@@ -2863,6 +2912,22 @@ const checkText = async (file, [width, zoom]) => {
             }
           }
         }
+      }
+    }
+    // グラフの系列は、桁で分けても色が尽きても全部描かれる(黙って描かないと、凡例にも吹き出しにも出ず、なくなったことに気づけない)
+    for (const fig of document.querySelectorAll('main article [data-block="chart"] figure[data-chart-series]')) {
+      const want = +fig.dataset.chartSeries
+      const drawn = new Set([...fig.querySelectorAll("[data-chart-line], [data-chart-area]")].map((e) => e.dataset.chartLine ?? e.dataset.chartArea))
+      if (drawn.size !== want) bad.push(`グラフの系列 ${want} 本のうち ${drawn.size} 本しか描かれない(${fig.querySelector("[data-chart-legend]")?.textContent ?? ""})`)
+    }
+    // 出来事の名前は、ほかの出来事の縦線に重ならない(2px 以上離す。線が名前を横切ると、どの名前の線か読めない)
+    for (const svg of document.querySelectorAll('main article [data-block="chart"] svg')) {
+      const lines = [...svg.querySelectorAll("[data-chart-event]")].map((l) => ({ name: l.dataset.chartEvent, r: box(l) }))
+      for (const t of svg.querySelectorAll("[data-chart-note]")) {
+        const r = box(t)
+        for (const l of lines)
+          if (l.name !== t.textContent && l.r.left > r.left - 2 && l.r.left < r.right + 2 && l.r.top < r.bottom + 2 && l.r.bottom > r.top - 2)
+            bad.push(`グラフの出来事の名前「${t.textContent}」に、「${l.name}」の縦線が重なる`)
       }
     }
     for (const fig of document.querySelectorAll('main article [data-block="trace"] figure')) {
@@ -2999,15 +3064,31 @@ const checkText = async (file, [width, zoom]) => {
         return out
       })
       const labels = [...svg.querySelectorAll("[data-state-label]")].map((g) => ({ i: +g.dataset.stateLabel, name: g.textContent, r: box(g.querySelector("rect")) }))
+      // ラベルどうし・ラベルとほかの線・矢じりは、接して見えないよう 2px 以上離れる(描く側は 4px 空ける)
+      const GAP = 2
+      const grow = (r) => ({ left: r.left - GAP, right: r.right + GAP, top: r.top - GAP, bottom: r.bottom + GAP })
+      const ends = [...svg.querySelectorAll("[data-state-edge]")].map((p) => ({ from: p.dataset.from, to: p.dataset.to }))
+      const nodes = [...svg.querySelectorAll("g > rect.fill-raised")].map((r) => ({ id: r.parentElement.textContent, r: box(r) }))
+      // 線は、つながっていない状態の箱の中や脇(4px 以内)を通らない(箱の脇をすり抜ける線は、その状態に入る線に見える)
+      paths.forEach((ps, j) => {
+        for (const n of nodes) {
+          if (n.id === ends[j]?.from || n.id === ends[j]?.to) continue
+          const near = ps.find((p) => p.x > n.r.left - 4 && p.x < n.r.right + 4 && p.y > n.r.top - 4 && p.y < n.r.bottom + 4)
+          if (near) bad.push(`状態遷移図の ${ends[j]?.from} から ${ends[j]?.to} への線が、つながっていない状態「${n.id}」の箱の脇を通る`)
+        }
+      })
       for (const l of labels) {
         counts.stateLabel++
         const c = { x: (l.r.left + l.r.right) / 2, y: (l.r.top + l.r.bottom) / 2 }
         const own = Math.min(...(paths[l.i] ?? []).map((p) => Math.hypot(p.x - c.x, p.y - c.y)))
         if (!(own <= 3)) bad.push(`状態遷移図のラベル「${l.name}」が自分の矢印の上にない(${Math.round(own)}px 離れる)`)
-        const inside = (p) => p.x > l.r.left + 1 && p.x < l.r.right - 1 && p.y > l.r.top + 1 && p.y < l.r.bottom - 1
-        paths.forEach((ps, j) => j !== l.i && ps.some(inside) && bad.push(`状態遷移図のラベル「${l.name}」の上を別の矢印(${j + 1}本目)が通る`))
+        const g = grow(l.r)
+        const inside = (p) => p.x > g.left && p.x < g.right && p.y > g.top && p.y < g.bottom
+        paths.forEach((ps, j) => j !== l.i && ps.some(inside) && bad.push(`状態遷移図のラベル「${l.name}」の上か脇(${GAP}px 以内)を別の矢印(${j + 1}本目)が通る`))
+        // 矢じり(線の終わり)を、自分のものも含めてラベルで隠さない
+        paths.forEach((ps, j) => ps.length && inside(ps.at(-1)) && bad.push(`状態遷移図のラベル「${l.name}」が ${j + 1}本目の矢じりを隠す`))
       }
-      for (let a = 0; a < labels.length; a++) for (let b = a + 1; b < labels.length; b++) if (hit(labels[a].r, labels[b].r)) bad.push(`状態遷移図のラベル「${labels[a].name}」と「${labels[b].name}」が重なる`)
+      for (let a = 0; a < labels.length; a++) for (let b = a + 1; b < labels.length; b++) if (hit(grow(labels[a].r), labels[b].r)) bad.push(`状態遷移図のラベル「${labels[a].name}」と「${labels[b].name}」が接する(${GAP}px 未満)`)
     }
     // 目次の項目は、日本語の文節で折れる環境(word-break: auto-phrase)では語の途中で折れない。目次の幅を少しずつ狭めて、折れた所が語の区切りかを確かめる
     const phrase = tocShown && CSS.supports("word-break", "auto-phrase")
@@ -3148,7 +3229,7 @@ const checkText = async (file, [width, zoom]) => {
   await ctx.close()
 }
 
-// 桁の違う系列のグラフ(費用の合計と内訳): 別のグラフに分かれて内訳の線の動きが見える、横軸がそろう、しきい値は桁の合うグラフにだけ出る、
+// 桁の違う系列のグラフ(費用の合計と、その1割に満たない費用): 別のグラフに分かれて小さい費用の線の動きが見える、横軸がそろう、しきい値は桁の合うグラフにだけ出る、
 // 横軸の目盛りが枠に入る、吹き出しがしきい値のラベル・凡例を隠さない、共通の単位が凡例で繰り返されず軸に1回出る
 const checkChart = async ([width, zoom]) => {
   const tag = `[グラフ 幅 ${width}${zoom > 1 ? ` 倍率 ${zoom * 100}%` : ""}]`
@@ -3157,7 +3238,7 @@ const checkChart = async ([width, zoom]) => {
   await page.goto(base + "text.html")
   await page.locator("main article").first().waitFor({ timeout: 10000 }).catch(() => {})
   await page.waitForTimeout(300)
-  const chart = page.locator('main article [data-block="chart"]').filter({ hasText: "合計" }).first()
+  const chart = page.locator('main article [data-block="chart"]').filter({ hasText: "CloudWatch" }).first()
   if (!(await chart.count())) {
     failures.push(`${tag} 費用の合計と内訳のグラフが見つからない`)
     return void (await ctx.close())
@@ -3197,10 +3278,10 @@ const checkChart = async ([width, zoom]) => {
   const parts = r.panels.filter((p) => p !== total)
   if (r.svgs < 2 || !total || !parts.length) failures.push(`${tag} 合計と内訳(桁の違う系列)が別のグラフに分かれない(グラフ ${r.svgs} 枚)`)
   else {
-    if (["EKS", "S3", "RDS"].some((s) => total.legend.includes(s))) failures.push(`${tag} 内訳の系列が合計と同じグラフに入る(${total.legend})`)
-    // 本文が「EKS が +37%、S3 が +56%」と書く線は、縦軸の15%以上動いて見える(1つの軸に合計と描くと6%ほどでほぼ水平になる)
-    for (const p of parts) for (const [i, path] of p.paths.entries()) if (["EKS", "S3"].includes(p.names[i]) && path.share < 0.15) failures.push(`${tag} 内訳のグラフの「${p.names[i]}」の線の動きが縦軸の ${Math.round(path.share * 100)}% しかなく、ほぼ水平に見える`)
-    if (!parts.some((p) => p.names.includes("EKS") && p.names.includes("S3"))) failures.push(`${tag} 内訳のグラフの凡例に EKS・S3 が出ない(${parts.map((p) => p.names.join("・")).join(" / ")})`)
+    if (["CloudWatch", "NAT"].some((s) => total.legend.includes(s))) failures.push(`${tag} 桁の小さい系列が合計と同じグラフに入る(${total.legend})`)
+    // 小さい費用の線(CloudWatch +70%・NAT +53%)は、縦軸の15%以上動いて見える(1つの軸に合計と描くと3〜4%ほどでほぼ水平になる)
+    for (const p of parts) for (const [i, path] of p.paths.entries()) if (["CloudWatch", "NAT"].includes(p.names[i]) && path.share < 0.15) failures.push(`${tag} 小さい費用のグラフの「${p.names[i]}」の線の動きが縦軸の ${Math.round(path.share * 100)}% しかなく、ほぼ水平に見える`)
+    if (!parts.some((p) => p.names.includes("CloudWatch") && p.names.includes("NAT"))) failures.push(`${tag} 小さい費用のグラフの凡例に CloudWatch・NAT が出ない(${parts.map((p) => p.names.join("・")).join(" / ")})`)
     if (total.limits !== 1 || parts.some((p) => p.limits)) failures.push(`${tag} しきい値のラベルが桁の合うグラフ(合計)にだけ出ていない(合計 ${total.limits}、内訳 ${parts.map((p) => p.limits).join(", ")})`)
   }
   const xs = r.panels.flatMap((p) => p.paths.flatMap((q) => [q.x0, q.x1]))
@@ -3263,6 +3344,50 @@ const checkChart = async ([width, zoom]) => {
   await ctx.close()
 }
 
+// 系列の多いグラフと積み上げ(text.md の費用の内訳): 桁が1つ違わない5系列は1枚に全部描かれる(分けると上下で目盛りが違い、同じ増え方が違って見える)。
+// 積み上げは面が系列の数だけ重なり、縦軸は 0 から、一番上に合計の線、吹き出しに合計と全系列が出る
+const checkStacked = async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, reducedMotion: "reduce" })
+  const page = await ctx.newPage()
+  const fail = (m) => failures.push(`[積み上げ] ${m}`)
+  await page.goto(base + "text.html")
+  await page.locator("main article").first().waitFor({ timeout: 10000 }).catch(() => {})
+  const r = await page.evaluate(() => {
+    const charts = [...document.querySelectorAll('main article [data-block="chart"]')].filter((c) => c.textContent.includes("開発環境"))
+    const plain = charts.find((c) => !c.querySelector("[data-chart-area]"))
+    const stacked = charts.find((c) => c.querySelector("[data-chart-area]"))
+    const eks = [...document.querySelectorAll('main article [data-block="chart"]')].find((c) => c.textContent.includes("EKS"))
+    return {
+      plain: plain && { panels: plain.querySelectorAll("[data-chart-panel]").length, lines: plain.querySelectorAll("[data-chart-line]").length },
+      eks: eks && { panels: eks.querySelectorAll("[data-chart-panel]").length, lines: eks.querySelectorAll("[data-chart-line]").length },
+      stacked: stacked && {
+        areas: stacked.querySelectorAll("[data-chart-area]").length,
+        total: stacked.querySelectorAll("[data-chart-total]").length,
+        low: Math.min(...[...stacked.querySelectorAll("line.stroke-grid + text")].map((t) => Number(t.textContent.replace(/,/g, "")))),
+        legend: stacked.querySelector("[data-chart-legend]")?.textContent ?? "",
+      },
+    }
+  })
+  if (!r.plain || r.plain.panels !== 1 || r.plain.lines !== 5) fail(`桁の近い5系列(380〜70万円)が1枚のグラフに全部描かれない(${JSON.stringify(r.plain)})`)
+  if (!r.eks || r.eks.panels !== 1 || r.eks.lines !== 4) fail(`10倍に満たない系列(合計 480・S3 78万円)が分かれるか、描かれない系列がある(${JSON.stringify(r.eks)})`)
+  if (!r.stacked) fail("```chart stacked の面が描かれない")
+  else {
+    if (r.stacked.areas !== 5 || r.stacked.total !== 1) fail(`積み上げの面が系列の数だけないか、合計の線がない(面 ${r.stacked.areas}・合計 ${r.stacked.total})`)
+    if (r.stacked.low !== 0) fail(`積み上げの縦軸が 0 から始まらない(一番下の目盛り ${r.stacked.low})`)
+    // 凡例は面の重なりと同じ上からの順(合計、一番上の開発環境 … 一番下の計算)
+    if (!/^合計開発環境S3NATDB計算/.test(r.stacked.legend.replace(/\s/g, ""))) fail(`積み上げの凡例が面の重なりの順でない(${r.stacked.legend})`)
+    const chart = page.locator('main article [data-block="chart"]').filter({ has: page.locator("[data-chart-area]") }).first()
+    await chart.scrollIntoViewIfNeeded()
+    const band = await chart.evaluate((el) => { const b = [...el.querySelectorAll('svg rect[fill="transparent"]')].at(-1).getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2] })
+    await page.mouse.move(band[0], band[1])
+    await until(() => chart.evaluate((el) => !!el.querySelector('[role="tooltip"]')))
+    const tip = await chart.evaluate((el) => el.querySelector('[role="tooltip"]')?.textContent ?? "")
+    // 2026-11 の合計は 380 + 170 + 110 + 90 + 70 = 820
+    if (!tip.includes("合計: 820万円") || !["計算", "DB", "NAT", "S3", "開発環境"].every((n) => tip.includes(n))) fail(`積み上げの吹き出しに合計と全系列が出ない(${tip})`)
+  }
+  await ctx.close()
+}
+
 // 書き手が手引きだけで書く書き方の描かれ方(部品カタログの見本で): 時系列の段階の札、対応の状態のピル、しきい値が書いた系列のグラフに付く、
 // トレースの長さが ms・s・min で出る、同じ形の部品の「×N」、見出しへのリンクで見出しへ移る
 const checkWriter = async () => {
@@ -3297,8 +3422,32 @@ const checkWriter = async () => {
       spans: [...(trace?.querySelectorAll("[data-span-ms]") ?? [])].map((e) => e.textContent),
       traceText: trace?.textContent ?? "",
       many: [...art.querySelectorAll(".react-flow__node-comp")].some((n) => n.textContent.includes("業務システム ×5")),
+      // 実績と見込み: 見込みは破線で実績と同じ色。実績の線は空のセルで終わり、見込みは実績の最後の点から始まる
+      forecast: (() => {
+        const c = [...art.querySelectorAll('[data-block="chart"]')].find((x) => x.textContent.includes("目標 460 万円"))
+        const actual = c?.querySelector('path[data-chart-line="売上(万円)"]')
+        const plan = c?.querySelector("path[data-chart-forecast]")
+        const pts = (p) => [...(p?.getAttribute("d") ?? "").matchAll(/[ML]([\d.]+),([\d.]+)/g)].map((m) => [Number(m[1]), Number(m[2])])
+        return {
+          dashed: !!plan?.getAttribute("stroke-dasharray") && !actual?.getAttribute("stroke-dasharray"),
+          sameColor: !!plan && plan.getAttribute("stroke") === actual?.getAttribute("stroke"),
+          actualPts: pts(actual).length,
+          planPts: pts(plan).length,
+          joined: JSON.stringify(pts(actual).at(-1)) === JSON.stringify(pts(plan)[0]),
+          legendDashed: [...(c?.querySelectorAll("[data-chart-legend] span.border-dashed") ?? [])].length,
+        }
+      })(),
+      // 表の「—」(当てはまらない)は、「✗」(なし)と違う色
+      marks: (() => {
+        const color = (t) => { const e = [...art.querySelectorAll("td span[aria-label]")].find((x) => x.textContent === t); return e ? getComputedStyle(e).color : "" }
+        return { na: color("—"), no: color("✗"), label: [...art.querySelectorAll("td span[aria-label]")].find((x) => x.textContent === "—")?.getAttribute("aria-label") ?? "" }
+      })(),
     }
   })
+  const f = r.forecast
+  if (!f.dashed || !f.sameColor || f.legendDashed !== 1) fail(`見込みの系列が実績と同じ色の破線にならない(${JSON.stringify(f)})`)
+  if (f.actualPts !== 4 || f.planPts !== 3 || !f.joined) fail(`空のセルで線が切れない・見込みが実績の最後の点から続かない(${JSON.stringify(f)})`)
+  if (!r.marks.na || r.marks.na === r.marks.no || r.marks.label !== "当てはまらない") fail(`表の「—」が「✗」と違う色の「当てはまらない」にならない(${JSON.stringify(r.marks)})`)
   if (r.phases.join() !== "検知,判断,復旧") fail(`時系列の段階の札が出ない(${r.phases.join(", ")})`)
   if (r.pills.join() !== "作業中,済み,決定待ち,未着手" || r.pillColors < 4) fail(`表の状態が色の違うピルにならない(${r.pills.join(", ")}・${r.pillColors} 色)`)
   if (!r.alarm.includes("5xx") || r.alarm.includes("失敗率")) fail(`「5xx のアラート」のしきい値が 5xx のグラフに付かない(凡例 ${r.alarm || "なし"})`)
@@ -3344,6 +3493,7 @@ await Promise.all([
   timed("flow-continue", checkFlowContinue),
   ...[1440, 700].map((w) => timed(`flow-follow sso ${w}`, () => checkFlowFollow("sso.html", "F-1", w))),
   timed("書き方", checkWriter),
+  timed("積み上げ", checkStacked),
   // 開くページの数を増やしすぎないよう、並びの材料は1つの組で順に見る(箱の文字・線の確かめも、この材料は広い列の1つだけ)
   timed("arch-order", async () => {
     for (const f of orderFiles.map((x) => `${x.split("/").pop()}.html`)) {
