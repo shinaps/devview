@@ -121,39 +121,41 @@ node --import tsx evals/collect.mjs "$RUN" --json # 詳しく(部品ごとの数
 
 ### 残る部品
 
-| 名前 | 文書での書き方 |
-|---|---|
-| 構成図 | `devview components`・部品やゾーンの ID・インラインの構成図 |
-| 手順図 | `devview F-n`(ストーリーとフロー。`US-n`・`devview stories` もここに数える) |
-| 段階に添付する図 | データの `views[]`(`V-n`)。表の `[[V-1]]`・手順や部品の `attach` |
-| 状態遷移図 | `states` |
-| ER図・テーブル | `devview tables`・テーブル名・`devview data` |
-| クラス図・ドメインモデル | `models` の ID |
-| API | `devview E-n`(`method` が `event` 以外)・`devview api` |
-| イベント | `devview E-n`(`method: event`) |
-| 差分 | `diff path:line` |
-| 影響 | `devview I-n`・`devview impacts` |
-| 見るべき所 | `devview R-n` |
-| レビューの結果 | `devview review` |
-| 判断・未決事項 | `devview Q-n`・`D-n`・`questions`・`decisions` |
-| 前提 | `devview assumptions`(データの `assumptions` があれば文書の終わりに出る) |
-| 時系列グラフ | `chart`・`chart stacked` |
-| 数値 | `stats` |
-| 増減の内訳 | `chart waterfall` |
-| 割合 | `pie`・`pie donut` |
-| サンキー | `sankey` |
-| トレース | `trace` |
-| ガント | `gantt` |
-| 時系列 | `timeline` |
-| ブランチ図 | `gitgraph` |
-| 象限図 | `quadrant` |
-| ユーザージャーニー | `journey` |
-| 表 | Markdown の表 |
-| 左右の比較 | `compare` |
-| チェックリスト | `- [ ]` |
-| ファイルツリー | `tree` |
-| 囲み | `> [!IMPORTANT]` など |
-| コード | ほかの言語の囲み(`sh`・`json` など。採点の対象にはしないが数える) |
+評価の名前は依頼のときの呼び方のまま。部品カタログ(`catalog/parts.md` の「表現の名前」)は別の名前で呼ぶものがあるので、右の列で対応を引く。スキルの文を直すときはカタログの名前で書く。
+
+| 名前 | 文書での書き方 | カタログの表現の名前 |
+|---|---|---|
+| 構成図 | `devview components`・部品やゾーンの ID・インラインの構成図 | 構成図(とその変わり種) |
+| 手順図 | `devview F-n`(ストーリーとフロー。`US-n`・`devview stories` もここに数える) | 手順図・ストーリー(とその変わり種) |
+| 段階に添付する図 | データの `views[]`(`V-n`)。表の `[[V-1]]`・手順や部品の `attach` | 手順図(段階ごとの図) |
+| 状態遷移図 | `states` | 状態遷移図 |
+| ER図・テーブル | `devview tables`・テーブル名・`devview data` | ER図・テーブル(とその変わり種) |
+| クラス図・ドメインモデル | `models` の ID | クラス図 |
+| API | `devview E-n`(`method` が `event` 以外)・`devview api` | API(とその変わり種) |
+| イベント | `devview E-n`(`method: event`) | イベント |
+| 差分 | `diff path:line` | 差分 |
+| 影響 | `devview I-n`・`devview impacts` | 影響のカード |
+| 見るべき所 | `devview R-n` | レビューの注目点 |
+| レビューの結果 | `devview review` | 種類ごとの一覧(`devview review`) |
+| 判断・未決事項 | `devview Q-n`・`D-n`・`questions`・`decisions` | 判断・未決事項・案の比較 |
+| 前提 | `devview assumptions`(データの `assumptions` があれば文書の終わりに出る) | 前提 |
+| 時系列グラフ | `chart`・`chart stacked` | 折れ線グラフ・折れ線グラフ(積み上げ) |
+| 数値 | `stats` | 指標のカード |
+| 増減の内訳 | `chart waterfall` | 増減グラフ |
+| 割合 | `pie`・`pie donut` | 円グラフ |
+| サンキー | `sankey` | サンキー |
+| トレース | `trace` | トレース |
+| ガント | `gantt` | ガントチャート |
+| 時系列 | `timeline` | タイムライン |
+| ブランチ図 | `gitgraph` | ブランチ図 |
+| 象限図 | `quadrant` | 象限図 |
+| ユーザージャーニー | `journey` | ユーザージャーニー |
+| 表 | Markdown の表 | 比較表・段階表・対策表・○×表・内訳表 |
+| 左右の比較 | `compare` | 前後の比較 |
+| チェックリスト | `- [ ]` | チェックリスト |
+| ファイルツリー | `tree` | ファイルツリー |
+| 囲み | `> [!IMPORTANT]` など | 囲み |
+| コード | ほかの言語の囲み(`sh`・`json` など。採点の対象にはしないが数える) | コードブロック |
 
 ### 消す部品
 

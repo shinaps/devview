@@ -93,6 +93,8 @@ export function partsOf(mdFile) {
       default: add(LANE[b.type] ?? b.type)
     }
   }
+  // 段階ごとの図は、表の [[V-n]] のチップや手順・部品の attach からも開ける
+  if (spec.views?.length && !parts.has("段階に添付する図") && (/\[\[V-\d+\]\]/.test(doc) || /"attach"/.test(JSON.stringify(spec)))) add("段階に添付する図")
   // 前提はデータに書けば、置かなくても文書の終わりに出る
   if (spec.assumptions?.length && !parts.has("前提")) add("前提")
   return { parts, prose: docProse(doc), doc }

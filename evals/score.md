@@ -13,7 +13,7 @@
 | 02-waitlist-feature |  |  |  | 結 / 重 / 決 / 量 =  /8 |  |  |
 | 03-coupon-pr-review |  |  |  | 結 / 重 / 決 / 量 =  /8 |  |  |
 | 04-billing-module-split |  |  |  | 結 / 重 / 決 / 量 =  /8 |  |  |
-| 05-zero-downtime-column-split |  |  |  | 結 / 重 / 決 / 量 =  /8 |  |  |
+| 05-zero-downtime-bigint |  |  |  | 結 / 重 / 決 / 量 =  /8 |  |  |
 | 06-payment-outage-postmortem |  |  |  | 結 / 重 / 決 / 量 =  /8 |  |  |
 | 07-queue-backlog-runbook |  |  |  | 結 / 重 / 決 / 量 =  /8 |  |  |
 | 08-search-latency |  |  |  | 結 / 重 / 決 / 量 =  /8 |  |  |
