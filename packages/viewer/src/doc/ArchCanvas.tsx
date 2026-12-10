@@ -1,5 +1,5 @@
 import { useOrient, useOverlayHeight } from "@/lib/overlay"
-import { CHANGE_LABEL, PROVIDERS, serviceProvider, STATUS_LABEL, zonesOf, type ChangeKind, type ComponentKind, type ComponentStatus, type Provider, type ReviewStatusKind, type Spec } from "@shinaps/devview-schema"
+import { CHANGE_LABEL, metricTrend, PROVIDERS, serviceProvider, STATUS_LABEL, zonesOf, type ChangeKind, type ComponentKind, type ComponentStatus, type Provider, type ReviewStatusKind, type Spec } from "@shinaps/devview-schema"
 import { Background, BaseEdge, EdgeLabelRenderer, Handle, MarkerType, Position, ReactFlow, ReactFlowProvider, useReactFlow, useViewport, useViewportStore, ViewportPortal, type Edge, type EdgeProps, type Node, type NodeProps } from "@xyflow/react"
 import "@xyflow/react/dist/style.css"
 import ELK, { type ElkExtendedEdge, type ElkNode } from "elkjs/lib/elk.bundled.js"
@@ -112,7 +112,22 @@ function marksWidth(impacts: string[], review: boolean): number {
 }
 
 /** 部品の箱の大きさと、箱の中に描く名前・技術・置き換え先の行(配置と描画で同じ行を使う) */
-type CompBox = { w: number; h: number; name: string[]; tech: string[]; impacts: string[]; replaced: string[]; loops: LoopLines[] }
+type CompBox = { w: number; h: number; name: string[]; tech: string[]; impacts: string[]; replaced: string[]; loops: LoopLines[]; metric?: MetricLines }
+/** 部品の量の行(配置で分けた行)。after は後の値が文字の何文字目から始まるか(そこから良し悪しの色にする。行をまたいでもよい) */
+type MetricLines = { lines: string[]; after: number; trend: 1 | -1 | 0 }
+type Metric = NonNullable<Spec["components"][number]["metric"]>
+
+/**
+ * 量の行の文字「月額 ¥320k → ¥120k」と、後の値の始まり。片方だけなら矢印なしでその値だけ(新しく足す・なくす部品)。
+ * 測る(compSize)のと描く(MetricRow)のとで同じ文字にする
+ */
+function metricText(m: Metric): { text: string; after: number } {
+  const head = m.label ? `${m.label} ` : ""
+  const b = m.before === undefined ? "" : String(m.before)
+  const a = m.after === undefined ? "" : String(m.after)
+  const text = b && a ? `${head}${b} → ${a}` : `${head}${b || a}`
+  return { text, after: b && a ? text.length - a.length : text.length }
+}
 /** 自分自身への手順の行(配置で分けた行): 条件の札・番号とラベルの行・要点の文の行 */
 type LoopLines = { head: string; cond?: string; change?: ChangeKind; end?: boolean; lines: string[]; note: string[] }
 
@@ -147,6 +162,7 @@ const hasTags = (spec: Spec, c: Spec["components"][number]) => !!(c.change || c.
  * 幅は文字全体が入る幅(上限 MAXW)なので、いちばん長い区切りも上限までは必ず1行に入る
  */
 function compSize(c: Spec["components"][number], impacts: string[], review: boolean, loops: Loop[] = [], tagged = false, replacedBy?: string): CompBox {
+  const met = c.metric && metricText(c.metric)
   // 枠線・左右の余白・アイコンと間・右の印(影響・レビュー)の分
   const chrome = 2 + rem(1.5) + rem(2) + rem(0.75) + marksWidth(impacts, review)
   const nameW = textWidth(c.name, FONT.base, 600)
@@ -158,7 +174,8 @@ function compSize(c: Spec["components"][number], impacts: string[], review: bool
   const loopW = Math.max(0, ...loopText.map((t) => textWidth(t, FONT.sm, 500) + rem(0.5)), ...loops.map((l) => (l.note ? Math.min(LOOP_NOTE_W, textWidth(l.note, FONT.sm, 400)) : 0)))
   const repText = replacedBy ? replacedLine(replacedBy) : ""
   const repW = repText ? textWidth(repText, FONT.sm, 500) : 0
-  const w = Math.ceil(Math.min(MAXW, Math.max(NW, chrome + Math.max(nameW, techW, repW) + 4, loopW ? loopChrome + loopW : 0)))
+  const metW = met?.text ? textWidth(met.text, FONT.sm, 500) : 0
+  const w = Math.ceil(Math.min(MAXW, Math.max(NW, chrome + Math.max(nameW, techW, repW, metW) + 4, loopW ? loopChrome + loopW : 0)))
   const avail = w - chrome - 4
   const name = wrapLines(c.name, FONT.base, 600, avail)
   const tech = wrapLines(c.tech ?? "", FONT.sm, 400, avail)
@@ -166,11 +183,14 @@ function compSize(c: Spec["components"][number], impacts: string[], review: bool
   const loopH = loopLines.reduce((n, l) => n + rem(0.25) + (l.cond || l.change || l.end ? LINE.sm : 0) + l.lines.length * LINE.sm + l.note.length * LINE.sm, 0)
   const replaced = replacedBy ? replacedLines(replacedBy, avail) : []
   const repH = replaced.length ? rem(0.25) + replaced.length * LINE.sm : 0
+  // 量の行は箱の幅(上限 MAXW)に入らなければ折り返して箱を縦に伸ばす(… で切ると、どれだけ変わるかが読めない)
+  const metric: MetricLines | undefined = met?.text ? { lines: wrapLines(met.text, FONT.sm, 500, avail), after: met.after, trend: metricTrend(c.metric!) } : undefined
+  const metH = metric ? rem(0.25) + metric.lines.length * LINE.sm : 0
   // 札は箱の内側の角に置くので、札のある箱は上下に札の帯の分を空ける(中身は上下の真ん中に置くので、上と下の両方に取る。
   // どの角に置くかは配置の後に線を見て決める(tagCorners)ため、配置の前には上下のどちらになるか分からない)
   const pad = tagged ? 2 * TAG_BAND : rem(1.625)
-  const h = pad + name.length * LINE.base + tech.length * LINE.sm + loopH + repH
-  return { w, h: Math.ceil(Math.max(NH, h)), name, tech, impacts, replaced, loops: loopLines }
+  const h = pad + name.length * LINE.base + tech.length * LINE.sm + loopH + repH + metH
+  return { w, h: Math.ceil(Math.max(NH, h)), name, tech, impacts, replaced, loops: loopLines, metric }
 }
 /** text-base・text-sm の行の高さ(styles.css の --text-*--line-height) */
 const LINE = { base: rem(1.75), sm: rem(1.5) }
@@ -186,7 +206,7 @@ type Sizes = Map<string, CompBox>
 const LABEL_H = rem(1.25) + 2
 const LABEL_PAD_X = rem(1)
 
-type CompData = { w: number; h: number; id: string; name: string; tech: string; kind: ComponentKind; icon?: string; provider?: Provider; change?: ChangeKind; status?: ComponentStatus; review?: ReviewStatusKind; desc?: string; state: "rel" | "dim" | "idle"; flash: boolean; impacts: string[]; nameLines: string[]; techLines: string[]; loops?: LoopLines[]; loopsOn?: string[]; loopsMust?: string[]; replacedBy?: string; replacedLines?: string[]; bubble?: ReactNode; tags: Tags }
+type CompData = { w: number; h: number; id: string; name: string; tech: string; kind: ComponentKind; icon?: string; provider?: Provider; change?: ChangeKind; status?: ComponentStatus; review?: ReviewStatusKind; desc?: string; state: "rel" | "dim" | "idle"; flash: boolean; impacts: string[]; nameLines: string[]; techLines: string[]; loops?: LoopLines[]; loopsOn?: string[]; loopsMust?: string[]; replacedBy?: string; replacedLines?: string[]; metric?: MetricLines; bubble?: ReactNode; tags: Tags }
 /**
  * 送り手と受け手が同じ部品の手順(自分自身への手順)。線が引けないので、その部品の箱の中に、ループの矢印と番号と手順のラベルの行で描く。
  * 箱の外に出すと部品や線のラベルに重なるので、箱の大きさに含めて測る(compSize)
@@ -1039,6 +1059,7 @@ const CompNode = memo(function CompNode({ data }: NodeProps<Node<CompData>>) {
           <span data-text="tech" className="min-w-0 text-sm text-muted-foreground">
             <Lines lines={data.techLines} />
           </span>
+          {data.metric && <MetricRow metric={data.metric} />}
           {data.replacedBy && data.replacedLines?.length ? <ReplacedRow to={data.replacedBy} lines={data.replacedLines} /> : null}
         </span>
         <span className="ml-auto flex flex-none items-center gap-1.5">
@@ -1096,6 +1117,35 @@ function LoopRow({ loop, on, must }: { loop: LoopLines; on: boolean; must: boole
           </span>
         )}
       </span>
+    </span>
+  )
+}
+
+/** 量が良くなった・悪くなったときの、後の値の色 */
+const TREND_CLASS = { 1: "text-new", [-1]: "text-err", 0: "text-ink" } as const
+
+/**
+ * 部品の量の変更前後(「月額 ¥320k → ¥120k」)。前は控えめに、後の値は良くなったら緑・悪くなったら赤にする。
+ * 行は配置のときに分けてある(compSize)ので、後の値の始まりが行をまたいでも、行ごとにその位置で色を分ける
+ */
+function MetricRow({ metric }: { metric: MetricLines }) {
+  // 各行が文字の何文字目から始まるか
+  const starts = metric.lines.map((_, i) => metric.lines.slice(0, i).reduce((n, l) => n + l.length, 0))
+  return (
+    <span data-metric data-trend={metric.trend} className="mt-1 text-sm font-medium tabular-nums text-muted-foreground">
+      {metric.lines.map((l, i) => {
+        const cut = Math.max(0, Math.min(l.length, metric.after - starts[i]))
+        return (
+          <span key={i} className="block whitespace-nowrap">
+            {l.slice(0, cut)}
+            {cut < l.length && (
+              <span data-metric-after className={cn("font-semibold", TREND_CLASS[metric.trend])}>
+                {l.slice(cut)}
+              </span>
+            )}
+          </span>
+        )
+      })}
     </span>
   )
 }
@@ -1816,7 +1866,7 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
         type: "comp",
         parentId,
         position: { x: n.x!, y: n.y! },
-        data: { w: n.width ?? NW, h: n.height ?? NH, id: c.id, name: c.name, tech: c.tech, desc: c.desc, kind: c.kind, icon: c.icon, provider: ownProvider(spec, c), change: c.change, status: c.status, review: reviewMark(c, model.review.get(c.id)?.status), state, flash: changed.has(c.id), impacts: box?.impacts ?? [], nameLines: box?.name ?? [c.name], techLines: box?.tech ?? [c.tech], loops: box?.loops.length ? box.loops : undefined, loopsOn: [...loopsOn], loopsMust: heads?.must, replacedBy: c.change === "removed" && box?.replaced.length ? c.replacedBy : undefined, replacedLines: box?.replaced, bubble: c.id === bubbleNode ? route?.bubble?.content : undefined, tags: laid.tags.get(c.id) ?? {} },
+        data: { w: n.width ?? NW, h: n.height ?? NH, id: c.id, name: c.name, tech: c.tech, desc: c.desc, kind: c.kind, icon: c.icon, provider: ownProvider(spec, c), change: c.change, status: c.status, review: reviewMark(c, model.review.get(c.id)?.status), state, flash: changed.has(c.id), impacts: box?.impacts ?? [], nameLines: box?.name ?? [c.name], techLines: box?.tech ?? [c.tech], loops: box?.loops.length ? box.loops : undefined, loopsOn: [...loopsOn], loopsMust: heads?.must, replacedBy: c.change === "removed" && box?.replaced.length ? c.replacedBy : undefined, replacedLines: box?.replaced, metric: box?.metric, bubble: c.id === bubbleNode ? route?.bubble?.content : undefined, tags: laid.tags.get(c.id) ?? {} },
         draggable: false,
         // 指を置いた部品を、ほかの部品より前に出す(説明の吹き出しが隠れないように)。React Flow が z-index をインラインで書くので ! で上書きする
         // 並べ直したとき(枠の幅で向きが変わったとき)は、部品が新しい位置へ動く

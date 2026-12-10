@@ -9,7 +9,7 @@ import { join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { crc32, gzipSync } from "node:zlib"
 import { chromium } from "playwright-core"
-import { chartTimes, docProse, flowScenes, Kind, parseDoc, Spec, validate } from "../packages/schema/src/index.ts"
+import { chartTimes, docProse, flowScenes, Kind, limitSeries, metricTrend, parseDoc, quantity, Spec, unitMismatch, validate, waterfallBars } from "../packages/schema/src/index.ts"
 
 const root = resolve(fileURLToPath(import.meta.url), "../..")
 const dir = mkdtempSync(join(tmpdir(), "devview-smoke-"))
@@ -405,6 +405,24 @@ await Promise.all([
   if (!errs([["a", "b", undefined, true]]).includes("flows.0.steps.0.end")) fail("when のない手順の end を check が知らせない")
 }
 
+// 案を比べる数(metrics・values)と部品の量(metric)。項目にない名前の数は check が知らせ、量の文字は単位や桁の記号を読んで比べる
+{
+  const fail = (m) => failures.push(`[metric-schema] ${m}`)
+  const q = { id: "Q-1", text: "x", metrics: [{ name: "月額", better: "lower" }], options: [{ title: "a", values: { 月額: 1, 工数: 2 } }, { title: "b", values: { 月額: 2 } }] }
+  const r = validate({ feature: { id: "x", title: "x" }, questions: [q], components: [{ id: "a", name: "a", kind: "worker", metric: { label: "月額", before: "¥320k", after: 120000 } }] })
+  if (!r.ok) fail(`metrics・values・metric の書き方が check を通らない(${r.errors.map((e) => e.path).join(", ")})`)
+  if (!r.warnings.some((w) => w.path === "questions.0.options.0.values" && w.message.includes("工数"))) fail("metrics にない名前の数(工数)を check が知らせない")
+  if (r.warnings.some((w) => w.path === "questions.0.options.1.values")) fail("metrics にある名前だけの数を check が知らせる")
+  for (const [t, v] of [["¥320k", 320000], ["1,200万円", 12000000], ["$1.5M", 1500000], ["120ms", 120], ["92%", 92]]) if (quantity(t) !== v) fail(`量の文字 ${t} を ${v} と読まない(${quantity(t)})`)
+  if (metricTrend({ before: "¥320k", after: "¥120k" }) !== 1) fail("費用が減ったのを良くなったと決めない")
+  if (metricTrend({ before: "90%", after: "80%", better: "higher" }) !== -1) fail("大きいほど良い量が減ったのを悪くなったと決めない")
+  if (!unitMismatch("120ms", "1.2s") || !unitMismatch("¥320k", "$3k")) fail("前後で単位(ms と s、¥ と $)が違うのを見分けない")
+  if (unitMismatch("¥320k", "¥1,200,000") || unitMismatch("1.5MB", "800KB") || unitMismatch("¥320k", 120000) || unitMismatch("320k", "120k円")) fail("同じ単位か、片方にしか単位のない前後を違う単位とみなす")
+  const mixed = validate({ feature: { id: "x", title: "x" }, components: [{ id: "a", name: "a", kind: "worker", metric: { before: "120ms", after: "1.2s" } }] })
+  if (!mixed.warnings.some((w) => w.path === "components.0.metric")) fail("部品の量の前後の単位が違う(120ms と 1.2s)のを check が知らせない")
+  if (metricTrend({ after: "¥120k" }) !== 0 || metricTrend({ before: "多い", after: "少ない" }) !== 0) fail("片方だけ・読めない量に良し悪しの色を付ける")
+}
+
 // 前の種類の名前(r2・d1・kv)で書いたデータも通り、今の名前で読まれる(examples は今の名前で書くので、前の名前はここで確かめる)
 {
   const old = { r2: "storage", d1: "db", kv: "cache" }
@@ -505,6 +523,24 @@ await Promise.all([
   // 積み上げは空のセルを 0 として積むので、見込みの書き方(実績の最後の行を両方の列に書く)はその行を二重に数える
   if (!chartWarn("chart stacked", "t | 売上 | 売上(見込み)\n1 | 1 |\n2 | 2 | 2\n3 | | 3").includes("二重に数えられます")) fail("積み上げの見込みの系列を check が知らせない")
   if (!chartWarn("chart", "t | A | B | C | D | E | F | G\n1 | 1 | 2 | 3 | 4 | 5 | 6 | 7\n2 | 1 | 2 | 3 | 4 | 5 | 6 | 7").includes("色が 6 つを超えて")) fail("色の数を超える系列を check が知らせない")
+  // ウォーターフォール「```chart waterfall」: 最初と最後の行は地から立てる棒、間の行は符号があれば増減・なければ途中の合計。
+  // 途中・最後の合計がそこまでの和と合うときだけ check が黙る(符号を落とした増減も、和が合わないことで見つかる)
+  const wf = (body) => "項目 | 値(万円)\n" + body
+  const [wfb] = parseDoc("```chart waterfall\n" + wf("開始 | +120\nNAT 削減 | -18\n予約 | −25\n小計 | 77\n新機能 | +9\n合計 | 86") + "\n```")
+  const kinds = waterfallBars(wfb.chart).map((b) => `${b.kind}:${b.from}>${b.to}`).join(" ")
+  if (kinds !== "level:0>120 delta:120>102 delta:102>77 level:0>77 delta:77>86 level:0>86" || wfb.unknown.length || wfb.bad.length) fail(`ウォーターフォールの棒の読み方が違う(${kinds})`)
+  const wfOk = chartWarn("chart waterfall", wf("開始 | 120\nNAT 削減 | -18\n小計 | 102\n新機能 | +0.1\n追加 | +0.2\n合計 | 102.3"))
+  if (wfOk) fail(`和の合うウォーターフォールを check が警告する(${wfOk})`)
+  for (const body of ["開始 | 120\nNAT 削減 | -18\n合計 | 100", "開始 | 120\nNAT 削減 | -18\n小計 | 100\n新機能 | +2\n合計 | 104", "開始 | 120\n新機能 | 9\n合計 | 129"])
+    if (!chartWarn("chart waterfall", wf(body)).includes("ここまでの増減を足した")) fail(`合計の合わないウォーターフォールを check が知らせない(${body.replace(/\n/g, " / ")})`)
+  if (!chartWarn("chart waterfall", "項目 | A | B\n開始 | 1 | 2\n増 | +1 | +1\n合計 | 2 | 3").includes("値は1列")) fail("値が2列のウォーターフォールを check が知らせない")
+  // 表の合計の行(最後の行の1列目が「合計」「計」): 数値の列の和が合わなければ check が知らせる。カンマ・単位・符号(+ - − ▲)を読み、文字の列・和を取らない空の列は照らさない
+  const tableWarn = (rows) => run("| 費目 | 月額 | 前月比 | 単価 | メモ |\n|---|---|---|---|---|\n" + rows).warnings.filter((w) => w.message.includes("表の「")).map((w) => w.message).join(" / ")
+  const sumOk = tableWarn("| 計算 | 1,200万円 | +2 | 3 | 夜間 |\n| DB | 800万円 | ▲1.5 | 4 | 主 |\n| NAT | 0.5万円 | −0.5 | 5 | - |\n| **合計** | **2,000.5万円** | 0 | | - |")
+  if (sumOk) fail(`和の合う表の合計を check が警告する(${sumOk})`)
+  const gap = tableWarn("| 計算 | 1,200万円 | +2 | 3 | a |\n| DB | 800万円 | -1 | 4 | b |\n| 計 | 2,100万円 | +1 | | c |")
+  if (!gap.includes("「月額」の合計 2100") || gap.includes("前月比")) fail(`和の合わない列だけを check が知らせない(${gap})`)
+  if (tableWarn("| 計算 | 1,200万円 | +2 | 3 | a |\n| 合算 | 1万円 | 0 | 4 | b |")) fail("1列目が合計でない最後の行を、check が合計として照らす")
   const links = run("## 戻し方 の手順\n\n[戻す](#戻し方の手順) と [ない所](#ない)").warnings.filter((w) => w.message.includes("リンクの行き先"))
   // ビューアが自動で足す「前提」の見出しへのリンクも、ビューアと同じく行き先として認める
   if (run("[前提を見る](#前提)", { assumptions: ["a"] }).warnings.some((w) => w.message.includes("リンクの行き先"))) fail("ビューアが足す「前提」の見出しへのリンクを check が行き先なしとする")
@@ -542,6 +578,49 @@ await Promise.all([
   if (gap.bad.length || JSON.stringify(gap.chart.rows.map((r) => r.values)) !== "[[5,null],[6,6],[null,7],[null,8]]") fail(`グラフの空のセルが値なしに読まれない(${JSON.stringify(gap.chart.rows.map((r) => r.values))}・読めない行 ${gap.bad})`)
   if (!validate({ ...base, doc: "```chart\nt | A | B\n1 | 1 | x\n2 | 2 | 3\n```" }).warnings.some((w) => w.message.includes("数として読めません"))) fail("空でない読めないセルを、ほかのセルに値があると check が知らせない")
 }
+
+// 11周目の書き手が困った所: 要素を指す欄の列の指し方、しきい値の系列の省き方、時刻でない横軸、.devview/ の中での check
+{
+  const fail = (m) => failures.push(`[書き手11] ${m}`)
+  const base = {
+    feature: { id: "x", title: "x" },
+    components: [{ id: "db", name: "DB", kind: "db" }],
+    data: { tables: [{ store: "db", name: "users", columns: [{ name: "id", type: "TEXT" }, { name: "deleted_at", type: "TIMESTAMP", change: "new" }] }] },
+    doc: "```devview users D-1 Q-1 I-1\n```",
+  }
+  // 判断・未決事項・影響は、どれも要素の ID と同じく「テーブル名.列名」(新規の列も)を受け、ない列は同じ言い方のエラーにする
+  const targets = (t) => ({ decisions: [{ id: "D-1", title: "t", targets: [t] }], questions: [{ id: "Q-1", text: "q", target: t }], impacts: [{ id: "I-1", when: "a", then: "b", targets: [t] }] })
+  const okCol = validate({ ...base, ...targets("users.deleted_at") })
+  if (okCol.errors.length) fail(`判断・未決事項・影響の対象に書いた「テーブル名.列名」を check が受けない(${okCol.errors.map((e) => `${e.path} ${e.message}`).join(" / ")})`)
+  const noCol = validate({ ...base, ...targets("users.nothing") }).errors.filter((e) => e.message.includes("「テーブル名.列名」"))
+  if (noCol.map((e) => e.path).join() !== "decisions.0.targets.0,impacts.0.targets.0,questions.0.target") fail(`ない列を指した判断・未決事項・影響を、同じ言い方で知らせない(${noCol.map((e) => e.path).join() || "なし"})`)
+  // 照合は要素ごと、ストーリーの refs はフロー・API・部品なので、列やテーブルを書いたら書く場所を案内する
+  const review = validate({ ...base, review: { items: [{ target: "users.deleted_at", status: "ok" }] } }).errors.find((e) => e.path === "review.items.0.target")
+  if (!review?.message.includes('テーブル "users"')) fail(`照合の対象に列を書いたとき、テーブルに付けるよう案内しない(${review?.message})`)
+  const story = validate({ ...base, stories: [{ id: "US-1", who: "a", want: "b", refs: ["users"] }] }).errors.find((e) => e.path === "stories.0.refs.0")
+  if (!story?.message.includes("[[users]]")) fail(`ストーリーの refs にテーブルを書いたとき、文の [[ ]] で書くよう案内しない(${story?.message})`)
+  // しきい値の系列は、末尾の単位と「(見込み)」を省いても当たる。見込みを書けば見込みの系列に、省いて複数に当たれば候補を知らせる
+  const head = "t | 売上(万円) | 売上(見込み)(万円) | 費用(万円)\n1 | 1 | | 1\n2 | 2 | 2 | 1\n"
+  const limitWarn = (limit) => validate({ feature: { id: "x", title: "x" }, doc: "```chart\n" + head + limit + "\n```" }).warnings.map((w) => w.message).join(" / ")
+  for (const name of ["売上", "売上(万円)", "売上(見込み)", "売上(見込み)(万円)", "費用"]) if (limitWarn(`= 1 | x | ${name}`)) fail(`しきい値の系列 "${name}" が見出しに当たらない(${limitWarn(`= 1 | x | ${name}`)})`)
+  if (limitSeries(parseDoc("```chart\n" + head + "```")[0].chart, "売上(見込み)") !== 1) fail("しきい値の系列「売上(見込み)」が、見込みの系列に当たらない")
+  const twin = validate({ feature: { id: "x", title: "x" }, doc: "```chart\nt | 遅延(ms) | 遅延(秒)\n1 | 1 | 1\n2 | 2 | 2\n= 1 | x | 遅延\n```" }).warnings.map((w) => w.message).join(" / ")
+  if (!twin.includes("遅延(ms) / 遅延(秒) に当たります")) fail(`単位を省いて複数の系列に当たるしきい値を、候補つきで知らせない(${twin || "なし"})`)
+  // 段階や台数を横軸にしたグラフは、書いた順に等間隔(時間の軸にしない)。Date.parse が「1%」を日付に読むので、そこに任せない
+  for (const xs of [["社内", "1%", "10%"], ["1%", "2%", "3%", "10%"], ["1台", "2台", "4台"]]) {
+    const [g] = parseDoc("```chart\n段階 | A\n" + xs.map((x, i) => `${x} | ${i}`).join("\n") + "\n```")
+    if (chartTimes(g.chart)) fail(`時刻でない横軸 ${xs.join(" / ")} が時間の軸に読まれる(等間隔の文字の軸にならない)`)
+  }
+}
+
+// .devview/ の中で check すると、既定の .devview が見つからない。1つ上で実行するよう案内する
+await (async () => {
+  const inside = join(dir, "cwd-check", ".devview")
+  mkdirSync(inside, { recursive: true })
+  writeFileSync(join(inside, "a.md"), "# 題\n\nあ\n")
+  const out = await new Promise((ok) => execFile("node", [join(root, "packages/cli/bin/devview.js"), "check"], { cwd: inside, encoding: "utf8" }, (_, stdout, stderr) => ok(`${stdout}${stderr}`)))
+  if (!out.includes("1つ上のフォルダ")) failures.push(`[check] .devview/ の中で実行したとき、1つ上で実行するよう案内しない(${out.trim()})`)
+})()
 
 // check: 見るべき所の対象は「テーブル名.列名」も受ける。すべてのメソッドは ANY(* でも同じ)。エラーに change と headers を書ける。
 // 索引の列はそのテーブルの列で、降順は「列名 DESC」
@@ -4008,6 +4087,58 @@ const checkStacked = async () => {
 
 // 書き手が手引きだけで書く書き方の描かれ方(部品カタログの見本で): 時系列の段階の札、対応の状態のピル、しきい値が書いた系列のグラフに付く、
 // トレースの長さが ms・s・min で出る、同じ形の部品の「×N」、見出しへのリンクで見出しへ移る
+// ウォーターフォールと表の合計の行(catalog の見本): 開始・合計の棒は 0 の線から立ち、増減の棒は宙に浮いて増減で色が分かれ、
+// 棒の間は前の棒の頂の高さの線でつながり、どの棒にも値のラベルがあり、縦軸は 0 から。合計の行は太字で上に太い線。明暗どちらの配色でも
+const checkWaterfall = async (scheme) => {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, reducedMotion: "reduce", colorScheme: scheme })
+  const page = await ctx.newPage()
+  const fail = (m) => failures.push(`[ウォーターフォール ${scheme}] ${m}`)
+  await page.goto(base + "catalog.html")
+  await page.locator("main article [data-waterfall]").first().waitFor({ timeout: 10000 }).catch(() => {})
+  const r = await page.evaluate(() => {
+    const fig = document.querySelector("main article [data-waterfall]")
+    if (!fig) return null
+    const box = (e) => e.getBoundingClientRect()
+    const zero = [...fig.querySelectorAll("svg line")].find((l) => l.nextElementSibling?.textContent === "0")
+    const bars = [...fig.querySelectorAll("[data-wf-bar]")].map((b) => ({ kind: b.dataset.wfBar, dir: b.dataset.wfDir, top: box(b).top, bottom: box(b).bottom, left: box(b).left, right: box(b).right, fill: getComputedStyle(b).fill }))
+    const lines = [...fig.querySelectorAll("[data-wf-connector]")].map((l) => ({ y: box(l).top, left: box(l).left, right: box(l).right }))
+    const tr = document.querySelector("main article [data-total-row]")
+    const td = tr?.querySelector("td")
+    return {
+      zero: zero && box(zero).top,
+      low: Math.min(...[...fig.querySelectorAll("svg line + text")].map((t) => Number(t.textContent.replace(/,/g, "")))),
+      bars,
+      lines,
+      values: fig.querySelectorAll("[data-wf-value]").length,
+      labels: [...fig.querySelectorAll("[data-wf-label]")].map((l) => l.textContent),
+      panel: getComputedStyle(fig).backgroundColor,
+      total: tr && { weight: Number(getComputedStyle(td).fontWeight), top: parseFloat(getComputedStyle(tr).borderTopWidth) },
+    }
+  })
+  await ctx.close()
+  if (!r) return fail("```chart waterfall が描かれない")
+  if (r.low !== 0) fail(`縦軸が 0 から始まらない(一番下の目盛り ${r.low})`)
+  const near = (a, b) => Math.abs(a - b) <= 1.5
+  r.bars.forEach((b, i) => {
+    if (b.kind === "level" && !near(b.bottom, r.zero)) fail(`${r.labels[i]} の棒(開始・合計)が 0 の線から立たない`)
+    if (b.kind === "delta" && near(b.bottom, r.zero)) fail(`${r.labels[i]} の棒(増減)が宙に浮かない`)
+  })
+  const fills = (k) => new Set(r.bars.filter((b) => (b.dir ?? b.kind) === k).map((b) => b.fill))
+  const [up, down, level] = ["up", "down", "level"].map(fills)
+  if (up.size !== 1 || down.size !== 1 || level.size !== 1 || new Set([...up, ...down, ...level]).size !== 3) fail(`増加・減少・開始と合計の棒の色が分かれない(${[...up]} / ${[...down]} / ${[...level]})`)
+  if (r.bars.some((b) => b.fill === r.panel)) fail("棒の色が枠の背景と同じで見えない")
+  if (r.lines.length !== r.bars.length - 1) fail(`棒の間のつなぐ線が ${r.lines.length} 本(棒は ${r.bars.length} 本)`)
+  r.lines.forEach((l, j) => {
+    const [a, b] = [r.bars[j], r.bars[j + 1]]
+    // 前の棒の頂(増減の後の値): 増える棒・合計の棒は上の端、減る棒は下の端
+    const after = a.dir === "down" ? a.bottom : a.top
+    if (!near(l.y, after) || !near(l.left, a.right) || !near(l.right, b.left)) fail(`${r.labels[j]} から ${r.labels[j + 1]} へのつなぐ線が、前の棒の頂から次の棒へ引かれない`)
+  })
+  if (r.values !== r.bars.length) fail(`値のラベルが ${r.values} 個(棒は ${r.bars.length} 本)`)
+  if (!r.total) fail("合計の行のある表に、合計の行の印(data-total-row)がない")
+  else if (r.total.weight < 600 || r.total.top < 2) fail(`合計の行が太字でないか、上の線が引かれない(太さ ${r.total.weight}・上の線 ${r.total.top}px)`)
+}
+
 const checkWriter = async () => {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, reducedMotion: "reduce" })
   const page = await ctx.newPage()
@@ -4085,6 +4216,57 @@ const checkWriter = async () => {
   await ctx.close()
 }
 
+// 未決事項の案を数で比べる表(数は右揃え・桁区切り、良い向きの項目はいちばん良い値を強調)と、構成図の部品の量の変更前後
+// (後の値を良し悪しの色で出し、箱に入らなければ折り返して箱を縦に伸ばす)。見本は部品カタログの Q-9 と「部品の量の変更前後」の図
+const checkMetrics = async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" })
+  const page = await ctx.newPage()
+  const fail = (m) => failures.push(`[metric] ${m}`)
+  await page.goto(base + "catalog.html")
+  const table = page.locator('main article [data-ref="Q-9"] [data-option-table]').first()
+  if (!(await table.waitFor({ timeout: 10000 }).then(() => true, () => false))) fail("metrics を書いた未決事項(Q-9)のカードに、案を比べる表が出ない")
+  else {
+    const t = await table.evaluate((e) => {
+      const row = (n) => [...e.querySelectorAll(`[data-metric-row="${n}"] td`)].slice(1)
+      return {
+        heads: e.querySelectorAll("[data-option-head]").length,
+        cost: row("月額").map((c) => c.textContent),
+        align: row("月額").map((c) => getComputedStyle(c).textAlign),
+        bestCost: row("月額").map((c) => c.dataset.best !== undefined),
+        bestRate: row("処理量").map((c) => c.dataset.best !== undefined),
+        bestWork: row("工数").map((c) => c.dataset.best !== undefined),
+        listed: [...e.closest('[data-ref="Q-9"]').querySelectorAll("li[data-option]")].map((li) => li.dataset.option),
+      }
+    })
+    if (t.heads !== 3) fail(`案を比べる表の列が案の数(3)でない(${t.heads})`)
+    if (t.cost[0] !== "1,280,000") fail(`案を比べる表の数が桁区切りで出ない(${t.cost[0]})`)
+    if (!t.align.every((a) => a === "right")) fail(`案を比べる表の数が右揃えでない(${t.align.join(",")})`)
+    if (t.bestCost.join() !== "false,false,true") fail(`小さいほど良い項目(月額)で、いちばん小さい値だけが強調されない(${t.bestCost.join()})`)
+    if (t.bestWork.join() !== "true,false,false") fail(`良い向きを書かない項目(工数)が、小さいほど良いとして強調されない(${t.bestWork.join()})`)
+    if (t.listed.join() !== "recommend") fail(`表を出すとき、題だけの案が一覧に残るか、推す案が消える(${t.listed.join() || "なし"})`)
+    if (t.bestRate.join() !== "false,true,true") fail(`大きいほど良い項目(処理量)で、並んだいちばん大きい値の両方が強調されない(${t.bestRate.join()})`)
+  }
+  const box = (id) => page.locator(`main [data-ref="${id}"]:has([data-metric])`).first()
+  if (!(await box("api").waitFor({ timeout: 10000 }).then(() => true, () => false))) fail("metric を書いた部品の箱に、量の行が出ない")
+  else {
+    const read = (id) => box(id).evaluate((b) => {
+      const m = b.querySelector("[data-metric]")
+      const after = m.querySelector("[data-metric-after]")
+      return { text: m.textContent, trend: m.dataset.trend, lines: m.children.length, after: after?.textContent, color: after && getComputedStyle(after).color, fits: m.scrollWidth <= m.clientWidth + 1 && m.getBoundingClientRect().bottom <= b.getBoundingClientRect().bottom + 1 && m.getBoundingClientRect().right <= b.getBoundingClientRect().right + 1 }
+    })
+    const api = await read("api")
+    const nat = await read("nat")
+    const cache = await read("cache")
+    if (api.text !== "月額 ¥320k → ¥120k" || api.after !== "¥120k") fail(`部品の量が「月額 ¥320k → ¥120k」と出ない(${api.text})`)
+    if (api.trend !== "1" || nat.trend !== "-1" || cache.trend !== "0") fail(`量の良し悪しが、減った費用・増えた費用・片方だけで 1・-1・0 にならない(${api.trend}・${nat.trend}・${cache.trend})`)
+    if (!api.color || api.color === nat.color) fail(`良くなった量と悪くなった量の後の値が同じ色(${api.color})`)
+    if (nat.lines < 2) fail("箱に入らない量の行が折り返さない")
+    if (/…/.test(nat.text) || !nat.text.endsWith("¥2,150,000")) fail(`箱に入らない量の行が省かれる(${nat.text})`)
+    for (const [id, r] of [["api", api], ["nat", nat], ["cache", cache]]) if (!r.fits) fail(`${id} の量の行が箱からはみ出す`)
+  }
+  await ctx.close()
+}
+
 // 確かめる組。同時に開くページを JOBS 個までにして、1つのブラウザの中で並べる。
 // 全部を一度に開くと、レンダラーが CPU を奪い合って1つずつの待ちが延び、負荷の高い機械では読み込みや操作が時間切れになる。
 // 組はおおよそ長くかかる順に並べる(長い組が最後に残って、ほかが空いたまま待たないように)。1つの組はなるべく 10 秒前後に収める
@@ -4116,12 +4298,14 @@ const jobs = [
   ["migration", checkMigration],
   ["infra", checkInfra],
   ["decide", checkDecide],
+  ["metric", checkMetrics],
   ["sso", checkSso],
   ["procedure", checkProcedure],
   ["api-migration", checkApiMigration],
   ["data", checkData],
   ["書き方", checkWriter],
   ["積み上げ", checkStacked],
+  ...["light", "dark"].map((c) => [`ウォーターフォール ${c}`, () => checkWaterfall(c)]),
   ...[1440, 1280, 800].map((w) => [`gateway ${w}`, () => checkGateway(w)]),
   ...[[1280, 1], [800, 1], [1920, 2]].map((w) => [`グラフ ${w.join(" ")}`, () => checkChart(w)]),
   ...[[1280, 1], [1920, 1], [2560, 1], [3840, 1], [1920, 1.5], [1920, 2]].map((w) => [`幅 ${w.join(" ")}`, () => checkWidth(w)]),
