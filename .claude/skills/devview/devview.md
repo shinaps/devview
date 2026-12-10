@@ -54,14 +54,14 @@ devview やこのスキルの問題に気づいたら、作業中のプロジェ
 <!-- カタログの節: catalog/parts.md から生成。手で直さず pnpm skill を実行する -->
 - **地の文** 3–56: 見出し・段落・箇条書き 5–28 / 強調・コード・引用・リンク 29–46 / 要素へのチップ 47–56
 - **文書だけで使える部品** 57–636: チェックリスト 59–72 / 囲み 73–96 / 表 97–192 / 時系列 193–228 / 時系列グラフ 229–416 / 増減の内訳 417–442 / トレース 443–502 / 状態遷移図 503–522 / ファイルツリー 523–546 / 数値 547–564 / 左右の比較 565–636
-- **要素の部品** 637–981: API 641–667 / イベント 668–685 / エラーのヘッダ・すべてのメソッド 686–708 / API の変更前と変更後 709–731 / テーブル・バケット 732–772 / 索引 773–800 / ER図 801–822 / ER図の変更前と変更後 823–834 / 列の名前の変更 835–846 / ストーリーとフロー 847–908 / 影響 909–920 / 実装レビューの見るべき所 921–930 / 判断・未決事項 931–981
-- **一覧** 982–1005
-- **前提** 1006–1017
-- **構成図** 1018–1346: 新規・変更・削除の部品 1040–1085 / 部品の量の変更前後 1086–1123 / 障害の起きた部品 1124–1161 / インフラ構成図(クラウドのサービス) 1162–1268 / 公式アイコンのないサービス(アイコン集のロゴ) 1269–1346
-- **箱と線の図** 1347–1498: クラス図・ドメインモデル 1351–1384 / オブジェクト図 1385–1400 / ユースケース図 1401–1431 / 要件図 1432–1456 / アクティビティ図(泳ぎ線) 1457–1498
-- **差分** 1499–1540
-- **ふつうのコード** 1541–1577
-- **例: 運用手順(文書だけ)** 1578–1610
+- **要素の部品** 637–1011: API 641–667 / イベント 668–685 / エラーのヘッダ・すべてのメソッド 686–708 / API の変更前と変更後 709–731 / テーブル・バケット 732–772 / 索引 773–800 / ER図 801–822 / ER図の変更前と変更後 823–834 / 列の名前の変更 835–846 / ストーリーとフロー 847–908 / 段階に添付する図 909–938 / 影響 939–950 / 実装レビューの見るべき所 951–960 / 判断・未決事項 961–1011
+- **一覧** 1012–1035
+- **前提** 1036–1047
+- **構成図** 1048–1376: 新規・変更・削除の部品 1070–1115 / 部品の量の変更前後 1116–1153 / 障害の起きた部品 1154–1191 / インフラ構成図(クラウドのサービス) 1192–1298 / 公式アイコンのないサービス(アイコン集のロゴ) 1299–1376
+- **箱と線の図** 1377–1528: クラス図・ドメインモデル 1381–1414 / オブジェクト図 1415–1430 / ユースケース図 1431–1461 / 要件図 1462–1486 / アクティビティ図(泳ぎ線) 1487–1528
+- **差分** 1529–1570
+- **ふつうのコード** 1571–1607
+- **例: 運用手順(文書だけ)** 1608–1640
 <!-- カタログの節ここまで -->
 
 ### 読みやすい文書の組み立て
@@ -150,17 +150,17 @@ devview やこのスキルの問題に気づいたら、作業中のプロジェ
 | セクション | 中身 |
 | --- | --- |
 | `feature` | **`id`**, **`title`**, `summary`, `updated`(YYYY-MM-DD), `ticket {id, url}`(イシュー) |
-| `zones[]` | **`id`**, **`name`**, `in`(外側のゾーンの id。入れ子にする(例: クラウド > リージョン > VPC)), `provider`(そのクラウドのアカウントやプロジェクトなら、クラウドの名前の札を付ける), `service`(ゾーンの種類。「クラウド/種類」で書く(`aws/account`・`aws/region`・`aws/availability-zone`・`aws/vpc`・`aws/subnet-public`・`aws/subnet-private`・`gcp/project`・`gcp/region`・`gcp/zone`・`gcp/vpc`・`gcp/subnet`・`azure/subscription`・`azure/region`・`azure/resource-group`・`azure/vnet`・`azure/subnet`)。公式アイコンを取得していれば見出しに出す)。配置の境界(利用者の端末 / クラウドのアカウントやプロジェクト / リージョン / VPC / 外部 SaaS など)。部品の `zone` で所属させる |
-| `components[]` | **`id`**(英小文字), **`name`**, **`kind`**, `tech`, `service`(使っているサービス。クラウドのサービスは「クラウド/サービス」で書き(例: `gcp/cloud-run`・`aws/s3`・`cloudflare/r2`)、図にクラウドの札を付ける。クラウドに属さないものは名前だけ(例: `kafka`・`datadog`)。tech がなければサービス名を出す), `icon`(アイコンにする画像(SVG / PNG)のパス。データの JSON からの相対パス。クラウドの公式アイコンとアイコン集のロゴは `devview icons` で取得すれば service から出るので書かない。それ以外の画像を使うとき、またはそれらの代わりに使うときに書く), `zone`, `change`, `status`(障害の振り返りで、その部品の状態。`down` 障害(止まった・失敗した) / `degraded` 劣化(遅い・一部失敗)。構成図の箱に赤(障害)・黄(劣化)の縁と札を付け、正常な部品と見分けられるようにする。change とは別に付けられる), `count`(同じ形の部品がいくつもあるときの数(例: 5つの業務システムなら 5)。1つの箱で描き、名前の後ろに「×5」と出す(箱を N 個並べると図が読めなくなるため)), `metric {label, before, after, better}`(費用など1つの量の変更前後(例: `{ "label": "月額", "before": "¥320k", "after": "¥120k" }`)。箱に「月額 ¥320k → ¥120k」と小さく出し、良くなったか悪くなったかを色で示す。前後は同じ単位で書く), `desc`, `replacedBy` |
-| `connections[]` | **`from`**(部品 id), **`to`**(部品 id), `label`(短い動詞), `async`, `both`(双方向), `change` |
+| `zones[]`・`views[].zones[]` | **`id`**, **`name`**, `in`(外側のゾーンの id。入れ子にする(例: クラウド > リージョン > VPC)), `provider`(そのクラウドのアカウントやプロジェクトなら、クラウドの名前の札を付ける), `service`(ゾーンの種類。「クラウド/種類」で書く(`aws/account`・`aws/region`・`aws/availability-zone`・`aws/vpc`・`aws/subnet-public`・`aws/subnet-private`・`gcp/project`・`gcp/region`・`gcp/zone`・`gcp/vpc`・`gcp/subnet`・`azure/subscription`・`azure/region`・`azure/resource-group`・`azure/vnet`・`azure/subnet`)。公式アイコンを取得していれば見出しに出す)。配置の境界(利用者の端末 / クラウドのアカウントやプロジェクト / リージョン / VPC / 外部 SaaS など)。部品の `zone` で所属させる |
+| `components[]`・`views[].components[]` | **`id`**(英小文字), **`name`**, **`kind`**, `tech`, `service`(使っているサービス。クラウドのサービスは「クラウド/サービス」で書き(例: `gcp/cloud-run`・`aws/s3`・`cloudflare/r2`)、図にクラウドの札を付ける。クラウドに属さないものは名前だけ(例: `kafka`・`datadog`)。tech がなければサービス名を出す), `icon`(アイコンにする画像(SVG / PNG)のパス。データの JSON からの相対パス。クラウドの公式アイコンとアイコン集のロゴは `devview icons` で取得すれば service から出るので書かない。それ以外の画像を使うとき、またはそれらの代わりに使うときに書く), `zone`, `change`, `status`(障害の振り返りで、その部品の状態。`down` 障害(止まった・失敗した) / `degraded` 劣化(遅い・一部失敗)。構成図の箱に赤(障害)・黄(劣化)の縁と札を付け、正常な部品と見分けられるようにする。change とは別に付けられる), `count`(同じ形の部品がいくつもあるときの数(例: 5つの業務システムなら 5)。1つの箱で描き、名前の後ろに「×5」と出す(箱を N 個並べると図が読めなくなるため)), `metric {label, before, after, better}`(費用など1つの量の変更前後(例: `{ "label": "月額", "before": "¥320k", "after": "¥120k" }`)。箱に「月額 ¥320k → ¥120k」と小さく出し、良くなったか悪くなったかを色で示す。前後は同じ単位で書く), `desc`, `replacedBy`, `attach`(この段階に添付する図(`V-n`。複数なら配列)。小さな印が付き、押すと全画面でその図が出る) |
+| `connections[]`・`views[].connections[]` | **`from`**(部品 id), **`to`**(部品 id), `label`(短い動詞), `async`, `both`(双方向), `change` |
 | `stories[]` | **`id`** `US-n`, **`who`**, **`want`**, `why`, `acceptance[]`, `refs[]`(実現する `F-n` / `E-n` / 部品 id) |
 | `flows[]` | **`id`** `F-n`, **`title`**, **`participants[]`**(フローに出てくる部品 id), **`steps[]`** |
-| `flows[].steps[]` | **`from`**(participants のどれか), **`to`**(participants のどれか), **`label`**(何をするかを短く(例: 写真の URL をもらう)。図では「from → to: label」と1行で読む), `type`(`call` 既定 / `return` / `async`), `must`(見落とすと困る要点なら true。再生しなくても読めるよう、手順図のその手順のラベルに印を付け、その下に say を出す), `say`(その手順の説明(1〜2文)。何が起きて、なぜそうするかを語るように書く。再生のときに図と一緒に出す), `when`(分岐の枝の条件(例: 上限内なら)。続けて書いた when のある手順は、どれか1つだけが起きる1つの分岐になり、⑤a・⑤b と同じ番号の枝で描かれる。枝は2つ以上、同じ from から。同じ when をもう一度書いた手順はその枝の続き(⑤a → ⑥a)。when のない手順に戻ると、終わっていない枝の合流), `end`(その枝の流れがこの手順で終わるなら true(when のある手順の、その枝の最後に付ける)。図のラベルに「終わり」の札が付く), `story` `US-n`, `change` |
+| `flows[].steps[]` | **`from`**(participants のどれか), **`to`**(participants のどれか), **`label`**(何をするかを短く(例: 写真の URL をもらう)。図では「from → to: label」と1行で読む), `type`(`call` 既定 / `return` / `async`), `must`(見落とすと困る要点なら true。再生しなくても読めるよう、手順図のその手順のラベルに印を付け、その下に say を出す), `say`(その手順の説明(1〜2文)。何が起きて、なぜそうするかを語るように書く。再生のときに図と一緒に出す), `when`(分岐の枝の条件(例: 上限内なら)。続けて書いた when のある手順は、どれか1つだけが起きる1つの分岐になり、⑤a・⑤b と同じ番号の枝で描かれる。枝は2つ以上、同じ from から。同じ when をもう一度書いた手順はその枝の続き(⑤a → ⑥a)。when のない手順に戻ると、終わっていない枝の合流), `end`(その枝の流れがこの手順で終わるなら true(when のある手順の、その枝の最後に付ける)。図のラベルに「終わり」の札が付く), `story` `US-n`, `change`, `attach`(この段階に添付する図(`V-n`。複数なら配列)。小さな印が付き、押すと全画面でその図が出る) |
 | `endpoints[]` | **`id`** `E-n`, **`method`**(REST は `GET` / `POST` / `PUT` / `PATCH` / `DELETE`。すべてのメソッドを受けるなら `ANY`(`*` も可)。手続き名で呼ぶ API(tRPC・GraphQL・gRPC など)は `query`(読む)/ `mutation`(変える)/ `subscription`(購読)/ `rpc`(そのほか)。サービスが発行し、ほかのサービスが受けるイベント(Kafka・SNS・Pub/Sub など)は `event`(path にトピック、component に発行するサービス、consumers に受けるサービス、fields にペイロード)), **`path`**(REST はパス(例: `/photos/:id`)。手続き型(query など)は手続き名(例: `expense.create`)。`event` はトピック(例: `order.created`)), **`component`**(API を持つ部品。`event` は発行する部品), `consumers[]`(`event` だけ: 受ける部品 id の並び。カードに「発行 A → トピック → 受ける B・C」と出す), `key`(`event` だけ: 順序や振り分けのキー(Kafka のキーなど。例: `order_id`)), `fields[]`(`event` だけ: ペイロードの項目。書き方は request と同じ), `summary`, `auth`, `cache`(どこで・どれだけ・何で破棄するか。しないなら「しない」), `calls[]`(この API の処理がたどる部品のつながり。呼び出し元からその先のストアまで。新規・変更の API には書く(API のカードに、呼び出し元からストアまでの流れを手順図か1行で出すのに使う。書かないと check が注意する)), `change`, `before {method, path}`(変更(modified)の API の、変更前のメソッドとパス。変わった方だけを書く(例: `{ path: "/v1/charges" }`)。カードの見出しに、前の方を取り消し線で「POST /v1/charges → POST /v2/payments」と出す), `replacedBy`, `request[]`, `response {status, fields}`(返すもの。`event` 以外は書く), `errors[]`(`status` と `code` のどちらかは書く。HTTP の数字がない API は `code` だけ) |
 | `endpoints[].fields[]`・`endpoints[].request[]`・`endpoints[].response.fields[]`・`endpoints[].errors[].headers[]` | **`name`**, `in`(`path` / `query` / `header` / `body` 既定), **`type`**, `required`, `null`(null を返す・受けるなら true), `desc`, `change`, `before {type, required, in, null}`(変更(modified)の項目の、変更前の値。変わった属性だけを書く(例: `{ type: "string" }`)。API の表で、前の値を取り消し線で今の値と並べる。名前を変えたときは renamedFrom に書く), `renamedFrom`(名前を変えた項目の、変更前の名前(例: `source` を `payment_method` にしたなら、name は `payment_method`、renamedFrom は `source`)。change は `modified` にする。削除と新規の2行に分けず、1行で「source → payment_method」と出す), `fields[]`(中身を入れ子で) |
 | `endpoints[].calls[]` | `from`(省くとこの API の部品), **`to`**(部品 id), `label`(短い動詞), `async`, `both`(双方向), `change` |
 | `endpoints[].errors[]` | `status`(HTTP の状態(例: `404`)), `code`(エラーの名前(例: `UNAUTHORIZED`)), `desc`, `change`, `headers[]`(そのエラーのときに返すヘッダ(例: 429 の `Retry-After`)。書き方は項目と同じ) |
-| `data.tables[]` | **`store`**(部品 id), **`name`**, `file`, `change`, `replacedBy`, `desc`(テーブルの説明(何が1行か・何に使うか)。カードとER図の箱の見出しの下に出す), `retention`(保持期限(例: `400日`、`無期限`、`パーティションごとに90日`)。カードとER図の箱に出す), `accessedBy[]`(部品 id), `columns[]`, `indexes[]`(索引(複合索引も1つで)。カードと ER 図の箱に1つの索引として出す。複合索引の列に key の IDX を付けない(単独の索引があるように見える)) |
+| `data.tables[]`・`views[].tables[]` | **`store`**(部品 id), **`name`**, `file`, `change`, `replacedBy`, `desc`(テーブルの説明(何が1行か・何に使うか)。カードとER図の箱の見出しの下に出す), `retention`(保持期限(例: `400日`、`無期限`、`パーティションごとに90日`)。カードとER図の箱に出す), `accessedBy[]`(部品 id), `columns[]`, `indexes[]`(索引(複合索引も1つで)。カードと ER 図の箱に1つの索引として出す。複合索引の列に key の IDX を付けない(単独の索引があるように見える)) |
 | `data.tables[].columns[]` | **`name`**, **`type`**, `key`(`PK`(主キー) / `UQ`(一意) / `IDX`(1列だけの索引。複合索引はテーブルの indexes に) / `PART`(パーティションのキー) / `CLUSTER`(クラスタのキー)を空白で区切って(例: `PK`、`UQ IDX`、`PART`)。複合主キーは、組になる列それぞれに `PK` を付ける(札に「複合」と出る)。外部キーは `ref` に書く), `ref`(外部キーの参照先。`テーブル名.列名` か `テーブル名`(主キーを指す)。ER図に線を引き、`UQ`(またはその列だけの一意の索引)なら1対1、なければ1対多で描く), `null`(NULL を許すなら true。外部キーなら「相手がいなくてもよい」(0か1)として描く), `desc`, `change`, `before {name, type, key, ref, null}`(変更(modified)の列の、変更前の値。変わった属性だけを書く(例: `{ type: "INTEGER" }`)。ER図で、変わった所を強調する。列の名前を変えたときは renamedFrom に書く), `renamedFrom`(名前を変えた列の、変更前の列名(例: `is_admin` を `role` にしたなら、name は `role`、renamedFrom は `is_admin`)。change は `modified` にする。ER図の変更前の側に前の名前で出す。型などほかの属性の変更は before に書く), `fields[]`(中身を入れ子で) |
 | `data.tables[].indexes[]` | `name`(索引の名前), **`columns[]`**(列名を索引の順に。降順は `created_at DESC`), `unique`(一意の索引なら true), `desc`, `change`, `before {columns, unique}`(変更(modified)の索引の、変更前の値。変わった属性だけを書く) |
 | `data.buckets[]` | **`store`**(部品 id), **`name`**, `key`(例: `{user_id}/{uuid}`), `change`, `replacedBy`, `rules[]` |
@@ -175,20 +175,21 @@ devview やこのスキルの問題に気づいたら、作業中のプロジェ
 | `review.focus[].code[]`・`review.items[].code[]` | **`path`**(リポジトリのルートからの相対パス), `line`, `diff`(unified 形式の、判断に要る部分) |
 | `review.items[]` | **`target`**(要素の ID), **`status`**(`ok` / `diff` / `missing`), `note`(ok なら確かめた根拠(測った値など)、diff なら設計とどう違うか、missing なら何が残っているか), `code[]` |
 | `models[]` | **`id`**(図の ID(英小文字。文書には devview の囲みの後ろにこの ID を書いて置く)), `title`(図の題), **`boxes[]`**, `relations[]`。クラス図・ドメインモデル・オブジェクト図。集約ルート(kind: aggregate)と `in` で指した箱は集約の境界で囲む。change・before を書けば ER 図と同じ色で変更前後を描く |
-| `models[].boxes[]` | **`id`**(図の中の名前(関係の from・to で指す)), `name`(箱に出す名前。省けば id。オブジェクト図ならインスタンス名), `kind`(`class` 既定 / `interface` / `abstract` / `enum` / `aggregate`(集約ルート) / `entity` / `value`(値オブジェクト) / `object`(オブジェクト図のインスタンス)), `of`(kind: object のとき、どのクラスのインスタンスか(「名前: クラス」と下線で出る)), `in`(その箱が属する集約のルート(kind: aggregate の箱の id)。集約の境界の囲みに入る), `desc`(1文。箱の見出しの下に出る), `attrs[]`(属性(enum なら値)), `methods[]`(メソッド(主なものだけ)), `change`, `before {name, kind}`(変更(modified)の箱の、変更前の名前・種類) |
+| `models[].boxes[]` | **`id`**(図の中の名前(関係の from・to で指す)), `name`(箱に出す名前。省けば id。オブジェクト図ならインスタンス名), `kind`(`class` 既定 / `interface` / `abstract` / `enum` / `aggregate`(集約ルート) / `entity` / `value`(値オブジェクト) / `object`(オブジェクト図のインスタンス)), `of`(kind: object のとき、どのクラスのインスタンスか(「名前: クラス」と下線で出る)), `in`(その箱が属する集約のルート(kind: aggregate の箱の id)。集約の境界の囲みに入る), `desc`(1文。箱の見出しの下に出る), `attrs[]`(属性(enum なら値)), `methods[]`(メソッド(主なものだけ)), `change`, `before {name, kind}`(変更(modified)の箱の、変更前の名前・種類), `attach`(この箱に添付する図(`V-n`。複数なら配列)。箱の下に小さな印が付き、押すと全画面でその図が出る) |
 | `models[].boxes[].attrs[]`・`models[].boxes[].methods[]` | **`name`**(属性名(enum なら値の名前。メソッドなら `place(items)` のように引数ごと)), `type`(型(メソッドなら戻り値の型)), `vis`(可視性。`+` 公開 / `-` 非公開 / `#` 継承先まで / `~` パッケージ内), `value`(オブジェクト図(kind: object)の、そのインスタンスでの値), `static`(クラスに1つの属性・メソッドなら true(下線で描く)), `change`, `before {name, type, vis, value}`(変更(modified)の、変更前の値。変わった属性だけを書く) |
 | `models[].relations[]` | **`from`**(箱の id。継承・実装は子の側、合成・集約は全体(持つ側)、関連・依存は使う側), **`to`**(箱の id。継承・実装は親の側、合成・集約は部分(持たれる側)、関連・依存は使われる側), `kind`(`inherits` 継承(白抜きの三角) / `implements` 実装(破線と白抜きの三角) / `composition` 合成(黒い菱形) / `aggregation` 集約(白い菱形) / `association` 関連 既定(矢印) / `dependency` 依存(破線の矢印)), `label`(関係の名前(短い動詞)), `fromMult`(from の端の多重度(`1` / `0..1` / `1..*` / `*`)), `toMult`(to の端の多重度), `change`, `before {kind, label, fromMult, toMult}`(変更(modified)の関係の、変わった値の変更前) |
 | `usecases[]` | **`id`**(図の ID), `title`(図の題), `system`(システム境界の名前。書けばユースケースを囲む), `actors[]`(アクター(人の形で、境界の外に描く)。人でない外部システムもアクターに), **`cases[]`**(ユースケース(楕円)), `links[]`(関連)。ユースケース図 |
-| `usecases[].actors[]`・`usecases[].cases[]` | **`id`**(図の中の名前), `name`(出す名前。省けば id), `change` |
+| `usecases[].actors[]`・`usecases[].cases[]` | **`id`**(図の中の名前), `name`(出す名前。省けば id), `change`, `attach`(この箱に添付する図(`V-n`。複数なら配列)。箱の下に小さな印が付き、押すと全画面でその図が出る) |
 | `usecases[].links[]` | **`from`**(アクターかユースケースの id), **`to`**(アクターかユースケースの id), `kind`(`association` アクターとユースケースの関連 既定 / `include`(from が to を必ず含む) / `extend`(from が to を条件つきで広げる) / `generalization`(from が to の特化。白抜きの三角)), `change` |
 | `requirements[]` | **`id`**(図の ID), `title`(図の題), **`items[]`**(要件), `elements[]`(要件を満たす・検証するもの), `links[]`(関係)。要件図 |
-| `requirements[].items[]` | **`id`**(要件の番号(例: REQ-1)), `name`(短い名前), **`text`**(要件の文(1〜2文)), `kind`(`requirement` 既定 / `functional` / `interface` / `performance` / `physical` / `design`), `risk`(リスク), `verify`(検証方法(分析・検査・試験・実演)), `change` |
-| `requirements[].elements[]` | **`id`**(図の中の名前), `name`(出す名前。省けば id), `type`(種類(例: 部品・試験・画面)), `ref`(対応するもの(ファイルのパス・部品の id など)), `change` |
+| `requirements[].items[]` | **`id`**(要件の番号(例: REQ-1)), `name`(短い名前), **`text`**(要件の文(1〜2文)), `kind`(`requirement` 既定 / `functional` / `interface` / `performance` / `physical` / `design`), `risk`(リスク), `verify`(検証方法(分析・検査・試験・実演)), `change`, `attach`(この箱に添付する図(`V-n`。複数なら配列)。箱の下に小さな印が付き、押すと全画面でその図が出る) |
+| `requirements[].elements[]` | **`id`**(図の中の名前), `name`(出す名前。省けば id), `type`(種類(例: 部品・試験・画面)), `ref`(対応するもの(ファイルのパス・部品の id など)), `change`, `attach`(この箱に添付する図(`V-n`。複数なら配列)。箱の下に小さな印が付き、押すと全画面でその図が出る) |
 | `requirements[].links[]` | **`from`**(要件か要素の id), **`to`**(要件か要素の id), **`kind`**(`satisfies`(要素 from が要件 to を満たす) / `verifies`(要素 from が要件 to を検証する) / `derives`(要件 from が要件 to から導かれる) / `refines`(from が to を精緻化する) / `traces`(対応) / `contains`(要件 from が要件 to を含む) / `copies`(写し)), `change` |
 | `activities[]` | **`id`**(図の ID), `title`(図の題), **`lanes[]`**(担当ごとのレーン(泳ぎ線)を並べる順に), **`nodes[]`**(手順・分岐・並列), `edges[]`(流れ。書いた順に左から並ぶ)。アクティビティ図(泳ぎ線)。担当ごとのレーンに手順を置き、分岐(decision)と並列(fork / join)を描く |
 | `activities[].lanes[]` | **`id`**(レーンの名前(nodes の lane で指す)), `name`(出す名前。省けば id) |
-| `activities[].nodes[]` | **`id`**(図の中の名前), `kind`(`action` 手順 既定 / `decision` 分岐(菱形。出る線に label で条件) / `merge` 分岐の合流 / `fork` 並列の始まり(太い棒。出る線がそれぞれ同時に走る) / `join` 並列の合流(入る線が全部終わるまで待つ) / `start` 始まり / `end` 終わり), `label`(手順の名前(action・decision に)。省けば id), `lane`(レーンの id。action・decision には書く。fork・join は省けばつながる手順のレーンにまたがる), `change` |
+| `activities[].nodes[]` | **`id`**(図の中の名前), `kind`(`action` 手順 既定 / `decision` 分岐(菱形。出る線に label で条件) / `merge` 分岐の合流 / `fork` 並列の始まり(太い棒。出る線がそれぞれ同時に走る) / `join` 並列の合流(入る線が全部終わるまで待つ) / `start` 始まり / `end` 終わり), `label`(手順の名前(action・decision に)。省けば id), `lane`(レーンの id。action・decision には書く。fork・join は省けばつながる手順のレーンにまたがる), `change`, `attach`(この箱に添付する図(`V-n`。複数なら配列)。箱の下に小さな印が付き、押すと全画面でその図が出る) |
 | `activities[].edges[]` | **`from`**(nodes の id), **`to`**(nodes の id), `label`(分岐の条件(例: 在庫あり)), `change` |
+| `views[]` | **`id`** `V-n`, **`title`**(印とモーダルに出す題(例: 段階1 列を足す)), `ids[]`(見せる要素の ID(文書の devview の囲みに並べるものと同じ)), `tables[]`(その段階のテーブル定義のスナップショット。ER 図で描く(change・before で変わった所を強調)), `zones[]`(その段階の構成のスナップショット(インラインの構成図と同じ書き方)), `components[]`, `connections[]` |
 
 - `change` は `new` / `modified` / `removed`。既存のままなら付けない。
 - `aspect`(見るべき所の観点)は `ux`(体験)・`design`(設計)・`extensibility`(拡張性)・`performance`(性能)・`security`(セキュリティ)・`data`(データ)・`reliability`(信頼性)・`cleanup`(削除・整理)・`impact`(設計にない影響)。
@@ -215,6 +216,11 @@ devview やこのスキルの問題に気づいたら、作業中のプロジェ
 
 - ストーリーは利用者から見た価値の単位。受け入れ条件は確かめられる文で書く。
 - ステップには実現するストーリーを `story` で付ける。再生すると図の線のそばに `say` が吹き出しで出るので、流れを人に説明したいフローでは、何が起きて、なぜそうするのかを `say` に1〜2文で語るように書く。返り値が大事なときだけ `type: "return"`、非同期は `type: "async"`(つながりにも `async: true`)。部品の中の処理は `from` と `to` に同じ部品を書く(箱の自分への矢印で描く)。
+
+### 段階に添付する図
+
+- 段階ごとに図が移り変わるとき(例: デプロイの段階ごとの ER 図)は、`views[]` に段階ごとの図を `V-n` で書き、手順(`steps`)や部品に `attach: "V-1"`(複数なら配列)で添付する。図の中身は、その段階のテーブルを `tables` に直接(変わる列に `change`・`before`)、構成なら `zones`・`components`・`connections`、データの要素を見せるだけなら `ids` に ID を並べる。
+- 添付した所に図の印が付き、押すと全画面で開いて、同じフローのほかの段階の図へ前 / 次で移れる。表の行や時系列の行に段階を添えるなら、セルや行に `[[V-1]]` と書く。
 
 ### ひな形
 

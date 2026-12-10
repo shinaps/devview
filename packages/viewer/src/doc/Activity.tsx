@@ -1,5 +1,8 @@
 import type { Activity, ActivityNode } from "@shinaps/devview-schema"
 import { Change, STRUCK } from "../components/parts"
+import { AttachMark, viewTitle } from "../components/ViewModal"
+import { useSpecData } from "../lib/store"
+import { attachWidth } from "./ArchCanvas"
 import { useFitLayout, ZoomPane } from "../components/ZoomPane"
 import { BOX_TONE, endMark, LINE_TONE, measureText } from "../lib/boxGraph"
 import type { Aim } from "../lib/fit"
@@ -33,6 +36,8 @@ const ACT_PY = rem(0.5)
 // 折り返すときは行の長さをそろえる(「注文を確定す / る」のように1字だけ次の行に落ちると読みにくい)
 const ACT_TEXT = "text-sm font-medium leading-snug text-ink text-center text-balance whitespace-normal wrap-anywhere"
 const PILL_H = rem(1.375)
+/** 添付した図の印(AttachMark)の行の高さ。手順の名前の下に置く */
+const ATTACH_H = rem(1.5)
 /** 分岐・合流の菱形(条件の文がないとき)の大きさ */
 const DIAMOND = rem(2)
 /** 並列の棒の太さと、つながる手順の外へはみ出す長さ */
@@ -67,14 +72,15 @@ type Laid = {
 }
 
 /** 手順の画面での大きさ(幅・高さ)。並列の棒は配置のあとで長さを決める */
-function size(n: ActivityNode, max: number): { w: number; h: number; text: string } {
+function size(n: ActivityNode, max: number, titles: (id: string) => string): { w: number; h: number; text: string } {
   const text = n.label ?? (n.kind === "action" || n.kind === "decision" ? n.id : "")
   if (n.kind === "start") return { w: START, h: START, text }
   if (n.kind === "end") return { w: END, h: END, text }
   if (isBar(n.kind)) return { w: 0, h: BAR, text }
   if ((n.kind === "decision" || n.kind === "merge") && !text) return { w: DIAMOND, h: DIAMOND, text }
-  const inner = Math.min(max, textWidth(text, FONT.sm, 500) + 2)
-  const th = measureText(text, inner, ACT_TEXT) + (n.change ? PILL_H : 0)
+  const marks = (n.attach ?? []).reduce((w, id) => w + attachWidth(titles(id)) + rem(0.25), 0)
+  const inner = Math.max(marks, Math.min(max, textWidth(text, FONT.sm, 500) + 2))
+  const th = measureText(text, inner, ACT_TEXT) + (n.change ? PILL_H : 0) + (marks ? ATTACH_H : 0)
   // 条件の文のある分岐は、左右の尖った六角形にする(菱形に文を入れると、文の倍の大きさになる)
   const px = n.kind === "decision" || n.kind === "merge" ? ACT_PX + rem(1) : ACT_PX
   return { w: Math.ceil(inner + 2 * px + 2), h: Math.ceil(th + 2 * ACT_PY + 2), text }
@@ -98,7 +104,7 @@ function backEdges(a: Activity): Set<number> {
   return back
 }
 
-function layout(a: Activity, dir: Aim["dir"], { max, pad, min }: Fit): Laid {
+function layout(a: Activity, dir: Aim["dir"], { max, pad, min }: Fit, titles: (id: string) => string): Laid {
   const down = dir === "DOWN"
   const ids = new Set(a.nodes.map((n) => n.id))
   const edges = a.edges.filter((e) => ids.has(e.from) && ids.has(e.to))
@@ -147,7 +153,7 @@ function layout(a: Activity, dir: Aim["dir"], { max, pad, min }: Fit): Laid {
   }
   for (const n of a.nodes) laneOf.set(n.id, near(n.id) ?? 0)
 
-  const sizes = new Map(a.nodes.map((n) => [n.id, size(n, max)]))
+  const sizes = new Map(a.nodes.map((n) => [n.id, size(n, max, titles)]))
   // u はレーンを並べる向きの大きさ、v は流れの向きの大きさ
   const cross = (id: string) => (down ? sizes.get(id)!.w : sizes.get(id)!.h)
   const main = (id: string) => (down ? sizes.get(id)!.h : sizes.get(id)!.w)
@@ -286,6 +292,7 @@ function layout(a: Activity, dir: Aim["dir"], { max, pad, min }: Fit): Laid {
 const HALO = { stroke: "var(--color-panel)", strokeWidth: 4, paintOrder: "stroke", strokeLinejoin: "round" } as const
 
 function NodeView({ p }: { p: Laid["nodes"][number] }) {
+  const views = useSpecData().model.spec.views
   const n = p.n
   const tone = n.change === "new" ? "text-new" : n.change === "removed" ? "text-err" : n.change === "modified" ? "text-mod" : "text-ink"
   if (n.kind === "start") return <div className={cn("size-full rounded-full bg-current", tone)} />
@@ -306,6 +313,13 @@ function NodeView({ p }: { p: Laid["nodes"][number] }) {
     <span className="grid justify-items-center gap-0.5">
       <span className={cn(ACT_TEXT, n.change === "removed" && STRUCK)}>{p.text}</span>
       {n.change && <Change change={n.change} />}
+      {n.attach?.length ? (
+        <span className="flex items-end gap-1" style={{ height: ATTACH_H }}>
+          {n.attach.map((id) => (
+            <AttachMark key={id} id={id} title={viewTitle(views, id)} />
+          ))}
+        </span>
+      ) : null}
     </span>
   )
   if (n.kind === "decision" || n.kind === "merge") {
@@ -329,9 +343,10 @@ function NodeView({ p }: { p: Laid["nodes"][number] }) {
 /** アクティビティ図(```devview <id>)。列の幅に入る向き(レーンを列に並べて縦に流すか、行に並べて横に流すか)を選ぶ */
 export function ActivityDiagram({ a }: { a: Activity }) {
   const fonts = useFontsVersion()
+  const views = useSpecData().model.spec.views
   const { ref, laid, onMove } = useFitLayout(`${JSON.stringify(a)}:${fonts}`, async (aim) => {
     await document.fonts?.ready
-    const tries = FITS.map((f) => layout(a, aim.dir, f))
+    const tries = FITS.map((f) => layout(a, aim.dir, f, (id) => viewTitle(views, id)))
     return tries.find((l) => l.width <= aim.width - 48) ?? tries.reduce((x, y) => (y.width < x.width ? y : x))
   })
   if (!laid) return <div ref={ref} className="h-60 rounded-xl border border-line bg-panel" />

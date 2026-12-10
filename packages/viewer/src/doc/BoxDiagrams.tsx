@@ -1,4 +1,4 @@
-import type { ChangeKind, ClassModel, ModelBox, ModelMember, ModelRelation, RequirementDiagram, UseCaseDiagram } from "@shinaps/devview-schema"
+import type { ChangeKind, ClassModel, ModelBox, ModelMember, ModelRelation, RequirementDiagram, UseCaseDiagram, View } from "@shinaps/devview-schema"
 import { Boxes, ClipboardList, PersonStanding, Waypoints } from "lucide-react"
 import { useState, type ReactNode } from "react"
 import { Change, DIFF_BG, DIFF_NUM, STRUCK } from "../components/parts"
@@ -9,7 +9,9 @@ import { FONT, rem, textWidth, useFontsVersion } from "../lib/measure"
 import { roundedPath } from "../lib/path"
 import { useSpecData } from "../lib/store"
 import { cn } from "../lib/utils"
+import { AttachMark, viewTitle } from "../components/ViewModal"
 import { ActivityDiagram } from "./Activity"
+import { attachWidth } from "./ArchCanvas"
 
 /** 検索の種類のアイコン(CommandPalette) */
 export const DIAGRAM_ICON = { model: Boxes, usecase: PersonStanding, requirement: ClipboardList, activity: Waypoints }
@@ -47,7 +49,7 @@ const WORD_NEW = "rounded-sm bg-new/25 px-0.5"
 
 /** 描く側が組み立てる図: 箱(中身の要素つき)・囲み・線(端の印・破線・色) */
 type Graph = {
-  nodes: (GNode & { el: ReactNode; change?: ChangeKind })[]
+  nodes: (GNode & { el: ReactNode; change?: ChangeKind; attach?: string[] })[]
   groups: (GGroup & { el: ReactNode; className: string })[]
   edges: (GEdge & { kind: string; start: EndMark; end: EndMark; dashed?: boolean; change?: ChangeKind; title?: string })[]
 }
@@ -58,10 +60,11 @@ type Graph = {
  */
 function GraphView({ label: name, keyText, build }: { label: string; keyText: string; build: () => Graph }) {
   const fonts = useFontsVersion()
+  const views = useSpecData().model.spec.views
   const { ref, laid, onMove } = useFitLayout(`${keyText}:${fonts}`, async (aim) => {
     // 箱の大きさは文字の形で測るので、読み終えてから組み立てる
     await document.fonts?.ready
-    const g = build()
+    const g = withAttach(build(), views)
     return { ...(await layoutGraph(g.nodes, g.groups, g.edges, aim)), g }
   })
   const [hover, setHover] = useState<string | null>(null)
@@ -73,6 +76,38 @@ function GraphView({ label: name, keyText, build }: { label: string; keyText: st
       </ZoomPane>
     </div>
   )
+}
+
+/** 添付した図の印の行の高さ(印の行の高さと、箱との間) */
+const ATTACH_ROW = rem(1.75)
+/**
+ * 図(view)を添付した箱の下に、印(AttachMark)の行を足す。箱の中に入れると、箱ごとに違う中身の測り方をそれぞれ直すことになるので、
+ * 箱の外の下に置き、その分を箱の大きさに足して並べる(印が隣の箱や線に重ならないように)
+ */
+function withAttach(g: Graph, views: View[]): Graph {
+  return {
+    ...g,
+    nodes: g.nodes.map((n) => {
+      if (!n.attach?.length) return n
+      const marks = n.attach.map((id) => ({ id, title: viewTitle(views, id) }))
+      const w = Math.ceil(Math.max(n.w, marks.reduce((s, m) => s + attachWidth(m.title) + rem(0.25), 0)))
+      return {
+        ...n,
+        w,
+        h: n.h + ATTACH_ROW,
+        el: (
+          <div className="grid h-full justify-items-center" style={{ gridTemplateRows: `${n.h}px ${ATTACH_ROW}px` }}>
+            <div style={{ width: n.w, height: n.h }}>{n.el}</div>
+            <div className="flex items-end gap-1">
+              {marks.map((m) => (
+                <AttachMark key={m.id} id={m.id} title={m.title} />
+              ))}
+            </div>
+          </div>
+        ),
+      }
+    }),
+  }
 }
 
 function GraphCanvas({ laid, hover, setHover }: { laid: GLaid & { g: Graph }; hover: string | null; setHover: (h: string | null) => void }) {
@@ -155,11 +190,11 @@ const BADGE = rem(1.5)
 const GAP = rem(0.5)
 const PILL = rem(3.25)
 const MARK = rem(1)
-const DESC_MAX = rem(20)
+const DESC_MAX = rem(16)
 const DESC = "font-sans text-fine font-normal text-muted-foreground wrap-anywhere whitespace-normal"
 const DESC_PB = rem(0.5)
 /** 集約の境界の見出しの高さ */
-const ZONE_TOP = rem(2.25)
+const ZONE_TOP = rem(2.5)
 
 /** 箱の種類の印(色付きの1文字)と、名前の横に出すステレオタイプ */
 const BOX_KIND: Record<ModelBox["kind"], { letter: string; tone: string; stereo?: string }> = {
@@ -241,6 +276,10 @@ function boxName(b: ModelBox) {
   return b.kind === "object" && b.of ? `${name}: ${b.of}` : name
 }
 
+/** 箱の見出しの高さ。ステレオタイプがあれば、名前の上にその1行を足す */
+const STEREO_H = rem(1)
+const headH = (b: ModelBox) => HEAD_H + (BOX_KIND[b.kind].stereo || (b.change === "modified" && b.before?.kind && b.before.kind !== b.kind) ? STEREO_H : 0)
+
 function ClassBox({ b, w, descH }: { b: ModelBox; w: number; descH: number }) {
   const k = BOX_KIND[b.kind]
   const object = b.kind === "object"
@@ -249,20 +288,23 @@ function ClassBox({ b, w, descH }: { b: ModelBox; w: number; descH: number }) {
   const stereo = b.change === "modified" && b.before?.kind && b.before.kind !== b.kind ? BOX_KIND[b.before.kind].stereo ?? b.before.kind : undefined
   return (
     <div data-box-kind={b.kind} className={cn("h-full overflow-hidden rounded-xl border bg-raised shadow-xs", BOX_TONE(b.change))} style={{ width: w }}>
-      <div className="flex items-center border-b border-line bg-soft whitespace-nowrap" style={{ height: HEAD_H, paddingInline: PX, gap: GAP }}>
-        {/* 種類の印は ER 図の PK / FK と同じ、箱を読むための目印なので text-fine(本文より目立たせない) */}
-        <span aria-hidden="true" className={cn("grid flex-none place-items-center rounded-md font-mono text-fine font-bold", k.tone)} style={{ width: BADGE, height: BADGE }}>
-          {k.letter}
-        </span>
-        {renamed && <span className={cn("text-sm text-faint", STRUCK)}>{b.before!.name}</span>}
-        <span className={cn("text-base font-semibold", b.kind === "abstract" && "italic", object && "underline underline-offset-4", b.change === "removed" && STRUCK)}>{boxName(b)}</span>
+      {/* ステレオタイプは UML と同じく名前の上の行に置く(名前と同じ行に並べると、箱が横に広がって列に2つ並ばない) */}
+      <div className="grid content-center border-b border-line bg-soft whitespace-nowrap" style={{ height: headH(b), paddingInline: PX }}>
         {(k.stereo || stereo) && (
-          <span className="text-fine text-muted-foreground">
+          <span data-stereo className="text-fine leading-4 text-muted-foreground" style={{ paddingLeft: BADGE + GAP }}>
             {stereo && <span className={cn("mr-1 text-faint", STRUCK)}>{stereo}</span>}
             {k.stereo}
           </span>
         )}
-        {b.change && <Change change={b.change} className="ml-auto" />}
+        <span className="flex items-center" style={{ gap: GAP }}>
+          {/* 種類の印は ER 図の PK / FK と同じ、箱を読むための目印なので text-fine(本文より目立たせない) */}
+          <span aria-hidden="true" className={cn("grid flex-none place-items-center rounded-md font-mono text-fine font-bold", k.tone)} style={{ width: BADGE, height: BADGE }}>
+            {k.letter}
+          </span>
+          {renamed && <span className={cn("text-sm text-faint", STRUCK)}>{b.before!.name}</span>}
+          <span className={cn("text-base font-semibold", b.kind === "abstract" && "italic", object && "underline underline-offset-4", b.change === "removed" && STRUCK)}>{boxName(b)}</span>
+          {b.change && <Change change={b.change} className="ml-auto" />}
+        </span>
       </div>
       {b.desc && (
         <div data-box-desc className={DESC} style={{ paddingInline: PX, paddingTop: DESC_PB, height: descH }}>
@@ -300,21 +342,22 @@ function ClassDiagram({ m }: { m: ClassModel }) {
       const marks = [...b.attrs, ...b.methods].some((x) => x.change)
       const renamed = b.change === "modified" && b.before?.name && b.before.name !== (b.name ?? b.id) ? textWidth(b.before.name, FONT.sm, 400) + GAP : 0
       const stereo = (k.stereo ? textWidth(k.stereo, FONT.fine, 400) + GAP : 0) + (b.change === "modified" && b.before?.kind && b.before.kind !== b.kind ? textWidth(BOX_KIND[b.before.kind].stereo ?? b.before.kind, FONT.fine, 400) + rem(0.25) : 0)
-      const head = PX * 2 + BADGE + GAP + renamed + textWidth(boxName(b), FONT.base, 600) + stereo + (b.change ? GAP + PILL : 0)
+      const head = PX * 2 + BADGE + GAP + Math.max(renamed + textWidth(boxName(b), FONT.base, 600) + (b.change ? GAP + PILL : 0), stereo)
       const rows = [...b.attrs.map((x) => memberSegs(x, b.kind === "object", false)), ...b.methods.map((x) => memberSegs(x, false, true))].map((s) => textWidth(segText(s), FONT.sm, 500, true) + PX * 2 + (marks ? MARK : 0) + rem(0.5))
       // 測った幅と描いた幅のわずかな差で最後の1字だけ次の行に落ちないよう、少し余らせる
       const descW = b.desc ? Math.min(DESC_MAX, textWidth(plain(b.desc), FONT.fine, 400) + 4) + PX * 2 + 2 : 0
       const w = Math.ceil(Math.max(rem(9), head, descW, ...rows))
       const descH = b.desc ? measureText(plain(b.desc), w - 2 - PX * 2, DESC) + DESC_PB * 2 : 0
       const comps = (b.attrs.length ? b.attrs.length * ROW_H + COMP_PY * 2 + 1 : 0) + (b.methods.length ? b.methods.length * ROW_H + COMP_PY * 2 + 1 : 0)
-      const h = Math.ceil(HEAD_H + 1 + descH + comps + 2)
+      const h = Math.ceil(headH(b) + 1 + descH + comps + 2)
       const group = roots.has(b.id) ? b.id : b.in && roots.has(b.in) ? b.in : undefined
-      return { id: b.id, w, h, group, change: b.change, el: <ClassBox b={b} w={w} descH={descH} /> }
+      return { id: b.id, w, h, group, change: b.change, attach: b.attach, el: <ClassBox b={b} w={w} descH={descH} /> }
     })
     const groups = [...roots].map((r) => {
       const b = m.boxes.find((x) => x.id === r)!
       return {
         id: r,
+        root: r,
         top: ZONE_TOP,
         className: "border-dashed border-series-2/60 bg-series-2/[0.04]",
         el: (
@@ -384,7 +427,7 @@ function UseCaseView({ u }: { u: UseCaseDiagram }) {
       ...u.actors.map((a) => {
         const name = a.name ?? a.id
         const w = Math.ceil(Math.max(ACTOR_FIG, textWidth(name, FONT.sm, 500) + rem(0.5), a.change ? PILL : 0))
-        return { id: a.id, w, h: Math.ceil(ACTOR_FIG + rem(1.5) + (a.change ? rem(1.5) : 0)), layer: served(a.id) ? ("last" as const) : undefined, change: a.change, el: <Actor name={name} change={a.change} /> }
+        return { id: a.id, w, h: Math.ceil(ACTOR_FIG + rem(1.5) + (a.change ? rem(1.5) : 0)), layer: served(a.id) ? ("last" as const) : undefined, change: a.change, attach: a.attach, el: <Actor name={name} change={a.change} /> }
       }),
       ...u.cases.map((c) => {
         const name = c.name ?? c.id
@@ -399,6 +442,7 @@ function UseCaseView({ u }: { u: UseCaseDiagram }) {
           h,
           group: u.system ? "system" : undefined,
           change: c.change,
+          attach: c.attach,
           el: (
             <div data-case className={cn("grid h-full place-items-center rounded-[50%] border-[1.5px] bg-raised shadow-xs", BOX_TONE(c.change))}>
               <span className="grid justify-items-center gap-0.5" style={{ width: inner }}>
@@ -502,6 +546,7 @@ function RequirementView({ r }: { r: RequirementDiagram }) {
           w,
           h,
           change: x.change,
+          attach: x.attach,
           el: (
             <ReqBox
               stereo={REQ_STEREO[x.kind]}
@@ -545,6 +590,7 @@ function RequirementView({ r }: { r: RequirementDiagram }) {
           w,
           h,
           change: x.change,
+          attach: x.attach,
           el: (
             <ReqBox stereo="«element»" change={x.change} head={<span className={cn("text-base font-semibold", x.change === "removed" && STRUCK)}>{name}</span>}>
               {x.type && <p className="text-sm text-muted-foreground" style={{ height: rem(1.375) }}>{x.type}</p>}

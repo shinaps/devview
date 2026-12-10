@@ -159,6 +159,25 @@ spec.data.tables.push({
     { name: "sessions_id_member", columns: ["id", "member_id"], unique: true },
   ],
 })
+// 段階に添付する図(view)の見本も、カタログでだけ足す。デプロイの3段階の手順に、その時点の ER 図を添付する
+spec.flows.push({
+  id: "F-11",
+  title: "表示名の列を足すデプロイ",
+  participants: ["api", "db"],
+  steps: [
+    { from: "api", to: "db", label: "列 display_name を足す", attach: "V-1", say: "NULL を許す列として足すので、今の版はそのまま動きます。" },
+    { from: "api", to: "db", label: "両方の列に書く", attach: "V-2", say: "新しい版は name と display_name の両方に書きます。" },
+    { from: "api", to: "db", label: "古い列 name を消す", attach: "V-3", say: "前の版がすべて止まってから消します。" },
+  ],
+})
+const stageUsers = (cols: object[]) => [{ store: "db", name: "users", columns: [{ name: "id", type: "TEXT", key: "PK" }, ...cols] }]
+spec.views = [
+  { id: "V-1", title: "段階1 列を足す", tables: stageUsers([{ name: "name", type: "TEXT" }, { name: "display_name", type: "TEXT", null: true, change: "new", desc: "新しい表示名。まだ空。" }]) },
+  { id: "V-2", title: "段階2 両方に書く", tables: stageUsers([{ name: "name", type: "TEXT", desc: "前の版のために書き続ける。" }, { name: "display_name", type: "TEXT", change: "modified", before: { null: true }, desc: "埋め終えたので NOT NULL にする。" }]) },
+  { id: "V-3", title: "段階3 古い列を消す", tables: stageUsers([{ name: "name", type: "TEXT", change: "removed" }, { name: "display_name", type: "TEXT" }]) },
+]
+// 箱と線の図の箱に添付した図(V-11 から。上の段階の図と ID が重ならないように付けてある)
+spec.views.push(...boxes.views)
 // 設計どおりの照合に根拠(note)を書いた見本も、カタログでだけ足す
 Object.assign(spec.review.items.find((r: { target: string }) => r.target === "US-1"), { note: "写真を10枚続けて送り、10枚とも一覧に出ることを確かめた。" })
 spec.feature = { ...spec.feature, id: "catalog", title: "devview 部品カタログ", summary: "文書に埋め込める部品の描かれ方" }

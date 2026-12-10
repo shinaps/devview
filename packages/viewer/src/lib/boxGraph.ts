@@ -7,13 +7,17 @@ import { sectionPoints } from "./path"
 
 /**
  * 箱と線の図(クラス図・ユースケース図・要件図)の配置。箱の大きさは描く側が文字を測って決め、ここでは ELK の層の配置で
- * 位置と直交の線を求める。囲み(集約の境界・システム境界)は ELK の入れ子の箱にして、中の箱と一緒に並べる。
+ * 位置と直交の線を求める。囲み(システム境界など)は ELK の入れ子の箱にして中の箱と一緒に並べ、根のある囲み(集約)は中を別に並べる(sealedLayout)。
  * 線の札(関係の名前・多重度)も ELK に場所を取らせる(自分で置くと、密な所で札どうし・札と箱が重なる)
  */
 const elk = new ELK()
 
 export type GNode = { id: string; w: number; h: number; group?: string; layer?: "first" | "last" }
-export type GGroup = { id: string; top: number }
+/**
+ * root を書いた囲み(集約の境界)は、囲みの外とつながる線がどれもその箱に入るなら、中を別に並べて、外からは1つの箱として並べる
+ * (layoutGraph の説明)。書かなければ、中の箱を囲みの外の箱と一緒に並べる
+ */
+export type GGroup = { id: string; top: number; root?: string }
 /** at は書いた向きでの位置(tail は from の端、head は to の端)。flip は層を決めるときだけ向きを逆にする(親を上に置くためなど) */
 export type GLabel = { text: string; w: number; h: number; at: "center" | "head" | "tail" }
 export type GEdge = { id: string; from: string; to: string; flip?: boolean; labels?: GLabel[] }
@@ -30,6 +34,86 @@ const GROUP_PAD = rem(1)
  * どれも入らなければいちばん幅の狭いものにする(最初の表示は縮めないので、はみ出すと横に動かさないと読めない)
  */
 export async function layoutGraph(nodes: GNode[], groups: GGroup[], edges: GEdge[], aim: Aim): Promise<GLaid> {
+  const inGroup = (id: string) => nodes.find((n) => n.id === id)?.group
+  // 囲みの外とつながる線が、どれも root の箱に入る囲み。ほかの箱に入る線があれば、その線を中の箱の脇に通せないので一緒に並べる
+  const sealed = groups.filter((g) => g.root && edges.every((e) => {
+    const a = inGroup(e.from) === g.id, b = inGroup(e.to) === g.id
+    return a === b || (a ? e.from : e.to) === g.root
+  }))
+  if (!sealed.length) return fitLayout(nodes, groups, edges, aim)
+  return sealedLayout(nodes, groups, edges, aim, sealed)
+}
+
+/**
+ * 根のある囲み(集約)を、中と外に分けて並べる。囲みの中の箱を外の箱と一緒に並べると、外の箱へ向かう線が囲みの中の部品の脇を通って
+ * 長く回り込み、ほかの線と交差する。そこで囲みの中だけを先に並べて1つの箱の大きさにする。中はルートを一番下に置き(部品はその上)、
+ * 外の箱と並べるときは囲みを線の元にする: 外の箱は囲みのすぐ下の段に並び、線はルートの下の辺から囲みの下の辺を抜けてまっすぐ届く
+ * (ルートを上に置くと、外の箱がすべて囲みの上に来て、そこから囲みまでの長い線が段ごとに場所を取り、列の幅に入らない)
+ */
+async function sealedLayout(nodes: GNode[], groups: GGroup[], edges: GEdge[], aim: Aim, sealed: GGroup[]): Promise<GLaid> {
+  const sealedOf = new Map<string, GGroup>()
+  for (const g of sealed) for (const n of nodes) if (n.group === g.id) sealedOf.set(n.id, g)
+  const inner = new Map<string, GLaid>()
+  for (const g of sealed) {
+    const ns = nodes.filter((n) => n.group === g.id).map((n) => ({ ...n, group: undefined, layer: n.id === g.root ? ("last" as const) : undefined }))
+    // ルートにつながる線は、どれもルートを層の先(下)にする(一番下の段に置く制約と食い違わないように)
+    const es = edges
+      .filter((e) => sealedOf.get(e.from) === g && sealedOf.get(e.to) === g)
+      .map((e) => ((e.flip ? e.to : e.from) === g.root ? { ...e, flip: !e.flip } : e))
+    inner.set(g.id, await fitLayout(ns, [], es, { ...aim, width: aim.width - 2 * GROUP_PAD }))
+  }
+  const box = (g: GGroup) => ({ w: inner.get(g.id)!.width - 2 * PAD + 2 * GROUP_PAD, h: inner.get(g.id)!.height - 2 * PAD + g.top + GROUP_PAD })
+  const outerNodes: GNode[] = [...nodes.filter((n) => !sealedOf.has(n.id)), ...sealed.map((g) => ({ id: `sealed:${g.id}`, ...box(g) }))]
+  const end = (id: string) => (sealedOf.has(id) ? `sealed:${sealedOf.get(id)!.id}` : id)
+  const outerEdges = edges
+    .filter((e) => !(sealedOf.has(e.from) && sealedOf.get(e.from) === sealedOf.get(e.to)))
+    // 囲みとつながる線は、囲みを層の元(上)にする。両端とも囲みなら書いた向きのまま
+    .map((e) => ({ ...e, from: end(e.from), to: end(e.to), flip: sealedOf.has(e.from) !== sealedOf.has(e.to) ? sealedOf.has(e.to) : e.flip }))
+  const outer = await fitLayout(outerNodes, groups.filter((g) => !sealed.includes(g)), outerEdges, aim)
+  const nodesOut = new Map(outer.nodes)
+  const groupsOut = new Map(outer.groups)
+  const edgesOut = new Map(outer.edges)
+  for (const g of sealed) {
+    const G = outer.nodes.get(`sealed:${g.id}`)!
+    nodesOut.delete(`sealed:${g.id}`)
+    groupsOut.set(g.id, G)
+    const ox = G.x + GROUP_PAD - PAD
+    const oy = G.y + g.top - PAD
+    const L = inner.get(g.id)!
+    for (const [id, r] of L.nodes) nodesOut.set(id, { ...r, x: r.x + ox, y: r.y + oy })
+    for (const [id, e] of L.edges) edgesOut.set(id, { pts: e.pts.map((p) => ({ x: p.x + ox, y: p.y + oy })), labels: e.labels.map((l) => ({ ...l, x: l.x + ox, y: l.y + oy })) })
+  }
+  /**
+   * 囲みの縁で止まった線を、中のルートの箱まで延ばす(返す点は縁の点の次から、ルートの縁まで)。
+   * 下の辺の点は、ルートの真下ならまっすぐ上げ、外れていればルートのすぐ下で横に寄せる。
+   * 上や横の辺の点(両端とも囲みの線で、下の囲みに入る線)は、中の部品を横切らないよう、囲みの内側の余白を通ってルートの横から入る
+   */
+  const reach = (b: Pt, g: GGroup): Pt[] => {
+    const G = groupsOut.get(g.id)!
+    const R = nodesOut.get(g.root!)!
+    if (b.y >= G.y + G.h - 1) {
+      const x = Math.min(Math.max(b.x, R.x + rem(0.75)), R.x + R.w - rem(0.75))
+      const y = R.y + R.h
+      return x === b.x ? [{ x, y }] : [{ x: b.x, y: y + rem(0.5) }, { x, y: y + rem(0.5) }, { x, y }]
+    }
+    const left = b.x < R.x + R.w / 2
+    const sx = left ? G.x + GROUP_PAD / 2 : G.x + G.w - GROUP_PAD / 2
+    const y = R.y + rem(1.25)
+    const top = b.y <= G.y + 1 ? [{ x: b.x, y: G.y + GROUP_PAD / 2 }, { x: sx, y: G.y + GROUP_PAD / 2 }] : [{ x: sx, y: b.y }]
+    return [...top, { x: sx, y }, { x: left ? R.x : R.x + R.w, y }]
+  }
+  for (const e of edges) {
+    const laid = edgesOut.get(e.id)
+    if (!laid?.pts.length || (sealedOf.has(e.from) && sealedOf.get(e.from) === sealedOf.get(e.to))) continue
+    let pts = laid.pts
+    if (sealedOf.has(e.to)) pts = [...pts, ...reach(pts[pts.length - 1], sealedOf.get(e.to)!)]
+    if (sealedOf.has(e.from)) pts = [...reach(pts[0], sealedOf.get(e.from)!).reverse(), ...pts]
+    edgesOut.set(e.id, { ...laid, pts })
+  }
+  return { ...outer, nodes: nodesOut, groups: groupsOut, edges: edgesOut }
+}
+
+async function fitLayout(nodes: GNode[], groups: GGroup[], edges: GEdge[], aim: Aim): Promise<GLaid> {
   if (aim.dir !== "DOWN") return layoutOnce(nodes, groups, edges, aim)
   const room = aim.width - 48
   const ws = nodes.map((n) => n.w).sort((a, b) => a - b)

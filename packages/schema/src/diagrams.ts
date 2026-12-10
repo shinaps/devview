@@ -10,6 +10,14 @@ const Id = z.string().min(1)
 const Text = z.string()
 const doc = <T extends z.ZodType>(s: T, text: string) => s.meta({ doc: text })
 const Change = z.enum(["new", "modified", "removed"])
+/**
+ * 段階に添付する図(view)。index.ts の Attach と同じ形(index.ts がこのファイルを読むので、そちらから読むと循環する)。
+ * 添付先の check と前後の移りは index.ts の ATTACHABLE が diagramAttachables から作る
+ */
+const Attach = doc(
+  z.preprocess((v) => (typeof v === "string" ? [v] : v), z.array(Id)).optional(),
+  "この箱に添付する図(`V-n`。複数なら配列)。箱の下に小さな印が付き、押すと全画面でその図が出る",
+)
 
 const Member = z.object({
   name: doc(Text, "属性名(enum なら値の名前。メソッドなら `place(items)` のように引数ごと)"),
@@ -38,6 +46,7 @@ const ModelBox = z.object({
   methods: doc(z.array(Member).default([]), "メソッド(主なものだけ)"),
   change: Change.optional(),
   before: doc(z.object({ name: Text, kind: z.enum(MODEL_KINDS) }).partial().optional(), "変更(modified)の箱の、変更前の名前・種類"),
+  attach: Attach,
 })
 
 const ModelRelation = z.object({
@@ -66,7 +75,7 @@ export const ClassModel = doc(
 
 export const USECASE_LINKS = ["association", "include", "extend", "generalization"] as const
 
-const Named = z.object({ id: doc(Id, "図の中の名前"), name: doc(Text.optional(), "出す名前。省けば id"), change: Change.optional() })
+const Named = z.object({ id: doc(Id, "図の中の名前"), name: doc(Text.optional(), "出す名前。省けば id"), change: Change.optional(), attach: Attach })
 
 export const UseCaseDiagram = doc(
   z.object({
@@ -113,13 +122,14 @@ export const RequirementDiagram = doc(
             risk: doc(z.enum(["low", "medium", "high"]).optional(), "リスク"),
             verify: doc(z.enum(["analysis", "inspection", "test", "demonstration"]).optional(), "検証方法(分析・検査・試験・実演)"),
             change: Change.optional(),
+            attach: Attach,
           }),
         )
         .min(1),
       "要件",
     ),
     elements: doc(
-      z.array(z.object({ id: doc(Id, "図の中の名前"), name: doc(Text.optional(), "出す名前。省けば id"), type: doc(Text.optional(), "種類(例: 部品・試験・画面)"), ref: doc(Text.optional(), "対応するもの(ファイルのパス・部品の id など)"), change: Change.optional() })).default([]),
+      z.array(z.object({ id: doc(Id, "図の中の名前"), name: doc(Text.optional(), "出す名前。省けば id"), type: doc(Text.optional(), "種類(例: 部品・試験・画面)"), ref: doc(Text.optional(), "対応するもの(ファイルのパス・部品の id など)"), change: Change.optional(), attach: Attach })).default([]),
       "要件を満たす・検証するもの",
     ),
     links: doc(
@@ -161,6 +171,7 @@ export const Activity = doc(
             label: doc(Text.optional(), "手順の名前(action・decision に)。省けば id"),
             lane: doc(Id.optional(), "レーンの id。action・decision には書く。fork・join は省けばつながる手順のレーンにまたがる"),
             change: Change.optional(),
+            attach: Attach,
           }),
         )
         .min(1),
@@ -274,3 +285,12 @@ export function checkDiagrams(spec: Diagrams, errors: Issue[], warnings: Issue[]
     })
   })
 }
+
+type DiagramSpec = { models: ClassModel[]; usecases: UseCaseDiagram[]; requirements: RequirementDiagram[]; activities: Activity[] }
+/** 図(view)を添付できる箱の一覧(index.ts の ATTACHABLE の1行)。前後の移りのまとまりは図ごと */
+export const diagramAttachables = (s: DiagramSpec): { group: string; path: string; attach?: string[] }[] => [
+  ...s.models.flatMap((m, i) => m.boxes.map((b, j) => ({ group: m.id, path: `models.${i}.boxes.${j}.attach`, attach: b.attach }))),
+  ...s.usecases.flatMap((u, i) => [...u.actors.map((a, j) => ({ group: u.id, path: `usecases.${i}.actors.${j}.attach`, attach: a.attach })), ...u.cases.map((c, j) => ({ group: u.id, path: `usecases.${i}.cases.${j}.attach`, attach: c.attach }))]),
+  ...s.requirements.flatMap((r, i) => [...r.items.map((x, j) => ({ group: r.id, path: `requirements.${i}.items.${j}.attach`, attach: x.attach })), ...r.elements.map((x, j) => ({ group: r.id, path: `requirements.${i}.elements.${j}.attach`, attach: x.attach }))]),
+  ...s.activities.flatMap((a, i) => a.nodes.map((n, j) => ({ group: a.id, path: `activities.${i}.nodes.${j}.attach`, attach: n.attach }))),
+]
