@@ -84,6 +84,8 @@ function parseQuadrant(body: string[], issues: FigureIssue[]): Figure {
         issues.push({ line: k, message: `「${c[0]}」の位置は % ではなく 0〜1 の数で書いてください(${[c[1], c[2]].map((v, i) => (pct[i] !== undefined ? `${v} は ${+(Number(pct[i]) / 100).toFixed(4)}` : "")).filter(Boolean).join("、")})` })
       if (x === null || y === null) return void issues.push({ line: k, message: "点の行は「名前 | 横の位置 | 縦の位置」の形で、位置を 0〜1 の数で書いてください(軸は「横 | 名前 | 低い | 高い」、象限は「右上 | 名前」)" })
       if ((x < 0 || x > 1 || y < 0 || y > 1) && !pct.some((v) => v !== undefined)) issues.push({ line: k, message: `「${c[0]}」の位置 ${x}, ${y} が 0〜1 の外です。端に寄せて描きます` })
+      // ちょうど 0.5 の点は十字の線の上に乗り、どちらの象限の案か図から読めない(描くときは右・上の象限として扱う)
+      if (x === 0.5 || y === 0.5) issues.push({ line: k, message: `「${c[0]}」は象限の境の上です(位置 0.5)。どちらの象限の案か読めるよう、0.5 から少しずらしてください` })
       f.points.push({ name: c[0], x: Math.min(1, Math.max(0, x)), y: Math.min(1, Math.max(0, y)) })
     }
   })
