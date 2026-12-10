@@ -6376,6 +6376,26 @@ const checkMetrics = async (shared) => {
     if (t.fits === null) fail("案を比べる表が、続きのある端をフェードさせる横送りの枠に入っていない")
     else if (!t.fits) fail("案3つ・項目4つの表が、本文の列に入らず横に送られる")
   }
+  // コードの色付けの関数・引数の色は、コードの地(soft)と差分の追加・削除の行の地の上でも 4.5:1 以上(ライト)
+  const codeContrast = await page.evaluate(() => {
+    const probe = document.createElement("i")
+    document.body.append(probe)
+    const rgba = (v) => ((probe.style.color = v), getComputedStyle(probe).color.match(/[\d.]+/g).map(Number))
+    const over = (fg, bg) => (fg.length < 4 ? fg : fg.slice(0, 3).map((x, i) => x * fg[3] + bg[i] * (1 - fg[3])))
+    const panel = rgba("var(--color-panel)")
+    const lum = (c) => c.slice(0, 3).map((x) => ((x /= 255) <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4)).reduce((a, x, i) => a + x * [0.2126, 0.7152, 0.0722][i], 0)
+    const ratio = (a, b) => (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05)
+    const bgs = { soft: rgba("var(--color-soft)"), "+": over(rgba("color-mix(in srgb, var(--color-new) 10%, transparent)"), panel), "-": over(rgba("color-mix(in srgb, var(--color-err) 10%, transparent)"), panel) }
+    const out = []
+    for (const v of ["--color-code-fn", "--color-code-param"])
+      for (const [k, bg] of Object.entries(bgs)) {
+        const r = ratio(rgba(`var(${v})`), bg)
+        if (r < 4.5) out.push(`${v} / ${k} ${r.toFixed(2)}`)
+      }
+    probe.remove()
+    return out
+  })
+  if (codeContrast.length) fail(`コードの色付けの字が地の色に対して 4.5:1 に届かない(${codeContrast.join("・")})`)
   // ○×表の △ は墨(琥珀は文書全体で「変更」の色なので使わない)。見本は部品カタログの check-matrix
   const partial = await page.evaluate(() => {
     const probe = document.createElement("i")
