@@ -132,20 +132,23 @@ type CompBox = { w: number; h: number; name: string[]; tech: string[]; impacts: 
 /** 添付した図(view)の印。部品の箱の行と、自分自身への手順の行に、1つずつ1行で出す */
 type Attached = { id: string; title: string }
 /** 部品の量の行(配置で分けた行)。after は後の値が文字の何文字目から始まるか(そこから良し悪しの色にする。行をまたいでもよい) */
-type MetricLines = { lines: string[]; after: number; trend: 1 | -1 | 0 }
+type MetricLines = { lines: string[]; after: number; end: number; trend: 1 | -1 | 0 }
 type Metric = NonNullable<Spec["components"][number]["metric"]>
 
 /**
  * 量の行の文字「月額 ¥320k → ¥120k」と、後の値の始まり。片方だけなら矢印なしでその値だけ(新しく足す・なくす部品)。
  * 測る(compSize)のと描く(MetricRow)のとで同じ文字にする
  */
-function metricText(m: Metric): { text: string; after: number } {
+function metricText(m: Metric): { text: string; after: number; end: number } {
   const head = m.label ? `${m.label} ` : ""
   const b = m.before === undefined ? "" : String(m.before)
   const a = m.after === undefined ? "" : String(m.after)
-  const text = b && a ? `${head}${b} → ${a}` : `${head}${b || a}`
-  return { text, after: b && a ? text.length - a.length : text.length }
+  const base = b && a ? `${head}${b} → ${a}` : `${head}${b || a}`
+  // 良くなったか悪くなったかは、後の値の色ではなく後ろの語で言う(緑・赤は同じ図の新規・削除の色で、緑の数字が「新しい物」に読めた)
+  const word = TREND_WORD[metricTrend(m)]
+  return { text: word ? `${base} ${word}` : base, after: b && a ? base.length - a.length : base.length, end: base.length }
 }
+const TREND_WORD = { 1: "改善", [-1]: "悪化", 0: "" } as const
 /**
  * ハブ(lib/hubs.ts)へまとめた線の札。出る側の部品には行き先(「→ 監視(メトリクス)」)、ハブには入ってくる部品(「← BFF」)。
  * to は押したときに移る部品。札は箱の幅いっぱいの行に左から詰めて並べ、入らなければ次の行へ送る(行は配置のときに決める。
@@ -266,7 +269,8 @@ function compSize(c: Spec["components"][number], impacts: string[], review: bool
   const loopW = Math.max(0, ...loopText.map((t) => textWidth(t, FONT.sm, 500) + rem(0.5)), ...loops.map((l) => (l.note ? Math.min(LOOP_NOTE_W, textWidth(l.note, FONT.sm, 400)) : 0)))
   const repText = replacedBy ? replacedLine(replacedBy) : ""
   const repW = repText ? textWidth(repText, FONT.sm, 500) : 0
-  const metW = met?.text ? textWidth(met.text, FONT.sm, 500) : 0
+  // 後の値は太字(600)で描くので、その分の幅も足す
+  const metW = met?.text ? textWidth(met.text, FONT.sm, 500) + textWidth(met.text.slice(met.after, met.end), FONT.sm, 600) - textWidth(met.text.slice(met.after, met.end), FONT.sm, 500) : 0
   const attachW = Math.max(0, ...attach.map((a) => attachWidth(a.title)), ...loops.flatMap((l) => (l.attach ?? []).map((a) => LOOP_ICON + attachWidth(a.title))))
   // 札の行は箱の幅いっぱい(アイコンの下も)に並べる。いちばん長い札が1行に入る幅までは箱を広げる
   const chipChrome = 2 + rem(1.5) + 4
@@ -281,7 +285,7 @@ function compSize(c: Spec["components"][number], impacts: string[], review: bool
   const replaced = replacedBy ? replacedLines(replacedBy, avail) : []
   const repH = replaced.length ? rem(0.25) + replaced.length * LINE.sm : 0
   // 量の行は箱の幅(上限 MAXW)に入らなければ折り返して箱を縦に伸ばす(… で切ると、どれだけ変わるかが読めない)
-  const metric: MetricLines | undefined = met?.text ? { lines: wrapLines(met.text, FONT.sm, 500, avail), after: met.after, trend: metricTrend(c.metric!) } : undefined
+  const metric: MetricLines | undefined = met?.text ? { lines: wrapLines(met.text, FONT.sm, 500, avail), after: met.after, end: met.end, trend: metricTrend(c.metric!) } : undefined
   const metH = metric ? rem(0.25) + metric.lines.length * LINE.sm : 0
   // 札は箱の内側の角に置くので、札のある箱は上下に札の帯の分を空ける(中身は上下の真ん中に置くので、上と下の両方に取る。
   // どの角に置くかは配置の後に線を見て決める(tagCorners)ため、配置の前には上下のどちらになるか分からない)
@@ -1481,7 +1485,7 @@ const CompNode = memo(function CompNode({ data }: NodeProps<Node<CompData>>) {
           {/* 箱の大きさは文字を測って決めている(compSize)。入らない分は折り返す。英数字の語は途中で切らない */}
           {/* 削除する部品も名前は普通に出す(取り消し線を引くと読みにくい。削除は右上の札と箱の色で分かる) */}
           {/* 行は配置のときに語の切れ目で分けてある(wrapLines)。ブラウザに折り返させると、測った行と描いた行がずれ、語の途中で折れる */}
-          <span data-text="name" data-has-tip={data.desc ? "" : undefined} className={cn("min-w-0 text-base font-semibold", data.desc && HAS_TIP, thumb && "cursor-zoom-in")}>
+          <span data-text="name" data-has-tip={data.desc ? "" : undefined} className={cn("min-w-0 text-base font-semibold", data.desc && !thumb && HAS_TIP, thumb && "cursor-zoom-in")}>
             <Lines lines={data.nameLines} />
           </span>
           <span data-text="tech" className="min-w-0 text-sm text-muted-foreground">
@@ -1490,17 +1494,20 @@ const CompNode = memo(function CompNode({ data }: NodeProps<Node<CompData>>) {
           {data.metric && <MetricRow metric={data.metric} />}
           {data.replacedBy && data.replacedLines?.length ? <ReplacedRow to={data.replacedBy} lines={data.replacedLines} /> : null}
         </span>
-        <span className={cn("ml-auto flex flex-none items-center gap-1.5", dimHide(data))}>
-          {/* 影響がある部品は、図の上でも目に入るようにする。どの影響かを指を置かずに読めるよう、ID を横に出す */}
-          {data.impacts.length > 0 && (
-            // 押すとその影響のカードへ移るので、キーボードでも選べるボタンにする(名前で行き先を読み上げる)
-            <button type="button" data-impacts aria-label={`影響 ${data.impacts.join("・")} へ移る`} onClick={goImpactAt} className="nodrag nopan pointer-events-auto flex cursor-pointer items-center gap-1 rounded-sm text-fine font-semibold whitespace-nowrap text-mod outline-none hover:underline focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
-              <Zap strokeWidth={2.25} className="size-4 flex-none" aria-hidden="true" />
-              {impactText(data.impacts)}
-            </button>
-          )}
-          {data.review && <ReviewMark status={data.review} />}
-        </span>
+        {/* 右の印の列は、印があるときだけ置く(空でも行の間 gap-3 を取り、測った幅(marksWidth は印がなければ 0)より名前の列が狭くなる) */}
+        {(data.impacts.length > 0 || data.review) && (
+          <span className={cn("ml-auto flex flex-none items-center gap-1.5", dimHide(data))}>
+            {/* 影響がある部品は、図の上でも目に入るようにする。どの影響かを指を置かずに読めるよう、ID を横に出す */}
+            {data.impacts.length > 0 && (
+              // 押すとその影響のカードへ移るので、キーボードでも選べるボタンにする(名前で行き先を読み上げる)
+              <button type="button" data-impacts aria-label={`影響 ${data.impacts.join("・")} へ移る`} onClick={goImpactAt} className="nodrag nopan pointer-events-auto flex cursor-pointer items-center gap-1 rounded-sm text-fine font-semibold whitespace-nowrap text-mod outline-none hover:underline focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+                <Zap strokeWidth={2.25} className="size-4 flex-none" aria-hidden="true" />
+                {impactText(data.impacts)}
+              </button>
+            )}
+            {data.review && <ReviewMark status={data.review} />}
+          </span>
+        )}
       </span>
       {/* 添付した図の印。箱の幅いっぱいの行に1つずつ(compSize で1行ずつ測ってある) */}
       {data.attach && (
@@ -1569,28 +1576,27 @@ function LoopRow({ loop, on, must }: { loop: LoopLines; on: boolean; must: boole
   )
 }
 
-/** 量が良くなった・悪くなったときの、後の値の色 */
-const TREND_CLASS = { 1: "text-new", [-1]: "text-err", 0: "text-ink" } as const
-
 /**
- * 部品の量の変更前後(「月額 ¥320k → ¥120k」)。前は控えめに、後の値は良くなったら緑・悪くなったら赤にする。
- * 行は配置のときに分けてある(compSize)ので、後の値の始まりが行をまたいでも、行ごとにその位置で色を分ける
+ * 部品の量の変更前後(「月額 ¥320k → ¥120k 改善」)。前は控えめに、後の値は墨の太字にし、良くなったか悪くなったかは後ろの語(改善・悪化)で言う。
+ * 行は配置のときに分けてある(compSize)ので、後の値や語の始まりが行をまたいでも、行ごとにその位置で分ける
  */
 function MetricRow({ metric }: { metric: MetricLines }) {
   // 各行が文字の何文字目から始まるか
   const starts = metric.lines.map((_, i) => metric.lines.slice(0, i).reduce((n, l) => n + l.length, 0))
   return (
-    <span data-metric data-trend={metric.trend} className="mt-1 text-sm font-medium tabular-nums text-muted-foreground">
+    <span data-metric data-trend={metric.trend} className="mt-1 text-sm font-medium text-muted-foreground">
       {metric.lines.map((l, i) => {
-        const cut = Math.max(0, Math.min(l.length, metric.after - starts[i]))
+        const at = (n: number) => Math.max(0, Math.min(l.length, n - starts[i]))
+        const [a, e] = [at(metric.after), at(metric.end)]
         return (
           <span key={i} className="block whitespace-nowrap">
-            {l.slice(0, cut)}
-            {cut < l.length && (
-              <span data-metric-after className={cn("font-semibold", TREND_CLASS[metric.trend])}>
-                {l.slice(cut)}
+            {l.slice(0, a)}
+            {a < e && (
+              <span data-metric-after className="font-semibold text-ink">
+                {l.slice(a, e)}
               </span>
             )}
+            {e < l.length && <span data-metric-trend>{l.slice(e)}</span>}
           </span>
         )
       })}

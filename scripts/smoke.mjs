@@ -2348,6 +2348,8 @@ const checkArch = async ([file, width], shared) => {
         const colors = new Set([...legend.querySelectorAll("[data-legend-item]")].map((e) => getComputedStyle(e).color))
         if (colors.size > 1) out.push(`${where}: 凡例の文字の色がそろわない`)
       }
+      // 本文の縮図では説明の吹き出しを出さないので、名前に点線の下線(指を置くと説明が出る印)も付けない
+      if (!f.closest("[data-overlay]") && boxes.some((b) => getComputedStyle(b.querySelector("[data-has-tip]") ?? b).textDecorationLine.includes("underline"))) out.push(`${where}: 本文の縮図で、出ない吹き出しの点線の下線が名前に付く`)
       for (const b of boxes.filter((b) => b.className.includes("opacity-45")))
         for (const t of b.querySelectorAll("[data-slot=badge], [data-provider], [data-review], [data-impacts]"))
           if (t.checkVisibility({ visibilityProperty: true })) {
@@ -6317,11 +6319,13 @@ const checkMetrics = async (shared) => {
     const api = await read("api")
     const nat = await read("nat")
     const cache = await read("cache")
-    if (api.text !== "月額 ¥320k → ¥120k" || api.after !== "¥120k") fail(`部品の量が「月額 ¥320k → ¥120k」と出ない(${api.text})`)
+    if (api.text !== "月額 ¥320k → ¥120k 改善" || api.after !== "¥120k") fail(`部品の量が「月額 ¥320k → ¥120k 改善」と出ない(${api.text})`)
     if (api.trend !== "1" || nat.trend !== "-1" || cache.trend !== "0") fail(`量の良し悪しが、減った費用・増えた費用・片方だけで 1・-1・0 にならない(${api.trend}・${nat.trend}・${cache.trend})`)
-    if (!api.color || api.color === nat.color) fail(`良くなった量と悪くなった量の後の値が同じ色(${api.color})`)
+    // 良し悪しは後ろの語で言い、後の値は墨にする(緑・赤は同じ図の新規・削除の色で、緑の数字が「新しい物」に読めた)
+    if (!api.color || api.color !== nat.color) fail(`良くなった量と悪くなった量の後の値の色が違う(新規・削除の色とぶつかる)(${api.color} / ${nat.color})`)
+    if (!nat.text.endsWith("悪化") || cache.text.endsWith("改善") || cache.text.endsWith("悪化")) fail(`量の良し悪しが後ろの語(改善・悪化)で出ない(${nat.text} / ${cache.text})`)
     if (nat.lines < 2) fail("箱に入らない量の行が折り返さない")
-    if (/…/.test(nat.text) || !nat.text.endsWith("¥2,150,000")) fail(`箱に入らない量の行が省かれる(${nat.text})`)
+    if (/…/.test(nat.text) || !nat.text.replace(/\s*悪化$/, "").endsWith("¥2,150,000")) fail(`箱に入らない量の行が省かれる(${nat.text})`)
     for (const [id, r] of [["api", api], ["nat", nat], ["cache", cache]]) if (!r.fits) fail(`${id} の量の行が箱からはみ出す`)
   }
   await ctx?.close()
