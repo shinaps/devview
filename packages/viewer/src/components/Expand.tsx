@@ -1,9 +1,11 @@
-import { Maximize2 } from "lucide-react"
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react"
+import { ArrowDownFromLine, ArrowRightFromLine, Maximize2, Sparkles } from "lucide-react"
+import { useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { Button } from "@/components/ui/button"
 import { CaptureButtons } from "@/components/CaptureButtons"
+import { ButtonGroup } from "@/components/ui/button-group"
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
-import { OverlayCtx } from "@/lib/overlay"
+import { OrientCtx, OrientKeyCtx, OverlayCtx, type Orient } from "@/lib/overlay"
+import { storage } from "@/lib/storage"
 import { cn } from "@/lib/utils"
 
 /**
@@ -47,10 +49,36 @@ export function Expand({ label, className, children }: { label: string; classNam
   )
 }
 
-/** オーバーレイの中身。測った高さを図に渡し(図は枠をこの高さにする)、入りきらない分は縦にスクロールする */
+const ORIENTS: { v: Orient; label: string; icon: typeof ArrowDownFromLine }[] = [
+  { v: "auto", label: "自動", icon: Sparkles },
+  { v: "down", label: "縦", icon: ArrowDownFromLine },
+  { v: "right", label: "横", icon: ArrowRightFromLine },
+]
+
+/**
+ * オーバーレイの中身。測った高さを図に渡し(図は枠をこの高さにする)、入りきらない分は縦にスクロールする。
+ * 向きを変えられる図(OrientCtx の register を呼ぶ図)があれば、左上に縦・横の切り替えを出す。
+ * 向きは開くたびに保存先から読む(ダイアログは閉じると中身を外すので、ここは開くたびに作られる。同じ文書のほかの図で選んだ向きも次に開いたときに効く)
+ */
 function Body({ className, children }: { className?: string; children: ReactNode }) {
   const box = useRef<HTMLDivElement>(null)
   const [h, setH] = useState<number | null>(null)
+  const key = useContext(OrientKeyCtx)
+  const [orient, setOrient] = useState<Orient>(() => {
+    const v = storage.getItem(key)
+    return v === "down" || v === "right" ? v : "auto"
+  })
+  const [orientable, setOrientable] = useState(false)
+  const register = useCallback(() => setOrientable(true), [])
+  const ctx = useMemo(() => ({ orient, register }), [orient, register])
+  const choose = (v: Orient) => {
+    setOrient(v)
+    try {
+      storage.setItem(key, v)
+    } catch {
+      // 保存できなくても、今開いている画面の向きは変わる
+    }
+  }
   useLayoutEffect(() => {
     const el = box.current
     if (!el) return
@@ -59,13 +87,35 @@ function Body({ className, children }: { className?: string; children: ReactNode
     return () => ro.disconnect()
   }, [])
   return (
-    // 上は閉じるボタン(右上に重なる)の分だけ空ける
-    <div ref={box} className="min-h-0 flex-1 overflow-auto p-6 pt-12">
-      {h !== null && (
-        <OverlayCtx value={h}>
-          <div className={cn("text-base leading-[1.8]", className)}>{children}</div>
-        </OverlayCtx>
+    <>
+      {orientable && (
+        <ButtonGroup data-orient-toggle className="absolute top-3 left-6 z-10" aria-label="図の向き">
+          {ORIENTS.map((o) => (
+            <Button
+              key={o.v}
+              variant="outline"
+              size="sm"
+              aria-pressed={orient === o.v}
+              data-orient={o.v}
+              className="text-xs aria-pressed:border-line-2 aria-pressed:bg-accent aria-pressed:text-foreground"
+              onClick={() => choose(o.v)}
+            >
+              <o.icon aria-hidden="true" />
+              {o.label}
+            </Button>
+          ))}
+        </ButtonGroup>
       )}
-    </div>
+      {/* 上は閉じるボタン(右上に重なる)と向きの切り替え(左上)の分だけ空ける */}
+      <div ref={box} className="min-h-0 flex-1 overflow-auto p-6 pt-12">
+        {h !== null && (
+          <OverlayCtx value={h}>
+            <OrientCtx value={ctx}>
+              <div className={cn("text-base leading-[1.8]", className)}>{children}</div>
+            </OrientCtx>
+          </OverlayCtx>
+        )}
+      </div>
+    </>
   )
 }

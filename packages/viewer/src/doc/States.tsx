@@ -1,6 +1,6 @@
 import type { StateEdge } from "@shinaps/devview-schema"
 import ELK, { type ElkNode } from "elkjs/lib/elk.bundled.js"
-import { aimOptions, type Aim } from "../lib/fit"
+import { aimOptions, wireCost, type Aim } from "../lib/fit"
 import { FONT, rem, textWidth } from "../lib/measure"
 import { sectionPoints } from "../lib/path"
 import type { Pt } from "../lib/geom"
@@ -268,18 +268,28 @@ function pathOf(pts: Pt[]) {
   return `M${pts.map((p) => `${p.x},${p.y}`).join(" L")}`
 }
 
+/** SVG の道(d)の点の並び。曲線の制御点も点として拾う(読みやすさの目安には足りる) */
+const pathPoints = (d: string): Pt[] => {
+  const n = (d.match(/-?[\d.]+/g) ?? []).map(Number)
+  return Array.from({ length: Math.floor(n.length / 2) }, (_, i) => ({ x: n[2 * i], y: n[2 * i + 1] }))
+}
+
 /**
  * 状態遷移図(```states)。状態を箱、きっかけを矢印のラベルにして左から右へ並べる。
  * 画面の状態・ジョブの状態・データの状態のように、「どの状態から何をするとどこへ行くか」を一目で見せる
  */
 export function StateDiagram({ edges }: { edges: StateEdge[] }) {
   // edges は描くたびに新しい配列になるので、中身で比べる
-  const { ref, laid, onMove } = useFitLayout(JSON.stringify(edges), (aim) => layout(edges, aim))
-  // 配置を計算している間の枠。画像にするときは、この印がなくなるまで待つ(lib/capture)
+  // 拡大縮小のあとに選び直すときは、線(SVG の道の点)の長さと曲がりで読みやすさを比べ、状態の箱の真ん中を目印にする
+  const { ref, laid, wide, hold, onSettle, onMove } = useFitLayout(JSON.stringify(edges), (aim) => layout(edges, aim), {
+    orient: true,
+    cost: (l) => wireCost(l.edges.map((e) => pathPoints(e.d))),
+    points: (l) => new Map(l.nodes.map((n) => [n.id, { x: n.x + l.dx + n.w / 2, y: n.y + l.dy + NODE_H / 2 }])),
+  })
   if (!laid) return <div ref={ref} data-capture-busy className="h-40 rounded-xl border border-line bg-panel" />
   return (
     <div ref={ref}>
-      <ZoomPane width={laid.width} height={laid.height} label="状態遷移図" onMove={onMove}>
+      <ZoomPane width={laid.width} height={laid.height} label="状態遷移図" wide={wide} hold={hold} onMove={onMove} onSettle={onSettle}>
       <svg role="img" aria-label={edges.map((e) => `${e.from} から ${e.to}${e.label ? `(${e.label})` : ""}`).join("、")} width={laid.width} height={laid.height} className="block max-w-none">
         <defs>
           <marker id="state-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
