@@ -1,12 +1,13 @@
 import { execFileSync } from "node:child_process"
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http"
-import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, watch, writeFileSync } from "node:fs"
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, readdirSync, realpathSync, statSync, watch, writeFileSync } from "node:fs"
 import { basename, dirname, extname, join, relative, resolve } from "node:path"
-import { homedir } from "node:os"
+import { homedir, tmpdir } from "node:os"
 import { fileURLToPath } from "node:url"
 import { allBlocks, docProse, fencePath, MAX_DOC_CHARS, parseDoc, specCodes, validate, type Spec, type Validation } from "@shinaps/devview-schema"
 import { grammarsFor, langsFor } from "./highlight.js"
 import { downloadIcons, iconsFor } from "./icons.js"
+import { image } from "./image.js"
 
 const here = dirname(fileURLToPath(import.meta.url))
 const VIEWER_DIST = resolve(here, "../../viewer/dist")
@@ -299,7 +300,7 @@ function serve(target: string, port: number) {
 
 /* ---------- publish ---------- */
 /** 複数のスペックを渡すと1つの HTML にまとめ、ビューアの上のバーで切り替えられるようにする */
-async function publish(files: string[], out?: string): Promise<number> {
+async function publish(files: string[], out?: string, quiet = false): Promise<number> {
   const vs = files.map((f) => load(resolve(f)))
   const bad = vs.filter((v) => !v.ok || !v.spec)
   if (bad.length) {
@@ -332,8 +333,23 @@ async function publish(files: string[], out?: string): Promise<number> {
   const dest = resolve(out ?? `${entries[0].spec.feature.id.replace(/[\\/:*?"<>|]|\.\./g, "_")}.html`)
   mkdirSync(dirname(dest), { recursive: true })
   writeFileSync(dest, html)
-  console.log(`${c.green}✓${c.reset} ${dest} (${(html.length / 1024).toFixed(0)} KB)`)
+  if (!quiet) console.log(`${c.green}✓${c.reset} ${dest} (${(html.length / 1024).toFixed(0)} KB)`)
   return 0
+}
+
+/* ---------- image ---------- */
+/** 文書の図を PNG にする。一時フォルダに公開した HTML を手元の Chrome で開き、ビューアと同じ作り方で書き出す */
+async function images(file: string, o: Omit<Parameters<typeof image>[2], "log" | "warn">): Promise<number> {
+  const tmp = mkdtempSync(join(tmpdir(), "devview-image-"))
+  try {
+    const html = join(tmp, "doc.html")
+    const code = await publish([file], html, true)
+    if (code) return code
+    const doc = load(resolve(file)).spec!.feature.id.replace(/[\\/:*?"<>|]|\.\./g, "_")
+    return await image(html, doc, { ...o, log: (s) => console.log(`${c.green}✓${c.reset} ${s}`), warn: (s) => console.error(`${c.red}${s}${c.reset}`) })
+  } finally {
+    rmSync(tmp, { recursive: true, force: true })
+  }
 }
 
 /* ---------- main ---------- */
@@ -348,6 +364,11 @@ const help = `devview <command>
   check [dir|file...]      スペックを検証する(既定: .devview)
   serve [dir] [--port n]   ビューアをローカルで開く(既定: .devview, 4173)
   publish <file...> [-o out]  スペック埋め込みの単一 HTML を書き出す(複数なら切り替えられる)
+  image <file> <ID|見出し> [-o out.png] [--dark]
+                           文書の図を PNG に書き出す(PR に貼る用。等倍の2倍、背景・見出し付き)。
+                           要素の ID か、図の前の見出しの文字で図を選ぶ。手元の Chrome を使う
+  image <file> --all [-o dir] [--dark]
+                           文書の全部の図を1つのフォルダに書き出す(既定: <id>-images)
   icons [--accept azure]   クラウドの公式アイコンを各社の配布元から、公式のないサービスのロゴを
                            Iconify のアイコン集(npm)から取得する(service から自動で出る)。
                            配布ページで同意を求める提供元は、規約を読んで同意したときだけ --accept で取る
@@ -376,6 +397,20 @@ switch (cmd) {
       process.exit(1)
     }
     process.exit(await publish(args, out))
+  }
+  case "image": {
+    const out = flag("-o")
+    const pick = (name: string) => {
+      const i = args.indexOf(name)
+      return i >= 0 ? (args.splice(i, 1), true) : false
+    }
+    const all = pick("--all")
+    const dark = pick("--dark")
+    if (!args[0] || (!all && !args[1])) {
+      console.error(help)
+      process.exit(1)
+    }
+    process.exit(await images(args[0], { target: args[1], out, all, dark }))
   }
   case "icons":
     process.exit(await downloadIcons((flag("--accept") ?? "").split(",").filter(Boolean), console.log, (s) => console.warn(`${c.yellow}${s}${c.reset}`)))

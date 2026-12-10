@@ -16,6 +16,7 @@ pnpm check                       # .devview のスペックを検証
 pnpm serve                       # http://127.0.0.1:4173 で表示(保存すると自動更新)
 pnpm example                     # 同梱サンプル(このツール自身の設計)を表示
 node packages/cli/bin/devview.js publish .devview/<id>.md -o out.html
+node packages/cli/bin/devview.js image .devview/<id>.md <要素の ID か見出し> -o out.png  # 図を PNG に(PR に貼る用。--all・--dark)
 ```
 
 開発時は `pnpm dev` でビューアを Vite で起動できます(同梱のサンプルスペックを表示)。
@@ -80,7 +81,7 @@ pnpm catalog -o devview-catalog.html
 | パッケージ | 役割 |
 | --- | --- |
 | `packages/schema` | データの Zod スキーマ、文書の読み方と参照チェック |
-| `packages/cli` | `check` / `serve` / `publish` |
+| `packages/cli` | `check` / `serve` / `publish` / `image` |
 | `packages/viewer` | React + shadcn/ui(Base UI)+ Tailwind CSS v4 + React Flow(ELK で自動配置)+ lucide-react のビューア |
 | `examples` | サンプル(文書とデータ) |
 | `catalog` | 部品カタログの文書 |
@@ -93,4 +94,5 @@ pnpm catalog -o devview-catalog.html
 - 手順図: フローを、たどる線に番号を振った大きな構成図で描く。再生すると手順が時間で進み、線の上を点が流れ、その線のそばに場面の説明が吹き出しで出る。
 - 実装レビュー: 見るべき所のカードと差分、結果の一覧(設計どおり / 設計と違う / 未実装)。差分は左右に並べ、行番号を出す。
 - 文書だけで使える部品: チェックリスト・囲み・表・時系列・状態遷移図・ファイルツリー・数値・左右の比較。
+- 画像: 図・グラフ・表の右上の「画像をコピー」「画像で保存」で、部品を PNG(図の全体を等倍の2倍、今の配色の背景・見出し付き)にする。GitHub の PR やコメントの欄にそのまま貼れる。ブラウザの中だけで作り、外へは送らない。
 - コピー: 要素・見るべき所・コードの場所を右クリックすると、名前と「会話の書き出し」をコピーできる(エディタのチャットに貼ってそのまま質問を続けられる)。

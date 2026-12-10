@@ -1786,6 +1786,9 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
   return (
     <div
       ref={wrap}
+      // 画像に写すときは、中身の範囲(余白込み)を等倍で全部入れ、凡例の分を下に足す(lib/capture)
+      data-capture-box={laid ? `${laid.ext.x} ${laid.ext.y} ${laid.ext.w} ${laid.ext.h}` : undefined}
+      data-capture-extra={FRAME_EXTRA}
       className="relative overflow-hidden rounded-xl border border-line bg-panel shadow-xs"
       style={{ height }}
     >

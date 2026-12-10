@@ -52,7 +52,8 @@ export function Doc() {
             <ReviewSummary />
             {f.summary && <p className="mt-1.5 text-base text-muted-foreground">{f.summary}</p>}
           </header>
-          <article className="text-base leading-[1.8]">
+          {/* data-doc-id は部品の画像のファイル名に使う(lib/capture) */}
+          <article data-doc-id={f.id} className="text-base leading-[1.8]">
             <PlacedFlows value={placed}>
               {blocks.map((b, i) =>
                 // 前提は最初の置き場所にだけ出す(2つ目からは同じ前提が重なるだけ。check が知らせる)
@@ -180,7 +181,7 @@ function InlineArch({ text, ids }: { text: string; ids: string[] }) {
   if ("error" in r) return null
   return (
     <ScopedSpec spec={r.spec}>
-      <Part name="arch" label="構成図" className="text-sm leading-normal">
+      <Part name="arch" label="構成図" id={ids.join(" ")} className="text-sm leading-normal">
         <ArchCanvas highlight={ids} />
       </Part>
     </ScopedSpec>
@@ -195,7 +196,7 @@ function Block({ block: b, headIds }: { block: DocBlock; headIds: string[] }) {
       return b.inline !== undefined ? (
         <InlineArch text={b.inline} ids={b.ids} />
       ) : (
-        <Part name="arch" label="構成図" className="text-sm leading-normal">
+        <Part name="arch" label="構成図" id={b.ids.join(" ")} className="text-sm leading-normal">
           <ArchCanvas highlight={b.ids} />
         </Part>
       )
@@ -289,14 +290,14 @@ function Embeds({ ids }: { ids: string[] }) {
   const { model } = useSpecData()
   return embedGroups(model.spec, ids).map((g) =>
     g.kind === "arch" ? (
-      <Part key={g.ids.join(" ")} name="arch" label="構成図" className="text-sm leading-normal">
+      <Part key={g.ids.join(" ")} name="arch" label="構成図" id={g.ids.join(" ")} className="text-sm leading-normal">
         <ArchCanvas highlight={g.ids} />
       </Part>
     ) : g.kind === "er" ? (
       <ErBlock key={g.ids.join(" ")} ids={g.ids} />
     ) : (
       // ボタンが最後の子に入るので、最後の部品の下の余白は「後ろから2番目」で消す
-      <Part key={g.ids.join(" ")} name="embed" label={g.ids.join(" ")} className="text-sm leading-normal [&>*:nth-last-child(2)]:mb-0">
+      <Part key={g.ids.join(" ")} name="embed" label={g.ids.join(" ")} id={g.ids.join(" ")} className="text-sm leading-normal [&>*:nth-last-child(2)]:mb-0">
         {g.ids.map((id) => (
           <Embed key={id} id={id} />
         ))}
@@ -525,11 +526,11 @@ function ListBlock({ what }: { what: ListKind }) {
 /**
  * 埋め込んだ部品の包み。右上に、画面いっぱいのオーバーレイで大きく見るボタンを付ける(どの部品も同じ仕組み)。
  * 上の余白は、枠のすぐ上に出るボタン(1.5rem と 1px)が前の部品の枠にかからない高さにする。
- * className は文書の中とオーバーレイの中の両方の中身に効く
+ * className は文書の中とオーバーレイの中の両方の中身に効く。id は部品に書いた要素の ID(画像のファイル名や devview image で部品を選ぶのに使う)
  */
-function Part({ name, label, className, expand = true, children }: { name: string; label: string; className?: string; expand?: boolean; children: ReactNode }) {
+function Part({ name, label, id, className, expand = true, children }: { name: string; label: string; id?: string; className?: string; expand?: boolean; children: ReactNode }) {
   return (
-    <div data-block={name} className={cn("group/part relative mt-7 mb-6", className)}>
+    <div data-block={name} data-part-id={id || undefined} className={cn("group/part relative mt-7 mb-6", className)}>
       {children}
       {expand && (
         <Expand label={label} className={className}>
@@ -546,7 +547,7 @@ function ErBlock({ ids }: { ids: string[] }) {
   const all = model.spec.data.tables
   const tables = ids.length ? all.filter((t) => ids.includes(t.name)) : all
   return (
-    <Part name="er" label="ER図" className="text-sm leading-normal">
+    <Part name="er" label="ER図" id={ids.join(" ")} className="text-sm leading-normal">
       <ErDiagram tables={tables} />
     </Part>
   )

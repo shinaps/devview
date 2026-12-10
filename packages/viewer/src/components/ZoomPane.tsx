@@ -14,7 +14,8 @@ export function ZoomButtons({ onOut, onIn, onFit }: { onOut: () => void; onIn: (
     { label: "全体を表示", icon: Maximize, run: onFit },
   ]
   return (
-    <ButtonGroup className="rounded-lg bg-raised shadow-xs" aria-label="キャンバス操作">
+    // 画像に写すときは操作のボタンを入れない(lib/capture)
+    <ButtonGroup data-capture-hide className="rounded-lg bg-raised shadow-xs" aria-label="キャンバス操作">
       {items.map((it) => (
         <Tooltip key={it.label}>
           <TooltipTrigger render={<Button variant="outline" size="icon-sm" className="bg-raised shadow-none" aria-label={it.label} onClick={it.run} />}>
@@ -148,6 +149,8 @@ export function ZoomPane({ width, height, label, onMove, children }: { width: nu
       ref={box}
       role="group"
       aria-label={label}
+      // 画像に写すときは、この範囲を等倍で全部入れる(lib/capture)
+      data-capture-box={`0 0 ${width} ${height}`}
       className="relative cursor-grab touch-none overflow-hidden rounded-xl border border-line bg-panel select-none active:cursor-grabbing"
       style={{ height: frameH }}
       onPointerDown={(e) => {
@@ -165,7 +168,7 @@ export function ZoomPane({ width, height, label, onMove, children }: { width: nu
       onPointerUp={() => (drag.current = null)}
     >
       <div className="absolute inset-0" style={{ backgroundImage: "radial-gradient(var(--color-grid) 1px, transparent 1px)", backgroundSize: "18px 18px" }}>
-        <div data-zoom-view className="absolute top-0 left-0 origin-top-left" style={{ width, height, transform: `translate(${view.x}px, ${view.y}px) scale(${view.s})` }}>
+        <div data-zoom-view data-capture-view className="absolute top-0 left-0 origin-top-left" style={{ width, height, transform: `translate(${view.x}px, ${view.y}px) scale(${view.s})` }}>
           {children}
         </div>
       </div>
