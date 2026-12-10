@@ -4,7 +4,9 @@
  * - 最初の見え方では図を縮めない(等倍より小さくすると、図の文字が本文の最小の文字より小さくなる)。縮めて全体を見るのは「全体を表示」を押したときだけ
  * - 文書の中では、等倍で1画面(枠の高さの上限)に入る配置を選ぶ。入らなければ、列の幅に等倍で入る配置(縦に流す)にし、枠を図の高さまで縦に伸ばす(画面の高さの TALL 倍まで)
  * - それでも入らなければ、はみ出しのいちばん少ない配置を等倍で入れ、中を動かして見る
- * - オーバーレイでは画面いっぱいに入れる(大きく見るために開くので、等倍より大きくしてよい。小さくはしない)。等倍で入らない図は whole: false にし、図の側でホイールで縦に送れるようにする(枠はダイアログに収め、再生の操作を押し出さない)
+ * - オーバーレイ(大きく見る画面)は全体を見るための画面なので、読める大きさ(OVERLAY_READABLE)まで縮めてよく、それで全体が入るなら全体を入れる(大きく入るなら等倍より大きくする)。
+ *   入らない図は、読める大きさの下限で whole: false にし、図の側でホイールで送れるようにして、端のぼかし(EdgeFades)で続きを示す
+ *   (枠はダイアログに収め、再生の操作を押し出さない)
  * 配置の候補(横に流す・縦に流す・折り返すなど)があれば、いちばん大きく入るものを選ぶ。並びが同じ大きさなら先の候補(ふつうの向き)にする
  */
 /** 配置の求め方。dir は流す向き、aspect は枠の横÷縦(離れた塊の並べ方の目安)、width は枠の幅 */
@@ -19,6 +21,11 @@ const READABLE = 1
  * これより高い図は、伸ばしても全体をたどれないので中を動かして見る
  */
 const TALL = 4
+/**
+ * 大きく見る画面の最初の見え方の最小の倍率。図のふつうの文字(1rem)が本文の文字(text-base、1.0625rem)の 0.75倍以上(0.8 × 16px = 12.8px ≥ 0.75 × 17px)になる大きさ。
+ * 文書の中は縮めない(READABLE)が、大きく見る画面は全体を見るために開くので、この大きさで全体が入るなら全体を入れる(等倍のままだと、本文より見える量が少なかった)
+ */
+export const OVERLAY_READABLE = 0.8
 /** オーバーレイでの最大の倍率。小さな図が巨大にならないよう止める */
 const OVERLAY_MAX = 2
 
@@ -43,12 +50,13 @@ export function chooseFit(cands: { width: number; height: number }[], frameW: nu
   const frame = (c: { height: number }, s: number, cap: number) => Math.round(Math.min(cap, Math.max(160, c.height * s + 2 * pad + extra)))
   if (overlay) {
     const b = best((c) => Math.min(OVERLAY_MAX, wfit(c), room(overlay) / Math.max(1, c.height)))
-    if (b.s >= READABLE) return { index: b.i, scale: b.s, frameH: overlay, whole: true }
+    if (b.s >= OVERLAY_READABLE) return { index: b.i, scale: b.s, frameH: overlay, whole: true }
     // 全体は入らない: 横幅が画面に入る配置のうち、いちばん背の低いものを選ぶ(縦に追う量が少なくて済む。
     // 一番幅の狭い配置を選ぶと、広い画面の真ん中に細い列が縦に長く伸び、左右が空いたままになる)
-    const fits = cands.map((c, i) => ({ c, i })).filter(({ c }) => c.width * READABLE <= frameW - 2 * pad)
+    const fits = cands.map((c, i) => ({ c, i })).filter(({ c }) => c.width * OVERLAY_READABLE <= frameW - 2 * pad)
     const index = fits.length ? fits.reduce((b, x) => (x.c.height < b.c.height ? x : b)).i : narrowest()
-    return { index, scale: READABLE, frameH: overlay, whole: false }
+    // 倍率は読める大きさの下限にして、できるだけ多くを1画面に見せる(全体を見るための画面なので、等倍で一部だけを見せるより、続きまで見渡せるほうがよい)
+    return { index, scale: OVERLAY_READABLE, frameH: overlay, whole: false }
   }
   const screen = screenFrame()
   const one = best((c) => Math.min(1, wfit(c), room(screen) / Math.max(1, c.height)))

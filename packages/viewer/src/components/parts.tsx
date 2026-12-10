@@ -1,6 +1,6 @@
 import { diffSides, lineInDiff, PROVIDERS, ReviewStatus, STATUS_LABEL, type ChangeKind, type CodeRef, type ComponentKind, type ComponentStatus, type Impact, type Provider, type ReviewStatusKind } from "@shinaps/devview-schema"
 import { cva, type VariantProps } from "class-variance-authority"
-import { Activity, AppWindow, Archive, ArrowDownToLine, ArrowUpFromLine, Bot, Box, ChartColumnBig, CircleAlert, CircleCheck, CircleDashed, Clock, Cpu, Database, DatabaseZap, FileCode, FileJson, Globe, IdCard, KeyRound, Layers, ListOrdered, LockKeyhole, Monitor, OctagonX, RadioTower, Sparkles, Split, SquareDashed, SquareTerminal, TriangleAlert, type LucideIcon, Waves, Workflow, WrapText, Zap } from "lucide-react"
+import { Activity, AppWindow, Archive, ArrowDownToLine, ArrowUpFromLine, Bot, Box, ChartColumnBig, Check, CircleAlert, CircleCheck, CircleDashed, Clock, Cpu, Database, DatabaseZap, FileCode, FileJson, Globe, IdCard, KeyRound, Layers, ListOrdered, LockKeyhole, Monitor, OctagonX, RadioTower, Sparkles, Split, SquareDashed, SquareTerminal, TriangleAlert, type LucideIcon, Waves, Workflow, WrapText, Zap } from "lucide-react"
 import { Fragment, useCallback, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type ReactElement, type ReactNode } from "react"
 import { isInkIcon } from "../lib/cloudIcons"
 import type { Rect } from "../lib/geom"
@@ -16,6 +16,8 @@ import { FONT, rem, textWidth } from "../lib/measure"
 import { highlightLines, parseHunk, type Token } from "../lib/highlight"
 import { CHANGE_LABEL, codeKey, codeText, columnTable, impactFacts, KIND, REVIEW_LABEL, type Model } from "../lib/model"
 import { useSpecData, useUI } from "../lib/store"
+import { useOverlayHeight } from "../lib/overlay"
+import { useShared } from "../lib/share"
 import { Prose } from "./Markdown"
 import { chipSequence, openView } from "./ViewModal"
 
@@ -592,7 +594,7 @@ function DiffPane({ rows, side, numW, divided, at }: { rows: DiffLine[]; side: "
         <div className="grid w-max min-w-full" style={{ gridTemplateColumns: `${numW} minmax(max-content, 1fr)` }}>
           {rows.map((r, i) => {
             const cell = r[side]
-            if (!cell) return <div key={i} className="col-span-2 h-5 bg-soft" />
+            if (!cell) return <div key={i} className="col-span-2 h-lh bg-soft" />
             // 見出しの行番号の行。差分のどこを指しているかを、行番号を数えずに読めるよう、行番号を太く・行の左に主の色の線を引く
             const here = at?.side === side && cell.n === at.n
             return (
@@ -687,6 +689,8 @@ const indentOf = (tokens: Token[]) => {
   const lead = /^[ \t]*/.exec(lineText(tokens))![0]
   return { chars: lead.length, width: [...lead].reduce((n, c) => n + (c === "\t" ? 4 : 1), 0) }
 }
+/** 折り返した続きの行を、その行の字下げより深く下げる字数 */
+const WRAP_INDENT = 2
 /** 折り返した続きの行の印(↪)。行の頭の左(行番号の列の右の余白)の、2行目からの各行に出す。行番号の色で塗る(mask) */
 const CONT_MARK = `url("data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12 20"><path d="M3 5v5a2 2 0 0 0 2 2h5M8 9.5 10.5 12 8 14.5" fill="none" stroke="black" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>')}")`
 
@@ -702,9 +706,10 @@ function DiffWrapped({ rows, numW, at }: { rows: DiffLine[]; numW: string; at?: 
         (["left", "right"] as const).map((side, k) => {
           const cell = r[side]
           const edge = k > 0 && "border-l border-line"
-          if (!cell) return <div key={`${i}:${side}`} data-diff-side={side} className={cn("col-span-2 min-h-5 bg-soft", edge)} />
+          if (!cell) return <div key={`${i}:${side}`} data-diff-side={side} className={cn("col-span-2 min-h-lh bg-soft", edge)} />
           const here = at?.side === side && cell.n === at.n
-          // 字下げは字ではなく左の余白で付け、続きの行も同じだけ下げる(字下げの空白を字のまま置くと、空白の後で折れて最初の行が空になる)。
+          // 字下げは字ではなく左の余白で付ける(字下げの空白を字のまま置くと、空白の後で折れて最初の行が空になる)。
+          // 続きの行は、その行の字下げよりさらに WRAP_INDENT 字下げる(同じ位置から始めると、折り返した続きが次の文の始まりに見える。エディタの折り返しと同じ)。
           // 字下げが列の半分を超えるような深い行でも、続きの行に字の入る幅を残す
           const lead = indentOf(cell.tokens)
           const indent = Math.min(lead.width, 24)
@@ -715,8 +720,8 @@ function DiffWrapped({ rows, numW, at }: { rows: DiffLine[]; numW: string; at?: 
               </span>
               <span data-line={cell.kind} data-diff-side={side} data-at-line={here ? "" : undefined} className={cn("min-w-0 pr-3", DIFF_BG[cell.kind], here && "bg-primary-soft")}>
                 {/* 印は、この行の字の高さの中(段の高さではなく)に置く。反対側の行だけが折り返して段が伸びたときに、折り返していない側に印を出さない */}
-                <span className="relative block" style={indent ? { paddingLeft: `${indent}ch` } : undefined}>
-                  <span aria-hidden="true" data-diff-cont className={cn("absolute top-5 bottom-0 -left-3 w-3 bg-current opacity-50", DIFF_NUM[cell.kind])} style={{ maskImage: CONT_MARK, maskRepeat: "repeat-y", maskSize: "0.75rem 1.25rem" }} />
+                <span className="relative block" style={{ paddingLeft: `${indent + WRAP_INDENT}ch`, textIndent: `-${WRAP_INDENT}ch` }}>
+                  <span aria-hidden="true" data-diff-cont className={cn("absolute top-[1lh] bottom-0 -left-3 w-3 bg-current opacity-50", DIFF_NUM[cell.kind])} style={{ maskImage: CONT_MARK, maskRepeat: "repeat-y", maskSize: "0.75rem 1lh" }} />
                   <CodeLine tokens={cell.tokens} word={cell.word} kind={cell.kind} wrap skip={lead.chars} />
                 </span>
               </span>
@@ -808,10 +813,42 @@ function SplitDiff({ code }: { code: CodeRef }) {
   const outside = lineInDiff(code) === false
   // 見出し(hunk)ごとの行。行が続かない見出しの所(gap)で分ける
   const hunks = rows.reduce<DiffLine[][]>((hs, r) => ("gap" in r ? [...hs, []] : (hs[hs.length - 1].push(r), hs)), [[]])
-  // 既定は折り返す(長い行が右端で切れて読めないため)。押すと折り返さずに横に送る表示になる
-  const [wrap, setWrap] = useState(true)
+  // 既定は折り返す(長い行が右端で切れて読めないため)。押すと折り返さずに横に送る表示になる。
+  // 大きく見る画面と分け合う(本文で折り返さない表示にしていれば、大きく見る画面もそのまま開き、そこで変えれば本文へ戻る)
+  const [wrap, setWrap] = useShared(`diff:${codeKey(code)}:wrap`, true)
+  // 大きく見る画面では、画面に入るいちばん大きな文字にする(本文と同じ大きさのままだと、短い差分では画面の大半が空く)。
+  // 候補の大きさごとに、片側(画面の半分)に入る字数で、折り返す表示は折り返した行の数を、折り返さない表示はいちばん長い行が入るかを数え、
+  // 全部の行が画面の高さに入るいちばん大きいものを選ぶ。等幅の字の幅は 0.6em(JetBrains Mono)、行の高さは 1.6em。本文の大きさ(16px)より小さくせず、大きすぎないよう 22px で止める
+  const overlayH = useOverlayHeight()
+  const overlay = overlayH !== null
+  const fig = useRef<HTMLElement>(null)
+  const [figW, setFigW] = useState(0)
+  useLayoutEffect(() => {
+    const el = fig.current
+    if (!overlay || !el) return
+    const ro = new ResizeObserver(([e]) => setFigW(e.contentRect.width))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [overlay])
+  const lens = useMemo(() => rows.flatMap((r) => ("gap" in r ? [] : [[r.left, r.right].map((c) => (c ? [...lineText(c.tokens)].reduce((n, ch) => n + (ch === "\t" ? 4 : 1), 0) : 0))])), [rows])
+  const fontPx = useMemo(() => {
+    if (!overlay || !figW) return undefined
+    // 見出しの帯(約 2.5rem)・見出しの間の帯・見出しごとの上下の余白を除いた高さ
+    const room = overlayH - 40 - (hunks.length - 1) * 10 - hunks.length * 12
+    for (let f = 22; f > 16; f--) {
+      const ch = 0.6 * f
+      // 片側の字の入る幅: 行番号の列(桁 + 1.25rem)と右の余白(0.75rem)を除く。折り返した続きの字下げの分だけ、少し控えめに数える
+      const cols = Math.floor((figW / 2 - digits * ch - 32) / ch) - 2
+      if (cols < 20) continue
+      const over = lens.some(([l, r]) => Math.max(l, r) > cols)
+      if (!wrap && over) continue
+      const lines = wrap ? lens.reduce((n, [l, r]) => n + Math.max(1, Math.ceil(l / cols), Math.ceil(r / cols)), 0) : lens.length
+      if (lines * 1.6 * f <= room) return f
+    }
+    return 16
+  }, [overlay, overlayH, figW, lens, wrap, digits, hunks.length])
   return (
-    <figure data-copy={codeKey(code)} className="overflow-hidden rounded-lg border border-line bg-panel">
+    <figure ref={fig} data-copy={codeKey(code)} className="overflow-hidden rounded-lg border border-line bg-panel">
       <figcaption className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line bg-soft px-3 py-1.5">
         <CodePath c={code} />
         {/* 見出しの行番号が差分に出てこない。読み手が表示の中で行を探して迷わないよう、外であることを書く */}
@@ -826,13 +863,14 @@ function SplitDiff({ code }: { code: CodeRef }) {
           data-diff-wrap
           aria-pressed={wrap}
           onClick={() => setWrap((w) => !w)}
-          className="ml-auto inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-xs text-muted-foreground hover:bg-hover hover:text-ink aria-pressed:bg-primary-soft aria-pressed:text-primary"
+          // 押した状態は、地の色だけでなく縁と印(✓)でも分かるようにする(淡い地の色だけでは、今が折り返す表示かどうか読めない)
+          className="ml-auto inline-flex cursor-pointer items-center gap-1 rounded-md border border-line-2 bg-panel px-1.5 py-0.5 text-xs text-muted-foreground hover:bg-hover hover:text-ink aria-pressed:border-primary aria-pressed:bg-primary-soft aria-pressed:font-semibold aria-pressed:text-primary"
         >
-          <WrapText aria-hidden="true" className="size-3.5" />
+          {wrap ? <Check data-pressed-mark aria-hidden="true" strokeWidth={2.5} className="size-3.5" /> : <WrapText aria-hidden="true" className="size-3.5" />}
           折り返す
         </button>
       </figcaption>
-      <pre data-split-diff className="font-mono text-xs leading-5 [font-variant-ligatures:none] [tab-size:4]">
+      <pre data-split-diff className={cn("font-mono text-xs leading-5 [font-variant-ligatures:none] [tab-size:4]", overlay && "leading-[1.6]")} style={fontPx ? { fontSize: fontPx } : undefined}>
         {hunks.map((h, i) => (
           <Fragment key={i}>
             {/* 離れた見出しの間。細い線1本では続いた行に見えるので、地の色の帯にして、行が飛んでいることを示す */}

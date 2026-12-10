@@ -237,12 +237,19 @@ function serve(target: string, port: number) {
   mkdirSync(dir, { recursive: true })
   const clients = new Set<ServerResponse>()
   // 同じ feature.id のファイルが複数あると片方が隠れるので、2つ目以降はファイル名で区別する
+  // 編集の途中で読めなくなったファイルは、最後に読めたときの id と題名で返す。ファイル名に変わると、ビューアが別の文書と思って
+  // 描き直し(スクロールの位置を失う)、切り替えのメニューにもファイル名が出る。serve を起動してから一度も読めていなければファイル名
+  const lastGood = new Map<string, { id: string; title: string }>()
+  const named = (f: string, v: Validation) => {
+    if (v.spec) lastGood.set(f, { id: v.spec.feature.id, title: v.spec.feature.title })
+    return lastGood.get(f) ?? { id: basename(f).replace(/\.(json|md)$/, ""), title: basename(f) }
+  }
   const byId = () => {
-    const m = new Map<string, { v: Loaded; f: string }>()
+    const m = new Map<string, { v: Loaded; f: string; title: string }>()
     for (const f of specFiles(dir)) {
       const v = load(f)
-      const id = v.spec?.feature.id ?? basename(f).replace(/\.(json|md)$/, "")
-      m.set(m.has(id) ? `${id} (${basename(f)})` : id, { v, f })
+      const { id, title } = named(f, v)
+      m.set(m.has(id) ? `${id} (${basename(f)})` : id, { v, f, title })
     }
     return m
   }
@@ -259,7 +266,7 @@ function serve(target: string, port: number) {
     const f = join(dir, spec)
     if (!existsSync(f)) return
     const v = load(f)
-    send(v.ok ? "spec-updated" : "spec-invalid", { id: v.spec?.feature.id ?? basename(spec).replace(/\.(json|md)$/, ""), file: basename(spec) })
+    send(v.ok ? "spec-updated" : "spec-invalid", { id: named(f, v).id, file: basename(spec) })
   }
   // 画像は文書の下のフォルダにも置けるので、下のフォルダの保存も聞く
   watch(dir, { recursive: true }, (_e, name) => {
@@ -300,7 +307,7 @@ function serve(target: string, port: number) {
     const m = url.pathname.match(/^\/api\/specs\/([^/]+)$/)
     if (url.pathname === "/api/specs") {
       return json(res, 200, {
-        specs: [...byId()].map(([id, { v, f }]) => ({ id, title: v.spec?.feature.title ?? basename(f), errors: v.errors.length, file: basename(f) })),
+        specs: [...byId()].map(([id, { v, f, title }]) => ({ id, title, errors: v.errors.length, file: basename(f) })),
       })
     }
     if (url.pathname === "/api/events") {

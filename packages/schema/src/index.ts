@@ -1,6 +1,7 @@
 import { z } from "zod"
 import { checkDiagrams, ClassModel, diagramAttachables } from "./diagrams.ts"
 export * from "./diagrams.ts"
+import { issueText, PLACEHOLDER, repairData } from "./schemaIssues.js"
 import { isLane, LANE_TYPES, laneAttachments, laneWarnings, parseLane, type LaneBlock } from "./lanes.js"
 export * from "./lanes.js"
 import { isFigureLang, parseFigure, type Figure, type FigureIssue } from "./figures.ts"
@@ -740,14 +741,14 @@ const Review = doc(
 
 export const Spec = z.object({
   specVersion: internal(z.string().optional()),
-  feature: z.object({
+  feature: doc(z.object({
     id: Id,
     title: Text,
     summary: Text.default(""),
     updated: doc(Text.default(""), "YYYY-MM-DD"),
     source: internal(Text.optional()),
     ticket: doc(z.object({ id: Text, url: Text.optional() }).optional(), "イシュー"),
-  }),
+  }), "文書の題 title と、イシューIDか英小文字のスラッグの id"),
   zones: z.array(Zone).default([]),
   components: z.array(Component).default([]),
   connections: z.array(Connection).default([]),
@@ -1709,7 +1710,7 @@ export function matchHeading<T extends { id: string; text: string }>(heads: T[],
 }
 
 /** なくしたブロック図(```block)を書いたときの案内 */
-const NO_BLOCK = "ブロック図はありません。部品と線は構成図で書いてください(書き方は部品カタログ catalog.md の「構成図」の節。データなしなら ```devview の中に zones・components・connections の JSON をその場で書けます)"
+const NO_BLOCK = "ブロック図はありません。部品と線は構成図 `architecture` で書いてください(書き方は部品カタログ catalog.md の「構成図」の節。データなしなら ```devview の中に zones・components・connections の JSON をその場で書けます)"
 
 /** 一覧のブロックで並べられる種類と、そこに出る要素 */
 export const LIST_KINDS = {
@@ -1958,20 +1959,21 @@ const KIND_NAME: Record<ElementKind, string> = {
 /**
  * なくした部品。役割の重なる図は、用途ごとにいちばん見やすい1つだけを持つ(道具が多いと、書き手はいちばん楽なものを選んでしまう)。
  * 前の書き方は、黙って捨てたりコードとして出したりせず、check が代わりの部品とその書き方(部品カタログの節)を案内するエラーにする。
- * キーは書き方のまま: 囲みは「```言語」、データは項目の名前、クラス図の箱は「kind: object」
+ * キーは書き方のまま: 囲みは「```言語」、データは項目の名前、クラス図の箱は「kind: object」。
+ * 代わりの表現には、カタログの表現のキー(`flow` など)を添える(書き手がキーで覚えていても、名前で覚えていても引けるように)
  */
 const REMOVED_PARTS: Record<string, [name: string, instead: string]> = {
-  activities: ["アクティビティ図(泳ぎ線)", "手順図(部品カタログ catalog.md の「手順図」の節。分岐は「手順図(分岐)」、並列は「手順図(並列)」の節。データの flows)"],
-  usecases: ["ユースケース図", "ストーリーと手順図(部品カタログ catalog.md の「ストーリー」「手順図」の節。データの stories と flows)"],
-  requirements: ["要件図", "判断・未決事項(部品カタログ catalog.md の「判断・未決事項」の節。データの decisions と questions)か、チェックリスト(「チェックリスト」の節)"],
-  "kind: object": ["オブジェクト図", "クラス図(部品カタログ catalog.md の「クラス図」の節。箱の kind は class・entity・value など)"],
-  "```wbs": ["WBS", "ガントチャート(部品カタログ catalog.md の「ガントチャート」の節)か、チェックリスト(「チェックリスト」の節)"],
-  "```kanban": ["かんばん", "対策表(部品カタログ catalog.md の「対策表」の節。状態のセルは 済み・作業中・未着手 のピルになる)"],
-  "```treemap": ["ツリーマップ", "円グラフ(部品カタログ catalog.md の「円グラフ」の節)か、サンキー(「サンキー」の節)"],
-  "```mindmap": ["マインドマップ", "伝えたい構造に合う部品(部品カタログ catalog.md の「構成図」「ファイルツリー」「比較表」の節や、箇条書き)"],
-  "```timing": ["タイミング図", "タイムライン(部品カタログ catalog.md の「タイムライン」の節)か、ガントチャート(「ガントチャート」の節)"],
-  "```packet": ["パケット図", "Markdown の表(部品カタログ catalog.md の「比較表」の節と同じ書き方。ビットの範囲とフィールドを1行ずつ)"],
-  "```radar": ["レーダー", "比較表(部品カタログ catalog.md の「比較表」の節。案を列、観点を行に)"],
+  activities: ["アクティビティ図(泳ぎ線)", "手順図 `flow`(部品カタログ catalog.md の「手順図」の節。分岐は「手順図(分岐)」`flow/branch`、並列は「手順図(並列)」`flow/parallel` の節。データの flows)"],
+  usecases: ["ユースケース図", "ストーリー `story` と手順図 `flow`(部品カタログ catalog.md の「ストーリー」「手順図」の節。データの stories と flows)"],
+  requirements: ["要件図", "判断・未決事項 `decision`(部品カタログ catalog.md の「判断・未決事項」の節。データの decisions と questions)か、チェックリスト `checklist`(「チェックリスト」の節)"],
+  "kind: object": ["オブジェクト図", "クラス図 `class`(部品カタログ catalog.md の「クラス図」の節。箱の kind は class・entity・value など)"],
+  "```wbs": ["WBS", "ガントチャート `gantt`(部品カタログ catalog.md の「ガントチャート」の節)か、チェックリスト `checklist`(「チェックリスト」の節)"],
+  "```kanban": ["かんばん", "対策表 `action-table`(部品カタログ catalog.md の「対策表」の節。状態のセルは 済み・作業中・未着手 のピルになる)"],
+  "```treemap": ["ツリーマップ", "円グラフ `pie`(部品カタログ catalog.md の「円グラフ」の節)か、サンキー `sankey`(「サンキー」の節)"],
+  "```mindmap": ["マインドマップ", "伝えたい構造に合う部品(構成図 `architecture`・ファイルツリー `file-tree`・比較表 `comparison-table`。部品カタログ catalog.md の「構成図」「ファイルツリー」「比較表」の節)や、箇条書き"],
+  "```timing": ["タイミング図", "タイムライン `timeline`(部品カタログ catalog.md の「タイムライン」の節)か、ガントチャート `gantt`(「ガントチャート」の節)"],
+  "```packet": ["パケット図", "Markdown の表(比較表 `comparison-table` と同じ書き方。部品カタログ catalog.md の「比較表」の節。ビットの範囲とフィールドを1行ずつ)"],
+  "```radar": ["レーダー", "比較表 `comparison-table`(部品カタログ catalog.md の「比較表」の節。案を列、観点を行に)"],
 }
 /** なくした部品の書き方なら、代わりを案内する文。違えば undefined */
 export function removedPart(key: string): string | undefined {
@@ -2000,11 +2002,15 @@ export function validate(raw: unknown): Validation {
   const removed = removedData(raw)
   const covered = (path: string) => removed.some((x) => path === x.path || path.startsWith(`${x.path}.`))
   if (!parsed.success) {
-    return {
-      ok: false,
-      errors: [...removed, ...parsed.error.issues.map((i) => ({ path: i.path.join("."), message: i.message })).filter((e) => !covered(e.path))],
-      warnings: [],
-    }
+    const errors = [...removed, ...parsed.error.issues.map((i) => ({ path: i.path.join("."), message: issueText(Spec, raw, i) })).filter((e) => !covered(e.path))]
+    // スキーマの誤りだけで止めると、直すたびに次の層(参照・文書の誤り)が出て何往復もかかる。誤りの所を仮の値で埋めて検証を続け、
+    // その結果のうち、埋めた所とその下・仮の値が出てくる文(スキーマの誤りの言い換え)・もう出した文を除いてまとめて出す
+    const fixed = repairData(Spec, raw)
+    if (!fixed) return { ok: false, errors, warnings: [] }
+    const rest = validate(fixed.data)
+    const seen = new Set(errors.map((x) => `${x.path}\n${x.message}`))
+    const own = (x: Issue) => !seen.has(`${x.path}\n${x.message}`) && !x.message.includes(PLACEHOLDER) && !fixed.repaired.some((p) => x.path === p || x.path.startsWith(`${p}.`))
+    return { ok: false, errors: [...errors, ...rest.errors.filter(own)], warnings: rest.warnings.filter(own) }
   }
   const spec = parsed.data
   const errors: Issue[] = [...removed]
@@ -2463,7 +2469,7 @@ export function validate(raw: unknown): Validation {
           need(false, at, `\`\`\`compare の中の \`\`\`${b.closedBy} の行で、比較が閉じています。中に囲みを置くときは、比較の外側を \`\`\`\`compare のように4つ以上の \` で囲み、閉じも同じ数にしてください`)
         else need(b.sides[1].trim() !== "", at, "```compare の中を --- の行で左右に分けてください")
       }
-      if (isLane(b)) warnings.push(...laneWarnings(b))
+      if (isLane(b)) for (const x of laneWarnings(b)) (x.error ? errors : warnings).push({ path: x.path, message: x.message })
       if (b.type === "figure") for (const x of b.issues) (x.error ? errors : warnings).push({ path: x.line === undefined ? at : `文書 ${b.line + x.line + 1} 行目`, message: x.message })
       // 表の合計の行(最後の行の1列目が「合計」「計」)が、数値の列の和と合うか(ビューアが太字で区切って合計として見せるので、合わないと読み手が誤った合計を信じる)
       if (b.type === "md") {

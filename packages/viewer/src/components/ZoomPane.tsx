@@ -1,5 +1,5 @@
 import { Maximize, Minus, Plus } from "lucide-react"
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react"
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react"
 import { Button } from "@/components/ui/button"
 import { ButtonGroup } from "@/components/ui/button-group"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
@@ -38,12 +38,68 @@ export function ZoomBand({ children }: { children: ReactNode }) {
   )
 }
 
+/**
+ * 大きく見る画面で、図が枠からはみ出している向きの端のぼかし。等倍に近い読める大きさで開いた図は、全体が入らないことがあり、
+ * 枠の縁でちょうど部品が切れると、続きがあることに気づけない(図の切れ目と枠の縁が重なって、そこで図が終わっているように見える)。
+ * はみ出していない向きには出さない。画像には写さない(data-capture-hide)
+ */
+export function EdgeFades({ more }: { more: { left: boolean; right: boolean; top: boolean; bottom: boolean } }) {
+  const base = "pointer-events-none absolute z-[3] from-panel to-transparent"
+  const sides = [
+    ["left", "inset-y-0 left-0 w-12 bg-linear-to-r"],
+    ["right", "inset-y-0 right-0 w-12 bg-linear-to-l"],
+    ["top", "inset-x-0 top-0 h-12 bg-linear-to-b"],
+    ["bottom", "inset-x-0 bottom-0 h-12 bg-linear-to-t"],
+  ] as const
+  return (
+    <>
+      {sides.map(([k, c]) => more[k] && <div key={k} aria-hidden="true" data-capture-hide data-edge-more={k} className={cn(base, c)} />)}
+    </>
+  )
+}
+
+/** 図の範囲(倍率を掛けた後、枠の左上から)が、枠の大きさ(w・h)からどの向きにはみ出しているか。1px までは入っているとみなす */
+export const overflowOf = (x0: number, y0: number, x1: number, y1: number, w: number, h: number) => ({ left: x0 < -1, right: x1 > w + 1, top: y0 < -1, bottom: y1 > h + 1 })
+
+/**
+ * 大きく見る画面で、キーボードで選んだ要素(部品の名前など)が枠の外にあれば、枠の中へ送る(フォーカスが見えない所へ移っても、表示が追わなかった)。
+ * pan は今の見え方をずらす量(dx・dy)を受け取って動かす
+ */
+export function useFocusFollow(frame: RefObject<HTMLElement | null>, on: boolean, pan: (dx: number, dy: number) => void) {
+  const panRef = useRef(pan)
+  useEffect(() => {
+    panRef.current = pan
+  })
+  useEffect(() => {
+    const el = frame.current
+    if (!el || !on) return
+    const follow = (e: FocusEvent) => {
+      const t = e.target as HTMLElement
+      if (t === el || !t.matches(":focus-visible")) return
+      // ブラウザはフォーカスした要素を見せようと、はみ出しを隠した枠の中を(図を動かさずに)スクロールしてしまう。図の位置は見え方(transform)で決めるので、
+      // そのずれを戻してから測り、見え方のほうを動かす(ずれたままだと、図が枠の中で切れた位置に残る)
+      for (let n = t.parentElement; n && n !== el.parentElement; n = n.parentElement) if (n.scrollTop || n.scrollLeft) n.scrollTo(0, 0)
+      const f = el.getBoundingClientRect()
+      const r = t.getBoundingClientRect()
+      const m = 32
+      const shift = (lo: number, hi: number, flo: number, fhi: number) => (lo < flo + m ? flo + m - lo : hi > fhi - m ? Math.max(flo + m - lo, fhi - m - hi) : 0)
+      const dx = shift(r.left, r.right, f.left, f.right)
+      const dy = shift(r.top, r.bottom, f.top, f.bottom)
+      if (dx || dy) panRef.current(dx, dy)
+    }
+    el.addEventListener("focusin", follow)
+    return () => el.removeEventListener("focusin", follow)
+  }, [frame, on])
+}
+
 const PAD = 24
 const MIN = 0.2
 const MAX = 2.4
 const STEP = 1.2
 /** 文書の中での、右下の拡大縮小のボタンの置き場所(ボタンの高さ 28px と下の余白 12px)。図の箱がボタンの下に重ならないよう、その分を図の下に空ける(大きく見る画面では枠の外の帯に置く) */
 const BAR = 40
+/** 右下の拡大縮小のボタンが占める幅(ボタン3つ 84px と右の余白 12px、図との間 8px) */
+const BUTTONS_W = 104
 /** 配置の候補。ふつうの向き(左から右)と上から下。枠の縦横に合うほうを選ぶ */
 const AIMS: Omit<Aim, "aspect" | "width">[] = [{ dir: "RIGHT" }, { dir: "DOWN" }]
 
@@ -52,22 +108,21 @@ const AIMS: Omit<Aim, "aspect" | "width">[] = [{ dir: "RIGHT" }, { dir: "DOWN" }
  * 幅の変化は少し待ってからまとめて配置し直す(列の境目をドラッグしている間に何度も計算しない)。
  * 読み手が図を拡大・移動したら、その後は幅が変わっても配置し直さない(見ていた所を見失わないため。onMove を ZoomPane に渡す)。
  * 大きく見る画面では縦・横を切り替えられる(make が流す向き aim.dir で配置を変える図はどれも)。縦を選んだら縦に流す配置だけ、横を選んだら横に流す配置だけを作る(wide を ZoomPane に渡す)。
- * orient: false は、配置が流す向きに依らない図(ER 図は列の幅だけで決まる)。切り替えても同じ配置なので、切り替えの操作を出さない。
  *
  * 拡大縮小のあと(と、動かしたあとに枠の幅が変わったとき)は、今の倍率で枠に見える範囲(枠の幅・高さ ÷ 倍率)に合わせて配置を選び直す(onSettle を ZoomPane に渡す)。
- * 候補は最初に選んだ配置と、見える範囲の幅で横に流した配置(ER 図は見える範囲の幅に詰めた配置)。片方だけ入ればそれに、両方入れば線を短く・曲がり少なくたどれるほう
+ * 候補は最初に選んだ配置と、見える範囲の幅で横に流した配置。片方だけ入ればそれに、両方入れば線を短く・曲がり少なくたどれるほう
  * (cost。横が1割増しまでなら横)に、どちらも入らなければ今のまま。大きく見る画面で縦・横を手で選んでいれば選び直さない。
  * 組み替えたら倍率と枠の高さを保ち(hold)、見えていた所の真ん中にあった要素(points)が同じ所に来るよう置く
  */
 export function useFitLayout<L extends { width: number; height: number }>(
   key: string,
   make: (aim: Aim) => Promise<L>,
-  opts: { orient?: boolean; cost?: (l: L) => number; points?: (l: L) => Map<string, { x: number; y: number }> } = {},
+  opts: { cost?: (l: L) => number; points?: (l: L) => Map<string, { x: number; y: number }> } = {},
 ) {
   const ref = useRef<HTMLDivElement>(null)
   const overlay = useZoomFrameHeight()
   const { orient, register } = useOrient()
-  const orientable = opts.orient !== false && overlay !== null
+  const orientable = overlay !== null
   const wide = orientable && orient === "right"
   const down = orientable && orient === "down"
   useEffect(() => {
@@ -158,7 +213,9 @@ const SETTLE_MS = 200
  * 最初の倍率と枠の高さは chooseFit で決める(全体が1画面に読める大きさで入るなら全体を、入らなければ等倍で中を動かして見る)。
  * 「全体を表示」で枠に全体を入れる。Ctrl/⌘ + ホイールかピンチで拡大縮小。
  * ホイールだけではページのスクロールに使い、図に奪わせない。
- * wide(大きく見る画面で横を選んだ図): 幅が枠に入らなければ左端(入口の側)から見せ、横のホイール(Shift + ホイール)で横に、枠の高さに入らなければ縦のホイールで縦に送る
+ * wide(大きく見る画面で横を選んだ図): 幅が枠に入らなければ左端(入口の側)から見せ、横のホイール(Shift + ホイール)で横に、枠の高さに入らなければ縦のホイールで縦に送る。
+ * 文書の中で等倍のまま枠の幅に入らない図(列より広い箱のある ER 図など。最初の表示は縮めない)も、左端から見せて横のホイールとドラッグで横に送る(縦のホイールはページに渡す)。
+ * 横に切れている側には、端をぼかして続きがあることを示す
  */
 export function ZoomPane({
   width,
@@ -168,6 +225,8 @@ export function ZoomPane({
   hold,
   onMove,
   onSettle,
+  snug = false,
+  corner,
   children,
 }: {
   width: number
@@ -177,6 +236,13 @@ export function ZoomPane({
   hold?: Hold
   onMove?: () => void
   onSettle?: (v: View, frame: { w: number; h: number; full: number }, center: { x: number; y: number }) => void
+  /**
+   * 小さな図の枠を図に合わせて詰める(状態遷移図)。全体が入るなら、枠の高さは図と上下の余白だけにし(最低の高さを置かない)、
+   * 右下のボタンの置き場所は、真ん中に置いた図がボタンの所まで届くときだけ空ける(届かなければ、ボタンは図の脇の空いた所に重ねる)
+   */
+  snug?: boolean
+  /** 枠の左上に、図と一緒に動かさずに置くもの(列に結んだ状態遷移図の列のチップ)。図の側で、その高さの分を上に空けておく */
+  corner?: ReactNode
   children: ReactNode
 }) {
   const box = useRef<HTMLDivElement>(null)
@@ -186,11 +252,17 @@ export function ZoomPane({
   const first = chooseFit([{ width, height }], frameW || 800, { pad: PAD, overlay })
   // 文書の中では、ボタンの置き場所の分だけ枠を高くし、図はその上の部分(areaH)に置く。オーバーレイではボタンを枠の外の帯に置くので、枠の全部に置く。
   // 組み替えの間(hold)は、組み替える前の枠の高さ(ボタンの分を含む)のまま
-  const frameH = hold?.frameH ?? (overlay ? first.frameH : first.frameH + BAR)
-  const areaH = overlay ? frameH : frameH - BAR
+  const fw = frameW || 800
+  const tight = snug && !overlay && first.whole
+  // 詰めた枠でボタンの置き場所を空けるか: 真ん中に置いた図の右端が、ボタンの左の縁より右に来るときだけ
+  const bar = tight && fw / 2 + (width * first.scale) / 2 <= fw - BUTTONS_W ? 0 : BAR
+  const frameH = hold?.frameH ?? (overlay ? first.frameH : tight ? Math.round(height * first.scale + 2 * PAD) + bar : first.frameH + BAR)
+  const areaH = overlay ? frameH : frameH - bar
   // 動かした後の見え方。図の大きさが変わったら(key が変わったら)、最初の見え方に戻す。
   // 枠の幅が変わっても(列の幅を変えたとき)倍率は保ち、見ていた所が同じ位置に来るよう横にずらすだけにする
-  const key = `${width}:${height}:${wide}`
+  // 横に送って見る図: 大きく見る画面で横を選んだ図と、等倍で枠の幅に入らない図
+  const across = wide || (frameW > 0 && width * first.scale > frameW + 1)
+  const key = `${width}:${height}:${across}`
   const [moved, setMoved] = useState<{ key: string; s: number; x: number; y: number } | null>(null)
   const lastW = useRef(0)
   // 枠の幅が変わったとき(ResizeObserver の中)に読む、動かしたか・選び直しの呼び出し
@@ -202,7 +274,7 @@ export function ZoomPane({
     const s = first.scale
     // 全体が入るなら、枠の真ん中に置いて上下左右の余白を揃える。入らないなら、横は中央のまま、図の上端から見せる
     // (縦も中央に合わせると、図の途中を切り取った所から始まり、どこを見ているのか分からない)
-    return { s, x: wide && width * s > frameW - 2 * PAD ? PAD : (frameW - width * s) / 2, y: first.whole ? Math.max(0, (areaH - height * s) / 2) : Math.max(PAD, (areaH - height * s) / 2) }
+    return { s, x: across && width * s > frameW - 2 * PAD ? PAD : (frameW - width * s) / 2, y: first.whole ? Math.max(0, (areaH - height * s) / 2) : Math.max(PAD, (areaH - height * s) / 2) }
   }
   const view = moved?.key === key ? moved : natural()
   const setView = (f: (v: { s: number; x: number; y: number }) => { s: number; x: number; y: number }) => setMoved((m) => ({ key, ...f(m?.key === key ? m : natural()) }))
@@ -277,11 +349,13 @@ export function ZoomPane({
   // 横に流す図をホイールで送る。端まで送ったら外へ渡す(ダイアログを縦に送れるように)。今の見え方で決めるので、見え方が変わるたびに付け直す
   useEffect(() => {
     const el = box.current
-    if (!el || !wide) return
+    if (!el || !across) return
     const on = (e: WheelEvent) => {
       if (e.ctrlKey || e.metaKey) return
       const k = e.deltaMode === 1 ? 16 : 1
-      const [dx, dy] = e.shiftKey && !e.deltaX ? [e.deltaY * k, 0] : [e.deltaX * k, e.deltaY * k]
+      const [dx, dy0] = e.shiftKey && !e.deltaX ? [e.deltaY * k, 0] : [e.deltaX * k, e.deltaY * k]
+      // 文書の中では、縦のホイールはページのスクロールに使う
+      const dy = wide ? dy0 : 0
       const clamp = (p: number, d: number, size: number, frame: number) => (size * view.s + 2 * PAD <= frame ? p : Math.max(frame - size * view.s - PAD, Math.min(PAD, p - d)))
       const x = clamp(view.x, dx, width, frameW)
       const y = clamp(view.y, dy, height, areaH)
@@ -294,6 +368,7 @@ export function ZoomPane({
     return () => el.removeEventListener("wheel", on)
   })
   const drag = useRef<{ x: number; y: number } | null>(null)
+  useFocusFollow(box, overlay !== null, (dx, dy) => (onMove?.(), setView((v) => ({ ...v, x: v.x + dx, y: v.y + dy }))))
   const buttons = <ZoomButtons onOut={() => zoomAt(1 / STEP, frameW / 2, areaH / 2)} onIn={() => zoomAt(STEP, frameW / 2, areaH / 2)} onFit={() => fit()} />
   return (
     <>
@@ -324,7 +399,12 @@ export function ZoomPane({
         <div key={hold ? `${width}x${height}` : undefined} data-zoom-view data-capture-view className={cn("absolute top-0 left-0 origin-top-left", hold && "animate-page-in motion-reduce:animate-none")} style={{ width, height, transform: `translate(${view.x}px, ${view.y}px) scale(${view.s})` }}>
           {children}
         </div>
+        {/* 横に切れている側の端のぼかし(画像には写さない) */}
+        {across && view.x < -0.5 && <div data-capture-hide data-edge="left" className="pointer-events-none absolute inset-y-0 left-0 w-10 bg-linear-to-r from-panel to-transparent" />}
+        {across && view.x + width * view.s > frameW + 0.5 && <div data-capture-hide data-edge="right" className="pointer-events-none absolute inset-y-0 right-0 w-10 bg-linear-to-l from-panel to-transparent" />}
       </div>
+      {corner && <div data-zoom-corner className="absolute top-3 left-3">{corner}</div>}
+      {overlay !== null && frameW > 0 && <EdgeFades more={overflowOf(view.x, view.y, view.x + width * view.s, view.y + height * view.s, frameW, areaH)} />}
       {overlay === null && <div className="absolute right-3 bottom-3">{buttons}</div>}
     </div>
     {overlay !== null && <ZoomBand>{buttons}</ZoomBand>}

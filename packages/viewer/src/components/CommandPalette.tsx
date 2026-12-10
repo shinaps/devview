@@ -1,5 +1,5 @@
-import { useMemo, useState } from "react"
-import { viewTables } from "@shinaps/devview-schema"
+import { useMemo, useRef, useState } from "react"
+import { flowScenes, viewTables } from "@shinaps/devview-schema"
 import { Braces, CircleHelp, Copy, Database, Hash, Layers, Lightbulb, TextSearch, Users, Workflow, Zap } from "lucide-react"
 import { DIAGRAM_ICON } from "../doc/BoxDiagrams"
 import { CommandDialog, Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command"
@@ -7,8 +7,10 @@ import { jumpToHeading, outline } from "../lib/doc"
 import { KIND, type Model, type RefKind } from "../lib/model"
 import { useSpecData, useUI } from "../lib/store"
 import { KindGlyph } from "./parts"
+import { selectStep } from "./FlowSteps"
 import { copyText } from "../lib/clipboard"
-import { land } from "../lib/land"
+import { arrive, land, mark } from "../lib/land"
+import { pushPlace } from "../lib/nav"
 import { openView } from "./ViewModal"
 
 /** 要素のデータに書いた文字すべて(手順のラベル・説明、項目の名前・説明、列名など)。名前だけで引くと、文書に出ている文で探して「見つかりません」になる */
@@ -52,8 +54,11 @@ function whereOf(el: HTMLElement, heads: HTMLElement[], name: (id: string) => st
   return parts.filter(Boolean).join(" › ")
 }
 
-/** 文書に出ている地の文の、探せる単位ごとの文字 */
-function docTexts(name: (id: string) => string | undefined): { el: HTMLElement; text: string; where: string }[] {
+/**
+ * 文書に出ている地の文の、探せる単位ごとの文字。要素(isRef)の部品の中の文字は、要素の候補として引けるので拾わない。
+ * 見るべき所(R-n)のカードのように、data-ref があっても要素ではないカードの文字は拾う(拾わないと、カードの中の文がどこからも引けない)
+ */
+function docTexts(name: (id: string) => string | undefined, isRef: (id: string) => boolean): { el: HTMLElement; text: string; where: string }[] {
   const out = new Map<HTMLElement, string>()
   const root = document.querySelector("main article")
   if (!root) return []
@@ -61,7 +66,9 @@ function docTexts(name: (id: string) => string | undefined): { el: HTMLElement; 
   for (let n = walk.nextNode(); n; n = walk.nextNode()) {
     const p = n.parentElement
     // 図の中の文字(状態遷移図の状態・きっかけ、線のラベル)も拾う。部品の箱は要素(data-ref)として上で引ける
-    if (!p || !n.textContent?.trim() || p.closest("[data-ref], [data-heading], button, nav, [aria-hidden='true']")) continue
+    if (!p || !n.textContent?.trim() || p.closest("[data-heading], button, nav, [aria-hidden='true']")) continue
+    const owner = p.closest<HTMLElement>("[data-ref]")?.dataset.ref
+    if (owner && isRef(owner)) continue
     const el = p.closest<HTMLElement>(BLOCK) ?? p
     if (!out.has(el)) out.set(el, (el.textContent ?? "").replace(/\s+/g, " ").trim())
   }
@@ -72,8 +79,20 @@ function docTexts(name: (id: string) => string | undefined): { el: HTMLElement; 
 /** 検索に出す種類と並び(ゾーンは出さない)。部品は種類ごとのアイコンで出す */
 const KIND_ICON2 = { component: Workflow, story: Users, flow: Workflow, endpoint: Braces, table: Database, bucket: Database, decision: Lightbulb, impact: Zap, question: CircleHelp, view: Layers, ...DIAGRAM_ICON }
 
-/** 部分一致で絞り込む(cmdk 既定のあいまい一致だと無関係な候補が残る)。 */
-const filter = (_value: string, search: string, keywords?: string[]) => ((keywords ?? []).join("\n").toLowerCase().includes(search.trim().toLowerCase()) ? 1 : 0)
+/**
+ * 部分一致で絞り込む(cmdk 既定のあいまい一致だと無関係な候補が残る)。
+ * 並びは、名前(keywords の頭の2つ: 名前と ID、見出しの文字)がちょうど同じ > 名前に含む > 説明・本文に含む。
+ * 「ビューア」で、名前がビューアの部品より、説明に「ビューア」と出てくるだけの部品が上に来ないように(cmdk は群れの並びも、いちばん高い候補で決める)
+ */
+const filter = (value: string, search: string, keywords?: string[]) => {
+  const q = search.trim().toLowerCase()
+  const ks = (keywords ?? []).map((k) => k.toLowerCase())
+  if (!ks.some((k) => k.includes(q))) return 0
+  const names = value.startsWith("txt:") ? [] : ks.slice(0, 2)
+  if (names.some((k) => k === q)) return 1
+  if (names.some((k) => k.includes(q))) return 0.8
+  return 0.5
+}
 
 /**
  * 一致した部分を強調する。1つの span にまとめて返す(候補の行はグリッドやフレックスなので、文字と強調を並べて返すと、
@@ -92,7 +111,53 @@ function Hi({ text, q }: { text: string; q: string }) {
   )
 }
 
-export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
+/**
+ * 手順の文に当たったフローの候補を選んだとき、当たった手順を選んだ状態にして吹き出しを出し、光らせる(フローのカードに着くだけだと、
+ * 文は吹き出しにしか出ないので、何も書かれていない図に着いたように見える)。手順は手順図の口(selectStep)で選び、フォーカスは再生の操作のバーのその区切りのボタンへ移す。
+ * 区切った続きの図ではその手順の図が今の図になる。カードへ送り終えてから選ぶ(送っている途中に選ぶと、再生の側の吹き出しへの送りと重なる)。
+ * 着いた先(フォーカスを移す所)の区切りのボタンを返す。見つからなければ undefined(呼び手はカードへ移る)
+ */
+function goStep(id: string, scene: number): HTMLElement | undefined {
+  const card = document.querySelector<HTMLElement>(`main [data-ref="${CSS.escape(id)}"]`)
+  const seg = card?.querySelector<HTMLElement>(`[data-player] button[aria-label="手順 ${scene + 1}"]`)
+  if (!card || !seg) return undefined
+  pushPlace(id)
+  arrive(card, () => {
+    selectStep(id, scene)
+    // 吹き出しが出て、再生の側が見える所まで送り終える(位置が数フレーム止まる)のを待ってから光らせる
+    const find = () => card.querySelector<HTMLElement>(`[data-stage][data-current] [data-bubble][data-side] > div:has([data-scene="${scene}"])`)
+    let last = ""
+    let still = 0
+    let left = 150
+    const look = () => {
+      const el = find()
+      const r = el?.getBoundingClientRect()
+      const at = r ? `${Math.round(r.left)},${Math.round(r.top)}` : ""
+      still = el && at === last ? still + 1 : 0
+      last = at
+      if (el && (still >= 6 || left <= 0)) return mark(el)
+      if (left-- > 0) requestAnimationFrame(look)
+    }
+    requestAnimationFrame(look)
+  })
+  return seg
+}
+
+/** 検索で移った先にフォーカスを移す。フォーカスできない所(カード・見出し・段落)は、その間だけ tabindex="-1" を付ける */
+function focusAt(el: HTMLElement) {
+  if (!el.matches("a[href], button, input, select, textarea, [tabindex]")) {
+    el.tabIndex = -1
+    el.addEventListener("blur", () => el.removeAttribute("tabindex"), { once: true })
+  }
+  // 送っている途中なので、フォーカスでは送らない
+  el.focus({ preventScroll: true })
+}
+
+/**
+ * 検索・移動。returnTo は開く前にフォーカスのあった所(Esc で閉じたときにそこへ戻す)。
+ * Enter で移ったときは、移った先(部品・手順・見出し・段落)へフォーカスを移す(戻す所がないとフォーカスが body に落ち、Tab が文書の頭からになる)
+ */
+export function CommandPalette({ open, onOpenChange, returnTo }: { open: boolean; onOpenChange: (o: boolean) => void; returnTo?: { current: Element | null } }) {
   const { model } = useSpecData()
   const { go } = useUI()
   const heads = outline(model)
@@ -104,21 +169,50 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
     // 図(view)は文書に置かず段階に添付して見せるので、置いた所の有無で絞らない(選ぶとモーダルで開く)
     items: [...model.refs.values()].filter((r) => r.kind === kind && (kind === "view" || placed.has(r.id))),
   }))
-  const body = useMemo(() => (open ? docTexts((id) => refName(model, id)) : []), [open, model])
+  const body = useMemo(() => (open ? docTexts((id) => refName(model, id), (id) => model.refs.has(id)) : []), [open, model])
+  // Enter で移った先(閉じたあとにフォーカスを移す)。Esc や外を押して閉じたときは null のまま
+  const dest = useRef<HTMLElement | null>(null)
   const [q, setQ] = useState("")
   const needle = q.trim().toLowerCase()
   // 候補の値は本文の中の位置で決める(打つたびに並びが変わっても、同じ値の候補の文字が変わらないように。cmdk は値ごとに最初の文字を覚える)
   const hits = needle ? body.map((b, i) => ({ ...b, i })).filter((b) => b.text.toLowerCase().includes(needle)).slice(0, MAX_TEXT) : []
   const run = (value: string) => {
+    dest.current = null
     onOpenChange(false)
     setQ("")
-    if (value.startsWith("head:")) jumpToHeading(Number(value.slice(5)))
-    else if (value.startsWith("txt:")) {
-      land(body[Number(value.slice(4))]?.el)
+    const id = value.slice(4)
+    const at = (sel: string) => document.querySelector<HTMLElement>(sel)
+    if (value.startsWith("head:")) {
+      const i = Number(value.slice(5))
+      jumpToHeading(i)
+      dest.current = document.querySelectorAll<HTMLElement>("main article [data-heading]")[i] ?? null
+    } else if (value.startsWith("txt:")) {
+      const el = body[Number(value.slice(4))]?.el
+      // 本文の文は ID を持たないので、URL の # は変えずに履歴だけ積む(「戻る」で検索する前の位置へ戻れるように)
+      if (el) pushPlace()
+      land(el)
+      dest.current = el ?? null
+    } else if (value === "act:copy") void copyText(JSON.stringify(model.spec, null, 2))
+    else if (model.refs.get(id)?.kind === "view") openView(id)
+    else {
+      const scene = stepHit(id)
+      const seg = scene === undefined ? undefined : goStep(id, scene)
+      if (seg) dest.current = seg
+      else {
+        go(id)
+        dest.current = at(`main [data-ref="${CSS.escape(id)}"]`)
+      }
     }
-    else if (value === "act:copy") void copyText(JSON.stringify(model.spec, null, 2))
-    else if (model.refs.get(value.slice(4))?.kind === "view") openView(value.slice(4))
-    else go(value.slice(4))
+  }
+  // 名前ではなく手順の文に当たったフローなら、当たった手順の場面の番号(分岐の枝は、枝をまとめた場面)
+  const stepHit = (id: string): number | undefined => {
+    const flow = model.flows.get(id)
+    const ref = model.refs.get(id)
+    if (!flow || !needle || !ref || `${ref.label} ${ref.title ?? ""} ${id}`.toLowerCase().includes(needle)) return undefined
+    const i = flow.steps.findIndex((st) => texts(st).some((t) => t.toLowerCase().includes(needle) || shown(t, model).toLowerCase().includes(needle)))
+    if (i < 0) return undefined
+    const k = flowScenes(flow.steps).scenes.findIndex((sc) => sc.includes(i))
+    return k < 0 ? undefined : k
   }
   return (
     <CommandDialog
@@ -128,6 +222,16 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
         if (!o) setQ("")
       }}
       title="検索・移動"
+      finalFocus={() => {
+        const to = dest.current
+        dest.current = null
+        if (to?.isConnected) {
+          focusAt(to)
+          return false
+        }
+        const back = returnTo?.current
+        return back instanceof HTMLElement && back.isConnected && back !== document.body ? back : true
+      }}
     >
       <Command loop filter={filter}>
         <CommandInput value={q} onValueChange={setQ} aria-label="検索" placeholder="見出し・部品・API・本文の文字を検索" />

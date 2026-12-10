@@ -116,6 +116,16 @@ export function routeWires(rects: Rect[], wires: Wire[], area: Rect, opts: { stu
     if (i < 0 || i >= cols || j < 0 || j >= rows || blocked[j * cols + i]) return -1
     return j * cols + i
   }
+  /**
+   * 端から出られる辺の升。脇の狭い辺はまっすぐな部分が短くなり、端の印と札(線に沿って stub の長さに置く)が曲がり角の先へはみ出す。
+   * 反対の辺に stub の長さが入るなら、狭い辺からは出さない
+   */
+  const ports = (e: End) => {
+    const all = sidesOf(e).map((s) => ({ s, c: portCell(e, s) })).filter((p) => p.c >= 0)
+    const r = rects[e.rect]
+    const full = all.filter((p) => (p.s === 1 ? area.x + area.w - (r.x + r.w) : r.x - area.x) >= opts.stub + CELL)
+    return full.length ? full : all
+  }
   for (const w of wires)
     for (const e of [w.from, w.to]) {
       const k = endKey(e)
@@ -157,8 +167,8 @@ export function routeWires(rects: Rect[], wires: Wire[], area: Rect, opts: { stu
   const search = (w: Wire, g: number, bound: { i0: number; i1: number; j0: number; j1: number }, own: number[]) => {
     stamp++
     const heap = new Heap()
-    const starts = sidesOf(w.from).map((s) => ({ s, c: portCell(w.from, s) })).filter((p) => p.c >= 0)
-    const goals = sidesOf(w.to).map((s) => ({ s, c: portCell(w.to, s) })).filter((p) => p.c >= 0)
+    const starts = ports(w.from)
+    const goals = ports(w.to)
     if (!starts.length || !goals.length) return null
     const goalAt = new Map(goals.map((p) => [p.c, p.s]))
     const gi = goals.map((p) => p.c % cols), gj = goals.map((p) => Math.floor(p.c / cols))

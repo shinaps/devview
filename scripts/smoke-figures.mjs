@@ -88,13 +88,14 @@ export async function checkFigures({ browser, base, failures, until }, width, sh
       // SVG の図の文字は、どれも図の中に収まる
       if (svg) bad.push(...inside([...svg.querySelectorAll("text")], svg, `${f.dataset.figure} の文字`))
     }
-    // 横に送る枠(ガントチャート): はみ出す向きの端だけをフェードさせる(差分の枠と同じ印)。最初は左端なので右だけ
+    // 横に送る枠(ガントチャート): はみ出す向きの端だけをフェードさせる(差分の枠と同じ印)。
+    // ガントは今日の線の所から始まるので、送った分だけ左も
     for (const sc of art.querySelectorAll("[data-hscroll]")) {
       const name = sc.closest("[data-figure]")?.dataset.figure ?? sc.closest("[data-block]")?.dataset.block ?? "?"
       const fade = (side) => sc.parentElement.querySelector(`:scope > [data-more="${side}"]`)?.classList.contains("opacity-100")
       const over = sc.scrollWidth > sc.clientWidth + 1
       if (fade("right") !== over) bad.push(`${name} の右端の続きの印が${over ? "出ない" : "はみ出さないのに出る"}`)
-      if (fade("left")) bad.push(`${name} の左端の続きの印が、左端にいるのに出る`)
+      if (fade("left") !== sc.scrollLeft > 1) bad.push(`${name} の左端の続きの印が${sc.scrollLeft > 1 ? "、送った所から始まるのに出ない" : "、左端にいるのに出る"}`)
     }
     // 象限図: 点のラベルどうし・象限の名前・ほかの点に重ならず、図の中に収まる
     for (const q of art.querySelectorAll('[data-figure="quadrant"]')) {
