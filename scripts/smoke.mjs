@@ -381,6 +381,8 @@ await Promise.all([
   cli("publish", join(root, "scripts/fixtures/authz.json"), "-o", join(dir, "authz.html")),
   // 実装レビューの根拠・API の変更の区分・エラーのヘッダ・複合索引・新規のテーブルを確かめる文書も、単独で書き出す
   cli("publish", join(root, "scripts/fixtures/order-history.json"), "-o", join(dir, "order-history.html")),
+  // 箱と線の図(クラス図・オブジェクト図・ユースケース図・要件図・アクティビティ図)も、単独で書き出す
+  cli("publish", join(root, "scripts/fixtures/box-diagrams.json"), "-o", join(dir, "box-diagrams.html")),
   // API の変更前と変更後を確かめる文書も、単独で書き出す
   cli("publish", join(root, "scripts/fixtures/api-migration.json"), "-o", join(dir, "api-migration.html")),
   // イベント・同じ経路・本文の検索・図の影響の札・改名した列・差分の外の行番号を確かめる文書(注文のサーガ)も、単独で書き出す
@@ -647,6 +649,28 @@ await (async () => {
   const warned = (status) => validate({ ...spec, doc, review: { items: [{ target: "legacy", status, note: "残っている" }] } }).warnings.some((w) => w.path === "review.items.0.status")
   if (!warned("missing")) failures.push("[gateway] 削除する部品をレビューで未実装にしても、check が注意しない")
   if (warned("diff")) failures.push("[gateway] 削除する部品のレビューが diff でも、check が未実装の注意を出す")
+}
+
+// check: 箱と線の図。図の中の id で線の両端・集約・レーンを照らし、分岐・並列・合流の形を確かめる
+{
+  const fail = (m) => failures.push(`[box-diagrams] ${m}`)
+  const spec = JSON.parse(readFileSync(join(root, "scripts/fixtures/box-diagrams.json"), "utf8"))
+  const doc = readFileSync(join(root, "scripts/fixtures/box-diagrams.md"), "utf8")
+  const clean = validate({ ...spec, doc })
+  if (!clean.ok || clean.warnings.length) fail(`見本が check を注意なしで通らない(${[...clean.errors, ...clean.warnings].map((w) => `${w.path} ${w.message}`).join(" / ")})`)
+  const errs = (edit) => { const x = structuredClone(spec); edit(x); return validate({ ...x, doc }).errors.map((e) => e.path) }
+  const cases = [
+    ["models.0.relations.0.to", (x) => (x.models[0].relations[0].to = "Nothing"), "関係の先にない箱"],
+    ["models.0.boxes.1.in", (x) => (x.models[0].boxes[1].in = "PaymentGateway"), "集約ルートでない箱を指す in"],
+    ["usecases.0.links.0.from", (x) => (x.usecases[0].links[0].from = "nobody"), "ユースケース図の線のないアクター"],
+    ["requirements.0.links.0.to", (x) => (x.requirements[0].links.find((l) => l.kind === "satisfies").to = x.requirements[0].elements[0].id), "要件でないものを満たす satisfies"],
+    ["activities.0.nodes", (x) => x.activities[0].nodes.push({ id: "lost", label: "迷子", lane: "nowhere" }), "ないレーンの手順"],
+  ]
+  for (const [path, edit, what] of cases) if (!errs(edit).some((p) => p.startsWith(path.split(".").slice(0, 2).join(".")))) fail(`${what}を check が知らせない`)
+  const fork = structuredClone(spec)
+  const f = fork.activities[0].nodes.find((n) => n.kind === "fork").id
+  fork.activities[0].edges = fork.activities[0].edges.filter((e, i, a) => e.from !== f || a.findIndex((x) => x.from === f) === i)
+  if (!validate({ ...fork, doc }).warnings.some((e) => e.message.includes("fork"))) fail("出る線が1本の fork を check が知らせない")
 }
 
 // 埋め込みの枠。claude.ai のアーティファクトがどちらで開くかは決まっていないので両方試す
@@ -4068,6 +4092,99 @@ const checkMetrics = async () => {
   await ctx.close()
 }
 
+// 箱と線の図(scripts/fixtures/box-diagrams): どの図も列の幅に入って縮めずに出し、箱は重ならず囲み・レーンの中にあり、
+// 線の両端は箱の縁にあって、関係の種類どおりの印(継承は三角・合成は黒い菱形・実装と依存は破線)で描く。図の中の文字は検索で引け、[[図の id]] の札で図へ移る
+const checkBoxDiagrams = async ([width, scheme]) => {
+  const ctx = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce", colorScheme: scheme })
+  const page = await ctx.newPage()
+  const fail = (m) => failures.push(`[box-diagrams ${width} ${scheme}] ${m}`)
+  await page.goto(base + "box-diagrams.html")
+  const ids = ["order-domain", "order-sample", "checkout-usecases", "checkout-reqs", "checkout-flow"]
+  if (!(await until(() => page.evaluate((ids) => ids.every((id) => document.querySelector(`main [data-ref="${id}"] [data-node]`)), ids), 10000))) {
+    fail("箱と線の図が描かれない")
+    return ctx.close()
+  }
+  await page.waitForTimeout(400)
+  for (const id of ids) {
+    const r = await page.evaluate((id) => {
+      const root = document.querySelector(`main [data-ref="${id}"]`)
+      const view = root.querySelector("[data-zoom-view]")
+      const frame = view.parentElement.getBoundingClientRect()
+      const scale = Number(/scale\(([\d.]+)\)/.exec(view.style.transform)?.[1] ?? 1)
+      const rect = (e) => ({ x: e.offsetLeft, y: e.offsetTop, w: e.offsetWidth, h: e.offsetHeight })
+      const nodes = [...view.querySelectorAll("[data-node]")].map((e) => ({ id: e.dataset.node, ...rect(e), group: e.dataset.inGroup ?? e.dataset.inLane }))
+      const overlap = []
+      for (const a of nodes) for (const b of nodes) if (a.id < b.id && a.x < b.x + b.w - 1 && b.x < a.x + a.w - 1 && a.y < b.y + b.h - 1 && b.y < a.y + a.h - 1) overlap.push(`${a.id}/${b.id}`)
+      const outside = nodes.filter((n) => n.x < -1 || n.y < -1 || n.x + n.w > view.offsetWidth + 1 || n.y + n.h > view.offsetHeight + 1).map((n) => n.id)
+      // 囲み(集約・システム境界)とレーンの中の箱は、その枠から出ない
+      const frames = new Map([...view.querySelectorAll("[data-group],[data-lane]")].map((e) => [e.dataset.group ?? e.dataset.lane, rect(e)]))
+      const escaped = nodes.filter((n) => { const g = n.group && frames.get(n.group); return g && (n.x < g.x - 1 || n.y < g.y - 1 || n.x + n.w > g.x + g.w + 1 || n.y + n.h > g.y + g.h + 1) }).map((n) => n.id)
+      const byId = new Map(nodes.map((n) => [n.id, n]))
+      const pts = (g) => ((g.querySelector("[data-line]")?.getAttribute("d") ?? "").match(/-?[\d.]+/g) ?? []).map(Number).reduce((a, v, i) => (i % 2 ? (a[a.length - 1].y = v, a) : [...a, { x: v, y: 0 }]), [])
+      const onEdge = (p, n) => n && p.x >= n.x - 3 && p.x <= n.x + n.w + 3 && p.y >= n.y - 3 && p.y <= n.y + n.h + 3 && (Math.abs(p.x - n.x) < 3 || Math.abs(p.x - n.x - n.w) < 3 || Math.abs(p.y - n.y) < 3 || Math.abs(p.y - n.y - n.h) < 3 || n.h < 40)
+      const edges = [...view.querySelectorAll("g[data-edge]")].map((g) => ({ ...g.dataset, pts: pts(g), dash: g.querySelector("[data-line]")?.getAttribute("stroke-dasharray") ?? "" }))
+      const loose = edges.filter((e) => e.pts.length && !(onEdge(e.pts[0], byId.get(e.from)) || onEdge(e.pts[0], byId.get(e.to))) ).map((e) => `${e.from}→${e.to}`)
+      // 線が途中の箱を横切らない(両端の箱は除く)
+      const cross = []
+      for (const e of edges) for (let i = 1; i < e.pts.length; i++) {
+        const a = e.pts[i - 1], b = e.pts[i]
+        for (const n of nodes) {
+          if (n.id === e.from || n.id === e.to) continue
+          const l = Math.min(a.x, b.x), r = Math.max(a.x, b.x), t = Math.min(a.y, b.y), btm = Math.max(a.y, b.y)
+          if (l < n.x + n.w - 2 && r > n.x + 2 && t < n.y + n.h - 2 && btm > n.y + 2) cross.push(`${e.from}→${e.to} が ${n.id}`)
+        }
+      }
+      return { scale, wide: view.offsetWidth * scale > frame.width + 1, overlap, outside, escaped, loose, cross, edges: edges.map(({ pts, ...e }) => e) }
+    }, id)
+    if (r.scale !== 1) fail(`${id} が最初から縮めて出る(scale ${r.scale})`)
+    if (r.wide) fail(`${id} が列の幅をはみ出す`)
+    if (r.overlap.length) fail(`${id} の箱が重なる: ${r.overlap.slice(0, 3).join(", ")}`)
+    if (r.outside.length) fail(`${id} の箱が図の外に出る: ${r.outside.slice(0, 3).join(", ")}`)
+    if (r.escaped.length) fail(`${id} の箱が囲み・レーンから出る: ${r.escaped.slice(0, 3).join(", ")}`)
+    if (r.loose.length) fail(`${id} の線の端が箱の縁にない: ${r.loose.slice(0, 3).join(", ")}`)
+    if (r.cross.length) fail(`${id} の線が途中の箱を横切る: ${r.cross.slice(0, 3).join(", ")}`)
+    if (id === "order-domain") {
+      const want = { inherits: ["end", "triangle"], implements: ["end", "triangle"], composition: ["start", "diamond-filled"], aggregation: ["start", "diamond"] }
+      for (const e of r.edges) {
+        const w = want[e.kind]
+        if (w && e[w[0]] !== w[1]) fail(`${e.kind} の線(${e.from}→${e.to})の${w[0] === "end" ? "先" : "元"}が ${w[1]} でない(${e[w[0]]})`)
+        if (["implements", "dependency"].includes(e.kind) && e.change !== "removed" && !e.dash) fail(`${e.kind} の線(${e.from}→${e.to})が破線でない`)
+      }
+      for (const k of Object.keys(want)) if (!r.edges.some((e) => e.kind === k)) fail(`クラス図に ${k} の線が見つからない`)
+    }
+    if (id === "checkout-flow") {
+      const forks = await page.evaluate(() => [...document.querySelectorAll('main [data-ref="checkout-flow"] [data-act-kind="fork"]')].map((n) => document.querySelectorAll(`main [data-ref="checkout-flow"] g[data-edge][data-from="${n.dataset.node}"]`).length))
+      if (!forks.length || forks.some((c) => c < 2)) fail(`並列の始まり(fork)から2本以上の線が出ない(${forks.join(",")})`)
+    }
+  }
+  // 図の中の文字(属性名・要件の文・手順)は検索で引ける
+  const key = process.platform === "darwin" ? "Meta+k" : "Control+k"
+  for (const w of ["couponCode", "二重決済の防止", "在庫を引き当てる"]) {
+    await page.keyboard.press(key)
+    await page.locator("[cmdk-input]").fill(w)
+    if (!(await until(() => page.evaluate(() => document.querySelectorAll("[cmdk-item]:not([data-value='act:copy'])").length > 0), 2000))) fail(`「${w}」を検索しても見つからない`)
+    await page.keyboard.press("Escape")
+  }
+  // [[checkout-flow]] の札を押すと、その図へ移る
+  await page.evaluate(() => document.querySelector("main").scrollTo(0, 0))
+  const chip = page.locator('main article button[data-copy="checkout-flow"]').first()
+  if (await chip.count()) {
+    await chip.click()
+    if (!(await until(() => page.evaluate(() => { const b = document.querySelector('main [data-ref="checkout-flow"]')?.getBoundingClientRect(); return !!b && b.top < innerHeight && b.bottom > 0 })))) fail("[[checkout-flow]] の札を押しても図へ移らない")
+  } else fail("[[checkout-flow]] の札が見つからない")
+  // 大きく見る: 開くと図が出る
+  const box = page.locator('main [data-ref="order-domain"]')
+  await box.scrollIntoViewIfNeeded()
+  // 大きく見るボタンは、図を包む部品(data-block)の直下にある
+  const expand = page.locator("main [data-block]").filter({ has: page.locator(`[data-ref="order-domain"]`) }).last().locator(":scope > [data-expand]")
+  if (await expand.count()) {
+    await expand.click()
+    if (!(await until(async () => (await page.locator("[data-overlay] [data-node]").count()) > 5, 5000))) fail("大きく見るで開いてもクラス図の箱が出ない")
+    await page.keyboard.press("Escape")
+  } else fail("クラス図に大きく見るのボタンがない")
+  await ctx.close()
+}
+
 // 確かめる組。同時に開くページを JOBS 個までにして、1つのブラウザの中で並べる。
 // 全部を一度に開くと、レンダラーが CPU を奪い合って1つずつの待ちが延び、負荷の高い機械では読み込みや操作が時間切れになる。
 // 組はおおよそ長くかかる順に並べる(長い組が最後に残って、ほかが空いたまま待たないように)。1つの組はなるべく 10 秒前後に収める
@@ -4094,6 +4211,7 @@ const jobs = [
   ["serve", checkServe],
   ["runbook", checkRunbook],
   ["order-history", checkOrderHistory],
+  ...[[1440, "light"], [1440, "dark"], [800, "light"]].map((w) => [`box-diagrams ${w.join(" ")}`, () => checkBoxDiagrams(w)]),
   ["migration", checkMigration],
   ["infra", checkInfra],
   ["decide", checkDecide],

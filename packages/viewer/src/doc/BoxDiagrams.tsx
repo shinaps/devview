@@ -130,6 +130,7 @@ function GraphCanvas({ laid, hover, setHover }: { laid: GLaid & { g: Graph }; ho
           <div
             key={n.id}
             data-node={n.id}
+            data-in-group={n.group}
             data-change={n.change}
             onPointerEnter={() => setHover(n.id)}
             onPointerLeave={() => setHover(null)}
@@ -150,7 +151,7 @@ const PX = rem(0.75)
 const HEAD_H = rem(2.5)
 const ROW_H = rem(1.5)
 const COMP_PY = rem(0.375)
-const BADGE = rem(1.25)
+const BADGE = rem(1.5)
 const GAP = rem(0.5)
 const PILL = rem(3.25)
 const MARK = rem(1)
@@ -249,7 +250,8 @@ function ClassBox({ b, w, descH }: { b: ModelBox; w: number; descH: number }) {
   return (
     <div data-box-kind={b.kind} className={cn("h-full overflow-hidden rounded-xl border bg-raised shadow-xs", BOX_TONE(b.change))} style={{ width: w }}>
       <div className="flex items-center border-b border-line bg-soft whitespace-nowrap" style={{ height: HEAD_H, paddingInline: PX, gap: GAP }}>
-        <span aria-hidden="true" className={cn("grid flex-none place-items-center rounded-md font-mono text-[0.6875rem] font-bold", k.tone)} style={{ width: BADGE, height: BADGE }}>
+        {/* 種類の印は ER 図の PK / FK と同じ、箱を読むための目印なので text-fine(本文より目立たせない) */}
+        <span aria-hidden="true" className={cn("grid flex-none place-items-center rounded-md font-mono text-fine font-bold", k.tone)} style={{ width: BADGE, height: BADGE }}>
           {k.letter}
         </span>
         {renamed && <span className={cn("text-sm text-faint", STRUCK)}>{b.before!.name}</span>}

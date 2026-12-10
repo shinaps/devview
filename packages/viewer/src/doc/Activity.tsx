@@ -364,7 +364,7 @@ export function ActivityDiagram({ a }: { a: Activity }) {
             })}
           </svg>
           {laid.nodes.map((p) => (
-            <div key={p.n.id} data-node={p.n.id} data-act-kind={p.n.kind} data-in-lane={a.lanes[p.lane]?.id} data-change={p.n.change} className="absolute" style={{ left: p.rect.x, top: p.rect.y, width: p.rect.w, height: p.rect.h }}>
+            <div key={p.n.id} data-node={p.n.id} data-act-kind={p.n.kind} data-in-lane={/* 並列の棒はレーンをまたぐので、どのレーンにも属さない */ p.n.kind === "fork" || p.n.kind === "join" ? undefined : a.lanes[p.lane]?.id} data-change={p.n.change} className="absolute" style={{ left: p.rect.x, top: p.rect.y, width: p.rect.w, height: p.rect.h }}>
               <NodeView p={p} />
             </div>
           ))}
