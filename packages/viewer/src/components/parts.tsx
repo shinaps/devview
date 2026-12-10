@@ -77,8 +77,8 @@ export function Row({ className, lead, ...props }: RowProps) {
 type Tone = "error" | "warn"
 const TONE_TEXT: Record<Tone, string> = { error: "text-err", warn: "text-mod" }
 
-export function RowId({ tone, className, children }: { tone?: Tone; className?: string; children: ReactNode }) {
-  return <span className={cn("inline-flex h-5.5 items-center font-mono text-xs text-muted-foreground", tone && TONE_TEXT[tone], className)}>{children}</span>
+export function RowId({ tone, className, children, ...props }: { tone?: Tone; className?: string; children: ReactNode; "data-item-id"?: boolean }) {
+  return <span {...props} className={cn("inline-flex h-5.5 items-center font-mono text-xs text-muted-foreground", tone && TONE_TEXT[tone], className)}>{children}</span>
 }
 
 /**
@@ -89,18 +89,21 @@ export function RowId({ tone, className, children }: { tone?: Tone; className?: 
 export function ItemHead({ id, tone, aside, children }: { id: string; tone?: Tone; aside?: ReactNode; children: ReactNode }) {
   return (
     <div className="flex items-start gap-x-3 px-4.5 pt-3.5">
-      {/* 色の付かない ID は faint にそろえる(題より先に目に入らないように。色はオレンジの「決めてほしいこと」だけ) */}
-      <RowId tone={tone} className={cn("h-6 min-w-8 flex-none whitespace-nowrap", !tone && "text-faint")}>
+      {/* 色の付かない ID は faint にそろえる(題より先に目に入らないように。色はオレンジの「決めてほしいこと」だけ)。
+          ID の列は固定の幅にする(中身の幅で伸ばすと、「D-12」のような長い ID のカードだけ題が右にずれ、固定の字下げの本文と頭がそろわない) */}
+      <RowId tone={tone} data-item-id className={cn("h-6 w-11 flex-none whitespace-nowrap", !tone && "text-faint")}>
         {id}
       </RowId>
-      <span className="min-w-0 flex-1 text-base font-semibold">{children}</span>
+      <span data-item-title className="min-w-0 flex-1 text-base font-semibold">
+        {children}
+      </span>
       {aside}
     </div>
   )
 }
 
-/** ItemHead の下の本文。左は ID の列の分だけ空け、題の頭にそろえる(狭い画面では ID の列を空けない) */
-export const itemBody = "pt-2.5 pr-4.5 pb-4.5 pl-[62px] max-md:pl-4.5"
+/** ItemHead の下の本文。左は ID の列の分(左の余白 18px + ID の列 44px + 間 12px)だけ空け、題の頭にそろえる(狭い画面では ID の列を空けない) */
+export const itemBody = "pt-2.5 pr-4.5 pb-4.5 pl-[74px] max-md:pl-4.5"
 
 export function Card({ className, ...props }: ComponentProps<"div">) {
   return <UICard className={cn("mb-5", className)} {...props} />

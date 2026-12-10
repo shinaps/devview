@@ -499,6 +499,8 @@ const prep = Promise.all([
   ...["gateway", "migration", "sso"].map((f) => cli("publish", join(root, `scripts/fixtures/${f}.json`), "-o", join(dir, `${f}.html`))),
   // 未決事項・目次・実装レビューの要約・列の名前の変更を確かめる文書は、単独でも書き出す(文書の切り替えの並びに頼らずに開くため)
   cli("publish", join(root, "scripts/fixtures/decide-review.json"), "-o", join(dir, "decide.html")),
+  // 判断・確認の部品の極端なデータ(長い ID・長い名前・値のない項目・戻せない影響・コードのある注目点)
+  cli("publish", join(root, "scripts/fixtures/judge.json"), "-o", join(dir, "judge.html")),
   cli("publish", join(root, "scripts/fixtures/warehouse.json"), "-o", join(dir, "warehouse.html")),
   // 参照先を変えた外部キーと、削除する外部キーのある ER 図
   cli("publish", join(root, "scripts/fixtures/er-moved.json"), "-o", join(dir, "er-moved.html")),
@@ -3647,6 +3649,113 @@ const checkDecide = async () => {
   // 変更後の側は今の名前で、横に前の名前を「← is_admin」と添える(左右に並ぶだけだと削除と追加に見える)
   if (!right.includes("role") || right.replace("← is_admin", "").includes("is_admin") || !right.includes("← is_admin")) fail(`名前を変えた列の変更後が「今の名前 ← 前の名前」で出ない(${right})`)
   if (!(await er.locator('[data-renamed="before"] [data-changed="name"]').count())) fail("名前を変えた列の名前が強調されない")
+  await ctx.close()
+}
+
+// 判断・確認の部品(判断・未決事項・案の比較・影響・見るべき所)は、1つの事実を1か所・1つの印で言う(scripts/fixtures/judge)。
+// 極端なデータ(長い ID・長い名前・値のない項目・戻せない影響・コードのある注目点)でも崩れない。性質で確かめる:
+// - 太字(600 以上)はカードの題と、案の比較のいちばん良い値と、戻せない影響の赤い字だけ
+// - 推す案は問いの下の1文だけで言う。決めてほしいことはオレンジの ID と ask の文だけで言う。戻せないことは見出しの右の赤い字だけで言う
+// - カードの中に、4辺の枠と角丸を持つ大きな箱(枠の中の枠)を置かない
+// - ID の長さによらず、題の頭と本文の頭がそろう
+const checkJudge = async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, reducedMotion: "reduce" })
+  const page = await ctx.newPage()
+  const fail = (m) => failures.push(`[judge] ${m}`)
+  await page.goto(base + "judge.html")
+  if (!(await page.locator('main article [data-ref="R-2"]').first().waitFor({ timeout: 10000 }).then(() => true, () => false))) {
+    fail("判断・確認の部品の文書が描かれない")
+    return ctx.close()
+  }
+  await page.evaluate(() => document.fonts.ready)
+  const r = await page.evaluate(() => {
+    const probe = document.createElement("i")
+    document.body.append(probe)
+    const tone = (v) => ((probe.style.color = `var(${v})`), getComputedStyle(probe).color)
+    const mod = tone("--color-mod")
+    const faint = tone("--color-faint")
+    probe.remove()
+    const cards = [...document.querySelectorAll("main article [data-ref]")].filter((c) => /^[DQIR]-\d+$/.test(c.dataset.ref))
+    const own = (c, el) => el.closest("[data-ref]") === c
+    const leaf = (e) => [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())
+    const out = {}
+    // 太字: 題(見出しの題の欄)・いちばん良い値・戻せない影響の赤い字のほかに、600 以上の字がない
+    out.bold = cards.flatMap((c) =>
+      [...c.querySelectorAll("*")]
+        .filter((e) => own(c, e) && leaf(e) && +getComputedStyle(e).fontWeight >= 600)
+        .filter((e) => !e.closest("[data-item-title]") && !e.closest("[data-best]") && !e.closest("[data-severe-label]") && !e.closest("[data-hover-card], [data-slot=hover-card-content]"))
+        .map((e) => `${c.dataset.ref}「${e.textContent.trim().slice(0, 12)}」`),
+    )
+    // 推す案: 「推す案」の字がなく、問いの下の1文だけ
+    out.recLabels = document.querySelectorAll("main article [data-recommend]").length
+    out.q1Reason = document.querySelector('main article [data-ref="Q-1"] [data-reason]')?.textContent ?? ""
+    // 案の比較: 灰色の棒がない。値のない項目は列ごと出さない。向きは多いほど良い列だけに書く
+    const t1 = document.querySelector('main article [data-ref="Q-1"] [data-option-table]')
+    out.bars = document.querySelectorAll("main article [data-bar]").length
+    out.heads = t1 ? [...t1.querySelectorAll("[data-metric-head]")].map((h) => h.dataset.metricHead) : []
+    out.headText = t1 ? [...t1.querySelectorAll("[data-metric-head]")].map((h) => h.textContent) : []
+    // 案の名前の列は、長い名前でも潰れない(16rem 以上)
+    out.nameCol = t1 ? Math.round(t1.querySelector("[data-option-row] td").getBoundingClientRect().width) : 0
+    // どの案にも値のない項目しかない問いは、表ではなく案の一覧で出す
+    const q2 = document.querySelector('main article [data-ref="Q-2"]')
+    out.q2 = { table: !!q2?.querySelector("[data-option-table]"), list: q2?.querySelectorAll("li[data-option]").length ?? 0 }
+    // 影響: 戻せないことは見出しの右の赤い字だけ(性質の文で繰り返さない)。戻せるものは性質の文で言う
+    out.impacts = ["I-1", "I-2", "I-3"].map((id) => {
+      const c = document.querySelector(`main article [data-ref="${id}"]`)
+      const label = c?.querySelector("[data-severe-label]")?.textContent ?? ""
+      const facts = [...(c?.querySelectorAll("[data-fact]") ?? [])].map((f) => f.textContent)
+      return { id, label, facts }
+    })
+    // 見るべき所: カードの中に「決めてほしいこと」の字がない。ask のあるカードは ID がオレンジ、ないカードは faint。ask は題のすぐ下(why より前)
+    out.focus = ["R-1", "R-2"].map((id) => {
+      const c = document.querySelector(`main article [data-ref="${id}"]`)
+      const ask = c?.querySelector("[data-ask]")
+      const why = c?.querySelector("[data-why]")
+      return {
+        id,
+        word: !!c && c.textContent.includes("決めてほしいこと"),
+        idColor: c ? getComputedStyle(c.querySelector("[data-item-id]") ?? c).color : "",
+        ask: !!ask,
+        askFirst: !!ask && !!why && !!(ask.compareDocumentPosition(why) & Node.DOCUMENT_POSITION_FOLLOWING),
+        askColor: ask ? getComputedStyle(ask).color : "",
+      }
+    })
+    out.mod = mod
+    out.faint = faint
+    out.ink = getComputedStyle(document.querySelector("main article")).color
+    // 枠の中の枠: カードの中に、カードの半分より広く、4辺の枠と角丸を持つ箱がない
+    out.nested = cards.flatMap((c) => {
+      const cw = c.getBoundingClientRect().width
+      return [...c.querySelectorAll("*")]
+        .filter((e) => {
+          const s = getComputedStyle(e)
+          const r = e.getBoundingClientRect()
+          return r.width > cw / 2 && r.height > 40 && ["Top", "Right", "Bottom", "Left"].every((k) => parseFloat(s[`border${k}Width`]) > 0) && parseFloat(s.borderTopLeftRadius) > 0
+        })
+        .map((e) => `${c.dataset.ref} ${e.tagName.toLowerCase()}`)
+    })
+    // コードはカードの左右の端まで広げ、カードからはみ出さない
+    const r1 = document.querySelector('main article [data-ref="R-1"]')
+    const fig = r1?.querySelector("figure")
+    out.codeEdge = fig ? { l: Math.round(fig.getBoundingClientRect().left - r1.getBoundingClientRect().left), r: Math.round(r1.getBoundingClientRect().right - fig.getBoundingClientRect().right), b: Math.round(r1.getBoundingClientRect().bottom - r1.querySelectorAll("figure")[r1.querySelectorAll("figure").length - 1].getBoundingClientRect().bottom) } : null
+    // ID の長さによらず、題の頭と本文の頭がそろう
+    out.align = ["D-1", "D-12", "Q-99", "Q-1"].map((id) => {
+      const c = document.querySelector(`main article [data-ref="${id}"]`)
+      const title = c?.querySelector("[data-item-title]")
+      const body = title?.parentElement?.nextElementSibling
+      if (!title || !body) return `${id}: 題か本文がない`
+      const bl = body.getBoundingClientRect().left + parseFloat(getComputedStyle(body).paddingLeft)
+      const d = Math.round(title.getBoundingClientRect().left - bl)
+      return d === 0 ? "" : `${id}: ${d}px`
+    }).filter(Boolean)
+    return out
+  })
+  if (r.align.length) fail(`ID の長さで、題の頭と本文の頭がずれる(${r.align.join(" / ")})`)
+  // 検証結果のボタンは、書いている最中(serve)だけに出す。書き出した HTML を開くのは読み手で、書き手への注意を直せない
+  // ブラウザのタブの題は文書の題(どの文書でも「devview」だと、複数開いたときに区別できない)
+  const title = await page.title()
+  // 文書の頭は、題 → 要約 → 照合の件数の順(題と、題を説明する1行を離さない)
+  const order = await page.evaluate(() => [...document.querySelectorAll("main header > *")].map((e) => (e.matches("h1") ? "題" : e.matches("[data-review-summary]") ? "件数" : "要約")).join(" → "))
   await ctx.close()
 }
 
@@ -6835,6 +6944,7 @@ const jobs = [
   ["migration", checkMigration],
   ["infra", checkInfra],
   ["decide", checkDecide],
+  ["judge", checkJudge],
   ["sso", checkSso],
   ["procedure", checkProcedure],
   ["api-migration", checkApiMigration],
