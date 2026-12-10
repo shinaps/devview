@@ -66,7 +66,7 @@ devview やこのスキルの問題に気づいたら、作業中のプロジェ
 
 - 冒頭の数行で「何の文書か」「読み手に何をしてほしいか」が分かるようにする。決めてほしいことがあるなら、冒頭か直後に未決事項の部品を置く。
 - 部品の前の一文で「この部品で何を見るか」を言う(例: 「赤い線が今回止めた経路」)。部品の中身は言い換えない。
-- 構成図は、全体を見せたいなら `devview components`、話題の部品だけを目立たせたいなら `devview api db`(全体の図の中で、書いた部品とその線を強調する)。
+- 構成図は、全体を見せたいなら `devview components`、話題の部品だけを目立たせたいなら `devview server db`(全体の図の中で、書いた部品とその線を強調する)。部品の id に一覧の種類の名前(`api`・`data`・`review` など)を使うと、`devview api` と1つだけ書いたときに一覧になるので、`server`・`api-server` のように重ならない名前にする。
 - 同じ構成を何度も描かない。フローの図は参加する部品だけに絞って描かれるので、全体の構成図は1枚で足りる。
 
 文書だけで使えるもの(Markdown):
@@ -95,7 +95,7 @@ devview やこのスキルの問題に気づいたら、作業中のプロジェ
 - `` ```devview assumptions `` : 前提(`assumptions`)をその所に出す(置かなければ文書の終わりに出る。1つの文書に1つだけ)。手順より前に要る前提は、その手順の前に `devview assumptions` を置く
 - 構成図は、部品の `service` でクラウドのサービスを、ゾーンの `provider` と `in` でアカウント・リージョン・VPC の入れ子を書けば、インフラ構成図になる。データとは別の構成図を1枚だけ見せたいときは、`` ```devview `` の中に `{ "zones": [...], "components": [...], "connections": [...] }` を書く
 - テーブルの列に `change`(新規・変更・削除)と、変更の列の `before`(変わった属性の変更前の値だけ)を書けば、変わったテーブルは ER 図で自動で左に変更前・右に変更後の箱に分かれる。列の名前を変えたときは、`name` に今の名前、`renamedFrom` に前の名前を書く(`before` の `name` や `desc` には書かない)
-- 文の中の `[[E-1]]` は、その要素へのチップになる(名前だけ。中身はその要素の部品を置いて見せる)。同じ文書に部品を置いた要素は、ほかの所から何度チップで指してもよい。部品・テーブルはアイコンと名前で出るので、部品の ID(`[[api]]`)やテーブル名、`[[テーブル名.列名]]` をそのまま書けばよい。引けない ID は check がエラーにする
+- 文の中の `[[E-1]]` は、その要素へのチップになる(名前だけ。中身はその要素の部品を置いて見せる)。同じ文書に部品を置いた要素は、ほかの所から何度チップで指してもよい。部品・テーブルはアイコンと名前で出るので、部品の ID(`[[server]]`)やテーブル名、`[[テーブル名.列名]]` をそのまま書けばよい。引けない ID は check がエラーにする
 - 構成図の `change` は、箱の縁の色とピルで出る: 新規は緑の縁と「新規」、変更は橙の縁と「変更」、削除は赤い破線の縁・灰色の地と「削除」。つながりは削除だけが赤い細かい破線(ラベルに取り消し線)で、新規・変更のつながりは見た目が変わらない(つなぐ部品の `change` で示す)。非同期(`async`)は長い破線
 - 同じ形の部品が N 個あるとき(5つの業務システムなど)は、1つの部品に `count: 5` を書く(名前に「×5」が付いた1つの箱になる)
 
@@ -177,17 +177,17 @@ devview やこのスキルの問題に気づいたら、作業中のプロジェ
   "zones": [{ "id": "user", "name": "利用者の端末" }, { "id": "cf", "name": "Cloudflare" }],
   "components": [
     { "id": "web", "name": "Web", "kind": "browser", "tech": "React", "zone": "user", "change": "modified", "desc": "アップロード画面を足す。" },
-    { "id": "api", "name": "API", "kind": "worker", "tech": "Workers", "zone": "cf", "change": "modified", "desc": "署名付きURLを発行する。" },
+    { "id": "server", "name": "API", "kind": "worker", "tech": "Workers", "zone": "cf", "change": "modified", "desc": "署名付きURLを発行する。" },
     { "id": "photos", "name": "PHOTOS", "kind": "storage", "tech": "R2", "zone": "cf", "change": "new", "desc": "写真の原本を置く。" }
   ],
-  "connections": [{ "from": "web", "to": "api", "label": "API呼出" }, { "from": "web", "to": "photos", "label": "PUT" }],
+  "connections": [{ "from": "web", "to": "server", "label": "API呼出" }, { "from": "web", "to": "photos", "label": "PUT" }],
   "stories": [{ "id": "US-1", "who": "利用者", "want": "写真をアップロードしたい", "why": "あとで見返すため", "acceptance": ["10MB までの JPEG を上げられる"], "refs": ["F-1", "E-1"] }],
-  "flows": [{ "id": "F-1", "title": "アップロード", "participants": ["web", "api", "photos"], "steps": [
-    { "from": "web", "to": "api", "label": "URL発行", "story": "US-1" },
-    { "from": "api", "to": "web", "label": "URL", "type": "return", "story": "US-1" },
+  "flows": [{ "id": "F-1", "title": "アップロード", "participants": ["web", "server", "photos"], "steps": [
+    { "from": "web", "to": "server", "label": "URL発行", "story": "US-1" },
+    { "from": "server", "to": "web", "label": "URL", "type": "return", "story": "US-1" },
     { "from": "web", "to": "photos", "label": "PUT", "story": "US-1", "must": true, "say": "画面はもらった URL に写真を直接送ります。Worker を通らないので、大きさの上限にかかりません。" }
   ] }],
-  "endpoints": [{ "id": "E-1", "method": "POST", "path": "/photos/upload-url", "component": "api", "summary": "署名付きURLを返す。", "auth": "セッション", "cache": "しない", "calls": [{ "from": "web", "to": "api", "label": "POST /photos/upload-url" }, { "to": "photos", "label": "署名付きURLを作る" }], "change": "new",
+  "endpoints": [{ "id": "E-1", "method": "POST", "path": "/photos/upload-url", "component": "server", "summary": "署名付きURLを返す。", "auth": "セッション", "cache": "しない", "calls": [{ "from": "web", "to": "server", "label": "POST /photos/upload-url" }, { "to": "photos", "label": "署名付きURLを作る" }], "change": "new",
     "request": [{ "name": "size", "type": "number", "required": true, "desc": "バイト数。" }],
     "response": { "status": "200", "fields": [{ "name": "url", "type": "string", "required": true, "desc": "PUT 先。" }] },
     "errors": [{ "status": "413", "code": "too_large", "desc": "10MB を超えている。" }] }],

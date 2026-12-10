@@ -1555,6 +1555,13 @@ export function validate(raw: unknown): Validation {
     // 部品・ゾーンは構成図やフローの材料なので、文書に名指しで出てこなくてよい。
     // ただしチップで名指ししたのにどの図にも描かれていなければ、ほかの要素と同じく知らせる(名前だけで、どこにあるか見せられない)
     const drawn = drawnComponents(spec, blocks, placed)
+    // 種類の名前を1つだけ書いた囲みは一覧(や全体の図)として読むので、同じ名前の要素があっても、その要素の部品にはならない。
+    // その要素がほかの所で出ていれば、書き手は一覧のつもりなので知らせない
+    for (const b of allBlocks(blocks)) {
+      const word = b.type === "list" ? b.what : b.type === "arch" && !b.inline && !b.ids.length ? "components" : b.type === "er" && !b.ids.length ? "tables" : b.type === "assumptions" ? "assumptions" : ""
+      if (word && all.has(word) && !placed.has(word) && !drawn.has(word))
+        warnings.push({ path: `文書 ${b.line} 行目`, message: `\`\`\`devview ${word} は種類の名前として読まれ、要素 "${word}" の部品にはなりません。その要素の id を種類の名前と重ならない名前(例: ${word}-server)に変えてください` })
+    }
     for (const x of elements(spec)) {
       if (x.kind === "component" || x.kind === "zone") {
         if (shown.has(x.id) && !drawn.has(x.id))

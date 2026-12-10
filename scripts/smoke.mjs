@@ -319,6 +319,10 @@ await Promise.all([
   if (chipOnly("[[logs]]\n\n```devview web\n```\n\n```devview I-1\n```").length) fail("構成図(強調付き)に描かれた部品を、チップだけと知らせる")
   const flow = { flows: [{ id: "F-1", title: "f", participants: ["web", "logs"], steps: [{ from: "web", to: "logs", label: "書く" }] }] }
   if (chipOnly("[[logs]]\n\n```devview F-1 I-1\n```", flow).length) fail("置いたフローの手順図に描かれた部品を、チップだけと知らせる")
+  // 種類の名前を1つだけ書いた囲みは一覧になるので、同じ id の要素があれば、その要素は出ないと知らせる(id を並べた囲みは構成図なので知らせない)
+  const kindIds = (d) => validate({ ...base, doc: d, components: [{ id: "api", name: "API", kind: "worker" }] }).warnings.filter((w) => w.message.includes("種類の名前として読まれ"))
+  if (kindIds("```devview api\n```").length !== 1 || !kindIds("```devview api\n```")[0].message.includes("api-server")) fail("部品の id と同じ種類の名前を1つだけ書いた囲みを、check が書き換える名前の例つきで知らせない")
+  if (kindIds("```devview api web\n```\n\n```devview components\n```").length) fail("id を並べた囲みまで、種類の名前と重なると知らせる")
   // グラフの空のセルは値なし(線を切る)で、注意しない。「-」も同じ。空でない読めないセルは知らせる
   const [gap] = parseDoc("```chart\n月 | 売上 | 売上(見込み)\n1 | 5 |\n2 | 6 | 6\n3 | - | 7\n4 | | 8\n```")
   if (gap.bad.length || JSON.stringify(gap.chart.rows.map((r) => r.values)) !== "[[5,null],[6,6],[null,7],[null,8]]") fail(`グラフの空のセルが値なしに読まれない(${JSON.stringify(gap.chart.rows.map((r) => r.values))}・読めない行 ${gap.bad})`)
