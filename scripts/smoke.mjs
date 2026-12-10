@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url"
 import { crc32, gzipSync } from "node:zlib"
 import { chromium } from "playwright-core"
 import { chartTimes, docProse, flowScenes, Kind, limitSeries, metricTrend, parseDoc, quantity, Spec, unitMismatch, validate, waterfallBars } from "../packages/schema/src/index.ts"
+import { catalogItems } from "./catalog-doc.ts"
 
 const root = resolve(fileURLToPath(import.meta.url), "../..")
 const dir = mkdtempSync(join(tmpdir(), "devview-smoke-"))
@@ -199,7 +200,7 @@ await Promise.all([
     const out = await cli("check", f)
     if (!out.includes("地の文 5字(目安 2500)")) failures.push(`[check] 成功の行に地の文の字数が出ない(${out.trim()})`)
   })(),
-  // 部品カタログ: 書き出せる(カタログの書き方が check を通る)
+  // 部品カタログ: 書き出せる(parts.md の書き方と、書き出す描かれ方だけの文書が check を通る)
   run("pnpm", ["catalog", "-o", join(dir, "catalog.html")], { cwd: root }),
   // 書き出しの中身: 参照するファイルの中身は入れない(本物の .env も)。参照するファイルの言語の文法だけが入る。
   // .env は利用者のグローバルの git ignore で無視されがちなので、リポジトリに置かずここで作る
@@ -4035,6 +4036,31 @@ const checkWriter = async () => {
   if (!(r.abLow > 0)) fail(`折れ線の縦軸が値の範囲に合わず 0 から始まる(一番下の目盛り ${r.abLow})`)
   // しきい値の線は系列の線の後に描く(同じ値のとき、系列の線に隠れて見分けられなくならないように)
   if (!/^(line,)+limit$/.test(r.abOrder)) fail(`しきい値の線が系列の線より先に描かれ、同じ値のとき隠れる(${r.abOrder})`)
+  // 部品カタログは描かれ方だけを並べる: 書き出した文書に書き方の囲み(markdown のコード)がなく、描かれたコードにも囲みの行(```)がない。
+  // parts.md のどの項目(新しく足された部品も)も、見出しの下に描かれた部品がある
+  const catalogDoc = JSON.parse(readFileSync(join(dir, "catalog.html"), "utf8").match(/<script type="application\/json" id="spec">([\s\S]*?)<\/script>/)[1]).specs[0].spec.doc
+  if (typeof catalogDoc !== "string" || /^`{3,}\s*markdown/m.test(catalogDoc)) fail("部品カタログの書き出しに、書き方の囲み(markdown のコード)が出ている")
+  const items = catalogItems(readFileSync(join(root, "catalog/parts.md"), "utf8"), Spec.parse(JSON.parse(readFileSync(join(root, "examples/cloudflare-upload.json"), "utf8"))))
+  const shown = await page.evaluate((items) => {
+    const art = document.querySelector("main article")
+    const fences = [...art.querySelectorAll("pre, code")].filter((e) => /^`{3,}/m.test(e.textContent)).length
+    const heads = [...art.querySelectorAll("[data-heading]")]
+    const empty = items.filter(({ title, summary }) => {
+      const h = heads.find((e) => e.getAttribute("data-level") === "3" && e.dataset.headingText === title)
+      if (!h) return true
+      // 次の項目かまとまりの見出しまで(描かれ方の中の見出し、見本の「### 決めてほしいこと」などは中身として数える)
+      const next = heads.slice(heads.indexOf(h) + 1).find((e) => e.getAttribute("data-level") === "2" || items.some((x) => x.title === e.dataset.headingText))
+      // 見出しと次の見出しの間にある、描かれた部品(data-block)か地の文の塊。1行の説明の段落は数えない
+      const between = [...art.querySelectorAll("[data-block], p, ul, ol, table, blockquote, pre")].filter(
+        (e) => h.compareDocumentPosition(e) & Node.DOCUMENT_POSITION_FOLLOWING && (!next || e.compareDocumentPosition(next) & Node.DOCUMENT_POSITION_FOLLOWING) && !(e.tagName === "P" && e.textContent === summary.replace(/`/g, "")),
+      )
+      return between.length === 0
+    })
+    return { fences, empty: empty.map((x) => x.title) }
+  }, items.map(({ title, summary }) => ({ title, summary })))
+  if (items.length < 30) fail(`部品カタログの項目が parts.md から読めていない(${items.length} 項目)`)
+  if (shown.fences) fail(`部品カタログに、書き方の囲みの行(\`\`\`)が描かれている(${shown.fences} か所)`)
+  if (shown.empty.length) fail(`部品カタログの項目に、描かれた部品がない: ${shown.empty.join(", ")}`)
   await page.locator('main article a[href="#囲み"]').first().click()
   const moved = await until(() => page.evaluate(() => { const h = [...document.querySelectorAll("main article [data-level]")].find((e) => e.textContent === "囲み"); const b = h?.getBoundingClientRect(); return !!b && b.top >= 0 && b.bottom <= innerHeight }))
   if (!moved) fail("見出しへのリンク [囲みの書き方](#囲み) を押しても、その見出しへ移らない")
