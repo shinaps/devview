@@ -98,6 +98,40 @@ const until = async (fn, ms = 3000) => {
 }
 
 /** 動きが止まる(続けて読んだ値が同じになる)まで待つ。配置やアニメーションの終わりを、固定の時間ではなく実際の位置で見る */
+// 吹き出しが隠している、光っている線・部品・ラベル(手順図の section の中で測る。flow.evaluate に渡す)
+const bubbleCovers = (f) => {
+  const b = f.querySelector("[data-bubble] > div")
+  if (!b) return ""
+  const r = b.getBoundingClientRect()
+  const inR = (x, y) => x > r.left + 1 && x < r.right - 1 && y > r.top + 1 && y < r.bottom - 1
+  const out = []
+  for (const n of f.querySelectorAll(".react-flow__node-comp [data-ref]")) {
+    if (n.className.includes("opacity-45")) continue
+    const q = n.getBoundingClientRect()
+    const c = Math.max(0, Math.min(r.right, q.right) - Math.max(r.left, q.left)) * Math.max(0, Math.min(r.bottom, q.bottom) - Math.max(r.top, q.top))
+    if (c > 0.05 * q.width * q.height) out.push(n.getAttribute("data-ref"))
+  }
+  for (const c of f.querySelectorAll("circle animateMotion")) {
+    const path = c.closest("g")?.querySelector("path.react-flow__edge-path")
+    if (!path) continue
+    const m = path.getScreenCTM()
+    const L = path.getTotalLength()
+    let hit = 0
+    for (let t = 0; t <= L; t += 4) {
+      const p = path.getPointAtLength(t)
+      if (inR(m.a * p.x + m.c * p.y + m.e, m.b * p.x + m.d * p.y + m.f)) hit += 4
+    }
+    if (hit > 24) out.push(`線 ${Math.round(hit)}px`)
+  }
+  // 光っている線のラベル(手順の番号とラベル)も隠さない
+  for (const l of f.querySelectorAll(".react-flow__edgelabel-renderer > [data-on]")) {
+    const q = l.getBoundingClientRect()
+    const c = Math.max(0, Math.min(r.right, q.right) - Math.max(r.left, q.left)) * Math.max(0, Math.min(r.bottom, q.bottom) - Math.max(r.top, q.top))
+    if (c > 0.1 * q.width * q.height) out.push(`ラベル「${l.textContent}」`)
+  }
+  return out.join(", ")
+}
+
 const still = async (read, ms = 3000) => {
   let last
   return until(async () => {
@@ -894,38 +928,7 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
                 return r ? `${Math.round(r.left)},${Math.round(r.top)}` : ""
               }),
             2000)
-            const bad = await flow.evaluate((f) => {
-              const b = f.querySelector("[data-bubble] > div")
-              if (!b) return ""
-              const r = b.getBoundingClientRect()
-              const inR = (x, y) => x > r.left + 1 && x < r.right - 1 && y > r.top + 1 && y < r.bottom - 1
-              const out = []
-              for (const n of f.querySelectorAll(".react-flow__node-comp [data-ref]")) {
-                if (n.className.includes("opacity-45")) continue
-                const q = n.getBoundingClientRect()
-                const c = Math.max(0, Math.min(r.right, q.right) - Math.max(r.left, q.left)) * Math.max(0, Math.min(r.bottom, q.bottom) - Math.max(r.top, q.top))
-                if (c > 0.05 * q.width * q.height) out.push(n.getAttribute("data-ref"))
-              }
-              for (const c of f.querySelectorAll("circle animateMotion")) {
-                const path = c.closest("g")?.querySelector("path.react-flow__edge-path")
-                if (!path) continue
-                const m = path.getScreenCTM()
-                const L = path.getTotalLength()
-                let hit = 0
-                for (let t = 0; t <= L; t += 4) {
-                  const p = path.getPointAtLength(t)
-                  if (inR(m.a * p.x + m.c * p.y + m.e, m.b * p.x + m.d * p.y + m.f)) hit += 4
-                }
-                if (hit > 24) out.push(`線 ${Math.round(hit)}px`)
-              }
-              // 光っている線のラベル(手順の番号とラベル)も隠さない
-              for (const l of f.querySelectorAll(".react-flow__edgelabel-renderer > [data-on]")) {
-                const q = l.getBoundingClientRect()
-                const c = Math.max(0, Math.min(r.right, q.right) - Math.max(r.left, q.left)) * Math.max(0, Math.min(r.bottom, q.bottom) - Math.max(r.top, q.top))
-                if (c > 0.1 * q.width * q.height) out.push(`ラベル「${l.textContent}」`)
-              }
-              return out.join(", ")
-            })
+            const bad = await flow.evaluate(bubbleCovers)
             if (bad) covered.push(`手順 ${k + 1}: ${bad}`)
           }
           if (covered.length) throw new Error(`吹き出しが光っている線・部品・ラベルを隠す(${covered.slice(0, 3).join(" / ")})`)
@@ -3002,6 +3005,20 @@ const checkSaga = async () => {
     const text = await h.textContent()
     const ok = await until(() => page.evaluate((t) => document.querySelector('nav[aria-label="目次"] [aria-current]')?.textContent === t, text), 2000)
     if (!ok) fail(`見出し「${text}」が画面の上の方にあるのに、目次が別の節を指す`)
+  }
+  // どの手順図のどの手順でも、吹き出しは光っている線・部品・ラベルを隠さない(部品の間が狭い図・枠の端のラベルで隠していた)
+  for (const w of [1440, 1280]) {
+    await page.setViewportSize({ width: w, height: 900 })
+    for (const sec of await page.locator("main section[data-ref]").filter({ has: page.locator("[data-player]") }).all()) {
+      const player = sec.locator("[data-player]")
+      const n = await player.locator('[aria-label^="手順 "]').count()
+      for (let k = 0; k < n; k++) {
+        await player.locator(`[aria-label="手順 ${k + 1}"]`).click()
+        await still(() => sec.evaluate((f) => { const r = f.querySelector("[data-bubble] > div")?.getBoundingClientRect(); return r ? `${Math.round(r.left)},${Math.round(r.top)}` : "" }), 2000)
+        const bad = await sec.evaluate(bubbleCovers)
+        if (bad) fail(`幅 ${w} の ${await sec.getAttribute("data-ref")} 手順 ${k + 1} で、吹き出しが光っている線・部品・ラベルを隠す(${bad})`)
+      }
+    }
   }
   await ctx.close()
 }

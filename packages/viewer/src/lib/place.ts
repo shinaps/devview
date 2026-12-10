@@ -66,8 +66,8 @@ export function placeBubble(size: { w: number; h: number }, target: Rect, gap: n
   const cands: Placement[] = []
   // 上・下を先に(文は横に長いので、上下に置くほうが線をまたぎにくい)。同じ点なら先の候補を選ぶ。
   // すぐそばに隠さない場所がなければ、少しずつ離した所も候補にする(線や箱に被さるより、少し離れても見えるほうがよい)。
-  // いちばん遠い候補は、ラベルが部品の間の狭い所にあるとき、隣の部品の高さ(約 80px)を越えた先まで届く距離にする
-  for (const far of [0, 1, 2.5, 4.5, 6.5])
+  // いちばん遠い候補は、ラベルが部品の間の狭い所にあるとき、隣の部品の高さ(約 80〜110px)を越えた先、その部品と次の部品の間まで届く距離にする
+  for (const far of [0, 1, 2.5, 4.5, 6.5, 8.5])
     for (const side of ["top", "bottom", "right", "left"] as const)
       for (const align of ["center", "start", "end", "inside", "right", "left"] as const) {
         const vertical = side === "top" || side === "bottom"
@@ -78,16 +78,13 @@ export function placeBubble(size: { w: number; h: number }, target: Rect, gap: n
         if ((align === "right" || align === "left") && (vertical ? cx - x < 12 || cx - x > w - 12 : cy - y < 12 || cy - y > h - 12)) continue
         const tail = vertical ? Math.min(w - 12, Math.max(12, cx - x)) : Math.min(h - 12, Math.max(12, cy - y))
         cands.push({ x, y, side, tail, key: `${side}:${align}:${far}` })
-        // 枠を少しはみ出す置き方は、指すものから離れる向き(左右なら横、上下なら縦)に枠の中へ押し戻した置き方も試す。
-        // 枠の端の近くのラベルでは、ぴったり脇に置くと少しだけはみ出し、その代わりに光っている部品の上へ置いていた。押し戻すと指すものに少し被るが、
-        // 被るのはラベルの端だけで、部品を隠すより読める
-        // 押し戻して指すものに横から被るときは、指すものの上か下の行へずらした置き方も試す(ラベルの文字を隠さないように)
-        if (b && far === 0) {
-          const fx = vertical ? x : clamp(x, b.x, b.x + b.w - w)
-          const fy = vertical ? clamp(y, b.y, b.y + b.h - h) : y
-          if ((fx !== x || fy !== y) && Math.abs(fx - x) + Math.abs(fy - y) <= FIT_SHIFT)
-            for (const [k, py] of (vertical ? [fy] : [fy, target.y + target.h + 4, target.y - h - 4]).entries())
-              cands.push({ x: fx, y: py, side, tail: vertical ? Math.min(w - 12, Math.max(12, cx - fx)) : Math.min(h - 12, Math.max(12, cy - py)), key: `${side}:${align}:fit${k}` })
+        // 左右に置くと枠を少しはみ出すときは、枠の中へ押し戻し、指すものの上か下の行へずらした置き方も試す。枠の端の近くのラベルでは、
+        // ぴったり脇に置くと少しだけはみ出し、その代わりに光っている部品の上へ置いていた(行をずらすのは、押し戻した分で指すものの文字を隠さないため)
+        if (b && far === 0 && !vertical) {
+          const fx = clamp(x, b.x, b.x + b.w - w)
+          if (fx !== x && Math.abs(fx - x) <= FIT_SHIFT)
+            for (const [row, py] of [["bottom", target.y + target.h + gap], ["top", target.y - gap - h]] as const)
+              cands.push({ x: fx, y: py, side: row, tail: Math.min(w - 12, Math.max(12, cx - fx)), key: `${side}:${align}:fit-${row}` })
         }
       }
   const score = (p: Placement, i: number) => {
