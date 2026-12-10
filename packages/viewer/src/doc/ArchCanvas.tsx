@@ -15,7 +15,7 @@ import { FONT, rem, textWidth } from "../lib/measure"
 import { roundedPath, sectionPoints } from "../lib/path"
 import { goImpactAt, useSpecData, useUI } from "../lib/store"
 import { backEdges, layerPlan } from "../lib/layering"
-import { chainEdges, nudgeLabels, routeSide, zoneEdges, type Plan } from "../lib/archLayout"
+import { chainEdges, headParts, nudgeLabels, PARALLEL_GAP, routeSide, spreadParallel, zoneEdges, type Plan } from "../lib/archLayout"
 
 const elk = new ELK()
 /** 部品の箱の大きさ(rem から取る)。ELK・React Flow・ノードの見た目はすべてこの値を使う */
@@ -199,8 +199,9 @@ type ZoneData = { name: string; provider?: Provider; icon?: string; titleX: numb
  * 吹き出しが避けるもの。部品の位置(図全体の座標)・図の外枠・いま光っている線とその両端の部品・光っている線のラベル。
  * 部品と線は React Flow の別々の部品なので、図を組み立てたときにまとめて渡す
  */
-type Scene = { rects: Map<string, Rect>; bounds: Rect; lit: Pt[][]; litNodes: string[]; litLabels: Rect[]; marks: Rect[] }
-const EMPTY_SCENE: Scene = { rects: new Map(), bounds: { x: 0, y: 0, w: 0, h: 0 }, lit: [], litNodes: [], litLabels: [], marks: [] }
+/** titles はゾーンの見出し、wires は図のすべての線(部品の説明の吹き出しが、光っていない線も軽く避けるため) */
+type Scene = { rects: Map<string, Rect>; bounds: Rect; lit: Pt[][]; litNodes: string[]; litLabels: Rect[]; marks: Rect[]; titles: Rect[]; wires: Pt[][] }
+const EMPTY_SCENE: Scene = { rects: new Map(), bounds: { x: 0, y: 0, w: 0, h: 0 }, lit: [], litNodes: [], litLabels: [], marks: [], titles: [], wires: [] }
 const SceneCtx = createContext<Scene>(EMPTY_SCENE)
 /** 図の中の部品へ移る(置き換え先の札を押したとき) */
 const JumpCtx = createContext<(id: string) => void>(() => {})
@@ -228,6 +229,7 @@ function obstacles(sc: Scene, origin: Pt, own: string[], extra: string[], bounds
     lines: sc.lit.map((l) => l.map((p) => ({ x: p.x - origin.x, y: p.y - origin.y }))),
     labels: sc.litLabels.map((r) => shift(r, origin)),
     marks: sc.marks.map((r) => shift(r, origin)),
+    titles: sc.titles.map((r) => shift(r, origin)),
     others: [...sc.rects].filter(([id]) => !own.includes(id) && !keep.has(id)).map(([, r]) => shift(r, origin)),
     bounds: shift(bounds, origin),
   }
@@ -235,14 +237,17 @@ function obstacles(sc: Scene, origin: Pt, own: string[], extra: string[], bounds
 /**
  * 部品の説明の吹き出しが避けるもの。ほかの部品はすべて隠してはいけないものにし、光っている線は軽く数える。
  * ほかの部品を軽く数えると、枠の縁に近い部品では隣の部品を丸ごと隠す所を選んでいた。説明しているのは部品そのものなので、
- * 線は一部が隠れてもたどれるが、隣の部品は名前ごと読めなくなる
+ * 線は一部が隠れてもたどれるが、隣の部品は名前ごと読めなくなる。
+ * 線は光っていないものも軽く数える(光っている線だけを数えると、隣の部品に入ってくる線の上に、遠く離れて置くことがあった)
  */
 function tipObstacles(sc: Scene, origin: Pt, own: string, bounds: Rect): Obstacles {
   const o = obstacles(sc, origin, [own], [...sc.rects.keys()], bounds)
-  return { ...o, lines: [], softLines: o.lines }
+  // 部品の説明は、尾とその部品の間にほかの部品を挟まない(挟むと、挟まった部品の説明に見える)
+  const across = [...sc.rects].flatMap(([id, r]) => (id === own ? [] : [{ x: r.x - origin.x, y: r.y - origin.y, w: r.w, h: r.h }]))
+  return { ...o, lines: [], softLines: sc.wires.map((l) => l.map((p) => ({ x: p.x - origin.x, y: p.y - origin.y }))), across }
 }
 /** heads: 手順図で、いま光らせる手順と見落とすと困る手順の番号(「③」)。ラベルの行のうち、その番号の手順の行(と要点の文の行)を光らせ・印の色にする */
-type EdgeData = { points: Pt[]; label: string; labelBox?: Rect; heads?: { on: string[]; must: string[]; tips: Record<string, string> }; travel?: "forward" | "back"; slot?: [number, number]; async?: boolean; removed?: boolean; back?: boolean; state: "on" | "dim" | "idle"; bubble?: { content: ReactNode; ends: string[] }; tipAt?: string; onHover: (on: boolean, step?: string) => void }
+type EdgeData = { points: Pt[]; label: string; labelBox?: Rect; headBox?: Rect; heads?: { on: string[]; must: string[]; tips: Record<string, string> }; travel?: "forward" | "back"; slot?: [number, number]; async?: boolean; removed?: boolean; back?: boolean; state: "on" | "dim" | "idle"; bubble?: { content: ReactNode; ends: string[] }; tipAt?: string; onHover: (on: boolean, step?: string) => void }
 
 /* ---------- ラベルの幅 ---------- */
 
@@ -524,9 +529,10 @@ const SPACING = {
   "elk.layered.spacing.nodeNodeBetweenLayers": String(rem(3)),
   // 線と部品の間を広めに取り、行き先の手前の横区間にラベルを置けるようにする
   "elk.layered.spacing.edgeNodeBetweenLayers": String(rem(4)),
-  "elk.layered.spacing.edgeEdgeBetweenLayers": String(rem(0.875)),
-  "elk.spacing.edgeEdge": String(rem(0.875)),
-  "elk.spacing.portPort": String(rem(1.125)),
+  // 平行に走る線の間は、どの線をたどっているか目で追える 24px を空ける(14px では隣の線と1本に見えた)
+  "elk.layered.spacing.edgeEdgeBetweenLayers": String(PARALLEL_GAP),
+  "elk.spacing.edgeEdge": String(PARALLEL_GAP),
+  "elk.spacing.portPort": String(PARALLEL_GAP),
   "elk.spacing.nodeNode": String(rem(1.5)),
 }
 
@@ -554,7 +560,7 @@ const BOUNDS: Partial<Record<Key, Bound>> = { NARROW: { outer: 2, leaf: 2 }, STA
 /** 2行以上のラベル(手順の説明など)とみなす高さ。これより低いラベルは線の脇に寄せて置けるので、線が接しても読み違えない */
 const TALL_LABEL = 2 * rem(1.25)
 /** touched: 2行以上のラベル(手順の説明など)に、ほかの線が接する・くぐる配置(1行のラベルは線の脇に寄せられるが、背の高い箱は線をまたいで文字が読みにくい) */
-type Laid = { out: ElkNode; paths: Pt[][]; labelBoxes: (Rect | undefined)[]; titles: Map<string, { x: number; w: number; h: number; lines?: string[] }>; tags: Map<string, Tags>; ext: Rect; clash?: boolean; crossed?: boolean; touched?: boolean }
+type Laid = { out: ElkNode; paths: Pt[][]; labelBoxes: (Rect | undefined)[]; headBoxes: (Rect | undefined)[]; titles: Map<string, { x: number; w: number; h: number; lines?: string[] }>; tags: Map<string, Tags>; ext: Rect; clash?: boolean; crossed?: boolean; touched?: boolean }
 
 /* ---------- 部品の札の角 ---------- */
 
@@ -860,6 +866,7 @@ async function layoutDir(spec: Spec, sizes: Sizes, dir: Dir, bound: Bound | unde
     })
     // 層の計算に渡さなかった線(layerPlan の side)は、配置の後で部品を避けて引く
     routeSide(spec.connections, side, boxById, paths, { x: 0, y: 0, w: out.width ?? 0, h: out.height ?? 0 })
+    spreadParallel(paths, boxes, [...zoneBoxes.values()])
     // ELK が場所を取ったラベルはその位置に置き、残りのラベルの障害物にする
     const elkBoxes = spec.connections.map((_, i) => {
       const l = reserved.has(i) ? byIndex.get(i)?.labels?.[0] : undefined
@@ -906,8 +913,18 @@ async function layoutDir(spec: Spec, sizes: Sizes, dir: Dir, bound: Bound | unde
     const placed = placeLabels(paths, rest, [...boxes, ...zoneTitles, ...zoneEdges([...zoneBoxes.values()]), ...elkBoxes.filter((b) => !!b)], { x: 0, y: 0, w: out.width ?? 0, h: out.height ?? 0 })
     const labelBoxes = elkBoxes.map((b, i) => b ?? placed.boxes[i])
     nudgeLabels(labelBoxes, paths, [...boxes, ...zoneTitles, ...zoneEdges([...zoneBoxes.values()])], TALL_LABEL)
+    // 長い線は、出発点の近くにも同じラベルを置く(headParts)。手順のラベル(番号つき)は手順ごとの箱なので写さない。
+    // 写しは部品とゾーンの範囲の中に置く(写しのために図の範囲が片側へ広がると、部品が枠の真ん中からずれる)
+    const nodeExt = extent([...boxes, ...zoneBoxes.values()])
+    const within = { x: nodeExt.x + EXT_PAD, y: nodeExt.y + EXT_PAD, w: nodeExt.w - 2 * EXT_PAD, h: nodeExt.h - 2 * EXT_PAD }
+    const heads = headParts(paths, labelBoxes.map((b, i) => (labels[i] && !STEP_HEAD.test(labels[i]!) ? b : undefined)))
+    const headPlaced = placeLabels(paths.map((p, i) => heads[i] ?? p), heads.map((h, i) => (h ? labels[i] : undefined)), [...boxes, ...zoneTitles, ...zoneEdges([...zoneBoxes.values()]), ...labelBoxes.filter((b) => !!b)], within)
+    // ゾーンの枠の間の狭い隙間を通る線(ゾーンを回り込む線)は、枠を避けると置けない。そのときは枠の破線に重ねてでも置く(写しがないと、出発点で線を見分けられない)
+    const retry = headPlaced.failed.filter((i) => heads[i])
+    const headRetry = retry.length ? placeLabels(paths.map((p, i) => heads[i] ?? p), labels.map((l, i) => (retry.includes(i) ? l : undefined)), [...boxes, ...zoneTitles, ...labelBoxes.filter((b) => !!b), ...headPlaced.boxes.filter((b, i): b is Rect => !!b && !!heads[i] && !headPlaced.failed.includes(i))], within) : undefined
+    const headBoxes = headPlaced.boxes.map((b, i) => (!headPlaced.failed.includes(i) ? b : headRetry && retry.includes(i) && !headRetry.failed.includes(i) ? headRetry.boxes[i] : undefined))
     // 少しの余白を見て判定する(ぎりぎりで接するラベルは、拡大したときに部品と重なって見える)
-    result = { out, paths, labelBoxes, titles, tags: tagCorners(spec, boxById, paths), ext: extent([...boxes, ...zoneBoxes.values(), ...labelBoxes.filter((b) => !!b), ...paths.flat().map((p) => ({ ...p, w: 0, h: 0 }))]), clash: labelBoxes.some((l) => l && boxes.some((b) => overlap(l, b, 4))), crossed: zoneTitles.some(crosses), touched: labelBoxes.some((l, i) => l && l.h > TALL_LABEL && paths.some((p, j) => j !== i && segs(p, j).some((g) => overlap(segBox(g), l, 1.5)))) }
+    result = { out, paths, labelBoxes, headBoxes, titles, tags: tagCorners(spec, boxById, paths), ext: extent([...boxes, ...zoneBoxes.values(), ...labelBoxes.filter((b) => !!b), ...headBoxes.filter((b) => !!b), ...paths.flat().map((p) => ({ ...p, w: 0, h: 0 }))]), clash: labelBoxes.some((l) => l && boxes.some((b) => overlap(l, b, 4))), crossed: zoneTitles.some(crosses), touched: labelBoxes.some((l, i) => l && l.h > TALL_LABEL && paths.some((p, j) => j !== i && segs(p, j).some((g) => overlap(segBox(g), l, 1.5)))) }
     if (!placed.failed.length) break
     placed.failed.forEach((i) => reserved.add(i))
   }
@@ -1199,6 +1216,26 @@ function ElkEdge({ id, data, markerEnd, markerStart }: EdgeProps<Edge<EdgeData>>
             </div>
           ))}
           <Leader box={box} points={data.points} state={data.state} />
+          {/* 長い線の出発点の近くに置く、同じラベルの写し(headParts)。行き先の手前のラベルまで線を目で追わなくても、どの線か分かるように */}
+          {data.headBox && (
+            <div
+              onPointerMove={() => data.onHover(true)}
+              onPointerLeave={() => data.onHover(false)}
+              data-head
+              data-on={data.state === "on" || undefined}
+              data-edge={id}
+              className={cn(
+                "nodrag nopan pointer-events-auto absolute rounded-sm border border-line-2 bg-panel text-center text-fine font-medium whitespace-nowrap text-muted-foreground",
+                data.removed && "text-err line-through",
+                data.state === "on" && "border-primary-ring bg-primary-soft text-primary",
+                data.state === "dim" && "opacity-45",
+              )}
+              style={{ width: data.headBox.w, height: data.headBox.h, lineHeight: `${data.headBox.h - 2}px`, transform: `translate(${data.headBox.x}px, ${data.headBox.y}px)` }}
+            >
+              <LabelText text={data.label} />
+            </div>
+          )}
+          {data.headBox && <Leader box={data.headBox} points={data.points} state={data.state} />}
         </EdgeLabelRenderer>
       )}
       {/*
@@ -1707,7 +1744,7 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
         markerStart: k.both ? marker : undefined,
         // 読み上げは「画面 → Redux ストア: dispatch / select」の形にする(React Flow の既定は英語の「Edge from ui to redux」で、部品の ID しか出ない)
         ariaLabel: `${comps.get(k.from)!.name} ${k.both ? "↔" : "→"} ${comps.get(k.to)!.name}${k.label ? `: ${markText(k.label)}` : ""}`,
-        data: { points: laid.paths[i], label: k.label, labelBox: laid.labelBoxes[i], heads, travel: state === "on" ? travel.get(k) : undefined, slot: slots.get(k), bubble: k === bubbleEdge && route?.bubble ? { content: route.bubble.content, ends: [k.from, k.to] } : undefined, async: k.async, removed: k.change === "removed", back, state, tipAt: hover && "edge" in hover && hover.edge === i ? hover.step : undefined, onHover: (on, step) => setHover(on ? { edge: i, step } : null) },
+        data: { points: laid.paths[i], label: k.label, labelBox: laid.labelBoxes[i], headBox: laid.headBoxes[i], heads, travel: state === "on" ? travel.get(k) : undefined, slot: slots.get(k), bubble: k === bubbleEdge && route?.bubble ? { content: route.bubble.content, ends: [k.from, k.to] } : undefined, async: k.async, removed: k.change === "removed", back, state, tipAt: hover && "edge" in hover && hover.edge === i ? hover.step : undefined, onHover: (on, step) => setHover(on ? { edge: i, step } : null) },
       }
     })
     // 選択に関わる線を最後に描いて上に出す(zIndex を使うとラベルより上に来てしまう)
@@ -1716,8 +1753,8 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
     const lit = litIdx.map((i) => laid.paths[i])
     const litLabels = litIdx.flatMap((i) => (spec.connections[i].label && laid.labelBoxes[i] ? [laid.labelBoxes[i]!] : []))
     // 光っていない線のラベルとゾーンの見出しも、吹き出しでなるべく覆わない(覆うと、図のどこの話か・ほかの手順が読めなくなる)
-    const marks = [...titles, ...laid.labelBoxes.flatMap((b, i) => (b && !litIdx.includes(i) ? [b] : []))]
-    const scene: Scene = { rects, bounds: laid.ext, lit, litNodes: active ? [...related] : [], litLabels, marks }
+    const marks = [...laid.labelBoxes, ...laid.headBoxes].flatMap((b, i) => (b && !litIdx.includes(i % laid.labelBoxes.length) ? [b] : []))
+    const scene: Scene = { rects, bounds: laid.ext, lit, litNodes: active ? [...related] : [], litLabels, marks, titles, wires: laid.paths.filter((p) => p.length > 1) }
     return { nodes, edges, scene }
     // highlight は呼び出しごとに新しい配列になりうるので、中身(hlGiven・routeKey)で比べる
     // eslint-disable-next-line react-hooks/exhaustive-deps

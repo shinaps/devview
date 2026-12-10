@@ -16,8 +16,12 @@ export type Obstacles = {
   lines?: Pt[][]
   /** 隠してはいけない線のラベル(手順の番号とラベル)。吹き出しが説明している当の手順の文が読めなくなるため */
   labels?: Rect[]
-  /** 隠したくない文字(ゾーンの見出し・光っていない線のラベル)。小さいので、文字の面積で割って数える(丸ごと隠しても軽く数えられないように) */
+  /** 隠したくない文字(光っていない線のラベル)。小さいので、文字の面積で割って数える(丸ごと隠しても軽く数えられないように) */
   marks?: Rect[]
+  /** ゾーンの見出し。ほかの部品より重く数える(見出しが隠れると、図のどの範囲の話か・その部品がどこにあるかが読めなくなる) */
+  titles?: Rect[]
+  /** 尾と指す要素の間に挟みたくない箱(部品の説明で、ほかの部品)。場面の説明は線をたどって指すので使わない */
+  across?: Rect[]
   /** なるべく隠したくない箱(ほかの部品) */
   others?: Rect[]
   /** なるべく隠したくない線。部品の説明の吹き出しは、光っている線より部品を避ける(線は一部が隠れてもたどれるが、部品は名前ごと隠れる) */
@@ -94,7 +98,8 @@ export function placeBubble(size: { w: number; h: number }, target: Rect, gap: n
     // 隠してはいけないもの(光っている線・両端の箱)と、枠の外(見えない)は、ほかの箱との重なりより桁違いに重く数える。
     // 同じ重さだと、ほかの箱を避けるために大事な線の上へ乗ることがあった
     // 隠した割合でも数える(ほかの部品を隠した割合の重さ(4)より必ず重くする。小さな箱を丸ごと隠しても、吹き出しの面積で割ると軽く見えるため)
-    for (const v of o.avoid ?? []) s += (100 * cut(r, v)) / a + (40 * cut(r, v)) / Math.max(1, area(v))
+    // 縁に少しかかるだけでも、箱の枠線が吹き出しの下に消えて読み違えるので、かかれば一定の重さも足す(線を少し隠すほうがよい)
+    for (const v of o.avoid ?? []) s += (100 * cut(r, v)) / a + (40 * cut(r, v)) / Math.max(1, area(v)) + (cut(r, v) > 0 ? 5 : 0)
     for (const l of o.lines ?? []) s += (100 * inside(r, l)) / Math.max(w, h)
     // ラベルは吹き出しより小さいので、吹き出しの面積で割ると丸ごと隠しても軽く数えられる。ラベルの面積で割った分も足す。
     // ただし部品や線より重くはしない(ラベルを避けるために光っている部品の上へ乗るほうが、説明しているものを隠すので悪い)
@@ -102,8 +107,17 @@ export function placeBubble(size: { w: number; h: number }, target: Rect, gap: n
     // ほかの部品・見出し・ラベルは、隠した割合で数える(吹き出しの面積で割ると、小さな部品や見出しを丸ごと隠しても軽く数えられた)。
     // 光っている線・部品(100 の重さ)よりは軽くし、隠さずに置けないときは、ほかの部品の上に置く
     for (const v of o.marks ?? []) s += (3 * cut(r, v)) / Math.max(1, area(v))
+    // 見出しは、ほかの部品(4)より重く、光っている線・部品(100)より軽く数える。少しでもかかると読めないので、わずかに触れる所も重く数える
+    for (const v of o.titles ?? []) s += cut(r, v) > 0 ? 10 + (10 * cut(r, v)) / Math.max(1, area(v)) : 0
     for (const v of o.others ?? []) s += (4 * cut(r, v)) / Math.max(1, area(v))
     for (const l of o.softLines ?? []) s += inside(r, l) / Math.max(w, h)
+    // 尾と指す要素の間に別の部品(across)が挟まると、吹き出しがその部品の説明に見える(離れた候補で起きる)。部品を少し隠すより重く数える
+    const tx = p.side === "top" || p.side === "bottom" ? p.x + p.tail : p.side === "right" ? p.x : p.x + w
+    const ty = p.side === "left" || p.side === "right" ? p.y + p.tail : p.side === "bottom" ? p.y : p.y + h
+    const gx = p.side === "left" ? target.x : p.side === "right" ? target.x + target.w : tx
+    const gy = p.side === "top" ? target.y : p.side === "bottom" ? target.y + target.h : ty
+    const between = { x: Math.min(tx, gx) - 1, y: Math.min(ty, gy) - 1, w: Math.abs(gx - tx) + 2, h: Math.abs(gy - ty) + 2 }
+    for (const v of o.across ?? []) if (cut(between, v) > 0) s += 20
     // 枠の外は見えない(文が切れて読めない)ので、少しでもはみ出す候補は、ほかの部品や見出しを隠す候補より重く数える
     if (o.bounds) s += (300 * (a - cut(r, o.bounds))) / a
     // 場面が変わっても、同じ置き方で済むならそのままにする(吹き出しが飛び回らないように)

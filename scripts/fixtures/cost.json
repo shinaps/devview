@@ -1,0 +1,108 @@
+{
+  "feature": {
+    "id": "aws-cost-reduction",
+    "title": "AWS の月額費用を3割減らす",
+    "summary": "月約900万円の AWS 費用を、5つの案で月約270万円減らす。",
+    "updated": "2026-12-10"
+  },
+  "zones": [
+    { "id": "prod", "name": "本番アカウント", "provider": "aws" },
+    { "id": "tokyo", "name": "ap-northeast-1", "in": "prod", "service": "aws/region" },
+    { "id": "vpc", "name": "本番 VPC", "in": "tokyo", "service": "aws/vpc" },
+    { "id": "dev", "name": "開発アカウント", "provider": "aws" }
+  ],
+  "components": [
+    { "id": "cdn", "name": "配信 月40万円", "kind": "cdn", "service": "aws/cloudfront", "zone": "prod", "desc": "画面と画像を配信する。" },
+    { "id": "lb", "name": "LB", "kind": "gateway", "service": "aws/elb", "zone": "vpc", "desc": "API への入口。LB の費用は「その他」に含む。" },
+    { "id": "eks", "name": "計算 月380万円", "kind": "worker", "service": "aws/eks", "zone": "vpc", "change": "modified", "desc": "API とバッチのノード。費用がいちばん大きく、Savings Plans の対象。" },
+    { "id": "rds", "name": "DB 月170万円", "kind": "postgres", "service": "aws/aurora", "zone": "vpc", "desc": "本番の DB。今回は変えない。" },
+    { "id": "nat", "name": "NAT 月110万円", "kind": "gateway", "tech": "NAT ゲートウェイ", "zone": "vpc", "change": "modified", "desc": "S3 と ECR への通信もここを通り、処理量の料金がかかっている。" },
+    { "id": "vpce", "name": "VPC エンドポイント", "kind": "gateway", "tech": "Gateway / Interface エンドポイント", "zone": "vpc", "change": "new", "desc": "S3・ECR への通信を NAT を通さずに流す。" },
+    { "id": "s3", "name": "ログ・画像 月90万円", "kind": "storage", "service": "aws/s3", "zone": "tokyo", "change": "modified", "desc": "大半は1年以上読まれないログ。ライフサイクルで安い層へ移す。" },
+    { "id": "idle", "name": "使っていない EBS・スナップショット・EIP", "kind": "storage", "tech": "EBS / EIP", "zone": "tokyo", "change": "removed", "desc": "どこにもつながっていないリソース。月約35万円。" },
+    { "id": "devenv", "name": "開発環境 月70万円", "kind": "worker", "service": "aws/ec2", "zone": "dev", "count": 6, "change": "modified", "desc": "チームごとの開発環境。夜と土日も動いている。" }
+  ],
+  "connections": [
+    { "from": "cdn", "to": "lb", "label": "API" },
+    { "from": "cdn", "to": "s3", "label": "画像を読む" },
+    { "from": "lb", "to": "eks", "label": "振り分け" },
+    { "from": "eks", "to": "rds", "label": "読み書き" },
+    { "from": "eks", "to": "nat", "label": "外部 API" },
+    { "from": "eks", "to": "vpce", "label": "S3・ECR", "change": "new" },
+    { "from": "vpce", "to": "s3", "label": "ログを書く", "change": "new" },
+    { "from": "nat", "to": "s3", "label": "ログを書く", "change": "removed" }
+  ],
+  "impacts": [
+    {
+      "id": "I-1",
+      "when": "Savings Plans を買ったとき",
+      "then": "使う量が減っても、約束した時間あたりの額を期間中払い続ける。",
+      "scope": "1年なら月約95万円の割引に対し、約束額は月約280万円",
+      "reversible": "no",
+      "reversibleWhy": "購入後の取り消しや減額はできない。",
+      "cost": "使う量が約束額を下回った分は割高になる。",
+      "targets": ["eks"]
+    },
+    {
+      "id": "I-2",
+      "when": "使っていないスナップショットを消したとき",
+      "then": "そのスナップショットからは二度と戻せない。",
+      "scope": "作成から180日を過ぎ、どの AMI からも使われていない約1,200件",
+      "reversible": "no",
+      "reversibleWhy": "消したスナップショットは復元できないため、消す前に一覧を各チームに確認してもらう。",
+      "targets": ["idle"]
+    },
+    {
+      "id": "I-3",
+      "when": "1年を過ぎたログを Glacier に移したとき",
+      "then": "読み出しに数時間かかり、読み出しの料金がかかる。",
+      "scope": "ログのバケットの約8割",
+      "reversible": "partial",
+      "reversibleWhy": "標準の層へ戻せるが、戻す分の読み出し料金と最低保存期間の料金がかかる。",
+      "cost": "監査で年1〜2回読み出すと、1回あたり約2万円(試算)。",
+      "targets": ["s3"]
+    },
+    {
+      "id": "I-4",
+      "when": "開発環境を夜と土日に止めたとき",
+      "then": "その時間に作業したい開発者は、自分で起動するまで待つ(約5分)。",
+      "scope": "6つのチームの開発環境",
+      "reversible": "yes",
+      "reversibleWhy": "止める予定を外せばすぐ元に戻る。",
+      "targets": ["devenv"]
+    }
+  ],
+  "questions": [
+    {
+      "id": "Q-1",
+      "target": "eks",
+      "text": "Savings Plans を何年で約束するか。",
+      "options": [
+        { "title": "1年・前払いなし", "pros": "割引は月約95万円で、目標の3割にちょうど届く。", "cons": "3年より割引が月約55万円少ない。" },
+        { "title": "3年・前払いなし", "pros": "割引は月約150万円で、全体で約36%減る。", "cons": "コンテナの基盤を見直したり利用が減ったりしても、3年間払い続ける。" }
+      ],
+      "recommend": 1,
+      "reason": "1年で目標に届き、来年の基盤の見直しの後に約束額を決め直せるため。",
+      "owner": "CTO・経理",
+      "due": "2027-02-15"
+    },
+    {
+      "id": "Q-2",
+      "target": "devenv",
+      "text": "開発環境を止める時間をどうするか。",
+      "options": [
+        { "title": "平日 20時〜8時と土日", "pros": "削減は月約45万円。", "cons": "夜に作業する人は自分で起動する。" },
+        { "title": "平日 23時〜7時と土日", "pros": "夜の作業にほぼ影響しない。", "cons": "削減は月約35万円で、全体は約29%に下がる。" }
+      ],
+      "recommend": 1,
+      "reason": "起動は5分で済み、夜の作業は週に数回しかないため。",
+      "owner": "インフラのチーム",
+      "due": "2027-01-10"
+    }
+  ],
+  "assumptions": [
+    "費用は2026年11月の請求額(税抜)。為替は1ドル150円で換算した",
+    "削減額はすべて試算。Savings Plans は Cost Explorer の推奨、NAT は VPC フローログの宛先の内訳から見積もった",
+    "何もしない場合、NAT と S3 はログの増加で合わせて月約3万円ずつ増え、ほかは横ばいとした"
+  ]
+}
