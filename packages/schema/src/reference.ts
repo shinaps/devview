@@ -1,5 +1,5 @@
 import type { z } from "zod"
-import { ASPECT_LABEL, Change, FocusAspect, Kind, KIND_ROLE, PROVIDERS, SERVICES, Spec } from "./index"
+import { ASPECT_LABEL, Change, FocusAspect, Kind, KIND_ROLE, PROVIDERS, SERVICES, serviceProvider, Spec } from "./index"
 
 /**
  * スキルに載せるスペックの早見表を、スキーマから作る(手で書くと、スキーマを変えたときにずれる)。
@@ -97,6 +97,7 @@ export function referenceTable(): string {
   }
   const services = Object.keys(PROVIDERS)
     .map((p) => `${PROVIDERS[p as keyof typeof PROVIDERS]}は ${Object.entries(SERVICES).filter(([k]) => k.startsWith(`${p}/`)).map(([k, v]) => `${code(k)}(${v.kind})`).join("・")}`)
+    .concat(`クラウドに属さないもの(名前だけで書く)は ${Object.entries(SERVICES).filter(([k]) => !serviceProvider(k)).map(([k, v]) => `${code(k)}(${v.kind})`).join("・")}`)
     .join("。")
   const kinds = Kind.options.map((x) => `${code(x)}(${KIND_ROLE[x]})`).join("・")
   return [
@@ -107,6 +108,6 @@ export function referenceTable(): string {
     `- \`change\` は ${Change.options.map(code).join(" / ")}。既存のままなら付けない。`,
     `- \`aspect\`(見るべき所の観点)は ${FocusAspect.options.map((x) => `${code(x)}(${ASPECT_LABEL[x]})`).join("・")}。`,
     `- \`kind\` は役割で選ぶ(アイコンと色だけに効く。サービス名は \`service\` か \`tech\` に)。どのクラウドでも役割の近いものを選ぶ: ${kinds}。`,
-    `- \`service\`(クラウドのサービス)に書ける値。クラウドごとに、サービスと合う \`kind\`: ${services}。一覧にないサービスは \`tech\` に名前だけ書く。`,
+    `- \`service\`(使っているサービス)に書ける値。クラウドごとに、サービスと合う \`kind\`: ${services}。一覧にないサービスは \`tech\` に名前だけ書く。`,
   ].join("\n")
 }

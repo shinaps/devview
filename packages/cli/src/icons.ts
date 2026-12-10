@@ -2,14 +2,18 @@ import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "no
 import { homedir } from "node:os"
 import { dirname, join } from "node:path"
 import { createInterface } from "node:readline/promises"
-import { inflateRawSync } from "node:zlib"
+import { createHash } from "node:crypto"
+import { gunzipSync, inflateRawSync } from "node:zlib"
 import { parseDoc, parseInlineArch, zoneService, type Spec } from "@shinaps/devview-schema"
 
 /*
  * クラウドの公式アイコン。
  * 各社の規約は「図での利用」を認めるが、ツールに同梱して配ることは認めていない(書いていない)ので、devview には入れない。
  * 利用者が `devview icons` で各社の公式の配布元から自分のマシンに取得し、publish・serve はその文書で使ったものだけを埋め込む。
- * Cloudflare は図に使える製品アイコンを配っておらず、ロゴの利用には書面の許可が要るので取得しない(自前のアイコンと札で描く)。
+ * 公式アイコンのないサービス(Cloudflare・Kafka・Redis・Datadog など)は、Iconify のアイコン集(logos・simple-icons)のロゴで描く。
+ * 集の利用条件は各集の license の欄(CC0)だが、ロゴの商標は各社のもの。利用者が非公式のアイコン集でよいと決めた。これも同梱せず、npm レジストリの配布物から取得する。
+ * 使う順は 公式 → アイコン集 → devview の種類のアイコン。公式の対応表(ICONS)にあるキーはアイコン集の表(LIBRARY)に入れない
+ * (公式を取れなかったとき、例えば Azure に同意していないときに、ロゴが黙って代わりに出ないように)。
  * 配布ページで規約への同意を求める提供元(Azure)は、利用者本人が同意を示したとき(--accept か、端末での y)だけ取得する。
  * 黙って取ると、実行したエージェントやインストールの手順が利用者に代わって同意したことになるため
  * 判断と根拠の URL は catalog/parts.md の「インフラ構成図(クラウドのサービス)」に書く
@@ -89,6 +93,9 @@ const ICONS: Record<string, [keyof typeof SOURCES, string]> = {
   "aws/elb": ["aws", "/Arch_Elastic-Load-Balancing_48.svg"],
   "aws/api-gateway": ["aws", "/Arch_Amazon-API-Gateway_48.svg"],
   "aws/secrets-manager": ["aws", "/Arch_AWS-Secrets-Manager_48.svg"],
+  "aws/msk": ["aws", "/Arch_Amazon-Managed-Streaming-for-Apache-Kafka_48.svg"],
+  "aws/cognito": ["aws", "/Arch_Amazon-Cognito_48.svg"],
+  "aws/cloudwatch": ["aws", "/Arch_Amazon-CloudWatch_48.svg"],
   "aws/account": ["aws", "/AWS-Account_32.svg"],
   "aws/region": ["aws", "/Region_32.svg"],
   "aws/vpc": ["aws", "/Virtual-private-cloud-VPC_32.svg"],
@@ -135,8 +142,51 @@ const ICONS: Record<string, [keyof typeof SOURCES, string]> = {
   "gcp/load-balancing": ["gcp-legacy", "/cloud_load_balancing.svg"],
   "gcp/api-gateway": ["gcp-legacy", "/cloud_api_gateway.svg"],
   "gcp/secret-manager": ["gcp-legacy", "/secret_manager.svg"],
+  "gcp/identity-platform": ["gcp-legacy", "/identity_platform.svg"],
+  "gcp/cloud-monitoring": ["gcp-legacy", "/cloud_monitoring.svg"],
+  "gcp/cloud-logging": ["gcp-legacy", "/cloud_logging.svg"],
   "gcp/project": ["gcp-legacy", "/project.svg"],
   "gcp/vpc": ["gcp-legacy", "/virtual_private_cloud.svg"],
+}
+
+/** Iconify のアイコン集。npm レジストリの @iconify-json/<名前> の配布物(tarball)から取得する */
+const COLLECTIONS = ["logos", "simple-icons"] as const
+type Collection = (typeof COLLECTIONS)[number]
+
+/**
+ * service → アイコン集のアイコン。公式の対応表(ICONS)にないキーだけを書く。
+ * logos(カラー)は、色がダークモードの地でも見えるもの(どの色も暗い地と見分けられ、黒い部分がない)だけを使い、
+ * 黒や暗い色のロゴ(GitHub・Vercel・Kafka など)は simple-icons(単色。ビューアが文字の色で描く)にする
+ */
+const LIBRARY: Record<string, [Collection, string]> = {
+  "aws/quicksight": ["logos", "aws-quicksight"],
+  "gcp/managed-kafka": ["simple-icons", "apachekafka"],
+  "cloudflare/workers": ["logos", "cloudflare-workers-icon"],
+  "cloudflare/pages": ["simple-icons", "cloudflarepages"],
+  // Cloudflare の製品ごとのロゴはアイコン集にないので、Cloudflare のロゴで描く
+  ...Object.fromEntries(
+    ["containers", "workflows", "r2", "d1", "kv", "durable-objects", "queues", "hyperdrive", "vectorize", "workers-ai", "ai-gateway", "analytics-engine", "cdn", "secrets-store"].map((k) => [`cloudflare/${k}`, ["logos", "cloudflare-icon"] as [Collection, string]]),
+  ),
+  kafka: ["simple-icons", "apachekafka"],
+  redis: ["simple-icons", "redis"],
+  postgresql: ["simple-icons", "postgresql"],
+  mysql: ["simple-icons", "mysql"],
+  mongodb: ["logos", "mongodb-icon"],
+  elasticsearch: ["simple-icons", "elasticsearch"],
+  rabbitmq: ["logos", "rabbitmq-icon"],
+  nginx: ["logos", "nginx"],
+  datadog: ["simple-icons", "datadog"],
+  grafana: ["logos", "grafana"],
+  prometheus: ["logos", "prometheus"],
+  sentry: ["simple-icons", "sentry"],
+  auth0: ["simple-icons", "auth0"],
+  okta: ["simple-icons", "okta"],
+  stripe: ["simple-icons", "stripe"],
+  github: ["simple-icons", "github"],
+  slack: ["logos", "slack-icon"],
+  vercel: ["simple-icons", "vercel"],
+  supabase: ["logos", "supabase-icon"],
+  openai: ["simple-icons", "openai"],
 }
 
 /** 1つのアイコンの大きさの上限。部品の icon と同じく、1つの HTML に入れて図のアイコンとして十分な大きさまで */
@@ -144,6 +194,8 @@ const ICON_MAX = 100 * 1024
 
 /** キャッシュの中のファイル。名前は対応表のキーから作り、zip の中のパスは使わない(zip のパスでキャッシュの外に書かないため) */
 const cached = (key: string) => join(iconCache(), `${key}.svg`)
+/** アイコン集から取ったものは別のフォルダに置く(公式のファイルを上書きしない) */
+const cachedLibrary = (key: string) => join(iconCache(), "iconify", `${key}.svg`)
 
 /**
  * 文書で使っている service(データの部品・ゾーンと、文書の中にその場で書いた構成図の分)。
@@ -154,13 +206,12 @@ function usedServices(spec: Spec): Set<string> {
   return new Set(specs.flatMap((s) => [...s.components.map((c) => (c.icon?.startsWith("data:") ? undefined : c.service)), ...s.zones.map(zoneService)]).filter((k): k is string => !!k))
 }
 
-/** 文書で使っていて、キャッシュにある公式アイコンを data URL で。HTML には使ったものだけを入れる */
+/** 文書で使っていて、キャッシュにあるアイコン(公式、なければアイコン集)を data URL で。HTML には使ったものだけを入れる */
 export function iconsFor(specs: Spec[]): Record<string, string> {
   const out: Record<string, string> = {}
   for (const key of new Set(specs.flatMap((s) => [...usedServices(s)]))) {
-    if (!ICONS[key]) continue
-    const f = cached(key)
-    if (existsSync(f) && statSync(f).size <= ICON_MAX) out[key] = `data:image/svg+xml;base64,${readFileSync(f).toString("base64")}`
+    const f = ICONS[key] ? cached(key) : LIBRARY[key] ? cachedLibrary(key) : undefined
+    if (f && existsSync(f) && statSync(f).size <= ICON_MAX) out[key] = `data:image/svg+xml;base64,${readFileSync(f).toString("base64")}`
   }
   return out
 }
@@ -222,6 +273,77 @@ async function zipOf(id: string, s: Source): Promise<{ url: string; buf: Buffer 
   return { url, buf: Buffer.from(await res.arrayBuffer()) }
 }
 
+/** tar.gz の中の、名前の合うファイルの中身。ふつうのファイル(種類 0)だけを見る(依存を足さないため) */
+function readTgz(buf: Buffer, want: string[]): Map<string, Buffer> {
+  const tar = gunzipSync(buf)
+  const out = new Map<string, Buffer>()
+  for (let at = 0; at + 512 <= tar.length && tar[at] !== 0; ) {
+    const field = (from: number, len: number) => tar.toString("utf8", at + from, at + from + len).replace(/\0[\s\S]*$/, "")
+    const prefix = field(345, 155)
+    const name = prefix ? `${prefix}/${field(0, 100)}` : field(0, 100)
+    const size = parseInt(field(124, 12).trim() || "0", 8)
+    const type = field(156, 1)
+    if ((type === "0" || type === "") && want.includes(name)) out.set(name, Buffer.from(tar.subarray(at + 512, at + 512 + size)))
+    at += 512 + Math.ceil(size / 512) * 512
+  }
+  return out
+}
+
+/**
+ * アイコン集の配布物。npm レジストリの最新版の tarball を取り、レジストリが示す integrity(sha512)と照らす。
+ * DEVVIEW_ICON_ZIPS(フォルダ)があれば、ネットにつながず <名前>.tgz を読む(smoke のため)
+ */
+async function tarballOf(name: Collection): Promise<Buffer> {
+  const local = process.env.DEVVIEW_ICON_ZIPS
+  if (local) return readFileSync(join(local, `${name}.tgz`))
+  const meta = await fetch(`https://registry.npmjs.org/@iconify-json/${name}/latest`)
+  if (!meta.ok) throw new Error(`HTTP ${meta.status}`)
+  const dist = ((await meta.json()) as { dist: { tarball: string; integrity: string } }).dist
+  const res = await fetch(dist.tarball)
+  if (!res.ok) throw new Error(`HTTP ${res.status}`)
+  const buf = Buffer.from(await res.arrayBuffer())
+  const [algo, digest] = dist.integrity.split("-")
+  if (createHash(algo).update(buf).digest("base64") !== digest) throw new Error("配布物の integrity が合いません")
+  return buf
+}
+
+type IconSet = { width?: number; height?: number; icons: Record<string, IconData>; aliases?: Record<string, { parent: string }> }
+type IconData = { body: string; left?: number; top?: number; width?: number; height?: number }
+
+/** Iconify のアイコンを1枚の SVG に。大きさは、アイコンに書いてなければ集の既定(なければ 16) */
+function iconSvg(set: IconSet, name: string): string | undefined {
+  const icon = set.icons[name] ?? set.icons[set.aliases?.[name]?.parent ?? ""]
+  if (!icon) return undefined
+  const w = icon.width ?? set.width ?? 16
+  const h = icon.height ?? set.height ?? 16
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${icon.left ?? 0} ${icon.top ?? 0} ${w} ${h}" width="${w}" height="${h}">${icon.body}</svg>`
+}
+
+/** アイコン集を取得し、対応表にあるものだけを置く。集の名前・版・利用条件を1行で出す。置いた数 */
+async function downloadCollection(name: Collection, log: (s: string) => void, missing: string[]): Promise<number> {
+  const keys = Object.keys(LIBRARY).filter((k) => LIBRARY[k][0] === name)
+  const files = readTgz(await tarballOf(name), ["package/icons.json", "package/package.json", "package/info.json"])
+  const read = <T>(f: string): T => JSON.parse(files.get(`package/${f}`)?.toString("utf8") ?? "null") ?? {}
+  const pkg = read<{ name?: string; version?: string }>("package.json")
+  const info = read<{ name?: string; version?: string; license?: { title?: string; spdx?: string; url?: string } }>("info.json")
+  const set = read<IconSet>("icons.json")
+  if (!set.icons) throw new Error("icons.json がありません")
+  let saved = 0
+  for (const key of keys) {
+    const svg = iconSvg(set, LIBRARY[key][1])
+    if (!svg || svg.length > ICON_MAX) {
+      missing.push(key)
+      continue
+    }
+    mkdirSync(dirname(cachedLibrary(key)), { recursive: true })
+    writeFileSync(cachedLibrary(key), svg)
+    saved++
+  }
+  const license = info.license ? `${info.license.spdx ?? info.license.title}(${info.license.url})` : "license の欄がありません"
+  log(`  ✓ アイコン集 ${info.name ?? name}: ${pkg.name} ${pkg.version}${info.version ? `(${info.name} ${info.version})` : ""}・利用条件 ${license}`)
+  return saved
+}
+
 /** 同意が要る提供元の id(--accept に書ける値) */
 export const CONSENT_IDS = (Object.entries(SOURCES) as [string, Source][]).filter(([, s]) => s.consent).map(([id]) => id)
 
@@ -239,7 +361,7 @@ async function consented(id: string, s: Source, accept: string[], log: (s: strin
 }
 
 /**
- * devview icons: 各社の公式の配布元からアイコンを取得し、対応表にあるものだけをキャッシュに置く。1つでも取得できれば成功。
+ * devview icons: 各社の公式の配布元とアイコン集の配布物からアイコンを取得し、対応表にあるものだけをキャッシュに置く。1つでも取得できれば成功。
  * 同意が要る提供元は、利用者が同意したときだけ取得し、そうでなければ同意の仕方を案内して飛ばす
  */
 export async function downloadIcons(accept: string[], log: (s: string) => void, warn: (s: string) => void): Promise<number> {
@@ -250,7 +372,7 @@ export async function downloadIcons(accept: string[], log: (s: string) => void, 
   }
   log("クラウドの公式アイコンを、各社の配布元から取得します。使えるのは各社の規約の範囲です(devview には同梱していません)。")
   for (const s of (Object.values(SOURCES) as Source[]).filter((s, i, all) => all.findIndex((x) => x.terms === s.terms) === i)) log(`  ${s.provider}: ${s.summary}。${s.terms}${s.consent ? "(取得には同意が要ります)" : ""}`)
-  log("  Cloudflare: 図に使える製品アイコンを配っていないので取得しません(自前のアイコンと札で描きます)")
+  log("  公式アイコンのないサービス(Cloudflare・Kafka・Redis など)は、Iconify のアイコン集(logos・simple-icons)のロゴを npm レジストリから取得します。利用条件は各集の license の欄、ロゴの商標は各社のものです。")
   let saved = 0
   const missing: string[] = []
   for (const [id, s] of Object.entries(SOURCES) as [keyof typeof SOURCES, Source][]) {
@@ -279,6 +401,13 @@ export async function downloadIcons(accept: string[], log: (s: string) => void, 
       missing.push(...keys)
     }
   }
+  for (const name of COLLECTIONS)
+    try {
+      saved += await downloadCollection(name, log, missing)
+    } catch (e) {
+      warn(`  アイコン集 ${name} を取得できませんでした: ${(e as Error).message}`)
+      missing.push(...Object.keys(LIBRARY).filter((k) => LIBRARY[k][0] === name))
+    }
   if (missing.length) warn(`  見つからなかったもの(自前のアイコンで描きます): ${missing.join(" ")}`)
   log(`${saved} 個を ${iconCache()} に置きました。publish・serve で、文書で使ったものだけを埋め込みます。`)
   return saved ? 0 : 1

@@ -1064,17 +1064,17 @@ tRPC・GraphQL・gRPC のような手続き名で呼ぶ API は、`method` に `
 { "id": "api", "name": "API", "kind": "worker", "service": "gcp/cloud-run", "zone": "vpc" }
 ```
 
-`devview icons` を一度実行すると、AWS・Google Cloud の公式アイコンを各社の配布元から取得し、利用者のマシン(`~/.cache/devview/icons`)に置きます。Azure は配布ページで規約への同意を求めるので、利用者本人が規約を読んで同意したときだけ、`devview icons --accept azure`(端末で実行したときは y/N の問いに y)で取得します。そのあとは `service` を書くだけで、部品の箱は種類のアイコンの代わりにそのサービスの公式アイコンで、ゾーンは見出しの名前の前に VPC・リージョン・アカウントの公式アイコン付きで描かれます(`provider` だけのゾーンはアカウント・プロジェクト・サブスクリプションのアイコン)。publish・serve は、キャッシュにあるもののうち、その文書で使ったものだけを HTML に埋め込みます。取得していないとき、対応表にないサービス、Cloudflare は、今までどおり自前のアイコンと札で描きます。部品に `icon` を書いたときは、そちらを優先します。
+`devview icons` を一度実行すると、AWS・Google Cloud の公式アイコンを各社の配布元から取得し、利用者のマシン(`~/.cache/devview/icons`)に置きます。Azure は配布ページで規約への同意を求めるので、利用者本人が規約を読んで同意したときだけ、`devview icons --accept azure`(端末で実行したときは y/N の問いに y)で取得します。そのあとは `service` を書くだけで、部品の箱は種類のアイコンの代わりにそのサービスの公式アイコンで、ゾーンは見出しの名前の前に VPC・リージョン・アカウントの公式アイコン付きで描かれます(`provider` だけのゾーンはアカウント・プロジェクト・サブスクリプションのアイコン)。publish・serve は、キャッシュにあるもののうち、その文書で使ったものだけを HTML に埋め込みます。公式アイコンのないサービス(Cloudflare・Kafka・Datadog など)は、同じ `devview icons` が Iconify のアイコン集のロゴを取得して描きます(下の「公式アイコンのないサービス」)。取得していないとき、どちらの対応表にもないサービスは、今までどおり自前のアイコンと札で描きます。部品に `icon` を書いたときは、そちらを優先します。
 
 | 提供元 | 図での利用 | 同梱・再配布 | devview の扱い | 根拠 |
 | --- | --- | --- | --- | --- |
 | AWS Architecture Icons | 顧客・パートナーがアーキテクチャ図に使える | 書かれていない(サイト規約は個人的な閲覧に限る) | 同梱しない。`devview icons` で取得(配布ページに同意の画面はない) | [アイコン](https://aws.amazon.com/architecture/icons/)・[サイト規約](https://aws.amazon.com/terms/) |
 | Google Cloud の製品アイコン | 図や技術文書に使える | 書かれていない | 同梱しない。`devview icons` で取得(同意の画面はない。Cookie の同意だけ) | [アイコン](https://cloud.google.com/icons) |
 | Azure architecture icons | 図・研修資料・ドキュメントに使える | その用途に限る(ツールへの同梱は含まれない) | 同梱しない。配布ページで「I agree to the above terms」へのチェックを求めるので、利用者が同意したときだけ `devview icons --accept azure` で取得 | [アイコン](https://learn.microsoft.com/en-us/azure/architecture/icons/) |
-| Cloudflare の製品アイコン | 図向けに配っていない。ロゴの利用は書面の許可が要る | ドキュメントの CC BY 4.0 はロゴ・商標を含まない | 取得しない(自前のアイコンと札) | [商標の規約](https://www.cloudflare.com/trademark/)・[ドキュメントのライセンス](https://github.com/cloudflare/cloudflare-docs#license-and-legal-notices) |
-| Iconify の logos・npm の aws-icons など | 集約した第三者が CC0・MIT としている | 権利者の許諾ではない | 使わない | [Iconify logos](https://icon-sets.iconify.design/logos/) |
+| Cloudflare の製品アイコン | 図向けに配っていない。ロゴの利用は書面の許可が要る | ドキュメントの CC BY 4.0 はロゴ・商標を含まない | 公式は取得しない。アイコン集のロゴで描く | [商標の規約](https://www.cloudflare.com/trademark/)・[ドキュメントのライセンス](https://github.com/cloudflare/cloudflare-docs#license-and-legal-notices) |
+| Iconify の logos・simple-icons | 集約した第三者が CC0 としている(各集の license の欄) | 権利者の許諾ではない。ロゴの商標は各社のもの | 利用者が非公式のアイコン集でよいと決めたので、公式アイコンのないサービスに使う。同梱しない。`devview icons` が npm レジストリの `@iconify-json/logos`・`@iconify-json/simple-icons` から取得し、集の名前・版・利用条件を出す | [logos](https://icon-sets.iconify.design/logos/)・[simple-icons](https://icon-sets.iconify.design/simple-icons/) |
 
-同梱してよいと規約で明らかなものはなかったため、devview は公式アイコンを1つも同梱しません。取得は利用者の操作で行い、インストール(`scripts/install.sh`)では自動で取得しません。エージェントは `--accept` を自分で付けず、同意するかは利用者に任せます。部品に自分で入手した画像を使うときは、`icon` にデータの JSON からの相対パスを書きます。
+同梱してよいと規約で明らかなものはなかったため、devview は公式アイコンもアイコン集のロゴも1つも同梱しません。取得は利用者の操作で行い、インストール(`scripts/install.sh`)では自動で取得しません。エージェントは `--accept` を自分で付けず、同意するかは利用者に任せます。部品に自分で入手した画像を使うときは、`icon` にデータの JSON からの相対パスを書きます。
 
 データの部品とは別の構成図を1枚だけ見せたいときは、`devview` の中に、zones・components・connections の JSON をその場で書きます(データに書いた部品とは混ざりません)。下は Google Cloud・Cloudflare・AWS を混ぜた例です。
 
@@ -1153,6 +1153,84 @@ tRPC・GraphQL・gRPC のような手続き名で呼ぶ API は、`method` に `
     {"from": "api", "to": "events", "label": "発行", "async": true, "change": "new"},
     {"from": "events", "to": "bq", "label": "取り込み", "async": true, "change": "new"},
     {"from": "api", "to": "archive", "label": "移す", "async": true}
+  ]
+}
+```
+`````
+
+### 公式アイコンのないサービス(アイコン集のロゴ)
+
+公式の図用アイコンがないサービスは、Iconify のアイコン集のロゴで描きます。`devview icons` が npm レジストリから logos(カラー)と simple-icons(単色)を取得し、手元のキャッシュに置きます(devview には同梱しません)。使う順は、公式アイコン → アイコン集のロゴ → 種類のアイコンです。公式アイコンのあるサービス(下の `aws/lambda`・`aws/cognito`・`gcp/bigquery`)は公式のまま描きます。クラウドに属さないもの(`kafka`・`redis`・`postgresql`・`datadog`・`stripe` など)は `service` に名前だけを書き、クラウドの札は付きません。単色のロゴは文字の色で塗るので、ダークモードでも見えます。書ける値は手引きの早見表の `service` の一覧です。
+
+```devview
+{
+  "zones": [
+    {"id": "cf", "name": "本番アカウント", "provider": "cloudflare"},
+    {"id": "aws", "name": "本番アカウント", "provider": "aws"},
+    {"id": "gcp", "name": "analytics", "provider": "gcp"},
+    {"id": "saas", "name": "外部 SaaS"}
+  ],
+  "components": [
+    {"id": "edge", "name": "エッジ", "kind": "worker", "service": "cloudflare/workers", "zone": "cf"},
+    {"id": "files", "name": "FILES", "kind": "storage", "service": "cloudflare/r2", "zone": "cf"},
+    {"id": "api", "name": "API", "kind": "worker", "service": "aws/lambda", "zone": "aws"},
+    {"id": "users", "name": "利用者", "kind": "idp", "service": "aws/cognito", "zone": "aws"},
+    {"id": "events", "name": "EVENTS", "kind": "stream", "service": "kafka", "zone": "aws"},
+    {"id": "db", "name": "DB", "kind": "postgres", "service": "postgresql", "zone": "aws"},
+    {"id": "cache", "name": "CACHE", "kind": "cache", "service": "redis", "zone": "aws"},
+    {"id": "bq", "name": "分析", "kind": "warehouse", "service": "gcp/bigquery", "zone": "gcp"},
+    {"id": "pay", "name": "決済", "kind": "external", "service": "stripe", "zone": "saas"},
+    {"id": "watch", "name": "監視", "kind": "monitor", "service": "datadog", "zone": "saas"},
+    {"id": "dash", "name": "ダッシュボード", "kind": "monitor", "service": "grafana", "zone": "saas"}
+  ],
+  "connections": [
+    {"from": "edge", "to": "files", "label": "配信"},
+    {"from": "edge", "to": "api", "label": "API"},
+    {"from": "api", "to": "users", "label": "トークンを確かめる"},
+    {"from": "api", "to": "db", "label": "読み書き"},
+    {"from": "api", "to": "cache", "label": "読む"},
+    {"from": "api", "to": "pay", "label": "決済"},
+    {"from": "api", "to": "events", "label": "発行", "async": true},
+    {"from": "events", "to": "bq", "label": "取り込み", "async": true},
+    {"from": "api", "to": "watch", "label": "メトリクス", "async": true},
+    {"from": "watch", "to": "dash", "label": "表示"}
+  ]
+}
+```
+
+`````markdown
+```devview
+{
+  "zones": [
+    {"id": "cf", "name": "本番アカウント", "provider": "cloudflare"},
+    {"id": "aws", "name": "本番アカウント", "provider": "aws"},
+    {"id": "gcp", "name": "analytics", "provider": "gcp"},
+    {"id": "saas", "name": "外部 SaaS"}
+  ],
+  "components": [
+    {"id": "edge", "name": "エッジ", "kind": "worker", "service": "cloudflare/workers", "zone": "cf"},
+    {"id": "files", "name": "FILES", "kind": "storage", "service": "cloudflare/r2", "zone": "cf"},
+    {"id": "api", "name": "API", "kind": "worker", "service": "aws/lambda", "zone": "aws"},
+    {"id": "users", "name": "利用者", "kind": "idp", "service": "aws/cognito", "zone": "aws"},
+    {"id": "events", "name": "EVENTS", "kind": "stream", "service": "kafka", "zone": "aws"},
+    {"id": "db", "name": "DB", "kind": "postgres", "service": "postgresql", "zone": "aws"},
+    {"id": "cache", "name": "CACHE", "kind": "cache", "service": "redis", "zone": "aws"},
+    {"id": "bq", "name": "分析", "kind": "warehouse", "service": "gcp/bigquery", "zone": "gcp"},
+    {"id": "pay", "name": "決済", "kind": "external", "service": "stripe", "zone": "saas"},
+    {"id": "watch", "name": "監視", "kind": "monitor", "service": "datadog", "zone": "saas"},
+    {"id": "dash", "name": "ダッシュボード", "kind": "monitor", "service": "grafana", "zone": "saas"}
+  ],
+  "connections": [
+    {"from": "edge", "to": "files", "label": "配信"},
+    {"from": "edge", "to": "api", "label": "API"},
+    {"from": "api", "to": "users", "label": "トークンを確かめる"},
+    {"from": "api", "to": "db", "label": "読み書き"},
+    {"from": "api", "to": "cache", "label": "読む"},
+    {"from": "api", "to": "pay", "label": "決済"},
+    {"from": "api", "to": "events", "label": "発行", "async": true},
+    {"from": "events", "to": "bq", "label": "取り込み", "async": true},
+    {"from": "api", "to": "watch", "label": "メトリクス", "async": true},
+    {"from": "watch", "to": "dash", "label": "表示"}
   ]
 }
 ```

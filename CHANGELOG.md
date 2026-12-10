@@ -2,6 +2,10 @@
 
 ## 次の版
 
+## 0.21.0
+
+- 公式の図用アイコンがないサービスを、アイコン集(Iconify の logos・simple-icons、どちらも CC0)のロゴで描く。`devview icons` が手元に取ってくる(本体には同梱しない)。使う順は 公式 → アイコン集 → devview の種類のアイコン。service に `kafka`・`redis`・`postgresql`・`stripe`・`datadog` など、クラウドに属さない名前を足した。Cloudflare の部品もロゴで描く。単色のロゴは文字の色で描き、ダークモードでも見える。
+- AWS の MSK・Cognito・CloudWatch、Google Cloud の Identity Platform・Cloud Monitoring・Cloud Logging を、公式アイコンの対応表に足した。前に `devview icons` を実行していた場合は、もう一度実行すると取ってくる。
 ## 0.20.0
 
 - 手順の多い流れを区切った続きの図で、再生しても⑥以降の図へ移らなかった不具合を直した。今の手順の吹き出しが見える所まで本文を送る。

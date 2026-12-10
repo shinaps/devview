@@ -7,7 +7,7 @@ import { createServer } from "node:http"
 import { availableParallelism, homedir, tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
-import { crc32 } from "node:zlib"
+import { crc32, gzipSync } from "node:zlib"
 import { chromium } from "playwright-core"
 import { chartTimes, docProse, flowScenes, Kind, parseDoc, Spec, validate } from "../packages/schema/src/index.ts"
 
@@ -307,6 +307,62 @@ await Promise.all([
     if (existsSync(join(plain, "azure/functions.svg"))) failures.push("[icons] 同意していないのに Azure のアイコンを取得している")
     if (!out.includes("devview icons --accept azure")) failures.push("[icons] Azure を飛ばしたときに、同意の仕方(--accept azure)を案内していない")
     if (!existsSync(join(agreed, "azure/functions.svg"))) failures.push("[icons] --accept azure で同意しても Azure のアイコンを取得しない")
+  })(),
+  // アイコン集(Iconify の logos・simple-icons): 公式アイコンのないサービスをロゴで描く。使う順は 公式 → アイコン集 → 種類のアイコン。
+  // 埋め込みは fixtures のキャッシュ(iconify/ の下)で、取得は手で作った小さな tarball で、ネットにつながずに確かめる
+  (async () => {
+    const repo = join(dir, "librarycase")
+    mkdirSync(repo)
+    const spec = {
+      feature: { id: "library", title: "アイコン集", summary: "公式アイコンのないサービス", updated: "2026-12-10" },
+      zones: [],
+      components: [
+        { id: "events", name: "EVENTS", kind: "stream", service: "kafka" },
+        { id: "dash", name: "ダッシュボード", kind: "monitor", service: "grafana" },
+        { id: "db", name: "DB", kind: "postgres", service: "gcp/cloud-sql" },
+      ],
+      connections: [{ from: "events", to: "dash" }, { from: "events", to: "db" }],
+    }
+    writeFileSync(join(repo, "library.json"), JSON.stringify(spec))
+    writeFileSync(join(repo, "library.md"), "## 構成\n\n```devview components\n```\n\n[[events]] から [[dash]] へ。\n")
+    await cliIcons("publish", join(repo, "library.json"), "-o", join(dir, "library.html"))
+    const icons = JSON.parse(readFileSync(join(dir, "library.html"), "utf8").match(/<script type="application\/json" id="spec">([\s\S]*?)<\/script>/)[1]).icons
+    const keys = Object.keys(icons).sort().join(" ")
+    if (keys !== "gcp/cloud-sql grafana kafka") failures.push(`[library icon] 文書で使ったアイコン集のロゴだけが入っていない(${keys})`)
+    // 公式の対応表にあるサービスは、アイコン集のキャッシュに同じキーがあっても公式で描く
+    if (icons["gcp/cloud-sql"] !== `data:image/svg+xml;base64,${readFileSync(join(iconFixtures, "gcp/cloud-sql.svg")).toString("base64")}`) failures.push("[library icon] 公式アイコンのあるサービスが、アイコン集のロゴで描かれている")
+
+    // devview icons: npm の配布物(package/ の下の icons.json・package.json・info.json)から、対応表のロゴだけを置き、集の名前・版・利用条件を出す
+    const tgzs = join(dir, "icon-tgzs")
+    mkdirSync(tgzs)
+    const tgz = (files) => {
+      const blocks = []
+      for (const [name, text] of Object.entries(files)) {
+        const data = Buffer.from(text)
+        const h = Buffer.alloc(512)
+        h.write(`package/${name}`, 0)
+        h.write(data.length.toString(8).padStart(11, "0"), 124)
+        h.write("0", 156)
+        blocks.push(h, data, Buffer.alloc((512 - (data.length % 512)) % 512))
+      }
+      return gzipSync(Buffer.concat([...blocks, Buffer.alloc(1024)]))
+    }
+    const collection = (prefix, version, icons) => ({
+      "package.json": JSON.stringify({ name: `@iconify-json/${prefix}`, version }),
+      "info.json": JSON.stringify({ prefix, name: prefix, license: { title: "CC0", spdx: "CC0-1.0", url: `https://example.com/${prefix}/LICENSE` } }),
+      "icons.json": JSON.stringify({ prefix, width: 24, height: 24, icons }),
+    })
+    writeFileSync(join(tgzs, "simple-icons.tgz"), tgz(collection("simple-icons", "9.9.1", { apachekafka: { body: '<path fill="currentColor" d="M0 0h24v24H0z"/>' } })))
+    writeFileSync(join(tgzs, "logos.tgz"), tgz(collection("logos", "9.9.2", { grafana: { body: '<circle cx="12" cy="12" r="10" fill="#f05a28"/>' } })))
+    const cache = join(dir, "icons-library")
+    const out = await new Promise((ok) =>
+      execFile("node", [join(root, "packages/cli/bin/devview.js"), "icons"], { encoding: "utf8", env: { ...process.env, DEVVIEW_ICONS: cache, DEVVIEW_ICON_ZIPS: tgzs } }, (_, stdout, stderr) => ok(`${stdout}${stderr}`)),
+    )
+    for (const [prefix, version] of [["logos", "9.9.2"], ["simple-icons", "9.9.1"]])
+      if (!out.split("\n").some((l) => l.includes(`@iconify-json/${prefix} ${version}`) && l.includes(`CC0-1.0(https://example.com/${prefix}/LICENSE)`))) failures.push(`[icons] アイコン集 ${prefix} の名前・版・利用条件の行が出ていない`)
+    const kafka = join(cache, "iconify/kafka.svg")
+    if (!existsSync(kafka) || !readFileSync(kafka, "utf8").includes("currentColor")) failures.push("[icons] アイコン集の単色のロゴ(kafka)をキャッシュに置いていない")
+    if (!existsSync(join(cache, "iconify/grafana.svg"))) failures.push("[icons] アイコン集のカラーのロゴ(grafana)をキャッシュに置いていない")
   })(),
   // orderFiles(ratelimit・recsys)は下で同じ名前に書き出すので、ここでは書き出さない(同じファイルに2回同時に書かない)
   ...archFiles.map((f) => cli("publish", join(root, `${f}.json`), "-o", join(dir, `${f.split("/").pop()}.html`))),
@@ -1470,6 +1526,26 @@ const checkInfra = async () => {
     if (!node || chip !== node) failures.push(`[cloud icon] 文の中のチップ [[${id}]] のアイコンが、図の箱のアイコンと違う`)
   }
   await ctx.close()
+  // アイコン集の単色のロゴ(currentColor で描くもの)は、図の箱でもチップでも文字の色(ink)で塗る(画像のままだと黒く、ダークモードで見えない)。カラーのロゴは画像のまま
+  for (const scheme of ["light", "dark"]) {
+    const c = await browser.newContext({ viewport: { width: 1600, height: 1000 }, reducedMotion: "reduce", colorScheme: scheme })
+    const p = await c.newPage()
+    await p.goto(base + "library.html")
+    await p.locator(".react-flow__node-comp").first().waitFor({ timeout: 10000 }).catch(() => {})
+    const r = await p.evaluate(() => {
+      const ink = getComputedStyle(document.body).color
+      const fill = (el) => (el ? getComputedStyle(el).backgroundColor : "")
+      return {
+        ink,
+        node: fill(document.querySelector('.react-flow__node-comp[data-id="events"] [data-ink]')),
+        chip: fill(document.querySelector('main article p [data-inline-ref] [data-copy="events"] [data-ink]')),
+        color: !!document.querySelector('.react-flow__node-comp[data-id="dash"] [data-icon] img[src^="data:image/svg+xml"]'),
+      }
+    })
+    if (r.node !== r.ink || r.chip !== r.ink) failures.push(`[library icon] 単色のロゴが文字の色で塗られていない(${scheme}: 箱 ${r.node || "なし"}・チップ ${r.chip || "なし"}・文字 ${r.ink})`)
+    if (!r.color) failures.push(`[library icon] カラーのロゴが画像で描かれていない(${scheme})`)
+    await c.close()
+  }
 }
 
 // 構成図の箱と線: 箱の中の文字は語の途中で折れず箱からはみ出さない、線はゾーンの見出しやクラウドの札の上を通らない、⚡ の横に影響の ID が出る。
