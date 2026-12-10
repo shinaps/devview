@@ -117,22 +117,32 @@ export function Gantt({ gantt }: { gantt: GanttData }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tlW, labelW, focus])
   // 横に送った量。留めた月の名前が範囲の終わりまで押され、名前の列の下へ潜りかけたら隠す(頭の欠けた「6年5月」を出さない)
+  // view は見えている幅(名前の列を含む)。目盛りの文字のうち、名前の列の下に潜るものと枠の右の端で切れるものを隠す(「6」「1/」のような欠けた日付を出さない)
   const [scrolled, setScrolled] = useState(0)
+  const [view, setView] = useState(Infinity)
   useEffect(() => {
     const sc = box.current?.querySelector<HTMLElement>("[data-hscroll]")
     if (!sc) return
     let raf = 0
     const read = () => {
       cancelAnimationFrame(raf)
-      raf = requestAnimationFrame(() => setScrolled(sc.scrollLeft))
+      raf = requestAnimationFrame(() => (setScrolled(sc.scrollLeft), setView(sc.clientWidth)))
     }
     read()
     sc.addEventListener("scroll", read, { passive: true })
+    const ro = new ResizeObserver(read)
+    ro.observe(sc)
     return () => {
       cancelAnimationFrame(raf)
       sc.removeEventListener("scroll", read)
+      ro.disconnect()
     }
   }, [])
+  /** 目盛りの文字が、見えている軸の範囲(名前の列の右から枠の右の端まで)に収まるか */
+  const tickSeen = (t: { t: number; label?: string }) => {
+    const half = textWidth(t.label ?? "", FONT.fine, 400) / 2
+    return tickX(t.t) - half >= scrolled - 0.5 && tickX(t.t) + half <= scrolled + view - labelW + 0.5
+  }
   // 依存の線の縦の部分を置く x。前の作業の終わりのすぐ右を間の行の棒が覆っていれば、その棒の始まりのすぐ左(前の作業の棒の終わりの下から出す)か、
   // それも塞がっていれば棒の右へずらす(ほかの棒を横切らないように)。null は前の作業の棒の右から出す
   const barSpan = (k: number) => {
@@ -164,7 +174,7 @@ export function Gantt({ gantt }: { gantt: GanttData }) {
   return (
     <figure ref={box} data-gantt className="rounded-xl border border-line bg-panel px-4 py-3">
       <FigureBar className={FIGURE_BAR} />
-      {/* 長い計画は横に送る。続きのある端をぼかし(差分と同じ)、切れているのではなく送れることを示す。左のぼかしは留めた名前の列の右に置く */}
+      {/* 長い計画は横に送る。送れることは HScroll の送るボタンで示す */}
       <HScroll>
       {/* グリッドは中身の幅(w-max)にする。枠の幅のままだと列が外へあふれ、名前の列を留める範囲(包みの幅)が送る途中で尽きて、名前の列が左の外へ出る */}
       <div ref={grid} className="relative grid w-max text-sm" style={{ gridTemplateColumns: `${labelW}px ${tlW}px`, gridTemplateRows: `${head}px repeat(${rows.length}, minmax(2.25rem, auto))` }}>
@@ -184,7 +194,7 @@ export function Gantt({ gantt }: { gantt: GanttData }) {
           ))}
           {/* 目盛りの文字は線の真ん中に置くので、軸の両端からはみ出す目盛り(軸の終わりの日など)は文字を出さない */}
           {ticks.filter((t) => t.label && Math.abs(tickX(t.t) - tlW / 2) + textWidth(t.label, FONT.fine, 400) / 2 <= tlW / 2).map((t) => (
-            <span key={t.t} data-gantt-tick={t.t} className="absolute bottom-1 -translate-x-1/2 whitespace-nowrap" style={{ left: tickX(t.t) }}>
+            <span key={t.t} data-gantt-tick={t.t} className="absolute bottom-1 -translate-x-1/2 whitespace-nowrap" style={{ left: tickX(t.t), visibility: tickSeen(t) ? undefined : "hidden" }}>
               {t.label}
             </span>
           ))}

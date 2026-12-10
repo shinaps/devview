@@ -1,6 +1,6 @@
 import { diffSides, lineInDiff, PROVIDERS, ReviewStatus, STATUS_LABEL, type ChangeKind, type CodeRef, type ComponentKind, type ComponentStatus, type Provider, type ReviewStatusKind } from "@shinaps/devview-schema"
 import { cva, type VariantProps } from "class-variance-authority"
-import { Activity, AppWindow, Archive, ArrowDownToLine, ArrowUpFromLine, Bot, Box, ChartColumnBig, CircleAlert, CircleCheck, CircleDashed, Clock, Cpu, Database, DatabaseZap, FileJson, Globe, IdCard, KeyRound, Layers, ListOrdered, LockKeyhole, Monitor, OctagonX, RadioTower, Sparkles, Split, SquareDashed, SquareTerminal, TriangleAlert, type LucideIcon, Waves, Workflow, WrapText } from "lucide-react"
+import { Activity, AppWindow, Archive, ChevronLeft, ChevronRight, ArrowDownToLine, ArrowUpFromLine, Bot, Box, ChartColumnBig, CircleAlert, CircleCheck, CircleDashed, Clock, Cpu, Database, DatabaseZap, FileJson, Globe, IdCard, KeyRound, Layers, ListOrdered, LockKeyhole, Monitor, OctagonX, RadioTower, Sparkles, Split, SquareDashed, SquareTerminal, TriangleAlert, type LucideIcon, Waves, Workflow, WrapText } from "lucide-react"
 import { Fragment, useCallback, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type ReactElement, type ReactNode } from "react"
 import { isInkIcon } from "../lib/cloudIcons"
 import type { Rect } from "../lib/geom"
@@ -11,7 +11,7 @@ import { Card as UICard, CardFooter, CardHeader, CardTitle as UICardTitle } from
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card"
 import { Table, TableBody } from "@/components/ui/table"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
-import { cn, reveal } from "@/lib/utils"
+import { cn, reveal, scrollBehavior } from "@/lib/utils"
 import { FONT, rem, textWidth } from "../lib/measure"
 import { highlightLines, parseHunk, type Token } from "../lib/highlight"
 import { CHANGE_LABEL, codeKey, codeText, columnTable, KIND, REVIEW_LABEL, type Model } from "../lib/model"
@@ -682,15 +682,31 @@ export function ScrollFades({ more, left = 0 }: { more: { left: boolean; right: 
 }
 
 /**
- * 列より広い図(ガントチャートなど)を横に送る枠。最初の表示は縮めない。
- * 端はフェードさせない: 図の棒や目盛りがぼかしの下で読めなくなるため。続きがあることは、枠の端で切れている棒と目盛りで分かる
+ * 列より広い図(ガントチャート・ジャーニー・案の比較)を横に送る枠。最初の表示は縮めない。
+ * 端はフェードさせない(図の棒や目盛りがぼかしの下で読めなくなり、棒がグラデーションに見えるため)。macOS ではスクロールバーも隠れるので、
+ * はみ出しているときだけ、枠の下の右に左右へ送るボタンを出して、続きがあることと送り方を示す(端に着いた向きのボタンは押せない)
  */
 export function HScroll({ className, children }: { className?: string; children: ReactNode }) {
+  const { ref, more, measure } = useScrollMore()
+  // 中身の列の幅が変わっても、中身の箱(幅いっぱいの格子)の大きさは変わらず ResizeObserver が知らせないことがある。描き直すたびに測り直す
+  useLayoutEffect(() => measure())
+  const by = (d: number) => ref.current?.scrollBy({ left: d * ref.current.clientWidth * 0.8, behavior: scrollBehavior() })
   return (
     <div className="relative min-w-0">
-      <div data-hscroll className={cn("overflow-x-auto", className)}>
+      <div ref={ref} data-hscroll className={cn("overflow-x-auto", className)} onScroll={measure}>
         {children}
       </div>
+      {(more.left || more.right) && (
+        // 画像に写すときは操作のボタンを入れない(lib/capture)
+        <div data-hscroll-nudge data-capture-hide className="mt-1 flex justify-end gap-1">
+          <Button variant="ghost" size="icon-xs" aria-label="左へ送る" disabled={!more.left} onClick={() => by(-1)}>
+            <ChevronLeft aria-hidden="true" />
+          </Button>
+          <Button variant="ghost" size="icon-xs" aria-label="右へ送る" disabled={!more.right} onClick={() => by(1)}>
+            <ChevronRight aria-hidden="true" />
+          </Button>
+        </div>
+      )}
     </div>
   )
 }

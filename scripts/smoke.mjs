@@ -5426,6 +5426,9 @@ const checkLanes = async (width, shared) => {
       inside("ガント", fig)
       const sc = fig.querySelector("[data-hscroll]") ?? fig
       if (sc.scrollWidth > sc.clientWidth + 1) seen.scroll++
+      // 横に送れるときは、送れることと送り方を枠の下の送るボタンで示す(端をぼかさず、macOS ではスクロールバーも隠れるため)。送れないときは出さない
+      const nudge = sc.parentElement.querySelector(":scope > [data-hscroll-nudge]")
+      if ((sc.scrollWidth > sc.clientWidth + 1) !== !!nudge) bad.push(`ガントの横に送るボタンが、送れるかどうかと合わない(送れる ${sc.scrollWidth > sc.clientWidth + 1}・ボタン ${!!nudge})`)
       const bars = [...fig.querySelectorAll("[data-gantt-bar]")].map((e) => ({ name: e.dataset.ganttBar, from: +e.dataset.from, to: +e.dataset.to, r: box(e), ms: e.dataset.from === e.dataset.to }))
       // 横軸は日付の間隔どおり: 棒の左端(マイルストーンは中心)の位置は、始まりの日に比例する
       const pos = (b) => (b.ms ? (b.r.left + b.r.right) / 2 : b.r.left - 1)
@@ -5470,6 +5473,10 @@ const checkLanes = async (width, shared) => {
         for (let i = 1; i < ms.length; i++) if (ms[i].r.left - ms[i - 1].r.right < 6) bad.push(`${when}ガントの月の名前「${ms[i - 1].t}」と「${ms[i].t}」がくっつく(${Math.round(ms[i].r.left - ms[i - 1].r.right)}px)`)
         const axis = box(fig.querySelector("[data-gantt-axis]"))
         for (const m of ms) if (m.r.right > axis.right + 0.5) bad.push(`ガントの月の名前「${m.t}」が軸の右の端で切れる`)
+        // 目盛りの日付も、名前の列の下に潜ったり枠の右の端で切れたりして欠けたまま見せない(隠す・出すは描き直しで決まるので、開いたときの位置で見る)
+        if (under)
+          for (const k of fig.querySelectorAll("[data-gantt-tick]"))
+            if (getComputedStyle(k).visibility !== "hidden" && (box(k).left < names.right - 0.5 || box(k).right > view.right + 0.5)) bad.push(`${when}ガントの目盛り「${k.textContent}」が名前の列の下か枠の右の端で欠ける`)
       }
       monthGap("")
       // 右の端まで送っても、名前の列は枠の左に留まる(行の包みが枠の幅しかないと、留める範囲が尽きて名前の列が外へ出る)
@@ -5574,6 +5581,16 @@ const checkLanes = async (width, shared) => {
   r.bad.forEach(fail)
   for (const [k, n] of Object.entries(r.seen)) if (!n) fail(`カタログに ${k} の図が見つからず、確かめられなかった`)
   // 大きく見る画面でも描かれる(図の id が二重にならず、矢印も出る)
+  // 送るボタンを押すと横に送られ、端に着いた向きのボタンは押せない
+  const nudged = page.locator("main article [data-hscroll-nudge]").first()
+  if (await nudged.count()) {
+    const sc = nudged.locator("xpath=preceding-sibling::*[@data-hscroll][1]")
+    const left0 = await sc.evaluate((e) => (e.scrollTo(0, 0), e.scrollLeft))
+    if (!(await until(() => nudged.locator('[aria-label="左へ送る"]').isDisabled(), 2000))) fail("横に送る枠の左端で、左へ送るボタンが押せる")
+    await nudged.locator('[aria-label="右へ送る"]').click()
+    if (!(await until(() => sc.evaluate((e) => e.scrollLeft).then((x) => x > left0 + 20), 2000))) fail("横に送る枠の右へ送るボタンを押しても送られない")
+    await sc.evaluate((e) => e.scrollTo(0, 0))
+  }
   const gantt = page.locator('main article [data-block="gantt"]').first()
   // ボタンはいつも見えているので、ホバーしなくても押せる
   await gantt.locator("[data-expand]").click({ timeout: 3000 }).catch(() => fail("ガントの大きく見るボタンが押せない"))

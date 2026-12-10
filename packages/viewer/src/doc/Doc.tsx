@@ -583,7 +583,7 @@ function OptionTable({ q, rec }: { q: Question; rec?: number }) {
     return { best, max: Math.max(0, ...nums) }
   })
   return (
-    // 項目が多くて列に入らないときだけ横に送り、続きのある端をフェードさせる(macOS ではスクロールバーが隠れ、最後の列が端で切れて見えるため)
+    // 項目が多くて列に入らないときだけ横に送る(続きがあることは HScroll の送るボタンで示す)
     <HScroll>
       <table data-option-table className="w-full text-sm">
       <TableHeader>

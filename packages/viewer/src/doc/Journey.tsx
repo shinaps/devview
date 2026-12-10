@@ -6,7 +6,7 @@ import { Markdown } from "../components/Markdown"
 import { FONT, rem, textWidth, useFontsVersion } from "../lib/measure"
 import { useSpecData } from "../lib/store"
 import { cn } from "../lib/utils"
-import { inlineChipWidth } from "../components/parts"
+import { HScroll, inlineChipWidth } from "../components/parts"
 import { orphanFreeWidth } from "../lib/boxGraph"
 import { LANE_COLORS, useBoxWidth } from "./laneKit"
 import { LaneAttach } from "./LaneAttach"
@@ -161,7 +161,7 @@ export function Journey({ journey }: { journey: JourneyData }) {
   const key = (a: string[]) => [...a].sort().join("\n")
   const shared = n > 1 && steps[0].actors.length > 0 && steps.every((s) => key(s.actors) === key(steps[0].actors))
   return (
-    <figure ref={frame} data-journey className="overflow-x-auto rounded-xl border border-line bg-panel px-4 py-3">
+    <figure ref={frame} data-journey className="rounded-xl border border-line bg-panel px-4 py-3">
       <FigureBar className={FIGURE_BAR} />
       {shared && (
         <div data-journey-actors className="mb-2 flex flex-wrap gap-x-2">
@@ -170,6 +170,8 @@ export function Journey({ journey }: { journey: JourneyData }) {
           ))}
         </div>
       )}
+      {/* 行動が多くて列の下限の合計が枠より広いときは、縮めずに横に送る(送れることは HScroll のボタンで示す) */}
+      <HScroll>
       <div ref={grid} className="grid justify-between gap-x-2 text-sm" style={cols}>
         {sections.map((s, k) => (
           // 段階は、またぐ列いっぱいの色の帯で見せる(片側の色の縦線で目印にすると、生成 AI の UI に典型的な形になる)。
@@ -215,6 +217,7 @@ export function Journey({ journey }: { journey: JourneyData }) {
           </div>
         ))}
       </div>
+      </HScroll>
     </figure>
   )
 }
