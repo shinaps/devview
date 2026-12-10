@@ -998,7 +998,7 @@ function RefContent({ model, id }: { model: Model; id: string }) {
  * 題は文の途中で折り返して文を読めなくするので出さず、ホバーで出す
  */
 export const inlineChipClass =
-  "inline-flex cursor-pointer items-baseline rounded border border-line bg-soft px-[0.3em] align-baseline font-mono text-fine leading-[1.3] whitespace-nowrap text-muted-foreground hover:border-line-2 hover:text-ink"
+  "inline-flex cursor-pointer items-baseline rounded-sm border border-line bg-soft px-[0.3em] align-baseline font-mono text-fine leading-[1.3] whitespace-nowrap text-muted-foreground hover:border-line-2 hover:text-ink"
 
 /**
  * 文の中のチップの中身。部品・ゾーン・テーブル・列など名前で呼ぶ要素は、アイコンと表示名(部品の ID ではなく名前)で出す。

@@ -481,7 +481,7 @@ function StepRow({ flow, i, num, brief }: { flow: Flow; i: number; num: string; 
             </>
           )}
           <span className={cn("font-medium text-ink", s.change === "removed" && "text-err line-through")}>{s.label}</span>
-          {s.type === "async" && <span className="rounded border border-line px-1 text-fine">待たない</span>}
+          {s.type === "async" && <span className="rounded-sm border border-line px-1 text-fine">待たない</span>}
           {/*
             手順の変更の区分は、節点のピル(新規・変更・削除)と別の言葉・見た目の地の文で出す。
             同じピルだと、吹き出しの中で部品の区分なのか手順の状態なのかが紛れるため

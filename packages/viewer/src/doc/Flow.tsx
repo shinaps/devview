@@ -220,7 +220,7 @@ function EventRoute({ e }: { e: Endpoint }) {
       <span className="text-xs text-muted-foreground">発行</span>
       <span data-publisher={e.component}>{chip(e.component)}</span>
       {arrow}
-      <code data-topic className="rounded bg-soft px-1.5 py-0.5 font-mono text-sm font-semibold">{e.path}</code>
+      <code data-topic className="rounded-sm bg-soft px-1.5 py-0.5 font-mono text-sm font-semibold">{e.path}</code>
       {arrow}
       <span className="text-xs text-muted-foreground">受ける</span>
       {e.consumers.length ? (
@@ -320,7 +320,7 @@ function CallsChain({ e }: { e: Endpoint }) {
           {(i === 0 || k.from !== links[i - 1].to) && chip(k.from)}
           <span className={cn("inline-flex items-center gap-1.5 text-xs text-muted-foreground", k.change === "removed" && "text-err line-through")}>
             {k.label && <span>{k.label}</span>}
-            {k.async && <span className="rounded border border-line px-1 text-fine">待たない</span>}
+            {k.async && <span className="rounded-sm border border-line px-1 text-fine">待たない</span>}
             {k.change && <Pill change={k.change} />}
             <MoveRight aria-label="へ" className="flex-none text-faint" />
           </span>

@@ -2,7 +2,8 @@ import { useEffect, useState } from "react"
 
 /**
  * 1rem の px。図の箱や余白は rem で決め、ここで px に直して ELK や SVG に渡す
- * (利用者が文字の大きさを変えても、図の中の文字と箱が同じ比で大きくなる。ブラウザの倍率は px ごと大きくなるので、もとから揃う)
+ * (ブラウザの文字の大きさの設定を変えていても、図の中の文字と箱が同じ比で大きくなる。ブラウザの倍率は px ごと大きくなるので、もとから揃う)。
+ * 値は文書を開いたときに一度だけ読む。図の寸法の定数(各図の rem(…))も読み込み時に決まるので、開いたまま文字の大きさを変えた分は、開き直すまで図に効かない
  */
 export const REM = (typeof document !== "undefined" && parseFloat(getComputedStyle(document.documentElement).fontSize)) || 16
 export const rem = (n: number) => n * REM

@@ -236,7 +236,7 @@ function inline(text: string, opts: InlineOpts = {}): ReactNode {
     // 囲みの内側の空白1つずつは、バッククォートと中身を離すためのものなので外す
     const code = rawCode && /^ .* $/.test(rawCode) && rawCode.trim() ? rawCode.slice(1, -1) : rawCode
     const k = m.index
-    if (code) out.push(opts.cell ? <CellCode key={k} code={code} tight={opts.tight} /> : <code key={k} className="rounded bg-soft px-1 py-0.5 font-mono wrap-anywhere">{code}</code>)
+    if (code) out.push(opts.cell ? <CellCode key={k} code={code} tight={opts.tight} /> : <code key={k} className="rounded-sm bg-soft px-1 py-0.5 font-mono wrap-anywhere">{code}</code>)
     else if (strong) out.push(<strong key={k} className="font-semibold">{inline(strong, opts)}</strong>)
     else if (ref) {
       // チップの直後の閉じ括弧・句読点と、直前の開き括弧とその前の1文字は、チップと一緒に改行する
@@ -399,7 +399,7 @@ function keepIdentifiers(text: string, tight?: boolean): ReactNode {
  */
 function CellCode({ code, tight }: { code: string; tight?: boolean }) {
   return (
-    <code data-cell-code className="rounded bg-soft px-1 py-0.5 font-mono wrap-normal">
+    <code data-cell-code className="rounded-sm bg-soft px-1 py-0.5 font-mono wrap-normal">
       {/* 空白を含むコード(`devview icons` など)は、空白の所では折ってよい。空白の間の1語ずつを折らない */}
       {code.split(/(\s+)/).map((w, i) => (/^\s*$/.test(w) ? w : <Ident key={i} text={w} mono tight={tight} />))}
     </code>

@@ -441,7 +441,7 @@ export function LineChart({ chart }: { chart: Chart }) {
                 </span>
                 {order(members).map((s) => (
                   <span key={s} className="inline-flex items-center gap-1.5">
-                    <span className="size-2.5 rounded-xs" style={{ background: looks[s].color, opacity: 0.85 }} aria-hidden="true" />
+                    <span className="size-2.5 rounded-sm" style={{ background: looks[s].color, opacity: 0.85 }} aria-hidden="true" />
                     {names[s]}
                   </span>
                 ))}

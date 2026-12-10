@@ -164,7 +164,7 @@ export function CodeFence({ lang, text }: { lang: string; text: string }) {
                         data-copy-line={k}
                         aria-label={`${k + 1}行目のコマンドをコピー`}
                         title="このコマンドをコピー"
-                        className="grid size-5 cursor-pointer place-items-center rounded text-faint hover:bg-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-primary [&_svg]:size-3.5"
+                        className="grid size-5 cursor-pointer place-items-center rounded-sm text-faint hover:bg-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-primary [&_svg]:size-3.5"
                         onClick={() => void copy(cmd.text, cmd.from, cmd.to, k)}
                       >
                         {done ? <Check aria-hidden="true" className="text-new" /> : <Copy aria-hidden="true" />}
