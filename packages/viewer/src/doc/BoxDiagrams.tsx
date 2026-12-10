@@ -163,8 +163,9 @@ function GraphCanvas({ laid, hover, setHover }: { laid: GLaid & { g: Graph }; ho
                     {/* 変えた多重度は「* → 0..1」と矢印で並べず、前の値を取り消し線で添える(矢印だと、両端の多重度が1か所に並んだように読める) */}
                     {t.at !== "center" && e.change === "modified" && t.text.includes(" → ") ? (
                       <>
-                        <tspan data-old-mult className="fill-faint" textDecoration="line-through">
-                          {t.text.split(" → ")[0]}
+                        {/* 1字の前の値(「*」)は取り消し線と重なって「≐」に見えるので、前後に空きを入れて線を字より長くする */}
+                        <tspan data-old-mult className="fill-muted-foreground" textDecoration="line-through">
+                          {t.text.split(" → ")[0].length === 1 ? `\u00a0${t.text.split(" → ")[0]}\u00a0` : t.text.split(" → ")[0]}
                         </tspan>{" "}
                         {t.text.split(" → ")[1]}
                       </>
@@ -220,18 +221,21 @@ const DESC_PB = rem(0.5)
 const ZONE_TOP = rem(2.5)
 
 /**
- * 箱の種類の印(色付きの地に1〜2文字)と、名前の横に出すステレオタイプ。色は地にだけ使い、字は墨にする
- * (系列の色の字は黄・緑・橙で白地に 1.6〜3.1:1 しかなく読めない。種類は地の色と字の両方で見分ける)
+ * 箱の種類の印(色付きの地に1〜2文字)と、その名前(指を置いたときと読み上げ)・ステレオタイプ。色は地にだけ使い、字は墨にする
+ * (系列の色の字は黄・緑・橙で白地に 1.6〜3.1:1 しかなく読めない。種類は地の色と字の両方で見分ける)。
+ * ステレオタイプの行は、種類を変えた箱(前の種類を取り消し線で添える)にだけ出す。ふだんは種類の印と同じことを言い、全部の箱の見出しを1行高くしていた
  */
-const BOX_KIND: Record<ModelBox["kind"], { letter: string; tone: string; stereo?: string }> = {
-  class: { letter: "C", tone: "bg-series-1/30 text-ink" },
-  interface: { letter: "I", tone: "bg-series-3/30 text-ink", stereo: "«interface»" },
-  abstract: { letter: "A", tone: "bg-series-5/30 text-ink", stereo: "«abstract»" },
-  enum: { letter: "E", tone: "bg-series-4/35 text-ink", stereo: "«enumeration»" },
-  aggregate: { letter: "R", tone: "bg-series-2/30 text-ink", stereo: "«aggregate root»" },
-  entity: { letter: "En", tone: "bg-series-1/30 text-ink", stereo: "«entity»" },
-  value: { letter: "V", tone: "bg-series-6/30 text-ink", stereo: "«value object»" },
+const BOX_KIND: Record<ModelBox["kind"], { letter: string; tone: string; label: string; stereo: string }> = {
+  class: { letter: "C", tone: "bg-series-1/30 text-ink", label: "クラス", stereo: "«class»" },
+  interface: { letter: "I", tone: "bg-series-3/30 text-ink", label: "インターフェース", stereo: "«interface»" },
+  abstract: { letter: "A", tone: "bg-series-5/30 text-ink", label: "抽象クラス", stereo: "«abstract»" },
+  enum: { letter: "E", tone: "bg-series-4/35 text-ink", label: "列挙型", stereo: "«enumeration»" },
+  aggregate: { letter: "R", tone: "bg-series-2/30 text-ink", label: "集約ルート", stereo: "«aggregate root»" },
+  entity: { letter: "En", tone: "bg-series-1/30 text-ink", label: "エンティティ", stereo: "«entity»" },
+  value: { letter: "V", tone: "bg-series-6/30 text-ink", label: "値オブジェクト", stereo: "«value object»" },
 }
+/** 種類を変えた箱の前の種類 */
+const kindBefore = (b: ModelBox) => (b.change === "modified" && b.before?.kind && b.before.kind !== b.kind ? b.before.kind : undefined)
 
 const REL_LABEL: Record<ModelRelation["kind"], string> = { inherits: "継承", implements: "実装", composition: "合成", aggregation: "集約", association: "関連", dependency: "依存" }
 
@@ -284,7 +288,7 @@ function MemberRow({ m, method }: { m: ModelMember; method: boolean }) {
     <div data-member={m.name} data-change={m.change} className={cn("flex items-center font-mono text-sm whitespace-pre", m.change && ROW_TONE[m.change])} style={{ height: ROW_H, paddingInline: PX }}>
       <span className={cn(m.static && "underline", m.change === "removed" && STRUCK)}>
         {memberSegs(m, method).map((s, i) => (
-          <span key={i} data-old={s.tone === "old" ? "" : undefined} className={cn(s.tone === "vis" && "text-faint", s.tone === "name" && "font-medium text-ink", s.tone === "type" && "text-muted-foreground", s.tone === "old" && cn("text-faint", STRUCK), s.tone === "new" && WORD_NEW)}>
+          <span key={i} data-old={s.tone === "old" ? "" : undefined} className={cn(s.tone === "vis" && "text-faint", s.tone === "name" && "font-medium text-ink", s.tone === "type" && "text-muted-foreground", s.tone === "old" && cn("text-muted-foreground", STRUCK), s.tone === "new" && WORD_NEW)}>
             {s.text}
           </span>
         ))}
@@ -295,30 +299,30 @@ function MemberRow({ m, method }: { m: ModelMember; method: boolean }) {
 
 const boxName = (b: ModelBox) => b.name ?? b.id
 
-/** 箱の見出しの高さ。ステレオタイプがあれば、名前の上にその1行を足す */
+/** 箱の見出しの高さ。種類を変えた箱は、名前の上にステレオタイプの1行(前 → 今)を足す */
 const STEREO_H = rem(1)
-const headH = (b: ModelBox) => HEAD_H + (BOX_KIND[b.kind].stereo || (b.change === "modified" && b.before?.kind && b.before.kind !== b.kind) ? STEREO_H : 0)
+const headH = (b: ModelBox) => HEAD_H + (kindBefore(b) ? STEREO_H : 0)
 
 function ClassBox({ b, w, descH, marks }: { b: ModelBox; w: number; descH: number; marks: { id: string; title: string }[] }) {
   const k = BOX_KIND[b.kind]
   const renamed = b.change === "modified" && b.before?.name && b.before.name !== (b.name ?? b.id)
-  const stereo = b.change === "modified" && b.before?.kind && b.before.kind !== b.kind ? BOX_KIND[b.before.kind].stereo ?? b.before.kind : undefined
+  const was = kindBefore(b)
   return (
     <div data-box-kind={b.kind} className={cn("h-full overflow-hidden rounded-xl border bg-raised", BOX_TONE(b.change))} style={{ width: w }}>
-      {/* ステレオタイプは UML と同じく名前の上の行に置く(名前と同じ行に並べると、箱が横に広がって列に2つ並ばない) */}
+      {/* 種類を変えた箱のステレオタイプは、UML と同じく名前の上の行に置く(名前と同じ行に並べると、箱が横に広がって列に2つ並ばない) */}
       <div className="grid content-center border-b border-line bg-soft whitespace-nowrap" style={{ height: headH(b), paddingInline: PX }}>
-        {(k.stereo || stereo) && (
+        {was && (
           <span data-stereo className="text-fine leading-4 text-muted-foreground" style={{ paddingLeft: BADGE + GAP }}>
-            {stereo && <span className={cn("mr-1 text-faint", STRUCK)}>{stereo}</span>}
+            <span className={cn("mr-1 text-muted-foreground", STRUCK)}>{BOX_KIND[was].stereo}</span>
             {k.stereo}
           </span>
         )}
         <span className="flex items-center" style={{ gap: GAP }}>
           {/* 種類の印は ER 図の PK / FK と同じ、箱を読むための目印なので text-fine(本文より目立たせない) */}
-          <span aria-hidden="true" className={cn("grid flex-none place-items-center rounded-md font-mono text-fine font-bold", k.tone)} style={{ width: BADGE, height: BADGE }}>
+          <span data-kind-mark role="img" aria-label={k.label} title={k.label} className={cn("grid flex-none place-items-center rounded-md font-mono text-fine font-bold", k.tone)} style={{ width: BADGE, height: BADGE }}>
             {k.letter}
           </span>
-          {renamed && <span className={cn("text-sm text-faint", STRUCK)}>{b.before!.name}</span>}
+          {renamed && <span className={cn("text-sm text-muted-foreground", STRUCK)}>{b.before!.name}</span>}
           <span className={cn("text-base font-semibold", b.kind === "abstract" && "italic", b.change === "removed" && STRUCK)}>{boxName(b)}</span>
           {b.change && <Change change={b.change} className="ml-auto" />}
         </span>
@@ -365,7 +369,8 @@ function ClassDiagram({ m, head }: { m: ClassModel; head?: ReactNode }) {
     const nodes = m.boxes.map((b) => {
       const k = BOX_KIND[b.kind]
       const renamed = b.change === "modified" && b.before?.name && b.before.name !== (b.name ?? b.id) ? textWidth(b.before.name, FONT.sm, 400) + GAP : 0
-      const stereo = (k.stereo ? textWidth(k.stereo, FONT.fine, 400) + GAP : 0) + (b.change === "modified" && b.before?.kind && b.before.kind !== b.kind ? textWidth(BOX_KIND[b.before.kind].stereo ?? b.before.kind, FONT.fine, 400) + rem(0.25) : 0)
+      const was = kindBefore(b)
+      const stereo = was ? textWidth(k.stereo, FONT.fine, 400) + GAP + textWidth(BOX_KIND[was].stereo, FONT.fine, 400) + rem(0.25) : 0
       const head = PX * 2 + BADGE + GAP + Math.max(renamed + textWidth(boxName(b), FONT.base, 600) + (b.change ? GAP + PILL : 0), stereo)
       const rows = [...b.attrs.map((x) => memberSegs(x, false)), ...b.methods.map((x) => memberSegs(x, true))].map((s) => textWidth(segText(s), FONT.sm, 500, true) + PX * 2 + rem(0.5))
       // 測った幅と描いた幅のわずかな差で最後の1字だけ次の行に落ちないよう、少し余らせる
@@ -379,7 +384,7 @@ function ClassDiagram({ m, head }: { m: ClassModel; head?: ReactNode }) {
       const comps = (b.attrs.length ? b.attrs.length * ROW_H + COMP_PY * 2 + 1 : 0) + (b.methods.length ? b.methods.length * ROW_H + COMP_PY * 2 + 1 : 0)
       const h = Math.ceil(headH(b) + 1 + descH + comps + (marks.length ? ATTACH_ROW + 1 : 0) + 2)
       const group = roots.has(b.id) ? b.id : b.in && roots.has(b.in) ? b.in : undefined
-      return { id: b.id, w, h, group, change: b.change, name: `${boxName(b)}${k.stereo ? ` ${k.stereo.replace(/[«»]/g, "")}` : ""}`, el: <ClassBox b={b} w={w} descH={descH} marks={marks} /> }
+      return { id: b.id, w, h, group, change: b.change, name: `${boxName(b)} ${k.label}`, el: <ClassBox b={b} w={w} descH={descH} marks={marks} /> }
     })
     const groups = [...roots].map((r) => {
       const b = m.boxes.find((x) => x.id === r)!

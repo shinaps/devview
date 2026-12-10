@@ -6467,6 +6467,23 @@ const checkBoxDiagrams = async ([width, scheme]) => {
     await chip.click()
     if (!(await until(() => page.evaluate(() => { const b = document.querySelector('main [data-ref="reserve-domain"]')?.getBoundingClientRect(); return !!b && b.top < innerHeight && b.bottom > 0 })))) fail("[[reserve-domain]] の札を押しても図へ移らない")
   } else fail("[[reserve-domain]] の札が見つからない")
+  // クラス図の見出しは種類の印と名前だけ。ステレオタイプの行は種類を変えた箱にだけ出す(種類の印と同じことを言い、全部の箱の見出しを1行高くしていた)。
+  // 種類の印は文字だけでは読めない(R・En)ので、指を置いたときと読み上げに種類の名前を持つ。
+  // 変更前の語(取り消し線)は本文の灰で描く(薄い灰はダークで 4.09:1 しかなかった)
+  const heads = await page.evaluate(() => {
+    const probe = document.createElement("span")
+    probe.className = "text-muted-foreground"
+    document.querySelector("main").append(probe)
+    const muted = getComputedStyle(probe).color
+    probe.remove()
+    const out = []
+    for (const s of document.querySelectorAll("main [data-stereo]")) if (!s.querySelector("[class*=line-through], del, s")) out.push(`種類を変えていない箱にステレオタイプの行がある(${s.textContent})`)
+    for (const k of document.querySelectorAll("main [data-box-kind] [data-kind-mark]")) if (!k.getAttribute("aria-label") || !k.title) out.push(`種類の印「${k.textContent}」に種類の名前がない`)
+    if (!document.querySelector("main [data-box-kind] [data-kind-mark]")) out.push("クラス図の種類の印が見つからない")
+    for (const o of document.querySelectorAll("main [data-box-kind] [data-old]")) if (getComputedStyle(o).color !== muted) out.push(`変更前の語「${o.textContent}」が本文の灰で描かれない`)
+    return [...new Set(out)]
+  })
+  for (const h of heads) fail(h)
   // 大きく見る: 開くと図が出る
   const box = page.locator('main [data-ref="order-domain"]')
   await box.scrollIntoViewIfNeeded()
