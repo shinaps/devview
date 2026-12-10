@@ -3776,6 +3776,8 @@ const checkJudge = async () => {
     if (!f.ask && f.idColor !== r.faint) fail(`${f.id} は決めてほしいことがないのに、ID が faint でない(${f.idColor})`)
     if (f.ask && (!f.askFirst || f.askColor !== r.ink)) fail(`${f.id} の決めてほしいことが、題のすぐ下の本文の色の文でない(why より前 ${f.askFirst}・色 ${f.askColor})`)
   }
+  if (r.nested.length) fail(`カードの中に枠の中の枠がある(${r.nested.slice(0, 4).join(" / ")})`)
+  if (!r.codeEdge || r.codeEdge.l !== 1 || r.codeEdge.r !== 1 || r.codeEdge.b !== 1) fail(`見るべき所のコードが、カードの左右と下の端まで広がらない(${JSON.stringify(r.codeEdge)})`)
   if (r.align.length) fail(`ID の長さで、題の頭と本文の頭がずれる(${r.align.join(" / ")})`)
   // 検証結果のボタンは、書いている最中(serve)だけに出す。書き出した HTML を開くのは読み手で、書き手への注意を直せない
   // ブラウザのタブの題は文書の題(どの文書でも「devview」だと、複数開いたときに区別できない)

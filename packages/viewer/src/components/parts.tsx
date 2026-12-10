@@ -831,10 +831,13 @@ export function CodeLine({ tokens = [], word = [], kind = " ", wrap, skip = 0 }:
   )
 }
 
-/** コードの場所と、あれば差分。差分は変更前(左)と変更後(右)を並べる */
-export function CodeBlock({ code }: { code: CodeRef }) {
-  if (!code.diff) return <CodePath c={code} className="py-0.5" />
-  return <SplitDiff code={code} />
+/**
+ * コードの場所と、あれば差分。差分は変更前(左)と変更後(右)を並べる。
+ * bare はカードの中に置くとき: 外枠と角丸を持たず、上の線1本で区切ってカードの左右の端まで広げる(枠の中に枠を重ねない。角丸はカードの枠に任せる)
+ */
+export function CodeBlock({ code, bare }: { code: CodeRef; bare?: boolean }) {
+  if (!code.diff) return <CodePath c={code} className={bare ? "border-t border-line px-4.5 py-2.5" : "py-0.5"} />
+  return <SplitDiff code={code} bare={bare} />
 }
 
 /**
@@ -845,7 +848,7 @@ export function CodeBlock({ code }: { code: CodeRef }) {
  *   (横のスクロールは見出し(hunk)ごと・片側ずつ持ち、片側を動かすともう片側も同じだけ動く。行番号は動かない。最初は行の頭から)
  * - 行番号の列の幅は左右で揃える(中身の長さで幅が変わらない)
  */
-function SplitDiff({ code }: { code: CodeRef }) {
+function SplitDiff({ code, bare }: { code: CodeRef; bare?: boolean }) {
   const rows = useMemo(() => splitDiff(code.diff!, code.path), [code.diff, code.path])
   const digits = Math.max(1, ...rows.flatMap((r) => ("gap" in r ? [] : [r.left?.n, r.right?.n].map((n) => String(n ?? "").length))))
   // 行番号の桁数 + 左右の余白(pl-3・pr-2)
@@ -860,8 +863,8 @@ function SplitDiff({ code }: { code: CodeRef }) {
   // 既定は折り返す(長い行が右端で切れて読めないため)。押すと折り返さずに横に送る表示になる
   const [wrap, setWrap] = useState(true)
   return (
-    <figure data-copy={codeKey(code)} className="overflow-hidden rounded-lg border border-line bg-panel">
-      <figcaption className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line bg-soft px-3 py-1.5">
+    <figure data-copy={codeKey(code)} className={cn("overflow-hidden bg-panel", bare ? "border-t border-line" : "rounded-lg border border-line")}>
+      <figcaption className={cn("flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line bg-soft py-1.5", bare ? "px-4.5" : "px-3")}>
         <CodePath c={code} />
         {/* 見出しの行番号が差分に出てこない。読み手が表示の中で行を探して迷わないよう、外であることを書く */}
         {outside && (
@@ -888,13 +891,13 @@ function SplitDiff({ code }: { code: CodeRef }) {
   )
 }
 
-/** 実装の場所の並び。差分があるものはコードごと出す */
-export function CodeLocations({ code }: { code: CodeRef[] }) {
+/** 実装の場所の並び。差分があるものはコードごと出す。bare はカードの中に置くとき(CodeBlock)で、間を空けずに上の線だけで区切る */
+export function CodeLocations({ code, bare }: { code: CodeRef[]; bare?: boolean }) {
   if (!code.length) return null
   return (
-    <div className="mt-1.5 grid gap-1.5">
+    <div className={bare ? "grid" : "mt-1.5 grid gap-1.5"}>
       {code.map((c, i) => (
-        <CodeBlock key={i} code={c} />
+        <CodeBlock key={i} code={c} bare={bare} />
       ))}
     </div>
   )

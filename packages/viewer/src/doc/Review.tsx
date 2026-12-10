@@ -156,12 +156,8 @@ export function FocusCard({ f }: { f: Focus }) {
           </div>
         )}
       </div>
-      {/* コードは幅を使うので、ID の列を空けずに左端から */}
-      {f.code.length > 0 && (
-        <div className="px-4.5 pb-4">
-          <CodeLocations code={f.code} />
-        </div>
-      )}
+      {/* コードは幅を使うので、ID の列を空けずにカードの左右の端まで広げ、カードの下の端で終える(枠の中に枠を重ねない) */}
+      <CodeLocations code={f.code} bare />
     </Card>
   )
 }
