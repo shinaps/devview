@@ -161,7 +161,7 @@ export async function checkFigures({ browser, base, failures, until }, width, sh
     if (!pies.some((p) => p.textContent.includes("46%"))) bad.push("% で書いた割合の値が出ない")
     // サンキー: 帯の太さと節の高さが、どの列でも量に比例する。ラベルは重ならず、図の中に収まる
     for (const s of art.querySelectorAll('[data-figure="sankey"]')) {
-      const links = [...s.querySelectorAll("[data-sankey-link]")].map((l) => Number(l.getAttribute("stroke-width")) / Number(l.dataset.value))
+      const links = [...s.querySelectorAll("[data-sankey-link]")].map((l) => Number(l.dataset.width) / Number(l.dataset.value))
       const nodes = [...s.querySelectorAll("[data-sankey-node]")].map((n) => box(n).height / Number(n.dataset.value))
       if (!flat(links, 0.01)) bad.push(`サンキーの帯の太さが量に比例しない(${links.map((x) => x.toFixed(3)).join(", ")})`)
       if (!flat(nodes, 0.02)) bad.push(`サンキーの節の高さが量に比例しない(${nodes.map((x) => x.toFixed(3)).join(", ")})`)
