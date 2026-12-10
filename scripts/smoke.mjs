@@ -3177,6 +3177,10 @@ const checkErLayout = async (shared) => {
   if (g.height > g.sum * 0.9) fail(`図の高さ(${g.height}px)が、箱の高さの合計(${g.sum}px)よりはっきり低くない`)
   if (g.far.length) fail(`両端のテーブルから離れて大回りする線がある: ${g.far.slice(0, 3).join(", ")}`)
   if (g.same.length) fail(`同じテーブルの同じ点に入る線がある: ${g.same.slice(0, 3).join(" / ")}`)
+  // 全部のテーブルが同じ置き場所なら、どの箱の見出しにも置き場所を出さない。列を変えたテーブル(改名だけの tags も)には「変更」のピル
+  const head = await er.evaluate((e) => ({ store: e.querySelectorAll("[data-store]").length, tags: !!e.querySelector('[data-copy="tags"] [data-slot="badge"], [data-copy="tags"] [data-change-pill]') || /変更/.test(e.querySelector('[data-copy="tags"] > div')?.textContent ?? "") }))
+  if (head.store) fail(`置き場所が1つの ER 図で、箱の見出しに置き場所が ${head.store} 個出る`)
+  if (!head.tags) fail("列を改名しただけのテーブル(tags)に「変更」のピルが出ない")
   // 端の札(「1」「N」「0..1」)は、ほかの線に切られない(箱の脇の通り道が線の本数に足りないと、札の上を線が走って読めない)
   const cut = await er.evaluate((e) => {
     const view = e.querySelector("[data-capture-view]")
@@ -4163,6 +4167,9 @@ const checkFlowBranch = async () => {
         const b = f.querySelector("[data-bubble] > div")
         // 説明も添付もない1つだけの手順の場面は、吹き出しを出さない(ラベルと同じことを繰り返すだけなので)。ここでは出ている吹き出しの文だけを見る
         if (!b) return null
+        // 吹き出しの文は行末まで流し込む(文節で折らない)。番号はいつも塗りの丸(返す手順も白抜きにしない)
+        if (getComputedStyle(b.querySelector("[data-scene]") ?? b).wordBreak === "auto-phrase") return "吹き出しの文を文節で折る"
+        if ([...b.querySelectorAll("[data-step-badge]")].some((x) => parseFloat(getComputedStyle(x).borderTopWidth) > 0)) return "番号の丸が白抜き(縁だけ)になる"
         const said = b.innerText
         const notes = [...f.querySelectorAll(".react-flow [data-note]")].map((e) => e.textContent.trim()).filter((t) => t.length >= 8)
         const dup = notes.find((t) => said.includes(t))
