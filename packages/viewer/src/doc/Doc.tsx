@@ -1,6 +1,6 @@
 import { embedGroups, FIGURE_LABEL, LIST_KINDS, parseDoc, parseInlineArch, type DocBlock, type ListKind, type Question, type Spec, type Story, type View, viewTables } from "@shinaps/devview-schema"
 import { CalendarClock, Lightbulb, UserRound } from "lucide-react"
-import { createContext, Fragment, useContext, useMemo, useRef, useState, type ReactNode } from "react"
+import { createContext, Fragment, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from "react"
 import { Card, CardHead, Checks, chipsClass, CodeBlock, RefChip, RowId, STATES_COLUMN_ATTR } from "../components/parts"
 import { CodeFence } from "../components/CodeFence"
 import { Toc } from "../components/Shell"
@@ -8,7 +8,7 @@ import { ASSUMPTIONS_HEAD, autoSections, docText, outline, QUESTIONS_HEAD } from
 import { cn } from "@/lib/utils"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Heading, Markdown, Prose } from "../components/Markdown"
-import { FigureTools } from "../components/Expand"
+import { ExpandOverlay, FigureTools } from "../components/Expand"
 import { NoTools, PartTools } from "../components/PartTools"
 import { ViewHost } from "../components/ViewModal"
 import { ScopedSpec, useSpecData } from "../lib/store"
@@ -16,7 +16,8 @@ import { REM } from "../lib/measure"
 import { useKeepCenter } from "../lib/keepCenter"
 import { storage } from "../lib/storage"
 import { OrientKeyCtx } from "../lib/overlay"
-import { ShareAt, SharedScope } from "../lib/share"
+import { SharedScope } from "../lib/share"
+import { ExpandCtx, type OpenIntent } from "../lib/overlay"
 import { ArchCanvas } from "./ArchCanvas"
 import { Compare, FileTree, Stats } from "./Blocks"
 import { StateDiagram } from "./States"
@@ -253,9 +254,7 @@ function Block({ block: b, headIds }: { block: DocBlock; headIds: string[] }) {
       )
     case "list":
       return (
-        <Part name="list" label={LIST_KINDS[b.what as ListKind]?.label ?? "一覧"} className="text-sm leading-normal">
-          <ListBlock what={b.what as ListKind} />
-        </Part>
+        <ListPart what={b.what as ListKind} />
       )
     case "timeline":
       return (
@@ -345,17 +344,8 @@ function Embeds({ ids }: { ids: string[] }) {
   )
 }
 
-/** ID の種類に合わせた部品。並べた部品が同じ手順図などを持っても、再生の状態は部品ごとに分ける */
+/** ID の種類に合わせた部品。どれも詳しい中身を最初から全部出す(押して開く所は作らない) */
 function Embed({ id }: { id: string }) {
-  return (
-    <ShareAt at={id}>
-      <EmbedBody id={id} />
-    </ShareAt>
-  )
-}
-
-/** ID の種類に合わせた部品の中身。どれも詳しい中身を最初から全部出す(押して開く所は作らない) */
-function EmbedBody({ id }: { id: string }) {
   const { model } = useSpecData()
   const s = model.spec
   const focus = s.review?.focus.find((x) => x.id === id)
@@ -670,19 +660,28 @@ function StoryFlow({ id }: { id: string }) {
  * 一覧(```devview <種類>)。その種類の要素を、文書に埋め込んだときと同じ詳しい部品で全部並べる。実装レビューは結果の一覧。
  * ストーリーは手順図ごと出す(どのストーリーにも属さないフローは単独で)
  */
-function ListBlock({ what }: { what: ListKind }) {
+function ListBlock({ what, ids }: { what: ListKind; ids: string[] }) {
   const { model } = useSpecData()
   if (what === "review") return <ReviewList />
-  const inStory = new Set(model.spec.stories.flatMap((st) => model.flowsOf(st.id).map((f) => f.id)))
-  const ids = LIST_KINDS[what].ids(model.spec).filter((id) => model.refs.has(id) && !inStory.has(id))
   return (
     <RouteGraph.Provider value={routeGraph(ids.map((id) => model.endpoints.get(id)))}>
       <div>
-        {ids.map((id) => (
-          <Embed key={id} id={id} />
-        ))}
+        {/* 操作のボタンは1つの部品に1組。並べた要素のうち最初の要素の見出しの行に置く */}
+        {ids.map((id, k) => (k ? <NoTools key={id}><Embed id={id} /></NoTools> : <Embed key={id} id={id} />))}
       </div>
     </RouteGraph.Provider>
+  )
+}
+
+/** 一覧の部品。並べる要素(ids)が図(ストーリー・フローなど)だけなら、図の操作のボタンを付ける(Part の items) */
+function ListPart({ what }: { what: ListKind }) {
+  const { model } = useSpecData()
+  const inStory = new Set(model.spec.stories.flatMap((st) => model.flowsOf(st.id).map((f) => f.id)))
+  const ids = what === "review" ? [] : LIST_KINDS[what].ids(model.spec).filter((id) => model.refs.has(id) && !inStory.has(id))
+  return (
+    <Part name="list" label={LIST_KINDS[what]?.label ?? "一覧"} items={ids} className="text-sm leading-normal">
+      <ListBlock what={what} ids={ids} />
+    </Part>
   )
 }
 
@@ -690,7 +689,7 @@ function ListBlock({ what }: { what: ListKind }) {
  * 図の操作のボタン(画像をコピー・画像で保存・大きく見る)を付ける部品。図と言えるもの(配置を持つ図とグラフ)だけにする。
  * コード・差分・表・囲み・チェックリスト・API やイベントのカード・文章の部品・数値のカードには付けない(画像や大きく見る画面にしても、本文と同じものが並ぶだけ)。
  * スクリーンショットは押すと大きく見る画面で開くので、ボタンは付けない。
- * 部品の名前(Part の name)と、並べた要素(name が embed)の要素の種類を、この1つの一覧で決める
+ * 部品の名前(Part の name)と、並べた要素(embed・一覧)の要素の種類を、この1つの一覧で決める
  */
 const FIGURES = new Set([
   // 配置を持つ図
@@ -704,26 +703,39 @@ const FIGURES = new Set([
 /**
  * 埋め込んだ部品の包み。図(FIGURES)には、枠の内側の右上に操作のボタンを付ける(FigureTools。ボタンは図が自分の一番上の行に置く)。
  * className は文書の中とオーバーレイの中の両方の中身に効く。id は部品に書いた要素の ID(devview image で部品を選ぶのに使う)。
- * 要素の題(図の題・判断の題・部品の名前など)は data-part-title に入れ、画像のファイル名と、label を省いた部品のボタンの名前にする(内部の ID を見せない)
+ * 要素の題(図の題・判断の題・部品の名前など)は data-part-title に入れ、画像のファイル名と、label を省いた部品のボタンの名前にする(内部の ID を見せない)。
+ * 本文の図は縮図なので、縮図を押したとき(と手順図の再生・検索で手順を選んだとき)も大きく見る画面を開く(ExpandCtx。開くときの頼みは intent)
  */
-function Part({ name, label, id, className, children }: { name: string; label?: string; id?: string; className?: string; children: ReactNode }) {
+function Part({ name, label, id, items, className, children }: { name: string; label?: string; id?: string; items?: string[]; className?: string; children: ReactNode }) {
   const { model } = useSpecData()
   const root = useRef<HTMLDivElement>(null)
+  const partEl = useCallback(() => root.current, [])
   const title = id ? partTitle(model.refs, id) : undefined
-  const ids = id?.split(/\s+/).filter(Boolean) ?? []
-  const figure = name === "embed" ? ids.length > 0 && ids.every((i) => FIGURES.has(model.refs.get(i)?.kind ?? "")) : FIGURES.has(name)
-  // 文書の中の部品と大きく見る画面の部品とで、再生の状態などを分け合う(lib/share)
+  // 要素を並べる部品(embed・一覧)は、並べた要素の種類がどれも図なら図
+  const kinds = items ?? (name === "embed" ? (id?.split(/\s+/).filter(Boolean) ?? []) : null)
+  const figure = kinds ? kinds.length > 0 && kinds.every((i) => FIGURES.has(model.refs.get(i)?.kind ?? "")) : FIGURES.has(name)
+  const heading = label ?? (id && partTitle(model.refs, id, true)) ?? id ?? name
+  // 開いているときの頼み(null なら閉じている)
+  const [intent, setIntent] = useState<OpenIntent | null>(null)
+  const open = useCallback((i?: OpenIntent) => setIntent(i ?? {}), [])
+  // 文書の中の部品と大きく見る画面の部品とで、差分の折り返しなどを分け合う(lib/share)
   return (
     <SharedScope>
       <div ref={root} data-block={name} data-figure-part={figure || undefined} data-part-id={id || undefined} data-part-title={title} className={cn("relative mt-7 mb-6", className)}>
-        {figure ? (
-          <FigureTools label={label ?? (id && partTitle(model.refs, id, true)) ?? id ?? name} className={className} part={root}>
-            {children}
-          </FigureTools>
-        ) : (
-          // 図でない部品の中の図(API のカードの呼び出しの図など)には、外の部品のボタンを置かない
-          <NoTools>{children}</NoTools>
-        )}
+        {/* 図でない部品の中の縮図(API やイベントを並べた中の手順図など)も、押すと大きく見る画面で開く */}
+        <ExpandCtx value={open}>
+          {figure ? (
+            <FigureTools label={heading} className={className} part={root} onExpand={open}>
+              {children}
+            </FigureTools>
+          ) : (
+            // 図でない部品の中の図には、外の部品のボタンを置かない
+            <NoTools>{children}</NoTools>
+          )}
+        </ExpandCtx>
+        <ExpandOverlay label={heading} className={className} open={intent !== null} onOpenChange={(o) => setIntent(o ? {} : null)} intent={intent} part={figure ? partEl : undefined}>
+          {children}
+        </ExpandOverlay>
       </div>
     </SharedScope>
   )

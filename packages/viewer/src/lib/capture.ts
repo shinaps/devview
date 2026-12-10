@@ -4,9 +4,8 @@
  * 文書に見えている部品をそのまま写さず、画像のためにもう一度、画面の外に描き直してから写す(写し台。components/CaptureStage):
  * - 読み手のマウスの強調(線や部品のホバーで、ほかを薄くした見た目)や拡大・移動は、図ごとの React の状態なので、見えている DOM を写すと一緒に写る。
  *   描き直した図はその状態を持たない
- * - 拡大・移動できる図(data-capture-box を持つ部品)は、大きく見る画面と同じ組み方で、16:10 の枠(CANVAS)に入る配置を選ぶ。
- *   本文の列の幅のまま写すと縦に長く(構成図で 1760×6404 など)、PR に貼ると読めない。本文の図の見た目は変えない。
- *   向きを変えられる図は、縦(本文と同じ配置)と横に流す配置を両方描き、16:10 の枠に大きく入るほうを使う(orient で縦・横に決めることもできる)
+ * - 拡大・移動できる図(data-capture-box を持つ部品)は、本文の縮図と同じく、16:10 の枠(WIDE)にいちばん大きく入る配置で描く(lib/fit の landscape)。
+ *   PR やスライドに貼って読める形にする。orient で縦・横に決めたときは、大きく見る画面でその向きを選んだときと同じ組み方で描く
  * - それ以外の部品(表・グラフなど)は、本文と同じ幅で描き直す(見た目は本文と同じ)
  * 手順図も描き直すので、再生の途中の場面ではなく、最初の見え方が写る。
  *
@@ -29,11 +28,6 @@ const PAD = 24
 /** 広げた枠の中で、図の範囲の周りに空ける余白 */
 const VIEW_PAD = 16
 const SCALE = 2
-/**
- * 拡大・移動できる図を描き直す枠(大きく見る画面の代わり)。PR やスライドに貼って読める横長(16:10)。
- * 画面の大きさによらず決めておく(画面のボタン・CLI のどちらで作っても同じ画像になる)
- */
-export const CANVAS = { width: 1600, height: 1000 }
 /** 写さない操作。手順図の再生の操作とコードのコピーのボタンは、図の中身ではないので外す */
 const HIDE = "[data-expand], [data-capture-hide], [data-player], [data-copy-code], [data-copy-status]"
 
@@ -42,10 +36,10 @@ export type CaptureOrient = "auto" | "down" | "right"
 
 /**
  * 写し台: 部品をもう一度、画面の外に描いて、描けた部品の要素を返す(components/CaptureStage が部品ごとに登録する)。
- * frame があれば大きく見る画面と同じ組み方で 16:10 の枠に、その向きで描く。null なら本文と同じ幅で描く。
- * oriented は描いた図が向きを変えられる図か(大きく見る画面で縦・横の切り替えを出させる図か)。done で描いた写しを外す
+ * frame があれば 16:10 の枠の幅で描く。向きが auto なら本文の縮図と同じ配置、down・right なら大きく見る画面でその向きを選んだときの配置。
+ * null なら本文と同じ幅で描く。done で描いた写しを外す
  */
-export type Stage = (frame: { orient: "down" | "right" } | null) => Promise<{ el: HTMLElement; oriented: () => boolean; done: () => void }>
+export type Stage = (frame: { orient: CaptureOrient } | null) => Promise<{ el: HTMLElement; done: () => void }>
 const stages = new WeakMap<HTMLElement, Stage>()
 export function registerStage(part: HTMLElement, stage: Stage) {
   stages.set(part, stage)
@@ -103,16 +97,6 @@ async function settled(el: HTMLElement, boxes: number) {
   await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
 }
 
-/** 枠の中身の範囲。いくつもあれば縦に積んだ大きさ */
-const boxOf = (el: HTMLElement) =>
-  [...el.querySelectorAll<HTMLElement>("[data-capture-box]")].reduce(
-    (a, f) => {
-      const [, , w, h] = f.dataset.captureBox!.split(" ").map(Number)
-      return { w: Math.max(a.w, w), h: a.h + h }
-    },
-    { w: 0, h: 0 },
-  )
-
 /**
  * 部品を PNG にする(画像をコピー・画像で保存・devview image の共通の入口。大きく見る画面のボタンからも呼べる)。
  * part は文書の中の部品の要素([data-block] か [data-table])。label は題にする見出しも図の題もないときの題(部品の種類)。
@@ -125,27 +109,13 @@ export async function capturePart(part: HTMLElement, label: string, opts: { orie
   const boxes = part.querySelectorAll("[data-capture-box]").length
   const stage = stages.get(part)
   if (!stage) return draw(part, title, part.offsetWidth)
-  const orient = opts.orient ?? "auto"
-  const shots: Awaited<ReturnType<Stage>>[] = []
-  const render = async (frame: { orient: "down" | "right" } | null) => {
-    const s = await stage(frame)
-    shots.push(s)
-    await settled(s.el, boxes)
-  }
+  const s = await stage(boxes ? { orient: opts.orient ?? "auto" } : null)
   try {
-    await render(boxes ? { orient: orient === "auto" ? "down" : orient } : null)
-    // 向きを変えられる図(大きく見る画面に縦・横の切り替えが出る図)だけ、横に流す配置も描いて比べる。ほかの図は向きを渡しても同じ配置になる
-    if (boxes && orient === "auto" && shots[0].oriented()) await render({ orient: "right" })
-    // 16:10 の枠に全体を入れたときの倍率がいちばん大きい配置(同じなら先に描いた縦)
-    const score = (el: HTMLElement) => {
-      const b = boxOf(el)
-      return Math.min(CANVAS.width / Math.max(1, b.w), CANVAS.height / Math.max(1, b.h))
-    }
-    const best = shots.map((s) => s.el).reduce((a, b) => (score(b) > score(a) * 1.0001 ? b : a))
+    await settled(s.el, boxes)
     // 画像の幅は、本文の部品の幅より狭くしない(図のほかの文やカードが、本文より細く折り返さないように)
-    return await draw(best, title, part.offsetWidth)
+    return await draw(s.el, title, part.offsetWidth)
   } finally {
-    shots.forEach((s) => s.done())
+    s.done()
   }
 }
 
@@ -183,6 +153,9 @@ async function draw(part: HTMLElement, titleText: string, minWidth: number): Pro
   wrap.append(title, clone)
   document.body.append(wrap)
   try {
+    // 本文の縮図(components/ZoomPane の Thumb)は、縮める層を等倍に戻し、枠を中身の高さにする
+    clone.querySelectorAll<HTMLElement>("[data-thumb-box]").forEach((t) => (t.style.height = "auto"))
+    clone.querySelectorAll<HTMLElement>("[data-thumb-scale]").forEach((t) => Object.assign(t.style, { transform: "none", position: "relative", width: "auto", height: "auto" }))
     const frames = [...clone.querySelectorAll<HTMLElement>("[data-capture-box]")].map((frame) => {
       const [x, y, w, h] = frame.dataset.captureBox!.split(" ").map(Number)
       const extra = Number(frame.dataset.captureExtra ?? 0)

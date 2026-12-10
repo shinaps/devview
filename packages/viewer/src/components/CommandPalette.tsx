@@ -113,34 +113,37 @@ function Hi({ text, q }: { text: string; q: string }) {
 
 /**
  * 手順の文に当たったフローの候補を選んだとき、当たった手順を選んだ状態にして吹き出しを出し、光らせる(フローのカードに着くだけだと、
- * 文は吹き出しにしか出ないので、何も書かれていない図に着いたように見える)。手順は手順図の口(selectStep)で選び、フォーカスは再生の操作のバーのその区切りのボタンへ移す。
- * 区切った続きの図ではその手順の図が今の図になる。カードへ送り終えてから選ぶ(送っている途中に選ぶと、再生の側の吹き出しへの送りと重なる)。
- * 着いた先(フォーカスを移す所)の区切りのボタンを返す。見つからなければ undefined(呼び手はカードへ移る)
+ * 文は吹き出しにしか出ないので、何も書かれていない図に着いたように見える)。本文の手順図は縮図なので、手順図の口(selectStep)が大きく見る画面を開いて、その手順を選ぶ。
+ * フォーカスは大きく見る画面の再生の操作のバーの、その区切りのボタンへ移す。区切った続きの図ではその手順の図が今の図になる。
+ * カードへ送り終えてから選ぶ(閉じたときに、本文のそのカードに戻るように)。
+ * 着いた先(検索を閉じたときにフォーカスを移す所)のカードを返す。手順図がなければ undefined(呼び手はカードへ移る)
  */
 function goStep(id: string, scene: number): HTMLElement | undefined {
   const card = document.querySelector<HTMLElement>(`main [data-ref="${CSS.escape(id)}"]`)
-  const seg = card?.querySelector<HTMLElement>(`[data-player] button[aria-label="手順 ${scene + 1}"]`)
-  if (!card || !seg) return undefined
+  if (!card?.querySelector("[data-flow-steps]")) return undefined
   pushPlace(id)
   arrive(card, () => {
     selectStep(card, id, scene)
-    // 吹き出しが出て、再生の側が見える所まで送り終える(位置が数フレーム止まる)のを待ってから光らせる
-    const find = () => card.querySelector<HTMLElement>(`[data-stage][data-current] [data-bubble][data-side] > div:has([data-scene="${scene}"])`)
+    // 大きく見る画面が開き、吹き出しが出て、見える所まで送り終える(位置が数フレーム止まる)のを待ってから、区切りのボタンへフォーカスを移して光らせる
+    const find = () => document.querySelector<HTMLElement>(`[data-overlay] [data-stage][data-current] [data-bubble][data-side] > div:has([data-scene="${scene}"])`)
     let last = ""
     let still = 0
-    let left = 150
+    let left = 180
     const look = () => {
       const el = find()
       const r = el?.getBoundingClientRect()
       const at = r ? `${Math.round(r.left)},${Math.round(r.top)}` : ""
       still = el && at === last ? still + 1 : 0
       last = at
-      if (el && (still >= 6 || left <= 0)) return mark(el)
+      if (el && (still >= 6 || left <= 0)) {
+        document.querySelector<HTMLElement>(`[data-overlay] [data-player] button[aria-label="手順 ${scene + 1}"]`)?.focus({ preventScroll: true })
+        return mark(el)
+      }
       if (left-- > 0) requestAnimationFrame(look)
     }
     requestAnimationFrame(look)
   })
-  return seg
+  return card
 }
 
 /** 検索で移った先にフォーカスを移す。フォーカスできない所(カード・見出し・段落)は、その間だけ tabindex="-1" を付ける */

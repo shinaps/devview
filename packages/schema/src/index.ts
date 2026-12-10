@@ -1829,16 +1829,17 @@ export function hubIds(spec: Pick<Spec, "components" | "connections">): Set<stri
 }
 
 /**
- * 縦に長くなる構成図とみなす、部品の数と描く線(ハブへまとめた線を除く)の数。どちらかがこれ以上あると、狭いほうの本文の列(約720px)では
- * 2列に並べても画面3枚分を越える高さになり、線が図の縁を長く走る(部品16・線15の図で約3100px、部品21・線33の図で約6400px)。
- * 配置の高さは線の通し方で大きく変わり check では見積もれないので、数で見る
+ * 一目で読めない構成図とみなす、部品の数と描く線(ハブへまとめた線を除く)の数。本文の図は縮図で、読むのは「大きく見る」画面。
+ * どちらかがこれ以上あると、1440×900 の画面の「大きく見る」でも、読める大きさ(図の文字が本文の 0.75 倍)では全体が入らず、
+ * 図を送って読むことになる(部品15・線35 の hub、部品13・線16 の recsys の材料で確かめた)。
+ * 配置の大きさは線の通し方で大きく変わり check では見積もれないので、数で見る
  */
 const TALL_COMPONENTS = 14
 const TALL_WIRES = 14
 /** hub: true を勧める部品の、線が入ってくる部品の数の下限 */
 const HUB_HINT = 3
 
-/** 構成図が縦に長くなりそうなら、hub: true を付けるか図を分けるよう注意する */
+/** 構成図が大きく見る画面でも一目で読めなくなりそうなら、hub: true を付けるか図を分けるよう注意する */
 function checkTallArch(spec: Spec, warnings: Issue[]) {
   const hubs = hubIds(spec)
   const wires = spec.connections.filter((k) => k.from !== k.to && !hubs.has(k.to)).length
@@ -1853,7 +1854,7 @@ function checkTallArch(spec: Spec, warnings: Issue[]) {
     .map((c) => `${c.name}(${c.id}・${from.get(c.id)!.size}つから)`)
   warnings.push({
     path: "components",
-    message: `構成図の部品が ${n} 個・描く線が ${wires} 本あり、本文の列(約720px)では縦に長くなります。${cands.length ? `線の集まる部品(${cands.join("、")})に hub: true を付けて入る線を札にまとめるか、` : ""}図を分けてください(1つの図に入れる部品・線を減らす)`,
+    message: `構成図の部品が ${n} 個・描く線が ${wires} 本あり、「大きく見る」画面でも読める大きさでは全体が入らず、図を送って読むことになります。${cands.length ? `線の集まる部品(${cands.join("、")})に hub: true を付けて入る線を札にまとめるか、` : ""}図を分けてください(1つの図に入れる部品・線を減らす)`,
   })
 }
 

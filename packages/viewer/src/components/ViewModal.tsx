@@ -3,7 +3,8 @@ import { ChevronLeft, ChevronRight, Layers } from "lucide-react"
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
-import { OverlayCtx } from "@/lib/overlay"
+import { OrientToggle, useOrientChoice } from "@/components/Expand"
+import { OrientCtx, OverlayCtx } from "@/lib/overlay"
 import { InLayer, useLayer } from "@/lib/share"
 import { cn } from "@/lib/utils"
 import { useSpecData } from "../lib/store"
@@ -90,31 +91,49 @@ export function ViewHost({ body }: { body: (v: View) => ReactNode }) {
         onKeyDown={keys}
         className="top-4 left-4 h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] max-w-none translate-x-0 translate-y-0 gap-0 p-0 motion-reduce:transition-none"
       >
-        {/* 題と前後の移り。閉じるボタン(右上)にかからないよう右を空ける */}
-        <div className="flex items-center gap-2 border-b border-line py-2.5 pr-14 pl-4">
-          {n > 1 && (
-            <>
-              <Button variant="outline" size="icon-sm" aria-label="前の図" data-view-prev disabled={i <= 0} onClick={() => move(-1)}>
-                <ChevronLeft />
-              </Button>
-              <Button variant="outline" size="icon-sm" aria-label="次の図" data-view-next disabled={i >= n - 1} onClick={() => move(1)}>
-                <ChevronRight />
-              </Button>
-              <span className="text-xs text-muted-foreground tabular-nums">
-                {i + 1} / {n}
-              </span>
-            </>
-          )}
-          <Layers strokeWidth={2.25} aria-hidden="true" className="ml-1 size-4 flex-none text-primary" />
-          <DialogTitle className="min-w-0">{view?.title}</DialogTitle>
-        </div>
         {view && (
-          <InLayer owner={owner}>
-            <Body key={view.id}>{body(view)}</Body>
-          </InLayer>
+          <Frame key={view.id} title={view.title} i={i} n={n} move={move} owner={owner}>
+            {body(view)}
+          </Frame>
         )}
       </DialogContent>
     </Dialog>
+  )
+}
+
+/**
+ * 1つの図の題・前後の移りと中身。図ごとに作り直す(key)ので、向きを変えられる図(構成図・クラス図など)のときだけ縦・横の切り替えが出る。
+ * 向きは「大きく見る」と同じ保存先から読み書きする(添付の図を開くのは大きく見る画面の中からのことも多く、選んだ向きをそろえる)
+ */
+function Frame({ title, i, n, move, owner, children }: { title: string; i: number; n: number; move: (d: number) => void; owner: Parameters<typeof InLayer>[0]["owner"]; children: ReactNode }) {
+  const { orient, orientable, choose, ctx } = useOrientChoice()
+  return (
+    <>
+      {/* 題と前後の移り・向きの切り替え。閉じるボタン(右上)にかからないよう右を空ける */}
+      <div className="flex items-center gap-2 border-b border-line py-2.5 pr-14 pl-4">
+        {n > 1 && (
+          <>
+            <Button variant="outline" size="icon-sm" aria-label="前の図" data-view-prev disabled={i <= 0} onClick={() => move(-1)}>
+              <ChevronLeft />
+            </Button>
+            <Button variant="outline" size="icon-sm" aria-label="次の図" data-view-next disabled={i >= n - 1} onClick={() => move(1)}>
+              <ChevronRight />
+            </Button>
+            <span className="text-xs text-muted-foreground tabular-nums">
+              {i + 1} / {n}
+            </span>
+          </>
+        )}
+        <Layers strokeWidth={2.25} aria-hidden="true" className="ml-1 size-4 flex-none text-primary" />
+        <DialogTitle className="min-w-0">{title}</DialogTitle>
+        {orientable && <OrientToggle orient={orient} choose={choose} className="ml-auto flex-none" />}
+      </div>
+      <InLayer owner={owner}>
+        <Body>
+          <OrientCtx value={ctx}>{children}</OrientCtx>
+        </Body>
+      </InLayer>
+    </>
   )
 }
 

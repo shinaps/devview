@@ -31,7 +31,7 @@ function ContextMenuContent({ at, className, ...props }: MenuPrimitive.Popup.Pro
 }
 
 function ContextMenuLabel({ className, ...props }: MenuPrimitive.GroupLabel.Props) {
-  return <MenuPrimitive.GroupLabel data-slot="context-menu-label" className={cn("truncate px-1.5 py-1 text-xs font-medium text-muted-foreground", className)} {...props} />
+  return <MenuPrimitive.GroupLabel data-slot="context-menu-label" className={cn("px-1.5 py-1 text-xs font-medium break-words text-muted-foreground", className)} {...props} />
 }
 
 function ContextMenuGroup({ ...props }: MenuPrimitive.Group.Props) {

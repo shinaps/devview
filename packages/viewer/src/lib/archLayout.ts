@@ -253,6 +253,8 @@ export function spreadParallel(paths: Pt[][], boxes: Rect[], zones: Rect[]): voi
   }
 }
 
+/** 背の高いラベルの縁から、自分の線が通っても縁に沿うとみなす幅(nudgeLabels) */
+const PIERCE_IN = 8
 /** 背の高いラベルの箱 b に、i 番目の線より外の線が接する・くぐるか(segsOf は線ごとの区間の矩形) */
 export const touchedByOthers = (b: Rect, i: number, segsOf: Rect[][]) => segsOf.some((ss, j) => j !== i && ss.some((s) => overlap(s, b, 1.5)))
 
@@ -265,13 +267,28 @@ export const touchedByOthers = (b: Rect, i: number, segsOf: Rect[][]) => segsOf.
 export function nudgeLabels(boxes: (Rect | undefined)[], paths: Pt[][], obstacles: Rect[], tall: number, always: (i: number) => boolean = () => false): void {
   const segsOf = paths.map(segRects)
   const touched = (b: Rect, i: number) => touchedByOthers(b, i, segsOf)
+  // 背の高いラベルは、自分の線にも中を貫かせない(線は箱の縁に沿わせる)。箱の中ほどを線が縦に貫くと、注記の囲みを線が突き抜けて見え、
+  // 線とその説明の箱の境目が読めない。縁から PIERCE_IN の内側までは縁に沿うとみなす(ほかの線を避けて 8px おきに試す位置でも、縁に沿う位置を飛ばさない幅)
+  const pierced = (b: Rect, i: number) => b.h > tall && (segsOf[i] ?? []).some((s) => overlap(s, { x: b.x + PIERCE_IN, y: b.y + PIERCE_IN, w: b.w - 2 * PIERCE_IN, h: b.h - 2 * PIERCE_IN }))
   boxes.forEach((b, i) => {
-    if (!b || (b.h <= tall && !always(i)) || !touched(b, i)) return
+    if (!b || (b.h <= tall && !always(i)) || !(touched(b, i) || pierced(b, i))) return
     const own = segsOf[i] ?? []
     const others = boxes.filter((o, j): o is Rect => !!o && j !== i)
-    const ok = (c: Rect) => own.some((s) => overlap(s, c)) && !touched(c, i) && !obstacles.some((o) => overlap(o, c, 4)) && !others.some((o) => overlap(o, c, 4))
+    const ok = (c: Rect) => own.some((s) => overlap(s, c)) && !touched(c, i) && !pierced(c, i) && !obstacles.some((o) => overlap(o, c, 4)) && !others.some((o) => overlap(o, c, 4))
+    // 自分の線に貫かれているだけなら、まず線が縁に沿う所までだけずらす(縁の内側 PIERCE_IN へ。数 px で済み、場所がほとんど変わらないので、
+    // 再生の吹き出しなど、ラベルの場所から決めるものの置き場所も変わらない)
+    const exact = touched(b, i)
+      ? []
+      : own.flatMap((s) => (s.w < 1 ? [s.x - (b.x + b.w - PIERCE_IN) - 0.5, s.x - (b.x + PIERCE_IN) + 0.5].map((dx) => [dx, 0]) : s.h < 1 ? [s.y - (b.y + b.h - PIERCE_IN) - 0.5, s.y - (b.y + PIERCE_IN) + 0.5].map((dy) => [0, dy]) : []))
+    exact.sort((p, q) => Math.abs(p[0] + p[1]) - Math.abs(q[0] + q[1]))
     // 近い所から試す(元の位置から大きく離れると、線の束のどこの説明か追いにくい)
     const steps = [...Array(Math.ceil(b.w / 8))].map((_, k) => (k + 1) * 8)
+    for (const [dx, dy] of exact) {
+      const c = { ...b, x: b.x + dx, y: b.y + dy }
+      if (!ok(c)) continue
+      boxes[i] = c
+      return
+    }
     for (const d of steps)
       for (const [dx, dy] of [[d, 0], [-d, 0], [0, d], [0, -d]]) {
         const c = { ...b, x: b.x + dx, y: b.y + dy }
@@ -286,15 +303,19 @@ export function nudgeLabels(boxes: (Rect | undefined)[], paths: Pt[][], obstacle
  * 縦に流す配置で、何も置かれていない横の帯を keep の高さまで詰める y の写し方。詰める所がなければ undefined。
  * ELK は兄弟のゾーンの間の段に、ゾーンをまたぐ線の曲がる所の分の通り道を取り、ゾーンを詰めた(tighten)後にはその帯が 300px ほど空いたまま残る。
  * blocks は詰めてはいけない縦の範囲(部品・ゾーンの上下の枠・横の線の区間・ELK が置いたラベル)。帯を通るのは縦の線だけなので、縦の線は縮むだけで形は変わらない。
- * 帯の真ん中を削り、上下の物から keep / 2 ずつは空けたままにする
+ * 帯の真ん中を削り、上下の物から keep / 2 ずつは空けたままにする。pad のある物(横の線の区間)は、その物の側だけ pad を空ける:
+ * 線の曲がる所は、続きの手順図などで線ごとに段をずらして何本も並び、間が keep に届かないまま Web と API の間に 300px ほど並んでいた
+ * (部品カタログの F-9)。線どうしの間はラベル1つを縦の線に置ける高さだけ残せばよい
  */
-export function closeGaps(blocks: { lo: number; hi: number }[], keep: number): ((y: number) => number) | undefined {
+export function closeGaps(blocks: { lo: number; hi: number; pad?: number }[], keep: number): ((y: number) => number) | undefined {
   const sorted = [...blocks].sort((a, b) => a.lo - b.lo)
   const cuts: { at: number; d: number }[] = []
   let end = -Infinity
+  let endPad = keep / 2
   for (const b of sorted) {
-    if (Number.isFinite(end) && b.lo - end > keep) cuts.push({ at: end + keep / 2, d: b.lo - end - keep })
-    end = Math.max(end, b.hi)
+    const room = endPad + (b.pad ?? keep / 2)
+    if (Number.isFinite(end) && b.lo - end > room) cuts.push({ at: end + endPad, d: b.lo - end - room })
+    if (b.hi >= end) [end, endPad] = [b.hi, b.hi === end ? Math.max(endPad, b.pad ?? keep / 2) : (b.pad ?? keep / 2)]
   }
   if (!cuts.length) return undefined
   return (y) => {

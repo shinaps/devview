@@ -54,7 +54,7 @@ type Data = Record<`data-${string}`, string | undefined>
  * 続けて隣のボタンに移ったときも待たない。押した後の結果(notice。「コピーしました」など)は、同じツールチップの位置に出す。
  * 読み上げの名前は、ツールチップの文言の前に部品の名前(lead。「構成図の」など)を付けたもの
  */
-export function ToolButton({ lead = "", tip, icon: Icon, notice, pressed, className, onClick, ...data }: { lead?: string; tip: string; icon: LucideIcon; notice?: string; pressed?: boolean; className?: string; onClick: () => void } & Data) {
+export function ToolButton({ lead = "", tip, icon: Icon, notice, className, onClick, ...data }: { lead?: string; tip: string; icon: LucideIcon; notice?: string; className?: string; onClick: () => void } & Data) {
   const [hover, setHover] = useState(false)
   // 押したら名前の札は閉じる(結果の札 notice は別に出す)。開いたダイアログの裏に札が開いたまま残ると、
   // 次に開いたダイアログ(⌘K など)の Esc が先にその札を閉じて、ダイアログが1回で閉じない
@@ -66,11 +66,13 @@ export function ToolButton({ lead = "", tip, icon: Icon, notice, pressed, classN
     <Tooltip
       open={hover || !!notice}
       onOpenChange={(open, d) => {
-        // 閉じたダイアログ(大きく見る画面・画像のダイアログ)からフォーカスが戻っただけのときは出さない。
-        // 出すと、読み手が何もしていないのに札が図の上や上のバーに残り、閉じたあとの操作の邪魔になる。Tab で移ってきたときは出す
+        // ダイアログ(大きく見る画面・画像のダイアログ)が開いて中へ、閉じて外へフォーカスを移しただけのときは出さない。
+        // 出すと、読み手が何もしていないのに札が図の上に残り、次の Esc が札を閉じるのに使われてダイアログが閉じない。同じ所の中を Tab で移ってきたときは出す
         if (open && d.reason === "trigger-focus") {
-          const from = (d.event as FocusEvent | undefined)?.relatedTarget
-          if (!(from instanceof Element) || from.closest('[role="dialog"]')) return
+          const e = d.event as FocusEvent | undefined
+          const from = e?.relatedTarget
+          const here = e?.target instanceof Element ? e.target.closest('[role="dialog"]') : null
+          if (!(from instanceof Element) || from.closest('[role="dialog"]') !== here) return
         }
         setHover(open)
       }}
@@ -78,7 +80,7 @@ export function ToolButton({ lead = "", tip, icon: Icon, notice, pressed, classN
       <TooltipTrigger
         delay={0}
         closeDelay={0}
-        render={<Button variant="outline" size="icon-sm" aria-label={`${lead}${tip}`} aria-pressed={pressed} onClick={press} className={cn("bg-panel shadow-none [&_svg]:size-3.5", className)} {...data} />}
+        render={<Button variant="outline" size="icon-sm" aria-label={`${lead}${tip}`} onClick={press} className={cn("bg-panel shadow-none [&_svg]:size-3.5", className)} {...data} />}
       >
         {notice ? <Check className="text-new" aria-hidden="true" /> : <Icon aria-hidden="true" />}
       </TooltipTrigger>
@@ -91,8 +93,8 @@ export function ToolButton({ lead = "", tip, icon: Icon, notice, pressed, classN
 
 /**
  * 押した状態を持つアイコンだけのボタン(差分の折り返す)。押した状態は、地の色とアイコンの濃さで示す(枠や印を足さない)。
- * tip は今の状態の文言(「折り返す」「折り返さない」)で、ツールチップと読み上げの名前に使う
+ * tip は今の状態の文言(「折り返す」「折り返さない」)で、ツールチップと読み上げの名前に使う。名前が状態を言うので、aria-pressed は付けない(「折り返す、押されていない」のように名前と食い違って読まれる)
  */
 export function ToolToggle({ tip, pressed, icon, onClick, ...data }: { tip: string; pressed: boolean; icon: LucideIcon; onClick: () => void } & Data) {
-  return <ToolButton tip={tip} icon={icon} pressed={pressed} onClick={onClick} className="size-6 border-transparent bg-transparent text-faint hover:border-transparent hover:bg-hover aria-pressed:bg-primary-soft aria-pressed:text-primary" {...data} />
+  return <ToolButton tip={tip} icon={icon} onClick={onClick} className={cn("size-6 border-transparent bg-transparent hover:border-transparent hover:bg-hover", pressed ? "bg-primary-soft text-primary" : "text-faint")} {...data} />
 }
