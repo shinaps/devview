@@ -2556,7 +2556,9 @@ const checkOrient = async () => {
     await settle()
   }
   let sent = false
-  for (let k = 0; k < 4; k++) {
+  // 右の外の手順に着くまで進める(読める大きさで描くと、左の数手順は枠の中にある)
+  const steps = Math.min(12, await ov.locator('[data-player] button[aria-label^="手順 "]').count())
+  for (let k = 0; k < steps && !sent; k++) {
     await ov.locator('[data-player] button[aria-label="次へ"]').click()
     let r
     await until(async () => {
@@ -2580,6 +2582,8 @@ const checkOrient = async () => {
   await until(async () => (await read()).layout !== "RIGHT", 5000)
   await settle()
   const total = Number(/\/\s*(\d+)/.exec(await ov.locator("[data-player] [data-pos]").innerText())?.[1] ?? 0)
+  // 横で進めた手順から始めず、最初の手順から順に進める
+  await ov.locator('[data-player] button[aria-label="手順 1"]').click()
   let stagesSeen = new Set()
   for (let k = 0; k < total; k++) {
     await ov.locator('[data-player] button[aria-label="次へ"]').click()
