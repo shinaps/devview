@@ -8,7 +8,7 @@ import { createContext, memo, useCallback, useContext, useEffect, useId, useMemo
 import { cn, scrollBehavior } from "@/lib/utils"
 import { land } from "../lib/land"
 import { zoneIcon } from "@/lib/cloudIcons"
-import { HAS_TIP, Bubble, CHANGE_BORDER, KindIcon, Pill, ProviderTag, ReviewMark, STRUCK, StatusPill, TimerTag, timerTagWidth } from "../components/parts"
+import { HAS_TIP, Bubble, KindIcon, Pill, ProviderTag, ReviewMark, STRUCK, StatusPill, TimerTag, timerTagWidth } from "../components/parts"
 import { overlap, segRects, type Pt, type Rect } from "../lib/geom"
 import type { Obstacles } from "../lib/place"
 import { Thumb, useFocusFollow, ZoomBand, ZoomButtons } from "../components/ZoomPane"
@@ -1374,9 +1374,13 @@ const reviewMark = (c: Spec["components"][number], status?: ReviewStatusKind) =>
 
 /* ---------- ノードと線 ---------- */
 
-const NODE_CHANGE = { ...CHANGE_BORDER, removed: `${CHANGE_BORDER.removed} bg-soft` }
 /**
- * 障害の振り返りでの部品の状態。新規・変更の縁の色(border)とは別に、外側の太い輪(ring)で出す(両方付いても見分けられるように)。
+ * 部品の箱の新規・変更・削除は、箱の角のピルで示し、縁は色を付けない(ピル・縁・線の色で同じことを3重に塗ると、色の多い図になる)。
+ * 削除する箱だけは、ピルに加えて破線の縁と薄い地にする(消える部品が図の形でも分かるように。色ではなく形で)
+ */
+const NODE_CHANGE: Record<ChangeKind, string> = { new: "", modified: "", removed: "border-dashed bg-soft" }
+/**
+ * 障害の振り返りでの部品の状態。外側の太い輪(ring)で出す(削除の破線の縁と両方付いても見分けられるように)。
  * ring は箱の大きさを変えないので、配置(compSize)はそのまま
  */
 const NODE_STATUS = {
@@ -1441,9 +1445,10 @@ const CompNode = memo(function CompNode({ data }: NodeProps<Node<CompData>>) {
         <KindIcon kind={data.kind} icon={data.icon} />
         <span className="flex min-w-0 flex-col">
           {/* 箱の大きさは文字を測って決めている(compSize)。入らない分は折り返す。英数字の語は途中で切らない */}
+          {/* 説明の印(点線の下線)は大きく見る画面だけ。縮図では名前に指を置いても吹き出しは出ず、図全体が開くための押せる所なので、印の約束が守られない */}
           {/* 削除する部品も名前は普通に出す(取り消し線を引くと読みにくい。削除は右上の札と箱の色で分かる) */}
           {/* 行は配置のときに語の切れ目で分けてある(wrapLines)。ブラウザに折り返させると、測った行と描いた行がずれ、語の途中で折れる */}
-          <span data-text="name" data-has-tip={data.desc ? "" : undefined} className={cn("min-w-0 text-base font-semibold", data.desc && HAS_TIP, thumb && "cursor-zoom-in")}>
+          <span data-text="name" data-has-tip={data.desc ? "" : undefined} className={cn("min-w-0 text-base font-semibold", data.desc && !thumb && HAS_TIP, thumb && "cursor-zoom-in")}>
             <Lines lines={data.nameLines} />
           </span>
           <span data-text="tech" className="min-w-0 text-sm text-muted-foreground">
@@ -2585,7 +2590,7 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
       </ReactFlow>
       </JumpCtx>
       </SceneCtx>
-      {all && laid && <Legend spec={all.spec} back={edges.some((e) => e.data?.back)} flow={!!route} reviews={[...new Set(nodes.flatMap((n) => (n.type === "comp" && (n.data as CompData).review ? [(n.data as CompData).review!] : [])))]} />}
+      {all && laid && <Legend spec={all.spec} back={edges.some((e) => e.data?.back)} reviews={[...new Set(nodes.flatMap((n) => (n.type === "comp" && (n.data as CompData).review ? [(n.data as CompData).review!] : [])))]} />}
     </div>
   )
   if (thumb)
@@ -2608,15 +2613,14 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
 }
 
 /**
- * 色の凡例。部品の状態(障害・劣化)と変更の区分(新規・変更・削除)のうち、この図で使っているものだけを、箱と同じ縁の色の見本で出す。
- * 札の文字だけでは輪や縁の色の意味が読み取れず、本文で説明するしかなかったため。
+ * 色の凡例。部品の状態(障害・劣化)のうち、この図で使っているものだけを、箱と同じ輪の色の見本で出す。
+ * 札の文字だけでは輪の色の意味が読み取れず、本文で説明するしかなかったため。
+ * 新規・変更・削除の見本は出さない(箱の縁に色を付けず、角のピルの文字だけで示すので、見本はピルの繰り返しになる。NODE_CHANGE)。
  * 枠の下の端の帯(枠の下に足した高さ FRAME_EXTRA)に1行で置き、位置は動かさない(部品の配置で角を跳ぶと、どこを見ればよいか毎回探す)。
  * 箱の枠は付けない(図の枠の中の枠になる)。大きく見る画面で動かした図が帯の下を通っても読めるよう、帯には地を敷く。
- * 手順図(flow)では新規・変更の見本を出さない。部品の箱のピルと同じことの繰り返しで、線の見本(削除する線・戻り・非同期)だけが図から読めないため
  */
-function Legend({ spec, back, flow, reviews }: { spec: Spec; back: boolean; flow: boolean; reviews: ReviewStatusKind[] }) {
+function Legend({ spec, back, reviews }: { spec: Spec; back: boolean; reviews: ReviewStatusKind[] }) {
   const statuses = (["down", "degraded"] as const).filter((k) => spec.components.some((c) => c.status === k))
-  const changes = flow ? [] : (["new", "modified", "removed"] as const).filter((k) => spec.components.some((c) => c.change === k))
   // 線の種類も、この図で使っているものだけ出す(破線が非同期だと図から読めず、本文で説明するしかなかったため)
   const ids = new Set(spec.components.map((c) => c.id))
   const drawn = spec.connections.filter((k) => ids.has(k.from) && ids.has(k.to))
@@ -2625,7 +2629,7 @@ function Legend({ spec, back, flow, reviews }: { spec: Spec; back: boolean; flow
     ...(drawn.some((k) => k.change === "removed") ? [{ key: "line-removed", label: "削除する線", dash: REMOVED_DASH, color: "var(--color-err)" }] : []),
     ...(back ? [{ key: "line-back", label: "戻り", dash: undefined, color: "var(--color-edge)", open: true }] : []),
   ]
-  if (!statuses.length && !changes.length && !lines.length && !reviews.length) return null
+  if (!statuses.length && !lines.length && !reviews.length) return null
   const item = (key: string, label: string, swatch: string) => (
     <span key={key} data-legend-item={key} className="flex items-center gap-1.5">
       <span aria-hidden="true" className={cn("size-3 flex-none rounded-[3px] border border-line-2 bg-raised", swatch)} />
@@ -2636,7 +2640,6 @@ function Legend({ spec, back, flow, reviews }: { spec: Spec; back: boolean; flow
     <div data-legend="bl" className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center bg-panel px-3" style={{ height: FRAME_EXTRA }}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-fine font-medium text-muted-foreground">
         {statuses.map((k) => item(k, STATUS_LABEL[k], NODE_STATUS[k]))}
-        {changes.map((k) => item(k, CHANGE_LABEL[k], NODE_CHANGE[k]))}
         {/* 実装レビューの印(箱の中の丸)も、図で使っている状態だけ並べる(印の意味が、指を置いたときの title でしか読めなかったため) */}
         {(["ok", "diff", "missing"] as const).filter((k) => reviews.includes(k)).map((k) => (
           <span key={`review-${k}`} data-legend-item={`review-${k}`}>

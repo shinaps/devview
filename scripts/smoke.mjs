@@ -2443,9 +2443,10 @@ const checkArchFit = async ([file, width, height], page) => {
       const legend = a.querySelector("[data-legend]")
       const items = legend ? [...legend.querySelectorAll("[data-legend-item]")].map((e) => e.dataset.legendItem) : []
       const statuses = [...new Set(comps.map((c) => c.dataset.status).filter(Boolean))].sort()
-      const changes = [...new Set(comps.map((c) => c.dataset.change).filter(Boolean))].sort()
       if (statuses.join() !== items.filter((k) => k === "down" || k === "degraded").sort().join()) bad.push(`凡例の状態(${items.join("・")})が図で使っている状態(${statuses.join("・")})と合わない`)
-      if (changes.join() !== items.filter((k) => k !== "down" && k !== "degraded" && !k.startsWith("line-") && !k.startsWith("review-")).sort().join()) bad.push(`凡例の変更の区分(${items.join("・")})が図で使っている区分(${changes.join("・")})と合わない`)
+      // 新規・変更・削除は箱の角のピルの文字で示し、箱の縁に色を付けないので、凡例に見本を出さない(ピルの繰り返しになる)
+      if (items.some((k) => k === "new" || k === "modified" || k === "removed")) bad.push(`凡例に新規・変更・削除の見本がある(${items.join("・")})`)
+      for (const c of comps) if (c.dataset.change && c.dataset.change !== "removed" && getComputedStyle(c).borderTopColor !== getComputedStyle(comps.find((x) => !x.dataset.change && !x.dataset.status) ?? c).borderTopColor) bad.push(`${c.dataset.ref} の箱の縁が、変更の区分で色づく(ピルと二重)`)
       // 線の種類(非同期の破線・削除する線の細かい破線・戻りの白抜きの矢じり)も、図で使っているものだけが凡例に出る
       const edgePaths = [...a.querySelectorAll(".react-flow__edge-path")]
       const dash = (d) => edgePaths.some((e) => e.style.strokeDasharray.replace(/px|,/g, "").replace(/\s+/g, " ").trim() === d)
@@ -3117,6 +3118,7 @@ const thumbFaults = (page, opts = {}) =>
       const stops = [...t.querySelectorAll('[tabindex]:not([tabindex^="-"])')].filter((e) => !e.matches("a, button, [data-impacts], [data-impacts] *"))
       if (stops.length) out.push(`${name}: 縮図の中に開けない選べる所がある(${stops[0].getAttribute("aria-label") ?? stops[0].tagName})`)
       if ([...t.querySelectorAll("[data-has-tip]")].some((e) => getComputedStyle(e).cursor === "help")) out.push(`${name}: 縮図の中に説明の「?」の形が出る`)
+      if ([...t.querySelectorAll("[data-has-tip]")].some((e) => getComputedStyle(e).textDecorationLine.includes("underline"))) out.push(`${name}: 縮図の中に説明の印(点線の下線)が出る(縮図では吹き出しが出ない)`)
     }
     if (document.querySelector("main [data-player]")) out.push("本文に手順図の再生の操作がある")
     if (document.querySelector('main [aria-label="キャンバス操作"]')) out.push("本文に図の拡大縮小のボタンがある")
