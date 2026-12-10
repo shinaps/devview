@@ -5798,7 +5798,8 @@ const jobs = [
     // 文書ごとの箱の文字・線は、通常の表示の「図の文字」「線のラベル」と重なるので全部の確かめだけ(単独の icon・cloudicon・catalog は速い確かめでも見る)
   ...[1440, 1280].flatMap((w) => [0, 1, 2].map((k) => full([`arch ${w} ${k + 1}/3`, () => eachDoc("arch", { width: w, height: 1000 }, archDocs.map((f) => join(root, `${f}.json`)), k, 3, (f, page) => checkArch([`${f.split("/").pop().replace(/\.json$/, "")}.html`, w], page)), smokeHtml]))),
   ["saga", checkSaga],
-  ...["saga-bus.html", "saga.html"].flatMap((f) => [1440, 1280].map((w) => (w === 1440 ? (x) => x : full)([`flow-cover ${f} ${w}`, () => checkFlowCover(f, w)]))),
+  // saga-bus は saga と同じ確かめを部品の多い図で繰り返すので、全部の確かめだけで走らせる(速い確かめを30秒に収めるため)
+  ...["saga-bus.html", "saga.html"].flatMap((f) => [1440, 1280].map((w) => (w === 1440 && f === "saga.html" ? (x) => x : full)([`flow-cover ${f} ${w}`, () => checkFlowCover(f, w)]))),
   ...["sso.html", "saga.html", "saga-bus.html"].flatMap((f) => [1440, 800].map((w) => (w === 1440 ? (x) => x : full)([`flow-align ${f} ${w}`, () => checkFlowAlign(f, w)]))),
   ["文法", checkGrammars],
   ["flow-branch", checkFlowBranch],
