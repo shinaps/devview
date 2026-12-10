@@ -2,6 +2,7 @@ import type { FigureNode } from "@shinaps/devview-schema"
 import { useLayoutEffect, useRef, useState } from "react"
 import { cssWidth, FONT, rem, useFontsVersion } from "../../lib/measure"
 import { cn } from "@/lib/utils"
+import { HScroll } from "@/components/parts"
 import { color, FRAME, useWidth } from "./common"
 
 const leaves = (n: FigureNode): number => (n.children.length ? n.children.reduce((a, c) => a + leaves(c), 0) : 1)
@@ -108,7 +109,8 @@ export function MindMap({ root }: { root: FigureNode }) {
         className={cn(
           "shrink-0 rounded-md border bg-panel px-2.5 py-1 text-sm leading-snug [overflow-wrap:anywhere]",
           level === 1 ? "border-2 font-medium text-ink" : "border-line text-ink",
-          side === "left" ? "text-right" : "text-left",
+          // 左の枝も字は左揃え(箱は右に寄せる)。右揃えにすると、折り返した行の頭が揃わず読みにくい
+          "text-left",
         )}
         style={{ maxWidth: (side === "left" ? widthL : widthR)[level], ...(level === 1 ? { borderColor: c } : {}) }}
       >
@@ -121,7 +123,8 @@ export function MindMap({ root }: { root: FigureNode }) {
   )
   // 色は右の枝から書いた順に付ける(左の枝は右の続きの色)
   return (
-    <figure ref={frame} data-figure="mindmap" className={cn(FRAME, "overflow-x-auto px-4 py-4")}>
+    <figure ref={frame} data-figure="mindmap" className={cn(FRAME, "px-4 py-4")}>
+      <HScroll>
       <div ref={inner} className="relative mx-auto flex w-max min-w-full items-center justify-center" style={{ gap: BRANCH_GAP }}>
         {/* 線の SVG は中身の枠いっぱいに置く(中身の大きさを測って幅を決めると、SVG 自身がその大きさに入って縮まなくなる) */}
         <svg aria-hidden="true" className="pointer-events-none absolute inset-0 size-full overflow-visible">
@@ -135,6 +138,7 @@ export function MindMap({ root }: { root: FigureNode }) {
         </div>
         {right.length > 0 && <div className="flex flex-col items-start gap-3">{right.map((c, i) => branch(c, `r${i}`, "root", color(i), 1, "right"))}</div>}
       </div>
+      </HScroll>
     </figure>
   )
 }
@@ -167,7 +171,8 @@ export function Wbs({ root }: { root: FigureNode }) {
     </li>
   )
   return (
-    <figure ref={frame} data-figure="wbs" className={cn(FRAME, "px-4 py-4", scroll && "overflow-x-auto")}>
+    <figure ref={frame} data-figure="wbs" className={cn(FRAME, "px-4 py-4")}>
+      <HScroll>
       <div className="flex flex-col items-center" style={scroll ? { minWidth: n * WBS_COL_MIN } : undefined}>
         <div data-wbs-node="0" className="max-w-[24rem] rounded-lg border-2 border-primary bg-primary-soft px-3.5 py-2 text-center text-base leading-snug font-semibold text-ink [overflow-wrap:anywhere]">
           {root.name}
@@ -200,6 +205,7 @@ export function Wbs({ root }: { root: FigureNode }) {
           </>
         )}
       </div>
+      </HScroll>
     </figure>
   )
 }

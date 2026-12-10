@@ -2,6 +2,7 @@ import type { Kanban as KanbanData } from "@shinaps/devview-schema"
 import { ChevronDown, ChevronsDown, ChevronsUp, ChevronUp, Equal, UserRound } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Markdown } from "../components/Markdown"
+import { HScroll } from "../components/parts"
 import { cn } from "../lib/utils"
 import { LaneAttach } from "./LaneAttach"
 
@@ -21,7 +22,8 @@ const PRIORITY = [
 export function Kanban({ kanban }: { kanban: KanbanData }) {
   const cols = kanban.columns
   return (
-    <figure data-kanban className="overflow-x-auto rounded-xl border border-line bg-panel p-3">
+    <figure data-kanban className="rounded-xl border border-line bg-panel p-3">
+      <HScroll>
       <div className="grid gap-3 text-sm" style={{ gridTemplateColumns: `repeat(${cols.length}, minmax(10rem, 1fr))` }}>
         {cols.map((c, k) => (
           <section key={k} data-kanban-column={c.name} className="flex min-w-0 flex-col gap-2 rounded-lg bg-soft p-2">
@@ -65,6 +67,7 @@ export function Kanban({ kanban }: { kanban: KanbanData }) {
           </section>
         ))}
       </div>
+      </HScroll>
     </figure>
   )
 }

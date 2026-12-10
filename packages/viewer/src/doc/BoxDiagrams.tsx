@@ -1,7 +1,7 @@
 import type { ChangeKind, ClassModel, ModelBox, ModelMember, ModelRelation, RequirementDiagram, UseCaseDiagram, View } from "@shinaps/devview-schema"
 import { Boxes, ClipboardList, PersonStanding, Waypoints } from "lucide-react"
 import { useState, type ReactNode } from "react"
-import { Change, DIFF_BG, DIFF_NUM, STRUCK } from "../components/parts"
+import { Change, STRUCK } from "../components/parts"
 import { Prose } from "../components/Markdown"
 import { useFitLayout, ZoomPane } from "../components/ZoomPane"
 import { BOX_TONE, endMark, layoutGraph, LINE_TONE, measureText, type EndMark, type GEdge, type GGroup, type GLaid, type GNode } from "../lib/boxGraph"
@@ -150,6 +150,10 @@ function GraphCanvas({ laid, hover, setHover }: { laid: GLaid & { g: Graph }; ho
                 {marks.map((m, i) => (
                   <path key={i} data-mark d={m.d} fill={m.fill === "line" ? "currentColor" : m.fill === "panel" ? "var(--color-panel)" : "none"} stroke="currentColor" strokeWidth={1.5} strokeLinejoin="round" />
                 ))}
+                {/* 線に重ねた札(関係の名前)は、下を通る線を地の色で切る(札がその線の途中にあると読める) */}
+                {l.labels.filter((t) => t.at === "center").map((t, i) => (
+                  <rect key={`bg${i}`} x={t.x} y={t.y} width={t.w} height={t.h} rx={rem(0.25)} fill="var(--color-panel)" />
+                ))}
                 {l.labels.map((t, i) => (
                   <text key={i} data-label={t.at} x={t.x + t.w / 2} y={t.y + t.h / 2} textAnchor="middle" dominantBaseline="central" {...HALO} className={cn("text-fine font-semibold", on ? "fill-primary" : "fill-muted-foreground")}>
                     {t.text}
@@ -189,7 +193,6 @@ const COMP_PY = rem(0.375)
 const BADGE = rem(1.5)
 const GAP = rem(0.5)
 const PILL = rem(3.25)
-const MARK = rem(1)
 const DESC_MAX = rem(16)
 const DESC = "font-sans text-fine font-normal text-muted-foreground wrap-anywhere whitespace-normal"
 const DESC_PB = rem(0.5)
@@ -249,17 +252,19 @@ function memberSegs(m: ModelMember, object: boolean, method: boolean): Seg[] {
 }
 const segText = (s: Seg[]) => s.map((x) => x.text).join("")
 
-const changeMark = (c?: ChangeKind) => (c === "new" ? "+" : c === "removed" ? "-" : c === "modified" ? "~" : " ")
+/**
+ * 変わった行の印は、地の色と左の縦帯だけにする。行の頭の +・-・~ は可視性の記号(+ - # ~)と並んで「+ +」「~ -」と読めてしまうので、
+ * 頭の記号は可視性に譲る
+ */
+const ROW_TONE: Record<ChangeKind, string> = {
+  new: "bg-new/10 shadow-[inset_3px_0_0_var(--color-new)]",
+  removed: "bg-err/10 shadow-[inset_3px_0_0_var(--color-err)]",
+  modified: "bg-mod/10 shadow-[inset_3px_0_0_var(--color-mod)]",
+}
 
-function MemberRow({ m, object, method, marks }: { m: ModelMember; object: boolean; method: boolean; marks: boolean }) {
-  const k = m.change === "new" ? "+" : m.change === "removed" ? "-" : " "
+function MemberRow({ m, object, method }: { m: ModelMember; object: boolean; method: boolean }) {
   return (
-    <div data-member={m.name} data-change={m.change} className={cn("flex items-center font-mono text-sm whitespace-pre", DIFF_BG[k])} style={{ height: ROW_H, paddingInline: PX, paddingLeft: marks ? 0 : PX }}>
-      {marks && (
-        <span aria-hidden="true" className={cn("flex-none text-center select-none", m.change === "modified" ? "text-mod" : DIFF_NUM[k])} style={{ width: MARK + PX / 2 }}>
-          {changeMark(m.change).trim()}
-        </span>
-      )}
+    <div data-member={m.name} data-change={m.change} className={cn("flex items-center font-mono text-sm whitespace-pre", m.change && ROW_TONE[m.change])} style={{ height: ROW_H, paddingInline: PX }}>
       <span className={cn(m.static && "underline", m.change === "removed" && STRUCK)}>
         {memberSegs(m, object, method).map((s, i) => (
           <span key={i} data-old={s.tone === "old" ? "" : undefined} className={cn(s.tone === "vis" && "text-faint", s.tone === "name" && "font-medium text-ink", s.tone === "type" && "text-muted-foreground", s.tone === "old" && cn("text-faint", STRUCK), s.tone === "new" && WORD_NEW)}>
@@ -283,7 +288,6 @@ const headH = (b: ModelBox) => HEAD_H + (BOX_KIND[b.kind].stereo || (b.change ==
 function ClassBox({ b, w, descH }: { b: ModelBox; w: number; descH: number }) {
   const k = BOX_KIND[b.kind]
   const object = b.kind === "object"
-  const marks = [...b.attrs, ...b.methods].some((m) => m.change)
   const renamed = b.change === "modified" && b.before?.name && b.before.name !== (b.name ?? b.id)
   const stereo = b.change === "modified" && b.before?.kind && b.before.kind !== b.kind ? BOX_KIND[b.before.kind].stereo ?? b.before.kind : undefined
   return (
@@ -314,14 +318,14 @@ function ClassBox({ b, w, descH }: { b: ModelBox; w: number; descH: number }) {
       {b.attrs.length > 0 && (
         <div className={cn(b.desc && "border-t border-line")} style={{ paddingBlock: COMP_PY }}>
           {b.attrs.map((m, i) => (
-            <MemberRow key={i} m={m} object={object} method={false} marks={marks} />
+            <MemberRow key={i} m={m} object={object} method={false} />
           ))}
         </div>
       )}
       {b.methods.length > 0 && (
         <div className="border-t border-line" style={{ paddingBlock: COMP_PY }}>
           {b.methods.map((m, i) => (
-            <MemberRow key={i} m={m} object={object} method marks={marks} />
+            <MemberRow key={i} m={m} object={object} method />
           ))}
         </div>
       )}
@@ -339,11 +343,10 @@ function ClassDiagram({ m }: { m: ClassModel }) {
     const roots = new Set(m.boxes.filter((b) => b.kind === "aggregate").map((b) => b.id))
     const nodes = m.boxes.map((b) => {
       const k = BOX_KIND[b.kind]
-      const marks = [...b.attrs, ...b.methods].some((x) => x.change)
       const renamed = b.change === "modified" && b.before?.name && b.before.name !== (b.name ?? b.id) ? textWidth(b.before.name, FONT.sm, 400) + GAP : 0
       const stereo = (k.stereo ? textWidth(k.stereo, FONT.fine, 400) + GAP : 0) + (b.change === "modified" && b.before?.kind && b.before.kind !== b.kind ? textWidth(BOX_KIND[b.before.kind].stereo ?? b.before.kind, FONT.fine, 400) + rem(0.25) : 0)
       const head = PX * 2 + BADGE + GAP + Math.max(renamed + textWidth(boxName(b), FONT.base, 600) + (b.change ? GAP + PILL : 0), stereo)
-      const rows = [...b.attrs.map((x) => memberSegs(x, b.kind === "object", false)), ...b.methods.map((x) => memberSegs(x, false, true))].map((s) => textWidth(segText(s), FONT.sm, 500, true) + PX * 2 + (marks ? MARK : 0) + rem(0.5))
+      const rows = [...b.attrs.map((x) => memberSegs(x, b.kind === "object", false)), ...b.methods.map((x) => memberSegs(x, false, true))].map((s) => textWidth(segText(s), FONT.sm, 500, true) + PX * 2 + rem(0.5))
       // 測った幅と描いた幅のわずかな差で最後の1字だけ次の行に落ちないよう、少し余らせる
       const descW = b.desc ? Math.min(DESC_MAX, textWidth(plain(b.desc), FONT.fine, 400) + 4) + PX * 2 + 2 : 0
       const w = Math.ceil(Math.max(rem(9), head, descW, ...rows))

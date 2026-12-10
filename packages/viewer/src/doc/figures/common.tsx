@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react"
+import { createContext, useContext, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react"
 import { cssWidth, rem } from "../../lib/measure"
 import { cn } from "@/lib/utils"
 
@@ -12,6 +12,20 @@ import { cn } from "@/lib/utils"
  */
 export const SERIES = ["var(--color-series-1)", "var(--color-series-2)", "var(--color-series-3)", "var(--color-series-4)", "var(--color-series-5)", "var(--color-series-6)"]
 export const color = (i: number) => SERIES[i % SERIES.length]
+/** 系列の色を使い切った後の区分と、いくつもの区分が混ざる節・帯の色(色を繰り返すと、違う区分が同じ色に見える) */
+export const NEUTRAL = "var(--color-faint)"
+
+/**
+ * 文書の中で、区分の名前ごとに決めた色(サンキーの区分の節・ツリーマップの一番上のまとまり)。同じ文書の別の図でも、同じ名前は同じ色にする
+ * (「本番」がサンキーでは緑、ツリーマップでは青、と読み違えないように)。決め方は figures/index.tsx の docNameColors
+ */
+const NameColors = createContext<Map<string, string> | null>(null)
+export const NameColorProvider = NameColors.Provider
+/** 名前の色。文書の色の表になければ、図の中の i 番目の区分として系列の色の順(7つ目からは中立の色)にする */
+export function useNameColor() {
+  const m = useContext(NameColors)
+  return (name: string, i: number) => m?.get(name) ?? (i < SERIES.length ? SERIES[i] : NEUTRAL)
+}
 
 /** 図の枠。ほかのグラフ(```chart)と同じ角・線・面 */
 export const FRAME = "rounded-xl border border-line bg-panel"
