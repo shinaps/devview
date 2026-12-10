@@ -27,7 +27,7 @@ export function TopBar({ onSearch }: { onSearch: () => void }) {
           className="grid size-5.5 flex-none place-items-center rounded-md bg-primary"
           aria-hidden="true"
         >
-          <svg viewBox="0 0 16 16" className="size-3.5 fill-none stroke-white stroke-[1.6] [stroke-linecap:round]">
+          <svg viewBox="0 0 16 16" className="size-3.5 fill-none stroke-primary-foreground stroke-[1.6] [stroke-linecap:round]">
             <rect x="2" y="3" width="5" height="4" rx="1.2" />
             <rect x="9" y="9" width="5" height="4" rx="1.2" />
             <path d="M7 5h2.5a1.5 1.5 0 0 1 1.5 1.5V9" />
