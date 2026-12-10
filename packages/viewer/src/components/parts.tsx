@@ -640,7 +640,7 @@ function DiffHunk({ rows, sides, numW }: { rows: DiffLine[]; sides: ("left" | "r
     const input = ["wheel", "pointerdown", "keydown", "touchstart"] as const
     for (const e of input) el.addEventListener(e, touch, { passive: true })
     const fit = () => touched || fitHunk(panes)
-    fit()
+    // 最初の合わせは ResizeObserver の最初の知らせで行う(描いた直後にまとめて来る。描く途中で見出しごとに配置を測らせない)
     let live = true
     document.fonts?.ready.then(() => live && fit())
     // 枠の幅と、行の幅(文字の読み込みで変わる)の変化で合わせ直す
