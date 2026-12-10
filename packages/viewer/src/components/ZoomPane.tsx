@@ -52,22 +52,21 @@ const AIMS: Omit<Aim, "aspect" | "width">[] = [{ dir: "RIGHT" }, { dir: "DOWN" }
  * 幅の変化は少し待ってからまとめて配置し直す(列の境目をドラッグしている間に何度も計算しない)。
  * 読み手が図を拡大・移動したら、その後は幅が変わっても配置し直さない(見ていた所を見失わないため。onMove を ZoomPane に渡す)。
  * 大きく見る画面では縦・横を切り替えられる(make が流す向き aim.dir で配置を変える図はどれも)。縦を選んだら縦に流す配置だけ、横を選んだら横に流す配置だけを作る(wide を ZoomPane に渡す)。
- * orient: false は、配置が流す向きに依らない図(ER 図は列の幅だけで決まる)。切り替えても同じ配置なので、切り替えの操作を出さない。
  *
  * 拡大縮小のあと(と、動かしたあとに枠の幅が変わったとき)は、今の倍率で枠に見える範囲(枠の幅・高さ ÷ 倍率)に合わせて配置を選び直す(onSettle を ZoomPane に渡す)。
- * 候補は最初に選んだ配置と、見える範囲の幅で横に流した配置(ER 図は見える範囲の幅に詰めた配置)。片方だけ入ればそれに、両方入れば線を短く・曲がり少なくたどれるほう
+ * 候補は最初に選んだ配置と、見える範囲の幅で横に流した配置。片方だけ入ればそれに、両方入れば線を短く・曲がり少なくたどれるほう
  * (cost。横が1割増しまでなら横)に、どちらも入らなければ今のまま。大きく見る画面で縦・横を手で選んでいれば選び直さない。
  * 組み替えたら倍率と枠の高さを保ち(hold)、見えていた所の真ん中にあった要素(points)が同じ所に来るよう置く
  */
 export function useFitLayout<L extends { width: number; height: number }>(
   key: string,
   make: (aim: Aim) => Promise<L>,
-  opts: { orient?: boolean; cost?: (l: L) => number; points?: (l: L) => Map<string, { x: number; y: number }> } = {},
+  opts: { cost?: (l: L) => number; points?: (l: L) => Map<string, { x: number; y: number }> } = {},
 ) {
   const ref = useRef<HTMLDivElement>(null)
   const overlay = useZoomFrameHeight()
   const { orient, register } = useOrient()
-  const orientable = opts.orient !== false && overlay !== null
+  const orientable = overlay !== null
   const wide = orientable && orient === "right"
   const down = orientable && orient === "down"
   useEffect(() => {

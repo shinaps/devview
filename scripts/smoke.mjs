@@ -2540,7 +2540,7 @@ const checkOrient = async () => {
 // - 横に流す配置なら入る倍率まで縮めると横に組み替わり、等倍に戻すと縦(最初の配置)に戻る
 // - 組み替えの前後で、見えていた所の真ん中にあった部品は画面の中にある
 // - 大きく見る画面で縦を手で選んでいれば、縮めても組み替わらない
-// - ER 図も、縮めると見える範囲の幅に詰め直し(横に広がる)、等倍に戻すと元の幅に戻る
+// - ER 図も、横(参照の深さごとの列)が入る倍率まで縮めると横に組み替わり、等倍に戻すと元の幅に戻る
 // Ctrl + ホイールの倍率は掛け算なので、同じ量を逆に回すと元の倍率に戻る
 const checkZoomRelayout = async () => {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" })
@@ -2615,10 +2615,10 @@ const checkZoomRelayout = async () => {
   // 元の幅は配置が落ち着いてから測る(箱が出た直後は詰め直しの途中で、重い機械では途中の幅を元の幅と取り違えた)
   await still(width)
   const w0 = await width()
-  await wheelZoom(er.locator('[role="group"][aria-label="ER図"]'), 30)
-  if (!(await until(async () => (await width()) > w0 * 1.2, 3000))) fail(`ER 図を縮めても、見える範囲の幅に詰め直さない(幅 ${w0} → ${await width()})`)
+  await wheelZoom(er.locator('[role="group"][aria-label="ER図"]'), 30, 5)
+  if (!(await until(async () => (await width()) > w0 * 1.2, 3000))) fail(`ER 図を縮めても、横に組み替わらない(幅 ${w0} → ${await width()})`)
   await view.waitFor()
-  await wheelZoom(er.locator('[role="group"][aria-label="ER図"]'), -30)
+  await wheelZoom(er.locator('[role="group"][aria-label="ER図"]'), -30, 5)
   if (!(await until(async () => (await width()) === w0, 3000))) fail(`ER 図を等倍に戻しても、元の幅に戻らない(${w0} → ${await width()})`)
   await ctx.close()
 }
@@ -2775,17 +2775,17 @@ const checkErLayout = async (shared) => {
   await until(async () => (await ov.locator("[data-copy]").count()) >= 10, 5000).catch(() => {})
   await page.waitForTimeout(400)
   const o = await ov.evaluate((e) => {
-    const f = e.querySelector('[role="group"]').getBoundingClientRect()
+    const f = e.querySelector('[role="group"][aria-label="ER図"]').getBoundingClientRect()
     const v = e.querySelector("[data-zoom-view]").getBoundingClientRect()
     return { inside: v.left >= f.left - 1 && v.right <= f.right + 1 && v.top >= f.top - 1 && v.bottom <= f.bottom + 1, top: v.top - f.top, mid: v.left + v.width / 2 - (f.left + f.width / 2) }
   })
   if (!o.inside && (o.top < 0 || o.top > 40 || Math.abs(o.mid) > 2)) fail(`大きく見るで開いた直後に、全体が枠に入らず、図の上端・中央からも始まらない(上 ${Math.round(o.top)}px・中心のずれ ${Math.round(o.mid)}px)`)
-  // ER 図の配置は流す向きに依らないので、縦・横の切り替えは出さない。縮めて枠に入ったら、枠の真ん中に置く(ボタンは枠の外の帯)
-  if (await ov.locator("[data-orient-toggle]").count()) fail("大きく見た ER 図に、効かない縦・横の切り替えが出る")
+  // ER 図も縦・横を切り替えられる(切り替えると配置が変わることは er-straight で見る)。縮めて枠に入ったら、枠の真ん中に置く(ボタンは枠の外の帯)
+  if (!(await ov.locator("[data-orient-toggle]").count())) fail("大きく見た ER 図に縦・横の切り替えがない")
   for (let i = 0; i < 5; i++) await ov.locator('[data-zoom-band] [aria-label="縮小"]').click()
   const mid = () =>
     ov.evaluate((e) => {
-      const f = e.querySelector('[role="group"]').getBoundingClientRect()
+      const f = e.querySelector('[role="group"][aria-label="ER図"]').getBoundingClientRect()
       const v = e.querySelector("[data-zoom-view]").getBoundingClientRect()
       const g = [v.left - f.left, f.right - v.right, v.top - f.top, f.bottom - v.bottom]
       return Math.min(...g) >= -1 && Math.abs(g[0] - g[1]) <= 4 && Math.abs(g[2] - g[3]) <= 4 ? true : g.map(Math.round).join(",")
@@ -2886,7 +2886,8 @@ const checkErLayout = async (shared) => {
   }
   if (!(await page.locator('main [data-block="er"] g[data-change="removed"]').count())) fail("er-moved.html に削除する関係の線がない")
   // buddies に buddy_builtins と buddy_profiles がつながる ER 図: 揃えられる線は曲がりが0。
-  // 本文の列(2列)では片方の列に2つが縦に並ぶので、揃うのは1本(もう1本は2回曲がる)。大きく見る(3列)では buddies が真ん中に来て、2本とも直線
+  // 本文の列(縦の2列)では片方の列に2つが縦に並ぶので、揃うのは1本(もう1本は2回曲がる)。大きく見て横を選ぶと、参照される側から左に
+  // buddy_builtins・buddies・buddy_profiles の3列になり、buddies が真ん中に来て、2本とも直線。縦に戻すと、縦長の配置に戻る
   const bends = (root) => root.evaluate((e) => Object.fromEntries([...e.querySelectorAll("g[data-rel]")].map((g) => [g.dataset.rel, (g.querySelector("path").getAttribute("d").match(/Q/g) ?? []).length])))
   await page.goto(base + "er-straight.html")
   const straight = page.locator('main [data-block="er"]').first()
@@ -2896,11 +2897,17 @@ const checkErLayout = async (shared) => {
   await straight.locator(":scope > [data-expand]").click()
   const sov = page.locator("[data-overlay]")
   await sov.locator("g[data-rel]").nth(1).waitFor({ timeout: 5000 }).catch(() => {})
-  await page.waitForTimeout(300)
+  const aspect = () => sov.evaluate((e) => { const v = e.querySelector("[data-zoom-view]"); return v.offsetWidth / v.offsetHeight })
+  await sov.locator('[data-orient="right"]').click()
+  if (!(await until(async () => (await aspect()) > 2, 3000))) fail(`er-straight を大きく見て横を選んでも、横に流す配置にならない(横÷縦 ${(await aspect()).toFixed(2)})`)
   const wide = await bends(sov)
   const xs = await sov.evaluate((e) => Object.fromEntries([...e.querySelectorAll("[data-zoom-view] [data-copy]")].map((b) => [b.dataset.copy, b.offsetLeft])))
-  if (!(xs.buddies > Math.min(xs.buddy_builtins, xs.buddy_profiles) && xs.buddies < Math.max(xs.buddy_builtins, xs.buddy_profiles))) fail("er-straight を大きく見ると、2つがつながる buddies が真ん中に来ない")
-  if (Object.values(wide).length !== 2 || Object.values(wide).some((b) => b)) fail(`er-straight を大きく見ると、線が直線にならない(${JSON.stringify(wide)})`)
+  if (!(xs.buddy_builtins < xs.buddies && xs.buddies < xs.buddy_profiles)) fail(`er-straight を横にすると、参照される側から左に並ばない(${JSON.stringify(xs)})`)
+  if (Object.values(wide).length !== 2 || Object.values(wide).some((b) => b)) fail(`er-straight を横にすると、線が直線にならない(${JSON.stringify(wide)})`)
+  await sov.locator('[data-orient="down"]').click()
+  if (!(await until(async () => (await aspect()) < 1.6, 3000))) fail(`er-straight を大きく見て縦を選んでも、縦の配置に戻らない(横÷縦 ${(await aspect()).toFixed(2)})`)
+  // 選んだ向きは文書ごとに覚えるので、ほかの確かめのために自動へ戻す
+  await sov.locator('[data-orient="auto"]').click()
   await page.keyboard.press("Escape")
   await checkZoomRoom(page, fail)
   await ctx?.close()
