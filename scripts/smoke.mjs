@@ -9,7 +9,7 @@ import { join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { crc32, gzipSync } from "node:zlib"
 import { chromium } from "playwright-core"
-import { chartTimes, docProse, flowScenes, Kind, parseDoc, Spec, validate } from "../packages/schema/src/index.ts"
+import { chartTimes, docProse, flowScenes, Kind, limitSeries, parseDoc, Spec, validate, waterfallBars } from "../packages/schema/src/index.ts"
 import { catalogItems } from "./catalog-doc.ts"
 
 const root = resolve(fileURLToPath(import.meta.url), "../..")
@@ -506,6 +506,24 @@ await Promise.all([
   // 積み上げは空のセルを 0 として積むので、見込みの書き方(実績の最後の行を両方の列に書く)はその行を二重に数える
   if (!chartWarn("chart stacked", "t | 売上 | 売上(見込み)\n1 | 1 |\n2 | 2 | 2\n3 | | 3").includes("二重に数えられます")) fail("積み上げの見込みの系列を check が知らせない")
   if (!chartWarn("chart", "t | A | B | C | D | E | F | G\n1 | 1 | 2 | 3 | 4 | 5 | 6 | 7\n2 | 1 | 2 | 3 | 4 | 5 | 6 | 7").includes("色が 6 つを超えて")) fail("色の数を超える系列を check が知らせない")
+  // ウォーターフォール「```chart waterfall」: 最初と最後の行は地から立てる棒、間の行は符号があれば増減・なければ途中の合計。
+  // 途中・最後の合計がそこまでの和と合うときだけ check が黙る(符号を落とした増減も、和が合わないことで見つかる)
+  const wf = (body) => "項目 | 値(万円)\n" + body
+  const [wfb] = parseDoc("```chart waterfall\n" + wf("開始 | +120\nNAT 削減 | -18\n予約 | −25\n小計 | 77\n新機能 | +9\n合計 | 86") + "\n```")
+  const kinds = waterfallBars(wfb.chart).map((b) => `${b.kind}:${b.from}>${b.to}`).join(" ")
+  if (kinds !== "level:0>120 delta:120>102 delta:102>77 level:0>77 delta:77>86 level:0>86" || wfb.unknown.length || wfb.bad.length) fail(`ウォーターフォールの棒の読み方が違う(${kinds})`)
+  const wfOk = chartWarn("chart waterfall", wf("開始 | 120\nNAT 削減 | -18\n小計 | 102\n新機能 | +0.1\n追加 | +0.2\n合計 | 102.3"))
+  if (wfOk) fail(`和の合うウォーターフォールを check が警告する(${wfOk})`)
+  for (const body of ["開始 | 120\nNAT 削減 | -18\n合計 | 100", "開始 | 120\nNAT 削減 | -18\n小計 | 100\n新機能 | +2\n合計 | 104", "開始 | 120\n新機能 | 9\n合計 | 129"])
+    if (!chartWarn("chart waterfall", wf(body)).includes("ここまでの増減を足した")) fail(`合計の合わないウォーターフォールを check が知らせない(${body.replace(/\n/g, " / ")})`)
+  if (!chartWarn("chart waterfall", "項目 | A | B\n開始 | 1 | 2\n増 | +1 | +1\n合計 | 2 | 3").includes("値は1列")) fail("値が2列のウォーターフォールを check が知らせない")
+  // 表の合計の行(最後の行の1列目が「合計」「計」): 数値の列の和が合わなければ check が知らせる。カンマ・単位・符号(+ - − ▲)を読み、文字の列・和を取らない空の列は照らさない
+  const tableWarn = (rows) => run("| 費目 | 月額 | 前月比 | 単価 | メモ |\n|---|---|---|---|---|\n" + rows).warnings.filter((w) => w.message.includes("表の「")).map((w) => w.message).join(" / ")
+  const sumOk = tableWarn("| 計算 | 1,200万円 | +2 | 3 | 夜間 |\n| DB | 800万円 | ▲1.5 | 4 | 主 |\n| NAT | 0.5万円 | −0.5 | 5 | - |\n| **合計** | **2,000.5万円** | 0 | | - |")
+  if (sumOk) fail(`和の合う表の合計を check が警告する(${sumOk})`)
+  const gap = tableWarn("| 計算 | 1,200万円 | +2 | 3 | a |\n| DB | 800万円 | -1 | 4 | b |\n| 計 | 2,100万円 | +1 | | c |")
+  if (!gap.includes("「月額」の合計 2100") || gap.includes("前月比")) fail(`和の合わない列だけを check が知らせない(${gap})`)
+  if (tableWarn("| 計算 | 1,200万円 | +2 | 3 | a |\n| 合算 | 1万円 | 0 | 4 | b |")) fail("1列目が合計でない最後の行を、check が合計として照らす")
   const links = run("## 戻し方 の手順\n\n[戻す](#戻し方の手順) と [ない所](#ない)").warnings.filter((w) => w.message.includes("リンクの行き先"))
   // ビューアが自動で足す「前提」の見出しへのリンクも、ビューアと同じく行き先として認める
   if (run("[前提を見る](#前提)", { assumptions: ["a"] }).warnings.some((w) => w.message.includes("リンクの行き先"))) fail("ビューアが足す「前提」の見出しへのリンクを check が行き先なしとする")
@@ -543,6 +561,49 @@ await Promise.all([
   if (gap.bad.length || JSON.stringify(gap.chart.rows.map((r) => r.values)) !== "[[5,null],[6,6],[null,7],[null,8]]") fail(`グラフの空のセルが値なしに読まれない(${JSON.stringify(gap.chart.rows.map((r) => r.values))}・読めない行 ${gap.bad})`)
   if (!validate({ ...base, doc: "```chart\nt | A | B\n1 | 1 | x\n2 | 2 | 3\n```" }).warnings.some((w) => w.message.includes("数として読めません"))) fail("空でない読めないセルを、ほかのセルに値があると check が知らせない")
 }
+
+// 11周目の書き手が困った所: 要素を指す欄の列の指し方、しきい値の系列の省き方、時刻でない横軸、.devview/ の中での check
+{
+  const fail = (m) => failures.push(`[書き手11] ${m}`)
+  const base = {
+    feature: { id: "x", title: "x" },
+    components: [{ id: "db", name: "DB", kind: "db" }],
+    data: { tables: [{ store: "db", name: "users", columns: [{ name: "id", type: "TEXT" }, { name: "deleted_at", type: "TIMESTAMP", change: "new" }] }] },
+    doc: "```devview users D-1 Q-1 I-1\n```",
+  }
+  // 判断・未決事項・影響は、どれも要素の ID と同じく「テーブル名.列名」(新規の列も)を受け、ない列は同じ言い方のエラーにする
+  const targets = (t) => ({ decisions: [{ id: "D-1", title: "t", targets: [t] }], questions: [{ id: "Q-1", text: "q", target: t }], impacts: [{ id: "I-1", when: "a", then: "b", targets: [t] }] })
+  const okCol = validate({ ...base, ...targets("users.deleted_at") })
+  if (okCol.errors.length) fail(`判断・未決事項・影響の対象に書いた「テーブル名.列名」を check が受けない(${okCol.errors.map((e) => `${e.path} ${e.message}`).join(" / ")})`)
+  const noCol = validate({ ...base, ...targets("users.nothing") }).errors.filter((e) => e.message.includes("「テーブル名.列名」"))
+  if (noCol.map((e) => e.path).join() !== "decisions.0.targets.0,impacts.0.targets.0,questions.0.target") fail(`ない列を指した判断・未決事項・影響を、同じ言い方で知らせない(${noCol.map((e) => e.path).join() || "なし"})`)
+  // 照合は要素ごと、ストーリーの refs はフロー・API・部品なので、列やテーブルを書いたら書く場所を案内する
+  const review = validate({ ...base, review: { items: [{ target: "users.deleted_at", status: "ok" }] } }).errors.find((e) => e.path === "review.items.0.target")
+  if (!review?.message.includes('テーブル "users"')) fail(`照合の対象に列を書いたとき、テーブルに付けるよう案内しない(${review?.message})`)
+  const story = validate({ ...base, stories: [{ id: "US-1", who: "a", want: "b", refs: ["users"] }] }).errors.find((e) => e.path === "stories.0.refs.0")
+  if (!story?.message.includes("[[users]]")) fail(`ストーリーの refs にテーブルを書いたとき、文の [[ ]] で書くよう案内しない(${story?.message})`)
+  // しきい値の系列は、末尾の単位と「(見込み)」を省いても当たる。見込みを書けば見込みの系列に、省いて複数に当たれば候補を知らせる
+  const head = "t | 売上(万円) | 売上(見込み)(万円) | 費用(万円)\n1 | 1 | | 1\n2 | 2 | 2 | 1\n"
+  const limitWarn = (limit) => validate({ feature: { id: "x", title: "x" }, doc: "```chart\n" + head + limit + "\n```" }).warnings.map((w) => w.message).join(" / ")
+  for (const name of ["売上", "売上(万円)", "売上(見込み)", "売上(見込み)(万円)", "費用"]) if (limitWarn(`= 1 | x | ${name}`)) fail(`しきい値の系列 "${name}" が見出しに当たらない(${limitWarn(`= 1 | x | ${name}`)})`)
+  if (limitSeries(parseDoc("```chart\n" + head + "```")[0].chart, "売上(見込み)") !== 1) fail("しきい値の系列「売上(見込み)」が、見込みの系列に当たらない")
+  const twin = validate({ feature: { id: "x", title: "x" }, doc: "```chart\nt | 遅延(ms) | 遅延(秒)\n1 | 1 | 1\n2 | 2 | 2\n= 1 | x | 遅延\n```" }).warnings.map((w) => w.message).join(" / ")
+  if (!twin.includes("遅延(ms) / 遅延(秒) に当たります")) fail(`単位を省いて複数の系列に当たるしきい値を、候補つきで知らせない(${twin || "なし"})`)
+  // 段階や台数を横軸にしたグラフは、書いた順に等間隔(時間の軸にしない)。Date.parse が「1%」を日付に読むので、そこに任せない
+  for (const xs of [["社内", "1%", "10%"], ["1%", "2%", "3%", "10%"], ["1台", "2台", "4台"]]) {
+    const [g] = parseDoc("```chart\n段階 | A\n" + xs.map((x, i) => `${x} | ${i}`).join("\n") + "\n```")
+    if (chartTimes(g.chart)) fail(`時刻でない横軸 ${xs.join(" / ")} が時間の軸に読まれる(等間隔の文字の軸にならない)`)
+  }
+}
+
+// .devview/ の中で check すると、既定の .devview が見つからない。1つ上で実行するよう案内する
+await (async () => {
+  const inside = join(dir, "cwd-check", ".devview")
+  mkdirSync(inside, { recursive: true })
+  writeFileSync(join(inside, "a.md"), "# 題\n\nあ\n")
+  const out = await new Promise((ok) => execFile("node", [join(root, "packages/cli/bin/devview.js"), "check"], { cwd: inside, encoding: "utf8" }, (_, stdout, stderr) => ok(`${stdout}${stderr}`)))
+  if (!out.includes("1つ上のフォルダ")) failures.push(`[check] .devview/ の中で実行したとき、1つ上で実行するよう案内しない(${out.trim()})`)
+})()
 
 // check: 見るべき所の対象は「テーブル名.列名」も受ける。すべてのメソッドは ANY(* でも同じ)。エラーに change と headers を書ける。
 // 索引の列はそのテーブルの列で、降順は「列名 DESC」
@@ -3810,6 +3871,58 @@ const checkStacked = async () => {
 
 // 書き手が手引きだけで書く書き方の描かれ方(部品カタログの見本で): 時系列の段階の札、対応の状態のピル、しきい値が書いた系列のグラフに付く、
 // トレースの長さが ms・s・min で出る、同じ形の部品の「×N」、見出しへのリンクで見出しへ移る
+// ウォーターフォールと表の合計の行(catalog の見本): 開始・合計の棒は 0 の線から立ち、増減の棒は宙に浮いて増減で色が分かれ、
+// 棒の間は前の棒の頂の高さの線でつながり、どの棒にも値のラベルがあり、縦軸は 0 から。合計の行は太字で上に太い線。明暗どちらの配色でも
+const checkWaterfall = async (scheme) => {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, reducedMotion: "reduce", colorScheme: scheme })
+  const page = await ctx.newPage()
+  const fail = (m) => failures.push(`[ウォーターフォール ${scheme}] ${m}`)
+  await page.goto(base + "catalog.html")
+  await page.locator("main article [data-waterfall]").first().waitFor({ timeout: 10000 }).catch(() => {})
+  const r = await page.evaluate(() => {
+    const fig = document.querySelector("main article [data-waterfall]")
+    if (!fig) return null
+    const box = (e) => e.getBoundingClientRect()
+    const zero = [...fig.querySelectorAll("svg line")].find((l) => l.nextElementSibling?.textContent === "0")
+    const bars = [...fig.querySelectorAll("[data-wf-bar]")].map((b) => ({ kind: b.dataset.wfBar, dir: b.dataset.wfDir, top: box(b).top, bottom: box(b).bottom, left: box(b).left, right: box(b).right, fill: getComputedStyle(b).fill }))
+    const lines = [...fig.querySelectorAll("[data-wf-connector]")].map((l) => ({ y: box(l).top, left: box(l).left, right: box(l).right }))
+    const tr = document.querySelector("main article [data-total-row]")
+    const td = tr?.querySelector("td")
+    return {
+      zero: zero && box(zero).top,
+      low: Math.min(...[...fig.querySelectorAll("svg line + text")].map((t) => Number(t.textContent.replace(/,/g, "")))),
+      bars,
+      lines,
+      values: fig.querySelectorAll("[data-wf-value]").length,
+      labels: [...fig.querySelectorAll("[data-wf-label]")].map((l) => l.textContent),
+      panel: getComputedStyle(fig).backgroundColor,
+      total: tr && { weight: Number(getComputedStyle(td).fontWeight), top: parseFloat(getComputedStyle(tr).borderTopWidth) },
+    }
+  })
+  await ctx.close()
+  if (!r) return fail("```chart waterfall が描かれない")
+  if (r.low !== 0) fail(`縦軸が 0 から始まらない(一番下の目盛り ${r.low})`)
+  const near = (a, b) => Math.abs(a - b) <= 1.5
+  r.bars.forEach((b, i) => {
+    if (b.kind === "level" && !near(b.bottom, r.zero)) fail(`${r.labels[i]} の棒(開始・合計)が 0 の線から立たない`)
+    if (b.kind === "delta" && near(b.bottom, r.zero)) fail(`${r.labels[i]} の棒(増減)が宙に浮かない`)
+  })
+  const fills = (k) => new Set(r.bars.filter((b) => (b.dir ?? b.kind) === k).map((b) => b.fill))
+  const [up, down, level] = ["up", "down", "level"].map(fills)
+  if (up.size !== 1 || down.size !== 1 || level.size !== 1 || new Set([...up, ...down, ...level]).size !== 3) fail(`増加・減少・開始と合計の棒の色が分かれない(${[...up]} / ${[...down]} / ${[...level]})`)
+  if (r.bars.some((b) => b.fill === r.panel)) fail("棒の色が枠の背景と同じで見えない")
+  if (r.lines.length !== r.bars.length - 1) fail(`棒の間のつなぐ線が ${r.lines.length} 本(棒は ${r.bars.length} 本)`)
+  r.lines.forEach((l, j) => {
+    const [a, b] = [r.bars[j], r.bars[j + 1]]
+    // 前の棒の頂(増減の後の値): 増える棒・合計の棒は上の端、減る棒は下の端
+    const after = a.dir === "down" ? a.bottom : a.top
+    if (!near(l.y, after) || !near(l.left, a.right) || !near(l.right, b.left)) fail(`${r.labels[j]} から ${r.labels[j + 1]} へのつなぐ線が、前の棒の頂から次の棒へ引かれない`)
+  })
+  if (r.values !== r.bars.length) fail(`値のラベルが ${r.values} 個(棒は ${r.bars.length} 本)`)
+  if (!r.total) fail("合計の行のある表に、合計の行の印(data-total-row)がない")
+  else if (r.total.weight < 600 || r.total.top < 2) fail(`合計の行が太字でないか、上の線が引かれない(太さ ${r.total.weight}・上の線 ${r.total.top}px)`)
+}
+
 const checkWriter = async () => {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, reducedMotion: "reduce" })
   const page = await ctx.newPage()
@@ -3947,6 +4060,7 @@ const jobs = [
   ["data", checkData],
   ["書き方", checkWriter],
   ["積み上げ", checkStacked],
+  ...["light", "dark"].map((c) => [`ウォーターフォール ${c}`, () => checkWaterfall(c)]),
   ...[1440, 1280, 800].map((w) => [`gateway ${w}`, () => checkGateway(w)]),
   ...[[1280, 1], [800, 1], [1920, 2]].map((w) => [`グラフ ${w.join(" ")}`, () => checkChart(w)]),
   ...[[1280, 1], [1920, 1], [2560, 1], [3840, 1], [1920, 1.5], [1920, 2]].map((w) => [`幅 ${w.join(" ")}`, () => checkWidth(w)]),
