@@ -8,6 +8,7 @@ import { BOX_TONE, endMark, layoutGraph, LINE_TONE, measureText, orphanFreeWidth
 import { FONT, rem, textWidth, useFontsVersion } from "../lib/measure"
 import { roundedPath } from "../lib/path"
 import { useSpecData } from "../lib/store"
+import { useZoomFrameHeight } from "../lib/overlay"
 import { cn } from "../lib/utils"
 import { AttachMark, viewTitle } from "../components/ViewModal"
 import { attachWidth } from "./ArchCanvas"
@@ -49,7 +50,7 @@ const WORD_NEW = "rounded-sm bg-mod/25 px-0.5"
 
 /** 描く側が組み立てる図: 箱(中身の要素つき)・囲み・線(端の印・破線・色) */
 type Graph = {
-  nodes: (GNode & { el: ReactNode; change?: ChangeKind; attach?: string[] })[]
+  nodes: (GNode & { el: ReactNode; change?: ChangeKind; attach?: string[]; name?: string })[]
   groups: (GGroup & { el: ReactNode; className: string })[]
   edges: (GEdge & { kind: string; start: EndMark; end: EndMark; dashed?: boolean; change?: ChangeKind; title?: string })[]
 }
@@ -112,6 +113,7 @@ function withAttach(g: Graph, views: View[]): Graph {
 }
 
 function GraphCanvas({ laid, hover, setHover }: { laid: GLaid & { g: Graph }; hover: string | null; setHover: (h: string | null) => void }) {
+  const thumb = useZoomFrameHeight() === null
   const { g } = laid
   const touches = (e: Graph["edges"][number]) => hover !== null && (e.from === hover || e.to === hover)
   const near = new Set(hover ? g.edges.filter(touches).flatMap((e) => [e.from, e.to]).concat(hover) : [])
@@ -185,7 +187,13 @@ function GraphCanvas({ laid, hover, setHover }: { laid: GLaid & { g: Graph }; ho
             data-change={n.change}
             onPointerEnter={() => setHover(n.id)}
             onPointerLeave={() => setHover(null)}
-            className={cn("absolute transition-[left,top,opacity] duration-300 motion-reduce:transition-none", hover !== null && !near.has(n.id) && "opacity-45")}
+            // 大きく見る画面では、箱をキーボードで選んで、指を置いたときと同じくその箱の線を強調できる(本文の縮図は、押すと大きく見る画面を開く1つのボタン)
+            tabIndex={thumb ? undefined : 0}
+            role={thumb ? undefined : "group"}
+            aria-label={thumb ? undefined : (n.name ?? n.id)}
+            onFocus={() => setHover(n.id)}
+            onBlur={() => setHover(null)}
+            className={cn("absolute rounded-xl transition-[left,top,opacity] duration-300 outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary motion-reduce:transition-none", hover !== null && !near.has(n.id) && "opacity-45")}
             style={{ left: r.x, top: r.y, width: r.w, height: r.h }}
           >
             {n.el}
@@ -371,7 +379,7 @@ function ClassDiagram({ m, head }: { m: ClassModel; head?: ReactNode }) {
       const comps = (b.attrs.length ? b.attrs.length * ROW_H + COMP_PY * 2 + 1 : 0) + (b.methods.length ? b.methods.length * ROW_H + COMP_PY * 2 + 1 : 0)
       const h = Math.ceil(headH(b) + 1 + descH + comps + (marks.length ? ATTACH_ROW + 1 : 0) + 2)
       const group = roots.has(b.id) ? b.id : b.in && roots.has(b.in) ? b.in : undefined
-      return { id: b.id, w, h, group, change: b.change, el: <ClassBox b={b} w={w} descH={descH} marks={marks} /> }
+      return { id: b.id, w, h, group, change: b.change, name: `${boxName(b)}${k.stereo ? ` ${k.stereo.replace(/[«»]/g, "")}` : ""}`, el: <ClassBox b={b} w={w} descH={descH} marks={marks} /> }
     })
     const groups = [...roots].map((r) => {
       const b = m.boxes.find((x) => x.id === r)!

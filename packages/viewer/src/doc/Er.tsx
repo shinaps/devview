@@ -743,6 +743,7 @@ type Hover = string | null
 const shownChange = (t: Table): ChangeKind | undefined => t.change ?? (t.columns.some((c) => c.change) ? "modified" : undefined)
 
 function TableBox({ b, dim, many, onHover }: { b: Box; dim: boolean; many: boolean; onHover: (h: Hover) => void }) {
+  const thumb = useZoomFrameHeight() === null
   const { t } = b
   const tc = shownChange(t)
   const { model } = useSpecData()
@@ -758,7 +759,14 @@ function TableBox({ b, dim, many, onHover }: { b: Box; dim: boolean; many: boole
         onHover(col ? `c:${t.name}.${col}` : `t:${t.name}`)
       }}
       onPointerLeave={() => onHover(null)}
+      // 大きく見る画面では、テーブルをキーボードで選んで、指を置いたときと同じくそのテーブルの線を強調できる
+      tabIndex={thumb ? undefined : 0}
+      role={thumb ? undefined : "group"}
+      aria-label={thumb ? undefined : `テーブル ${t.name}`}
+      onFocus={() => onHover(`t:${t.name}`)}
+      onBlur={() => onHover(null)}
       className={cn(
+        "outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
         // 並べ直したとき(枠の幅が変わったとき)は、箱が新しい位置へ動く
         "absolute overflow-hidden rounded-xl border bg-raised transition-[left,top,opacity] duration-300 motion-reduce:transition-none",
         // 縁の色はテーブルに書いた区分だけで付ける(列だけ変えたテーブルは、ピルと左右の箱で読める)

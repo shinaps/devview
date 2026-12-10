@@ -3354,6 +3354,10 @@ const checkErLayout = async (shared) => {
     })
   let m
   if (!(await until(async () => (m = await mid()) === true, 3000))) fail(`大きく見た ER 図を縮めても、枠の真ん中に置かれない(左・右・上・下 ${m})`)
+  // 大きく見る画面では、テーブルをキーボードで選ぶと、指を置いたときと同じくそのテーブルの線が強調され、ほかの箱が薄くなる
+  await ov.locator('[data-copy="orders"]').first().focus().catch(() => {})
+  const kb = await until(() => ov.evaluate((e) => e.querySelector('[data-copy="orders"]') === document.activeElement && [...e.querySelectorAll("[data-copy]")].some((b) => b.className.includes("opacity-45"))), 2000)
+  if (!kb) fail("大きく見た ER 図で、テーブルをキーボードで選べないか、選んでもそのテーブルの線が強調されない")
   await page.keyboard.press("Escape")
   // 状態遷移図に結んだ列(orders.status): ER 図の列の札は列名の欄に収まり、押すと本文のその状態遷移図が画面に出る。図の上には列のチップ
   const mark = er.locator('[data-states-mark="orders.status"]')
