@@ -1469,11 +1469,15 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
         await page.keyboard.press(process.platform === "darwin" ? "Meta+k" : "Control+k")
         const dialog = app.getByRole("dialog")
         await dialog.waitFor({ timeout: 2000 })
-        const dead = await app.locator("#root").evaluate(() => {
-          const placed = new Set([...document.querySelectorAll("main [data-ref]")].map((e) => e.getAttribute("data-ref")))
-          for (const e of document.querySelectorAll("main [data-attach], main [data-view-chip]")) placed.add(e.getAttribute("data-attach") ?? e.getAttribute("data-view-chip"))
-          return [...document.querySelectorAll('[cmdk-item][data-value^="ref:"]')].map((e) => e.getAttribute("data-value").slice(4)).filter((id) => !placed.has(id))
-        })
+        // 図の箱の中の印(クラス図の箱に添付した図など)は、図の配置が済んでから描かれるので、揃うまで見直す
+        const deadNow = () =>
+          app.locator("#root").evaluate(() => {
+            const placed = new Set([...document.querySelectorAll("main [data-ref]")].map((e) => e.getAttribute("data-ref")))
+            for (const e of document.querySelectorAll("main [data-attach], main [data-view-chip]")) placed.add(e.getAttribute("data-attach") ?? e.getAttribute("data-view-chip"))
+            return [...document.querySelectorAll('[cmdk-item][data-value^="ref:"]')].map((e) => e.getAttribute("data-value").slice(4)).filter((id) => !placed.has(id))
+          })
+        let dead = await deadNow()
+        if (dead.length) await until(async () => !(dead = await deadNow()).length, 5000)
         await page.keyboard.press("Escape")
         if (dead.length) throw new Error(`文書に部品のない要素が候補にある: ${dead.slice(0, 3).join(", ")}`)
       })
