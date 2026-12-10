@@ -1,4 +1,5 @@
 import { CHART_COLORS, chartAxisKind, chartPos, chartTimes, limitSeries, SERIES_FORECAST, SERIES_UNIT, seriesPlain, waterfallBars, type Chart, type Span } from "@shinaps/devview-schema"
+import { FIGURE_BAR, FigureBar } from "@/components/PartTools"
 import { useLayoutEffect, useRef, useState } from "react"
 import { useOverlayHeight } from "@/lib/overlay"
 import { FONT, rem, cssWidth, textWidth, useFontsVersion } from "../lib/measure"
@@ -516,6 +517,7 @@ function SeriesChart({ chart }: { chart: Chart }) {
   )
   return (
     <figure data-chart-series={series.length} className="rounded-xl border border-line bg-panel px-4 pt-3 pb-2">
+      <FigureBar className={FIGURE_BAR} />
       <div ref={box} className="flex flex-col gap-3" onMouseLeave={() => setHover(null)}>
         {panels.map(({ members, k, labels, ticksBelow, h, M, ys, y, limits, valueLabels, events, ranges, noteY, line, area, band, tipBox }) => (
           // 分けたグラフどうしは間を広くとる(下のグラフの凡例が上のグラフの縦軸の目盛りに接して、上のグラフの続きに読めないように)
@@ -813,6 +815,7 @@ function Waterfall({ chart }: { chart: Chart }) {
   const fill = (b: (typeof bars)[number]) => (b.kind === "level" ? WF.level : b.value >= 0 ? WF.up : WF.down)
   return (
     <figure data-waterfall className="overflow-x-auto rounded-xl border border-line bg-panel px-4 pt-3 pb-2">
+      <FigureBar className={FIGURE_BAR} />
       <div ref={box} className="flex flex-col gap-1" style={{ minWidth: left + right + n * slotMin }}>
         <div data-chart-legend className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
           <span className="font-medium">{chart.series[0]}</span>
@@ -917,6 +920,7 @@ export function Trace({ spans }: { spans: Span[] }) {
   // (名前と棒を横に並べたままだと、横にスクロールしないと棒が見えない)
   return (
     <figure className="@container/trace overflow-x-auto rounded-xl border border-line bg-panel px-4 py-3">
+      <FigureBar className={FIGURE_BAR} />
       <div className="grid min-w-[560px] grid-cols-[minmax(10rem,max-content)_minmax(0,1fr)] gap-x-4 text-sm @max-[35rem]/trace:min-w-0 @max-[35rem]/trace:grid-cols-[minmax(0,1fr)]">
         <div className="@max-[35rem]/trace:hidden" />
         <div ref={axisBox} className="relative mb-1 h-5 text-fine text-faint tabular-nums">

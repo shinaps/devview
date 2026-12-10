@@ -1,4 +1,5 @@
 import { endpointLinks, type Endpoint, type Field, type Flow } from "@shinaps/devview-schema"
+import { NoTools, PartTools } from "@/components/PartTools"
 import { Prose } from "../components/Markdown"
 import { ArrowDownToLine, ArrowUpFromLine, Braces, KeyRound, MoveRight, Workflow } from "lucide-react"
 import { createContext, useContext, useMemo, type ReactNode } from "react"
@@ -392,10 +393,14 @@ export function FlowBlock({ flow }: { flow: Flow }) {
         <span className="ml-auto flex items-center gap-2">
           <ImpactOf id={flow.id} />
           <ReviewOf id={flow.id} label />
+          {/* 図の操作のボタンは見出しの行の右端に置く。中の構成図には置かない(NoTools) */}
+          <PartTools />
         </span>
       </div>
       {/* 見落とすと困る手順(must)は、図の線のラベルに印と要点の文で出る(図の下に注意の箱を並べると、吹き出しの文の繰り返しになる) */}
-      <FlowSteps flow={flow} />
+      <NoTools>
+        <FlowSteps flow={flow} />
+      </NoTools>
     </section>
   )
 }

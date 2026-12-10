@@ -8,7 +8,8 @@ import { ASSUMPTIONS_HEAD, autoSections, docText, outline, QUESTIONS_HEAD } from
 import { cn } from "@/lib/utils"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Heading, Markdown, Prose } from "../components/Markdown"
-import { Expand } from "../components/Expand"
+import { FigureTools } from "../components/Expand"
+import { NoTools, PartTools } from "../components/PartTools"
 import { ViewHost } from "../components/ViewModal"
 import { ScopedSpec, useSpecData } from "../lib/store"
 import { REM } from "../lib/measure"
@@ -288,8 +289,7 @@ function Block({ block: b, headIds }: { block: DocBlock; headIds: string[] }) {
       )
     case "stats":
       return (
-        // 数値は大きく見ても同じカードが並ぶだけなので、大きく見るボタンを付けない
-        <Part name="stats" label="数値" className="leading-normal" expand={false}>
+        <Part name="stats" label="数値" className="leading-normal">
           <Stats items={b.items} />
         </Part>
       )
@@ -335,12 +335,10 @@ function Embeds({ ids }: { ids: string[] }) {
     ) : g.kind === "er" ? (
       <ErBlock key={g.ids.join(" ")} ids={g.ids} />
     ) : (
-      // ボタンが最後の子に入るので、最後の部品の下の余白は「後ろから2番目」で消す
-      <Part key={g.ids.join(" ")} name="embed" id={g.ids.join(" ")} className="text-sm leading-normal [&>*:nth-last-child(2)]:mb-0">
+      <Part key={g.ids.join(" ")} name="embed" id={g.ids.join(" ")} className="text-sm leading-normal [&>*:last-child]:mb-0">
         <RouteGraph.Provider value={routeGraph(g.ids.map((id) => model.endpoints.get(id)))}>
-          {g.ids.map((id) => (
-            <Embed key={id} id={id} />
-          ))}
+          {/* 操作のボタンは1つの部品に1組。並べた要素のうち最初の要素の見出しの行に置く */}
+          {g.ids.map((id, k) => (k ? <NoTools key={id}><Embed id={id} /></NoTools> : <Embed key={id} id={id} />))}
         </RouteGraph.Provider>
       </Part>
     ),
@@ -429,7 +427,13 @@ function ViewBody({ view }: { view: View }) {
       )}
       {tables.length > 0 && (
         <div data-block="er">
-          <ErDiagram tables={tables} />
+          {archIds.length > 0 ? (
+            <NoTools>
+              <ErDiagram tables={tables} />
+            </NoTools>
+          ) : (
+            <ErDiagram tables={tables} />
+          )}
         </div>
       )}
     </ScopedSpec>
@@ -617,6 +621,7 @@ function StoryHead({ st }: { st: Story }) {
         )}
         {st.acceptance.length > 0 && <Checks items={st.acceptance} className="mt-2" />}
       </span>
+      <PartTools className="self-start" />
     </div>
   )
 }
@@ -645,9 +650,16 @@ function StoryFlow({ id }: { id: string }) {
           ))}
         </div>
       )}
+      {/* 操作のボタンはストーリーの見出しの行に置く。ストーリーがなければ最初の手順図の見出しの行に置く */}
       {drawn.map((f, i) => (
         <div key={f.id} className={cn((st || i > 0 || shown.length > 0) && "border-t border-line")}>
-          <FlowBlock flow={f} />
+          {st || i > 0 ? (
+            <NoTools>
+              <FlowBlock flow={f} />
+            </NoTools>
+          ) : (
+            <FlowBlock flow={f} />
+          )}
         </div>
       ))}
     </Card>
@@ -675,23 +687,42 @@ function ListBlock({ what }: { what: ListKind }) {
 }
 
 /**
- * 埋め込んだ部品の包み。右上に、画面いっぱいのオーバーレイで大きく見るボタンを付ける(どの部品も同じ仕組み)。
- * 上の余白は、枠のすぐ上に出るボタン(1.5rem と 1px)が前の部品の枠にかからない高さにする。
+ * 図の操作のボタン(画像をコピー・画像で保存・大きく見る)を付ける部品。図と言えるもの(配置を持つ図とグラフ)だけにする。
+ * コード・差分・表・囲み・チェックリスト・API やイベントのカード・文章の部品・数値のカードには付けない(画像や大きく見る画面にしても、本文と同じものが並ぶだけ)。
+ * スクリーンショットは押すと大きく見る画面で開くので、ボタンは付けない。
+ * 部品の名前(Part の name)と、並べた要素(name が embed)の要素の種類を、この1つの一覧で決める
+ */
+const FIGURES = new Set([
+  // 配置を持つ図
+  "arch", "er", "states", "trace", "gantt", "journey", "gitgraph", "timeline",
+  // グラフ
+  "chart", "pie", "sankey", "quadrant",
+  // 並べた要素(embed)のうち図になるもの: ストーリー・手順図・クラス図・添付の図・構成図の部品
+  "story", "flow", "model", "view", "component", "zone",
+])
+
+/**
+ * 埋め込んだ部品の包み。図(FIGURES)には、枠の内側の右上に操作のボタンを付ける(FigureTools。ボタンは図が自分の一番上の行に置く)。
  * className は文書の中とオーバーレイの中の両方の中身に効く。id は部品に書いた要素の ID(devview image で部品を選ぶのに使う)。
  * 要素の題(図の題・判断の題・部品の名前など)は data-part-title に入れ、画像のファイル名と、label を省いた部品のボタンの名前にする(内部の ID を見せない)
  */
-function Part({ name, label, id, className, expand = true, children }: { name: string; label?: string; id?: string; className?: string; expand?: boolean; children: ReactNode }) {
+function Part({ name, label, id, className, children }: { name: string; label?: string; id?: string; className?: string; children: ReactNode }) {
   const { model } = useSpecData()
+  const root = useRef<HTMLDivElement>(null)
   const title = id ? partTitle(model.refs, id) : undefined
-  // 文書の中の部品と大きく見る画面の部品とで、再生の状態・差分の折り返しなどを分け合う(lib/share)
+  const ids = id?.split(/\s+/).filter(Boolean) ?? []
+  const figure = name === "embed" ? ids.length > 0 && ids.every((i) => FIGURES.has(model.refs.get(i)?.kind ?? "")) : FIGURES.has(name)
+  // 文書の中の部品と大きく見る画面の部品とで、再生の状態などを分け合う(lib/share)
   return (
     <SharedScope>
-      <div data-block={name} data-part-id={id || undefined} data-part-title={title} className={cn("group/part relative mt-7 mb-6", className)}>
-        {children}
-        {expand && (
-          <Expand label={label ?? (id && partTitle(model.refs, id, true)) ?? id ?? name} className={className}>
+      <div ref={root} data-block={name} data-figure-part={figure || undefined} data-part-id={id || undefined} data-part-title={title} className={cn("relative mt-7 mb-6", className)}>
+        {figure ? (
+          <FigureTools label={label ?? (id && partTitle(model.refs, id, true)) ?? id ?? name} className={className} part={root}>
             {children}
-          </Expand>
+          </FigureTools>
+        ) : (
+          // 図でない部品の中の図(API のカードの呼び出しの図など)には、外の部品のボタンを置かない
+          <NoTools>{children}</NoTools>
         )}
       </div>
     </SharedScope>

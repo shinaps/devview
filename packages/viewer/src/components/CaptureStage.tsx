@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState, type ReactNode } from "react"
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react"
 import { createPortal } from "react-dom"
 import { CANVAS, registerStage, type Stage } from "@/lib/capture"
 import { OrientCtx, OverlayCtx, type Orient } from "@/lib/overlay"
 import { Unshared } from "@/lib/share"
+import { NoTools } from "@/components/PartTools"
 import { cn } from "@/lib/utils"
 
 type Job = { id: number; width: number; overlay: number | null; orient: { orient: Orient; register: () => void } }
@@ -14,20 +15,20 @@ let seq = 0
  * 写し台(lib/capture の Stage)。部品の中身(children)を、画像にする間だけ画面の外(body の直下)にもう一度描く。
  * createPortal で描くので、文書の中と同じ React の文脈(スペックのデータなど)をそのまま受け継ぐ。main の外に置くので、写せる部品の一覧(captureParts)には入らない。
  * 拡大・移動できる図は、大きく見る画面と同じく OverlayCtx(枠の高さ)と OrientCtx(向き)を渡し、16:10 の枠(CANVAS)の幅で描く。ほかの部品は本文と同じ幅で描く。
- * ref は部品の要素の子に付ける(部品の要素に、この部品の写し台として登録する)。大きく見る画面のボタンなど、ほかの所からは capturePart(部品の要素) で呼べる
+ * part は部品の要素(この部品の写し台として登録する)。画像のボタン・CLI からは capturePart(部品の要素) で呼べる。
+ * 写しには図の操作のボタンを入れない(NoTools)
  */
-export function useCaptureStage(children: ReactNode, className?: string) {
-  const ref = useRef<HTMLDivElement>(null)
+export function useCaptureStage(part: RefObject<HTMLElement | null>, children: ReactNode, className?: string) {
   const [jobs, setJobs] = useState<Job[]>([])
   const mounted = useRef(new Map<number, (el: HTMLElement) => void>())
   useEffect(() => {
-    const part = ref.current?.parentElement
-    if (!part) return
+    const root = part.current
+    if (!root) return
     const stage: Stage = async (frame) => {
       let oriented = false
       const job: Job = {
         id: ++seq,
-        width: frame ? CANVAS.width : part.offsetWidth,
+        width: frame ? CANVAS.width : root.offsetWidth,
         overlay: frame ? CANVAS.height : null,
         // 向きを変えられる図は、大きく見る画面と同じく register を呼ぶ(切り替えを出す代わりに、向きを変えられる図だと覚える)
         orient: frame ? { orient: frame.orient, register: () => void (oriented = true) } : DOC_ORIENT,
@@ -40,8 +41,8 @@ export function useCaptureStage(children: ReactNode, className?: string) {
       }
       return { el: await el, oriented: () => oriented, done }
     }
-    return registerStage(part, stage)
-  }, [])
+    return registerStage(root, stage)
+  }, [part])
   const stage =
     jobs.length > 0 &&
     createPortal(
@@ -51,7 +52,9 @@ export function useCaptureStage(children: ReactNode, className?: string) {
           <OverlayCtx value={j.overlay}>
             <OrientCtx value={j.orient}>
               <div ref={(el) => void (el && mounted.current.get(j.id)?.(el))} className={cn("relative", className)}>
-                <Unshared>{children}</Unshared>
+                <Unshared>
+                  <NoTools>{children}</NoTools>
+                </Unshared>
               </div>
             </OrientCtx>
           </OverlayCtx>
@@ -59,5 +62,5 @@ export function useCaptureStage(children: ReactNode, className?: string) {
       )),
       document.body,
     )
-  return { ref, stage }
+  return stage
 }

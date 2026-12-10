@@ -1,4 +1,5 @@
 import type { Journey as JourneyData } from "@shinaps/devview-schema"
+import { FIGURE_BAR, FigureBar } from "@/components/PartTools"
 import { Angry, Frown, Laugh, Meh, Smile, UserRound } from "lucide-react"
 import { useLayoutEffect, useRef, useState } from "react"
 import { Badge } from "@/components/ui/badge"
@@ -121,6 +122,7 @@ export function Journey({ journey }: { journey: JourneyData }) {
   const cols = { gridTemplateColumns: ws.map((w) => `${w}px`).join(" ") }
   return (
     <figure ref={frame} data-journey className="overflow-x-auto rounded-xl border border-line bg-panel px-4 py-3">
+      <FigureBar className={FIGURE_BAR} />
       <div ref={grid} className="grid justify-between gap-x-2 text-sm" style={cols}>
         {sections.map((s, k) => (
           <div key={k} data-journey-section className="rounded-md border-l-4 bg-soft px-2.5 py-1 font-semibold text-ink" style={{ gridColumn: `${s.from + 1} / ${s.to + 1}`, borderColor: LANE_COLORS[k % LANE_COLORS.length] }}>

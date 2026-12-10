@@ -1,4 +1,5 @@
 import { ganttSchedule, ganttShown, type Gantt as GanttData, type GanttStatus } from "@shinaps/devview-schema"
+import { FIGURE_BAR, FigureBar } from "@/components/PartTools"
 import { CircleAlert, CircleCheck, CircleDashed, CircleDot, UserRound } from "lucide-react"
 import { useId, useLayoutEffect, useMemo, useRef } from "react"
 import { Markdown } from "../components/Markdown"
@@ -140,6 +141,7 @@ export function Gantt({ gantt }: { gantt: GanttData }) {
   const head = rem(4.25)
   return (
     <figure ref={box} data-gantt className="rounded-xl border border-line bg-panel px-4 py-3">
+      <FigureBar className={FIGURE_BAR} />
       {/* 長い計画は横に送る。続きのある端をぼかし(差分と同じ)、切れているのではなく送れることを示す。左のぼかしは留めた名前の列の右に置く */}
       <HScroll left={labelW}>
       <div ref={grid} className="relative grid text-sm" style={{ gridTemplateColumns: `${labelW}px ${tlW}px`, gridTemplateRows: `${head}px repeat(${rows.length}, minmax(2.25rem, auto))` }}>

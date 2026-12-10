@@ -2,6 +2,7 @@ import { timelineTimes, type TimelineItem } from "@shinaps/devview-schema"
 import { Markdown } from "../components/Markdown"
 import { PhaseTag } from "../components/parts"
 import { cn } from "@/lib/utils"
+import { FigureBar } from "@/components/PartTools"
 import { REM } from "../lib/measure"
 
 /** 一番短い間隔の何倍まで、行の間を間隔に比例させるか。これより長い空きは、この倍の高さに縮めて省略の印を付ける(11日の空きで画面を埋めない) */
@@ -37,6 +38,9 @@ export function Timeline({ items }: { items: TimelineItem[] }) {
   const dated = items.map((x) => DATED.exec(x.at))
   const mixed = dated.some((d) => d) && dated.some((d) => !d)
   return (
+    <>
+    {/* 枠のない図なので、図の操作のボタンは部品の一番上の行の右に置く(本文の行に重ねない) */}
+    <FigureBar className="mb-1" />
     <ol className={cn("grid gap-x-3 text-sm leading-normal", phased ? "grid-cols-[max-content_1rem_max-content_minmax(0,1fr)]" : "grid-cols-[max-content_1rem_minmax(0,1fr)]")}>
       {items.map((x, i) => {
         const g = i > 0 && times ? gaps[i - 1] : 0
@@ -91,5 +95,6 @@ export function Timeline({ items }: { items: TimelineItem[] }) {
         ]
       })}
     </ol>
+    </>
   )
 }

@@ -33,8 +33,8 @@ const examples = [...jsons("examples"), ...jsons("scripts/fixtures")]
 const failures = []
 // 差分の確かめが空回りしていないか(折り返さない表示ではみ出す枠を、どこかで1度は見たか)。scripts/fixtures/diff の文書が持つ
 const diffSeen = { more: 0 }
-// 最初の表示の差分(既定は折り返す)を、文書の中(doc)と大きく見る画面(overlay)で見たか
-const fitSeen = { doc: 0, overlay: 0, oneSided: 0 }
+// 最初の表示の差分(既定は折り返す)を見たか(doc)と、片側だけの差分を見たか(oneSided)
+const fitSeen = { doc: 0, oneSided: 0 }
 /**
  * 最初の表示の差分(既定は折り返す)の見出し(hunk)ごとに、左右の境目が真ん中(±1px)にあり、どの行も頭から見え(横に送っていない・はみ出さない)、
  * 左右の同じ段の行の頭の高さが揃っているか。片側だけの差分(追加だけ・削除だけ)も左右に並ぶか。ブラウザの中で動かす(evaluate に渡す)ので、外の変数を使わない
@@ -1496,31 +1496,98 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
           await app.locator("#root").evaluate(() => history.replaceState(null, "", location.pathname + location.search))
           frameSeen.add("hash")
         })
-      // 大きく見る: 部品の右上のボタンで、画面いっぱいのオーバーレイに同じ部品を大きく描き、Esc か閉じるボタンで閉じる。
-      // ボタンの置き場所はすべての部品で見る。開くのは、図の中身で結果が変わる構成図(中心に合わせる)と差分(変わった所まで動かす)はすべて、
-      // ほかは種類(と図を含むか)ごとに、この組で最初に出てきた1つだけ(オーバーレイの仕組みは種類ごとに同じで、開くたびに部品を描き直すのが重い)。
-      // 枠の中(サンドボックス)では、この組で最初の文書の最初の部品だけ開く
+      // 図の操作のボタン(画像をコピー・画像で保存・大きく見る)と、大きく見る画面。
+      // ボタンは図(配置を持つ図とグラフ)にだけあり、コード・差分・表には付けない。図の枠の内側の右上に、ホバーしなくても見え、図の中身や題に重ならない。
+      // 指を置くと、待たずに(200ms 以内に)ツールチップが出て、文言は読み上げの名前とそろう(ツールチップはこの組で1回だけ見る)。
+      // 開くのは、図の中身で結果が変わる構成図(中心に合わせる)はすべて、ほかは種類(と図を含むか)ごとに、この組で最初に出てきた1つだけ
+      // (オーバーレイの仕組みは種類ごとに同じで、開くたびに部品を描き直すのが重い)。枠の中(サンドボックス)では、この組で最初の文書の最初の部品だけ開く
       if (moves) await step(`spec ${s} expand`, async () => {
         const buttons = app.locator("main article [data-expand]")
-        // ボタンは部品の枠のすぐ上に置き、枠の縁にまたがせない(枠線がボタンを横切って見える)
-        // 前の部品の枠の下の縁にもかからない。画面より高い部品で画面の中へ下げている分(translate)は除き、元の置き場所で見る
+        const placed = await app.locator("main article").evaluate((root) => {
+          const out = []
+          const rect = (e) => e.getBoundingClientRect()
+          const hit = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1
+          // 図でない部品(コード・差分・表)にはボタンがない
+          for (const p of root.querySelectorAll('[data-block="code"], [data-block="diff"], [data-table]'))
+            if (p.querySelector("[data-expand], [data-capture]")) out.push(`${p.dataset.block ?? "表"} に図の操作のボタンがある`)
+          const figures = [...root.querySelectorAll("[data-figure-part]")]
+          for (const p of figures) {
+            const kind = p.dataset.block
+            const own = [...p.querySelectorAll("[data-part-tools]")].filter((t) => t.closest("[data-figure-part]") === p)
+            if (own.length !== 1) {
+              out.push(`${kind} の図の操作のボタンが ${own.length} 組`)
+              continue
+            }
+            const tools = own[0]
+            const t = rect(tools)
+            const pr = rect(p)
+            // 部品の枠の内側(枠の上の縁にまたがず、外に出ない)
+            if (t.top < pr.top - 0.5 || t.right > pr.right + 0.5 || t.left < pr.left - 0.5 || t.bottom > pr.bottom + 0.5) out.push(`${kind} の図の操作のボタンが部品の枠の外にある`)
+            // 線の枠(図の枠)があれば、その内側
+            const frame = tools.closest(".rounded-xl")
+            if (frame && p.contains(frame)) {
+              const f = rect(frame)
+              if (t.top < f.top || t.right > f.right) out.push(`${kind} の図の操作のボタンが図の枠の外にある`)
+            }
+            // ホバーしなくても見える
+            for (let e = tools; e && e !== p; e = e.parentElement) {
+              const cs = getComputedStyle(e)
+              if (cs.opacity !== "1" || cs.visibility !== "visible") out.push(`${kind} の図の操作のボタンがホバーしないと見えない`)
+            }
+            // 図の中身(箱・線・ラベル)と題に重ならない: ボタンの外の、葉の要素と SVG の図形
+            const around = new Set()
+            for (let e = tools; e; e = e.parentElement) around.add(e)
+            const leaves = [...p.querySelectorAll("*")].filter((e) => !tools.contains(e) && !around.has(e) && !e.closest(".react-flow__background, [data-capture-stage], .sr-only") && (e instanceof SVGGeometryElement || e instanceof SVGTextElement || (!(e instanceof SVGElement) && e.children.length === 0 && e.textContent.trim())))
+            const over = leaves.find((e) => {
+              const r = rect(e)
+              return r.width > 0 && r.height > 0 && hit(r, t)
+            })
+            if (over) out.push(`${kind} の図の操作のボタンが「${(over.textContent || over.tagName).trim().slice(0, 16)}」に重なる`)
+          }
+          return { out, n: figures.length }
+        })
+        for (const m of placed.out) failures.push(`spec ${s} ${name} ${scheme} ${m}`)
         const all = await buttons.evaluateAll((bs) =>
           bs.map((b) => {
-            const ty = parseFloat(getComputedStyle(b).translate.split(" ")[1]) || 0
-            const rr = b.getBoundingClientRect()
-            const r = { top: rr.top - ty, bottom: rr.bottom - ty, left: rr.left }
-            const part = b.parentElement
-            const p = part.previousElementSibling?.getBoundingClientRect()
-            const kind = part.getAttribute("data-block") ?? "表"
-            return { kind, key: `${kind} ${!!part.querySelector(".react-flow, [data-zoom-view], figure")}`, straddle: r.bottom - part.getBoundingClientRect().top, prev: p && p.height && p.right > r.left ? p.bottom - r.top : 0 }
+            const part = b.closest("[data-figure-part]")
+            const kind = part.getAttribute("data-block")
+            return { kind, key: `${kind} ${!!part.querySelector(".react-flow, [data-zoom-view], figure")}` }
           }),
         )
-        if (!all.length) throw new Error("大きく見るボタンが1つもない")
-        for (const { kind, straddle, prev } of all) {
-          if (straddle > 0.5) failures.push(`spec ${s} ${name} ${scheme} ${kind} の大きく見るボタンが、枠の上の縁に ${Math.round(straddle)}px かかる`)
-          if (prev > 0.5) failures.push(`spec ${s} ${name} ${scheme} ${kind} の大きく見るボタンが、前の要素に ${Math.round(prev)}px かかる`)
+        // 図のない文書(コードや表だけ)には、ボタンがなくてよい
+        if (!all.length) return
+        // ツールチップ: 指を置いたら 200ms 以内に出て、文言は読み上げの名前の終わりとそろう(隣のボタンへ移ったときも同じ)
+        if (!frameSeen.has("tip")) {
+          frameSeen.add("tip")
+          const group = app.locator("main article [data-part-tools]").first()
+          await group.scrollIntoViewIfNeeded()
+          for (const b of await group.locator("button").all()) {
+            const label = await b.getAttribute("aria-label")
+            // 指が載った時刻から、文言のそろう札が出るまでをページの中で測る(確かめの道具の待ちや、並べて走らせる負荷を含めない)
+            const timing = b.evaluate(
+              (btn, label) =>
+                new Promise((ok) => {
+                  let t0 = 0
+                  const tip = () => [...document.querySelectorAll("[data-tool-tip]")].find((t) => !t.hasAttribute("data-ending-style") && t.textContent.trim() && label.endsWith(t.textContent.trim()))
+                  const done = (r) => (mo.disconnect(), clearTimeout(timer), ok(r))
+                  const mo = new MutationObserver(() => t0 && tip() && done({ ms: performance.now() - t0 }))
+                  const timer = setTimeout(() => done({ texts: [...document.querySelectorAll("[data-tool-tip]")].map((t) => t.textContent.trim()) }), 1500)
+                  btn.addEventListener("pointerenter", () => {
+                    t0 = performance.now()
+                    if (tip()) done({ ms: 0 })
+                  }, { once: true })
+                  mo.observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true })
+                }),
+              label,
+            )
+            await b.hover()
+            const r = await timing
+            if (r.ms === undefined) failures.push(`spec ${s} ${name} ${scheme} 図の操作のボタン「${label}」のツールチップが出ないか、文言が読み上げの名前とそろわない(${r.texts.join("・") || "出ない"})`)
+            else if (r.ms > 200) failures.push(`spec ${s} ${name} ${scheme} 図の操作のボタン「${label}」のツールチップが 200ms 以内に出ない(${Math.round(r.ms)}ms)`)
+          }
+          await page.mouse.move(0, 0)
         }
-        const open = full ? all.flatMap((b, k) => (b.kind === "arch" || b.kind === "diff" || !expandSeen.has(b.key) ? (expandSeen.add(b.key), [k]) : [])) : frameSeen.has("expand") ? [] : (frameSeen.add("expand"), [0])
+        const open = full ? all.flatMap((b, k) => (b.kind === "arch" || !expandSeen.has(b.key) ? (expandSeen.add(b.key), [k]) : [])) : frameSeen.has("expand") ? [] : (frameSeen.add("expand"), [0])
         for (const [i, k] of open.entries()) {
           const btn = buttons.nth(k)
           const kind = all[k].kind
@@ -1540,12 +1607,6 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
             if (fig && fig.getBoundingClientRect().height < body.clientHeight * 0.8) return `グラフがオーバーレイで大きくならない(グラフ ${Math.round(fig.getBoundingClientRect().height)}px / 枠 ${body.clientHeight}px)`
             return ""
           }, kind)
-          // 差分は、大きく見る画面でも折り返して、境目を真ん中に、行の頭から見せる
-          if (kind === "diff") {
-            const fit = await ov.evaluate(diffFit)
-            fitSeen.overlay += fit.n
-            if (fit.out.length) failures.push(`spec ${s} ${name} ${scheme} 大きく見た差分: ${fit.out.slice(0, 3).join(" / ")}`)
-          }
           // 構成図は、開いた直後に図の全体の中心が枠の中心に来る(列での向きのまま測って、図が枠の外へずれていたことがある)。
           // 縦に入りきらない図と横に流す配置は、横は真ん中のまま上端から見せる(縦も真ん中に合わせると、等倍の真ん中あたりしか出ず、上下の端の部品が見えない)
           const off = async () =>
@@ -1574,6 +1635,8 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
           if (i === 0) await page.keyboard.press("Escape")
           else await ov.getByRole("button", { name: "閉じる" }).click()
           if (!(await until(async () => !(await ov.count())))) throw new Error(`${kind} のオーバーレイが${i === 0 ? " Esc で" : "閉じるボタンで"}閉じない`)
+          // 閉じると指はボタンの上に戻り、ボタンの名前の札が出る。札が開いたままだと、次の確かめで開くダイアログ(⌘K)の Esc が先に札を閉じるので、指を外す
+          await page.mouse.move(0, 0)
           if (bad) throw new Error(bad)
         }
       })
@@ -2211,7 +2274,7 @@ const checkArch = async ([file, width], shared) => {
 // - ゾーン・部品・線のラベルが、枠の中に余白付きで入る(最初の表示は縮めないので、配置そのものを列の幅に収める)
 // - 線が図(ゾーンと部品の範囲)の中を通る(図の外を大回りしない)
 // - 線のラベルがゾーンの枠線・見出しに重ならない
-// - 大きく見るボタンが図の枠の上辺にまたがらない
+// - 図の操作のボタン(画像・大きく見る)が図の枠の内側にある
 // - 中身が枠の左右の真ん中にある
 // - 部品の札(新規・変更・削除・クラウド・障害・劣化)が箱の枠線にかからない
 // - 状態や変更の区分を使う図には、使っている区分だけの凡例が出て、部品に重ならない
@@ -2273,8 +2336,8 @@ const checkArchFit = async ([file, width, height], page) => {
           if (onTitle) bad.push(`${l.name} がゾーンの見出し「${t.textContent}」に重なる`)
         }
       }
-      const expand = a.querySelector(":scope > [data-expand]")
-      if (expand && rect(expand).bottom > frame.top - 2) bad.push("大きく見るボタンが図の枠の上辺にまたがる")
+      const tools = a.querySelector("[data-part-tools]")
+      if (tools && rect(tools).top < rect(a).top) bad.push("図の操作のボタンが部品の枠の外にある")
       if (Math.abs(left - right) > 4) bad.push(`中身が左右の真ん中にない(左 ${Math.round(left)}px・右 ${Math.round(right)}px)`)
       for (const t of a.querySelectorAll(".react-flow__node-comp :is([data-slot=badge], [data-provider], [data-hub-tag], [data-hub-from])")) {
         const box = rect(t.closest("[data-ref]"))
@@ -2509,7 +2572,7 @@ const checkArchOrder = async (file) => {
   }
   const limit = { "ratelimit.html": 2100, "recsys.html": 3400 }[file]
   if (inline.h > limit) failures.push(`${tag} 図が縦に長すぎる(${Math.round(inline.h)}px)`)
-  await arch.locator(":scope > [data-expand]").click()
+  await arch.locator("[data-expand]").first().click()
   const ov = page.locator("[data-overlay]")
   await ov.locator(".react-flow__node-comp").first().waitFor({ timeout: 10000 }).catch(() => {})
   await until(() => ov.evaluate((o) => !o.querySelector(".react-flow.invisible")), 5000)
@@ -2546,7 +2609,7 @@ const checkOrient = async () => {
   const open = async (part) => {
     await part.scrollIntoViewIfNeeded()
     await part.hover()
-    await part.locator(":scope > [data-expand]").click()
+    await part.locator("[data-expand]").first().click()
     await settle()
   }
   await page.goto(base + "hub.html")
@@ -2567,15 +2630,6 @@ const checkOrient = async () => {
     })
   }, degree)
   if (nearHub.length) fail(`線の集まる部品のそばに、長い線のラベルの写しが出る(${nearHub.join(" / ")})`)
-  // 画面より高い部品の途中に指を置くと、部品の上のボタン(画像・大きく見る)が画面の中に下りてくる
-  const tall = await arch.evaluate((a) => a.offsetHeight > innerHeight)
-  if (tall) {
-    await arch.evaluate((a) => a.scrollIntoView({ block: "center" }))
-    const box = await arch.boundingBox()
-    await page.mouse.move(box.x + box.width / 2, 450)
-    const tools = async () => arch.evaluate((a) => [...a.querySelectorAll(":scope > [data-expand], :scope > [data-capture-hide] button")].map((b) => b.getBoundingClientRect()).every((r) => r.top >= 0 && r.bottom <= innerHeight))
-    if (!(await until(tools, 2000))) fail("画面より高い構成図の途中に指を置いても、画像・大きく見るのボタンが画面の中に出ない")
-  }
   await open(arch)
   // 自動: hub は文書の中の配置でも横に流す配置でも、全体は読める大きさで入らない。横を左端から見せると図の左の一部しか見えず、
   // 背の高い右の部分に合わせた上の空きが残るので、文書の中の配置のまま読める大きさの下限(等倍の 0.8 倍。図の文字が本文の 0.75 倍)で上端から見せる
@@ -2789,7 +2843,7 @@ const checkZoomRelayout = async () => {
   if (!(await until(async () => (await layout()) === start, 3000))) fail(`等倍に戻しても、縦の配置(${start})に戻らない(${await layout()})`)
   // 手で選んだ縦は、縮めても変わらない
   await arch.hover()
-  await arch.locator(":scope > [data-expand]").click()
+  await arch.locator("[data-expand]").first().click()
   const ov = page.locator("[data-overlay]")
   await until(() => ov.evaluate((o) => !!o.querySelector(".react-flow__node-comp") && !o.querySelector(".react-flow.invisible")), 8000)
   await ov.locator('[data-orient="down"]').click()
@@ -2830,7 +2884,7 @@ const checkLayout = async (shared) => {
   await er.scrollIntoViewIfNeeded()
   const shape = (root) =>
     root.evaluate((e) => {
-      const f = e.querySelector('[role="group"]').getBoundingClientRect()
+      const f = e.querySelector('[data-capture-box]').getBoundingClientRect()
       const v = e.querySelector("[data-zoom-view]")
       const r = v.getBoundingClientRect()
       return { inside: r.left >= f.left - 1 && r.right <= f.right + 1 && r.top >= f.top - 1 && r.bottom <= f.bottom + 1, tall: v.offsetHeight > v.offsetWidth }
@@ -2847,7 +2901,7 @@ const checkLayout = async (shared) => {
     await still(() => part.evaluate((e) => [...e.querySelectorAll("[data-zoom-view], .react-flow__node")].map((n) => { const r = n.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.width)] })))
     const g = await part.evaluate((e) => {
       const flow = e.querySelector(".react-flow")
-      const frame = (flow ?? e.querySelector('[role="group"]')).getBoundingClientRect()
+      const frame = (flow ?? e.querySelector('[data-capture-box]')).getBoundingClientRect()
       let s, r
       if (flow) {
         s = Number(/scale\(([\d.]+)\)/.exec(flow.querySelector(".react-flow__viewport").style.transform)?.[1] ?? 1)
@@ -2910,7 +2964,7 @@ const checkLayout = async (shared) => {
   if (!descs.n) failures.push("[layout] ER 図の列の説明が、指を置く前から出ていない")
   if (descs.bad.length) failures.push(`[layout] ER 図の列の説明: ${descs.bad.slice(0, 3).join(" / ")}`)
   await er.scrollIntoViewIfNeeded()
-  await er.locator(":scope > [data-expand]").click()
+  await er.locator("[data-expand]").first().click()
   const ov = page.locator("[data-overlay]")
   await until(async () => (await ov.locator("[data-copy]").count()) === 6, 5000).catch(() => {})
   await page.waitForTimeout(300)
@@ -2972,7 +3026,7 @@ const checkErLayout = async (shared) => {
   if (g.far.length) fail(`両端のテーブルから離れて大回りする線がある: ${g.far.slice(0, 3).join(", ")}`)
   if (g.same.length) fail(`同じテーブルの同じ点に入る線がある: ${g.same.slice(0, 3).join(" / ")}`)
   // 大きく見る: 開いた直後は、全体が枠に入るか、入らなければ図の上端から(横は中央)
-  await er.locator(":scope > [data-expand]").click()
+  await er.locator("[data-expand]").first().click()
   const ov = page.locator("[data-overlay]")
   await until(async () => (await ov.locator("[data-copy]").count()) >= 10, 5000).catch(() => {})
   await page.waitForTimeout(400)
@@ -3131,7 +3185,7 @@ const checkErLayout = async (shared) => {
   l = await lit()
   if (!hitAt || l["buddy_profiles.buddy_id"] !== "on" || l["buddies.builtin_id"] !== "dim") fail(`er-straight で線に指を置いても、その線だけが光らない(${JSON.stringify(l)})`)
   await page.mouse.move(0, 0)
-  await straight.locator(":scope > [data-expand]").click()
+  await straight.locator("[data-expand]").first().click()
   const sov = page.locator("[data-overlay]")
   await sov.locator("g[data-rel]").nth(1).waitFor({ timeout: 5000 }).catch(() => {})
   const aspect = () => sov.evaluate((e) => { const v = e.querySelector("[data-zoom-view]"); return v.offsetWidth / v.offsetHeight })
@@ -4054,7 +4108,7 @@ const checkFlowBranch = async () => {
   await scenes(flow)
   // 大きく見る画面: 再生の操作はダイアログの中に見え、図の枠は操作の上で終わる
   await flow.locator("xpath=ancestor::*[@data-block][1]").hover()
-  await flow.locator("xpath=ancestor::*[@data-block][1]/*[@data-expand]").click()
+  await flow.locator("xpath=ancestor::*[@data-block][1]//*[@data-expand]").first().click()
   await until(async () => {
     await ctx.clock.runFor(100)
     return page.locator("[data-overlay] [data-player]").isVisible()
@@ -4075,7 +4129,7 @@ const checkFlowBranch = async () => {
   await settle()
   const sso = page.locator('main section[data-ref="F-1"]')
   await sso.locator("xpath=ancestor::*[@data-block][1]").hover()
-  await sso.locator("xpath=ancestor::*[@data-block][1]/*[@data-expand]").click()
+  await sso.locator("xpath=ancestor::*[@data-block][1]//*[@data-expand]").first().click()
   await until(async () => {
     await ctx.clock.runFor(100)
     return page.locator("[data-overlay] [data-player]").isVisible()
@@ -4523,7 +4577,7 @@ const checkText = async (file, [width, zoom]) => {
     }
     for (const fig of document.querySelectorAll('main article [data-block="trace"] figure')) {
       counts.trace++
-      const grid = box(fig.firstElementChild)
+      const grid = box(fig.querySelector(":scope > :not([data-figure-bar])"))
       for (const v of fig.querySelectorAll("[data-span-ms]")) if (box(v).right > grid.right + 0.5) bad.push(`トレースの長さ「${v.textContent}」が枠の右で切れる(${Math.round(box(v).right - grid.right)}px)`)
     }
     for (const cell of document.querySelectorAll("main article [data-table] > div > table :is(th, td)")) {
@@ -4733,7 +4787,7 @@ const checkText = async (file, [width, zoom]) => {
         if (!fig.querySelector("[data-span]")) continue
         counts.compareTrace++
         if (fig.scrollWidth > fig.clientWidth + 0.5) bad.push(`比較の中のトレースが片側の幅に収まらず、横にスクロールする(${fig.scrollWidth - fig.clientWidth}px)`)
-        const ticks = [...fig.firstElementChild.children[1].children].map(box)
+        const ticks = [...fig.querySelector(":scope > :not([data-figure-bar])").children[1].children].map(box)
         for (let i = 1; i < ticks.length; i++) if (ticks[i].left < ticks[i - 1].right) bad.push("比較の中のトレースの目盛りの数字が重なる")
       }
     }
@@ -5115,7 +5169,7 @@ const checkLanes = async (width, shared) => {
   for (const [k, n] of Object.entries(r.seen)) if (!n) fail(`カタログに ${k} の図が見つからず、確かめられなかった`)
   // 大きく見る画面でも描かれる(図の id が二重にならず、矢印も出る)
   const gantt = page.locator('main article [data-block="gantt"]').first()
-  await gantt.hover()
+  // ボタンはいつも見えているので、ホバーしなくても押せる
   await gantt.locator("[data-expand]").click({ timeout: 3000 }).catch(() => fail("ガントの大きく見るボタンが押せない"))
   // 大きく見る画面は枠の高さを測ってから中身を描くので、出るのを待つ
   await page.locator("[data-overlay] [data-gantt-dep]").first().waitFor({ timeout: 3000 }).catch(() => fail("大きく見たガントに依存の矢印が描かれない"))
@@ -5382,7 +5436,7 @@ const checkWriter = async (shared) => {
     const trace = [...art.querySelectorAll('[data-block="trace"]')].find((t) => t.textContent.includes("夜間の集計ジョブ"))
     const pills = [...art.querySelectorAll("[data-task-status]")]
     const ab = [...art.querySelectorAll('[data-block="chart"]')].find((c) => c.textContent.includes("目標 66分"))
-    const abSvg = ab?.querySelector("svg")
+    const abSvg = ab?.querySelector("svg:not([data-figure-bar] *)")
     const abRows = [...(abSvg?.querySelectorAll("[data-chart-hit]") ?? [])].map((b) => abSvg.getBoundingClientRect().left + Number(b.dataset.x))
     const order = [...(abSvg?.querySelectorAll("path:not([data-chart-band]), [data-limit-line]") ?? [])].map((e) => (e.hasAttribute("data-limit-line") ? "limit" : "line"))
     return {
@@ -5612,7 +5666,7 @@ const checkPlayHandoff = async (page, fail) => {
   await flow.locator('button[aria-label="再生"]').click()
   const part = flow.locator("xpath=ancestor::*[@data-block][1]")
   await part.hover()
-  await part.locator(":scope > [data-expand]").click()
+  await part.locator("[data-expand]").first().click()
   const ov = page.locator("[data-overlay] [data-flow-steps]").first()
   if (!(await ov.waitFor({ timeout: 3000 }).then(() => true, () => false))) return fail("手順図を大きく見る画面が開かない")
   const first = await pos(ov)
@@ -5850,7 +5904,7 @@ const checkBoxDiagrams = async ([width, scheme]) => {
   const box = page.locator('main [data-ref="order-domain"]')
   await box.scrollIntoViewIfNeeded()
   // 大きく見るボタンは、図を包む部品(data-block)の直下にある
-  const expand = page.locator("main [data-block]").filter({ has: page.locator(`[data-ref="order-domain"]`) }).last().locator(":scope > [data-expand]")
+  const expand = page.locator("main [data-block]").filter({ has: page.locator(`[data-ref="order-domain"]`) }).last().locator("[data-expand]").first()
   if (await expand.count()) {
     await expand.click()
     if (!(await until(async () => (await page.locator("[data-overlay] [data-node]").count()) > 5, 5000))) fail("大きく見るで開いてもクラス図の箱が出ない")
@@ -5884,11 +5938,11 @@ const checkCapture = async () => {
   const save = async (part) => {
     await part.scrollIntoViewIfNeeded()
     await part.hover()
-    const [dl] = await Promise.all([page.waitForEvent("download", { timeout: 10000 }), part.locator(':scope > div > [data-capture="save"]').click()])
+    const [dl] = await Promise.all([page.waitForEvent("download", { timeout: 10000 }), part.locator('[data-capture="save"]').click()])
     const buf = readFileSync(await dl.path())
     return { name: dl.suggestedFilename(), buf, ...pngSize(buf) }
   }
-  const kinds = { arch: 'main [data-block="arch"]', er: 'main [data-block="er"]', states: 'main [data-block="states"]', chart: 'main [data-block="chart"]', table: "main [data-table]" }
+  const kinds = { arch: 'main [data-block="arch"]', er: 'main [data-block="er"]', states: 'main [data-block="states"]', chart: 'main [data-block="chart"]', gantt: 'main [data-block="gantt"]' }
   for (const [k, sel] of Object.entries(kinds)) {
     const part = page.locator(sel).first()
     const want = await expected(part).catch(() => null)
@@ -5902,7 +5956,7 @@ const checkCapture = async () => {
       // 構成図は、本文の列の縦に流す配置ではなく、16:10 の枠に入る横長の配置で写る
       if (got.h > got.w) fail(`構成図の画像が縦長のまま(${got.w}×${got.h})。16:10 に入る配置で描いていない`)
       // 図の部品にマウスを載せて強調していても、強調のない画像になる(撮ったものと同じ中身)
-      const i = await part.evaluate((p) => [...document.querySelectorAll("main article :is([data-block], [data-table])")].filter((el) => el.querySelector(":scope > [data-expand]")).indexOf(p))
+      const i = await part.evaluate((p) => [...document.querySelectorAll("main article [data-figure-part]")].indexOf(p))
       await part.locator(".react-flow__node-comp").first().hover()
       const hovered = await page.evaluate((i) => window.__devviewCapture.png(i), i)
       if (hovered !== got.buf.toString("base64")) fail("構成図の部品にマウスを載せたまま画像にすると、強調(ほかを薄くした見た目)が写る")
@@ -5917,7 +5971,7 @@ const checkCapture = async () => {
       if (!zoomed || zoomed.w !== got.w || zoomed.h !== got.h) fail(`構成図を拡大してから撮ると大きさが変わる(${got.w}×${got.h} → ${zoomed ? `${zoomed.w}×${zoomed.h}` : "撮れない"})`)
       // 画像をコピー: クリップボードに同じ大きさの PNG が入る
       await part.hover()
-      await part.locator(':scope > div > [data-capture="copy"]').click()
+      await part.locator('[data-capture="copy"]').click()
       const clip = await until(() => part.locator('[data-capture-done="copy"]').count(), 20000)
       const size = clip
         ? await page.evaluate(async () => {
@@ -5932,14 +5986,14 @@ const checkCapture = async () => {
   // クラス図(箱と線の図)も、箱にマウスを載せて強調していても強調のない画像になる。ボタンの名前は要素の ID ではなく図の題
   const box = page.locator('main [data-block="embed"]').filter({ has: page.locator("[data-capture-box] [data-node]") }).first()
   if (await box.count()) {
-    const i = await box.evaluate((p) => [...document.querySelectorAll("main article :is([data-block], [data-table])")].filter((el) => el.querySelector(":scope > [data-expand]")).indexOf(p))
+    const i = await box.evaluate((p) => [...document.querySelectorAll("main article [data-figure-part]")].indexOf(p))
     await box.scrollIntoViewIfNeeded()
     await page.mouse.move(0, 0)
     const plain = await page.evaluate((i) => window.__devviewCapture.png(i), i)
     await box.locator("[data-node]").first().hover()
     const hovered = await page.evaluate((i) => window.__devviewCapture.png(i), i)
     if (hovered !== plain) fail("クラス図の箱にマウスを載せたまま画像にすると、強調(ほかを薄くした見た目)が写る")
-    const name = await box.locator(':scope > div > [data-capture="copy"]').getAttribute("aria-label")
+    const name = await box.locator('[data-capture="copy"]').getAttribute("aria-label")
     const id = await box.getAttribute("data-part-id")
     if (!name || name.startsWith(id)) fail(`クラス図の画像のボタンの名前が、図の題ではなく要素の ID(${name})`)
   } else fail("カタログにクラス図が見つからず、画像の強調を確かめられなかった")
@@ -5961,7 +6015,7 @@ const checkCaptureFrames = async () => {
     for (const k of ["copy", "save"]) {
       await part.scrollIntoViewIfNeeded().catch(() => {})
       await part.hover()
-      await part.locator(`:scope > div > [data-capture="${k}"]`).click()
+      await part.locator(`[data-capture="${k}"]`).click()
       const img = app.locator("[data-capture-preview] img")
       // 画像がまだないときに evaluate を呼ぶと、要素が出るまで既定の待ち(30秒)で止まり、until が1回しか見ないまま時間切れになる。数えてから読む
       const loaded = async () => (await img.count()) > 0 && (await img.evaluate((i) => i.naturalWidth > 0).catch(() => false))
@@ -6136,37 +6190,36 @@ const checkLandingReview = async (page, fail) => {
         return [...rows.values()].some((n) => n !== cols)
       })
       const btn = f.querySelector("[data-diff-wrap]")
-      return { n: hs.length, over, bad, pressed: btn.getAttribute("aria-pressed"), look: `${getComputedStyle(btn).borderColor} ${!!btn.querySelector("[data-pressed-mark]")}` }
+      return { n: hs.length, over, bad, pressed: btn.getAttribute("aria-pressed"), look: `${getComputedStyle(btn).backgroundColor} ${getComputedStyle(btn).color}|${btn.getAttribute("aria-label")}|${btn.textContent.trim()}` }
     })
     if (!wrapped.n || wrapped.pressed !== "true") fail("差分が最初から折り返した表示になっていない")
     if (wrapped.over) fail("折り返した差分が横にはみ出す")
     if (wrapped.bad) fail("折り返した差分で、左右の行が同じ段に並ばない")
     await fig.locator("[data-diff-wrap]").click()
-    const plain = await fig.evaluate((f) => ({
-      pressed: f.querySelector("[data-diff-wrap]").getAttribute("aria-pressed"),
-      look: `${getComputedStyle(f.querySelector("[data-diff-wrap]")).borderColor} ${!!f.querySelector("[data-diff-wrap] [data-pressed-mark]")}`,
+    // 指を置いたままの見た目(ホバー)で比べない。色は少しかけて変わる(transition)ので、押した状態が外れてから比べる
+    await page.mouse.move(0, 0)
+    const lookOf = () => fig.evaluate((f) => { const b = f.querySelector("[data-diff-wrap]"); return `${getComputedStyle(b).backgroundColor} ${getComputedStyle(b).color}` })
+    await until(async () => (await lookOf()) !== wrapped.look.split("|")[0], 1000)
+    const plain = await fig.evaluate((f) => {
+      const btn = f.querySelector("[data-diff-wrap]")
+      return {
+      pressed: btn.getAttribute("aria-pressed"),
+      look: `${getComputedStyle(btn).backgroundColor} ${getComputedStyle(btn).color}|${btn.getAttribute("aria-label")}|${btn.textContent.trim()}`,
       halves: [...f.querySelectorAll("[data-diff-hunk]")].map((h) => [...h.querySelectorAll("[data-diff-pane]")].map((p) => p.getBoundingClientRect().width)),
-    }))
+      }
+    })
     if (plain.pressed !== "false" || !plain.halves.length) fail("差分の「折り返す」を押しても、折り返さない表示にならない")
-    // 押した状態と外した状態は、地の色だけでなく縁と印(✓)でも違って見える
-    if (!wrapped.look.endsWith(" true") || plain.look.endsWith(" true") || wrapped.look.split(" true")[0] === plain.look.split(" false")[0]) fail(`差分の「折り返す」の押した状態が見た目で分からない(押した ${wrapped.look} / 外した ${plain.look})`)
+    // 折り返すボタンはアイコンだけ(文字を出さない)。押した状態と外した状態は、地の色とアイコンの濃さで違って見え、
+    // 読み上げの名前は状態に合わせて「折り返す」「折り返さない」になる
+    const [wLook, wName, wText] = wrapped.look.split("|")
+    const [pLook, pName, pText] = plain.look.split("|")
+    if (wText || pText) fail(`差分の折り返すボタンに文字がある(${wText || pText})`)
+    if (wLook === pLook) fail(`差分の折り返すボタンの押した状態が見た目で分からない(押した ${wLook} / 外した ${pLook})`)
+    if (wName !== "折り返す" || pName !== "折り返さない") fail(`差分の折り返すボタンの読み上げの名前が状態に合わない(押した ${wName} / 外した ${pName})`)
     for (const [l, r] of plain.halves) if (!r || Math.abs(l - r) > 1.5) fail(`折り返さない差分の左右の幅が違う(${Math.round(l)}:${Math.round(r ?? 0)})`)
-    // 大きく見る画面は、本文の折り返しの設定(ここでは折り返さない)を引き継ぎ、そこで変えた設定は閉じると本文へ戻る
-    const part = fig.locator("xpath=ancestor::*[@data-block][1]")
-    await part.hover()
-    await part.locator(":scope > [data-expand]").click()
-    const ovWrap = page.locator("[data-overlay] [data-diff-wrap]").first()
-    if (!(await ovWrap.waitFor({ timeout: 3000 }).then(() => true, () => false))) fail("差分を大きく見る画面が開かない")
-    else {
-      if ((await ovWrap.getAttribute("aria-pressed")) !== "false") fail("本文で折り返さない表示にした差分を大きく見ると、折り返して出る")
-      await ovWrap.click()
-      await page.keyboard.press("Escape")
-      await until(async () => (await page.locator("[data-overlay]").count()) === 0)
-    }
-    if ((await fig.locator("[data-diff-wrap]").getAttribute("aria-pressed")) !== "true") {
-      fail("大きく見る画面で変えた折り返しの設定が、閉じても本文に戻らない")
-      await fig.locator("[data-diff-wrap]").click()
-    }
+    // 差分は図ではないので、図の操作のボタン(画像・大きく見る)を持たない。見出しの右のボタンは折り返すだけ
+    if (await fig.locator("xpath=ancestor::*[@data-block][1]").locator("[data-expand], [data-capture]").count()) fail("差分に図の操作のボタンがある")
+    await fig.locator("[data-diff-wrap]").click()
   } else fail("左右に並べた差分が見つからない")
   const tones = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll("main header [data-review-summary] [data-count]")].map((b) => [b.dataset.count, getComputedStyle(b).backgroundColor])))
   if (!tones.ok || tones.ok === tones.diff) fail(`照合の件数の「設計どおり」が「設計と違う」と同じ色で出る(${JSON.stringify(tones)})`)
@@ -6353,7 +6406,6 @@ const archFitOnly = new Set(["legend", "replaced", "tip"])
 if (!fitSeen.oneSided) failures.push("[diff] 追加だけ・削除だけの差分が見つからない(左右に並ぶことを確かめられていない)")
 if (!diffSeen.more) failures.push("[diff] 折り返さない表示で横にはみ出している差分の枠が見つからない(続きの印を確かめられていない)")
 if (!fitSeen.doc) failures.push("[diff] 最初の表示の差分の見出しが見つからない(境目と行の頭を確かめられていない)")
-if (!fitSeen.overlay) failures.push("[diff] 大きく見た差分の見出しが見つからない(境目と行の頭を確かめられていない)")
 for (const [k, what] of Object.entries({ chain: "短い経路の API の1行の流れ", graph: "分岐のある API の手順図", same: "手順図と同じ経路の API の1行の流れとリンク", sameApi: "前の API と同じ経路の API のリンク", count: "再生前の手順図の「N手順」", must: "手順図の線のラベルの must の印", follow: "再生で次へ進めたときの吹き出しへのスクロール", steps: "再生していない手順図の手順のラベル", loop: "自分自身への手順のループ", down: "障害の部品の札", degraded: "劣化の部品の札", legend: "構成図の状態の凡例", replaced: "削除した部品の置き換え先の札", tip: "構成図の部品の説明の吹き出し" }))
   if (!seen.has(k) && (FULL || !archFitOnly.has(k))) failures.push(`[部品] ${what}がどの文書にも出てこず、確かめられなかった`)
 

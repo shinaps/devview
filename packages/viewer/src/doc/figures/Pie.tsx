@@ -1,4 +1,5 @@
 import { pieSlices, type Figure } from "@shinaps/devview-schema"
+import { FIGURE_BAR, FigureBar } from "@/components/PartTools"
 import { useState } from "react"
 import { useOverlayHeight } from "@/lib/overlay"
 import { cn } from "@/lib/utils"
@@ -122,6 +123,7 @@ export function Pie({ f }: { f: P }) {
   )
   return (
     <figure data-figure="pie" data-pie-total={total} className={cn(FRAME, "px-4 pt-3 pb-2")}>
+      <FigureBar className={FIGURE_BAR} />
       {(f.title || f.unit) && !f.percent && (
         <div className="mb-1 text-xs text-muted-foreground">
           {f.title}

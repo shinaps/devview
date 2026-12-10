@@ -1,4 +1,5 @@
 import { sankeyLabel, sankeyLayers, type Figure } from "@shinaps/devview-schema"
+import { FIGURE_BAR, FigureBar } from "@/components/PartTools"
 import { useState } from "react"
 import { useOverlayHeight } from "@/lib/overlay"
 import { cn } from "@/lib/utils"
@@ -198,6 +199,7 @@ export function Sankey({ f }: { f: S }) {
   const unit = f.unit
   return (
     <figure data-figure="sankey" className={cn(FRAME, "px-4 pt-3 pb-2")}>
+      <FigureBar className={FIGURE_BAR} />
       <div ref={box} className="relative" onPointerLeave={() => (hide(), setHot(null))}>
         <svg width={W} height={H} role="img" aria-label="流れの量のサンキー図" className="block">
           {bands.map((b, i) => {

@@ -23,13 +23,17 @@ export function BoxDiagram({ id }: { id: string }) {
   const title = model.refs.get(id)?.title
   return (
     <div data-ref={id} className="mb-5">
-      {/* 見出しは手順図などほかの部品と同じ形(種類のアイコン・ID・題)にする */}
-      <div data-diagram-head className="mb-2 flex items-center gap-2.5 text-sm">
-        <Boxes strokeWidth={1.75} aria-hidden="true" className="size-4 flex-none text-faint" />
-        <RowId>{id}</RowId>
-        {title && <span className="min-w-0 font-medium">{title}</span>}
-      </div>
-      <ClassDiagram m={model.spec.models.find((x) => x.id === id)!} />
+      <ClassDiagram
+        m={model.spec.models.find((x) => x.id === id)!}
+        head={
+          // 見出しは手順図などほかの部品と同じ形(種類のアイコン・ID・題)にし、枠の内側の一番上の行に置く(同じ行の右端に図の操作のボタン)。長い題は折り返す
+          <div data-diagram-head className="flex min-h-7 items-center gap-2.5 text-sm">
+            <Boxes strokeWidth={1.75} aria-hidden="true" className="size-4 flex-none text-faint" />
+            <RowId>{id}</RowId>
+            {title && <span className="min-w-0 font-medium">{title}</span>}
+          </div>
+        }
+      />
     </div>
   )
 }
@@ -54,7 +58,7 @@ type Graph = {
  * 箱と線の図の共通の描き方。箱は HTML(文字を折り返せる)、線と札は SVG。箱に指を置くと、その箱の線とつながる箱だけを強調する。
  * 図は列の幅に合わせて並べ直し(useFitLayout)、最初の表示は縮めない(ZoomPane)
  */
-function GraphView({ label: name, keyText, build }: { label: string; keyText: string; build: () => Graph }) {
+function GraphView({ label: name, keyText, build, head }: { label: string; keyText: string; build: () => Graph; head?: ReactNode }) {
   const fonts = useFontsVersion()
   const views = useSpecData().model.spec.views
   const { ref, laid, wide, hold, onSettle, onMove } = useFitLayout(`${keyText}:${fonts}`, async (aim) => {
@@ -68,7 +72,7 @@ function GraphView({ label: name, keyText, build }: { label: string; keyText: st
   if (!laid) return <div ref={ref} data-capture-busy className="h-60 rounded-xl border border-line bg-panel" />
   return (
     <div ref={ref}>
-      <ZoomPane width={laid.width} height={laid.height} label={name} wide={wide} hold={hold} onMove={onMove} onSettle={onSettle}>
+      <ZoomPane width={laid.width} height={laid.height} label={name} wide={wide} hold={hold} onMove={onMove} onSettle={onSettle} head={head}>
         <GraphCanvas laid={laid} hover={hover} setHover={setHover} />
       </ZoomPane>
     </div>
@@ -331,7 +335,7 @@ function ClassBox({ b, w, descH, marks }: { b: ModelBox; w: number; descH: numbe
  * クラス図・ドメインモデル。箱は区画(見出し・説明・属性・メソッド)に分け、関係は UML の矢じり・菱形と多重度で描く。
  * 集約ルートと、in でそれを指す箱は、集約の境界の囲みに入れる。継承と実装は親を上(縦に流すとき)・左(横に流すとき)に置く
  */
-function ClassDiagram({ m }: { m: ClassModel }) {
+function ClassDiagram({ m, head }: { m: ClassModel; head?: ReactNode }) {
   const views = useSpecData().model.spec.views
   const build = (): Graph => {
     const plain = (t: string) => t.replace(/\[\[([^\]]+)\]\]/g, "$1 ")
@@ -393,5 +397,5 @@ function ClassDiagram({ m }: { m: ClassModel }) {
     })
     return { nodes, groups, edges }
   }
-  return <GraphView label="クラス図" keyText={JSON.stringify(m)} build={build} />
+  return <GraphView label="クラス図" keyText={JSON.stringify(m)} build={build} head={head} />
 }

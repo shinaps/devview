@@ -124,7 +124,7 @@ export async function checkFigures({ browser, base, failures, until }, width, sh
         for (const n of names) if (overlap(b, box(n), 0.5)) bad.push(`象限図の点「${d.dataset.quadrantPoint}」が象限の名前「${n.textContent}」に重なる`)
       }
       for (const ln of q.querySelectorAll("[data-quadrant-leader]")) {
-        const s = box(q.querySelector("svg"))
+        const s = box(q.querySelector("svg:not([data-figure-bar] *)"))
         const [x1, y1, x2, y2] = ["x1", "y1", "x2", "y2"].map((a) => Number(ln.getAttribute(a)))
         for (const n of names) {
           const b = box(n)
@@ -147,7 +147,7 @@ export async function checkFigures({ browser, base, failures, until }, width, sh
       const digits = new Set([...p.querySelectorAll("[data-pie-label]")].flatMap((l) => [...l.textContent.matchAll(/([\d.]+)%/g)].map((m) => (m[1].split(".")[1] ?? "").length)))
       if (digits.size > 1) bad.push(`割合の小数の桁がそろわない(${[...p.querySelectorAll("[data-pie-label]")].map((l) => l.textContent).join(" / ")})`)
       // 引き出し線は円の上を通らない(小さな区切りが続いてラベルを下へずらしても、線が円を横切らない)
-      const svg = p.querySelector("svg")
+      const svg = p.querySelector("svg:not([data-figure-bar] *)")
       const [cx, cy, r] = (svg.dataset.pieCircle ?? "").split(",").map(Number)
       if (!r) bad.push("割合の円の中心と半径(data-pie-circle)がない")
       else
@@ -171,7 +171,7 @@ export async function checkFigures({ browser, base, failures, until }, width, sh
       bad.push(...pairs([...s.querySelectorAll("[data-sankey-label]")], "サンキーのラベル"))
       // 帯は、つなぐ2つの節のほかの節の棒の裏を通らない(列を飛ばす帯が途中の節を経由したように読めないように)。
       // ラベルは帯に重ならない(交差する帯に潰されない)。帯の面の中かを、棒とラベルの中の格子の点で確かめる
-      const svg = s.querySelector("svg")
+      const svg = s.querySelector("svg:not([data-figure-bar] *)")
       const o = box(svg)
       const bands = [...s.querySelectorAll("[data-sankey-link]")]
       const grid = (b, n = 6) => [...Array(n * n).keys()].map((i) => new DOMPoint(b.left - o.left + (b.width * ((i % n) + 0.5)) / n, b.top - o.top + (b.height * (Math.floor(i / n) + 0.5)) / n))

@@ -1,6 +1,6 @@
 import { diffSides, lineInDiff, PROVIDERS, ReviewStatus, STATUS_LABEL, type ChangeKind, type CodeRef, type ComponentKind, type ComponentStatus, type Impact, type Provider, type ReviewStatusKind } from "@shinaps/devview-schema"
 import { cva, type VariantProps } from "class-variance-authority"
-import { Activity, AppWindow, Archive, ArrowDownToLine, ArrowUpFromLine, Bot, Box, ChartColumnBig, Check, CircleAlert, CircleCheck, CircleDashed, Clock, Cpu, Database, DatabaseZap, FileCode, FileJson, Globe, IdCard, KeyRound, Layers, ListOrdered, LockKeyhole, Monitor, OctagonX, RadioTower, Sparkles, Split, SquareDashed, SquareTerminal, TriangleAlert, type LucideIcon, Waves, Workflow, WrapText, Zap } from "lucide-react"
+import { Activity, AppWindow, Archive, ArrowDownToLine, ArrowUpFromLine, Bot, Box, ChartColumnBig, CircleAlert, CircleCheck, CircleDashed, Clock, Cpu, Database, DatabaseZap, FileCode, FileJson, Globe, IdCard, KeyRound, Layers, ListOrdered, LockKeyhole, Monitor, OctagonX, RadioTower, Sparkles, Split, SquareDashed, SquareTerminal, TriangleAlert, type LucideIcon, Waves, Workflow, WrapText, Zap } from "lucide-react"
 import { Fragment, useCallback, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type ReactElement, type ReactNode } from "react"
 import { isInkIcon } from "../lib/cloudIcons"
 import type { Rect } from "../lib/geom"
@@ -16,8 +16,7 @@ import { FONT, rem, textWidth } from "../lib/measure"
 import { highlightLines, parseHunk, type Token } from "../lib/highlight"
 import { CHANGE_LABEL, codeKey, codeText, columnTable, impactFacts, KIND, REVIEW_LABEL, type Model } from "../lib/model"
 import { useSpecData, useUI } from "../lib/store"
-import { useOverlayHeight } from "../lib/overlay"
-import { useShared } from "../lib/share"
+import { ToolToggle } from "./PartTools"
 import { Prose } from "./Markdown"
 import { chipSequence, openView } from "./ViewModal"
 
@@ -813,42 +812,10 @@ function SplitDiff({ code }: { code: CodeRef }) {
   const outside = lineInDiff(code) === false
   // 見出し(hunk)ごとの行。行が続かない見出しの所(gap)で分ける
   const hunks = rows.reduce<DiffLine[][]>((hs, r) => ("gap" in r ? [...hs, []] : (hs[hs.length - 1].push(r), hs)), [[]])
-  // 既定は折り返す(長い行が右端で切れて読めないため)。押すと折り返さずに横に送る表示になる。
-  // 大きく見る画面と分け合う(本文で折り返さない表示にしていれば、大きく見る画面もそのまま開き、そこで変えれば本文へ戻る)
-  const [wrap, setWrap] = useShared(`diff:${codeKey(code)}:wrap`, true)
-  // 大きく見る画面では、画面に入るいちばん大きな文字にする(本文と同じ大きさのままだと、短い差分では画面の大半が空く)。
-  // 候補の大きさごとに、片側(画面の半分)に入る字数で、折り返す表示は折り返した行の数を、折り返さない表示はいちばん長い行が入るかを数え、
-  // 全部の行が画面の高さに入るいちばん大きいものを選ぶ。等幅の字の幅は 0.6em(JetBrains Mono)、行の高さは 1.6em。本文の大きさ(16px)より小さくせず、大きすぎないよう 22px で止める
-  const overlayH = useOverlayHeight()
-  const overlay = overlayH !== null
-  const fig = useRef<HTMLElement>(null)
-  const [figW, setFigW] = useState(0)
-  useLayoutEffect(() => {
-    const el = fig.current
-    if (!overlay || !el) return
-    const ro = new ResizeObserver(([e]) => setFigW(e.contentRect.width))
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [overlay])
-  const lens = useMemo(() => rows.flatMap((r) => ("gap" in r ? [] : [[r.left, r.right].map((c) => (c ? [...lineText(c.tokens)].reduce((n, ch) => n + (ch === "\t" ? 4 : 1), 0) : 0))])), [rows])
-  const fontPx = useMemo(() => {
-    if (!overlay || !figW) return undefined
-    // 見出しの帯(約 2.5rem)・見出しの間の帯・見出しごとの上下の余白を除いた高さ
-    const room = overlayH - 40 - (hunks.length - 1) * 10 - hunks.length * 12
-    for (let f = 22; f > 16; f--) {
-      const ch = 0.6 * f
-      // 片側の字の入る幅: 行番号の列(桁 + 1.25rem)と右の余白(0.75rem)を除く。折り返した続きの字下げの分だけ、少し控えめに数える
-      const cols = Math.floor((figW / 2 - digits * ch - 32) / ch) - 2
-      if (cols < 20) continue
-      const over = lens.some(([l, r]) => Math.max(l, r) > cols)
-      if (!wrap && over) continue
-      const lines = wrap ? lens.reduce((n, [l, r]) => n + Math.max(1, Math.ceil(l / cols), Math.ceil(r / cols)), 0) : lens.length
-      if (lines * 1.6 * f <= room) return f
-    }
-    return 16
-  }, [overlay, overlayH, figW, lens, wrap, digits, hunks.length])
+  // 既定は折り返す(長い行が右端で切れて読めないため)。押すと折り返さずに横に送る表示になる
+  const [wrap, setWrap] = useState(true)
   return (
-    <figure ref={fig} data-copy={codeKey(code)} className="overflow-hidden rounded-lg border border-line bg-panel">
+    <figure data-copy={codeKey(code)} className="overflow-hidden rounded-lg border border-line bg-panel">
       <figcaption className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line bg-soft px-3 py-1.5">
         <CodePath c={code} />
         {/* 見出しの行番号が差分に出てこない。読み手が表示の中で行を探して迷わないよう、外であることを書く */}
@@ -858,19 +825,12 @@ function SplitDiff({ code }: { code: CodeRef }) {
             {code.line} 行目は下の差分の外
           </span>
         )}
-        <button
-          type="button"
-          data-diff-wrap
-          aria-pressed={wrap}
-          onClick={() => setWrap((w) => !w)}
-          // 押した状態は、地の色だけでなく縁と印(✓)でも分かるようにする(淡い地の色だけでは、今が折り返す表示かどうか読めない)
-          className="ml-auto inline-flex cursor-pointer items-center gap-1 rounded-md border border-line-2 bg-panel px-1.5 py-0.5 text-xs text-muted-foreground hover:bg-hover hover:text-ink aria-pressed:border-primary aria-pressed:bg-primary-soft aria-pressed:font-semibold aria-pressed:text-primary"
-        >
-          {wrap ? <Check data-pressed-mark aria-hidden="true" strokeWidth={2.5} className="size-3.5" /> : <WrapText aria-hidden="true" className="size-3.5" />}
-          折り返す
-        </button>
+        {/* 押した状態(折り返す)は、地の色とアイコンの濃さで示す。何のボタンか・今どちらかはツールチップと読み上げの名前で分かる */}
+        <span className="ml-auto">
+          <ToolToggle tip={wrap ? "折り返す" : "折り返さない"} pressed={wrap} icon={WrapText} onClick={() => setWrap((w) => !w)} data-diff-wrap="" />
+        </span>
       </figcaption>
-      <pre data-split-diff className={cn("font-mono text-xs leading-5 [font-variant-ligatures:none] [tab-size:4]", overlay && "leading-[1.6]")} style={fontPx ? { fontSize: fontPx } : undefined}>
+      <pre data-split-diff className="font-mono text-xs leading-5 [font-variant-ligatures:none] [tab-size:4]">
         {hunks.map((h, i) => (
           <Fragment key={i}>
             {/* 離れた見出しの間。細い線1本では続いた行に見えるので、地の色の帯にして、行が飛んでいることを示す */}

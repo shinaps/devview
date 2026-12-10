@@ -1,4 +1,5 @@
 import type { Figure } from "@shinaps/devview-schema"
+import { FIGURE_BAR, FigureBar } from "@/components/PartTools"
 import { useOverlayHeight } from "@/lib/overlay"
 import { cn } from "@/lib/utils"
 import { cssWidth, FONT, rem, useFontsVersion } from "../../lib/measure"
@@ -138,6 +139,7 @@ export function Quadrant({ f }: { f: Q }) {
   const axisX = left - rem(0.375)
   return (
     <figure data-figure="quadrant" className={cn(FRAME, "px-4 pt-3 pb-2")}>
+      <FigureBar className={FIGURE_BAR} />
       <div ref={box} className="relative" onPointerLeave={hide}>
         <svg width={W} height={H} role="img" aria-label={`${f.y.name}と${f.x.name}の象限図`} className="block">
           {/* 象限の面。対角の象限どうしを同じ網にして、4つの区切りを網の違いで見せる(ダークでも見分けられる濃さの面の色) */}

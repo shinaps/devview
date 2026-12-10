@@ -5,6 +5,7 @@ import { ButtonGroup } from "@/components/ui/button-group"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { chooseFit, placeAxis, screenFrame, seenMid, type Aim } from "@/lib/fit"
 import { cn } from "@/lib/utils"
+import { FigureBar } from "@/components/PartTools"
 import { useOrient, useZoomFrameHeight } from "@/lib/overlay"
 
 /** 図の拡大縮小のボタン(縮小・拡大・全体を表示)。構成図・手順図と、そのほかの図で同じ見た目と並びにする */
@@ -227,6 +228,7 @@ export function ZoomPane({
   onSettle,
   snug = false,
   corner,
+  head,
   children,
 }: {
   width: number
@@ -243,6 +245,8 @@ export function ZoomPane({
   snug?: boolean
   /** 枠の左上に、図と一緒に動かさずに置くもの(列に結んだ状態遷移図の列のチップ)。図の側で、その高さの分を上に空けておく */
   corner?: ReactNode
+  /** 枠の内側の一番上の行(図を動かす所の上)に置く見出し(クラス図の種類のアイコン・ID・題)。同じ行の右端に図の操作のボタンが入る(FigureBar) */
+  head?: ReactNode
   children: ReactNode
 }) {
   const box = useRef<HTMLDivElement>(null)
@@ -372,13 +376,16 @@ export function ZoomPane({
   const buttons = <ZoomButtons onOut={() => zoomAt(1 / STEP, frameW / 2, areaH / 2)} onIn={() => zoomAt(STEP, frameW / 2, areaH / 2)} onFit={() => fit()} />
   return (
     <>
+    {/* 枠。一番上の行(見出しと図の操作のボタン)は図を動かす所の外に置き、図の箱や線に重ねない。行がなければ枠は図を動かす所だけ */}
+    <div className="overflow-hidden rounded-xl border border-line bg-panel">
+    <FigureBar className="px-3 pt-2.5">{head}</FigureBar>
     <div
       ref={box}
       role="group"
       aria-label={label}
       // 画像に写すときは、この範囲を等倍で全部入れる(lib/capture)
       data-capture-box={`0 0 ${width} ${height}`}
-      className="relative cursor-grab touch-none overflow-hidden rounded-xl border border-line bg-panel select-none active:cursor-grabbing"
+      className="relative cursor-grab touch-none overflow-hidden bg-panel select-none active:cursor-grabbing"
       style={{ height: frameH }}
       onPointerDown={(e) => {
         if ((e.target as HTMLElement).closest("button")) return
@@ -406,6 +413,7 @@ export function ZoomPane({
       {corner && <div data-zoom-corner className="absolute top-3 left-3">{corner}</div>}
       {overlay !== null && frameW > 0 && <EdgeFades more={overflowOf(view.x, view.y, view.x + width * view.s, view.y + height * view.s, frameW, areaH)} />}
       {overlay === null && <div className="absolute right-3 bottom-3">{buttons}</div>}
+    </div>
     </div>
     {overlay !== null && <ZoomBand>{buttons}</ZoomBand>}
     </>

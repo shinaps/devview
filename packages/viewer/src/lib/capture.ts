@@ -34,7 +34,6 @@ const SCALE = 2
  * 画面の大きさによらず決めておく(画面のボタン・CLI のどちらで作っても同じ画像になる)
  */
 export const CANVAS = { width: 1600, height: 1000 }
-const PARTS = "[data-block], [data-table]"
 /** 写さない操作。手順図の再生の操作とコードのコピーのボタンは、図の中身ではないので外す */
 const HIDE = "[data-expand], [data-capture-hide], [data-player], [data-copy-code], [data-copy-status]"
 
@@ -58,12 +57,12 @@ export function registerStage(part: HTMLElement, stage: Stage) {
 export type PartInfo = { el: HTMLElement; name: string; ids: string[]; title: string; heading: string }
 
 /**
- * 写せる部品(大きく見るボタンのある部品)を、文書の上から順に。名前は図の題: 1つの要素の部品はその題、いくつもの要素を並べた部品(構成図など)は
+ * 写せる部品(図。部品の包みが data-figure-part を付ける。doc/Doc の FIGURES)を、文書の上から順に。名前は図の題: 1つの要素の部品はその題、いくつもの要素を並べた部品(構成図など)は
  * 画像の題と同じ前の見出し(部品の名前を並べると長いファイル名になる)。なければ要素の ID、部品の種類
  */
 export function captureParts(): PartInfo[] {
   const doc = document.querySelector<HTMLElement>("main article[data-doc-id]")?.dataset.docId ?? "devview"
-  const els = [...document.querySelectorAll<HTMLElement>(`main article :is(${PARTS})`)].filter((el) => el.querySelector(":scope > [data-expand]"))
+  const els = [...document.querySelectorAll<HTMLElement>("main article [data-figure-part]")]
   const used = new Map<string, number>()
   return els.map((el) => {
     const ids = (el.dataset.partId ?? "").split(/\s+/).filter(Boolean)
@@ -310,7 +309,8 @@ declare global {
   }
 }
 /** 部品の種類(大きく見るボタンの読み上げの名前は「<種類か図の題>を大きく見る」)。画面のボタンと同じ */
-const partLabel = (part: HTMLElement) => part.querySelector(":scope > [data-expand]")?.getAttribute("aria-label")?.replace(/を大きく見る$/, "") ?? "図"
+const partLabel = (part: HTMLElement) =>
+  [...part.querySelectorAll("[data-expand]")].find((b) => b.closest("[data-figure-part]") === part)?.getAttribute("aria-label")?.replace(/を大きく見る$/, "") ?? "図"
 window.__devviewCapture = {
   list: () => captureParts().map(({ name, ids, title, heading, el }) => ({ name, ids, title, heading, width: el.offsetWidth })),
   png: async (index, orient) => {

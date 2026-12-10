@@ -12,6 +12,7 @@ import { HAS_TIP, Bubble, CHANGE_BORDER, KindIcon, Pill, ProviderTag, ReviewMark
 import { overlap, segRects, type Pt, type Rect } from "../lib/geom"
 import type { Obstacles } from "../lib/place"
 import { EdgeFades, overflowOf, useFocusFollow, ZoomBand, ZoomButtons } from "../components/ZoomPane"
+import { FigureBar } from "../components/PartTools"
 import { chooseFit, type Fit, placeAxis, screenFrame, seenMid, wireCost } from "../lib/fit"
 import { badgeWidth, FONT, rem, textWidth } from "../lib/measure"
 import { roundedPath, sectionPoints } from "../lib/path"
@@ -2422,13 +2423,16 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
   const controls = <Controls onFit={() => ((zoomed.current = true), fit(200))} onZoom={() => ((moved.current = true), (zoomed.current = true), clearTimeout(settle.current))} />
   return (
     <>
+    {/* 枠。一番上の行(図の操作のボタン。components/PartTools)は図を動かす所の外に置き、部品や線に重ねない。行がなければ枠は図を動かす所だけ */}
+    <div className="overflow-hidden rounded-xl border border-line bg-panel shadow-xs">
+    <FigureBar className="px-3 pt-2.5" />
     <div
       ref={wrap}
       data-layout={laid ? dir : undefined}
       // 画像に写すときは、中身の範囲(余白込み)を等倍で全部入れ、凡例の分を下に足す(lib/capture)
       data-capture-box={laid ? `${laid.ext.x} ${laid.ext.y} ${laid.ext.w} ${laid.ext.h}` : undefined}
       data-capture-extra={FRAME_EXTRA}
-      className={cn("relative overflow-hidden rounded-xl border border-line bg-panel shadow-xs", gliding && "[&_.react-flow__node]:transition-transform [&_.react-flow__node]:duration-300")}
+      className={cn("relative overflow-hidden bg-panel", gliding && "[&_.react-flow__node]:transition-transform [&_.react-flow__node]:duration-300")}
       style={{ height }}
     >
       {!laid && <div data-capture-busy className="absolute inset-0 grid place-items-center text-sm text-faint">配置を計算中…</div>}
@@ -2478,6 +2482,7 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
       {all && laid && <Legend spec={all.spec} back={edges.some((e) => e.data?.back)} scene={scene ?? EMPTY_SCENE} />}
       {overlay !== null && laid && fitted && <ArchFades ext={laid.ext} height={height} frame={wrap} />}
       {overlay === null && <div className="absolute right-0 bottom-0 p-3">{controls}</div>}
+    </div>
     </div>
     {overlay !== null && <ZoomBand>{controls}</ZoomBand>}
     </>
