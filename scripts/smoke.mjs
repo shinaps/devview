@@ -5096,6 +5096,18 @@ const checkText = async (file, [width, zoom]) => {
       }
       toc.style.width = ""
     }
+    // トレースの名前の列は枠の 45% まで(長い名前に合わせて広げると、棒の場所が押しつぶされて子の棒が点になる)。長い名前は列の中で折れ、列からはみ出さない
+    for (const n of document.querySelectorAll('main [data-block="trace"] [data-span-name]')) {
+      const grid = n.parentElement.parentElement
+      const g = box(grid)
+      if (getComputedStyle(grid).gridTemplateColumns.split(" ").length < 2) {
+        // 名前を棒の上の行に置くのは枠が狭いときだけ(35rem)。広い枠で1列になっていたら、列の指定が効いていない
+        if (g.width > 600) bad.push(`広い枠(${Math.round(g.width)}px)のトレースで、名前と棒が横に並ばない`)
+        continue
+      }
+      if (box(n).width > Math.max(g.width * 0.45, 160) + 1) bad.push(`トレースの名前の列が枠の 45% より広く、棒の場所を押しつぶす(${Math.round(box(n).width)}px / ${Math.round(g.width)}px)`)
+      if (n.scrollWidth > n.clientWidth + 1) bad.push(`トレースの名前「${n.textContent.slice(0, 20)}」が列からはみ出す`)
+    }
     // 比較の左右に置いたトレースは、生の文字ではなくトレースの部品で描かれ、片側の幅に収まる(横にスクロールしない)。目盛りの数字は重ならない
     for (const c of document.querySelectorAll('main article [data-block="compare"]')) {
       if (c.textContent.includes("```")) bad.push(`比較の中の囲みが、部品ではなく文字のまま出る(${c.textContent.slice(0, 30)})`)
