@@ -82,9 +82,10 @@ export function useFocusFollow(frame: RefObject<HTMLElement | null>, on: boolean
  * alts は選ばなかった配置の大きさ(横長の枠に入る大きさで選んだことを smoke が確かめる)。
  * 枠の内側の一番上の行(FigureBar)に、見出し(head)と図の操作のボタン(画像・大きく見る)を置く。縮める層の外なので、ボタンは縮まず図にも重ならない。
  * 行のボタンを押しても縮図は開かない(押した所が button なら、それぞれの動きにする)。
- * 画像に写すときは、縮める層(data-thumb-scale)を等倍に戻し、縮図の枠(data-thumb-box)を中身の高さにして写す(lib/capture)
+ * 画像に写すときは、縮める層(data-thumb-scale)を等倍に戻し、縮図の枠(data-thumb-box)を中身の高さにして写す(lib/capture)。
+ * foot は枠の内側の一番下の行に、縮めずに置くもの(構成図の凡例。図と一緒に縮むと文字が読めない大きさになる)
  */
-export function Thumb({ width, height, pad = 0, label, corner, head, alts = [], children }: { width: number; height: number; pad?: number; label: string; corner?: ReactNode; head?: ReactNode; alts?: { width: number; height: number }[]; children: ReactNode }) {
+export function Thumb({ width, height, pad = 0, label, corner, head, foot, alts = [], children }: { width: number; height: number; pad?: number; label: string; corner?: ReactNode; head?: ReactNode; foot?: ReactNode; alts?: { width: number; height: number }[]; children: ReactNode }) {
   const open = useContext(ExpandCtx)
   const box = useRef<HTMLDivElement>(null)
   const [colW, setColW] = useState(0)
@@ -134,6 +135,7 @@ export function Thumb({ width, height, pad = 0, label, corner, head, alts = [], 
       </div>
       {corner && <div data-zoom-corner className="absolute top-3 left-3">{corner}</div>}
       </div>
+      {foot}
     </div>
   )
 }
