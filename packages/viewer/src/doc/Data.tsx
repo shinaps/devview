@@ -3,7 +3,7 @@ import { columnKeys, columnRef, indexColumn, primaryKey, type Bucket, type Colum
 import { Clock, FileJson } from "lucide-react"
 import { Fragment, useMemo } from "react"
 import { TableCell, TableRow } from "@/components/ui/table"
-import { Card, CardFoot, CardHead, CardTitle, Change, Checks, chipsClass, FieldTable, FieldTree, FieldType, ImpactOf, KindIcon, RefChip, ReviewOf, STRUCK, Tag, Was } from "../components/parts"
+import { Card, CardFoot, CardHead, CardTitle, Change, Checks, chipsClass, FieldTable, FieldTree, FieldType, ImpactOf, KindIcon, RefChip, ReviewOf, StatesMark, STRUCK, Tag, Was } from "../components/parts"
 import { cn } from "@/lib/utils"
 import { BADGE_CHROME, FONT, rem, textWidth, useFontsVersion } from "../lib/measure"
 import { CHANGE_LABEL } from "../lib/model"
@@ -328,6 +328,7 @@ export function TableCard({ t }: { t: Table }) {
                   )}
                   {c.change && <Change change={c.change} />}
                   {path === c.name && <ImpactOf id={`${t.name}.${c.name}`} />}
+                  {path === c.name && model.stateColumns.has(`${t.name}.${c.name}`) && <StatesMark column={`${t.name}.${c.name}`} />}
                 </span>
               </TableCell>
               <TableCell>
@@ -352,7 +353,19 @@ export function TableCard({ t }: { t: Table }) {
                   ))}
                 </span>
               </TableCell>
-              <TableCell className="text-muted-foreground">{c.desc && <Prose text={c.desc} />}</TableCell>
+              <TableCell className="text-muted-foreground">
+                {c.desc && <Prose text={c.desc} />}
+                {/* 取りうる値は説明の文と分けて並べる(状態遷移図の状態の名前と同じ綴りで照らせるように、識別子のまま出す) */}
+                {c.values && c.values.length > 0 && (
+                  <span data-col-values className={cn("flex flex-wrap gap-1", c.desc && "mt-1")}>
+                    {c.values.map((v) => (
+                      <code key={v} className="rounded-sm border border-line bg-soft px-1 font-mono text-fine text-ink">
+                        {v}
+                      </code>
+                    ))}
+                  </span>
+                )}
+              </TableCell>
             </TableRow>
             )
           }}

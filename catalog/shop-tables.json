@@ -354,6 +354,7 @@
      "type": "TEXT",
      "key": "IDX",
      "desc": "",
+     "values": ["pending", "paid", "shipped", "cancelled"],
      "change": "modified",
      "before": {
       "key": ""

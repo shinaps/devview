@@ -170,6 +170,35 @@ spec.flows.push({
     { from: "api", to: "db", label: "古い列 name を消す", attach: "V-3", say: "前の版がすべて止まってから消します。" },
   ],
 })
+// 時刻・時間の条件(timer)の見本も、カタログでだけ足す。時刻で起動する手順・待ってからやり直す自分自身への手順・待ってから進むアクティビティ図の線
+spec.flows.push({
+  id: "F-12",
+  title: "送りかけの写真を片付ける",
+  participants: ["api", "db", "files"],
+  steps: [
+    { from: "api", to: "db", label: "期限切れの送りかけを探す", timer: "毎日 03:00" },
+    { from: "api", to: "files", label: "送りかけの写真を消す" },
+    { from: "api", to: "api", label: "消せなかった分をやり直す", timer: "5分たったら" },
+  ],
+})
+spec.activities.push({
+  id: "payment-wait",
+  lanes: [{ id: "order", name: "注文サービス" }],
+  nodes: [
+    { id: "s", kind: "start", lane: "order" },
+    { id: "wait", kind: "decision", label: "支払いを待つ", lane: "order" },
+    { id: "ship", label: "発送を頼む", lane: "order" },
+    { id: "cancel", label: "注文を取り消す", lane: "order" },
+    { id: "e", kind: "end", lane: "order" },
+  ],
+  edges: [
+    { from: "s", to: "wait" },
+    { from: "wait", to: "ship", label: "支払われた" },
+    { from: "wait", to: "cancel", timer: "30分たったら" },
+    { from: "ship", to: "e" },
+    { from: "cancel", to: "e" },
+  ],
+})
 const stageUsers = (cols: object[]) => [{ store: "db", name: "users", columns: [{ name: "id", type: "TEXT", key: "PK" }, ...cols] }]
 spec.views = [
   { id: "V-1", title: "段階1 列を足す", tables: stageUsers([{ name: "name", type: "TEXT" }, { name: "display_name", type: "TEXT", null: true, change: "new", desc: "新しい表示名。まだ空。" }]) },
