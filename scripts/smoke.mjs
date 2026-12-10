@@ -3996,8 +3996,8 @@ const checkWriter = async () => {
   if (!/^(line,)+limit$/.test(r.abOrder)) fail(`しきい値の線が系列の線より先に描かれ、同じ値のとき隠れる(${r.abOrder})`)
   // 部品カタログは描かれ方だけを並べる: 書き出した文書に書き方の囲み(markdown のコード)がなく、描かれたコードにも囲みの行(```)がない。
   // parts.md のどの項目(新しく足された部品も)も、見出しの下に描かれた部品がある
-  const catalogDoc = JSON.parse(readFileSync(join(dir, "catalog.html"), "utf8").match(/<script type="application\/json" id="spec">([\s\S]*?)<\/script>/)[1]).specs[0].doc
-  if (/^`{3,}\s*markdown/m.test(catalogDoc)) fail("部品カタログの書き出しに、書き方の囲み(markdown のコード)が出ている")
+  const catalogDoc = JSON.parse(readFileSync(join(dir, "catalog.html"), "utf8").match(/<script type="application\/json" id="spec">([\s\S]*?)<\/script>/)[1]).specs[0].spec.doc
+  if (typeof catalogDoc !== "string" || /^`{3,}\s*markdown/m.test(catalogDoc)) fail("部品カタログの書き出しに、書き方の囲み(markdown のコード)が出ている")
   const items = catalogItems(readFileSync(join(root, "catalog/parts.md"), "utf8"), Spec.parse(JSON.parse(readFileSync(join(root, "examples/cloudflare-upload.json"), "utf8"))))
   const shown = await page.evaluate((items) => {
     const art = document.querySelector("main article")
