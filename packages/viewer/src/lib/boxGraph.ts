@@ -6,14 +6,14 @@ import { rem } from "./measure"
 import { sectionPoints } from "./path"
 
 /**
- * 箱と線の図(クラス図・ユースケース図・要件図)の配置。箱の大きさは描く側が文字を測って決め、ここでは ELK の層の配置で
- * 位置と直交の線を求める。囲み(システム境界など)は ELK の入れ子の箱にして中の箱と一緒に並べ、根のある囲み(集約)は中を別に並べる(sealedLayout)。
+ * 箱と線の図(クラス図)の配置。箱の大きさは描く側が文字を測って決め、ここでは ELK の層の配置で
+ * 位置と直交の線を求める。囲みは ELK の入れ子の箱にして中の箱と一緒に並べ、根のある囲み(集約)は中を別に並べる(sealedLayout)。
  * 線の札(関係の名前・多重度)も ELK に場所を取らせる(自分で置くと、密な所で札どうし・札と箱が重なる)
  */
 const elk = new ELK()
 
 /** ports: 箱の縁の決まった位置から線を出す(集約の囲みの縁の、ルートの前の位置)。線の fromPort・toPort で指す */
-export type GNode = { id: string; w: number; h: number; group?: string; layer?: "first" | "last"; ports?: { id: string; side: "SOUTH" | "NORTH" | "WEST" | "EAST"; x: number; y: number }[] }
+export type GNode = { id: string; w: number; h: number; group?: string; layer?: "first"; ports?: { id: string; side: "SOUTH" | "NORTH" | "WEST" | "EAST"; x: number; y: number }[] }
 /**
  * root を書いた囲み(集約の境界)は、囲みの外とつながる線がどれもその箱に入るなら、中を別に並べて、外からは1つの箱として並べる
  * (sealedLayout の説明)。書かなければ、中の箱を囲みの外の箱と一緒に並べる。label は囲みの左上の見出しの右端(線を見出しに重ねない)
@@ -452,8 +452,6 @@ function packLayers(nodes: GNode[], edges: GEdge[], cap: number): Map<string, nu
     return []
   }
   const order = new Map(all.map((n, i) => [n.id, i]))
-  // 最後の段に置く箱(使う人など)は、ほかの箱をすべて置いてから詰める
-  const last = (n: GNode) => n.layer === "last"
   const pack = (rank: (id: string, ready: number, from: number) => number[]) => {
     const layer = new Map<string, number>()
     const readyAt = new Map<string, number>()
@@ -464,11 +462,9 @@ function packLayers(nodes: GNode[], edges: GEdge[], cap: number): Map<string, nu
       return x.reduce((d, v, i) => d || v - y[i], 0)
     }
     for (let k = 0; layer.size < all.length; k++) {
-      // 置けない箱が残る(1段目に置く箱に元がある・最後の段の箱から線が出るなど)ときは、この割り当てを諦める
+      // 置けない箱が残る(1段目に置く箱に元があるなど)ときは、この割り当てを諦める
       if (k > all.length) return undefined
-      const rest = all.filter((n) => !layer.has(n.id))
-      const pool = rest.some((n) => !last(n)) ? rest.filter((n) => !last(n)) : rest
-      const ready = pool.filter((n) => preds.get(n.id)!.every((p) => (layer.get(p) ?? k) < k) && (n.layer !== "first" || k === 0))
+      const ready = all.filter((n) => !layer.has(n.id) && preds.get(n.id)!.every((p) => (layer.get(p) ?? k) < k) && (n.layer !== "first" || k === 0))
       for (const n of ready) if (!readyAt.has(n.id)) readyAt.set(n.id, k)
       // 段の先頭の箱は、幅に入らなくても置く(置かないと先へ進めない)。1段目に置く箱は、幅に入らなくても1段目に置く
       let used = -GAP
@@ -488,15 +484,7 @@ function packLayers(nodes: GNode[], edges: GEdge[], cap: number): Map<string, nu
   ].filter((l): l is Map<string, number> => !!l)
 }
 
-/**
- * 段(横に流すときは列)を決めて並べる(ユースケース図で、アクターを左右の列に、ユースケースを境界の中の2列に置くときなど)。
- * between は段の間(書かなければ 3.5rem)。囲みは中の箱のいちばん前の段に置く
- */
-export function layoutLayers(nodes: GNode[], groups: GGroup[], edges: GEdge[], aim: Aim, layers: Map<string, number>, between?: number): Promise<GLaid> {
-  return layoutOnce(nodes, groups, edges, aim, undefined, { layers, place: "NETWORK_SIMPLEX", between })
-}
-
-async function layoutOnce(nodes: GNode[], groups: GGroup[], edges: GEdge[], aim: Aim, opt?: { bound: number; stack: boolean }, fixed?: { layers: Map<string, number>; place: Place; between?: number }): Promise<GLaid> {
+async function layoutOnce(nodes: GNode[], groups: GGroup[], edges: GEdge[], aim: Aim, opt?: { bound: number; stack: boolean }, fixed?: { layers: Map<string, number>; place: Place }): Promise<GLaid> {
   const layers = fixed?.layers
   // INTERACTIVE の層の配置は、流れの向きの位置で段を分ける
   const at = (k: number) => (aim.dir === "DOWN" ? { x: 0, y: k * 1000 } : { x: k * 1000, y: 0 })
@@ -512,7 +500,7 @@ async function layoutOnce(nodes: GNode[], groups: GGroup[], edges: GEdge[], aim:
     ...(layers ? at(layers.get(n.id)!) : {}),
     ports: n.ports?.map((p) => ({ id: p.id, x: p.x, y: p.y, width: 0, height: 0, layoutOptions: { "elk.port.side": p.side } })),
     layoutOptions: {
-      ...(n.layer && !layers ? { "elk.layered.layering.layerConstraint": n.layer === "first" ? "FIRST" : "LAST" } : {}),
+      ...(n.layer && !layers ? { "elk.layered.layering.layerConstraint": "FIRST" } : {}),
       ...(n.ports ? { "elk.portConstraints": "FIXED_POS" } : {}),
     },
   })
@@ -527,7 +515,7 @@ async function layoutOnce(nodes: GNode[], groups: GGroup[], edges: GEdge[], aim:
       "elk.json.edgeCoords": "ROOT",
       "elk.json.shapeCoords": "PARENT",
       "elk.spacing.nodeNode": String(NODE_GAP),
-      "elk.layered.spacing.nodeNodeBetweenLayers": String(fixed?.between ?? rem(3.5)),
+      "elk.layered.spacing.nodeNodeBetweenLayers": String(rem(3.5)),
       "elk.spacing.edgeNode": String(rem(1)),
       "elk.spacing.edgeEdge": String(rem(0.75)),
       "elk.spacing.edgeLabel": String(rem(0.25)),
@@ -590,15 +578,18 @@ async function layoutOnce(nodes: GNode[], groups: GGroup[], edges: GEdge[], aim:
 }
 
 /** 線の端から線に沿って d、横へ n だけ進んだ点(端の印を線の向きに合わせて描く) */
-export function endFrame(pts: Pt[], end: "start" | "end") {
-  const [p, q] = end === "start" ? [pts[0], pts[1]] : [pts[pts.length - 1], pts[pts.length - 2]]
+function endFrame(pts: Pt[], end: "start" | "end") {
+  // 向きは端から最初に離れた点で決める(配置の道筋は端と同じ点を重ねて返すことがあり、隣の点で測ると向きがなく、印が潰れて消える)
+  const seq = end === "start" ? pts : [...pts].reverse()
+  const p = seq[0]
+  const q = seq.find((a) => Math.hypot(a.x - p.x, a.y - p.y) > 0.5) ?? seq[1]
   const len = Math.hypot(q.x - p.x, q.y - p.y) || 1
   const u = { x: (q.x - p.x) / len, y: (q.y - p.y) / len }
   return (d: number, n = 0) => ({ x: p.x + u.x * d - u.y * n, y: p.y + u.y * d + u.x * n })
 }
 
-/** 線の端の印の形。UML の矢じり(白抜きの三角・菱形・開いた矢印)と、要件図の「含む」の丸に十字 */
-export type EndMark = "none" | "triangle" | "diamond" | "diamond-filled" | "arrow" | "circle-plus"
+/** 線の端の印の形。UML の矢じり(白抜きの三角・菱形・開いた矢印) */
+export type EndMark = "none" | "triangle" | "diamond" | "diamond-filled" | "arrow"
 
 const S = rem(0.75)
 /** 端の印の path と、塗るか(filled は線の色、白抜きは地の色で塗って、下を通る線を隠す) */
@@ -614,15 +605,10 @@ export function endMark(pts: Pt[], end: "start" | "end", mark: EndMark): { d: st
       return { d: `M${P(at(0))} L${P(at(S * 0.9, S * 0.5))} L${P(at(S * 1.8))} L${P(at(S * 0.9, -S * 0.5))} Z`, fill: mark === "diamond" ? "panel" : "line" }
     case "arrow":
       return { d: `M${P(at(S, S * 0.55))} L${P(at(0))} L${P(at(S, -S * 0.55))}`, fill: "none" }
-    case "circle-plus": {
-      const c = at(S * 0.55)
-      const r = S * 0.55
-      return { d: `M${c.x - r},${c.y} a${r},${r} 0 1,0 ${2 * r},0 a${r},${r} 0 1,0 ${-2 * r},0 M${c.x - r},${c.y} L${c.x + r},${c.y} M${c.x},${c.y - r} L${c.x},${c.y + r}`, fill: "panel" }
-    }
   }
 }
 
-/** 文字を、実際に描くのと同じ組み方・幅で置いて高さを測る(折り返す説明・要件の文の箱の高さを、ELK に渡す前に決める) */
+/** 文字を、実際に描くのと同じ組み方・幅で置いて高さを測る(折り返す説明の箱の高さを、ELK に渡す前に決める) */
 export function measureText(text: string, width: number, className: string) {
   const el = document.createElement("div")
   el.className = className

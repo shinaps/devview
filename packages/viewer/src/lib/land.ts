@@ -1,4 +1,4 @@
-import { scrollBehavior, scrollBox } from "./utils"
+import { scrollBehaviorFor, scrollBox } from "./utils"
 
 /** 着いた所の上端と、本文の箱(狭い画面ではヘッダーの下)の上端との間 */
 const GAP = 16
@@ -13,6 +13,15 @@ const MARK_MS = 2000
  */
 export function land(el: Element | null | undefined) {
   if (!(el instanceof HTMLElement)) return
+  arrive(el, () => mark(el))
+}
+
+/**
+ * land の送る所だけ。送り終えたら(動かなかったときはすぐ)done を呼ぶ。
+ * 遠い所へはなめらかに送らずすぐ移る(scrollBehaviorFor)。送り終わりは scrollend で知り、来ないときは位置がフレームをまたいで止まったかで決める
+ * (時間で決めると、長い距離を送っている途中で光らせてしまい、着いたときには消えかけている)
+ */
+export function arrive(el: HTMLElement, done: () => void) {
   const anchor = (el.closest(".react-flow") && el.parentElement?.closest<HTMLElement>("section[data-ref], [data-block]")) || el
   const sc = scrollBox(anchor)
   const host = sc ?? document.scrollingElement!
@@ -24,22 +33,32 @@ export function land(el: Element | null | undefined) {
   const r = el.getBoundingClientRect()
   let d = a.top - top
   if (anchor !== el && r.bottom - d > bottom - GAP) d = Math.min(r.top - top, r.bottom - (bottom - GAP))
-  const behavior = scrollBehavior()
-  const before = host.scrollTop
+  const behavior = scrollBehaviorFor(d, bottom - top)
   host.scrollBy({ top: d, behavior })
-  // 動かなかった(もう着いている・端で止まった)ときは scrollend が来ないので、少し待って光らせる
-  if (behavior === "auto" || Math.abs(d) < 1) return mark(el)
-  let done = false
-  const go = () => {
-    if (done) return
-    done = true
-    ;(sc ?? document).removeEventListener("scrollend", go)
-    mark(el)
+  if (behavior === "auto" || Math.abs(d) < 1) return done()
+  let finished = false
+  const end = () => {
+    if (finished) return
+    finished = true
+    ;(sc ?? document).removeEventListener("scrollend", end)
+    done()
   }
-  ;(sc ?? document).addEventListener("scrollend", go, { once: true })
-  setTimeout(() => (host.scrollTop === before ? go() : undefined), 120)
-  setTimeout(go, 1500)
+  ;(sc ?? document).addEventListener("scrollend", end, { once: true })
+  // scrollend の来ないとき(端で止まった・動き出さなかった)の予備: 位置が数フレーム続けて変わらなければ着いたとみなす。どんなに長くても 3 秒で打ち切る
+  let last = NaN
+  let still = 0
+  let frames = 180
+  const watch = () => {
+    if (finished) return
+    still = host.scrollTop === last ? still + 1 : 0
+    last = host.scrollTop
+    if (still >= STILL_FRAMES || frames-- <= 0) end()
+    else requestAnimationFrame(watch)
+  }
+  requestAnimationFrame(watch)
 }
+/** 位置がこのフレーム数続けて変わらなければ、送り終えたとみなす(なめらかな送りは始まるまでに1〜2フレームかかる) */
+const STILL_FRAMES = 6
 
 /**
  * 着いた要素を光らせる。内側の枠と地の色で示す(外側の影は、角を切るカードや一覧の枠の中では切れて見えない)。

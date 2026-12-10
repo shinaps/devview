@@ -1,0 +1,30 @@
+# 分散トレースの抜粋(社内のトレース基盤から書き出し。単位 ms。開始はリクエストの開始からの経過)
+
+## 直す前: trace 7f3a… 2026-11-26 20:14:03  GET /search?q=村上&sort=new  合計 2,840ms
+search-api  GET /search                              start=0     dur=2840
+  search-api  auth.verifySession                     start=2     dur=6
+  search-api  es.query (index=books_v3)              start=9     dur=142
+  search-api  hydrate listings (40件)                 start=153   dur=2610
+    pg  SELECT * FROM listings WHERE book_id = $1    start=154   dur=58     (×40 回、ほぼ同じ長さで直列。合計 約 2,320ms)
+    pg  SELECT * FROM sellers WHERE id = $1          start=…     dur=6      (×40 回、合計 約 240ms)
+  search-api  serialize                              start=2765  dur=60
+  search-api  log/metrics                            start=2826  dur=12
+
+## 直す前: trace 91bc… 2026-11-26 20:16:40  GET /search?q=ミステリー&sort=price  合計 3,410ms
+(上と同じ形。hydrate が 3,180ms。listings の SELECT が 1 回 70ms 前後)
+
+## 直した後: trace c0d4… 2026-12-04 20:11:52  GET /search?q=村上&sort=new  合計 268ms
+search-api  GET /search                              start=0     dur=268
+  search-api  auth.verifySession                     start=2     dur=5
+  search-api  es.query (index=books_v3)              start=8     dur=138
+  search-api  hydrate listings (40件)                 start=147   dur=74
+    pg  SELECT … FROM listings JOIN sellers … WHERE book_id = ANY($1)   start=148   dur=71
+  search-api  serialize                              start=222   dur=34
+  search-api  log/metrics                            start=257   dur=10
+
+## 直した後: trace e811… 2026-12-04 20:19:05  GET /search?q=&category=絵本&sort=popular  合計 1,120ms
+search-api  GET /search                              start=0     dur=1120
+  search-api  auth.verifySession                     start=2     dur=5
+  search-api  es.query (index=books_v3, aggregations=popular_7d)  start=8   dur=1012
+  search-api  hydrate listings (40件)                 start=1021  dur=66
+  search-api  serialize                              start=1088  dur=24

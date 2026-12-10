@@ -1,4 +1,4 @@
-import { createContext, useContext, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react"
+import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react"
 import { cssWidth, rem } from "../../lib/measure"
 import { cn } from "@/lib/utils"
 
@@ -15,23 +15,11 @@ export const color = (i: number) => SERIES[i % SERIES.length]
 /** 系列の色を使い切った後の区分と、いくつもの区分が混ざる節・帯の色(色を繰り返すと、違う区分が同じ色に見える) */
 export const NEUTRAL = "var(--color-faint)"
 
-/**
- * 文書の中で、区分の名前ごとに決めた色(ツリーマップの一番上のまとまり)。同じ文書の別の図でも、同じ名前は同じ色にする
- * (「本番」が図によって違う色に見えて読み違えないように)。決め方は figures/index.tsx の docNameColors
- */
-const NameColors = createContext<Map<string, string> | null>(null)
-export const NameColorProvider = NameColors.Provider
-/** 名前の色。文書の色の表になければ、図の中の i 番目の区分として系列の色の順(7つ目からは中立の色)にする */
-export function useNameColor() {
-  const m = useContext(NameColors)
-  return (name: string, i: number) => m?.get(name) ?? (i < SERIES.length ? SERIES[i] : NEUTRAL)
-}
-
 /** 図の枠。ほかのグラフ(```chart)と同じ角・線・面 */
 export const FRAME = "rounded-xl border border-line bg-panel"
 
 /** 数の出し方(```chart と同じ。千以上は3桁区切り、端数は3桁まで) */
-export const fmt = (v: number) => (Math.abs(v) >= 1000 ? v.toLocaleString("ja-JP", { maximumFractionDigits: 3 }) : String(+v.toFixed(3)))
+const fmt = (v: number) => (Math.abs(v) >= 1000 ? v.toLocaleString("ja-JP", { maximumFractionDigits: 3 }) : String(+v.toFixed(3)))
 /** 割合。1% 未満も 0% と出さず、小数1桁で出す(区切りがあるのに 0% と読めると、書き間違いに見える) */
 export const pct = (r: number) => (r >= 0.1 || r === 0 ? `${Math.round(r * 100)}%` : `${+(r * 100).toFixed(1)}%`)
 export const withUnit = (v: number, unit: string) => `${fmt(v)}${unit}`

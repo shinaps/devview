@@ -1,0 +1,34 @@
+$ tree apps/core/src -L 2 --dirsfirst   (2026-12-01, main @ a91c0de)
+apps/core/src
+├── billing/
+│   ├── BillingService.ts          (2,840 行)  請求書の作成・送付・入金の消し込み・プラン変更・日割り
+│   ├── InvoiceRepository.ts       (410 行)
+│   ├── PaymentGatewayClient.ts    (380 行)    外部の決済代行「ペイライン」の HTTP クライアント
+│   ├── ProrationCalculator.ts     (220 行)
+│   ├── UsageAggregator.ts         (530 行)    会議室・ロッカーの利用の集計(従量課金)
+│   ├── invoicePdf.ts              (300 行)
+│   └── jobs/
+│       ├── monthlyInvoiceJob.ts   (260 行)    毎月 1 日 02:00
+│       └── dunningJob.ts          (190 行)    督促(未入金のリマインド)
+├── contracts/
+│   ├── ContractService.ts         (1,620 行)  入居契約・プラン・解約。**請求書の作成も呼ぶ**
+│   ├── ContractRepository.ts      (350 行)
+│   └── PlanCatalog.ts             (140 行)
+├── members/
+│   ├── MemberService.ts           (900 行)
+│   └── MemberRepository.ts        (260 行)
+├── facilities/
+│   ├── BookingService.ts          (1,100 行)  会議室の予約。**利用記録を billing のテーブルに直接書く**
+│   └── LockerService.ts           (420 行)
+├── shared/
+│   ├── db.ts
+│   ├── money.ts                   (60 行)     Money 型(円、整数)
+│   ├── dates.ts
+│   └── utils.ts                   (1,240 行)  何でも入っている
+├── admin/
+│   └── routes/                    (管理画面の API。billing と contracts を直接呼ぶ)
+└── api/
+    └── routes/                    (入居者向けの API)
+
+DB: PostgreSQL 1 つ(スキーマは public のみ)。テーブル 64。
+デプロイ: core は 1 つのコンテナ(ECS)。バッチも同じイメージを別のタスクで実行。

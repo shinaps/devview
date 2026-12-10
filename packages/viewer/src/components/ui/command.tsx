@@ -16,17 +16,21 @@ function CommandDialog({
   children,
   className,
   showCloseButton = false,
+  finalFocus,
   ...props
 }: Omit<React.ComponentProps<typeof Dialog>, "children"> & {
   title?: string
   description?: string
   className?: string
   showCloseButton?: boolean
+  /** 閉じたときにフォーカスを移す所(Base UI の Popup の finalFocus) */
+  finalFocus?: React.ComponentProps<typeof DialogContent>["finalFocus"]
   children: React.ReactNode
 }) {
   return (
     <Dialog {...props}>
       <DialogContent
+        finalFocus={finalFocus}
         className={cn("top-[14vh] flex max-h-[64vh] w-[min(620px,calc(100vw-32px))] translate-y-0 gap-0 overflow-hidden p-0", className)}
         showCloseButton={showCloseButton}
       >

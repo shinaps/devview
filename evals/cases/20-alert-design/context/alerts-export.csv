@@ -1,0 +1,16 @@
+id,name,service,condition,severity,notify,fired_4w,acked_with_action_4w,median_ack_min,owner
+A-01,api-cpu-high,shop-api,CPU > 70% for 5m,P2,電話,112,3,4,SRE
+A-02,api-5xx-count,shop-api,5xx > 50/min,P1,電話,38,9,6,SRE
+A-03,api-latency-avg,shop-api,平均応答 > 400ms for 5m,P2,電話,61,2,11,SRE
+A-04,db-connections,shop-db,接続数 > 400,P2,電話,44,1,9,SRE
+A-05,db-replica-lag,shop-db,レプリカ遅延 > 30s,P2,チャット,7,5,14,SRE
+A-06,disk-usage-80,全サーバー,ディスク > 80%,P3,チャット,96,4,—,SRE
+A-07,pod-restart,全サービス,Pod の再起動 > 0,P3,チャット,60,0,—,SRE
+A-08,payment-timeout-count,pay-api,決済代行のタイムアウト > 20/5m,P1,電話,4,4,3,決済チーム
+A-09,batch-failed,nightly-batch,ジョブの失敗,P2,チャット,6,6,35,データ基盤
+A-10,cert-expiry-14d,全ドメイン,証明書の期限 < 14日,P3,チャット,2,2,—,SRE
+A-11,queue-depth,mail-worker,キューの長さ > 1000,P2,電話,29,1,8,SRE
+A-12,search-latency-p99,search-api,p99 > 2s for 10m,P2,電話,23,6,7,検索チーム
+A-13,login-failure-rate,auth-api,ログイン失敗率 > 30% for 5m,P2,電話,9,2,5,SRE
+A-14,memory-high,全サービス,メモリ > 85%,P3,チャット,48,2,—,SRE
+A-15,heartbeat-missing,外形監視,トップページの外形監視の失敗 2回連続,P1,電話,3,3,2,SRE

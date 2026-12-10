@@ -1,8 +1,8 @@
-import { BadgeAlert, CircleAlert, Info, Lightbulb, TriangleAlert, type LucideIcon } from "lucide-react"
+import { BadgeAlert, CircleAlert, Flag, Info, Lightbulb, TriangleAlert, type LucideIcon } from "lucide-react"
 import { headingsOf, isTotalRow, TABLE_ROW, TABLE_RULE, tableCells as cells } from "@shinaps/devview-schema"
 import { Fragment, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react"
 import { FONT, rem, textWidth, useFontsVersion } from "@/lib/measure"
-import { cn, reveal } from "@/lib/utils"
+import { cn } from "@/lib/utils"
 import { Expand } from "./Expand"
 import { useSpecData, useUI } from "../lib/store"
 import { findHeading, jumpToHeading } from "../lib/doc"
@@ -185,6 +185,8 @@ function blocks(lines: string[], o: InlineOpts = {}): ReactNode[] {
         const A = alert && ALERTS[alert[1].toUpperCase()]
         if (A) {
           const label = alert[2].trim() || A.label
+          // 見出しを書いた IMPORTANT は決まり・基準の囲みなので、決めてほしいことの感嘆符と別のアイコン(旗)にする(同じアイコン・同じ色だと見分けられない)
+          const Icon = alert[1].toUpperCase() === "IMPORTANT" && alert[2].trim() ? Flag : A.icon
           // 1行目に囲みの見出しと同じ言葉(「決めてほしいこと」など)を書いた文書は多い。二重に出さないよう落とす
           const body = p.lines.slice(1)
           const same = (l: string) => l.replace(/[*:：。\s]/g, "") === label.replace(/[*:：。\s]/g, "")
@@ -192,7 +194,7 @@ function blocks(lines: string[], o: InlineOpts = {}): ReactNode[] {
           if (body.length && same(body[0])) body.shift()
           return (
             <div key={i} data-alert className={cn("my-4 grid grid-cols-[auto_minmax(0,1fr)] gap-x-2.5 rounded-lg border px-3.5 py-2.5", A.className)}>
-              <A.icon aria-hidden="true" className="mt-1" />
+              <Icon aria-hidden="true" className="mt-1" />
               <div>
                 <span data-alert-label className="block text-xs font-semibold">{inline(label, o)}</span>
                 {/* 囲みの中も箇条書き・段落を描く(1段落に詰めると、決めてほしい項目が読み分けられない) */}
@@ -267,7 +269,7 @@ function inline(text: string, opts: InlineOpts = {}): ReactNode {
     else if (label && /^(https?:\/\/|#)/.test(href))
       out.push(
         href.startsWith("#") ? (
-          <DocLink key={k} href={href}>
+          <DocLink key={k} href={href} cell={opts.cell}>
             {label}
           </DocLink>
         ) : (
@@ -290,7 +292,7 @@ const LINK = "text-primary underline decoration-primary/40 underline-offset-2 ho
  * 要素を先に見る(前から書かれている [API の E-1](#E-1) の行き先を変えない)。
  * 押したときにこちらで送る(同じリンクを2度押すと hashchange が起きず、ブラウザ任せでは2度目に飛ばない。見出しの文字のままの # はブラウザでは見つからない)
  */
-function DocLink({ href, children }: { href: string; children: ReactNode }) {
+function DocLink({ href, children, cell }: { href: string; children: ReactNode; cell?: boolean }) {
   const { go } = useUI()
   const onClick = (e: MouseEvent) => {
     let target = href.slice(1)
@@ -310,7 +312,9 @@ function DocLink({ href, children }: { href: string; children: ReactNode }) {
     jumpToHeading(h)
   }
   return (
-    <a href={href} className={LINK} onClick={onClick}>
+    // 表のセルの中では、行き先の名前を語の途中で折らない(識別子と同じ。部品カタログの名前の一覧のように、名前を並べたセルで「サン/キー」と割れると名前として読めない)。
+    // 名前どうしの間(「、」など)では折れる
+    <a href={href} className={cn(LINK, cell && "whitespace-nowrap")} onClick={onClick}>
       {children}
     </a>
   )
@@ -389,10 +393,11 @@ function CellCode({ code, tight }: { code: string; tight?: boolean }) {
 
 /**
  * 文の中のチップ。要素なら、部品と同じ行き先のチップ(ホバーで概要、押すと文書の中のその要素へ移る)を、行の高さに収まる細い札で出す。
- * 見るべき所(R-n)は要素ではなく文書の中のカードなので、押すとそのカードまで送る
+ * 見るべき所(R-n)は要素ではなく文書の中のカードだが、ほかのチップと同じく go でそのカードへ移る(上端の近くに置いて光らせ、履歴を積む)
  */
 function InlineRef({ id, cell }: { id: string; cell?: boolean }) {
   const { model } = useSpecData()
+  const { go } = useUI()
   const focus = model.spec.review?.focus.find((f) => f.id === id)
   if (!focus)
     return (
@@ -401,7 +406,7 @@ function InlineRef({ id, cell }: { id: string; cell?: boolean }) {
       </span>
     )
   return (
-    <button type="button" data-inline-ref title={focus.title} className={inlineChipClass} onClick={() => reveal(document.querySelector(`[data-ref="${CSS.escape(id)}"]`), "center")}>
+    <button type="button" data-inline-ref title={focus.title} className={inlineChipClass} aria-label={`${id} ${focus.title}`} onClick={() => go(id)}>
       {id}
     </button>
   )

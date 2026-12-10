@@ -1,0 +1,7 @@
+リソース,種類,環境,月額(万円),最終の利用,持ち主,メモ
+aurora-analytics-replica,Aurora のリーダー,prod,14.2,毎日(BI の夜間のクエリ),データ分析,"日中は CPU 3%。夜間だけ使う。サーバーレス v2 に変えれば 約 9 万円減(試算)"
+staging-full,ECS のサービス一式,staging,11.8,平日のみ,開発,夜間と週末は誰も使っていない。止めれば 約 6.5 万円減
+old-player-assets,S3 バケット,prod,4.1,2026-04,動画,旧プレイヤーの変換済み動画 38TB。10 月に再変換が終わったので不要。消せば 4.1 万円減(戻せない)
+log-archive-2023,S3 バケット,prod,2.3,2024-01,インフラ,監査で 7 年保管の決まり。Glacier Deep Archive に移せば 約 2 万円減
+ml-gpu-sandbox,EC2 g5.xlarge,dev,9.6,2026-08,R&D(高田),高田さんが 9 月に退職。止めてよいか不明
+cw-logs-debug,CloudWatch Logs,prod,6.0,毎日,バックエンド,DEBUG のログを本番で出し続けている。INFO にすれば 約 4.5 万円減

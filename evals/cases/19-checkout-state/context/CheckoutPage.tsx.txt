@@ -1,0 +1,54 @@
+// web/src/features/checkout/CheckoutPage.tsx(抜粋・2026-12 時点)
+// 「ツツミバ」EC の購入手続き。カート → お届け先 → 支払い方法 → (必要なら 3D セキュア)→ 確認 → 完了
+
+export function CheckoutPage() {
+  const [step, setStep] = useState<"cart" | "address" | "payment" | "confirm" | "done">("cart")
+  const [isLoading, setIsLoading] = useState(false)
+  const [isSubmitting, setIsSubmitting] = useState(false)
+  const [isPaid, setIsPaid] = useState(false)
+  const [needs3ds, setNeeds3ds] = useState(false)
+  const [is3dsOpen, setIs3dsOpen] = useState(false)
+  const [hasError, setHasError] = useState(false)
+  const [errorKind, setErrorKind] = useState<"card" | "stock" | "network" | null>(null)
+  const [addressValid, setAddressValid] = useState(false)
+  const [orderId, setOrderId] = useState<string | null>(null)
+
+  // ブラウザの戻るで step を戻す
+  useEffect(() => {
+    const onPop = (e: PopStateEvent) => setStep(e.state?.step ?? "cart")
+    window.addEventListener("popstate", onPop)
+    return () => window.removeEventListener("popstate", onPop)
+  }, [])
+
+  async function submitPayment() {
+    if (isSubmitting) return // ← isSubmitting の更新が次の描画まで反映されず、連打で2回通ることがある
+    setIsSubmitting(true)
+    setIsLoading(true)
+    try {
+      const res = await api.authorize(cartId, paymentMethod)
+      if (res.requires3ds) {
+        setNeeds3ds(true)
+        setIs3dsOpen(true)
+        return // ← isSubmitting / isLoading を戻していない
+      }
+      setIsPaid(true)
+      setStep("confirm")
+    } catch (e) {
+      setHasError(true)
+      setErrorKind(classify(e))
+    } finally {
+      if (!needs3ds) setIsLoading(false) // ← needs3ds は古い値を見ている
+    }
+  }
+
+  async function placeOrder() {
+    setIsSubmitting(true)
+    const res = await api.placeOrder(cartId) // 冪等キーなし
+    setOrderId(res.orderId)
+    setStep("done")
+    history.pushState({ step: "done" }, "")
+  }
+
+  // 再読み込みすると、すべての state が初期値(cart)に戻る。サーバーには与信済みの支払いが残る
+  ...
+}

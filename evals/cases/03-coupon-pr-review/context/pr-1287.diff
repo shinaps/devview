@@ -1,0 +1,262 @@
+PR #1287 クーポンコードの適用 (#1240)
+作者: 森 / ブランチ: feature/coupon-apply → main / 変更: 7 ファイル +241 −12
+
+diff --git a/db/migrations/20261204_create_coupons.sql b/db/migrations/20261204_create_coupons.sql
+new file mode 100644
+--- /dev/null
++++ b/db/migrations/20261204_create_coupons.sql
+@@ -0,0 +1,27 @@
++CREATE TABLE coupons (
++  id              BIGSERIAL PRIMARY KEY,
++  code            TEXT NOT NULL,
++  kind            TEXT NOT NULL CHECK (kind IN ('amount', 'percent')),
++  value           INT NOT NULL,             -- amount: 円 / percent: %
++  min_subtotal    INT NOT NULL DEFAULT 0,
++  expires_on      DATE NOT NULL,            -- この日まで使える(日本時間)
++  max_uses        INT NOT NULL,
++  used_count      INT NOT NULL DEFAULT 0,
++  created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
++);
++CREATE UNIQUE INDEX coupons_code_uq ON coupons (lower(code));
++
++CREATE TABLE coupon_redemptions (
++  id              BIGSERIAL PRIMARY KEY,
++  coupon_id       BIGINT NOT NULL REFERENCES coupons(id),
++  member_id       BIGINT NOT NULL REFERENCES members(id),
++  order_id        BIGINT NOT NULL REFERENCES orders(id),
++  discount_yen    INT NOT NULL,
++  created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
++);
++CREATE INDEX coupon_redemptions_order_idx ON coupon_redemptions (order_id);
++
++ALTER TABLE orders ADD COLUMN coupon_id BIGINT REFERENCES coupons(id);
++ALTER TABLE orders ADD COLUMN discount_yen INT NOT NULL DEFAULT 0;
++
++-- 注: orders は 1,840 万行
+diff --git a/src/coupons/validate.ts b/src/coupons/validate.ts
+new file mode 100644
+--- /dev/null
++++ b/src/coupons/validate.ts
+@@ -0,0 +1,52 @@
++import type { Coupon } from "./types"
++
++export type CouponError =
++  | { code: "not_found" }
++  | { code: "expired" }
++  | { code: "used_up" }
++  | { code: "already_used" }
++  | { code: "below_min"; shortBy: number }
++
++/** 今日の日付(YYYY-MM-DD) */
++function today(): string {
++  return new Date().toISOString().slice(0, 10)
++}
++
++export function validateCoupon(
++  coupon: Coupon | undefined,
++  ctx: { subtotal: number; alreadyUsedByMember: boolean },
++): CouponError | null {
++  if (!coupon) return { code: "not_found" }
++  if (coupon.expiresOn < today()) return { code: "expired" }
++  if (coupon.usedCount >= coupon.maxUses) return { code: "used_up" }
++  if (ctx.alreadyUsedByMember) return { code: "already_used" }
++  if (ctx.subtotal < coupon.minSubtotal) return { code: "below_min", shortBy: coupon.minSubtotal - ctx.subtotal }
++  return null
++}
++
++/** 割引額(円)。送料は含めない */
++export function discountFor(coupon: Coupon, subtotal: number): number {
++  if (coupon.kind === "amount") return Math.min(coupon.value, subtotal)
++  return Math.round((subtotal * coupon.value) / 100)
++}
++
++export function messageFor(e: CouponError): string {
++  switch (e.code) {
++    case "not_found":
++      return "クーポンコードが見つかりません"
++    case "expired":
++      return "このクーポンは有効期限が切れています"
++    case "used_up":
++      return "このクーポンは利用上限に達しました"
++    case "already_used":
++      return "このクーポンはすでにお使いいただいています"
++    case "below_min":
++      return `あと ${e.shortBy.toLocaleString("ja-JP")} 円で使えます`
++  }
++}
+diff --git a/src/coupons/repository.ts b/src/coupons/repository.ts
+new file mode 100644
+--- /dev/null
++++ b/src/coupons/repository.ts
+@@ -0,0 +1,38 @@
++import { sql, type Tx } from "../db"
++import type { Coupon } from "./types"
++
++export async function findByCode(tx: Tx, code: string): Promise<Coupon | undefined> {
++  const rows = await tx.query(sql`SELECT * FROM coupons WHERE lower(code) = lower(${code})`)
++  return rows[0] && toCoupon(rows[0])
++}
++
++export async function usedByMember(tx: Tx, couponId: number, memberId: number): Promise<boolean> {
++  const rows = await tx.query(
++    sql`SELECT 1 FROM coupon_redemptions WHERE coupon_id = ${couponId} AND member_id = ${memberId} LIMIT 1`,
++  )
++  return rows.length > 0
++}
++
++export async function redeem(tx: Tx, args: { couponId: number; memberId: number; orderId: number; discountYen: number }) {
++  await tx.query(sql`UPDATE coupons SET used_count = used_count + 1 WHERE id = ${args.couponId}`)
++  await tx.query(
++    sql`INSERT INTO coupon_redemptions (coupon_id, member_id, order_id, discount_yen)
++        VALUES (${args.couponId}, ${args.memberId}, ${args.orderId}, ${args.discountYen})`,
++  )
++}
++
++function toCoupon(r: Record<string, unknown>): Coupon {
++  return {
++    id: Number(r.id),
++    code: String(r.code),
++    kind: r.kind as Coupon["kind"],
++    value: Number(r.value),
++    minSubtotal: Number(r.min_subtotal),
++    expiresOn: String(r.expires_on),
++    maxUses: Number(r.max_uses),
++    usedCount: Number(r.used_count),
++  }
++}
+diff --git a/src/routes/checkout.ts b/src/routes/checkout.ts
+--- a/src/routes/checkout.ts
++++ b/src/routes/checkout.ts
+@@ -1,9 +1,12 @@
+ import { Hono } from "hono"
+ import { requireMember } from "../auth"
+ import { db } from "../db"
+ import { calcShipping } from "../shipping"
++import { findByCode, redeem, usedByMember } from "../coupons/repository"
++import { discountFor, messageFor, validateCoupon } from "../coupons/validate"
+
+ export const checkout = new Hono()
+
+-// 合計の見積もり
++// 合計の見積もり(クーポンコードがあれば割引も)
+ checkout.post("/checkout/quote", requireMember, async (c) => {
+-  const { cartId } = await c.req.json()
++  const { cartId, couponCode } = await c.req.json()
+   const cart = await db.carts.get(cartId, c.get("member").id)
+   const shipping = calcShipping(cart)
+-  return c.json({ subtotal: cart.subtotal, shipping, total: cart.subtotal + shipping })
++  let discount = 0
++  if (couponCode) {
++    const coupon = await findByCode(db, couponCode)
++    const err = validateCoupon(coupon, {
++      subtotal: cart.subtotal,
++      alreadyUsedByMember: coupon ? await usedByMember(db, coupon.id, c.get("member").id) : false,
++    })
++    if (err) return c.json({ code: err.code, message: messageFor(err) }, 422)
++    discount = discountFor(coupon!, cart.subtotal)
++  }
++  return c.json({ subtotal: cart.subtotal, shipping, discount, total: cart.subtotal - discount + shipping })
+ })
+
+ // 注文の確定
+ checkout.post("/checkout/confirm", requireMember, async (c) => {
+-  const { cartId, paymentToken } = await c.req.json()
++  const { cartId, paymentToken, couponCode } = await c.req.json()
+   const member = c.get("member")
+-  const order = await db.tx(async (tx) => {
++  const result = await db.tx(async (tx) => {
+     const cart = await tx.carts.get(cartId, member.id)
+     const shipping = calcShipping(cart)
+-    const order = await tx.orders.insert({ memberId: member.id, subtotal: cart.subtotal, shipping })
++    let discount = 0
++    let couponId: number | null = null
++    if (couponCode) {
++      const coupon = await findByCode(tx, couponCode)
++      const err = validateCoupon(coupon, {
++        subtotal: cart.subtotal,
++        alreadyUsedByMember: coupon ? await usedByMember(tx, coupon.id, member.id) : false,
++      })
++      if (err) return { err }
++      discount = discountFor(coupon!, cart.subtotal)
++      couponId = coupon!.id
++    }
++    const order = await tx.orders.insert({ memberId: member.id, subtotal: cart.subtotal, shipping, couponId, discountYen: discount })
++    if (couponId) await redeem(tx, { couponId, memberId: member.id, orderId: order.id, discountYen: discount })
+     await tx.payments.authorize(order, paymentToken)
+-    return order
++    return { order }
+   })
+-  return c.json({ orderId: order.id }, 201)
++  if ("err" in result) return c.json({ code: result.err.code, message: messageFor(result.err) }, 422)
++  return c.json({ orderId: result.order.id }, 201)
+ })
+diff --git a/src/orders/cancel.ts b/src/orders/cancel.ts
+--- a/src/orders/cancel.ts
++++ b/src/orders/cancel.ts
+@@ -14,6 +14,7 @@ export async function cancelOrder(tx: Tx, orderId: number, by: Actor) {
+   const order = await tx.orders.lock(orderId)
+   if (order.status !== "paid" && order.status !== "authorized") throw new CancelError("not_cancellable")
+   await tx.payments.void(order)
+   await tx.orders.update(orderId, { status: "cancelled", cancelledAt: new Date(), cancelledBy: by.id })
++  // クーポンの利用は戻さない(#1240 受け入れ条件 7)
+   await audit(tx, "order.cancel", { orderId, by: by.id })
+ }
+diff --git a/src/coupons/types.ts b/src/coupons/types.ts
+new file mode 100644
+--- /dev/null
++++ b/src/coupons/types.ts
+@@ -0,0 +1,10 @@
++export type Coupon = {
++  id: number
++  code: string
++  kind: "amount" | "percent"
++  value: number
++  minSubtotal: number
++  expiresOn: string // YYYY-MM-DD
++  maxUses: number
++  usedCount: number
++}
+diff --git a/test/coupons/validate.spec.ts b/test/coupons/validate.spec.ts
+new file mode 100644
+--- /dev/null
++++ b/test/coupons/validate.spec.ts
+@@ -0,0 +1,58 @@
++import { describe, expect, it, vi } from "vitest"
++import { discountFor, messageFor, validateCoupon } from "../../src/coupons/validate"
++
++const base = { id: 1, code: "WINTER", kind: "percent" as const, value: 10, minSubtotal: 3000, expiresOn: "2026-12-31", maxUses: 1000, usedCount: 0 }
++
++describe("validateCoupon", () => {
++  it("有効なら null", () => {
++    vi.setSystemTime(new Date("2026-12-20T12:00:00Z"))
++    expect(validateCoupon(base, { subtotal: 5000, alreadyUsedByMember: false })).toBeNull()
++  })
++  it("期限切れ", () => {
++    vi.setSystemTime(new Date("2027-01-01T12:00:00Z"))
++    expect(validateCoupon(base, { subtotal: 5000, alreadyUsedByMember: false })).toEqual({ code: "expired" })
++  })
++  it("上限に達した", () => {
++    expect(validateCoupon({ ...base, usedCount: 1000 }, { subtotal: 5000, alreadyUsedByMember: false })).toEqual({ code: "used_up" })
++  })
++  it("使用済み", () => {
++    expect(validateCoupon(base, { subtotal: 5000, alreadyUsedByMember: true })).toEqual({ code: "already_used" })
++  })
++  it("最低金額に足りない", () => {
++    expect(validateCoupon(base, { subtotal: 2500, alreadyUsedByMember: false })).toEqual({ code: "below_min", shortBy: 500 })
++  })
++})
++
++describe("discountFor", () => {
++  it("定額は小計を超えない", () => {
++    expect(discountFor({ ...base, kind: "amount", value: 9000 }, 5000)).toBe(5000)
++  })
++  it("定率", () => {
++    expect(discountFor(base, 5000)).toBe(500)
++  })
++})
++
++describe("messageFor", () => {
++  it("最低金額の文言", () => {
++    expect(messageFor({ code: "below_min", shortBy: 1200 })).toBe("あと 1,200 円で使えます")
++  })
++})

@@ -5,6 +5,7 @@ import { Change, CHANGE_BORDER, DIFF_BG, DIFF_NUM, inlineIdOnly, KindIcon, State
 import { Prose } from "../components/Markdown"
 import { IndexColumns } from "./Data"
 import { useFitLayout, ZoomPane } from "../components/ZoomPane"
+import { useOrient, useZoomFrameHeight } from "../lib/overlay"
 import { type Aim, wireCost } from "../lib/fit"
 import { badgeWidth, FONT, rem, textWidth, useFontsVersion } from "../lib/measure"
 import { CHANGE_LABEL } from "../lib/model"
@@ -163,12 +164,18 @@ const targetIndex = (t: Table, col?: string) => (col === undefined ? t.columns.f
 const rowCenter = (i: number, tops: number[]) => (i < 0 ? HEAD / 2 : tops[i] + ROW / 2)
 
 /**
- * テーブルを列の幅(aim.width)に入るだけ横に並べ(place)、線を直交で引く(routeWires)。
+ * 箱の並べ方。dir は流す向き: DOWN(縦)は列の幅(width)に入る少ない列に、参照される側を上にして積む。RIGHT(横)は参照の深さごとの列を、参照される側を左にして並べる。
+ * limit は枠の高さ(図の高さの目安)。縦は列の数をこの高さに入る少なさにし、横は1つの深さの列がこれより高くなれば、同じ深さの列を隣に足して分ける
+ */
+type Plan = { dir: Aim["dir"]; width: number; limit: number }
+
+/**
+ * テーブルを流す向き(aim.dir)と列の幅(aim.width)に合わせて並べ(place)、線を直交で引く(routeWires)。
  * 線は、参照される列の行と外部キーの列の行を、両端の箱の近いほうの辺(左右)どうしで結ぶ。
  * 1つのテーブルに入る線は列の行ごとに分かれ、同じ親の列から出る線だけが幹を共有する。
  * 層に分けて並べる配置(ELK)は使わない: つながりの深さだけ段が増えて縦1列に伸び、層をまたぐ線が図の外周を回るため
  */
-async function layout(tables: Table[], rels: Rel[], aim: Aim, stores: Map<string, string>, plain: (text: string) => string, states: Set<string>): Promise<Laid> {
+async function layout(tables: Table[], rels: Rel[], aim: Plan, stores: Map<string, string>, plain: (text: string) => string, states: Set<string>): Promise<Laid> {
   // 説明の高さを測るので、文字の形が決まってから並べる
   await document.fonts?.ready
   const sizes = new Map(
@@ -266,19 +273,35 @@ async function layout(tables: Table[], rels: Rel[], aim: Aim, stores: Map<string
     wires.sort((a, b) => level(a) - level(b) || near.get(a.group)! - near.get(b.group)! || a.group.localeCompare(b.group) || dist(a) - dist(b))
     const right = Math.max(0, ...rects.map((r) => r.x + r.w))
     const bottom = Math.max(0, ...rects.map((r) => r.y + r.h))
-    // 線を通す範囲は列の幅まで(広い箱の脇が狭ければ、線のまっすぐな部分を短くして中に収める)
-    const room = Math.max(aim.width - 2 * MARGIN, right)
+    // 線を通す範囲は列の幅まで。線のつく箱が列の幅いっぱいで、どちらの脇にも端の印と札の入る幅(ROOM)がなければ、右の脇の分だけ列の外へ広げる
+    // (まっすぐな部分を短くして中に収めると、印と札が曲がり角の先の枠の外へはみ出す。図は列より広くなり、枠の中を横に送って見る)
+    const col = aim.width - 2 * MARGIN
+    const wired = new Set(ties.flatMap((t) => [t.a, t.b]))
+    const tight = names.some((n, i) => wired.has(n) && rects[i].x < STUB + WIRE_CELL && col - (rects[i].x + rects[i].w) < STUB + WIRE_CELL)
+    const room = Math.max(col, right + (tight ? ROOM : 0))
     const routed = routeWires(rects, wires, { x: 0, y: -GAP_Y, w: room, h: bottom + 2 * GAP_Y }, { stub: STUB, detour: DETOUR })
     const bends = [...routed.values()].reduce((s, ps) => s + Math.max(0, ps.length - 2), 0)
     return { names, rects, routed, bends, bottom }
   }
   // 縦の位置合わせは、揃えた線のために箱を下げると、ほかの線の道が長くなり曲がりが増えることがある。
   // 揃えない並び(列の順番だけ)でも線を引き、曲がりの合計が少ないほう(同じなら低いほう)を使う
-  const aligned = route(place(tables, rels, sizes, aim.width, ties))
-  const packed = route(place(tables, rels, sizes, aim.width, []))
+  const aligned = route(place(tables, rels, sizes, aim, ties))
+  const packed = route(place(tables, rels, sizes, aim, []))
   const { names, rects, routed } = packed.bends < aligned.bends || (packed.bends === aligned.bends && packed.bottom < aligned.bottom) ? packed : aligned
   // 箱と線の全体を、余白を付けて左上から置く
-  const pts = [...routed.values()].flat()
+  // 線の両端の札(親の側の「1」「0..1」、子の側の「1」「N」)は、箱から線に沿って置き(RelLine)、まっすぐな部分の先へ横に広がることがあるので、その分も図の範囲に入れる
+  const byId = new Map(rels.map((r) => [r.id, r]))
+  const reach = (text: string, at: number) => at + textWidth(text, FONT.fine, 600) / 2 + 2
+  const labels = [...routed].flatMap(([id, ps]) => {
+    const r = byId.get(id)
+    if (!r || ps.length < 2) return []
+    const ends = [
+      { p: ps[0], q: ps[1], d: reach(r.optional ? "0..1" : "1", r.optional ? END + rem(0.5) : END) },
+      { p: ps[ps.length - 1], q: ps[ps.length - 2], d: reach(r.one ? "1" : "N", END) },
+    ]
+    return ends.filter((e) => Math.abs(e.q.y - e.p.y) < 0.5).map((e) => ({ x: e.p.x + Math.sign(e.q.x - e.p.x) * e.d, y: e.p.y }))
+  })
+  const pts = [...routed.values()].flat().concat(labels)
   const minX = Math.min(...rects.map((r) => r.x), ...pts.map((p) => p.x)) - MARGIN
   const minY = Math.min(...rects.map((r) => r.y), ...pts.map((p) => p.y)) - MARGIN
   const maxX = Math.max(...rects.map((r) => r.x + r.w), ...pts.map((p) => p.x)) + MARGIN
@@ -294,7 +317,9 @@ const GAP_Y = rem(3)
 /** 線が箱からまっすぐ出る長さ。端の印と「1」「N」の札を、線の曲がり角にかからない所に置く */
 const STUB = END + rem(0.5)
 /** 横に何も並ばない箱の脇に、線を通すのに要る幅 */
-const ROOM = STUB + rem(1)
+const ROOM = STUB + rem(1.5)
+/** 線を引く升の大きさ(lib/wire)。辺から出す升は、まっすぐな部分(STUB)の先にもう1升要る */
+const WIRE_CELL = 8
 /** 線が両端の箱を囲む矩形からはみ出してよい量。これより遠回りする線は作らない(図の外周を大回りしないため) */
 const DETOUR = rem(4)
 /** 図の外側の余白。枠(ZoomPane)にも余白があるので、ここは小さくし、広い箱の脇に線を通す幅を残す */
@@ -303,13 +328,52 @@ const MARGIN = rem(0.25)
 const TWIN = rem(0.3125)
 
 /**
- * テーブルの箱の位置。参照の多いテーブルから、つながる順(幅優先)に並べ、列の幅(width)に入るだけの縦の列に詰める
- * (次の箱は、いちばん短い列の下へ)。列と列の間は上から下まで空けておき、線の通り道にする。左端の列の箱は右に、
- * 右端の列の箱は左に寄せ、通り道の両側に箱の辺が並ぶようにする(線が短く、箱の近い辺どうしで結べる)。
- * 列に入らない広い箱は、列の上と下に1つずつ積む(列の途中に置くと、通り道がふさがり、上下の箱を結ぶ線が図の外周を回る)。
- * 列の数は、図がいちばん低くなるものを選ぶ(1割も低くならないなら少ないほう。列が多いほど、離れた列を結ぶ線が増えるため)
+ * 参照の深さ。ほかを参照しないテーブルが 0、参照するテーブルは参照先のいちばん深いものより1つ深い。参照されるだけで深さ 0 のテーブルは、
+ * 参照する側のいちばん浅いものの1つ手前に寄せる(離れた列を越える線を減らす)。循環する参照は、たどっている途中へ戻る辺を無視して切る。
+ * なくなる関係(削除の列・参照先を変えた前の線)は深さを決めない(今の関係と合わせて循環したり、箱が古い参照先の側に寄ったりしないように)
  */
-function place(tables: Table[], rels: Rel[], sizes: Map<string, { w: number; h: number }>, width: number, ties: Tie[]) {
+function depths(tables: Table[], rels: Rel[]) {
+  const parents = new Map(tables.map((t) => [t.name, [] as string[]]))
+  const children = new Map(tables.map((t) => [t.name, [] as string[]]))
+  for (const r of rels) {
+    if (r.from === r.to || r.change === "removed") continue
+    parents.get(r.from)!.push(r.to)
+    children.get(r.to)!.push(r.from)
+  }
+  const d = new Map<string, number>()
+  const path = new Set<string>()
+  const visit = (n: string): number => {
+    if (d.has(n)) return d.get(n)!
+    if (path.has(n)) return -1
+    path.add(n)
+    let v = 0
+    for (const p of parents.get(n)!) v = Math.max(v, visit(p) + 1)
+    path.delete(n)
+    d.set(n, v)
+    return v
+  }
+  for (const t of tables) visit(t.name)
+  for (const t of tables) {
+    const kids = children.get(t.name)!
+    if (d.get(t.name) === 0 && !parents.get(t.name)!.length && kids.length) d.set(t.name, Math.max(0, Math.min(...kids.map((k) => d.get(k)!)) - 1))
+  }
+  return d
+}
+
+/**
+ * テーブルの箱の位置。列と列の間は上から下まで空けておき、線の通り道にする。左端の列の箱は右に、
+ * 右端の列の箱は左に寄せ、通り道の両側に箱の辺が並ぶようにする(線が短く、箱の近い辺どうしで結べる)。
+ * どちらの向きでも、列の並びの順番(orderColumns)と列の中の箱の縦の位置(alignRows)で、揃えられる線を水平の直線にする。
+ *
+ * 縦(DOWN): 参照の多いテーブルから、つながる順(幅優先)に、参照される側を上にして並べ、列の幅(width)に入るだけの縦の列に詰める
+ * (次の箱は、いちばん短い列の下へ)。列に入らない広い箱は、列の上と下に1つずつ積む(列の途中に置くと、通り道がふさがり、上下の箱を結ぶ線が図の外周を回る)。
+ * 列の数は、枠の高さ(limit)に入るいちばん少ない数にする(縦に読む配置なので、入るなら横に広げない)。どれでも入らなければ、図がいちばん低くなるもの
+ * (1割も低くならないなら少ないほう。列が多いほど、離れた列を結ぶ線が増えるため)。
+ * 横(RIGHT): 参照の深さ(depths)ごとに1つの列にし、参照される側を左に並べる(線は左の親から右の子へ流れる)。列の中は、つながる左の箱の並びの平均の順にする
+ * (線が交差しにくい)。列が枠の高さより高くなる深さは、同じ深さの列を隣に足して分ける。並びの順番を変えるのは同じ深さの列の中だけ(左から右への向きを保つ)
+ */
+function place(tables: Table[], rels: Rel[], sizes: Map<string, { w: number; h: number }>, aim: Plan, ties: Tie[]) {
+  const { width, limit } = aim
   // 箱を並べる幅。列に並べる箱は、外側の辺に少しだけ線を通す余白を残す(線はおもに列の間を通る)
   const hard = width - 2 * MARGIN
   const soft = hard - rem(2)
@@ -341,7 +405,9 @@ function place(tables: Table[], rels: Rel[], sizes: Map<string, { w: number; h: 
     }
     return seq
   }
-  const seq = bfs([])
+  const depth = depths(tables, rels)
+  // 参照される側を先に(同じ深さの中はつながる順)
+  const seq = bfs([]).sort((a, b) => depth.get(a)! - depth.get(b)!)
   const w = (n: string) => sizes.get(n)!.w
   const h = (n: string) => sizes.get(n)!.h
   /** roots からの、つながりをたどった距離 */
@@ -361,16 +427,17 @@ function place(tables: Table[], rels: Rel[], sizes: Map<string, { w: number; h: 
   const plan = (k: number) => {
     const colW = (soft - (k - 1) * GAP_X) / k
     const inCols = k === 1 ? seq : seq.filter((n) => w(n) <= colW)
-    // 列に入らない広い箱は、広いものから上・下・上…と交互に、列の外側へ積む。脇に線を通す幅のない広い箱ほど図の端に来て、
-    // 列と広い箱を結ぶ線が、ほかの広い箱の脇を回らずに済む
-    const wide = seq.filter((n) => !inCols.includes(n)).sort((a, b) => w(b) - w(a))
-    const above = wide.filter((_, i) => i % 2 === 0)
-    const below = wide.filter((_, i) => i % 2 === 1).reverse()
-    // 上の広い箱とつながるテーブルほど列の上に、下の広い箱とつながるテーブルほど列の下に置く
+    // 列に入らない広い箱は、列の外側へ積む(脇に線を通す幅のない広い箱を図の端に置き、列と広い箱を結ぶ線が、ほかの広い箱の脇を回らずに済む)。
+    // 参照される側を上にする向きを保つよう、列の箱の深さの真ん中より浅い箱は列の上に、深い箱は列の下に、浅いものから積む
+    const mid = [...inCols].map((n) => depth.get(n)!).sort((a, b) => a - b)[Math.floor(inCols.length / 2)] ?? 0
+    const wide = seq.filter((n) => !inCols.includes(n)).sort((a, b) => depth.get(a)! - depth.get(b)! || w(b) - w(a))
+    const above = wide.filter((n) => depth.get(n)! < mid)
+    const below = wide.filter((n) => depth.get(n)! >= mid)
+    // 同じ深さの中では、上の広い箱とつながるテーブルほど列の上に、下の広い箱とつながるテーブルほど列の下に置く
     const up = hops(above), down = hops(below)
     // 近さは距離の逆数(つながらなければ 0)。上に近いほど小さく、下に近いほど大きい
     const lean = (n: string) => 1 / down(n) - 1 / up(n)
-    const fill = [...inCols].sort((a, b) => lean(a) - lean(b))
+    const fill = [...inCols].sort((a, b) => depth.get(a)! - depth.get(b)! || lean(a) - lean(b))
     const cols: string[][] = Array.from({ length: k }, () => [])
     const tall = Array<number>(k).fill(0)
     for (const n of fill) {
@@ -383,11 +450,54 @@ function place(tables: Table[], rels: Rel[], sizes: Map<string, { w: number; h: 
     const stack = (ns: string[]) => ns.reduce((a, n) => a + h(n) + GAP_Y, 0)
     return { cols: used, above, below, height: stack(above) + Math.max(0, ...tall) + stack(below) - GAP_Y, ok: k === 1 || used.length === k }
   }
-  let best = plan(1)
-  for (let k = 2; (soft - (k - 1) * GAP_X) / k >= Math.min(...seq.map(w)); k++) {
-    const p = plan(k)
-    if (p.ok && p.height < best.height * 0.9) best = p
+  const layered = () => {
+    const layers: string[][] = []
+    for (const n of seq) (layers[depth.get(n)!] ??= []).push(n)
+    const at = new Map<string, number>()
+    const cols: string[][] = []
+    const groups: number[] = []
+    layers.filter(Boolean).forEach((layer, g) => {
+      // つながる左の箱の並びの平均。左につながらない箱は、元の並び(つながる順)のまま後ろへ
+      const bary = (n: string) => {
+        const ps = [...adj.get(n)!].filter((u) => at.has(u)).map((u) => at.get(u)!)
+        return ps.length ? ps.reduce((a, b) => a + b, 0) / ps.length : Infinity
+      }
+      const sorted = layer.map((n, i) => ({ n, i, b: bary(n) })).sort((a, b) => a.b - b.b || a.i - b.i).map((x) => x.n)
+      const total = sorted.reduce((a, n) => a + h(n) + GAP_Y, 0) - GAP_Y
+      const k = Math.max(1, Math.ceil(total / Math.max(limit, ...sorted.map(h))))
+      // 同じ深さの箱を、並びの順のまま k 個の列へ、高さがほぼ等しくなるよう分ける(箱の真ん中が次の列の分に入ったら次の列へ)
+      let cur: string[] = []
+      let acc = 0
+      let made = 0
+      for (const n of sorted) {
+        if (cur.length && made < k - 1 && acc + h(n) / 2 > total / k) {
+          cols.push(cur)
+          groups.push(g)
+          made++
+          cur = []
+          acc = 0
+        }
+        cur.push(n)
+        acc += h(n) + GAP_Y
+      }
+      cols.push(cur)
+      groups.push(g)
+      cols.flat().forEach((n, i) => at.set(n, i))
+    })
+    return { cols, groups, above: [] as string[], below: [] as string[] }
   }
+  const chooseDown = () => {
+    let best = plan(1)
+    if (best.height <= limit) return best
+    for (let k = 2; (soft - (k - 1) * GAP_X) / k >= Math.min(...seq.map(w)); k++) {
+      const p = plan(k)
+      if (!p.ok) continue
+      if (p.height <= limit) return p
+      if (p.height < best.height * 0.9) best = p
+    }
+    return best
+  }
+  const best = aim.dir === "RIGHT" ? layered() : { ...chooseDown(), groups: undefined }
   const pos = new Map<string, { x: number; y: number }>()
   let y = 0
   const stack = (ns: string[]) => {
@@ -399,10 +509,12 @@ function place(tables: Table[], rels: Rel[], sizes: Map<string, { w: number; h: 
   }
   stack(best.above)
   // 後から足す段: 列の並びの順番(つながる箱を隣の列へ)と、列の中の箱の縦の位置(つながる行の高さを揃える)
-  const cols = orderColumns(best.cols, rels)
+  const cols = orderColumns(best.cols, rels, best.groups)
   const ys = alignRows(cols, h, ties)
   const colW = cols.map((c) => Math.max(...c.map(w)))
-  let x = (hard - colW.reduce((a, b) => a + b, 0) - (colW.length - 1) * GAP_X) / 2
+  // 列の並びは真ん中に置く。両脇に線を通す幅がなければ、右の脇だけでも空ける(広い箱の積みと同じ)
+  const total = colW.reduce((a, b) => a + b, 0) + (colW.length - 1) * GAP_X
+  let x = Math.max(0, Math.min((hard - total) / 2, hard - total - ROOM))
   const top = y
   cols.forEach((c, i) => {
     for (const n of c) {
@@ -421,11 +533,16 @@ function place(tables: Table[], rels: Rel[], sizes: Map<string, { w: number; h: 
 /**
  * 列の並びの順番。線でつながる箱どうしが隣り合う列に来るよう、列を並べ替える(間の列を越える線は、
  * 間の列の箱の上下を回り込む)。越える列の数の合計がいちばん少ない並びにし、同じなら線の横の長さの合計が短いもの、
- * それも同じなら元の並び(参照の多いテーブルからつながる順)に近いものを選ぶ。列の中の箱と列の幅は変えない
+ * それも同じなら元の並び(参照の多いテーブルからつながる順)に近いものを選ぶ。列の中の箱と列の幅は変えない。
+ * groups(横の配置の、列ごとの参照の深さ)があれば、同じ深さの列の中だけで並べ替える(参照される側を左に置く向きを保つ)
  */
-function orderColumns(cols: string[][], rels: Rel[]) {
-  // 2列は入れ替えても越える列がない。8列以上は並べ方が多すぎるので元のまま(列の幅の決まりで、ふつうはそこまで並ばない)
-  if (cols.length < 3 || cols.length > 7) return cols
+function orderColumns(cols: string[][], rels: Rel[], groups?: number[]) {
+  const runs = groups ? [...new Set(groups)].map((g) => cols.map((_, i) => i).filter((i) => groups[i] === g)) : [cols.map((_, i) => i)]
+  const perms = (xs: number[]): number[][] => (xs.length <= 1 ? [xs] : xs.flatMap((x, i) => perms([...xs.slice(0, i), ...xs.slice(i + 1)]).map((p) => [x, ...p])))
+  const fact = (n: number): number => (n <= 1 ? 1 : n * fact(n - 1))
+  // 3列より少ない並びは入れ替えても越える列が変わらない。並べ方が 7 列の分(5040)より多いときは元のまま(列の幅の決まりで、ふつうはそこまで並ばない)
+  const count = runs.reduce((a, r) => a * fact(r.length), 1)
+  if (cols.length < 3 || count <= 1 || count > fact(7)) return cols
   const col = new Map(cols.flatMap((c, i) => c.map((n) => [n, i] as const)))
   const pairs = rels.filter((r) => r.from !== r.to && col.has(r.from) && col.has(r.to)).map((r) => [col.get(r.from)!, col.get(r.to)!] as const)
   // perm[i] は i 番目に置く元の列。at[元の列] は置く位置
@@ -439,11 +556,11 @@ function orderColumns(cols: string[][], rels: Rel[]) {
     }
     return over * 1000 + span
   }
-  const perms = (xs: number[]): number[][] => (xs.length <= 1 ? [xs] : xs.flatMap((x, i) => perms([...xs.slice(0, i), ...xs.slice(i + 1)]).map((p) => [x, ...p])))
-  // 元の並びが最初に来るので、同じ重さなら元の並びを保つ
+  // 深さごとの並べ方の組み合わせ。元の並びが最初に来るので、同じ重さなら元の並びを保つ
+  const all = runs.reduce<number[][]>((acc, r) => acc.flatMap((head) => perms(r).map((p) => [...head, ...p])), [[]])
   let best = cols.map((_, i) => i)
   let low = cost(best)
-  for (const p of perms(best)) {
+  for (const p of all) {
     const c = cost(p)
     if (c < low) [best, low] = [p, c]
   }
@@ -522,7 +639,7 @@ function along(pts: Pt[], end: "start" | "end") {
  * 1本の関係の線と、両端の印。親(参照される側)の端は、必ずいるなら2本線、いなくてもよいなら1本線と丸。
  * 子(外部キーの側)の端は、多なら三叉、1対1なら1本線。記号を知らなくても読めるよう「1」「N」「0..1」も添える
  */
-function RelLine({ r, pts, state, parent, tone }: { r: Rel; pts: Pt[]; state: "on" | "dim" | "idle"; parent?: { optional: boolean; label: string }; tone?: ChangeKind }) {
+function RelLine({ r, pts, state, parent, tone, onHover }: { r: Rel; pts: Pt[]; state: "on" | "dim" | "idle"; parent?: { optional: boolean; label: string }; tone?: ChangeKind; onHover: (on: boolean) => void }) {
   const s = along(pts, "start")
   const e = along(pts, "end")
   const t = rem(0.4375)
@@ -543,6 +660,8 @@ function RelLine({ r, pts, state, parent, tone }: { r: Rel; pts: Pt[]; state: "o
       {/* なくなる関係は点線にして、今もある線と見分ける */}
       <path d={roundedPath(pts, rem(0.75))} fill="none" stroke="currentColor" strokeWidth={state === "on" ? 2 : 1.5} strokeDasharray={tone === "removed" ? "5 4" : undefined} />
       <path d={parentMark + childMark} fill="none" stroke="currentColor" strokeWidth={1.5} />
+      {/* 指を置きやすいよう、見えない太い線で受ける */}
+      <path data-rel-hit d={roundedPath(pts, rem(0.75))} fill="none" stroke="transparent" strokeWidth={12} pointerEvents="stroke" onPointerEnter={() => onHover(true)} onPointerLeave={() => onHover(false)} />
       {parent?.optional && <circle cx={s.at(rem(1.125)).x} cy={s.at(rem(1.125)).y} r={rem(0.25)} className="fill-panel" stroke="currentColor" strokeWidth={1.5} />}
       {parent && (
         <text x={pl.x} y={pl.y} textAnchor="middle" {...HALO} className={cn("text-fine font-semibold", state === "on" ? "fill-primary" : "fill-muted-foreground")}>
@@ -579,7 +698,13 @@ function ColumnDesc({ c, x }: { c: Column; x: number }) {
   )
 }
 
-function TableBox({ b, dim, onHover }: { b: Box; dim: boolean; onHover: (on: boolean) => void }) {
+/**
+ * 指を置いている所。テーブル(t:名前)・列(c:テーブル.列)・関係の線(r:線の id)。テーブルならそのテーブルの線を、列ならその列から出る・入る線を、
+ * 線ならその線だけを光らせ、ほかを薄くする(構成図と同じ動き。線が多いと、どれがどこへ行くか追えないため)
+ */
+type Hover = string | null
+
+function TableBox({ b, dim, onHover }: { b: Box; dim: boolean; onHover: (h: Hover) => void }) {
   const { t } = b
   const tc = t.change
   const { model } = useSpecData()
@@ -590,8 +715,11 @@ function TableBox({ b, dim, onHover }: { b: Box; dim: boolean; onHover: (on: boo
       data-split={b.split ? "" : undefined}
       data-col-change={t.columns.some((c) => c.change) ? "" : undefined}
       data-table-change={tc}
-      onPointerEnter={() => onHover(true)}
-      onPointerLeave={() => onHover(false)}
+      onPointerOver={(e) => {
+        const col = (e.target as HTMLElement).closest<HTMLElement>("[data-col]")?.dataset.col
+        onHover(col ? `c:${t.name}.${col}` : `t:${t.name}`)
+      }}
+      onPointerLeave={() => onHover(null)}
       className={cn(
         // 並べ直したとき(枠の幅が変わったとき)は、箱が新しい位置へ動く
         "absolute overflow-hidden rounded-xl border bg-raised shadow-xs transition-[left,top,opacity] duration-300 motion-reduce:transition-none",
@@ -756,8 +884,26 @@ function SplitRows({ t, s, descX }: { t: Table; s: Split; descX: number }) {
 }
 
 /** テーブルの箱と線を、配置で決めた位置に描く */
-function ErCanvas({ laid, rels, hover, setHover }: { laid: Laid; rels: Rel[]; hover: string | null; setHover: (h: string | null) => void }) {
-  const touches = (r: Rel) => hover !== null && (r.from === hover || r.to === hover)
+function ErCanvas({ laid, rels, hover, setHover }: { laid: Laid; rels: Rel[]; hover: Hover; setHover: (h: Hover) => void }) {
+  // 線が入る列(参照先の列。書いていなければ主キー)
+  const target = (r: Rel) => {
+    const t = laid.boxes.get(r.to)?.t
+    return r.toCol ?? t?.columns.find((c) => columnKeys(c).includes("PK"))?.name
+  }
+  const touches = (r: Rel) => {
+    if (hover === null) return false
+    const [kind, v] = [hover.slice(0, 1), hover.slice(2)]
+    if (kind === "r") return r.id === v
+    if (kind === "t") return r.from === v || r.to === v
+    return `${r.from}.${r.fromCol}` === v || `${r.to}.${target(r)}` === v
+  }
+  // 線に指を置いていない列(関係のない列)は、テーブルに置いたのと同じにする
+  const lit = rels.filter(touches)
+  if (hover?.startsWith("c:") && !lit.length) {
+    const table = hover.slice(2, hover.lastIndexOf("."))
+    lit.push(...rels.filter((r) => r.from === table || r.to === table))
+  }
+  const on = (r: Rel) => lit.includes(r)
   // 同じ列(同じ点)から出る線の束ごとに、親の端の印と札を1つにまとめる。いなくてもよい線と必ずいる線が混ざるときは札に両方を書く
   const parents = new Map<Rel, { optional: boolean; label: string }>()
   const bundles = new Map<string, Rel[]>()
@@ -769,24 +915,39 @@ function ErCanvas({ laid, rels, hover, setHover }: { laid: Laid; rels: Rel[]; ho
   }
   for (const group of bundles.values()) {
     // 強調している線があれば、その線が束の印を描く(上に重なって色が付く)
-    const lead = group.find(touches) ?? group[0]
+    const lead = group.find(on) ?? group[0]
     const kinds = [...new Set(group.map((r) => (r.optional ? "0..1" : "1")))]
     parents.set(lead, { optional: kinds.length === 1 && kinds[0] === "0..1", label: kinds.join("・") })
   }
-  const near = new Set(hover ? rels.filter(touches).flatMap((r) => [r.from, r.to]).concat(hover) : [])
+  // 引く順: 光らせる線を上に。同じ束の線は続けて引く
+  const strokes: { key: string; rels: Rel[] }[] = []
+  for (const r of [...rels].filter((r) => (laid.lines.get(r.id)?.length ?? 0) > 1).sort((a, b) => Number(on(a)) - Number(on(b)))) {
+    const key = `${Number(on(r))}:${r.to}.${target(r)}`
+    const same = strokes.find((g) => g.key === key)
+    if (same) same.rels.push(r)
+    else strokes.push({ key, rels: [r] })
+  }
+  const hovered = hover?.startsWith("r:") ? [] : hover ? [hover.slice(2).split(".")[0]] : []
+  const near = new Set(hover ? lit.flatMap((r) => [r.from, r.to]).concat(hovered) : [])
   return (
     <div className="relative" style={{ width: laid.width, height: laid.height }}>
       {/* 並べ直したときは、線は動かさずに新しい配置で描き直して浮かび上がらせる(曲がり方が変わる線は形を補間できないため) */}
       <svg key={`${laid.width}x${laid.height}`} aria-hidden="true" width={laid.width} height={laid.height} className="absolute inset-0 animate-page-in overflow-visible motion-reduce:animate-none">
-        {[...rels]
-          .sort((a, b) => Number(touches(a)) - Number(touches(b)))
-          .map((r) => {
-            const pts = laid.lines.get(r.id)
-            return pts && pts.length > 1 ? <RelLine key={r.id} r={r} pts={pts} parent={parents.get(r)} tone={r.change} state={hover === null ? "idle" : touches(r) ? "on" : "dim"} /> : null
-          })}
+        {strokes.map((g) => (
+          <Fragment key={g.key}>
+            {/* 線の束(同じ列から出る線)ごとに、下に背景の色の縁を敷いてから線を引く。ほかの束の線と交わる所は、上の線が下の線を切って渡るように見え、
+                曲がり角どうしがつながった1本の線(幹の共有)に見えない。同じ束の線どうしは切らない(分かれ目がつながって見えるように) */}
+            {g.rels.map((r) => (
+              <path key={r.id} d={roundedPath(laid.lines.get(r.id)!, rem(0.75))} fill="none" stroke="var(--color-panel)" strokeWidth={6} />
+            ))}
+            {g.rels.map((r) => (
+              <RelLine key={r.id} r={r} pts={laid.lines.get(r.id)!} parent={parents.get(r)} tone={r.change} state={hover === null ? "idle" : on(r) ? "on" : "dim"} onHover={(h) => setHover(h ? `r:${r.id}` : null)} />
+            ))}
+          </Fragment>
+        ))}
       </svg>
       {[...laid.boxes.values()].map((b) => (
-        <TableBox key={b.t.name} b={b} dim={hover !== null && !near.has(b.t.name)} onHover={(on) => setHover(on ? b.t.name : null)} />
+        <TableBox key={b.t.name} b={b} dim={hover !== null && !near.has(b.t.name)} onHover={setHover} />
       ))}
     </div>
   )
@@ -794,14 +955,15 @@ function ErCanvas({ laid, rels, hover, setHover }: { laid: Laid; rels: Rel[]; ho
 
 
 /**
- * ER図(```devview の後ろのつながったテーブル、または tables)。テーブルを箱、外部キー(列の ref)を線にして、列の幅に入るだけ横にも並べる。
+ * ER図(```devview の後ろのつながったテーブル、または tables)。テーブルを箱、外部キー(列の ref)を線にする。
+ * 縦は列の幅に入る少ない列に参照される側を上にして積み、横は参照の深さごとの列を参照される側を左にして並べる。自動はほかの図と同じく枠に大きく入るほう。
  * 線は参照される列の行と外部キーの列の行を、両端の箱の近い辺どうしで、構成図と同じ直交の線で結ぶ。
  * テーブルに指を置くと、そのテーブルの線とつながる相手だけを強調する(テーブルが多いと線をたどりにくいため)。
  * 列の変わったテーブルの箱は、いつも左右に分け、左に変更前・右に変更後の列の定義を並べる(コードレビューの左右表示と同じ読み方)。
  * 図は1枚のままなので、関係をたどりながら変わったテーブルだけを読み比べられる。参照先を変えた外部キーは、前の線を赤の点線、今の線を緑で引く
  */
 export function ErDiagram({ tables }: { tables: Table[] }) {
-  const [hover, setHover] = useState<string | null>(null)
+  const [hover, setHover] = useState<Hover>(null)
   const { model } = useSpecData()
   const rels = relations(tables)
   // 見出しに出す置き場所の名前(箱の幅を決めるのに要る)
@@ -817,24 +979,36 @@ export function ErDiagram({ tables }: { tables: Table[] }) {
   // 文字の形を読み終えたら並べ直す(説明の行数と箱の幅は、実際の文字の形で測るため)
   const fonts = useFontsVersion()
   const key = JSON.stringify([tables, [...stores], fonts, [...model.stateColumns]])
-  // 配置は列の幅だけで決まり、流す向き(aim.dir)には依らない。useFitLayout は向きの候補ごとに呼ぶので、同じ中身・同じ幅の配置は1度だけ求める
-  const memo = useRef<{ key: string; byWidth: Map<number, Promise<Laid>> }>({ key: "", byWidth: new Map() })
-  // 拡大縮小のあとは見える範囲の幅で詰め直した配置も候補にする。線の長さと曲がりで読みやすさを比べ、テーブルの箱の真ん中を目印にする
-  const { ref, laid, hold, onSettle, onMove } = useFitLayout(
+  // 枠の高さ(配置の高さの目安)。大きく見る画面で横を選んだときは、useFitLayout が離れた塊も横に並べるよう縦横の比を横長の上限にして渡すので、比からではなく枠の高さを使う
+  const frame = useZoomFrameHeight()
+  const { orient } = useOrient()
+  const across = frame !== null && orient === "right"
+  // useFitLayout は向きの候補ごとに呼び、拡大縮小のあとにも同じ配置を求め直すことがあるので、同じ中身・向き・幅・高さの配置は1度だけ求める
+  const memo = useRef<{ key: string; laid: Map<string, Promise<Laid>> }>({ key: "", laid: new Map() })
+  // 拡大縮小のあとは見える範囲に合わせて横に流した配置も候補にする。線の長さと曲がりで読みやすさを比べ、テーブルの箱の真ん中を目印にする
+  const { ref, laid, wide, hold, onSettle, onMove } = useFitLayout(
     key,
     (aim) => {
-      if (memo.current.key !== key) memo.current = { key, byWidth: new Map() }
-      const m = memo.current.byWidth
-      if (!m.has(aim.width)) m.set(aim.width, layout(tables, rels, aim, stores, plain, model.stateColumns))
-      return m.get(aim.width)!
+      if (memo.current.key !== key) memo.current = { key, laid: new Map() }
+      // 枠の余白(上下)の分を引いた高さに入れる
+      const limit = Math.max(rem(10), (across && frame ? frame : aim.width / aim.aspect) - rem(3))
+      const m = memo.current.laid
+      const get = (dir: Aim["dir"]) => {
+        const k = `${dir}:${aim.width}:${Math.round(limit)}`
+        if (!m.has(k)) m.set(k, layout(tables, rels, { dir, width: aim.width, limit }, stores, plain, model.stateColumns))
+        return m.get(k)!
+      }
+      if (aim.dir === "DOWN" || across) return get(aim.dir)
+      // 横が枠の幅に入らなければ、縦をその幅で並べたものを横の候補にする(手で横を選んだときだけ、はみ出す横を描いて横に送って見る)。
+      // 自動で枠をはみ出す横を選ばないためと、拡大縮小のあとに見える範囲の幅で詰め直せるようにするため
+      return get("RIGHT").then((l) => (l.width <= aim.width ? l : get("DOWN")))
     },
-    // 配置は流す向きに依らないので、大きく見る画面に縦・横の切り替えを出さない(orient: false)
-    { orient: false, cost: (l) => wireCost([...l.lines.values()]), points: (l) => new Map([...l.boxes].map(([n, b]) => [n, { x: b.x + b.w / 2, y: b.y + b.h / 2 }])) },
+    { cost: (l) => wireCost([...l.lines.values()]), points: (l) => new Map([...l.boxes].map(([n, b]) => [n, { x: b.x + b.w / 2, y: b.y + b.h / 2 }])) },
   )
   return (
     <div ref={ref}>
       {laid ? (
-        <ZoomPane width={laid.width} height={laid.height} label="ER図" hold={hold} onMove={onMove} onSettle={onSettle}>
+        <ZoomPane width={laid.width} height={laid.height} label="ER図" wide={wide} hold={hold} onMove={onMove} onSettle={onSettle}>
           <ErCanvas laid={laid} rels={rels} hover={hover} setHover={setHover} />
         </ZoomPane>
       ) : (

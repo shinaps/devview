@@ -14,11 +14,11 @@ const out = resolve(i >= 0 ? process.argv[i + 1] : "devview-catalog.html")
 const spec = JSON.parse(readFileSync(join(root, "examples/cloudflare-upload.json"), "utf8"))
 // ER図の見本には、テーブルの多い EC(マルチテナントの SaaS)のデータを足す(写真のアップロードのテーブルだけでは、複雑な図が読めるかを見せられない)
 spec.data.tables.push(...JSON.parse(readFileSync(join(root, "catalog/shop-tables.json"), "utf8")).tables)
-// 箱と線の図(クラス図・オブジェクト図・ユースケース図・要件図・アクティビティ図)の見本は、smoke の材料(scripts/fixtures/box-diagrams)のデータを借りる
+// 箱と線の図(クラス図)の見本は、smoke の材料(scripts/fixtures/box-diagrams)のデータを借りる
 const boxes = JSON.parse(readFileSync(join(root, "scripts/fixtures/box-diagrams.json"), "utf8"))
 // smoke だけで確かめる図(配置の確かめ用のクラス図など)は、カタログに置かないので借りない
 const shown = readFileSync(join(root, "catalog/parts.md"), "utf8")
-for (const k of ["models", "usecases", "requirements", "activities"]) spec[k] = [...(spec[k] ?? []), ...boxes[k].filter((x: { id: string }) => shown.includes(`devview ${x.id}`))]
+spec.models = [...(spec.models ?? []), ...boxes.models.filter((x: { id: string }) => shown.includes(`devview ${x.id}`))]
 // 未決事項の決める人・期限・推す理由の見本は、サンプルのデータを変えずにカタログでだけ足す
 Object.assign(spec.questions.find((q: { id: string }) => q.id === "Q-1"), { owner: "PM", due: "2026-12-20", reason: "iPhone の利用者が多く、書き出し直しの手間で投稿をやめる人を減らしたいため。" })
 // 案を数で比べる表(metrics と案の values)の見本も、カタログでだけ足す
@@ -184,7 +184,7 @@ spec.flows.push({
     { from: "api", to: "db", label: "古い列 name を消す", attach: "V-3", say: "前の版がすべて止まってから消します。" },
   ],
 })
-// 時刻・時間の条件(timer)の見本も、カタログでだけ足す。時刻で起動する手順・待ってからやり直す自分自身への手順・待ってから進むアクティビティ図の線
+// 時刻・時間の条件(timer)の見本も、カタログでだけ足す。時刻で起動する手順と、待ってからやり直す自分自身への手順
 spec.flows.push({
   id: "F-12",
   title: "送りかけの写真を片付ける",
@@ -195,24 +195,6 @@ spec.flows.push({
     { from: "api", to: "api", label: "消せなかった分をやり直す", timer: "5分たったら" },
   ],
 })
-spec.activities.push({
-  id: "payment-wait",
-  lanes: [{ id: "order", name: "注文サービス" }],
-  nodes: [
-    { id: "s", kind: "start", lane: "order" },
-    { id: "wait", kind: "decision", label: "支払いを待つ", lane: "order" },
-    { id: "ship", label: "発送を頼む", lane: "order" },
-    { id: "cancel", label: "注文を取り消す", lane: "order" },
-    { id: "e", kind: "end", lane: "order" },
-  ],
-  edges: [
-    { from: "s", to: "wait" },
-    { from: "wait", to: "ship", label: "支払われた" },
-    { from: "wait", to: "cancel", timer: "30分たったら" },
-    { from: "ship", to: "e" },
-    { from: "cancel", to: "e" },
-  ],
-})
 const stageUsers = (cols: object[]) => [{ store: "db", name: "users", columns: [{ name: "id", type: "TEXT", key: "PK" }, ...cols] }]
 spec.views = [
   { id: "V-1", title: "段階1 列を足す", tables: stageUsers([{ name: "name", type: "TEXT" }, { name: "display_name", type: "TEXT", null: true, change: "new", desc: "新しい表示名。まだ空。" }]) },
@@ -220,18 +202,24 @@ spec.views = [
   { id: "V-2", title: "段階2 両方に書く", base: "V-1", tables: [{ name: "users", columns: [{ name: "name", desc: "前の版のために書き続ける。" }, { name: "display_name", null: false, desc: "埋め終えたので NOT NULL にする。" }] }] },
   { id: "V-3", title: "段階3 古い列を消す", base: "V-2", tables: [{ name: "users", columns: [{ name: "name", change: "removed" }] }] },
 ]
-// 箱と線の図の箱に添付した図(V-11 から。上の段階の図と ID が重ならないように付けてある)
-spec.views.push(...boxes.views)
+// 箱と線の図の箱に添付した図(V-11 から。上の段階の図と ID が重ならないように付けてある)。
+// カタログに置いた図だけを見せる図と、カタログに置いた図の箱から添付された図だけを借り、置かない図への添付は外す
+const drawn = new Set(spec.models.map((m: { id: string }) => m.id))
+const attached = new Set(JSON.stringify(spec.models).match(/V-\d+/g) ?? [])
+const borrowed = boxes.views.filter((v: { id: string; ids: string[] }) => v.ids.every((id) => drawn.has(id)) && attached.has(v.id))
+const keep = new Set(borrowed.map((v: { id: string }) => v.id))
+spec.models = JSON.parse(JSON.stringify(spec.models), (k, v) => (k === "attach" && !keep.has(v) ? undefined : v))
+spec.views.push(...borrowed)
 // 設計どおりの照合に根拠(note)を書いた見本も、カタログでだけ足す
 Object.assign(spec.review.items.find((r: { target: string }) => r.target === "US-1"), { note: "写真を10枚続けて送り、10枚とも一覧に出ることを確かめた。" })
-spec.feature = { ...spec.feature, id: "catalog", title: "devview 部品カタログ", summary: "文書に埋め込める部品の描かれ方" }
+spec.feature = { ...spec.feature, id: "catalog", title: "devview 部品カタログ", summary: "名前で頼める表現と、その描かれ方" }
 const file = join(mkdtempSync(join(tmpdir(), "devview-catalog-")), "catalog.json")
 writeFileSync(file, JSON.stringify(spec))
 // 文書は JSON と同じ名前の .md から読まれる。書き手が読む parts.md は全部 check を通し、書き出しは描かれ方だけの文書にする
 const parts = readFileSync(join(root, "catalog/parts.md"), "utf8")
 writeFileSync(file.replace(/\.json$/, ".md"), parts)
 execFileSync("node", [join(root, "packages/cli/bin/devview.js"), "check", file], { stdio: "inherit" })
-writeFileSync(file.replace(/\.json$/, ".md"), catalogDoc(parts, spec))
+writeFileSync(file.replace(/\.json$/, ".md"), catalogDoc(parts))
 // インフラ構成図の見本(Google Cloud・Cloudflare・AWS を混ぜた構成)も一緒に入れ、上のメニューで切り替えて見せる
 // (構成図は1つのスペックの部品をすべて描くので、写真のアップロードの図に混ぜると両方とも読みにくい)
 execFileSync("node", [join(root, "packages/cli/bin/devview.js"), "publish", file, join(root, "examples/infra-multicloud.json"), "-o", out], { stdio: "inherit" })
