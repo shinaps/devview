@@ -3683,11 +3683,11 @@ const checkJudge = async () => {
     const own = (c, el) => el.closest("[data-ref]") === c
     const leaf = (e) => [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())
     const out = {}
-    // 太字: 題(見出しの題の欄)・いちばん良い値・戻せない影響の赤い字のほかに、600 以上の字がない
+    // 太字: 題(見出しの題の欄)・いちばん良い値・戻せない影響の赤い字のほかに、600 以上の字がない(コードの中の行番号などは数えない)
     out.bold = cards.flatMap((c) =>
       [...c.querySelectorAll("*")]
         .filter((e) => own(c, e) && leaf(e) && +getComputedStyle(e).fontWeight >= 600)
-        .filter((e) => !e.closest("[data-item-title]") && !e.closest("[data-best]") && !e.closest("[data-severe-label]") && !e.closest("[data-hover-card], [data-slot=hover-card-content]"))
+        .filter((e) => !e.closest("[data-item-title]") && !e.closest("[data-best]") && !e.closest("[data-severe-label]") && !e.closest("pre, figcaption") && !e.closest("[data-hover-card], [data-slot=hover-card-content]"))
         .map((e) => `${c.dataset.ref}「${e.textContent.trim().slice(0, 12)}」`),
     )
     // 推す案: 「推す案」の字がなく、問いの下の1文だけ
@@ -3756,7 +3756,7 @@ const checkJudge = async () => {
     }).filter(Boolean)
     return out
   })
-  if (r.bold.some((b) => /^[DQI]/.test(b))) fail(`カードの題・いちばん良い値・戻せない影響の赤い字のほかに太字がある(${r.bold.filter((b) => /^[DQI]/.test(b)).slice(0, 6).join(" / ")})`)
+  if (r.bold.length) fail(`カードの題・いちばん良い値・戻せない影響の赤い字のほかに太字がある(${r.bold.slice(0, 6).join(" / ")})`)
   if (r.recLabels) fail(`推す案を「推す案」の字でも示している(問いの下の1文と重なる: ${r.recLabels}か所)`)
   if (!r.q1Reason.startsWith("案4 を推す。")) fail(`推す案が問いの下の1文「案4 を推す。…」で出ない(${r.q1Reason})`)
   if (r.bars) fail(`案の比較に数の棒が残る(${r.bars}本。少ないほど良い列では、いちばん長い棒がいちばん悪い値になる)`)
@@ -3770,6 +3770,12 @@ const checkJudge = async () => {
   if (!i1.facts.some((f) => f.includes("直近7日分"))) fail(`一部しか戻せない影響の、戻せる範囲の説明が出ない(${i1.facts.join(" / ")})`)
   const i3 = r.impacts.find((x) => x.id === "I-3")
   if (i3.label || !i3.facts.some((f) => f.includes("元に戻せる"))) fail(`戻せる影響が、性質の文で「元に戻せる」と言わない(${i3.label}・${i3.facts.join(" / ")})`)
+  for (const f of r.focus) {
+    if (f.word) fail(`${f.id} のカードに「決めてほしいこと」の字がある(オレンジの ID と ask の文で足りる)`)
+    if (f.ask && f.idColor !== r.mod) fail(`${f.id} は決めてほしいことがあるのに、ID がオレンジでない(${f.idColor})`)
+    if (!f.ask && f.idColor !== r.faint) fail(`${f.id} は決めてほしいことがないのに、ID が faint でない(${f.idColor})`)
+    if (f.ask && (!f.askFirst || f.askColor !== r.ink)) fail(`${f.id} の決めてほしいことが、題のすぐ下の本文の色の文でない(why より前 ${f.askFirst}・色 ${f.askColor})`)
+  }
   if (r.align.length) fail(`ID の長さで、題の頭と本文の頭がずれる(${r.align.join(" / ")})`)
   // 検証結果のボタンは、書いている最中(serve)だけに出す。書き出した HTML を開くのは読み手で、書き手への注意を直せない
   // ブラウザのタブの題は文書の題(どの文書でも「devview」だと、複数開いたときに区別できない)

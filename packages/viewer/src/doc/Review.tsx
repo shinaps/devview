@@ -125,26 +125,27 @@ function showItem(st: ReviewStatusKind) {
 }
 
 /**
- * 見るべき所1件のカード(題・観点・理由・決めてほしいこと・関係する要素・コード)。見出しは判断・影響のカードと同じ形。
+ * 見るべき所1件のカード(題・決めてほしいこと・理由・関係する要素・コード)。見出しは判断・影響のカードと同じ形。
  * 観点は右端の字だけにする(枠とアイコンの札にすると、題より先に目に入る)。
- * 決めてほしいことは、未決事項・囲みと同じくオレンジの「決めてほしいこと」の字に続けて書く(塗りやアイコンで別の見た目にしない)
+ * 決めてほしいこと(ask)があるカードは、未決事項と同じく ID をオレンジにし(系全体で「読み手が決める番」の印)、ask の文を題のすぐ下に本文の色で置く
+ * (題=何の話、ask=何を決めるか、why=根拠、の順)。カードの中に「決めてほしいこと」の字は置かない
+ * (節の見出し・オレンジの ID と同じことを、カードごとに繰り返すことになる)
  */
 export function FocusCard({ f }: { f: Focus }) {
   return (
     <Card data-ref={f.id}>
-      <ItemHead id={f.id} aside={<span data-aspect className="flex h-6 flex-none items-center text-sm text-muted-foreground">{ASPECT_LABEL[f.aspect]}</span>}>
+      <ItemHead id={f.id} tone={f.ask ? "warn" : undefined} aside={<span data-aspect className="flex h-6 flex-none items-center text-sm text-muted-foreground">{ASPECT_LABEL[f.aspect]}</span>}>
         {f.title}
       </ItemHead>
       <div className={cn(itemBody, "grid gap-3 text-sm")}>
-        {f.why && (
-          <p className="text-muted-foreground">
-            <Prose text={f.why} />
+        {f.ask && (
+          <p data-ask className="text-base leading-relaxed">
+            {f.ask}
           </p>
         )}
-        {f.ask && (
-          <p data-ask>
-            <span className="mr-2 font-semibold text-mod">決めてほしいこと</span>
-            {f.ask}
+        {f.why && (
+          <p data-why className="text-muted-foreground">
+            <Prose text={f.why} />
           </p>
         )}
         {f.targets.length > 0 && (

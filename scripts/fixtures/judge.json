@@ -60,7 +60,7 @@
       },
       {
         "id": "R-2",
-        "title": "決めてほしいことのない注目点",
+        "title": "聞くことのない注目点",
         "aspect": "performance",
         "why": "一覧を全件返している。",
         "code": [{ "path": "api/src/list.ts", "line": 3 }]
