@@ -19,7 +19,9 @@ export function Expand({ label, className, children }: { label: string; classNam
   return (
     <>
     {/* 画像をコピー・画像で保存のボタン。大きく見るボタンの左に並ぶ */}
-    <CaptureButtons label={label} />
+    <CaptureButtons label={label} className={className}>
+      {children}
+    </CaptureButtons>
     <Dialog>
       {/* 札(ツールチップ)は付けない。Esc で閉じるとボタンにフォーカスが戻り、札が出て部品の上に重なるため */}
       <DialogTrigger

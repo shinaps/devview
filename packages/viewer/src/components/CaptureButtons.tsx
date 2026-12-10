@@ -1,7 +1,8 @@
 import { Check, ClipboardCopy, ImageDown } from "lucide-react"
-import { useEffect, useState } from "react"
+import { useEffect, useState, type ReactNode } from "react"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
+import { useCaptureStage } from "@/components/CaptureStage"
 import { capturePart, captureParts, download, inFrame } from "@/lib/capture"
 
 /**
@@ -12,7 +13,9 @@ import { capturePart, captureParts, download, inFrame } from "@/lib/capture"
  * 埋め込みの枠(サンドボックスの iframe)では、クリップボードへの書き込みやダウンロードが止められることがある。
  * コピーが断られたとき、と枠の中で保存するときは、画像をダイアログに出す。ブラウザの右クリックのメニューでのコピー・保存は、枠の中でも働くため
  */
-export function CaptureButtons({ label }: { label: string }) {
+export function CaptureButtons({ label, className, children }: { label: string; className?: string; children: ReactNode }) {
+  // 画像は、中身(children)を画面の外に描き直して作る(マウスの強調を写さず、図は 16:10 に入る配置にする。components/CaptureStage)
+  const { ref, stage } = useCaptureStage(children, className)
   const [done, setDone] = useState<"copy" | "save">()
   // 最後に済んだ操作。チェックの印はすぐ消えるので、済んだかどうかを後から確かめられるよう残す(smoke が読む)
   const [last, setLast] = useState<"copy" | "save">()
@@ -76,7 +79,8 @@ export function CaptureButtons({ label }: { label: string }) {
   return (
     <>
       {/* 大きく見るボタン(right-3、1.5rem)の左に、0.25rem 空けて並べる */}
-      <div data-capture-hide data-capture-done={last} className="absolute right-[calc(0.75rem+1.75rem)] bottom-[calc(100%+1px)] z-10 flex gap-1 opacity-0 transition-opacity group-hover/part:opacity-100 group-focus-within/part:opacity-100">
+      {stage}
+      <div ref={ref} data-capture-hide data-capture-done={last} className="absolute right-[calc(0.75rem+1.75rem)] bottom-[calc(100%+1px)] z-10 flex gap-1 opacity-0 transition-opacity group-hover/part:opacity-100 group-focus-within/part:opacity-100">
         {items.map((it) => (
           <Button
             key={it.k}

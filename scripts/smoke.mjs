@@ -5445,8 +5445,9 @@ const pngSize = (buf) => ({ w: buf.readUInt32BE(16), h: buf.readUInt32BE(20), pn
 
 /**
  * 部品を画像にする(画像をコピー・画像で保存・devview image)。
- * 拡大・移動できる図は、画面に見えている所ではなく図の全体が等倍の2倍で入る(幅は 2 ×(図の範囲 + 枠の中の余白 16px×2 + 周りの余白 24px×2)、
- * 高さは図の範囲より高い)。図を拡大していても同じ画像になる。埋め込みの枠では、断られたら画像をダイアログに出す
+ * 画像は部品を画面の外に描き直して作る。拡大・移動できる図は、本文の列の配置ではなく 16:10 の枠に入る配置で、全体が等倍の2倍で入る
+ * (構成図は本文では縦に長くても、画像は横長)。幅は本文の部品より狭くならない。
+ * 図を拡大していても、図にマウスを載せて強調していても同じ画像になる。埋め込みの枠では、断られたら画像をダイアログに出す
  */
 const checkCapture = async () => {
   const fail = (m) => failures.push(`[画像] ${m}`)
@@ -5457,19 +5458,14 @@ const checkCapture = async () => {
   await page.goto(base + "catalog.html")
   await page.locator("main article").first().waitFor({ timeout: 10000 })
   await until(() => page.evaluate(() => !document.querySelector(".react-flow.invisible") && !document.body.innerText.includes("配置を計算中")), 10000)
-  /** 部品の、図の全体が入ったときの CSS の大きさ(幅は等しく、高さは下限) */
-  const expected = (part) =>
-    part.evaluate((p) => {
-      const f = p.querySelector("[data-capture-box]")
-      if (!f) return { w: p.offsetWidth + 48, h: p.offsetHeight + 48, exact: false }
-      const [, , bw, bh] = f.dataset.captureBox.split(" ").map(Number)
-      return { w: Math.max(p.offsetWidth, p.offsetWidth - f.clientWidth + bw + 32) + 48, h: bh + 32 + 48, exact: true }
-    })
+  /** 部品の、本文の中の CSS の大きさ(画像の幅の下限。拡大・移動できない部品は高さも下限) */
+  const expected = (part) => part.evaluate((p) => ({ w: p.offsetWidth + 48, h: p.offsetHeight + 48, boxed: !!p.querySelector("[data-capture-box]") }))
   const save = async (part) => {
     await part.scrollIntoViewIfNeeded()
     await part.hover()
     const [dl] = await Promise.all([page.waitForEvent("download", { timeout: 10000 }), part.locator(':scope > div > [data-capture="save"]').click()])
-    return { name: dl.suggestedFilename(), ...pngSize(readFileSync(await dl.path())) }
+    const buf = readFileSync(await dl.path())
+    return { name: dl.suggestedFilename(), buf, ...pngSize(buf) }
   }
   const kinds = { arch: 'main [data-block="arch"]', er: 'main [data-block="er"]', states: 'main [data-block="states"]', chart: 'main [data-block="chart"]', table: "main [data-table]" }
   for (const [k, sel] of Object.entries(kinds)) {
@@ -5477,11 +5473,22 @@ const checkCapture = async () => {
     const want = await expected(part).catch(() => null)
     const got = await save(part).catch((e) => (fail(`${k}: 画像で保存できない(${e.message.split("\n")[0]})`), null))
     if (!got || !want) continue
+    if (process.env.SMOKE_TRACE) console.error(`[画像] ${k}: ${got.name} ${got.w}×${got.h}(本文 ${want.w}×${want.h})`)
     if (!got.png || !got.name.startsWith("catalog-") || !got.name.endsWith(".png")) fail(`${k}: PNG のファイル(catalog-….png)にならない(${got.name})`)
-    if (want.exact ? Math.abs(got.w - 2 * want.w) > 4 : got.w < 2 * want.w - 4) fail(`${k}: 幅が図の全体の2倍にならない(${got.w}px、期待 ${2 * want.w}px)`)
-    if (got.h < 2 * want.h - 4) fail(`${k}: 高さが図の全体の2倍より低い(${got.h}px、期待 ${2 * want.h}px 以上)`)
-    // 構成図は拡大してから撮っても、図の全体が等倍で入る(見えている所や倍率に左右されない)
+    if (got.w < 2 * want.w - 4) fail(`${k}: 幅が本文の部品の2倍より狭い(${got.w}px、期待 ${2 * want.w}px 以上)`)
+    if (!want.boxed && got.h < 2 * want.h - 4) fail(`${k}: 高さが部品の2倍より低い(${got.h}px、期待 ${2 * want.h}px 以上)`)
     if (k === "arch") {
+      // 構成図は、本文の列の縦に流す配置ではなく、16:10 の枠に入る横長の配置で写る
+      if (got.h > got.w) fail(`構成図の画像が縦長のまま(${got.w}×${got.h})。16:10 に入る配置で描いていない`)
+      // 図の部品にマウスを載せて強調していても、強調のない画像になる(撮ったものと同じ中身)
+      const i = await part.evaluate((p) => [...document.querySelectorAll("main article :is([data-block], [data-table])")].filter((el) => el.querySelector(":scope > [data-expand]")).indexOf(p))
+      await part.locator(".react-flow__node-comp").first().hover()
+      const hovered = await page.evaluate((i) => window.__devviewCapture.png(i), i)
+      if (hovered !== got.buf.toString("base64")) fail("構成図の部品にマウスを載せたまま画像にすると、強調(ほかを薄くした見た目)が写る")
+      // 向きを決めると、その向きで描く(縦は本文と同じ縦に流す配置で、横より縦に長い)
+      const down = pngSize(Buffer.from(await page.evaluate((i) => window.__devviewCapture.png(i, "down"), i), "base64"))
+      if (down.h / down.w <= got.h / got.w) fail(`構成図を縦(down)で画像にしても、横長の画像と変わらない(${down.w}×${down.h})`)
+      // 拡大してから撮っても、図の全体が等倍で入る(見えている所や倍率に左右されない)
       await part.getByRole("button", { name: "拡大" }).first().click()
       await part.getByRole("button", { name: "拡大" }).first().click()
       await page.waitForTimeout(400)
@@ -5501,6 +5508,20 @@ const checkCapture = async () => {
       if (!size || size.w !== got.w || size.h !== got.h) fail(`画像をコピーしても、クリップボードに図の PNG が入らない(${size ? `${size.w}×${size.h}` : "なし"})`)
     }
   }
+  // クラス図(箱と線の図)も、箱にマウスを載せて強調していても強調のない画像になる。ボタンの名前は要素の ID ではなく図の題
+  const box = page.locator('main [data-block="embed"]').filter({ has: page.locator("[data-capture-box] [data-node]") }).first()
+  if (await box.count()) {
+    const i = await box.evaluate((p) => [...document.querySelectorAll("main article :is([data-block], [data-table])")].filter((el) => el.querySelector(":scope > [data-expand]")).indexOf(p))
+    await box.scrollIntoViewIfNeeded()
+    await page.mouse.move(0, 0)
+    const plain = await page.evaluate((i) => window.__devviewCapture.png(i), i)
+    await box.locator("[data-node]").first().hover()
+    const hovered = await page.evaluate((i) => window.__devviewCapture.png(i), i)
+    if (hovered !== plain) fail("クラス図の箱にマウスを載せたまま画像にすると、強調(ほかを薄くした見た目)が写る")
+    const name = await box.locator(':scope > div > [data-capture="copy"]').getAttribute("aria-label")
+    const id = await box.getAttribute("data-part-id")
+    if (!name || name.startsWith(id)) fail(`クラス図の画像のボタンの名前が、図の題ではなく要素の ID(${name})`)
+  } else fail("カタログにクラス図が見つからず、画像の強調を確かめられなかった")
   if (errors.length) fail(`画像にするときにエラー: ${errors.join(" | ")}`)
   await ctx.close()
 }
@@ -5541,7 +5562,7 @@ const checkImageCli = async () => {
   const out = join(dir, "images")
   const md = join(root, "examples/infra-multicloud.md")
   const [, , bad] = await Promise.all([
-    cli("image", md, "gcp", "-o", join(out, "gcp.png")).catch((e) => fail(`devview image が失敗する(${e.message.split("\n")[0]})`)),
+    cli("image", md, "gcp", "--orient", "right", "-o", join(out, "gcp.png")).catch((e) => fail(`devview image が失敗する(${e.message.split("\n")[0]})`)),
     cli("image", md, "--all", "--dark", "-o", join(out, "all")).catch((e) => fail(`devview image --all が失敗する(${e.message.split("\n")[0]})`)),
     cli("image", md, "ない見出し", "-o", join(out, "x.png")).then(() => true, () => false),
   ])

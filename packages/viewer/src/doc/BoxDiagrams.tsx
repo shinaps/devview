@@ -83,7 +83,8 @@ function GraphView({
     return { ...(await layoutGraph(g.nodes, g.groups, g.edges, aim)), g }
   })
   const [hover, setHover] = useState<string | null>(null)
-  if (!laid) return <div ref={ref} className="h-60 rounded-xl border border-line bg-panel" />
+  // 配置を計算している間の枠。画像にするときは、この印がなくなるまで待つ(lib/capture)
+  if (!laid) return <div ref={ref} data-capture-busy className="h-60 rounded-xl border border-line bg-panel" />
   return (
     <div ref={ref}>
       <ZoomPane width={laid.width} height={laid.height} label={name} onMove={onMove}>
