@@ -1792,7 +1792,7 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
       className="relative overflow-hidden rounded-xl border border-line bg-panel shadow-xs"
       style={{ height }}
     >
-      {!laid && <div className="absolute inset-0 grid place-items-center text-sm text-faint">配置を計算中…</div>}
+      {!laid && <div data-capture-busy className="absolute inset-0 grid place-items-center text-sm text-faint">配置を計算中…</div>}
       <SceneCtx value={scene ?? EMPTY_SCENE}>
       <JumpCtx value={jump}>
       <ReactFlow

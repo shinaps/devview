@@ -53,7 +53,7 @@ export async function image(html: string, doc: string, o: ImageOpts): Promise<nu
     await page.locator("main article").first().waitFor({ timeout: 15000 })
     // 図の配置(構成図・ER図などは配置を非同期に計算する)とフォントの読み込みが済むまで待つ
     // ページの中で動かす式は文字列で渡す(CLI の型には DOM がないため)
-    await page.waitForFunction(`!!window.__devviewCapture && !document.querySelector(".react-flow.invisible") && !document.body.innerText.includes("配置を計算中")`, undefined, { timeout: 30000 })
+    await page.waitForFunction(`!!window.__devviewCapture && !document.querySelector("[data-capture-busy], .react-flow.invisible")`, undefined, { timeout: 30000 })
     await page.evaluate(`document.fonts.ready.then(() => new Promise((r) => setTimeout(r, 300)))`)
     const parts = (await page.evaluate(`window.__devviewCapture.list()`)) as Part[]
     if (!parts.length) {
@@ -68,7 +68,7 @@ export async function image(html: string, doc: string, o: ImageOpts): Promise<nu
           return i === undefined ? [] : [{ p: parts[i], i }]
         })()
     if (!picks.length) {
-      o.warn(`「${o.target}」に当たる図がありません。要素の ID か、図の前の見出しの文字を指定してください。画像にできる図:\n${parts.map((p) => `  ${p.ids.length ? p.ids.join(" ") : `(見出し) ${p.heading || "なし"}`}`).join("\n")}`)
+      o.warn(`「${o.target}」に当たる図がありません。要素の ID か、図の前の見出しの文字を指定してください。画像にできる図:\n${parts.map((p) => `  ${p.ids.length ? `ID ${p.ids.join(" ")}` : p.heading ? `見出し ${p.heading}` : "(ID も見出しもない。--all で書き出す)"}  → ${p.name}.png`).join("\n")}`)
       return 1
     }
     const dir = o.all ? resolve(o.out ?? `${doc}-images`) : undefined

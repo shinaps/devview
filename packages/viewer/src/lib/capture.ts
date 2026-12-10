@@ -10,6 +10,7 @@
  *   動かす層は [data-capture-view]、React Flow ならその viewport と同じ transform を持つ層(線のラベル・吹き出しの層)すべて。
  *   data-capture-extra は枠の下に足す高さ(凡例の場所)。新しく足す図も、この印を付ければ同じ仕組みで全体が写る
  * - 横・縦にスクロールする所(横に長い表やコード)は、はみ出した分まで広げる
+ * - [data-capture-busy] は配置を計算している間の枠。これがなくなるまで待ってから写す
  * - [data-capture-hide](拡大縮小のボタンなど)・大きく見るボタン・再生やコピーの操作(HIDE)は写さない
  * - 構成図の凡例([data-legend])は、見えている所に合わせて置いた角ではなく、左下の決まった所に置く(全体を写すと、ほかの角は部品に重なりうる)
  * 画像は等倍の2倍(retina)にし、今の配色の背景・余白・見出しを付ける
@@ -57,6 +58,11 @@ const theme = (): "light" | "dark" => {
 
 /** 部品を PNG にする。大きすぎて canvas に描けないときは、縮めずに失敗にする(縮めると図の文字が読めなくなる) */
 export async function capturePart(part: HTMLElement, label: string): Promise<Blob> {
+  // 図の配置(非同期に計算する)が済むまで待つ。構成図は最初の見え方に合わせるまで隠してある(.react-flow.invisible)
+  for (let t = 0; part.querySelector("[data-capture-busy], .react-flow.invisible"); t++) {
+    if (t > 300) throw new Error("図の配置が終わらないため、画像にできません")
+    await new Promise((r) => setTimeout(r, 100))
+  }
   const scheme = theme()
   const body = getComputedStyle(document.body)
   const wrap = document.createElement("div")
@@ -213,7 +219,9 @@ window.__devviewCapture = {
   list: () => captureParts().map(({ name, ids, heading, el }) => ({ name, ids, heading, width: el.offsetWidth })),
   png: async (index) => {
     const p = captureParts()[index]
-    const blob = await capturePart(p.el, p.el.dataset.block ?? "表")
+    // 題にする見出しがないときは、部品の種類(大きく見るボタンの読み上げの名前)を題にする。画面のボタンと同じ
+    const label = p.el.querySelector(":scope > [data-expand]")?.getAttribute("aria-label")?.replace(/を大きく見る$/, "") ?? "図"
+    const blob = await capturePart(p.el, label)
     const bytes = new Uint8Array(await blob.arrayBuffer())
     let s = ""
     for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
