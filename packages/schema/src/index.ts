@@ -2176,6 +2176,11 @@ export function validate(raw: unknown): Validation {
       Object.keys(o.values ?? {}).forEach((k) => !q.metrics.some((m) => m.name === k) && warnings.push({ path: `questions.${i}.options.${j}.values`, message: `${q.id} の案${j + 1}の "${k}" は metrics にありません。metrics に { "name": "${k}" } を書くと、案を比べる表に出ます` })),
     ),
   )
+  // どの案にも値のない項目は、表に列として出ない(「—」だけの列は比べる材料にならない)。値のある項目が1つもなければ、表ではなく案の一覧で出る
+  spec.questions.forEach((q, i) =>
+    q.options.length &&
+    q.metrics.forEach((m, k) => !q.options.some((o) => o.values?.[m.name] !== undefined) && warnings.push({ path: `questions.${i}.metrics.${k}`, message: `${q.id} の項目 "${m.name}" は、どの案にも値(values)がないので表に出ません。案の values に { "${m.name}": 数 } を書いてください` })),
+  )
   spec.questions.forEach((q, i) => need(!q.recommend || q.recommend <= q.options.length, `questions.${i}.recommend`, `推す案の番号 ${q.recommend} に当たる案がありません(options は ${q.options.length} 個)`))
 
   // フィールドは1行に1つ。配列は type で示し、中身は fields に入れ子で書く(ビューアが木で描く)

@@ -3758,7 +3758,10 @@ const checkJudge = async () => {
   if (r.recLabels) fail(`推す案を「推す案」の字でも示している(問いの下の1文と重なる: ${r.recLabels}か所)`)
   if (!r.q1Reason.startsWith("案4 を推す。")) fail(`推す案が問いの下の1文「案4 を推す。…」で出ない(${r.q1Reason})`)
   if (r.bars) fail(`案の比較に数の棒が残る(${r.bars}本。少ないほど良い列では、いちばん長い棒がいちばん悪い値になる)`)
+  if (r.heads.join() !== "月額の費用(税込み・試算),工数,処理量") fail(`どの案にも値のない項目が列として出る(${r.heads.join(" / ")})`)
   if (r.headText.some((h) => h.includes("少ないほど")) || !r.headText.find((h) => h.startsWith("処理量"))?.includes("多いほど良い")) fail(`良い向きが、多いほど良い列だけに書かれていない(${r.headText.join(" / ")})`)
+  if (r.nameCol < 256) fail(`案の比較の案の名前の列が、長い名前で潰れる(${r.nameCol}px)`)
+  if (r.q2.table || r.q2.list !== 2) fail(`どの案にも値のない項目しかない問いが、案の一覧で出ない(表 ${r.q2.table}・一覧 ${r.q2.list})`)
   if (r.align.length) fail(`ID の長さで、題の頭と本文の頭がずれる(${r.align.join(" / ")})`)
   // 検証結果のボタンは、書いている最中(serve)だけに出す。書き出した HTML を開くのは読み手で、書き手への注意を直せない
   // ブラウザのタブの題は文書の題(どの文書でも「devview」だと、複数開いたときに区別できない)

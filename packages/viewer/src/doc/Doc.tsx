@@ -469,7 +469,10 @@ function QuestionCard({ id }: { id: string }) {
   const q = model.questions.get(id)!
   // 推す案の番号が案の数を超える(check が知らせる)ときは、推す案はないものとして理由だけを出す
   const rec = q.recommend && q.recommend <= q.options.length ? q.recommend : undefined
-  const table = q.metrics.length > 0 && q.options.length > 0
+  // どの案にも値のない項目は列ごと出さない(「—」だけの列は比べる材料にならない。check が知らせる)。
+  // 値のある項目が1つもなければ、表ではなく案の一覧で出す
+  const metrics = q.metrics.filter((m) => q.options.some((o) => o.values?.[m.name] !== undefined))
+  const table = metrics.length > 0 && q.options.length > 0
   return (
     <Card data-ref={id}>
       {/* 決めてほしいことの ID だけオレンジにする(系全体で、オレンジは「決めてほしいこと」の色) */}
@@ -499,7 +502,7 @@ function QuestionCard({ id }: { id: string }) {
           </p>
         )}
         {table ? (
-          <OptionTable q={q} />
+          <OptionTable q={q} metrics={metrics} />
         ) : (
           q.options.length > 0 && (
             // 案どうしは余白で区切る(案ごとに枠で囲むと、カードの枠の中に枠が並ぶ)
@@ -570,8 +573,8 @@ function ProsCons({ pros, cons }: { pros?: string; cons?: string }) {
  * 緑は文書全体で「新規」の意味なので使わない。良い向きは、既定と違う「多いほど良い」の列だけ見出しに書く
  * (全部の列に書くと、同じ言葉が並んで見出しの高さの半分を占める。月額・工数・遅延のように、比べる数の多くは少ないほど良い)
  */
-function OptionTable({ q }: { q: Question }) {
-  const cols = q.metrics.map((m) => {
+function OptionTable({ q, metrics }: { q: Question; metrics: Question["metrics"] }) {
+  const cols = metrics.map((m) => {
     const nums = q.options.map((o) => o.values?.[m.name]).filter((v): v is number => v !== undefined)
     // 向きを書かなければ小さいほど良い(部品の量と同じ。月額・工数・遅延など、比べる数の多くがそうなので)
     const best = new Set(nums).size > 1 ? ((m.better ?? "lower") === "lower" ? Math.min(...nums) : Math.max(...nums)) : undefined
@@ -586,7 +589,7 @@ function OptionTable({ q }: { q: Question }) {
           <TableHead className="pl-0">
             <span className="sr-only">案</span>
           </TableHead>
-          {q.metrics.map((m) => (
+          {metrics.map((m) => (
             <TableHead key={m.name} data-metric-head={m.name} className="px-2 text-right align-bottom font-normal whitespace-normal [word-break:auto-phrase] last:pr-0">
               <span className="block text-sm font-medium text-ink">{m.name}</span>
               {m.unit && <span className="block text-fine">{m.unit}</span>}
@@ -598,7 +601,9 @@ function OptionTable({ q }: { q: Question }) {
       <TableBody>
         {q.options.map((o, i) => (
           <TableRow key={i} data-option-row={i + 1}>
-            <TableCell className="min-w-36 pl-0 text-sm [word-break:auto-phrase]">
+            {/* 案の列は 16rem を取り、残りを数の列で分ける(取らないと、入らない分を案の列が全部引き受けて、名前と長所・短所が文節ごとに折れる)。
+                入らなければ表ごと横に送る */}
+            <TableCell className="min-w-[16rem] pl-0 text-sm [word-break:auto-phrase]">
               <span className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-2">
                 <OptionNo n={i + 1} />
                 <span className="grid justify-items-start gap-0.5">
@@ -607,7 +612,7 @@ function OptionTable({ q }: { q: Question }) {
                 </span>
               </span>
             </TableCell>
-            {q.metrics.map((m, k) => {
+            {metrics.map((m, k) => {
               const v = o.values?.[m.name]
               const best = v !== undefined && v === cols[k].best
               return (
