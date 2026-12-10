@@ -17,8 +17,6 @@
 
 ## 設計からの変更
 
-登録(E-2)の応答に写真の URL を足しました。アップロードを終えたあと、一覧を読み直さなくても先頭に出せます。
-
 ```diff api/src/routes/photos.ts:31
 @@ -28,5 +28,6 @@ export const create = route.post(async (c) => {
    const row = await insertPhoto(c, key)
@@ -44,10 +42,6 @@
 ```devview F-1
 ```
 
-URL の有効期限は5分です。
-
-サムネイルをやめたことで、一覧は原本を縮小して返すようになり、転送量が増えます。
-
 ```devview I-1
 ```
 
@@ -65,10 +59,6 @@ URL の有効期限は5分です。
 
 ```devview api
 ```
-
-写真は持ち主(users)に1対多でつながります。
-
-このマイグレーションで、photos の user_id に索引を足し、thumb_key を落とします。
 
 ```devview tables
 ```
