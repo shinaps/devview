@@ -1803,8 +1803,8 @@ function EndTag({ className }: { className?: string }) {
 }
 
 /**
- * ラベルの箱から自分の線への短い引き出し線と、線の上の点。ラベルを線の脇に置いたとき、すぐ隣を別の線が平行に走ると、
- * どちらの線のラベルか見分けられないため(箱が線に載っているときは描かない)
+ * ラベルの箱から自分の線への短い引き出し線。ラベルを線の脇に置いたとき、すぐ隣を別の線が平行に走ると、
+ * どちらの線のラベルか見分けられないため(箱が線に載っているときは描かない)。線の上の点は、意味が読み取れず飾りに見えるので付けない
  */
 function Leader({ box, points, state }: { box: Rect; points: Pt[]; state: EdgeData["state"] }) {
   let best: { d: number; p: Pt; q: Pt } | undefined
@@ -1824,7 +1824,6 @@ function Leader({ box, points, state }: { box: Rect; points: Pt[]; state: EdgeDa
   return (
     <svg data-leader className="pointer-events-none absolute overflow-visible" style={{ left: 0, top: 0, width: 1, height: 1, opacity: state === "dim" ? 0.35 : 1 }}>
       <line x1={best.q.x} y1={best.q.y} x2={best.p.x} y2={best.p.y} stroke={color} strokeWidth={1.25} />
-      <circle cx={best.p.x} cy={best.p.y} r={3} fill={color} />
     </svg>
   )
 }
