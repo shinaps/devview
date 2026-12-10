@@ -126,3 +126,47 @@ export async function checkCompareCode({ failures }, page) {
     if (c.border) fail(`比較の中のコードに外枠が付く(枠の中の枠。…${c.text})`)
   }
 }
+
+/**
+ * API のエラーの行: 受け取る・返す項目と同じ表の列に載り(名前・説明の列の左端が項目の表とそろう)、足した・消したエラーにも区分の地が敷かれる。
+ * 消したエラーの数字は赤くしない(削除の印はピルと取り消し線)。色の地の上の faint の文字は 4.5:1 を割らない
+ */
+export async function checkErrorRows({ failures }, page) {
+  const fail = (m) => failures.push(`[データ ${page.viewportSize().width}] ${m}`)
+  const r = await page.evaluate(() => {
+    const out = []
+    const cards = ["api-2", "apierror-headers"].flatMap((k) => window.__section(k).flatMap((e) => [...e.querySelectorAll("[data-ref^='E-']")]))
+    let rows = 0
+    for (const c of cards) {
+      const errs = [...c.querySelectorAll("[data-error]")]
+      rows += errs.length
+      const lefts = (sel) => new Set([...c.querySelectorAll(sel)].map((x) => Math.round(x.getBoundingClientRect().left)))
+      for (const i of [1, 3]) if (errs.length && lefts(`[data-fields] tr > td:nth-child(${i}), [data-error] > td:nth-child(${i})`).size > 1) out.push(`${c.dataset.ref}: エラーの行の${i === 1 ? "名前" : "説明"}の列が項目の表とそろわない`)
+      for (const e of c.querySelectorAll("[data-error][data-change], [data-error-header][data-change]")) {
+        const clear = (x) => !x || getComputedStyle(x).backgroundColor === "rgba(0, 0, 0, 0)"
+        if (clear(e) && clear(e.querySelector("td"))) out.push(`${c.dataset.ref}: 区分のあるエラーの行に地の色がない(${e.textContent.slice(0, 20)})`)
+        if (e.dataset.change === "removed" && e.matches("[data-error]")) {
+          const code = e.querySelector("code") ?? e
+          const err = getComputedStyle(document.documentElement).getPropertyValue("--color-err").trim()
+          const probe = document.createElement("span")
+          probe.style.color = err
+          document.body.append(probe)
+          const red = getComputedStyle(probe).color
+          probe.remove()
+          if (getComputedStyle(code).color === red) out.push(`${c.dataset.ref}: 消したエラーの数字が赤い(削除の赤と見分けられない)`)
+        }
+      }
+      // 色の地の行の faint(任意・省略あり・NULL・→・└)は faint のままにしない
+      const faint = getComputedStyle(document.documentElement).getPropertyValue("--color-faint").trim()
+      const p = document.createElement("span")
+      p.style.color = faint
+      document.body.append(p)
+      const faintRgb = getComputedStyle(p).color
+      p.remove()
+      for (const t of c.querySelectorAll("tr[data-change] .text-faint")) if (getComputedStyle(t).color === faintRgb) out.push(`${c.dataset.ref}: 色の地の行の faint の文字が薄いまま(${t.textContent})`)
+    }
+    return { out, rows }
+  })
+  if (!r.rows) fail("API のエラーの行がない(確かめられない)")
+  for (const m of [...new Set(r.out)]) fail(m)
+}

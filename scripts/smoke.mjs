@@ -18,7 +18,7 @@ import { allBlocks, chartAxisKind, chartTimes, docProse, flowScenes, ganttSchedu
 import { grammarsFor } from "../packages/cli/src/highlight.ts"
 import { catalogItems, expressions, headHref, itemLink } from "./catalog-doc.ts"
 import { checkFigures, figureSchemaChecks, quadrantIssues } from "./smoke-figures.mjs"
-import { checkCardHeads, checkCompareCode, checkDataParts, checkFieldTables } from "./smoke-data.mjs"
+import { checkCardHeads, checkCompareCode, checkDataParts, checkErrorRows, checkFieldTables } from "./smoke-data.mjs"
 
 const root = resolve(fileURLToPath(import.meta.url), "../..")
 const dir = mkdtempSync(join(tmpdir(), "devview-smoke-"))
@@ -3703,9 +3703,9 @@ const checkOrderHistory = async () => {
       method: card("E-2")?.querySelector("[data-method]")?.textContent,
       newPill: e1.find((x) => x.dataset.change === "new")?.textContent ?? "",
       removedStruck: (() => { const x = e1.find((y) => y.dataset.change === "removed")?.querySelector("code"); return x ? getComputedStyle(x).textDecorationLine : "" })(),
-      headers: e2?.querySelector("[data-error-headers]")?.textContent ?? "",
-      // 返すヘッダはエラーの下に字下げした1行ずつ(エラーの文と同じ段落に流さない)
-      headerLines: e2?.querySelectorAll("[data-error-headers] > li[data-error-header]").length ?? 0,
+      headers: [...(card("E-2")?.querySelectorAll("[data-error-header]") ?? [])].map((h) => h.textContent).join(" "),
+      // 返すヘッダはエラーの下に字下げした1行ずつ(エラーの文と同じ段落に流さず、項目の表と同じ列の行にする)
+      headerLines: e2 ? [...card("E-2").querySelectorAll("tr[data-error-header]")].filter((h) => h.previousElementSibling?.matches("[data-error], [data-error-header]")).length : 0,
       // メソッドの札は色で分けない(GET・POST の色に意味を持たせない)。本文の文字と同じ色
       methodTone: (() => { const m = card("E-1")?.querySelector("[data-method]"); return m ? [getComputedStyle(m).color, getComputedStyle(document.querySelector("main article")).color] : [] })(),
       // 同じカードの受け取る・返す項目の表は、型・説明の列の左端がそろう
@@ -6845,7 +6845,7 @@ const jobs = [
   // catalog.html を同じ大きさで見る確かめは1つのページで順に(ER 図の確かめは別の HTML へ移るので最後)
   ["catalog 1440: metric・layout・スクリーンショット・er", onCatalog({ width: 1440, height: 900 }, [checkMetrics, checkLayout, checkScreenshot, checkErLayout])],
   ["catalog 1280: ウォーターフォール light・量と木の図・書き方・レーン", onCatalog({ width: 1280, height: 900 }, [(p) => checkWaterfall("light", p), (p) => checkFigures({ browser, base, failures, until }, 1280, p), checkWriter, (p) => checkLanes(1280, p)])],
-  ["catalog データ 1280", onCatalog({ width: 1280, height: 900 }, [(p) => checkDataParts({ failures, until }, p), (p) => checkCardHeads({ failures, until }, p), (p) => checkFieldTables({ failures, until }, p), (p) => checkCompareCode({ failures, until }, p)])],
+  ["catalog データ 1280", onCatalog({ width: 1280, height: 900 }, [(p) => checkDataParts({ failures, until }, p), (p) => checkCardHeads({ failures, until }, p), (p) => checkFieldTables({ failures, until }, p), (p) => checkCompareCode({ failures, until }, p), (p) => checkErrorRows({ failures, until }, p)])],
   full(["catalog 800: 量と木の図・レーン", onCatalog({ width: 800, height: 900 }, [(p) => checkFigures({ browser, base, failures, until }, 800, p), (p) => checkLanes(800, p)])]),
   ...["light", "dark"].map((c, k) => (k ? full : (x) => x)([`しきい値 ${c}`, () => checkThreshold(c)])),
   ...[1440, 1280, 800].map((w, k) => (k ? full : (x) => x)([`gateway ${w}`, () => checkGateway(w)])),

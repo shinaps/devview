@@ -174,6 +174,8 @@ export function FieldTable({ tracks, children }: { tracks: Tracks; children: Rea
           // 変わった行は、名前の横のピルと行の地の色で示す(行の左に色の縦線を引くと、生成 AI の UI に典型的な片側の縁取りになる)。
           // 広い画面では tr が contents で箱を持たないので、地の色は td に塗る
           "[&_tr[data-change=new]_td]:bg-new/8 [&_tr[data-change=modified]_td]:bg-mod/8 [&_tr[data-change=removed]_td]:bg-err/8",
+          // 色の地の上では faint の文字(任意・NULL・→・└)が 4.5:1 を割るので、1段濃くする
+          "[&_tr[data-change]_.text-faint]:text-muted-foreground",
           // 削除する行は名前と型に取り消し線を引く(説明は理由を読めるよう線を引かない)
           // 名前は inline-flex の中にあり、取り消し線が子に伝わらないので code にも直接引く
           "[&_tr[data-change=removed]_td:not(:last-child)]:line-through [&_tr[data-change=removed]_td:not(:last-child)]:decoration-err/70 [&_tr[data-change=removed]_td:first-child_code]:line-through [&_tr[data-change=removed]_td:first-child_code]:decoration-err/70",

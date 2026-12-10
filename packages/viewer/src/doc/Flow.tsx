@@ -2,7 +2,7 @@ import { endpointLinks, type Endpoint, type Field, type Flow } from "@shinaps/de
 import { NoTools, PartTools } from "@/components/PartTools"
 import { Prose } from "../components/Markdown"
 import { MoveRight, Workflow } from "lucide-react"
-import { createContext, useContext, useMemo, type ReactNode } from "react"
+import { createContext, Fragment, useContext, useMemo, type ReactNode } from "react"
 import { BADGE_CHROME, FONT, rem, textWidth, useFontsVersion } from "../lib/measure"
 import { CHANGE_LABEL } from "../lib/model"
 import { TableCell, TableRow } from "@/components/ui/table"
@@ -43,7 +43,7 @@ type FieldList = { fields: Field[]; optional: string }
  * 受け取ると返すで型や説明の列の始まりがずれ、縦に追えない。名前の列は、名前の横に並ぶもの(前の名前・置き場所の札・任意・変更のピル)まで
  * 1行に入る幅にする(入らないとピルだけ次の行に落ち、行ごとにピルの位置が変わる)。名前と型は折らず、カードに入らなければ説明を下の行に回す
  */
-function useFieldTracks(lists: FieldList[]): Tracks {
+function useFieldTracks(lists: FieldList[], errors: Endpoint["errors"] = []): Tracks {
   const fonts = useFontsVersion()
   return useMemo(() => {
     let name = 0
@@ -68,11 +68,18 @@ function useFieldTracks(lists: FieldList[]): Tracks {
         if (f.fields?.length) walk(f.fields, depth + 1, optional)
       })
     for (const l of lists) walk(l.fields, 0, l.optional)
+    // エラーの行も同じ表の列に載せる: 名前の列に数字と名前(とピル)、エラーの返すヘッダは入れ子の項目と同じ1段下げた行
+    for (const x of errors) {
+      const label = x.status ?? x.code ?? ""
+      const named = x.status && x.code ? GAP + textWidth(x.code, FONT.sm, 400, true) : 0
+      name = Math.max(name, textWidth(label, FONT.sm, 400, true) + named + (x.change ? GAP + textWidth(CHANGE_LABEL[x.change], FONT.fine, 600) + BADGE_CHROME : 0))
+      walk(x.headers, 1, "省略あり")
+    }
     const track = (w: number) => w + SLACK + CELL_PAD
     return sharedTracks([track(name), track(type)])
     // fonts は中では使わないが、文字の形を読み終えたら測り直すために依存に入れる
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lists, fonts])
+  }, [lists, errors, fonts])
 }
 
 /**
@@ -147,29 +154,53 @@ function Fields({ fields, optional, tracks }: { fields: Field[]; optional: strin
 }
 
 /**
- * そのエラーのときだけ返すヘッダ(429 の Retry-After など)。エラーの行の下に、入れ子の項目と同じ「└」で字下げした行として出す
- * (エラーの行の下に枠つきの表を置くと、枠の中の枠になり、返す項目の表とも左端がそろわない)
+ * エラーの表。受け取る・返す項目と同じ列(名前・型・説明)に載せ、名前の列に数字(赤)と名前を出す(同じカードの中で、名前と説明の並びを2つの形にしない)。
+ * そのエラーのときだけ返すヘッダ(429 の Retry-After など)は、入れ子の項目と同じく「└」で1段下げた行にする。
+ * 足した・消したエラーは項目の行と同じ地の色とピル。消したエラーは数字を faint にする(数字の赤と削除の赤が見分けられないため。削除の印はピルと取り消し線)
  */
-function ErrorHeaders({ fields }: { fields: Field[] }) {
+function Errors({ errors, tracks }: { errors: Endpoint["errors"]; tracks: Tracks }) {
   return (
-    <ul data-error-headers className="col-start-2 grid gap-1 max-md:col-span-2 max-md:col-start-1">
-      {fields.map((f) => (
-        <li key={f.name} data-error-header={f.name} data-change={f.change} className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-          <span aria-hidden="true" className="text-faint">
-            └
-          </span>
-          <code className={cn("font-medium", f.change === "removed" && STRUCK)}>{f.name}</code>
-          <code className="text-muted-foreground">{f.type}</code>
-          {!f.required && <span className="text-xs text-faint">省略あり</span>}
-          {f.desc && (
-            <span className="text-muted-foreground">
-              <Prose text={f.desc} />
-            </span>
-          )}
-          {f.change && <Change change={f.change} className="self-center" />}
-        </li>
-      ))}
-    </ul>
+    <div data-errors>
+      <FieldTable tracks={tracks}>
+        {errors.map((x, i) => (
+          <Fragment key={i}>
+            {/* HTTP の数字がないエラー(tRPC のエラーコードなど)は、数字の代わりにエラーの名前を赤い列に出す */}
+            <TableRow data-error data-change={x.change}>
+              <TableCell>
+                <span className="inline-flex flex-wrap items-center gap-1.5">
+                  <code className={x.change === "removed" ? "text-faint" : "text-err"}>{x.status ?? x.code}</code>
+                  {x.status && x.code && <code>{x.code}</code>}
+                  {x.change && <Change change={x.change} />}
+                </span>
+              </TableCell>
+              <TableCell />
+              <TableCell className="text-muted-foreground">{x.desc && <Prose text={x.desc} />}</TableCell>
+            </TableRow>
+            {x.headers.map((f) => (
+              // 足した・消したエラーのヘッダは、エラーと同じ地にする(ピルはエラーの行の1つで足りる)
+              <TableRow key={f.name} data-error-header={f.name} data-change={f.change ?? (x.change === "modified" ? undefined : x.change)}>
+                <TableCell>
+                  <span className="inline-flex flex-wrap items-center gap-1.5">
+                    <span className="inline-flex min-w-0 items-center" style={{ paddingLeft: INDENT }}>
+                      <span aria-hidden="true" className="mr-1.5 text-faint">
+                        └
+                      </span>
+                      <code className="font-medium">{f.name}</code>
+                    </span>
+                    {!f.required && <span className="text-xs text-faint">省略あり</span>}
+                    {f.change && <Change change={f.change} />}
+                  </span>
+                </TableCell>
+                <TableCell>
+                  <FieldType>{f.type}</FieldType>
+                </TableCell>
+                <TableCell className="text-muted-foreground">{f.desc && <Prose text={f.desc} />}</TableCell>
+              </TableRow>
+            ))}
+          </Fragment>
+        ))}
+      </FieldTable>
+    </div>
   )
 }
 
@@ -217,7 +248,7 @@ export function EndpointCard({ e }: { e: Endpoint }) {
     ],
     [e],
   )
-  const tracks = useFieldTracks(lists)
+  const tracks = useFieldTracks(lists, e.errors)
   const sharedAuth = useContext(SharedAuth)
   return (
     <Card data-ref={e.id}>
@@ -276,28 +307,7 @@ export function EndpointCard({ e }: { e: Endpoint }) {
         )}
         {e.errors.length > 0 && (
           <Part head="エラー">
-            <ul className="grid gap-1">
-              {e.errors.map((x, i) => {
-                // 削除するエラーは、項目の表と同じく、数字と名前に取り消し線を引く(説明は理由を読めるよう線を引かない)
-                const struck = x.change === "removed" && STRUCK
-                return (
-                  // HTTP の数字がないエラー(tRPC のエラーコードなど)は、数字の代わりにエラーの名前を赤い列に出す
-                  <li key={i} data-error data-change={x.change} className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-2.5 gap-y-1.5">
-                    <code className={cn("text-err", struck)}>{x.status ?? x.code}</code>
-                    <span className="inline-flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                      {x.status && x.code && <code className={cn("text-xs", struck)}>{x.code}</code>}
-                      {x.desc && (
-                        <span className="text-muted-foreground">
-                          <Prose text={x.desc} />
-                        </span>
-                      )}
-                      {x.change && <Change change={x.change} className="self-center" />}
-                    </span>
-                    {x.headers.length > 0 && <ErrorHeaders fields={x.headers} />}
-                  </li>
-                )
-              })}
-            </ul>
+            <Errors errors={e.errors} tracks={tracks} />
           </Part>
         )}
         {e.cache && <Part head="キャッシュ">{e.cache}</Part>}
