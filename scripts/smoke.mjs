@@ -16,7 +16,7 @@ import { crc32, gzipSync } from "node:zlib"
 import { chromium } from "playwright-core"
 import { allBlocks, chartAxisKind, chartTimes, docProse, flowScenes, ganttSchedule, ganttShown, gitCommits, Kind, limitSeries, metricTrend, parseDoc, quantity, removedPart, Spec, timelineTimes, unitMismatch, validate, viewTables, waterfallBars } from "../packages/schema/src/index.ts"
 import { grammarsFor } from "../packages/cli/src/highlight.ts"
-import { catalogItems } from "./catalog-doc.ts"
+import { catalogItems, expressions } from "./catalog-doc.ts"
 import { checkFigures, figureSchemaChecks } from "./smoke-figures.mjs"
 
 const root = resolve(fileURLToPath(import.meta.url), "../..")
@@ -219,6 +219,16 @@ const prep = Promise.all([
   smokeHtml,
   // スキル: 早見表がスキーマから作ったものと同じか、ひな形が check を通るか(どちらも手で合わせるとずれる)
   run("pnpm", ["skill", "--check"], { cwd: root }),
+  // 表現の名前(利用者が「これで表現して」と頼む名前): 一意で、手引きの早見表にすべての名前がある(名前から書き方を引けないと、頼まれても書けない)
+  (async () => {
+    const names = expressions(readFileSync(join(root, "catalog/parts.md"), "utf8")).map((x) => x.name)
+    const dup = names.filter((n, i) => names.indexOf(n) !== i)
+    if (dup.length) failures.push(`[表現の名前] 同じ名前が2つある: ${[...new Set(dup)].join("・")}`)
+    const skill = readFileSync(join(root, ".claude/skills/devview/devview.md"), "utf8")
+    const rows = new Set([...skill.matchAll(/^\| ([^|]+?) \| .* \| \d+–\d+ \|$/gm)].map((m) => m[1]))
+    const lost = names.filter((n) => !rows.has(n))
+    if (lost.length) failures.push(`[表現の名前] 手引きの早見表にない名前: ${lost.join("・")}`)
+  })(),
   (async () => {
     const skill = readFileSync(join(root, ".claude/skills/devview/devview.md"), "utf8")
     const tpl = [...skill.matchAll(/```json\n([\s\S]*?)```/g)].map((m) => m[1]).find((b) => b.includes('"components"'))
@@ -5090,7 +5100,10 @@ const checkWriter = async (shared) => {
   // parts.md のどの項目(新しく足された部品も)も、見出しの下に描かれた部品がある
   const catalogDoc = JSON.parse(readFileSync(join(dir, "catalog.html"), "utf8").match(/<script type="application\/json" id="spec">([\s\S]*?)<\/script>/)[1]).specs[0].spec.doc
   if (typeof catalogDoc !== "string" || /^`{3,}\s*markdown/m.test(catalogDoc)) fail("部品カタログの書き出しに、書き方の囲み(markdown のコード)が出ている")
-  const items = catalogItems(readFileSync(join(root, "catalog/parts.md"), "utf8"), Spec.parse(JSON.parse(readFileSync(join(root, "examples/cloudflare-upload.json"), "utf8"))))
+  const items = catalogItems(readFileSync(join(root, "catalog/parts.md"), "utf8"))
+  // 頭の名前の一覧(目次)に、すべての名前がその節へのリンクで並ぶ
+  const tocLost = items.filter((x) => !catalogDoc.includes(`[${x.name}](#`)).map((x) => x.name)
+  if (tocLost.length) fail(`部品カタログの頭の名前の一覧にない名前: ${tocLost.join("・")}`)
   const shown = await page.evaluate((items) => {
     const art = document.querySelector("main article")
     const fences = [...art.querySelectorAll("pre, code")].filter((e) => /^`{3,}/m.test(e.textContent)).length
@@ -5106,8 +5119,22 @@ const checkWriter = async (shared) => {
       )
       return between.length === 0
     })
-    return { fences, empty: empty.map((x) => x.title) }
-  }, items.map(({ title, summary }) => ({ title, summary })))
+    // 頭の名前の一覧(最初の表)のリンクは、押すとその名前の節の見出しへ移り(同じ名前の要素の部品へ行かない)、名前は語の途中で折れない。
+    // 行き先の探し方はビューアのリンクと同じ: 要素の ID を先に、次に見出しの id、見出しの id の規則にした文字、空白・記号を外した見出しの文字
+    const slug = (t) => t.trim().toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu, "").replace(/\s+/g, "-")
+    const loose = (t) => t.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "")
+    const toc = [...(art.querySelector("table")?.querySelectorAll('a[href^="#"]') ?? [])].flatMap((a) => {
+      const target = decodeURIComponent(a.getAttribute("href").slice(1))
+      const name = a.textContent
+      if (document.querySelector(`main [data-ref="${CSS.escape(target)}"]`)) return [`${name}(要素 ${target} へ移る)`]
+      const h = heads.find((e) => e.id === target) ?? heads.find((e) => e.id === slug(target)) ?? heads.find((e) => loose(e.dataset.headingText ?? "") === loose(target))
+      if (h?.dataset.headingText !== name) return [`${name}(見出し「${h?.dataset.headingText ?? "なし"}」へ移る)`]
+      return a.getClientRects().length === 1 ? [] : [`${name}(語の途中で折れる)`]
+    })
+    return { fences, empty: empty.map((x) => x.title), toc, links: art.querySelector("table")?.querySelectorAll('a[href^="#"]').length ?? 0 }
+  }, items.map(({ name, use }) => ({ title: name, summary: use })))
+  if (shown.links !== items.length) fail(`部品カタログの頭の名前の一覧のリンクが名前の数(${items.length})と合わない(${shown.links})`)
+  if (shown.toc.length) fail(`部品カタログの頭の名前の一覧のリンクがその節へ移らないか折れる: ${shown.toc.join(", ")}`)
   if (items.length < 30) fail(`部品カタログの項目が parts.md から読めていない(${items.length} 項目)`)
   if (shown.fences) fail(`部品カタログに、書き方の囲みの行(\`\`\`)が描かれている(${shown.fences} か所)`)
   if (shown.empty.length) fail(`部品カタログの項目に、描かれた部品がない: ${shown.empty.join(", ")}`)

@@ -1,4 +1,4 @@
-// 量の図(```quadrant・```sankey・```pie・```block)の確かめ。smoke.mjs から呼ぶ。
+// 量の図(```quadrant・```sankey・```pie)の確かめ。smoke.mjs から呼ぶ。
 // 読み方と check は schema で、描かれ方の性質(ラベルが重ならない・はみ出さない・面積や幅が量に比例する・指を置くと値が出る・検索で引ける)は部品カタログの見本で確かめる
 import { parseDoc, sankeyLabel, validate } from "../packages/schema/src/index.ts"
 
@@ -11,7 +11,6 @@ export function figureSchemaChecks(fail) {
     quadrant: "```quadrant\n横 | 工数 | 小 | 大\n縦 | 効果 | 低 | 高\n右上 | 計画\nA | 0.2 | 0.8\n```",
     sankey: "```sankey\n元 | 先 | 費用(万円)\nA | B | 10\nB | C | 6\n```",
     pie: "```pie donut\n項目 | 費用(万円)\nA | 10\nB | 20\n```",
-    block: "```block\nA | B\n| C\nA -> B: 呼ぶ\nB -> C\n```",
   }
   for (const [k, d] of Object.entries(ok)) {
     const w = warn(d)
@@ -28,8 +27,6 @@ export function figureSchemaChecks(fail) {
   if (shown !== "R,A,B,計算,計算,CI/CD") fail(`サンキーの節の出す名前が違う(${shown})`)
   const p = fig(ok.pie).figure
   if (!p.donut || p.unit !== "万円" || p.slices.length !== 2) fail(`割合の見出し・donut の読み方が違う(${JSON.stringify(p)})`)
-  const b = fig(ok.block).figure
-  if (JSON.stringify(b.rows) !== '[["A","B"],[null,"C"]]') fail(`ブロック図の空きのセルの読み方が違う(${JSON.stringify(b.rows)})`)
   // 書き間違いの例と、check が出すはずの言葉
   const bad = [
     ["```pie\nA | 40%\nB | 50%\n```", "100% になりません"],
@@ -41,8 +38,9 @@ export function figureSchemaChecks(fail) {
     ["```sankey\nR | A | 2\nR | B | 2\nA | 計算 | 1\nB | 計算 | 1\n```", "「A/計算」"],
     ["```quadrant\n横 | 工数 | 小 | 大\nA | 1.4 | 0.2\n```", "0〜1 の外"],
     ["```quadrant\n横 | 工数 | 小 | 大\nA | 0.4 | 0.2\n```", "縦の軸"],
-    ["```block\nA | A\n```", "2つあります"],
-    ["```block\nA | B\nA -> C\n```", "ありません"],
+    // ブロック図はなくした(部品と線は構成図で書く)。書いたら check が構成図へ案内する
+    ["```block\nA | B\nA -> B\n```", "ブロック図はありません"],
+    ["```devview block\n```", "ブロック図はありません"],
   ]
   for (const [d, want] of bad) if (!warn(d).includes(want)) fail(`書き間違い ${JSON.stringify(d)} を check が「${want}」と知らせない(${warn(d) || "知らせない"})`)
   // 描けない中身(空)はエラーにする
@@ -59,8 +57,6 @@ export async function checkFigures({ browser, base, failures, until }, width, sh
   const ctx = shared ? null : await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce" })
   const page = shared ?? (await ctx.newPage())
   if (!shared) await page.goto(base + "catalog.html")
-  // 矢印は水平・垂直の線だと高さか幅が 0 で「見える」にならないので、置かれたこと(attached)を待つ
-  await page.locator('main article [data-block="block"] [data-block-arrow]').first().waitFor({ state: "attached", timeout: 10000 }).catch(() => {})
   await page.evaluate(() => document.fonts.ready)
   const r = await page.evaluate(() => {
     const art = document.querySelector("main article")
@@ -81,24 +77,18 @@ export async function checkFigures({ browser, base, failures, until }, width, sh
     const bad = []
     const figs = [...art.querySelectorAll("[data-figure]")]
     const kinds = new Set(figs.map((f) => f.dataset.figure))
-    for (const k of ["quadrant", "sankey", "pie", "block"]) if (!kinds.has(k)) bad.push(`カタログに ${k} の図がない`)
+    for (const k of ["quadrant", "sankey", "pie"]) if (!kinds.has(k)) bad.push(`カタログに ${k} の図がない`)
     // どの図も本文の列の幅に収まる(SVG の図は枠の幅で描き、横に送らない)
     const col = box(document.querySelector("main [data-column]"))
     for (const f of figs) {
       const b = box(f)
       if (b.left < col.left - 1 || b.right > col.right + 1) bad.push(`${f.dataset.figure} の枠が本文の列からはみ出す`)
-      // 箱を HTML で並べる図(ブロック図)は、下限の幅に入らなければ横に送る(縮小しない)。SVG で描く図は枠の幅で描く
-      const scrolls = f.dataset.figure === "block"
-      const svg = scrolls ? null : f.querySelector(":scope > div > svg")
+      const svg = f.querySelector(":scope > div > svg")
       if (svg && box(svg).right > b.right + 0.5) bad.push(`${f.dataset.figure} の図が枠より広い`)
-      // 広い列(1280)では、横に送らずに収まる
-      const sc = f.querySelector("[data-hscroll]")
-      if (scrolls && !sc) bad.push(`${f.dataset.figure} に横に送る枠がない`)
-      if (sc && innerWidth >= 1280 && sc.scrollWidth > sc.clientWidth + 1) bad.push(`${f.dataset.figure} が広い列でも横にはみ出す(${sc.scrollWidth} / ${sc.clientWidth}px)`)
       // SVG の図の文字は、どれも図の中に収まる
       if (svg) bad.push(...inside([...svg.querySelectorAll("text")], svg, `${f.dataset.figure} の文字`))
     }
-    // 横に送る枠(ブロック図・ガントチャート): はみ出す向きの端だけをフェードさせる(差分の枠と同じ印)。最初は左端なので右だけ
+    // 横に送る枠(ガントチャート): はみ出す向きの端だけをフェードさせる(差分の枠と同じ印)。最初は左端なので右だけ
     for (const sc of art.querySelectorAll("[data-hscroll]")) {
       const name = sc.closest("[data-figure]")?.dataset.figure ?? sc.closest("[data-block]")?.dataset.block ?? "?"
       const fade = (side) => sc.parentElement.querySelector(`:scope > [data-more="${side}"]`)?.classList.contains("opacity-100")
@@ -150,28 +140,6 @@ export async function checkFigures({ browser, base, failures, until }, width, sh
       if (!flat(nodes, 0.02)) bad.push(`サンキーの節の高さが量に比例しない(${nodes.map((x) => x.toFixed(3)).join(", ")})`)
       if (Math.abs(links[0] - nodes[0]) / nodes[0] > 0.02) bad.push("サンキーの帯の太さと節の高さの比が違う")
       bad.push(...pairs([...s.querySelectorAll("[data-sankey-label]")], "サンキーのラベル"))
-    }
-    // ブロック図: 矢印は、つなぐ2つのほかのブロックを横切らない。ラベルはブロックに重ならない
-    for (const bk of art.querySelectorAll('[data-figure="block"]')) {
-      const blocks = [...bk.querySelectorAll("[data-block-node]")].map((n) => ({ name: n.dataset.blockNode, b: box(n) }))
-      const svg = box(bk.querySelector("svg"))
-      for (const pl of bk.querySelectorAll("[data-block-arrow]")) {
-        const pts = pl.getAttribute("points").split(" ").map((p) => p.split(",").map(Number)).map(([x, y]) => [x + svg.left, y + svg.top])
-        const ends = blocks.filter((n) => [pts[0], pts.at(-1)].some(([x, y]) => x >= n.b.left - 2 && x <= n.b.right + 2 && y >= n.b.top - 2 && y <= n.b.bottom + 2))
-        for (let i = 1; i < pts.length; i++)
-          for (let t = 0.05; t < 1; t += 0.05) {
-            const x = pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * t
-            const y = pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * t
-            const hit = blocks.find((n) => !ends.includes(n) && x > n.b.left + 1 && x < n.b.right - 1 && y > n.b.top + 1 && y < n.b.bottom - 1)
-            if (hit) {
-              bad.push(`ブロック図の矢印がブロック「${hit.name}」を横切る`)
-              i = pts.length
-              break
-            }
-          }
-      }
-      for (const l of bk.querySelectorAll("[data-block-label]")) for (const n of blocks) if (overlap(box(l), n.b, 0.5)) bad.push(`ブロック図の矢印のラベル「${l.textContent}」がブロック「${n.name}」に重なる`)
-      if (bk.querySelectorAll("[data-block-arrow]").length !== 5) bad.push(`ブロック図の矢印が5本ない(${bk.querySelectorAll("[data-block-arrow]").length} 本)`)
     }
     return bad
   })

@@ -1673,6 +1673,9 @@ export function matchHeading<T extends { id: string; text: string }>(heads: T[],
   return heads.find((h) => h.id === target) ?? heads.find((h) => h.id === slug(target)) ?? heads.find((h) => looseHeading(h.text) === looseHeading(target))
 }
 
+/** なくしたブロック図(```block)を書いたときの案内 */
+const NO_BLOCK = "ブロック図はありません。部品と線は構成図で書いてください(書き方は部品カタログ catalog.md の「構成図」の節。データなしなら ```devview の中に zones・components・connections の JSON をその場で書けます)"
+
 /** 一覧のブロックで並べられる種類と、そこに出る要素 */
 export const LIST_KINDS = {
   api: { label: "API", ids: (s: Spec) => s.endpoints.map((x) => x.id) },
@@ -1922,17 +1925,17 @@ const KIND_NAME: Record<ElementKind, string> = {
  * キーは書き方のまま: 囲みは「```言語」、データは項目の名前、クラス図の箱は「kind: object」
  */
 const REMOVED_PARTS: Record<string, [name: string, instead: string]> = {
-  activities: ["アクティビティ図(泳ぎ線)", "手順図(部品カタログの「ストーリーとフロー」の節。データの flows)"],
-  usecases: ["ユースケース図", "ストーリーとフロー(部品カタログの「ストーリーとフロー」の節。データの stories と flows)"],
-  requirements: ["要件図", "判断・未決事項(部品カタログの「判断・未決事項」の節。データの decisions と questions)か、チェックリスト(「チェックリスト」の節)"],
-  "kind: object": ["オブジェクト図", "クラス図(部品カタログの「クラス図・ドメインモデル」の節。箱の kind は class・entity・value など)"],
-  "```wbs": ["WBS", "ガントチャート(部品カタログの「ガントチャート」の節)か、チェックリスト(「チェックリスト」の節)"],
-  "```kanban": ["かんばん", "状態の列を付けた表(部品カタログの「表」の節。状態のセルは 済み・作業中・未着手 のピルになる)"],
-  "```treemap": ["ツリーマップ", "割合(部品カタログの「割合」の節)か、サンキー(「サンキー」の節)"],
-  "```mindmap": ["マインドマップ", "伝えたい構造に合う部品(部品カタログの「構成図」「ファイルツリー」「表」の節や、箇条書き)"],
-  "```timing": ["タイミング図", "時系列(部品カタログの「時系列」の節)か、ガントチャート(「ガントチャート」の節)"],
-  "```packet": ["パケット図", "表(部品カタログの「表」の節。ビットの範囲とフィールドを1行ずつ)"],
-  "```radar": ["レーダー", "比較表(部品カタログの「表」の節。案を列、観点を行に)"],
+  activities: ["アクティビティ図(泳ぎ線)", "手順図(部品カタログ catalog.md の「手順図」の節。分岐は「手順図(分岐)」、並列は「手順図(並列)」の節。データの flows)"],
+  usecases: ["ユースケース図", "ストーリーと手順図(部品カタログ catalog.md の「ストーリー」「手順図」の節。データの stories と flows)"],
+  requirements: ["要件図", "判断・未決事項(部品カタログ catalog.md の「判断・未決事項」の節。データの decisions と questions)か、チェックリスト(「チェックリスト」の節)"],
+  "kind: object": ["オブジェクト図", "クラス図(部品カタログ catalog.md の「クラス図」の節。箱の kind は class・entity・value など)"],
+  "```wbs": ["WBS", "ガントチャート(部品カタログ catalog.md の「ガントチャート」の節)か、チェックリスト(「チェックリスト」の節)"],
+  "```kanban": ["かんばん", "対策表(部品カタログ catalog.md の「対策表」の節。状態のセルは 済み・作業中・未着手 のピルになる)"],
+  "```treemap": ["ツリーマップ", "円グラフ(部品カタログ catalog.md の「円グラフ」の節)か、サンキー(「サンキー」の節)"],
+  "```mindmap": ["マインドマップ", "伝えたい構造に合う部品(部品カタログ catalog.md の「構成図」「ファイルツリー」「比較表」の節や、箇条書き)"],
+  "```timing": ["タイミング図", "タイムライン(部品カタログ catalog.md の「タイムライン」の節)か、ガントチャート(「ガントチャート」の節)"],
+  "```packet": ["パケット図", "Markdown の表(部品カタログ catalog.md の「比較表」の節と同じ書き方。ビットの範囲とフィールドを1行ずつ)"],
+  "```radar": ["レーダー", "比較表(部品カタログ catalog.md の「比較表」の節。案を列、観点を行に)"],
 }
 /** なくした部品の書き方なら、代わりを案内する文。違えば undefined */
 export function removedPart(key: string): string | undefined {
@@ -2300,6 +2303,11 @@ export function validate(raw: unknown): Validation {
       // 引けない [[ ]] は、ビューアで名前もアイコンもない警告色のチップになり、何を指したかったのか読めない
       for (const id of new Set(chipIds(b)))
         need(all.has(id) || focusIds.has(id) || columnIds.has(id), at, `[[${id}]] の参照先がありません。部品・テーブル・判断などの ID か、「テーブル名.列名」を書いてください`)
+      // ブロック図はなくした。箱と線の概念図を別に持つと、部品のつながりが構成図と二重になる
+      if ((b.type === "code" && b.lang === "block") || (b.type === "embed" && b.ids.includes("block") && !all.has("block"))) {
+        need(false, at, NO_BLOCK)
+        continue
+      }
       if (b.type === "embed") {
         need(b.ids.length > 0, at, "```devview の後ろに、出す要素の ID を書いてください")
         // 部品を選ぶ言葉はなくなった(ID の種類で決める)。前の書き方を知らせる

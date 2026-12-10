@@ -184,7 +184,7 @@ spec.flows.push({
     { from: "api", to: "db", label: "古い列 name を消す", attach: "V-3", say: "前の版がすべて止まってから消します。" },
   ],
 })
-// 時刻・時間の条件(timer)の見本も、カタログでだけ足す。時刻で起動する手順・待ってからやり直す自分自身への手順・待ってから進むアクティビティ図の線
+// 時刻・時間の条件(timer)の見本も、カタログでだけ足す。時刻で起動する手順と、待ってからやり直す自分自身への手順
 spec.flows.push({
   id: "F-12",
   title: "送りかけの写真を片付ける",
@@ -202,18 +202,24 @@ spec.views = [
   { id: "V-2", title: "段階2 両方に書く", base: "V-1", tables: [{ name: "users", columns: [{ name: "name", desc: "前の版のために書き続ける。" }, { name: "display_name", null: false, desc: "埋め終えたので NOT NULL にする。" }] }] },
   { id: "V-3", title: "段階3 古い列を消す", base: "V-2", tables: [{ name: "users", columns: [{ name: "name", change: "removed" }] }] },
 ]
-// 箱と線の図の箱に添付した図(V-11 から。上の段階の図と ID が重ならないように付けてある)
-spec.views.push(...boxes.views)
+// 箱と線の図の箱に添付した図(V-11 から。上の段階の図と ID が重ならないように付けてある)。
+// カタログに置いた図だけを見せる図と、カタログに置いた図の箱から添付された図だけを借り、置かない図への添付は外す
+const drawn = new Set(spec.models.map((m: { id: string }) => m.id))
+const attached = new Set(JSON.stringify(spec.models).match(/V-\d+/g) ?? [])
+const borrowed = boxes.views.filter((v: { id: string; ids: string[] }) => v.ids.every((id) => drawn.has(id)) && attached.has(v.id))
+const keep = new Set(borrowed.map((v: { id: string }) => v.id))
+spec.models = JSON.parse(JSON.stringify(spec.models), (k, v) => (k === "attach" && !keep.has(v) ? undefined : v))
+spec.views.push(...borrowed)
 // 設計どおりの照合に根拠(note)を書いた見本も、カタログでだけ足す
 Object.assign(spec.review.items.find((r: { target: string }) => r.target === "US-1"), { note: "写真を10枚続けて送り、10枚とも一覧に出ることを確かめた。" })
-spec.feature = { ...spec.feature, id: "catalog", title: "devview 部品カタログ", summary: "文書に埋め込める部品の描かれ方" }
+spec.feature = { ...spec.feature, id: "catalog", title: "devview 部品カタログ", summary: "名前で頼める表現と、その描かれ方" }
 const file = join(mkdtempSync(join(tmpdir(), "devview-catalog-")), "catalog.json")
 writeFileSync(file, JSON.stringify(spec))
 // 文書は JSON と同じ名前の .md から読まれる。書き手が読む parts.md は全部 check を通し、書き出しは描かれ方だけの文書にする
 const parts = readFileSync(join(root, "catalog/parts.md"), "utf8")
 writeFileSync(file.replace(/\.json$/, ".md"), parts)
 execFileSync("node", [join(root, "packages/cli/bin/devview.js"), "check", file], { stdio: "inherit" })
-writeFileSync(file.replace(/\.json$/, ".md"), catalogDoc(parts, spec))
+writeFileSync(file.replace(/\.json$/, ".md"), catalogDoc(parts))
 // インフラ構成図の見本(Google Cloud・Cloudflare・AWS を混ぜた構成)も一緒に入れ、上のメニューで切り替えて見せる
 // (構成図は1つのスペックの部品をすべて描くので、写真のアップロードの図に混ぜると両方とも読みにくい)
 execFileSync("node", [join(root, "packages/cli/bin/devview.js"), "publish", file, join(root, "examples/infra-multicloud.json"), "-o", out], { stdio: "inherit" })

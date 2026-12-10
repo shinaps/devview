@@ -1,6 +1,5 @@
 import { sankeyLabel, sankeyLayers, type Figure as F } from "@shinaps/devview-schema"
 import { NEUTRAL, SERIES } from "./common"
-import { BlockDiagram } from "./BlockDiagram"
 import { Pie } from "./Pie"
 import { Quadrant } from "./Quadrant"
 import { Sankey, sankeyCategoryCol } from "./Sankey"
@@ -14,8 +13,6 @@ export function Figure({ figure: f }: { figure: F }) {
       return f.links.length > 0 && <Sankey f={f} />
     case "pie":
       return f.slices.length > 0 && <Pie f={f} />
-    case "block":
-      return f.rows.some((r) => r.some(Boolean)) && <BlockDiagram f={f} />
   }
 }
 
