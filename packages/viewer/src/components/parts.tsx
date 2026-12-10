@@ -2,6 +2,7 @@ import { lineInDiff, PROVIDERS, ReviewStatus, type ChangeKind, type CodeRef, typ
 import { cva, type VariantProps } from "class-variance-authority"
 import { Activity, AppWindow, Archive, ArrowDownToLine, ArrowUpFromLine, Bot, Box, ChartColumnBig, CircleAlert, CircleCheck, CircleDashed, Cpu, Database, OctagonX, TriangleAlert, DatabaseZap, FileCode, FileJson, Globe, IdCard, KeyRound, ListOrdered, LockKeyhole, Monitor, RadioTower, Sparkles, Split, SquareDashed, SquareTerminal, Waves, Zap, type LucideIcon } from "lucide-react"
 import { Fragment, useCallback, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type ReactElement, type ReactNode } from "react"
+import { isInkIcon } from "../lib/cloudIcons"
 import { placeBubble, type Obstacles, type Rect } from "../lib/place"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -803,7 +804,7 @@ export function KindIcon({ kind, icon, size, className }: { kind: ComponentKind;
   if (icon?.startsWith("data:"))
     return (
       <span data-kind={kind} data-icon className={cn(kindIconVariants({ size }), "border-transparent bg-transparent", className)}>
-        <img src={icon} alt="" className="size-full object-contain" />
+        {isInkIcon(icon) ? <InkIcon src={icon} className="size-full" /> : <img src={icon} alt="" className="size-full object-contain" />}
       </span>
     )
   const Icon = KIND_ICON[kind]
@@ -890,6 +891,11 @@ export function CompName({ model, id }: { model: Model; id: string }) {
   )
 }
 
+/** 単色の SVG(currentColor で描くもの)を、形をマスクにして文字の色(ink)で塗る。ダークモードでも地と見分けられる */
+function InkIcon({ src, className }: { src: string; className?: string }) {
+  return <span data-icon data-ink aria-hidden="true" className={cn("block flex-none bg-current text-ink mask-contain mask-center mask-no-repeat", className)} style={{ maskImage: `url("${src}")` }} />
+}
+
 /**
  * 枠のない種類アイコン(行やチップの中で使う)。部品に画像のアイコン(service の公式アイコンなど)があればそれを出す
  * (図の箱は公式アイコンなのにチップだけ種類のアイコンだと、同じ部品に見えない)。
@@ -899,7 +905,9 @@ export function KindGlyph({ kind, icon, className }: { kind: ComponentKind; icon
   const Icon = KIND_ICON[kind]
   return (
     <span data-kind={kind} className={cn("inline-flex flex-none text-kind", className)}>
-      {icon?.startsWith("data:") ? (
+      {icon?.startsWith("data:") && isInkIcon(icon) ? (
+        <InkIcon src={icon} className="size-[1em]" />
+      ) : icon?.startsWith("data:") ? (
         // lucide のアイコンと同じく、大きさを指定されなければ横の文字の大きさにする(既定の 24px のままだと、文の中のチップが行より高くなり、行がずれる)
         <svg data-icon viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" className="size-[1em]">
           <image href={icon} width="24" height="24" preserveAspectRatio="xMidYMid meet" />

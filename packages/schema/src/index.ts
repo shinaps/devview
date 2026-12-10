@@ -67,7 +67,7 @@ export const PROVIDERS = { gcp: "Google Cloud", aws: "AWS", azure: "Azure", clou
 export type Provider = keyof typeof PROVIDERS
 
 /**
- * クラウドのサービス(service に書く「クラウド/サービス」)。名前は図の技術の行に出し(tech を書かなければ)、クラウドの札を付ける。
+ * サービス(service に書く「クラウド/サービス」、クラウドに属さないものは名前だけ)。名前は図の技術の行に出し(tech を書かなければ)、クラウドのものにはクラウドの札を付ける。
  * kind は、そのサービスを使う部品に選ぶとよい種類(check の提案と早見表に使う)。どのクラウドも同じ書き方で、特定のクラウドに寄せない
  */
 export const SERVICES: Record<string, { name: string; kind: z.infer<typeof Kind> }> = {
@@ -155,6 +155,27 @@ export const SERVICES: Record<string, { name: string; kind: z.infer<typeof Kind>
   "cloudflare/analytics-engine": { name: "Analytics Engine", kind: "warehouse" },
   "cloudflare/cdn": { name: "CDN", kind: "cdn" },
   "cloudflare/secrets-store": { name: "Secrets Store", kind: "secret" },
+  // クラウドに属さないサービス・自前で動かすソフトウェア。「クラウド/」を付けずに名前だけで書き、クラウドの札は付けない
+  kafka: { name: "Apache Kafka", kind: "stream" },
+  redis: { name: "Redis", kind: "cache" },
+  postgresql: { name: "PostgreSQL", kind: "postgres" },
+  mysql: { name: "MySQL", kind: "db" },
+  mongodb: { name: "MongoDB", kind: "db" },
+  elasticsearch: { name: "Elasticsearch", kind: "db" },
+  rabbitmq: { name: "RabbitMQ", kind: "queue" },
+  nginx: { name: "NGINX", kind: "gateway" },
+  datadog: { name: "Datadog", kind: "monitor" },
+  grafana: { name: "Grafana", kind: "monitor" },
+  prometheus: { name: "Prometheus", kind: "monitor" },
+  sentry: { name: "Sentry", kind: "monitor" },
+  auth0: { name: "Auth0", kind: "idp" },
+  okta: { name: "Okta", kind: "idp" },
+  stripe: { name: "Stripe", kind: "external" },
+  github: { name: "GitHub", kind: "external" },
+  slack: { name: "Slack", kind: "external" },
+  vercel: { name: "Vercel", kind: "worker" },
+  supabase: { name: "Supabase", kind: "postgres" },
+  openai: { name: "OpenAI", kind: "ai" },
 }
 /**
  * ゾーンの種類(ゾーンの service に書く「クラウド/種類」)。公式アイコンがあれば、ゾーンの見出しに出す(devview icons で取得したとき)。
@@ -221,8 +242,8 @@ export const Component = z.object({
   name: Text,
   kind: KindIn,
   tech: Text.default(""),
-  service: doc(Text.optional(), "クラウドのサービス。「クラウド/サービス」で書く(例: `gcp/cloud-run`・`aws/s3`・`cloudflare/r2`)。図にクラウドの札を付け、tech がなければサービス名を出す"),
-  icon: doc(Text.optional(), "アイコンにする画像(SVG / PNG)のパス。データの JSON からの相対パス。クラウドの公式アイコンは `devview icons` で取得すれば service から出るので書かない。それ以外の画像を使うとき、または公式アイコンの代わりに使うときに書く"),
+  service: doc(Text.optional(), "使っているサービス。クラウドのサービスは「クラウド/サービス」で書き(例: `gcp/cloud-run`・`aws/s3`・`cloudflare/r2`)、図にクラウドの札を付ける。クラウドに属さないものは名前だけ(例: `kafka`・`datadog`)。tech がなければサービス名を出す"),
+  icon: doc(Text.optional(), "アイコンにする画像(SVG / PNG)のパス。データの JSON からの相対パス。クラウドの公式アイコンとアイコン集のロゴは `devview icons` で取得すれば service から出るので書かない。それ以外の画像を使うとき、またはそれらの代わりに使うときに書く"),
   zone: Id.optional(),
   change: Change.optional(),
   status: doc(
@@ -1331,7 +1352,7 @@ export function validate(raw: unknown): Validation {
     if (c.zone) need(zones.has(c.zone), `components.${i}.zone`, `zone "${c.zone}" がありません`)
     if (c.service && !SERVICES[c.service]) {
       const p = serviceProvider(c.service)
-      const near = Object.keys(SERVICES).filter((k) => (p ? k.startsWith(`${p}/`) : true) && (k.includes(c.service!.split("/").pop()!) || c.service!.includes(k.split("/")[1])))
+      const near = Object.keys(SERVICES).filter((k) => (p ? k.startsWith(`${p}/`) : true) && (k.includes(c.service!.split("/").pop()!) || c.service!.includes(k.split("/").pop()!)))
       warnings.push({
         path: `components.${i}.service`,
         message: ZONE_SERVICES[c.service]
