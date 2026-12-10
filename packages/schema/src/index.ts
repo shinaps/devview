@@ -766,7 +766,7 @@ export function specCodes(spec: Spec) {
  * - ```states``` + 「状態 -> 状態: きっかけ」の行 : 状態遷移図
  * - ```tree``` + 字下げしたパスの行(後ろに + / ~ / - と説明) : ファイルツリー
  * - ```chart``` + 見出し「時刻 | 系列」と「時刻 | 値」の行(「= 値 | ラベル | 系列」でしきい値、「@ 時刻 | 出来事」で出来事、「@ 開始..終了 | 文」で時間の範囲の網、値を「9.0 [8.6..9.4]」で信頼区間の帯) : 時系列グラフ。
- *   ```chart stacked``` なら系列を積み上げて合計と一緒に見せる(費用の内訳など)
+ *   ```chart stacked``` なら系列を積み上げて合計と一緒に見せる(費用の内訳など)。```chart waterfall``` なら開始から増減を経て合計に至る内訳(ウォーターフォール)
  * - ```trace``` + 「区間 | 始まり | 長さ | slow」の行(字下げで入れ子。数は ms、s・min を付けてもよい) : トレースのウォーターフォール
  * - ```stats``` + 「値 | 説明 | 補足 | good/bad/warn」の行 : 数値の強調
  * - ```compare 変更前 | 変更後``` + 左右の中身を --- の行で区切る : 左右の比較。左右の中身は文書と同じ読み方で、trace・chart などの囲みも置ける
@@ -839,11 +839,83 @@ export type ChartLimit = { value: number; label: string; series?: string }
 /** 時間の範囲(「最初の数日は除く」「障害の時間帯」など)。from・to は書いた時刻のまま(出来事と同じく行の間にも置ける) */
 export type ChartRange = { from: string; to: string; label: string }
 /** グラフの行。bands は系列ごとの信頼区間 [下限, 上限](値の欄に「9.0 [8.6..9.4]」と書いたときだけ。書かない系列は null) */
-export type ChartRow = { at: string; values: (number | null)[]; bands?: ([number, number] | null)[] }
-/** stacked は「```chart stacked」と書いたとき。系列を下から順に積み上げ、一番上の縁を合計として描く */
-export type Chart = { x: string; series: string[]; rows: ChartRow[]; limits: ChartLimit[]; events: { at: string; label: string }[]; ranges: ChartRange[]; stacked?: boolean }
+export type ChartRow = { at: string; values: (number | null)[]; bands?: ([number, number] | null)[]; delta?: true }
+/**
+ * stacked は「```chart stacked」と書いたとき。系列を下から順に積み上げ、一番上の縁を合計として描く。
+ * waterfall は「```chart waterfall」と書いたとき。行の delta は増減の行(waterfallBars を参照)
+ */
+export type Chart = { x: string; series: string[]; rows: ChartRow[]; limits: ChartLimit[]; events: { at: string; label: string }[]; ranges: ChartRange[]; stacked?: boolean; waterfall?: boolean }
 /** ```chart の後ろに書ける言葉 */
-export const CHART_WORDS = ["stacked"] as const
+export const CHART_WORDS = ["stacked", "waterfall"] as const
+/**
+ * ウォーターフォールの棒。level は地から立てる棒(開始・途中の合計・最後の合計)、delta は前の棒の頂から増減の分だけ宙に浮かせる棒。
+ * 最初と最後の行は必ず level。間の行は、値に符号(+ / - / −)を書けば delta、書かなければ途中の合計の level
+ * (書き手が「新機能 | 9」と符号を落とすと途中の合計に読まれるが、ここまでの和と合わないので check が知らせる)。
+ * expected は、最初の行より後の level の棒で、ここまでの増減を足した値(書いた値と合わなければ check が知らせる)
+ */
+export type WaterfallBar = { label: string; value: number; kind: "level" | "delta"; from: number; to: number; expected?: number }
+export function waterfallBars(chart: Chart): WaterfallBar[] {
+  let run = 0
+  return chart.rows.flatMap((r, i): WaterfallBar[] => {
+    const v = r.values[0]
+    if (v === null || v === undefined) return []
+    if (r.delta) {
+      const from = run
+      run += v
+      return [{ label: r.at, value: v, kind: "delta", from, to: run }]
+    }
+    const expected = i === 0 ? undefined : run
+    run = v
+    return [{ label: r.at, value: v, kind: "level", from: 0, to: v, ...(expected === undefined ? {} : { expected }) }]
+  })
+}
+/** 足し算の結果と書いた値が同じか(0.1 + 0.2 のような小数の足し算の誤差は同じとみなす) */
+export const sameSum = (a: number, b: number) => Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b))
+
+/** Markdown の表の行のセル。\| はセルの区切りではなく、文字の | として読む(check とビューアが同じに読む) */
+export const tableCells = (line: string) =>
+  line
+    .trim()
+    .replace(/^\|/, "")
+    .replace(/(?<!\\)\|$/, "")
+    .split(/(?<!\\)\|/)
+    .map((c) => c.replace(/\\\|/g, "|").trim())
+/** 表の行(| で始まり | で終わる)と、2行目の区切りの行(|---|:--:|) */
+export const TABLE_ROW = /^\s*\|.*\|\s*$/
+export const TABLE_RULE = /^[\s|:-]+$/
+/** 表の合計の行か。最後の行の1列目が「合計」か「計」(**で囲んでもよい)なら、太字で上に線を引いて区切り、check が数値の列の和を照らす */
+export const isTotalRow = (cells: string[]) => /^(合計|計)$/.test((cells[0] ?? "").replace(/\*\*/g, "").trim())
+/**
+ * 表のセルの数。カンマ・前の通貨の記号(¥ $ など)・後ろの単位(万円 件 % ms など)は外し、符号は + - − と会計の ▲(負)を読む。
+ * 数が1つでないセル(「3〜5」「v1.2」の文など)は読まない(null)
+ */
+export function cellNumber(text: string): { value: number; unit: string; places: number } | null {
+  const m = /^([+\-−▲]?)\s*([¥￥$€£]?)\s*(\d[\d,]*(?:\.\d+)?)\s*([^\d]*)$/.exec(text.replace(/\*\*/g, "").trim())
+  if (!m || /[\d+\-−▲]/.test(m[4])) return null
+  const digits = m[3].replace(/,/g, "")
+  const v = Number(digits)
+  return Number.isNaN(v) ? null : { value: m[1] && m[1] !== "+" ? -v : v, unit: `${m[2]}|${m[4].trim()}`, places: digits.split(".")[1]?.length ?? 0 }
+}
+/**
+ * 合計の行のある表で、合計のセルが列の和と合わない列。照らすのは、合計のセルが数で、ほかの行のセルがすべて数か空(と - だけ)で、
+ * 単位がそろった列だけ(文字の列・単位の混ざる列は和を取れないので照らさない)。小数は書いた桁までで比べる(丸めた値の和の端数は誤差とみなさない)
+ */
+export function tableSumGaps(rows: string[][]): { column: string; written: number; sum: number }[] {
+  const [head, ...body] = rows
+  const total = body.at(-1)
+  if (!head || !total || body.length < 2 || !isTotalRow(total)) return []
+  return head.flatMap((name, k) => {
+    if (k === 0) return []
+    const t = cellNumber(total[k] ?? "")
+    if (!t) return []
+    const parts = body.slice(0, -1).map((r) => (r[k] ?? "").trim())
+    const nums = parts.filter((c) => !/^[-–—―]?$/.test(c)).map(cellNumber)
+    if (!nums.length || nums.some((x) => !x || x.unit !== t.unit)) return []
+    const places = Math.max(t.places, ...nums.map((x) => x!.places))
+    const sum = +nums.reduce((a, x) => a + x!.value, 0).toFixed(places)
+    return sameSum(sum, t.value) ? [] : [{ column: name, written: t.value, sum }]
+  })
+}
 /** グラフの系列の色の数(ビューアの --color-series-1〜6)。これを超えると色が繰り返される(2巡目からは点線にして見分ける。破線は見込みの印) */
 export const CHART_COLORS = 6
 /** 系列名の末尾の括弧書き(単位)。全角・半角どちらの括弧も読む */
@@ -903,7 +975,7 @@ function parseStats(body: string[]): StatItem[] {
 }
 
 const num = (t: string) => {
-  const v = Number(t.replace(/[,_\s]/g, "").replace(/(ms|s|%)$/i, ""))
+  const v = Number(t.replace(/[,_\s]/g, "").replace(/^−/, "-").replace(/(ms|s|%)$/i, ""))
   return t.trim() === "" || Number.isNaN(v) ? null : v
 }
 
@@ -913,7 +985,7 @@ const num = (t: string) => {
  * 「@ 開始..終了 | 文」は時間の範囲の網(出来事と同じ @ にしたのは、どちらも時刻に付ける注記で、書き手が範囲か点かを .. の有無だけで選べるように)。読めない行の番号は bad に返す
  */
 function parseChart(body: string[], words: string[] = []): { chart: Chart; bad: number[]; unknown: string[] } {
-  const chart: Chart = { x: "", series: [], rows: [], limits: [], events: [], ranges: [], ...(words.includes("stacked") ? { stacked: true } : {}) }
+  const chart: Chart = { x: "", series: [], rows: [], limits: [], events: [], ranges: [], ...(words.includes("stacked") ? { stacked: true } : {}), ...(words.includes("waterfall") ? { waterfall: true } : {}) }
   const bad: number[] = []
   let head = false
   body.forEach((raw, k) => {
@@ -945,9 +1017,11 @@ function parseChart(body: string[], words: string[] = []): { chart: Chart; bad: 
       // 空のセル(と「-」だけのセル)は「値がない」(線を切る。実績と見込みの続きなど)。それ以外で数として読めないセルは書き間違いなので知らせる
       const unread = chart.series.some((_, i) => values[i] === null && !/^[-–—―]?$/.test((cells[i + 1] ?? "").trim()))
       if (values.every((v) => v === null) || unread || parts.some((m, i) => m && !bands[i])) bad.push(k)
-      chart.rows.push({ at: cells[0], values, ...(bands.some(Boolean) ? { bands } : {}) })
+      chart.rows.push({ at: cells[0], values, ...(bands.some(Boolean) ? { bands } : {}), ...(chart.waterfall && /^[+\-−]/.test(cells[1] ?? "") ? { delta: true as const } : {}) })
     }
   })
+  // ウォーターフォールの最初と最後の行は、符号を書いても地から立てる棒(開始と合計)
+  if (chart.waterfall) for (const r of [chart.rows[0], chart.rows.at(-1)]) if (r) delete r.delta
   return { chart, bad, unknown: words.filter((w) => !(CHART_WORDS as readonly string[]).includes(w)) }
 }
 
@@ -1643,6 +1717,16 @@ export function validate(raw: unknown): Validation {
           // 積み上げでは空のセルを 0 として積む(線を切ると上の系列が宙に浮く)。見込みの書き方は実績の最後の行を両方の列に書くので、その行が二重に積まれる
           if (b.chart.series.some((x) => SERIES_FORECAST.test(x))) warnings.push({ path: at, message: "```chart stacked に「(見込み)」の系列があります。積み上げでは空のセルを 0 として積むので、実績と見込みの両方に書いた行が二重に数えられます。見込みは stacked を外したグラフで見せてください" })
         }
+        if (b.chart.waterfall) {
+          const c = b.chart
+          if (c.stacked) warnings.push({ path: at, message: "```chart waterfall と stacked は一緒に書けません。増減の内訳なら waterfall だけにしてください" })
+          if (c.series.length !== 1) warnings.push({ path: at, message: "```chart waterfall の値は1列です。1行目は「項目 | 値(万円)」のように2列で書いてください" })
+          if (c.rows.length < 3) warnings.push({ path: at, message: "```chart waterfall は「開始 | 120」、増減の行(「NAT 削減 | -18」のように符号付き)、最後に「合計 | 102」の3行以上で書いてください" })
+          if (c.limits.length || c.events.length || c.ranges.length || c.rows.some((r) => r.bands)) warnings.push({ path: at, message: "```chart waterfall では、しきい値(=)・出来事と範囲(@)・信頼区間の帯は描きません" })
+          for (const w of waterfallBars(c))
+            if (w.expected !== undefined && !sameSum(w.expected, w.value))
+              warnings.push({ path: at, message: `ウォーターフォールの "${w.label}" の ${w.value} は、ここまでの増減を足した ${+w.expected.toFixed(6)} と合いません(増減の行のつもりなら、値に + か - の符号を付けてください)` })
+        }
       }
       if (b.type === "trace") {
         need(b.spans.length > 0, at, "```trace の中に「区間 | 始まり | 長さ」の行を書いてください(数は ms。s・min を付けてもよい)")
@@ -1652,6 +1736,18 @@ export function validate(raw: unknown): Validation {
         if (b.closedBy)
           need(false, at, `\`\`\`compare の中の \`\`\`${b.closedBy} の行で、比較が閉じています。中に囲みを置くときは、比較の外側を \`\`\`\`compare のように4つ以上の \` で囲み、閉じも同じ数にしてください`)
         else need(b.sides[1].trim() !== "", at, "```compare の中を --- の行で左右に分けてください")
+      }
+      // 表の合計の行(最後の行の1列目が「合計」「計」)が、数値の列の和と合うか(ビューアが太字で区切って合計として見せるので、合わないと読み手が誤った合計を信じる)
+      if (b.type === "md") {
+        const tables: { line: number; rows: string[][] }[] = []
+        b.text.split("\n").forEach((l, k, ls) => {
+          if (!TABLE_ROW.test(l)) return
+          if (!TABLE_ROW.test(ls[k - 1] ?? "")) tables.push({ line: b.line + k, rows: [] })
+          if (!TABLE_RULE.test(l)) tables.at(-1)!.rows.push(tableCells(l))
+        })
+        for (const t of tables)
+          for (const g of tableSumGaps(t.rows))
+            warnings.push({ path: `文書 ${t.line} 行目`, message: `表の「${g.column}」の合計 ${g.written} が、上の行の和 ${g.sum} と合いません(和を取らない列なら、合計の行のその列は空か - にしてください)` })
       }
       if (b.type === "stats") b.items.forEach((x, k) => x.label || warnings.push({ path: `文書 ${b.line + k + 1} 行目`, message: "数値の行は「値 | 説明 | 補足 | good/bad/warn」の形で、説明まで書いてください" }))
     }
