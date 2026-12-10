@@ -267,7 +267,7 @@ function inline(text: string, opts: InlineOpts = {}): ReactNode {
     else if (label && /^(https?:\/\/|#)/.test(href))
       out.push(
         href.startsWith("#") ? (
-          <DocLink key={k} href={href}>
+          <DocLink key={k} href={href} cell={opts.cell}>
             {label}
           </DocLink>
         ) : (
@@ -290,7 +290,7 @@ const LINK = "text-primary underline decoration-primary/40 underline-offset-2 ho
  * 要素を先に見る(前から書かれている [API の E-1](#E-1) の行き先を変えない)。
  * 押したときにこちらで送る(同じリンクを2度押すと hashchange が起きず、ブラウザ任せでは2度目に飛ばない。見出しの文字のままの # はブラウザでは見つからない)
  */
-function DocLink({ href, children }: { href: string; children: ReactNode }) {
+function DocLink({ href, children, cell }: { href: string; children: ReactNode; cell?: boolean }) {
   const { go } = useUI()
   const onClick = (e: MouseEvent) => {
     let target = href.slice(1)
@@ -310,7 +310,9 @@ function DocLink({ href, children }: { href: string; children: ReactNode }) {
     jumpToHeading(h)
   }
   return (
-    <a href={href} className={LINK} onClick={onClick}>
+    // 表のセルの中では、行き先の名前を語の途中で折らない(識別子と同じ。部品カタログの名前の一覧のように、名前を並べたセルで「サン/キー」と割れると名前として読めない)。
+    // 名前どうしの間(「、」など)では折れる
+    <a href={href} className={cn(LINK, cell && "whitespace-nowrap")} onClick={onClick}>
       {children}
     </a>
   )

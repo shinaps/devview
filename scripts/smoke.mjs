@@ -5130,8 +5130,22 @@ const checkWriter = async (shared) => {
       )
       return between.length === 0
     })
-    return { fences, empty: empty.map((x) => x.title) }
+    // 頭の名前の一覧(最初の表)のリンクは、押すとその名前の節の見出しへ移り(同じ名前の要素の部品へ行かない)、名前は語の途中で折れない。
+    // 行き先の探し方はビューアのリンクと同じ: 要素の ID を先に、次に見出しの id、見出しの id の規則にした文字、空白・記号を外した見出しの文字
+    const slug = (t) => t.trim().toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu, "").replace(/\s+/g, "-")
+    const loose = (t) => t.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "")
+    const toc = [...(art.querySelector("table")?.querySelectorAll('a[href^="#"]') ?? [])].flatMap((a) => {
+      const target = decodeURIComponent(a.getAttribute("href").slice(1))
+      const name = a.textContent
+      if (document.querySelector(`main [data-ref="${CSS.escape(target)}"]`)) return [`${name}(要素 ${target} へ移る)`]
+      const h = heads.find((e) => e.id === target) ?? heads.find((e) => e.id === slug(target)) ?? heads.find((e) => loose(e.dataset.headingText ?? "") === loose(target))
+      if (h?.dataset.headingText !== name) return [`${name}(見出し「${h?.dataset.headingText ?? "なし"}」へ移る)`]
+      return a.getClientRects().length === 1 ? [] : [`${name}(語の途中で折れる)`]
+    })
+    return { fences, empty: empty.map((x) => x.title), toc, links: art.querySelector("table")?.querySelectorAll('a[href^="#"]').length ?? 0 }
   }, items.map(({ name, use }) => ({ title: name, summary: use })))
+  if (shown.links !== items.length) fail(`部品カタログの頭の名前の一覧のリンクが名前の数(${items.length})と合わない(${shown.links})`)
+  if (shown.toc.length) fail(`部品カタログの頭の名前の一覧のリンクがその節へ移らないか折れる: ${shown.toc.join(", ")}`)
   if (items.length < 30) fail(`部品カタログの項目が parts.md から読めていない(${items.length} 項目)`)
   if (shown.fences) fail(`部品カタログに、書き方の囲みの行(\`\`\`)が描かれている(${shown.fences} か所)`)
   if (shown.empty.length) fail(`部品カタログの項目に、描かれた部品がない: ${shown.empty.join(", ")}`)

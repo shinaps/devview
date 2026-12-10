@@ -3,7 +3,7 @@
 // 項目は「描かれ方(文書のソースそのもの)・説明の文・書き方(````markdown の囲み)」でできている。
 // 書き出しには、名前の一覧(目次)と、名前・向くこと・描かれ方だけを残す: 書き方の囲みの中身と同じ文が、その前に描かれ方として書いてあるので、そこを残し、
 // 書き方の囲み・説明の文・データの形の見本(json のコード)は外す。項目ごとの手作業はしない(名前の表に行を足し、同じ見出しの節を書けば、そのまま並ぶ)
-import { parseDoc, slug } from "../packages/schema/src/index.ts"
+import { parseDoc } from "../packages/schema/src/index.ts"
 
 /** 表現の名前の表の1行。group は伝えたいことのまとめ、how は書き手向けの書き方、use は人に見せる「何を伝えるのに向くか」 */
 export type Expression = { name: string; group: string; how: string; use: string }
@@ -100,6 +100,13 @@ export function catalogItems(md: string): CatalogItem[] {
 }
 
 /**
+ * 名前の一覧から節の見出しへ送るリンクの行き先。見出しの文字から空白・記号を外したもの(大文字・小文字はそのまま)。
+ * # の行き先は要素の ID を先に探すので、見出しの id の規則(小文字にする)で「API」を api と書くと、見出しではなく api の部品へ送ってしまう。
+ * 見出しの文字のまま(空白・記号なし)なら、要素の ID に当たらず、見出しの文字との照らし合わせで、その名前の節に送られる
+ */
+const headHref = (name: string) => `#${name.replace(/[^\p{L}\p{N}]/gu, "")}`
+
+/**
  * 書き出す文書。頭に伝えたいことごとの名前の一覧(押すとその節へ移る)、続けてまとめごとの見出しの下に、名前・向くこと・描かれ方を並べる。
  * 文章の書き方は表の最後のまとめなので、最後に並ぶ
  */
@@ -108,7 +115,7 @@ export function catalogDoc(md: string): string {
   const groups = groupsOf(items)
   const toc = [
     "名前で「これで表現して」と頼めます。括弧の付いた名前は、同じ部品の変わり種です。",
-    "| 伝えたいこと | 名前 |\n|---|---|\n" + groups.map((g) => `| ${g} | ${items.filter((x) => x.group === g).map((x) => `[${x.name}](#${slug(x.name)})`).join("、")} |`).join("\n"),
+    "| 伝えたいこと | 名前 |\n|---|---|\n" + groups.map((g) => `| ${g} | ${items.filter((x) => x.group === g).map((x) => `[${x.name}](${headHref(x.name)})`).join("、")} |`).join("\n"),
   ]
   return [...toc, ...groups.flatMap((g) => [`## ${g}`, ...items.filter((x) => x.group === g).flatMap((x) => [`### ${x.name}`, x.use, x.body])])].join("\n\n") + "\n"
 }
