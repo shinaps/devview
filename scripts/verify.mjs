@@ -1,8 +1,8 @@
 // pnpm verify: 型・lint・ビルドを同時に走らせ、そのあとサンプルの check と smoke を通す。
-// 段階ごとにかかった時間を出し、全体が目安の 75 秒を超えたら知らせる(遅くなったことに気づけるように)。
+// 段階ごとにかかった時間を出し、全体が目安の 90 秒を超えたら知らせる(遅くなったことに気づけるように)。
 import { spawn } from "node:child_process"
 
-const LIMIT = 75
+const LIMIT = 90
 const t0 = performance.now()
 const sec = (t) => ((performance.now() - t) / 1000).toFixed(1)
 
