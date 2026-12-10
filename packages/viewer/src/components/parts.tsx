@@ -583,6 +583,15 @@ export const DIFF_BG = { "-": "bg-err/10", "+": "bg-new/10", "~": "bg-mod/10", "
 /** 留めた行番号の地。下のコードが透けないよう、地の色に差分の色を重ねた不透明な色にする */
 const DIFF_GUTTER = { "-": "bg-[color-mix(in_srgb,var(--color-err)_10%,var(--color-panel))]", "+": "bg-[color-mix(in_srgb,var(--color-new)_10%,var(--color-panel))]", " ": "bg-panel" }
 export const DIFF_NUM = { "-": "text-err", "+": "text-new", "~": "text-mod", " ": "text-faint" }
+/**
+ * 見出しの行番号が指す行の、行番号と行の見た目。行番号を太くし、地で示す(主の色はリンクと押せる物だけに使う。左に色の縦線を引くと、生成 AI の UI に典型的な片側の縁取りになる)。
+ * 足した行・消した行は、行の地と行番号の色を区分のまま残し、行番号の地だけを区分の色の濃い版にする(灰の地で上書きすると、指している行が足した行か消した行か読めなくなる)。
+ * 元からある行は区分の色がないので灰の地
+ */
+const DIFF_HERE_GUTTER = { "-": "bg-[color-mix(in_srgb,var(--color-err)_24%,var(--color-panel))]", "+": "bg-[color-mix(in_srgb,var(--color-new)_24%,var(--color-panel))]", " ": "bg-hover text-ink" }
+/** 行番号の色と地。指す行かどうかで地を選び分ける(同じ要素に2つの地を並べて上書きさせない) */
+const gutterClass = (kind: DiffCell["kind"], here: boolean) => cn(DIFF_NUM[kind], here ? cn("font-bold", DIFF_HERE_GUTTER[kind]) : kind === " " ? "bg-panel" : DIFF_GUTTER[kind])
+const hereLine = (kind: DiffCell["kind"]) => kind === " " && "bg-hover"
 
 /**
  * 片側を横に動かしたら、もう片側を同じ位置にする。動かされた側の scroll では動かし返さない:
@@ -621,14 +630,14 @@ function DiffPane({ rows, side, numW, divided, at }: { rows: DiffLine[]; side: "
           {rows.map((r, i) => {
             const cell = r[side]
             if (!cell) return <div key={i} className="col-span-2 h-lh bg-soft" />
-            // 見出しの行番号の行。差分のどこを指しているかを、行番号を数えずに読めるよう、行番号を太く・行番号と行に薄い灰色の地を敷く(主の色はリンクと押せる物だけに使う。左に色の縦線を引くと、生成 AI の UI に典型的な片側の縁取りになる)
+            // 見出しの行番号の行。差分のどこを指しているかを、行番号を数えずに読めるようにする(hereGutter)
             const here = at?.side === side && cell.n === at.n
             return (
               <Fragment key={i}>
-                <span aria-hidden="true" className={cn("sticky left-0 z-[1] pr-2 pl-3 text-right tabular-nums select-none", DIFF_NUM[cell.kind], cell.kind === " " ? "bg-panel" : DIFF_GUTTER[cell.kind], here && "bg-hover font-bold text-ink")}>
+                <span aria-hidden="true" className={cn("sticky left-0 z-[1] pr-2 pl-3 text-right tabular-nums select-none", gutterClass(cell.kind, here))}>
                   {cell.n ?? (cell.kind === " " ? "" : cell.kind)}
                 </span>
-                <span data-line={cell.kind} data-at-line={here ? "" : undefined} className={cn("pr-3 whitespace-pre", DIFF_BG[cell.kind], here && "bg-hover")}>
+                <span data-line={cell.kind} data-at-line={here ? "" : undefined} className={cn("pr-3 whitespace-pre", DIFF_BG[cell.kind], here && hereLine(cell.kind))}>
                   <CodeLine tokens={cell.tokens} word={cell.word} kind={cell.kind} />
                 </span>
               </Fragment>
@@ -756,10 +765,10 @@ function DiffWrapped({ rows, numW, at }: { rows: DiffLine[]; numW: string; at?: 
           const indent = Math.min(lead.width, 24)
           return (
             <Fragment key={`${i}:${side}`}>
-              <span aria-hidden="true" data-diff-side={side} className={cn("pr-2 pl-3 text-right tabular-nums select-none", DIFF_NUM[cell.kind], cell.kind === " " ? "bg-panel" : DIFF_GUTTER[cell.kind], here && "bg-hover font-bold text-ink", edge)}>
+              <span aria-hidden="true" data-diff-side={side} className={cn("pr-2 pl-3 text-right tabular-nums select-none", gutterClass(cell.kind, here), edge)}>
                 {cell.n ?? (cell.kind === " " ? "" : cell.kind)}
               </span>
-              <span data-line={cell.kind} data-diff-side={side} data-at-line={here ? "" : undefined} className={cn("min-w-0 pr-3", DIFF_BG[cell.kind], here && "bg-hover")}>
+              <span data-line={cell.kind} data-diff-side={side} data-at-line={here ? "" : undefined} className={cn("min-w-0 pr-3", DIFF_BG[cell.kind], here && hereLine(cell.kind))}>
                 {/* 印は、この行の字の高さの中(段の高さではなく)に置く。反対側の行だけが折り返して段が伸びたときに、折り返していない側に印を出さない */}
                 <span className="relative block" style={{ paddingLeft: `${indent + WRAP_INDENT}ch`, textIndent: `-${WRAP_INDENT}ch` }}>
                   <span aria-hidden="true" data-diff-cont className={cn("absolute top-[1lh] bottom-0 -left-3 w-3 bg-current opacity-50", DIFF_NUM[cell.kind])} style={{ maskImage: CONT_MARK, maskRepeat: "repeat-y", maskSize: "0.75rem 1lh" }} />

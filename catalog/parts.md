@@ -2080,7 +2080,7 @@ tRPC・GraphQL・gRPC のような手続き名で呼ぶ API は、`method` に `
 
 `diff` の後ろにパス(と行)を書き、中身に unified 形式の差分を書くと、変更前(左)と変更後(右)を並べて出します。左右の境目はいつも真ん中です。`@@` の行は出さず、行番号を左右に出します。行が続かない所には地の色の帯を入れます。長い行は折り返して全部見せ、続きの行は元の字下げより2字深く下げて ↪ を付けます(行番号は最初の行だけ。左右の同じ行は高さをそろえて並びます)。見出しの右の折り返すボタン(アイコンだけ)は、折り返している間は地の色が付き、アイコンが濃くなります(ツールチップと読み上げの名前は「折り返す」「折り返さない」)。外すと、折り返さずに左右それぞれ横にスクロールでき(片側を動かすともう片側も同じだけ動き、行番号は留まる)、枠の外に続きがある側の端はフェードして見えます。差分は図ではないので、画像・大きく見るのボタンは付きません。どの表示も行の頭から見せます。追加だけ(新規ファイルなど)・削除だけの差分も左右に並べ、空の側は地の色で示します。
 
-```diff api/src/routes/photos.ts:31
+```diff api/src/routes/photos.ts:29
 @@ -28,5 +28,6 @@ export const create = route.post(async (c) => {
    const row = await insertPhoto(c, key)
 -  return c.json({ id: row.id }, 201)
@@ -2099,7 +2099,7 @@ tRPC・GraphQL・gRPC のような手続き名で呼ぶ API は、`method` に `
 ```
 
 ````markdown
-```diff api/src/routes/photos.ts:31
+```diff api/src/routes/photos.ts:29
 @@ -28,5 +28,6 @@ export const create = route.post(async (c) => {
    const row = await insertPhoto(c, key)
 -  return c.json({ id: row.id }, 201)
