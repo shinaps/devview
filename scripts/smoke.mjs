@@ -1089,6 +1089,10 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
   const moves = name !== "frame(same-origin)"
   // 大きく見るで開いた部品の種類(この組の中で、種類ごとに1つ開けば足りる)
   const expandSeen = new Set()
+  // 枠の中では、目次で送る・手順図の再生・# の行き先・右クリックのメニューは、この組で一度通れば足りる(仕組みは文書によらない。
+  // 文書ごとの中身は通常の表示で全部の文書について見ている)。描画とダークへの切り替えは、枠の中でも全部の文書で見る
+  const frameSeen = new Set()
+  const perDoc = (key) => full || !frameSeen.has(key)
   // 複数の文書は、上のバーのメニューで切り替える
   const specs = Number((await app.locator('[aria-label="文書を切り替える"]').getAttribute("data-specs").catch(() => null)) ?? 0)
   const openSpec = async (n) => {
@@ -1125,7 +1129,7 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
         }
       await step(`spec ${s} doc blocks`, blocks)
       // 目次: 右の目次の見出しを押すと、文書のその見出しまで送り、目次ではその見出しが光る
-      if (moves) await step(`spec ${s} outline`, async () => {
+      if (moves && perDoc("outline")) await step(`spec ${s} outline`, async () => {
         const links = app.locator('nav[aria-label="目次"] a')
         const k = await links.count()
         // 見出しが1つ以下の文書には目次を出さない
@@ -1163,6 +1167,7 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
         // 先頭に戻ると、光る見出しも先頭に戻る(スクロールに連動する)
         await app.locator("main").evaluate((m) => m.scrollTo(0, 0))
         if (!(await until(() => lit(0)))) throw new Error("先頭に戻っても、目次の光る見出しが戻らない")
+        frameSeen.add("outline")
       })
       // 短い経路・手順のラベル・自分自身への手順・障害の印(手順のラベルは再生する前に見る)。同じ仕組みなので通常の表示のライトだけで確かめ、どの文書にも出てこなければ最後に失敗にする
       if (full)
@@ -1266,7 +1271,7 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
           if (bad.length) throw new Error(bad.slice(0, 3).join(" / "))
         })
       // 手順図の再生: 再生すると時間で場面が進み、その手順が光る。スペースで止まる
-      if (moves && (await app.locator("main [data-player]").count()))
+      if (moves && perDoc("play") && (await app.locator("main [data-player]").count()))
         await step(`spec ${s} flow play`, async () => {
           const player = app.locator("main [data-player]").first()
           // 手順図はフローの section か、API のカード(たどる部品)の中にある
@@ -1318,6 +1323,7 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
             if (bad) covered.push(`手順 ${k + 1}: ${bad}`)
           }
           if (covered.length) throw new Error(`吹き出しが光っている線・部品・ラベルを隠す(${covered.slice(0, 3).join(" / ")})`)
+          frameSeen.add("play")
         })
       // 背の高い手順図: 流れの下の端(再生の操作)を画面の上端に置くと、図(と吹き出し)は画面の上の外になる。次へで進めると、吹き出しが画面に入るまで本文が送られる
       if (full && (await app.locator("main article [data-player]").count()))
@@ -1361,7 +1367,7 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
       // 要素のない文書もある。getAttribute は要素が出るまで既定の 15 秒待ち続けるので、いまある要素から探す
       // (ブロックが描き終わるのは blocks で待っている。要素のない文書で時間切れまで待たない)
       const lastRef = await app.locator("main article [data-ref]").evaluateAll((es) => es.at(-1)?.getAttribute("data-ref") ?? null)
-      if (lastRef)
+      if (lastRef && perDoc("hash"))
         await step(`spec ${s} hash`, async () => {
           await app.locator("main").evaluate((m) => m.scrollTo(0, 0))
           await app.locator("#root").evaluate((_, h) => (location.hash = h), lastRef)
@@ -1374,11 +1380,12 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
           )
           if (!seen) throw new Error(`#${lastRef} で、文書のその要素まで送られない`)
           await app.locator("#root").evaluate(() => history.replaceState(null, "", location.pathname + location.search))
+          frameSeen.add("hash")
         })
       // 大きく見る: 部品の右上のボタンで、画面いっぱいのオーバーレイに同じ部品を大きく描き、Esc か閉じるボタンで閉じる。
       // ボタンの置き場所はすべての部品で見る。開くのは、図の中身で結果が変わる構成図(中心に合わせる)と差分(変わった所まで動かす)はすべて、
       // ほかは種類(と図を含むか)ごとに、この組で最初に出てきた1つだけ(オーバーレイの仕組みは種類ごとに同じで、開くたびに部品を描き直すのが重い)。
-      // 枠の中(サンドボックス)では最初の部品だけ確かめる
+      // 枠の中(サンドボックス)では、この組で最初の文書の最初の部品だけ開く
       if (moves) await step(`spec ${s} expand`, async () => {
         const buttons = app.locator("main article [data-expand]")
         // ボタンは部品の枠のすぐ上に置き、枠の縁にまたがせない(枠線がボタンを横切って見える)
@@ -1397,7 +1404,7 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
           if (straddle > 0.5) failures.push(`spec ${s} ${name} ${scheme} ${kind} の大きく見るボタンが、枠の上の縁に ${Math.round(straddle)}px かかる`)
           if (prev > 0.5) failures.push(`spec ${s} ${name} ${scheme} ${kind} の大きく見るボタンが、前の要素に ${Math.round(prev)}px かかる`)
         }
-        const open = full ? all.flatMap((b, k) => (b.kind === "arch" || b.kind === "diff" || !expandSeen.has(b.key) ? (expandSeen.add(b.key), [k]) : [])) : [0]
+        const open = full ? all.flatMap((b, k) => (b.kind === "arch" || b.kind === "diff" || !expandSeen.has(b.key) ? (expandSeen.add(b.key), [k]) : [])) : frameSeen.has("expand") ? [] : (frameSeen.add("expand"), [0])
         for (const [i, k] of open.entries()) {
           const btn = buttons.nth(k)
           const kind = all[k].kind
@@ -1651,7 +1658,7 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
           if (bad.length) throw new Error(bad.join(", "))
         })
       // 右クリックで、要素の名前と会話の書き出しをコピーするメニューが出る(図の部品も)
-      await step(`spec ${s} ${v} context menu`, async () => {
+      if (perDoc("menu")) await step(`spec ${s} ${v} context menu`, async () => {
         // 見えている最初の要素(図の部品は、前の手順で図を寄せて枠の外に出ていることがあるので、指で押せるものを選ぶ)。
         // 前の手順の送りや図の配置で本文が動いている間に選ぶと、押すまでに別の物の下に入るので、止まってから選ぶ
         await still(() => app.locator("main").evaluate((m) => [m.scrollTop, m.scrollHeight, ...[...m.querySelectorAll("[data-ref]")].slice(0, 20).map((e) => Math.round(e.getBoundingClientRect().top))].join()))
@@ -1675,6 +1682,7 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
           return e.defaultPrevented
         })
         if (blocked) throw new Error("要素でない所の右クリックでブラウザのメニューを止めている")
+        frameSeen.add("menu")
       })
       // 埋め込んだ文法でコードに色が付く(キーワードは primary の色)
       if (await app.locator('main [data-block="diff"]').count())
@@ -2237,9 +2245,20 @@ const checkArchFit = async ([file, width, height], page) => {
     const tips = arch.locator(".react-flow__node-comp:has([data-has-tip])")
     for (let k = 0; k < (await tips.count()); k++) {
       const node = tips.nth(k)
-      await node.scrollIntoViewIfNeeded().catch(() => {})
-      await node.hover({ force: true }).catch(() => {})
-      await page.waitForTimeout(60)
+      // 指を置く所は箱の真ん中。画面の中なら送らずにそのまま動かす(hover は押せるかの確かめと送りが毎回入り、部品の多い図で重い)
+      const at = await node.evaluate((nd) => {
+        const r = nd.getBoundingClientRect()
+        const x = r.left + r.width / 2
+        const y = r.top + r.height / 2
+        return x > 0 && x < innerWidth && y > 0 && y < innerHeight && nd.contains(document.elementFromPoint(x, y)) ? [x, y] : null
+      })
+      if (at) await page.mouse.move(at[0], at[1])
+      else {
+        await node.scrollIntoViewIfNeeded().catch(() => {})
+        await node.hover({ force: true }).catch(() => {})
+      }
+      // 吹き出しが出てから測る(出ない部品は null のまま)
+      await until(() => node.evaluate((nd) => !!nd.querySelector("[data-tip] > div")), 500)
       const hit = await node.evaluate((nd) => {
         const tip = nd.querySelector("[data-tip] > div")
         if (!tip) return null
@@ -2572,9 +2591,10 @@ const checkZoomRelayout = async () => {
   const er = page.locator('main [data-block="er"]').nth(2)
   await er.scrollIntoViewIfNeeded()
   await until(async () => (await er.locator("[data-copy]").count()) > 0, 8000)
-  await page.waitForTimeout(300)
   const view = er.locator("[data-zoom-view]")
   const width = () => er.evaluate((e) => e.querySelector("[data-zoom-view]").offsetWidth)
+  // 元の幅は配置が落ち着いてから測る(箱が出た直後は詰め直しの途中で、重い機械では途中の幅を元の幅と取り違えた)
+  await still(width)
   const w0 = await width()
   await wheelZoom(er.locator('[role="group"][aria-label="ER図"]'), 30)
   if (!(await until(async () => (await width()) > w0 * 1.2, 3000))) fail(`ER 図を縮めても、見える範囲の幅に詰め直さない(幅 ${w0} → ${await width()})`)
@@ -5664,7 +5684,7 @@ const withClipboard = (fn) => () => {
 const jobs = [
   // 全部の文書を1つの組で順に確かめると長いので、文書を分けて別のコンテキストで並べる。通常の表示のライトは全部の部品を大きく見るなど重いので多めに分ける
   // 文書ごとに図の配置を計算し直すのが重いので、全部の文書を開くのは3通りにする(どの確かめをどこで見るかは checkFrame の頭)
-  ...[["top", "light", 8], ["frame(same-origin)", "dark", 3], ["frame(opaque)", "light", 5]].flatMap(([name, scheme, parts]) =>
+  ...[["top", "light", 8], ["frame(same-origin)", "dark", 2], ["frame(opaque)", "light", 3]].flatMap(([name, scheme, parts]) =>
     Array.from({ length: parts }, (_, k) => [`${name} ${scheme} ${k + 1}/${parts}`, () => checkFrame(name, frames[name], scheme, k, parts), smokeHtml]),
   ),
   ["layout", checkLayout],
