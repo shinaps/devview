@@ -4,7 +4,9 @@ import { useState, type ReactNode } from "react"
 import { Change, STRUCK } from "../components/parts"
 import { Prose } from "../components/Markdown"
 import { useFitLayout, ZoomPane } from "../components/ZoomPane"
-import { BOX_TONE, endMark, layoutGraph, LINE_TONE, measureText, type EndMark, type GEdge, type GGroup, type GLaid, type GNode } from "../lib/boxGraph"
+import { BOX_TONE, endMark, layoutGraph, layoutLayers, LINE_TONE, measureText, type EndMark, type GEdge, type GGroup, type GLaid, type GNode } from "../lib/boxGraph"
+import type { Aim } from "../lib/fit"
+import type { Pt } from "../lib/geom"
 import { FONT, rem, textWidth, useFontsVersion } from "../lib/measure"
 import { roundedPath } from "../lib/path"
 import { useSpecData } from "../lib/store"
@@ -58,12 +60,25 @@ type Graph = {
  * 箱と線の図の共通の描き方。箱は HTML(文字を折り返せる)、線と札は SVG。箱に指を置くと、その箱の線とつながる箱だけを強調する。
  * 図は列の幅に合わせて並べ直し(useFitLayout)、最初の表示は縮めない(ZoomPane)
  */
-function GraphView({ label: name, keyText, build }: { label: string; keyText: string; build: () => Graph }) {
+function GraphView({
+  label: name,
+  keyText,
+  build,
+  prefer,
+}: {
+  label: string
+  keyText: string
+  build: () => Graph
+  /** 図の種類ごとの並べ方。返さなければ(列の幅に入らないなど)ふつうの並べ方にする。attach は添付の印の行を足す */
+  prefer?: (aim: Aim, attach: (g: Graph) => Graph) => Promise<(GLaid & { g: Graph }) | undefined>
+}) {
   const fonts = useFontsVersion()
   const views = useSpecData().model.spec.views
   const { ref, laid, onMove } = useFitLayout(`${keyText}:${fonts}`, async (aim) => {
     // 箱の大きさは文字の形で測るので、読み終えてから組み立てる
     await document.fonts?.ready
+    const own = await prefer?.(aim, (g) => withAttach(g, views))
+    if (own) return own
     const g = withAttach(build(), views)
     return { ...(await layoutGraph(g.nodes, g.groups, g.edges, aim)), g }
   })
@@ -422,7 +437,7 @@ function Actor({ name, change }: { name: string; change?: ChangeKind }) {
 
 /** ユースケース図。アクターは人の形で境界の外に、ユースケースは楕円で境界の中に置く。include・extend は破線の矢印と «include»・«extend» */
 function UseCaseView({ u }: { u: UseCaseDiagram }) {
-  const build = (): Graph => {
+  const build = (caseMax = CASE_MAX): Graph => {
     const actors = new Set(u.actors.map((a) => a.id))
     // 線を「ユースケース → アクター」とだけ書いたアクターは、外から呼ばれる側(支払いサービスなど)なので反対側(右・下)の端の層に置く。
     // ほかのアクターは、アクター → ユースケースの線の向きで自然に先の層に来る(先の層に固定すると、汎化の線が入るアクターで ELK が止まる)
@@ -435,7 +450,7 @@ function UseCaseView({ u }: { u: UseCaseDiagram }) {
       }),
       ...u.cases.map((c) => {
         const name = c.name ?? c.id
-        const inner = Math.min(CASE_MAX, textWidth(name, FONT.sm, 500) + 2)
+        const inner = Math.min(caseMax, textWidth(name, FONT.sm, 500) + 2)
         const th = measureText(name, inner, CASE_TEXT) + (c.change ? rem(1.5) : 0)
         // 楕円の中に文字の矩形が入る大きさ(内接する矩形は、楕円の幅・高さの約 0.7 倍)
         const w = Math.ceil(Math.max(inner / 0.72, rem(8)))
@@ -490,7 +505,42 @@ function UseCaseView({ u }: { u: UseCaseDiagram }) {
     })
     return { nodes, groups, edges }
   }
-  return <GraphView label="ユースケース図" keyText={JSON.stringify(u)} build={build} />
+  const actors = new Set(u.actors.map((a) => a.id))
+  /**
+   * 本文の列(縦に流す幅)でも、アクターを左右の列に、ユースケースを境界の中の2列に並べる。ふつうの縦の並べ方では、アクターが上に並び、
+   * ユースケースが include の深さごとに1段1つの階段になって縦に長く、遠いアクターへの線が図の縁を走って境界をまたぐ。
+   * 列は、使う人のアクター・ほかのユースケースから線を受けないユースケース・受けるユースケース・外から呼ばれる側のアクター(served)の順。
+   * 列の幅に入らなければ、ユースケースの名前を狭く折り返して試し、それでも入らなければふつうの並べ方にする
+   */
+  const columns = async (aim: Aim, attach: (g: Graph) => Graph) => {
+    if (aim.dir !== "DOWN") return undefined
+    for (const max of [CASE_MAX, rem(8), rem(7)]) {
+      const g = attach(build(max))
+      // アクターどうしの汎化は同じ列の中の線なので、層の配置に入れず、あとで縦に結ぶ(入れると親と子が別の列に分かれ、図が1列ぶん広がる)
+      const inner = g.edges.filter((e) => actors.has(e.from) && actors.has(e.to))
+      const rest = g.edges.filter((e) => !inner.includes(e))
+      const fed = new Set(rest.filter((e) => !actors.has(e.from) && !actors.has(e.to)).map((e) => (e.flip ? e.from : e.to)))
+      const layers = new Map(g.nodes.map((n) => [n.id, actors.has(n.id) ? (n.layer === "last" ? 3 : 0) : fed.has(n.id) ? 2 : 1]))
+      const L = await layoutLayers(g.nodes, g.groups, rest, { ...aim, dir: "RIGHT" }, layers, rem(2))
+      if (L.width > aim.width - 48) continue
+      const edges = new Map(L.edges)
+      for (const e of inner) {
+        const a = L.nodes.get(e.from)!, b = L.nodes.get(e.to)!
+        const up = b.y < a.y
+        const lo = Math.max(a.x, b.x), hi = Math.min(a.x + a.w, b.x + b.w)
+        const ya = up ? a.y : a.y + a.h, yb = up ? b.y + b.h : b.y
+        // 2人が横に重なればまっすぐ、重ならなければ間の高さで折る
+        const pts: Pt[] =
+          lo + 4 < hi
+            ? [{ x: (lo + hi) / 2, y: ya }, { x: (lo + hi) / 2, y: yb }]
+            : [{ x: a.x + a.w / 2, y: ya }, { x: a.x + a.w / 2, y: (ya + yb) / 2 }, { x: b.x + b.w / 2, y: (ya + yb) / 2 }, { x: b.x + b.w / 2, y: yb }]
+        edges.set(e.id, { pts, labels: [] })
+      }
+      return { ...L, edges, g }
+    }
+    return undefined
+  }
+  return <GraphView label="ユースケース図" keyText={JSON.stringify(u)} build={build} prefer={columns} />
 }
 
 /* ---------------- 要件図 ---------------- */

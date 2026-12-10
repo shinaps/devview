@@ -350,6 +350,216 @@
           "label": "注文する"
         }
       ]
+    },
+    {
+      "id": "reserve-domain",
+      "title": "予約の集約",
+      "boxes": [
+        {
+          "id": "Reservation",
+          "kind": "aggregate",
+          "desc": "1件の予約。",
+          "attrs": [
+            {
+              "name": "status",
+              "type": "ReservationStatus",
+              "vis": "-"
+            },
+            {
+              "name": "heldUntil",
+              "type": "Instant",
+              "vis": "-"
+            }
+          ],
+          "methods": [
+            {
+              "name": "confirm(payment)",
+              "type": "void",
+              "vis": "+"
+            },
+            {
+              "name": "cancel(reason)",
+              "type": "void",
+              "vis": "+"
+            },
+            {
+              "name": "expire(now)",
+              "type": "boolean",
+              "vis": "+"
+            }
+          ]
+        },
+        {
+          "id": "Party",
+          "kind": "value",
+          "in": "Reservation",
+          "attrs": [
+            {
+              "name": "people",
+              "type": "int"
+            },
+            {
+              "name": "note",
+              "type": "String"
+            }
+          ]
+        },
+        {
+          "id": "PaymentHold",
+          "kind": "entity",
+          "in": "Reservation",
+          "attrs": [
+            {
+              "name": "intentId",
+              "type": "String"
+            },
+            {
+              "name": "amount",
+              "type": "Money"
+            }
+          ]
+        },
+        {
+          "id": "ReservationStatus",
+          "kind": "enum",
+          "attrs": [
+            {
+              "name": "HELD"
+            },
+            {
+              "name": "CONFIRMED"
+            },
+            {
+              "name": "CANCELLED"
+            },
+            {
+              "name": "EXPIRED"
+            },
+            {
+              "name": "VISITED"
+            }
+          ]
+        },
+        {
+          "id": "Slot",
+          "kind": "aggregate",
+          "attrs": [
+            {
+              "name": "capacity",
+              "type": "int"
+            },
+            {
+              "name": "startsAt",
+              "type": "Instant"
+            }
+          ]
+        },
+        {
+          "id": "SeatCounter",
+          "kind": "interface",
+          "methods": [
+            {
+              "name": "take(slot)",
+              "type": "boolean"
+            },
+            {
+              "name": "giveBack(slot)",
+              "type": "void"
+            }
+          ]
+        },
+        {
+          "id": "RedisSeatCounter",
+          "attrs": [
+            {
+              "name": "client",
+              "type": "RedisClient",
+              "vis": "-"
+            }
+          ]
+        },
+        {
+          "id": "PaymentGateway",
+          "kind": "interface",
+          "methods": [
+            {
+              "name": "authorize(amount)",
+              "type": "PaymentHold"
+            }
+          ]
+        },
+        {
+          "id": "StripeGateway",
+          "change": "new"
+        },
+        {
+          "id": "ReservationService",
+          "methods": [
+            {
+              "name": "reserve(slot, party)",
+              "type": "Reservation",
+              "vis": "+"
+            }
+          ]
+        }
+      ],
+      "relations": [
+        {
+          "from": "Reservation",
+          "to": "Party",
+          "kind": "composition",
+          "fromMult": "1",
+          "toMult": "1"
+        },
+        {
+          "from": "Reservation",
+          "to": "PaymentHold",
+          "kind": "composition",
+          "fromMult": "1",
+          "toMult": "0..1"
+        },
+        {
+          "from": "Reservation",
+          "to": "ReservationStatus",
+          "kind": "dependency"
+        },
+        {
+          "from": "Reservation",
+          "to": "Slot",
+          "kind": "association",
+          "label": "席を取る",
+          "fromMult": "*",
+          "toMult": "1"
+        },
+        {
+          "from": "RedisSeatCounter",
+          "to": "SeatCounter",
+          "kind": "implements"
+        },
+        {
+          "from": "StripeGateway",
+          "to": "PaymentGateway",
+          "kind": "implements"
+        },
+        {
+          "from": "ReservationService",
+          "to": "SeatCounter",
+          "kind": "dependency",
+          "label": "減らす"
+        },
+        {
+          "from": "ReservationService",
+          "to": "PaymentGateway",
+          "kind": "dependency",
+          "label": "与信"
+        },
+        {
+          "from": "ReservationService",
+          "to": "Reservation",
+          "kind": "dependency",
+          "label": "作る"
+        }
+      ]
     }
   ],
   "usecases": [
