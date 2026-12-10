@@ -237,6 +237,46 @@ const Zone = doc(
   "配置の境界(利用者の端末 / クラウドのアカウントやプロジェクト / リージョン / VPC / 外部 SaaS など)。部品の `zone` で所属させる",
 )
 
+/** 量の良い向き。`lower` は小さいほど良い(費用・遅延・工数)、`higher` は大きいほど良い(処理量・成功率) */
+export const Better = z.enum(["lower", "higher"])
+export type Better = z.infer<typeof Better>
+
+/**
+ * 「¥320k」「1,200万円」「120ms」のような量の文字を、比べるための数にする(読めなければ null)。
+ * 書いたままの文字を出しつつ、増えたか減ったかだけを決めるのに使う。単位(円・ms など)は読み飛ばすので、比べる2つは同じ単位で書く
+ */
+const QTY_SCALE: Record<string, number> = { k: 1e3, K: 1e3, 千: 1e3, M: 1e6, 万: 1e4, B: 1e9, G: 1e9, 億: 1e8 }
+export function quantity(v: string | number | undefined): number | null {
+  if (typeof v === "number") return Number.isFinite(v) ? v : null
+  const m = /^[^\d+\-.]*([-+]?(?:\d[\d,_]*)?\.?\d+)\s*([kKMBG千万億])?/.exec(v?.trim() ?? "")
+  if (!m) return null
+  const n = Number(m[1].replace(/[,_]/g, ""))
+  return Number.isNaN(n) ? null : n * (m[2] ? QTY_SCALE[m[2]] : 1)
+}
+
+/**
+ * 変更前と変更後の量の、良くなったか悪くなったか(1 良くなった / -1 悪くなった / 0 同じか比べられない)。
+ * 向きを書かなければ小さいほど良い(費用・遅延など、構成図で比べたい量の多くがそうなので)
+ */
+export function metricTrend(m: { before?: string | number; after?: string | number; better?: Better }): 1 | -1 | 0 {
+  const a = quantity(m.before)
+  const b = quantity(m.after)
+  if (a === null || b === null || a === b) return 0
+  return (b < a) === ((m.better ?? "lower") === "lower") ? 1 : -1
+}
+
+const Qty = z.union([Text, z.number()])
+/**
+ * 部品の1つの量の変更前後(費用・遅延・処理量など)。費用に限らず、改善で何が変わるかを部品ごとに見せる。
+ * 1つの部品に1つだけ(箱に何行も数字を詰めると、図の線と部品が読めなくなる)
+ */
+const Metric = z.object({
+  label: doc(Text.optional(), "量の名前(例: `月額`・`p95`)。箱で値の前に出す"),
+  before: doc(Qty.optional(), "変更前(例: `¥320k`)。新しく足す部品なら書かない"),
+  after: doc(Qty.optional(), "変更後(例: `¥120k`)。なくす部品なら書かない"),
+  better: doc(Better.optional(), "`lower` 小さいほど良い(既定) / `higher` 大きいほど良い。良くなったら緑、悪くなったら赤で後の値を出す"),
+})
+
 export const Component = z.object({
   id: doc(Id, "英小文字"),
   name: Text,
@@ -253,6 +293,10 @@ export const Component = z.object({
   count: doc(
     z.number().int().min(2).optional(),
     "同じ形の部品がいくつもあるときの数(例: 5つの業務システムなら 5)。1つの箱で描き、名前の後ろに「×5」と出す(箱を N 個並べると図が読めなくなるため)",
+  ),
+  metric: doc(
+    Metric.optional(),
+    "費用など1つの量の変更前後(例: `{ \"label\": \"月額\", \"before\": \"¥320k\", \"after\": \"¥120k\" }`)。箱に「月額 ¥320k → ¥120k」と小さく出し、良くなったか悪くなったかを色で示す。前後は同じ単位で書く",
   ),
   desc: Text.default(""),
   /** 削除(removed)したとき、役目を引き継ぐ要素のID */
@@ -499,12 +543,24 @@ export const Decision = z.object({
 })
 
 /** 未決事項の案。決めてほしい人が案を比べられるよう、長所と短所を1文ずつ */
-const QuestionOption = z.object({ title: Text, pros: doc(Text.optional(), "長所(1文)"), cons: doc(Text.optional(), "短所(1文)") })
+const QuestionOption = z.object({
+  title: Text,
+  pros: doc(Text.optional(), "長所(1文)"),
+  cons: doc(Text.optional(), "短所(1文)"),
+  values: doc(z.record(Text, z.number()).optional(), "比べる数(例: `{ \"月額\": 320000, \"工数\": 5 }`)。名前は問いの metrics に書いたもの。数のまま書く(桁区切りと単位は表が付ける)"),
+})
+/** 案を比べる数の項目。案を横に並べた表の行になる */
+const QuestionMetric = z.object({
+  name: doc(Text, "項目の名前(案の values の名前)"),
+  unit: doc(Text.optional(), "単位(例: `円`・`人日`・`ms`)。表の項目名の横に出す"),
+  better: doc(Better.optional(), "`lower` 小さいほど良い / `higher` 大きいほど良い。書くと表でいちばん良い値を強調する"),
+})
 export const Question = z.object({
   id: doc(Id, "Q-n"),
   target: doc(Id.optional(), "関係する要素の ID(事業の判断など、合う要素がなければ書かない)"),
   text: Text,
   options: doc(z.array(QuestionOption), "案(比べてほしい選択肢)。カードに案ごとの長所・短所を並べる").default([]),
+  metrics: doc(z.array(QuestionMetric).default([]), "案を数で比べる項目(月額・工数・遅延など)。案の values と合わせて書くと、カードに案を横に並べた表を出す"),
   recommend: doc(z.number().int().min(1).optional(), "推す案の番号(options の1から)。カードで推す案に印を付ける"),
   reason: doc(Text.optional(), "推す理由(1〜2文)。recommend と一緒に書く。カードで推す案のそばに出す"),
   owner: doc(Text.optional(), "決める人か役割(例: `PM`・`山田`)。カードの見出しの下に出す"),
@@ -1459,6 +1515,12 @@ export function validate(raw: unknown): Validation {
   spec.questions.forEach((q, i) => !q.options.length && /か[、,].+か[。?？]?\s*$/.test(q.text) && warnings.push({ path: `questions.${i}`, message: `${q.id} は案を選ばせる問いです。案を options(title・pros・cons)に、推す案を recommend に書くと、カードで比べられます` }))
   // 推す理由は推す案のそばに出すので、推す案がないと置き場所がない
   spec.questions.forEach((q, i) => q.reason && !q.recommend && warnings.push({ path: `questions.${i}.reason`, message: `${q.id} に推す理由(reason)がありますが、推す案(recommend)がありません` }))
+  // 項目に書いていない名前の数は表に出ない(書き間違いで黙って消えないように知らせる)
+  spec.questions.forEach((q, i) =>
+    q.options.forEach((o, j) =>
+      Object.keys(o.values ?? {}).forEach((k) => !q.metrics.some((m) => m.name === k) && warnings.push({ path: `questions.${i}.options.${j}.values`, message: `${q.id} の案${j + 1}の "${k}" は metrics にありません。metrics に { "name": "${k}" } を書くと、案を比べる表に出ます` })),
+    ),
+  )
   spec.questions.forEach((q, i) => need(!q.recommend || q.recommend <= q.options.length, `questions.${i}.recommend`, `推す案の番号 ${q.recommend} に当たる案がありません(options は ${q.options.length} 個)`))
 
   // フィールドは1行に1つ。配列は type で示し、中身は fields に入れ子で書く(ビューアが木で描く)

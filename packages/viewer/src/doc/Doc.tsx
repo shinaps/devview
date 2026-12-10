@@ -1,4 +1,4 @@
-import { embedGroups, LIST_KINDS, parseDoc, parseInlineArch, type DocBlock, type ListKind, type Story } from "@shinaps/devview-schema"
+import { embedGroups, LIST_KINDS, parseDoc, parseInlineArch, type DocBlock, type ListKind, type Question, type Story } from "@shinaps/devview-schema"
 import { CalendarClock, Lightbulb, UserRound } from "lucide-react"
 import { createContext, Fragment, useContext, useMemo, useRef, useState, type ReactNode } from "react"
 import { Card, CardHead, Checks, chipsClass, CodeBlock, PhaseTag, RefChip, RowId } from "../components/parts"
@@ -6,6 +6,7 @@ import { CodeFence } from "../components/CodeFence"
 import { Toc } from "../components/Shell"
 import { ASSUMPTIONS_HEAD, autoSections, docText, outline, QUESTIONS_HEAD } from "../lib/doc"
 import { cn } from "@/lib/utils"
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Heading, Markdown, Prose } from "../components/Markdown"
 import { Expand } from "../components/Expand"
 import { ScopedSpec, useSpecData } from "../lib/store"
@@ -433,11 +434,59 @@ function QuestionCard({ id }: { id: string }) {
             })}
           </ol>
         )}
+        {q.metrics.length > 0 && q.options.length > 0 && <OptionTable q={q} />}
         {/* 推す案がない(check が知らせる)ときも、書いた理由は捨てずに出す */}
         {!(q.recommend && q.recommend <= q.options.length) && reason && <p className="text-sm">{reason}</p>}
         {q.target && <Targets ids={[q.target]} />}
       </div>
     </Card>
+  )
+}
+
+/**
+ * 案を数で比べる表。案を横に、項目を縦に並べる(案ごとのカードに数を散らすと、同じ項目を見比べるのに目が上下に飛ぶ)。
+ * 数は右揃え・桁区切り・等幅の数字で桁をそろえ、良い向き(better)を書いた項目はいちばん良い値を強調する(並んだら全部)。
+ * 案が多いときは表だけを横に送る
+ */
+function OptionTable({ q }: { q: Question }) {
+  return (
+    <Table data-option-table className="w-auto min-w-full">
+      <TableHeader>
+        <TableRow>
+          <TableHead />
+          {q.options.map((o, i) => (
+            <TableHead key={i} data-option-head={i + 1} className={cn("min-w-28 max-w-64 text-right align-bottom whitespace-normal", q.recommend === i + 1 && "bg-primary-soft")}>
+              <span className="block font-mono text-fine text-faint">案{i + 1}</span>
+              <span className="block text-sm font-semibold text-ink">{o.title}</span>
+            </TableHead>
+          ))}
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {q.metrics.map((m) => {
+          const vals = q.options.map((o) => o.values?.[m.name])
+          const nums = vals.filter((v): v is number => v !== undefined)
+          const best = m.better && new Set(nums).size > 1 ? (m.better === "lower" ? Math.min(...nums) : Math.max(...nums)) : undefined
+          return (
+            <TableRow key={m.name} data-metric-row={m.name}>
+              <TableCell className="font-medium whitespace-nowrap">
+                {m.name}
+                {m.unit && <span className="ml-1 font-normal text-muted-foreground">({m.unit})</span>}
+              </TableCell>
+              {vals.map((v, i) => (
+                <TableCell
+                  key={i}
+                  data-best={v !== undefined && v === best ? "" : undefined}
+                  className={cn("text-right whitespace-nowrap tabular-nums", q.recommend === i + 1 && "bg-primary-soft", v !== undefined && v === best && "font-bold text-new")}
+                >
+                  {v === undefined ? <span className="text-faint">—</span> : v.toLocaleString("ja-JP")}
+                </TableCell>
+              ))}
+            </TableRow>
+          )
+        })}
+      </TableBody>
+    </Table>
   )
 }
 

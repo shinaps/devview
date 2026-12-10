@@ -907,6 +907,32 @@ tRPC・GraphQL・gRPC のような手続き名で呼ぶ API は、`method` に `
   "recommend": 1, "reason": "iPhone の利用者が多く、書き出し直しの手間で投稿をやめる人を減らしたいため。" }
 ```
 
+案を月額・工数・遅延などの数で比べるときは、問いに `metrics`(項目の `name`・`unit`・`better`)を、案ごとに `values`(項目の名前と数)を書きます。カードに案を横に並べた表が出て、数は右揃え・桁区切りで並び、`better` に `lower`(小さいほど良い)か `higher`(大きいほど良い)を書いた項目は、いちばん良い値が緑の太字になります。推す案の列には色が付きます。数は桁区切りや単位を付けずに数のまま書きます。
+
+```devview Q-9
+```
+
+````markdown
+```devview Q-9
+```
+````
+
+```json
+{ "id": "Q-9", "text": "サムネイルをどこで作るか。",
+  "metrics": [
+    { "name": "月額", "unit": "円", "better": "lower" },
+    { "name": "工数", "unit": "人日", "better": "lower" },
+    { "name": "p95", "unit": "ms", "better": "lower" },
+    { "name": "処理量", "unit": "枚/秒", "better": "higher" }
+  ],
+  "options": [
+    { "title": "今の Worker で作る", "values": { "月額": 1280000, "工数": 0, "p95": 950, "処理量": 40 } },
+    { "title": "画像変換のサービスに任せる", "values": { "月額": 420000, "工数": 5, "p95": 320, "処理量": 400 } },
+    { "title": "キューで後から作る", "values": { "月額": 160000, "工数": 12, "p95": 2400, "処理量": 400 } }
+  ],
+  "recommend": 2, "reason": "月額と待ち時間の両方を小さくでき、手間も1週間で済むため。" }
+```
+
 決めてもらう案は `options` に書きます。3つ以上の観点で並べて比べる一覧は表、2つの状態を左右に見せるのは左右の比較(`compare`)にします。
 
 ## 一覧
@@ -1008,6 +1034,44 @@ tRPC・GraphQL・gRPC のような手続き名で呼ぶ API は、`method` に `
     {"from": "web", "to": "idp", "label": "ログイン", "change": "new"},
     {"from": "api", "to": "bus", "label": "出来事を流す", "async": true},
     {"from": "bus", "to": "jobs", "label": "配る", "async": true}
+  ]
+}
+```
+````
+
+### 部品の量の変更前後
+
+費用など、改善で部品ごとに変わる1つの量は、部品に `metric` を書くと、箱に「月額 ¥320k → ¥120k」と出ます。量の名前は `label` に、変更前の値は `before` に、変更後の値は `after` に書きます。後の値は、良くなったら緑、悪くなったら赤です。`better` は `lower`(小さいほど良い。既定)か `higher`(大きいほど良い)で、前後は同じ単位で書きます。新しく足す部品は `after` だけ、なくす部品は `before` だけを書くと、矢印なしでその値だけが出ます。箱の幅に入らなければ折り返して箱を縦に伸ばします。
+
+```devview
+{
+  "components": [
+    {"id": "web", "name": "Web", "kind": "browser", "tech": "React"},
+    {"id": "api", "name": "API", "kind": "worker", "tech": "EKS", "change": "modified", "metric": {"label": "月額", "before": "¥320k", "after": "¥120k"}},
+    {"id": "nat", "name": "NAT", "kind": "gateway", "tech": "NAT ゲートウェイ", "change": "modified", "metric": {"label": "月額(本番と検証の環境の合計・税込み)", "before": "¥1,280,000", "after": "¥2,150,000"}},
+    {"id": "cache", "name": "キャッシュ", "kind": "cache", "tech": "ElastiCache", "change": "new", "metric": {"label": "ヒット率", "after": "92%", "better": "higher"}}
+  ],
+  "connections": [
+    {"from": "web", "to": "api", "label": "呼ぶ"},
+    {"from": "api", "to": "nat", "label": "外へ出る"},
+    {"from": "api", "to": "cache", "label": "読む"}
+  ]
+}
+```
+
+````markdown
+```devview
+{
+  "components": [
+    {"id": "web", "name": "Web", "kind": "browser", "tech": "React"},
+    {"id": "api", "name": "API", "kind": "worker", "tech": "EKS", "change": "modified", "metric": {"label": "月額", "before": "¥320k", "after": "¥120k"}},
+    {"id": "nat", "name": "NAT", "kind": "gateway", "tech": "NAT ゲートウェイ", "change": "modified", "metric": {"label": "月額(本番と検証の環境の合計・税込み)", "before": "¥1,280,000", "after": "¥2,150,000"}},
+    {"id": "cache", "name": "キャッシュ", "kind": "cache", "tech": "ElastiCache", "change": "new", "metric": {"label": "ヒット率", "after": "92%", "better": "higher"}}
+  ],
+  "connections": [
+    {"from": "web", "to": "api", "label": "呼ぶ"},
+    {"from": "api", "to": "nat", "label": "外へ出る"},
+    {"from": "api", "to": "cache", "label": "読む"}
   ]
 }
 ```
