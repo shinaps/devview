@@ -257,3 +257,36 @@ export async function checkLineCharts({ failures }, page) {
   if (!r.length) fail("折れ線グラフがない(確かめられない)")
   for (const c of r) for (const m of c.out) fail(`「${c.legend}」: ${m}`)
 }
+
+/** 円グラフの引き出し線: 平行に並ぶ線(縦どうし・横どうし)は 6px 以上離れる(詰まると、どの線がどの区切りか追えない) */
+export async function checkPieLeaders({ failures }, page) {
+  const fail = (m) => failures.push(`[データ ${page.viewportSize().width}] ${m}`)
+  const r = await page.evaluate(() => {
+    const out = []
+    let n = 0
+    for (const svg of window.__section("pie").flatMap((e) => [...e.querySelectorAll('[data-figure="pie"] svg')])) {
+      const segs = [...svg.querySelectorAll("[data-pie-leader]")].flatMap((pl) => {
+        const pts = pl.getAttribute("points").trim().split(/\s+/).map((q) => q.split(",").map(Number))
+        return pts.slice(1).map((q, i) => ({ who: pl.dataset.pieLeader, a: pts[i], b: q }))
+      })
+      n += segs.length
+      const len = (s) => Math.hypot(s.b[0] - s.a[0], s.b[1] - s.a[1])
+      const horiz = segs.filter((s) => Math.abs(s.a[1] - s.b[1]) < 0.5 && len(s) > 1)
+      const vert = segs.filter((s) => Math.abs(s.a[0] - s.b[0]) < 0.5 && len(s) > 1)
+      const overlap = (a0, a1, b0, b1) => Math.min(Math.max(a0, a1), Math.max(b0, b1)) - Math.max(Math.min(a0, a1), Math.min(b0, b1)) > 1
+      for (let i = 0; i < horiz.length; i++)
+        for (let j = i + 1; j < horiz.length; j++) {
+          const [p, q] = [horiz[i], horiz[j]]
+          if (p.who !== q.who && overlap(p.a[0], p.b[0], q.a[0], q.b[0]) && Math.abs(p.a[1] - q.a[1]) < 5.9) out.push(`横の線「${p.who}」と「${q.who}」が ${Math.abs(p.a[1] - q.a[1]).toFixed(1)}px しか離れない`)
+        }
+      for (let i = 0; i < vert.length; i++)
+        for (let j = i + 1; j < vert.length; j++) {
+          const [p, q] = [vert[i], vert[j]]
+          if (p.who !== q.who && overlap(p.a[1], p.b[1], q.a[1], q.b[1]) && Math.abs(p.a[0] - q.a[0]) < 5.9) out.push(`縦の線「${p.who}」と「${q.who}」が ${Math.abs(p.a[0] - q.a[0]).toFixed(1)}px しか離れない`)
+        }
+    }
+    return { out, n }
+  })
+  if (!r.n) fail("円グラフの引き出し線がない(確かめられない)")
+  for (const m of r.out) fail(`円グラフの引き出し線: ${m}`)
+}
