@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react"
 import { Braces, CircleHelp, Copy, Database, Hash, Lightbulb, TextSearch, Users, Workflow, Zap } from "lucide-react"
+import { DIAGRAM_ICON } from "../doc/BoxDiagrams"
 import { CommandDialog, Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command"
 import { jumpToHeading, outline } from "../lib/doc"
 import { KIND, type RefKind } from "../lib/model"
@@ -40,7 +41,7 @@ function docTexts(): { el: HTMLElement; text: string }[] {
 }
 
 /** 検索に出す種類と並び(ゾーンは出さない)。部品は種類ごとのアイコンで出す */
-const KIND_ICON2 = { component: Workflow, story: Users, flow: Workflow, endpoint: Braces, table: Database, bucket: Database, decision: Lightbulb, impact: Zap, question: CircleHelp }
+const KIND_ICON2 = { component: Workflow, story: Users, flow: Workflow, endpoint: Braces, table: Database, bucket: Database, decision: Lightbulb, impact: Zap, question: CircleHelp, ...DIAGRAM_ICON }
 
 /** 部分一致で絞り込む(cmdk 既定のあいまい一致だと無関係な候補が残る)。 */
 const filter = (_value: string, search: string, keywords?: string[]) => ((keywords ?? []).join("\n").toLowerCase().includes(search.trim().toLowerCase()) ? 1 : 0)

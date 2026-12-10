@@ -21,6 +21,7 @@ import { BucketCard, TableCard } from "./Data"
 import { ImpactCard } from "./Impacts"
 import { FocusCard, ReviewList, ReviewSummary } from "./Review"
 import { EndpointCard, FlowBlock } from "./Flow"
+import { BoxDiagram } from "./BoxDiagrams"
 
 /**
  * 画面そのもの。エージェントが人に見せたいことを読む順に書いた Markdown を上から描き、間に部品(API・テーブル・影響・見るべき所・
@@ -336,6 +337,11 @@ function Embed({ id }: { id: string }) {
       return <DecisionCard id={id} />
     case "question":
       return <QuestionCard id={id} />
+    case "model":
+    case "usecase":
+    case "requirement":
+    case "activity":
+      return <BoxDiagram id={id} kind={ref.kind} />
   }
 }
 

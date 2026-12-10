@@ -1,4 +1,6 @@
 import { z } from "zod"
+import { Activity, checkDiagrams, ClassModel, RequirementDiagram, UseCaseDiagram } from "./diagrams.ts"
+export * from "./diagrams.ts"
 
 /**
  * 設計スペックのスキーマ。ビューアと CLI の両方がこれを使う。
@@ -597,6 +599,11 @@ export const Spec = z.object({
   questions: z.array(Question).default([]),
   assumptions: doc(z.array(Text), "前提(文字列)。文書に `` ```devview assumptions `` を置けばその所に、置かなければ文書の終わりに「前提」として必ず出るので、本文に書き写さない").default([]),
   review: Review.optional(),
+  // 箱と線の図(diagrams.ts)。どれも1つの図が1つの要素で、文書に ```devview <id> で置く
+  models: doc(z.array(ClassModel), "クラス図・ドメインモデル・オブジェクト図").default([]),
+  usecases: doc(z.array(UseCaseDiagram), "ユースケース図").default([]),
+  requirements: doc(z.array(RequirementDiagram), "要件図").default([]),
+  activities: doc(z.array(Activity), "アクティビティ図(泳ぎ線)").default([]),
   // 文書(Markdown)。エージェントは JSON の中ではなく、同じ名前の .md(<id>.md)に書き、CLI が読み込んでここに入れる。
   // 長い Markdown を JSON の文字列に入れると、改行や引用符の書き方で崩れやすいため
   doc: internal(Text.optional()),
@@ -697,6 +704,10 @@ const ELEMENTS = [
   { section: "decisions", kind: "decision", key: "id", list: (s: Spec) => s.decisions },
   { section: "impacts", kind: "impact", key: "id", list: (s: Spec) => s.impacts },
   { section: "questions", kind: "question", key: "id", list: (s: Spec) => s.questions },
+  { section: "models", kind: "model", key: "id", list: (s: Spec) => s.models },
+  { section: "usecases", kind: "usecase", key: "id", list: (s: Spec) => s.usecases },
+  { section: "requirements", kind: "requirement", key: "id", list: (s: Spec) => s.requirements },
+  { section: "activities", kind: "activity", key: "id", list: (s: Spec) => s.activities },
 ] as const
 export type ElementKind = (typeof ELEMENTS)[number]["kind"]
 
@@ -1349,6 +1360,7 @@ export function validate(raw: unknown): Validation {
   }
 
   unknownKeys(raw, spec, "", warnings)
+  checkDiagrams(spec, errors, warnings)
 
   spec.components.forEach((c, i) => {
     if (c.zone) need(zones.has(c.zone), `components.${i}.zone`, `zone "${c.zone}" がありません`)
