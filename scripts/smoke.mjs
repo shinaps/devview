@@ -3408,6 +3408,10 @@ const checkErLayout = async (shared) => {
     }),
   )
   if (orphans.length) fail(`説明の最後の行に1〜2字だけが落ちる(${orphans.slice(0, 4).join(" / ")})`)
+  // ER 図の線の色は、線の端の印(1対1か・NULL を許すか)が変わるときだけ。索引を足しただけの外部キー(photos.user_id)の線は灰のまま
+  const tinted = await page.evaluate(() => [...document.querySelectorAll('main [data-block="er"] g[data-rel="photos.user_id"]')].map((g) => g.dataset.change ?? ""))
+  if (!tinted.length) fail("索引を足した外部キー photos.user_id の線がカタログの ER 図に見つからない")
+  if (tinted.some(Boolean)) fail(`索引を足しただけの外部キーの線に変更の色が付く(${tinted.join(" ")})`)
   // 構成図の箱の実装レビューの印と凡例が合うかは、構成図の確かめ(checkArch)が図ごとに見る(カタログの構成図には「設計と違う」「未実装」の印が出ないため)
   // クラス図の変えた多重度は、前の値を取り消し線で添える(「* → 0..1」と矢印で並べると、両端の多重度が1か所に並んだように読める)
   const multArrow = await page.evaluate(() => [...document.querySelectorAll("main [data-label='tail'], main [data-label='head']")].map((t) => t.textContent).filter((t) => t.includes("→")))
@@ -3692,8 +3696,10 @@ const checkDecide = async () => {
   const left = await text(er.locator('[data-cell="before:role"]'))
   const right = await text(er.locator('[data-cell="after:role"]'))
   if (!left.includes("is_admin") || left.includes("role")) fail(`名前を変えた列の変更前が前の名前で出ない(${left})`)
-  // 変更後の側は今の名前で、横に前の名前を「← is_admin」と添える(左右に並ぶだけだと削除と追加に見える)
-  if (!right.includes("role") || right.replace("← is_admin", "").includes("is_admin") || !right.includes("← is_admin")) fail(`名前を変えた列の変更後が「今の名前 ← 前の名前」で出ない(${right})`)
+  // 変更後の側は今の名前だけ。改名は同じ行の左右の名前と ~ で読めるので、「← is_admin」を重ねて添えない
+  if (!right.includes("role") || right.includes("is_admin")) fail(`名前を変えた列の変更後が今の名前だけで出ない(${right})`)
+  // 名前に指を置くと、名前の変更と読める
+  if (!(await er.locator('[data-renamed="after"][title^="名前を変更"]').count())) fail("名前を変えた列の名前に指を置いても、名前の変更と出ない")
   if (!(await er.locator('[data-renamed="before"] [data-changed="name"]').count())) fail("名前を変えた列の名前が強調されない")
   await ctx.close()
 }
@@ -4739,10 +4745,9 @@ const checkSaga = async () => {
     }
     // 節の見出し(##)の上の余白は、文書の終わりに足す「前提」もほかと同じ
     const tops = [...document.querySelectorAll("main article [data-heading][data-level='2']")].slice(1).map((h) => `${h.textContent}:${getComputedStyle(h).marginTop}`)
-    const renamed = document.querySelector("main [data-block='er'] [data-renamed='after'] [data-renamed-from]")
-    const name = renamed?.parentElement
+    const renamed = document.querySelector("main [data-block='er'] [data-renamed='after']")?.textContent.match(/←.*/)?.[0]
     const atLine = [...document.querySelectorAll("main article [data-ref='R-1'] figure")].map((f) => `${f.querySelectorAll("[data-at-line]").length}:${!!f.querySelector("[data-line-outside]")}`)
-    return { events, same, alertChips, tall, broken, tops, renamed: renamed?.textContent ?? "", renamedFits: !!name && name.scrollWidth <= name.clientWidth + 1, atLine }
+    return { events, same, alertChips, tall, broken, tops, renamed: renamed ?? "", atLine }
   }, spec)
   if (!r.events.length) fail("イベントのカードがない")
   for (const e of r.events) {
@@ -4758,7 +4763,8 @@ const checkSaga = async () => {
   if (r.tall.length) fail(`文の中のチップが行より高い(${r.tall.join(", ")})`)
   if (r.broken.length) fail(`表の識別子が途中で折れるか、セルからはみ出す(${r.broken.join(", ")})`)
   if (new Set(r.tops.map((t) => t.split(":").pop())).size > 1) fail(`節の見出しの上の余白がそろわない(${r.tops.join(" / ")})`)
-  if (!r.renamed.includes("← is_confirmed") || !r.renamedFits) fail(`ER図で名前を変えた列の横に前の名前が出ないか、切れる(${r.renamed})`)
+  // 改名は同じ行の左右の名前と ~ で読めるので、今の側に「← 前の名前」を重ねて添えない(1つの改名に印が5つ付いていた)
+  if (r.renamed) fail(`ER図で名前を変えた列の今の側に、前の名前を重ねて添えている(${r.renamed})`)
   if (r.atLine.join() !== "1:false,0:true") fail(`差分の見出しの行番号の行が強調されないか、外なのに知らせない(${r.atLine.join()})`)
 
   // 構成図と手順図の部品の影響の札を押すと、その影響のカードへ移る(実際のマウスで、最初の ID の文字の上を押す。要素の click() だと、押せない札でも通る)
