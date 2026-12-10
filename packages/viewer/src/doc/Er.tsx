@@ -273,8 +273,12 @@ async function layout(tables: Table[], rels: Rel[], aim: Plan, stores: Map<strin
     wires.sort((a, b) => level(a) - level(b) || near.get(a.group)! - near.get(b.group)! || a.group.localeCompare(b.group) || dist(a) - dist(b))
     const right = Math.max(0, ...rects.map((r) => r.x + r.w))
     const bottom = Math.max(0, ...rects.map((r) => r.y + r.h))
-    // 線を通す範囲は列の幅まで(広い箱の脇が狭ければ、線のまっすぐな部分を短くして中に収める)
-    const room = Math.max(aim.width - 2 * MARGIN, right)
+    // 線を通す範囲は列の幅まで。線のつく箱が列の幅いっぱいで、どちらの脇にも端の印と札の入る幅(ROOM)がなければ、右の脇の分だけ列の外へ広げる
+    // (まっすぐな部分を短くして中に収めると、印と札が曲がり角の先の枠の外へはみ出す。図は列より広くなり、枠の中を横に送って見る)
+    const col = aim.width - 2 * MARGIN
+    const wired = new Set(ties.flatMap((t) => [t.a, t.b]))
+    const tight = names.some((n, i) => wired.has(n) && rects[i].x < STUB + WIRE_CELL && col - (rects[i].x + rects[i].w) < STUB + WIRE_CELL)
+    const room = Math.max(col, right + (tight ? ROOM : 0))
     const routed = routeWires(rects, wires, { x: 0, y: -GAP_Y, w: room, h: bottom + 2 * GAP_Y }, { stub: STUB, detour: DETOUR })
     const bends = [...routed.values()].reduce((s, ps) => s + Math.max(0, ps.length - 2), 0)
     return { names, rects, routed, bends, bottom }
@@ -285,7 +289,19 @@ async function layout(tables: Table[], rels: Rel[], aim: Plan, stores: Map<strin
   const packed = route(place(tables, rels, sizes, aim, []))
   const { names, rects, routed } = packed.bends < aligned.bends || (packed.bends === aligned.bends && packed.bottom < aligned.bottom) ? packed : aligned
   // 箱と線の全体を、余白を付けて左上から置く
-  const pts = [...routed.values()].flat()
+  // 線の両端の札(親の側の「1」「0..1」、子の側の「1」「N」)は、箱から線に沿って置き(RelLine)、まっすぐな部分の先へ横に広がることがあるので、その分も図の範囲に入れる
+  const byId = new Map(rels.map((r) => [r.id, r]))
+  const reach = (text: string, at: number) => at + textWidth(text, FONT.fine, 600) / 2 + 2
+  const labels = [...routed].flatMap(([id, ps]) => {
+    const r = byId.get(id)
+    if (!r || ps.length < 2) return []
+    const ends = [
+      { p: ps[0], q: ps[1], d: reach(r.optional ? "0..1" : "1", r.optional ? END + rem(0.5) : END) },
+      { p: ps[ps.length - 1], q: ps[ps.length - 2], d: reach(r.one ? "1" : "N", END) },
+    ]
+    return ends.filter((e) => Math.abs(e.q.y - e.p.y) < 0.5).map((e) => ({ x: e.p.x + Math.sign(e.q.x - e.p.x) * e.d, y: e.p.y }))
+  })
+  const pts = [...routed.values()].flat().concat(labels)
   const minX = Math.min(...rects.map((r) => r.x), ...pts.map((p) => p.x)) - MARGIN
   const minY = Math.min(...rects.map((r) => r.y), ...pts.map((p) => p.y)) - MARGIN
   const maxX = Math.max(...rects.map((r) => r.x + r.w), ...pts.map((p) => p.x)) + MARGIN
@@ -301,7 +317,9 @@ const GAP_Y = rem(3)
 /** 線が箱からまっすぐ出る長さ。端の印と「1」「N」の札を、線の曲がり角にかからない所に置く */
 const STUB = END + rem(0.5)
 /** 横に何も並ばない箱の脇に、線を通すのに要る幅 */
-const ROOM = STUB + rem(1)
+const ROOM = STUB + rem(1.5)
+/** 線を引く升の大きさ(lib/wire)。辺から出す升は、まっすぐな部分(STUB)の先にもう1升要る */
+const WIRE_CELL = 8
 /** 線が両端の箱を囲む矩形からはみ出してよい量。これより遠回りする線は作らない(図の外周を大回りしないため) */
 const DETOUR = rem(4)
 /** 図の外側の余白。枠(ZoomPane)にも余白があるので、ここは小さくし、広い箱の脇に線を通す幅を残す */
@@ -494,7 +512,9 @@ function place(tables: Table[], rels: Rel[], sizes: Map<string, { w: number; h: 
   const cols = orderColumns(best.cols, rels, best.groups)
   const ys = alignRows(cols, h, ties)
   const colW = cols.map((c) => Math.max(...c.map(w)))
-  let x = (hard - colW.reduce((a, b) => a + b, 0) - (colW.length - 1) * GAP_X) / 2
+  // 列の並びは真ん中に置く。両脇に線を通す幅がなければ、右の脇だけでも空ける(広い箱の積みと同じ)
+  const total = colW.reduce((a, b) => a + b, 0) + (colW.length - 1) * GAP_X
+  let x = Math.max(0, Math.min((hard - total) / 2, hard - total - ROOM))
   const top = y
   cols.forEach((c, i) => {
     for (const n of c) {
@@ -619,7 +639,7 @@ function along(pts: Pt[], end: "start" | "end") {
  * 1本の関係の線と、両端の印。親(参照される側)の端は、必ずいるなら2本線、いなくてもよいなら1本線と丸。
  * 子(外部キーの側)の端は、多なら三叉、1対1なら1本線。記号を知らなくても読めるよう「1」「N」「0..1」も添える
  */
-function RelLine({ r, pts, state, parent, tone }: { r: Rel; pts: Pt[]; state: "on" | "dim" | "idle"; parent?: { optional: boolean; label: string }; tone?: ChangeKind }) {
+function RelLine({ r, pts, state, parent, tone, onHover }: { r: Rel; pts: Pt[]; state: "on" | "dim" | "idle"; parent?: { optional: boolean; label: string }; tone?: ChangeKind; onHover: (on: boolean) => void }) {
   const s = along(pts, "start")
   const e = along(pts, "end")
   const t = rem(0.4375)
@@ -640,6 +660,8 @@ function RelLine({ r, pts, state, parent, tone }: { r: Rel; pts: Pt[]; state: "o
       {/* なくなる関係は点線にして、今もある線と見分ける */}
       <path d={roundedPath(pts, rem(0.75))} fill="none" stroke="currentColor" strokeWidth={state === "on" ? 2 : 1.5} strokeDasharray={tone === "removed" ? "5 4" : undefined} />
       <path d={parentMark + childMark} fill="none" stroke="currentColor" strokeWidth={1.5} />
+      {/* 指を置きやすいよう、見えない太い線で受ける */}
+      <path data-rel-hit d={roundedPath(pts, rem(0.75))} fill="none" stroke="transparent" strokeWidth={12} pointerEvents="stroke" onPointerEnter={() => onHover(true)} onPointerLeave={() => onHover(false)} />
       {parent?.optional && <circle cx={s.at(rem(1.125)).x} cy={s.at(rem(1.125)).y} r={rem(0.25)} className="fill-panel" stroke="currentColor" strokeWidth={1.5} />}
       {parent && (
         <text x={pl.x} y={pl.y} textAnchor="middle" {...HALO} className={cn("text-fine font-semibold", state === "on" ? "fill-primary" : "fill-muted-foreground")}>
@@ -676,7 +698,13 @@ function ColumnDesc({ c, x }: { c: Column; x: number }) {
   )
 }
 
-function TableBox({ b, dim, onHover }: { b: Box; dim: boolean; onHover: (on: boolean) => void }) {
+/**
+ * 指を置いている所。テーブル(t:名前)・列(c:テーブル.列)・関係の線(r:線の id)。テーブルならそのテーブルの線を、列ならその列から出る・入る線を、
+ * 線ならその線だけを光らせ、ほかを薄くする(構成図と同じ動き。線が多いと、どれがどこへ行くか追えないため)
+ */
+type Hover = string | null
+
+function TableBox({ b, dim, onHover }: { b: Box; dim: boolean; onHover: (h: Hover) => void }) {
   const { t } = b
   const tc = t.change
   const { model } = useSpecData()
@@ -687,8 +715,11 @@ function TableBox({ b, dim, onHover }: { b: Box; dim: boolean; onHover: (on: boo
       data-split={b.split ? "" : undefined}
       data-col-change={t.columns.some((c) => c.change) ? "" : undefined}
       data-table-change={tc}
-      onPointerEnter={() => onHover(true)}
-      onPointerLeave={() => onHover(false)}
+      onPointerOver={(e) => {
+        const col = (e.target as HTMLElement).closest<HTMLElement>("[data-col]")?.dataset.col
+        onHover(col ? `c:${t.name}.${col}` : `t:${t.name}`)
+      }}
+      onPointerLeave={() => onHover(null)}
       className={cn(
         // 並べ直したとき(枠の幅が変わったとき)は、箱が新しい位置へ動く
         "absolute overflow-hidden rounded-xl border bg-raised shadow-xs transition-[left,top,opacity] duration-300 motion-reduce:transition-none",
@@ -853,8 +884,26 @@ function SplitRows({ t, s, descX }: { t: Table; s: Split; descX: number }) {
 }
 
 /** テーブルの箱と線を、配置で決めた位置に描く */
-function ErCanvas({ laid, rels, hover, setHover }: { laid: Laid; rels: Rel[]; hover: string | null; setHover: (h: string | null) => void }) {
-  const touches = (r: Rel) => hover !== null && (r.from === hover || r.to === hover)
+function ErCanvas({ laid, rels, hover, setHover }: { laid: Laid; rels: Rel[]; hover: Hover; setHover: (h: Hover) => void }) {
+  // 線が入る列(参照先の列。書いていなければ主キー)
+  const target = (r: Rel) => {
+    const t = laid.boxes.get(r.to)?.t
+    return r.toCol ?? t?.columns.find((c) => columnKeys(c).includes("PK"))?.name
+  }
+  const touches = (r: Rel) => {
+    if (hover === null) return false
+    const [kind, v] = [hover.slice(0, 1), hover.slice(2)]
+    if (kind === "r") return r.id === v
+    if (kind === "t") return r.from === v || r.to === v
+    return `${r.from}.${r.fromCol}` === v || `${r.to}.${target(r)}` === v
+  }
+  // 線に指を置いていない列(関係のない列)は、テーブルに置いたのと同じにする
+  const lit = rels.filter(touches)
+  if (hover?.startsWith("c:") && !lit.length) {
+    const table = hover.slice(2, hover.lastIndexOf("."))
+    lit.push(...rels.filter((r) => r.from === table || r.to === table))
+  }
+  const on = (r: Rel) => lit.includes(r)
   // 同じ列(同じ点)から出る線の束ごとに、親の端の印と札を1つにまとめる。いなくてもよい線と必ずいる線が混ざるときは札に両方を書く
   const parents = new Map<Rel, { optional: boolean; label: string }>()
   const bundles = new Map<string, Rel[]>()
@@ -866,24 +915,39 @@ function ErCanvas({ laid, rels, hover, setHover }: { laid: Laid; rels: Rel[]; ho
   }
   for (const group of bundles.values()) {
     // 強調している線があれば、その線が束の印を描く(上に重なって色が付く)
-    const lead = group.find(touches) ?? group[0]
+    const lead = group.find(on) ?? group[0]
     const kinds = [...new Set(group.map((r) => (r.optional ? "0..1" : "1")))]
     parents.set(lead, { optional: kinds.length === 1 && kinds[0] === "0..1", label: kinds.join("・") })
   }
-  const near = new Set(hover ? rels.filter(touches).flatMap((r) => [r.from, r.to]).concat(hover) : [])
+  // 引く順: 光らせる線を上に。同じ束の線は続けて引く
+  const strokes: { key: string; rels: Rel[] }[] = []
+  for (const r of [...rels].filter((r) => (laid.lines.get(r.id)?.length ?? 0) > 1).sort((a, b) => Number(on(a)) - Number(on(b)))) {
+    const key = `${Number(on(r))}:${r.to}.${target(r)}`
+    const same = strokes.find((g) => g.key === key)
+    if (same) same.rels.push(r)
+    else strokes.push({ key, rels: [r] })
+  }
+  const hovered = hover?.startsWith("r:") ? [] : hover ? [hover.slice(2).split(".")[0]] : []
+  const near = new Set(hover ? lit.flatMap((r) => [r.from, r.to]).concat(hovered) : [])
   return (
     <div className="relative" style={{ width: laid.width, height: laid.height }}>
       {/* 並べ直したときは、線は動かさずに新しい配置で描き直して浮かび上がらせる(曲がり方が変わる線は形を補間できないため) */}
       <svg key={`${laid.width}x${laid.height}`} aria-hidden="true" width={laid.width} height={laid.height} className="absolute inset-0 animate-page-in overflow-visible motion-reduce:animate-none">
-        {[...rels]
-          .sort((a, b) => Number(touches(a)) - Number(touches(b)))
-          .map((r) => {
-            const pts = laid.lines.get(r.id)
-            return pts && pts.length > 1 ? <RelLine key={r.id} r={r} pts={pts} parent={parents.get(r)} tone={r.change} state={hover === null ? "idle" : touches(r) ? "on" : "dim"} /> : null
-          })}
+        {strokes.map((g) => (
+          <Fragment key={g.key}>
+            {/* 線の束(同じ列から出る線)ごとに、下に背景の色の縁を敷いてから線を引く。ほかの束の線と交わる所は、上の線が下の線を切って渡るように見え、
+                曲がり角どうしがつながった1本の線(幹の共有)に見えない。同じ束の線どうしは切らない(分かれ目がつながって見えるように) */}
+            {g.rels.map((r) => (
+              <path key={r.id} d={roundedPath(laid.lines.get(r.id)!, rem(0.75))} fill="none" stroke="var(--color-panel)" strokeWidth={6} />
+            ))}
+            {g.rels.map((r) => (
+              <RelLine key={r.id} r={r} pts={laid.lines.get(r.id)!} parent={parents.get(r)} tone={r.change} state={hover === null ? "idle" : on(r) ? "on" : "dim"} onHover={(h) => setHover(h ? `r:${r.id}` : null)} />
+            ))}
+          </Fragment>
+        ))}
       </svg>
       {[...laid.boxes.values()].map((b) => (
-        <TableBox key={b.t.name} b={b} dim={hover !== null && !near.has(b.t.name)} onHover={(on) => setHover(on ? b.t.name : null)} />
+        <TableBox key={b.t.name} b={b} dim={hover !== null && !near.has(b.t.name)} onHover={setHover} />
       ))}
     </div>
   )
@@ -899,7 +963,7 @@ function ErCanvas({ laid, rels, hover, setHover }: { laid: Laid; rels: Rel[]; ho
  * 図は1枚のままなので、関係をたどりながら変わったテーブルだけを読み比べられる。参照先を変えた外部キーは、前の線を赤の点線、今の線を緑で引く
  */
 export function ErDiagram({ tables }: { tables: Table[] }) {
-  const [hover, setHover] = useState<string | null>(null)
+  const [hover, setHover] = useState<Hover>(null)
   const { model } = useSpecData()
   const rels = relations(tables)
   // 見出しに出す置き場所の名前(箱の幅を決めるのに要る)
@@ -927,11 +991,17 @@ export function ErDiagram({ tables }: { tables: Table[] }) {
     (aim) => {
       if (memo.current.key !== key) memo.current = { key, laid: new Map() }
       // 枠の余白(上下)の分を引いた高さに入れる
-      const plan: Plan = { dir: aim.dir, width: aim.width, limit: Math.max(rem(10), (across && frame ? frame : aim.width / aim.aspect) - rem(3)) }
-      const k = `${plan.dir}:${plan.width}:${Math.round(plan.limit)}`
+      const limit = Math.max(rem(10), (across && frame ? frame : aim.width / aim.aspect) - rem(3))
       const m = memo.current.laid
-      if (!m.has(k)) m.set(k, layout(tables, rels, plan, stores, plain, model.stateColumns))
-      return m.get(k)!
+      const get = (dir: Aim["dir"]) => {
+        const k = `${dir}:${aim.width}:${Math.round(limit)}`
+        if (!m.has(k)) m.set(k, layout(tables, rels, { dir, width: aim.width, limit }, stores, plain, model.stateColumns))
+        return m.get(k)!
+      }
+      if (aim.dir === "DOWN" || across) return get(aim.dir)
+      // 横が枠の幅に入らなければ、縦をその幅で並べたものを横の候補にする(手で横を選んだときだけ、はみ出す横を描いて横に送って見る)。
+      // 自動で枠をはみ出す横を選ばないためと、拡大縮小のあとに見える範囲の幅で詰め直せるようにするため
+      return get("RIGHT").then((l) => (l.width <= aim.width ? l : get("DOWN")))
     },
     { cost: (l) => wireCost([...l.lines.values()]), points: (l) => new Map([...l.boxes].map(([n, b]) => [n, { x: b.x + b.w / 2, y: b.y + b.h / 2 }])) },
   )

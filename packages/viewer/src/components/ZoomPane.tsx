@@ -157,7 +157,9 @@ const SETTLE_MS = 200
  * 最初の倍率と枠の高さは chooseFit で決める(全体が1画面に読める大きさで入るなら全体を、入らなければ等倍で中を動かして見る)。
  * 「全体を表示」で枠に全体を入れる。Ctrl/⌘ + ホイールかピンチで拡大縮小。
  * ホイールだけではページのスクロールに使い、図に奪わせない。
- * wide(大きく見る画面で横を選んだ図): 幅が枠に入らなければ左端(入口の側)から見せ、横のホイール(Shift + ホイール)で横に、枠の高さに入らなければ縦のホイールで縦に送る
+ * wide(大きく見る画面で横を選んだ図): 幅が枠に入らなければ左端(入口の側)から見せ、横のホイール(Shift + ホイール)で横に、枠の高さに入らなければ縦のホイールで縦に送る。
+ * 文書の中で等倍のまま枠の幅に入らない図(列より広い箱のある ER 図など。最初の表示は縮めない)も、左端から見せて横のホイールとドラッグで横に送る(縦のホイールはページに渡す)。
+ * 横に切れている側には、端をぼかして続きがあることを示す
  */
 export function ZoomPane({
   width,
@@ -189,7 +191,9 @@ export function ZoomPane({
   const areaH = overlay ? frameH : frameH - BAR
   // 動かした後の見え方。図の大きさが変わったら(key が変わったら)、最初の見え方に戻す。
   // 枠の幅が変わっても(列の幅を変えたとき)倍率は保ち、見ていた所が同じ位置に来るよう横にずらすだけにする
-  const key = `${width}:${height}:${wide}`
+  // 横に送って見る図: 大きく見る画面で横を選んだ図と、等倍で枠の幅に入らない図
+  const across = wide || (frameW > 0 && width * first.scale > frameW + 1)
+  const key = `${width}:${height}:${across}`
   const [moved, setMoved] = useState<{ key: string; s: number; x: number; y: number } | null>(null)
   const lastW = useRef(0)
   // 枠の幅が変わったとき(ResizeObserver の中)に読む、動かしたか・選び直しの呼び出し
@@ -201,7 +205,7 @@ export function ZoomPane({
     const s = first.scale
     // 全体が入るなら、枠の真ん中に置いて上下左右の余白を揃える。入らないなら、横は中央のまま、図の上端から見せる
     // (縦も中央に合わせると、図の途中を切り取った所から始まり、どこを見ているのか分からない)
-    return { s, x: wide && width * s > frameW - 2 * PAD ? PAD : (frameW - width * s) / 2, y: first.whole ? Math.max(0, (areaH - height * s) / 2) : Math.max(PAD, (areaH - height * s) / 2) }
+    return { s, x: across && width * s > frameW - 2 * PAD ? PAD : (frameW - width * s) / 2, y: first.whole ? Math.max(0, (areaH - height * s) / 2) : Math.max(PAD, (areaH - height * s) / 2) }
   }
   const view = moved?.key === key ? moved : natural()
   const setView = (f: (v: { s: number; x: number; y: number }) => { s: number; x: number; y: number }) => setMoved((m) => ({ key, ...f(m?.key === key ? m : natural()) }))
@@ -276,11 +280,13 @@ export function ZoomPane({
   // 横に流す図をホイールで送る。端まで送ったら外へ渡す(ダイアログを縦に送れるように)。今の見え方で決めるので、見え方が変わるたびに付け直す
   useEffect(() => {
     const el = box.current
-    if (!el || !wide) return
+    if (!el || !across) return
     const on = (e: WheelEvent) => {
       if (e.ctrlKey || e.metaKey) return
       const k = e.deltaMode === 1 ? 16 : 1
-      const [dx, dy] = e.shiftKey && !e.deltaX ? [e.deltaY * k, 0] : [e.deltaX * k, e.deltaY * k]
+      const [dx, dy0] = e.shiftKey && !e.deltaX ? [e.deltaY * k, 0] : [e.deltaX * k, e.deltaY * k]
+      // 文書の中では、縦のホイールはページのスクロールに使う
+      const dy = wide ? dy0 : 0
       const clamp = (p: number, d: number, size: number, frame: number) => (size * view.s + 2 * PAD <= frame ? p : Math.max(frame - size * view.s - PAD, Math.min(PAD, p - d)))
       const x = clamp(view.x, dx, width, frameW)
       const y = clamp(view.y, dy, height, areaH)
@@ -323,6 +329,9 @@ export function ZoomPane({
         <div key={hold ? `${width}x${height}` : undefined} data-zoom-view data-capture-view className={cn("absolute top-0 left-0 origin-top-left", hold && "animate-page-in motion-reduce:animate-none")} style={{ width, height, transform: `translate(${view.x}px, ${view.y}px) scale(${view.s})` }}>
           {children}
         </div>
+        {/* 横に切れている側の端のぼかし(画像には写さない) */}
+        {across && view.x < -0.5 && <div data-capture-hide data-edge="left" className="pointer-events-none absolute inset-y-0 left-0 w-10 bg-linear-to-r from-panel to-transparent" />}
+        {across && view.x + width * view.s > frameW + 0.5 && <div data-capture-hide data-edge="right" className="pointer-events-none absolute inset-y-0 right-0 w-10 bg-linear-to-l from-panel to-transparent" />}
       </div>
       {overlay === null && <div className="absolute right-3 bottom-3">{buttons}</div>}
     </div>

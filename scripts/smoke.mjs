@@ -2837,6 +2837,18 @@ const checkErLayout = async (shared) => {
   if (!(await until(async () => (await act.locator("svg [data-timer]").count()) > 0, 5000))) fail("timer を書いたアクティビティ図の線(payment-wait)に時計の印が出ない")
   // どの ER 図も、図の幅が枠(本文の列)をはみ出さない。線の両端は、どれも両端のテーブルの左右の辺の上にある
   // (削除する関係・参照先を変えた関係の線も、その列の箱から出る。er-moved はその材料)。
+  // 線と端の札・印は枠の内側にある(列の幅に入る配置にする)。等倍で列より広い箱があるときだけ図は枠をはみ出し、横に送って見る。そのときは切れている右の端をぼかす
+  const inside = (one) =>
+    one.evaluate((e) => {
+      const f = e.querySelector('[role="group"][aria-label="ER図"]').getBoundingClientRect()
+      const view = e.querySelector("[data-zoom-view]")
+      const out = (q) => Math.max(f.left - q.left, q.right - f.right)
+      if ([...view.querySelectorAll("[data-copy]")].some((b) => out(b.getBoundingClientRect()) > 0.5)) return e.querySelector('[data-edge="right"]') ? [] : ["列より広い箱があって横に送る図なのに、右の端がぼけていない"]
+      return [...view.querySelectorAll("g[data-rel] path, g[data-rel] text, g[data-rel] circle")].flatMap((el) => {
+        const d = out(el.getBoundingClientRect())
+        return d > 0.5 ? [`${el.closest("[data-rel]").dataset.rel} の${el.tagName === "text" ? "札" : "線"}が枠の外へ ${Math.round(d)}px 出る`] : []
+      })
+    })
   // 線は、両端のほかのテーブルの箱を通らない。両端の行の高さが揃った、向かい合う箱どうしの線は、曲がりのない水平の直線
   for (const file of ["catalog.html", "warehouse.html", "er-straight.html", "er-moved.html"]) {
     await page.goto(base + file)
@@ -2845,11 +2857,10 @@ const checkErLayout = async (shared) => {
     for (const one of await ers.all()) {
       await one.scrollIntoViewIfNeeded()
       await one.locator("[data-zoom-view]").waitFor({ timeout: 5000 }).catch(() => {})
+      for (const b of await inside(one)) fail(`${file}: ${b}`)
       const bad = await one.evaluate((e) => {
         const out = []
-        const frame = e.querySelector('[role="group"]')
         const view = e.querySelector("[data-zoom-view]")
-        if (view.offsetWidth > frame.clientWidth + 1) out.push(`図の幅 ${view.offsetWidth}px が枠の幅 ${frame.clientWidth}px をはみ出す`)
         const box = (n) => {
           const b = view.querySelector(`[data-copy="${CSS.escape(n)}"]`)
           return b && { x: b.offsetLeft, y: b.offsetTop, w: b.offsetWidth, h: b.offsetHeight }
@@ -2885,6 +2896,17 @@ const checkErLayout = async (shared) => {
     }
   }
   if (!(await page.locator('main [data-block="er"] g[data-change="removed"]').count())) fail("er-moved.html に削除する関係の線がない")
+  // 1280 の幅(本文の列 720px): 箱を1列に積んで入る ER 図(er-straight)・広い箱の脇に線を通す ER 図(ratelimit)も、線と札は枠の内側。
+  // 列より広い箱のある ER 図(er-moved)は、横に送れることを端のぼかしで示す
+  await page.setViewportSize({ width: 1280, height: 900 })
+  for (const file of ["er-straight.html", "ratelimit.html", "er-moved.html"]) {
+    await page.goto(base + file)
+    const one = page.locator('main [data-block="er"]').first()
+    await one.scrollIntoViewIfNeeded()
+    await one.locator("g[data-rel]").first().waitFor({ timeout: 8000 }).catch(() => {})
+    for (const b of await inside(one)) fail(`1280 の ${file}: ${b}`)
+  }
+  await page.setViewportSize({ width: 1440, height: 900 })
   // buddies に buddy_builtins と buddy_profiles がつながる ER 図: 揃えられる線は曲がりが0。
   // 本文の列(縦の2列)では片方の列に2つが縦に並ぶので、揃うのは1本(もう1本は2回曲がる)。大きく見て横を選ぶと、参照される側から左に
   // buddy_builtins・buddies・buddy_profiles の3列になり、buddies が真ん中に来て、2本とも直線。縦に戻すと、縦長の配置に戻る
@@ -2894,6 +2916,22 @@ const checkErLayout = async (shared) => {
   await straight.locator("g[data-rel]").nth(1).waitFor({ timeout: 8000 }).catch(() => {})
   const inline = Object.values(await bends(straight))
   if (inline.length !== 2 || !inline.includes(0) || inline.reduce((a, b) => a + b, 0) > 2) fail(`er-straight の本文の ER 図で、揃えられる線が直線にならない(曲がり ${inline.join("・")})`)
+  // 列に指を置くとその列の線だけ、線に指を置くとその線だけが光り、ほかの線は薄くなる
+  const lit = () => straight.evaluate((e) => Object.fromEntries([...e.querySelectorAll("g[data-rel]")].map((g) => [g.dataset.rel, g.classList.contains("text-primary") ? "on" : g.classList.contains("opacity-25") ? "dim" : "idle"])))
+  await straight.locator('[data-copy="buddies"] [data-col="builtin_id"]').hover()
+  let l = await lit()
+  if (l["buddies.builtin_id"] !== "on" || l["buddy_profiles.buddy_id"] !== "dim") fail(`er-straight で列 builtin_id に指を置いても、その列の線だけが光らない(${JSON.stringify(l)})`)
+  const hitAt = await straight.evaluate((e) => {
+    const p = e.querySelector('g[data-rel="buddy_profiles.buddy_id"] [data-rel-hit]')
+    if (!p) return null
+    const q = p.getPointAtLength(p.getTotalLength() / 2)
+    const m = p.getScreenCTM()
+    return { x: m.a * q.x + m.c * q.y + m.e, y: m.b * q.x + m.d * q.y + m.f }
+  })
+  if (hitAt) await page.mouse.move(hitAt.x, hitAt.y)
+  l = await lit()
+  if (!hitAt || l["buddy_profiles.buddy_id"] !== "on" || l["buddies.builtin_id"] !== "dim") fail(`er-straight で線に指を置いても、その線だけが光らない(${JSON.stringify(l)})`)
+  await page.mouse.move(0, 0)
   await straight.locator(":scope > [data-expand]").click()
   const sov = page.locator("[data-overlay]")
   await sov.locator("g[data-rel]").nth(1).waitFor({ timeout: 5000 }).catch(() => {})
