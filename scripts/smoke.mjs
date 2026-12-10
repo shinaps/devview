@@ -6423,6 +6423,14 @@ const checkBoxDiagrams = async ([width, scheme]) => {
     if (!(await until(async () => (await page.locator("[data-overlay] [data-node]").count()) > 5, 5000))) fail("大きく見るで開いてもクラス図の箱が出ない")
     // 箱の図も向きで配置を組み替えるので、縦・横の切り替えを出す
     if (!(await page.locator("[data-overlay] [data-orient-toggle]").count())) fail("大きく見たクラス図に縦・横の切り替えがない")
+    // 見出しの行のある図でも、下の帯の拡大縮小のボタンが画面(ダイアログ)の中に入る(見出しの行の高さを枠の高さから引く。引かないと下の縁で切れた)
+    const cut = await page.evaluate(() => {
+      const d = document.querySelector("[data-overlay]")?.closest('[role="dialog"]') ?? document.querySelector("[data-overlay]")
+      const b = document.querySelector('[data-overlay] [data-zoom-band] [aria-label="縮小"]')?.getBoundingClientRect()
+      const r = d?.getBoundingClientRect()
+      return b && r ? (b.bottom <= r.bottom + 0.5 && b.bottom <= innerHeight ? null : `ボタンの下 ${Math.round(b.bottom)}px・画面の下 ${Math.round(Math.min(r.bottom, innerHeight))}px`) : "ボタンが見つからない"
+    })
+    if (cut) fail(`大きく見たクラス図(見出しの行あり)で、拡大縮小のボタンが画面の下の縁で切れる(${cut})`)
     await page.keyboard.press("Escape")
   } else fail("クラス図に大きく見るのボタンがない")
   await ctx.close()

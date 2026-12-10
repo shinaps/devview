@@ -298,6 +298,21 @@ export function ZoomPane(props: PaneProps) {
   )
 }
 
+/** 大きく見る画面の枠の一番上の行の高さ。行のない図は 0 */
+function useBarHeight() {
+  const ref = useRef<HTMLDivElement>(null)
+  const [h, setH] = useState(0)
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    setH(el.offsetHeight)
+    const ro = new ResizeObserver(() => setH(el.offsetHeight))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+  return { ref, h }
+}
+
 /**
  * 大きく見る画面の枠。最初の倍率は chooseFit で決める(読める大きさで全体が入るなら全体を、入らなければ読める大きさの下限で中を動かして見る)。
  * 「全体を表示」で枠に全体を入れる。Ctrl/⌘ + ホイールかピンチで拡大縮小。ホイールだけではダイアログのスクロールに使い、図に奪わせない。
@@ -307,8 +322,10 @@ export function ZoomPane(props: PaneProps) {
 function OverlayPane({ width, height, label, wide = false, hold, onMove, onSettle, corner, head, overlay, children }: PaneProps & { overlay: number }) {
   const box = useRef<HTMLDivElement>(null)
   const [frameW, setFrameW] = useState(0)
-  const first = chooseFit([{ width, height }], frameW || 800, { pad: PAD, overlay })
-  const frameH = overlay
+  const barH = useBarHeight()
+  // 枠の一番上の行(見出し)は図を動かす所の外なので、その高さを使える高さから引く(引かないと下の拡大縮小の帯が画面の下の縁で切れる)
+  const frameH = overlay - barH.h
+  const first = chooseFit([{ width, height }], frameW || 800, { pad: PAD, overlay: frameH })
   // 動かした後の見え方。図の大きさが変わったら(key が変わったら)、最初の見え方に戻す。
   // 枠の幅が変わっても倍率は保ち、見ていた所が同じ位置に来るよう横にずらすだけにする
   // 横に送って見る図: 横を選んだ図と、読める大きさで枠の幅に入らない図
@@ -423,7 +440,9 @@ function OverlayPane({ width, height, label, wide = false, hold, onMove, onSettl
     <>
       {/* 枠。一番上の行(見出し)は図を動かす所の外に置き、図の箱や線に重ねない。行がなければ枠は図を動かす所だけ */}
       <div className="overflow-hidden rounded-xl border border-line bg-panel">
-      <FigureBar className="px-3 pt-2.5">{head}</FigureBar>
+      <div ref={barH.ref}>
+        <FigureBar className="px-3 pt-2.5">{head}</FigureBar>
+      </div>
       <div
         ref={box}
         role="group"
