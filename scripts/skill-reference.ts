@@ -9,8 +9,8 @@ const root = join(import.meta.dirname, "..")
 const file = join(root, ".claude/skills/devview/devview.md")
 
 /**
- * 表現の名前の早見表。利用者が名前で頼んだとき(「手順図で」)、書き手がその書き方と、カタログの節の行の範囲を引けるようにする。
- * 名前・まとめ・書き方は catalog/parts.md の頭の「表現の名前」の表から、行の範囲はその名前の見出しから次の見出しの前まで
+ * 表現の名前の早見表。利用者がキーか名前で頼んだとき(「flow/branch で」「手順図で」)、書き手がその書き方と、カタログの節の行の範囲を引けるようにする。
+ * キー・名前・まとめ・書き方は catalog/parts.md の頭の「表現の名前」の表から、行の範囲はその名前の見出しから次の見出しの前まで
  *(カタログは千行を超え、一度に読める量を超えるので、要る節だけを行の範囲で読む)。
  * 囲み(``` / ````)の中の見出しは書き方の例なので数えず、その例を描いた見出し(囲みの中と同じ見出し)も節の切れ目にしない
  */
@@ -38,7 +38,7 @@ function expressionTable(): string {
     return `${sections[k].line}–${(sections[k + 1]?.line ?? lines.length + 1) - 1}`
   }
   return groupsOf(names)
-    .map((g) => [`**${g}**`, "", "| 名前 | 書き方 | 行 |", "| --- | --- | --- |", ...names.filter((x) => x.group === g).map((x) => `| ${x.name} | ${x.how} | ${range(x.name)} |`)].join("\n"))
+    .map((g) => [`**${g}**`, "", "| キー | 名前 | 書き方 | 行 |", "| --- | --- | --- | --- |", ...names.filter((x) => x.group === g).map((x) => `| \`${x.key}\` | ${x.name} | ${x.how} | ${range(x.name)} |`)].join("\n"))
     .join("\n\n")
 }
 
