@@ -36,6 +36,13 @@ export function foldHubs(spec: Spec): Folded {
   const out = new Map<string, HubLink[]>()
   const into = new Map<string, HubLink[]>()
   for (const k of spec.connections.filter(folded)) {
+    // 同じ部品から同じハブへの線が2本あれば、1つの札にラベルを並べる(同じ札が2つ並ぶと、線が2本あるのか読み違える)
+    const same = out.get(k.from)?.find((l) => l.to === k.to)
+    if (same) {
+      same.label = [same.label, k.label].filter(Boolean).join("・")
+      if (same.change !== k.change) same.change = undefined
+      continue
+    }
     const l: HubLink = { from: k.from, to: k.to, label: k.label, async: k.async, change: k.change }
     out.set(k.from, [...(out.get(k.from) ?? []), l])
     into.set(k.to, [...(into.get(k.to) ?? []), l])

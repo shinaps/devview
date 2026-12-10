@@ -2001,7 +2001,7 @@ const checkArchFit = async ([file, width, height]) => {
       const expand = a.querySelector(":scope > [data-expand]")
       if (expand && rect(expand).bottom > frame.top - 2) bad.push("大きく見るボタンが図の枠の上辺にまたがる")
       if (Math.abs(left - right) > 4) bad.push(`中身が左右の真ん中にない(左 ${Math.round(left)}px・右 ${Math.round(right)}px)`)
-      for (const t of a.querySelectorAll(".react-flow__node-comp :is([data-slot=badge], [data-provider])")) {
+      for (const t of a.querySelectorAll(".react-flow__node-comp :is([data-slot=badge], [data-provider], [data-hub-tag], [data-hub-from])")) {
         const box = rect(t.closest("[data-ref]"))
         const q = rect(t)
         if (q.top < box.top + 2 || q.bottom > box.bottom - 2 || q.left < box.left + 2 || q.right > box.right - 2) bad.push(`${t.closest("[data-ref]").dataset.ref} の「${t.textContent}」の札が箱の枠線にかかる`)

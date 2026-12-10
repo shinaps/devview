@@ -18,7 +18,7 @@ import { roundedPath, sectionPoints } from "../lib/path"
 import { goImpactAt, useSpecData, useUI } from "../lib/store"
 import { AttachMark, viewTitle } from "../components/ViewModal"
 import { backEdges, layerPlan, type Order } from "../lib/layering"
-import { foldHubs } from "../lib/hubs"
+import { foldHubs, type HubLink } from "../lib/hubs"
 import { chainEdges, headParts, nudgeLabels, PARALLEL_GAP, routeSide, spreadParallel, touchedByOthers, zoneEdges, type Plan } from "../lib/archLayout"
 
 const elk = new ELK()
@@ -164,7 +164,8 @@ function chipRows(tags: HubTag[], avail: number): HubChip[][] {
   }
   return rows
 }
-const rowsHeight = (rows: HubChip[][]) => (rows.length ? rem(0.25) + rows.reduce((n, r) => n + Math.max(...r.map((c) => c.lines.length)) * LINE.sm, 0) + (rows.length - 1) * CHIP_ROW_GAP : 0)
+// 札は枠線(上下 1px ずつ)の分だけ文字の行より高い
+const rowsHeight = (rows: HubChip[][]) => (rows.length ? rem(0.25) + rows.reduce((n, r) => n + Math.max(...r.map((c) => c.lines.length)) * LINE.sm + 2, 0) + (rows.length - 1) * CHIP_ROW_GAP : 0)
 
 /** 自分自身への手順の行(配置で分けた行): 条件の札・番号とラベルの行・要点の文の行 */
 type LoopLines = { head: string; cond?: string; timer?: string; par?: boolean; change?: ChangeKind; end?: boolean; lines: string[]; note: string[]; attach?: Attached[] }
@@ -1118,7 +1119,8 @@ async function layoutDir(spec: Spec, sizes: Sizes, dir: Dir, bound: Bound | unde
   return result!
 }
 
-async function layout(src: Spec, loops: Loops, plan: Plan, capped = false) {
+/** fold: ハブへまとめた線の札を箱に出すか。手順図(線をまとめない)では出さない(線と札が二重になる) */
+async function layout(src: Spec, loops: Loops, plan: Plan, capped = false, fold = true) {
   // ラベルの幅を実際のフォントで測るため、フォントの読み込みを待つ
   await document.fonts?.ready
   // capped: どの配置も列の幅に入らなかった手順図は、手順の行を折って組み直す(capSteps)。描くときもこの折ったスペックを使う
@@ -1128,7 +1130,7 @@ async function layout(src: Spec, loops: Loops, plan: Plan, capped = false) {
   const nameOf = (id?: string) => (id ? spec.components.find((x) => x.id === id)?.name : undefined)
   const attached = (c: Spec["components"][number]) => attachIds(c).map((id) => ({ id, title: viewTitle(spec.views ?? [], id) }))
   // ハブへまとめた線の札(foldHubs はまとめた後のスペックからも同じものを返す)
-  const { out, into } = foldHubs(spec)
+  const { out, into } = fold ? foldHubs(src) : { out: new Map<string, HubLink[]>(), into: new Map<string, HubLink[]>() }
   const hubTags = (id: string) => ({
     out: (out.get(id) ?? []).map((l) => ({ to: l.to, text: `→ ${nameOf(l.to) ?? l.to}${l.label ? `(${l.label})` : ""}`, change: l.change })),
     into: (into.get(id) ?? []).map((l) => ({ to: l.from, text: `← ${nameOf(l.from) ?? l.from}`, change: l.change })),
@@ -1731,7 +1733,8 @@ function chooseTight(cands: { width: number; height: number }[], w: number, opts
   const rest = cands.map((c, i) => (i === t ? { width: Infinity, height: Infinity } : c))
   const f = chooseFit(rest, w, opts)
   const both = chooseFit(cands, w, opts)
-  return both.index === t && cands[t].height <= cands[f.index].height * TIGHT_GAIN ? both : f
+  // ほかの配置がどれも列の幅に入らない(横にはみ出す)なら、低さにかかわらず列に入る TIGHT にする
+  return both.index === t && (!f.whole || cands[t].height <= cands[f.index].height * TIGHT_GAIN) ? both : f
 }
 
 /** 文書の中の図が選んだ配置の候補。スペックごと・図(layoutKey)ごと。大きく見る画面はこれを使う */
@@ -1779,7 +1782,8 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
   const { focus } = useUI()
   // ハブへ入る線は札にまとめる(lib/hubs.ts)。手順図では線を全部引く: 手順図に描く線はどれも手順を載せていて、
   // 札にすると再生でその手順の線が光らず、番号のラベルも置けないため(手順を載せた線はまとめない)
-  const spec = route ? model.spec : foldHubs(model.spec).spec
+  const fold = !route
+  const spec = fold ? foldHubs(model.spec).spec : model.spec
   // 手順をたどるときは、光らせる手順の部品(なければ手順に出てくる部品すべて)を強調する
   const routeSteps = route ? (route.active ? route.active.map((i) => route.steps[i]) : route.steps) : undefined
   const highlight = routeSteps ? routeSteps.flatMap((x) => [x.from, x.to]) : given_hl
@@ -1855,14 +1859,14 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
 
   useEffect(() => {
     let alive = true
-    layout(spec, loops, plan, capped).then(
+    layout(spec, loops, plan, capped, fold).then(
       (l) => alive && setAll(l),
       (e) => console.warn("構成図の配置に失敗しました", e),
     )
     return () => {
       alive = false
     }
-  }, [spec, loops, plan, capped])
+  }, [spec, loops, plan, capped, fold])
 
   /** 図の全体を枠に入れる(「全体を表示」のボタン)。等倍より大きくはしない */
   const fit = useCallback((duration = 0) => {
@@ -2153,6 +2157,11 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
     const related = new Set<string>(reach)
     spec.connections.forEach((k) => isOn(k) && (related.add(k.from), related.add(k.to)))
     if (focusComp) related.add(focusComp)
+    // ハブへまとめた線も、指を置いた部品の相手として浮かせる(線がなくても、どこへ入るか・どこから来るかが分かるように)
+    if (focusComp && fold) {
+      const { out, into } = foldHubs(model.spec)
+      for (const l of [...(out.get(focusComp) ?? []), ...(into.get(focusComp) ?? [])]) related.add(l.from).add(l.to)
+    }
     const nodes: Node[] = []
     const compNode = (n: ElkNode, parentId: string | undefined): Node<CompData> => {
       const c = comps.get(n.id)!
