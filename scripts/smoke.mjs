@@ -1405,7 +1405,7 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
           if (!at.startsWith("2")) throw new Error(`再生して 9 秒たっても 2 場面目に進まない(${at})`)
           if (!(await flow.locator('[aria-current="step"]').count())) throw new Error("再生中の手順が光らない")
           // バーは時間とともに伸びる(場面の区切りを待たずに動いて見える)
-          const bar = player.locator("[data-pos]").locator("xpath=preceding-sibling::div[1]/div[1]")
+          const bar = player.locator("[data-progress] > div > div").first()
           const w1 = await bar.evaluate((e) => e.getBoundingClientRect().width)
           await ctx.clock.runFor(400)
           const w2 = await bar.evaluate((e) => e.getBoundingClientRect().width)
@@ -1431,10 +1431,10 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
           if ((await player.locator("[data-pos]").innerText()) !== held) throw new Error("スペースで止まらない")
           // どの場面でも、吹き出しは光っている線と両端の部品を隠さない(場面ごとに選んで確かめる)。
           // 吹き出しの置き場所は色や枠に関係しないので、通常の表示のライトだけで見る
-          const scenes = full ? await player.locator('[aria-label^="手順 "]').count() : 0
+          const scenes = full ? await player.locator("[data-progress] button").count() : 0
           const covered = []
           for (let k = 0; k < scenes; k++) {
-            await player.locator(`[aria-label="手順 ${k + 1}"]`).click()
+            await player.locator("[data-progress] button").nth(k).click()
             await ctx.clock.runFor(100)
             // 吹き出しは前の場面の場所から動いてくるので、止まってから測る(動いている途中は線の上を通ることがある)
             await still(() =>
@@ -2790,7 +2790,7 @@ const checkOrient = async () => {
   }
   let sent = false
   // 右の外の手順に着くまで進める(読める大きさで描くと、左の数手順は枠の中にある)
-  const steps = Math.min(12, await ov.locator('[data-player] button[aria-label^="手順 "]').count())
+  const steps = Math.min(12, await ov.locator("[data-player] [data-progress] button").count())
   for (let k = 0; k < steps && !sent; k++) {
     await ov.locator('[data-player] button[aria-label="次へ"]').click()
     let r
@@ -2816,7 +2816,22 @@ const checkOrient = async () => {
   await settle()
   const total = Number(/\/\s*(\d+)/.exec(await ov.locator("[data-player] [data-pos]").innerText())?.[1] ?? 0)
   // 横で進めた手順から始めず、最初の手順から順に進める
-  await ov.locator('[data-player] button[aria-label="手順 1"]').click()
+  await ov.locator("[data-player] [data-progress] button").first().click()
+  // 進みバーは Tab で1度だけ止まるスライダーで、いまの手順を名前で読み上げ、→ で次の手順へ進む。フォーカスの輪郭線は、はみ出しを切る箱の外に出る
+  {
+    const bar = ov.locator("[data-player] [data-progress]")
+    const tabs = await ov.locator("[data-player]").evaluate((p) => [...p.querySelectorAll("button, [tabindex]")].filter((e) => e.tabIndex >= 0).length)
+    if (tabs !== 5) fail(`再生の操作で Tab の止まる所が 5 つ(前へ・再生・次へ・バー・速さ)でない(${tabs} 個)`)
+    await bar.focus()
+    const before = await bar.getAttribute("aria-valuenow")
+    await page.keyboard.press("ArrowRight")
+    const after = await until(async () => (await bar.getAttribute("aria-valuenow")) === String(+before + 1), 2000)
+    const v = await bar.evaluate((e) => ({ text: e.getAttribute("aria-valuetext") ?? "", clip: getComputedStyle(e).overflow !== "visible" || getComputedStyle(e.parentElement).overflow !== "visible" }))
+    if (!after) fail(`進みバーで → を押しても次の手順へ進まない(${before})`)
+    if (!/^\d+ \/ \d+: \S+ \S/.test(v.text)) fail(`進みバーの読み上げに、いまの手順の番号と名前がない(${v.text})`)
+    if (v.clip) fail("進みバーのフォーカスの輪郭線が、はみ出しを切る箱に切られる")
+    await ov.locator("[data-player] [data-progress] button").first().click()
+  }
   let stagesSeen = new Set()
   for (let k = 0; k < total; k++) {
     await ov.locator('[data-player] button[aria-label="次へ"]').click()
@@ -2868,7 +2883,7 @@ const checkOrient = async () => {
     fail(`ストーリーの部品で横を選んでも、横に流す配置で枠に入らない図がある(${ls.map((l) => `${l.layout} 枠${l.frame}・図${l.h}`).join(" / ")})`)
   // 続きの図(段階)をまたいで進めても横のまま(F-1 は ①〜⑤ と ⑥〜⑩ に分かれる)
   const play = ov.locator("[data-flow-steps]").first().locator("[data-player]")
-  await play.locator('[aria-label="手順 5"]').click()
+  await play.locator("[data-progress] button").nth(4).click()
   await play.locator('button[aria-label="次へ"]').click()
   await still(async () => JSON.stringify(await lays()) + (await ov.locator("[data-flow-steps]").first().locator("[data-stage][data-current]").getAttribute("data-stage").catch(() => "")), 3000)
   const crossed = await ov.locator("[data-flow-steps]").first().locator("[data-stage][data-current]").getAttribute("data-stage").catch(() => null)
@@ -4077,10 +4092,10 @@ const checkMigration = async () => {
   // 再生中の吹き出し(大きく見る画面で): どの場面でも、光っている線のラベルを隠さない
   flow = await openFlow(page, flow, ctx.clock)
   const player = flow.locator("[data-player]")
-  const scenes = await player.locator('[aria-label^="手順 "]').count()
+  const scenes = await player.locator("[data-progress] button").count()
   if (!scenes) fail("手順図の再生の区切りがない")
   for (let k = 0; k < scenes; k++) {
-    await player.locator(`[aria-label="手順 ${k + 1}"]`).click()
+    await player.locator("[data-progress] button").nth(k).click()
     // 手順を選ぶとページが吹き出しまで送られ、止めたままの指の下に部品が来ると、その部品へのホバーが再生の吹き出しより先に立つ
     // (ホバーした部品の説明を優先する作り)。ここでは吹き出しの置き場所を見るので、指を図の外へ逃がす
     await page.mouse.move(0, 0)
@@ -4169,7 +4184,7 @@ const checkSso = async () => {
   // 再生の区切りは手順の数と同じ(大きく見る画面で)。本文の数字も手順の数
   if ((await flow.locator("[data-pos]").innerText()).trim() !== `${steps.length}手順`) fail("再生前の数字が手順の数でない")
   const player = (await openFlow(page, flow, ctx.clock)).locator("[data-player]")
-  const segs = await player.locator('[aria-label^="手順 "]').count()
+  const segs = await player.locator("[data-progress] button").count()
   if (segs !== steps.length) fail(`再生の区切りが ${segs} 個(手順は ${steps.length})`)
   await ctx.close()
 }
@@ -4217,7 +4232,7 @@ const checkFlowContinue = async () => {
   const k = scenes.findIndex((sc) => sc.length === 1 && steps[sc[0]].when)
   const ov = await openFlow(page, flow, ctx.clock)
   const player = ov.locator("[data-player]")
-  await player.locator(`[aria-label="手順 ${k + 1}"]`).click()
+  await player.locator("[data-progress] button").nth(k).click()
   const said = await until(async () => {
     await ctx.clock.runFor(100)
     return (await ov.locator("[data-bubble] [data-branch-cont]").count()) > 0
@@ -4230,7 +4245,7 @@ const checkFlowContinue = async () => {
   if (!counted.length || !names.some((t) => t.includes(`×${counted[0].count}`))) fail("材料に数のある部品がなく、×N を確かめられない")
   // 枝を並べる場面の吹き出し: 番号の丸の見た目がそろう(戻りの手順と頼む手順が混ざっても)
   const head = scenes.findIndex((sc) => sc.length > 1)
-  await player.locator(`[aria-label="手順 ${head + 1}"]`).click()
+  await player.locator("[data-progress] button").nth(head).click()
   const badges = async (f) => {
     let out = []
     await until(async () => {
@@ -4256,7 +4271,7 @@ const checkFlowContinue = async () => {
   else {
     if ((await par.locator("[data-pos]").innerText()).trim() !== `${pf.scenes.length}手順`) fail(`並列を1つと数えた手順の数が出ない(${await par.locator("[data-pos]").innerText()})`)
     const pov = await openFlow(page, par, ctx.clock)
-    await pov.locator(`[data-player] [aria-label="手順 ${pk + 1}"]`).click()
+    await pov.locator("[data-player] [data-progress] button").nth(pk).click()
     const lit = await until(async () => {
       await ctx.clock.runFor(100)
       return (await pov.locator("[data-bubble] [data-par-head]").count()) > 0
@@ -4349,9 +4364,9 @@ const checkFlowBranch = async () => {
   const scenes = async (card) => {
     const flow = await openFlow(page, card, ctx.clock)
     const player = flow.locator("[data-player]")
-    const n = await player.locator('[aria-label^="手順 "]').count()
+    const n = await player.locator("[data-progress] button").count()
     for (let k = 0; k < n; k++) {
-      await player.locator(`[aria-label="手順 ${k + 1}"]`).click()
+      await player.locator("[data-progress] button").nth(k).click()
       // 指は図の隅を通してから再生の操作の数字の上に置く(手順を押したときに図が送られ、指の下を通った部品へのホバーが残ると、
       // ホバーした部品の説明が再生の吹き出しより先に立つ。ここでは吹き出しの文を見るので、ホバーを外す)
       const bb = await flow.locator(".react-flow").last().boundingBox()
@@ -4403,7 +4418,7 @@ const checkFlowBranch = async () => {
   // 再生(大きく見る画面で): 分岐は1つの場面で、枝を同時に光らせ、吹き出しに枝を並べる
   if ((await flow.locator("[data-pos]").innerText()).trim() !== "5手順") fail(`分岐を1つと数えた手順の数が出ない(${await flow.locator("[data-pos]").innerText()})`)
   const fov = await openFlow(page, flow, ctx.clock)
-  await fov.locator('[data-player] [aria-label="手順 5"]').click()
+  await fov.locator("[data-player] [data-progress] button").nth(4).click()
   await until(async () => {
     await ctx.clock.runFor(100)
     return (await fov.locator("[data-bubble] [data-scene]").count()) > 0
@@ -4527,9 +4542,9 @@ const checkFlowCover = async (file, w) => {
   for (const card of await page.locator("main section[data-ref]").filter({ has: page.locator("[data-flow-steps]") }).all()) {
     const sec = await openFlow(page, card)
     const player = sec.locator("[data-player]")
-    const n = await player.locator('[aria-label^="手順 "]').count()
+    const n = await player.locator("[data-progress] button").count()
     for (let k = 0; k < n; k++) {
-      await player.locator(`[aria-label="手順 ${k + 1}"]`).click()
+      await player.locator("[data-progress] button").nth(k).click()
       await still(() => sec.evaluate((f) => { const r = f.querySelector("[data-bubble] > div")?.getBoundingClientRect(); return r ? `${Math.round(r.left)},${Math.round(r.top)}` : "" }), 2000)
       const bad = await sec.evaluate(bubbleCovers)
       if (bad) fail(`幅 ${w} の ${await card.getAttribute("data-ref")} 手順 ${k + 1} で、吹き出しが光っている線・部品・ラベルを隠す(${bad})`)
@@ -6096,7 +6111,7 @@ const checkViews = async () => {
 const checkPlayAttach = async (page, fail) => {
   const flow = await openFlow(page, page.locator("main section").filter({ has: page.locator("[data-flow-steps] [data-attach]") }).first())
   const playing = async () => (await flow.locator('button[aria-label="止める"]').count()) > 0
-  await flow.locator('button[aria-label="手順 1"]').click()
+  await flow.locator("[data-progress] button").first().click()
   await flow.locator('button[aria-label="再生"]').click()
   await flow.locator("[data-attach]").first().click()
   await page.locator("[data-view-modal]").waitFor({ timeout: 3000 }).catch(() => {})

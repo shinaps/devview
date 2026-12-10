@@ -305,6 +305,8 @@ export function FlowSteps({ flow }: { flow: Flow }) {
     addEventListener(STEP_EVENT, on)
     return () => removeEventListener(STEP_EVENT, on)
   }, [thumb, open, flow.id])
+  /** 場面の名前(先頭の手順の番号とラベル)。進みバーの読み上げに使う */
+  const sceneName = (i: number) => `${nums[scenes[i][0]]} ${flow.steps[scenes[i][0]].label}`
   const move = (d: number) => goTo(Math.min(last, Math.max(0, (pos ?? (d > 0 ? -1 : last + 1)) + d)))
   const onKey = (e: KeyboardEvent) => {
     if (thumb) return
@@ -405,20 +407,42 @@ export function FlowSteps({ flow }: { flow: Flow }) {
           <PlayerButton label="次へ" onClick={() => move(1)}>
             <ChevronRight aria-hidden="true" />
           </PlayerButton>
-          {/* 時間で伸びるバー。場面ごとに区切り、伸びたバーが区切りを越えると次の場面に変わる。区切りの間を押すとその場面へ */}
-          <div className="relative mx-1 flex h-2 min-w-0 flex-1 overflow-hidden rounded-full bg-line">
+          {/*
+            時間で伸びるバー。場面ごとに区切り、伸びたバーが区切りを越えると次の場面に変わる。区切りの間を押すとその場面へ。
+            キーボードではバー全体を1つのスライダーとして選び、←→ で場面を動かす(区切りごとに Tab で止めると、12手順の流れでは
+            速さのボタンまで 12 回押すことになる)。フォーカスの輪郭線は、はみ出しを切るバーの外側の包みに出す(内側だと切れて見えない)
+          */}
+          <div
+            role="slider"
+            tabIndex={0}
+            aria-label="手順"
+            aria-valuemin={1}
+            aria-valuemax={scenes.length}
+            aria-valuenow={pos === null ? undefined : pos + 1}
+            aria-valuetext={pos === null ? `${scenes.length}手順` : `${pos + 1} / ${scenes.length}: ${sceneName(pos)}`}
+            data-progress
+            className="mx-1 min-w-0 flex-1 rounded-full outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+            onKeyDown={(e) => {
+              if (e.key !== "Home" && e.key !== "End") return
+              e.preventDefault()
+              goTo(e.key === "Home" ? 0 : last)
+            }}
+          >
+          <div className="relative flex h-2 overflow-hidden rounded-full bg-line">
             <div ref={fill} className="pointer-events-none absolute inset-y-0 left-0 bg-primary" />
             {durs.map((d, i) => (
               <button
                 key={i}
                 type="button"
-                aria-label={`手順 ${i + 1}`}
+                tabIndex={-1}
+                aria-label={sceneName(i)}
                 aria-current={pos === i ? "step" : undefined}
                 className="relative h-full cursor-pointer border-panel hover:bg-ink/10 not-first:border-l-2"
                 style={{ flexGrow: d }}
                 onClick={() => goTo(i)}
               />
             ))}
+          </div>
           </div>
           {/* 再生する前は「– / 5」だと何の数かわからないので、手順の数を「5手順」と書く(分岐は枝をまとめて1つと数える。番号の ⑤a・⑤b と合わせる) */}
           <span data-pos className="min-w-14 text-center whitespace-nowrap text-muted-foreground tabular-nums">
