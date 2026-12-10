@@ -76,8 +76,9 @@ export function GitGraph({ git }: { git: GitData }) {
             <div data-git-commit={i} data-git-branch={c.branch} data-git-kind={c.kind} className="flex min-h-9 items-center py-1" style={{ gridColumn: 2 }}>
               <span className="min-w-0 leading-relaxed [&>*]:mr-2 [&>*:last-child]:mr-0">
                 {first.has(i) && (
-                  <Badge variant="outline" className="h-auto min-h-5 gap-0.5 align-middle font-semibold whitespace-normal [overflow-wrap:anywhere]" style={{ borderColor: color(c.branch), color: color(c.branch) }}>
-                    <GitBranch aria-hidden="true" />
+                  <Badge variant="outline" className="h-auto min-h-5 gap-0.5 align-middle font-semibold whitespace-normal [overflow-wrap:anywhere]" style={{ borderColor: color(c.branch) }}>
+                    {/* 字は墨(レーンの色の字は白地で 2〜4:1 で読めない)。どのレーンかは縁とアイコンの色で示す */}
+                    <GitBranch aria-hidden="true" style={{ color: color(c.branch) }} />
                     {c.branch}
                   </Badge>
                 )}

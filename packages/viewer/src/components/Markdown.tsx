@@ -1,4 +1,4 @@
-import { BadgeAlert, CircleAlert, Flag, Info, Lightbulb, TriangleAlert, type LucideIcon } from "lucide-react"
+import { CircleAlert, Info, Lightbulb, TriangleAlert, type LucideIcon } from "lucide-react"
 import { headingsOf, IMAGE_LINE, isTotalRow, TABLE_ROW, TABLE_RULE, tableCells as cells } from "@shinaps/devview-schema"
 import { Fragment, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react"
 import { FONT, rem, textWidth, useFontsVersion } from "@/lib/measure"
@@ -94,15 +94,11 @@ function parse(lines: string[]): Para[] {
 const join = (a: string, b: string) => (/[　-鿿＀-￯]$/.test(a) && /^[　-鿿＀-￯]/.test(b) ? b : ` ${b}`)
 const joinLines = (lines: string[]) => lines.reduce((acc, l, i) => (i ? acc + join(acc, l) : l), "")
 
-const ALERTS: Record<string, { label: string; icon: LucideIcon; className: string }> = {
+// IMPORTANT はアイコンも色の地も持たない(描き方は blocks の quote)
+const ALERTS: Record<string, { label: string; icon?: LucideIcon; className?: string }> = {
   NOTE: { label: "メモ", icon: Info, className: "border-line bg-soft" },
   TIP: { label: "ヒント", icon: Lightbulb, className: "border-[color-mix(in_srgb,var(--color-new)_35%,transparent)] bg-[color-mix(in_srgb,var(--color-new)_7%,transparent)] [&>svg]:text-new" },
-  // 問いのアイコン・アクセント色(未決事項の部品の見た目)にしない。基準や決まりを目立たせるのにも使われ、問いの色だと判断を求められていると読み違える。
-  // 感嘆符と、どの種類の色でもない濃い地の色の枠にする
-  // 文書の中でいちばん強い囲み(戻す基準・エスカレーションの基準など、読み落とすと困ること)。WARNING・CAUTION より濃い全周の枠と色の地で強さを出す
-  // (片側だけの太い罫で目印にすると、生成 AI の UI に典型的な形になる)。
-  // 色は主色(橙の WARNING・赤の CAUTION・緑の TIP と別の色で、トークンのうち残る色はこれだけ)。灰色の地だと WARNING より弱く見え、読み飛ばされる
-  IMPORTANT: { label: "決めてほしいこと", icon: BadgeAlert, className: "border-primary/60 bg-primary-soft [&>svg]:text-primary [&_[data-alert-label]]:text-primary" },
+  IMPORTANT: { label: "決めてほしいこと" },
   WARNING: { label: "注意", icon: TriangleAlert, className: "border-[color-mix(in_srgb,var(--color-mod)_40%,transparent)] bg-[color-mix(in_srgb,var(--color-mod)_8%,transparent)] [&>svg]:text-mod" },
   CAUTION: { label: "危険", icon: CircleAlert, className: "border-[color-mix(in_srgb,var(--color-err)_40%,transparent)] bg-[color-mix(in_srgb,var(--color-err)_7%,transparent)] [&>svg]:text-err" },
 }
@@ -155,7 +151,7 @@ function blocks(lines: string[], o: InlineOpts = {}): ReactNode[] {
       case "table": {
         return (
           // 表は図ではないので、操作のボタン(画像・大きく見る)を付けない(doc/Doc の FIGURES)
-          <div key={i} data-table className="relative mt-7 mb-4 rounded-lg border border-line">
+          <div key={i} data-table className="relative mt-7 mb-4">
             <MdTable rows={p.rows} o={o} />
           </div>
         )
@@ -179,23 +175,54 @@ function blocks(lines: string[], o: InlineOpts = {}): ReactNode[] {
         )
       }
       case "quote": {
-        // GitHub と同じ囲みの書き方(> [!NOTE] など)。種類で色とアイコンを変える
+        // GitHub と同じ囲みの書き方(> [!NOTE] など)。種類で色とアイコンを変える(IMPORTANT は字と枠だけ)
         // 「> [!IMPORTANT] 戻す基準」のように種類の後ろに見出しを書けば、既定の見出しの代わりにそのまま出す
         //(決まりや基準を目立たせたいだけの囲みに「決めてほしいこと」と出ると、判断を求められていると読み違える)
         const alert = /^\[!(\w+)\]\s*(.*)$/.exec(p.lines[0] ?? "")
         const A = alert && ALERTS[alert[1].toUpperCase()]
         if (A) {
           const label = alert[2].trim() || A.label
-          // 見出しを書いた IMPORTANT は決まり・基準の囲みなので、決めてほしいことの感嘆符と別のアイコン(旗)にする(同じアイコン・同じ色だと見分けられない)
-          const Icon = alert[1].toUpperCase() === "IMPORTANT" && alert[2].trim() ? Flag : A.icon
           // 1行目に囲みの見出しと同じ言葉(「決めてほしいこと」など)を書いた文書は多い。二重に出さないよう落とす
           const body = p.lines.slice(1)
           const same = (l: string) => l.replace(/[*:：。\s]/g, "") === label.replace(/[*:：。\s]/g, "")
           while (body.length && !body[0].trim()) body.shift()
           if (body.length && same(body[0])) body.shift()
+          if (alert[1].toUpperCase() === "IMPORTANT") {
+            // 見出しなしの IMPORTANT は「決めてほしいこと」。未決事項の ID・レビューの注目点と同じく、オレンジの字だけで示す(塗り・枠・アイコンを重ねない)。
+            // 中身が1段落なら字に続けて書き、箇条書きなどがあれば字の下に並べる
+            if (!alert[2].trim()) {
+              const parts = parse(body)
+              const mark = (
+                <span data-alert-label className="mr-2 font-semibold text-mod">
+                  {label}
+                </span>
+              )
+              return parts.length === 1 && parts[0].kind === "p" ? (
+                <p key={i} data-alert className="my-4">
+                  {mark}
+                  {inline(joinLines(parts[0].lines), { ids: o.ids })}
+                </p>
+              ) : (
+                <div key={i} data-alert className="my-4">
+                  {mark}
+                  <div className="[&>:first-child]:mt-1 [&>:last-child]:mb-0">{blocks(body, { ids: o.ids })}</div>
+                </div>
+              )
+            }
+            // 見出しを書いた IMPORTANT は決まり・基準(戻す基準など)。決めてほしいことと取り違えないよう、オレンジにせず、全周の枠と太字の題だけにする(題で分かるのでアイコンは付けない)
+            return (
+              <div key={i} data-alert className="my-4 rounded-lg border border-line-2 px-3.5 py-2.5">
+                <span data-alert-label className="block text-sm font-semibold">
+                  {inline(label, o)}
+                </span>
+                <div className="[&>:first-child]:mt-1 [&>:last-child]:mb-0">{blocks(body, { ids: o.ids })}</div>
+              </div>
+            )
+          }
+          const Icon = A.icon
           return (
             <div key={i} data-alert className={cn("my-4 grid grid-cols-[auto_minmax(0,1fr)] gap-x-2.5 rounded-lg border px-3.5 py-2.5", A.className)}>
-              <Icon aria-hidden="true" className="mt-1" />
+              {Icon && <Icon aria-hidden="true" className="mt-1" />}
               <div>
                 <span data-alert-label className="block text-xs font-semibold">{inline(label, o)}</span>
                 {/* 囲みの中も箇条書き・段落を描く(1段落に詰めると、決めてほしい項目が読み分けられない) */}
@@ -287,7 +314,7 @@ function inline(text: string, opts: InlineOpts = {}): ReactNode {
   return out.map((x, i) => (typeof x === "string" ? <Fragment key={`t${i}`}>{opts.cell ? keepIdentifiers(x, opts.tight) : x}</Fragment> : x))
 }
 
-const LINK = "text-primary underline decoration-primary/40 underline-offset-2 hover:decoration-primary"
+const LINK = "text-ink underline decoration-faint underline-offset-2 hover:decoration-ink"
 
 /**
  * 文書の中へのリンク([文](#E-1)・[文](#手順-a)・見出しの文字のままの [文](#手順A))。要素の ID ならその部品へ、そうでなければ見出しへ送る。
@@ -457,7 +484,9 @@ function columnFit(all: string[], body: string[], label: (id: string) => string)
   // 1行に収める幅には遊びを足す。数の列は桁をそろえる字形(tabular-nums)で測った幅より広がり、遊びがないと「円」だけが次の行に落ちる
   const min = Math.ceil(Math.max(0, ...words)) + pad
   // 1行に収める幅は、等幅で測ったコードの幅(最小の幅)を下回らない(地の文の字形で測るとコードの分だけ狭く、セルからはみ出す)
-  return { min, max: Math.max(min, Math.ceil(max) + pad + (num ? rem(1) : rem(0.375))), num }
+  // 記号だけの列(○×表)は中央にそろえる(列の見出しの下に記号が縦に並び、列ごとに読める)
+  const mark = body.length > 0 && body.every((c) => Object.hasOwn(MARKS, c.trim()))
+  return { min, max: Math.max(min, Math.ceil(max) + pad + (num ? rem(1) : rem(0.375))), num, mark }
 }
 
 /**
@@ -523,19 +552,25 @@ function MdTable({ rows, o }: { rows: string[][]; o: InlineOpts }) {
   useLayoutEffect(() => {
     const el = box.current
     if (!el) return
-    const ro = new ResizeObserver(() => setWidth(el.clientWidth))
+    // 枠線(左右 1px ずつ)の内側の幅に配る
+    const ro = new ResizeObserver(() => setWidth(el.clientWidth - 2))
     ro.observe(el)
-    setWidth(el.clientWidth)
+    setWidth(el.clientWidth - 2)
     return () => ro.disconnect()
   }, [])
-  const widths = width ? columnWidths(cols, width) : undefined
-  const tight = cols.map((c, k) => !!widths && widths[k] < c.min - 1)
   // 合計の行は太字にし、上に濃い線を引いて内訳の行と区切る(和が合うかは check が照らす)。
   // 区切りは合計の行の上の線で引く(border-collapse で前の行の下の細い線より太い方が勝つ)。合計の行には、最後の行の線を消す last:border-0 を付けない(上の線まで消える)
   const total = body.length > 1 && isTotalRow(body[body.length - 1])
+  // 内訳表(合計の行のある表)は、本文の列いっぱいに広げず中身の幅にする(費目と数が離れると、どの行の数かを目で追いにくい)。入らなければほかの表と同じく配る
+  const natural = cols.reduce((a, c) => a + c.max, 0)
+  const snug = total && !!width && natural <= width
+  const widths = width ? (snug ? cols.map((c) => c.max) : columnWidths(cols, width)) : undefined
+  const tight = cols.map((c, k) => !!widths && widths[k] < c.min - 1)
   return (
-    <div ref={box} className="overflow-x-auto rounded-lg">
-      <table className={cn("w-full border-collapse text-sm", widths && "table-fixed")}>
+    // 枠は表を包む。内訳表を中身の幅にしたときは、枠も表の幅に縮める(枠だけ本文の列いっぱいに残ると、右に空いた箱に見える)
+    <div ref={box}>
+      <div className={cn("overflow-x-auto rounded-lg border border-line", snug && "w-fit")}>
+      <table data-snug={snug || undefined} className={cn("border-collapse text-sm", snug ? "w-auto" : "w-full", widths && "table-fixed")} style={snug ? { width: Math.ceil(natural) } : undefined}>
         {widths && (
           <colgroup>
             {widths.map((w, k) => (
@@ -543,10 +578,11 @@ function MdTable({ rows, o }: { rows: string[][]; o: InlineOpts }) {
             ))}
           </colgroup>
         )}
-        <thead className="bg-soft text-left">
+        {/* 見出しの行は塗らず、medium の字と下の線1本で中身と分ける(塗りの面を増やさない) */}
+        <thead className="text-left">
           <tr>
             {head.map((c, j) => (
-              <th key={j} className={cn("border-b border-line px-3 py-2 font-medium", cols[j].num && "text-right")} style={widths ? undefined : { minWidth: cols[j].min }}>
+              <th key={j} className={cn("border-b border-line px-3 py-2 font-medium", cols[j].num && "text-right", cols[j].mark && "text-center")} style={widths ? undefined : { minWidth: cols[j].min }}>
                 {inline(c, { ...o, cell: true, tight: tight[j] })}
               </th>
             ))}
@@ -556,7 +592,7 @@ function MdTable({ rows, o }: { rows: string[][]; o: InlineOpts }) {
           {body.map((r, j) => (
             <tr key={j} data-total-row={(total && j === body.length - 1) || undefined} className={total && j === body.length - 1 ? "border-t-2 border-t-ink font-semibold" : "border-b border-line last:border-0"}>
               {head.map((_, k) => (
-                <td key={k} data-tight={tight[k] || undefined} className={cn("px-3 py-2 align-top", cols[k].num && "text-right tabular-nums")}>
+                <td key={k} data-tight={tight[k] || undefined} className={cn("px-3 py-2 align-top", cols[k].num && "text-right tabular-nums", cols[k].mark && "text-center")}>
                   <Cell text={r[k] ?? ""} o={{ ...o, cell: true, tight: tight[k] }} />
                 </td>
               ))}
@@ -564,15 +600,19 @@ function MdTable({ rows, o }: { rows: string[][]; o: InlineOpts }) {
           ))}
         </tbody>
       </table>
+      </div>
     </div>
   )
 }
 
-/** 表のセルが記号1つだけなら、色を付けて目立たせる(権限・設定・テストの網羅の表を、色で一目に読めるように。色だけに頼らず記号はそのまま) */
+/**
+ * 表のセルが記号1つだけなら、色で読ませる(権限・設定・テストの網羅の表)。色だけに頼らず記号はそのまま。
+ * ✓ はほとんどのセルにあるので目立たせない(緑は文書全体で「新規」の意味でもある)。色を付けるのは、読み落とせない例外の ✗・△ だけ
+ */
 const MARKS: Record<string, [string, string]> = {
-  "✓": ["text-new", "あり"],
-  "✔": ["text-new", "あり"],
-  "○": ["text-new", "あり"],
+  "✓": ["text-muted-foreground", "あり"],
+  "✔": ["text-muted-foreground", "あり"],
+  "○": ["text-muted-foreground", "あり"],
   "✗": ["text-err", "なし"],
   "×": ["text-err", "なし"],
   "△": ["text-mod", "一部"],

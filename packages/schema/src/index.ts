@@ -668,9 +668,9 @@ export const Question = z.object({
   target: doc(Id.optional(), "関係する要素の ID か「テーブル名.列名」(事業の判断など、合う要素がなければ書かない)"),
   text: Text,
   options: doc(z.array(QuestionOption), "案(比べてほしい選択肢)。カードに案ごとの長所・短所を並べる").default([]),
-  metrics: doc(z.array(QuestionMetric).default([]), "案を数で比べる項目(月額・工数・遅延など)。案の values と合わせて書くと、カードに案を横に並べた表を出す"),
+  metrics: doc(z.array(QuestionMetric).default([]), "案を数で比べる項目(月額・工数・遅延など)。案の values と合わせて書くと、カードに行が案・列が項目の表を出す"),
   recommend: doc(z.number().int().min(1).optional(), "推す案の番号(options の1から)。カードで推す案に印を付ける"),
-  reason: doc(Text.optional(), "推す理由(1〜2文)。recommend と一緒に書く。カードで推す案のそばに出す"),
+  reason: doc(Text.optional(), "推す理由(1〜2文)。recommend と一緒に書く。カードで問いの下に「案n を推す。」に続けて出す"),
   owner: doc(Text.optional(), "決める人か役割(例: `PM`・`山田`)。カードの見出しの下に出す"),
   due: doc(Text.optional(), "いつまでに決めてほしいか(例: `2026-12-20`・`次のリリース前`)。カードの見出しの下に出す"),
 })
@@ -2165,7 +2165,7 @@ export function validate(raw: unknown): Validation {
   spec.questions.forEach((q, i) => q.target && target(q.target, `questions.${i}.target`))
   // 「A か、B か」と選ばせる問いは、案を options に書くとカードで案を比べられ、推す案(recommend)に印が付く
   spec.questions.forEach((q, i) => !q.options.length && /か[、,].+か[。?？]?\s*$/.test(q.text) && warnings.push({ path: `questions.${i}`, message: `${q.id} は案を選ばせる問いです。案を options(title・pros・cons)に、推す案を recommend に書くと、カードで比べられます` }))
-  // 推す理由は推す案のそばに出すので、推す案がないと置き場所がない
+  // 推す理由は「案n を推す。」に続けて出すので、推す案がないと何の理由か分からない
   spec.questions.forEach((q, i) => q.reason && !q.recommend && warnings.push({ path: `questions.${i}.reason`, message: `${q.id} に推す理由(reason)がありますが、推す案(recommend)がありません` }))
   // 箱には「名前 前 → 後」と出るので、名前の中の矢印は前後の矢印と混ざり、どれが前でどれが後か読めなくなる
   spec.components.forEach((c, i) => c.metric?.label && /→|->|⇒|=>/.test(c.metric.label) && warnings.push({ path: `components.${i}.metric.label`, message: `${c.id} の量の名前「${c.metric.label}」に矢印があります。箱には「名前 前 → 後」と出るので、前後の矢印と混ざって読めません。名前は量だけ(例: 月額)にし、何から何に変えるかは desc に書いてください` }))

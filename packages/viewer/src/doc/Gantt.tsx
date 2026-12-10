@@ -26,7 +26,7 @@ const DIAMOND = (rem(0.875) * Math.SQRT2) / 2
 /** 状態の印。色だけに頼らず、形の違うアイコンで見分ける(済みは ✓、作業中は点、未着手は破線の丸、遅れは !) */
 const STATUS: Record<GanttStatus, { label: string; icon: typeof CircleCheck; text: string }> = {
   done: { label: "済み", icon: CircleCheck, text: "text-new" },
-  active: { label: "作業中", icon: CircleDot, text: "text-primary" },
+  active: { label: "作業中", icon: CircleDot, text: "text-ink" },
   todo: { label: "未着手", icon: CircleDashed, text: "text-faint" },
   late: { label: "遅れ", icon: CircleAlert, text: "text-err" },
 }
@@ -280,14 +280,14 @@ function Task({ k, gantt, i, span, today, x, dayW }: { k: number; gantt: GanttDa
               className={cn(
                 "absolute flex h-4 items-center overflow-hidden rounded-sm border-2",
                 status === "done" && "border-new bg-new",
-                status === "active" && "border-primary bg-primary/15",
+                status === "active" && "border-ink bg-ink/15",
                 // 破線の枠は faint で描く(line-2 はダークの背景に溶ける)
                 status === "todo" && "border-dashed border-faint bg-transparent",
                 status === "late" && "border-err bg-err",
               )}
               style={{ left: x(span.from) + 1, width: Math.max(dayW / 2, x(span.to) - x(span.from) - 2) }}
             >
-              {status === "active" && <span aria-hidden="true" className="h-full bg-primary" style={{ width: `${done * 100}%` }} />}
+              {status === "active" && <span aria-hidden="true" className="h-full bg-ink" style={{ width: `${done * 100}%` }} />}
             </span>
           ))}
       </div>

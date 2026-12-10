@@ -4,15 +4,17 @@ import { useState } from "react"
 import { useOverlayHeight } from "@/lib/overlay"
 import { cn } from "@/lib/utils"
 import { FONT, rem, useFontsVersion } from "../../lib/measure"
-import { color, FRAME, LINE, Lines, Tip, TipRow, useTip, useWidth, withUnit, wrapLabel } from "./common"
+import { color, FRAME, LINE, Lines, NEUTRAL, Tip, TipRow, useTip, useWidth, ValueTable, withUnit, wrapLabel } from "./common"
 
 type P = Extract<Figure, { kind: "pie" }>
 
 /** 円の半径の上限と下限。ラベルの列の幅を先に取り、残りで円を大きくする */
 const R_MAX = rem(8)
 const R_MIN = rem(4.5)
-/** 円の縁からラベルまでの引き出し線の長さ */
-const LEAD = rem(1)
+/** 円の縁からラベルまでの引き出し線の長さ。折れ目(KNEE)から先は、ずらしたラベルへの縦の道を並べる幅になる */
+const LEAD = rem(1.5)
+/** 円の縁から引き出し線の折れ目までの長さ */
+const KNEE = rem(0.25)
 /** ドーナツの穴の半径(外の半径との比) */
 const HOLE = 0.58
 
@@ -31,6 +33,11 @@ export function Pie({ f }: { f: P }) {
   const overlay = useOverlayHeight()
   const [hot, setHot] = useState<number | null>(null)
   const slices = pieSlices(f.slices)
+  // まとめた「その他」は灰にする(系列の色を付けると、ほかの区切りの色と近くなり、同じ仲間に読める)
+  const other = (s: (typeof slices)[number]) => ("merged" in s && !!s.merged) || s.name === "その他"
+  const fillOf = (i: number) => (other(slices[i]) ? NEUTRAL : color(i))
+  // 割合で書いたドーナツは、穴に出す合計がないので穴を空けない(空の穴は飾り)
+  const donut = f.donut && !f.percent
   const total = slices.reduce((a, s) => a + s.value, 0)
   // ラベルの列の幅。左右に1列ずつ取り、残りを円にする。狭い枠では円を下限まで小さくし、ラベルを折る
   const colMax = rem(11)
@@ -53,7 +60,9 @@ export function Pie({ f }: { f: P }) {
     const name = wrapLabel("merged" in s && s.merged ? `${s.name}(${s.merged.join("・")})` : s.name, col, FONT.sm, 500)
     // % で書いた割合は、書いた値をそのまま出す(量から計算した割合と同じ数を2回並べない)
     const detail = f.percent ? withUnit(s.value, "%") : `${pct(s.value / total)} · ${withUnit(s.value, f.unit)}`
-    const lines = [...name, ...wrapLabel(detail, col, FONT.sm, 400)]
+    // 割合と値は数の途中で折らず、入らなければ「 · 」の所で割合と値の2行に分ける(「300万/円」のように数と単位が離れないように)
+    const parts2 = wrapLabel(detail, col, FONT.sm, 400).length > 1 ? detail.split(" · ") : [detail]
+    const lines = [...name, ...parts2]
     return { ...s, title: s.name, i, a0, a1, mid, name, lines, nameLines: name.length, right: Math.sin(mid) >= 0 }
   })
   // ラベルの縦の位置: 区切りの真ん中の角度の高さに置き、同じ側で重なるものは下へずらす。下にはみ出したら上へ戻す
@@ -66,7 +75,7 @@ export function Pie({ f }: { f: P }) {
   for (const items of sides) {
     let floor = 0
     for (const x of items) {
-      const want = cy - (r + LEAD / 2) * Math.cos(x.p.mid) - x.h / 2
+      const want = cy - (r + KNEE) * Math.cos(x.p.mid) - x.h / 2
       x.y = Math.max(floor, want)
       floor = x.y + x.h + GAP
     }
@@ -77,28 +86,27 @@ export function Pie({ f }: { f: P }) {
     }
   }
   const labels = sides.flat()
-  // 引き出し線: 区切りの縁 → 縁の少し外(折れ目) → ラベル。折れ目からラベルへまっすぐ引くと円の上を通る(小さい区切りが続いてラベルを下へずらしたとき)ものは、
-  // 円とラベルの列の間の縦の道を通す。道はラベルごとに分け、ずらしが小さいものほど外の道にする(線どうしが交差しない順)
-  const knee = (p: (typeof parts)[number]) => arc(cx, cy, r + LEAD / 2, p.mid, p.mid)
+  // 引き出し線: 区切りの縁 → 縁の少し外(折れ目) → ラベルの高さまで縦の道 → ラベル。ずらしていないラベルは折れ目から水平にまっすぐ引く。
+  // ずらしたラベルへの線は、円とラベルの列の間の縦の道を通す。線どうしが交差しないよう、道は次の順で外から内へ割り当てる:
+  // 下へずらしたラベルは上のものほど外の道、上へずらしたラベルは下のものほど外の道(外の道の線の縦の部分を、内の道の線の水平の部分がまたがない)
+  const knee = (p: (typeof parts)[number]) => arc(cx, cy, r + KNEE, p.mid, p.mid)
   const endX = (p: (typeof parts)[number]) => (p.right ? cx + r + LEAD : cx - r - LEAD)
-  const clear = (a: number[], b: number[]) => [...Array(21).keys()].every((t) => Math.hypot(a[0] + ((b[0] - a[0]) * t) / 20 - cx, a[1] + ((b[1] - a[1]) * t) / 20 - cy) >= r + 1)
   const route = new Map<number, number[][]>()
   for (const items of sides) {
-    const lane = items.filter(({ p, y, h }) => {
-      const [kx, ky] = knee(p)
-      return !clear([kx, ky], [endX(p), y + h / 2])
-    })
-    lane.sort((a, b) => Math.abs(a.y + a.h / 2 - knee(a.p)[1]) - Math.abs(b.y + b.h / 2 - knee(b.p)[1]))
-    const room = LEAD - 4
-    const gap = Math.min(4, room / Math.max(1, lane.length))
-    lane.forEach(({ p, y, h }, j) => {
+    const moved = items.filter(({ p, y, h }) => Math.abs(y + h / 2 - knee(p)[1]) > 0.5)
+    const down = moved.filter(({ p, y, h }) => y + h / 2 > knee(p)[1])
+    const up = moved.filter(({ p, y, h }) => y + h / 2 < knee(p)[1]).reverse()
+    const lanes = [...down, ...up]
+    // 道は折れ目より外、ラベルの手前に並べる(折れ目より内の道があると、9時・3時の近くの区切りでは折れ目から内へ戻って順が崩れる)
+    const gap = Math.min(4, (LEAD - KNEE - 4) / Math.max(1, lanes.length))
+    lanes.forEach(({ p, y, h }, j) => {
       const [kx, ky] = knee(p)
       const off = r + LEAD - 2 - j * gap
-      const lx = p.right ? Math.max(kx, cx + off) : Math.min(kx, cx - off)
+      const lx = p.right ? cx + off : cx - off
       route.set(p.i, [[kx, ky], [lx, ky], [lx, y + h / 2]])
     })
   }
-  const hole = f.donut ? r * HOLE : 0
+  const hole = donut ? r * HOLE : 0
   const path = (p: (typeof parts)[number], rr: number) => {
     if (slices.length === 1) {
       // 1つだけなら円そのもの(弧の始まりと終わりが同じ点になり、描けないため)
@@ -112,7 +120,7 @@ export function Pie({ f }: { f: P }) {
   }
   const tipOf = (p: (typeof parts)[number]) => (
     <>
-      <TipRow c={color(p.i)} strong>
+      <TipRow c={fillOf(p.i)} strong>
         {p.title}
       </TipRow>
       <div>
@@ -124,14 +132,14 @@ export function Pie({ f }: { f: P }) {
   return (
     <figure data-figure="pie" data-pie-total={total} className={cn(FRAME, "px-4 pt-3 pb-2")}>
       <FigureBar className={FIGURE_BAR} />
-      {(f.title || f.unit) && !f.percent && (
-        <div className="mb-1 text-xs text-muted-foreground">
+      {/* 見出しは何の値かだけを書く。単位はラベルの値に付いているので、見出しには重ねない。円とドーナツ、量と割合のどれでも同じ所に出す */}
+      {f.title && (
+        <div data-pie-title className="mb-1 text-xs text-muted-foreground">
           {f.title}
-          {f.unit && `(${f.unit})`}
         </div>
       )}
       <div ref={box} className="relative" onPointerLeave={() => (hide(), setHot(null))}>
-        <svg width={W} height={H} role="img" aria-label={`${f.title || "割合"}の${f.donut ? "ドーナツ" : "円"}グラフ`} data-pie-circle={`${cx},${cy},${r}`} className="block">
+        <svg width={W} height={H} role="img" aria-label={`${f.title || "割合"}の${donut ? "ドーナツ" : "円"}グラフ`} data-pie-circle={`${cx},${cy},${r}`} className="block">
           {parts.map((p) => (
             <path
               key={p.i}
@@ -140,7 +148,7 @@ export function Pie({ f }: { f: P }) {
               data-a0={p.a0}
               data-a1={p.a1}
               d={path(p, hot === p.i ? r + 3 : r)}
-              fill={color(p.i)}
+              fill={fillOf(p.i)}
               className="stroke-panel"
               strokeWidth={2}
               strokeLinejoin="round"
@@ -150,7 +158,7 @@ export function Pie({ f }: { f: P }) {
               }}
             />
           ))}
-          {f.donut && !f.percent && (
+          {donut && (
             <text x={cx} y={cy} textAnchor="middle" dominantBaseline="central" className="fill-ink text-sm font-semibold tabular-nums">
               {withUnit(total, f.unit)}
             </text>
@@ -173,6 +181,7 @@ export function Pie({ f }: { f: P }) {
         </svg>
         <Tip tip={tip} width={W} />
       </div>
+      <ValueTable caption={`${f.title || "割合"}の内訳`} head={["区切り", "値", "割合"]} rows={parts.map((p) => [p.title, withUnit(p.value, f.percent ? "%" : f.unit), pct(p.value / total)])} />
     </figure>
   )
 }

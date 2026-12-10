@@ -425,7 +425,7 @@ const help = `devview <command>
   image <file> <ID|題|見出し> [-o out.png] [--dark] [--orient auto|down|right]
                            文書の図を PNG に書き出す(PR に貼る用。等倍の2倍、背景・見出し付き)。
                            要素の ID か、図の題か、図の前の見出しの文字で図を選ぶ。手元の Chrome を使う。
-                           拡大・移動できる図は 16:10 に収まる向きで組む(--orient down で縦、right で横に決める)
+                           拡大・移動できる図は中身の縦横の比が 0.75 以上で 16:10 に最も大きく収まる組み方で組む(--orient down で縦、right で横に決める)
   image <file> --all [-o dir] [--dark] [--orient auto|down|right]
                            文書の全部の図を1つのフォルダに書き出す(既定: <id>-images)
   icons [--accept azure]   クラウドの公式アイコンを各社の配布元から、公式のないサービスのロゴを

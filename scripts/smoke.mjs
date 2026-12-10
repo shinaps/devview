@@ -17,7 +17,7 @@ import { chromium } from "playwright-core"
 import { allBlocks, chartAxisKind, chartTimes, docProse, flowScenes, ganttSchedule, ganttShown, gitCommits, Kind, limitSeries, metricTrend, parseDoc, quantity, removedPart, Spec, timelineTimes, unitMismatch, validate, viewTables, waterfallBars } from "../packages/schema/src/index.ts"
 import { grammarsFor } from "../packages/cli/src/highlight.ts"
 import { catalogItems, expressions, headHref, itemLink } from "./catalog-doc.ts"
-import { checkFigures, figureSchemaChecks } from "./smoke-figures.mjs"
+import { checkFigures, figureSchemaChecks, quadrantIssues } from "./smoke-figures.mjs"
 
 const root = resolve(fileURLToPath(import.meta.url), "../..")
 const dir = mkdtempSync(join(tmpdir(), "devview-smoke-"))
@@ -783,7 +783,7 @@ figureSchemaChecks((m) => failures.push(`[量と木の図] ${m}`))
   if (!warn("journey", "選ぶ | 4 | 利用者\nsection 待つ\n待つ | 3").includes("どの段階(section)にも入っていません")) fail("ジャーニーの段階より前の行動を check が知らせない")
   const quad = (body) => validate({ feature: { id: "x", title: "x" }, doc: "```quadrant\n" + body + "\n```" }).warnings.map((w) => w.message).join(" / ")
   if (!quad("横 | 工数\n縦 | 効果 | 低い | 高い\nA | 0.5 | 0.5").includes("低い側と高い側のラベルがありません")) fail("象限図の軸の低い側・高い側がないのを check が知らせない")
-  if (quad("横 | 工数 | 小さい | 大きい\n縦 | 効果 | 低い | 高い\nA | 0.5 | 0.5")) fail(`正しい象限図を check が警告する(${quad("横 | 工数 | 小さい | 大きい\n縦 | 効果 | 低い | 高い\nA | 0.5 | 0.5")})`)
+  if (quad("横 | 工数 | 小さい | 大きい\n縦 | 効果 | 低い | 高い\nA | 0.4 | 0.6")) fail(`正しい象限図を check が警告する(${quad("横 | 工数 | 小さい | 大きい\n縦 | 効果 | 低い | 高い\nA | 0.4 | 0.6")})`)
   if (!quad("横 | a | b | c\n縦 | a | b | c\nA | 20% | 0.5\nB | 0.1 | 0.2").includes("20% は 0.2")) fail("象限図の % で書いた位置に、0〜1 で書く案内が出ない")
   if (!warn("gitgraph", "commit\ncommit a\nbranch dev\ncommit").includes("説明のない commit が 2 つ")) fail("ブランチ図の説明のない commit を check が知らせない")
   if (warn("gitgraph", "commit a\nbranch dev\ncommit b\ncheckout main\nmerge dev")) fail(`説明を書いたブランチ図を check が警告する(${warn("gitgraph", "commit a\nbranch dev\ncommit b\ncheckout main\nmerge dev")})`)
@@ -1339,6 +1339,9 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
             }
             return out
           })
+          // 再生していない手順図は、線もラベルも中立の色で描く(全部を光らせると、どこが今の手順か・何を強調したいのかが読めない)
+          const litStill = await app.locator("main article").evaluate((a) => a.querySelectorAll("[data-flow-steps] .react-flow__edgelabel-renderer > [data-on]").length)
+          if (litStill) bad.push(`再生していない手順図で、${litStill} 個のラベルが光っている`)
           if (flows.box.length) bad.push(`手順図の下に must の注意の箱がある(${flows.box[0]})`)
           if (flows.unmarked.length) bad.push(`must の手順のラベルに印がない(${flows.unmarked[0]})`)
           if (flows.extra.length) bad.push(`手順図に流れに出てこない線がある(${flows.extra[0]})`)
@@ -1755,6 +1758,12 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
           diffSeen.more += more
           if (bad.length) throw new Error(bad.slice(0, 3).join(" / "))
         })
+      // 象限図: 文字が重ならず、ラベルが縦に積み重ならず、網がない(カタログの見本のほか、fixtures/figures の極端なデータ(長い名前・0 と 1 の点・密集)でも)
+      if (layout && (await app.locator('main article [data-figure="quadrant"]').count()))
+        await step(`spec ${s} ${v} quadrant`, async () => {
+          const bad = await app.locator("main article").first().evaluate(quadrantIssues)
+          if (bad.length) throw new Error(bad.slice(0, 4).join(" / "))
+        })
       // 図の中の文字は、箱からはみ出したり切れたりしない(箱の大きさは文字を測って決め、入らなければ折り返す)
       if (layout) await step(`spec ${s} ${v} diagram text fits`, async () => {
         await until(async () => !(await app.locator("main .react-flow.invisible").count()), 5000)
@@ -1837,33 +1846,71 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
         if (blocked) throw new Error("要素でない所の右クリックでブラウザのメニューを止めている")
         frameSeen.add("menu")
       })
-      // 埋め込んだ文法でコードに色が付く(キーワードは primary の色)
+      // 埋め込んだ文法でコードに色が付く(関数・文字列の色)
       if (await app.locator('main [data-block="diff"]').count())
         await step(`spec ${s} ${v} highlight`, async () => {
-          const colored = await app.locator("#root").evaluate((r) => r.querySelectorAll('span[style*="--color-primary"]').length)
+          const colored = await app.locator("#root").evaluate((r) => r.querySelectorAll('span[style*="--color-code-fn"], span[style*="--color-new"]').length)
           if (!colored) throw new Error("コードに色が付いていない")
         })
-      // ピル(推す案)の字は、ライトでもダークでも地の色に対して 4.5:1 以上(ダークの明るい藍の地に白い字を置くと読めない)
+      // 推す案はピル・帯・枠で示さない(行の名前の太さと、色のない「推す案」の字だけ)。どの文書でも、推す案の行と「推す案」の字に塗りと枠がない
       if (await app.locator("main [data-recommend]").count())
-        await step(`spec ${s} ${v} pill contrast`, async () => {
-          const low = await app.locator("main").evaluate((m) => {
-            const cv = document.createElement("canvas").getContext("2d", { willReadFrequently: true })
-            const rgb = (c) => {
-              cv.clearRect(0, 0, 1, 1)
+        await step(`spec ${s} ${v} recommend plain`, async () => {
+          const bad = await app.locator("main").evaluate((m) =>
+            [...m.querySelectorAll("[data-recommend]")].flatMap((e) => {
+              const row = e.closest('[data-option="recommend"], [data-option-row]') ?? e
+              return [row, ...row.querySelectorAll(":not([data-bar])")].filter((x) => {
+                const cs = getComputedStyle(x)
+                return !/rgba\(.*, 0\)$|transparent/.test(cs.backgroundColor) || parseFloat(cs.borderTopWidth) > 0
+              }).map((x) => `${e.textContent}: ${x.tagName.toLowerCase()}.${String(x.className).split(" ").slice(0, 3).join(".")}`)
+            }),
+          )
+          if (bad.length) throw new Error(`推す案にピル・塗り・枠がある(${bad.slice(0, 3).join(" / ")})`)
+        })
+      // ピル(新規・変更・削除・障害・推す案)と手順図のラベルの字は、ライトでもダークでも、下に重なる地の色に対して 4.5:1 以上。
+      // ピルの地は半透明(bg-new/14 など)なので、不透明な祖先の地から順に重ねて塗った色と比べる(地の色だけを読むと、下の白や灰を見落とす)。
+      // 主の色(primary とその淡い段・輪)は墨と灰に寄せる(藍の色相を残さない。利用者が藍を AI っぽい配色と判断した)
+      await step(`spec ${s} ${v} pill contrast`, async () => {
+        const low = await app.locator("main").evaluate((m) => {
+          const cv = document.createElement("canvas").getContext("2d", { willReadFrequently: true })
+          const paint = (layers) => {
+            cv.clearRect(0, 0, 1, 1)
+            for (const c of layers) {
               cv.fillStyle = c
               cv.fillRect(0, 0, 1, 1)
-              return [...cv.getImageData(0, 0, 1, 1).data.slice(0, 3)]
             }
-            const lum = (c) => c.map((x) => ((x /= 255) <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4)).reduce((a, x, i) => a + x * [0.2126, 0.7152, 0.0722][i], 0)
-            return [...m.querySelectorAll("[data-recommend]")].flatMap((e) => {
-              const cs = getComputedStyle(e)
-              const [a, b] = [lum(rgb(cs.color)), lum(rgb(cs.backgroundColor))].sort((x, y) => y - x)
-              const r = (a + 0.05) / (b + 0.05)
-              return r < 4.5 ? [`${e.textContent} ${r.toFixed(2)}:1`] : []
-            })
-          })
-          if (low.length) throw new Error(`ピルの字が地の色に対して薄い(${low.join(" / ")})`)
+            return [...cv.getImageData(0, 0, 1, 1).data.slice(0, 3)]
+          }
+          const alpha = (c) => (cv.clearRect(0, 0, 1, 1), (cv.fillStyle = c), cv.fillRect(0, 0, 1, 1), cv.getImageData(0, 0, 1, 1).data[3])
+          const lum = (c) => c.map((x) => ((x /= 255) <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4)).reduce((a, x, i) => a + x * [0.2126, 0.7152, 0.0722][i], 0)
+          const out = []
+          for (const e of m.querySelectorAll("[data-recommend], [data-slot=badge], .react-flow__edgelabel-renderer > [data-step]")) {
+            if (!e.getClientRects().length || !e.textContent.trim()) continue
+            const layers = []
+            let faded = false
+            for (let x = e; x; x = x.parentElement) {
+              const cs = getComputedStyle(x)
+              if (+cs.opacity < 1) faded = true
+              layers.unshift(cs.backgroundColor)
+              if (alpha(cs.backgroundColor) === 255) break
+            }
+            // 薄くした手順(再生中のほかの手順)は、わざと退かせているので数えない
+            if (faded) continue
+            const [a, b] = [lum(paint([getComputedStyle(e).color])), lum(paint(["#fff", ...layers]))].sort((x, y) => y - x)
+            const r = (a + 0.05) / (b + 0.05)
+            if (r < 4.5) out.push(`${e.textContent.trim().slice(0, 16)} ${r.toFixed(2)}:1`)
+          }
+          for (const t of ["--color-primary", "--color-primary-soft", "--color-primary-ring"]) {
+            const probe = document.createElement("i")
+            probe.style.color = `var(${t})`
+            m.append(probe)
+            const c = paint([getComputedStyle(probe).color])
+            probe.remove()
+            if (Math.max(...c) - Math.min(...c) > 12) out.push(`${t} が墨・灰でない(rgb(${c.join(", ")}))`)
+          }
+          return out
         })
+        if (low.length) throw new Error(`ピル・ラベルの字が地の色に対して薄いか、主の色に色相が残る(${[...new Set(low)].slice(0, 6).join(" / ")})`)
+      })
       // 枠の中のダーク: 同じページで OS の設定をダークに切り替える。ビューアが切り替えに従い(テーマのボタンが「ライトにする」になる)、
       // 描き直しても空にならずエラーも出ない
       if (sandbox && scheme === "light") {
@@ -2197,13 +2244,17 @@ const checkArch = async ([file, width], shared) => {
     const out = []
     for (const f of m.querySelectorAll(".react-flow")) {
       const tags = [...f.querySelectorAll(".react-flow__node-comp :is([data-slot=badge], [data-provider])")].map((e) => ({ t: e.textContent, ref: e.closest("[data-ref]")?.getAttribute("data-ref"), r: e.getBoundingClientRect() }))
+      // 本文の図は縮図なので、矢じりも画面の上の縮め具合(k)で小さくなる。矢じりの長さと幅は k を掛けて見る
+      const one = f.querySelector(".react-flow__node-comp")
+      const k = one ? one.getBoundingClientRect().width / one.offsetWidth : 1
       for (const path of f.querySelectorAll(".react-flow__edge-path")) {
         const mx = path.getScreenCTM()
         const len = path.getTotalLength()
-        // 矢じりの長さ(線の端から 12px)の間の点が、札の矩形に入るか。矢じりは線より幅があるので、札の周り 4px までを札とみる
+        // 矢じりの長さ(線の端から 12px)の間の点が、札の矩形に入るか。矢じりは線より幅があるので、札の周り 4px までを札とみる。
+        // getTotalLength と点は図の中の座標なので長さはそのまま、札の周りは画面の上なので k を掛ける
         for (const d of [0, 3, 6, 9, 12].flatMap((x) => [x, len - x]).filter((x) => x >= 0 && x <= len)) {
           const p = path.getPointAtLength(d).matrixTransform(mx)
-          const hit = tags.find(({ r }) => p.x > r.left - 4 && p.x < r.right + 4 && p.y > r.top - 4 && p.y < r.bottom + 4)
+          const hit = tags.find(({ r }) => p.x > r.left - 4 * k && p.x < r.right + 4 * k && p.y > r.top - 4 * k && p.y < r.bottom + 4 * k)
           if (hit) {
             out.push(`${hit.ref} の「${hit.t}」の札に線の端が刺さる`)
             break
@@ -2616,6 +2667,9 @@ const checkOrient = async () => {
   await page.goto(base + "hub.html")
   const arch = page.locator('main [data-block="arch"]').first()
   await arch.locator(".react-flow__node-comp").first().waitFor({ timeout: 10000 }).catch(() => {})
+  // 文書の中の図(縮図)の配置。大きく見る画面で向きを選んでも変わらない
+  await until(() => arch.evaluate((a) => !a.querySelector(".react-flow.invisible")), 5000)
+  const inline0 = await arch.evaluate((a) => a.querySelector("[data-layout]").dataset.layout)
   // 長い線のラベルの写し(data-head)は、線の集まる部品(6本以上)のそばには置かない(写しが並ぶと線の本数が倍に見える)
   await until(() => arch.evaluate((a) => !a.querySelector(".react-flow.invisible")), 5000)
   const hubSpec = JSON.parse(readFileSync(join(dir, "hub-lines.json"), "utf8"))
@@ -2713,9 +2767,9 @@ const checkOrient = async () => {
   const again = await read()
   if (again.layout !== "RIGHT" || again.pressed !== "right") fail("読み込み直すと、選んだ横の向きを忘れる")
   await page.keyboard.press("Escape")
-  // 文書の中の図は縦のまま
+  // 文書の中の図は、向きを選ぶ前の配置のまま
   const inline = await arch.evaluate((a) => a.querySelector("[data-layout]").dataset.layout)
-  if (inline === "RIGHT") fail("横を選んだあと、文書の中の図まで横になる")
+  if (inline !== inline0) fail(`横を選んだあと、文書の中の図の配置が変わる(${inline0} → ${inline})`)
   // 手順図: 横で次へを進めると、いまの手順のラベルが枠の中に来る(右の外の手順へは横に送る)
   await page.goto(base + "sso.html")
   const flow = page.locator("main [data-block]:has([data-flow-steps])").first()
@@ -2942,10 +2996,14 @@ const checkZoomRelayout = async () => {
  * 配置は、横長の枠(1600×1000)に全体を入れたときに、選ばなかった配置(data-thumb-alts)より小さくならないものを選んでいる。
  * 押せる形(ボタンの役割・フォーカスできる・拡大のカーソル)で、本文には再生の操作・拡大縮小のボタン・横送りの端のぼかしがない。見つけたことの文の一覧を返す
  */
-const thumbFaults = (page) =>
-  page.evaluate(() => {
+/** 部品カタログで、中身がはっきり縦長(縦横の比 0.75 未満)でよい縮図(data-part-id か「部品 ID」)と理由。今はない */
+const CATALOG_TALL = []
+const thumbFaults = (page, opts = {}) =>
+  page.evaluate(({ landscape, allow }) => {
     const out = []
     const score = (w, h) => Math.min(1600 / Math.max(1, w), 1000 / Math.max(1, h))
+    // 選ぶ形の縦横の比の下限(lib/fit の LANDSCAPE_RATIO): はっきり縦長でない
+    const wideEnough = (w, h) => w >= h * 0.75
     const ts = [...document.querySelectorAll("main [data-thumb]")].filter((t) => t.offsetWidth)
     if (!ts.length) out.push("本文に図の縮図がない")
     for (const t of ts) {
@@ -2960,10 +3018,15 @@ const thumbFaults = (page) =>
       if (v.width / layer.offsetWidth > 1.001) out.push(`${name}: 縮図が等倍より大きい`)
       if (f.height > Math.min(f.width * 0.7, innerHeight * 0.6) + 2) out.push(`${name}: 縮図が高さの上限を超える(${Math.round(f.height)}px)`)
       const [, , w, h] = t.querySelector("[data-capture-box]").dataset.captureBox.split(" ").map(Number)
+      // はっきり縦長でない(縦横の比 0.75 以上の)配置があればそれを選び、そのうちで横長の枠にいちばん大きく入るもの
       for (const a of (t.dataset.thumbAlts ?? "").split(";").filter(Boolean)) {
         const [aw, ah] = a.split(" ").map(Number)
-        if (score(aw, ah) > score(w, h) * 1.001) out.push(`${name}: 横長の枠により大きく入る配置(${aw}×${ah})があるのに ${Math.round(w)}×${Math.round(h)} を選んだ`)
+        if (wideEnough(aw, ah) && !wideEnough(w, h)) out.push(`${name}: 縦横の比 0.75 以上の配置(${aw}×${ah})があるのに縦長の ${Math.round(w)}×${Math.round(h)} を選んだ`)
+        else if (wideEnough(aw, ah) === wideEnough(w, h) && score(aw, ah) > score(w, h) * 1.001) out.push(`${name}: 横長の枠により大きく入る配置(${aw}×${ah})があるのに ${Math.round(w)}×${Math.round(h)} を選んだ`)
       }
+      // 部品カタログでは、線でつながる図はどれも中身が横長(許可リストの図を除く)
+      const key = t.closest("[data-part-id]")?.dataset.partId ?? name
+      if (landscape && !wideEnough(w, h) && !allow.includes(key)) out.push(`${name}: 縮図の中身が縦長(${Math.round(w)}×${Math.round(h)})`)
       if (!t.matches('[role="button"][tabindex="0"]') || getComputedStyle(t).cursor !== "zoom-in") out.push(`${name}: 縮図が押せる形になっていない`)
       // 縮図の中で選べるのは、それぞれの動きを持つリンク・ボタン・影響の札だけ(ほかは選んでも Enter で開かない)。説明の「?」の形も出さない(吹き出しは大きく見る画面だけ)
       const stops = [...t.querySelectorAll('[tabindex]:not([tabindex^="-"])')].filter((e) => !e.matches("a, button, [data-impacts], [data-impacts] *"))
@@ -2974,7 +3037,7 @@ const thumbFaults = (page) =>
     if (document.querySelector('main [aria-label="キャンバス操作"]')) out.push("本文に図の拡大縮小のボタンがある")
     if (document.querySelector('main [data-edge="left"], main [data-edge="right"]')) out.push("本文の図に横送りの端のぼかしがある")
     return out
-  })
+  }, { landscape: !!opts.landscape, allow: opts.allow ?? [] })
 
 const checkLayout = async (shared) => {
   const ctx = shared ? null : await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" })
@@ -3006,9 +3069,47 @@ const checkLayout = async (shared) => {
     return out
   })
   if (decorated.length) failures.push(`[layout] 本文の部品に片側だけの色の縁取りか影が ${decorated.length} 個ある(${[...new Set(decorated)].slice(0, 6).join(" / ")})`)
+  // 判断・確認すること系(判断・未決事項・案の比較・影響・レビューの注目点・前提・囲み・表)は飾りを削って整える。
+  // 枠の中に枠を入れない(チップと、レビューの注目点のコードの抜き出しは除く)。置いた所の前提は枠なしの小見出しと箇条書き。
+  // 決めてほしいこと(見出しなしの IMPORTANT)は、オレンジの字だけ(塗り・枠・アイコンなし)。
+  // 表の見出しは塗らない。○×表の ✓ は目立たせず(緑は新規の意味)、記号の列は中央にそろえる
+  const plainness = await page.evaluate(() => {
+    const probe = document.createElement("i")
+    document.body.append(probe)
+    const tone = (v) => ((probe.style.color = `var(${v})`), getComputedStyle(probe).color)
+    const mod = tone("--color-mod"), green = tone("--color-new")
+    probe.remove()
+    const clear = (c) => /rgba\(.*, 0\)$|transparent/.test(c)
+    const framed = (e) => {
+      const cs = getComputedStyle(e)
+      return ["Top", "Right", "Bottom", "Left"].every((k) => parseFloat(cs[`border${k}Width`]) > 0 && !clear(cs[`border${k}Color`]))
+    }
+    const out = []
+    const roots = [...document.querySelectorAll("main article [data-slot=card][data-ref]")].filter((c) => /^[DQIR]-\d+$/.test(c.dataset.ref))
+    for (const root of roots)
+      for (const e of root.querySelectorAll("*"))
+        if (framed(e) && !e.closest("[data-copy], [data-code-block], button, a, code, input")) out.push(`${root.dataset.ref} の中の枠 ${e.tagName.toLowerCase()}.${String(e.className).split(" ").slice(0, 3).join(".")}`)
+    for (const a of document.querySelectorAll("main article section[data-assumptions]")) if (framed(a) && !a.querySelector("h2")) out.push("置いた所の前提に枠がある")
+    const ask = [...document.querySelectorAll("main article [data-alert]")].find((a) => a.textContent.includes("原本を即時に消すか"))
+    if (!ask) out.push("見出しなしの IMPORTANT の囲みが見つからない")
+    else {
+      const cs = getComputedStyle(ask)
+      const label = ask.querySelector("[data-alert-label]")
+      if (!clear(cs.backgroundColor) || parseFloat(cs.borderTopWidth) > 0 || ask.querySelector("svg") || !label || getComputedStyle(label).color !== mod) out.push("決めてほしいこと(IMPORTANT)が、オレンジの字だけになっていない(塗り・枠・アイコンが残る)")
+    }
+    for (const th of document.querySelectorAll("main article [data-table] thead, main article [data-table] th")) if (!clear(getComputedStyle(th).backgroundColor)) { out.push("表の見出しの行が塗られている"); break }
+    const matrix = [...document.querySelectorAll("main article [data-table]")].find((t) => t.textContent.includes("閲覧者"))
+    const mark = matrix && [...matrix.querySelectorAll("td")].find((td) => td.textContent.trim() === "✓")
+    if (!mark) out.push("○×表が見つからない")
+    else if (getComputedStyle(mark.firstElementChild ?? mark).color === green || getComputedStyle(mark).textAlign !== "center") out.push("○×表の ✓ が緑か、記号の列が中央にそろわない")
+    return out
+  })
+  failures.push(...plainness.map((f) => `[layout] ${f}`))
   // 本文の図は縮図: 列からはみ出さず全体が見え、横長の枠に大きく入る配置で、押すと(Enter でも)大きく見る画面で開く
   await until(() => page.evaluate(() => document.querySelectorAll("main [data-thumb]").length > 0 && !document.querySelector("main [data-capture-busy], main .react-flow.invisible")), 8000)
-  failures.push(...(await thumbFaults(page)).map((f) => `[layout] ${f}`))
+  // 部品カタログの線でつながる図(構成図・手順図・ストーリー・状態遷移図・クラス図・ER 図)は、どれも中身がはっきり縦長でない(縦横の比 0.75 以上)形に組まれる。
+  // そう組めない図は理由を添えて CATALOG_TALL に足す(今はない)
+  failures.push(...(await thumbFaults(page, { landscape: true, allow: CATALOG_TALL })).map((f) => `[layout] ${f}`))
   const thumb = page.locator('main [data-block="arch"] [data-thumb]').first()
   if (await thumb.count()) {
     await thumb.scrollIntoViewIfNeeded()
@@ -3400,7 +3501,11 @@ const checkDecide = async () => {
   const text = (loc) => loc.first().textContent({ timeout: 3000 }).catch(() => "")
   if (!(await text(card.locator("[data-owner]"))).includes("PM")) fail("未決事項のカードに決める人(owner)が出ない")
   if (!(await text(card.locator("[data-due]"))).includes("2026-12-20")) fail("未決事項のカードに期限(due)が出ない")
-  if (!(await text(card.locator('[data-option="recommend"] [data-reason]'))).includes("同意なし")) fail("推す理由(reason)が推す案の中に出ない")
+  // 決める人・期限はアイコンではなく字で書く(小さなアイコンは意味が読み取りにくい)
+  if (!(await text(card.locator("[data-owner]"))).startsWith("決める人") || !(await text(card.locator("[data-due]"))).startsWith("期限") || (await card.locator("[data-owner] svg, [data-due] svg").count())) fail("決める人・期限が「決める人 PM」「期限 …」の字で出ない(アイコンのまま)")
+  // 推す案と理由は、問いの下の1文「案1 を推す。理由」で言う(案の中に置くと、名前と印を2度出すことになる)
+  const reason = await text(card.locator("[data-reason]"))
+  if (!reason.startsWith("案1 を推す。") || !reason.includes("同意なし")) fail(`推す案と理由が問いの下の1文「案1 を推す。…」で出ない(${reason})`)
   // 目次: 見出しより前の未決事項は「決めてほしいこと」の項目になり、押すとその部品へ送る
   const links = page.locator('nav[aria-label="目次"] a')
   if ((await text(links)) !== "決めてほしいこと") fail(`見出しより前の未決事項が目次に出ない(目次の先頭: ${await text(links)})`)
@@ -3443,8 +3548,8 @@ const checkDecide = async () => {
   const left = await text(er.locator('[data-cell="before:role"]'))
   const right = await text(er.locator('[data-cell="after:role"]'))
   if (!left.includes("is_admin") || left.includes("role")) fail(`名前を変えた列の変更前が前の名前で出ない(${left})`)
-  // 変更後の側は今の名前だけ(前の名前は同じ行の変更前の側に出ているので添えない)。同じ列の改名であることは1行の ~ で読む
-  if (!right.includes("role") || right.includes("is_admin")) fail(`名前を変えた列の変更後が今の名前だけで出ない(${right})`)
+  // 変更後の側は今の名前で、横に前の名前を「← is_admin」と添える(左右に並ぶだけだと削除と追加に見える)
+  if (!right.includes("role") || right.replace("← is_admin", "").includes("is_admin") || !right.includes("← is_admin")) fail(`名前を変えた列の変更後が「今の名前 ← 前の名前」で出ない(${right})`)
   if (!(await er.locator('[data-renamed="before"] [data-changed="name"]').count())) fail("名前を変えた列の名前が強調されない")
   await ctx.close()
 }
@@ -3502,8 +3607,22 @@ const checkOrderHistory = async () => {
       newPill: e1.find((x) => x.dataset.change === "new")?.textContent ?? "",
       removedStruck: (() => { const x = e1.find((y) => y.dataset.change === "removed")?.querySelector("code"); return x ? getComputedStyle(x).textDecorationLine : "" })(),
       headers: e2?.querySelector("[data-error-headers]")?.textContent ?? "",
+      // 返すヘッダはエラーの下に字下げした1行ずつ(エラーの文と同じ段落に流さない)
+      headerLines: e2?.querySelectorAll("[data-error-headers] > li[data-error-header]").length ?? 0,
+      // メソッドの札は色で分けない(GET・POST の色に意味を持たせない)。本文の文字と同じ色
+      methodTone: (() => { const m = card("E-1")?.querySelector("[data-method]"); return m ? [getComputedStyle(m).color, getComputedStyle(document.querySelector("main article")).color] : [] })(),
+      // 同じカードの受け取る・返す項目の表は、型・説明の列の左端がそろう
+      cols: ["E-1", "E-2"].map((id) => {
+        const lists = [...(card(id)?.querySelectorAll("[data-fields]") ?? [])]
+        const left = (i) => [...new Set(lists.flatMap((l) => [...l.querySelectorAll(`tbody > tr > td:nth-child(${i})`)].map((c) => Math.round(c.getBoundingClientRect().left))))]
+        return { id, lists: lists.length, type: left(2), desc: left(3) }
+      }),
     }
   })
+  if (errs.headerLines < 1) fail("エラーの返すヘッダが、エラーの下の字下げした行で出ない")
+  if (errs.methodTone.length && errs.methodTone[0] !== errs.methodTone[1]) fail(`メソッドの札に色が付く(${errs.methodTone.join(" / ")})`)
+  for (const c of errs.cols.filter((x) => x.lists > 1)) if (c.type.length !== 1 || c.desc.length !== 1) fail(`${c.id} のカードで、受け取る・返す項目の表の列の左端がそろわない(型 ${c.type.join(", ")} / 説明 ${c.desc.join(", ")})`)
+  if (!errs.cols.some((x) => x.lists > 1)) fail("受け取る・返す項目の表が2つ以上あるカードが見つからない(列がそろうかを確かめられない)")
   if (errs.method !== "ANY") fail(`すべてのメソッドの API の札が ANY にならない(${errs.method})`)
   if (!errs.newPill.includes("新規") || !errs.removedStruck.includes("line-through")) fail(`エラーの新規・削除の区分が出ない(${errs.newPill} / ${errs.removedStruck})`)
   if (!errs.headers.includes("Retry-After") || !errs.headers.includes("integer")) fail(`エラーの返すヘッダが出ない(${errs.headers})`)
@@ -3621,10 +3740,10 @@ const checkRunbook = async () => {
   const hash = await page.evaluate(() => decodeURIComponent(location.hash))
   if (hash !== "#手順-a-キューを止める") fail(`見出しへ飛んだ後の URL の # が見出しの id にならない(${hash})`)
 
-  // IMPORTANT の囲み: 灰色ではない色の地で、WARNING・CAUTION と見分けがつく(片側だけの太い罫では目印にしない。罫の有無は checkLayout が見る)
+  // IMPORTANT の囲み: WARNING・CAUTION と見分けがつき、墨の濃い枠で WARNING より弱く見えない(色相のある主色は使わない。片側だけの太い罫では目印にしない。罫の有無は checkLayout が見る)
   const alerts = await page.evaluate(() => {
     const find = (w) => [...document.querySelectorAll("main [data-alert]")].find((a) => a.textContent.includes(w))
-    const look = (a) => a && { bg: getComputedStyle(a).backgroundColor, rule: getComputedStyle(a).borderLeftColor }
+    const look = (a) => a && { bg: getComputedStyle(a).backgroundColor, rule: getComputedStyle(a).borderLeftColor, icon: !!a.querySelector("svg") }
     return { important: look(find("エスカレーションの基準")), warning: look(find("注意")), caution: look(find("危険")) }
   })
   const chroma = (c) => {
@@ -3634,7 +3753,9 @@ const checkRunbook = async () => {
   const im = alerts.important
   if (!im) fail("IMPORTANT の囲みが見つからない")
   else {
-    if (chroma(im.bg) < 8) fail(`IMPORTANT の囲みの地が灰色のまま(地 ${im.bg})`)
+    // 見出しを書いた IMPORTANT(決まり・基準)は、全周の枠と題の太字だけ。題で分かるのでアイコンは付けない
+    if (im.icon || chroma(im.bg) >= 8) fail(`見出しを書いた IMPORTANT の囲みに、アイコンか色の地が残る(地 ${im.bg})`)
+    if (chroma(im.rule) > 12 || chroma(im.bg) > 12) fail(`IMPORTANT の囲みが墨・灰でない(枠 ${im.rule} / 地 ${im.bg})`)
     for (const [name, o] of [["WARNING", alerts.warning], ["CAUTION", alerts.caution]]) if (o && o.bg === im.bg && o.rule === im.rule) fail(`IMPORTANT の囲みが ${name} と同じ見た目`)
   }
 
@@ -3757,7 +3878,8 @@ const checkGateway = async (width) => {
       const dir = f.closest("[data-layout]")?.getAttribute("data-layout")
       const at = (id) => f.querySelector(`.react-flow__node-comp [data-ref="${id}"]`)?.getBoundingClientRect()
       const [m, g] = [at("merchant"), at("gateway")]
-      return { where, dir, ok: !!m && !!g && (dir === "RIGHT" ? m.left < g.left : m.top < g.top) }
+      // COLS(ゾーンごとの塊を縦に組んで横に並べる)では、前の塊は左、同じ塊の中では上
+      return { where, dir, ok: !!m && !!g && (dir === "RIGHT" ? m.left < g.left : dir === "COLS" ? m.right <= g.left || m.top < g.top : m.top < g.top) }
     })
     return {
       e1Chips: e1?.querySelectorAll("[data-chain] .rounded-md").length ?? 0,
@@ -3803,7 +3925,17 @@ const checkApiMigration = async () => {
     const renamed = row("payment_method")
     const impact = (id) => {
       const c = document.querySelector(`main article [data-ref="${id}"]`)
-      return { severe: c?.hasAttribute("data-severe"), border: c ? getComputedStyle(c).borderTopColor : "" }
+      const label = c?.querySelector("[data-severe-label]")
+      const look = label && getComputedStyle(label)
+      return {
+        severe: c?.hasAttribute("data-severe"),
+        border: c ? getComputedStyle(c).borderTopColor : "",
+        // 戻せない影響の赤は、見出しの右端の字1つだけ(枠・札の地・ID・本文を赤くしない)
+        label: label?.textContent ?? "",
+        labelPlain: !!look && /rgba\(.*, 0\)$|transparent/.test(look.backgroundColor) && parseFloat(look.borderTopWidth) === 0,
+        reds: c && label ? [...c.querySelectorAll("*")].filter((x) => x !== label && [...x.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim()) && getComputedStyle(x).color === look.color).length : 0,
+        icons: c ? c.querySelectorAll(":scope > div svg").length : 0,
+      }
     }
     return {
       type: amount?.querySelector("td:nth-child(2)")?.textContent ?? "",
@@ -3815,16 +3947,19 @@ const checkApiMigration = async () => {
       headStruck: struck(card?.querySelector("[data-was-endpoint] del")),
       i1: impact("I-1"),
       i2: impact("I-2"),
-      i1Cost: document.querySelector('main article [data-ref="I-1"] [data-fact="cost"]')?.textContent ?? "",
+      i1Cost: document.querySelector('main article [data-ref="I-1"]')?.textContent ?? "",
       i2Cost: document.querySelector('main article [data-ref="I-2"]')?.textContent ?? "",
     }
   })
   if (!r.type.replace(/\s/g, "").startsWith("string→integer") || !r.typeStruck) fail(`項目の前の型が取り消し線で今の型と並ばない(${r.type})`)
   if (r.renamedRows !== 1 || !r.renamed.replace(/\s/g, "").startsWith("source→payment_method") || !r.renamedStruck) fail(`改名した項目が1行の「source → payment_method」で出ない(${r.renamedRows} 行: ${r.renamed})`)
   if (!r.head.includes("POST /v1/charges") || !r.headStruck) fail(`API の見出しに前のパスが取り消し線で出ない(${r.head})`)
-  if (r.i1.severe || r.i1.border === r.i2.border) fail("戻せる影響のカードが、戻せない影響と同じ赤い縁になる")
-  if (!r.i2.severe) fail("戻せない影響のカードが赤い縁にならない")
-  if (!r.i1Cost.includes("費用")) fail("戻せる影響の費用が見出しの札に出ない")
+  if (r.i1.severe || r.i1.label) fail("戻せる影響のカードに、戻せない影響の赤い字が出る")
+  if (!r.i2.severe || r.i2.label !== "元に戻せない" || !r.i2.labelPlain) fail(`戻せない影響が、見出しの右端の枠のない赤い字「元に戻せない」で出ない(${r.i2.label})`)
+  if (r.i1.border !== r.i2.border) fail("戻せない影響のカードの縁が赤い(赤は見出しの字の1か所だけ)")
+  if (r.i2.reds) fail(`戻せない影響のカードに、見出しの字のほかにも赤い字が ${r.i2.reds} か所ある`)
+  if (r.i1.icons || r.i2.icons) fail("影響のカードの文の前に飾りのアイコンがある(文がアイコンと同じことを言う)")
+  if (!r.i1Cost.includes("費用・負荷が増える")) fail("戻せる影響の費用が本文に出ない")
   // 費用の向きは書いた値の符号から読む(「月額 -38万円」を「増える」と言わない)
   if (!r.i2Cost.includes("費用・負荷が減る") || r.i2Cost.includes("増える")) fail(`減る費用(月額 -38万円)が「費用・負荷が減る」と出ない`)
   await ctx.close()
@@ -4303,7 +4438,7 @@ const checkProcedure = async () => {
     if (r.label !== "戻す基準") fail(`IMPORTANT の囲みに書き手の見出しが出ない(${r.label})`)
     if (/help|question/.test(r.iconClass)) fail(`IMPORTANT の囲みのアイコンが問い(?)のまま(${r.iconClass})`)
     // 見出しを書いた IMPORTANT(決まり・基準)は、決めてほしいことの感嘆符と別のアイコン
-    if (/badge-alert/.test(r.iconClass)) fail(`見出しを書いた IMPORTANT の囲みが、決めてほしいことと同じアイコン(${r.iconClass})`)
+    if (r.iconClass) fail(`見出しを書いた IMPORTANT の囲みにアイコンが残る(${r.iconClass})`)
     // 色(灰色でない・WARNING と CAUTION と見分けがつく)は runbook の確かめが見る
   }
   if (r.assumptions !== 1) fail(`前提が ${r.assumptions} 回出る(置いた所に1回だけ出てほしい)`)
@@ -4473,8 +4608,7 @@ const checkSaga = async () => {
   if (r.tall.length) fail(`文の中のチップが行より高い(${r.tall.join(", ")})`)
   if (r.broken.length) fail(`表の識別子が途中で折れるか、セルからはみ出す(${r.broken.join(", ")})`)
   if (new Set(r.tops.map((t) => t.split(":").pop())).size > 1) fail(`節の見出しの上の余白がそろわない(${r.tops.join(" / ")})`)
-  // 左右に分けた箱では、前の名前は同じ行の変更前の側に出ているので、今の側に「← 前の名前」を重ねて添えない
-  if (r.renamed) fail(`ER図の左右に分けた箱で、今の側にも前の名前が出る(${r.renamed})`)
+  if (!r.renamed.includes("← is_confirmed") || !r.renamedFits) fail(`ER図で名前を変えた列の横に前の名前が出ないか、切れる(${r.renamed})`)
   if (r.atLine.join() !== "1:false,0:true") fail(`差分の見出しの行番号の行が強調されないか、外なのに知らせない(${r.atLine.join()})`)
 
   // 構成図と手順図の部品の影響の札を押すと、その影響のカードへ移る(実際のマウスで、最初の ID の文字の上を押す。要素の click() だと、押せない札でも通る)
@@ -4546,7 +4680,7 @@ const checkData = async () => {
     const orders = card("orders")
     const field = (n) => orders?.querySelector(`[data-field="${n}"]`)
     const was = field("ordered_at")?.querySelector("[data-was]")
-    const tone = (k) => { const e = card("events")?.querySelector(`[data-key="${k}"] > *`) ?? card("expenses")?.querySelector(`[data-key="${k}"] > *`); return e ? `${getComputedStyle(e).backgroundColor} ${getComputedStyle(e).color}` : "" }
+    const tone = (k) => { const e = card("events")?.querySelector(`[data-key="${k}"] > * > *`) ?? card("expenses")?.querySelector(`[data-key="${k}"] > * > *`); return e ? `${getComputedStyle(e).backgroundColor} ${getComputedStyle(e).color}` : "" }
     return {
       cards: cards.length,
       store: cards.map((c) => text(c, "[data-store]")),
@@ -4560,8 +4694,8 @@ const checkData = async () => {
       erRet: text(box("expenses"), "[data-retention]"),
       erKeys: text(box("expenses"), '[data-col="expense_no"] [data-keys]'),
       erSplitDesc: text(box("daily_spend"), '[data-cell="after:expense_count"] [data-col-desc]'),
-      // 列ごとの左端: どのカードのどの行でも同じ値になるはず
-      cols: [2, 3, 4].map((i) => [...new Set(cards.flatMap((c) => left(c, i)))]),
+      // 列ごとの左端: 同じ埋め込みに並べたカードは、どのカードのどの行でも同じ値になるはず(ほかの埋め込みのカードには合わせない)
+      groups: [...document.querySelectorAll('main article [data-block="embed"]')].map((g) => [...g.querySelectorAll(":scope [data-ref]")].filter((c) => c.querySelector("[data-field]"))).filter((cs) => cs.length > 1).map((cs) => [2, 3, 4].map((i) => [...new Set(cs.flatMap((c) => left(c, i)))])),
       // 複合主キーの列から引く外部キーは1対多(「N」)
       erLine: [...document.querySelectorAll('main [data-block="er"] [data-rel="expenses.user_id"] text')].map((t) => t.textContent),
       // テーブルのカードの列の変更前: 型は「~~DATE~~ → TIMESTAMP」、足した・外したキーは札に「追加」「削除」
@@ -4570,12 +4704,19 @@ const checkData = async () => {
       wasText: was?.textContent ?? "",
       added: field("order_id")?.querySelector('[data-key-change="added"]')?.textContent ?? "",
       removed: field("status")?.querySelector('[data-key-change="removed"]')?.textContent ?? "",
-      removedStruck: (() => { const e = field("status")?.querySelector('[data-key-change="removed"] [data-key] > *'); return e ? getComputedStyle(e).textDecorationLine : "" })(),
+      removedStruck: (() => { const e = field("status")?.querySelector('[data-key-change="removed"] [data-key] > * > *'); return e ? getComputedStyle(e).textDecorationLine : "" })(),
+      // 足した・外した札の印は、ほかの所と同じ新規・削除のピル
+      markPills: [...(orders?.querySelectorAll("[data-key-change] [data-slot=badge]:not([data-key] *)") ?? [])].map((e) => e.textContent),
       // 分割・クラスタの要約の行(クラスタは列の並びの順)と、PART・CLUSTER・PK の札の色の違い
       layoutPart: [...(orders?.querySelectorAll('[data-layout] [data-layout-key="PART"] code') ?? [])].map((e) => e.textContent),
       layoutCluster: [...(orders?.querySelectorAll('[data-layout] [data-layout-key="CLUSTER"] code') ?? [])].map((e) => e.textContent),
       layoutText: orders?.querySelector("[data-layout]")?.textContent ?? "",
       tones: ["PART", "CLUSTER", "PK"].map(tone),
+      // 変えていないテーブル・API に「既存」と書かない(印は変えた所にだけ付ける)
+      plain: [...document.querySelectorAll("main article [data-ref] span")].filter((b) => b.childElementCount === 0 && b.textContent.trim() === "既存").length,
+      // 列の幅は、同じ埋め込みのカードの中身だけで決める(文書のほかのテーブルの長い型に引かれて、型の列が広がり説明の列が狭まらないように)。
+      // 型の中身の違う別々の埋め込みの expenses と events は、型の列の幅が違う(文書全体で1つの幅にそろえない)
+      typeCol: ["expenses", "events"].map((n) => { const td = card(n)?.querySelector("[data-field] > td:nth-child(2)"); return td ? Math.round(td.getBoundingClientRect().width) : 0 }),
       // カードの表は、カードの幅からはみ出さない
       overflow: cards.filter((c) => c.scrollWidth > c.clientWidth + 0.5).map((c) => c.dataset.ref),
     }
@@ -4583,13 +4724,17 @@ const checkData = async () => {
   if (r.cards !== 4) fail(`テーブルのカードが4枚出ない(${r.cards})`)
   if (r.store.join(" ") !== "raw clean clean clean") fail(`カードの見出しに置き場所の名前が出ない(${r.store.join(" / ")})`)
   if (r.wasOld !== "DATE" || !r.wasStruck.includes("line-through") || !r.wasText.includes("TIMESTAMP")) fail(`テーブルのカードで、変えた型が「~~DATE~~ → TIMESTAMP」で出ない(${r.wasText} / ${r.wasStruck})`)
-  if (!r.added.includes("CLUSTER") || !r.added.includes("追加")) fail(`足したキーの札に「追加」が出ない(${r.added})`)
+  if (!r.added.includes("クラスタ") || !r.added.includes("新規")) fail(`足したキーの札に「新規」のピルが出ない(${r.added})`)
   if (!r.removed.includes("IDX") || !r.removed.includes("削除") || !r.removedStruck.includes("line-through")) fail(`外したキーの札が取り消し線と「削除」で出ない(${r.removed} / ${r.removedStruck})`)
-  // 要約の札は表の札と同じ文字(PART・CLUSTER)
-  if (r.layoutPart.join(" ") !== "ordered_at" || r.layoutCluster.join(" ") !== "shop_id order_id" || !r.layoutText.includes("PART") || !r.layoutText.includes("CLUSTER")) fail(`分割・クラスタの要約の行が「PART ordered_at / CLUSTER shop_id → order_id」にならない(${r.layoutText})`)
-  if (new Set(r.tones).size !== 3 || r.tones.some((t) => !t)) fail(`PART・CLUSTER・PK の札が別の色で出ない(${r.tones.join(" / ")})`)
+  // 要約の札は表の札と同じ文字(パーティション・クラスタ。略号として通じない PART・CLUSTER は日本語で書く)
+  if (r.layoutPart.join(" ") !== "ordered_at" || r.layoutCluster.join(" ") !== "shop_id order_id" || !r.layoutText.includes("パーティション") || !r.layoutText.includes("クラスタ")) fail(`分割・クラスタの要約の行が「パーティション ordered_at / クラスタ shop_id → order_id」にならない(${r.layoutText})`)
+  // 札は色で分けない(意味のない色分けをしない。どの札も同じ灰色)
+  if (new Set(r.tones).size !== 1 || r.tones.some((t) => !t)) fail(`パーティション・クラスタ・PK の札の色がそろわない(${r.tones.join(" / ")})`)
+  if (r.markPills.sort().join(" ") !== "削除 新規") fail(`足した・外した札の印が新規・削除のピルで出ない(${r.markPills.join(" ")})`)
   if (r.overflow.length) fail(`テーブルのカードの表がカードからはみ出す(${r.overflow.join(", ")})`)
-  if (!r.tags.includes("PART") || !r.tags.includes("CLUSTER")) fail(`PART・CLUSTER の札が出ない(${r.tags.join(" ")})`)
+  if (r.plain) fail(`変えていないテーブルに「既存」と出る(${r.plain} 個)`)
+  if (!r.typeCol[0] || r.typeCol[0] === r.typeCol[1]) fail(`テーブルのカードの型の列が、ほかの埋め込みのテーブルの型の幅に引かれる(expenses ${r.typeCol[0]}px・events ${r.typeCol[1]}px)`)
+  if (!r.tags.includes("パーティション") || !r.tags.includes("クラスタ")) fail(`パーティション・クラスタの札が出ない(${r.tags.join(" ")})`)
   if (r.composite.length !== 2 || !r.composite.every((t) => t.includes("複合"))) fail(`複合主キーの列の PK の札に「複合」が出ない(${r.composite.join(" / ")})`)
   if (r.single) fail("1列だけの主キーにも「複合」が出る")
   if (!r.cardDesc.includes("支出1件が1行") || !r.cardRet.includes("無期限")) fail(`カードにテーブルの説明・保持期限が出ない(${r.cardDesc} / ${r.cardRet})`)
@@ -4598,7 +4743,8 @@ const checkData = async () => {
   if (!r.erKeys.includes("複合")) fail(`ER 図で複合主キーだと分からない(${r.erKeys})`)
   if (r.erSplitDesc !== "その日の支出の件数") fail(`左右に分けた ER 図の箱で、列の説明が変更後の側に出ない(${r.erSplitDesc})`)
   const names = ["型", "札", "説明"]
-  r.cols.forEach((xs, i) => xs.length !== 1 && fail(`カードどうしで${names[i]}の列の左端がそろわない(${xs.join(", ")}px)`))
+  if (!r.groups.length) fail("テーブルのカードを2枚以上並べた埋め込みがない(列がそろうかを確かめられない)")
+  for (const g of r.groups) g.forEach((xs, i) => xs.length !== 1 && fail(`同じ埋め込みのカードどうしで${names[i]}の列の左端がそろわない(${xs.join(", ")}px)`))
   if (!r.erLine.includes("N")) fail(`複合主キーの列から引く外部キーが1対多で描かれない(${r.erLine.join(" ")})`)
   await ctx.close()
 }
@@ -4616,7 +4762,7 @@ const checkText = async (file, [width, zoom]) => {
     const bad = []
     const box = (e) => e.getBoundingClientRect()
     const hit = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5
-    const counts = { chart: 0, trace: 0, table: 0, stat: 0, chip: 0, h2: 0, inlineChip: 0, statRow: 0, toc: 0, tableFit: 0, stateLabel: 0, tocPhrase: 0, compareTrace: 0, paraEdge: 0 }
+    const counts = { chart: 0, trace: 0, table: 0, stat: 0, chip: 0, h2: 0, inlineChip: 0, statRow: 0, statMark: 0, toc: 0, tableFit: 0, stateLabel: 0, tocPhrase: 0, compareTrace: 0, paraEdge: 0 }
     // 文字ごとの行に分ける(行の高さの半分より縦に離れていれば別の行)
     const lines = (root) => {
       const out = []
@@ -4682,7 +4828,7 @@ const checkText = async (file, [width, zoom]) => {
       const grid = box(fig.querySelector(":scope > :not([data-figure-bar])"))
       for (const v of fig.querySelectorAll("[data-span-ms]")) if (box(v).right > grid.right + 0.5) bad.push(`トレースの長さ「${v.textContent}」が枠の右で切れる(${Math.round(box(v).right - grid.right)}px)`)
     }
-    for (const cell of document.querySelectorAll("main article [data-table] > div > table :is(th, td)")) {
+    for (const cell of document.querySelectorAll("main article [data-table] table :is(th, td)")) {
       counts.table++
       const ls = lines(cell)
       const text = cell.textContent.replace(/\s/g, "")
@@ -4747,6 +4893,12 @@ const checkText = async (file, [width, zoom]) => {
       counts.statRow += sizes.length
       if (sizes.includes(1) && sizes.some((n) => n > 1)) bad.push(`数値のカードの行に1枚だけの行がある(${sizes.join("+")})`)
       if (g.querySelector("[data-expand]")) bad.push("数値のカードに大きく見るボタンがある")
+      // 悪い・注意の数は、色だけでなく形の印でも分かる(色の見分けにくい読み手にも届く)
+      counts.statMark += g.querySelectorAll('[data-stat-tone="bad"] [data-stat-mark="bad"], [data-stat-tone="warn"] [data-stat-mark="warn"]').length
+      for (const c of g.querySelectorAll('[data-stat-tone="bad"], [data-stat-tone="warn"]')) if (!c.querySelector(`[data-stat-mark="${c.dataset.statTone}"]`)) bad.push(`数値のカード「${c.querySelector("[data-stat-value]")?.textContent}」の${c.dataset.statTone === "bad" ? "悪い" : "注意"}に形の印がない`)
+      // 枚数の少ない行のカードも、ほかの行と同じ幅
+      const widths = new Set([...g.querySelectorAll("[data-stat-row] > *")].map((c) => Math.round(box(c).width)))
+      if (widths.size > 1) bad.push(`数値のカードの幅が行によって違う(${[...widths].join(", ")}px)`)
     }
     // 目次の項目は、折り返しても1文字だけの行を作らない
     const toc = document.querySelector('nav[aria-label="目次"]')
@@ -4790,7 +4942,7 @@ const checkText = async (file, [width, zoom]) => {
     }
     // 表は本文の列の幅に収まる(横にスクロールしない)。列の幅は固定で配るので、セルの中身が隣のセルへはみ出していないかも見る
     for (const t of document.querySelectorAll("main article [data-table]")) {
-      const scroller = t.firstElementChild
+      const scroller = t.firstElementChild?.firstElementChild
       if (!scroller?.querySelector("table")) continue
       counts.tableFit++
       if (scroller.scrollWidth > scroller.clientWidth + 0.5) bad.push(`表(列「${scroller.querySelector("th")?.textContent}」から始まる)が本文の列から ${Math.round(scroller.scrollWidth - scroller.clientWidth)}px はみ出す`)
@@ -5317,7 +5469,7 @@ const checkStacked = async () => {
     if (r.stacked.areas !== 5 || r.stacked.total !== 1) fail(`積み上げの面が系列の数だけないか、合計の線がない(面 ${r.stacked.areas}・合計 ${r.stacked.total})`)
     if (r.stacked.low !== 0) fail(`積み上げの縦軸が 0 から始まらない(一番下の目盛り ${r.stacked.low})`)
     // 凡例は面の重なりと同じ上からの順(合計、一番上の開発環境 … 一番下の計算)
-    if (!/^合計開発環境S3NATDB計算/.test(r.stacked.legend.replace(/\s/g, ""))) fail(`積み上げの凡例が面の重なりの順でない(${r.stacked.legend})`)
+    if (!/^(単位万円)?合計開発環境S3NATDB計算/.test(r.stacked.legend.replace(/\s/g, ""))) fail(`積み上げの凡例が面の重なりの順でない(${r.stacked.legend})`)
     const chart = page.locator('main article [data-block="chart"]').filter({ has: page.locator("[data-chart-area]") }).first()
     await chart.scrollIntoViewIfNeeded()
     const band = await chart.evaluate((el) => { const b = [...el.querySelectorAll('svg rect[fill="transparent"]')].at(-1).getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2] })
@@ -5326,6 +5478,9 @@ const checkStacked = async () => {
     const tip = await chart.evaluate((el) => el.querySelector('[role="tooltip"]')?.textContent ?? "")
     // 2026-11 の合計は 380 + 170 + 110 + 90 + 70 = 820
     if (!tip.includes("合計: 820万円") || !["計算", "DB", "NAT", "S3", "開発環境"].every((n) => tip.includes(n))) fail(`積み上げの吹き出しに合計と全系列が出ない(${tip})`)
+    // 吹き出しは面の上に重ねず、描く範囲の上に出す(読んでいる月の面を隠さない)
+    const over = await chart.evaluate((el) => { const t = el.querySelector('[role="tooltip"]').getBoundingClientRect(); const grid = Math.min(...[...el.querySelectorAll("svg line.stroke-grid")].map((l) => l.getBoundingClientRect().top)); return [Math.round(t.bottom), Math.round(grid)] })
+    if (over[0] > over[1] + 1) fail(`積み上げの吹き出しが面の上に重なる(吹き出しの下端 ${over[0]}・描く範囲の上端 ${over[1]})`)
   }
   await ctx.close()
 }
@@ -5361,7 +5516,10 @@ const checkThreshold = async (scheme) => {
           top: Math.min(...grid),
           bottom: Math.max(...grid),
           ys,
-          limits: [...svg.querySelectorAll("[data-limit-line]")].map((l) => ({ y: box(l).top + box(l).height / 2, dash: l.getAttribute("stroke-dasharray") })),
+          limits: [...svg.querySelectorAll("[data-limit-line]")].map((l) => ({ y: box(l).top + box(l).height / 2, dash: l.getAttribute("stroke-dasharray"), side: l.dataset.limitLine, stroke: getComputedStyle(l).stroke })),
+          limitLabels: [...svg.querySelectorAll("[data-limit-label] text")].map((t) => ({ y: box(t).top + box(t).height / 2, fill: getComputedStyle(t).fill, text: t.textContent })),
+          // 同じ点の同じ値のラベルは1つ(見込みの線の始まりのように、2本の系列が同じ点を通っても2つ重ねない)
+          valueKeys: [...svg.querySelectorAll("[data-chart-value]")].map((v) => `${Math.round(box(v).left + box(v).width / 2)}:${v.textContent}`),
           dashes: [...svg.querySelectorAll("[data-chart-line]")].map((l) => l.getAttribute("stroke-dasharray") ?? ""),
           danger: [...svg.querySelectorAll("[data-limit-danger]")].map((d) => ({ side: d.dataset.limitDanger, top: box(d).top, bottom: box(d).bottom })),
           values: svg.querySelectorAll("[data-chart-value]").length,
@@ -5371,11 +5529,36 @@ const checkThreshold = async (scheme) => {
         }
       })
       const name = fig.querySelector("[data-chart-axis-name]")
-      return { legend: fig.querySelector("[data-chart-legend]")?.textContent ?? "", ticks: [...fig.querySelectorAll("[data-chart-tick]")].map((t) => t.textContent), axisName: name && { text: name.textContent, top: box(name).top }, panels }
+      const legend = fig.querySelector("[data-chart-legend]")
+      return {
+        unitHead: legend ? [!!legend.querySelector("[data-chart-unit]"), legend.firstElementChild?.matches("[data-chart-unit]") ?? false] : [false, false],
+        // 値はキーボードと読み上げでも届くよう、視覚的に隠した表にもある
+        valueTable: !!fig.closest('[data-block="chart"]')?.querySelector("table[data-value-table]"),
+        legend: legend?.textContent ?? "", ticks: [...fig.querySelectorAll("[data-chart-tick]")].map((t) => t.textContent), axisName: name && { text: name.textContent, top: box(name).top }, panels }
     })
   })
   const charts = r.filter((c) => c.panels.some((p) => p.limits.length))
   if (!charts.length) fail("しきい値のあるグラフが見つからない")
+  const err = await page.evaluate(() => { const e = document.createElement("span"); e.style.color = "var(--color-err)"; document.body.append(e); const c = getComputedStyle(e).color; e.remove(); return c })
+  for (const c of r) {
+    if (!c.valueTable) fail(`「${c.legend}」のグラフに、値を読み上げで届ける隠した表がない`)
+    // 単位は図に1回、凡例の頭に「単位 万円」で出す
+    if (c.unitHead[0] && !c.unitHead[1]) fail(`「${c.legend}」の単位が凡例の頭にない`)
+    for (const p of c.panels) {
+      const dup = p.valueKeys.filter((k, i) => p.valueKeys.indexOf(k) !== i)
+      if (dup.length) fail(`「${c.legend}」で同じ点の同じ値のラベルが重なる(${dup.join(", ")})`)
+      // 赤は危険な側を書いたしきい値だけ(側のないしきい値は目安なので、赤で警告しない)。側があるかは、線に接する危険な側の網があるかで見る
+      const sided = (y) => p.danger.some((d) => Math.abs((d.side === "above" ? d.bottom : d.top) - y) <= 1.5)
+      for (const l of p.limits) if (!sided(l.y) && l.stroke === err) fail(`「${c.legend}」の危険な側のないしきい値の線が赤い`)
+      for (const t of p.limitLabels) {
+        const near = p.limits.reduce((a, l) => (!a || Math.abs(l.y - t.y) < Math.abs(a.y - t.y) ? l : a), null)
+        if (near && !sided(near.y) && t.fill === err) fail(`「${c.legend}」の危険な側のないしきい値のラベル「${t.text}」が赤い`)
+      }
+    }
+  }
+  if (!r.some((c) => c.unitHead[1])) fail("凡例の頭に単位が出るグラフが見つからない")
+  // 年月の横軸は「7月」と月で書く(「2026-07」のまま出さない)
+  if (!r.some((c) => c.ticks.includes("7月")) || r.some((c) => c.ticks.some((t) => /^\d{4}-\d{2}$/.test(t)))) fail(`年月の横軸が「7月」の形で出ない(${r.map((c) => c.ticks.slice(0, 2).join(",")).join(" / ")})`)
   for (const c of charts)
     for (const p of c.panels) {
       for (const l of p.limits) {
@@ -5413,7 +5596,8 @@ const checkThreshold = async (scheme) => {
     await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2)
     await until(() => fig.evaluate((el) => !!el.querySelector('[role="tooltip"]')))
     const tip = await fig.evaluate((el) => el.querySelector('[role="tooltip"] [data-chart-margin]')?.textContent ?? "")
-    if (tip !== "余裕 0.2%") fail(`吹き出しにしきい値までの余裕が出ない(${tip || "なし"})`)
+    // % どうしの差は「ポイント」と書く(0.2% の差と読み違えないように)
+    if (tip !== "余裕 0.2 ポイント") fail(`吹き出しにしきい値までの余裕が「余裕 0.2 ポイント」と出ない(${tip || "なし"})`)
   }
   // 大きく見ても、凡例・軸の名前・横軸の目盛りがダイアログの中に入る(長い凡例が折り返しても下が切れない)
   if (workers) {
@@ -5504,8 +5688,24 @@ const checkWaterfall = async (scheme, shared) => {
       // 8本の内訳が 1280px の本文の列に横に送らずに入り、項目の名前が取り分からはみ出さない
       scroll: [fig.scrollWidth, fig.clientWidth],
       spilled: [...fig.querySelectorAll("[data-wf-label]")].filter((l) => l.scrollWidth > l.clientWidth + 0.5).map((l) => l.textContent),
+      // 項目の名前は語の切れ目でだけ折る(「予約インス/タンス」と語の中で折らない)。折れた所の前後の文字が同じ語に入っていれば語の中で折れている
+      midWord: [...fig.querySelectorAll("[data-wf-label]")].flatMap((l) => {
+        const tops = []
+        const walk = document.createTreeWalker(l, NodeFilter.SHOW_TEXT)
+        for (let t; (t = walk.nextNode()); ) for (let i = 0; i < t.length; i++) { const rg = document.createRange(); rg.setStart(t, i); rg.setEnd(t, i + 1); tops.push(Math.round(rg.getBoundingClientRect().top)) }
+        const text = l.textContent
+        const ends = new Set([...new Intl.Segmenter("ja", { granularity: "word" }).segment(text)].map((x) => x.index))
+        return tops.flatMap((y, i) => (i > 0 && y > tops[i - 1] + 2 && !ends.has(i) ? [`${text.slice(0, i)}/${text.slice(i)}`] : []))
+      }),
+      // 減少の棒は、折れ線の1つ目の系列の色(青)と別の色(同じ文書で「青 = 減少」と「青 = 系列1」が混ざらない)
+      series1: (() => { const e = document.createElement("span"); e.style.color = "var(--color-series-1)"; fig.append(e); const c = getComputedStyle(e).color; e.remove(); return c })(),
       panel: getComputedStyle(fig).backgroundColor,
-      total: tr && { weight: Number(getComputedStyle(td).fontWeight), top: parseFloat(getComputedStyle(tr).borderTopWidth) },
+      total: tr && {
+        weight: Number(getComputedStyle(td).fontWeight),
+        top: parseFloat(getComputedStyle(tr).borderTopWidth),
+        // 短い内訳表は、表も枠も中身の幅に縮める(本文の列いっぱいに広げると、数が名前から遠く離れ、右に空いた箱が残る)
+        frame: (() => { const t = tr.closest("table"), f = t.parentElement, col = tr.closest("[data-table]"); return [box(t).width, box(f).width, box(col).width].map(Math.round) })(),
+      },
     }
   })
   await ctx?.close()
@@ -5513,6 +5713,8 @@ const checkWaterfall = async (scheme, shared) => {
   if (r.low !== 0) fail(`縦軸が 0 から始まらない(一番下の目盛り ${r.low})`)
   if (r.scroll[0] > r.scroll[1] + 1) fail(`${r.bars.length}本の棒が枠に収まらず、最後の棒が切れる(scrollWidth ${r.scroll[0]}・clientWidth ${r.scroll[1]})`)
   if (r.spilled.length) fail(`項目の名前が棒の取り分からはみ出す: ${r.spilled.join("・")}`)
+  if (r.midWord.length) fail(`項目の名前が語の途中で折れる: ${r.midWord.join("・")}`)
+  if (r.bars.some((b) => b.dir === "down" && b.fill === r.series1)) fail("減少の棒が折れ線の1つ目の系列と同じ色(青)")
   const near = (a, b) => Math.abs(a - b) <= 1.5
   r.bars.forEach((b, i) => {
     if (b.kind === "level" && !near(b.bottom, r.zero)) fail(`${r.labels[i]} の棒(開始・合計)が 0 の線から立たない`)
@@ -5530,8 +5732,23 @@ const checkWaterfall = async (scheme, shared) => {
     if (!near(l.y, after) || !near(l.left, a.right) || !near(l.right, b.left)) fail(`${r.labels[j]} から ${r.labels[j + 1]} へのつなぐ線が、前の棒の頂から次の棒へ引かれない`)
   })
   if (r.values !== r.bars.length) fail(`値のラベルが ${r.values} 個(棒は ${r.bars.length} 本)`)
+  // 棒に指を置くと、ほかのグラフと同じ吹き出しで「名前 増減(前 → 後)」が出る
+  if (!ctx) {
+    const bar = page.locator('main article [data-waterfall] [data-wf-bar="delta"]').first()
+    await bar.scrollIntoViewIfNeeded()
+    await bar.hover({ force: true })
+    const read = () => page.evaluate(() => document.querySelector('main article [data-waterfall] [role="tooltip"]')?.textContent ?? "")
+    await until(async () => !!(await read()))
+    const tip = await read()
+    if (!/NAT 削減.*−18.*120 → 102/.test(tip)) fail(`増減の棒に指を置いても、吹き出しに「NAT 削減 −18(120 → 102)」が出ない(${tip || "なし"})`)
+    await page.mouse.move(0, 0)
+  }
   if (!r.total) fail("合計の行のある表に、合計の行の印(data-total-row)がない")
-  else if (r.total.weight < 600 || r.total.top < 2) fail(`合計の行が太字でないか、上の線が引かれない(太さ ${r.total.weight}・上の線 ${r.total.top}px)`)
+  else {
+    if (r.total.weight < 600 || r.total.top < 2) fail(`合計の行が太字でないか、上の線が引かれない(太さ ${r.total.weight}・上の線 ${r.total.top}px)`)
+    const [table, frame, col] = r.total.frame
+    if (!(table < col * 0.7) || Math.abs(frame - table) > 3) fail(`短い内訳表が中身の幅に縮まないか、枠が表の幅に縮まない(表 ${table}・枠 ${frame}・本文の列 ${col}px)`)
+  }
 }
 
 const checkWriter = async (shared) => {
@@ -5794,27 +6011,63 @@ const checkMetrics = async (shared) => {
   if (!(await table.waitFor({ timeout: 10000 }).then(() => true, () => false))) fail("metrics を書いた未決事項(Q-9)のカードに、案を比べる表が出ない")
   else {
     const t = await table.evaluate((e) => {
-      const row = (n) => [...e.querySelectorAll(`[data-metric-row="${n}"] td`)].slice(1)
+      // 行が案、列が項目。セルは右揃えの数と、列の最大を 100% にした灰色の棒
+      const col = (n) => [...e.querySelectorAll(`[data-metric-cell="${n}"]`)]
+      const probe = document.createElement("i")
+      e.append(probe)
+      const tone = (v) => ((probe.style.color = `var(${v})`), getComputedStyle(probe).color)
+      const ink = tone("--color-ink")
+      const green = tone("--color-new")
+      probe.remove()
+      const card = e.closest('[data-ref="Q-9"]')
+      const rec = e.querySelector('[data-option-row="2"]')
+      // 数の棒(data-bar)は数の大きさなので数えない
+      const filled = (x) => { const c = getComputedStyle(x).backgroundColor; return !x.matches("[data-bar]") && c !== "rgba(0, 0, 0, 0)" && c !== "transparent" }
+      const bars = [...e.querySelectorAll("[data-bar]")]
+      const w = (n, i) => col(n)[i]?.querySelector("[data-bar]")?.getBoundingClientRect().width ?? -1
       return {
-        heads: e.querySelectorAll("[data-option-head]").length,
+        rows: e.querySelectorAll("[data-option-row]").length,
+        heads: [...e.querySelectorAll("[data-metric-head]")].map((h) => h.textContent),
         // 案の名前は語の切れ目で折る(狭い列で「オンデマンドのま/ま」と語の途中で折れないように)
-        phrase: [...e.querySelectorAll("[data-option-head] span:last-child")].map((x) => getComputedStyle(x).wordBreak),
-        cost: row("月額").map((c) => c.textContent),
-        align: row("月額").map((c) => getComputedStyle(c).textAlign),
-        bestCost: row("月額").map((c) => c.dataset.best !== undefined),
-        bestRate: row("処理量").map((c) => c.dataset.best !== undefined),
-        bestWork: row("工数").map((c) => c.dataset.best !== undefined),
-        listed: [...e.closest('[data-ref="Q-9"]').querySelectorAll("li[data-option]")].map((li) => li.dataset.option),
+        phrase: [...e.querySelectorAll("[data-option-name]")].map((x) => getComputedStyle(x).wordBreak),
+        cost: col("月額").map((c) => c.querySelector("[data-num]")?.textContent),
+        align: col("月額").map((c) => getComputedStyle(c.querySelector("[data-num]")).textAlign),
+        bestCost: col("月額").map((c) => c.dataset.best !== undefined),
+        bestRate: col("処理量").map((c) => c.dataset.best !== undefined),
+        bestWork: col("工数").map((c) => c.dataset.best !== undefined),
+        // いちばん良い値は数の太さだけで示す(緑は新規の意味なので使わない)
+        bestLook: [...e.querySelectorAll("[data-best] [data-num]")].map((n) => ({ weight: +getComputedStyle(n).fontWeight, color: getComputedStyle(n).color })),
+        ink, green,
+        barColors: [...new Set(bars.map((b) => getComputedStyle(b).backgroundColor))],
+        barHeights: [...new Set(bars.map((b) => Math.round(b.getBoundingClientRect().height)))],
+        // 月額 160,000 の棒は 1,280,000 の棒の 1/8
+        ratio: w("月額", 2) / w("月額", 0),
+        // 推す案はピル・塗り・枠で示さない(行の名前の太さと色のない「推す案」の字、問いの下の1文)
+        recFilled: !!rec && [rec, ...rec.querySelectorAll("*")].some(filled),
+        recLabel: rec?.querySelector("[data-recommend]")?.textContent ?? "",
+        recWeight: rec ? +getComputedStyle(rec.querySelector("[data-option-name]")).fontWeight : 0,
+        reason: card?.querySelector("[data-reason]")?.textContent ?? "",
+        listed: card ? card.querySelectorAll("li[data-option]").length : -1,
+        // 列に入るときは横に送らない。入らないときだけ横に送り、続きのある端をフェードさせる枠(HScroll)に入れる
+        fits: (() => { const h = e.closest("[data-hscroll]"); return h ? h.scrollWidth <= h.clientWidth + 1 : null })(),
       }
     })
-    if (t.heads !== 3) fail(`案を比べる表の列が案の数(3)でない(${t.heads})`)
-    if (!t.phrase.every((w) => w === "auto-phrase")) fail(`案を比べる表の案の名前が語の切れ目で折られない(${t.phrase.join(",")})`)
+    if (t.rows !== 3) fail(`案を比べる表の行が案の数(3)でない(${t.rows})`)
+    if (t.heads.length !== 4 || !t.heads[0].includes("少ないほど良い") || !t.heads[3].includes("多いほど良い") || t.heads.some((h) => /[()（）]/.test(h))) fail(`案を比べる表の列の見出しに、単位と良い向きが括弧なしで出ない(${t.heads.join(" / ")})`)
+    if (!t.phrase.length || !t.phrase.every((w) => w === "auto-phrase")) fail(`案を比べる表の案の名前が語の切れ目で折られない(${t.phrase.join(",")})`)
     if (t.cost[0] !== "1,280,000") fail(`案を比べる表の数が桁区切りで出ない(${t.cost[0]})`)
     if (!t.align.every((a) => a === "right")) fail(`案を比べる表の数が右揃えでない(${t.align.join(",")})`)
     if (t.bestCost.join() !== "false,false,true") fail(`小さいほど良い項目(月額)で、いちばん小さい値だけが強調されない(${t.bestCost.join()})`)
     if (t.bestWork.join() !== "true,false,false") fail(`良い向きを書かない項目(工数)が、小さいほど良いとして強調されない(${t.bestWork.join()})`)
-    if (t.listed.join() !== "recommend") fail(`表を出すとき、題だけの案が一覧に残るか、推す案が消える(${t.listed.join() || "なし"})`)
-    if (t.bestRate.join() !== "false,true,true") fail(`大きいほど良い項目(処理量)で、並んだいちばん大きい値の両方が強調されない(${t.bestRate.join()})`)
+    if (!t.bestLook.length || t.bestLook.some((b) => b.weight < 700 || b.color !== t.ink)) fail(`いちばん良い値が本文の色の太字でない(緑などの色が付く: ${JSON.stringify(t.bestLook[0])})`)
+    if (t.barColors.length !== 1 || t.barHeights.join() !== "4") fail(`数の棒が同じ灰色の 4px でない(色 ${t.barColors.join(" / ")}・高さ ${t.barHeights.join(",")})`)
+    if (Math.abs(t.ratio - 0.125) > 0.02) fail(`数の棒の長さが列の最大に比例しない(160,000 / 1,280,000 = ${t.ratio.toFixed(3)})`)
+    if (t.recFilled) fail("推す案の行に塗り(ピル・帯)がある")
+    if (t.recLabel !== "推す案" || t.recWeight < 600) fail(`推す案の行の名前が太字と「推す案」の字で示されない(${t.recLabel}・${t.recWeight})`)
+    if (!t.reason.startsWith("案2 を推す。")) fail(`推す案と理由が問いの下の1文「案2 を推す。…」で出ない(${t.reason})`)
+    if (t.listed !== 0) fail(`表を出すとき、案が表の外の一覧にも出る(${t.listed})`)
+    if (t.fits === null) fail("案を比べる表が、続きのある端をフェードさせる横送りの枠に入っていない")
+    else if (!t.fits) fail("案3つ・項目4つの表が、本文の列に入らず横に送られる")
   }
   const box = (id) => page.locator(`main [data-ref="${id}"]:has([data-metric])`).first()
   if (!(await box("api").waitFor({ timeout: 10000 }).then(() => true, () => false))) fail("metric を書いた部品の箱に、量の行が出ない")
@@ -6039,8 +6292,8 @@ const checkCapture = async () => {
     if (got.w < 2 * want.w - 4) fail(`${k}: 幅が本文の部品の2倍より狭い(${got.w}px、期待 ${2 * want.w}px 以上)`)
     if (!want.boxed && got.h < 2 * want.h - 4) fail(`${k}: 高さが部品の2倍より低い(${got.h}px、期待 ${2 * want.h}px 以上)`)
     if (k === "arch") {
-      // 構成図は、本文の列の縦に流す配置ではなく、16:10 の枠に入る横長の配置で写る
-      if (got.h > got.w) fail(`構成図の画像が縦長のまま(${got.w}×${got.h})。16:10 に入る配置で描いていない`)
+      // 構成図は、本文の列の縦に流す配置ではなく、16:10 の枠に大きく入る、はっきり縦長でない(縦横の比 0.75 以上の)配置で写る
+      if (got.w < got.h * 0.75) fail(`構成図の画像が縦長のまま(${got.w}×${got.h})。16:10 に入る配置で描いていない`)
       // 図の部品にマウスを載せて強調していても、強調のない画像になる(撮ったものと同じ中身)
       const i = await part.evaluate((p) => [...document.querySelectorAll("main article [data-figure-part]")].indexOf(p))
       await part.locator(".react-flow__node-comp").first().hover()
@@ -6301,7 +6554,8 @@ const checkLandingReview = async (page, fail) => {
     if (await fig.locator("xpath=ancestor::*[@data-block][1]").locator("[data-expand], [data-capture]").count()) fail("差分に図の操作のボタンがある")
     await fig.locator("[data-diff-wrap]").click()
   } else fail("左右に並べた差分が見つからない")
-  const tones = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll("main header [data-review-summary] [data-count]")].map((b) => [b.dataset.count, getComputedStyle(b).backgroundColor])))
+  // 件数は枠と地の色を付けず、件数の字の色で状態を見分ける(違う=赤・未実装=橙)
+  const tones = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll("main header [data-review-summary] [data-count]")].map((b) => [b.dataset.count, getComputedStyle(b.querySelector("[data-n]")).color])))
   if (!tones.ok || tones.ok === tones.diff) fail(`照合の件数の「設計どおり」が「設計と違う」と同じ色で出る(${JSON.stringify(tones)})`)
   if (tones.diff && tones.diff === tones.missing) fail(`照合の件数の「設計と違う」と「未実装」が同じ色で出る(${JSON.stringify(tones)})`)
   for (const st of ["diff", "missing", "ok"]) {
