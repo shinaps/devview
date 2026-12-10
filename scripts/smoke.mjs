@@ -9,7 +9,7 @@ import { join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { crc32, gzipSync } from "node:zlib"
 import { chromium } from "playwright-core"
-import { chartTimes, docProse, flowScenes, Kind, parseDoc, Spec, validate, waterfallBars } from "../packages/schema/src/index.ts"
+import { chartAxisKind, chartTimes, docProse, flowScenes, Kind, parseDoc, Spec, timelineTimes, validate, waterfallBars } from "../packages/schema/src/index.ts"
 
 const root = resolve(fileURLToPath(import.meta.url), "../..")
 const dir = mkdtempSync(join(tmpdir(), "devview-smoke-"))
@@ -484,6 +484,21 @@ await Promise.all([
   if (tr.spans[0].ms !== 420000 || tr.spans[1].start !== 2000 || tr.spans[1].ms !== 1500) fail(`トレースの s・min がミリ秒に読まれない(${JSON.stringify(tr.spans)})`)
   if (ch.chart.limits[0].series !== "失敗率" || ch.chart.limits[1].series) fail(`しきい値の系列の読み方が違う(${JSON.stringify(ch.chart.limits)})`)
   if (!run("```chart\nt | A\n1 | 1\n2 | 2\n= 1 | x | B\n```").warnings.some((w) => w.message.includes('しきい値の系列 "B"'))) fail("ない系列のしきい値を check が知らせない")
+  // しきい値の危険な側(4つ目)・単位の付いた数の横軸・段階の名前の横軸・時系列の時刻の読み方
+  const [side] = parseDoc("```chart\n段階 | A\n社内 | 1\n1% | 2\n= 1.5 | 戻す | | below\n= 3 | x | A | above\n```")
+  if (side.chart.limits.map((l) => l.side ?? "").join(",") !== "below,above" || side.badSide.length) fail(`しきい値の危険な側の読み方が違う(${JSON.stringify(side.chart.limits)})`)
+  if (!run("```chart\nt | A\n1 | 1\n2 | 2\n= 1 | x | | 下がる\n```").warnings.some((w) => w.message.includes("危険な側"))) fail("読めない危険な側を check が知らせない")
+  if (!run("```chart\n段階 | A | しきい値\n1 | 1 | 5\n2 | 2 | 5\n```").warnings.some((w) => w.message.includes("= 5 | ラベル"))) fail("系列の列に書いたしきい値を check が知らせない")
+  if (chartAxisKind(side.chart) !== "category" || chartTimes(side.chart)) fail("段階の名前の横軸が等間隔(文字の軸)にならない")
+  const [units] = parseDoc("```chart\nワーカー数 | A\n1台 | 4\n2台 | 2\n16台 | 1\n```")
+  if (chartAxisKind(units.chart) !== "number" || JSON.stringify(chartTimes(units.chart)) !== "[1,2,16]") fail(`「1台」「16台」の横軸が数として間隔どおりに読まれない(${JSON.stringify(chartTimes(units.chart))})`)
+  const [mixed] = parseDoc("```chart\nx | A\n1台 | 4\n2人 | 2\n```")
+  if (chartTimes(mixed.chart)) fail("単位の違う数の横軸を、数として比べている")
+  const [days] = parseDoc("```chart\n日 | A\n1月1日 | 1\n1月4日 | 2\n```")
+  if (chartAxisKind(days.chart) !== "time") fail("日付の横軸が時刻の軸として読まれない")
+  if (timelineTimes([{ at: "09:12" }, { at: "2026-12-09 09:41" }]) || timelineTimes([{ at: "1" }, { at: "2" }]) || timelineTimes([{ at: "10:00" }, { at: "09:00" }])) fail("時刻の種類が混ざる・数だけ・時間の順でない時系列を、間隔どおりに並べている")
+  const tlDays = timelineTimes([{ at: "2026-12-14" }, { at: "2026-12-25" }])
+  if (!tlDays || tlDays.values[1] - tlDays.values[0] !== 11 * 86400000) fail("日付の時系列の間隔が読めない")
   // 範囲の網「@ 開始..終了 | 文」と信頼区間「値 [下限..上限]」。点の出来事とは .. の有無で分かれ、範囲の外・逆順・並びの違う区間は check が知らせる
   const [band] = parseDoc("```chart\n日 | A | B\n1月1日 | 9.0 [8.6..9.4] | 3\n1月4日 | 9.2 [8.8..9.6] |\n@ 1月1日..1月3日 | 除く\n@ 1月2日 | 点\n```")
   if (JSON.stringify(band.chart.ranges) !== '[{"from":"1月1日","to":"1月3日","label":"除く"}]' || band.chart.events.length !== 1) fail(`範囲の網の読み方が違う(${JSON.stringify(band.chart.ranges)} / ${JSON.stringify(band.chart.events)})`)
@@ -3699,9 +3714,9 @@ const checkChart = async ([width, zoom]) => {
         legend: p.querySelector("[data-chart-legend]").textContent,
         title: p.querySelector("[data-chart-title]")?.textContent ?? "",
         names: [...p.querySelectorAll("[data-chart-legend] > span:not([data-chart-unit])")].map((e) => e.textContent),
-        // 範囲の網の左右と、行の時刻の位置(マウスの当たり判定の帯の中心)
+        // 範囲の網の左右と、行の時刻の位置(マウスの当たり判定の帯の data-x。帯は隣の点との中点で区切るので、帯の中心は点の位置と限らない)
         ranges: [...svg.querySelectorAll("[data-chart-range]")].map((e) => ({ at: e.getAttribute("data-chart-range"), l: box(e).left, r: box(e).right })),
-        rows: [...svg.querySelectorAll('rect[fill="transparent"]')].map((b) => box(b).left + box(b).width / 2),
+        rows: [...svg.querySelectorAll("[data-chart-hit]")].map((b) => s.left + Number(b.dataset.x)),
         units: [...p.querySelectorAll("[data-chart-unit]")].map((u) => u.textContent),
         limits: p.querySelectorAll("[data-limit-label]").length,
         paths,
@@ -3829,6 +3844,127 @@ const checkStacked = async () => {
 // トレースの長さが ms・s・min で出る、同じ形の部品の「×N」、見出しへのリンクで見出しへ移る
 // ウォーターフォールと表の合計の行(catalog の見本): 開始・合計の棒は 0 の線から立ち、増減の棒は宙に浮いて増減で色が分かれ、
 // 棒の間は前の棒の頂の高さの線でつながり、どの棒にも値のラベルがあり、縦軸は 0 から。合計の行は太字で上に太い線。明暗どちらの配色でも
+// しきい値と実測・時刻でない横軸・時系列の間隔(catalog の「決済成功率」「ワーカー数」と日付の時系列)。場合ごとではなく性質で確かめる:
+// しきい値の線も値もすべて線を描く所の内側(端に貼り付かない)、しきい値の線の種類は系列のどの線とも違う、危険な側の網は書いた側にある、
+// 危険な側を書けば近い点・超えた点の値が出て、すべての点には出ない、吹き出しにしきい値までの余裕が出る、数の軸は値に比例・段階の軸は等間隔、
+// 時刻でない軸には軸の名前が軸の下に出る(大きく見ても欠けない)、時系列の点の間は空きが長いほど狭くならず、縮めた空きには印がある
+const checkThreshold = async (scheme) => {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, reducedMotion: "reduce", colorScheme: scheme })
+  const page = await ctx.newPage()
+  const fail = (m) => failures.push(`[しきい値 ${scheme}] ${m}`)
+  await page.goto(base + "catalog.html")
+  await page.locator('main article [data-block="chart"]').first().waitFor({ timeout: 10000 }).catch(() => {})
+  await page.waitForTimeout(300)
+  const r = await page.evaluate(() => {
+    const box = (e) => e.getBoundingClientRect()
+    return [...document.querySelectorAll('main article [data-block="chart"] figure[data-chart-series]')].map((fig) => {
+      const panels = [...fig.querySelectorAll("[data-chart-panel]")].map((p) => {
+        const svg = p.querySelector("svg")
+        const grid = [...svg.querySelectorAll("line.stroke-grid")].map((l) => box(l).top)
+        const ys = [...svg.querySelectorAll("[data-chart-line], [data-chart-total]")].flatMap((path) => {
+          const m = path.getScreenCTM()
+          const out = []
+          for (let d = 0, len = path.getTotalLength(); d <= len; d += 2) out.push(path.getPointAtLength(d).y * m.d + m.f)
+          return out
+        })
+        return {
+          top: Math.min(...grid),
+          bottom: Math.max(...grid),
+          ys,
+          limits: [...svg.querySelectorAll("[data-limit-line]")].map((l) => ({ y: box(l).top + box(l).height / 2, dash: l.getAttribute("stroke-dasharray") })),
+          dashes: [...svg.querySelectorAll("[data-chart-line]")].map((l) => l.getAttribute("stroke-dasharray") ?? ""),
+          danger: [...svg.querySelectorAll("[data-limit-danger]")].map((d) => ({ side: d.dataset.limitDanger, top: box(d).top, bottom: box(d).bottom })),
+          values: svg.querySelectorAll("[data-chart-value]").length,
+          points: svg.querySelectorAll("[data-chart-hit]").length * Math.max(1, svg.querySelectorAll("[data-chart-line]").length),
+          hits: [...svg.querySelectorAll("[data-chart-hit]")].map((h) => box(svg).left + Number(h.dataset.x)),
+          svgBottom: box(svg).bottom,
+        }
+      })
+      const name = fig.querySelector("[data-chart-axis-name]")
+      return { legend: fig.querySelector("[data-chart-legend]")?.textContent ?? "", ticks: [...fig.querySelectorAll("[data-chart-tick]")].map((t) => t.textContent), axisName: name && { text: name.textContent, top: box(name).top }, panels }
+    })
+  })
+  const charts = r.filter((c) => c.panels.some((p) => p.limits.length))
+  if (!charts.length) fail("しきい値のあるグラフが見つからない")
+  for (const c of charts)
+    for (const p of c.panels) {
+      for (const l of p.limits) {
+        if (!(l.y > p.top + 1 && l.y < p.bottom - 1)) fail(`「${c.legend}」のしきい値の線が縦軸の端にある(線 ${Math.round(l.y)} / 枠 ${Math.round(p.top)}〜${Math.round(p.bottom)})`)
+        if (p.dashes.includes(l.dash ?? "")) fail(`「${c.legend}」のしきい値の線が系列の線と同じ線の種類(${l.dash})`)
+      }
+      if (p.ys.some((y) => y < p.top - 0.5 || y > p.bottom + 0.5)) fail(`「${c.legend}」の値が縦軸の範囲の外に出る`)
+      for (const d of p.danger) {
+        const edge = d.side === "above" ? d.bottom : d.top
+        const beyond = d.side === "above" ? d.top < edge - 1 : d.bottom > edge + 1
+        if (!p.limits.some((l) => Math.abs(l.y - edge) <= 1.5) || !beyond) fail(`「${c.legend}」の危険な側の網が${d.side === "above" ? "線の上" : "線の下"}にない`)
+      }
+      if (p.danger.length && !p.values) fail(`「${c.legend}」の危険な側を書いたしきい値で、近い点・超えた点の値が出ない`)
+      if (p.values >= p.points) fail(`「${c.legend}」のすべての点に値が出る(${p.values} / ${p.points})`)
+    }
+  const stage = r.find((c) => c.legend.includes("決済成功率"))
+  const workers = r.find((c) => c.ticks.includes("16台"))
+  if (!stage || !workers) fail(`段階の軸・数の軸の見本が見つからない(${r.map((c) => c.legend).join(" / ")})`)
+  else {
+    const pos = (c) => c.panels[0].hits
+    const xs = pos(stage)
+    if (xs.some((x, i) => i > 1 && Math.abs(x - xs[i - 1] - (xs[1] - xs[0])) > 1.5)) fail(`段階の名前の横軸が等間隔でない(${xs.map(Math.round).join(", ")})`)
+    const ws = pos(workers)
+    const want = [1, 2, 4, 8, 16]
+    const span = ws.at(-1) - ws[0]
+    if (ws.length !== want.length || ws.some((x, i) => Math.abs(x - ws[0] - ((want[i] - 1) / 15) * span) > 1.5)) fail(`単位の付いた数の横軸が間隔どおりでない(${ws.map(Math.round).join(", ")})`)
+    for (const [c, name] of [[stage, "段階"], [workers, "ワーカー数"]]) if (c.axisName?.text !== name || c.axisName.top < c.panels.at(-1).svgBottom - 1) fail(`「${name}」の軸の名前が軸の下に出ない(${c.axisName?.text ?? "なし"})`)
+  }
+  if (r.some((c) => c.ticks.some((t) => /^\d{1,2}:\d{2}$/.test(t)) && c.axisName)) fail("時刻の横軸に軸の名前が出る(目盛りで分かるので出さない)")
+  // 吹き出しに、しきい値までの余裕(危険な側を書いたので「余裕」)が出る。差は書いた桁で丸める(98.7 − 98.5 = 0.2)
+  if (stage) {
+    const fig = page.locator('main article [data-block="chart"] figure').filter({ hasText: "決済成功率" }).first()
+    await fig.scrollIntoViewIfNeeded()
+    const b = await fig.locator("[data-chart-hit]").nth(3).boundingBox()
+    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2)
+    await until(() => fig.evaluate((el) => !!el.querySelector('[role="tooltip"]')))
+    const tip = await fig.evaluate((el) => el.querySelector('[role="tooltip"] [data-chart-margin]')?.textContent ?? "")
+    if (tip !== "余裕 0.2%") fail(`吹き出しにしきい値までの余裕が出ない(${tip || "なし"})`)
+  }
+  // 大きく見ても、凡例・軸の名前・横軸の目盛りがダイアログの中に入る(長い凡例が折り返しても下が切れない)
+  if (workers) {
+    const part = page.locator('main article [data-block="chart"]').filter({ hasText: "16台" }).first()
+    await part.scrollIntoViewIfNeeded()
+    await part.hover()
+    await part.locator("[data-expand]").first().click()
+    const ov = page.locator("[data-overlay]")
+    await ov.waitFor({ timeout: 3000 })
+    await page.waitForTimeout(300)
+    const out = await ov.evaluate((o) => {
+      const box = o.getBoundingClientRect()
+      const bottom = Math.min(box.bottom, innerHeight)
+      return [...o.querySelectorAll("[data-chart-legend], [data-chart-axis-name], [data-chart-tick]")].filter((e) => { const r = e.getBoundingClientRect(); return !r.height || r.top < box.top || r.bottom > bottom + 0.5 }).map((e) => e.textContent)
+    })
+    if (out.length) fail(`大きく見たグラフで「${out.join("・")}」がダイアログの外で切れる`)
+    if (!(await ov.locator("[data-chart-axis-name]").count())) fail("大きく見たグラフに軸の名前が出ない")
+    await page.keyboard.press("Escape")
+  }
+  // 時系列: 日付の行の点の間は、日付の空きが長いほど狭くならない。一番短い空きの4倍を超える空きは縮めて印を付ける
+  const tl = await page.evaluate(() => {
+    const ol = [...document.querySelectorAll('main article [data-block="timeline"] ol')].find((o) => o.textContent.includes("旧画面の削除"))
+    if (!ol) return null
+    return {
+      dots: [...ol.querySelectorAll("[data-timeline-dot]")].map((d) => d.getBoundingClientRect().top),
+      at: [...ol.querySelectorAll("[data-timeline-item] > span:first-child")].map((s) => Date.parse(s.textContent.trim())),
+      cuts: ol.querySelectorAll("[data-timeline-cut]").length,
+      ellipsis: ol.textContent.includes("…"),
+    }
+  })
+  if (!tl) fail("日付の時系列の見本が見つからない")
+  else {
+    const pairs = tl.dots.slice(1).map((y, i) => ({ d: y - tl.dots[i], g: tl.at[i + 1] - tl.at[i] })).sort((a, b) => a.g - b.g)
+    if (pairs.some((p, i) => i && p.d < pairs[i - 1].d - 1)) fail(`時系列の点の間が、日付の空きの長さの順に広がらない(${pairs.map((p) => `${p.g / 86400000}日:${Math.round(p.d)}px`).join(" ")})`)
+    if (pairs.length && pairs.at(-1).d - pairs[0].d < 8) fail("時系列の点の間が、1日の空きと長い空きで同じ")
+    if (!tl.cuts) fail("時系列の長い空き(11日)に省略の印がない")
+    if (tl.ellipsis) fail("時系列に「…」が出る")
+  }
+  await ctx.close()
+}
+
 const checkWaterfall = async (scheme) => {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, reducedMotion: "reduce", colorScheme: scheme })
   const page = await ctx.newPage()
@@ -3894,7 +4030,7 @@ const checkWriter = async () => {
     const pills = [...art.querySelectorAll("[data-task-status]")]
     const ab = [...art.querySelectorAll('[data-block="chart"]')].find((c) => c.textContent.includes("目標 66分"))
     const abSvg = ab?.querySelector("svg")
-    const abRows = [...(abSvg?.querySelectorAll('rect[fill="transparent"]') ?? [])].map((b) => b.getBoundingClientRect().left + b.getBoundingClientRect().width / 2)
+    const abRows = [...(abSvg?.querySelectorAll("[data-chart-hit]") ?? [])].map((b) => abSvg.getBoundingClientRect().left + Number(b.dataset.x))
     const order = [...(abSvg?.querySelectorAll("path:not([data-chart-band]), [data-limit-line]") ?? [])].map((e) => (e.hasAttribute("data-limit-line") ? "limit" : "line"))
     return {
       // 1月1日・4日・7日・10日・14日の行の間隔(3,3,3,4日)
@@ -3992,6 +4128,7 @@ const jobs = [
   ["書き方", checkWriter],
   ["積み上げ", checkStacked],
   ...["light", "dark"].map((c) => [`ウォーターフォール ${c}`, () => checkWaterfall(c)]),
+  ...["light", "dark"].map((c) => [`しきい値 ${c}`, () => checkThreshold(c)]),
   ...[1440, 1280, 800].map((w) => [`gateway ${w}`, () => checkGateway(w)]),
   ...[[1280, 1], [800, 1], [1920, 2]].map((w) => [`グラフ ${w.join(" ")}`, () => checkChart(w)]),
   ...[[1280, 1], [1920, 1], [2560, 1], [3840, 1], [1920, 1.5], [1920, 2]].map((w) => [`幅 ${w.join(" ")}`, () => checkWidth(w)]),

@@ -765,7 +765,7 @@ export function specCodes(spec: Spec) {
  * - ```timeline``` + 「時刻 出来事」か「時刻 | 段階 | 出来事」の行 : 時系列(段階は検知・対処などの任意の札)
  * - ```states``` + 「状態 -> 状態: きっかけ」の行 : 状態遷移図
  * - ```tree``` + 字下げしたパスの行(後ろに + / ~ / - と説明) : ファイルツリー
- * - ```chart``` + 見出し「時刻 | 系列」と「時刻 | 値」の行(「= 値 | ラベル | 系列」でしきい値、「@ 時刻 | 出来事」で出来事、「@ 開始..終了 | 文」で時間の範囲の網、値を「9.0 [8.6..9.4]」で信頼区間の帯) : 時系列グラフ。
+ * - ```chart``` + 見出し「時刻 | 系列」と「時刻 | 値」の行(「= 値 | ラベル | 系列 | below」でしきい値と危険な側、「@ 時刻 | 出来事」で出来事、「@ 開始..終了 | 文」で時間の範囲の網、値を「9.0 [8.6..9.4]」で信頼区間の帯) : 時系列グラフ。
  *   ```chart stacked``` なら系列を積み上げて合計と一緒に見せる(費用の内訳など)。```chart waterfall``` なら開始から増減を経て合計に至る内訳(ウォーターフォール)
  * - ```trace``` + 「区間 | 始まり | 長さ | slow」の行(字下げで入れ子。数は ms、s・min を付けてもよい) : トレースのウォーターフォール
  * - ```stats``` + 「値 | 説明 | 補足 | good/bad/warn」の行 : 数値の強調
@@ -786,7 +786,7 @@ export type DocBlock =
   | { type: "states"; edges: StateEdge[]; bad: number[]; line: number }
   | { type: "tree"; items: TreeItem[]; line: number }
   | { type: "stats"; items: StatItem[]; line: number }
-  | { type: "chart"; chart: Chart; bad: number[]; unknown: string[]; line: number }
+  | { type: "chart"; chart: Chart; bad: number[]; badSide: number[]; unknown: string[]; line: number }
   | { type: "trace"; spans: Span[]; bad: number[]; line: number }
   | { type: "compare"; heads: string[]; sides: string[]; parts: DocBlock[][]; closedBy?: string; line: number }
 export type StateEdge = { from: string; to: string; label: string }
@@ -819,23 +819,67 @@ const timeValue = (t: string) => {
 export function chartPos(chart: Chart, at: string): number {
   const exact = chart.rows.findIndex((r) => r.at === at)
   if (exact >= 0) return exact
-  const v = timeValue(at)
+  const xs = axisValues(chart)
+  const v = Number.isFinite(timeValue(at)) ? timeValue(at) : Number(UNIT_NUMBER.exec(at.trim())?.[1] ?? NaN)
   for (let i = 1; i < chart.rows.length; i++) {
-    const a = timeValue(chart.rows[i - 1].at)
-    const b = timeValue(chart.rows[i].at)
+    const a = xs[i - 1]
+    const b = xs[i]
     if (v >= Math.min(a, b) && v <= Math.max(a, b) && a !== b) return i - 1 + (v - a) / (b - a)
   }
   return -1
 }
 
-/** 行の時刻を数にしたもの。全部読めて、増えていく順に並んでいるときだけ返す(グラフの横軸を時間に比例させるため) */
-export function chartTimes(chart: Chart): number[] | null {
+/** 時刻の種類。時:分だけの行と日付の行は同じ物差しの数にならない(秒と日付のミリ秒)ので、混ざれば間隔どおりに並べない */
+const timeKind = (t: string) => {
+  const s = t.trim()
+  return /^\d{1,2}:\d{2}(?::\d{2})?$/.test(s) ? "clock" : /^-?\d+(\.\d+)?$/.test(s) ? "number" : "date"
+}
+/**
+ * 時系列(```timeline)の行の時刻を数にしたもの。全部が時刻か日付として読めて、同じ種類で、時間の順(同じ時刻は可)に並ぶときだけ返す
+ * (行の間を時間の間隔に比例させるため)。数だけの行(手順の番号など)は時間として読まない
+ */
+export function timelineTimes(items: { at: string }[]): { values: number[]; clock: boolean } | null {
+  const kinds = new Set(items.map((x) => timeKind(x.at)))
+  if (items.length < 2 || kinds.size !== 1 || kinds.has("number")) return null
+  const t = items.map((x) => timeValue(x.at))
+  // 時:分だけの行は秒、日付の行はミリ秒の数になる(clock で見分けて、空きの長さを読める単位にする)
+  return t.every((v, i) => Number.isFinite(v) && (i === 0 || v >= t[i - 1])) ? { values: t, clock: kinds.has("clock") } : null
+}
+/** 単位の付いた数(「4台」「16 GB」「10%」)。数と単位に分ける。日付・時刻の区切り(/ : . -)を含むものは読まない */
+const UNIT_NUMBER = /^(-?\d+(?:\.\d+)?)\s*([^\d\s:/.\-][^\d:/]*)$/
+/**
+ * 横軸の値。時刻・日付・数として読めればそれを、読めなければ、全部の行が同じ単位の付いた数(「1台」「2台」)ならその数を返す
+ * (ワーカー数・台数のような数の並びも、1・2・4・8 の間隔どおりに描くため)。単位が行ごとに違えば数として比べられないので読まない
+ */
+function axisValues(chart: Chart): number[] {
   const t = chart.rows.map((r) => timeValue(r.at))
-  return t.length > 1 && t.every((v, i) => Number.isFinite(v) && (i === 0 || v > t[i - 1])) ? t : null
+  if (t.every(Number.isFinite)) return t
+  const m = chart.rows.map((r) => UNIT_NUMBER.exec(r.at.trim()))
+  return m.every((x) => x && x[2].trim() === m[0]![2].trim()) ? m.map((x) => Number(x![1])) : t
 }
 
-/** しきい値。series はどの系列のものか(書いたときだけ。系列名か、単位の括弧書きを除いた名前) */
-export type ChartLimit = { value: number; label: string; series?: string }
+/** 行の時刻を数にしたもの。全部読めて、増えていく順に並んでいるときだけ返す(グラフの横軸を時間・数の間隔に比例させるため) */
+export function chartTimes(chart: Chart): number[] | null {
+  const t = axisValues(chart)
+  return t.length > 1 && t.every((v, i) => Number.isFinite(v) && (i === 0 || v > t[i - 1])) ? t : null
+}
+/**
+ * 横軸の種類。time は時刻・日付、number は数(単位付きも)、category はそれ以外(「社内 / 1% / 10%」のような段階の名前。等間隔)。
+ * 時刻・日付の軸は目盛りを見れば何の軸か分かるが、数と段階の名前の軸は、見出しの1列目(軸の名前)を出さないと何の数か読めない
+ */
+export function chartAxisKind(chart: Chart): "time" | "number" | "category" {
+  if (!chartTimes(chart)) return "category"
+  return chart.rows.every((r) => timeKind(r.at) !== "number" && Number.isFinite(timeValue(r.at))) ? "time" : "number"
+}
+
+/**
+ * しきい値。series はどの系列のものか(書いたときだけ。系列名か、単位の括弧書きを除いた名前)。
+ * side は危険な側(above は上回ったら、below は下回ったら。書いたときだけ。その側に薄い網を掛け、超えた点の値を出す)
+ */
+export type ChartLimit = { value: number; label: string; series?: string; side?: LimitSide }
+export type LimitSide = "above" | "below"
+/** しきい値の4つ目に書ける危険な側の言葉 */
+export const LIMIT_SIDES: Record<string, LimitSide> = { above: "above", below: "below", 上: "above", 下: "below", 上回る: "above", 下回る: "below" }
 /** 時間の範囲(「最初の数日は除く」「障害の時間帯」など)。from・to は書いた時刻のまま(出来事と同じく行の間にも置ける) */
 export type ChartRange = { from: string; to: string; label: string }
 /** グラフの行。bands は系列ごとの信頼区間 [下限, 上限](値の欄に「9.0 [8.6..9.4]」と書いたときだけ。書かない系列は null) */
@@ -984,9 +1028,10 @@ const num = (t: string) => {
  * 「= 値 | ラベル | 系列」はしきい値の横線(系列は省ける)、「@ 時刻 | 出来事」は出来事の縦線、
  * 「@ 開始..終了 | 文」は時間の範囲の網(出来事と同じ @ にしたのは、どちらも時刻に付ける注記で、書き手が範囲か点かを .. の有無だけで選べるように)。読めない行の番号は bad に返す
  */
-function parseChart(body: string[], words: string[] = []): { chart: Chart; bad: number[]; unknown: string[] } {
+function parseChart(body: string[], words: string[] = []): { chart: Chart; bad: number[]; badSide: number[]; unknown: string[] } {
   const chart: Chart = { x: "", series: [], rows: [], limits: [], events: [], ranges: [], ...(words.includes("stacked") ? { stacked: true } : {}), ...(words.includes("waterfall") ? { waterfall: true } : {}) }
   const bad: number[] = []
+  const badSide: number[] = []
   let head = false
   body.forEach((raw, k) => {
     const l = raw.trim()
@@ -995,7 +1040,11 @@ function parseChart(body: string[], words: string[] = []): { chart: Chart; bad: 
     if (l.startsWith("=")) {
       const v = num(cells[0])
       if (v === null) bad.push(k)
-      else chart.limits.push({ value: v, label: cells[1] ?? "", ...(cells[2] ? { series: cells[2] } : {}) })
+      else {
+        const side = cells[3] ? LIMIT_SIDES[cells[3]] : undefined
+        if (cells[3] && !side) badSide.push(k)
+        chart.limits.push({ value: v, label: cells[1] ?? "", ...(cells[2] ? { series: cells[2] } : {}), ...(side ? { side } : {}) })
+      }
     } else if (l.startsWith("@")) {
       const span = /^(.+?)\s*\.\.\s*(.+)$/.exec(cells[0])
       if (span) chart.ranges.push({ from: span[1], to: span[2], label: cells[1] ?? "" })
@@ -1022,7 +1071,7 @@ function parseChart(body: string[], words: string[] = []): { chart: Chart; bad: 
   })
   // ウォーターフォールの最初と最後の行は、符号を書いても地から立てる棒(開始と合計)
   if (chart.waterfall) for (const r of [chart.rows[0], chart.rows.at(-1)]) if (r) delete r.delta
-  return { chart, bad, unknown: words.filter((w) => !(CHART_WORDS as readonly string[]).includes(w)) }
+  return { chart, bad, badSide, unknown: words.filter((w) => !(CHART_WORDS as readonly string[]).includes(w)) }
 }
 
 /** 時間の長さをミリ秒で読む。単位がなければ ms。分単位の遅延を「420000」と書かせると桁を読み違えるので、s・min・h も書ける */
@@ -1695,6 +1744,13 @@ export function validate(raw: unknown): Validation {
       if (b.type === "chart") {
         need(b.chart.series.length > 0 && b.chart.rows.length > 1, at, "```chart の1行目に「時刻 | 系列」の見出し、続けて「時刻 | 値」の行を2行以上書いてください")
         b.bad.forEach((k) => warnings.push({ path: `文書 ${b.line + k + 1} 行目`, message: "グラフの行の値が数として読めません(値のない所はセルを空にすれば、その点を描かずに線を切ります)" }))
+        b.badSide.forEach((k) => warnings.push({ path: `文書 ${b.line + k + 1} 行目`, message: "しきい値の4つ目は危険な側です。上回ったら危ないなら above、下回ったら危ないなら below と書いてください(系列を省くときは「= 98.5 | 下回ったら戻す | | below」)" }))
+        // しきい値を系列の列に書くと、データの線と同じ実線で描かれ、危険な側の網・超えた点の値・吹き出しの余裕が出ない
+        b.chart.series.forEach((name, i) => {
+          const vs = b.chart.rows.map((r) => r.values[i])
+          if (/しきい値|閾値|目標|上限|下限|SLO/i.test(name) && vs.length > 1 && vs.every((v) => v !== null && v === vs[0]))
+            warnings.push({ path: at, message: `系列「${name}」は全部の行が同じ値です。しきい値なら列ではなく「= ${vs[0]} | ラベル | | below」(上回ったら危ないなら above)の行で書いてください` })
+        })
         b.chart.events.forEach((e) => chartPos(b.chart, e.at) >= 0 || warnings.push({ path: at, message: `出来事の時刻 "${e.at}" が、グラフの行の時刻の範囲にありません(読めないか、最初の行より前・最後の行より後)` }))
         b.chart.rows.forEach((r) =>
           r.bands?.forEach((band, i) => {

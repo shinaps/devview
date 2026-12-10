@@ -1,7 +1,7 @@
 import { embedGroups, LIST_KINDS, parseDoc, parseInlineArch, type DocBlock, type ListKind, type Story } from "@shinaps/devview-schema"
 import { CalendarClock, Lightbulb, UserRound } from "lucide-react"
 import { createContext, Fragment, useContext, useMemo, useRef, useState, type ReactNode } from "react"
-import { Card, CardHead, Checks, chipsClass, CodeBlock, PhaseTag, RefChip, RowId } from "../components/parts"
+import { Card, CardHead, Checks, chipsClass, CodeBlock, RefChip, RowId } from "../components/parts"
 import { CodeFence } from "../components/CodeFence"
 import { Toc } from "../components/Shell"
 import { ASSUMPTIONS_HEAD, autoSections, docText, outline, QUESTIONS_HEAD } from "../lib/doc"
@@ -17,6 +17,7 @@ import { Compare, FileTree, Stats } from "./Blocks"
 import { StateDiagram } from "./States"
 import { ErDiagram } from "./Er"
 import { LineChart, Trace } from "./Charts"
+import { Timeline } from "./Timeline"
 import { BucketCard, TableCard } from "./Data"
 import { ImpactCard } from "./Impacts"
 import { FocusCard, ReviewList, ReviewSummary } from "./Review"
@@ -234,22 +235,7 @@ function Block({ block: b, headIds }: { block: DocBlock; headIds: string[] }) {
     case "timeline":
       return (
         <Part name="timeline" label="時系列">
-        <ol className="grid grid-cols-[max-content_1rem_minmax(0,1fr)] gap-x-3 text-sm leading-normal">
-          {b.items.map((x, i) => (
-            // 時刻の列を全行でそろえ(行は contents にして ol の列に載せる)、点と縦線でつなぐ。障害の振り返りや作業の記録を、上から時間の順に読む
-            <li key={i} className="contents">
-              <span className="py-1.5 text-right font-mono text-xs text-muted-foreground tabular-nums">{x.at}</span>
-              <span className="relative flex justify-center">
-                <span className={cn("absolute w-px bg-line", i === 0 ? "top-3" : "top-0", i === b.items.length - 1 ? "h-3" : "bottom-0")} />
-                <span className="relative mt-2.5 size-2.5 rounded-full border-2 border-primary bg-panel" />
-              </span>
-              <span className="py-1.5">
-                {x.phase && <PhaseTag phase={x.phase} />}
-                <Markdown text={x.text} inline />
-              </span>
-            </li>
-          ))}
-        </ol>
+          <Timeline items={b.items} />
         </Part>
       )
     case "states":
