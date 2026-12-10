@@ -290,3 +290,16 @@ export async function checkPieLeaders({ failures }, page) {
   if (!r.n) fail("円グラフの引き出し線がない(確かめられない)")
   for (const m of r.out) fail(`円グラフの引き出し線: ${m}`)
 }
+
+/** グラフの頭は、1系列・分けたグラフ・増減の内訳でも「単位 X」と系列名の同じ形(単位を系列名の括弧に残さない) */
+export async function checkChartHeads({ failures }, page) {
+  const fail = (m) => failures.push(`[データ ${page.viewportSize().width}] ${m}`)
+  const heads = await page.evaluate(() =>
+    ["line-chart", "line-chartstacked", "waterfall"].flatMap((k) => window.__section(k)).flatMap((e) => [...e.querySelectorAll("[data-chart-legend]")]).map((l) => ({ text: l.textContent, unit: !!l.querySelector("[data-chart-unit]") })),
+  )
+  if (!heads.length) fail("グラフの頭がない(確かめられない)")
+  for (const h of heads) {
+    if (!h.unit) fail(`グラフの頭「${h.text}」に「単位」がない`)
+    else if (/[((][^))]*[))]$/.test(h.text.replace(/[((]見込み[))]/g, ""))) fail(`グラフの頭「${h.text}」の系列名に単位の括弧が残る`)
+  }
+}

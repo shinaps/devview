@@ -585,11 +585,16 @@ function SeriesChart({ chart }: { chart: Chart }) {
   const order = (members: number[]) => (stacked ? [...members].reverse() : members)
   // 共通の単位は凡例の頭に1回、系列名と離して「単位 %」と書く(最後の系列名に続けると、その系列だけの単位に読める。
   // 凡例が折り返すと2行目の最後の系列にだけ付いて見える)。1系列だけなら、単位を含む系列名がそのまま凡例に出る
-  const unitTag = unit && (
-    <span data-chart-unit className="text-faint">
-      単位 {unit}
-    </span>
-  )
+  // グラフの頭はどれも「単位 X」と凡例(系列名)の形にそろえる。1系列のグラフ・分けたグラフで単位が系列名の括弧にしかなくても、単位を頭に出して系列名から外す
+  const ownUnit = (s: number) => SERIES_UNIT.exec(seriesPlain(series[s]))?.[1].trim() ?? ""
+  const headUnit = (members: number[]) => unit || (members.every((s) => ownUnit(s) && ownUnit(s) === ownUnit(members[0])) ? ownUnit(members[0]) : "")
+  const headName = (s: number, members: number[]) => (unit || !headUnit(members) ? names[s] : seriesPlain(series[s]).replace(SERIES_UNIT, "") + (SERIES_FORECAST.test(series[s]) ? "(見込み)" : ""))
+  const unitTag = (members: number[]) =>
+    headUnit(members) && (
+      <span data-chart-unit className="font-normal text-faint">
+        単位 {headUnit(members)}
+      </span>
+    )
   return (
     <figure data-chart-series={series.length} className="rounded-xl border border-line bg-panel px-4 pt-3 pb-2">
       <FigureBar className={FIGURE_BAR} />
@@ -597,26 +602,22 @@ function SeriesChart({ chart }: { chart: Chart }) {
         {panels.map(({ members, k, labels, ticksBelow, h, M, ys, y, limits, seriesEnds, valueLabels, events, ranges, noteY, line, area, band, tipBox }) => (
           // 分けたグラフどうしは間を広くとる(下のグラフの凡例が上のグラフの縦軸の目盛りに接して、上のグラフの続きに読めないように)
           <div key={k} data-chart-panel className={cn("flex flex-col gap-1", k > 0 && "mt-4")}>
-            {/* 1系列だけなら、何の数か(単位を含む系列名)を出す(数字だけでは、% なのか件数なのか読めない)。
+            {/* 1系列だけでも、何の数か(単位と系列名)を出す(数字だけでは、% なのか件数なのか読めない)。
                 分けたグラフには、それぞれの見出しとして系列名と単位を濃い字で出す(どのグラフが何の数かを、凡例の細い字や軸の小さな単位から探させない)。
                 共通の単位は見出しの最後に1回だけ書き、縦軸の上には出さない(同じグラフに単位を2回並べない) */}
             {split ? (
               <div data-chart-legend data-chart-title className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm font-medium text-ink">
-                {unit && (
-                  <span data-chart-unit className="font-normal text-faint">
-                    単位 {unit}
-                  </span>
-                )}
+                {unitTag(members)}
                 {members.map((s) => (
                   <span key={s} className="inline-flex items-center gap-1.5">
                     {swatch(s)}
-                    {names[s]}
+                    {headName(s, members)}
                   </span>
                 ))}
               </div>
             ) : stacked ? (
               <div data-chart-legend className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-                {unitTag}
+                {unitTag(members)}
                 {/* 合計の見本はほかの系列と同じ字の太さにする(凡例の中で合計だけが重く見えないように。線の見本で面の見本と見分けられる) */}
                 <span data-chart-total-legend className="inline-flex items-center gap-1.5">
                   <span className="h-0.5 w-4 rounded-full bg-ink" aria-hidden="true" />
@@ -629,17 +630,13 @@ function SeriesChart({ chart }: { chart: Chart }) {
                   </span>
                 ))}
               </div>
-            ) : members.length === 1 ? (
-              <div data-chart-legend className="text-xs font-medium text-muted-foreground">
-                {series[members[0]]}
-              </div>
             ) : (
               <div data-chart-legend className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-                {unitTag}
+                {unitTag(members)}
                 {members.map((s) => (
                   <span key={s} className="inline-flex items-center gap-1.5">
                     {swatch(s)}
-                    {names[s]}
+                    {headName(s, members)}
                   </span>
                 ))}
               </div>
@@ -922,7 +919,9 @@ function Waterfall({ chart }: { chart: Chart }) {
       <FigureBar className={FIGURE_BAR} />
       <div ref={box} className="flex flex-col gap-1" style={{ minWidth: left + right + n * slotMin }}>
         <div data-chart-legend className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
-          <span className="font-medium">{chart.series[0]}</span>
+          {/* 頭は折れ線と同じ「単位 X」と、何の数か(単位を外した系列名)の形 */}
+          {unit && <span data-chart-unit className="text-faint">単位 {unit}</span>}
+          <span className="font-medium">{seriesPlain(chart.series[0] ?? "").replace(SERIES_UNIT, "")}</span>
           {ups && (
             <span className="inline-flex items-center gap-1.5">
               <span className="size-2.5 rounded-[2px]" style={{ background: WF.up }} aria-hidden="true" />
