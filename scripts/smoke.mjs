@@ -3165,6 +3165,34 @@ const checkErLayout = async (shared) => {
   if (g.height > g.sum * 0.9) fail(`図の高さ(${g.height}px)が、箱の高さの合計(${g.sum}px)よりはっきり低くない`)
   if (g.far.length) fail(`両端のテーブルから離れて大回りする線がある: ${g.far.slice(0, 3).join(", ")}`)
   if (g.same.length) fail(`同じテーブルの同じ点に入る線がある: ${g.same.slice(0, 3).join(" / ")}`)
+  // 端の札(「1」「N」「0..1」)は、ほかの線に切られない(箱の脇の通り道が線の本数に足りないと、札の上を線が走って読めない)
+  const cut = await er.evaluate((e) => {
+    const view = e.querySelector("[data-capture-view]")
+    const segs = [...view.querySelectorAll("g[data-rel]")].map((g) => {
+      const n = (g.querySelector("path").getAttribute("d").match(/-?[\d.]+/g) ?? []).map(Number)
+      const pts = []
+      for (let i = 0; i + 1 < n.length; i += 2) pts.push({ x: n[i], y: n[i + 1] })
+      return { id: g.dataset.rel, pts }
+    })
+    const out = []
+    for (const g of view.querySelectorAll("g[data-rel]"))
+      for (const t of g.querySelectorAll("text")) {
+        const b = t.getBBox()
+        for (const s of segs) {
+          if (s.id === g.dataset.rel) continue
+          // 角丸の線は点が細かいので、隣り合う点の間を線分として見る
+          const hit = s.pts.some((p, i) => {
+            const q = s.pts[i + 1]
+            if (!q) return false
+            const l = Math.min(p.x, q.x), r = Math.max(p.x, q.x), tp = Math.min(p.y, q.y), bt = Math.max(p.y, q.y)
+            return l < b.x + b.width - 1 && r > b.x + 1 && tp < b.y + b.height - 1 && bt > b.y + 1
+          })
+          if (hit) out.push(`${g.dataset.rel} の「${t.textContent}」を ${s.id} が切る`)
+        }
+      }
+    return out
+  })
+  if (cut.length) fail(`端の札がほかの線に切られる: ${cut.slice(0, 4).join(" / ")}${cut.length > 4 ? ` ほか ${cut.length - 4} 件` : ""}`)
   // 大きく見る: 開いた直後は、全体が枠に入るか、入らなければ図の上端から(横は中央)
   await er.locator("[data-expand]").first().click()
   const ov = page.locator("[data-overlay]")

@@ -279,7 +279,24 @@ async function layout(tables: Table[], rels: Rel[], aim: Plan, stores: Map<strin
     const wired = new Set(ties.flatMap((t) => [t.a, t.b]))
     const tight = names.some((n, i) => wired.has(n) && rects[i].x < STUB + WIRE_CELL && col - (rects[i].x + rects[i].w) < STUB + WIRE_CELL)
     const room = Math.max(col, right + (tight ? ROOM : 0))
-    const routed = routeWires(rects, wires, { x: 0, y: -GAP_Y, w: room, h: bottom + 2 * GAP_Y }, { stub: STUB, detour: DETOUR })
+    // 端の札(「1」「0..1」「N」)の置き場所を、ほかの線が通りにくくする。札は箱から END の所の線の上側に置く(RelLine)ので、
+    // 箱の脇の狭い通り道を縦に走る線が札の上を通ると、札が線に切られて読めない(左右どちらの辺から出るかは引くまで決まらないので、両側を見る)
+    // 同じ列から出る線の束の親の札は、いなくてもよい線と必ずいる線が混ざると「1・0..1」と2つ書く(ErCanvas)
+    const kinds = new Map<string, Set<boolean>>()
+    ties.forEach((t, i) => kinds.set(t.group, (kinds.get(t.group) ?? new Set()).add(rels[i].optional)))
+    const tags = ties.flatMap((t) =>
+      ([[t.a, t.ay, t.aSide, kinds.get(t.group)!.size > 1 ? "1・0..1" : "0..1"], [t.b, t.by, t.bSide, "N"]] as const).flatMap(([name, y, side, text]) => {
+        const r = rects[at.get(name)!]
+        const half = textWidth(text, FONT.fine, 600) / 2 + 3
+        const top = r.y + y - rem(0.5) - FONT.fine
+        return ((side ? [side] : [-1, 1]) as Side[]).map((sd) => {
+          const cx = sd === 1 ? r.x + r.w + END : r.x - END
+          return { l: cx - half, r: cx + half, t: top, b: top + FONT.fine + 3 }
+        })
+      }),
+    )
+    const onTag = (x: number, y: number) => (tags.some((g) => x > g.l - WIRE_CELL / 2 && x < g.r + WIRE_CELL / 2 && y > g.t && y < g.b) ? TAG_COST : 0)
+    const routed = routeWires(rects, wires, { x: 0, y: -GAP_Y, w: room, h: bottom + 2 * GAP_Y }, { stub: STUB, detour: DETOUR, extra: onTag })
     const bends = [...routed.values()].reduce((s, ps) => s + Math.max(0, ps.length - 2), 0)
     return { names, rects, routed, bends, bottom }
   }
@@ -318,6 +335,8 @@ const GAP_Y = rem(3)
 const STUB = END + rem(0.5)
 /** 横に何も並ばない箱の脇に、線を通すのに要る幅 */
 const ROOM = STUB + rem(1.5)
+/** 端の札の上の升に入る重さ。別の線と重なる升(lib/wire の OVERLAP)と同じくらい重くし、遠回りしてでも札を避ける */
+const TAG_COST = 40
 /** 線を引く升の大きさ(lib/wire)。辺から出す升は、まっすぐな部分(STUB)の先にもう1升要る */
 const WIRE_CELL = 8
 /** 線が両端の箱を囲む矩形からはみ出してよい量。これより遠回りする線は作らない(図の外周を大回りしないため) */
