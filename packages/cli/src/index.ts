@@ -4,7 +4,7 @@ import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSyn
 import { basename, dirname, extname, join, relative, resolve } from "node:path"
 import { homedir, tmpdir } from "node:os"
 import { fileURLToPath } from "node:url"
-import { allBlocks, diffSides, docImages, docProse, fencePath, IMAGE_TYPES, MAX_DOC_CHARS, parseDoc, specCodes, validate, type Spec, type Validation } from "@shinaps/devview-schema"
+import { allBlocks, diffSides, docImages, docProse, fencePath, IMAGE_TYPES, MAX_DOC_CHARS, parseDoc, specCodes, splitTitle, validate, type Spec, type Validation } from "@shinaps/devview-schema"
 import { grammarsFor, langsFor } from "./highlight.js"
 import { downloadIcons, iconsFor } from "./icons.js"
 import { image, isOrient } from "./image.js"
@@ -46,15 +46,6 @@ function specFiles(target: string): string[] {
 
 /** スペックの文書は、JSON と同じ名前の .md(.devview/<id>.json なら .devview/<id>.md) */
 const docFile = (file: string) => file.replace(/\.json$/, ".md")
-
-/**
- * 文書の最初の「# 題」を題名にし、本文からは外す(画面では題名として上に出す)。
- * 外した行は空の行で残す(check が知らせる「文書 N 行目」を、書き手が開いた .md の行の番号と合わせるため)
- */
-function splitTitle(md: string): { title?: string; body: string } {
-  const m = /^\s*#\s+(.+)\n?/.exec(md)
-  return m ? { title: m[1].trim(), body: "\n".repeat(m[0].split("\n").length - 1) + md.slice(m[0].length) } : { body: md }
-}
 
 type Loaded = Validation & { file: string; images?: Record<string, DocImage> }
 

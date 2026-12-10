@@ -9,7 +9,7 @@ import { execFileSync } from "node:child_process"
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs"
 import { basename, dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
-import { allBlocks, docProse, parseDoc } from "../packages/schema/src/index.ts"
+import { allBlocks, docProse, parseDoc, splitTitle } from "../packages/schema/src/index.ts"
 
 const here = dirname(fileURLToPath(import.meta.url))
 const cli = resolve(here, "../packages/cli/bin/devview.js")
@@ -97,7 +97,8 @@ export function partsOf(mdFile) {
   if (spec.views?.length && !parts.has("段階に添付する図") && (/\[\[V-\d+\]\]/.test(doc) || /"attach"/.test(JSON.stringify(spec)))) add("段階に添付する図")
   // 前提はデータに書けば、置かなくても文書の終わりに出る
   if (spec.assumptions?.length && !parts.has("前提")) add("前提")
-  return { parts, prose: docProse(doc), doc }
+  // check と同じく、題名になる最初の「# 題」の行は地の文に数えない
+  return { parts, prose: docProse(splitTitle(doc).body), doc }
 }
 
 /** devview check の結果(✓ / ✗・error と warn の数) */

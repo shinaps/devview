@@ -1894,6 +1894,16 @@ const MAX_DIFF_LINES = 40
 export const MAX_DOC_CHARS = 2500
 
 /**
+ * 文書の最初の「# 題」を題名にし、本文からは外す(画面では題名として上に出す)。
+ * check と評価の集計(evals/collect.mjs)が同じ本文を数えるよう、ここに置く。
+ * 外した行は空の行で残す(check が知らせる「文書 N 行目」を、書き手が開いた .md の行の番号と合わせるため)
+ */
+export function splitTitle(md: string): { title?: string; body: string } {
+  const m = /^\s*#\s+(.+)\n?/.exec(md)
+  return m ? { title: m[1].trim(), body: "\n".repeat(m[0].split("\n").length - 1) + md.slice(m[0].length) } : { body: md }
+}
+
+/**
  * 文書の地の文の字数。囲み(```)の外の Markdown の空白以外の字で、表・見出し・箇条書きも入る。囲みの部品とコードは数えない。
  * check の注意と、check の成功の行に出す字数(目安にどれだけ近いかを書き手が知れるように)を同じ数え方にする
  */
