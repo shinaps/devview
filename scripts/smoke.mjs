@@ -178,9 +178,8 @@ const cliIcons = (...args) => run("node", [join(root, "packages/cli/bin/devview.
 
 // 構成図の最初の見え方(枠に全部入る・左右の真ん中・札・凡例・置き換え先・説明の吹き出し)は、部品のある材料すべてで見る。
 // 材料を足しても見落とさないよう、examples と fixtures から集める
-// hub(線が2つの部品に集まる構成図)は、列の幅の縦の配置で線が図の外を回り、平行な線が詰まる(線の引き方の課題として残っている)。
-// 大きく見る画面の横と縮めたときの組み替えは checkOrient・checkZoomRelayout がこの材料で見るので、列の中の見え方の確かめからは外す
-const fitFiles = examples.filter((f) => !f.endsWith("/hub.json") && JSON.parse(readFileSync(f, "utf8")).components?.length)
+// hub(線が2つの部品に集まる構成図)も見る。集まる線は札にまとめる(lib/hubs.ts)ので、列の中でも2列に並ぶ
+const fitFiles = examples.filter((f) => JSON.parse(readFileSync(f, "utf8")).components?.length)
 // 構成図の並び(入口から呼ばれる側が上・兄弟の地域が横に並ぶ・大きく見る画面でも同じ並び)を確かめる材料。単独でも書き出す
 const orderFiles = ["scripts/fixtures/recsys", "scripts/fixtures/ratelimit"]
 // 構成図の箱の文字・線と見出し・影響の ID を確かめる構成は、単独でも書き出す(最初に開く文書にする)
@@ -396,7 +395,15 @@ await Promise.all([
   cli("publish", join(root, "scripts/fixtures/ratelimit.json"), "-o", join(dir, "ratelimit.html")),
   cli("publish", join(root, "scripts/fixtures/recsys.json"), "-o", join(dir, "recsys.html")),
   // ほぼ全部の部品が2つの部品(地図・正本)につながり、列の幅では細く縦に長くなる構成図。大きく見る画面の横と、縮めたときの組み替えを確かめる
-  cli("publish", join(root, "scripts/fixtures/hub.json"), "-o", join(dir, "hub.html")),
+  // 大きく見る画面の横と縮めたときの組み替えは、線をまとめない(hub: false)写しで見る。まとめると線が減って横の図が短くならず、
+  // 線の多い図を横にしたときの確かめにならないため
+  (async () => {
+    const hub = JSON.parse(readFileSync(join(root, "scripts/fixtures/hub.json"), "utf8"))
+    for (const c of hub.components) c.hub = false
+    writeFileSync(join(dir, "hub-lines.json"), JSON.stringify(hub))
+    writeFileSync(join(dir, "hub-lines.md"), readFileSync(join(root, "scripts/fixtures/hub.md"), "utf8"))
+    await cli("publish", join(dir, "hub-lines.json"), "-o", join(dir, "hub.html"))
+  })(),
   // 分岐の枝の続き・終わり・新規の手順のピル・説明のホバーを確かめる文書(請求書の IDOR)も、単独で書き出す
   cli("publish", join(root, "scripts/fixtures/authz.json"), "-o", join(dir, "authz.html")),
   // 実装レビューの根拠・API の変更の区分・エラーのヘッダ・複合索引・新規のテーブルを確かめる文書も、単独で書き出す
@@ -1952,9 +1959,11 @@ const checkArchFit = async ([file, width, height]) => {
     await archs.first().locator(".react-flow__node-comp").first().waitFor({ timeout: 10000 }).catch(() => {})
     await until(() => page.locator("main").evaluate((m) => !m.querySelector('[data-block="arch"] .react-flow.invisible')), 5000)
   }
+  // hub は札にまとめた後も、列の幅の2列の配置で長い線が3本、右の部品の脇の通り道を走る(図の枠の外は回らない)。線の引き方の課題として、外を回る線の確かめだけ外す
+  const around = !file.endsWith("/hub.json")
   for (let i = 0; i < n; i++) {
     const arch = archs.nth(i)
-    const r = await arch.evaluate((a) => {
+    const r = await arch.evaluate((a, around) => {
       const bad = []
       const frame = a.querySelector(".react-flow").getBoundingClientRect()
       const rect = (e) => e.getBoundingClientRect()
@@ -1970,7 +1979,7 @@ const checkArchFit = async ([file, width, height]) => {
       // 線は、ゾーンと部品を囲む範囲から、線の通り道1〜2本分(40px)ほどしか出ない(図の外を回る線は、どこへ行くのか追えない)。
       // 一番外の部品の脇を回る線は、ELK が部品から線の間隔ぶん離した通り道に引くので、その分は外に出てよい
       const box = { l: Math.min(...nodes.map((x) => x.r.left)), r: Math.max(...nodes.map((x) => x.r.right)), t: Math.min(...nodes.map((x) => x.r.top)), b: Math.max(...nodes.map((x) => x.r.bottom)) }
-      for (const e of a.querySelectorAll(".react-flow__edge")) {
+      for (const e of around ? a.querySelectorAll(".react-flow__edge") : []) {
         const q = rect(e.querySelector(".react-flow__edge-path"))
         if (q.left < box.l - 40 || q.right > box.r + 40 || q.top < box.t - 40 || q.bottom > box.b + 40) bad.push(`線「${e.getAttribute("aria-label")}」が図の外を回る`)
       }
@@ -2013,7 +2022,7 @@ const checkArchFit = async ([file, width, height]) => {
       for (const q of legend ? [...legend.children].map(rect) : [])
         for (const x of nodes) if (q.left < x.r.right && x.r.left < q.right && q.top < x.r.bottom && x.r.top < q.bottom) bad.push(`凡例が ${x.name} に重なる`)
       return { bad, legend: statuses.length > 0 && !!legend, replacedTags: Object.fromEntries([...a.querySelectorAll("[data-replaced]")].map((e) => [e.closest("[data-ref]").dataset.ref, e.dataset.replaced])), texts: [...a.querySelectorAll("[data-replaced]")].map((e) => e.textContent) }
-    })
+    }, around)
     for (const b of r.bad) failures.push(`${tag} ${b}`)
     // 線の読みやすさ(9周目のレビュー: cost・saga):
     // - 別々の線の平行な区間は、読める間隔を空けて並ぶ。配置は 24px を空け、線の束の中で両隣とも近く空けられない所だけ真ん中に置く(密な wide・recsys で 16〜20px)。
@@ -2089,6 +2098,34 @@ const checkArchFit = async ([file, width, height]) => {
     if (cap && width >= 1400) {
       const h = await arch.evaluate((a) => a.querySelector(".react-flow").getBoundingClientRect().height)
       if (h > cap) failures.push(`${tag} ハブを中心にした図が縦に長すぎる(${Math.round(h)}px)`)
+    }
+    // 共通の行き先(ハブ)へ入る線は札にまとめる(hub に部品15・線35。地図と正本に8本ずつ入る):
+    // 入る線は描かず、出る側の部品に行き先の札、ハブに入ってくる部品の札が並ぶ。札を押すとハブへ移る
+    if (file.endsWith("/hub.json") && width >= 1400 && i === 0) {
+      const from = {}
+      for (const k of spec.connections) if (k.from !== k.to) (from[k.to] ??= new Set()).add(k.from)
+      const hubs = Object.keys(from).filter((id) => from[id].size >= 5)
+      const nameOf = (id) => spec.components.find((c) => c.id === id).name
+      const got = await arch.evaluate((a) => ({
+        edges: [...a.querySelectorAll(".react-flow__edge")].map((e) => e.getAttribute("aria-label")),
+        out: [...a.querySelectorAll("[data-hub-tag]")].map((t) => `${t.closest("[data-ref]").dataset.ref}>${t.dataset.hubTag}`),
+        into: [...a.querySelectorAll("[data-hub-from]")].map((t) => `${t.dataset.hubFrom}>${t.closest("[data-ref]").dataset.ref}`),
+      }))
+      const want = spec.connections.filter((k) => hubs.includes(k.to) && k.from !== k.to).map((k) => `${k.from}>${k.to}`)
+      if (hubs.length !== 2) failures.push(`${tag} 5つ以上の部品から線が入るハブが地図と正本の2つでない(${hubs.join("・")})`)
+      if (want.sort().join() !== got.out.sort().join()) failures.push(`${tag} ハブへの行き先の札がまとめた線と合わない(札 ${got.out.length}・線 ${want.length})`)
+      if (want.sort().join() !== got.into.sort().join()) failures.push(`${tag} ハブに入ってくる部品の札がまとめた線と合わない(札 ${got.into.length}・線 ${want.length})`)
+      const drawn = got.edges.filter((l) => hubs.some((h) => (l ?? "").includes(` → ${nameOf(h)}`)))
+      if (drawn.length) failures.push(`${tag} ハブへ入る線が札にまとめられず描かれている(${drawn.slice(0, 2).join(" / ")})`)
+      // 一番上の部品の行き先の札を押すと、下の端のハブが画面に入る
+      const k = want.find((x) => x.endsWith(">maps"))
+      const [src, hub] = k.split(">")
+      await arch.locator(`.react-flow__node[data-id="${src}"] [data-hub-tag="${hub}"]`).click()
+      const inView = () => arch.evaluate((a, hub) => {
+        const r = a.querySelector(`.react-flow__node[data-id="${hub}"] [data-ref]`).getBoundingClientRect()
+        return r.top >= 0 && r.bottom <= innerHeight
+      }, hub)
+      if (!(await until(inView, 3000))) failures.push(`${tag} 行き先の札「→ ${nameOf(hub)}」を押しても、${nameOf(hub)} が画面に入らない`)
     }
     if (r.legend) seen.add("legend")
     for (const [id, to] of Object.entries(replaced)) {
@@ -2236,7 +2273,7 @@ const checkOrient = async () => {
   await arch.locator(".react-flow__node-comp").first().waitFor({ timeout: 10000 }).catch(() => {})
   // 長い線のラベルの写し(data-head)は、線の集まる部品(6本以上)のそばには置かない(写しが並ぶと線の本数が倍に見える)
   await until(() => arch.evaluate((a) => !a.querySelector(".react-flow.invisible")), 5000)
-  const hubSpec = JSON.parse(readFileSync(join(root, "scripts/fixtures/hub.json"), "utf8"))
+  const hubSpec = JSON.parse(readFileSync(join(dir, "hub-lines.json"), "utf8"))
   const degree = {}
   for (const k of hubSpec.connections) for (const id of new Set([k.from, k.to])) degree[id] = (degree[id] ?? 0) + 1
   const nearHub = await arch.evaluate((a, degree) => {
@@ -5036,7 +5073,8 @@ const checkViews = async () => {
   await page.keyboard.press("Escape")
   if (!(await until(async () => (await modal.count()) === 0))) fail("Esc でモーダルが閉じない")
   // 表のセルの図のチップ(題を出す)は、列の中に収まり(はみ出して隣の列の字と重ならない)、上に何も重ならずに押せる
-  const spill = await page.evaluate(() => {
+  // 閉じたモーダルの消える動きや送りが残る間は上に重なって見えるので、止まるまで待って見る
+  const spillNow = () => page.evaluate(() => {
     document.querySelector("main table [data-view-chip]")?.closest("table").scrollIntoView({ block: "center" })
     return [...document.querySelectorAll("main table [data-view-chip]")].flatMap((c) => {
       const r = c.getBoundingClientRect()
@@ -5045,6 +5083,8 @@ const checkViews = async () => {
       return r.right > td.right + 0.5 || !c.contains(top) ? [`${c.dataset.viewChip}(右 ${Math.round(r.right)} / 列 ${Math.round(td.right)})`] : []
     })
   })
+  let spill = []
+  await until(async () => !(spill = await spillNow()).length)
   if (spill.length) fail(`表の図のチップが列からはみ出すか、上に字が重なる: ${spill.join("・")}`)
   // 表の行のチップからも開け、同じ表のチップの順に移れる
   await page.locator('main table [data-view-chip="V-2"]').first().click()

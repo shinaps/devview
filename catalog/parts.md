@@ -1785,6 +1785,54 @@ tRPC・GraphQL・gRPC のような手続き名で呼ぶ API は、`method` に `
 ```
 ````
 
+### 共通の行き先(ハブ)
+
+監視・ログ・秘密の値・正本の DB のように、多くの部品から線が入る行き先(ハブ)は、入る線を引かずに札にまとめます。出る側の部品の箱に「→ 監視(メトリクス)」のような行き先の札(線のラベルを括弧に)が、ハブの箱に「← 注文 API」のような入ってくる部品の札が並びます。札を押すとその部品へ移ります。削除する線の札は赤い取り消し線です。5つ以上の部品から線が入る部品は自動でハブになります。それより少なくても線を束ねたい行き先には部品に `hub: true` を、5つ以上でも線で見せたい部品(図の主役のイベントのバスなど)には `hub: false` を書きます。ハブから出る線と、手順図の線(手順を載せた線)はまとめずに引きます。線の束がなくなるので、部品の多い図も本文の列の中で2列に並びます。
+
+```devview
+{
+  "components": [
+    {"id": "bff", "name": "BFF", "kind": "worker", "tech": "Cloud Run"},
+    {"id": "orders", "name": "注文 API", "kind": "worker", "tech": "GKE"},
+    {"id": "pay", "name": "決済 API", "kind": "worker", "tech": "Cloud Run"},
+    {"id": "db", "name": "注文 DB", "kind": "postgres", "tech": "AlloyDB"},
+    {"id": "dd", "name": "監視", "kind": "monitor", "service": "datadog", "hub": true}
+  ],
+  "connections": [
+    {"from": "bff", "to": "orders", "label": "注文"},
+    {"from": "bff", "to": "pay", "label": "決済"},
+    {"from": "orders", "to": "db", "label": "読み書き"},
+    {"from": "pay", "to": "db", "label": "支払いを記録"},
+    {"from": "bff", "to": "dd", "label": "トレース", "async": true},
+    {"from": "orders", "to": "dd", "label": "メトリクス", "async": true},
+    {"from": "pay", "to": "dd", "label": "メトリクス", "async": true}
+  ]
+}
+```
+
+````markdown
+```devview
+{
+  "components": [
+    {"id": "bff", "name": "BFF", "kind": "worker", "tech": "Cloud Run"},
+    {"id": "orders", "name": "注文 API", "kind": "worker", "tech": "GKE"},
+    {"id": "pay", "name": "決済 API", "kind": "worker", "tech": "Cloud Run"},
+    {"id": "db", "name": "注文 DB", "kind": "postgres", "tech": "AlloyDB"},
+    {"id": "dd", "name": "監視", "kind": "monitor", "service": "datadog", "hub": true}
+  ],
+  "connections": [
+    {"from": "bff", "to": "orders", "label": "注文"},
+    {"from": "bff", "to": "pay", "label": "決済"},
+    {"from": "orders", "to": "db", "label": "読み書き"},
+    {"from": "pay", "to": "db", "label": "支払いを記録"},
+    {"from": "bff", "to": "dd", "label": "トレース", "async": true},
+    {"from": "orders", "to": "dd", "label": "メトリクス", "async": true},
+    {"from": "pay", "to": "dd", "label": "メトリクス", "async": true}
+  ]
+}
+```
+````
+
 ### 部品の量の変更前後
 
 費用など、改善で部品ごとに変わる1つの量は、部品に `metric` を書くと、箱に「月額 ¥320k → ¥120k」と出ます。量の名前は `label` に、変更前の値は `before` に、変更後の値は `after` に書きます。後の値は、良くなったら緑、悪くなったら赤です。`better` は `lower`(小さいほど良い。既定)か `higher`(大きいほど良い)で、前後は同じ単位で書きます(「120ms」と「1.2s」のように単位が違えば check が知らせます)。新しく足す部品は `after` だけ、なくす部品は `before` だけを書くと、矢印なしでその値だけが出ます。箱の幅に入らなければ折り返して箱を縦に伸ばします。

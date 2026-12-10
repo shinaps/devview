@@ -18,6 +18,7 @@ import { roundedPath, sectionPoints } from "../lib/path"
 import { goImpactAt, useSpecData, useUI } from "../lib/store"
 import { AttachMark, viewTitle } from "../components/ViewModal"
 import { backEdges, layerPlan, type Order } from "../lib/layering"
+import { foldHubs } from "../lib/hubs"
 import { chainEdges, headParts, nudgeLabels, PARALLEL_GAP, routeSide, spreadParallel, touchedByOthers, zoneEdges, type Plan } from "../lib/archLayout"
 
 const elk = new ELK()
@@ -114,7 +115,7 @@ function marksWidth(impacts: string[], review: boolean): number {
 }
 
 /** 部品の箱の大きさと、箱の中に描く名前・技術・置き換え先の行(配置と描画で同じ行を使う) */
-type CompBox = { w: number; h: number; name: string[]; tech: string[]; impacts: string[]; replaced: string[]; loops: LoopLines[]; metric?: MetricLines; attach: Attached[] }
+type CompBox = { w: number; h: number; name: string[]; tech: string[]; impacts: string[]; replaced: string[]; loops: LoopLines[]; metric?: MetricLines; attach: Attached[]; hubs: HubRows }
 /** 添付した図(view)の印。部品の箱の行と、自分自身への手順の行に、1つずつ1行で出す */
 type Attached = { id: string; title: string }
 /** 部品の量の行(配置で分けた行)。after は後の値が文字の何文字目から始まるか(そこから良し悪しの色にする。行をまたいでもよい) */
@@ -132,6 +133,39 @@ function metricText(m: Metric): { text: string; after: number } {
   const text = b && a ? `${head}${b} → ${a}` : `${head}${b || a}`
   return { text, after: b && a ? text.length - a.length : text.length }
 }
+/**
+ * ハブ(lib/hubs.ts)へまとめた線の札。出る側の部品には行き先(「→ 監視(メトリクス)」)、ハブには入ってくる部品(「← BFF」)。
+ * to は押したときに移る部品。札は箱の幅いっぱいの行に左から詰めて並べ、入らなければ次の行へ送る(行は配置のときに決める。
+ * ブラウザに折り返させると、測った行と描いた行がずれる)。1つの札が箱の幅に入らなければ札の中で折り返す
+ */
+type HubChip = { to: string; lines: string[]; change?: ChangeKind }
+type HubRows = { out: HubChip[][]; into: HubChip[][] }
+/** 札にする線。text は札の文字 */
+type HubTag = { to: string; text: string; change?: ChangeKind }
+/** 札の枠線と左右の余白(border・px-1.5)、札の間(gap-1.5)、行の間(gap-1) */
+const CHIP_CHROME = 2 + rem(0.75)
+const CHIP_GAP = rem(0.375)
+const CHIP_ROW_GAP = rem(0.25)
+const chipText = (t: HubTag) => textWidth(t.text, FONT.sm, 500)
+/** 札を幅 avail の行に詰める */
+function chipRows(tags: HubTag[], avail: number): HubChip[][] {
+  const rows: HubChip[][] = []
+  let used = Infinity
+  for (const t of tags) {
+    const w = Math.min(avail, chipText(t) + CHIP_CHROME)
+    const chip = { to: t.to, change: t.change, lines: wrapLines(t.text, FONT.sm, 500, avail - CHIP_CHROME) }
+    if (used + CHIP_GAP + w > avail) {
+      rows.push([chip])
+      used = w
+    } else {
+      rows[rows.length - 1].push(chip)
+      used += CHIP_GAP + w
+    }
+  }
+  return rows
+}
+const rowsHeight = (rows: HubChip[][]) => (rows.length ? rem(0.25) + rows.reduce((n, r) => n + Math.max(...r.map((c) => c.lines.length)) * LINE.sm, 0) + (rows.length - 1) * CHIP_ROW_GAP : 0)
+
 /** 自分自身への手順の行(配置で分けた行): 条件の札・番号とラベルの行・要点の文の行 */
 type LoopLines = { head: string; cond?: string; timer?: string; par?: boolean; change?: ChangeKind; end?: boolean; lines: string[]; note: string[]; attach?: Attached[] }
 
@@ -165,7 +199,7 @@ const hasTags = (spec: Spec, c: Spec["components"][number]) => !!(c.change || c.
  * 入らない分は語の切れ目で折り返して縦に伸ばす。図の文字は省略しない(… で切ると、何の部品か読めない)。
  * 幅は文字全体が入る幅(上限 MAXW)なので、いちばん長い区切りも上限までは必ず1行に入る
  */
-function compSize(c: Spec["components"][number], impacts: string[], review: boolean, loops: Loop[] = [], tagged = false, replacedBy?: string, attach: Attached[] = []): CompBox {
+function compSize(c: Spec["components"][number], impacts: string[], review: boolean, loops: Loop[] = [], tagged = false, replacedBy?: string, attach: Attached[] = [], hubTags: { out: HubTag[]; into: HubTag[] } = { out: [], into: [] }, lim: BoxLimit = BOX): CompBox {
   const met = c.metric && metricText(c.metric)
   // 枠線・左右の余白・アイコンと間・右の印(影響・レビュー)の分
   const chrome = 2 + rem(1.5) + rem(2) + rem(0.75) + marksWidth(impacts, review)
@@ -180,7 +214,10 @@ function compSize(c: Spec["components"][number], impacts: string[], review: bool
   const repW = repText ? textWidth(repText, FONT.sm, 500) : 0
   const metW = met?.text ? textWidth(met.text, FONT.sm, 500) : 0
   const attachW = Math.max(0, ...attach.map((a) => attachWidth(a.title)), ...loops.flatMap((l) => (l.attach ?? []).map((a) => LOOP_ICON + attachWidth(a.title))))
-  const w = Math.ceil(Math.min(MAXW, Math.max(NW, chrome + Math.max(nameW, techW, repW, metW) + 4, loopW ? loopChrome + loopW : 0, attachW ? 2 + rem(1.5) + attachW + 4 : 0)))
+  // 札の行は箱の幅いっぱい(アイコンの下も)に並べる。いちばん長い札が1行に入る幅までは箱を広げる
+  const chipChrome = 2 + rem(1.5) + 4
+  const chipW = Math.max(0, ...[...hubTags.out, ...hubTags.into].map((t) => chipText(t) + CHIP_CHROME))
+  const w = Math.ceil(Math.min(lim.max, Math.max(lim.min, chrome + Math.max(nameW, techW, repW, metW) + 4, loopW ? loopChrome + loopW : 0, attachW ? 2 + rem(1.5) + attachW + 4 : 0, chipW ? chipChrome + chipW : 0)))
   const avail = w - chrome - 4
   const name = wrapLines(c.name, FONT.base, 600, avail)
   const tech = wrapLines(c.tech ?? "", FONT.sm, 400, avail)
@@ -195,9 +232,21 @@ function compSize(c: Spec["components"][number], impacts: string[], review: bool
   // 札は箱の内側の角に置くので、札のある箱は上下に札の帯の分を空ける(中身は上下の真ん中に置くので、上と下の両方に取る。
   // どの角に置くかは配置の後に線を見て決める(tagCorners)ため、配置の前には上下のどちらになるか分からない)
   const pad = tagged ? 2 * TAG_BAND : rem(1.625)
-  const h = pad + name.length * LINE.base + tech.length * LINE.sm + loopH + repH + metH + attachH
-  return { w, h: Math.ceil(Math.max(NH, h)), name, tech, impacts, replaced, loops: loopLines, metric, attach }
+  const hubs: HubRows = { out: chipRows(hubTags.out, w - chipChrome), into: chipRows(hubTags.into, w - chipChrome) }
+  const h = pad + name.length * LINE.base + tech.length * LINE.sm + loopH + repH + metH + attachH + rowsHeight(hubs.out) + rowsHeight(hubs.into)
+  return { w, h: Math.ceil(Math.max(NH, h)), name, tech, impacts, replaced, loops: loopLines, metric, attach, hubs }
 }
+/** 箱の幅の下限と上限 */
+type BoxLimit = { min: number; max: number }
+const BOX: BoxLimit = { min: NW, max: MAXW }
+/**
+ * 列に2つずつ並べる配置(TIGHT)の箱の幅。部品の多い図は、ふつうの幅の箱を2つ並べると本文の列(約830px)を数十px はみ出し、
+ * 1列の縦に積んで列の左右が空いたまま縦に長くなる。名前を1行多く折ってでも、2列に並べて縦の長さを半分ほどにする
+ */
+const TIGHT_BOX: BoxLimit = { min: rem(12.5), max: rem(18) }
+/** TIGHT を組む部品の数。これより少ない図は、ふつうの幅の箱でも2列に並ぶか、1列でも短い */
+const TIGHT_MIN = 8
+
 /** text-base・text-sm の行の高さ(styles.css の --text-*--line-height) */
 const LINE = { base: rem(1.75), sm: rem(1.5) }
 /** 自分自身への手順の要点の文を折り返す幅の上限(1行に20字ほど。箱は MAXW より広げない) */
@@ -212,7 +261,7 @@ type Sizes = Map<string, CompBox>
 const LABEL_H = rem(1.25) + 2
 const LABEL_PAD_X = rem(1)
 
-type CompData = { w: number; h: number; id: string; name: string; tech: string; kind: ComponentKind; icon?: string; provider?: Provider; change?: ChangeKind; status?: ComponentStatus; review?: ReviewStatusKind; desc?: string; state: "rel" | "dim" | "idle"; flash: boolean; impacts: string[]; nameLines: string[]; techLines: string[]; loops?: LoopLines[]; loopsOn?: string[]; loopsMust?: string[]; replacedBy?: string; replacedLines?: string[]; metric?: MetricLines; bubble?: ReactNode; tags: Tags; attach?: Attached[] }
+type CompData = { w: number; h: number; id: string; name: string; tech: string; kind: ComponentKind; icon?: string; provider?: Provider; change?: ChangeKind; status?: ComponentStatus; review?: ReviewStatusKind; desc?: string; state: "rel" | "dim" | "idle"; flash: boolean; impacts: string[]; nameLines: string[]; techLines: string[]; loops?: LoopLines[]; loopsOn?: string[]; loopsMust?: string[]; replacedBy?: string; replacedLines?: string[]; metric?: MetricLines; bubble?: ReactNode; tags: Tags; attach?: Attached[]; hubs?: HubRows }
 /**
  * 送り手と受け手が同じ部品の手順(自分自身への手順)。線が引けないので、その部品の箱の中に、ループの矢印と番号と手順のラベルの行で描く。
  * 箱の外に出すと部品や線のラベルに重なるので、箱の大きさに含めて測る(compSize)
@@ -632,7 +681,7 @@ type Dir = "RIGHT" | "DOWN"
  * 配置の候補。RIGHT・DOWN のほかは縦に流し、1段に並べる数を絞った配置(BOUNDS)。
  * 横にも縦にも本文の列に等倍で入らない図を、縮めず列の幅に入れるため(枠は縦に伸ばす。図の横幅は本文の列に揃え、はみ出させない)
  */
-const KEYS = ["RIGHT", "DOWN", "NARROW", "STACK", "SPLIT", "SPLIT_STRICT", "COLUMN"] as const
+const KEYS = ["RIGHT", "DOWN", "NARROW", "STACK", "SPLIT", "SPLIT_STRICT", "COLUMN", "TIGHT"] as const
 type Key = (typeof KEYS)[number]
 /**
  * 1段に並べる数の上限。outer は図の一番外とゾーンを入れたゾーンの中、leaf は部品だけのゾーンの中。
@@ -642,9 +691,11 @@ type Key = (typeof KEYS)[number]
  * - SPLIT_STRICT: SPLIT で、1列にするゾーンの中の部品を見えない線で順につなぐ(strict)。ゾーンの中の部品どうしに線がないと、
  *   ELK は上限を1にしても同じ段に横に並べるため。つなぐと段が増えて縦に長くなることがあるので、つながない SPLIT も残す
  * - COLUMN: どこも1つずつ(strict)。ほかのどれも列の幅に入らないときの最後の手
+ * - TIGHT: どこも2つまでで、箱を細くする(TIGHT_BOX)。ふつうの幅の箱では2列が列を数十px はみ出す図を、1列に積まずに2列で入れる。
+ *   最後に置くので、先の候補より1割以上低いときだけ選ばれる(chooseFit)
  */
 type Bound = { outer: number; leaf: number; strict?: boolean }
-const BOUNDS: Partial<Record<Key, Bound>> = { NARROW: { outer: 2, leaf: 2 }, STACK: { outer: 1, leaf: 2 }, SPLIT: { outer: 2, leaf: 1 }, SPLIT_STRICT: { outer: 2, leaf: 1, strict: true }, COLUMN: { outer: 1, leaf: 1, strict: true } }
+const BOUNDS: Partial<Record<Key, Bound>> = { NARROW: { outer: 2, leaf: 2 }, STACK: { outer: 1, leaf: 2 }, SPLIT: { outer: 2, leaf: 1 }, SPLIT_STRICT: { outer: 2, leaf: 1, strict: true }, COLUMN: { outer: 1, leaf: 1, strict: true }, TIGHT: { outer: 2, leaf: 2 } }
 /** clash: 線のラベルが部品に重なってしまった配置(段の数を絞った候補で起きる。選ばない)。tags: 部品の札を置く角(tagCorners) */
 /** ext: 中身(ゾーン・部品・線・ラベル)の範囲に余白を足した矩形。最初の見え方と枠の高さはこれで決める */
 /** crossed: 線がゾーンの見出しの上を通ってしまった配置(ゾーンの上の辺から入る線が多く、見出しを置く隙間がない。ほかに列に入る配置があれば選ばない) */
@@ -654,7 +705,11 @@ const TALL_LABEL = 2 * rem(1.25)
  * 6本以上になると、ハブの周りが写しで埋まり、同じラベルが2つずつ並んで線の本数が倍に見える */
 const HUB_DEGREE = 6
 /** touched: 2行以上のラベル(手順の説明など)に、ほかの線が接する・くぐる配置(1行のラベルは線の脇に寄せられるが、背の高い箱は線をまたいで文字が読みにくい) */
-type Laid = { out: ElkNode; paths: Pt[][]; labelBoxes: (Rect | undefined)[]; headBoxes: (Rect | undefined)[]; titles: Map<string, { x: number; w: number; h: number; lines?: string[] }>; tags: Map<string, Tags>; ext: Rect; clash?: boolean; crossed?: boolean; touched?: boolean }
+/** sizes: ふつうの幅と違う箱で組んだ配置(TIGHT)の箱。描くときもこの箱の行を使う。none: 組まなかった配置(選ばない) */
+type Laid = { sizes?: Sizes; none?: boolean; out: ElkNode; paths: Pt[][]; labelBoxes: (Rect | undefined)[]; headBoxes: (Rect | undefined)[]; titles: Map<string, { x: number; w: number; h: number; lines?: string[] }>; tags: Map<string, Tags>; ext: Rect; clash?: boolean; crossed?: boolean; touched?: boolean }
+
+/** 組まなかった配置。大きさを無限にして、どの枠にも入らないことにする */
+const NONE: Laid = { none: true, out: { id: "root" }, paths: [], labelBoxes: [], headBoxes: [], titles: new Map(), tags: new Map(), ext: { x: 0, y: 0, w: Infinity, h: Infinity } }
 
 /* ---------- 部品の札の角 ---------- */
 
@@ -1072,9 +1127,26 @@ async function layout(src: Spec, loops: Loops, plan: Plan, capped = false) {
   const impacts = (id: string) => spec.impacts.filter((x) => x.targets.includes(id)).map((x) => x.id)
   const nameOf = (id?: string) => (id ? spec.components.find((x) => x.id === id)?.name : undefined)
   const attached = (c: Spec["components"][number]) => attachIds(c).map((id) => ({ id, title: viewTitle(spec.views ?? [], id) }))
-  const sizes: Sizes = new Map(spec.components.map((c) => [c.id, compSize(c, impacts(c.id), !!reviewMark(c, spec.review?.items.find((x) => x.target === c.id)?.status), loops.get(c.id), hasTags(spec, c), c.change === "removed" ? nameOf(c.replacedBy) : undefined, attached(c))]))
+  // ハブへまとめた線の札(foldHubs はまとめた後のスペックからも同じものを返す)
+  const { out, into } = foldHubs(spec)
+  const hubTags = (id: string) => ({
+    out: (out.get(id) ?? []).map((l) => ({ to: l.to, text: `→ ${nameOf(l.to) ?? l.to}${l.label ? `(${l.label})` : ""}`, change: l.change })),
+    into: (into.get(id) ?? []).map((l) => ({ to: l.from, text: `← ${nameOf(l.from) ?? l.from}`, change: l.change })),
+  })
+  const sizesOf = (lim: BoxLimit): Sizes => new Map(spec.components.map((c) => [c.id, compSize(c, impacts(c.id), !!reviewMark(c, spec.review?.items.find((x) => x.target === c.id)?.status), loops.get(c.id), hasTags(spec, c), c.change === "removed" ? nameOf(c.replacedBy) : undefined, attached(c), hubTags(c.id), lim)]))
+  const sizes = sizesOf(BOX)
+  // 細い箱で2列に並べる配置(TIGHT)は、部品の多い図だけ組む(小さな図では選ばれないので、配置の計算を増やさない)
+  const tight = spec.components.length >= TIGHT_MIN ? sizesOf(TIGHT_BOX) : undefined
   // 段の間を詰める処理(postCompaction)は、ELK が図によって失敗する(Invalid hitboxes)。そのときは詰めずに配置し直す
-  const laid = await Promise.all(KEYS.map((k) => { const d = k === "RIGHT" ? "RIGHT" : "DOWN"; return layoutDir(spec, sizes, d, BOUNDS[k], plan).catch(() => layoutDir(spec, sizes, d, BOUNDS[k], plan, false)) }))
+  const laid = await Promise.all(
+    KEYS.map(async (k): Promise<Laid> => {
+      if (k === "TIGHT" && !tight) return { ...NONE }
+      const sz = k === "TIGHT" ? tight! : sizes
+      const d = k === "RIGHT" ? "RIGHT" : "DOWN"
+      const l = await layoutDir(spec, sz, d, BOUNDS[k], plan).catch(() => layoutDir(spec, sz, d, BOUNDS[k], plan, false))
+      return k === "TIGHT" ? { ...l, sizes: sz } : l
+    }),
+  )
   // 配置を計算したスペックも返す。live reload で新しいスペックが来ても、配置が追いつくまでは古い配置と古いスペックの組で描く
   // src は折る前のスペック(文書の中の図と大きく見る画面で同じ配置を選ぶための見分けに使う。折ったスペックは組み直すたびに別のものになる)
   return { spec, src, loops, sizes, ...(Object.fromEntries(KEYS.map((k, i) => [k, laid[i]])) as Record<Key, Laid>) }
@@ -1180,6 +1252,8 @@ const CompNode = memo(function CompNode({ data }: NodeProps<Node<CompData>>) {
           ))}
         </span>
       )}
+      {data.hubs && <HubTagRows rows={data.hubs.out} dir="out" />}
+      {data.hubs && <HubTagRows rows={data.hubs.into} dir="into" />}
       {data.loops?.map((l) => (
         <LoopRow key={l.head} loop={l} on={!!data.loopsOn?.includes(l.head)} must={!!data.loopsMust?.includes(l.head)} />
       ))}
@@ -1286,6 +1360,40 @@ function ReplacedRow({ to, lines }: { to: string; lines: string[] }) {
     >
       <Lines lines={lines} />
     </button>
+  )
+}
+
+/**
+ * ハブへまとめた線の札の行(HubChip)。押すと相手の部品へ移る(Canvas の jump)。行き先の札(out)は data-hub-tag に行き先、
+ * 入ってくる部品の札(into)は data-hub-from に出る側の部品を持つ。削除する線の札は、線と同じく赤い取り消し線で出す(削除が札に残るように)
+ */
+function HubTagRows({ rows, dir }: { rows: HubChip[][]; dir: "out" | "into" }) {
+  const jump = useContext(JumpCtx)
+  if (!rows.length) return null
+  return (
+    <span data-hub-rows={dir} className="mt-1 grid justify-items-start gap-1">
+      {rows.map((r, i) => (
+        <span key={i} className="flex items-start gap-1.5">
+          {r.map((c) => (
+            <button
+              key={c.to}
+              type="button"
+              data-hub-tag={dir === "out" ? c.to : undefined}
+              data-hub-from={dir === "into" ? c.to : undefined}
+              data-change={c.change}
+              // 部品の説明の吹き出しの層(pointer-events-none)より前で押せるようにする。押しても図を動かす操作(ドラッグ)にしない
+              className={cn(
+                "nodrag nopan pointer-events-auto cursor-pointer rounded-sm border border-line-2 bg-panel px-1.5 text-left text-sm font-medium outline-none hover:border-faint hover:underline focus-visible:ring-2 focus-visible:ring-primary-ring",
+                c.change === "removed" ? cn("text-err", STRUCK) : "text-ink",
+              )}
+              onClick={(e) => (e.stopPropagation(), jump(c.to))}
+            >
+              <Lines lines={c.lines} />
+            </button>
+          ))}
+        </span>
+      ))}
+    </span>
   )
 }
 
@@ -1613,6 +1721,19 @@ function orderPlan(spec: Spec, order: Order, side: Set<number>): [number[], numb
   return [back, [...skip], layers, spec.components.map((c) => [c.id, posOf(c.id)])]
 }
 
+/**
+ * 細い箱で2列に並べる配置(TIGHT)は、ほかの配置より2割以上低くなるときだけ選ぶ。箱を細くすると名前が1行多く折れ、
+ * 線が部品の脇の通り道を走ることも増えるので、1列に積んで縦に長くなる図(部品の多い図)を半分近くに縮めるときにだけ使う
+ */
+const TIGHT_GAIN = 0.8
+function chooseTight(cands: { width: number; height: number }[], w: number, opts: Parameters<typeof chooseFit>[2]): Fit {
+  const t = KEYS.indexOf("TIGHT")
+  const rest = cands.map((c, i) => (i === t ? { width: Infinity, height: Infinity } : c))
+  const f = chooseFit(rest, w, opts)
+  const both = chooseFit(cands, w, opts)
+  return both.index === t && cands[t].height <= cands[f.index].height * TIGHT_GAIN ? both : f
+}
+
 /** 文書の中の図が選んだ配置の候補。スペックごと・図(layoutKey)ごと。大きく見る画面はこれを使う */
 const sameLayout = new WeakMap<Spec, Map<string, string>>()
 
@@ -1656,7 +1777,9 @@ function Controls({ onFit, onZoom }: { onFit: () => void; onZoom: () => void }) 
 function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: Route }) {
   const { model, changed } = useSpecData()
   const { focus } = useUI()
-  const spec = model.spec
+  // ハブへ入る線は札にまとめる(lib/hubs.ts)。手順図では線を全部引く: 手順図に描く線はどれも手順を載せていて、
+  // 札にすると再生でその手順の線が光らず、番号のラベルも置けないため(手順を載せた線はまとめない)
+  const spec = route ? model.spec : foldHubs(model.spec).spec
   // 手順をたどるときは、光らせる手順の部品(なければ手順に出てくる部品すべて)を強調する
   const routeSteps = route ? (route.active ? route.active.map((i) => route.steps[i]) : route.steps) : undefined
   const highlight = routeSteps ? routeSteps.flatMap((x) => [x.from, x.to]) : given_hl
@@ -1819,7 +1942,7 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
       }
       const inline = wide ? "RIGHT" : overlay ? sameLayout.get(all.src)?.get(layoutKey) : undefined
       const k = inline ? KEYS.indexOf(inline as Key) : -1
-      let f = k >= 0 ? { ...chooseFit([cands[k]], w, opts), index: k } : chooseFit(cands, w, opts)
+      let f = k >= 0 ? { ...chooseFit([cands[k]], w, opts), index: k } : chooseTight(cands, w, opts)
       // 大きく見る画面の「自動」で、文書の中の配置では全体が読める大きさで入らないときは、画面の縦横の比に合うほう(全体を大きく入れられるほう)を最初から選ぶ。
       // 部品の多い図は文書の中で縦に長く、広い画面では左右が空いたまま縦に長く送ることになり、縮めて横に組み替わるころには文字が読めないため。
       // 横も読める大きさで全体は入らなければ、読める大きさ(READABLE)で左端から見せ、縦横に送って見る
@@ -2033,14 +2156,14 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
     const nodes: Node[] = []
     const compNode = (n: ElkNode, parentId: string | undefined): Node<CompData> => {
       const c = comps.get(n.id)!
-      const box = all.sizes.get(c.id)
+      const box = (laid.sizes ?? all.sizes).get(c.id)
       const state = !active ? "idle" : related.has(c.id) ? "rel" : "dim"
       return {
         id: c.id,
         type: "comp",
         parentId,
         position: { x: n.x!, y: n.y! },
-        data: { w: n.width ?? NW, h: n.height ?? NH, id: c.id, name: c.name, tech: c.tech, desc: c.desc, kind: c.kind, icon: c.icon, provider: ownProvider(spec, c), change: c.change, status: c.status, review: reviewMark(c, model.review.get(c.id)?.status), state, flash: changed.has(c.id), impacts: box?.impacts ?? [], nameLines: box?.name ?? [c.name], techLines: box?.tech ?? [c.tech], loops: box?.loops.length ? box.loops : undefined, loopsOn: [...loopsOn], loopsMust: heads?.must, replacedBy: c.change === "removed" && box?.replaced.length ? c.replacedBy : undefined, replacedLines: box?.replaced, metric: box?.metric, bubble: c.id === bubbleNode ? route?.bubble?.content : undefined, tags: laid.tags.get(c.id) ?? {}, attach: box?.attach.length ? box.attach : undefined },
+        data: { w: n.width ?? NW, h: n.height ?? NH, id: c.id, name: c.name, tech: c.tech, desc: c.desc, kind: c.kind, icon: c.icon, provider: ownProvider(spec, c), change: c.change, status: c.status, review: reviewMark(c, model.review.get(c.id)?.status), state, flash: changed.has(c.id), impacts: box?.impacts ?? [], nameLines: box?.name ?? [c.name], techLines: box?.tech ?? [c.tech], loops: box?.loops.length ? box.loops : undefined, loopsOn: [...loopsOn], loopsMust: heads?.must, replacedBy: c.change === "removed" && box?.replaced.length ? c.replacedBy : undefined, replacedLines: box?.replaced, metric: box?.metric, bubble: c.id === bubbleNode ? route?.bubble?.content : undefined, tags: laid.tags.get(c.id) ?? {}, attach: box?.attach.length ? box.attach : undefined, hubs: box && (box.hubs.out.length || box.hubs.into.length) ? box.hubs : undefined },
         draggable: false,
         // 指を置いた部品を、ほかの部品より前に出す(説明の吹き出しが隠れないように)。React Flow が z-index をインラインで書くので ! で上書きする
         // 並べ直したとき(枠の幅で向きが変わったとき)は、部品が新しい位置へ動く
