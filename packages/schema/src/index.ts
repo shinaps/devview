@@ -1305,10 +1305,11 @@ export function statDuplicates(spec: Spec, blocks: DocBlock[]): { line: number; 
     if (b.type === "md") b.text.split("\n").forEach((l, k) => places.push({ at: `文書 ${b.line + k} 行目`, hay: statKey(l) }))
     // コードと差分は書き方の見本や設定の値で、読み手に数として見せる部品ではないので照らさない
     else if (b.type !== "stats" && b.type !== "compare" && b.type !== "code" && b.type !== "diff") places.push({ at: `文書 ${b.line} 行目`, hay: statKey(JSON.stringify(b, (k, v) => (k === "line" ? undefined : v))) })
-  // データは要素ごとに照らし、どの要素に出るかを ID(なければ名前・セクション)で示す
-  for (const [k, v] of Object.entries(spec))
-    if (k !== "doc" && k !== "feature" && v && typeof v === "object")
-      for (const x of (Array.isArray(v) ? v : [v]) as { id?: string; name?: string }[]) places.push({ at: `データ(${x?.id ?? x?.name ?? k})`, hay: statKey(JSON.stringify(x)) })
+  // データは、本文の大きさのカードに出る要素だけを照らす(部品・ゾーンの desc は吹き出し、手順の say は再生にしか出ず、
+  // 前提は試算の元を書く所なので、手引きどおりに書くと重なる)。どの要素に出るかを ID(なければ名前)で示す
+  const shown = { questions: spec.questions, decisions: spec.decisions, impacts: spec.impacts, stories: spec.stories, endpoints: spec.endpoints, tables: spec.data?.tables, review: spec.review ? [spec.review] : [] }
+  for (const [k, v] of Object.entries(shown))
+    for (const x of (v ?? []) as { id?: string; name?: string }[]) places.push({ at: `データ(${x.id ?? x.name ?? k})`, hay: statKey(JSON.stringify(x)) })
   const out: { line: number; value: string; at: string }[] = []
   for (const b of allBlocks(blocks))
     if (b.type === "stats")

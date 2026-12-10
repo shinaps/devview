@@ -784,6 +784,8 @@ figureSchemaChecks((m) => failures.push(`[量と木の図] ${m}`))
   const dupData = statWarn(stats, { impacts: [{ id: "I-1", when: "a", then: "12分で戻る" }] })
   if (!dupData.includes("「約30分 → 12分」が、データ(I-1)")) fail(`指標のカードの → の後ろの値がデータに出るのを check が知らせない(${dupData})`)
   const apart = statWarn(stats + "月額は 12,100万円、復旧は 112分、案は 3 つ。\n")
+  // 吹き出しにしか出ない部品の desc と、試算の元を書く前提は照らさない(手引きが、そこにも書くよう促す所)
+  if (statWarn(stats, { components: [{ id: "a", name: "A", kind: "worker", desc: "月額 約2,100万円" }], assumptions: ["12分は 3 回の平均"] })) fail("部品の desc や前提にある値まで、指標のカードの重なりとして知らせる")
   if (apart) fail(`前後の数字に続く所や2桁までの素の数まで、指標のカードの重なりとして知らせる(${apart})`)
   const links = run("## 戻し方 の手順\n\n[戻す](#戻し方の手順) と [ない所](#ない)").warnings.filter((w) => w.message.includes("リンクの行き先"))
   // ビューアが自動で足す「前提」の見出しへのリンクも、ビューアと同じく行き先として認める
