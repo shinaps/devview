@@ -85,8 +85,8 @@ export const columnTable = (m: Pick<Model, "refs" | "columns">, id: string): str
 /**
  * 影響の性質の1文。「元に戻せるか」「範囲」のような見出しと値を並べると、何を問うた答えなのか読み取れないので、
  * 問いの答えをそのまま言い切った頭(lead)と、その中身・理由(detail)で、1文として読めるようにする。
- * 戻せない・一部しか戻せないものは severe(強い色で出す)。危険度は戻せるかで決まるので、費用増は札(short)だけで知らせ severe にしない。
- * short は札に出す短い言葉
+ * 戻せない・一部しか戻せないものは severe(見出しの右端に赤い字で出す)。危険度は戻せるかで決まるので、費用増は severe にしない。
+ * short は見出しの右端に出す短い言葉(severe のときだけ)
  */
 type ImpactFact = { key: "reversible" | "cost" | "scope"; lead: string; detail: string; severe: boolean; short?: string; text: string }
 const fact = (key: ImpactFact["key"], lead: string, detail: string, severe: boolean, short?: string): ImpactFact => ({ key, lead, detail, severe, short, text: detail ? `${lead}。${detail}` : lead })
@@ -104,12 +104,9 @@ export function costDirection(cost: string): "up" | "down" | undefined {
   const up = /(^|[^\w.])\+\s*[¥$€£]?\d/.test(cost) || /増|上が|上げ|高く/.test(cost)
   return down === up ? undefined : down ? "down" : "up"
 }
-const COST = { up: ["費用・負荷が増える", "費用・負荷が増える"], down: ["費用・負荷が減る", undefined], none: ["費用・負荷", "費用・負荷"] } as const
-const costFact = (cost: string) => {
-  const [lead, short] = COST[costDirection(cost) ?? "none"]
-  return [lead, cost, false, short] as const
-}
-/** 判断に効く順(戻せるか・費用・範囲)に並べる。費用の札は、減るなら注意ではないので出さない */
+const COST = { up: "費用・負荷が増える", down: "費用・負荷が減る", none: "費用・負荷" } as const
+const costFact = (cost: string) => [COST[costDirection(cost) ?? "none"], cost, false] as const
+/** 判断に効く順(戻せるか・費用・範囲)に並べる */
 export const impactFacts = (x: Impact) =>
   [
     x.reversible && fact("reversible", REVERSIBLE[x.reversible][0], x.reversibleWhy, REVERSIBLE[x.reversible][1], REVERSIBLE[x.reversible][2]),

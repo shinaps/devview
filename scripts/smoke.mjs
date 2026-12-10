@@ -1842,26 +1842,19 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
           const colored = await app.locator("#root").evaluate((r) => r.querySelectorAll('span[style*="--color-primary"]').length)
           if (!colored) throw new Error("コードに色が付いていない")
         })
-      // ピル(推す案)の字は、ライトでもダークでも地の色に対して 4.5:1 以上(ダークの明るい藍の地に白い字を置くと読めない)
+      // 推す案はピル・帯・枠で示さない(行の名前の太さと、色のない「推す案」の字だけ)。どの文書でも、推す案の行と「推す案」の字に塗りと枠がない
       if (await app.locator("main [data-recommend]").count())
-        await step(`spec ${s} ${v} pill contrast`, async () => {
-          const low = await app.locator("main").evaluate((m) => {
-            const cv = document.createElement("canvas").getContext("2d", { willReadFrequently: true })
-            const rgb = (c) => {
-              cv.clearRect(0, 0, 1, 1)
-              cv.fillStyle = c
-              cv.fillRect(0, 0, 1, 1)
-              return [...cv.getImageData(0, 0, 1, 1).data.slice(0, 3)]
-            }
-            const lum = (c) => c.map((x) => ((x /= 255) <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4)).reduce((a, x, i) => a + x * [0.2126, 0.7152, 0.0722][i], 0)
-            return [...m.querySelectorAll("[data-recommend]")].flatMap((e) => {
-              const cs = getComputedStyle(e)
-              const [a, b] = [lum(rgb(cs.color)), lum(rgb(cs.backgroundColor))].sort((x, y) => y - x)
-              const r = (a + 0.05) / (b + 0.05)
-              return r < 4.5 ? [`${e.textContent} ${r.toFixed(2)}:1`] : []
-            })
-          })
-          if (low.length) throw new Error(`ピルの字が地の色に対して薄い(${low.join(" / ")})`)
+        await step(`spec ${s} ${v} recommend plain`, async () => {
+          const bad = await app.locator("main").evaluate((m) =>
+            [...m.querySelectorAll("[data-recommend]")].flatMap((e) => {
+              const row = e.closest('[data-option="recommend"], [data-option-row]') ?? e
+              return [row, ...row.querySelectorAll(":not([data-bar])")].filter((x) => {
+                const cs = getComputedStyle(x)
+                return !/rgba\(.*, 0\)$|transparent/.test(cs.backgroundColor) || parseFloat(cs.borderTopWidth) > 0
+              }).map((x) => `${e.textContent}: ${x.tagName.toLowerCase()}.${String(x.className).split(" ").slice(0, 3).join(".")}`)
+            }),
+          )
+          if (bad.length) throw new Error(`推す案にピル・塗り・枠がある(${bad.slice(0, 3).join(" / ")})`)
         })
       // 枠の中のダーク: 同じページで OS の設定をダークに切り替える。ビューアが切り替えに従い(テーマのボタンが「ライトにする」になる)、
       // 描き直しても空にならずエラーも出ない
@@ -2999,6 +2992,42 @@ const checkLayout = async (shared) => {
     return out
   })
   if (decorated.length) failures.push(`[layout] 本文の部品に片側だけの色の縁取りか影が ${decorated.length} 個ある(${[...new Set(decorated)].slice(0, 6).join(" / ")})`)
+  // 判断・確認すること系(判断・未決事項・案の比較・影響・レビューの注目点・前提・囲み・表)は飾りを削って整える。
+  // 枠の中に枠を入れない(チップと、レビューの注目点のコードの抜き出しは除く)。置いた所の前提は枠なしの小見出しと箇条書き。
+  // 決めてほしいこと(見出しなしの IMPORTANT)は、オレンジの字だけ(塗り・枠・アイコンなし)。
+  // 表の見出しは塗らない。○×表の ✓ は目立たせず(緑は新規の意味)、記号の列は中央にそろえる
+  const plainness = await page.evaluate(() => {
+    const probe = document.createElement("i")
+    document.body.append(probe)
+    const tone = (v) => ((probe.style.color = `var(${v})`), getComputedStyle(probe).color)
+    const mod = tone("--color-mod"), green = tone("--color-new")
+    probe.remove()
+    const clear = (c) => /rgba\(.*, 0\)$|transparent/.test(c)
+    const framed = (e) => {
+      const cs = getComputedStyle(e)
+      return ["Top", "Right", "Bottom", "Left"].every((k) => parseFloat(cs[`border${k}Width`]) > 0 && !clear(cs[`border${k}Color`]))
+    }
+    const out = []
+    const roots = [...document.querySelectorAll("main article [data-slot=card][data-ref]")].filter((c) => /^[DQIR]-\d+$/.test(c.dataset.ref))
+    for (const root of roots)
+      for (const e of root.querySelectorAll("*"))
+        if (framed(e) && !e.closest("[data-copy], [data-code-block], button, a, code, input")) out.push(`${root.dataset.ref} の中の枠 ${e.tagName.toLowerCase()}.${String(e.className).split(" ").slice(0, 3).join(".")}`)
+    for (const a of document.querySelectorAll("main article section[data-assumptions]")) if (framed(a) && !a.querySelector("h2")) out.push("置いた所の前提に枠がある")
+    const ask = [...document.querySelectorAll("main article [data-alert]")].find((a) => a.textContent.includes("原本を即時に消すか"))
+    if (!ask) out.push("見出しなしの IMPORTANT の囲みが見つからない")
+    else {
+      const cs = getComputedStyle(ask)
+      const label = ask.querySelector("[data-alert-label]")
+      if (!clear(cs.backgroundColor) || parseFloat(cs.borderTopWidth) > 0 || ask.querySelector("svg") || !label || getComputedStyle(label).color !== mod) out.push("決めてほしいこと(IMPORTANT)が、オレンジの字だけになっていない(塗り・枠・アイコンが残る)")
+    }
+    for (const th of document.querySelectorAll("main article [data-table] thead, main article [data-table] th")) if (!clear(getComputedStyle(th).backgroundColor)) { out.push("表の見出しの行が塗られている"); break }
+    const matrix = [...document.querySelectorAll("main article [data-table]")].find((t) => t.textContent.includes("閲覧者"))
+    const mark = matrix && [...matrix.querySelectorAll("td")].find((td) => td.textContent.trim() === "✓")
+    if (!mark) out.push("○×表が見つからない")
+    else if (getComputedStyle(mark.firstElementChild ?? mark).color === green || getComputedStyle(mark).textAlign !== "center") out.push("○×表の ✓ が緑か、記号の列が中央にそろわない")
+    return out
+  })
+  failures.push(...plainness.map((f) => `[layout] ${f}`))
   // 本文の図は縮図: 列からはみ出さず全体が見え、横長の枠に大きく入る配置で、押すと(Enter でも)大きく見る画面で開く
   await until(() => page.evaluate(() => document.querySelectorAll("main [data-thumb]").length > 0 && !document.querySelector("main [data-capture-busy], main .react-flow.invisible")), 8000)
   failures.push(...(await thumbFaults(page)).map((f) => `[layout] ${f}`))
@@ -3312,7 +3341,11 @@ const checkDecide = async () => {
   const text = (loc) => loc.first().textContent({ timeout: 3000 }).catch(() => "")
   if (!(await text(card.locator("[data-owner]"))).includes("PM")) fail("未決事項のカードに決める人(owner)が出ない")
   if (!(await text(card.locator("[data-due]"))).includes("2026-12-20")) fail("未決事項のカードに期限(due)が出ない")
-  if (!(await text(card.locator('[data-option="recommend"] [data-reason]'))).includes("同意なし")) fail("推す理由(reason)が推す案の中に出ない")
+  // 決める人・期限はアイコンではなく字で書く(小さなアイコンは意味が読み取りにくい)
+  if (!(await text(card.locator("[data-owner]"))).startsWith("決める人") || !(await text(card.locator("[data-due]"))).startsWith("期限") || (await card.locator("[data-owner] svg, [data-due] svg").count())) fail("決める人・期限が「決める人 PM」「期限 …」の字で出ない(アイコンのまま)")
+  // 推す案と理由は、問いの下の1文「案1 を推す。理由」で言う(案の中に置くと、名前と印を2度出すことになる)
+  const reason = await text(card.locator("[data-reason]"))
+  if (!reason.startsWith("案1 を推す。") || !reason.includes("同意なし")) fail(`推す案と理由が問いの下の1文「案1 を推す。…」で出ない(${reason})`)
   // 目次: 見出しより前の未決事項は「決めてほしいこと」の項目になり、押すとその部品へ送る
   const links = page.locator('nav[aria-label="目次"] a')
   if ((await text(links)) !== "決めてほしいこと") fail(`見出しより前の未決事項が目次に出ない(目次の先頭: ${await text(links)})`)
@@ -3536,7 +3569,7 @@ const checkRunbook = async () => {
   // IMPORTANT の囲み: 灰色ではない色の地で、WARNING・CAUTION と見分けがつく(片側だけの太い罫では目印にしない。罫の有無は checkLayout が見る)
   const alerts = await page.evaluate(() => {
     const find = (w) => [...document.querySelectorAll("main [data-alert]")].find((a) => a.textContent.includes(w))
-    const look = (a) => a && { bg: getComputedStyle(a).backgroundColor, rule: getComputedStyle(a).borderLeftColor }
+    const look = (a) => a && { bg: getComputedStyle(a).backgroundColor, rule: getComputedStyle(a).borderLeftColor, icon: !!a.querySelector("svg") }
     return { important: look(find("エスカレーションの基準")), warning: look(find("注意")), caution: look(find("危険")) }
   })
   const chroma = (c) => {
@@ -3546,7 +3579,8 @@ const checkRunbook = async () => {
   const im = alerts.important
   if (!im) fail("IMPORTANT の囲みが見つからない")
   else {
-    if (chroma(im.bg) < 8) fail(`IMPORTANT の囲みの地が灰色のまま(地 ${im.bg})`)
+    // 見出しを書いた IMPORTANT(決まり・基準)は、全周の枠と題の太字だけ。題で分かるのでアイコンは付けない
+    if (im.icon || chroma(im.bg) >= 8) fail(`見出しを書いた IMPORTANT の囲みに、アイコンか色の地が残る(地 ${im.bg})`)
     for (const [name, o] of [["WARNING", alerts.warning], ["CAUTION", alerts.caution]]) if (o && o.bg === im.bg && o.rule === im.rule) fail(`IMPORTANT の囲みが ${name} と同じ見た目`)
   }
 
@@ -3715,7 +3749,17 @@ const checkApiMigration = async () => {
     const renamed = row("payment_method")
     const impact = (id) => {
       const c = document.querySelector(`main article [data-ref="${id}"]`)
-      return { severe: c?.hasAttribute("data-severe"), border: c ? getComputedStyle(c).borderTopColor : "" }
+      const label = c?.querySelector("[data-severe-label]")
+      const look = label && getComputedStyle(label)
+      return {
+        severe: c?.hasAttribute("data-severe"),
+        border: c ? getComputedStyle(c).borderTopColor : "",
+        // 戻せない影響の赤は、見出しの右端の字1つだけ(枠・札の地・ID・本文を赤くしない)
+        label: label?.textContent ?? "",
+        labelPlain: !!look && /rgba\(.*, 0\)$|transparent/.test(look.backgroundColor) && parseFloat(look.borderTopWidth) === 0,
+        reds: c && label ? [...c.querySelectorAll("*")].filter((x) => x !== label && [...x.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim()) && getComputedStyle(x).color === look.color).length : 0,
+        icons: c ? c.querySelectorAll(":scope > div svg").length : 0,
+      }
     }
     return {
       type: amount?.querySelector("td:nth-child(2)")?.textContent ?? "",
@@ -3727,16 +3771,19 @@ const checkApiMigration = async () => {
       headStruck: struck(card?.querySelector("[data-was-endpoint] del")),
       i1: impact("I-1"),
       i2: impact("I-2"),
-      i1Cost: document.querySelector('main article [data-ref="I-1"] [data-fact="cost"]')?.textContent ?? "",
+      i1Cost: document.querySelector('main article [data-ref="I-1"]')?.textContent ?? "",
       i2Cost: document.querySelector('main article [data-ref="I-2"]')?.textContent ?? "",
     }
   })
   if (!r.type.replace(/\s/g, "").startsWith("string→integer") || !r.typeStruck) fail(`項目の前の型が取り消し線で今の型と並ばない(${r.type})`)
   if (r.renamedRows !== 1 || !r.renamed.replace(/\s/g, "").startsWith("source→payment_method") || !r.renamedStruck) fail(`改名した項目が1行の「source → payment_method」で出ない(${r.renamedRows} 行: ${r.renamed})`)
   if (!r.head.includes("POST /v1/charges") || !r.headStruck) fail(`API の見出しに前のパスが取り消し線で出ない(${r.head})`)
-  if (r.i1.severe || r.i1.border === r.i2.border) fail("戻せる影響のカードが、戻せない影響と同じ赤い縁になる")
-  if (!r.i2.severe) fail("戻せない影響のカードが赤い縁にならない")
-  if (!r.i1Cost.includes("費用")) fail("戻せる影響の費用が見出しの札に出ない")
+  if (r.i1.severe || r.i1.label) fail("戻せる影響のカードに、戻せない影響の赤い字が出る")
+  if (!r.i2.severe || r.i2.label !== "元に戻せない" || !r.i2.labelPlain) fail(`戻せない影響が、見出しの右端の枠のない赤い字「元に戻せない」で出ない(${r.i2.label})`)
+  if (r.i1.border !== r.i2.border) fail("戻せない影響のカードの縁が赤い(赤は見出しの字の1か所だけ)")
+  if (r.i2.reds) fail(`戻せない影響のカードに、見出しの字のほかにも赤い字が ${r.i2.reds} か所ある`)
+  if (r.i1.icons || r.i2.icons) fail("影響のカードの文の前に飾りのアイコンがある(文がアイコンと同じことを言う)")
+  if (!r.i1Cost.includes("費用・負荷が増える")) fail("戻せる影響の費用が本文に出ない")
   // 費用の向きは書いた値の符号から読む(「月額 -38万円」を「増える」と言わない)
   if (!r.i2Cost.includes("費用・負荷が減る") || r.i2Cost.includes("増える")) fail(`減る費用(月額 -38万円)が「費用・負荷が減る」と出ない`)
   await ctx.close()
@@ -4209,7 +4256,7 @@ const checkProcedure = async () => {
     if (r.label !== "戻す基準") fail(`IMPORTANT の囲みに書き手の見出しが出ない(${r.label})`)
     if (/help|question/.test(r.iconClass)) fail(`IMPORTANT の囲みのアイコンが問い(?)のまま(${r.iconClass})`)
     // 見出しを書いた IMPORTANT(決まり・基準)は、決めてほしいことの感嘆符と別のアイコン
-    if (/badge-alert/.test(r.iconClass)) fail(`見出しを書いた IMPORTANT の囲みが、決めてほしいことと同じアイコン(${r.iconClass})`)
+    if (r.iconClass) fail(`見出しを書いた IMPORTANT の囲みにアイコンが残る(${r.iconClass})`)
     // 色(灰色でない・WARNING と CAUTION と見分けがつく)は runbook の確かめが見る
   }
   if (r.assumptions !== 1) fail(`前提が ${r.assumptions} 回出る(置いた所に1回だけ出てほしい)`)
@@ -5691,27 +5738,59 @@ const checkMetrics = async (shared) => {
   if (!(await table.waitFor({ timeout: 10000 }).then(() => true, () => false))) fail("metrics を書いた未決事項(Q-9)のカードに、案を比べる表が出ない")
   else {
     const t = await table.evaluate((e) => {
-      const row = (n) => [...e.querySelectorAll(`[data-metric-row="${n}"] td`)].slice(1)
+      // 行が案、列が項目。セルは右揃えの数と、列の最大を 100% にした灰色の棒
+      const col = (n) => [...e.querySelectorAll(`[data-metric-cell="${n}"]`)]
+      const probe = document.createElement("i")
+      e.append(probe)
+      const tone = (v) => ((probe.style.color = `var(${v})`), getComputedStyle(probe).color)
+      const ink = tone("--color-ink")
+      const green = tone("--color-new")
+      probe.remove()
+      const card = e.closest('[data-ref="Q-9"]')
+      const rec = e.querySelector('[data-option-row="2"]')
+      // 数の棒(data-bar)は数の大きさなので数えない
+      const filled = (x) => { const c = getComputedStyle(x).backgroundColor; return !x.matches("[data-bar]") && c !== "rgba(0, 0, 0, 0)" && c !== "transparent" }
+      const bars = [...e.querySelectorAll("[data-bar]")]
+      const w = (n, i) => col(n)[i]?.querySelector("[data-bar]")?.getBoundingClientRect().width ?? -1
       return {
-        heads: e.querySelectorAll("[data-option-head]").length,
+        rows: e.querySelectorAll("[data-option-row]").length,
+        heads: [...e.querySelectorAll("[data-metric-head]")].map((h) => h.textContent),
         // 案の名前は語の切れ目で折る(狭い列で「オンデマンドのま/ま」と語の途中で折れないように)
-        phrase: [...e.querySelectorAll("[data-option-head] span:last-child")].map((x) => getComputedStyle(x).wordBreak),
-        cost: row("月額").map((c) => c.textContent),
-        align: row("月額").map((c) => getComputedStyle(c).textAlign),
-        bestCost: row("月額").map((c) => c.dataset.best !== undefined),
-        bestRate: row("処理量").map((c) => c.dataset.best !== undefined),
-        bestWork: row("工数").map((c) => c.dataset.best !== undefined),
-        listed: [...e.closest('[data-ref="Q-9"]').querySelectorAll("li[data-option]")].map((li) => li.dataset.option),
+        phrase: [...e.querySelectorAll("[data-option-name]")].map((x) => getComputedStyle(x).wordBreak),
+        cost: col("月額").map((c) => c.querySelector("[data-num]")?.textContent),
+        align: col("月額").map((c) => getComputedStyle(c.querySelector("[data-num]")).textAlign),
+        bestCost: col("月額").map((c) => c.dataset.best !== undefined),
+        bestRate: col("処理量").map((c) => c.dataset.best !== undefined),
+        bestWork: col("工数").map((c) => c.dataset.best !== undefined),
+        // いちばん良い値は数の太さだけで示す(緑は新規の意味なので使わない)
+        bestLook: [...e.querySelectorAll("[data-best] [data-num]")].map((n) => ({ weight: +getComputedStyle(n).fontWeight, color: getComputedStyle(n).color })),
+        ink, green,
+        barColors: [...new Set(bars.map((b) => getComputedStyle(b).backgroundColor))],
+        barHeights: [...new Set(bars.map((b) => Math.round(b.getBoundingClientRect().height)))],
+        // 月額 160,000 の棒は 1,280,000 の棒の 1/8
+        ratio: w("月額", 2) / w("月額", 0),
+        // 推す案はピル・塗り・枠で示さない(行の名前の太さと色のない「推す案」の字、問いの下の1文)
+        recFilled: !!rec && [rec, ...rec.querySelectorAll("*")].some(filled),
+        recLabel: rec?.querySelector("[data-recommend]")?.textContent ?? "",
+        recWeight: rec ? +getComputedStyle(rec.querySelector("[data-option-name]")).fontWeight : 0,
+        reason: card?.querySelector("[data-reason]")?.textContent ?? "",
+        listed: card ? card.querySelectorAll("li[data-option]").length : -1,
       }
     })
-    if (t.heads !== 3) fail(`案を比べる表の列が案の数(3)でない(${t.heads})`)
-    if (!t.phrase.every((w) => w === "auto-phrase")) fail(`案を比べる表の案の名前が語の切れ目で折られない(${t.phrase.join(",")})`)
+    if (t.rows !== 3) fail(`案を比べる表の行が案の数(3)でない(${t.rows})`)
+    if (t.heads.length !== 4 || !t.heads[0].includes("少ないほど良い") || !t.heads[3].includes("多いほど良い") || t.heads.some((h) => /[()（）]/.test(h))) fail(`案を比べる表の列の見出しに、単位と良い向きが括弧なしで出ない(${t.heads.join(" / ")})`)
+    if (!t.phrase.length || !t.phrase.every((w) => w === "auto-phrase")) fail(`案を比べる表の案の名前が語の切れ目で折られない(${t.phrase.join(",")})`)
     if (t.cost[0] !== "1,280,000") fail(`案を比べる表の数が桁区切りで出ない(${t.cost[0]})`)
     if (!t.align.every((a) => a === "right")) fail(`案を比べる表の数が右揃えでない(${t.align.join(",")})`)
     if (t.bestCost.join() !== "false,false,true") fail(`小さいほど良い項目(月額)で、いちばん小さい値だけが強調されない(${t.bestCost.join()})`)
     if (t.bestWork.join() !== "true,false,false") fail(`良い向きを書かない項目(工数)が、小さいほど良いとして強調されない(${t.bestWork.join()})`)
-    if (t.listed.join() !== "recommend") fail(`表を出すとき、題だけの案が一覧に残るか、推す案が消える(${t.listed.join() || "なし"})`)
-    if (t.bestRate.join() !== "false,true,true") fail(`大きいほど良い項目(処理量)で、並んだいちばん大きい値の両方が強調されない(${t.bestRate.join()})`)
+    if (!t.bestLook.length || t.bestLook.some((b) => b.weight < 700 || b.color !== t.ink)) fail(`いちばん良い値が本文の色の太字でない(緑などの色が付く: ${JSON.stringify(t.bestLook[0])})`)
+    if (t.barColors.length !== 1 || t.barHeights.join() !== "4") fail(`数の棒が同じ灰色の 4px でない(色 ${t.barColors.join(" / ")}・高さ ${t.barHeights.join(",")})`)
+    if (Math.abs(t.ratio - 0.125) > 0.02) fail(`数の棒の長さが列の最大に比例しない(160,000 / 1,280,000 = ${t.ratio.toFixed(3)})`)
+    if (t.recFilled) fail("推す案の行に塗り(ピル・帯)がある")
+    if (t.recLabel !== "推す案" || t.recWeight < 600) fail(`推す案の行の名前が太字と「推す案」の字で示されない(${t.recLabel}・${t.recWeight})`)
+    if (!t.reason.startsWith("案2 を推す。")) fail(`推す案と理由が問いの下の1文「案2 を推す。…」で出ない(${t.reason})`)
+    if (t.listed !== 0) fail(`表を出すとき、案が表の外の一覧にも出る(${t.listed})`)
   }
   const box = (id) => page.locator(`main [data-ref="${id}"]:has([data-metric])`).first()
   if (!(await box("api").waitFor({ timeout: 10000 }).then(() => true, () => false))) fail("metric を書いた部品の箱に、量の行が出ない")
@@ -6198,7 +6277,8 @@ const checkLandingReview = async (page, fail) => {
     if (await fig.locator("xpath=ancestor::*[@data-block][1]").locator("[data-expand], [data-capture]").count()) fail("差分に図の操作のボタンがある")
     await fig.locator("[data-diff-wrap]").click()
   } else fail("左右に並べた差分が見つからない")
-  const tones = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll("main header [data-review-summary] [data-count]")].map((b) => [b.dataset.count, getComputedStyle(b).backgroundColor])))
+  // 件数は枠と地の色を付けず、件数の字の色で状態を見分ける(違う=赤・未実装=橙)
+  const tones = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll("main header [data-review-summary] [data-count]")].map((b) => [b.dataset.count, getComputedStyle(b.querySelector("[data-n]")).color])))
   if (!tones.ok || tones.ok === tones.diff) fail(`照合の件数の「設計どおり」が「設計と違う」と同じ色で出る(${JSON.stringify(tones)})`)
   if (tones.diff && tones.diff === tones.missing) fail(`照合の件数の「設計と違う」と「未実装」が同じ色で出る(${JSON.stringify(tones)})`)
   for (const st of ["diff", "missing", "ok"]) {

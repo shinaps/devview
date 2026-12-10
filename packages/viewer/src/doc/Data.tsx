@@ -1,7 +1,7 @@
 import { reveal } from "@/lib/utils"
 import { columnKeys, columnRef, indexColumn, primaryKey, type Bucket, type Column, type IndexDef, type Table } from "@shinaps/devview-schema"
 import { Clock, FileJson } from "lucide-react"
-import { Fragment, useMemo } from "react"
+import { createContext, Fragment, useContext, useMemo } from "react"
 import { TableCell, TableRow } from "@/components/ui/table"
 import { Card, CardFoot, CardHead, CardTitle, Change, Checks, chipsClass, FieldTable, FieldTree, FieldType, ImpactOf, KindIcon, RefChip, ReviewOf, StatesMark, STRUCK, Tag, Was } from "../components/parts"
 import { cn } from "@/lib/utils"
@@ -260,9 +260,23 @@ function StoreIcon({ store }: { store: string }) {
   )
 }
 
+/**
+ * 一覧(```devview data)で、どのテーブルも同じ部品から使われるときの、その部品の並び(「api,worker」)。
+ * そのときは一覧の頭に1回だけ出し、カードごとには繰り返さない(15枚に同じ「API」のチップが並ぶと、違いのない情報で一覧が長くなる)
+ */
+export const SharedAccess = createContext<string | null>(null)
+
+/** 並べるテーブルがどれも同じ部品から使われるなら、その部品の並び。違うか、1つだけなら null */
+export function sharedAccess(tables: Table[]): string | null {
+  const keys = new Set(tables.map((t) => t.accessedBy.join(",")))
+  const [key] = keys
+  return tables.length > 1 && keys.size === 1 && key ? key : null
+}
+
 /** テーブル1つのカード(列の木と、使う部品)。データのビューと文書の埋め込みで使う */
 export function TableCard({ t }: { t: Table }) {
   const { model } = useSpecData()
+  const shared = useContext(SharedAccess)
   const tracks = useTableTracks()
   const pk = primaryKey(t)
   const names = top(t.columns)
@@ -277,7 +291,8 @@ export function TableCard({ t }: { t: Table }) {
         <span data-store className="text-sm text-muted-foreground">
           {model.components.get(t.store)?.name ?? t.store}
         </span>
-        <Change change={t.change} />
+        {/* 変更のないテーブルは何も出さない(変わるものだけにピルが付くので、ピルがないことで分かる) */}
+        <Change change={t.change} quiet />
         <ReviewOf id={t.name} label />
         <ImpactOf id={t.name} />
         {t.file && <code className="min-w-0 text-xs wrap-anywhere text-muted-foreground">{t.file}</code>}
@@ -371,7 +386,7 @@ export function TableCard({ t }: { t: Table }) {
           }}
         />
       </FieldTable>
-      {t.accessedBy.length > 0 && (
+      {t.accessedBy.length > 0 && t.accessedBy.join(",") !== shared && (
         <CardFoot>
           <div className={chipsClass}>
             {t.accessedBy.map((a) => (
@@ -391,7 +406,7 @@ export function BucketCard({ b }: { b: Bucket }) {
       <CardHead>
         <StoreIcon store={b.store} />
         <CardTitle removed={b.change === "removed"}>{b.name}</CardTitle>
-        <Change change={b.change} />
+        <Change change={b.change} quiet />
         <ReviewOf id={b.name} label />
         <ImpactOf id={b.name} />
         <code className="min-w-0 text-xs text-muted-foreground">{b.key}</code>

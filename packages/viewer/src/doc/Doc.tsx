@@ -1,7 +1,6 @@
 import { embedGroups, FIGURE_LABEL, LIST_KINDS, parseDoc, parseInlineArch, type DocBlock, type ListKind, type Question, type Spec, type Story, type View, viewTables } from "@shinaps/devview-schema"
-import { CalendarClock, Lightbulb, UserRound } from "lucide-react"
 import { createContext, Fragment, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from "react"
-import { Card, CardHead, Checks, chipsClass, CodeBlock, RefChip, RowId, STATES_COLUMN_ATTR } from "../components/parts"
+import { Card, Checks, chipsClass, CodeBlock, ItemHead, itemBody, RefChip, RowId, STATES_COLUMN_ATTR } from "../components/parts"
 import { CodeFence } from "../components/CodeFence"
 import { Toc } from "../components/Shell"
 import { ASSUMPTIONS_HEAD, autoSections, docText, outline, QUESTIONS_HEAD } from "../lib/doc"
@@ -28,7 +27,7 @@ import { Gantt } from "./Gantt"
 import { Journey } from "./Journey"
 import { GitGraph } from "./GitGraph"
 import { Figure } from "./figures"
-import { BucketCard, TableCard } from "./Data"
+import { BucketCard, SharedAccess, sharedAccess, TableCard } from "./Data"
 import { ImpactCard } from "./Impacts"
 import { FocusCard, ReviewList, ReviewSummary } from "./Review"
 import { EndpointCard, FlowBlock, RouteGraph, routeGraph } from "./Flow"
@@ -100,7 +99,7 @@ export function Doc() {
  * データに書いた前提。```devview assumptions を置いた所か、置かなければ文書の終わりに出す
  * (「Node 22 が要る」のような手順より前に要る前提は、終わりに回すと手順を始めてから気づくことになる)。
  * 終わりに出すときは文書の1つの節なので、書き手の ## と同じ見出しにして目次にも載せる(outline が同じ規則で項目にする)。
- * 置いた所に出すときは節の途中の囲みなので、見出しではなく囲みの札にする(目次に載せると、節の途中の囲みが節に見える)
+ * 置いた所に出すときは節の途中のまとまりなので、見出しではなく小見出しの字にする(目次に載せると、節の途中のまとまりが節に見える)
  */
 function Assumptions({ end, id }: { end?: boolean; id?: string }) {
   const { model } = useSpecData()
@@ -116,9 +115,10 @@ function Assumptions({ end, id }: { end?: boolean; id?: string }) {
       </section>
     )
   return (
-    <section data-assumptions className="my-6 rounded-lg border border-line px-4 py-3">
-      <p className="mb-2 text-sm font-semibold text-muted-foreground">{ASSUMPTIONS_HEAD}</p>
-      <div className="[&>:first-child]:mt-0 [&>:last-child]:mb-0">{list}</div>
+    // 枠は付けない(前提のまとまりは小見出しと箇条書きで分かる。枠で囲むと、本文の部品の枠と同じ重さに見える)
+    <section data-assumptions className="my-6">
+      <p className="text-sm font-semibold text-muted-foreground">{ASSUMPTIONS_HEAD}</p>
+      <div className="[&>:first-child]:mt-1 [&>:last-child]:mb-0">{list}</div>
     </section>
   )
 }
@@ -436,15 +436,20 @@ function DecisionCard({ id }: { id: string }) {
   const d = model.decisions.get(id)!
   return (
     <Card data-ref={id}>
-      <CardHead>
-        <RowId className="w-8 flex-none">{id}</RowId>
-        <span className="min-w-0 flex-1 text-base font-semibold">{d.title}</span>
-      </CardHead>
-      <div className="grid gap-2.5 pt-3.5 pr-4.5 pb-4.5 pl-[62px] text-sm max-md:pl-4.5">
-        {d.why && <p className="text-base leading-relaxed"><Prose text={d.why} /></p>}
+      <ItemHead id={id}>{d.title}</ItemHead>
+      <div className={cn(itemBody, "grid gap-2.5 text-sm")}>
+        {d.why && (
+          <p className="text-base leading-relaxed">
+            <Prose text={d.why} />
+          </p>
+        )}
+        {/* 見送った案は、未決事項の「案1」と同じく小さな字の札を頭に置いて並べる(太字のラベルとコロンは、本文より強く見えて選んだ案と取り違える) */}
         {d.alt && (
-          <p className="text-muted-foreground">
-            <span className="font-medium text-ink">見送った案</span>: <Prose text={d.alt} />
+          <p data-alt className="flex items-baseline gap-2 text-muted-foreground">
+            <span className="flex-none text-fine text-faint">見送った案</span>
+            <span>
+              <Prose text={d.alt} />
+            </span>
           </p>
         )}
         <Targets ids={d.targets} />
@@ -453,133 +458,180 @@ function DecisionCard({ id }: { id: string }) {
   )
 }
 
-/** 未決事項。決めてほしいこと・誰がいつまでに決めるか・案と推す案(とその理由)・対象 */
+/**
+ * 未決事項。決めてほしいこと・誰がいつまでに決めるか・推す案とその理由・案(数で比べるなら表)・対象。
+ * 推す案は、問いのすぐ下の1文「案n を推す。理由」と、案の名前の太さと色のない「推す案」の字だけで示す
+ * (塗り・ピル・枠で示すと最初に目に入るのが飾りになり、比べる中身より先に読まれる)。案の名前は1文の中で繰り返さない
+ */
 function QuestionCard({ id }: { id: string }) {
   const { model } = useSpecData()
   const q = model.questions.get(id)!
-  const reason = q.reason && (
-    <span data-reason className="flex gap-1.5">
-      <Lightbulb aria-hidden="true" className="mt-1 size-3.5 flex-none text-primary" />
-      <span>
-        <Prose text={q.reason} />
-      </span>
-    </span>
-  )
+  // 推す案の番号が案の数を超える(check が知らせる)ときは、推す案はないものとして理由だけを出す
+  const rec = q.recommend && q.recommend <= q.options.length ? q.recommend : undefined
   const table = q.metrics.length > 0 && q.options.length > 0
-  const listed = q.options.map((o, i) => ({ o, i })).filter(({ o, i }) => !table || o.pros || o.cons || q.recommend === i + 1)
   return (
     <Card data-ref={id}>
-      <CardHead>
-        <RowId tone="warn" className="w-8 flex-none">
-          {id}
-        </RowId>
-        <span className="min-w-0 flex-1 text-base font-semibold">
-          <Prose text={q.text} />
-        </span>
-      </CardHead>
-      <div className="grid gap-3 pt-3.5 pr-4.5 pb-4 pl-[62px] max-md:pl-4.5">
-        {/* 誰が・いつまでに決めるかは、問いのすぐ下に出す(本文に散らすと、頼まれた人が自分の番だと気づけない) */}
+      {/* 決めてほしいことの ID だけオレンジにする(系全体で、オレンジは「決めてほしいこと」の色) */}
+      <ItemHead id={id} tone="warn">
+        <Prose text={q.text} />
+      </ItemHead>
+      <div className={cn(itemBody, "grid gap-3")}>
+        {/* 誰が・いつまでに決めるかは、問いのすぐ下に字で出す(本文に散らすと、頼まれた人が自分の番だと気づけない。小さなアイコンでは何の値か読み取りにくい) */}
         {(q.owner || q.due) && (
-          <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+          <p className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
             {q.owner && (
-              <span data-owner className="inline-flex items-center gap-1.5" title="決める人">
-                <UserRound aria-label="決める人" className="size-3.5 flex-none text-muted-foreground" />
-                {q.owner}
+              <span data-owner>
+                <span className="text-muted-foreground">決める人</span> {q.owner}
               </span>
             )}
             {q.due && (
-              <span data-due className="inline-flex items-center gap-1.5" title="期限">
-                <CalendarClock aria-label="期限" className="size-3.5 flex-none text-muted-foreground" />
-                {q.due}
+              <span data-due>
+                <span className="text-muted-foreground">期限</span> {q.due}
               </span>
             )}
           </p>
         )}
-        {/* 案を比べられるよう、案ごとに長所・短所を並べ、推す案に印を付ける。
-            数の表を出すときは、題だけの案は表の見出しと同じことの繰り返しなので並べない(推す案は理由を読ませるため残す) */}
-        {listed.length > 0 && (
-          <ol className="grid gap-2">
-            {listed.map(({ o, i }) => {
-              const rec = q.recommend === i + 1
-              return (
-                <li key={i} data-option={rec ? "recommend" : ""} className={cn("grid gap-1 rounded-lg border px-3.5 py-2.5 text-sm", rec ? "border-primary-ring bg-primary-soft" : "border-line")}>
-                  <span className="flex items-baseline gap-2">
-                    <span className="font-mono text-fine text-faint">案{i + 1}</span>
-                    <span className="font-semibold">{o.title}</span>
-                    {rec && <span data-recommend className="ml-auto flex-none rounded-full bg-primary px-2 text-fine font-semibold text-primary-foreground">推す案</span>}
-                  </span>
-                  {o.pros && (
-                    <span>
-                      <span className="mr-1.5 text-new">＋</span>
-                      <Prose text={o.pros} />
-                    </span>
-                  )}
-                  {o.cons && (
-                    <span>
-                      <span className="mr-1.5 text-err">−</span>
-                      <Prose text={o.cons} />
-                    </span>
-                  )}
-                  {/* 推す理由は、推す案の長所・短所と見比べて読めるよう、その案の中に置く */}
-                  {rec && reason && <span className="mt-1 border-t border-primary-ring pt-1.5">{reason}</span>}
-                </li>
-              )
-            })}
-          </ol>
+        {(rec || q.reason) && (
+          <p data-reason className="text-base leading-relaxed">
+            {rec && <span className="font-semibold">案{rec} を推す。</span>}
+            {q.reason && <Prose text={q.reason} />}
+          </p>
         )}
-        {table && <OptionTable q={q} />}
-        {/* 推す案がない(check が知らせる)ときも、書いた理由は捨てずに出す */}
-        {!(q.recommend && q.recommend <= q.options.length) && reason && <p className="text-sm">{reason}</p>}
+        {table ? (
+          <OptionTable q={q} rec={rec} />
+        ) : (
+          q.options.length > 0 && (
+            // 案どうしは余白で区切る(案ごとに枠で囲むと、カードの枠の中に枠が並ぶ)
+            <ol className="grid gap-3.5">
+              {q.options.map((o, i) => (
+                <li key={i} data-option={rec === i + 1 ? "recommend" : ""} className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-2 text-sm">
+                  <OptionNo n={i + 1} />
+                  <span className="grid gap-0.5">
+                    <span className="flex flex-wrap items-baseline gap-x-2">
+                      <OptionName rec={rec === i + 1}>{o.title}</OptionName>
+                    </span>
+                    <ProsCons pros={o.pros} cons={o.cons} />
+                  </span>
+                </li>
+              ))}
+            </ol>
+          )
+        )}
         {q.target && <Targets ids={[q.target]} />}
       </div>
     </Card>
   )
 }
 
+/** 案の番号。推す案の1文や本文から「案2」と指すための名前 */
+function OptionNo({ n }: { n: number }) {
+  return <span className="font-mono text-fine text-faint">案{n}</span>
+}
+
+/** 案の名前。推す案は太くし、色のない「推す案」の字を添える */
+function OptionName({ rec, children }: { rec: boolean; children: string }) {
+  return (
+    <>
+      {/* 案の名前は語の切れ目で折る(1文字ずつ折れる日本語は「オンデマンドのま/ま」のように語の途中で切れる) */}
+      <span data-option-name className={cn("[word-break:auto-phrase]", rec ? "font-semibold" : "font-medium")}>
+        {children}
+      </span>
+      {rec && (
+        <span data-recommend className="flex-none text-fine font-semibold">
+          推す案
+        </span>
+      )}
+    </>
+  )
+}
+
+/** 案の長所(＋)と短所(−)。記号の形で見分けられ、色は補助 */
+function ProsCons({ pros, cons }: { pros?: string; cons?: string }) {
+  return (
+    <>
+      {pros && (
+        <span>
+          <span aria-label="長所" className="mr-1.5 text-new">
+            ＋
+          </span>
+          <Prose text={pros} />
+        </span>
+      )}
+      {cons && (
+        <span>
+          <span aria-label="短所" className="mr-1.5 text-err">
+            −
+          </span>
+          <Prose text={cons} />
+        </span>
+      )}
+    </>
+  )
+}
+
 /**
- * 案を数で比べる表。案を横に、項目を縦に並べる(案ごとのカードに数を散らすと、同じ項目を見比べるのに目が上下に飛ぶ)。
- * 数は右揃え・桁区切り・等幅の数字で桁をそろえ、良い向き(better。既定は小さいほど良い)でいちばん良い値を強調する(並んだら全部)。
- * 案が多いときは表だけを横に送る
+ * 案を数で比べる表。行が案、列が項目(案が増えても行が増えるだけで、推す案が画面の外に出ない。案の長所・短所も行の名前の下に入り、案の情報が1か所にまとまる)。
+ * 数は右揃え・桁区切り・等幅の数字で桁をそろえ、下に列の最大を 100% にした灰色の棒を置く(8倍の差のような大きさを、桁を数えずに見せる)。
+ * 棒は大きさだけを見せ、良し悪しは数の太さだけで示す(良い向き better、既定は小さいほど良い。並んだら全部)。
+ * 緑は文書全体で「新規」の意味なので使わない。良い向きは画面から分からないので、列の見出しに単位と並べて書く
  */
-function OptionTable({ q }: { q: Question }) {
+function OptionTable({ q, rec }: { q: Question; rec?: number }) {
+  const cols = q.metrics.map((m) => {
+    const nums = q.options.map((o) => o.values?.[m.name]).filter((v): v is number => v !== undefined)
+    // 向きを書かなければ小さいほど良い(部品の量と同じ。月額・工数・遅延など、比べる数の多くがそうなので)
+    const best = new Set(nums).size > 1 ? ((m.better ?? "lower") === "lower" ? Math.min(...nums) : Math.max(...nums)) : undefined
+    return { best, max: Math.max(0, ...nums) }
+  })
   return (
     <Table data-option-table className="w-auto min-w-full">
       <TableHeader>
         <TableRow>
-          <TableHead />
-          {q.options.map((o, i) => (
-            <TableHead key={i} data-option-head={i + 1} className={cn("min-w-28 max-w-64 text-right align-bottom whitespace-normal", q.recommend === i + 1 && "bg-primary-soft")}>
-              <span className="block font-mono text-fine text-faint">案{i + 1}</span>
-              {/* 案の名前は語の切れ目で折る(1文字ずつ折れる日本語は「オンデマンドのま/ま」のように語の途中で切れる) */}
-              <span className="block text-sm font-semibold text-ink [word-break:auto-phrase]">{o.title}</span>
+          <TableHead className="pl-0">
+            <span className="sr-only">案</span>
+          </TableHead>
+          {q.metrics.map((m) => (
+            <TableHead key={m.name} data-metric-head={m.name} className="px-3 text-right align-bottom font-normal last:pr-0">
+              <span className="block text-sm font-medium text-ink">{m.name}</span>
+              {m.unit && <span className="block text-fine">{m.unit}</span>}
+              <span className="block text-fine">{(m.better ?? "lower") === "lower" ? "少ないほど良い" : "多いほど良い"}</span>
             </TableHead>
           ))}
         </TableRow>
       </TableHeader>
       <TableBody>
-        {q.metrics.map((m) => {
-          const vals = q.options.map((o) => o.values?.[m.name])
-          const nums = vals.filter((v): v is number => v !== undefined)
-          // 向きを書かなければ小さいほど良い(部品の量と同じ。月額・工数・遅延など、比べる数の多くがそうなので)
-          const best = new Set(nums).size > 1 ? ((m.better ?? "lower") === "lower" ? Math.min(...nums) : Math.max(...nums)) : undefined
-          return (
-            <TableRow key={m.name} data-metric-row={m.name}>
-              <TableCell className="font-medium whitespace-nowrap">
-                {m.name}
-                {m.unit && <span className="ml-1 font-normal text-muted-foreground">({m.unit})</span>}
-              </TableCell>
-              {vals.map((v, i) => (
-                <TableCell
-                  key={i}
-                  data-best={v !== undefined && v === best ? "" : undefined}
-                  className={cn("text-right whitespace-nowrap tabular-nums", q.recommend === i + 1 && "bg-primary-soft", v !== undefined && v === best && "font-bold text-new")}
-                >
-                  {v === undefined ? <span className="text-faint">—</span> : v.toLocaleString("ja-JP")}
+        {q.options.map((o, i) => (
+          <TableRow key={i} data-option-row={i + 1}>
+            <TableCell className="min-w-52 pl-0 text-sm [word-break:auto-phrase]">
+              <span className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-2">
+                <OptionNo n={i + 1} />
+                <span className="grid justify-items-start gap-0.5">
+                  <OptionName rec={rec === i + 1}>{o.title}</OptionName>
+                  <ProsCons pros={o.pros} cons={o.cons} />
+                </span>
+              </span>
+            </TableCell>
+            {q.metrics.map((m, k) => {
+              const v = o.values?.[m.name]
+              const best = v !== undefined && v === cols[k].best
+              return (
+                <TableCell key={m.name} data-metric-cell={m.name} data-best={best ? "" : undefined} className="min-w-24 px-3 last:pr-0">
+                  {v === undefined ? (
+                    <span data-num className="block text-right text-faint">
+                      —
+                    </span>
+                  ) : (
+                    <>
+                      <span data-num className={cn("block text-right text-base whitespace-nowrap tabular-nums", best && "font-bold")}>
+                        {v.toLocaleString("ja-JP")}
+                      </span>
+                      <span data-bar aria-hidden="true" className="mt-1 block h-1 bg-line-2" style={{ width: `${cols[k].max > 0 ? (Math.max(0, v) / cols[k].max) * 100 : 0}%` }} />
+                    </>
+                  )}
                 </TableCell>
-              ))}
-            </TableRow>
-          )
-        })}
+              )
+            })}
+          </TableRow>
+        ))}
       </TableBody>
     </Table>
   )
@@ -663,11 +715,20 @@ function StoryFlow({ id }: { id: string }) {
 function ListBlock({ what, ids }: { what: ListKind; ids: string[] }) {
   const { model } = useSpecData()
   if (what === "review") return <ReviewList />
+  const shared = sharedAccess(ids.flatMap((id) => model.spec.data.tables.filter((t) => t.name === id)))
   return (
     <RouteGraph.Provider value={routeGraph(ids.map((id) => model.endpoints.get(id)))}>
       <div>
+        {shared && (
+          <p data-shared-access className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-1.5">
+            <span className="text-muted-foreground">どのテーブルも使う部品</span>
+            {shared.split(",").map((a) => (
+              <RefChip key={a} id={a} />
+            ))}
+          </p>
+        )}
         {/* 操作のボタンは1つの部品に1組。並べた要素のうち最初の要素の見出しの行に置く */}
-        {ids.map((id, k) => (k ? <NoTools key={id}><Embed id={id} /></NoTools> : <Embed key={id} id={id} />))}
+        <SharedAccess value={shared}>{ids.map((id, k) => (k ? <NoTools key={id}><Embed id={id} /></NoTools> : <Embed key={id} id={id} />))}</SharedAccess>
       </div>
     </RouteGraph.Provider>
   )

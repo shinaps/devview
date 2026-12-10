@@ -1,6 +1,6 @@
 import { diffSides, lineInDiff, PROVIDERS, ReviewStatus, STATUS_LABEL, type ChangeKind, type CodeRef, type ComponentKind, type ComponentStatus, type Impact, type Provider, type ReviewStatusKind } from "@shinaps/devview-schema"
 import { cva, type VariantProps } from "class-variance-authority"
-import { Activity, AppWindow, Archive, ArrowDownToLine, ArrowUpFromLine, Bot, Box, ChartColumnBig, CircleAlert, CircleCheck, CircleDashed, Clock, Cpu, Database, DatabaseZap, FileCode, FileJson, Globe, IdCard, KeyRound, Layers, ListOrdered, LockKeyhole, Monitor, OctagonX, RadioTower, Sparkles, Split, SquareDashed, SquareTerminal, TriangleAlert, type LucideIcon, Waves, Workflow, WrapText, Zap } from "lucide-react"
+import { Activity, AppWindow, Archive, ArrowDownToLine, ArrowUpFromLine, Bot, Box, ChartColumnBig, CircleAlert, CircleCheck, CircleDashed, Clock, Cpu, Database, DatabaseZap, FileJson, Globe, IdCard, KeyRound, Layers, ListOrdered, LockKeyhole, Monitor, OctagonX, RadioTower, Sparkles, Split, SquareDashed, SquareTerminal, TriangleAlert, type LucideIcon, Waves, Workflow, WrapText, Zap } from "lucide-react"
 import { Fragment, useCallback, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type ReactElement, type ReactNode } from "react"
 import { isInkIcon } from "../lib/cloudIcons"
 import type { Rect } from "../lib/geom"
@@ -80,6 +80,26 @@ const TONE_TEXT: Record<Tone, string> = { error: "text-err", warn: "text-mod" }
 export function RowId({ tone, className, children }: { tone?: Tone; className?: string; children: ReactNode }) {
   return <span className={cn("inline-flex h-5.5 items-center font-mono text-xs text-muted-foreground", tone && TONE_TEXT[tone], className)}>{children}</span>
 }
+
+/**
+ * 判断・未決事項・影響・レビューの注目点のカードの見出し: ID・題・右端の字(戻せない影響・観点)。
+ * 題と本文は余白で分け、間に線を引かない(4つのカードで同じ形にし、枠の中の区切りを増やさない)。
+ * ID は折らない(「Q-99」が「Q-」と「99」に割れると、本文から指す名前が読めない)。本文は itemBody で題の頭にそろえる
+ */
+export function ItemHead({ id, tone, aside, children }: { id: string; tone?: Tone; aside?: ReactNode; children: ReactNode }) {
+  return (
+    <div className="flex items-start gap-x-3 px-4.5 pt-3.5">
+      <RowId tone={tone} className="h-6 min-w-8 flex-none whitespace-nowrap">
+        {id}
+      </RowId>
+      <span className="min-w-0 flex-1 text-base font-semibold">{children}</span>
+      {aside}
+    </div>
+  )
+}
+
+/** ItemHead の下の本文。左は ID の列の分だけ空け、題の頭にそろえる(狭い画面では ID の列を空けない) */
+export const itemBody = "pt-2.5 pr-4.5 pb-4.5 pl-[62px] max-md:pl-4.5"
 
 export function Card({ className, ...props }: ComponentProps<"div">) {
   return <UICard className={cn("mb-5", className)} {...props} />
@@ -337,14 +357,7 @@ export function StatusPill({ status, className }: { status: ComponentStatus; cla
 /** 戻せない・費用が増える影響は、ほかより強い色で出す */
 const impactSevere = (x: Impact) => impactFacts(x).some((f) => f.severe)
 
-// 費用や範囲は長い文になり折り返すことがあるので、高さは固定せず中身に合わせる
-const factClass = "inline-flex min-h-5.5 items-center gap-1 rounded-md border px-1.5 py-0.5 text-fine leading-snug font-medium"
 const severeClass = "border-[color-mix(in_srgb,var(--color-err)_45%,var(--color-line))] bg-[color-mix(in_srgb,var(--color-err)_10%,transparent)] text-err"
-
-/** 戻せない・費用増のような、強く知らせたい性質の札 */
-export function SevereBadge({ children }: { children: ReactNode }) {
-  return <span className={cn(factClass, severeClass, "flex-none")}>{children}</span>
-}
 
 /**
  * その要素(列は「テーブル名.列名」)に関わる影響の印。細部を読まなくても目に入るよう、要素の見出しや行に置く
@@ -418,9 +431,9 @@ export function ReviewOf({ id, label, className }: { id: string; label?: boolean
 /** コードの場所。右クリックでパスをコピーできる */
 function CodePath({ c, className }: { c: CodeRef; className?: string }) {
   return (
-    <span data-copy={codeKey(c)} className={cn("flex min-w-0 items-center gap-1.5 font-mono text-sm text-muted-foreground", className)}>
-      <FileCode aria-hidden="true" className="flex-none text-faint" />
-      <span className="min-w-0 wrap-anywhere">{codeText(c)}</span>
+    // パスの前にファイルのアイコンを置かない(等幅のパスだけで、コードの場所だと分かる)
+    <span data-copy={codeKey(c)} className={cn("block min-w-0 font-mono text-sm wrap-anywhere text-muted-foreground", className)}>
+      {codeText(c)}
     </span>
   )
 }
