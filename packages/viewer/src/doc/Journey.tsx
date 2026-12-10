@@ -123,7 +123,9 @@ export function Journey({ journey }: { journey: JourneyData }) {
     <figure ref={frame} data-journey className="overflow-x-auto rounded-xl border border-line bg-panel px-4 py-3">
       <div ref={grid} className="grid justify-between gap-x-2 text-sm" style={cols}>
         {sections.map((s, k) => (
-          <div key={k} data-journey-section className="rounded-md border-l-4 bg-soft px-2.5 py-1 font-semibold text-ink" style={{ gridColumn: `${s.from + 1} / ${s.to + 1}`, borderColor: LANE_COLORS[k % LANE_COLORS.length] }}>
+          // 段階は、またぐ列いっぱいの色の帯で見せる(片側の色の縦線で目印にすると、生成 AI の UI に典型的な形になる)。
+          // 地の色は薄めて、上の文字(ink)のコントラストを保つ
+          <div key={k} data-journey-section className="rounded-md px-2.5 py-1 font-semibold text-ink" style={{ gridColumn: `${s.from + 1} / ${s.to + 1}`, background: `color-mix(in srgb, ${LANE_COLORS[k % LANE_COLORS.length]} 18%, var(--color-panel))` }}>
             {s.name || " "}
           </div>
         ))}

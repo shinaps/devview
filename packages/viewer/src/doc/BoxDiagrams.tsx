@@ -244,13 +244,13 @@ function memberSegs(m: ModelMember, method: boolean): Seg[] {
 const segText = (s: Seg[]) => s.map((x) => x.text).join("")
 
 /**
- * 変わった行の印は、地の色と左の縦帯だけにする。行の頭の +・-・~ は可視性の記号(+ - # ~)と並んで「+ +」「~ -」と読めてしまうので、
+ * 変わった行の印は、地の色だけにする(左に色の縦帯を引くと、生成 AI の UI に典型的な片側の縁取りになる。箱ごとの変わり方はピルで出す)。行の頭の +・-・~ は可視性の記号(+ - # ~)と並んで「+ +」「~ -」と読めてしまうので、
  * 頭の記号は可視性に譲る
  */
 const ROW_TONE: Record<ChangeKind, string> = {
-  new: "bg-new/10 shadow-[inset_3px_0_0_var(--color-new)]",
-  removed: "bg-err/10 shadow-[inset_3px_0_0_var(--color-err)]",
-  modified: "bg-mod/10 shadow-[inset_3px_0_0_var(--color-mod)]",
+  new: "bg-new/10",
+  removed: "bg-err/10",
+  modified: "bg-mod/10",
 }
 
 function MemberRow({ m, method }: { m: ModelMember; method: boolean }) {
@@ -278,7 +278,7 @@ function ClassBox({ b, w, descH, marks }: { b: ModelBox; w: number; descH: numbe
   const renamed = b.change === "modified" && b.before?.name && b.before.name !== (b.name ?? b.id)
   const stereo = b.change === "modified" && b.before?.kind && b.before.kind !== b.kind ? BOX_KIND[b.before.kind].stereo ?? b.before.kind : undefined
   return (
-    <div data-box-kind={b.kind} className={cn("h-full overflow-hidden rounded-xl border bg-raised shadow-xs", BOX_TONE(b.change))} style={{ width: w }}>
+    <div data-box-kind={b.kind} className={cn("h-full overflow-hidden rounded-xl border bg-raised", BOX_TONE(b.change))} style={{ width: w }}>
       {/* ステレオタイプは UML と同じく名前の上の行に置く(名前と同じ行に並べると、箱が横に広がって列に2つ並ばない) */}
       <div className="grid content-center border-b border-line bg-soft whitespace-nowrap" style={{ height: headH(b), paddingInline: PX }}>
         {(k.stereo || stereo) && (

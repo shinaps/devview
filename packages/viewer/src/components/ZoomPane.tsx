@@ -16,7 +16,7 @@ export function ZoomButtons({ onOut, onIn, onFit }: { onOut: () => void; onIn: (
   ]
   return (
     // 画像に写すときは操作のボタンを入れない(lib/capture)
-    <ButtonGroup data-capture-hide className="rounded-lg bg-raised shadow-xs" aria-label="キャンバス操作">
+    <ButtonGroup data-capture-hide className="rounded-lg bg-raised" aria-label="キャンバス操作">
       {items.map((it) => (
         <Tooltip key={it.label}>
           <TooltipTrigger render={<Button variant="outline" size="icon-sm" className="bg-raised shadow-none" aria-label={it.label} onClick={it.run} />}>

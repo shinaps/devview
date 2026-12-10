@@ -1346,7 +1346,7 @@ const CompNode = memo(function CompNode({ data }: NodeProps<Node<CompData>>) {
       // 説明のある部品はキーボードでも選べ、選ぶと吹き出しが出る
       tabIndex={data.desc ? 0 : undefined}
       className={cn(
-        "group/comp relative flex flex-col justify-center rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-primary-ring border border-line-2 bg-raised px-3 text-left shadow-xs transition-[border-color,box-shadow,opacity] duration-[120ms,120ms,160ms] hover:border-faint",
+        "group/comp relative flex flex-col justify-center rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-primary-ring border border-line-2 bg-raised px-3 text-left transition-[border-color,box-shadow,opacity] duration-[120ms,120ms,160ms] hover:border-faint",
         data.change && NODE_CHANGE[data.change],
         data.status && NODE_STATUS[data.status],
         data.state === "dim" && "opacity-45",
@@ -2441,7 +2441,7 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
       // 画像に写すときは、中身の範囲(余白込み)を等倍で全部入れ、凡例の分を下に足す(lib/capture)
       data-capture-box={laid ? `${laid.ext.x} ${laid.ext.y} ${laid.ext.w} ${laid.ext.h}` : undefined}
       data-capture-extra={FRAME_EXTRA}
-      className={cn("relative overflow-hidden rounded-xl border border-line bg-panel shadow-xs", gliding && "[&_.react-flow__node]:transition-transform [&_.react-flow__node]:duration-300")}
+      className={cn("relative overflow-hidden rounded-xl border border-line bg-panel", gliding && "[&_.react-flow__node]:transition-transform [&_.react-flow__node]:duration-300")}
       style={{ height }}
     >
       {!laid && <div data-capture-busy className="absolute inset-0 grid place-items-center text-sm text-faint">配置を計算中…</div>}
@@ -2563,7 +2563,7 @@ function Legend({ spec, back, scene }: { spec: Spec; back: boolean; scene: Scene
   return (
     <div data-legend={corner} className={cn("pointer-events-none absolute flex max-w-[calc(100%-8rem)] p-3", corner === "bl" ? "bottom-0 left-0" : corner === "tl" ? "top-0 left-0" : "top-0 right-0")}>
       {/* 動かした図や大きく見る画面では部品が下を通るので、地を敷いて文字を読めるようにする */}
-      <div ref={inner} className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-line bg-raised px-2.5 py-1 text-fine font-medium text-muted-foreground shadow-xs">
+      <div ref={inner} className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-line bg-raised px-2.5 py-1 text-fine font-medium text-muted-foreground">
         {statuses.map((k) => item(k, STATUS_LABEL[k], NODE_STATUS[k]))}
         {changes.map((k) => item(k, CHANGE_LABEL[k], NODE_CHANGE[k]))}
         {lines.map((l) => (

@@ -2908,6 +2908,34 @@ const checkLayout = async (shared) => {
   const ctx = shared ? null : await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" })
   const page = shared ?? (await ctx.newPage())
   if (!shared) await page.goto(base + "catalog.html")
+  // 本文の部品は、片側だけの色の縁取り(左右どちらかの縁だけ太い色の線)と影で飾らない。どちらも生成 AI の UI に典型的な形で、利用者が禁じた。
+  // 区切りは細い枠線と地の濃さで付ける。影を使うのは本文の上に重なって出るもの(ツールチップ・ポップオーバー・メニュー・ダイアログ)だけで、それらは main の外に出る。
+  // 線の色(line)・地の色(panel)・透明の縁は、列の区切りなどの構造の線なので数えない。ずらさず・ぼかさない影(0 0 0 Npx)は輪郭の輪(障害の部品の輪・フォーカスの輪)なので数えない。
+  // 部品の右上の操作のボタン(data-capture・data-expand)は別の作業で作り直しているので、ここでは外す
+  const decorated = await page.evaluate(() => {
+    const probe = document.createElement("i")
+    document.body.append(probe)
+    const tone = (v) => ((probe.style.color = `var(${v})`), getComputedStyle(probe).color)
+    const plain = new Set([tone("--color-line"), tone("--color-panel")])
+    probe.remove()
+    const out = []
+    for (const e of document.querySelectorAll("main *, nav[aria-label='目次'] *")) {
+      if (e.closest("[data-capture], [data-expand]")) continue
+      const s = getComputedStyle(e)
+      const l = parseFloat(s.borderLeftWidth), r = parseFloat(s.borderRightWidth)
+      const c = l > r ? s.borderLeftColor : s.borderRightColor
+      // 太い側が上下の縁より太いときだけ数える(吹き出しの尾のような、回した四角の2辺の縁は数えない)
+      const bar = l !== r && Math.max(l, r) > Math.max(parseFloat(s.borderTopWidth), parseFloat(s.borderBottomWidth)) && !plain.has(c) && !/rgba\(.*, 0\)$/.test(c)
+      // 計算された影は「色 x y ぼかし 広がり [inset]」。ずらすかぼかす影はすべて数える(内側の影で引いた片側の縦帯も含む)
+      const shadow = s.boxShadow.split(/,(?![^(]*\))/).some((x) => {
+        const m = x.replace(/^.*\)\s*/, "").match(/^(-?[\d.]+)px (-?[\d.]+)px ([\d.]+)px/)
+        return m && !/rgba\(.*, 0\)/.test(x) && (+m[1] !== 0 || +m[2] !== 0 || +m[3] !== 0)
+      })
+      if (bar || shadow) out.push(`${bar ? "縁" : "影"} ${e.tagName.toLowerCase()}.${String(e.className).split(" ").slice(0, 3).join(".")}`)
+    }
+    return out
+  })
+  if (decorated.length) failures.push(`[layout] 本文の部品に片側だけの色の縁取りか影が ${decorated.length} 個ある(${[...new Set(decorated)].slice(0, 6).join(" / ")})`)
   // 変更前後の ER 図(6テーブル)。列の幅に入るよう縦に並べる
   const er = page.locator('main [data-block="er"]').nth(2)
   await er.scrollIntoViewIfNeeded()
@@ -3466,10 +3494,10 @@ const checkRunbook = async () => {
   const hash = await page.evaluate(() => decodeURIComponent(location.hash))
   if (hash !== "#手順-a-キューを止める") fail(`見出しへ飛んだ後の URL の # が見出しの id にならない(${hash})`)
 
-  // IMPORTANT の囲み: 灰色ではない色の地か太い罫で、WARNING・CAUTION と見分けがつく
+  // IMPORTANT の囲み: 灰色ではない色の地で、WARNING・CAUTION と見分けがつく(片側だけの太い罫では目印にしない。罫の有無は checkLayout が見る)
   const alerts = await page.evaluate(() => {
     const find = (w) => [...document.querySelectorAll("main [data-alert]")].find((a) => a.textContent.includes(w))
-    const look = (a) => a && { bg: getComputedStyle(a).backgroundColor, rule: getComputedStyle(a).borderLeftColor, ruleW: parseFloat(getComputedStyle(a).borderLeftWidth) }
+    const look = (a) => a && { bg: getComputedStyle(a).backgroundColor, rule: getComputedStyle(a).borderLeftColor }
     return { important: look(find("エスカレーションの基準")), warning: look(find("注意")), caution: look(find("危険")) }
   })
   const chroma = (c) => {
@@ -3479,8 +3507,7 @@ const checkRunbook = async () => {
   const im = alerts.important
   if (!im) fail("IMPORTANT の囲みが見つからない")
   else {
-    if (chroma(im.bg) < 8 && !(chroma(im.rule) >= 40 && im.ruleW >= 3)) fail(`IMPORTANT の囲みの地も罫も灰色のまま(地 ${im.bg} / 罫 ${im.rule} ${im.ruleW}px)`)
-    if (im.ruleW <= (alerts.warning?.ruleW ?? 0)) fail(`IMPORTANT の囲みの左の罫が WARNING より太くない(${im.ruleW}px / ${alerts.warning?.ruleW}px)`)
+    if (chroma(im.bg) < 8) fail(`IMPORTANT の囲みの地が灰色のまま(地 ${im.bg})`)
     for (const [name, o] of [["WARNING", alerts.warning], ["CAUTION", alerts.caution]]) if (o && o.bg === im.bg && o.rule === im.rule) fail(`IMPORTANT の囲みが ${name} と同じ見た目`)
   }
 
