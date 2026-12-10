@@ -5640,6 +5640,15 @@ const checkLanes = async (width, shared) => {
       }
       if (new Set([...xs.values()].map(Math.round)).size !== xs.size) bad.push("ブランチ図の別のブランチが同じレーンに重なる")
       if (!fig.querySelector('[data-git-kind="merge"]') || !fig.querySelector('[data-git-kind="cherry-pick"]') || !fig.querySelector("[data-git-tag]")) bad.push("ブランチ図の見本にマージ・cherry-pick・タグが描かれない")
+      // ブランチの名前は色の縁の箱にしない(レーンの色はアイコンと線が言う。縁の箱がブランチの数だけ並ぶと札ばかりが目に付く)
+      for (const t of fig.querySelectorAll("[data-git-commit] [data-git-branch-tag], [data-git-commit] > span > [data-slot=badge]:not([data-git-tag])"))
+        if (parseFloat(getComputedStyle(t).borderTopWidth) > 0) bad.push(`ブランチ図のブランチ名「${t.textContent}」が縁のある箱になっている`)
+      if (!fig.querySelector("[data-git-branch-tag]")) bad.push("ブランチ図のブランチ名が見つからない")
+      // マージ・cherry-pick の行のアイコンは、持ってきた元のブランチの色(cherry-pick だけ墨だった)
+      for (const k of ["merge", "cherry-pick"]) {
+        const svg = fig.querySelector(`[data-git-kind="${k}"] svg`)
+        if (svg && getComputedStyle(svg).color === getComputedStyle(svg.parentElement).color) bad.push(`ブランチ図の ${k} の行のアイコンが元のブランチの色でない(文の色のまま)`)
+      }
     }
     return { bad, seen }
   }, deps)

@@ -791,7 +791,7 @@ section 見る
 
 ### ブランチ図
 
-`gitgraph` の囲みに、Mermaid の gitGraph と同じ語を1行に1つ書きます: `commit 説明`・`branch 名前`(作って移る)・`checkout 名前`・`merge 名前`・`cherry-pick コミットの説明`・`tag 名前`。`commit`・`merge`・`cherry-pick` の後ろに `| v1.2.0` と書くとタグを付けます(説明のない `commit` は文のない行になるので、check が知らせます)。最初のブランチは `main` です。コミットを上から順に1行ずつ並べ、ブランチを左のレーンにします(マージは二重丸、cherry-pick は破線の丸)。リリースの流れの説明に使います。
+`gitgraph` の囲みに、Mermaid の gitGraph と同じ語を1行に1つ書きます: `commit 説明`・`branch 名前`(作って移る)・`checkout 名前`・`merge 名前`・`cherry-pick コミットの説明`・`tag 名前`。`commit`・`merge`・`cherry-pick` の後ろに `| v1.2.0` と書くとタグを付けます(説明のない `commit` は文のない行になるので、check が知らせます)。最初のブランチは `main` です。コミットを上から順に1行ずつ並べ、ブランチを左のレーンにします(マージは二重丸、cherry-pick は破線の丸)。ブランチの始まりの行には、レーンの色の枝のアイコンと太字の名前が付きます(枠は付けません)。マージ・cherry-pick の行のアイコンは、持ってきた元のブランチの色です。リリースの流れの説明に使います。
 
 ```gitgraph
 commit 最初の版
