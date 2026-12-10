@@ -2336,6 +2336,11 @@ const checkArchFit = async ([file, width, height], page) => {
     await archs.first().locator(".react-flow__node-comp").first().waitFor({ timeout: 10000 }).catch(() => {})
     await until(() => page.locator("main").evaluate((m) => !m.querySelector('[data-block="arch"] .react-flow.invisible')), 5000)
   }
+  // 実装レビューの照合の印は構成図だけに出し、手順図の箱には出さない(手順を読むのに使わず、ガントの「済み」と同じ緑のチェックに読める)
+  if (spec.review?.items?.length) {
+    const inFlow = await page.locator("main").evaluate((m) => m.querySelectorAll("[data-flow-steps] .react-flow__node-comp [data-review]").length)
+    if (inFlow) failures.push(`${tag} 手順図の箱に実装レビューの照合の印が出る(${inFlow} 個)`)
+  }
   // checkArch は読み取るだけなので、最初の見え方の確かめ(置き換えの札を押す・説明に指を置く)より先に行う
   const same = `${file.split("/").pop().replace(/\.json$/, "")}.html`
   if (height === 1000 && archShared.has(same)) await checkArch([same, width], page)
