@@ -139,13 +139,8 @@
 }
 
 @layer base {
-  /* 日本語の文は文節の区切りで折る(既定では文字のどこでも折れ、「る。」だけ・「目/標」のような語の途中で次の行に落ちる)。
-     本文・カード・数値・表の見出し・ポップアップと、文の出る所すべてに効くよう根に置く。効かないブラウザでは今までどおり。
-     pretty は最後の行が「数。」のような1語だけにならないよう、前の行から語を送る */
   :root {
     color-scheme: light dark;
-    word-break: auto-phrase;
-    text-wrap: pretty;
   }
   :root[data-theme="light"] {
     color-scheme: light;
