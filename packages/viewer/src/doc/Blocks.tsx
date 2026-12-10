@@ -1,5 +1,5 @@
 import type { DocBlock, StatItem, TreeItem } from "@shinaps/devview-schema"
-import { File, Folder } from "lucide-react"
+import { CircleX, File, Folder, TriangleAlert, type LucideIcon } from "lucide-react"
 import { Fragment, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react"
 import { cn } from "@/lib/utils"
 import { Markdown } from "../components/Markdown"
@@ -38,6 +38,14 @@ const TONE = {
   bad: "text-err",
   warn: "text-mod",
 } as const
+/**
+ * 悪い・注意の数に添える印。良し悪しを数字の色だけで伝えると、色の見分けにくい人には緑と赤・橙が同じに見えるので、補足の頭に形でも示す。
+ * 良い数には付けない(ふつうの数と同じに読めてよい)
+ */
+const TONE_MARK: Partial<Record<keyof typeof TONE, { icon: LucideIcon; label: string }>> = {
+  bad: { icon: CircleX, label: "悪い" },
+  warn: { icon: TriangleAlert, label: "注意" },
+}
 
 /** 数値のカードの最小の幅(rem)と、カードの間(gap-3) */
 const STAT_MIN = 12
@@ -75,29 +83,44 @@ export function Stats({ items }: { items: StatItem[] }) {
     return () => ro.disconnect()
   }, [])
   const rows = statRows(items.length, fit)
+  // どの行も、いちばん枚数の多い行の幅でカードを割る(5枚を 3+2 にしたとき、2枚の行のカードだけ広くならないように)
+  const cols = Math.max(...rows)
   return (
     <div ref={ref} className="grid gap-3">
       {rows.map((count, r) => {
         const from = rows.slice(0, r).reduce((a, b) => a + b, 0)
         return (
-          <div key={r} data-stat-row className="grid gap-3" style={{ gridTemplateColumns: `repeat(${count}, minmax(0, 1fr))` }}>
+          <div key={r} data-stat-row className="grid gap-3" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
             {items.slice(from, from + count).map((x, i) => (
-              <div key={i} className="grid content-start gap-1 rounded-xl border border-line bg-panel px-4 py-3.5">
+              <div key={i} data-stat-tone={x.tone} className="grid content-start gap-1 rounded-xl border border-line bg-panel px-4 py-3.5">
                 <StatValue value={x.value} className={x.tone ? TONE[x.tone] : "text-ink"} />
                 <span className="text-sm font-medium">
                   <Markdown text={x.label} inline />
                 </span>
-                {x.note && (
-                  <span className="text-xs text-muted-foreground">
-                    <Markdown text={x.note} inline />
-                  </span>
-                )}
+                {/* 補足は説明より小さくする(同じ大きさだと、しきい値などの補足が説明と同じ重さに見える) */}
+                {(x.note || (x.tone && TONE_MARK[x.tone])) && <StatNote note={x.note} tone={x.tone} />}
               </div>
             ))}
           </div>
         )
       })}
     </div>
+  )
+}
+
+/** 数値のカードの補足。悪い・注意の数は、頭に形の印(× か !)を数字と同じ色で付ける */
+function StatNote({ note, tone }: { note?: string; tone?: keyof typeof TONE }) {
+  const mark = tone && TONE_MARK[tone]
+  const Icon = mark?.icon
+  return (
+    <span data-stat-note className="flex items-start gap-1 text-fine text-muted-foreground">
+      {mark && Icon && <Icon data-stat-mark={tone} strokeWidth={2.25} aria-label={mark.label} className={cn("mt-[0.2em] size-[1.1em] flex-none", TONE[tone!])} />}
+      {note && (
+        <span className="min-w-0">
+          <Markdown text={note} inline />
+        </span>
+      )}
+    </span>
   )
 }
 

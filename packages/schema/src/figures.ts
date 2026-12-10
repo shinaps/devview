@@ -26,7 +26,7 @@ export type PieSlice = { name: string; value: number }
 
 export type Figure =
   | { kind: "quadrant"; x: QuadrantAxis; y: QuadrantAxis; corners: { tr: string; tl: string; bl: string; br: string }; points: QuadrantPoint[] }
-  | { kind: "sankey"; unit: string; links: SankeyLink[] }
+  | { kind: "sankey"; title: string; unit: string; links: SankeyLink[] }
   | { kind: "pie"; donut: boolean; title: string; unit: string; percent: boolean; slices: PieSlice[] }
 
 /** ```pie の後ろに書ける言葉 */
@@ -99,6 +99,7 @@ function parseSankey(body: string[], issues: FigureIssue[]): Figure {
   // 流れの行の、囲みの中の行(知らせを書いた行に付ける)
   const lineOf = new Map<SankeyLink, number>()
   let unit = ""
+  let title = ""
   let head = false
   body.forEach((raw, k) => {
     if (!raw.trim()) return
@@ -106,6 +107,8 @@ function parseSankey(body: string[], issues: FigureIssue[]): Figure {
     if (!head && !links.length && c.length >= 3 && figureNum(c[2]) === null) {
       head = true
       unit = unitOf(c[2])
+      // 見出しの量の列の名前(「費用(万円)」の「費用」)は、図の名前(読み上げ)に使う
+      title = c[2].replace(SERIES_UNIT, "").trim()
       return
     }
     const v = figureNum(c[2])
@@ -138,7 +141,7 @@ function parseSankey(body: string[], issues: FigureIssue[]): Figure {
     const from = [...new Set(into.map((l) => l.from))]
     if (from.length > 1) issues.push({ line: lineOf.get(into[1]), message: `「${n}」には ${from.join("・")} からの流れが1つの節にまとまって入ります。元ごとに分けるなら「${from[0]}/${n}」のように、元の名前と / を前に付けます(図には「${n}」と出ます)` })
   }
-  return { kind: "sankey", unit, links }
+  return { kind: "sankey", title, unit, links }
 }
 
 /**

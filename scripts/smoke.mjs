@@ -3420,8 +3420,22 @@ const checkOrderHistory = async () => {
       newPill: e1.find((x) => x.dataset.change === "new")?.textContent ?? "",
       removedStruck: (() => { const x = e1.find((y) => y.dataset.change === "removed")?.querySelector("code"); return x ? getComputedStyle(x).textDecorationLine : "" })(),
       headers: e2?.querySelector("[data-error-headers]")?.textContent ?? "",
+      // 返すヘッダはエラーの下に字下げした1行ずつ(エラーの文と同じ段落に流さない)
+      headerLines: e2?.querySelectorAll("[data-error-headers] > li[data-error-header]").length ?? 0,
+      // メソッドの札は色で分けない(GET・POST の色に意味を持たせない)。本文の文字と同じ色
+      methodTone: (() => { const m = card("E-1")?.querySelector("[data-method]"); return m ? [getComputedStyle(m).color, getComputedStyle(document.querySelector("main article")).color] : [] })(),
+      // 同じカードの受け取る・返す項目の表は、型・説明の列の左端がそろう
+      cols: ["E-1", "E-2"].map((id) => {
+        const lists = [...(card(id)?.querySelectorAll("[data-fields]") ?? [])]
+        const left = (i) => [...new Set(lists.flatMap((l) => [...l.querySelectorAll(`tbody > tr > td:nth-child(${i})`)].map((c) => Math.round(c.getBoundingClientRect().left))))]
+        return { id, lists: lists.length, type: left(2), desc: left(3) }
+      }),
     }
   })
+  if (errs.headerLines < 1) fail("エラーの返すヘッダが、エラーの下の字下げした行で出ない")
+  if (errs.methodTone.length && errs.methodTone[0] !== errs.methodTone[1]) fail(`メソッドの札に色が付く(${errs.methodTone.join(" / ")})`)
+  for (const c of errs.cols.filter((x) => x.lists > 1)) if (c.type.length !== 1 || c.desc.length !== 1) fail(`${c.id} のカードで、受け取る・返す項目の表の列の左端がそろわない(型 ${c.type.join(", ")} / 説明 ${c.desc.join(", ")})`)
+  if (!errs.cols.some((x) => x.lists > 1)) fail("受け取る・返す項目の表が2つ以上あるカードが見つからない(列がそろうかを確かめられない)")
   if (errs.method !== "ANY") fail(`すべてのメソッドの API の札が ANY にならない(${errs.method})`)
   if (!errs.newPill.includes("新規") || !errs.removedStruck.includes("line-through")) fail(`エラーの新規・削除の区分が出ない(${errs.newPill} / ${errs.removedStruck})`)
   if (!errs.headers.includes("Retry-After") || !errs.headers.includes("integer")) fail(`エラーの返すヘッダが出ない(${errs.headers})`)
@@ -4457,7 +4471,7 @@ const checkData = async () => {
     const orders = card("orders")
     const field = (n) => orders?.querySelector(`[data-field="${n}"]`)
     const was = field("ordered_at")?.querySelector("[data-was]")
-    const tone = (k) => { const e = card("events")?.querySelector(`[data-key="${k}"] > *`) ?? card("expenses")?.querySelector(`[data-key="${k}"] > *`); return e ? `${getComputedStyle(e).backgroundColor} ${getComputedStyle(e).color}` : "" }
+    const tone = (k) => { const e = card("events")?.querySelector(`[data-key="${k}"] > * > *`) ?? card("expenses")?.querySelector(`[data-key="${k}"] > * > *`); return e ? `${getComputedStyle(e).backgroundColor} ${getComputedStyle(e).color}` : "" }
     return {
       cards: cards.length,
       store: cards.map((c) => text(c, "[data-store]")),
@@ -4471,8 +4485,8 @@ const checkData = async () => {
       erRet: text(box("expenses"), "[data-retention]"),
       erKeys: text(box("expenses"), '[data-col="expense_no"] [data-keys]'),
       erSplitDesc: text(box("daily_spend"), '[data-cell="after:expense_count"] [data-col-desc]'),
-      // 列ごとの左端: どのカードのどの行でも同じ値になるはず
-      cols: [2, 3, 4].map((i) => [...new Set(cards.flatMap((c) => left(c, i)))]),
+      // 列ごとの左端: 同じ埋め込みに並べたカードは、どのカードのどの行でも同じ値になるはず(ほかの埋め込みのカードには合わせない)
+      groups: [...document.querySelectorAll('main article [data-block="embed"]')].map((g) => [...g.querySelectorAll(":scope [data-ref]")].filter((c) => c.querySelector("[data-field]"))).filter((cs) => cs.length > 1).map((cs) => [2, 3, 4].map((i) => [...new Set(cs.flatMap((c) => left(c, i)))])),
       // 複合主キーの列から引く外部キーは1対多(「N」)
       erLine: [...document.querySelectorAll('main [data-block="er"] [data-rel="expenses.user_id"] text')].map((t) => t.textContent),
       // テーブルのカードの列の変更前: 型は「~~DATE~~ → TIMESTAMP」、足した・外したキーは札に「追加」「削除」
@@ -4481,12 +4495,19 @@ const checkData = async () => {
       wasText: was?.textContent ?? "",
       added: field("order_id")?.querySelector('[data-key-change="added"]')?.textContent ?? "",
       removed: field("status")?.querySelector('[data-key-change="removed"]')?.textContent ?? "",
-      removedStruck: (() => { const e = field("status")?.querySelector('[data-key-change="removed"] [data-key] > *'); return e ? getComputedStyle(e).textDecorationLine : "" })(),
+      removedStruck: (() => { const e = field("status")?.querySelector('[data-key-change="removed"] [data-key] > * > *'); return e ? getComputedStyle(e).textDecorationLine : "" })(),
+      // 足した・外した札の印は、ほかの所と同じ新規・削除のピル
+      markPills: [...(orders?.querySelectorAll("[data-key-change] [data-slot=badge]:not([data-key] *)") ?? [])].map((e) => e.textContent),
       // 分割・クラスタの要約の行(クラスタは列の並びの順)と、PART・CLUSTER・PK の札の色の違い
       layoutPart: [...(orders?.querySelectorAll('[data-layout] [data-layout-key="PART"] code') ?? [])].map((e) => e.textContent),
       layoutCluster: [...(orders?.querySelectorAll('[data-layout] [data-layout-key="CLUSTER"] code') ?? [])].map((e) => e.textContent),
       layoutText: orders?.querySelector("[data-layout]")?.textContent ?? "",
       tones: ["PART", "CLUSTER", "PK"].map(tone),
+      // 変えていないテーブル・API に「既存」と書かない(印は変えた所にだけ付ける)
+      plain: [...document.querySelectorAll("main article [data-ref] span")].filter((b) => b.childElementCount === 0 && b.textContent.trim() === "既存").length,
+      // 列の幅は、同じ埋め込みのカードの中身だけで決める(文書のほかのテーブルの長い型に引かれて、型の列が広がり説明の列が狭まらないように)。
+      // 型の中身の違う別々の埋め込みの expenses と events は、型の列の幅が違う(文書全体で1つの幅にそろえない)
+      typeCol: ["expenses", "events"].map((n) => { const td = card(n)?.querySelector("[data-field] > td:nth-child(2)"); return td ? Math.round(td.getBoundingClientRect().width) : 0 }),
       // カードの表は、カードの幅からはみ出さない
       overflow: cards.filter((c) => c.scrollWidth > c.clientWidth + 0.5).map((c) => c.dataset.ref),
     }
@@ -4494,13 +4515,17 @@ const checkData = async () => {
   if (r.cards !== 4) fail(`テーブルのカードが4枚出ない(${r.cards})`)
   if (r.store.join(" ") !== "raw clean clean clean") fail(`カードの見出しに置き場所の名前が出ない(${r.store.join(" / ")})`)
   if (r.wasOld !== "DATE" || !r.wasStruck.includes("line-through") || !r.wasText.includes("TIMESTAMP")) fail(`テーブルのカードで、変えた型が「~~DATE~~ → TIMESTAMP」で出ない(${r.wasText} / ${r.wasStruck})`)
-  if (!r.added.includes("CLUSTER") || !r.added.includes("追加")) fail(`足したキーの札に「追加」が出ない(${r.added})`)
+  if (!r.added.includes("クラスタ") || !r.added.includes("新規")) fail(`足したキーの札に「新規」のピルが出ない(${r.added})`)
   if (!r.removed.includes("IDX") || !r.removed.includes("削除") || !r.removedStruck.includes("line-through")) fail(`外したキーの札が取り消し線と「削除」で出ない(${r.removed} / ${r.removedStruck})`)
-  // 要約の札は表の札と同じ文字(PART・CLUSTER)
-  if (r.layoutPart.join(" ") !== "ordered_at" || r.layoutCluster.join(" ") !== "shop_id order_id" || !r.layoutText.includes("PART") || !r.layoutText.includes("CLUSTER")) fail(`分割・クラスタの要約の行が「PART ordered_at / CLUSTER shop_id → order_id」にならない(${r.layoutText})`)
-  if (new Set(r.tones).size !== 3 || r.tones.some((t) => !t)) fail(`PART・CLUSTER・PK の札が別の色で出ない(${r.tones.join(" / ")})`)
+  // 要約の札は表の札と同じ文字(パーティション・クラスタ。略号として通じない PART・CLUSTER は日本語で書く)
+  if (r.layoutPart.join(" ") !== "ordered_at" || r.layoutCluster.join(" ") !== "shop_id order_id" || !r.layoutText.includes("パーティション") || !r.layoutText.includes("クラスタ")) fail(`分割・クラスタの要約の行が「パーティション ordered_at / クラスタ shop_id → order_id」にならない(${r.layoutText})`)
+  // 札は色で分けない(意味のない色分けをしない。どの札も同じ灰色)
+  if (new Set(r.tones).size !== 1 || r.tones.some((t) => !t)) fail(`パーティション・クラスタ・PK の札の色がそろわない(${r.tones.join(" / ")})`)
+  if (r.markPills.sort().join(" ") !== "削除 新規") fail(`足した・外した札の印が新規・削除のピルで出ない(${r.markPills.join(" ")})`)
   if (r.overflow.length) fail(`テーブルのカードの表がカードからはみ出す(${r.overflow.join(", ")})`)
-  if (!r.tags.includes("PART") || !r.tags.includes("CLUSTER")) fail(`PART・CLUSTER の札が出ない(${r.tags.join(" ")})`)
+  if (r.plain) fail(`変えていないテーブルに「既存」と出る(${r.plain} 個)`)
+  if (!r.typeCol[0] || r.typeCol[0] === r.typeCol[1]) fail(`テーブルのカードの型の列が、ほかの埋め込みのテーブルの型の幅に引かれる(expenses ${r.typeCol[0]}px・events ${r.typeCol[1]}px)`)
+  if (!r.tags.includes("パーティション") || !r.tags.includes("クラスタ")) fail(`パーティション・クラスタの札が出ない(${r.tags.join(" ")})`)
   if (r.composite.length !== 2 || !r.composite.every((t) => t.includes("複合"))) fail(`複合主キーの列の PK の札に「複合」が出ない(${r.composite.join(" / ")})`)
   if (r.single) fail("1列だけの主キーにも「複合」が出る")
   if (!r.cardDesc.includes("支出1件が1行") || !r.cardRet.includes("無期限")) fail(`カードにテーブルの説明・保持期限が出ない(${r.cardDesc} / ${r.cardRet})`)
@@ -4509,7 +4534,8 @@ const checkData = async () => {
   if (!r.erKeys.includes("複合")) fail(`ER 図で複合主キーだと分からない(${r.erKeys})`)
   if (r.erSplitDesc !== "その日の支出の件数") fail(`左右に分けた ER 図の箱で、列の説明が変更後の側に出ない(${r.erSplitDesc})`)
   const names = ["型", "札", "説明"]
-  r.cols.forEach((xs, i) => xs.length !== 1 && fail(`カードどうしで${names[i]}の列の左端がそろわない(${xs.join(", ")}px)`))
+  if (!r.groups.length) fail("テーブルのカードを2枚以上並べた埋め込みがない(列がそろうかを確かめられない)")
+  for (const g of r.groups) g.forEach((xs, i) => xs.length !== 1 && fail(`同じ埋め込みのカードどうしで${names[i]}の列の左端がそろわない(${xs.join(", ")}px)`))
   if (!r.erLine.includes("N")) fail(`複合主キーの列から引く外部キーが1対多で描かれない(${r.erLine.join(" ")})`)
   await ctx.close()
 }
@@ -4527,7 +4553,7 @@ const checkText = async (file, [width, zoom]) => {
     const bad = []
     const box = (e) => e.getBoundingClientRect()
     const hit = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5
-    const counts = { chart: 0, trace: 0, table: 0, stat: 0, chip: 0, h2: 0, inlineChip: 0, statRow: 0, toc: 0, tableFit: 0, stateLabel: 0, tocPhrase: 0, compareTrace: 0, paraEdge: 0 }
+    const counts = { chart: 0, trace: 0, table: 0, stat: 0, chip: 0, h2: 0, inlineChip: 0, statRow: 0, statMark: 0, toc: 0, tableFit: 0, stateLabel: 0, tocPhrase: 0, compareTrace: 0, paraEdge: 0 }
     // 文字ごとの行に分ける(行の高さの半分より縦に離れていれば別の行)
     const lines = (root) => {
       const out = []
@@ -4593,7 +4619,7 @@ const checkText = async (file, [width, zoom]) => {
       const grid = box(fig.querySelector(":scope > :not([data-figure-bar])"))
       for (const v of fig.querySelectorAll("[data-span-ms]")) if (box(v).right > grid.right + 0.5) bad.push(`トレースの長さ「${v.textContent}」が枠の右で切れる(${Math.round(box(v).right - grid.right)}px)`)
     }
-    for (const cell of document.querySelectorAll("main article [data-table] > div > table :is(th, td)")) {
+    for (const cell of document.querySelectorAll("main article [data-table] table :is(th, td)")) {
       counts.table++
       const ls = lines(cell)
       const text = cell.textContent.replace(/\s/g, "")
@@ -4658,6 +4684,12 @@ const checkText = async (file, [width, zoom]) => {
       counts.statRow += sizes.length
       if (sizes.includes(1) && sizes.some((n) => n > 1)) bad.push(`数値のカードの行に1枚だけの行がある(${sizes.join("+")})`)
       if (g.querySelector("[data-expand]")) bad.push("数値のカードに大きく見るボタンがある")
+      // 悪い・注意の数は、色だけでなく形の印でも分かる(色の見分けにくい読み手にも届く)
+      counts.statMark += g.querySelectorAll('[data-stat-tone="bad"] [data-stat-mark="bad"], [data-stat-tone="warn"] [data-stat-mark="warn"]').length
+      for (const c of g.querySelectorAll('[data-stat-tone="bad"], [data-stat-tone="warn"]')) if (!c.querySelector(`[data-stat-mark="${c.dataset.statTone}"]`)) bad.push(`数値のカード「${c.querySelector("[data-stat-value]")?.textContent}」の${c.dataset.statTone === "bad" ? "悪い" : "注意"}に形の印がない`)
+      // 枚数の少ない行のカードも、ほかの行と同じ幅
+      const widths = new Set([...g.querySelectorAll("[data-stat-row] > *")].map((c) => Math.round(box(c).width)))
+      if (widths.size > 1) bad.push(`数値のカードの幅が行によって違う(${[...widths].join(", ")}px)`)
     }
     // 目次の項目は、折り返しても1文字だけの行を作らない
     const toc = document.querySelector('nav[aria-label="目次"]')
@@ -4701,7 +4733,7 @@ const checkText = async (file, [width, zoom]) => {
     }
     // 表は本文の列の幅に収まる(横にスクロールしない)。列の幅は固定で配るので、セルの中身が隣のセルへはみ出していないかも見る
     for (const t of document.querySelectorAll("main article [data-table]")) {
-      const scroller = t.firstElementChild
+      const scroller = t.firstElementChild?.firstElementChild
       if (!scroller?.querySelector("table")) continue
       counts.tableFit++
       if (scroller.scrollWidth > scroller.clientWidth + 0.5) bad.push(`表(列「${scroller.querySelector("th")?.textContent}」から始まる)が本文の列から ${Math.round(scroller.scrollWidth - scroller.clientWidth)}px はみ出す`)
@@ -5220,7 +5252,7 @@ const checkStacked = async () => {
     if (r.stacked.areas !== 5 || r.stacked.total !== 1) fail(`積み上げの面が系列の数だけないか、合計の線がない(面 ${r.stacked.areas}・合計 ${r.stacked.total})`)
     if (r.stacked.low !== 0) fail(`積み上げの縦軸が 0 から始まらない(一番下の目盛り ${r.stacked.low})`)
     // 凡例は面の重なりと同じ上からの順(合計、一番上の開発環境 … 一番下の計算)
-    if (!/^合計開発環境S3NATDB計算/.test(r.stacked.legend.replace(/\s/g, ""))) fail(`積み上げの凡例が面の重なりの順でない(${r.stacked.legend})`)
+    if (!/^(単位万円)?合計開発環境S3NATDB計算/.test(r.stacked.legend.replace(/\s/g, ""))) fail(`積み上げの凡例が面の重なりの順でない(${r.stacked.legend})`)
     const chart = page.locator('main article [data-block="chart"]').filter({ has: page.locator("[data-chart-area]") }).first()
     await chart.scrollIntoViewIfNeeded()
     const band = await chart.evaluate((el) => { const b = [...el.querySelectorAll('svg rect[fill="transparent"]')].at(-1).getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2] })
@@ -5229,6 +5261,9 @@ const checkStacked = async () => {
     const tip = await chart.evaluate((el) => el.querySelector('[role="tooltip"]')?.textContent ?? "")
     // 2026-11 の合計は 380 + 170 + 110 + 90 + 70 = 820
     if (!tip.includes("合計: 820万円") || !["計算", "DB", "NAT", "S3", "開発環境"].every((n) => tip.includes(n))) fail(`積み上げの吹き出しに合計と全系列が出ない(${tip})`)
+    // 吹き出しは面の上に重ねず、描く範囲の上に出す(読んでいる月の面を隠さない)
+    const over = await chart.evaluate((el) => { const t = el.querySelector('[role="tooltip"]').getBoundingClientRect(); const grid = Math.min(...[...el.querySelectorAll("svg line.stroke-grid")].map((l) => l.getBoundingClientRect().top)); return [Math.round(t.bottom), Math.round(grid)] })
+    if (over[0] > over[1] + 1) fail(`積み上げの吹き出しが面の上に重なる(吹き出しの下端 ${over[0]}・描く範囲の上端 ${over[1]})`)
   }
   await ctx.close()
 }
@@ -5264,7 +5299,10 @@ const checkThreshold = async (scheme) => {
           top: Math.min(...grid),
           bottom: Math.max(...grid),
           ys,
-          limits: [...svg.querySelectorAll("[data-limit-line]")].map((l) => ({ y: box(l).top + box(l).height / 2, dash: l.getAttribute("stroke-dasharray") })),
+          limits: [...svg.querySelectorAll("[data-limit-line]")].map((l) => ({ y: box(l).top + box(l).height / 2, dash: l.getAttribute("stroke-dasharray"), side: l.dataset.limitLine, stroke: getComputedStyle(l).stroke })),
+          limitLabels: [...svg.querySelectorAll("[data-limit-label] text")].map((t) => ({ y: box(t).top + box(t).height / 2, fill: getComputedStyle(t).fill, text: t.textContent })),
+          // 同じ点の同じ値のラベルは1つ(見込みの線の始まりのように、2本の系列が同じ点を通っても2つ重ねない)
+          valueKeys: [...svg.querySelectorAll("[data-chart-value]")].map((v) => `${Math.round(box(v).left + box(v).width / 2)}:${v.textContent}`),
           dashes: [...svg.querySelectorAll("[data-chart-line]")].map((l) => l.getAttribute("stroke-dasharray") ?? ""),
           danger: [...svg.querySelectorAll("[data-limit-danger]")].map((d) => ({ side: d.dataset.limitDanger, top: box(d).top, bottom: box(d).bottom })),
           values: svg.querySelectorAll("[data-chart-value]").length,
@@ -5274,11 +5312,36 @@ const checkThreshold = async (scheme) => {
         }
       })
       const name = fig.querySelector("[data-chart-axis-name]")
-      return { legend: fig.querySelector("[data-chart-legend]")?.textContent ?? "", ticks: [...fig.querySelectorAll("[data-chart-tick]")].map((t) => t.textContent), axisName: name && { text: name.textContent, top: box(name).top }, panels }
+      const legend = fig.querySelector("[data-chart-legend]")
+      return {
+        unitHead: legend ? [!!legend.querySelector("[data-chart-unit]"), legend.firstElementChild?.matches("[data-chart-unit]") ?? false] : [false, false],
+        // 値はキーボードと読み上げでも届くよう、視覚的に隠した表にもある
+        valueTable: !!fig.closest('[data-block="chart"]')?.querySelector("table[data-value-table]"),
+        legend: legend?.textContent ?? "", ticks: [...fig.querySelectorAll("[data-chart-tick]")].map((t) => t.textContent), axisName: name && { text: name.textContent, top: box(name).top }, panels }
     })
   })
   const charts = r.filter((c) => c.panels.some((p) => p.limits.length))
   if (!charts.length) fail("しきい値のあるグラフが見つからない")
+  const err = await page.evaluate(() => { const e = document.createElement("span"); e.style.color = "var(--color-err)"; document.body.append(e); const c = getComputedStyle(e).color; e.remove(); return c })
+  for (const c of r) {
+    if (!c.valueTable) fail(`「${c.legend}」のグラフに、値を読み上げで届ける隠した表がない`)
+    // 単位は図に1回、凡例の頭に「単位 万円」で出す
+    if (c.unitHead[0] && !c.unitHead[1]) fail(`「${c.legend}」の単位が凡例の頭にない`)
+    for (const p of c.panels) {
+      const dup = p.valueKeys.filter((k, i) => p.valueKeys.indexOf(k) !== i)
+      if (dup.length) fail(`「${c.legend}」で同じ点の同じ値のラベルが重なる(${dup.join(", ")})`)
+      // 赤は危険な側を書いたしきい値だけ(側のないしきい値は目安なので、赤で警告しない)。側があるかは、線に接する危険な側の網があるかで見る
+      const sided = (y) => p.danger.some((d) => Math.abs((d.side === "above" ? d.bottom : d.top) - y) <= 1.5)
+      for (const l of p.limits) if (!sided(l.y) && l.stroke === err) fail(`「${c.legend}」の危険な側のないしきい値の線が赤い`)
+      for (const t of p.limitLabels) {
+        const near = p.limits.reduce((a, l) => (!a || Math.abs(l.y - t.y) < Math.abs(a.y - t.y) ? l : a), null)
+        if (near && !sided(near.y) && t.fill === err) fail(`「${c.legend}」の危険な側のないしきい値のラベル「${t.text}」が赤い`)
+      }
+    }
+  }
+  if (!r.some((c) => c.unitHead[1])) fail("凡例の頭に単位が出るグラフが見つからない")
+  // 年月の横軸は「7月」と月で書く(「2026-07」のまま出さない)
+  if (!r.some((c) => c.ticks.includes("7月")) || r.some((c) => c.ticks.some((t) => /^\d{4}-\d{2}$/.test(t)))) fail(`年月の横軸が「7月」の形で出ない(${r.map((c) => c.ticks.slice(0, 2).join(",")).join(" / ")})`)
   for (const c of charts)
     for (const p of c.panels) {
       for (const l of p.limits) {
@@ -5316,7 +5379,8 @@ const checkThreshold = async (scheme) => {
     await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2)
     await until(() => fig.evaluate((el) => !!el.querySelector('[role="tooltip"]')))
     const tip = await fig.evaluate((el) => el.querySelector('[role="tooltip"] [data-chart-margin]')?.textContent ?? "")
-    if (tip !== "余裕 0.2%") fail(`吹き出しにしきい値までの余裕が出ない(${tip || "なし"})`)
+    // % どうしの差は「ポイント」と書く(0.2% の差と読み違えないように)
+    if (tip !== "余裕 0.2 ポイント") fail(`吹き出しにしきい値までの余裕が「余裕 0.2 ポイント」と出ない(${tip || "なし"})`)
   }
   // 大きく見ても、凡例・軸の名前・横軸の目盛りがダイアログの中に入る(長い凡例が折り返しても下が切れない)
   if (workers) {
@@ -5407,8 +5471,24 @@ const checkWaterfall = async (scheme, shared) => {
       // 8本の内訳が 1280px の本文の列に横に送らずに入り、項目の名前が取り分からはみ出さない
       scroll: [fig.scrollWidth, fig.clientWidth],
       spilled: [...fig.querySelectorAll("[data-wf-label]")].filter((l) => l.scrollWidth > l.clientWidth + 0.5).map((l) => l.textContent),
+      // 項目の名前は語の切れ目でだけ折る(「予約インス/タンス」と語の中で折らない)。折れた所の前後の文字が同じ語に入っていれば語の中で折れている
+      midWord: [...fig.querySelectorAll("[data-wf-label]")].flatMap((l) => {
+        const tops = []
+        const walk = document.createTreeWalker(l, NodeFilter.SHOW_TEXT)
+        for (let t; (t = walk.nextNode()); ) for (let i = 0; i < t.length; i++) { const rg = document.createRange(); rg.setStart(t, i); rg.setEnd(t, i + 1); tops.push(Math.round(rg.getBoundingClientRect().top)) }
+        const text = l.textContent
+        const ends = new Set([...new Intl.Segmenter("ja", { granularity: "word" }).segment(text)].map((x) => x.index))
+        return tops.flatMap((y, i) => (i > 0 && y > tops[i - 1] + 2 && !ends.has(i) ? [`${text.slice(0, i)}/${text.slice(i)}`] : []))
+      }),
+      // 減少の棒は、折れ線の1つ目の系列の色(青)と別の色(同じ文書で「青 = 減少」と「青 = 系列1」が混ざらない)
+      series1: (() => { const e = document.createElement("span"); e.style.color = "var(--color-series-1)"; fig.append(e); const c = getComputedStyle(e).color; e.remove(); return c })(),
       panel: getComputedStyle(fig).backgroundColor,
-      total: tr && { weight: Number(getComputedStyle(td).fontWeight), top: parseFloat(getComputedStyle(tr).borderTopWidth) },
+      total: tr && {
+        weight: Number(getComputedStyle(td).fontWeight),
+        top: parseFloat(getComputedStyle(tr).borderTopWidth),
+        // 短い内訳表は、表も枠も中身の幅に縮める(本文の列いっぱいに広げると、数が名前から遠く離れ、右に空いた箱が残る)
+        frame: (() => { const t = tr.closest("table"), f = t.parentElement, col = tr.closest("[data-table]"); return [box(t).width, box(f).width, box(col).width].map(Math.round) })(),
+      },
     }
   })
   await ctx?.close()
@@ -5416,6 +5496,8 @@ const checkWaterfall = async (scheme, shared) => {
   if (r.low !== 0) fail(`縦軸が 0 から始まらない(一番下の目盛り ${r.low})`)
   if (r.scroll[0] > r.scroll[1] + 1) fail(`${r.bars.length}本の棒が枠に収まらず、最後の棒が切れる(scrollWidth ${r.scroll[0]}・clientWidth ${r.scroll[1]})`)
   if (r.spilled.length) fail(`項目の名前が棒の取り分からはみ出す: ${r.spilled.join("・")}`)
+  if (r.midWord.length) fail(`項目の名前が語の途中で折れる: ${r.midWord.join("・")}`)
+  if (r.bars.some((b) => b.dir === "down" && b.fill === r.series1)) fail("減少の棒が折れ線の1つ目の系列と同じ色(青)")
   const near = (a, b) => Math.abs(a - b) <= 1.5
   r.bars.forEach((b, i) => {
     if (b.kind === "level" && !near(b.bottom, r.zero)) fail(`${r.labels[i]} の棒(開始・合計)が 0 の線から立たない`)
@@ -5433,8 +5515,23 @@ const checkWaterfall = async (scheme, shared) => {
     if (!near(l.y, after) || !near(l.left, a.right) || !near(l.right, b.left)) fail(`${r.labels[j]} から ${r.labels[j + 1]} へのつなぐ線が、前の棒の頂から次の棒へ引かれない`)
   })
   if (r.values !== r.bars.length) fail(`値のラベルが ${r.values} 個(棒は ${r.bars.length} 本)`)
+  // 棒に指を置くと、ほかのグラフと同じ吹き出しで「名前 増減(前 → 後)」が出る
+  if (!ctx) {
+    const bar = page.locator('main article [data-waterfall] [data-wf-bar="delta"]').first()
+    await bar.scrollIntoViewIfNeeded()
+    await bar.hover({ force: true })
+    const read = () => page.evaluate(() => document.querySelector('main article [data-waterfall] [role="tooltip"]')?.textContent ?? "")
+    await until(async () => !!(await read()))
+    const tip = await read()
+    if (!/NAT 削減.*−18.*120 → 102/.test(tip)) fail(`増減の棒に指を置いても、吹き出しに「NAT 削減 −18(120 → 102)」が出ない(${tip || "なし"})`)
+    await page.mouse.move(0, 0)
+  }
   if (!r.total) fail("合計の行のある表に、合計の行の印(data-total-row)がない")
-  else if (r.total.weight < 600 || r.total.top < 2) fail(`合計の行が太字でないか、上の線が引かれない(太さ ${r.total.weight}・上の線 ${r.total.top}px)`)
+  else {
+    if (r.total.weight < 600 || r.total.top < 2) fail(`合計の行が太字でないか、上の線が引かれない(太さ ${r.total.weight}・上の線 ${r.total.top}px)`)
+    const [table, frame, col] = r.total.frame
+    if (!(table < col * 0.7) || Math.abs(frame - table) > 3) fail(`短い内訳表が中身の幅に縮まないか、枠が表の幅に縮まない(表 ${table}・枠 ${frame}・本文の列 ${col}px)`)
+  }
 }
 
 const checkWriter = async (shared) => {
