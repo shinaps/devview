@@ -30,11 +30,12 @@ const THEME = createCssVariablesTheme({
     "token-string": "var(--color-new)",
     "token-string-expression": "var(--color-new)",
     "token-comment": "var(--color-faint)",
-    "token-keyword": "var(--color-primary)",
+    // キーワードは墨(色相のある主色を持たない)。色は文字列・定数・関数・引数で付ける
+    "token-keyword": "var(--color-ink)",
     "token-parameter": "var(--color-code-param)",
     "token-function": "var(--color-code-fn)",
     "token-punctuation": "var(--color-muted-foreground)",
-    "token-link": "var(--color-primary)",
+    "token-link": "var(--color-ink)",
   },
 })
 

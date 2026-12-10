@@ -37,18 +37,27 @@ export function useWidth(ref: RefObject<HTMLElement | null>, initial = 720) {
   return w
 }
 
+/** 日本語の語の切れ目。図のラベルを語の途中(「インス/タンス」「半/分」)で折らないために使う */
+const SEGMENTER = typeof Intl !== "undefined" && "Segmenter" in Intl ? new Intl.Segmenter("ja", { granularity: "word" }) : null
+/** 語の後ろに付く句読点・閉じ括弧・助詞のような1字は、前の語から離さない(行の頭に「。」や「)」が来ないように) */
+const STICK = /^[、。,.)）」』\]］・ー]+$/
+
+/** ラベルを折ってよい切れ目で分けた語(空白・英単語の境・日本語は Intl.Segmenter の語)。句読点・閉じ括弧は前の語に付ける */
+export function labelWords(text: string): string[] {
+  const raw = SEGMENTER ? [...SEGMENTER.segment(text)].map((x) => x.segment) : (text.match(/[A-Za-z0-9_.\-/()%+:]+\s*|\s+|./gu) ?? [text])
+  return raw.reduce<string[]>((a, t) => (a.length && STICK.test(t) ? [...a.slice(0, -1), a[a.length - 1] + t] : [...a, t]), [])
+}
+
 /**
  * 図のラベルを、幅 max に入るように行に分ける(図のラベルだけは折ってよい。文は行末まで流す)。
- * 空白があればそこで、日本語のように空白のない文は1字ずつ詰めて折る。「…」で切らない(全部の字を出す)。
- * phrases なら日本語は文節の切れ目(かなの送りや助詞の後)だけで折る(「半/分にする」のように語の途中で折れると、2つの語に読める)
+ * 語の切れ目(空白・英単語の境・日本語は Intl.Segmenter の語)でだけ折る。1語で max を超える語だけ字で折る。「…」で切らない(全部の字を出す)
+ * phrases なら日本語は文節の切れ目(かなの送りや助詞の後)だけで折る(象限図のラベル。語の切れ目より粗く、2つの語に読める折れ方を避ける)
  */
 export function wrapLabel(text: string, max: number, size: number, weight = 400, phrases = false): string[] {
   if (cssWidth(text, size, weight) <= max) return [text]
   const lines: string[] = []
   let cur = ""
-  // 英単語は途中で切らない(1語が max を超えるときだけ字で折る)。日本語は字ごとに折れる
-  const tokens = (phrases ? phraseTokens(text) : text.match(/[A-Za-z0-9_.\-/()%+:]+\s*|\s+|./gu)) ?? [text]
-  for (const t of tokens) {
+  for (const t of phrases ? phraseTokens(text) : labelWords(text)) {
     const next = cur + t
     if (!cur || cssWidth(next.trimEnd(), size, weight) <= max) {
       cur = next
@@ -152,13 +161,13 @@ export function TipRow({ c, children, strong }: { c?: string; children: ReactNod
   )
 }
 
-/** 凡例(```chart の凡例と同じ並べ方。色の四角と名前を折り返して並べる) */
+/** 凡例(```chart の凡例と同じ並べ方。色の四角と名前を折り返して並べる)。面・棒・区切りの見本は角の小さい四角にする(角の丸い見本は点に見え、面の見本と読めない) */
 export function Legend({ items, className }: { items: { name: string; c: string; note?: string }[]; className?: string }) {
   return (
     <div data-figure-legend className={cn("flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground", className)}>
       {items.map((x, i) => (
         <span key={i} className="inline-flex items-center gap-1.5">
-          <span className="size-2.5 rounded-sm" style={{ background: x.c }} aria-hidden="true" />
+          <span className="size-2.5 rounded-[2px]" style={{ background: x.c }} aria-hidden="true" />
           {x.name}
           {x.note && <span className="text-faint tabular-nums">{x.note}</span>}
         </span>
@@ -171,3 +180,31 @@ type Box = { x: number; y: number; w: number; h: number }
 /** 2つの箱が gap より近いか(ラベルどうしを重ねない・くっつけないための確かめ) */
 export const hits = (a: Box, b: Box, gap = 2) => a.x < b.x + b.w + gap && b.x < a.x + a.w + gap && a.y < b.y + b.h + gap && b.y < a.y + a.h + gap
 export type { Box }
+
+/**
+ * 図の値を、読み上げとキーボードで読める表にして図の後ろに置く(画面には出さない)。図の値はホバーの吹き出しでしか出ないので、
+ * それだけでは指を置けない人に値が届かない
+ */
+export function ValueTable({ caption, head, rows }: { caption: string; head: string[]; rows: (string | number)[][] }) {
+  return (
+    <table data-value-table className="sr-only">
+      <caption>{caption}</caption>
+      <thead>
+        <tr>
+          {head.map((h, i) => (
+            <th key={i} scope="col">
+              {h}
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((r, i) => (
+          <tr key={i}>
+            {r.map((c, j) => (j ? <td key={j}>{c}</td> : <th key={j} scope="row">{c}</th>))}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  )
+}

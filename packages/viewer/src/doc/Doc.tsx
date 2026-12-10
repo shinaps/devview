@@ -28,7 +28,7 @@ import { Gantt } from "./Gantt"
 import { Journey } from "./Journey"
 import { GitGraph } from "./GitGraph"
 import { Figure } from "./figures"
-import { BucketCard, TableCard } from "./Data"
+import { BucketCard, CardGroupProvider, TableCard } from "./Data"
 import { ImpactCard } from "./Impacts"
 import { FocusCard, ReviewList, ReviewSummary } from "./Review"
 import { EndpointCard, FlowBlock, RouteGraph, routeGraph } from "./Flow"
@@ -337,7 +337,7 @@ function Embeds({ ids }: { ids: string[] }) {
       <Part key={g.ids.join(" ")} name="embed" id={g.ids.join(" ")} className="text-sm leading-normal [&>*:last-child]:mb-0">
         <RouteGraph.Provider value={routeGraph(g.ids.map((id) => model.endpoints.get(id)))}>
           {/* 操作のボタンは1つの部品に1組。並べた要素のうち最初の要素の見出しの行に置く */}
-          {g.ids.map((id, k) => (k ? <NoTools key={id}><Embed id={id} /></NoTools> : <Embed key={id} id={id} />))}
+          <CardGroupProvider ids={g.ids}>{g.ids.map((id, k) => (k ? <NoTools key={id}><Embed id={id} /></NoTools> : <Embed key={id} id={id} />))}</CardGroupProvider>
         </RouteGraph.Provider>
       </Part>
     ),
@@ -459,7 +459,7 @@ function QuestionCard({ id }: { id: string }) {
   const q = model.questions.get(id)!
   const reason = q.reason && (
     <span data-reason className="flex gap-1.5">
-      <Lightbulb aria-hidden="true" className="mt-1 size-3.5 flex-none text-primary" />
+      <Lightbulb aria-hidden="true" className="mt-1 size-3.5 flex-none text-ink" />
       <span>
         <Prose text={q.reason} />
       </span>
@@ -502,7 +502,7 @@ function QuestionCard({ id }: { id: string }) {
             {listed.map(({ o, i }) => {
               const rec = q.recommend === i + 1
               return (
-                <li key={i} data-option={rec ? "recommend" : ""} className={cn("grid gap-1 rounded-lg border px-3.5 py-2.5 text-sm", rec ? "border-primary-ring bg-primary-soft" : "border-line")}>
+                <li key={i} data-option={rec ? "recommend" : ""} className={cn("grid gap-1 rounded-lg border px-3.5 py-2.5 text-sm", rec ? "border-line-2 bg-soft" : "border-line")}>
                   <span className="flex items-baseline gap-2">
                     <span className="font-mono text-fine text-faint">案{i + 1}</span>
                     <span className="font-semibold">{o.title}</span>
@@ -521,7 +521,7 @@ function QuestionCard({ id }: { id: string }) {
                     </span>
                   )}
                   {/* 推す理由は、推す案の長所・短所と見比べて読めるよう、その案の中に置く */}
-                  {rec && reason && <span className="mt-1 border-t border-primary-ring pt-1.5">{reason}</span>}
+                  {rec && reason && <span className="mt-1 border-t border-line-2 pt-1.5">{reason}</span>}
                 </li>
               )
             })}
@@ -548,8 +548,9 @@ function OptionTable({ q }: { q: Question }) {
         <TableRow>
           <TableHead />
           {q.options.map((o, i) => (
-            <TableHead key={i} data-option-head={i + 1} className={cn("min-w-28 max-w-64 text-right align-bottom whitespace-normal", q.recommend === i + 1 && "bg-primary-soft")}>
-              <span className="block font-mono text-fine text-faint">案{i + 1}</span>
+            <TableHead key={i} data-option-head={i + 1} className={cn("min-w-28 max-w-64 text-right align-bottom whitespace-normal", q.recommend === i + 1 && "bg-soft")}>
+              {/* 推す案の列は地を塗るので、薄い字(faint)では 4.5:1 に届かない。その列だけ補助の字の色にする */}
+              <span className={cn("block font-mono text-fine", q.recommend === i + 1 ? "text-muted-foreground" : "text-faint")}>案{i + 1}</span>
               {/* 案の名前は語の切れ目で折る(1文字ずつ折れる日本語は「オンデマンドのま/ま」のように語の途中で切れる) */}
               <span className="block text-sm font-semibold text-ink [word-break:auto-phrase]">{o.title}</span>
             </TableHead>
@@ -572,7 +573,7 @@ function OptionTable({ q }: { q: Question }) {
                 <TableCell
                   key={i}
                   data-best={v !== undefined && v === best ? "" : undefined}
-                  className={cn("text-right whitespace-nowrap tabular-nums", q.recommend === i + 1 && "bg-primary-soft", v !== undefined && v === best && "font-bold text-new")}
+                  className={cn("text-right whitespace-nowrap tabular-nums", q.recommend === i + 1 && "bg-soft", v !== undefined && v === best && "font-bold text-new")}
                 >
                   {v === undefined ? <span className="text-faint">—</span> : v.toLocaleString("ja-JP")}
                 </TableCell>
@@ -667,7 +668,7 @@ function ListBlock({ what, ids }: { what: ListKind; ids: string[] }) {
     <RouteGraph.Provider value={routeGraph(ids.map((id) => model.endpoints.get(id)))}>
       <div>
         {/* 操作のボタンは1つの部品に1組。並べた要素のうち最初の要素の見出しの行に置く */}
-        {ids.map((id, k) => (k ? <NoTools key={id}><Embed id={id} /></NoTools> : <Embed key={id} id={id} />))}
+        <CardGroupProvider ids={ids}>{ids.map((id, k) => (k ? <NoTools key={id}><Embed id={id} /></NoTools> : <Embed key={id} id={id} />))}</CardGroupProvider>
       </div>
     </RouteGraph.Provider>
   )

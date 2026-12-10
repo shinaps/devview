@@ -101,8 +101,8 @@ const ALERTS: Record<string, { label: string; icon: LucideIcon; className: strin
   // 感嘆符と、どの種類の色でもない濃い地の色の枠にする
   // 文書の中でいちばん強い囲み(戻す基準・エスカレーションの基準など、読み落とすと困ること)。WARNING・CAUTION より濃い全周の枠と色の地で強さを出す
   // (片側だけの太い罫で目印にすると、生成 AI の UI に典型的な形になる)。
-  // 色は主色(橙の WARNING・赤の CAUTION・緑の TIP と別の色で、トークンのうち残る色はこれだけ)。灰色の地だと WARNING より弱く見え、読み飛ばされる
-  IMPORTANT: { label: "決めてほしいこと", icon: BadgeAlert, className: "border-primary/60 bg-primary-soft [&>svg]:text-primary [&_[data-alert-label]]:text-primary" },
+  // 色は墨(橙の WARNING・赤の CAUTION・緑の TIP と別。色相のあるアクセントは使わない)。灰色の地だけだと WARNING より弱く見え読み飛ばされるので、墨の濃い枠で強さを出す
+  IMPORTANT: { label: "決めてほしいこと", icon: BadgeAlert, className: "border-ink/70 bg-soft [&>svg]:text-ink [&_[data-alert-label]]:text-ink" },
   WARNING: { label: "注意", icon: TriangleAlert, className: "border-[color-mix(in_srgb,var(--color-mod)_40%,transparent)] bg-[color-mix(in_srgb,var(--color-mod)_8%,transparent)] [&>svg]:text-mod" },
   CAUTION: { label: "危険", icon: CircleAlert, className: "border-[color-mix(in_srgb,var(--color-err)_40%,transparent)] bg-[color-mix(in_srgb,var(--color-err)_7%,transparent)] [&>svg]:text-err" },
 }
@@ -155,7 +155,7 @@ function blocks(lines: string[], o: InlineOpts = {}): ReactNode[] {
       case "table": {
         return (
           // 表は図ではないので、操作のボタン(画像・大きく見る)を付けない(doc/Doc の FIGURES)
-          <div key={i} data-table className="relative mt-7 mb-4 rounded-lg border border-line">
+          <div key={i} data-table className="relative mt-7 mb-4">
             <MdTable rows={p.rows} o={o} />
           </div>
         )
@@ -287,7 +287,7 @@ function inline(text: string, opts: InlineOpts = {}): ReactNode {
   return out.map((x, i) => (typeof x === "string" ? <Fragment key={`t${i}`}>{opts.cell ? keepIdentifiers(x, opts.tight) : x}</Fragment> : x))
 }
 
-const LINK = "text-primary underline decoration-primary/40 underline-offset-2 hover:decoration-primary"
+const LINK = "text-ink underline decoration-faint underline-offset-2 hover:decoration-ink"
 
 /**
  * 文書の中へのリンク([文](#E-1)・[文](#手順-a)・見出しの文字のままの [文](#手順A))。要素の ID ならその部品へ、そうでなければ見出しへ送る。
@@ -523,19 +523,25 @@ function MdTable({ rows, o }: { rows: string[][]; o: InlineOpts }) {
   useLayoutEffect(() => {
     const el = box.current
     if (!el) return
-    const ro = new ResizeObserver(() => setWidth(el.clientWidth))
+    // 枠線(左右 1px ずつ)の内側の幅に配る
+    const ro = new ResizeObserver(() => setWidth(el.clientWidth - 2))
     ro.observe(el)
-    setWidth(el.clientWidth)
+    setWidth(el.clientWidth - 2)
     return () => ro.disconnect()
   }, [])
-  const widths = width ? columnWidths(cols, width) : undefined
-  const tight = cols.map((c, k) => !!widths && widths[k] < c.min - 1)
   // 合計の行は太字にし、上に濃い線を引いて内訳の行と区切る(和が合うかは check が照らす)。
   // 区切りは合計の行の上の線で引く(border-collapse で前の行の下の細い線より太い方が勝つ)。合計の行には、最後の行の線を消す last:border-0 を付けない(上の線まで消える)
   const total = body.length > 1 && isTotalRow(body[body.length - 1])
+  // 内訳表(合計の行のある表)は、本文の列いっぱいに広げず中身の幅にする(費目と数が離れると、どの行の数かを目で追いにくい)。入らなければほかの表と同じく配る
+  const natural = cols.reduce((a, c) => a + c.max, 0)
+  const snug = total && !!width && natural <= width
+  const widths = width ? (snug ? cols.map((c) => c.max) : columnWidths(cols, width)) : undefined
+  const tight = cols.map((c, k) => !!widths && widths[k] < c.min - 1)
   return (
-    <div ref={box} className="overflow-x-auto rounded-lg">
-      <table className={cn("w-full border-collapse text-sm", widths && "table-fixed")}>
+    // 枠は表を包む。内訳表を中身の幅にしたときは、枠も表の幅に縮める(枠だけ本文の列いっぱいに残ると、右に空いた箱に見える)
+    <div ref={box}>
+      <div className={cn("overflow-x-auto rounded-lg border border-line", snug && "w-fit")}>
+      <table data-snug={snug || undefined} className={cn("border-collapse text-sm", snug ? "w-auto" : "w-full", widths && "table-fixed")} style={snug ? { width: Math.ceil(natural) } : undefined}>
         {widths && (
           <colgroup>
             {widths.map((w, k) => (
@@ -564,6 +570,7 @@ function MdTable({ rows, o }: { rows: string[][]; o: InlineOpts }) {
           ))}
         </tbody>
       </table>
+      </div>
     </div>
   )
 }

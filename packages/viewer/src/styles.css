@@ -28,13 +28,20 @@
   --color-ink: light-dark(#111114, #f1f2f4);
   --color-muted-foreground: light-dark(#454951, #b8bcc4);
   --color-faint: light-dark(#6c717a, #8b9099);
-  --color-primary: light-dark(#4f5bd5, #8f97f5);
-  --color-primary-foreground: light-dark(#ffffff, #0e0f11);
-  --color-primary-soft: light-dark(#ebedfd, #232750);
-  --color-primary-ring: light-dark(#cdd2fa, #363c78);
-  --color-new: light-dark(#14883f, #4fc985);
-  --color-mod: light-dark(#c25e00, #f5a454);
-  --color-err: light-dark(#d93f3f, #f07070);
+  /*
+   * 主の色は墨。色は意味のある所(新規・変更・削除・障害・注意・部品の種類のアイコン)にだけ使い、
+   * 今の手順・選んだもの・フォーカス・押せる物は、墨の太さと地の濃さで示す(藍のアクセントは AI っぽい配色に見えるため使わない)。
+   * primary = 墨(強調の線・字・フォーカスの輪。輪は地に対して 3:1 を大きく超える)、primary-soft = 選んだ物の地(soft より1段濃く、soft の面の上でも見分けられる)、
+   * primary-ring = 強調した物の縁
+   */
+  --color-primary: var(--color-ink);
+  --color-primary-foreground: var(--color-bg);
+  --color-primary-soft: var(--color-hover);
+  --color-primary-ring: var(--color-line-2);
+  /* 新規・変更・削除(障害)の色。ピルは字と同じ色の 13〜15% の地に置き、図のラベルの強調の地(hover)に重なっても字が 4.5:1 以上になる段にする */
+  --color-new: light-dark(#0c6630, #4fc985);
+  --color-mod: light-dark(#924700, #f5a454);
+  --color-err: light-dark(#ab2828, #f47c7c);
   --color-edge: light-dark(#8f939c, #6a6e78);
   /* グラフの系列の色。決まった順に使う(色覚の違いでも隣どうしが見分けられる組。明暗それぞれの面に合わせた段) */
   --color-series-1: light-dark(#257de0, #338ced);
@@ -116,7 +123,7 @@
 }
 
 /* shadcn/ui のテーマ変数。値は持たず、上のトークンを指すだけ(パレットは1つ)。
-   muted = 面、muted-foreground = 補助の文字、accent = ホバーの面、primary = アクセント色。 */
+   muted = 面、muted-foreground = 補助の文字、accent = ホバーの面、primary = 強調の墨(下の注を参照)。 */
 @theme inline {
   --color-background: var(--color-bg);
   --color-foreground: var(--color-ink);

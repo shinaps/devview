@@ -165,8 +165,8 @@ export function FocusCard({ f }: { f: Focus }) {
             </p>
           )}
           {f.ask && (
-            <p className="ml-14 flex gap-2 rounded-lg bg-primary-soft px-3 py-2 text-sm max-md:ml-0">
-              <CircleHelp aria-hidden="true" className="mt-0.5 flex-none text-primary" />
+            <p className="ml-14 flex gap-2 rounded-lg bg-soft px-3 py-2 text-sm max-md:ml-0">
+              <CircleHelp aria-hidden="true" className="mt-0.5 flex-none text-ink" />
               {f.ask}
             </p>
           )}

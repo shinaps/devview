@@ -405,21 +405,21 @@ function tokens(given: string): Token[] {
 }
 /** 読み上げ・コピー用に、札の印を文字にする */
 export const markText = (text: string) => tokens(text).map((k) => (k.t === "text" ? k.v : k.t === "cond" ? `(${k.v}) ` : k.t === "change" ? ` (この手順は${CHANGE_LABEL[k.v]})` : k.t === "attach" ? ` (図: ${k.v})` : k.t === "timer" ? `(${k.v}) ` : k.t === "par" ? `(${PAR_TEXT}) ` : ` (${END_TEXT})`)).join("")
-/** 札の左右の余白(px-1)と後ろの間(mr-1) */
-const COND_PAD = rem(0.75)
-/** ラベルの後ろのピル・終わりの札の左右の余白(px-1)・前の間(ml-1)・縁(1px ずつ) */
+/** 条件・並列・終わりの字(枠なし)と、前後の語との間(mr-1・ml-1) */
+const TAG_GAP = rem(0.25)
+/** ラベルの後ろのピルの左右の余白(px-1)・前の間(ml-1)・縁(1px ずつ) */
 const PILL_PAD = rem(0.75) + 2
 /** 線のラベルの文字の幅(札は札の文字の太さと余白を足して測る) */
 const lineWidth = (text: string) =>
   tokens(text).reduce(
     (n, k) =>
       n +
-      (k.t === "text" ? textWidth(k.v, FONT.fine, 500) : k.t === "cond" ? textWidth(k.v, FONT.fine, 600) + COND_PAD : k.t === "attach" ? attachWidth(k.v) + rem(0.25) : k.t === "timer" ? timerTagWidth(k.v, FONT.fine) + rem(0.25) : k.t === "par" ? textWidth(PAR_TEXT, FONT.fine, 600) + COND_PAD + 2 : textWidth(k.t === "change" ? CHANGE_LABEL[k.v] : END_TEXT, FONT.fine, 600) + PILL_PAD),
+      (k.t === "text" ? textWidth(k.v, FONT.fine, 500) : k.t === "cond" ? textWidth(k.v, FONT.fine, 600) + TAG_GAP : k.t === "attach" ? attachWidth(k.v) + rem(0.25) : k.t === "timer" ? timerTagWidth(k.v, FONT.fine) + rem(0.25) : k.t === "par" ? textWidth(PAR_TEXT, FONT.fine, 600) + TAG_GAP : k.t === "end" ? textWidth(END_TEXT, FONT.fine, 600) + TAG_GAP : textWidth(CHANGE_LABEL[k.v], FONT.fine, 600) + PILL_PAD),
     0,
   )
-/** 添付した図の印(AttachMark)の幅: アイコン(size-3)と間(gap-1)・題・左右の余白と縁 */
+/** 添付した図の印(AttachMark)の幅: アイコン(size-3)と間(gap-1)・題(枠のない下線の文字) */
 export function attachWidth(title: string) {
-  return rem(0.75) + rem(0.25) + textWidth(title, FONT.fine, 600) + PILL_PAD
+  return rem(0.75) + rem(0.25) + textWidth(title, FONT.fine, 600)
 }
 /** 手順の番号で始まる行(手順図のラベルの1つの手順の始まり。分岐の枝は「⑤a」、並列のまとまりは「⑤-1」)。続く行はその手順の要点の文 */
 const STEP_HEAD = /^(?:[\u2460-\u2473]|\(\d+\))(?:[a-z]|-\d+)?/
@@ -1378,7 +1378,7 @@ const NODE_STATUS = {
 /** 線は React Flow のハンドルを使わず ELK の座標で引くので、ハンドルは見えない点にする */
 const handleClass = "pointer-events-none size-px! min-w-0! border-0! opacity-0"
 
-/** 線と矢印の色(選択に関わる線・削除する線・ふつうの線) */
+/** 線と矢印の色(選択に関わる線・削除する線・ふつうの線)。選択に関わる線は墨で、太さ(edgeStyle)でも見分ける */
 const edgeColor = (state: EdgeData["state"], removed?: boolean) => (state === "on" ? "var(--color-primary)" : removed ? "var(--color-err)" : "var(--color-edge)")
 
 /** 非同期の線(長い破線)と削除する線(細かい破線)。線と凡例の見本で同じものを使う */
@@ -1389,7 +1389,8 @@ const REMOVED_DASH = "2 3"
 function edgeStyle(data: EdgeData) {
   return {
     stroke: edgeColor(data.state, data.removed),
-    strokeWidth: data.state === "on" ? 1.75 : 1.5,
+    // 強調は墨の色と太さで示す(色相を持たないので、太さの差をはっきり付ける)
+    strokeWidth: data.state === "on" ? 2.5 : 1.5,
     // 削除するつながりは細かい破線で、非同期(長い破線)と見分ける
     strokeDasharray: data.removed ? REMOVED_DASH : data.async ? ASYNC_DASH : undefined,
     opacity: data.state === "dim" ? 0.35 : 1,
@@ -1407,7 +1408,7 @@ const CompNode = memo(function CompNode({ data }: NodeProps<Node<CompData>>) {
       // 説明のある部品はキーボードでも選べ、選ぶと吹き出しが出る
       tabIndex={data.desc && !thumb ? 0 : undefined}
       className={cn(
-        "group/comp relative flex flex-col justify-center rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-primary-ring border border-line-2 bg-raised px-3 text-left transition-[border-color,box-shadow,opacity] duration-[120ms,120ms,160ms] hover:border-faint",
+        "group/comp relative flex flex-col justify-center rounded-lg outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary border border-line-2 bg-raised px-3 text-left transition-[border-color,box-shadow,opacity] duration-[120ms,120ms,160ms] hover:border-faint",
         data.change && NODE_CHANGE[data.change],
         data.status && NODE_STATUS[data.status],
         data.state === "dim" && "opacity-45",
@@ -1487,7 +1488,7 @@ function Lines({ lines }: { lines: string[] }) {
  */
 function LoopRow({ loop, on, must }: { loop: LoopLines; on: boolean; must: boolean }) {
   return (
-    <span data-loop={loop.head} data-on={on || undefined} data-must={must || undefined} data-cond={loop.cond || undefined} className={cn("mt-1 grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-1 text-sm font-medium", on ? "text-primary" : "text-ink")}>
+    <span data-loop={loop.head} data-on={on || undefined} data-must={must || undefined} data-cond={loop.cond || undefined} className={cn("mt-1 grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-1 rounded-sm text-sm font-medium text-ink", on && "bg-primary-soft")}>
       {/* 分岐の枝の条件の札は、番号の行の上に1行で置く(compSize で1行分を足してある) */}
       {(loop.cond || loop.timer || loop.par || loop.change || loop.end) && (
         <span className="col-start-2 flex items-center justify-self-start">
@@ -1498,12 +1499,12 @@ function LoopRow({ loop, on, must }: { loop: LoopLines; on: boolean; must: boole
           {loop.end && <EndTag className={cn((loop.cond || loop.timer || loop.par || loop.change) && "ml-1")} />}
         </span>
       )}
-      <IterationCw strokeWidth={2.25} className="col-start-1 mt-0.5 size-4 flex-none text-primary" aria-label="自分自身への手順" />
+      <IterationCw strokeWidth={2.25} className="col-start-1 mt-0.5 size-4 flex-none text-ink" aria-label="自分自身への手順" />
       {/* 行は配置のときに文節の切れ目で分けてある(wrapLines)。ブラウザに折り返させると、測った行と描いた行がずれ、語の途中で折れる */}
       <span className="col-start-2 min-w-0">
         <Lines lines={loop.lines} />
         {loop.note.length > 0 && (
-          <span data-note className={cn("block font-normal", on ? "text-primary" : must ? "text-mod" : "text-muted-foreground")}>
+          <span data-note className={cn("block font-normal", must ? "text-mod" : on ? "text-ink" : "text-muted-foreground")}>
             <Lines lines={loop.note} />
           </span>
         )}
@@ -1546,9 +1547,12 @@ function MetricRow({ metric }: { metric: MetricLines }) {
   )
 }
 
-/** 分岐の枝の条件の札(「上限内なら」)。どれか1つだけが起きる枝のうち、どの場合の手順かを番号のそばに出す */
+/**
+ * 分岐の枝の条件(「上限内なら」)。どれか1つだけが起きる枝のうち、どの場合の手順かを番号のそばに出す。
+ * 線のラベルは小さな箱なので、中に札(枠)を入れず、墨の太字だけで手順の文と分ける(枠を持てるのは新規・変更・削除のピルだけ)
+ */
 function CondTag({ className, children }: { className?: string; children: ReactNode }) {
-  return <span data-cond-tag className={cn("inline-flex items-center rounded-sm bg-ink px-1 font-semibold whitespace-nowrap text-panel", className)}>{children}</span>
+  return <span data-cond-tag className={cn("inline-flex items-center font-semibold whitespace-nowrap text-ink", className)}>{children}</span>
 }
 
 /**
@@ -1563,7 +1567,7 @@ function ReplacedRow({ to, lines }: { to: string; lines: string[] }) {
       data-replaced={to}
       data-text="replaced"
       // 部品の説明の吹き出しの層(pointer-events-none)より前で押せるようにする。押しても図を動かす操作(ドラッグ)にしない
-      className="nodrag nopan pointer-events-auto mt-1 cursor-pointer rounded-sm text-left text-sm font-medium text-err outline-none hover:underline focus-visible:ring-2 focus-visible:ring-primary-ring"
+      className="nodrag nopan pointer-events-auto mt-1 cursor-pointer rounded-sm text-left text-sm font-medium text-err outline-none hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
       onClick={(e) => (e.stopPropagation(), jump(to))}
     >
       <Lines lines={lines} />
@@ -1591,7 +1595,7 @@ function HubTagRows({ rows, dir }: { rows: HubChip[][]; dir: "out" | "into" }) {
               data-change={c.change}
               // 部品の説明の吹き出しの層(pointer-events-none)より前で押せるようにする。押しても図を動かす操作(ドラッグ)にしない
               className={cn(
-                "nodrag nopan pointer-events-auto cursor-pointer rounded-sm border border-line-2 bg-panel px-1.5 text-left text-sm font-medium outline-none hover:border-faint hover:underline focus-visible:ring-2 focus-visible:ring-primary-ring",
+                "nodrag nopan pointer-events-auto cursor-pointer rounded-sm border border-line-2 bg-panel px-1.5 text-left text-sm font-medium outline-none hover:border-faint hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
                 c.change === "removed" ? cn("text-err", STRUCK) : "text-ink",
               )}
               onClick={(e) => (e.stopPropagation(), jump(c.to))}
@@ -1703,9 +1707,9 @@ function ElkEdge({ id, data, markerEnd, markerStart }: EdgeProps<Edge<EdgeData>>
                 // 箱の幅は一番長い行 + LABEL_PAD_X なので、左の余白はその半分(縁の 1px を除く)
                 st.lines.length > 1 ? "pl-[calc(0.5rem-1px)] text-left" : "text-center",
                 data.removed && STRUCK,
-                (st.on ?? data.state === "on") && "border-primary-ring bg-primary-soft text-primary",
-                // 見落とすと困る手順は、いまの手順として光らせているとき以外は印の色にする(再生していない図で、線ごと光っていても見分けられるように)
-                st.must && !st.on && "border-mod/50 bg-panel text-mod",
+                (st.on ?? data.state === "on") && "border-primary bg-primary-soft text-primary",
+                // 見落とすと困る手順は、光らせているときも字を印の色のままにする(光ると注意の色が消えないように)
+                st.must && ((st.on ?? data.state === "on") ? "text-mod" : "border-mod/50 bg-panel text-mod"),
                 data.state === "dim" && "opacity-45",
               )}
               style={{ width: box.w, height: st.lines.length * LABEL_H, lineHeight: `${(st.lines.length * LABEL_H - 2) / st.lines.length}px`, transform: `translate(${box.x}px, ${box.y + st.row * LABEL_H}px)` }}
@@ -1733,7 +1737,7 @@ function ElkEdge({ id, data, markerEnd, markerStart }: EdgeProps<Edge<EdgeData>>
               className={cn(
                 "nodrag nopan pointer-events-auto absolute rounded-sm border border-line-2 bg-panel text-center text-fine font-medium whitespace-nowrap text-muted-foreground",
                 data.removed && STRUCK,
-                data.state === "on" && "border-primary-ring bg-primary-soft text-primary",
+                data.state === "on" && "border-primary bg-primary-soft text-primary",
                 data.state === "dim" && "opacity-45",
               )}
               style={{ width: data.headBox.w, height: data.headBox.h, lineHeight: `${data.headBox.h - 2}px`, transform: `translate(${data.headBox.x}px, ${data.headBox.y}px)` }}
@@ -1861,21 +1865,21 @@ function LabelText({ text }: { text: string }) {
 }
 
 /**
- * 並列のまとまりの札。分岐の条件の札(黒地の「どれか1つ」)と取り違えないよう、破線の縁だけにする。
- * 幅は lineWidth で札の文字・余白(COND_PAD)・縁(2px)として測る
+ * 並列のまとまりの印。線のラベルの中に札(枠)を入れないよう、太字の「並列」の字だけにする(条件と違い、決まった語なので取り違えない)。
+ * 幅は lineWidth で字と後ろの間(TAG_GAP)として測る
  */
 function ParTag({ className }: { className?: string }) {
   return (
-    <span data-par-tag className={cn("inline-flex items-center rounded-sm border border-dashed border-current px-1 font-semibold whitespace-nowrap no-underline", className)}>
+    <span data-par-tag className={cn("inline-flex items-center font-semibold whitespace-nowrap no-underline", className)}>
       {PAR_TEXT}
     </span>
   )
 }
 
-/** 分岐の枝がこの手順で終わる札。条件の札(黒地)と並んでも見分けられるよう、縁だけの札にする */
+/** 分岐の枝がこの手順で終わる印。線のラベルの中に札(枠)を入れないよう、手順の文の後ろに墨の太字の「終わり」を置く */
 function EndTag({ className }: { className?: string }) {
   return (
-    <span data-end-tag className={cn("inline-flex items-center rounded-sm border border-ink px-1 font-semibold whitespace-nowrap text-ink no-underline", className)}>
+    <span data-end-tag className={cn("inline-flex items-center font-semibold whitespace-nowrap text-ink no-underline", className)}>
       {END_TEXT}
     </span>
   )
@@ -2352,6 +2356,9 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
     const isOn = (k: Spec["connections"][number]) =>
       route && reach === marked ? nums.has(k) : reach ? reach.has(k.from) && reach.has(k.to) : hoverEdge ? k === hoverEdge : !!focusComp && (k.from === focusComp || k.to === focusComp)
     const active = !!(hoverEdge || focusComp || reach?.size)
+    // 再生していない手順図(指も置いていない)は、手順の線とラベルを中立の色で描く。全部を光らせると、どこが今の手順かも、何を強調したいのかも読めない。
+    // 手順に出てこない線を退かせるのと番号は、光らせるときと同じ(isOn・nums)
+    const still = !!route && !route.active && reach === marked
     const related = new Set<string>(reach)
     spec.connections.forEach((k) => isOn(k) && (related.add(k.from), related.add(k.to)))
     if (focusComp) related.add(focusComp)
@@ -2404,7 +2411,7 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
     add(laid.out.children ?? [])
     const edges: Edge<EdgeData>[] = spec.connections.flatMap((k, i) => {
       if (!comps.has(k.from) || !comps.has(k.to)) return []
-      const state = !active ? "idle" : isOn(k) ? "on" : "dim"
+      const state = !active ? "idle" : isOn(k) ? (still ? "idle" : "on") : "dim"
       const color = edgeColor(state, k.change === "removed")
       const back = isBack(k)
       const marker = { type: back ? MarkerType.Arrow : MarkerType.ArrowClosed, color, width: 14, height: 14 }
