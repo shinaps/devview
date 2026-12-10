@@ -77,7 +77,9 @@ class Heap {
  * area の中で、wires を順に引く。stub は線が箱からまっすぐ出る長さ(端の印と札を置く分)。
  * 戻り値は線ごとの点の列で、最初の点は親(from)の箱の辺、最後の点は子(to)の箱の辺
  */
-export function routeWires(rects: Rect[], wires: Wire[], area: Rect, opts: { stub: number; detour: number }): Map<string, Pt[]> {
+export function routeWires(rects: Rect[], wires: Wire[], area: Rect, opts: { stub: number; detour: number; gap?: number; lines?: Pt[][] }): Map<string, Pt[]> {
+  // 並んで走る線との間を空ける升の数。gap(px)を渡せばその間隔まで、なければ1升
+  const spread = Math.max(1, Math.ceil((opts.gap ?? CELL) / CELL) - 1)
   const cols = Math.ceil(area.w / CELL)
   const rows = Math.ceil(area.h / CELL)
   const n = cols * rows
@@ -123,6 +125,20 @@ export function routeWires(rects: Rect[], wires: Wire[], area: Rect, opts: { stu
   const occV = new Int32Array(n)
   const groups = new Map<string, number>()
   const out = new Map<string, Pt[]>()
+  // 先に引いてある線(lines)の通る升。重ならず、間を空けて並ぶよう、自分の線と同じに記録する(番号は wires の group と重ならない大きな数)
+  ;(opts.lines ?? []).forEach((line, li) => {
+    const g = 1_000_000 + li
+    for (let k = 1; k < line.length; k++) {
+      const [a, b] = [line[k - 1], line[k]]
+      const horiz = Math.abs(a.y - b.y) < 0.5
+      const occ = horiz ? occH : occV
+      const steps = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / (CELL / 2)))
+      for (let s = 0; s <= steps; s++) {
+        const i = ci(a.x + ((b.x - a.x) * s) / steps), j = cj(a.y + ((b.y - a.y) * s) / steps)
+        if (i >= 0 && i < cols && j >= 0 && j < rows) occ[j * cols + i] = occ[j * cols + i] || g
+      }
+    }
+  })
   // 探すたびに配列を作り直さないよう、印(stamp)で今回の探索の値かを見分ける
   const N = n * 4
   const gScore = new Float64Array(N)
@@ -179,8 +195,15 @@ export function routeWires(rects: Rect[], wires: Wire[], area: Rect, opts: { stu
         if (same[nc] && same[nc] !== g) cost += OVERLAP
         if (other[nc] && other[nc] !== g) cost += CROSS
         // 並んで走る線との間を空ける(横に走るなら上下の升、縦に走るなら左右の升を見る)
-        const a = horiz ? nc - cols : nc - 1, b = horiz ? nc + cols : nc + 1
-        if ((a >= 0 && same[a] && same[a] !== g) || (b < n && same[b] && same[b] !== g)) cost += NEAR
+        for (let s = 1; s <= spread; s++) {
+          const a = horiz ? nj - s : ni - s, b = horiz ? nj + s : ni + s
+          const ca = horiz ? a * cols + ni : nj * cols + a, cb = horiz ? b * cols + ni : nj * cols + b
+          const lim = horiz ? rows : cols
+          if ((a >= 0 && same[ca] && same[ca] !== g) || (b < lim && same[cb] && same[cb] !== g)) {
+            cost += NEAR
+            break
+          }
+        }
         if (stubOwner[nc] && !own.includes(stubOwner[nc])) cost += STUB
         if (nd !== d) cost += BEND
         const ns = nc * 4 + nd

@@ -24,7 +24,7 @@ export function routeSide(conns: { from: string; to: string }[], side: Set<numbe
     if (a < 0 || b < 0) continue
     wires.push({ id: String(i), group: String(i), from: { rect: a, y: rects[a].y + rects[a].h / 2 }, to: { rect: b, y: rects[b].y + rects[b].h / 2 } })
   }
-  const out = routeWires(rects, wires, area, { stub: 16, detour: 48 })
+  const out = routeWires(rects, wires, area, { stub: 16, detour: 48, gap: PARALLEL_GAP, lines: paths.filter((p, i) => !side.has(i) && p.length > 1) })
   for (const [id, pts] of out) paths[Number(id)] = pts
 }
 
@@ -79,7 +79,7 @@ export function chainEdges(groups: string[][], edges: [string, string][]): [stri
  */
 export const LONG_WIRE = 900
 /** 出発点の近くのラベルを置く範囲(線の始まりからの長さ) */
-const HEAD = 240
+const HEAD = 320
 
 const length = (pts: Pt[]) => pts.slice(1).reduce((n, b, i) => n + Math.abs(b.x - pts[i].x) + Math.abs(b.y - pts[i].y), 0)
 
@@ -135,11 +135,14 @@ const span = (pts: Pt[], k: number) => {
 }
 /** 平行に並ぶとみなす重なりの長さ。これより短く並ぶ所(曲がり角の近くなど)は、隣の線と取り違えない */
 const RUN = 30
+/** PARALLEL_GAP まで空けられない所で、最低限空ける間隔 */
+const MIN_GAP = 20
 
 /**
- * 別々の線の平行な区間が PARALLEL_GAP より近く並ぶとき、片方の中の区間(両端の部品に接しない区間)を、相手から離れる向きに PARALLEL_GAP の位置までずらす。
+ * 別々の線の平行な区間(と、線の端でない部品の辺)が PARALLEL_GAP より近く並ぶとき、片方の区間を相手から離れる向きに PARALLEL_GAP の位置までずらす。
  * ELK は線の間を空けて引くが、階層の境目の段差を消す処理(straighten)が区間を最大 10px 寄せるため、14px ほどで並ぶ線が残る。
- * ずらした区間と前後の区間が、部品・ゾーンの枠・ほかの線の平行な区間に近づくならずらさない(線の形は曲がりの数も変えない)
+ * 線の端の区間は、端の点が部品の同じ辺の上に残る範囲でだけずらす。どこにも PARALLEL_GAP 空けられない線の束の中では、MIN_GAP か両隣の真ん中まで空ける。
+ * ずらした区間と前後の区間が、部品・ゾーンの枠に触れる・ほかの線と交わる数が増える・部品とゾーンの範囲の外へ出るならずらさない(曲がりの数は変えない)
  */
 export function spreadParallel(paths: Pt[][], boxes: Rect[], zones: Rect[]): void {
   const walls = zoneEdges(zones)
@@ -152,11 +155,11 @@ export function spreadParallel(paths: Pt[][], boxes: Rect[], zones: Rect[]): voi
     { v: false, at: b.y + b.h, lo: b.x, hi: b.x + b.w },
   ])
   // 区間 (i, k) の近くに並ぶ、ほかの線の平行な区間と、線の端でない部品の辺
-  const crowd = (i: number, k: number, pts: Pt[]) => {
+  const crowd = (i: number, k: number, pts: Pt[], gap = PARALLEL_GAP) => {
     const s = span(pts, k)
     const out: { at: number }[] = []
     const near = (t: { v: boolean; at: number; lo: number; hi: number }) =>
-      t.v === s.v && Math.abs(t.at - s.at) >= 0.5 && Math.abs(t.at - s.at) < PARALLEL_GAP - 0.5 && Math.min(s.hi, t.hi) - Math.max(s.lo, t.lo) > RUN
+      t.v === s.v && Math.abs(t.at - s.at) < gap - 0.5 && Math.min(s.hi, t.hi) - Math.max(s.lo, t.lo) > RUN
     paths.forEach((q, j) => {
       if (j === i) return
       for (let m = 0; m + 1 < q.length; m++) if (near(span(q, m))) out.push(span(q, m))
@@ -190,7 +193,13 @@ export function spreadParallel(paths: Pt[][], boxes: Rect[], zones: Rect[]): voi
     }
     return n
   }
-  const fits =(i: number, k: number, prev: Pt[], next: Pt[]) => {
+  // 部品とゾーンの範囲。ずらした区間はこの外へ出さない(図の範囲が片側へ広がると、部品が枠の真ん中からずれ、図の外を回る線にもなる)
+  const all = [...boxes, ...zones]
+  const x0 = Math.min(...all.map((r) => r.x)), x1 = Math.max(...all.map((r) => r.x + r.w))
+  const y0 = Math.min(...all.map((r) => r.y)), y1 = Math.max(...all.map((r) => r.y + r.h))
+  const inArea = (p: Pt) => p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1
+  const fits = (i: number, k: number, prev: Pt[], next: Pt[], gap = PARALLEL_GAP) => {
+    if (!inArea(next[k]) || !inArea(next[k + 1])) return false
     if (crossings(i, next) > crossings(i, prev)) return false
     const last = next.length - 1
     const ends = boxes.filter((b) => on(prev[0], b) || on(prev[last], b))
@@ -204,7 +213,7 @@ export function spreadParallel(paths: Pt[][], boxes: Rect[], zones: Rect[]): voi
       const r = segRects(next.slice(m, m + 2))[0]
       const own = m === 0 || m + 1 === last
       // ゾーンの枠は、ずらした区間が枠に沿って走らないかだけ見る(前後の区間は枠を横切ってよい)
-      return !boxes.some((b) => !(own && ends.includes(b)) && hit(r, b, 6)) && !(m === k && walls.some((w) => (vertical(next, k) ? w.w : w.h) <= 1 && hit(r, w, 4))) && crowd(i, m, next).length <= (m === k ? 0 : crowd(i, m, prev).length)
+      return !boxes.some((b) => !(own && ends.includes(b)) && hit(r, b, 6)) && !(m === k && walls.some((w) => (vertical(next, k) ? w.w : w.h) <= 1 && hit(r, w, 4))) && crowd(i, m, next, m === k ? gap : PARALLEL_GAP).length <= (m === k ? 0 : crowd(i, m, prev).length)
     })
   }
   for (let pass = 0; pass < 3; pass++) {
@@ -218,10 +227,17 @@ export function spreadParallel(paths: Pt[][], boxes: Rect[], zones: Rect[]): voi
         // 近い区間すべてから PARALLEL_GAP 離れる位置。片側にしか相手がいなければ、その反対へ
         const up = Math.max(...near.map((t) => t.at)) + PARALLEL_GAP
         const down = Math.min(...near.map((t) => t.at)) - PARALLEL_GAP
-        const tries = [up, down].sort((a, b) => Math.abs(a - s.at) - Math.abs(b - s.at))
-        for (const at of tries) {
+        // ちょうど離した所が部品などで塞がっていれば、さらに半分・1つ分離した所も試す(近い所から)
+        const tries = [0, 0.5, 1].flatMap((f) => [up + f * PARALLEL_GAP, down - f * PARALLEL_GAP]).sort((a, b) => Math.abs(a - s.at) - Math.abs(b - s.at))
+        // どこにも PARALLEL_GAP 空けられないとき、いまより広い MIN_GAP までは空ける(線の束の中で、両隣とも近い所)
+        const gap = Math.min(...near.map((t) => Math.abs(t.at - s.at)))
+        const partial = gap < MIN_GAP - 0.5 ? [Math.max(...near.map((t) => t.at)) + MIN_GAP, Math.min(...near.map((t) => t.at)) - MIN_GAP].sort((a, b) => Math.abs(a - s.at) - Math.abs(b - s.at)) : []
+        // 両隣に近い線があり、その外へも出せないときは、両隣の真ん中に置く(片側だけ近いより読みやすい)
+        const lo = Math.max(...near.filter((t) => t.at < s.at).map((t) => t.at)), hi = Math.min(...near.filter((t) => t.at > s.at).map((t) => t.at))
+        const middle = Number.isFinite(lo) && Number.isFinite(hi) && (hi - lo) / 2 > gap + 1 ? [[(lo + hi) / 2, (hi - lo) / 2]] : []
+        for (const [at, g] of [...tries.map((t) => [t, PARALLEL_GAP]), ...partial.map((t) => [t, MIN_GAP]), ...middle]) {
           const next = moveTo(pts, k, at)
-          if (!fits(i, k, pts, next)) continue
+          if (!fits(i, k, pts, next, g)) continue
           paths[i] = next
           moved = true
           break

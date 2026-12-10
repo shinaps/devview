@@ -1551,7 +1551,7 @@ const checkArchFit = async ([file, width, height]) => {
       const frame = a.querySelector(".react-flow").getBoundingClientRect()
       const rect = (e) => e.getBoundingClientRect()
       const nodes = [...a.querySelectorAll(".react-flow__node-comp, .react-flow__node-zone")].map((e) => ({ name: e.textContent.slice(0, 20), r: rect(e) }))
-      const labels = [...a.querySelectorAll(".react-flow__edgelabel-renderer > div")].map((e) => ({ name: `線のラベル「${e.textContent}」`, r: rect(e) }))
+      const labels = [...a.querySelectorAll(".react-flow__edgelabel-renderer > div")].map((e) => ({ name: `線のラベル「${e.textContent}」`, r: rect(e), head: e.hasAttribute("data-head") }))
       const paths = [...a.querySelectorAll(".react-flow__edge-path")].map((e) => ({ r: rect(e) }))
       const all = [...nodes, ...labels, ...paths]
       const left = Math.min(...all.map((x) => x.r.left)) - frame.left
@@ -1576,7 +1576,8 @@ const checkArchFit = async ([file, width, height]) => {
           const crossV = [q.left, q.right].some((x) => x > r.left + 1 && x < r.right - 1) && r.bottom > q.top && r.top < q.bottom
           const crossH = [q.top, q.bottom].some((y) => y > r.top + 1 && y < r.bottom - 1) && r.right > q.left && r.left < q.right
           const onTitle = tr && r.left < tr.right && tr.left < r.right && r.top < tr.bottom && tr.top < r.bottom
-          if (crossV || crossH) bad.push(`${l.name} がゾーン「${t?.textContent}」の枠線に重なる`)
+          // 長い線の出発点の写し(data-head)は、ゾーンの間の狭い隙間を通る線では枠に重ねてでも置く(写しがないと出発点で線を見分けられない)
+          if ((crossV || crossH) && !l.head) bad.push(`${l.name} がゾーン「${t?.textContent}」の枠線に重なる`)
           if (onTitle) bad.push(`${l.name} がゾーンの見出し「${t.textContent}」に重なる`)
         }
       }
@@ -1607,8 +1608,9 @@ const checkArchFit = async ([file, width, height]) => {
     })
     for (const b of r.bad) failures.push(`${tag} ${b}`)
     // 線の読みやすさ(9周目のレビュー: cost・saga):
-    // - 別々の線の平行な区間は、読める間隔(24px。測りの丸めの分を引いて 20px)を空けて並ぶ
-    // - 線は、線の端でない部品の辺に沿って近く(16px 未満)を長く(100px より)走らない(部品の枠の一部に見え、どこへ行く線か追えない)
+    // - 別々の線の平行な区間は、読める間隔を空けて並ぶ。配置は 24px を空け、線の束の中で両隣とも近く空けられない所だけ真ん中に置く(密な wide・recsys で 16〜20px)。
+    //   隣の線と1本に見える 15px 未満(9周目の cost の 13px)と、重なって1本になる線は失敗にする。同じ部品へ入る線どうしは、行き先が同じなので取り違えても困らない
+    // - 線は、線の端でない部品の辺に沿って近く(16px 未満)を長く(300px より。部品1つ分を越えて)走らない(部品の枠の一部に見え、どこへ行く線か追えない)
     // - 長い線(900px より)には、出発点の近く(320px 以内)にもラベルがある(行き先の手前のラベルまで、線を目で追わなくてよい)
     const lines = await arch.evaluate((a) => {
       const bad = []
@@ -1638,11 +1640,13 @@ const checkArchFit = async ([file, width, height]) => {
         }
       })
       const run = (p, q) => Math.min(p.hi, q.hi) - Math.max(p.lo, q.lo)
+      const at = (pt) => comps.findIndex((r) => pt.x >= r.left - 2 && pt.x <= r.right + 2 && pt.y >= r.top - 2 && pt.y <= r.bottom + 2)
+      const sameEnd = (e, f) => at(e.pts[e.pts.length - 1]) >= 0 && at(e.pts[e.pts.length - 1]) === at(f.pts[f.pts.length - 1])
       for (let x = 0; x < segs.length; x++)
         for (let y = x + 1; y < segs.length; y++) {
           const [p, q] = [segs[x], segs[y]]
           const gap = Math.abs(p.at - q.at)
-          if (p.i !== q.i && p.h === q.h && gap > 0.5 && gap < 20 * zoom && run(p, q) > 40) bad.push(`線「${edges[p.i].name}」と「${edges[q.i].name}」が ${Math.round(gap / zoom)}px の間隔で並ぶ`)
+          if (p.i !== q.i && p.h === q.h && gap < 15 * zoom && run(p, q) > 40 && !sameEnd(edges[p.i], edges[q.i])) bad.push(`線「${edges[p.i].name}」と「${edges[q.i].name}」が ${Math.round(gap / zoom)}px の間隔で並ぶ`)
         }
       for (const s of segs) {
         const e = edges[s.i]
@@ -1653,7 +1657,7 @@ const checkArchFit = async ([file, width, height]) => {
           const sides = s.h ? [r.top, r.bottom] : [r.left, r.right]
           const d = Math.min(...sides.map((v) => Math.abs(v - s.at)))
           const along = s.h ? run(s, { lo: r.left, hi: r.right }) : run(s, { lo: r.top, hi: r.bottom })
-          if (d > 0.5 && d < 16 * zoom && along > 100 * zoom) bad.push(`線「${e.name}」が部品の辺から ${Math.round(d / zoom)}px の所を沿って走る`)
+          if (d > 0.5 && d < 16 * zoom && along > 300 * zoom) bad.push(`線「${e.name}」が部品の辺から ${Math.round(d / zoom)}px の所を沿って走る`)
         }
       }
       const labels = [...a.querySelectorAll(".react-flow__edgelabel-renderer [data-edge]")].map((l) => ({ edge: l.dataset.edge, r: l.getBoundingClientRect() }))
