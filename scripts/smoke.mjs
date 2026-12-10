@@ -73,6 +73,17 @@ const diffFit = async (root) => {
           break
         }
       }
+      // 折り返した続きの行は、その行の最初の字より右から始まる(続きが同じ位置から始まると、字下げが消えて次の行に見える)
+      for (const l of h.querySelectorAll("[data-line]")) {
+        const code = l.querySelector(".whitespace-pre-wrap")
+        const rs = code ? [...code.getClientRects()].filter((r) => r.width > 0) : []
+        const first = rs[0]
+        const cont = rs.filter((r) => first && r.top > first.top + 2)
+        if (first && cont.some((r) => r.left < first.left + 4)) {
+          out.push(`${where}: 折り返した続きの行が字下げされない(${l.textContent.trim().slice(0, 20)})`)
+          break
+        }
+      }
       // 左右の同じ段の行は、頭の高さが揃う(段ごとに、左の側と右の側の最初の列の上端が同じ)
       const tops = (side) => [...h.children].filter((c) => c.dataset.diffSide === side && !c.matches("[data-line]")).map((c) => Math.round(c.getBoundingClientRect().top))
       const [lt, rt] = [tops("left"), tops("right")]
@@ -1687,6 +1698,27 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
           const colored = await app.locator("#root").evaluate((r) => r.querySelectorAll('span[style*="--color-primary"]').length)
           if (!colored) throw new Error("コードに色が付いていない")
         })
+      // ピル(推す案)の字は、ライトでもダークでも地の色に対して 4.5:1 以上(ダークの明るい藍の地に白い字を置くと読めない)
+      if (await app.locator("main [data-recommend]").count())
+        await step(`spec ${s} ${v} pill contrast`, async () => {
+          const low = await app.locator("main").evaluate((m) => {
+            const cv = document.createElement("canvas").getContext("2d", { willReadFrequently: true })
+            const rgb = (c) => {
+              cv.clearRect(0, 0, 1, 1)
+              cv.fillStyle = c
+              cv.fillRect(0, 0, 1, 1)
+              return [...cv.getImageData(0, 0, 1, 1).data.slice(0, 3)]
+            }
+            const lum = (c) => c.map((x) => ((x /= 255) <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4)).reduce((a, x, i) => a + x * [0.2126, 0.7152, 0.0722][i], 0)
+            return [...m.querySelectorAll("[data-recommend]")].flatMap((e) => {
+              const cs = getComputedStyle(e)
+              const [a, b] = [lum(rgb(cs.color)), lum(rgb(cs.backgroundColor))].sort((x, y) => y - x)
+              const r = (a + 0.05) / (b + 0.05)
+              return r < 4.5 ? [`${e.textContent} ${r.toFixed(2)}:1`] : []
+            })
+          })
+          if (low.length) throw new Error(`ピルの字が地の色に対して薄い(${low.join(" / ")})`)
+        })
       // 枠の中のダーク: 同じページで OS の設定をダークに切り替える。ビューアが切り替えに従い(テーマのボタンが「ライトにする」になる)、
       // 描き直しても空にならずエラーも出ない
       if (sandbox && scheme === "light") {
@@ -3285,14 +3317,24 @@ const checkGateway = async (width) => {
       e2Same: e2?.querySelector('[data-same-route="api"]')?.textContent ?? "",
       e2SameTo: e2?.querySelector('[data-same-route="api"] [data-copy]')?.getAttribute("data-copy"),
       e2Graph: !!e2?.querySelector(".react-flow, [data-player]"),
+      // 同じ並びの E-3(処理のあとに呼び出し元へ Webhook で知らせる)も、E-1・E-2 とそろえて1行の流れで出る
+      e3Chain: !!card("E-3")?.querySelector("[data-chain]") && !card("E-3")?.querySelector(".react-flow, [data-player]"),
+      // 折り返した1行の流れの行は、矢印からは始まらない(手順のラベルか部品のチップから始まる)
+      arrowFirst: [...document.querySelectorAll("main article [data-chain]")].flatMap((c) => {
+        const items = [...c.querySelectorAll(":scope > * > *, :scope > *")].filter((x) => x.getClientRects().length && getComputedStyle(x).display !== "contents")
+        const left = Math.min(...items.map((x) => x.getBoundingClientRect().left))
+        return [...c.querySelectorAll('svg[aria-label="へ"]')].filter((a) => a.getBoundingClientRect().left - left < 4).map(() => c.closest("[data-ref]")?.getAttribute("data-ref"))
+      }),
       first,
     }
   })
   if (!r.e1Chain || r.e1Graph) fail(`4つの部品の一直線の API(E-1)が1行の流れで出ない(1行 ${r.e1Chain}・図 ${r.e1Graph})`)
   if (r.e1Chips !== 4) fail(`E-1 の1行の流れに部品が4つ並ばない(${r.e1Chips})`)
   if (!r.e2Same.includes("と同じ経路") || r.e2SameTo !== "E-1" || r.e2Graph) fail(`前の API と同じ経路の E-2 が、図を省いて E-1 を指さない(${r.e2Same} → ${r.e2SameTo}・図 ${r.e2Graph})`)
+  if (!r.e3Chain) fail("同じ並びの E-1・E-2 が1行の流れなのに、E-3 だけ図で出る")
+  if (r.arrowFirst.length) fail(`1行の流れが「→」から始まる行に折れる(${r.arrowFirst.join(" ")})`)
   const wheres = r.first.map((x) => x.where).sort().join(" ")
-  if (wheres !== "E-3 F-1 構成図") fail(`構成図・手順図・分岐のある API の図がそろわない(${wheres})`)
+  if (wheres !== "F-1 構成図") fail(`構成図・手順図の図がそろわない(${wheres})`)
   for (const x of r.first) if (!x.ok) fail(`${x.where} の図(${x.dir})で、呼び出し元の加盟店が API ゲートウェイより先に来ない`)
   await ctx.close()
 }
@@ -3894,6 +3936,8 @@ const checkProcedure = async () => {
   else {
     if (r.label !== "戻す基準") fail(`IMPORTANT の囲みに書き手の見出しが出ない(${r.label})`)
     if (/help|question/.test(r.iconClass)) fail(`IMPORTANT の囲みのアイコンが問い(?)のまま(${r.iconClass})`)
+    // 見出しを書いた IMPORTANT(決まり・基準)は、決めてほしいことの感嘆符と別のアイコン
+    if (/badge-alert/.test(r.iconClass)) fail(`見出しを書いた IMPORTANT の囲みが、決めてほしいことと同じアイコン(${r.iconClass})`)
     // 色(灰色でない・WARNING と CAUTION と見分けがつく)は runbook の確かめが見る
   }
   if (r.assumptions !== 1) fail(`前提が ${r.assumptions} 回出る(置いた所に1回だけ出てほしい)`)
@@ -4991,6 +5035,30 @@ const checkThreshold = async (scheme) => {
       ellipsis: ol.textContent.includes("…"),
     }
   })
+  // 時系列: 段階の札のある行とない行、日付付きの時刻の行とない行が混ざっても、時刻の列と本文の始まりがそろう
+  const tlCols = await page.evaluate(() => {
+    const ol = [...document.querySelectorAll('main article [data-block="timeline"] ol')].find((o) => o.querySelector("[data-phase]") && o.textContent.includes("2026-12-09"))
+    if (!ol) return null
+    // 時刻の列の1行目の字の左端(日付を添えた行も、時刻だけの行と同じ所から)
+    const at = [...ol.querySelectorAll("[data-timeline-item] > span:first-child")].map((s) => {
+      const r = document.createRange()
+      r.selectNodeContents(s.firstChild ?? s)
+      return Math.round(r.getClientRects()[0]?.left ?? 0)
+    })
+    // 本文の始まり: 行の最後の列の、段階の札を除いた最初の中身の左端
+    const text = [...ol.querySelectorAll("[data-timeline-item]")].map((li) => {
+      const body = [...li.lastElementChild.childNodes].find((n) => !(n.nodeType === 1 && n.matches("[data-phase]")))
+      const r = document.createRange()
+      r.selectNode(body)
+      return Math.round(r.getClientRects()[0]?.left ?? 0)
+    })
+    return { at: [...new Set(at)], text: [...new Set(text)] }
+  })
+  if (!tlCols) fail("段階の札と日付の混ざる時系列の見本が見つからない")
+  else {
+    if (tlCols.at.length > 1) fail(`時系列の時刻の列で、日付付きの行だけ字の始まりがずれる(${tlCols.at.join(" ")})`)
+    if (tlCols.text.length > 1) fail(`時系列で、段階の札のない行の本文の始まりがそろわない(${tlCols.text.join(" ")})`)
+  }
   if (!tl) fail("日付の時系列の見本が見つからない")
   else {
     const pairs = tl.dots.slice(1).map((y, i) => ({ d: y - tl.dots[i], g: tl.at[i + 1] - tl.at[i] })).sort((a, b) => a.g - b.g)
@@ -5409,7 +5477,16 @@ const checkBoxDiagrams = async ([width, scheme]) => {
         const starts = edges.filter((e) => e.from === d.dataset.node && e.pts.length > 1).map((e) => `${Math.round(e.pts[0].x)},${Math.round(e.pts[0].y)}:${Math.round(e.pts[1].x)},${Math.round(e.pts[1].y)}`)
         return new Set(starts).size < starts.length
       }).map((d) => d.dataset.node)
-      return { scale, wide: view.offsetWidth * scale > frame.width + 1, overlap, outside, escaped, loose, cross, detour, whole, bundles, rim, sides, shared, edges: edges.map(({ pts, ...e }) => e) }
+      // クラス図の線の両端は、見えている箱(縁のある要素)の縁にある(添付した図の印の行など、箱の外に足した所の端から出ない)
+      const vr = view.getBoundingClientRect()
+      const seen = new Map([...view.querySelectorAll("[data-node]")].map((e) => {
+        const b = (e.querySelector("[data-box-kind]") ?? e).getBoundingClientRect()
+        return [e.dataset.node, { x: (b.left - vr.left) / scale, y: (b.top - vr.top) / scale, w: b.width / scale, h: b.height / scale }]
+      }))
+      const detached = root.dataset.diagram === "model" ? edges.filter((e) => e.pts.length && ![[e.pts[0], e.from], [e.pts.at(-1), e.to]].every(([p, id]) => onEdge(p, seen.get(id)) || [e.from, e.to].some((x) => onEdge(p, seen.get(x))))).map((e) => `${e.from}→${e.to}`) : []
+      // 端の印(矢じり・三角・菱形)は潰れずに大きさがある(向きを測れずに点になると、矢印のない線に見える)
+      const flat = [...view.querySelectorAll("g[data-edge] [data-mark]")].filter((m) => { const b = m.getBBox(); return b.width < 1 && b.height < 1 }).map((m) => `${m.closest("[data-edge]").dataset.from}→${m.closest("[data-edge]").dataset.to}`)
+      return { scale, wide: view.offsetWidth * scale > frame.width + 1, overlap, outside, escaped, loose, detached, flat, cross, detour, whole, bundles, rim, sides, shared, edges: edges.map(({ pts, ...e }) => e) }
     }, id)
     if (r.scale !== 1) fail(`${id} が最初から縮めて出る(scale ${r.scale})`)
     if (r.wide) fail(`${id} が列の幅をはみ出す`)
@@ -5417,6 +5494,8 @@ const checkBoxDiagrams = async ([width, scheme]) => {
     if (r.outside.length) fail(`${id} の箱が図の外に出る: ${r.outside.slice(0, 3).join(", ")}`)
     if (r.escaped.length) fail(`${id} の箱が囲み・レーンから出る: ${r.escaped.slice(0, 3).join(", ")}`)
     if (r.loose.length) fail(`${id} の線の端が箱の縁にない: ${r.loose.slice(0, 3).join(", ")}`)
+    if (r.detached.length) fail(`${id} の線の端が、見えている箱から離れた所にある: ${r.detached.slice(0, 3).join(", ")}`)
+    if (r.flat.length) fail(`${id} の線の端の印が潰れて見えない: ${r.flat.slice(0, 3).join(", ")}`)
     if (r.cross.length) fail(`${id} の線が途中の箱を横切る: ${r.cross.slice(0, 3).join(", ")}`)
     if (r.detour.length) fail(`${id} の線が回り込む: ${r.detour.slice(0, 3).join(", ")}`)
     if (r.rim.length) fail(`${id} の線が図の縁を走る: ${r.rim.slice(0, 3).join(", ")}`)
@@ -5714,7 +5793,8 @@ const checkLandingReview = async (page, fail) => {
         }
         return [...rows.values()].some((n) => n !== cols)
       })
-      return { n: hs.length, over, bad, pressed: f.querySelector("[data-diff-wrap]").getAttribute("aria-pressed") }
+      const btn = f.querySelector("[data-diff-wrap]")
+      return { n: hs.length, over, bad, pressed: btn.getAttribute("aria-pressed"), look: `${getComputedStyle(btn).borderColor} ${!!btn.querySelector("[data-pressed-mark]")}` }
     })
     if (!wrapped.n || wrapped.pressed !== "true") fail("差分が最初から折り返した表示になっていない")
     if (wrapped.over) fail("折り返した差分が横にはみ出す")
@@ -5722,9 +5802,12 @@ const checkLandingReview = async (page, fail) => {
     await fig.locator("[data-diff-wrap]").click()
     const plain = await fig.evaluate((f) => ({
       pressed: f.querySelector("[data-diff-wrap]").getAttribute("aria-pressed"),
+      look: `${getComputedStyle(f.querySelector("[data-diff-wrap]")).borderColor} ${!!f.querySelector("[data-diff-wrap] [data-pressed-mark]")}`,
       halves: [...f.querySelectorAll("[data-diff-hunk]")].map((h) => [...h.querySelectorAll("[data-diff-pane]")].map((p) => p.getBoundingClientRect().width)),
     }))
     if (plain.pressed !== "false" || !plain.halves.length) fail("差分の「折り返す」を押しても、折り返さない表示にならない")
+    // 押した状態と外した状態は、地の色だけでなく縁と印(✓)でも違って見える
+    if (!wrapped.look.endsWith(" true") || plain.look.endsWith(" true") || wrapped.look.split(" true")[0] === plain.look.split(" false")[0]) fail(`差分の「折り返す」の押した状態が見た目で分からない(押した ${wrapped.look} / 外した ${plain.look})`)
     for (const [l, r] of plain.halves) if (!r || Math.abs(l - r) > 1.5) fail(`折り返さない差分の左右の幅が違う(${Math.round(l)}:${Math.round(r ?? 0)})`)
     await fig.locator("[data-diff-wrap]").click()
   } else fail("左右に並べた差分が見つからない")

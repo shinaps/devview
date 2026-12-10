@@ -1,6 +1,6 @@
 import { diffSides, lineInDiff, PROVIDERS, ReviewStatus, STATUS_LABEL, type ChangeKind, type CodeRef, type ComponentKind, type ComponentStatus, type Impact, type Provider, type ReviewStatusKind } from "@shinaps/devview-schema"
 import { cva, type VariantProps } from "class-variance-authority"
-import { Activity, AppWindow, Archive, ArrowDownToLine, ArrowUpFromLine, Bot, Box, ChartColumnBig, CircleAlert, CircleCheck, CircleDashed, Clock, Cpu, Database, DatabaseZap, FileCode, FileJson, Globe, IdCard, KeyRound, Layers, ListOrdered, LockKeyhole, Monitor, OctagonX, RadioTower, Sparkles, Split, SquareDashed, SquareTerminal, TriangleAlert, type LucideIcon, Waves, Workflow, WrapText, Zap } from "lucide-react"
+import { Activity, AppWindow, Archive, ArrowDownToLine, ArrowUpFromLine, Bot, Box, ChartColumnBig, Check, CircleAlert, CircleCheck, CircleDashed, Clock, Cpu, Database, DatabaseZap, FileCode, FileJson, Globe, IdCard, KeyRound, Layers, ListOrdered, LockKeyhole, Monitor, OctagonX, RadioTower, Sparkles, Split, SquareDashed, SquareTerminal, TriangleAlert, type LucideIcon, Waves, Workflow, WrapText, Zap } from "lucide-react"
 import { Fragment, useCallback, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type ReactElement, type ReactNode } from "react"
 import { isInkIcon } from "../lib/cloudIcons"
 import type { Rect } from "../lib/geom"
@@ -687,6 +687,8 @@ const indentOf = (tokens: Token[]) => {
   const lead = /^[ \t]*/.exec(lineText(tokens))![0]
   return { chars: lead.length, width: [...lead].reduce((n, c) => n + (c === "\t" ? 4 : 1), 0) }
 }
+/** 折り返した続きの行を、その行の字下げより深く下げる字数 */
+const WRAP_INDENT = 2
 /** 折り返した続きの行の印(↪)。行の頭の左(行番号の列の右の余白)の、2行目からの各行に出す。行番号の色で塗る(mask) */
 const CONT_MARK = `url("data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12 20"><path d="M3 5v5a2 2 0 0 0 2 2h5M8 9.5 10.5 12 8 14.5" fill="none" stroke="black" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>')}")`
 
@@ -704,7 +706,8 @@ function DiffWrapped({ rows, numW, at }: { rows: DiffLine[]; numW: string; at?: 
           const edge = k > 0 && "border-l border-line"
           if (!cell) return <div key={`${i}:${side}`} data-diff-side={side} className={cn("col-span-2 min-h-5 bg-soft", edge)} />
           const here = at?.side === side && cell.n === at.n
-          // 字下げは字ではなく左の余白で付け、続きの行も同じだけ下げる(字下げの空白を字のまま置くと、空白の後で折れて最初の行が空になる)。
+          // 字下げは字ではなく左の余白で付ける(字下げの空白を字のまま置くと、空白の後で折れて最初の行が空になる)。
+          // 続きの行は、その行の字下げよりさらに WRAP_INDENT 字下げる(同じ位置から始めると、折り返した続きが次の文の始まりに見える。エディタの折り返しと同じ)。
           // 字下げが列の半分を超えるような深い行でも、続きの行に字の入る幅を残す
           const lead = indentOf(cell.tokens)
           const indent = Math.min(lead.width, 24)
@@ -715,7 +718,7 @@ function DiffWrapped({ rows, numW, at }: { rows: DiffLine[]; numW: string; at?: 
               </span>
               <span data-line={cell.kind} data-diff-side={side} data-at-line={here ? "" : undefined} className={cn("min-w-0 pr-3", DIFF_BG[cell.kind], here && "bg-primary-soft")}>
                 {/* 印は、この行の字の高さの中(段の高さではなく)に置く。反対側の行だけが折り返して段が伸びたときに、折り返していない側に印を出さない */}
-                <span className="relative block" style={indent ? { paddingLeft: `${indent}ch` } : undefined}>
+                <span className="relative block" style={{ paddingLeft: `${indent + WRAP_INDENT}ch`, textIndent: `-${WRAP_INDENT}ch` }}>
                   <span aria-hidden="true" data-diff-cont className={cn("absolute top-5 bottom-0 -left-3 w-3 bg-current opacity-50", DIFF_NUM[cell.kind])} style={{ maskImage: CONT_MARK, maskRepeat: "repeat-y", maskSize: "0.75rem 1.25rem" }} />
                   <CodeLine tokens={cell.tokens} word={cell.word} kind={cell.kind} wrap skip={lead.chars} />
                 </span>
@@ -826,9 +829,10 @@ function SplitDiff({ code }: { code: CodeRef }) {
           data-diff-wrap
           aria-pressed={wrap}
           onClick={() => setWrap((w) => !w)}
-          className="ml-auto inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-xs text-muted-foreground hover:bg-hover hover:text-ink aria-pressed:bg-primary-soft aria-pressed:text-primary"
+          // 押した状態は、地の色だけでなく縁と印(✓)でも分かるようにする(淡い地の色だけでは、今が折り返す表示かどうか読めない)
+          className="ml-auto inline-flex cursor-pointer items-center gap-1 rounded-md border border-line-2 bg-panel px-1.5 py-0.5 text-xs text-muted-foreground hover:bg-hover hover:text-ink aria-pressed:border-primary aria-pressed:bg-primary-soft aria-pressed:font-semibold aria-pressed:text-primary"
         >
-          <WrapText aria-hidden="true" className="size-3.5" />
+          {wrap ? <Check data-pressed-mark aria-hidden="true" strokeWidth={2.5} className="size-3.5" /> : <WrapText aria-hidden="true" className="size-3.5" />}
           折り返す
         </button>
       </figcaption>

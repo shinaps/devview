@@ -1,7 +1,7 @@
 import type { ChangeKind, ClassModel, ModelBox, ModelMember, ModelRelation, RequirementDiagram, UseCaseDiagram, View } from "@shinaps/devview-schema"
 import { Boxes, ClipboardList, PersonStanding, Waypoints } from "lucide-react"
 import { useState, type ReactNode } from "react"
-import { Change, STRUCK } from "../components/parts"
+import { Change, RowId, STRUCK } from "../components/parts"
 import { Prose } from "../components/Markdown"
 import { useFitLayout, ZoomPane } from "../components/ZoomPane"
 import { BOX_TONE, endMark, layoutGraph, layoutLayers, LINE_TONE, measureText, type EndMark, type GEdge, type GGroup, type GLaid, type GNode } from "../lib/boxGraph"
@@ -33,9 +33,15 @@ export function BoxDiagram({ id, kind }: { id: string; kind: DiagramKind }) {
     : kind === "requirement" ? <RequirementView r={s.requirements.find((x) => x.id === id)!} />
     : <ActivityDiagram a={s.activities.find((x) => x.id === id)!} />
   const title = model.refs.get(id)?.title
+  const Icon = DIAGRAM_ICON[kind]
   return (
     <div data-ref={id} data-diagram={kind} className="mb-5">
-      {title && <p className="mb-2 text-sm font-semibold">{title}</p>}
+      {/* 見出しは手順図などほかの部品と同じ形(種類のアイコン・ID・題)にする */}
+      <div data-diagram-head className="mb-2 flex items-center gap-2.5 text-sm">
+        <Icon strokeWidth={1.75} aria-hidden="true" className="size-4 flex-none text-faint" />
+        <RowId>{id}</RowId>
+        {title && <span className="min-w-0 font-medium">{title}</span>}
+      </div>
       {body}
     </div>
   )
@@ -302,7 +308,7 @@ function boxName(b: ModelBox) {
 const STEREO_H = rem(1)
 const headH = (b: ModelBox) => HEAD_H + (BOX_KIND[b.kind].stereo || (b.change === "modified" && b.before?.kind && b.before.kind !== b.kind) ? STEREO_H : 0)
 
-function ClassBox({ b, w, descH }: { b: ModelBox; w: number; descH: number }) {
+function ClassBox({ b, w, descH, marks }: { b: ModelBox; w: number; descH: number; marks: { id: string; title: string }[] }) {
   const k = BOX_KIND[b.kind]
   const object = b.kind === "object"
   const renamed = b.change === "modified" && b.before?.name && b.before.name !== (b.name ?? b.id)
@@ -346,6 +352,13 @@ function ClassBox({ b, w, descH }: { b: ModelBox; w: number; descH: number }) {
           ))}
         </div>
       )}
+      {marks.length > 0 && (
+        <div data-box-attach className="flex items-center justify-center gap-1 border-t border-line" style={{ height: ATTACH_ROW }}>
+          {marks.map((m) => (
+            <AttachMark key={m.id} id={m.id} title={m.title} />
+          ))}
+        </div>
+      )}
     </div>
   )
 }
@@ -355,6 +368,7 @@ function ClassBox({ b, w, descH }: { b: ModelBox; w: number; descH: number }) {
  * 集約ルートと、in でそれを指す箱は、集約の境界の囲みに入れる。継承と実装は親を上(縦に流すとき)・左(横に流すとき)に置く
  */
 function ClassDiagram({ m }: { m: ClassModel }) {
+  const views = useSpecData().model.spec.views
   const build = (): Graph => {
     const plain = (t: string) => t.replace(/\[\[([^\]]+)\]\]/g, "$1 ")
     const roots = new Set(m.boxes.filter((b) => b.kind === "aggregate").map((b) => b.id))
@@ -366,12 +380,15 @@ function ClassDiagram({ m }: { m: ClassModel }) {
       const rows = [...b.attrs.map((x) => memberSegs(x, b.kind === "object", false)), ...b.methods.map((x) => memberSegs(x, false, true))].map((s) => textWidth(segText(s), FONT.sm, 500, true) + PX * 2 + rem(0.5))
       // 測った幅と描いた幅のわずかな差で最後の1字だけ次の行に落ちないよう、少し余らせる
       const descW = b.desc ? Math.min(DESC_MAX, textWidth(plain(b.desc), FONT.fine, 400) + 4) + PX * 2 + 2 : 0
-      const w = Math.ceil(Math.max(rem(9), head, descW, ...rows))
+      // 添付した図の印は箱の中の最後の区画に置く(箱の外の下に置くと、下へ出る線が印の行の下端から始まり、箱から離れて見える)
+      const marks = (b.attach ?? []).map((id) => ({ id, title: viewTitle(views, id) }))
+      const marksW = marks.length ? marks.reduce((s, x) => s + attachWidth(x.title) + rem(0.25), 0) + PX * 2 : 0
+      const w = Math.ceil(Math.max(rem(9), head, descW, marksW, ...rows))
       const descH = b.desc ? measureText(plain(b.desc), w - 2 - PX * 2, DESC) + DESC_PB * 2 : 0
       const comps = (b.attrs.length ? b.attrs.length * ROW_H + COMP_PY * 2 + 1 : 0) + (b.methods.length ? b.methods.length * ROW_H + COMP_PY * 2 + 1 : 0)
-      const h = Math.ceil(headH(b) + 1 + descH + comps + 2)
+      const h = Math.ceil(headH(b) + 1 + descH + comps + (marks.length ? ATTACH_ROW + 1 : 0) + 2)
       const group = roots.has(b.id) ? b.id : b.in && roots.has(b.in) ? b.in : undefined
-      return { id: b.id, w, h, group, change: b.change, attach: b.attach, el: <ClassBox b={b} w={w} descH={descH} /> }
+      return { id: b.id, w, h, group, change: b.change, el: <ClassBox b={b} w={w} descH={descH} marks={marks} /> }
     })
     const groups = [...roots].map((r) => {
       const b = m.boxes.find((x) => x.id === r)!

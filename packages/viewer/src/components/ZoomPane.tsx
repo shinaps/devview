@@ -44,6 +44,8 @@ const MAX = 2.4
 const STEP = 1.2
 /** 文書の中での、右下の拡大縮小のボタンの置き場所(ボタンの高さ 28px と下の余白 12px)。図の箱がボタンの下に重ならないよう、その分を図の下に空ける(大きく見る画面では枠の外の帯に置く) */
 const BAR = 40
+/** 右下の拡大縮小のボタンが占める幅(ボタン3つ 84px と右の余白 12px、図との間 8px) */
+const BUTTONS_W = 104
 /** 配置の候補。ふつうの向き(左から右)と上から下。枠の縦横に合うほうを選ぶ */
 const AIMS: Omit<Aim, "aspect" | "width">[] = [{ dir: "RIGHT" }, { dir: "DOWN" }]
 
@@ -168,6 +170,8 @@ export function ZoomPane({
   hold,
   onMove,
   onSettle,
+  snug = false,
+  corner,
   children,
 }: {
   width: number
@@ -177,6 +181,13 @@ export function ZoomPane({
   hold?: Hold
   onMove?: () => void
   onSettle?: (v: View, frame: { w: number; h: number; full: number }, center: { x: number; y: number }) => void
+  /**
+   * 小さな図の枠を図に合わせて詰める(状態遷移図)。全体が入るなら、枠の高さは図と上下の余白だけにし(最低の高さを置かない)、
+   * 右下のボタンの置き場所は、真ん中に置いた図がボタンの所まで届くときだけ空ける(届かなければ、ボタンは図の脇の空いた所に重ねる)
+   */
+  snug?: boolean
+  /** 枠の左上に、図と一緒に動かさずに置くもの(列に結んだ状態遷移図の列のチップ)。図の側で、その高さの分を上に空けておく */
+  corner?: ReactNode
   children: ReactNode
 }) {
   const box = useRef<HTMLDivElement>(null)
@@ -186,8 +197,12 @@ export function ZoomPane({
   const first = chooseFit([{ width, height }], frameW || 800, { pad: PAD, overlay })
   // 文書の中では、ボタンの置き場所の分だけ枠を高くし、図はその上の部分(areaH)に置く。オーバーレイではボタンを枠の外の帯に置くので、枠の全部に置く。
   // 組み替えの間(hold)は、組み替える前の枠の高さ(ボタンの分を含む)のまま
-  const frameH = hold?.frameH ?? (overlay ? first.frameH : first.frameH + BAR)
-  const areaH = overlay ? frameH : frameH - BAR
+  const fw = frameW || 800
+  const tight = snug && !overlay && first.whole
+  // 詰めた枠でボタンの置き場所を空けるか: 真ん中に置いた図の右端が、ボタンの左の縁より右に来るときだけ
+  const bar = tight && fw / 2 + (width * first.scale) / 2 <= fw - BUTTONS_W ? 0 : BAR
+  const frameH = hold?.frameH ?? (overlay ? first.frameH : tight ? Math.round(height * first.scale + 2 * PAD) + bar : first.frameH + BAR)
+  const areaH = overlay ? frameH : frameH - bar
   // 動かした後の見え方。図の大きさが変わったら(key が変わったら)、最初の見え方に戻す。
   // 枠の幅が変わっても(列の幅を変えたとき)倍率は保ち、見ていた所が同じ位置に来るよう横にずらすだけにする
   const key = `${width}:${height}:${wide}`
@@ -325,6 +340,7 @@ export function ZoomPane({
           {children}
         </div>
       </div>
+      {corner && <div data-zoom-corner className="absolute top-3 left-3">{corner}</div>}
       {overlay === null && <div className="absolute right-3 bottom-3">{buttons}</div>}
     </div>
     {overlay !== null && <ZoomBand>{buttons}</ZoomBand>}
