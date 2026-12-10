@@ -273,7 +273,8 @@ export function EndpointCard({ e }: { e: Endpoint }) {
         <span className="ml-auto flex items-center gap-2 text-xs text-muted-foreground">
           {/* 認証の方式は見出しを付けて出す(「セッション」だけでは何の値か読めない) */}
           {e.auth && e.auth !== sharedAuth && <span data-auth>認証 {e.auth}</span>}
-          <RefChip id={e.component} />
+          {/* イベントの発行する部品は、下の経路の頭に出る(同じチップを1枚のカードに2回出さない) */}
+          {e.method !== "event" && <RefChip id={e.component} />}
         </span>
       </CardHead>
       <div className="grid gap-3.5 px-4.5 pt-3.5 pb-4.5 text-sm">
@@ -283,7 +284,11 @@ export function EndpointCard({ e }: { e: Endpoint }) {
             <Fields fields={e.request} optional="任意" tracks={tracks} />
           </Part>
         )}
-        {e.method === "event" && <EventRoute e={e} />}
+        {e.method === "event" && (
+          <Part head="経路">
+            <EventRoute e={e} />
+          </Part>
+        )}
         {e.method === "event" && e.key && (
           <Part head="順序のキー">
             <code data-event-key className="font-mono">{e.key}</code>
@@ -319,15 +324,15 @@ export function EndpointCard({ e }: { e: Endpoint }) {
         - 文書で前に出た API と同じ経路: 同じ図が API の数だけ並ぶだけなので、その API へのリンクを添える
         - 分岐のない一本道: 一直線の経路に高い図と再生バーを付けても図から得るものがなく、同じような図が API の数だけ並んで文書が長くなる
       */}
-      {/* イベントの行き先は上の「発行 → トピック → 受ける」で読めるので、たどる部品の流れは重ねて出さない */}
+      {/* イベントの行き先は上の経路(発行する部品 → トピック → 受ける部品)で読めるので、たどる部品の流れは重ねて出さない */}
       {e.calls.length > 0 && e.method !== "event" && <Calls e={e} />}
     </Card>
   )
 }
 
 /**
- * イベントの行き先。「発行 注文サービス → order.created → 受ける 在庫・決済」と、発行する部品からトピックを通って受ける部品へ読ませる
- * (購読の API の形で書くと、発行する部品がトピックを購読しているように読めるため)
+ * イベントの行き先。「注文サービス → order.created → 在庫・決済」と、発行する部品からトピックを通って受ける部品へ読ませる
+ * (購読の API の形で書くと、発行する部品がトピックを購読しているように読めるため)。見出しは左の列の「経路」(API のほかの項目と同じ形)
  */
 function EventRoute({ e }: { e: Endpoint }) {
   const { model } = useSpecData()
@@ -339,17 +344,13 @@ function EventRoute({ e }: { e: Endpoint }) {
   const arrow = <MoveRight aria-label="へ" className="flex-none text-faint" />
   return (
     <div data-event-route className="flex flex-wrap items-center gap-x-2 gap-y-2">
-      <span className="text-xs text-muted-foreground">発行</span>
       <span data-publisher={e.component}>{chip(e.component)}</span>
       {/* 矢印は行き先と1つにまとめて折る(矢印だけが行末に残らないように) */}
       <span className="inline-flex min-w-0 items-center gap-2">
         {arrow}
         <code data-topic className="min-w-0 rounded-sm bg-soft px-1.5 py-0.5 font-mono text-sm font-semibold wrap-anywhere">{e.path}</code>
       </span>
-      <span className="inline-flex items-center gap-2">
-        {arrow}
-        <span className="text-xs text-muted-foreground">受ける</span>
-      </span>
+      {arrow}
       {e.consumers.length ? (
         <span data-consumers={e.consumers.join(" ")} className="inline-flex flex-wrap items-center gap-1.5">
           {e.consumers.map(chip)}
@@ -449,7 +450,7 @@ function within(links: { from: string; to: string }[], f: Flow, e: Endpoint, sto
 
 /**
  * たどる部品を、部品の名前のチップを矢印でつないだ1行で出し、矢印に手順のラベルを添える(例: Web → API → photos テーブル)。
- * 前の行き先から出ない手順(API から2つの部品を順に呼ぶなど)は、区切りを入れて呼ぶ側のチップから始め直す(つなげて書くと、呼んでいない線があるように読める)
+ * 前の行き先から出ない手順(API から2つの部品を順に呼ぶなど)は、行を分けて呼ぶ側のチップから始め直す(つなげて書くと、呼んでいない線があるように読める)
  */
 function CallsChain({ e }: { e: Endpoint }) {
   const { model } = useSpecData()
@@ -459,27 +460,30 @@ function CallsChain({ e }: { e: Endpoint }) {
       <CompName model={model} id={id} />
     </span>
   )
+  // 前の行き先から出ない手順で区切った経路ごとの行(API → PHOTOS と API → DB を、1行の折り返しと見分けられるように)
+  const routes = links.reduce<(typeof links)[]>((rs, k, i) => (i > 0 && k.from === links[i - 1].to ? (rs[rs.length - 1].push(k), rs) : [...rs, [k]]), [])
   return (
-    <div data-chain className="flex flex-wrap items-center gap-x-2 gap-y-2">
-      {links.map((k, i) => (
-        <span key={i} className="contents">
-          {/* 前の行き先から出ない手順は、改行して呼ぶ側のチップから始め直す(細い区切りの線では始め直しと読み取れない) */}
-          {i > 0 && k.from !== links[i - 1].to && <span data-chain-restart aria-hidden="true" className="basis-full" />}
-          {(i === 0 || k.from !== links[i - 1].to) && chip(k.from)}
-          {/* 手順のラベル・矢印・行き先は1つにまとめて折る(矢印で区切って折ると、次の行が「→」から始まるか、矢印だけが行末に残る)。
-              折り返した行は手順のラベルから始まり、「〜する → 行き先」と読める */}
-          <span data-chain-to className="inline-flex items-center gap-2">
-            {(k.label || k.async || k.change) && (
-              <span className={cn("inline-flex items-center gap-1.5 text-xs whitespace-nowrap text-muted-foreground", k.change === "removed" && STRUCK)}>
-                {k.label && <span>{k.label}</span>}
-                {k.async && <span className="rounded-sm border border-line px-1 text-fine">待たない</span>}
-                {k.change && <Pill change={k.change} />}
-              </span>
-            )}
-            <MoveRight aria-label="へ" className="flex-none text-faint" />
-            {chip(k.to)}
-          </span>
-        </span>
+    // 経路の間は、折り返した行の間(gap-y-2)より広く空ける(折り返しの続きと次の経路を見分けられるように)
+    <div data-chain className="grid gap-3">
+      {routes.map((route, r) => (
+        <div key={r} data-chain-route className="flex flex-wrap items-center gap-x-2 gap-y-2">
+          {chip(route[0].from)}
+          {route.map((k, i) => (
+            // 手順のラベル・矢印・行き先は1つにまとめて折る(矢印で区切って折ると、次の行が「→」から始まるか、矢印だけが行末に残る)。
+            // 折り返した行は手順のラベルから始まり、「〜する → 行き先」と読める
+            <span key={i} data-chain-to className="inline-flex items-center gap-2">
+              {(k.label || k.async || k.change) && (
+                <span className={cn("inline-flex items-center gap-1.5 text-xs whitespace-nowrap text-muted-foreground", k.change === "removed" && STRUCK)}>
+                  {k.label && <span>{k.label}</span>}
+                  {k.async && <span className="rounded-sm border border-line px-1 text-fine">待たない</span>}
+                  {k.change && <Pill change={k.change} />}
+                </span>
+              )}
+              <MoveRight aria-label="へ" className="flex-none text-faint" />
+              {chip(k.to)}
+            </span>
+          ))}
+        </div>
       ))}
     </div>
   )

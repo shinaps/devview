@@ -170,3 +170,29 @@ export async function checkErrorRows({ failures }, page) {
   if (!r.rows) fail("API のエラーの行がない(確かめられない)")
   for (const m of [...new Set(r.out)]) fail(m)
 }
+
+/** API のたどる部品の1行の流れは経路ごとに行を分ける。イベントのカードは同じ部品のチップを2回出さず、経路は左の列の見出しの右に並べる */
+export async function checkRoutes({ failures }, page) {
+  const fail = (m) => failures.push(`[データ ${page.viewportSize().width}] ${m}`)
+  const r = await page.evaluate(() => {
+    const out = []
+    let restarts = 0
+    for (const c of window.__section("api-2").flatMap((e) => [...e.querySelectorAll("[data-chain]")])) {
+      const kids = [...c.querySelectorAll("[data-chain-route]")]
+      if (kids.length > 1) restarts++
+      // 経路の行どうしは、折り返しの行の間より広く空く
+      for (let i = 1; i < kids.length; i++) if (kids[i].getBoundingClientRect().top - kids[i - 1].getBoundingClientRect().bottom < 10) out.push(`${c.closest("[data-ref]")?.dataset.ref}: 経路の行の間が詰まり、折り返しと見分けられない`)
+    }
+    for (const card of window.__section("event").flatMap((e) => [...e.querySelectorAll("[data-ref^='E-']")]).filter((x) => x.querySelector("[data-event-route]"))) {
+      const pub = card.querySelector("[data-publisher]")?.dataset.publisher
+      const inHead = [...card.firstElementChild.querySelectorAll("[data-copy]")].map((x) => x.dataset.copy)
+      if (inHead.includes(pub)) out.push(`${card.dataset.ref}: 発行する部品のチップが見出しと経路の2回出る`)
+      const head = card.querySelector("[data-event-route]").closest(".grid")?.firstElementChild?.textContent
+      if (head !== "経路") out.push(`${card.dataset.ref}: イベントの経路に左の列の見出し「経路」がない(${head})`)
+      if (/発行|受ける/.test(card.querySelector("[data-event-route]").textContent)) out.push(`${card.dataset.ref}: 経路の矢印の間に「発行」「受ける」の見出しが挟まる`)
+    }
+    return { out, restarts }
+  })
+  if (!r.restarts) fail("始め直す経路のある API の1行の流れがない(確かめられない)")
+  for (const m of r.out) fail(m)
+}
