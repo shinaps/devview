@@ -130,12 +130,19 @@ function parseQuadrant(body: string[], issues: FigureIssue[]): Figure {
     if (axis) {
       f[axis] = { name: c[1] ?? "", low: c[2] ?? "", high: c[3] ?? "" }
       seen[axis] = true
+      // 低い側・高い側のラベルがないと、軸の端のどちらが良いのか読めない
+      const miss = [!c[2] && "低い側", !c[3] && "高い側"].filter(Boolean)
+      if (miss.length) issues.push({ line: k, message: `${axis === "x" ? "横" : "縦"}の軸に${miss.join("と")}のラベルがありません。「${axis === "x" ? "横 | 工数 | 小さい | 大きい" : "縦 | 効果 | 低い | 高い"}」のように、軸の名前の後ろに低い側・高い側を書いてください` })
     } else if (CORNER[c[0]]) f.corners[CORNER[c[0]]] = c[1] ?? ""
     else {
       const x = figureNum(c[1])
       const y = figureNum(c[2])
+      // 割合で考えた書き手は 20% と書く。位置は 0〜1 の数なので、書き直す値をそのまま出す
+      const pct = [c[1], c[2]].map((v) => /^\s*(-?\d+(?:\.\d+)?)\s*%\s*$/.exec(v ?? "")?.[1])
+      if (pct.some((v) => v !== undefined))
+        issues.push({ line: k, message: `「${c[0]}」の位置は % ではなく 0〜1 の数で書いてください(${[c[1], c[2]].map((v, i) => (pct[i] !== undefined ? `${v} は ${+(Number(pct[i]) / 100).toFixed(4)}` : "")).filter(Boolean).join("、")})` })
       if (x === null || y === null) return void issues.push({ line: k, message: "点の行は「名前 | 横の位置 | 縦の位置」の形で、位置を 0〜1 の数で書いてください(軸は「横 | 名前 | 低い | 高い」、象限は「右上 | 名前」)" })
-      if (x < 0 || x > 1 || y < 0 || y > 1) issues.push({ line: k, message: `「${c[0]}」の位置 ${x}, ${y} が 0〜1 の外です。端に寄せて描きます` })
+      if ((x < 0 || x > 1 || y < 0 || y > 1) && !pct.some((v) => v !== undefined)) issues.push({ line: k, message: `「${c[0]}」の位置 ${x}, ${y} が 0〜1 の外です。端に寄せて描きます` })
       f.points.push({ name: c[0], x: Math.min(1, Math.max(0, x)), y: Math.min(1, Math.max(0, y)) })
     }
   })

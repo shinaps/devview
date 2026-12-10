@@ -2,9 +2,9 @@
  * 時間とレーンの図(```gantt・```journey・```kanban・```gitgraph・```timing)の読み方と確かめ。
  * どれも1行に1つ、`|` で区切る(```timeline・```chart と同じ流儀)。まとまりの行は Mermaid と同じ `section 名前`。
  * check とビューアが同じ読み方をするよう、組み立て(日付の解決・コミットの並び)もここで行う。
- * 日付と長さは時系列グラフと同じ読み方(timeValue・dur)にする(同じ文書で「12/3」の読み方が部品ごとに違わないように)
+ * 長さは時系列グラフと同じ読み方(dur)。ガントの日付だけは YYYY-MM-DD に限る(dayValue の説明)
  */
-import { DATE, dur, timeValue } from "./index.js"
+import { dur, timeValue } from "./index.js"
 
 /** 「section 名前」の行。ガント・ジャーニー・かんばんで共通のまとまりの書き方 */
 const SECTION = /^section\s+(.+)$/i
@@ -21,7 +21,7 @@ function splitAttach(cells: string[]): { cells: string[]; attach: string[] } {
 const DAY = 86400000
 
 /** 文書の行の位置の付いた注意。path は check と同じ「文書 N 行目」 */
-export type LaneWarning = { path: string; message: string }
+export type LaneWarning = { path: string; message: string; error?: boolean }
 
 // ---- ガントチャート ----
 
@@ -59,8 +59,19 @@ export function ganttDays(t: string): number | null {
   if (!m) return null
   return Number(m[1]) * (/^(w|週)/i.test(m[2]) ? 7 : 1)
 }
-/** 日付だけを読む(時系列グラフと同じ書き方。数や時刻だけの値は日付ではない) */
-export const dayValue = (t: string) => (DATE.test(t.trim()) ? timeValue(t) : NaN)
+/**
+ * ガントの日付を読む。YYYY-MM-DD だけ(ない日の 2026-02-30 も読まない)。
+ * 年のない「12/05」を時系列グラフと同じく 2000 年に読むと、ほかの行の 2026 年と並べて軸が 26 年に伸び、
+ * 今日の線も軸の外に出て黙って消える。計画は年をまたぐので、年を省いた書き方は受けずに check で直させる
+ */
+export function dayValue(t: string): number {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(t.trim())
+  if (!m) return NaN
+  const v = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))
+  return new Date(v).getUTCDate() === Number(m[3]) ? v : NaN
+}
+/** 読めない日付を知らせる文に添える、正しい書き方 */
+const DAY_HINT = "日付は 2026-12-01 のように 年-月-日 を4桁・2桁・2桁で書きます"
 
 /**
  * ガントの中身。`名前 | 開始 | 期間か終了 | 担当 | 状態`、`◆ 名前 | 日付`(か `milestone 名前 | 日付`)、`section 名前`、`today 日付`。
@@ -109,8 +120,8 @@ export type GanttSpan = { from: number; to: number }
  * 作業の始まりと終わりを決める。after の前の作業から順に解決し、解決できない作業(読めない日付・ない名前・循環)は null。
  * problems は check が知らせる文(作業の中身の行番号つき)
  */
-export function ganttSchedule(g: Gantt): { spans: (GanttSpan | null)[]; today: number | null; problems: { k: number; message: string }[] } {
-  const problems: { k: number; message: string }[] = []
+export function ganttSchedule(g: Gantt): { spans: (GanttSpan | null)[]; today: number | null; problems: { k: number; message: string; error?: boolean }[] } {
+  const problems: { k: number; message: string; error?: boolean }[] = []
   const byName = new Map<string, number>()
   g.tasks.forEach((t, i) => (byName.has(t.name) ? problems.push({ k: t.k, message: `作業の名前「${t.name}」が2つあります。after で指せるよう、名前を分けてください` }) : byName.set(t.name, i)))
   const spans: (GanttSpan | null | undefined)[] = g.tasks.map(() => undefined)
@@ -133,7 +144,7 @@ export function ganttSchedule(g: Gantt): { spans: (GanttSpan | null)[]; today: n
       from = ends.some((e) => !e) ? NaN : Math.max(...ends.map((e) => e!.to))
     } else {
       from = dayValue(t.start)
-      if (Number.isNaN(from)) problems.push({ k: t.k, message: `開始「${t.start}」が日付として読めません(2026-12-01・12/1・12月1日 か、after 作業の名前)` })
+      if (Number.isNaN(from)) problems.push({ k: t.k, error: true, message: `「${t.name}」の開始「${t.start}」が読めません。${DAY_HINT}(前の作業の後なら after 作業の名前)` })
     }
     visiting.delete(i)
     if (Number.isNaN(from)) return (spans[i] = null)
@@ -141,7 +152,7 @@ export function ganttSchedule(g: Gantt): { spans: (GanttSpan | null)[]; today: n
     const days = ganttDays(t.end)
     const endDay = days === null ? dayValue(t.end) : NaN
     if (days === null && Number.isNaN(endDay)) {
-      problems.push({ k: t.k, message: `「${t.name}」の期間か終了「${t.end}」が読めません(3d・2w・3日・2週 か、終わりの日付)` })
+      problems.push({ k: t.k, error: true, message: `「${t.name}」の期間か終了「${t.end}」が読めません。期間は 3d・2w・3日・2週、終わりの${DAY_HINT}` })
       return (spans[i] = null)
     }
     const to = days !== null ? from + days * DAY : endDay + DAY
@@ -153,7 +164,7 @@ export function ganttSchedule(g: Gantt): { spans: (GanttSpan | null)[]; today: n
   }
   g.tasks.forEach((_, i) => solve(i))
   const today = g.today ? dayValue(g.today) : null
-  if (g.today && Number.isNaN(today)) problems.push({ k: g.todayK ?? 0, message: `今日の日付「${g.today}」が読めません` })
+  if (g.today && Number.isNaN(today)) problems.push({ k: g.todayK ?? 0, error: true, message: `今日の日付「${g.today}」が読めません。${DAY_HINT}` })
   return { spans: spans.map((s) => s ?? null), today: today === null || Number.isNaN(today) ? null : today, problems }
 }
 
@@ -392,7 +403,7 @@ export function laneWarnings(b: LaneBlock): LaneWarning[] {
       if (t.milestone && t.end) row(t.k, `マイルストーン「${t.name}」は1日の印なので、期間「${t.end}」は描きません。期間のある作業なら ◆ を外してください`)
     })
     const sched = ganttSchedule(b.gantt)
-    sched.problems.forEach((p) => row(p.k, p.message))
+    sched.problems.forEach((p) => out.push({ path: `文書 ${b.line + p.k + 1} 行目`, message: p.message, ...(p.error ? { error: true } : {}) }))
     // 今日の線を書くと、済みでないのに終わりの日が過ぎた作業は遅れとして描く。書き手は「作業中」と書いたので、描かれ方が違うことを知らせる
     b.gantt.tasks.forEach((t, i) => {
       const s = sched.spans[i]
@@ -406,6 +417,9 @@ export function laneWarnings(b: LaneBlock): LaneWarning[] {
   if (b.type === "journey") {
     if (!b.journey.steps.length) out.push({ path: at, message: "```journey の中に「section 段階」と「行動 | 満足度(1〜5) | 人」の行を書いてください" })
     b.journey.bad.forEach((k) => row(k, "ジャーニーの行は「行動 | 満足度 | 人, 人」の形で、満足度は 1〜5 の整数で書いてください(段階は「section 名前」)"))
+    // 段階のない行動は、名前のない段階の帯の下に描かれる。段階を1つも書かない囲みも同じ(どこまでが1つの段階か読めない)
+    const loose = b.journey.steps.filter((s) => !s.section)
+    if (loose.length) row(loose[0].k, `「${loose[0].text}」${loose.length > 1 ? `など ${loose.length} つの行動` : ""}が、どの段階(section)にも入っていません。名前のない段階として描くので、前に「section 段階の名前」の行を書いてください`)
   }
   if (b.type === "kanban") {
     if (!b.kanban.columns.length) out.push({ path: at, message: "```kanban の中に「section 列の名前」と、その下に「題 | 担当 | 優先度 | ID」の行を書いてください" })
@@ -416,6 +430,9 @@ export function laneWarnings(b: LaneBlock): LaneWarning[] {
     b.git.bad.forEach((k) => row(k, "ブランチ図の行は commit 説明 | タグ・branch 名前・checkout 名前・merge 名前 | タグ・cherry-pick 説明・tag 名前 のどれかで書いてください"))
     const r = gitCommits(b.git)
     if (!r.commits.length) out.push({ path: at, message: "```gitgraph の中に commit の行を書いてください" })
+    // 説明のないコミットは、点だけで文のない空の行になる(マージ・cherry-pick は何をしたかを描くので、commit だけ)
+    const blank = b.git.ops.filter((o) => o.op === "commit" && !o.arg)
+    if (blank.length) row(blank[0].k, `説明のない commit が ${blank.length} つあり、図では文のない空の行になります。「commit 何をしたか」と説明を書いてください`)
     r.problems.forEach((p) => row(p.k, p.message))
   }
   if (b.type === "timing") {

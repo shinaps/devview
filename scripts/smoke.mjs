@@ -646,6 +646,25 @@ figureSchemaChecks((m) => failures.push(`[量と木の図] ${m}`))
   if (links.length !== 1 || !links[0].message.includes("#ない")) fail(`見出しへのリンクと行き先のないリンクの見分けが違う(${links.map((w) => w.message).join(" / ")})`)
   const many = run("```devview components\n```", { components: [{ id: "jobs", name: "業務システム", kind: "external", count: 5 }] })
   if (!many.ok || Spec.safeParse({ feature: { id: "x", title: "x" }, components: [{ id: "a", name: "a", kind: "worker", count: 1 }] }).success) fail("部品の count(2以上)の検証が違う")
+  // スキーマの誤りは日本語で、項目と書く形を言う。スキーマの誤りがあっても検証を続け、参照の誤り・綴りの違う項目・文書の誤り・多重度までを1回で出す
+  // (スキーマの誤りで止めると、直すたびに次の層が出て何往復もかかる)
+  const layered = validate({
+    featur: { id: "x", title: "x" },
+    models: [{ id: "m1", boxes: [{ id: "A", kind: "klass" }, { id: "B" }], relations: [{ from: "A", to: "B", kind: "composition", toMult: "1..n" }, { from: "A", to: "Nothing", kind: "dependency" }, { from: "A", kind: "dependency" }] }],
+    doc: "```devview m1\n```\n\n```states\n待機 → 完了: 押す\n```",
+  })
+  const lines = [...layered.errors, ...layered.warnings].map((w) => `${w.path}: ${w.message}`)
+  const want = [
+    ["feature", /"feature".*がありません。\{ "id": …, "title": … \} のオブジェクト/],
+    ["models.0.boxes.0.kind", /"klass" は書けません。書けるのは "class"/],
+    ["models.0.relations.2.to", /"to" がありません。文字列で/],
+    ["models.0.relations.1.to", /箱 "Nothing" がありません/],
+    ["featur", /スキーマにない項目/],
+    ["models.0.relations.0.toMult", /多重度 "1\.\.n" は読めません.*1\.\.\*/],
+    ["文書 5 行目", /状態遷移の行は/],
+  ]
+  for (const [path, re] of want) if (!lines.some((l) => l.startsWith(`${path}: `) && re.test(l))) fail(`1回の check で ${path} の誤りが日本語で出ない(${lines.join(" / ")})`)
+  if (lines.some((l) => /Invalid|expected|received|placeholder/.test(l))) fail(`check に Zod の英語の文や仮の値が出る(${lines.join(" / ")})`)
 }
 
 // 時間とレーンの図(gantt・journey・kanban・gitgraph・timing)の読み方と、書き間違いを check が知らせること
@@ -669,7 +688,18 @@ figureSchemaChecks((m) => failures.push(`[量と木の図] ${m}`))
   if (!warn("gantt", "A | after B | 3d\nB | after A | 3d").includes("自分を指しています")) fail("ガントの循環する after を check が知らせない")
   if (!warn("gantt", "A | 2026-12-01 | 3d | | 終わった").includes("状態「終わった」は読めません")) fail("ガントの読めない状態を check が知らせない")
   if (!warn("gantt", "A | 2026-12-05 | 2026-12-01").includes("始まりより前")) fail("ガントの終わりが始まりより前の作業を check が知らせない")
-  if (!warn("gantt", "A | あした | 3d").includes("日付として読めません")) fail("ガントの読めない開始を check が知らせない")
+  // ガントの日付は YYYY-MM-DD だけ。年のない 12/05 を 2000 年に読むと軸が 26 年に伸び、今日の線も消えるので、check のエラーにして書き方を案内する(today も同じ)
+  const err = (head, body) => validate({ feature: { id: "x", title: "x" }, doc: "```" + head + "\n" + body + "\n```" }).errors.map((w) => w.message).join(" / ")
+  for (const body of ["A | あした | 3d", "A | 12/05 | 2d", "A | 2026/12/05 | 2d", "A | 2026-02-30 | 2d", "A | 2026-12-01 | 12/05", "today 2026/12/10\nA | 2026-12-01 | 2d"])
+    if (!err("gantt", body).includes("2026-12-01 のように")) fail(`ガントの YYYY-MM-DD でない日付を check がエラーにしない(${body.replace(/\n/g, " / ")}: ${err("gantt", body) || warn("gantt", body)})`)
+  // 段階(section)より前の行動・低い側と高い側のない象限図の軸・% で書いた位置・説明のない commit を、check が知らせる
+  if (!warn("journey", "選ぶ | 4 | 利用者\nsection 待つ\n待つ | 3").includes("どの段階(section)にも入っていません")) fail("ジャーニーの段階より前の行動を check が知らせない")
+  const quad = (body) => validate({ feature: { id: "x", title: "x" }, doc: "```quadrant\n" + body + "\n```" }).warnings.map((w) => w.message).join(" / ")
+  if (!quad("横 | 工数\n縦 | 効果 | 低い | 高い\nA | 0.5 | 0.5").includes("低い側と高い側のラベルがありません")) fail("象限図の軸の低い側・高い側がないのを check が知らせない")
+  if (quad("横 | 工数 | 小さい | 大きい\n縦 | 効果 | 低い | 高い\nA | 0.5 | 0.5")) fail(`正しい象限図を check が警告する(${quad("横 | 工数 | 小さい | 大きい\n縦 | 効果 | 低い | 高い\nA | 0.5 | 0.5")})`)
+  if (!quad("横 | a | b | c\n縦 | a | b | c\nA | 20% | 0.5\nB | 0.1 | 0.2").includes("20% は 0.2")) fail("象限図の % で書いた位置に、0〜1 で書く案内が出ない")
+  if (!warn("gitgraph", "commit\ncommit a\nbranch dev\ncommit").includes("説明のない commit が 2 つ")) fail("ブランチ図の説明のない commit を check が知らせない")
+  if (warn("gitgraph", "commit a\nbranch dev\ncommit b\ncheckout main\nmerge dev")) fail(`説明を書いたブランチ図を check が警告する(${warn("gitgraph", "commit a\nbranch dev\ncommit b\ncheckout main\nmerge dev")})`)
   if (!warn("gantt more", "A | 2026-12-01 | 3d").includes('"more" は読めません')) fail("```gantt の後ろの書き間違いを check が知らせない")
   const [j] = parseDoc("```journey\nsection 探す\n選ぶ | 4 | 利用者, 家族\n```")
   if (j.journey.steps[0].score !== 4 || j.journey.steps[0].actors.join() !== "利用者,家族" || j.journey.steps[0].section !== "探す") fail(`ジャーニーの読み方が違う(${JSON.stringify(j.journey)})`)
@@ -4714,11 +4744,13 @@ const checkLanes = async (width, shared) => {
       const f = box(fig)
       // 横に送る枠(タイミング図・かんばんは中の [data-hscroll])なら、その送れる幅まで
       const sc = fig.querySelector("[data-hscroll]")
-      const right = (sc ? Math.max(f.right, box(sc).left + sc.scrollWidth) : f.left + fig.scrollWidth) + 0.5
+      // ガントは今日の線の所まで送って開くので、左も送った分まで
+      const start = sc ? box(sc).left - sc.scrollLeft : f.left
+      const right = (sc ? Math.max(f.right, start + sc.scrollWidth) : f.left + fig.scrollWidth) + 0.5
       for (const e of fig.querySelectorAll("span, text, circle, polygon, article, [data-kanban-column]")) {
         const b = box(e)
         if (!b.width && !b.height) continue
-        if (b.left < f.left - 0.5 || b.right > right || b.top < f.top - 0.5 || b.bottom > f.bottom + 0.5) {
+        if (b.left < Math.min(f.left, start) - 0.5 || b.right > right || b.top < f.top - 0.5 || b.bottom > f.bottom + 0.5) {
           bad.push(`${what}の「${(e.textContent || e.tagName).trim().slice(0, 20)}」が枠からはみ出す`)
           break
         }
@@ -4761,6 +4793,40 @@ const checkLanes = async (width, shared) => {
       if (n === 0 && fig.querySelectorAll("[data-gantt-task] [data-attach]").length !== 3) bad.push(`ガントの作業に添付した図の印が ${fig.querySelectorAll("[data-gantt-task] [data-attach]").length} 個(attach は3つ)`)
       // 名前の列は、横にスクロールしても左に残る(棒の行と重ならない)
       for (const row of fig.querySelectorAll("[data-gantt-task]")) if (getComputedStyle(row).position !== "sticky") bad.push("ガントの名前の列が左に留まらない")
+      // 横に送るガントは、開いたときに今日の線(なければ作業中の棒)が、名前の列の右の見える所にある(左端から始めると長い計画で今日が隠れる)
+      const names = box(fig.querySelector("[data-gantt-task]"))
+      const view = box(sc)
+      const mark = today ?? fig.querySelector('[data-gantt-status="active"]')
+      if (sc !== fig && sc.scrollWidth > sc.clientWidth + 1 && mark && (box(mark).left < names.right || box(mark).left > view.right)) bad.push(`横に送るガントを開いたとき、${today ? "今日の線" : "作業中の棒"}が見える所にない`)
+      // 月の名前は、横に送っても左の端に残る
+      if (!fig.querySelector("[data-gantt-month]") || !fig.querySelector("[data-gantt-line]")) bad.push("ガントの月の名前・目盛りの線が見つからない(端に残るか・線が並ばないかを確かめられない)")
+      for (const m of fig.querySelectorAll("[data-gantt-month]")) if (getComputedStyle(m).position !== "sticky") bad.push(`ガントの月の名前「${m.textContent}」が端に残らない`)
+      // 依存の線は、つないだ2つの作業のほかの棒を横切らない(線の上の点を拾って、ほかの棒の中に入らないか見る)
+      for (const dep of fig.querySelectorAll("[data-gantt-dep]")) {
+        const m = dep.getScreenCTM()
+        const len = dep.getTotalLength()
+        const others = bars.filter((b) => b.name !== dep.dataset.from && b.name !== dep.dataset.to)
+        for (let l = 0; l <= len; l += 2) {
+          const p = dep.getPointAtLength(l)
+          const x = m.a * p.x + m.c * p.y + m.e
+          const y = m.b * p.x + m.d * p.y + m.f
+          const hitBar = others.find((b) => x > b.r.left + 0.5 && x < b.r.right - 0.5 && y > b.r.top + 0.5 && y < b.r.bottom - 0.5)
+          if (hitBar) {
+            bad.push(`ガントの「${dep.dataset.from}」→「${dep.dataset.to}」の依存の線が「${hitBar.name}」の棒を横切る`)
+            break
+          }
+        }
+      }
+      // 週の目盛りは、月の境目の線と2日以内に並ばない(線が2本並んで見える)
+      const lines = [...fig.querySelectorAll("[data-gantt-line]")].map((e) => box(e).left).sort((p, q) => p - q)
+      const rem = parseFloat(getComputedStyle(document.documentElement).fontSize)
+      if (lines.length > 2 && perDay * 7 >= 3.5 * rem - 0.01 && perDay < 1.5 * rem) lines.forEach((x, i) => i && x - lines[i - 1] < perDay * 2.5 && bad.push(`ガントの目盛りの線が ${((x - lines[i - 1]) / perDay).toFixed(1)} 日の間で2本並ぶ`))
+      // 担当と添付のピルは、どの行でも名前の次の行に出る(行によって同じ行・次の行と変わると、行の高さがそろわない)
+      for (const row of fig.querySelectorAll("[data-gantt-task]")) {
+        const meta = row.querySelector("[data-gantt-meta]")
+        const name = row.querySelector("[data-gantt-name]")
+        if ((row.textContent.includes("田中") || row.querySelector("[data-attach]")) && (!meta || !name || box(meta).top < box(name).bottom - 1)) bad.push(`ガントの「${row.dataset.ganttTask}」の担当・添付が名前の次の行にない`)
+      }
     })
     for (const fig of figs("journey")) {
       seen.journey++
