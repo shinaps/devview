@@ -1,0 +1,814 @@
+{
+ "feature": {
+  "id": "saga",
+  "title": "注文処理をイベントのサーガに分ける",
+  "summary": "1つの DB トランザクションで在庫・決済・配送を書く注文処理を、各サービスがイベントで進めるサーガに分ける。",
+  "updated": "2026-12-10"
+ },
+ "zones": [
+  {
+   "id": "user",
+   "name": "利用者の端末"
+  },
+  {
+   "id": "aws",
+   "name": "EC 本番",
+   "provider": "aws"
+  },
+  {
+   "id": "ext",
+   "name": "外部"
+  }
+ ],
+ "components": [
+  {
+   "id": "web",
+   "name": "Web",
+   "kind": "browser",
+   "tech": "React",
+   "zone": "user",
+   "desc": "注文を送り、注文の状態を読みに来る画面。"
+  },
+  {
+   "id": "monolith",
+   "name": "注文モノリス",
+   "kind": "worker",
+   "service": "aws/ecs",
+   "zone": "aws",
+   "change": "removed",
+   "replacedBy": "ordersvc",
+   "desc": "在庫・決済・配送を1トランザクションで書いていた。決済の待ちで行ロックが長引くため分ける。"
+  },
+  {
+   "id": "ordersvc",
+   "name": "注文サービス",
+   "kind": "worker",
+   "service": "aws/ecs",
+   "zone": "aws",
+   "change": "new",
+   "desc": "注文を受け、サーガの状態を持ち、最後に確定か取り消しを決める。"
+  },
+  {
+   "id": "ordersdb",
+   "name": "注文 DB",
+   "kind": "postgres",
+   "service": "aws/aurora",
+   "zone": "aws",
+   "change": "modified",
+   "desc": "注文・outbox・処理済みイベントを持つ。"
+  },
+  {
+   "id": "inventory",
+   "name": "在庫サービス",
+   "kind": "worker",
+   "service": "aws/ecs",
+   "zone": "aws",
+   "change": "new",
+   "desc": "在庫を予約し、取り消しのイベントで予約を戻す。"
+  },
+  {
+   "id": "payment",
+   "name": "決済サービス",
+   "kind": "worker",
+   "service": "aws/ecs",
+   "zone": "aws",
+   "change": "new",
+   "desc": "決済代行に請求し、取り消しのときは返金する。"
+  },
+  {
+   "id": "shipping",
+   "name": "配送サービス",
+   "kind": "worker",
+   "service": "aws/ecs",
+   "zone": "aws",
+   "change": "new",
+   "desc": "出荷を手配する。"
+  },
+  {
+   "id": "bus",
+   "name": "注文イベント",
+   "kind": "stream",
+   "service": "aws/msk",
+   "zone": "aws",
+   "change": "new",
+   "desc": "サービス間のイベントを order_id をキーに順序つきで流す。"
+  },
+  {
+   "id": "dlq",
+   "name": "DLQ",
+   "kind": "queue",
+   "service": "aws/sqs",
+   "zone": "aws",
+   "change": "new",
+   "desc": "再送の上限を超えたイベントを置き、人が調べて戻す。"
+  },
+  {
+   "id": "mon",
+   "name": "監視",
+   "kind": "monitor",
+   "service": "aws/cloudwatch",
+   "zone": "aws",
+   "change": "new",
+   "desc": "止まったサーガ・DLQ・遅延を見る。"
+  },
+  {
+   "id": "psp",
+   "name": "決済代行",
+   "kind": "external",
+   "zone": "ext",
+   "desc": "カードの与信・売上・返金をする外部 API。"
+  }
+ ],
+ "connections": [
+  {
+   "from": "web",
+   "to": "monolith",
+   "label": "注文",
+   "change": "removed"
+  },
+  {
+   "from": "web",
+   "to": "ordersvc",
+   "label": "注文"
+  },
+  {
+   "from": "ordersvc",
+   "to": "ordersdb",
+   "label": "注文と outbox を書く"
+  },
+  {
+   "from": "ordersvc",
+   "to": "bus",
+   "label": "発行・購読",
+   "async": true,
+   "both": true
+  },
+  {
+   "from": "inventory",
+   "to": "bus",
+   "label": "発行・購読",
+   "async": true,
+   "both": true
+  },
+  {
+   "from": "payment",
+   "to": "bus",
+   "label": "発行・購読",
+   "async": true,
+   "both": true
+  },
+  {
+   "from": "shipping",
+   "to": "bus",
+   "label": "発行・購読",
+   "async": true,
+   "both": true
+  },
+  {
+   "from": "payment",
+   "to": "psp",
+   "label": "請求・返金"
+  },
+  {
+   "from": "bus",
+   "to": "dlq",
+   "label": "上限超えを移す",
+   "async": true
+  },
+  {
+   "from": "bus",
+   "to": "mon",
+   "label": "遅延を送る",
+   "async": true
+  }
+ ],
+ "flows": [
+  {
+   "id": "F-1",
+   "title": "正常な流れ",
+   "participants": [
+    "web",
+    "ordersvc",
+    "ordersdb",
+    "bus"
+   ],
+   "steps": [
+    {
+     "from": "web",
+     "to": "ordersvc",
+     "label": "POST /orders で注文を送る"
+    },
+    {
+     "from": "ordersvc",
+     "to": "ordersdb",
+     "label": "注文と OrderCreated を1トランザクションで書く",
+     "must": true,
+     "say": "注文の行と outbox の行を同じトランザクションで書きます。DB に書けたのにイベントが出ない、という食い違いをなくすためです。"
+    },
+    {
+     "from": "ordersvc",
+     "to": "web",
+     "label": "202 と注文 ID を返す",
+     "type": "return",
+     "say": "確定を待たずに返します。画面は注文の状態を読みに来ます。"
+    },
+    {
+     "from": "ordersvc",
+     "to": "bus",
+     "label": "OrderCreated",
+     "type": "async",
+     "say": "outbox の中継が未送信の行を読んで発行します。発行に失敗しても行が残るので、次の周期で出し直します。"
+    }
+   ]
+  }
+ ],
+ "endpoints": [
+  {
+   "id": "E-1",
+   "method": "POST",
+   "path": "/orders",
+   "component": "ordersvc",
+   "summary": "注文を受け付け、確定を待たずに返す。",
+   "auth": "セッション",
+   "cache": "しない",
+   "change": "modified",
+   "calls": [
+    {
+     "from": "web",
+     "to": "ordersvc",
+     "label": "POST /orders"
+    },
+    {
+     "to": "ordersdb",
+     "label": "注文と outbox を書く"
+    }
+   ],
+   "request": [
+    {
+     "name": "Idempotency-Key",
+     "in": "header",
+     "type": "string",
+     "required": true,
+     "change": "new",
+     "desc": "画面が注文ごとに作る UUID。同じキーの再送には最初の結果を返す。"
+    },
+    {
+     "name": "items",
+     "type": "Item[]",
+     "required": true,
+     "desc": "商品 ID と数量。"
+    }
+   ],
+   "response": {
+    "status": "202",
+    "fields": [
+     {
+      "name": "order_id",
+      "type": "string",
+      "required": true
+     },
+     {
+      "name": "status",
+      "type": "string",
+      "required": true,
+      "change": "modified",
+      "before": {
+       "type": "\"CONFIRMED\""
+      },
+      "desc": "受付時は常に PENDING。"
+     }
+    ]
+   },
+   "errors": [
+    {
+     "status": "409",
+     "code": "idempotency_conflict",
+     "change": "new",
+     "desc": "同じキーで中身の違う注文が来た。"
+    },
+    {
+     "status": "409",
+     "code": "out_of_stock",
+     "change": "removed",
+     "desc": "在庫切れは同期では返さず、StockRejected で非同期に知る。"
+    }
+   ]
+  },
+  {
+   "id": "E-2",
+   "method": "event",
+   "path": "order.created",
+   "component": "ordersvc",
+   "summary": "注文を受け付けた。在庫の予約を始めさせる。",
+   "change": "new",
+   "key": "order_id",
+   "consumers": [
+    "inventory"
+   ],
+   "fields": [
+    {
+     "name": "event_id",
+     "type": "string(UUIDv7)",
+     "required": true,
+     "desc": "受け手はこれで処理済みかを判定する。"
+    },
+    {
+     "name": "order_id",
+     "type": "string",
+     "required": true,
+     "desc": "パーティションのキー。同じ注文のイベントは順に届く。"
+    },
+    {
+     "name": "occurred_at",
+     "type": "string(RFC3339)",
+     "required": true
+    },
+    {
+     "name": "items",
+     "type": "Item[]",
+     "required": true
+    },
+    {
+     "name": "amount",
+     "type": "integer",
+     "required": true,
+     "desc": "税込の円。"
+    }
+   ]
+  },
+  {
+   "id": "E-3",
+   "method": "event",
+   "path": "stock.reserved",
+   "component": "inventory",
+   "summary": "在庫を期限つきで予約した。決済を始めさせる。",
+   "change": "new",
+   "key": "order_id",
+   "consumers": [
+    "payment"
+   ],
+   "fields": [
+    {
+     "name": "event_id",
+     "type": "string(UUIDv7)",
+     "required": true
+    },
+    {
+     "name": "order_id",
+     "type": "string",
+     "required": true
+    },
+    {
+     "name": "reservation_id",
+     "type": "string",
+     "required": true
+    },
+    {
+     "name": "expires_at",
+     "type": "string(RFC3339)",
+     "required": true,
+     "desc": "予約が自動で外れる時刻。"
+    }
+   ]
+  },
+  {
+   "id": "E-4",
+   "method": "event",
+   "path": "stock.rejected",
+   "component": "inventory",
+   "summary": "在庫が足りない。注文を取り消させる。",
+   "change": "new",
+   "key": "order_id",
+   "consumers": [
+    "ordersvc"
+   ],
+   "fields": [
+    {
+     "name": "event_id",
+     "type": "string(UUIDv7)",
+     "required": true
+    },
+    {
+     "name": "order_id",
+     "type": "string",
+     "required": true
+    },
+    {
+     "name": "missing_items",
+     "type": "string[]",
+     "required": true,
+     "desc": "足りなかった商品 ID。"
+    }
+   ]
+  },
+  {
+   "id": "E-5",
+   "method": "event",
+   "path": "payment.completed",
+   "component": "payment",
+   "summary": "売上が立った。出荷を手配させる。",
+   "change": "new",
+   "key": "order_id",
+   "consumers": [
+    "shipping"
+   ],
+   "fields": [
+    {
+     "name": "event_id",
+     "type": "string(UUIDv7)",
+     "required": true
+    },
+    {
+     "name": "order_id",
+     "type": "string",
+     "required": true
+    },
+    {
+     "name": "charge_id",
+     "type": "string",
+     "required": true,
+     "desc": "決済代行の売上 ID。返金に使う。"
+    }
+   ]
+  },
+  {
+   "id": "E-6",
+   "method": "event",
+   "path": "payment.failed",
+   "component": "payment",
+   "summary": "決済が断られたか、タイムアウトの上限を超えた。在庫を戻させる。",
+   "change": "new",
+   "key": "order_id",
+   "consumers": [
+    "inventory"
+   ],
+   "fields": [
+    {
+     "name": "event_id",
+     "type": "string(UUIDv7)",
+     "required": true
+    },
+    {
+     "name": "order_id",
+     "type": "string",
+     "required": true
+    },
+    {
+     "name": "reason",
+     "type": "string",
+     "required": true,
+     "desc": "declined / timeout。"
+    }
+   ]
+  },
+  {
+   "id": "E-7",
+   "method": "event",
+   "path": "stock.released",
+   "component": "inventory",
+   "summary": "予約を戻した。注文を取り消しで閉じさせる。",
+   "change": "new",
+   "key": "order_id",
+   "consumers": [
+    "ordersvc"
+   ],
+   "fields": [
+    {
+     "name": "event_id",
+     "type": "string(UUIDv7)",
+     "required": true
+    },
+    {
+     "name": "order_id",
+     "type": "string",
+     "required": true
+    },
+    {
+     "name": "reservation_id",
+     "type": "string",
+     "required": true
+    }
+   ]
+  },
+  {
+   "id": "E-8",
+   "method": "event",
+   "path": "shipment.scheduled",
+   "component": "shipping",
+   "summary": "出荷を手配した。注文を確定させる。",
+   "change": "new",
+   "key": "order_id",
+   "consumers": [
+    "ordersvc"
+   ],
+   "fields": [
+    {
+     "name": "event_id",
+     "type": "string(UUIDv7)",
+     "required": true
+    },
+    {
+     "name": "order_id",
+     "type": "string",
+     "required": true
+    },
+    {
+     "name": "ship_by",
+     "type": "string(date)",
+     "required": true,
+     "desc": "出荷予定日。"
+    }
+   ]
+  },
+  {
+   "id": "E-9",
+   "method": "GET",
+   "path": "/orders/:id",
+   "component": "ordersvc",
+   "summary": "注文の今の状態を返す。画面が確定を待つ間に読む。",
+   "auth": "セッション",
+   "cache": "しない",
+   "change": "new",
+   "calls": [
+    {
+     "from": "web",
+     "to": "ordersvc",
+     "label": "GET /orders/:id"
+    },
+    {
+     "to": "ordersdb",
+     "label": "注文を読む"
+    }
+   ],
+   "response": {
+    "status": "200",
+    "fields": [
+     {
+      "name": "status",
+      "type": "string",
+      "required": true,
+      "desc": "PENDING から CONFIRMED・CANCELLED まで。"
+     }
+    ]
+   }
+  }
+ ],
+ "data": {
+  "tables": [
+   {
+    "store": "ordersdb",
+    "name": "orders",
+    "change": "modified",
+    "desc": "1行が1つの注文。status がサーガの今の状態。",
+    "columns": [
+     {
+      "name": "id",
+      "type": "TEXT",
+      "key": "PK"
+     },
+     {
+      "name": "status",
+      "type": "TEXT",
+      "change": "modified",
+      "before": {
+       "type": "BOOLEAN"
+      },
+      "renamedFrom": "is_confirmed",
+      "desc": "PENDING / RESERVED / PAID / CONFIRMED / CANCELLING / CANCELLED。"
+     },
+     {
+      "name": "idempotency_key",
+      "type": "TEXT",
+      "key": "UQ",
+      "change": "new",
+      "desc": "POST /orders の Idempotency-Key。"
+     },
+     {
+      "name": "deadline_at",
+      "type": "TIMESTAMPTZ",
+      "change": "new",
+      "desc": "この時刻を過ぎて PENDING・RESERVED のままなら止まったサーガとみなす。"
+     }
+    ]
+   },
+   {
+    "store": "ordersdb",
+    "name": "outbox",
+    "change": "new",
+    "desc": "発行待ちのイベント。注文と同じトランザクションで書き、中継が発行する。",
+    "retention": "発行から7日",
+    "columns": [
+     {
+      "name": "event_id",
+      "type": "UUID",
+      "key": "PK"
+     },
+     {
+      "name": "order_id",
+      "type": "TEXT",
+      "ref": "orders.id"
+     },
+     {
+      "name": "type",
+      "type": "TEXT",
+      "desc": "order.created など。"
+     },
+     {
+      "name": "payload",
+      "type": "JSONB"
+     },
+     {
+      "name": "published_at",
+      "type": "TIMESTAMPTZ",
+      "null": true,
+      "key": "IDX",
+      "desc": "NULL なら未発行。中継はこれを古い順に読む。"
+     }
+    ]
+   },
+   {
+    "store": "ordersdb",
+    "name": "processed_events",
+    "change": "new",
+    "desc": "受けて処理したイベント。各サービスが自分の DB に同じ形で持つ。",
+    "retention": "30日(Kafka の保持期間より長く)",
+    "columns": [
+     {
+      "name": "event_id",
+      "type": "UUID",
+      "key": "PK",
+      "desc": "同じ ID が来たら処理せず ack だけ返す。"
+     },
+     {
+      "name": "processed_at",
+      "type": "TIMESTAMPTZ"
+     }
+    ]
+   }
+  ]
+ },
+ "decisions": [
+  {
+   "id": "D-1",
+   "title": "司令塔を置かず、イベントの連鎖(コレオグラフィ)で進める",
+   "why": "参加者が3つで流れが一本道に近く、司令塔の運用を増やすほどではない。",
+   "alt": "注文サービスが各サービスにコマンドを送るオーケストレーション",
+   "targets": [
+    "ordersvc",
+    "bus"
+   ]
+  },
+  {
+   "id": "D-2",
+   "title": "イベントは outbox から発行する",
+   "why": "DB の更新とイベントの発行を、2相コミットなしで食い違わせない。",
+   "alt": "書いた後にアプリから直接 Kafka に送る",
+   "targets": [
+    "outbox",
+    "E-2"
+   ]
+  },
+  {
+   "id": "D-3",
+   "title": "受け手は event_id で重複を捨てる",
+   "why": "Kafka は少なくとも1回の配信なので、再送や再起動で同じイベントが届く。",
+   "alt": "Kafka のトランザクションで厳密に1回にする",
+   "targets": [
+    "processed_events"
+   ]
+  }
+ ],
+ "impacts": [
+  {
+   "id": "I-1",
+   "when": "決済代行がタイムアウトし、実は売上が立っていたとき",
+   "then": "PaymentFailed で注文は取り消されるが、利用者のカードには請求が残る。",
+   "why": "タイムアウトでは結果がわからない。",
+   "scope": "タイムアウトした決済(試算: 1日 約20件)",
+   "reversible": "partial",
+   "reversibleWhy": "毎時の照合で売上を見つけて返金する。返金までの間は請求が見える。",
+   "targets": [
+    "payment",
+    "psp",
+    "E-6"
+   ]
+  },
+  {
+   "id": "I-2",
+   "when": "注文を受けた直後に画面が状態を読んだとき",
+   "then": "CONFIRMED ではなく PENDING が見え、確定まで数秒かかる。",
+   "why": "確定を非同期にしたため。",
+   "scope": "すべての注文",
+   "reversible": "yes",
+   "reversibleWhy": "画面は状態を数秒おきに読み直す。",
+   "targets": [
+    "web",
+    "E-1"
+   ]
+  },
+  {
+   "id": "I-3",
+   "when": "再送の上限を超えたイベントが DLQ に移ったとき",
+   "then": "その注文のサーガは止まり、deadline_at を過ぎて監視が鳴るまで進まない。",
+   "scope": "DLQ に入った注文ごと",
+   "reversible": "yes",
+   "reversibleWhy": "原因を直して DLQ から元のトピックへ戻せば、冪等なので続きから進む。",
+   "cost": "SRE の一次対応が増える。",
+   "targets": [
+    "dlq",
+    "mon",
+    "orders.deadline_at"
+   ]
+  }
+ ],
+ "questions": [
+  {
+   "id": "Q-1",
+   "target": "E-6",
+   "text": "決済代行のタイムアウトの後、注文をどう扱うか。",
+   "owner": "バックエンドのリード",
+   "due": "2026-12-20",
+   "options": [
+    {
+     "title": "すぐ PaymentFailed にして取り消す",
+     "pros": "サーガが早く閉じ、在庫がすぐ戻る。",
+     "cons": "売上が立っていたら返金まで請求が残る(I-1)。"
+    },
+    {
+     "title": "決済代行に結果を問い合わせてから決める",
+     "pros": "誤った取り消しがない。",
+     "cons": "問い合わせも失敗すると在庫の予約が期限まで残る。"
+    }
+   ],
+   "recommend": 2,
+   "reason": "誤った請求は問い合わせ窓口の負担が大きい。問い合わせが3回失敗したら取り消す。"
+  },
+  {
+   "id": "Q-2",
+   "target": "dlq",
+   "text": "DLQ に入ったイベントを誰が調べて戻すか。",
+   "owner": "SRE のリード",
+   "due": "2026-12-20",
+   "options": [
+    {
+     "title": "SRE が一次対応し、コードの不具合ならバックエンドに渡す",
+     "pros": "夜間も当番で拾える。",
+     "cons": "業務の判断が要る場合に往復が増える。"
+    },
+    {
+     "title": "イベントを出したサービスのチームが持つ",
+     "pros": "原因に一番近い人が直す。",
+     "cons": "当番のないチームは夜間に拾えない。"
+    }
+   ],
+   "recommend": 1,
+   "reason": "止まったサーガは時間とともに在庫と請求の食い違いが増えるので、24時間拾える方を優先する。"
+  },
+  {
+   "id": "Q-3",
+   "target": "E-3",
+   "text": "在庫の予約の期限を15分にしてよいか。",
+   "owner": "PM",
+   "due": "2026-12-20"
+  }
+ ],
+ "assumptions": [
+  "Kafka のトピックは order_id をキーに分け、同じ注文のイベントは順に届く",
+  "各サービスは自分の DB を持ち、ほかのサービスの DB を読まない",
+  "タイムアウト・件数は試算で、本番の計測はまだない"
+ ],
+ "review": {
+  "source": "feature/order-saga",
+  "summary": "注文の受け付けを outbox に書くところまで実装した。",
+  "focus": [
+   {
+    "id": "R-1",
+    "title": "outbox の中継",
+    "aspect": "reliability",
+    "why": "発行に失敗した行を出し直すか。",
+    "targets": [
+     "outbox"
+    ],
+    "code": [
+     {
+      "path": "services/order/relay.ts",
+      "line": 3,
+      "diff": "@@ -1,3 +1,5 @@\n export async function relay(db: Db) {\n+  const rows = await db.selectFrom(\"outbox\").where(\"published_at\", \"is\", null).execute()\n+  for (const r of rows) await publish(r)\n   return rows.length\n }"
+     },
+     {
+      "path": "services/order/publish.ts",
+      "line": 30,
+      "diff": "@@ -10,3 +10,4 @@\n export async function publish(r: Row) {\n+  await kafka.send({ topic: r.topic, key: r.order_id })\n   return true\n }"
+     }
+    ]
+   }
+  ],
+  "items": [
+   {
+    "target": "E-1",
+    "status": "ok",
+    "note": "202 を返すことを確かめた。"
+   }
+  ]
+ }
+}

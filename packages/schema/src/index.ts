@@ -1569,11 +1569,11 @@ export function validate(raw: unknown): Validation {
     for (const x of elements(spec)) {
       if (x.kind === "component" || x.kind === "zone") continue
       if (!shown.has(x.id)) warnings.push({ path: x.path, message: `${x.id} は文書に出てきません。文書に置くか、データから消してください` })
-      else if (!placed.has(x.id)) warnings.push({ path: x.path, message: `${x.id} は [[${x.id}]] で名前が出るだけで、中身が文書にありません。読む流れの所に \`\`\`devview ${x.id} で置いてください` })
+      else if (!placed.has(x.id)) warnings.push({ path: x.path, message: `${x.id} は文の中のチップ(名前)で出るだけで、中身が文書にありません。読む流れの所に \`\`\`devview ${x.id} で置いてください` })
     }
     spec.review?.focus.forEach((f, i) => {
       if (!shown.has(f.id)) warnings.push({ path: `review.focus.${i}`, message: `${f.id} は文書に出てきません` })
-      else if (!placed.has(f.id)) warnings.push({ path: `review.focus.${i}`, message: `${f.id} は [[${f.id}]] で名前が出るだけで、中身が文書にありません。読む流れの所に \`\`\`devview ${f.id} で置いてください` })
+      else if (!placed.has(f.id)) warnings.push({ path: `review.focus.${i}`, message: `${f.id} は文の中のチップ(名前)で出るだけで、中身が文書にありません。読む流れの所に \`\`\`devview ${f.id} で置いてください` })
     })
     if (spec.review) {
       if (!blocks.some((b) => b.type === "list" && b.what === "review")) warnings.push({ path: "doc", message: "実装レビューの文書には、結果の一覧(```devview review)を入れてください" })

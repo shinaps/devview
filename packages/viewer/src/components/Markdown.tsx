@@ -45,7 +45,8 @@ function useBareIds() {
 }
 
 // cell: 表のセルの中(識別子とコードを語の途中で折らない)
-type InlineOpts = { doc?: boolean; ids?: Set<string>; heads?: string[]; cell?: boolean }
+// tight: 表のセルで、列が最小の幅(識別子の幅)より狭く配られたとき。識別子を区切り(_ - . / とキャメルケース)でだけ折る
+type InlineOpts = { doc?: boolean; ids?: Set<string>; heads?: string[]; cell?: boolean; tight?: boolean }
 
 type Para = { kind: "p" | "quote"; lines: string[] } | { kind: "h"; level: number; text: string } | { kind: "ul" | "ol"; items: string[]; start?: number } | { kind: "hr" } | { kind: "table"; rows: string[][] }
 
@@ -235,7 +236,7 @@ function inline(text: string, opts: InlineOpts = {}): ReactNode {
     // 囲みの内側の空白1つずつは、バッククォートと中身を離すためのものなので外す
     const code = rawCode && /^ .* $/.test(rawCode) && rawCode.trim() ? rawCode.slice(1, -1) : rawCode
     const k = m.index
-    if (code) out.push(opts.cell ? <CellCode key={k} code={code} /> : <code key={k} className="rounded bg-soft px-1 py-0.5 font-mono wrap-anywhere">{code}</code>)
+    if (code) out.push(opts.cell ? <CellCode key={k} code={code} tight={opts.tight} /> : <code key={k} className="rounded bg-soft px-1 py-0.5 font-mono wrap-anywhere">{code}</code>)
     else if (strong) out.push(<strong key={k} className="font-semibold">{inline(strong, opts)}</strong>)
     else if (ref) {
       // チップの直後の閉じ括弧・句読点と、直前の開き括弧とその前の1文字は、チップと一緒に改行する
@@ -279,7 +280,7 @@ function inline(text: string, opts: InlineOpts = {}): ReactNode {
     at = m.index + all.length
   }
   if (at < text.length) out.push(text.slice(at))
-  return out.map((x, i) => (typeof x === "string" ? <Fragment key={`t${i}`}>{opts.cell ? keepIdentifiers(x) : x}</Fragment> : x))
+  return out.map((x, i) => (typeof x === "string" ? <Fragment key={`t${i}`}>{opts.cell ? keepIdentifiers(x, opts.tight) : x}</Fragment> : x))
 }
 
 const LINK = "text-primary underline decoration-primary/40 underline-offset-2 hover:decoration-primary"
@@ -360,15 +361,29 @@ const IDENT = /[\x21-\x7E]*[A-Za-z_][\x21-\x7E]*/g
 /** 途中で折らない識別子の幅の上限。これより長いもの(ハッシュや長い URL)だけは、表が本文の列から大きくはみ出さないよう、どこででも折る */
 const IDENT_MAX = rem(18)
 
-function keepIdentifiers(text: string): ReactNode {
+/** 識別子の折ってよい所: _ - . / の後と、キャメルケースの切れ目(小文字の後の大文字の前) */
+const BREAK_AT = /(?<=[_\-./])(?=[^_\-./])|(?<=[a-z])(?=[A-Z])/
+
+/**
+ * 識別子の中身。ふつうは途中で折らない。列が識別子より狭くしか配れなかったとき(tight)だけ、区切りの所に <wbr> を入れる
+ * (文字は足さないので、コピーした文字は変わらない)。長すぎるもの(ハッシュなど)はどこででも折る
+ */
+function Ident({ text, mono, tight }: { text: string; mono?: boolean; tight?: boolean }) {
+  if (textWidth(text, FONT.sm, 400, mono) > IDENT_MAX) return <span className="wrap-anywhere">{text}</span>
+  if (!tight) return <span className="whitespace-nowrap">{text}</span>
+  // 区切りのない長い語(Architecture など)は、それでも入らないときだけ語の中で折る(break-word は区切りの所を先に使う)
+  return <span className="wrap-break-word">{text.split(BREAK_AT).flatMap((p, i) => (i ? [<wbr key={i} />, p] : [p]))}</span>
+}
+
+function keepIdentifiers(text: string, tight?: boolean): ReactNode {
   const out: ReactNode[] = []
   let at = 0
   for (const m of text.matchAll(IDENT)) {
     if (m[0].length < 2) continue
     if (m.index > at) out.push(text.slice(at, m.index))
     out.push(
-      <span key={m.index} data-ident className={textWidth(m[0], FONT.sm, 400) > IDENT_MAX ? "wrap-anywhere" : "whitespace-nowrap"}>
-        {m[0]}
+      <span key={m.index} data-ident>
+        <Ident text={m[0]} tight={tight} />
       </span>,
     )
     at = m.index + m[0].length
@@ -382,10 +397,11 @@ function keepIdentifiers(text: string): ReactNode {
  * 表のセルの中のコード。途中で折らない(`ApproximateAgeOfOldestMessage` が「Approxim/ateAge…」と折れると、コピーして使う名前を読み違える)。
  * 列の幅は、このコードが1行に入るように配る(columnFit)。長すぎるものだけ、どこででも折る
  */
-function CellCode({ code }: { code: string }) {
+function CellCode({ code, tight }: { code: string; tight?: boolean }) {
   return (
-    <code data-cell-code className={cn("rounded bg-soft px-1 py-0.5 font-mono", textWidth(code, FONT.sm, 400, true) > IDENT_MAX ? "wrap-anywhere" : "whitespace-nowrap")}>
-      {code}
+    <code data-cell-code className="rounded bg-soft px-1 py-0.5 font-mono wrap-normal">
+      {/* 空白を含むコード(`devview icons` など)は、空白の所では折ってよい。空白の間の1語ずつを折らない */}
+      {code.split(/(\s+)/).map((w, i) => (/^\s*$/.test(w) ? w : <Ident key={i} text={w} mono tight={tight} />))}
     </code>
   )
 }
@@ -440,7 +456,7 @@ function columnFit(all: string[], body: string[], label: (id: string) => string)
     const whole = textWidth(t, FONT.sm, weight)
     max = Math.max(max, whole)
     // コードと識別子は途中で折らないので、その幅は列の最小の幅になる(上限は IDENT_MAX。それより長いものはどこででも折る)
-    const codes = [...c.matchAll(/(`+)(.+?)\1/g)].map((m) => Math.min(IDENT_MAX, textWidth(m[2].trim(), FONT.sm, 400, true) + rem(0.5)))
+    const codes = [...c.matchAll(/(`+)(.+?)\1/g)].flatMap((m) => m[2].trim().split(/\s+/)).map((w) => Math.min(IDENT_MAX, textWidth(w, FONT.sm, 400, true) + rem(0.5)))
     const idents = [...t.matchAll(IDENT)].filter((m) => m[0].length >= 2).map((m) => Math.min(IDENT_MAX, textWidth(m[0], FONT.sm, weight)))
     if (whole <= UNBREAKABLE) return [whole, ...codes]
     const rest = t.split(/\s+/).flatMap((w) => w.split(/(?<=[、。,，．:：;；!！?？)）」』】・/])|(?=[(（「『【])/)).map((w) => Math.min(UNBREAKABLE, textWidth(w, FONT.sm, weight)))
@@ -488,8 +504,10 @@ function columnWidths(cols: { min: number; max: number }[], width: number) {
     for (const i of under) left -= w[i] = cols[i].min
     open = open.filter((i) => !under.includes(i))
   }
-  // 最小の幅(途中で折らない識別子・コード)の合計が本文の列より広いときは縮めない。縮めると識別子がセルからはみ出して重なるので、表を横にスクロールさせる
-  return w
+  // 最小の幅(途中で折らない識別子・コード)の合計でも本文の列に入らないときだけ、全体を縮める。
+  // そのときは最小の幅より狭くなった列(MdTable の tight)で、識別子を区切りの所でだけ折る(表は本文の列からはみ出させない)
+  const total = w.reduce((a, x) => a + x, 0)
+  return total > width ? w.map((x) => (x * width) / total) : w
 }
 
 /**
@@ -521,6 +539,7 @@ function MdTable({ rows, o }: { rows: string[][]; o: InlineOpts }) {
     return () => ro.disconnect()
   }, [])
   const widths = width ? columnWidths(cols, width) : undefined
+  const tight = cols.map((c, k) => !!widths && widths[k] < c.min - 1)
   return (
     <div ref={box} className="overflow-x-auto rounded-lg">
       <table className={cn("w-full border-collapse text-sm", widths && "table-fixed")}>
@@ -535,7 +554,7 @@ function MdTable({ rows, o }: { rows: string[][]; o: InlineOpts }) {
           <tr>
             {head.map((c, j) => (
               <th key={j} className={cn("border-b border-line px-3 py-2 font-medium", cols[j].num && "text-right")} style={widths ? undefined : { minWidth: cols[j].min }}>
-                {inline(c, { ...o, cell: true })}
+                {inline(c, { ...o, cell: true, tight: tight[j] })}
               </th>
             ))}
           </tr>
@@ -544,8 +563,8 @@ function MdTable({ rows, o }: { rows: string[][]; o: InlineOpts }) {
           {body.map((r, j) => (
             <tr key={j} className="border-b border-line last:border-0">
               {head.map((_, k) => (
-                <td key={k} className={cn("px-3 py-2 align-top", cols[k].num && "text-right tabular-nums")}>
-                  <Cell text={r[k] ?? ""} o={{ ...o, cell: true }} />
+                <td key={k} data-tight={tight[k] || undefined} className={cn("px-3 py-2 align-top", cols[k].num && "text-right tabular-nums")}>
+                  <Cell text={r[k] ?? ""} o={{ ...o, cell: true, tight: tight[k] }} />
                 </td>
               ))}
             </tr>
