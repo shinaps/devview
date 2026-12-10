@@ -74,7 +74,7 @@ function splitSide(t: Table, col: Column | undefined, before = false): Side | un
  */
 function relations(tables: Table[]): Rel[] {
   const names = new Set(tables.map((t) => t.name))
-  const rel = (t: Table, c: Column, id: string, change?: ChangeKind): Rel[] => {
+  const rel = (t: Table, c: Column, id: string, change?: ChangeKind, before = false): Rel[] => {
     const r = columnRef(c)
     if (!r) return []
     const [to, toCol] = names.has(r) ? [r, undefined] : [r.slice(0, r.lastIndexOf(".")), r.slice(r.lastIndexOf(".") + 1)]
@@ -82,7 +82,7 @@ function relations(tables: Table[]): Rel[] {
     // 複合主キーの1列は単独では一意でないので、外部キーでも1対多(多対多の中間テーブルの線が「1」にならないように)
     const keys = columnKeys(c)
     // その列だけの一意の索引(indexes)も、列の UQ と同じく1対1
-    const uniqueIndex = t.indexes.some((x) => x.unique && x.change !== "removed" && x.columns.length === 1 && indexColumn(x.columns[0]).name === c.name)
+    const uniqueIndex = t.indexes.some((x) => x.unique && x.change !== (before ? "new" : "removed") && x.columns.length === 1 && indexColumn(x.columns[0]).name === c.name)
     const one = keys.includes("UQ") || uniqueIndex || (keys.includes("PK") && primaryKey(t).length < 2)
     return [{ id, from: t.name, fromCol: c.name, to, toCol, one, optional: !!c.null, change }]
   }
@@ -90,8 +90,15 @@ function relations(tables: Table[]): Rel[] {
     t.columns.flatMap((c) => {
       const was = { ...c, ...c.before }
       const moved = c.change === "modified" && columnRef(was) !== columnRef(c)
+      // 変更の列の線は、線の両端の印(1対1か・NULL を許すか)が変わったときだけ色を付ける。索引を足した・型を変えただけの外部キーの線を
+      // 琥珀にすると、関係が変わったように読めるため(参照先を変えたときは下で前と今の線を引く)
+      if (!moved && c.change === "modified") {
+        const [a] = rel(t, was, "", undefined, true)
+        const [b] = rel(t, c, "")
+        return rel(t, c, `${t.name}.${c.name}`, a && b && a.one === b.one && a.optional === b.optional ? undefined : "modified")
+      }
       if (!moved) return rel(t, c, `${t.name}.${c.name}`, c.change)
-      return [...rel(t, was, `${t.name}.${c.name}~before`, "removed"), ...rel(t, c, `${t.name}.${c.name}`, "new")]
+      return [...rel(t, was, `${t.name}.${c.name}~before`, "removed", true), ...rel(t, c, `${t.name}.${c.name}`, "new")]
     }),
   )
 }
@@ -121,11 +128,6 @@ const def = (c: Pick<Column, "name" | "type" | "key" | "ref" | "null">): Def => 
 const beforeDef = (c: Column) => def({ ...c, ...c.before, name: c.renamedFrom ?? c.before?.name ?? c.name })
 /** 行の印。`~` は両側にある列の変更(型・NULL・名前など)で、削除と追加の組に見えないよう両側を橙にする(クラス図の変更の印と同じ) */
 type Kind = "-" | "+" | "~" | " "
-/** 名前を変えた列(変更前の名前が今と違う)。左右の箱では、変更後の側の名前の横に前の名前を出す */
-const renamedCol = (c: Column) => c.change === "modified" && !!c.renamedFrom && c.renamedFrom !== c.name
-const renamedText = (c: Column) => `← ${c.renamedFrom}`
-/** 名前と前の名前の間 */
-const RENAMED_GAP = rem(0.375)
 /** 列名と、状態遷移図へ移る札の間(ml-1.5) */
 const MARK_GAP = rem(0.375)
 /** 列の行の左右。同じ列は同じ行に、片側にしかない列の反対側は空き行にする(ファイルの差分の左右表示と同じ)。両側にあって定義が違う列は変更の行 */
@@ -201,8 +203,6 @@ async function layout(tables: Table[], rels: Rel[], aim: Plan, stores: Map<strin
         nameW = Math.max(
           0,
           ...defs.map((d) => textWidth(d.name, FONT.sm, 500, true) + rem(0.25)),
-          // 名前を変えた列は、今の側の名前の横に前の名前(← is_confirmed)を出すので、その分も入れる
-          ...t.columns.filter(renamedCol).map((c) => textWidth(c.name, FONT.sm, 500, true) + RENAMED_GAP + textWidth(renamedText(c), FONT.fine, 400, true) + rem(0.25)),
           // 状態遷移図へ移る札は、今の側の名前の後ろに出す
           ...t.columns.filter((c) => states.has(`${t.name}.${c.name}`)).map((c) => textWidth(c.name, FONT.sm, 500, true) + MARK_GAP + statesMarkWidth() + rem(0.25)),
         )
@@ -905,13 +905,9 @@ function SplitRows({ t, s, descX }: { t: Table; s: Split; descX: number }) {
             className="flex-none text-sm font-medium text-ink"
             style={{ width: s.nameW }}
           >
+            {/* 改名は、同じ行の左に前の名前・右に今の名前が並び、両側の ~ と名前の強調で読める(削除と追加なら −/+ の別々の行になる)。
+                今の側に「← 前の名前」も添えると、同じことを2度言う */}
             {words("name")}
-            {/* 左に前の名前・右に今の名前が並ぶだけだと、削除と追加に見える。指を置かなくても名前の変更と読めるよう、今の側に前の名前を添える */}
-            {side === "after" && renamedCol(c) && (
-              <span data-renamed-from className="text-fine font-normal text-muted-foreground" style={{ marginLeft: RENAMED_GAP }}>
-                {renamedText(c)}
-              </span>
-            )}
             {side === "after" && marked.has(`${t.name}.${c.name}`) && <StatesMark column={`${t.name}.${c.name}`} className="ml-1.5 align-[1px]" />}
           </span>
           <span className="flex-none text-sm text-muted-foreground">{words("type")}</span>

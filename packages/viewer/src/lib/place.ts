@@ -28,6 +28,12 @@ export type Obstacles = {
   softLines?: Pt[][]
   /** 図の外枠。はみ出す候補は選ばない */
   bounds?: Rect
+  /**
+   * 指すものに接する所だけに置く(部品の説明)。離した候補は使わず、尾が指すものの幅(高さ)の外を指す候補も使わない。
+   * 離して置くと、吹き出しと部品の間に別の部品や線が入り、別の部品の説明に読めた。接する所がどこも何かに被るなら、被ってでも接する所に出す
+   * (吹き出しは指を置いた間だけ重なって出るものなので、下の線やラベルを一時隠してよい)
+   */
+  near?: boolean
 }
 
 const area = (r: Rect) => Math.max(0, r.w) * Math.max(0, r.h)
@@ -51,6 +57,9 @@ function inside(r: Rect, line: Pt[]) {
   return len
 }
 
+/** 尾の位置(at)が、指すものの辺(lo から size の長さ)の上にあるか。角の丸みの分(6px)は内側に見る */
+const tailOn = (at: number, lo: number, size: number) => at >= lo + Math.min(6, size / 4) && at <= lo + size - Math.min(6, size / 4)
+
 /** 枠の中へ押し戻すときの最大のずれ(図の座標)。これより大きく押し戻すと、指すものを大きく隠す */
 const FIT_SHIFT = 64
 
@@ -71,7 +80,7 @@ export function placeBubble(size: { w: number; h: number }, target: Rect, gap: n
   // 上・下を先に(文は横に長いので、上下に置くほうが線をまたぎにくい)。同じ点なら先の候補を選ぶ。
   // すぐそばに隠さない場所がなければ、少しずつ離した所も候補にする(線や箱に被さるより、少し離れても見えるほうがよい)。
   // いちばん遠い候補は、ラベルが部品の間の狭い所にあるとき、隣の部品の高さ(約 80〜110px)を越えた先、その部品と次の部品の間まで届く距離にする
-  for (const far of [0, 1, 2.5, 4.5, 6.5, 8.5])
+  for (const far of o.near ? [0] : [0, 1, 2.5, 4.5, 6.5, 8.5])
     for (const side of ["top", "bottom", "right", "left"] as const)
       for (const align of ["center", "start", "end", "inside", "right", "left"] as const) {
         const vertical = side === "top" || side === "bottom"
@@ -81,6 +90,7 @@ export function placeBubble(size: { w: number; h: number }, target: Rect, gap: n
         // 枠の中へずらして、尾が吹き出しの端から外れる(指すものを指せない)置き方は使わない
         if ((align === "right" || align === "left") && (vertical ? cx - x < 12 || cx - x > w - 12 : cy - y < 12 || cy - y > h - 12)) continue
         const tail = vertical ? Math.min(w - 12, Math.max(12, cx - x)) : Math.min(h - 12, Math.max(12, cy - y))
+        if (o.near && !tailOn(vertical ? x + tail : y + tail, vertical ? target.x : target.y, vertical ? target.w : target.h)) continue
         cands.push({ x, y, side, tail, key: `${side}:${align}:${far}` })
         // 上下に離して置くと枠の上端・下端をはみ出すときは、枠の端に揃えた置き方も試す(背の高い吹き出しは、離す段の間の距離に
         // ちょうど収まる段がなく、1段手前では指すものの隣の部品に被り、1段先では枠をはみ出していた)。指すものの向こう側へは回り込ませない
@@ -93,8 +103,10 @@ export function placeBubble(size: { w: number; h: number }, target: Rect, gap: n
         if (b && far === 0 && !vertical) {
           const fx = clamp(x, b.x, b.x + b.w - w)
           if (fx !== x && Math.abs(fx - x) <= FIT_SHIFT)
-            for (const [row, py] of [["bottom", target.y + target.h + gap], ["top", target.y - gap - h]] as const)
-              cands.push({ x: fx, y: py, side: row, tail: Math.min(w - 12, Math.max(12, cx - fx)), key: `${side}:${align}:fit-${row}` })
+            for (const [row, py] of [["bottom", target.y + target.h + gap], ["top", target.y - gap - h]] as const) {
+              const t = Math.min(w - 12, Math.max(12, cx - fx))
+              if (!o.near || tailOn(fx + t, target.x, target.w)) cands.push({ x: fx, y: py, side: row, tail: t, key: `${side}:${align}:fit-${row}` })
+            }
         }
       }
   const score = (p: Placement, i: number) => {

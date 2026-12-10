@@ -981,7 +981,8 @@ export function Bubble({ target, avoid = {}, zoom, live, tone = "scene", childre
     return () => ro.disconnect()
   }, [])
   // 場面の説明は手順の番号の分だけ離す
-  const gap = (tone === "scene" ? 20 : 10) / zoom
+  // 接する所に置く吹き出し(部品の説明)は、尾の先が箱から数 px の所に来るよう少し詰める
+  const gap = (tone === "scene" ? 20 : avoid.near ? 8 : 10) / zoom
   const p = size ? placeBubble({ w: size.w / zoom, h: size.h / zoom }, target, gap, avoid, last) : null
   if (p && p.key !== last) setLast(p.key)
   return (

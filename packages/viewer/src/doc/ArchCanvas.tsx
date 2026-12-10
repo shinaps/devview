@@ -8,7 +8,7 @@ import { createContext, memo, useCallback, useContext, useEffect, useId, useMemo
 import { cn, scrollBehavior } from "@/lib/utils"
 import { land } from "../lib/land"
 import { zoneIcon } from "@/lib/cloudIcons"
-import { HAS_TIP, Bubble, KindIcon, Pill, ProviderTag, ReviewMark, STRUCK, StatusPill, TimerTag, timerTagWidth } from "../components/parts"
+import { HAS_TIP, Bubble, CHANGE_BORDER, KindIcon, Pill, ProviderTag, ReviewMark, STRUCK, StatusPill, TimerTag, timerTagWidth } from "../components/parts"
 import { overlap, segRects, type Pt, type Rect } from "../lib/geom"
 import type { Obstacles } from "../lib/place"
 import { Thumb, useFocusFollow, ZoomBand, ZoomButtons } from "../components/ZoomPane"
@@ -16,6 +16,7 @@ import { chooseFit, type Fit, landscape, landscapeAll, placeAxis, seenMid, wireC
 import { badgeWidth, FONT, rem, textWidth } from "../lib/measure"
 import { roundedPath, sectionPoints } from "../lib/path"
 import { goImpactAt, useSpecData } from "../lib/store"
+import { REVIEW_LABEL } from "../lib/model"
 import { AttachMark, viewTitle } from "../components/ViewModal"
 import { backEdges, layerPlan, type Order } from "../lib/layering"
 import { foldHubs, type HubLink } from "../lib/hubs"
@@ -127,24 +128,27 @@ function marksWidth(impacts: string[], review: boolean): number {
 }
 
 /** 部品の箱の大きさと、箱の中に描く名前・技術・置き換え先の行(配置と描画で同じ行を使う) */
-type CompBox = { w: number; h: number; name: string[]; tech: string[]; impacts: string[]; replaced: string[]; loops: LoopLines[]; metric?: MetricLines; attach: Attached[]; hubs: HubRows }
+type CompBox = { w: number; h: number; name: string[]; tech: string[]; impacts: string[]; replaced: string[]; loops: LoopLines[]; metric?: MetricLines; attach: Attached[]; hubs: HubRows; pill?: ChangeKind }
 /** 添付した図(view)の印。部品の箱の行と、自分自身への手順の行に、1つずつ1行で出す */
 type Attached = { id: string; title: string }
 /** 部品の量の行(配置で分けた行)。after は後の値が文字の何文字目から始まるか(そこから良し悪しの色にする。行をまたいでもよい) */
-type MetricLines = { lines: string[]; after: number; trend: 1 | -1 | 0 }
+type MetricLines = { lines: string[]; after: number; end: number; trend: 1 | -1 | 0 }
 type Metric = NonNullable<Spec["components"][number]["metric"]>
 
 /**
  * 量の行の文字「月額 ¥320k → ¥120k」と、後の値の始まり。片方だけなら矢印なしでその値だけ(新しく足す・なくす部品)。
  * 測る(compSize)のと描く(MetricRow)のとで同じ文字にする
  */
-function metricText(m: Metric): { text: string; after: number } {
+function metricText(m: Metric): { text: string; after: number; end: number } {
   const head = m.label ? `${m.label} ` : ""
   const b = m.before === undefined ? "" : String(m.before)
   const a = m.after === undefined ? "" : String(m.after)
-  const text = b && a ? `${head}${b} → ${a}` : `${head}${b || a}`
-  return { text, after: b && a ? text.length - a.length : text.length }
+  const base = b && a ? `${head}${b} → ${a}` : `${head}${b || a}`
+  // 良くなったか悪くなったかは、後の値の色ではなく後ろの語で言う(緑・赤は同じ図の新規・削除の色で、緑の数字が「新しい物」に読めた)
+  const word = TREND_WORD[metricTrend(m)]
+  return { text: word ? `${base} ${word}` : base, after: b && a ? base.length - a.length : base.length, end: base.length }
 }
+const TREND_WORD = { 1: "改善", [-1]: "悪化", 0: "" } as const
 /**
  * ハブ(lib/hubs.ts)へまとめた線の札。出る側の部品には行き先(「→ 監視(メトリクス)」)、ハブには入ってくる部品(「← BFF」)。
  * to は押したときに移る部品。札は箱の幅いっぱいの行に左から詰めて並べ、入らなければ次の行へ送る(行は配置のときに決める。
@@ -225,7 +229,27 @@ function ownProvider(spec: Spec, c: Spec["components"][number]): Provider | unde
   const p = serviceProvider(c.service)
   return p && !zonesOf(spec, c.zone).some((z) => spec.zones.find((x) => x.id === z)?.provider === p) ? p : undefined
 }
-const hasTags = (spec: Spec, c: Spec["components"][number]) => !!(c.change || c.status || ownProvider(spec, c))
+const hasTags = (spec: Spec, c: Spec["components"][number], pill?: ChangeKind) => !!(pill || c.status || ownProvider(spec, c))
+
+/**
+ * 変更の区分(新規・変更・削除)の見せ方を図ごとに決める。手順図(flow)は今までどおり箱ごとのピルと縁の色。
+ * - 障害の図(どれかの部品に status がある): 変更は札にも縁の色にもせず、技術の行の後ろに文字で添える(quiet)。
+ *   劣化の琥珀と変更の琥珀が同じ箱に重なり、琥珀が2つの意味を持っていた。障害の図で読み手が探すのは止まった所なので、変更は主役にしない
+ * - 部品の過半(3つ以上の図で半分を超える数)が同じ区分: その区分(plain)は縁の色だけにし、ピルは少数の区分だけに付ける。
+ *   全部の箱に「新規」が付くと何も見分けず、変わった所(少数の区分)が埋もれる。縁の色の意味は凡例で言う。2つまでの図は凡例よりピルのほうが近い
+ */
+function changeMarks(spec: Spec, flow: boolean): { quiet: boolean; plain?: ChangeKind } {
+  if (flow) return { quiet: false }
+  if (spec.components.some((c) => c.status)) return { quiet: true }
+  const n = spec.components.length
+  const plain = n >= 3 ? (["new", "modified", "removed"] as const).find((k) => 2 * spec.components.filter((c) => c.change === k).length > n) : undefined
+  return { quiet: false, plain }
+}
+/** 障害の図(quiet)で、技術の行の後ろに添える変更の文字 */
+const QUIET_CHANGE: Record<ChangeKind, string> = { new: "新規", modified: "変更あり", removed: "削除" }
+const changePill = (m: { quiet: boolean; plain?: ChangeKind }, c: { change?: ChangeKind }) => (m.quiet || c.change === m.plain ? undefined : c.change)
+const changeBorder = (m: { quiet: boolean }, c: { change?: ChangeKind }) => (m.quiet ? undefined : c.change)
+const techText = (m: { quiet: boolean }, c: { tech?: string; change?: ChangeKind }) => (m.quiet && c.change ? [c.tech, QUIET_CHANGE[c.change]].filter(Boolean).join("・") : c.tech)
 
 /**
  * 部品の箱の大きさ。名前と技術の文字を実際のフォントで測り、入る幅にする(最小 NW・最大 MAXW)。
@@ -245,7 +269,8 @@ function compSize(c: Spec["components"][number], impacts: string[], review: bool
   const loopW = Math.max(0, ...loopText.map((t) => textWidth(t, FONT.sm, 500) + rem(0.5)), ...loops.map((l) => (l.note ? Math.min(LOOP_NOTE_W, textWidth(l.note, FONT.sm, 400)) : 0)))
   const repText = replacedBy ? replacedLine(replacedBy) : ""
   const repW = repText ? textWidth(repText, FONT.sm, 500) : 0
-  const metW = met?.text ? textWidth(met.text, FONT.sm, 500) : 0
+  // 後の値は太字(600)で描くので、その分の幅も足す
+  const metW = met?.text ? textWidth(met.text, FONT.sm, 500) + textWidth(met.text.slice(met.after, met.end), FONT.sm, 600) - textWidth(met.text.slice(met.after, met.end), FONT.sm, 500) : 0
   const attachW = Math.max(0, ...attach.map((a) => attachWidth(a.title)), ...loops.flatMap((l) => (l.attach ?? []).map((a) => LOOP_ICON + attachWidth(a.title))))
   // 札の行は箱の幅いっぱい(アイコンの下も)に並べる。いちばん長い札が1行に入る幅までは箱を広げる
   const chipChrome = 2 + rem(1.5) + 4
@@ -260,7 +285,7 @@ function compSize(c: Spec["components"][number], impacts: string[], review: bool
   const replaced = replacedBy ? replacedLines(replacedBy, avail) : []
   const repH = replaced.length ? rem(0.25) + replaced.length * LINE.sm : 0
   // 量の行は箱の幅(上限 MAXW)に入らなければ折り返して箱を縦に伸ばす(… で切ると、どれだけ変わるかが読めない)
-  const metric: MetricLines | undefined = met?.text ? { lines: wrapLines(met.text, FONT.sm, 500, avail), after: met.after, trend: metricTrend(c.metric!) } : undefined
+  const metric: MetricLines | undefined = met?.text ? { lines: wrapLines(met.text, FONT.sm, 500, avail), after: met.after, end: met.end, trend: metricTrend(c.metric!) } : undefined
   const metH = metric ? rem(0.25) + metric.lines.length * LINE.sm : 0
   // 札は箱の内側の角に置くので、札のある箱は上下に札の帯の分を空ける(中身は上下の真ん中に置くので、上と下の両方に取る。
   // どの角に置くかは配置の後に線を見て決める(tagCorners)ため、配置の前には上下のどちらになるか分からない)
@@ -283,7 +308,7 @@ type Sizes = Map<string, CompBox>
 const LABEL_H = rem(1.25) + 2
 const LABEL_PAD_X = rem(1)
 
-type CompData = { w: number; h: number; id: string; name: string; tech: string; kind: ComponentKind; icon?: string; provider?: Provider; change?: ChangeKind; status?: ComponentStatus; review?: ReviewStatusKind; desc?: string; state: "rel" | "dim" | "idle"; flash: boolean; impacts: string[]; nameLines: string[]; techLines: string[]; loops?: LoopLines[]; loopsOn?: string[]; loopsMust?: string[]; replacedBy?: string; replacedLines?: string[]; metric?: MetricLines; bubble?: ReactNode; tags: Tags; attach?: Attached[]; hubs?: HubRows }
+type CompData = { w: number; h: number; id: string; name: string; tech: string; kind: ComponentKind; icon?: string; provider?: Provider; change?: ChangeKind; pill?: ChangeKind; status?: ComponentStatus; review?: ReviewStatusKind; desc?: string; state: "rel" | "dim" | "idle"; flash: boolean; impacts: string[]; nameLines: string[]; techLines: string[]; loops?: LoopLines[]; loopsOn?: string[]; loopsMust?: string[]; replacedBy?: string; replacedLines?: string[]; metric?: MetricLines; bubble?: ReactNode; tags: Tags; attach?: Attached[]; hubs?: HubRows }
 /**
  * 送り手と受け手が同じ部品の手順(自分自身への手順)。線が引けないので、その部品の箱の中に、ループの矢印と番号と手順のラベルの行で描く。
  * 箱の外に出すと部品や線のラベルに重なるので、箱の大きさに含めて測る(compSize)
@@ -355,17 +380,18 @@ function obstacles(sc: Scene, origin: Pt, own: string[], extra: string[], bounds
   }
 }
 /**
- * 部品の説明の吹き出しが避けるもの。指を置いて光っている部品(つながる部品)は隠してはいけないものにし、光っている線は軽く数える。
- * 光らずに薄くなった部品は、ほかの部品として隠した割合で数える(大半を隠すと重い)。どれも同じ重さにすると、枠の縁に近い部品で空きがないとき、
- * 薄い部品の代わりにつながる部品(説明を読みながら見たい部品)を隠していた。何も光っていないとき(手順図の再生の外など)は、すべての部品を隠してはいけないものにする
- * (ほかの部品を軽く数えると、隣の部品を丸ごと隠す所を選んでいた。線は一部が隠れてもたどれるが、隣の部品は名前ごと読めなくなる)。
+ * 部品の説明の吹き出しが避けるもの。ほかの部品はすべて隠してはいけないものにし、光っている線は軽く数える。
+ * ほかの部品を軽く数えると、枠の縁に近い部品では隣の部品を丸ごと隠す所を選んでいた。説明しているのは部品そのものなので、
+ * 線は一部が隠れてもたどれるが、隣の部品は名前ごと読めなくなる。
  * 線は光っていないものも軽く数える(光っている線だけを数えると、隣の部品に入ってくる線の上に、遠く離れて置くことがあった)
  */
 function tipObstacles(sc: Scene, origin: Pt, own: string, bounds: Rect): Obstacles {
+  // 吹き出しは箱に接する所にしか置かないので、接する所がどこも何かに被ることがある。指を置いて光っている(つながる)部品があれば、
+  // それだけを隠してはいけないものにし、薄くなった部品はなるべく隠したくないもの(others)に下げる(光っている部品の角にかかるより、薄い部品にかかるほうがよい)
   const o = obstacles(sc, origin, [own], sc.litNodes.length ? [] : [...sc.rects.keys()], bounds)
   // 部品の説明は、尾とその部品の間にほかの部品を挟まない(挟むと、挟まった部品の説明に見える)
   const across = [...sc.rects].flatMap(([id, r]) => (id === own ? [] : [{ x: r.x - origin.x, y: r.y - origin.y, w: r.w, h: r.h }]))
-  return { ...o, lines: [], softLines: sc.wires.map((l) => l.map((p) => ({ x: p.x - origin.x, y: p.y - origin.y }))), across }
+  return { ...o, lines: [], softLines: sc.wires.map((l) => l.map((p) => ({ x: p.x - origin.x, y: p.y - origin.y }))), across, near: true }
 }
 /** heads: 手順図で、いま光らせる手順と見落とすと困る手順の番号(「③」)。ラベルの行のうち、その番号の手順の行(と要点の文の行)を光らせ・印の色にする */
 type EdgeData = { points: Pt[]; label: string; labelBox?: Rect; headBox?: Rect; heads?: { on: string[]; must: string[]; tips: Record<string, string> }; travel?: "forward" | "back"; slot?: [number, number]; async?: boolean; removed?: boolean; back?: boolean; state: "on" | "dim" | "idle"; bubble?: { content: ReactNode; ends: string[] }; tipAt?: string; onHover: (on: boolean, step?: string) => void }
@@ -741,7 +767,7 @@ const tagWidth = (text: string, icon = false) => badgeWidth(text) + (icon ? rem(
  * 札ごとにいつもの角を先に試し(新規・変更は右上、障害・劣化は右下、クラウドは左上)、線が通らず、ほかの札もない角を使う。
  * どの角にも線が来るときは、通る線がいちばん少ない角にする
  */
-function tagCorners(spec: Spec, boxById: Map<string, Rect>, paths: Pt[][]): Map<string, Tags> {
+function tagCorners(spec: Spec, sizes: Sizes, boxById: Map<string, Rect>, paths: Pt[][]): Map<string, Tags> {
   const out = new Map<string, Tags>()
   const all = paths.flatMap(segRects)
   for (const c of spec.components) {
@@ -749,7 +775,8 @@ function tagCorners(spec: Spec, boxById: Map<string, Rect>, paths: Pt[][]): Map<
     if (!b) continue
     const provider = ownProvider(spec, c)
     const want: [keyof Tags, number, Corner[]][] = []
-    if (c.change) want.push(["change", tagWidth(CHANGE_LABEL[c.change]), ["tr", "tl", "br", "bl"]])
+    const pill = sizes.get(c.id)?.pill
+    if (pill) want.push(["change", tagWidth(CHANGE_LABEL[pill]), ["tr", "tl", "br", "bl"]])
     if (c.status) want.push(["status", tagWidth(STATUS_LABEL[c.status], true), ["br", "bl", "tr", "tl"]])
     if (provider) want.push(["provider", tagWidth(PROVIDERS[provider]), ["tl", "tr", "bl", "br"]])
     if (!want.length) continue
@@ -1319,7 +1346,7 @@ async function layoutDir(spec: Spec, sizes: Sizes, dir: Dir, plan: Plan, split =
     const headBoxes = placedHeads.map((b) => (b && !byHub(b) ? b : undefined))
     // 少しの余白を見て判定する(ぎりぎりで接するラベルは、拡大したときに部品と重なって見える)。
     // 配置を選ぶときの縁の減点(rim)は図の高さの4分の1より長い区間だけを数える。短い区間まで数えると、続きの手順図ごとに選ぶ配置が変わり、共通の部品の並びがずれる
-    result = { out, paths, labelBoxes, headBoxes, titles, tags: tagCorners(spec, boxById, paths), ext: extent([...boxes, ...zoneBoxes.values(), ...labelBoxes.filter((b) => !!b), ...headBoxes.filter((b) => !!b), ...paths.flat().map((p) => ({ ...p, w: 0, h: 0 }))]) }
+    result = { out, paths, labelBoxes, headBoxes, titles, tags: tagCorners(spec, sizes, boxById, paths), ext: extent([...boxes, ...zoneBoxes.values(), ...labelBoxes.filter((b) => !!b), ...headBoxes.filter((b) => !!b), ...paths.flat().map((p) => ({ ...p, w: 0, h: 0 }))]) }
     if (moved.some((i) => (heads[i] && (!placedHeads[i] || byHub(placedHeads[i]!))) || (labels[i] && placed.failed.includes(i)))) {
       keep = true
       continue
@@ -1352,7 +1379,14 @@ async function layout(spec: Spec, loops: Loops, plan: Plan, fold = true) {
     out: (out.get(id) ?? []).map((l) => ({ to: l.to, text: `→ ${nameOf(l.to) ?? l.to}${l.label && !uniform(l.to) ? `(${l.label})` : ""}`, change: l.change })),
     into: (into.get(id) ?? []).map((l) => ({ to: l.from, text: `← ${nameOf(l.from) ?? l.from}`, change: l.change })),
   })
-  const sizes: Sizes = new Map(spec.components.map((c) => [c.id, compSize(c, impacts(c.id), fold && !!reviewMark(c, spec.review?.items.find((x) => x.target === c.id)?.status), loops.get(c.id), hasTags(spec, c), c.change === "removed" ? nameOf(c.replacedBy) : undefined, attached(c), hubTags(c.id))]))
+  const marks = changeMarks(spec, !fold)
+  const sizes: Sizes = new Map(
+    spec.components.map((c) => {
+      const pill = changePill(marks, c)
+      const box = compSize({ ...c, tech: techText(marks, c) ?? "" }, impacts(c.id), fold && !!reviewMark(c, spec.review?.items.find((x) => x.target === c.id)?.status), loops.get(c.id), hasTags(spec, c, pill), c.change === "removed" ? nameOf(c.replacedBy) : undefined, attached(c), hubTags(c.id))
+      return [c.id, { ...box, pill }]
+    }),
+  )
   // 段の間を詰める処理(postCompaction)は使わないので、ELK が失敗するのは壊れたスペック(serve で編集中など)だけ
   // 外のゾーンが2つ以上なければ、塊を並べる配置は縦の配置と同じなので組まない
   const topOf = (id: string) => zonesOf(spec, spec.components.find((c) => c.id === id)?.zone).at(-1)
@@ -1361,24 +1395,20 @@ async function layout(spec: Spec, loops: Loops, plan: Plan, fold = true) {
   const laid = await Promise.all([...KEYS.map((k) => layoutDir(spec, sizes, k, plan)), tops.size > 1 && crossing <= COLS_MAX_CROSSING ? layoutDir(spec, sizes, "DOWN", plan, true) : undefined])
   const cols = laid[2] && colsReadable(spec, laid[2], [laid[0]!, laid[1]!]) ? laid[2] : undefined
   // 配置を計算したスペックも返す。live reload で新しいスペックが来ても、配置が追いつくまでは古い配置と古いスペックの組で描く
-  return { spec, loops, sizes, RIGHT: laid[0]!, DOWN: laid[1]!, COLS: cols ?? laid[1]! } satisfies Record<Lay, Laid> & Record<string, unknown>
+  return { spec, loops, sizes, marks, RIGHT: laid[0]!, DOWN: laid[1]!, COLS: cols ?? laid[1]! } satisfies Record<Lay, Laid> & Record<string, unknown>
 }
 
 /**
  * 部品の箱に出すレビューの印。削除する部品の「未実装」は出さない: 削除で未実装は「まだ消していない」のか「作っていない」のかが重なり、
  * 初見で意味が取れないため(check が注意する)。配置(箱の幅)と描画の両方がこれで決める
  */
-const reviewMark = (c: Spec["components"][number], status?: ReviewStatusKind) => (c.change === "removed" && status === "missing" ? undefined : status)
+const reviewMark = (c: Spec["components"][number], status?: ReviewStatusKind) => (status === "ok" || (c.change === "removed" && status === "missing") ? undefined : status)
 
 /* ---------- ノードと線 ---------- */
 
+const NODE_CHANGE = { ...CHANGE_BORDER, removed: `${CHANGE_BORDER.removed} bg-soft` }
 /**
- * 部品の箱の新規・変更・削除は、箱の角のピルで示し、縁は色を付けない(ピル・縁・線の色で同じことを3重に塗ると、色の多い図になる)。
- * 削除する箱だけは、ピルに加えて破線の縁と薄い地にする(消える部品が図の形でも分かるように。色ではなく形で)
- */
-const NODE_CHANGE: Record<ChangeKind, string> = { new: "", modified: "", removed: "border-dashed bg-soft" }
-/**
- * 障害の振り返りでの部品の状態。外側の太い輪(ring)で出す(削除の破線の縁と両方付いても見分けられるように)。
+ * 障害の振り返りでの部品の状態。新規・変更の縁の色(border)とは別に、外側の太い輪(ring)で出す(両方付いても見分けられるように)。
  * ring は箱の大きさを変えないので、配置(compSize)はそのまま
  */
 const NODE_STATUS = {
@@ -1408,6 +1438,9 @@ function edgeStyle(data: EdgeData) {
   }
 }
 
+/** 薄くした箱の札・印を隠す */
+const dimHide = (data: CompData) => data.state === "dim" && "invisible"
+
 // フォーカスは障害・劣化の輪(ring = box-shadow)と別の性質の輪郭線(outline)で、輪の外側に離して描く。
 // 同じ ring で描くと、選んだ間だけ障害の赤い輪が消える
 const CompNode = memo(function CompNode({ data }: NodeProps<Node<CompData>>) {
@@ -1432,12 +1465,16 @@ const CompNode = memo(function CompNode({ data }: NodeProps<Node<CompData>>) {
       data-ref={data.id}
       data-status={data.status}
       data-change={data.change}
+      data-pill={data.pill}
     >
       <Handle type="target" position={Position.Left} className={handleClass} isConnectable={false} />
       {/* 札は箱の内側の角に置く(箱の上下に札の帯を空けてある)。角はふだん新規・変更が右上、クラウドが左上、障害・劣化が右下で、線の矢じりが来る角は避ける(tagCorners) */}
-      {data.change && <Pill change={data.change} className={cn("absolute", CORNER_CLASS[data.tags.change ?? "tr"])} />}
-      {data.provider && <ProviderTag provider={data.provider} className={cn("absolute", CORNER_CLASS[data.tags.provider ?? "tl"])} />}
-      {data.status && <StatusPill status={data.status} className={cn("absolute", CORNER_CLASS[data.tags.status ?? "br"])} />}
+      {/* 新規・変更のピルは、図の中で少数の区分だけに付ける(changeMarks)。縁の色(data.change)は区分ごとに付く */}
+      {/* 薄くした箱(強調・指を置いた部品の相手でないもの)では札や印を隠し、名前と枠だけにする。薄い色の小さな印が図じゅうに散らばり、
+          話題の部品から目をそらしていた。場所は空けたままにする(箱の中身が動かないように) */}
+      {data.pill && <Pill change={data.pill} className={cn("absolute", CORNER_CLASS[data.tags.change ?? "tr"], dimHide(data))} />}
+      {data.provider && <ProviderTag provider={data.provider} className={cn("absolute", CORNER_CLASS[data.tags.provider ?? "tl"], dimHide(data))} />}
+      {data.status && <StatusPill status={data.status} className={cn("absolute", CORNER_CLASS[data.tags.status ?? "br"], dimHide(data))} />}
       {/* 名前の行(アイコン・名前と技術・右の印)。自分自身への手順の行はその下に、箱の幅いっぱいに書く */}
       <span className="flex items-center gap-3">
         <KindIcon kind={data.kind} icon={data.icon} />
@@ -1455,17 +1492,20 @@ const CompNode = memo(function CompNode({ data }: NodeProps<Node<CompData>>) {
           {data.metric && <MetricRow metric={data.metric} />}
           {data.replacedBy && data.replacedLines?.length ? <ReplacedRow to={data.replacedBy} lines={data.replacedLines} /> : null}
         </span>
-        <span className="ml-auto flex flex-none items-center gap-1.5">
-          {/* 影響がある部品は、図の上でも目に入るようにする。どの影響かを指を置かずに読めるよう、ID を横に出す */}
-          {data.impacts.length > 0 && (
-            // 押すとその影響のカードへ移るので、キーボードでも選べるボタンにする(名前で行き先を読み上げる)
-            <button type="button" data-impacts aria-label={`影響 ${data.impacts.join("・")} へ移る`} onClick={goImpactAt} className="nodrag nopan pointer-events-auto flex cursor-pointer items-center gap-1 rounded-sm text-fine font-semibold whitespace-nowrap text-mod outline-none hover:underline focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
-              <Zap strokeWidth={2.25} className="size-4 flex-none" aria-hidden="true" />
-              {impactText(data.impacts)}
-            </button>
-          )}
-          {data.review && <ReviewMark status={data.review} />}
-        </span>
+        {/* 右の印の列は、印があるときだけ置く(空でも行の間 gap-3 を取り、測った幅(marksWidth は印がなければ 0)より名前の列が狭くなる) */}
+        {(data.impacts.length > 0 || data.review) && (
+          <span className={cn("ml-auto flex flex-none items-center gap-1.5", dimHide(data))}>
+            {/* 影響がある部品は、図の上でも目に入るようにする。どの影響かを指を置かずに読めるよう、ID を横に出す */}
+            {data.impacts.length > 0 && (
+              // 押すとその影響のカードへ移るので、キーボードでも選べるボタンにする(名前で行き先を読み上げる)
+              <button type="button" data-impacts aria-label={`影響 ${data.impacts.join("・")} へ移る`} onClick={goImpactAt} className="nodrag nopan pointer-events-auto flex cursor-pointer items-center gap-1 rounded-sm text-fine font-semibold whitespace-nowrap text-mod outline-none hover:underline focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+                <Zap strokeWidth={2.25} className="size-4 flex-none" aria-hidden="true" />
+                {impactText(data.impacts)}
+              </button>
+            )}
+            {data.review && <ReviewMark status={data.review} />}
+          </span>
+        )}
       </span>
       {/* 添付した図の印。箱の幅いっぱいの行に1つずつ(compSize で1行ずつ測ってある) */}
       {data.attach && (
@@ -1533,28 +1573,27 @@ function LoopRow({ loop, on, must }: { loop: LoopLines; on: boolean; must: boole
   )
 }
 
-/** 量が良くなった・悪くなったときの、後の値の色 */
-const TREND_CLASS = { 1: "text-new", [-1]: "text-err", 0: "text-ink" } as const
-
 /**
- * 部品の量の変更前後(「月額 ¥320k → ¥120k」)。前は控えめに、後の値は良くなったら緑・悪くなったら赤にする。
- * 行は配置のときに分けてある(compSize)ので、後の値の始まりが行をまたいでも、行ごとにその位置で色を分ける
+ * 部品の量の変更前後(「月額 ¥320k → ¥120k 改善」)。前は控えめに、後の値は墨の太字にし、良くなったか悪くなったかは後ろの語(改善・悪化)で言う。
+ * 行は配置のときに分けてある(compSize)ので、後の値や語の始まりが行をまたいでも、行ごとにその位置で分ける
  */
 function MetricRow({ metric }: { metric: MetricLines }) {
   // 各行が文字の何文字目から始まるか
   const starts = metric.lines.map((_, i) => metric.lines.slice(0, i).reduce((n, l) => n + l.length, 0))
   return (
-    <span data-metric data-trend={metric.trend} className="mt-1 text-sm font-medium tabular-nums text-muted-foreground">
+    <span data-metric data-trend={metric.trend} className="mt-1 text-sm font-medium text-muted-foreground">
       {metric.lines.map((l, i) => {
-        const cut = Math.max(0, Math.min(l.length, metric.after - starts[i]))
+        const at = (n: number) => Math.max(0, Math.min(l.length, n - starts[i]))
+        const [a, e] = [at(metric.after), at(metric.end)]
         return (
           <span key={i} className="block whitespace-nowrap">
-            {l.slice(0, cut)}
-            {cut < l.length && (
-              <span data-metric-after className={cn("font-semibold", TREND_CLASS[metric.trend])}>
-                {l.slice(cut)}
+            {l.slice(0, a)}
+            {a < e && (
+              <span data-metric-after className="font-semibold text-ink">
+                {l.slice(a, e)}
               </span>
             )}
+            {e < l.length && <span data-metric-trend>{l.slice(e)}</span>}
           </span>
         )
       })}
@@ -2050,8 +2089,8 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
   const thumbKey = overlay !== null || !all ? null : stages ? (stages.pick === null ? null : LAYS[stages.pick]) : LAYS[landscape(LAYS.map((k) => ({ width: all[k].ext.w, height: all[k].ext.h })))]
   const dir = thumbKey ?? chosen
   const laid = overlay === null && stages && stages.pick === null ? undefined : all?.[dir]
-  // 縮図は図の高さ(と下の凡例の分)をそのまま枠にし、Thumb が縮める
-  const height = thumbKey && all ? all[thumbKey].ext.h + FRAME_EXTRA : frameH
+  // 縮図は図の高さをそのまま枠にし、Thumb が縮める(凡例は縮める層の外の行に置く)
+  const height = thumbKey && all ? all[thumbKey].ext.h : frameH
   // 大きく見る画面で「横」を選んだとき: 横に流す配置(RIGHT)を等倍で描き、はみ出す幅は横に送って見る。文書の中はいつも縦
   const { orient, register } = useOrient()
   const wide = overlay !== null && orient === "right"
@@ -2405,7 +2444,7 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
         type: "comp",
         parentId,
         position: { x: n.x!, y: n.y! },
-        data: { w: n.width ?? NW, h: n.height ?? NH, id: c.id, name: c.name, tech: c.tech, desc: c.desc, kind: c.kind, icon: c.icon, provider: ownProvider(spec, c), change: c.change, status: c.status, review: route ? undefined : reviewMark(c, model.review.get(c.id)?.status), state, flash: changed.has(c.id), impacts: box?.impacts ?? [], nameLines: box?.name ?? [c.name], techLines: box?.tech ?? [c.tech], loops: box?.loops.length ? box.loops : undefined, loopsOn: [...loopsOn], loopsMust: heads?.must, replacedBy: c.change === "removed" && box?.replaced.length ? c.replacedBy : undefined, replacedLines: box?.replaced, metric: box?.metric, bubble: c.id === bubbleNode ? route?.bubble?.content : undefined, tags: laid.tags.get(c.id) ?? {}, attach: box?.attach.length ? box.attach : undefined, hubs: box && (box.hubs.out.length || box.hubs.into.length) ? box.hubs : undefined },
+        data: { w: n.width ?? NW, h: n.height ?? NH, id: c.id, name: c.name, tech: c.tech, desc: c.desc, kind: c.kind, icon: c.icon, provider: ownProvider(spec, c), change: changeBorder(all.marks, c), pill: box?.pill, status: c.status, review: route ? undefined : reviewMark(c, model.review.get(c.id)?.status), state, flash: changed.has(c.id), impacts: box?.impacts ?? [], nameLines: box?.name ?? [c.name], techLines: box?.tech ?? [techText(all.marks, c) ?? ""], loops: box?.loops.length ? box.loops : undefined, loopsOn: [...loopsOn], loopsMust: heads?.must, replacedBy: c.change === "removed" && box?.replaced.length ? c.replacedBy : undefined, replacedLines: box?.replaced, metric: box?.metric, bubble: c.id === bubbleNode ? route?.bubble?.content : undefined, tags: laid.tags.get(c.id) ?? {}, attach: box?.attach.length ? box.attach : undefined, hubs: box && (box.hubs.out.length || box.hubs.into.length) ? box.hubs : undefined },
         draggable: false,
         // 指を置いた部品・キーボードで選んだ部品を、ほかの部品と線のラベルの層より前に出す(説明の吹き出しが隠れないように)。React Flow が z-index をインラインで書くので ! で上書きする
         // 並べ直したとき(枠の幅で向きが変わったとき)は、部品が新しい位置へ動く
@@ -2518,13 +2557,14 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
   const controls = <Controls onFit={() => ((zoomed.current = true), fit(200))} onZoom={() => ((moved.current = true), (zoomed.current = true), clearTimeout(settle.current))} />
   // 本文では、図を等倍で描いて縮図の枠(Thumb)で縮める。拡大縮小・移動はせず、押すと大きく見る画面で開く
   const thumb = overlay === null
+  const legend = all && laid && <Legend spec={all.spec} back={edges.some((e) => e.data?.back)} plain={all.marks.plain} reviews={[...new Set(nodes.flatMap((n) => (n.type === "comp" && (n.data as CompData).review ? [(n.data as CompData).review!] : [])))]} inline={thumb} />
   const canvas = (
     <div
       ref={wrap}
       data-layout={laid ? dir : undefined}
       // 画像に写すときは、中身の範囲(余白込み)を等倍で全部入れ、凡例の分を下に足す(lib/capture)
       data-capture-box={laid ? `${laid.ext.x} ${laid.ext.y} ${laid.ext.w} ${laid.ext.h}` : undefined}
-      data-capture-extra={FRAME_EXTRA}
+      data-capture-extra={thumb ? undefined : FRAME_EXTRA}
       // キーボードで部品(とその中の札)を選んだら、指を置いたときと同じくその部品の線を強調する
       onFocus={(e) => {
         const id = (e.target as HTMLElement).closest<HTMLElement>(".react-flow__node-comp")?.dataset.id
@@ -2581,13 +2621,13 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
       </ReactFlow>
       </JumpCtx>
       </SceneCtx>
-      {all && laid && <Legend spec={all.spec} back={edges.some((e) => e.data?.back)} reviews={[...new Set(nodes.flatMap((n) => (n.type === "comp" && (n.data as CompData).review ? [(n.data as CompData).review!] : [])))]} />}
+      {!thumb && legend}
     </div>
   )
   if (thumb)
     return laid ? (
       // 続きの手順図は図どうしで向きを揃えるので、1枚ごとの選ばなかった配置は出さない(1枚だけで比べると、揃えた向きが負けて見える)
-      <Thumb width={laid.ext.w} height={height} label={route ? "手順図" : "構成図"} alts={all && !stages ? LAYS.filter((k, i) => all[k] !== all[dir] && LAYS.findIndex((x) => all[x] === all[k]) === i).map((k) => ({ width: all[k].ext.w, height: all[k].ext.h })) : []}>
+      <Thumb width={laid.ext.w} height={height} foot={legend} label={route ? "手順図" : "構成図"} alts={all && !stages ? LAYS.filter((k, i) => all[k] !== all[dir] && LAYS.findIndex((x) => all[x] === all[k]) === i).map((k) => ({ width: all[k].ext.w, height: all[k].ext.h })) : []}>
         {canvas}
       </Thumb>
     ) : (
@@ -2605,14 +2645,14 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
 }
 
 /**
- * 色の凡例。部品の状態(障害・劣化)のうち、この図で使っているものだけを、箱と同じ輪の色の見本で出す。
- * 札の文字だけでは輪の色の意味が読み取れず、本文で説明するしかなかったため。
- * 新規・変更・削除の見本は出さない(箱の縁に色を付けず、角のピルの文字だけで示すので、見本はピルの繰り返しになる。NODE_CHANGE)。
- * 枠の下の端の帯(枠の下に足した高さ FRAME_EXTRA)に1行で置き、位置は動かさない(部品の配置で角を跳ぶと、どこを見ればよいか毎回探す)。
- * 箱の枠は付けない(図の枠の中の枠になる)。大きく見る画面で動かした図が帯の下を通っても読めるよう、帯には地を敷く。
+ * 凡例。図の中の文字では読めない印だけを、この図で使っているものだけ並べる。なければ出さない。
+ * 新規・変更・削除・障害・劣化は箱の中のピル・札の文字で読めるので並べない(同じことの繰り返しになる)。
+ * 並べるのは、ピルを付けずに縁の色だけにした区分(plain。changeMarks)、線の形(非同期の破線・削除する線の点線・戻り)、実装レビューの印(設計と違う・未実装)。
+ * 大きく見る画面では枠の下の端の帯(枠の下に足した高さ FRAME_EXTRA)に1行で置き、位置は動かさない。図を動かして帯の下を通っても読めるよう、帯には地を敷く。
+ * 本文の縮図では、縮める層の外(枠の下の行。Thumb の foot)に等倍で置く(図と一緒に縮むと文字が 5px ほどになり読めない)。
+ * 箱の枠は付けない(図の枠の中の枠になる)。文字はどれも同じ灰にし、色は見本だけに付ける
  */
-function Legend({ spec, back, reviews }: { spec: Spec; back: boolean; reviews: ReviewStatusKind[] }) {
-  const statuses = (["down", "degraded"] as const).filter((k) => spec.components.some((c) => c.status === k))
+function Legend({ spec, back, plain, reviews, inline = false }: { spec: Spec; back: boolean; plain?: ChangeKind; reviews: ReviewStatusKind[]; inline?: boolean }) {
   // 線の種類も、この図で使っているものだけ出す(破線が非同期だと図から読めず、本文で説明するしかなかったため)
   const ids = new Set(spec.components.map((c) => c.id))
   const drawn = spec.connections.filter((k) => ids.has(k.from) && ids.has(k.to))
@@ -2621,21 +2661,22 @@ function Legend({ spec, back, reviews }: { spec: Spec; back: boolean; reviews: R
     ...(drawn.some((k) => k.change === "removed") ? [{ key: "line-removed", label: "削除する線", dash: REMOVED_DASH, color: "var(--color-err)" }] : []),
     ...(back ? [{ key: "line-back", label: "戻り", dash: undefined, color: "var(--color-edge)", open: true }] : []),
   ]
-  if (!statuses.length && !lines.length && !reviews.length) return null
-  const item = (key: string, label: string, swatch: string) => (
-    <span key={key} data-legend-item={key} className="flex items-center gap-1.5">
-      <span aria-hidden="true" className={cn("size-3 flex-none rounded-[3px] border border-line-2 bg-raised", swatch)} />
-      {label}
-    </span>
-  )
+  const marks = (["diff", "missing"] as const).filter((k) => reviews.includes(k))
+  if (!plain && !lines.length && !marks.length) return null
   return (
-    <div data-legend="bl" className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center bg-panel px-3" style={{ height: FRAME_EXTRA }}>
+    <div data-legend={inline ? "foot" : "bl"} className={cn("pointer-events-none flex items-center bg-panel px-3", inline ? "pt-1 pb-2" : "absolute inset-x-0 bottom-0")} style={inline ? undefined : { height: FRAME_EXTRA }}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-fine font-medium text-muted-foreground">
-        {statuses.map((k) => item(k, STATUS_LABEL[k], NODE_STATUS[k]))}
+        {plain && (
+          <span data-legend-item={plain} className="flex items-center gap-1.5">
+            <span aria-hidden="true" className={cn("size-3 flex-none rounded-[3px] border border-line-2 bg-raised", NODE_CHANGE[plain])} />
+            {CHANGE_LABEL[plain]}
+          </span>
+        )}
         {/* 実装レビューの印(箱の中の丸)も、図で使っている状態だけ並べる(印の意味が、指を置いたときの title でしか読めなかったため) */}
-        {(["ok", "diff", "missing"] as const).filter((k) => reviews.includes(k)).map((k) => (
-          <span key={`review-${k}`} data-legend-item={`review-${k}`}>
-            <ReviewMark status={k} label className="text-fine" />
+        {marks.map((k) => (
+          <span key={`review-${k}`} data-legend-item={`review-${k}`} className="flex items-center gap-1.5">
+            <ReviewMark status={k} className="text-fine [&_svg]:size-3.5" />
+            {REVIEW_LABEL[k]}
           </span>
         ))}
         {lines.map((l) => (

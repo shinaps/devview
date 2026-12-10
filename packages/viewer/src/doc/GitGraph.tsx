@@ -76,11 +76,12 @@ export function GitGraph({ git }: { git: GitData }) {
             <div data-git-commit={i} data-git-branch={c.branch} data-git-kind={c.kind} className="flex min-h-9 items-center py-1" style={{ gridColumn: 2 }}>
               <span className="min-w-0 leading-relaxed [&>*]:mr-2 [&>*:last-child]:mr-0">
                 {first.has(i) && (
-                  <Badge variant="outline" className="h-auto min-h-5 gap-0.5 align-middle font-semibold whitespace-normal [overflow-wrap:anywhere]" style={{ borderColor: color(c.branch) }}>
-                    {/* 字は墨(レーンの色の字は白地で 2〜4:1 で読めない)。どのレーンかは縁とアイコンの色で示す */}
-                    <GitBranch aria-hidden="true" style={{ color: color(c.branch) }} />
+                  // 枠は付けない: レーンの色はアイコンと線がすでに言い、色の縁の箱がブランチの数だけ並ぶと札ばかりが目に付く。字は墨の太字
+                  // (レーンの色の字は白地で 2〜4:1 で読めない)
+                  <span data-git-branch-tag className="inline-flex items-center gap-1 align-middle font-semibold text-ink [overflow-wrap:anywhere]">
+                    <GitBranch aria-hidden="true" className="size-4 flex-none" style={{ color: color(c.branch) }} />
                     {c.branch}
-                  </Badge>
+                  </span>
                 )}
                 {c.kind === "merge" && (
                   <span className="text-muted-foreground">
@@ -90,7 +91,8 @@ export function GitGraph({ git }: { git: GitData }) {
                 )}
                 {c.kind === "cherry-pick" && (
                   <span className="text-muted-foreground">
-                    <Cherry className="mr-1 inline size-4 align-[-3px]" aria-hidden="true" />
+                    {/* マージの行と同じく、アイコンは持ってきた元のブランチの色 */}
+                    <Cherry className="mr-1 inline size-4 align-[-3px]" style={{ color: color(commits[c.source!].branch) }} aria-hidden="true" />
                     {commits[c.source!].branch} から cherry-pick:
                   </span>
                 )}

@@ -163,10 +163,8 @@ const LIBRARY: Record<string, [Collection, string]> = {
   "gcp/managed-kafka": ["simple-icons", "apachekafka"],
   "cloudflare/workers": ["logos", "cloudflare-workers-icon"],
   "cloudflare/pages": ["simple-icons", "cloudflarepages"],
-  // Cloudflare の製品ごとのロゴはアイコン集にないので、Cloudflare のロゴで描く
-  ...Object.fromEntries(
-    ["containers", "workflows", "r2", "d1", "kv", "durable-objects", "queues", "hyperdrive", "vectorize", "workers-ai", "ai-gateway", "analytics-engine", "cdn", "secrets-store"].map((k) => [`cloudflare/${k}`, ["logos", "cloudflare-icon"] as [Collection, string]]),
-  ),
+  // Cloudflare のほかの製品(R2・D1・KV・Queues など)は、製品ごとのロゴがアイコン集にないので、ロゴを当てずに種類のアイコン(ストレージ・DB・キュー)で描く。
+  // 会社の雲のロゴを当てると全部の部品が同じ絵になって種類を見分けられず、クラウドの名前はゾーンの札がすでに言っている
   kafka: ["simple-icons", "apachekafka"],
   redis: ["simple-icons", "redis"],
   postgresql: ["simple-icons", "postgresql"],

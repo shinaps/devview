@@ -485,15 +485,17 @@ const prep = Promise.all([
         { id: "events", name: "EVENTS", kind: "stream", service: "kafka" },
         { id: "dash", name: "ダッシュボード", kind: "monitor", service: "grafana" },
         { id: "db", name: "DB", kind: "postgres", service: "gcp/cloud-sql" },
+        // 製品ごとのロゴのない Cloudflare の R2 は、キャッシュに古い雲のロゴが残っていても入れず、種類のアイコンにする
+        { id: "files", name: "FILES", kind: "storage", service: "cloudflare/r2" },
       ],
-      connections: [{ from: "events", to: "dash" }, { from: "events", to: "db" }],
+      connections: [{ from: "events", to: "dash" }, { from: "events", to: "db" }, { from: "events", to: "files" }],
     }
     writeFileSync(join(repo, "library.json"), JSON.stringify(spec))
     writeFileSync(join(repo, "library.md"), "## 構成\n\n```devview components\n```\n\n[[events]] から [[dash]] へ。\n")
     await cliIcons("publish", join(repo, "library.json"), "-o", join(dir, "library.html"))
     const icons = JSON.parse(readFileSync(join(dir, "library.html"), "utf8").match(/<script type="application\/json" id="spec">([\s\S]*?)<\/script>/)[1]).icons
     const keys = Object.keys(icons).sort().join(" ")
-    if (keys !== "gcp/cloud-sql grafana kafka") failures.push(`[library icon] 文書で使ったアイコン集のロゴだけが入っていない(${keys})`)
+    if (keys !== "gcp/cloud-sql grafana kafka") failures.push(`[library icon] 文書で使ったアイコン集のロゴだけが入っていない(製品ごとのロゴのない Cloudflare の R2 に雲のロゴが入る、など)(${keys})`)
     // 公式の対応表にあるサービスは、アイコン集のキャッシュに同じキーがあっても公式で描く
     if (icons["gcp/cloud-sql"] !== `data:image/svg+xml;base64,${readFileSync(join(iconFixtures, "gcp/cloud-sql.svg")).toString("base64")}`) failures.push("[library icon] 公式アイコンのあるサービスが、アイコン集のロゴで描かれている")
 
@@ -2391,6 +2393,56 @@ const checkArch = async ([file, width], shared) => {
     return [...new Set(out)]
   })
   for (const b of frameBad) failures.push(`${tag} ${b}`)
+  // 構成図の箱の印は、1つの事実を1か所で言う(本文の構成図。手順図は除く):
+  // - 障害の図(どれかの箱に障害・劣化がある)では、変更をピルにも縁の色にもしない(劣化の琥珀と変更の琥珀が同じ箱に重なり、琥珀が2つの意味を持っていた)
+  // - 「設計どおり」の印は出さない(当たり前の状態がほぼ全部の箱に付き、「設計と違う」を埋もれさせていた)
+  // - 3つ以上の箱の図で、同じ区分のピルが半分を超える箱に付かない(全部が新規なら「新規」は何も見分けない。その区分は縁の色と凡例で言う)
+  // - 凡例は文字で読めない印だけ: 障害・劣化と、ピルの付いた区分を並べない。ピルを付けずに縁の色だけにした区分は凡例に出す
+  // - 凡例は縮図と一緒に縮めない(縮めると 5px ほどの文字になり読めない)。文字はどれも同じ灰
+  // - 薄くした箱(強調の図で話題でない箱)には札・印を見せない
+  const marks = await page.locator("main").evaluate((m) => {
+    const out = []
+    const seen = []
+    for (const [i, f] of [...m.querySelectorAll('[data-block="arch"] .react-flow')].entries()) {
+      if (f.closest("[data-flow-steps]")) continue
+      const block = f.closest("[data-block]")
+      const where = `${i + 1}枚目の構成図`
+      const boxes = [...f.querySelectorAll(".react-flow__node-comp [data-ref]")]
+      const status = boxes.some((b) => b.dataset.status)
+      if (status && boxes.some((b) => b.dataset.change || b.dataset.pill)) out.push(`${where}: 障害の図で、変更をピルか縁の色で出している`)
+      if (f.querySelector('.react-flow__node-comp [data-review="ok"]')) out.push(`${where}: 「設計どおり」の印が箱に出る`)
+      // 箱の実装レビューの印は、図で使っている状態だけが凡例にも並ぶ(印の意味が title でしか読めないままにしない)
+      const used = [...new Set([...f.querySelectorAll(".react-flow__node-comp [data-review]")].map((e) => e.dataset.review))].sort().join(" ")
+      const listed = [...new Set([...block.querySelectorAll("[data-legend] [data-review]")].map((e) => e.dataset.review))].sort().join(" ")
+      if (used !== listed) out.push(`${where}: 実装レビューの印が凡例と合わない(箱 ${used || "なし"}・凡例 ${listed || "なし"})`)
+      if (used) seen.push("review-legend")
+      const n = boxes.length
+      for (const k of ["new", "modified", "removed"]) if (n >= 3 && 2 * boxes.filter((b) => b.dataset.pill === k).length > n) out.push(`${where}: 「${k}」のピルが箱の半分を超えて付く`)
+      const legend = block.querySelector("[data-legend]")
+      const items = legend ? [...legend.querySelectorAll("[data-legend-item]")].map((e) => e.dataset.legendItem) : []
+      const plain = [...new Set(boxes.filter((b) => b.dataset.change && !b.dataset.pill).map((b) => b.dataset.change))].sort().join()
+      if (items.some((k) => k === "down" || k === "degraded")) out.push(`${where}: 凡例に障害・劣化が並ぶ(箱の札で読める)`)
+      if (items.filter((k) => ["new", "modified", "removed"].includes(k)).sort().join() !== plain) out.push(`${where}: 凡例の区分(${items.join("・")})が、ピルを付けずに縁の色だけにした区分(${plain})と合わない`)
+      if (legend) {
+        if (legend.closest("[data-thumb-scale]")) out.push(`${where}: 凡例が縮図と一緒に縮む`)
+        const fs = Math.min(...[...legend.querySelectorAll("[data-legend-item]")].map((e) => (parseFloat(getComputedStyle(e).fontSize) * e.getBoundingClientRect().height) / Math.max(1, e.offsetHeight)))
+        if (fs < 11) out.push(`${where}: 凡例の文字が ${fs.toFixed(1)}px に縮む`)
+        const colors = new Set([...legend.querySelectorAll("[data-legend-item]")].map((e) => getComputedStyle(e).color))
+        if (colors.size > 1) out.push(`${where}: 凡例の文字の色がそろわない`)
+      }
+      // 本文の縮図では説明の吹き出しを出さないので、名前に点線の下線(指を置くと説明が出る印)も付けない
+      if (!f.closest("[data-overlay]") && boxes.some((b) => getComputedStyle(b.querySelector("[data-has-tip]") ?? b).textDecorationLine.includes("underline"))) out.push(`${where}: 本文の縮図で、出ない吹き出しの点線の下線が名前に付く`)
+      for (const b of boxes.filter((b) => b.className.includes("opacity-45")))
+        for (const t of b.querySelectorAll("[data-slot=badge], [data-provider], [data-review], [data-impacts]"))
+          if (t.checkVisibility({ visibilityProperty: true })) {
+            out.push(`${where}: 薄くした箱 ${b.dataset.ref} に「${t.textContent || t.dataset.review}」の印が見える`)
+            break
+          }
+    }
+    return { out: [...new Set(out)], seen }
+  })
+  for (const b of marks.out) failures.push(`${tag} ${b}`)
+  for (const k of marks.seen) seen.add(k)
   await ctx?.close()
 }
 
@@ -2479,23 +2531,22 @@ const checkArchFit = async ([file, width, height], page) => {
       const comps = [...a.querySelectorAll(".react-flow__node-comp [data-ref]")]
       const legend = a.querySelector("[data-legend]")
       const items = legend ? [...legend.querySelectorAll("[data-legend-item]")].map((e) => e.dataset.legendItem) : []
-      const statuses = [...new Set(comps.map((c) => c.dataset.status).filter(Boolean))].sort()
-      if (statuses.join() !== items.filter((k) => k === "down" || k === "degraded").sort().join()) bad.push(`凡例の状態(${items.join("・")})が図で使っている状態(${statuses.join("・")})と合わない`)
-      // 新規・変更・削除は箱の角のピルの文字で示し、箱の縁に色を付けないので、凡例に見本を出さない(ピルの繰り返しになる)
-      if (items.some((k) => k === "new" || k === "modified" || k === "removed")) bad.push(`凡例に新規・変更・削除の見本がある(${items.join("・")})`)
-      for (const c of comps) if (c.dataset.change && c.dataset.change !== "removed" && getComputedStyle(c).borderTopColor !== getComputedStyle(comps.find((x) => !x.dataset.change && !x.dataset.status) ?? c).borderTopColor) bad.push(`${c.dataset.ref} の箱の縁が、変更の区分で色づく(ピルと二重)`)
+      // 凡例は文字で読めない印だけ: 障害・劣化(札で読める)とピルの付いた区分は並べず、ピルを付けずに縁の色だけにした区分を並べる
+      const plain = [...new Set(comps.filter((c) => c.dataset.change && !c.dataset.pill).map((c) => c.dataset.change))].sort()
+      if (items.some((k) => k === "down" || k === "degraded")) bad.push(`凡例に障害・劣化が並ぶ(${items.join("・")})`)
+      if (plain.join() !== items.filter((k) => !k.startsWith("line-") && !k.startsWith("review-")).sort().join()) bad.push(`凡例の変更の区分(${items.join("・")})が、ピルを付けずに縁の色だけにした区分(${plain.join("・")})と合わない`)
       // 線の種類(非同期の破線・削除する線の細かい破線・戻りの白抜きの矢じり)も、図で使っているものだけが凡例に出る
       const edgePaths = [...a.querySelectorAll(".react-flow__edge-path")]
       const dash = (d) => edgePaths.some((e) => e.style.strokeDasharray.replace(/px|,/g, "").replace(/\s+/g, " ").trim() === d)
       const used = [dash("5 4") && "line-async", dash("2 3") && "line-removed", edgePaths.some((e) => /arrow(?!closed)/i.test(e.getAttribute("marker-end") ?? "")) && "line-back"].filter(Boolean).sort()
       if (used.join() !== items.filter((k) => k.startsWith("line-")).sort().join()) bad.push(`凡例の線の種類(${items.join("・")})が図で使っている線(${used.join("・")})と合わない`)
-      // 凡例は枠の下の端の帯に置き、部品の配置で角を跳ばない。枠の中の枠にしない(凡例の箱に縁を付けない)
-      if (legend && legend.dataset.legend !== "bl") bad.push(`凡例が左下の帯でなく ${legend.dataset.legend} の角に移る`)
+      // 本文の縮図では、凡例は縮める層の外の枠の下の行に置き、部品の配置で角を跳ばない。枠の中の枠にしない(凡例の箱に縁を付けない)
+      if (legend && legend.dataset.legend !== "foot") bad.push(`凡例が枠の下の行でなく ${legend.dataset.legend} に置かれる`)
       if (legend && [legend, ...legend.querySelectorAll("div")].some((d) => parseFloat(getComputedStyle(d).borderTopWidth) > 0)) bad.push("凡例が縁のある箱になっている(図の枠の中の枠)")
       // 凡例の枠(div)は左右に広いので、中の文字の並びの矩形で見る
       for (const q of legend ? [...legend.children].map(rect) : [])
         for (const x of nodes) if (q.left < x.r.right && x.r.left < q.right && q.top < x.r.bottom && x.r.top < q.bottom) bad.push(`凡例が ${x.name} に重なる`)
-      return { bad, legend: statuses.length > 0 && !!legend, replacedTags: Object.fromEntries([...a.querySelectorAll("[data-replaced]")].map((e) => [e.closest("[data-ref]").dataset.ref, e.dataset.replaced])), texts: [...a.querySelectorAll("[data-replaced]")].map((e) => e.textContent) }
+      return { bad, legend: !!legend, replacedTags: Object.fromEntries([...a.querySelectorAll("[data-replaced]")].map((e) => [e.closest("[data-ref]").dataset.ref, e.dataset.replaced])), texts: [...a.querySelectorAll("[data-replaced]")].map((e) => e.textContent) }
     }, around)
     for (const b of r.bad) failures.push(`${tag} ${b}`)
     // 線の読みやすさ(9周目のレビュー: cost・saga):
@@ -2666,6 +2717,13 @@ const checkArchFit = async ([file, width, height], page) => {
           const q = x.getBoundingClientRect()
           return t.left < q.right - 1 && q.left + 1 < t.right && t.top < q.bottom - 1 && q.top + 1 < t.bottom
         })
+        // 吹き出しは指を置いた箱に接して出し、尾はその箱の辺を指す(離れて出すと、間に入った別の部品の説明に読めた)
+        const b = nd.querySelector("[data-ref]").getBoundingClientRect()
+        const side = tip.parentElement.dataset.side
+        const gap = { top: b.top - t.bottom, bottom: t.top - b.bottom, left: b.left - t.right, right: t.left - b.right }[side]
+        const tail = tip.querySelector(":scope > span[aria-hidden]")?.getBoundingClientRect()
+        const along = tail && (side === "top" || side === "bottom" ? [tail.left + tail.width / 2, b.left, b.right] : [tail.top + tail.height / 2, b.top, b.bottom])
+        if (!(gap >= -1 && gap <= 12) || !along || along[0] < along[1] || along[0] > along[2]) return `${self} の説明の吹き出しが箱に接していないか、尾が箱を指さない(${side}・間 ${Math.round(gap)}px)`
         if (o) return `${self} の説明の吹き出しが ${o.getAttribute("data-id")} に重なる`
         // ゾーンの見出しも覆わない(図のどの範囲の話かが読めなくなる)
         const z = [...nd.closest(".react-flow").querySelectorAll("[data-zone-title]")].find((x) => {
@@ -3443,16 +3501,11 @@ const checkErLayout = async (shared) => {
     }),
   )
   if (orphans.length) fail(`説明の最後の行に1〜2字だけが落ちる(${orphans.slice(0, 4).join(" / ")})`)
-  // 構成図の箱の実装レビューの印は、図で使っている状態だけが凡例にも並ぶ(印の意味が title でしか読めないままにしない)
-  const rv = await page.evaluate(() =>
-    [...document.querySelectorAll("main [data-block] .react-flow")].flatMap((f) => {
-      const used = [...new Set([...f.querySelectorAll(".react-flow__node-comp [data-review]")].map((e) => e.dataset.review))].sort().join(" ")
-      const legend = [...new Set([...(f.closest("[data-block]")?.querySelectorAll("[data-legend] [data-review]") ?? [])].map((e) => e.dataset.review))].sort().join(" ")
-      return used || legend ? [{ used, legend }] : []
-    }),
-  )
-  if (!rv.length) fail("実装レビューの印のある構成図がカタログに見つからない(凡例を確かめられない)")
-  for (const x of rv) if (x.used !== x.legend) fail(`構成図の実装レビューの印が凡例と合わない(箱 ${x.used || "なし"}・凡例 ${x.legend || "なし"})`)
+  // ER 図の線の色は、線の端の印(1対1か・NULL を許すか)が変わるときだけ。索引を足しただけの外部キー(photos.user_id)の線は灰のまま
+  const tinted = await page.evaluate(() => [...document.querySelectorAll('main [data-block="er"] g[data-rel="photos.user_id"]')].map((g) => g.dataset.change ?? ""))
+  if (!tinted.length) fail("索引を足した外部キー photos.user_id の線がカタログの ER 図に見つからない")
+  if (tinted.some(Boolean)) fail(`索引を足しただけの外部キーの線に変更の色が付く(${tinted.join(" ")})`)
+  // 構成図の箱の実装レビューの印と凡例が合うかは、構成図の確かめ(checkArch)が図ごとに見る(カタログの構成図には「設計と違う」「未実装」の印が出ないため)
   // クラス図の変えた多重度は、前の値を取り消し線で添える(「* → 0..1」と矢印で並べると、両端の多重度が1か所に並んだように読める)
   const multArrow = await page.evaluate(() => [...document.querySelectorAll("main [data-label='tail'], main [data-label='head']")].map((t) => t.textContent).filter((t) => t.includes("→")))
   if (multArrow.length) fail(`クラス図の多重度の変更が矢印で並ぶ(${multArrow.join(" / ")})`)
@@ -3741,8 +3794,10 @@ const checkDecide = async () => {
   const left = await text(er.locator('[data-cell="before:role"]'))
   const right = await text(er.locator('[data-cell="after:role"]'))
   if (!left.includes("is_admin") || left.includes("role")) fail(`名前を変えた列の変更前が前の名前で出ない(${left})`)
-  // 変更後の側は今の名前で、横に前の名前を「← is_admin」と添える(左右に並ぶだけだと削除と追加に見える)
-  if (!right.includes("role") || right.replace("← is_admin", "").includes("is_admin") || !right.includes("← is_admin")) fail(`名前を変えた列の変更後が「今の名前 ← 前の名前」で出ない(${right})`)
+  // 変更後の側は今の名前だけ。改名は同じ行の左右の名前と ~ で読めるので、「← is_admin」を重ねて添えない
+  if (!right.includes("role") || right.includes("is_admin")) fail(`名前を変えた列の変更後が今の名前だけで出ない(${right})`)
+  // 名前に指を置くと、名前の変更と読める
+  if (!(await er.locator('[data-renamed="after"][title^="名前を変更"]').count())) fail("名前を変えた列の名前に指を置いても、名前の変更と出ない")
   if (!(await er.locator('[data-renamed="before"] [data-changed="name"]').count())) fail("名前を変えた列の名前が強調されない")
   await ctx.close()
 }
@@ -4929,10 +4984,9 @@ const checkSaga = async () => {
     }
     // 節の見出し(##)の上の余白は、文書の終わりに足す「前提」もほかと同じ
     const tops = [...document.querySelectorAll("main article [data-heading][data-level='2']")].slice(1).map((h) => `${h.textContent}:${getComputedStyle(h).marginTop}`)
-    const renamed = document.querySelector("main [data-block='er'] [data-renamed='after'] [data-renamed-from]")
-    const name = renamed?.parentElement
+    const renamed = document.querySelector("main [data-block='er'] [data-renamed='after']")?.textContent.match(/←.*/)?.[0]
     const atLine = [...document.querySelectorAll("main article [data-ref='R-1'] figure")].map((f) => `${f.querySelectorAll("[data-at-line]").length}:${!!f.querySelector("[data-line-outside]")}`)
-    return { events, same, alertChips, tall, broken, tops, renamed: renamed?.textContent ?? "", renamedFits: !!name && name.scrollWidth <= name.clientWidth + 1, atLine }
+    return { events, same, alertChips, tall, broken, tops, renamed: renamed ?? "", atLine }
   }, spec)
   if (!r.events.length) fail("イベントのカードがない")
   for (const e of r.events) {
@@ -4948,7 +5002,8 @@ const checkSaga = async () => {
   if (r.tall.length) fail(`文の中のチップが行より高い(${r.tall.join(", ")})`)
   if (r.broken.length) fail(`表の識別子が途中で折れるか、セルからはみ出す(${r.broken.join(", ")})`)
   if (new Set(r.tops.map((t) => t.split(":").pop())).size > 1) fail(`節の見出しの上の余白がそろわない(${r.tops.join(" / ")})`)
-  if (!r.renamed.includes("← is_confirmed") || !r.renamedFits) fail(`ER図で名前を変えた列の横に前の名前が出ないか、切れる(${r.renamed})`)
+  // 改名は同じ行の左右の名前と ~ で読めるので、今の側に「← 前の名前」を重ねて添えない(1つの改名に印が5つ付いていた)
+  if (r.renamed) fail(`ER図で名前を変えた列の今の側に、前の名前を重ねて添えている(${r.renamed})`)
   if (r.atLine.join() !== "1:false,0:true") fail(`差分の見出しの行番号の行が強調されないか、外なのに知らせない(${r.atLine.join()})`)
 
   // 構成図と手順図の部品の影響の札を押すと、その影響のカードへ移る(実際のマウスで、最初の ID の文字の上を押す。要素の click() だと、押せない札でも通る)
@@ -5860,6 +5915,15 @@ const checkLanes = async (width, shared) => {
       }
       if (new Set([...xs.values()].map(Math.round)).size !== xs.size) bad.push("ブランチ図の別のブランチが同じレーンに重なる")
       if (!fig.querySelector('[data-git-kind="merge"]') || !fig.querySelector('[data-git-kind="cherry-pick"]') || !fig.querySelector("[data-git-tag]")) bad.push("ブランチ図の見本にマージ・cherry-pick・タグが描かれない")
+      // ブランチの名前は色の縁の箱にしない(レーンの色はアイコンと線が言う。縁の箱がブランチの数だけ並ぶと札ばかりが目に付く)
+      for (const t of fig.querySelectorAll("[data-git-commit] [data-git-branch-tag], [data-git-commit] > span > [data-slot=badge]:not([data-git-tag])"))
+        if (parseFloat(getComputedStyle(t).borderTopWidth) > 0) bad.push(`ブランチ図のブランチ名「${t.textContent}」が縁のある箱になっている`)
+      if (!fig.querySelector("[data-git-branch-tag]")) bad.push("ブランチ図のブランチ名が見つからない")
+      // マージ・cherry-pick の行のアイコンは、持ってきた元のブランチの色(cherry-pick だけ墨だった)
+      for (const k of ["merge", "cherry-pick"]) {
+        const svg = fig.querySelector(`[data-git-kind="${k}"] svg`)
+        if (svg && getComputedStyle(svg).color === getComputedStyle(svg.parentElement).color) bad.push(`ブランチ図の ${k} の行のアイコンが元のブランチの色でない(文の色のまま)`)
+      }
     }
     return { bad, seen }
   }, deps)
@@ -6551,11 +6615,13 @@ const checkMetrics = async (shared) => {
     const api = await read("api")
     const nat = await read("nat")
     const cache = await read("cache")
-    if (api.text !== "月額 ¥320k → ¥120k" || api.after !== "¥120k") fail(`部品の量が「月額 ¥320k → ¥120k」と出ない(${api.text})`)
+    if (api.text !== "月額 ¥320k → ¥120k 改善" || api.after !== "¥120k") fail(`部品の量が「月額 ¥320k → ¥120k 改善」と出ない(${api.text})`)
     if (api.trend !== "1" || nat.trend !== "-1" || cache.trend !== "0") fail(`量の良し悪しが、減った費用・増えた費用・片方だけで 1・-1・0 にならない(${api.trend}・${nat.trend}・${cache.trend})`)
-    if (!api.color || api.color === nat.color) fail(`良くなった量と悪くなった量の後の値が同じ色(${api.color})`)
+    // 良し悪しは後ろの語で言い、後の値は墨にする(緑・赤は同じ図の新規・削除の色で、緑の数字が「新しい物」に読めた)
+    if (!api.color || api.color !== nat.color) fail(`良くなった量と悪くなった量の後の値の色が違う(新規・削除の色とぶつかる)(${api.color} / ${nat.color})`)
+    if (!nat.text.endsWith("悪化") || cache.text.endsWith("改善") || cache.text.endsWith("悪化")) fail(`量の良し悪しが後ろの語(改善・悪化)で出ない(${nat.text} / ${cache.text})`)
     if (nat.lines < 2) fail("箱に入らない量の行が折り返さない")
-    if (/…/.test(nat.text) || !nat.text.endsWith("¥2,150,000")) fail(`箱に入らない量の行が省かれる(${nat.text})`)
+    if (/…/.test(nat.text) || !nat.text.replace(/\s*悪化$/, "").endsWith("¥2,150,000")) fail(`箱に入らない量の行が省かれる(${nat.text})`)
     for (const [id, r] of [["api", api], ["nat", nat], ["cache", cache]]) if (!r.fits) fail(`${id} の量の行が箱からはみ出す`)
   }
   await ctx?.close()
@@ -6710,6 +6776,23 @@ const checkBoxDiagrams = async ([width, scheme]) => {
     await chip.click()
     if (!(await until(() => page.evaluate(() => { const b = document.querySelector('main [data-ref="reserve-domain"]')?.getBoundingClientRect(); return !!b && b.top < innerHeight && b.bottom > 0 })))) fail("[[reserve-domain]] の札を押しても図へ移らない")
   } else fail("[[reserve-domain]] の札が見つからない")
+  // クラス図の見出しは種類の印と名前だけ。ステレオタイプの行は種類を変えた箱にだけ出す(種類の印と同じことを言い、全部の箱の見出しを1行高くしていた)。
+  // 種類の印は文字だけでは読めない(R・En)ので、指を置いたときと読み上げに種類の名前を持つ。
+  // 変更前の語(取り消し線)は本文の灰で描く(薄い灰はダークで 4.09:1 しかなかった)
+  const heads = await page.evaluate(() => {
+    const probe = document.createElement("span")
+    probe.className = "text-muted-foreground"
+    document.querySelector("main").append(probe)
+    const muted = getComputedStyle(probe).color
+    probe.remove()
+    const out = []
+    for (const s of document.querySelectorAll("main [data-stereo]")) if (!s.querySelector("[class*=line-through], del, s")) out.push(`種類を変えていない箱にステレオタイプの行がある(${s.textContent})`)
+    for (const k of document.querySelectorAll("main [data-box-kind] [data-kind-mark]")) if (!k.getAttribute("aria-label") || !k.title) out.push(`種類の印「${k.textContent}」に種類の名前がない`)
+    if (!document.querySelector("main [data-box-kind] [data-kind-mark]")) out.push("クラス図の種類の印が見つからない")
+    for (const o of document.querySelectorAll("main [data-box-kind] [data-old]")) if (getComputedStyle(o).color !== muted) out.push(`変更前の語「${o.textContent}」が本文の灰で描かれない`)
+    return [...new Set(out)]
+  })
+  for (const h of heads) fail(h)
   // 大きく見る: 開くと図が出る
   const box = page.locator('main [data-ref="order-domain"]')
   await box.scrollIntoViewIfNeeded()
@@ -6720,6 +6803,14 @@ const checkBoxDiagrams = async ([width, scheme]) => {
     if (!(await until(async () => (await page.locator("[data-overlay] [data-node]").count()) > 5, 5000))) fail("大きく見るで開いてもクラス図の箱が出ない")
     // 箱の図も向きで配置を組み替えるので、縦・横の切り替えを出す
     if (!(await page.locator("[data-overlay] [data-orient-toggle]").count())) fail("大きく見たクラス図に縦・横の切り替えがない")
+    // 見出しの行のある図でも、下の帯の拡大縮小のボタンが画面(ダイアログ)の中に入る(見出しの行の高さを枠の高さから引く。引かないと下の縁で切れた)
+    const cut = await page.evaluate(() => {
+      const d = document.querySelector("[data-overlay]")?.closest('[role="dialog"]') ?? document.querySelector("[data-overlay]")
+      const b = document.querySelector('[data-overlay] [data-zoom-band] [aria-label="縮小"]')?.getBoundingClientRect()
+      const r = d?.getBoundingClientRect()
+      return b && r ? (b.bottom <= r.bottom + 0.5 && b.bottom <= innerHeight ? null : `ボタンの下 ${Math.round(b.bottom)}px・画面の下 ${Math.round(Math.min(r.bottom, innerHeight))}px`) : "ボタンが見つからない"
+    })
+    if (cut) fail(`大きく見たクラス図(見出しの行あり)で、拡大縮小のボタンが画面の下の縁で切れる(${cut})`)
     await page.keyboard.press("Escape")
   } else fail("クラス図に大きく見るのボタンがない")
   await ctx.close()
@@ -7190,11 +7281,12 @@ const jobs = [
 }
 
 // 構成図の最初の見え方(arch-fit、全部の確かめだけ)でしか見ない部品。速い確かめでは「出てこなかった」にしない
-const archFitOnly = new Set(["legend", "replaced", "tip"])
+// 実装レビューの「設計と違う」「未実装」の印のある構成図(examples/devview)は、構成図の確かめを全部の文書で行う全部の確かめだけで開く
+const archFitOnly = new Set(["legend", "replaced", "tip", "review-legend"])
 if (!fitSeen.oneSided) failures.push("[diff] 追加だけ・削除だけの差分が見つからない(左右に並ぶことを確かめられていない)")
 if (!diffSeen.more) failures.push("[diff] 折り返さない表示で横にはみ出している差分の枠が見つからない(続きの印を確かめられていない)")
 if (!fitSeen.doc) failures.push("[diff] 最初の表示の差分の見出しが見つからない(境目と行の頭を確かめられていない)")
-for (const [k, what] of Object.entries({ chain: "短い経路の API の1行の流れ", graph: "分岐のある API の手順図", same: "手順図と同じ経路の API の1行の流れとリンク", sameApi: "前の API と同じ経路の API のリンク", drawnAgain: "前に描いたカードへのチップ", count: "再生前の手順図の「N手順」", must: "手順図の線のラベルの must の印", steps: "再生していない手順図の手順のラベル", loop: "自分自身への手順のループ", down: "障害の部品の札", degraded: "劣化の部品の札", legend: "構成図の状態の凡例", replaced: "削除した部品の置き換え先の札", tip: "構成図の部品の説明の吹き出し" }))
+for (const [k, what] of Object.entries({ chain: "短い経路の API の1行の流れ", graph: "分岐のある API の手順図", same: "手順図と同じ経路の API の1行の流れとリンク", sameApi: "前の API と同じ経路の API のリンク", drawnAgain: "前に描いたカードへのチップ", count: "再生前の手順図の「N手順」", must: "手順図の線のラベルの must の印", steps: "再生していない手順図の手順のラベル", loop: "自分自身への手順のループ", down: "障害の部品の札", degraded: "劣化の部品の札", legend: "構成図の凡例", replaced: "削除した部品の置き換え先の札", tip: "構成図の部品の説明の吹き出し", "review-legend": "実装レビューの印(設計と違う・未実装)のある構成図" }))
   if (!seen.has(k) && (FULL || !archFitOnly.has(k))) failures.push(`[部品] ${what}がどの文書にも出てこず、確かめられなかった`)
 
 await browser.close()

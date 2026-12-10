@@ -6,7 +6,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { chooseFit, landscape, wideEnough, placeAxis, seenMid, thumbScale, wideAim, type Aim } from "@/lib/fit"
 import { cn } from "@/lib/utils"
 import { FigureBar } from "@/components/PartTools"
-import { ExpandCtx, useOrient, useZoomFrameHeight } from "@/lib/overlay"
+import { ExpandCtx, useOrient, useZoomFrameHeight, ZOOM_BAND } from "@/lib/overlay"
 
 /** 図の拡大縮小のボタン(縮小・拡大・全体を表示)。構成図・手順図と、そのほかの図で同じ見た目と並びにする */
 export function ZoomButtons({ onOut, onIn, onFit }: { onOut: () => void; onIn: () => void; onFit: () => void }) {
@@ -88,9 +88,10 @@ export function useFocusFollow(frame: RefObject<HTMLElement | null>, on: boolean
  * alts は選ばなかった配置の大きさ(横長の枠に入る大きさで選んだことを smoke が確かめる)。
  * 枠の内側の一番上の行(FigureBar)に、見出し(head)と図の操作のボタン(画像・大きく見る)を置く。縮める層の外なので、ボタンは縮まず図にも重ならない。
  * 行のボタンを押しても縮図は開かない(押した所が button なら、それぞれの動きにする)。
- * 画像に写すときは、縮める層(data-thumb-scale)を等倍に戻し、縮図の枠(data-thumb-box)を中身の高さにして写す(lib/capture)
+ * 画像に写すときは、縮める層(data-thumb-scale)を等倍に戻し、縮図の枠(data-thumb-box)を中身の高さにして写す(lib/capture)。
+ * foot は枠の内側の一番下の行に、縮めずに置くもの(構成図の凡例。図と一緒に縮むと文字が読めない大きさになる)
  */
-export function Thumb({ width, height, pad = 0, label, corner, head, alts = [], children }: { width: number; height: number; pad?: number; label: string; corner?: ReactNode; head?: ReactNode; alts?: { width: number; height: number }[]; children: ReactNode }) {
+export function Thumb({ width, height, pad = 0, label, corner, head, foot, alts = [], children }: { width: number; height: number; pad?: number; label: string; corner?: ReactNode; head?: ReactNode; foot?: ReactNode; alts?: { width: number; height: number }[]; children: ReactNode }) {
   const open = useContext(ExpandCtx)
   const box = useRef<HTMLDivElement>(null)
   const [colW, setColW] = useState(0)
@@ -140,6 +141,7 @@ export function Thumb({ width, height, pad = 0, label, corner, head, alts = [], 
       </div>
       {corner && <div data-zoom-corner className="absolute top-3 left-3">{corner}</div>}
       </div>
+      {foot}
     </div>
   )
 }
@@ -304,6 +306,21 @@ export function ZoomPane(props: PaneProps) {
   )
 }
 
+/** 大きく見る画面の枠の一番上の行の高さ。行のない図は 0 */
+function useBarHeight() {
+  const ref = useRef<HTMLDivElement>(null)
+  const [h, setH] = useState(0)
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    setH(el.offsetHeight)
+    const ro = new ResizeObserver(() => setH(el.offsetHeight))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+  return { ref, h }
+}
+
 /**
  * 大きく見る画面の枠。最初の倍率は chooseFit で決める(読める大きさで全体が入るなら全体を、入らなければ読める大きさの下限で中を動かして見る)。
  * 「全体を表示」で枠に全体を入れる。Ctrl/⌘ + ホイールかピンチで拡大縮小。ホイールだけではダイアログのスクロールに使い、図に奪わせない。
@@ -313,8 +330,11 @@ export function ZoomPane(props: PaneProps) {
 function OverlayPane({ width, height, label, wide = false, hold, onMove, onSettle, corner, head, overlay, children }: PaneProps & { overlay: number }) {
   const box = useRef<HTMLDivElement>(null)
   const [frameW, setFrameW] = useState(0)
-  const first = chooseFit([{ width, height }], frameW || 800, { pad: PAD, overlay })
-  const frameH = overlay
+  const barH = useBarHeight()
+  // 枠の一番上の行(見出しと拡大縮小のボタン)は図を動かす所の外。使える高さ(overlay)はその行の分(ZOOM_BAND)をもう引いてあるので、
+  // 長い見出しが折り返して行が高くなった分だけを引く(引かないと図の枠の下の縁が画面の下で切れる)
+  const frameH = overlay - Math.max(0, barH.h - ZOOM_BAND)
+  const first = chooseFit([{ width, height }], frameW || 800, { pad: PAD, overlay: frameH })
   // 動かした後の見え方。図の大きさが変わったら(key が変わったら)、最初の見え方に戻す。
   // 枠の幅が変わっても倍率は保ち、見ていた所が同じ位置に来るよう横にずらすだけにする
   // 横に送って見る図: 横を選んだ図と、読める大きさで枠の幅に入らない図
@@ -429,9 +449,11 @@ function OverlayPane({ width, height, label, wide = false, hold, onMove, onSettl
     <>
       {/* 枠。一番上の行(見出しと拡大縮小のボタン)は図を動かす所の外に置き、図の箱や線に重ねない */}
       <div className="overflow-hidden rounded-xl border border-line bg-panel">
-      <ZoomBand left={head}>
-        <ZoomButtons onOut={() => zoomAt(1 / STEP, frameW / 2, frameH / 2)} onIn={() => zoomAt(STEP, frameW / 2, frameH / 2)} onFit={() => fit()} />
-      </ZoomBand>
+      <div ref={barH.ref}>
+        <ZoomBand left={head}>
+          <ZoomButtons onOut={() => zoomAt(1 / STEP, frameW / 2, frameH / 2)} onIn={() => zoomAt(STEP, frameW / 2, frameH / 2)} onFit={() => fit()} />
+        </ZoomBand>
+      </div>
       <div
         ref={box}
         role="group"
