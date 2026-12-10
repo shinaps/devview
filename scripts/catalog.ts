@@ -57,6 +57,20 @@ spec.flows.push({
     { from: "api", to: "files", label: "送られた写真を消す", when: "切れていたら", must: true, say: "期限の切れた URL で送った写真は登録せず、置き場所から消します。" },
   ],
 })
+// 分岐の後の続き・枝の終わり・合流と、新規の手順の見本も、カタログでだけ足す
+spec.flows.push({
+  id: "F-10",
+  title: "期限切れの登録を断る",
+  participants: ["web", "api", "files", "db"],
+  steps: [
+    { from: "web", to: "api", label: "登録を頼む" },
+    { from: "api", to: "api", label: "署名の期限を確かめる" },
+    { from: "api", to: "db", label: "INSERT", when: "期限内なら", say: "写真の行を書き込み、一覧に出るようにします。" },
+    { from: "api", to: "files", label: "送られた写真を消す", when: "切れていたら" },
+    { from: "api", to: "web", label: "410 を返す", type: "return", when: "切れていたら", end: true, change: "new", say: "画面は 410 を受けたら、送り直しの案内を出します。" },
+    { from: "api", to: "web", label: "登録済みを返す", type: "return" },
+  ],
+})
 // API の変更前と変更後(版を上げたパス・型の変更・改名)の見本も、カタログでだけ足す
 spec.endpoints.push({
   id: "E-10",

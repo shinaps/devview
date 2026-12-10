@@ -263,7 +263,8 @@ const Step = z.object({
   type: doc(z.enum(["call", "return", "async"]).optional(), "`call` 既定 / `return` / `async`"),
   must: doc(z.boolean().optional(), "見落とすと困る要点なら true。再生しなくても読めるよう、手順図のその手順のラベルに印を付け、その下に say を出す"),
   say: doc(Text.optional(), "その手順の説明(1〜2文)。何が起きて、なぜそうするかを語るように書く。再生のときに図と一緒に出す"),
-  when: doc(Text.optional(), "分岐の枝の条件(例: 上限内なら)。続けて書いた when のある手順は、どれか1つだけが起きる1つの分岐になり、⑤a・⑤b と同じ番号の枝で描かれる。枝は2つ以上、同じ from から"),
+  when: doc(Text.optional(), "分岐の枝の条件(例: 上限内なら)。続けて書いた when のある手順は、どれか1つだけが起きる1つの分岐になり、⑤a・⑤b と同じ番号の枝で描かれる。枝は2つ以上、同じ from から。同じ when をもう一度書いた手順はその枝の続き(⑤a → ⑥a)。when のない手順に戻ると、終わっていない枝の合流"),
+  end: doc(z.boolean().optional(), "その枝の流れがこの手順で終わるなら true(when のある手順の、その枝の最後に付ける)。図のラベルに「終わり」の札が付く"),
   /** 図では連続する同じストーリーのステップを帯でまとめる */
   story: doc(Id.optional(), "US-n"),
   change: Change.optional(),
@@ -271,19 +272,54 @@ const Step = z.object({
 
 /**
  * フローの場面(再生の1こま)ごとの手順の番号(steps の位置)と、図に出す手順の番号(「⑤」「⑤a」)。
- * 続けて書いた when のある手順は、どれか1つだけが起きる分岐なので1つの場面にまとめ、同じ番号に a・b… を付けた枝にする。
- * 順に並べると、再生で両方が起きるように見え、いちばん大事な分かれ目が誤読されるため
+ * 続けて書いた when のある手順(分岐のまとまり)は、どれか1つだけが起きる分岐なので、枝の頭(when ごとの最初の手順)を1つの場面にまとめ、同じ番号に a・b… を付けた枝にする。
+ * 順に並べると、再生で両方が起きるように見え、いちばん大事な分かれ目が誤読されるため。
+ * まとまりの中で同じ when をもう一度書いた手順はその枝の続きで、枝ごとに何番目の手順かで場面にする(⑤a・⑤b → ⑥a・⑥b、続きが1つの枝だけなら ⑥a だけ)。
+ * 枝の文字は when の順に振るので、続きでも同じ枝は同じ文字になる。
+ * tied は、その場面が前の場面と同じ分岐のまとまりか(続きの図に区切るとき、分岐のまとまりを2枚に分けない。枝の続きが別の図に飛ぶと、どの枝の続きか追えない)
  */
-export function flowScenes(steps: { when?: string }[]): { scenes: number[][]; nums: string[] } {
+export function flowScenes(steps: { when?: string }[]): { scenes: number[][]; nums: string[]; tied: boolean[] } {
   const scenes: number[][] = []
-  steps.forEach((s, i) => {
-    const prev = scenes[scenes.length - 1]
-    if (s.when && prev && steps[prev[0]].when) prev.push(i)
-    else scenes.push([i])
-  })
+  const tied: boolean[] = []
+  const letter: string[] = steps.map(() => "")
+  for (const [a, b] of whenRuns(steps)) {
+    if (b - a === 0) continue
+    const keys: string[] = []
+    const depth = new Map<number, number>()
+    const count = new Map<string, number>()
+    for (let k = a; k < b; k++) {
+      const w = steps[k].when ?? ""
+      if (!count.has(w)) keys.push(w)
+      depth.set(k, count.get(w) ?? 0)
+      count.set(w, (count.get(w) ?? 0) + 1)
+    }
+    const deepest = Math.max(...depth.values())
+    for (let d = 0; d <= deepest; d++) {
+      const sc = [...depth].filter(([, x]) => x === d).map(([k]) => k)
+      sc.sort((x, y) => keys.indexOf(steps[x].when ?? "") - keys.indexOf(steps[y].when ?? "") || x - y)
+      scenes.push(sc)
+      tied.push(d > 0)
+    }
+    if (keys.length > 1) for (let k = a; k < b; k++) letter[k] = String.fromCharCode(97 + keys.indexOf(steps[k].when ?? ""))
+  }
+  // whenRuns は when のある手順の続きだけを返すので、ない手順を1つずつの場面として順に差し込む
+  const order: { at: number; sc: number[]; tie: boolean }[] = scenes.map((sc, n) => ({ at: Math.min(...sc), sc, tie: tied[n] }))
+  steps.forEach((s, i) => !s.when && order.push({ at: i, sc: [i], tie: false }))
+  order.sort((x, y) => x.at - y.at)
   const nums: string[] = steps.map(() => "")
-  scenes.forEach((sc, k) => sc.forEach((i, b) => (nums[i] = `${stepMark(k + 1)}${sc.length > 1 ? String.fromCharCode(97 + b) : ""}`)))
-  return { scenes, nums }
+  order.forEach(({ sc }, n) => sc.forEach((i) => (nums[i] = `${stepMark(n + 1)}${letter[i]}`)))
+  return { scenes: order.map((o) => o.sc), nums, tied: order.map((o) => o.tie) }
+}
+/** when のある手順が続く範囲([始まり, 終わり) の組)。1つの範囲が1つの分岐のまとまり */
+export function whenRuns(steps: { when?: string }[]): [number, number][] {
+  const out: [number, number][] = []
+  steps.forEach((s, i) => {
+    if (!s.when) return
+    const last = out[out.length - 1]
+    if (last && last[1] === i) last[1] = i + 1
+    else out.push([i, i + 1])
+  })
+  return out
 }
 /** 手順の番号の丸数字(⑳ を超えたら (21)) */
 export const stepMark = (n: number) => (n >= 1 && n <= 20 ? String.fromCodePoint(0x2460 + n - 1) : `(${n})`)
@@ -1261,13 +1297,25 @@ export function validate(raw: unknown): Validation {
       need(ps.has(s.to), `flows.${i}.steps.${j}.to`, `"${s.to}" が participants にありません`)
       if (s.story) need(storyIds.has(s.story), `flows.${i}.steps.${j}.story`, `ストーリー "${s.story}" がありません`)
     })
-    // 分岐は2つ以上の枝を、同じ部品から出す(枝が1つでは「どちらか一方」にならず、違う部品から出る枝は同じ分かれ目に読めない)
-    for (const sc of flowScenes(f.steps).scenes) {
-      const head = f.steps[sc[0]]
-      if (!head.when) continue
-      need(sc.length > 1, `flows.${i}.steps.${sc[0]}.when`, `分岐の枝(when)が1つだけです。どれか1つだけが起きる手順を、when を付けて続けて2つ以上書いてください`)
-      sc.forEach((j) => need(f.steps[j].from === head.from, `flows.${i}.steps.${j}.from`, `分岐の枝は同じ部品から出してください(${head.from} と ${f.steps[j].from})`))
+    // 分岐は2つ以上の枝を、同じ部品から出す(枝が1つでは「どちらか一方」にならず、違う部品から出る枝は同じ分かれ目に読めない)。
+    // 同じ部品から出すのは枝の頭(when ごとの最初の手順)だけ。枝の続きはその枝の中で進む
+    for (const [a, b] of whenRuns(f.steps)) {
+      const heads: number[] = []
+      for (let k = a; k < b; k++) if (!heads.some((h) => f.steps[h].when === f.steps[k].when)) heads.push(k)
+      const head = f.steps[heads[0]]
+      need(heads.length > 1, `flows.${i}.steps.${a}.when`, `分岐の枝(when)が1つだけです。どれか1つだけが起きる手順を、when を付けて続けて2つ以上書いてください`)
+      heads.forEach((j) => need(f.steps[j].from === head.from, `flows.${i}.steps.${j}.from`, `分岐の枝は同じ部品から出してください(${head.from} と ${f.steps[j].from})`))
+      // end で終わった枝に続きは書けない。すべての枝が終わったら、そのあとに合流する手順は書けない
+      const ended = new Set<string>()
+      for (let k = a; k < b; k++) {
+        const w = f.steps[k].when!
+        need(!ended.has(w), `flows.${i}.steps.${k}.when`, `枝「${w}」は前の手順の end で終わっています(続けるなら前の手順の end を外してください)`)
+        if (f.steps[k].end) ended.add(w)
+      }
+      const keys = new Set(f.steps.slice(a, b).map((s) => s.when))
+      if (b < f.steps.length && [...keys].every((w) => ended.has(w!))) need(false, `flows.${i}.steps.${b}`, `分岐の枝がすべて end で終わったあとに手順があります(どれかの枝の続きなら when を付け、合流するなら end を外してください)`)
     }
+    f.steps.forEach((s, j) => s.end && need(!!s.when, `flows.${i}.steps.${j}.end`, `end は分岐の枝(when のある手順)の最後に付けます`))
   })
   spec.endpoints.forEach((e, i) => {
     need(comps.has(e.component), `endpoints.${i}.component`, `部品 "${e.component}" がありません`)

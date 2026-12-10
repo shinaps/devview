@@ -4,7 +4,7 @@ import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, 
 import { OverlayCtx, useOverlayHeight } from "@/lib/overlay"
 import { cn } from "@/lib/utils"
 import { ScopedSpec, useSpecData } from "../lib/store"
-import { ArchCanvas, condMark, MUST_MARK } from "../doc/ArchCanvas"
+import { ArchCanvas, changeMark, condMark, END_MARK, MUST_MARK } from "../doc/ArchCanvas"
 import { Markdown } from "./Markdown"
 import { CompName } from "./parts"
 
@@ -34,7 +34,8 @@ const plain = (md: string) => md.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replace
  * 合う接続が残っていなければ線を足す。手順を載せた線の見た目(消える・新規)は手順の change で決め、接続の change は受け継がない。
  * 戻りの手順(return)は、行きと別の戻る向きの線に載る(戻る向きの線は配置で呼び出し元の側から引かれ、図の外を回らない)。
  * nums は手順ごとの番号(「⑤」、分岐の枝は「⑤a」。長い流れを区切った続きの図でも、番号を通しで振る)。
- * 分岐の枝は、番号の後ろに条件の札(when)を付ける(どの場合の手順かを、再生しなくても線のそばで読めるように)
+ * 分岐の枝は、番号の後ろに条件の札(when)を付ける(どの場合の手順かを、再生しなくても線のそばで読めるように)。枝の続き(⑥a)にも同じ札を付ける。
+ * 新規・変更・削除の手順は、ラベルの後ろに区分のピルを付ける(線の色だけでは、ほかの手順と見分けられない)。枝がその手順で終わるなら「終わり」の札を付ける
  */
 function scopeTo(spec: Spec, steps: Flow["steps"], nums: string[]): { spec: Spec; edges: (number | undefined)[] } {
   const ids = new Set(steps.flatMap((x) => [x.from, x.to]))
@@ -80,7 +81,7 @@ function scopeTo(spec: Spec, steps: Flow["steps"], nums: string[]): { spec: Spec
     const label = g.steps
       .map((i) => {
         const s = steps[i]
-        const line = `${nums[i]} ${s.when ? condMark(s.when) : ""}${s.must ? MUST_MARK : ""}${s.label}`
+        const line = `${nums[i]} ${s.when ? condMark(s.when) : ""}${s.must ? MUST_MARK : ""}${s.label}${s.change ? changeMark(s.change) : ""}${s.end ? END_MARK : ""}`
         return s.must && s.say ? `${line}\n${plain(s.say)}` : line
       })
       .join("\n")
@@ -99,14 +100,24 @@ const STAGE_MAX = 7
 const STAGE_SIZE = 6
 
 /**
- * 長い流れを、続きの手順図に区切る([始まり, 終わり) の組)。同じ組の行き来や戻りが1枚に重なると、線とラベルが図のあちこちに散って順番を追えないため。
- * 1枚ごとの手順の数はそろえる(最後の1枚だけ1〜2手順になると、その図だけ情報がなく浮く)
+ * 長い流れを、続きの手順図に区切る(場面の [始まり, 終わり) の組)。同じ組の行き来や戻りが1枚に重なると、線とラベルが図のあちこちに散って順番を追えないため。
+ * 1枚ごとの場面の数はそろえる(最後の1枚だけ1〜2手順になると、その図だけ情報がなく浮く)。
+ * 分岐のまとまり(tied で前の場面とつながる場面)は2枚に分けない(枝の続きが別の図に飛ぶと、どの枝の続きか追えない)
  */
-function stagesOf(n: number): [number, number][] {
+function stagesOf(tied: boolean[]): [number, number][] {
+  const n = tied.length
   if (n <= STAGE_MAX) return [[0, n]]
-  const k = Math.ceil(n / STAGE_SIZE)
-  const size = Math.ceil(n / k)
-  return Array.from({ length: k }, (_, i) => [i * size, Math.min(n, (i + 1) * size)] as [number, number]).filter(([a, b]) => a < b)
+  const size = Math.ceil(n / Math.ceil(n / STAGE_SIZE))
+  const out: [number, number][] = [[0, 0]]
+  for (let i = 0; i < n; ) {
+    let j = i + 1
+    while (j < n && tied[j]) j++
+    const cur = out[out.length - 1]
+    if (cur[1] > cur[0] && cur[1] - cur[0] + (j - i) > size) out.push([i, j])
+    else cur[1] = j
+    i = j
+  }
+  return out
 }
 
 /**
@@ -129,16 +140,18 @@ const RATES = [0.5, 1, 2]
  */
 export function FlowSteps({ flow }: { flow: Flow }) {
   const { model } = useSpecData()
-  const { scenes, nums } = useMemo(() => flowScenes(flow.steps), [flow.steps])
-  // 続きの図は場面の区切りで分ける(分岐の枝を別々の図に分けない)。a・b は手順の位置、sa・sb は場面の位置
+  const { scenes, nums, tied } = useMemo(() => flowScenes(flow.steps), [flow.steps])
+  // 続きの図は場面の区切りで分ける(分岐の枝を別々の図に分けない)。a・b は手順の位置、sa・sb は場面の位置。
+  // 枝の続きの場面は手順の並びと順が入れ替わることがあるので(③a・④a・③b)、手順の位置は場面の中の最小と最大で取る
   const stages = useMemo(
     () =>
-      stagesOf(scenes.length).map(([sa, sb]) => {
-        const a = scenes[sa][0]
-        const b = scenes[sb - 1][scenes[sb - 1].length - 1] + 1
+      stagesOf(tied).map(([sa, sb]) => {
+        const at = scenes.slice(sa, sb).flat()
+        const a = Math.min(...at)
+        const b = Math.max(...at) + 1
         return { a, b, sa, sb, nums: nums.slice(a, b), ...scopeTo(model.spec, flow.steps.slice(a, b), nums.slice(a, b)) }
       }),
-    [model.spec, flow, scenes, nums],
+    [model.spec, flow, scenes, nums, tied],
   )
   const last = scenes.length - 1
   const [pos, setPos] = useState<number | null>(null)
@@ -209,7 +222,8 @@ export function FlowSteps({ flow }: { flow: Flow }) {
           return `${Math.round(r.left)},${Math.round(r.top)}`
         })
         .join(" ")
-      if (els.length && at === prev) return show(els, player.current)
+      // 吹き出しが出るまで待つ(ラベルは先に止まるので、ラベルだけで送ると、あとから上に出た吹き出しが画面の外に残る)
+      if (els.some((e) => e.closest("[data-bubble]")) && at === prev) return show(els, player.current)
       prev = at
       if (left-- > 0) frame = requestAnimationFrame(look)
       else show(els, player.current)
@@ -359,7 +373,8 @@ function Stage({ flow, stage, scene, pos, many, current }: { flow: Flow; stage: 
   const route = useMemo(
     () => ({
       // 自分自身への手順は部品の箱の中の行に出るので、must の要点の文はその行の下に続けて書く(箱の大きさは文を含めて測られる)
-      steps: flow.steps.slice(stage.a, stage.b).map((s) => (s.from === s.to && s.must && s.say ? { ...s, note: plain(s.say) } : s)),
+      // must でない手順の説明は、ラベルに指を置いたときに吹き出しで出す(tip)。再生しないと読めないままにしない
+      steps: flow.steps.slice(stage.a, stage.b).map((s) => ({ ...s, note: s.from === s.to && s.must && s.say ? plain(s.say) : undefined, tip: !s.must && s.say ? plain(s.say) : undefined })),
       nums: stage.nums,
       edges: stage.edges,
       active: here?.map((i) => i - stage.a),
@@ -387,12 +402,17 @@ function Stage({ flow, stage, scene, pos, many, current }: { flow: Flow; stage: 
 
 /**
  * 場面の説明。いま光っている手順を、構成図のその手順の線(自分自身への手順はその部品)のそばに吹き出しで出す(図と文を目で行き来しなくてよいように)。
- * 分岐の場面は、枝を条件の札つきで並べ、どれか1つだけが起きることを見出しで示す
+ * 分岐の場面は、枝を条件の札つきで並べ、どれか1つだけが起きることを見出しで示す。
+ * 枝の続きが1つだけの場面(⑥a の後の ⑦a)は、枝の続きであることを見出しで示す(条件の札だけでは、新しい分岐の始まりにも読める)
  */
 function SceneBody({ flow, scene, nums, first, sceneNo }: { flow: Flow; scene: number[]; nums: string[]; first: number; sceneNo: number }) {
   return (
     <div data-scene={sceneNo} className="grid gap-2 [word-break:auto-phrase]">
-      {scene.length > 1 && <span className="text-xs font-semibold text-muted-foreground">どれか1つだけが起きる</span>}
+      {scene.length > 1 ? (
+        <span className="text-xs font-semibold text-muted-foreground">どれか1つだけが起きる</span>
+      ) : (
+        flow.steps[scene[0]].when && <span data-branch-cont className="text-xs font-semibold text-muted-foreground">枝の続き</span>
+      )}
       {scene.map((i) => (
         <StepRow key={i} flow={flow} i={i} num={nums[i - first]} brief={scene.length > 1} />
       ))}
@@ -466,6 +486,7 @@ function StepRow({ flow, i, num, brief }: { flow: Flow; i: number; num: string; 
             同じピルだと、吹き出しの中で部品の区分なのか手順の状態なのかが紛れるため
           */}
           {s.change && <span>この手順は{CHANGE_LABEL[s.change]}</span>}
+          {s.end && <span data-end className="font-semibold text-ink">この枝はここで終わり</span>}
         </span>
         {sayOf(s) && <Markdown text={sayOf(s)} inline />}
       </span>
