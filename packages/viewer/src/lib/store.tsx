@@ -1,6 +1,6 @@
 import { reveal } from "./utils"
 import { findHeading, jumpToHeading } from "./doc"
-import { createContext, useCallback, useContext, useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from "react"
+import { createContext, useCallback, useContext, useEffect, useEffectEvent, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react"
 import { loadSpec } from "./load"
 import { buildModel, pathToId, type Loaded } from "./model"
 import type { Spec } from "@shinaps/devview-schema"
@@ -21,6 +21,35 @@ interface UIStore {
   go: (id: string) => void
   /** go で移動した要素(構成図がそこへ寄せる)。n は同じ要素への再移動を区別する */
   focus: { id: string; n: number } | null
+}
+
+/** 図の中など、UI の文脈を持たない所から「その要素へ移る」を頼む通知の名前。UIProvider が受けて go する */
+const GO_EVENT = "devview:go"
+
+/** 文書の中のその要素へ移る(go と同じ)。React の文脈の外や、memo した図の部品から呼べる */
+export const goTo = (id: string) => dispatchEvent(new CustomEvent(GO_EVENT, { detail: id }))
+
+/**
+ * 図の部品の影響の札(「I-1 · I-3」)を押したときの受け口。押した所の文字から、どの影響の ID かを決め、その影響のカードへ移る
+ * (文の中の [[I-2]] のチップと同じ動き)。押した位置の文字が分からないときは最初の影響へ。図を動かす操作や部品の選択には渡さない
+ */
+export function goImpactAt(e: MouseEvent<HTMLElement>) {
+  e.stopPropagation()
+  const el = e.currentTarget
+  const ids = (el.textContent ?? "").split("·").map((t) => t.trim()).filter(Boolean)
+  if (!ids.length) return
+  const doc = document as Document & { caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null }
+  const pos = doc.caretPositionFromPoint?.(e.clientX, e.clientY)
+  const range = pos ? undefined : document.caretRangeFromPoint?.(e.clientX, e.clientY)
+  const node = pos?.offsetNode ?? range?.startContainer
+  const offset = pos?.offset ?? range?.startOffset ?? 0
+  let pick = ids[0]
+  if (node && el.contains(node) && node.nodeType === Node.TEXT_NODE) {
+    // 札の文字の中の何文字目かから、その位置を含む ID を選ぶ
+    const before = (node.textContent ?? "").slice(0, offset)
+    pick = ids[Math.min(ids.length - 1, before.split("·").length - 1)] ?? pick
+  }
+  goTo(pick)
 }
 
 const DataCtx = createContext<DataStore | null>(null)
@@ -107,6 +136,12 @@ function UIProvider({ children }: { children: ReactNode }) {
       el.animate([{ boxShadow: "0 0 0 3px var(--color-primary-ring)" }, { boxShadow: "0 0 0 3px transparent" }], { duration: 1600, easing: "ease-out" })
     })
   }, [])
+
+  useEffect(() => {
+    const on = (e: Event) => go((e as CustomEvent<string>).detail)
+    addEventListener(GO_EVENT, on)
+    return () => removeEventListener(GO_EVENT, on)
+  }, [go])
 
   // #E-2 のような要素の ID で、文書の中のその要素へ移れる(レビューの指摘や文書の中のリンクで場所を指す用)
   const onHash = useEffectEvent(() => {

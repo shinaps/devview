@@ -1,4 +1,4 @@
-import { PROVIDERS, ReviewStatus, type ChangeKind, type CodeRef, type ComponentKind, type ComponentStatus, type Impact, type Provider, type ReviewStatusKind } from "@shinaps/devview-schema"
+import { lineInDiff, PROVIDERS, ReviewStatus, type ChangeKind, type CodeRef, type ComponentKind, type ComponentStatus, type Impact, type Provider, type ReviewStatusKind } from "@shinaps/devview-schema"
 import { cva, type VariantProps } from "class-variance-authority"
 import { Activity, AppWindow, Archive, ArrowDownToLine, ArrowUpFromLine, Bot, Box, ChartColumnBig, CircleAlert, CircleCheck, CircleDashed, Cpu, Database, OctagonX, TriangleAlert, DatabaseZap, FileCode, FileJson, Globe, IdCard, KeyRound, ListOrdered, LockKeyhole, Monitor, RadioTower, Sparkles, Split, SquareDashed, SquareTerminal, Waves, Zap, type LucideIcon } from "lucide-react"
 import { Fragment, useCallback, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type ReactElement, type ReactNode } from "react"
@@ -514,7 +514,7 @@ function mirror(pane: HTMLElement) {
  * 差分の片側(変更前か変更後)、または追加だけ・削除だけの差分の1枚。行番号の列は横にスクロールしても左に留める(どの行かを見失わないように)。
  * 行は折り返さないので高さが揃い、左右の同じ行が同じ高さに並ぶ。空の側は地の色を変えて、行がないことを示す
  */
-function DiffPane({ rows, side, numW, divided }: { rows: DiffLine[]; side: "left" | "right"; numW: string; divided?: boolean }) {
+function DiffPane({ rows, side, numW, divided, at }: { rows: DiffLine[]; side: "left" | "right"; numW: string; divided?: boolean; at?: { side: "left" | "right"; n: number } }) {
   const ref = useRef<HTMLDivElement>(null)
   // 枠の外に続きがある向き。macOS ではスクロールバーが隠れるので、端をフェードさせて、はみ出していることに気づけるようにする
   const [more, setMore] = useState({ left: false, right: false })
@@ -552,12 +552,14 @@ function DiffPane({ rows, side, numW, divided }: { rows: DiffLine[]; side: "left
           {rows.map((r, i) => {
             const cell = r[side]
             if (!cell) return <div key={i} className="col-span-2 h-5 bg-soft" />
+            // 見出しの行番号の行。差分のどこを指しているかを、行番号を数えずに読めるよう、行番号を太く・行の左に主の色の線を引く
+            const here = at?.side === side && cell.n === at.n
             return (
               <Fragment key={i}>
-                <span aria-hidden="true" className={cn("sticky left-0 z-[1] pr-2 pl-3 text-right tabular-nums select-none", DIFF_NUM[cell.kind], cell.kind === " " ? "bg-panel" : DIFF_GUTTER[cell.kind])}>
+                <span aria-hidden="true" className={cn("sticky left-0 z-[1] pr-2 pl-3 text-right tabular-nums select-none", DIFF_NUM[cell.kind], cell.kind === " " ? "bg-panel" : DIFF_GUTTER[cell.kind], here && "font-bold text-ink shadow-[inset_3px_0_0_var(--color-primary)]")}>
                   {cell.n ?? (cell.kind === " " ? "" : cell.kind)}
                 </span>
-                <span data-line={cell.kind} className={cn("pr-3 whitespace-pre", DIFF_BG[cell.kind])}>
+                <span data-line={cell.kind} data-at-line={here ? "" : undefined} className={cn("pr-3 whitespace-pre", DIFF_BG[cell.kind], here && "bg-primary-soft")}>
                   <CodeLine tokens={cell.tokens} word={cell.word} kind={cell.kind} />
                 </span>
               </Fragment>
@@ -628,7 +630,7 @@ function fitHunk(panes: HTMLElement[]) {
 }
 
 /** 見出し(hunk)1つ分の左右。最初の表示と、人が横に動かすまでの幅の変化・文字の読み込みのたびに、変わった所が見える位置に合わせる */
-function DiffHunk({ rows, sides, numW }: { rows: DiffLine[]; sides: ("left" | "right")[]; numW: string }) {
+function DiffHunk({ rows, sides, numW, at }: { rows: DiffLine[]; sides: ("left" | "right")[]; numW: string; at?: { side: "left" | "right"; n: number } }) {
   const ref = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     const el = ref.current
@@ -656,7 +658,7 @@ function DiffHunk({ rows, sides, numW }: { rows: DiffLine[]; sides: ("left" | "r
   return (
     <div ref={ref} data-diff-hunk className={cn("grid", sides.length === 2 ? "grid-cols-2" : "grid-cols-1")}>
       {sides.map((side, i) => (
-        <DiffPane key={side} rows={rows} side={side} numW={numW} divided={i > 0} />
+        <DiffPane key={side} rows={rows} side={side} numW={numW} divided={i > 0} at={at} />
       ))}
     </div>
   )
@@ -733,18 +735,30 @@ function SplitDiff({ code }: { code: CodeRef }) {
   const digits = Math.max(1, ...rows.flatMap((r) => ("gap" in r ? [] : [r.left?.n, r.right?.n].map((n) => String(n ?? "").length))))
   // 行番号の桁数 + 左右の余白(pl-3・pr-2)
   const numW = `calc(${digits}ch + 1.25rem)`
+  // 見出しの行番号が指す行: 変更後の側を先に探し、なければ変更前(消した行を指すとき)
+  const find = (sd: "left" | "right") => (code.line && sides.includes(sd) && rows.some((r) => !("gap" in r) && r[sd]?.n === code.line) ? sd : undefined)
+  const atSide = find("right") ?? find("left")
+  const at = atSide && code.line ? { side: atSide, n: code.line } : undefined
+  const outside = lineInDiff(code) === false
   // 見出し(hunk)ごとの行。行が続かない見出しの所(gap)で分ける
   const hunks = rows.reduce<DiffLine[][]>((hs, r) => ("gap" in r ? [...hs, []] : (hs[hs.length - 1].push(r), hs)), [[]])
   return (
     <figure data-copy={codeKey(code)} className="overflow-hidden rounded-lg border border-line bg-panel">
-      <figcaption className="border-b border-line bg-soft px-3 py-1.5">
+      <figcaption className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line bg-soft px-3 py-1.5">
         <CodePath c={code} />
+        {/* 見出しの行番号が差分に出てこない。読み手が表示の中で行を探して迷わないよう、外であることを書く */}
+        {outside && (
+          <span data-line-outside className="inline-flex items-center gap-1 text-xs font-medium text-mod">
+            <TriangleAlert aria-hidden="true" className="size-3.5" />
+            {code.line} 行目は下の差分の外
+          </span>
+        )}
       </figcaption>
       <pre data-split-diff className="font-mono text-xs leading-5 [font-variant-ligatures:none]">
         {hunks.map((h, i) => (
           <Fragment key={i}>
             {i > 0 && <div aria-hidden="true" className="h-px bg-line" />}
-            <DiffHunk rows={h} sides={sides} numW={numW} />
+            <DiffHunk rows={h} sides={sides} numW={numW} at={at} />
           </Fragment>
         ))}
       </pre>
@@ -886,7 +900,8 @@ export function KindGlyph({ kind, icon, className }: { kind: ComponentKind; icon
   return (
     <span data-kind={kind} className={cn("inline-flex flex-none text-kind", className)}>
       {icon?.startsWith("data:") ? (
-        <svg data-icon viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+        // lucide のアイコンと同じく、大きさを指定されなければ横の文字の大きさにする(既定の 24px のままだと、文の中のチップが行より高くなり、行がずれる)
+        <svg data-icon viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" className="size-[1em]">
           <image href={icon} width="24" height="24" preserveAspectRatio="xMidYMid meet" />
         </svg>
       ) : (
@@ -898,7 +913,7 @@ export function KindGlyph({ kind, icon, className }: { kind: ComponentKind; icon
 
 // 手続き型の API(tRPC など)も、読む(query)は GET、変える(mutation)は POST と同じ色にして、REST と並んでも読み分けられるようにする
 // ANY(すべてのメソッド)は読む・変えるのどちらにも寄せない灰色のまま
-const METHOD_TONE: Record<string, string> = { GET: "text-primary", POST: "text-new", PUT: "text-new", PATCH: "text-new", DELETE: "text-err", query: "text-primary", mutation: "text-new", subscription: "text-primary" }
+const METHOD_TONE: Record<string, string> = { GET: "text-primary", POST: "text-new", PUT: "text-new", PATCH: "text-new", DELETE: "text-err", query: "text-primary", mutation: "text-new", subscription: "text-primary", event: "text-mod" }
 
 export function Method({ method }: { method: string }) {
   return (
@@ -1213,7 +1228,17 @@ function RefSummaryBody({ id }: { id: string }) {
               <MiniFields fields={e.request} />
             </MiniSection>
           )}
-          {e.response.fields.length > 0 && (
+          {e.method === "event" && (
+            <p data-mini-event className="mt-1.5 text-sm text-muted-foreground">
+              発行 {model.components.get(e.component)?.name ?? e.component} → 受ける {e.consumers.map((c) => model.components.get(c)?.name ?? c).join("・") || "未記入"}
+            </p>
+          )}
+          {e.fields.length > 0 && (
+            <MiniSection icon={ArrowUpFromLine} label="ペイロード">
+              <MiniFields fields={e.fields} />
+            </MiniSection>
+          )}
+          {e.response && e.response.fields.length > 0 && (
             <MiniSection
               icon={ArrowUpFromLine}
               label={

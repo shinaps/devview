@@ -27,13 +27,6 @@
 ```devview I-2
 ```
 
-## 在庫切れ・決済の失敗と補償
-
-在庫切れは在庫の確保で分かれ、その枝はすぐ CANCELLED で終わります。決済の失敗は、先に確保した在庫を戻してから CANCELLED にします。
-
-```devview F-2
-```
-
 ## 注文の状態
 
 `orders.status` がサーガの今の状態です。CANCELLING は補償の途中で、ここに長く留まる注文は止まったサーガです。
@@ -52,7 +45,7 @@ PAID -> CONFIRMED: ShipmentScheduled
 
 注文の受け付けは同期の API のまま、レスポンスと在庫切れの返し方が変わります。
 
-```devview E-1
+```devview E-1 E-9
 ```
 
 イベントはどれも `event_id`・`order_id` を持ち、Kafka のキーは `order_id` です。各カードの流れの左端が発行するサービス、右端が受けるサービスです。
@@ -99,3 +92,11 @@ PAID -> CONFIRMED: ShipmentScheduled
 | `payment_timeout_rate` | 決済代行への請求のうちタイムアウトの割合 | 1%超で警告 |
 
 [[mon]] のダッシュボードは、注文の状態ごとの件数を並べ、CANCELLING が増え続けていないかを見ます。
+
+## 実装の見どころ
+
+```devview R-1
+```
+
+```devview review
+```

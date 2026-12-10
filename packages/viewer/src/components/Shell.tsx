@@ -79,7 +79,7 @@ export function TopBar({ onSearch }: { onSearch: () => void }) {
 
 /**
  * 文書の右に置く目次。押すとその見出しへ送り、スクロールに合わせて、いま読んでいる見出しを光らせる。
- * 光らせるのは「上端を過ぎた最後の見出し」。いちばん下まで読んだときは、画面に入っている最後の見出しにする(短い節が最後にあると、上端まで届かないため)。
+ * 光らせるのは「本文の箱の上から3割の線を過ぎた最後の見出し」。いちばん下まで読んだときは、画面に入っている最後の見出しにする(短い節が最後にあると、上端まで届かないため)。
  * 目次・リンク・URL の # で見出しへ送ったときは、送った見出しが画面にある間はそれを光らせる(終わりの短い節は上端まで届かず、
  * スクロールの位置からは別の見出しが光る)。読み手が自分でスクロールし始めたら、位置から決める光らせ方に戻す
  */
@@ -116,7 +116,10 @@ export function Toc() {
       }
       const pin = pinned === undefined ? -1 : els.findIndex((h) => h.id === pinned)
       if (pin >= 0 && hs[pin] >= -1 && hs[pin] < height) return setActive(pin)
-      let i = hs.findLastIndex((y) => y <= 80)
+      // 「読んでいる」とみなす線は、本文の箱の上から3割(狭くても 120px)。見出しが上端に着くまで前の節のままだと、
+      // 見出しが画面の上の方(160px ほど)に来て次の節を読み始めていても、目次が前の節を指す
+      const line = Math.max(120, height * 0.3)
+      let i = hs.findLastIndex((y) => y <= line)
       if (box.scrollTop + height >= box.scrollHeight - 2) i = Math.max(i, hs.findLastIndex((y) => y < height))
       setActive(Math.max(i, 0))
     }

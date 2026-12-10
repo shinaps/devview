@@ -13,7 +13,7 @@ import { ZoomButtons } from "../components/ZoomPane"
 import { chooseFit, type Fit } from "../lib/fit"
 import { FONT, rem, textWidth } from "../lib/measure"
 import { roundedPath, sectionPoints } from "../lib/path"
-import { useSpecData, useUI } from "../lib/store"
+import { goImpactAt, useSpecData, useUI } from "../lib/store"
 import { backEdges, layerPlan } from "../lib/layering"
 import { chainEdges, headParts, nudgeLabels, PARALLEL_GAP, routeSide, spreadParallel, zoneEdges, type Plan } from "../lib/archLayout"
 
@@ -1002,7 +1002,7 @@ const CompNode = memo(function CompNode({ data }: NodeProps<Node<CompData>>) {
         <span className="ml-auto flex flex-none items-center gap-1.5">
           {/* 影響がある部品は、図の上でも目に入るようにする。どの影響かを指を置かずに読めるよう、ID を横に出す */}
           {data.impacts.length > 0 && (
-            <span data-impacts className="flex items-center gap-1 text-fine font-semibold whitespace-nowrap text-mod">
+            <span data-impacts onClick={goImpactAt} className="nodrag nopan pointer-events-auto flex cursor-pointer items-center gap-1 text-fine font-semibold whitespace-nowrap text-mod hover:underline">
               <Zap strokeWidth={2.25} className="size-4 flex-none" aria-hidden="true" />
               {impactText(data.impacts)}
             </span>

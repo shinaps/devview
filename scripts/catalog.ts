@@ -88,6 +88,21 @@ spec.endpoints.push({
     { status: "503", code: "maintenance", desc: "メンテナンス中", change: "removed" },
   ],
 })
+// イベント(発行する部品・トピック・受ける部品・キー・ペイロード)の見本も、カタログでだけ足す
+spec.endpoints.push({
+  id: "E-12",
+  method: "event",
+  path: "photo.uploaded",
+  component: "api",
+  consumers: ["thumbs"],
+  key: "photo_id",
+  summary: "写真を登録した。サムネイルを作らせる。",
+  change: "new",
+  fields: [
+    { name: "photo_id", type: "string", required: true, desc: "登録した写真の ID" },
+    { name: "owner_id", type: "string", required: true },
+  ],
+})
 // 複合索引(列の順・DESC・一意)の足し・消しと、保持期限の文の中のチップの見本も、カタログでだけ足す
 spec.data.tables.push({
   store: "db",

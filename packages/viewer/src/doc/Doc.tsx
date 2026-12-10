@@ -87,11 +87,11 @@ export function Doc() {
 function Assumptions({ end, id }: { end?: boolean; id?: string }) {
   const { model } = useSpecData()
   if (!model.spec.assumptions.length) return null
-  const list = <Markdown text={model.spec.assumptions.map((a) => `- ${a}`).join("\n")} data />
+  const list = <Markdown text={model.spec.assumptions.map((a) => `- ${a}`).join("\n")} />
   if (end)
     return (
       <section data-assumptions>
-        <Heading level={2} toc id={id}>
+        <Heading level={2} toc wrapped id={id}>
           {ASSUMPTIONS_HEAD}
         </Heading>
         {list}
