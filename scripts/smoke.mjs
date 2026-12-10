@@ -691,7 +691,8 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
   const errors = []
   page.on("pageerror", (e) => errors.push(e.message))
   page.on("console", (m) => m.type() === "error" && errors.push(m.text()))
-  await page.goto(base + encodeURIComponent(sandbox ? `${name}.html` : "smoke.html"))
+  // 負荷の高いマシンでは、全文書を埋め込んだ枠の文書(約5MB)の読み込みが15秒を超えることがあるので、ここだけ待ちを長くする
+  await page.goto(base + encodeURIComponent(sandbox ? `${name}.html` : "smoke.html"), { timeout: 60000 })
   const app = sandbox ? page.frameLocator("iframe") : page
   const step = async (label, fn) => {
     if (process.env.SMOKE_TRACE) console.error(`[${name} ${scheme}] ${label}`)
