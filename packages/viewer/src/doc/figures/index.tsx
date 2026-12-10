@@ -1,11 +1,11 @@
-import { sankeyLabel, sankeyLayers, type Figure as F } from "@shinaps/devview-schema"
+import type { Figure as F } from "@shinaps/devview-schema"
 import { NEUTRAL, SERIES } from "./common"
 import { BlockDiagram } from "./BlockDiagram"
 import { Packet } from "./Packet"
 import { Pie } from "./Pie"
 import { Quadrant } from "./Quadrant"
 import { Radar } from "./Radar"
-import { Sankey, sankeyCategoryCol } from "./Sankey"
+import { Sankey } from "./Sankey"
 import { Treemap } from "./Treemap"
 import { MindMap, Wbs } from "./Trees"
 
@@ -34,19 +34,12 @@ export function Figure({ figure: f }: { figure: F }) {
 }
 
 /**
- * 文書の中の区分の名前と色の表。サンキーの区分の節とツリーマップの一番上のまとまりの名前を、文書に出てくる順に系列の色の順で並べ、
- * 7つ目からは中立の色にする。同じ名前は、どの図でも同じ色になる
+ * 文書の中の区分の名前と色の表。ツリーマップの一番上のまとまりの名前を、文書に出てくる順に系列の色の順で並べ、
+ * 7つ目からは中立の色にする。同じ名前は、どの図でも同じ色になる(サンキーは図の中で区分の色を決める)
  */
 export function docNameColors(figures: F[]) {
   const names: string[] = []
-  for (const f of figures) {
-    if (f.kind === "sankey" && f.links.length) {
-      const { nodes, layer } = sankeyLayers(f.links)
-      const c = sankeyCategoryCol(nodes, layer)
-      names.push(...nodes.filter((n) => layer.get(n) === c).map((n) => sankeyLabel(n, nodes)))
-    }
-    if (f.kind === "treemap") names.push(...f.roots.map((r) => r.name))
-  }
+  for (const f of figures) if (f.kind === "treemap") names.push(...f.roots.map((r) => r.name))
   const out = new Map<string, string>()
   for (const n of names) if (!out.has(n)) out.set(n, out.size < SERIES.length ? SERIES[out.size] : NEUTRAL)
   return out

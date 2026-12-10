@@ -4612,8 +4612,12 @@ const checkChart = async ([width, zoom]) => {
         ticks: svg.querySelectorAll("[data-chart-tick]").length,
       }
     })
-    return { svgs: el.querySelectorAll("[data-chart-panel] > div > svg").length, panels }
+    // 分けたグラフの間: 下のグラフの凡例の上端と、上のグラフの一番下の文字(縦軸の目盛り)の下端の間
+    const ps = [...el.querySelectorAll("[data-chart-panel]")]
+    const gaps = ps.slice(1).map((p, k) => box(p.querySelector("[data-chart-legend]")).top - Math.max(...[...ps[k].querySelectorAll("svg text")].map((t) => box(t).bottom)))
+    return { svgs: el.querySelectorAll("[data-chart-panel] > div > svg").length, panels, gaps }
   })
+  for (const g of r.gaps) if (g < 24) failures.push(`${tag} 分けたグラフの凡例が上のグラフの縦軸の目盛りに近い(${Math.round(g)}px。上のグラフの続きに読める)`)
   const total = r.panels.find((p) => p.legend.includes("合計"))
   const parts = r.panels.filter((p) => p !== total)
   if (r.svgs < 2 || !total || !parts.length) failures.push(`${tag} 合計と内訳(桁の違う系列)が別のグラフに分かれない(グラフ ${r.svgs} 枚)`)
@@ -4638,6 +4642,17 @@ const checkChart = async ([width, zoom]) => {
     const g = p.ranges.find((x) => x.at === "2026-02..2026-04")
     if (!g) failures.push(`${tag} 「${p.title}」のグラフに範囲の網が出ない`)
     else if (Math.abs(g.l - p.rows[1]) > 1 || Math.abs(g.r - p.rows[3]) > 1) failures.push(`${tag} 範囲の網が範囲の位置に出ない(網 ${Math.round(g.l)}〜${Math.round(g.r)}px、時刻 ${Math.round(p.rows[1])}〜${Math.round(p.rows[3])}px)`)
+  }
+  // しきい値との差は、しきい値の対象の値(書いていなければ値の範囲が一番近い系列)にだけ出す。合計の目標との差を内訳の系列に出さない
+  {
+    const cost = page.locator('main article [data-block="chart"] figure').filter({ hasText: "RDS" }).first()
+    await cost.scrollIntoViewIfNeeded()
+    const hb = await cost.locator("[data-chart-hit]").nth(2).boundingBox()
+    await page.mouse.move(hb.x + hb.width / 2, hb.y + hb.height / 2)
+    await until(() => cost.evaluate((el) => !!el.querySelector('[role="tooltip"]')))
+    const rows = await cost.evaluate((el) => [...el.querySelectorAll('[role="tooltip"] > div')].filter((d) => d.querySelector("[data-chart-margin]")).map((d) => d.textContent))
+    if (rows.length !== 1 || !rows[0].startsWith("合計")) failures.push(`${tag} 吹き出しで、合計の目標との差が合計以外の系列にも出る(${rows.join(" / ") || "どこにも出ない"})`)
+    await page.mouse.move(0, 0)
   }
   // どのグラフでも: 出来事・範囲の名前はグラフの枠の中に収まる(右端・左端でも切れない)。
   // しきい値のラベルが系列の線(2pxおきの点)を隠さないことは、全部の部品の文字の確かめ(「の上を折れ線が通る」)が見る

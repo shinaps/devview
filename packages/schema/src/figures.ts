@@ -201,7 +201,7 @@ export function sankeyLabel(name: string, nodes: Iterable<string>) {
   return new Set(nodes).has(name.slice(0, i)) ? name.slice(i + 1) : name
 }
 
-/** サンキーの節の列(左から何列目か)。元のない節が0列目、ほかは元の列の一番右の次。輪を閉じる流れは dropped に返し、列を決めるのに使わない */
+/** サンキーの節の列(左から何列目か)。元のない節が0列目、ほかは元の列の一番右の次(行き先のない節も同じ)。輪を閉じる流れは dropped に返し、列を決めるのに使わない */
 export function sankeyLayers(links: SankeyLink[]) {
   const nodes = [...new Set(links.flatMap((l) => [l.from, l.to]))]
   const kept: SankeyLink[] = []
@@ -220,10 +220,8 @@ export function sankeyLayers(links: SankeyLink[]) {
     layer.set(n, v)
     return v
   }
+  // 行き先のない節も、その深さ(元の列の次)に置く。右端にそろえると、そこへの帯が途中の列を飛ばし、途中の節を経由した流れに読める
   nodes.forEach(at)
-  // 行き先のない節(最後の受け手)は一番右の列にそろえる(費用の内訳の行き先が途中の列に浮かないように)
-  const last = Math.max(0, ...layer.values())
-  for (const n of nodes) if (!kept.some((l) => l.from === n) && kept.some((l) => l.to === n)) layer.set(n, last)
   return { nodes, layer, kept, dropped }
 }
 

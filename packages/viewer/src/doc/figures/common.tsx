@@ -16,8 +16,8 @@ export const color = (i: number) => SERIES[i % SERIES.length]
 export const NEUTRAL = "var(--color-faint)"
 
 /**
- * 文書の中で、区分の名前ごとに決めた色(サンキーの区分の節・ツリーマップの一番上のまとまり)。同じ文書の別の図でも、同じ名前は同じ色にする
- * (「本番」がサンキーでは緑、ツリーマップでは青、と読み違えないように)。決め方は figures/index.tsx の docNameColors
+ * 文書の中で、区分の名前ごとに決めた色(ツリーマップの一番上のまとまり)。同じ文書の別の図でも、同じ名前は同じ色にする
+ * (「本番」が図によって違う色に見えて読み違えないように)。決め方は figures/index.tsx の docNameColors
  */
 const NameColors = createContext<Map<string, string> | null>(null)
 export const NameColorProvider = NameColors.Provider

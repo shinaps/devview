@@ -3,32 +3,40 @@ import { useState } from "react"
 import { useOverlayHeight } from "@/lib/overlay"
 import { cn } from "@/lib/utils"
 import { FONT, rem, useFontsVersion } from "../../lib/measure"
-import { FRAME, LINE, Lines, linesWidth, NEUTRAL, pct, Tip, TipRow, useNameColor, useTip, useWidth, withUnit, wrapLabel } from "./common"
+import { color, FRAME, LINE, Lines, linesWidth, NEUTRAL, pct, SERIES, Tip, TipRow, useTip, useWidth, withUnit, wrapLabel } from "./common"
 
 type S = Extract<Figure, { kind: "sankey" }>
 
 /** 節の棒の幅と、ラベルと棒の間 */
 const NODE_W = rem(0.75)
 const LABEL_PAD = rem(0.375)
-/** 同じ列の節どうしの間。ラベルの高さより狭くはしない(下で節ごとの枠をラベルの高さ以上にとる) */
+/** 同じ列の節どうしの間 */
 const NODE_GAP = rem(0.75)
+/** 出る帯の下にラベルを置くときの、帯との間 */
+const LABEL_GAP = rem(0.25)
+/** 列の間のうち、ラベルを置くために帯をまっすぐ引く所の割合の上限(残りで帯を曲げる) */
+const STRAIGHT_MAX = 0.6
+/** いくつもの区分が混ざる節(合計の節など)の色。系列の色を使い切った後の灰色(その他)と見分けられる濃い灰色 */
+const MIXED = "var(--color-muted-foreground)"
 
-/**
- * 色で分ける区分の列: 節が2つ以上ある一番左の列(左端が「請求」1つだけなら、その次の「本番・検証」のような内訳の列)。
- * 区分の節ごとに系列の色を順に付け、それより右の帯と節は元の区分の色、左の帯と節は行き先の区分の色にする(いくつもの区分が混ざる節は中立の色)
- */
-export function sankeyCategoryCol(nodes: string[], layer: Map<string, number>) {
+/** 色で分ける区分の列: 節が2つ以上ある一番左の列(左端が「請求」1つだけなら、その次の「本番・検証」のような内訳の列) */
+function categoryCol(nodes: string[], layer: Map<string, number>) {
   const cols = Math.max(0, ...nodes.map((n) => layer.get(n)!)) + 1
   for (let c = 0; c < cols; c++) if (nodes.filter((n) => layer.get(n) === c).length > 1) return c
   return 0
 }
 
+/** 列に並べるもの。節か、列を飛ばす帯が途中の列を通る所(通り道。帯の太さの枠を列の中にとり、節の棒の裏を通らないようにする) */
+type Item = { id: string; real: boolean; value: number; col: number }
+
 /**
  * サンキー(```sankey)。「元 | 先 | 量」の流れを、左から右への帯で描く。帯の太さと節の棒の高さは量に比例させる(全部の列で同じ比)。
- * 列は、元のない節を左端、行き先のない節を右端にそろえ、間は元の列の次。列の中の並びは、元の高さの重み付きの平均で並べ替えて交差を減らす。
- * ラベル(名前と量)はすべて棒の右に置く(右端の列の分は右の余白を取る)。左右の列のラベルが同じ隙間に入って重ならないように。
- * 同じ列の中では、節ごとにラベルの高さ以上の枠をとるので、細い節が続いてもラベルは重ならない。
- * 帯と棒に指を置くと、量と、元から出る量の中の割合が出る
+ * 列は、元のない節を左端、ほかは元の列の次(行き先のない節も、その深さに置く)。列を飛ばす帯は、途中の列に自分の太さの通り道をとって通す
+ * (節の棒の裏を通ると、その節を経由した流れに読める)。列の中の並びは、隣の列の高さの重み付きの平均で並べ替えて交差を減らす。
+ * ラベル(名前と量)は帯に重ねない: 棒の右の、出る帯の下の空き(行き先のない節なら棒の真横)に置き、入らなければ棒の下へはみ出させて、その分の枠をとる。
+ * 帯は棒を出てからラベルの幅だけまっすぐ引き、その先で曲げるので、隣の節から出て曲がる帯もラベルにかからない。右端の列のラベルは右の余白に置く。
+ * 色は、節が2つ以上ある一番左の列(区分の列)の節ごとに系列の色を付け、その先の節と帯は元の区分の色、手前の帯は行き先の区分の色にする
+ * (いくつもの区分が混ざる節は濃い灰色)。帯と棒に指を置くと、量と、元から出る量の中の割合が出る
  */
 export function Sankey({ f }: { f: S }) {
   useFontsVersion()
@@ -36,7 +44,6 @@ export function Sankey({ f }: { f: S }) {
   const W = useWidth(box)
   const overlay = useOverlayHeight()
   const [hot, setHot] = useState<string | null>(null)
-  const nameColor = useNameColor()
   const { nodes, layer, kept } = sankeyLayers(f.links)
   // 「本番/計算」は図には「計算」と出す(同じ名前の別の節)
   const shown = (n: string) => sankeyLabel(n, nodes)
@@ -44,47 +51,79 @@ export function Sankey({ f }: { f: S }) {
   const ins = (n: string) => kept.filter((l) => l.to === n).reduce((a, l) => a + l.value, 0)
   const outs = (n: string) => kept.filter((l) => l.from === n).reduce((a, l) => a + l.value, 0)
   const val = (n: string) => Math.max(ins(n), outs(n))
-  // ラベルの幅: 列の間から棒とラベルの余白を引いた幅。右端の列のラベルは右の余白に入れる(余白は幅の1/4まで)
-  const labelText = (n: string) => [shown(n), withUnit(val(n), f.unit)]
-  const lastNodes = nodes.filter((n) => layer.get(n) === cols - 1)
-  const wide = (n: string) => linesWidth(labelText(n), FONT.sm, 500)
-  const right = Math.min(Math.max(rem(4), ...lastNodes.map(wide)) + LABEL_PAD, W / 4)
+  // 帯ごとの通り道: 元の節、途中の列の通り道、先の節を順に並べ、隣どうしを区間でつなぐ
+  const items = new Map<string, Item>(nodes.map((n) => [n, { id: n, real: true, value: val(n), col: layer.get(n)! }]))
+  const chains = kept.map((l, i) => {
+    const a = layer.get(l.from)!
+    const b = layer.get(l.to)!
+    const via = [...Array(Math.max(0, b - a - 1)).keys()].map((j) => {
+      const it = { id: `\u0000${i}:${a + 1 + j}`, real: false, value: l.value, col: a + 1 + j }
+      items.set(it.id, it)
+      return it.id
+    })
+    return [l.from, ...via, l.to]
+  })
+  const segs = chains.flatMap((ch, i) => ch.slice(1).map((to, j) => ({ from: ch[j], to, value: kept[i].value, link: i })))
+  const right = (() => {
+    const last = nodes.filter((n) => layer.get(n) === cols - 1)
+    return Math.min(Math.max(rem(4), ...last.map((n) => linesWidth([shown(n), withUnit(val(n), f.unit)], FONT.sm, 500))) + LABEL_PAD, W / 4)
+  })()
   const step = cols > 1 ? (W - right - NODE_W) / (cols - 1) : 0
-  const labelMax = Math.max(rem(4), (cols > 1 ? step - NODE_W : right) - LABEL_PAD * 2)
-  const lastMax = right - LABEL_PAD
+  // ラベルの幅: 右端の列は右の余白、ほかは列の間のうち帯をまっすぐ引ける所に入る幅で折る
+  const innerMax = Math.max(rem(4), (cols > 1 ? (step - NODE_W) * STRAIGHT_MAX : right) - LABEL_PAD * 2)
   const label = (n: string) => {
-    const max = layer.get(n) === cols - 1 ? lastMax : labelMax
-    const name = wrapLabel(shown(n), max, FONT.sm, 500)
-    return { name, value: wrapLabel(withUnit(val(n), f.unit), max, FONT.sm, 400) }
+    const max = layer.get(n) === cols - 1 ? right - LABEL_PAD : innerMax
+    // 量(「14,000人」)は折らない(数の途中で折ると読めない)。その幅が上限を超えれば、まっすぐ引く所を広げてとる
+    return { name: wrapLabel(shown(n), max, FONT.sm, 500), value: [withUnit(val(n), f.unit)] }
   }
   const labelOf = new Map(nodes.map((n) => [n, label(n)]))
   const lh = (n: string) => (labelOf.get(n)!.name.length + labelOf.get(n)!.value.length) * LINE
-  // 列ごとの節。最初は書いた順、そのあと左の元の高さの平均で2回並べ替える
-  const byCol = [...Array(cols).keys()].map((c) => nodes.filter((n) => layer.get(n) === c))
+  const lw = (n: string) => linesWidth([...labelOf.get(n)!.name, ...labelOf.get(n)!.value], FONT.sm, 500)
+  // 列ごとの、棒を出てから帯をまっすぐ引く長さ(その列のラベルの幅。名前は上で折ってあるので、折らない量の幅だけが上限を超えうる)
+  const straight = [...Array(cols).keys()].map((c) => {
+    const ws = nodes.filter((n) => layer.get(n) === c).map(lw)
+    return c === cols - 1 || !ws.length ? 0 : Math.max(...ws) + LABEL_PAD * 2
+  })
+  const byCol = [...Array(cols).keys()].map((c) => [...items.values()].filter((it) => it.col === c).map((it) => it.id))
   // 量の比: 一番量の多い列が、決めた高さに入る比。列の節の数ぶんの間は先に引く
   const target = overlay === null ? Math.max(rem(14), Math.min(rem(24), W * 0.4)) : Math.max(rem(14), overlay - rem(5))
-  const k = Math.min(...byCol.map((ns) => (target - (ns.length - 1) * NODE_GAP) / Math.max(1e-9, ns.reduce((a, n) => a + val(n), 0))))
-  const h = (n: string) => Math.max(1, val(n) * k)
-  const slot = (n: string) => Math.max(h(n), lh(n))
-  const y = new Map<string, number>()
-  const stack = (ns: string[]) => {
+  const k = Math.min(...byCol.map((ids) => (target - (ids.length - 1) * NODE_GAP) / Math.max(1e-9, ids.reduce((a, id) => a + items.get(id)!.value, 0))))
+  const h = (id: string) => Math.max(1, items.get(id)!.value * k)
+  // 枠の中の置き方: 棒の上端の位置(off)と、ラベルの上端(label)。出る帯は棒の上から積むので、下の空きにラベルが入らなければ棒の下へはみ出させる
+  const frame = (id: string) => {
+    const it = items.get(id)!
+    if (!it.real) return { slot: h(id), off: 0, label: 0 }
+    const H0 = h(id)
+    const L = lh(id)
+    const out = outs(id) * k
+    if (out === 0) {
+      const slot = Math.max(H0, L)
+      return { slot, off: (slot - H0) / 2, label: (slot - L) / 2 }
+    }
+    if (H0 - out >= L + LABEL_GAP * 2) return { slot: H0, off: 0, label: out + (H0 - out - L) / 2 }
+    return { slot: Math.max(H0, out + LABEL_GAP + L), off: 0, label: out + LABEL_GAP }
+  }
+  const frames = new Map([...items.keys()].map((id) => [id, frame(id)]))
+  const slot = (id: string) => frames.get(id)!.slot
+  const top = new Map<string, number>()
+  const y = (id: string) => top.get(id)! + frames.get(id)!.off
+  const stack = (ids: string[]) => {
     let acc = 0
-    for (const n of ns) {
-      y.set(n, acc + (slot(n) - h(n)) / 2)
-      acc += slot(n) + NODE_GAP
+    for (const id of ids) {
+      top.set(id, acc)
+      acc += slot(id) + NODE_GAP
     }
     return acc - NODE_GAP
   }
   byCol.forEach(stack)
-  // 交差を減らす: 隣の列の節の高さの、量の重み付きの平均で並べ替える。左から右(元の高さ)と右から左(行き先の高さ)を交互に繰り返す
-  // (右から左もしないと、左の列が書いた順のままになり、右の列の並びと食い違って帯が交差する)
-  const center = (n: string, side: "from" | "to") => {
-    const ls = kept.filter((l) => (side === "from" ? l.to : l.from) === n)
-    const w = ls.reduce((a, l) => a + l.value, 0)
-    const o = (l: (typeof ls)[number]) => (side === "from" ? l.from : l.to)
-    return w ? ls.reduce((a, l) => a + (y.get(o(l))! + h(o(l)) / 2) * l.value, 0) / w : y.get(n)! + h(n) / 2
+  // 交差を減らす: 隣の列の高さの、量の重み付きの平均で並べ替える。左から右(元の高さ)と右から左(行き先の高さ)を交互に繰り返す
+  const mid = (id: string) => y(id) + h(id) / 2
+  const center = (id: string, side: "from" | "to") => {
+    const ss = segs.filter((s) => (side === "from" ? s.to : s.from) === id)
+    const w = ss.reduce((a, s) => a + s.value, 0)
+    return w ? ss.reduce((a, s) => a + mid(side === "from" ? s.from : s.to) * s.value, 0) / w : mid(id)
   }
-  for (let pass = 0; pass < 3; pass++) {
+  for (let pass = 0; pass < 4; pass++) {
     for (let c = 1; c < cols; c++) {
       byCol[c].sort((p, q) => center(p, "from") - center(q, "from"))
       stack(byCol[c])
@@ -94,13 +133,14 @@ export function Sankey({ f }: { f: S }) {
       stack(byCol[c])
     }
   }
-  const heights = byCol.map((ns) => ns.reduce((a, n) => a + slot(n), 0) + (ns.length - 1) * NODE_GAP)
+  const heights = byCol.map((ids) => ids.reduce((a, id) => a + slot(id), 0) + (ids.length - 1) * NODE_GAP)
   const H = Math.max(...heights) + rem(1)
   // 列ごとに縦の真ん中にそろえる
-  byCol.forEach((ns, c) => ns.forEach((n) => y.set(n, y.get(n)! + (H - heights[c]) / 2)))
-  const x = (n: string) => layer.get(n)! * step
-  // 区分の色(sankeyCategoryCol)。区分の名前の色は文書の中でそろえる(同じ名前はツリーマップでも同じ色)
-  const cat = sankeyCategoryCol(nodes, layer)
+  byCol.forEach((ids, c) => ids.forEach((id) => top.set(id, top.get(id)! + (H - heights[c]) / 2)))
+  const x = (id: string) => items.get(id)!.col * step
+  // 区分の色: 区分の列の節ごとに系列の色を順に付ける(7つ目からは灰色)。いくつもの区分が混ざる節は濃い灰色
+  const cat = categoryCol(nodes, layer)
+  const catColor = new Map(nodes.filter((n) => layer.get(n) === cat).map((n, i) => [n, i < SERIES.length ? color(i) : NEUTRAL]))
   const cats = new Map<string, Set<string>>()
   const catsOf = (n: string): Set<string> => {
     const hit = cats.get(n)
@@ -109,53 +149,66 @@ export function Sankey({ f }: { f: S }) {
     const out = new Set<string>()
     cats.set(n, out)
     if (c === cat) out.add(n)
-    else for (const l of kept) if (c > cat ? l.to === n : l.from === n) for (const k of catsOf(c > cat ? l.from : l.to)) out.add(k)
+    else for (const l of kept) if (c > cat ? l.to === n : l.from === n) for (const q of catsOf(c > cat ? l.from : l.to)) out.add(q)
     return out
   }
-  const catColor = new Map(nodes.filter((n) => layer.get(n) === cat).map((n, i) => [n, nameColor(shown(n), i)]))
   const colorOf = new Map(
     nodes.map((n) => {
       const s = catsOf(n)
-      return [n, s.size === 1 ? catColor.get([...s][0])! : NEUTRAL]
+      return [n, s.size === 1 ? catColor.get([...s][0])! : MIXED]
     }),
   )
   const bandColor = (l: { from: string; to: string }) => colorOf.get(layer.get(l.from)! >= cat ? l.from : l.to)
-  // 帯の端の位置: 元では行き先の高さの順、先では元の高さの順に、上から積む
+  // 区間の端の位置: 元では行き先の高さの順、先では元の高さの順に、上から積む
   const outY = new Map<string, number>()
   const inY = new Map<string, number>()
-  const yc = (n: string) => y.get(n)! + h(n) / 2
-  const sorted = [...kept].sort((a, b) => yc(a.to) - yc(b.to) || yc(a.from) - yc(b.from))
-  const bands = sorted.map((l) => {
-    const w = l.value * k
-    const y0 = (outY.get(l.from) ?? y.get(l.from)!) + w / 2
-    outY.set(l.from, y0 + w / 2)
-    return { l, w, y0, y1: 0 }
-  })
-  for (const b of [...bands].sort((p, q) => yc(p.l.from) - yc(q.l.from) || yc(p.l.to) - yc(q.l.to))) {
-    b.y1 = (inY.get(b.l.to) ?? y.get(b.l.to)!) + b.w / 2
-    inY.set(b.l.to, b.y1 + b.w / 2)
+  const ends = segs.map((s) => ({ s, w: s.value * k, y0: 0, y1: 0 }))
+  for (const e of [...ends].sort((a, b) => mid(a.s.to) - mid(b.s.to) || mid(a.s.from) - mid(b.s.from))) {
+    e.y0 = (outY.get(e.s.from) ?? y(e.s.from)) + e.w / 2
+    outY.set(e.s.from, e.y0 + e.w / 2)
   }
+  for (const e of [...ends].sort((a, b) => mid(a.s.from) - mid(b.s.from) || mid(a.s.to) - mid(b.s.to))) {
+    e.y1 = (inY.get(e.s.to) ?? y(e.s.to)) + e.w / 2
+    inY.set(e.s.to, e.y1 + e.w / 2)
+  }
+  // 帯の面: 区間ごとに、棒(通り道)を出てまっすぐ引き、列の間の残りで曲げる。上の縁を左から、下の縁を右から引いて囲む
+  // (太い線で描くと、太さが線に垂直にとられ、傾いた所で隣の帯と重なって濃い筋になる)
+  const bands = kept.map((l, i) => {
+    const parts = ends.filter((e) => e.s.link === i)
+    const w = l.value * k
+    const t = Math.max(1, w) / 2
+    const edge = (d: number) =>
+      parts.map((e) => {
+        const x0 = x(e.s.from) + (items.get(e.s.from)!.real ? NODE_W : 0)
+        const xs = x(e.s.from) + NODE_W + straight[items.get(e.s.from)!.col]
+        const x1 = x(e.s.to)
+        const mx = (xs + x1) / 2
+        return { x0, xs, x1, mx, a: e.y0 + d, b: e.y1 + d }
+      })
+    const upper = edge(-t)
+    const lower = edge(t).reverse()
+    const d =
+      `M${upper[0].x0},${upper[0].a}` +
+      upper.map((p) => `L${p.xs},${p.a}C${p.mx},${p.a} ${p.mx},${p.b} ${p.x1},${p.b}`).join("") +
+      `L${lower[0].x1},${lower[0].b}` +
+      lower.map((p) => `C${p.mx},${p.b} ${p.mx},${p.a} ${p.xs},${p.a}L${p.x0},${p.a}`).join("") +
+      "Z"
+    return { l, w: 2 * t, d }
+  })
   const unit = f.unit
   return (
     <figure data-figure="sankey" className={cn(FRAME, "px-4 pt-3 pb-2")}>
       <div ref={box} className="relative" onPointerLeave={() => (hide(), setHot(null))}>
         <svg width={W} height={H} role="img" aria-label="流れの量のサンキー図" className="block">
           {bands.map((b, i) => {
-            const x0 = x(b.l.from) + NODE_W
-            const x1 = x(b.l.to)
-            const mx = (x0 + x1) / 2
             const on = hot === null || hot === b.l.from || hot === b.l.to || hot === `${i}`
-            // 帯は上下の縁の曲線で囲んだ面で塗る。太い線(stroke)で描くと、太さが線に垂直にとられ、傾いた所で隣の帯と重なり、
-            // 半透明の重なりが濃い筋になる。縁の曲線は隣の帯と同じ式なので、隣とは重ならず隙間もできない
-            const t = Math.max(1, b.w) / 2
-            const edge = (d: number) => `${mx},${b.y0 + d} ${mx},${b.y1 + d}`
             return (
               <path
                 key={i}
                 data-sankey-link={`${b.l.from}→${b.l.to}`}
                 data-value={b.l.value}
-                data-width={2 * t}
-                d={`M${x0},${b.y0 - t}C${edge(-t)} ${x1},${b.y1 - t}L${x1},${b.y1 + t}C${mx},${b.y1 + t} ${mx},${b.y0 + t} ${x0},${b.y0 + t}Z`}
+                data-width={b.w}
+                d={b.d}
                 fill={bandColor(b.l)}
                 fillOpacity={on ? 0.4 : 0.12}
                 onPointerEnter={(e) => {
@@ -181,7 +234,7 @@ export function Sankey({ f }: { f: S }) {
               data-sankey-node={n}
               data-value={val(n)}
               x={x(n)}
-              y={y.get(n)}
+              y={y(n)}
               width={NODE_W}
               height={h(n)}
               rx={2}
@@ -203,16 +256,12 @@ export function Sankey({ f }: { f: S }) {
           ))}
           {nodes.map((n) => {
             const lb = labelOf.get(n)!
-            const top = yc(n) - lh(n) / 2
+            const ly = top.get(n)! + frames.get(n)!.label
             const tx = x(n) + NODE_W + LABEL_PAD
-            // 帯の上に重なっても読めるよう、文字の周りを、文字の後ろにある色で縁取る。棒の右から出る帯の上なら、その帯の色(半透明の帯を面に重ねた色)、
-            // 帯がなければ面の色。いつも面の色で縁取ると、ダークでは帯の上に暗い縁が浮いて、文字が灰色ににじんで見える
-            const under = bands.find((b) => b.l.from === n && Math.abs(b.y0 - yc(n)) <= b.w / 2)
-            const halo = under ? `color-mix(in srgb, ${bandColor(under.l)} 40%, var(--color-panel))` : "var(--color-panel)"
             return (
-              <g key={n} data-sankey-label={n} className="pointer-events-none [paint-order:stroke] [stroke-linejoin:round] [stroke-width:4px]" style={{ stroke: halo }}>
-                <Lines lines={lb.name} x={tx} y={top + LINE / 2} className="fill-ink text-sm font-medium" />
-                <Lines lines={lb.value} x={tx} y={top + LINE / 2 + lb.name.length * LINE} className="fill-muted-foreground text-sm tabular-nums" />
+              <g key={n} data-sankey-label={n} className="pointer-events-none">
+                <Lines lines={lb.name} x={tx} y={ly + LINE / 2} className="fill-ink text-sm font-medium" />
+                <Lines lines={lb.value} x={tx} y={ly + LINE / 2 + lb.name.length * LINE} className="fill-muted-foreground text-sm tabular-nums" />
               </g>
             )
           })}
