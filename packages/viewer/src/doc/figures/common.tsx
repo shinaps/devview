@@ -39,14 +39,15 @@ export function useWidth(ref: RefObject<HTMLElement | null>, initial = 720) {
 
 /**
  * 図のラベルを、幅 max に入るように行に分ける(図のラベルだけは折ってよい。文は行末まで流す)。
- * 空白があればそこで、日本語のように空白のない文は1字ずつ詰めて折る。「…」で切らない(全部の字を出す)
+ * 空白があればそこで、日本語のように空白のない文は1字ずつ詰めて折る。「…」で切らない(全部の字を出す)。
+ * phrases なら日本語は文節の切れ目(かなの送りや助詞の後)だけで折る(「半/分にする」のように語の途中で折れると、2つの語に読める)
  */
-export function wrapLabel(text: string, max: number, size: number, weight = 400): string[] {
+export function wrapLabel(text: string, max: number, size: number, weight = 400, phrases = false): string[] {
   if (cssWidth(text, size, weight) <= max) return [text]
   const lines: string[] = []
   let cur = ""
   // 英単語は途中で切らない(1語が max を超えるときだけ字で折る)。日本語は字ごとに折れる
-  const tokens = text.match(/[A-Za-z0-9_.\-/()%+:]+\s*|\s+|./gu) ?? [text]
+  const tokens = (phrases ? phraseTokens(text) : text.match(/[A-Za-z0-9_.\-/()%+:]+\s*|\s+|./gu)) ?? [text]
   for (const t of tokens) {
     const next = cur + t
     if (!cur || cssWidth(next.trimEnd(), size, weight) <= max) {
@@ -69,6 +70,21 @@ export function wrapLabel(text: string, max: number, size: number, weight = 400)
   }
   if (cur.trim()) lines.push(cur.trimEnd())
   return lines
+}
+/**
+ * 文節に近い区切り: 漢字・カタカナ・英数の続きと、その後ろのひらがな(送りがな・助詞)を1つにする(「入力欄を」「減らして」「半分にする」)。
+ * ひらがなだけの区切り(「API を」の「を」)は前に付け、行の頭に助詞が来ないようにする
+ */
+function phraseTokens(text: string): string[] {
+  const out: string[] = []
+  for (const t of text.match(/\s+|[^\s\u3041-\u309f]*[\u3041-\u309f]+[、。]?|[^\s\u3041-\u309f]+/gu) ?? [text]) {
+    if (out.length && /^[\u3041-\u309f]/u.test(t)) {
+      // 前が空白なら、空白の前の語までまとめる(「API を」で行の頭に「を」が来ないように)
+      const ws = /^\s+$/u.test(out[out.length - 1]) && out.length > 1 ? out.pop()! : ""
+      out[out.length - 1] += ws + t
+    } else out.push(t)
+  }
+  return out
 }
 /** 折った行の中で一番広い行の幅 */
 export const linesWidth = (lines: string[], size: number, weight = 400) => Math.max(0, ...lines.map((l) => cssWidth(l, size, weight)))

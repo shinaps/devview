@@ -17,7 +17,7 @@ import { chromium } from "playwright-core"
 import { allBlocks, chartAxisKind, chartTimes, docProse, flowScenes, ganttSchedule, ganttShown, gitCommits, Kind, limitSeries, metricTrend, parseDoc, quantity, removedPart, Spec, timelineTimes, unitMismatch, validate, viewTables, waterfallBars } from "../packages/schema/src/index.ts"
 import { grammarsFor } from "../packages/cli/src/highlight.ts"
 import { catalogItems, expressions, headHref, itemLink } from "./catalog-doc.ts"
-import { checkFigures, figureSchemaChecks } from "./smoke-figures.mjs"
+import { checkFigures, figureSchemaChecks, quadrantIssues } from "./smoke-figures.mjs"
 
 const root = resolve(fileURLToPath(import.meta.url), "../..")
 const dir = mkdtempSync(join(tmpdir(), "devview-smoke-"))
@@ -783,7 +783,7 @@ figureSchemaChecks((m) => failures.push(`[量と木の図] ${m}`))
   if (!warn("journey", "選ぶ | 4 | 利用者\nsection 待つ\n待つ | 3").includes("どの段階(section)にも入っていません")) fail("ジャーニーの段階より前の行動を check が知らせない")
   const quad = (body) => validate({ feature: { id: "x", title: "x" }, doc: "```quadrant\n" + body + "\n```" }).warnings.map((w) => w.message).join(" / ")
   if (!quad("横 | 工数\n縦 | 効果 | 低い | 高い\nA | 0.5 | 0.5").includes("低い側と高い側のラベルがありません")) fail("象限図の軸の低い側・高い側がないのを check が知らせない")
-  if (quad("横 | 工数 | 小さい | 大きい\n縦 | 効果 | 低い | 高い\nA | 0.5 | 0.5")) fail(`正しい象限図を check が警告する(${quad("横 | 工数 | 小さい | 大きい\n縦 | 効果 | 低い | 高い\nA | 0.5 | 0.5")})`)
+  if (quad("横 | 工数 | 小さい | 大きい\n縦 | 効果 | 低い | 高い\nA | 0.4 | 0.6")) fail(`正しい象限図を check が警告する(${quad("横 | 工数 | 小さい | 大きい\n縦 | 効果 | 低い | 高い\nA | 0.4 | 0.6")})`)
   if (!quad("横 | a | b | c\n縦 | a | b | c\nA | 20% | 0.5\nB | 0.1 | 0.2").includes("20% は 0.2")) fail("象限図の % で書いた位置に、0〜1 で書く案内が出ない")
   if (!warn("gitgraph", "commit\ncommit a\nbranch dev\ncommit").includes("説明のない commit が 2 つ")) fail("ブランチ図の説明のない commit を check が知らせない")
   if (warn("gitgraph", "commit a\nbranch dev\ncommit b\ncheckout main\nmerge dev")) fail(`説明を書いたブランチ図を check が警告する(${warn("gitgraph", "commit a\nbranch dev\ncommit b\ncheckout main\nmerge dev")})`)
@@ -1753,6 +1753,12 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
           })
           diffSeen.more += more
           if (bad.length) throw new Error(bad.slice(0, 3).join(" / "))
+        })
+      // 象限図: 文字が重ならず、ラベルが縦に積み重ならず、網がない(カタログの見本のほか、fixtures/figures の極端なデータ(長い名前・0 と 1 の点・密集)でも)
+      if (layout && (await app.locator('main article [data-figure="quadrant"]').count()))
+        await step(`spec ${s} ${v} quadrant`, async () => {
+          const bad = await app.locator("main article").first().evaluate(quadrantIssues)
+          if (bad.length) throw new Error(bad.slice(0, 4).join(" / "))
         })
       // 図の中の文字は、箱からはみ出したり切れたりしない(箱の大きさは文字を測って決め、入らなければ折り返す)
       if (layout) await step(`spec ${s} ${v} diagram text fits`, async () => {
