@@ -1439,7 +1439,7 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
             if (fit.out.length) failures.push(`spec ${s} ${name} ${scheme} 大きく見た差分: ${fit.out.slice(0, 3).join(" / ")}`)
           }
           // 構成図は、開いた直後に図の全体の中心が枠の中心に来る(列での向きのまま測って、図が枠の外へずれていたことがある)。
-          // 縦に入りきらない図は、横は真ん中のまま上端から見せる(縦も真ん中に合わせると、等倍の真ん中あたりしか出ず、上下の端の部品が見えない)
+          // 縦に入りきらない図と横に流す配置は、横は真ん中のまま上端から見せる(縦も真ん中に合わせると、等倍の真ん中あたりしか出ず、上下の端の部品が見えない)
           const off = async () =>
             ov.evaluate((o) => {
               const f = o.querySelector(".react-flow")
@@ -1452,7 +1452,9 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
               const left = Math.min(...ns.map((n) => n.left))
               const right = Math.max(...ns.map((n) => n.right))
               const cx = (left + right) / 2
-              const dy = bottom - top <= fr.height ? Math.abs((top + bottom) / 2 - (fr.top + fr.bottom) / 2) : top >= fr.top && top <= fr.top + 64 ? 0 : Math.abs(top - fr.top)
+              // 横に流す配置は、入るときも上に詰めて見せる(上下の真ん中に置くと、上に大きな空きができる)
+              const across = o.querySelector("[data-layout]")?.dataset.layout === "RIGHT"
+              const dy = bottom - top <= fr.height && !across ? Math.abs((top + bottom) / 2 - (fr.top + fr.bottom) / 2) : top >= fr.top && top <= fr.top + 64 ? 0 : Math.abs(top - fr.top)
               // 自動で横に流す配置を選び、幅が枠に入らない図は、左端(入口の側)から見せる
               const wideLeft = o.querySelector("[data-layout]")?.dataset.layout === "RIGHT" && right - left > fr.width
               const dx = wideLeft ? (left >= fr.left - 1 && left - fr.left <= 80 ? 0 : Math.abs(left - fr.left)) : Math.abs(cx - (fr.left + fr.right) / 2)
@@ -2297,7 +2299,8 @@ const checkArchFit = async ([file, width, height], page) => {
 //   (裏の処理から配信へ書き戻す線が多くても、層の順を決めさせない)
 // - 同じ部品から振り分けて呼ぶ兄弟の地域は横に並ぶ(縦に積むと図が長くなりすぎる)
 // - 図の高さが、地域を縦に積み、線の束で段の間が空いていたころ(ratelimit 2828px)より十分低い。recsys は平行な線の間を 24px 空けるようにしてから(9周目)線の束の分だけ高く(3342px)、上限はその分を見る
-// - 大きく見る画面でも、部品の上下左右の並びは文書の中の図と同じ
+// - 大きく見る画面の自動は、横で全体が読める大きさで入らなければ、画面の幅に入る縦の配置のうちいちばん背の低いものを選ぶ
+//   (本文の列に合わせた細い配置のままにしない。部品の並びは本文と変わってよい)。部品の範囲の高さ(等倍に戻した値)が文書の中の図より高くない
 const checkArchOrder = async (file) => {
   const tag = `[arch-order ${file}]`
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" })
@@ -2312,6 +2315,13 @@ const checkArchOrder = async (file) => {
       const r = (e) => e.getBoundingClientRect()
       return {
         h: r(f).height,
+        layout: a.querySelector("[data-layout]")?.dataset.layout,
+        // 部品の範囲の高さを等倍に戻した値
+        span: (() => {
+          const z = Number(/scale\(([\d.]+)\)/.exec(f.querySelector(".react-flow__viewport").style.transform)?.[1] ?? 1)
+          const rs = [...f.querySelectorAll(".react-flow__node-comp")].map(r)
+          return (Math.max(...rs.map((q) => q.bottom)) - Math.min(...rs.map((q) => q.top))) / z
+        })(),
         comps: Object.fromEntries([...f.querySelectorAll(".react-flow__node-comp")].map((e) => [e.dataset.id, { x: r(e).left + r(e).width / 2, y: r(e).top + r(e).height / 2 }])),
         zones: Object.fromEntries([...f.querySelectorAll(".react-flow__node-zone")].map((e) => [e.dataset.id.slice(5), { l: r(e).left, r: r(e).right, t: r(e).top, b: r(e).bottom }])),
       }
@@ -2331,26 +2341,12 @@ const checkArchOrder = async (file) => {
   const ov = page.locator("[data-overlay]")
   await ov.locator(".react-flow__node-comp").first().waitFor({ timeout: 10000 }).catch(() => {})
   await until(() => ov.evaluate((o) => !o.querySelector(".react-flow.invisible")), 5000)
-  // 自動は、文書の中の縦の配置で全体が入らない図に横を選ぶことがある。並びを見比べるのは縦を選んだときの配置
-  if ((await ov.locator("[data-layout]").first().getAttribute("data-layout")) === "RIGHT") {
-    await ov.locator('[data-orient="down"]').click()
-    await until(async () => (await ov.locator("[data-layout]").first().getAttribute("data-layout")) !== "RIGHT" && (await ov.evaluate((o) => !o.querySelector(".react-flow.invisible"))), 5000)
-  }
   const big = await read(ov)
-  const ids = Object.keys(inline.comps)
-  const sign = (v) => (Math.abs(v) < 8 ? 0 : Math.sign(v))
-  const diff = []
-  for (const p of ids)
-    for (const q of ids) {
-      if (p >= q || !big.comps[p] || !big.comps[q]) continue
-      const [a, b] = [inline.comps, big.comps]
-      if (sign(a[q].x - a[p].x) !== sign(b[q].x - b[p].x) || sign(a[q].y - a[p].y) !== sign(b[q].y - b[p].y)) diff.push(`${p}・${q}`)
-    }
-  if (diff.length) failures.push(`${tag} 大きく見る画面で部品の並びが文書の中と違う(${diff.slice(0, 5).join(" ")})`)
+  if (big.layout !== "RIGHT" && big.span > inline.span + 1) failures.push(`${tag} 大きく見る画面の自動が、文書の中の図(${inline.layout} ${Math.round(inline.span)}px)より背の高い配置(${big.layout} ${Math.round(big.span)}px)を選ぶ`)
   await ctx.close()
 }
 
-// 大きく見る画面の縦・横の切り替え(既定の縦は checkArchOrder が「文書の中と同じ並び」で見る)。横を選んだとき:
+// 大きく見る画面の縦・横の切り替え(自動の配置は checkArchOrder が見る)。横を選んだとき:
 // - 横に流す配置(RIGHT)を等倍で描き、縦より横長になり、高さは枠に入る。最初は左端(入口の側)から見せる
 // - 横に送れば右端の部品まで枠の中に届き(切れたままにならない)、線は部品を貫かない
 // - 選んだ向きは、閉じて開き直しても、読み込み直しても同じ文書では覚えている
@@ -2427,9 +2423,9 @@ const checkOrient = async () => {
   const centered = async () => {
     const r = await read()
     const g = { l: r.r.l - r.f.l, r: r.f.r - r.r.r, t: r.r.t - r.f.t, b: r.f.b - r.r.b }
-    // 部品の外接で見るので、図の範囲(余白・線のラベル込み)との差の分だけ許す。直す前は片側に 360px 寄っていた
+    // 部品の外接で見るので、図の範囲(余白・線のラベル込み)との差の分だけ許す(片側の縁を線の束が走る配置では 50px ほど)。直す前は片側に 360px 寄っていた
     // 入らない向きは、片側だけ空いていない(空きは図の周りの余白まで)
-    const axis = (a, z) => (Math.min(a, z) < -1 ? Math.max(a, z) <= 40 : Math.abs(a - z) <= 30)
+    const axis = (a, z) => (Math.min(a, z) < -1 ? Math.max(a, z) <= 40 : Math.abs(a - z) <= 60)
     return axis(g.l, g.r) && axis(g.t, g.b) ? true : g
   }
   let c

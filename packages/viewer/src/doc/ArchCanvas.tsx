@@ -229,9 +229,10 @@ function compSize(c: Spec["components"][number], impacts: string[], review: bool
   // 札の行は箱の幅いっぱい(アイコンの下も)に並べる。いちばん長い札が1行に入る幅までは箱を広げる
   const chipChrome = 2 + rem(1.5) + 4
   const chipW = Math.max(0, ...hubTags.out.map((t) => chipText(t) + CHIP_CHROME), pairWidth(hubTags.into))
-  // 細い箱(TIGHT_BOX)でも、名前と技術の1つの区切り(「ランキングモデル」のような1語)が入る幅までは広げる(ふつうの箱の上限まで)。語の途中で折れると読めないため
-  const word = (t: string, size: number, weight: number) => Math.max(0, ...chunks(t).map((c) => textWidth(c.trim(), size, weight)))
-  const max = Math.max(lim.max, Math.min(MAXW, chrome + Math.max(word(c.name, FONT.base, 600), word(c.tech ?? "", FONT.sm, 400)) + 4))
+  // 細い箱(TIGHT_BOX)でも、名前が1行に、技術の1つの区切りが折れずに入る幅までは広げる(ふつうの箱の上限まで)。
+  // 「ランキングモデル」のような複合語は語の切れ目(ランキング / モデル)で折れても、1語の途中で割れて見えるため
+  const word = (t: string) => Math.max(0, ...chunks(t).map((x) => textWidth(x.trim(), FONT.sm, 400)))
+  const max = Math.max(lim.max, Math.min(MAXW, chrome + Math.max(nameW, word(c.tech ?? "")) + 4))
   const w = Math.ceil(Math.min(max, Math.max(lim.min, chrome + Math.max(nameW, techW, repW, metW) + 4, loopW ? loopChrome + loopW : 0, attachW ? 2 + rem(1.5) + attachW + 4 : 0, chipW ? chipChrome + chipW : 0)))
   const avail = w - chrome - 4
   const name = wrapLines(c.name, FONT.base, 600, avail)
@@ -257,9 +258,10 @@ const BOX: BoxLimit = { min: NW, max: MAXW }
 /**
  * 列に2つずつ並べる配置(TIGHT)の箱の幅。部品の多い図は、ふつうの幅の箱を2つ並べると本文の列を数十px はみ出し、
  * 1列の縦に積んで列の左右が空いたまま縦に長くなる。名前を1行多く折ってでも、2列に並べて縦の長さを半分ほどにする。
- * 上限は狭いほうの本文の列(1280px・800px の画面で約720px)に、箱2つと間・ゾーンの余白・脇を通る線の通り道が入る幅
+ * 上限は狭いほうの本文の列(1280px・800px の画面で約720px)に、箱2つと間・ゾーンの余白が入る幅。これより細くすると、
+ * 部品の脇の線の通り道まで狭まり、平行な線を 24px 離せない所が残る
  */
-const TIGHT_BOX: BoxLimit = { min: rem(11), max: rem(15.5) }
+const TIGHT_BOX: BoxLimit = { min: rem(11), max: rem(16) }
 /** TIGHT を組む部品の数。これより少ない図は、ふつうの幅の箱でも2列に並ぶか、1列でも短い */
 const TIGHT_MIN = 8
 
@@ -1846,8 +1848,6 @@ function chooseLayout(cands: { width: number; height: number; rim: number }[], w
 const placeExt = (pos: number, lo: number, size: number, s: number, frame: number, mid: number) =>
   (size - 2 * EXT_PAD) * s <= frame ? placeAxis(pos, lo + EXT_PAD, size - 2 * EXT_PAD, s, frame, mid) : placeAxis(pos, lo, size, s, frame, mid)
 
-/** 文書の中の図が選んだ配置の候補。スペックごと・図(layoutKey)ごと。大きく見る画面はこれを使う */
-const sameLayout = new WeakMap<Spec, Map<string, string>>()
 
 const nodeTypes = { comp: CompNode, zone: ZoneNode }
 const edgeTypes = { elk: ElkEdge }
@@ -1916,8 +1916,6 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
   const [all, setAll] = useState<Awaited<ReturnType<typeof layout>> | null>(null)
   // 手順の行を折って組み直したか(下の最初の見え方で、どの配置も列の幅に等倍で入らないときに立てる)
   const [capped, setCapped] = useState(false)
-  // 文書の中の図とオーバーレイの図で、同じ配置を使うための見分け(同じスペック・同じ手順の図)
-  const layoutKey = `${planKey}|${loopKey}|${route?.steps.map((x) => `${x.from}>${x.to}`).join(" ") ?? ""}`
   const [dir, setDir] = useState<Key>("RIGHT")
   const laid = all?.[dir]
   const [fitted, setFitted] = useState(false)
@@ -2020,10 +2018,11 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
     return () => el.removeEventListener("wheel", onWheel)
   }, [wheelPan, rf])
   // left: 横に流す配置で幅が枠に入らないときは、左端(入口の側)から見せる
-  const initial = useCallback((ext: Rect, zoom: number, h: number, left = false) => {
+  // top: 入るときも上端から見せる
+  const initial = useCallback((ext: Rect, zoom: number, h: number, left = false, top = false) => {
     const w = wrap.current?.clientWidth ?? 1000
     const fits = (ext.h - 2 * EXT_PAD) * zoom <= h
-    void rf.setViewport({ x: (left ? 0 : (w - ext.w * zoom) / 2) - ext.x * zoom, y: (fits ? (h - ext.h * zoom) / 2 : 0) - ext.y * zoom, zoom }).then(() => setFitted(true))
+    void rf.setViewport({ x: (left ? 0 : (w - ext.w * zoom) / 2) - ext.x * zoom, y: (fits && !top ? (h - ext.h * zoom) / 2 : 0) - ext.y * zoom, zoom }).then(() => setFitted(true))
   }, [rf])
 
   // 配置が決まったとき、と枠の幅が変わったとき(画面の幅を変えたときなど)に最初の見え方に戻す
@@ -2045,8 +2044,6 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
       // 文書の中では枠を中身の高さまで伸ばす(grow)。上下の端の部品(外部の帯など)が枠の外に出て、図の入口と出口が読めなくなるため
       // 中身の範囲(ext)はもう周りの余白(EXT_PAD)を含むので、枠の余白はその分を引いて数える(二重に空けると、列にちょうど入る図が入らないとみなされ、縦に長い配置になる)
       const opts = { pad, overlay, extra: FRAME_EXTRA, grow: true }
-      // 大きく見る画面では、文書の中で選んだ配置をそのまま大きくする(別の配置を選ぶと、部品の並びが変わり、文書の図と見比べられないため)。
-      // 文書の中の図がまだ配置を決めていなければ、自分で選ぶ
       // 横を選んだ大きく見る画面では、横に流す配置(RIGHT)に決める。全体が入るなら縦と同じく画面いっぱいに大きく、入らなければ等倍にする(chooseFit)
       // 文書の中で、どの配置も列の幅に等倍で入らず、折れる長い手順の行があるときは、手順の行を折って組み直す(部品の幅は列に合わせる。
       // 縮めると文字が読めず、はみ出すと枠の外が切れる)。大きく見る画面は幅が広く、横に送って見られるので折らない
@@ -2054,19 +2051,24 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
         setCapped(true)
         return
       }
-      const inline = wide ? "RIGHT" : overlay ? sameLayout.get(all.src)?.get(layoutKey) : undefined
-      const k = inline ? KEYS.indexOf(inline as Key) : -1
-      let f = k >= 0 ? { ...chooseFit([cands[k]], w, opts), index: k } : chooseLayout(cands, w, opts)
-      // 大きく見る画面の「自動」で、文書の中の配置では全体が読める大きさで入らないときは、横に流す配置(RIGHT)で全体が読める大きさで入るなら、それを最初から選ぶ
-      // (部品の多い図は文書の中で縦に長く、広い画面では左右が空いたまま縦に長く送ることになるため)。
-      // 横でも全体が入らなければ、文書の中の配置のまま上端から見せる。横に流す配置を等倍で左端から見せると、図の左の一部しか見えず、
-      // 背の高い右の部分に合わせた上の空きが残る。文書の中の配置は画面の幅に入るので、縦に送るだけで全体を読める
       const R = KEYS.indexOf("RIGHT")
-      if (overlay !== null && orient === "auto" && k >= 0 && k !== R && !f.whole) {
-        const across = { ...chooseFit([cands[R]], w, opts), index: R }
-        if (across.whole) f = across
+      // 大きく見る画面で縦に流す配置: 画面の幅に等倍で入る配置のうち、いちばん背の低いもの(本文の列の配置は列の幅に合わせて細く、
+      // 広い画面では左右が空いたまま縦に長く送ることになるため。本文と部品の並びが変わってもよい)。幅に入るものがなければ chooseFit に任せる
+      const lowest = (keys: number[]) => {
+        const fits = keys.filter((i) => cands[i].width <= w - 2 * pad)
+        return fits.length ? fits.reduce((m, i) => (cands[i].height < cands[m].height ? i : m)) : -1
       }
-      if (!overlay) sameLayout.set(all.src, (sameLayout.get(all.src) ?? new Map()).set(layoutKey, KEYS[f.index]))
+      const vertical = lowest(KEYS.map((_, i) => i).filter((i) => i !== R))
+      const one = (i: number): Fit => ({ ...chooseFit([cands[i]], w, opts), index: i })
+      let f: Fit
+      if (wide) f = one(R)
+      else if (overlay === null) f = chooseLayout(cands, w, opts)
+      else {
+        // 「自動」では、横に流す配置で全体が読める大きさで入るならそれを選ぶ。入らなければ縦に流す配置のうちいちばん背の低いものを上端から見せ、縦に送って読む
+        // (横に流す配置を等倍で左端から見せると、図の左の一部しか見えない)
+        const across = one(R)
+        f = orient === "auto" && across.whole ? across : vertical >= 0 ? one(vertical) : chooseFit(cands, w, opts)
+      }
       const d = KEYS[f.index]
       const ext = all[d].ext
       const left = (wide || d === "RIGHT") && ext.w * f.scale > w
@@ -2079,14 +2081,15 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
         orientWas.current = orient
       }
       setDir(d)
-      // 自動で横を選んだときも、拡大縮小で文書の中の配置に戻せるよう、組み替えの基準は文書の中の配置にする
-      baseKey.current = wide ? null : d === "RIGHT" && k >= 0 && k !== R ? KEYS[k] : d
+      // 自動で横を選んだときも、拡大縮小で縦に流す配置に戻せるよう、組み替えの基準は縦に流す配置にする
+      baseKey.current = wide ? null : d === "RIGHT" && overlay !== null && vertical >= 0 ? KEYS[vertical] : d
       decidedZoom.current = f.scale
       first.current = f
       setWheelPan(overlay !== null && (!f.whole || left) ? { ext, x: left, y: !f.whole && (ext.h - 2 * EXT_PAD) * f.scale > f.frameH } : null)
       // 高さを変えてから(次のフレームで)最初の見え方にする
       setHeight(f.frameH)
-      frame = requestAnimationFrame(() => requestAnimationFrame(() => initial(ext, f.scale, f.frameH, left)))
+      // 大きく見る画面の横に流す配置は、上に詰めて見せる(横長の図を上下の真ん中に置くと、上に大きな空きができ、下の操作の帯から離れる)
+      frame = requestAnimationFrame(() => requestAnimationFrame(() => initial(ext, f.scale, f.frameH, left, overlay !== null && d === "RIGHT")))
     }
     let lastW = wrap.current.clientWidth
     const ro = new ResizeObserver(([e]) => {
@@ -2113,13 +2116,13 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
       ro.disconnect()
       cancelAnimationFrame(frame)
     }
-  }, [all, initial, overlay, rf, layoutKey, wide, orient, capped])
+  }, [all, initial, overlay, rf, wide, orient, capped])
 
   /**
    * 拡大縮小のあとに配置を選び直す。今の倍率で枠に見える範囲(枠の幅・高さ ÷ 倍率)に、縦の配置(最初に選んだ配置)と横に流す配置(RIGHT)の
    * どちらが入るかを見る。片方だけ入ればそれに、両方入れば線を短く・曲がり少なくたどれるほう(wireCost。横が縦の1割増しまでなら横。
    * 縮めて全体を見ている読み手には、横に広い画面を使う配置のほうが追いやすい)に、どちらも入らなければ今のまま。
-   * 大きく見る画面で縦・横を手で選んでいれば選び直さない。文書の中の図と見比べるための配置の記録(sameLayout)は書き換えない。
+   * 大きく見る画面で縦・横を手で選んでいれば選び直さない。
    * 組み替えたら、見えていた所の真ん中にあった部品が同じ所に来るよう図を置き、図が枠からはみ出さないよう寄せる(入る配置にしか組み替えないので、全体が枠に見える)
    */
   const decide = (): boolean => {
