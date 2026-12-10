@@ -1476,6 +1476,8 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
       // 開くのは、図の中身で結果が変わる構成図(中心に合わせる)はすべて、ほかは種類(と図を含むか)ごとに、この組で最初に出てきた1つだけ
       // (オーバーレイの仕組みは種類ごとに同じで、開くたびに部品を描き直すのが重い)。枠の中(サンドボックス)では、この組で最初の文書の最初の部品だけ開く
       if (moves) await step(`spec ${s} expand`, async () => {
+        // 構成図は配置を計算し終えるまで仮の枠(data-capture-busy)で、図の操作のボタンはまだない。枠の中(サンドボックス)では計算が遅れるので、終わるのを待ってから数える
+        await until(() => app.locator("main article [data-capture-busy]").count().then((n) => n === 0), 10000)
         const buttons = app.locator("main article [data-expand]")
         const placed = await app.locator("main article").evaluate((root) => {
           const out = []
