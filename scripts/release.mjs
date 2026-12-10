@@ -1,5 +1,5 @@
 // 版を上げて出す: pnpm release patch|minor|major(または 1.2.3)
-// 版を揃える → CHANGELOG の「次の版」を版の見出しにする → verify → コミット・push → タグ・GitHub リリース → このMacで install.sh → --version を確かめる。
+// 版を揃える → CHANGELOG の「次の版」を版の見出しにする → 全部の確かめ(verify --full)→ コミット・push → タグ・GitHub リリース → このMacで install.sh → --version を確かめる。
 // 手順を1つにまとめるのは、版の付け忘れ・タグだけ忘れ・手元が古いまま、のような漏れをなくすため。
 import { execFileSync } from "node:child_process"
 import { readFileSync, writeFileSync } from "node:fs"
@@ -36,7 +36,8 @@ for (const f of files) writeFileSync(f, readFileSync(f, "utf8").replace(`"versio
 writeFileSync("CHANGELOG.md", log.replace("## 次の版\n", `## 次の版\n\n## ${next}\n`))
 
 try {
-  run("pnpm", ["verify"])
+  // 出す版は全部の確かめで見る(普段の verify は速い確かめで、埋め込みの枠や構成図の全部の幅を外している)
+  run("pnpm", ["verify", "--full"])
 } catch {
   // 版を上げたファイルを元に戻す(残すと、次の実行が「コミットしていない変更」で止まり、手で戻す手間が要った)
   run("git", ["checkout", "--", ...files, "CHANGELOG.md"])

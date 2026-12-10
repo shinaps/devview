@@ -1,16 +1,16 @@
 // 書き出した HTML を実際のブラウザで開き、すべての文書・部品・要素・コードの場所を触って、描画の失敗がないかを確かめる。
 // アーティファクトのような埋め込みの枠(同一オリジンあり/なし)でも同じことをする。
 // pnpm smoke で動く。Chrome は DEVVIEW_CHROME、なければインストール済みの Chrome、Playwright のキャッシュの順に探す。
-// 速く保つ書き方(verify は空いた機械で 30 秒が目安。時間はほぼ CPU で、ページを開くたびのビューア(約 3MB)の読み込みと図の配置が重い):
-// - 確かめは同じ HTML・画面の大きさで開いている既存の組に足す。新しいページは幅・枠・材料が違うときだけ。文書ごとの確かめは smoke.html の中で切り替える(eachDoc)
+// 速く保つ書き方(push の前は速い確かめ: 普段の pnpm verify は空いた機械で 30 秒が目安。release は全部の確かめ: pnpm verify --full・SMOKE_FULL=1):
+// - 時間はほぼ CPU(ページを開くたびのビューア約 3MB の読み込みと図の配置)。確かめは同じ HTML・画面の大きさで開いている組に足し、文書ごとの確かめは smoke.html の中で切り替える(eachDoc)
+// - 埋め込みの枠や、同じ確かめを別の幅・テーマで繰り返す組は full(組) の印を付け、全部の確かめだけで走らせる(速い確かめは外した組の名前を終わりに出す)
 // - 固定の時間で待たない(waitForTimeout)。until / still で条件を見る。再生などの時間は ctx.clock で早送りする
-// - テーマや枠で変わらない確かめ(配置・文字・重なり)は通常の表示のライトだけで行う(checkFrame の layout・moves)
-// - 長い組は分けて jobs に並べる。SMOKE_TIME=1 で組ごとの時間と、時間切れまで待った until が出る
+// - 組は前回の時間の長い順に始まる。SMOKE_TIME=1 で組ごとの時間と、時間切れまで待った until が出る
 import { execFile, execFileSync, spawn } from "node:child_process"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { createServer } from "node:http"
 import { availableParallelism, homedir, tmpdir } from "node:os"
-import { join, resolve } from "node:path"
+import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { crc32, gzipSync } from "node:zlib"
 import { chromium } from "playwright-core"
@@ -905,6 +905,9 @@ await new Promise((r) => server.once("listening", r))
 const base = `http://127.0.0.1:${server.address().port}/`
 
 const browser = await browserReady
+// 全部の確かめ(SMOKE_FULL=1)か、速い確かめ(既定)か。速い確かめで外した組の名前は終わりに出す
+const FULL = process.env.SMOKE_FULL === "1"
+const skipped = []
 // 同時に開くページ(確かめる組)の数。SMOKE_JOBS で変えられる
 const JOBS = Number(process.env.SMOKE_JOBS) || Math.max(2, availableParallelism() - 2)
 
@@ -5780,18 +5783,23 @@ const withClipboard = (fn) => () => {
   clipboardFree = run.catch(() => {})
   return run
 }
+// 組の印: full(組) は全部の確かめ(SMOKE_FULL=1、release の前の pnpm verify --full)だけで走らせる重い組。
+// 速い確かめ(普段の pnpm verify)は、通常の表示のライトと主な幅・テーマだけにして 30 秒に収める。外すのは、埋め込みの枠と、
+// 同じ確かめを別の幅・テーマで繰り返す組(主な幅で見た性質を、ほかの幅でも保つかの確かめ)
+const full = (job) => Object.assign(job, { full: true })
 const jobs = [
   // 全部の文書を1つの組で順に確かめると長いので、文書を分けて別のコンテキストで並べる。通常の表示のライトは全部の部品を大きく見るなど重いので多めに分ける
   // 文書ごとに図の配置を計算し直すのが重いので、全部の文書を開くのは3通りにする(どの確かめをどこで見るかは checkFrame の頭)
-  ...[["top", "light", 8], ["frame(same-origin)", "dark", 2], ["frame(opaque)", "light", 3]].flatMap(([name, scheme, parts]) =>
-    Array.from({ length: parts }, (_, k) => [`${name} ${scheme} ${k + 1}/${parts}`, () => checkFrame(name, frames[name], scheme, k, parts), smokeHtml]),
+  ...[["top", "light", 10], ["frame(same-origin)", "dark", 2], ["frame(opaque)", "light", 3]].flatMap(([name, scheme, parts]) =>
+    Array.from({ length: parts }, (_, k) => (name === "top" ? (x) => x : full)([`${name} ${scheme} ${k + 1}/${parts}`, () => checkFrame(name, frames[name], scheme, k, parts), smokeHtml])),
   ),
   // ゾーンのある材料はすべて見る(文字の確かめの文書と、部品カタログのその場で書いた構成図も)
-  ...["icon.html", "cloudicon.html", "catalog.html"].flatMap((f) => [1440, 1280, 800].map((w) => [`arch ${f} ${w}`, () => checkArch([f, w])])),
-  ...[1440, 1280].flatMap((w) => [0, 1, 2].map((k) => [`arch ${w} ${k + 1}/3`, () => eachDoc("arch", { width: w, height: 1000 }, archDocs.map((f) => join(root, `${f}.json`)), k, 3, (f, page) => checkArch([`${f.split("/").pop().replace(/\.json$/, "")}.html`, w], page)), smokeHtml])),
+  ...["icon.html", "cloudicon.html", "catalog.html"].flatMap((f) => [1440, 1280, 800].map((w) => (w === 1440 ? (x) => x : full)([`arch ${f} ${w}`, () => checkArch([f, w])]))),
+    // 文書ごとの箱の文字・線は、通常の表示の「図の文字」「線のラベル」と重なるので全部の確かめだけ(単独の icon・cloudicon・catalog は速い確かめでも見る)
+  ...[1440, 1280].flatMap((w) => [0, 1, 2].map((k) => full([`arch ${w} ${k + 1}/3`, () => eachDoc("arch", { width: w, height: 1000 }, archDocs.map((f) => join(root, `${f}.json`)), k, 3, (f, page) => checkArch([`${f.split("/").pop().replace(/\.json$/, "")}.html`, w], page)), smokeHtml]))),
   ["saga", checkSaga],
-  ...["saga-bus.html", "saga.html"].flatMap((f) => [1440, 1280].map((w) => [`flow-cover ${f} ${w}`, () => checkFlowCover(f, w)])),
-  ...["sso.html", "saga.html", "saga-bus.html"].flatMap((f) => [1440, 800].map((w) => [`flow-align ${f} ${w}`, () => checkFlowAlign(f, w)])),
+  ...["saga-bus.html", "saga.html"].flatMap((f) => [1440, 1280].map((w) => (w === 1440 ? (x) => x : full)([`flow-cover ${f} ${w}`, () => checkFlowCover(f, w)]))),
+  ...["sso.html", "saga.html", "saga-bus.html"].flatMap((f) => [1440, 800].map((w) => (w === 1440 ? (x) => x : full)([`flow-align ${f} ${w}`, () => checkFlowAlign(f, w)]))),
   ["文法", checkGrammars],
   ["flow-branch", checkFlowBranch],
   // 並びの材料は、箱の文字・線の確かめも広い列の1つだけ
@@ -5801,14 +5809,14 @@ const jobs = [
   }]),
   ["views", checkViews],
   ["画像", withClipboard(checkCapture)],
-  ["画像 枠", withClipboard(checkCaptureFrames)],
+  full(["画像 枠", withClipboard(checkCaptureFrames)]),
   ["画像 CLI", checkImageCli],
-  ["orient", checkOrient],
-  ["zoom-relayout", checkZoomRelayout],
+  full(["orient", checkOrient]),
+  full(["zoom-relayout", checkZoomRelayout]),
   ["serve", checkServe],
   ["runbook", withClipboard(checkRunbook)],
   ["order-history", checkOrderHistory],
-  ...[[1440, "light"], [1440, "dark"], [800, "light"]].map((w) => [`box-diagrams ${w.join(" ")}`, () => checkBoxDiagrams(w)]),
+  ...[[1440, "light"], [1440, "dark"], [800, "light"]].map((w, k) => (k ? full : (x) => x)([`box-diagrams ${w.join(" ")}`, () => checkBoxDiagrams(w)])),
   ["migration", checkMigration],
   ["infra", checkInfra],
   ["decide", checkDecide],
@@ -5817,44 +5825,64 @@ const jobs = [
   ["api-migration", checkApiMigration],
   ["data", checkData],
   ["積み上げ", checkStacked],
-  ["ウォーターフォール dark", () => checkWaterfall("dark")],
+  full(["ウォーターフォール dark", () => checkWaterfall("dark")]),
   // catalog.html を同じ大きさで見る確かめは1つのページで順に(ER 図の確かめは別の HTML へ移るので最後)
   ["catalog 1440: metric・layout・er", onCatalog({ width: 1440, height: 900 }, [checkMetrics, checkLayout, checkErLayout])],
   ["catalog 1280: ウォーターフォール light・量と木の図・書き方・レーン", onCatalog({ width: 1280, height: 900 }, [(p) => checkWaterfall("light", p), (p) => checkFigures({ browser, base, failures, until }, 1280, p), checkWriter, (p) => checkLanes(1280, p)])],
-  ["catalog 800: 量と木の図・レーン", onCatalog({ width: 800, height: 900 }, [(p) => checkFigures({ browser, base, failures, until }, 800, p), (p) => checkLanes(800, p)])],
-  ...["light", "dark"].map((c) => [`しきい値 ${c}`, () => checkThreshold(c)]),
-  ...[1440, 1280, 800].map((w) => [`gateway ${w}`, () => checkGateway(w)]),
-  ...[[1280, 1], [800, 1], [1920, 2]].map((w) => [`グラフ ${w.join(" ")}`, () => checkChart(w)]),
-  ...[[1280, 1], [1920, 1], [2560, 1], [3840, 1], [1920, 1.5], [1920, 2]].map((w) => [`幅 ${w.join(" ")}`, () => checkWidth(w), smokeHtml]),
-  ...[[1280, 1], [1920, 1.5], [1920, 2]].map((w) => [`文字 ${w.join(" ")}`, () => checkText("text.html", w)]),
+  full(["catalog 800: 量と木の図・レーン", onCatalog({ width: 800, height: 900 }, [(p) => checkFigures({ browser, base, failures, until }, 800, p), (p) => checkLanes(800, p)])]),
+  ...["light", "dark"].map((c, k) => (k ? full : (x) => x)([`しきい値 ${c}`, () => checkThreshold(c)])),
+  ...[1440, 1280, 800].map((w, k) => (k ? full : (x) => x)([`gateway ${w}`, () => checkGateway(w)])),
+  ...[[1280, 1], [800, 1], [1920, 2]].map((w, k) => (k ? full : (x) => x)([`グラフ ${w.join(" ")}`, () => checkChart(w)])),
+  ...[[1280, 1], [1920, 1], [2560, 1], [3840, 1], [1920, 1.5], [1920, 2]].map((w, k) => (k ? full : (x) => x)([`幅 ${w.join(" ")}`, () => checkWidth(w), smokeHtml])),
+  ...[[1280, 1], [1920, 1.5], [1920, 2]].map((w, k) => (k ? full : (x) => x)([`文字 ${w.join(" ")}`, () => checkText("text.html", w)])),
   ["文字 catalog", () => checkText("catalog.html", [1280, 1])],
   ["flow-continue", checkFlowContinue],
-  ...[1440, 700].map((w) => [`flow-follow sso ${w}`, () => checkFlowFollow("sso.html", "F-1", w)]),
+  ...[1440, 700].map((w, k) => (k ? full : (x) => x)([`flow-follow sso ${w}`, () => checkFlowFollow("sso.html", "F-1", w)])),
   // 構成図の最初の見え方は、画面の大きさごとに材料を4つの組に分け、それぞれ smoke.html の中で文書を切り替えて見る
-  ...[[1440, 600], [800, 1000]].flatMap(([w, h]) => [0, 1, 2, 3].map((k) => [`arch-fit ${w}x${h} ${k + 1}/4`, () => eachDoc("arch-fit", { width: w, height: h }, fitFiles, k, 4, (f, page) => checkArchFit([f, w, h], page)), smokeHtml])),
+  // 文書ごとに切り替えて見るので重く、全部の確かめだけ(凡例・置き換え先の札・説明の吹き出しは、ここでしか出ない)
+  ...[[1440, 600], [800, 1000]].flatMap(([w, h]) => [0, 1, 2, 3].map((k) => full([`arch-fit ${w}x${h} ${k + 1}/4`, () => eachDoc("arch-fit", { width: w, height: h }, fitFiles, k, 4, (f, page) => checkArchFit([f, w, h], page)), smokeHtml]))),
 ]
 {
   // SMOKE_ONLY=<正規表現> で、名前の合う組だけを走らせる(遅い所・落ちる所を調べるため。全部を見たかの確かめは落ちる)
+  // 速い確かめでは、全部の確かめだけの組を外す(全部の確かめだけの組を調べるときは SMOKE_FULL=1 SMOKE_ONLY=...)
+  if (!FULL) jobs.splice(0, jobs.length, ...jobs.filter((j) => !j.full || (skipped.push(j[0]), false)))
   if (process.env.SMOKE_ONLY) jobs.splice(0, jobs.length, ...jobs.filter(([l]) => new RegExp(process.env.SMOKE_ONLY).test(l)))
+  // 前回かかった時間の長い組から始める。並べた順のままだと、後ろにある長い組が最後に1つだけ残り、その間ほかが空く。
+  // 時間は組の名前ごとに覚える(組を足しても書き換える所がない。初めての組は 0 秒として最後に回す)
+  const timesFile = join(root, "node_modules/.cache/devview-smoke-times.json")
+  const times = (() => {
+    try {
+      return JSON.parse(readFileSync(timesFile, "utf8"))
+    } catch {
+      return {}
+    }
+  })()
+  jobs.sort((a, b) => (times[b[0]] ?? 0) - (times[a[0]] ?? 0))
   let next = 0
   const worker = async () => {
     while (next < jobs.length) {
       // 組は、開く HTML の書き出し(既定は全部の書き出しと check)を待ってから始める
       const [label, fn, ready = prep] = jobs[next++]
       await ready
+      const t = performance.now()
       await timed(label, fn)
+      times[label] = Math.round(performance.now() - t)
     }
   }
   await Promise.all(Array.from({ length: JOBS }, worker))
+  mkdirSync(dirname(timesFile), { recursive: true })
+  writeFileSync(timesFile, JSON.stringify(times))
   await Promise.all([prep, cwdCheck])
 }
 
+// 構成図の最初の見え方(arch-fit、全部の確かめだけ)でしか見ない部品。速い確かめでは「出てこなかった」にしない
+const archFitOnly = new Set(["legend", "replaced", "tip"])
 if (!fitSeen.oneSided) failures.push("[diff] 追加だけ・削除だけの差分が見つからない(左右に並ぶことを確かめられていない)")
 if (!diffSeen.more) failures.push("[diff] 折り返さない表示で横にはみ出している差分の枠が見つからない(続きの印を確かめられていない)")
 if (!fitSeen.doc) failures.push("[diff] 最初の表示の差分の見出しが見つからない(境目と行の頭を確かめられていない)")
 if (!fitSeen.overlay) failures.push("[diff] 大きく見た差分の見出しが見つからない(境目と行の頭を確かめられていない)")
 for (const [k, what] of Object.entries({ chain: "短い経路の API の1行の流れ", graph: "分岐のある API の手順図", same: "手順図と同じ経路の API の1行の流れとリンク", sameApi: "前の API と同じ経路の API のリンク", count: "再生前の手順図の「N手順」", must: "手順図の線のラベルの must の印", follow: "再生で次へ進めたときの吹き出しへのスクロール", steps: "再生していない手順図の手順のラベル", loop: "自分自身への手順のループ", down: "障害の部品の札", degraded: "劣化の部品の札", legend: "構成図の状態の凡例", replaced: "削除した部品の置き換え先の札", tip: "構成図の部品の説明の吹き出し" }))
-  if (!seen.has(k)) failures.push(`[部品] ${what}がどの文書にも出てこず、確かめられなかった`)
+  if (!seen.has(k) && (FULL || !archFitOnly.has(k))) failures.push(`[部品] ${what}がどの文書にも出てこず、確かめられなかった`)
 
 await browser.close()
 server.close()
@@ -5865,4 +5893,5 @@ if (failures.length) {
   for (const f of [...new Set(failures)].slice(0, 40)) console.error("  " + f)
   process.exit(1)
 }
-console.log("✓ スモークテスト: すべての文書・部品・要素・コードを通常の表示と埋め込みの枠(ライト/ダーク)で開け、serve での編集中の保存でも落ちなかった")
+if (skipped.length) console.log(`✓ スモークテスト(速い確かめ): 通常の表示のライトと主な幅・テーマで通った。外した組(SMOKE_FULL=1 で走る): ${skipped.join("・")}`)
+else console.log("✓ スモークテスト: すべての文書・部品・要素・コードを通常の表示と埋め込みの枠(ライト/ダーク)で開け、serve での編集中の保存でも落ちなかった")
