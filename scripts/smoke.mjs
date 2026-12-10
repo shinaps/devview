@@ -12,6 +12,7 @@ import { chromium } from "playwright-core"
 import { allBlocks, chartAxisKind, chartTimes, docProse, flowScenes, ganttSchedule, ganttShown, gitCommits, Kind, limitSeries, metricTrend, parseDoc, quantity, Spec, timelineTimes, timingRange, timingSegments, unitMismatch, validate, waterfallBars } from "../packages/schema/src/index.ts"
 import { grammarsFor } from "../packages/cli/src/highlight.ts"
 import { catalogItems } from "./catalog-doc.ts"
+import { checkFigures, figureSchemaChecks } from "./smoke-figures.mjs"
 
 const root = resolve(fileURLToPath(import.meta.url), "../..")
 const dir = mkdtempSync(join(tmpdir(), "devview-smoke-"))
@@ -500,6 +501,9 @@ await Promise.all([
   const quiet = run(spec, doc.replace("```devview Q-1 Q-2 Q-3\n```", "Q-1 と Q-2 と Q-3 を決めてください。"))
   if (quiet.warnings.some((w) => /Q-2|Q-3/.test(w.message) && w.message.includes("文書に出てきません"))) fail(`地の文に書いた Q-2 を、文書に出てこないと check が知らせる(${quiet.warnings.map((w) => w.message).join(" / ")})`)
 }
+
+// 量と木の図の読み方と check(描かれ方はカタログの見本で checkFigures が確かめる)
+figureSchemaChecks((m) => failures.push(`[量と木の図] ${m}`))
 
 // 書き手が手引きだけで書く書き方: 時系列の段階の札、しきい値の系列、トレースの単位、見出しへのリンク、同じ形の部品の数
 {
@@ -4835,6 +4839,7 @@ const jobs = [
   ["書き方", checkWriter],
   ["積み上げ", checkStacked],
   ...[1280, 800].map((w) => [`レーン ${w}`, () => checkLanes(w)]),
+  ...[1280, 800].map((w) => [`量と木の図 ${w}`, () => checkFigures({ browser, base, failures, until }, w)]),
   ...["light", "dark"].map((c) => [`ウォーターフォール ${c}`, () => checkWaterfall(c)]),
   ...["light", "dark"].map((c) => [`しきい値 ${c}`, () => checkThreshold(c)]),
   ...[1440, 1280, 800].map((w) => [`gateway ${w}`, () => checkGateway(w)]),

@@ -1,0 +1,177 @@
+import { sankeyLayers, type Figure } from "@shinaps/devview-schema"
+import { useState } from "react"
+import { useOverlayHeight } from "@/lib/overlay"
+import { cn } from "@/lib/utils"
+import { FONT, rem, useFontsVersion } from "../../lib/measure"
+import { color, FRAME, LINE, Lines, linesWidth, pct, Tip, TipRow, useTip, useWidth, withUnit, wrapLabel } from "./common"
+
+type S = Extract<Figure, { kind: "sankey" }>
+
+/** 節の棒の幅と、ラベルと棒の間 */
+const NODE_W = rem(0.75)
+const LABEL_PAD = rem(0.375)
+/** 同じ列の節どうしの間。ラベルの高さより狭くはしない(下で節ごとの枠をラベルの高さ以上にとる) */
+const NODE_GAP = rem(0.75)
+
+/**
+ * サンキー(```sankey)。「元 | 先 | 量」の流れを、左から右への帯で描く。帯の太さと節の棒の高さは量に比例させる(全部の列で同じ比)。
+ * 列は、元のない節を左端、行き先のない節を右端にそろえ、間は元の列の次。列の中の並びは、元の高さの重み付きの平均で並べ替えて交差を減らす。
+ * ラベル(名前と量)はすべて棒の右に置く(右端の列の分は右の余白を取る)。左右の列のラベルが同じ隙間に入って重ならないように。
+ * 同じ列の中では、節ごとにラベルの高さ以上の枠をとるので、細い節が続いてもラベルは重ならない。
+ * 帯と棒に指を置くと、量と、元から出る量の中の割合が出る
+ */
+export function Sankey({ f }: { f: S }) {
+  useFontsVersion()
+  const { box, tip, show, hide } = useTip()
+  const W = useWidth(box)
+  const overlay = useOverlayHeight()
+  const [hot, setHot] = useState<string | null>(null)
+  const { nodes, layer, kept } = sankeyLayers(f.links)
+  const cols = Math.max(...nodes.map((n) => layer.get(n)!)) + 1
+  const ins = (n: string) => kept.filter((l) => l.to === n).reduce((a, l) => a + l.value, 0)
+  const outs = (n: string) => kept.filter((l) => l.from === n).reduce((a, l) => a + l.value, 0)
+  const val = (n: string) => Math.max(ins(n), outs(n))
+  // ラベルの幅: 列の間から棒とラベルの余白を引いた幅。右端の列のラベルは右の余白に入れる(余白は幅の1/4まで)
+  const labelText = (n: string) => [n, withUnit(val(n), f.unit)]
+  const lastNodes = nodes.filter((n) => layer.get(n) === cols - 1)
+  const wide = (n: string) => linesWidth(labelText(n), FONT.sm, 500)
+  const right = Math.min(Math.max(rem(4), ...lastNodes.map(wide)) + LABEL_PAD, W / 4)
+  const step = cols > 1 ? (W - right - NODE_W) / (cols - 1) : 0
+  const labelMax = Math.max(rem(4), (cols > 1 ? step - NODE_W : right) - LABEL_PAD * 2)
+  const lastMax = right - LABEL_PAD
+  const label = (n: string) => {
+    const max = layer.get(n) === cols - 1 ? lastMax : labelMax
+    const name = wrapLabel(n, max, FONT.sm, 500)
+    return { name, value: wrapLabel(withUnit(val(n), f.unit), max, FONT.sm, 400) }
+  }
+  const labelOf = new Map(nodes.map((n) => [n, label(n)]))
+  const lh = (n: string) => (labelOf.get(n)!.name.length + labelOf.get(n)!.value.length) * LINE
+  // 列ごとの節。最初は書いた順、そのあと左の元の高さの平均で2回並べ替える
+  const byCol = [...Array(cols).keys()].map((c) => nodes.filter((n) => layer.get(n) === c))
+  // 量の比: 一番量の多い列が、決めた高さに入る比。列の節の数ぶんの間は先に引く
+  const target = overlay === null ? Math.max(rem(14), Math.min(rem(24), W * 0.4)) : Math.max(rem(14), overlay - rem(5))
+  const k = Math.min(...byCol.map((ns) => (target - (ns.length - 1) * NODE_GAP) / Math.max(1e-9, ns.reduce((a, n) => a + val(n), 0))))
+  const h = (n: string) => Math.max(1, val(n) * k)
+  const slot = (n: string) => Math.max(h(n), lh(n))
+  const y = new Map<string, number>()
+  const stack = (ns: string[]) => {
+    let acc = 0
+    for (const n of ns) {
+      y.set(n, acc + (slot(n) - h(n)) / 2)
+      acc += slot(n) + NODE_GAP
+    }
+    return acc - NODE_GAP
+  }
+  byCol.forEach(stack)
+  for (let pass = 0; pass < 2; pass++)
+    for (let c = 1; c < cols; c++) {
+      const center = (n: string) => {
+        const src = kept.filter((l) => l.to === n)
+        const w = src.reduce((a, l) => a + l.value, 0)
+        return w ? src.reduce((a, l) => a + (y.get(l.from)! + h(l.from) / 2) * l.value, 0) / w : y.get(n)!
+      }
+      byCol[c].sort((p, q) => center(p) - center(q))
+      stack(byCol[c])
+    }
+  const heights = byCol.map((ns) => ns.reduce((a, n) => a + slot(n), 0) + (ns.length - 1) * NODE_GAP)
+  const H = Math.max(...heights) + rem(1)
+  // 列ごとに縦の真ん中にそろえる
+  byCol.forEach((ns, c) => ns.forEach((n) => y.set(n, y.get(n)! + (H - heights[c]) / 2)))
+  const x = (n: string) => layer.get(n)! * step
+  const colorOf = new Map(byCol.flat().map((n, i) => [n, color(i)]))
+  // 帯の端の位置: 元では行き先の高さの順、先では元の高さの順に、上から積む
+  const outY = new Map<string, number>()
+  const inY = new Map<string, number>()
+  const yc = (n: string) => y.get(n)! + h(n) / 2
+  const sorted = [...kept].sort((a, b) => yc(a.to) - yc(b.to) || yc(a.from) - yc(b.from))
+  const bands = sorted.map((l) => {
+    const w = l.value * k
+    const y0 = (outY.get(l.from) ?? y.get(l.from)!) + w / 2
+    outY.set(l.from, y0 + w / 2)
+    return { l, w, y0, y1: 0 }
+  })
+  for (const b of [...bands].sort((p, q) => yc(p.l.from) - yc(q.l.from) || yc(p.l.to) - yc(q.l.to))) {
+    b.y1 = (inY.get(b.l.to) ?? y.get(b.l.to)!) + b.w / 2
+    inY.set(b.l.to, b.y1 + b.w / 2)
+  }
+  const unit = f.unit
+  return (
+    <figure data-figure="sankey" className={cn(FRAME, "px-4 pt-3 pb-2")}>
+      <div ref={box} className="relative" onPointerLeave={() => (hide(), setHot(null))}>
+        <svg width={W} height={H} role="img" aria-label="流れの量のサンキー図" className="block">
+          {bands.map((b, i) => {
+            const x0 = x(b.l.from) + NODE_W
+            const x1 = x(b.l.to)
+            const mx = (x0 + x1) / 2
+            const on = hot === null || hot === b.l.from || hot === b.l.to || hot === `${i}`
+            return (
+              <path
+                key={i}
+                data-sankey-link={`${b.l.from}→${b.l.to}`}
+                data-value={b.l.value}
+                d={`M${x0},${b.y0}C${mx},${b.y0} ${mx},${b.y1} ${x1},${b.y1}`}
+                fill="none"
+                stroke={colorOf.get(b.l.from)}
+                strokeOpacity={on ? 0.4 : 0.12}
+                strokeWidth={Math.max(1, b.w)}
+                onPointerEnter={(e) => {
+                  setHot(`${i}`)
+                  show(
+                    e,
+                    <>
+                      <TipRow c={colorOf.get(b.l.from)} strong>
+                        {b.l.from} → {b.l.to}
+                      </TipRow>
+                      <div>
+                        {withUnit(b.l.value, unit)}({b.l.from} から出る量の {pct(b.l.value / outs(b.l.from))})
+                      </div>
+                    </>,
+                  )
+                }}
+              />
+            )
+          })}
+          {nodes.map((n) => (
+            <rect
+              key={n}
+              data-sankey-node={n}
+              data-value={val(n)}
+              x={x(n)}
+              y={y.get(n)}
+              width={NODE_W}
+              height={h(n)}
+              rx={2}
+              fill={colorOf.get(n)}
+              onPointerEnter={(e) => {
+                setHot(n)
+                show(
+                  e,
+                  <>
+                    <TipRow c={colorOf.get(n)} strong>
+                      {n}
+                    </TipRow>
+                    {ins(n) > 0 && <div>入る量: {withUnit(ins(n), unit)}</div>}
+                    {outs(n) > 0 && <div>出る量: {withUnit(outs(n), unit)}</div>}
+                  </>,
+                )
+              }}
+            />
+          ))}
+          {nodes.map((n) => {
+            const lb = labelOf.get(n)!
+            const top = yc(n) - lh(n) / 2
+            const tx = x(n) + NODE_W + LABEL_PAD
+            // 帯の上に重なっても読めるよう、文字の周りを面の色で縁取る
+            return (
+              <g key={n} data-sankey-label={n} className="pointer-events-none [paint-order:stroke] stroke-panel [stroke-linejoin:round] [stroke-width:4px]">
+                <Lines lines={lb.name} x={tx} y={top + LINE / 2} className="fill-ink text-sm font-medium" />
+                <Lines lines={lb.value} x={tx} y={top + LINE / 2 + lb.name.length * LINE} className="fill-muted-foreground text-sm tabular-nums" />
+              </g>
+            )
+          })}
+        </svg>
+        <Tip tip={tip} width={W} />
+      </div>
+    </figure>
+  )
+}

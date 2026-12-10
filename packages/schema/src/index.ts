@@ -3,6 +3,9 @@ import { Activity, checkDiagrams, ClassModel, diagramAttachables, RequirementDia
 export * from "./diagrams.ts"
 import { isLane, LANE_TYPES, laneAttachments, laneWarnings, parseLane, type LaneBlock } from "./lanes.js"
 export * from "./lanes.js"
+import { isFigureLang, parseFigure, type Figure, type FigureIssue } from "./figures.ts"
+
+export * from "./figures.ts"
 
 /**
  * 設計スペックのスキーマ。ビューアと CLI の両方がこれを使う。
@@ -956,6 +959,8 @@ export type DocBlock =
   | { type: "trace"; spans: Span[]; bad: number[]; line: number }
   | { type: "compare"; heads: string[]; sides: string[]; parts: DocBlock[][]; closedBy?: string; line: number }
   | LaneBlock
+  // 量と木の図(```mindmap・```pie など。figures.ts)。書き間違いは読むときに issues に集める
+  | { type: "figure"; figure: Figure; issues: FigureIssue[]; line: number }
 export type StateEdge = { from: string; to: string; label: string }
 /** 時系列の行。phase は検知・判断・対処・復旧のような段階の札(書き手が段階の始まりの行にだけ書く) */
 export type TimelineItem = { at: string; phase?: string; text: string }
@@ -1368,6 +1373,7 @@ export function parseDoc(md: string, base = 0): DocBlock[] {
     else if (lang === "stats") out.push({ type: "stats", line, items: parseStats(body) })
     else if (lang === "chart") out.push({ type: "chart", line, ...parseChart(body, words) })
     else if (lang === "trace") out.push({ type: "trace", line, ...parseTrace(body) })
+    else if (isFigureLang(lang)) out.push({ type: "figure", line, ...parseFigure(lang, body, words) })
     else if (lang === "compare") {
       const heads = rest.split("|").map((x) => x.trim())
       const at = compareSplit(body)
@@ -2047,6 +2053,7 @@ export function validate(raw: unknown): Validation {
         else need(b.sides[1].trim() !== "", at, "```compare の中を --- の行で左右に分けてください")
       }
       if (b.type === "gantt" || b.type === "journey" || b.type === "kanban" || b.type === "gitgraph" || b.type === "timing") warnings.push(...laneWarnings(b))
+      if (b.type === "figure") for (const x of b.issues) (x.error ? errors : warnings).push({ path: x.line === undefined ? at : `文書 ${b.line + x.line + 1} 行目`, message: x.message })
       // 表の合計の行(最後の行の1列目が「合計」「計」)が、数値の列の和と合うか(ビューアが太字で区切って合計として見せるので、合わないと読み手が誤った合計を信じる)
       if (b.type === "md") {
         const tables: { line: number; rows: string[][] }[] = []
