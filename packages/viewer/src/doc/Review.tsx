@@ -1,6 +1,6 @@
 import { ASPECT_LABEL, parseDoc, ReviewStatus, type Focus, type ReviewStatusKind } from "@shinaps/devview-schema"
 import { cn } from "@/lib/utils"
-import { Card, chipsClass, CodeLocations, ItemHead, itemBody, List, RefChip, RefTag, ReviewCounts, ReviewMark, Row } from "../components/parts"
+import { Card, chipsClass, CodeLocations, ItemHead, itemBody, List, RefChip, RefTag, ReviewMark, Row } from "../components/parts"
 import { useMemo } from "react"
 import { docText, JUMP_EVENT } from "../lib/doc"
 import { REVIEW_LABEL } from "../lib/model"
@@ -26,10 +26,13 @@ export function ReviewList() {
   const ok = r.items.filter((x) => !PROBLEMS.includes(x.status) && !evidence(x))
   return (
     <div data-review-list className="grid gap-3">
-      <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
-        <ReviewCounts items={r.items} />
-        {r.source && <code className="text-xs">{r.source}</code>}
-      </p>
+      {/* 頭には照合したコード(source)だけを出す。状態ごとの件数は文書の頭の要約(ReviewSummary)の1か所で言う
+          (ここにも出すと、押せる件数と押せない件数が同じ見た目で2か所に並ぶ) */}
+      {r.source && (
+        <p data-review-source className="text-sm text-muted-foreground">
+          <code className="text-xs">{r.source}</code>
+        </p>
+      )}
       {rows.length > 0 && (
         <List>
           {rows.map((x) => (
@@ -66,7 +69,7 @@ export function ReviewList() {
 }
 
 /**
- * 照合の件数の要約。文書の題の直下に、書き手が何も書かなくても出す。
+ * 照合の件数の要約。文書の頭(題と要約の後)に、書き手が何も書かなくても出す。
  * 件数が末尾の一覧にしかないと、冒頭の「設計どおり」という文と照合の結果が食い違っても気づけないため。
  * 一覧の頭の件数と同じく、枠と地の色を付けずに状態の印・名前・件数を並べる(色の札を3つ並べると、文書の頭でいちばん強い飾りになる)。
  * 違う・未実装が1件以上あるときだけ、件数を状態の色の太字にする。件数を押すと結果の一覧(```devview review)のその状態の最初の行へ移る
@@ -125,26 +128,27 @@ function showItem(st: ReviewStatusKind) {
 }
 
 /**
- * 見るべき所1件のカード(題・観点・理由・決めてほしいこと・関係する要素・コード)。見出しは判断・影響のカードと同じ形。
+ * 見るべき所1件のカード(題・決めてほしいこと・理由・関係する要素・コード)。見出しは判断・影響のカードと同じ形。
  * 観点は右端の字だけにする(枠とアイコンの札にすると、題より先に目に入る)。
- * 決めてほしいことは、未決事項・囲みと同じくオレンジの「決めてほしいこと」の字に続けて書く(塗りやアイコンで別の見た目にしない)
+ * 決めてほしいこと(ask)があるカードは、未決事項と同じく ID をオレンジにし(系全体で「読み手が決める番」の印)、ask の文を題のすぐ下に本文の色で置く
+ * (題=何の話、ask=何を決めるか、why=根拠、の順)。カードの中に「決めてほしいこと」の字は置かない
+ * (節の見出し・オレンジの ID と同じことを、カードごとに繰り返すことになる)
  */
 export function FocusCard({ f }: { f: Focus }) {
   return (
     <Card data-ref={f.id}>
-      <ItemHead id={f.id} aside={<span data-aspect className="flex h-6 flex-none items-center text-sm text-muted-foreground">{ASPECT_LABEL[f.aspect]}</span>}>
+      <ItemHead id={f.id} tone={f.ask ? "warn" : undefined} aside={<span data-aspect className="flex h-6 flex-none items-center text-sm text-muted-foreground">{ASPECT_LABEL[f.aspect]}</span>}>
         {f.title}
       </ItemHead>
       <div className={cn(itemBody, "grid gap-3 text-sm")}>
-        {f.why && (
-          <p className="text-muted-foreground">
-            <Prose text={f.why} />
+        {f.ask && (
+          <p data-ask className="text-base leading-relaxed">
+            {f.ask}
           </p>
         )}
-        {f.ask && (
-          <p data-ask>
-            <span className="mr-2 font-semibold text-mod">決めてほしいこと</span>
-            {f.ask}
+        {f.why && (
+          <p data-why className="text-muted-foreground">
+            <Prose text={f.why} />
           </p>
         )}
         {f.targets.length > 0 && (
@@ -155,12 +159,8 @@ export function FocusCard({ f }: { f: Focus }) {
           </div>
         )}
       </div>
-      {/* コードは幅を使うので、ID の列を空けずに左端から */}
-      {f.code.length > 0 && (
-        <div className="px-4.5 pb-4">
-          <CodeLocations code={f.code} />
-        </div>
-      )}
+      {/* コードは幅を使うので、ID の列を空けずにカードの左右の端まで広げ、カードの下の端で終える(枠の中に枠を重ねない) */}
+      <CodeLocations code={f.code} bare />
     </Card>
   )
 }

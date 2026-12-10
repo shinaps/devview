@@ -4,7 +4,7 @@ import { Braces, CircleHelp, Copy, Database, Hash, Layers, Lightbulb, TextSearch
 import { DIAGRAM_ICON } from "../doc/BoxDiagrams"
 import { CommandDialog, Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command"
 import { jumpToHeading, outline } from "../lib/doc"
-import { KIND, type Model, type RefKind } from "../lib/model"
+import { impactFacts, KIND, type Model, type RefKind } from "../lib/model"
 import { useSpecData, useUI } from "../lib/store"
 import { KindGlyph } from "./parts"
 import { selectStep } from "./FlowSteps"
@@ -262,7 +262,9 @@ export function CommandPalette({ open, onOpenChange, returnTo }: { open: boolean
                   // 中身の文は、要素の ID だけの値(手順の from・to の「dlq」など)と文の中の [[ID]] を表示名にして出す。引くときは ID のままでも当たる
                   // 前の図を元に差だけを書いた図(base)は、元の図から引き継いだ列名でも引けるよう、差を重ねた後のテーブルも入れる
                   const raw = texts([model.raw.get(r.id), ...(view?.ids ?? []).map((id) => model.raw.get(id)), view?.base ? viewTables(model.spec, view) : undefined])
-                  const more = raw.map((t) => shown(t, model))
+                  // 影響は、カードに出る性質の文(「元に戻せない」「費用・負荷が増える」)でも引けるようにする(データの値は reversible: "no" のような記号なので、そのままでは引けない)
+                  const impact = g.kind === "impact" ? model.impacts.get(r.id) : undefined
+                  const more = [...raw.map((t) => shown(t, model)), ...(impact ? impactFacts(impact).map((f) => f.text) : [])]
                   // 名前に当たらず中身の文に当たったときは、当たった文を下に出す(なぜ候補に出たのか分かるように)
                   const inner = needle && !`${text} ${r.id}`.toLowerCase().includes(needle) ? more.find((t) => t.toLowerCase().includes(needle)) : undefined
                   return (
