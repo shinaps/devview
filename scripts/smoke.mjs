@@ -2490,7 +2490,9 @@ const checkRunbook = async () => {
   const app = fpage.frameLocator("iframe")
   await app.locator("main article").first().waitFor({ timeout: 10000 }).catch(() => {})
   await app.locator('main [data-block="code"] [data-copy-code]').first().click().catch(() => {})
-  const fstatus = await app.locator('main [data-block="code"] [data-copy-status]').first().textContent().catch(() => "")
+  // 知らせはコピー(か選択)を終えてから出るので、出るまで待つ
+  let fstatus = ""
+  await until(async () => /コピーしました|選択しました/.test((fstatus = await app.locator('main [data-block="code"] [data-copy-status]').first().textContent())))
   if (!/コピーしました|選択しました/.test(fstatus)) fail(`サンドボックスの枠でコピーのボタンを押しても知らせが出ない(${fstatus})`)
   await app.getByRole("checkbox", { name: "ワーカーを止める" }).click().catch(() => {})
   if (!(await app.getByRole("checkbox", { name: "ワーカーを止める" }).isChecked().catch(() => false))) fail("サンドボックスの枠でチェックリストを押してもチェックされない")
@@ -4000,12 +4002,14 @@ const checkLanding = async () => {
         const end = main.scrollTop + main.clientHeight >= main.scrollHeight - 2
         return (a.top >= box.top - 1 && a.top <= box.top + 120) || (end && r.top >= box.top && r.top < box.bottom)
       }, sel),
-    )
+    5000)
   const key = process.platform === "darwin" ? "Meta+k" : "Control+k"
 
   await page.goto(base + "saga.html")
   await page.locator("main article").first().waitFor({ timeout: 10000 }).catch(() => {})
   await page.evaluate(() => document.fonts.ready)
+  // 図の配置が済むまで待つ(済む前に送ると、後から図の高さが変わって、着いた所がずれる)
+  await until(() => page.locator("main").evaluate((m) => !!m.querySelector(".react-flow") && !m.querySelector(".react-flow.invisible")), 10000)
   // 文の中のチップ
   await page.locator('main article p button[data-copy="processed_events"]').first().click().catch(() => fail("文の中のチップ processed_events を押せない"))
   if (!(await arrived('[data-ref="processed_events"]'))) fail("文の中のチップで移った先が、画面の上端の近くに着かないか、着いた印がない")
