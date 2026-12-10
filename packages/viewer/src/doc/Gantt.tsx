@@ -66,8 +66,10 @@ export function Gantt({ gantt }: { gantt: GanttData }) {
   const days = Math.max(1, Math.round((to - from) / DAY))
   const labelW = Math.min(LABEL_MAX, Math.max(LABEL_MIN, ...gantt.tasks.map((t) => textWidth(t.name, FONT.sm, 400) + rem(2.75)), ...gantt.tasks.map((t) => textWidth(t.section, FONT.sm, 600) + rem(1))))
   // 横の余白(枠の px-4)と名前の列を除いた幅に、日付の範囲を広げる。下限より狭くなるなら下限で止める(横にスクロールする)
-  const dayW = Math.max(MIN_DAY, (W - labelW - rem(1)) / days)
-  const tlW = Math.round(dayW * days)
+  // 右端に、マイルストーンの印(斜めにした四角の半分)が日の幅より出る分の余白を取る(最後の日のマイルストーンが枠で切れないように)
+  const tail = rem(0.75)
+  const dayW = Math.max(MIN_DAY, (W - labelW - tail - rem(1)) / days)
+  const tlW = Math.round(dayW * days + tail)
   const x = (t: number) => ((t - from) / DAY) * dayW
   const ticks = useMemo(() => {
     const out: { t: number; label: string; month?: string }[] = []
@@ -86,6 +88,8 @@ export function Gantt({ gantt }: { gantt: GanttData }) {
     const w = textWidth(t.month!, FONT.fine, 500) + rem(0.5)
     return x(t.t) + w <= tlW && (!a[i + 1] || x(a[i + 1].t) - x(t.t) >= w)
   })
+  // 日ごとの目盛りは日の真ん中、週・月の目盛りはその日の始まりに置く
+  const tickX = (t: number) => x(t) + (dayW >= DAY_TICKS ? dayW / 2 : 0)
   const ys = useRowCenters(grid, "[data-gantt-row]", [rows, W, tlW])
   const rowY = (i: number) => ys[rows.findIndex((r) => r.kind === "task" && r.i === i)]
   const byName = new Map(gantt.tasks.map((t, i) => [t.name, i]))
@@ -102,8 +106,9 @@ export function Gantt({ gantt }: { gantt: GanttData }) {
               {t.month}
             </span>
           ))}
-          {ticks.filter((t) => t.label).map((t) => (
-            <span key={t.t} data-gantt-tick={t.t} className="absolute bottom-1 -translate-x-1/2 whitespace-nowrap" style={{ left: x(t.t) + (dayW >= DAY_TICKS ? dayW / 2 : 0) }}>
+          {/* 目盛りの文字は線の真ん中に置くので、軸の両端からはみ出す目盛り(軸の終わりの日など)は文字を出さない */}
+          {ticks.filter((t) => t.label && Math.abs(tickX(t.t) - tlW / 2) + textWidth(t.label, FONT.fine, 400) / 2 <= tlW / 2).map((t) => (
+            <span key={t.t} data-gantt-tick={t.t} className="absolute bottom-1 -translate-x-1/2 whitespace-nowrap" style={{ left: tickX(t.t) }}>
               {t.label}
             </span>
           ))}

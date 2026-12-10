@@ -4031,8 +4031,8 @@ const checkLanes = async (width) => {
   const gantt = page.locator('main article [data-block="gantt"]').first()
   await gantt.hover()
   await gantt.locator("[data-expand]").click({ timeout: 3000 }).catch(() => fail("ガントの大きく見るボタンが押せない"))
-  const n = await page.locator("[data-overlay] [data-gantt-dep]").count()
-  if (!n) fail("大きく見たガントに依存の矢印が描かれない")
+  // 大きく見る画面は枠の高さを測ってから中身を描くので、出るのを待つ
+  await page.locator("[data-overlay] [data-gantt-dep]").first().waitFor({ timeout: 3000 }).catch(() => fail("大きく見たガントに依存の矢印が描かれない"))
   await ctx.close()
 }
 
