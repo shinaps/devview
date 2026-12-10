@@ -583,6 +583,11 @@ const MARKS: Record<string, [string, string]> = {
   "✗": ["text-err", "なし"],
   "×": ["text-err", "なし"],
   "△": ["text-mod", "一部"],
+  // 当てはまらない所は灰色にする。✗ を「なし」と「拒否されて安全」の両方に使うと、安全な所まで赤く読めるため
+  "—": ["text-faint", "当てはまらない"],
+  "―": ["text-faint", "当てはまらない"],
+  "–": ["text-faint", "当てはまらない"],
+  "-": ["text-faint", "当てはまらない"],
 }
 
 function Cell({ text, o }: { text: string; o: InlineOpts }) {
