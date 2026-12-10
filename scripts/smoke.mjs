@@ -150,6 +150,20 @@ const bubbleCovers = (f) => {
   return out.join(", ")
 }
 
+// いまの手順の図で、光っている部品(線の両端)のうち、図の枠の外に切れているもの(手順図の section の中で測る。flow.evaluate に渡す)
+const litCut = (f) => {
+  const stage = f.querySelector("[data-stage][data-current]") ?? f
+  const frame = stage.querySelector(".react-flow")?.parentElement?.getBoundingClientRect()
+  if (!frame) return ""
+  const out = []
+  for (const n of stage.querySelectorAll(".react-flow__node-comp [data-ref]")) {
+    if (n.className.includes("opacity-45")) continue
+    const q = n.getBoundingClientRect()
+    if (q.left < frame.left - 1 || q.right > frame.right + 1 || q.top < frame.top - 1 || q.bottom > frame.bottom + 1) out.push(n.getAttribute("data-ref"))
+  }
+  return out.join(", ")
+}
+
 const still = async (read, ms = 3000) => {
   let last
   return until(async () => {
@@ -1435,6 +1449,7 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
           // 吹き出しの置き場所は色や枠に関係しないので、通常の表示のライトだけで見る
           const scenes = full ? await player.locator("[data-progress] button").count() : 0
           const covered = []
+          const cut = []
           for (let k = 0; k < scenes; k++) {
             await player.locator("[data-progress] button").nth(k).click()
             await ctx.clock.runFor(100)
@@ -1447,10 +1462,18 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
             2000)
             const bad = await flow.evaluate(bubbleCovers)
             if (bad) covered.push(`手順 ${k + 1}: ${bad}`)
+            // 光っている線の両端の部品は、図の枠の中に見える(行き先が枠の外に切れると、大きく見ても流れを追えない)。図を送り終えてから測る
+            // (送りは 300ms の動きで、時計を止めてあるので進めないと始めの位置のまま止まって見える)
+            await ctx.clock.runFor(400)
+            await still(() => flow.evaluate((f) => f.querySelector("[data-stage][data-current] .react-flow__viewport")?.style.transform ?? ""), 2000)
+            const off = await flow.evaluate(litCut)
+            if (off) cut.push(`手順 ${k + 1}: ${off}`)
           }
-          if (covered.length) throw new Error(`吹き出しが光っている線・部品・ラベルを隠す(${covered.slice(0, 3).join(" / ")})`)
+          // 失敗を投げる前に閉じる(開いたままだと、この文書の後の確かめが全部オーバーレイに遮られる)
           await page.keyboard.press("Escape")
           await until(async () => !(await app.locator("[data-overlay]").count()), 3000)
+          if (covered.length) throw new Error(`吹き出しが光っている線・部品・ラベルを隠す(${covered.slice(0, 3).join(" / ")})`)
+          if (cut.length) throw new Error(`大きく見る画面で、光っている手順の部品が図の枠の外に切れる(${cut.slice(0, 3).join(" / ")})`)
           frameSeen.add("play")
         })
       // 同じ要素のカード(ストーリー・手順図・API・判断など)は、文書に1回だけ描く。2回目からは前のカードへのチップにする

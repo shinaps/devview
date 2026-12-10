@@ -1985,6 +1985,11 @@ const OVERLAY_ZOOM = 2
 const fitOptions = (width: number) => ({ padding: `${padFor(width)}px` as const, minZoom: MIN_ZOOM, maxZoom: MAX_ZOOM })
 /** 全体を入れるときの最小の倍率。これより小さくすると部品の形も見分けられない */
 const MIN_ZOOM = 0.2
+/**
+ * 再生で手順の両端を枠に入れるために縮める下限。0.5 では名前の文字は小さいが、線の行き先の部品はアイコンと箱で見分けられ、拡大のボタンで読める。
+ * これより縮めると箱の見分けもつかず、大きく見る意味がなくなる(縦に組んだ12手順の流れで、上の段から下の段への線が等倍で枠の高さの 1.7 倍ほどになる)
+ */
+const STEP_MIN_ZOOM = 0.5
 
 const ARIA_LABELS = {
   "node.a11yDescription.default": "Enter で選択します。",
@@ -2083,6 +2088,11 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
   const [gliding, setGliding] = useState(false)
   // 再生で枠の中へ送り終えた場面(下の再生の送りで使う。向きを変えたら送り直す)
   const panned = useRef<string | undefined>(undefined)
+  // 最初の見え方に置き直した回数。置き直すと送った場面の見え方が消えるので、下の再生の送りをやり直す
+  // (開いた直後に枠の幅が決まって置き直すと、最初の場面だけ行き先が枠の外に残っていた)
+  const [placed, setPlaced] = useState(0)
+  // 再生の送りで縮めた倍率(set)と、縮める前の倍率(base)。次の場面で両端が元の倍率で入れば base に戻す。読み手が倍率を変えていれば(set と違えば)、今の倍率を base にする
+  const stepZoom = useRef<{ set: number; base: number } | null>(null)
 
   useEffect(() => {
     let alive = true
@@ -2142,7 +2152,12 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
   const initial = useCallback((ext: Rect, zoom: number, h: number, left = false, top = false) => {
     const w = wrap.current?.clientWidth ?? 1000
     const fits = (ext.h - 2 * EXT_PAD) * zoom <= h
-    void rf.setViewport({ x: (left ? 0 : (w - ext.w * zoom) / 2) - ext.x * zoom, y: (fits && !top ? (h - ext.h * zoom) / 2 : 0) - ext.y * zoom, zoom }).then(() => setFitted(true))
+    void rf.setViewport({ x: (left ? 0 : (w - ext.w * zoom) / 2) - ext.x * zoom, y: (fits && !top ? (h - ext.h * zoom) / 2 : 0) - ext.y * zoom, zoom }).then(() => {
+      panned.current = undefined
+      stepZoom.current = null
+      setPlaced((n) => n + 1)
+      setFitted(true)
+    })
   }, [rf])
 
   // 配置が決まったとき、と枠の幅が変わったとき(画面の幅を変えたときなど)に最初の見え方に戻す
@@ -2463,25 +2478,39 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [all, laid, dir, model, changed, hover, hlGiven, routeKey, setHover])
 
-  // 再生で手順が変わったら、いまの手順のラベル(なければ光っている部品)が枠の外にあるとき、倍率を変えずに枠の中へ送る。
-  // 縮めずに描いた大きな図では、手順が枠の横の外にあり、本文をスクロールしても見えないため。枠の中にあれば動かさない(panned は上で作る)
+  // 再生で手順が変わったら、いまの手順のラベルと、光っている線の両端の部品が枠の外にあるとき、枠の中へ送る。
+  // 縮めずに描いた大きな図では、手順が枠の横の外にあり、本文をスクロールしても見えないため。ラベルだけを入れると、線の行き先の部品が枠の外に切れたまま残る
+  // (手順図を大きく見るのは行き先まで読んで流れを追うため)。両端が離れていて今の倍率で枠に入らないときだけ、入るまで縮める
+  // (縦に組んだ図では、上の段の部品から下の段の部品への線が枠の高さを超える)。次の場面で元の倍率に入れば戻す。STEP_MIN_ZOOM より縮めると文字が読めないので、そこで止めて上端(左端)から入れる。
+  // 倍率はプログラムで変えるので、配置は選び直さない(onMoveStart は読み手の操作だけを見る)。枠の中にあれば動かさない(panned は上で作る)
   useEffect(() => {
     if (activeKey === undefined) panned.current = undefined
     if (!scene || !fitted || activeKey === undefined || panned.current === activeKey || !wrap.current) return
     panned.current = activeKey
-    const targets = scene.litLabels.length ? scene.litLabels : scene.litNodes.flatMap((id) => (scene.rects.has(id) ? [scene.rects.get(id)!] : []))
+    const targets = [...scene.litLabels, ...scene.litNodes.flatMap((id) => (scene.rects.has(id) ? [scene.rects.get(id)!] : []))]
     if (!targets.length) return
     const x0 = Math.min(...targets.map((r) => r.x))
     const y0 = Math.min(...targets.map((r) => r.y))
     const x1 = Math.max(...targets.map((r) => r.x + r.w))
     const y1 = Math.max(...targets.map((r) => r.y + r.h))
-    const v = rf.getViewport()
+    const now = rf.getViewport()
     const m = 24
+    const w = wrap.current.clientWidth
+    const fitZoom = Math.min((w - 2 * m) / (x1 - x0), (height - 2 * m) / (y1 - y0))
+    const last = stepZoom.current
+    const base = last && Math.abs(now.zoom - last.set) < 0.005 ? last.base : now.zoom
+    const zoom = fitZoom < base ? Math.max(fitZoom, STEP_MIN_ZOOM) : base
+    stepZoom.current = { set: zoom, base }
+    // 縮めるときは、両端の真ん中を今の画面の同じ場所に保ってから寄せる(図のどこを見ているかを見失わないため)
+    const k = zoom / now.zoom
+    const cx = ((x0 + x1) / 2) * now.zoom + now.x
+    const cy = ((y0 + y1) / 2) * now.zoom + now.y
+    const v = { zoom, x: cx - (cx - now.x) * k, y: cy - (cy - now.y) * k }
     const shift = (lo: number, hi: number, size: number) => (hi - lo > size - 2 * m ? m - lo : lo < m ? m - lo : hi > size - m ? size - m - hi : 0)
-    const dx = shift(x0 * v.zoom + v.x, x1 * v.zoom + v.x, wrap.current.clientWidth)
+    const dx = shift(x0 * v.zoom + v.x, x1 * v.zoom + v.x, w)
     const dy = shift(y0 * v.zoom + v.y, y1 * v.zoom + v.y, height)
-    if (dx || dy) void rf.setViewport({ ...v, x: v.x + dx, y: v.y + dy }, { duration: 300 })
-  }, [scene, fitted, activeKey, rf, height])
+    if (dx || dy || zoom !== now.zoom) void rf.setViewport({ zoom, x: v.x + dx, y: v.y + dy }, { duration: 300 })
+  }, [scene, fitted, placed, activeKey, rf, height])
 
   // 大きく見る画面で、キーボードで選んだ部品の名前などが枠の外なら、枠の中へ送る
   useFocusFollow(wrap, overlay !== null, (dx, dy) => {
