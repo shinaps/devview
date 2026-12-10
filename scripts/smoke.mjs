@@ -9,7 +9,7 @@ import { join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { crc32 } from "node:zlib"
 import { chromium } from "playwright-core"
-import { chartTimes, Kind, parseDoc, Spec, validate } from "../packages/schema/src/index.ts"
+import { chartTimes, docProse, Kind, parseDoc, Spec, validate } from "../packages/schema/src/index.ts"
 
 const root = resolve(fileURLToPath(import.meta.url), "../..")
 const dir = mkdtempSync(join(tmpdir(), "devview-smoke-"))
@@ -95,6 +95,13 @@ await Promise.all([
   cli("publish", ...examples, "-o", html).then((out) => process.stdout.write(out)),
   // 文字の折れ・重なり・切れを確かめる文書だけの書き出し(最初に開く文書にする)
   cli("publish", join(root, "scripts/fixtures/text.json"), "-o", join(dir, "text.html")),
+  // check の成功の行に、地の文の字数と目安が出る(書き手が目安にどれだけ近いかを知れるように)
+  (async () => {
+    const f = join(dir, "prose.md")
+    writeFileSync(f, "# 題\n\nあいう えお\n\n```sh\nls\n```\n")
+    const out = await cli("check", f)
+    if (!out.includes("地の文 5字(目安 2500)")) failures.push(`[check] 成功の行に地の文の字数が出ない(${out.trim()})`)
+  })(),
   // 部品カタログ: 書き出せる(カタログの書き方が check を通る)
   run("pnpm", ["catalog", "-o", join(dir, "catalog.html")], { cwd: root }),
   // 書き出しの中身: 参照するファイルの中身は入れない(本物の .env も)。参照するファイルの言語の文法だけが入る。
@@ -292,6 +299,8 @@ await Promise.all([
   if (!chartWarn("chart stack", "t | A | B\n1 | 1 | 2\n2 | 2 | 3").includes('"stack" は読めません')) fail("「chart stack」の書き間違いを check が知らせない")
   if (!chartWarn("chart stacked", "t | A | B\n1 | -1 | 2\n2 | 2 | 3").includes("負の値")) fail("積み上げの負の値を check が知らせない")
   if (!chartWarn("chart stacked", "t | A\n1 | 1\n2 | 2").includes("2つ以上")) fail("系列が1つの積み上げを check が知らせない")
+  // 積み上げは空のセルを 0 として積むので、見込みの書き方(実績の最後の行を両方の列に書く)はその行を二重に数える
+  if (!chartWarn("chart stacked", "t | 売上 | 売上(見込み)\n1 | 1 |\n2 | 2 | 2\n3 | | 3").includes("二重に数えられます")) fail("積み上げの見込みの系列を check が知らせない")
   if (!chartWarn("chart", "t | A | B | C | D | E | F | G\n1 | 1 | 2 | 3 | 4 | 5 | 6 | 7\n2 | 1 | 2 | 3 | 4 | 5 | 6 | 7").includes("色が 6 つを超えて")) fail("色の数を超える系列を check が知らせない")
   const links = run("## 戻し方 の手順\n\n[戻す](#戻し方の手順) と [ない所](#ない)").warnings.filter((w) => w.message.includes("リンクの行き先"))
   // ビューアが自動で足す「前提」の見出しへのリンクも、ビューアと同じく行き先として認める
@@ -299,6 +308,36 @@ await Promise.all([
   if (links.length !== 1 || !links[0].message.includes("#ない")) fail(`見出しへのリンクと行き先のないリンクの見分けが違う(${links.map((w) => w.message).join(" / ")})`)
   const many = run("```devview components\n```", { components: [{ id: "jobs", name: "業務システム", kind: "external", count: 5 }] })
   if (!many.ok || Spec.safeParse({ feature: { id: "x", title: "x" }, components: [{ id: "a", name: "a", kind: "worker", count: 1 }] }).success) fail("部品の count(2以上)の検証が違う")
+}
+
+// 書き手が繰り返し困った所: 地の文の字数、ID の名前空間、チップだけの部品、グラフの空のセル
+{
+  const fail = (m) => failures.push(`[書き手] ${m}`)
+  const base = { feature: { id: "x", title: "x" } }
+  // 地の文の字数は囲みの外の空白以外の字だけ。check の注意と成功の行で同じ数え方
+  const doc = "## 題\n\nあいう えお\n\n```chart\nt | A\n1 | 1\n2 | 2\n```\n\n| a | b |\n|---|---|\n| c | d |\n"
+  const want = "##題あいうえお|a|b||---|---||c|d|".length
+  if (docProse(doc) !== want) fail(`地の文の字数の数え方が違う(${docProse(doc)} 字。囲みの外の空白以外は ${want} 字)`)
+  const many = "あ".repeat(2501)
+  if (!validate({ ...base, doc: many }).warnings.some((w) => w.message.includes(`${docProse(many)} 字`))) fail("地の文が目安を超えても、check が同じ字数で知らせない")
+  // 部品・テーブルなどの ID は1つの名前空間。重なったら、そのことを言うエラーにする
+  const dup = validate({ ...base, doc: "x", components: [{ id: "orders", name: "注文", kind: "db" }], data: { tables: [{ store: "orders", name: "orders", columns: [{ name: "id", type: "TEXT" }] }] } })
+  if (!dup.errors.some((e) => e.message.includes("同じ名前空間"))) fail(`部品とテーブルの名前が重なったエラーが、同じ名前空間だと言わない(${dup.errors.map((e) => e.message).join(" / ")})`)
+  // チップで名指しした要素は、部品でもほかの要素でも、どこにも描かれていなければ同じく知らせる。部品はどこかの図に描かれていれば足りる
+  const comps = { components: [{ id: "web", name: "Web", kind: "worker" }, { id: "logs", name: "ログ", kind: "monitor" }], connections: [{ from: "web", to: "logs" }], impacts: [{ id: "I-1", when: "a", then: "b" }] }
+  const chipOnly = (d, extra = {}) => validate({ ...base, ...comps, ...extra, doc: d }).warnings.filter((w) => w.message.includes("名前が出るだけ")).map((w) => w.path)
+  if (chipOnly("[[logs]] と [[I-1]]").join() !== "components.1,impacts.0") fail(`チップだけの部品と影響を、そろって知らせない(${chipOnly("[[logs]] と [[I-1]]").join() || "なし"})`)
+  if (chipOnly("[[logs]]\n\n```devview web\n```\n\n```devview I-1\n```").length) fail("構成図(強調付き)に描かれた部品を、チップだけと知らせる")
+  const flow = { flows: [{ id: "F-1", title: "f", participants: ["web", "logs"], steps: [{ from: "web", to: "logs", label: "書く" }] }] }
+  if (chipOnly("[[logs]]\n\n```devview F-1 I-1\n```", flow).length) fail("置いたフローの手順図に描かれた部品を、チップだけと知らせる")
+  // 種類の名前を1つだけ書いた囲みは一覧になるので、同じ id の要素があれば、その要素は出ないと知らせる(id を並べた囲みは構成図なので知らせない)
+  const kindIds = (d) => validate({ ...base, doc: d, components: [{ id: "api", name: "API", kind: "worker" }] }).warnings.filter((w) => w.message.includes("種類の名前として読まれ"))
+  if (kindIds("```devview api\n```").length !== 1 || !kindIds("```devview api\n```")[0].message.includes("api-server")) fail("部品の id と同じ種類の名前を1つだけ書いた囲みを、check が書き換える名前の例つきで知らせない")
+  if (kindIds("```devview api web\n```\n\n```devview components\n```").length) fail("id を並べた囲みまで、種類の名前と重なると知らせる")
+  // グラフの空のセルは値なし(線を切る)で、注意しない。「-」も同じ。空でない読めないセルは知らせる
+  const [gap] = parseDoc("```chart\n月 | 売上 | 売上(見込み)\n1 | 5 |\n2 | 6 | 6\n3 | - | 7\n4 | | 8\n```")
+  if (gap.bad.length || JSON.stringify(gap.chart.rows.map((r) => r.values)) !== "[[5,null],[6,6],[null,7],[null,8]]") fail(`グラフの空のセルが値なしに読まれない(${JSON.stringify(gap.chart.rows.map((r) => r.values))}・読めない行 ${gap.bad})`)
+  if (!validate({ ...base, doc: "```chart\nt | A | B\n1 | 1 | x\n2 | 2 | 3\n```" }).warnings.some((w) => w.message.includes("数として読めません"))) fail("空でない読めないセルを、ほかのセルに値があると check が知らせない")
 }
 
 // check: 見るべき所の対象は「テーブル名.列名」も受ける。すべてのメソッドは ANY(* でも同じ)。エラーに change と headers を書ける。
@@ -3243,8 +3282,32 @@ const checkWriter = async () => {
       spans: [...(trace?.querySelectorAll("[data-span-ms]") ?? [])].map((e) => e.textContent),
       traceText: trace?.textContent ?? "",
       many: [...art.querySelectorAll(".react-flow__node-comp")].some((n) => n.textContent.includes("業務システム ×5")),
+      // 実績と見込み: 見込みは破線で実績と同じ色。実績の線は空のセルで終わり、見込みは実績の最後の点から始まる
+      forecast: (() => {
+        const c = [...art.querySelectorAll('[data-block="chart"]')].find((x) => x.textContent.includes("目標 460 万円"))
+        const actual = c?.querySelector('path[data-chart-line="売上(万円)"]')
+        const plan = c?.querySelector("path[data-chart-forecast]")
+        const pts = (p) => [...(p?.getAttribute("d") ?? "").matchAll(/[ML]([\d.]+),([\d.]+)/g)].map((m) => [Number(m[1]), Number(m[2])])
+        return {
+          dashed: !!plan?.getAttribute("stroke-dasharray") && !actual?.getAttribute("stroke-dasharray"),
+          sameColor: !!plan && plan.getAttribute("stroke") === actual?.getAttribute("stroke"),
+          actualPts: pts(actual).length,
+          planPts: pts(plan).length,
+          joined: JSON.stringify(pts(actual).at(-1)) === JSON.stringify(pts(plan)[0]),
+          legendDashed: [...(c?.querySelectorAll("[data-chart-legend] span.border-dashed") ?? [])].length,
+        }
+      })(),
+      // 表の「—」(当てはまらない)は、「✗」(なし)と違う色
+      marks: (() => {
+        const color = (t) => { const e = [...art.querySelectorAll("td span[aria-label]")].find((x) => x.textContent === t); return e ? getComputedStyle(e).color : "" }
+        return { na: color("—"), no: color("✗"), label: [...art.querySelectorAll("td span[aria-label]")].find((x) => x.textContent === "—")?.getAttribute("aria-label") ?? "" }
+      })(),
     }
   })
+  const f = r.forecast
+  if (!f.dashed || !f.sameColor || f.legendDashed !== 1) fail(`見込みの系列が実績と同じ色の破線にならない(${JSON.stringify(f)})`)
+  if (f.actualPts !== 4 || f.planPts !== 3 || !f.joined) fail(`空のセルで線が切れない・見込みが実績の最後の点から続かない(${JSON.stringify(f)})`)
+  if (!r.marks.na || r.marks.na === r.marks.no || r.marks.label !== "当てはまらない") fail(`表の「—」が「✗」と違う色の「当てはまらない」にならない(${JSON.stringify(r.marks)})`)
   if (r.phases.join() !== "検知,判断,復旧") fail(`時系列の段階の札が出ない(${r.phases.join(", ")})`)
   if (r.pills.join() !== "作業中,済み,決定待ち,未着手" || r.pillColors < 4) fail(`表の状態が色の違うピルにならない(${r.pills.join(", ")}・${r.pillColors} 色)`)
   if (!r.alarm.includes("5xx") || r.alarm.includes("失敗率")) fail(`「5xx のアラート」のしきい値が 5xx のグラフに付かない(凡例 ${r.alarm || "なし"})`)

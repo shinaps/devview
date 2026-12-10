@@ -1,17 +1,15 @@
-import { CHART_COLORS, chartPos, chartTimes, limitSeries, type Chart, type Span } from "@shinaps/devview-schema"
+import { CHART_COLORS, chartPos, chartTimes, limitSeries, SERIES_FORECAST, SERIES_UNIT, seriesPlain, type Chart, type Span } from "@shinaps/devview-schema"
 import { useLayoutEffect, useRef, useState } from "react"
 import { useOverlayHeight } from "@/lib/overlay"
 import { FONT, rem, cssWidth, textWidth, useFontsVersion } from "../lib/measure"
 import { cn } from "../lib/utils"
 
 /**
- * 系列の色の順。色が尽きたら最初の色に戻り、2巡目からは破線にして見分ける(check が知らせる)。
+ * 系列の色の順。色が尽きたら最初の色に戻り、2巡目からは点線にして見分ける(check が知らせる。破線は見込みの印なので使わない)。
  * 系列は必ず全部描く(色が足りないからと黙って描かないと、凡例にも吹き出しにも出ず、なくなったことに気づけない)
  */
 // 名前は組み立てずにそのまま書く(Tailwind はソースに出てくる変数だけを CSS に残すので、組み立てると使われない色として消える)
 const SERIES = ["var(--color-series-1)", "var(--color-series-2)", "var(--color-series-3)", "var(--color-series-4)", "var(--color-series-5)", "var(--color-series-6)"].slice(0, CHART_COLORS)
-const color = (s: number) => SERIES[s % SERIES.length]
-const dash = (s: number) => (s >= SERIES.length ? "7 4" : undefined)
 /** 幅は枠に合わせて測る(viewBox で拡大すると、広い画面で文字まで大きくなる)。高さは決めておく(出来事・範囲の名前が2段以上になれば、その分だけ高くする) */
 const H = rem(18)
 /** 桁ごとに分けたときの、1つのグラフの線を描く所の高さ。縦に並べるので1枚のときより低くする(4枚で画面を埋めないように) */
@@ -30,8 +28,6 @@ const LIMIT_GAP = 3
  * 2本の縦軸(二軸)にはしない(どちらの線がどちらの軸か読み違えやすく、軸の取り方しだいで交差や傾きを作れてしまう)
  */
 const SPLIT = 10
-/** 系列名の末尾の括弧書き(単位)。全角・半角どちらの括弧も読む */
-const UNIT = /\s*[(（]([^()（）]+)[)）]\s*$/
 
 /** 目盛りを 1・2・5 の切りのよい間隔で4〜6本にする */
 function ticks(lo: number, hi: number) {
@@ -50,11 +46,30 @@ function ticks(lo: number, hi: number) {
 
 const fmt = (v: number) => (Math.abs(v) >= 1000 ? v.toLocaleString("ja-JP") : String(+v.toFixed(3)))
 
-/** 全系列の名前の末尾に同じ括弧書きがあれば、それを単位として名前から外す(凡例に同じ単位を系列の数だけ並べないため) */
+/**
+ * 全系列の名前の末尾に同じ括弧書きがあれば、それを単位として名前から外す(凡例に同じ単位を系列の数だけ並べないため)。
+ * 見込みの印「(見込み)」は単位として読まない(「売上(万円)」と「売上(見込み)(万円)」の単位は どちらも万円)
+ */
 function splitUnit(series: string[]) {
-  const units = series.map((s) => UNIT.exec(s)?.[1].trim())
+  const plain = series.map(seriesPlain)
+  const units = plain.map((s) => SERIES_UNIT.exec(s)?.[1].trim())
   const unit = series.length > 1 && units[0] && units.every((u) => u === units[0]) ? units[0] : ""
-  return { unit, names: unit ? series.map((s) => s.replace(UNIT, "")) : series }
+  return { unit, names: unit ? plain.map((s, i) => s.replace(SERIES_UNIT, "") + (SERIES_FORECAST.test(series[i]) ? "(見込み)" : "")) : series }
+}
+
+/**
+ * 系列ごとの色と、見込み(破線)か。見込みの系列は、印を外すと同じ名前になる実績の系列と同じ色にする
+ * (実績から見込みへ1本の線が続いて見え、どこからが見込みかを破線で読ませる)。実績の系列がなければ自分の順の色
+ */
+function seriesLooks(series: string[]) {
+  const forecast = series.map((s) => SERIES_FORECAST.test(s))
+  return series.map((s, i) => {
+    const actual = forecast[i] ? series.findIndex((t, j) => !forecast[j] && t.trim() === seriesPlain(s)) : -1
+    const own = actual >= 0 ? actual : i
+    // 見込みは破線、色が2巡目の系列は点線(見込みの破線と取り違えないよう、間の詰まった丸い点にする)
+    const dash = forecast[i] ? "6 5" : own >= SERIES.length ? "0.5 4.5" : undefined
+    return { color: SERIES[own % SERIES.length], forecast: forecast[i], dash }
+  })
 }
 
 /**
@@ -107,6 +122,7 @@ export function LineChart({ chart }: { chart: Chart }) {
   const overlay = useOverlayHeight()
   const series = chart.series
   const { unit, names } = splitUnit(series)
+  const looks = seriesLooks(series)
   const n = chart.rows.length
   // 積み上げ(```chart stacked)は、内訳と合計を1つの軸で見せるためのものなので、桁で分けない
   const stacked = !!chart.stacked && series.length > 1
@@ -386,10 +402,13 @@ export function LineChart({ chart }: { chart: Chart }) {
       </text>
     </g>
   )
-  // 2巡目の色の系列は、線と同じく破線の見本にする
-  const swatch = (s: number) => (
-    <span className="h-0.5 w-4 rounded-full" style={{ background: dash(s) ? `repeating-linear-gradient(90deg, ${color(s)} 0 5px, transparent 5px 8px)` : color(s) }} aria-hidden="true" />
-  )
+  // 見込みは破線、色が尽きた7本目からは点線の見本にする(線と同じ描き分け)
+  const swatch = (s: number) =>
+    looks[s].dash ? (
+      <span className={cn("w-4 border-t-2", looks[s].forecast ? "border-dashed" : "border-dotted")} style={{ borderColor: looks[s].color }} aria-hidden="true" />
+    ) : (
+      <span className="h-0.5 w-4 rounded-full" style={{ background: looks[s].color }} aria-hidden="true" />
+    )
   // 積み上げの凡例と吹き出しは、面の重なりと同じ上から下の順(一番上に合計)にする
   const order = (members: number[]) => (stacked ? [...members].reverse() : members)
   return (
@@ -422,7 +441,7 @@ export function LineChart({ chart }: { chart: Chart }) {
                 </span>
                 {order(members).map((s) => (
                   <span key={s} className="inline-flex items-center gap-1.5">
-                    <span className="size-2.5 rounded-xs" style={{ background: color(s), opacity: 0.85 }} aria-hidden="true" />
+                    <span className="size-2.5 rounded-xs" style={{ background: looks[s].color, opacity: 0.85 }} aria-hidden="true" />
                     {names[s]}
                   </span>
                 ))}
@@ -462,7 +481,7 @@ export function LineChart({ chart }: { chart: Chart }) {
                 ))}
                 {/* 積み上げの面は、出来事の縦線より先に描く(面で縦線を隠さない)。面どうしの境は背景の色の細い線で区切る(隣の系列の色が混ざって見えないように) */}
                 {stacked &&
-                  members.map((s) => <path key={s} data-chart-area={s} d={area(s)} fill={color(s)} fillOpacity={0.85} className="stroke-panel" strokeWidth={1} strokeLinejoin="round" />)}
+                  members.map((s) => <path key={s} data-chart-area={s} d={area(s)} fill={looks[s].color} fillOpacity={0.85} className="stroke-panel" strokeWidth={1} strokeLinejoin="round" />)}
                 {ticksBelow &&
                   chart.rows.map((r, i) => {
                     if (!shown.has(i)) return null
@@ -487,14 +506,27 @@ export function LineChart({ chart }: { chart: Chart }) {
                 {!stacked &&
                   members.map((s) => {
                     const d = band(s)
-                    return d ? <path key={s} data-chart-band d={d} fill={color(s)} fillOpacity={0.18} stroke={color(s)} strokeOpacity={0.35} strokeWidth={1} /> : null
+                    return d ? <path key={s} data-chart-band d={d} fill={looks[s].color} fillOpacity={0.18} stroke={looks[s].color} strokeOpacity={0.35} strokeWidth={1} /> : null
                   })}
                 {limits.filter((l) => l.under).map(limitLabel)}
                 {/* 積み上げでは、一番上の縁(合計)だけを濃い線で引く(内訳の境は面の色で読める) */}
                 {stacked ? (
                   <path data-chart-total d={line(total)} fill="none" className="stroke-ink" strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
                 ) : (
-                  members.map((s) => <path key={s} data-chart-line={s} d={line(s)} fill="none" stroke={color(s)} strokeDasharray={dash(s)} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />)
+                  members.map((s) => (
+                    <path
+                      key={s}
+                      data-chart-line={series[s]}
+                      data-chart-forecast={looks[s].forecast || undefined}
+                      d={line(s)}
+                      fill="none"
+                      stroke={looks[s].color}
+                      strokeWidth={2}
+                      strokeDasharray={looks[s].dash}
+                      strokeLinejoin="round"
+                      strokeLinecap="round"
+                    />
+                  ))
                 )}
                 {/* しきい値の線は折れ線の後に描く(系列がしきい値と同じ値のとき、先に描くと線に隠れて見分けられない。破線なので、間から系列の線も見える) */}
                 {limits.map((l) => (
@@ -507,7 +539,7 @@ export function LineChart({ chart }: { chart: Chart }) {
                     <line x1={x(hover.i)} x2={x(hover.i)} y1={M.top} y2={h - M.bottom} className="stroke-line-2" strokeWidth={1} />
                     {members.map((s) => {
                       const v = top(s, hover.i)
-                      return v === null ? null : <circle key={s} cx={x(hover.i)} cy={y(v)} r={4.5} fill={stacked && s === total ? "var(--color-ink)" : color(s)} className="stroke-panel" strokeWidth={2} />
+                      return v === null ? null : <circle key={s} cx={x(hover.i)} cy={y(v)} r={4.5} fill={stacked && s === total ? "var(--color-ink)" : looks[s].color} className="stroke-panel" strokeWidth={2} />
                     })}
                   </g>
                 )}
@@ -532,7 +564,7 @@ export function LineChart({ chart }: { chart: Chart }) {
                         const v = chart.rows[hover.i].values[s]
                         return (
                           <div key={s} className="flex items-center gap-1.5 tabular-nums">
-                            <span className="size-2 rounded-full" style={{ background: color(s) }} aria-hidden="true" />
+                            <span className="size-2 rounded-full" style={{ background: looks[s].color }} aria-hidden="true" />
                             {names[s]}: {v === null ? "–" : `${v}${unit}`}
                             {chart.rows[hover.i].bands?.[s] && <span className="text-tip-ink/70">[{chart.rows[hover.i].bands![s]!.join("..")}]</span>}
                           </div>
