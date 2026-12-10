@@ -3810,6 +3810,11 @@ const checkJudge = async () => {
   // 文書の頭は、題 → 要約 → 照合の件数の順(題と、題を説明する1行を離さない)
   const order = await page.evaluate(() => [...document.querySelectorAll("main header > *")].map((e) => (e.matches("h1") ? "題" : e.matches("[data-review-summary]") ? "件数" : "要約")).join(" → "))
   if (order !== "題 → 要約 → 件数") fail(`文書の頭の並びが「題 → 要約 → 件数」でない(${order})`)
+  // 検索は、影響のカードに出る性質の文(「元に戻せない」)でも影響を引ける
+  await page.keyboard.press(process.platform === "darwin" ? "Meta+k" : "Control+k")
+  await page.keyboard.type("元に戻せない")
+  if (!(await until(async () => (await page.locator('[cmdk-item][data-value="ref:I-2"]').count()) > 0, 2000))) fail("検索で「元に戻せない」と打っても、戻せない影響(I-2)が出ない")
+  await page.keyboard.press("Escape")
   await ctx.close()
 }
 
