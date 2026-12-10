@@ -659,7 +659,7 @@ function Targets({ ids }: { ids: string[] }) {
 /** ストーリーの見出し(誰が・何をしたいか・なぜ)と受け入れ条件 */
 function StoryHead({ st }: { st: Story }) {
   return (
-    <div className="flex items-baseline gap-3 px-4.5 py-3.5">
+    <div data-story-head className="flex items-baseline gap-3 px-4.5 py-3.5">
       <RowId className="w-11 flex-none">{st.id}</RowId>
       <span className="grid min-w-0 gap-0.5">
         <span className="text-xs text-muted-foreground">{st.who}</span>
@@ -669,7 +669,13 @@ function StoryHead({ st }: { st: Story }) {
             <Prose text={st.why} />
           </span>
         )}
-        {st.acceptance.length > 0 && <Checks items={st.acceptance} className="mt-2" />}
+        {/* 受け入れ条件には小さな見出しを付ける(見出しがないと、すぐ上の「なぜ」の続きの文に読める)。印は点のまま(Checks の理由) */}
+        {st.acceptance.length > 0 && (
+          <span data-acceptance className="mt-2 grid gap-1">
+            <span className="text-xs font-medium text-muted-foreground">受け入れ条件</span>
+            <Checks items={st.acceptance} />
+          </span>
+        )}
       </span>
       <PartTools className="self-start" />
     </div>

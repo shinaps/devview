@@ -5122,6 +5122,8 @@ const checkText = async (file, [width, zoom]) => {
       }
       toc.style.width = ""
     }
+    // ストーリーの受け入れ条件には見出しが付く(見出しがないと、上の「なぜ」の続きの文に読める)
+    for (const ul of document.querySelectorAll("main [data-story-head] ul")) if (ul.closest("[data-acceptance]")?.firstElementChild?.textContent !== "受け入れ条件") bad.push(`ストーリーの受け入れ条件に見出しがない(${ul.textContent.slice(0, 20)})`)
     // トレースの名前の列は枠の 45% まで(長い名前に合わせて広げると、棒の場所が押しつぶされて子の棒が点になる)。長い名前は列の中で折れ、列からはみ出さない
     for (const n of document.querySelectorAll('main [data-block="trace"] [data-span-name]')) {
       const grid = n.parentElement.parentElement
