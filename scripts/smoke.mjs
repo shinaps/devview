@@ -375,6 +375,8 @@ await Promise.all([
   cli("publish", join(root, "scripts/fixtures/er-moved.json"), "-o", join(dir, "er-moved.html")),
   // 段階に添付した図(手順・部品・表のチップの印と全画面のモーダル)を確かめる文書も、単独で書き出す
   cli("publish", join(root, "scripts/fixtures/staged-er.json"), "-o", join(dir, "staged-er.html")),
+  // 1つのテーブルに2つのテーブルがつながり、行の高さを揃えれば線を直線で引ける ER 図
+  cli("publish", join(root, "scripts/fixtures/er-straight.json"), "-o", join(dir, "er-straight.html")),
   // 手続き型の API・前提の置き場所・IMPORTANT の囲みを確かめる文書も、単独で書き出す
   cli("publish", join(root, "scripts/fixtures/procedure.json"), "-o", join(dir, "procedure.html")),
   // 手順の分岐・must のラベル・吹き出し・大きく見る画面の手順図を確かめる文書(レート制限・推薦の ML 基盤)も、単独で書き出す
@@ -2216,8 +2218,9 @@ const checkErLayout = async () => {
   if (!o.inside && (o.top < 0 || o.top > 40 || Math.abs(o.mid) > 2)) fail(`大きく見るで開いた直後に、全体が枠に入らず、図の上端・中央からも始まらない(上 ${Math.round(o.top)}px・中心のずれ ${Math.round(o.mid)}px)`)
   await page.keyboard.press("Escape")
   // どの ER 図も、図の幅が枠(本文の列)をはみ出さない。線の両端は、どれも両端のテーブルの左右の辺の上にある
-  // (削除する関係・参照先を変えた関係の線も、その列の箱から出る。er-moved はその材料)
-  for (const file of ["catalog.html", "warehouse.html", "er-moved.html"]) {
+  // (削除する関係・参照先を変えた関係の線も、その列の箱から出る。er-moved はその材料)。
+  // 線は、両端のほかのテーブルの箱を通らない。両端の行の高さが揃った、向かい合う箱どうしの線は、曲がりのない水平の直線
+  for (const file of ["catalog.html", "warehouse.html", "er-straight.html", "er-moved.html"]) {
     await page.goto(base + file)
     const ers = page.locator('main [data-block="er"]')
     await ers.first().locator("[data-rel]").first().waitFor({ timeout: 8000 }).catch(() => fail(`${file} の ER 図に線がない`))
@@ -2234,10 +2237,29 @@ const checkErLayout = async () => {
           return b && { x: b.offsetLeft, y: b.offsetTop, w: b.offsetWidth, h: b.offsetHeight }
         }
         const onSide = (p, b) => b && (Math.abs(p.x - b.x) < 1.5 || Math.abs(p.x - b.x - b.w) < 1.5) && p.y > b.y && p.y < b.y + b.h
+        const all = [...view.querySelectorAll("[data-copy]")].map((b) => [b.dataset.copy, box(b.dataset.copy)])
         for (const r of view.querySelectorAll("g[data-rel]")) {
-          const n = (r.querySelector("path").getAttribute("d").match(/-?[\d.]+/g) ?? []).map(Number)
+          const d = r.querySelector("path").getAttribute("d")
+          const n = (d.match(/-?[\d.]+/g) ?? []).map(Number)
           const first = { x: n[0], y: n[1] }, last = { x: n[n.length - 2], y: n[n.length - 1] }
           if (!onSide(first, box(r.dataset.from)) || !onSide(last, box(r.dataset.to))) out.push(`${r.dataset.rel} の線が両端のテーブルの辺から出ていない`)
+          // 曲がり角(roundedPath は角ごとに Q の制御点を置く)を始点・終点とつないだ折れ線で、ほかの箱を通るかを見る
+          const toks = d.match(/[MLQ]|-?[\d.]+/g)
+          const corners = toks.flatMap((t, i) => (t === "Q" ? [{ x: +toks[i + 1], y: +toks[i + 2] }] : []))
+          const pts = [first, ...corners, last]
+          for (const [name, b] of all) {
+            if (name === r.dataset.from || name === r.dataset.to) continue
+            const hit = pts.slice(1).some((q, i) => {
+              const p = pts[i]
+              return Math.min(p.x, q.x) < b.x + b.w - 1 && Math.max(p.x, q.x) > b.x + 1 && Math.min(p.y, q.y) < b.y + b.h - 1 && Math.max(p.y, q.y) > b.y + 1
+            })
+            if (hit) out.push(`${r.dataset.rel} の線が ${name} の箱を通る`)
+          }
+          // 両端が同じ高さで、2つの箱が横に向かい合う(間にほかの箱がない)なら、曲がらずに結べる
+          const a = box(r.dataset.from), b = box(r.dataset.to)
+          const [l, rr] = a.x < b.x ? [a, b] : [b, a]
+          const facing = l.x + l.w < rr.x && !all.some(([nm, o]) => nm !== r.dataset.from && nm !== r.dataset.to && o.x < rr.x && o.x + o.w > l.x + l.w && o.y < Math.max(first.y, last.y) + 1 && o.y + o.h > Math.min(first.y, last.y) - 1)
+          if (facing && Math.abs(first.y - last.y) < 0.5 && corners.length) out.push(`${r.dataset.rel} の線は両端の行の高さが揃っているのに ${corners.length} 回曲がる`)
         }
         return out
       })
@@ -2245,6 +2267,23 @@ const checkErLayout = async () => {
     }
   }
   if (!(await page.locator('main [data-block="er"] g[data-change="removed"]').count())) fail("er-moved.html に削除する関係の線がない")
+  // buddies に buddy_builtins と buddy_profiles がつながる ER 図: 揃えられる線は曲がりが0。
+  // 本文の列(2列)では片方の列に2つが縦に並ぶので、揃うのは1本(もう1本は2回曲がる)。大きく見る(3列)では buddies が真ん中に来て、2本とも直線
+  const bends = (root) => root.evaluate((e) => Object.fromEntries([...e.querySelectorAll("g[data-rel]")].map((g) => [g.dataset.rel, (g.querySelector("path").getAttribute("d").match(/Q/g) ?? []).length])))
+  await page.goto(base + "er-straight.html")
+  const straight = page.locator('main [data-block="er"]').first()
+  await straight.locator("g[data-rel]").nth(1).waitFor({ timeout: 8000 }).catch(() => {})
+  const inline = Object.values(await bends(straight))
+  if (inline.length !== 2 || !inline.includes(0) || inline.reduce((a, b) => a + b, 0) > 2) fail(`er-straight の本文の ER 図で、揃えられる線が直線にならない(曲がり ${inline.join("・")})`)
+  await straight.locator(":scope > [data-expand]").click()
+  const sov = page.locator("[data-overlay]")
+  await sov.locator("g[data-rel]").nth(1).waitFor({ timeout: 5000 }).catch(() => {})
+  await page.waitForTimeout(300)
+  const wide = await bends(sov)
+  const xs = await sov.evaluate((e) => Object.fromEntries([...e.querySelectorAll("[data-zoom-view] [data-copy]")].map((b) => [b.dataset.copy, b.offsetLeft])))
+  if (!(xs.buddies > Math.min(xs.buddy_builtins, xs.buddy_profiles) && xs.buddies < Math.max(xs.buddy_builtins, xs.buddy_profiles))) fail("er-straight を大きく見ると、2つがつながる buddies が真ん中に来ない")
+  if (Object.values(wide).length !== 2 || Object.values(wide).some((b) => b)) fail(`er-straight を大きく見ると、線が直線にならない(${JSON.stringify(wide)})`)
+  await page.keyboard.press("Escape")
   await ctx.close()
 }
 

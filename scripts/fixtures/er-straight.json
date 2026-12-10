@@ -1,0 +1,46 @@
+{
+  "specVersion": "0.1",
+  "feature": { "id": "er-straight", "title": "バディのテーブル", "summary": "バディと、組み込みのバディ・プロフィールのつながり。", "updated": "2026-12-10" },
+  "components": [{ "id": "public", "name": "public", "kind": "db", "tech": "PostgreSQL" }],
+  "connections": [],
+  "data": {
+    "tables": [
+      {
+        "store": "public",
+        "name": "buddies",
+        "columns": [
+          { "name": "id", "type": "UUID", "key": "PK" },
+          { "name": "user_id", "type": "UUID" },
+          { "name": "builtin_id", "type": "TEXT", "null": true, "ref": "buddy_builtins.id" },
+          { "name": "talking_style", "type": "TEXT" },
+          { "name": "deleted_at", "type": "TIMESTAMPTZ", "null": true },
+          { "name": "created_at", "type": "TIMESTAMPTZ" }
+        ]
+      },
+      {
+        "store": "public",
+        "name": "buddy_builtins",
+        "columns": [
+          { "name": "id", "type": "TEXT", "key": "PK" },
+          { "name": "deleted_at", "type": "TIMESTAMPTZ", "null": true }
+        ]
+      },
+      {
+        "store": "public",
+        "name": "buddy_profiles",
+        "columns": [
+          { "name": "buddy_id", "type": "UUID", "key": "PK", "ref": "buddies.id" },
+          { "name": "name", "type": "TEXT" },
+          { "name": "avatar_url", "type": "TEXT", "null": true },
+          { "name": "bio", "type": "TEXT", "null": true },
+          { "name": "voice", "type": "TEXT", "null": true },
+          { "name": "first_person", "type": "TEXT", "null": true },
+          { "name": "second_person", "type": "TEXT", "null": true },
+          { "name": "birthday", "type": "DATE", "null": true },
+          { "name": "updated_by", "type": "UUID", "null": true },
+          { "name": "updated_at", "type": "TIMESTAMPTZ" }
+        ]
+      }
+    ]
+  }
+}
