@@ -7,7 +7,7 @@ import { color, FRAME, useWidth } from "./common"
 const leaves = (n: FigureNode): number => (n.children.length ? n.children.reduce((a, c) => a + leaves(c), 0) : 1)
 
 /** 枝の間(親の箱の端と子の箱の端の間)。線のカーブが読める長さ */
-const BRANCH_GAP = rem(2)
+const BRANCH_GAP = rem(1.5)
 /** 箱の幅の下限と上限。下限より狭くなるなら横に送る(縮小しない)。上限は、長い枝の言葉が1行で横に伸びきらないように */
 const NODE_MIN = rem(8)
 const NODE_MAX = rem(15)
@@ -53,9 +53,18 @@ export function MindMap({ root }: { root: FigureNode }) {
     return out
   }
   const cols = [Math.min(NODE_MAX, cssWidth(root.name, FONT.base, 600) + rem(1.75) + 4), ...need(right).slice(1), ...need(left).slice(1)]
-  const room = W - rem(2) - (cols.length - 1) * BRANCH_GAP
-  const sum = cols.reduce((a, c) => a + c, 0)
-  const scale = sum > room ? room / sum : 1
+  const room = W - (cols.length - 1) * BRANCH_GAP
+  // 入らないときは、下限まで狭めた段を固定し、残りの段を同じ比で狭める(下限で止まった段の分だけ、ほかの段をさらに狭める)
+  let scale = 1
+  for (let k = 0; k < cols.length; k++) {
+    const fixed = cols.filter((c) => c * scale <= NODE_MIN)
+    const flex = cols.filter((c) => c * scale > NODE_MIN)
+    const left = room - fixed.reduce((a, c) => a + Math.min(c, NODE_MIN), 0)
+    const want = flex.reduce((a, c) => a + c, 0)
+    const next = want > left ? Math.max(0, left / want) : 1
+    if (Math.abs(next - scale) < 1e-6) break
+    scale = Math.min(scale, next)
+  }
   const fit = (w: number) => Math.max(Math.min(w, NODE_MIN), w * scale)
   const widthR = need(right).map(fit)
   const widthL = need(left).map(fit)
@@ -63,7 +72,6 @@ export function MindMap({ root }: { root: FigureNode }) {
   const nodeMax = Math.max(...widthR.filter(Boolean), ...widthL.filter(Boolean), rootMax)
   const inner = useRef<HTMLDivElement>(null)
   const [paths, setPaths] = useState<{ d: string; c: string; key: string }[]>([])
-  const [size, setSize] = useState({ w: 0, h: 0 })
   useLayoutEffect(() => {
     const el = inner.current
     if (!el) return
@@ -84,7 +92,6 @@ export function MindMap({ root }: { root: FigureNode }) {
         out.push({ key: n.dataset.mindId!, c: n.dataset.mindColor!, d: `M${x1},${y1}C${mx},${y1} ${mx},${y2} ${x2},${y2}` })
       }
       setPaths(out)
-      setSize({ w: el.scrollWidth, h: el.scrollHeight })
     }
     draw()
     const ro = new ResizeObserver(draw)
@@ -116,7 +123,8 @@ export function MindMap({ root }: { root: FigureNode }) {
   return (
     <figure ref={frame} data-figure="mindmap" className={cn(FRAME, "overflow-x-auto px-4 py-4")}>
       <div ref={inner} className="relative mx-auto flex w-max min-w-full items-center justify-center" style={{ gap: BRANCH_GAP }}>
-        <svg aria-hidden="true" className="pointer-events-none absolute top-0 left-0" width={size.w} height={size.h}>
+        {/* 線の SVG は中身の枠いっぱいに置く(中身の大きさを測って幅を決めると、SVG 自身がその大きさに入って縮まなくなる) */}
+        <svg aria-hidden="true" className="pointer-events-none absolute inset-0 size-full overflow-visible">
           {paths.map((p) => (
             <path key={p.key} data-mind-edge d={p.d} fill="none" stroke={p.c} strokeWidth={2} strokeOpacity={0.7} strokeLinecap="round" />
           ))}

@@ -84,7 +84,6 @@ export function BlockDiagram({ f }: { f: Bk }) {
   const scroll = cols * CELL_MIN + (cols - 1) * COL_GAP > W - rem(2)
   const grid = useRef<HTMLDivElement>(null)
   const [routes, setRoutes] = useState<Route[]>([])
-  const [size, setSize] = useState({ w: 0, h: 0 })
   useLayoutEffect(() => {
     const el = grid.current
     if (!el) return
@@ -106,7 +105,6 @@ export function BlockDiagram({ f }: { f: Bk }) {
           return [{ key: `${i}`, label: a.label, pts: route(s, t, others, back ? (a.from < a.to ? -6 : 6) : 0) }]
         }),
       )
-      setSize({ w: el.scrollWidth, h: el.scrollHeight })
     }
     draw()
     const ro = new ResizeObserver(draw)
@@ -143,7 +141,7 @@ export function BlockDiagram({ f }: { f: Bk }) {
             ) : null,
           ),
         )}
-        <svg aria-hidden="true" className="pointer-events-none absolute top-0 left-0 z-[2] overflow-visible" width={size.w} height={size.h}>
+        <svg aria-hidden="true" className="pointer-events-none absolute inset-0 z-[2] size-full overflow-visible">
           <defs>
             <marker id="devview-block-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
               <path d="M0,0L10,5L0,10Z" className="fill-edge" />

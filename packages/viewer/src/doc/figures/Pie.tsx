@@ -136,10 +136,12 @@ export function Pie({ f }: { f: P }) {
             const tx = p.right ? cx + r + LEAD + rem(0.25) : cx - r - LEAD - rem(0.25)
             const ly = y + h / 2
             return (
-              <g key={p.i} data-pie-label={p.name.join("")}>
+              <g key={p.i}>
                 <polyline points={`${ex},${ey} ${kx},${ky} ${p.right ? tx - rem(0.25) : tx + rem(0.25)},${ly}`} fill="none" className="stroke-faint" strokeWidth={1} />
+                <g data-pie-label={p.name.join("")}>
                 <Lines lines={p.lines.slice(0, p.nameLines)} x={tx} y={y + LINE / 2} anchor={p.right ? "start" : "end"} className="fill-ink text-sm font-medium" />
                 <Lines lines={p.lines.slice(p.nameLines)} x={tx} y={y + LINE / 2 + p.nameLines * LINE} anchor={p.right ? "start" : "end"} className="fill-muted-foreground text-sm tabular-nums" />
+                </g>
               </g>
             )
           })}
