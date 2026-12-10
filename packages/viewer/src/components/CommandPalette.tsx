@@ -18,7 +18,7 @@ function texts(v: unknown, out: string[] = []): string[] {
   return out
 }
 
-/** 本文の文字をまとめる単位(段落・項目・表のセル・囲み)。カードと図の中は要素として引けるので、ここでは拾わない */
+/** 本文の文字をまとめる単位(段落・項目・表のセル・囲み)。カードは要素として引けるので、ここでは拾わない */
 const BLOCK = "p, li, td, th, blockquote, figcaption, dt, dd, pre"
 /** 本文の候補を、出す数の上限 */
 const MAX_TEXT = 20
@@ -31,7 +31,8 @@ function docTexts(): { el: HTMLElement; text: string }[] {
   const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
   for (let n = walk.nextNode(); n; n = walk.nextNode()) {
     const p = n.parentElement
-    if (!p || !n.textContent?.trim() || p.closest("[data-ref], [data-heading], .react-flow, button, nav")) continue
+    // 図の中の文字(状態遷移図の状態・きっかけ、線のラベル)も拾う。部品の箱は要素(data-ref)として上で引ける
+    if (!p || !n.textContent?.trim() || p.closest("[data-ref], [data-heading], button, nav, [aria-hidden='true']")) continue
     const el = p.closest<HTMLElement>(BLOCK) ?? p
     if (!out.has(el)) out.set(el, (el.textContent ?? "").replace(/\s+/g, " ").trim())
   }

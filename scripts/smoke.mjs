@@ -1851,6 +1851,14 @@ const checkDecide = async () => {
   await page.locator('main header [data-review-summary] [data-count="diff"]').click().catch(() => fail("要約の件数を押せない"))
   const rowSeen = () => page.locator('main article [data-review-list] [data-review-item="diff"]').evaluate((e) => { const r = e.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight })
   if (!(await until(rowSeen))) fail("要約の件数を押しても、結果の一覧のその状態の行へ移らない")
+  // 目次は、送った行のある節を指す(前の節のままにしない)
+  const tocOk = await until(() => page.evaluate(() => {
+    const el = document.querySelector('main article [data-review-list] [data-review-item="diff"]')
+    const head = [...document.querySelectorAll("main article [data-heading]")].filter((h) => h.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING).at(-1)
+    const cur = document.querySelector('nav[aria-label="目次"] [aria-current]')
+    return !cur || cur.textContent === head?.textContent
+  }), 2000)
+  if (!tocOk) fail("要約の件数で結果の一覧へ移っても、目次が前の節を指したまま")
   // 名前を変えた列: 変更前の側は前の名前、変更後の側は今の名前で、名前が変わったことを示す
   const er = page.locator('main article [data-block="er"]').first()
   await er.locator('[data-cell="before:role"]').waitFor({ timeout: 5000 }).catch(() => {})
@@ -2691,18 +2699,31 @@ const checkSaga = async () => {
   if (!r.renamed.includes("← is_confirmed") || !r.renamedFits) fail(`ER図で名前を変えた列の横に前の名前が出ないか、切れる(${r.renamed})`)
   if (r.atLine.join() !== "1:false,0:true") fail(`差分の見出しの行番号の行が強調されないか、外なのに知らせない(${r.atLine.join()})`)
 
-  // 図の部品の影響の札を押すと、その影響のカードへ移る(実際のマウスで押す。要素の click() だと、押せない札でも通る)
-  const tag = page.locator("main .react-flow [data-impacts]").first()
-  await tag.scrollIntoViewIfNeeded()
-  const ib = await tag.boundingBox()
-  const want = (await tag.textContent()).split("·")[0].trim()
-  await page.mouse.click(ib.x + ib.width / 2, ib.y + ib.height / 2)
-  const shown = await until(() => page.evaluate((id) => { const c = [...document.querySelectorAll(`main article [data-ref="${id}"]`)].find((e) => !e.closest(".react-flow")); const b = c?.getBoundingClientRect(); return !!b && b.top < innerHeight && b.bottom > 0 }, want))
-  if (!shown) fail(`図の影響の札 ${want} を押しても、影響のカードへ移らない`)
+  // 構成図と手順図の部品の影響の札を押すと、その影響のカードへ移る(実際のマウスで、最初の ID の文字の上を押す。要素の click() だと、押せない札でも通る)
+  for (const [where, sel] of [["構成図", 'main [data-block="arch"] .react-flow [data-impacts]'], ["手順図", 'main article [data-ref="F-1"] .react-flow [data-impacts]']]) {
+    const tag = page.locator(sel).first()
+    if (!(await tag.count())) {
+      fail(`${where}に影響の札がない`)
+      continue
+    }
+    await tag.scrollIntoViewIfNeeded()
+    const at = await tag.evaluate((el) => {
+      const t = [...el.childNodes].find((n) => n.nodeType === 3 && n.textContent.trim())
+      const rg = document.createRange()
+      rg.setStart(t, 0)
+      rg.setEnd(t, 1)
+      const b = rg.getBoundingClientRect()
+      return { x: b.left + b.width / 2, y: b.top + b.height / 2, id: t.textContent.split("·")[0].trim() }
+    })
+    await page.mouse.click(at.x, at.y)
+    const shown = await until(() => page.evaluate((id) => { const c = [...document.querySelectorAll(`main article [data-ref="${id}"]`)].find((e) => !e.closest(".react-flow")); const b = c?.getBoundingClientRect(); return !!b && b.top < innerHeight && b.bottom > 0 }, at.id))
+    if (!shown) fail(`${where}の影響の札 ${at.id} を押しても、影響のカードへ移らない`)
+  }
 
   // 文書に出る文字は検索で引ける: 手順のラベル・表のセル・イベントの項目の説明・監視の値の名前
   const key = process.platform === "darwin" ? "Meta+k" : "Control+k"
-  const words = [spec.flows[0].steps[1].label, "受け手が処理中に落ちる", spec.endpoints.find((e) => e.method === "event").fields.find((f) => f.desc).desc, "orders_past_deadline"]
+  // 状態遷移図のきっかけ(文書にだけ書く図の中の文字)も
+  const words = [spec.flows[0].steps[1].label, "受け手が処理中に落ちる", "予約の期限切れ", spec.endpoints.find((e) => e.method === "event").fields.find((f) => f.desc).desc, "orders_past_deadline"]
   for (const w of words) {
     await page.keyboard.press(key)
     await page.locator("[cmdk-input]").fill(w)

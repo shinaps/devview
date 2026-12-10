@@ -580,7 +580,7 @@ tRPC・GraphQL・gRPC のような手続き名で呼ぶ API は、`method` に `
 ````
 
 ```json
-{ "id": "E-12", "method": "event", "path": "photo.uploaded", "component": "api", "consumers": ["thumbs"], "key": "photo_id",
+{ "id": "E-12", "method": "event", "path": "photo.uploaded", "component": "api", "consumers": ["thumbs"], "key": "photo_id", "change": "new",
   "summary": "写真を登録した。サムネイルを作らせる。",
   "fields": [{ "name": "photo_id", "type": "string", "required": true }, { "name": "owner_id", "type": "string", "required": true }] }
 ```
