@@ -741,7 +741,8 @@ function TableBox({ b, dim, many, onHover }: { b: Box; dim: boolean; many: boole
       className={cn(
         // 並べ直したとき(枠の幅が変わったとき)は、箱が新しい位置へ動く
         "absolute overflow-hidden rounded-xl border bg-raised transition-[left,top,opacity] duration-300 motion-reduce:transition-none",
-        tc ? CHANGE_BORDER[tc] : "border-line-2",
+        // 縁の色はテーブルに書いた区分だけで付ける(列だけ変えたテーブルは、ピルと左右の箱で読める)
+        t.change ? CHANGE_BORDER[t.change] : "border-line-2",
         dim && "opacity-45",
       )}
       style={{ left: b.x, top: b.y, width: b.w, height: b.h }}
