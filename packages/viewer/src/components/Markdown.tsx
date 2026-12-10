@@ -2,7 +2,7 @@ import { BadgeAlert, CircleAlert, Info, Lightbulb, TriangleAlert, type LucideIco
 import { headingsOf, isTotalRow, TABLE_ROW, TABLE_RULE, tableCells as cells } from "@shinaps/devview-schema"
 import { Fragment, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react"
 import { FONT, rem, textWidth, useFontsVersion } from "@/lib/measure"
-import { cn, reveal } from "@/lib/utils"
+import { cn } from "@/lib/utils"
 import { Expand } from "./Expand"
 import { useSpecData, useUI } from "../lib/store"
 import { findHeading, jumpToHeading } from "../lib/doc"
@@ -391,10 +391,11 @@ function CellCode({ code, tight }: { code: string; tight?: boolean }) {
 
 /**
  * 文の中のチップ。要素なら、部品と同じ行き先のチップ(ホバーで概要、押すと文書の中のその要素へ移る)を、行の高さに収まる細い札で出す。
- * 見るべき所(R-n)は要素ではなく文書の中のカードなので、押すとそのカードまで送る
+ * 見るべき所(R-n)は要素ではなく文書の中のカードだが、ほかのチップと同じく go でそのカードへ移る(上端の近くに置いて光らせ、履歴を積む)
  */
 function InlineRef({ id, cell }: { id: string; cell?: boolean }) {
   const { model } = useSpecData()
+  const { go } = useUI()
   const focus = model.spec.review?.focus.find((f) => f.id === id)
   if (!focus)
     return (
@@ -403,7 +404,7 @@ function InlineRef({ id, cell }: { id: string; cell?: boolean }) {
       </span>
     )
   return (
-    <button type="button" data-inline-ref title={focus.title} className={inlineChipClass} onClick={() => reveal(document.querySelector(`[data-ref="${CSS.escape(id)}"]`), "center")}>
+    <button type="button" data-inline-ref title={focus.title} className={inlineChipClass} aria-label={`${id} ${focus.title}`} onClick={() => go(id)}>
       {id}
     </button>
   )

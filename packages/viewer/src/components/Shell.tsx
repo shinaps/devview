@@ -1,6 +1,6 @@
 import { Check, ChevronDown, CircleAlert, CircleCheck, FileText, Moon, Search, Sun, TriangleAlert } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
-import { cn } from "@/lib/utils"
+import { cn, docScroller } from "@/lib/utils"
 import { storage } from "../lib/storage"
 import { JUMP_EVENT, jumpToHeading, outline } from "../lib/doc"
 import { useIssues, useSpecData, useUI } from "../lib/store"
@@ -96,13 +96,8 @@ export function Toc() {
     let settled: number | undefined
     let moved = false
     let timer: ReturnType<typeof setTimeout> | undefined
-    // 本文をスクロールする箱: 広い画面では <main>、狭い画面ではページ全体。描画の途中で変わることがある(読み込み直後はスタイルが
-    // まだ効いていない枠など)ので、毎回決め直す。目次の祖先から探すと、目次自身のスクロールの箱を拾うことがあった
-    const scroller = () => {
-      const main = document.querySelector("main")
-      const page = !main || !/(auto|scroll)/.test(getComputedStyle(main).overflowY)
-      return { page, box: page ? (document.scrollingElement as HTMLElement) : main }
-    }
+    // 本文をスクロールする箱は毎回決め直す(読み込み直後はスタイルがまだ効いていない枠など)。目次の祖先から探すと、目次自身のスクロールの箱を拾うことがあった
+    const scroller = docScroller
     const update = () => {
       frame = 0
       const { page, box } = scroller()
@@ -162,7 +157,7 @@ export function Toc() {
   const current = shown.findLast((i) => i <= active) ?? shown[0]
   if (shown.length < 2) return null
   return (
-    <nav ref={nav} aria-label="目次" className="sticky top-9 hidden max-h-[calc(100dvh-7rem)] self-start overflow-y-auto @min-[1100px]/doc:block">
+    <nav ref={nav} aria-label="目次" className="sticky top-9 hidden max-h-[calc(100dvh-7rem)] self-start overflow-y-auto @min-[1100px]/doc:col-start-3 @min-[1100px]/doc:row-start-1 @min-[1100px]/doc:block">
       <p className="mb-2 text-xs font-medium text-faint">目次</p>
       <ol className="border-l border-line">
         {shown.map((i) => heads[i]).map((h, k) => (
@@ -191,6 +186,57 @@ export function Toc() {
         ))}
       </ol>
     </nav>
+  )
+}
+
+/** 目次が画面に出ているか(狭い画面では畳む。見出しが1つ以下なら出さない) */
+const tocShown = () => {
+  const n = document.querySelector('nav[aria-label="目次"]')
+  return !!n && getComputedStyle(n).display !== "none"
+}
+
+/**
+ * キーボードで最初に届く、本文へ・目次へ飛ぶリンク。ふだんは見えず、フォーカスが来たときだけ左上に出る。
+ * 押すと飛び先へフォーカスを移すだけで、URL の # や履歴は変えない(# のリンクにすると、文書の中の移動として履歴が積まれる)。
+ * 目次へのリンクは、目次が出ているときだけ置く
+ */
+export function SkipLinks() {
+  const [toc, setToc] = useState(false)
+  useEffect(() => {
+    const on = () => setToc(tocShown())
+    on()
+    addEventListener("resize", on)
+    return () => removeEventListener("resize", on)
+  }, [])
+  const jump = (el: HTMLElement | null | undefined) => {
+    if (!el) return
+    if (!el.matches("a[href], button")) {
+      el.tabIndex = -1
+      el.addEventListener("blur", () => el.removeAttribute("tabindex"), { once: true })
+    }
+    el.focus()
+  }
+  const link = "sr-only rounded-md border border-line bg-panel text-sm font-medium text-primary shadow-pop focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-70 focus:px-3 focus:py-1.5"
+  return (
+    // 目次の有無は、Tab で届いたときにも確かめ直す(幅を変えずに目次の見出しが変わることがある)
+    <div onFocus={() => setToc(tocShown())}>
+      <a href="#" className={link} onClick={(e) => (e.preventDefault(), jump(document.querySelector<HTMLElement>("main article")))}>
+        本文へ
+      </a>
+      {toc && (
+        <a
+          href="#"
+          className={link}
+          onClick={(e) => {
+            e.preventDefault()
+            const nav = document.querySelector('nav[aria-label="目次"]')
+            jump(nav?.querySelector<HTMLElement>("a[aria-current]") ?? nav?.querySelector<HTMLElement>("a"))
+          }}
+        >
+          目次へ
+        </a>
+      )}
+    </div>
   )
 }
 

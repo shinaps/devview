@@ -1,21 +1,30 @@
-import { Component, useEffect, useState, type ReactNode } from "react"
+import { Component, useEffect, useRef, useState, type ReactNode } from "react"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { CommandPalette } from "./components/CommandPalette"
 import { CopyMenu } from "./components/CopyMenu"
-import { TopBar } from "./components/Shell"
+import { SkipLinks, TopBar } from "./components/Shell"
 import { type Loaded } from "./lib/model"
 import { SpecProvider, useSpecData } from "./lib/store"
 import { Doc } from "./doc/Doc"
 
 function Shell() {
   const [palette, setPalette] = useState(false)
+  // 検索を開く前にフォーカスのあった所。Esc で閉じたらそこへ戻す(開いた後では、フォーカスはもう検索の入力欄に移っている)
+  const opener = useRef<Element | null>(null)
+  const openPalette = () => {
+    opener.current = document.activeElement
+    setPalette(true)
+  }
 
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
       if (e.defaultPrevented) return
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault()
-        setPalette((o) => !o)
+        setPalette((o) => {
+          if (!o) opener.current = document.activeElement
+          return !o
+        })
       }
     }
     addEventListener("keydown", on)
@@ -24,13 +33,14 @@ function Shell() {
 
   return (
     <div className="flex h-full flex-col max-md:h-auto">
-      <TopBar onSearch={() => setPalette(true)} />
+      <SkipLinks />
+      <TopBar onSearch={openPalette} />
       <CopyMenu>
         <main className="min-h-0 flex-1 overflow-auto max-md:overflow-visible">
           <Doc />
         </main>
       </CopyMenu>
-      <CommandPalette open={palette} onOpenChange={setPalette} />
+      <CommandPalette open={palette} onOpenChange={setPalette} returnTo={opener} />
     </div>
   )
 }

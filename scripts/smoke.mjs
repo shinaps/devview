@@ -5227,6 +5227,22 @@ const checkViews = async () => {
   else if (!(await modal.textContent()).includes("2 / 3")) fail("表のチップから開いた図の前後の並びが、表の段階の順にならない")
   await page.keyboard.press("Escape")
   await until(async () => (await modal.count()) === 0)
+  // 手順の文の中で当たった検索の候補を選ぶと、その手順が選ばれ、吹き出しが出て光る(何も選ばれていない図に着かない)
+  await page.keyboard.press(process.platform === "darwin" ? "Meta+k" : "Control+k")
+  await page.locator("[cmdk-input]").fill("両方に書き")
+  const stepHit = page.locator('[cmdk-item][data-value="ref:F-1"]')
+  if (!(await stepHit.waitFor({ timeout: 3000 }).then(() => true, () => false))) fail("手順の文で検索しても、そのフローが見つからない")
+  else {
+    await page.keyboard.press("Enter")
+    const flow = page.locator('main [data-ref="F-1"]').first()
+    const picked = await until(async () => (await flow.locator("[data-pos]").textContent()) === "2 / 3", 3000)
+    if (!picked) fail(`手順の文の検索で選んでも、その手順が選ばれない(${await flow.locator("[data-pos]").textContent()})`)
+    const lit = await until(() => flow.evaluate((f) => [...f.querySelectorAll("[data-bubble] [data-landed]")].some((b) => b.textContent.includes("両方に書き"))), 3000)
+    if (!lit) fail("手順の文の検索で選んでも、その手順の吹き出しが出て光らない")
+    const seg = await until(() => page.evaluate(() => document.activeElement?.getAttribute("aria-label") === "手順 2"), 2000)
+    if (!seg) fail(`手順の文の検索で選んだ後、フォーカスが選んだ手順に行かない(${await page.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.tagName)})`)
+    await page.evaluate(() => document.querySelector("main").scrollTo(0, 0))
+  }
   // 手順図の再生中は、添付のある手順の吹き出しに印が出る(自動では開かない)
   await page.locator("main [data-stage]").first().scrollIntoViewIfNeeded()
   await page.locator('main button[aria-label="再生"]').first().click().catch(() => {})
@@ -5632,6 +5648,9 @@ const checkLandingSaga = async (page, fail) => {
   // 文の中のチップ
   await page.locator('main article p button[data-copy="processed_events"]').first().click().catch(() => fail("文の中のチップ processed_events を押せない"))
   if (!(await arrived('[data-ref="processed_events"]'))) fail("文の中のチップで移った先が、画面の上端の近くに着かないか、着いた印がない")
+  // チップで飛ぶと、URL の # が飛び先の ID になる(そのまま URL を渡せば同じ所を開ける)
+  const chipHash = await page.evaluate(() => decodeURIComponent(location.hash))
+  if (chipHash !== "#processed_events") fail(`チップで飛んだ後の URL の # が飛び先の ID にならない(${chipHash})`)
   // 図の影響の札: 複数の ID の札は、押した ID(最後の ID)の影響へ移る
   const multi = page.locator('main [data-block="arch"] .react-flow [data-impacts]').filter({ hasText: "·" }).first()
   if (await multi.count()) {
@@ -5672,6 +5691,9 @@ const checkLandingSaga = async (page, fail) => {
   if (hit.value) {
     await page.locator(`[cmdk-item][data-value="${hit.value}"]`).click()
     if (!(await arrived("article td, article p, article li"))) fail("検索の Enter で移った先が、画面の上端の近くに着かないか、着いた印がない")
+    // 検索で移った後のフォーカスは、移った先(body に落ちると、Tab が文書の頭からになる)
+    const focused = await until(() => page.evaluate(() => !!document.activeElement?.closest("main article [data-landed], main article [data-landed] *") || !!document.activeElement?.hasAttribute("data-landed")), 2000)
+    if (!focused) fail(`検索で本文の候補を選んだ後、フォーカスが移った先に行かない(${await page.evaluate(() => document.activeElement?.tagName)})`)
   }
   // 内部の ID のままの値(手順の from・to)は、検索の候補に表示名で出す
   await page.keyboard.press(key)
@@ -5680,12 +5702,37 @@ const checkLandingSaga = async (page, fail) => {
   const raw = await page.evaluate(() => [...document.querySelectorAll("[cmdk-item] [data-hit-text]")].map((e) => e.textContent.trim()).filter((t) => t.toLowerCase() === "dlq"))
   if (raw.length) fail(`検索の候補に内部の ID がそのまま出る(${raw.join(", ")})`)
   await page.keyboard.press("Escape")
+  // Esc で閉じると、開く前にフォーカスのあった所へ戻る
+  const chip = page.locator('main article p button[data-copy="processed_events"]').first()
+  await chip.focus()
+  await page.keyboard.press(key)
+  await page.locator("[cmdk-input]").waitFor()
+  await page.keyboard.press("Escape")
+  const backTo = await until(() => page.evaluate(() => document.activeElement?.getAttribute("data-copy") === "processed_events"), 2000)
+  if (!backTo) fail(`検索を Esc で閉じた後、開く前のチップにフォーカスが戻らない(${await page.evaluate(() => document.activeElement?.tagName)})`)
   // 目次をマウスで押した後に、フォーカスの枠が残らない
   const toc = page.locator('nav[aria-label="目次"] a').nth(2)
   if (await toc.count()) {
     await toc.click()
     const ring = await page.evaluate(() => !!document.activeElement?.closest('nav[aria-label="目次"]') && document.activeElement.matches(":focus-visible"))
     if (ring) fail("目次をマウスで押した後に、フォーカスの枠が残る")
+  }
+  // 飛んだ後にブラウザの「戻る」で飛ぶ前の位置へ戻り、「進む」で飛び先へ戻る(文書から出ない)。最後に確かめる(今までのコードでは文書から出る)
+  const top = () => page.evaluate(() => document.querySelector("main").scrollTop)
+  const from = page.locator('main article p button[data-copy="processed_events"]').first()
+  await from.evaluate((el) => el.scrollIntoView({ block: "end" }))
+  const before = await top()
+  const url = page.url().split("#")[0]
+  await from.click()
+  await arrived('[data-ref="processed_events"]')
+  const there = await top()
+  await page.goBack()
+  const backOk = await until(async () => page.url().split("#")[0] === url && Math.abs((await top().catch(() => -1e9)) - before) < 4, 3000)
+  if (!backOk) fail(`チップで飛んだ後の「戻る」で、飛ぶ前の位置へ戻らない(${page.url()}・${await top().catch(() => "文書の外")}px・飛ぶ前は ${before}px)`)
+  else {
+    await page.goForward()
+    const fwdOk = await until(async () => Math.abs((await top()) - there) < 4 && (await page.evaluate(() => decodeURIComponent(location.hash))) === "#processed_events", 3000)
+    if (!fwdOk) fail(`「戻る」の後の「進む」で、飛び先へ戻らない(${await top()}px・飛び先は ${there}px)`)
   }
 }
 

@@ -1,4 +1,5 @@
 import { land } from "./land"
+import { isOurPlace, pushPlace, restorePlace, watchPlaces } from "./nav"
 import { findHeading, jumpToHeading } from "./doc"
 import { createContext, useCallback, useContext, useEffect, useEffectEvent, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react"
 import { loadSpec } from "./load"
@@ -127,13 +128,22 @@ export function SpecProvider({ initial, children }: { initial: Loaded; children:
 function UIProvider({ children }: { children: ReactNode }) {
   const [focus, setFocus] = useState<UIStore["focus"]>(null)
 
-  const go = useCallback((id: string) => {
+  // 履歴を積まずに移る(開いたときの # と、「戻る」「進む」で位置を覚えていない項目へ)
+  const move = useCallback((id: string) => {
     setFocus((f) => ({ id, n: (f?.n ?? 0) + 1 }))
     requestAnimationFrame(() => {
       const el = document.querySelector(`main [data-ref="${CSS.escape(id)}"]`)
       land(el)
     })
   }, [])
+  // 押して移るときは、飛ぶ前の位置を履歴に残し、URL の # を移った先の ID にする
+  const go = useCallback(
+    (id: string) => {
+      if (document.querySelector(`main [data-ref="${CSS.escape(id)}"]`)) pushPlace(id)
+      move(id)
+    },
+    [move],
+  )
 
   useEffect(() => {
     const on = (e: Event) => go((e as CustomEvent<string>).detail)
@@ -153,15 +163,28 @@ function UIProvider({ children }: { children: ReactNode }) {
     // 要素の ID を先に見る(#E-2 の行き先を変えない)。要素でなければ見出しの id か見出しの文字として探す
     requestAnimationFrame(() => {
       const heading = !document.querySelector(`main [data-ref="${CSS.escape(h)}"]`) && findHeading(h)
-      if (heading) jumpToHeading(heading)
-      else go(h)
+      if (heading) jumpToHeading(heading, false)
+      else move(h)
     })
   })
   useEffect(() => {
-    const on = () => onHash()
-    on()
-    addEventListener("hashchange", on)
-    return () => removeEventListener("hashchange", on)
+    // 「戻る」「進む」: 位置を覚えている項目ならそこへすぐ移る。覚えていなければ # の行き先へ(履歴は積まない)
+    const onPop = (e: PopStateEvent) => {
+      if (!restorePlace(e.state) && isOurPlace(e.state)) onHash()
+    }
+    // # だけが変わったとき(手で書き換えた・# のリンク)。履歴を行き来したときも popstate の後に来るので、ビューアの項目なら popstate で済んでいる
+    const onHashChange = () => {
+      if (!isOurPlace(history.state)) onHash()
+    }
+    onHash()
+    const unwatch = watchPlaces()
+    addEventListener("popstate", onPop)
+    addEventListener("hashchange", onHashChange)
+    return () => {
+      unwatch()
+      removeEventListener("popstate", onPop)
+      removeEventListener("hashchange", onHashChange)
+    }
   }, [])
 
   const value = useMemo<UIStore>(() => ({ go, focus }), [go, focus])
