@@ -355,13 +355,14 @@ function obstacles(sc: Scene, origin: Pt, own: string[], extra: string[], bounds
   }
 }
 /**
- * 部品の説明の吹き出しが避けるもの。ほかの部品はすべて隠してはいけないものにし、光っている線は軽く数える。
- * ほかの部品を軽く数えると、枠の縁に近い部品では隣の部品を丸ごと隠す所を選んでいた。説明しているのは部品そのものなので、
- * 線は一部が隠れてもたどれるが、隣の部品は名前ごと読めなくなる。
+ * 部品の説明の吹き出しが避けるもの。指を置いて光っている部品(つながる部品)は隠してはいけないものにし、光っている線は軽く数える。
+ * 光らずに薄くなった部品は、ほかの部品として隠した割合で数える(大半を隠すと重い)。どれも同じ重さにすると、枠の縁に近い部品で空きがないとき、
+ * 薄い部品の代わりにつながる部品(説明を読みながら見たい部品)を隠していた。何も光っていないとき(手順図の再生の外など)は、すべての部品を隠してはいけないものにする
+ * (ほかの部品を軽く数えると、隣の部品を丸ごと隠す所を選んでいた。線は一部が隠れてもたどれるが、隣の部品は名前ごと読めなくなる)。
  * 線は光っていないものも軽く数える(光っている線だけを数えると、隣の部品に入ってくる線の上に、遠く離れて置くことがあった)
  */
 function tipObstacles(sc: Scene, origin: Pt, own: string, bounds: Rect): Obstacles {
-  const o = obstacles(sc, origin, [own], [...sc.rects.keys()], bounds)
+  const o = obstacles(sc, origin, [own], sc.litNodes.length ? [] : [...sc.rects.keys()], bounds)
   // 部品の説明は、尾とその部品の間にほかの部品を挟まない(挟むと、挟まった部品の説明に見える)
   const across = [...sc.rects].flatMap(([id, r]) => (id === own ? [] : [{ x: r.x - origin.x, y: r.y - origin.y, w: r.w, h: r.h }]))
   return { ...o, lines: [], softLines: sc.wires.map((l) => l.map((p) => ({ x: p.x - origin.x, y: p.y - origin.y }))), across }
