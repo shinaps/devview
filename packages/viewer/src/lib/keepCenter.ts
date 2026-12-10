@@ -62,6 +62,9 @@ export function useKeepCenter(box: RefObject<HTMLElement | null>) {
       else anchor = pick()
     }
     const restore = () => {
+      // いちばん上にいる間は、上端から読んでいるので上端に留める(真ん中に留めると、開いた直後に図の組み上がりで上の内容が
+      // 伸びた分だけ下へ送られ、少し下から始まる)
+      if (scroller.scrollTop <= 0) return void (anchor = pick())
       if (!anchor?.el.isConnected) return void (anchor = pick())
       const r = anchor.el.getBoundingClientRect()
       const d = r.top + anchor.ratio * r.height + anchor.off - centerY()

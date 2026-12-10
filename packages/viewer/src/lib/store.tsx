@@ -70,11 +70,17 @@ export function SpecProvider({ initial, children }: { initial: Loaded; children:
   const want = useRef(initial.currentId)
   // 読み込みが重なったら、最後に始めたものの結果だけを使う(遅れて返った古い結果で戻さない)
   const seq = useRef(0)
+  // 最後に読めた描画。編集の途中で JSON が壊れても、文書を消さずこれを出し続け(誤りは検証結果の印で知らせる)、
+  // 直したら同じ位置のまま描き直す。読めた描画が一度もない文書だけ、読めないことを示す空の文書にする
+  const lastGood = useRef(initial.validation.spec ? initial : null)
   const reload = useCallback(async (id?: string) => {
     if (id) want.current = id
     const n = ++seq.current
-    const next = await loadSpec(want.current)
+    const loaded = await loadSpec(want.current)
     if (n !== seq.current) return
+    if (loaded.validation.spec) lastGood.current = loaded
+    const good = lastGood.current
+    const next = !loaded.validation.spec && good?.currentId === loaded.currentId ? { ...loaded, model: good.model } : loaded
     const prev = dataRef.current
     // 変わった要素の強調は、同じスペックを読み直したときだけ(別のスペックとの差は意味がない)
     const before = new Map([...prev.model.refs.keys()].map((k) => [k, JSON.stringify(prev.model.raw.get(k))]))
@@ -114,6 +120,24 @@ export function SpecProvider({ initial, children }: { initial: Loaded; children:
   }, [data.source])
 
   const openSpec = useCallback((id: string) => void reload(id), [reload])
+
+  // 開いている文書を URL の ?doc= に出す(読み直し・共有・ブックマークで同じ文書を開く)。文書が1つなら URL を飾らない。
+  // 履歴は積まずに今の項目を書き換える(戻る・進むの履歴は文書の中の移動が使う)。文書を切り替えたら、前の文書の # の行き先は捨てる
+  const shownId = useRef(data.currentId)
+  useEffect(() => {
+    const switched = shownId.current !== data.currentId
+    shownId.current = data.currentId
+    const url = new URL(location.href)
+    const had = url.searchParams.get("doc")
+    if (had === data.currentId || (data.specs.length < 2 && !had)) return
+    url.searchParams.set("doc", data.currentId)
+    if (switched) url.hash = ""
+    try {
+      history.replaceState(history.state, "", url)
+    } catch {
+      /* サンドボックスの枠や file:// では URL を書き換えられない。表示はそのまま続ける */
+    }
+  }, [data.currentId, data.specs.length])
 
   const value = useMemo<DataStore>(() => ({ ...data, live, openSpec, changed }), [data, live, openSpec, changed])
   return (

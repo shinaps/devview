@@ -12,7 +12,7 @@ devview は、人に見せたいことを1枚の文書にして見せる。文�
 command -v devview >/dev/null || devview() { node "${DEVVIEW_HOME:-$HOME/shinaps/devview-project/devview}/packages/cli/bin/devview.js" "$@"; }
 ```
 
-- `devview check [file|dir...]` 検証(既定は `.devview`)。`devview publish <file> -o <out.html>` 外部通信のない単一 HTML に書き出す。`devview serve [dir]` ローカルで開き、保存で再読み込み(書き出さずに描画を確かめるときもこれ)。
+- `devview check [file|dir...]` 検証(既定は `.devview`)。`devview publish <file> -o <out.html>` 外部通信のない単一 HTML に書き出す。`devview serve [dir]` ローカルで開き、保存で再読み込み(書き出さずに描画を確かめるときもこれ)。複数の文書は URL の `?doc=<id>` で開く文書を指せる。
 - `devview image <file> <要素の ID か図の題か見出しの文字> -o <out.png>` 図を PNG に書き出す(等倍の2倍、背景・見出し・凡例付き。構成図などは本文の配置ではなく 16:10 に収まる向きで描き直す。`--orient down|right` で縦・横に決める。`--all` で全部の図を1つのフォルダに、`--dark` でダークの配色)。手元の Chrome を使う。
 - 見つからない・「ビルドされていません」と出たら、devview の README の「エージェント向け: インストール手順」を伝えて止まる。勝手にインストールしない。
 
