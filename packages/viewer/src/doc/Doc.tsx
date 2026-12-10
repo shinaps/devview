@@ -29,7 +29,7 @@ import { NameColorProvider } from "./figures/common"
 import { BucketCard, TableCard } from "./Data"
 import { ImpactCard } from "./Impacts"
 import { FocusCard, ReviewList, ReviewSummary } from "./Review"
-import { EndpointCard, FlowBlock } from "./Flow"
+import { EndpointCard, FlowBlock, RouteGraph, routeGraph } from "./Flow"
 import { BoxDiagram } from "./BoxDiagrams"
 
 /**
@@ -59,6 +59,8 @@ export function Doc() {
     <div className="@container/doc">
       <div className="grid animate-page-in gap-x-8 px-10 pt-9 pb-24 motion-reduce:animate-none max-md:px-4 max-md:pt-5 max-md:pb-12 @min-[1100px]/doc:grid-cols-[13rem_minmax(0,1fr)_13rem]">
         <div aria-hidden="true" className="hidden @min-[1100px]/doc:block" />
+        {/* 目次は本文より前に置く(キーボードで Tab を進めたとき、長い本文を抜けた最後ではなく、本文の前に目次に届くように)。見た目の位置は右の列のまま */}
+        <Toc />
         <Column>
           <header className="mb-6">
             <h1 className="text-xl font-semibold tracking-[-0.02em]">{f.title}</h1>
@@ -88,7 +90,6 @@ export function Doc() {
             {auto.end && <Assumptions end id={idsOf("end")[0]} />}
           </article>
         </Column>
-        <Toc />
       </div>
       <ViewHost body={(v) => <ViewBody view={v} />} />
     </div>
@@ -182,7 +183,7 @@ function Column({ children }: { children: ReactNode }) {
     </div>
   )
   return (
-    <div className="min-w-0">
+    <div className="min-w-0 @min-[1100px]/doc:col-start-2 @min-[1100px]/doc:row-start-1">
       <div ref={box} data-column className="relative mx-auto w-full" style={{ maxWidth: `${col}rem` }}>
         {handle("left")}
         {handle("right")}
@@ -267,13 +268,17 @@ function Block({ block: b, headIds }: { block: DocBlock; headIds: string[] }) {
     case "states": {
       const part = (
         <Part name="states" label="状態遷移図" className="leading-normal">
-          {/* 結んだ列(column:)のチップ。押すとその列のテーブルへ移る(列の札から図へ移るのと対になる) */}
-          {b.column && (
-            <div data-states-column-chip className="mb-2 flex">
-              <RefChip id={b.column} />
-            </div>
-          )}
-          <StateDiagram edges={b.edges} />
+          {/* 結んだ列(column:)のチップは、図の題として枠の左上に置く。押すとその列のテーブルへ移る(列の札から図へ移るのと対になる) */}
+          <StateDiagram
+            edges={b.edges}
+            corner={
+              b.column && (
+                <div data-states-column-chip className="flex">
+                  <RefChip id={b.column} />
+                </div>
+              )
+            }
+          />
         </Part>
       )
       return b.column ? <div {...{ [STATES_COLUMN_ATTR]: b.column }}>{part}</div> : part
@@ -335,9 +340,11 @@ function Embeds({ ids }: { ids: string[] }) {
     ) : (
       // ボタンが最後の子に入るので、最後の部品の下の余白は「後ろから2番目」で消す
       <Part key={g.ids.join(" ")} name="embed" id={g.ids.join(" ")} className="text-sm leading-normal [&>*:nth-last-child(2)]:mb-0">
-        {g.ids.map((id) => (
-          <Embed key={id} id={id} />
-        ))}
+        <RouteGraph.Provider value={routeGraph(g.ids.map((id) => model.endpoints.get(id)))}>
+          {g.ids.map((id) => (
+            <Embed key={id} id={id} />
+          ))}
+        </RouteGraph.Provider>
       </Part>
     ),
   )
@@ -499,7 +506,7 @@ function QuestionCard({ id }: { id: string }) {
                   <span className="flex items-baseline gap-2">
                     <span className="font-mono text-fine text-faint">案{i + 1}</span>
                     <span className="font-semibold">{o.title}</span>
-                    {rec && <span className="ml-auto flex-none rounded-full bg-primary px-2 text-fine font-semibold text-white">推す案</span>}
+                    {rec && <span data-recommend className="ml-auto flex-none rounded-full bg-primary px-2 text-fine font-semibold text-primary-foreground">推す案</span>}
                   </span>
                   {o.pros && (
                     <span>
@@ -651,11 +658,13 @@ function ListBlock({ what }: { what: ListKind }) {
   const inStory = new Set(model.spec.stories.flatMap((st) => model.flowsOf(st.id).map((f) => f.id)))
   const ids = LIST_KINDS[what].ids(model.spec).filter((id) => model.refs.has(id) && !inStory.has(id))
   return (
-    <div>
-      {ids.map((id) => (
-        <Embed key={id} id={id} />
-      ))}
-    </div>
+    <RouteGraph.Provider value={routeGraph(ids.map((id) => model.endpoints.get(id)))}>
+      <div>
+        {ids.map((id) => (
+          <Embed key={id} id={id} />
+        ))}
+      </div>
+    </RouteGraph.Provider>
   )
 }
 
@@ -672,7 +681,7 @@ function Part({ name, label, id, className, expand = true, children }: { name: s
     <div data-block={name} data-part-id={id || undefined} data-part-title={title} className={cn("group/part relative mt-7 mb-6", className)}>
       {children}
       {expand && (
-        <Expand label={label ?? title ?? id ?? name} className={className}>
+        <Expand label={label ?? (id && partTitle(model.refs, id, true)) ?? id ?? name} className={className}>
           {children}
         </Expand>
       )}
@@ -680,15 +689,23 @@ function Part({ name, label, id, className, expand = true, children }: { name: s
   )
 }
 
-/** 並べた要素の題を「・」でつなぐ。部品・ゾーン・API は名前、ほかは題(なければ ID)。どれも ID のままなら題なし */
-function partTitle(refs: ReturnType<typeof useSpecData>["model"]["refs"], id: string): string | undefined {
+/**
+ * 並べた要素の題を「・」でつなぐ。部品・ゾーン・API は名前、ほかは題(なければ ID)。どれも ID のままなら題なし。
+ * short はボタンの読み上げの名前用: 文のように長い題(未決事項の問いなど)は ID にする。「…を大きく見る」「…の画像をコピー」の前に問いの文が丸ごと読まれると、
+ * どのボタンかを聞き取るまでが長すぎる(ID はカードに書いてあるので、画面と読み上げが対応する)
+ */
+function partTitle(refs: ReturnType<typeof useSpecData>["model"]["refs"], id: string, short = false): string | undefined {
   const ids = id.split(/\s+/).filter(Boolean)
   const names = ids.map((i) => {
     const r = refs.get(i)
-    return (r && (r.kind === "component" || r.kind === "zone" || r.kind === "endpoint" ? r.label : r.title)) || i
+    const name = (r && (r.kind === "component" || r.kind === "zone" || r.kind === "endpoint" ? r.label : r.title)) || i
+    return short && name.length > SHORT_TITLE ? i : name
   })
   return names.some((n, k) => n !== ids[k]) ? names.join("・") : undefined
 }
+
+/** ボタンの読み上げの名前に、要素の題をそのまま使う長さの上限(文字数)。これより長い題は ID で読む */
+const SHORT_TITLE = 16
 
 /** ER図。テーブル名を書けばそのテーブルだけ、なければすべて */
 function ErBlock({ ids }: { ids: string[] }) {

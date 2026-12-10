@@ -113,6 +113,12 @@ export function checkDiagrams(spec: Diagrams, errors: Issue[], warnings: Issue[]
     m.relations.forEach((r, k) => {
       const p = `${at}.relations.${k}`
       for (const end of ["from", "to"] as const) need(boxes.has(r[end]), `${p}.${end}`, `箱 "${r[end]}" がありません(書けるのは ${m.boxes.map((b) => b.id).join(" / ")})`)
+      // 多重度は UML の書き方(1・0..1・1..*・*・2..5)。1..n のような書き方は図にそのまま出て、読み手によって意味がぶれる
+      for (const end of ["fromMult", "toMult"] as const) {
+        const v = r[end]
+        if (v && !/^(\d+|\*)(\.\.(\d+|\*))?$/.test(v.trim()))
+          warnings.push({ path: `${p}.${end}`, message: `多重度 "${v}" は読めません。1・0..1・1..*・* のように、数か * を .. でつないで書いてください${/[a-z]/i.test(v) ? `(多いを表すなら ${v.replace(/[a-z]+/gi, "*")})` : ""}` })
+      }
       if (r.kind === "implements" && boxes.has(r.to) && boxes.get(r.to)!.kind !== "interface") warnings.push({ path: p, message: `実装(implements)の先 ${r.to} が interface ではありません。クラスを継ぐなら inherits にします` })
       unchanged(r, p, `${r.from} → ${r.to} の関係`)
     })

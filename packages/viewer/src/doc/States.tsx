@@ -5,6 +5,7 @@ import { FONT, rem, textWidth } from "../lib/measure"
 import { sectionPoints } from "../lib/path"
 import type { Pt } from "../lib/geom"
 import { useFitLayout, ZoomPane } from "../components/ZoomPane"
+import type { ReactNode } from "react"
 
 const elk = new ELK()
 const NODE_H = rem(2.5)
@@ -20,6 +21,8 @@ const STATE_LABEL_GAP = 4
 const TIP = rem(0.75)
 /** 自分自身への遷移の輪が、箱の縁から外へ出る長さ */
 const LOOP = rem(1.75)
+/** 枠の左上に置く列のチップの高さの分、図の上に空ける高さ(チップは枠の上の余白に収まり、その下を空ければ図の箱にかからない) */
+const CORNER_H = rem(1.5)
 
 /**
  * 始まり([*] -> 状態)と終わり(状態 -> [*])の印の、図の中の名前。UML と同じく始まりは黒丸、終わりは二重丸で描き、状態の箱と見分ける。
@@ -133,7 +136,7 @@ function stateOrder(edges: Way[]): string[] {
   return order
 }
 
-async function layout(written: StateEdge[], aim: Aim): Promise<Laid> {
+async function layout(written: StateEdge[], aim: Aim, top: number): Promise<Laid> {
   const edges = ways(pseudo(written))
   const names = stateOrder(edges)
   const widest = Math.max(0, ...edges.map((e) => (e.lines.length ? labelWidth(e.lines) : 0)))
@@ -317,7 +320,8 @@ async function layout(written: StateEdge[], aim: Aim): Promise<Laid> {
   const xs = [0, out.width ?? 0, ...laid.flatMap((e) => [...e.line.map((p) => p.x), ...(e.label ? [e.label.x - PAD, e.label.x + e.label.w + PAD] : [])])]
   const ys = [0, out.height ?? 0, ...laid.flatMap((e) => [...e.line.map((p) => p.y), ...(e.label ? [e.label.y - PAD, e.label.y + e.label.h + PAD] : [])])]
   const dx = -Math.min(...xs)
-  const dy = -Math.min(...ys)
+  // top: 枠の左上に置く列のチップの分を、図の上に空ける
+  const dy = -Math.min(...ys) + top
   return { width: Math.max(...xs) + dx, height: Math.max(...ys) + dy, dx, dy, nodes, edges: laid.map(({ d, label }, i) => ({ from: edges[i].from, to: edges[i].to, d, label })) }
 }
 
@@ -343,17 +347,18 @@ const pathPoints = (d: string): Pt[] => {
  * 状態遷移図(```states)。状態を箱、きっかけを矢印のラベルにして左から右へ並べる。
  * 画面の状態・ジョブの状態・データの状態のように、「どの状態から何をするとどこへ行くか」を一目で見せる
  */
-export function StateDiagram({ edges }: { edges: StateEdge[] }) {
+export function StateDiagram({ edges, corner }: { edges: StateEdge[]; corner?: ReactNode }) {
+  const top = corner ? CORNER_H : 0
   // edges は描くたびに新しい配列になるので、中身で比べる
   // 拡大縮小のあとに選び直すときは、線(SVG の道の点)の長さと曲がりで読みやすさを比べ、状態の箱の真ん中を目印にする
-  const { ref, laid, wide, hold, onSettle, onMove } = useFitLayout(JSON.stringify(edges), (aim) => layout(edges, aim), {
+  const { ref, laid, wide, hold, onSettle, onMove } = useFitLayout(`${JSON.stringify(edges)}:${top}`, (aim) => layout(edges, aim, top), {
     cost: (l) => wireCost(l.edges.map((e) => pathPoints(e.d))),
     points: (l) => new Map(l.nodes.map((n) => [n.id, { x: n.x + l.dx + n.w / 2, y: n.y + l.dy + n.h / 2 }])),
   })
   if (!laid) return <div ref={ref} data-capture-busy className="h-40 rounded-xl border border-line bg-panel" />
   return (
     <div ref={ref}>
-      <ZoomPane width={laid.width} height={laid.height} label="状態遷移図" wide={wide} hold={hold} onMove={onMove} onSettle={onSettle}>
+      <ZoomPane width={laid.width} height={laid.height} label="状態遷移図" wide={wide} hold={hold} onMove={onMove} onSettle={onSettle} snug corner={corner}>
       <svg role="img" aria-label={pseudo(edges).map((e) => `${spoken(e.from)} から ${spoken(e.to)}${e.label ? `(${e.label})` : ""}`).join("、")} width={laid.width} height={laid.height} className="block max-w-none">
         <defs>
           <marker id="state-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">

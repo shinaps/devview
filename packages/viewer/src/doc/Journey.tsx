@@ -1,10 +1,11 @@
 import type { Journey as JourneyData } from "@shinaps/devview-schema"
 import { Angry, Frown, Laugh, Meh, Smile, UserRound } from "lucide-react"
+import { useLayoutEffect, useRef, useState } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Markdown } from "../components/Markdown"
-import { rem } from "../lib/measure"
+import { badgeWidth, FONT, rem, textWidth, useFontsVersion } from "../lib/measure"
 import { cn } from "../lib/utils"
-import { LANE_COLORS } from "./laneKit"
+import { LANE_COLORS, useBoxWidth } from "./laneKit"
 import { LaneAttach } from "./LaneAttach"
 
 /** 満足度の顔。色だけでなく顔の形で 1〜5 を見分ける */
@@ -19,16 +20,94 @@ const FACE = {
 const TRACK = rem(9)
 const PAD = rem(1.25)
 const yOf = (score: number) => PAD + ((5 - score) / 4) * (TRACK - 2 * PAD)
-/** 1つの行動の列の幅の下限。これより狭くなる数の行動は、縮めずに横にスクロールさせる */
-const COL_MIN = "8rem"
+/** 1つの行動の列の幅の下限。顔の印と数(約 3rem)が入る幅。列の合計が枠より広くなる数の行動は、縮めずに横にスクロールさせる */
+const COL_MIN = rem(3.5)
+
+/** 列の間(gap-x-2) */
+const GAP = rem(0.5)
+
+/**
+ * 行動の列の幅(px)。どの列も L 行以内に収まる幅で、合計が枠に入るいちばん小さい L を選び、各列を「その行数で字が均等に並ぶ幅」にする
+ * (同じ幅や単純な比例では、長い文は何行にも折れ、折り返しの最後の1字だけが次の行に残る)。余った幅は、行数を減らせる列に回す。
+ * 列の下限の合計が枠より広いときは下限のまま(枠の中で横にスクロールする)
+ */
+function stepWidths(texts: string[], mins: number[], avail: number): number[] {
+  // 要素へのチップ([[id]])は、名前の前にアイコンと枠が付く分だけ広い
+  const plain = texts.map((t) => t.replace(/\[\[|\]\]/g, ""))
+  const chars = plain.map((t) => Math.max(1, [...t].length))
+  const tw = plain.map((t, i) => textWidth(t, FONT.sm, 400) + (texts[i].match(/\[\[/g)?.length ?? 0) * rem(2))
+  const cw = tw.map((w, i) => w / chars[i])
+  const sum = (ws: number[]) => ws.reduce((a, b) => a + b, 0)
+  if (sum(mins) >= avail) return mins
+  /** lines 行に収める幅。1行の字数を均等にし、最後の行が1字だけになる字数は1つ増やす */
+  const width = (i: number, lines: number, strict = true) => {
+    // 下限の幅が広ければ、その幅に入る字数で並ぶ
+    let c = Math.max(Math.ceil(chars[i] / Math.max(1, lines)), Math.floor(mins[i] / cw[i]))
+    const n = Math.ceil(chars[i] / c)
+    if (strict && n > 1 && chars[i] - (n - 1) * c === 1) c++
+    return Math.max(mins[i], Math.ceil(c * cw[i] + cw[i] * 0.5))
+  }
+  // 1字だけ残さない幅で入らなければ(下限の広い列が多いとき)、残してでも枠に収める(最後の段階を見せるほうを先にする)
+  const most = Math.max(...chars)
+  const fits = (L: number, strict: boolean) => sum(chars.map((_, i) => width(i, L, strict))) <= avail
+  const strict = fits(most, true)
+  let L = 1
+  while (L < most && !fits(L, strict)) L++
+  const lines = chars.map(() => L)
+  const ws = lines.map((l, i) => width(i, l, strict))
+  // 収めるために1字残した列は、余った幅で残さない幅にする
+  if (!strict)
+    ws.forEach((w, i) => {
+      const next = width(i, lines[i], true)
+      if (next - w <= avail - sum(ws)) ws[i] = next
+    })
+  // 余った幅で、行の多い列から1行ずつ減らす
+  for (let moved = true; moved; ) {
+    moved = false
+    const left = avail - sum(ws)
+    const order = ws.map((_, i) => i).sort((a, b) => lines[b] - lines[a])
+    for (const i of order) {
+      if (lines[i] <= 1) continue
+      const next = width(i, lines[i] - 1, strict)
+      if (next - ws[i] > left) continue
+      lines[i]--
+      ws[i] = next
+      moved = true
+      break
+    }
+  }
+  return ws
+}
 
 /**
  * ユーザージャーニー(```journey)。行動を左から右へ時間の順に並べ、段階(section)ごとに上に帯を付ける。
  * 満足度は顔の印と、それをつなぐ線で見せる(どこで気持ちが落ちるかを線の谷で読む)。行動の下に、関わる人を札で出す
  */
 export function Journey({ journey }: { journey: JourneyData }) {
+  useFontsVersion()
   const steps = journey.steps
   const n = steps.length
+  const grid = useRef<HTMLDivElement>(null)
+  const frame = useRef<HTMLElement>(null)
+  const W = useBoxWidth(frame)
+  // 行動の列の中心(px、格子の左端から)。列の幅は文の長さで違うので、描いたあとに測って顔と線を列の真ん中に置く
+  const [xs, setXs] = useState<number[]>([])
+  useLayoutEffect(() => {
+    const el = grid.current
+    if (!el) return
+    const measure = () => {
+      const left = el.getBoundingClientRect().left
+      const next = [...el.querySelectorAll<HTMLElement>("[data-journey-step]")].map((c) => {
+        const b = c.getBoundingClientRect()
+        return Math.round((b.left + b.right) / 2 - left)
+      })
+      setXs((p) => (p.length === next.length && p.every((v, i) => v === next[i]) ? p : next))
+    }
+    measure()
+    const ro = new ResizeObserver(measure)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [journey, W])
   // 段階ごとに、続いている行動の列の範囲
   const sections: { name: string; from: number; to: number }[] = []
   steps.forEach((s, i) => {
@@ -36,10 +115,13 @@ export function Journey({ journey }: { journey: JourneyData }) {
     if (last && last.name === s.section) last.to = i + 1
     else sections.push({ name: s.section, from: i, to: i + 1 })
   })
-  const cols = { gridTemplateColumns: `repeat(${n}, minmax(${COL_MIN}, 1fr))` }
+  // 列の下限は顔の印と、いちばん長い人の札が入る幅。余った幅は列の間に均等に置く(列を広げると折り返しの位置が変わり、1字だけ残る行が戻る)
+  const mins = steps.map((s) => Math.ceil(Math.max(COL_MIN, ...s.actors.map((a) => badgeWidth(a) + rem(1)))))
+  const ws = stepWidths(steps.map((s) => s.text), mins, W - GAP * (n - 1))
+  const cols = { gridTemplateColumns: ws.map((w) => `${w}px`).join(" ") }
   return (
-    <figure data-journey className="overflow-x-auto rounded-xl border border-line bg-panel px-4 py-3">
-      <div className="grid gap-x-2 text-sm" style={cols}>
+    <figure ref={frame} data-journey className="overflow-x-auto rounded-xl border border-line bg-panel px-4 py-3">
+      <div ref={grid} className="grid justify-between gap-x-2 text-sm" style={cols}>
         {sections.map((s, k) => (
           <div key={k} data-journey-section className="rounded-md border-l-4 bg-soft px-2.5 py-1 font-semibold text-ink" style={{ gridColumn: `${s.from + 1} / ${s.to + 1}`, borderColor: LANE_COLORS[k % LANE_COLORS.length] }}>
             {s.name || " "}
@@ -50,14 +132,16 @@ export function Journey({ journey }: { journey: JourneyData }) {
           {[5, 4, 3, 2, 1].map((v) => (
             <span key={v} aria-hidden="true" className={cn("absolute inset-x-0 h-px", v === 3 ? "bg-line-2" : "bg-grid")} style={{ top: yOf(v) }} />
           ))}
-          <svg aria-hidden="true" className="absolute inset-0 size-full overflow-visible" viewBox={`0 0 ${n} ${TRACK}`} preserveAspectRatio="none">
-            <polyline data-journey-line points={steps.map((s, i) => `${i + 0.5},${yOf(s.score)}`).join(" ")} fill="none" stroke="var(--color-primary)" strokeWidth={2} vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
-          </svg>
+          {xs.length === n && (
+            <svg aria-hidden="true" className="absolute inset-0 size-full overflow-visible">
+              <polyline data-journey-line points={steps.map((s, i) => `${xs[i]},${yOf(s.score)}`).join(" ")} fill="none" stroke="var(--color-primary)" strokeWidth={2} strokeLinejoin="round" />
+            </svg>
+          )}
           {steps.map((s, i) => {
             const f = FACE[s.score as keyof typeof FACE]
             const Icon = f.icon
             return (
-              <span key={i} data-journey-face={s.score} className="absolute flex -translate-x-1/2 -translate-y-1/2 items-center gap-1 rounded-full bg-panel pr-1.5" style={{ left: `${((i + 0.5) / n) * 100}%`, top: yOf(s.score) }} title={f.label}>
+              <span key={i} data-journey-face={s.score} className="absolute flex -translate-x-1/2 -translate-y-1/2 items-center gap-1 rounded-full bg-panel pr-1.5" style={{ left: xs[i] ?? `${((i + 0.5) / n) * 100}%`, top: yOf(s.score) }} title={f.label}>
                 <Icon className={cn("size-6", f.text)} strokeWidth={2.25} aria-label={f.label} />
                 <span className="font-semibold tabular-nums text-ink">{s.score}</span>
               </span>

@@ -1,6 +1,6 @@
 import { ganttSchedule, ganttShown, type Gantt as GanttData, type GanttStatus } from "@shinaps/devview-schema"
 import { CircleAlert, CircleCheck, CircleDashed, CircleDot, UserRound } from "lucide-react"
-import { useId, useMemo, useRef } from "react"
+import { useId, useLayoutEffect, useMemo, useRef } from "react"
 import { Markdown } from "../components/Markdown"
 import { HScroll } from "../components/parts"
 import { FONT, rem, textWidth, useFontsVersion } from "../lib/measure"
@@ -64,7 +64,8 @@ export function Gantt({ gantt }: { gantt: GanttData }) {
     return out
   }, [gantt])
   const known = spans.filter((s) => s !== null)
-  const from = known.length ? Math.min(...known.map((s) => s.from)) : 0
+  // 始まりも今日を含む所から(今日が最初の作業より前の計画で、今日の線が軸の外に出て消えないように)
+  const from = known.length ? Math.min(...known.map((s) => s.from), ...(today !== null ? [today] : [])) : 0
   // 終わりは、最後の作業の終わりの日・マイルストーンの日・今日を含む所まで(マイルストーンの印が右端で切れないよう、1日足す)
   const to = known.length ? Math.max(...known.map((s) => (s.to === s.from ? s.to + DAY : s.to)), today !== null ? today + DAY : 0) : DAY
   const days = Math.max(1, Math.round((to - from) / DAY))
@@ -85,18 +86,56 @@ export function Gantt({ gantt }: { gantt: GanttData }) {
       const show = dayW >= DAY_TICKS ? true : dayW * 7 >= rem(3.5) ? d.w === 1 : d.d === 1
       if (show || monthStart) out.push({ t, label: show ? (dayW >= DAY_TICKS ? String(d.d) : dayW * 7 >= rem(3.5) ? `${d.m}/${d.d}` : `${d.m}月`) : "", month: monthStart && dayW * 7 >= rem(3.5) ? `${d.y}年${d.m}月` : undefined })
     }
-    return out
+    // 週の目盛りが月の境目の2日以内にあると、境目の線と2本並んで見える。月の境目の線だけを残す
+    const monthAt = out.filter((t) => t.month).map((t) => t.t)
+    return out.filter((t) => t.month || !monthAt.some((m) => Math.abs(m - t.t) <= 2 * DAY) || dayW >= DAY_TICKS)
   }, [from, to, dayW])
-  // 月の名前は、次の月の名前と重ならず、軸の右端からはみ出さないものだけ出す(短い月の頭や、軸の終わりの日が月の頭のとき)
-  const months = ticks.filter((t) => t.month).filter((t, i, a) => {
-    const w = textWidth(t.month!, FONT.fine, 500) + rem(0.5)
-    return x(t.t) + w <= tlW && (!a[i + 1] || x(a[i + 1].t) - x(t.t) >= w)
-  })
+  // 月の名前は、その月の範囲(次の月の頭か軸の終わりまで)に収まるものだけ出す(短い月の頭や、軸の終わりの日が月の頭のとき)。
+  // 範囲の中で左の端に留める(長い計画を横に送っても、今どの月かが見えるように)
+  const months = ticks
+    .filter((t) => t.month)
+    .map((t, i, a) => ({ ...t, w: (a[i + 1] ? x(a[i + 1].t) : tlW) - x(t.t) }))
+    .filter((t) => textWidth(t.month!, FONT.fine, 500) + rem(0.5) <= t.w)
   // 日ごとの目盛りは日の真ん中、週・月の目盛りはその日の始まりに置く
   const tickX = (t: number) => x(t) + (dayW >= DAY_TICKS ? dayW / 2 : 0)
   const ys = useRowCenters(grid, "[data-gantt-row]", [rows, W, tlW])
   const rowY = (i: number) => ys[rows.findIndex((r) => r.kind === "task" && r.i === i)]
   const byName = new Map(gantt.tasks.map((t, i) => [t.name, i]))
+  // 横に送るガントは、開いたときに今日の線(なければ作業中の棒の始まり)を、見える範囲の左から3分の1に置く。
+  // 左端から始めると、長い計画では今がどこかが見えない。枠の幅か軸の長さが変わったときだけ合わせ直す(読み手が送った所を勝手に戻さない)
+  const focus = today ?? spans.find((sp, i) => sp && ganttShown(gantt.tasks[i], sp, today) === "active")?.from ?? null
+  useLayoutEffect(() => {
+    const sc = box.current?.querySelector<HTMLElement>("[data-hscroll]")
+    if (!sc || focus === null || sc.scrollWidth <= sc.clientWidth + 1) return
+    sc.scrollLeft = Math.max(0, x(focus) - (sc.clientWidth - labelW) / 3)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tlW, labelW, focus])
+  // 依存の線の縦の部分を置く x。前の作業の終わりのすぐ右を間の行の棒が覆っていれば、その棒の始まりのすぐ左(前の作業の棒の終わりの下から出す)か、
+  // それも塞がっていれば棒の右へずらす(ほかの棒を横切らないように)。null は前の作業の棒の右から出す
+  const barSpan = (k: number) => {
+    const sp = spans[k]
+    if (!sp) return null
+    return gantt.tasks[k].milestone ? { l: x(sp.from) - DIAMOND, r: x(sp.from) + DIAMOND } : { l: x(sp.from), r: x(sp.to) }
+  }
+  const laneX = (j: number, i: number, start: number): { vx: number; under: boolean } => {
+    const between = gantt.tasks.map((_, k) => k).filter((k) => k > Math.min(i, j) && k < Math.max(i, j)).flatMap((k) => barSpan(k) ?? [])
+    const covered = (v: number) => between.some((b) => v > b.l - 4 && v < b.r + 4)
+    if (!covered(start)) return { vx: start, under: false }
+    // 同じ日に始まる作業が並ぶと、前の作業の終わりのすぐ右は塞がる。前の作業の棒の終わりの少し左の下から出せば、右へ大きく回らずに済む
+    const src = barSpan(j)
+    const left = Math.min(...between.filter((b) => start > b.l - 4 && start < b.r + 4).map((b) => b.l)) - 4
+    if (src && !gantt.tasks[j].milestone && left >= start - 14 && left > src.l + 2 && !covered(left)) return { vx: left, under: true }
+    let vx = start
+    for (let moved = true; moved; ) {
+      moved = false
+      for (const b of between)
+        if (vx > b.l - 4 && vx < b.r + 4) {
+          vx = b.r + 6
+          moved = true
+        }
+    }
+    return { vx, under: false }
+  }
   // 目盛りの帯: 上から月の名前・今日の札・日の目盛り
   const head = rem(4.25)
   return (
@@ -108,9 +147,12 @@ export function Gantt({ gantt }: { gantt: GanttData }) {
         {/* 目盛り: 上の段に月、下の段に日(か週の頭・月の頭) */}
         <div data-gantt-axis className="relative text-fine text-faint tabular-nums">
           {months.map((t) => (
-            <span key={`m${t.t}`} className="absolute top-0 font-medium whitespace-nowrap text-muted-foreground" style={{ left: x(t.t) }}>
-              {t.month}
-            </span>
+            // 留めた月の名前は、左の続きのぼかし(z-[2])より前に出す(ぼかしで頭の字が消えないように)
+            <div key={`m${t.t}`} className="absolute top-0" style={{ left: x(t.t), width: t.w }}>
+              <span data-gantt-month className="sticky z-[3] inline-block font-medium whitespace-nowrap text-muted-foreground" style={{ left: labelW }}>
+                {t.month}
+              </span>
+            </div>
           ))}
           {/* 目盛りの文字は線の真ん中に置くので、軸の両端からはみ出す目盛り(軸の終わりの日など)は文字を出さない */}
           {ticks.filter((t) => t.label && Math.abs(tickX(t.t) - tlW / 2) + textWidth(t.label, FONT.fine, 400) / 2 <= tlW / 2).map((t) => (
@@ -122,7 +164,7 @@ export function Gantt({ gantt }: { gantt: GanttData }) {
         {/* 目盛りの線・今日の線・依存の矢印は、行の後ろの1枚に描く(行をまたぐので) */}
         <div className="pointer-events-none relative" style={{ gridColumn: 2, gridRow: `2 / span ${rows.length}` }}>
           {ticks.filter((t) => t.label || t.month).map((t) => (
-            <span key={t.t} aria-hidden="true" className={cn("absolute inset-y-0 w-px", t.month ? "bg-line-2" : "bg-grid")} style={{ left: x(t.t) }} />
+            <span key={t.t} data-gantt-line aria-hidden="true" className={cn("absolute inset-y-0 w-px", t.month ? "bg-line-2" : "bg-grid")} style={{ left: x(t.t) }} />
           ))}
         </div>
         {rows.map((r, k) =>
@@ -135,7 +177,7 @@ export function Gantt({ gantt }: { gantt: GanttData }) {
         <svg aria-hidden="true" className="pointer-events-none absolute top-0 overflow-visible" style={{ left: labelW, width: tlW, height: "100%" }}>
           <defs>
             <marker id={arrowId} viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto">
-              <path d="M0,0 L8,4 L0,8 z" fill="var(--color-edge)" />
+              <path d="M0,0 L8,4 L0,8 z" fill="var(--color-faint)" />
             </marker>
           </defs>
           {gantt.tasks.flatMap((t, i) =>
@@ -149,9 +191,13 @@ export function Gantt({ gantt }: { gantt: GanttData }) {
               // マイルストーンの菱形(size-3.5 を45度回した、中心から角まで約 10px)には、矢印の先も出る線も重ねない。菱形の手前で止め、菱形の右の角から出す
               const x1 = x(a.to) + (gantt.tasks[j!].milestone ? DIAMOND : 0)
               const x2 = x(b.from) - (gantt.tasks[i].milestone ? DIAMOND + 2 : 0)
-              // 前の作業の終わりから少し右へ出て、次の行の上の縁まで下り、次の作業の始まりの左から入る
+              // 前の作業の終わりから少し右へ出て(間の行の棒を避けた所で)、次の行の上の縁まで下り、次の作業の始まりの左から入る
               const mid = y2 - (y2 > y1 ? rem(1.125) : -rem(1.125))
-              return <path key={`${i}-${n}`} data-gantt-dep d={`M${x1},${y1} h6 V${mid} H${Math.min(x2, x1 + 6) - 6} V${y2} H${x2 - 1}`} fill="none" stroke="var(--color-edge)" strokeWidth={1.25} markerEnd={`url(#${arrowId})`} />
+              const { vx, under } = laneX(j!, i, x1 + 6)
+              // 棒の下から出すときは、棒の下の縁から始める(棒の上に線を重ねない)
+              const head = under ? `M${vx},${y1 + (y2 > y1 ? rem(0.5) : -rem(0.5))}` : `M${x1},${y1} H${vx}`
+              // 線の色は faint(edge はダークの背景に溶ける)
+              return <path key={`${i}-${n}`} data-gantt-dep data-from={n} data-to={t.name} d={`${head} V${mid} H${Math.min(x2, vx) - 6} V${y2} H${x2 - 1}`} fill="none" stroke="var(--color-faint)" strokeWidth={1.25} markerEnd={`url(#${arrowId})`} />
             }),
           )}
         </svg>
@@ -201,15 +247,22 @@ function Task({ k, gantt, i, span, today, x, dayW }: { k: number; gantt: GanttDa
     <>
       <div data-gantt-row data-gantt-task={t.name} className="sticky left-0 z-20 flex items-center gap-1.5 bg-panel py-1 pr-3 leading-snug" style={{ gridRow: k + 2, gridColumn: 1 }}>
         <Icon className={cn("size-4 shrink-0", s.text)} aria-label={s.label} />
-        <span className={cn("min-w-0", status === "late" && "font-medium text-err")}>
-          <Markdown text={t.name} inline />
-          {t.assignee && (
-            <span className="ml-1.5 inline-flex items-center gap-0.5 text-muted-foreground">
-              <UserRound className="size-3.5" aria-hidden="true" />
-              {t.assignee}
+        <span className="min-w-0">
+          <span data-gantt-name className={cn("block", status === "late" && "font-medium text-err")}>
+            <Markdown text={t.name} inline />
+          </span>
+          {/* 担当と添付はいつも名前の次の行に置く(名前の長さで同じ行・次の行と変わると、行の高さがそろわない) */}
+          {(t.assignee || t.attach.length > 0) && (
+            <span data-gantt-meta className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+              {t.assignee && (
+                <span className="inline-flex items-center gap-0.5 text-muted-foreground">
+                  <UserRound className="size-3.5" aria-hidden="true" />
+                  {t.assignee}
+                </span>
+              )}
+              <LaneAttach ids={t.attach} className="" />
             </span>
           )}
-          <LaneAttach ids={t.attach} />
         </span>
       </div>
       <div className="relative flex items-center" style={{ gridRow: k + 2, gridColumn: 2 }} title={`${t.name}: ${when}(${s.label})`}>
@@ -226,7 +279,8 @@ function Task({ k, gantt, i, span, today, x, dayW }: { k: number; gantt: GanttDa
                 "absolute flex h-4 items-center overflow-hidden rounded-sm border-2",
                 status === "done" && "border-new bg-new",
                 status === "active" && "border-primary bg-primary/15",
-                status === "todo" && "border-dashed border-line-2 bg-transparent",
+                // 破線の枠は faint で描く(line-2 はダークの背景に溶ける)
+                status === "todo" && "border-dashed border-faint bg-transparent",
                 status === "late" && "border-err bg-err",
               )}
               style={{ left: x(span.from) + 1, width: Math.max(dayW / 2, x(span.to) - x(span.from) - 2) }}

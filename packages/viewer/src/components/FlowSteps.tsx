@@ -490,7 +490,7 @@ function StepRow({ flow, i, num, brief, cond, hideStory }: { flow: Flow; i: numb
         data-step-badge
         className={cn(
           "mt-px grid h-5.5 min-w-5.5 place-items-center rounded-full px-1 text-xs font-semibold tabular-nums",
-          back && !brief ? "border border-line bg-panel text-muted-foreground" : "bg-primary text-white",
+          back && !brief ? "border border-line bg-panel text-muted-foreground" : "bg-primary text-primary-foreground",
         )}
       >
         {label}
