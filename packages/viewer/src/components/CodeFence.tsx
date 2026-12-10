@@ -217,15 +217,21 @@ export function CodeFence({ lang, text }: { lang: string; text: string }) {
  * after は data-code-line の外に置く(コピーできない枠では行の範囲を選択して写させるので、中に置くと知らせの文まで写る)。
  * fontStyle は shiki のビット(1: 斜体, 2: 太字)
  */
+/** 行の頭の n 字を除いたトークン */
+function dropLead(tokens: Mark[], n: number): Mark[] {
+  const out: Mark[] = []
+  for (const t of tokens) {
+    const cut = Math.min(n, t.content.length)
+    n -= cut
+    if (cut < t.content.length || cut === 0) out.push({ ...t, content: t.content.slice(cut) })
+  }
+  return out
+}
+
 function FenceRow({ tokens, after, wrap, children }: { tokens: Mark[]; after?: ReactNode; wrap?: boolean; children?: ReactNode }) {
   // 折り返すときは、行の頭の字下げを字ではなく左の余白で付ける(字のまま置くと、続きの行が字下げの位置にそろわない)
   const lead = wrap ? (/^[ \t]*/.exec(tokens.map((t) => t.content).join(""))?.[0].length ?? 0) : 0
-  let skip = lead
-  const shown = tokens.flatMap((t) => {
-    const cut = Math.min(skip, t.content.length)
-    skip -= cut
-    return cut === t.content.length && cut > 0 ? [] : [{ ...t, content: t.content.slice(cut) }]
-  })
+  const shown = dropLead(tokens, lead)
   const line = (
     <span
       data-code-line
