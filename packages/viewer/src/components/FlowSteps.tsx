@@ -191,25 +191,28 @@ export function FlowSteps({ flow }: { flow: Flow }) {
   // 吹き出しは React Flow の描き直しのあとに置かれ、前の手順の場所から新しい場所へなめらかに動き、図の側も枠の外の手順を枠の中へ送るので、
   // 置き場所が決まって動きが止まるまでフレームごとに見てから送る(動いている途中の場所で測ると、行き先とずれる)。見えていれば動かさない
   const box = useRef<HTMLDivElement>(null)
+  const player = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (pos === null) return
     let frame = 0
     let left = 90
     let prev = ""
     const look = () => {
-      // 前の手順の吹き出しを測らないよう、中身がいまの手順のものかで見分ける
-      const root = box.current
-      const els = root ? [...root.querySelectorAll(".react-flow__edgelabel-renderer > [data-on], .react-flow [data-loop][data-on]"), ...root.querySelectorAll(`[data-bubble][data-side] > div:has([data-scene="${pos}"])`)] : []
+      // 前の手順の吹き出しを測らないよう、中身がいまの手順のものかで見分ける。
+      // 探すのはいまの手順のある図(data-current)の中だけにする。ほかの続きの図は手順をすべて光らせて描くので(再生していない図と同じ)、
+      // 図の全体から探すと1枚目の図のラベルが先に見つかり、⑥以降の手順を選んでも1枚目の図へ送っていた
+      const stage = box.current?.querySelector("[data-stage][data-current]")
+      const els = stage ? [...stage.querySelectorAll(".react-flow__edgelabel-renderer > [data-on], .react-flow [data-loop][data-on]"), ...stage.querySelectorAll(`[data-bubble][data-side] > div:has([data-scene="${pos}"])`)] : []
       const at = els
         .map((e) => {
           const r = e.getBoundingClientRect()
           return `${Math.round(r.left)},${Math.round(r.top)}`
         })
         .join(" ")
-      if (els.length && at === prev) return show(els)
+      if (els.length && at === prev) return show(els, player.current)
       prev = at
       if (left-- > 0) frame = requestAnimationFrame(look)
-      else show(els)
+      else show(els, player.current)
     }
     frame = requestAnimationFrame(look)
     return () => cancelAnimationFrame(frame)
@@ -237,7 +240,6 @@ export function FlowSteps({ flow }: { flow: Flow }) {
   }
   // 大きく見る画面では、図の場所(stagesBox)の高さを、画面から図以外(カードの見出し・再生の操作・余白)の分を引いた高さにする。
   // 画面の高さのまま渡すと、再生の操作が画面の下の外に押し出される。続きの図が複数あるときは、図の場所の中を縦に送り、1枚ずつ図の場所に入る高さにする
-  // (操作を sticky で画面の下に留める手は、カードの overflow-hidden で効かない)
   const overlay = useOverlayHeight()
   const stagesBox = useRef<HTMLDivElement>(null)
   const [room, setRoom] = useState<number | null>(null)
@@ -259,7 +261,8 @@ export function FlowSteps({ flow }: { flow: Flow }) {
     // スペースはボタンの上でも再生/停止にする。ボタンが押されるのは離したとき(keyup)なので、そこで止めて二重に切り替えない
     <div ref={box} data-flow-steps className="px-4.5 pt-1 pb-4" onKeyDown={onKey} onKeyUp={(e) => e.key === " " && e.preventDefault()}>
       {/* 図を主役にする: 図を幅いっぱいに大きく描き、その下に操作を置く。手順の説明は図の線(自分自身への手順はその部品)のそばに出す */}
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-2 text-sm leading-normal">
+      {/* 縦に並べるのは flex にする(grid の行に置いた sticky は、その行の高さの中でしか動かず、画面の下に留まらない) */}
+      <div className="flex flex-col gap-2 text-sm leading-normal">
         <div
           ref={stagesBox}
           data-stages
@@ -269,11 +272,15 @@ export function FlowSteps({ flow }: { flow: Flow }) {
           {/* 続きの図の1枚には、図の場所から図の番号の行(STAGE_CAPTION)を除いた高さを渡す */}
           <OverlayCtx value={overlay === null ? null : stages.length > 1 ? (room ?? overlay) - STAGE_CAPTION : (room ?? overlay)}>
             {stages.map((st) => (
-              <Stage key={st.a} flow={flow} stage={st} scene={pos === null ? undefined : scenes[pos]} pos={pos} many={stages.length > 1} />
+              <Stage key={st.a} flow={flow} stage={st} scene={pos === null ? undefined : scenes[pos]} pos={pos} many={stages.length > 1} current={pos !== null && pos >= st.sa && pos < st.sb} />
             ))}
           </OverlayCtx>
         </div>
-        <div data-player className="flex items-center gap-1.5 rounded-lg border border-line bg-panel px-2 py-1.5 text-xs">
+        {/*
+          再生の操作は、流れが画面にある間は画面の下端に留める(sticky)。操作は最後の図の下にあるので、いまの手順の図へ本文を送るたびに
+          画面の外へ出て、「次へ」を押し続けられなかったため。図のラベル(z-index を持つ層)より前に出す
+        */}
+        <div ref={player} data-player className="sticky bottom-2 z-20 flex items-center gap-1.5 rounded-lg border border-line bg-panel px-2 py-1.5 text-xs shadow-xs">
           <PlayerButton label="前へ" onClick={() => move(-1)}>
             <ChevronLeft aria-hidden="true" />
           </PlayerButton>
@@ -317,30 +324,38 @@ export function FlowSteps({ flow }: { flow: Flow }) {
 }
 
 /**
- * 要素(いまの手順のラベルと吹き出し)が本文の見えている所に入るよう、本文を送る。全部が入らないときはラベル(先頭)を優先する。
+ * 要素(いまの手順のラベルと吹き出し)が本文の見えている所に入るよう、本文を送る。
+ * 見えている所は、スクロールする箱から、上に重なる sticky のヘッダ(狭い画面ではページの上端に留まる)と、下端に留めた再生の操作を除いた帯。
+ * 全部が入らないときは吹き出し(なければ先頭のラベル)の上端を帯の上端に合わせる(ラベルを上端に合わせると、ラベルの上に出た吹き出しがヘッダの下に隠れる)。
  * reveal と同じく、図の中の要素には scrollIntoView を使わない(はみ出しを隠した図の枠の中までずらして図を崩す)
  */
-function show(els: Element[]) {
+function show(els: Element[], player: HTMLElement | null) {
   if (!els.length) return
   let sc: Element | null = els[0].parentElement
   while (sc && !(/(auto|scroll)/.test(getComputedStyle(sc).overflowY) && sc.scrollHeight > sc.clientHeight)) sc = sc.parentElement
   const host = sc ?? document.scrollingElement!
-  const view = sc ? sc.getBoundingClientRect() : { top: 0, height: innerHeight }
-  const bottom = view.top + view.height
+  const view = sc ? sc.getBoundingClientRect() : { top: 0, bottom: innerHeight }
+  const covers = [...document.querySelectorAll("header")].filter((h) => /sticky|fixed/.test(getComputedStyle(h).position)).map((h) => h.getBoundingClientRect().bottom)
+  const top = Math.max(view.top, ...covers.filter((b) => b > view.top && b < view.bottom)) + 8
+  // 操作が帯の下端に留まっていれば(sticky)、その上までを見えている所とする。操作が帯の外(流れの下の端より下)なら引かない
+  const pr = player?.getBoundingClientRect()
+  const bottom = (pr && pr.top < view.bottom && pr.bottom > view.top ? Math.min(view.bottom, pr.top) : view.bottom) - 8
   const rs = els.map((e) => e.getBoundingClientRect())
-  const top = Math.min(...rs.map((r) => r.top))
+  const start = Math.min(...rs.map((r) => r.top))
   const end = Math.max(...rs.map((r) => r.bottom))
-  if (top >= view.top && end <= bottom) return
-  const room = bottom - view.top
-  const d = end - top <= room ? top - (view.top + (room - (end - top)) / 2) : rs[0].top - view.top - 16
+  if (start >= top && end <= bottom) return
+  const room = bottom - top
+  const bubble = els.findIndex((e) => e.closest("[data-bubble]"))
+  const anchor = rs[bubble >= 0 ? bubble : 0]
+  const d = end - start <= room ? start - (top + (room - (end - start)) / 2) : anchor.top - top
   host.scrollBy({ top: d, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" })
 }
 
 type StageData = { a: number; b: number; sa: number; sb: number; nums: string[]; spec: Spec; edges: (number | undefined)[] }
 
 /** 区切った手順図の1枚。いまの場面がこの図にあれば、その手順(分岐なら枝のすべて)を光らせて吹き出しを出す */
-function Stage({ flow, stage, scene, pos, many }: { flow: Flow; stage: StageData; scene?: number[]; pos: number | null; many: boolean }) {
-  const here = pos !== null && pos >= stage.sa && pos < stage.sb ? scene : undefined
+function Stage({ flow, stage, scene, pos, many, current }: { flow: Flow; stage: StageData; scene?: number[]; pos: number | null; many: boolean; current: boolean }) {
+  const here = current ? scene : undefined
   const route = useMemo(
     () => ({
       // 自分自身への手順は部品の箱の中の行に出るので、must の要点の文はその行の下に続けて書く(箱の大きさは文を含めて測られる)
@@ -354,7 +369,7 @@ function Stage({ flow, stage, scene, pos, many }: { flow: Flow; stage: StageData
     [flow, stage, here, pos],
   )
   return (
-    <div data-stage={`${stage.sa + 1}-${stage.sb}`} className="grid gap-1.5">
+    <div data-stage={`${stage.sa + 1}-${stage.sb}`} data-current={current || undefined} className="grid gap-1.5">
       {/* 続きの図のどこからどこまでの手順かを、図の番号と同じ丸数字で添える */}
       {many && (
         <span className="text-xs text-muted-foreground tabular-nums">
