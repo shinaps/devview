@@ -1,6 +1,6 @@
 import { useOverlayHeight } from "@/lib/overlay"
 import { CHANGE_LABEL, PROVIDERS, serviceProvider, zonesOf, type ChangeKind, type ComponentKind, type ComponentStatus, type Provider, type ReviewStatusKind, type Spec } from "@shinaps/devview-schema"
-import { Background, BaseEdge, EdgeLabelRenderer, Handle, MarkerType, PanOnScrollMode, Position, ReactFlow, ReactFlowProvider, useReactFlow, useViewport, useViewportStore, type Edge, type EdgeProps, type Node, type NodeProps } from "@xyflow/react"
+import { Background, BaseEdge, EdgeLabelRenderer, Handle, MarkerType, Position, ReactFlow, ReactFlowProvider, useReactFlow, useViewport, useViewportStore, type Edge, type EdgeProps, type Node, type NodeProps } from "@xyflow/react"
 import "@xyflow/react/dist/style.css"
 import ELK, { type ElkExtendedEdge, type ElkNode } from "elkjs/lib/elk.bundled.js"
 import { IterationCw, Zap } from "lucide-react"
@@ -1391,7 +1391,26 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
   // 枠の高さは、選んだ高さ(h)を使う。測ると、高さを変えた描画がまだ終わっていないとき前の高さが返り、上下にずれる
   // 大きく見る画面で、等倍では図がダイアログの高さに入らないとき: ホイールで図を縦に送る(ページを送るのと同じ手で、切れて見える残りを読める)。
   // 枠はダイアログに収める(枠を伸ばしてダイアログを送ると、再生の操作が下に押し出される)。縮めて入れると、図の文字が読めない大きさになる
-  const [wheelPan, setWheelPan] = useState(false)
+  // 送れる範囲は図の上端から下端まで。端まで送ったら、ホイールを外へ渡す(続きの図が並ぶ画面で、次の図へ送れるように。ページの中の入れ子のスクロールと同じ)
+  const [wheelPan, setWheelPan] = useState<Rect | null>(null)
+  useEffect(() => {
+    const el = wrap.current
+    if (!wheelPan || !el) return
+    const onWheel = (e: WheelEvent) => {
+      if (e.ctrlKey || e.metaKey) return
+      const { x, y, zoom } = rf.getViewport()
+      const dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY
+      const top = -wheelPan.y * zoom
+      const bottom = Math.min(top, el.clientHeight - (wheelPan.y + wheelPan.h) * zoom)
+      const next = Math.max(bottom, Math.min(top, y - dy))
+      if (Math.abs(next - y) < 0.5) return
+      e.preventDefault()
+      void rf.setViewport({ x, y: next, zoom })
+    }
+    // React の onWheel は passive で preventDefault が効かないので、直接付ける
+    el.addEventListener("wheel", onWheel, { passive: false })
+    return () => el.removeEventListener("wheel", onWheel)
+  }, [wheelPan, rf])
   const initial = useCallback((ext: Rect, zoom: number, h: number) => {
     const w = wrap.current?.clientWidth ?? 1000
     const fits = (ext.h - 2 * EXT_PAD) * zoom <= h
@@ -1426,7 +1445,7 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
       const d = KEYS[f.index]
       setDir(d)
       first.current = f
-      setWheelPan(overlay !== null && !f.whole)
+      setWheelPan(overlay !== null && !f.whole ? all[d].ext : null)
       // 高さを変えてから(次のフレームで)最初の見え方にする
       setHeight(f.frameH)
       frame = requestAnimationFrame(() => requestAnimationFrame(() => initial(all[d].ext, f.scale, f.frameH)))
@@ -1669,9 +1688,8 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
         onMoveStart={(e) => e && (moved.current = true)}
         // ホイールはページのスクロールに使う。拡大縮小は Ctrl/⌘ + ホイール、ピンチ、ボタンで
         zoomOnScroll={false}
-        panOnScroll={wheelPan}
-        panOnScrollMode={PanOnScrollMode.Vertical}
-        preventScrolling={wheelPan}
+        panOnScroll={false}
+        preventScrolling={false}
         zoomActivationKeyCode={["Meta", "Control"]}
         minZoom={0.2}
         maxZoom={OVERLAY_ZOOM * 1.2}
