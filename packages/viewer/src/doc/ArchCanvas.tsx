@@ -5,7 +5,8 @@ import "@xyflow/react/dist/style.css"
 import ELK, { type ElkExtendedEdge, type ElkNode } from "elkjs/lib/elk.bundled.js"
 import { IterationCw, Zap } from "lucide-react"
 import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
-import { cn, reveal } from "@/lib/utils"
+import { cn } from "@/lib/utils"
+import { land } from "../lib/land"
 import { zoneIcon } from "@/lib/cloudIcons"
 import { HAS_TIP, Bubble, KindIcon, Pill, ProviderTag, ReviewMark, StatusPill } from "../components/parts"
 import { overlap, segRects, type Pt, type Rect } from "../lib/geom"
@@ -1614,8 +1615,7 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
           void rf.setCenter(at.x + (n.width ?? NW) / 2, at.y + (n.height ?? NH) / 2, { zoom: rf.getZoom(), duration: 300 })
         }
       }
-      requestAnimationFrame(() => reveal(el, "center"))
-      el.animate([{ boxShadow: "0 0 0 3px var(--color-primary-ring)" }, { boxShadow: "0 0 0 3px transparent" }], { duration: 1600, easing: "ease-out" })
+      requestAnimationFrame(() => land(el))
     },
     [rf],
   )

@@ -31,6 +31,8 @@ const PAD = 24
 const MIN = 0.2
 const MAX = 2.4
 const STEP = 1.2
+/** 右下の拡大縮小のボタンの置き場所(ボタンの高さ 28px と下の余白 12px)。図の箱がボタンの下に重ならないよう、その分を図の下に空ける */
+const BAR = 40
 /** 配置の候補。ふつうの向き(左から右)と上から下。枠の縦横に合うほうを選ぶ */
 const AIMS: Omit<Aim, "aspect" | "width">[] = [{ dir: "RIGHT" }, { dir: "DOWN" }]
 
@@ -87,7 +89,9 @@ export function ZoomPane({ width, height, label, onMove, children }: { width: nu
   // オーバーレイの中なら、枠を画面いっぱいにする
   const overlay = useOverlayHeight()
   const first = chooseFit([{ width, height }], frameW || 800, { pad: PAD, overlay })
-  const frameH = first.frameH
+  // 文書の中では、ボタンの置き場所の分だけ枠を高くする。オーバーレイでは枠は画面いっぱいのまま、図をその分だけ上に置く
+  const frameH = overlay ? first.frameH : first.frameH + BAR
+  const areaH = frameH - BAR
   // 動かした後の見え方。図の大きさが変わったら(key が変わったら)、最初の見え方に戻す。
   // 枠の幅が変わっても(列の幅を変えたとき)倍率は保ち、見ていた所が同じ位置に来るよう横にずらすだけにする
   const key = `${width}:${height}`
@@ -98,14 +102,14 @@ export function ZoomPane({ width, height, label, onMove, children }: { width: nu
     const s = first.scale
     // 全体が入るなら、枠の真ん中に置いて上下左右の余白を揃える。入らないなら、横は中央のまま、図の上端から見せる
     // (縦も中央に合わせると、図の途中を切り取った所から始まり、どこを見ているのか分からない)
-    return { s, x: (frameW - width * s) / 2, y: first.whole ? (frameH - height * s) / 2 : Math.max(PAD, (frameH - height * s) / 2) }
+    return { s, x: (frameW - width * s) / 2, y: first.whole ? Math.max(0, (areaH - height * s) / 2) : Math.max(PAD, (areaH - height * s) / 2) }
   }
   const view = moved?.key === key ? moved : natural()
   const setView = (f: (v: { s: number; x: number; y: number }) => { s: number; x: number; y: number }) => setMoved((m) => ({ key, ...f(m?.key === key ? m : natural()) }))
   /** 全体を枠に入れる。等倍より大きくはしない */
   const fit = () => {
-    const s = Math.max(MIN, Math.min(1, (frameW - 2 * PAD) / width, (frameH - 2 * PAD) / height))
-    setMoved({ key, s, x: (frameW - width * s) / 2, y: (frameH - height * s) / 2 })
+    const s = Math.max(MIN, Math.min(1, (frameW - 2 * PAD) / width, (areaH - 2 * PAD) / height))
+    setMoved({ key, s, x: (frameW - width * s) / 2, y: (areaH - height * s) / 2 })
   }
   useLayoutEffect(() => {
     const el = box.current

@@ -5,7 +5,6 @@ import { FONT, rem, textWidth, useFontsVersion } from "@/lib/measure"
 import { cn, reveal } from "@/lib/utils"
 import { Expand } from "./Expand"
 import { useSpecData, useUI } from "../lib/store"
-import { storage } from "../lib/storage"
 import { findHeading, jumpToHeading } from "../lib/doc"
 import { inlineChipClass, inlineIdOnly, RefChip, TASK_STATUS, TaskPill, type TaskStatus } from "./parts"
 
@@ -164,7 +163,7 @@ function blocks(lines: string[], o: InlineOpts = {}): ReactNode[] {
                   {inline(x, o)}
                 </li>
               )
-              return <TaskItem key={j} at={`${i}.${j}`} text={task[2]} initial={task[1] !== " "} o={o} />
+              return <TaskItem key={j} text={task[2]} initial={task[1] !== " "} o={o} />
             })}
           </Tag>
         )
@@ -309,35 +308,16 @@ function DocLink({ href, children }: { href: string; children: ReactNode }) {
 }
 
 /**
- * チェックリストの1項目。押してチェックでき、状態は文書ごとに覚える(読み返したときに、どこまで済んだか分かるように)。
- * 保存先が使えない枠(サンドボックスの iframe)では、そのページを開いている間だけ覚える(storage がそこで切り替える)。
- * 覚えるときの名前は、ブロックの中の位置と項目の文。複数の文書をまとめた HTML でも混ざらないよう、文書の id ごとに分ける
+ * チェックリストの1項目。押してチェックできるが、印はこのページを開いている間だけで、保存しない。
+ * 保存すると、前に訓練で付けた印が開き直しても残り、本番でその手順を済んだものと読んで飛ばす恐れがある
+ * (文書は見せるたびの使い捨てで、続きから再開する用途もない)。開くたびに、文書に書いた [ ] / [x] から始める
  */
-function TaskItem({ at, text, initial, o }: { at: string; text: string; initial: boolean; o: InlineOpts }) {
-  const { model } = useSpecData()
-  const key = `devview:checks:${model.spec.feature.id}`
-  const name = `${at}:${text}`
-  const [done, setDone] = useState(() => {
-    try {
-      const v = (JSON.parse(storage.getItem(key) ?? "{}") as Record<string, boolean>)[name]
-      return typeof v === "boolean" ? v : initial
-    } catch {
-      return initial
-    }
-  })
-  const toggle = (v: boolean) => {
-    setDone(v)
-    try {
-      const all = JSON.parse(storage.getItem(key) ?? "{}") as Record<string, boolean>
-      storage.setItem(key, JSON.stringify({ ...all, [name]: v }))
-    } catch {
-      /* 覚えられなくても、今の表示のチェックは変わる */
-    }
-  }
+function TaskItem({ text, initial, o }: { text: string; initial: boolean; o: InlineOpts }) {
+  const [done, setDone] = useState(initial)
   return (
     <li className="-ml-5 list-none">
       <label className="flex cursor-pointer items-start gap-2">
-        <input type="checkbox" checked={done} onChange={(e) => toggle(e.currentTarget.checked)} className="mt-1.5 size-4 flex-none cursor-pointer accent-primary" />
+        <input type="checkbox" checked={done} onChange={(e) => setDone(e.currentTarget.checked)} className="mt-1.5 size-4 flex-none cursor-pointer accent-primary" />
         <span className={cn(done && "text-muted-foreground")}>{inline(text, o)}</span>
       </label>
     </li>

@@ -105,6 +105,8 @@ export function CodeFence({ lang, text }: { lang: string; text: string }) {
   const cmds = useMemo(() => (shell ? shellCommands(raw, CONSOLE.has(l)) : []), [shell, raw, l])
   const marks = PLACEHOLDER_LANGS.has(l)
   const code = useRef<HTMLElement>(null)
+  // line: 1行(1コマンド)だけコピーしたときの、そのコマンドの最初の行。知らせはそのコマンドの最後の行の後ろに出す
+  // (上の欄に出すと、全部をコピーしたと読み違える)。上の欄の知らせは、全部をコピーしたときだけ
   const [notice, setNotice] = useState<{ result: Result; line?: number }>()
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
   useEffect(() => () => clearTimeout(timer.current), [])
@@ -130,13 +132,14 @@ export function CodeFence({ lang, text }: { lang: string; text: string }) {
   }
   const whole = CONSOLE.has(l) ? cmds.map((c) => c.text).join("\n") : text
   const starts = new Map(cmds.map((c) => [c.from, c]))
+  const lineNotice = notice?.line === undefined ? undefined : { at: starts.get(notice.line)?.to ?? notice.line, result: notice.result }
 
   return (
     <div data-code className="overflow-hidden rounded-lg border border-line bg-soft">
       {/* 右端は空ける(部品を大きく見るボタンが、指を載せたときに右上の縁に出る) */}
       <div className="flex min-h-9 items-center justify-end gap-2 border-b border-line py-1 pr-11 pl-3">
         <span role="status" data-copy-status className={cn("text-sm", notice?.result === "ng" ? "text-err" : "text-muted-foreground")}>
-          {notice && MESSAGE[notice.result]()}
+          {notice?.line === undefined && notice && MESSAGE[notice.result]()}
         </span>
         <Button
           variant="ghost"
@@ -155,7 +158,17 @@ export function CodeFence({ lang, text }: { lang: string; text: string }) {
             const cmd = starts.get(k)
             const done = notice?.result === "ok" && notice.line === k
             return (
-              <FenceRow key={k} tokens={marks ? markPlaceholders(tokens) : tokens}>
+              <FenceRow
+                key={k}
+                tokens={marks ? markPlaceholders(tokens) : tokens}
+                after={
+                  lineNotice?.at === k ? (
+                    <span role="status" data-copy-line-status className={cn("font-sans text-xs select-none", lineNotice.result === "ng" ? "text-err" : "text-muted-foreground")}>
+                      {MESSAGE[lineNotice.result]()}
+                    </span>
+                  ) : undefined
+                }
+              >
                 {shell && (
                   <span className="flex justify-center select-none">
                     {cmd && (
@@ -181,24 +194,35 @@ export function CodeFence({ lang, text }: { lang: string; text: string }) {
   )
 }
 
-/** コードの1行。children は左の印(シェルのとき)。fontStyle は shiki のビット(1: 斜体, 2: 太字) */
-function FenceRow({ tokens, children }: { tokens: Mark[]; children?: ReactNode }) {
+/**
+ * コードの1行。children は左の印(シェルのとき)。after は行の後ろに添える知らせ(行のコピー)。
+ * after は data-code-line の外に置く(コピーできない枠では行の範囲を選択して写させるので、中に置くと知らせの文まで写る)。
+ * fontStyle は shiki のビット(1: 斜体, 2: 太字)
+ */
+function FenceRow({ tokens, after, children }: { tokens: Mark[]; after?: ReactNode; children?: ReactNode }) {
+  const line = (
+    <span data-code-line className="whitespace-pre">
+      {tokens.map((t, i) => (
+        <span
+          key={i}
+          data-placeholder={t.ph || undefined}
+          // 差し替える所は、地の色と太さでも分ける(色だけに頼らない)
+          className={t.ph ? "rounded-sm bg-[color-mix(in_srgb,var(--color-mod)_16%,transparent)] font-semibold text-mod" : undefined}
+          style={t.ph ? undefined : { color: t.color, fontStyle: t.fontStyle && t.fontStyle & 1 ? "italic" : undefined, fontWeight: t.fontStyle && t.fontStyle & 2 ? 600 : undefined }}
+        >
+          {t.content}
+        </span>
+      ))}
+      {!tokens.some((t) => t.content) && " "}
+    </span>
+  )
   return (
     <>
       {children}
-      <span data-code-line className="whitespace-pre">
-        {tokens.map((t, i) => (
-          <span
-            key={i}
-            data-placeholder={t.ph || undefined}
-            // 差し替える所は、地の色と太さでも分ける(色だけに頼らない)
-            className={t.ph ? "rounded-sm bg-[color-mix(in_srgb,var(--color-mod)_16%,transparent)] font-semibold text-mod" : undefined}
-            style={t.ph ? undefined : { color: t.color, fontStyle: t.fontStyle && t.fontStyle & 1 ? "italic" : undefined, fontWeight: t.fontStyle && t.fontStyle & 2 ? 600 : undefined }}
-          >
-            {t.content}
-          </span>
-        ))}
-        {!tokens.some((t) => t.content) && " "}
+      {/* 知らせのあるなしで入れ物を変えない(変えると行の要素が作り直され、コピーできない枠で選んだ範囲が消える) */}
+      <span className="flex h-5 items-center gap-3">
+        {line}
+        {after}
       </span>
     </>
   )
