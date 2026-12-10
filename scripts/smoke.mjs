@@ -2975,14 +2975,14 @@ const checkZoomRelayout = async () => {
  * 配置は、横長の枠(1600×1000)に全体を入れたときに、選ばなかった配置(data-thumb-alts)より小さくならないものを選んでいる。
  * 押せる形(ボタンの役割・フォーカスできる・拡大のカーソル)で、本文には再生の操作・拡大縮小のボタン・横送りの端のぼかしがない。見つけたことの文の一覧を返す
  */
-/** 部品カタログで、中身の横が縦以上でなくてよい縮図(data-part-id か「部品 ID」)と理由。今はない */
+/** 部品カタログで、中身がはっきり縦長(縦横の比 0.75 未満)でよい縮図(data-part-id か「部品 ID」)と理由。今はない */
 const CATALOG_TALL = []
 const thumbFaults = (page, opts = {}) =>
   page.evaluate(({ landscape, allow }) => {
     const out = []
     const score = (w, h) => Math.min(1600 / Math.max(1, w), 1000 / Math.max(1, h))
-    // 選ぶ形の縦横の比の下限(lib/fit の LANDSCAPE_RATIO): 横が縦以上
-    const wideEnough = (w, h) => w >= h * 1
+    // 選ぶ形の縦横の比の下限(lib/fit の LANDSCAPE_RATIO): はっきり縦長でない
+    const wideEnough = (w, h) => w >= h * 0.75
     const ts = [...document.querySelectorAll("main [data-thumb]")].filter((t) => t.offsetWidth)
     if (!ts.length) out.push("本文に図の縮図がない")
     for (const t of ts) {
@@ -2997,10 +2997,10 @@ const thumbFaults = (page, opts = {}) =>
       if (v.width / layer.offsetWidth > 1.001) out.push(`${name}: 縮図が等倍より大きい`)
       if (f.height > Math.min(f.width * 0.7, innerHeight * 0.6) + 2) out.push(`${name}: 縮図が高さの上限を超える(${Math.round(f.height)}px)`)
       const [, , w, h] = t.querySelector("[data-capture-box]").dataset.captureBox.split(" ").map(Number)
-      // 横が縦以上の配置があればそれを選び、そのうちで横長の枠にいちばん大きく入るもの
+      // はっきり縦長でない(縦横の比 0.75 以上の)配置があればそれを選び、そのうちで横長の枠にいちばん大きく入るもの
       for (const a of (t.dataset.thumbAlts ?? "").split(";").filter(Boolean)) {
         const [aw, ah] = a.split(" ").map(Number)
-        if (wideEnough(aw, ah) && !wideEnough(w, h)) out.push(`${name}: 横が縦以上の配置(${aw}×${ah})があるのに縦長の ${Math.round(w)}×${Math.round(h)} を選んだ`)
+        if (wideEnough(aw, ah) && !wideEnough(w, h)) out.push(`${name}: 縦横の比 0.75 以上の配置(${aw}×${ah})があるのに縦長の ${Math.round(w)}×${Math.round(h)} を選んだ`)
         else if (wideEnough(aw, ah) === wideEnough(w, h) && score(aw, ah) > score(w, h) * 1.001) out.push(`${name}: 横長の枠により大きく入る配置(${aw}×${ah})があるのに ${Math.round(w)}×${Math.round(h)} を選んだ`)
       }
       // 部品カタログでは、線でつながる図はどれも中身が横長(許可リストの図を除く)
@@ -3050,7 +3050,7 @@ const checkLayout = async (shared) => {
   if (decorated.length) failures.push(`[layout] 本文の部品に片側だけの色の縁取りか影が ${decorated.length} 個ある(${[...new Set(decorated)].slice(0, 6).join(" / ")})`)
   // 本文の図は縮図: 列からはみ出さず全体が見え、横長の枠に大きく入る配置で、押すと(Enter でも)大きく見る画面で開く
   await until(() => page.evaluate(() => document.querySelectorAll("main [data-thumb]").length > 0 && !document.querySelector("main [data-capture-busy], main .react-flow.invisible")), 8000)
-  // 部品カタログの線でつながる図(構成図・手順図・ストーリー・状態遷移図・クラス図・ER 図)は、どれも中身の横が縦以上に組まれる。
+  // 部品カタログの線でつながる図(構成図・手順図・ストーリー・状態遷移図・クラス図・ER 図)は、どれも中身がはっきり縦長でない(縦横の比 0.75 以上)形に組まれる。
   // そう組めない図は理由を添えて CATALOG_TALL に足す(今はない)
   failures.push(...(await thumbFaults(page, { landscape: true, allow: CATALOG_TALL })).map((f) => `[layout] ${f}`))
   const thumb = page.locator('main [data-block="arch"] [data-thumb]').first()
@@ -6085,8 +6085,8 @@ const checkCapture = async () => {
     if (got.w < 2 * want.w - 4) fail(`${k}: 幅が本文の部品の2倍より狭い(${got.w}px、期待 ${2 * want.w}px 以上)`)
     if (!want.boxed && got.h < 2 * want.h - 4) fail(`${k}: 高さが部品の2倍より低い(${got.h}px、期待 ${2 * want.h}px 以上)`)
     if (k === "arch") {
-      // 構成図は、本文の列の縦に流す配置ではなく、16:10 の枠に入る横長の配置で写る
-      if (got.h > got.w) fail(`構成図の画像が縦長のまま(${got.w}×${got.h})。16:10 に入る配置で描いていない`)
+      // 構成図は、本文の列の縦に流す配置ではなく、16:10 の枠に大きく入る、はっきり縦長でない(縦横の比 0.75 以上の)配置で写る
+      if (got.w < got.h * 0.75) fail(`構成図の画像が縦長のまま(${got.w}×${got.h})。16:10 に入る配置で描いていない`)
       // 図の部品にマウスを載せて強調していても、強調のない画像になる(撮ったものと同じ中身)
       const i = await part.evaluate((p) => [...document.querySelectorAll("main article [data-figure-part]")].indexOf(p))
       await part.locator(".react-flow__node-comp").first().hover()

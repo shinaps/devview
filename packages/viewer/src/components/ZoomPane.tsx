@@ -227,9 +227,9 @@ export function useFitLayout<L extends { width: number; height: number }>(
         ? AIMS.map(wideAim)
         : // 横に流すときは、離れた塊も横に並べる(縦横の比を上限まで横長にする)
           AIMS.filter((d) => (wide ? d === "RIGHT" : down ? d === "DOWN" : true)).map((dir) => ({ dir, aspect: wide ? 4 : w / overlay, width: w }))
-    // 本文の縮図: 横長の枠(WIDE)の幅で組んだ配置に横が縦以上のものがなければ、その幅を広げた枠でも組む(縦横の比は同じ)。幅を詰めて並べる図
-    // (ER 図・縦に流す配置)は、枠の幅に入るだけ並べても縦に長いことがあり、広い枠で組むと列が増えて横が縦以上になる。
-    // 横が縦以上のものがあれば広げない(配置を求める手間を増やさない)。選ぶのは landscape(横が縦以上で、横長の枠にいちばん大きく入るもの)
+    // 本文の縮図: 横長の枠(WIDE)の幅で組んだ配置にはっきり縦長でない(LANDSCAPE_RATIO 以上の)ものがなければ、その幅を広げた枠でも組む(縦横の比は同じ)。幅を詰めて並べる図
+    // (ER 図・縦に流す配置)は、枠の幅に入るだけ並べても縦に長いことがあり、広い枠で組むと列が増えて縦長でなくなる。
+    // 縦長でないものがあれば広げない(配置を求める手間を増やさない)。選ぶのは landscape(縦長でなく、横長の枠にいちばん大きく入るもの)
     const wider = (ls: L[]) =>
       overlay !== null || ls.some(wideEnough) ? ls : Promise.all(WIDE_STEPS.slice(1).flatMap((k) => AIMS.map((d) => make({ ...wideAim(d), width: wideAim(d).width * k })))).then((more) => [...ls, ...more])
     void Promise.all(aims.map(make)).then(wider).then((all) => {
