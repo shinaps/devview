@@ -7051,7 +7051,7 @@ const jobs = [
   ["catalog 1440: metric・layout・スクリーンショット・er", onCatalog({ width: 1440, height: 900 }, [checkMetrics, checkLayout, checkScreenshot, checkErLayout])],
   ["catalog 1280: ウォーターフォール light・量と木の図・書き方・レーン", onCatalog({ width: 1280, height: 900 }, [(p) => checkWaterfall("light", p), (p) => checkFigures({ browser, base, failures, until }, 1280, p), checkWriter, (p) => checkLanes(1280, p)])],
   ["catalog データ 1280", onCatalog({ width: 1280, height: 900 }, [(p) => checkDataParts({ failures, until }, p), (p) => checkCardHeads({ failures, until }, p), (p) => checkFieldTables({ failures, until }, p), (p) => checkCompareCode({ failures, until }, p), (p) => checkErrorRows({ failures, until }, p), (p) => checkRoutes({ failures, until }, p), (p) => checkTableCards({ failures, until }, p), (p) => checkLineCharts({ failures, until }, p), (p) => checkPieLeaders({ failures, until }, p), (p) => checkChartHeads({ failures, until }, p)])],
-  full(["catalog 800: 量と木の図・レーン", onCatalog({ width: 800, height: 900 }, [(p) => checkFigures({ browser, base, failures, until }, 800, p), (p) => checkLanes(800, p)])]),
+  full(["catalog 800: 量と木の図・レーン", onCatalog({ width: 800, height: 900 }, [(p) => checkFigures({ browser, base, failures, until }, 800, p), (p) => checkLanes(800, p), (p) => checkLineCharts({ failures, until }, p)])]),
   ...["light", "dark"].map((c, k) => (k ? full : (x) => x)([`しきい値 ${c}`, () => checkThreshold(c)])),
   ...[1440, 1280, 800].map((w, k) => (k ? full : (x) => x)([`gateway ${w}`, () => checkGateway(w)])),
   ...[[1280, 1], [800, 1], [1920, 2]].map((w, k) => (k ? full : (x) => x)([`グラフ ${w.join(" ")}`, () => checkChart(w)])),
