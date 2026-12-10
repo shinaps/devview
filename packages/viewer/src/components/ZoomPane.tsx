@@ -39,26 +39,6 @@ export function ZoomBand({ children }: { children: ReactNode }) {
   )
 }
 
-/**
- * 大きく見る画面で、図が枠からはみ出している向きの端のぼかし。等倍に近い読める大きさで開いた図は、全体が入らないことがあり、
- * 枠の縁でちょうど部品が切れると、続きがあることに気づけない(図の切れ目と枠の縁が重なって、そこで図が終わっているように見える)。
- * はみ出していない向きには出さない。画像には写さない(data-capture-hide)
- */
-export function EdgeFades({ more }: { more: { left: boolean; right: boolean; top: boolean; bottom: boolean } }) {
-  const base = "pointer-events-none absolute z-[3] from-panel to-transparent"
-  const sides = [
-    ["left", "inset-y-0 left-0 w-12 bg-linear-to-r"],
-    ["right", "inset-y-0 right-0 w-12 bg-linear-to-l"],
-    ["top", "inset-x-0 top-0 h-12 bg-linear-to-b"],
-    ["bottom", "inset-x-0 bottom-0 h-12 bg-linear-to-t"],
-  ] as const
-  return (
-    <>
-      {sides.map(([k, c]) => more[k] && <div key={k} aria-hidden="true" data-capture-hide data-edge-more={k} className={cn(base, c)} />)}
-    </>
-  )
-}
-
 /** 図の範囲(倍率を掛けた後、枠の左上から)が、枠の大きさ(w・h)からどの向きにはみ出しているか。1px までは入っているとみなす */
 export const overflowOf = (x0: number, y0: number, x1: number, y1: number, w: number, h: number) => ({ left: x0 < -1, right: x1 > w + 1, top: y0 < -1, bottom: y1 > h + 1 })
 
@@ -149,7 +129,6 @@ export function Thumb({ width, height, pad = 0, label, corner, head, alts = [], 
         className="relative overflow-hidden"
         style={{ height: colW ? Math.ceil((height + 2 * pad) * s) : 160 }}
       >
-      <div className="absolute inset-0" style={{ backgroundImage: "radial-gradient(var(--color-grid) 1px, transparent 1px)", backgroundSize: "18px 18px" }} />
       <div data-thumb-scale className={cn("absolute top-0 left-0 origin-top-left", !colW && "invisible")} style={{ width, height, transform: `translate(${(colW - width * s) / 2}px, ${pad * s}px) scale(${s})` }}>
         {children}
       </div>
@@ -323,7 +302,7 @@ export function ZoomPane(props: PaneProps) {
  * 大きく見る画面の枠。最初の倍率は chooseFit で決める(読める大きさで全体が入るなら全体を、入らなければ読める大きさの下限で中を動かして見る)。
  * 「全体を表示」で枠に全体を入れる。Ctrl/⌘ + ホイールかピンチで拡大縮小。ホイールだけではダイアログのスクロールに使い、図に奪わせない。
  * wide(横を選んだ図)や枠の幅に入らない図: 左端(入口の側)から見せ、横のホイール(Shift + ホイール)で横に、横を選んだ図は枠の高さに入らなければ縦のホイールで縦に送る。
- * 枠からはみ出している向きには、端をぼかして続きがあることを示す(EdgeFades)
+ * 枠からはみ出している向きの端はぼかさない(グラデーションで端の部品を隠さない)。続きは枠の縁で切れた箱で分かり、ホイールとドラッグで送る
  */
 function OverlayPane({ width, height, label, wide = false, hold, onMove, onSettle, corner, head, overlay, children }: PaneProps & { overlay: number }) {
   const box = useRef<HTMLDivElement>(null)
@@ -467,14 +446,13 @@ function OverlayPane({ width, height, label, wide = false, hold, onMove, onSettl
         }}
         onPointerUp={() => (drag.current = null)}
       >
-        <div className="absolute inset-0" style={{ backgroundImage: "radial-gradient(var(--color-grid) 1px, transparent 1px)", backgroundSize: "18px 18px" }}>
+        <div className="absolute inset-0">
           {/* 拡大縮小で組み替えた図は、跳んで見えないよう浮かび上がらせる(動きを減らす設定ではすぐ出す) */}
           <div key={hold ? `${width}x${height}` : undefined} data-zoom-view data-capture-view className={cn("absolute top-0 left-0 origin-top-left", hold && "animate-page-in motion-reduce:animate-none")} style={{ width, height, transform: `translate(${view.x}px, ${view.y}px) scale(${view.s})` }}>
             {children}
           </div>
         </div>
         {corner && <div data-zoom-corner className="absolute top-3 left-3">{corner}</div>}
-        {frameW > 0 && <EdgeFades more={overflowOf(view.x, view.y, view.x + width * view.s, view.y + height * view.s, frameW, frameH)} />}
       </div>
       </div>
       <ZoomBand>

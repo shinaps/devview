@@ -1,6 +1,6 @@
 import { embedGroups, FIGURE_LABEL, LIST_KINDS, parseDoc, parseInlineArch, type DocBlock, type ListKind, type Question, type Spec, type Story, type View, viewTables } from "@shinaps/devview-schema"
 import { createContext, Fragment, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from "react"
-import { Card, Checks, chipsClass, CodeBlock, HScroll, ItemHead, itemBody, RefChip, RowId, STATES_COLUMN_ATTR } from "../components/parts"
+import { Card, Checks, chipsClass, CodeBlock, ColumnLink, HScroll, ItemHead, itemBody, RefChip, RowId, STATES_COLUMN_ATTR } from "../components/parts"
 import { CodeFence } from "../components/CodeFence"
 import { Toc } from "../components/Shell"
 import { ASSUMPTIONS_HEAD, autoSections, docText, outline, QUESTIONS_HEAD } from "../lib/doc"
@@ -271,7 +271,7 @@ function Block({ block: b, headIds }: { block: DocBlock; headIds: string[] }) {
             corner={
               b.column && (
                 <div data-states-column-chip className="flex">
-                  <RefChip id={b.column} />
+                  <ColumnLink id={b.column} />
                 </div>
               )
             }
@@ -583,7 +583,7 @@ function OptionTable({ q, rec }: { q: Question; rec?: number }) {
     return { best, max: Math.max(0, ...nums) }
   })
   return (
-    // 項目が多くて列に入らないときだけ横に送り、続きのある端をフェードさせる(macOS ではスクロールバーが隠れ、最後の列が端で切れて見えるため)
+    // 項目が多くて列に入らないときだけ横に送る(続きがあることは HScroll の送るボタンで示す)
     <HScroll>
       <table data-option-table className="w-full text-sm">
       <TableHeader>
@@ -659,7 +659,7 @@ function Targets({ ids }: { ids: string[] }) {
 /** ストーリーの見出し(誰が・何をしたいか・なぜ)と受け入れ条件 */
 function StoryHead({ st }: { st: Story }) {
   return (
-    <div className="flex items-baseline gap-3 px-4.5 py-3.5">
+    <div data-story-head className="flex items-baseline gap-3 px-4.5 py-3.5">
       <RowId className="w-11 flex-none">{st.id}</RowId>
       <span className="grid min-w-0 gap-0.5">
         <span className="text-xs text-muted-foreground">{st.who}</span>
@@ -669,7 +669,13 @@ function StoryHead({ st }: { st: Story }) {
             <Prose text={st.why} />
           </span>
         )}
-        {st.acceptance.length > 0 && <Checks items={st.acceptance} className="mt-2" />}
+        {/* 受け入れ条件には小さな見出しを付ける(見出しがないと、すぐ上の「なぜ」の続きの文に読める)。印は点のまま(Checks の理由) */}
+        {st.acceptance.length > 0 && (
+          <span data-acceptance className="mt-2 grid gap-1">
+            <span className="text-xs font-medium text-muted-foreground">受け入れ条件</span>
+            <Checks items={st.acceptance} />
+          </span>
+        )}
       </span>
       <PartTools className="self-start" />
     </div>

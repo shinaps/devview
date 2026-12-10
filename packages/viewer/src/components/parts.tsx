@@ -1,6 +1,6 @@
 import { diffSides, lineInDiff, PROVIDERS, ReviewStatus, STATUS_LABEL, type ChangeKind, type CodeRef, type ComponentKind, type ComponentStatus, type Provider, type ReviewStatusKind } from "@shinaps/devview-schema"
 import { cva, type VariantProps } from "class-variance-authority"
-import { Activity, AppWindow, Archive, ArrowDownToLine, ArrowUpFromLine, Bot, Box, ChartColumnBig, CircleAlert, CircleCheck, CircleDashed, Clock, Cpu, Database, DatabaseZap, FileJson, Globe, IdCard, KeyRound, Layers, ListOrdered, LockKeyhole, Monitor, OctagonX, RadioTower, Sparkles, Split, SquareDashed, SquareTerminal, TriangleAlert, type LucideIcon, Waves, Workflow, WrapText } from "lucide-react"
+import { Activity, AppWindow, Archive, ChevronLeft, ChevronRight, ArrowDownToLine, ArrowUpFromLine, Bot, Box, ChartColumnBig, CircleAlert, CircleCheck, CircleDashed, Clock, Cpu, Database, DatabaseZap, FileJson, Globe, IdCard, KeyRound, Layers, ListOrdered, LockKeyhole, Monitor, OctagonX, RadioTower, Sparkles, Split, SquareDashed, SquareTerminal, TriangleAlert, type LucideIcon, Waves, Workflow, WrapText } from "lucide-react"
 import { Fragment, useCallback, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type ReactElement, type ReactNode } from "react"
 import { isInkIcon } from "../lib/cloudIcons"
 import type { Rect } from "../lib/geom"
@@ -11,7 +11,7 @@ import { Card as UICard, CardFooter, CardHeader, CardTitle as UICardTitle } from
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card"
 import { Table, TableBody } from "@/components/ui/table"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
-import { cn, reveal } from "@/lib/utils"
+import { cn, reveal, scrollBehavior } from "@/lib/utils"
 import { FONT, rem, textWidth } from "../lib/measure"
 import { highlightLines, parseHunk, type Token } from "../lib/highlight"
 import { CHANGE_LABEL, codeKey, codeText, columnTable, KIND, REVIEW_LABEL, type Model } from "../lib/model"
@@ -415,7 +415,7 @@ export function ReviewMark({ status, label, className }: { status: ReviewStatusK
   const m = REVIEW_META[status]
   const Icon = m.icon
   return (
-    <span className={cn("inline-flex flex-none items-center gap-1 text-xs font-medium whitespace-nowrap", m.className, className)} title={label ? undefined : m.label}>
+    <span data-review={status} className={cn("inline-flex flex-none items-center gap-1 text-xs font-medium whitespace-nowrap", m.className, className)} title={label ? undefined : m.label}>
       <Icon strokeWidth={2} aria-hidden={label ? "true" : undefined} aria-label={label ? undefined : m.label} />
       {label && m.label}
     </span>
@@ -644,7 +644,7 @@ function DiffPane({ rows, side, numW, divided, at }: { rows: DiffLine[]; side: "
 
 /**
  * 横に送る枠の、続きのある向き。macOS ではスクロールバーが隠れるので、端をフェードさせて(ScrollFades)、はみ出していることに気づけるようにする。
- * 差分の枠と、列より広い図(ガントチャートなど)で同じ見せ方にする
+ * 差分の枠で使う
  */
 export function useScrollMore<T extends HTMLElement = HTMLDivElement>() {
   const ref = useRef<T>(null)
@@ -681,17 +681,32 @@ export function ScrollFades({ more, left = 0 }: { more: { left: boolean; right: 
   )
 }
 
-/** 列より広い中身を横に送る枠。最初の表示は縮めず、はみ出す向きの端をフェードさせる。left は左に留めた列の幅(左のフェードをその右に置く) */
-export function HScroll({ className, left, children }: { className?: string; left?: number; children: ReactNode }) {
+/**
+ * 列より広い図(ガントチャート・ジャーニー・案の比較)を横に送る枠。最初の表示は縮めない。
+ * 端はフェードさせない(図の棒や目盛りがぼかしの下で読めなくなり、棒がグラデーションに見えるため)。macOS ではスクロールバーも隠れるので、
+ * はみ出しているときだけ、枠の下の右に左右へ送るボタンを出して、続きがあることと送り方を示す(端に着いた向きのボタンは押せない)
+ */
+export function HScroll({ className, children }: { className?: string; children: ReactNode }) {
   const { ref, more, measure } = useScrollMore()
-  // 中身が描き直されるたびに測り直す(中身の幅が変わっても箱の大きさは枠の幅のままで、ResizeObserver が気づかない中身がある)
-  useLayoutEffect(measure)
+  // 中身の列の幅が変わっても、中身の箱(幅いっぱいの格子)の大きさは変わらず ResizeObserver が知らせないことがある。描き直すたびに測り直す
+  useLayoutEffect(() => measure())
+  const by = (d: number) => ref.current?.scrollBy({ left: d * ref.current.clientWidth * 0.8, behavior: scrollBehavior() })
   return (
     <div className="relative min-w-0">
-      <div ref={ref} data-hscroll onScroll={measure} className={cn("overflow-x-auto", className)}>
+      <div ref={ref} data-hscroll className={cn("overflow-x-auto", className)} onScroll={measure}>
         {children}
       </div>
-      <ScrollFades more={more} left={left} />
+      {(more.left || more.right) && (
+        // 画像に写すときは操作のボタンを入れない(lib/capture)
+        <div data-hscroll-nudge data-capture-hide className="mt-1 flex justify-end gap-1">
+          <Button variant="ghost" size="icon-xs" aria-label="左へ送る" disabled={!more.left} onClick={() => by(-1)}>
+            <ChevronLeft aria-hidden="true" />
+          </Button>
+          <Button variant="ghost" size="icon-xs" aria-label="右へ送る" disabled={!more.right} onClick={() => by(1)}>
+            <ChevronRight aria-hidden="true" />
+          </Button>
+        </div>
+      )}
     </div>
   )
 }
@@ -1107,6 +1122,17 @@ export const inlineChipClass =
  * 判断・影響など題を持つ要素(D-1 など)と API(E-1 など)は、文の途中で長い題やパスを出すと文が読めなくなるので ID だけ(中身はホバーで出す)
  */
 export const inlineIdOnly = (ref: { kind: keyof typeof KIND } | undefined) => !!ref && (!!KIND[ref.kind].titled || ref.kind === "endpoint")
+/**
+ * 文の中のチップの幅(px)。InlineRefContent と inlineChipClass の描き方(text-fine の字、名前の前のアイコン 1em と間 0.3em、左右の余白 0.3em、枠線)で測る。
+ * 文の幅をあらかじめ決める部品(ジャーニーの列)が、チップの分を実際の幅で見込むため
+ */
+export function inlineChipWidth(model: Model, id: string) {
+  const ref = model.refs.get(id)
+  const em = FONT.fine
+  if (inlineIdOnly(ref) || !ref) return textWidth(id, em, 400, true) + em * 0.6 + 2
+  const named = ref.kind === "component" || ref.kind === "zone"
+  return textWidth(ref.label ?? id, em, 400, !named) + em * 1.3 + em * 0.6 + 2
+}
 function InlineRefContent({ model, id }: { model: Model; id: string }) {
   const ref = model.refs.get(id)
   if (inlineIdOnly(ref)) return id
@@ -1181,6 +1207,23 @@ export function RefChip({ id, inline, wrap }: { id: string; inline?: boolean; wr
     <RefHover id={id} render={<Button variant="outline" size="xs" data-copy={id} className={cn(chipButtonClass, "group/leave")} onClick={() => go(id)} />}>
       <RefContent model={model} id={id} />
     </RefHover>
+  )
+}
+
+/**
+ * 図の題の位置に置く、列へ移るリンク(状態遷移図を結んだ列)。枠の中に縁取りのチップを置くと枠の中の枠になるので、
+ * ほかの図の添付の印(LINK_MARK)と同じ、アイコンと下線の付いた文字にする。列は識別子なので等幅で書く
+ */
+export function ColumnLink({ id }: { id: string }) {
+  const { model } = useSpecData()
+  const { go } = useUI()
+  const table = columnTable(model, id)
+  const to = model.refs.get(id) ? id : table
+  return (
+    <button type="button" data-copy={to ?? id} disabled={!to} className={cn(LINK_MARK, "font-mono text-xs font-medium disabled:cursor-default disabled:text-mod disabled:no-underline")} onClick={() => to && go(to)}>
+      <RefIcon model={model} id={id} className="size-3.5 flex-none" />
+      {id}
+    </button>
   )
 }
 

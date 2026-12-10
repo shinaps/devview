@@ -1,4 +1,4 @@
-import { ArrowDownFromLine, ArrowRightFromLine, Sparkles } from "lucide-react"
+import { ArrowDownFromLine, ArrowRightFromLine } from "lucide-react"
 import { useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react"
 import { Button } from "@/components/ui/button"
 import { FigureActions } from "@/components/CaptureButtons"
@@ -53,8 +53,9 @@ export function ExpandOverlay({ label, className, open, onOpenChange, intent = n
   )
 }
 
-const ORIENTS: { v: Orient; label: string; icon: typeof ArrowDownFromLine }[] = [
-  { v: "auto", label: "自動", icon: Sparkles },
+// 「自動」はアイコンを付けず文字だけにする(きらきらのアイコンは AI の機能の印として使われ、ここでは意味を持たない飾りになる)
+const ORIENTS: { v: Orient; label: string; icon?: typeof ArrowDownFromLine }[] = [
+  { v: "auto", label: "自動" },
   { v: "down", label: "縦", icon: ArrowDownFromLine },
   { v: "right", label: "横", icon: ArrowRightFromLine },
 ]
@@ -98,7 +99,7 @@ export function OrientToggle({ orient, choose, className }: { orient: Orient; ch
           className="text-xs aria-pressed:border-line-2 aria-pressed:bg-accent aria-pressed:text-foreground"
           onClick={() => choose(o.v)}
         >
-          <o.icon aria-hidden="true" />
+          {o.icon && <o.icon aria-hidden="true" />}
           {o.label}
         </Button>
       ))}

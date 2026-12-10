@@ -139,6 +139,11 @@ function stagesOf(tied: boolean[]): [number, number][] {
  * 吹き出しには繰り返さない(同じ文が2か所に出ると、どちらを読めばよいか迷い、図の場所も取る)
  */
 const sayOf = (s: Flow["steps"][number]) => (s.must ? "" : (s.say ?? ""))
+/**
+ * 吹き出しを出さない場面。説明(say)も添付もない1つだけの手順(枝・並列でない)は、吹き出しが図のラベルと同じこと(番号・誰から誰へ・手順の名前)を
+ * 繰り返すだけなので出さず、ラベルを光らせるだけにする。読み上げには再生の操作の中の読み上げ専用の文で伝える
+ */
+const quiet = (flow: Flow, scene: number[]) => scene.length === 1 && !sayOf(flow.steps[scene[0]]) && !attachIds(flow.steps[scene[0]]).length && !flow.steps[scene[0]].when
 /** 場面を見せる長さを決める文字数。吹き出しに出なくても、ラベルの要点の文を読む時間は取る */
 const readOf = (s: Flow["steps"][number]) => (s.say ?? "").length
 const RATES = [0.5, 1, 2]
@@ -300,6 +305,8 @@ export function FlowSteps({ flow }: { flow: Flow }) {
     addEventListener(STEP_EVENT, on)
     return () => removeEventListener(STEP_EVENT, on)
   }, [thumb, open, flow.id])
+  /** 場面の名前(先頭の手順の番号とラベル)。進みバーの読み上げに使う */
+  const sceneName = (i: number) => `${nums[scenes[i][0]]} ${flow.steps[scenes[i][0]].label}`
   const move = (d: number) => goTo(Math.min(last, Math.max(0, (pos ?? (d > 0 ? -1 : last + 1)) + d)))
   const onKey = (e: KeyboardEvent) => {
     if (thumb) return
@@ -390,20 +397,45 @@ export function FlowSteps({ flow }: { flow: Flow }) {
           <PlayerButton label="前へ" onClick={() => move(-1)}>
             <ChevronLeft aria-hidden="true" />
           </PlayerButton>
-          <PlayerButton label={playing ? "止める" : "再生"} onClick={toggle} pressed={playing}>
+          {/* 吹き出しを出さない場面(quiet)は、吹き出しの読み上げ(aria-live)の代わりに、いまの手順をここで読み上げる */}
+          <span data-step-live className="sr-only" aria-live="polite">
+            {pos !== null && quiet(flow, scenes[pos]) ? `${nums[scenes[pos][0]]} ${flow.steps[scenes[pos][0]].label}` : ""}
+          </span>
+          <PlayerButton label={playing ? "止める" : "再生"} onClick={toggle}>
             {playing ? <Pause aria-hidden="true" /> : <Play aria-hidden="true" />}
           </PlayerButton>
           <PlayerButton label="次へ" onClick={() => move(1)}>
             <ChevronRight aria-hidden="true" />
           </PlayerButton>
-          {/* 時間で伸びるバー。場面ごとに区切り、伸びたバーが区切りを越えると次の場面に変わる。区切りの間を押すとその場面へ */}
-          <div className="relative mx-1 flex h-2 min-w-0 flex-1 overflow-hidden rounded-full bg-line">
+          {/*
+            時間で伸びるバー。場面ごとに区切り、伸びたバーが区切りを越えると次の場面に変わる。区切りの間を押すとその場面へ。
+            キーボードではバー全体を1つのスライダーとして選び、←→ で場面を動かす(区切りごとに Tab で止めると、12手順の流れでは
+            速さのボタンまで 12 回押すことになる)。フォーカスの輪郭線は、はみ出しを切るバーの外側の包みに出す(内側だと切れて見えない)
+          */}
+          <div
+            role="slider"
+            tabIndex={0}
+            aria-label="手順"
+            aria-valuemin={1}
+            aria-valuemax={scenes.length}
+            aria-valuenow={pos === null ? undefined : pos + 1}
+            aria-valuetext={pos === null ? `${scenes.length}手順` : `${pos + 1} / ${scenes.length}: ${sceneName(pos)}`}
+            data-progress
+            className="mx-1 min-w-0 flex-1 rounded-full outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+            onKeyDown={(e) => {
+              if (e.key !== "Home" && e.key !== "End") return
+              e.preventDefault()
+              goTo(e.key === "Home" ? 0 : last)
+            }}
+          >
+          <div className="relative flex h-2 overflow-hidden rounded-full bg-line">
             <div ref={fill} className="pointer-events-none absolute inset-y-0 left-0 bg-primary" />
             {durs.map((d, i) => (
               <button
                 key={i}
                 type="button"
-                aria-label={`手順 ${i + 1}`}
+                tabIndex={-1}
+                aria-label={sceneName(i)}
                 aria-current={pos === i ? "step" : undefined}
                 className="relative h-full cursor-pointer border-panel hover:bg-ink/10 not-first:border-l-2"
                 style={{ flexGrow: d }}
@@ -411,14 +443,15 @@ export function FlowSteps({ flow }: { flow: Flow }) {
               />
             ))}
           </div>
+          </div>
           {/* 再生する前は「– / 5」だと何の数かわからないので、手順の数を「5手順」と書く(分岐は枝をまとめて1つと数える。番号の ⑤a・⑤b と合わせる) */}
           <span data-pos className="min-w-14 text-center whitespace-nowrap text-muted-foreground tabular-nums">
             {pos === null ? `${scenes.length}手順` : `${pos + 1} / ${scenes.length}`}
           </span>
+          {/* 押せることが分かるよう、隣の「7手順」(押せない文字)と違って縁を付ける */}
           <button
             type="button"
-            className="cursor-pointer rounded-md px-1.5 py-1 text-muted-foreground tabular-nums hover:bg-hover hover:text-ink"
-            title="速さ"
+            className="cursor-pointer rounded-md border border-line px-1.5 py-0.5 text-muted-foreground tabular-nums hover:bg-hover hover:text-ink"
             aria-label={`再生の速さ ${rate}×`}
             onClick={() => setRate((r) => RATES[(RATES.indexOf(r) + 1) % RATES.length])}
           >
@@ -475,7 +508,7 @@ function Stage({ flow, drawn, par, stage, scene, pos, many, current }: { flow: F
       order: stage.order,
       active: here?.map((i) => i - stage.a),
       // 説明の吹き出しは、場面の最初の手順の線(自分自身への手順ならその部品)に付ける
-      bubble: here ? { step: here[0] - stage.a, content: <SceneBody key={here[0]} flow={flow} scene={here} nums={stage.nums} first={stage.a} sceneNo={pos!} parallel={par[here[0]]} /> } : undefined,
+      bubble: here && !quiet(flow, here) ? { step: here[0] - stage.a, content: <SceneBody key={here[0]} flow={flow} scene={here} nums={stage.nums} first={stage.a} sceneNo={pos!} parallel={par[here[0]]} /> } : undefined,
     }),
     [flow, drawn, par, stage, here, pos],
   )
@@ -510,9 +543,10 @@ function SceneBody({ flow, scene, nums, first, sceneNo, parallel }: { flow: Flow
   // 枝・並列を並べる場面では、手順ごとにストーリーを繰り返さず、全部が同じストーリーなら見出しの下に1度だけ出す
   const { model } = useSpecData()
   const multi = new Set(flow.steps.map((s) => s.story).filter(Boolean)).size > 1
+  // 吹き出しの文は行末まで流し込む(文節で折らない。図のラベルではなく文なので)
   const story = scene.length > 1 && multi && new Set(scene.map((i) => flow.steps[i].story)).size === 1 ? flow.steps[scene[0]].story : undefined
   return (
-    <div data-scene={sceneNo} className="grid gap-2 [word-break:auto-phrase]">
+    <div data-scene={sceneNo} className="grid gap-2">
       {parallel ? (
         <span data-par-head className="text-xs font-semibold text-muted-foreground">{scene.length}つが同時に進む</span>
       ) : cont ? (
@@ -544,17 +578,8 @@ function StepRow({ flow, i, num, brief, cond, hideStory }: { flow: Flow; i: numb
   const label = num.replace(/^[\u2460-\u2473]/, (c) => String(c.codePointAt(0)! - 0x2460 + 1)).replace(/^\((\d+)\)/, "$1")
   return (
     <div className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-2">
-      {/*
-        返す手順は番号を白抜きにし、頼む手順と見分ける。ただし枝・並列を並べる場面(brief)は、どれも同じく光っている手順なので番号をそろえる
-        (白抜きと塗りが混ざると、塗った1つだけがいまの手順に見える)。返す手順であることは、ラベルの前の戻りの矢印で示す
-      */}
-      <span
-        data-step-badge
-        className={cn(
-          "mt-px grid h-5.5 min-w-5.5 place-items-center rounded-full px-1 text-xs font-semibold tabular-nums",
-          back && !brief ? "border border-line bg-panel text-muted-foreground" : "bg-primary text-primary-foreground",
-        )}
-      >
+      {/* 番号はいつも塗りの丸にする。返す手順であることは、名前の行の戻りの矢印(↵)で示す(白抜きの意味は覚えられない) */}
+      <span data-step-badge className="mt-px grid h-5.5 min-w-5.5 place-items-center rounded-full bg-primary px-1 text-xs font-semibold text-primary-foreground tabular-nums">
         {label}
       </span>
       <span className="grid min-w-0 gap-0.5">
@@ -619,16 +644,10 @@ function StepRow({ flow, i, num, brief, cond, hideStory }: { flow: Flow; i: numb
   )
 }
 
-function PlayerButton({ label, onClick, pressed, children }: { label: string; onClick: () => void; pressed?: boolean; children: React.ReactNode }) {
+function PlayerButton({ label, onClick, children }: { label: string; onClick: () => void; children: React.ReactNode }) {
+  // 押した状態は名前の切り替え(再生・止める)だけで伝える(aria-pressed も付けると、読み上げで状態が二重になる)
   return (
-    <button
-      type="button"
-      aria-label={label}
-      title={label}
-      aria-pressed={pressed}
-      className="grid size-7 cursor-pointer place-items-center rounded-md text-muted-foreground hover:bg-hover hover:text-ink"
-      onClick={onClick}
-    >
+    <button type="button" aria-label={label} title={label} className="grid size-7 cursor-pointer place-items-center rounded-md text-muted-foreground hover:bg-hover hover:text-ink" onClick={onClick}>
       {children}
     </button>
   )

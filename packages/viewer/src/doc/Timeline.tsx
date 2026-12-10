@@ -35,8 +35,14 @@ export function Timeline({ items }: { items: TimelineItem[] }) {
   // 段階の札は本文の前の列にそろえる(札のない行の本文が札の位置から始まり、行ごとに本文の始まりがずれないように)
   const phased = items.some((x) => x.phase)
   // 日付のない時刻の行と日付付きの行が混ざるときは、日付を時刻の下に小さく添える(1行に並べると、その行だけ時刻の列からはみ出して見える)
+  // 日付は、その日の最初の行にだけ添える(最後の行にだけ日付が出ると、その行だけ浮いて見え、上の行が何日かも読めない)。
+  // 時刻だけの行はその前の日付付きの行の日、最初の日付付きの行より前の行はその行の日とみなす
   const dated = items.map((x) => DATED.exec(x.at))
   const mixed = dated.some((d) => d) && dated.some((d) => !d)
+  const firstDay = dated.find((d) => d)?.[1]
+  const days: (string | undefined)[] = []
+  for (const d of dated) days.push(d?.[1] ?? days.at(-1) ?? firstDay)
+  const dayHead = (i: number) => (i === 0 || days[i] !== days[i - 1] ? days[i] : undefined)
   return (
     <>
     {/* 枠のない図なので、図の操作のボタンは部品の一番上の行の右に置く(本文の行に重ねない) */}
@@ -74,10 +80,10 @@ export function Timeline({ items }: { items: TimelineItem[] }) {
           // 行は contents にして ol の列に載せる(時刻の列を全行でそろえる)
           <li key={i} data-timeline-item className="contents">
             <span data-at={x.at} className="py-1.5 text-right font-mono text-xs text-muted-foreground tabular-nums">
-              {mixed && dated[i] ? (
+              {mixed ? (
                 <>
-                  {dated[i]![2]}
-                  <span data-timeline-date className="block text-fine text-faint">{dated[i]![1]}</span>
+                  {dated[i]?.[2] ?? x.at}
+                  {dayHead(i) && <span data-timeline-date className="block text-fine text-faint">{dayHead(i)}</span>}
                 </>
               ) : (
                 x.at

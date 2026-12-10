@@ -196,6 +196,7 @@ GET /search | 0 | 8410
   認証 | 2 | 12
   索引を引く | 20 | 8300 | slow
   結果を整える | 8320 | 88
+  GET /internal/search/v2/indexes/products-ja-2026-12/shards/primary/segments/merge-candidates | 8330 | 60
 ```
 
 ## 直す前と後

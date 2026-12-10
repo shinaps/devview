@@ -11,6 +11,7 @@ import { badgeWidth, FONT, rem, textWidth, useFontsVersion } from "../lib/measur
 import { CHANGE_LABEL } from "../lib/model"
 import { roundedPath } from "../lib/path"
 import type { Pt, Rect } from "../lib/geom"
+import { orphanFreeWidth } from "../lib/boxGraph"
 import { useSpecData } from "../lib/store"
 import { cn } from "../lib/utils"
 import { routeWires, type Side, type Wire } from "../lib/wire"
@@ -187,8 +188,8 @@ async function layout(tables: Table[], rels: Rel[], aim: Plan, stores: Map<strin
       const retW = t.retention ? rem(1.25) + textWidth(`保持期限 ${plain(t.retention)}`, FONT.fine, 400) : 0
       // 索引の行: 札・列の並び・ピル(新規・削除など)
       const idxW = Math.max(0, ...t.indexes.map((x) => textWidth(indexKind(x), FONT.fine, 600, true) + GAP / 2 + textWidth(indexText(x), FONT.fine, 400, true) + (x.change ? GAP / 2 + pillWidth(x.change) : 0)))
-      const store = stores.get(t.store) ?? t.store
-      const head = PAD * 2 + ICON + textWidth(t.name, FONT.base, 600) + GAP + textWidth(store, FONT.fine, 400) + (t.change ? pillWidth(t.change) + GAP : 0)
+      const store = stores.size > 1 ? (stores.get(t.store) ?? t.store) : ""
+      const head = PAD * 2 + (store ? ICON : 0) + textWidth(t.name, FONT.base, 600) + (store ? GAP + textWidth(store, FONT.fine, 400) : 0) + (shownChange(t) ? pillWidth(shownChange(t)!) + GAP : 0)
       const info = (w: number) => Math.min(DESC_MAX, Math.max(w, 0)) + PAD * 2
       let keyW: number, nameW: number, w: number, descX: number
       let sp: Split | undefined = undefined
@@ -222,6 +223,18 @@ async function layout(tables: Table[], rels: Rel[], aim: Plan, stores: Map<strin
         const body = descX + nameW + GAP + typeW + PAD
         w = Math.ceil(Math.max(rem(13), body, head, info(tableDescW), info(retW), info(idxW), descs.length ? Math.min(DESC_MAX, descW) + descX + PAD : 0))
       }
+      // 列とテーブルの説明の最後の行に 1〜2 字だけが落ちる幅なら、1行少なく収まる所まで箱を広げる
+      for (const d of descs) {
+        const c = (sp ? (w - 2) / 2 : w - 2) - descX - PAD
+        const wider = orphanFreeWidth(d, c, DESC, (sp ? DESC_MAX / 2 : DESC_MAX) * 1.3)
+        if (wider > c) w = Math.ceil(sp ? 2 * (wider + descX + PAD) + 2 : wider + descX + PAD + 2)
+      }
+      if (t.desc) {
+        const c = w - 2 - PAD * 2
+        const wider = orphanFreeWidth(plain(t.desc), c, DESC, DESC_MAX * 1.3)
+        if (wider > c) w = Math.ceil(wider + PAD * 2 + 2)
+      }
+      if (sp) sp = { ...sp, half: (w - 2) / 2 }
       // 文字が並ぶ幅は、箱の枠(左右 1px ずつ)の内側で測る(枠の分だけ広く測ると、描いたときに1行多く折り返して切れる)
       const inner = w - 2
       const infoH =
@@ -279,7 +292,24 @@ async function layout(tables: Table[], rels: Rel[], aim: Plan, stores: Map<strin
     const wired = new Set(ties.flatMap((t) => [t.a, t.b]))
     const tight = names.some((n, i) => wired.has(n) && rects[i].x < STUB + WIRE_CELL && col - (rects[i].x + rects[i].w) < STUB + WIRE_CELL)
     const room = Math.max(col, right + (tight ? ROOM : 0))
-    const routed = routeWires(rects, wires, { x: 0, y: -GAP_Y, w: room, h: bottom + 2 * GAP_Y }, { stub: STUB, detour: DETOUR })
+    // 端の札(「1」「0..1」「N」)の置き場所を、ほかの線が通りにくくする。札は箱から END の所の線の上側に置く(RelLine)ので、
+    // 箱の脇の狭い通り道を縦に走る線が札の上を通ると、札が線に切られて読めない(左右どちらの辺から出るかは引くまで決まらないので、両側を見る)
+    // 同じ列から出る線の束の親の札は、いなくてもよい線と必ずいる線が混ざると「1・0..1」と2つ書く(ErCanvas)
+    const kinds = new Map<string, Set<boolean>>()
+    ties.forEach((t, i) => kinds.set(t.group, (kinds.get(t.group) ?? new Set()).add(rels[i].optional)))
+    const tags = ties.flatMap((t) =>
+      ([[t.a, t.ay, t.aSide, kinds.get(t.group)!.size > 1 ? "1・0..1" : "0..1"], [t.b, t.by, t.bSide, "N"]] as const).flatMap(([name, y, side, text]) => {
+        const r = rects[at.get(name)!]
+        const half = textWidth(text, FONT.fine, 600) / 2 + 3
+        const top = r.y + y - rem(0.5) - FONT.fine
+        return ((side ? [side] : [-1, 1]) as Side[]).map((sd) => {
+          const cx = sd === 1 ? r.x + r.w + END : r.x - END
+          return { l: cx - half, r: cx + half, t: top, b: top + FONT.fine + 3 }
+        })
+      }),
+    )
+    const onTag = (x: number, y: number) => (tags.some((g) => x > g.l - WIRE_CELL / 2 && x < g.r + WIRE_CELL / 2 && y > g.t && y < g.b) ? TAG_COST : 0)
+    const routed = routeWires(rects, wires, { x: 0, y: -GAP_Y, w: room, h: bottom + 2 * GAP_Y }, { stub: STUB, detour: DETOUR, extra: onTag })
     const bends = [...routed.values()].reduce((s, ps) => s + Math.max(0, ps.length - 2), 0)
     return { names, rects, routed, bends, bottom }
   }
@@ -318,6 +348,8 @@ const GAP_Y = rem(3)
 const STUB = END + rem(0.5)
 /** 横に何も並ばない箱の脇に、線を通すのに要る幅 */
 const ROOM = STUB + rem(1.5)
+/** 端の札の上の升に入る重さ。別の線と重なる升(lib/wire の OVERLAP)と同じくらい重くし、遠回りしてでも札を避ける */
+const TAG_COST = 40
 /** 線を引く升の大きさ(lib/wire)。辺から出す升は、まっすぐな部分(STUB)の先にもう1升要る */
 const WIRE_CELL = 8
 /** 線が両端の箱を囲む矩形からはみ出してよい量。これより遠回りする線は作らない(図の外周を大回りしないため) */
@@ -704,9 +736,16 @@ function ColumnDesc({ c, x }: { c: Column; x: number }) {
  */
 type Hover = string | null
 
-function TableBox({ b, dim, onHover }: { b: Box; dim: boolean; onHover: (h: Hover) => void }) {
+/**
+ * 見出しのピルの変更の区分。テーブルに書いた区分がなくても、列が1つでも変わっていれば「変更」にする(列を改名しただけのテーブルにも付け、
+ * 列を変えたテーブルどうしでピルの付き方をそろえる)
+ */
+const shownChange = (t: Table): ChangeKind | undefined => t.change ?? (t.columns.some((c) => c.change) ? "modified" : undefined)
+
+function TableBox({ b, dim, many, onHover }: { b: Box; dim: boolean; many: boolean; onHover: (h: Hover) => void }) {
+  const thumb = useZoomFrameHeight() === null
   const { t } = b
-  const tc = t.change
+  const tc = shownChange(t)
   const { model } = useSpecData()
   const composite = primaryKey(t).length > 1
   return (
@@ -714,27 +753,38 @@ function TableBox({ b, dim, onHover }: { b: Box; dim: boolean; onHover: (h: Hove
       data-copy={t.name}
       data-split={b.split ? "" : undefined}
       data-col-change={t.columns.some((c) => c.change) ? "" : undefined}
-      data-table-change={tc}
+      data-table-change={t.change}
       onPointerOver={(e) => {
         const col = (e.target as HTMLElement).closest<HTMLElement>("[data-col]")?.dataset.col
         onHover(col ? `c:${t.name}.${col}` : `t:${t.name}`)
       }}
       onPointerLeave={() => onHover(null)}
+      // 大きく見る画面では、テーブルをキーボードで選んで、指を置いたときと同じくそのテーブルの線を強調できる
+      tabIndex={thumb ? undefined : 0}
+      role={thumb ? undefined : "group"}
+      aria-label={thumb ? undefined : `テーブル ${t.name}`}
+      onFocus={() => onHover(`t:${t.name}`)}
+      onBlur={() => onHover(null)}
       className={cn(
+        "outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
         // 並べ直したとき(枠の幅が変わったとき)は、箱が新しい位置へ動く
         "absolute overflow-hidden rounded-xl border bg-raised transition-[left,top,opacity] duration-300 motion-reduce:transition-none",
-        tc ? CHANGE_BORDER[tc] : "border-line-2",
+        // 縁の色はテーブルに書いた区分だけで付ける(列だけ変えたテーブルは、ピルと左右の箱で読める)
+        t.change ? CHANGE_BORDER[t.change] : "border-line-2",
         dim && "opacity-45",
       )}
       style={{ left: b.x, top: b.y, width: b.w, height: b.h }}
     >
       <div className="flex items-center gap-2 border-b border-line bg-soft" style={{ height: HEAD, paddingInline: PAD }}>
-        <StoreMark store={t.store} />
+        {/* 置き場所(BigQuery のデータセットなど)。同じ名前のテーブルが層ごとにあっても、どこの表か分かるように。
+            全部のテーブルが同じ置き場所なら、どの箱にも同じアイコンと名前が並ぶだけなので出さない */}
+        {many && <StoreMark store={t.store} />}
         <span className={cn("min-w-0 text-base font-semibold whitespace-nowrap", tc === "removed" && STRUCK)}>{t.name}</span>
-        {/* 置き場所(BigQuery のデータセットなど)。同じ名前のテーブルが層ごとにあっても、どこの表か分かるように */}
-        <span data-store className="min-w-0 text-fine whitespace-nowrap text-muted-foreground" style={{ marginLeft: GAP - rem(0.5) }}>
-          {model.components.get(t.store)?.name ?? t.store}
-        </span>
+        {many && (
+          <span data-store className="min-w-0 text-fine whitespace-nowrap text-muted-foreground" style={{ marginLeft: GAP - rem(0.5) }}>
+            {model.components.get(t.store)?.name ?? t.store}
+          </span>
+        )}
         {tc && <Change change={tc} className="ml-auto" />}
       </div>
       {b.info > 0 && (
@@ -885,6 +935,7 @@ function SplitRows({ t, s, descX }: { t: Table; s: Split; descX: number }) {
 
 /** テーブルの箱と線を、配置で決めた位置に描く */
 function ErCanvas({ laid, rels, hover, setHover }: { laid: Laid; rels: Rel[]; hover: Hover; setHover: (h: Hover) => void }) {
+  const many = new Set([...laid.boxes.values()].map((b) => b.t.store)).size > 1
   // 線が入る列(参照先の列。書いていなければ主キー)
   const target = (r: Rel) => {
     const t = laid.boxes.get(r.to)?.t
@@ -947,7 +998,7 @@ function ErCanvas({ laid, rels, hover, setHover }: { laid: Laid; rels: Rel[]; ho
         ))}
       </svg>
       {[...laid.boxes.values()].map((b) => (
-        <TableBox key={b.t.name} b={b} dim={hover !== null && !near.has(b.t.name)} onHover={setHover} />
+        <TableBox key={b.t.name} b={b} many={many} dim={hover !== null && !near.has(b.t.name)} onHover={setHover} />
       ))}
     </div>
   )

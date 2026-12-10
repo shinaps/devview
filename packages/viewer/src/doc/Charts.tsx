@@ -985,11 +985,13 @@ export function Trace({ spans }: { spans: Span[] }) {
   const stepPx = ts.length > 1 ? ((axisW - room) * (ts[1] - ts[0])) / end : Infinity
   const every = axisW ? Math.max(1, Math.ceil((Math.max(...ts.map((t) => textWidth(label(t), FONT.fine, 400))) + rem(0.5)) / stepPx)) : 1
   // 枠が狭いとき(比較の左右・狭い画面)は、区間の名前を棒の上の行に置き、棒に枠の幅を全部使う
-  // (名前と棒を横に並べたままだと、横にスクロールしないと棒が見えない)
+  // (名前と棒を横に並べたままだと、横にスクロールしないと棒が見えない)。
+  // 名前の列は枠の 45% までにし、それより長い名前(76 字のパスなど)は列の中で折る。名前に合わせて列を広げると、棒の場所が
+  // 押しつぶされて子の棒が点になり、どこが遅いかが読めなくなる
   return (
     <figure className="@container/trace overflow-x-auto rounded-xl border border-line bg-panel px-4 py-3">
       <FigureBar className={FIGURE_BAR} />
-      <div className="grid min-w-[560px] grid-cols-[minmax(10rem,max-content)_minmax(0,1fr)] gap-x-4 text-sm @max-[35rem]/trace:min-w-0 @max-[35rem]/trace:grid-cols-[minmax(0,1fr)]">
+      <div className="grid min-w-[560px] grid-cols-[fit-content(45%)_minmax(0,1fr)] gap-x-4 text-sm @max-[35rem]/trace:min-w-0 @max-[35rem]/trace:grid-cols-[minmax(0,1fr)]">
         <div className="@max-[35rem]/trace:hidden" />
         <div ref={axisBox} className="relative mb-1 h-5 text-fine text-faint tabular-nums">
           {ts.map((t, k) =>
@@ -1002,11 +1004,11 @@ export function Trace({ spans }: { spans: Span[] }) {
         </div>
         {spans.map((s, i) => (
           <div key={i} data-span className="contents">
-            <div className={cn("flex h-8 items-center whitespace-nowrap @max-[35rem]/trace:h-auto @max-[35rem]/trace:pt-1.5 @max-[35rem]/trace:whitespace-normal", s.slow ? "font-medium text-err" : "text-ink")} style={{ paddingLeft: `${s.depth * 1.25}rem` }}>
+            <div data-span-name className={cn("flex min-h-8 min-w-40 items-start py-1.5 leading-snug @max-[35rem]/trace:min-h-0 @max-[35rem]/trace:min-w-0 @max-[35rem]/trace:pt-1.5 @max-[35rem]/trace:pb-0", s.slow ? "font-medium text-err" : "text-ink")} style={{ paddingLeft: `${s.depth * 1.25}rem` }}>
               {s.depth > 0 && <span aria-hidden="true" className="mr-1.5 text-faint">└</span>}
-              {s.name}
+              <span className="min-w-0 wrap-anywhere">{s.name}</span>
             </div>
-            <div className="relative h-8 @max-[35rem]/trace:h-5">
+            <div className="relative min-h-8 @max-[35rem]/trace:h-5 @max-[35rem]/trace:min-h-0">
               {ts.map((t) => (
                 <span key={t} aria-hidden="true" className="absolute inset-y-0 w-px bg-grid" style={{ left: pct(t) }} />
               ))}

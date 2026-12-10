@@ -148,15 +148,8 @@ export async function checkFigures({ browser, base, failures, until }, width, sh
       // SVG の図の文字は、どれも図の中に収まる
       if (svg) bad.push(...inside([...svg.querySelectorAll("text")], svg, `${f.dataset.figure} の文字`))
     }
-    // 横に送る枠(ガントチャート): はみ出す向きの端だけをフェードさせる(差分の枠と同じ印)。
-    // ガントは今日の線の所から始まるので、送った分だけ左も
-    for (const sc of art.querySelectorAll("[data-hscroll]")) {
-      const name = sc.closest("[data-figure]")?.dataset.figure ?? sc.closest("[data-block]")?.dataset.block ?? "?"
-      const fade = (side) => sc.parentElement.querySelector(`:scope > [data-more="${side}"]`)?.classList.contains("opacity-100")
-      const over = sc.scrollWidth > sc.clientWidth + 1
-      if (fade("right") !== over) bad.push(`${name} の右端の続きの印が${over ? "出ない" : "はみ出さないのに出る"}`)
-      if (fade("left") !== sc.scrollLeft > 1) bad.push(`${name} の左端の続きの印が${sc.scrollLeft > 1 ? "、送った所から始まるのに出ない" : "、左端にいるのに出る"}`)
-    }
+    // 横に送る枠(ガントチャート)の端はぼかさない(棒や目盛りが読めなくなる)。続きは端で切れている棒と目盛りで分かる
+    for (const sc of art.querySelectorAll("[data-hscroll]")) if (sc.parentElement.querySelector("[data-more]")) bad.push(`${sc.closest("[data-block]")?.dataset.block ?? "?"} の横に送る枠の端がぼかしで隠れる`)
     // 割合: 区切りの角度が量に比例し、6つまで(超えた分は「その他」)、ラベルどうしが重ならない、凡例がある
     for (const p of art.querySelectorAll('[data-figure="pie"]')) {
       const total = Number(p.dataset.pieTotal)

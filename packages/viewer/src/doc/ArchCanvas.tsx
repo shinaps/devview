@@ -1,17 +1,17 @@
 import { useOrient, useZoomFrameHeight } from "@/lib/overlay"
 import { attachIds, CHANGE_LABEL, metricTrend, PROVIDERS, serviceProvider, STATUS_LABEL, type ChangeKind, type ComponentKind, type ComponentStatus, type Provider, type ReviewStatusKind, type Spec, zonesOf } from "@shinaps/devview-schema"
-import { Background, BaseEdge, EdgeLabelRenderer, Handle, MarkerType, Position, ReactFlow, ReactFlowProvider, useReactFlow, useViewport, useViewportStore, ViewportPortal, type Edge, type EdgeProps, type Node, type NodeProps } from "@xyflow/react"
+import { BaseEdge, EdgeLabelRenderer, Handle, MarkerType, Position, ReactFlow, ReactFlowProvider, useReactFlow, useViewport, useViewportStore, ViewportPortal, type Edge, type EdgeProps, type Node, type NodeProps } from "@xyflow/react"
 import "@xyflow/react/dist/style.css"
 import ELK, { type ElkExtendedEdge, type ElkNode } from "elkjs/lib/elk.bundled.js"
 import { IterationCw, Zap } from "lucide-react"
-import { createContext, memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react"
+import { createContext, memo, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react"
 import { cn, scrollBehavior } from "@/lib/utils"
 import { land } from "../lib/land"
 import { zoneIcon } from "@/lib/cloudIcons"
 import { HAS_TIP, Bubble, CHANGE_BORDER, KindIcon, Pill, ProviderTag, ReviewMark, STRUCK, StatusPill, TimerTag, timerTagWidth } from "../components/parts"
 import { overlap, segRects, type Pt, type Rect } from "../lib/geom"
 import type { Obstacles } from "../lib/place"
-import { EdgeFades, overflowOf, Thumb, useFocusFollow, ZoomBand, ZoomButtons } from "../components/ZoomPane"
+import { Thumb, useFocusFollow, ZoomBand, ZoomButtons } from "../components/ZoomPane"
 import { chooseFit, type Fit, landscape, landscapeAll, placeAxis, seenMid, wireCost } from "../lib/fit"
 import { badgeWidth, FONT, rem, textWidth } from "../lib/measure"
 import { roundedPath, sectionPoints } from "../lib/path"
@@ -789,10 +789,15 @@ const titleWidth = (z: Spec["zones"][number]) => {
   const p = zoneProvider(z)
   return textWidth(z.name, FONT.sm, 600) + (zoneIcon(z) ? rem(1.5) : 0) + (p ? rem(0.5) + tagWidth(PROVIDERS[p]) : 0)
 }
-/** 見出しに出すクラウドの札。名前が札と同じ(「Google Cloud」のゾーンに「Google Cloud」の札)なら出さない。同じ語が2つ並ぶだけで、何も足さないため */
+/**
+ * 見出しに出すクラウドの札。名前が札と同じ(「Google Cloud」のゾーンに「Google Cloud」の札)なら出さない。同じ語が2つ並ぶだけで、何も足さないため。
+ * 見出しのアイコンがそのクラウドのアカウントの公式アイコン(service を書かず provider から引いたもの)のときも出さない。アイコンが同じことを言い、
+ * 札が新規・変更のピルと同じ高さに並んで、どちらもピルに見えるため
+ */
 function zoneProvider(z: Spec["zones"][number]): Provider | undefined {
   const norm = (t: string) => t.replace(/\s+/g, "").toLowerCase()
-  return z.provider && norm(z.name) !== norm(PROVIDERS[z.provider]) ? z.provider : undefined
+  if (!z.provider || norm(z.name) === norm(PROVIDERS[z.provider])) return undefined
+  return !z.service && zoneIcon(z) ? undefined : z.provider
 }
 
 /**
@@ -1327,7 +1332,10 @@ async function layoutDir(spec: Spec, sizes: Sizes, dir: Dir, plan: Plan, split =
   return result!
 }
 
-/** fold: ハブへまとめた線の札を箱に出すか。手順図(線をまとめない)では出さない(線と札が二重になる) */
+/**
+ * fold: ハブへまとめた線の札を箱に出すか。手順図(線をまとめない)では出さない(線と札が二重になる)。
+ * 実装レビューの照合の印も、構成図(fold)だけに出す。手順図では手順を読むのに使わず、ガントの「済み」と同じ緑のチェックに読める
+ */
 async function layout(spec: Spec, loops: Loops, plan: Plan, fold = true) {
   // ラベルの幅を実際のフォントで測るため、フォントの読み込みを待つ
   await document.fonts?.ready
@@ -1346,7 +1354,7 @@ async function layout(spec: Spec, loops: Loops, plan: Plan, fold = true) {
     out: (out.get(id) ?? []).map((l) => ({ to: l.to, text: `→ ${nameOf(l.to) ?? l.to}${l.label && !uniform(l.to) ? `(${l.label})` : ""}`, change: l.change })),
     into: (into.get(id) ?? []).map((l) => ({ to: l.from, text: `← ${nameOf(l.from) ?? l.from}`, change: l.change })),
   })
-  const sizes: Sizes = new Map(spec.components.map((c) => [c.id, compSize(c, impacts(c.id), !!reviewMark(c, spec.review?.items.find((x) => x.target === c.id)?.status), loops.get(c.id), hasTags(spec, c), c.change === "removed" ? nameOf(c.replacedBy) : undefined, attached(c), hubTags(c.id))]))
+  const sizes: Sizes = new Map(spec.components.map((c) => [c.id, compSize(c, impacts(c.id), fold && !!reviewMark(c, spec.review?.items.find((x) => x.target === c.id)?.status), loops.get(c.id), hasTags(spec, c), c.change === "removed" ? nameOf(c.replacedBy) : undefined, attached(c), hubTags(c.id))]))
   // 段の間を詰める処理(postCompaction)は使わないので、ELK が失敗するのは壊れたスペック(serve で編集中など)だけ
   // 外のゾーンが2つ以上なければ、塊を並べる配置は縦の配置と同じなので組まない
   const topOf = (id: string) => zonesOf(spec, spec.components.find((c) => c.id === id)?.zone).at(-1)
@@ -1398,6 +1406,8 @@ function edgeStyle(data: EdgeData) {
   }
 }
 
+// フォーカスは障害・劣化の輪(ring = box-shadow)と別の性質の輪郭線(outline)で、輪の外側に離して描く。
+// 同じ ring で描くと、選んだ間だけ障害の赤い輪が消える
 const CompNode = memo(function CompNode({ data }: NodeProps<Node<CompData>>) {
   // 本文の縮図では説明の吹き出しを出さない(CompTip)ので、選べる所にも「?」の形にもしない(縮図は押すと大きく見る画面で開く)
   const thumb = useZoomFrameHeight() === null
@@ -1405,10 +1415,12 @@ const CompNode = memo(function CompNode({ data }: NodeProps<Node<CompData>>) {
     <div
       aria-label={`${data.name}(${data.tech})`}
       aria-description={data.desc || undefined}
-      // 説明のある部品はキーボードでも選べ、選ぶと吹き出しが出る
-      tabIndex={data.desc && !thumb ? 0 : undefined}
+      // 大きく見る画面では、どの部品もキーボードで選べる。選ぶと、指を置いたときと同じくその部品の線が強調され、説明のある部品は吹き出しも出る
+      tabIndex={thumb ? undefined : 0}
+      role={thumb ? undefined : "group"}
+      aria-roledescription={thumb ? undefined : "部品"}
       className={cn(
-        "group/comp relative flex flex-col justify-center rounded-lg outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary border border-line-2 bg-raised px-3 text-left transition-[border-color,box-shadow,opacity] duration-[120ms,120ms,160ms] hover:border-faint",
+        "group/comp relative flex flex-col justify-center rounded-lg outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary border border-line-2 bg-raised px-3 text-left transition-[border-color,box-shadow,opacity] duration-[120ms,120ms,160ms] hover:border-faint",
         data.change && NODE_CHANGE[data.change],
         data.status && NODE_STATUS[data.status],
         data.state === "dim" && "opacity-45",
@@ -1443,10 +1455,11 @@ const CompNode = memo(function CompNode({ data }: NodeProps<Node<CompData>>) {
         <span className="ml-auto flex flex-none items-center gap-1.5">
           {/* 影響がある部品は、図の上でも目に入るようにする。どの影響かを指を置かずに読めるよう、ID を横に出す */}
           {data.impacts.length > 0 && (
-            <span data-impacts onClick={goImpactAt} className="nodrag nopan pointer-events-auto flex cursor-pointer items-center gap-1 text-fine font-semibold whitespace-nowrap text-mod hover:underline">
+            // 押すとその影響のカードへ移るので、キーボードでも選べるボタンにする(名前で行き先を読み上げる)
+            <button type="button" data-impacts aria-label={`影響 ${data.impacts.join("・")} へ移る`} onClick={goImpactAt} className="nodrag nopan pointer-events-auto flex cursor-pointer items-center gap-1 rounded-sm text-fine font-semibold whitespace-nowrap text-mod outline-none hover:underline focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
               <Zap strokeWidth={2.25} className="size-4 flex-none" aria-hidden="true" />
               {impactText(data.impacts)}
-            </span>
+            </button>
           )}
           {data.review && <ReviewMark status={data.review} />}
         </span>
@@ -1461,8 +1474,8 @@ const CompNode = memo(function CompNode({ data }: NodeProps<Node<CompData>>) {
           ))}
         </span>
       )}
-      {data.hubs && <HubTagRows rows={data.hubs.out} dir="out" />}
-      {data.hubs && <HubTagRows rows={data.hubs.into} dir="into" />}
+      {data.hubs && <HubTagRows rows={data.hubs.out} dir="out" owner={data.name} />}
+      {data.hubs && <HubTagRows rows={data.hubs.into} dir="into" owner={data.name} />}
       {data.loops?.map((l) => (
         <LoopRow key={l.head} loop={l} on={!!data.loopsOn?.includes(l.head)} must={!!data.loopsMust?.includes(l.head)} />
       ))}
@@ -1567,7 +1580,8 @@ function ReplacedRow({ to, lines }: { to: string; lines: string[] }) {
       data-replaced={to}
       data-text="replaced"
       // 部品の説明の吹き出しの層(pointer-events-none)より前で押せるようにする。押しても図を動かす操作(ドラッグ)にしない
-      className="nodrag nopan pointer-events-auto mt-1 cursor-pointer rounded-sm text-left text-sm font-medium text-err outline-none hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+      // 押せる案内なので、ほかのリンク(LINK_MARK)と同じ墨の字と下線にする。削除の赤にすると、削除の印に読めて押せると分からない
+      className="nodrag nopan pointer-events-auto mt-1 cursor-pointer rounded-sm text-left text-sm font-medium text-ink underline decoration-faint underline-offset-2 outline-none hover:decoration-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
       onClick={(e) => (e.stopPropagation(), jump(to))}
     >
       <Lines lines={lines} />
@@ -1579,7 +1593,7 @@ function ReplacedRow({ to, lines }: { to: string; lines: string[] }) {
  * ハブへまとめた線の札の行(HubChip)。押すと相手の部品へ移る(Canvas の jump)。行き先の札(out)は data-hub-tag に行き先、
  * 入ってくる部品の札(into)は data-hub-from に出る側の部品を持つ。削除する線の札は、線と同じく赤い取り消し線で出す(削除が札に残るように)
  */
-function HubTagRows({ rows, dir }: { rows: HubChip[][]; dir: "out" | "into" }) {
+function HubTagRows({ rows, dir, owner }: { rows: HubChip[][]; dir: "out" | "into"; owner: string }) {
   const jump = useContext(JumpCtx)
   if (!rows.length) return null
   return (
@@ -1593,10 +1607,13 @@ function HubTagRows({ rows, dir }: { rows: HubChip[][]; dir: "out" | "into" }) {
               data-hub-tag={dir === "out" ? c.to : undefined}
               data-hub-from={dir === "into" ? c.to : undefined}
               data-change={c.change}
-              // 部品の説明の吹き出しの層(pointer-events-none)より前で押せるようにする。押しても図を動かす操作(ドラッグ)にしない
+              // 同じ行き先の札がほかの部品にもあるので、読み上げではどの部品の札かを名前の頭に出す
+              aria-label={dir === "out" ? `${owner} から ${c.lines.join("").replace(/^→\s*/, "")} へ移る` : `${c.lines.join("").replace(/^←\s*/, "")} から ${owner} へ`}
+              // 部品の説明の吹き出しの層(pointer-events-none)より前で押せるようにする。押しても図を動かす操作(ドラッグ)にしない。
+              // 札は縁を付けない灰の文字(箱の中の箱にすると、部品の名前より札が重く見える)。押せることはホバーの下線で示す
               className={cn(
-                "nodrag nopan pointer-events-auto cursor-pointer rounded-sm border border-line-2 bg-panel px-1.5 text-left text-sm font-medium outline-none hover:border-faint hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
-                c.change === "removed" ? cn("text-err", STRUCK) : "text-ink",
+                "nodrag nopan pointer-events-auto cursor-pointer rounded-sm border border-transparent px-1.5 text-left text-sm font-medium outline-none hover:underline focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
+                c.change === "removed" ? cn("text-err", STRUCK) : "text-muted-foreground",
               )}
               onClick={(e) => (e.stopPropagation(), jump(c.to))}
             >
@@ -1952,7 +1969,7 @@ const edgeTypes = { elk: ElkEdge }
 /** 拡大縮小が止まってから配置を選び直すまでの待ち(操作の途中で何度も組み替えないように)と、組み替えで部品を動かす時間 */
 const SETTLE_MS = 200
 const GLIDE_MS = 300
-/** 枠の下に足す高さ。右下の操作ボタンと左下の凡例が、図の下の端の部品に重ならないように */
+/** 枠の下に足す高さ。凡例の帯(Legend)を、図の下の端の部品に重ねずに置く */
 const FRAME_EXTRA = 24
 /** 全体表示のときの図の周りの余白(px)。React Flow の padding は数値だと px として扱われる */
 const FIT_PAD = 32
@@ -2377,12 +2394,12 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
         type: "comp",
         parentId,
         position: { x: n.x!, y: n.y! },
-        data: { w: n.width ?? NW, h: n.height ?? NH, id: c.id, name: c.name, tech: c.tech, desc: c.desc, kind: c.kind, icon: c.icon, provider: ownProvider(spec, c), change: c.change, status: c.status, review: reviewMark(c, model.review.get(c.id)?.status), state, flash: changed.has(c.id), impacts: box?.impacts ?? [], nameLines: box?.name ?? [c.name], techLines: box?.tech ?? [c.tech], loops: box?.loops.length ? box.loops : undefined, loopsOn: [...loopsOn], loopsMust: heads?.must, replacedBy: c.change === "removed" && box?.replaced.length ? c.replacedBy : undefined, replacedLines: box?.replaced, metric: box?.metric, bubble: c.id === bubbleNode ? route?.bubble?.content : undefined, tags: laid.tags.get(c.id) ?? {}, attach: box?.attach.length ? box.attach : undefined, hubs: box && (box.hubs.out.length || box.hubs.into.length) ? box.hubs : undefined },
+        data: { w: n.width ?? NW, h: n.height ?? NH, id: c.id, name: c.name, tech: c.tech, desc: c.desc, kind: c.kind, icon: c.icon, provider: ownProvider(spec, c), change: c.change, status: c.status, review: route ? undefined : reviewMark(c, model.review.get(c.id)?.status), state, flash: changed.has(c.id), impacts: box?.impacts ?? [], nameLines: box?.name ?? [c.name], techLines: box?.tech ?? [c.tech], loops: box?.loops.length ? box.loops : undefined, loopsOn: [...loopsOn], loopsMust: heads?.must, replacedBy: c.change === "removed" && box?.replaced.length ? c.replacedBy : undefined, replacedLines: box?.replaced, metric: box?.metric, bubble: c.id === bubbleNode ? route?.bubble?.content : undefined, tags: laid.tags.get(c.id) ?? {}, attach: box?.attach.length ? box.attach : undefined, hubs: box && (box.hubs.out.length || box.hubs.into.length) ? box.hubs : undefined },
         draggable: false,
-        // 指を置いた部品を、ほかの部品より前に出す(説明の吹き出しが隠れないように)。React Flow が z-index をインラインで書くので ! で上書きする
+        // 指を置いた部品・キーボードで選んだ部品を、ほかの部品と線のラベルの層より前に出す(説明の吹き出しが隠れないように)。React Flow が z-index をインラインで書くので ! で上書きする
         // 並べ直したとき(枠の幅で向きが変わったとき)は、部品が新しい位置へ動く
         // 自分自身への手順の吹き出しを出している部品も、ほかの部品の下に隠れないよう前に出す
-        className: (c.id === bubbleNode ? "z-[1000]! " : "") + "group/node hover:z-[1001]! transition-transform duration-300 motion-reduce:transition-none",
+        className: (c.id === bubbleNode ? "z-[1000]! " : "") + "group/node hover:z-[1001]! has-[:focus-visible]:z-[1001]! transition-transform duration-300 motion-reduce:transition-none",
         width: n.width ?? NW,
         height: n.height ?? NH,
         // 大きさを測り終えたものとして渡す(ゾーンも同じ)。部品は場面が変わるたびに作り直すので、measured がないと React Flow は
@@ -2409,6 +2426,11 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
       }
     }
     add(laid.out.children ?? [])
+    // 部品は見た目の順(上から、同じ段は左から)に並べ直す。React Flow は配列の順に DOM へ入れるので、Tab の順と読み上げの順がこれになる
+    //(ELK の子の順のままだと、ゾーンの入れ子の順に飛び、見た目の順と合わない)。ゾーンは中の部品より先に置く決まりなので先頭に残す
+    const at = (n: Node) => rects.get(n.id)!
+    const ordered = [...nodes.filter((n) => n.type === "zone"), ...nodes.filter((n) => n.type === "comp").sort((a, b) => (Math.abs(at(a).y - at(b).y) > NH / 2 ? at(a).y - at(b).y : at(a).x - at(b).x))]
+    nodes.splice(0, nodes.length, ...ordered)
     const edges: Edge<EdgeData>[] = spec.connections.flatMap((k, i) => {
       if (!comps.has(k.from) || !comps.has(k.to)) return []
       const state = !active ? "idle" : isOn(k) ? (still ? "idle" : "on") : "dim"
@@ -2478,6 +2500,12 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
       // 画像に写すときは、中身の範囲(余白込み)を等倍で全部入れ、凡例の分を下に足す(lib/capture)
       data-capture-box={laid ? `${laid.ext.x} ${laid.ext.y} ${laid.ext.w} ${laid.ext.h}` : undefined}
       data-capture-extra={FRAME_EXTRA}
+      // キーボードで部品(とその中の札)を選んだら、指を置いたときと同じくその部品の線を強調する
+      onFocus={(e) => {
+        const id = (e.target as HTMLElement).closest<HTMLElement>(".react-flow__node-comp")?.dataset.id
+        if (id) setHover({ node: id })
+      }}
+      onBlur={() => setHover(null)}
       className={cn("relative overflow-hidden", !thumb && "rounded-xl border border-line bg-panel", gliding && "[&_.react-flow__node]:transition-transform [&_.react-flow__node]:duration-300")}
       style={{ height, width: thumb && laid ? laid.ext.w : undefined }}
     >
@@ -2525,12 +2553,10 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
         className={cn("[--xy-background-color:transparent] [&_[class*=edgelabel-renderer]]:z-500 [&_[class*=viewport-portal]]:absolute [&_[class*=viewport-portal]]:top-0 [&_[class*=viewport-portal]]:left-0 [&_[class*=viewport-portal]]:z-[1002]", !fitted && "invisible")}
       >
         {/* 縮図では、方眼は縮図の枠が縮めずに描く */}
-        {!thumb && <Background gap={18} size={1} color="var(--color-grid)" />}
       </ReactFlow>
       </JumpCtx>
       </SceneCtx>
-      {all && laid && <Legend spec={all.spec} back={edges.some((e) => e.data?.back)} scene={scene ?? EMPTY_SCENE} />}
-      {!thumb && laid && fitted && <ArchFades ext={laid.ext} height={height} frame={wrap} />}
+      {all && laid && <Legend spec={all.spec} back={edges.some((e) => e.data?.back)} flow={!!route} reviews={[...new Set(nodes.flatMap((n) => (n.type === "comp" && (n.data as CompData).review ? [(n.data as CompData).review!] : [])))]} />}
     </div>
   )
   if (thumb)
@@ -2552,54 +2578,16 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
   )
 }
 
-/** 大きく見る画面で、図の中身(周りの余白 EXT_PAD を除く)が枠からはみ出している向きの端をぼかす(EdgeFades)。見え方が動くたびに描き直すので、図とは別の小さな部品にする */
-function ArchFades({ ext, height, frame }: { ext: Rect; height: number; frame: RefObject<HTMLDivElement | null> }) {
-  const { x, y, zoom } = useViewport()
-  const [w, setW] = useState(0)
-  useLayoutEffect(() => {
-    const el = frame.current
-    if (!el) return
-    const ro = new ResizeObserver(() => setW(el.clientWidth))
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [frame])
-  const x0 = (ext.x + EXT_PAD) * zoom + x
-  const y0 = (ext.y + EXT_PAD) * zoom + y
-  return <EdgeFades more={overflowOf(x0, y0, x0 + (ext.w - 2 * EXT_PAD) * zoom, y0 + (ext.h - 2 * EXT_PAD) * zoom, w, height)} />
-}
-
 /**
  * 色の凡例。部品の状態(障害・劣化)と変更の区分(新規・変更・削除)のうち、この図で使っているものだけを、箱と同じ縁の色の見本で出す。
- * 札の文字だけでは輪や縁の色の意味が読み取れず、本文で説明するしかなかったため。枠の左下(操作ボタンの反対の角)に置き、
- * 枠の下に足した高さ(FRAME_EXTRA)と図の余白の中に収めて、部品に重ねない
+ * 札の文字だけでは輪や縁の色の意味が読み取れず、本文で説明するしかなかったため。
+ * 枠の下の端の帯(枠の下に足した高さ FRAME_EXTRA)に1行で置き、位置は動かさない(部品の配置で角を跳ぶと、どこを見ればよいか毎回探す)。
+ * 箱の枠は付けない(図の枠の中の枠になる)。大きく見る画面で動かした図が帯の下を通っても読めるよう、帯には地を敷く。
+ * 手順図(flow)では新規・変更の見本を出さない。部品の箱のピルと同じことの繰り返しで、線の見本(削除する線・戻り・非同期)だけが図から読めないため
  */
-function Legend({ spec, back, scene }: { spec: Spec; back: boolean; scene: Scene }) {
-  // 置く角。ふだんは左下。大きく見る画面などで図が枠の下の端まであり、部品・ラベル・見出しが左下に来るときは、空いている左上・右上へ移す
-  // (地を敷いた凡例が手順のラベルを隠し、再生しないと読めなくなっていたため)
-  const inner = useRef<HTMLDivElement>(null)
-  const [size, setSize] = useState<{ w: number; h: number } | null>(null)
-  useLayoutEffect(() => {
-    const el = inner.current
-    if (!el) return
-    const read = () => setSize((v) => (v && v.w === el.offsetWidth && v.h === el.offsetHeight ? v : { w: el.offsetWidth, h: el.offsetHeight }))
-    read()
-    const ro = new ResizeObserver(read)
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [])
-  const [tx, ty, zoom] = useViewportStore((st) => st.transform)
-  const fw = useViewportStore((st) => st.width)
-  const fh = useViewportStore((st) => st.height)
-  const corner = (() => {
-    if (!size || !fw || !fh) return "bl"
-    const pad = 12
-    const items = [...scene.rects.values(), ...scene.marks, ...scene.litLabels].map((r) => ({ x: r.x * zoom + tx, y: r.y * zoom + ty, w: r.w * zoom, h: r.h * zoom }))
-    const at = { bl: { x: pad, y: fh - pad - size.h }, tl: { x: pad, y: pad }, tr: { x: fw - pad - size.w, y: pad } } as const
-    const free = (k: keyof typeof at) => !items.some((r) => overlap(r, { ...at[k], ...size }, 2))
-    return (["bl", "tl", "tr"] as const).find(free) ?? "bl"
-  })()
+function Legend({ spec, back, flow, reviews }: { spec: Spec; back: boolean; flow: boolean; reviews: ReviewStatusKind[] }) {
   const statuses = (["down", "degraded"] as const).filter((k) => spec.components.some((c) => c.status === k))
-  const changes = (["new", "modified", "removed"] as const).filter((k) => spec.components.some((c) => c.change === k))
+  const changes = flow ? [] : (["new", "modified", "removed"] as const).filter((k) => spec.components.some((c) => c.change === k))
   // 線の種類も、この図で使っているものだけ出す(破線が非同期だと図から読めず、本文で説明するしかなかったため)
   const ids = new Set(spec.components.map((c) => c.id))
   const drawn = spec.connections.filter((k) => ids.has(k.from) && ids.has(k.to))
@@ -2608,7 +2596,7 @@ function Legend({ spec, back, scene }: { spec: Spec; back: boolean; scene: Scene
     ...(drawn.some((k) => k.change === "removed") ? [{ key: "line-removed", label: "削除する線", dash: REMOVED_DASH, color: "var(--color-err)" }] : []),
     ...(back ? [{ key: "line-back", label: "戻り", dash: undefined, color: "var(--color-edge)", open: true }] : []),
   ]
-  if (!statuses.length && !changes.length && !lines.length) return null
+  if (!statuses.length && !changes.length && !lines.length && !reviews.length) return null
   const item = (key: string, label: string, swatch: string) => (
     <span key={key} data-legend-item={key} className="flex items-center gap-1.5">
       <span aria-hidden="true" className={cn("size-3 flex-none rounded-[3px] border border-line-2 bg-raised", swatch)} />
@@ -2616,11 +2604,16 @@ function Legend({ spec, back, scene }: { spec: Spec; back: boolean; scene: Scene
     </span>
   )
   return (
-    <div data-legend={corner} className={cn("pointer-events-none absolute flex max-w-[calc(100%-8rem)] p-3", corner === "bl" ? "bottom-0 left-0" : corner === "tl" ? "top-0 left-0" : "top-0 right-0")}>
-      {/* 動かした図や大きく見る画面では部品が下を通るので、地を敷いて文字を読めるようにする */}
-      <div ref={inner} className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-line bg-raised px-2.5 py-1 text-fine font-medium text-muted-foreground">
+    <div data-legend="bl" className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center bg-panel px-3" style={{ height: FRAME_EXTRA }}>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-fine font-medium text-muted-foreground">
         {statuses.map((k) => item(k, STATUS_LABEL[k], NODE_STATUS[k]))}
         {changes.map((k) => item(k, CHANGE_LABEL[k], NODE_CHANGE[k]))}
+        {/* 実装レビューの印(箱の中の丸)も、図で使っている状態だけ並べる(印の意味が、指を置いたときの title でしか読めなかったため) */}
+        {(["ok", "diff", "missing"] as const).filter((k) => reviews.includes(k)).map((k) => (
+          <span key={`review-${k}`} data-legend-item={`review-${k}`}>
+            <ReviewMark status={k} label className="text-fine" />
+          </span>
+        ))}
         {lines.map((l) => (
           <span key={l.key} data-legend-item={l.key} className="flex items-center gap-1.5">
             {/* 線と同じ太さ・破線・矢じりの見本 */}

@@ -4,10 +4,11 @@ import { useState, type ReactNode } from "react"
 import { Change, RowId, STRUCK } from "../components/parts"
 import { Prose } from "../components/Markdown"
 import { useFitLayout, ZoomPane } from "../components/ZoomPane"
-import { BOX_TONE, endMark, layoutGraph, LINE_TONE, measureText, type EndMark, type GEdge, type GGroup, type GLaid, type GNode } from "../lib/boxGraph"
+import { BOX_TONE, endMark, layoutGraph, LINE_TONE, measureText, orphanFreeWidth, type EndMark, type GEdge, type GGroup, type GLaid, type GNode } from "../lib/boxGraph"
 import { FONT, rem, textWidth, useFontsVersion } from "../lib/measure"
 import { roundedPath } from "../lib/path"
 import { useSpecData } from "../lib/store"
+import { useZoomFrameHeight } from "../lib/overlay"
 import { cn } from "../lib/utils"
 import { AttachMark, viewTitle } from "../components/ViewModal"
 import { attachWidth } from "./ArchCanvas"
@@ -49,7 +50,7 @@ const WORD_NEW = "rounded-sm bg-mod/25 px-0.5"
 
 /** 描く側が組み立てる図: 箱(中身の要素つき)・囲み・線(端の印・破線・色) */
 type Graph = {
-  nodes: (GNode & { el: ReactNode; change?: ChangeKind; attach?: string[] })[]
+  nodes: (GNode & { el: ReactNode; change?: ChangeKind; attach?: string[]; name?: string })[]
   groups: (GGroup & { el: ReactNode; className: string })[]
   edges: (GEdge & { kind: string; start: EndMark; end: EndMark; dashed?: boolean; change?: ChangeKind; title?: string })[]
 }
@@ -112,6 +113,7 @@ function withAttach(g: Graph, views: View[]): Graph {
 }
 
 function GraphCanvas({ laid, hover, setHover }: { laid: GLaid & { g: Graph }; hover: string | null; setHover: (h: string | null) => void }) {
+  const thumb = useZoomFrameHeight() === null
   const { g } = laid
   const touches = (e: Graph["edges"][number]) => hover !== null && (e.from === hover || e.to === hover)
   const near = new Set(hover ? g.edges.filter(touches).flatMap((e) => [e.from, e.to]).concat(hover) : [])
@@ -158,7 +160,17 @@ function GraphCanvas({ laid, hover, setHover }: { laid: GLaid & { g: Graph }; ho
                 ))}
                 {l.labels.map((t, i) => (
                   <text key={i} data-label={t.at} x={t.x + t.w / 2} y={t.y + t.h / 2} textAnchor="middle" dominantBaseline="central" {...HALO} className={cn("text-fine font-semibold", on ? "fill-primary" : "fill-muted-foreground")}>
-                    {t.text}
+                    {/* 変えた多重度は「* → 0..1」と矢印で並べず、前の値を取り消し線で添える(矢印だと、両端の多重度が1か所に並んだように読める) */}
+                    {t.at !== "center" && e.change === "modified" && t.text.includes(" → ") ? (
+                      <>
+                        <tspan data-old-mult className="fill-faint" textDecoration="line-through">
+                          {t.text.split(" → ")[0]}
+                        </tspan>{" "}
+                        {t.text.split(" → ")[1]}
+                      </>
+                    ) : (
+                      t.text
+                    )}
                   </text>
                 ))}
               </g>
@@ -175,7 +187,13 @@ function GraphCanvas({ laid, hover, setHover }: { laid: GLaid & { g: Graph }; ho
             data-change={n.change}
             onPointerEnter={() => setHover(n.id)}
             onPointerLeave={() => setHover(null)}
-            className={cn("absolute transition-[left,top,opacity] duration-300 motion-reduce:transition-none", hover !== null && !near.has(n.id) && "opacity-45")}
+            // 大きく見る画面では、箱をキーボードで選んで、指を置いたときと同じくその箱の線を強調できる(本文の縮図は、押すと大きく見る画面を開く1つのボタン)
+            tabIndex={thumb ? undefined : 0}
+            role={thumb ? undefined : "group"}
+            aria-label={thumb ? undefined : (n.name ?? n.id)}
+            onFocus={() => setHover(n.id)}
+            onBlur={() => setHover(null)}
+            className={cn("absolute rounded-xl transition-[left,top,opacity] duration-300 outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary motion-reduce:transition-none", hover !== null && !near.has(n.id) && "opacity-45")}
             style={{ left: r.x, top: r.y, width: r.w, height: r.h }}
           >
             {n.el}
@@ -355,12 +373,13 @@ function ClassDiagram({ m, head }: { m: ClassModel; head?: ReactNode }) {
       // 添付した図の印は箱の中の最後の区画に置く(箱の外の下に置くと、下へ出る線が印の行の下端から始まり、箱から離れて見える)
       const marks = (b.attach ?? []).map((id) => ({ id, title: viewTitle(views, id) }))
       const marksW = marks.length ? marks.reduce((s, x) => s + attachWidth(x.title) + rem(0.25), 0) + PX * 2 : 0
-      const w = Math.ceil(Math.max(rem(9), head, descW, marksW, ...rows))
+      const w0 = Math.ceil(Math.max(rem(9), head, descW, marksW, ...rows))
+      const w = b.desc ? orphanFreeWidth(plain(b.desc), w0 - 2 - PX * 2, DESC, DESC_MAX * 1.5) + 2 + PX * 2 : w0
       const descH = b.desc ? measureText(plain(b.desc), w - 2 - PX * 2, DESC) + DESC_PB * 2 : 0
       const comps = (b.attrs.length ? b.attrs.length * ROW_H + COMP_PY * 2 + 1 : 0) + (b.methods.length ? b.methods.length * ROW_H + COMP_PY * 2 + 1 : 0)
       const h = Math.ceil(headH(b) + 1 + descH + comps + (marks.length ? ATTACH_ROW + 1 : 0) + 2)
       const group = roots.has(b.id) ? b.id : b.in && roots.has(b.in) ? b.in : undefined
-      return { id: b.id, w, h, group, change: b.change, el: <ClassBox b={b} w={w} descH={descH} marks={marks} /> }
+      return { id: b.id, w, h, group, change: b.change, name: `${boxName(b)}${k.stereo ? ` ${k.stereo.replace(/[«»]/g, "")}` : ""}`, el: <ClassBox b={b} w={w} descH={descH} marks={marks} /> }
     })
     const groups = [...roots].map((r) => {
       const b = m.boxes.find((x) => x.id === r)!

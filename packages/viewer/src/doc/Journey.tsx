@@ -2,10 +2,12 @@ import type { Journey as JourneyData } from "@shinaps/devview-schema"
 import { FIGURE_BAR, FigureBar } from "@/components/PartTools"
 import { Angry, Frown, Laugh, Meh, Smile, UserRound } from "lucide-react"
 import { useLayoutEffect, useRef, useState } from "react"
-import { Badge } from "@/components/ui/badge"
 import { Markdown } from "../components/Markdown"
-import { badgeWidth, FONT, rem, textWidth, useFontsVersion } from "../lib/measure"
+import { FONT, rem, textWidth, useFontsVersion } from "../lib/measure"
+import { useSpecData } from "../lib/store"
 import { cn } from "../lib/utils"
+import { HScroll, inlineChipWidth } from "../components/parts"
+import { orphanFreeWidth } from "../lib/boxGraph"
 import { LANE_COLORS, useBoxWidth } from "./laneKit"
 import { LaneAttach } from "./LaneAttach"
 
@@ -24,6 +26,19 @@ const yOf = (score: number) => PAD + ((5 - score) / 4) * (TRACK - 2 * PAD)
 /** 1つの行動の列の幅の下限。顔の印と数(約 3rem)が入る幅。列の合計が枠より広くなる数の行動は、縮めずに横にスクロールさせる */
 const COL_MIN = rem(3.5)
 
+/** 関わる人。枠の札にすると全部の行動に同じ札が並んで重く見えるので、人のアイコンと薄い字だけにする */
+function Actor({ name }: { name: string }) {
+  return (
+    <span data-journey-actor className="inline-flex items-center gap-0.5 text-fine font-medium text-muted-foreground">
+      <UserRound aria-hidden="true" className="size-3 flex-none" />
+      {name}
+    </span>
+  )
+}
+
+/** 行動の文の書き方(列の幅を確かめるときも同じ書き方で折り返す) */
+const STEP_TEXT = "text-sm leading-snug"
+
 /** 列の間(gap-x-2) */
 const GAP = rem(0.5)
 
@@ -32,11 +47,15 @@ const GAP = rem(0.5)
  * (同じ幅や単純な比例では、長い文は何行にも折れ、折り返しの最後の1字だけが次の行に残る)。余った幅は、行数を減らせる列に回す。
  * 列の下限の合計が枠より広いときは下限のまま(枠の中で横にスクロールする)
  */
-function stepWidths(texts: string[], mins: number[], avail: number): number[] {
-  // 要素へのチップ([[id]])は、名前の前にアイコンと枠が付く分だけ広い
-  const plain = texts.map((t) => t.replace(/\[\[|\]\]/g, ""))
-  const chars = plain.map((t) => Math.max(1, [...t].length))
-  const tw = plain.map((t, i) => textWidth(t, FONT.sm, 400) + (texts[i].match(/\[\[/g)?.length ?? 0) * rem(2))
+function stepWidths(texts: string[], mins: number[], avail: number, chip: (id: string) => number): number[] {
+  // 要素へのチップ([[id]])は折れない1つの塊で、名前ではなく表示名とアイコン・枠で描かれる。描くチップと同じ幅で見込む
+  //(固定の幅で見込むと実際のチップより狭く、文の最後の1字だけが次の行に残る)
+  const ids = texts.map((t) => [...t.matchAll(/\[\[([^\]]+)\]\]/g)].map((m) => m[1]))
+  const plain = texts.map((t) => t.replace(/\[\[[^\]]+\]\]/g, ""))
+  // 字数は「全角の字いくつ分か」で数え、チップはその幅の字数として数える
+  const chipW = ids.map((xs) => xs.reduce((a, id) => a + chip(id), 0))
+  const chars = plain.map((t, i) => Math.max(1, [...t].length + Math.round(chipW[i] / FONT.sm)))
+  const tw = plain.map((t, i) => textWidth(t, FONT.sm, 400) + chipW[i])
   const cw = tw.map((w, i) => w / chars[i])
   const sum = (ws: number[]) => ws.reduce((a, b) => a + b, 0)
   if (sum(mins) >= avail) return mins
@@ -82,10 +101,11 @@ function stepWidths(texts: string[], mins: number[], avail: number): number[] {
 
 /**
  * ユーザージャーニー(```journey)。行動を左から右へ時間の順に並べ、段階(section)ごとに上に帯を付ける。
- * 満足度は顔の印と、それをつなぐ線で見せる(どこで気持ちが落ちるかを線の谷で読む)。行動の下に、関わる人を札で出す
+ * 満足度は顔の印と、それをつなぐ線で見せる(どこで気持ちが落ちるかを線の谷で読む)。行動の下に、関わる人を出す(どの行動も同じ人なら、枠の上に1度だけ)
  */
 export function Journey({ journey }: { journey: JourneyData }) {
   useFontsVersion()
+  const { model } = useSpecData()
   const steps = journey.steps
   const n = steps.length
   const grid = useRef<HTMLDivElement>(null)
@@ -116,13 +136,42 @@ export function Journey({ journey }: { journey: JourneyData }) {
     if (last && last.name === s.section) last.to = i + 1
     else sections.push({ name: s.section, from: i, to: i + 1 })
   })
-  // 列の下限は顔の印と、いちばん長い人の札が入る幅。余った幅は列の間に均等に置く(列を広げると折り返しの位置が変わり、1字だけ残る行が戻る)
-  const mins = steps.map((s) => Math.ceil(Math.max(COL_MIN, ...s.actors.map((a) => badgeWidth(a) + rem(1)))))
-  const ws = stepWidths(steps.map((s) => s.text), mins, W - GAP * (n - 1))
+  // 列の下限は顔の印と、いちばん長い人の名前が入る幅。余った幅は列の間に均等に置く(列を広げると折り返しの位置が変わり、1字だけ残る行が戻る)
+  const mins = steps.map((s) => Math.ceil(Math.max(COL_MIN, ...s.actors.map((a) => textWidth(a, FONT.fine, 500) + rem(1) + rem(0.125)))))
+  const chip = (id: string) => inlineChipWidth(model, id)
+  const avail = W - GAP * (n - 1)
+  const ws = stepWidths(steps.map((s) => s.text), mins, avail, chip)
+  // 字数の平均から決めた幅では、折れない塊のチップの位置しだいで最後の1字が次の行に残ることがある。実際に折り返して確かめ、
+  // 残るなら余った幅の中で1行少なく収まる所まで広げる(チップは同じ幅の折れない箱に置き換えて測る)
+  let spare = avail - ws.reduce((a, b) => a + b, 0)
+  steps.forEach((s, i) => {
+    const fill = (el: HTMLElement) => {
+      for (const part of s.text.split(/(\[\[[^\]]+\]\])/)) {
+        const id = part.match(/^\[\[([^\]]+)\]\]$/)?.[1]
+        if (!id) el.append(part)
+        else el.append(Object.assign(document.createElement("span"), { style: `display:inline-block;width:${chip(id)}px;height:1em` }))
+      }
+    }
+    const w = orphanFreeWidth(fill, ws[i], STEP_TEXT, ws[i] + Math.max(0, spare))
+    spare -= w - ws[i]
+    ws[i] = w
+  })
   const cols = { gridTemplateColumns: ws.map((w) => `${w}px`).join(" ") }
+  // どの行動も同じ人だけが関わるなら、人は枠の上に1度だけ書く(全部の列に同じ名前を並べても、何も足さない)
+  const key = (a: string[]) => [...a].sort().join("\n")
+  const shared = n > 1 && steps[0].actors.length > 0 && steps.every((s) => key(s.actors) === key(steps[0].actors))
   return (
-    <figure ref={frame} data-journey className="overflow-x-auto rounded-xl border border-line bg-panel px-4 py-3">
+    <figure ref={frame} data-journey className="rounded-xl border border-line bg-panel px-4 py-3">
       <FigureBar className={FIGURE_BAR} />
+      {shared && (
+        <div data-journey-actors className="mb-2 flex flex-wrap gap-x-2">
+          {steps[0].actors.map((a) => (
+            <Actor key={a} name={a} />
+          ))}
+        </div>
+      )}
+      {/* 行動が多くて列の下限の合計が枠より広いときは、縮めずに横に送る(送れることは HScroll のボタンで示す) */}
+      <HScroll>
       <div ref={grid} className="grid justify-between gap-x-2 text-sm" style={cols}>
         {sections.map((s, k) => (
           // 段階は、またぐ列いっぱいの色の帯で見せる(片側の色の縦線で目印にすると、生成 AI の UI に典型的な形になる)。
@@ -154,21 +203,21 @@ export function Journey({ journey }: { journey: JourneyData }) {
         </div>
         {steps.map((s, i) => (
           <div key={i} data-journey-step className="border-t border-line pt-2 leading-snug" style={{ gridColumn: i + 1 }}>
-            <Markdown text={s.text} inline />
+            <div data-journey-text className={STEP_TEXT}>
+              <Markdown text={s.text} inline />
+            </div>
             <LaneAttach ids={s.attach} />
-            {s.actors.length > 0 && (
-              <div className="mt-1.5 flex flex-wrap gap-1">
+            {!shared && s.actors.length > 0 && (
+              <div data-journey-actors className="mt-1.5 flex flex-wrap gap-x-2 gap-y-0.5">
                 {s.actors.map((a) => (
-                  <Badge key={a} variant="outline" className="gap-0.5 font-medium">
-                    <UserRound aria-hidden="true" />
-                    {a}
-                  </Badge>
+                  <Actor key={a} name={a} />
                 ))}
               </div>
             )}
           </div>
         ))}
       </div>
+      </HScroll>
     </figure>
   )
 }
