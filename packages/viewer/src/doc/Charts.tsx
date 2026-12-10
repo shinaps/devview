@@ -279,10 +279,10 @@ export function LineChart({ chart }: { chart: Chart }) {
       const bh = rem(1.5)
       const yl = y(v)
       // 上は枠の上の端まで使う(しきい値が一番上の目盛りの近くにあると、線を描く所の中だけでは線の上に入らず、線から離れた下に置かれる)
-      const top = 2
+      const ceil = 2
       const bottom = h - M.bottom
       // 縦は線のすぐ上・すぐ下から 6px ずつ離す。横は右端・左端を先に、そのあと 12px おきに
-      const ys = [...Array(Math.ceil((bottom - top) / 6) + 1).keys()].flatMap((j) => [yl - LIMIT_GAP - bh - j * 6, yl + LIMIT_GAP + j * 6]).filter((by) => by >= top && by + bh <= bottom)
+      const ys = [...Array(Math.ceil((bottom - ceil) / 6) + 1).keys()].flatMap((j) => [yl - LIMIT_GAP - bh - j * 6, yl + LIMIT_GAP + j * 6]).filter((by) => by >= ceil && by + bh <= bottom)
       const span = W - right - w - (left + LIMIT_PAD)
       const xs = [W - right - w, left + LIMIT_PAD, ...[...Array(Math.max(0, Math.floor(span / 12))).keys()].map((j) => W - right - w - (j + 1) * 12)]
       let best: { b: Box; n: number } | undefined
@@ -299,7 +299,7 @@ export function LineChart({ chart }: { chart: Chart }) {
           }
           return { b, under: false }
         }
-      return { b: best?.b ?? { x: W - right - w, y: Math.max(top, yl - LIMIT_GAP - bh), w, h: bh }, under: true }
+      return { b: best?.b ?? { x: W - right - w, y: Math.max(ceil, yl - LIMIT_GAP - bh), w, h: bh }, under: true }
     }
     const limits = limitsOf[k].map((l) => {
       const text = l.label || fmt(l.value)
