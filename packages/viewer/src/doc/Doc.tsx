@@ -565,16 +565,17 @@ function ProsCons({ pros, cons }: { pros?: string; cons?: string }) {
 
 /**
  * 案を数で比べる表。行が案、列が項目(案が増えても行が増えるだけで、推す案が画面の外に出ない。案の長所・短所も行の名前の下に入り、案の情報が1か所にまとまる)。
- * 数は右揃え・桁区切り・等幅の数字で桁をそろえ、下に列の最大を 100% にした灰色の棒を置く(8倍の差のような大きさを、桁を数えずに見せる)。
- * 棒は大きさだけを見せ、良し悪しは数の太さだけで示す(良い向き better、既定は小さいほど良い。並んだら全部)。
- * 緑は文書全体で「新規」の意味なので使わない。良い向きは画面から分からないので、列の見出しに単位と並べて書く
+ * 数は右揃え・桁区切り・等幅の数字で桁をそろえる(差の大きさは桁で読める)。良し悪しは数の太さだけで示す(良い向き better、既定は小さいほど良い。並んだら全部)。
+ * 数の下に大きさの棒を置かない(小さいほど良い列では、いちばん長い棒がいちばん悪い値になり、棒の長さと良し悪しの向きが列ごとに逆に読める)。
+ * 緑は文書全体で「新規」の意味なので使わない。良い向きは、既定と違う「多いほど良い」の列だけ見出しに書く
+ * (全部の列に書くと、同じ言葉が並んで見出しの高さの半分を占める。月額・工数・遅延のように、比べる数の多くは少ないほど良い)
  */
 function OptionTable({ q }: { q: Question }) {
   const cols = q.metrics.map((m) => {
     const nums = q.options.map((o) => o.values?.[m.name]).filter((v): v is number => v !== undefined)
     // 向きを書かなければ小さいほど良い(部品の量と同じ。月額・工数・遅延など、比べる数の多くがそうなので)
     const best = new Set(nums).size > 1 ? ((m.better ?? "lower") === "lower" ? Math.min(...nums) : Math.max(...nums)) : undefined
-    return { best, max: Math.max(0, ...nums) }
+    return { best }
   })
   return (
     // 項目が多くて列に入らないときだけ横に送る(続きがあることは HScroll の送るボタンで示す)
@@ -589,12 +590,7 @@ function OptionTable({ q }: { q: Question }) {
             <TableHead key={m.name} data-metric-head={m.name} className="px-2 text-right align-bottom font-normal whitespace-normal [word-break:auto-phrase] last:pr-0">
               <span className="block text-sm font-medium text-ink">{m.name}</span>
               {m.unit && <span className="block text-fine">{m.unit}</span>}
-              {/* 良い向きは、列が狭いときだけ「少ないほど/良い」の切れ目で折る(項目が多くても横に送らずに入るように。語の途中では折らない) */}
-              <span className="block text-fine [word-break:keep-all]">
-                {(m.better ?? "lower") === "lower" ? "少ないほど" : "多いほど"}
-                <wbr />
-                良い
-              </span>
+              {m.better === "higher" && <span className="block text-fine whitespace-nowrap">多いほど良い</span>}
             </TableHead>
           ))}
         </TableRow>
@@ -621,12 +617,9 @@ function OptionTable({ q }: { q: Question }) {
                       —
                     </span>
                   ) : (
-                    <>
-                      <span data-num className={cn("block text-right text-base whitespace-nowrap tabular-nums", best && "font-bold")}>
-                        {v.toLocaleString("ja-JP")}
-                      </span>
-                      <span data-bar aria-hidden="true" className="mt-1 block h-1 bg-line-2" style={{ width: `${cols[k].max > 0 ? (Math.max(0, v) / cols[k].max) * 100 : 0}%` }} />
-                    </>
+                    <span data-num className={cn("block text-right text-base whitespace-nowrap tabular-nums", best && "font-bold")}>
+                      {v.toLocaleString("ja-JP")}
+                    </span>
                   )}
                 </TableCell>
               )

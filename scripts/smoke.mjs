@@ -3757,6 +3757,8 @@ const checkJudge = async () => {
   if (r.bold.some((b) => /^[DQ]/.test(b))) fail(`カードの題・いちばん良い値・戻せない影響の赤い字のほかに太字がある(${r.bold.filter((b) => /^[DQ]/.test(b)).slice(0, 6).join(" / ")})`)
   if (r.recLabels) fail(`推す案を「推す案」の字でも示している(問いの下の1文と重なる: ${r.recLabels}か所)`)
   if (!r.q1Reason.startsWith("案4 を推す。")) fail(`推す案が問いの下の1文「案4 を推す。…」で出ない(${r.q1Reason})`)
+  if (r.bars) fail(`案の比較に数の棒が残る(${r.bars}本。少ないほど良い列では、いちばん長い棒がいちばん悪い値になる)`)
+  if (r.headText.some((h) => h.includes("少ないほど")) || !r.headText.find((h) => h.startsWith("処理量"))?.includes("多いほど良い")) fail(`良い向きが、多いほど良い列だけに書かれていない(${r.headText.join(" / ")})`)
   if (r.align.length) fail(`ID の長さで、題の頭と本文の頭がずれる(${r.align.join(" / ")})`)
   // 検証結果のボタンは、書いている最中(serve)だけに出す。書き出した HTML を開くのは読み手で、書き手への注意を直せない
   // ブラウザのタブの題は文書の題(どの文書でも「devview」だと、複数開いたときに区別できない)
@@ -6301,7 +6303,7 @@ const checkMetrics = async (shared) => {
   if (!(await table.waitFor({ timeout: 10000 }).then(() => true, () => false))) fail("metrics を書いた未決事項(Q-9)のカードに、案を比べる表が出ない")
   else {
     const t = await table.evaluate((e) => {
-      // 行が案、列が項目。セルは右揃えの数と、列の最大を 100% にした灰色の棒
+      // 行が案、列が項目。セルは右揃えの数だけ(大きさの棒は置かない)
       const col = (n) => [...e.querySelectorAll(`[data-metric-cell="${n}"]`)]
       const probe = document.createElement("i")
       e.append(probe)
@@ -6311,10 +6313,7 @@ const checkMetrics = async (shared) => {
       probe.remove()
       const card = e.closest('[data-ref="Q-9"]')
       const rec = e.querySelector('[data-option-row="2"]')
-      // 数の棒(data-bar)は数の大きさなので数えない
-      const filled = (x) => { const c = getComputedStyle(x).backgroundColor; return !x.matches("[data-bar]") && c !== "rgba(0, 0, 0, 0)" && c !== "transparent" }
-      const bars = [...e.querySelectorAll("[data-bar]")]
-      const w = (n, i) => col(n)[i]?.querySelector("[data-bar]")?.getBoundingClientRect().width ?? -1
+      const filled = (x) => { const c = getComputedStyle(x).backgroundColor; return c !== "rgba(0, 0, 0, 0)" && c !== "transparent" }
       return {
         rows: e.querySelectorAll("[data-option-row]").length,
         heads: [...e.querySelectorAll("[data-metric-head]")].map((h) => h.textContent),
@@ -6328,10 +6327,6 @@ const checkMetrics = async (shared) => {
         // いちばん良い値は数の太さだけで示す(緑は新規の意味なので使わない)
         bestLook: [...e.querySelectorAll("[data-best] [data-num]")].map((n) => ({ weight: +getComputedStyle(n).fontWeight, color: getComputedStyle(n).color })),
         ink, green,
-        barColors: [...new Set(bars.map((b) => getComputedStyle(b).backgroundColor))],
-        barHeights: [...new Set(bars.map((b) => Math.round(b.getBoundingClientRect().height)))],
-        // 月額 160,000 の棒は 1,280,000 の棒の 1/8
-        ratio: w("月額", 2) / w("月額", 0),
         // 推す案はピル・塗り・枠・太さ・「推す案」の字で示さない(問いの下の1文だけ。表の太字は「いちばん良い値」の意味だけ)
         recFilled: !!rec && [rec, ...rec.querySelectorAll("*")].some(filled),
         recLabel: rec?.querySelector("[data-recommend]")?.textContent ?? "",
@@ -6343,15 +6338,14 @@ const checkMetrics = async (shared) => {
       }
     })
     if (t.rows !== 3) fail(`案を比べる表の行が案の数(3)でない(${t.rows})`)
-    if (t.heads.length !== 4 || !t.heads[0].includes("少ないほど良い") || !t.heads[3].includes("多いほど良い") || t.heads.some((h) => /[()（）]/.test(h))) fail(`案を比べる表の列の見出しに、単位と良い向きが括弧なしで出ない(${t.heads.join(" / ")})`)
+    // 良い向きは既定と違う「多いほど良い」の列(処理量)だけに書く。単位は括弧なしで項目名の下に
+    if (t.heads.length !== 4 || t.heads.some((h) => h.includes("少ないほど")) || !t.heads[3].includes("多いほど良い") || !t.heads[0].includes("円") || t.heads.some((h) => /[()（）]/.test(h))) fail(`案を比べる表の列の見出しに、単位と多いほど良い列の向きが括弧なしで出ない(${t.heads.join(" / ")})`)
     if (!t.phrase.length || !t.phrase.every((w) => w === "auto-phrase")) fail(`案を比べる表の案の名前が語の切れ目で折られない(${t.phrase.join(",")})`)
     if (t.cost[0] !== "1,280,000") fail(`案を比べる表の数が桁区切りで出ない(${t.cost[0]})`)
     if (!t.align.every((a) => a === "right")) fail(`案を比べる表の数が右揃えでない(${t.align.join(",")})`)
     if (t.bestCost.join() !== "false,false,true") fail(`小さいほど良い項目(月額)で、いちばん小さい値だけが強調されない(${t.bestCost.join()})`)
     if (t.bestWork.join() !== "true,false,false") fail(`良い向きを書かない項目(工数)が、小さいほど良いとして強調されない(${t.bestWork.join()})`)
     if (!t.bestLook.length || t.bestLook.some((b) => b.weight < 700 || b.color !== t.ink)) fail(`いちばん良い値が本文の色の太字でない(緑などの色が付く: ${JSON.stringify(t.bestLook[0])})`)
-    if (t.barColors.length !== 1 || t.barHeights.join() !== "4") fail(`数の棒が同じ灰色の 4px でない(色 ${t.barColors.join(" / ")}・高さ ${t.barHeights.join(",")})`)
-    if (Math.abs(t.ratio - 0.125) > 0.02) fail(`数の棒の長さが列の最大に比例しない(160,000 / 1,280,000 = ${t.ratio.toFixed(3)})`)
     if (t.recFilled) fail("推す案の行に塗り(ピル・帯)がある")
     if (t.recLabel || t.recWeight >= 600) fail(`推す案の行を、問いの下の1文のほかに太字か「推す案」の字でも示している(${t.recLabel}・${t.recWeight})`)
     if (!t.reason.startsWith("案2 を推す。")) fail(`推す案と理由が問いの下の1文「案2 を推す。…」で出ない(${t.reason})`)
