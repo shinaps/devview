@@ -668,117 +668,57 @@ export function HScroll({ className, left, children }: { className?: string; lef
   )
 }
 
-/**
- * 最初の表示で、行の中の変わった所(data-word)が左右とも見える位置まで横に動かしておく。列が狭いと、変わった所が右端の外にあって
- * 見落とされる(実際に、行の後ろの方に引数を足した変更が、レビューで読み飛ばされた)。
- * 左右は連動したまま同じ位置にする。位置は、見て分かる変わった所が一番多くなる所を選ぶ。変更後(右)の数、変更前(左)の数、
- * 右・左の見える幅、左に近い方の順に比べる(両方が入るなら両方が、入らなければ変更後が、なるべく多く見える)。
- * 変わった所が初めから見えているなら動かさない(0 のまま)。端のフェード(FADE。w-8)の下は見えない所として数える
- */
-function fitHunk(panes: HTMLElement[]) {
-  const FADE = 32
-  const measure = (p: HTMLElement) => {
-    const base = p.getBoundingClientRect().left - p.scrollLeft
-    const words = [...p.querySelectorAll<HTMLElement>("[data-word]")].map((w) => {
-      const r = w.getBoundingClientRect()
-      return { a: r.left - base, b: r.right - base }
-    })
-    return { words, gutter: p.querySelector<HTMLElement>(".sticky")?.offsetWidth ?? 0, width: p.clientWidth, max: p.scrollWidth - p.clientWidth }
-  }
-  const sides = panes.map(measure)
-  if (!sides.some((x) => x.words.length) || !sides[0].width) return
-  // 位置 s のとき、片側の変わった所ごとの見える幅(留めた行番号の右から右端まで。スクロールした分があれば左のフェード、続きがあれば右のフェードを除く)
-  const shown = (x: (typeof sides)[number], s: number) => {
-    const at = Math.min(s, Math.max(0, x.max))
-    const lo = at + x.gutter + (at > 1 ? FADE : 0)
-    const hi = at + x.width - (at < x.max - 1 ? FADE : 0)
-    return x.words.map((w) => ({ px: Math.max(0, Math.min(w.b, hi) - Math.max(w.a, lo)), w: w.b - w.a }))
-  }
-  // 見て分かる変わった所の数(全部か、40px 以上見えていれば数える)と、見える幅の合計。1px 未満の差は同じとみなす(小数の差で、わずかに動かす位置を選ばないように)
-  const seen = (x: (typeof sides)[number] | undefined, s: number) => {
-    const v = x ? shown(x, s) : []
-    return [v.filter((y) => y.px >= Math.min(40, y.w - 0.5)).length, Math.round(v.reduce((n, y) => n + y.px, 0))]
-  }
-  // 候補は、0 と、変わった所の始めを左に・終わりを右に合わせる位置
-  const tries = [0, ...sides.flatMap((x) => x.words.flatMap((w) => [w.a - x.gutter - FADE, w.b - x.width + FADE]))].map((s) => Math.max(0, Math.round(s)))
-  const right = sides[sides.length - 1]
-  const left = sides.length === 2 ? sides[0] : undefined
-  const score = (s: number) => {
-    const [rn, rpx] = seen(right, s)
-    const [ln, lpx] = seen(left, s)
-    return [rn, ln, rpx, lpx, -s]
-  }
-  const better = (p: number[], q: number[]) => (p.map((v, i) => v - q[i]).find((d) => d !== 0) ?? 0) > 0
-  let s = 0
-  for (const t of tries) if (better(score(t), score(s))) s = t
-  // フェードの幅ほど動かしても見て分かる数が変わらないなら、動かさない(見える幅がわずかに増えるだけで、行の頭が切れる)
-  const [a, b] = [score(s), score(0)]
-  if (s <= FADE && a[0] === b[0] && a[1] === b[1]) s = 0
-  for (const p of panes) {
-    p.scrollLeft = s
-    // 合わせた位置を覚えさせ、届く scroll で相手を動かし返さない(mirror)。短い側が端で止まっても、長い側を引き戻さない
-    p.dataset.synced = String(p.scrollLeft)
-    // フェードを付け直す(scroll は非同期で、隠れた画面では届かないこともある)
-    p.dispatchEvent(new Event("scroll"))
-  }
-}
+/** 左右の列。境目はいつも真ん中に置く(行の長さで配ると、境目が見出しごと・ファイルごとにずれ、左右の対応が追いにくい) */
+const HALVES = "minmax(0,1fr) minmax(0,1fr)"
 
-/** 見出し(hunk)1つ分の左右。最初の表示と、人が横に動かすまでの幅の変化・文字の読み込みのたびに、変わった所が見える位置に合わせる */
-function DiffHunk({ rows, sides, numW, at, tracks }: { rows: DiffLine[]; sides: ("left" | "right")[]; numW: string; at?: { side: "left" | "right"; n: number }; tracks?: string }) {
-  const ref = useRef<HTMLDivElement>(null)
-  useLayoutEffect(() => {
-    const el = ref.current
-    if (!el) return
-    const panes = [...el.querySelectorAll<HTMLElement>("[data-diff-pane]")]
-    // 人が触ったら、それ以降は合わせ直さない。scroll では見分けない(行の短い側が、幅の変化で端に押し戻されたときにも scroll が来る)
-    let touched = false
-    const touch = () => (touched = true)
-    const input = ["wheel", "pointerdown", "keydown", "touchstart"] as const
-    for (const e of input) el.addEventListener(e, touch, { passive: true })
-    const fit = () => touched || fitHunk(panes)
-    // 最初の合わせは ResizeObserver の最初の知らせで行う(描いた直後にまとめて来る。描く途中で見出しごとに配置を測らせない)
-    let live = true
-    document.fonts?.ready.then(() => live && fit())
-    // 枠の幅と、行の幅(文字の読み込みで変わる)の変化で合わせ直す
-    const ro = new ResizeObserver(fit)
-    ro.observe(el)
-    for (const p of panes) if (p.firstElementChild) ro.observe(p.firstElementChild)
-    return () => {
-      live = false
-      ro.disconnect()
-      for (const e of input) el.removeEventListener(e, touch)
-    }
-  }, [])
+/** 折り返さない表示の見出し(hunk)1つ分の左右。どの見出しも行の頭から見せる(自動で横に送ると、行の頭や短い行が隠れる) */
+function DiffHunk({ rows, numW, at }: { rows: DiffLine[]; numW: string; at?: { side: "left" | "right"; n: number } }) {
   return (
-    <div ref={ref} data-diff-hunk className="grid" style={{ gridTemplateColumns: sides.length === 2 && tracks ? tracks : "minmax(0,1fr)" }}>
-      {sides.map((side, i) => (
+    <div data-diff-hunk className="grid" style={{ gridTemplateColumns: HALVES }}>
+      {(["left", "right"] as const).map((side, i) => (
         <DiffPane key={side} rows={rows} side={side} numW={numW} divided={i > 0} at={at} />
       ))}
     </div>
   )
 }
 
+/** 行の頭の字下げ: 字の数と、その幅(字数。タブは4字) */
+const indentOf = (tokens: Token[]) => {
+  const lead = /^[ \t]*/.exec(lineText(tokens))![0]
+  return { chars: lead.length, width: [...lead].reduce((n, c) => n + (c === "\t" ? 4 : 1), 0) }
+}
+/** 折り返した続きの行の印(↪)。行の頭の左(行番号の列の右の余白)の、2行目からの各行に出す。行番号の色で塗る(mask) */
+const CONT_MARK = `url("data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12 20"><path d="M3 5v5a2 2 0 0 0 2 2h5M8 9.5 10.5 12 8 14.5" fill="none" stroke="black" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>')}")`
+
 /**
- * 折り返して読む見出し(hunk)1つ分。左右それぞれの中で折り返す。左右の同じ行を1つのグリッドの同じ段に置き、
- * 折り返して背が伸びた行に、反対側の行の高さもそろえる(左右を別の枠にすると、折り返した行の数だけ左右の行がずれる)
+ * 折り返して読む見出し(hunk)1つ分。既定の表示。左右それぞれの中で折り返す。左右の同じ行を1つのグリッドの同じ段に置き、
+ * 折り返して背が伸びた行に、反対側の行の高さもそろえる(左右を別の枠にすると、折り返した行の数だけ左右の行がずれる)。
+ * 折り返した続きは元の字下げにそろえ(コードの形が崩れないように)、行番号は最初の行にだけ出し、続きの行には行番号の列に ↪ を出す
  */
-function DiffWrapped({ rows, sides, numW, at, tracks }: { rows: DiffLine[]; sides: ("left" | "right")[]; numW: string; at?: { side: "left" | "right"; n: number }; tracks?: string }) {
-  const cols = sides.length === 2 && tracks ? tracks.split(" ").flatMap((t) => [numW, t]).join(" ") : `${numW} minmax(0,1fr)`
+function DiffWrapped({ rows, numW, at }: { rows: DiffLine[]; numW: string; at?: { side: "left" | "right"; n: number } }) {
   return (
-    <div data-diff-hunk data-wrapped className="grid py-1.5" style={{ gridTemplateColumns: cols }}>
+    <div data-diff-hunk data-wrapped className="grid py-1.5" style={{ gridTemplateColumns: `${numW} minmax(0,1fr) ${numW} minmax(0,1fr)` }}>
       {rows.map((r, i) =>
-        sides.map((side, k) => {
+        (["left", "right"] as const).map((side, k) => {
           const cell = r[side]
           const edge = k > 0 && "border-l border-line"
-          if (!cell) return <div key={`${i}:${side}`} className={cn("col-span-2 min-h-5 bg-soft", edge)} />
+          if (!cell) return <div key={`${i}:${side}`} data-diff-side={side} className={cn("col-span-2 min-h-5 bg-soft", edge)} />
           const here = at?.side === side && cell.n === at.n
+          // 字下げは字ではなく左の余白で付け、続きの行も同じだけ下げる(字下げの空白を字のまま置くと、空白の後で折れて最初の行が空になる)。
+          // 字下げが列の半分を超えるような深い行でも、続きの行に字の入る幅を残す
+          const lead = indentOf(cell.tokens)
+          const indent = Math.min(lead.width, 24)
           return (
             <Fragment key={`${i}:${side}`}>
-              <span aria-hidden="true" className={cn("pr-2 pl-3 text-right tabular-nums select-none", DIFF_NUM[cell.kind], cell.kind === " " ? "bg-panel" : DIFF_GUTTER[cell.kind], here && "font-bold text-ink shadow-[inset_3px_0_0_var(--color-primary)]", edge)}>
+              <span aria-hidden="true" data-diff-side={side} className={cn("pr-2 pl-3 text-right tabular-nums select-none", DIFF_NUM[cell.kind], cell.kind === " " ? "bg-panel" : DIFF_GUTTER[cell.kind], here && "font-bold text-ink shadow-[inset_3px_0_0_var(--color-primary)]", edge)}>
                 {cell.n ?? (cell.kind === " " ? "" : cell.kind)}
               </span>
-              <span data-line={cell.kind} data-at-line={here ? "" : undefined} className={cn("min-w-0 pr-3", DIFF_BG[cell.kind], here && "bg-primary-soft")}>
-                <CodeLine tokens={cell.tokens} word={cell.word} kind={cell.kind} wrap />
+              <span data-line={cell.kind} data-diff-side={side} data-at-line={here ? "" : undefined} className={cn("min-w-0 pr-3", DIFF_BG[cell.kind], here && "bg-primary-soft")}>
+                {/* 印は、この行の字の高さの中(段の高さではなく)に置く。反対側の行だけが折り返して段が伸びたときに、折り返していない側に印を出さない */}
+                <span className="relative block" style={indent ? { paddingLeft: `${indent}ch` } : undefined}>
+                  <span aria-hidden="true" data-diff-cont className={cn("absolute top-5 bottom-0 -left-3 w-3 bg-current opacity-50", DIFF_NUM[cell.kind])} style={{ maskImage: CONT_MARK, maskRepeat: "repeat-y", maskSize: "0.75rem 1.25rem" }} />
+                  <CodeLine tokens={cell.tokens} word={cell.word} kind={cell.kind} wrap skip={lead.chars} />
+                </span>
               </span>
             </Fragment>
           )
@@ -788,25 +728,13 @@ function DiffWrapped({ rows, sides, numW, at, tracks }: { rows: DiffLine[]; side
   )
 }
 
-/**
- * 左右の列の幅の配分。それぞれの側のいちばん長い行の文字数に合わせる(短い側を狭く)。半々に割ると、左に空きがあっても
- * 右の長い行の変わった所が切れる。片側が細くなりすぎて行番号とわずかな文字しか見えなくならないよう、どちらも全体の3割は残す
- */
-function diffTracks(rows: DiffRow[]): string {
-  const len = (sd: "left" | "right") => Math.max(1, ...rows.flatMap((r) => ("gap" in r || !r[sd] ? [] : [lineText(r[sd]!.tokens).length])))
-  const [l, rr] = [len("left"), len("right")]
-  const floor = (l + rr) * 0.3
-  const [a, b] = [Math.max(l, floor), Math.max(rr, floor)]
-  return `minmax(0,${a.toFixed(1)}fr) minmax(0,${b.toFixed(1)}fr)`
-}
-
 const DIFF_WORD = { "-": "rounded-sm bg-err/30", "+": "rounded-sm bg-new/30", " ": "" }
 
 /**
  * 色付けしたコードの1行。fontStyle は shiki のビット(1: 斜体, 2: 太字)。
  * word があれば、その範囲(行の中で変わった所)を差分の色で強調する。色付けの区切りが範囲の端をまたぐときは、端で分ける
  */
-export function CodeLine({ tokens = [], word = [], kind = " ", wrap }: { tokens?: Token[]; word?: [number, number][]; kind?: DiffCell["kind"]; wrap?: boolean }) {
+export function CodeLine({ tokens = [], word = [], kind = " ", wrap, skip = 0 }: { tokens?: Token[]; word?: [number, number][]; kind?: DiffCell["kind"]; wrap?: boolean; skip?: number }) {
   // 色付けの区切りを、変わった所の端でも分け、区切りごとに入る変わった所の番号(-1 は外)を持たせる
   const pieces: { t: Token; text: string; w: number }[] = []
   const edges = word.flat()
@@ -818,6 +746,13 @@ export function CodeLine({ tokens = [], word = [], kind = " ", wrap }: { tokens?
       pieces.push({ t, text: t.content.slice(cuts[i - 1], cuts[i]), w: word.findIndex(([s, e]) => start >= s && start < e) })
     }
     at += t.content.length
+  }
+  // 頭の skip 字(字下げ)は描かない(呼ぶ側が字下げを余白で付ける)
+  for (let n = skip; n > 0 && pieces.length; ) {
+    const cut = Math.min(n, pieces[0].text.length)
+    pieces[0] = { ...pieces[0], text: pieces[0].text.slice(cut) }
+    n -= cut
+    if (!pieces[0].text) pieces.shift()
   }
   const draw = ({ t, text }: (typeof pieces)[number], key: number) => (
     <span key={key} style={{ color: t.color, fontStyle: t.fontStyle && t.fontStyle & 1 ? "italic" : undefined, fontWeight: t.fontStyle && t.fontStyle & 2 ? 600 : undefined }}>
@@ -842,7 +777,7 @@ export function CodeLine({ tokens = [], word = [], kind = " ", wrap }: { tokens?
           </span>
         ),
       )}
-      {!tokens.some((t) => t.content) && " "}
+      {!pieces.some((p) => p.text) && " "}
     </span>
   )
 }
@@ -855,33 +790,26 @@ export function CodeBlock({ code }: { code: CodeRef }) {
 
 /**
  * 左右に並べた差分。エディタの差分の見え方に合わせる:
- * - 左右の幅は、それぞれの側のいちばん長い行に合わせて配る(diffTracks)。行番号の列の幅は左右で揃える(中身の長さで幅が変わらない)
- * - 見出しの「折り返す」で、左右それぞれの中で折り返して読める(既定は折り返さない)
- * - 横のスクロールは見出し(hunk)ごと・片側ずつ持ち、片側を動かすともう片側も同じだけ動く。行番号は動かない。縦はページのスクロールのまま。
- *   見出しごとに分けるのは、変わった所の横の位置が見出しごとに違うため(最初の表示で、見出しごとに変わった所が見える位置まで動かしておく)
- * - 追加だけ(新規ファイルなど)・削除だけの差分は左右に分けず、枠の幅いっぱいの1枚で出す(片側が丸ごと空いたまま幅の半分を取り、
- *   もう片側のコードが狭く切れてしまうため)
+ * - 変更前(左)と変更後(右)をいつも左右に並べ、境目は真ん中に置く。追加だけ・削除だけの差分も、空の側を地の色で示して並べる
+ *   (どの差分でも左が変更前・右が変更後と読める)
+ * - 既定は折り返して、長い行も右端で切らずに全部見せる。見出しの「折り返す」を外すと、コードの形のまま横に送る表示になる
+ *   (横のスクロールは見出し(hunk)ごと・片側ずつ持ち、片側を動かすともう片側も同じだけ動く。行番号は動かない。最初は行の頭から)
+ * - 行番号の列の幅は左右で揃える(中身の長さで幅が変わらない)
  */
 function SplitDiff({ code }: { code: CodeRef }) {
   const rows = useMemo(() => splitDiff(code.diff!, code.path), [code.diff, code.path])
-  const cells = rows.flatMap((r) => ("gap" in r ? [] : [r.left, r.right]))
-  const hasDel = cells.some((c) => c?.kind === "-")
-  const hasAdd = cells.some((c) => c?.kind === "+")
-  // 1枚のときは、追加だけなら変更後、削除だけなら変更前の行番号で出す
-  const sides: ("left" | "right")[] = hasDel && hasAdd ? ["left", "right"] : hasDel ? ["left"] : ["right"]
   const digits = Math.max(1, ...rows.flatMap((r) => ("gap" in r ? [] : [r.left?.n, r.right?.n].map((n) => String(n ?? "").length))))
   // 行番号の桁数 + 左右の余白(pl-3・pr-2)
   const numW = `calc(${digits}ch + 1.25rem)`
   // 見出しの行番号が指す行: 変更後の側を先に探し、なければ変更前(消した行を指すとき)
-  const find = (sd: "left" | "right") => (code.line && sides.includes(sd) && rows.some((r) => !("gap" in r) && r[sd]?.n === code.line) ? sd : undefined)
+  const find = (sd: "left" | "right") => (code.line && rows.some((r) => !("gap" in r) && r[sd]?.n === code.line) ? sd : undefined)
   const atSide = find("right") ?? find("left")
   const at = atSide && code.line ? { side: atSide, n: code.line } : undefined
   const outside = lineInDiff(code) === false
   // 見出し(hunk)ごとの行。行が続かない見出しの所(gap)で分ける
   const hunks = rows.reduce<DiffLine[][]>((hs, r) => ("gap" in r ? [...hs, []] : (hs[hs.length - 1].push(r), hs)), [[]])
-  const tracks = useMemo(() => diffTracks(rows), [rows])
-  // 既定は折り返さない(コードの形のまま横に送り、変わった所へ寄せる)。押すと左右それぞれの中で折り返す
-  const [wrap, setWrap] = useState(false)
+  // 既定は折り返す(長い行が右端で切れて読めないため)。押すと折り返さずに横に送る表示になる
+  const [wrap, setWrap] = useState(true)
   return (
     <figure data-copy={codeKey(code)} className="overflow-hidden rounded-lg border border-line bg-panel">
       <figcaption className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line bg-soft px-3 py-1.5">
@@ -904,11 +832,12 @@ function SplitDiff({ code }: { code: CodeRef }) {
           折り返す
         </button>
       </figcaption>
-      <pre data-split-diff className="font-mono text-xs leading-5 [font-variant-ligatures:none]">
+      <pre data-split-diff className="font-mono text-xs leading-5 [font-variant-ligatures:none] [tab-size:4]">
         {hunks.map((h, i) => (
           <Fragment key={i}>
-            {i > 0 && <div aria-hidden="true" className="h-px bg-line" />}
-            {wrap ? <DiffWrapped rows={h} sides={sides} numW={numW} at={at} tracks={tracks} /> : <DiffHunk rows={h} sides={sides} numW={numW} at={at} tracks={tracks} />}
+            {/* 離れた見出しの間。細い線1本では続いた行に見えるので、地の色の帯にして、行が飛んでいることを示す */}
+            {i > 0 && <div aria-hidden="true" data-diff-gap className="h-2.5 border-y border-line bg-soft" />}
+            {wrap ? <DiffWrapped rows={h} numW={numW} at={at} /> : <DiffHunk rows={h} numW={numW} at={at} />}
           </Fragment>
         ))}
       </pre>

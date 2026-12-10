@@ -45,7 +45,7 @@ const PHRASE_TAIL = (prev: string, c: string) => (/[0-9]$/.test(prev) && /^[\u00
  * 文字を折り返してよい位置で区切る。区切りの中では折らない。
  * 英数字は空白と「/」「.」「-」などの後だけ、日本語は語の切れ目(Intl.Segmenter)で区切る(1文字ずつ折ると「クライアン / ト」のように語が割れる)
  */
-function chunks(text: string): string[] {
+export function chunks(text: string): string[] {
   segmenter ??= typeof Intl !== "undefined" && "Segmenter" in Intl ? new Intl.Segmenter("ja", { granularity: "word" }) : null
   const raw: string[] = []
   for (const run of text.match(/\s+|[\x21-\x7e]+|[^\s\x21-\x7e]+/gu) ?? []) {
@@ -54,8 +54,20 @@ function chunks(text: string): string[] {
     else raw.push(...(segmenter ? [...segmenter.segment(run)].map((s) => s.segment) : [...run]))
   }
   const out: string[] = []
-  for (const c of raw) {
+  let glue = false
+  for (const [i, c] of raw.entries()) {
     const prev = out[out.length - 1]
+    // 数と、空白をはさんで続く単位・語(「0 未満」「300 ms 以内」の「0 未満」)は折らない。数だけが行末に残ると、次の行の頭から読めない
+    if (glue) {
+      out[out.length - 1] = prev + c
+      glue = false
+      continue
+    }
+    if (prev !== undefined && /^[ \t]+$/.test(c) && /[0-9]$/.test(prev) && raw[i + 1] !== undefined && /^[^\s\x21-\x7e]/.test(raw[i + 1])) {
+      out[out.length - 1] = prev + c
+      glue = true
+      continue
+    }
     // 空白をはさまない閉じ括弧・句読点は前に、開き括弧の後ろは次に付ける。
     // 文節の途中でも折らない: 数字と続く助数詞(「1つ」「20件」)、漢字・カタカナ・英数字に続くひらがな(送り仮名・助詞。「引く」「上限内なら」)は前に付ける
     // (語の切れ目だけで折ると「バケットに1 / つ満ちる」「引 / く」のように読みの途中で割れる)
@@ -381,8 +393,11 @@ export function attachWidth(title: string) {
 }
 /** 手順の番号で始まる行(手順図のラベルの1つの手順の始まり。分岐の枝は「⑤a」、並列のまとまりは「⑤-1」)。続く行はその手順の要点の文 */
 const STEP_HEAD = /^(?:[\u2460-\u2473]|\(\d+\))(?:[a-z]|-\d+)?/
-/** 要点の文を折り返す最小の幅。手順のラベルが短くても、要点の文が1語ずつの細い柱にならないように */
-const NOTE_MIN = rem(16)
+/**
+ * 要点の文を折り返す最小の幅。手順のラベルが短くても、要点の文が細い柱になって語の途中で折れないように
+ * (16rem では「0 / 未満」のように数と単位の間で折れた)
+ */
+const NOTE_MIN = rem(17)
 /**
  * 手順の行を折り返した続きの行の頭に付ける印。要点の文の行(細い字)と分け、手順の行と同じ太さで描く。
  * 配置の前に capSteps が入れるので、測る(labelLines)のと描く(ElkEdge)のとで同じ行になる
@@ -429,8 +444,11 @@ function wrapStep(line: string, cap: number): string[] {
   if (cur.trim()) out.push(cur.trimEnd())
   return out.map((l, i) => (i ? STEP_CONT + l : l))
 }
-/** 列の幅に等倍で入らない手順図で、手順の行を折る幅。要点の文を折る幅(NOTE_MIN)とそろえ、1つの手順の箱の幅を一定にする */
-const STEP_CAP = NOTE_MIN
+/**
+ * 列の幅に等倍で入らない手順図で、手順の行を折る幅。手順の行は短い句なので、要点の文を折る幅(NOTE_MIN)より狭くてよい
+ * (広げると、列に入れるために折った図が広がる)
+ */
+const STEP_CAP = rem(16)
 /**
  * 手順の行が STEP_CAP より長い線のラベルを折り返したスペック。どの配置でも列の幅を越える手順図だけに使う
  * (部品の幅は列に合わせる: 長い条件の札が付いた手順の行1つで、図が列からはみ出して切れるため)。折る必要がなければ同じスペックを返す
@@ -1488,7 +1506,10 @@ function ElkEdge({ id, data, markerEnd, markerStart }: EdgeProps<Edge<EdgeData>>
               data-edge={id}
               data-back={data.back || undefined}
               className={cn(
-                "nodrag nopan pointer-events-auto absolute rounded-sm border border-line-2 bg-panel text-center text-fine font-medium whitespace-nowrap text-muted-foreground",
+                "nodrag nopan pointer-events-auto absolute rounded-sm border border-line-2 bg-panel text-fine font-medium whitespace-nowrap text-muted-foreground",
+                // 1行のラベルは真ん中に、要点の文などで複数行になる手順は左に揃える(真ん中に揃えると、折った行の頭がばらつき読みにくい)。
+                // 箱の幅は一番長い行 + LABEL_PAD_X なので、左の余白はその半分(縁の 1px を除く)
+                st.lines.length > 1 ? "pl-[calc(0.5rem-1px)] text-left" : "text-center",
                 data.removed && STRUCK,
                 (st.on ?? data.state === "on") && "border-primary-ring bg-primary-soft text-primary",
                 // 見落とすと困る手順は、いまの手順として光らせているとき以外は印の色にする(再生していない図で、線ごと光っていても見分けられるように)

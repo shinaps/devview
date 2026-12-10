@@ -2228,8 +2228,16 @@ export function validate(raw: unknown): Validation {
           need(false, at, `「${old}」はなくなりました。\`\`\`devview の後ろには ID だけを書きます(部品は ID の種類で決まります)。全体の構成図は components、全テーブルの ER 図は tables、一覧は ${Object.keys(LIST_KINDS).join(" / ")} と書きます`)
           continue
         }
-        // 小文字の語だけなら、種類の名前のつもりのことが多い。書ける種類を添える
-        b.ids.forEach((id) => need(all.has(id) || focusIds.has(id), at, /^[a-z]+$/.test(id) ? `参照 "${id}" がありません(種類の名前として書けるのは components / tables / assumptions / ${Object.keys(LIST_KINDS).join(" / ")})` : `参照 "${id}" がありません`))
+        // 小文字の語だけなら、種類の名前のつもりのことが多い。書ける種類を添える。
+        // 種類の名前を ID と並べたとき(`devview E-1 tables`)は、種類の名前は1つだけで書くものなので、別の囲みに分けるよう案内する
+        const kinds = ["components", "tables", "assumptions", ...Object.keys(LIST_KINDS)]
+        b.ids.forEach((id) =>
+          need(
+            all.has(id) || focusIds.has(id),
+            at,
+            kinds.includes(id) ? `\`${id}\` は種類の名前なので、ID と並べて書けません。別の \`\`\`devview ${id}\`\`\` に分けてください` : /^[a-z]+$/.test(id) ? `参照 "${id}" がありません(種類の名前として書けるのは ${kinds.join(" / ")})` : `参照 "${id}" がありません`,
+          ),
+        )
       }
       if (b.type === "arch" && b.inline !== undefined) {
         const r = parseInlineArch(b.inline)

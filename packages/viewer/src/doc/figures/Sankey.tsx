@@ -145,16 +145,19 @@ export function Sankey({ f }: { f: S }) {
             const x1 = x(b.l.to)
             const mx = (x0 + x1) / 2
             const on = hot === null || hot === b.l.from || hot === b.l.to || hot === `${i}`
+            // 帯は上下の縁の曲線で囲んだ面で塗る。太い線(stroke)で描くと、太さが線に垂直にとられ、傾いた所で隣の帯と重なり、
+            // 半透明の重なりが濃い筋になる。縁の曲線は隣の帯と同じ式なので、隣とは重ならず隙間もできない
+            const t = Math.max(1, b.w) / 2
+            const edge = (d: number) => `${mx},${b.y0 + d} ${mx},${b.y1 + d}`
             return (
               <path
                 key={i}
                 data-sankey-link={`${b.l.from}→${b.l.to}`}
                 data-value={b.l.value}
-                d={`M${x0},${b.y0}C${mx},${b.y0} ${mx},${b.y1} ${x1},${b.y1}`}
-                fill="none"
-                stroke={bandColor(b.l)}
-                strokeOpacity={on ? 0.4 : 0.12}
-                strokeWidth={Math.max(1, b.w)}
+                data-width={2 * t}
+                d={`M${x0},${b.y0 - t}C${edge(-t)} ${x1},${b.y1 - t}L${x1},${b.y1 + t}C${mx},${b.y1 + t} ${mx},${b.y0 + t} ${x0},${b.y0 + t}Z`}
+                fill={bandColor(b.l)}
+                fillOpacity={on ? 0.4 : 0.12}
                 onPointerEnter={(e) => {
                   setHot(`${i}`)
                   show(
@@ -202,9 +205,12 @@ export function Sankey({ f }: { f: S }) {
             const lb = labelOf.get(n)!
             const top = yc(n) - lh(n) / 2
             const tx = x(n) + NODE_W + LABEL_PAD
-            // 帯の上に重なっても読めるよう、文字の周りを面の色で縁取る
+            // 帯の上に重なっても読めるよう、文字の周りを、文字の後ろにある色で縁取る。棒の右から出る帯の上なら、その帯の色(半透明の帯を面に重ねた色)、
+            // 帯がなければ面の色。いつも面の色で縁取ると、ダークでは帯の上に暗い縁が浮いて、文字が灰色ににじんで見える
+            const under = bands.find((b) => b.l.from === n && Math.abs(b.y0 - yc(n)) <= b.w / 2)
+            const halo = under ? `color-mix(in srgb, ${bandColor(under.l)} 40%, var(--color-panel))` : "var(--color-panel)"
             return (
-              <g key={n} data-sankey-label={n} className="pointer-events-none [paint-order:stroke] stroke-panel [stroke-linejoin:round] [stroke-width:4px]">
+              <g key={n} data-sankey-label={n} className="pointer-events-none [paint-order:stroke] [stroke-linejoin:round] [stroke-width:4px]" style={{ stroke: halo }}>
                 <Lines lines={lb.name} x={tx} y={top + LINE / 2} className="fill-ink text-sm font-medium" />
                 <Lines lines={lb.value} x={tx} y={top + LINE / 2 + lb.name.length * LINE} className="fill-muted-foreground text-sm tabular-nums" />
               </g>

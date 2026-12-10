@@ -1,1 +1,1 @@
-{"specVersion": "0.1", "feature": {"id": "diff-fit", "title": "差分の変わった所まで動かす", "summary": "行の後ろの方が変わった差分と、見出しごとに変わった所の位置が違う差分。", "updated": "2026-12-10"}}
+{"specVersion": "0.1", "feature": {"id": "diff-fit", "title": "差分の折り返し", "summary": "長い SQL・足しただけの見出し・離れた見出しのある差分。", "updated": "2026-12-10"}}

@@ -2,6 +2,7 @@ import { ganttSchedule, ganttShown, type Gantt as GanttData, type GanttStatus } 
 import { CircleAlert, CircleCheck, CircleDashed, CircleDot, UserRound } from "lucide-react"
 import { useId, useMemo, useRef } from "react"
 import { Markdown } from "../components/Markdown"
+import { HScroll } from "../components/parts"
 import { FONT, rem, textWidth, useFontsVersion } from "../lib/measure"
 import { cn } from "../lib/utils"
 import { useBoxWidth, useRowCenters } from "./laneKit"
@@ -18,6 +19,8 @@ const DAY_TICKS = rem(1.5)
 /** 名前の列の幅の上限。長い名前は折り返す(省略しない) */
 const LABEL_MAX = rem(15)
 const LABEL_MIN = rem(8)
+/** マイルストーンの菱形の中心から左右の角まで(size-3.5 の四角を45度回した対角線の半分) */
+const DIAMOND = (rem(0.875) * Math.SQRT2) / 2
 
 /** 状態の印。色だけに頼らず、形の違うアイコンで見分ける(済みは ✓、作業中は点、未着手は破線の丸、遅れは !) */
 const STATUS: Record<GanttStatus, { label: string; icon: typeof CircleCheck; text: string }> = {
@@ -97,7 +100,9 @@ export function Gantt({ gantt }: { gantt: GanttData }) {
   // 目盛りの帯: 上から月の名前・今日の札・日の目盛り
   const head = rem(4.25)
   return (
-    <figure ref={box} data-gantt className="overflow-x-auto rounded-xl border border-line bg-panel px-4 py-3">
+    <figure ref={box} data-gantt className="rounded-xl border border-line bg-panel px-4 py-3">
+      {/* 長い計画は横に送る。続きのある端をぼかし(差分と同じ)、切れているのではなく送れることを示す。左のぼかしは留めた名前の列の右に置く */}
+      <HScroll left={labelW}>
       <div ref={grid} className="relative grid text-sm" style={{ gridTemplateColumns: `${labelW}px ${tlW}px`, gridTemplateRows: `${head}px repeat(${rows.length}, minmax(2.25rem, auto))` }}>
         <div className="sticky left-0 z-20 bg-panel" />
         {/* 目盛り: 上の段に月、下の段に日(か週の頭・月の頭) */}
@@ -141,8 +146,9 @@ export function Gantt({ gantt }: { gantt: GanttData }) {
               const y1 = j === undefined ? undefined : rowY(j)
               const y2 = rowY(i)
               if (!a || !b || y1 === undefined || y2 === undefined) return null
-              const x1 = x(a.to)
-              const x2 = x(b.from) - (gantt.tasks[i].milestone ? rem(0.5) : 0)
+              // マイルストーンの菱形(size-3.5 を45度回した、中心から角まで約 10px)には、矢印の先も出る線も重ねない。菱形の手前で止め、菱形の右の角から出す
+              const x1 = x(a.to) + (gantt.tasks[j!].milestone ? DIAMOND : 0)
+              const x2 = x(b.from) - (gantt.tasks[i].milestone ? DIAMOND + 2 : 0)
               // 前の作業の終わりから少し右へ出て、次の行の上の縁まで下り、次の作業の始まりの左から入る
               const mid = y2 - (y2 > y1 ? rem(1.125) : -rem(1.125))
               return <path key={`${i}-${n}`} data-gantt-dep d={`M${x1},${y1} h6 V${mid} H${Math.min(x2, x1 + 6) - 6} V${y2} H${x2 - 1}`} fill="none" stroke="var(--color-edge)" strokeWidth={1.25} markerEnd={`url(#${arrowId})`} />
@@ -158,6 +164,7 @@ export function Gantt({ gantt }: { gantt: GanttData }) {
           </div>
         )}
       </div>
+      </HScroll>
     </figure>
   )
 }

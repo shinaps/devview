@@ -1,8 +1,9 @@
 import type { FigureNode } from "@shinaps/devview-schema"
-import { useLayoutEffect, useRef, useState } from "react"
+import { Fragment, useLayoutEffect, useRef, useState } from "react"
 import { cssWidth, FONT, rem, useFontsVersion } from "../../lib/measure"
 import { cn } from "@/lib/utils"
 import { HScroll } from "@/components/parts"
+import { chunks } from "../ArchCanvas"
 import { color, FRAME, useWidth } from "./common"
 
 const leaves = (n: FigureNode): number => (n.children.length ? n.children.reduce((a, c) => a + leaves(c), 0) : 1)
@@ -70,6 +71,20 @@ export function MindMap({ root }: { root: FigureNode }) {
   const widthR = need(right).map(fit)
   const widthL = need(left).map(fit)
   const rootMax = fit(cols[0])
+  // 葉(子のない箱)は、その側の空いた幅まで広げる(段の幅で折ると「確認メールをすぐ送/る」のように1字だけ落ちる)。
+  // 葉の右(左の枝は左)にはその枝より深い段の箱がないので、より深い段の幅も使える。列に余りがあれば、葉の足りない側に配る
+  const oneLine = (n: FigureNode) => cssWidth(n.name, FONT.sm, 400) + NODE_CHROME
+  const deeper = (ws: number[], d: number) => ws.slice(d).reduce((a, w) => a + (w ? w + BRANCH_GAP : 0), 0) - BRANCH_GAP
+  const leafNeed = (ns: FigureNode[], ws: number[], d = 1): number =>
+    Math.max(0, ...ns.map((n) => (n.children.length ? leafNeed(n.children, ws, d + 1) : d > 1 ? oneLine(n) - deeper(ws, d) : 0)))
+  const slack = Math.max(0, room - rootMax - [...widthR, ...widthL].reduce((a, w) => a + (w || 0), 0))
+  const [needR, needL] = [leafNeed(right, widthR), leafNeed(left, widthL)]
+  const share = needR + needL > slack ? slack / (needR + needL) : 1
+  const extra = { right: needR * share, left: needL * share }
+  const leafMax = (n: FigureNode, level: number, side: "left" | "right") => {
+    const ws = side === "left" ? widthL : widthR
+    return Math.max(ws[level], Math.min(oneLine(n), deeper(ws, level) + extra[side]))
+  }
   const nodeMax = Math.max(...widthR.filter(Boolean), ...widthL.filter(Boolean), rootMax)
   const inner = useRef<HTMLDivElement>(null)
   const [paths, setPaths] = useState<{ d: string; c: string; key: string }[]>([])
@@ -98,7 +113,7 @@ export function MindMap({ root }: { root: FigureNode }) {
     const ro = new ResizeObserver(draw)
     ro.observe(el)
     return () => ro.disconnect()
-  }, [root, nodeMax])
+  }, [root, nodeMax, W])
   const branch = (n: FigureNode, id: string, parent: string, c: string, level: number, side: "left" | "right") => (
     <div key={id} className={cn("flex items-center", side === "left" && "flex-row-reverse")} style={{ gap: BRANCH_GAP }}>
       <div
@@ -107,14 +122,16 @@ export function MindMap({ root }: { root: FigureNode }) {
         data-mind-parent={parent}
         data-mind-color={c}
         className={cn(
-          "shrink-0 rounded-md border bg-panel px-2.5 py-1 text-sm leading-snug [overflow-wrap:anywhere]",
+          // 折るときは文節で折る: 字の間では折らず(keep-all)、文節の切れ目(chunks。図のラベルと同じ区切り)に置いた <wbr> でだけ折る。
+          // 1つの文節が箱より長いときだけ字の間で折る(overflow-wrap)。ブラウザの auto-phrase は「満席の / ときキャンセル待ちを」のように区切りが粗い
+          "shrink-0 rounded-md border bg-panel px-2.5 py-1 text-sm leading-snug [word-break:keep-all] [overflow-wrap:anywhere]",
           level === 1 ? "border-2 font-medium text-ink" : "border-line text-ink",
           // 左の枝も字は左揃え(箱は右に寄せる)。右揃えにすると、折り返した行の頭が揃わず読みにくい
           "text-left",
         )}
-        style={{ maxWidth: (side === "left" ? widthL : widthR)[level], ...(level === 1 ? { borderColor: c } : {}) }}
+        style={{ maxWidth: level > 1 && !n.children.length ? leafMax(n, level, side) : (side === "left" ? widthL : widthR)[level], ...(level === 1 ? { borderColor: c } : {}) }}
       >
-        {n.name}
+        <Phrases text={n.name} />
       </div>
       {n.children.length > 0 && (
         <div className={cn("flex flex-col gap-2", side === "left" ? "items-end" : "items-start")}>{n.children.map((k, i) => branch(k, `${id}.${i}`, id, c, level + 1, side))}</div>
@@ -133,14 +150,24 @@ export function MindMap({ root }: { root: FigureNode }) {
           ))}
         </svg>
         {left.length > 0 && <div className="flex flex-col items-end gap-3">{left.map((c, i) => branch(c, `l${i}`, "root", color(right.length + i), 1, "left"))}</div>}
-        <div data-mind-node data-mind-id="root" className="relative shrink-0 rounded-lg border-2 border-primary bg-primary-soft px-3.5 py-2 text-center text-base leading-snug font-semibold text-ink [overflow-wrap:anywhere]" style={{ maxWidth: rootMax }}>
-          {root.name}
+        <div data-mind-node data-mind-id="root" className="relative shrink-0 rounded-lg border-2 border-primary bg-primary-soft px-3.5 py-2 text-center text-base leading-snug font-semibold text-ink [word-break:keep-all] [overflow-wrap:anywhere]" style={{ maxWidth: rootMax }}>
+          <Phrases text={root.name} />
         </div>
         {right.length > 0 && <div className="flex flex-col items-start gap-3">{right.map((c, i) => branch(c, `r${i}`, "root", color(i), 1, "right"))}</div>}
       </div>
       </HScroll>
     </figure>
   )
+}
+
+/** 文節の切れ目に折ってよい印(<wbr>)をはさんだ文字。親を keep-all にして、字の間では折らせない */
+function Phrases({ text }: { text: string }) {
+  return chunks(text).map((c, i) => (
+    <Fragment key={i}>
+      {i > 0 && <wbr />}
+      {c}
+    </Fragment>
+  ))
 }
 
 /** WBS の1段目の列の幅の下限。これより狭くなるなら横に送る(縮小しない) */
