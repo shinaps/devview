@@ -94,6 +94,18 @@ spec.flows.push({
     { from: "api", to: "web", label: "登録済みを返す", type: "return" },
   ],
 })
+// 並列の手順(parallel)の見本も、カタログでだけ足す。写真を消すとき、原本と行を同時に消し、両方が済んでから返す
+spec.flows.push({
+  id: "F-12",
+  title: "写真を消す",
+  participants: ["web", "api", "files", "db"],
+  steps: [
+    { from: "web", to: "api", label: "削除を頼む" },
+    { from: "api", to: "files", label: "原本を消す", parallel: true, say: "2つの削除は同時に始めます。" },
+    { from: "api", to: "db", label: "行を消す", parallel: true },
+    { from: "api", to: "web", label: "2つが済んだら 204 を返す", type: "return" },
+  ],
+})
 // API の変更前と変更後(版を上げたパス・型の変更・改名)の見本も、カタログでだけ足す
 spec.endpoints.push({
   id: "E-10",

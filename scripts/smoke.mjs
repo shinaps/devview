@@ -1299,9 +1299,14 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
               const fr = f.getBoundingClientRect()
               const top = Math.min(...ns.map((n) => n.top))
               const bottom = Math.max(...ns.map((n) => n.bottom))
-              const cx = (Math.min(...ns.map((n) => n.left)) + Math.max(...ns.map((n) => n.right))) / 2
+              const left = Math.min(...ns.map((n) => n.left))
+              const right = Math.max(...ns.map((n) => n.right))
+              const cx = (left + right) / 2
               const dy = bottom - top <= fr.height ? Math.abs((top + bottom) / 2 - (fr.top + fr.bottom) / 2) : top >= fr.top && top <= fr.top + 64 ? 0 : Math.abs(top - fr.top)
-              return Math.max(Math.abs(cx - (fr.left + fr.right) / 2), dy)
+              // 自動で横に流す配置を選び、幅が枠に入らない図は、左端(入口の側)から見せる
+              const wideLeft = o.querySelector("[data-layout]")?.dataset.layout === "RIGHT" && right - left > fr.width
+              const dx = wideLeft ? (left >= fr.left - 1 && left - fr.left <= 80 ? 0 : Math.abs(left - fr.left)) : Math.abs(cx - (fr.left + fr.right) / 2)
+              return Math.max(dx, dy)
             })
           let gap = null
           if (kind === "arch" && !(await until(async () => (gap = await off()) !== null && gap < 3, 4000))) failures.push(`spec ${s} ${name} ${scheme} 構成図を大きく見ると、図の中心が枠の中心から ${gap === null ? "?" : Math.round(gap)}px ずれる`)
@@ -1951,7 +1956,11 @@ const checkArchFit = async ([file, width, height]) => {
     //   隣の線と1本に見える 15px 未満(9周目の cost の 13px)と、重なって1本になる線は失敗にする。同じ部品へ入る線どうしは、行き先が同じなので取り違えても困らない
     // - 線は、線の端でない部品の辺に沿って近く(16px 未満)を長く(300px より。部品1つ分を越えて)走らない(部品の枠の一部に見え、どこへ行く線か追えない)
     // - 長い線(900px より)には、出発点の近く(320px 以内)にもラベルがある(行き先の手前のラベルまで、線を目で追わなくてよい)
-    const lines = await arch.evaluate((a) => {
+    // 線の集まる部品(ハブ。6本以上)から出る長い線は、出発点の近くに写しを置かない(ハブの周りに写しが並ぶと線が倍に見える)
+    const degree = {}
+    for (const k of spec.connections ?? []) for (const id of new Set([k.from, k.to])) degree[id] = (degree[id] ?? 0) + 1
+    const hubNames = (spec.components ?? []).filter((c) => (degree[c.id] ?? 0) >= 6).map((c) => c.name)
+    const lines = await arch.evaluate((a, hubNames) => {
       const bad = []
       const vp = a.querySelector(".react-flow__viewport").style.transform
       const zoom = Number(/scale\(([\d.]+)\)/.exec(vp)?.[1] ?? 1)
@@ -2002,13 +2011,13 @@ const checkArchFit = async ([file, width, height]) => {
       const labels = [...a.querySelectorAll(".react-flow__edgelabel-renderer [data-edge]")].map((l) => ({ edge: l.dataset.edge, r: l.getBoundingClientRect() }))
       for (const e of edges) {
         // 手順のラベル(番号つき)は手順ごとの箱なので写さない(手順図は手順の番号で線を追える)
-        if (e.len <= 900 || !/: /.test(e.name) || /: (?:[①-⑳]|\(\d+\))/.test(e.name)) continue
+        if (e.len <= 900 || !/: /.test(e.name) || /: (?:[①-⑳]|\(\d+\))/.test(e.name) || hubNames.some((n) => e.name.startsWith(`${n} → `))) continue
         const s = e.pts[0]
         const near = labels.some((l) => l.edge === e.id && Math.hypot(l.r.left + l.r.width / 2 - s.x, l.r.top + l.r.height / 2 - s.y) < 320 * zoom)
         if (!near) bad.push(`長い線「${e.name}」(${Math.round(e.len)}px)の出発点の近くにラベルがない`)
       }
       return [...new Set(bad)]
-    })
+    }, hubNames)
     for (const b of lines) failures.push(`${tag} ${b}`)
     // ハブを中心にした図(saga-bus: 9周目の saga。注文イベントに4つのサービスが発行・購読する)の高さの上限。箱は 256px 以上なので列には2つずつしか並ばず、
     // 部品9つのゾーンと上下の外部の帯で7段が下限になる。段の間を線の束で広げすぎていないか(1段が 270px を超えないか)を見る
@@ -2108,6 +2117,11 @@ const checkArchOrder = async (file) => {
   const ov = page.locator("[data-overlay]")
   await ov.locator(".react-flow__node-comp").first().waitFor({ timeout: 10000 }).catch(() => {})
   await until(() => ov.evaluate((o) => !o.querySelector(".react-flow.invisible")), 5000)
+  // 自動は、文書の中の縦の配置で全体が入らない図に横を選ぶことがある。並びを見比べるのは縦を選んだときの配置
+  if ((await ov.locator("[data-layout]").first().getAttribute("data-layout")) === "RIGHT") {
+    await ov.locator('[data-orient="down"]').click()
+    await until(async () => (await ov.locator("[data-layout]").first().getAttribute("data-layout")) !== "RIGHT" && (await ov.evaluate((o) => !o.querySelector(".react-flow.invisible"))), 5000)
+  }
   const big = await read(ov)
   const ids = Object.keys(inline.comps)
   const sign = (v) => (Math.abs(v) < 8 ? 0 : Math.sign(v))
@@ -2156,9 +2170,33 @@ const checkOrient = async () => {
   await page.goto(base + "hub.html")
   const arch = page.locator('main [data-block="arch"]').first()
   await arch.locator(".react-flow__node-comp").first().waitFor({ timeout: 10000 }).catch(() => {})
+  // 長い線のラベルの写し(data-head)は、線の集まる部品(6本以上)のそばには置かない(写しが並ぶと線の本数が倍に見える)
+  await until(() => arch.evaluate((a) => !a.querySelector(".react-flow.invisible")), 5000)
+  const hubSpec = JSON.parse(readFileSync(join(root, "scripts/fixtures/hub.json"), "utf8"))
+  const degree = {}
+  for (const k of hubSpec.connections) for (const id of new Set([k.from, k.to])) degree[id] = (degree[id] ?? 0) + 1
+  const nearHub = await arch.evaluate((a, degree) => {
+    const boxes = [...a.querySelectorAll(".react-flow__node-comp [data-ref]")].map((n) => ({ id: n.getAttribute("data-ref"), r: n.getBoundingClientRect() }))
+    const gap = (r, q) => Math.hypot(Math.max(0, q.left - r.right, r.left - q.right), Math.max(0, q.top - r.bottom, r.top - q.bottom))
+    return [...a.querySelectorAll("[data-head]")].flatMap((h) => {
+      const r = h.getBoundingClientRect()
+      const near = boxes.reduce((b, x) => (gap(r, x.r) < gap(r, b.r) ? x : b))
+      return (degree[near.id] ?? 0) >= 6 ? [`${h.textContent}(${near.id})`] : []
+    })
+  }, degree)
+  if (nearHub.length) fail(`線の集まる部品のそばに、長い線のラベルの写しが出る(${nearHub.join(" / ")})`)
   await open(arch)
+  // 自動: hub は文書の中の縦の配置では全体が等倍で入らず、横のほうが画面の縦横の比に合うので、最初から横を選ぶ
+  // (縦のまま開くと、縮めて横に組み替わるころには文字が読めない)。横でも全体は入らないので、等倍で左端から見せる
+  const auto = await read()
+  if (auto.pressed !== "auto" || auto.layout !== "RIGHT") fail(`大きく見る画面の自動が、縦に長い hub で最初から横を選ばない(${auto.pressed ?? "切り替えがない"}・${auto.layout})`)
+  if (Math.abs(auto.s - 1) > 0.01) fail(`自動で横を選んだ最初の表示が等倍でない(倍率 ${auto.s})`)
+  if (auto.r.l < auto.f.l || auto.r.l - auto.f.l > 80) fail(`自動で横を選んだ図が左端から始まらない(枠の左から ${Math.round(auto.r.l - auto.f.l)}px)`)
+  await ov.locator('[data-orient="down"]').click()
+  await until(async () => (await read()).layout !== "RIGHT", 5000)
+  await settle()
   const down = await read()
-  if (down.pressed !== "auto" || down.layout === "RIGHT") fail(`大きく見る画面の既定が自動(縦から始まる)でない(${down.pressed ?? "切り替えがない"}・${down.layout})`)
+  if (down.layout === "RIGHT") fail("縦を選んでも縦の配置にならない")
   await ov.locator('[data-orient="right"]').click()
   await until(async () => (await read()).layout === "RIGHT", 5000)
   await settle()
@@ -2237,6 +2275,39 @@ const checkOrient = async () => {
     if (r.x < -1) sent = true
   }
   if (!sent) fail("横の手順図で、次へで進めても右の外の手順へ横に送られない")
+  // 縦の大きく見る画面で続きの図を再生: いまの手順の図の場所が送られ、光っている手順のラベルと吹き出しが図の場所に見える。
+  // 吹き出しは図の枠の中に収まり、部品をほとんど隠さない(隠すのは2割まで)
+  await ov.locator('[data-orient="down"]').click()
+  await until(async () => (await read()).layout !== "RIGHT", 5000)
+  await settle()
+  const total = Number(/\/\s*(\d+)/.exec(await ov.locator("[data-player] [data-pos]").innerText())?.[1] ?? 0)
+  let stagesSeen = new Set()
+  for (let k = 0; k < total; k++) {
+    await ov.locator('[data-player] button[aria-label="次へ"]').click()
+    let r
+    await until(async () => {
+      r = await ov.evaluate((o) => {
+        const cur = o.querySelector("[data-stage][data-current]")
+        if (!cur) return { ok: false, why: "いまの図がない" }
+        const box = o.querySelector("[data-stages]")?.getBoundingClientRect() ?? o.getBoundingClientRect()
+        const fr = cur.querySelector(".react-flow").getBoundingClientRect()
+        const vis = { l: Math.max(box.left, fr.left), r: Math.min(box.right, fr.right), t: Math.max(box.top, fr.top, 0), b: Math.min(box.bottom, fr.bottom, innerHeight) }
+        const inV = (q) => q.left >= vis.l - 1 && q.right <= vis.r + 1 && q.top >= vis.t - 1 && q.bottom <= vis.b + 1
+        const ls = [...cur.querySelectorAll(".react-flow__edgelabel-renderer > [data-on], .react-flow [data-loop][data-on]")].map((e) => e.getBoundingClientRect())
+        const bub = cur.querySelector("[data-bubble] > div")?.getBoundingClientRect()
+        if (!ls.length || !bub) return { ok: false, why: "光るラベルか吹き出しがない" }
+        const hidden = ls.filter((q) => !inV(q)).length
+        const ov = (q) => (Math.max(0, Math.min(bub.right, q.right) - Math.max(bub.left, q.left)) * Math.max(0, Math.min(bub.bottom, q.bottom) - Math.max(bub.top, q.top))) / (q.width * q.height)
+        const cover = Math.max(0, ...[...cur.querySelectorAll(".react-flow__node-comp")].map((n) => ov(n.getBoundingClientRect())))
+        const why = hidden ? `光るラベル ${hidden} 個が図の場所に見えない` : !inV(bub) ? "吹き出しが図の場所に見えない" : cover > 0.2 ? `吹き出しが部品の ${Math.round(cover * 100)}% を隠す` : ""
+        return { ok: !why, why, stage: cur.getAttribute("data-stage") }
+      })
+      return r.ok
+    }, 4000)
+    if (!r.ok) fail(`縦の大きく見る画面の手順 ${k + 1} で、${r.why}`)
+    stagesSeen.add(r.stage)
+  }
+  if (stagesSeen.size < 2) fail(`縦の大きく見る画面で、続きの図をまたいで再生できていない(${[...stagesSeen].join(" ")})`)
   await ctx.close()
 }
 
@@ -2301,6 +2372,8 @@ const checkZoomRelayout = async () => {
   await until(() => ov.evaluate((o) => !!o.querySelector(".react-flow__node-comp") && !o.querySelector(".react-flow.invisible")), 8000)
   await ov.locator('[data-orient="down"]').click()
   const big = ov.locator("[data-layout]")
+  // 自動は hub に横を選んで開くので、縦に組み直すのを待ってから測る
+  await until(async () => (await big.evaluate((f) => f.dataset.layout)) !== "RIGHT", 5000)
   const before = await big.evaluate((f) => f.dataset.layout)
   await wheelZoom(big, 30)
   await page.waitForTimeout(800)
@@ -3199,8 +3272,11 @@ const checkFlowFollow = async (file, id, width) => {
   await ctx.close()
 }
 
-// 分岐の枝の続き・終わり・新規の手順・説明のホバー(請求書の IDOR の材料):
-// - 枝の続き(⑦a)のラベルにも枝の条件の札があり、枝の終わり(⑥b)には「終わり」の札がある
+// 分岐の枝の続き・終わり・新規の手順・説明のホバー・並列(請求書の IDOR の材料):
+// - 枝の条件の札は枝の頭(⑥a・⑥b)にだけあり、枝の続き(⑦a)にはない。枝の終わり(⑥b)には「終わり」の札がある
+// - 数(count)のある部品の名前の「×N」は、手順図でも1回だけ出る
+// - 並列の手順(F-2)は同じ番号の -1・-2 で「並列」の札を持ち、再生では1つの場面で同時に光り、吹き出しは並列と分かる
+// - 枝・並列を並べる吹き出しの番号の丸は、どれも同じ見た目(1つだけ塗ると、それだけがいまの手順に見える)
 // - 新規の手順のラベルには新規のピルがある
 // - 枝の続きの場面の吹き出しは、枝の続きと分かる
 // - must でない手順の説明(say)は、ラベルに指を置くと吹き出しで出る
@@ -3223,10 +3299,12 @@ const checkFlowContinue = async () => {
   )
   const loops = await flow.evaluate((f) => Object.fromEntries([...f.querySelectorAll(".react-flow [data-loop]")].map((l) => [l.getAttribute("data-loop"), { cond: l.querySelector("[data-cond-tag]")?.textContent ?? "", end: !!l.querySelector("[data-end-tag]"), pill: l.querySelector("[data-slot=badge]")?.textContent ?? "" }])))
   let cont = false
+  const { cont: conts } = flowScenes(steps)
   steps.forEach((s, i) => {
     const l = labels[nums[i]] ?? loops[nums[i]]
     if (!l) return fail(`手順 ${nums[i]} のラベルがない`)
-    if (s.when && l.cond !== s.when) fail(`枝の手順 ${nums[i]} のラベルに条件の札「${s.when}」がない(${l.cond})`)
+    if (s.when && !conts[i] && l.cond !== s.when) fail(`枝の頭 ${nums[i]} のラベルに条件の札「${s.when}」がない(${l.cond})`)
+    if (conts[i] && l.cond) fail(`枝の続き ${nums[i]} のラベルに条件の札「${l.cond}」が出る(札は枝の頭にだけ)`)
     if (!!s.end !== l.end) fail(`手順 ${nums[i]} の「終わり」の札が end と合わない`)
     if (s.change && !l.pill) fail(`${s.change} の手順 ${nums[i]} のラベルに区分のピルがない`)
     if (s.when && steps.slice(0, i).some((x) => x.when === s.when)) cont = true
@@ -3242,6 +3320,49 @@ const checkFlowContinue = async () => {
     return (await flow.locator("[data-bubble] [data-branch-cont]").count()) > 0
   }, 5000)
   if (!said) fail(`枝の続きの手順 ${k + 1} の吹き出しに、枝の続きと出ない`)
+  // 数のある部品の名前の「×N」は1回だけ(手順図は組み立てたスペックをもう一度組み立てるので、2回付きやすい)
+  const counted = spec.components.filter((c) => c.count)
+  const names = await page.locator("main").evaluate((m) => [...m.querySelectorAll(".react-flow__node-comp")].map((n) => n.textContent))
+  for (const c of counted) if (names.some((t) => t.split(`×${c.count}`).length > 2)) fail(`部品「${c.name}」の名前に ×${c.count} が2回付く`)
+  if (!counted.length || !names.some((t) => t.includes(`×${counted[0].count}`))) fail("材料に数のある部品がなく、×N を確かめられない")
+  // 枝を並べる場面の吹き出し: 番号の丸の見た目がそろう(戻りの手順と頼む手順が混ざっても)
+  const head = scenes.findIndex((sc) => sc.length > 1)
+  await player.locator(`[aria-label="手順 ${head + 1}"]`).click()
+  const badges = async (f) => {
+    let out = []
+    await until(async () => {
+      await ctx.clock.runFor(100)
+      out = await f.evaluate((x) => [...x.querySelectorAll("[data-bubble] [data-step-badge]")].map((b) => getComputedStyle(b).backgroundColor))
+      return out.length > 1
+    }, 5000)
+    return out
+  }
+  const bb = await badges(flow)
+  if (bb.length < 2 || new Set(bb).size > 1) fail(`枝を並べる吹き出しの番号の丸の見た目がそろわない(${bb.join(" / ")})`)
+  // 並列の手順(F-2)
+  const par = page.locator('main section[data-ref="F-2"]')
+  const psteps = spec.flows[1].steps
+  const pf = flowScenes(psteps)
+  const plabels = await par.evaluate((f) => Object.fromEntries([...f.querySelectorAll(".react-flow__edgelabel-renderer > [data-step]")].map((b) => [b.getAttribute("data-step"), !!b.querySelector("[data-par-tag]")])))
+  psteps.forEach((s, i) => {
+    if (s.parallel && !/-\d+$/.test(pf.nums[i])) fail(`並列の手順の番号が -1・-2 にならない(${pf.nums[i]})`)
+    if (!!s.parallel !== !!plabels[pf.nums[i]]) fail(`手順 ${pf.nums[i]} の「並列」の札が parallel と合わない`)
+  })
+  const pk = pf.scenes.findIndex((sc) => sc.length > 1)
+  if (pk < 0) fail("並列の手順が1つの場面にならない")
+  else {
+    const pplayer = par.locator("[data-player]")
+    if ((await pplayer.locator("[data-pos]").innerText()).trim() !== `${pf.scenes.length}手順`) fail(`並列を1つと数えた手順の数が出ない(${await pplayer.locator("[data-pos]").innerText()})`)
+    await pplayer.locator(`[aria-label="手順 ${pk + 1}"]`).click()
+    const lit = await until(async () => {
+      await ctx.clock.runFor(100)
+      return (await par.locator("[data-bubble] [data-par-head]").count()) > 0
+    }, 5000)
+    if (!lit) fail("並列の場面の吹き出しに、同時に進むと出ない")
+    const on = await par.evaluate((f) => [...f.querySelectorAll(".react-flow__edgelabel-renderer > [data-on]")].map((e) => e.getAttribute("data-step")).sort().join())
+    const want = pf.scenes[pk].map((i) => pf.nums[i]).sort().join()
+    if (on !== want) fail(`並列の場面で光る手順が場面と合わない(${on} / ${want})`)
+  }
   // must でない手順の説明: ラベルに指を置くと出る
   const i = steps.findIndex((s, j) => !s.must && s.say && s.from !== s.to && labels[nums[j]])
   const box = flow.locator(`.react-flow__edgelabel-renderer > [data-step="${nums[i]}"]`)
@@ -3545,8 +3666,26 @@ const checkFlowAlign = async (file, width) => {
       )
     await still(async () => JSON.stringify(await read()), 3000)
     const stages = await read()
+    // 手順図の部品とラベルは図の枠の中に収まる(列に入らない図は手順の行を折って収める。枠の外は切れて読めない)
+    const clipped = await sec.evaluate((f) =>
+      [...f.querySelectorAll(".react-flow")].flatMap((rf) => {
+        const fr = rf.getBoundingClientRect()
+        return [...rf.querySelectorAll(".react-flow__node-comp, .react-flow__edgelabel-renderer > [data-step]")].flatMap((n) => {
+          const q = n.getBoundingClientRect()
+          return q.left < fr.left - 1 || q.right > fr.right + 1 ? [n.getAttribute("data-step") ?? n.getAttribute("data-id")] : []
+        })
+      }),
+    )
+    if (clipped.length) fail(`${await sec.getAttribute("data-ref")} の手順図で、図の枠の左右からはみ出して切れる(${clipped.join(" ")})`)
     if (stages.length < 2) continue
     many++
+    // 続きの図の見出しの範囲: 1つの手順だけの図は「③」、複数なら「③〜⑤」(同じ番号を「③〜③」と並べない)
+    const caps = await sec.evaluate((f) => [...f.querySelectorAll("[data-stage-caption]")].map((c) => c.textContent.trim()))
+    for (const c of caps) {
+      const [a, b] = c.split("〜")
+      if (b !== undefined && a === b) fail(`${await sec.getAttribute("data-ref")} の続きの図の見出しが同じ番号の範囲(${c})`)
+    }
+    if (caps.length !== stages.length) fail(`${await sec.getAttribute("data-ref")} の続きの図に、見出しの範囲のない図がある(${caps.length} / ${stages.length})`)
     const rel = ([al, at, ab], [bl, bt, bb]) => (ab <= bt + 1 ? "上" : bb <= at + 1 ? "下" : al < bl ? "左" : "右")
     for (let i = 0; i < stages.length; i++)
       for (let j = i + 1; j < stages.length; j++) {

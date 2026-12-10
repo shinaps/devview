@@ -256,13 +256,14 @@ export const touchedByOthers = (b: Rect, i: number, segsOf: Rect[][]) => segsOf.
 /**
  * 背の高いラベル(2行以上: 手順の説明など)に自分以外の線が接する・くぐるとき、ラベルを横か自分の線に沿って少しずらし、線の当たらない所へ動かす。
  * 背の高い箱は線の束の間に置かれやすく、隣の線が箱の縁をなぞると、どの線の説明か読み違えるため。
- * 動かした先でも自分の線は箱を通る(線とラベルの対応を保つ)。部品・見出し・ゾーンの縁・ほかのラベルにも重ならない所だけにする。動かせなければそのまま
+ * 動かした先でも自分の線は箱を通る(線とラベルの対応を保つ)。部品・見出し・ゾーンの縁・ほかのラベルにも重ならない所だけにする。動かせなければそのまま。
+ * always は、1行でも動かすラベル(手順図の手順のラベル)。番号つきの1行のラベルが平行な線の束にまたがると、どの線の手順か読み違えるため
  */
-export function nudgeLabels(boxes: (Rect | undefined)[], paths: Pt[][], obstacles: Rect[], tall: number): void {
+export function nudgeLabels(boxes: (Rect | undefined)[], paths: Pt[][], obstacles: Rect[], tall: number, always: (i: number) => boolean = () => false): void {
   const segsOf = paths.map(segRects)
   const touched = (b: Rect, i: number) => touchedByOthers(b, i, segsOf)
   boxes.forEach((b, i) => {
-    if (!b || b.h <= tall || !touched(b, i)) return
+    if (!b || (b.h <= tall && !always(i)) || !touched(b, i)) return
     const own = segsOf[i] ?? []
     const others = boxes.filter((o, j): o is Rect => !!o && j !== i)
     const ok = (c: Rect) => own.some((s) => overlap(s, c)) && !touched(c, i) && !obstacles.some((o) => overlap(o, c, 4)) && !others.some((o) => overlap(o, c, 4))

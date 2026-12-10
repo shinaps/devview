@@ -109,8 +109,9 @@ const byId = <T extends { id: string }>(xs: T[]) => new Map(xs.map((x) => [x.id,
 export function buildModel(given: Spec, file?: string): Model {
   // サービス(service)を書いて技術(tech)を書かなかった部品は、サービス名を技術として出す。
   // アイコンは、部品に書いた icon がなければ service の公式アイコン(利用者が取得してあるとき)
-  // 同じ形の部品の数(count)は名前の後ろに「×N」と添え、図・チップ・カードのどこでも1つの箱が N 個を表すと読めるようにする
-  const spec = { ...given, components: given.components.map((c) => ({ ...c, icon: compIcon(c), ...(c.count ? { name: `${c.name} ×${c.count}` } : {}), ...(!c.tech && c.service && SERVICES[c.service] ? { tech: SERVICES[c.service].name } : {}) })) }
+  // 同じ形の部品の数(count)は名前の後ろに「×N」と添え、図・チップ・カードのどこでも1つの箱が N 個を表すと読めるようにする。
+  // 名前に入れた count は外す: 手順図や部分の図は、組み立てたスペック(model.spec)の一部をもう一度 buildModel に通すので、残すと「×12 ×12」と2回付く
+  const spec = { ...given, components: given.components.map((c) => ({ ...c, icon: compIcon(c), ...(c.count ? { name: `${c.name} ×${c.count}`, count: undefined } : {}), ...(!c.tech && c.service && SERVICES[c.service] ? { tech: SERVICES[c.service].name } : {}) })) }
   const raw = new Map<string, { replacedBy?: string }>()
   const all = elements(spec)
   for (const e of all) raw.set(e.id, e.item)

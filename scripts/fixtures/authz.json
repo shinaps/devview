@@ -35,7 +35,8 @@
       "tech": "Hono",
       "zone": "app",
       "change": "modified",
-      "desc": "全ルートの手前で認可ポリシーを呼ぶようにした。"
+      "desc": "全ルートの手前で認可ポリシーを呼ぶようにした。",
+      "count": 4
     },
     {
       "id": "policy",
@@ -158,6 +159,43 @@
           "label": "請求書を返す",
           "type": "return",
           "when": "許可なら"
+        }
+      ]
+    },
+    {
+      "id": "F-2",
+      "title": "請求書を再送する",
+      "participants": [
+        "web",
+        "api",
+        "db",
+        "logs"
+      ],
+      "steps": [
+        {
+          "from": "web",
+          "to": "api",
+          "label": "POST /admin/invoices/:id/resend"
+        },
+        {
+          "from": "api",
+          "to": "db",
+          "label": "再送を記録する",
+          "parallel": true,
+          "say": "記録と監査ログは同時に書きます。"
+        },
+        {
+          "from": "api",
+          "to": "logs",
+          "label": "監査ログを書く",
+          "type": "async",
+          "parallel": true
+        },
+        {
+          "from": "api",
+          "to": "web",
+          "label": "両方が済んだら 202 を返す",
+          "type": "return"
         }
       ]
     }

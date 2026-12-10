@@ -362,6 +362,11 @@ const Step = z.object({
   say: doc(Text.optional(), "その手順の説明(1〜2文)。何が起きて、なぜそうするかを語るように書く。再生のときに図と一緒に出す"),
   when: doc(Text.optional(), "分岐の枝の条件(例: 上限内なら)。続けて書いた when のある手順は、どれか1つだけが起きる1つの分岐になり、⑤a・⑤b と同じ番号の枝で描かれる。枝は2つ以上、同じ from から。同じ when をもう一度書いた手順はその枝の続き(⑤a → ⑥a)。when のない手順に戻ると、終わっていない枝の合流"),
   end: doc(z.boolean().optional(), "その枝の流れがこの手順で終わるなら true(when のある手順の、その枝の最後に付ける)。図のラベルに「終わり」の札が付く"),
+  // 分岐(when)は「どれか1つ」、並列は「全部が同時に」。書き方をそろえ、続けて書いた手順をまとまりにする
+  parallel: doc(
+    z.boolean().optional(),
+    "同時に走る手順なら true(例: 3つのストアの削除を並列に始める)。続けて parallel を付けた手順(2つ以上、when なし)が1つの並列のまとまりになり、再生では同時に光り、⑤-1・⑤-2 と同じ番号に「並列」の札で描かれる。まとまりの次の parallel のない手順が合流(全部が済むのを待つ)",
+  ),
   /** 図では連続する同じストーリーのステップを帯でまとめる */
   story: doc(Id.optional(), "US-n"),
   change: Change.optional(),
@@ -369,17 +374,22 @@ const Step = z.object({
 })
 
 /**
- * フローの場面(再生の1こま)ごとの手順の番号(steps の位置)と、図に出す手順の番号(「⑤」「⑤a」)。
+ * フローの場面(再生の1こま)ごとの手順の番号(steps の位置)と、図に出す手順の番号(「⑤」「⑤a」「⑤-1」)。
  * 続けて書いた when のある手順(分岐のまとまり)は、どれか1つだけが起きる分岐なので、枝の頭(when ごとの最初の手順)を1つの場面にまとめ、同じ番号に a・b… を付けた枝にする。
  * 順に並べると、再生で両方が起きるように見え、いちばん大事な分かれ目が誤読されるため。
  * まとまりの中で同じ when をもう一度書いた手順はその枝の続きで、枝ごとに何番目の手順かで場面にする(⑤a・⑤b → ⑥a・⑥b、続きが1つの枝だけなら ⑥a だけ)。
  * 枝の文字は when の順に振るので、続きでも同じ枝は同じ文字になる。
- * tied は、その場面が前の場面と同じ分岐のまとまりか(続きの図に区切るとき、分岐のまとまりを2枚に分けない。枝の続きが別の図に飛ぶと、どの枝の続きか追えない)
+ * 続けて書いた parallel の手順(並列のまとまり)は、全部が同時に走るので1つの場面にし、同じ番号に -1・-2… を付ける。
+ * 枝の a・b と別の印にするのは、「どれか1つ」と「全部が同時に」を番号で取り違えないため。
+ * tied は、その場面が前の場面と同じ分岐のまとまりか(続きの図に区切るとき、分岐のまとまりを2枚に分けない。枝の続きが別の図に飛ぶと、どの枝の続きか追えない)。
+ * cont は手順ごとの、枝の続き(枝の頭でない when のある手順)か。条件の札は枝の頭にだけ付ける(続きの全部に同じ札が並ぶと、分岐でない手順まで分かれ目に読める)。
+ * par は手順ごとの、並列のまとまりの手順か
  */
-export function flowScenes(steps: { when?: string }[]): { scenes: number[][]; nums: string[]; tied: boolean[] } {
+export function flowScenes(steps: { when?: string; parallel?: boolean }[]): { scenes: number[][]; nums: string[]; tied: boolean[]; cont: boolean[]; par: boolean[] } {
   const scenes: number[][] = []
   const tied: boolean[] = []
   const letter: string[] = steps.map(() => "")
+  const cont: boolean[] = steps.map(() => false)
   for (const [a, b] of whenRuns(steps)) {
     if (b - a === 0) continue
     const keys: string[] = []
@@ -390,6 +400,7 @@ export function flowScenes(steps: { when?: string }[]): { scenes: number[][]; nu
       if (!count.has(w)) keys.push(w)
       depth.set(k, count.get(w) ?? 0)
       count.set(w, (count.get(w) ?? 0) + 1)
+      cont[k] = depth.get(k)! > 0
     }
     const deepest = Math.max(...depth.values())
     for (let d = 0; d <= deepest; d++) {
@@ -400,13 +411,33 @@ export function flowScenes(steps: { when?: string }[]): { scenes: number[][]; nu
     }
     if (keys.length > 1) for (let k = a; k < b; k++) letter[k] = String.fromCharCode(97 + keys.indexOf(steps[k].when ?? ""))
   }
-  // whenRuns は when のある手順の続きだけを返すので、ない手順を1つずつの場面として順に差し込む
+  const par: boolean[] = steps.map(() => false)
+  for (const [a, b] of parallelRuns(steps)) {
+    scenes.push(Array.from({ length: b - a }, (_, k) => a + k))
+    tied.push(false)
+    for (let k = a; k < b; k++) {
+      letter[k] = `-${k - a + 1}`
+      par[k] = true
+    }
+  }
+  // 分岐・並列のまとまりは場面にしたので、残りの手順を1つずつの場面として順に差し込む
   const order: { at: number; sc: number[]; tie: boolean }[] = scenes.map((sc, n) => ({ at: Math.min(...sc), sc, tie: tied[n] }))
-  steps.forEach((s, i) => !s.when && order.push({ at: i, sc: [i], tie: false }))
+  steps.forEach((s, i) => !s.when && !par[i] && order.push({ at: i, sc: [i], tie: false }))
   order.sort((x, y) => x.at - y.at)
   const nums: string[] = steps.map(() => "")
   order.forEach(({ sc }, n) => sc.forEach((i) => (nums[i] = `${stepMark(n + 1)}${letter[i]}`)))
-  return { scenes: order.map((o) => o.sc), nums, tied: order.map((o) => o.tie) }
+  return { scenes: order.map((o) => o.sc), nums, tied: order.map((o) => o.tie), cont, par }
+}
+/** parallel を付けた手順(when のないもの)が2つ以上続く範囲([始まり, 終わり) の組)。1つの範囲が1つの並列のまとまり */
+export function parallelRuns(steps: { when?: string; parallel?: boolean }[]): [number, number][] {
+  const out: [number, number][] = []
+  steps.forEach((s, i) => {
+    if (!s.parallel || s.when) return
+    const last = out[out.length - 1]
+    if (last && last[1] === i) last[1] = i + 1
+    else out.push([i, i + 1])
+  })
+  return out.filter(([a, b]) => b - a > 1)
 }
 /** when のある手順が続く範囲([始まり, 終わり) の組)。1つの範囲が1つの分岐のまとまり */
 export function whenRuns(steps: { when?: string }[]): [number, number][] {
@@ -1742,6 +1773,13 @@ export function validate(raw: unknown): Validation {
       if (b < f.steps.length && [...keys].every((w) => ended.has(w!))) need(false, `flows.${i}.steps.${b}`, `分岐の枝がすべて end で終わったあとに手順があります(どれかの枝の続きなら when を付け、合流するなら end を外してください)`)
     }
     f.steps.forEach((s, j) => s.end && need(!!s.when, `flows.${i}.steps.${j}.end`, `end は分岐の枝(when のある手順)の最後に付けます`))
+    // 並列は2つ以上の手順を同時に走らせる。分岐の枝の中には書けない(「どれか1つ」の中の「全部が同時に」は、番号と光り方で表せない)
+    const runs = parallelRuns(f.steps)
+    f.steps.forEach((s, j) => {
+      if (!s.parallel) return
+      need(!s.when, `flows.${i}.steps.${j}.parallel`, `parallel は分岐の枝(when のある手順)には付けられません`)
+      if (!s.when) need(runs.some(([a, b]) => j >= a && j < b), `flows.${i}.steps.${j}.parallel`, `並列(parallel)の手順が1つだけです。同時に走る手順を、parallel を付けて続けて2つ以上書いてください`)
+    })
   })
   spec.endpoints.forEach((e, i) => {
     need(comps.has(e.component), `endpoints.${i}.component`, `部品 "${e.component}" がありません`)

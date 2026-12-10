@@ -115,7 +115,12 @@ export function placeBubble(size: { w: number; h: number }, target: Rect, gap: n
     for (const v of o.marks ?? []) s += (3 * cut(r, v)) / Math.max(1, area(v))
     // 見出しは、ほかの部品(4)より重く、光っている線・部品(100)より軽く数える。少しでもかかると読めないので、わずかに触れる所も重く数える
     for (const v of o.titles ?? []) s += cut(r, v) > 0 ? 10 + (10 * cut(r, v)) / Math.max(1, area(v)) : 0
-    for (const v of o.others ?? []) s += (4 * cut(r, v)) / Math.max(1, area(v))
+    // ほかの部品の大半を隠すと、名前ごと読めず、図のその部分の流れが途切れる(枝・並列の場面の大きな吹き出しが、隣の部品を丸ごと隠していた)。
+    // 4分の3を超えて隠す分は、光っている線を少しまたぐより重く数える(線は一部が隠れてもたどれる)。そこまでは軽いまま(狭い図では、光っている部品の角にかかるより、暗い部品に半分ほどかかるほうがよい)
+    for (const v of o.others ?? []) {
+      const k = cut(r, v) / Math.max(1, area(v))
+      s += 4 * k + 40 * Math.max(0, k - 0.75)
+    }
     for (const l of o.softLines ?? []) s += inside(r, l) / Math.max(w, h)
     // 尾と指す要素の間に別の部品(across)が挟まると、吹き出しがその部品の説明に見える(離れた候補で起きる)。部品を少し隠すより重く数える
     const tx = p.side === "top" || p.side === "bottom" ? p.x + p.tail : p.side === "right" ? p.x : p.x + w
