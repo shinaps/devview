@@ -9,7 +9,8 @@ import { join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { crc32, gzipSync } from "node:zlib"
 import { chromium } from "playwright-core"
-import { chartAxisKind, chartTimes, docProse, flowScenes, Kind, parseDoc, Spec, timelineTimes, validate, waterfallBars } from "../packages/schema/src/index.ts"
+import { chartAxisKind, chartTimes, docProse, flowScenes, Kind, limitSeries, metricTrend, parseDoc, quantity, Spec, timelineTimes, unitMismatch, validate, waterfallBars } from "../packages/schema/src/index.ts"
+import { catalogItems } from "./catalog-doc.ts"
 
 const root = resolve(fileURLToPath(import.meta.url), "../..")
 const dir = mkdtempSync(join(tmpdir(), "devview-smoke-"))
@@ -199,7 +200,7 @@ await Promise.all([
     const out = await cli("check", f)
     if (!out.includes("地の文 5字(目安 2500)")) failures.push(`[check] 成功の行に地の文の字数が出ない(${out.trim()})`)
   })(),
-  // 部品カタログ: 書き出せる(カタログの書き方が check を通る)
+  // 部品カタログ: 書き出せる(parts.md の書き方と、書き出す描かれ方だけの文書が check を通る)
   run("pnpm", ["catalog", "-o", join(dir, "catalog.html")], { cwd: root }),
   // 書き出しの中身: 参照するファイルの中身は入れない(本物の .env も)。参照するファイルの言語の文法だけが入る。
   // .env は利用者のグローバルの git ignore で無視されがちなので、リポジトリに置かずここで作る
@@ -372,6 +373,8 @@ await Promise.all([
   cli("publish", join(root, "scripts/fixtures/warehouse.json"), "-o", join(dir, "warehouse.html")),
   // 参照先を変えた外部キーと、削除する外部キーのある ER 図
   cli("publish", join(root, "scripts/fixtures/er-moved.json"), "-o", join(dir, "er-moved.html")),
+  // 段階に添付した図(手順・部品・表のチップの印と全画面のモーダル)を確かめる文書も、単独で書き出す
+  cli("publish", join(root, "scripts/fixtures/staged-er.json"), "-o", join(dir, "staged-er.html")),
   // 手続き型の API・前提の置き場所・IMPORTANT の囲みを確かめる文書も、単独で書き出す
   cli("publish", join(root, "scripts/fixtures/procedure.json"), "-o", join(dir, "procedure.html")),
   // 手順の分岐・must のラベル・吹き出し・大きく見る画面の手順図を確かめる文書(レート制限・推薦の ML 基盤)も、単独で書き出す
@@ -403,6 +406,24 @@ await Promise.all([
   if (!errs([["a", "b", "x"], ["a", "c", "y", true], ["b", "c", "y"]]).includes("flows.0.steps.2.when")) fail("end で終わった枝の続きを check が知らせない")
   if (!errs([["a", "b", "x", true], ["a", "c", "y", true], ["b", "c"]]).includes("flows.0.steps.2")) fail("すべての枝が終わった後の手順を check が知らせない")
   if (!errs([["a", "b", undefined, true]]).includes("flows.0.steps.0.end")) fail("when のない手順の end を check が知らせない")
+}
+
+// 案を比べる数(metrics・values)と部品の量(metric)。項目にない名前の数は check が知らせ、量の文字は単位や桁の記号を読んで比べる
+{
+  const fail = (m) => failures.push(`[metric-schema] ${m}`)
+  const q = { id: "Q-1", text: "x", metrics: [{ name: "月額", better: "lower" }], options: [{ title: "a", values: { 月額: 1, 工数: 2 } }, { title: "b", values: { 月額: 2 } }] }
+  const r = validate({ feature: { id: "x", title: "x" }, questions: [q], components: [{ id: "a", name: "a", kind: "worker", metric: { label: "月額", before: "¥320k", after: 120000 } }] })
+  if (!r.ok) fail(`metrics・values・metric の書き方が check を通らない(${r.errors.map((e) => e.path).join(", ")})`)
+  if (!r.warnings.some((w) => w.path === "questions.0.options.0.values" && w.message.includes("工数"))) fail("metrics にない名前の数(工数)を check が知らせない")
+  if (r.warnings.some((w) => w.path === "questions.0.options.1.values")) fail("metrics にある名前だけの数を check が知らせる")
+  for (const [t, v] of [["¥320k", 320000], ["1,200万円", 12000000], ["$1.5M", 1500000], ["120ms", 120], ["92%", 92]]) if (quantity(t) !== v) fail(`量の文字 ${t} を ${v} と読まない(${quantity(t)})`)
+  if (metricTrend({ before: "¥320k", after: "¥120k" }) !== 1) fail("費用が減ったのを良くなったと決めない")
+  if (metricTrend({ before: "90%", after: "80%", better: "higher" }) !== -1) fail("大きいほど良い量が減ったのを悪くなったと決めない")
+  if (!unitMismatch("120ms", "1.2s") || !unitMismatch("¥320k", "$3k")) fail("前後で単位(ms と s、¥ と $)が違うのを見分けない")
+  if (unitMismatch("¥320k", "¥1,200,000") || unitMismatch("1.5MB", "800KB") || unitMismatch("¥320k", 120000) || unitMismatch("320k", "120k円")) fail("同じ単位か、片方にしか単位のない前後を違う単位とみなす")
+  const mixed = validate({ feature: { id: "x", title: "x" }, components: [{ id: "a", name: "a", kind: "worker", metric: { before: "120ms", after: "1.2s" } }] })
+  if (!mixed.warnings.some((w) => w.path === "components.0.metric")) fail("部品の量の前後の単位が違う(120ms と 1.2s)のを check が知らせない")
+  if (metricTrend({ after: "¥120k" }) !== 0 || metricTrend({ before: "多い", after: "少ない" }) !== 0) fail("片方だけ・読めない量に良し悪しの色を付ける")
 }
 
 // 前の種類の名前(r2・d1・kv)で書いたデータも通り、今の名前で読まれる(examples は今の名前で書くので、前の名前はここで確かめる)
@@ -575,6 +596,50 @@ await Promise.all([
   if (gap.bad.length || JSON.stringify(gap.chart.rows.map((r) => r.values)) !== "[[5,null],[6,6],[null,7],[null,8]]") fail(`グラフの空のセルが値なしに読まれない(${JSON.stringify(gap.chart.rows.map((r) => r.values))}・読めない行 ${gap.bad})`)
   if (!validate({ ...base, doc: "```chart\nt | A | B\n1 | 1 | x\n2 | 2 | 3\n```" }).warnings.some((w) => w.message.includes("数として読めません"))) fail("空でない読めないセルを、ほかのセルに値があると check が知らせない")
 }
+
+// 11周目の書き手が困った所: 要素を指す欄の列の指し方、しきい値の系列の省き方、時刻でない横軸、.devview/ の中での check
+{
+  const fail = (m) => failures.push(`[書き手11] ${m}`)
+  const base = {
+    feature: { id: "x", title: "x" },
+    components: [{ id: "db", name: "DB", kind: "db" }],
+    data: { tables: [{ store: "db", name: "users", columns: [{ name: "id", type: "TEXT" }, { name: "deleted_at", type: "TIMESTAMP", change: "new" }] }] },
+    doc: "```devview users D-1 Q-1 I-1\n```",
+  }
+  // 判断・未決事項・影響は、どれも要素の ID と同じく「テーブル名.列名」(新規の列も)を受け、ない列は同じ言い方のエラーにする
+  const targets = (t) => ({ decisions: [{ id: "D-1", title: "t", targets: [t] }], questions: [{ id: "Q-1", text: "q", target: t }], impacts: [{ id: "I-1", when: "a", then: "b", targets: [t] }] })
+  const okCol = validate({ ...base, ...targets("users.deleted_at") })
+  if (okCol.errors.length) fail(`判断・未決事項・影響の対象に書いた「テーブル名.列名」を check が受けない(${okCol.errors.map((e) => `${e.path} ${e.message}`).join(" / ")})`)
+  const noCol = validate({ ...base, ...targets("users.nothing") }).errors.filter((e) => e.message.includes("「テーブル名.列名」"))
+  if (noCol.map((e) => e.path).join() !== "decisions.0.targets.0,impacts.0.targets.0,questions.0.target") fail(`ない列を指した判断・未決事項・影響を、同じ言い方で知らせない(${noCol.map((e) => e.path).join() || "なし"})`)
+  // 照合は要素ごと、ストーリーの refs はフロー・API・部品なので、列やテーブルを書いたら書く場所を案内する
+  const review = validate({ ...base, review: { items: [{ target: "users.deleted_at", status: "ok" }] } }).errors.find((e) => e.path === "review.items.0.target")
+  if (!review?.message.includes('テーブル "users"')) fail(`照合の対象に列を書いたとき、テーブルに付けるよう案内しない(${review?.message})`)
+  const story = validate({ ...base, stories: [{ id: "US-1", who: "a", want: "b", refs: ["users"] }] }).errors.find((e) => e.path === "stories.0.refs.0")
+  if (!story?.message.includes("[[users]]")) fail(`ストーリーの refs にテーブルを書いたとき、文の [[ ]] で書くよう案内しない(${story?.message})`)
+  // しきい値の系列は、末尾の単位と「(見込み)」を省いても当たる。見込みを書けば見込みの系列に、省いて複数に当たれば候補を知らせる
+  const head = "t | 売上(万円) | 売上(見込み)(万円) | 費用(万円)\n1 | 1 | | 1\n2 | 2 | 2 | 1\n"
+  const limitWarn = (limit) => validate({ feature: { id: "x", title: "x" }, doc: "```chart\n" + head + limit + "\n```" }).warnings.map((w) => w.message).join(" / ")
+  for (const name of ["売上", "売上(万円)", "売上(見込み)", "売上(見込み)(万円)", "費用"]) if (limitWarn(`= 1 | x | ${name}`)) fail(`しきい値の系列 "${name}" が見出しに当たらない(${limitWarn(`= 1 | x | ${name}`)})`)
+  if (limitSeries(parseDoc("```chart\n" + head + "```")[0].chart, "売上(見込み)") !== 1) fail("しきい値の系列「売上(見込み)」が、見込みの系列に当たらない")
+  const twin = validate({ feature: { id: "x", title: "x" }, doc: "```chart\nt | 遅延(ms) | 遅延(秒)\n1 | 1 | 1\n2 | 2 | 2\n= 1 | x | 遅延\n```" }).warnings.map((w) => w.message).join(" / ")
+  if (!twin.includes("遅延(ms) / 遅延(秒) に当たります")) fail(`単位を省いて複数の系列に当たるしきい値を、候補つきで知らせない(${twin || "なし"})`)
+  // 段階を横軸にしたグラフは、書いた順に等間隔(時間の軸にしない)。Date.parse が「1%」を日付に読むので、そこに任せない。
+  // 台数(「1台」「2台」「4台」)は数の軸として間隔どおり(chartAxisKind の確かめを参照)
+  for (const xs of [["社内", "1%", "10%"], ["1%", "2%", "3%", "10%"]]) {
+    const [g] = parseDoc("```chart\n段階 | A\n" + xs.map((x, i) => `${x} | ${i}`).join("\n") + "\n```")
+    if (chartTimes(g.chart)) fail(`時刻でない横軸 ${xs.join(" / ")} が時間の軸に読まれる(等間隔の文字の軸にならない)`)
+  }
+}
+
+// .devview/ の中で check すると、既定の .devview が見つからない。1つ上で実行するよう案内する
+await (async () => {
+  const inside = join(dir, "cwd-check", ".devview")
+  mkdirSync(inside, { recursive: true })
+  writeFileSync(join(inside, "a.md"), "# 題\n\nあ\n")
+  const out = await new Promise((ok) => execFile("node", [join(root, "packages/cli/bin/devview.js"), "check"], { cwd: inside, encoding: "utf8" }, (_, stdout, stderr) => ok(`${stdout}${stderr}`)))
+  if (!out.includes("1つ上のフォルダ")) failures.push(`[check] .devview/ の中で実行したとき、1つ上で実行するよう案内しない(${out.trim()})`)
+})()
 
 // check: 見るべき所の対象は「テーブル名.列名」も受ける。すべてのメソッドは ANY(* でも同じ)。エラーに change と headers を書ける。
 // 索引の列はそのテーブルの列で、降順は「列名 DESC」
@@ -1180,13 +1245,15 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
         })
         if (small.length) throw new Error(`1rem 未満の文字が ${small.length} 個(例外の text-fine でない): ${small.slice(0, 5).join(" / ")}`)
       })
-      // ⌘K: 出す要素はどれも、文書の中に移り先の部品がある(押しても何も起きない候補を出さない)
+      // ⌘K: 出す要素はどれも、文書の中に移り先の部品がある(押しても何も起きない候補を出さない)。
+      // 段階に添付した図(view)は文書に置かず、選ぶとモーダルで開くので、文書に図の印かチップがあればよい
       await step(`spec ${s} palette`, async () => {
         await page.keyboard.press(process.platform === "darwin" ? "Meta+k" : "Control+k")
         const dialog = app.getByRole("dialog")
         await dialog.waitFor({ timeout: 2000 })
         const dead = await app.locator("#root").evaluate(() => {
           const placed = new Set([...document.querySelectorAll("main [data-ref]")].map((e) => e.getAttribute("data-ref")))
+          for (const e of document.querySelectorAll("main [data-attach], main [data-view-chip]")) placed.add(e.getAttribute("data-attach") ?? e.getAttribute("data-view-chip"))
           return [...document.querySelectorAll('[cmdk-item][data-value^="ref:"]')].map((e) => e.getAttribute("data-value").slice(4)).filter((id) => !placed.has(id))
         })
         await page.keyboard.press("Escape")
@@ -4086,9 +4153,136 @@ const checkWriter = async () => {
   if (!(r.abLow > 0)) fail(`折れ線の縦軸が値の範囲に合わず 0 から始まる(一番下の目盛り ${r.abLow})`)
   // しきい値の線は系列の線の後に描く(同じ値のとき、系列の線に隠れて見分けられなくならないように)
   if (!/^(line,)+limit$/.test(r.abOrder)) fail(`しきい値の線が系列の線より先に描かれ、同じ値のとき隠れる(${r.abOrder})`)
+  // 部品カタログは描かれ方だけを並べる: 書き出した文書に書き方の囲み(markdown のコード)がなく、描かれたコードにも囲みの行(```)がない。
+  // parts.md のどの項目(新しく足された部品も)も、見出しの下に描かれた部品がある
+  const catalogDoc = JSON.parse(readFileSync(join(dir, "catalog.html"), "utf8").match(/<script type="application\/json" id="spec">([\s\S]*?)<\/script>/)[1]).specs[0].spec.doc
+  if (typeof catalogDoc !== "string" || /^`{3,}\s*markdown/m.test(catalogDoc)) fail("部品カタログの書き出しに、書き方の囲み(markdown のコード)が出ている")
+  const items = catalogItems(readFileSync(join(root, "catalog/parts.md"), "utf8"), Spec.parse(JSON.parse(readFileSync(join(root, "examples/cloudflare-upload.json"), "utf8"))))
+  const shown = await page.evaluate((items) => {
+    const art = document.querySelector("main article")
+    const fences = [...art.querySelectorAll("pre, code")].filter((e) => /^`{3,}/m.test(e.textContent)).length
+    const heads = [...art.querySelectorAll("[data-heading]")]
+    const empty = items.filter(({ title, summary }) => {
+      const h = heads.find((e) => e.getAttribute("data-level") === "3" && e.dataset.headingText === title)
+      if (!h) return true
+      // 次の項目かまとまりの見出しまで(描かれ方の中の見出し、見本の「### 決めてほしいこと」などは中身として数える)
+      const next = heads.slice(heads.indexOf(h) + 1).find((e) => e.getAttribute("data-level") === "2" || items.some((x) => x.title === e.dataset.headingText))
+      // 見出しと次の見出しの間にある、描かれた部品(data-block)か地の文の塊。1行の説明の段落は数えない
+      const between = [...art.querySelectorAll("[data-block], p, ul, ol, table, blockquote, pre")].filter(
+        (e) => h.compareDocumentPosition(e) & Node.DOCUMENT_POSITION_FOLLOWING && (!next || e.compareDocumentPosition(next) & Node.DOCUMENT_POSITION_FOLLOWING) && !(e.tagName === "P" && e.textContent === summary.replace(/`/g, "")),
+      )
+      return between.length === 0
+    })
+    return { fences, empty: empty.map((x) => x.title) }
+  }, items.map(({ title, summary }) => ({ title, summary })))
+  if (items.length < 30) fail(`部品カタログの項目が parts.md から読めていない(${items.length} 項目)`)
+  if (shown.fences) fail(`部品カタログに、書き方の囲みの行(\`\`\`)が描かれている(${shown.fences} か所)`)
+  if (shown.empty.length) fail(`部品カタログの項目に、描かれた部品がない: ${shown.empty.join(", ")}`)
   await page.locator('main article a[href="#囲み"]').first().click()
   const moved = await until(() => page.evaluate(() => { const h = [...document.querySelectorAll("main article [data-level]")].find((e) => e.textContent === "囲み"); const b = h?.getBoundingClientRect(); return !!b && b.top >= 0 && b.bottom <= innerHeight }))
   if (!moved) fail("見出しへのリンク [囲みの書き方](#囲み) を押しても、その見出しへ移らない")
+  await ctx.close()
+}
+
+// 段階に添付した図(scripts/fixtures/staged-er): 手順図のラベル・部品の箱・表のチップに印が出て、押すと全画面のモーダルでその段階の ER 図が出る。
+// 前 / 次(ボタンと ←→)で同じ流れの段階を順に移れ、Esc で閉じる。検索で図の中だけにある列名が当たり、選ぶとその図が開く
+const checkViews = async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" })
+  const page = await ctx.newPage()
+  const fail = (m) => failures.push(`[views] ${m}`)
+  await page.goto(base + "staged-er.html")
+  const modal = page.locator("[data-view-modal]")
+  const at = (id) => until(async () => (await modal.getAttribute("data-view-modal").catch(() => null)) === id)
+  const mark = page.locator('main [data-stage] [data-attach="V-1"]').first()
+  if (!(await mark.waitFor({ timeout: 10000 }).then(() => true, () => false))) {
+    fail("手順図のラベルに添付した図の印がない")
+    return ctx.close()
+  }
+  if (!(await page.locator('main [data-ref="db"] [data-attach="V-3"]').count())) fail("部品の箱に添付した図の印がない")
+  await mark.click()
+  if (!(await at("V-1"))) fail("手順の印を押しても、その図のモーダルが開かない")
+  if (!(await modal.locator('[data-block="er"] [data-copy="users"] [data-col="display_name"]').first().waitFor({ timeout: 5000 }).then(() => true, () => false))) fail("モーダルにその段階の ER 図が描かれない")
+  await modal.locator("[data-view-next]").click()
+  if (!(await at("V-2"))) fail("次の図へ移れない")
+  await page.keyboard.press("ArrowRight")
+  if (!(await at("V-3"))) fail("→ で次の図へ移れない")
+  if (!(await modal.locator("[data-view-next]").isDisabled())) fail("最後の段階で次の図のボタンが押せる")
+  await modal.locator("[data-view-prev]").click()
+  if (!(await at("V-2"))) fail("前の図へ戻れない")
+  await page.keyboard.press("Escape")
+  if (!(await until(async () => (await modal.count()) === 0))) fail("Esc でモーダルが閉じない")
+  // 表の行のチップからも開け、同じ表のチップの順に移れる
+  await page.locator('main table [data-view-chip="V-2"]').first().click()
+  if (!(await at("V-2"))) fail("表のチップを押しても図のモーダルが開かない")
+  else if (!(await modal.textContent()).includes("2 / 3")) fail("表のチップから開いた図の前後の並びが、表の段階の順にならない")
+  await page.keyboard.press("Escape")
+  await until(async () => (await modal.count()) === 0)
+  // 手順図の再生中は、添付のある手順の吹き出しに印が出る(自動では開かない)
+  await page.locator("main [data-stage]").first().scrollIntoViewIfNeeded()
+  await page.locator('main button[aria-label="再生"]').first().click().catch(() => {})
+  if (!(await until(async () => (await page.locator("[data-bubble-attach] [data-attach]").count()) > 0, 5000))) fail("再生中の吹き出しに、添付した図の印が出ない")
+  if (await modal.count()) fail("再生で添付のある手順に来ると、図が自動で開く")
+  await page.keyboard.press(" ").catch(() => {})
+  // 検索: 図(スナップショット)の中だけにある列名で、その図が当たる
+  await page.keyboard.press(process.platform === "darwin" ? "Meta+k" : "Control+k")
+  await page.locator("[cmdk-input]").fill("legacy_nickname_backup")
+  const hit = page.locator('[cmdk-item][data-value="ref:V-3"]')
+  if (!(await hit.waitFor({ timeout: 3000 }).then(() => true, () => false))) fail("図の中の列名を検索しても、その図が見つからない")
+  else {
+    await hit.click()
+    if (!(await at("V-3"))) fail("検索で図を選んでも、その図のモーダルが開かない")
+  }
+  await ctx.close()
+}
+
+// 未決事項の案を数で比べる表(数は右揃え・桁区切り、良い向きの項目はいちばん良い値を強調)と、構成図の部品の量の変更前後
+// (後の値を良し悪しの色で出し、箱に入らなければ折り返して箱を縦に伸ばす)。見本は部品カタログの Q-9 と「部品の量の変更前後」の図
+const checkMetrics = async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" })
+  const page = await ctx.newPage()
+  const fail = (m) => failures.push(`[metric] ${m}`)
+  await page.goto(base + "catalog.html")
+  const table = page.locator('main article [data-ref="Q-9"] [data-option-table]').first()
+  if (!(await table.waitFor({ timeout: 10000 }).then(() => true, () => false))) fail("metrics を書いた未決事項(Q-9)のカードに、案を比べる表が出ない")
+  else {
+    const t = await table.evaluate((e) => {
+      const row = (n) => [...e.querySelectorAll(`[data-metric-row="${n}"] td`)].slice(1)
+      return {
+        heads: e.querySelectorAll("[data-option-head]").length,
+        cost: row("月額").map((c) => c.textContent),
+        align: row("月額").map((c) => getComputedStyle(c).textAlign),
+        bestCost: row("月額").map((c) => c.dataset.best !== undefined),
+        bestRate: row("処理量").map((c) => c.dataset.best !== undefined),
+        bestWork: row("工数").map((c) => c.dataset.best !== undefined),
+        listed: [...e.closest('[data-ref="Q-9"]').querySelectorAll("li[data-option]")].map((li) => li.dataset.option),
+      }
+    })
+    if (t.heads !== 3) fail(`案を比べる表の列が案の数(3)でない(${t.heads})`)
+    if (t.cost[0] !== "1,280,000") fail(`案を比べる表の数が桁区切りで出ない(${t.cost[0]})`)
+    if (!t.align.every((a) => a === "right")) fail(`案を比べる表の数が右揃えでない(${t.align.join(",")})`)
+    if (t.bestCost.join() !== "false,false,true") fail(`小さいほど良い項目(月額)で、いちばん小さい値だけが強調されない(${t.bestCost.join()})`)
+    if (t.bestWork.join() !== "true,false,false") fail(`良い向きを書かない項目(工数)が、小さいほど良いとして強調されない(${t.bestWork.join()})`)
+    if (t.listed.join() !== "recommend") fail(`表を出すとき、題だけの案が一覧に残るか、推す案が消える(${t.listed.join() || "なし"})`)
+    if (t.bestRate.join() !== "false,true,true") fail(`大きいほど良い項目(処理量)で、並んだいちばん大きい値の両方が強調されない(${t.bestRate.join()})`)
+  }
+  const box = (id) => page.locator(`main [data-ref="${id}"]:has([data-metric])`).first()
+  if (!(await box("api").waitFor({ timeout: 10000 }).then(() => true, () => false))) fail("metric を書いた部品の箱に、量の行が出ない")
+  else {
+    const read = (id) => box(id).evaluate((b) => {
+      const m = b.querySelector("[data-metric]")
+      const after = m.querySelector("[data-metric-after]")
+      return { text: m.textContent, trend: m.dataset.trend, lines: m.children.length, after: after?.textContent, color: after && getComputedStyle(after).color, fits: m.scrollWidth <= m.clientWidth + 1 && m.getBoundingClientRect().bottom <= b.getBoundingClientRect().bottom + 1 && m.getBoundingClientRect().right <= b.getBoundingClientRect().right + 1 }
+    })
+    const api = await read("api")
+    const nat = await read("nat")
+    const cache = await read("cache")
+    if (api.text !== "月額 ¥320k → ¥120k" || api.after !== "¥120k") fail(`部品の量が「月額 ¥320k → ¥120k」と出ない(${api.text})`)
+    if (api.trend !== "1" || nat.trend !== "-1" || cache.trend !== "0") fail(`量の良し悪しが、減った費用・増えた費用・片方だけで 1・-1・0 にならない(${api.trend}・${nat.trend}・${cache.trend})`)
+    if (!api.color || api.color === nat.color) fail(`良くなった量と悪くなった量の後の値が同じ色(${api.color})`)
+    if (nat.lines < 2) fail("箱に入らない量の行が折り返さない")
+    if (/…/.test(nat.text) || !nat.text.endsWith("¥2,150,000")) fail(`箱に入らない量の行が省かれる(${nat.text})`)
+    for (const [id, r] of [["api", api], ["nat", nat], ["cache", cache]]) if (!r.fits) fail(`${id} の量の行が箱からはみ出す`)
+  }
   await ctx.close()
 }
 
@@ -4115,12 +4309,14 @@ const jobs = [
     await checkArch([f, 1440])
   }]),
   ["er", checkErLayout],
+  ["views", checkViews],
   ["serve", checkServe],
   ["runbook", checkRunbook],
   ["order-history", checkOrderHistory],
   ["migration", checkMigration],
   ["infra", checkInfra],
   ["decide", checkDecide],
+  ["metric", checkMetrics],
   ["sso", checkSso],
   ["procedure", checkProcedure],
   ["api-migration", checkApiMigration],

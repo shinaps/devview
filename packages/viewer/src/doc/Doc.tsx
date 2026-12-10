@@ -1,4 +1,4 @@
-import { embedGroups, LIST_KINDS, parseDoc, parseInlineArch, type DocBlock, type ListKind, type Story } from "@shinaps/devview-schema"
+import { embedGroups, LIST_KINDS, parseDoc, parseInlineArch, type DocBlock, type ListKind, type Question, type Spec, type Story, type View } from "@shinaps/devview-schema"
 import { CalendarClock, Lightbulb, UserRound } from "lucide-react"
 import { createContext, Fragment, useContext, useMemo, useRef, useState, type ReactNode } from "react"
 import { Card, CardHead, Checks, chipsClass, CodeBlock, RefChip, RowId } from "../components/parts"
@@ -6,8 +6,10 @@ import { CodeFence } from "../components/CodeFence"
 import { Toc } from "../components/Shell"
 import { ASSUMPTIONS_HEAD, autoSections, docText, outline, QUESTIONS_HEAD } from "../lib/doc"
 import { cn } from "@/lib/utils"
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Heading, Markdown, Prose } from "../components/Markdown"
 import { Expand } from "../components/Expand"
+import { ViewHost } from "../components/ViewModal"
 import { ScopedSpec, useSpecData } from "../lib/store"
 import { REM } from "../lib/measure"
 import { useKeepCenter } from "../lib/keepCenter"
@@ -75,6 +77,7 @@ export function Doc() {
         </Column>
         <Toc />
       </div>
+      <ViewHost body={(v) => <ViewBody view={v} />} />
     </div>
   )
 }
@@ -177,10 +180,13 @@ function Column({ children }: { children: ReactNode }) {
 
 /** 文書の中にその場で書いた構成図。データの部品とは別の1枚として描く(読めない中身は check が知らせ、ここでは描かない) */
 function InlineArch({ text, ids }: { text: string; ids: string[] }) {
+  const { model } = useSpecData()
   const r = useMemo(() => parseInlineArch(text), [text])
-  if ("error" in r) return null
+  // 部品に添付した図(attach)の題は文書のデータの views から引くので、その場の構成図にも渡す
+  const spec = useMemo(() => ("error" in r ? undefined : { ...r.spec, views: model.spec.views }), [r, model.spec.views])
+  if (!spec) return null
   return (
-    <ScopedSpec spec={r.spec}>
+    <ScopedSpec spec={spec}>
       <Part name="arch" label="構成図" className="text-sm leading-normal">
         <ArchCanvas highlight={ids} />
       </Part>
@@ -318,11 +324,53 @@ function Embed({ id }: { id: string }) {
           <ArchCanvas highlight={[id]} />
         </div>
       )
+    case "view":
+      return (
+        <div className="mb-5">
+          <ViewBody view={s.views.find((v) => v.id === id)!} />
+        </div>
+      )
     case "decision":
       return <DecisionCard id={id} />
     case "question":
       return <QuestionCard id={id} />
   }
+}
+
+/**
+ * 段階に添付した図(view)の中身。モーダルと、```devview V-1 で文書に置いたときに描く。
+ * ID の並びなら文書に置いたときと同じ部品で、スナップショットならその時点のテーブル(ER 図)と構成(構成図)を、データとは別の1枚として描く。
+ * テーブルは change・before をそのまま渡すので、変更前後の色は文書の ER 図と同じになる
+ */
+function ViewBody({ view }: { view: View }) {
+  const { model } = useSpecData()
+  const s = model.spec
+  const scoped = useMemo((): Spec | undefined => {
+    if (view.ids) return undefined
+    const comps = view.components ?? []
+    const own = new Set(comps.map((c) => c.id))
+    // ストアの名前とアイコンは、この図の部品になければデータの部品から引く
+    const components = [...comps, ...s.components.filter((c) => !own.has(c.id) && (view.tables ?? []).some((t) => t.store === c.id))]
+    const zoneIds = new Set(view.zones?.map((z) => z.id))
+    const zones = [...(view.zones ?? []), ...s.zones.filter((z) => !zoneIds.has(z.id) && comps.some((c) => c.zone === z.id))]
+    return { ...s, zones, components, connections: view.connections ?? [], data: { tables: view.tables ?? [], buckets: [] } }
+  }, [view, s])
+  if (!scoped) return <Embeds ids={view.ids ?? []} />
+  const archIds = (view.components ?? []).map((c) => c.id)
+  return (
+    <ScopedSpec spec={scoped}>
+      {archIds.length > 0 && (
+        <div data-block="arch" className="mb-6">
+          <ArchCanvas highlight={[]} />
+        </div>
+      )}
+      {(view.tables?.length ?? 0) > 0 && (
+        <div data-block="er">
+          <ErDiagram tables={view.tables!} />
+        </div>
+      )}
+    </ScopedSpec>
+  )
 }
 
 /** 判断。何を選んだか・なぜ・見送った案・対象 */
@@ -360,6 +408,8 @@ function QuestionCard({ id }: { id: string }) {
       </span>
     </span>
   )
+  const table = q.metrics.length > 0 && q.options.length > 0
+  const listed = q.options.map((o, i) => ({ o, i })).filter(({ o, i }) => !table || o.pros || o.cons || q.recommend === i + 1)
   return (
     <Card data-ref={id}>
       <CardHead>
@@ -388,10 +438,11 @@ function QuestionCard({ id }: { id: string }) {
             )}
           </p>
         )}
-        {/* 案を比べられるよう、案ごとに長所・短所を並べ、推す案に印を付ける */}
-        {q.options.length > 0 && (
+        {/* 案を比べられるよう、案ごとに長所・短所を並べ、推す案に印を付ける。
+            数の表を出すときは、題だけの案は表の見出しと同じことの繰り返しなので並べない(推す案は理由を読ませるため残す) */}
+        {listed.length > 0 && (
           <ol className="grid gap-2">
-            {q.options.map((o, i) => {
+            {listed.map(({ o, i }) => {
               const rec = q.recommend === i + 1
               return (
                 <li key={i} data-option={rec ? "recommend" : ""} className={cn("grid gap-1 rounded-lg border px-3.5 py-2.5 text-sm", rec ? "border-primary-ring bg-primary-soft" : "border-line")}>
@@ -419,11 +470,60 @@ function QuestionCard({ id }: { id: string }) {
             })}
           </ol>
         )}
+        {table && <OptionTable q={q} />}
         {/* 推す案がない(check が知らせる)ときも、書いた理由は捨てずに出す */}
         {!(q.recommend && q.recommend <= q.options.length) && reason && <p className="text-sm">{reason}</p>}
         {q.target && <Targets ids={[q.target]} />}
       </div>
     </Card>
+  )
+}
+
+/**
+ * 案を数で比べる表。案を横に、項目を縦に並べる(案ごとのカードに数を散らすと、同じ項目を見比べるのに目が上下に飛ぶ)。
+ * 数は右揃え・桁区切り・等幅の数字で桁をそろえ、良い向き(better。既定は小さいほど良い)でいちばん良い値を強調する(並んだら全部)。
+ * 案が多いときは表だけを横に送る
+ */
+function OptionTable({ q }: { q: Question }) {
+  return (
+    <Table data-option-table className="w-auto min-w-full">
+      <TableHeader>
+        <TableRow>
+          <TableHead />
+          {q.options.map((o, i) => (
+            <TableHead key={i} data-option-head={i + 1} className={cn("min-w-28 max-w-64 text-right align-bottom whitespace-normal", q.recommend === i + 1 && "bg-primary-soft")}>
+              <span className="block font-mono text-fine text-faint">案{i + 1}</span>
+              <span className="block text-sm font-semibold text-ink">{o.title}</span>
+            </TableHead>
+          ))}
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {q.metrics.map((m) => {
+          const vals = q.options.map((o) => o.values?.[m.name])
+          const nums = vals.filter((v): v is number => v !== undefined)
+          // 向きを書かなければ小さいほど良い(部品の量と同じ。月額・工数・遅延など、比べる数の多くがそうなので)
+          const best = new Set(nums).size > 1 ? ((m.better ?? "lower") === "lower" ? Math.min(...nums) : Math.max(...nums)) : undefined
+          return (
+            <TableRow key={m.name} data-metric-row={m.name}>
+              <TableCell className="font-medium whitespace-nowrap">
+                {m.name}
+                {m.unit && <span className="ml-1 font-normal text-muted-foreground">({m.unit})</span>}
+              </TableCell>
+              {vals.map((v, i) => (
+                <TableCell
+                  key={i}
+                  data-best={v !== undefined && v === best ? "" : undefined}
+                  className={cn("text-right whitespace-nowrap tabular-nums", q.recommend === i + 1 && "bg-primary-soft", v !== undefined && v === best && "font-bold text-new")}
+                >
+                  {v === undefined ? <span className="text-faint">—</span> : v.toLocaleString("ja-JP")}
+                </TableCell>
+              ))}
+            </TableRow>
+          )
+        })}
+      </TableBody>
+    </Table>
   )
 }
 

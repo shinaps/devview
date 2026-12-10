@@ -1,10 +1,11 @@
-import { CHANGE_LABEL, flowScenes, zonesOf, type Flow, type Spec } from "@shinaps/devview-schema"
+import { attachIds, CHANGE_LABEL, flowScenes, zonesOf, type Flow, type Spec } from "@shinaps/devview-schema"
 import { ArrowRight, ChevronLeft, ChevronRight, CornerDownLeft, IterationCw, Pause, Play } from "lucide-react"
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react"
 import { OverlayCtx, useOverlayHeight } from "@/lib/overlay"
 import { cn, scrollBehavior, scrollBox } from "@/lib/utils"
 import { ScopedSpec, useSpecData } from "../lib/store"
-import { ArchCanvas, changeMark, condMark, END_MARK, MUST_MARK } from "../doc/ArchCanvas"
+import { ArchCanvas, attachMark, changeMark, condMark, END_MARK, MUST_MARK } from "../doc/ArchCanvas"
+import { AttachMark, viewTitle } from "./ViewModal"
 import { Markdown } from "./Markdown"
 import { CompName } from "./parts"
 
@@ -81,7 +82,7 @@ function scopeTo(spec: Spec, steps: Flow["steps"], nums: string[]): { spec: Spec
     const label = g.steps
       .map((i) => {
         const s = steps[i]
-        const line = `${nums[i]} ${s.when ? condMark(s.when) : ""}${s.must ? MUST_MARK : ""}${s.label}${s.change ? changeMark(s.change) : ""}${s.end ? END_MARK : ""}`
+        const line = `${nums[i]} ${s.when ? condMark(s.when) : ""}${s.must ? MUST_MARK : ""}${s.label}${s.change ? changeMark(s.change) : ""}${s.end ? END_MARK : ""}${attachIds(s).map((id) => attachMark(id, viewTitle(spec.views ?? [], id))).join("")}`
         return s.must && s.say ? `${line}\n${plain(s.say)}` : line
       })
       .join("\n")
@@ -490,6 +491,14 @@ function StepRow({ flow, i, num, brief }: { flow: Flow; i: number; num: string; 
           {s.end && <span data-end className="font-semibold text-ink">この枝はここで終わり</span>}
         </span>
         {sayOf(s) && <Markdown text={sayOf(s)} inline />}
+        {/* 添付した図は再生中も印だけを出す(自動で開くと再生が止まり、流れを追えなくなる) */}
+        {attachIds(s).length > 0 && (
+          <span data-bubble-attach className="flex flex-wrap gap-1">
+            {attachIds(s).map((id) => (
+              <AttachMark key={id} id={id} title={viewTitle(model.spec.views ?? [], id)} />
+            ))}
+          </span>
+        )}
       </span>
     </div>
   )
