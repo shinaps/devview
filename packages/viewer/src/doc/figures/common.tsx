@@ -57,7 +57,7 @@ export function wrapLabel(text: string, max: number, size: number, weight = 400,
   if (cssWidth(text, size, weight) <= max) return [text]
   const lines: string[] = []
   let cur = ""
-  for (const t of phrases ? (phraseTokens(text) ?? [text]) : labelWords(text)) {
+  for (const t of phrases ? phraseTokens(text) : labelWords(text)) {
     const next = cur + t
     if (!cur || cssWidth(next.trimEnd(), size, weight) <= max) {
       cur = next
