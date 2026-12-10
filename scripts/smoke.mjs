@@ -3158,7 +3158,8 @@ const thumbFaults = (page, opts = {}) =>
       // 部品カタログでは、線でつながる図はどれも中身が横長(許可リストの図を除く)
       const key = t.closest("[data-part-id]")?.dataset.partId ?? name
       if (landscape && !wideEnough(w, h) && !allow.includes(key)) out.push(`${name}: 縮図の中身が縦長(${Math.round(w)}×${Math.round(h)})`)
-      if (!t.matches('[role="button"][tabindex="0"]') || getComputedStyle(t).cursor !== "zoom-in") out.push(`${name}: 縮図が押せる形になっていない`)
+      // 縮図はマウスで押して開ける(指の形)。キーボードでは枠に止まらず、上の行の「大きく見る」ボタンで開く(同じ名前の止まり所を2つ続けない)
+      if (getComputedStyle(t).cursor !== "zoom-in" || t.matches("[tabindex], [role=button]") || !t.closest("[data-block]")?.querySelector("[data-expand]")) out.push(`${name}: 縮図が押せる形になっていない`)
       // 縮図の中で選べるのは、それぞれの動きを持つリンク・ボタン・影響の札だけ(ほかは選んでも Enter で開かない)。説明の「?」の形も出さない(吹き出しは大きく見る画面だけ)
       const stops = [...t.querySelectorAll('[tabindex]:not([tabindex^="-"])')].filter((e) => !e.matches("a, button, [data-impacts], [data-impacts] *"))
       if (stops.length) out.push(`${name}: 縮図の中に開けない選べる所がある(${stops[0].getAttribute("aria-label") ?? stops[0].tagName})`)
