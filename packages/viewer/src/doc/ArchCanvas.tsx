@@ -2424,7 +2424,7 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
   return (
     <>
     {/* 枠。一番上の行(図の操作のボタン。components/PartTools)は図を動かす所の外に置き、部品や線に重ねない。行がなければ枠は図を動かす所だけ */}
-    <div className="overflow-hidden rounded-xl border border-line bg-panel shadow-xs">
+    <div className="overflow-hidden rounded-xl border border-line bg-panel">
     <FigureBar className="px-3 pt-2.5" />
     <div
       ref={wrap}

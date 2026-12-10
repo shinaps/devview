@@ -29,7 +29,7 @@ export function BoxDiagram({ id }: { id: string }) {
           // 見出しは手順図などほかの部品と同じ形(種類のアイコン・ID・題)にし、枠の内側の一番上の行に置く(同じ行の右端に図の操作のボタン)。長い題は折り返す
           <div data-diagram-head className="flex min-h-7 items-center gap-2.5 text-sm">
             <Boxes strokeWidth={1.75} aria-hidden="true" className="size-4 flex-none text-faint" />
-            <RowId>{id}</RowId>
+            <RowId className="flex-none whitespace-nowrap">{id}</RowId>
             {title && <span className="min-w-0 font-medium">{title}</span>}
           </div>
         }

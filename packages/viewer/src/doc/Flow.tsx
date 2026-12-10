@@ -387,10 +387,11 @@ export function FlowBlock({ flow }: { flow: Flow }) {
   return (
     <section data-ref={flow.id}>
       <div className="flex items-center gap-2.5 px-4.5 pt-3.5 pb-1 text-sm">
-        <Workflow strokeWidth={1.75} aria-hidden="true" className="text-faint" />
-        <RowId>{flow.id}</RowId>
+        <Workflow strokeWidth={1.75} aria-hidden="true" className="flex-none text-faint" />
+        <RowId className="flex-none whitespace-nowrap">{flow.id}</RowId>
         <span className="min-w-0 font-medium">{flow.title}</span>
-        <span className="ml-auto flex items-center gap-2">
+        {/* 長い題が折り返しても、右の札と図の操作のボタンは見出しの1行目にそろえる */}
+        <span className="ml-auto flex items-center gap-2 self-start">
           <ImpactOf id={flow.id} />
           <ReviewOf id={flow.id} label />
           {/* 図の操作のボタンは見出しの行の右端に置く。中の構成図には置かない(NoTools) */}
