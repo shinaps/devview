@@ -460,8 +460,9 @@ function DecisionCard({ id }: { id: string }) {
 
 /**
  * 未決事項。決めてほしいこと・誰がいつまでに決めるか・推す案とその理由・案(数で比べるなら表)・対象。
- * 推す案は、問いのすぐ下の1文「案n を推す。理由」と、案の名前の太さと色のない「推す案」の字だけで示す
- * (塗り・ピル・枠で示すと最初に目に入るのが飾りになり、比べる中身より先に読まれる)。案の名前は1文の中で繰り返さない
+ * 推す案は、問いのすぐ下の1文「案n を推す。理由」だけで示す。案の名前を太くしたり「推す案」の字を添えたりしない
+ * (同じ1つの事実を3か所で言うと、案の一覧がカードでいちばん強い所になり、問いより先に目に入る。
+ * 案の比較の表では、太字は「その列でいちばん良い値」の意味だけにする)。案の名前は1文の中で繰り返さない
  */
 function QuestionCard({ id }: { id: string }) {
   const { model } = useSpecData()
@@ -493,12 +494,12 @@ function QuestionCard({ id }: { id: string }) {
         )}
         {(rec || q.reason) && (
           <p data-reason className="text-base leading-relaxed">
-            {rec && <span className="font-semibold">案{rec} を推す。</span>}
+            {rec && <>案{rec} を推す。</>}
             {q.reason && <Prose text={q.reason} />}
           </p>
         )}
         {table ? (
-          <OptionTable q={q} rec={rec} />
+          <OptionTable q={q} />
         ) : (
           q.options.length > 0 && (
             // 案どうしは余白で区切る(案ごとに枠で囲むと、カードの枠の中に枠が並ぶ)
@@ -508,7 +509,7 @@ function QuestionCard({ id }: { id: string }) {
                   <OptionNo n={i + 1} />
                   <span className="grid gap-0.5">
                     <span className="flex flex-wrap items-baseline gap-x-2">
-                      <OptionName rec={rec === i + 1}>{o.title}</OptionName>
+                      <OptionName>{o.title}</OptionName>
                     </span>
                     <ProsCons pros={o.pros} cons={o.cons} />
                   </span>
@@ -528,20 +529,13 @@ function OptionNo({ n }: { n: number }) {
   return <span className="font-mono text-fine text-faint">案{n}</span>
 }
 
-/** 案の名前。推す案は太くし、色のない「推す案」の字を添える */
-function OptionName({ rec, children }: { rec: boolean; children: string }) {
+/** 案の名前。推す案かどうかで見た目を変えない(推す案は問いの下の1文で言う) */
+function OptionName({ children }: { children: string }) {
+  // 案の名前は語の切れ目で折る(1文字ずつ折れる日本語は「オンデマンドのま/ま」のように語の途中で切れる)
   return (
-    <>
-      {/* 案の名前は語の切れ目で折る(1文字ずつ折れる日本語は「オンデマンドのま/ま」のように語の途中で切れる) */}
-      <span data-option-name className={cn("[word-break:auto-phrase]", rec ? "font-semibold" : "font-medium")}>
-        {children}
-      </span>
-      {rec && (
-        <span data-recommend className="flex-none text-fine font-semibold">
-          推す案
-        </span>
-      )}
-    </>
+    <span data-option-name className="font-medium [word-break:auto-phrase]">
+      {children}
+    </span>
   )
 }
 
@@ -575,7 +569,7 @@ function ProsCons({ pros, cons }: { pros?: string; cons?: string }) {
  * 棒は大きさだけを見せ、良し悪しは数の太さだけで示す(良い向き better、既定は小さいほど良い。並んだら全部)。
  * 緑は文書全体で「新規」の意味なので使わない。良い向きは画面から分からないので、列の見出しに単位と並べて書く
  */
-function OptionTable({ q, rec }: { q: Question; rec?: number }) {
+function OptionTable({ q }: { q: Question }) {
   const cols = q.metrics.map((m) => {
     const nums = q.options.map((o) => o.values?.[m.name]).filter((v): v is number => v !== undefined)
     // 向きを書かなければ小さいほど良い(部品の量と同じ。月額・工数・遅延など、比べる数の多くがそうなので)
@@ -612,7 +606,7 @@ function OptionTable({ q, rec }: { q: Question; rec?: number }) {
               <span className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-2">
                 <OptionNo n={i + 1} />
                 <span className="grid justify-items-start gap-0.5">
-                  <OptionName rec={rec === i + 1}>{o.title}</OptionName>
+                  <OptionName>{o.title}</OptionName>
                   <ProsCons pros={o.pros} cons={o.cons} />
                 </span>
               </span>

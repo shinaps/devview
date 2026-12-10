@@ -1856,21 +1856,25 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
           const colored = await app.locator("#root").evaluate((r) => r.querySelectorAll('span[style*="--color-code-fn"], span[style*="--color-new"]').length)
           if (!colored) throw new Error("コードに色が付いていない")
         })
-      // 推す案はピル・帯・枠で示さない(行の名前の太さと、色のない「推す案」の字だけ)。どの文書でも、推す案の行と「推す案」の字に塗りと枠がない
-      if (await app.locator("main [data-recommend]").count())
-        await step(`spec ${s} ${v} recommend plain`, async () => {
+      // 推す案は問いの下の1文「案n を推す。」だけで示す。どの文書でも、案の名前の太さ・「推す案」の字・推す案の行の塗りと枠で重ねて示さない
+      if (await app.locator("main [data-reason]").count())
+        await step(`spec ${s} ${v} recommend once`, async () => {
           const bad = await app.locator("main").evaluate((m) =>
-            [...m.querySelectorAll("[data-recommend]")].flatMap((e) => {
-              const row = e.closest('[data-option="recommend"], [data-option-row]') ?? e
-              return [row, ...row.querySelectorAll(":not([data-bar])")].filter((x) => {
-                const cs = getComputedStyle(x)
-                return !/rgba\(.*, 0\)$|transparent/.test(cs.backgroundColor) || parseFloat(cs.borderTopWidth) > 0
-              }).map((x) => `${e.textContent}: ${x.tagName.toLowerCase()}.${String(x.className).split(" ").slice(0, 3).join(".")}`)
+            [...m.querySelectorAll("[data-reason]")].flatMap((r) => {
+              const card = r.closest("[data-ref]")
+              const out = [...card.querySelectorAll("[data-recommend]")].map(() => `${card.dataset.ref}: 「推す案」の字`)
+              if (new Set([...card.querySelectorAll("[data-option-name]")].map((e) => getComputedStyle(e).fontWeight)).size > 1) out.push(`${card.dataset.ref}: 案の名前の太さが違う`)
+              for (const row of card.querySelectorAll('[data-option="recommend"]'))
+                for (const x of [row, ...row.querySelectorAll("*")]) {
+                  const cs = getComputedStyle(x)
+                  if (!/rgba\(.*, 0\)$|transparent/.test(cs.backgroundColor) || parseFloat(cs.borderTopWidth) > 0) out.push(`${card.dataset.ref}: 推す案の行の塗り・枠`)
+                }
+              return out
             }),
           )
-          if (bad.length) throw new Error(`推す案にピル・塗り・枠がある(${bad.slice(0, 3).join(" / ")})`)
+          if (bad.length) throw new Error(`推す案を問いの下の1文のほかでも示している(${[...new Set(bad)].slice(0, 3).join(" / ")})`)
         })
-      // ピル(新規・変更・削除・障害・推す案)と手順図のラベルの字は、ライトでもダークでも、下に重なる地の色に対して 4.5:1 以上。
+      // ピル(新規・変更・削除・障害)と手順図のラベルの字は、ライトでもダークでも、下に重なる地の色に対して 4.5:1 以上。
       // ピルの地は半透明(bg-new/14 など)なので、不透明な祖先の地から順に重ねて塗った色と比べる(地の色だけを読むと、下の白や灰を見落とす)。
       // 主の色(primary とその淡い段・輪)は墨と灰に寄せる(藍の色相を残さない。利用者が藍を AI っぽい配色と判断した)
       await step(`spec ${s} ${v} pill contrast`, async () => {
@@ -1887,7 +1891,7 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
           const alpha = (c) => (cv.clearRect(0, 0, 1, 1), (cv.fillStyle = c), cv.fillRect(0, 0, 1, 1), cv.getImageData(0, 0, 1, 1).data[3])
           const lum = (c) => c.map((x) => ((x /= 255) <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4)).reduce((a, x, i) => a + x * [0.2126, 0.7152, 0.0722][i], 0)
           const out = []
-          for (const e of m.querySelectorAll("[data-recommend], [data-slot=badge], .react-flow__edgelabel-renderer > [data-step]")) {
+          for (const e of m.querySelectorAll("[data-slot=badge], .react-flow__edgelabel-renderer > [data-step]")) {
             if (!e.getClientRects().length || !e.textContent.trim()) continue
             const layers = []
             let faded = false
@@ -3750,6 +3754,9 @@ const checkJudge = async () => {
     }).filter(Boolean)
     return out
   })
+  if (r.bold.some((b) => /^[DQ]/.test(b))) fail(`カードの題・いちばん良い値・戻せない影響の赤い字のほかに太字がある(${r.bold.filter((b) => /^[DQ]/.test(b)).slice(0, 6).join(" / ")})`)
+  if (r.recLabels) fail(`推す案を「推す案」の字でも示している(問いの下の1文と重なる: ${r.recLabels}か所)`)
+  if (!r.q1Reason.startsWith("案4 を推す。")) fail(`推す案が問いの下の1文「案4 を推す。…」で出ない(${r.q1Reason})`)
   if (r.align.length) fail(`ID の長さで、題の頭と本文の頭がずれる(${r.align.join(" / ")})`)
   // 検証結果のボタンは、書いている最中(serve)だけに出す。書き出した HTML を開くのは読み手で、書き手への注意を直せない
   // ブラウザのタブの題は文書の題(どの文書でも「devview」だと、複数開いたときに区別できない)
@@ -6325,7 +6332,7 @@ const checkMetrics = async (shared) => {
         barHeights: [...new Set(bars.map((b) => Math.round(b.getBoundingClientRect().height)))],
         // 月額 160,000 の棒は 1,280,000 の棒の 1/8
         ratio: w("月額", 2) / w("月額", 0),
-        // 推す案はピル・塗り・枠で示さない(行の名前の太さと色のない「推す案」の字、問いの下の1文)
+        // 推す案はピル・塗り・枠・太さ・「推す案」の字で示さない(問いの下の1文だけ。表の太字は「いちばん良い値」の意味だけ)
         recFilled: !!rec && [rec, ...rec.querySelectorAll("*")].some(filled),
         recLabel: rec?.querySelector("[data-recommend]")?.textContent ?? "",
         recWeight: rec ? +getComputedStyle(rec.querySelector("[data-option-name]")).fontWeight : 0,
@@ -6346,7 +6353,7 @@ const checkMetrics = async (shared) => {
     if (t.barColors.length !== 1 || t.barHeights.join() !== "4") fail(`数の棒が同じ灰色の 4px でない(色 ${t.barColors.join(" / ")}・高さ ${t.barHeights.join(",")})`)
     if (Math.abs(t.ratio - 0.125) > 0.02) fail(`数の棒の長さが列の最大に比例しない(160,000 / 1,280,000 = ${t.ratio.toFixed(3)})`)
     if (t.recFilled) fail("推す案の行に塗り(ピル・帯)がある")
-    if (t.recLabel !== "推す案" || t.recWeight < 600) fail(`推す案の行の名前が太字と「推す案」の字で示されない(${t.recLabel}・${t.recWeight})`)
+    if (t.recLabel || t.recWeight >= 600) fail(`推す案の行を、問いの下の1文のほかに太字か「推す案」の字でも示している(${t.recLabel}・${t.recWeight})`)
     if (!t.reason.startsWith("案2 を推す。")) fail(`推す案と理由が問いの下の1文「案2 を推す。…」で出ない(${t.reason})`)
     if (t.listed !== 0) fail(`表を出すとき、案が表の外の一覧にも出る(${t.listed})`)
     if (t.fits === null) fail("案を比べる表が、続きのある端をフェードさせる横送りの枠に入っていない")
