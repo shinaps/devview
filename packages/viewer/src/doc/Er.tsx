@@ -986,7 +986,7 @@ export function ErDiagram({ tables }: { tables: Table[] }) {
   // useFitLayout は向きの候補ごとに呼び、拡大縮小のあとにも同じ配置を求め直すことがあるので、同じ中身・向き・幅・高さの配置は1度だけ求める
   const memo = useRef<{ key: string; laid: Map<string, Promise<Laid>> }>({ key: "", laid: new Map() })
   // 拡大縮小のあとは見える範囲に合わせて横に流した配置も候補にする。線の長さと曲がりで読みやすさを比べ、テーブルの箱の真ん中を目印にする
-  const { ref, laid, wide, hold, onSettle, onMove } = useFitLayout(
+  const { ref, laid, alts, wide, hold, onSettle, onMove } = useFitLayout(
     key,
     (aim) => {
       if (memo.current.key !== key) memo.current = { key, laid: new Map() }
@@ -1008,7 +1008,7 @@ export function ErDiagram({ tables }: { tables: Table[] }) {
   return (
     <div ref={ref}>
       {laid ? (
-        <ZoomPane width={laid.width} height={laid.height} label="ER図" wide={wide} hold={hold} onMove={onMove} onSettle={onSettle}>
+        <ZoomPane width={laid.width} height={laid.height} label="ER図" alts={alts} wide={wide} hold={hold} onMove={onMove} onSettle={onSettle}>
           <ErCanvas laid={laid} rels={rels} hover={hover} setHover={setHover} />
         </ZoomPane>
       ) : (

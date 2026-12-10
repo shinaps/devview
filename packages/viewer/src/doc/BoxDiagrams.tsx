@@ -52,12 +52,12 @@ type Graph = {
 
 /**
  * 箱と線の図の共通の描き方。箱は HTML(文字を折り返せる)、線と札は SVG。箱に指を置くと、その箱の線とつながる箱だけを強調する。
- * 図は列の幅に合わせて並べ直し(useFitLayout)、最初の表示は縮めない(ZoomPane)
+ * 図は本文では横長の枠にいちばん大きく入る配置の縮図にし、大きく見る画面では枠に合わせて並べ直す(useFitLayout・ZoomPane)
  */
 function GraphView({ label: name, keyText, build }: { label: string; keyText: string; build: () => Graph }) {
   const fonts = useFontsVersion()
   const views = useSpecData().model.spec.views
-  const { ref, laid, wide, hold, onSettle, onMove } = useFitLayout(`${keyText}:${fonts}`, async (aim) => {
+  const { ref, laid, alts, wide, hold, onSettle, onMove } = useFitLayout(`${keyText}:${fonts}`, async (aim) => {
     // 箱の大きさは文字の形で測るので、読み終えてから組み立てる
     await document.fonts?.ready
     const g = withAttach(build(), views)
@@ -68,7 +68,7 @@ function GraphView({ label: name, keyText, build }: { label: string; keyText: st
   if (!laid) return <div ref={ref} data-capture-busy className="h-60 rounded-xl border border-line bg-panel" />
   return (
     <div ref={ref}>
-      <ZoomPane width={laid.width} height={laid.height} label={name} wide={wide} hold={hold} onMove={onMove} onSettle={onSettle}>
+      <ZoomPane width={laid.width} height={laid.height} label={name} alts={alts} wide={wide} hold={hold} onMove={onMove} onSettle={onSettle}>
         <GraphCanvas laid={laid} hover={hover} setHover={setHover} />
       </ZoomPane>
     </div>

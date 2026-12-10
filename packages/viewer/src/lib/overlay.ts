@@ -19,9 +19,9 @@ export const useZoomFrameHeight = () => {
 }
 
 /**
- * 大きく見る画面での図の向き。auto は文書の中と同じ縦に流す配置から始め、拡大縮小のあとに今の倍率で入る配置を選び直す(文書の中の図もこの動き)。
+ * 大きく見る画面での図の向き。auto は画面に合う配置から始め、拡大縮小のあとに今の倍率で入る配置を選び直す。
  * down は縦に流す配置のまま、right は横に流す配置(幅は画面をはみ出してよく、横に送って見る)。down・right は読み手が手で選んだ向きで、拡大縮小しても変えない。
- * 文書の中の図は auto(最初は縦)で、切り替えの操作はない。register は配置を流す向き(Aim.dir)で組み替えられる図が大きく見る画面で呼び、切り替えの操作を出させる
+ * 文書の中の図は縮図(横長の枠に大きく入る向き)で、切り替えの操作はない。register は配置を流す向き(Aim.dir)で組み替えられる図が大きく見る画面で呼び、切り替えの操作を出させる
  * (構成図・手順図と、useFitLayout で向きの候補から選ぶ図。表や差分などの向きのない部品には出さない)。
  * 枠の高さ(OverlayCtx)と別にしているのは、手順図が続きの図ごとに枠の高さを渡し直しても、向きはそのまま中の図へ届くようにするため
  */
@@ -30,3 +30,13 @@ export const OrientCtx = createContext<{ orient: Orient; register: () => void }>
 export const useOrient = () => useContext(OrientCtx)
 /** 選んだ向きを覚える名前。文書ごとに分ける(その場で書いた構成図は ScopedSpec で別のスペックになるので、文書の id は文書の根元で決めて渡す) */
 export const OrientKeyCtx = createContext("devview:orient")
+
+/**
+ * 大きく見る画面を開いたときに、中の図に頼むこと。flow の手順図で、play なら再生を始め、scene ならその場面(手順)を選ぶ。
+ * 本文の手順図は縮図で再生の操作を置かないので、再生や検索で選んだ手順は大きく見る画面で見せる
+ */
+export type OpenIntent = { flow?: string; scene?: number; play?: boolean }
+/** 本文の縮図から、その部品を大きく見る画面で開く口(部品の包み Part が渡す)。包みの外・大きく見る画面の中では null */
+export const ExpandCtx = createContext<((intent?: OpenIntent) => void) | null>(null)
+/** 大きく見る画面を開いたときの頼み(Expand が中身に渡す) */
+export const IntentCtx = createContext<OpenIntent | null>(null)

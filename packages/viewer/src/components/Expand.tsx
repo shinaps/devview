@@ -4,8 +4,7 @@ import { Button } from "@/components/ui/button"
 import { CaptureActions, CaptureButtons } from "@/components/CaptureButtons"
 import { ButtonGroup } from "@/components/ui/button-group"
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
-import { OrientCtx, OrientKeyCtx, OverlayCtx, type Orient } from "@/lib/overlay"
-import { InLayer, useLayer, useScope } from "@/lib/share"
+import { IntentCtx, OrientCtx, OrientKeyCtx, OverlayCtx, type OpenIntent, type Orient } from "@/lib/overlay"
 import { storage } from "@/lib/storage"
 import { cn } from "@/lib/utils"
 
@@ -13,13 +12,13 @@ import { cn } from "@/lib/utils"
  * 部品を画面いっぱいのオーバーレイで大きく見るボタン。すべての部品にあるので、いつも出すとうるさい。部品にマウスを載せたときと、キーボードで選んだときだけ出す。
  * 部品の枠のすぐ上(右寄せ)の、部品の上の余白に置く(中身の文字や図に重ねない。枠の縁にまたがせると、枠線がボタンを横切って切れて見える)。置く側に枠線があっても縁にかからないよう、1px 離す。
  * 置く側は上の余白をボタンの高さ(1.5rem)以上取る。ボタンは置く側の子なので、ボタンにマウスを移しても部品の上にいる扱いのまま消えない。
- * 押すと children をもう一度オーバーレイの中に描く。文書の中の部品はそのまま残るので、図の倍率や位置は閉じても変わらない。
- * 再生の状態や差分の折り返しのような読み手の選んだ状態は、部品の包み(SharedScope)で文書の中の部品と分け合う(開くと引き継ぎ、閉じると文書へ戻る)。
- * 開いている間は、包みを持ち主として重ねたものに数え(useLayer)、文書の中の手順図はそれを見て再生を進めない。
+ * 押すと children をもう一度オーバーレイの中に描く。本文の図は縮図なので、部品の包み(Part)は縮図を押したときにも開く(open・onOpenChange を渡す)。
+ * intent は開くときに中の図に頼むこと(手順図の再生・手順の選択。IntentCtx で中身に渡す)。
+ * 差分の折り返しのような読み手の選んだ状態は、部品の包み(SharedScope)で文書の中の部品と分け合う(開くと引き継ぎ、閉じると文書へ戻る)。
  * 部品が画面より高く、上端が画面の上に隠れているときは、ボタンを画面の中(上の端)へ下げる(useFollow)。図の途中にマウスを置いても、ボタンに届くように。
  * 置く側の要素は relative にし、このボタンを最後の子に置く
  */
-export function Expand({ label, className, open: given, onOpenChange, children }: { label: string; className?: string; open?: boolean; onOpenChange?: (open: boolean) => void; children: ReactNode }) {
+export function Expand({ label, className, open: given, onOpenChange, intent = null, children }: { label: string; className?: string; open?: boolean; onOpenChange?: (open: boolean) => void; intent?: OpenIntent | null; children: ReactNode }) {
   const trigger = useRef<HTMLButtonElement>(null)
   useFollow(trigger)
   // 大きく見る画面の画像のボタンは、文書の中の部品(このボタンの親)を写す。文書の中のボタンと同じ画像にするため
@@ -28,8 +27,6 @@ export function Expand({ label, className, open: given, onOpenChange, children }
   const [own, setOwn] = useState(false)
   const open = given ?? own
   const setOpen = onOpenChange ?? setOwn
-  const scope = useScope()
-  useLayer(open, scope)
   return (
     <>
     {/* 画像をコピー・画像で保存のボタン。大きく見るボタンの左に並ぶ */}
@@ -59,11 +56,11 @@ export function Expand({ label, className, open: given, onOpenChange, children }
       >
         {/* 題は読み上げにだけ渡す。開いた部品を見れば何かわかり、見出しの帯は図の場所を削るだけなので画面には出さない */}
         <DialogTitle className="sr-only">{label}</DialogTitle>
-        <InLayer owner={scope}>
+        <IntentCtx value={intent}>
           <Body label={label} part={part} className={className}>
             {children}
           </Body>
-        </InLayer>
+        </IntentCtx>
       </DialogContent>
     </Dialog>
     </>

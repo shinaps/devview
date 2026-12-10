@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import { createPortal } from "react-dom"
-import { CANVAS, registerStage, type Stage } from "@/lib/capture"
+import { registerStage, type Stage } from "@/lib/capture"
+import { WIDE } from "@/lib/fit"
 import { OrientCtx, OverlayCtx, type Orient } from "@/lib/overlay"
 import { Unshared } from "@/lib/share"
 import { cn } from "@/lib/utils"
@@ -13,7 +14,8 @@ let seq = 0
 /**
  * 写し台(lib/capture の Stage)。部品の中身(children)を、画像にする間だけ画面の外(body の直下)にもう一度描く。
  * createPortal で描くので、文書の中と同じ React の文脈(スペックのデータなど)をそのまま受け継ぐ。main の外に置くので、写せる部品の一覧(captureParts)には入らない。
- * 拡大・移動できる図は、大きく見る画面と同じく OverlayCtx(枠の高さ)と OrientCtx(向き)を渡し、16:10 の枠(CANVAS)の幅で描く。ほかの部品は本文と同じ幅で描く。
+ * 拡大・移動できる図は 16:10 の枠(WIDE)の幅で描く。向きが auto なら本文と同じく縮図の配置(横長の枠にいちばん大きく入る配置)で、
+ * down・right なら大きく見る画面と同じく OverlayCtx(枠の高さ)と OrientCtx(向き)を渡して描く。ほかの部品は本文と同じ幅で描く。
  * ref は部品の要素の子に付ける(部品の要素に、この部品の写し台として登録する)。大きく見る画面のボタンなど、ほかの所からは capturePart(部品の要素) で呼べる
  */
 export function useCaptureStage(children: ReactNode, className?: string) {
@@ -24,13 +26,12 @@ export function useCaptureStage(children: ReactNode, className?: string) {
     const part = ref.current?.parentElement
     if (!part) return
     const stage: Stage = async (frame) => {
-      let oriented = false
+      const pinned = frame && frame.orient !== "auto"
       const job: Job = {
         id: ++seq,
-        width: frame ? CANVAS.width : part.offsetWidth,
-        overlay: frame ? CANVAS.height : null,
-        // 向きを変えられる図は、大きく見る画面と同じく register を呼ぶ(切り替えを出す代わりに、向きを変えられる図だと覚える)
-        orient: frame ? { orient: frame.orient, register: () => void (oriented = true) } : DOC_ORIENT,
+        width: frame ? WIDE.width : part.offsetWidth,
+        overlay: pinned ? WIDE.height : null,
+        orient: pinned ? { orient: frame.orient, register: noop } : DOC_ORIENT,
       }
       const el = new Promise<HTMLElement>((ok) => mounted.current.set(job.id, ok))
       setJobs((js) => [...js, job])
@@ -38,7 +39,7 @@ export function useCaptureStage(children: ReactNode, className?: string) {
         mounted.current.delete(job.id)
         setJobs((js) => js.filter((j) => j !== job))
       }
-      return { el: await el, oriented: () => oriented, done }
+      return { el: await el, done }
     }
     return registerStage(part, stage)
   }, [])

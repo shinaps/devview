@@ -15,7 +15,8 @@ import { REM } from "../lib/measure"
 import { useKeepCenter } from "../lib/keepCenter"
 import { storage } from "../lib/storage"
 import { OrientKeyCtx } from "../lib/overlay"
-import { ShareAt, SharedScope } from "../lib/share"
+import { SharedScope } from "../lib/share"
+import { ExpandCtx, type OpenIntent } from "../lib/overlay"
 import { ArchCanvas } from "./ArchCanvas"
 import { Compare, FileTree, Stats } from "./Blocks"
 import { StateDiagram } from "./States"
@@ -347,17 +348,8 @@ function Embeds({ ids }: { ids: string[] }) {
   )
 }
 
-/** ID の種類に合わせた部品。並べた部品が同じ手順図などを持っても、再生の状態は部品ごとに分ける */
+/** ID の種類に合わせた部品。どれも詳しい中身を最初から全部出す(押して開く所は作らない) */
 function Embed({ id }: { id: string }) {
-  return (
-    <ShareAt at={id}>
-      <EmbedBody id={id} />
-    </ShareAt>
-  )
-}
-
-/** ID の種類に合わせた部品の中身。どれも詳しい中身を最初から全部出す(押して開く所は作らない) */
-function EmbedBody({ id }: { id: string }) {
   const { model } = useSpecData()
   const s = model.spec
   const focus = s.review?.focus.find((x) => x.id === id)
@@ -678,18 +670,21 @@ function ListBlock({ what }: { what: ListKind }) {
  * 埋め込んだ部品の包み。右上に、画面いっぱいのオーバーレイで大きく見るボタンを付ける(どの部品も同じ仕組み)。
  * 上の余白は、枠のすぐ上に出るボタン(1.5rem と 1px)が前の部品の枠にかからない高さにする。
  * className は文書の中とオーバーレイの中の両方の中身に効く。id は部品に書いた要素の ID(devview image で部品を選ぶのに使う)。
- * 要素の題(図の題・判断の題・部品の名前など)は data-part-title に入れ、画像のファイル名と、label を省いた部品のボタンの名前にする(内部の ID を見せない)
+ * 要素の題(図の題・判断の題・部品の名前など)は data-part-title に入れ、画像のファイル名と、label を省いた部品のボタンの名前にする(内部の ID を見せない)。
+ * 本文の図は縮図なので、縮図を押したとき(と手順図の再生・検索で手順を選んだとき)も大きく見る画面を開く(ExpandCtx。開くときの頼みは intent)
  */
 function Part({ name, label, id, className, expand = true, children }: { name: string; label?: string; id?: string; className?: string; expand?: boolean; children: ReactNode }) {
   const { model } = useSpecData()
   const title = id ? partTitle(model.refs, id) : undefined
-  // 文書の中の部品と大きく見る画面の部品とで、再生の状態・差分の折り返しなどを分け合う(lib/share)
+  // 開いているときの頼み(null なら閉じている)
+  const [intent, setIntent] = useState<OpenIntent | null>(null)
+  // 文書の中の部品と大きく見る画面の部品とで、差分の折り返しなどを分け合う(lib/share)
   return (
     <SharedScope>
       <div data-block={name} data-part-id={id || undefined} data-part-title={title} className={cn("group/part relative mt-7 mb-6", className)}>
-        {children}
+        <ExpandCtx value={expand ? (i?: OpenIntent) => setIntent(i ?? {}) : null}>{children}</ExpandCtx>
         {expand && (
-          <Expand label={label ?? (id && partTitle(model.refs, id, true)) ?? id ?? name} className={className}>
+          <Expand label={label ?? (id && partTitle(model.refs, id, true)) ?? id ?? name} className={className} open={intent !== null} onOpenChange={(o) => setIntent(o ? {} : null)} intent={intent}>
             {children}
           </Expand>
         )}
