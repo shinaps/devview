@@ -6,7 +6,7 @@ import { createContext, Fragment, useContext, useMemo, type ReactNode } from "re
 import { BADGE_CHROME, FONT, rem, textWidth, useFontsVersion } from "../lib/measure"
 import { CHANGE_LABEL } from "../lib/model"
 import { TableCell, TableRow } from "@/components/ui/table"
-import { Card, CardHead, Change, CompName, FieldTable, FieldTree, FieldType, ImpactOf, Method, Pill, RefChip, ReviewOf, RowId, sharedTracks, STRUCK, Tag, type Tracks, Was } from "../components/parts"
+import { breakable, Card, CardHead, Change, CompName, FieldTable, FieldTree, FieldType, ImpactOf, Method, Pill, RefChip, ReviewOf, RowId, sharedTracks, STRUCK, Tag, type Tracks, Was } from "../components/parts"
 import { useSpecData } from "../lib/store"
 import { drawnFlows, placedEndpoints } from "../lib/doc"
 import { FlowSteps } from "../components/FlowSteps"
@@ -96,8 +96,8 @@ function Fields({ fields, optional, tracks }: { fields: Field[]; optional: strin
           // 名前を変えた項目は、前の名前を取り消し線で今の名前の前に置き、1行で「source → payment_method」と読ませる(入れ子の字下げの内側に置く)
           lead={(f) =>
             f.renamedFrom && f.renamedFrom !== f.name ? (
-              <span data-renamed-from className="mr-1 inline-flex items-center gap-1 font-mono">
-                <del className="text-muted-foreground line-through decoration-muted-foreground">{f.renamedFrom}</del>
+              <span data-renamed-from className="mr-1 inline-flex max-w-full items-center gap-1 font-mono">
+                <del className="min-w-0 text-muted-foreground line-through decoration-muted-foreground">{breakable(f.renamedFrom)}</del>
                 <span aria-hidden="true" className="text-faint">
                   →
                 </span>
@@ -169,7 +169,7 @@ function Errors({ errors, tracks }: { errors: Endpoint["errors"]; tracks: Tracks
               <TableCell>
                 <span className="inline-flex flex-wrap items-center gap-1.5">
                   <code className={x.change === "removed" ? "text-faint" : "text-err"}>{x.status ?? x.code}</code>
-                  {x.status && x.code && <code>{x.code}</code>}
+                  {x.status && x.code && <code className="min-w-0">{breakable(x.code)}</code>}
                   {x.change && <Change change={x.change} />}
                 </span>
               </TableCell>

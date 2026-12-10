@@ -189,7 +189,7 @@ export function FieldTable({ tracks, children }: { tracks: Tracks; children: Rea
 }
 
 /** 識別子を「.」や「/」の後ろでだけ折り返せるようにする(単語の途中で切らない) */
-function breakable(text: string) {
+export function breakable(text: string) {
   const parts = text.split(/(?<=[./_·])/)
   return parts.flatMap((p, i) => (i < parts.length - 1 ? [p, <wbr key={i} />] : [p]))
 }

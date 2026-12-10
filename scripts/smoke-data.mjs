@@ -83,7 +83,9 @@ export const fieldTableIssues = (root) => {
       if (rn && id && Math.abs(rn.getBoundingClientRect().top - id.getBoundingClientRect().top) > 4 && !t.closest("[data-stacked]")) out.push(`${where}: 前の名前と今の名前が別の行に分かれる(${id.textContent})`)
       for (const w of type?.querySelectorAll("[data-was]") ?? []) {
         const [a, b] = [...w.children].map((c) => c.getBoundingClientRect())
-        if (a && b && b.top >= a.bottom - 2) out.push(`${where}: 型の「前 → 今」が折れる(${w.textContent})`)
+        // 縦に積んだ表で、前と今を並べると行の幅に入らない長い型(Record<…> など)だけは、矢印の所で2行に分けてよい
+        const fits = !t.closest("[data-stacked]") || (a && b && a.width + b.width + 24 < tr.clientWidth)
+        if (a && b && fits && b.top >= a.bottom - 2) out.push(`${where}: 型の「前 → 今」が折れる(${w.textContent})`)
       }
       for (const c of type?.querySelectorAll("code") ?? []) if (lines(c) > 1) out.push(`${where}: 型が途中で折れる(${c.textContent})`)
       const desc = tr.querySelector("td:last-child")
@@ -301,5 +303,27 @@ export async function checkChartHeads({ failures }, page) {
   for (const h of heads) {
     if (!h.unit) fail(`グラフの頭「${h.text}」に「単位」がない`)
     else if (/[((][^))]*[))]$/.test(h.text.replace(/[((]見込み[))]/g, ""))) fail(`グラフの頭「${h.text}」の系列名に単位の括弧が残る`)
+  }
+}
+
+/**
+ * 極端なデータ(scripts/fixtures/data-extreme): 48字の名前・長い改名・長い型・30行の API と、長い列の多いテーブルが、
+ * 広い画面でも狭い画面でも、列からはみ出さず、識別子を語の途中で折らない
+ */
+export async function checkExtremeData({ browser, base, failures }) {
+  for (const width of [1280, 800, 390]) {
+    const ctx = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce" })
+    const page = await ctx.newPage()
+    await page.goto(base + "data-extreme.html")
+    await page.locator("main article [data-ref]").first().waitFor()
+    await page.evaluate(() => document.fonts.ready)
+    const r = await page.locator("main article").first().evaluate(fieldTableIssues)
+    const wide = await page.evaluate(() => {
+      const a = document.querySelector("main article").getBoundingClientRect()
+      return [...document.querySelectorAll("main article [data-ref] code, main article [data-ref] del")].filter((e) => e.getBoundingClientRect().right > a.right + 1).map((e) => e.textContent)
+    })
+    for (const m of r) failures.push(`[極端なデータ ${width}] ${m}`)
+    if (wide.length) failures.push(`[極端なデータ ${width}] 識別子が本文の列からはみ出す(${wide.slice(0, 3).join(", ")})`)
+    await ctx.close()
   }
 }

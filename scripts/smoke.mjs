@@ -18,7 +18,7 @@ import { allBlocks, chartAxisKind, chartTimes, docProse, flowScenes, ganttSchedu
 import { grammarsFor } from "../packages/cli/src/highlight.ts"
 import { catalogItems, expressions, headHref, itemLink } from "./catalog-doc.ts"
 import { checkFigures, figureSchemaChecks, quadrantIssues } from "./smoke-figures.mjs"
-import { checkCardHeads, checkCompareCode, checkDataParts, checkErrorRows, checkChartHeads, checkFieldTables, checkLineCharts, checkPieLeaders, checkRoutes, checkTableCards } from "./smoke-data.mjs"
+import { checkCardHeads, checkCompareCode, checkDataParts, checkErrorRows, checkChartHeads, checkExtremeData, checkFieldTables, checkLineCharts, checkPieLeaders, checkRoutes, checkTableCards } from "./smoke-data.mjs"
 
 const root = resolve(fileURLToPath(import.meta.url), "../..")
 const dir = mkdtempSync(join(tmpdir(), "devview-smoke-"))
@@ -530,6 +530,8 @@ const prep = Promise.all([
   cli("publish", join(root, "scripts/fixtures/box-diagrams.json"), "-o", join(dir, "box-diagrams.html")),
   // API の変更前と変更後を確かめる文書も、単独で書き出す
   cli("publish", join(root, "scripts/fixtures/api-migration.json"), "-o", join(dir, "api-migration.html")),
+  // 長い名前・多い行の API とテーブル(極端なデータ)も、単独で書き出す
+  cli("publish", join(root, "scripts/fixtures/data-extreme.json"), "-o", join(dir, "data-extreme.html")),
   // イベント・同じ経路・本文の検索・図の影響の札・改名した列・差分の外の行番号を確かめる文書(注文のサーガ)も、単独で書き出す
   cli("publish", join(root, "scripts/fixtures/saga.json"), "-o", join(dir, "saga.html")),
   cli("publish", join(root, "scripts/fixtures/saga-bus.json"), "-o", join(dir, "saga-bus.html")),
@@ -6839,6 +6841,7 @@ const jobs = [
   ["sso", checkSso],
   ["procedure", checkProcedure],
   ["api-migration", checkApiMigration],
+  ["極端なデータ", () => checkExtremeData({ browser, base, failures })],
   ["data", checkData],
   ["積み上げ", checkStacked],
   full(["ウォーターフォール dark", () => checkWaterfall("dark")]),
