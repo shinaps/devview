@@ -14,14 +14,14 @@ import { inlineChipClass, inlineIdOnly, RefChip, TASK_STATUS, TaskPill, type Tas
  * 見出し(# 〜 ###)・段落・箇条書き(- と 1.)・チェックリスト(- [ ] / - [x])・引用(>)・囲み(> [!NOTE] など)・表(| a | b |)・区切り線(---)と、
  * 行の中の `コード`・**強調**・[文](https://… か #要素ID)・[[要素ID]](その要素へのチップ)だけを扱う。ほかはそのまま文字で出す
  */
-export function Markdown({ text, inline: only, doc, data, headIds }: { text: string; inline?: boolean; doc?: boolean; data?: boolean; headIds?: string[] }) {
+export function Markdown({ text, inline: only, doc, headIds }: { text: string; inline?: boolean; doc?: boolean; headIds?: string[] }) {
   // inline: 段落にせず行の中の書き方だけを使う(時系列の出来事など、1行の文に)
   // doc: 文書そのものの地の文。見出しに目次の送り先の印(data-heading)を付けるのはこのときだけ
   //(囲み・比較・部品の説明の中の見出しにまで付けると、目次の項目と本文の見出しの並びがずれ、目次を押すと別の見出しへ送られる)
-  // data: データの文を組み込んだ Markdown(手順の must の注意など)。[[ ]] のない ID もチップにする(Prose と同じ)
+  // [[ ]] のない ID も、実在すればチップにする(データの文も文書の地の文も同じ。Prose の説明を参照)
   // headIds: doc のときの見出しの id(文書全体で一意になるよう、目次と同じ outline で決めたもの)を、このブロックの見出しの順に
   const ids = useBareIds()
-  const o = { doc, ids: data ? ids : undefined, heads: headIds }
+  const o = { doc, ids, heads: headIds }
   return <>{only ? inline(text, o) : blocks(text.split("\n"), o)}</>
 }
 
@@ -30,9 +30,10 @@ const BARE_ID = /^[A-Z]+-\d+$/
 
 /**
  * データ(json)に書いた文(判断の理由・案の長所と短所・説明など)。文書の地の文と同じ行の中の書き方に加え、
- * [[ ]] で囲まずに書いた要素の ID も、その文書に実在すればチップにする(エージェントはデータの文に ID をそのまま書くことが多く、
- * 文書の地の文の [[I-4]] だけがチップになると、同じ ID が所によって押せたり押せなかったりする)。
- * 文書の地の文には使わない(書き手が [[ ]] で選んだ所だけをチップにする)
+ * [[ ]] で囲まずに書いた要素の ID も、その文書に実在すればチップにする(エージェントは ID をそのまま書くことが多く、
+ * [[I-4]] と書いた所だけがチップになると、同じ ID が所によって押せたり押せなかったりする)。
+ * 文書の地の文(囲みの中・表のセルも)も同じに扱う: 囲みに「(Q-1)」と書いた ID が押せず、カードの説明の Q-1 は押せる、という食い違いをなくすため。
+ * 対象は「英大文字-数字」の形で、その文書に実在する ID だけ(部品の ID の api・db などは普通の語と区別できないので、[[ ]] で書く)
  */
 export function Prose({ text }: { text: string }) {
   return <>{inline(text, { ids: useBareIds() })}</>
@@ -121,10 +122,11 @@ const H_CLASS = ["", "mt-16 mb-4 text-xl font-bold tracking-[-0.02em]", "mt-14 m
  * 文書の見出し(# 〜 ###)。目次の項目に対応する見出しには data-heading を付ける(目次はその並びで送り先を決める)。
  * ビューアが自動で足す節(冒頭の未決事項・終わりの前提)の見出しもこれで描き、書き手の見出しと同じ見た目にする
  */
-export function Heading({ level, toc, children, ...rest }: { level: number; toc?: boolean; id?: string; children: ReactNode; [k: `data-${string}`]: string | undefined }) {
+export function Heading({ level, toc, wrapped, children, ...rest }: { level: number; toc?: boolean; wrapped?: boolean; id?: string; children: ReactNode; [k: `data-${string}`]: string | undefined }) {
   const Tag = (["h2", "h3", "h4"] as const)[level - 1]
   return (
-    <Tag data-heading={toc ? "" : undefined} data-level={level} className={cn(H_CLASS[level], "scroll-mt-6 first:mt-0")} {...rest}>
+    // 文書の頭の見出しだけ上の余白をなくす(first:mt-0)。wrapped は、節の枠(section)の頭に置いた見出しで、枠の中では1つ目でも文書の頭ではないので余白を残す
+    <Tag data-heading={toc ? "" : undefined} data-level={level} className={cn(H_CLASS[level], "scroll-mt-6", !wrapped && "first:mt-0")} {...rest}>
       {children}
     </Tag>
   )
@@ -242,7 +244,8 @@ function inline(text: string, opts: InlineOpts = {}): ReactNode {
       const tail = CLOSE.exec(text.slice(m.index + all.length))?.[0] ?? ""
       const before = out.at(-1)
       const open = (typeof before === "string" && OPEN.exec(before)?.[0]) || ""
-      const lead = typeof before === "string" ? (LEAD.exec(before.slice(0, before.length - open.length))?.[0] ?? "") : ""
+      // 前の1文字を連れて行くのは開き括弧があるときだけ。括弧がないのに連れて行くと、その1文字の分だけ前の行の右に空きが残り、チップが早く折れたように見える
+      const lead = open && typeof before === "string" ? (LEAD.exec(before.slice(0, before.length - open.length))?.[0] ?? "") : ""
       const head = lead + open
       if (head) out[out.length - 1] = (before as string).slice(0, -head.length)
       out.push(
@@ -276,7 +279,7 @@ function inline(text: string, opts: InlineOpts = {}): ReactNode {
     at = m.index + all.length
   }
   if (at < text.length) out.push(text.slice(at))
-  return out.map((x, i) => (typeof x === "string" ? <Fragment key={`t${i}`}>{opts.cell ? breakIdentifiers(x) : x}</Fragment> : x))
+  return out.map((x, i) => (typeof x === "string" ? <Fragment key={`t${i}`}>{opts.cell ? keepIdentifiers(x) : x}</Fragment> : x))
 }
 
 const LINK = "text-primary underline decoration-primary/40 underline-offset-2 hover:decoration-primary"
@@ -348,30 +351,26 @@ function TaskItem({ at, text, initial, o }: { at: string; text: string; initial:
   )
 }
 
-/** 識別子の折ってよい所: _ - . / の後と、キャメルケースの切れ目(小文字の後の大文字の前) */
-const BREAK_AT = /(?<=[_\-./])(?=[^_\-./])|(?<=[a-z])(?=[A-Z])/
-/** 表のセルの文の中の、識別子らしい英数字の並び(記号かキャメルケースの切れ目を含むもの) */
-const IDENT = /[A-Za-z0-9]+(?:[_\-./][A-Za-z0-9]+)+|[A-Za-z0-9]*[a-z][A-Z][A-Za-z0-9]*/g
-
 /**
- * 識別子を、折ってよい所でだけ折れるようにする(<wbr> を入れる。文字は足さないので、コピーした文字は変わらない)。
- * 切れ目の間の1つがセルの1語の上限(UNBREAKABLE)より長いとき(長いハッシュなど)だけ、どこででも折る(表が本文の列より極端に広がらないように)
+ * 表のセルの文の中の、識別子らしい英数字の並び(空白のない ASCII の並びのうち、英字か _ を含む2文字以上)。
+ * `PaymentFailed(timeout)`・`orders_past_deadline` のような名前は途中で折らず、列の最小の幅として確保する(columnFit)。
+ * 日本語の文は1文字ごとに折れるので、こちらは流し込みのまま
  */
-function Breakable({ text, mono }: { text: string; mono?: boolean }) {
-  const parts = text.split(BREAK_AT)
-  const wide = parts.some((p) => textWidth(p, FONT.sm, 400, mono) > UNBREAKABLE)
-  const out = parts.flatMap((p, i) => (i ? [<wbr key={`w${i}`} />, p] : [p]))
-  return wide ? <span className="wrap-anywhere">{out}</span> : <>{out}</>
-}
+const IDENT = /[\x21-\x7E]*[A-Za-z_][\x21-\x7E]*/g
+/** 途中で折らない識別子の幅の上限。これより長いもの(ハッシュや長い URL)だけは、表が本文の列から大きくはみ出さないよう、どこででも折る */
+const IDENT_MAX = rem(18)
 
-function breakIdentifiers(text: string): ReactNode {
+function keepIdentifiers(text: string): ReactNode {
   const out: ReactNode[] = []
   let at = 0
   for (const m of text.matchAll(IDENT)) {
-    // 日付や「1.8s」のような数の並びは折らない(短く、記号の後で折れると別の2つの数に読める)
-    if (m[0].length < 8 || !/[A-Za-z]{2}/.test(m[0])) continue
+    if (m[0].length < 2) continue
     if (m.index > at) out.push(text.slice(at, m.index))
-    out.push(<Breakable key={m.index} text={m[0]} />)
+    out.push(
+      <span key={m.index} data-ident className={textWidth(m[0], FONT.sm, 400) > IDENT_MAX ? "wrap-anywhere" : "whitespace-nowrap"}>
+        {m[0]}
+      </span>,
+    )
     at = m.index + m[0].length
   }
   if (!out.length) return text
@@ -380,13 +379,13 @@ function breakIdentifiers(text: string): ReactNode {
 }
 
 /**
- * 表のセルの中のコード。語の途中では折らず、Breakable の切れ目でだけ折る
- *(`ApproximateAgeOfOldestMessage` が「Approxim/ateAge…」と折れると、コピーして使う名前を読み違える)
+ * 表のセルの中のコード。途中で折らない(`ApproximateAgeOfOldestMessage` が「Approxim/ateAge…」と折れると、コピーして使う名前を読み違える)。
+ * 列の幅は、このコードが1行に入るように配る(columnFit)。長すぎるものだけ、どこででも折る
  */
 function CellCode({ code }: { code: string }) {
   return (
-    <code data-cell-code className="rounded bg-soft px-1 py-0.5 font-mono wrap-normal">
-      <Breakable text={code} mono />
+    <code data-cell-code className={cn("rounded bg-soft px-1 py-0.5 font-mono", textWidth(code, FONT.sm, 400, true) > IDENT_MAX ? "wrap-anywhere" : "whitespace-nowrap")}>
+      {code}
     </code>
   )
 }
@@ -417,6 +416,8 @@ const plain = (md: string, label: (id: string) => string) =>
     .replace(/(`+)(.+?)\1/g, "$2")
     .replace(/\*\*([^*]+)\*\*/g, "$1")
     .replace(/\[\[([^\]]+)\]\]/g, (_, id: string) => label(id))
+    // [[ ]] のない ID も、実在すればチップで出る(label は実在しなければ ID のまま返す)
+    .replace(/(?<![\w-])([A-Z]+-\d+)(?![\w-])/g, (_, id: string) => label(id))
     .replace(/\[([^\]]+)\]\([^)\s]+\)/g, "$1")
 
 /** 数・金額だけのセル(「約 2,100万円」「1.8s」「12%」など)。こうしたセルだけの列は右に揃え、桁を縦に読ませる */
@@ -438,15 +439,21 @@ function columnFit(all: string[], body: string[], label: (id: string) => string)
     const weight = i === 0 ? 500 : 400
     const whole = textWidth(t, FONT.sm, weight)
     max = Math.max(max, whole)
-    if (whole <= UNBREAKABLE) return [whole]
-    return t.split(/\s+/).flatMap((w) => w.split(/(?<=[、。,，．:：;；!！?？)）」』】・/])|(?=[(（「『【])/)).map((w) => Math.min(UNBREAKABLE, textWidth(w, FONT.sm, weight)))
+    // コードと識別子は途中で折らないので、その幅は列の最小の幅になる(上限は IDENT_MAX。それより長いものはどこででも折る)
+    const codes = [...c.matchAll(/(`+)(.+?)\1/g)].map((m) => Math.min(IDENT_MAX, textWidth(m[2].trim(), FONT.sm, 400, true) + rem(0.5)))
+    const idents = [...t.matchAll(IDENT)].filter((m) => m[0].length >= 2).map((m) => Math.min(IDENT_MAX, textWidth(m[0], FONT.sm, weight)))
+    if (whole <= UNBREAKABLE) return [whole, ...codes]
+    const rest = t.split(/\s+/).flatMap((w) => w.split(/(?<=[、。,，．:：;；!！?？)）」』】・/])|(?=[(（「『【])/)).map((w) => Math.min(UNBREAKABLE, textWidth(w, FONT.sm, weight)))
+    return [...rest, ...codes, ...idents]
   })
   const cells = body.map((c) => plain(c, label).trim()).filter((c) => !EMPTY.test(c))
   // セルの左右の余白(px-3)と、測った幅と描いた幅のわずかな差の分を足す
   const pad = rem(1.5) + 2
   const num = cells.length > 0 && cells.every((c) => NUM.test(c))
   // 1行に収める幅には遊びを足す。数の列は桁をそろえる字形(tabular-nums)で測った幅より広がり、遊びがないと「円」だけが次の行に落ちる
-  return { min: Math.ceil(Math.max(0, ...words)) + pad, max: Math.ceil(max) + pad + (num ? rem(1) : rem(0.375)), num }
+  const min = Math.ceil(Math.max(0, ...words)) + pad
+  // 1行に収める幅は、等幅で測ったコードの幅(最小の幅)を下回らない(地の文の字形で測るとコードの分だけ狭く、セルからはみ出す)
+  return { min, max: Math.max(min, Math.ceil(max) + pad + (num ? rem(1) : rem(0.375))), num }
 }
 
 /**
@@ -481,8 +488,8 @@ function columnWidths(cols: { min: number; max: number }[], width: number) {
     for (const i of under) left -= w[i] = cols[i].min
     open = open.filter((i) => !under.includes(i))
   }
-  const total = w.reduce((a, x) => a + x, 0)
-  return total > width ? w.map((x) => (x * width) / total) : w
+  // 最小の幅(途中で折らない識別子・コード)の合計が本文の列より広いときは縮めない。縮めると識別子がセルからはみ出して重なるので、表を横にスクロールさせる
+  return w
 }
 
 /**

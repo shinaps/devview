@@ -1136,11 +1136,22 @@ function chipIds(b: DocBlock): string[] {
 }
 
 /**
+ * 文の中の、[[ ]] で囲まずに書いた「英大文字-数字」の ID(Q-1・I-2 など)。ビューアは実在する ID をチップにするので、文書に出てきたものとして数える。
+ * 実在しないものはただの語(COVID-19 など)なので、ここでは参照の誤りにしない
+ */
+function bareIds(b: DocBlock): string[] {
+  if (b.type !== "md") return []
+  const text = b.text.replace(/(`+)(.+?)(?<!`)\1(?!`)/g, "").replace(/\[\[[^\]]+\]\]/g, "")
+  return [...text.matchAll(/(?<![\w-])([A-Z]+-\d+)(?![\w-])/g)].map((m) => m[1])
+}
+
+/**
  * 文書に出てくる要素の ID(埋め込み・構成図・一覧・文の中の [[ID]])。データに書いたのに文書に出てこない要素を見つけるのに使う。
  * chips を false にすると、文の中の [[ID]](名前のチップだけで、中身は出ない)を数えない
  */
 function docMentions(spec: Spec, blocks = parseDoc(spec.doc ?? ""), chips = true): Set<string> {
   const out = new Set<string>()
+  const ids = collectIds(spec)
   for (const b of allBlocks(blocks)) {
     if (b.type === "embed") b.ids.forEach((id) => out.add(id))
     // 何も書かない構成図は全体を出す
@@ -1149,7 +1160,7 @@ function docMentions(spec: Spec, blocks = parseDoc(spec.doc ?? ""), chips = true
     // 何も書かない ER 図は、すべてのテーブルを出す
     if (b.type === "er") (b.ids.length ? b.ids : spec.data.tables.map((t) => t.name)).forEach((id) => out.add(id))
     if (b.type === "list" && b.what in LIST_KINDS) LIST_KINDS[b.what as ListKind].ids(spec).forEach((id) => out.add(id))
-    if (chips) chipIds(b).forEach((id) => out.add(id))
+    if (chips) [...chipIds(b), ...bareIds(b).filter((id) => ids.has(id))].forEach((id) => out.add(id))
   }
   // ストーリーとフローは1つの部品なので、どちらを置いても両方が描かれる
   for (const st of spec.stories) {

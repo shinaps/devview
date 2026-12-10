@@ -718,7 +718,8 @@ export function KindGlyph({ kind, icon, className }: { kind: ComponentKind; icon
   return (
     <span data-kind={kind} className={cn("inline-flex flex-none text-kind", className)}>
       {icon?.startsWith("data:") ? (
-        <svg data-icon viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+        // lucide のアイコンと同じく、大きさを指定されなければ横の文字の大きさにする(既定の 24px のままだと、文の中のチップが行より高くなり、行がずれる)
+        <svg data-icon viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" className="size-[1em]">
           <image href={icon} width="24" height="24" preserveAspectRatio="xMidYMid meet" />
         </svg>
       ) : (
