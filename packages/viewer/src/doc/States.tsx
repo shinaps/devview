@@ -274,11 +274,11 @@ function pathOf(pts: Pt[]) {
  */
 export function StateDiagram({ edges }: { edges: StateEdge[] }) {
   // edges は描くたびに新しい配列になるので、中身で比べる
-  const { ref, laid, onMove } = useFitLayout(JSON.stringify(edges), (aim) => layout(edges, aim))
+  const { ref, laid, wide, onMove } = useFitLayout(JSON.stringify(edges), (aim) => layout(edges, aim), { orient: true })
   if (!laid) return <div ref={ref} className="h-40 rounded-xl border border-line bg-panel" />
   return (
     <div ref={ref}>
-      <ZoomPane width={laid.width} height={laid.height} label="状態遷移図" onMove={onMove}>
+      <ZoomPane width={laid.width} height={laid.height} label="状態遷移図" wide={wide} onMove={onMove}>
       <svg role="img" aria-label={edges.map((e) => `${e.from} から ${e.to}${e.label ? `(${e.label})` : ""}`).join("、")} width={laid.width} height={laid.height} className="block max-w-none">
         <defs>
           <marker id="state-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">

@@ -12,6 +12,7 @@ import { ScopedSpec, useSpecData } from "../lib/store"
 import { REM } from "../lib/measure"
 import { useKeepCenter } from "../lib/keepCenter"
 import { storage } from "../lib/storage"
+import { OrientKeyCtx } from "../lib/overlay"
 import { ArchCanvas } from "./ArchCanvas"
 import { Compare, FileTree, Stats } from "./Blocks"
 import { StateDiagram } from "./States"
@@ -43,6 +44,8 @@ export function Doc() {
   const idsOf = (block: number | "end") => heads.filter((h) => h.block === block).map((h) => h.id)
   return (
     // 本文の列は画面の中央に置き(左右に目次と同じ幅の余白)、目次は右端に留める。画面が狭いときは目次を畳む
+    // 大きく見る画面で選んだ図の向きは、文書ごとに覚える
+    <OrientKeyCtx value={`devview:orient:${f.id}`}>
     <div className="@container/doc">
       <div className="grid animate-page-in gap-x-8 px-10 pt-9 pb-24 motion-reduce:animate-none max-md:px-4 max-md:pt-5 max-md:pb-12 @min-[1100px]/doc:grid-cols-[13rem_minmax(0,1fr)_13rem]">
         <div aria-hidden="true" className="hidden @min-[1100px]/doc:block" />
@@ -75,6 +78,7 @@ export function Doc() {
         <Toc />
       </div>
     </div>
+    </OrientKeyCtx>
   )
 }
 

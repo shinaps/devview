@@ -1935,6 +1935,121 @@ const checkArchOrder = async (file) => {
   await ctx.close()
 }
 
+// 大きく見る画面の縦・横の切り替え(既定の縦は checkArchOrder が「文書の中と同じ並び」で見る)。横を選んだとき:
+// - 横に流す配置(RIGHT)を等倍で描き、縦より横長になり、高さは枠に入る。最初は左端(入口の側)から見せる
+// - 横に送れば右端の部品まで枠の中に届き(切れたままにならない)、線は部品を貫かない
+// - 選んだ向きは、閉じて開き直しても、読み込み直しても同じ文書では覚えている
+// - 手順図でも、次へで進めると、いまの手順のラベルが枠の中へ(横にも)送られる
+const checkOrient = async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" })
+  const page = await ctx.newPage()
+  const fail = (m) => failures.push(`[orient] ${m}`)
+  const ov = page.locator("[data-overlay]")
+  const read = () =>
+    ov.evaluate((o) => {
+      const w = o.querySelector("[data-layout]")
+      const f = w.getBoundingClientRect()
+      const s = Number(/scale\(([\d.]+)\)/.exec(w.querySelector(".react-flow__viewport").style.transform)?.[1] ?? 1)
+      const rs = [...w.querySelectorAll(".react-flow__node")].map((n) => n.getBoundingClientRect())
+      const r = { l: Math.min(...rs.map((x) => x.left)), r: Math.max(...rs.map((x) => x.right)), t: Math.min(...rs.map((x) => x.top)), b: Math.max(...rs.map((x) => x.bottom)) }
+      return { layout: w.dataset.layout, s, f: { l: f.left, r: f.right, t: f.top, b: f.bottom }, r, aspect: (r.r - r.l) / (r.b - r.t), pressed: o.querySelector('[data-orient][aria-pressed="true"]')?.dataset.orient }
+    })
+  const settle = async () => {
+    await until(() => ov.evaluate((o) => !!o.querySelector(".react-flow__node-comp") && !o.querySelector(".react-flow.invisible")), 8000)
+    await still(() => ov.evaluate((o) => o.querySelector(".react-flow__viewport")?.style.transform), 3000)
+  }
+  const open = async (part) => {
+    await part.scrollIntoViewIfNeeded()
+    await part.hover()
+    await part.locator(":scope > [data-expand]").click()
+    await settle()
+  }
+  await page.goto(base + "recsys.html")
+  const arch = page.locator('main [data-block="arch"]').first()
+  await arch.locator(".react-flow__node-comp").first().waitFor({ timeout: 10000 }).catch(() => {})
+  await open(arch)
+  const down = await read()
+  if (down.pressed !== "down") fail(`大きく見る画面の既定が縦でない(${down.pressed ?? "切り替えがない"})`)
+  await ov.locator('[data-orient="right"]').click()
+  await until(async () => (await read()).layout === "RIGHT", 5000)
+  await settle()
+  const right = await read()
+  if (right.layout !== "RIGHT") fail(`横を選んでも横に流す配置にならない(${right.layout})`)
+  if (Math.abs(right.s - 1) > 0.01) fail(`横の最初の表示が等倍でない(倍率 ${right.s})`)
+  if (!(right.aspect > down.aspect)) fail(`横の図が縦の図より横長でない(横 ${right.aspect.toFixed(2)}・縦 ${down.aspect.toFixed(2)})`)
+  if (right.r.t < right.f.t - 1 || right.r.b > right.f.b + 1) fail("横の図の高さが枠に入らない")
+  if (right.r.r <= right.f.r) fail("横の図が枠の幅に入ってしまい、横に送る確かめができない")
+  if (right.r.l < right.f.l || right.r.l - right.f.l > 80) fail(`横の図が左端から始まらない(枠の左から ${Math.round(right.r.l - right.f.l)}px)`)
+  // 線が部品の箱を貫かない(端は箱の縁に載るので、両端の少しを除いて見る)
+  const pierce = await ov.evaluate((o) => {
+    const boxes = [...o.querySelectorAll(".react-flow__node-comp [data-ref]")].map((n) => ({ id: n.getAttribute("data-ref"), r: n.getBoundingClientRect() }))
+    const out = []
+    for (const path of o.querySelectorAll(".react-flow__edge-path")) {
+      const mx = path.getScreenCTM()
+      const len = path.getTotalLength()
+      for (let d = 8; d <= len - 8; d += 3) {
+        const p = new DOMPoint(path.getPointAtLength(d).x, path.getPointAtLength(d).y).matrixTransform(mx)
+        const hit = boxes.find(({ r }) => p.x > r.left + 2 && p.x < r.right - 2 && p.y > r.top + 2 && p.y < r.bottom - 2)
+        if (hit) {
+          out.push(hit.id)
+          break
+        }
+      }
+    }
+    return [...new Set(out)]
+  })
+  if (pierce.length) fail(`横の図で線が部品を貫く: ${pierce.slice(0, 3).join(", ")}`)
+  // 横のホイールで右端まで送れる
+  const fr = right.f
+  await page.mouse.move((fr.l + fr.r) / 2, (fr.t + fr.b) / 2)
+  for (let i = 0; i < 40; i++) await page.mouse.wheel(300, 0)
+  await still(() => ov.evaluate((o) => o.querySelector(".react-flow__viewport")?.style.transform), 2000)
+  const end = await read()
+  if (end.r.r > end.f.r + 1) fail(`横に送っても右端の部品が枠の外に残る(${Math.round(end.r.r - end.f.r)}px)`)
+  // 覚える: 閉じて開き直す・読み込み直す
+  await page.keyboard.press("Escape")
+  await open(arch)
+  if ((await read()).layout !== "RIGHT") fail("閉じて開き直すと、選んだ横の向きを忘れる")
+  await page.keyboard.press("Escape")
+  await page.reload()
+  await arch.locator(".react-flow__node-comp").first().waitFor({ timeout: 10000 }).catch(() => {})
+  await open(arch)
+  const again = await read()
+  if (again.layout !== "RIGHT" || again.pressed !== "right") fail("読み込み直すと、選んだ横の向きを忘れる")
+  await page.keyboard.press("Escape")
+  // 文書の中の図は縦のまま
+  const inline = await arch.evaluate((a) => a.querySelector("[data-layout]").dataset.layout)
+  if (inline === "RIGHT") fail("横を選んだあと、文書の中の図まで横になる")
+  // 手順図: 横で次へを進めると、いまの手順のラベルが枠の中に来る(右の外の手順へは横に送る)
+  await page.goto(base + "sso.html")
+  const flow = page.locator("main [data-block]:has([data-flow-steps])").first()
+  await flow.locator(".react-flow__node-comp").first().waitFor({ timeout: 10000 }).catch(() => {})
+  await open(flow)
+  await ov.locator('[data-orient="right"]').click()
+  await until(async () => (await read()).layout === "RIGHT", 5000)
+  await settle()
+  let sent = false
+  for (let k = 0; k < 4; k++) {
+    await ov.locator('[data-player] button[aria-label="次へ"]').click()
+    let r
+    await until(async () => {
+      r = await ov.evaluate((o) => {
+        const cur = o.querySelector("[data-stage][data-current]") ?? o
+        const f = cur.querySelector("[data-layout]").getBoundingClientRect()
+        const ls = [...cur.querySelectorAll(".react-flow__edgelabel-renderer > [data-on], .react-flow [data-loop][data-on]")].map((e) => e.getBoundingClientRect())
+        const x = /translate\(([-\d.]+)px/.exec(cur.querySelector(".react-flow__viewport").style.transform)?.[1]
+        return { inside: ls.length > 0 && ls.every((q) => q.left >= f.left - 1 && q.right <= f.right + 1), x: Number(x), player: !!o.querySelector("[data-player]")?.checkVisibility() }
+      })
+      return r.inside
+    }, 4000)
+    if (!r.inside) fail(`横の手順図で、手順 ${k + 1} のラベルが枠の中に来ない`)
+    if (!r.player) fail(`横の手順図で、手順 ${k + 1} のとき再生の操作が見えない`)
+    if (r.x < -1) sent = true
+  }
+  if (!sent) fail("横の手順図で、次へで進めても右の外の手順へ横に送られない")
+  await ctx.close()
+}
+
 // 図の配置は枠に合わせて変わる: 列の中では縦に流して列の幅に入れ、どの図も最初から縮めない
 const checkLayout = async () => {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" })
@@ -3909,6 +4024,7 @@ const jobs = [
     await checkArch([f, 1440])
   }]),
   ["er", checkErLayout],
+  ["orient", checkOrient],
   ["serve", checkServe],
   ["runbook", checkRunbook],
   ["order-history", checkOrderHistory],

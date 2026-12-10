@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button"
 import { ButtonGroup } from "@/components/ui/button-group"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { chooseFit, screenFrame, type Aim } from "@/lib/fit"
-import { useOverlayHeight } from "@/lib/overlay"
+import { useOrient, useOverlayHeight } from "@/lib/overlay"
 
 /** 図の拡大縮小のボタン(縮小・拡大・全体を表示)。構成図・手順図と、そのほかの図で同じ見た目と並びにする */
 export function ZoomButtons({ onOut, onIn, onFit }: { onOut: () => void; onIn: () => void; onFit: () => void }) {
@@ -37,11 +37,17 @@ const AIMS: Omit<Aim, "aspect" | "width">[] = [{ dir: "RIGHT" }, { dir: "DOWN" }
 /**
  * 枠(本文の列やオーバーレイ)の幅と高さに合わせて図を配置し直し、候補からいちばん大きく入る配置を選ぶ(狭い列では縦寄り、広い所では横寄りになる)。
  * 幅の変化は少し待ってからまとめて配置し直す(列の境目をドラッグしている間に何度も計算しない)。
- * 読み手が図を拡大・移動したら、その後は幅が変わっても配置し直さない(見ていた所を見失わないため。onMove を ZoomPane に渡す)
+ * 読み手が図を拡大・移動したら、その後は幅が変わっても配置し直さない(見ていた所を見失わないため。onMove を ZoomPane に渡す)。
+ * orient: 大きく見る画面で縦・横を切り替えられる図(流す向きのある図)。横を選んだら横に流す配置だけを作る(wide を ZoomPane に渡す)
  */
-export function useFitLayout<L extends { width: number; height: number }>(key: string, make: (aim: Aim) => Promise<L>) {
+export function useFitLayout<L extends { width: number; height: number }>(key: string, make: (aim: Aim) => Promise<L>, opts: { orient?: boolean } = {}) {
   const ref = useRef<HTMLDivElement>(null)
   const overlay = useOverlayHeight()
+  const { orient, register } = useOrient()
+  const wide = !!opts.orient && overlay !== null && orient === "right"
+  useEffect(() => {
+    if (opts.orient && overlay !== null) register()
+  }, [opts.orient, overlay, register])
   const [w, setW] = useState(0)
   const [laid, setLaid] = useState<L | null>(null)
   const pinned = useRef(false)
@@ -64,24 +70,27 @@ export function useFitLayout<L extends { width: number; height: number }>(key: s
   useEffect(() => {
     if (!w) return
     let live = true
-    const aspect = w / (overlay ?? screenFrame())
-    void Promise.all(AIMS.map((a) => make({ ...a, aspect, width: w }))).then((ls) => live && setLaid(ls[chooseFit(ls, w, { pad: PAD, overlay }).index]))
+    // 横に流すときは、離れた塊も横に並べる(縦横の比を上限まで横長にする)
+    const aspect = wide ? 4 : w / (overlay ?? screenFrame())
+    const aims = wide ? AIMS.filter((a) => a.dir === "RIGHT") : AIMS
+    void Promise.all(aims.map((a) => make({ ...a, aspect, width: w }))).then((ls) => live && setLaid(ls[chooseFit(ls, w, { pad: PAD, overlay }).index]))
     return () => {
       live = false
     }
     // make は描くたびに作り直されるので、図の中身(key)と枠で決める
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, w, overlay])
-  return { ref, laid, onMove: () => (pinned.current = true) }
+  }, [key, w, overlay, wide])
+  return { ref, laid, wide, onMove: () => (pinned.current = true) }
 }
 
 /**
  * 大きさの決まった図(ER図・状態遷移図など)を、構成図と同じ操作で拡大縮小・移動できる枠に入れる。
  * 最初の倍率と枠の高さは chooseFit で決める(全体が1画面に読める大きさで入るなら全体を、入らなければ等倍で中を動かして見る)。
  * 「全体を表示」で枠に全体を入れる。Ctrl/⌘ + ホイールかピンチで拡大縮小。
- * ホイールだけではページのスクロールに使い、図に奪わせない
+ * ホイールだけではページのスクロールに使い、図に奪わせない。
+ * wide(大きく見る画面で横を選んだ図): 幅が枠に入らなければ左端(入口の側)から見せ、横のホイール(Shift + ホイール)で横に、枠の高さに入らなければ縦のホイールで縦に送る
  */
-export function ZoomPane({ width, height, label, onMove, children }: { width: number; height: number; label: string; onMove?: () => void; children: ReactNode }) {
+export function ZoomPane({ width, height, label, wide = false, onMove, children }: { width: number; height: number; label: string; wide?: boolean; onMove?: () => void; children: ReactNode }) {
   const box = useRef<HTMLDivElement>(null)
   const [frameW, setFrameW] = useState(0)
   // オーバーレイの中なら、枠を画面いっぱいにする
@@ -90,7 +99,7 @@ export function ZoomPane({ width, height, label, onMove, children }: { width: nu
   const frameH = first.frameH
   // 動かした後の見え方。図の大きさが変わったら(key が変わったら)、最初の見え方に戻す。
   // 枠の幅が変わっても(列の幅を変えたとき)倍率は保ち、見ていた所が同じ位置に来るよう横にずらすだけにする
-  const key = `${width}:${height}`
+  const key = `${width}:${height}:${wide}`
   const [moved, setMoved] = useState<{ key: string; s: number; x: number; y: number } | null>(null)
   const lastW = useRef(0)
   // 入りきる向きは中央に、入りきらない向きは左上(図の始まり)から見せる
@@ -98,7 +107,7 @@ export function ZoomPane({ width, height, label, onMove, children }: { width: nu
     const s = first.scale
     // 全体が入るなら、枠の真ん中に置いて上下左右の余白を揃える。入らないなら、横は中央のまま、図の上端から見せる
     // (縦も中央に合わせると、図の途中を切り取った所から始まり、どこを見ているのか分からない)
-    return { s, x: (frameW - width * s) / 2, y: first.whole ? (frameH - height * s) / 2 : Math.max(PAD, (frameH - height * s) / 2) }
+    return { s, x: wide && width * s > frameW - 2 * PAD ? PAD : (frameW - width * s) / 2, y: first.whole ? (frameH - height * s) / 2 : Math.max(PAD, (frameH - height * s) / 2) }
   }
   const view = moved?.key === key ? moved : natural()
   const setView = (f: (v: { s: number; x: number; y: number }) => { s: number; x: number; y: number }) => setMoved((m) => ({ key, ...f(m?.key === key ? m : natural()) }))
@@ -142,6 +151,25 @@ export function ZoomPane({ width, height, label, onMove, children }: { width: nu
     // zoomAt は描くたびに作り直されるが、最新の見え方は setMoved の中で読むので登録し直さなくてよい
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key])
+  // 横に流す図をホイールで送る。端まで送ったら外へ渡す(ダイアログを縦に送れるように)。今の見え方で決めるので、見え方が変わるたびに付け直す
+  useEffect(() => {
+    const el = box.current
+    if (!el || !wide) return
+    const on = (e: WheelEvent) => {
+      if (e.ctrlKey || e.metaKey) return
+      const k = e.deltaMode === 1 ? 16 : 1
+      const [dx, dy] = e.shiftKey && !e.deltaX ? [e.deltaY * k, 0] : [e.deltaX * k, e.deltaY * k]
+      const clamp = (p: number, d: number, size: number, frame: number) => (size * view.s + 2 * PAD <= frame ? p : Math.max(frame - size * view.s - PAD, Math.min(PAD, p - d)))
+      const x = clamp(view.x, dx, width, frameW)
+      const y = clamp(view.y, dy, height, frameH)
+      if (Math.abs(x - view.x) < 0.5 && Math.abs(y - view.y) < 0.5) return
+      e.preventDefault()
+      onMove?.()
+      setMoved({ key, s: view.s, x, y })
+    }
+    el.addEventListener("wheel", on, { passive: false })
+    return () => el.removeEventListener("wheel", on)
+  })
   const drag = useRef<{ x: number; y: number } | null>(null)
   return (
     <div
