@@ -1004,7 +1004,7 @@ export function Trace({ spans }: { spans: Span[] }) {
         </div>
         {spans.map((s, i) => (
           <div key={i} data-span className="contents">
-            <div data-span-name className={cn("flex min-h-8 min-w-40 items-start py-1.5 leading-snug @max-[35rem]/trace:min-h-0 @max-[35rem]/trace:min-w-0 @max-[35rem]/trace:pt-1.5 @max-[35rem]/trace:pb-0", s.slow ? "font-medium text-err" : "text-ink")} style={{ paddingLeft: `${s.depth * 1.25}rem` }}>
+            <div data-span-name className={cn("flex min-h-8 min-w-40 items-start py-1.5 leading-snug @max-[35rem]/trace:min-h-0 @max-[35rem]/trace:min-w-0 @max-[35rem]/trace:pt-1.5 @max-[35rem]/trace:pb-0", "text-ink")} style={{ paddingLeft: `${s.depth * 1.25}rem` }}>
               {s.depth > 0 && <span aria-hidden="true" className="mr-1.5 text-faint">└</span>}
               <span className="min-w-0 wrap-anywhere">{s.name}</span>
             </div>
@@ -1013,7 +1013,8 @@ export function Trace({ spans }: { spans: Span[] }) {
                 <span key={t} aria-hidden="true" className="absolute inset-y-0 w-px bg-grid" style={{ left: pct(t) }} />
               ))}
               <div className="absolute inset-y-0 flex items-center" style={{ left: pct(s.start), width: pct(Math.max(s.ms, end / 400)) }}>
-                <span className={cn("h-3.5 w-full rounded-sm", s.slow ? "bg-err" : "bg-[var(--color-series-1)]")} />
+                {/* 棒は墨(主色)で、遅い区間だけ障害の赤にする。名前は赤くしない(名前の列に赤い字が混ざると、失敗した区間に読める)。赤は棒と長さの数だけ */}
+                <span className={cn("h-3.5 w-full rounded-sm", s.slow ? "bg-err" : "bg-ink/70")} />
               </div>
               <span data-span-ms className={cn("absolute top-1/2 ml-2 -translate-y-1/2 text-xs whitespace-nowrap tabular-nums", s.slow ? "font-medium text-err" : "text-muted-foreground")} style={{ left: pct(s.start + s.ms) }}>
                 {fmtDur(s.ms)}

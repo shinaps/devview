@@ -1,6 +1,6 @@
 import type { Journey as JourneyData } from "@shinaps/devview-schema"
 import { FIGURE_BAR, FigureBar } from "@/components/PartTools"
-import { Angry, Frown, Laugh, Meh, Smile, UserRound } from "lucide-react"
+import { UserRound } from "lucide-react"
 import { useLayoutEffect, useRef, useState } from "react"
 import { Markdown } from "../components/Markdown"
 import { FONT, rem, textWidth, useFontsVersion } from "../lib/measure"
@@ -8,22 +8,20 @@ import { useSpecData } from "../lib/store"
 import { cn } from "../lib/utils"
 import { HScroll, inlineChipWidth } from "../components/parts"
 import { orphanFreeWidth } from "../lib/boxGraph"
-import { LANE_COLORS, useBoxWidth } from "./laneKit"
+import { useBoxWidth } from "./laneKit"
 import { LaneAttach } from "./LaneAttach"
 
-/** 満足度の顔。色だけでなく顔の形で 1〜5 を見分ける */
-const FACE = {
-  5: { icon: Laugh, text: "text-new", label: "とても満足" },
-  4: { icon: Smile, text: "text-new", label: "満足" },
-  3: { icon: Meh, text: "text-muted-foreground", label: "ふつう" },
-  2: { icon: Frown, text: "text-mod", label: "不満" },
-  1: { icon: Angry, text: "text-err", label: "とても不満" },
-} as const
-/** 満足度の線を描く帯の高さと、上下の余白(顔が帯の縁で切れないように) */
+/**
+ * 満足度の名前(読み上げとツールチップ)。満足度は点の高さと数で読めるので、顔のアイコンや段階ごとの色は付けない
+ * (顔は絵文字に近い飾りになり、緑・琥珀はほかの表現の「新規・変更」と同じ色で意味が紛れる)。
+ * どこで落ちるかを最初に見せるため、不満(3 より下)の谷の点だけを障害の赤にする
+ */
+const SCORE_LABEL = { 5: "とても満足", 4: "満足", 3: "ふつう", 2: "不満", 1: "とても不満" } as const
+/** 満足度の線を描く帯の高さと、上下の余白(点と数が帯の縁で切れないように) */
 const TRACK = rem(9)
 const PAD = rem(1.25)
 const yOf = (score: number) => PAD + ((5 - score) / 4) * (TRACK - 2 * PAD)
-/** 1つの行動の列の幅の下限。顔の印と数(約 3rem)が入る幅。列の合計が枠より広くなる数の行動は、縮めずに横にスクロールさせる */
+/** 1つの行動の列の幅の下限。点と数(約 3rem)が入る幅。列の合計が枠より広くなる数の行動は、縮めずに横にスクロールさせる */
 const COL_MIN = rem(3.5)
 
 /** 関わる人。枠の札にすると全部の行動に同じ札が並んで重く見えるので、人のアイコンと薄い字だけにする */
@@ -107,6 +105,8 @@ export function Journey({ journey }: { journey: JourneyData }) {
   useFontsVersion()
   const { model } = useSpecData()
   const steps = journey.steps
+  // 谷(いちばん低い満足度)。不満の谷の点だけを赤にする
+  const low = Math.min(...steps.map((s) => s.score))
   const n = steps.length
   const grid = useRef<HTMLDivElement>(null)
   const frame = useRef<HTMLElement>(null)
@@ -174,9 +174,9 @@ export function Journey({ journey }: { journey: JourneyData }) {
       <HScroll>
       <div ref={grid} className="grid justify-between gap-x-2 text-sm" style={cols}>
         {sections.map((s, k) => (
-          // 段階は、またぐ列いっぱいの色の帯で見せる(片側の色の縦線で目印にすると、生成 AI の UI に典型的な形になる)。
-          // 地の色は薄めて、上の文字(ink)のコントラストを保つ
-          <div key={k} data-journey-section className="rounded-md px-2.5 py-1 font-semibold text-ink" style={{ gridColumn: `${s.from + 1} / ${s.to + 1}`, background: `color-mix(in srgb, ${LANE_COLORS[k % LANE_COLORS.length]} 18%, var(--color-panel))` }}>
+          // 段階は、またぐ列いっぱいの帯で見せる(片側の色の縦線で目印にすると、生成 AI の UI に典型的な形になる)。
+          // 帯はどれも同じ薄い灰の地にし、段階の境目は帯の間の空きで示す(段階の順で色を変えても意味がなく、緑・琥珀は新規・変更と紛れる)
+          <div key={k} data-journey-section className="rounded-md bg-soft px-2.5 py-1 font-semibold text-ink" style={{ gridColumn: `${s.from + 1} / ${s.to + 1}` }}>
             {s.name || " "}
           </div>
         ))}
@@ -191,12 +191,14 @@ export function Journey({ journey }: { journey: JourneyData }) {
             </svg>
           )}
           {steps.map((s, i) => {
-            const f = FACE[s.score as keyof typeof FACE]
-            const Icon = f.icon
+            const label = SCORE_LABEL[s.score as keyof typeof SCORE_LABEL]
+            const valley = s.score < 3 && s.score === low
+            // 点を線の上の値の位置に置き、数はその右に添える(数を含めて真ん中に寄せると、点が線の頂点からずれる)
             return (
-              <span key={i} data-journey-face={s.score} className="absolute flex -translate-x-1/2 -translate-y-1/2 items-center gap-1 rounded-full bg-panel pr-1.5" style={{ left: xs[i] ?? `${((i + 0.5) / n) * 100}%`, top: yOf(s.score) }} title={f.label}>
-                <Icon className={cn("size-6", f.text)} strokeWidth={2.25} aria-label={f.label} />
-                <span className="font-semibold tabular-nums text-ink">{s.score}</span>
+              <span key={i} data-journey-face={s.score} role="img" aria-label={`${s.score} ${label}`} title={label} className={cn("absolute size-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-panel", valley ? "bg-err" : "bg-ink")} style={{ left: xs[i] ?? `${((i + 0.5) / n) * 100}%`, top: yOf(s.score) }}>
+                <span aria-hidden="true" className={cn("absolute top-1/2 left-full ml-1 -translate-y-1/2 rounded-sm bg-panel px-0.5 font-semibold tabular-nums", valley ? "text-err" : "text-ink")}>
+                  {s.score}
+                </span>
               </span>
             )
           })}

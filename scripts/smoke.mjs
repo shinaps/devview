@@ -5481,6 +5481,40 @@ const checkLanes = async (width, shared) => {
       }
     }
     const figs = (name) => [...document.querySelectorAll(`main article [data-block="${name}"] figure`)].filter((f) => !f.closest("[data-overlay]"))
+    // 色の意味をそろえる: 緑は新規・琥珀は変更・赤は削除と障害だけに使い、ほかは墨と灰にする。系列の色(青など)は意味のない飾りになるので使わない。
+    // 図の中の要素の文字・地・枠・塗り・線の色に、意味の違う色(names)がないか
+    const tokenRgb = (v) => {
+      const p = document.createElement("span")
+      p.style.color = `var(--color-${v})`
+      document.body.append(p)
+      const c = getComputedStyle(p).color
+      p.remove()
+      return c
+    }
+    const usesColor = (what, fig, names) => {
+      const want = new Map(names.map((n) => [tokenRgb(n), n]))
+      for (const e of fig.querySelectorAll("*")) {
+        const cs = getComputedStyle(e)
+        // 文字の色は自分の字があるときだけ、枠の色は枠があるときだけ見る(どちらも見えない要素では currentColor を受け継いでいるだけ)
+        const ownText = [...e.childNodes].some((c) => c.nodeType === 3 && c.textContent.trim())
+        const seen = [ownText && cs.color, cs.backgroundColor, parseFloat(cs.borderTopWidth) > 0 && cs.borderTopColor, e instanceof SVGElement && cs.fill, e instanceof SVGElement && cs.stroke]
+        const hit = seen.map((c) => c && want.get(c)).find(Boolean)
+        if (hit) {
+          bad.push(`${what}に ${hit} の色が使われる(${(e.textContent || e.tagName).trim().slice(0, 16)})`)
+          return
+        }
+      }
+    }
+    const series = [1, 2, 3, 4, 5, 6].map((k) => `series-${k}`)
+    for (const fig of figs("gantt")) {
+      usesColor("ガント", fig, ["new", "mod", ...series])
+      const today = fig.querySelector("[data-gantt-today]")
+      if (today) usesColor("ガントの今日の線", today, ["err"])
+    }
+    for (const fig of figs("journey")) usesColor("ジャーニー", fig, ["new", "mod", ...series])
+    for (const fig of figs("trace")) usesColor("トレース", fig, ["new", "mod", ...series])
+    // トレースの遅い区間は、棒と長さだけ赤にし、名前は墨のまま(名前が赤いと失敗した区間に読める)
+    for (const fig of figs("trace")) for (const n of fig.querySelectorAll("[data-span-name]")) if (getComputedStyle(n).color === tokenRgb("err")) bad.push(`トレースの区間の名前「${n.textContent.trim()}」が赤い`)
     figs("gantt").forEach((fig, n) => {
       seen.gantt++
       inside("ガント", fig)

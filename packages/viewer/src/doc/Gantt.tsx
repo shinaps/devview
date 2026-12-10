@@ -1,6 +1,6 @@
 import { ganttSchedule, ganttShown, type Gantt as GanttData, type GanttStatus } from "@shinaps/devview-schema"
 import { FIGURE_BAR, FigureBar } from "@/components/PartTools"
-import { CircleAlert, CircleCheck, CircleDashed, CircleDot, UserRound } from "lucide-react"
+import { CircleAlert, UserRound } from "lucide-react"
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { Markdown } from "../components/Markdown"
 import { HScroll } from "../components/parts"
@@ -25,12 +25,16 @@ const LABEL_MIN = rem(8)
 /** マイルストーンの菱形の中心から左右の角まで(size-3.5 の四角を45度回した対角線の半分) */
 const DIAMOND = (rem(0.875) * Math.SQRT2) / 2
 
-/** 状態の印。色だけに頼らず、形の違うアイコンで見分ける(済みは ✓、作業中は点、未着手は破線の丸、遅れは !) */
-const STATUS: Record<GanttStatus, { label: string; icon: typeof CircleCheck; text: string }> = {
-  done: { label: "済み", icon: CircleCheck, text: "text-new" },
-  active: { label: "作業中", icon: CircleDot, text: "text-ink" },
-  todo: { label: "未着手", icon: CircleDashed, text: "text-faint" },
-  late: { label: "遅れ", icon: CircleAlert, text: "text-err" },
+/**
+ * 状態の名前(読み上げとツールチップ)。済み(墨の塗り)・作業中(途中まで墨の塗り)・未着手(破線の枠)は棒の形で読めるので、アイコンを付けない。
+ * 遅れ(赤の塗り)だけは済みと形が同じなので、名前の前に ! のアイコンを付ける(色だけに頼らない)。
+ * 済みは墨にする(緑は「新規」の色。作業中の塗った所と同じ墨で、塗った所が済んだ所と一貫する)
+ */
+const STATUS: Record<GanttStatus, { label: string }> = {
+  done: { label: "済み" },
+  active: { label: "作業中" },
+  todo: { label: "未着手" },
+  late: { label: "遅れ" },
 }
 
 const ymd = (t: number) => {
@@ -250,10 +254,11 @@ export function Gantt({ gantt }: { gantt: GanttData }) {
         </svg>
         {today !== null && today >= from && today <= to && (
           <div data-gantt-today={today} className="pointer-events-none absolute top-0 bottom-0 z-10" style={{ left: labelW + x(today) }}>
-            <span className="absolute -translate-x-1/2 rounded-sm bg-err px-1 text-fine font-semibold whitespace-nowrap text-bg" style={{ top: rem(1.375) }}>
+            {/* 今日は墨にする(赤は削除・障害の色で、遅れの赤い棒と重なると見分けられない) */}
+            <span className="absolute -translate-x-1/2 rounded-sm bg-ink px-1 text-fine font-semibold whitespace-nowrap text-bg" style={{ top: rem(1.375) }}>
               今日
             </span>
-            <span aria-hidden="true" className="absolute bottom-0 w-0.5 -translate-x-1/2 bg-err" style={{ top: rem(2.625) }} />
+            <span aria-hidden="true" className="absolute bottom-0 w-0.5 -translate-x-1/2 bg-ink" style={{ top: rem(2.625) }} />
           </div>
         )}
       </div>
@@ -286,14 +291,13 @@ function Task({ k, gantt, i, span, today, x, dayW }: { k: number; gantt: GanttDa
   const t = gantt.tasks[i]
   const status = ganttShown(t, span, today)
   const s = STATUS[status]
-  const Icon = s.icon
   const when = span ? (t.milestone ? fmtDay(span.from) : `${fmtDay(span.from)}〜${fmtDay(span.to - DAY)}`) : "日付が読めません"
   // 作業中の塗りは、今日の線があれば今日まで、なければ半分まで(どこまで進んだかを棒の中で見せる)
   const done = span && status === "active" ? (today !== null && today > span.from && today < span.to ? (today - span.from) / (span.to - span.from) : 0.5) : 0
   return (
     <>
       <div data-gantt-row data-gantt-task={t.name} className="sticky left-0 z-20 flex items-center gap-1.5 bg-panel py-1 pr-3 leading-snug" style={{ gridRow: k + 2, gridColumn: 1 }}>
-        <Icon className={cn("size-4 shrink-0", s.text)} aria-label={s.label} />
+        {status === "late" ? <CircleAlert className="size-4 shrink-0 text-err" aria-label={s.label} /> : <span className="sr-only">{s.label}</span>}
         <span className="min-w-0">
           <span data-gantt-name className={cn("block", status === "late" && "font-medium text-err")}>
             <Markdown text={t.name} inline />
@@ -315,7 +319,7 @@ function Task({ k, gantt, i, span, today, x, dayW }: { k: number; gantt: GanttDa
       <div className="relative flex items-center" style={{ gridRow: k + 2, gridColumn: 2 }} title={`${t.name}: ${when}(${s.label})`}>
         {span &&
           (t.milestone ? (
-            <span data-gantt-bar={t.name} data-gantt-status={status} data-from={span.from} data-to={span.to} className="absolute size-3.5 -translate-x-1/2 rotate-45 rounded-[2px] border-2 border-ink" style={{ left: x(span.from), background: status === "done" ? "var(--color-new)" : status === "late" ? "var(--color-err)" : "var(--color-ink)" }} />
+            <span data-gantt-bar={t.name} data-gantt-status={status} data-from={span.from} data-to={span.to} className="absolute size-3.5 -translate-x-1/2 rotate-45 rounded-[2px] border-2 border-ink" style={{ left: x(span.from), background: status === "late" ? "var(--color-err)" : status === "todo" ? "transparent" : "var(--color-ink)" }} />
           ) : (
             <span
               data-gantt-bar={t.name}
@@ -324,7 +328,7 @@ function Task({ k, gantt, i, span, today, x, dayW }: { k: number; gantt: GanttDa
               data-to={span.to}
               className={cn(
                 "absolute flex h-4 items-center overflow-hidden rounded-sm border-2",
-                status === "done" && "border-new bg-new",
+                status === "done" && "border-ink bg-ink",
                 status === "active" && "border-ink bg-ink/15",
                 // 破線の枠は faint で描く(line-2 はダークの背景に溶ける)
                 status === "todo" && "border-dashed border-faint bg-transparent",
