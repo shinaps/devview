@@ -157,16 +157,19 @@ export function Toc() {
     if (a.offsetTop < n.scrollTop) n.scrollTop = a.offsetTop - 8
     else if (a.offsetTop + a.offsetHeight > n.scrollTop + n.clientHeight) n.scrollTop = a.offsetTop + a.offsetHeight - n.clientHeight + 8
   }, [active])
-  if (heads.length < 2) return null
+  // 目次に載せるのは ### まで(#### より下は細かく、目次が長くなって今どこかを見失う)。#### 以下を読んでいるときは、その上の見出しを光らせる
+  const shown = heads.flatMap((h, i) => (h.level <= 3 ? [i] : []))
+  const current = shown.findLast((i) => i <= active) ?? shown[0]
+  if (shown.length < 2) return null
   return (
     <nav ref={nav} aria-label="目次" className="sticky top-9 hidden max-h-[calc(100dvh-7rem)] self-start overflow-y-auto @min-[1100px]/doc:block">
       <p className="mb-2 text-xs font-medium text-faint">目次</p>
       <ol className="border-l border-line">
-        {heads.map((h, i) => (
+        {shown.map((i) => heads[i]).map((h, k) => (
           <li key={h.id}>
             <a
               href={`#${h.id}`}
-              aria-current={i === active ? "location" : undefined}
+              aria-current={shown[k] === current ? "location" : undefined}
               // 折り返す項目は行の長さを揃える(目次の列は狭く、そのままだと「切り替/え」のように1文字だけ次の行に落ちる)。
               // 日本語は文節の区切りで折る(「既存アカウン/トとの紐付け」のように語の途中で折れると読めない)。
               // auto-phrase の効かないブラウザでは、この指定が捨てられて今までの1文字ずつの折り方に戻る
@@ -179,7 +182,7 @@ export function Toc() {
                 // マウスで押したときは、フォーカスの枠を残さない(残ると、送った後も押した項目に枠が付き、現在地の印と食い違う)。
                 // キーボード(Enter は detail が 0)ではフォーカスを残し、:focus-visible の枠で今いる項目を示す
                 if (e.detail > 0) e.currentTarget.blur()
-                jumpToHeading(i)
+                jumpToHeading(shown[k])
               }}
             >
               {h.text}

@@ -55,7 +55,7 @@ function parse(lines: string[]): Para[] {
   for (const raw of lines) {
     const line = raw.trimEnd()
     const last = out.at(-1)
-    const h = /^(#{1,3})\s+(.*)$/.exec(line)
+    const h = /^(#{1,6})\s+(.*)$/.exec(line)
     const ul = /^\s*[-*]\s+(.*)$/.exec(line)
     const ol = /^\s*(\d+)[.)]\s+(.*)$/.exec(line)
     const quote = /^>\s?(.*)$/.exec(line)
@@ -106,16 +106,25 @@ const ALERTS: Record<string, { label: string; icon: LucideIcon; className: strin
 /**
  * 見出しの大きさ・太さ・余白。## は本文(text-base)よりはっきり大きく(1.3倍以上)、上を広く空けて節の切れ目を見せる
  * (本文とほぼ同じ大きさだと、長い文書で区切りが目立たず、今どの話か見失う)。### はその下の段。
- * # は文書の題(h1)の下に置かれるので、題より大きくしない
+ * # は文書の題(h1)の下に置かれるので、題より大きくしない。
+ * #### 〜 ###### は細かい区切りなので本文と同じ大きさまでにとどめ、太さと余白で段を分ける(本文より小さくすると、見出しが注記に見える)
  */
-const H_CLASS = ["", "mt-16 mb-4 text-xl font-bold tracking-[-0.02em]", "mt-14 mb-4 text-h2 font-bold tracking-[-0.015em]", "mt-9 mb-2.5 text-lg font-semibold tracking-[-0.01em]"]
+const H_CLASS = [
+  "",
+  "mt-16 mb-4 text-xl font-bold tracking-[-0.02em]",
+  "mt-14 mb-4 text-h2 font-bold tracking-[-0.015em]",
+  "mt-9 mb-2.5 text-lg font-semibold tracking-[-0.01em]",
+  "mt-7 mb-2 text-base font-semibold",
+  "mt-6 mb-1.5 text-base font-medium",
+  "mt-5 mb-1 text-base font-medium text-muted-foreground",
+]
 
 /**
- * 文書の見出し(# 〜 ###)。目次の項目に対応する見出しには data-heading を付ける(目次はその並びで送り先を決める)。
+ * 文書の見出し(# 〜 ######)。目次の項目に対応する見出しには data-heading を付ける(目次はその並びで送り先を決める)。
  * ビューアが自動で足す節(冒頭の未決事項・終わりの前提)の見出しもこれで描き、書き手の見出しと同じ見た目にする
  */
 export function Heading({ level, toc, wrapped, children, ...rest }: { level: number; toc?: boolean; wrapped?: boolean; id?: string; children: ReactNode; [k: `data-${string}`]: string | undefined }) {
-  const Tag = (["h2", "h3", "h4"] as const)[level - 1]
+  const Tag = (["h2", "h3", "h4", "h5", "h6", "h6"] as const)[level - 1]
   return (
     // 文書の頭の見出しだけ上の余白をなくす(first:mt-0)。wrapped は、節の枠(section)の頭に置いた見出しで、枠の中では1つ目でも文書の頭ではないので余白を残す
     <Tag data-heading={toc ? "" : undefined} data-level={level} className={cn(H_CLASS[level], "scroll-mt-6", !wrapped && "first:mt-0")} {...rest}>

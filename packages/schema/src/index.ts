@@ -1598,7 +1598,7 @@ export const allBlocks = (blocks: DocBlock[]): DocBlock[] => blocks.flatMap((b) 
  * 文書の見出しと、その送り先の名前(id)。ビューア(本文の見出し・目次・# のリンク)と check(リンクの行き先の確かめ)が同じ規則で決める
  * (別々に決めると、check が通したリンクがビューアで動かない、またはその逆が起きる)
  */
-const HEADING = /^(#{1,3})\s+(.*)$/
+const HEADING = /^(#{1,6})\s+(.*)$/
 /** 見出しの文字。リンク・強調・コード・チップの記号を落とす(チップは ID のまま残す。画面ではチップが名前で出るが、送り先はこの文字で決める) */
 export const headingsOf = (text: string) =>
   text.split("\n").flatMap((l) => {

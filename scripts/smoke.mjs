@@ -4303,6 +4303,8 @@ const checkText = async (file, [width, zoom]) => {
       const size = parseFloat(getComputedStyle(h).fontSize)
       if (size < bodySize * 1.3) bad.push(`## の見出し「${h.textContent.slice(0, 12)}」が本文の1.3倍より小さい(${size}px・本文 ${bodySize}px)`)
     }
+    // 見出しの記号(# 〜 ######)がそのまま段落の文字として出ていない(対応しない段の見出しは、書いた # ごと本文に出てしまう)
+    for (const p of document.querySelectorAll("main article p")) if (/^#{1,6}\s/.test(p.textContent)) bad.push(`見出しの # がそのまま文字で出ている「${p.textContent.slice(0, 16)}」`)
     // 文や表の中のチップは、置かれた行の高さの中に収まる(はみ出すと、チップのある行だけ行間が広がる)。
     // 行の位置は、同じ行の隣の文字の中心から行の高さの半分ずつで測る
     for (const c of document.querySelectorAll("main article [data-inline-ref]")) {
