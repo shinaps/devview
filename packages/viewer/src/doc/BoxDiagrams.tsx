@@ -22,7 +22,7 @@ export function BoxDiagram({ id }: { id: string }) {
   const { model } = useSpecData()
   const title = model.refs.get(id)?.title
   return (
-    <div data-ref={id} data-diagram="model" className="mb-5">
+    <div data-ref={id} className="mb-5">
       {title && <p className="mb-2 text-sm font-semibold">{title}</p>}
       <ClassDiagram m={model.spec.models.find((x) => x.id === id)!} />
     </div>
