@@ -242,7 +242,7 @@ function tipObstacles(sc: Scene, origin: Pt, own: string, bounds: Rect): Obstacl
   return { ...o, lines: [], softLines: o.lines }
 }
 /** heads: 手順図で、いま光らせる手順と見落とすと困る手順の番号(「③」)。ラベルの行のうち、その番号の手順の行(と要点の文の行)を光らせ・印の色にする */
-type EdgeData = { points: Pt[]; label: string; labelBox?: Rect; heads?: { on: string[]; must: string[]; tips: Record<string, string> }; travel?: "forward" | "back"; slot?: [number, number]; async?: boolean; removed?: boolean; back?: boolean; state: "on" | "dim" | "idle"; bubble?: { content: ReactNode; ends: string[] }; onHover: (on: boolean) => void }
+type EdgeData = { points: Pt[]; label: string; labelBox?: Rect; heads?: { on: string[]; must: string[]; tips: Record<string, string> }; travel?: "forward" | "back"; slot?: [number, number]; async?: boolean; removed?: boolean; back?: boolean; state: "on" | "dim" | "idle"; bubble?: { content: ReactNode; ends: string[] }; tipAt?: string; onHover: (on: boolean, step?: string) => void }
 
 /* ---------- ラベルの幅 ---------- */
 
@@ -1149,9 +1149,9 @@ const ZoneNode = memo(function ZoneNode({ data }: NodeProps<Node<ZoneData>>) {
 })
 
 function ElkEdge({ id, data, markerEnd, markerStart }: EdgeProps<Edge<EdgeData>>) {
-  // 指を置いている手順のラベル(番号)。その手順の説明(tip)を吹き出しで出す
-  const [tipAt, setTipAt] = useState<string | null>(null)
   if (!data) return null
+  // 指を置いている手順のラベル(番号、Canvas のホバーと組で持つ)。その手順の説明(tip)を吹き出しで出す
+  const tipAt = data.tipAt
   const box = data.labelBox
   const steps = data.label && box ? labelSteps(data.label, data.heads) : []
   const tipStep = tipAt ? steps.find((st) => st.head === tipAt) : undefined
@@ -1170,8 +1170,11 @@ function ElkEdge({ id, data, markerEnd, markerStart }: EdgeProps<Edge<EdgeData>>
             <div
               key={st.row}
               // ラベルにホバーしても線にホバーしたのと同じに扱う(細い線より狙いやすい)
-              onPointerMove={() => (data.onHover(true), setTipAt(st.head || null))}
-              onPointerLeave={() => (data.onHover(false), setTipAt(null))}
+              onPointerMove={() => data.onHover(true, st.head || undefined)}
+              onPointerLeave={() => data.onHover(false)}
+              // ラベルは線の部品の中にあり(EdgeLabelRenderer の portal)、マウスの動きが線のホバー(onEdgeMouseMove)にも届いて、
+              // 指を置いた手順の番号のないホバーで上書きされる。ラベルの上の動きは線へ渡さない
+              onMouseMove={(e) => e.stopPropagation()}
               data-tip-text={(st.head && data.heads?.tips[st.head]) || undefined}
               data-on={(st.on ?? data.state === "on") || undefined}
               data-must={st.must || undefined}
@@ -1425,11 +1428,12 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
   // 再生の吹き出しを止めるため、読み手が実際に指を動かしたときだけホバーとする
   // また、ホバーは立ったときの場面(再生中の光らせる手順)と組で持ち、場面が変わったら外す(指を部品に置いたまま次の手順へ進めても、吹き出しが出るように)
   const activeKey = route?.active?.join(",")
-  const [hoverAt, setHoverAt] = useState<{ h: { node: string } | { edge: number }; at?: string } | null>(null)
+  // 線のホバーの step は、指を置いた手順のラベルの番号(その手順の説明の吹き出しを出す)
+  const [hoverAt, setHoverAt] = useState<{ h: { node: string } | { edge: number; step?: string }; at?: string } | null>(null)
   const hover = hoverAt && hoverAt.at === activeKey ? hoverAt.h : null
   // 指の動き(move)のたびに呼ばれるので、同じホバーなら状態を変えない(描き直さない)
   const setHover = useCallback(
-    (h: { node: string } | { edge: number } | null) =>
+    (h: { node: string } | { edge: number; step?: string } | null) =>
       setHoverAt((prev) => (h && prev && prev.at === activeKey && JSON.stringify(prev.h) === JSON.stringify(h) ? prev : h && { h, at: activeKey })),
     [activeKey],
   )
@@ -1703,7 +1707,7 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
         markerStart: k.both ? marker : undefined,
         // 読み上げは「画面 → Redux ストア: dispatch / select」の形にする(React Flow の既定は英語の「Edge from ui to redux」で、部品の ID しか出ない)
         ariaLabel: `${comps.get(k.from)!.name} ${k.both ? "↔" : "→"} ${comps.get(k.to)!.name}${k.label ? `: ${markText(k.label)}` : ""}`,
-        data: { points: laid.paths[i], label: k.label, labelBox: laid.labelBoxes[i], heads, travel: state === "on" ? travel.get(k) : undefined, slot: slots.get(k), bubble: k === bubbleEdge && route?.bubble ? { content: route.bubble.content, ends: [k.from, k.to] } : undefined, async: k.async, removed: k.change === "removed", back, state, onHover: (on) => setHover(on ? { edge: i } : null) },
+        data: { points: laid.paths[i], label: k.label, labelBox: laid.labelBoxes[i], heads, travel: state === "on" ? travel.get(k) : undefined, slot: slots.get(k), bubble: k === bubbleEdge && route?.bubble ? { content: route.bubble.content, ends: [k.from, k.to] } : undefined, async: k.async, removed: k.change === "removed", back, state, tipAt: hover && "edge" in hover && hover.edge === i ? hover.step : undefined, onHover: (on, step) => setHover(on ? { edge: i, step } : null) },
       }
     })
     // 選択に関わる線を最後に描いて上に出す(zIndex を使うとラベルより上に来てしまう)
