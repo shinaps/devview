@@ -1737,6 +1737,10 @@ function chooseTight(cands: { width: number; height: number }[], w: number, opts
   return both.index === t && (!f.whole || cands[t].height <= cands[f.index].height * TIGHT_GAIN) ? both : f
 }
 
+/** placeAxis を中身の範囲(ext)で。中身が余白(EXT_PAD)を除けば枠に入るときは、余白を除いた中身を真ん中に置く(余白の分だけ入らない図を端へ寄せない) */
+const placeExt = (pos: number, lo: number, size: number, s: number, frame: number, mid: number) =>
+  (size - 2 * EXT_PAD) * s <= frame ? placeAxis(pos, lo + EXT_PAD, size - 2 * EXT_PAD, s, frame, mid) : placeAxis(pos, lo, size, s, frame, mid)
+
 /** 文書の中の図が選んだ配置の候補。スペックごと・図(layoutKey)ごと。大きく見る画面はこれを使う */
 const sameLayout = new WeakMap<Spec, Map<string, string>>()
 
@@ -2019,7 +2023,8 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
     if (!all || !el || !base || base === "RIGHT" || (overlay !== null && orient !== "auto")) return false
     const { x, y, zoom } = rf.getViewport()
     const fw = el.clientWidth
-    const fits = (k: Key) => all[k].ext.w * zoom <= fw && all[k].ext.h * zoom <= height
+    // 入るかは周りの余白(EXT_PAD)を除いた中身で見る(最初の見え方と同じ。余白だけが入らない配置を外すと、横に流す配置へ組み替わるのが1段遅れる)
+    const fits = (k: Key) => (all[k].ext.w - 2 * EXT_PAD) * zoom <= fw && (all[k].ext.h - 2 * EXT_PAD) * zoom <= height
     const both = fits(base) && fits("RIGHT")
     const next: Key | undefined = both ? (wireCost(all.RIGHT.paths) <= wireCost(all[base].paths) * 1.1 ? "RIGHT" : base) : fits("RIGHT") ? "RIGHT" : fits(base) ? base : undefined
     if (!next || next === dir) return false
@@ -2043,7 +2048,7 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
     setGliding(smooth)
     setDir(next)
     setWheelPan(null)
-    void rf.setViewport({ x: placeAxis(nx, ext.x, ext.w, zoom, fw, cx), y: placeAxis(ny, ext.y, ext.h, zoom, height, cy), zoom }, { duration: smooth ? GLIDE_MS : 0 })
+    void rf.setViewport({ x: placeExt(nx, ext.x, ext.w, zoom, fw, cx), y: placeExt(ny, ext.y, ext.h, zoom, height, cy), zoom }, { duration: smooth ? GLIDE_MS : 0 })
     if (smooth) window.setTimeout(() => setGliding(false), GLIDE_MS + 50)
     return true
   }
@@ -2059,8 +2064,8 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
     if (decide()) return
     const ext = all[dir].ext
     const mid = seenMid(el)
-    const nx = placeAxis(x, ext.x, ext.w, zoom, el.clientWidth, mid.x)
-    const ny = placeAxis(y, ext.y, ext.h, zoom, height, mid.y)
+    const nx = placeExt(x, ext.x, ext.w, zoom, el.clientWidth, mid.x)
+    const ny = placeExt(y, ext.y, ext.h, zoom, height, mid.y)
     if (Math.abs(nx - x) > 0.5 || Math.abs(ny - y) > 0.5) void rf.setViewport({ x: nx, y: ny, zoom }, { duration: scrollBehavior() === "smooth" ? GLIDE_MS : 0 })
   }
   useEffect(() => {
