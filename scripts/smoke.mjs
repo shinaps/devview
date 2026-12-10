@@ -2165,11 +2165,13 @@ const checkArchFit = async ([file, width, height], page) => {
       const run = (p, q) => Math.min(p.hi, q.hi) - Math.max(p.lo, q.lo)
       const at = (pt) => comps.findIndex((r) => pt.x >= r.left - 2 && pt.x <= r.right + 2 && pt.y >= r.top - 2 && pt.y <= r.bottom + 2)
       const sameEnd = (e, f) => at(e.pts[e.pts.length - 1]) >= 0 && at(e.pts[e.pts.length - 1]) === at(f.pts[f.pts.length - 1])
+      // 同じ部品から出る線が1本の幹に重なるのはよい(部品が1列に並ぶ配置で、縁に並ぶ線の束を幹にまとめる)。少しずれて並ぶのは線が二重に見えるので数える
+      const sameStart = (e, f) => at(e.pts[0]) >= 0 && at(e.pts[0]) === at(f.pts[0])
       for (let x = 0; x < segs.length; x++)
         for (let y = x + 1; y < segs.length; y++) {
           const [p, q] = [segs[x], segs[y]]
           const gap = Math.abs(p.at - q.at)
-          if (p.i !== q.i && p.h === q.h && gap < 15 * zoom && run(p, q) > 40 && !sameEnd(edges[p.i], edges[q.i])) bad.push(`線「${edges[p.i].name}」と「${edges[q.i].name}」が ${Math.round(gap / zoom)}px の間隔で並ぶ`)
+          if (p.i !== q.i && p.h === q.h && gap < 15 * zoom && run(p, q) > 40 && !sameEnd(edges[p.i], edges[q.i]) && !(gap < 0.5 && sameStart(edges[p.i], edges[q.i]))) bad.push(`線「${edges[p.i].name}」と「${edges[q.i].name}」が ${Math.round(gap / zoom)}px の間隔で並ぶ`)
         }
       for (const s of segs) {
         const e = edges[s.i]

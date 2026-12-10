@@ -78,7 +78,12 @@ class Heap {
  * area の中で、wires を順に引く。stub は線が箱からまっすぐ出る長さ(端の印と札を置く分)。
  * 戻り値は線ごとの点の列で、最初の点は親(from)の箱の辺、最後の点は子(to)の箱の辺
  */
-export function routeWires(rects: Rect[], wires: Wire[], area: Rect, opts: { stub: number; detour: number; gap?: number; lines?: Pt[][] }): Map<string, Pt[]> {
+/**
+ * extra は升に入る重さを足す(升の中心の座標を受け取る)。構成図で、図の縁の通り道を避けさせるのに使う。
+ * nearOnly なら両端の近く(detour)で道がない線は図全体で探し直さず、戻り値に入れない(引き直すかを選ぶだけの呼び出しで、図全体を探す時間を省く)。
+ * weight は行き先までの見積もりに掛ける数。1 より大きいと最短の道は保証されないが、探す升が大きく減る(extra の重い升が広い図で、配置の候補ごとに引き直すとき)
+ */
+export function routeWires(rects: Rect[], wires: Wire[], area: Rect, opts: { stub: number; detour: number; gap?: number; lines?: Pt[][]; extra?: (x: number, y: number) => number; nearOnly?: boolean; weight?: number }): Map<string, Pt[]> {
   // 並んで走る線との間を空ける升の数。gap(px)を渡せばその間隔まで、なければ1升
   const spread = Math.max(1, Math.ceil((opts.gap ?? CELL) / CELL) - 1)
   const cols = Math.ceil(area.w / CELL)
@@ -89,6 +94,7 @@ export function routeWires(rects: Rect[], wires: Wire[], area: Rect, opts: { stu
   const ci = (x: number) => Math.floor((x - area.x) / CELL)
   const cj = (y: number) => Math.floor((y - area.y) / CELL)
   const blocked = new Uint8Array(n)
+  const extra = opts.extra ? Float32Array.from({ length: n }, (_, c) => opts.extra!(cx(c % cols), cy(Math.floor(c / cols)))) : undefined
   // 箱は少し広げて塞ぐ(線が箱の縁に沿って走ると、箱の枠と見分けにくい)
   for (const r of rects) {
     for (let j = Math.max(0, cj(r.y - 4)); j <= Math.min(rows - 1, cj(r.y + r.h + 4)); j++)
@@ -155,9 +161,13 @@ export function routeWires(rects: Rect[], wires: Wire[], area: Rect, opts: { stu
     const goals = sidesOf(w.to).map((s) => ({ s, c: portCell(w.to, s) })).filter((p) => p.c >= 0)
     if (!starts.length || !goals.length) return null
     const goalAt = new Map(goals.map((p) => [p.c, p.s]))
+    const gi = goals.map((p) => p.c % cols), gj = goals.map((p) => Math.floor(p.c / cols))
+    const weight = opts.weight ?? 1
     const h = (c: number) => {
-      const i = c % cols, j = Math.floor(c / cols)
-      return Math.min(...goals.map((p) => Math.abs(i - (p.c % cols)) + Math.abs(j - Math.floor(p.c / cols))))
+      const i = c % cols, j = (c - i) / cols
+      let m = Infinity
+      for (let k = 0; k < gi.length; k++) m = Math.min(m, Math.abs(i - gi[k]) + Math.abs(j - gj[k]))
+      return m * weight
     }
     for (const p of starts) {
       // 外向き(右の辺なら右へ)に出る
@@ -208,6 +218,7 @@ export function routeWires(rects: Rect[], wires: Wire[], area: Rect, opts: { stu
         }
         if (stubOwner[nc] && !own.includes(stubOwner[nc])) cost += STUB
         if (nd !== d) cost += BEND
+        if (extra) cost += extra[nc]
         const ns = nc * 4 + nd
         const ng = gc + cost
         if (seen[ns] === stamp && gScore[ns] <= ng) continue
@@ -236,7 +247,8 @@ export function routeWires(rects: Rect[], wires: Wire[], area: Rect, opts: { stu
     const y0 = Math.min(a.y, b.y) - opts.detour, y1 = Math.max(a.y + a.h, b.y + b.h) + opts.detour
     const near = { i0: Math.max(0, ci(x0)), i1: Math.min(cols - 1, ci(x1)), j0: Math.max(0, cj(y0)), j1: Math.min(rows - 1, cj(y1)) }
     const all = { i0: 0, i1: cols - 1, j0: 0, j1: rows - 1 }
-    const found = search(w, g, near, own) ?? search(w, g, all, own)
+    const found = search(w, g, near, own) ?? (opts.nearOnly ? null : search(w, g, all, own))
+    if (!found && opts.nearOnly) continue
     const px = (r: Rect, s: Side) => (s === 1 ? r.x + r.w : r.x)
     if (!found) {
       // 道がない(箱で囲まれている): 右の辺どうし(両端とも左の辺に決まっていれば左の辺どうし)をそのまま結ぶ
