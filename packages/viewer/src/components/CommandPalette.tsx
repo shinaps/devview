@@ -136,7 +136,7 @@ function goStep(id: string, scene: number): HTMLElement | undefined {
       still = el && at === last ? still + 1 : 0
       last = at
       if (el && (still >= 6 || left <= 0)) {
-        document.querySelector<HTMLElement>(`[data-overlay] [data-player] button[aria-label="手順 ${scene + 1}"]`)?.focus({ preventScroll: true })
+        document.querySelector<HTMLElement>("[data-overlay] [data-player] [data-progress]")?.focus({ preventScroll: true })
         return mark(el)
       }
       if (left-- > 0) requestAnimationFrame(look)

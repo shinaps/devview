@@ -6081,8 +6081,9 @@ const checkViews = async () => {
     if (!picked) fail(`手順の文の検索で選んでも、大きく見る画面が開いてその手順が選ばれない(${await flow.locator("[data-player] [data-pos]").textContent({ timeout: 500 }).catch(() => "開かない")})`)
     const lit = await until(() => flow.evaluate((f) => [...f.querySelectorAll("[data-bubble] [data-landed]")].some((b) => b.textContent.includes("両方に書き"))), 3000)
     if (!lit) fail("手順の文の検索で選んでも、その手順の吹き出しが出て光らない")
-    const seg = await until(() => page.evaluate(() => document.activeElement?.getAttribute("aria-label") === "手順 2"), 2000)
-    if (!seg) fail(`手順の文の検索で選んだ後、フォーカスが選んだ手順に行かない(${await page.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.tagName)})`)
+    // フォーカスは再生の進みバー(スライダー)に行き、選んだ手順を読み上げる
+    const seg = await until(() => page.evaluate(() => !!document.activeElement?.matches("[data-progress]") && document.activeElement.getAttribute("aria-valuenow") === "2"), 2000)
+    if (!seg) fail(`手順の文の検索で選んだ後、フォーカスが選んだ手順に行かない(${await page.evaluate(() => document.activeElement?.getAttribute("aria-valuetext") ?? document.activeElement?.tagName)})`)
     await page.keyboard.press("Escape")
     await until(async () => (await page.locator("[data-overlay]").count()) === 0)
     await page.evaluate(() => document.querySelector("main").scrollTo(0, 0))
