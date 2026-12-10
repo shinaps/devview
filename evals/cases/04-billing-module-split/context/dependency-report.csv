@@ -1,0 +1,13 @@
+from,to,import数,テーブルの直接参照,備考
+contracts,billing,47,invoices; invoice_lines,ContractService が BillingService.createInvoice を 12 か所で呼ぶ
+billing,contracts,38,contracts; plans,BillingService が Contract の内部の列(discount_rate 等)を直接読む
+facilities,billing,9,usage_records,BookingService が usage_records に INSERT
+billing,facilities,6,bookings,UsageAggregator が bookings を JOIN
+billing,members,14,members,請求先の住所・メール
+admin,billing,52,-,
+admin,contracts,31,-,
+api,billing,11,-,
+billing,shared/utils,63,-,
+contracts,shared/utils,41,-,
+members,billing,0,-,
+billing,payment-gateway(外部),1,-,PaymentGatewayClient 経由のみ

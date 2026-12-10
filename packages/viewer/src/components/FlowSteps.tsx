@@ -142,6 +142,10 @@ const sayOf = (s: Flow["steps"][number]) => (s.must ? "" : (s.say ?? ""))
 const readOf = (s: Flow["steps"][number]) => (s.say ?? "").length
 const RATES = [0.5, 1, 2]
 
+/** 手順図の外(検索など)から手順を選ぶ口。flow はフローの ID、scene は場面の位置(0 から。分岐は1つと数える)。選ぶと止めて、その手順を光らせる */
+const STEP_EVENT = "devview:step"
+export const selectStep = (flow: string, scene: number) => dispatchEvent(new CustomEvent(STEP_EVENT, { detail: { flow, scene } }))
+
 /**
  * 図に描く手順。枝の続きは条件の札を出さないので when を外し、並列のまとまりの手順にだけ parallel を残す
  * (1つだけの parallel は検証の誤りで、番号も -1 にならないので札も出さない)
@@ -281,6 +285,17 @@ export function FlowSteps({ flow }: { flow: Flow }) {
       setPlaying(true)
     }
   }
+  // 外から手順を選ぶ口(selectStep)。受けるのは文書の中の手順図だけ(状態は大きく見る画面と分け合うので、大きく見る画面にもそのまま出る)
+  const pick = useEffectEvent((scene: number) => goTo(Math.min(last, Math.max(0, scene))))
+  useEffect(() => {
+    if (overlay !== null) return
+    const on = (e: Event) => {
+      const { flow: id, scene } = (e as CustomEvent<{ flow: string; scene: number }>).detail
+      if (id === flow.id) pick(scene)
+    }
+    addEventListener(STEP_EVENT, on)
+    return () => removeEventListener(STEP_EVENT, on)
+  }, [overlay, flow.id])
   const move = (d: number) => goTo(Math.min(last, Math.max(0, (pos ?? (d > 0 ? -1 : last + 1)) + d)))
   const onKey = (e: KeyboardEvent) => {
     if (e.key === " ") {
@@ -380,6 +395,7 @@ export function FlowSteps({ flow }: { flow: Flow }) {
             type="button"
             className="cursor-pointer rounded-md px-1.5 py-1 text-muted-foreground tabular-nums hover:bg-hover hover:text-ink"
             title="速さ"
+            aria-label={`再生の速さ ${rate}×`}
             onClick={() => setRate((r) => RATES[(RATES.indexOf(r) + 1) % RATES.length])}
           >
             {rate}×

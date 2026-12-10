@@ -1,0 +1,15 @@
+2026-12-05 10:02:11 JST [WARN]  external/coingate  status page: "一部の加盟店で決済の遅延" (外部の決済代行コインゲート)
+2026-12-05 10:41:30 JST [INFO]  external/coingate  status page: "解消しました"
+2026-12-05 18:40:02 JST [INFO]  deploy            payments-api v2.31.0 rollout started (10%)
+2026-12-05 18:55:14 JST [INFO]  deploy            payments-api v2.31.0 rollout 50%
+2026-12-05 19:10:07 JST [INFO]  deploy            payments-api v2.31.0 rollout 100%
+2026-12-05 19:12:40 JST [ALERT] payments-api      p99 latency 3.4s > 3.0s for 2m          (sev2)
+2026-12-05 19:15:05 JST [ALERT] payments-api      5xx rate 4.8% > 2% for 2m                (sev1) → page: 西田
+2026-12-05 19:18:22 JST [ACK]   payments-api      acknowledged by 西田
+2026-12-05 19:21:50 JST [ALERT] checkout-web      決済の失敗率 22% > 5%                     (sev1)
+2026-12-05 19:31:12 JST [ALERT] recommend-svc     CPU 96% > 90% for 5m                      (sev3)
+2026-12-05 19:47:33 JST [ALERT] payments-api      psp_pool_wait_p99 2.9s > 1s (新しい指標、通知先未設定のため記録のみ)
+2026-12-05 19:58:40 JST [INFO]  deploy            payments-api v2.30.4 rollback 100%
+2026-12-05 20:04:18 JST [RESOLVED] payments-api   5xx rate 0.4%
+2026-12-05 20:06:02 JST [RESOLVED] checkout-web   決済の失敗率 1.1%
+2026-12-05 20:09:55 JST [RESOLVED] recommend-svc  CPU 41%

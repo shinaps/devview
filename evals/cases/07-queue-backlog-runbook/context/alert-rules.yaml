@@ -1,0 +1,16 @@
+# 通知まわりのアラート(抜粋)。名前は 2026-11 のキュー分割の前のまま
+- alert: notify_queue_depth
+  expr: sum(rabbitmq_queue_messages{queue=~"notify.push.*", queue!="notify.push.parked"}) > 50000
+  for: 5m
+  labels: { severity: page }
+  annotations:
+    summary: "notify.push の深さが 5 万を超えています"
+    runbook: "https://wiki.internal/ops/notify-queue"   # ← 2024 年の古い手順書を指している
+
+- alert: notify_provider_429
+  expr: notify_provider_status_ratio{code="429"} > 0.05
+  for: 5m
+  labels: { severity: warn }
+
+# 毎朝 07:00 のマーケの一斉配信で marketing が 10〜20 万件になるのは通常(30 分ほどで捌ける)。
+# それでもアラートが鳴るので、当番は「07:00〜07:45 の marketing だけの増加」は様子見でよい。

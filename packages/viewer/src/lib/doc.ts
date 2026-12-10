@@ -1,3 +1,4 @@
+import { pushPlace } from "./nav"
 import { reveal } from "./utils"
 import { docHeadings, matchHeading, parseDoc, type DocHeading, type Spec } from "@shinaps/devview-schema"
 import type { Model } from "./model"
@@ -53,19 +54,22 @@ export const JUMP_EVENT = "devview:jump"
 
 /**
  * 見出しへ送る(目次・検索・文書の中のリンク・開いたときの URL の # から)。目次の現在地を送った見出しに合わせ、URL の # もその見出しにする
- *(そのまま URL を渡せば、相手も同じ見出しを開ける)。文書の終わりの短い節は画面の上端まで届かないので、現在地はスクロールの位置では決められない
+ *(そのまま URL を渡せば、相手も同じ見出しを開ける)。文書の終わりの短い節は画面の上端まで届かないので、現在地はスクロールの位置では決められない。
+ * push は履歴を積むか(pushPlace)。開いたときの # や「戻る」「進む」で送るときは積まず、# を見出しの id に書き換えるだけ
  */
-export function jumpToHeading(target: number | HTMLElement | undefined) {
+export function jumpToHeading(target: number | HTMLElement | undefined, push = true) {
   const el = typeof target === "number" ? document.querySelectorAll<HTMLElement>("main article [data-heading]")[target] : target
   if (!el) return
+  if (push) pushPlace(el.id)
+  else
+    try {
+      // hashchange を起こさない書き換え(起こすと、もう一度同じ所へ送り直す)。サンドボックスの枠では拒まれることがあるが、送るのには関わらない
+      history.replaceState(history.state, "", `#${el.id}`)
+    } catch {
+      /* URL を書き換えられなくても、見出しへは送れている */
+    }
   reveal(el, "start")
   dispatchEvent(new CustomEvent(JUMP_EVENT, { detail: el.id }))
-  try {
-    // hashchange を起こさない書き換え(起こすと、もう一度同じ所へ送り直す)。サンドボックスの枠では拒まれることがあるが、送るのには関わらない
-    history.replaceState(history.state, "", `#${el.id}`)
-  } catch {
-    /* URL を書き換えられなくても、見出しへは送れている */
-  }
 }
 
 /**

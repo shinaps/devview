@@ -14,7 +14,7 @@ import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { crc32, gzipSync } from "node:zlib"
 import { chromium } from "playwright-core"
-import { allBlocks, chartAxisKind, chartTimes, docProse, flowScenes, ganttSchedule, ganttShown, gitCommits, Kind, limitSeries, metricTrend, parseDoc, quantity, Spec, timelineTimes, timingRange, timingSegments, unitMismatch, validate, viewTables, waterfallBars } from "../packages/schema/src/index.ts"
+import { allBlocks, chartAxisKind, chartTimes, docProse, flowScenes, ganttSchedule, ganttShown, gitCommits, Kind, limitSeries, metricTrend, parseDoc, quantity, removedPart, Spec, timelineTimes, unitMismatch, validate, viewTables, waterfallBars } from "../packages/schema/src/index.ts"
 import { grammarsFor } from "../packages/cli/src/highlight.ts"
 import { catalogItems, expressions } from "./catalog-doc.ts"
 import { checkFigures, figureSchemaChecks } from "./smoke-figures.mjs"
@@ -448,7 +448,7 @@ const prep = Promise.all([
   cli("publish", join(root, "scripts/fixtures/authz.json"), "-o", join(dir, "authz.html")),
   // 実装レビューの根拠・API の変更の区分・エラーのヘッダ・複合索引・新規のテーブルを確かめる文書も、単独で書き出す
   cli("publish", join(root, "scripts/fixtures/order-history.json"), "-o", join(dir, "order-history.html")),
-  // 箱と線の図(クラス図・オブジェクト図・ユースケース図・要件図・アクティビティ図)も、単独で書き出す
+  // 箱と線の図(クラス図)も、単独で書き出す
   cli("publish", join(root, "scripts/fixtures/box-diagrams.json"), "-o", join(dir, "box-diagrams.html")),
   // API の変更前と変更後を確かめる文書も、単独で書き出す
   cli("publish", join(root, "scripts/fixtures/api-migration.json"), "-o", join(dir, "api-migration.html")),
@@ -656,9 +656,28 @@ figureSchemaChecks((m) => failures.push(`[量と木の図] ${m}`))
   if (links.length !== 1 || !links[0].message.includes("#ない")) fail(`見出しへのリンクと行き先のないリンクの見分けが違う(${links.map((w) => w.message).join(" / ")})`)
   const many = run("```devview components\n```", { components: [{ id: "jobs", name: "業務システム", kind: "external", count: 5 }] })
   if (!many.ok || Spec.safeParse({ feature: { id: "x", title: "x" }, components: [{ id: "a", name: "a", kind: "worker", count: 1 }] }).success) fail("部品の count(2以上)の検証が違う")
+  // スキーマの誤りは日本語で、項目と書く形を言う。スキーマの誤りがあっても検証を続け、参照の誤り・綴りの違う項目・文書の誤り・多重度までを1回で出す
+  // (スキーマの誤りで止めると、直すたびに次の層が出て何往復もかかる)
+  const layered = validate({
+    featur: { id: "x", title: "x" },
+    models: [{ id: "m1", boxes: [{ id: "A", kind: "klass" }, { id: "B" }], relations: [{ from: "A", to: "B", kind: "composition", toMult: "1..n" }, { from: "A", to: "Nothing", kind: "dependency" }, { from: "A", kind: "dependency" }] }],
+    doc: "```devview m1\n```\n\n```states\n待機 → 完了: 押す\n```",
+  })
+  const lines = [...layered.errors, ...layered.warnings].map((w) => `${w.path}: ${w.message}`)
+  const want = [
+    ["feature", /"feature".*がありません。\{ "id": …, "title": … \} のオブジェクト/],
+    ["models.0.boxes.0.kind", /"klass" は書けません。書けるのは "class"/],
+    ["models.0.relations.2.to", /"to" がありません。文字列で/],
+    ["models.0.relations.1.to", /箱 "Nothing" がありません/],
+    ["featur", /スキーマにない項目/],
+    ["models.0.relations.0.toMult", /多重度 "1\.\.n" は読めません.*1\.\.\*/],
+    ["文書 5 行目", /状態遷移の行は/],
+  ]
+  for (const [path, re] of want) if (!lines.some((l) => l.startsWith(`${path}: `) && re.test(l))) fail(`1回の check で ${path} の誤りが日本語で出ない(${lines.join(" / ")})`)
+  if (lines.some((l) => /Invalid|expected|received|placeholder/.test(l))) fail(`check に Zod の英語の文や仮の値が出る(${lines.join(" / ")})`)
 }
 
-// 時間とレーンの図(gantt・journey・kanban・gitgraph・timing)の読み方と、書き間違いを check が知らせること
+// 時間とレーンの図(gantt・journey・gitgraph)の読み方と、書き間違いを check が知らせること
 {
   const fail = (m) => failures.push(`[レーン] ${m}`)
   const warn = (head, body) => validate({ feature: { id: "x", title: "x" }, doc: "```" + head + "\n" + body + "\n```" }).warnings.map((w) => w.message).join(" / ")
@@ -679,15 +698,22 @@ figureSchemaChecks((m) => failures.push(`[量と木の図] ${m}`))
   if (!warn("gantt", "A | after B | 3d\nB | after A | 3d").includes("自分を指しています")) fail("ガントの循環する after を check が知らせない")
   if (!warn("gantt", "A | 2026-12-01 | 3d | | 終わった").includes("状態「終わった」は読めません")) fail("ガントの読めない状態を check が知らせない")
   if (!warn("gantt", "A | 2026-12-05 | 2026-12-01").includes("始まりより前")) fail("ガントの終わりが始まりより前の作業を check が知らせない")
-  if (!warn("gantt", "A | あした | 3d").includes("日付として読めません")) fail("ガントの読めない開始を check が知らせない")
+  // ガントの日付は YYYY-MM-DD だけ。年のない 12/05 を 2000 年に読むと軸が 26 年に伸び、今日の線も消えるので、check のエラーにして書き方を案内する(today も同じ)
+  const err = (head, body) => validate({ feature: { id: "x", title: "x" }, doc: "```" + head + "\n" + body + "\n```" }).errors.map((w) => w.message).join(" / ")
+  for (const body of ["A | あした | 3d", "A | 12/05 | 2d", "A | 2026/12/05 | 2d", "A | 2026-02-30 | 2d", "A | 2026-12-01 | 12/05", "today 2026/12/10\nA | 2026-12-01 | 2d"])
+    if (!err("gantt", body).includes("2026-12-01 のように")) fail(`ガントの YYYY-MM-DD でない日付を check がエラーにしない(${body.replace(/\n/g, " / ")}: ${err("gantt", body) || warn("gantt", body)})`)
+  // 段階(section)より前の行動・低い側と高い側のない象限図の軸・% で書いた位置・説明のない commit を、check が知らせる
+  if (!warn("journey", "選ぶ | 4 | 利用者\nsection 待つ\n待つ | 3").includes("どの段階(section)にも入っていません")) fail("ジャーニーの段階より前の行動を check が知らせない")
+  const quad = (body) => validate({ feature: { id: "x", title: "x" }, doc: "```quadrant\n" + body + "\n```" }).warnings.map((w) => w.message).join(" / ")
+  if (!quad("横 | 工数\n縦 | 効果 | 低い | 高い\nA | 0.5 | 0.5").includes("低い側と高い側のラベルがありません")) fail("象限図の軸の低い側・高い側がないのを check が知らせない")
+  if (quad("横 | 工数 | 小さい | 大きい\n縦 | 効果 | 低い | 高い\nA | 0.5 | 0.5")) fail(`正しい象限図を check が警告する(${quad("横 | 工数 | 小さい | 大きい\n縦 | 効果 | 低い | 高い\nA | 0.5 | 0.5")})`)
+  if (!quad("横 | a | b | c\n縦 | a | b | c\nA | 20% | 0.5\nB | 0.1 | 0.2").includes("20% は 0.2")) fail("象限図の % で書いた位置に、0〜1 で書く案内が出ない")
+  if (!warn("gitgraph", "commit\ncommit a\nbranch dev\ncommit").includes("説明のない commit が 2 つ")) fail("ブランチ図の説明のない commit を check が知らせない")
+  if (warn("gitgraph", "commit a\nbranch dev\ncommit b\ncheckout main\nmerge dev")) fail(`説明を書いたブランチ図を check が警告する(${warn("gitgraph", "commit a\nbranch dev\ncommit b\ncheckout main\nmerge dev")})`)
   if (!warn("gantt more", "A | 2026-12-01 | 3d").includes('"more" は読めません')) fail("```gantt の後ろの書き間違いを check が知らせない")
   const [j] = parseDoc("```journey\nsection 探す\n選ぶ | 4 | 利用者, 家族\n```")
   if (j.journey.steps[0].score !== 4 || j.journey.steps[0].actors.join() !== "利用者,家族" || j.journey.steps[0].section !== "探す") fail(`ジャーニーの読み方が違う(${JSON.stringify(j.journey)})`)
   if (!warn("journey", "section a\n選ぶ | 6 | 利用者").includes("1〜5 の整数")) fail("ジャーニーの範囲の外の満足度を check が知らせない")
-  const [kb] = parseDoc("```kanban\nsection 未着手\n作る | 田中 | 高 | UP-1\n直す\n```")
-  if (kb.kanban.columns[0].cards.length !== 2 || kb.kanban.columns[0].cards[0].priority !== 3 || kb.kanban.columns[0].cards[0].id !== "UP-1") fail(`かんばんの読み方が違う(${JSON.stringify(kb.kanban)})`)
-  if (!warn("kanban", "作る | 田中").includes("section 列の名前")) fail("かんばんの列より前のカードを check が知らせない")
-  if (!warn("kanban", "section a\n作る | 田中 | すごく").includes("優先度は")) fail("かんばんの読めない優先度を check が知らせない")
   const [gg] = parseDoc("```gitgraph\ncommit a\nbranch dev\ncommit b\ncheckout main\ncommit c\nmerge dev | v1\nbranch fix\ncommit d\ncheckout dev\ncherry-pick d\n```")
   const gc = gitCommits(gg.git)
   const merge = gc.commits.find((c) => c.kind === "merge")
@@ -697,17 +723,20 @@ figureSchemaChecks((m) => failures.push(`[量と木の図] ${m}`))
   if (!warn("gitgraph", "commit a\nmerge main").includes("自分自身をマージ")) fail("ブランチ図の自分自身へのマージを check が知らせない")
   if (!warn("gitgraph", "commit a\ncherry-pick z").includes("「z」というコミットがありません")) fail("ブランチ図のない cherry-pick を check が知らせない")
   if (!warn("gitgraph", "commit a\npush").includes("ブランチ図の行は")) fail("ブランチ図の読めない行を check が知らせない")
-  const [tm] = parseDoc("```timing\n時刻 | 画面 | CLK\n0ms | 待機 | 0\n50ms | | 1\n1s | 完了 | 0\n@ 50ms | 押す\n```")
-  const seg = timingSegments(tm.timing, timingRange(tm.timing).to)
-  // 空のセルは前の値のまま(待機は 0〜1s まで続く)。時刻は ms と s を混ぜても同じ物差しで読む
-  if (`${seg[0][0].value}:${seg[0][0].from}-${seg[0][0].to}` !== "待機:0-1000" || seg[1].length !== 3 || tm.timing.events[0].t !== 50) fail(`タイミング図の読み方が違う(${JSON.stringify(seg)})`)
-  if (!warn("timing", "t | a\n10ms | x\n5ms | y").includes("時間の順に")) fail("タイミング図の時間の逆順の行を check が知らせない")
-  if (!warn("timing", "t | a | b\n0 | x |\n5 | y | z").includes("最初の状態")) fail("タイミング図の最初の値のないレーンを check が知らせない")
   // 図の添付「attach V-1」のセルは、どの位置に書いても抜き出し、ほかの欄の位置をずらさない。ない図は check が知らせる
   const [at] = parseDoc("```gantt\nA | 2026-12-01 | attach V-9 | 3d | 田中\n```")
   if (at.gantt.tasks[0].attach.join() !== "V-9" || at.gantt.tasks[0].end !== "3d" || at.gantt.tasks[0].assignee !== "田中") fail(`ガントの attach のセルの読み方が違う(${JSON.stringify(at.gantt.tasks[0])})`)
-  const noView = validate({ feature: { id: "x", title: "x" }, doc: "```kanban\nsection a\n作る | | | | attach V-9\n```" })
-  if (!noView.errors.some((e) => e.message.includes('"V-9" が views にありません'))) fail("かんばんのカードに添付したない図を check が知らせない")
+  const noView = validate({ feature: { id: "x", title: "x" }, doc: "```journey\nsection a\n選ぶ | 4 | 利用者 | attach V-9\n```" })
+  if (!noView.errors.some((e) => e.message.includes('"V-9" が views にありません'))) fail("ジャーニーの行動に添付したない図を check が知らせない")
+  // なくした部品(役割の重なる図)は、黙って捨てたりコードとして出したりせず、代わりの部品とカタログの節を案内するエラーにする
+  for (const k of ["```mindmap", "```wbs", "```treemap", "```radar", "```packet", "```kanban", "```timing"]) {
+    const errs = validate({ feature: { id: "x", title: "x" }, doc: "````compare a | b\n" + k + "\nx\n```\n---\nb\n````" }).errors
+    if (!errs.some((e) => e.message === removedPart(k) && /はありません。.+「.+」の節.*で書いてください$/.test(e.message))) fail(`${k} を check が代わりの部品を案内するエラーにしない(${errs.map((e) => e.message).join(" / ") || "なし"})`)
+  }
+  for (const [k, spec] of [["usecases", { usecases: [] }], ["requirements", { requirements: [] }], ["activities", { activities: [] }], ["kind: object", { models: [{ id: "m", boxes: [{ id: "a", kind: "object" }] }] }]]) {
+    const errs = validate({ feature: { id: "x", title: "x" }, doc: "x", ...spec }).errors
+    if (errs.length !== 1 || errs[0].message !== removedPart(k)) fail(`${k} を check が代わりの部品を案内するエラー1つにしない(${errs.map((e) => e.message).join(" / ") || "なし"})`)
+  }
   // 前の図を元に差だけを書いた図(base): 元の図の段階を終えた後に差を重ね、変更の before は元との違いから作る。誤った差は check が知らせる
   const staged = (v2) => ({
     feature: { id: "x", title: "x" },
@@ -811,9 +840,6 @@ figureSchemaChecks((m) => failures.push(`[量と木の図] ${m}`))
   if (!validate({ ...base, doc: "```states\n[*] -> [*]\n```" }).errors.some((e) => e.message.includes("[*] -> [*]"))) fail("「[*] -> [*]」を check がエラーにしない")
   if (!validate({ ...base, ...stTable(["pending"]), doc: stDoc("orders.nothing") }).errors.some((e) => e.message.includes("column: orders.nothing"))) fail("状態遷移図の column: のない列を check がエラーにしない")
   if (!validate({ ...base, ...stTable(), doc: stDoc("orders.status") }).warnings.some((w) => w.message.includes("values"))) fail("値(values)のない列を結んだ状態遷移図で、check が values を書くよう知らせない")
-  // 時刻・時間の条件(timer)だけで分かれる分岐の線は、条件のない線として注意しない
-  const timerAct = { id: "wait", lanes: [{ id: "a" }], nodes: [{ id: "w", kind: "decision", label: "待つ", lane: "a" }, { id: "x", lane: "a" }, { id: "y", lane: "a" }], edges: [{ from: "w", to: "x", label: "届いた" }, { from: "w", to: "y", timer: "30分たったら" }] }
-  if (validate({ ...base, doc: "```devview wait\n```", activities: [timerAct] }).warnings.some((w) => w.message.includes("条件(label"))) fail("timer だけを書いた分岐の線を、条件のない線として check が知らせる")
 }
 
 // .devview/ の中で check すると、既定の .devview が見つからない。1つ上で実行するよう案内する
@@ -852,7 +878,7 @@ const cwdCheck = (async () => {
   if (warned("diff")) failures.push("[gateway] 削除する部品のレビューが diff でも、check が未実装の注意を出す")
 }
 
-// check: 箱と線の図。図の中の id で線の両端・集約・レーンを照らし、分岐・並列・合流の形を確かめる
+// check: 箱と線の図。図の中の id で線の両端・集約を照らす
 {
   const fail = (m) => failures.push(`[box-diagrams] ${m}`)
   const spec = JSON.parse(readFileSync(join(root, "scripts/fixtures/box-diagrams.json"), "utf8"))
@@ -863,15 +889,8 @@ const cwdCheck = (async () => {
   const cases = [
     ["models.0.relations.0.to", (x) => (x.models[0].relations[0].to = "Nothing"), "関係の先にない箱"],
     ["models.0.boxes.1.in", (x) => (x.models[0].boxes[1].in = "PaymentGateway"), "集約ルートでない箱を指す in"],
-    ["usecases.0.links.0.from", (x) => (x.usecases[0].links[0].from = "nobody"), "ユースケース図の線のないアクター"],
-    ["requirements.0.links.0.to", (x) => (x.requirements[0].links.find((l) => l.kind === "satisfies").to = x.requirements[0].elements[0].id), "要件でないものを満たす satisfies"],
-    ["activities.0.nodes", (x) => x.activities[0].nodes.push({ id: "lost", label: "迷子", lane: "nowhere" }), "ないレーンの手順"],
   ]
   for (const [path, edit, what] of cases) if (!errs(edit).some((p) => p.startsWith(path.split(".").slice(0, 2).join(".")))) fail(`${what}を check が知らせない`)
-  const fork = structuredClone(spec)
-  const f = fork.activities[0].nodes.find((n) => n.kind === "fork").id
-  fork.activities[0].edges = fork.activities[0].edges.filter((e, i, a) => e.from !== f || a.findIndex((x) => x.from === f) === i)
-  if (!validate({ ...fork, doc }).warnings.some((e) => e.message.includes("fork"))) fail("出る線が1本の fork を check が知らせない")
 }
 
 // 埋め込みの枠。claude.ai のアーティファクトがどちらで開くかは決まっていないので両方試す
@@ -1776,8 +1795,35 @@ const checkServe = async () => {
   s2.components = s2.components.filter((c) => c.id !== "extra")
   s2.zones = []
   await check("部品とゾーンを消す(参照エラーが残る)", undefined, () => put("a.json", s2))
-  await check("壊れた JSON", "読めません", () => put("a.json", "{ broken"))
+  // 壊れた JSON を保存しても、最後に読めた描画とスクロールの位置を残し(誤りは検証結果の印で知らせる)、直せば同じ位置のまま描き直す
+  // 壊す前と直した後を同じ中身にして、位置が変わらないことを見る(中身が変われば、ブラウザのスクロールの錨で位置がずれてよい)
+  await check("元に戻す", src.feature.title, () => put("a.json", src))
+  await until(async () => !(await page.locator('[aria-label="検証結果"] .text-err').count()))
+  const scrollMain = (y) => page.evaluate((y) => (y === undefined ? document.querySelector("main").scrollTop : (document.querySelector("main").scrollTop = y)), y)
+  await scrollMain(1500)
+  const kept = await scrollMain()
+  if (kept < 500) failures.push(`[serve] 本文を送れない(scrollTop ${kept})`)
+  // 検証結果の印が誤り(赤)か。この文書には注意が1つあるので、数ではなく色で見る
+  const errMark = page.locator('[aria-label="検証結果"] .text-err')
+  const keepsLast = async (label) => {
+    const [text, nodes, y, errs] = await Promise.all([
+      page.locator("#root").innerText(),
+      page.locator("main .react-flow__node-comp").count(),
+      scrollMain(),
+      errMark.count(),
+    ])
+    if (text.includes("読めません") || !text.includes(src.feature.title) || !nodes) failures.push(`[serve] ${label}: 最後に読めた描画が消える`)
+    if (Math.abs(y - kept) > 2) failures.push(`[serve] ${label}: スクロールの位置が ${kept} → ${y} に変わる`)
+    return errs
+  }
+  for (const label of ["壊れた JSON", "壊れた JSON をもう一度保存"]) {
+    await check(label, undefined, () => put("a.json", "{ broken"))
+    await until(async () => (await errMark.count()) > 0)
+    if (!(await keepsLast(label))) failures.push(`[serve] ${label}: 検証結果の印に誤りが出ない`)
+  }
   await check("直す", src.feature.title, () => put("a.json", src))
+  await until(async () => !(await errMark.count()))
+  if (await keepsLast("直す")) failures.push("[serve] 直しても検証結果の印が誤りのまま")
   // 文書(.md)を保存しても読み直す
   await check("文書を足す", "文書の保存", () => put("a.md", "## 文書の保存\n\n```devview api\n```\n"))
   await check("文書を消す", src.feature.title, () => rmSync(join(live, "a.md")))
@@ -1804,6 +1850,14 @@ const checkServe = async () => {
     .then(() => page.getByRole("menuitem", { name: "リリースの手順" }).click({ timeout: 3000 }))
     .catch(() => failures.push("[serve] 文書だけのスペックが切り替えのメニューに出ない"))
   await check("文書だけのスペックを開く", "切り戻す")
+  // 選んだ文書は URL(?doc=)に出し、読み直しても同じ文書を開く。URL で文書を選んで開ける
+  if (new URL(page.url()).searchParams.get("doc") !== "ops") failures.push(`[serve] 選んだ文書が URL に出ない(${page.url()})`)
+  await page.reload()
+  await check("読み直しても同じ文書", "切り戻す")
+  await page.goto(`http://127.0.0.1:${port}/?doc=other`)
+  await check("URL で文書を選ぶ", "別のスペック")
+  await page.goto(`http://127.0.0.1:${port}/?doc=ops`)
+  await check("URL で文書だけのスペックを選ぶ", "切り戻す")
   for (const [sel, what] of [
     ["main table", "表"],
     ['main input[type="checkbox"]', "チェックリスト"],
@@ -2165,11 +2219,13 @@ const checkArchFit = async ([file, width, height], page) => {
       const run = (p, q) => Math.min(p.hi, q.hi) - Math.max(p.lo, q.lo)
       const at = (pt) => comps.findIndex((r) => pt.x >= r.left - 2 && pt.x <= r.right + 2 && pt.y >= r.top - 2 && pt.y <= r.bottom + 2)
       const sameEnd = (e, f) => at(e.pts[e.pts.length - 1]) >= 0 && at(e.pts[e.pts.length - 1]) === at(f.pts[f.pts.length - 1])
+      // 同じ部品から出る線が1本の幹に重なるのはよい(部品が1列に並ぶ配置で、縁に並ぶ線の束を幹にまとめる)。少しずれて並ぶのは線が二重に見えるので数える
+      const sameStart = (e, f) => at(e.pts[0]) >= 0 && at(e.pts[0]) === at(f.pts[0])
       for (let x = 0; x < segs.length; x++)
         for (let y = x + 1; y < segs.length; y++) {
           const [p, q] = [segs[x], segs[y]]
           const gap = Math.abs(p.at - q.at)
-          if (p.i !== q.i && p.h === q.h && gap < 15 * zoom && run(p, q) > 40 && !sameEnd(edges[p.i], edges[q.i])) bad.push(`線「${edges[p.i].name}」と「${edges[q.i].name}」が ${Math.round(gap / zoom)}px の間隔で並ぶ`)
+          if (p.i !== q.i && p.h === q.h && gap < 15 * zoom && run(p, q) > 40 && !sameEnd(edges[p.i], edges[q.i]) && !(gap < 0.5 && sameStart(edges[p.i], edges[q.i]))) bad.push(`線「${edges[p.i].name}」と「${edges[q.i].name}」が ${Math.round(gap / zoom)}px の間隔で並ぶ`)
         }
       for (const s of segs) {
         const e = edges[s.i]
@@ -2402,11 +2458,12 @@ const checkOrient = async () => {
     if (!(await until(tools, 2000))) fail("画面より高い構成図の途中に指を置いても、画像・大きく見るのボタンが画面の中に出ない")
   }
   await open(arch)
-  // 自動: hub は文書の中の配置でも横に流す配置でも、全体は読める大きさで入らない。横を等倍で左端から見せると図の左の一部しか見えず、
-  // 背の高い右の部分に合わせた上の空きが残るので、文書の中の配置のまま等倍で上端から見せる(画面の幅に入り、縦に送るだけで全体を読める)
+  // 自動: hub は文書の中の配置でも横に流す配置でも、全体は読める大きさで入らない。横を左端から見せると図の左の一部しか見えず、
+  // 背の高い右の部分に合わせた上の空きが残るので、文書の中の配置のまま読める大きさの下限(等倍の 0.8 倍。図の文字が本文の 0.75 倍)で上端から見せる
+  // (全体を見るための画面なので、等倍より多くを1画面に入れる。画面の幅に入り、縦に送るだけで全体を読める)
   const auto = await read()
   if (auto.pressed !== "auto" || auto.layout === "RIGHT") fail(`大きく見る画面の自動が、横でも全体の入らない hub で横を選ぶ(${auto.pressed ?? "切り替えがない"}・${auto.layout})`)
-  if (Math.abs(auto.s - 1) > 0.01) fail(`自動の最初の表示が等倍でない(倍率 ${auto.s})`)
+  if (Math.abs(auto.s - 0.8) > 0.01) fail(`自動の最初の表示が読める大きさの下限(0.8)でない(倍率 ${auto.s})`)
   if (auto.r.l < auto.f.l - 1 || auto.r.r > auto.f.r + 1 || auto.r.t - auto.f.t > 40) fail(`自動の図が枠の幅に入らないか、上端から始まらない(左 ${Math.round(auto.r.l - auto.f.l)}・右 ${Math.round(auto.f.r - auto.r.r)}・上 ${Math.round(auto.r.t - auto.f.t)}px)`)
   // 大きく見る画面: 拡大縮小のボタンは図の枠の外(下の帯)にあり、画像のボタンもある。縮めて枠に入った向きは真ん中に置かれる
   const band = await ov.evaluate((o) => {
@@ -2437,7 +2494,7 @@ const checkOrient = async () => {
   await settle()
   const right = await read()
   if (right.layout !== "RIGHT") fail(`横を選んでも横に流す配置にならない(${right.layout})`)
-  if (Math.abs(right.s - 1) > 0.01) fail(`横の最初の表示が等倍でない(倍率 ${right.s})`)
+  if (Math.abs(right.s - 0.8) > 0.01) fail(`横の最初の表示が読める大きさの下限(0.8)でない(倍率 ${right.s})`)
   if (!(right.aspect > down.aspect)) fail(`横の図が縦の図より横長でない(横 ${right.aspect.toFixed(2)}・縦 ${down.aspect.toFixed(2)})`)
   if (!(right.wires < down.wires * 0.8)) fail(`横にしても線の長さの合計がはっきり短くならない(横 ${Math.round(right.wires)}・縦 ${Math.round(down.wires)})`)
   if (right.r.t < right.f.t - 1 || right.r.b > right.f.b + 1) fail("横の図の高さが枠に入らない")
@@ -2491,6 +2548,13 @@ const checkOrient = async () => {
   await ov.locator('[data-orient="right"]').click()
   await until(async () => (await read()).layout === "RIGHT", 5000)
   await settle()
+  // 読める大きさの下限で横に全部入るときは、拡大して右の外に手順がある状態にしてから確かめる
+  for (let i = 0; i < 4; i++) {
+    const r = await read()
+    if (r.r.r > r.f.r + 1) break
+    await ov.locator('[data-zoom-band] [aria-label="拡大"]').first().click()
+    await settle()
+  }
   let sent = false
   for (let k = 0; k < 4; k++) {
     await ov.locator('[data-player] button[aria-label="次へ"]').click()
@@ -2550,7 +2614,7 @@ const checkOrient = async () => {
 // - 横に流す配置なら入る倍率まで縮めると横に組み替わり、等倍に戻すと縦(最初の配置)に戻る
 // - 組み替えの前後で、見えていた所の真ん中にあった部品は画面の中にある
 // - 大きく見る画面で縦を手で選んでいれば、縮めても組み替わらない
-// - ER 図も、縮めると見える範囲の幅に詰め直し(横に広がる)、等倍に戻すと元の幅に戻る
+// - ER 図も、横(参照の深さごとの列)が入る倍率まで縮めると横に組み替わり、等倍に戻すと元の幅に戻る
 // Ctrl + ホイールの倍率は掛け算なので、同じ量を逆に回すと元の倍率に戻る
 const checkZoomRelayout = async () => {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" })
@@ -2625,10 +2689,10 @@ const checkZoomRelayout = async () => {
   // 元の幅は配置が落ち着いてから測る(箱が出た直後は詰め直しの途中で、重い機械では途中の幅を元の幅と取り違えた)
   await still(width)
   const w0 = await width()
-  await wheelZoom(er.locator('[role="group"][aria-label="ER図"]'), 30)
-  if (!(await until(async () => (await width()) > w0 * 1.2, 3000))) fail(`ER 図を縮めても、見える範囲の幅に詰め直さない(幅 ${w0} → ${await width()})`)
+  await wheelZoom(er.locator('[role="group"][aria-label="ER図"]'), 30, 5)
+  if (!(await until(async () => (await width()) > w0 * 1.2, 3000))) fail(`ER 図を縮めても、横に組み替わらない(幅 ${w0} → ${await width()})`)
   await view.waitFor()
-  await wheelZoom(er.locator('[role="group"][aria-label="ER図"]'), -30)
+  await wheelZoom(er.locator('[role="group"][aria-label="ER図"]'), -30, 5)
   if (!(await until(async () => (await width()) === w0, 3000))) fail(`ER 図を等倍に戻しても、元の幅に戻らない(${w0} → ${await width()})`)
   await ctx.close()
 }
@@ -2790,17 +2854,17 @@ const checkErLayout = async (shared) => {
   await until(async () => (await ov.locator("[data-copy]").count()) >= 10, 5000).catch(() => {})
   await page.waitForTimeout(400)
   const o = await ov.evaluate((e) => {
-    const f = e.querySelector('[role="group"]').getBoundingClientRect()
+    const f = e.querySelector('[role="group"][aria-label="ER図"]').getBoundingClientRect()
     const v = e.querySelector("[data-zoom-view]").getBoundingClientRect()
     return { inside: v.left >= f.left - 1 && v.right <= f.right + 1 && v.top >= f.top - 1 && v.bottom <= f.bottom + 1, top: v.top - f.top, mid: v.left + v.width / 2 - (f.left + f.width / 2) }
   })
   if (!o.inside && (o.top < 0 || o.top > 40 || Math.abs(o.mid) > 2)) fail(`大きく見るで開いた直後に、全体が枠に入らず、図の上端・中央からも始まらない(上 ${Math.round(o.top)}px・中心のずれ ${Math.round(o.mid)}px)`)
-  // ER 図の配置は流す向きに依らないので、縦・横の切り替えは出さない。縮めて枠に入ったら、枠の真ん中に置く(ボタンは枠の外の帯)
-  if (await ov.locator("[data-orient-toggle]").count()) fail("大きく見た ER 図に、効かない縦・横の切り替えが出る")
+  // ER 図も縦・横を切り替えられる(切り替えると配置が変わることは er-straight で見る)。縮めて枠に入ったら、枠の真ん中に置く(ボタンは枠の外の帯)
+  if (!(await ov.locator("[data-orient-toggle]").count())) fail("大きく見た ER 図に縦・横の切り替えがない")
   for (let i = 0; i < 5; i++) await ov.locator('[data-zoom-band] [aria-label="縮小"]').click()
   const mid = () =>
     ov.evaluate((e) => {
-      const f = e.querySelector('[role="group"]').getBoundingClientRect()
+      const f = e.querySelector('[role="group"][aria-label="ER図"]').getBoundingClientRect()
       const v = e.querySelector("[data-zoom-view]").getBoundingClientRect()
       const g = [v.left - f.left, f.right - v.right, v.top - f.top, f.bottom - v.bottom]
       return Math.min(...g) >= -1 && Math.abs(g[0] - g[1]) <= 4 && Math.abs(g[2] - g[3]) <= 4 ? true : g.map(Math.round).join(",")
@@ -2839,7 +2903,7 @@ const checkErLayout = async (shared) => {
     if (!g.loop) fail("状態遷移図の自分自身への遷移(pending -> pending)が、箱の外へ出る輪で描かれない")
     if (!g.label) fail("状態遷移図の自分自身への遷移のラベルが、状態の箱に重なる")
   }
-  // 時刻・時間の条件(timer): 手順図の線のラベルと自分自身への手順の行、アクティビティ図の線に時計の印が出て、ラベルの文字は切れない
+  // 時刻・時間の条件(timer): 手順図の線のラベルと自分自身への手順の行に時計の印が出て、ラベルの文字は切れない
   const f12 = page.locator('main [data-ref="F-12"]').first()
   await f12.scrollIntoViewIfNeeded().catch(() => {})
   if (!(await until(async () => (await f12.locator("[data-timer-tag]").count()) >= 2, 5000))) fail("timer を書いた手順(F-12)の線のラベルと自分自身への手順の行に、時計の札が出ない")
@@ -2849,6 +2913,18 @@ const checkErLayout = async (shared) => {
   }
   // どの ER 図も、図の幅が枠(本文の列)をはみ出さない。線の両端は、どれも両端のテーブルの左右の辺の上にある
   // (削除する関係・参照先を変えた関係の線も、その列の箱から出る。er-moved はその材料)。
+  // 線と端の札・印は枠の内側にある(列の幅に入る配置にする)。等倍で列より広い箱があるときだけ図は枠をはみ出し、横に送って見る。そのときは切れている右の端をぼかす
+  const inside = (one) =>
+    one.evaluate((e) => {
+      const f = e.querySelector('[role="group"][aria-label="ER図"]').getBoundingClientRect()
+      const view = e.querySelector("[data-zoom-view]")
+      const out = (q) => Math.max(f.left - q.left, q.right - f.right)
+      if ([...view.querySelectorAll("[data-copy]")].some((b) => out(b.getBoundingClientRect()) > 0.5)) return e.querySelector('[data-edge="right"]') ? [] : ["列より広い箱があって横に送る図なのに、右の端がぼけていない"]
+      return [...view.querySelectorAll("g[data-rel] path, g[data-rel] text, g[data-rel] circle")].flatMap((el) => {
+        const d = out(el.getBoundingClientRect())
+        return d > 0.5 ? [`${el.closest("[data-rel]").dataset.rel} の${el.tagName === "text" ? "札" : "線"}が枠の外へ ${Math.round(d)}px 出る`] : []
+      })
+    })
   // 線は、両端のほかのテーブルの箱を通らない。両端の行の高さが揃った、向かい合う箱どうしの線は、曲がりのない水平の直線
   for (const file of ["catalog.html", "warehouse.html", "er-straight.html", "er-moved.html"]) {
     await page.goto(base + file)
@@ -2857,11 +2933,10 @@ const checkErLayout = async (shared) => {
     for (const one of await ers.all()) {
       await one.scrollIntoViewIfNeeded()
       await one.locator("[data-zoom-view]").waitFor({ timeout: 5000 }).catch(() => {})
+      for (const b of await inside(one)) fail(`${file}: ${b}`)
       const bad = await one.evaluate((e) => {
         const out = []
-        const frame = e.querySelector('[role="group"]')
         const view = e.querySelector("[data-zoom-view]")
-        if (view.offsetWidth > frame.clientWidth + 1) out.push(`図の幅 ${view.offsetWidth}px が枠の幅 ${frame.clientWidth}px をはみ出す`)
         const box = (n) => {
           const b = view.querySelector(`[data-copy="${CSS.escape(n)}"]`)
           return b && { x: b.offsetLeft, y: b.offsetTop, w: b.offsetWidth, h: b.offsetHeight }
@@ -2897,22 +2972,56 @@ const checkErLayout = async (shared) => {
     }
   }
   if (!(await page.locator('main [data-block="er"] g[data-change="removed"]').count())) fail("er-moved.html に削除する関係の線がない")
+  // 1280 の幅(本文の列 720px): 箱を1列に積んで入る ER 図(er-straight)・広い箱の脇に線を通す ER 図(ratelimit)も、線と札は枠の内側。
+  // 列より広い箱のある ER 図(er-moved)は、横に送れることを端のぼかしで示す
+  await page.setViewportSize({ width: 1280, height: 900 })
+  for (const file of ["er-straight.html", "ratelimit.html", "er-moved.html"]) {
+    await page.goto(base + file)
+    const one = page.locator('main [data-block="er"]').first()
+    await one.scrollIntoViewIfNeeded()
+    await one.locator("g[data-rel]").first().waitFor({ timeout: 8000 }).catch(() => {})
+    for (const b of await inside(one)) fail(`1280 の ${file}: ${b}`)
+  }
+  await page.setViewportSize({ width: 1440, height: 900 })
   // buddies に buddy_builtins と buddy_profiles がつながる ER 図: 揃えられる線は曲がりが0。
-  // 本文の列(2列)では片方の列に2つが縦に並ぶので、揃うのは1本(もう1本は2回曲がる)。大きく見る(3列)では buddies が真ん中に来て、2本とも直線
+  // 本文の列(縦の2列)では片方の列に2つが縦に並ぶので、揃うのは1本(もう1本は2回曲がる)。大きく見て横を選ぶと、参照される側から左に
+  // buddy_builtins・buddies・buddy_profiles の3列になり、buddies が真ん中に来て、2本とも直線。縦に戻すと、縦長の配置に戻る
   const bends = (root) => root.evaluate((e) => Object.fromEntries([...e.querySelectorAll("g[data-rel]")].map((g) => [g.dataset.rel, (g.querySelector("path").getAttribute("d").match(/Q/g) ?? []).length])))
   await page.goto(base + "er-straight.html")
   const straight = page.locator('main [data-block="er"]').first()
   await straight.locator("g[data-rel]").nth(1).waitFor({ timeout: 8000 }).catch(() => {})
   const inline = Object.values(await bends(straight))
   if (inline.length !== 2 || !inline.includes(0) || inline.reduce((a, b) => a + b, 0) > 2) fail(`er-straight の本文の ER 図で、揃えられる線が直線にならない(曲がり ${inline.join("・")})`)
+  // 列に指を置くとその列の線だけ、線に指を置くとその線だけが光り、ほかの線は薄くなる
+  const lit = () => straight.evaluate((e) => Object.fromEntries([...e.querySelectorAll("g[data-rel]")].map((g) => [g.dataset.rel, g.classList.contains("text-primary") ? "on" : g.classList.contains("opacity-25") ? "dim" : "idle"])))
+  await straight.locator('[data-copy="buddies"] [data-col="builtin_id"]').hover()
+  let l = await lit()
+  if (l["buddies.builtin_id"] !== "on" || l["buddy_profiles.buddy_id"] !== "dim") fail(`er-straight で列 builtin_id に指を置いても、その列の線だけが光らない(${JSON.stringify(l)})`)
+  const hitAt = await straight.evaluate((e) => {
+    const p = e.querySelector('g[data-rel="buddy_profiles.buddy_id"] [data-rel-hit]')
+    if (!p) return null
+    const q = p.getPointAtLength(p.getTotalLength() / 2)
+    const m = p.getScreenCTM()
+    return { x: m.a * q.x + m.c * q.y + m.e, y: m.b * q.x + m.d * q.y + m.f }
+  })
+  if (hitAt) await page.mouse.move(hitAt.x, hitAt.y)
+  l = await lit()
+  if (!hitAt || l["buddy_profiles.buddy_id"] !== "on" || l["buddies.builtin_id"] !== "dim") fail(`er-straight で線に指を置いても、その線だけが光らない(${JSON.stringify(l)})`)
+  await page.mouse.move(0, 0)
   await straight.locator(":scope > [data-expand]").click()
   const sov = page.locator("[data-overlay]")
   await sov.locator("g[data-rel]").nth(1).waitFor({ timeout: 5000 }).catch(() => {})
-  await page.waitForTimeout(300)
+  const aspect = () => sov.evaluate((e) => { const v = e.querySelector("[data-zoom-view]"); return v.offsetWidth / v.offsetHeight })
+  await sov.locator('[data-orient="right"]').click()
+  if (!(await until(async () => (await aspect()) > 2, 3000))) fail(`er-straight を大きく見て横を選んでも、横に流す配置にならない(横÷縦 ${(await aspect()).toFixed(2)})`)
   const wide = await bends(sov)
   const xs = await sov.evaluate((e) => Object.fromEntries([...e.querySelectorAll("[data-zoom-view] [data-copy]")].map((b) => [b.dataset.copy, b.offsetLeft])))
-  if (!(xs.buddies > Math.min(xs.buddy_builtins, xs.buddy_profiles) && xs.buddies < Math.max(xs.buddy_builtins, xs.buddy_profiles))) fail("er-straight を大きく見ると、2つがつながる buddies が真ん中に来ない")
-  if (Object.values(wide).length !== 2 || Object.values(wide).some((b) => b)) fail(`er-straight を大きく見ると、線が直線にならない(${JSON.stringify(wide)})`)
+  if (!(xs.buddy_builtins < xs.buddies && xs.buddies < xs.buddy_profiles)) fail(`er-straight を横にすると、参照される側から左に並ばない(${JSON.stringify(xs)})`)
+  if (Object.values(wide).length !== 2 || Object.values(wide).some((b) => b)) fail(`er-straight を横にすると、線が直線にならない(${JSON.stringify(wide)})`)
+  await sov.locator('[data-orient="down"]').click()
+  if (!(await until(async () => (await aspect()) < 1.6, 3000))) fail(`er-straight を大きく見て縦を選んでも、縦の配置に戻らない(横÷縦 ${(await aspect()).toFixed(2)})`)
+  // 選んだ向きは文書ごとに覚えるので、ほかの確かめのために自動へ戻す
+  await sov.locator('[data-orient="auto"]').click()
   await page.keyboard.press("Escape")
   await checkZoomRoom(page, fail)
   await ctx?.close()
@@ -4724,13 +4833,15 @@ const checkLanes = async (width, shared) => {
     /** 枠の中身が、枠(横はスクロールの幅まで)からはみ出さない */
     const inside = (what, fig) => {
       const f = box(fig)
-      // 横に送る枠(タイミング図・かんばんは中の [data-hscroll])なら、その送れる幅まで
+      // 横に送る枠(中の [data-hscroll])なら、その送れる幅まで
       const sc = fig.querySelector("[data-hscroll]")
-      const right = (sc ? Math.max(f.right, box(sc).left + sc.scrollWidth) : f.left + fig.scrollWidth) + 0.5
-      for (const e of fig.querySelectorAll("span, text, circle, polygon, article, [data-kanban-column]")) {
+      // ガントは今日の線の所まで送って開くので、左も送った分まで
+      const start = sc ? box(sc).left - sc.scrollLeft : f.left
+      const right = (sc ? Math.max(f.right, start + sc.scrollWidth) : f.left + fig.scrollWidth) + 0.5
+      for (const e of fig.querySelectorAll("span, text, circle, polygon, article")) {
         const b = box(e)
         if (!b.width && !b.height) continue
-        if (b.left < f.left - 0.5 || b.right > right || b.top < f.top - 0.5 || b.bottom > f.bottom + 0.5) {
+        if (b.left < Math.min(f.left, start) - 0.5 || b.right > right || b.top < f.top - 0.5 || b.bottom > f.bottom + 0.5) {
           bad.push(`${what}の「${(e.textContent || e.tagName).trim().slice(0, 20)}」が枠からはみ出す`)
           break
         }
@@ -4773,6 +4884,40 @@ const checkLanes = async (width, shared) => {
       if (n === 0 && fig.querySelectorAll("[data-gantt-task] [data-attach]").length !== 3) bad.push(`ガントの作業に添付した図の印が ${fig.querySelectorAll("[data-gantt-task] [data-attach]").length} 個(attach は3つ)`)
       // 名前の列は、横にスクロールしても左に残る(棒の行と重ならない)
       for (const row of fig.querySelectorAll("[data-gantt-task]")) if (getComputedStyle(row).position !== "sticky") bad.push("ガントの名前の列が左に留まらない")
+      // 横に送るガントは、開いたときに今日の線(なければ作業中の棒)が、名前の列の右の見える所にある(左端から始めると長い計画で今日が隠れる)
+      const names = box(fig.querySelector("[data-gantt-task]"))
+      const view = box(sc)
+      const mark = today ?? fig.querySelector('[data-gantt-status="active"]')
+      if (sc !== fig && sc.scrollWidth > sc.clientWidth + 1 && mark && (box(mark).left < names.right || box(mark).left > view.right)) bad.push(`横に送るガントを開いたとき、${today ? "今日の線" : "作業中の棒"}が見える所にない`)
+      // 月の名前は、横に送っても左の端に残る
+      if (!fig.querySelector("[data-gantt-month]") || !fig.querySelector("[data-gantt-line]")) bad.push("ガントの月の名前・目盛りの線が見つからない(端に残るか・線が並ばないかを確かめられない)")
+      for (const m of fig.querySelectorAll("[data-gantt-month]")) if (getComputedStyle(m).position !== "sticky") bad.push(`ガントの月の名前「${m.textContent}」が端に残らない`)
+      // 依存の線は、つないだ2つの作業のほかの棒を横切らない(線の上の点を拾って、ほかの棒の中に入らないか見る)
+      for (const dep of fig.querySelectorAll("[data-gantt-dep]")) {
+        const m = dep.getScreenCTM()
+        const len = dep.getTotalLength()
+        const others = bars.filter((b) => b.name !== dep.dataset.from && b.name !== dep.dataset.to)
+        for (let l = 0; l <= len; l += 2) {
+          const p = dep.getPointAtLength(l)
+          const x = m.a * p.x + m.c * p.y + m.e
+          const y = m.b * p.x + m.d * p.y + m.f
+          const hitBar = others.find((b) => x > b.r.left + 0.5 && x < b.r.right - 0.5 && y > b.r.top + 0.5 && y < b.r.bottom - 0.5)
+          if (hitBar) {
+            bad.push(`ガントの「${dep.dataset.from}」→「${dep.dataset.to}」の依存の線が「${hitBar.name}」の棒を横切る`)
+            break
+          }
+        }
+      }
+      // 週の目盛りは、月の境目の線と2日以内に並ばない(線が2本並んで見える)
+      const lines = [...fig.querySelectorAll("[data-gantt-line]")].map((e) => box(e).left).sort((p, q) => p - q)
+      const rem = parseFloat(getComputedStyle(document.documentElement).fontSize)
+      if (lines.length > 2 && perDay * 7 >= 3.5 * rem - 0.01 && perDay < 1.5 * rem) lines.forEach((x, i) => i && x - lines[i - 1] < perDay * 2.5 && bad.push(`ガントの目盛りの線が ${((x - lines[i - 1]) / perDay).toFixed(1)} 日の間で2本並ぶ`))
+      // 担当と添付のピルは、どの行でも名前の次の行に出る(行によって同じ行・次の行と変わると、行の高さがそろわない)
+      for (const row of fig.querySelectorAll("[data-gantt-task]")) {
+        const meta = row.querySelector("[data-gantt-meta]")
+        const name = row.querySelector("[data-gantt-name]")
+        if ((row.textContent.includes("田中") || row.querySelector("[data-attach]")) && (!meta || !name || box(meta).top < box(name).bottom - 1)) bad.push(`ガントの「${row.dataset.ganttTask}」の担当・添付が名前の次の行にない`)
+      }
     })
     for (const fig of figs("journey")) {
       seen.journey++
@@ -5232,6 +5377,22 @@ const checkViews = async () => {
   else if (!(await modal.textContent()).includes("2 / 3")) fail("表のチップから開いた図の前後の並びが、表の段階の順にならない")
   await page.keyboard.press("Escape")
   await until(async () => (await modal.count()) === 0)
+  // 手順の文の中で当たった検索の候補を選ぶと、その手順が選ばれ、吹き出しが出て光る(何も選ばれていない図に着かない)
+  await page.keyboard.press(process.platform === "darwin" ? "Meta+k" : "Control+k")
+  await page.locator("[cmdk-input]").fill("両方に書き")
+  const stepHit = page.locator('[cmdk-item][data-value="ref:F-1"]')
+  if (!(await stepHit.waitFor({ timeout: 3000 }).then(() => true, () => false))) fail("手順の文で検索しても、そのフローが見つからない")
+  else {
+    await page.keyboard.press("Enter")
+    const flow = page.locator('main [data-ref="F-1"]').first()
+    const picked = await until(async () => (await flow.locator("[data-pos]").textContent()) === "2 / 3", 3000)
+    if (!picked) fail(`手順の文の検索で選んでも、その手順が選ばれない(${await flow.locator("[data-pos]").textContent()})`)
+    const lit = await until(() => flow.evaluate((f) => [...f.querySelectorAll("[data-bubble] [data-landed]")].some((b) => b.textContent.includes("両方に書き"))), 3000)
+    if (!lit) fail("手順の文の検索で選んでも、その手順の吹き出しが出て光らない")
+    const seg = await until(() => page.evaluate(() => document.activeElement?.getAttribute("aria-label") === "手順 2"), 2000)
+    if (!seg) fail(`手順の文の検索で選んだ後、フォーカスが選んだ手順に行かない(${await page.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.tagName)})`)
+    await page.evaluate(() => document.querySelector("main").scrollTo(0, 0))
+  }
   // 手順図の再生中は、添付のある手順の吹き出しに印が出る(自動では開かない)
   await page.locator("main [data-stage]").first().scrollIntoViewIfNeeded()
   await page.locator('main button[aria-label="再生"]').first().click().catch(() => {})
@@ -5260,7 +5421,8 @@ const checkPlayHandoff = async (page, fail) => {
   const pos = (f) => f.locator("[data-pos]").innerText()
   const playing = async (f) => (await f.locator('button[aria-label="止める"]').count()) > 0
   await flow.scrollIntoViewIfNeeded()
-  // 2つ目の手順を選んで、そこから再生する(1つの手順は 1.8 秒以上見せるので、すぐ開けば2つ目のまま)
+  // 2つ目の手順を選んで、2倍の速さでそこから再生する(1つの手順は等速で 1.8 秒以上見せるので、すぐ開けば2つ目のまま)
+  await flow.locator('button[aria-label^="再生の速さ"]').click()
   await flow.locator('button[aria-label="手順 2"]').click()
   await flow.locator('button[aria-label="再生"]').click()
   const part = flow.locator("xpath=ancestor::*[@data-block][1]")
@@ -5271,11 +5433,16 @@ const checkPlayHandoff = async (page, fail) => {
   const first = await pos(ov)
   if (!/^[23] \//.test(first) || !(await playing(ov))) fail(`再生中の手順図を大きく見ると、今の手順・再生中を引き継がない(大きく見る画面: ${first}・${(await playing(ov)) ? "再生中" : "止まっている"})`)
   // 開いている間は本文の再生は自分では進まず、大きく見る画面と同じ1つの再生になる(本文が別に進むと、閉じたときに見ていない手順まで進んでいる)。
-  // 大きく見る画面を止めてから最後まで待つ間に、本文だけが進まないことを見る
-  if (!(await until(async () => (await pos(ov)).startsWith("3 /"), 8000))) fail("大きく見る画面で再生が進まない")
-  await ov.locator('button[aria-label="止める"]').click().catch(() => {})
+  // 大きく見る画面が最後の手順へ進むまで、本文の手順が大きく見る画面と食い違わないことを見る
+  let drift = ""
+  if (!(await until(async () => {
+    // 同じ時に読む(別々に読むと、間に手順が変わって食い違って見える)
+    const [o, d] = await page.evaluate(() => ["[data-overlay] [data-flow-steps] [data-pos]", "main [data-flow-steps] [data-pos]"].map((q) => document.querySelector(q)?.textContent ?? ""))
+    if (o !== d) drift ||= `大きく見る画面 ${o}・本文 ${d}`
+    return o.startsWith("3 /")
+  }, 6000))) fail("大きく見る画面で再生が進まない")
+  if (drift) fail(`大きく見る画面を開いている間に、本文の再生が裏で別に進む(${drift})`)
   const last = await pos(ov)
-  if (await until(async () => (await pos(flow)) !== last || (await playing(flow)), 1500)) fail(`大きく見る画面を開いている間に、本文の再生が裏で別に進む(大きく見る画面 ${last}・本文 ${await pos(flow)})`)
   await page.keyboard.press("Escape")
   await until(async () => (await page.locator("[data-overlay]").count()) === 0)
   if ((await pos(flow)) !== last) fail(`大きく見る画面を閉じても、そこで進めた手順が本文に戻らない(大きく見る画面 ${last}・本文 ${await pos(flow)})`)
@@ -5344,14 +5511,14 @@ const checkMetrics = async (shared) => {
   await ctx?.close()
 }
 
-// 箱と線の図(scripts/fixtures/box-diagrams): どの図も列の幅に入って縮めずに出し、箱は重ならず囲み・レーンの中にあり、
+// 箱と線の図(scripts/fixtures/box-diagrams): どの図も列の幅に入って縮めずに出し、箱は重ならず囲みの中にあり、
 // 線の両端は箱の縁にあって、関係の種類どおりの印(継承は三角・合成は黒い菱形・実装と依存は破線)で描く。図の中の文字は検索で引け、[[図の id]] の札で図へ移る
 const checkBoxDiagrams = async ([width, scheme]) => {
   const ctx = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce", colorScheme: scheme })
   const page = await ctx.newPage()
   const fail = (m) => failures.push(`[box-diagrams ${width} ${scheme}] ${m}`)
   await page.goto(base + "box-diagrams.html")
-  const ids = ["order-domain", "order-sample", "reserve-domain", "checkout-usecases", "checkout-reqs", "checkout-flow"]
+  const ids = ["order-domain", "reserve-domain"]
   if (!(await until(() => page.evaluate((ids) => ids.every((id) => document.querySelector(`main [data-ref="${id}"] [data-node]`)), ids), 10000))) {
     fail("箱と線の図が描かれない")
     return ctx.close()
@@ -5364,18 +5531,16 @@ const checkBoxDiagrams = async ([width, scheme]) => {
       const frame = view.parentElement.getBoundingClientRect()
       const scale = Number(/scale\(([\d.]+)\)/.exec(view.style.transform)?.[1] ?? 1)
       const rect = (e) => ({ x: e.offsetLeft, y: e.offsetTop, w: e.offsetWidth, h: e.offsetHeight })
-      const nodes = [...view.querySelectorAll("[data-node]")].map((e) => ({ id: e.dataset.node, ...rect(e), group: e.dataset.inGroup ?? e.dataset.inLane, oval: !!e.querySelector("[data-case]") }))
+      const nodes = [...view.querySelectorAll("[data-node]")].map((e) => ({ id: e.dataset.node, ...rect(e), group: e.dataset.inGroup }))
       const overlap = []
       for (const a of nodes) for (const b of nodes) if (a.id < b.id && a.x < b.x + b.w - 1 && b.x < a.x + a.w - 1 && a.y < b.y + b.h - 1 && b.y < a.y + a.h - 1) overlap.push(`${a.id}/${b.id}`)
       const outside = nodes.filter((n) => n.x < -1 || n.y < -1 || n.x + n.w > view.offsetWidth + 1 || n.y + n.h > view.offsetHeight + 1).map((n) => n.id)
-      // 囲み(集約・システム境界)とレーンの中の箱は、その枠から出ない
-      const frames = new Map([...view.querySelectorAll("[data-group],[data-lane]")].map((e) => [e.dataset.group ?? e.dataset.lane, rect(e)]))
+      // 囲み(集約)の中の箱は、その枠から出ない
+      const frames = new Map([...view.querySelectorAll("[data-group]")].map((e) => [e.dataset.group, rect(e)]))
       const escaped = nodes.filter((n) => { const g = n.group && frames.get(n.group); return g && (n.x < g.x - 1 || n.y < g.y - 1 || n.x + n.w > g.x + g.w + 1 || n.y + n.h > g.y + g.h + 1) }).map((n) => n.id)
       const byId = new Map(nodes.map((n) => [n.id, n]))
       const pts = (g) => ((g.querySelector("[data-line]")?.getAttribute("d") ?? "").match(/-?[\d.]+/g) ?? []).map(Number).reduce((a, v, i) => (i % 2 ? (a[a.length - 1].y = v, a) : [...a, { x: v, y: 0 }]), [])
-      // ユースケース(楕円)は、楕円の縁の上なら縁にある(狭い列では、線を楕円の左右の端に上下に並べて入れる)
-      const onOval = (p, n) => n?.oval && Math.abs(Math.hypot((p.x - n.x - n.w / 2) / (n.w / 2), (p.y - n.y - n.h / 2) / (n.h / 2)) - 1) < 0.06
-      const onEdge = (p, n) => onOval(p, n) || n && p.x >= n.x - 3 && p.x <= n.x + n.w + 3 && p.y >= n.y - 3 && p.y <= n.y + n.h + 3 && (Math.abs(p.x - n.x) < 3 || Math.abs(p.x - n.x - n.w) < 3 || Math.abs(p.y - n.y) < 3 || Math.abs(p.y - n.y - n.h) < 3 || n.h < 40)
+      const onEdge = (p, n) => n && p.x >= n.x - 3 && p.x <= n.x + n.w + 3 && p.y >= n.y - 3 && p.y <= n.y + n.h + 3 && (Math.abs(p.x - n.x) < 3 || Math.abs(p.x - n.x - n.w) < 3 || Math.abs(p.y - n.y) < 3 || Math.abs(p.y - n.y - n.h) < 3 || n.h < 40)
       const edges = [...view.querySelectorAll("g[data-edge]")].map((g) => ({ ...g.dataset, pts: pts(g), dash: g.querySelector("[data-line]")?.getAttribute("stroke-dasharray") ?? "" }))
       const loose = edges.filter((e) => e.pts.length && !(onEdge(e.pts[0], byId.get(e.from)) || onEdge(e.pts[0], byId.get(e.to))) ).map((e) => `${e.from}→${e.to}`)
       // 線が途中の箱を横切らない(両端の箱は除く)
@@ -5389,8 +5554,7 @@ const checkBoxDiagrams = async ([width, scheme]) => {
         }
       }
       // 線が大きく回り込まない: 両端の箱の囲み(集約)の外を通る部分の長さが、その部分の端どうしを縦横にまっすぐ結ぶ長さを 35rem 以上超えない
-      // (囲みの中ではルートの横から縁の通り道を通るので、そこは数えない。線の中ほどの札の列へ寄る分の折れは残るので、段を飛んで回り込む線だけを捕まえる。
-      // 狭い列(800)の要求図は箱が1段に2つしか入らず、札付きの線が段を1つ飛ぶ所が残る(〜33rem)。それより大きく回り込む線を捕まえる)
+      // (囲みの中ではルートの横から縁の通り道を通るので、そこは数えない。線の中ほどの札の列へ寄る分の折れは残るので、段を飛んで回り込む線だけを捕まえる)
       const inside = (p, g) => g && p.x > g.x + 1 && p.x < g.x + g.w - 1 && p.y > g.y + 1 && p.y < g.y + g.h - 1
       const detour = []
       for (const e of edges) {
@@ -5422,14 +5586,12 @@ const checkBoxDiagrams = async ([width, scheme]) => {
         if (ov > 80) bundles.push(`${whole[s.k].name}|${whole[t.k].name}`)
       }
       // 縁を走る線: 両端の間の区間(最初と最後の区間は除く。端の箱へまっすぐ入る所は縁を走っても行き先がわかる)が、その区間の範囲にかかる
-      // ほかの箱のどれよりも外側を通り、その箱の並びに沿って 12rem 以上走る所。ほかの箱は両端の箱と、クラス図なら両端の集約の中の箱を除いたもの
-      // (ユースケース図の境界はどの楕円も入るので除かない)。回り込みの長さでは、進む向きに沿って図の縁を下る線は捕まらない
+      // ほかの箱のどれよりも外側を通り、その箱の並びに沿って 12rem 以上走る所。ほかの箱は、両端の箱と両端の集約の中の箱を除いたもの。
+      // 回り込みの長さでは、進む向きに沿って図の縁を下る線は捕まらない
       const rim = []
-      const sealed = root.dataset.diagram === "model"
-      // 要件図とアクティビティ図(レーンをまたぐ線は、ほかのレーンの手順の外を通るのがふつう)は見ない
-      for (const e of ["model", "usecase"].includes(root.dataset.diagram) ? edges : []) {
+      for (const e of edges) {
         const own = new Set([e.from, e.to])
-        if (sealed) for (const n of nodes) if (n.group && [byId.get(e.from)?.group, byId.get(e.to)?.group].includes(n.group)) own.add(n.id)
+        for (const n of nodes) if (n.group && [byId.get(e.from)?.group, byId.get(e.to)?.group].includes(n.group)) own.add(n.id)
         for (let i = 2; i < e.pts.length - 1; i++) {
           const a = e.pts[i - 1], b = e.pts[i]
           const v = Math.abs(a.x - b.x) < 0.5
@@ -5442,36 +5604,24 @@ const checkBoxDiagrams = async ([width, scheme]) => {
           if (outer && along >= 192) rim.push(`${e.from}→${e.to}(${Math.round(along)}px)`)
         }
       }
-      // ユースケース図のアクターが、境界の左右にあるか(本文の列でもアクターを左右の列に並べる。狭い列ではユースケースを境界の中に1列に積む)
-      const sys = frames.get("system")
-      const sides = sys ? nodes.filter((n) => !n.group).every((n) => n.x + n.w <= sys.x || n.x >= sys.x + sys.w) : false
-      // 分岐(decision)の枝が、出口を分けて出るか(1本の横の線を共有すると、どの条件の札がどの枝のものか読めない)
-      const shared = [...view.querySelectorAll('[data-act-kind="decision"]')].filter((d) => {
-        const starts = edges.filter((e) => e.from === d.dataset.node && e.pts.length > 1).map((e) => `${Math.round(e.pts[0].x)},${Math.round(e.pts[0].y)}:${Math.round(e.pts[1].x)},${Math.round(e.pts[1].y)}`)
-        return new Set(starts).size < starts.length
-      }).map((d) => d.dataset.node)
-      return { scale, wide: view.offsetWidth * scale > frame.width + 1, overlap, outside, escaped, loose, cross, detour, whole, bundles, rim, sides, shared, edges: edges.map(({ pts, ...e }) => e) }
+      return { scale, wide: view.offsetWidth * scale > frame.width + 1, overlap, outside, escaped, loose, cross, detour, whole, bundles, rim, edges: edges.map(({ pts, ...e }) => e) }
     }, id)
     if (r.scale !== 1) fail(`${id} が最初から縮めて出る(scale ${r.scale})`)
     if (r.wide) fail(`${id} が列の幅をはみ出す`)
     if (r.overlap.length) fail(`${id} の箱が重なる: ${r.overlap.slice(0, 3).join(", ")}`)
     if (r.outside.length) fail(`${id} の箱が図の外に出る: ${r.outside.slice(0, 3).join(", ")}`)
-    if (r.escaped.length) fail(`${id} の箱が囲み・レーンから出る: ${r.escaped.slice(0, 3).join(", ")}`)
+    if (r.escaped.length) fail(`${id} の箱が囲みから出る: ${r.escaped.slice(0, 3).join(", ")}`)
     if (r.loose.length) fail(`${id} の線の端が箱の縁にない: ${r.loose.slice(0, 3).join(", ")}`)
     if (r.cross.length) fail(`${id} の線が途中の箱を横切る: ${r.cross.slice(0, 3).join(", ")}`)
     if (r.detour.length) fail(`${id} の線が回り込む: ${r.detour.slice(0, 3).join(", ")}`)
     if (r.rim.length) fail(`${id} の線が図の縁を走る: ${r.rim.slice(0, 3).join(", ")}`)
-    if (id === "checkout-usecases" && !r.sides) fail(`${id} のアクターが境界の左右に並ばない(本文の列で縦に積んでいる)`)
-    if (id === "checkout-flow" && r.shared.length) fail(`${id} の分岐の枝が出口を共有する: ${r.shared.join(", ")}`)
-    if (id === "order-domain" || id === "reserve-domain") {
-      // クラス図は、囲みの中も含めた線全体の回り込み(端どうしを縦横にまっすぐ結ぶより長い分)を 25rem までにし、線どうしを束にしない。
-      // 相手との距離に比べた割合ではなく長さで見るのは、狭い列(800)では部品を2段に積み、2段目の部品への近い線が1段目の部品の脇を回る分
-      // (〜20rem、距離の8割ほど)が残るため。集約ルートから囲みの縁を伝って遠くの箱へ回り込む線(〜28rem 以上)を捕まえる。
-      // 進む向きに沿って囲みの外側を長く下る線(狭い列で、ルートの左右から下の箱へ向かう線)は回り込みが小さいので、縁を走る線の確かめで捕まえる
-      const far = r.whole.filter((e) => e.extra > 400).map((e) => `${e.name}(${Math.round(e.extra)}px)`)
-      if (far.length) fail(`${id} の線が回り込む: ${far.slice(0, 3).join(", ")}`)
-      if (r.bundles.length) fail(`${id} の線が束になって並ぶ: ${r.bundles.slice(0, 3).join(", ")}`)
-    }
+    // クラス図は、囲みの中も含めた線全体の回り込み(端どうしを縦横にまっすぐ結ぶより長い分)を 25rem までにし、線どうしを束にしない。
+    // 相手との距離に比べた割合ではなく長さで見るのは、狭い列(800)では部品を2段に積み、2段目の部品への近い線が1段目の部品の脇を回る分
+    // (〜20rem、距離の8割ほど)が残るため。集約ルートから囲みの縁を伝って遠くの箱へ回り込む線(〜28rem 以上)を捕まえる。
+    // 進む向きに沿って囲みの外側を長く下る線(狭い列で、ルートの左右から下の箱へ向かう線)は回り込みが小さいので、縁を走る線の確かめで捕まえる
+    const far = r.whole.filter((e) => e.extra > 400).map((e) => `${e.name}(${Math.round(e.extra)}px)`)
+    if (far.length) fail(`${id} の線が回り込む: ${far.slice(0, 3).join(", ")}`)
+    if (r.bundles.length) fail(`${id} の線が束になって並ぶ: ${r.bundles.slice(0, 3).join(", ")}`)
     if (id === "order-domain") {
       const want = { inherits: ["end", "triangle"], implements: ["end", "triangle"], composition: ["start", "diamond-filled"], aggregation: ["start", "diamond"] }
       for (const e of r.edges) {
@@ -5481,29 +5631,25 @@ const checkBoxDiagrams = async ([width, scheme]) => {
       }
       for (const k of Object.keys(want)) if (!r.edges.some((e) => e.kind === k)) fail(`クラス図に ${k} の線が見つからない`)
     }
-    if (id === "checkout-flow") {
-      const forks = await page.evaluate(() => [...document.querySelectorAll('main [data-ref="checkout-flow"] [data-act-kind="fork"]')].map((n) => document.querySelectorAll(`main [data-ref="checkout-flow"] g[data-edge][data-from="${n.dataset.node}"]`).length))
-      if (!forks.length || forks.some((c) => c < 2)) fail(`並列の始まり(fork)から2本以上の線が出ない(${forks.join(",")})`)
-    }
   }
-  // 図(view)を添付した箱(クラス図の箱・アクティビティ図の手順)には、押せる印が付く
-  for (const [id, v] of [["order-domain", "V-11"], ["checkout-flow", "V-12"]])
+  // 図(view)を添付した箱には、押せる印が付く
+  for (const [id, v] of [["order-domain", "V-11"]])
     if (!(await page.locator(`main [data-ref="${id}"] [data-attach="${v}"]`).count())) fail(`${id} の箱に、添付した図 ${v} の印がない`)
-  // 図の中の文字(属性名・要件の文・手順)は検索で引ける
+  // 図の中の文字(属性名)は検索で引ける
   const key = process.platform === "darwin" ? "Meta+k" : "Control+k"
-  for (const w of ["couponCode", "二重決済の防止", "在庫を引き当てる"]) {
+  for (const w of ["couponCode"]) {
     await page.keyboard.press(key)
     await page.locator("[cmdk-input]").fill(w)
     if (!(await until(() => page.evaluate(() => document.querySelectorAll("[cmdk-item]:not([data-value='act:copy'])").length > 0), 2000))) fail(`「${w}」を検索しても見つからない`)
     await page.keyboard.press("Escape")
   }
-  // [[checkout-flow]] の札を押すと、その図へ移る
+  // [[reserve-domain]] の札を押すと、その図へ移る
   await page.evaluate(() => document.querySelector("main").scrollTo(0, 0))
-  const chip = page.locator('main article button[data-copy="checkout-flow"]').first()
+  const chip = page.locator('main article button[data-copy="reserve-domain"]').first()
   if (await chip.count()) {
     await chip.click()
-    if (!(await until(() => page.evaluate(() => { const b = document.querySelector('main [data-ref="checkout-flow"]')?.getBoundingClientRect(); return !!b && b.top < innerHeight && b.bottom > 0 })))) fail("[[checkout-flow]] の札を押しても図へ移らない")
-  } else fail("[[checkout-flow]] の札が見つからない")
+    if (!(await until(() => page.evaluate(() => { const b = document.querySelector('main [data-ref="reserve-domain"]')?.getBoundingClientRect(); return !!b && b.top < innerHeight && b.bottom > 0 })))) fail("[[reserve-domain]] の札を押しても図へ移らない")
+  } else fail("[[reserve-domain]] の札が見つからない")
   // 大きく見る: 開くと図が出る
   const box = page.locator('main [data-ref="order-domain"]')
   await box.scrollIntoViewIfNeeded()
@@ -5684,6 +5830,9 @@ const checkLandingSaga = async (page, fail) => {
   // 文の中のチップ
   await page.locator('main article p button[data-copy="processed_events"]').first().click().catch(() => fail("文の中のチップ processed_events を押せない"))
   if (!(await arrived('[data-ref="processed_events"]'))) fail("文の中のチップで移った先が、画面の上端の近くに着かないか、着いた印がない")
+  // チップで飛ぶと、URL の # が飛び先の ID になる(そのまま URL を渡せば同じ所を開ける)
+  const chipHash = await page.evaluate(() => decodeURIComponent(location.hash))
+  if (chipHash !== "#processed_events") fail(`チップで飛んだ後の URL の # が飛び先の ID にならない(${chipHash})`)
   // 図の影響の札: 複数の ID の札は、押した ID(最後の ID)の影響へ移る
   const multi = page.locator('main [data-block="arch"] .react-flow [data-impacts]').filter({ hasText: "·" }).first()
   if (await multi.count()) {
@@ -5724,6 +5873,9 @@ const checkLandingSaga = async (page, fail) => {
   if (hit.value) {
     await page.locator(`[cmdk-item][data-value="${hit.value}"]`).click()
     if (!(await arrived("article td, article p, article li"))) fail("検索の Enter で移った先が、画面の上端の近くに着かないか、着いた印がない")
+    // 検索で移った後のフォーカスは、移った先(body に落ちると、Tab が文書の頭からになる)
+    const focused = await until(() => page.evaluate(() => !!document.activeElement?.closest("main article [data-landed], main article [data-landed] *") || !!document.activeElement?.hasAttribute("data-landed")), 2000)
+    if (!focused) fail(`検索で本文の候補を選んだ後、フォーカスが移った先に行かない(${await page.evaluate(() => document.activeElement?.tagName)})`)
   }
   // 内部の ID のままの値(手順の from・to)は、検索の候補に表示名で出す
   await page.keyboard.press(key)
@@ -5732,12 +5884,37 @@ const checkLandingSaga = async (page, fail) => {
   const raw = await page.evaluate(() => [...document.querySelectorAll("[cmdk-item] [data-hit-text]")].map((e) => e.textContent.trim()).filter((t) => t.toLowerCase() === "dlq"))
   if (raw.length) fail(`検索の候補に内部の ID がそのまま出る(${raw.join(", ")})`)
   await page.keyboard.press("Escape")
+  // Esc で閉じると、開く前にフォーカスのあった所へ戻る
+  const chip = page.locator('main article p button[data-copy="processed_events"]').first()
+  await chip.focus()
+  await page.keyboard.press(key)
+  await page.locator("[cmdk-input]").waitFor()
+  await page.keyboard.press("Escape")
+  const backTo = await until(() => page.evaluate(() => document.activeElement?.getAttribute("data-copy") === "processed_events"), 2000)
+  if (!backTo) fail(`検索を Esc で閉じた後、開く前のチップにフォーカスが戻らない(${await page.evaluate(() => document.activeElement?.tagName)})`)
   // 目次をマウスで押した後に、フォーカスの枠が残らない
   const toc = page.locator('nav[aria-label="目次"] a').nth(2)
   if (await toc.count()) {
     await toc.click()
     const ring = await page.evaluate(() => !!document.activeElement?.closest('nav[aria-label="目次"]') && document.activeElement.matches(":focus-visible"))
     if (ring) fail("目次をマウスで押した後に、フォーカスの枠が残る")
+  }
+  // 飛んだ後にブラウザの「戻る」で飛ぶ前の位置へ戻り、「進む」で飛び先へ戻る(文書から出ない)。最後に確かめる(今までのコードでは文書から出る)
+  const top = () => page.evaluate(() => document.querySelector("main").scrollTop)
+  const from = page.locator('main article p button[data-copy="processed_events"]').first()
+  await from.evaluate((el) => el.scrollIntoView({ block: "end" }))
+  const before = await top()
+  const url = page.url().split("#")[0]
+  await from.click()
+  await arrived('[data-ref="processed_events"]')
+  const there = await top()
+  await page.goBack()
+  const backOk = await until(async () => page.url().split("#")[0] === url && Math.abs((await top().catch(() => -1e9)) - before) < 4, 3000)
+  if (!backOk) fail(`チップで飛んだ後の「戻る」で、飛ぶ前の位置へ戻らない(${page.url()}・${await top().catch(() => "文書の外")}px・飛ぶ前は ${before}px)`)
+  else {
+    await page.goForward()
+    const fwdOk = await until(async () => Math.abs((await top()) - there) < 4 && (await page.evaluate(() => decodeURIComponent(location.hash))) === "#processed_events", 3000)
+    if (!fwdOk) fail(`「戻る」の後の「進む」で、飛び先へ戻らない(${await top()}px・飛び先は ${there}px)`)
   }
 }
 

@@ -1,0 +1,24 @@
+=== CI run #8841 (feature/coupon-apply @ 3f2a91c) ===
+[lint]       ok (12.4s)
+[typecheck]  ok (31.0s)
+[migrate]    ok  db/migrations/20261204_create_coupons.sql applied to test db (0.3s, 1,200 rows in orders fixture)
+[test]       vitest run --reporter=dot
+  ✓ test/coupons/validate.spec.ts (8 tests) 41ms
+  ✓ test/checkout/quote.spec.ts (6 tests) 210ms
+  ✓ test/orders/cancel.spec.ts (9 tests) 188ms
+  ✗ test/search/suggest.spec.ts > 候補を 200ms 以内に返す
+      AssertionError: expected 231 to be less than 200
+      at test/search/suggest.spec.ts:44:27
+  ✓ test/shipping/calc.spec.ts (22 tests) 64ms
+  ... 412 passed, 1 failed
+[test]       FAILED (1m48s)
+
+=== CI run #8842 (re-run, same commit) ===
+[lint]       ok
+[typecheck]  ok
+[migrate]    ok
+[test]       413 passed (1m51s)
+[e2e]        skipped (label "e2e" がないため)
+
+---
+メモ(森): suggest.spec の時間のテストは main でも週に何回か落ちてる(#1102 で既知)。今回の変更とは関係なし。

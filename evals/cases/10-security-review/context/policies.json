@@ -1,0 +1,33 @@
+{
+  "_comment": "AWS の IAM ロールとバケットのポリシー(本番、2026-12-01 時点の書き出し。アカウント ID は伏せ字)",
+  "iam_role_ops_console": {
+    "RoleName": "ops-console-task",
+    "Policy": {
+      "Version": "2012-10-17",
+      "Statement": [
+        { "Sid": "Orders", "Effect": "Allow", "Action": ["dynamodb:*"], "Resource": "arn:aws:dynamodb:ap-northeast-1:XXXXXXXXXXXX:table/*" },
+        { "Sid": "Exports", "Effect": "Allow", "Action": ["s3:*"], "Resource": ["arn:aws:s3:::*"] },
+        { "Sid": "Logs", "Effect": "Allow", "Action": ["logs:CreateLogStream", "logs:PutLogEvents"], "Resource": "*" }
+      ]
+    }
+  },
+  "bucket_policy_misenowa_ops_exports": {
+    "Version": "2012-10-17",
+    "Statement": [
+      {
+        "Sid": "AllowPartnerRead",
+        "Effect": "Allow",
+        "Principal": "*",
+        "Action": "s3:GetObject",
+        "Resource": "arn:aws:s3:::misenowa-ops-exports/partner/*",
+        "_note": "2024 年に配送の委託先へ CSV を渡すために追加。委託先との契約は 2025-09 に終了"
+      }
+    ]
+  },
+  "bucket_settings_misenowa_ops_exports": {
+    "BlockPublicAccess": { "BlockPublicPolicy": false, "RestrictPublicBuckets": false },
+    "Versioning": "Enabled",
+    "Encryption": "SSE-S3",
+    "ObjectCount": { "partner/": 1840, "cs/": 22610 }
+  }
+}

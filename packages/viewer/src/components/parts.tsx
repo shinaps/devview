@@ -618,7 +618,7 @@ function DiffPane({ rows, side, numW, divided, at }: { rows: DiffLine[]; side: "
 
 /**
  * 横に送る枠の、続きのある向き。macOS ではスクロールバーが隠れるので、端をフェードさせて(ScrollFades)、はみ出していることに気づけるようにする。
- * 差分の枠と、列より広い図(マインドマップ・WBS・タイミング図・かんばん)で同じ見せ方にする
+ * 差分の枠と、列より広い図(ガントチャートなど)で同じ見せ方にする
  */
 export function useScrollMore<T extends HTMLElement = HTMLDivElement>() {
   const ref = useRef<T>(null)
@@ -658,7 +658,7 @@ export function ScrollFades({ more, left = 0 }: { more: { left: boolean; right: 
 /** 列より広い中身を横に送る枠。最初の表示は縮めず、はみ出す向きの端をフェードさせる。left は左に留めた列の幅(左のフェードをその右に置く) */
 export function HScroll({ className, left, children }: { className?: string; left?: number; children: ReactNode }) {
   const { ref, more, measure } = useScrollMore()
-  // 中身が描き直されるたびに測り直す(タイミング図の格子のように、中身の幅が変わっても箱の大きさは枠の幅のままで、ResizeObserver が気づかない中身がある)
+  // 中身が描き直されるたびに測り直す(中身の幅が変わっても箱の大きさは枠の幅のままで、ResizeObserver が気づかない中身がある)
   useLayoutEffect(measure)
   return (
     <div className="relative min-w-0">
@@ -813,13 +813,39 @@ function SplitDiff({ code }: { code: CodeRef }) {
   // 既定は折り返す(長い行が右端で切れて読めないため)。押すと折り返さずに横に送る表示になる。
   // 大きく見る画面と分け合う(本文で折り返さない表示にしていれば、大きく見る画面もそのまま開き、そこで変えれば本文へ戻る)
   const [wrap, setWrap] = useShared(`diff:${codeKey(code)}:wrap`, true)
-  // 大きく見る画面では、いちばん長い行が片側(画面の半分)に入る大きさまで文字を大きくする(本文と同じ大きさのままだと、画面の大半が空く)。
-  // 等幅の字の幅は 0.6em(JetBrains Mono)。行番号の桁と左右の余白(2rem)も同じ半分に入れる。本文の大きさより小さくせず、大きすぎないよう 1.375rem で止める
-  const overlay = useOverlayHeight() !== null
-  const cols = useMemo(() => Math.max(1, ...rows.flatMap((r) => ("gap" in r ? [] : [r.left, r.right].map((c) => [...lineText(c?.tokens)].reduce((n, ch) => n + (ch === "\t" ? 4 : 1), 0))))), [rows])
-  const big = overlay ? { fontSize: `clamp(1rem, (50cqw - 2rem) / ${((cols + digits) * 0.6).toFixed(1)}, 1.375rem)` } : undefined
+  // 大きく見る画面では、画面に入るいちばん大きな文字にする(本文と同じ大きさのままだと、短い差分では画面の大半が空く)。
+  // 候補の大きさごとに、片側(画面の半分)に入る字数で、折り返す表示は折り返した行の数を、折り返さない表示はいちばん長い行が入るかを数え、
+  // 全部の行が画面の高さに入るいちばん大きいものを選ぶ。等幅の字の幅は 0.6em(JetBrains Mono)、行の高さは 1.6em。本文の大きさ(16px)より小さくせず、大きすぎないよう 22px で止める
+  const overlayH = useOverlayHeight()
+  const overlay = overlayH !== null
+  const fig = useRef<HTMLElement>(null)
+  const [figW, setFigW] = useState(0)
+  useLayoutEffect(() => {
+    const el = fig.current
+    if (!overlay || !el) return
+    const ro = new ResizeObserver(([e]) => setFigW(e.contentRect.width))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [overlay])
+  const lens = useMemo(() => rows.flatMap((r) => ("gap" in r ? [] : [[r.left, r.right].map((c) => (c ? [...lineText(c.tokens)].reduce((n, ch) => n + (ch === "\t" ? 4 : 1), 0) : 0))])), [rows])
+  const fontPx = useMemo(() => {
+    if (!overlay || !figW) return undefined
+    // 見出しの帯(約 2.5rem)・見出しの間の帯・見出しごとの上下の余白を除いた高さ
+    const room = overlayH - 40 - (hunks.length - 1) * 10 - hunks.length * 12
+    for (let f = 22; f > 16; f--) {
+      const ch = 0.6 * f
+      // 片側の字の入る幅: 行番号の列(桁 + 1.25rem)と右の余白(0.75rem)を除く。折り返した続きの字下げの分だけ、少し控えめに数える
+      const cols = Math.floor((figW / 2 - digits * ch - 32) / ch) - 2
+      if (cols < 20) continue
+      const over = lens.some(([l, r]) => Math.max(l, r) > cols)
+      if (!wrap && over) continue
+      const lines = wrap ? lens.reduce((n, [l, r]) => n + Math.max(1, Math.ceil(l / cols), Math.ceil(r / cols)), 0) : lens.length
+      if (lines * 1.6 * f <= room) return f
+    }
+    return 16
+  }, [overlay, overlayH, figW, lens, wrap, digits, hunks.length])
   return (
-    <figure data-copy={codeKey(code)} className={cn("overflow-hidden rounded-lg border border-line bg-panel", overlay && "@container")}>
+    <figure ref={fig} data-copy={codeKey(code)} className="overflow-hidden rounded-lg border border-line bg-panel">
       <figcaption className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line bg-soft px-3 py-1.5">
         <CodePath c={code} />
         {/* 見出しの行番号が差分に出てこない。読み手が表示の中で行を探して迷わないよう、外であることを書く */}
@@ -840,7 +866,7 @@ function SplitDiff({ code }: { code: CodeRef }) {
           折り返す
         </button>
       </figcaption>
-      <pre data-split-diff className={cn("font-mono text-xs leading-5 [font-variant-ligatures:none] [tab-size:4]", overlay && "leading-[1.6]")} style={big}>
+      <pre data-split-diff className={cn("font-mono text-xs leading-5 [font-variant-ligatures:none] [tab-size:4]", overlay && "leading-[1.6]")} style={fontPx ? { fontSize: fontPx } : undefined}>
         {hunks.map((h, i) => (
           <Fragment key={i}>
             {/* 離れた見出しの間。細い線1本では続いた行に見えるので、地の色の帯にして、行が飛んでいることを示す */}

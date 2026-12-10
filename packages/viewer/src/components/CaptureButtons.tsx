@@ -119,7 +119,8 @@ export function CaptureActions({ label, part: partOf, orient, className, ref }: 
           {shown?.url && (
             <>
               {/* 画面に入る大きさで全体を見せる(等倍だと縦横に送らないと全体が見えない)。右クリックで保存・コピーされるのは原寸(等倍の2倍)の画像 */}
-              <img src={shown.url} alt={label} data-capture-image className="mx-auto block max-h-[70dvh] max-w-full rounded-lg border border-line object-contain" />
+              {/* 画像は等倍の2倍で描いてあるので、小さな部品は等倍(幅の半分)より大きく見せない */}
+              <img src={shown.url} alt={label} data-capture-image className="mx-auto block max-h-[70dvh] max-w-full rounded-lg border border-line object-contain" onLoad={(e) => (e.currentTarget.style.width = `${e.currentTarget.naturalWidth / 2}px`)} />
               {/* 埋め込みの枠の中では、保存のリンク(download)が止められて押しても何も起きないので出さない(案内の文で右クリックを勧める) */}
               {!inFrame() && (
                 <a href={shown.url} download={`${shown.name}.png`} className="self-end text-sm font-medium text-primary underline-offset-4 hover:underline">

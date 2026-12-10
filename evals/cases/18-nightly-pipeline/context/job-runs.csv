@@ -1,0 +1,37 @@
+date,job,start,end,status,attempt,note
+2026-11-26,extract_pos,02:00,02:31,succeeded,1,
+2026-11-26,extract_ec,02:00,02:24,succeeded,1,
+2026-11-26,clean,02:31,02:58,succeeded,1,
+2026-11-26,dedupe,02:58,03:52,succeeded,1,
+2026-11-26,aggregate,03:52,04:21,succeeded,1,
+2026-11-26,export_dwh,04:21,04:33,succeeded,1,
+2026-11-26,export_partner,04:21,04:29,succeeded,1,
+2026-12-01,extract_pos,02:00,02:34,succeeded,1,
+2026-12-01,extract_ec,02:00,02:51,succeeded,1,月初で EC の注文が多い
+2026-12-01,clean,02:51,03:22,succeeded,1,
+2026-12-01,dedupe,03:22,05:12,succeeded,2,1回目は 03:22-04:52 でタイムアウト(90m)。自動の再試行で最初からやり直し
+2026-12-01,aggregate,05:12,05:49,succeeded,1,
+2026-12-01,export_dwh,05:49,06:02,succeeded,1,
+2026-12-01,export_partner,05:49,06:14,succeeded,1,SLA 超過 14 分
+2026-12-04,extract_pos,02:00,02:30,succeeded,1,
+2026-12-04,extract_ec,02:00,02:26,succeeded,1,
+2026-12-04,clean,02:30,02:41,failed,1,不正な日付の行で例外。retries 0 のため停止
+2026-12-04,clean,05:47,06:15,succeeded,2,朝の当番(西田)が気づいて手で再実行
+2026-12-04,dedupe,06:15,07:08,succeeded,1,
+2026-12-04,aggregate,07:08,07:36,succeeded,1,
+2026-12-04,export_dwh,07:36,07:47,succeeded,1,
+2026-12-04,export_partner,07:36,07:44,succeeded,1,SLA 超過 1時間44分
+2026-12-08,extract_pos,02:00,02:33,succeeded,1,
+2026-12-08,extract_ec,02:00,02:29,succeeded,1,
+2026-12-08,clean,02:33,03:01,succeeded,1,
+2026-12-08,dedupe,03:01,05:21,succeeded,1,2時間20分。timeout を前日に 150m へ手で延ばしていた
+2026-12-08,aggregate,05:21,05:58,succeeded,1,
+2026-12-08,export_dwh,05:58,06:09,succeeded,1,
+2026-12-08,export_partner,05:58,06:21,succeeded,1,SLA 超過 21 分。取引先 C の SFTP が遅く 23 分
+2026-12-09,extract_pos,02:00,02:32,succeeded,1,
+2026-12-09,extract_ec,02:00,02:27,succeeded,1,
+2026-12-09,clean,02:32,02:59,succeeded,1,
+2026-12-09,dedupe,02:59,04:01,succeeded,1,
+2026-12-09,aggregate,04:01,04:30,succeeded,1,
+2026-12-09,export_dwh,04:30,04:42,succeeded,1,
+2026-12-09,export_partner,04:30,04:38,succeeded,1,

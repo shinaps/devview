@@ -1,6 +1,7 @@
 import { z } from "zod"
-import { Activity, checkDiagrams, ClassModel, diagramAttachables, RequirementDiagram, UseCaseDiagram } from "./diagrams.ts"
+import { checkDiagrams, ClassModel, diagramAttachables } from "./diagrams.ts"
 export * from "./diagrams.ts"
+import { issueText, PLACEHOLDER, repairData } from "./schemaIssues.js"
 import { isLane, LANE_TYPES, laneAttachments, laneWarnings, parseLane, type LaneBlock } from "./lanes.js"
 export * from "./lanes.js"
 import { isFigureLang, parseFigure, type Figure, type FigureIssue } from "./figures.ts"
@@ -740,14 +741,14 @@ const Review = doc(
 
 export const Spec = z.object({
   specVersion: internal(z.string().optional()),
-  feature: z.object({
+  feature: doc(z.object({
     id: Id,
     title: Text,
     summary: Text.default(""),
     updated: doc(Text.default(""), "YYYY-MM-DD"),
     source: internal(Text.optional()),
     ticket: doc(z.object({ id: Text, url: Text.optional() }).optional(), "イシュー"),
-  }),
+  }), "文書の題 title と、イシューIDか英小文字のスラッグの id"),
   zones: z.array(Zone).default([]),
   components: z.array(Component).default([]),
   connections: z.array(Connection).default([]),
@@ -761,10 +762,7 @@ export const Spec = z.object({
   assumptions: doc(z.array(Text), "前提(文字列)。文書に `` ```devview assumptions `` を置けばその所に、置かなければ文書の終わりに「前提」として必ず出るので、本文に書き写さない").default([]),
   review: Review.optional(),
   // 箱と線の図(diagrams.ts)。どれも1つの図が1つの要素で、文書に ```devview <id> で置く
-  models: doc(z.array(ClassModel), "クラス図・ドメインモデル・オブジェクト図").default([]),
-  usecases: doc(z.array(UseCaseDiagram), "ユースケース図").default([]),
-  requirements: doc(z.array(RequirementDiagram), "要件図").default([]),
-  activities: doc(z.array(Activity), "アクティビティ図(泳ぎ線)").default([]),
+  models: doc(z.array(ClassModel), "クラス図・ドメインモデル").default([]),
   views: doc(z.array(View), "段階に添付する図。手順(steps)・部品(components)の attach で添付し、本文では [[V-n]] でも押せる").default([]),
   // 文書(Markdown)。エージェントは JSON の中ではなく、同じ名前の .md(<id>.md)に書き、CLI が読み込んでここに入れる。
   // 長い Markdown を JSON の文字列に入れると、改行や引用符の書き方で崩れやすいため
@@ -997,9 +995,6 @@ const ELEMENTS = [
   { section: "impacts", kind: "impact", key: "id", list: (s: Spec) => s.impacts },
   { section: "questions", kind: "question", key: "id", list: (s: Spec) => s.questions },
   { section: "models", kind: "model", key: "id", list: (s: Spec) => s.models },
-  { section: "usecases", kind: "usecase", key: "id", list: (s: Spec) => s.usecases },
-  { section: "requirements", kind: "requirement", key: "id", list: (s: Spec) => s.requirements },
-  { section: "activities", kind: "activity", key: "id", list: (s: Spec) => s.activities },
   { section: "views", kind: "view", key: "id", list: (s: Spec) => s.views },
 ] as const
 export type ElementKind = (typeof ELEMENTS)[number]["kind"]
@@ -1126,7 +1121,7 @@ export function specCodes(spec: Spec) {
  * - ```stats``` + 「値 | 説明 | 補足 | good/bad/warn」の行 : 数値の強調
  * - ```compare 変更前 | 変更後``` + 左右の中身を --- の行で区切る : 左右の比較。左右の中身は文書と同じ読み方で、trace・chart などの囲みも置ける
  *   (囲みを入れるときは、外側を ```` のように長くする)
- * - ```gantt```・```journey```・```kanban```・```gitgraph```・```timing``` : 時間とレーンの図(書き方と組み立ては lanes.ts)
+ * - ```gantt```・```journey```・```gitgraph``` : 時間とレーンの図(書き方と組み立ては lanes.ts)
  * 囲みの中身は、devview のブロックでは使わない。ほかの言語の囲みは、ふつうのコードとして出す
  */
 export type DocBlock =
@@ -1146,7 +1141,7 @@ export type DocBlock =
   | { type: "trace"; spans: Span[]; bad: number[]; line: number }
   | { type: "compare"; heads: string[]; sides: string[]; parts: DocBlock[][]; closedBy?: string; line: number }
   | LaneBlock
-  // 量と木の図(```mindmap・```pie など。figures.ts)。書き間違いは読むときに issues に集める
+  // 量の図(```pie・```sankey など。figures.ts)。書き間違いは読むときに issues に集める
   | { type: "figure"; figure: Figure; issues: FigureIssue[]; line: number }
 export type StateEdge = { from: string; to: string; label: string }
 /** 時系列の行。phase は検知・判断・対処・復旧のような段階の札(書き手が段階の始まりの行にだけ書く) */
@@ -1726,7 +1721,7 @@ export function embedGroups(spec: Spec, ids: string[]): EmbedGroup[] {
  */
 function chipIds(b: DocBlock): string[] {
   // 比較の中のチップは、左右のブロック(allBlocks)で数える
-  if (!(b.type === "md" || b.type === "timeline" || b.type === "tree" || b.type === "stats" || b.type === "states" || b.type === "chart" || b.type === "trace" || b.type === "gantt" || b.type === "journey" || b.type === "kanban" || b.type === "gitgraph" || b.type === "timing")) return []
+  if (!(b.type === "md" || b.type === "timeline" || b.type === "tree" || b.type === "stats" || b.type === "states" || b.type === "chart" || b.type === "trace" || b.type === "gantt" || b.type === "journey" || b.type === "gitgraph")) return []
   const text = JSON.stringify(b).replace(/(`+)(.+?)(?<!`)\1(?!`)/g, "")
   return [...text.matchAll(/\[\[([^\]]+)\]\]/g)].map((m) => m[1].trim())
 }
@@ -1800,10 +1795,11 @@ export function hubIds(spec: Pick<Spec, "components" | "connections">): Set<stri
 
 /**
  * 縦に長くなる構成図とみなす、部品の数と描く線(ハブへまとめた線を除く)の数。どちらかがこれ以上あると、狭いほうの本文の列(約720px)では
- * 2列に並べても画面4枚分を越える高さになり、線が図の縁を長く走る(部品16・線15の図で約3100px、部品21・線33の図で約6400px)
+ * 2列に並べても画面3枚分を越える高さになり、線が図の縁を長く走る(部品16・線15の図で約3100px、部品21・線33の図で約6400px)。
+ * 配置の高さは線の通し方で大きく変わり check では見積もれないので、数で見る
  */
-const TALL_COMPONENTS = 18
-const TALL_WIRES = 18
+const TALL_COMPONENTS = 14
+const TALL_WIRES = 14
 /** hub: true を勧める部品の、線が入ってくる部品の数の下限 */
 const HUB_HINT = 3
 
@@ -1922,24 +1918,66 @@ const KIND_NAME: Record<ElementKind, string> = {
   impact: "影響",
   question: "未決事項",
   model: "クラス図",
-  usecase: "ユースケース図",
-  requirement: "要件図",
-  activity: "アクティビティ図",
   view: "図(views)",
+}
+
+/**
+ * なくした部品。役割の重なる図は、用途ごとにいちばん見やすい1つだけを持つ(道具が多いと、書き手はいちばん楽なものを選んでしまう)。
+ * 前の書き方は、黙って捨てたりコードとして出したりせず、check が代わりの部品とその書き方(部品カタログの節)を案内するエラーにする。
+ * キーは書き方のまま: 囲みは「```言語」、データは項目の名前、クラス図の箱は「kind: object」
+ */
+const REMOVED_PARTS: Record<string, [name: string, instead: string]> = {
+  activities: ["アクティビティ図(泳ぎ線)", "手順図(部品カタログ catalog.md の「手順図」の節。分岐は「手順図(分岐)」、並列は「手順図(並列)」の節。データの flows)"],
+  usecases: ["ユースケース図", "ストーリーと手順図(部品カタログ catalog.md の「ストーリー」「手順図」の節。データの stories と flows)"],
+  requirements: ["要件図", "判断・未決事項(部品カタログ catalog.md の「判断・未決事項」の節。データの decisions と questions)か、チェックリスト(「チェックリスト」の節)"],
+  "kind: object": ["オブジェクト図", "クラス図(部品カタログ catalog.md の「クラス図」の節。箱の kind は class・entity・value など)"],
+  "```wbs": ["WBS", "ガントチャート(部品カタログ catalog.md の「ガントチャート」の節)か、チェックリスト(「チェックリスト」の節)"],
+  "```kanban": ["かんばん", "対策表(部品カタログ catalog.md の「対策表」の節。状態のセルは 済み・作業中・未着手 のピルになる)"],
+  "```treemap": ["ツリーマップ", "円グラフ(部品カタログ catalog.md の「円グラフ」の節)か、サンキー(「サンキー」の節)"],
+  "```mindmap": ["マインドマップ", "伝えたい構造に合う部品(部品カタログ catalog.md の「構成図」「ファイルツリー」「比較表」の節や、箇条書き)"],
+  "```timing": ["タイミング図", "タイムライン(部品カタログ catalog.md の「タイムライン」の節)か、ガントチャート(「ガントチャート」の節)"],
+  "```packet": ["パケット図", "Markdown の表(部品カタログ catalog.md の「比較表」の節と同じ書き方。ビットの範囲とフィールドを1行ずつ)"],
+  "```radar": ["レーダー", "比較表(部品カタログ catalog.md の「比較表」の節。案を列、観点を行に)"],
+}
+/** なくした部品の書き方なら、代わりを案内する文。違えば undefined */
+export function removedPart(key: string): string | undefined {
+  const r = REMOVED_PARTS[key]
+  return r && `${r[0]}はありません。${r[1]}で書いてください`
+}
+
+/** データに残ったなくした部品(箱と線の図の項目と、クラス図のオブジェクトの箱)。スキーマの検証より先に拾い、スキーマの読めないという誤りの代わりに出す */
+function removedData(raw: unknown): Issue[] {
+  if (!raw || typeof raw !== "object") return []
+  const r = raw as { models?: unknown }
+  const out = Object.keys(raw).flatMap((k) => (REMOVED_PARTS[k] ? [{ path: k, message: removedPart(k)! }] : []))
+  if (Array.isArray(r.models))
+    r.models.forEach((m, i) =>
+      (Array.isArray(m?.boxes) ? m.boxes : []).forEach((b: { kind?: unknown; before?: { kind?: unknown } }, j: number) => {
+        if (b?.kind === "object") out.push({ path: `models.${i}.boxes.${j}.kind`, message: removedPart("kind: object")! })
+        if (b?.before?.kind === "object") out.push({ path: `models.${i}.boxes.${j}.before.kind`, message: removedPart("kind: object")! })
+      }),
+    )
+  return out
 }
 
 /** スキーマ検証と参照チェックをまとめて行う。 */
 export function validate(raw: unknown): Validation {
   const parsed = Spec.safeParse(raw)
+  const removed = removedData(raw)
+  const covered = (path: string) => removed.some((x) => path === x.path || path.startsWith(`${x.path}.`))
   if (!parsed.success) {
-    return {
-      ok: false,
-      errors: parsed.error.issues.map((i) => ({ path: i.path.join("."), message: i.message })),
-      warnings: [],
-    }
+    const errors = [...removed, ...parsed.error.issues.map((i) => ({ path: i.path.join("."), message: issueText(Spec, raw, i) })).filter((e) => !covered(e.path))]
+    // スキーマの誤りだけで止めると、直すたびに次の層(参照・文書の誤り)が出て何往復もかかる。誤りの所を仮の値で埋めて検証を続け、
+    // その結果のうち、埋めた所とその下・仮の値が出てくる文(スキーマの誤りの言い換え)・もう出した文を除いてまとめて出す
+    const fixed = repairData(Spec, raw)
+    if (!fixed) return { ok: false, errors, warnings: [] }
+    const rest = validate(fixed.data)
+    const seen = new Set(errors.map((x) => `${x.path}\n${x.message}`))
+    const own = (x: Issue) => !seen.has(`${x.path}\n${x.message}`) && !x.message.includes(PLACEHOLDER) && !fixed.repaired.some((p) => x.path === p || x.path.startsWith(`${p}.`))
+    return { ok: false, errors: [...errors, ...rest.errors.filter(own)], warnings: rest.warnings.filter(own) }
   }
   const spec = parsed.data
-  const errors: Issue[] = []
+  const errors: Issue[] = [...removed]
   const warnings: Issue[] = []
   const comps = new Set(spec.components.map((c) => c.id))
   const zones = new Set(spec.zones.map((z) => z.id))
@@ -1962,7 +2000,10 @@ export function validate(raw: unknown): Validation {
     else seen.set(x.id, where(x))
   }
 
-  unknownKeys(raw, spec, "", warnings)
+  // なくした部品の項目は、上でエラーにしたので「スキーマにない項目」の注意を重ねない
+  const unknown: Issue[] = []
+  unknownKeys(raw, spec, "", unknown)
+  warnings.push(...unknown.filter((w) => !covered(w.path)))
   checkDiagrams(spec, errors, warnings)
   checkTallArch(spec, warnings)
 
@@ -2259,6 +2300,7 @@ export function validate(raw: unknown): Validation {
     const inCompare = new Set(blocks.flatMap((b) => (b.type === "compare" ? allBlocks(b.parts.flat()) : [])))
     for (const b of allBlocks(blocks)) {
       const at = `文書 ${b.line} 行目`
+      if (b.type === "code" && removedPart("```" + b.lang)) need(false, at, removedPart("```" + b.lang)!)
       if (inCompare.has(b) && (b.type === "embed" || b.type === "arch" || b.type === "er" || b.type === "list" || b.type === "assumptions" || b.type === "diff" || b.type === "compare"))
         warnings.push({
           path: at,
@@ -2386,7 +2428,7 @@ export function validate(raw: unknown): Validation {
           need(false, at, `\`\`\`compare の中の \`\`\`${b.closedBy} の行で、比較が閉じています。中に囲みを置くときは、比較の外側を \`\`\`\`compare のように4つ以上の \` で囲み、閉じも同じ数にしてください`)
         else need(b.sides[1].trim() !== "", at, "```compare の中を --- の行で左右に分けてください")
       }
-      if (b.type === "gantt" || b.type === "journey" || b.type === "kanban" || b.type === "gitgraph" || b.type === "timing") warnings.push(...laneWarnings(b))
+      if (isLane(b)) for (const x of laneWarnings(b)) (x.error ? errors : warnings).push({ path: x.path, message: x.message })
       if (b.type === "figure") for (const x of b.issues) (x.error ? errors : warnings).push({ path: x.line === undefined ? at : `文書 ${b.line + x.line + 1} 行目`, message: x.message })
       // 表の合計の行(最後の行の1列目が「合計」「計」)が、数値の列の和と合うか(ビューアが太字で区切って合計として見せるので、合わないと読み手が誤った合計を信じる)
       if (b.type === "md") {

@@ -24,9 +24,7 @@ import { LineChart, Trace } from "./Charts"
 import { Timeline } from "./Timeline"
 import { Gantt } from "./Gantt"
 import { Journey } from "./Journey"
-import { Kanban } from "./Kanban"
 import { GitGraph } from "./GitGraph"
-import { Timing } from "./Timing"
 import { docNameColors, Figure } from "./figures"
 import { NameColorProvider } from "./figures/common"
 import { BucketCard, TableCard } from "./Data"
@@ -62,6 +60,8 @@ export function Doc() {
     <div className="@container/doc">
       <div className="grid animate-page-in gap-x-8 px-10 pt-9 pb-24 motion-reduce:animate-none max-md:px-4 max-md:pt-5 max-md:pb-12 @min-[1100px]/doc:grid-cols-[13rem_minmax(0,1fr)_13rem]">
         <div aria-hidden="true" className="hidden @min-[1100px]/doc:block" />
+        {/* 目次は本文より前に置く(キーボードで Tab を進めたとき、長い本文を抜けた最後ではなく、本文の前に目次に届くように)。見た目の位置は右の列のまま */}
+        <Toc />
         <Column>
           <header className="mb-6">
             <h1 className="text-xl font-semibold tracking-[-0.02em]">{f.title}</h1>
@@ -91,7 +91,6 @@ export function Doc() {
             {auto.end && <Assumptions end id={idsOf("end")[0]} />}
           </article>
         </Column>
-        <Toc />
       </div>
       <ViewHost body={(v) => <ViewBody view={v} />} />
     </div>
@@ -185,7 +184,7 @@ function Column({ children }: { children: ReactNode }) {
     </div>
   )
   return (
-    <div className="min-w-0">
+    <div className="min-w-0 @min-[1100px]/doc:col-start-2 @min-[1100px]/doc:row-start-1">
       <div ref={box} data-column className="relative mx-auto w-full" style={{ maxWidth: `${col}rem` }}>
         {handle("left")}
         {handle("right")}
@@ -312,22 +311,10 @@ function Block({ block: b, headIds }: { block: DocBlock; headIds: string[] }) {
           <Journey journey={b.journey} />
         </Part>
       )
-    case "kanban":
-      return (
-        <Part name="kanban" label="かんばん" className="leading-normal">
-          <Kanban kanban={b.kanban} />
-        </Part>
-      )
     case "gitgraph":
       return (
         <Part name="gitgraph" label="ブランチ図" className="leading-normal">
           <GitGraph git={b.git} />
-        </Part>
-      )
-    case "timing":
-      return (
-        <Part name="timing" label="タイミング図" className="leading-normal">
-          <Timing timing={b.timing} />
         </Part>
       )
     case "embed":
@@ -396,10 +383,7 @@ function Embed({ id }: { id: string }) {
     case "question":
       return <QuestionCard id={id} />
     case "model":
-    case "usecase":
-    case "requirement":
-    case "activity":
-      return <BoxDiagram id={id} kind={ref.kind} />
+      return <BoxDiagram id={id} />
   }
 }
 
@@ -692,7 +676,7 @@ function Part({ name, label, id, className, expand = true, children }: { name: s
       <div data-block={name} data-part-id={id || undefined} data-part-title={title} className={cn("group/part relative mt-7 mb-6", className)}>
         {children}
         {expand && (
-          <Expand label={label ?? title ?? id ?? name} className={className}>
+          <Expand label={label ?? (id && partTitle(model.refs, id, true)) ?? id ?? name} className={className}>
             {children}
           </Expand>
         )}
@@ -701,15 +685,23 @@ function Part({ name, label, id, className, expand = true, children }: { name: s
   )
 }
 
-/** 並べた要素の題を「・」でつなぐ。部品・ゾーン・API は名前、ほかは題(なければ ID)。どれも ID のままなら題なし */
-function partTitle(refs: ReturnType<typeof useSpecData>["model"]["refs"], id: string): string | undefined {
+/**
+ * 並べた要素の題を「・」でつなぐ。部品・ゾーン・API は名前、ほかは題(なければ ID)。どれも ID のままなら題なし。
+ * short はボタンの読み上げの名前用: 文のように長い題(未決事項の問いなど)は ID にする。「…を大きく見る」「…の画像をコピー」の前に問いの文が丸ごと読まれると、
+ * どのボタンかを聞き取るまでが長すぎる(ID はカードに書いてあるので、画面と読み上げが対応する)
+ */
+function partTitle(refs: ReturnType<typeof useSpecData>["model"]["refs"], id: string, short = false): string | undefined {
   const ids = id.split(/\s+/).filter(Boolean)
   const names = ids.map((i) => {
     const r = refs.get(i)
-    return (r && (r.kind === "component" || r.kind === "zone" || r.kind === "endpoint" ? r.label : r.title)) || i
+    const name = (r && (r.kind === "component" || r.kind === "zone" || r.kind === "endpoint" ? r.label : r.title)) || i
+    return short && name.length > SHORT_TITLE ? i : name
   })
   return names.some((n, k) => n !== ids[k]) ? names.join("・") : undefined
 }
+
+/** ボタンの読み上げの名前に、要素の題をそのまま使う長さの上限(文字数)。これより長い題は ID で読む */
+const SHORT_TITLE = 16
 
 /** ER図。テーブル名を書けばそのテーブルだけ、なければすべて */
 function ErBlock({ ids }: { ids: string[] }) {

@@ -1,42 +1,30 @@
-import type { ChangeKind, ClassModel, ModelBox, ModelMember, ModelRelation, RequirementDiagram, UseCaseDiagram, View } from "@shinaps/devview-schema"
-import { Boxes, ClipboardList, PersonStanding, Waypoints } from "lucide-react"
+import type { ChangeKind, ClassModel, ModelBox, ModelMember, ModelRelation, View } from "@shinaps/devview-schema"
+import { Boxes } from "lucide-react"
 import { useState, type ReactNode } from "react"
 import { Change, STRUCK } from "../components/parts"
 import { Prose } from "../components/Markdown"
 import { useFitLayout, ZoomPane } from "../components/ZoomPane"
-import { BOX_TONE, endMark, layoutGraph, layoutLayers, LINE_TONE, measureText, type EndMark, type GEdge, type GGroup, type GLaid, type GNode } from "../lib/boxGraph"
-import type { Aim } from "../lib/fit"
-import type { Pt } from "../lib/geom"
+import { BOX_TONE, endMark, layoutGraph, LINE_TONE, measureText, type EndMark, type GEdge, type GGroup, type GLaid, type GNode } from "../lib/boxGraph"
 import { FONT, rem, textWidth, useFontsVersion } from "../lib/measure"
 import { roundedPath } from "../lib/path"
 import { useSpecData } from "../lib/store"
 import { cn } from "../lib/utils"
 import { AttachMark, viewTitle } from "../components/ViewModal"
-import { caseColumn } from "../lib/caseColumn"
-import { ActivityDiagram } from "./Activity"
-import { attachWidth, wrapLines } from "./ArchCanvas"
+import { attachWidth } from "./ArchCanvas"
 
 /** 検索の種類のアイコン(CommandPalette) */
-export const DIAGRAM_ICON = { model: Boxes, usecase: PersonStanding, requirement: ClipboardList, activity: Waypoints }
-
-type DiagramKind = keyof typeof DIAGRAM_ICON
+export const DIAGRAM_ICON = { model: Boxes }
 
 /**
- * 箱と線の図(```devview <id>)。図の種類ごとの描き方に振り分ける。題を書いた図は、図の上に題を出す
+ * 箱と線の図(```devview <id>)。題を書いた図は、図の上に題を出す
  */
-export function BoxDiagram({ id, kind }: { id: string; kind: DiagramKind }) {
+export function BoxDiagram({ id }: { id: string }) {
   const { model } = useSpecData()
-  const s = model.spec
-  const body =
-    kind === "model" ? <ClassDiagram m={s.models.find((x) => x.id === id)!} />
-    : kind === "usecase" ? <UseCaseView u={s.usecases.find((x) => x.id === id)!} />
-    : kind === "requirement" ? <RequirementView r={s.requirements.find((x) => x.id === id)!} />
-    : <ActivityDiagram a={s.activities.find((x) => x.id === id)!} />
   const title = model.refs.get(id)?.title
   return (
-    <div data-ref={id} data-diagram={kind} className="mb-5">
+    <div data-ref={id} className="mb-5">
       {title && <p className="mb-2 text-sm font-semibold">{title}</p>}
-      {body}
+      <ClassDiagram m={model.spec.models.find((x) => x.id === id)!} />
     </div>
   )
 }
@@ -61,25 +49,12 @@ type Graph = {
  * 箱と線の図の共通の描き方。箱は HTML(文字を折り返せる)、線と札は SVG。箱に指を置くと、その箱の線とつながる箱だけを強調する。
  * 図は列の幅に合わせて並べ直し(useFitLayout)、最初の表示は縮めない(ZoomPane)
  */
-function GraphView({
-  label: name,
-  keyText,
-  build,
-  prefer,
-}: {
-  label: string
-  keyText: string
-  build: () => Graph
-  /** 図の種類ごとの並べ方。返さなければ(列の幅に入らないなど)ふつうの並べ方にする。attach は添付の印の行を足す */
-  prefer?: (aim: Aim, attach: (g: Graph) => Graph) => Promise<(GLaid & { g: Graph }) | undefined>
-}) {
+function GraphView({ label: name, keyText, build }: { label: string; keyText: string; build: () => Graph }) {
   const fonts = useFontsVersion()
   const views = useSpecData().model.spec.views
   const { ref, laid, wide, hold, onSettle, onMove } = useFitLayout(`${keyText}:${fonts}`, async (aim) => {
     // 箱の大きさは文字の形で測るので、読み終えてから組み立てる
     await document.fonts?.ready
-    const own = await prefer?.(aim, (g) => withAttach(g, views))
-    if (own) return own
     const g = withAttach(build(), views)
     return { ...(await layoutGraph(g.nodes, g.groups, g.edges, aim)), g }
   })
@@ -201,7 +176,7 @@ function GraphCanvas({ laid, hover, setHover }: { laid: GLaid & { g: Graph }; ho
   )
 }
 
-/* ---------------- クラス図・ドメインモデル・オブジェクト図 ---------------- */
+/* ---------------- クラス図・ドメインモデル ---------------- */
 
 const PX = rem(0.75)
 const HEAD_H = rem(2.5)
@@ -225,7 +200,6 @@ const BOX_KIND: Record<ModelBox["kind"], { letter: string; tone: string; stereo?
   aggregate: { letter: "R", tone: "bg-series-2/15 text-series-2", stereo: "«aggregate root»" },
   entity: { letter: "En", tone: "bg-series-1/15 text-series-1", stereo: "«entity»" },
   value: { letter: "V", tone: "bg-series-6/15 text-series-6", stereo: "«value object»" },
-  object: { letter: "O", tone: "bg-soft text-faint" },
 }
 
 const REL_LABEL: Record<ModelRelation["kind"], string> = { inherits: "継承", implements: "実装", composition: "合成", aggregation: "集約", association: "関連", dependency: "依存" }
@@ -243,7 +217,7 @@ const REL_LOOK: Record<ModelRelation["kind"], { start: EndMark; end: EndMark; da
 
 /** 属性・メソッドの1行を、語の並びにする。変更の行は、変わった語の前に変更前の語を取り消し線で添える */
 type Seg = { text: string; tone: "vis" | "name" | "type" | "sep" | "old" | "new" }
-function memberSegs(m: ModelMember, object: boolean, method: boolean): Seg[] {
+function memberSegs(m: ModelMember, method: boolean): Seg[] {
   const out: Seg[] = []
   const part = (cur: string | undefined, old: string | undefined, tone: Seg["tone"]) => {
     if (old !== undefined && old !== (cur ?? "") && m.change === "modified") {
@@ -256,12 +230,7 @@ function memberSegs(m: ModelMember, object: boolean, method: boolean): Seg[] {
     out.push({ text: " ", tone: "sep" })
   }
   part(m.name, m.before?.name, "name")
-  if (object) {
-    if (m.value !== undefined || m.before?.value !== undefined) {
-      out.push({ text: " = ", tone: "sep" })
-      part(m.value, m.before?.value, "type")
-    }
-  } else if (m.type || m.before?.type) {
+  if (m.type || m.before?.type) {
     out.push({ text: method ? " : " : ": ", tone: "sep" })
     part(m.type, m.before?.type, "type")
   }
@@ -279,11 +248,11 @@ const ROW_TONE: Record<ChangeKind, string> = {
   modified: "bg-mod/10 shadow-[inset_3px_0_0_var(--color-mod)]",
 }
 
-function MemberRow({ m, object, method }: { m: ModelMember; object: boolean; method: boolean }) {
+function MemberRow({ m, method }: { m: ModelMember; method: boolean }) {
   return (
     <div data-member={m.name} data-change={m.change} className={cn("flex items-center font-mono text-sm whitespace-pre", m.change && ROW_TONE[m.change])} style={{ height: ROW_H, paddingInline: PX }}>
       <span className={cn(m.static && "underline", m.change === "removed" && STRUCK)}>
-        {memberSegs(m, object, method).map((s, i) => (
+        {memberSegs(m, method).map((s, i) => (
           <span key={i} data-old={s.tone === "old" ? "" : undefined} className={cn(s.tone === "vis" && "text-faint", s.tone === "name" && "font-medium text-ink", s.tone === "type" && "text-muted-foreground", s.tone === "old" && cn("text-faint", STRUCK), s.tone === "new" && WORD_NEW)}>
             {s.text}
           </span>
@@ -293,10 +262,7 @@ function MemberRow({ m, object, method }: { m: ModelMember; object: boolean; met
   )
 }
 
-function boxName(b: ModelBox) {
-  const name = b.name ?? b.id
-  return b.kind === "object" && b.of ? `${name}: ${b.of}` : name
-}
+const boxName = (b: ModelBox) => b.name ?? b.id
 
 /** 箱の見出しの高さ。ステレオタイプがあれば、名前の上にその1行を足す */
 const STEREO_H = rem(1)
@@ -304,7 +270,6 @@ const headH = (b: ModelBox) => HEAD_H + (BOX_KIND[b.kind].stereo || (b.change ==
 
 function ClassBox({ b, w, descH }: { b: ModelBox; w: number; descH: number }) {
   const k = BOX_KIND[b.kind]
-  const object = b.kind === "object"
   const renamed = b.change === "modified" && b.before?.name && b.before.name !== (b.name ?? b.id)
   const stereo = b.change === "modified" && b.before?.kind && b.before.kind !== b.kind ? BOX_KIND[b.before.kind].stereo ?? b.before.kind : undefined
   return (
@@ -323,7 +288,7 @@ function ClassBox({ b, w, descH }: { b: ModelBox; w: number; descH: number }) {
             {k.letter}
           </span>
           {renamed && <span className={cn("text-sm text-faint", STRUCK)}>{b.before!.name}</span>}
-          <span className={cn("text-base font-semibold", b.kind === "abstract" && "italic", object && "underline underline-offset-4", b.change === "removed" && STRUCK)}>{boxName(b)}</span>
+          <span className={cn("text-base font-semibold", b.kind === "abstract" && "italic", b.change === "removed" && STRUCK)}>{boxName(b)}</span>
           {b.change && <Change change={b.change} className="ml-auto" />}
         </span>
       </div>
@@ -335,14 +300,14 @@ function ClassBox({ b, w, descH }: { b: ModelBox; w: number; descH: number }) {
       {b.attrs.length > 0 && (
         <div className={cn(b.desc && "border-t border-line")} style={{ paddingBlock: COMP_PY }}>
           {b.attrs.map((m, i) => (
-            <MemberRow key={i} m={m} object={object} method={false} />
+            <MemberRow key={i} m={m} method={false} />
           ))}
         </div>
       )}
       {b.methods.length > 0 && (
         <div className="border-t border-line" style={{ paddingBlock: COMP_PY }}>
           {b.methods.map((m, i) => (
-            <MemberRow key={i} m={m} object={object} method />
+            <MemberRow key={i} m={m} method />
           ))}
         </div>
       )}
@@ -351,7 +316,7 @@ function ClassBox({ b, w, descH }: { b: ModelBox; w: number; descH: number }) {
 }
 
 /**
- * クラス図・ドメインモデル・オブジェクト図。箱は区画(見出し・説明・属性・メソッド)に分け、関係は UML の矢じり・菱形と多重度で描く。
+ * クラス図・ドメインモデル。箱は区画(見出し・説明・属性・メソッド)に分け、関係は UML の矢じり・菱形と多重度で描く。
  * 集約ルートと、in でそれを指す箱は、集約の境界の囲みに入れる。継承と実装は親を上(縦に流すとき)・左(横に流すとき)に置く
  */
 function ClassDiagram({ m }: { m: ClassModel }) {
@@ -363,7 +328,7 @@ function ClassDiagram({ m }: { m: ClassModel }) {
       const renamed = b.change === "modified" && b.before?.name && b.before.name !== (b.name ?? b.id) ? textWidth(b.before.name, FONT.sm, 400) + GAP : 0
       const stereo = (k.stereo ? textWidth(k.stereo, FONT.fine, 400) + GAP : 0) + (b.change === "modified" && b.before?.kind && b.before.kind !== b.kind ? textWidth(BOX_KIND[b.before.kind].stereo ?? b.before.kind, FONT.fine, 400) + rem(0.25) : 0)
       const head = PX * 2 + BADGE + GAP + Math.max(renamed + textWidth(boxName(b), FONT.base, 600) + (b.change ? GAP + PILL : 0), stereo)
-      const rows = [...b.attrs.map((x) => memberSegs(x, b.kind === "object", false)), ...b.methods.map((x) => memberSegs(x, false, true))].map((s) => textWidth(segText(s), FONT.sm, 500, true) + PX * 2 + rem(0.5))
+      const rows = [...b.attrs.map((x) => memberSegs(x, false)), ...b.methods.map((x) => memberSegs(x, true))].map((s) => textWidth(segText(s), FONT.sm, 500, true) + PX * 2 + rem(0.5))
       // 測った幅と描いた幅のわずかな差で最後の1字だけ次の行に落ちないよう、少し余らせる
       const descW = b.desc ? Math.min(DESC_MAX, textWidth(plain(b.desc), FONT.fine, 400) + 4) + PX * 2 + 2 : 0
       const w = Math.ceil(Math.max(rem(9), head, descW, ...rows))
@@ -388,10 +353,8 @@ function ClassDiagram({ m }: { m: ClassModel }) {
         ),
       }
     })
-    const objects = new Set(m.boxes.filter((b) => b.kind === "object").map((b) => b.id))
     const edges = m.relations.map((r, i) => {
-      // インスタンスどうしのつながり(リンク)は、UML のオブジェクト図と同じく印のない線にする(層の向きだけ関係の種類に従う)
-      const look = objects.has(r.from) && objects.has(r.to) ? { ...REL_LOOK[r.kind], start: "none" as const, end: "none" as const, dashed: false } : REL_LOOK[r.kind]
+      const look = REL_LOOK[r.kind]
       const was = r.change === "modified" ? r.before : undefined
       const pair = (cur?: string, old?: string) => (old !== undefined && old !== (cur ?? "") ? `${old || "—"} → ${cur || "—"}` : cur)
       const kindNote = was?.kind && was.kind !== r.kind ? `${REL_LABEL[was.kind]}→${REL_LABEL[r.kind]}` : ""
@@ -416,269 +379,3 @@ function ClassDiagram({ m }: { m: ClassModel }) {
   }
   return <GraphView label="クラス図" keyText={JSON.stringify(m)} build={build} />
 }
-
-/* ---------------- ユースケース図 ---------------- */
-
-const ACTOR_FIG = rem(2.75)
-const CASE_MAX = rem(12)
-// 名前は配置のときに文節の切れ目で行に分ける(wrapLines。ブラウザに折らせると「キャンセル待 / ちに登録する」のように語の途中で折れる)
-const CASE_TEXT = "text-sm font-medium text-ink text-center whitespace-pre"
-
-function Actor({ name, change }: { name: string; change?: ChangeKind }) {
-  const tone = change === "new" ? "text-new" : change === "removed" ? "text-err" : change === "modified" ? "text-mod" : "text-ink"
-  return (
-    <div className="flex h-full flex-col items-center">
-      <svg aria-hidden="true" width={ACTOR_FIG * 0.7} height={ACTOR_FIG} viewBox="0 0 28 40" className={tone} fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round">
-        <circle cx="14" cy="7" r="5" className="fill-raised" />
-        <path d="M14 12 V26 M4 17 H24 M14 26 L6 38 M14 26 L22 38" />
-      </svg>
-      <span className={cn("text-sm font-medium whitespace-nowrap", change === "removed" && STRUCK)}>{name}</span>
-      {change && <Change change={change} className="mt-0.5" />}
-    </div>
-  )
-}
-
-/** ユースケース図。アクターは人の形で境界の外に、ユースケースは楕円で境界の中に置く。include・extend は破線の矢印と «include»・«extend» */
-function UseCaseView({ u }: { u: UseCaseDiagram }) {
-  const build = (caseMax = CASE_MAX): Graph => {
-    const actors = new Set(u.actors.map((a) => a.id))
-    // 線を「ユースケース → アクター」とだけ書いたアクターは、外から呼ばれる側(支払いサービスなど)なので反対側(右・下)の端の層に置く。
-    // ほかのアクターは、アクター → ユースケースの線の向きで自然に先の層に来る(先の層に固定すると、汎化の線が入るアクターで ELK が止まる)
-    const served = (id: string) => u.links.some((l) => l.to === id && !actors.has(l.from)) && !u.links.some((l) => l.from === id && !actors.has(l.to))
-    const nodes: Graph["nodes"] = [
-      ...u.actors.map((a) => {
-        const name = a.name ?? a.id
-        const w = Math.ceil(Math.max(ACTOR_FIG, textWidth(name, FONT.sm, 500) + rem(0.5), a.change ? PILL : 0))
-        return { id: a.id, w, h: Math.ceil(ACTOR_FIG + rem(1.5) + (a.change ? rem(1.5) : 0)), layer: served(a.id) ? ("last" as const) : undefined, change: a.change, attach: a.attach, el: <Actor name={name} change={a.change} /> }
-      }),
-      ...u.cases.map((c) => {
-        const name = c.name ?? c.id
-        const lines = wrapLines(name, FONT.sm, 500, caseMax).map((l) => l.trim())
-        const inner = Math.max(...lines.map((l) => textWidth(l, FONT.sm, 500))) + 2
-        const th = measureText(lines.join("\n"), inner, CASE_TEXT) + (c.change ? rem(1.5) : 0)
-        // 楕円の中に文字の矩形が入る大きさ(内接する矩形は、楕円の幅・高さの約 0.7 倍)
-        const w = Math.ceil(Math.max(inner / 0.72, rem(8)))
-        const h = Math.ceil(Math.max(th / 0.62, rem(3.25)))
-        return {
-          id: c.id,
-          w,
-          h,
-          group: u.system ? "system" : undefined,
-          change: c.change,
-          attach: c.attach,
-          el: (
-            <div data-case className={cn("grid h-full place-items-center rounded-[50%] border-[1.5px] bg-raised shadow-xs", BOX_TONE(c.change))}>
-              <span className="grid justify-items-center gap-0.5" style={{ width: inner }}>
-                <span className={cn(CASE_TEXT, c.change === "removed" && STRUCK)}>{lines.join("\n")}</span>
-                {c.change && <Change change={c.change} />}
-              </span>
-            </div>
-          ),
-        }
-      }),
-    ]
-    const groups = u.system
-      ? [
-          {
-            id: "system",
-            top: rem(2.5),
-            className: "border-line-2 bg-soft/40",
-            el: (
-              <span data-group-label className="absolute text-sm font-semibold whitespace-nowrap" style={{ left: rem(1), top: rem(0.625) }}>
-                {u.system}
-              </span>
-            ),
-          },
-        ]
-      : []
-    const edges: Graph["edges"] = u.links.map((l, i) => {
-      const dashed = l.kind === "include" || l.kind === "extend"
-      return {
-        id: `l${i}`,
-        from: l.from,
-        to: l.to,
-        kind: l.kind,
-        start: "none",
-        end: l.kind === "association" ? "none" : l.kind === "generalization" ? "triangle" : "arrow",
-        dashed,
-        change: l.change,
-        // 汎化は親を先(左・上)に、extend は広げられる側を先に置く(矢印は書いた向きのまま)
-        flip: l.kind === "generalization" || l.kind === "extend",
-        labels: dashed ? [label(`«${l.kind}»`, "center")] : [],
-      }
-    })
-    return { nodes, groups, edges }
-  }
-  const actors = new Set(u.actors.map((a) => a.id))
-  /**
-   * 本文の列(縦に流す幅)でも、アクターを左右の列に、ユースケースを境界の中の2列に並べる。ふつうの縦の並べ方では、アクターが上に並び、
-   * ユースケースが include の深さごとに1段1つの階段になって縦に長く、遠いアクターへの線が図の縁を走って境界をまたぐ。
-   * 列は、使う人のアクター・ほかのユースケースから線を受けないユースケース・受けるユースケース・外から呼ばれる側のアクター(served)の順。
-   * 列の幅に入らなければ、ユースケースの名前を狭く折り返して試す。それでも入らなければ、ユースケースを境界の中に1列に積む(caseColumn)
-   */
-  const columns = async (aim: Aim, attach: (g: Graph) => Graph) => {
-    if (aim.dir !== "DOWN") return undefined
-    for (const max of [CASE_MAX, rem(8), rem(7)]) {
-      const g = attach(build(max))
-      // アクターどうしの汎化は同じ列の中の線なので、層の配置に入れず、あとで縦に結ぶ(入れると親と子が別の列に分かれ、図が1列ぶん広がる)
-      const inner = g.edges.filter((e) => actors.has(e.from) && actors.has(e.to))
-      const rest = g.edges.filter((e) => !inner.includes(e))
-      const fed = new Set(rest.filter((e) => !actors.has(e.from) && !actors.has(e.to)).map((e) => (e.flip ? e.from : e.to)))
-      const layers = new Map(g.nodes.map((n) => [n.id, actors.has(n.id) ? (n.layer === "last" ? 3 : 0) : fed.has(n.id) ? 2 : 1]))
-      const L = await layoutLayers(g.nodes, g.groups, rest, { ...aim, dir: "RIGHT" }, layers, rem(2))
-      if (L.width > aim.width - 48) continue
-      const edges = new Map(L.edges)
-      for (const e of inner) {
-        const a = L.nodes.get(e.from)!, b = L.nodes.get(e.to)!
-        const up = b.y < a.y
-        const lo = Math.max(a.x, b.x), hi = Math.min(a.x + a.w, b.x + b.w)
-        const ya = up ? a.y : a.y + a.h, yb = up ? b.y + b.h : b.y
-        // 2人が横に重なればまっすぐ、重ならなければ間の高さで折る
-        const pts: Pt[] =
-          lo + 4 < hi
-            ? [{ x: (lo + hi) / 2, y: ya }, { x: (lo + hi) / 2, y: yb }]
-            : [{ x: a.x + a.w / 2, y: ya }, { x: a.x + a.w / 2, y: (ya + yb) / 2 }, { x: b.x + b.w / 2, y: (ya + yb) / 2 }, { x: b.x + b.w / 2, y: yb }]
-        edges.set(e.id, { pts, labels: [] })
-      }
-      return { ...L, edges, g }
-    }
-    // 2列が入らない狭い列では、ユースケースを境界の中に1列に積む(ELK を使わずに置く)
-    for (const max of [CASE_MAX, rem(8), rem(7), rem(6)]) {
-      const g = attach(build(max))
-      const L = caseColumn(g.nodes, g.groups, g.edges, actors)
-      if (L.width <= aim.width - 48) return { ...L, g }
-    }
-    return undefined
-  }
-  return <GraphView label="ユースケース図" keyText={JSON.stringify(u)} build={build} prefer={columns} />
-}
-
-/* ---------------- 要件図 ---------------- */
-
-const REQ_STEREO: Record<RequirementDiagram["items"][number]["kind"], string> = {
-  requirement: "«requirement»",
-  functional: "«functionalRequirement»",
-  interface: "«interfaceRequirement»",
-  performance: "«performanceRequirement»",
-  physical: "«physicalRequirement»",
-  design: "«designConstraint»",
-}
-const RISK = { low: "低", medium: "中", high: "高" } as const
-const VERIFY = { analysis: "分析", inspection: "検査", test: "試験", demonstration: "実演" } as const
-const LINK_LABEL: Record<RequirementDiagram["links"][number]["kind"], string> = {
-  satisfies: "«satisfy»",
-  derives: "«deriveReqt»",
-  verifies: "«verify»",
-  refines: "«refine»",
-  traces: "«trace»",
-  contains: "",
-  copies: "«copy»",
-}
-const REQ_W = rem(17)
-const REQ_TEXT = "text-sm leading-normal whitespace-normal wrap-anywhere"
-const META_H = rem(1.5)
-
-function ReqBox({ head, stereo, change, children }: { head: ReactNode; stereo: string; change?: ChangeKind; children: ReactNode }) {
-  return (
-    <div className={cn("h-full overflow-hidden rounded-xl border bg-raised shadow-xs", BOX_TONE(change))}>
-      <div className="border-b border-line bg-soft" style={{ paddingInline: PX, paddingBlock: rem(0.375) }}>
-        <div className="text-fine text-muted-foreground" style={{ height: rem(1.125) }}>
-          {stereo}
-        </div>
-        <div className="flex items-center whitespace-nowrap" style={{ height: rem(1.5), gap: GAP }}>
-          {head}
-          {change && <Change change={change} className="ml-auto" />}
-        </div>
-      </div>
-      <div style={{ paddingInline: PX, paddingBlock: rem(0.5) }}>{children}</div>
-    </div>
-  )
-}
-const REQ_HEAD = rem(1.125) + rem(1.5) + rem(0.75) + 1
-
-/** 要件図。要件は番号・名前・文・リスク・検証方法の箱、満たす・検証する要素は別の箱。関係は破線の矢印と «satisfy» などの札 */
-function RequirementView({ r }: { r: RequirementDiagram }) {
-  const build = (): Graph => {
-    const nodes: Graph["nodes"] = [
-      ...r.items.map((x) => {
-        const head = PX * 2 + textWidth(x.id, FONT.sm, 600, true) + GAP + (x.name ? textWidth(x.name, FONT.base, 600) : 0) + (x.change ? GAP + PILL : 0)
-        const w = Math.ceil(Math.max(REQ_W, head, textWidth(REQ_STEREO[x.kind], FONT.fine, 400) + PX * 2))
-        const meta = x.risk || x.verify ? META_H : 0
-        const h = Math.ceil(REQ_HEAD + rem(1) + measureText(x.text, w - 2 - PX * 2, REQ_TEXT) + meta + 2)
-        return {
-          id: x.id,
-          w,
-          h,
-          change: x.change,
-          attach: x.attach,
-          el: (
-            <ReqBox
-              stereo={REQ_STEREO[x.kind]}
-              change={x.change}
-              head={
-                <>
-                  <span className="font-mono text-sm font-semibold text-primary">{x.id}</span>
-                  {x.name && <span className={cn("text-base font-semibold", x.change === "removed" && STRUCK)}>{x.name}</span>}
-                </>
-              }
-            >
-              <p data-req-text className={REQ_TEXT}>
-                {x.text}
-              </p>
-              {meta > 0 && (
-                <p className="flex items-center gap-4 text-fine whitespace-nowrap text-muted-foreground" style={{ height: META_H }}>
-                  {x.risk && (
-                    <span data-risk={x.risk}>
-                      リスク <span className={cn("font-semibold", x.risk === "high" ? "text-err" : x.risk === "medium" ? "text-mod" : "text-ink")}>{RISK[x.risk]}</span>
-                    </span>
-                  )}
-                  {x.verify && (
-                    <span>
-                      検証 <span className="font-semibold text-ink">{VERIFY[x.verify]}</span>
-                    </span>
-                  )}
-                </p>
-              )}
-            </ReqBox>
-          ),
-        }
-      }),
-      ...r.elements.map((x) => {
-        const name = x.name ?? x.id
-        const head = PX * 2 + textWidth(name, FONT.base, 600) + (x.change ? GAP + PILL : 0)
-        const w = Math.ceil(Math.max(rem(11), head, x.type ? textWidth(x.type, FONT.sm, 400) + PX * 2 : 0))
-        const refH = x.ref ? measureText(x.ref, w - 2 - PX * 2, "font-mono text-fine wrap-anywhere") : 0
-        const h = Math.ceil(REQ_HEAD + rem(1) + (x.type ? rem(1.375) : 0) + refH + (x.type || x.ref ? 0 : rem(0.25)) + 2)
-        return {
-          id: x.id,
-          w,
-          h,
-          change: x.change,
-          attach: x.attach,
-          el: (
-            <ReqBox stereo="«element»" change={x.change} head={<span className={cn("text-base font-semibold", x.change === "removed" && STRUCK)}>{name}</span>}>
-              {x.type && <p className="text-sm text-muted-foreground" style={{ height: rem(1.375) }}>{x.type}</p>}
-              {x.ref && <p className="font-mono text-fine wrap-anywhere text-muted-foreground">{x.ref}</p>}
-            </ReqBox>
-          ),
-        }
-      }),
-    ]
-    const edges: Graph["edges"] = r.links.map((l, i) => ({
-      id: `l${i}`,
-      from: l.from,
-      to: l.to,
-      kind: l.kind,
-      start: l.kind === "contains" ? "circle-plus" : "none",
-      end: l.kind === "contains" ? "none" : "arrow",
-      dashed: l.kind !== "contains",
-      change: l.change,
-      // 満たされる・導く元の要件を上(先の層)に置く。含む(contains)だけは、含む側が先
-      flip: l.kind !== "contains",
-      labels: LINK_LABEL[l.kind] ? [label(LINK_LABEL[l.kind], "center")] : [],
-    }))
-    return { nodes, groups: [], edges }
-  }
-  return <GraphView label="要件図" keyText={JSON.stringify(r)} build={build} />
-}
-

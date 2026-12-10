@@ -1,4 +1,5 @@
 import { land } from "./land"
+import { isOurPlace, pushPlace, restorePlace, watchPlaces } from "./nav"
 import { findHeading, jumpToHeading } from "./doc"
 import { createContext, useCallback, useContext, useEffect, useEffectEvent, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react"
 import { loadSpec } from "./load"
@@ -70,11 +71,17 @@ export function SpecProvider({ initial, children }: { initial: Loaded; children:
   const want = useRef(initial.currentId)
   // 読み込みが重なったら、最後に始めたものの結果だけを使う(遅れて返った古い結果で戻さない)
   const seq = useRef(0)
+  // 最後に読めた描画。編集の途中で JSON が壊れても、文書を消さずこれを出し続け(誤りは検証結果の印で知らせる)、
+  // 直したら同じ位置のまま描き直す。読めた描画が一度もない文書だけ、読めないことを示す空の文書にする
+  const lastGood = useRef(initial.validation.spec ? initial : null)
   const reload = useCallback(async (id?: string) => {
     if (id) want.current = id
     const n = ++seq.current
-    const next = await loadSpec(want.current)
+    const loaded = await loadSpec(want.current)
     if (n !== seq.current) return
+    if (loaded.validation.spec) lastGood.current = loaded
+    const good = lastGood.current
+    const next = !loaded.validation.spec && good?.currentId === loaded.currentId ? { ...loaded, model: good.model } : loaded
     const prev = dataRef.current
     // 変わった要素の強調は、同じスペックを読み直したときだけ(別のスペックとの差は意味がない)
     const before = new Map([...prev.model.refs.keys()].map((k) => [k, JSON.stringify(prev.model.raw.get(k))]))
@@ -115,6 +122,24 @@ export function SpecProvider({ initial, children }: { initial: Loaded; children:
 
   const openSpec = useCallback((id: string) => void reload(id), [reload])
 
+  // 開いている文書を URL の ?doc= に出す(読み直し・共有・ブックマークで同じ文書を開く)。文書が1つなら URL を飾らない。
+  // 履歴は積まずに今の項目を書き換える(戻る・進むの履歴は文書の中の移動が使う)。文書を切り替えたら、前の文書の # の行き先は捨てる
+  const shownId = useRef(data.currentId)
+  useEffect(() => {
+    const switched = shownId.current !== data.currentId
+    shownId.current = data.currentId
+    const url = new URL(location.href)
+    const had = url.searchParams.get("doc")
+    if (had === data.currentId || (data.specs.length < 2 && !had)) return
+    url.searchParams.set("doc", data.currentId)
+    if (switched) url.hash = ""
+    try {
+      history.replaceState(history.state, "", url)
+    } catch {
+      /* サンドボックスの枠や file:// では URL を書き換えられない。表示はそのまま続ける */
+    }
+  }, [data.currentId, data.specs.length])
+
   const value = useMemo<DataStore>(() => ({ ...data, live, openSpec, changed }), [data, live, openSpec, changed])
   return (
     <DataCtx.Provider value={value}>
@@ -127,13 +152,22 @@ export function SpecProvider({ initial, children }: { initial: Loaded; children:
 function UIProvider({ children }: { children: ReactNode }) {
   const [focus, setFocus] = useState<UIStore["focus"]>(null)
 
-  const go = useCallback((id: string) => {
+  // 履歴を積まずに移る(開いたときの # と、「戻る」「進む」で位置を覚えていない項目へ)
+  const move = useCallback((id: string) => {
     setFocus((f) => ({ id, n: (f?.n ?? 0) + 1 }))
     requestAnimationFrame(() => {
       const el = document.querySelector(`main [data-ref="${CSS.escape(id)}"]`)
       land(el)
     })
   }, [])
+  // 押して移るときは、飛ぶ前の位置を履歴に残し、URL の # を移った先の ID にする
+  const go = useCallback(
+    (id: string) => {
+      if (document.querySelector(`main [data-ref="${CSS.escape(id)}"]`)) pushPlace(id)
+      move(id)
+    },
+    [move],
+  )
 
   useEffect(() => {
     const on = (e: Event) => go((e as CustomEvent<string>).detail)
@@ -153,15 +187,28 @@ function UIProvider({ children }: { children: ReactNode }) {
     // 要素の ID を先に見る(#E-2 の行き先を変えない)。要素でなければ見出しの id か見出しの文字として探す
     requestAnimationFrame(() => {
       const heading = !document.querySelector(`main [data-ref="${CSS.escape(h)}"]`) && findHeading(h)
-      if (heading) jumpToHeading(heading)
-      else go(h)
+      if (heading) jumpToHeading(heading, false)
+      else move(h)
     })
   })
   useEffect(() => {
-    const on = () => onHash()
-    on()
-    addEventListener("hashchange", on)
-    return () => removeEventListener("hashchange", on)
+    // 「戻る」「進む」: 位置を覚えている項目ならそこへすぐ移る。覚えていなければ # の行き先へ(履歴は積まない)
+    const onPop = (e: PopStateEvent) => {
+      if (!restorePlace(e.state) && isOurPlace(e.state)) onHash()
+    }
+    // # だけが変わったとき(手で書き換えた・# のリンク)。履歴を行き来したときも popstate の後に来るので、ビューアの項目なら popstate で済んでいる
+    const onHashChange = () => {
+      if (!isOurPlace(history.state)) onHash()
+    }
+    onHash()
+    const unwatch = watchPlaces()
+    addEventListener("popstate", onPop)
+    addEventListener("hashchange", onHashChange)
+    return () => {
+      unwatch()
+      removeEventListener("popstate", onPop)
+      removeEventListener("hashchange", onHashChange)
+    }
   }, [])
 
   const value = useMemo<UIStore>(() => ({ go, focus }), [go, focus])
