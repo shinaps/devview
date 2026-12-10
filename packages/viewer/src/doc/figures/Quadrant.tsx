@@ -132,8 +132,8 @@ export function Quadrant({ f }: { f: Q }) {
   const placed = placeLabels(
     pts.map((p) => ({ x: p.cx, y: p.cy, w: p.w, h: p.h, area: quad(p) })),
     { x: left + 1, y: top + 1, w: plotW - 2, h: plotH - 2 },
-    // 点のラベルは名前から少し離す(くっつくと、名前とラベルが続けて1つの言葉に読める)
-    corners.map((c) => ({ x: c.b.x - NAME_GAP, y: c.b.y - NAME_GAP, w: c.b.w + NAME_GAP * 2, h: c.b.h + NAME_GAP * 2 })),
+    // 点のラベルは名前から離す。横は少し、縦は1行ぶん(名前のすぐ上下に並ぶと、名前とラベルが2行の1つのラベルに読める)
+    corners.map((c) => ({ x: c.b.x - NAME_GAP, y: c.b.y - LINE, w: c.b.w + NAME_GAP * 2, h: c.b.h + LINE * 2 })),
   )
   const axisX = left - rem(0.375)
   return (
