@@ -4,7 +4,7 @@ import { useState, type ReactNode } from "react"
 import { Change, RowId, STRUCK } from "../components/parts"
 import { Prose } from "../components/Markdown"
 import { useFitLayout, ZoomPane } from "../components/ZoomPane"
-import { BOX_TONE, endMark, layoutGraph, LINE_TONE, measureText, type EndMark, type GEdge, type GGroup, type GLaid, type GNode } from "../lib/boxGraph"
+import { BOX_TONE, endMark, layoutGraph, LINE_TONE, measureText, orphanFreeWidth, type EndMark, type GEdge, type GGroup, type GLaid, type GNode } from "../lib/boxGraph"
 import { FONT, rem, textWidth, useFontsVersion } from "../lib/measure"
 import { roundedPath } from "../lib/path"
 import { useSpecData } from "../lib/store"
@@ -355,7 +355,8 @@ function ClassDiagram({ m, head }: { m: ClassModel; head?: ReactNode }) {
       // 添付した図の印は箱の中の最後の区画に置く(箱の外の下に置くと、下へ出る線が印の行の下端から始まり、箱から離れて見える)
       const marks = (b.attach ?? []).map((id) => ({ id, title: viewTitle(views, id) }))
       const marksW = marks.length ? marks.reduce((s, x) => s + attachWidth(x.title) + rem(0.25), 0) + PX * 2 : 0
-      const w = Math.ceil(Math.max(rem(9), head, descW, marksW, ...rows))
+      const w0 = Math.ceil(Math.max(rem(9), head, descW, marksW, ...rows))
+      const w = b.desc ? orphanFreeWidth(plain(b.desc), w0 - 2 - PX * 2, DESC, DESC_MAX * 1.5) + 2 + PX * 2 : w0
       const descH = b.desc ? measureText(plain(b.desc), w - 2 - PX * 2, DESC) + DESC_PB * 2 : 0
       const comps = (b.attrs.length ? b.attrs.length * ROW_H + COMP_PY * 2 + 1 : 0) + (b.methods.length ? b.methods.length * ROW_H + COMP_PY * 2 + 1 : 0)
       const h = Math.ceil(headH(b) + 1 + descH + comps + (marks.length ? ATTACH_ROW + 1 : 0) + 2)

@@ -11,6 +11,7 @@ import { badgeWidth, FONT, rem, textWidth, useFontsVersion } from "../lib/measur
 import { CHANGE_LABEL } from "../lib/model"
 import { roundedPath } from "../lib/path"
 import type { Pt, Rect } from "../lib/geom"
+import { orphanFreeWidth } from "../lib/boxGraph"
 import { useSpecData } from "../lib/store"
 import { cn } from "../lib/utils"
 import { routeWires, type Side, type Wire } from "../lib/wire"
@@ -222,6 +223,18 @@ async function layout(tables: Table[], rels: Rel[], aim: Plan, stores: Map<strin
         const body = descX + nameW + GAP + typeW + PAD
         w = Math.ceil(Math.max(rem(13), body, head, info(tableDescW), info(retW), info(idxW), descs.length ? Math.min(DESC_MAX, descW) + descX + PAD : 0))
       }
+      // 列とテーブルの説明の最後の行に 1〜2 字だけが落ちる幅なら、1行少なく収まる所まで箱を広げる
+      for (const d of descs) {
+        const c = (sp ? (w - 2) / 2 : w - 2) - descX - PAD
+        const wider = orphanFreeWidth(d, c, DESC, (sp ? DESC_MAX / 2 : DESC_MAX) * 1.3)
+        if (wider > c) w = Math.ceil(sp ? 2 * (wider + descX + PAD) + 2 : wider + descX + PAD + 2)
+      }
+      if (t.desc) {
+        const c = w - 2 - PAD * 2
+        const wider = orphanFreeWidth(plain(t.desc), c, DESC, DESC_MAX * 1.3)
+        if (wider > c) w = Math.ceil(wider + PAD * 2 + 2)
+      }
+      if (sp) sp = { ...sp, half: (w - 2) / 2 }
       // 文字が並ぶ幅は、箱の枠(左右 1px ずつ)の内側で測る(枠の分だけ広く測ると、描いたときに1行多く折り返して切れる)
       const inner = w - 2
       const infoH =

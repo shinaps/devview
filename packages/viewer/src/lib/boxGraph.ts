@@ -620,6 +620,34 @@ export function measureText(text: string, width: number, className: string) {
   return h
 }
 
+/** 折り返した文の行の数と、最後の行の幅 */
+function lastLine(text: string, width: number, className: string) {
+  const el = document.createElement("div")
+  el.className = className
+  el.style.cssText = `position:absolute;visibility:hidden;pointer-events:none;left:-99999px;top:0;width:${width}px`
+  el.textContent = text
+  document.body.append(el)
+  const range = document.createRange()
+  range.selectNodeContents(el)
+  const rects = [...range.getClientRects()].filter((r) => r.width > 0)
+  const tops = [...new Set(rects.map((r) => Math.round(r.top)))].sort((a, b) => a - b)
+  const last = rects.filter((r) => Math.round(r.top) === tops.at(-1)).reduce((s, r) => s + r.width, 0)
+  const size = parseFloat(getComputedStyle(el).fontSize)
+  el.remove()
+  return { lines: tops.length, last, size }
+}
+
+/**
+ * 説明の文の幅。最後の行に 1〜2 字だけが落ちる(「使\nう。」)幅なら、1行少なく収まる所まで広げる(limit まで)。
+ * 文の流し込み方(行末まで流し込む・文節で折らない)は変えず、箱の幅の側で直す。広げても収まらなければそのまま
+ */
+export function orphanFreeWidth(text: string, width: number, className: string, limit: number) {
+  const r = lastLine(text, width, className)
+  if (r.lines < 2 || r.last >= r.size * 3) return width
+  const wider = Math.ceil(width + r.last / (r.lines - 1) + r.size)
+  return wider <= limit && lastLine(text, wider, className).lines < r.lines ? wider : width
+}
+
 /** 新規・変更・削除の箱の縁(ER 図の箱と同じ色) */
 export const BOX_TONE = (c?: ChangeKind) => (c === "new" ? "border-new/60" : c === "removed" ? "border-dashed border-err/50" : c === "modified" ? "border-mod/60" : "border-line-2")
 /** 新規・変更・削除の線の色(ER 図の線と同じ) */

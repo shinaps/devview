@@ -3284,6 +3284,21 @@ const checkErLayout = async (shared) => {
   // 全部のテーブルが同じ置き場所なら、どの箱の見出しにも置き場所を出さない。列を変えたテーブル(改名だけの tags も)には「変更」のピル
   const head = await er.evaluate((e) => ({ store: e.querySelectorAll("[data-store]").length, tags: !!e.querySelector('[data-copy="tags"] [data-slot="badge"], [data-copy="tags"] [data-change-pill]') || /変更/.test(e.querySelector('[data-copy="tags"] > div')?.textContent ?? "") }))
   if (head.store) fail(`置き場所が1つの ER 図で、箱の見出しに置き場所が ${head.store} 個出る`)
+  // ER 図とクラス図の説明は、最後の行に 1〜2 字だけを落とさない(「つな / ぐ。」)。箱の幅の側で、1行少なく収まる所まで広げる
+  const orphans = await page.evaluate(() =>
+    [...document.querySelectorAll("main [data-col-desc], main [data-table-desc], main [data-box-desc]")].flatMap((el) => {
+      const rg = document.createRange()
+      rg.selectNodeContents(el)
+      const rs = [...rg.getClientRects()].filter((r) => r.width > 0)
+      const tops = [...new Set(rs.map((r) => Math.round(r.top)))]
+      if (tops.length < 2) return []
+      const last = rs.filter((r) => Math.round(r.top) === Math.max(...tops)).reduce((a, r) => a + r.width, 0)
+      // 本文の図は縮図なので、測った幅を図の倍率で割り戻してから字の大きさと比べる
+      const scale = el.getBoundingClientRect().width / el.offsetWidth || 1
+      return last / scale < 2.5 * parseFloat(getComputedStyle(el).fontSize) ? [el.textContent.slice(-8)] : []
+    }),
+  )
+  if (orphans.length) fail(`説明の最後の行に1〜2字だけが落ちる(${orphans.slice(0, 4).join(" / ")})`)
   if (!head.tags) fail("列を改名しただけのテーブル(tags)に「変更」のピルが出ない")
   // 端の札(「1」「N」「0..1」)は、ほかの線に切られない(箱の脇の通り道が線の本数に足りないと、札の上を線が走って読めない)
   const cut = await er.evaluate((e) => {
