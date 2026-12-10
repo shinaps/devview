@@ -151,7 +151,7 @@ function blocks(lines: string[], o: InlineOpts = {}): ReactNode[] {
       case "table": {
         return (
           // 表は図ではないので、操作のボタン(画像・大きく見る)を付けない(doc/Doc の FIGURES)
-          <div key={i} data-table className="relative mt-7 mb-4 rounded-lg border border-line">
+          <div key={i} data-table className="relative mt-7 mb-4">
             <MdTable rows={p.rows} o={o} />
           </div>
         )
@@ -314,7 +314,7 @@ function inline(text: string, opts: InlineOpts = {}): ReactNode {
   return out.map((x, i) => (typeof x === "string" ? <Fragment key={`t${i}`}>{opts.cell ? keepIdentifiers(x, opts.tight) : x}</Fragment> : x))
 }
 
-const LINK = "text-primary underline decoration-primary/40 underline-offset-2 hover:decoration-primary"
+const LINK = "text-ink underline decoration-faint underline-offset-2 hover:decoration-ink"
 
 /**
  * 文書の中へのリンク([文](#E-1)・[文](#手順-a)・見出しの文字のままの [文](#手順A))。要素の ID ならその部品へ、そうでなければ見出しへ送る。
@@ -552,19 +552,25 @@ function MdTable({ rows, o }: { rows: string[][]; o: InlineOpts }) {
   useLayoutEffect(() => {
     const el = box.current
     if (!el) return
-    const ro = new ResizeObserver(() => setWidth(el.clientWidth))
+    // 枠線(左右 1px ずつ)の内側の幅に配る
+    const ro = new ResizeObserver(() => setWidth(el.clientWidth - 2))
     ro.observe(el)
-    setWidth(el.clientWidth)
+    setWidth(el.clientWidth - 2)
     return () => ro.disconnect()
   }, [])
-  const widths = width ? columnWidths(cols, width) : undefined
-  const tight = cols.map((c, k) => !!widths && widths[k] < c.min - 1)
   // 合計の行は太字にし、上に濃い線を引いて内訳の行と区切る(和が合うかは check が照らす)。
   // 区切りは合計の行の上の線で引く(border-collapse で前の行の下の細い線より太い方が勝つ)。合計の行には、最後の行の線を消す last:border-0 を付けない(上の線まで消える)
   const total = body.length > 1 && isTotalRow(body[body.length - 1])
+  // 内訳表(合計の行のある表)は、本文の列いっぱいに広げず中身の幅にする(費目と数が離れると、どの行の数かを目で追いにくい)。入らなければほかの表と同じく配る
+  const natural = cols.reduce((a, c) => a + c.max, 0)
+  const snug = total && !!width && natural <= width
+  const widths = width ? (snug ? cols.map((c) => c.max) : columnWidths(cols, width)) : undefined
+  const tight = cols.map((c, k) => !!widths && widths[k] < c.min - 1)
   return (
-    <div ref={box} className="overflow-x-auto rounded-lg">
-      <table className={cn("w-full border-collapse text-sm", widths && "table-fixed")}>
+    // 枠は表を包む。内訳表を中身の幅にしたときは、枠も表の幅に縮める(枠だけ本文の列いっぱいに残ると、右に空いた箱に見える)
+    <div ref={box}>
+      <div className={cn("overflow-x-auto rounded-lg border border-line", snug && "w-fit")}>
+      <table data-snug={snug || undefined} className={cn("border-collapse text-sm", snug ? "w-auto" : "w-full", widths && "table-fixed")} style={snug ? { width: Math.ceil(natural) } : undefined}>
         {widths && (
           <colgroup>
             {widths.map((w, k) => (
@@ -594,6 +600,7 @@ function MdTable({ rows, o }: { rows: string[][]; o: InlineOpts }) {
           ))}
         </tbody>
       </table>
+      </div>
     </div>
   )
 }

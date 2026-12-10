@@ -565,7 +565,7 @@ function StepRow({ flow, i, num, brief, cond, hideStory }: { flow: Flow; i: numb
         )}
         <span className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted-foreground">
           {cond && s.when && (
-            <span data-cond-tag className="rounded-sm bg-ink px-1 font-semibold whitespace-nowrap text-panel">
+            <span data-cond-tag className="font-semibold whitespace-nowrap text-ink">
               {s.when}
             </span>
           )}

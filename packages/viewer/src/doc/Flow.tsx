@@ -1,10 +1,12 @@
 import { endpointLinks, type Endpoint, type Field, type Flow } from "@shinaps/devview-schema"
 import { NoTools, PartTools } from "@/components/PartTools"
 import { Prose } from "../components/Markdown"
-import { ArrowDownToLine, ArrowUpFromLine, Braces, KeyRound, MoveRight, Workflow } from "lucide-react"
+import { MoveRight, Workflow } from "lucide-react"
 import { createContext, useContext, useMemo, type ReactNode } from "react"
+import { BADGE_CHROME, FONT, rem, textWidth, useFontsVersion } from "../lib/measure"
+import { CHANGE_LABEL } from "../lib/model"
 import { TableCell, TableRow } from "@/components/ui/table"
-import { Card, CardHead, Change, CompName, FieldTable, FieldTree, FieldType, ImpactOf, Method, Pill, RefChip, ReviewOf, RowId, STRUCK, Tag, Was } from "../components/parts"
+import { Card, CardHead, Change, CompName, FieldTable, FieldTree, FieldType, ImpactOf, Method, Pill, RefChip, ReviewOf, RowId, sharedTracks, STRUCK, Tag, Was } from "../components/parts"
 import { useSpecData } from "../lib/store"
 import { drawnFlows, placedEndpoints } from "../lib/doc"
 import { FlowSteps } from "../components/FlowSteps"
@@ -21,33 +23,74 @@ function Part({ head, children }: { head: ReactNode; children: ReactNode }) {
   )
 }
 
+/** NULL の書き方。テーブルの列と同じ言葉にそろえる(API とテーブルで同じ性質を別の言葉で書かない) */
+const nullText = (v: boolean | undefined) => (v ? "NULL" : "NOT NULL")
+const need = (required: boolean | undefined, optional: string) => (required ? "必須" : optional)
+
+/* 列の幅を測るときの、セルの左右の余白(px-4.5 の両側)・入れ子の1段・名前の横に並べるものどうしの間(gap-1.5)・「前 → 今」の間 */
+const CELL_PAD = rem(2.25)
+const INDENT = 18
+const GAP = rem(0.375)
+const WAS_GAP = rem(0.25)
+/** 測った幅と描いた幅の小さな差で、名前や型が1文字だけ次の行に落ちないための遊び */
+const SLACK = 2
+
+/** 項目の表の1つ(受け取る・返す・ペイロード・エラーのヘッダ)と、必須でないときの言葉 */
+type FieldList = { fields: Field[]; optional: string }
+
 /**
- * 説明の列が1行で収まるのに要る幅の見込み(rem)。全角は 1 字、半角は 0.55 字として text-sm(0.875rem)で数え、セルの左右の余白を足す。
- * 名前の列は中身(名前の横の「任意」などの札まで含めた1行の幅)まで広がろうとするので、説明に最低の幅を渡さないと、
- * 名前の列に余白が残ったまま説明が折り返す。最低の幅は 20rem か表の幅の半分まで(長い説明は折り返してよい。狭い列で名前と型を1字ずつに潰さない)
+ * 1枚の API のカードの中の、すべての項目の表で共有する列の幅(名前・型・説明)。表ごとに中身に合わせると、
+ * 受け取ると返すで型や説明の列の始まりがずれ、縦に追えない。名前の列は、名前の横に並ぶもの(前の名前・置き場所の札・任意・変更のピル)まで
+ * 1行に入る幅にする(入らないとピルだけ次の行に落ち、行ごとにピルの位置が変わる)。上限は名前 20rem・型 14rem で、超えるものは折る
  */
-function descRoom(fields: Field[]): number {
-  const all: Field[] = []
-  const walk = (fs: Field[]) => fs.forEach((f) => (all.push(f), f.fields && walk(f.fields)))
-  walk(fields)
-  const em = Math.max(0, ...all.map((f) => [...(f.desc ?? "")].reduce((n, c) => n + (c.charCodeAt(0) < 0x2e80 ? 0.55 : 1), 0)))
-  return Math.min(20, em * 0.875 + 2)
+function useFieldTracks(lists: FieldList[]): string {
+  const fonts = useFontsVersion()
+  return useMemo(() => {
+    let name = 0
+    let type = 0
+    const was = (now: string, old: string | undefined, size: number, mono = true) =>
+      textWidth(now, size, 400, mono) + (old === undefined || old === now ? 0 : textWidth(old, size, 400, mono) + WAS_GAP * 2 + textWidth("→", size, 400))
+    const walk = (fs: Field[], depth: number, optional: string) =>
+      fs.forEach((f) => {
+        const b = f.before ?? {}
+        const inNow = f.in ?? "body"
+        const head = depth ? depth * INDENT + textWidth("└", FONT.sm, 400) + GAP : 0
+        const lead = f.renamedFrom && f.renamedFrom !== f.name ? textWidth(f.renamedFrom, FONT.sm, 400, true) + rem(0.25) * 2 + textWidth("→", FONT.sm, 400) : 0
+        const beside = [
+          b.in && b.in !== inNow ? textWidth(b.in, FONT.sm, 400, true) + WAS_GAP * 2 + textWidth("→", FONT.sm, 400) + textWidth(inNow, FONT.fine, 400) + BADGE_CHROME : inNow !== "body" ? textWidth(inNow, FONT.fine, 400) + BADGE_CHROME + rem(0.125) : 0,
+          b.required !== undefined && b.required !== !!f.required ? was(need(f.required, optional), need(b.required, optional), FONT.sm, false) : !f.required ? textWidth(optional, FONT.sm, 400) : 0,
+          f.change ? textWidth(CHANGE_LABEL[f.change], FONT.fine, 600) + BADGE_CHROME : 0,
+        ].filter(Boolean)
+        name = Math.max(name, head + lead + textWidth(f.name, FONT.sm, 500, true) + beside.reduce((a, w) => a + GAP + w, 0))
+        const nulls = b.null !== undefined && b.null !== !!f.null
+        const nul = nulls ? was(nullText(f.null), nullText(b.null), FONT.sm) : f.null ? textWidth("NULL", FONT.sm, 400, true) : 0
+        type = Math.max(type, was(f.type, b.type, FONT.sm) + (nul ? GAP + nul : 0))
+        if (f.fields?.length) walk(f.fields, depth + 1, optional)
+      })
+    for (const l of lists) walk(l.fields, 0, l.optional)
+    const track = (w: number, cap: number) => Math.min(w + SLACK, cap) + CELL_PAD
+    return sharedTracks([track(name, rem(20)), track(type, rem(14))], rem(12))
+    // fonts は中では使わないが、文字の形を読み終えたら測り直すために依存に入れる
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lists, fonts])
 }
 
-/** 受け取る・返す項目の表(名前・型・説明)。入れ子の項目は木で出す */
-function Fields({ fields, optional }: { fields: Field[]; optional: string }) {
-  // 必須かどうかは、ふだんは必須でないときだけ札を出す。前後で変わったときは、両方の言葉を並べないと何が変わったか読めない
-  const need = (required: boolean | undefined) => (required ? "必須" : optional)
+/**
+ * 受け取る・返す項目の表(名前・型・説明)。入れ子の項目は木で出す。カードの枠の中なので表の外枠は付けず、行の間の横線だけにする
+ * (枠の中にもう1つ枠を重ねない)
+ */
+function Fields({ fields, optional, tracks }: { fields: Field[]; optional: string; tracks: string }) {
+  // 必須かどうかは、ふだんは必須でないときだけ言葉を出す。前後で変わったときは、両方の言葉を並べないと何が変わったか読めない
   return (
-    <div className="overflow-hidden rounded-lg border border-line">
-      <FieldTable cols={["name", "type", "desc"]} tracks={`fit-content(16rem) fit-content(28rem) minmax(min(${descRoom(fields).toFixed(2)}rem,50%),1fr)`}>
+    <div data-fields>
+      <FieldTable cols={["name", "type", "desc"]} tracks={tracks}>
         <FieldTree
           items={fields}
           // 名前を変えた項目は、前の名前を取り消し線で今の名前の前に置き、1行で「source → payment_method」と読ませる(入れ子の字下げの内側に置く)
           lead={(f) =>
             f.renamedFrom && f.renamedFrom !== f.name ? (
               <span data-renamed-from className="mr-1 inline-flex items-center gap-1 font-mono">
-                <del className={`text-muted-foreground ${STRUCK}`}>{f.renamedFrom}</del>
+                <del className="text-muted-foreground line-through decoration-muted-foreground">{f.renamedFrom}</del>
                 <span aria-hidden="true" className="text-faint">
                   →
                 </span>
@@ -57,7 +100,6 @@ function Fields({ fields, optional }: { fields: Field[]; optional: string }) {
           row={(f, name) => {
             const b = f.before ?? {}
             const inNow = f.in ?? "body"
-            const nullable = (v: boolean | undefined) => (v ? "null 可" : "null 不可")
             return (
               <TableRow data-change={f.change}>
                 <TableCell>
@@ -72,7 +114,7 @@ function Fields({ fields, optional }: { fields: Field[]; optional: string }) {
                     )}
                     {b.required !== undefined && b.required !== !!f.required ? (
                       <span className="text-xs text-faint">
-                        <Was was={need(b.required)}>{need(f.required)}</Was>
+                        <Was was={need(b.required, optional)}>{need(f.required, optional)}</Was>
                       </span>
                     ) : (
                       !f.required && <span className="text-xs text-faint">{optional}</span>
@@ -86,11 +128,11 @@ function Fields({ fields, optional }: { fields: Field[]; optional: string }) {
                       <FieldType>{f.type}</FieldType>
                     </Was>
                     {b.null !== undefined && b.null !== !!f.null ? (
-                      <span className="font-mono text-xs text-faint">
-                        <Was was={nullable(b.null)}>{nullable(f.null)}</Was>
+                      <span data-null className="font-mono text-xs text-faint">
+                        <Was was={nullText(b.null)}>{nullText(f.null)}</Was>
                       </span>
                     ) : (
-                      f.null && <span className="font-mono text-xs text-faint">null</span>
+                      f.null && <span data-null className="font-mono text-xs text-faint">NULL</span>
                     )}
                   </span>
                 </TableCell>
@@ -105,10 +147,47 @@ function Fields({ fields, optional }: { fields: Field[]; optional: string }) {
 }
 
 /**
+ * そのエラーのときだけ返すヘッダ(429 の Retry-After など)。エラーの行の下に、入れ子の項目と同じ「└」で字下げした行として出す
+ * (エラーの行の下に枠つきの表を置くと、枠の中の枠になり、返す項目の表とも左端がそろわない)
+ */
+function ErrorHeaders({ fields }: { fields: Field[] }) {
+  return (
+    <ul data-error-headers className="col-start-2 grid gap-1 max-md:col-span-2 max-md:col-start-1">
+      {fields.map((f) => (
+        <li key={f.name} data-error-header={f.name} data-change={f.change} className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+          <span aria-hidden="true" className="text-faint">
+            └
+          </span>
+          <code className={cn("font-medium", f.change === "removed" && STRUCK)}>{f.name}</code>
+          <code className="text-muted-foreground">{f.type}</code>
+          {!f.required && <span className="text-xs text-faint">省略あり</span>}
+          {f.desc && (
+            <span className="text-muted-foreground">
+              <Prose text={f.desc} />
+            </span>
+          )}
+          {f.change && <Change change={f.change} className="self-center" />}
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+/**
  * API 1つのカード。詳しい中身(受け取るもの・返すもの・エラー・キャッシュ・たどる部品の手順図)を最初から全部出す。
  * 文書だけで全部わかるように、押して開く所は作らない
  */
 export function EndpointCard({ e }: { e: Endpoint }) {
+  // カードの中の項目の表(受け取る・ペイロード・返す)は、同じ列の幅を共有する
+  const lists = useMemo(
+    () => [
+      { fields: e.request, optional: "任意" },
+      { fields: e.method === "event" ? e.fields : [], optional: "省略あり" },
+      { fields: e.response?.fields ?? [], optional: "省略あり" },
+    ],
+    [e],
+  )
+  const tracks = useFieldTracks(lists)
   return (
     <Card data-ref={e.id}>
       <CardHead>
@@ -130,45 +209,38 @@ export function EndpointCard({ e }: { e: Endpoint }) {
         <ReviewOf id={e.id} label />
         <ImpactOf id={e.id} />
         <span className="ml-auto flex items-center gap-2 text-xs text-muted-foreground">
-          {e.auth && <span>{e.auth}</span>}
+          {/* 認証の方式は見出しを付けて出す(「セッション」だけでは何の値か読めない) */}
+          {e.auth && <span data-auth>認証 {e.auth}</span>}
           <RefChip id={e.component} />
         </span>
       </CardHead>
       <div className="grid gap-3.5 px-4.5 pt-3.5 pb-4.5 text-sm">
         {e.summary && <p className="text-base">{e.summary}</p>}
         {e.request.length > 0 && (
-          <Part
-            head={
-              <>
-                <ArrowDownToLine aria-hidden="true" />
-                受け取る
-              </>
-            }
-          >
-            <Fields fields={e.request} optional="任意" />
+          <Part head="受け取る">
+            <Fields fields={e.request} optional="任意" tracks={tracks} />
           </Part>
         )}
         {e.method === "event" && <EventRoute e={e} />}
         {e.method === "event" && e.key && (
-          <Part head={<><KeyRound aria-hidden="true" />キー</>}>
+          <Part head="順序のキー">
             <code data-event-key className="font-mono">{e.key}</code>
           </Part>
         )}
         {e.method === "event" && e.fields.length > 0 && (
-          <Part head={<><Braces aria-hidden="true" />ペイロード</>}>
-            <Fields fields={e.fields} optional="省略あり" />
+          <Part head="ペイロード">
+            <Fields fields={e.fields} optional="省略あり" tracks={tracks} />
           </Part>
         )}
         {e.response && (
           <Part
             head={
               <>
-                <ArrowUpFromLine aria-hidden="true" />
                 返す <code>{e.response.status}</code>
               </>
             }
           >
-            {e.response.fields.length > 0 ? <Fields fields={e.response.fields} optional="省略あり" /> : <span className="text-muted-foreground">本文なし</span>}
+            {e.response.fields.length > 0 ? <Fields fields={e.response.fields} optional="省略あり" tracks={tracks} /> : <span className="text-muted-foreground">本文なし</span>}
           </Part>
         )}
         {e.errors.length > 0 && (
@@ -190,12 +262,7 @@ export function EndpointCard({ e }: { e: Endpoint }) {
                       )}
                       {x.change && <Change change={x.change} className="self-center" />}
                     </span>
-                    {/* そのエラーのときだけ返すヘッダ(429 の Retry-After など)。返す項目と同じ表で、型と必須かを読めるように */}
-                    {x.headers.length > 0 && (
-                      <div data-error-headers className="col-start-2 max-md:col-span-2 max-md:col-start-1">
-                        <Fields fields={x.headers} optional="省略あり" />
-                      </div>
-                    )}
+                    {x.headers.length > 0 && <ErrorHeaders fields={x.headers} />}
                   </li>
                 )
               })}
@@ -355,7 +422,8 @@ function CallsChain({ e }: { e: Endpoint }) {
     <div data-chain className="flex flex-wrap items-center gap-x-2 gap-y-2">
       {links.map((k, i) => (
         <span key={i} className="contents">
-          {i > 0 && k.from !== links[i - 1].to && <span aria-hidden="true" className="mx-1 h-4 w-px bg-line-2" />}
+          {/* 前の行き先から出ない手順は、改行して呼ぶ側のチップから始め直す(細い区切りの線では始め直しと読み取れない) */}
+          {i > 0 && k.from !== links[i - 1].to && <span data-chain-restart aria-hidden="true" className="basis-full" />}
           {(i === 0 || k.from !== links[i - 1].to) && chip(k.from)}
           {/* 手順のラベル・矢印・行き先は1つにまとめて折る(矢印で区切って折ると、次の行が「→」から始まるか、矢印だけが行末に残る)。
               折り返した行は手順のラベルから始まり、「〜する → 行き先」と読める */}

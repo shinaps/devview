@@ -85,7 +85,7 @@ export function Timeline({ items }: { items: TimelineItem[] }) {
             </span>
             <span className="relative flex justify-center">
               <span className={cn("absolute w-px bg-line-2", i === 0 ? "top-3" : "top-0", i === items.length - 1 ? "h-3" : "bottom-0")} />
-              <span data-timeline-dot className="relative mt-2.5 size-2.5 rounded-full border-2 border-primary bg-panel" />
+              <span data-timeline-dot className="relative mt-2.5 size-2.5 rounded-full border-2 border-ink bg-panel" />
             </span>
             {phased && <span className="py-1.5 [&>[data-phase]]:mr-0">{x.phase && <PhaseTag phase={x.phase} />}</span>}
             <span data-timeline-text className="py-1.5">

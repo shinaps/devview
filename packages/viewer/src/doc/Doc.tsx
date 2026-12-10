@@ -1,11 +1,11 @@
 import { embedGroups, FIGURE_LABEL, LIST_KINDS, parseDoc, parseInlineArch, type DocBlock, type ListKind, type Question, type Spec, type Story, type View, viewTables } from "@shinaps/devview-schema"
 import { createContext, Fragment, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from "react"
-import { Card, Checks, chipsClass, CodeBlock, ItemHead, itemBody, RefChip, RowId, STATES_COLUMN_ATTR } from "../components/parts"
+import { Card, Checks, chipsClass, CodeBlock, HScroll, ItemHead, itemBody, RefChip, RowId, STATES_COLUMN_ATTR } from "../components/parts"
 import { CodeFence } from "../components/CodeFence"
 import { Toc } from "../components/Shell"
 import { ASSUMPTIONS_HEAD, autoSections, docText, outline, QUESTIONS_HEAD } from "../lib/doc"
 import { cn } from "@/lib/utils"
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Heading, Markdown, Prose } from "../components/Markdown"
 import { ExpandOverlay, FigureTools } from "../components/Expand"
 import { NoTools, PartTools } from "../components/PartTools"
@@ -17,6 +17,7 @@ import { storage } from "../lib/storage"
 import { OrientKeyCtx } from "../lib/overlay"
 import { SharedScope } from "../lib/share"
 import { ExpandCtx, type OpenIntent } from "../lib/overlay"
+import { BucketCard, CardGroupProvider, SharedAccess, sharedAccess, TableCard } from "./Data"
 import { ArchCanvas } from "./ArchCanvas"
 import { Compare, FileTree, Stats } from "./Blocks"
 import { StateDiagram } from "./States"
@@ -27,7 +28,6 @@ import { Gantt } from "./Gantt"
 import { Journey } from "./Journey"
 import { GitGraph } from "./GitGraph"
 import { Figure } from "./figures"
-import { BucketCard, SharedAccess, sharedAccess, TableCard } from "./Data"
 import { ImpactCard } from "./Impacts"
 import { FocusCard, ReviewList, ReviewSummary } from "./Review"
 import { EndpointCard, FlowBlock, RouteGraph, routeGraph } from "./Flow"
@@ -337,7 +337,7 @@ function Embeds({ ids }: { ids: string[] }) {
       <Part key={g.ids.join(" ")} name="embed" id={g.ids.join(" ")} className="text-sm leading-normal [&>*:last-child]:mb-0">
         <RouteGraph.Provider value={routeGraph(g.ids.map((id) => model.endpoints.get(id)))}>
           {/* 操作のボタンは1つの部品に1組。並べた要素のうち最初の要素の見出しの行に置く */}
-          {g.ids.map((id, k) => (k ? <NoTools key={id}><Embed id={id} /></NoTools> : <Embed key={id} id={id} />))}
+          <CardGroupProvider ids={g.ids}>{g.ids.map((id, k) => (k ? <NoTools key={id}><Embed id={id} /></NoTools> : <Embed key={id} id={id} />))}</CardGroupProvider>
         </RouteGraph.Provider>
       </Part>
     ),
@@ -583,17 +583,24 @@ function OptionTable({ q, rec }: { q: Question; rec?: number }) {
     return { best, max: Math.max(0, ...nums) }
   })
   return (
-    <Table data-option-table className="w-auto min-w-full">
+    // 項目が多くて列に入らないときだけ横に送り、続きのある端をフェードさせる(macOS ではスクロールバーが隠れ、最後の列が端で切れて見えるため)
+    <HScroll>
+      <table data-option-table className="w-full text-sm">
       <TableHeader>
         <TableRow>
           <TableHead className="pl-0">
             <span className="sr-only">案</span>
           </TableHead>
           {q.metrics.map((m) => (
-            <TableHead key={m.name} data-metric-head={m.name} className="px-3 text-right align-bottom font-normal last:pr-0">
+            <TableHead key={m.name} data-metric-head={m.name} className="px-2 text-right align-bottom font-normal whitespace-normal [word-break:auto-phrase] last:pr-0">
               <span className="block text-sm font-medium text-ink">{m.name}</span>
               {m.unit && <span className="block text-fine">{m.unit}</span>}
-              <span className="block text-fine">{(m.better ?? "lower") === "lower" ? "少ないほど良い" : "多いほど良い"}</span>
+              {/* 良い向きは、列が狭いときだけ「少ないほど/良い」の切れ目で折る(項目が多くても横に送らずに入るように。語の途中では折らない) */}
+              <span className="block text-fine [word-break:keep-all]">
+                {(m.better ?? "lower") === "lower" ? "少ないほど" : "多いほど"}
+                <wbr />
+                良い
+              </span>
             </TableHead>
           ))}
         </TableRow>
@@ -601,7 +608,7 @@ function OptionTable({ q, rec }: { q: Question; rec?: number }) {
       <TableBody>
         {q.options.map((o, i) => (
           <TableRow key={i} data-option-row={i + 1}>
-            <TableCell className="min-w-52 pl-0 text-sm [word-break:auto-phrase]">
+            <TableCell className="min-w-36 pl-0 text-sm [word-break:auto-phrase]">
               <span className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-2">
                 <OptionNo n={i + 1} />
                 <span className="grid justify-items-start gap-0.5">
@@ -614,7 +621,7 @@ function OptionTable({ q, rec }: { q: Question; rec?: number }) {
               const v = o.values?.[m.name]
               const best = v !== undefined && v === cols[k].best
               return (
-                <TableCell key={m.name} data-metric-cell={m.name} data-best={best ? "" : undefined} className="min-w-24 px-3 last:pr-0">
+                <TableCell key={m.name} data-metric-cell={m.name} data-best={best ? "" : undefined} className="px-2 last:pr-0">
                   {v === undefined ? (
                     <span data-num className="block text-right text-faint">
                       —
@@ -633,7 +640,8 @@ function OptionTable({ q, rec }: { q: Question; rec?: number }) {
           </TableRow>
         ))}
       </TableBody>
-    </Table>
+      </table>
+    </HScroll>
   )
 }
 
@@ -721,14 +729,16 @@ function ListBlock({ what, ids }: { what: ListKind; ids: string[] }) {
       <div>
         {shared && (
           <p data-shared-access className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-1.5">
-            <span className="text-muted-foreground">どのテーブルも使う部品</span>
+            <span className="text-xs text-muted-foreground">どのテーブルも読み書きする部品</span>
             {shared.split(",").map((a) => (
               <RefChip key={a} id={a} />
             ))}
           </p>
         )}
         {/* 操作のボタンは1つの部品に1組。並べた要素のうち最初の要素の見出しの行に置く */}
-        <SharedAccess value={shared}>{ids.map((id, k) => (k ? <NoTools key={id}><Embed id={id} /></NoTools> : <Embed key={id} id={id} />))}</SharedAccess>
+        <SharedAccess value={shared}>
+          <CardGroupProvider ids={ids}>{ids.map((id, k) => (k ? <NoTools key={id}><Embed id={id} /></NoTools> : <Embed key={id} id={id} />))}</CardGroupProvider>
+        </SharedAccess>
       </div>
     </RouteGraph.Provider>
   )

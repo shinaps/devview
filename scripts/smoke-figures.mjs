@@ -38,6 +38,7 @@ export function figureSchemaChecks(fail) {
     ["```sankey\nR | A | 2\nR | B | 2\nA | 計算 | 1\nB | 計算 | 1\n```", "「A/計算」"],
     ["```quadrant\n横 | 工数 | 小 | 大\nA | 1.4 | 0.2\n```", "0〜1 の外"],
     ["```quadrant\n横 | 工数 | 小 | 大\nA | 0.4 | 0.2\n```", "縦の軸"],
+    ["```quadrant\n横 | 工数 | 小 | 大\n縦 | 効果 | 低 | 高\nA | 0.5 | 0.2\n```", "象限の境の上"],
     // ブロック図はなくした(部品と線は構成図で書く)。書いたら check が構成図へ案内する
     ["```block\nA | B\nA -> B\n```", "ブロック図はありません"],
     ["```devview block\n```", "ブロック図はありません"],
@@ -45,6 +46,65 @@ export function figureSchemaChecks(fail) {
   for (const [d, want] of bad) if (!warn(d).includes(want)) fail(`書き間違い ${JSON.stringify(d)} を check が「${want}」と知らせない(${warn(d) || "知らせない"})`)
   // 描けない中身(空)はエラーにする
   for (const k of Object.keys(ok)) if (run("```" + k + "\n```").ok) fail(`中身のない \`\`\`${k} を check がエラーにしない`)
+}
+
+/**
+ * 象限図の描かれ方の性質(root の中のすべての象限図)。page.evaluate に文字列で渡すので、この関数の中だけで完結させる。
+ * - 象限の名前・点のラベル・軸の句は、どれも互いに重ならない
+ * - 横に重なる2つの点のラベルは、縦に 4px 以上あく(あきが狭いと、2つのラベルが2行の1つのラベルに読める)
+ * - ラベルはほかの点に重ならず、点のある象限の中に置く(区切りの線をまたぐと、どちらの象限の案か読み違える)
+ * - 象限の名前は描画域の外(上下の帯)に置く(中に置くと点や点のラベルとぶつかり、ずらすと置き場の決まりが読めなくなる)
+ * - 網・描画域の枠を描かない(rect がない)。点からの線は水平か垂直だけ(斜めの線はどの点の線か読みにくい)
+ */
+export function quadrantIssues(root) {
+  const box = (e) => e.getBoundingClientRect()
+  const overlap = (a, b, gap = 0) => a.left < b.right - gap && b.left < a.right - gap && a.top < b.bottom - gap && b.top < a.bottom - gap
+  const bad = []
+  for (const q of root.querySelectorAll('[data-figure="quadrant"]')) {
+    const labels = [...q.querySelectorAll("[data-quadrant-label]")]
+    const names = [...q.querySelectorAll("[data-quadrant-name]")]
+    const axes = [...q.querySelectorAll("[data-quadrant-axis]")]
+    const dots = [...q.querySelectorAll("[data-quadrant-point]")]
+    const texts = [...labels, ...names, ...axes].map((e) => ({ e, b: box(e) }))
+    texts.forEach((p, i) => texts.slice(i + 1).forEach((o) => overlap(p.b, o.b, 0.5) && bad.push(`象限図の文字「${p.e.textContent.trim()}」と「${o.e.textContent.trim()}」が重なる`)))
+    const ls = labels.map((e) => ({ e, b: box(e) }))
+    ls.forEach((p, i) =>
+      ls.slice(i + 1).forEach((o) => {
+        if (p.b.left >= o.b.right || o.b.left >= p.b.right) return
+        const gap = Math.max(o.b.top - p.b.bottom, p.b.top - o.b.bottom)
+        if (gap > -0.5 && gap < 4 - 0.5) bad.push(`象限図のラベル「${p.e.textContent}」と「${o.e.textContent}」が縦に ${gap.toFixed(1)}px しかあかず、1つのラベルに読める`)
+      }),
+    )
+    for (const l of labels)
+      for (const d of dots) if (d.dataset.quadrantPoint !== l.dataset.quadrantLabel && overlap(box(l), box(d), 0.5)) bad.push(`象限図のラベル「${l.textContent}」が点「${d.dataset.quadrantPoint}」に重なる`)
+    if (labels.length !== dots.length) bad.push("象限図の点とラベルの数が合わない")
+    if ([...q.querySelectorAll("svg rect")].some((r) => !r.closest("[data-figure-bar]"))) bad.push("象限図に網か描画域の枠(rect)がある(区切りは十字の線だけで示す)")
+    const plotEl = q.querySelector("[data-quadrant-plot]")
+    if (!plotEl) {
+      bad.push("象限図の描画域(data-quadrant-plot)がない")
+      continue
+    }
+    const plot = box(plotEl)
+    const mx = (plot.left + plot.right) / 2
+    const my = (plot.top + plot.bottom) / 2
+    for (const l of labels) {
+      const d = box(q.querySelector(`[data-quadrant-point="${CSS.escape(l.dataset.quadrantLabel)}"]`))
+      const b = box(l)
+      const cx = (d.left + d.right) / 2
+      const cy = (d.top + d.bottom) / 2
+      if ((cx < mx ? b.right > mx : b.left < mx) || (cy < my ? b.bottom > my : b.top < my)) bad.push(`象限図のラベル「${l.textContent}」が点の象限の外に出る`)
+    }
+    for (const d of dots) {
+      const b = box(d)
+      if (b.left < plot.left - 0.5 || b.right > plot.right + 0.5 || b.top < plot.top - 0.5 || b.bottom > plot.bottom + 0.5) bad.push(`象限図の点「${d.dataset.quadrantPoint}」が描画域からはみ出す`)
+    }
+    for (const n of names) if (overlap(box(n), plot, 0.5)) bad.push(`象限図の象限の名前「${n.textContent}」が描画域の中にある`)
+    for (const ln of q.querySelectorAll("[data-quadrant-leader]")) {
+      const [x1, y1, x2, y2] = ["x1", "y1", "x2", "y2"].map((a) => Number(ln.getAttribute(a)))
+      if (Math.abs(x1 - x2) > 0.5 && Math.abs(y1 - y2) > 0.5) bad.push(`象限図の「${ln.dataset.quadrantLeader}」の点からの線が斜め`)
+    }
+  }
+  return bad
 }
 
 /**
@@ -97,42 +157,6 @@ export async function checkFigures({ browser, base, failures, until }, width, sh
       if (fade("right") !== over) bad.push(`${name} の右端の続きの印が${over ? "出ない" : "はみ出さないのに出る"}`)
       if (fade("left") !== sc.scrollLeft > 1) bad.push(`${name} の左端の続きの印が${sc.scrollLeft > 1 ? "、送った所から始まるのに出ない" : "、左端にいるのに出る"}`)
     }
-    // 象限図: 点のラベルどうし・象限の名前・ほかの点に重ならず、図の中に収まる
-    for (const q of art.querySelectorAll('[data-figure="quadrant"]')) {
-      const labels = [...q.querySelectorAll("[data-quadrant-label]")]
-      const names = [...q.querySelectorAll("[data-quadrant-name]")]
-      bad.push(...pairs([...labels, ...names], "象限図のラベル"))
-      for (const l of labels)
-        for (const d of q.querySelectorAll("[data-quadrant-point]"))
-          if (d.dataset.quadrantPoint !== l.dataset.quadrantLabel && overlap(box(l), box(d), 0.5)) bad.push(`象限図のラベル「${l.textContent}」が点「${d.dataset.quadrantPoint}」に重なる`)
-      if (labels.length !== q.querySelectorAll("[data-quadrant-point]").length) bad.push("象限図の点とラベルの数が合わない")
-      // ラベルは点のある象限の中に置き、区切りの線をまたがない
-      const plot = box(q.querySelector("[data-quadrant-plot]"))
-      const mx = (plot.left + plot.right) / 2
-      const my = (plot.top + plot.bottom) / 2
-      for (const l of labels) {
-        const d = box(q.querySelector(`[data-quadrant-point="${CSS.escape(l.dataset.quadrantLabel)}"]`))
-        const b = box(l)
-        const cx = (d.left + d.right) / 2
-        const cy = (d.top + d.bottom) / 2
-        if ((cx < mx ? b.right > mx : b.left < mx) || (cy < my ? b.bottom > my : b.top < my)) bad.push(`象限図のラベル「${l.textContent}」が点の象限の外に出る`)
-      }
-      // 点は枠の中に収まる(端の 0・1 の点も半分が枠の外に出ない)。象限の名前は点・点からの線に重ならない(名前と線がつながって1つのラベルに読めないように)
-      for (const d of q.querySelectorAll("[data-quadrant-point]")) {
-        const b = box(d)
-        if (b.left < plot.left - 0.5 || b.right > plot.right + 0.5 || b.top < plot.top - 0.5 || b.bottom > plot.bottom + 0.5) bad.push(`象限図の点「${d.dataset.quadrantPoint}」が枠からはみ出す`)
-        for (const n of names) if (overlap(b, box(n), 0.5)) bad.push(`象限図の点「${d.dataset.quadrantPoint}」が象限の名前「${n.textContent}」に重なる`)
-      }
-      for (const ln of q.querySelectorAll("[data-quadrant-leader]")) {
-        const s = box(q.querySelector("svg:not([data-figure-bar] *)"))
-        const [x1, y1, x2, y2] = ["x1", "y1", "x2", "y2"].map((a) => Number(ln.getAttribute(a)))
-        for (const n of names) {
-          const b = box(n)
-          const hit = [...Array(21).keys()].some((t) => { const x = s.left + x1 + ((x2 - x1) * t) / 20; const y = s.top + y1 + ((y2 - y1) * t) / 20; return x > b.left && x < b.right && y > b.top && y < b.bottom })
-          if (hit) bad.push(`象限図の「${ln.dataset.quadrantLeader}」の点からの線が象限の名前「${n.textContent}」を横切る`)
-        }
-      }
-    }
     // 割合: 区切りの角度が量に比例し、6つまで(超えた分は「その他」)、ラベルどうしが重ならない、凡例がある
     for (const p of art.querySelectorAll('[data-figure="pie"]')) {
       const total = Number(p.dataset.pieTotal)
@@ -156,6 +180,22 @@ export async function checkFigures({ browser, base, failures, until }, width, sh
           const inside = pts.slice(1).some(([x, y], i) => [...Array(11).keys()].some((t) => { const [px, py] = pts[i]; return Math.hypot(px + ((x - px) * t) / 10 - cx, py + ((y - py) * t) / 10 - cy) < r - 1 }))
           if (inside) bad.push(`割合の「${pl.dataset.pieLeader}」の引き出し線が円の上を通る`)
         }
+      // 引き出し線どうしは交わらない(小さな区切りが続いてラベルをずらしても、どの線がどのラベルへ行くか追える)
+      const cross = (a, b, c, d) => { const o = (p, q, r) => Math.sign((q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])); return o(a, b, c) * o(a, b, d) < 0 && o(c, d, a) * o(c, d, b) < 0 }
+      const leaders = [...p.querySelectorAll("[data-pie-leader]")].map((pl) => ({ n: pl.dataset.pieLeader, pts: pl.getAttribute("points").trim().split(/\s+/).map((q) => q.split(",").map(Number)) }))
+      leaders.forEach((a, i) => leaders.slice(i + 1).forEach((b) => {
+        if (a.pts.slice(1).some((q, j) => b.pts.slice(1).some((t, k) => cross(a.pts[j], q, b.pts[k], t)))) bad.push(`割合の「${a.n}」と「${b.n}」の引き出し線が交わる`)
+      }))
+      // まとめた「その他」は、どの区切りの色とも取り違えない灰色(系列の色を付けると、1つの項目に見える)
+      const other = p.querySelector('[data-pie-slice="その他"]')
+      if (other) {
+        const probe = document.createElement("span")
+        probe.style.color = "var(--color-faint)"
+        p.append(probe)
+        if (getComputedStyle(other).fill !== getComputedStyle(probe).color) bad.push(`割合の「その他」が灰色でない(${getComputedStyle(other).fill})`)
+        probe.remove()
+      }
+      if (!p.closest("[data-block]")?.querySelector("table[data-value-table]")) bad.push("割合の図に、値を読み上げで届ける隠した表がない")
     }
     const pies = [...art.querySelectorAll('[data-figure="pie"]')]
     const seven = pies.find((p) => p.textContent.includes("監視"))
@@ -169,6 +209,10 @@ export async function checkFigures({ browser, base, failures, until }, width, sh
       if (!flat(nodes, 0.02)) bad.push(`サンキーの節の高さが量に比例しない(${nodes.map((x) => x.toFixed(3)).join(", ")})`)
       if (Math.abs(links[0] - nodes[0]) / nodes[0] > 0.02) bad.push("サンキーの帯の太さと節の高さの比が違う")
       bad.push(...pairs([...s.querySelectorAll("[data-sankey-label]")], "サンキーのラベル"))
+      // 読み上げの名前は、何の流れかを図の題(見出しの3列目)で言う
+      const named = s.querySelector("svg[role=img]")?.getAttribute("aria-label") ?? ""
+      if (!/^(?!流れの量).+のサンキー図$/.test(named)) bad.push(`サンキーの読み上げの名前に図の題が入らない(${named})`)
+      if (!s.closest("[data-block]")?.querySelector("table[data-value-table]")) bad.push("サンキーに、値を読み上げで届ける隠した表がない")
       // 帯は、つなぐ2つの節のほかの節の棒の裏を通らない(列を飛ばす帯が途中の節を経由したように読めないように)。
       // ラベルは帯に重ならない(交差する帯に潰されない)。帯の面の中かを、棒とラベルの中の格子の点で確かめる
       const svg = s.querySelector("svg:not([data-figure-bar] *)")
@@ -187,12 +231,12 @@ export async function checkFigures({ browser, base, failures, until }, width, sh
     return bad
   })
   for (const m of r) fail(m)
+  for (const m of await page.locator("main article").first().evaluate(quadrantIssues)) fail(m)
 
-  // 指を置くと値が出る: 割合の区切り・サンキーの帯・象限図の点
+  // 指を置くと値が出る: 割合の区切り・サンキーの帯(象限図の点は出さない。位置の 0〜1 は書き手が決めた相対の位置で、読み手の判断材料にならない)
   for (const [sel, want] of [
     ['[data-figure="pie"] [data-pie-slice="計算"]', "380万円"],
     ['[data-figure="sankey"] [data-sankey-link="売上→原価"]', "420万円"],
-    ['[data-figure="quadrant"] [data-quadrant-point="ダークモード"]', "工数: 0.45"],
   ]) {
     const el = page.locator(`main article ${sel}`).first()
     await el.scrollIntoViewIfNeeded().catch(() => {})

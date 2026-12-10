@@ -1,6 +1,6 @@
-import { diffSides, lineInDiff, PROVIDERS, ReviewStatus, STATUS_LABEL, type ChangeKind, type CodeRef, type ComponentKind, type ComponentStatus, type Impact, type Provider, type ReviewStatusKind } from "@shinaps/devview-schema"
+import { diffSides, lineInDiff, PROVIDERS, ReviewStatus, STATUS_LABEL, type ChangeKind, type CodeRef, type ComponentKind, type ComponentStatus, type Provider, type ReviewStatusKind } from "@shinaps/devview-schema"
 import { cva, type VariantProps } from "class-variance-authority"
-import { Activity, AppWindow, Archive, ArrowDownToLine, ArrowUpFromLine, Bot, Box, ChartColumnBig, CircleAlert, CircleCheck, CircleDashed, Clock, Cpu, Database, DatabaseZap, FileJson, Globe, IdCard, KeyRound, Layers, ListOrdered, LockKeyhole, Monitor, OctagonX, RadioTower, Sparkles, Split, SquareDashed, SquareTerminal, TriangleAlert, type LucideIcon, Waves, Workflow, WrapText, Zap } from "lucide-react"
+import { Activity, AppWindow, Archive, ArrowDownToLine, ArrowUpFromLine, Bot, Box, ChartColumnBig, CircleAlert, CircleCheck, CircleDashed, Clock, Cpu, Database, DatabaseZap, FileJson, Globe, IdCard, KeyRound, Layers, ListOrdered, LockKeyhole, Monitor, OctagonX, RadioTower, Sparkles, Split, SquareDashed, SquareTerminal, TriangleAlert, type LucideIcon, Waves, Workflow, WrapText } from "lucide-react"
 import { Fragment, useCallback, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type ReactElement, type ReactNode } from "react"
 import { isInkIcon } from "../lib/cloudIcons"
 import type { Rect } from "../lib/geom"
@@ -14,11 +14,11 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { cn, reveal } from "@/lib/utils"
 import { FONT, rem, textWidth } from "../lib/measure"
 import { highlightLines, parseHunk, type Token } from "../lib/highlight"
-import { CHANGE_LABEL, codeKey, codeText, columnTable, impactFacts, KIND, REVIEW_LABEL, type Model } from "../lib/model"
+import { CHANGE_LABEL, codeKey, codeText, columnTable, KIND, REVIEW_LABEL, type Model } from "../lib/model"
 import { useSpecData, useUI } from "../lib/store"
 import { ToolToggle } from "./PartTools"
 import { Prose } from "./Markdown"
-import { chipSequence, openView } from "./ViewModal"
+import { chipSequence, LINK_MARK, openView } from "./ViewModal"
 
 const KIND_ICON: Record<ComponentKind, LucideIcon> = {
   client: Monitor,
@@ -132,6 +132,17 @@ const COL_TRACK = {
   desc: "minmax(12rem,1fr)",
 } as const
 type FieldCol = keyof typeof COL_TRACK
+/**
+ * 並べた表どうしで列の位置をそろえる列の幅。widths は測った列の幅(px、セルの余白込み)で、最後に説明の列(残りの幅)を足す。
+ * 幅に余裕があれば各列は測った幅になる。足りないときは、どの表でも同じ割合(測った幅の比)で縮める
+ * (下限を中身の最小の幅にすると、表ごとに中身が違うので縮み方が変わり、同じカードの中で列の始まりがずれる)
+ */
+export function sharedTracks(widths: number[], desc = 192) {
+  const total = widths.reduce((a, w) => a + w, 0) + desc
+  const share = (w: number) => `${((w / total) * 100).toFixed(2)}%`
+  return [...widths.map((w) => `minmax(min(${Math.ceil(w)}px,${share(w)}),${Math.ceil(w)}px)`), `minmax(min(${desc}px,${share(desc)}),1fr)`].join(" ")
+}
+
 /** 列の幅の並び(grid-template-columns)。表を並べる親が、列をそろえるために使う */
 const fieldTracks = (cols: FieldCol[]) => cols.map((c) => COL_TRACK[c]).join(" ")
 
@@ -215,11 +226,13 @@ export function FieldTree<T extends Nested>({ items, row, lead }: { items: T[]; 
  * 文の中の [[ID]] はチップにする
  */
 export function Checks({ items, className }: { items: string[]; className?: string }) {
+  // 1項目だけのときは点を付けない(並べる相手のない点は、箇条書きの印として働かない)
+  const bullet = items.length > 1
   return (
     <ul className={cn("grid gap-1", className)}>
       {items.map((a) => (
-        <li key={a} data-bullet className="flex gap-2 text-sm text-muted-foreground">
-          <span aria-hidden="true" className="mt-[0.6em] size-1 flex-none rounded-full bg-faint" />
+        <li key={a} data-bullet={bullet || undefined} className="flex gap-2 text-sm text-muted-foreground">
+          {bullet && <span aria-hidden="true" className="mt-[0.6em] size-1 flex-none rounded-full bg-faint" />}
           <span className="min-w-0">
             <Prose text={a} />
           </span>
@@ -248,7 +261,8 @@ export function Was({ was, children }: { was?: ReactNode; children: ReactNode })
   return (
     // 狭くて折り返すときは「前」と「→ 今」に分ける(矢印が行末に残ると、次の行の値とのつながりが読めない)
     <span data-was className="inline-flex flex-wrap items-center gap-x-1">
-      <del className={`text-muted-foreground ${STRUCK}`}>{was}</del>
+      {/* 前の値の取り消し線は灰(赤い線は削除の印。型・NULL・必須などの「前 → 今」はどれも同じ灰でそろえる) */}
+      <del className="text-muted-foreground line-through decoration-muted-foreground [&_*]:line-through [&_*]:decoration-muted-foreground">{was}</del>
       <span className="inline-flex items-center gap-1">
         <span aria-hidden="true" className="text-faint">
           →
@@ -273,26 +287,26 @@ export function Pill({ change, className }: { change: ChangeKind; className?: st
 }
 
 /**
- * 時刻・時間の条件の札(「5分たったら」「毎日 03:00」)。時計の印で、何かを待つ・時刻で起動する手順だと、ほかの手順や分岐の条件と見分けられるようにする。
- * 文字は text-fine の 600。幅は timerTagWidth で測る(図のラベルの大きさを、描く札と同じ幅で決めるため)
+ * 時刻・時間の条件(「5分たったら」「毎日 03:00」)。時計の印で、何かを待つ・時刻で起動する手順だと、ほかの手順や分岐の条件と見分けられるようにする。
+ * 線のラベルの中に札(枠)を入れないよう、時計のアイコンと墨の太字だけにする。幅は timerTagWidth で測る(図のラベルの大きさを、描く印と同じ幅で決めるため)
  */
 export function TimerTag({ text, className }: { text: string; className?: string }) {
   return (
-    <span data-timer-tag className={cn("inline-flex items-center gap-0.5 rounded-sm border border-ink px-1 font-semibold whitespace-nowrap text-ink no-underline", className)}>
+    <span data-timer-tag className={cn("inline-flex items-center gap-0.5 font-semibold whitespace-nowrap text-ink no-underline", className)}>
       <Clock strokeWidth={2.5} aria-label="時刻・時間の条件" className="size-[1em] flex-none" />
       {text}
     </span>
   )
 }
-/** 時刻の札の幅: 時計の印(1em)・間(gap-0.5)・左右の余白(px-1)・縁(1px ずつ) */
-export const timerTagWidth = (text: string, fontPx: number) => fontPx + 2 + textWidth(text, fontPx, 600) + rem(0.5) + 2
+/** 時刻の印の幅: 時計の印(1em)・間(gap-0.5)・字 */
+export const timerTagWidth = (text: string, fontPx: number) => fontPx + 2 + textWidth(text, fontPx, 600)
 
 /** 状態遷移図の枠の、結んだ列の印(data 属性)。列の札から図へ移るときに、この印で図を探す */
 export const STATES_COLUMN_ATTR = "data-states-column"
 /** 状態遷移図へ移る札の文字 */
 export const STATES_MARK_TEXT = "状態遷移図"
-/** 状態遷移図へ移る札の幅: 印(size-3)・間(gap-1)・文字(text-fine の 600)・左右の余白(px-1)・縁 */
-export const statesMarkWidth = () => rem(0.75) + rem(0.25) + textWidth(STATES_MARK_TEXT, FONT.fine, 600) + rem(0.5) + 2
+/** 状態遷移図へ移る印の幅: 印(size-3)・間(gap-1)・文字(text-fine の 600) */
+export const statesMarkWidth = () => rem(0.75) + rem(0.25) + textWidth(STATES_MARK_TEXT, FONT.fine, 600)
 
 /**
  * 列(status など)から、その列に結んだ状態遷移図(```states の column:)へ移る札。列の値の並びだけでは、どの値からどの値へ移れるかが読めないため。
@@ -304,13 +318,13 @@ export function StatesMark({ column, className }: { column: string; className?: 
       type="button"
       data-states-mark={column}
       title={`${column} の状態遷移図へ`}
-      className={cn("inline-flex cursor-pointer items-center gap-1 rounded-sm border border-primary-ring bg-primary-soft px-1 font-sans text-fine leading-[1.3] font-semibold whitespace-nowrap text-primary hover:border-primary", className)}
+      className={cn(LINK_MARK, "font-sans text-fine leading-[1.3]", className)}
       onClick={(e) => {
         e.stopPropagation()
         const el = document.querySelector(`main [${STATES_COLUMN_ATTR}="${CSS.escape(column)}"]`)
         if (!el) return
         reveal(el, "center")
-        el.animate([{ boxShadow: "0 0 0 3px var(--color-primary-ring)" }, { boxShadow: "0 0 0 3px transparent" }], { duration: 1600, easing: "ease-out" })
+        el.animate([{ boxShadow: "0 0 0 3px var(--color-primary)" }, { boxShadow: "0 0 0 3px transparent" }], { duration: 1600, easing: "ease-out" })
       }}
     >
       <Workflow strokeWidth={2.25} aria-hidden="true" className="size-3 flex-none" />
@@ -355,13 +369,12 @@ export function StatusPill({ status, className }: { status: ComponentStatus; cla
 
 /* ---------- 影響 ---------- */
 
-/** 戻せない・費用が増える影響は、ほかより強い色で出す */
-const impactSevere = (x: Impact) => impactFacts(x).some((f) => f.severe)
-
-const severeClass = "border-[color-mix(in_srgb,var(--color-err)_45%,var(--color-line))] bg-[color-mix(in_srgb,var(--color-err)_10%,transparent)] text-err"
+/** 影響の印の見出しの語。チップの中で ID の前に置く(稲妻などのアイコンでは影響の印と読めない) */
+export const IMPACT_WORD = "影響"
 
 /**
- * その要素(列は「テーブル名.列名」)に関わる影響の印。細部を読まなくても目に入るよう、要素の見出しや行に置く
+ * その要素(列は「テーブル名.列名」)に関わる影響の印。細部を読まなくても目に入るよう、要素の見出しや行に置く。
+ * 縁と地はほかの参照のチップと同じ灰にする(赤・橙の縁は影響の大きさに見えるが、凡例がなく読み取れない。大きさは影響のカードで読む)
  */
 export function ImpactOf({ id, className }: { id: string; className?: string }) {
   const { model } = useSpecData()
@@ -376,15 +389,13 @@ export function ImpactOf({ id, className }: { id: string; className?: string }) 
           type="button"
           key={x.id}
           data-copy={x.id}
+          data-impact-chip={x.id}
           title={`${x.when} → ${x.then}`}
           onClick={() => go(x.id)}
-          className={cn(
-            "inline-flex h-5.5 cursor-pointer items-center gap-1 rounded-md border px-1.5 font-mono text-fine font-medium whitespace-nowrap hover:opacity-80",
-            impactSevere(x) ? severeClass : "border-[color-mix(in_srgb,var(--color-mod)_45%,var(--color-line))] bg-[color-mix(in_srgb,var(--color-mod)_10%,transparent)] text-mod",
-          )}
+          className="inline-flex h-5.5 cursor-pointer items-center gap-1 rounded-md border border-line bg-panel px-1.5 text-fine font-medium whitespace-nowrap text-muted-foreground hover:border-line-2 hover:text-ink"
         >
-          <Zap strokeWidth={2.25} aria-hidden="true" />
-          {x.id}
+          {IMPACT_WORD}
+          <span className="font-mono text-ink">{x.id}</span>
         </button>
       ))}
     </span>
@@ -565,7 +576,7 @@ export const CHANGE_BORDER: Record<ChangeKind, string> = {
   removed: "border-dashed border-[color-mix(in_srgb,var(--color-err)_50%,var(--color-line-2))]",
 }
 
-export const HAS_TIP = "underline decoration-dotted decoration-primary/75 decoration-2 underline-offset-[5px] cursor-help"
+export const HAS_TIP = "underline decoration-dotted decoration-faint decoration-2 underline-offset-[5px] cursor-help"
 
 /** 差分の行の地。`~` は両側にある変更の行(ER 図の列・クラス図の属性)で、削除・追加と見分けられるよう橙にする */
 export const DIFF_BG = { "-": "bg-err/10", "+": "bg-new/10", "~": "bg-mod/10", " ": "" }
@@ -871,10 +882,11 @@ export function CodeLocations({ code }: { code: CodeRef[] }) {
   )
 }
 
-/** 新規・変更はピル。既存は quiet でなければ「既存」と小さく出す。 */
-export function Change({ change, quiet, className }: { change?: ChangeKind; quiet?: boolean; className?: string }) {
-  if (!change) return quiet ? null : <span className={cn("inline-flex items-center text-xs whitespace-nowrap text-muted-foreground", className)}>既存</span>
-  return <Pill change={change} className={className} />
+/**
+ * 新規・変更・削除はピル。変えないものには何も出さない(ピルのないものが変えないものと読める。「既存」だけ地の字で出すと、ピルと形がそろわない)
+ */
+export function Change({ change, className }: { change?: ChangeKind; className?: string }) {
+  return change ? <Pill change={change} className={className} /> : null
 }
 
 const kindIconVariants = cva("grid flex-none place-items-center border border-kind/30 bg-kind/12 text-kind", {
@@ -944,7 +956,8 @@ export function Bubble({ target, avoid = {}, zoom, live, tone = "scene", childre
         ref={box}
         className={cn(
           "relative w-max max-w-80 rounded-lg border bg-panel px-3 py-2 text-left text-sm leading-relaxed font-normal whitespace-normal text-ink",
-          tone === "scene" ? "animate-page-in border-primary-ring motion-reduce:animate-none" : "border-line-2",
+          "border-line-2",
+          tone === "scene" && "animate-page-in motion-reduce:animate-none",
         )}
       >
         {children}
@@ -952,7 +965,7 @@ export function Bubble({ target, avoid = {}, zoom, live, tone = "scene", childre
         {p && (
           <span
             aria-hidden="true"
-            className={cn("absolute size-2.5 rotate-45 bg-panel", tone === "scene" ? "border-primary-ring" : "border-line-2", TAIL[p.side])}
+            className={cn("absolute size-2.5 rotate-45 bg-panel", "border-line-2", TAIL[p.side])}
             style={p.side === "top" || p.side === "bottom" ? { left: p.tail * zoom - 5 } : { top: p.tail * zoom - 5 }}
           />
         )}
@@ -1011,14 +1024,15 @@ export function KindGlyph({ kind, icon, className }: { kind: ComponentKind; icon
   )
 }
 
-// 手続き型の API(tRPC など)も、読む(query)は GET、変える(mutation)は POST と同じ色にして、REST と並んでも読み分けられるようにする
-// ANY(すべてのメソッド)は読む・変えるのどちらにも寄せない灰色のまま
-const METHOD_TONE: Record<string, string> = { GET: "text-primary", POST: "text-new", PUT: "text-new", PATCH: "text-new", DELETE: "text-err", query: "text-primary", mutation: "text-new", subscription: "text-primary", event: "text-mod" }
 
+/**
+ * メソッドの札(GET・POST・mutation・event など)。色は付けず、灰の地に濃い字にする(読む・変えるの区別は字で読める。
+ * 色で分けると、変更のピルの緑・橙や参照のチップと意味が重なる)
+ */
 export function Method({ method }: { method: string }) {
   return (
     // 幅は最小だけ揃え、「subscription」のような長い札は広げる(固定の幅だと切れる)
-    <span data-method className={cn("inline-block h-5 min-w-12 flex-none rounded-sm border border-line bg-soft px-1 text-center font-mono text-fine leading-4.5 font-semibold text-muted-foreground", METHOD_TONE[method])}>
+    <span data-method className={cn("inline-block h-5 min-w-12 flex-none rounded-sm border border-line bg-soft px-1 text-center font-mono text-fine leading-4.5 font-semibold text-ink")}>
       {method}
     </span>
   )
@@ -1069,7 +1083,7 @@ function RefContent({ model, id }: { model: Model; id: string }) {
       <RefIcon model={model} id={id} />
       {ep ? (
         <>
-          <span className={cn("flex-none font-mono text-fine font-semibold", METHOD_TONE[ep.method] ?? "text-muted-foreground")}>{ep.method}</span>
+          <span className="flex-none font-mono text-fine font-semibold text-muted-foreground">{ep.method}</span>
           <code className="min-w-0 wrap-anywhere">{ep.path}</code>
         </>
       ) : (
@@ -1287,7 +1301,7 @@ function RefSummaryBody({ id }: { id: string }) {
               {title(c.name)}
               {c.tech && <code className="block text-sm text-faint">{c.tech}</code>}
             </div>
-            <Change change={c.change} quiet className="ml-auto" />
+            <Change change={c.change} className="ml-auto" />
           </div>
           {body(c.desc)}
         </>
@@ -1336,7 +1350,7 @@ function RefSummaryBody({ id }: { id: string }) {
             )}
             <Method method={e.method} />
             <code className="min-w-0 text-sm font-medium wrap-anywhere">{e.path}</code>
-            <Change change={e.change} quiet />
+            <Change change={e.change} />
           </div>
           {body(e.summary)}
           {e.request.length > 0 && (
@@ -1376,7 +1390,7 @@ function RefSummaryBody({ id }: { id: string }) {
         <>
           <div className="flex items-center gap-2">
             {title(t.name)}
-            <Change change={t.change} quiet />
+            <Change change={t.change} />
           </div>
           {"file" in t && t.file && <code className="block text-sm text-faint">{t.file}</code>}
           {"columns" in t && t.columns.length > 0 && (
