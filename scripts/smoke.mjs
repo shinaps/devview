@@ -5516,6 +5516,10 @@ const checkLanes = async (width, shared) => {
       // 満足度の高い顔ほど上にある
       for (const f of faces) for (const g of faces) if (+f.dataset.journeyFace > +g.dataset.journeyFace && box(f).top >= box(g).top) bad.push(`ジャーニーの満足度 ${f.dataset.journeyFace} の顔が ${g.dataset.journeyFace} より上にない`)
       overlapAll("ジャーニーの行動", [...fig.querySelectorAll("[data-journey-step]")])
+      // 関わる人は枠の札にしない(全部の行動に同じ札が並んで重い)。どの行動も同じ人なら、列ごとに並べず枠の上に1度だけ書く
+      if (fig.querySelector("[data-journey-step] [data-slot=badge]")) bad.push("ジャーニーの関わる人が枠の札で描かれる")
+      const per = [...fig.querySelectorAll("[data-journey-step]")].map((st) => [...st.querySelectorAll("[data-journey-actor]")].map((a) => a.textContent).sort().join())
+      if (per.length > 1 && per[0] && per.every((x) => x === per[0])) bad.push("ジャーニーのどの行動も同じ人なのに、列ごとに同じ人が並ぶ")
       // 行動の文は、最後の行に1字だけ残さない(列の幅は文の長さとチップの幅から決めている)
       for (const st of fig.querySelectorAll("[data-journey-text]")) {
         const tops = []

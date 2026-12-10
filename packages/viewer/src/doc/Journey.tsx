@@ -2,9 +2,8 @@ import type { Journey as JourneyData } from "@shinaps/devview-schema"
 import { FIGURE_BAR, FigureBar } from "@/components/PartTools"
 import { Angry, Frown, Laugh, Meh, Smile, UserRound } from "lucide-react"
 import { useLayoutEffect, useRef, useState } from "react"
-import { Badge } from "@/components/ui/badge"
 import { Markdown } from "../components/Markdown"
-import { badgeWidth, FONT, rem, textWidth, useFontsVersion } from "../lib/measure"
+import { FONT, rem, textWidth, useFontsVersion } from "../lib/measure"
 import { useSpecData } from "../lib/store"
 import { cn } from "../lib/utils"
 import { inlineChipWidth } from "../components/parts"
@@ -26,6 +25,16 @@ const PAD = rem(1.25)
 const yOf = (score: number) => PAD + ((5 - score) / 4) * (TRACK - 2 * PAD)
 /** 1つの行動の列の幅の下限。顔の印と数(約 3rem)が入る幅。列の合計が枠より広くなる数の行動は、縮めずに横にスクロールさせる */
 const COL_MIN = rem(3.5)
+
+/** 関わる人。枠の札にすると全部の行動に同じ札が並んで重く見えるので、人のアイコンと薄い字だけにする */
+function Actor({ name }: { name: string }) {
+  return (
+    <span data-journey-actor className="inline-flex items-center gap-0.5 text-fine font-medium text-muted-foreground">
+      <UserRound aria-hidden="true" className="size-3 flex-none" />
+      {name}
+    </span>
+  )
+}
 
 /** 行動の文の書き方(列の幅を確かめるときも同じ書き方で折り返す) */
 const STEP_TEXT = "text-sm leading-snug"
@@ -92,7 +101,7 @@ function stepWidths(texts: string[], mins: number[], avail: number, chip: (id: s
 
 /**
  * ユーザージャーニー(```journey)。行動を左から右へ時間の順に並べ、段階(section)ごとに上に帯を付ける。
- * 満足度は顔の印と、それをつなぐ線で見せる(どこで気持ちが落ちるかを線の谷で読む)。行動の下に、関わる人を札で出す
+ * 満足度は顔の印と、それをつなぐ線で見せる(どこで気持ちが落ちるかを線の谷で読む)。行動の下に、関わる人を出す(どの行動も同じ人なら、枠の上に1度だけ)
  */
 export function Journey({ journey }: { journey: JourneyData }) {
   useFontsVersion()
@@ -127,8 +136,8 @@ export function Journey({ journey }: { journey: JourneyData }) {
     if (last && last.name === s.section) last.to = i + 1
     else sections.push({ name: s.section, from: i, to: i + 1 })
   })
-  // 列の下限は顔の印と、いちばん長い人の札が入る幅。余った幅は列の間に均等に置く(列を広げると折り返しの位置が変わり、1字だけ残る行が戻る)
-  const mins = steps.map((s) => Math.ceil(Math.max(COL_MIN, ...s.actors.map((a) => badgeWidth(a) + rem(1)))))
+  // 列の下限は顔の印と、いちばん長い人の名前が入る幅。余った幅は列の間に均等に置く(列を広げると折り返しの位置が変わり、1字だけ残る行が戻る)
+  const mins = steps.map((s) => Math.ceil(Math.max(COL_MIN, ...s.actors.map((a) => textWidth(a, FONT.fine, 500) + rem(1) + rem(0.125)))))
   const chip = (id: string) => inlineChipWidth(model, id)
   const avail = W - GAP * (n - 1)
   const ws = stepWidths(steps.map((s) => s.text), mins, avail, chip)
@@ -148,9 +157,19 @@ export function Journey({ journey }: { journey: JourneyData }) {
     ws[i] = w
   })
   const cols = { gridTemplateColumns: ws.map((w) => `${w}px`).join(" ") }
+  // どの行動も同じ人だけが関わるなら、人は枠の上に1度だけ書く(全部の列に同じ名前を並べても、何も足さない)
+  const key = (a: string[]) => [...a].sort().join("\n")
+  const shared = n > 1 && steps[0].actors.length > 0 && steps.every((s) => key(s.actors) === key(steps[0].actors))
   return (
     <figure ref={frame} data-journey className="overflow-x-auto rounded-xl border border-line bg-panel px-4 py-3">
       <FigureBar className={FIGURE_BAR} />
+      {shared && (
+        <div data-journey-actors className="mb-2 flex flex-wrap gap-x-2">
+          {steps[0].actors.map((a) => (
+            <Actor key={a} name={a} />
+          ))}
+        </div>
+      )}
       <div ref={grid} className="grid justify-between gap-x-2 text-sm" style={cols}>
         {sections.map((s, k) => (
           // 段階は、またぐ列いっぱいの色の帯で見せる(片側の色の縦線で目印にすると、生成 AI の UI に典型的な形になる)。
@@ -186,13 +205,10 @@ export function Journey({ journey }: { journey: JourneyData }) {
               <Markdown text={s.text} inline />
             </div>
             <LaneAttach ids={s.attach} />
-            {s.actors.length > 0 && (
-              <div className="mt-1.5 flex flex-wrap gap-1">
+            {!shared && s.actors.length > 0 && (
+              <div data-journey-actors className="mt-1.5 flex flex-wrap gap-x-2 gap-y-0.5">
                 {s.actors.map((a) => (
-                  <Badge key={a} variant="outline" className="gap-0.5 font-medium">
-                    <UserRound aria-hidden="true" />
-                    {a}
-                  </Badge>
+                  <Actor key={a} name={a} />
                 ))}
               </div>
             )}
