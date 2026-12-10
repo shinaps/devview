@@ -361,10 +361,12 @@ function obstacles(sc: Scene, origin: Pt, own: string[], extra: string[], bounds
  * 線は光っていないものも軽く数える(光っている線だけを数えると、隣の部品に入ってくる線の上に、遠く離れて置くことがあった)
  */
 function tipObstacles(sc: Scene, origin: Pt, own: string, bounds: Rect): Obstacles {
-  const o = obstacles(sc, origin, [own], [...sc.rects.keys()], bounds)
+  // 吹き出しは箱に接する所にしか置かないので、接する所がどこも何かに被ることがある。指を置いて光っている(つながる)部品があれば、
+  // それだけを隠してはいけないものにし、薄くなった部品はなるべく隠したくないもの(others)に下げる(光っている部品の角にかかるより、薄い部品にかかるほうがよい)
+  const o = obstacles(sc, origin, [own], sc.litNodes.length ? [] : [...sc.rects.keys()], bounds)
   // 部品の説明は、尾とその部品の間にほかの部品を挟まない(挟むと、挟まった部品の説明に見える)
   const across = [...sc.rects].flatMap(([id, r]) => (id === own ? [] : [{ x: r.x - origin.x, y: r.y - origin.y, w: r.w, h: r.h }]))
-  return { ...o, lines: [], softLines: sc.wires.map((l) => l.map((p) => ({ x: p.x - origin.x, y: p.y - origin.y }))), across }
+  return { ...o, lines: [], softLines: sc.wires.map((l) => l.map((p) => ({ x: p.x - origin.x, y: p.y - origin.y }))), across, near: true }
 }
 /** heads: 手順図で、いま光らせる手順と見落とすと困る手順の番号(「③」)。ラベルの行のうち、その番号の手順の行(と要点の文の行)を光らせ・印の色にする */
 type EdgeData = { points: Pt[]; label: string; labelBox?: Rect; headBox?: Rect; heads?: { on: string[]; must: string[]; tips: Record<string, string> }; travel?: "forward" | "back"; slot?: [number, number]; async?: boolean; removed?: boolean; back?: boolean; state: "on" | "dim" | "idle"; bubble?: { content: ReactNode; ends: string[] }; tipAt?: string; onHover: (on: boolean, step?: string) => void }

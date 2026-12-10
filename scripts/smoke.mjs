@@ -2585,6 +2585,13 @@ const checkArchFit = async ([file, width, height], page) => {
           const q = x.getBoundingClientRect()
           return t.left < q.right - 1 && q.left + 1 < t.right && t.top < q.bottom - 1 && q.top + 1 < t.bottom
         })
+        // 吹き出しは指を置いた箱に接して出し、尾はその箱の辺を指す(離れて出すと、間に入った別の部品の説明に読めた)
+        const b = nd.querySelector("[data-ref]").getBoundingClientRect()
+        const side = tip.parentElement.dataset.side
+        const gap = { top: b.top - t.bottom, bottom: t.top - b.bottom, left: b.left - t.right, right: t.left - b.right }[side]
+        const tail = tip.querySelector(":scope > span[aria-hidden]")?.getBoundingClientRect()
+        const along = tail && (side === "top" || side === "bottom" ? [tail.left + tail.width / 2, b.left, b.right] : [tail.top + tail.height / 2, b.top, b.bottom])
+        if (!(gap >= -1 && gap <= 12) || !along || along[0] < along[1] || along[0] > along[2]) return `${self} の説明の吹き出しが箱に接していないか、尾が箱を指さない(${side}・間 ${Math.round(gap)}px)`
         if (o) return `${self} の説明の吹き出しが ${o.getAttribute("data-id")} に重なる`
         // ゾーンの見出しも覆わない(図のどの範囲の話かが読めなくなる)
         const z = [...nd.closest(".react-flow").querySelectorAll("[data-zone-title]")].find((x) => {
