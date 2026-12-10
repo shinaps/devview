@@ -9,7 +9,7 @@ import { join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { crc32, gzipSync } from "node:zlib"
 import { chromium } from "playwright-core"
-import { chartTimes, docProse, flowScenes, Kind, limitSeries, parseDoc, Spec, validate, waterfallBars } from "../packages/schema/src/index.ts"
+import { chartTimes, docProse, flowScenes, Kind, limitSeries, metricTrend, parseDoc, quantity, Spec, unitMismatch, validate, waterfallBars } from "../packages/schema/src/index.ts"
 
 const root = resolve(fileURLToPath(import.meta.url), "../..")
 const dir = mkdtempSync(join(tmpdir(), "devview-smoke-"))
@@ -403,6 +403,24 @@ await Promise.all([
   if (!errs([["a", "b", "x"], ["a", "c", "y", true], ["b", "c", "y"]]).includes("flows.0.steps.2.when")) fail("end で終わった枝の続きを check が知らせない")
   if (!errs([["a", "b", "x", true], ["a", "c", "y", true], ["b", "c"]]).includes("flows.0.steps.2")) fail("すべての枝が終わった後の手順を check が知らせない")
   if (!errs([["a", "b", undefined, true]]).includes("flows.0.steps.0.end")) fail("when のない手順の end を check が知らせない")
+}
+
+// 案を比べる数(metrics・values)と部品の量(metric)。項目にない名前の数は check が知らせ、量の文字は単位や桁の記号を読んで比べる
+{
+  const fail = (m) => failures.push(`[metric-schema] ${m}`)
+  const q = { id: "Q-1", text: "x", metrics: [{ name: "月額", better: "lower" }], options: [{ title: "a", values: { 月額: 1, 工数: 2 } }, { title: "b", values: { 月額: 2 } }] }
+  const r = validate({ feature: { id: "x", title: "x" }, questions: [q], components: [{ id: "a", name: "a", kind: "worker", metric: { label: "月額", before: "¥320k", after: 120000 } }] })
+  if (!r.ok) fail(`metrics・values・metric の書き方が check を通らない(${r.errors.map((e) => e.path).join(", ")})`)
+  if (!r.warnings.some((w) => w.path === "questions.0.options.0.values" && w.message.includes("工数"))) fail("metrics にない名前の数(工数)を check が知らせない")
+  if (r.warnings.some((w) => w.path === "questions.0.options.1.values")) fail("metrics にある名前だけの数を check が知らせる")
+  for (const [t, v] of [["¥320k", 320000], ["1,200万円", 12000000], ["$1.5M", 1500000], ["120ms", 120], ["92%", 92]]) if (quantity(t) !== v) fail(`量の文字 ${t} を ${v} と読まない(${quantity(t)})`)
+  if (metricTrend({ before: "¥320k", after: "¥120k" }) !== 1) fail("費用が減ったのを良くなったと決めない")
+  if (metricTrend({ before: "90%", after: "80%", better: "higher" }) !== -1) fail("大きいほど良い量が減ったのを悪くなったと決めない")
+  if (!unitMismatch("120ms", "1.2s") || !unitMismatch("¥320k", "$3k")) fail("前後で単位(ms と s、¥ と $)が違うのを見分けない")
+  if (unitMismatch("¥320k", "¥1,200,000") || unitMismatch("1.5MB", "800KB") || unitMismatch("¥320k", 120000) || unitMismatch("320k", "120k円")) fail("同じ単位か、片方にしか単位のない前後を違う単位とみなす")
+  const mixed = validate({ feature: { id: "x", title: "x" }, components: [{ id: "a", name: "a", kind: "worker", metric: { before: "120ms", after: "1.2s" } }] })
+  if (!mixed.warnings.some((w) => w.path === "components.0.metric")) fail("部品の量の前後の単位が違う(120ms と 1.2s)のを check が知らせない")
+  if (metricTrend({ after: "¥120k" }) !== 0 || metricTrend({ before: "多い", after: "少ない" }) !== 0) fail("片方だけ・読めない量に良し悪しの色を付ける")
 }
 
 // 前の種類の名前(r2・d1・kv)で書いたデータも通り、今の名前で読まれる(examples は今の名前で書くので、前の名前はここで確かめる)
@@ -3999,6 +4017,57 @@ const checkWriter = async () => {
   await ctx.close()
 }
 
+// 未決事項の案を数で比べる表(数は右揃え・桁区切り、良い向きの項目はいちばん良い値を強調)と、構成図の部品の量の変更前後
+// (後の値を良し悪しの色で出し、箱に入らなければ折り返して箱を縦に伸ばす)。見本は部品カタログの Q-9 と「部品の量の変更前後」の図
+const checkMetrics = async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" })
+  const page = await ctx.newPage()
+  const fail = (m) => failures.push(`[metric] ${m}`)
+  await page.goto(base + "catalog.html")
+  const table = page.locator('main article [data-ref="Q-9"] [data-option-table]').first()
+  if (!(await table.waitFor({ timeout: 10000 }).then(() => true, () => false))) fail("metrics を書いた未決事項(Q-9)のカードに、案を比べる表が出ない")
+  else {
+    const t = await table.evaluate((e) => {
+      const row = (n) => [...e.querySelectorAll(`[data-metric-row="${n}"] td`)].slice(1)
+      return {
+        heads: e.querySelectorAll("[data-option-head]").length,
+        cost: row("月額").map((c) => c.textContent),
+        align: row("月額").map((c) => getComputedStyle(c).textAlign),
+        bestCost: row("月額").map((c) => c.dataset.best !== undefined),
+        bestRate: row("処理量").map((c) => c.dataset.best !== undefined),
+        bestWork: row("工数").map((c) => c.dataset.best !== undefined),
+        listed: [...e.closest('[data-ref="Q-9"]').querySelectorAll("li[data-option]")].map((li) => li.dataset.option),
+      }
+    })
+    if (t.heads !== 3) fail(`案を比べる表の列が案の数(3)でない(${t.heads})`)
+    if (t.cost[0] !== "1,280,000") fail(`案を比べる表の数が桁区切りで出ない(${t.cost[0]})`)
+    if (!t.align.every((a) => a === "right")) fail(`案を比べる表の数が右揃えでない(${t.align.join(",")})`)
+    if (t.bestCost.join() !== "false,false,true") fail(`小さいほど良い項目(月額)で、いちばん小さい値だけが強調されない(${t.bestCost.join()})`)
+    if (t.bestWork.join() !== "true,false,false") fail(`良い向きを書かない項目(工数)が、小さいほど良いとして強調されない(${t.bestWork.join()})`)
+    if (t.listed.join() !== "recommend") fail(`表を出すとき、題だけの案が一覧に残るか、推す案が消える(${t.listed.join() || "なし"})`)
+    if (t.bestRate.join() !== "false,true,true") fail(`大きいほど良い項目(処理量)で、並んだいちばん大きい値の両方が強調されない(${t.bestRate.join()})`)
+  }
+  const box = (id) => page.locator(`main [data-ref="${id}"]:has([data-metric])`).first()
+  if (!(await box("api").waitFor({ timeout: 10000 }).then(() => true, () => false))) fail("metric を書いた部品の箱に、量の行が出ない")
+  else {
+    const read = (id) => box(id).evaluate((b) => {
+      const m = b.querySelector("[data-metric]")
+      const after = m.querySelector("[data-metric-after]")
+      return { text: m.textContent, trend: m.dataset.trend, lines: m.children.length, after: after?.textContent, color: after && getComputedStyle(after).color, fits: m.scrollWidth <= m.clientWidth + 1 && m.getBoundingClientRect().bottom <= b.getBoundingClientRect().bottom + 1 && m.getBoundingClientRect().right <= b.getBoundingClientRect().right + 1 }
+    })
+    const api = await read("api")
+    const nat = await read("nat")
+    const cache = await read("cache")
+    if (api.text !== "月額 ¥320k → ¥120k" || api.after !== "¥120k") fail(`部品の量が「月額 ¥320k → ¥120k」と出ない(${api.text})`)
+    if (api.trend !== "1" || nat.trend !== "-1" || cache.trend !== "0") fail(`量の良し悪しが、減った費用・増えた費用・片方だけで 1・-1・0 にならない(${api.trend}・${nat.trend}・${cache.trend})`)
+    if (!api.color || api.color === nat.color) fail(`良くなった量と悪くなった量の後の値が同じ色(${api.color})`)
+    if (nat.lines < 2) fail("箱に入らない量の行が折り返さない")
+    if (/…/.test(nat.text) || !nat.text.endsWith("¥2,150,000")) fail(`箱に入らない量の行が省かれる(${nat.text})`)
+    for (const [id, r] of [["api", api], ["nat", nat], ["cache", cache]]) if (!r.fits) fail(`${id} の量の行が箱からはみ出す`)
+  }
+  await ctx.close()
+}
+
 // 確かめる組。同時に開くページを JOBS 個までにして、1つのブラウザの中で並べる。
 // 全部を一度に開くと、レンダラーが CPU を奪い合って1つずつの待ちが延び、負荷の高い機械では読み込みや操作が時間切れになる。
 // 組はおおよそ長くかかる順に並べる(長い組が最後に残って、ほかが空いたまま待たないように)。1つの組はなるべく 10 秒前後に収める
@@ -4028,6 +4097,7 @@ const jobs = [
   ["migration", checkMigration],
   ["infra", checkInfra],
   ["decide", checkDecide],
+  ["metric", checkMetrics],
   ["sso", checkSso],
   ["procedure", checkProcedure],
   ["api-migration", checkApiMigration],
