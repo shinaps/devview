@@ -105,6 +105,11 @@ const def = (c: Pick<Column, "name" | "type" | "key" | "ref" | "null">): Def => 
 /** 変更前の定義。before に書いた属性だけ差し替える(書いていない属性は変わっていない)。名前を変えた列は前の名前(renamedFrom)で出す */
 const beforeDef = (c: Column) => def({ ...c, ...c.before, name: c.renamedFrom ?? c.before?.name ?? c.name })
 type Kind = "-" | "+" | " "
+/** 名前を変えた列(変更前の名前が今と違う)。左右の箱では、変更後の側の名前の横に前の名前を出す */
+const renamedCol = (c: Column) => c.change === "modified" && !!c.renamedFrom && c.renamedFrom !== c.name
+const renamedText = (c: Column) => `← ${c.renamedFrom}`
+/** 名前と前の名前の間 */
+const RENAMED_GAP = rem(0.375)
 /** 列の行の左右。同じ列は同じ行に、片側にしかない列の反対側は空き行にする(ファイルの差分の左右表示と同じ) */
 function sides(c: Column, table?: Table["change"]) {
   const left = table === "new" || c.change === "new" ? undefined : c.change === "modified" ? beforeDef(c) : def(c)
@@ -168,7 +173,12 @@ async function layout(tables: Table[], rels: Rel[], aim: Aim, stores: Map<string
         const defs = t.columns.flatMap((c) => [def(c), beforeDef(c)])
         const composite = primaryKey(t).length > 1 || compositeBefore(t)
         keyW = Math.max(0, ...defs.map((d) => (d.keys ? textWidth(d.keys.split(" ").map((k) => keyLabel(k, composite)).join(" "), FONT.fine, 600, true) + rem(0.25) : 0)))
-        nameW = Math.max(0, ...defs.map((d) => textWidth(d.name, FONT.sm, 500, true) + rem(0.25)))
+        nameW = Math.max(
+          0,
+          ...defs.map((d) => textWidth(d.name, FONT.sm, 500, true) + rem(0.25)),
+          // 名前を変えた列は、今の側の名前の横に前の名前(← is_confirmed)を出すので、その分も入れる
+          ...t.columns.filter(renamedCol).map((c) => textWidth(c.name, FONT.sm, 500, true) + RENAMED_GAP + textWidth(renamedText(c), FONT.fine, 400, true) + rem(0.25)),
+        )
         const typeW = Math.max(0, ...defs.map((d) => textWidth(d.type, FONT.sm, 400, true) + rem(0.5)))
         const half = Math.ceil(MARK + (keyW ? keyW + GAP : 0) + nameW + GAP + typeW + PAD)
         // 列の説明は片側(今の定義の側)の列名の頭にそろえて出す。片側の幅は説明のために少しだけ広げ、長い説明は折り返す
@@ -587,6 +597,12 @@ function SplitRows({ t, s, descX }: { t: Table; s: Split; descX: number }) {
             style={{ width: s.nameW }}
           >
             {words("name")}
+            {/* 左に前の名前・右に今の名前が並ぶだけだと、削除と追加に見える。指を置かなくても名前の変更と読めるよう、今の側に前の名前を添える */}
+            {side === "after" && renamedCol(c) && (
+              <span data-renamed-from className="text-fine font-normal text-muted-foreground" style={{ marginLeft: RENAMED_GAP }}>
+                {renamedText(c)}
+              </span>
+            )}
           </span>
           <span className="flex-none text-sm text-muted-foreground">{words("type")}</span>
         </div>
