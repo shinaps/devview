@@ -39,10 +39,12 @@ devview やこのスキルの問題に気づいたら、作業中のプロジェ
 
 - **読む順に書く。** 結論 → 決めてほしいこと → 理由 → 詳細。最初の数行だけ読めば、何を決めればよいかわかるようにする。最初の `# 題` が題名になる(データがあれば `feature.title`)。
 - **詰めるより分かりやすさ。** 読む人の理解を邪魔するもの(言わなくてもわかる説明・重複)は消し、理解に要るものはその情報に合った部品で見せる。量を減らすことも詰め込むことも目的にしない。
-- **短く。** 地の文は1ページで読み切れる長さ(check の目安は2500字。数えるのは囲み(```)の外の Markdown の空白以外の字で、表・見出し・箇条書きも入る。囲みの部品とコードは数えない)。細部は部品に任せる。
+- **短く。** 地の文は1ページで読み切れる長さ(check の目安は2500字。数えるのは囲み(```)の外の Markdown の空白以外の字で、表・見出し・箇条書きも入る。囲みの部品とコードは数えない。check は通った行に「地の文 N字(目安 2500)」と今の字数を出す)。細部は部品に任せる。
 - **推測と実測を混ぜない。** 推測や試算の数は値に「約」「試算」を付け、計算の元を補足か前提(`assumptions`)に書く。
 - **同じことを2度書かない。** 見るべき所・影響・API などの部品は、自分の題と理由と聞きたいことを持っている。埋め込む前後の見出しや地の文で、それを言い換えない。地の文に書くのは、部品にないこと(部品どうしのつながり、どの順に・何に注目して読むか)だけ。見出しは話題の切れ目に置き、部品1つごとには付けない。データでも、題(`title`)は何が起きているか、`why` は何に効くか、`ask` は決めてほしいことだけを書き、互いに繰り返さない。
 - **1つの話題に1つの部品。** 同じ情報を図と表の両方で見せない。その話にいちばん合う部品を1つ選び、読む人の目の行き来を減らす。
+- **案や状態を比べる部品の選び方。** 人に決めてもらう案は `questions` の `options`(長所・短所・推す案が並ぶ)。3つ以上の観点で並べて比べる一覧(方式・製品・段階の比較など)は表。2つの状態(変更前と変更後、直す前と後)を左右に見せるのは `compare`。決めてもらう案を表にも書き写さない。
+- **影響のカードと表の選び方。** 既存のデータ・ほかの処理・費用・体験に波及し、戻せるかや範囲を判断してほしいことは `impacts`。障害の種類ごとの振る舞い(再送の間隔・回数・DLQ に送る条件など)のように、同じ観点で何行も並ぶ仕様は表。
 - **意味を書き、見せ方は任せる。** データには何があるか・何が変わるか・何を決めてほしいかを書く。図の向き・左右の分け方・配置・大きさは devview がデータと表示する場所から決めるので、指定しない。
 - **見落とすと困ることは本文に。** 吹き出しや再生、図の端の小さな字だけに置かない。判断を左右することは地の文か囲み(`> [!WARNING]` など)にも書く。
 - **文書だけで全部わかるように書く。** 部品は詳しい中身を最初から全部出し、押して開く所はない。判断に要る詳細は、読む流れの中でその話をしている所に部品として置く(後ろの一覧や別の場所に追いやらない)。
@@ -78,9 +80,9 @@ devview やこのスキルの問題に気づいたら、作業中のプロジェ
 - 状態遷移図 `` ```states `` の中に `待機 -> 処理中: きっかけ` の行
 - ファイルツリー `` ```tree `` の中に2文字ずつ字下げしたパス(フォルダは `/` で終える)。名前の後ろに `+` `~` `-`(新規・変更・削除)と説明
 - 数値 `` ```stats `` の中に `1.8s | 説明 | 補足 | bad` の行(良し悪しは `good` / `bad` / `warn`。良し悪しを付けない行は4つ目を省く)
-- 時系列グラフ `` ```chart `` の1行目に `時刻 | 系列 | 系列`、続けて `09:00 | 0.2 | 0.1` の行。`= 1 | しきい値` で横線、`@ 09:10 | 出来事` で縦線、`@ 09:10..09:40 | 障害の時間帯` で範囲に網、値を `9.0 [8.6..9.4]` と書けば信頼区間の帯(縦軸は1本。値の範囲に合わせ 0 からは始めない。1列目が時刻・日付なら横軸は間隔どおり。単位が違えば別のグラフに。桁の離れた系列は自動で別のグラフに分かれる。共通の単位は系列名の末尾に `(万円)` のように書けば軸に1回出る)。分かれたとき、しきい値は値の桁の合うグラフに引くので、どの系列のものかを `= 5 | 5xx のアラート | 5xx の割合` と3つ目に書けばその系列のグラフに引く。出来事の縦線と範囲の網は分かれた全グラフに引く(名前は一番上だけ)
+- 時系列グラフ `` ```chart `` の1行目に `時刻 | 系列 | 系列`、続けて `09:00 | 0.2 | 0.1` の行。`= 1 | しきい値` で横線、`@ 09:10 | 出来事` で縦線、`@ 09:10..09:40 | 障害の時間帯` で範囲に網、値を `9.0 [8.6..9.4]` と書けば信頼区間の帯(縦軸は1本。値の範囲に合わせ 0 からは始めない。1列目が時刻・日付なら横軸は間隔どおり。単位が違えば別のグラフに。桁の離れた系列は自動で別のグラフに分かれる。共通の単位は系列名の末尾に `(万円)` のように書けば軸に1回出る)。分かれたとき、しきい値は値の桁の合うグラフに引くので、どの系列のものかを `= 5 | 5xx のアラート | 5xx の割合` と3つ目に書けばその系列のグラフに引く。出来事の縦線と範囲の網は分かれた全グラフに引く(名前は一番上だけ)。値のないセルは空(か `-`)にすると、その点を描かずに線を切る。系列名に `(見込み)` を付けた系列(`売上(見込み)(万円)` など)は破線で描き、印を外して同じ名前の系列(`売上(万円)`)があれば同じ色にする。実績と見込みを1本の線の続きに見せるときは、実績の列は見込みの所を空に、見込みの列は実績の最後の行から値を書く
 - トレース `` ```trace `` の中に `区間 | 始まり | 長さ | slow` の行(2文字の字下げで入れ子)。数は ms で、`90s`・`7min` と単位を付けてもよい(表示は長さに合わせて ms・s・min)。直す前と後のように2つのリクエストを比べるときは、1つの `trace` に字下げなしの根を2つ並べる(`直す前 GET /orders | 0 | 4200` の下に区間、続けて `直した後 GET /orders | 0 | 380` の下に区間)。同じ時間の軸に載るので、長さの違いがそのまま棒の長さで比べられる(`compare` の左右に別々の `trace` を置くと、軸の目盛りが左右で違い、棒の長さを比べられない)
-- 表のセルに記号1つ(`✓` `✗` `△`)だけ書くと色が付く(権限・網羅の表に)。`済み` / `作業中` / `未着手` / `決定待ち` だけを書くと色つきのピルになる(対策・対応の表の状態に)。セルでも `[[ID]]` のチップが使える
+- 表のセルに記号1つ(`✓` `✗` `△` `—`)だけ書くと色が付く(権限・網羅の表に)。`✓` はあり(緑)、`✗` はなし(赤)、`△` は一部(橙)、`—` は当てはまらない(灰色)。拒否されて安全な所や対象外の所を `✗` にすると危ない所と同じ赤に見えるので、`—` にする。`済み` / `作業中` / `未着手` / `決定待ち` だけを書くと色つきのピルになる(対策・対応の表の状態に)。セルでも `[[ID]]` のチップが使える
 - 左右の比較 `` ```compare 変更前 | 変更後 `` の中を `---` の行で左右に分ける(中身は Markdown)。左右に `trace`・`chart`・`stats`・`states`・`tree`・`timeline`・コードの囲みも置ける。そのときは外側を4つの `` ` `` で囲む(`` ````compare 変更前 | 変更後 `` 〜 ` ```` `)。構成図・ER図・要素のカード・一覧・差分は幅が足りないので、比較の外に置く
 - 差分 `` ```diff path/to/file.ts:58 `` の中に unified 形式の差分。左右に並べて出す。秘密の値は伏せる
 - ほかの言語の囲みは、その言語で色を付けたコードとして出す(API の例は `json`、コマンドは `sh`)
@@ -97,7 +99,7 @@ devview やこのスキルの問題に気づいたら、作業中のプロジェ
 - 構成図の `change` は、箱の縁の色とピルで出る: 新規は緑の縁と「新規」、変更は橙の縁と「変更」、削除は赤い破線の縁・灰色の地と「削除」。つながりは削除だけが赤い細かい破線(ラベルに取り消し線)で、新規・変更のつながりは見た目が変わらない(つなぐ部品の `change` で示す)。非同期(`async`)は長い破線
 - 同じ形の部品が N 個あるとき(5つの業務システムなど)は、1つの部品に `count: 5` を書く(名前に「×5」が付いた1つの箱になる)
 
-データに書いたのに文書に出てこない要素と、チップだけで部品を置いていない要素は check が知らせる。
+データに書いたのに文書に出てこない要素と、チップだけで部品を置いていない要素は check が知らせる。部品・ゾーンは文書に出てこなくてよいが、チップで名指ししたのに文書のどの図にも描かれていなければ知らせる(データの構成図が1つあれば全部の部品が描かれる。構成図がなければ、置いたフローの参加者と置いた API の処理がたどる部品だけ)。
 
 ## データの書き方
 
@@ -111,6 +113,7 @@ devview やこのスキルの問題に気づいたら、作業中のプロジェ
 
 - `review.focus`(見るべき所)は、人が判断すべき所だけを大事な順に。観点は `aspect`。判断の要らない変更は `review.omitted` に1文でまとめる。設計の `impacts` にない影響がコードにあれば `aspect: "impact"` で出し、受け入れるかを `ask` で聞く。
 - `code` には、その判断で照らす箇所を読む順にすべて並べる(食い違うと壊れる定義や使う側も)。各箇所は `path`・`line` と、要る部分だけの `diff`。ファイルの中身は HTML に入らず、`diff` だけが書いたまま入るので、秘密の値は伏せる(本物の `.env` の差分は check が知らせる)。
+- 設計の文書がない(実装だけを見せる)ときも、照合の元は同じデータに書く。作ったものを要素(部品・API・テーブル・ストーリーなど)として `change` 付きで書き、その要素に `review.items` を付ける。元にした要件(イシューや依頼の受け入れ条件)はストーリーの `acceptance` に書き、照合の `note` にどう確かめたかを書く。設計がないことは本文の冒頭に1文で書く。
 - `review.items` は、新規・変更・削除の要素とストーリーに1件ずつ `ok` / `diff`(設計と違う)/ `missing`(未実装・削除が残っている)。`diff` と `missing` には `note` と `code`。`ok` でも、測った値など確かめた根拠があれば `note` に書く(一覧にその行が出る)。設計は書き換えず、違いを受け入れると決まってから直す。
 
 ### セクション早見表
@@ -150,6 +153,7 @@ devview やこのスキルの問題に気づいたら、作業中のプロジェ
 - `kind` は役割で選ぶ(アイコンと色だけに効く。サービス名は `service` か `tech` に)。どのクラウドでも役割の近いものを選ぶ: `client`(アプリ)・`worker`(サーバー・関数・コンテナ)・`storage`(オブジェクトストレージ)・`db`(DB)・`cache`(キーバリュー・キャッシュ)・`queue`(キュー)・`durable-object`(状態を持つ実行単位)・`postgres`(DB)・`ai`(モデルの API)・`file`(リポジトリ内のファイル)・`cli`(CLI)・`browser`(Web)・`agent`(AI エージェント)・`external`(外部サービス)・`cdn`(CDN・配信)・`gateway`(ロードバランサー・API ゲートウェイ)・`warehouse`(分析・データウェアハウス)・`secret`(秘密の値の保管)・`stream`(イベントストリーム(Kafka など))・`idp`(認証・ID プロバイダ)・`monitor`(監視・ログ・ダッシュボード)。
 - `service`(クラウドのサービス)に書ける値。クラウドごとに、サービスと合う `kind`: Google Cloudは `gcp/cloud-run`(worker)・`gcp/cloud-functions`(worker)・`gcp/gke`(worker)・`gcp/compute-engine`(worker)・`gcp/app-engine`(worker)・`gcp/cloud-storage`(storage)・`gcp/cloud-sql`(postgres)・`gcp/alloydb`(postgres)・`gcp/spanner`(db)・`gcp/firestore`(db)・`gcp/bigtable`(cache)・`gcp/memorystore`(cache)・`gcp/pubsub`(queue)・`gcp/cloud-tasks`(queue)・`gcp/bigquery`(warehouse)・`gcp/vertex-ai`(ai)・`gcp/cloud-cdn`(cdn)・`gcp/load-balancing`(gateway)・`gcp/api-gateway`(gateway)・`gcp/secret-manager`(secret)・`gcp/managed-kafka`(stream)・`gcp/identity-platform`(idp)・`gcp/cloud-monitoring`(monitor)・`gcp/cloud-logging`(monitor)・`gcp/looker-studio`(monitor)。AWSは `aws/lambda`(worker)・`aws/ecs`(worker)・`aws/fargate`(worker)・`aws/eks`(worker)・`aws/ec2`(worker)・`aws/step-functions`(worker)・`aws/s3`(storage)・`aws/rds`(postgres)・`aws/aurora`(postgres)・`aws/dynamodb`(db)・`aws/elasticache`(cache)・`aws/sqs`(queue)・`aws/sns`(queue)・`aws/eventbridge`(queue)・`aws/kinesis`(queue)・`aws/redshift`(warehouse)・`aws/athena`(warehouse)・`aws/bedrock`(ai)・`aws/cloudfront`(cdn)・`aws/elb`(gateway)・`aws/api-gateway`(gateway)・`aws/secrets-manager`(secret)・`aws/msk`(stream)・`aws/cognito`(idp)・`aws/cloudwatch`(monitor)・`aws/quicksight`(monitor)。Azureは `azure/functions`(worker)・`azure/app-service`(worker)・`azure/container-apps`(worker)・`azure/aks`(worker)・`azure/blob-storage`(storage)・`azure/sql-database`(postgres)・`azure/cosmos-db`(db)・`azure/cache-for-redis`(cache)・`azure/service-bus`(queue)・`azure/event-hubs`(queue)・`azure/synapse`(warehouse)・`azure/openai`(ai)・`azure/front-door`(cdn)・`azure/application-gateway`(gateway)・`azure/key-vault`(secret)・`azure/entra-id`(idp)・`azure/monitor`(monitor)。Cloudflareは `cloudflare/workers`(worker)・`cloudflare/pages`(worker)・`cloudflare/containers`(worker)・`cloudflare/workflows`(worker)・`cloudflare/r2`(storage)・`cloudflare/d1`(db)・`cloudflare/kv`(cache)・`cloudflare/durable-objects`(durable-object)・`cloudflare/queues`(queue)・`cloudflare/hyperdrive`(gateway)・`cloudflare/vectorize`(db)・`cloudflare/workers-ai`(ai)・`cloudflare/ai-gateway`(gateway)・`cloudflare/analytics-engine`(warehouse)・`cloudflare/cdn`(cdn)・`cloudflare/secrets-store`(secret)。一覧にないサービスは `tech` に名前だけ書く。
 <!-- 早見表ここまで -->
+- 部品・ゾーンの `id`、テーブル・バケットの `name`、ストーリー・フロー・API・判断・影響・未決事項の `id` は1つの名前空間で、重ねられない(文の中の `[[orders]]` がどれか決まらないため)。部品 `orders` とテーブル `orders` は並べられないので、部品を `orders-api`・`orders-db` のように役割で分ける。
 - ストレージ・DB・キューなどのリソースは1つずつ部品にする。
 - 自前の Kafka は `kind: "stream"`・`tech: "Kafka"`(マネージドなら `service` に `aws/msk`・`gcp/managed-kafka`)。IdP は `idp`、監視・ログ・ダッシュボードは `monitor`。
 - クラウドのリソースには `service`(早見表の一覧から)を書く。一覧にないサービスは `tech` に名前だけ書く。公式アイコンは `icon` に書かない。利用者が `devview icons` で取得してあれば、`service`(ゾーンは `service` か `provider`)から自動で出る。Azure の取得には規約への同意が要るので、エージェントは `--accept azure` を付けず、利用者に任せる。

@@ -763,6 +763,13 @@ export type Chart = { x: string; series: string[]; rows: ChartRow[]; limits: Cha
 /** 系列名の末尾の括弧書き(単位)。全角・半角どちらの括弧も読む */
 export const SERIES_UNIT = /\s*[(（]([^()（）]+)[)）]\s*$/
 /**
+ * 見込み(予測・計画)の系列の印。系列名に「(見込み)」を書くと破線で描き、同じ名前の実績の系列と同じ色にする
+ * (実績と見込みを1本の線の続きとして読ませ、どこからが見込みかを線の種類で分ける)。単位の括弧書きの前後どちらに書いてもよい
+ */
+export const SERIES_FORECAST = /\s*[(（]見込み[)）]/
+/** 系列名から見込みの印を外したもの(単位は残す) */
+export const seriesPlain = (s: string) => s.replace(SERIES_FORECAST, "").trim()
+/**
  * しきい値に書いた系列が、見出しの何番目の系列か(なければ -1)。単位の括弧書きは省いて書いてよい
  * (見出しが「5xx の割合(%)」でも、書き手は「5xx の割合」と書きがちなので)
  */
@@ -849,7 +856,9 @@ function parseChart(body: string[]): { chart: Chart; bad: number[] } {
         const hi = m && num(m[3])
         return lo === null || hi === null || lo === undefined || hi === undefined ? null : [lo, hi]
       })
-      if (values.every((v) => v === null) || parts.some((m, i) => m && !bands[i])) bad.push(k)
+      // 空のセル(と「-」だけのセル)は「値がない」(線を切る。実績と見込みの続きなど)。それ以外で数として読めないセルは書き間違いなので知らせる
+      const unread = chart.series.some((_, i) => values[i] === null && !/^[-–—―]?$/.test((cells[i + 1] ?? "").trim()))
+      if (values.every((v) => v === null) || unread || parts.some((m, i) => m && !bands[i])) bad.push(k)
       chart.rows.push({ at: cells[0], values, ...(bands.some(Boolean) ? { bands } : {}) })
     }
   })
@@ -1139,6 +1148,20 @@ function docMentions(spec: Spec, blocks = parseDoc(spec.doc ?? ""), chips = true
 }
 
 /**
+ * 文書のどこかの図に描かれる部品・ゾーン。データの構成図は強調の有無にかかわらず全体を描くので、1つあれば全部。
+ * 構成図がなくても、置いたフローの参加者と、置いた API の処理がたどる部品は、その手順図に描かれる
+ */
+function drawnComponents(spec: Spec, blocks: DocBlock[], placed: Set<string>): Set<string> {
+  const comps = new Set([...spec.components.map((c) => c.id), ...spec.zones.map((z) => z.id)])
+  const arch = allBlocks(blocks).some((b) => (b.type === "arch" && !b.inline) || (b.type === "embed" && b.ids.some((id) => comps.has(id))))
+  if (arch) return comps
+  return new Set([
+    ...spec.flows.filter((f) => placed.has(f.id)).flatMap((f) => f.participants),
+    ...spec.endpoints.filter((e) => placed.has(e.id)).flatMap((e) => [...endpointLinks(e).components]),
+  ])
+}
+
+/**
  * スキーマにない項目を拾う。スキーマは知らない項目を黙って捨てるので、綴りを間違えた項目(storys など)がビューアから消えたことに気づけない。
  * 読んだ元のデータと検証後のデータを並べてたどり、検証後に残らなかったキーを注意として返す。
  */
@@ -1171,7 +1194,15 @@ const MAX_FOCUS = 7
 /** 差分は判断に要る部分だけ。1か所がこれより長いと、要点を探す手間が増える */
 const MAX_DIFF_LINES = 40
 /** 文書の地の文(ブロックを除く)の上限。1ページで読み切れる長さに収め、細部は埋め込んだ部品に任せる */
-const MAX_DOC_CHARS = 2500
+export const MAX_DOC_CHARS = 2500
+
+/**
+ * 文書の地の文の字数。囲み(```)の外の Markdown の空白以外の字で、表・見出し・箇条書きも入る。囲みの部品とコードは数えない。
+ * check の注意と、check の成功の行に出す字数(目安にどれだけ近いかを書き手が知れるように)を同じ数え方にする
+ */
+export function docProse(doc: string, blocks = parseDoc(doc)): number {
+  return blocks.reduce((n, b) => n + (b.type === "md" ? b.text.replace(/\s/g, "").length : 0), 0)
+}
 
 /**
  * 文書の中にその場で書いた構成図(```devview の中身の JSON: zones・components・connections)を読む。
@@ -1212,7 +1243,11 @@ export function validate(raw: unknown): Validation {
   const seen = new Map<string, string>()
   for (const x of elements(spec)) {
     const prev = seen.get(x.id)
-    if (prev) errors.push({ path: `${x.path}.${x.key}`, message: `ID "${x.id}" が ${prev} と重複しています(参照先が決まらないので、別の名前にしてください)` })
+    if (prev)
+      errors.push({
+        path: `${x.path}.${x.key}`,
+        message: `ID "${x.id}" が ${prev} と重複しています。部品・ゾーンの id、テーブル・バケットの name、ストーリー・フロー・API・判断・影響・未決事項の id は同じ名前空間なので(文の中の [[${x.id}]] がどれか決まらない)、どちらかを別の名前にしてください`,
+      })
     else seen.set(x.id, x.path)
   }
 
@@ -1460,7 +1495,7 @@ export function validate(raw: unknown): Validation {
       }
       if (b.type === "chart") {
         need(b.chart.series.length > 0 && b.chart.rows.length > 1, at, "```chart の1行目に「時刻 | 系列」の見出し、続けて「時刻 | 値」の行を2行以上書いてください")
-        b.bad.forEach((k) => warnings.push({ path: `文書 ${b.line + k + 1} 行目`, message: "グラフの行の値が数として読めません" }))
+        b.bad.forEach((k) => warnings.push({ path: `文書 ${b.line + k + 1} 行目`, message: "グラフの行の値が数として読めません(値のない所はセルを空にすれば、その点を描かずに線を切ります)" }))
         b.chart.events.forEach((e) => chartPos(b.chart, e.at) >= 0 || warnings.push({ path: at, message: `出来事の時刻 "${e.at}" が、グラフの行の時刻の範囲にありません(読めないか、最初の行より前・最後の行より後)` }))
         b.chart.rows.forEach((r) =>
           r.bands?.forEach((band, i) => {
@@ -1503,7 +1538,7 @@ export function validate(raw: unknown): Validation {
           if (!all.has(t) && !focusIds.has(t) && !matchHeading(heads, t))
             warnings.push({ path: `文書 ${b.line} 行目`, message: `リンクの行き先 "#${t}" が、要素の ID にも見出しにもありません(見出しへは、見出しの id(例: 手順-a)か、見出しの文字を空白・記号なしで書きます)` })
         }
-    const prose = blocks.reduce((n, b) => n + (b.type === "md" ? b.text.replace(/\s/g, "").length : 0), 0)
+    const prose = docProse(spec.doc, blocks)
     // 本文の「手順 N」は、フローの手順の数を超えない(再生の番号や図の線のラベルと照らして読まれるので、ずれると辿れない)
     const most = Math.max(0, ...spec.flows.map((f) => flowScenes(f.steps).scenes.length))
     if (spec.flows.length)
@@ -1517,9 +1552,15 @@ export function validate(raw: unknown): Validation {
     const shown = docMentions(spec, blocks)
     // 文書だけで全部わかるように、詳しい中身は押して開かせず、部品として文書に置く。[[ID]] のチップは名前だけなので、それだけでは中身が出ない
     const placed = docMentions(spec, blocks, false)
-    // 部品・ゾーンは構成図やフローの材料なので、文書に名指しで出てこなくてよい
+    // 部品・ゾーンは構成図やフローの材料なので、文書に名指しで出てこなくてよい。
+    // ただしチップで名指ししたのにどの図にも描かれていなければ、ほかの要素と同じく知らせる(名前だけで、どこにあるか見せられない)
+    const drawn = drawnComponents(spec, blocks, placed)
     for (const x of elements(spec)) {
-      if (x.kind === "component" || x.kind === "zone") continue
+      if (x.kind === "component" || x.kind === "zone") {
+        if (shown.has(x.id) && !drawn.has(x.id))
+          warnings.push({ path: x.path, message: `${x.id} は [[${x.id}]] で名前が出るだけで、文書のどの図にも描かれていません。構成図(\`\`\`devview components か \`\`\`devview ${x.id})を置いてください` })
+        continue
+      }
       if (!shown.has(x.id)) warnings.push({ path: x.path, message: `${x.id} は文書に出てきません。文書に置くか、データから消してください` })
       else if (!placed.has(x.id)) warnings.push({ path: x.path, message: `${x.id} は [[${x.id}]] で名前が出るだけで、中身が文書にありません。読む流れの所に \`\`\`devview ${x.id} で置いてください` })
     }

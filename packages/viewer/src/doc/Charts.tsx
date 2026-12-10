@@ -1,4 +1,4 @@
-import { chartPos, chartTimes, limitSeries, type Chart, type ChartRow, type Span } from "@shinaps/devview-schema"
+import { chartPos, chartTimes, limitSeries, SERIES_FORECAST, SERIES_UNIT, seriesPlain, type Chart, type ChartRow, type Span } from "@shinaps/devview-schema"
 import { useLayoutEffect, useRef, useState } from "react"
 import { useOverlayHeight } from "@/lib/overlay"
 import { FONT, rem, cssWidth, textWidth, useFontsVersion } from "../lib/measure"
@@ -22,8 +22,6 @@ const LIMIT_GAP = 3
  * 2本の縦軸(二軸)にはしない(どちらの線がどちらの軸か読み違えやすく、軸の取り方しだいで交差や傾きを作れてしまう)
  */
 const SPLIT = 3
-/** 系列名の末尾の括弧書き(単位)。全角・半角どちらの括弧も読む */
-const UNIT = /\s*[(（]([^()（）]+)[)）]\s*$/
 
 /** 目盛りを 1・2・5 の切りのよい間隔で4〜6本にする */
 function ticks(lo: number, hi: number) {
@@ -42,11 +40,27 @@ function ticks(lo: number, hi: number) {
 
 const fmt = (v: number) => (Math.abs(v) >= 1000 ? v.toLocaleString("ja-JP") : String(+v.toFixed(3)))
 
-/** 全系列の名前の末尾に同じ括弧書きがあれば、それを単位として名前から外す(凡例に同じ単位を系列の数だけ並べないため) */
+/**
+ * 全系列の名前の末尾に同じ括弧書きがあれば、それを単位として名前から外す(凡例に同じ単位を系列の数だけ並べないため)。
+ * 見込みの印「(見込み)」は単位として読まない(「売上(万円)」と「売上(見込み)(万円)」の単位は どちらも万円)
+ */
 function splitUnit(series: string[]) {
-  const units = series.map((s) => UNIT.exec(s)?.[1].trim())
+  const plain = series.map(seriesPlain)
+  const units = plain.map((s) => SERIES_UNIT.exec(s)?.[1].trim())
   const unit = series.length > 1 && units[0] && units.every((u) => u === units[0]) ? units[0] : ""
-  return { unit, names: unit ? series.map((s) => s.replace(UNIT, "")) : series }
+  return { unit, names: unit ? plain.map((s, i) => s.replace(SERIES_UNIT, "") + (SERIES_FORECAST.test(series[i]) ? "(見込み)" : "")) : series }
+}
+
+/**
+ * 系列ごとの色と、見込み(破線)か。見込みの系列は、印を外すと同じ名前になる実績の系列と同じ色にする
+ * (実績から見込みへ1本の線が続いて見え、どこからが見込みかを破線で読ませる)。実績の系列がなければ自分の順の色
+ */
+function seriesLooks(series: string[]) {
+  const forecast = series.map((s) => SERIES_FORECAST.test(s))
+  return series.map((s, i) => {
+    const actual = forecast[i] ? series.findIndex((t, j) => !forecast[j] && t.trim() === seriesPlain(s)) : -1
+    return { color: SERIES[actual >= 0 ? actual : i], dashed: forecast[i] }
+  })
 }
 
 /**
@@ -99,6 +113,7 @@ export function LineChart({ chart }: { chart: Chart }) {
   const overlay = useOverlayHeight()
   const series = chart.series.slice(0, SERIES.length)
   const { unit, names } = splitUnit(series)
+  const looks = seriesLooks(series)
   const n = chart.rows.length
   const { peak, groups } = groupSeries(chart, series.length)
   const split = groups.length > 1
@@ -333,7 +348,12 @@ export function LineChart({ chart }: { chart: Chart }) {
       </text>
     </g>
   )
-  const swatch = (s: number) => <span className="h-0.5 w-4 rounded-full" style={{ background: SERIES[s] }} aria-hidden="true" />
+  const swatch = (s: number) =>
+    looks[s].dashed ? (
+      <span className="w-4 border-t-2 border-dashed" style={{ borderColor: looks[s].color }} aria-hidden="true" />
+    ) : (
+      <span className="h-0.5 w-4 rounded-full" style={{ background: looks[s].color }} aria-hidden="true" />
+    )
   return (
     <figure className="rounded-xl border border-line bg-panel px-4 pt-3 pb-2">
       <div ref={box} className="flex flex-col gap-3" onMouseLeave={() => setHover(null)}>
@@ -412,11 +432,22 @@ export function LineChart({ chart }: { chart: Chart }) {
                   ))}
                 {members.map((s) => {
                   const d = band(s)
-                  return d ? <path key={s} data-chart-band d={d} fill={SERIES[s]} fillOpacity={0.18} stroke={SERIES[s]} strokeOpacity={0.35} strokeWidth={1} /> : null
+                  return d ? <path key={s} data-chart-band d={d} fill={looks[s].color} fillOpacity={0.18} stroke={looks[s].color} strokeOpacity={0.35} strokeWidth={1} /> : null
                 })}
                 {limits.filter((l) => l.under).map(limitLabel)}
                 {members.map((s) => (
-                  <path key={s} d={line(s)} fill="none" stroke={SERIES[s]} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
+                  <path
+                    key={s}
+                    data-chart-line={series[s]}
+                    data-chart-forecast={looks[s].dashed || undefined}
+                    d={line(s)}
+                    fill="none"
+                    stroke={looks[s].color}
+                    strokeWidth={2}
+                    strokeDasharray={looks[s].dashed ? "6 5" : undefined}
+                    strokeLinejoin="round"
+                    strokeLinecap="round"
+                  />
                 ))}
                 {/* しきい値の線は折れ線の後に描く(系列がしきい値と同じ値のとき、先に描くと線に隠れて見分けられない。破線なので、間から系列の線も見える) */}
                 {limits.map((l) => (
@@ -429,7 +460,7 @@ export function LineChart({ chart }: { chart: Chart }) {
                     <line x1={x(hover.i)} x2={x(hover.i)} y1={M.top} y2={h - M.bottom} className="stroke-line-2" strokeWidth={1} />
                     {members.map((s) => {
                       const v = chart.rows[hover.i].values[s]
-                      return v === null ? null : <circle key={s} cx={x(hover.i)} cy={y(v)} r={4.5} fill={SERIES[s]} className="stroke-panel" strokeWidth={2} />
+                      return v === null ? null : <circle key={s} cx={x(hover.i)} cy={y(v)} r={4.5} fill={looks[s].color} className="stroke-panel" strokeWidth={2} />
                     })}
                   </g>
                 )}
@@ -448,7 +479,7 @@ export function LineChart({ chart }: { chart: Chart }) {
                         const v = chart.rows[hover.i].values[s]
                         return (
                           <div key={s} className="flex items-center gap-1.5 tabular-nums">
-                            <span className="size-2 rounded-full" style={{ background: SERIES[s] }} aria-hidden="true" />
+                            <span className="size-2 rounded-full" style={{ background: looks[s].color }} aria-hidden="true" />
                             {names[s]}: {v === null ? "–" : `${v}${unit}`}
                             {chart.rows[hover.i].bands?.[s] && <span className="text-tip-ink/70">[{chart.rows[hover.i].bands![s]!.join("..")}]</span>}
                           </div>

@@ -4,7 +4,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realp
 import { basename, dirname, extname, join, relative, resolve } from "node:path"
 import { homedir } from "node:os"
 import { fileURLToPath } from "node:url"
-import { allBlocks, fencePath, parseDoc, specCodes, validate, type Spec, type Validation } from "@shinaps/devview-schema"
+import { allBlocks, docProse, fencePath, MAX_DOC_CHARS, parseDoc, specCodes, validate, type Spec, type Validation } from "@shinaps/devview-schema"
 import { grammarsFor, langsFor } from "./highlight.js"
 import { downloadIcons, iconsFor } from "./icons.js"
 
@@ -184,7 +184,9 @@ function check(targets: string[]): number {
     // 文書(.md)も一緒に確かめたことがわかるように、組になった文書の名前も出す
     const md = f.endsWith(".json") && existsSync(f.replace(/\.json$/, ".md")) ? ` + ${basename(f.replace(/\.json$/, ".md"))}` : ""
     const name = basename(f) + md
-    if (v.ok) console.log(`${c.green}✓${c.reset} ${name}${v.warnings.length ? ` ${c.yellow}(注意 ${v.warnings.length})${c.reset}` : ""}`)
+    // 地の文の字数は、目安にどれだけ近いかを書き手が知れるように、成功の行にも出す(数え方は check の注意と同じ)
+    const prose = v.spec?.doc?.trim() ? ` ${c.dim}地の文 ${docProse(v.spec.doc)}字(目安 ${MAX_DOC_CHARS})${c.reset}` : ""
+    if (v.ok) console.log(`${c.green}✓${c.reset} ${name}${prose}${v.warnings.length ? ` ${c.yellow}(注意 ${v.warnings.length})${c.reset}` : ""}`)
     else {
       bad++
       console.log(`${c.red}✗${c.reset} ${c.bold}${name}${c.reset}`)
