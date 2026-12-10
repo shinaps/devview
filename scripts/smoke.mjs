@@ -3151,6 +3151,22 @@ const checkLayout = async (shared) => {
       if (f.outline === "none") failures.push("[layout] 障害の部品を選んでも、フォーカスの輪郭線が出ない")
       if (f.z <= f.lz) failures.push(`[layout] 選んだ部品が線のラベルの層の下にある(部品 ${f.z}・ラベル ${f.lz})。説明の吹き出しにラベルが重なる`)
     }
+    // 大きく見る画面では、説明のない部品も含めてどの部品も選べ、Tab の順(DOM の順)は見た目の順(上から、同じ段は左から)。
+    // 選ぶと、指を置いたときと同じくほかの部品が薄くなる
+    const ord = await page.locator("[data-overlay] .react-flow").first().evaluate((f) => {
+      const ns = [...f.querySelectorAll(".react-flow__node-comp [data-ref]")]
+      const rs = ns.map((n) => n.getBoundingClientRect())
+      const bad = rs.findIndex((r, i) => i > 0 && (r.top < rs[i - 1].top - r.height / 2 || (Math.abs(r.top - rs[i - 1].top) <= r.height / 2 && r.left < rs[i - 1].left)))
+      return { all: ns.every((n) => n.getAttribute("tabindex") === "0" && n.getAttribute("role") === "group"), bad: bad < 0 ? "" : `${ns[bad - 1].dataset.ref} → ${ns[bad].dataset.ref}` }
+    })
+    if (!ord.all) failures.push("[layout] 大きく見た構成図で、選べない部品があるか、部品に role がない")
+    if (ord.bad) failures.push(`[layout] 大きく見た構成図の Tab の順が見た目の順と違う(${ord.bad})`)
+    const plain = page.locator("[data-overlay] .react-flow__node-comp [data-ref]:not([aria-description])").first()
+    if (await plain.count()) {
+      await plain.focus()
+      const dim = await until(() => page.locator("[data-overlay] .react-flow").first().evaluate((f) => [...f.querySelectorAll(".react-flow__node-comp [data-ref]")].some((n) => n.className.includes("opacity-45"))), 2000)
+      if (!dim) failures.push("[layout] 大きく見た構成図で、説明のない部品を選んでも線が強調されない")
+    }
     await page.keyboard.press("Escape")
     await until(() => page.locator("[data-overlay]").count().then((n) => n === 0), 3000)
   }

@@ -1412,8 +1412,10 @@ const CompNode = memo(function CompNode({ data }: NodeProps<Node<CompData>>) {
     <div
       aria-label={`${data.name}(${data.tech})`}
       aria-description={data.desc || undefined}
-      // 説明のある部品はキーボードでも選べ、選ぶと吹き出しが出る
-      tabIndex={data.desc && !thumb ? 0 : undefined}
+      // 大きく見る画面では、どの部品もキーボードで選べる。選ぶと、指を置いたときと同じくその部品の線が強調され、説明のある部品は吹き出しも出る
+      tabIndex={thumb ? undefined : 0}
+      role={thumb ? undefined : "group"}
+      aria-roledescription={thumb ? undefined : "部品"}
       className={cn(
         "group/comp relative flex flex-col justify-center rounded-lg outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary border border-line-2 bg-raised px-3 text-left transition-[border-color,box-shadow,opacity] duration-[120ms,120ms,160ms] hover:border-faint",
         data.change && NODE_CHANGE[data.change],
@@ -2420,6 +2422,11 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
       }
     }
     add(laid.out.children ?? [])
+    // 部品は見た目の順(上から、同じ段は左から)に並べ直す。React Flow は配列の順に DOM へ入れるので、Tab の順と読み上げの順がこれになる
+    //(ELK の子の順のままだと、ゾーンの入れ子の順に飛び、見た目の順と合わない)。ゾーンは中の部品より先に置く決まりなので先頭に残す
+    const at = (n: Node) => rects.get(n.id)!
+    const ordered = [...nodes.filter((n) => n.type === "zone"), ...nodes.filter((n) => n.type === "comp").sort((a, b) => (Math.abs(at(a).y - at(b).y) > NH / 2 ? at(a).y - at(b).y : at(a).x - at(b).x))]
+    nodes.splice(0, nodes.length, ...ordered)
     const edges: Edge<EdgeData>[] = spec.connections.flatMap((k, i) => {
       if (!comps.has(k.from) || !comps.has(k.to)) return []
       const state = !active ? "idle" : isOn(k) ? (still ? "idle" : "on") : "dim"
@@ -2489,6 +2496,12 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
       // 画像に写すときは、中身の範囲(余白込み)を等倍で全部入れ、凡例の分を下に足す(lib/capture)
       data-capture-box={laid ? `${laid.ext.x} ${laid.ext.y} ${laid.ext.w} ${laid.ext.h}` : undefined}
       data-capture-extra={FRAME_EXTRA}
+      // キーボードで部品(とその中の札)を選んだら、指を置いたときと同じくその部品の線を強調する
+      onFocus={(e) => {
+        const id = (e.target as HTMLElement).closest<HTMLElement>(".react-flow__node-comp")?.dataset.id
+        if (id) setHover({ node: id })
+      }}
+      onBlur={() => setHover(null)}
       className={cn("relative overflow-hidden", !thumb && "rounded-xl border border-line bg-panel", gliding && "[&_.react-flow__node]:transition-transform [&_.react-flow__node]:duration-300")}
       style={{ height, width: thumb && laid ? laid.ext.w : undefined }}
     >
