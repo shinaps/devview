@@ -223,3 +223,37 @@ export async function checkTableCards({ failures }, page) {
   if (!r.removed.length) fail("消した索引がない(確かめられない)")
   for (const x of r.removed) if (x.tag.includes("line-through") || x.name.includes("line-through") || !x.cols.includes("line-through")) fail(`消した索引の取り消し線が列の並びだけでない(札 ${x.tag}・名前 ${x.name}・列 ${x.cols})`)
 }
+
+/**
+ * 折れ線グラフ: しきい値のラベルは描く所の右の外の列に、値を入れて出す。3本以上の折れ線と積み上げの面は、同じ列に系列名を直接添える。
+ * 点の多い系列は印を付けない。範囲の網と信頼区間の縁は、データの線より目立たない
+ */
+export async function checkLineCharts({ failures }, page) {
+  const fail = (m) => failures.push(`[データ ${page.viewportSize().width}] ${m}`)
+  const r = await page.evaluate(() =>
+    ["line-chart", "line-chartstacked"].flatMap((k) => window.__section(k)).flatMap((e) => [...e.querySelectorAll("figure[data-chart-series]")]).map((fig) => {
+      const legend = fig.querySelector("[data-chart-legend]")?.textContent ?? ""
+      const out = []
+      for (const svg of fig.querySelectorAll("[data-chart-panel] svg")) {
+        const plotR = Math.max(...[...svg.querySelectorAll("line.stroke-grid")].map((l) => l.getBoundingClientRect().right))
+        for (const g of svg.querySelectorAll("[data-limit-label]")) {
+          if (g.getBoundingClientRect().left < plotR) out.push(`しきい値のラベル「${g.textContent}」が描く所の中にある`)
+          if (!/\d/.test(g.textContent)) out.push(`しきい値のラベル「${g.textContent}」に値がない`)
+        }
+        const lines = svg.querySelectorAll("[data-chart-line]").length
+        const areas = svg.querySelectorAll("[data-chart-area]").length
+        const ends = svg.querySelectorAll("[data-chart-end]").length
+        if (lines >= 3 && ends !== lines) out.push(`${lines} 本の折れ線に、線の右端の系列名が ${ends} 個しかない`)
+        if (areas && !ends) out.push("積み上げの面に、右端の系列名がない")
+        for (const e of svg.querySelectorAll("[data-chart-end]")) if (e.getBoundingClientRect().left < plotR) out.push(`系列名「${e.textContent}」が描く所の中にある`)
+        const pts = svg.querySelectorAll("[data-chart-hit]").length
+        if (pts > 8 && svg.querySelector('[data-chart-mark=""]')) out.push(`点が ${pts} ある系列に、全部の点の印が付く`)
+        for (const rg of svg.querySelectorAll("[data-chart-range]")) if (Number(rg.getAttribute("fill-opacity")) > 0.1) out.push(`範囲の網が濃い(${rg.getAttribute("fill-opacity")})`)
+        for (const b of svg.querySelectorAll("[data-chart-band]")) if (Number(b.getAttribute("stroke-width")) > 0.75 || Number(b.getAttribute("stroke-opacity")) > 0.5) out.push("信頼区間の縁の線が太いか濃い")
+      }
+      return { legend, out }
+    }),
+  )
+  if (!r.length) fail("折れ線グラフがない(確かめられない)")
+  for (const c of r) for (const m of c.out) fail(`「${c.legend}」: ${m}`)
+}

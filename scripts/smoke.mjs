@@ -18,7 +18,7 @@ import { allBlocks, chartAxisKind, chartTimes, docProse, flowScenes, ganttSchedu
 import { grammarsFor } from "../packages/cli/src/highlight.ts"
 import { catalogItems, expressions, headHref, itemLink } from "./catalog-doc.ts"
 import { checkFigures, figureSchemaChecks, quadrantIssues } from "./smoke-figures.mjs"
-import { checkCardHeads, checkCompareCode, checkDataParts, checkErrorRows, checkFieldTables, checkRoutes, checkTableCards } from "./smoke-data.mjs"
+import { checkCardHeads, checkCompareCode, checkDataParts, checkErrorRows, checkFieldTables, checkLineCharts, checkRoutes, checkTableCards } from "./smoke-data.mjs"
 
 const root = resolve(fileURLToPath(import.meta.url), "../..")
 const dir = mkdtempSync(join(tmpdir(), "devview-smoke-"))
@@ -5649,9 +5649,9 @@ const checkStacked = async () => {
     const tip = await chart.evaluate((el) => el.querySelector('[role="tooltip"]')?.textContent ?? "")
     // 2026-11 の合計は 380 + 170 + 110 + 90 + 70 = 820
     if (!tip.includes("合計: 820万円") || !["計算", "DB", "NAT", "S3", "開発環境"].every((n) => tip.includes(n))) fail(`積み上げの吹き出しに合計と全系列が出ない(${tip})`)
-    // 吹き出しは面の上に重ねず、描く範囲の上に出す(読んでいる月の面を隠さない)
-    const over = await chart.evaluate((el) => { const t = el.querySelector('[role="tooltip"]').getBoundingClientRect(); const grid = Math.min(...[...el.querySelectorAll("svg line.stroke-grid")].map((l) => l.getBoundingClientRect().top)); return [Math.round(t.bottom), Math.round(grid)] })
-    if (over[0] > over[1] + 1) fail(`積み上げの吹き出しが面の上に重なる(吹き出しの下端 ${over[0]}・描く範囲の上端 ${over[1]})`)
+    // 吹き出しは、ほかのグラフと同じくマウスの反対側の描く範囲の中に置き、凡例を隠さない(値は吹き出しに全部あるので、面は隠れてよい)
+    const over = await chart.evaluate((el) => { const t = el.querySelector('[role="tooltip"]').getBoundingClientRect(); const lg = el.querySelector("[data-chart-legend]").getBoundingClientRect(); return [Math.round(t.top), Math.round(lg.bottom)] })
+    if (over[0] < over[1]) fail(`積み上げの吹き出しが凡例を隠す(吹き出しの上端 ${over[0]}・凡例の下端 ${over[1]})`)
   }
   await ctx.close()
 }
@@ -6845,7 +6845,7 @@ const jobs = [
   // catalog.html を同じ大きさで見る確かめは1つのページで順に(ER 図の確かめは別の HTML へ移るので最後)
   ["catalog 1440: metric・layout・スクリーンショット・er", onCatalog({ width: 1440, height: 900 }, [checkMetrics, checkLayout, checkScreenshot, checkErLayout])],
   ["catalog 1280: ウォーターフォール light・量と木の図・書き方・レーン", onCatalog({ width: 1280, height: 900 }, [(p) => checkWaterfall("light", p), (p) => checkFigures({ browser, base, failures, until }, 1280, p), checkWriter, (p) => checkLanes(1280, p)])],
-  ["catalog データ 1280", onCatalog({ width: 1280, height: 900 }, [(p) => checkDataParts({ failures, until }, p), (p) => checkCardHeads({ failures, until }, p), (p) => checkFieldTables({ failures, until }, p), (p) => checkCompareCode({ failures, until }, p), (p) => checkErrorRows({ failures, until }, p), (p) => checkRoutes({ failures, until }, p), (p) => checkTableCards({ failures, until }, p)])],
+  ["catalog データ 1280", onCatalog({ width: 1280, height: 900 }, [(p) => checkDataParts({ failures, until }, p), (p) => checkCardHeads({ failures, until }, p), (p) => checkFieldTables({ failures, until }, p), (p) => checkCompareCode({ failures, until }, p), (p) => checkErrorRows({ failures, until }, p), (p) => checkRoutes({ failures, until }, p), (p) => checkTableCards({ failures, until }, p), (p) => checkLineCharts({ failures, until }, p)])],
   full(["catalog 800: 量と木の図・レーン", onCatalog({ width: 800, height: 900 }, [(p) => checkFigures({ browser, base, failures, until }, 800, p), (p) => checkLanes(800, p)])]),
   ...["light", "dark"].map((c, k) => (k ? full : (x) => x)([`しきい値 ${c}`, () => checkThreshold(c)])),
   ...[1440, 1280, 800].map((w, k) => (k ? full : (x) => x)([`gateway ${w}`, () => checkGateway(w)])),
