@@ -1,4 +1,4 @@
-import { lineInDiff, PROVIDERS, ReviewStatus, STATUS_LABEL, type ChangeKind, type CodeRef, type ComponentKind, type ComponentStatus, type Impact, type Provider, type ReviewStatusKind } from "@shinaps/devview-schema"
+import { diffSides, lineInDiff, PROVIDERS, ReviewStatus, STATUS_LABEL, type ChangeKind, type CodeRef, type ComponentKind, type ComponentStatus, type Impact, type Provider, type ReviewStatusKind } from "@shinaps/devview-schema"
 import { cva, type VariantProps } from "class-variance-authority"
 import { Activity, AppWindow, Archive, ArrowDownToLine, ArrowUpFromLine, Bot, Box, ChartColumnBig, CircleAlert, CircleCheck, CircleDashed, Cpu, Database, OctagonX, TriangleAlert, DatabaseZap, FileCode, FileJson, Globe, IdCard, KeyRound, ListOrdered, LockKeyhole, Monitor, RadioTower, Sparkles, Split, SquareDashed, SquareTerminal, Waves, Zap, type LucideIcon } from "lucide-react"
 import { Fragment, useCallback, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type ReactElement, type ReactNode } from "react"
@@ -431,10 +431,10 @@ const lineText = (tokens: Token[] = []) => tokens.map((t) => t.content).join("")
 function splitDiff(diff: string, path: string): DiffRow[] {
   const raw = diff.replace(/\n$/, "").split("\n")
   const kind = (l: string) => (l.startsWith("@@") ? "@" : l[0] === "+" || l[0] === "-" ? l[0] : " ")
-  // 左右それぞれのコードとしてまとめて色付けする(消した行と足した行を混ぜると文字列やコメントの範囲がずれる)
-  const side = (k: string) => raw.filter((l) => kind(l) === " " || kind(l) === k).map((l) => l.slice(1))
-  const oldTok = highlightLines(side("-").join("\n"), path)
-  const newTok = highlightLines(side("+").join("\n"), path)
+  // 左右それぞれのコードとしてまとめて色付けする(diffSides。CLI も同じコードで要る文法を選ぶ)
+  const [oldSide, newSide] = diffSides(diff)
+  const oldTok = highlightLines(oldSide.join("\n"), path)
+  const newTok = highlightLines(newSide.join("\n"), path)
   let oi = 0
   let ni = 0
   let on: number | undefined

@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url"
 import { crc32, gzipSync } from "node:zlib"
 import { chromium } from "playwright-core"
 import { chartTimes, docProse, flowScenes, Kind, parseDoc, Spec, validate } from "../packages/schema/src/index.ts"
+import { grammarsFor } from "../packages/cli/src/highlight.ts"
 
 const root = resolve(fileURLToPath(import.meta.url), "../..")
 const dir = mkdtempSync(join(tmpdir(), "devview-smoke-"))
@@ -3086,6 +3087,17 @@ const checkFlowCover = async (file) => {
   await ctx.close()
 }
 
+// 書き出しに入れる文法は、コードの色付けに効くものだけ(Ruby のヒアドキュメントの SQL は入れ、使わない C++ などは入れない)。
+// 外しても色が変わらないことは、外すかを決めるとき CLI が色付けして比べている
+const checkGrammars = async () => {
+  const fail = (m) => failures.push(`[文法] ${m}`)
+  const names = async (text) => (await grammarsFor(["ruby"], [{ lang: "ruby", text }])).map((g) => g.name).sort().join(",")
+  const plain = await names("def up\n  add_index :orders, :user_id\nend")
+  if (plain !== "ruby") fail(`ヒアドキュメントのない Ruby に、ほかの言語の文法が入る(${plain})`)
+  const heredoc = await names("def up\n  execute <<~SQL\n    SELECT id FROM orders\n  SQL\nend")
+  if (heredoc !== "ruby,sql") fail(`SQL のヒアドキュメントのある Ruby に入る文法が、Ruby と SQL にならない(${heredoc})`)
+}
+
 // 続きの手順図(長い流れを区切った図)どうしで、共通の部品の相対的な並びが一致する(9周目のレビュー: 図ごとに配置し直していたので、
 // sso の社内 IdP が1枚目は2段目・2枚目は一番下に、saga-bus の注文 DB と注文イベントが図ごとに左右・上下入れ替わって出ていた)。
 // 部品の組ごとに、上下(箱の縦の範囲が重ならない)か、同じ段なら左右かを比べる。続きの図のない流れ(saga)は比べる組がなく、通るだけ
@@ -3940,6 +3952,7 @@ const jobs = [
   ["saga", checkSaga],
   ...["saga-bus.html", "saga.html"].map((f) => [`flow-cover ${f}`, () => checkFlowCover(f)]),
   ...["sso.html", "saga.html", "saga-bus.html"].map((f) => [`flow-align ${f}`, () => checkFlowAlign(f)]),
+  ["文法", checkGrammars],
   ["flow-branch", checkFlowBranch],
   // 並びの材料は、箱の文字・線の確かめも広い列の1つだけ
   ...orderFiles.map((x) => `${x.split("/").pop()}.html`).map((f) => [`arch-order ${f}`, async () => {

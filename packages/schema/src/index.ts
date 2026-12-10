@@ -979,6 +979,17 @@ function parseTrace(body: string[]): { spans: Span[]; bad: number[] } {
 /** 文書のふつうのコードの囲みを色付けするときの、言語を表す仮のパス(CLI が文法を入れ、ビューアが同じパスで引く) */
 export const fencePath = (lang: string) => `code.${lang.toLowerCase()}`
 
+/**
+ * unified diff の、変更前と変更後のコード(見出しの @@ 行を除き、行の頭の印を外す)。ビューアは左右それぞれをまとめて色付けし
+ * (消した行と足した行を混ぜると文字列やコメントの範囲がずれる)、CLI は同じコードで要る文法を選ぶ
+ */
+export function diffSides(diff: string): [old: string[], now: string[]] {
+  const raw = diff.replace(/\n$/, "").split("\n")
+  const kind = (l: string) => (l.startsWith("@@") ? "@" : l[0] === "+" || l[0] === "-" ? l[0] : " ")
+  const side = (k: string) => raw.filter((l) => kind(l) === " " || kind(l) === k).map((l) => l.slice(1))
+  return [side("-"), side("+")]
+}
+
 /** 囲みの開き・閉じの行。閉じの行は、開きと同じかより長い ` の並びだけ(後ろに言語を書いた行は、中の囲みの開き) */
 const FENCE = /^(`{3,})\s*(\S*)\s*(.*)$/
 
