@@ -3624,13 +3624,14 @@ const checkDecide = async () => {
     const s = document.querySelector("main header [data-review-summary]")
     const list = document.querySelector("main article [data-review-list]")
     return {
-      under: !!s && document.querySelector("main header h1")?.nextElementSibling === s,
+      // 題 → 要約 → 件数の順(件数は文書全体の要約の数字。題と、題を説明する1行の間に挟まない)
+      under: !!s && s.parentElement?.lastElementChild === s && s.previousElementSibling?.matches("p"),
       tone: s?.getAttribute("data-review-summary"),
       head: s ? [...s.querySelectorAll("[data-n]")].map((n) => Number(n.textContent)) : [],
       list: list ? [...list.querySelectorAll(":scope > p > span")].map((x) => Number(x.lastElementChild?.textContent)) : [],
     }
   })
-  if (!sum.under) fail("実装レビューの件数の要約が題の直下にない")
+  if (!sum.under) fail("実装レビューの件数の要約が、題と要約の後にない")
   if (sum.head.join(",") !== "1,1,1" || sum.head.join(",") !== sum.list.join(",")) fail(`要約の件数が一覧と合わない(要約 ${sum.head.join(",")}・一覧 ${sum.list.join(",")})`)
   if (sum.tone !== "problems") fail("設計と違う・未実装があるのに、要約が目立たない")
   await page.locator('main header [data-review-summary] [data-count="diff"]').click().catch(() => fail("要約の件数を押せない"))
@@ -3783,8 +3784,10 @@ const checkJudge = async () => {
   if (await page.locator('[aria-label="検証結果"]').count()) fail("書き出した HTML に検証結果のボタンが出る(書き手への注意が読み手に見える)")
   // ブラウザのタブの題は文書の題(どの文書でも「devview」だと、複数開いたときに区別できない)
   const title = await page.title()
+  if (!title.startsWith("判断・確認の部品の極端なデータ")) fail(`タブの題が文書の題でない(${title})`)
   // 文書の頭は、題 → 要約 → 照合の件数の順(題と、題を説明する1行を離さない)
   const order = await page.evaluate(() => [...document.querySelectorAll("main header > *")].map((e) => (e.matches("h1") ? "題" : e.matches("[data-review-summary]") ? "件数" : "要約")).join(" → "))
+  if (order !== "題 → 要約 → 件数") fail(`文書の頭の並びが「題 → 要約 → 件数」でない(${order})`)
   await ctx.close()
 }
 

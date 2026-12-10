@@ -1,5 +1,5 @@
 import { embedGroups, FIGURE_LABEL, LIST_KINDS, parseDoc, parseInlineArch, type DocBlock, type ListKind, type Question, type Spec, type Story, type View, viewTables } from "@shinaps/devview-schema"
-import { createContext, Fragment, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from "react"
+import { createContext, Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { Card, Checks, chipsClass, CodeBlock, ColumnLink, HScroll, ItemHead, itemBody, RefChip, RowId, STATES_COLUMN_ATTR } from "../components/parts"
 import { CodeFence } from "../components/CodeFence"
 import { Toc } from "../components/Shell"
@@ -52,6 +52,10 @@ export function Doc() {
   // 見出しの id は目次と同じ outline で文書全体を通して決め、ブロックごとに渡す(同じ見出しが別のブロックにあっても一意になる)
   const heads = useMemo(() => outline(model), [model])
   const idsOf = (block: number | "end") => heads.filter((h) => h.block === block).map((h) => h.id)
+  // タブの題は文書の題にする(どの文書でも「devview」だと、複数の文書を開いたときに区別できない)
+  useEffect(() => {
+    document.title = `${f.title} — devview`
+  }, [f.title])
   return (
     // 本文の列は画面の中央に置き(左右に目次と同じ幅の余白)、目次は右端に留める。画面が狭いときは目次を畳む
     // 大きく見る画面で選んだ図の向きは、文書ごとに覚える
@@ -64,8 +68,9 @@ export function Doc() {
         <Column>
           <header className="mb-6">
             <h1 className="text-xl font-semibold tracking-[-0.02em]">{f.title}</h1>
-            <ReviewSummary />
             {f.summary && <p className="mt-1.5 text-base text-muted-foreground">{f.summary}</p>}
+            {/* 照合の件数は要約の後に置く(題と、題を説明する1行の間に挟むと、2つが離れる) */}
+            <ReviewSummary />
           </header>
           {/* data-doc-id は部品の画像のファイル名に使う(lib/capture) */}
           <article data-doc-id={f.id} className="text-base leading-[1.8]">
