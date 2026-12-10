@@ -1577,7 +1577,8 @@ function ReplacedRow({ to, lines }: { to: string; lines: string[] }) {
       data-replaced={to}
       data-text="replaced"
       // 部品の説明の吹き出しの層(pointer-events-none)より前で押せるようにする。押しても図を動かす操作(ドラッグ)にしない
-      className="nodrag nopan pointer-events-auto mt-1 cursor-pointer rounded-sm text-left text-sm font-medium text-err outline-none hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+      // 押せる案内なので、ほかのリンク(LINK_MARK)と同じ墨の字と下線にする。削除の赤にすると、削除の印に読めて押せると分からない
+      className="nodrag nopan pointer-events-auto mt-1 cursor-pointer rounded-sm text-left text-sm font-medium text-ink underline decoration-faint underline-offset-2 outline-none hover:decoration-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
       onClick={(e) => (e.stopPropagation(), jump(to))}
     >
       <Lines lines={lines} />

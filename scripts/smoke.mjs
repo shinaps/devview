@@ -2393,7 +2393,7 @@ const checkArchFit = async ([file, width, height], page) => {
       const statuses = [...new Set(comps.map((c) => c.dataset.status).filter(Boolean))].sort()
       const changes = [...new Set(comps.map((c) => c.dataset.change).filter(Boolean))].sort()
       if (statuses.join() !== items.filter((k) => k === "down" || k === "degraded").sort().join()) bad.push(`凡例の状態(${items.join("・")})が図で使っている状態(${statuses.join("・")})と合わない`)
-      if (changes.join() !== items.filter((k) => k !== "down" && k !== "degraded" && !k.startsWith("line-")).sort().join()) bad.push(`凡例の変更の区分(${items.join("・")})が図で使っている区分(${changes.join("・")})と合わない`)
+      if (changes.join() !== items.filter((k) => k !== "down" && k !== "degraded" && !k.startsWith("line-") && !k.startsWith("review-")).sort().join()) bad.push(`凡例の変更の区分(${items.join("・")})が図で使っている区分(${changes.join("・")})と合わない`)
       // 線の種類(非同期の破線・削除する線の細かい破線・戻りの白抜きの矢じり)も、図で使っているものだけが凡例に出る
       const edgePaths = [...a.querySelectorAll(".react-flow__edge-path")]
       const dash = (d) => edgePaths.some((e) => e.style.strokeDasharray.replace(/px|,/g, "").replace(/\s+/g, " ").trim() === d)
@@ -2521,6 +2521,17 @@ const checkArchFit = async ([file, width, height], page) => {
       if (r.replacedTags[id] !== to || !r.texts.some((t) => t.replace(/\s+/g, "") === `→${toName}に置き換え`.replace(/\s+/g, ""))) failures.push(`${tag} 削除した ${id} に「→ ${toName} に置き換え」の札が出ない`)
       else {
         seen.add("replaced")
+        // 置き換え先の行は押せる案内なので、削除の赤ではなく墨の字と下線(ほかのリンクと同じ)
+        const look = await arch.locator(`.react-flow__node[data-id="${id}"] [data-replaced]`).evaluate((e) => {
+          const p = document.createElement("i")
+          p.style.color = "var(--color-err)"
+          document.body.append(p)
+          const err = getComputedStyle(p).color
+          p.remove()
+          const s = getComputedStyle(e)
+          return { red: s.color === err, line: s.textDecorationLine.includes("underline") }
+        })
+        if (look.red || !look.line) failures.push(`${tag} 置き換え先の行(${id})が、下線のある墨のリンクでない(赤 ${look.red}・下線 ${look.line})`)
         await arch.locator(`.react-flow__node[data-id="${id}"] [data-replaced]`).click()
         const ok = await until(() =>
           arch.evaluate((a, to) => {
