@@ -5357,12 +5357,25 @@ const checkLanes = async (width, shared) => {
       const view = box(sc)
       const mark = today ?? fig.querySelector('[data-gantt-status="active"]')
       if (sc !== fig && sc.scrollWidth > sc.clientWidth + 1 && mark && (box(mark).left < names.right || box(mark).left > view.right)) bad.push(`横に送るガントを開いたとき、${today ? "今日の線" : "作業中の棒"}が見える所にない`)
+      // 月の名前は、隣の月の名前と 6px 以上あけ、軸の右の端で切れない(くっつくと「2026年5月2026年6月」と1つに読める)
+      const monthGap = (when, under = true) => {
+        const ms = [...fig.querySelectorAll("[data-gantt-month]")].filter((m) => getComputedStyle(m).visibility !== "hidden").map((m) => ({ t: m.textContent, r: box(m) })).sort((a, b) => a.r.left - b.r.left)
+        // 送って押された月の名前は、名前の列の下に潜って頭が欠けたまま見せない
+        for (const m of ms) if (under && m.r.left < names.right - 0.5) bad.push(`${when}ガントの月の名前「${m.t}」が名前の列の下に潜って欠ける`)
+        for (let i = 1; i < ms.length; i++) if (ms[i].r.left - ms[i - 1].r.right < 6) bad.push(`${when}ガントの月の名前「${ms[i - 1].t}」と「${ms[i].t}」がくっつく(${Math.round(ms[i].r.left - ms[i - 1].r.right)}px)`)
+        const axis = box(fig.querySelector("[data-gantt-axis]"))
+        for (const m of ms) if (m.r.right > axis.right + 0.5) bad.push(`ガントの月の名前「${m.t}」が軸の右の端で切れる`)
+      }
+      monthGap("")
       // 右の端まで送っても、名前の列は枠の左に留まる(行の包みが枠の幅しかないと、留める範囲が尽きて名前の列が外へ出る)
       if (sc !== fig && sc.scrollWidth > sc.clientWidth + 1) {
         const keep = sc.scrollLeft
         sc.scrollLeft = sc.scrollWidth
         const gone = [...fig.querySelectorAll("[data-gantt-row]")].filter((row) => box(row).left < view.left - 0.5).length
         if (gone) bad.push(`横に送ったガントで、名前の列が ${gone} 行、枠の左の外へ出る`)
+        // 送った先でも、月の名前どうしはくっつかない(範囲の終わりまで押された名前と、次の月の名前の間をあける)
+        // 隠す・出すは送った後の描き直しで決まるので、名前の列の下に潜るかは、開いたときの位置(今日まで送った所)で見る
+        monthGap("右の端まで送ったとき", false)
         sc.scrollLeft = keep
       }
       // 月の名前は、横に送っても左の端に残る

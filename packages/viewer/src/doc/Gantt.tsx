@@ -1,7 +1,7 @@
 import { ganttSchedule, ganttShown, type Gantt as GanttData, type GanttStatus } from "@shinaps/devview-schema"
 import { FIGURE_BAR, FigureBar } from "@/components/PartTools"
 import { CircleAlert, CircleCheck, CircleDashed, CircleDot, UserRound } from "lucide-react"
-import { useId, useLayoutEffect, useMemo, useRef } from "react"
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { Markdown } from "../components/Markdown"
 import { HScroll } from "../components/parts"
 import { FONT, rem, textWidth, useFontsVersion } from "../lib/measure"
@@ -17,6 +17,8 @@ const DAY = 86400000
 const MIN_DAY = rem(0.5)
 /** 日ごとの目盛りを出す1日の幅(日の数字が1つ入る幅) */
 const DAY_TICKS = rem(1.5)
+/** 月の名前の右の余白。隣の月の名前とくっついて1つの語に読めない間 */
+const MONTH_GAP = rem(0.75)
 /** 名前の列の幅の上限。長い名前は折り返す(省略しない) */
 const LABEL_MAX = rem(15)
 const LABEL_MIN = rem(8)
@@ -78,25 +80,28 @@ export function Gantt({ gantt }: { gantt: GanttData }) {
   const tlW = Math.round(dayW * days + tail)
   const x = (t: number) => ((t - from) / DAY) * dayW
   const ticks = useMemo(() => {
-    const out: { t: number; label: string; month?: string }[] = []
+    const out: { t: number; label: string; month?: string; short?: string }[] = []
     let prevMonth = -1
     for (let t = from; t <= to; t += DAY) {
       const d = ymd(t)
       const monthStart = d.m !== prevMonth
       prevMonth = d.m
       const show = dayW >= DAY_TICKS ? true : dayW * 7 >= rem(3.5) ? d.w === 1 : d.d === 1
-      if (show || monthStart) out.push({ t, label: show ? (dayW >= DAY_TICKS ? String(d.d) : dayW * 7 >= rem(3.5) ? `${d.m}/${d.d}` : `${d.m}月`) : "", month: monthStart && dayW * 7 >= rem(3.5) ? `${d.y}年${d.m}月` : undefined })
+      if (show || monthStart) out.push({ t, label: show ? (dayW >= DAY_TICKS ? String(d.d) : dayW * 7 >= rem(3.5) ? `${d.m}/${d.d}` : `${d.m}月`) : "", month: monthStart && dayW * 7 >= rem(3.5) ? `${d.y}年${d.m}月` : undefined, short: `${d.m}月` })
     }
     // 週の目盛りが月の境目の2日以内にあると、境目の線と2本並んで見える。月の境目の線だけを残す
     const monthAt = out.filter((t) => t.month).map((t) => t.t)
     return out.filter((t) => t.month || !monthAt.some((m) => Math.abs(m - t.t) <= 2 * DAY) || dayW >= DAY_TICKS)
   }, [from, to, dayW])
   // 月の名前は、その月の範囲(次の月の頭か軸の終わりまで)に収まるものだけ出す(短い月の頭や、軸の終わりの日が月の頭のとき)。
-  // 範囲の中で左の端に留める(長い計画を横に送っても、今どの月かが見えるように)
+  // 「2026年5月」が入らない狭い月は「5月」と年を省き、それも入らなければ出さない(途中で切れた名前や、隣の月の名前とくっついた名前を出さない)。
+  // 範囲の中で左の端に留める(長い計画を横に送っても、今どの月かが見えるように)。範囲の右に MONTH_GAP の余白を取り、
+  // 送って範囲の終わりまで押されても、次の月の名前との間をあける
+  const fits = (text: string, w: number) => textWidth(text, FONT.fine, 500) + MONTH_GAP <= w
   const months = ticks
     .filter((t) => t.month)
     .map((t, i, a) => ({ ...t, w: (a[i + 1] ? x(a[i + 1].t) : tlW) - x(t.t) }))
-    .filter((t) => textWidth(t.month!, FONT.fine, 500) + rem(0.5) <= t.w)
+    .flatMap((t) => (fits(t.month!, t.w) ? [t] : fits(t.short!, t.w) ? [{ ...t, month: t.short }] : []))
   // 日ごとの目盛りは日の真ん中、週・月の目盛りはその日の始まりに置く
   const tickX = (t: number) => x(t) + (dayW >= DAY_TICKS ? dayW / 2 : 0)
   const ys = useRowCenters(grid, "[data-gantt-row]", [rows, W, tlW])
@@ -111,6 +116,23 @@ export function Gantt({ gantt }: { gantt: GanttData }) {
     sc.scrollLeft = Math.max(0, x(focus) - (sc.clientWidth - labelW) / 3)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tlW, labelW, focus])
+  // 横に送った量。留めた月の名前が範囲の終わりまで押され、名前の列の下へ潜りかけたら隠す(頭の欠けた「6年5月」を出さない)
+  const [scrolled, setScrolled] = useState(0)
+  useEffect(() => {
+    const sc = box.current?.querySelector<HTMLElement>("[data-hscroll]")
+    if (!sc) return
+    let raf = 0
+    const read = () => {
+      cancelAnimationFrame(raf)
+      raf = requestAnimationFrame(() => setScrolled(sc.scrollLeft))
+    }
+    read()
+    sc.addEventListener("scroll", read, { passive: true })
+    return () => {
+      cancelAnimationFrame(raf)
+      sc.removeEventListener("scroll", read)
+    }
+  }, [])
   // 依存の線の縦の部分を置く x。前の作業の終わりのすぐ右を間の行の棒が覆っていれば、その棒の始まりのすぐ左(前の作業の棒の終わりの下から出す)か、
   // それも塞がっていれば棒の右へずらす(ほかの棒を横切らないように)。null は前の作業の棒の右から出す
   const barSpan = (k: number) => {
@@ -150,8 +172,12 @@ export function Gantt({ gantt }: { gantt: GanttData }) {
         {/* 目盛り: 上の段に月、下の段に日(か週の頭・月の頭) */}
         <div data-gantt-axis className="relative text-fine text-faint tabular-nums">
           {months.map((t) => (
-            <div key={`m${t.t}`} className="absolute top-0" style={{ left: x(t.t), width: t.w }}>
-              <span data-gantt-month className="sticky z-[3] inline-block font-medium whitespace-nowrap text-muted-foreground" style={{ left: labelW }}>
+            <div key={`m${t.t}`} className="absolute top-0" style={{ left: x(t.t), width: t.w, paddingRight: MONTH_GAP }}>
+              <span
+                data-gantt-month
+                className="sticky z-[3] inline-block font-medium whitespace-nowrap text-muted-foreground"
+                style={{ left: labelW, visibility: x(t.t) < scrolled && x(t.t) + t.w - scrolled < textWidth(t.month!, FONT.fine, 500) + MONTH_GAP ? "hidden" : undefined }}
+              >
                 {t.month}
               </span>
             </div>
