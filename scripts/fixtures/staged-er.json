@@ -1,0 +1,74 @@
+{
+  "specVersion": "0.1",
+  "feature": { "id": "staged-er", "title": "表示名の列を足すデプロイ", "summary": "name を display_name に移す。止めずに出せるよう、3回のデプロイに分ける。", "updated": "2026-12-10" },
+  "components": [
+    { "id": "ci", "name": "デプロイ", "kind": "cli", "tech": "GitHub Actions" },
+    { "id": "api", "name": "API", "kind": "worker", "tech": "Node.js" },
+    { "id": "db", "name": "DB", "kind": "db", "tech": "PostgreSQL", "attach": ["V-1", "V-3"] }
+  ],
+  "connections": [
+    { "from": "ci", "to": "db", "label": "マイグレーション" },
+    { "from": "ci", "to": "api", "label": "デプロイ" },
+    { "from": "api", "to": "db", "label": "読み書き" }
+  ],
+  "flows": [
+    {
+      "id": "F-1",
+      "title": "3回に分けたデプロイ",
+      "participants": ["ci", "db", "api"],
+      "steps": [
+        { "from": "ci", "to": "db", "label": "列 display_name を足す", "attach": "V-1", "say": "NULL を許す列として足すので、今の版の API はそのまま動きます。" },
+        { "from": "ci", "to": "api", "label": "両方の列に書く版を出す", "attach": "V-2", "say": "新しい版は name と display_name の両方に書き、読むのは display_name からにします。" },
+        { "from": "ci", "to": "db", "label": "古い列 name を消す", "attach": "V-3", "must": true, "say": "前の版の API がすべて止まってから消します。" }
+      ]
+    }
+  ],
+  "views": [
+    {
+      "id": "V-1",
+      "title": "段階1 列を足す",
+      "tables": [
+        {
+          "store": "db",
+          "name": "users",
+          "columns": [
+            { "name": "id", "type": "TEXT", "key": "PK" },
+            { "name": "name", "type": "TEXT", "desc": "今の表示名。" },
+            { "name": "display_name", "type": "TEXT", "null": true, "change": "new", "desc": "新しい表示名。まだ空。" }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "V-2",
+      "title": "段階2 両方に書く",
+      "tables": [
+        {
+          "store": "db",
+          "name": "users",
+          "columns": [
+            { "name": "id", "type": "TEXT", "key": "PK" },
+            { "name": "name", "type": "TEXT", "desc": "前の版のために書き続ける。" },
+            { "name": "display_name", "type": "TEXT", "change": "modified", "before": { "null": true }, "desc": "埋め終えたので NOT NULL にする。" }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "V-3",
+      "title": "段階3 古い列を消す",
+      "tables": [
+        {
+          "store": "db",
+          "name": "users",
+          "columns": [
+            { "name": "id", "type": "TEXT", "key": "PK" },
+            { "name": "name", "type": "TEXT", "change": "removed" },
+            { "name": "legacy_nickname_backup", "type": "TEXT", "change": "removed", "desc": "段階3だけで消す控えの列。" },
+            { "name": "display_name", "type": "TEXT" }
+          ]
+        }
+      ]
+    }
+  ]
+}

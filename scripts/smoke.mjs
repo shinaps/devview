@@ -372,6 +372,8 @@ await Promise.all([
   cli("publish", join(root, "scripts/fixtures/warehouse.json"), "-o", join(dir, "warehouse.html")),
   // 参照先を変えた外部キーと、削除する外部キーのある ER 図
   cli("publish", join(root, "scripts/fixtures/er-moved.json"), "-o", join(dir, "er-moved.html")),
+  // 段階に添付した図(手順・部品・表のチップの印と全画面のモーダル)を確かめる文書も、単独で書き出す
+  cli("publish", join(root, "scripts/fixtures/staged-er.json"), "-o", join(dir, "staged-er.html")),
   // 手続き型の API・前提の置き場所・IMPORTANT の囲みを確かめる文書も、単独で書き出す
   cli("publish", join(root, "scripts/fixtures/procedure.json"), "-o", join(dir, "procedure.html")),
   // 手順の分岐・must のラベル・吹き出し・大きく見る画面の手順図を確かめる文書(レート制限・推薦の ML 基盤)も、単独で書き出す
@@ -3886,6 +3888,57 @@ const checkWriter = async () => {
   await ctx.close()
 }
 
+// 段階に添付した図(scripts/fixtures/staged-er): 手順図のラベル・部品の箱・表のチップに印が出て、押すと全画面のモーダルでその段階の ER 図が出る。
+// 前 / 次(ボタンと ←→)で同じ流れの段階を順に移れ、Esc で閉じる。検索で図の中だけにある列名が当たり、選ぶとその図が開く
+const checkViews = async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" })
+  const page = await ctx.newPage()
+  const fail = (m) => failures.push(`[views] ${m}`)
+  await page.goto(base + "staged-er.html")
+  const modal = page.locator("[data-view-modal]")
+  const at = (id) => until(async () => (await modal.getAttribute("data-view-modal").catch(() => null)) === id)
+  const mark = page.locator('main [data-stage] [data-attach="V-1"]').first()
+  if (!(await mark.waitFor({ timeout: 10000 }).then(() => true, () => false))) {
+    fail("手順図のラベルに添付した図の印がない")
+    return ctx.close()
+  }
+  if (!(await page.locator('main [data-ref="db"] [data-attach="V-3"]').count())) fail("部品の箱に添付した図の印がない")
+  await mark.click()
+  if (!(await at("V-1"))) fail("手順の印を押しても、その図のモーダルが開かない")
+  if (!(await modal.locator('[data-block="er"] [data-copy="users"] [data-col="display_name"]').first().waitFor({ timeout: 5000 }).then(() => true, () => false))) fail("モーダルにその段階の ER 図が描かれない")
+  await modal.locator("[data-view-next]").click()
+  if (!(await at("V-2"))) fail("次の図へ移れない")
+  await page.keyboard.press("ArrowRight")
+  if (!(await at("V-3"))) fail("→ で次の図へ移れない")
+  if (!(await modal.locator("[data-view-next]").isDisabled())) fail("最後の段階で次の図のボタンが押せる")
+  await modal.locator("[data-view-prev]").click()
+  if (!(await at("V-2"))) fail("前の図へ戻れない")
+  await page.keyboard.press("Escape")
+  if (!(await until(async () => (await modal.count()) === 0))) fail("Esc でモーダルが閉じない")
+  // 表の行のチップからも開け、同じ表のチップの順に移れる
+  await page.locator('main table [data-view-chip="V-2"]').first().click()
+  if (!(await at("V-2"))) fail("表のチップを押しても図のモーダルが開かない")
+  else if (!(await modal.textContent()).includes("2 / 3")) fail("表のチップから開いた図の前後の並びが、表の段階の順にならない")
+  await page.keyboard.press("Escape")
+  await until(async () => (await modal.count()) === 0)
+  // 手順図の再生中は、添付のある手順の吹き出しに印が出る(自動では開かない)
+  await page.locator("main [data-stage]").first().scrollIntoViewIfNeeded()
+  await page.locator('main button[aria-label="再生"]').first().click().catch(() => {})
+  if (!(await until(async () => (await page.locator("[data-bubble-attach] [data-attach]").count()) > 0, 5000))) fail("再生中の吹き出しに、添付した図の印が出ない")
+  if (await modal.count()) fail("再生で添付のある手順に来ると、図が自動で開く")
+  await page.keyboard.press(" ").catch(() => {})
+  // 検索: 図(スナップショット)の中だけにある列名で、その図が当たる
+  await page.keyboard.press(process.platform === "darwin" ? "Meta+k" : "Control+k")
+  await page.locator("[cmdk-input]").fill("legacy_nickname_backup")
+  const hit = page.locator('[cmdk-item][data-value="ref:V-3"]')
+  if (!(await hit.waitFor({ timeout: 3000 }).then(() => true, () => false))) fail("図の中の列名を検索しても、その図が見つからない")
+  else {
+    await hit.click()
+    if (!(await at("V-3"))) fail("検索で図を選んでも、その図のモーダルが開かない")
+  }
+  await ctx.close()
+}
+
 // 確かめる組。同時に開くページを JOBS 個までにして、1つのブラウザの中で並べる。
 // 全部を一度に開くと、レンダラーが CPU を奪い合って1つずつの待ちが延び、負荷の高い機械では読み込みや操作が時間切れになる。
 // 組はおおよそ長くかかる順に並べる(長い組が最後に残って、ほかが空いたまま待たないように)。1つの組はなるべく 10 秒前後に収める
@@ -3909,6 +3962,7 @@ const jobs = [
     await checkArch([f, 1440])
   }]),
   ["er", checkErLayout],
+  ["views", checkViews],
   ["serve", checkServe],
   ["runbook", checkRunbook],
   ["order-history", checkOrderHistory],

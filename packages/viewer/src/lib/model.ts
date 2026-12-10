@@ -20,6 +20,7 @@ export const KIND: Record<RefKind, { label: string; titled?: boolean }> = {
   decision: { label: "判断", titled: true },
   impact: { label: "影響", titled: true },
   question: { label: "未決事項", titled: true },
+  view: { label: "図", titled: true },
 }
 
 interface Ref {
@@ -114,7 +115,7 @@ export function buildModel(given: Spec, file?: string): Model {
     const x = e.item as Record<string, string>
     const label = e.kind === "endpoint" ? `${x.method} ${x.path}` : e.kind === "component" || e.kind === "zone" ? x.name : e.id
     // 影響のチップには、きっかけ(when)ではなく起きること(then)を出す。「I-1 写真が1枚上がるたび」では何が起きるのか読めない
-    const title = { component: x.tech, story: x.want, flow: x.title, endpoint: x.summary, decision: x.title, impact: x.then, question: x.text }[e.kind as string]
+    const title = { component: x.tech, story: x.want, flow: x.title, endpoint: x.summary, decision: x.title, impact: x.then, question: x.text, view: x.title }[e.kind as string]
     refs.set(e.id, { id: e.id, kind: e.kind, label, title })
   }
   const flowsOfStory = new Map(spec.stories.map((st) => [st.id, spec.flows.filter((f) => st.refs.includes(f.id) || f.steps.some((x) => x.story === st.id))]))

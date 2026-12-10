@@ -225,6 +225,16 @@ const doc = <T extends z.ZodType>(s: T, text: string) => s.meta({ doc: text })
 /** 早見表に出さない、ビューアや CLI のための項目 */
 const internal = <T extends z.ZodType>(s: T) => s.meta({ internal: true })
 const CompId = doc(Id, "部品 id")
+/**
+ * 段階に添付する図(view)の ID。1つなら文字列、複数なら配列で書ける。手順・部品・ガントのタスクなど、添付できる所はどれもこの1つを使う
+ * (書き方と check を揃えるため。添付できる所は ATTACHABLE に並べる)
+ */
+export const Attach = doc(
+  z.preprocess((v) => (typeof v === "string" ? [v] : v), z.array(Id)).optional(),
+  "この段階に添付する図(`V-n`。複数なら配列)。小さな印が付き、押すと全画面でその図が出る",
+)
+/** 添付の書き方(文字列か配列)を、ID の並びにする */
+export const attachIds = (x: { attach?: string | string[] } | undefined): string[] => (x?.attach === undefined ? [] : typeof x.attach === "string" ? [x.attach] : x.attach)
 
 const Zone = doc(
   z.object({
@@ -257,6 +267,7 @@ export const Component = z.object({
   desc: Text.default(""),
   /** 削除(removed)したとき、役目を引き継ぐ要素のID */
   replacedBy: Id.optional(),
+  attach: Attach,
 })
 
 const Connection = z.object({
@@ -289,6 +300,7 @@ const Step = z.object({
   /** 図では連続する同じストーリーのステップを帯でまとめる */
   story: doc(Id.optional(), "US-n"),
   change: Change.optional(),
+  attach: Attach,
 })
 
 /**
@@ -490,6 +502,23 @@ export const Bucket = z.object({
   rules: z.array(Text).default([]),
 })
 
+/**
+ * 名前を付けて定義する、見せる図。段階(手順・部品など)に attach で添付し、押すと全画面で出る。
+ * 中身は ID の並び(ids。```devview と同じく、ID の種類で部品が決まる)か、その段階のスナップショット(tables・構成)のどちらか。
+ * スナップショットは、その時点のテーブル定義や構成を直接書く(データの tables・components とは別に描く)。
+ * デプロイの段階ごとに ER 図が変わっていく、のような移り変わりを、段階ごとの view に change 付きのテーブルで書く
+ */
+export const View = z.object({
+  id: doc(Id, "V-n"),
+  title: doc(Text, "印とモーダルに出す題(例: 段階1 列を足す)"),
+  ids: doc(z.array(Id).optional(), "見せる要素の ID(文書の devview の囲みに並べるものと同じ)"),
+  tables: doc(z.array(Table).optional(), "その段階のテーブル定義のスナップショット。ER 図で描く(change・before で変わった所を強調)"),
+  zones: doc(z.array(Zone).optional(), "その段階の構成のスナップショット(インラインの構成図と同じ書き方)"),
+  components: z.array(Component).optional(),
+  connections: z.array(Connection).optional(),
+})
+export type View = z.infer<typeof View>
+
 export const Decision = z.object({
   id: doc(Id, "D-n"),
   title: Text,
@@ -597,6 +626,7 @@ export const Spec = z.object({
   questions: z.array(Question).default([]),
   assumptions: doc(z.array(Text), "前提(文字列)。文書に `` ```devview assumptions `` を置けばその所に、置かなければ文書の終わりに「前提」として必ず出るので、本文に書き写さない").default([]),
   review: Review.optional(),
+  views: doc(z.array(View), "段階に添付する図。手順(steps)・部品(components)の attach で添付し、本文では [[V-n]] でも押せる").default([]),
   // 文書(Markdown)。エージェントは JSON の中ではなく、同じ名前の .md(<id>.md)に書き、CLI が読み込んでここに入れる。
   // 長い Markdown を JSON の文字列に入れると、改行や引用符の書き方で崩れやすいため
   doc: internal(Text.optional()),
@@ -697,6 +727,7 @@ const ELEMENTS = [
   { section: "decisions", kind: "decision", key: "id", list: (s: Spec) => s.decisions },
   { section: "impacts", kind: "impact", key: "id", list: (s: Spec) => s.impacts },
   { section: "questions", kind: "question", key: "id", list: (s: Spec) => s.questions },
+  { section: "views", kind: "view", key: "id", list: (s: Spec) => s.views },
 ] as const
 export type ElementKind = (typeof ELEMENTS)[number]["kind"]
 
@@ -714,6 +745,55 @@ export function elements(spec: Spec) {
       item: x as Record<string, unknown>,
     })),
   )
+}
+
+/**
+ * 図(view)を添付できる所。添付先の check・使われない view の注意・モーダルの前後の移り(viewSequence)は、すべてこの一覧から作る
+ * (ガントのタスクなど、添付できる所を足すときはここに1行足すだけにする)。
+ * group は前後の移りのまとまり: 1つのフローの手順は手順の順に1つの流れ、部品はその部品に添付した図の並び
+ */
+const ATTACHABLE: ((s: Spec) => { group: string; path: string; attach?: string[] }[])[] = [
+  (s) => s.flows.flatMap((f, i) => f.steps.map((x, j) => ({ group: f.id, path: `flows.${i}.steps.${j}.attach`, attach: x.attach }))),
+  (s) => s.components.map((c, i) => ({ group: `components.${c.id}`, path: `components.${i}.attach`, attach: c.attach })),
+]
+/** 文の中に出てくる図(view)の ID を、出てきた順に([[V-1]] も、囲まずに書いた V-1 も)。`コード` の中は数えない */
+function viewMentions(b: DocBlock, views: Set<string>): string[] {
+  if (b.type !== "md" && b.type !== "timeline") return []
+  const text = (b.type === "md" ? b.text : b.items.map((x) => x.text).join("\n")).replace(/(`+)(.+?)(?<!`)\1(?!`)/g, "")
+  return [...text.matchAll(/\[\[([^\]]+)\]\]|(?<![\w-])([A-Z]+-\d+)(?![\w-])/g)].map((m) => (m[1] ?? m[2]).trim()).filter((id) => views.has(id))
+}
+/**
+ * 添付の一覧(どこに・どの図を)。データの手順・部品と、文書のインラインの構成図の部品、文書の段落・表・時系列の行に書いた図のチップ。
+ * 文書の中のものは path が「文書 N 行目」
+ */
+export function attachments(spec: Spec, blocks = parseDoc(spec.doc ?? "")): { group: string; path: string; views: string[]; doc?: boolean }[] {
+  const out: { group: string; path: string; views: string[]; doc?: boolean }[] = ATTACHABLE.flatMap((f) => f(spec)).filter((x) => x.attach?.length).map((x) => ({ group: x.group, path: x.path, views: x.attach! }))
+  const views = new Set(spec.views.map((v) => v.id))
+  for (const b of allBlocks(blocks)) {
+    const at = `文書 ${b.line} 行目`
+    if (b.type === "arch" && b.inline !== undefined) {
+      let raw: { components?: { id?: string; attach?: string | string[] }[] } = {}
+      try {
+        raw = JSON.parse(b.inline)
+      } catch {
+        // 読めない中身は check がほかの所で知らせる
+      }
+      for (const c of raw.components ?? []) if (attachIds(c).length) out.push({ group: `${at} ${c.id}`, path: at, views: attachIds(c) })
+    }
+    const ids = viewMentions(b, views)
+    if (ids.length) out.push({ group: at, path: at, views: ids, doc: true })
+  }
+  return out
+}
+/**
+ * モーダルで「前 / 次」に移る図の並び。開いた図が添付されたまとまり(1つのフローの手順なら手順の順)の図を、重ねずに並べる。
+ * group を渡せばそのまとまり、なければ最初に見つかったまとまり、どこにも添付していなければ views の順
+ */
+export function viewSequence(spec: Spec, id: string, group?: string): string[] {
+  const all = attachments(spec).filter((a) => !a.doc)
+  const g = group ?? all.find((a) => a.views.includes(id))?.group
+  const seq = [...new Set(all.filter((a) => a.group === g).flatMap((a) => a.views))]
+  return seq.includes(id) ? seq : spec.views.map((v) => v.id)
 }
 
 /** スペック内のすべてのIDを集める。参照チェックとコメント先の検証に使う。 */
@@ -1313,6 +1393,9 @@ export function parseInlineArch(text: string): { spec: Spec } | { error: string 
     return { error: "構成図の中身が JSON として読めません({ \"zones\": [...], \"components\": [...], \"connections\": [...] } の形で書いてください)" }
   }
   const r = validate({ ...(raw as object), feature: { id: "inline", title: "構成図" }, doc: "-" })
+  // 部品に添付する図(attach)は文書のデータの views にあるので、ここでは確かめない(validate の図の確かめが文書の側で見る)
+  r.errors = r.errors.filter((e) => !e.path.endsWith(".attach"))
+  r.ok = r.errors.length === 0
   if (!r.ok || !r.spec) return { error: `構成図の中身: ${r.errors.map((e) => `${e.path} ${e.message}`).join(" / ")}` }
   return { spec: r.spec }
 }
@@ -1565,6 +1648,43 @@ export function validate(raw: unknown): Validation {
       warnings.push({ path: "review.focus", message: `見るべき所が ${spec.review.focus.length} 件あります。人が判断すべき所だけ、${MAX_FOCUS} 件までに絞ってください` })
   }
 
+  // 図(view): 添付先が実在する図か、中身(ID の並びかスナップショットのどちらか)の参照が引けるか、どこかで使われているか
+  {
+    const views = new Map(spec.views.map((v) => [v.id, v]))
+    const blocks = parseDoc(spec.doc ?? "")
+    const attached = attachments(spec, blocks)
+    for (const a of attached)
+      if (!a.doc) a.views.forEach((id) => need(views.has(id), a.path, `添付する図 "${id}" が views にありません`))
+    const used = new Set(attached.flatMap((a) => a.views))
+    for (const b of allBlocks(blocks)) if (b.type === "embed") b.ids.forEach((id) => used.add(id))
+    spec.views.forEach((v, i) => {
+      const p = `views.${i}`
+      const snap = !!(v.tables || v.zones || v.components || v.connections)
+      need(!!v.ids !== snap, p, v.ids ? `${v.id} は ids とスナップショット(tables・zones・components・connections)の両方を書いています。どちらか一方にしてください` : `${v.id} に中身がありません。見せる要素の ID を ids に並べるか、その段階のテーブル(tables)や構成(components)を書いてください`)
+      v.ids?.forEach((id, j) => need(all.has(id) && !views.has(id), `${p}.ids.${j}`, views.has(id) ? `図の中に図 "${id}" は入れられません` : `参照 "${id}" がありません`))
+      const vComps = new Set([...comps, ...(v.components ?? []).map((c) => c.id)])
+      const vZones = new Set([...zones, ...(v.zones ?? []).map((z) => z.id)])
+      v.tables?.forEach((t, j) => need(vComps.has(t.store), `${p}.tables.${j}.store`, `ストア "${t.store}" が部品にありません(データの components か、この図の components に書いてください)`))
+      v.components?.forEach((c, j) => c.zone && need(vZones.has(c.zone), `${p}.components.${j}.zone`, `zone "${c.zone}" がありません`))
+      v.connections?.forEach((k, j) => {
+        need(vComps.has(k.from), `${p}.connections.${j}.from`, `部品 "${k.from}" がありません`)
+        need(vComps.has(k.to), `${p}.connections.${j}.to`, `部品 "${k.to}" がありません`)
+      })
+      if (v.tables) {
+        const names = new Set([...v.tables.map((t) => t.name), ...tableNames])
+        const cols = new Set([...v.tables.flatMap((t) => t.columns.map((c) => `${t.name}.${c.name}`)), ...columns])
+        v.tables.forEach((t, j) =>
+          t.columns.forEach((c, k) => {
+            const r = columnRef(c)
+            if (r) need(names.has(r) || cols.has(r), `${p}.tables.${j}.columns.${k}.ref`, `参照先 "${r}" がありません(テーブル名か「テーブル名.列名」)`)
+            if (c.change === "modified" && !c.before && !c.renamedFrom) warnings.push({ path: `${p}.tables.${j}.columns.${k}`, message: `${t.name}.${c.name} は変更(modified)ですが、変更前の値(before)がありません。何が変わったかを強調できません` })
+          }),
+        )
+      }
+      if (!used.has(v.id)) warnings.push({ path: p, message: `${v.id} はどこにも添付されていません。手順や部品の attach に書くか、本文に [[${v.id}]] を書くか、データから消してください` })
+    })
+  }
+
   // 文書: 埋め込んだ ID が引けるか、地の文が1ページで読み切れる長さか、データに書いたことが文書に出てくるか。
   // データは文書の部品の材料なので網羅は求めない。代わりに、書いたのに文書で見せていないもの(とくに設計と違う実装)を注意する
   if (!spec.doc?.trim()) warnings.push({ path: "doc", message: "文書がありません。人に見せたいことを、同じ名前の .md に書いてください" })
@@ -1697,6 +1817,8 @@ export function validate(raw: unknown): Validation {
         warnings.push({ path: `文書 ${b.line} 行目`, message: `\`\`\`devview ${word} は種類の名前として読まれ、要素 "${word}" の部品にはなりません。その要素の id を種類の名前と重ならない名前(例: ${word}-server)に変えてください` })
     }
     for (const x of elements(spec)) {
+      // 図(view)は段階に添付して使うので、文書に置かなくてよい(使われない図は上で知らせる)
+      if (x.kind === "view") continue
       if (x.kind === "component" || x.kind === "zone") {
         if (shown.has(x.id) && !drawn.has(x.id))
           warnings.push({ path: x.path, message: `${x.id} は文の中のチップで名前が出るだけで、文書のどの図にも描かれていません。構成図(\`\`\`devview components か \`\`\`devview ${x.id})を置いてください` })
