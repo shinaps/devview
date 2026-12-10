@@ -576,27 +576,7 @@ function mirror(pane: HTMLElement) {
  * 行は折り返さないので高さが揃い、左右の同じ行が同じ高さに並ぶ。空の側は地の色を変えて、行がないことを示す
  */
 function DiffPane({ rows, side, numW, divided, at }: { rows: DiffLine[]; side: "left" | "right"; numW: string; divided?: boolean; at?: { side: "left" | "right"; n: number } }) {
-  const ref = useRef<HTMLDivElement>(null)
-  // 枠の外に続きがある向き。macOS ではスクロールバーが隠れるので、端をフェードさせて、はみ出していることに気づけるようにする
-  const [more, setMore] = useState({ left: false, right: false })
-  const measure = () => {
-    const el = ref.current
-    if (!el) return
-    const max = el.scrollWidth - el.clientWidth
-    // 端に着いたかは 1px の余裕で見る(拡大率によって scrollLeft が端の手前の小数で止まる)
-    const next = { left: el.scrollLeft > 1, right: el.scrollLeft < max - 1 }
-    setMore((m) => (m.left === next.left && m.right === next.right ? m : next))
-  }
-  useLayoutEffect(() => {
-    const el = ref.current
-    if (!el) return
-    measure()
-    // 枠の幅が変わる(画面の幅・左右の列の開け閉め)と、はみ出すかどうかも変わる
-    const ro = new ResizeObserver(measure)
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [])
-  const fade = "pointer-events-none absolute inset-y-0 z-[2] w-8 from-panel to-transparent"
+  const { ref, more, measure } = useScrollMore()
   return (
     <div className={cn("relative min-w-0", divided && "border-l border-line")}>
       {/* 長い行は折り返さず、片側ずつ横にスクロールする(折り返すとコードの形が崩れて読みにくい)。もう片側も同じだけ動かす */}
@@ -629,8 +609,61 @@ function DiffPane({ rows, side, numW, divided, at }: { rows: DiffLine[]; side: "
         </div>
       </div>
       {/* 左の印は留めた行番号の右に置く(行番号の下にコードが隠れているので) */}
-      <div aria-hidden="true" data-more="left" className={cn(fade, "bg-linear-to-r", more.left ? "opacity-100" : "opacity-0")} style={{ left: numW }} />
+      <ScrollFades more={more} left={numW} />
+    </div>
+  )
+}
+
+/**
+ * 横に送る枠の、続きのある向き。macOS ではスクロールバーが隠れるので、端をフェードさせて(ScrollFades)、はみ出していることに気づけるようにする。
+ * 差分の枠と、列より広い図(マインドマップ・WBS・ブロック図・タイミング図・かんばん)で同じ見せ方にする
+ */
+export function useScrollMore<T extends HTMLElement = HTMLDivElement>() {
+  const ref = useRef<T>(null)
+  const [more, setMore] = useState({ left: false, right: false })
+  const measure = useCallback(() => {
+    const el = ref.current
+    if (!el) return
+    const max = el.scrollWidth - el.clientWidth
+    // 端に着いたかは 1px の余裕で見る(拡大率によって scrollLeft が端の手前の小数で止まる)
+    const next = { left: el.scrollLeft > 1, right: el.scrollLeft < max - 1 }
+    setMore((m) => (m.left === next.left && m.right === next.right ? m : next))
+  }, [])
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    measure()
+    // 枠の幅や中身の幅が変わる(画面の幅・左右の列の開け閉め・文字の読み込み)と、はみ出すかどうかも変わる
+    const ro = new ResizeObserver(measure)
+    ro.observe(el)
+    if (el.firstElementChild) ro.observe(el.firstElementChild)
+    return () => ro.disconnect()
+  }, [measure])
+  return { ref, more, measure }
+}
+
+/** 続きのある端のフェード。親は relative にする。left は左のフェードの位置(留めた列の右など) */
+export function ScrollFades({ more, left = 0 }: { more: { left: boolean; right: boolean }; left?: string | number }) {
+  const fade = "pointer-events-none absolute inset-y-0 z-[2] w-8 from-panel to-transparent"
+  return (
+    <>
+      <div aria-hidden="true" data-more="left" className={cn(fade, "bg-linear-to-r", more.left ? "opacity-100" : "opacity-0")} style={{ left }} />
       <div aria-hidden="true" data-more="right" className={cn(fade, "right-0 bg-linear-to-l", more.right ? "opacity-100" : "opacity-0")} />
+    </>
+  )
+}
+
+/** 列より広い中身を横に送る枠。最初の表示は縮めず、はみ出す向きの端をフェードさせる。left は左に留めた列の幅(左のフェードをその右に置く) */
+export function HScroll({ className, left, children }: { className?: string; left?: number; children: ReactNode }) {
+  const { ref, more, measure } = useScrollMore()
+  // 中身が描き直されるたびに測り直す(タイミング図の格子のように、中身の幅が変わっても箱の大きさは枠の幅のままで、ResizeObserver が気づかない中身がある)
+  useLayoutEffect(measure)
+  return (
+    <div className="relative min-w-0">
+      <div ref={ref} data-hscroll onScroll={measure} className={cn("overflow-x-auto", className)}>
+        {children}
+      </div>
+      <ScrollFades more={more} left={left} />
     </div>
   )
 }

@@ -3,7 +3,7 @@ import { useState } from "react"
 import { useOverlayHeight } from "@/lib/overlay"
 import { cn } from "@/lib/utils"
 import { FONT, rem, useFontsVersion } from "../../lib/measure"
-import { color, FRAME, Legend, LINE, Lines, linesWidth, pct, Tip, TipRow, useTip, useWidth, withUnit, wrapLabel, type Box } from "./common"
+import { FRAME, Legend, LINE, Lines, linesWidth, pct, Tip, TipRow, useTip, useWidth, withUnit, wrapLabel, useNameColor, type Box } from "./common"
 
 type T = Extract<Figure, { kind: "treemap" }>
 
@@ -57,7 +57,7 @@ type Leaf = { node: FigureNode; path: string[]; top: number; b: Box }
 
 /**
  * ツリーマップ(```treemap)。入れ子の量を面積で見せる(費用の内訳のどこが大きいか)。区画の面積は量に比例させる。
- * 最上位のまとまりごとに系列の色を決まった順で付け、まとまりの名前と合計は凡例に出す(区画の中に見出しの帯をとると、面積が量に比例しなくなるため)。
+ * 最上位のまとまりごとに系列の色を決まった順で付け(7つ目からは中立の色)、まとまりの名前と合計は凡例に出す(区画の中に見出しの帯をとると、面積が量に比例しなくなるため)。
  * 区画には名前と量を折って入れ、入りきらない小さな区画の名前は図の下にまとめて書く(名前を「…」で切らず、黙って消さない)。
  * 指を置くと、まとまりの道筋・量・全体の中の割合が出る
  */
@@ -67,6 +67,9 @@ export function Treemap({ f }: { f: T }) {
   const W = useWidth(box)
   const overlay = useOverlayHeight()
   const [hot, setHot] = useState<string | null>(null)
+  // 一番上のまとまりの色は名前で決める(文書の中の同じ名前は、サンキーでも同じ色)
+  const nameColor = useNameColor()
+  const color = (top: number) => nameColor(f.roots[top].name, top)
   const normal = Math.max(rem(16), Math.min(rem(26), W * 0.5))
   const H = overlay === null ? normal : Math.max(normal, overlay - rem(7))
   const total = f.roots.reduce((a, r) => a + nodeValue(r), 0)

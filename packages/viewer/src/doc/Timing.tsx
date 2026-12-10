@@ -1,6 +1,7 @@
 import { TIMING_DIGITAL, timingHigh, timingRange, timingSegments, type Timing as TimingData } from "@shinaps/devview-schema"
 import { useMemo, useRef } from "react"
 import { FONT, rem, textWidth, useFontsVersion } from "../lib/measure"
+import { HScroll } from "../components/parts"
 import { LANE_COLORS, useBoxWidth } from "./laneKit"
 
 /** レーン1本の高さ。名前は2行まで折り返して入る高さにする(行の高さを決めておき、左の名前と右の波をそろえる) */
@@ -77,7 +78,8 @@ export function Timing({ timing }: { timing: TimingData }) {
   const top = noteRows * NOTE_H
   const H = top + timing.lanes.length * LANE_H + AXIS_H
   return (
-    <figure ref={box} data-timing className="overflow-x-auto rounded-xl border border-line bg-panel px-4 py-3">
+    <figure ref={box} data-timing className="rounded-xl border border-line bg-panel px-4 py-3">
+      <HScroll left={labelW}>
       <div className="grid text-sm" style={{ gridTemplateColumns: `${labelW}px ${tlW}px` }}>
         <div className="sticky left-0 z-10 bg-panel" style={{ paddingTop: top }}>
           {timing.lanes.map((l) => (
@@ -149,6 +151,7 @@ export function Timing({ timing }: { timing: TimingData }) {
           ))}
         </svg>
       </div>
+      </HScroll>
     </figure>
   )
 }

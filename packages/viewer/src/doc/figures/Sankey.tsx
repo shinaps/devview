@@ -1,9 +1,9 @@
-import { sankeyLayers, type Figure } from "@shinaps/devview-schema"
+import { sankeyLabel, sankeyLayers, type Figure } from "@shinaps/devview-schema"
 import { useState } from "react"
 import { useOverlayHeight } from "@/lib/overlay"
 import { cn } from "@/lib/utils"
 import { FONT, rem, useFontsVersion } from "../../lib/measure"
-import { color, FRAME, LINE, Lines, linesWidth, pct, Tip, TipRow, useTip, useWidth, withUnit, wrapLabel } from "./common"
+import { FRAME, LINE, Lines, linesWidth, NEUTRAL, pct, Tip, TipRow, useNameColor, useTip, useWidth, withUnit, wrapLabel } from "./common"
 
 type S = Extract<Figure, { kind: "sankey" }>
 
@@ -12,6 +12,16 @@ const NODE_W = rem(0.75)
 const LABEL_PAD = rem(0.375)
 /** 同じ列の節どうしの間。ラベルの高さより狭くはしない(下で節ごとの枠をラベルの高さ以上にとる) */
 const NODE_GAP = rem(0.75)
+
+/**
+ * 色で分ける区分の列: 節が2つ以上ある一番左の列(左端が「請求」1つだけなら、その次の「本番・検証」のような内訳の列)。
+ * 区分の節ごとに系列の色を順に付け、それより右の帯と節は元の区分の色、左の帯と節は行き先の区分の色にする(いくつもの区分が混ざる節は中立の色)
+ */
+export function sankeyCategoryCol(nodes: string[], layer: Map<string, number>) {
+  const cols = Math.max(0, ...nodes.map((n) => layer.get(n)!)) + 1
+  for (let c = 0; c < cols; c++) if (nodes.filter((n) => layer.get(n) === c).length > 1) return c
+  return 0
+}
 
 /**
  * サンキー(```sankey)。「元 | 先 | 量」の流れを、左から右への帯で描く。帯の太さと節の棒の高さは量に比例させる(全部の列で同じ比)。
@@ -26,13 +36,16 @@ export function Sankey({ f }: { f: S }) {
   const W = useWidth(box)
   const overlay = useOverlayHeight()
   const [hot, setHot] = useState<string | null>(null)
+  const nameColor = useNameColor()
   const { nodes, layer, kept } = sankeyLayers(f.links)
+  // 「本番/計算」は図には「計算」と出す(同じ名前の別の節)
+  const shown = (n: string) => sankeyLabel(n, nodes)
   const cols = Math.max(...nodes.map((n) => layer.get(n)!)) + 1
   const ins = (n: string) => kept.filter((l) => l.to === n).reduce((a, l) => a + l.value, 0)
   const outs = (n: string) => kept.filter((l) => l.from === n).reduce((a, l) => a + l.value, 0)
   const val = (n: string) => Math.max(ins(n), outs(n))
   // ラベルの幅: 列の間から棒とラベルの余白を引いた幅。右端の列のラベルは右の余白に入れる(余白は幅の1/4まで)
-  const labelText = (n: string) => [n, withUnit(val(n), f.unit)]
+  const labelText = (n: string) => [shown(n), withUnit(val(n), f.unit)]
   const lastNodes = nodes.filter((n) => layer.get(n) === cols - 1)
   const wide = (n: string) => linesWidth(labelText(n), FONT.sm, 500)
   const right = Math.min(Math.max(rem(4), ...lastNodes.map(wide)) + LABEL_PAD, W / 4)
@@ -41,7 +54,7 @@ export function Sankey({ f }: { f: S }) {
   const lastMax = right - LABEL_PAD
   const label = (n: string) => {
     const max = layer.get(n) === cols - 1 ? lastMax : labelMax
-    const name = wrapLabel(n, max, FONT.sm, 500)
+    const name = wrapLabel(shown(n), max, FONT.sm, 500)
     return { name, value: wrapLabel(withUnit(val(n), f.unit), max, FONT.sm, 400) }
   }
   const labelOf = new Map(nodes.map((n) => [n, label(n)]))
@@ -63,22 +76,50 @@ export function Sankey({ f }: { f: S }) {
     return acc - NODE_GAP
   }
   byCol.forEach(stack)
-  for (let pass = 0; pass < 2; pass++)
+  // 交差を減らす: 隣の列の節の高さの、量の重み付きの平均で並べ替える。左から右(元の高さ)と右から左(行き先の高さ)を交互に繰り返す
+  // (右から左もしないと、左の列が書いた順のままになり、右の列の並びと食い違って帯が交差する)
+  const center = (n: string, side: "from" | "to") => {
+    const ls = kept.filter((l) => (side === "from" ? l.to : l.from) === n)
+    const w = ls.reduce((a, l) => a + l.value, 0)
+    const o = (l: (typeof ls)[number]) => (side === "from" ? l.from : l.to)
+    return w ? ls.reduce((a, l) => a + (y.get(o(l))! + h(o(l)) / 2) * l.value, 0) / w : y.get(n)! + h(n) / 2
+  }
+  for (let pass = 0; pass < 3; pass++) {
     for (let c = 1; c < cols; c++) {
-      const center = (n: string) => {
-        const src = kept.filter((l) => l.to === n)
-        const w = src.reduce((a, l) => a + l.value, 0)
-        return w ? src.reduce((a, l) => a + (y.get(l.from)! + h(l.from) / 2) * l.value, 0) / w : y.get(n)!
-      }
-      byCol[c].sort((p, q) => center(p) - center(q))
+      byCol[c].sort((p, q) => center(p, "from") - center(q, "from"))
       stack(byCol[c])
     }
+    for (let c = cols - 2; c >= 0; c--) {
+      byCol[c].sort((p, q) => center(p, "to") - center(q, "to"))
+      stack(byCol[c])
+    }
+  }
   const heights = byCol.map((ns) => ns.reduce((a, n) => a + slot(n), 0) + (ns.length - 1) * NODE_GAP)
   const H = Math.max(...heights) + rem(1)
   // 列ごとに縦の真ん中にそろえる
   byCol.forEach((ns, c) => ns.forEach((n) => y.set(n, y.get(n)! + (H - heights[c]) / 2)))
   const x = (n: string) => layer.get(n)! * step
-  const colorOf = new Map(byCol.flat().map((n, i) => [n, color(i)]))
+  // 区分の色(sankeyCategoryCol)。区分の名前の色は文書の中でそろえる(同じ名前はツリーマップでも同じ色)
+  const cat = sankeyCategoryCol(nodes, layer)
+  const cats = new Map<string, Set<string>>()
+  const catsOf = (n: string): Set<string> => {
+    const hit = cats.get(n)
+    if (hit) return hit
+    const c = layer.get(n)!
+    const out = new Set<string>()
+    cats.set(n, out)
+    if (c === cat) out.add(n)
+    else for (const l of kept) if (c > cat ? l.to === n : l.from === n) for (const k of catsOf(c > cat ? l.from : l.to)) out.add(k)
+    return out
+  }
+  const catColor = new Map(nodes.filter((n) => layer.get(n) === cat).map((n, i) => [n, nameColor(shown(n), i)]))
+  const colorOf = new Map(
+    nodes.map((n) => {
+      const s = catsOf(n)
+      return [n, s.size === 1 ? catColor.get([...s][0])! : NEUTRAL]
+    }),
+  )
+  const bandColor = (l: { from: string; to: string }) => colorOf.get(layer.get(l.from)! >= cat ? l.from : l.to)
   // 帯の端の位置: 元では行き先の高さの順、先では元の高さの順に、上から積む
   const outY = new Map<string, number>()
   const inY = new Map<string, number>()
@@ -111,7 +152,7 @@ export function Sankey({ f }: { f: S }) {
                 data-value={b.l.value}
                 d={`M${x0},${b.y0}C${mx},${b.y0} ${mx},${b.y1} ${x1},${b.y1}`}
                 fill="none"
-                stroke={colorOf.get(b.l.from)}
+                stroke={bandColor(b.l)}
                 strokeOpacity={on ? 0.4 : 0.12}
                 strokeWidth={Math.max(1, b.w)}
                 onPointerEnter={(e) => {
@@ -119,11 +160,11 @@ export function Sankey({ f }: { f: S }) {
                   show(
                     e,
                     <>
-                      <TipRow c={colorOf.get(b.l.from)} strong>
-                        {b.l.from} → {b.l.to}
+                      <TipRow c={bandColor(b.l)} strong>
+                        {shown(b.l.from)} → {shown(b.l.to)}
                       </TipRow>
                       <div>
-                        {withUnit(b.l.value, unit)}({b.l.from} から出る量の {pct(b.l.value / outs(b.l.from))})
+                        {withUnit(b.l.value, unit)}({shown(b.l.from)} から出る量の {pct(b.l.value / outs(b.l.from))})
                       </div>
                     </>,
                   )
@@ -148,7 +189,7 @@ export function Sankey({ f }: { f: S }) {
                   e,
                   <>
                     <TipRow c={colorOf.get(n)} strong>
-                      {n}
+                      {shown(n)}
                     </TipRow>
                     {ins(n) > 0 && <div>入る量: {withUnit(ins(n), unit)}</div>}
                     {outs(n) > 0 && <div>出る量: {withUnit(outs(n), unit)}</div>}

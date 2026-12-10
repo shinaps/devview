@@ -26,7 +26,8 @@ import { Journey } from "./Journey"
 import { Kanban } from "./Kanban"
 import { GitGraph } from "./GitGraph"
 import { Timing } from "./Timing"
-import { Figure } from "./figures"
+import { docNameColors, Figure } from "./figures"
+import { NameColorProvider } from "./figures/common"
 import { BucketCard, TableCard } from "./Data"
 import { ImpactCard } from "./Impacts"
 import { FocusCard, ReviewList, ReviewSummary } from "./Review"
@@ -51,6 +52,7 @@ export function Doc() {
   const auto = useMemo(() => autoSections(model.spec, blocks), [model.spec, blocks])
   // 見出しの id は目次と同じ outline で文書全体を通して決め、ブロックごとに渡す(同じ見出しが別のブロックにあっても一意になる)
   const heads = useMemo(() => outline(model), [model])
+  const nameColors = useMemo(() => docNameColors(blocks.flatMap((b) => (b.type === "figure" ? [b.figure] : []))), [blocks])
   const idsOf = (block: number | "end") => heads.filter((h) => h.block === block).map((h) => h.id)
   return (
     // 本文の列は画面の中央に置き(左右に目次と同じ幅の余白)、目次は右端に留める。画面が狭いときは目次を畳む
@@ -67,6 +69,7 @@ export function Doc() {
           </header>
           {/* data-doc-id は部品の画像のファイル名に使う(lib/capture) */}
           <article data-doc-id={f.id} className="text-base leading-[1.8]">
+            <NameColorProvider value={nameColors}>
             <PlacedFlows value={placed}>
               {blocks.map((b, i) =>
                 // 前提は最初の置き場所にだけ出す(2つ目からは同じ前提が重なるだけ。check が知らせる)
@@ -82,6 +85,7 @@ export function Doc() {
                 ),
               )}
             </PlacedFlows>
+            </NameColorProvider>
             {/* 書き手が前提の置き場所(```devview assumptions)を選ばなかったときも、終わりに必ず出す(数字や判断の前提が読み手に見えないままにならないように) */}
             {auto.end && <Assumptions end id={idsOf("end")[0]} />}
           </article>

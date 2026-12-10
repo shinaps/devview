@@ -146,6 +146,8 @@ function parseQuadrant(body: string[], issues: FigureIssue[]): Figure {
 
 function parseSankey(body: string[], issues: FigureIssue[]): Figure {
   const links: SankeyLink[] = []
+  // 流れの行の、囲みの中の行(知らせを書いた行に付ける)
+  const lineOf = new Map<SankeyLink, number>()
   let unit = ""
   let head = false
   body.forEach((raw, k) => {
@@ -160,7 +162,9 @@ function parseSankey(body: string[], issues: FigureIssue[]): Figure {
     if (!c[0] || !c[1] || v === null) return void issues.push({ line: k, message: "流れの行は「元 | 先 | 量」の形で、量を数で書いてください" })
     if (v <= 0) return void issues.push({ line: k, message: `「${c[0]} → ${c[1]}」の量 ${v} は 0 より大きくしてください(流れの幅にならない)` })
     if (c[0] === c[1]) return void issues.push({ line: k, message: `「${c[0]}」から自分自身への流れは描けません` })
-    links.push({ from: c[0], to: c[1], value: v })
+    const l = { from: c[0], to: c[1], value: v }
+    links.push(l)
+    lineOf.set(l, k)
   })
   if (!links.length) issues.push({ error: true, message: "```sankey の中に「元 | 先 | 量」の行を書いてください(1行目を「元 | 先 | 費用(万円)」の見出しにすると単位が出ます)" })
   // 輪になった流れは左から右へ並べられない。輪を閉じる流れを知らせ、描くときは外す(sankeyLayers)
@@ -177,7 +181,24 @@ function parseSankey(body: string[], issues: FigureIssue[]): Figure {
     const i = ins.get(n)
     if (i !== undefined && o > i * 1.005) issues.push({ message: `「${n}」から出る量(${+o.toFixed(6)})が、入る量(${+i.toFixed(6)})より多くなっています` })
   }
+  // 行き先のない節に、いくつもの元から流れが入ると、同じ名前の行き先が1つの節にまとまる(環境ごとの「計算」など、分けたつもりの行き先が混ざり、帯が交差する)
+  for (const n of ins.keys()) {
+    if (outs.has(n)) continue
+    const into = kept.filter((l) => l.to === n)
+    const from = [...new Set(into.map((l) => l.from))]
+    if (from.length > 1) issues.push({ line: lineOf.get(into[1]), message: `「${n}」には ${from.join("・")} からの流れが1つの節にまとまって入ります。元ごとに分けるなら「${from[0]}/${n}」のように、元の名前と / を前に付けます(図には「${n}」と出ます)` })
+  }
   return { kind: "sankey", unit, links }
+}
+
+/**
+ * サンキーの節の出す名前。「本番/計算」のように、ほかの節の名前と / を前に付けた節は、同じ名前の別の節として並べ、図には / の後ろだけを出す
+ * (「CI/CD」のように、前がどの節の名前でもなければそのまま出す)
+ */
+export function sankeyLabel(name: string, nodes: Iterable<string>) {
+  const i = name.indexOf("/")
+  if (i <= 0 || i === name.length - 1) return name
+  return new Set(nodes).has(name.slice(0, i)) ? name.slice(i + 1) : name
 }
 
 /** サンキーの節の列(左から何列目か)。元のない節が0列目、ほかは元の列の一番右の次。輪を閉じる流れは dropped に返し、列を決めるのに使わない */

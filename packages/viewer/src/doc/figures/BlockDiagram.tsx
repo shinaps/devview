@@ -1,5 +1,6 @@
 import type { Figure } from "@shinaps/devview-schema"
 import { useLayoutEffect, useRef, useState } from "react"
+import { HScroll } from "@/components/parts"
 import { cn } from "@/lib/utils"
 import { cssWidth, FONT, rem, useFontsVersion } from "../../lib/measure"
 import { FRAME, hits, useWidth, type Box } from "./common"
@@ -130,7 +131,8 @@ export function BlockDiagram({ f }: { f: Bk }) {
       return { key: r.key, label: r.label, x, y: yy }
     })
   return (
-    <figure ref={frame} data-figure="block" className={cn(FRAME, "px-4 py-5", scroll && "overflow-x-auto")}>
+    <figure ref={frame} data-figure="block" className={cn(FRAME, "px-4 py-5")}>
+      <HScroll>
       <div ref={grid} className="relative grid" style={{ gridTemplateColumns: `repeat(${cols}, minmax(${scroll ? `${CELL_MIN}px` : "0"}, 1fr))`, columnGap: COL_GAP, rowGap: ROW_GAP, ...(scroll ? { minWidth: cols * CELL_MIN + (cols - 1) * COL_GAP } : {}) }}>
         {f.rows.map((row, r) =>
           row.map((name, c) =>
@@ -157,6 +159,7 @@ export function BlockDiagram({ f }: { f: Bk }) {
           </span>
         ))}
       </div>
+      </HScroll>
     </figure>
   )
 }

@@ -4398,7 +4398,9 @@ const checkLanes = async (width) => {
     /** 枠の中身が、枠(横はスクロールの幅まで)からはみ出さない */
     const inside = (what, fig) => {
       const f = box(fig)
-      const right = f.left + fig.scrollWidth + 0.5
+      // 横に送る枠(タイミング図・かんばんは中の [data-hscroll])なら、その送れる幅まで
+      const sc = fig.querySelector("[data-hscroll]")
+      const right = (sc ? Math.max(f.right, box(sc).left + sc.scrollWidth) : f.left + fig.scrollWidth) + 0.5
       for (const e of fig.querySelectorAll("span, text, circle, polygon, article, [data-kanban-column]")) {
         const b = box(e)
         if (!b.width && !b.height) continue
@@ -5025,7 +5027,22 @@ const checkBoxDiagrams = async ([width, scheme]) => {
           if (l < n.x + n.w - 2 && r > n.x + 2 && t < n.y + n.h - 2 && btm > n.y + 2) cross.push(`${e.from}→${e.to} が ${n.id}`)
         }
       }
-      return { scale, wide: view.offsetWidth * scale > frame.width + 1, overlap, outside, escaped, loose, cross, edges: edges.map(({ pts, ...e }) => e) }
+      // 線が大きく回り込まない: 両端の箱の囲み(集約)の外を通る部分の長さが、その部分の端どうしを縦横にまっすぐ結ぶ長さを 35rem 以上超えない
+      // (囲みの中ではルートの横から縁の通り道を通るので、そこは数えない。線の中ほどの札の列へ寄る分の折れは残るので、段を飛んで回り込む線だけを捕まえる。
+      // 狭い列(800)の要求図は箱が1段に2つしか入らず、札付きの線が段を1つ飛ぶ所が残る(〜33rem)。それより大きく回り込む線を捕まえる)
+      const inside = (p, g) => g && p.x > g.x + 1 && p.x < g.x + g.w - 1 && p.y > g.y + 1 && p.y < g.y + g.h - 1
+      const detour = []
+      for (const e of edges) {
+        let ps = e.pts
+        const gf = frames.get(byId.get(e.from)?.group), gt = frames.get(byId.get(e.to)?.group)
+        while (ps.length > 2 && inside(ps[0], gf) && inside(ps[1], gf)) ps = ps.slice(1)
+        while (ps.length > 2 && inside(ps[ps.length - 1], gt) && inside(ps[ps.length - 2], gt)) ps = ps.slice(0, -1)
+        if (ps.length < 2) continue
+        const len = ps.slice(1).reduce((d, p, i) => d + Math.abs(p.x - ps[i].x) + Math.abs(p.y - ps[i].y), 0)
+        const extra = len - Math.abs(ps[ps.length - 1].x - ps[0].x) - Math.abs(ps[ps.length - 1].y - ps[0].y)
+        if (extra > 560) detour.push(`${e.from}→${e.to}(${Math.round(extra)}px)`)
+      }
+      return { scale, wide: view.offsetWidth * scale > frame.width + 1, overlap, outside, escaped, loose, cross, detour, edges: edges.map(({ pts, ...e }) => e) }
     }, id)
     if (r.scale !== 1) fail(`${id} が最初から縮めて出る(scale ${r.scale})`)
     if (r.wide) fail(`${id} が列の幅をはみ出す`)
@@ -5034,6 +5051,7 @@ const checkBoxDiagrams = async ([width, scheme]) => {
     if (r.escaped.length) fail(`${id} の箱が囲み・レーンから出る: ${r.escaped.slice(0, 3).join(", ")}`)
     if (r.loose.length) fail(`${id} の線の端が箱の縁にない: ${r.loose.slice(0, 3).join(", ")}`)
     if (r.cross.length) fail(`${id} の線が途中の箱を横切る: ${r.cross.slice(0, 3).join(", ")}`)
+    if (r.detour.length) fail(`${id} の線が回り込む: ${r.detour.slice(0, 3).join(", ")}`)
     if (id === "order-domain") {
       const want = { inherits: ["end", "triangle"], implements: ["end", "triangle"], composition: ["start", "diamond-filled"], aggregation: ["start", "diamond"] }
       for (const e of r.edges) {
