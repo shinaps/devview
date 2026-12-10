@@ -2336,6 +2336,10 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
         className: (c.id === bubbleNode ? "z-[1000]! " : "") + "group/node hover:z-[1001]! transition-transform duration-300 motion-reduce:transition-none",
         width: n.width ?? NW,
         height: n.height ?? NH,
+        // 大きさを測り終えたものとして渡す(ゾーンも同じ)。部品は場面が変わるたびに作り直すので、measured がないと React Flow は
+        // 測り直すまで接続点を捨て、その間は線(と線に付く再生の吹き出し)を1本も描かず、大きさを style だけで渡すゾーンは隠す。
+        // 遅い PC では測り直しが数秒遅れ、場面の説明が出なかった。実際の大きさが変わったときは、React Flow の ResizeObserver が測り直す
+        measured: { width: n.width ?? NW, height: n.height ?? NH },
       }
     }
     const rects = new Map<string, Rect>()
@@ -2346,7 +2350,7 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
         if (n.id.startsWith("zone:")) {
           const z = zones.get(n.id.slice(5))!
           const t = laid.titles.get(z.id)
-          nodes.push({ id: n.id, type: "zone", parentId, position: { x: n.x!, y: n.y! }, data: { name: z.name, provider: zoneProvider(z), icon: zoneIcon(z), titleX: t?.x ?? TITLE_X, titleLines: t?.lines }, style: { width: n.width, height: n.height }, className: "transition-[transform,width,height] duration-300 motion-reduce:transition-none", selectable: false, draggable: false, focusable: false, zIndex: -1 })
+          nodes.push({ id: n.id, type: "zone", parentId, position: { x: n.x!, y: n.y! }, data: { name: z.name, provider: zoneProvider(z), icon: zoneIcon(z), titleX: t?.x ?? TITLE_X, titleLines: t?.lines }, style: { width: n.width, height: n.height }, measured: { width: n.width, height: n.height }, className: "transition-[transform,width,height] duration-300 motion-reduce:transition-none", selectable: false, draggable: false, focusable: false, zIndex: -1 })
           titles.push({ x: ox + n.x! + (t?.x ?? TITLE_X), y: oy + n.y! + TITLE_Y, w: t?.w ?? titleWidth(z), h: t?.h ?? TITLE_H })
           add(n.children ?? [], n.id, ox + n.x!, oy + n.y!)
         } else {
