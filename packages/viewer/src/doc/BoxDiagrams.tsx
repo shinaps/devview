@@ -362,6 +362,7 @@ function ClassDiagram({ m }: { m: ClassModel }) {
         id: r,
         root: r,
         top: ZONE_TOP,
+        label: rem(0.875) + textWidth(`集約 ${b.name ?? b.id}`, FONT.fine, 600),
         className: "border-dashed border-series-2/60 bg-series-2/[0.04]",
         el: (
           <span data-group-label className="absolute font-sans text-fine font-semibold whitespace-nowrap text-series-2" style={{ left: rem(0.875), top: rem(0.625) }}>
