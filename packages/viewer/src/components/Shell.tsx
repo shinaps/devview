@@ -24,7 +24,7 @@ export function TopBar({ onSearch }: { onSearch: () => void }) {
     <header className="flex min-h-12 flex-none items-center gap-2 border-b border-line bg-panel px-3 max-md:sticky max-md:top-0 max-md:z-10">
       <div className="flex flex-none items-center gap-2.25 pr-2 pl-1 text-sm font-semibold tracking-[-0.01em]">
         <span
-          className="grid size-5.5 flex-none place-items-center rounded-md bg-linear-to-b from-[color-mix(in_srgb,var(--color-primary)_88%,white)] to-primary shadow-[inset_0_0_0_1px_rgb(255_255_255/0.12)]"
+          className="grid size-5.5 flex-none place-items-center rounded-md bg-primary"
           aria-hidden="true"
         >
           <svg viewBox="0 0 16 16" className="size-3.5 fill-none stroke-white stroke-[1.6] [stroke-linecap:round]">
@@ -159,7 +159,7 @@ export function Toc() {
   return (
     <nav ref={nav} aria-label="目次" className="sticky top-9 hidden max-h-[calc(100dvh-7rem)] self-start overflow-y-auto @min-[1100px]/doc:col-start-3 @min-[1100px]/doc:row-start-1 @min-[1100px]/doc:block">
       <p className="mb-2 text-xs font-medium text-faint">目次</p>
-      <ol className="border-l border-line">
+      <ol>
         {shown.map((i) => heads[i]).map((h, k) => (
           <li key={h.id}>
             <a
@@ -167,9 +167,10 @@ export function Toc() {
               aria-current={shown[k] === current ? "location" : undefined}
               // 折り返す項目は行の長さを揃える(目次の列は狭く、そのままだと「切り替/え」のように1文字だけ次の行に落ちる)。
               // 日本語は文節の区切りで折る(「既存アカウン/トとの紐付け」のように語の途中で折れると読めない)。
-              // auto-phrase の効かないブラウザでは、この指定が捨てられて今までの1文字ずつの折り方に戻る
+              // auto-phrase の効かないブラウザでは、この指定が捨てられて今までの1文字ずつの折り方に戻る。
+              // 今の位置は、太い文字と控えめな地の色で示す(左の色の縦線で目印にすると、生成 AI の UI に典型的な形になる)
               className={cn(
-                "-ml-px block border-l-2 border-transparent py-1 pr-1 pl-3 text-sm leading-snug text-balance [word-break:auto-phrase] text-muted-foreground hover:text-ink aria-[current]:border-primary aria-[current]:font-medium aria-[current]:text-ink focus-visible:-outline-offset-2",
+                "block rounded-md py-1 pr-1 pl-3 text-sm leading-snug text-balance [word-break:auto-phrase] text-muted-foreground hover:text-ink aria-[current]:bg-soft aria-[current]:font-semibold aria-[current]:text-ink focus-visible:-outline-offset-2",
                 h.level === 3 && "pl-6",
               )}
               onClick={(e) => {
@@ -332,7 +333,7 @@ function Controls() {
       <ThemeButton side="bottom" />
       {source === "api" && (
         <span
-          className={cn("mx-2 size-2 rounded-full", live ? "bg-new shadow-[0_0_0_3px_color-mix(in_srgb,var(--color-new)_22%,transparent)]" : "bg-faint")}
+          className={cn("mx-2 size-2 rounded-full", live ? "bg-new" : "bg-faint")}
           title={live ? "保存すると自動で更新されます" : "serve との接続が切れています"}
           role="status"
           aria-label={live ? "接続中" : "切断"}

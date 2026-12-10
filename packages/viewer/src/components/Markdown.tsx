@@ -101,9 +101,10 @@ const ALERTS: Record<string, { label: string; icon: LucideIcon; className: strin
   TIP: { label: "ヒント", icon: Lightbulb, className: "border-[color-mix(in_srgb,var(--color-new)_35%,transparent)] bg-[color-mix(in_srgb,var(--color-new)_7%,transparent)] [&>svg]:text-new" },
   // 問いのアイコン・アクセント色(未決事項の部品の見た目)にしない。基準や決まりを目立たせるのにも使われ、問いの色だと判断を求められていると読み違える。
   // 感嘆符と、どの種類の色でもない濃い地の色の枠にする
-  // 文書の中でいちばん強い囲み(戻す基準・エスカレーションの基準など、読み落とすと困ること)。太い左の罫と色の地で、細い枠の WARNING・CAUTION と形でも分ける。
+  // 文書の中でいちばん強い囲み(戻す基準・エスカレーションの基準など、読み落とすと困ること)。WARNING・CAUTION より濃い全周の枠と色の地で強さを出す
+  // (片側だけの太い罫で目印にすると、生成 AI の UI に典型的な形になる)。
   // 色は主色(橙の WARNING・赤の CAUTION・緑の TIP と別の色で、トークンのうち残る色はこれだけ)。灰色の地だと WARNING より弱く見え、読み飛ばされる
-  IMPORTANT: { label: "決めてほしいこと", icon: BadgeAlert, className: "border-primary-ring border-l-4 border-l-primary bg-primary-soft [&>svg]:text-primary [&_[data-alert-label]]:text-primary" },
+  IMPORTANT: { label: "決めてほしいこと", icon: BadgeAlert, className: "border-primary/60 bg-primary-soft [&>svg]:text-primary [&_[data-alert-label]]:text-primary" },
   WARNING: { label: "注意", icon: TriangleAlert, className: "border-[color-mix(in_srgb,var(--color-mod)_40%,transparent)] bg-[color-mix(in_srgb,var(--color-mod)_8%,transparent)] [&>svg]:text-mod" },
   CAUTION: { label: "危険", icon: CircleAlert, className: "border-[color-mix(in_srgb,var(--color-err)_40%,transparent)] bg-[color-mix(in_srgb,var(--color-err)_7%,transparent)] [&>svg]:text-err" },
 }
@@ -214,7 +215,8 @@ function blocks(lines: string[], o: InlineOpts = {}): ReactNode[] {
           )
         }
         return (
-          <blockquote key={i} className="my-4 border-l-2 border-primary/50 bg-primary-soft/50 py-1.5 pr-3 pl-3.5">
+          // 引用は字下げと控えめな文字の色で本文と分ける(片側の色の縦線で目印にしない)
+          <blockquote key={i} className="my-4 pl-6 text-muted-foreground">
             {inline(joinLines(p.lines), o)}
           </blockquote>
         )

@@ -722,7 +722,7 @@ function TableBox({ b, dim, onHover }: { b: Box; dim: boolean; onHover: (h: Hove
       onPointerLeave={() => onHover(null)}
       className={cn(
         // 並べ直したとき(枠の幅が変わったとき)は、箱が新しい位置へ動く
-        "absolute overflow-hidden rounded-xl border bg-raised shadow-xs transition-[left,top,opacity] duration-300 motion-reduce:transition-none",
+        "absolute overflow-hidden rounded-xl border bg-raised transition-[left,top,opacity] duration-300 motion-reduce:transition-none",
         tc ? CHANGE_BORDER[tc] : "border-line-2",
         dim && "opacity-45",
       )}

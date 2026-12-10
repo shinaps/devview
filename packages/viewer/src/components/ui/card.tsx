@@ -4,7 +4,7 @@ import { cn } from "@/lib/utils"
 // shadcn/ui (base-nova) の Card。見出し・本文・フッターの間は罫線で区切る。
 // 角の丸みからのはみ出しは overflow-clip で切る(overflow-hidden はスクロールの箱になり、中の sticky(手順図の再生の操作)が画面の下に留まらない)
 function Card({ className, ...props }: React.ComponentProps<"div">) {
-  return <div data-slot="card" className={cn("group/card flex flex-col overflow-clip rounded-xl border border-line bg-card text-card-foreground shadow-xs", className)} {...props} />
+  return <div data-slot="card" className={cn("group/card flex flex-col overflow-clip rounded-xl border border-line bg-card text-card-foreground", className)} {...props} />
 }
 
 function CardHeader({ className, ...props }: React.ComponentProps<"div">) {

@@ -51,7 +51,7 @@ const KIND_ICON: Record<ComponentKind, LucideIcon> = {
 export function List({ className, ...props }: ComponentProps<"div">) {
   return <div className={cn(listClass, className)} {...props} />
 }
-const listClass = "divide-y divide-line overflow-hidden rounded-xl border border-line bg-panel shadow-xs"
+const listClass = "divide-y divide-line overflow-hidden rounded-xl border border-line bg-panel"
 
 /**
  * 行のグリッド。先頭は ID の列(44px)、アイコンだけの行は 16px。
@@ -116,7 +116,7 @@ type FieldCol = keyof typeof COL_TRACK
 const fieldTracks = (cols: FieldCol[]) => cols.map((c) => COL_TRACK[c]).join(" ")
 
 /**
- * フィールド表。罫線と、変更のある行の左端の色を持つ。
+ * フィールド表。罫線と、変更のある行の地の色を持つ。
  * 列の幅を中身に合わせるため、広い画面では表をグリッドで並べる(table の自動レイアウトは、説明が長いと短い列まで折り返す)。
  * 狭い画面では1行目に名前と型、2行目に説明の形に積む。
  */
@@ -130,14 +130,16 @@ export function FieldTable({ cols, tracks, children }: { cols: FieldCol[]; track
       style={{ "--cols": tracks ?? fieldTracks(cols) } as CSSProperties}
       className={cn(
         "md:block md:[&_tbody]:grid md:[&_tbody]:grid-cols-(--cols) md:[&_tr]:contents",
-        "[&_tr[data-change=new]_td:first-child]:shadow-[inset_2px_0_var(--color-new)] [&_tr[data-change=modified]_td:first-child]:shadow-[inset_2px_0_var(--color-mod)] [&_tr[data-change=removed]_td:first-child]:shadow-[inset_2px_0_var(--color-err)]",
+        // 変わった行は、名前の横のピルと行の地の色で示す(行の左に色の縦線を引くと、生成 AI の UI に典型的な片側の縁取りになる)。
+        // 広い画面では tr が contents で箱を持たないので、地の色は td に塗る
+        "[&_tr[data-change=new]_td]:bg-new/8 [&_tr[data-change=modified]_td]:bg-mod/8 [&_tr[data-change=removed]_td]:bg-err/8",
         // 削除する行は名前と型に取り消し線を引く(説明は理由を読めるよう線を引かない)
         // 名前は inline-flex の中にあり、取り消し線が子に伝わらないので code にも直接引く
         "[&_tr[data-change=removed]_td:not(:last-child)]:line-through [&_tr[data-change=removed]_td:not(:last-child)]:decoration-err/70 [&_tr[data-change=removed]_td:first-child_code]:line-through [&_tr[data-change=removed]_td:first-child_code]:decoration-err/70",
         "max-md:block max-md:[&_tbody]:block",
         "max-md:[&_tr]:flex max-md:[&_tr]:flex-wrap max-md:[&_tr]:items-baseline max-md:[&_tr]:gap-x-3 max-md:[&_tr]:gap-y-1 max-md:[&_tr]:border-b max-md:[&_tr]:border-line max-md:[&_tr]:px-4.5 max-md:[&_tr]:py-2.5 max-md:[&_tr:last-child]:border-b-0",
         "max-md:[&_td]:border-0 max-md:[&_td]:p-0 max-md:[&_td:empty]:hidden max-md:[&_td:last-child]:basis-full",
-        "max-md:[&_tr[data-change]_td:first-child]:shadow-none max-md:[&_tr[data-change=new]]:shadow-[inset_2px_0_var(--color-new)] max-md:[&_tr[data-change=modified]]:shadow-[inset_2px_0_var(--color-mod)] max-md:[&_tr[data-change=removed]]:shadow-[inset_2px_0_var(--color-err)]",
+        "max-md:[&_tr[data-change]_td]:bg-transparent max-md:[&_tr[data-change=new]]:bg-new/8 max-md:[&_tr[data-change=modified]]:bg-mod/8 max-md:[&_tr[data-change=removed]]:bg-err/8",
       )}
     >
       <TableBody>{children}</TableBody>
@@ -595,11 +597,11 @@ function DiffPane({ rows, side, numW, divided, at }: { rows: DiffLine[]; side: "
           {rows.map((r, i) => {
             const cell = r[side]
             if (!cell) return <div key={i} className="col-span-2 h-lh bg-soft" />
-            // 見出しの行番号の行。差分のどこを指しているかを、行番号を数えずに読めるよう、行番号を太く・行の左に主の色の線を引く
+            // 見出しの行番号の行。差分のどこを指しているかを、行番号を数えずに読めるよう、行番号を太く・行番号と行に主の色の地を敷く(左に色の縦線を引くと、生成 AI の UI に典型的な片側の縁取りになる)
             const here = at?.side === side && cell.n === at.n
             return (
               <Fragment key={i}>
-                <span aria-hidden="true" className={cn("sticky left-0 z-[1] pr-2 pl-3 text-right tabular-nums select-none", DIFF_NUM[cell.kind], cell.kind === " " ? "bg-panel" : DIFF_GUTTER[cell.kind], here && "font-bold text-ink shadow-[inset_3px_0_0_var(--color-primary)]")}>
+                <span aria-hidden="true" className={cn("sticky left-0 z-[1] pr-2 pl-3 text-right tabular-nums select-none", DIFF_NUM[cell.kind], cell.kind === " " ? "bg-panel" : DIFF_GUTTER[cell.kind], here && "bg-primary-soft font-bold text-ink")}>
                   {cell.n ?? (cell.kind === " " ? "" : cell.kind)}
                 </span>
                 <span data-line={cell.kind} data-at-line={here ? "" : undefined} className={cn("pr-3 whitespace-pre", DIFF_BG[cell.kind], here && "bg-primary-soft")}>
@@ -715,7 +717,7 @@ function DiffWrapped({ rows, numW, at }: { rows: DiffLine[]; numW: string; at?: 
           const indent = Math.min(lead.width, 24)
           return (
             <Fragment key={`${i}:${side}`}>
-              <span aria-hidden="true" data-diff-side={side} className={cn("pr-2 pl-3 text-right tabular-nums select-none", DIFF_NUM[cell.kind], cell.kind === " " ? "bg-panel" : DIFF_GUTTER[cell.kind], here && "font-bold text-ink shadow-[inset_3px_0_0_var(--color-primary)]", edge)}>
+              <span aria-hidden="true" data-diff-side={side} className={cn("pr-2 pl-3 text-right tabular-nums select-none", DIFF_NUM[cell.kind], cell.kind === " " ? "bg-panel" : DIFF_GUTTER[cell.kind], here && "bg-primary-soft font-bold text-ink", edge)}>
                 {cell.n ?? (cell.kind === " " ? "" : cell.kind)}
               </span>
               <span data-line={cell.kind} data-diff-side={side} data-at-line={here ? "" : undefined} className={cn("min-w-0 pr-3", DIFF_BG[cell.kind], here && "bg-primary-soft")}>
@@ -1241,7 +1243,7 @@ function MiniFields({ fields }: { fields: MiniField[] }) {
               {f.change && <Pill change={f.change} className="h-4.5" />}
             </div>
             {f.fields && f.fields.length > 0 && (
-              <div className="mt-0.5 mb-1 ml-1 border-l border-line pl-2.5">
+              <div className="mt-0.5 mb-1 pl-3.5">
                 <MiniFields fields={f.fields} />
               </div>
             )}

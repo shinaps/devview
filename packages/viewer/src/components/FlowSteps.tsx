@@ -365,7 +365,7 @@ export function FlowSteps({ flow }: { flow: Flow }) {
           再生の操作は、流れが画面にある間は画面の下端に留める(sticky)。操作は最後の図の下にあるので、いまの手順の図へ本文を送るたびに
           画面の外へ出て、「次へ」を押し続けられなかったため。図のラベル(z-index を持つ層)より前に出す
         */}
-        <div ref={player} data-player className="sticky bottom-2 z-20 flex items-center gap-1.5 rounded-lg border border-line bg-panel px-2 py-1.5 text-xs shadow-xs">
+        <div ref={player} data-player className="sticky bottom-2 z-20 flex items-center gap-1.5 rounded-lg border border-line bg-panel px-2 py-1.5 text-xs">
           <PlayerButton label="前へ" onClick={() => move(-1)}>
             <ChevronLeft aria-hidden="true" />
           </PlayerButton>
