@@ -659,7 +659,7 @@ export const Impact = z.object({
     "元に戻せるか: `yes` / `partial`(一部だけ) / `no`。わからなければ書かない",
   ),
   reversibleWhy: doc(Text.default(""), "戻せる・戻せない理由や、戻すときの手順(1文)"),
-  cost: doc(Text.default(""), "費用・負荷の増え方"),
+  cost: doc(Text.default(""), "費用・負荷の増減(例: `月額 +12万円`・`月額 -38万円(試算)`)。符号か「増・減」の語で向きを読み、読めなければ向きを言わずに出す"),
   targets: doc(z.array(Id).default([]), "任意の ID か「テーブル名.列名」。きっかけ側と受ける側の両方"),
 })
 
@@ -1212,7 +1212,7 @@ export const LIMIT_SIDES: Record<string, LimitSide> = { above: "above", below: "
 /** 時間の範囲(「最初の数日は除く」「障害の時間帯」など)。from・to は書いた時刻のまま(出来事と同じく行の間にも置ける) */
 export type ChartRange = { from: string; to: string; label: string }
 /** グラフの行。bands は系列ごとの信頼区間 [下限, 上限](値の欄に「9.0 [8.6..9.4]」と書いたときだけ。書かない系列は null) */
-export type ChartRow = { at: string; values: (number | null)[]; bands?: ([number, number] | null)[]; delta?: true }
+export type ChartRow = { at: string; values: (number | null)[]; bands?: ([number, number] | null)[]; delta?: true; k?: number }
 /**
  * stacked は「```chart stacked」と書いたとき。系列を下から順に積み上げ、一番上の縁を合計として描く。
  * waterfall は「```chart waterfall」と書いたとき。行の delta は増減の行(waterfallBars を参照)
@@ -1226,7 +1226,7 @@ export const CHART_WORDS = ["stacked", "waterfall"] as const
  * (書き手が「新機能 | 9」と符号を落とすと途中の合計に読まれるが、ここまでの和と合わないので check が知らせる)。
  * expected は、最初の行より後の level の棒で、ここまでの増減を足した値(書いた値と合わなければ check が知らせる)
  */
-export type WaterfallBar = { label: string; value: number; kind: "level" | "delta"; from: number; to: number; expected?: number }
+export type WaterfallBar = { label: string; value: number; kind: "level" | "delta"; from: number; to: number; expected?: number; row: number }
 export function waterfallBars(chart: Chart): WaterfallBar[] {
   let run = 0
   return chart.rows.flatMap((r, i): WaterfallBar[] => {
@@ -1235,13 +1235,14 @@ export function waterfallBars(chart: Chart): WaterfallBar[] {
     if (r.delta) {
       const from = run
       run += v
-      return [{ label: r.at, value: v, kind: "delta", from, to: run }]
+      return [{ label: r.at, value: v, kind: "delta", from, to: run, row: i }]
     }
     const expected = i === 0 ? undefined : run
     run = v
-    return [{ label: r.at, value: v, kind: "level", from: 0, to: v, ...(expected === undefined ? {} : { expected }) }]
+    return [{ label: r.at, value: v, kind: "level", from: 0, to: v, ...(expected === undefined ? {} : { expected }), row: i }]
   })
 }
+const signedNum = (v: number) => (v > 0 ? `+${v}` : `${v}`)
 /** 足し算の結果と書いた値が同じか(0.1 + 0.2 のような小数の足し算の誤差は同じとみなす) */
 export const sameSum = (a: number, b: number) => Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b))
 
@@ -1413,7 +1414,7 @@ function parseChart(body: string[], words: string[] = []): { chart: Chart; bad: 
       // 空のセル(と「-」だけのセル)は「値がない」(線を切る。実績と見込みの続きなど)。それ以外で数として読めないセルは書き間違いなので知らせる
       const unread = chart.series.some((_, i) => values[i] === null && !/^[-–—―]?$/.test((cells[i + 1] ?? "").trim()))
       if (values.every((v) => v === null) || unread || parts.some((m, i) => m && !bands[i])) bad.push(k)
-      chart.rows.push({ at: cells[0], values, ...(bands.some(Boolean) ? { bands } : {}), ...(chart.waterfall && /^[+\-−]/.test(cells[1] ?? "") ? { delta: true as const } : {}) })
+      chart.rows.push({ at: cells[0], values, ...(bands.some(Boolean) ? { bands } : {}), ...(chart.waterfall && /^[+\-−]/.test(cells[1] ?? "") ? { delta: true as const } : {}), k })
     }
   })
   // ウォーターフォールの最初と最後の行は、符号を書いても地から立てる棒(開始と合計)
@@ -1996,6 +1997,8 @@ export function validate(raw: unknown): Validation {
   spec.questions.forEach((q, i) => !q.options.length && /か[、,].+か[。?？]?\s*$/.test(q.text) && warnings.push({ path: `questions.${i}`, message: `${q.id} は案を選ばせる問いです。案を options(title・pros・cons)に、推す案を recommend に書くと、カードで比べられます` }))
   // 推す理由は推す案のそばに出すので、推す案がないと置き場所がない
   spec.questions.forEach((q, i) => q.reason && !q.recommend && warnings.push({ path: `questions.${i}.reason`, message: `${q.id} に推す理由(reason)がありますが、推す案(recommend)がありません` }))
+  // 箱には「名前 前 → 後」と出るので、名前の中の矢印は前後の矢印と混ざり、どれが前でどれが後か読めなくなる
+  spec.components.forEach((c, i) => c.metric?.label && /→|->|⇒|=>/.test(c.metric.label) && warnings.push({ path: `components.${i}.metric.label`, message: `${c.id} の量の名前「${c.metric.label}」に矢印があります。箱には「名前 前 → 後」と出るので、前後の矢印と混ざって読めません。名前は量だけ(例: 月額)にし、何から何に変えるかは desc に書いてください` }))
   spec.components.forEach((c, i) => c.metric && unitMismatch(c.metric.before, c.metric.after) && warnings.push({ path: `components.${i}.metric`, message: `${c.id} の量の前後(${c.metric.before} → ${c.metric.after})の単位が違います。単位を読み飛ばして比べるので、良くなったか悪くなったかを取り違えます。同じ単位で書いてください` }))
   // 項目に書いていない名前の数は表に出ない(書き間違いで黙って消えないように知らせる)
   spec.questions.forEach((q, i) =>
@@ -2251,9 +2254,22 @@ export function validate(raw: unknown): Validation {
           if (c.series.length !== 1) warnings.push({ path: at, message: "```chart waterfall の値は1列です。1行目は「項目 | 値(万円)」のように2列で書いてください" })
           if (c.rows.length < 3) warnings.push({ path: at, message: "```chart waterfall は「開始 | 120」、増減の行(「NAT 削減 | -18」のように符号付き)、最後に「合計 | 102」の3行以上で書いてください" })
           if (c.limits.length || c.events.length || c.ranges.length || c.rows.some((r) => r.bands)) warnings.push({ path: at, message: "```chart waterfall では、しきい値(=)・出来事と範囲(@)・信頼区間の帯は描きません" })
-          for (const w of waterfallBars(c))
-            if (w.expected !== undefined && !sameSum(w.expected, w.value))
-              warnings.push({ path: at, message: `ウォーターフォールの "${w.label}" の ${w.value} は、ここまでの増減を足した ${+w.expected.toFixed(6)} と合いません(増減の行のつもりなら、値に + か - の符号を付けてください)` })
+          // 知らせるのは最初に合わない行だけ。符号を落とした増減の行は途中の合計に読まれ、そこから後の合計がみな、書き手の書いていない数と比べて合わなくなる(警告が連鎖する)。
+          // その行を増減として読めば後の合計まで合うなら、そう言う(どの数と比べたのかわからない警告より、直し方がそのまま読める)
+          const mismatch = (cc: Chart) => waterfallBars(cc).find((w) => w.expected !== undefined && !sameSum(w.expected, w.value))
+          const w = mismatch(c)
+          if (w) {
+            const r = c.rows[w.row]
+            const path = r.k === undefined ? at : `文書 ${b.line + r.k + 1} 行目`
+            const fix = w.row < c.rows.length - 1 ? [-1, 1].find((sign) => !mismatch({ ...c, rows: c.rows.map((x, i) => (i === w.row ? { ...x, values: [sign * w.value], delta: true as const } : x)) })) : undefined
+            warnings.push({
+              path,
+              message:
+                fix !== undefined
+                  ? `ウォーターフォールの "${w.label}" の ${w.value} を増減(${signedNum(fix * w.value)})として読めば、後の合計まで合います。増減の行なら、値に符号を付けて ${signedNum(fix * w.value)} と書いてください`
+                  : `ウォーターフォールの "${w.label}" の ${w.value} は、ここまでの増減を足した ${+w.expected!.toFixed(6)} と合いません(増減の行のつもりなら、値に + か - の符号を付けてください)`,
+            })
+          }
         }
       }
       if (b.type === "trace") {

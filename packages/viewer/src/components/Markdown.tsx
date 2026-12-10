@@ -244,11 +244,11 @@ function inline(text: string, opts: InlineOpts = {}): ReactNode {
         tail || head ? (
           <span key={k} className="whitespace-nowrap">
             {head}
-            <InlineRef id={ref.trim()} />
+            <InlineRef id={ref.trim()} cell={opts.cell} />
             {tail}
           </span>
         ) : (
-          <InlineRef key={k} id={ref.trim()} />
+          <InlineRef key={k} id={ref.trim()} cell={opts.cell} />
         ),
       )
       at = m.index + all.length + tail.length
@@ -382,13 +382,13 @@ function CellCode({ code, tight }: { code: string; tight?: boolean }) {
  * 文の中のチップ。要素なら、部品と同じ行き先のチップ(ホバーで概要、押すと文書の中のその要素へ移る)を、行の高さに収まる細い札で出す。
  * 見るべき所(R-n)は要素ではなく文書の中のカードなので、押すとそのカードまで送る
  */
-function InlineRef({ id }: { id: string }) {
+function InlineRef({ id, cell }: { id: string; cell?: boolean }) {
   const { model } = useSpecData()
   const focus = model.spec.review?.focus.find((f) => f.id === id)
   if (!focus)
     return (
       <span data-inline-ref className="inline">
-        <RefChip id={id} inline />
+        <RefChip id={id} inline wrap={cell} />
       </span>
     )
   return (
@@ -494,6 +494,8 @@ function MdTable({ rows, o }: { rows: string[][]; o: InlineOpts }) {
     // チップは ID ではなく、出る名前(とアイコンの分の空白)で測る。題を出さないチップは ID のまま
     const label = (id: string) => {
       const r = model.refs.get(id.trim())
+      // 図(V-n)のチップは ID ではなく図の題を出すので、題で測る(ID で測ると列が細く配られ、チップが隣の列にはみ出す)
+      if (r?.kind === "view") return `__${r.title ?? id}`
       return r && !inlineIdOnly(r) ? `__${r.label}` : id
     }
     return head.map((_, k) => columnFit([head[k], ...body.map((r) => r[k] ?? "")], body.map((r) => r[k] ?? ""), label))

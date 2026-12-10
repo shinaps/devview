@@ -205,6 +205,14 @@ await Promise.all([
     const out = await cli("check", f)
     if (!out.includes("地の文 5字(目安 2500)")) failures.push(`[check] 成功の行に地の文の字数が出ない(${out.trim()})`)
   })(),
+  // データの feature.title が文書の「# 題」を置き換えるときは知らせる。題の行を外しても、check の行の番号は .md の行の番号のまま
+  (async () => {
+    writeFileSync(join(dir, "titled.json"), JSON.stringify({ feature: { id: "titled", title: "データの題" } }))
+    writeFileSync(join(dir, "titled.md"), "# 文書の題\n\n```chart waterfall\n項目 | 値\n開始 | 10\n増 | 5\n合計 | 10\n```\n")
+    const out = await cli("check", join(dir, "titled.json"))
+    if (!out.includes("「# 文書の題」は出ません")) failures.push(`[check] feature.title が文書の題を置き換えるのを知らせない(${out.trim()})`)
+    if (!out.includes("文書 6 行目")) failures.push(`[check] 題の行を外した文書で、check の行の番号が .md の行とずれる(${out.trim()})`)
+  })(),
   // 部品カタログ: 書き出せる(parts.md の書き方と、書き出す描かれ方だけの文書が check を通る)
   run("pnpm", ["catalog", "-o", join(dir, "catalog.html")], { cwd: root }),
   // 書き出しの中身: 参照するファイルの中身は入れない(本物の .env も)。参照するファイルの言語の文法だけが入る。
@@ -563,9 +571,20 @@ figureSchemaChecks((m) => failures.push(`[量と木の図] ${m}`))
   if (kinds !== "level:0>120 delta:120>102 delta:102>77 level:0>77 delta:77>86 level:0>86" || wfb.unknown.length || wfb.bad.length) fail(`ウォーターフォールの棒の読み方が違う(${kinds})`)
   const wfOk = chartWarn("chart waterfall", wf("開始 | 120\nNAT 削減 | -18\n小計 | 102\n新機能 | +0.1\n追加 | +0.2\n合計 | 102.3"))
   if (wfOk) fail(`和の合うウォーターフォールを check が警告する(${wfOk})`)
-  for (const body of ["開始 | 120\nNAT 削減 | -18\n合計 | 100", "開始 | 120\nNAT 削減 | -18\n小計 | 100\n新機能 | +2\n合計 | 104", "開始 | 120\n新機能 | 9\n合計 | 129"])
+  for (const body of ["開始 | 120\nNAT 削減 | -18\n合計 | 100", "開始 | 120\nNAT 削減 | -18\n小計 | 100\n新機能 | +2\n合計 | 104"])
     if (!chartWarn("chart waterfall", wf(body)).includes("ここまでの増減を足した")) fail(`合計の合わないウォーターフォールを check が知らせない(${body.replace(/\n/g, " / ")})`)
+  // 符号を落とした増減の行は、その行を指して1件だけ知らせ、増減として読めば合うと言う(後の合計への警告を連鎖させない)
+  const dropped = run("```chart waterfall\n" + wf("開始 | 120\nNAT 削減 | 18\n予約 | -25\n小計 | 77\n合計 | 77") + "\n```").warnings
+  if (dropped.length !== 1 || dropped[0].path !== "文書 4 行目" || !dropped[0].message.includes("増減(-18)として読めば")) fail(`符号を落としたウォーターフォールの行を、その行の番号で1件だけ知らせない(${dropped.map((w) => `${w.path}: ${w.message}`).join(" / ")})`)
   if (!chartWarn("chart waterfall", "項目 | A | B\n開始 | 1 | 2\n増 | +1 | +1\n合計 | 2 | 3").includes("値は1列")) fail("値が2列のウォーターフォールを check が知らせない")
+  // ガントで今日の線を書くと、作業中なのに終わりの日が過ぎた作業は遅れとして描くので、その行を指して知らせる(期限内の作業中は黙る)
+  const late = run("```gantt\ntoday 2026-12-10\n過ぎた | 2026-12-01 | 2d | 田中 | 作業中\n期限内 | 2026-12-01 | 20d | 田中 | 作業中\n```").warnings
+  if (late.length !== 1 || late[0].path !== "文書 3 行目" || !late[0].message.includes("遅れとして描きます")) fail(`作業中で終わりの日が過ぎたガントの行を、check がその行で知らせない(${late.map((w) => `${w.path}: ${w.message}`).join(" / ")})`)
+  // 部品の量の名前に矢印があると、箱の「名前 前 → 後」の矢印と混ざる
+  if (!run("", { components: [{ id: "a", name: "A", kind: "worker", metric: { label: "月額(A → B)", before: "1万円", after: "2万円" } }] }).warnings.some((w) => w.message.includes("矢印があります"))) fail("部品の量の名前の矢印を check が知らせない")
+  // クラス図の箱に modified を付け、属性の change だけで変更を書いたときは、before を求めずに箱の change を外す案内をする
+  const boxWarn = run("", { models: [{ id: "m", boxes: [{ id: "S", change: "modified", attrs: [{ name: "x", change: "new" }] }] }] }).warnings.map((w) => w.message).join(" / ")
+  if (!boxWarn.includes("箱の change は外してください") || boxWarn.includes("変更前の値(before)がありません")) fail(`属性の change だけの箱の modified に、箱の change を外す案内が出ない(${boxWarn})`)
   // 表の合計の行(最後の行の1列目が「合計」「計」): 数値の列の和が合わなければ check が知らせる。カンマ・単位・符号(+ - − ▲)を読み、文字の列・和を取らない空の列は照らさない
   const tableWarn = (rows) => run("| 費目 | 月額 | 前月比 | 単価 | メモ |\n|---|---|---|---|---|\n" + rows).warnings.filter((w) => w.message.includes("表の「")).map((w) => w.message).join(" / ")
   const sumOk = tableWarn("| 計算 | 1,200万円 | +2 | 3 | 夜間 |\n| DB | 800万円 | ▲1.5 | 4 | 主 |\n| NAT | 0.5万円 | −0.5 | 5 | - |\n| **合計** | **2,000.5万円** | 0 | | - |")
@@ -3059,6 +3078,7 @@ const checkApiMigration = async () => {
       i1: impact("I-1"),
       i2: impact("I-2"),
       i1Cost: document.querySelector('main article [data-ref="I-1"] [data-fact="cost"]')?.textContent ?? "",
+      i2Cost: document.querySelector('main article [data-ref="I-2"]')?.textContent ?? "",
     }
   })
   if (!r.type.replace(/\s/g, "").startsWith("string→integer") || !r.typeStruck) fail(`項目の前の型が取り消し線で今の型と並ばない(${r.type})`)
@@ -3067,6 +3087,8 @@ const checkApiMigration = async () => {
   if (r.i1.severe || r.i1.border === r.i2.border) fail("戻せる影響のカードが、戻せない影響と同じ赤い縁になる")
   if (!r.i2.severe) fail("戻せない影響のカードが赤い縁にならない")
   if (!r.i1Cost.includes("費用")) fail("戻せる影響の費用が見出しの札に出ない")
+  // 費用の向きは書いた値の符号から読む(「月額 -38万円」を「増える」と言わない)
+  if (!r.i2Cost.includes("費用・負荷が減る") || r.i2Cost.includes("増える")) fail(`減る費用(月額 -38万円)が「費用・負荷が減る」と出ない`)
   await ctx.close()
 }
 
@@ -4685,6 +4707,9 @@ const checkWaterfall = async (scheme) => {
       lines,
       values: fig.querySelectorAll("[data-wf-value]").length,
       labels: [...fig.querySelectorAll("[data-wf-label]")].map((l) => l.textContent),
+      // 8本の内訳が 1280px の本文の列に横に送らずに入り、項目の名前が取り分からはみ出さない
+      scroll: [fig.scrollWidth, fig.clientWidth],
+      spilled: [...fig.querySelectorAll("[data-wf-label]")].filter((l) => l.scrollWidth > l.clientWidth + 0.5).map((l) => l.textContent),
       panel: getComputedStyle(fig).backgroundColor,
       total: tr && { weight: Number(getComputedStyle(td).fontWeight), top: parseFloat(getComputedStyle(tr).borderTopWidth) },
     }
@@ -4692,6 +4717,8 @@ const checkWaterfall = async (scheme) => {
   await ctx.close()
   if (!r) return fail("```chart waterfall が描かれない")
   if (r.low !== 0) fail(`縦軸が 0 から始まらない(一番下の目盛り ${r.low})`)
+  if (r.scroll[0] > r.scroll[1] + 1) fail(`${r.bars.length}本の棒が枠に収まらず、最後の棒が切れる(scrollWidth ${r.scroll[0]}・clientWidth ${r.scroll[1]})`)
+  if (r.spilled.length) fail(`項目の名前が棒の取り分からはみ出す: ${r.spilled.join("・")}`)
   const near = (a, b) => Math.abs(a - b) <= 1.5
   r.bars.forEach((b, i) => {
     if (b.kind === "level" && !near(b.bottom, r.zero)) fail(`${r.labels[i]} の棒(開始・合計)が 0 の線から立たない`)
@@ -4867,6 +4894,17 @@ const checkViews = async () => {
   if (!(await at("V-2"))) fail("前の図へ戻れない")
   await page.keyboard.press("Escape")
   if (!(await until(async () => (await modal.count()) === 0))) fail("Esc でモーダルが閉じない")
+  // 表のセルの図のチップ(題を出す)は、列の中に収まり(はみ出して隣の列の字と重ならない)、上に何も重ならずに押せる
+  const spill = await page.evaluate(() => {
+    document.querySelector("main table [data-view-chip]")?.closest("table").scrollIntoView({ block: "center" })
+    return [...document.querySelectorAll("main table [data-view-chip]")].flatMap((c) => {
+      const r = c.getBoundingClientRect()
+      const td = c.closest("td").getBoundingClientRect()
+      const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+      return r.right > td.right + 0.5 || !c.contains(top) ? [`${c.dataset.viewChip}(右 ${Math.round(r.right)} / 列 ${Math.round(td.right)})`] : []
+    })
+  })
+  if (spill.length) fail(`表の図のチップが列からはみ出すか、上に字が重なる: ${spill.join("・")}`)
   // 表の行のチップからも開け、同じ表のチップの順に移れる
   await page.locator('main table [data-view-chip="V-2"]').first().click()
   if (!(await at("V-2"))) fail("表のチップを押しても図のモーダルが開かない")
@@ -4905,6 +4943,8 @@ const checkMetrics = async () => {
       const row = (n) => [...e.querySelectorAll(`[data-metric-row="${n}"] td`)].slice(1)
       return {
         heads: e.querySelectorAll("[data-option-head]").length,
+        // 案の名前は語の切れ目で折る(狭い列で「オンデマンドのま/ま」と語の途中で折れないように)
+        phrase: [...e.querySelectorAll("[data-option-head] span:last-child")].map((x) => getComputedStyle(x).wordBreak),
         cost: row("月額").map((c) => c.textContent),
         align: row("月額").map((c) => getComputedStyle(c).textAlign),
         bestCost: row("月額").map((c) => c.dataset.best !== undefined),
@@ -4914,6 +4954,7 @@ const checkMetrics = async () => {
       }
     })
     if (t.heads !== 3) fail(`案を比べる表の列が案の数(3)でない(${t.heads})`)
+    if (!t.phrase.every((w) => w === "auto-phrase")) fail(`案を比べる表の案の名前が語の切れ目で折られない(${t.phrase.join(",")})`)
     if (t.cost[0] !== "1,280,000") fail(`案を比べる表の数が桁区切りで出ない(${t.cost[0]})`)
     if (!t.align.every((a) => a === "right")) fail(`案を比べる表の数が右揃えでない(${t.align.join(",")})`)
     if (t.bestCost.join() !== "false,false,true") fail(`小さいほど良い項目(月額)で、いちばん小さい値だけが強調されない(${t.bestCost.join()})`)
