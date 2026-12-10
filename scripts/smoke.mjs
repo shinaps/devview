@@ -3369,7 +3369,7 @@ const checkErLayout = async (shared) => {
     // 始まり([*] -> pending)は黒丸1つ、終わり(shipped・cancelled -> [*])は二重丸が終わる状態ごとに。
     // 自分自身への遷移(pending -> pending)は箱の外へ出る輪で描かれ、そのラベルはどの状態の箱にも重ならない
     const g = await states.evaluate((s) => {
-      const svg = s.querySelector("svg[role=img]")
+      const svg = s.querySelector("svg[role=group]")
       const boxes = [...svg.querySelectorAll("rect.fill-raised")].map((r) => r.getBoundingClientRect())
       const loop = [...svg.querySelectorAll("[data-state-edge]")].find((p) => p.dataset.from === p.dataset.to)
       const lb = loop && svg.querySelector(`[data-state-label="${loop.dataset.stateEdge}"] rect`)?.getBoundingClientRect()
@@ -3385,6 +3385,15 @@ const checkErLayout = async (shared) => {
     if (g.start !== 1 || g.end !== 2) fail(`状態遷移図の始まり・終わりの印の数が違う(始まり ${g.start}・終わり ${g.end}。1 と 2 のはず)`)
     if (!g.loop) fail("状態遷移図の自分自身への遷移(pending -> pending)が、箱の外へ出る輪で描かれない")
     if (!g.label) fail("状態遷移図の自分自身への遷移のラベルが、状態の箱に重なる")
+    // 状態に指を置くと、その状態に入る線と出る線が濃くなり、ほかの線は薄くなる(線の多い図で、どこから来てどこへ行けるかを追えるように)
+    await states.locator('[data-state="pending"]').hover()
+    const lit = await until(() => states.evaluate((s) => {
+      const es = [...s.querySelectorAll("[data-state-edge]")]
+      const on = es.filter((e) => e.hasAttribute("data-on"))
+      return on.length > 0 && on.every((e) => e.dataset.from === "pending" || e.dataset.to === "pending") && es.some((e) => !e.hasAttribute("data-on") && getComputedStyle(e).opacity < 0.5)
+    }), 2000)
+    if (!lit) fail("状態遷移図の状態に指を置いても、その状態に出入りする線が強調されない")
+    await page.mouse.move(0, 0)
   }
   // 時刻・時間の条件(timer): 手順図の線のラベルと自分自身への手順の行に時計の印が出て、ラベルの文字は切れない
   const f12 = page.locator('main [data-ref="F-12"]').first()
@@ -4972,7 +4981,7 @@ const checkText = async (file, [width, zoom]) => {
       }
     }
     // 状態遷移図のラベルは自分の矢印の中ほどに乗り、ほかの矢印やラベルに重ならない(どの矢印のきっかけかを位置で読めるように)
-    for (const svg of document.querySelectorAll('main article [data-block="states"] svg[role="img"]')) {
+    for (const svg of document.querySelectorAll('main article [data-block="states"] svg[role="group"]')) {
       const paths = [...svg.querySelectorAll("[data-state-edge]")].map((p) => {
         const m = p.getScreenCTM()
         const out = []

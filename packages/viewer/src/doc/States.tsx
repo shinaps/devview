@@ -5,7 +5,9 @@ import { FONT, rem, textWidth } from "../lib/measure"
 import { sectionPoints } from "../lib/path"
 import type { Pt } from "../lib/geom"
 import { useFitLayout, ZoomPane } from "../components/ZoomPane"
-import type { ReactNode } from "react"
+import { useState, type ReactNode } from "react"
+import { useZoomFrameHeight } from "@/lib/overlay"
+import { cn } from "../lib/utils"
 
 const elk = new ELK()
 const NODE_H = rem(2.5)
@@ -149,6 +151,9 @@ async function layout(written: StateEdge[], aim: Aim, top: number): Promise<Laid
     layoutOptions: {
       "elk.algorithm": "layered",
       ...aimOptions(aim, Math.max(...names.map(nodeW)), sideGap),
+      // 遷移の線は曲線にする(構成図・ER 図の直交の線と違えている)。状態遷移図は2つの状態の間を行き来する線が多く、行きと帰りを
+      // 両側へ曲げて離して描く(下の組の処理)。直交の線だと、行きと帰りが同じ段の間の縦と横の区間に重なって並び、どちらの向きの線か・
+      // どのラベルがどの線か追えなくなる。曲線なら、行きと帰りが互いに膨らんで別の弧に見え、矢じりの向きも線の向きのまま読める
       "elk.edgeRouting": "SPLINES",
       // ラベルは ELK に置かせず、線の中ほどに自分で置く(ELK の inline のラベルは段の間の1列に並び、どの線のものか読めない)。
       // その分、横に流すときは段の間をいちばん長いラベルが線の上に乗る幅だけ空ける
@@ -355,11 +360,16 @@ export function StateDiagram({ edges, corner }: { edges: StateEdge[]; corner?: R
     cost: (l) => wireCost(l.edges.map((e) => pathPoints(e.d))),
     points: (l) => new Map(l.nodes.map((n) => [n.id, { x: n.x + l.dx + n.w / 2, y: n.y + l.dy + n.h / 2 }])),
   })
+  // 指を置いた・選んだ状態。その状態に入る線と出る線を濃く太くし、ほかを薄くする(線の多い図で、どこから来てどこへ行けるかを追えるように。構成図・ER 図と同じ動き)
+  const [on, setOn] = useState<string | null>(null)
+  // キーボードで状態を選べるのは大きく見る画面だけ(本文の縮図は、押すと大きく見る画面を開く1つのボタンとして選ぶ)
+  const thumb = useZoomFrameHeight() === null
+  const lit = (e: { from: string; to: string }) => on === null || e.from === on || e.to === on
   if (!laid) return <div ref={ref} data-capture-busy className="h-40 rounded-xl border border-line bg-panel" />
   return (
     <div ref={ref}>
       <ZoomPane width={laid.width} height={laid.height} label="状態遷移図" alts={alts} wide={wide} hold={hold} onMove={onMove} onSettle={onSettle} corner={corner}>
-      <svg role="img" aria-label={pseudo(edges).map((e) => `${spoken(e.from)} から ${spoken(e.to)}${e.label ? `(${e.label})` : ""}`).join("、")} width={laid.width} height={laid.height} className="block max-w-none">
+      <svg role="group" aria-label={pseudo(edges).map((e) => `${spoken(e.from)} から ${spoken(e.to)}${e.label ? `(${e.label})` : ""}`).join("、")} width={laid.width} height={laid.height} className="block max-w-none">
         <defs>
           <marker id="state-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
             <path d="M0,0 L10,5 L0,10 z" className="fill-muted-foreground" />
@@ -368,12 +378,12 @@ export function StateDiagram({ edges, corner }: { edges: StateEdge[]; corner?: R
         <g transform={`translate(${laid.dx},${laid.dy})`}>
         {/* 並べ直したときは、線と札を新しい配置で描き直して浮かび上がらせ、状態の箱は新しい位置へ動かす */}
         {laid.edges.map((e, i) => (
-          <path key={`${i}:${laid.width}x${laid.height}`} data-state-edge={i} data-from={e.from} data-to={e.to} d={e.d} fill="none" className="animate-page-in stroke-muted-foreground motion-reduce:animate-none" strokeWidth={1.5} markerEnd="url(#state-arrow)" />
+          <path key={`${i}:${laid.width}x${laid.height}`} data-state-edge={i} data-from={e.from} data-to={e.to} data-on={on !== null && lit(e) ? "" : undefined} d={e.d} fill="none" className={cn("animate-page-in transition-opacity motion-reduce:animate-none", on !== null && lit(e) ? "stroke-ink" : "stroke-muted-foreground", !lit(e) && "opacity-25")} strokeWidth={on !== null && lit(e) ? 2.5 : 1.5} markerEnd="url(#state-arrow)" />
         ))}
         {laid.edges.map(
           (e, i) =>
             e.label && (
-              <g key={`${i}:${laid.width}x${laid.height}`} data-state-label={i} className="animate-page-in motion-reduce:animate-none">
+              <g key={`${i}:${laid.width}x${laid.height}`} data-state-label={i} className={cn("animate-page-in transition-opacity motion-reduce:animate-none", !lit(e) && "opacity-25")}>
                 <rect x={e.label.x} y={e.label.y} width={e.label.w} height={e.label.h} rx={4} className="fill-panel stroke-line" />
                 {e.label.lines.map((t, k) => (
                   <text key={k} x={e.label!.x + e.label!.w / 2} y={e.label!.y + LABEL_H / 2 + k * LABEL_LINE} textAnchor="middle" dominantBaseline="central" className="fill-muted-foreground text-fine font-medium">
@@ -384,7 +394,18 @@ export function StateDiagram({ edges, corner }: { edges: StateEdge[]; corner?: R
             ),
         )}
         {laid.nodes.map((n) => (
-          <g key={n.id} data-state={n.id} style={{ transform: `translate(${n.x}px, ${n.y}px)` }} className="transition-transform duration-300 motion-reduce:transition-none">
+          <g
+            key={n.id}
+            data-state={n.id}
+            tabIndex={thumb ? undefined : 0}
+            aria-label={`${spoken(n.id)}: ${laid.edges.filter((e) => e.to === n.id).length} 本の線が入り、${laid.edges.filter((e) => e.from === n.id).length} 本が出る`}
+            onPointerEnter={() => setOn(n.id)}
+            onPointerLeave={() => setOn(null)}
+            onFocus={() => setOn(n.id)}
+            onBlur={() => setOn(null)}
+            style={{ transform: `translate(${n.x}px, ${n.y}px)` }}
+            className="outline-none transition-transform duration-300 motion-reduce:transition-none"
+          >
             {kindOf(n.id) === "start" ? (
               <circle data-state-start cx={n.w / 2} cy={n.h / 2} r={n.w / 2} className="fill-ink" />
             ) : kindOf(n.id) === "end" ? (
@@ -394,7 +415,7 @@ export function StateDiagram({ edges, corner }: { edges: StateEdge[]; corner?: R
               </g>
             ) : (
               <>
-                <rect width={n.w} height={NODE_H} rx={NODE_H / 2} className="fill-raised stroke-line-2" strokeWidth={1.25} />
+                <rect width={n.w} height={NODE_H} rx={NODE_H / 2} className={cn("fill-raised", on === n.id ? "stroke-ink" : "stroke-line-2")} strokeWidth={on === n.id ? 2 : 1.25} />
                 <text x={n.w / 2} y={NODE_H / 2} textAnchor="middle" dominantBaseline="central" className="fill-ink text-sm font-semibold">
                   {n.id}
                 </text>
