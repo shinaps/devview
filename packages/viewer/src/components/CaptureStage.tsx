@@ -22,23 +22,22 @@ export function useCaptureStage(children: ReactNode, className?: string) {
   useEffect(() => {
     const part = ref.current?.parentElement
     if (!part) return
-    const stage: Stage = async (list) => {
-      const made = list.map(
-        (j): Job => ({
-          id: ++seq,
-          width: j.frame ? CANVAS.width : part.offsetWidth,
-          overlay: j.frame ? CANVAS.height : null,
-          orient: j.frame ? { orient: j.frame.orient, register: noop } : DOC_ORIENT,
-        }),
-      )
-      const ids = new Set(made.map((j) => j.id))
-      const els = Promise.all(made.map((j) => new Promise<HTMLElement>((ok) => mounted.current.set(j.id, ok))))
-      setJobs((js) => [...js, ...made])
-      const done = () => {
-        ids.forEach((id) => mounted.current.delete(id))
-        setJobs((js) => js.filter((j) => !ids.has(j.id)))
+    const stage: Stage = async (frame) => {
+      let oriented = false
+      const job: Job = {
+        id: ++seq,
+        width: frame ? CANVAS.width : part.offsetWidth,
+        overlay: frame ? CANVAS.height : null,
+        // 向きを変えられる図は、大きく見る画面と同じく register を呼ぶ(切り替えを出す代わりに、向きを変えられる図だと覚える)
+        orient: frame ? { orient: frame.orient, register: () => void (oriented = true) } : DOC_ORIENT,
       }
-      return { els: await els, done }
+      const el = new Promise<HTMLElement>((ok) => mounted.current.set(job.id, ok))
+      setJobs((js) => [...js, job])
+      const done = () => {
+        mounted.current.delete(job.id)
+        setJobs((js) => js.filter((j) => j !== job))
+      }
+      return { el: await el, oriented: () => oriented, done }
     }
     return registerStage(part, stage)
   }, [])

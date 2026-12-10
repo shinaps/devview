@@ -43,9 +43,10 @@ export type CaptureOrient = "auto" | "down" | "right"
 
 /**
  * 写し台: 部品をもう一度、画面の外に描いて、描けた部品の要素を返す(components/CaptureStage が部品ごとに登録する)。
- * frame があれば大きく見る画面と同じ組み方で 16:10 の枠に、その向きで描く。null なら本文と同じ幅で描く
+ * frame があれば大きく見る画面と同じ組み方で 16:10 の枠に、その向きで描く。null なら本文と同じ幅で描く。
+ * oriented は描いた図が向きを変えられる図か(大きく見る画面で縦・横の切り替えを出させる図か)。done で描いた写しを外す
  */
-export type Stage = (jobs: { frame: { orient: "down" | "right" } | null }[]) => Promise<{ els: HTMLElement[]; done: () => void }>
+export type Stage = (frame: { orient: "down" | "right" } | null) => Promise<{ el: HTMLElement; oriented: () => boolean; done: () => void }>
 const stages = new WeakMap<HTMLElement, Stage>()
 export function registerStage(part: HTMLElement, stage: Stage) {
   stages.set(part, stage)
@@ -122,20 +123,26 @@ export async function capturePart(part: HTMLElement, label: string, opts: { orie
   const stage = stages.get(part)
   if (!stage) return draw(part, title, part.offsetWidth)
   const orient = opts.orient ?? "auto"
-  const jobs = boxes ? (orient === "auto" ? (["down", "right"] as const) : [orient]).map((o) => ({ frame: { orient: o } })) : [{ frame: null }]
-  const { els, done } = await stage(jobs)
+  const shots: Awaited<ReturnType<Stage>>[] = []
+  const render = async (frame: { orient: "down" | "right" } | null) => {
+    const s = await stage(frame)
+    shots.push(s)
+    await settled(s.el, boxes)
+  }
   try {
-    await Promise.all(els.map((el) => settled(el, boxes)))
+    await render(boxes ? { orient: orient === "auto" ? "down" : orient } : null)
+    // 向きを変えられる図(大きく見る画面に縦・横の切り替えが出る図)だけ、横に流す配置も描いて比べる。ほかの図は向きを渡しても同じ配置になる
+    if (boxes && orient === "auto" && shots[0].oriented()) await render({ orient: "right" })
     // 16:10 の枠に全体を入れたときの倍率がいちばん大きい配置(同じなら先に描いた縦)
     const score = (el: HTMLElement) => {
       const b = boxOf(el)
       return Math.min(CANVAS.width / Math.max(1, b.w), CANVAS.height / Math.max(1, b.h))
     }
-    const best = els.reduce((a, b) => (score(b) > score(a) * 1.0001 ? b : a))
+    const best = shots.map((s) => s.el).reduce((a, b) => (score(b) > score(a) * 1.0001 ? b : a))
     // 画像の幅は、本文の部品の幅より狭くしない(図のほかの文やカードが、本文より細く折り返さないように)
     return await draw(best, title, part.offsetWidth)
   } finally {
-    done()
+    shots.forEach((s) => s.done())
   }
 }
 
