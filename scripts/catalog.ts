@@ -1,10 +1,12 @@
-// 部品カタログ(簡易ストーリーブック)を書き出す。文書の書き方ごとに「書き方」と「描かれ方」を並べた1枚の HTML。
-// 中身のデータはサンプルのスペックを借り、文書だけを catalog/parts.md に差し替える(データを二重に持たない)。
-// pnpm catalog [-o out.html]。smoke も書き出して、カタログの書き方が check を通ることを確かめる
+// 部品カタログ(簡易ストーリーブック)を書き出す。人が見る1枚の HTML で、部品の描かれ方だけを種類ごとに並べる(書き方は出さない)。
+// 書き方と描かれ方の正本は catalog/parts.md(書き手のエージェントの資料)。書き出す文書は scripts/catalog-doc.ts がそこから組み立てる。
+// 中身のデータはサンプルのスペックを借りる(データを二重に持たない)。
+// pnpm catalog [-o out.html]。parts.md そのもの(書き方を含む全部)が check を通ることも確かめる。smoke も書き出す
 import { execFileSync } from "node:child_process"
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
+import { catalogDoc } from "./catalog-doc.ts"
 
 const root = join(import.meta.dirname, "..")
 const i = process.argv.indexOf("-o")
@@ -138,11 +140,14 @@ spec.data.tables.push({
 })
 // 設計どおりの照合に根拠(note)を書いた見本も、カタログでだけ足す
 Object.assign(spec.review.items.find((r: { target: string }) => r.target === "US-1"), { note: "写真を10枚続けて送り、10枚とも一覧に出ることを確かめた。" })
-spec.feature = { ...spec.feature, id: "catalog", title: "devview 部品カタログ", summary: "文書に埋め込める書き方と部品の一覧" }
+spec.feature = { ...spec.feature, id: "catalog", title: "devview 部品カタログ", summary: "文書に埋め込める部品の描かれ方" }
 const file = join(mkdtempSync(join(tmpdir(), "devview-catalog-")), "catalog.json")
 writeFileSync(file, JSON.stringify(spec))
-// 文書は JSON と同じ名前の .md から読まれる
-writeFileSync(file.replace(/\.json$/, ".md"), readFileSync(join(root, "catalog/parts.md"), "utf8"))
+// 文書は JSON と同じ名前の .md から読まれる。書き手が読む parts.md は全部 check を通し、書き出しは描かれ方だけの文書にする
+const parts = readFileSync(join(root, "catalog/parts.md"), "utf8")
+writeFileSync(file.replace(/\.json$/, ".md"), parts)
+execFileSync("node", [join(root, "packages/cli/bin/devview.js"), "check", file], { stdio: "inherit" })
+writeFileSync(file.replace(/\.json$/, ".md"), catalogDoc(parts, spec))
 // インフラ構成図の見本(Google Cloud・Cloudflare・AWS を混ぜた構成)も一緒に入れ、上のメニューで切り替えて見せる
 // (構成図は1つのスペックの部品をすべて描くので、写真のアップロードの図に混ぜると両方とも読みにくい)
 execFileSync("node", [join(root, "packages/cli/bin/devview.js"), "publish", file, join(root, "examples/infra-multicloud.json"), "-o", out], { stdio: "inherit" })
