@@ -324,12 +324,16 @@ function ValidationButton({ side }: { side: "top" | "bottom" }) {
   )
 }
 
-/** 検証・テーマ・接続状態。上のバーの右端に置く */
+/**
+ * 検証・テーマ・接続状態。上のバーの右端に置く。
+ * 検証結果は書いている最中(serve・開発)だけに出す。書き出した HTML(embedded)を開くのは読み手で、
+ * 書き手(エージェント)への注意を直せないのに、文書に問題があるように見えるため
+ */
 function Controls() {
   const { live, source } = useSpecData()
   return (
     <>
-      <ValidationButton side="bottom" />
+      {source !== "embedded" && <ValidationButton side="bottom" />}
       <ThemeButton side="bottom" />
       {source === "api" && (
         <span

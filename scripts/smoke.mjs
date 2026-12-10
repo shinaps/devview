@@ -3780,6 +3780,7 @@ const checkJudge = async () => {
   if (!r.codeEdge || r.codeEdge.l !== 1 || r.codeEdge.r !== 1 || r.codeEdge.b !== 1) fail(`見るべき所のコードが、カードの左右と下の端まで広がらない(${JSON.stringify(r.codeEdge)})`)
   if (r.align.length) fail(`ID の長さで、題の頭と本文の頭がずれる(${r.align.join(" / ")})`)
   // 検証結果のボタンは、書いている最中(serve)だけに出す。書き出した HTML を開くのは読み手で、書き手への注意を直せない
+  if (await page.locator('[aria-label="検証結果"]').count()) fail("書き出した HTML に検証結果のボタンが出る(書き手への注意が読み手に見える)")
   // ブラウザのタブの題は文書の題(どの文書でも「devview」だと、複数開いたときに区別できない)
   const title = await page.title()
   // 文書の頭は、題 → 要約 → 照合の件数の順(題と、題を説明する1行を離さない)
