@@ -14,6 +14,24 @@ const spec = JSON.parse(readFileSync(join(root, "examples/cloudflare-upload.json
 spec.data.tables.push(...JSON.parse(readFileSync(join(root, "catalog/shop-tables.json"), "utf8")).tables)
 // 未決事項の決める人・期限・推す理由の見本は、サンプルのデータを変えずにカタログでだけ足す
 Object.assign(spec.questions.find((q: { id: string }) => q.id === "Q-1"), { owner: "PM", due: "2026-12-20", reason: "iPhone の利用者が多く、書き出し直しの手間で投稿をやめる人を減らしたいため。" })
+// 案を数で比べる表(metrics と案の values)の見本も、カタログでだけ足す
+spec.questions.push({
+  id: "Q-9",
+  text: "サムネイルをどこで作るか。",
+  metrics: [
+    { name: "月額", unit: "円", better: "lower" },
+    { name: "工数", unit: "人日" },
+    { name: "p95", unit: "ms", better: "lower" },
+    { name: "処理量", unit: "枚/秒", better: "higher" },
+  ],
+  options: [
+    { title: "今の Worker で作る", values: { 月額: 1280000, 工数: 0, p95: 950, 処理量: 40 } },
+    { title: "画像変換のサービスに任せる", values: { 月額: 420000, 工数: 5, p95: 320, 処理量: 400 } },
+    { title: "キューで後から作る", values: { 月額: 160000, 工数: 12, p95: 2400, 処理量: 400 } },
+  ],
+  recommend: 2,
+  reason: "月額と待ち時間の両方を小さくでき、手間も1週間で済むため。",
+})
 // 手続き名で呼ぶ API(tRPC など)の見本も、カタログでだけ足す(写真のアップロードのサンプルは REST なので)
 spec.endpoints.push({
   id: "E-9",
