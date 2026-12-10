@@ -19,12 +19,15 @@ import { cn } from "@/lib/utils"
  * 部品が画面より高く、上端が画面の上に隠れているときは、ボタンを画面の中(上の端)へ下げる(useFollow)。図の途中にマウスを置いても、ボタンに届くように。
  * 置く側の要素は relative にし、このボタンを最後の子に置く
  */
-export function Expand({ label, className, children }: { label: string; className?: string; children: ReactNode }) {
+export function Expand({ label, className, open: given, onOpenChange, children }: { label: string; className?: string; open?: boolean; onOpenChange?: (open: boolean) => void; children: ReactNode }) {
   const trigger = useRef<HTMLButtonElement>(null)
   useFollow(trigger)
   // 大きく見る画面の画像のボタンは、文書の中の部品(このボタンの親)を写す。文書の中のボタンと同じ画像にするため
   const part = useCallback(() => trigger.current?.parentElement ?? null, [])
-  const [open, setOpen] = useState(false)
+  // 部品そのものを押して開く部品(画像)は、開くかどうかを自分で持って渡す
+  const [own, setOwn] = useState(false)
+  const open = given ?? own
+  const setOpen = onOpenChange ?? setOwn
   const scope = useScope()
   useLayer(open, scope)
   return (

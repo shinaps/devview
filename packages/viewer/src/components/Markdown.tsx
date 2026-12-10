@@ -1,9 +1,10 @@
 import { BadgeAlert, CircleAlert, Flag, Info, Lightbulb, TriangleAlert, type LucideIcon } from "lucide-react"
-import { headingsOf, isTotalRow, TABLE_ROW, TABLE_RULE, tableCells as cells } from "@shinaps/devview-schema"
+import { headingsOf, IMAGE_LINE, isTotalRow, TABLE_ROW, TABLE_RULE, tableCells as cells } from "@shinaps/devview-schema"
 import { Fragment, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react"
 import { FONT, rem, textWidth, useFontsVersion } from "@/lib/measure"
 import { cn } from "@/lib/utils"
 import { Expand } from "./Expand"
+import { DocImage } from "./DocImage"
 import { SharedScope } from "../lib/share"
 import { useSpecData, useUI } from "../lib/store"
 import { findHeading, jumpToHeading } from "../lib/doc"
@@ -48,7 +49,7 @@ function useBareIds() {
 // tight: 表のセルで、列が最小の幅(識別子の幅)より狭く配られたとき。識別子を区切り(_ - . / とキャメルケース)でだけ折る
 type InlineOpts = { doc?: boolean; ids?: Set<string>; heads?: string[]; cell?: boolean; tight?: boolean }
 
-type Para = { kind: "p" | "quote"; lines: string[] } | { kind: "h"; level: number; text: string } | { kind: "ul" | "ol"; items: string[]; start?: number } | { kind: "hr" } | { kind: "table"; rows: string[][] }
+type Para = { kind: "p" | "quote"; lines: string[] } | { kind: "h"; level: number; text: string } | { kind: "ul" | "ol"; items: string[]; start?: number } | { kind: "hr" } | { kind: "table"; rows: string[][] } | { kind: "img"; alt: string; path: string }
 
 
 function parse(lines: string[]): Para[] {
@@ -61,7 +62,10 @@ function parse(lines: string[]): Para[] {
     const ol = /^\s*(\d+)[.)]\s+(.*)$/.exec(line)
     const quote = /^>\s?(.*)$/.exec(line)
     const row = TABLE_ROW.test(line)
+    const img = IMAGE_LINE.exec(line)
     if (!line.trim()) out.push({ kind: "p", lines: [] })
+    // 画像は1行で1枚。前後の文とはつなげない(check と同じ規則で見分ける)
+    else if (img) out.push({ kind: "img", alt: img[1].trim(), path: img[2].trim() })
     // 表。2行目の |---|---| は区切りなので行にしない
     else if (row) {
       if (TABLE_RULE.test(line)) continue
@@ -147,6 +151,8 @@ function blocks(lines: string[], o: InlineOpts = {}): ReactNode[] {
         )
       case "hr":
         return <hr key={i} className="my-8 border-line" />
+      case "img":
+        return <DocImage key={i} alt={p.alt} path={p.path} />
       case "table": {
         return (
           // 右上のボタンで、画面いっぱいのオーバーレイで大きく見る(横に長い表も全部見える)。上の余白は、枠のすぐ上に出るボタン(1.5rem と 1px)が前の部品の枠にかからない高さにする

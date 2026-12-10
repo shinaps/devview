@@ -7,7 +7,7 @@
 // - 固定の時間で待たない(waitForTimeout)。until / still で条件を見る。再生などの時間は ctx.clock で早送りする
 // - 組は前回の時間の長い順に始まる。SMOKE_TIME=1 で組ごとの時間と、時間切れまで待った until が出る
 import { execFile, execFileSync, spawn } from "node:child_process"
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { createServer } from "node:http"
 import { availableParallelism, homedir, tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
@@ -296,6 +296,41 @@ const prep = Promise.all([
     if (/smoke-secret/.test(text)) failures.push("[envcase] 本物の .env の中身が HTML に入っている")
     for (const l of ["dotenv", "docker", "terraform"]) if (!names.includes(l)) failures.push(`[envcase] ${l} の文法が入っていない`)
     if (names.includes("python")) failures.push("[envcase] 参照していない言語の文法が入っている")
+  })(),
+  // 文書の画像: どの誤りも公開を止めるエラーにする(画像の抜けた文書を見せず、文書のフォルダの外・外の URL は読まない)
+  (async () => {
+    const repo = join(dir, "imagecase")
+    mkdirSync(join(repo, "doc"), { recursive: true })
+    copyFileSync(join(root, "scripts/fixtures/screenshot@2x.png"), join(repo, "doc/ok@2x.png"))
+    writeFileSync(join(repo, "secret.png"), "TOKEN=smoke-secret-3")
+    symlinkSync("../secret.png", join(repo, "doc/link.png"))
+    writeFileSync(join(repo, "doc/broken.png"), "not a png")
+    writeFileSync(join(repo, "doc/big.png"), Buffer.alloc(3 * 1024 * 1024 + 1))
+    const cases = [
+      ["![](ok@2x.png)", "説明がありません"],
+      ["![ない](missing.png)", "missing.png がありません"],
+      ["![上](../secret.png)", "フォルダの外"],
+      ["![絶対](/etc/passwd.png)", "フォルダの外"],
+      ["![リンク](link.png)", "リンクで文書のフォルダの外"],
+      ["![URL](https://example.com/a.png)", "URL です"],
+      ["![SVG](a.svg)", "貼れない形式"],
+      ["![大きい](big.png)", "1枚 3.0MB まで"],
+      ["![壊れ](broken.png)", "寸法が読めません"],
+    ]
+    writeFileSync(join(repo, "doc/bad.md"), `# 誤り\n\n${cases.map(([l]) => l).join("\n\n")}\n`)
+    // エラーで終わる(終了コードが 1)ので、出力は終わり方によらず受け取る
+    const out = await new Promise((r) => execFile("node", [join(root, "packages/cli/bin/devview.js"), "check", join(repo, "doc/bad.md")], { encoding: "utf8" }, (_e, stdout) => r(stdout)))
+    for (const [l, msg] of cases) if (!out.includes(msg)) failures.push(`[画像の貼り付け] ${l} を check がエラーにしない(「${msg}」が出ない)`)
+    // 前後の比較の左右に置いた画像も埋め込む。合計の上限は、1枚ずつは通る画像を何枚も貼ったときに効く
+    writeFileSync(join(repo, "doc/good.md"), "# 画面\n\n```compare 前 | 後\n![前の画面](ok@2x.png)\n---\n![後の画面](ok@2x.png)\n```\n")
+    await cli("publish", join(repo, "doc/good.md"), "-o", join(repo, "good.html"))
+    const text = readFileSync(join(repo, "good.html"), "utf8")
+    const images = JSON.parse(text.match(/<script type="application\/json" id="spec">([\s\S]*?)<\/script>/)[1]).specs[0].images
+    const img = images?.["ok@2x.png"]
+    if (!img?.src.startsWith("data:image/png;base64,")) failures.push("[画像の貼り付け] 比較の左右の画像が data URI で埋め込まれない")
+    // @2x の画像は、画素の半分の大きさで描く(Retina のスクリーンショット)
+    else if (img.w !== 360 || img.h !== 216) failures.push(`[画像の貼り付け] @2x の画像を半分の大きさにしない(${img.w}×${img.h})`)
+    if (text.includes("smoke-secret-3")) failures.push("[画像の貼り付け] 文書のフォルダの外のファイルが HTML に入っている")
   })(),
   // 部品のアイコン(icon): データの JSON からの相対パスの画像を data URL にして入れる。ない画像は知らせて外す
   (async () => {
@@ -1176,6 +1211,8 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
             bad = await app.locator("main article").evaluate((a) => [
               ...[...a.querySelectorAll("[data-block]")].filter((b) => !b.textContent.trim() && !b.querySelector("svg, .react-flow")).map((b) => `${b.dataset.block} のブロックが空`),
               ...[...a.querySelectorAll('[title="参照先が見つかりません"]')].map((c) => `「${c.textContent}」の参照先がない`),
+              // 貼った画像は、埋め込みの枠の中でも読み込める(data URI なので外を読まない)。fixtures の screenshot は本文と比較の右に1枚ずつ貼ってある
+              ...(a.textContent.includes("送信中に、進み具合と中止のボタンを出すようにした。") && [...a.querySelectorAll("[data-image] img")].filter((i) => i.complete && i.naturalWidth).length !== 2 ? ["貼った画像が2枚とも読み込まれて描かれていない"] : []),
             ])
             return !bad.length
           }, 5000)
@@ -1944,6 +1981,15 @@ const checkServe = async () => {
     ['main td [aria-label="あり"]', "表の記号"],
   ])
     if (!(await page.locator(sel).count())) failures.push(`[serve] 文書だけのスペックで${what}が描かれない`)
+  // 画像: 文書の下のフォルダの画像を埋め込んで描き、画像だけを保存し直しても読み直す
+  mkdirSync(join(live, "shots"))
+  copyFileSync(join(root, "scripts/fixtures/screenshot@2x.png"), join(live, "shots/s@2x.png"))
+  await check("画像を貼る", undefined, () => appendFileSync(join(live, "ops.md"), "\n![アップロード中の画面](shots/s@2x.png)\n"))
+  const shot = () => page.locator("main [data-image] img").first().getAttribute("src", { timeout: 2000 })
+  const before = await until(async () => (await shot())?.startsWith("data:image/png;base64,"), 3000) ? await shot() : null
+  if (!before) failures.push("[serve] 文書に貼った画像が data URI で描かれない")
+  await check("画像を保存し直す", undefined, () => copyFileSync(join(root, "catalog/upload-before@2x.png"), join(live, "shots/s@2x.png")))
+  if (before && !(await until(async () => (await shot()) !== before, 3000))) failures.push("[serve] 画像を保存し直しても、描いた画像が変わらない")
   try {
     execFileSync("node", [join(root, "packages/cli/bin/devview.js"), "check", join(live, "ops.md")], { stdio: "ignore" })
   } catch {
@@ -4645,6 +4691,12 @@ const checkText = async (file, [width, zoom]) => {
     if (phrase) {
       const seg = new Intl.Segmenter("ja", { granularity: "word" })
       const seen = new Set()
+      const pen = document.createElement("canvas").getContext("2d")
+      const longer = (a, word) => {
+        const cs = getComputedStyle(a)
+        pen.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`
+        return pen.measureText(word).width > a.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)
+      }
       const full = Math.floor(box(toc).width)
       // 160px より狭くすると、1つの文節(「アカウントとの」など)が1行に入らず、文字の途中で折るのが正しい戻り方になるので、そこまでは狭めない
       for (let w = full; w >= 160; w -= 8) {
@@ -4660,7 +4712,9 @@ const checkText = async (file, [width, zoom]) => {
             range.setStart(t, i)
             range.setEnd(t, i + 1)
             const r = range.getBoundingClientRect()
-            if (prev && r.top > prev.top + r.height / 2 && !edges.has(i)) {
+            // 1つの語そのものが行の幅より長い(「スクリーンショット」を狭い目次の字下げした行に置く)ときは、語の途中で折るのが正しい戻り方。
+            // 片仮名の複合語は、分ける語(スクリーン・ショット)より、ブラウザが1つの文節として扱う続きの片仮名で測る
+            if (prev && r.top > prev.top + r.height / 2 && !edges.has(i) && !longer(a, [...t.data.matchAll(/[ァ-ヺー]+/g)].find((m) => m.index < i && i < m.index + m[0].length)?.[0] ?? [...seg.segment(t.data)].findLast((x) => x.index <= i).segment)) {
               const key = t.data + i
               if (!seen.has(key)) bad.push(`目次の項目「${t.data.slice(0, i)}/${t.data.slice(i)}」が語の途中で折れる(目次の幅 ${w}px)`)
               seen.add(key)
@@ -6127,6 +6181,36 @@ const checkLandingReview = async (page, fail) => {
   }
 }
 
+/**
+ * 文書に貼った画像(カタログのスクリーンショットの節): 埋め込んだ data URI で描き、説明が読み上げとキャプションの両方にある。
+ * 幅と高さは読み込む前から決まり、本文や比較の片側の幅に収め、拡大しない。押すと大きく見る画面で、描く大きさのまま開く
+ */
+const checkScreenshot = async (page) => {
+  const fail = (m) => failures.push(`[スクリーンショット] ${m}`)
+  const shots = await page.locator("main article [data-image]").evaluateAll((fs) =>
+    fs.map((f) => {
+      const img = f.querySelector("img")
+      const box = (f.closest("[data-side]") ?? f.closest("article")).getBoundingClientRect()
+      return { alt: img.alt, cap: f.querySelector("figcaption")?.textContent ?? "", data: img.getAttribute("src").startsWith("data:image/"), w: Number(img.getAttribute("width")), h: Number(img.getAttribute("height")), shown: img.getBoundingClientRect().width, room: box.width, side: !!f.closest("[data-side]") }
+    }),
+  )
+  if (shots.length < 3) return fail(`カタログに画像が3枚(1枚と比較の左右)描かれていない(${shots.length} 枚)`)
+  if (!shots.some((x) => x.side)) fail("前後の比較の左右に置いた画像が描かれていない")
+  for (const x of shots) {
+    if (!x.data) fail(`画像「${x.alt}」が埋め込んだ data URI で描かれていない`)
+    if (!x.alt || x.cap !== x.alt) fail(`画像の説明が読み上げ(alt)とキャプションの両方にない(alt: ${x.alt} / キャプション: ${x.cap})`)
+    if (!x.w || !x.h) fail(`画像「${x.alt}」に、読み込む前に場所を決める幅と高さがない`)
+    if (x.shown > Math.min(x.w, x.room) + 1) fail(`画像「${x.alt}」が原寸(${x.w}px)か置き場所(${Math.round(x.room)}px)より大きく描かれる(${Math.round(x.shown)}px)`)
+  }
+  const fig = page.locator("main article [data-image]").first()
+  await fig.scrollIntoViewIfNeeded()
+  await fig.locator("button").first().click()
+  const big = page.locator("[data-overlay] img")
+  if (!(await until(async () => (await big.count()) > 0 && (await big.evaluate((i) => i.naturalWidth > 0)), 5000))) return fail("画像を押しても、大きく見る画面に画像が出ない")
+  const w = await big.evaluate((i) => Math.round(i.getBoundingClientRect().width))
+  if (w !== shots[0].w) fail(`大きく見る画面の画像が、描く大きさ(${shots[0].w}px)で出ない(${w}px)`)
+}
+
 /** 拡大縮小の枠(ER 図など)の右下のボタンが、全体が入る最初の表示で図の箱に重ならない(er の組の終わりで) */
 const checkZoomRoom = async (page, fail) => {
   // 図の拡大縮小のボタンが、全体が入る最初の表示で図の箱に重ならない
@@ -6216,7 +6300,7 @@ const jobs = [
   ["積み上げ", checkStacked],
   full(["ウォーターフォール dark", () => checkWaterfall("dark")]),
   // catalog.html を同じ大きさで見る確かめは1つのページで順に(ER 図の確かめは別の HTML へ移るので最後)
-  ["catalog 1440: metric・layout・er", onCatalog({ width: 1440, height: 900 }, [checkMetrics, checkLayout, checkErLayout])],
+  ["catalog 1440: metric・layout・スクリーンショット・er", onCatalog({ width: 1440, height: 900 }, [checkMetrics, checkLayout, checkScreenshot, checkErLayout])],
   ["catalog 1280: ウォーターフォール light・量と木の図・書き方・レーン", onCatalog({ width: 1280, height: 900 }, [(p) => checkWaterfall("light", p), (p) => checkFigures({ browser, base, failures, until }, 1280, p), checkWriter, (p) => checkLanes(1280, p)])],
   full(["catalog 800: 量と木の図・レーン", onCatalog({ width: 800, height: 900 }, [(p) => checkFigures({ browser, base, failures, until }, 800, p), (p) => checkLanes(800, p)])]),
   ...["light", "dark"].map((c, k) => (k ? full : (x) => x)([`しきい値 ${c}`, () => checkThreshold(c)])),
