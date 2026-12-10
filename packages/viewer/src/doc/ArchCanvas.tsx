@@ -789,10 +789,15 @@ const titleWidth = (z: Spec["zones"][number]) => {
   const p = zoneProvider(z)
   return textWidth(z.name, FONT.sm, 600) + (zoneIcon(z) ? rem(1.5) : 0) + (p ? rem(0.5) + tagWidth(PROVIDERS[p]) : 0)
 }
-/** 見出しに出すクラウドの札。名前が札と同じ(「Google Cloud」のゾーンに「Google Cloud」の札)なら出さない。同じ語が2つ並ぶだけで、何も足さないため */
+/**
+ * 見出しに出すクラウドの札。名前が札と同じ(「Google Cloud」のゾーンに「Google Cloud」の札)なら出さない。同じ語が2つ並ぶだけで、何も足さないため。
+ * 見出しのアイコンがそのクラウドのアカウントの公式アイコン(service を書かず provider から引いたもの)のときも出さない。アイコンが同じことを言い、
+ * 札が新規・変更のピルと同じ高さに並んで、どちらもピルに見えるため
+ */
 function zoneProvider(z: Spec["zones"][number]): Provider | undefined {
   const norm = (t: string) => t.replace(/\s+/g, "").toLowerCase()
-  return z.provider && norm(z.name) !== norm(PROVIDERS[z.provider]) ? z.provider : undefined
+  if (!z.provider || norm(z.name) === norm(PROVIDERS[z.provider])) return undefined
+  return !z.service && zoneIcon(z) ? undefined : z.provider
 }
 
 /**

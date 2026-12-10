@@ -375,14 +375,14 @@ const prep = Promise.all([
     const icons = JSON.parse(text.match(/<script type="application\/json" id="spec">([\s\S]*?)<\/script>/)[1]).icons
     const keys = Object.keys(icons).sort().join(" ")
     // api は自分の icon で描くので、gcp/cloud-run の公式アイコンは入れない
-    if (keys !== "gcp/cloud-sql gcp/vpc") failures.push(`[cloud icon] 文書で使った公式アイコンだけが入っていない(${keys})`)
+    if (keys !== "gcp/cloud-sql gcp/project gcp/vpc") failures.push(`[cloud icon] 文書で使った公式アイコンだけが入っていない(${keys})`)
     if (text.includes(readFileSync(join(iconFixtures, "aws/lambda.svg")).toString("base64"))) failures.push("[cloud icon] 使っていない公式アイコンが HTML に入っている")
     // 文書の中にその場で書いた構成図(データなしの文書だけ)の service からも選ぶ
     const inline = readFileSync(join(root, "catalog/parts.md"), "utf8").match(/```devview\n(\{\n  "zones"[\s\S]*?\n\})\n```/)[1]
     writeFileSync(join(repo, "inline.md"), `# その場の構成図\n\n\`\`\`devview\n${inline}\n\`\`\`\n`)
     await cliIcons("publish", join(repo, "inline.md"), "-o", join(dir, "inline-icon.html"))
     const inlineKeys = Object.keys(JSON.parse(readFileSync(join(dir, "inline-icon.html"), "utf8").match(/<script type="application\/json" id="spec">([\s\S]*?)<\/script>/)[1]).icons).sort().join(" ")
-    if (inlineKeys !== "gcp/cloud-run gcp/cloud-sql gcp/vpc") failures.push(`[cloud icon] その場で書いた構成図の公式アイコンが入っていない(${inlineKeys})`)
+    if (inlineKeys !== "gcp/cloud-run gcp/cloud-sql gcp/project gcp/vpc") failures.push(`[cloud icon] その場で書いた構成図の公式アイコンが入っていない(${inlineKeys})`)
   })(),
   // devview icons: 配布ページで同意を求める提供元(Azure)は、利用者が --accept で同意したときだけ取る。同意の要らない AWS はそのまま取る。
   // ネットにはつながず、fixtures の SVG を各社の zip と同じ名前で入れた小さな zip を DEVVIEW_ICON_ZIPS から読ませる
@@ -2146,6 +2146,9 @@ const checkInfra = async () => {
   if (await src("lb")) failures.push("[cloud icon] キャッシュにない公式アイコンの部品に画像が出ている(lb)")
   const zoneIcon = await arch.evaluate((a) => a.querySelector('.react-flow__node-zone[data-id="zone:vpc"] [data-zone-icon]')?.getAttribute("src") ?? "")
   if (!zoneIcon.includes(b64(join(iconFixtures, "gcp/vpc.svg")))) failures.push("[cloud icon] ゾーンの見出しに公式アイコンが出ていない(vpc)")
+  // アカウント(プロジェクト)の公式アイコンが出るゾーンには、同じことを言うクラウドの札を出さない。アイコンのないクラウド(Cloudflare)は札を残す
+  const zt = await arch.evaluate((a) => ({ gcp: !!a.querySelector('.react-flow__node-zone[data-id="zone:gcp"] [data-zone-icon]'), gcpTag: !!a.querySelector('.react-flow__node-zone[data-id="zone:gcp"] [data-provider]'), cfTag: !!a.querySelector('.react-flow__node-zone[data-id="zone:cf"] [data-provider]') }))
+  if (!zt.gcp || zt.gcpTag || !zt.cfTag) failures.push(`[cloud icon] アカウントの公式アイコンのあるゾーンにクラウドの札が出るか、アイコンのないゾーンの札が消える(gcp のアイコン ${zt.gcp}・札 ${zt.gcpTag}・cloudflare の札 ${zt.cfTag})`)
   // 文の中のチップのアイコンは、図の箱と同じ(公式アイコンか部品に書いた icon)。種類のアイコンにしない
   await page.goto(base + "chipicon.html")
   await arch.locator(".react-flow__node-comp").first().waitFor({ timeout: 10000 }).catch(() => {})
