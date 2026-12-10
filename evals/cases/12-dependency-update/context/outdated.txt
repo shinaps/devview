@@ -1,0 +1,16 @@
+$ pnpm outdated --format table   (2026-12-09 実行)
+
+┌──────────────────────┬─────────┬─────────┬─────────┬──────────────┐
+│ Package              │ Current │ Wanted  │ Latest  │ Dependents   │
+├──────────────────────┼─────────┼─────────┼─────────┼──────────────┤
+│ @kumo/http           │ 4.8.2   │ 4.8.5   │ 5.0.1   │ apps/api     │
+│ orbit-orm            │ 2.11.0  │ 2.14.3  │ 2.14.3  │ apps/api     │
+│ orbit-orm-cli (dev)  │ 2.11.0  │ 2.14.3  │ 2.14.3  │ apps/api     │
+│ swiftest (dev)       │ 1.6.4   │ 1.6.4   │ 2.0.0   │ (root)       │
+│ yaml-lite            │ 3.2.0   │ 3.2.1   │ 3.2.1   │ apps/api     │
+│ tokei-date           │ 1.19.0  │ 1.21.0  │ 1.21.0  │ apps/web     │
+│ devtunnel-cli (dev)  │ 0.9.3   │ 0.9.3   │ 1.0.0   │ (root)       │
+│ @tsunagu/eslint-cfg  │ 6.0.0   │ 6.2.0   │ 6.2.0   │ (root)       │
+│ typescript (dev)     │ 5.9.3   │ 5.9.3   │ 6.0.0   │ (root)       │
+│ pino-lite            │ 8.1.0   │ 8.1.4   │ 8.1.4   │ apps/api     │
+└──────────────────────┴─────────┴─────────┴─────────┴──────────────┘
