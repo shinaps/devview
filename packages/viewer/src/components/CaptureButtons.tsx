@@ -14,6 +14,9 @@ import { capturePart, captureParts, download, inFrame } from "@/lib/capture"
  */
 export function CaptureButtons({ label }: { label: string }) {
   const [done, setDone] = useState<"copy" | "save">()
+  // 最後に済んだ操作。チェックの印はすぐ消えるので、済んだかどうかを後から確かめられるよう残す(smoke が読む)
+  const [last, setLast] = useState<"copy" | "save">()
+  const finish = (k: "copy" | "save") => (setDone(k), setLast(k))
   const [shown, setShown] = useState<{ url: string; name: string; reason: string }>()
   // できた印(チェック)は少しの間だけ出す
   useEffect(() => {
@@ -49,7 +52,7 @@ export function CaptureButtons({ label }: { label: string }) {
       wrote = Promise.reject(e)
     }
     wrote.then(
-      () => setDone("copy"),
+      () => finish("copy"),
       () => png.then((blob) => show(blob, t.name, "ここではクリップボードに書き込めません。画像を右クリックしてコピーするか、保存してください。"), failed),
     )
   }
@@ -61,7 +64,7 @@ export function CaptureButtons({ label }: { label: string }) {
       if (inFrame()) show(blob, t.name, "埋め込みの枠では保存が止められることがあります。保存されないときは、画像を右クリックして保存してください。")
       else {
         download(blob, t.name)
-        setDone("save")
+        finish("save")
       }
     })().catch(failed)
   }
@@ -73,7 +76,7 @@ export function CaptureButtons({ label }: { label: string }) {
   return (
     <>
       {/* 大きく見るボタン(right-3、1.5rem)の左に、0.25rem 空けて並べる */}
-      <div data-capture-hide className="absolute right-[calc(0.75rem+1.75rem)] bottom-[calc(100%+1px)] z-10 flex gap-1 opacity-0 transition-opacity group-hover/part:opacity-100 group-focus-within/part:opacity-100">
+      <div data-capture-hide data-capture-done={last} className="absolute right-[calc(0.75rem+1.75rem)] bottom-[calc(100%+1px)] z-10 flex gap-1 opacity-0 transition-opacity group-hover/part:opacity-100 group-focus-within/part:opacity-100">
         {items.map((it) => (
           <Button
             key={it.k}
