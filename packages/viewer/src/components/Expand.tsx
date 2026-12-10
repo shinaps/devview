@@ -38,6 +38,9 @@ export function ExpandOverlay({ label, className, open, onOpenChange, intent = n
       <DialogContent
         // 閉じたら、開いた大きく見るボタンへフォーカスを戻す。ボタンはダイアログの Trigger ではない(図の枠の中の行に置く)ので、戻す先を自分で渡す
         finalFocus={() => (part && [...(part()?.querySelectorAll<HTMLElement>("[data-expand]") ?? [])].find((b) => b.closest("[data-figure-part]") === part())) || true}
+        // 手順図の再生・手順の選択で開いたときは、初めのフォーカスを手順図の進みバーに置く(FlowSteps が描いたあとに移す)。
+        // 既定の最初のボタン(画像をコピー)に置くと、再生/停止のスペースで画像のダイアログが開き、←→ も手順を動かさない
+        initialFocus={intent?.flow ? false : true}
         data-overlay
         className="top-4 left-4 h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] max-w-none translate-x-0 translate-y-0 gap-0 p-0 motion-reduce:transition-none"
       >

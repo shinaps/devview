@@ -258,6 +258,12 @@ export function FlowSteps({ flow }: { flow: Flow }) {
   // 置き場所が決まって動きが止まるまでフレームごとに見てから送る(動いている途中の場所で測ると、行き先とずれる)。見えていれば動かさない
   const box = useRef<HTMLDivElement>(null)
   const player = useRef<HTMLDivElement>(null)
+  // 再生・手順の選択で開いたときは、進みバーにフォーカスを置く(大きく見る画面は、この頼みのときは自分では動かさない: Expand の initialFocus)。
+  // 開いた直後からスペースで止め、←→ で手順を動かせるように
+  const openedAsked = useRef(!!asked)
+  useEffect(() => {
+    if (openedAsked.current) player.current?.querySelector<HTMLElement>("[data-progress]")?.focus({ preventScroll: true })
+  }, [])
   useEffect(() => {
     if (pos === null || covered) return
     let frame = 0

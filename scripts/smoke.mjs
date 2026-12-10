@@ -1377,6 +1377,9 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
           const flow = app.locator("[data-overlay] [data-flow-steps]").first()
           const player = flow.locator("[data-player]")
           if (!(await until(() => player.isVisible(), 5000))) throw new Error("本文の手順図の「再生」を押しても、大きく見る画面に再生の操作が出ない")
+          // 開いた直後のフォーカスは進みバーにある(スペースで止め、←→ で手順を動かせる。画像のボタンにあると、スペースで画像のダイアログが開く)
+          if (!(await until(() => player.locator("[data-progress]").evaluate((e) => document.activeElement === e), 3000)))
+            throw new Error(`「再生」で開いた直後のフォーカスが進みバーにない(${await page.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.tagName)})`)
           // 場面が変わっても、図の線がすべて消えたり、ゾーンが隠れたりしない。部品を作り直すたびに React Flow が測り直すまで線を描かず、
           // ゾーンを隠すと、遅い PC では線と場面の説明の吹き出しが数秒出なくなる。空いた機械でも、一瞬消えたことを DOM の変化で拾う。
           // 描き終わる前から見ると消えているので、線とゾーンが出てから見始める
@@ -1421,8 +1424,7 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
           // 止まったあとの手順と、時計を進めたあとの手順を比べる。押す前に読むと、押したキーが届くまでの間にも時計が進み、
           // 短い手順では次の手順に変わっていて、止まっているのに止まらないと見誤る。止まると再生のボタンに戻る
           // 最後まで再生し終えても再生のボタンに戻るので、バーが満ちきっていない(途中で止まった)ことも見る
-          // スペースは手順図の中にフォーカスがあるときに効く(大きく見る画面は閉じるボタンにフォーカスを置いて開く)
-          await player.locator('button[aria-label="次へ"]').evaluate((b) => b.focus())
+          // フォーカスは開いたときの進みバーのまま(上で確かめた)。そこからスペースで止まる
           await page.keyboard.press(" ")
           if (!(await until(() => player.locator('button[aria-label="再生"]').isVisible(), 5000))) throw new Error("スペースで止まらない")
           const held = await player.locator("[data-pos]").innerText()
