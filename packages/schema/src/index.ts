@@ -322,7 +322,7 @@ export const Field = z.object({
   },
 })
 
-const MethodName = z.enum(["GET", "POST", "PUT", "PATCH", "DELETE", "ANY", "query", "mutation", "subscription", "rpc"])
+const MethodName = z.enum(["GET", "POST", "PUT", "PATCH", "DELETE", "ANY", "query", "mutation", "subscription", "rpc", "event"])
 // 「すべてのメソッド」は ANY。ルーターの書き方(`*`・`all`)で書いても同じに読む
 const Method = z.preprocess((v) => (v === "*" || v === "all" || v === "ALL" ? "ANY" : v), MethodName)
 
@@ -331,10 +331,14 @@ export const Endpoint = z.object({
   // REST の動詞だけだと、tRPC・GraphQL・gRPC のような手続き名の API を「POST /api/trpc/x」と無理に書くことになるので、手続き型の種類も受ける
   method: doc(
     Method,
-    "REST は `GET` / `POST` / `PUT` / `PATCH` / `DELETE`。すべてのメソッドを受けるなら `ANY`(`*` も可)。手続き名で呼ぶ API(tRPC・GraphQL・gRPC など)は `query`(読む)/ `mutation`(変える)/ `subscription`(購読)/ `rpc`(そのほか)",
+    "REST は `GET` / `POST` / `PUT` / `PATCH` / `DELETE`。すべてのメソッドを受けるなら `ANY`(`*` も可)。手続き名で呼ぶ API(tRPC・GraphQL・gRPC など)は `query`(読む)/ `mutation`(変える)/ `subscription`(購読)/ `rpc`(そのほか)。サービスが発行し、ほかのサービスが受けるイベント(Kafka・SNS・Pub/Sub など)は `event`(path にトピック、component に発行するサービス、consumers に受けるサービス、fields にペイロード)",
   ),
-  path: doc(Text, "REST はパス(例: `/photos/:id`)。手続き型(query など)は手続き名(例: `expense.create`)"),
-  component: Id,
+  path: doc(Text, "REST はパス(例: `/photos/:id`)。手続き型(query など)は手続き名(例: `expense.create`)。`event` はトピック(例: `order.created`)"),
+  component: doc(Id, "API を持つ部品。`event` は発行する部品"),
+  // イベントは「受ける」側がいて初めて読める(subscription で書くと、発行する側が購読しているように読める)
+  consumers: doc(z.array(CompId).default([]), "`event` だけ: 受ける部品 id の並び。カードに「発行 A → トピック → 受ける B・C」と出す"),
+  key: doc(Text.optional(), "`event` だけ: 順序や振り分けのキー(Kafka のキーなど。例: `order_id`)"),
+  fields: doc(z.array(Field).default([]), "`event` だけ: ペイロードの項目。書き方は request と同じ"),
   summary: Text.default(""),
   auth: Text.default(""),
   /** 特定の CDN やクラウドに寄せないよう自由記述にする。空なら未記入 */
@@ -349,7 +353,8 @@ export const Endpoint = z.object({
   ),
   replacedBy: Id.optional(),
   request: z.array(Field).default([]),
-  response: z.object({ status: Text, fields: z.array(Field).default([]) }),
+  // event には返すものがないので省ける。それ以外で省いたものは check が知らせる
+  response: doc(z.object({ status: Text, fields: z.array(Field).default([]) }).optional(), "返すもの。`event` 以外は書く"),
   // HTTP の数字を持たない API(tRPC のエラーコードなど)もあるので、status と code はどちらか一方でよい(両方ないものは check が知らせる)
   errors: doc(
     z
@@ -655,6 +660,22 @@ export function elements(spec: Spec) {
 /** スペック内のすべてのIDを集める。参照チェックとコメント先の検証に使う。 */
 function collectIds(spec: Spec): Set<string> {
   return new Set(elements(spec).map((x) => x.id))
+}
+
+/** 差分の見出し「@@ -10,6 +12,8 @@」の、変更前と変更後の始まりの行と行数(行数を省いた見出しは1行) */
+export type Hunk = { old: number; oldCount: number; new: number; newCount: number }
+export function diffHunks(diff: string): Hunk[] {
+  return [...diff.matchAll(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/gm)].map((m) => ({ old: +m[1], oldCount: m[2] === undefined ? 1 : +m[2], new: +m[3], newCount: m[4] === undefined ? 1 : +m[4] }))
+}
+/**
+ * コードの場所の行(line)が、差分の見出しの範囲に入るか。変更後の範囲か、消した行のある変更前の範囲のどちらかに入ればよい。
+ * 行か見出しがなければ決められない(undefined)。見出しの行番号と差分に出る行が食い違うと、読み手は違う行を探す
+ */
+export function lineInDiff(c: Pick<CodeRef, "line" | "diff">): boolean | undefined {
+  const hs = c.line && c.diff ? diffHunks(c.diff) : []
+  if (!hs.length) return undefined
+  const inside = (start: number, count: number) => c.line! >= start && c.line! < start + Math.max(count, 1)
+  return hs.some((h) => inside(h.new, h.newCount) || inside(h.old, h.oldCount))
 }
 
 /** API の処理がたどる部品のつながり(from を省いたものは API の部品から出る)と、そこに出る部品 */
@@ -1271,12 +1292,24 @@ export function validate(raw: unknown): Validation {
   })
   spec.endpoints.forEach((e, i) => {
     need(comps.has(e.component), `endpoints.${i}.component`, `部品 "${e.component}" がありません`)
+    e.consumers.forEach((c, j) => need(comps.has(c), `endpoints.${i}.consumers.${j}`, `部品 "${c}" がありません`))
+    if (e.method === "event") {
+      if (!e.consumers.length) warnings.push({ path: `endpoints.${i}.consumers`, message: `${e.id} はイベントですが、受ける部品(consumers)がありません。カードに誰が受けるかが出ません` })
+      if (e.request.length || e.response) warnings.push({ path: `endpoints.${i}`, message: `${e.id} はイベントです。ペイロードは request・response ではなく fields に書いてください` })
+    } else {
+      need(!!e.response, `endpoints.${i}.response`, `${e.id} に返すもの(response)がありません。本文がなければ \`{ "status": "204" }\` のように書きます(イベントなら method を event に)`)
+      if (e.consumers.length || e.key || e.fields.length)
+        warnings.push({ path: `endpoints.${i}`, message: `${e.id} の consumers・key・fields はイベント(method: event)だけで使います。表に出ません` })
+      // イベントを subscription で書くと、ペイロードが「返す」に入り、発行する側が購読しているように読める
+      if (e.method === "subscription" && (e.response?.status === "event" || e.calls.some((k) => ["queue", "stream"].includes(spec.components.find((c) => c.id === k.to)?.kind ?? ""))))
+        warnings.push({ path: `endpoints.${i}.method`, message: `${e.id} はイベントの発行に見えます。method を event にし、受ける部品を consumers、ペイロードを fields に書くと、カードが「発行 → トピック → 受ける」で読めます(subscription は購読する API の書き方です)` })
+    }
     e.calls.forEach((k, j) => {
       if (k.from) need(comps.has(k.from), `endpoints.${i}.calls.${j}.from`, `部品 "${k.from}" がありません`)
       need(comps.has(k.to), `endpoints.${i}.calls.${j}.to`, `部品 "${k.to}" がありません`)
     })
     // 新規・変更した API は、どの部品をたどるかがわからないと設計を判断できない
-    if ((e.change === "new" || e.change === "modified") && !e.calls.length)
+    if ((e.change === "new" || e.change === "modified") && !e.calls.length && e.method !== "event")
       warnings.push({ path: `endpoints.${i}.calls`, message: `${e.id} は${CHANGE_LABEL[e.change]}ですが、たどる部品(calls)がありません。書くと、API のカードに呼び出し元からストアまでの流れが出ます(どの部品に効く変更かが読めるように)` })
   })
   spec.data.tables.forEach((t, i) => {
@@ -1348,9 +1381,11 @@ export function validate(raw: unknown): Validation {
       checkFieldChanges(e.id, x.headers, `endpoints.${i}.errors.${j}.headers`)
     })
     checkFields(e.request, `endpoints.${i}.request`)
-    checkFields(e.response.fields, `endpoints.${i}.response.fields`)
+    checkFields(e.response?.fields ?? [], `endpoints.${i}.response.fields`)
+    checkFields(e.fields, `endpoints.${i}.fields`)
     checkFieldChanges(e.id, e.request, `endpoints.${i}.request`)
-    checkFieldChanges(e.id, e.response.fields, `endpoints.${i}.response.fields`)
+    checkFieldChanges(e.id, e.response?.fields ?? [], `endpoints.${i}.response.fields`)
+    checkFieldChanges(e.id, e.fields, `endpoints.${i}.fields`)
   })
   spec.data.tables.forEach((t, i) => checkFields(t.columns, `data.tables.${i}.columns`))
   // 索引: 列はそのテーブルにあるもの。名前は一意
@@ -1379,6 +1414,8 @@ export function validate(raw: unknown): Validation {
   // 書いた差分はそのまま HTML に入る。本物の .env の差分に値が見えていたら伏せさせる(実装レビューと文書の両方)
   for (const { code: k, path: p } of specCodes(spec)) {
     const lines = k.diff?.split("\n") ?? []
+    if (lineInDiff(k) === false)
+      warnings.push({ path: `${p}.line`, message: `${k.path}:${k.line} の行が、差分の範囲(${diffHunks(k.diff!).map((h) => `${h.new}〜${h.new + Math.max(h.newCount, 1) - 1}`).join("・")}行目)の外です。見出しの行番号と表示の行が合いません。差分の中の行を書いてください` })
     if (lines.length > MAX_DIFF_LINES) warnings.push({ path: `${p}.diff`, message: `${k.path} の差分が ${lines.length} 行あります。判断に要る部分だけ(${MAX_DIFF_LINES} 行まで)にしてください` })
     if (isSecretEnv(k.path) && lines.some((l) => /^[+\- ]\s*[\w.]+\s*=\s*(?!x+\s*$|\*+\s*$|$)\S/i.test(l)))
       warnings.push({ path: `${p}.diff`, message: `${k.path} の差分に値が見えています。HTML に入るので xxx などに伏せてください` })

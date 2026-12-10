@@ -1,6 +1,6 @@
 import { endpointLinks, type Endpoint, type Field, type Flow } from "@shinaps/devview-schema"
 import { Prose } from "../components/Markdown"
-import { ArrowDownToLine, ArrowUpFromLine, MoveRight, Workflow } from "lucide-react"
+import { ArrowDownToLine, ArrowUpFromLine, Braces, KeyRound, MoveRight, Workflow } from "lucide-react"
 import { useMemo, type ReactNode } from "react"
 import { TableCell, TableRow } from "@/components/ui/table"
 import { Card, CardHead, Change, CompName, FieldTable, FieldTree, FieldType, ImpactOf, Method, Pill, RefChip, ReviewOf, RowId, Tag } from "../components/parts"
@@ -154,16 +154,29 @@ export function EndpointCard({ e }: { e: Endpoint }) {
             <Fields fields={e.request} optional="任意" />
           </Part>
         )}
-        <Part
-          head={
-            <>
-              <ArrowUpFromLine aria-hidden="true" />
-              返す <code>{e.response.status}</code>
-            </>
-          }
-        >
-          {e.response.fields.length > 0 ? <Fields fields={e.response.fields} optional="省略あり" /> : <span className="text-muted-foreground">本文なし</span>}
-        </Part>
+        {e.method === "event" && <EventRoute e={e} />}
+        {e.method === "event" && e.key && (
+          <Part head={<><KeyRound aria-hidden="true" />キー</>}>
+            <code data-event-key className="font-mono">{e.key}</code>
+          </Part>
+        )}
+        {e.method === "event" && e.fields.length > 0 && (
+          <Part head={<><Braces aria-hidden="true" />ペイロード</>}>
+            <Fields fields={e.fields} optional="省略あり" />
+          </Part>
+        )}
+        {e.response && (
+          <Part
+            head={
+              <>
+                <ArrowUpFromLine aria-hidden="true" />
+                返す <code>{e.response.status}</code>
+              </>
+            }
+          >
+            {e.response.fields.length > 0 ? <Fields fields={e.response.fields} optional="省略あり" /> : <span className="text-muted-foreground">本文なし</span>}
+          </Part>
+        )}
         {e.errors.length > 0 && (
           <Part head="エラー">
             <ul className="grid gap-1">
@@ -204,8 +217,40 @@ export function EndpointCard({ e }: { e: Endpoint }) {
         - 文書で前に出た API と同じ経路: 同じ図が API の数だけ並ぶだけなので、その API へのリンクを添える
         - 分岐のない一本道: 一直線の経路に高い図と再生バーを付けても図から得るものがなく、同じような図が API の数だけ並んで文書が長くなる
       */}
-      {e.calls.length > 0 && <Calls e={e} />}
+      {/* イベントの行き先は上の「発行 → トピック → 受ける」で読めるので、たどる部品の流れは重ねて出さない */}
+      {e.calls.length > 0 && e.method !== "event" && <Calls e={e} />}
     </Card>
+  )
+}
+
+/**
+ * イベントの行き先。「発行 注文サービス → order.created → 受ける 在庫・決済」と、発行する部品からトピックを通って受ける部品へ読ませる
+ * (購読の API の形で書くと、発行する部品がトピックを購読しているように読めるため)
+ */
+function EventRoute({ e }: { e: Endpoint }) {
+  const { model } = useSpecData()
+  const chip = (id: string) => (
+    <span key={id} className="inline-flex items-center rounded-md border border-line bg-panel px-2 py-0.5 text-sm font-medium">
+      <CompName model={model} id={id} />
+    </span>
+  )
+  const arrow = <MoveRight aria-label="へ" className="flex-none text-faint" />
+  return (
+    <div data-event-route className="flex flex-wrap items-center gap-x-2 gap-y-2">
+      <span className="text-xs text-muted-foreground">発行</span>
+      <span data-publisher={e.component}>{chip(e.component)}</span>
+      {arrow}
+      <code data-topic className="rounded bg-soft px-1.5 py-0.5 font-mono text-sm font-semibold">{e.path}</code>
+      {arrow}
+      <span className="text-xs text-muted-foreground">受ける</span>
+      {e.consumers.length ? (
+        <span data-consumers={e.consumers.join(" ")} className="inline-flex flex-wrap items-center gap-1.5">
+          {e.consumers.map(chip)}
+        </span>
+      ) : (
+        <span className="text-xs text-mod">未記入</span>
+      )}
+    </div>
   )
 }
 
@@ -230,10 +275,10 @@ function Calls({ e }: { e: Endpoint }) {
   const drawn = useMemo(() => drawnFlows(model.spec, model.flowsOf), [model])
   const placed = useMemo(() => placedEndpoints(model.spec), [model])
   const { links } = endpointLinks(e)
-  const flow = model.spec.flows.find((f) => drawn.has(f.id) && within(links, f.steps))
+  const flow = model.spec.flows.find((f) => drawn.has(f.id) && within(links, f, e, model.spec.stories))
   // 前の API は、同じ経路のうち文書でいちばん先に出たもの(E-3 が E-2 を、E-2 が E-1 を指すと、図まで2回たどることになる)
   const earlier = placed.slice(0, Math.max(0, placed.indexOf(e.id)))
-  const prev = flow ? undefined : earlier.map((id) => model.endpoints.get(id)).find((x) => !!x?.calls.length && sameLinks(endpointLinks(x).links, links))
+  const prev = flow ? undefined : earlier.map((id) => model.endpoints.get(id)).find((x) => !!x?.calls.length && x.method !== "event" && sameLinks(endpointLinks(x).links, links))
   const same = flow ?? prev
   if (!same && !isChain(e))
     return (
@@ -254,14 +299,25 @@ function Calls({ e }: { e: Endpoint }) {
   )
 }
 
+/** 比べるための文字(英数字と日本語の文字だけを小文字で)。「order.created」と「OrderCreated」を同じに読む */
+const loose = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "")
+
 /**
- * 経路の線(呼ぶ側 → 呼ばれる側)が、この順に手順の中に出てくるか(間にほかの手順を挟んでもよい)。
- * ラベルは比べない: API の calls とフローの手順は書き手が別々に書くので言い回しが揃わないが、同じ線を同じ順にたどれば図は同じになる
+ * その手順図が、この API の経路を描いたものか。経路の線(呼ぶ側 → 呼ばれる側)がこの順に手順の中に出てくる(間にほかの手順を挟んでもよい)ことに加え、
+ * 手順図がこの API を実際に指していること: 線に当たった手順のラベル・説明に API のパス・手続き名・ID が出てくるか、ストーリーが手順図と API の両方を参照しているか。
+ * 部品の並びだけで照らすと、同じ部品を別の用事で行き来する手順図(キューを通る別のイベントなど)に当たり、その流れに出てこない API に「同じ経路」と出る
  */
-function within(links: { from: string; to: string }[], steps: { from: string; to: string }[]): boolean {
-  let j = 0
-  for (const s of steps) if (j < links.length && s.from === links[j].from && s.to === links[j].to) j++
-  return j === links.length
+function within(links: { from: string; to: string }[], f: Flow, e: Endpoint, stories: { refs: string[] }[]): boolean {
+  const hit: Flow["steps"] = []
+  for (const s of f.steps) if (hit.length < links.length && s.from === links[hit.length].from && s.to === links[hit.length].to) hit.push(s)
+  if (hit.length !== links.length) return false
+  // REST のパスは書いたまま(「/photos」を「photos テーブル」に当てない)、手続き名・トピックは綴りの違い(order.created と OrderCreated)を許して照らす
+  const rest = /^[A-Z]+$/.test(e.method)
+  const path = rest ? e.path.toLowerCase() : loose(e.path)
+  const idRe = new RegExp(`(?<![\\w-])${e.id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w-])`)
+  const names = (s: Flow["steps"][number]) => `${s.label} ${s.say ?? ""}`
+  const named = hit.some((s) => (path.length > 2 && (rest ? names(s).toLowerCase() : loose(names(s))).includes(path)) || idRe.test(names(s)))
+  return named || stories.some((st) => st.refs.includes(e.id) && st.refs.includes(f.id))
 }
 
 /**
