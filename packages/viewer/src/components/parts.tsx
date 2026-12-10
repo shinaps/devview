@@ -492,6 +492,12 @@ function splitDiff(diff: string, path: string): DiffRow[] {
  */
 /** 削除した物・前の名前の取り消し線。どの部品でも同じ線にする(線の色で削除だと分かるように) */
 export const STRUCK = "line-through decoration-err/70"
+/** 新規・変更・削除した箱(構成図の部品・ER 図のテーブル)の縁。図が違っても同じ区分は同じ縁にする(見比べたとき、色の違いが別の意味に読めるため) */
+export const CHANGE_BORDER: Record<ChangeKind, string> = {
+  new: "border-[color-mix(in_srgb,var(--color-new)_45%,var(--color-line-2))]",
+  modified: "border-[color-mix(in_srgb,var(--color-mod)_50%,var(--color-line-2))]",
+  removed: "border-dashed border-[color-mix(in_srgb,var(--color-err)_50%,var(--color-line-2))]",
+}
 
 export const HAS_TIP = "underline decoration-dotted decoration-primary/75 decoration-2 underline-offset-[5px] cursor-help"
 

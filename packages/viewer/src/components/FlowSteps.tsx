@@ -7,7 +7,7 @@ import { backEdges, flowOrder, layerPlan, type Order } from "../lib/layering"
 import { ScopedSpec, useSpecData } from "../lib/store"
 import { ArchCanvas, changeMark, condMark, END_MARK, MUST_MARK } from "../doc/ArchCanvas"
 import { Markdown } from "./Markdown"
-import { CompName } from "./parts"
+import { CompName, STRUCK } from "./parts"
 
 /** 1つの場面を光らせておく最短の時間(等速のとき)。点が線を1回半ほど流れる長さ */
 const STEP_MS = 1800
@@ -491,7 +491,7 @@ function StepRow({ flow, i, num, brief }: { flow: Flow; i: number; num: string; 
               </span>
             </>
           )}
-          <span className={cn("font-medium text-ink", s.change === "removed" && "text-err line-through")}>{s.label}</span>
+          <span className={cn("font-medium text-ink", s.change === "removed" && `text-muted-foreground ${STRUCK}`)}>{s.label}</span>
           {s.type === "async" && <span className="rounded-sm border border-line px-1 text-fine">待たない</span>}
           {/*
             手順の変更の区分は、節点のピル(新規・変更・削除)と別の言葉・見た目の地の文で出す。

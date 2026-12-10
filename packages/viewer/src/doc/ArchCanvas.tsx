@@ -7,12 +7,12 @@ import { IterationCw, Zap } from "lucide-react"
 import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { cn, reveal } from "@/lib/utils"
 import { zoneIcon } from "@/lib/cloudIcons"
-import { HAS_TIP, Bubble, KindIcon, Pill, ProviderTag, ReviewMark, StatusPill } from "../components/parts"
+import { HAS_TIP, Bubble, CHANGE_BORDER, KindIcon, Pill, ProviderTag, ReviewMark, STRUCK, StatusPill } from "../components/parts"
 import { overlap, segRects, type Pt, type Rect } from "../lib/geom"
 import type { Obstacles } from "../lib/place"
 import { ZoomButtons } from "../components/ZoomPane"
 import { chooseFit, type Fit } from "../lib/fit"
-import { BADGE_CHROME, FONT, rem, textWidth } from "../lib/measure"
+import { badgeWidth, FONT, rem, textWidth } from "../lib/measure"
 import { roundedPath, sectionPoints } from "../lib/path"
 import { goImpactAt, useSpecData, useUI } from "../lib/store"
 import { backEdges, layerPlan, type Order } from "../lib/layering"
@@ -580,7 +580,7 @@ const TAG_INSET = rem(0.375)
 /** 札のある箱の上下に空ける帯。枠線からの間・札の高さ・中の文字との間 */
 const TAG_BAND = TAG_INSET + TAG_H + rem(0.25)
 /** 札の幅。text-fine の 600 と左右の余白(px-1.5)・枠線。障害・劣化の札はアイコン(size-3)と間(gap-1)の分を足す */
-const tagWidth = (text: string, icon = false) => textWidth(text, FONT.fine, 600) + BADGE_CHROME + (icon ? rem(0.75) + rem(0.25) : 0)
+const tagWidth = (text: string, icon = false) => badgeWidth(text) + (icon ? rem(0.75) + rem(0.25) : 0)
 
 /**
  * 札を置く角を、線の来ない角から選ぶ。札は箱の内側に置くが、線の入ってくる角のそばにあると矢じりと札が近く、
@@ -973,11 +973,7 @@ const reviewMark = (c: Spec["components"][number], status?: ReviewStatusKind) =>
 
 /* ---------- ノードと線 ---------- */
 
-const NODE_CHANGE = {
-  new: "border-[color-mix(in_srgb,var(--color-new)_45%,var(--color-line-2))]",
-  modified: "border-[color-mix(in_srgb,var(--color-mod)_50%,var(--color-line-2))]",
-  removed: "border-dashed border-[color-mix(in_srgb,var(--color-err)_50%,var(--color-line-2))] bg-soft",
-}
+const NODE_CHANGE = { ...CHANGE_BORDER, removed: `${CHANGE_BORDER.removed} bg-soft` }
 /**
  * 障害の振り返りでの部品の状態。新規・変更の縁の色(border)とは別に、外側の太い輪(ring)で出す(両方付いても見分けられるように)。
  * ring は箱の大きさを変えないので、配置(compSize)はそのまま
@@ -1221,7 +1217,7 @@ function ElkEdge({ id, data, markerEnd, markerStart }: EdgeProps<Edge<EdgeData>>
               data-back={data.back || undefined}
               className={cn(
                 "nodrag nopan pointer-events-auto absolute rounded-sm border border-line-2 bg-panel text-center text-fine font-medium whitespace-nowrap text-muted-foreground",
-                data.removed && "text-err line-through",
+                data.removed && STRUCK,
                 (st.on ?? data.state === "on") && "border-primary-ring bg-primary-soft text-primary",
                 // 見落とすと困る手順は、いまの手順として光らせているとき以外は印の色にする(再生していない図で、線ごと光っていても見分けられるように)
                 st.must && !st.on && "border-mod/50 bg-panel text-mod",
@@ -1247,7 +1243,7 @@ function ElkEdge({ id, data, markerEnd, markerStart }: EdgeProps<Edge<EdgeData>>
               data-edge={id}
               className={cn(
                 "nodrag nopan pointer-events-auto absolute rounded-sm border border-line-2 bg-panel text-center text-fine font-medium whitespace-nowrap text-muted-foreground",
-                data.removed && "text-err line-through",
+                data.removed && STRUCK,
                 data.state === "on" && "border-primary-ring bg-primary-soft text-primary",
                 data.state === "dim" && "opacity-45",
               )}
