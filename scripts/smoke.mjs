@@ -5318,7 +5318,7 @@ const checkBoxDiagrams = async ([width, scheme]) => {
   const page = await ctx.newPage()
   const fail = (m) => failures.push(`[box-diagrams ${width} ${scheme}] ${m}`)
   await page.goto(base + "box-diagrams.html")
-  const ids = ["order-domain", "order-sample", "checkout-usecases", "checkout-reqs", "checkout-flow"]
+  const ids = ["order-domain", "order-sample", "reserve-domain", "checkout-usecases", "checkout-reqs", "checkout-flow"]
   if (!(await until(() => page.evaluate((ids) => ids.every((id) => document.querySelector(`main [data-ref="${id}"] [data-node]`)), ids), 10000))) {
     fail("箱と線の図が描かれない")
     return ctx.close()
@@ -5386,7 +5386,36 @@ const checkBoxDiagrams = async ([width, scheme]) => {
         const ov = Math.min(Math.max(s.a[q], s.b[q]), Math.max(t.a[q], t.b[q])) - Math.max(Math.min(s.a[q], s.b[q]), Math.min(t.a[q], t.b[q]))
         if (ov > 80) bundles.push(`${whole[s.k].name}|${whole[t.k].name}`)
       }
-      return { scale, wide: view.offsetWidth * scale > frame.width + 1, overlap, outside, escaped, loose, cross, detour, whole, bundles, edges: edges.map(({ pts, ...e }) => e) }
+      // 縁を走る線: 両端の間の区間(最初と最後の区間は除く。端の箱へまっすぐ入る所は縁を走っても行き先がわかる)が、その区間の範囲にかかる
+      // ほかの箱のどれよりも外側を通り、その箱の並びに沿って 12rem 以上走る所。ほかの箱は両端の箱と、クラス図なら両端の集約の中の箱を除いたもの
+      // (ユースケース図の境界はどの楕円も入るので除かない)。回り込みの長さでは、進む向きに沿って図の縁を下る線は捕まらない
+      const rim = []
+      const sealed = root.dataset.diagram === "model"
+      // 要件図とアクティビティ図(レーンをまたぐ線は、ほかのレーンの手順の外を通るのがふつう)は見ない
+      for (const e of ["model", "usecase"].includes(root.dataset.diagram) ? edges : []) {
+        const own = new Set([e.from, e.to])
+        if (sealed) for (const n of nodes) if (n.group && [byId.get(e.from)?.group, byId.get(e.to)?.group].includes(n.group)) own.add(n.id)
+        for (let i = 2; i < e.pts.length - 1; i++) {
+          const a = e.pts[i - 1], b = e.pts[i]
+          const v = Math.abs(a.x - b.x) < 0.5
+          const [p, q] = v ? ["x", "y"] : ["y", "x"]
+          const lo = Math.min(a[q], b[q]), hi = Math.max(a[q], b[q])
+          const by = nodes.filter((n) => !own.has(n.id) && n[q] < hi && n[q] + n[v ? "h" : "w"] > lo)
+          if (!by.length) continue
+          const outer = a[p] < Math.min(...by.map((n) => n[p])) || a[p] > Math.max(...by.map((n) => n[p] + n[v ? "w" : "h"]))
+          const along = Math.min(hi, Math.max(...by.map((n) => n[q] + n[v ? "h" : "w"]))) - Math.max(lo, Math.min(...by.map((n) => n[q])))
+          if (outer && along >= 192) rim.push(`${e.from}→${e.to}(${Math.round(along)}px)`)
+        }
+      }
+      // ユースケース図のアクターが、境界の左右にあるか(本文の列でもアクターを左右の列に並べる)
+      const sys = frames.get("system")
+      const sides = sys ? nodes.filter((n) => !n.group).every((n) => n.x + n.w <= sys.x || n.x >= sys.x + sys.w) : false
+      // 分岐(decision)の枝が、出口を分けて出るか(1本の横の線を共有すると、どの条件の札がどの枝のものか読めない)
+      const shared = [...view.querySelectorAll('[data-act-kind="decision"]')].filter((d) => {
+        const starts = edges.filter((e) => e.from === d.dataset.node && e.pts.length > 1).map((e) => `${Math.round(e.pts[0].x)},${Math.round(e.pts[0].y)}:${Math.round(e.pts[1].x)},${Math.round(e.pts[1].y)}`)
+        return new Set(starts).size < starts.length
+      }).map((d) => d.dataset.node)
+      return { scale, wide: view.offsetWidth * scale > frame.width + 1, overlap, outside, escaped, loose, cross, detour, whole, bundles, rim, sides, shared, edges: edges.map(({ pts, ...e }) => e) }
     }, id)
     if (r.scale !== 1) fail(`${id} が最初から縮めて出る(scale ${r.scale})`)
     if (r.wide) fail(`${id} が列の幅をはみ出す`)
@@ -5396,14 +5425,19 @@ const checkBoxDiagrams = async ([width, scheme]) => {
     if (r.loose.length) fail(`${id} の線の端が箱の縁にない: ${r.loose.slice(0, 3).join(", ")}`)
     if (r.cross.length) fail(`${id} の線が途中の箱を横切る: ${r.cross.slice(0, 3).join(", ")}`)
     if (r.detour.length) fail(`${id} の線が回り込む: ${r.detour.slice(0, 3).join(", ")}`)
-    if (id === "order-domain") {
+    if (r.rim.length) fail(`${id} の線が図の縁を走る: ${r.rim.slice(0, 3).join(", ")}`)
+    if (id === "checkout-usecases" && width >= 1440 && !r.sides) fail(`${id} のアクターが境界の左右に並ばない(本文の列で縦に積んでいる)`)
+    if (id === "checkout-flow" && r.shared.length) fail(`${id} の分岐の枝が出口を共有する: ${r.shared.join(", ")}`)
+    if (id === "order-domain" || id === "reserve-domain") {
       // クラス図は、囲みの中も含めた線全体の回り込み(端どうしを縦横にまっすぐ結ぶより長い分)を 25rem までにし、線どうしを束にしない。
       // 相手との距離に比べた割合ではなく長さで見るのは、狭い列(800)では部品を2段に積み、2段目の部品への近い線が1段目の部品の脇を回る分
       // (〜20rem、距離の8割ほど)が残るため。集約ルートから囲みの縁を伝って遠くの箱へ回り込む線(〜28rem 以上)を捕まえる。
-      // 進む向きに沿って囲みの外側を長く下る線(狭い列で、ルートの左右から下の箱へ向かう線)は回り込みが小さく、ここでは捕まえない
+      // 進む向きに沿って囲みの外側を長く下る線(狭い列で、ルートの左右から下の箱へ向かう線)は回り込みが小さいので、縁を走る線の確かめで捕まえる
       const far = r.whole.filter((e) => e.extra > 400).map((e) => `${e.name}(${Math.round(e.extra)}px)`)
       if (far.length) fail(`${id} の線が回り込む: ${far.slice(0, 3).join(", ")}`)
       if (r.bundles.length) fail(`${id} の線が束になって並ぶ: ${r.bundles.slice(0, 3).join(", ")}`)
+    }
+    if (id === "order-domain") {
       const want = { inherits: ["end", "triangle"], implements: ["end", "triangle"], composition: ["start", "diamond-filled"], aggregation: ["start", "diamond"] }
       for (const e of r.edges) {
         const w = want[e.kind]
