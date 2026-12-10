@@ -1,12 +1,11 @@
 // 書き出した HTML を実際のブラウザで開き、すべての文書・部品・要素・コードの場所を触って、描画の失敗がないかを確かめる。
 // アーティファクトのような埋め込みの枠(同一オリジンあり/なし)でも同じことをする。
 // pnpm smoke で動く。Chrome は DEVVIEW_CHROME、なければインストール済みの Chrome、Playwright のキャッシュの順に探す。
-// 速く保つための書き方(verify は空いた機械で 30 秒以内。時間はほぼ CPU で、ページを開くたびにビューア(約 3MB)を読み込み、図の配置を計算し直すのが重い):
-// - 確かめは、同じ HTML・同じ画面の大きさで開いている既存の組に足す。新しいコンテキスト・ページは、幅・枠・材料が違うときだけ作る。
-//   文書ごとの確かめは、材料ごとに書き出さず smoke.html の中で文書を切り替える(eachDoc)
-// - 固定の時間で待たない(waitForTimeout)。until / still で条件を見る。手順図の再生などの時間は ctx.clock で早送りする
-// - テーマや枠で変わらない確かめ(配置・文字・重なり)は1つの幅・テーマ(通常の表示のライト)だけで行う。checkFrame の頭の layout・moves を参照
-// - 長い組は分けて jobs に並べる(1つの組は数秒に)。SMOKE_TIME=1 で組ごとの時間と、時間切れまで待った until が出る
+// 速く保つ書き方(verify は空いた機械で 30 秒が目安。時間はほぼ CPU で、ページを開くたびのビューア(約 3MB)の読み込みと図の配置が重い):
+// - 確かめは同じ HTML・画面の大きさで開いている既存の組に足す。新しいページは幅・枠・材料が違うときだけ。文書ごとの確かめは smoke.html の中で切り替える(eachDoc)
+// - 固定の時間で待たない(waitForTimeout)。until / still で条件を見る。再生などの時間は ctx.clock で早送りする
+// - テーマや枠で変わらない確かめ(配置・文字・重なり)は通常の表示のライトだけで行う(checkFrame の layout・moves)
+// - 長い組は分けて jobs に並べる。SMOKE_TIME=1 で組ごとの時間と、時間切れまで待った until が出る
 import { execFile, execFileSync, spawn } from "node:child_process"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { createServer } from "node:http"
@@ -1815,6 +1814,8 @@ const checkArch = async ([file, width], shared) => {
   if (!shared) await page.goto(base + file)
   // 構成図の箱が出るか、箱のない文書(text など)は本文と図が描き終わるまで待つ。箱だけを待つと、箱のない文書で上限まで待つ
   await until(() => page.locator("main").evaluate((m) => !!m.querySelector(".react-flow__node-comp") || (!!m.querySelector("article") && !m.querySelector(".react-flow.invisible"))), 10000)
+  // 図は順に出てくる(recsys では最初の箱から 2 秒ほど箱が増え続ける)ので、箱と図の数が落ち着くまで待つ
+  await still(() => page.evaluate(() => [document.querySelectorAll("main .react-flow__node-comp").length, document.querySelectorAll("main .react-flow").length]))
   // 箱の文字の確かめは文書の最初の構成図で行う。構成図の部品(data-block=arch)のない文書(部品カタログのその場の構成図など)は、下の図ごとの確かめだけにする
   const arch = page.locator('main [data-block="arch"]').first()
   const hasArch = (await arch.count()) > 0
