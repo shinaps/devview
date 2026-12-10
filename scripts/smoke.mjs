@@ -2981,9 +2981,11 @@ const checkOrient = async () => {
   let ls = []
   if (!(await until(async () => (ls = await lays()).length > 1 && ls.every((l) => l.layout === "RIGHT" && l.h <= l.frame + 1), 5000)))
     fail(`ストーリーの部品で横を選んでも、横に流す配置で枠に入らない図がある(${ls.map((l) => `${l.layout} 枠${l.frame}・図${l.h}`).join(" / ")})`)
-  // 続きの図(段階)をまたいで進めても横のまま。続きの図に分かれた手順図(F-2 など)の、最初の図の最後の場面から次へで進める
-  // (F-1 は前の節で描いたので、この一覧ではチップになる。どの手順図かに依らず、段階が2つ以上ある最初の手順図で見る)
-  const multi = ov.locator("[data-flow-steps]").filter({ has: ov.locator("[data-stage] ~ [data-stage]") }).first()
+  // 続きの図(段階)をまたいで進めても横のまま。続きの図に分かれた手順図(F-1)は前の節のストーリー(US-1)の部品に描き、この一覧ではチップになるので、
+  // そちらを開いて、最初の図の最後の場面から次へで進める(選んだ向きは同じ文書で次に開いたときも使う)
+  await page.keyboard.press("Escape")
+  await open(page.locator("main [data-block]").filter({ has: page.locator('[data-flow-steps] [data-stage] ~ [data-stage]') }).filter({ has: page.locator('[data-ref="US-1"]') }).first())
+  const multi = ov.locator("[data-flow-steps]").filter({ has: page.locator("[data-stage] ~ [data-stage]") }).first()
   const play = multi.locator("[data-player]")
   const stages = await multi.locator("[data-stage]").evaluateAll((es) => es.map((e) => e.dataset.stage))
   const firstEnd = Number(stages[0]?.split("-")[1] ?? 0)
