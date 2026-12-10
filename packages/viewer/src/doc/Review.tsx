@@ -1,6 +1,6 @@
 import { ASPECT_LABEL, parseDoc, ReviewStatus, type Focus, type ReviewStatusKind } from "@shinaps/devview-schema"
 import { cn } from "@/lib/utils"
-import { Card, chipsClass, CodeLocations, ItemHead, itemBody, List, RefChip, RefTag, ReviewCounts, ReviewMark, Row } from "../components/parts"
+import { Card, chipsClass, CodeLocations, ItemHead, itemBody, List, RefChip, RefTag, ReviewMark, Row } from "../components/parts"
 import { useMemo } from "react"
 import { docText, JUMP_EVENT } from "../lib/doc"
 import { REVIEW_LABEL } from "../lib/model"
@@ -26,10 +26,13 @@ export function ReviewList() {
   const ok = r.items.filter((x) => !PROBLEMS.includes(x.status) && !evidence(x))
   return (
     <div data-review-list className="grid gap-3">
-      <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
-        <ReviewCounts items={r.items} />
-        {r.source && <code className="text-xs">{r.source}</code>}
-      </p>
+      {/* 頭には照合したコード(source)だけを出す。状態ごとの件数は文書の頭の要約(ReviewSummary)の1か所で言う
+          (ここにも出すと、押せる件数と押せない件数が同じ見た目で2か所に並ぶ) */}
+      {r.source && (
+        <p data-review-source className="text-sm text-muted-foreground">
+          <code className="text-xs">{r.source}</code>
+        </p>
+      )}
       {rows.length > 0 && (
         <List>
           {rows.map((x) => (

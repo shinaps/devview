@@ -3650,11 +3650,13 @@ const checkDecide = async () => {
       under: !!s && s.parentElement?.lastElementChild === s && s.previousElementSibling?.matches("p"),
       tone: s?.getAttribute("data-review-summary"),
       head: s ? [...s.querySelectorAll("[data-n]")].map((n) => Number(n.textContent)) : [],
-      list: list ? [...list.querySelectorAll(":scope > p > span")].map((x) => Number(x.lastElementChild?.textContent)) : [],
+      // 一覧の頭には件数を出さない(件数は文書の頭の要約の1か所。押せる件数と押せない件数を同じ見た目で2か所に並べない)
+      listCounts: list ? list.querySelectorAll(":scope > p [data-review]").length : -1,
     }
   })
   if (!sum.under) fail("実装レビューの件数の要約が、題と要約の後にない")
-  if (sum.head.join(",") !== "1,1,1" || sum.head.join(",") !== sum.list.join(",")) fail(`要約の件数が一覧と合わない(要約 ${sum.head.join(",")}・一覧 ${sum.list.join(",")})`)
+  if (sum.head.join(",") !== "1,1,1") fail(`要約の件数がデータと合わない(要約 ${sum.head.join(",")})`)
+  if (sum.listCounts !== 0) fail(`結果の一覧の頭にも件数が出る(件数は文書の頭の要約の1か所: ${sum.listCounts})`)
   if (sum.tone !== "problems") fail("設計と違う・未実装があるのに、要約が目立たない")
   await page.locator('main header [data-review-summary] [data-count="diff"]').click().catch(() => fail("要約の件数を押せない"))
   const rowSeen = () => page.locator('main article [data-review-list] [data-review-item="diff"]').evaluate((e) => { const r = e.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight })

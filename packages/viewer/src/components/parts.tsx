@@ -1,4 +1,4 @@
-import { diffSides, lineInDiff, PROVIDERS, ReviewStatus, STATUS_LABEL, type ChangeKind, type CodeRef, type ComponentKind, type ComponentStatus, type Provider, type ReviewStatusKind } from "@shinaps/devview-schema"
+import { diffSides, lineInDiff, PROVIDERS, STATUS_LABEL, type ChangeKind, type CodeRef, type ComponentKind, type ComponentStatus, type Provider, type ReviewStatusKind } from "@shinaps/devview-schema"
 import { cva, type VariantProps } from "class-variance-authority"
 import { Activity, AppWindow, Archive, ChevronLeft, ChevronRight, ArrowDownToLine, ArrowUpFromLine, Bot, Box, ChartColumnBig, CircleAlert, CircleCheck, CircleDashed, Clock, Cpu, Database, DatabaseZap, FileJson, Globe, IdCard, KeyRound, Layers, ListOrdered, LockKeyhole, Monitor, OctagonX, RadioTower, Sparkles, Split, SquareDashed, SquareTerminal, TriangleAlert, type LucideIcon, Waves, Workflow, WrapText } from "lucide-react"
 import { Fragment, useCallback, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type ReactElement, type ReactNode } from "react"
@@ -423,17 +423,6 @@ export function ReviewMark({ status, label, className }: { status: ReviewStatusK
       {label && m.label}
     </span>
   )
-}
-
-/** 照合の状態ごとの件数 */
-export function ReviewCounts({ items }: { items: { status: ReviewStatusKind }[] }) {
-  return ReviewStatus.options.map((st) => (
-    <span key={st} className="inline-flex items-center gap-1.5">
-      <ReviewMark status={st} />
-      {REVIEW_META[st].label}
-      <span className="text-ink tabular-nums">{items.filter((x) => x.status === st).length}</span>
-    </span>
-  ))
 }
 
 /** 要素IDから実装レビューの状態を引いて出す。レビューがなければ何も出さない */
