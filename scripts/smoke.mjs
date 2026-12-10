@@ -294,6 +294,26 @@ const prep = Promise.all([
     if (!out.includes("「# 文書の題」は出ません")) failures.push(`[check] feature.title が文書の題を置き換えるのを知らせない(${out.trim()})`)
     if (!out.includes("文書 6 行目")) failures.push(`[check] 題の行を外した文書で、check の行の番号が .md の行とずれる(${out.trim()})`)
   })(),
+  // 例の文書(エージェントがまねる型)は、読み手に決めてほしいこと(ask のある見るべき所と未決事項)を全部「決めてほしいこと」の節に置き、
+  // 結論からは ID で指すだけにする(期限のある問いが文書の終わりに埋もれたり、ask の文を結論で書き写したりしない)
+  (async () => {
+    for (const name of ["cloudflare-upload", "devview", "infra-multicloud"]) {
+      const spec = JSON.parse(readFileSync(join(root, `examples/${name}.json`), "utf8"))
+      const md = readFileSync(join(root, `examples/${name}.md`), "utf8")
+      const asks = [...(spec.review?.focus ?? []).filter((f) => f.ask), ...(spec.questions ?? [])]
+      if (!asks.length) continue
+      const section = (head) => md.split(/^## /m).find((x) => x.startsWith(`${head}\n`)) ?? ""
+      const embedded = new Set([...section("決めてほしいこと").matchAll(/```devview ([^\n]+)/g)].flatMap((m) => m[1].trim().split(/\s+/)))
+      const pointed = new Set([...section("結論").matchAll(/\[\[([^\]]+)\]\]/g)].map((m) => m[1]))
+      const conclusion = section("結論")
+      for (const x of asks) {
+        if (!embedded.has(x.id)) failures.push(`[examples] ${name} の ${x.id}(決めてほしいこと)が「決めてほしいこと」の節にない`)
+        if (!pointed.has(x.id)) failures.push(`[examples] ${name} の ${x.id}(決めてほしいこと)を結論から指していない`)
+        const said = (x.ask ?? x.text).replace(/[。?？]$/, "")
+        if (conclusion.includes(said.slice(0, 12))) failures.push(`[examples] ${name} の結論が ${x.id} の決めてほしいことを書き写している`)
+      }
+    }
+  })(),
   // 部品カタログ: 書き出せる(parts.md の書き方と、書き出す描かれ方だけの文書が check を通る)
   run("pnpm", ["catalog", "-o", join(dir, "catalog.html")], { cwd: root }),
   // 書き出しの中身: 参照するファイルの中身は入れない(本物の .env も)。参照するファイルの言語の文法だけが入る。
