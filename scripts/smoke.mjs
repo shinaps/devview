@@ -3708,7 +3708,9 @@ const checkJudge = async () => {
       const c = document.querySelector(`main article [data-ref="${id}"]`)
       const label = c?.querySelector("[data-severe-label]")?.textContent ?? ""
       const facts = [...(c?.querySelectorAll("[data-fact]") ?? [])].map((f) => f.textContent)
-      return { id, label, facts }
+      // 性質の文の頭も本文の太さにする(全部を同じ重さの太字で積むと、どれが判断の材料か平らになり、赤い字の意味が弱まる)
+      const heavy = [...(c?.querySelectorAll("[data-fact], [data-fact] *") ?? [])].some((e) => +getComputedStyle(e).fontWeight > 400)
+      return { id, label, facts, heavy }
     })
     // 見るべき所: カードの中に「決めてほしいこと」の字がない。ask のあるカードは ID がオレンジ、ないカードは faint。ask は題のすぐ下(why より前)
     out.focus = ["R-1", "R-2"].map((id) => {
@@ -3754,7 +3756,7 @@ const checkJudge = async () => {
     }).filter(Boolean)
     return out
   })
-  if (r.bold.some((b) => /^[DQ]/.test(b))) fail(`カードの題・いちばん良い値・戻せない影響の赤い字のほかに太字がある(${r.bold.filter((b) => /^[DQ]/.test(b)).slice(0, 6).join(" / ")})`)
+  if (r.bold.some((b) => /^[DQI]/.test(b))) fail(`カードの題・いちばん良い値・戻せない影響の赤い字のほかに太字がある(${r.bold.filter((b) => /^[DQI]/.test(b)).slice(0, 6).join(" / ")})`)
   if (r.recLabels) fail(`推す案を「推す案」の字でも示している(問いの下の1文と重なる: ${r.recLabels}か所)`)
   if (!r.q1Reason.startsWith("案4 を推す。")) fail(`推す案が問いの下の1文「案4 を推す。…」で出ない(${r.q1Reason})`)
   if (r.bars) fail(`案の比較に数の棒が残る(${r.bars}本。少ないほど良い列では、いちばん長い棒がいちばん悪い値になる)`)
@@ -3762,6 +3764,12 @@ const checkJudge = async () => {
   if (r.headText.some((h) => h.includes("少ないほど")) || !r.headText.find((h) => h.startsWith("処理量"))?.includes("多いほど良い")) fail(`良い向きが、多いほど良い列だけに書かれていない(${r.headText.join(" / ")})`)
   if (r.nameCol < 256) fail(`案の比較の案の名前の列が、長い名前で潰れる(${r.nameCol}px)`)
   if (r.q2.table || r.q2.list !== 2) fail(`どの案にも値のない項目しかない問いが、案の一覧で出ない(表 ${r.q2.table}・一覧 ${r.q2.list})`)
+  for (const x of r.impacts) if (x.label && x.facts.some((f) => f.includes(x.label) || f.includes("元に戻せない"))) fail(`${x.id} で戻せないことを2回言っている(見出しの「${x.label}」と、性質の文「${x.facts.find((f) => f.includes(x.label) || f.includes("元に戻せない"))}」)`)
+  for (const x of r.impacts) if (x.heavy) fail(`${x.id} の性質の文に太字がある(太字は見出しの戻せない影響の赤い字だけ)`)
+  const i1 = r.impacts.find((x) => x.id === "I-1")
+  if (!i1.facts.some((f) => f.includes("直近7日分"))) fail(`一部しか戻せない影響の、戻せる範囲の説明が出ない(${i1.facts.join(" / ")})`)
+  const i3 = r.impacts.find((x) => x.id === "I-3")
+  if (i3.label || !i3.facts.some((f) => f.includes("元に戻せる"))) fail(`戻せる影響が、性質の文で「元に戻せる」と言わない(${i3.label}・${i3.facts.join(" / ")})`)
   if (r.align.length) fail(`ID の長さで、題の頭と本文の頭がずれる(${r.align.join(" / ")})`)
   // 検証結果のボタンは、書いている最中(serve)だけに出す。書き出した HTML を開くのは読み手で、書き手への注意を直せない
   // ブラウザのタブの題は文書の題(どの文書でも「devview」だと、複数開いたときに区別できない)
