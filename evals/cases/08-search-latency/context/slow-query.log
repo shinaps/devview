@@ -1,0 +1,21 @@
+# PostgreSQL のスロークエリのログ(log_min_duration_statement = 50ms)2026-11-26 20:00〜20:30 から抜粋
+
+2026-11-26 20:14:03.212 JST [41822] LOG:  duration: 58.441 ms  statement: SELECT * FROM listings WHERE book_id = 1182733
+2026-11-26 20:14:03.271 JST [41822] LOG:  duration: 57.902 ms  statement: SELECT * FROM listings WHERE book_id = 902114
+2026-11-26 20:14:03.330 JST [41822] LOG:  duration: 59.120 ms  statement: SELECT * FROM listings WHERE book_id = 1440021
+... (同じ形の行が 30 分で 18,412 行)
+
+## EXPLAIN ANALYZE(上野さんが 11/27 に取ったもの)
+EXPLAIN ANALYZE SELECT * FROM listings WHERE book_id = 1182733;
+ Seq Scan on listings  (cost=0.00..412883.10 rows=7 width=412) (actual time=12.1..57.6 rows=6 loops=1)
+   Filter: (book_id = 1182733)
+   Rows Removed by Filter: 8411022
+ Planning Time: 0.1 ms
+ Execution Time: 57.7 ms
+
+-- listings は 841 万行。索引は (id) と (seller_id, created_at) だけ。book_id の索引がない。
+-- 2026-10 の出品の一括取り込み機能のマイグレーションで、book_id の索引を一時的に落として作り直し忘れた(migrations/2026_10_08_bulk_import.sql)。
+
+## 関係のない行(同じ時間帯)
+2026-11-26 20:05:00.018 JST [39110] LOG:  duration: 4210.552 ms  statement: REFRESH MATERIALIZED VIEW CONCURRENTLY sales_daily_summary
+-- 売上の集計の定時ジョブ。毎時 05 分。検索とは別の DB の役割の接続で、検索の遅さとは時刻も合わない。

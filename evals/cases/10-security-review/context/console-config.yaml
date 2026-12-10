@@ -1,0 +1,37 @@
+# ops-console(運用コンソール)の設定(本番。値の一部は伏せ字)
+app:
+  name: ops-console
+  base_url: https://ops.misenowa.internal
+  public_endpoint: true          # 2025-02 に在宅の CS のため VPN の外にも公開(IP 制限なし)
+
+auth:
+  sso:
+    enabled: true
+    provider: corp-idp           # 社内の IdP(SAML)。2 段階認証は IdP 側で必須
+  local_accounts:
+    enabled: true                # 移行の前のローカルのアカウント。SSO の導入(2025-06)のあとも残っている
+    count: 23                    # うち退職者 7(人事の一覧と照合、2026-11)
+    mfa: false
+  session:
+    idle_timeout_minutes: 720
+    absolute_timeout_hours: 168
+
+api_tokens:
+  # CS の一括処理のスクリプト(返金の一括・住所の一括修正)が使う
+  issued: 11
+  expires: never
+  scope: admin                   # すべてのトークンが管理者の権限
+  storage: "各自の PC のスクリプトの中"
+
+exports:
+  bucket: misenowa-ops-exports
+  signed_url_ttl_minutes: 10080   # 7 日
+  formats: [csv]
+  includes_pii: true              # 氏名・住所・電話・メール
+
+audit_log:
+  enabled: true
+  events: [login, logout, order.refund, order.cancel, user.role_change]
+  # export.create / export.download / customer.view は記録していない
+  retention_days: 90
+  sink: cloudwatch               # 監査の要件は 1 年

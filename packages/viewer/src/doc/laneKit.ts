@@ -1,7 +1,7 @@
 import { useLayoutEffect, useState, type RefObject } from "react"
 
 /**
- * 時間とレーンの図(ガント・ジャーニー・かんばん・ブランチ図・タイミング図)で共通の道具。
+ * 時間とレーンの図(ガント・ジャーニー・ブランチ図)で共通の道具。
  * 系列の色はグラフと同じ変数を使う(名前は組み立てずに書く。Tailwind はソースに出てくる変数だけを残す)
  */
 export const LANE_COLORS = ["var(--color-series-1)", "var(--color-series-2)", "var(--color-series-3)", "var(--color-series-4)", "var(--color-series-5)", "var(--color-series-6)"]

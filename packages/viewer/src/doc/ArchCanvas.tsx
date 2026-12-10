@@ -19,7 +19,7 @@ import { goImpactAt, useSpecData, useUI } from "../lib/store"
 import { AttachMark, viewTitle } from "../components/ViewModal"
 import { backEdges, layerPlan, type Order } from "../lib/layering"
 import { foldHubs, type HubLink } from "../lib/hubs"
-import { chainEdges, closeGaps, headParts, rimLength, nudgeLabels, PARALLEL_GAP, routeSide, spreadParallel, touchedByOthers, zoneEdges, type Plan } from "../lib/archLayout"
+import { chainEdges, closeGaps, headParts, rerouteRim, RIM_MIN, rimLength, nudgeLabels, PARALLEL_GAP, routeSide, spreadParallel, touchedByOthers, zoneEdges, type Plan } from "../lib/archLayout"
 
 const elk = new ELK()
 /** 部品の箱の大きさ(rem から取る)。ELK・React Flow・ノードの見た目はすべてこの値を使う */
@@ -45,7 +45,7 @@ const PHRASE_TAIL = (prev: string, c: string) => (/[0-9]$/.test(prev) && /^[\u00
  * 文字を折り返してよい位置で区切る。区切りの中では折らない。
  * 英数字は空白と「/」「.」「-」などの後だけ、日本語は語の切れ目(Intl.Segmenter)で区切る(1文字ずつ折ると「クライアン / ト」のように語が割れる)
  */
-export function chunks(text: string): string[] {
+function chunks(text: string): string[] {
   segmenter ??= typeof Intl !== "undefined" && "Segmenter" in Intl ? new Intl.Segmenter("ja", { granularity: "word" }) : null
   const raw: string[] = []
   for (const run of text.match(/\s+|[\x21-\x7e]+|[^\s\x21-\x7e]+/gu) ?? []) {
@@ -82,7 +82,7 @@ export function chunks(text: string): string[] {
  * 行は区切り(chunks)の切れ目でだけ分け、枠より長い1つの区切りだけは、やむを得ず文字の間で分ける。
  * 行末の空白は行に残す(描画では行末の空白は見えず、textContent が元の文字のまま残る)
  */
-export function wrapLines(text: string, size: number, weight: number, avail: number): string[] {
+function wrapLines(text: string, size: number, weight: number, avail: number): string[] {
   const lines: string[] = []
   let cur = ""
   const fits = (s: string) => textWidth(s.trimEnd(), size, weight) <= avail
@@ -178,7 +178,16 @@ function chipRows(tags: HubTag[], avail: number, pack = false): HubChip[][] {
   return rows
     .map((r) => r.items.sort((a, b) => a.i - b.i))
     .sort((a, b) => a[0].i - b[0].i)
-    .map((items) => items.map(({ t }) => ({ to: t.to, change: t.change, lines: wrapLines(t.text, FONT.sm, 500, avail - CHIP_CHROME) })))
+    .map((items) => items.map(({ t }) => ({ to: t.to, change: t.change, lines: chipLines(t.text, avail - CHIP_CHROME) })))
+}
+/**
+ * 札の文字を折る。入らないときは、まず括弧の前(行き先の名前と線のラベルの間)で折る。語の切れ目だけで折ると、
+ * 「→ 地図サービス(候補と登録 / 情報)」のように複合語の途中で割れ、ラベルの続きが次の行の頭から読めないため
+ */
+function chipLines(text: string, avail: number): string[] {
+  const at = text.lastIndexOf("(")
+  if (at <= 0 || textWidth(text, FONT.sm, 500) <= avail) return wrapLines(text, FONT.sm, 500, avail)
+  return [...wrapLines(text.slice(0, at).trimEnd(), FONT.sm, 500, avail), ...wrapLines(text.slice(at), FONT.sm, 500, avail)]
 }
 /** 入ってくる部品の札を2つずつの行に並べられる幅(広い札と狭い札を組にする)。ハブの箱をこの幅まで広げ、札が1つずつの行が縦に並ばないようにする */
 function pairWidth(tags: HubTag[]): number {
@@ -1054,24 +1063,11 @@ async function layoutDir(spec: Spec, sizes: Sizes, dir: Dir, bound: Bound | unde
     return from.length ? [[from.reduce((m, f) => (deep(f) > deep(m) ? f : m)), c.id]] : []
   })
   const sinks = pairs.length ? chainEdges(pairs, flow) : []
-  // 入る線のない部品(定期の掃除・取り込みなど、自分から動く部品)を、行き先の1段上(行き先の隣)に置く見えない線(描かない)。
-  // ELK は入る線のない部品を最初の段に置くので、行き先が図の下のほうにあると、その線が図の縁の通り道を図の半分の高さにわたって走るため。
-  // 行き先 t のほかの出る側 p と同じ段になるよう、p の出る側 g からつなぐ(g → 部品)。図の入口(行き先のほかの出る側も入口)は動かさない。流れ全体の段に従わせる図(pos)と、
-  // 横に流す配置(本文の列の縁を走る線の問題がなく、引くと入口からの横の流れが崩れて線が長くなる)ではしない
-  const into = (id: string) => flow.filter(([, b]) => b === id).map(([a]) => a)
-  const pulls = pos || dir === "RIGHT" ? [] : spec.components.flatMap((c) => {
-    if (into(c.id).length) return []
-    // 行き先が同じゾーンの部品だけ(利用者や外部のゾーンの部品を別のゾーンの深い段へ引くと、ゾーンが縦に伸び、線がその外を回る)
-    const ts = real.filter(([a, b]) => a === c.id && spec.components.find((x) => x.id === b)?.zone === c.zone).map(([, b]) => b)
-    const ps = ts.flatMap((t) => into(t).filter((p) => p !== c.id))
-    if (!ps.length) return []
-    const p = ps.reduce((m, x) => (deep(x) > deep(m) ? x : m))
-    const gs = into(p)
-    return gs.length ? [[gs.reduce((m, x) => (deep(x) > deep(m) ? x : m)), c.id]] : []
-  })
-  sinks.push(...(pulls.length ? chainEdges(pulls, [...flow, ...sinks]) : []))
   const reserved = new Set<number>()
   let result: Laid | undefined
+  // 縁を走る線を引き直すと(rerouteRim)出発点の近くに写しを置けなくなったか、写しがハブのそばに来たとき、引き直さずに組み直す
+  let keep = false
+  let elkLast: { key: string; out: ElkNode } | undefined
   // ELK に場所を取らせた線が増えると配置が変わり、別の線が置けなくなることがある。数回で収まる
   for (let pass = 0; pass < 4; pass++) {
     const graph: ElkNode = {
@@ -1106,7 +1102,10 @@ async function layoutDir(spec: Spec, sizes: Sizes, dir: Dir, bound: Bound | unde
           : [],
       ).concat([...chain, ...hint, ...sinks].map(([a, b], n) => ({ id: `x${n}`, sources: [a], targets: [b], labels: n >= chain.length && n < chain.length + hint.length && labeledGap(a) ? [{ id: `xl${n}`, text: " ", width: 0, height: 0 }] : [] }))),
     }
-    const out = await elk.layout(graph)
+    // 引き直さずに組み直すとき(keep)は ELK に渡すものが同じなので、前の結果の写しを使う(後の処理が座標を書き換えるので写しにする)
+    const key = [...reserved].join(",")
+    if (elkLast?.key !== key) elkLast = { key, out: structuredClone(await elk.layout(graph)) }
+    const out = structuredClone(elkLast.out)
     tighten(out)
     const raw: ElkExtendedEdge[] = []
     const walk = (n: ElkNode) => {
@@ -1144,10 +1143,13 @@ async function layoutDir(spec: Spec, sizes: Sizes, dir: Dir, bound: Bound | unde
     })
     // 層の計算に渡さなかった線(layerPlan の side)は、配置の後で部品を避けて引く
     routeSide(spec.connections, side, boxById, paths, { x: 0, y: 0, w: out.width ?? 0, h: out.height ?? 0 })
+    // 縦に流す配置では、図の縁を長く走る線を部品の間の通り道へ引き直す(rerouteRim)
+    // ELK がラベルの場所を取った線も引き直してよい。引き直した線のラベルは、ほかの線と同じく後で置く(置けなければ引き直さずに組み直す)
+    const moved = dir === "DOWN" && !keep ? rerouteRim(paths, boxes, spec.connections.map((k) => (k.change === "removed" ? "removed" : k.async ? "async" : ""))) : []
     spreadParallel(paths, boxes, [...zoneBoxes.values()])
     // ELK が場所を取ったラベルはその位置に置き、残りのラベルの障害物にする
     const elkBoxes = spec.connections.map((_, i) => {
-      const l = reserved.has(i) ? byIndex.get(i)?.labels?.[0] : undefined
+      const l = reserved.has(i) && !moved.includes(i) ? byIndex.get(i)?.labels?.[0] : undefined
       return l ? { x: l.x!, y: l.y!, w: l.width!, h: l.height! } : undefined
     })
     // 縦に流す配置では、ゾーンの間などに残る何もない横の帯を詰める(closeGaps)。流れ全体の段に従わせる図(pos)は、続きの図と段の高さを揃えるので詰めない
@@ -1212,7 +1214,7 @@ async function layoutDir(spec: Spec, sizes: Sizes, dir: Dir, bound: Bound | unde
       titles.set(z.id, { x, w: title.w, h: title.h, lines })
       zoneTitles.push(title)
     }
-    const rest = labels.map((l, i) => (reserved.has(i) ? undefined : l))
+    const rest = labels.map((l, i) => (reserved.has(i) && !moved.includes(i) ? undefined : l))
     const placed = placeLabels(paths, rest, [...boxes, ...zoneTitles, ...zoneEdges([...zoneBoxes.values()]), ...elkBoxes.filter((b) => !!b)], { x: 0, y: 0, w: out.width ?? 0, h: out.height ?? 0 }, (i) => !!labels[i] && STEP_HEAD.test(labels[i]!))
     const labelBoxes = elkBoxes.map((b, i) => b ?? placed.boxes[i])
     nudgeLabels(labelBoxes, paths, [...boxes, ...zoneTitles, ...zoneEdges([...zoneBoxes.values()])], TALL_LABEL, (i) => !!labels[i] && STEP_HEAD.test(labels[i]!))
@@ -1232,8 +1234,15 @@ async function layoutDir(spec: Spec, sizes: Sizes, dir: Dir, bound: Bound | unde
     const retry = headPlaced.failed.filter((i) => heads[i])
     const headRetry = retry.length ? placeLabels(paths.map((p, i) => heads[i] ?? p), labels.map((l, i) => (retry.includes(i) ? l : undefined)), [...boxes, ...zoneTitles, ...labelBoxes.filter((b) => !!b), ...headPlaced.boxes.filter((b, i): b is Rect => !!b && !!heads[i] && !headPlaced.failed.includes(i))], within) : undefined
     const headBoxes = headPlaced.boxes.map((b, i) => (!headPlaced.failed.includes(i) ? b : headRetry && retry.includes(i) && !headRetry.failed.includes(i) ? headRetry.boxes[i] : undefined))
-    // 少しの余白を見て判定する(ぎりぎりで接するラベルは、拡大したときに部品と重なって見える)
-    result = { out, paths, labelBoxes, headBoxes, titles, tags: tagCorners(spec, boxById, paths), ext: extent([...boxes, ...zoneBoxes.values(), ...labelBoxes.filter((b) => !!b), ...headBoxes.filter((b) => !!b), ...paths.flat().map((p) => ({ ...p, w: 0, h: 0 }))]), rim: rimLength(paths, boxes, out.height ?? 0), clash: labelBoxes.some((l) => l && boxes.some((b) => overlap(l, b, CLASH_GAP))), crossed: zoneTitles.some(crosses), touched: labelBoxes.some((l, i) => l && l.h > TALL_LABEL && touchedByOthers(l, i, paths.map(segRects))) }
+    // 少しの余白を見て判定する(ぎりぎりで接するラベルは、拡大したときに部品と重なって見える)。
+    // 配置を選ぶときの縁の減点(rim)は図の高さの4分の1より長い区間だけを数える。短い区間まで数えると、続きの手順図ごとに選ぶ配置が変わり、共通の部品の並びがずれる
+    result = { out, paths, labelBoxes, headBoxes, titles, tags: tagCorners(spec, boxById, paths), ext: extent([...boxes, ...zoneBoxes.values(), ...labelBoxes.filter((b) => !!b), ...headBoxes.filter((b) => !!b), ...paths.flat().map((p) => ({ ...p, w: 0, h: 0 }))]), rim: rimLength(paths, boxes, Math.max(RIM_MIN, (out.height ?? 0) / 4)), clash: labelBoxes.some((l) => l && boxes.some((b) => overlap(l, b, CLASH_GAP))), crossed: zoneTitles.some(crosses), touched: labelBoxes.some((l, i) => l && l.h > TALL_LABEL && touchedByOthers(l, i, paths.map(segRects))) }
+    const gap = (r: Rect, q: Rect) => Math.hypot(Math.max(0, q.x - (r.x + r.w), r.x - (q.x + q.w)), Math.max(0, q.y - (r.y + r.h), r.y - (q.y + q.h)))
+    const byHub = (r: Rect) => (degree.get([...boxById].reduce((m, x) => (gap(r, x[1]) < gap(r, m[1]) ? x : m))[0]) ?? 0) >= HUB_DEGREE
+    if (moved.some((i) => (heads[i] && (!headBoxes[i] || byHub(headBoxes[i]!))) || (labels[i] && placed.failed.includes(i)))) {
+      keep = true
+      continue
+    }
     if (!placed.failed.length) break
     placed.failed.forEach((i) => reserved.add(i))
   }

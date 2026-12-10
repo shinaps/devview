@@ -1,0 +1,48 @@
+// order-api/internal/order/confirm.go(抜粋、2026-11 時点)
+
+func (s *Service) Confirm(ctx context.Context, orderID string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	o, err := s.repo.LockOrder(ctx, tx, orderID)
+	if err != nil {
+		return err
+	}
+	if o.Status != StatusPending {
+		return ErrNotPending
+	}
+
+	if err := s.payment.Capture(ctx, o.PaymentID); err != nil {
+		return fmt.Errorf("capture: %w", err)
+	}
+	if err := retry(3, func() error { return s.inventory.Commit(ctx, o.ReservationID) }); err != nil {
+		return fmt.Errorf("inventory: %w", err)
+	}
+	if err := retry(4, func() error { return s.points.Grant(ctx, o.MemberID, o.PointsToGrant()) }); err != nil {
+		return fmt.Errorf("points: %w", err) // ここで 500 になる(11/14 の障害)
+	}
+	if err := s.mail.Send(ctx, o.ConfirmationMail()); err != nil {
+		log.Warn("mail failed", "order", orderID, "err", err)
+		// TODO: 本当はここで握りつぶすはずだったが、Send が panic する経路がある
+	}
+
+	o.Status = StatusConfirmed
+	if err := s.repo.Save(ctx, tx, o); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// retry は待たずに n 回繰り返すだけ(バックオフなし)
+func retry(n int, f func() error) error {
+	var err error
+	for i := 0; i < n; i++ {
+		if err = f(); err == nil {
+			return nil
+		}
+	}
+	return err
+}

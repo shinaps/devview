@@ -69,36 +69,40 @@ export function GitGraph({ git }: { git: GitData }) {
         {commits.map((c, i) => (
           <div key={i} className="contents">
             <span style={{ gridColumn: 1 }} />
-            <div data-git-commit={i} data-git-branch={c.branch} data-git-kind={c.kind} className="flex min-h-9 flex-wrap items-center gap-x-2 gap-y-1 py-1 leading-snug" style={{ gridColumn: 2 }}>
-              {first.has(i) && (
-                <Badge variant="outline" className="gap-0.5 font-semibold" style={{ borderColor: color(c.branch), color: color(c.branch) }}>
-                  <GitBranch aria-hidden="true" />
-                  {c.branch}
-                </Badge>
-              )}
-              {c.kind === "merge" && (
-                <span className="inline-flex items-center gap-1 text-muted-foreground">
-                  <GitMerge className="size-4" style={{ color: color(c.from!) }} aria-hidden="true" />
-                  {c.from} を {c.branch} にマージ
-                </span>
-              )}
-              {c.kind === "cherry-pick" && (
-                <span className="inline-flex items-center gap-1 text-muted-foreground">
-                  <Cherry className="size-4" aria-hidden="true" />
-                  {commits[c.source!].branch} から cherry-pick:
-                </span>
-              )}
-              {c.text && (
-                <span className="text-ink">
-                  <Markdown text={c.text} inline />
-                </span>
-              )}
-              {c.tags.map((t) => (
-                <Badge key={t} data-git-tag variant="secondary" className="gap-0.5 font-semibold text-ink">
-                  <Tag aria-hidden="true" />
-                  {t}
-                </Badge>
-              ))}
+            {/* 札と文を1つの行の流れに並べる(札と文を別の箱にすると、長いブランチ名の札に押されて文が丸ごと次の行に落ちる)。
+                長いブランチ名の札は、省かずに札の中で折り返す */}
+            <div data-git-commit={i} data-git-branch={c.branch} data-git-kind={c.kind} className="flex min-h-9 items-center py-1" style={{ gridColumn: 2 }}>
+              <span className="min-w-0 leading-relaxed [&>*]:mr-2 [&>*:last-child]:mr-0">
+                {first.has(i) && (
+                  <Badge variant="outline" className="h-auto min-h-5 gap-0.5 align-middle font-semibold whitespace-normal [overflow-wrap:anywhere]" style={{ borderColor: color(c.branch), color: color(c.branch) }}>
+                    <GitBranch aria-hidden="true" />
+                    {c.branch}
+                  </Badge>
+                )}
+                {c.kind === "merge" && (
+                  <span className="text-muted-foreground">
+                    <GitMerge className="mr-1 inline size-4 align-[-3px]" style={{ color: color(c.from!) }} aria-hidden="true" />
+                    {c.from} を {c.branch} にマージ
+                  </span>
+                )}
+                {c.kind === "cherry-pick" && (
+                  <span className="text-muted-foreground">
+                    <Cherry className="mr-1 inline size-4 align-[-3px]" aria-hidden="true" />
+                    {commits[c.source!].branch} から cherry-pick:
+                  </span>
+                )}
+                {c.text && (
+                  <span className="text-ink">
+                    <Markdown text={c.text} inline />
+                  </span>
+                )}
+                {c.tags.map((t) => (
+                  <Badge key={t} data-git-tag variant="secondary" className="gap-0.5 align-middle font-semibold text-ink">
+                    <Tag aria-hidden="true" />
+                    {t}
+                  </Badge>
+                ))}
+              </span>
             </div>
           </div>
         ))}

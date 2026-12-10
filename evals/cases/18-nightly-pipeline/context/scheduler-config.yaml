@@ -1,0 +1,50 @@
+# 「ウリアゲノート」夜間バッチのスケジュール(scheduler/nightly.yaml)
+# 管理: データ基盤チーム(藤井)  最終更新: 2026-09-18
+
+pipeline: nightly-sales
+timezone: Asia/Tokyo
+schedule: "0 2 * * *"   # 毎日 02:00
+sla:
+  deadline: "06:00"       # 取引先の SFTP に置く締め
+  notify: "#data-oncall"
+
+jobs:
+  - id: extract_pos
+    image: etl/extract:3.4
+    source: 店舗の POS の DB(読み取りレプリカ)
+    timeout: 60m
+    retries: 2
+  - id: extract_ec
+    image: etl/extract:3.4
+    source: EC の注文 DB(読み取りレプリカ)
+    timeout: 60m
+    retries: 2
+  # extract_pos と extract_ec は並列に走る
+  - id: clean
+    depends_on: [extract_pos, extract_ec]
+    image: etl/clean:2.1
+    timeout: 45m
+    retries: 0            # ← 失敗したら止まる(朝に人が再実行)
+  - id: dedupe
+    depends_on: [clean]
+    image: etl/dedupe:1.9
+    timeout: 90m
+    retries: 1
+  - id: aggregate
+    depends_on: [dedupe]
+    image: etl/aggregate:4.0
+    timeout: 60m
+    retries: 1
+  - id: export_dwh
+    depends_on: [aggregate]
+    image: etl/export:2.2
+    target: 分析用のデータウェアハウス
+    timeout: 30m
+    retries: 3
+  - id: export_partner
+    depends_on: [aggregate]
+    image: etl/export:2.2
+    target: 取引先 3 社の SFTP(CSV)
+    timeout: 30m
+    retries: 3
+  # export_dwh と export_partner は並列に走る

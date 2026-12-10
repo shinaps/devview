@@ -1,0 +1,57 @@
+# トマルン 公開 API v1(抜粋)
+openapi: 3.0.3
+info: { title: Tomarun Public API, version: 1.14.0 }
+paths:
+  /v1/hotels/{hotel_id}/rooms:
+    get:
+      summary: 宿の部屋と空室・料金の一覧
+      parameters:
+        - { name: hotel_id, in: path, required: true, schema: { type: integer } }
+        - { name: checkin, in: query, required: true, schema: { type: string, format: date } }
+        - { name: nights, in: query, required: true, schema: { type: integer } }
+        - { name: offset, in: query, schema: { type: integer, default: 0 } }
+        - { name: limit, in: query, schema: { type: integer, default: 50, maximum: 200 } }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  hotel_id: { type: integer }
+                  total: { type: integer, description: 該当する部屋の総数 }
+                  rooms:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        room_id: { type: integer }
+                        name: { type: string }
+                        price: { type: integer, description: 1泊の税込みの円 }
+                        available: { type: integer, description: 残り室数 }
+                        image_url: { type: string, nullable: true }
+        "404": { content: { application/json: { schema: { $ref: "#/components/schemas/ErrorV1" } } } }
+  /v1/reservations:
+    post:
+      summary: 予約の作成
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [hotel_id, room_id, checkin, nights, guest]
+              properties:
+                hotel_id: { type: integer }
+                room_id: { type: integer }
+                checkin: { type: string, format: date }
+                nights: { type: integer }
+                guest: { type: object, properties: { name: { type: string }, tel: { type: string } } }
+      responses:
+        "201": { description: 作成した予約 }
+        "409": { content: { application/json: { schema: { $ref: "#/components/schemas/ErrorV1" } } } }
+components:
+  schemas:
+    ErrorV1:
+      type: object
+      properties:
+        error: { type: string, description: 人が読むメッセージ(日本語) }

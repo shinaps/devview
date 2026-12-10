@@ -1,0 +1,11 @@
+2026-11-01T12:00:02+09:00 batch=monthly_sales start session_timezone=Asia/Tokyo
+2026-11-01T12:00:41+09:00 batch=monthly_sales done rows=1904 elapsed=39s
+2026-12-01T12:00:01+09:00 batch=monthly_sales start session_timezone=UTC
+2026-12-01T12:00:38+09:00 batch=monthly_sales done rows=1912 elapsed=37s
+2026-12-01T12:12:15+09:00 api=report cache=miss key=monthly:4127:2026-11
+2026-12-01T12:12:15+09:00 api=report cache=set key=monthly:4127:2026-11 ttl=3600
+2026-12-01T19:40:02+09:00 api=report cache=miss key=monthly:4127:2026-11
+2026-12-01T19:40:02+09:00 api=report cache=set key=monthly:4127:2026-11 ttl=3600
+2026-12-02T10:15:33+09:00 api=report cache=miss key=monthly:4127:2026-11
+2026-12-03T00:00:00+09:00 cache evictions spike: 18,420 keys in 60s (memory pressure)
+2026-12-03T00:01:10+09:00 cache recovered

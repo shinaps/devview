@@ -1,7 +1,7 @@
 import { endpointLinks, type Endpoint, type Field, type Flow } from "@shinaps/devview-schema"
 import { Prose } from "../components/Markdown"
 import { ArrowDownToLine, ArrowUpFromLine, Braces, KeyRound, MoveRight, Workflow } from "lucide-react"
-import { useMemo, type ReactNode } from "react"
+import { createContext, useContext, useMemo, type ReactNode } from "react"
 import { TableCell, TableRow } from "@/components/ui/table"
 import { Card, CardHead, Change, CompName, FieldTable, FieldTree, FieldType, ImpactOf, Method, Pill, RefChip, ReviewOf, RowId, STRUCK, Tag, Was } from "../components/parts"
 import { useSpecData } from "../lib/store"
@@ -261,6 +261,25 @@ function isChain(e: Endpoint): boolean {
   return components.size === links.length + 1 && links.every((k, i) => k.from !== k.to && (i === 0 || k.from === links[i - 1].to))
 }
 
+/** 1行の流れ(区切りを入れて呼ぶ側から始め直す)で書いても読める経路か。一本道のあとに1度だけ始め直す経路(処理のあとに呼び出し元へ Webhook で知らせるなど)まで */
+function chainable(e: Endpoint): boolean {
+  const { links } = endpointLinks(e)
+  return links.every((k) => k.from !== k.to) && links.filter((k, i) => i > 0 && k.from !== links[i - 1].to).length <= 1
+}
+
+/**
+ * 並べた API(1つの埋め込み・一覧)のたどる部品を図で見せるか。並びの中で1行の流れと図が混ざると、同じ種類の情報が別の形に見えるので、そろえる:
+ * 一本道とそうでない経路が混ざるとき、そうでない経路がどれも1行の流れで書けるなら全部を1行の流れに、書けない経路があれば全部を図にする。
+ * 混ざらなければ API ごとに決める(null)。同じ経路の API は、どちらでもリンク付きの1行
+ */
+export const RouteGraph = createContext<boolean | null>(null)
+export function routeGraph(endpoints: (Endpoint | undefined)[]): boolean | null {
+  const routed = endpoints.filter((e): e is Endpoint => !!e && e.method !== "event" && e.calls.length > 0)
+  const branched = routed.filter((e) => !isChain(e))
+  if (!branched.length || branched.length === routed.length) return null
+  return !branched.every(chainable)
+}
+
 /** 2つの経路が、同じ線(呼ぶ側 → 呼ばれる側)を同じ順にたどるか。ラベルは比べない(手順図と同じ経路の扱いとそろえる) */
 const sameLinks = (a: { from: string; to: string }[], b: { from: string; to: string }[]) => a.length === b.length && a.every((k, i) => k.from === b[i].from && k.to === b[i].to)
 
@@ -278,7 +297,8 @@ function Calls({ e }: { e: Endpoint }) {
   const earlier = placed.slice(0, Math.max(0, placed.indexOf(e.id)))
   const prev = flow ? undefined : earlier.map((id) => model.endpoints.get(id)).find((x) => !!x?.calls.length && x.method !== "event" && sameLinks(endpointLinks(x).links, links))
   const same = flow ?? prev
-  if (!same && !isChain(e))
+  const graph = useContext(RouteGraph) ?? !isChain(e)
+  if (!same && graph)
     return (
       <div className="border-t border-line">
         <FlowSteps flow={callsFlow(e)} />
@@ -336,15 +356,16 @@ function CallsChain({ e }: { e: Endpoint }) {
         <span key={i} className="contents">
           {i > 0 && k.from !== links[i - 1].to && <span aria-hidden="true" className="mx-1 h-4 w-px bg-line-2" />}
           {(i === 0 || k.from !== links[i - 1].to) && chip(k.from)}
-          {(k.label || k.async || k.change) && (
-            <span className={cn("inline-flex items-center gap-1.5 text-xs text-muted-foreground", k.change === "removed" && STRUCK)}>
-              {k.label && <span>{k.label}</span>}
-              {k.async && <span className="rounded-sm border border-line px-1 text-fine">待たない</span>}
-              {k.change && <Pill change={k.change} />}
-            </span>
-          )}
-          {/* 矢印と行き先は1つにまとめて折る(別々だと、矢印だけが行末に残り、行き先が次の行に送られる) */}
+          {/* 手順のラベル・矢印・行き先は1つにまとめて折る(矢印で区切って折ると、次の行が「→」から始まるか、矢印だけが行末に残る)。
+              折り返した行は手順のラベルから始まり、「〜する → 行き先」と読める */}
           <span data-chain-to className="inline-flex items-center gap-2">
+            {(k.label || k.async || k.change) && (
+              <span className={cn("inline-flex items-center gap-1.5 text-xs whitespace-nowrap text-muted-foreground", k.change === "removed" && STRUCK)}>
+                {k.label && <span>{k.label}</span>}
+                {k.async && <span className="rounded-sm border border-line px-1 text-fine">待たない</span>}
+                {k.change && <Pill change={k.change} />}
+              </span>
+            )}
             <MoveRight aria-label="へ" className="flex-none text-faint" />
             {chip(k.to)}
           </span>

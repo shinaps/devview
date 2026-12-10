@@ -1,0 +1,11 @@
+ID,項目,領域,効果(1-5),工数(人日),メモ
+TD-01,プラン変更の二重実装を1つにまとめる,billing/contracts,5,4,11月の二重請求の直接の原因
+TD-02,billing が contracts の列を直接読むのをやめる(ContractSnapshot),billing/contracts,4,12,
+TD-03,facilities が usage_records に直接書くのをやめる,billing/facilities,3,6,
+TD-04,BillingService(2840行)を請求書・入金・督促に分ける,billing,3,15,
+TD-05,shared/utils.ts を分解する,shared,2,10,billing 以外も広く使う
+TD-06,管理画面の CSS を Tailwind に移す,admin-ui,2,20,請求とは無関係
+TD-07,ログを構造化ログに統一する,全体,3,8,請求とは無関係
+TD-08,依存の向きを lint で強制する,全体,4,2,TD-02 の後でないと違反だらけになる
+TD-09,invoicePdf を外部の帳票サービスに移す,billing,1,9,営業が要望。急がない
+TD-10,Node.js 20 → 24 の更新,全体,2,3,請求とは無関係。来年4月がサポート期限

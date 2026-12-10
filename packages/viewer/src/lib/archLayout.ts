@@ -162,9 +162,12 @@ export function spreadParallel(paths: Pt[][], boxes: Rect[], zones: Rect[]): voi
     const out: { at: number }[] = []
     const near = (t: { v: boolean; at: number; lo: number; hi: number }) =>
       t.v === s.v && Math.abs(t.at - s.at) < gap - 0.5 && Math.min(s.hi, t.hi) - Math.max(s.lo, t.lo) > RUN
+    // 同じ部品から出る線にぴったり重なる区間は、1本の幹にまとめた線(rerouteRim)なので離さない
+    const from = boxes.find((b) => on(pts[0], b))
     paths.forEach((q, j) => {
       if (j === i) return
-      for (let m = 0; m + 1 < q.length; m++) if (near(span(q, m))) out.push(span(q, m))
+      const trunk = !!from && q.length > 0 && on(q[0], from)
+      for (let m = 0; m + 1 < q.length; m++) if (near(span(q, m)) && !(trunk && Math.abs(span(q, m).at - s.at) < 0.5)) out.push(span(q, m))
     })
     boxes.forEach((b, n) => {
       if (on(pts[0], b) || on(pts[pts.length - 1], b)) return
@@ -318,15 +321,19 @@ export function closeGaps(blocks: { lo: number; hi: number }[], keep: number): (
   }
 }
 
-/** 縁を走るとみなす縦の区間の長さの下限。図の高さの4分の1か、これの長いほう */
-const RIM_MIN = 320
+/** 縁を走るとみなす縦の区間の長さの下限(部品の箱2つ分と段の間ほど)。引き直す線を選ぶのに使う */
+export const RIM_MIN = 320
 /**
- * 図の縁の通り道を長く走る線の長さの合計。縦の区間で、その高さの範囲にある部品の箱がすべて片側にあるもの(図の外側を回る線)。
+ * 図の縁の通り道を長く走る線の長さの合計。縦の区間で、長さが min 以上、その高さの範囲にある部品の箱がすべて片側にあるもの(図の外側を回る線)。
  * 縁を走る線は、出発点と行き先が離れ、隣に並ぶ線と見分けにくいまま図の半分ほどの高さを追うことになる。配置を選ぶときの減点に使う
  */
-export function rimLength(paths: Pt[][], boxes: Rect[], height: number): number {
-  const min = Math.max(RIM_MIN, height / 4)
-  let n = 0
+export function rimLength(paths: Pt[][], boxes: Rect[], min = RIM_MIN): number {
+  return rimSegs(paths, boxes, min).reduce((n, s) => n + s.len, 0)
+}
+
+/** 縁を走る縦の区間(rimLength の数える区間)。x は区間の横の位置 */
+function rimSegs(paths: Pt[][], boxes: Rect[], min = RIM_MIN): { x: number; len: number }[] {
+  const out: { x: number; len: number }[] = []
   for (const p of paths)
     for (let k = 0; k + 1 < p.length; k++) {
       const [a, b] = [p[k], p[k + 1]]
@@ -334,7 +341,112 @@ export function rimLength(paths: Pt[][], boxes: Rect[], height: number): number 
       if (Math.abs(a.x - b.x) > 0.5 || len < min) continue
       const [lo, hi] = [Math.min(a.y, b.y), Math.max(a.y, b.y)]
       const beside = boxes.filter((r) => r.y < hi && r.y + r.h > lo)
-      if (beside.length && (beside.every((r) => r.x > a.x) || beside.every((r) => r.x + r.w < a.x))) n += len
+      if (beside.length && (beside.every((r) => r.x > a.x) || beside.every((r) => r.x + r.w < a.x))) out.push({ x: a.x, len })
     }
-  return n
+  return out
+}
+
+/** 引き直すとき、縁の升1つ(8px)に足す重さ。曲がり(5)より重くし、部品の間に道があればそちらを通す */
+const RIM_CELL = 6
+/** 引き直した線の長さの上限(元の線の何倍まで)。縁を走る線は部品の間を通すと曲がりが増えて少し長くなるが、隣の線と取り違えずに追える */
+const REROUTE_LONGER = 1.3
+/** 1つの配置で引き直す縁の線の数の上限(縁を長く走る順)。線ごとに部品を避ける道を探すのは重く、配置の候補ごとに行うので、縁の線が数十本ある図で表示が遅れる */
+const REROUTE_MAX = 8
+/** 引き直す遠回りの長さの下限。部品やゾーンをよける小さな回り込みは引き直さない */
+const DETOUR = 240
+/** 線 p の、縁を走る縦の区間の長さの合計(rimLength と同じ数え方) */
+const rimOf = (p: Pt[], boxes: Rect[]) => rimLength([p], boxes)
+
+/**
+ * 縦に流す配置で、図の縁の通り道を長く走る線を、部品の間の通り道へ引き直す。ELK は段をまたぐ長い線を、段の中の部品の並びを崩さないよう
+ * 図の外側へ回すことが多く、出発点と行き先が縦に近くても図の縁を図の半分ほどの高さにわたって平行に走る線の束になるため。
+ * 引き直しは部品を避ける直交の線(routeWires)で、縦横を入れ替えて部品の上下の辺どうしを結ぶ(線の端の位置は変えない)。
+ * 縁を走る長さが減り、線が REROUTE_LONGER 倍より長くならず、いちばん長い縦の区間が延びないときだけ替える。
+ * style は線の描き方(非同期の破線など)。描き方の違う線は1本の幹にまとめない。戻り値は引き直した線
+ */
+export function rerouteRim(paths: Pt[][], boxes: Rect[], style: string[] = []): number[] {
+  const swapR = (r: Rect): Rect => ({ x: r.y, y: r.x, w: r.h, h: r.w })
+  const rects = boxes.map(swapR)
+  const on = (p: Pt, b: Rect) => p.x >= b.x - 1 && p.x <= b.x + b.w + 1 && p.y >= b.y - 1 && p.y <= b.y + b.h + 1
+  const all = [...boxes, ...paths.flat().map((p) => ({ x: p.x, y: p.y, w: 0, h: 0 }))]
+  const x0 = Math.min(...all.map((r) => r.x)), x1 = Math.max(...all.map((r) => r.x + r.w))
+  const y0 = Math.min(...all.map((r) => r.y)), y1 = Math.max(...all.map((r) => r.y + r.h))
+  const area = swapR({ x: x0 - 2 * PARALLEL_GAP, y: y0 - 2 * PARALLEL_GAP, w: x1 - x0 + 4 * PARALLEL_GAP, h: y1 - y0 + 4 * PARALLEL_GAP })
+  // 縁の升(その高さの部品がすべて片側にある所)。縦横を入れ替える前の座標で見る
+  // 升ごとに部品を見ると、図の升の数 × 部品の数になって配置の候補ごとに重いので、8px の帯ごとの部品の左右の端を先に求める
+  const band = (y: number) => Math.floor((y - y0) / 8)
+  const lo = new Float64Array(band(y1) + 1).fill(Infinity), hi = new Float64Array(band(y1) + 1).fill(-Infinity)
+  for (const r of boxes)
+    for (let k = Math.max(0, band(r.y)); k <= Math.min(lo.length - 1, band(r.y + r.h)); k++) {
+      lo[k] = Math.min(lo[k], r.x)
+      hi[k] = Math.max(hi[k], r.x + r.w)
+    }
+  const rimAt = (x: number, y: number) => {
+    const k = band(y)
+    return k >= 0 && k < lo.length && lo[k] <= hi[k] && (x < lo[k] || x > hi[k])
+  }
+  const route = (wires: Wire[], lines: Pt[][]) => {
+    const out = routeWires(rects, wires, area, { stub: 16, detour: 96, gap: PARALLEL_GAP, lines: lines.map((q) => q.map((pt) => ({ x: pt.y, y: pt.x }))), extra: (x, y) => (rimAt(y, x) ? RIM_CELL : 0), nearOnly: true, weight: 2 })
+    return new Map([...out].map(([k, q]) => [k, q.map((pt) => ({ x: pt.y, y: pt.x }))]))
+  }
+  // 線の端の部品と、上下の辺のどちらから出入りするか(縦横を入れ替えた図では右・左の辺)
+  const side = (q: Pt, r: Rect) => (q.y > r.y + r.h / 2 ? 1 : -1) as 1 | -1
+  const wireOf = (i: number): Wire | undefined => {
+    const p = paths[i]
+    const [s, t] = [p[0], p[p.length - 1]]
+    const a = boxes.findIndex((b) => on(s, b)), b = boxes.findIndex((r) => on(t, r))
+    if (a < 0 || b < 0 || a === b) return undefined
+    return { id: String(i), group: `${a}:${style[i] ?? ""}`, from: { rect: a, y: s.x, side: side(s, boxes[a]) }, to: { rect: b, y: t.x, side: side(t, boxes[b]) } }
+  }
+  const tallest = (p: Pt[]) => Math.max(0, ...p.slice(1).map((q, k) => (Math.abs(q.x - p[k].x) < 0.5 ? Math.abs(q.y - p[k].y) : 0)))
+  // 遠回りの長さ(線の長さと、両端の縦横の距離の差)。ゾーンの枠の間を縫う線は、元と行き先が近くても蛇行してほかの線と何度も交わる
+  const detour = (p: Pt[]) => length(p) - Math.abs(p[0].x - p[p.length - 1].x) - Math.abs(p[0].y - p[p.length - 1].y)
+  const bends = (p: Pt[]) => p.length - 2
+  // 縁を長く走る線と、大きく遠回りする線を、縁の長さ・遠回りの大きい順に
+  const order = paths
+    .map((p, i) => ({ i, rim: p.length > 1 ? rimOf(p, boxes) : 0, far: p.length > 1 ? detour(p) : 0 }))
+    .filter((x) => x.rim > 0 || x.far > DETOUR)
+    .sort((a, b) => b.rim - a.rim || b.far - a.far)
+  // 良くなったか: 縁を走る長さが減る(線が REROUTE_LONGER 倍まで長くなってよい)か、縁を走る長さを増やさずに遠回りが DETOUR / 2 以上減り、曲がりも増えない
+  // 縁の線を部品の間へ移すときは、いちばん長い縦の区間が延びないこと(部品の間でも長く追う線になる)。遠回りを減らすときは、縦にまっすぐ届く線になるので問わない。
+  // 遠回りを減らした線が縁を走るなら替えない(配置を選ぶときの縁の減点で、背の高い配置が選ばれる)
+  const better = (p: Pt[], next: Pt[]) =>
+    (rimOf(next, boxes) < rimOf(p, boxes) && length(next) <= length(p) * REROUTE_LONGER && tallest(next) <= tallest(p)) ||
+    (rimOf(next, boxes) <= rimOf(p, boxes) && detour(next) <= detour(p) - DETOUR / 2 && bends(next) <= bends(p))
+  // 縁を走る線をまとめて1回で引き直し(線ごとに図全体の升を作り直すと、配置の候補ごとに重い)、線ごとに良くなったものだけ替える。
+  // 替えなかった線の元の道を避けずに引いているので、替えなかった線があれば、替える線だけをもう一度、元の道を避けて引き直す
+  const moved = new Set<number>()
+  let todo = order.slice(0, REROUTE_MAX).map((x) => x.i).filter((i) => wireOf(i))
+  for (let round = 0; round < 5 && todo.length; round++) {
+    const wires = todo.map((i) => ({ ...wireOf(i)!, group: String(i) }))
+    const out = route(wires, paths.filter((q, j) => !todo.includes(j) && q.length > 1))
+    const good = todo.filter((i) => {
+      const next = out.get(String(i))
+      return !!next && next.length > 1 && better(paths[i], next)
+    })
+    if (good.length === todo.length) {
+      good.forEach((i) => {
+        paths[i] = out.get(String(i))!
+        moved.add(i)
+      })
+      break
+    }
+    todo = good
+  }
+  // 部品が1列に並ぶ配置では縁しか通り道がなく、部品の間へ移せない。縁に残った線は、同じ部品から出る同じ描き方の線を1本の幹にまとめて引き直し、
+  // 縁に並ぶ平行な線の本数を減らす。縁を走る線の通る横の位置の数が減り、線の長さの合計が REROUTE_LONGER 倍を越えないときだけ替える。
+  // 2列の配置では部品の間に通り道があり、幹にまとめると長い縦の線が増えるのでしない
+  const byY = [...boxes].sort((a, b) => a.y - b.y)
+  if (byY.some((b, k) => k > 0 && b.y < byY[k - 1].y + byY[k - 1].h)) return [...moved]
+  const rest = paths.flatMap((p, i) => (p.length > 1 && rimOf(p, boxes) > 0 ? [i] : []))
+  const wires = rest.flatMap((i) => wireOf(i) ?? []).sort((a, b) => (a.group < b.group ? -1 : a.group > b.group ? 1 : 0))
+  if (new Set(wires.map((w) => w.group)).size === wires.length) return [...moved]
+  const out = route(wires, paths.filter((q, j) => !rest.includes(j) && q.length > 1))
+  const ids = wires.map((w) => Number(w.id))
+  if (ids.some((i) => !out.get(String(i)) || out.get(String(i))!.length < 2)) return [...moved]
+  const lanes = (ps: Pt[][]) => new Set(rimSegs(ps, boxes).map((s) => Math.round(s.x / PARALLEL_GAP))).size
+  const before = ids.map((i) => paths[i]), after = ids.map((i) => out.get(String(i))!)
+  if (lanes(after) >= lanes(before) || after.reduce((n, q) => n + length(q), 0) > before.reduce((n, q) => n + length(q), 0) * REROUTE_LONGER) return [...moved]
+  ids.forEach((i, k) => (paths[i] = after[k]))
+  return [...new Set([...moved, ...ids])]
 }
