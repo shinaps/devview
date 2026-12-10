@@ -5294,7 +5294,7 @@ const checkThreshold = async (scheme) => {
           bottom: Math.max(...grid),
           ys,
           limits: [...svg.querySelectorAll("[data-limit-line]")].map((l) => ({ y: box(l).top + box(l).height / 2, dash: l.getAttribute("stroke-dasharray"), side: l.dataset.limitLine, stroke: getComputedStyle(l).stroke })),
-          limitLabels: [...svg.querySelectorAll("[data-limit-label] text")].map((t) => ({ side: t.closest("[data-limit-label]").dataset.limitLabel, fill: getComputedStyle(t).fill, text: t.textContent })),
+          limitLabels: [...svg.querySelectorAll("[data-limit-label] text")].map((t) => ({ y: box(t).top + box(t).height / 2, fill: getComputedStyle(t).fill, text: t.textContent })),
           // 同じ点の同じ値のラベルは1つ(見込みの線の始まりのように、2本の系列が同じ点を通っても2つ重ねない)
           valueKeys: [...svg.querySelectorAll("[data-chart-value]")].map((v) => `${Math.round(box(v).left + box(v).width / 2)}:${v.textContent}`),
           dashes: [...svg.querySelectorAll("[data-chart-line]")].map((l) => l.getAttribute("stroke-dasharray") ?? ""),
@@ -5324,9 +5324,13 @@ const checkThreshold = async (scheme) => {
     for (const p of c.panels) {
       const dup = p.valueKeys.filter((k, i) => p.valueKeys.indexOf(k) !== i)
       if (dup.length) fail(`「${c.legend}」で同じ点の同じ値のラベルが重なる(${dup.join(", ")})`)
-      // 赤は危険な側を書いたしきい値だけ(側のないしきい値は目安なので、赤で警告しない)
-      for (const l of p.limits) if (!l.side && l.stroke === err) fail(`「${c.legend}」の危険な側のないしきい値の線が赤い`)
-      for (const l of p.limitLabels) if (!l.side && l.fill === err) fail(`「${c.legend}」の危険な側のないしきい値のラベル「${l.text}」が赤い`)
+      // 赤は危険な側を書いたしきい値だけ(側のないしきい値は目安なので、赤で警告しない)。側があるかは、線に接する危険な側の網があるかで見る
+      const sided = (y) => p.danger.some((d) => Math.abs((d.side === "above" ? d.bottom : d.top) - y) <= 1.5)
+      for (const l of p.limits) if (!sided(l.y) && l.stroke === err) fail(`「${c.legend}」の危険な側のないしきい値の線が赤い`)
+      for (const t of p.limitLabels) {
+        const near = p.limits.reduce((a, l) => (!a || Math.abs(l.y - t.y) < Math.abs(a.y - t.y) ? l : a), null)
+        if (near && !sided(near.y) && t.fill === err) fail(`「${c.legend}」の危険な側のないしきい値のラベル「${t.text}」が赤い`)
+      }
     }
   }
   if (!r.some((c) => c.unitHead[1])) fail("凡例の頭に単位が出るグラフが見つからない")
