@@ -5313,9 +5313,11 @@ const checkCapture = async () => {
       await part.hover()
       await part.locator(`:scope > div > [data-capture="${k}"]`).click()
       const img = app.locator("[data-capture-preview] img")
+      // 画像がまだないときに evaluate を呼ぶと、要素が出るまで既定の待ち(30秒)で止まり、until が1回しか見ないまま時間切れになる。数えてから読む
+      const loaded = async () => (await img.count()) > 0 && (await img.evaluate((i) => i.naturalWidth > 0).catch(() => false))
       // コピーできた印(チェック)は少しで消えるので、画像の表示と一緒に待つ
       let copied = false
-      const shown = await until(async () => (copied ||= k === "copy" && (await part.locator('[data-capture-done="copy"]').count()) > 0) || (await img.evaluate((i) => i.naturalWidth > 0).catch(() => false)), 20000).then(() => !copied && img.evaluate((i) => i.naturalWidth > 0).catch(() => false))
+      const shown = await until(async () => (copied ||= k === "copy" && (await part.locator('[data-capture-done="copy"]').count()) > 0) || (await loaded()), 20000).then(() => !copied && loaded())
       if (process.env.SMOKE_TRACE) console.error(`[画像] ${name} ${k}: ${copied ? "コピーできた" : shown ? "画像を出した" : "どちらもない"}`)
       if (!shown && !copied) fail(`${name}: 「${k === "copy" ? "画像をコピー" : "画像で保存"}」を押しても、コピーも画像の表示もされない`)
       if (shown && !(await app.locator("[data-capture-preview]").innerText()).includes("右クリック")) fail(`${name}: 画像のダイアログに、右クリックでコピー・保存できることが出ない`)
