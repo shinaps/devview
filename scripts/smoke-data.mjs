@@ -327,3 +327,26 @@ export async function checkExtremeData({ browser, base, failures }) {
     await ctx.close()
   }
 }
+
+/** 段階の表などのセル: 数と単位(「0件」「1%」「30日」)の間で折らない(どの数も折れない塊に入っていて、1行に収まる) */
+export async function checkNumUnits({ failures }, page) {
+  const fail = (m) => failures.push(`[データ ${page.viewportSize().width}] ${m}`)
+  const r = await page.evaluate(() => {
+    const out = []
+    let n = 0
+    for (const td of window.__section("phase-table").flatMap((e) => [...e.querySelectorAll("td")])) {
+      const walker = document.createTreeWalker(td, NodeFilter.SHOW_TEXT)
+      for (let t = walker.nextNode(); t; t = walker.nextNode()) {
+        const keep = t.parentElement.closest("[data-num-unit]")
+        for (const m of t.textContent.matchAll(/\d[\d,.]*(?:%|[一-鿿々]{1,2})/g)) {
+          n++
+          if (!keep) out.push(`「${m[0]}」が折れる塊に入っていない`)
+        }
+      }
+      for (const k of td.querySelectorAll("[data-num-unit]")) if (k.getClientRects().length > 1) out.push(`「${k.textContent}」が2行に折れる`)
+    }
+    return { out, n }
+  })
+  if (!r.n) fail("段階の表に数と単位がない(確かめられない)")
+  for (const m of r.out) fail(`段階の表: ${m}`)
+}

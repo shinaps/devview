@@ -389,12 +389,31 @@ function Ident({ text, mono, tight }: { text: string; mono?: boolean; tight?: bo
   return <span className="wrap-break-word">{text.split(BREAK_AT).flatMap((p, i) => (i ? [<wbr key={i} />, p] : [p]))}</span>
 }
 
+/** 数とその単位(「0件」「1%」「30日」)。日本語の行は数と漢字の間でも折れるので、表のセルでは1つの塊にする(「0 / 件」と分かれると数が読めない) */
+const NUM_UNIT = /\d[\d,.]*(?:%|[\u4E00-\u9FFF々]{1,2})/g
+
+function keepNumbers(text: string, key: number): ReactNode[] {
+  const out: ReactNode[] = []
+  let at = 0
+  for (const m of text.matchAll(NUM_UNIT)) {
+    if (m.index > at) out.push(text.slice(at, m.index))
+    out.push(
+      <span key={`${key}n${m.index}`} data-num-unit className="whitespace-nowrap">
+        {m[0]}
+      </span>,
+    )
+    at = m.index + m[0].length
+  }
+  if (at < text.length) out.push(text.slice(at))
+  return out
+}
+
 function keepIdentifiers(text: string, tight?: boolean): ReactNode {
   const out: ReactNode[] = []
   let at = 0
   for (const m of text.matchAll(IDENT)) {
     if (m[0].length < 2) continue
-    if (m.index > at) out.push(text.slice(at, m.index))
+    if (m.index > at) out.push(...keepNumbers(text.slice(at, m.index), at))
     out.push(
       <span key={m.index} data-ident>
         <Ident text={m[0]} tight={tight} />
@@ -402,9 +421,8 @@ function keepIdentifiers(text: string, tight?: boolean): ReactNode {
     )
     at = m.index + m[0].length
   }
-  if (!out.length) return text
-  if (at < text.length) out.push(text.slice(at))
-  return out
+  if (at < text.length) out.push(...keepNumbers(text.slice(at), at))
+  return out.length === 1 && typeof out[0] === "string" ? out[0] : out
 }
 
 /**
