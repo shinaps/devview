@@ -4,7 +4,7 @@
 import { execFile, execFileSync, spawn } from "node:child_process"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { createServer } from "node:http"
-import { homedir, tmpdir } from "node:os"
+import { availableParallelism, homedir, tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { crc32 } from "node:zlib"
@@ -34,7 +34,16 @@ const fitSeen = { moved: 0, still: 0, overlay: 0 }
  */
 const diffFit = async (root) => {
   await document.fonts.ready
-  await new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)))
+  // 測る前に、見えている見出しの合わせ(ビューアは合わせた位置を data-synced に残す)が済むのを待つ。
+  // 大きく見る画面では中身を枠の高さを測ってから描くので、開いた直後には見出しがまだないか、合わせる前のことがある
+  const frame = () => new Promise((ok) => requestAnimationFrame(() => ok()))
+  const ready = () => {
+    const hs = [...root.querySelectorAll("[data-diff-hunk]")]
+    return hs.length > 0 && hs.every((h) => { const ps = [...h.querySelectorAll("[data-diff-pane]")]; return !ps[0]?.clientWidth || !h.querySelector("[data-word]") || ps.every((p) => p.dataset.synced !== undefined) })
+  }
+  for (let i = 0; i < 300 && !ready(); i++) await frame()
+  await frame()
+  await frame()
   const out = []
   let moved = 0
   let still = 0
@@ -546,6 +555,8 @@ await new Promise((r) => server.once("listening", r))
 const base = `http://127.0.0.1:${server.address().port}/`
 
 const browser = await launch()
+// 同時に開くページ(確かめる組)の数。SMOKE_JOBS で変えられる
+const JOBS = Number(process.env.SMOKE_JOBS) || Math.max(2, availableParallelism() - 2)
 
 // 広い画面(1280〜4K)と、ブラウザの倍率 150%・200%(CSS の幅が狭くなる): 本文の列は画面の中央、目次は右端。
 // 本文の列は画面の中央、目次は右端。文も部品も、左右の端を列の端に揃える(はみ出しも、中身の幅での縮みもない)
@@ -691,8 +702,7 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
   const errors = []
   page.on("pageerror", (e) => errors.push(e.message))
   page.on("console", (m) => m.type() === "error" && errors.push(m.text()))
-  // 負荷の高いマシンでは、全文書を埋め込んだ枠の文書(約5MB)の読み込みが15秒を超えることがあるので、ここだけ待ちを長くする
-  await page.goto(base + encodeURIComponent(sandbox ? `${name}.html` : "smoke.html"), { timeout: 60000 })
+  await page.goto(base + encodeURIComponent(sandbox ? `${name}.html` : "smoke.html"))
   const app = sandbox ? page.frameLocator("iframe") : page
   const step = async (label, fn) => {
     if (process.env.SMOKE_TRACE) console.error(`[${name} ${scheme}] ${label}`)
@@ -910,15 +920,20 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
           const w2 = await bar.evaluate((e) => e.getBoundingClientRect().width)
           if (!(w2 > w1)) throw new Error(`再生中にバーが伸びない(${w1} → ${w2})`)
           // いまの場面の説明が、線(自分自身への手順はその部品)のそばの吹き出しに出る
-          const said = await flow.locator("[data-bubble]").first().innerText({ timeout: 2000 })
-          if (!said.includes(":")) throw new Error("再生中に、場面の説明が出ない")
-          // 止める直前の手順と比べる(上の確かめの間にも時計が進み、短い手順では次の手順に変わっている)
-          const held = await player.locator("[data-pos]").innerText()
+          // 吹き出しは図の描き直しのあとに置かれるので、出るまで待つ
+          if (!(await until(async () => (await flow.locator("[data-bubble]").first().innerText({ timeout: 500 })).includes(":"), 5000))) throw new Error("再生中に、場面の説明が出ない")
+          // 止まったあとの手順と、時計を進めたあとの手順を比べる。押す前に読むと、押したキーが届くまでの間にも時計が進み、
+          // 短い手順では次の手順に変わっていて、止まっているのに止まらないと見誤る。止まると再生のボタンに戻る
+          // 最後まで再生し終えても再生のボタンに戻るので、バーが満ちきっていない(途中で止まった)ことも見る
           await page.keyboard.press(" ")
+          if (!(await until(() => player.locator('button[aria-label="再生"]').isVisible(), 5000))) throw new Error("スペースで止まらない")
+          const held = await player.locator("[data-pos]").innerText()
+          if ((await bar.evaluate((e) => e.getBoundingClientRect().width / e.parentElement.getBoundingClientRect().width)) > 0.995) throw new Error("スペースで止まらず、最後まで再生した")
           await ctx.clock.runFor(2000)
           if ((await player.locator("[data-pos]").innerText()) !== held) throw new Error("スペースで止まらない")
-          // どの場面でも、吹き出しは光っている線と両端の部品を隠さない(場面ごとに選んで確かめる)
-          const scenes = await player.locator('[aria-label^="手順 "]').count()
+          // どの場面でも、吹き出しは光っている線と両端の部品を隠さない(場面ごとに選んで確かめる)。
+          // 吹き出しの置き場所は色や枠に関係しないので、通常の表示のライトだけで見る
+          const scenes = full ? await player.locator('[aria-label^="手順 "]').count() : 0
           const covered = []
           for (let k = 0; k < scenes; k++) {
             await player.locator(`[aria-label="手順 ${k + 1}"]`).click()
@@ -1247,7 +1262,9 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
         })
       // 右クリックで、要素の名前と会話の書き出しをコピーするメニューが出る(図の部品も)
       await step(`spec ${s} ${v} context menu`, async () => {
-        // 見えている最初の要素(図の部品は、前の手順で図を寄せて枠の外に出ていることがあるので、指で押せるものを選ぶ)
+        // 見えている最初の要素(図の部品は、前の手順で図を寄せて枠の外に出ていることがあるので、指で押せるものを選ぶ)。
+        // 前の手順の送りや図の配置で本文が動いている間に選ぶと、押すまでに別の物の下に入るので、止まってから選ぶ
+        await still(() => app.locator("main").evaluate((m) => [m.scrollTop, m.scrollHeight, ...[...m.querySelectorAll("[data-ref]")].slice(0, 20).map((e) => Math.round(e.getBoundingClientRect().top))].join()))
         const at = await app.locator("main").evaluate((m) =>
           [...m.querySelectorAll("[data-ref]")].findIndex((e) => {
             // 画面に入っていて、真ん中を押すとその要素に届く(図の枠に隠れていない)もの
@@ -1258,8 +1275,8 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
         )
         if (at < 0) return
         const first = app.locator("main [data-ref]").nth(at)
-        await first.click({ button: "right", timeout: 2000 })
-        await app.getByRole("menuitem", { name: "会話の書き出しをコピー" }).waitFor({ timeout: 2000 })
+        await first.click({ button: "right" })
+        await app.getByRole("menuitem", { name: "会話の書き出しをコピー" }).waitFor({ timeout: 5000 })
         await page.keyboard.press("Escape")
         // 要素でない所(見出し)では止めず、ブラウザのメニューのままにする
         const blocked = await app.locator("main h1").first().evaluate((h) => {
@@ -1588,7 +1605,6 @@ const checkArch = async ([file, width]) => {
 // - 削除した部品の replacedBy に「→ 〇〇 に置き換え」の札が出て、押すと置き換え先の部品が見える所に来る
 // - 部品の説明の吹き出しが、ほかの部品に重ならない(広い列のときに見る)
 // 画面の低いときも見る(枠の高さを画面の何倍かで止めると、上下の端の部品が枠の外に出ていた)
-const FIT_PARTS = 5
 const checkArchFit = async ([file, width, height]) => {
   const tag = `[arch-fit ${file.split("/").pop()} ${width}x${height}]`
   const spec = JSON.parse(readFileSync(file, "utf8"))
@@ -2209,7 +2225,9 @@ const checkRunbook = async () => {
   const visible = await page.locator('main [data-block="code"] [data-copy-code]').first().evaluate((b) => getComputedStyle(b).opacity === "1" && getComputedStyle(b).visibility === "visible").catch(() => false)
   if (!visible) fail("コピーのボタンが、指を載せる前から見えていない")
   await page.locator('main [data-block="code"] [data-copy-code]').first().click()
-  const status = await page.locator('main [data-block="code"] [data-copy-status]').first().textContent()
+  // 知らせはクリップボードへ書けてから出る
+  let status = ""
+  await until(async () => (status = await page.locator('main [data-block="code"] [data-copy-status]').first().textContent()) === "コピーしました")
   if (status !== "コピーしました") fail(`コピーのボタンを押しても「コピーしました」と出ない(${status})`)
   const whole = await page.evaluate(() => navigator.clipboard.readText()).catch(() => "")
   if (!whole.startsWith("# 今の版を確かめる") || !whole.includes("--attribute-names All")) fail(`コピーのボタンでコードがそのまま入らない(${whole.slice(0, 40)})`)
@@ -2233,14 +2251,7 @@ const checkRunbook = async () => {
   if (!ph.texts.includes("<1つ前の版>") || !ph.texts.includes("<キューの URL>")) fail(`<…> の差し替える所に印がない(${ph.texts.join(" ")})`)
   if (!ph.differs) fail("<…> の差し替える所が、まわりのコードと色で区別されない")
 
-  // 見出し: どの見出しにも文書の中で一意な id があり、目次の href がそれを指す
-  const heads = await page.evaluate(() => ({
-    ids: [...document.querySelectorAll("main article [data-heading]")].map((h) => h.id),
-    hrefs: [...document.querySelectorAll('nav[aria-label="目次"] a')].map((a) => a.getAttribute("href")),
-  }))
-  if (heads.ids.some((id) => !id)) fail("id のない見出しがある")
-  if (new Set(heads.ids).size !== heads.ids.length) fail(`見出しの id が重なる(${heads.ids.join(" ")})`)
-  if (heads.hrefs.join(" ") !== heads.ids.map((id) => `#${id}`).join(" ")) fail(`目次の href が見出しの id を指さない(${heads.hrefs.join(" ")})`)
+  // 見出しの id が一意で目次の href がそれを指すことは、全部の文書について checkFrame の outline で確かめる
   // 表のセルの中の、見出しの文字のまま書いたリンク(#手順B前の版に戻す)で飛び、目次の現在地もそこになる
   await page.locator("main td a", { hasText: "手順 B" }).click()
   await page.waitForTimeout(300)
@@ -3799,59 +3810,63 @@ const checkWriter = async () => {
   await ctx.close()
 }
 
-// 組ごとに別のコンテキストで、同時に確かめる(1つのブラウザの中で並べる)
-await Promise.all([
-  ...[[1280, 1], [1920, 1], [2560, 1], [3840, 1], [1920, 1.5], [1920, 2]].map((w) => timed(`幅 ${w.join(" ")}`, () => checkWidth(w))),
+// 確かめる組。同時に開くページを JOBS 個までにして、1つのブラウザの中で並べる。
+// 全部を一度に開くと、レンダラーが CPU を奪い合って1つずつの待ちが延び、負荷の高い機械では読み込みや操作が時間切れになる。
+// 組はおおよそ長くかかる順に並べる(長い組が最後に残って、ほかが空いたまま待たないように)。1つの組はなるべく 10 秒前後に収める
+const jobs = [
+  // 全部の文書を1つの組で順に確かめると長いので、文書を分けて別のコンテキストで並べる。通常の表示のライトは全部の部品を大きく見るなど重いので多めに分ける
   ...Object.entries(frames).flatMap(([name, sandbox]) =>
     ["light", "dark"].flatMap((scheme) => {
-      // 1つの組で全部の文書を順に確かめると smoke 全体の長さを決めるので、文書を分けて別のコンテキストで並べる。通常の表示のライトは全部の部品を大きく見るなど重いので多めに分ける
-      const parts = name === "top" && scheme === "light" ? 3 : 2
-      return Array.from({ length: parts }, (_, k) => timed(`${name} ${scheme}${parts > 1 ? ` ${k + 1}/${parts}` : ""}`, () => checkFrame(name, sandbox, scheme, k, parts)))
+      const parts = name === "top" && scheme === "light" ? 6 : 4
+      return Array.from({ length: parts }, (_, k) => [`${name} ${scheme} ${k + 1}/${parts}`, () => checkFrame(name, sandbox, scheme, k, parts)])
     }),
   ),
-  timed("serve", checkServe),
-  timed("infra", checkInfra),
-  timed("layout", checkLayout),
-  timed("er", checkErLayout),
-  timed("decide", checkDecide),
-  timed("order-history", checkOrderHistory),
-  timed("procedure", checkProcedure),
-  timed("api-migration", checkApiMigration),
-  timed("runbook", checkRunbook),
-  ...[1440, 1280, 800].map((w) => timed(`gateway ${w}`, () => checkGateway(w))),
-  timed("migration", checkMigration),
-  timed("sso", checkSso),
-  timed("flow-branch", checkFlowBranch),
-  timed("書き方", checkWriter),
-  timed("積み上げ", checkStacked),
-  // 開くページの数を増やしすぎないよう、並びの材料は1つの組で順に見る(箱の文字・線の確かめも、この材料は広い列の1つだけ)
-  timed("arch-order", async () => {
-    for (const f of orderFiles.map((x) => `${x.split("/").pop()}.html`)) {
-      await checkArchOrder(f)
-      await checkArch([f, 1440])
-    }
-  }),
+  ["layout", checkLayout],
   // ゾーンのある材料はすべて見る(文字の確かめの文書と、部品カタログのその場で書いた構成図も)
-  ...["icon.html", "cloudicon.html", "text.html", "catalog.html", ...archFiles.map((f) => `${f.split("/").pop()}.html`)].flatMap((f) => [1440, 1280, 800].map((w) => timed(`arch ${f} ${w}`, () => checkArch([f, w])))),
-  // 材料が多いので、組を少しの数に分けて、それぞれの中では順に見る(全部を同時に開くと、ほかの確かめのページの読み込みが間に合わない)
-  ...Array.from({ length: FIT_PARTS }, (_, k) =>
-    timed(`arch-fit ${k + 1}/${FIT_PARTS}`, async () => {
-      const jobs = fitFiles.flatMap((f) => [[1440, 600], [800, 1000]].map((w) => [f, ...w])).filter((_, i) => i % FIT_PARTS === k)
-      for (const j of jobs) await checkArchFit(j)
-    }),
-  ),
-  timed("data", checkData),
-  timed("saga", checkSaga),
-  ...[[1280, 1], [1920, 1.5], [1920, 2]].map((w) => timed(`文字 ${w.join(" ")}`, () => checkText("text.html", w))),
-  timed("文字 catalog", () => checkText("catalog.html", [1280, 1])),
-  ...[[1280, 1], [800, 1], [1920, 2]].map((w) => timed(`グラフ ${w.join(" ")}`, () => checkChart(w))),
-])
-
-// 手順図の続き・送り・吹き出しの確かめは、上の確かめが終わってから1つずつ走らせる。上と同時にページを開くと、最初に枠の文書を
-// 読み込む所でブラウザが混み、枠の goto が時間切れになる(上の組だけでも、同時に開くページの数は限界に近い)
-await timed("flow-continue", checkFlowContinue)
-for (const w of [1440, 700]) await timed(`flow-follow sso ${w}`, () => checkFlowFollow("sso.html", "F-1", w))
-for (const f of ["saga.html", "saga-bus.html"]) await timed(`flow-cover ${f}`, () => checkFlowCover(f))
+  ...["text.html", "icon.html", "cloudicon.html", "catalog.html", ...archFiles.map((f) => `${f.split("/").pop()}.html`)].flatMap((f) => [1440, 1280, 800].map((w) => [`arch ${f} ${w}`, () => checkArch([f, w])])),
+  ["saga", checkSaga],
+  ...["saga-bus.html", "saga.html"].map((f) => [`flow-cover ${f}`, () => checkFlowCover(f)]),
+  ["flow-branch", checkFlowBranch],
+  // 並びの材料は、箱の文字・線の確かめも広い列の1つだけ
+  ...orderFiles.map((x) => `${x.split("/").pop()}.html`).map((f) => [`arch-order ${f}`, async () => {
+    await checkArchOrder(f)
+    await checkArch([f, 1440])
+  }]),
+  ["er", checkErLayout],
+  ["serve", checkServe],
+  ["runbook", checkRunbook],
+  ["order-history", checkOrderHistory],
+  ["migration", checkMigration],
+  ["infra", checkInfra],
+  ["decide", checkDecide],
+  ["sso", checkSso],
+  ["procedure", checkProcedure],
+  ["api-migration", checkApiMigration],
+  ["data", checkData],
+  ["書き方", checkWriter],
+  ["積み上げ", checkStacked],
+  ...[1440, 1280, 800].map((w) => [`gateway ${w}`, () => checkGateway(w)]),
+  ...[[1280, 1], [800, 1], [1920, 2]].map((w) => [`グラフ ${w.join(" ")}`, () => checkChart(w)]),
+  ...[[1280, 1], [1920, 1], [2560, 1], [3840, 1], [1920, 1.5], [1920, 2]].map((w) => [`幅 ${w.join(" ")}`, () => checkWidth(w)]),
+  ...[[1280, 1], [1920, 1.5], [1920, 2]].map((w) => [`文字 ${w.join(" ")}`, () => checkText("text.html", w)]),
+  ["文字 catalog", () => checkText("catalog.html", [1280, 1])],
+  ["flow-continue", checkFlowContinue],
+  ...[1440, 700].map((w) => [`flow-follow sso ${w}`, () => checkFlowFollow("sso.html", "F-1", w)]),
+  // 構成図の最初の見え方は、部品のある材料ごと・画面の大きさごとに1つの組にする(1つずつは短い)
+  ...fitFiles.flatMap((f) => [[1440, 600], [800, 1000]].map((w) => [`arch-fit ${f.split("/").pop()} ${w.join("x")}`, () => checkArchFit([f, ...w])])),
+]
+{
+  // SMOKE_ONLY=<正規表現> で、名前の合う組だけを走らせる(遅い所・落ちる所を調べるため。全部を見たかの確かめは落ちる)
+  if (process.env.SMOKE_ONLY) jobs.splice(0, jobs.length, ...jobs.filter(([l]) => new RegExp(process.env.SMOKE_ONLY).test(l)))
+  let next = 0
+  const worker = async () => {
+    while (next < jobs.length) {
+      const [label, fn] = jobs[next++]
+      await timed(label, fn)
+    }
+  }
+  await Promise.all(Array.from({ length: JOBS }, worker))
+}
 
 if (!diffSeen.single) failures.push("[diff] 追加だけ・削除だけの差分を1枚で出している所が見つからない")
 if (!diffSeen.more) failures.push("[diff] 横にはみ出している差分の枠が見つからない(続きの印を確かめられていない)")
