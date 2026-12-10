@@ -99,7 +99,7 @@ export function Sankey({ f }: { f: S }) {
   // 列ごとに縦の真ん中にそろえる
   byCol.forEach((ns, c) => ns.forEach((n) => y.set(n, y.get(n)! + (H - heights[c]) / 2)))
   const x = (n: string) => layer.get(n)! * step
-  // 区分の色(sankeyCategoryCol)。区分の名前の色は文書の中でそろえる(同じ名前はツリーマップでも同じ色)
+  // 区分の色(sankeyCategoryCol)。区分の名前の色は文書の中でそろえる(同じ名前はほかのサンキーでも同じ色)
   const cat = sankeyCategoryCol(nodes, layer)
   const cats = new Map<string, Set<string>>()
   const catsOf = (n: string): Set<string> => {

@@ -14,7 +14,7 @@ import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { crc32, gzipSync } from "node:zlib"
 import { chromium } from "playwright-core"
-import { allBlocks, chartAxisKind, chartTimes, docProse, flowScenes, ganttSchedule, ganttShown, gitCommits, Kind, limitSeries, metricTrend, parseDoc, quantity, Spec, timelineTimes, timingRange, timingSegments, unitMismatch, validate, viewTables, waterfallBars } from "../packages/schema/src/index.ts"
+import { allBlocks, chartAxisKind, chartTimes, docProse, flowScenes, ganttSchedule, ganttShown, gitCommits, Kind, limitSeries, metricTrend, parseDoc, quantity, removedPart, Spec, timelineTimes, unitMismatch, validate, viewTables, waterfallBars } from "../packages/schema/src/index.ts"
 import { grammarsFor } from "../packages/cli/src/highlight.ts"
 import { catalogItems } from "./catalog-doc.ts"
 import { checkFigures, figureSchemaChecks } from "./smoke-figures.mjs"
@@ -438,7 +438,7 @@ const prep = Promise.all([
   cli("publish", join(root, "scripts/fixtures/authz.json"), "-o", join(dir, "authz.html")),
   // 実装レビューの根拠・API の変更の区分・エラーのヘッダ・複合索引・新規のテーブルを確かめる文書も、単独で書き出す
   cli("publish", join(root, "scripts/fixtures/order-history.json"), "-o", join(dir, "order-history.html")),
-  // 箱と線の図(クラス図・オブジェクト図・ユースケース図・要件図・アクティビティ図)も、単独で書き出す
+  // 箱と線の図(クラス図)も、単独で書き出す
   cli("publish", join(root, "scripts/fixtures/box-diagrams.json"), "-o", join(dir, "box-diagrams.html")),
   // API の変更前と変更後を確かめる文書も、単独で書き出す
   cli("publish", join(root, "scripts/fixtures/api-migration.json"), "-o", join(dir, "api-migration.html")),
@@ -648,7 +648,7 @@ figureSchemaChecks((m) => failures.push(`[量と木の図] ${m}`))
   if (!many.ok || Spec.safeParse({ feature: { id: "x", title: "x" }, components: [{ id: "a", name: "a", kind: "worker", count: 1 }] }).success) fail("部品の count(2以上)の検証が違う")
 }
 
-// 時間とレーンの図(gantt・journey・kanban・gitgraph・timing)の読み方と、書き間違いを check が知らせること
+// 時間とレーンの図(gantt・journey・gitgraph)の読み方と、書き間違いを check が知らせること
 {
   const fail = (m) => failures.push(`[レーン] ${m}`)
   const warn = (head, body) => validate({ feature: { id: "x", title: "x" }, doc: "```" + head + "\n" + body + "\n```" }).warnings.map((w) => w.message).join(" / ")
@@ -674,10 +674,6 @@ figureSchemaChecks((m) => failures.push(`[量と木の図] ${m}`))
   const [j] = parseDoc("```journey\nsection 探す\n選ぶ | 4 | 利用者, 家族\n```")
   if (j.journey.steps[0].score !== 4 || j.journey.steps[0].actors.join() !== "利用者,家族" || j.journey.steps[0].section !== "探す") fail(`ジャーニーの読み方が違う(${JSON.stringify(j.journey)})`)
   if (!warn("journey", "section a\n選ぶ | 6 | 利用者").includes("1〜5 の整数")) fail("ジャーニーの範囲の外の満足度を check が知らせない")
-  const [kb] = parseDoc("```kanban\nsection 未着手\n作る | 田中 | 高 | UP-1\n直す\n```")
-  if (kb.kanban.columns[0].cards.length !== 2 || kb.kanban.columns[0].cards[0].priority !== 3 || kb.kanban.columns[0].cards[0].id !== "UP-1") fail(`かんばんの読み方が違う(${JSON.stringify(kb.kanban)})`)
-  if (!warn("kanban", "作る | 田中").includes("section 列の名前")) fail("かんばんの列より前のカードを check が知らせない")
-  if (!warn("kanban", "section a\n作る | 田中 | すごく").includes("優先度は")) fail("かんばんの読めない優先度を check が知らせない")
   const [gg] = parseDoc("```gitgraph\ncommit a\nbranch dev\ncommit b\ncheckout main\ncommit c\nmerge dev | v1\nbranch fix\ncommit d\ncheckout dev\ncherry-pick d\n```")
   const gc = gitCommits(gg.git)
   const merge = gc.commits.find((c) => c.kind === "merge")
@@ -687,17 +683,20 @@ figureSchemaChecks((m) => failures.push(`[量と木の図] ${m}`))
   if (!warn("gitgraph", "commit a\nmerge main").includes("自分自身をマージ")) fail("ブランチ図の自分自身へのマージを check が知らせない")
   if (!warn("gitgraph", "commit a\ncherry-pick z").includes("「z」というコミットがありません")) fail("ブランチ図のない cherry-pick を check が知らせない")
   if (!warn("gitgraph", "commit a\npush").includes("ブランチ図の行は")) fail("ブランチ図の読めない行を check が知らせない")
-  const [tm] = parseDoc("```timing\n時刻 | 画面 | CLK\n0ms | 待機 | 0\n50ms | | 1\n1s | 完了 | 0\n@ 50ms | 押す\n```")
-  const seg = timingSegments(tm.timing, timingRange(tm.timing).to)
-  // 空のセルは前の値のまま(待機は 0〜1s まで続く)。時刻は ms と s を混ぜても同じ物差しで読む
-  if (`${seg[0][0].value}:${seg[0][0].from}-${seg[0][0].to}` !== "待機:0-1000" || seg[1].length !== 3 || tm.timing.events[0].t !== 50) fail(`タイミング図の読み方が違う(${JSON.stringify(seg)})`)
-  if (!warn("timing", "t | a\n10ms | x\n5ms | y").includes("時間の順に")) fail("タイミング図の時間の逆順の行を check が知らせない")
-  if (!warn("timing", "t | a | b\n0 | x |\n5 | y | z").includes("最初の状態")) fail("タイミング図の最初の値のないレーンを check が知らせない")
   // 図の添付「attach V-1」のセルは、どの位置に書いても抜き出し、ほかの欄の位置をずらさない。ない図は check が知らせる
   const [at] = parseDoc("```gantt\nA | 2026-12-01 | attach V-9 | 3d | 田中\n```")
   if (at.gantt.tasks[0].attach.join() !== "V-9" || at.gantt.tasks[0].end !== "3d" || at.gantt.tasks[0].assignee !== "田中") fail(`ガントの attach のセルの読み方が違う(${JSON.stringify(at.gantt.tasks[0])})`)
-  const noView = validate({ feature: { id: "x", title: "x" }, doc: "```kanban\nsection a\n作る | | | | attach V-9\n```" })
-  if (!noView.errors.some((e) => e.message.includes('"V-9" が views にありません'))) fail("かんばんのカードに添付したない図を check が知らせない")
+  const noView = validate({ feature: { id: "x", title: "x" }, doc: "```journey\nsection a\n選ぶ | 4 | 利用者 | attach V-9\n```" })
+  if (!noView.errors.some((e) => e.message.includes('"V-9" が views にありません'))) fail("ジャーニーの行動に添付したない図を check が知らせない")
+  // なくした部品(役割の重なる図)は、黙って捨てたりコードとして出したりせず、代わりの部品とカタログの節を案内するエラーにする
+  for (const k of ["```mindmap", "```wbs", "```treemap", "```radar", "```packet", "```kanban", "```timing"]) {
+    const errs = validate({ feature: { id: "x", title: "x" }, doc: "````compare a | b\n" + k + "\nx\n```\n---\nb\n````" }).errors
+    if (!errs.some((e) => e.message === removedPart(k) && /はありません。.+「.+」の節.*で書いてください$/.test(e.message))) fail(`${k} を check が代わりの部品を案内するエラーにしない(${errs.map((e) => e.message).join(" / ") || "なし"})`)
+  }
+  for (const [k, spec] of [["usecases", { usecases: [] }], ["requirements", { requirements: [] }], ["activities", { activities: [] }], ["kind: object", { models: [{ id: "m", boxes: [{ id: "a", kind: "object" }] }] }]]) {
+    const errs = validate({ feature: { id: "x", title: "x" }, doc: "x", ...spec }).errors
+    if (errs.length !== 1 || errs[0].message !== removedPart(k)) fail(`${k} を check が代わりの部品を案内するエラー1つにしない(${errs.map((e) => e.message).join(" / ") || "なし"})`)
+  }
   // 前の図を元に差だけを書いた図(base): 元の図の段階を終えた後に差を重ね、変更の before は元との違いから作る。誤った差は check が知らせる
   const staged = (v2) => ({
     feature: { id: "x", title: "x" },
@@ -801,9 +800,6 @@ figureSchemaChecks((m) => failures.push(`[量と木の図] ${m}`))
   if (!validate({ ...base, doc: "```states\n[*] -> [*]\n```" }).errors.some((e) => e.message.includes("[*] -> [*]"))) fail("「[*] -> [*]」を check がエラーにしない")
   if (!validate({ ...base, ...stTable(["pending"]), doc: stDoc("orders.nothing") }).errors.some((e) => e.message.includes("column: orders.nothing"))) fail("状態遷移図の column: のない列を check がエラーにしない")
   if (!validate({ ...base, ...stTable(), doc: stDoc("orders.status") }).warnings.some((w) => w.message.includes("values"))) fail("値(values)のない列を結んだ状態遷移図で、check が values を書くよう知らせない")
-  // 時刻・時間の条件(timer)だけで分かれる分岐の線は、条件のない線として注意しない
-  const timerAct = { id: "wait", lanes: [{ id: "a" }], nodes: [{ id: "w", kind: "decision", label: "待つ", lane: "a" }, { id: "x", lane: "a" }, { id: "y", lane: "a" }], edges: [{ from: "w", to: "x", label: "届いた" }, { from: "w", to: "y", timer: "30分たったら" }] }
-  if (validate({ ...base, doc: "```devview wait\n```", activities: [timerAct] }).warnings.some((w) => w.message.includes("条件(label"))) fail("timer だけを書いた分岐の線を、条件のない線として check が知らせる")
 }
 
 // .devview/ の中で check すると、既定の .devview が見つからない。1つ上で実行するよう案内する
@@ -842,7 +838,7 @@ const cwdCheck = (async () => {
   if (warned("diff")) failures.push("[gateway] 削除する部品のレビューが diff でも、check が未実装の注意を出す")
 }
 
-// check: 箱と線の図。図の中の id で線の両端・集約・レーンを照らし、分岐・並列・合流の形を確かめる
+// check: 箱と線の図。図の中の id で線の両端・集約を照らす
 {
   const fail = (m) => failures.push(`[box-diagrams] ${m}`)
   const spec = JSON.parse(readFileSync(join(root, "scripts/fixtures/box-diagrams.json"), "utf8"))
@@ -853,15 +849,8 @@ const cwdCheck = (async () => {
   const cases = [
     ["models.0.relations.0.to", (x) => (x.models[0].relations[0].to = "Nothing"), "関係の先にない箱"],
     ["models.0.boxes.1.in", (x) => (x.models[0].boxes[1].in = "PaymentGateway"), "集約ルートでない箱を指す in"],
-    ["usecases.0.links.0.from", (x) => (x.usecases[0].links[0].from = "nobody"), "ユースケース図の線のないアクター"],
-    ["requirements.0.links.0.to", (x) => (x.requirements[0].links.find((l) => l.kind === "satisfies").to = x.requirements[0].elements[0].id), "要件でないものを満たす satisfies"],
-    ["activities.0.nodes", (x) => x.activities[0].nodes.push({ id: "lost", label: "迷子", lane: "nowhere" }), "ないレーンの手順"],
   ]
   for (const [path, edit, what] of cases) if (!errs(edit).some((p) => p.startsWith(path.split(".").slice(0, 2).join(".")))) fail(`${what}を check が知らせない`)
-  const fork = structuredClone(spec)
-  const f = fork.activities[0].nodes.find((n) => n.kind === "fork").id
-  fork.activities[0].edges = fork.activities[0].edges.filter((e, i, a) => e.from !== f || a.findIndex((x) => x.from === f) === i)
-  if (!validate({ ...fork, doc }).warnings.some((e) => e.message.includes("fork"))) fail("出る線が1本の fork を check が知らせない")
 }
 
 // 埋め込みの枠。claude.ai のアーティファクトがどちらで開くかは決まっていないので両方試す
@@ -2824,7 +2813,7 @@ const checkErLayout = async (shared) => {
     if (!g.loop) fail("状態遷移図の自分自身への遷移(pending -> pending)が、箱の外へ出る輪で描かれない")
     if (!g.label) fail("状態遷移図の自分自身への遷移のラベルが、状態の箱に重なる")
   }
-  // 時刻・時間の条件(timer): 手順図の線のラベルと自分自身への手順の行、アクティビティ図の線に時計の印が出て、ラベルの文字は切れない
+  // 時刻・時間の条件(timer): 手順図の線のラベルと自分自身への手順の行に時計の印が出て、ラベルの文字は切れない
   const f12 = page.locator('main [data-ref="F-12"]').first()
   await f12.scrollIntoViewIfNeeded().catch(() => {})
   if (!(await until(async () => (await f12.locator("[data-timer-tag]").count()) >= 2, 5000))) fail("timer を書いた手順(F-12)の線のラベルと自分自身への手順の行に、時計の札が出ない")
@@ -2832,9 +2821,6 @@ const checkErLayout = async (shared) => {
     const cut = await f12.evaluate((f) => [...f.querySelectorAll("[data-timer-tag]")].filter((t) => t.scrollWidth > t.clientWidth + 1 || t.parentElement.scrollWidth > t.parentElement.clientWidth + 1).map((t) => t.textContent))
     if (cut.length) fail(`手順図の時計の札か、そのラベルの文字が切れる: ${cut.join(", ")}`)
   }
-  const act = page.locator('main [data-ref="payment-wait"]').first()
-  await act.scrollIntoViewIfNeeded().catch(() => {})
-  if (!(await until(async () => (await act.locator("svg [data-timer]").count()) > 0, 5000))) fail("timer を書いたアクティビティ図の線(payment-wait)に時計の印が出ない")
   // どの ER 図も、図の幅が枠(本文の列)をはみ出さない。線の両端は、どれも両端のテーブルの左右の辺の上にある
   // (削除する関係・参照先を変えた関係の線も、その列の箱から出る。er-moved はその材料)。
   // 線は、両端のほかのテーブルの箱を通らない。両端の行の高さが揃った、向かい合う箱どうしの線は、曲がりのない水平の直線
@@ -4702,7 +4688,7 @@ const checkLanes = async (width, shared) => {
   await page.waitForTimeout(300)
   const r = await page.evaluate((deps) => {
     const bad = []
-    const seen = { gantt: 0, scroll: 0, journey: 0, kanban: 0, git: 0, timing: 0, today: 0 }
+    const seen = { gantt: 0, scroll: 0, journey: 0, git: 0, today: 0 }
     const box = (e) => e.getBoundingClientRect()
     const hit = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5
     const overlapAll = (what, els) => {
@@ -4712,10 +4698,10 @@ const checkLanes = async (width, shared) => {
     /** 枠の中身が、枠(横はスクロールの幅まで)からはみ出さない */
     const inside = (what, fig) => {
       const f = box(fig)
-      // 横に送る枠(タイミング図・かんばんは中の [data-hscroll])なら、その送れる幅まで
+      // 横に送る枠(中の [data-hscroll])なら、その送れる幅まで
       const sc = fig.querySelector("[data-hscroll]")
       const right = (sc ? Math.max(f.right, box(sc).left + sc.scrollWidth) : f.left + fig.scrollWidth) + 0.5
-      for (const e of fig.querySelectorAll("span, text, circle, polygon, article, [data-kanban-column]")) {
+      for (const e of fig.querySelectorAll("span, text, circle, polygon, article")) {
         const b = box(e)
         if (!b.width && !b.height) continue
         if (b.left < f.left - 0.5 || b.right > right || b.top < f.top - 0.5 || b.bottom > f.bottom + 0.5) {
@@ -4771,18 +4757,6 @@ const checkLanes = async (width, shared) => {
       for (const f of faces) for (const g of faces) if (+f.dataset.journeyFace > +g.dataset.journeyFace && box(f).top >= box(g).top) bad.push(`ジャーニーの満足度 ${f.dataset.journeyFace} の顔が ${g.dataset.journeyFace} より上にない`)
       overlapAll("ジャーニーの行動", [...fig.querySelectorAll("[data-journey-step]")])
     }
-    for (const fig of figs("kanban")) {
-      seen.kanban++
-      inside("かんばん", fig)
-      for (const col of fig.querySelectorAll("[data-kanban-column]")) {
-        const c = box(col)
-        for (const card of col.querySelectorAll("[data-kanban-card]")) {
-          const b = box(card)
-          if (b.left < c.left || b.right > c.right + 0.5 || b.bottom > c.bottom + 0.5) bad.push(`かんばんのカード「${card.textContent.slice(0, 12)}」が列「${col.dataset.kanbanColumn}」からはみ出す`)
-        }
-      }
-      overlapAll("かんばんのカード", [...fig.querySelectorAll("[data-kanban-card]")])
-    }
     for (const fig of figs("gitgraph")) {
       seen.git++
       inside("ブランチ図", fig)
@@ -4805,22 +4779,6 @@ const checkLanes = async (width, shared) => {
       }
       if (new Set([...xs.values()].map(Math.round)).size !== xs.size) bad.push("ブランチ図の別のブランチが同じレーンに重なる")
       if (!fig.querySelector('[data-git-kind="merge"]') || !fig.querySelector('[data-git-kind="cherry-pick"]') || !fig.querySelector("[data-git-tag]")) bad.push("ブランチ図の見本にマージ・cherry-pick・タグが描かれない")
-    }
-    for (const fig of figs("timing")) {
-      seen.timing++
-      inside("タイミング図", fig)
-      // 状態の変わり目は時刻の間隔どおり、状態の名前は帯の中に収まる
-      const states = [...fig.querySelectorAll("[data-timing-state]")].map((g) => ({ g, from: +g.dataset.from, r: box(g.querySelector("polygon")), t: box(g.querySelector("text")) }))
-      const a = states[0]
-      const z = states.filter((s) => s.from !== a.from).sort((p, q) => q.from - p.from)[0]
-      const per = (z.r.left - a.r.left) / (z.from - a.from)
-      for (const s of states) {
-        if (Math.abs(s.r.left - (a.r.left + (s.from - a.from) * per)) > 1.5) bad.push(`タイミング図の「${s.g.dataset.timingState}」の始まりが時刻の間隔どおりでない`)
-        if (s.t.left < s.r.left || s.t.right > s.r.right) bad.push(`タイミング図の「${s.g.dataset.timingState}」の名前が帯からはみ出す`)
-      }
-      if (!fig.querySelector("[data-timing-wave]")) bad.push("タイミング図の 0/1 のレーンが波で描かれない")
-      overlapAll("タイミング図の目盛り", [...fig.querySelectorAll("[data-timing-tick]")])
-      overlapAll("タイミング図の出来事", [...fig.querySelectorAll("[data-timing-note]")])
     }
     return { bad, seen }
   }, deps)
@@ -5303,14 +5261,14 @@ const checkMetrics = async (shared) => {
   await ctx?.close()
 }
 
-// 箱と線の図(scripts/fixtures/box-diagrams): どの図も列の幅に入って縮めずに出し、箱は重ならず囲み・レーンの中にあり、
+// 箱と線の図(scripts/fixtures/box-diagrams): どの図も列の幅に入って縮めずに出し、箱は重ならず囲みの中にあり、
 // 線の両端は箱の縁にあって、関係の種類どおりの印(継承は三角・合成は黒い菱形・実装と依存は破線)で描く。図の中の文字は検索で引け、[[図の id]] の札で図へ移る
 const checkBoxDiagrams = async ([width, scheme]) => {
   const ctx = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce", colorScheme: scheme })
   const page = await ctx.newPage()
   const fail = (m) => failures.push(`[box-diagrams ${width} ${scheme}] ${m}`)
   await page.goto(base + "box-diagrams.html")
-  const ids = ["order-domain", "order-sample", "reserve-domain", "checkout-usecases", "checkout-reqs", "checkout-flow"]
+  const ids = ["order-domain", "reserve-domain"]
   if (!(await until(() => page.evaluate((ids) => ids.every((id) => document.querySelector(`main [data-ref="${id}"] [data-node]`)), ids), 10000))) {
     fail("箱と線の図が描かれない")
     return ctx.close()
@@ -5323,18 +5281,16 @@ const checkBoxDiagrams = async ([width, scheme]) => {
       const frame = view.parentElement.getBoundingClientRect()
       const scale = Number(/scale\(([\d.]+)\)/.exec(view.style.transform)?.[1] ?? 1)
       const rect = (e) => ({ x: e.offsetLeft, y: e.offsetTop, w: e.offsetWidth, h: e.offsetHeight })
-      const nodes = [...view.querySelectorAll("[data-node]")].map((e) => ({ id: e.dataset.node, ...rect(e), group: e.dataset.inGroup ?? e.dataset.inLane, oval: !!e.querySelector("[data-case]") }))
+      const nodes = [...view.querySelectorAll("[data-node]")].map((e) => ({ id: e.dataset.node, ...rect(e), group: e.dataset.inGroup }))
       const overlap = []
       for (const a of nodes) for (const b of nodes) if (a.id < b.id && a.x < b.x + b.w - 1 && b.x < a.x + a.w - 1 && a.y < b.y + b.h - 1 && b.y < a.y + a.h - 1) overlap.push(`${a.id}/${b.id}`)
       const outside = nodes.filter((n) => n.x < -1 || n.y < -1 || n.x + n.w > view.offsetWidth + 1 || n.y + n.h > view.offsetHeight + 1).map((n) => n.id)
-      // 囲み(集約・システム境界)とレーンの中の箱は、その枠から出ない
-      const frames = new Map([...view.querySelectorAll("[data-group],[data-lane]")].map((e) => [e.dataset.group ?? e.dataset.lane, rect(e)]))
+      // 囲み(集約)の中の箱は、その枠から出ない
+      const frames = new Map([...view.querySelectorAll("[data-group]")].map((e) => [e.dataset.group, rect(e)]))
       const escaped = nodes.filter((n) => { const g = n.group && frames.get(n.group); return g && (n.x < g.x - 1 || n.y < g.y - 1 || n.x + n.w > g.x + g.w + 1 || n.y + n.h > g.y + g.h + 1) }).map((n) => n.id)
       const byId = new Map(nodes.map((n) => [n.id, n]))
       const pts = (g) => ((g.querySelector("[data-line]")?.getAttribute("d") ?? "").match(/-?[\d.]+/g) ?? []).map(Number).reduce((a, v, i) => (i % 2 ? (a[a.length - 1].y = v, a) : [...a, { x: v, y: 0 }]), [])
-      // ユースケース(楕円)は、楕円の縁の上なら縁にある(狭い列では、線を楕円の左右の端に上下に並べて入れる)
-      const onOval = (p, n) => n?.oval && Math.abs(Math.hypot((p.x - n.x - n.w / 2) / (n.w / 2), (p.y - n.y - n.h / 2) / (n.h / 2)) - 1) < 0.06
-      const onEdge = (p, n) => onOval(p, n) || n && p.x >= n.x - 3 && p.x <= n.x + n.w + 3 && p.y >= n.y - 3 && p.y <= n.y + n.h + 3 && (Math.abs(p.x - n.x) < 3 || Math.abs(p.x - n.x - n.w) < 3 || Math.abs(p.y - n.y) < 3 || Math.abs(p.y - n.y - n.h) < 3 || n.h < 40)
+      const onEdge = (p, n) => n && p.x >= n.x - 3 && p.x <= n.x + n.w + 3 && p.y >= n.y - 3 && p.y <= n.y + n.h + 3 && (Math.abs(p.x - n.x) < 3 || Math.abs(p.x - n.x - n.w) < 3 || Math.abs(p.y - n.y) < 3 || Math.abs(p.y - n.y - n.h) < 3 || n.h < 40)
       const edges = [...view.querySelectorAll("g[data-edge]")].map((g) => ({ ...g.dataset, pts: pts(g), dash: g.querySelector("[data-line]")?.getAttribute("stroke-dasharray") ?? "" }))
       const loose = edges.filter((e) => e.pts.length && !(onEdge(e.pts[0], byId.get(e.from)) || onEdge(e.pts[0], byId.get(e.to))) ).map((e) => `${e.from}→${e.to}`)
       // 線が途中の箱を横切らない(両端の箱は除く)
@@ -5348,8 +5304,7 @@ const checkBoxDiagrams = async ([width, scheme]) => {
         }
       }
       // 線が大きく回り込まない: 両端の箱の囲み(集約)の外を通る部分の長さが、その部分の端どうしを縦横にまっすぐ結ぶ長さを 35rem 以上超えない
-      // (囲みの中ではルートの横から縁の通り道を通るので、そこは数えない。線の中ほどの札の列へ寄る分の折れは残るので、段を飛んで回り込む線だけを捕まえる。
-      // 狭い列(800)の要求図は箱が1段に2つしか入らず、札付きの線が段を1つ飛ぶ所が残る(〜33rem)。それより大きく回り込む線を捕まえる)
+      // (囲みの中ではルートの横から縁の通り道を通るので、そこは数えない。線の中ほどの札の列へ寄る分の折れは残るので、段を飛んで回り込む線だけを捕まえる)
       const inside = (p, g) => g && p.x > g.x + 1 && p.x < g.x + g.w - 1 && p.y > g.y + 1 && p.y < g.y + g.h - 1
       const detour = []
       for (const e of edges) {
@@ -5381,14 +5336,12 @@ const checkBoxDiagrams = async ([width, scheme]) => {
         if (ov > 80) bundles.push(`${whole[s.k].name}|${whole[t.k].name}`)
       }
       // 縁を走る線: 両端の間の区間(最初と最後の区間は除く。端の箱へまっすぐ入る所は縁を走っても行き先がわかる)が、その区間の範囲にかかる
-      // ほかの箱のどれよりも外側を通り、その箱の並びに沿って 12rem 以上走る所。ほかの箱は両端の箱と、クラス図なら両端の集約の中の箱を除いたもの
-      // (ユースケース図の境界はどの楕円も入るので除かない)。回り込みの長さでは、進む向きに沿って図の縁を下る線は捕まらない
+      // ほかの箱のどれよりも外側を通り、その箱の並びに沿って 12rem 以上走る所。ほかの箱は、両端の箱と両端の集約の中の箱を除いたもの。
+      // 回り込みの長さでは、進む向きに沿って図の縁を下る線は捕まらない
       const rim = []
-      const sealed = root.dataset.diagram === "model"
-      // 要件図とアクティビティ図(レーンをまたぐ線は、ほかのレーンの手順の外を通るのがふつう)は見ない
-      for (const e of ["model", "usecase"].includes(root.dataset.diagram) ? edges : []) {
+      for (const e of edges) {
         const own = new Set([e.from, e.to])
-        if (sealed) for (const n of nodes) if (n.group && [byId.get(e.from)?.group, byId.get(e.to)?.group].includes(n.group)) own.add(n.id)
+        for (const n of nodes) if (n.group && [byId.get(e.from)?.group, byId.get(e.to)?.group].includes(n.group)) own.add(n.id)
         for (let i = 2; i < e.pts.length - 1; i++) {
           const a = e.pts[i - 1], b = e.pts[i]
           const v = Math.abs(a.x - b.x) < 0.5
@@ -5401,36 +5354,24 @@ const checkBoxDiagrams = async ([width, scheme]) => {
           if (outer && along >= 192) rim.push(`${e.from}→${e.to}(${Math.round(along)}px)`)
         }
       }
-      // ユースケース図のアクターが、境界の左右にあるか(本文の列でもアクターを左右の列に並べる。狭い列ではユースケースを境界の中に1列に積む)
-      const sys = frames.get("system")
-      const sides = sys ? nodes.filter((n) => !n.group).every((n) => n.x + n.w <= sys.x || n.x >= sys.x + sys.w) : false
-      // 分岐(decision)の枝が、出口を分けて出るか(1本の横の線を共有すると、どの条件の札がどの枝のものか読めない)
-      const shared = [...view.querySelectorAll('[data-act-kind="decision"]')].filter((d) => {
-        const starts = edges.filter((e) => e.from === d.dataset.node && e.pts.length > 1).map((e) => `${Math.round(e.pts[0].x)},${Math.round(e.pts[0].y)}:${Math.round(e.pts[1].x)},${Math.round(e.pts[1].y)}`)
-        return new Set(starts).size < starts.length
-      }).map((d) => d.dataset.node)
-      return { scale, wide: view.offsetWidth * scale > frame.width + 1, overlap, outside, escaped, loose, cross, detour, whole, bundles, rim, sides, shared, edges: edges.map(({ pts, ...e }) => e) }
+      return { scale, wide: view.offsetWidth * scale > frame.width + 1, overlap, outside, escaped, loose, cross, detour, whole, bundles, rim, edges: edges.map(({ pts, ...e }) => e) }
     }, id)
     if (r.scale !== 1) fail(`${id} が最初から縮めて出る(scale ${r.scale})`)
     if (r.wide) fail(`${id} が列の幅をはみ出す`)
     if (r.overlap.length) fail(`${id} の箱が重なる: ${r.overlap.slice(0, 3).join(", ")}`)
     if (r.outside.length) fail(`${id} の箱が図の外に出る: ${r.outside.slice(0, 3).join(", ")}`)
-    if (r.escaped.length) fail(`${id} の箱が囲み・レーンから出る: ${r.escaped.slice(0, 3).join(", ")}`)
+    if (r.escaped.length) fail(`${id} の箱が囲みから出る: ${r.escaped.slice(0, 3).join(", ")}`)
     if (r.loose.length) fail(`${id} の線の端が箱の縁にない: ${r.loose.slice(0, 3).join(", ")}`)
     if (r.cross.length) fail(`${id} の線が途中の箱を横切る: ${r.cross.slice(0, 3).join(", ")}`)
     if (r.detour.length) fail(`${id} の線が回り込む: ${r.detour.slice(0, 3).join(", ")}`)
     if (r.rim.length) fail(`${id} の線が図の縁を走る: ${r.rim.slice(0, 3).join(", ")}`)
-    if (id === "checkout-usecases" && !r.sides) fail(`${id} のアクターが境界の左右に並ばない(本文の列で縦に積んでいる)`)
-    if (id === "checkout-flow" && r.shared.length) fail(`${id} の分岐の枝が出口を共有する: ${r.shared.join(", ")}`)
-    if (id === "order-domain" || id === "reserve-domain") {
-      // クラス図は、囲みの中も含めた線全体の回り込み(端どうしを縦横にまっすぐ結ぶより長い分)を 25rem までにし、線どうしを束にしない。
-      // 相手との距離に比べた割合ではなく長さで見るのは、狭い列(800)では部品を2段に積み、2段目の部品への近い線が1段目の部品の脇を回る分
-      // (〜20rem、距離の8割ほど)が残るため。集約ルートから囲みの縁を伝って遠くの箱へ回り込む線(〜28rem 以上)を捕まえる。
-      // 進む向きに沿って囲みの外側を長く下る線(狭い列で、ルートの左右から下の箱へ向かう線)は回り込みが小さいので、縁を走る線の確かめで捕まえる
-      const far = r.whole.filter((e) => e.extra > 400).map((e) => `${e.name}(${Math.round(e.extra)}px)`)
-      if (far.length) fail(`${id} の線が回り込む: ${far.slice(0, 3).join(", ")}`)
-      if (r.bundles.length) fail(`${id} の線が束になって並ぶ: ${r.bundles.slice(0, 3).join(", ")}`)
-    }
+    // クラス図は、囲みの中も含めた線全体の回り込み(端どうしを縦横にまっすぐ結ぶより長い分)を 25rem までにし、線どうしを束にしない。
+    // 相手との距離に比べた割合ではなく長さで見るのは、狭い列(800)では部品を2段に積み、2段目の部品への近い線が1段目の部品の脇を回る分
+    // (〜20rem、距離の8割ほど)が残るため。集約ルートから囲みの縁を伝って遠くの箱へ回り込む線(〜28rem 以上)を捕まえる。
+    // 進む向きに沿って囲みの外側を長く下る線(狭い列で、ルートの左右から下の箱へ向かう線)は回り込みが小さいので、縁を走る線の確かめで捕まえる
+    const far = r.whole.filter((e) => e.extra > 400).map((e) => `${e.name}(${Math.round(e.extra)}px)`)
+    if (far.length) fail(`${id} の線が回り込む: ${far.slice(0, 3).join(", ")}`)
+    if (r.bundles.length) fail(`${id} の線が束になって並ぶ: ${r.bundles.slice(0, 3).join(", ")}`)
     if (id === "order-domain") {
       const want = { inherits: ["end", "triangle"], implements: ["end", "triangle"], composition: ["start", "diamond-filled"], aggregation: ["start", "diamond"] }
       for (const e of r.edges) {
@@ -5440,29 +5381,25 @@ const checkBoxDiagrams = async ([width, scheme]) => {
       }
       for (const k of Object.keys(want)) if (!r.edges.some((e) => e.kind === k)) fail(`クラス図に ${k} の線が見つからない`)
     }
-    if (id === "checkout-flow") {
-      const forks = await page.evaluate(() => [...document.querySelectorAll('main [data-ref="checkout-flow"] [data-act-kind="fork"]')].map((n) => document.querySelectorAll(`main [data-ref="checkout-flow"] g[data-edge][data-from="${n.dataset.node}"]`).length))
-      if (!forks.length || forks.some((c) => c < 2)) fail(`並列の始まり(fork)から2本以上の線が出ない(${forks.join(",")})`)
-    }
   }
-  // 図(view)を添付した箱(クラス図の箱・アクティビティ図の手順)には、押せる印が付く
-  for (const [id, v] of [["order-domain", "V-11"], ["checkout-flow", "V-12"]])
+  // 図(view)を添付した箱には、押せる印が付く
+  for (const [id, v] of [["order-domain", "V-11"]])
     if (!(await page.locator(`main [data-ref="${id}"] [data-attach="${v}"]`).count())) fail(`${id} の箱に、添付した図 ${v} の印がない`)
-  // 図の中の文字(属性名・要件の文・手順)は検索で引ける
+  // 図の中の文字(属性名)は検索で引ける
   const key = process.platform === "darwin" ? "Meta+k" : "Control+k"
-  for (const w of ["couponCode", "二重決済の防止", "在庫を引き当てる"]) {
+  for (const w of ["couponCode"]) {
     await page.keyboard.press(key)
     await page.locator("[cmdk-input]").fill(w)
     if (!(await until(() => page.evaluate(() => document.querySelectorAll("[cmdk-item]:not([data-value='act:copy'])").length > 0), 2000))) fail(`「${w}」を検索しても見つからない`)
     await page.keyboard.press("Escape")
   }
-  // [[checkout-flow]] の札を押すと、その図へ移る
+  // [[reserve-domain]] の札を押すと、その図へ移る
   await page.evaluate(() => document.querySelector("main").scrollTo(0, 0))
-  const chip = page.locator('main article button[data-copy="checkout-flow"]').first()
+  const chip = page.locator('main article button[data-copy="reserve-domain"]').first()
   if (await chip.count()) {
     await chip.click()
-    if (!(await until(() => page.evaluate(() => { const b = document.querySelector('main [data-ref="checkout-flow"]')?.getBoundingClientRect(); return !!b && b.top < innerHeight && b.bottom > 0 })))) fail("[[checkout-flow]] の札を押しても図へ移らない")
-  } else fail("[[checkout-flow]] の札が見つからない")
+    if (!(await until(() => page.evaluate(() => { const b = document.querySelector('main [data-ref="reserve-domain"]')?.getBoundingClientRect(); return !!b && b.top < innerHeight && b.bottom > 0 })))) fail("[[reserve-domain]] の札を押しても図へ移らない")
+  } else fail("[[reserve-domain]] の札が見つからない")
   // 大きく見る: 開くと図が出る
   const box = page.locator('main [data-ref="order-domain"]')
   await box.scrollIntoViewIfNeeded()

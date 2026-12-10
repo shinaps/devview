@@ -23,9 +23,7 @@ import { LineChart, Trace } from "./Charts"
 import { Timeline } from "./Timeline"
 import { Gantt } from "./Gantt"
 import { Journey } from "./Journey"
-import { Kanban } from "./Kanban"
 import { GitGraph } from "./GitGraph"
-import { Timing } from "./Timing"
 import { docNameColors, Figure } from "./figures"
 import { NameColorProvider } from "./figures/common"
 import { BucketCard, TableCard } from "./Data"
@@ -311,22 +309,10 @@ function Block({ block: b, headIds }: { block: DocBlock; headIds: string[] }) {
           <Journey journey={b.journey} />
         </Part>
       )
-    case "kanban":
-      return (
-        <Part name="kanban" label="かんばん" className="leading-normal">
-          <Kanban kanban={b.kanban} />
-        </Part>
-      )
     case "gitgraph":
       return (
         <Part name="gitgraph" label="ブランチ図" className="leading-normal">
           <GitGraph git={b.git} />
-        </Part>
-      )
-    case "timing":
-      return (
-        <Part name="timing" label="タイミング図" className="leading-normal">
-          <Timing timing={b.timing} />
         </Part>
       )
     case "embed":
@@ -395,10 +381,7 @@ function Embed({ id }: { id: string }) {
     case "question":
       return <QuestionCard id={id} />
     case "model":
-    case "usecase":
-    case "requirement":
-    case "activity":
-      return <BoxDiagram id={id} kind={ref.kind} />
+      return <BoxDiagram id={id} />
   }
 }
 

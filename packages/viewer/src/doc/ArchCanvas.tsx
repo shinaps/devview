@@ -45,7 +45,7 @@ const PHRASE_TAIL = (prev: string, c: string) => (/[0-9]$/.test(prev) && /^[\u00
  * 文字を折り返してよい位置で区切る。区切りの中では折らない。
  * 英数字は空白と「/」「.」「-」などの後だけ、日本語は語の切れ目(Intl.Segmenter)で区切る(1文字ずつ折ると「クライアン / ト」のように語が割れる)
  */
-export function chunks(text: string): string[] {
+function chunks(text: string): string[] {
   segmenter ??= typeof Intl !== "undefined" && "Segmenter" in Intl ? new Intl.Segmenter("ja", { granularity: "word" }) : null
   const raw: string[] = []
   for (const run of text.match(/\s+|[\x21-\x7e]+|[^\s\x21-\x7e]+/gu) ?? []) {

@@ -14,11 +14,11 @@ const out = resolve(i >= 0 ? process.argv[i + 1] : "devview-catalog.html")
 const spec = JSON.parse(readFileSync(join(root, "examples/cloudflare-upload.json"), "utf8"))
 // ER図の見本には、テーブルの多い EC(マルチテナントの SaaS)のデータを足す(写真のアップロードのテーブルだけでは、複雑な図が読めるかを見せられない)
 spec.data.tables.push(...JSON.parse(readFileSync(join(root, "catalog/shop-tables.json"), "utf8")).tables)
-// 箱と線の図(クラス図・オブジェクト図・ユースケース図・要件図・アクティビティ図)の見本は、smoke の材料(scripts/fixtures/box-diagrams)のデータを借りる
+// 箱と線の図(クラス図)の見本は、smoke の材料(scripts/fixtures/box-diagrams)のデータを借りる
 const boxes = JSON.parse(readFileSync(join(root, "scripts/fixtures/box-diagrams.json"), "utf8"))
 // smoke だけで確かめる図(配置の確かめ用のクラス図など)は、カタログに置かないので借りない
 const shown = readFileSync(join(root, "catalog/parts.md"), "utf8")
-for (const k of ["models", "usecases", "requirements", "activities"]) spec[k] = [...(spec[k] ?? []), ...boxes[k].filter((x: { id: string }) => shown.includes(`devview ${x.id}`))]
+spec.models = [...(spec.models ?? []), ...boxes.models.filter((x: { id: string }) => shown.includes(`devview ${x.id}`))]
 // 未決事項の決める人・期限・推す理由の見本は、サンプルのデータを変えずにカタログでだけ足す
 Object.assign(spec.questions.find((q: { id: string }) => q.id === "Q-1"), { owner: "PM", due: "2026-12-20", reason: "iPhone の利用者が多く、書き出し直しの手間で投稿をやめる人を減らしたいため。" })
 // 案を数で比べる表(metrics と案の values)の見本も、カタログでだけ足す
@@ -193,24 +193,6 @@ spec.flows.push({
     { from: "api", to: "db", label: "期限切れの送りかけを探す", timer: "毎日 03:00" },
     { from: "api", to: "files", label: "送りかけの写真を消す" },
     { from: "api", to: "api", label: "消せなかった分をやり直す", timer: "5分たったら" },
-  ],
-})
-spec.activities.push({
-  id: "payment-wait",
-  lanes: [{ id: "order", name: "注文サービス" }],
-  nodes: [
-    { id: "s", kind: "start", lane: "order" },
-    { id: "wait", kind: "decision", label: "支払いを待つ", lane: "order" },
-    { id: "ship", label: "発送を頼む", lane: "order" },
-    { id: "cancel", label: "注文を取り消す", lane: "order" },
-    { id: "e", kind: "end", lane: "order" },
-  ],
-  edges: [
-    { from: "s", to: "wait" },
-    { from: "wait", to: "ship", label: "支払われた" },
-    { from: "wait", to: "cancel", timer: "30分たったら" },
-    { from: "ship", to: "e" },
-    { from: "cancel", to: "e" },
   ],
 })
 const stageUsers = (cols: object[]) => [{ store: "db", name: "users", columns: [{ name: "id", type: "TEXT", key: "PK" }, ...cols] }]
