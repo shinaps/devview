@@ -1409,7 +1409,8 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
           if (!(w2 > w1)) throw new Error(`再生中にバーが伸びない(${w1} → ${w2})`)
           // いまの場面の説明が、線(自分自身への手順はその部品)のそばの吹き出しに出る
           // 吹き出しは図の描き直しのあとに置かれるので、出るまで待つ(偽の時計は止めていないので、待つ間も実時間で進む)
-          const told = await until(async () => (await flow.locator("[data-bubble]").first().innerText({ timeout: 500 })).includes(":"), 5000)
+          // 説明のない1つだけの手順の場面は吹き出しを出さず、再生の操作の読み上げ専用の文(data-step-live)で伝える
+          const told = await until(async () => (await flow.locator("[data-bubble]").first().innerText({ timeout: 500 }).catch(() => "")).includes(":") || !!(await flow.locator("[data-step-live]").textContent().catch(() => "")), 5000)
           // 吹き出しが出ないのは線が消えたままのときが多いので、先に線とゾーンを見て、原因に近いほうで落とす
           const gone = await flow.evaluate(() => (window.edgesWatch?.disconnect(), window.edgesGone))
           if (gone) throw new Error(`再生で場面が変わったときに、図の線がすべて消えたかゾーンが隠れた(${gone})`)
@@ -3435,8 +3436,8 @@ const checkDecide = async () => {
   const left = await text(er.locator('[data-cell="before:role"]'))
   const right = await text(er.locator('[data-cell="after:role"]'))
   if (!left.includes("is_admin") || left.includes("role")) fail(`名前を変えた列の変更前が前の名前で出ない(${left})`)
-  // 変更後の側は今の名前で、横に前の名前を「← is_admin」と添える(左右に並ぶだけだと削除と追加に見える)
-  if (!right.includes("role") || right.replace("← is_admin", "").includes("is_admin") || !right.includes("← is_admin")) fail(`名前を変えた列の変更後が「今の名前 ← 前の名前」で出ない(${right})`)
+  // 変更後の側は今の名前だけ(前の名前は同じ行の変更前の側に出ているので添えない)。同じ列の改名であることは1行の ~ で読む
+  if (!right.includes("role") || right.includes("is_admin")) fail(`名前を変えた列の変更後が今の名前だけで出ない(${right})`)
   if (!(await er.locator('[data-renamed="before"] [data-changed="name"]').count())) fail("名前を変えた列の名前が強調されない")
   await ctx.close()
 }
@@ -4160,8 +4161,8 @@ const checkFlowBranch = async () => {
       }, 5000)
       const bad = await flow.evaluate((f) => {
         const b = f.querySelector("[data-bubble] > div")
-        // 吹き出しが出ること自体は再生の確かめ(flow play)が見る。ここでは出ている吹き出しの文だけを見る
-        if (!b) return `吹き出しがない(光っている手順 ${[...f.querySelectorAll(".react-flow__edgelabel-renderer > [data-on], .react-flow [data-loop][data-on]")].map((e) => e.getAttribute("data-step") ?? e.getAttribute("data-loop")).join(" ")} / 指の下 ${f.querySelectorAll(".react-flow__node:hover, .react-flow__edgelabel-renderer > :hover, .react-flow__edge:hover").length})`
+        // 説明も添付もない1つだけの手順の場面は、吹き出しを出さない(ラベルと同じことを繰り返すだけなので)。ここでは出ている吹き出しの文だけを見る
+        if (!b) return null
         const said = b.innerText
         const notes = [...f.querySelectorAll(".react-flow [data-note]")].map((e) => e.textContent.trim()).filter((t) => t.length >= 8)
         const dup = notes.find((t) => said.includes(t))
@@ -4178,9 +4179,11 @@ const checkFlowBranch = async () => {
         }
         return ""
       })
-      if (bad) fail(`${await card.getAttribute("data-ref")} の手順 ${k + 1} の吹き出し: ${bad}`)
+      if (bad === null) quietScenes++
+      else if (bad) fail(`${await card.getAttribute("data-ref")} の手順 ${k + 1} の吹き出し: ${bad}`)
     }
   }
+  let quietScenes = 0
 
   await page.goto(base + "ratelimit.html")
   await settle()
@@ -4235,6 +4238,7 @@ const checkFlowBranch = async () => {
   await settle()
   for (const m of await props()) fail(`recsys: ${m}`)
   for (const id of ["F-2", "F-3"]) await scenes(page.locator(`main section[data-ref="${id}"]`))
+  if (!quietScenes) fail("説明のない1つだけの手順の場面でも、ラベルと同じことを繰り返す吹き出しが出る")
   await ctx.close()
 }
 
@@ -4459,7 +4463,8 @@ const checkSaga = async () => {
   if (r.tall.length) fail(`文の中のチップが行より高い(${r.tall.join(", ")})`)
   if (r.broken.length) fail(`表の識別子が途中で折れるか、セルからはみ出す(${r.broken.join(", ")})`)
   if (new Set(r.tops.map((t) => t.split(":").pop())).size > 1) fail(`節の見出しの上の余白がそろわない(${r.tops.join(" / ")})`)
-  if (!r.renamed.includes("← is_confirmed") || !r.renamedFits) fail(`ER図で名前を変えた列の横に前の名前が出ないか、切れる(${r.renamed})`)
+  // 左右に分けた箱では、前の名前は同じ行の変更前の側に出ているので、今の側に「← 前の名前」を重ねて添えない
+  if (r.renamed) fail(`ER図の左右に分けた箱で、今の側にも前の名前が出る(${r.renamed})`)
   if (r.atLine.join() !== "1:false,0:true") fail(`差分の見出しの行番号の行が強調されないか、外なのに知らせない(${r.atLine.join()})`)
 
   // 構成図と手順図の部品の影響の札を押すと、その影響のカードへ移る(実際のマウスで、最初の ID の文字の上を押す。要素の click() だと、押せない札でも通る)

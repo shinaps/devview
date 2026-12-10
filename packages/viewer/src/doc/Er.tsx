@@ -120,11 +120,6 @@ const def = (c: Pick<Column, "name" | "type" | "key" | "ref" | "null">): Def => 
 const beforeDef = (c: Column) => def({ ...c, ...c.before, name: c.renamedFrom ?? c.before?.name ?? c.name })
 /** 行の印。`~` は両側にある列の変更(型・NULL・名前など)で、削除と追加の組に見えないよう両側を橙にする(クラス図の変更の印と同じ) */
 type Kind = "-" | "+" | "~" | " "
-/** 名前を変えた列(変更前の名前が今と違う)。左右の箱では、変更後の側の名前の横に前の名前を出す */
-const renamedCol = (c: Column) => c.change === "modified" && !!c.renamedFrom && c.renamedFrom !== c.name
-const renamedText = (c: Column) => `← ${c.renamedFrom}`
-/** 名前と前の名前の間 */
-const RENAMED_GAP = rem(0.375)
 /** 列名と、状態遷移図へ移る札の間(ml-1.5) */
 const MARK_GAP = rem(0.375)
 /** 列の行の左右。同じ列は同じ行に、片側にしかない列の反対側は空き行にする(ファイルの差分の左右表示と同じ)。両側にあって定義が違う列は変更の行 */
@@ -187,8 +182,8 @@ async function layout(tables: Table[], rels: Rel[], aim: Plan, stores: Map<strin
       const retW = t.retention ? rem(1.25) + textWidth(`保持期限 ${plain(t.retention)}`, FONT.fine, 400) : 0
       // 索引の行: 札・列の並び・ピル(新規・削除など)
       const idxW = Math.max(0, ...t.indexes.map((x) => textWidth(indexKind(x), FONT.fine, 600, true) + GAP / 2 + textWidth(indexText(x), FONT.fine, 400, true) + (x.change ? GAP / 2 + pillWidth(x.change) : 0)))
-      const store = stores.get(t.store) ?? t.store
-      const head = PAD * 2 + ICON + textWidth(t.name, FONT.base, 600) + GAP + textWidth(store, FONT.fine, 400) + (t.change ? pillWidth(t.change) + GAP : 0)
+      const store = stores.size > 1 ? (stores.get(t.store) ?? t.store) : ""
+      const head = PAD * 2 + (store ? ICON : 0) + textWidth(t.name, FONT.base, 600) + (store ? GAP + textWidth(store, FONT.fine, 400) : 0) + (shownChange(t) ? pillWidth(shownChange(t)!) + GAP : 0)
       const info = (w: number) => Math.min(DESC_MAX, Math.max(w, 0)) + PAD * 2
       let keyW: number, nameW: number, w: number, descX: number
       let sp: Split | undefined = undefined
@@ -200,8 +195,6 @@ async function layout(tables: Table[], rels: Rel[], aim: Plan, stores: Map<strin
         nameW = Math.max(
           0,
           ...defs.map((d) => textWidth(d.name, FONT.sm, 500, true) + rem(0.25)),
-          // 名前を変えた列は、今の側の名前の横に前の名前(← is_confirmed)を出すので、その分も入れる
-          ...t.columns.filter(renamedCol).map((c) => textWidth(c.name, FONT.sm, 500, true) + RENAMED_GAP + textWidth(renamedText(c), FONT.fine, 400, true) + rem(0.25)),
           // 状態遷移図へ移る札は、今の側の名前の後ろに出す
           ...t.columns.filter((c) => states.has(`${t.name}.${c.name}`)).map((c) => textWidth(c.name, FONT.sm, 500, true) + MARK_GAP + statesMarkWidth() + rem(0.25)),
         )
@@ -723,9 +716,15 @@ function ColumnDesc({ c, x }: { c: Column; x: number }) {
  */
 type Hover = string | null
 
-function TableBox({ b, dim, onHover }: { b: Box; dim: boolean; onHover: (h: Hover) => void }) {
+/**
+ * 見出しのピルの変更の区分。テーブルに書いた区分がなくても、列が1つでも変わっていれば「変更」にする(列を改名しただけのテーブルにも付け、
+ * 列を変えたテーブルどうしでピルの付き方をそろえる)
+ */
+const shownChange = (t: Table): ChangeKind | undefined => t.change ?? (t.columns.some((c) => c.change) ? "modified" : undefined)
+
+function TableBox({ b, dim, many, onHover }: { b: Box; dim: boolean; many: boolean; onHover: (h: Hover) => void }) {
   const { t } = b
-  const tc = t.change
+  const tc = shownChange(t)
   const { model } = useSpecData()
   const composite = primaryKey(t).length > 1
   return (
@@ -733,7 +732,7 @@ function TableBox({ b, dim, onHover }: { b: Box; dim: boolean; onHover: (h: Hove
       data-copy={t.name}
       data-split={b.split ? "" : undefined}
       data-col-change={t.columns.some((c) => c.change) ? "" : undefined}
-      data-table-change={tc}
+      data-table-change={t.change}
       onPointerOver={(e) => {
         const col = (e.target as HTMLElement).closest<HTMLElement>("[data-col]")?.dataset.col
         onHover(col ? `c:${t.name}.${col}` : `t:${t.name}`)
@@ -748,12 +747,15 @@ function TableBox({ b, dim, onHover }: { b: Box; dim: boolean; onHover: (h: Hove
       style={{ left: b.x, top: b.y, width: b.w, height: b.h }}
     >
       <div className="flex items-center gap-2 border-b border-line bg-soft" style={{ height: HEAD, paddingInline: PAD }}>
-        <StoreMark store={t.store} />
+        {/* 置き場所(BigQuery のデータセットなど)。同じ名前のテーブルが層ごとにあっても、どこの表か分かるように。
+            全部のテーブルが同じ置き場所なら、どの箱にも同じアイコンと名前が並ぶだけなので出さない */}
+        {many && <StoreMark store={t.store} />}
         <span className={cn("min-w-0 text-base font-semibold whitespace-nowrap", tc === "removed" && STRUCK)}>{t.name}</span>
-        {/* 置き場所(BigQuery のデータセットなど)。同じ名前のテーブルが層ごとにあっても、どこの表か分かるように */}
-        <span data-store className="min-w-0 text-fine whitespace-nowrap text-muted-foreground" style={{ marginLeft: GAP - rem(0.5) }}>
-          {model.components.get(t.store)?.name ?? t.store}
-        </span>
+        {many && (
+          <span data-store className="min-w-0 text-fine whitespace-nowrap text-muted-foreground" style={{ marginLeft: GAP - rem(0.5) }}>
+            {model.components.get(t.store)?.name ?? t.store}
+          </span>
+        )}
         {tc && <Change change={tc} className="ml-auto" />}
       </div>
       {b.info > 0 && (
@@ -874,13 +876,8 @@ function SplitRows({ t, s, descX }: { t: Table; s: Split; descX: number }) {
             className="flex-none text-sm font-medium text-ink"
             style={{ width: s.nameW }}
           >
+            {/* 前の名前は同じ行の変更前の側に出ているので、今の側に添えない(同じ名前が2度並ぶ)。同じ列の改名であることは、1行の ~ と両側の名前の強調で読む */}
             {words("name")}
-            {/* 左に前の名前・右に今の名前が並ぶだけだと、削除と追加に見える。指を置かなくても名前の変更と読めるよう、今の側に前の名前を添える */}
-            {side === "after" && renamedCol(c) && (
-              <span data-renamed-from className="text-fine font-normal text-muted-foreground" style={{ marginLeft: RENAMED_GAP }}>
-                {renamedText(c)}
-              </span>
-            )}
             {side === "after" && marked.has(`${t.name}.${c.name}`) && <StatesMark column={`${t.name}.${c.name}`} className="ml-1.5 align-[1px]" />}
           </span>
           <span className="flex-none text-sm text-muted-foreground">{words("type")}</span>
@@ -904,6 +901,7 @@ function SplitRows({ t, s, descX }: { t: Table; s: Split; descX: number }) {
 
 /** テーブルの箱と線を、配置で決めた位置に描く */
 function ErCanvas({ laid, rels, hover, setHover }: { laid: Laid; rels: Rel[]; hover: Hover; setHover: (h: Hover) => void }) {
+  const many = new Set([...laid.boxes.values()].map((b) => b.t.store)).size > 1
   // 線が入る列(参照先の列。書いていなければ主キー)
   const target = (r: Rel) => {
     const t = laid.boxes.get(r.to)?.t
@@ -966,7 +964,7 @@ function ErCanvas({ laid, rels, hover, setHover }: { laid: Laid; rels: Rel[]; ho
         ))}
       </svg>
       {[...laid.boxes.values()].map((b) => (
-        <TableBox key={b.t.name} b={b} dim={hover !== null && !near.has(b.t.name)} onHover={setHover} />
+        <TableBox key={b.t.name} b={b} many={many} dim={hover !== null && !near.has(b.t.name)} onHover={setHover} />
       ))}
     </div>
   )
