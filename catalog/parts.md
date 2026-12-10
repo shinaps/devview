@@ -1442,6 +1442,158 @@ tRPC・GraphQL・gRPC のような手続き名で呼ぶ API は、`method` に `
 ```
 `````
 
+## 箱と線の図
+
+クラス図・ドメインモデル・オブジェクト図(`models`)、ユースケース図(`usecases`)、要件図(`requirements`)、アクティビティ図の泳ぎ線(`activities`)は、データに図を1つの要素として書き、文書に `devview` の囲みで図の ID を書いて置きます。図の中の箱の ID(クラス名・要件の番号・手順の名前)は図の中だけの名前で、文書の `[[ID]]` とは重なりません。どの図も列の幅に入る向きと並びを選んで縦に伸び、最初の表示では縮めません。箱に指を置くと、その箱の線とつながる箱だけが強調されます。図の中の文字は検索で引けます。
+
+### クラス図・ドメインモデル
+
+箱は種類の色付きの印(`C` クラス・`I` インターフェース・`A` 抽象・`E` 列挙・`R` 集約ルート・`En` エンティティ・`V` 値オブジェクト)と名前、ステレオタイプ(«interface» など)の見出しの下に、説明・属性・メソッドの区画が並びます。抽象クラスの名前は斜体です。関係は UML の形で描きます: 継承は白抜きの三角、実装は破線と白抜きの三角、合成は黒い菱形、集約は白い菱形(菱形は全体の側)、関連は矢印、依存は破線の矢印。多重度(`fromMult`・`toMult`)は線の両端に、関係の名前(`label`)は線の中ほどに出ます。継承・実装は親が上(横に並べたときは左)に来ます。集約ルート(`kind: "aggregate"`)と、`in` でそのルートを指したエンティティ・値オブジェクトは、橙の破線の「集約」の囲みに入ります。箱・属性・メソッド・関係に `change` を書くと ER 図と同じ色になります: 新規の箱は緑の縁と「新規」、削除の箱は赤い破線の縁と取り消し線、新規の属性は緑の地と `+`、削除の属性は赤の地と取り消し線、変更の属性は `before` に書いた前の語を取り消し線で添えて今の語を強調します(`total: int Money`)。関係の変更は線の色(新規は緑・変更は橙・削除は赤の細かい点線)で、変えた多重度は「`*` → `0..1`」と出ます。
+
+```devview order-domain
+```
+
+````markdown
+```devview order-domain
+```
+````
+
+```json
+{
+  "models": [
+    {
+      "id": "order-domain",
+      "title": "注文の集約と決済",
+      "boxes": [
+        { "id": "Order", "kind": "aggregate", "desc": "1件の注文。", "attrs": [{ "name": "total", "type": "Money", "vis": "-", "change": "modified", "before": { "type": "int" } }], "methods": [{ "name": "place()", "type": "void", "vis": "+" }] },
+        { "id": "OrderLine", "kind": "entity", "in": "Order", "attrs": [{ "name": "qty", "type": "int" }] },
+        { "id": "PaymentGateway", "kind": "interface", "methods": [{ "name": "charge(order)", "type": "PaymentResult" }] },
+        { "id": "StripeGateway" }
+      ],
+      "relations": [
+        { "from": "Order", "to": "OrderLine", "kind": "composition", "fromMult": "1", "toMult": "1..*" },
+        { "from": "Order", "to": "PaymentGateway", "kind": "dependency", "label": "支払う" },
+        { "from": "StripeGateway", "to": "PaymentGateway", "kind": "implements" }
+      ]
+    }
+  ]
+}
+```
+
+### オブジェクト図
+
+同じ `models` に、`kind: "object"` の箱でインスタンスを書きます。見出しは「名前: クラス」(`of` にクラス)に下線、属性は `value` を書いて「名前 = 値」で出ます。インスタンスどうしのつながり(リンク)は印のない線で描きます。
+
+```devview order-sample
+```
+
+````markdown
+```devview order-sample
+```
+````
+
+```json
+{ "id": "o1", "kind": "object", "of": "Order", "attrs": [{ "name": "status", "value": "PLACED" }] }
+```
+
+### ユースケース図
+
+アクターは人の形で、ユースケースは楕円で描き、`system` を書くとユースケースをシステム境界で囲みます。アクターとユースケースの関連(`association`)は印のない線、`include` と `extend` は破線の矢印に «include»・«extend» の札、汎化(`generalization`)は白抜きの三角です。線を「ユースケース → アクター」とだけ書いたアクター(支払いサービスなど、呼ばれる側)は反対側に置かれます。
+
+```devview checkout-usecases
+```
+
+````markdown
+```devview checkout-usecases
+```
+````
+
+```json
+{
+  "usecases": [
+    {
+      "id": "checkout-usecases",
+      "system": "EC サイト",
+      "actors": [{ "id": "buyer", "name": "購入者" }, { "id": "psp", "name": "決済サービス" }],
+      "cases": [{ "id": "order", "name": "注文する" }, { "id": "pay", "name": "支払う" }, { "id": "coupon", "name": "クーポンを使う", "change": "new" }],
+      "links": [
+        { "from": "buyer", "to": "order" },
+        { "from": "order", "to": "pay", "kind": "include" },
+        { "from": "coupon", "to": "order", "kind": "extend" },
+        { "from": "pay", "to": "psp" }
+      ]
+    }
+  ]
+}
+```
+
+### 要件図
+
+要件は、種類のステレオタイプ(«performanceRequirement» など)・番号・名前の見出しの下に、文(折り返して全部出ます)とリスク(高は赤・中は橙)・検証方法が並ぶ箱です。満たす・検証する要素(`elements`)は «element» の箱です。関係は破線の矢印に «satisfy»・«verify»・«deriveReqt»・«refine»・«trace»・«copy» の札、含む(`contains`)は含む側に丸に十字の印の線です。満たされる要件が上に来ます。
+
+```devview checkout-reqs
+```
+
+````markdown
+```devview checkout-reqs
+```
+````
+
+```json
+{
+  "requirements": [
+    {
+      "id": "checkout-reqs",
+      "items": [{ "id": "REQ-2", "name": "二重決済の防止", "text": "同じ注文で2回請求しない。", "kind": "functional", "risk": "high", "verify": "test" }],
+      "elements": [{ "id": "idem", "name": "冪等キー", "type": "仕組み", "ref": "Idempotency-Key ヘッダ" }],
+      "links": [{ "from": "idem", "to": "REQ-2", "kind": "satisfies" }]
+    }
+  ]
+}
+```
+
+### アクティビティ図(泳ぎ線)
+
+担当ごとのレーンを列に並べ、手順を流れの順の段に置きます(列の幅に入らなければ、手順の名前を折り返して細くし、それでも入らなければ横に動かして見ます)。手順は角の丸い箱、分岐(`decision`)は条件の文の六角形(文がなければ菱形)で、出る線の脇に条件(`label`)が出ます。並列の始まり(`fork`)と合流(`join`)は、つながる手順のレーンにまたがる太い棒です: `fork` から出る線は同時に走り、`join` は入る線が全部終わるまで待ちます(並列の枝は同じ段に並び、合流は一番遅い枝の次の段に来ます)。始まりは黒い丸、終わりは二重の丸です。前の手順へ戻る線(繰り返し)と段を飛ばす線は、途中の手順の箱を横切らずにレーンの端の通り道を通ります。手順と線の `change` は ER 図と同じ色になります。
+
+```devview checkout-flow
+```
+
+````markdown
+```devview checkout-flow
+```
+````
+
+```json
+{
+  "activities": [
+    {
+      "id": "checkout-flow",
+      "lanes": [{ "id": "order", "name": "注文サービス" }, { "id": "stock", "name": "在庫サービス" }, { "id": "payment", "name": "決済サービス" }],
+      "nodes": [
+        { "id": "s", "kind": "start", "lane": "order" },
+        { "id": "has", "kind": "decision", "label": "在庫はある?", "lane": "order" },
+        { "id": "f", "kind": "fork" },
+        { "id": "reserve", "label": "在庫を引き当てる", "lane": "stock" },
+        { "id": "charge", "label": "支払いを確定する", "lane": "payment" },
+        { "id": "j", "kind": "join" },
+        { "id": "e", "kind": "end", "lane": "order" }
+      ],
+      "edges": [
+        { "from": "s", "to": "has" },
+        { "from": "has", "to": "f", "label": "ある" },
+        { "from": "has", "to": "e", "label": "ない" },
+        { "from": "f", "to": "reserve" },
+        { "from": "f", "to": "charge" },
+        { "from": "reserve", "to": "j" },
+        { "from": "charge", "to": "j" },
+        { "from": "j", "to": "e" }
+      ]
+    }
+  ]
+}
+```
+
 ## 差分
 
 `diff` の後ろにパス(と行)を書き、中身に unified 形式の差分を書くと、変更前(左)と変更後(右)を同じ幅で並べて出します。`@@` の行は出さず、行番号を左右に出します。行が続かない所には細い区切りを入れます。長い行は折り返さず、左右それぞれ横にスクロールでき(片側を動かすともう片側も同じだけ動き、行番号は留まる)、枠の外に続きがある側の端はフェードして見えます。追加だけ(新規ファイルなど)・削除だけの差分は左右に分けず、枠の幅いっぱいの1枚で出します。

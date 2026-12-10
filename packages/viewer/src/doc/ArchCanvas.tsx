@@ -318,7 +318,7 @@ const lineWidth = (text: string) =>
     0,
   )
 /** 添付した図の印(AttachMark)の幅: アイコン(size-3)と間(gap-1)・題・左右の余白と縁 */
-function attachWidth(title: string) {
+export function attachWidth(title: string) {
   return rem(0.75) + rem(0.25) + textWidth(title, FONT.fine, 600) + PILL_PAD
 }
 /** 手順の番号で始まる行(手順図のラベルの1つの手順の始まり。分岐の枝は「⑤a」)。続く行はその手順の要点の文 */

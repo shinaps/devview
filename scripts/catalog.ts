@@ -14,6 +14,9 @@ const out = resolve(i >= 0 ? process.argv[i + 1] : "devview-catalog.html")
 const spec = JSON.parse(readFileSync(join(root, "examples/cloudflare-upload.json"), "utf8"))
 // ER図の見本には、テーブルの多い EC(マルチテナントの SaaS)のデータを足す(写真のアップロードのテーブルだけでは、複雑な図が読めるかを見せられない)
 spec.data.tables.push(...JSON.parse(readFileSync(join(root, "catalog/shop-tables.json"), "utf8")).tables)
+// 箱と線の図(クラス図・オブジェクト図・ユースケース図・要件図・アクティビティ図)の見本は、smoke の材料(scripts/fixtures/box-diagrams)のデータを借りる
+const boxes = JSON.parse(readFileSync(join(root, "scripts/fixtures/box-diagrams.json"), "utf8"))
+for (const k of ["models", "usecases", "requirements", "activities"]) spec[k] = [...(spec[k] ?? []), ...boxes[k]]
 // 未決事項の決める人・期限・推す理由の見本は、サンプルのデータを変えずにカタログでだけ足す
 Object.assign(spec.questions.find((q: { id: string }) => q.id === "Q-1"), { owner: "PM", due: "2026-12-20", reason: "iPhone の利用者が多く、書き出し直しの手間で投稿をやめる人を減らしたいため。" })
 // 案を数で比べる表(metrics と案の values)の見本も、カタログでだけ足す
@@ -173,6 +176,8 @@ spec.views = [
   { id: "V-2", title: "段階2 両方に書く", tables: stageUsers([{ name: "name", type: "TEXT", desc: "前の版のために書き続ける。" }, { name: "display_name", type: "TEXT", change: "modified", before: { null: true }, desc: "埋め終えたので NOT NULL にする。" }]) },
   { id: "V-3", title: "段階3 古い列を消す", tables: stageUsers([{ name: "name", type: "TEXT", change: "removed" }, { name: "display_name", type: "TEXT" }]) },
 ]
+// 箱と線の図の箱に添付した図(V-11 から。上の段階の図と ID が重ならないように付けてある)
+spec.views.push(...boxes.views)
 // 設計どおりの照合に根拠(note)を書いた見本も、カタログでだけ足す
 Object.assign(spec.review.items.find((r: { target: string }) => r.target === "US-1"), { note: "写真を10枚続けて送り、10枚とも一覧に出ることを確かめた。" })
 spec.feature = { ...spec.feature, id: "catalog", title: "devview 部品カタログ", summary: "文書に埋め込める部品の描かれ方" }
