@@ -5486,6 +5486,8 @@ const checkLanes = async (width, shared) => {
         for (let i = 1; i < ms.length; i++) if (ms[i].r.left - ms[i - 1].r.right < 6) bad.push(`${when}ガントの月の名前「${ms[i - 1].t}」と「${ms[i].t}」がくっつく(${Math.round(ms[i].r.left - ms[i - 1].r.right)}px)`)
         const axis = box(fig.querySelector("[data-gantt-axis]"))
         for (const m of ms) if (m.r.right > axis.right + 0.5) bad.push(`ガントの月の名前「${m.t}」が軸の右の端で切れる`)
+        // 見えている枠の右の端でも切れない(送る前の右の端にかかる月の名前が「20」と欠けて見えない)
+        for (const m of ms) if (m.r.right > view.right + 0.5) bad.push(`${when}ガントの月の名前「${m.t}」が枠の右の端で切れる`)
         // 目盛りの日付も、名前の列の下に潜ったり枠の右の端で切れたりして欠けたまま見せない(隠す・出すは描き直しで決まるので、開いたときの位置で見る)
         if (under)
           for (const k of fig.querySelectorAll("[data-gantt-tick]"))

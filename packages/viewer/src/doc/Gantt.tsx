@@ -138,6 +138,16 @@ export function Gantt({ gantt }: { gantt: GanttData }) {
       ro.disconnect()
     }
   }, [])
+  /**
+   * いま見えている所での月の名前。名前は範囲の中で左の端に留まる(sticky)ので、その位置から、月の範囲の終わり(次の月の名前との間 MONTH_GAP を除く)と
+   * 見えている枠の右の端の、近いほうまでに入る名前を選ぶ。入らなければ年を省き、それも入らなければ出さない
+   * (送って押された名前の頭が名前の列の下で欠けたり、枠の右の端にかかる月が「20」と切れたりしないように)
+   */
+  const monthText = (t: { t: number; w: number; month?: string; short?: string }) => {
+    const left = Math.max(x(t.t), scrolled)
+    const room = Math.min(x(t.t) + t.w - MONTH_GAP, scrolled + view - labelW) - left
+    return [t.month!, t.short!].find((s) => textWidth(s, FONT.fine, 500) <= room + 0.5)
+  }
   /** 目盛りの文字が、見えている軸の範囲(名前の列の右から枠の右の端まで)に収まるか */
   const tickSeen = (t: { t: number; label?: string }) => {
     const half = textWidth(t.label ?? "", FONT.fine, 400) / 2
@@ -181,17 +191,16 @@ export function Gantt({ gantt }: { gantt: GanttData }) {
         <div className="sticky left-0 z-20 bg-panel" />
         {/* 目盛り: 上の段に月、下の段に日(か週の頭・月の頭) */}
         <div data-gantt-axis className="relative text-fine text-faint tabular-nums">
-          {months.map((t) => (
-            <div key={`m${t.t}`} className="absolute top-0" style={{ left: x(t.t), width: t.w, paddingRight: MONTH_GAP }}>
-              <span
-                data-gantt-month
-                className="sticky z-[3] inline-block font-medium whitespace-nowrap text-muted-foreground"
-                style={{ left: labelW, visibility: x(t.t) < scrolled && x(t.t) + t.w - scrolled < textWidth(t.month!, FONT.fine, 500) + MONTH_GAP ? "hidden" : undefined }}
-              >
-                {t.month}
-              </span>
-            </div>
-          ))}
+          {months.map((t) => {
+            const text = monthText(t)
+            return (
+              <div key={`m${t.t}`} className="absolute top-0" style={{ left: x(t.t), width: t.w, paddingRight: MONTH_GAP }}>
+                <span data-gantt-month className="sticky z-[3] inline-block font-medium whitespace-nowrap text-muted-foreground" style={{ left: labelW, visibility: text ? undefined : "hidden" }}>
+                  {text ?? t.month}
+                </span>
+              </div>
+            )
+          })}
           {/* 目盛りの文字は線の真ん中に置くので、軸の両端からはみ出す目盛り(軸の終わりの日など)は文字を出さない */}
           {ticks.filter((t) => t.label && Math.abs(tickX(t.t) - tlW / 2) + textWidth(t.label, FONT.fine, 400) / 2 <= tlW / 2).map((t) => (
             <span key={t.t} data-gantt-tick={t.t} className="absolute bottom-1 -translate-x-1/2 whitespace-nowrap" style={{ left: tickX(t.t), visibility: tickSeen(t) ? undefined : "hidden" }}>
