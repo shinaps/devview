@@ -69,12 +69,13 @@ export function figureSchemaChecks(fail) {
 /**
  * 部品カタログ(catalog.html)の見本で、描かれ方の性質を確かめる。width は画面の幅(本文の列の幅が変わる)
  */
-export async function checkFigures({ browser, base, failures, until }, width) {
+export async function checkFigures({ browser, base, failures, until }, width, shared) {
   const tag = `[量と木の図 幅 ${width}]`
   const fail = (m) => failures.push(`${tag} ${m}`)
-  const ctx = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce" })
-  const page = await ctx.newPage()
-  await page.goto(base + "catalog.html")
+  // shared は同じ大きさで catalog.html を開いているページ(ほかの確かめと使い回す)
+  const ctx = shared ? null : await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce" })
+  const page = shared ?? (await ctx.newPage())
+  if (!shared) await page.goto(base + "catalog.html")
   // 矢印は水平・垂直の線だと高さか幅が 0 で「見える」にならないので、置かれたこと(attached)を待つ
   await page.locator('main article [data-block="block"] [data-block-arrow]').first().waitFor({ state: "attached", timeout: 10000 }).catch(() => {})
   await page.evaluate(() => document.fonts.ready)
@@ -280,5 +281,5 @@ export async function checkFigures({ browser, base, failures, until }, width) {
       await page.keyboard.press("Escape")
     }
   }
-  await ctx.close()
+  await ctx?.close()
 }

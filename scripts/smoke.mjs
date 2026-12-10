@@ -2605,10 +2605,10 @@ const checkZoomRelayout = async () => {
 }
 
 // 図の配置は枠に合わせて変わる: 列の中では縦に流して列の幅に入れ、どの図も最初から縮めない
-const checkLayout = async () => {
-  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" })
-  const page = await ctx.newPage()
-  await page.goto(base + "catalog.html")
+const checkLayout = async (shared) => {
+  const ctx = shared ? null : await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" })
+  const page = shared ?? (await ctx.newPage())
+  if (!shared) await page.goto(base + "catalog.html")
   // 変更前後の ER 図(6テーブル)。列の幅に入るよう縦に並べる
   const er = page.locator('main [data-block="er"]').nth(2)
   await er.scrollIntoViewIfNeeded()
@@ -2704,21 +2704,21 @@ const checkLayout = async () => {
     return v.getBoundingClientRect().width / v.offsetWidth
   })
   if (big < 0.99) failures.push(`[layout] オーバーレイの ER 図が縮めて描かれている(倍率 ${big.toFixed(2)})`)
-  await ctx.close()
+  await ctx?.close()
 }
 
 // テーブルの多い ER 図(カタログの15テーブル)を 1440px の幅で: 箱が横にも並んで図が低くなり、線は両端の箱の近くだけを通り、
 // 1つのテーブルに入る線は列の行ごとに分かれる。大きく見るで開いた直後は、全体が枠に入るか、図の上端・中央から始まる
-const checkErLayout = async () => {
-  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" })
-  const page = await ctx.newPage()
+const checkErLayout = async (shared) => {
+  const ctx = shared ? null : await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" })
+  const page = shared ?? (await ctx.newPage())
   const fail = (m) => failures.push(`[er] ${m}`)
-  await page.goto(base + "catalog.html")
+  if (!shared) await page.goto(base + "catalog.html")
   const er = page.locator('main [data-block="er"]').filter({ has: page.locator('[data-copy="audit_logs"]') }).filter({ has: page.locator('[data-copy="plans"]') }).first()
   await er.scrollIntoViewIfNeeded().catch(() => {})
   if (!(await until(async () => (await er.locator("[data-copy]").count()) >= 10 && (await er.locator("[data-rel]").count()) > 0, 8000))) {
     fail("テーブルの多い ER 図が見つからない")
-    return ctx.close()
+    return ctx?.close()
   }
   await page.waitForTimeout(300)
   // 線から離れてよい量。線を引くときに、両端の箱を囲む矩形の外へ出てよい量(4rem)と、升の丸めの分
@@ -2872,7 +2872,7 @@ const checkErLayout = async () => {
   if (Object.values(wide).length !== 2 || Object.values(wide).some((b) => b)) fail(`er-straight を大きく見ると、線が直線にならない(${JSON.stringify(wide)})`)
   await page.keyboard.press("Escape")
   await checkZoomRoom(page, fail)
-  await ctx.close()
+  await ctx?.close()
 }
 
 // 未決事項のカードに決める人・期限・推す理由が出る。見出しより前の未決事項は目次から辿れる。
@@ -4655,15 +4655,15 @@ const checkChart = async ([width, zoom]) => {
 // 積み上げは面が系列の数だけ重なり、縦軸は 0 から、一番上に合計の線、吹き出しに合計と全系列が出る
 // 時間とレーンの図の描かれ方(部品カタログの見本で): 横軸が日付・時刻の間隔どおり、依存の矢印の向き、重ならない・枠からはみ出さない、
 // 長いものは縮めずに枠の中で横にスクロールする。大きく見る画面でも同じ図が描かれる
-const checkLanes = async (width) => {
-  const ctx = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce" })
-  const page = await ctx.newPage()
+const checkLanes = async (width, shared) => {
+  const ctx = shared ? null : await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce" })
+  const page = shared ?? (await ctx.newPage())
   const fail = (m) => failures.push(`[レーン ${width}] ${m}`)
   // 依存(after)は、カタログの書き方から読む(画面の矢印の数だけでは、どれとどれがつながるべきか分からない)
   const deps = allBlocks(parseDoc(readFileSync(join(root, "catalog/parts.md"), "utf8")))
     .filter((b) => b.type === "gantt")
     .map((b) => b.gantt.tasks.flatMap((t) => t.after.map((a) => [a, t.name])))
-  await page.goto(base + "catalog.html")
+  if (!shared) await page.goto(base + "catalog.html")
   await page.locator("main article").first().waitFor({ timeout: 10000 }).catch(() => {})
   await page.evaluate(() => document.fonts.ready)
   await page.waitForTimeout(300)
@@ -4798,7 +4798,7 @@ const checkLanes = async (width) => {
   await gantt.locator("[data-expand]").click({ timeout: 3000 }).catch(() => fail("ガントの大きく見るボタンが押せない"))
   // 大きく見る画面は枠の高さを測ってから中身を描くので、出るのを待つ
   await page.locator("[data-overlay] [data-gantt-dep]").first().waitFor({ timeout: 3000 }).catch(() => fail("大きく見たガントに依存の矢印が描かれない"))
-  await ctx.close()
+  await ctx?.close()
 }
 
 const checkStacked = async () => {
@@ -4968,11 +4968,11 @@ const checkThreshold = async (scheme) => {
   await ctx.close()
 }
 
-const checkWaterfall = async (scheme) => {
-  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, reducedMotion: "reduce", colorScheme: scheme })
-  const page = await ctx.newPage()
+const checkWaterfall = async (scheme, shared) => {
+  const ctx = shared ? null : await browser.newContext({ viewport: { width: 1280, height: 900 }, reducedMotion: "reduce", colorScheme: scheme })
+  const page = shared ?? (await ctx.newPage())
   const fail = (m) => failures.push(`[ウォーターフォール ${scheme}] ${m}`)
-  await page.goto(base + "catalog.html")
+  if (!shared) await page.goto(base + "catalog.html")
   await page.locator("main article [data-waterfall]").first().waitFor({ timeout: 10000 }).catch(() => {})
   const r = await page.evaluate(() => {
     const fig = document.querySelector("main article [data-waterfall]")
@@ -4997,7 +4997,7 @@ const checkWaterfall = async (scheme) => {
       total: tr && { weight: Number(getComputedStyle(td).fontWeight), top: parseFloat(getComputedStyle(tr).borderTopWidth) },
     }
   })
-  await ctx.close()
+  await ctx?.close()
   if (!r) return fail("```chart waterfall が描かれない")
   if (r.low !== 0) fail(`縦軸が 0 から始まらない(一番下の目盛り ${r.low})`)
   if (r.scroll[0] > r.scroll[1] + 1) fail(`${r.bars.length}本の棒が枠に収まらず、最後の棒が切れる(scrollWidth ${r.scroll[0]}・clientWidth ${r.scroll[1]})`)
@@ -5023,11 +5023,11 @@ const checkWaterfall = async (scheme) => {
   else if (r.total.weight < 600 || r.total.top < 2) fail(`合計の行が太字でないか、上の線が引かれない(太さ ${r.total.weight}・上の線 ${r.total.top}px)`)
 }
 
-const checkWriter = async () => {
-  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, reducedMotion: "reduce" })
-  const page = await ctx.newPage()
+const checkWriter = async (shared) => {
+  const ctx = shared ? null : await browser.newContext({ viewport: { width: 1280, height: 900 }, reducedMotion: "reduce" })
+  const page = shared ?? (await ctx.newPage())
   const fail = (m) => failures.push(`[書き方] ${m}`)
-  await page.goto(base + "catalog.html")
+  if (!shared) await page.goto(base + "catalog.html")
   await page.locator("main article").first().waitFor({ timeout: 10000 }).catch(() => {})
   await page.locator('main article .react-flow__node-comp').filter({ hasText: "業務システム" }).first().waitFor({ timeout: 8000 }).catch(() => {})
   const r = await page.evaluate(() => {
@@ -5122,7 +5122,7 @@ const checkWriter = async () => {
   await page.locator('main article a[href="#囲み"]').first().click()
   const moved = await until(() => page.evaluate(() => { const h = [...document.querySelectorAll("main article [data-level]")].find((e) => e.textContent === "囲み"); const b = h?.getBoundingClientRect(); return !!b && b.top >= 0 && b.bottom <= innerHeight }))
   if (!moved) fail("見出しへのリンク [囲みの書き方](#囲み) を押しても、その見出しへ移らない")
-  await ctx.close()
+  await ctx?.close()
 }
 
 // 段階に添付した図(scripts/fixtures/staged-er): 手順図のラベル・部品の箱・表のチップに印が出て、押すと全画面のモーダルでその段階の ER 図が出る。
@@ -5217,11 +5217,11 @@ const checkViews = async () => {
 
 // 未決事項の案を数で比べる表(数は右揃え・桁区切り、良い向きの項目はいちばん良い値を強調)と、構成図の部品の量の変更前後
 // (後の値を良し悪しの色で出し、箱に入らなければ折り返して箱を縦に伸ばす)。見本は部品カタログの Q-9 と「部品の量の変更前後」の図
-const checkMetrics = async () => {
-  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" })
-  const page = await ctx.newPage()
+const checkMetrics = async (shared) => {
+  const ctx = shared ? null : await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" })
+  const page = shared ?? (await ctx.newPage())
   const fail = (m) => failures.push(`[metric] ${m}`)
-  await page.goto(base + "catalog.html")
+  if (!shared) await page.goto(base + "catalog.html")
   const table = page.locator('main article [data-ref="Q-9"] [data-option-table]').first()
   if (!(await table.waitFor({ timeout: 10000 }).then(() => true, () => false))) fail("metrics を書いた未決事項(Q-9)のカードに、案を比べる表が出ない")
   else {
@@ -5266,7 +5266,7 @@ const checkMetrics = async () => {
     if (/…/.test(nat.text) || !nat.text.endsWith("¥2,150,000")) fail(`箱に入らない量の行が省かれる(${nat.text})`)
     for (const [id, r] of [["api", api], ["nat", nat], ["cache", cache]]) if (!r.fits) fail(`${id} の量の行が箱からはみ出す`)
   }
-  await ctx.close()
+  await ctx?.close()
 }
 
 // 箱と線の図(scripts/fixtures/box-diagrams): どの図も列の幅に入って縮めずに出し、箱は重ならず囲み・レーンの中にあり、
@@ -5674,6 +5674,21 @@ const checkZoomRoom = async (page, fail) => {
 // 確かめる組。同時に開くページを JOBS 個までにして、1つのブラウザの中で並べる。
 // 全部を一度に開くと、レンダラーが CPU を奪い合って1つずつの待ちが延び、負荷の高い機械では読み込みや操作が時間切れになる。
 // 組はおおよそ長くかかる順に並べる(長い組が最後に残って、ほかが空いたまま待たないように)。1つの組はなるべく 10 秒前後に収める
+// catalog.html は文書が大きく、開くたびに数秒ぶんの CPU を使う。同じ画面の大きさ・テーマで見る確かめは、1つのページを順に使い回す。
+// 確かめの間で、開いたオーバーレイを閉じ、送った位置・# ・指を戻して、開いた直後と同じにする(読み込み直さない)
+const onCatalog = (viewport, checks) => async () => {
+  const ctx = await browser.newContext({ viewport, reducedMotion: "reduce" })
+  const page = await ctx.newPage()
+  await page.goto(base + "catalog.html")
+  for (const check of checks) {
+    await check(page)
+    await page.keyboard.press("Escape")
+    await until(async () => !(await page.locator("[data-overlay]").count()))
+    await page.mouse.move(0, 0)
+    await page.evaluate(() => (history.replaceState(null, "", location.pathname), document.querySelector("main")?.scrollTo(0, 0)))
+  }
+  await ctx.close()
+}
 // OS のクリップボードはコンテキストをまたいで1つなので、読み書きする組(画像・runbook)は同時に走らせない(互いの中身を読んで落ちる)
 let clipboardFree = Promise.resolve()
 const withClipboard = (fn) => () => {
@@ -5687,7 +5702,6 @@ const jobs = [
   ...[["top", "light", 8], ["frame(same-origin)", "dark", 2], ["frame(opaque)", "light", 3]].flatMap(([name, scheme, parts]) =>
     Array.from({ length: parts }, (_, k) => [`${name} ${scheme} ${k + 1}/${parts}`, () => checkFrame(name, frames[name], scheme, k, parts), smokeHtml]),
   ),
-  ["layout", checkLayout],
   // ゾーンのある材料はすべて見る(文字の確かめの文書と、部品カタログのその場で書いた構成図も)
   ...["icon.html", "cloudicon.html", "catalog.html"].flatMap((f) => [1440, 1280, 800].map((w) => [`arch ${f} ${w}`, () => checkArch([f, w])])),
   ...[1440, 1280].flatMap((w) => [0, 1, 2].map((k) => [`arch ${w} ${k + 1}/3`, () => eachDoc("arch", { width: w, height: 1000 }, archDocs.map((f) => join(root, `${f}.json`)), k, 3, (f, page) => checkArch([`${f.split("/").pop().replace(/\.json$/, "")}.html`, w], page)), smokeHtml])),
@@ -5701,7 +5715,6 @@ const jobs = [
     await checkArchOrder(f)
     await checkArch([f, 1440])
   }]),
-  ["er", checkErLayout],
   ["views", checkViews],
   ["画像", withClipboard(checkCapture)],
   ["画像 枠", withClipboard(checkCaptureFrames)],
@@ -5715,16 +5728,16 @@ const jobs = [
   ["migration", checkMigration],
   ["infra", checkInfra],
   ["decide", checkDecide],
-  ["metric", checkMetrics],
   ["sso", checkSso],
   ["procedure", checkProcedure],
   ["api-migration", checkApiMigration],
   ["data", checkData],
-  ["書き方", checkWriter],
   ["積み上げ", checkStacked],
-  ...[1280, 800].map((w) => [`レーン ${w}`, () => checkLanes(w)]),
-  ...[1280, 800].map((w) => [`量と木の図 ${w}`, () => checkFigures({ browser, base, failures, until }, w)]),
-  ...["light", "dark"].map((c) => [`ウォーターフォール ${c}`, () => checkWaterfall(c)]),
+  ["ウォーターフォール dark", () => checkWaterfall("dark")],
+  // catalog.html を同じ大きさで見る確かめは1つのページで順に(ER 図の確かめは別の HTML へ移るので最後)
+  ["catalog 1440: metric・layout・er", onCatalog({ width: 1440, height: 900 }, [checkMetrics, checkLayout, checkErLayout])],
+  ["catalog 1280: ウォーターフォール light・量と木の図・書き方・レーン", onCatalog({ width: 1280, height: 900 }, [(p) => checkWaterfall("light", p), (p) => checkFigures({ browser, base, failures, until }, 1280, p), checkWriter, (p) => checkLanes(1280, p)])],
+  ["catalog 800: 量と木の図・レーン", onCatalog({ width: 800, height: 900 }, [(p) => checkFigures({ browser, base, failures, until }, 800, p), (p) => checkLanes(800, p)])],
   ...["light", "dark"].map((c) => [`しきい値 ${c}`, () => checkThreshold(c)]),
   ...[1440, 1280, 800].map((w) => [`gateway ${w}`, () => checkGateway(w)]),
   ...[[1280, 1], [800, 1], [1920, 2]].map((w) => [`グラフ ${w.join(" ")}`, () => checkChart(w)]),
