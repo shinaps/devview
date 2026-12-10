@@ -12,7 +12,7 @@ import { HAS_TIP, Bubble, CHANGE_BORDER, KindIcon, Pill, ProviderTag, ReviewMark
 import { overlap, segRects, type Pt, type Rect } from "../lib/geom"
 import type { Obstacles } from "../lib/place"
 import { ZoomBand, ZoomButtons } from "../components/ZoomPane"
-import { chooseFit, type Fit, placeAxis, screenFrame, seenMid, wireCost } from "../lib/fit"
+import { chooseFit, type Fit, placeAxis, seenMid, wireCost } from "../lib/fit"
 import { badgeWidth, FONT, rem, textWidth } from "../lib/measure"
 import { roundedPath, sectionPoints } from "../lib/path"
 import { goImpactAt, useSpecData, useUI } from "../lib/store"
@@ -603,7 +603,7 @@ const CLASH_GAP = 4
  * 図の外枠(bounds)からはみ出す位置も、部品に重なるのと同じに扱う。最初の見え方は外枠で決め(縮めない)、
  * 外枠を広げると図が列からはみ出すので、はみ出したラベルは枠の端で切れて読めない
  */
-function placeLabels(paths: Pt[][], labels: (string | undefined)[], obstacles: Rect[], bounds: Rect): { boxes: (Rect | undefined)[]; failed: number[] } {
+function placeLabels(paths: Pt[][], labels: (string | undefined)[], obstacles: Rect[], bounds: Rect, fromStart: (i: number) => boolean = () => false): { boxes: (Rect | undefined)[]; failed: number[] } {
   const all = paths.map((p, i) => segs(p, i))
   const flat = all.flat()
   const placed: Rect[] = []
@@ -632,7 +632,10 @@ function placeLabels(paths: Pt[][], labels: (string | undefined)[], obstacles: R
     const others = flat.filter((s) => s.edge !== i)
     const own = all[i]
     const target = own[own.length - 1].b
-    const parts = [...own].reverse().flatMap((s) => uniqueParts(s, others))
+    // 手順のラベル(fromStart)は出発点に近い区間から試す。手順は「誰が → 誰に」の順に読むので、出発点のそばにあると、どの部品から出た線の手順か
+    // すぐ追える(行き先のそばに置くと、行き先に集まる線のどれのラベルか分からない)。uniqueParts は区間の中を行き先側から並べるので、その順も逆にする
+    const start = fromStart(i)
+    const parts = start ? own.flatMap((s) => uniqueParts(s, others).reverse()) : [...own].reverse().flatMap((s) => uniqueParts(s, others))
     // 線の上に載せる候補を先に、線の脇に置く候補を後に試す
     const onLine: Rect[] = []
     const beside: Rect[] = []
@@ -644,7 +647,7 @@ function placeLabels(paths: Pt[][], labels: (string | undefined)[], obstacles: R
       const usable = len - endGap - 4
       const dir = horiz ? Math.sign(p.b.x - p.a.x) : Math.sign(p.b.y - p.a.y)
       const along = (t: number) => (horiz ? p.a.x + dir * (4 + usable * t) : p.a.y + dir * (4 + usable * t))
-      const ts = [0.5, 0.3, 0.7, 0.15, 0.85]
+      const ts = start ? [0.15, 0.3, 0.5, 0.7, 0.85] : [0.5, 0.3, 0.7, 0.15, 0.85]
       if (horiz && usable >= w + 8) {
         for (const t of ts) {
           const cx = Math.min(Math.max(along(t), Math.min(p.a.x, p.b.x) + 4 + w / 2), Math.max(p.a.x, p.b.x) - endGap - w / 2)
@@ -1210,7 +1213,7 @@ async function layoutDir(spec: Spec, sizes: Sizes, dir: Dir, bound: Bound | unde
       zoneTitles.push(title)
     }
     const rest = labels.map((l, i) => (reserved.has(i) ? undefined : l))
-    const placed = placeLabels(paths, rest, [...boxes, ...zoneTitles, ...zoneEdges([...zoneBoxes.values()]), ...elkBoxes.filter((b) => !!b)], { x: 0, y: 0, w: out.width ?? 0, h: out.height ?? 0 })
+    const placed = placeLabels(paths, rest, [...boxes, ...zoneTitles, ...zoneEdges([...zoneBoxes.values()]), ...elkBoxes.filter((b) => !!b)], { x: 0, y: 0, w: out.width ?? 0, h: out.height ?? 0 }, (i) => !!labels[i] && STEP_HEAD.test(labels[i]!))
     const labelBoxes = elkBoxes.map((b, i) => b ?? placed.boxes[i])
     nudgeLabels(labelBoxes, paths, [...boxes, ...zoneTitles, ...zoneEdges([...zoneBoxes.values()])], TALL_LABEL, (i) => !!labels[i] && STEP_HEAD.test(labels[i]!))
     // 長い線は、出発点の近くにも同じラベルを置く(headParts)。手順のラベル(番号つき)は手順ごとの箱なので写さない。
@@ -1851,18 +1854,20 @@ function orderPlan(spec: Spec, order: Order, side: Set<number>): [number[], numb
 }
 
 /**
- * 文書の中の配置の選び方。1画面に入る配置があれば chooseFit のまま(大きく入るものを選ぶ)。
- * 1画面に入らず枠を図の高さまで伸ばすときは、列の幅に等倍で入る配置のうち、高さに縁を長く走る線の長さ(rim)を足した値のいちばん小さいものにする。
+ * 文書の中の配置の選び方。画面(ウインドウ)の高さには依らない: 同じ文書・同じ列の幅なら、どの画面でも同じ配置・同じ大きさで描く
+ * (画面の高さで1画面に入るかを見て選ぶと、高い画面だけ別の配置になり、線が手順の説明の箱を貫くなど、確かめていない絵が出ていた)。
+ * 列の幅に等倍で入る配置のうち、手順の説明など背の高いラベルにほかの線が接しない・くぐらないもの(touched でないもの。なければ全部)から、
+ * 高さに縁を長く走る線の長さ(rim)を足した値のいちばん小さいものを等倍で描き、枠は図の高さまで伸ばす(縮めない)。
  * 細い箱で2列に並べる配置(TIGHT)も、ほかの配置と同じく低ければ選ぶ(1列に積むと、列の左右が空いたまま縦に長くなる)。
- * 縁を長く走る線は出発点と行き先が図の半分ほど離れ、隣の線と見分けにくいまま追うことになるので、その長さの分だけ背が高いのと同じに数える
+ * 縁を長く走る線は出発点と行き先が図の半分ほど離れ、隣の線と見分けにくいまま追うことになるので、その長さの分だけ背が高いのと同じに数える。
+ * 列の幅に等倍で入る配置がなければ chooseFit に任せる
  */
-function chooseLayout(cands: { width: number; height: number; rim: number }[], w: number, opts: Parameters<typeof chooseFit>[2]): Fit {
-  const f = chooseFit(cands, w, opts)
-  if (opts.overlay || !f.whole || f.frameH <= screenFrame()) return f
+function chooseLayout(cands: { width: number; height: number; rim: number; touched?: boolean }[], w: number, opts: Parameters<typeof chooseFit>[2]): Fit {
   const fits = cands.map((c, i) => ({ c, i })).filter(({ c }) => c.width <= w - 2 * opts.pad)
-  if (!fits.length) return f
-  const k = fits.reduce((m, x) => (x.c.height + x.c.rim < m.c.height + m.c.rim ? x : m)).i
-  return { ...chooseFit([cands[k]], w, opts), index: k }
+  if (!fits.length) return chooseFit(cands, w, opts)
+  const clean = fits.filter(({ c }) => !c.touched)
+  const k = (clean.length ? clean : fits).reduce((m, x) => (x.c.height + x.c.rim < m.c.height + m.c.rim ? x : m)).i
+  return { index: k, scale: 1, frameH: Math.round(Math.max(160, cands[k].height + 2 * opts.pad + (opts.extra ?? 0))), whole: true }
 }
 
 /** placeAxis を中身の範囲(ext)で。中身が余白(EXT_PAD)を除けば枠に入るときは、余白を除いた中身を真ん中に置く(余白の分だけ入らない図を端へ寄せない) */
@@ -2055,7 +2060,7 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
       const w = wrap.current?.clientWidth ?? 1000
       // ラベルが部品に重なる候補(段の数を絞った配置)は選ばれないよう、無限に大きいことにする。ふつうの向きは重なっても候補に残す
       const pad = Math.max(8, padFor(w) - EXT_PAD)
-      const pick = (bad: (l: Laid) => boolean | undefined) => KEYS.map((k) => (bad(all[k]) && BOUNDS[k] ? { width: Infinity, height: Infinity, rim: 0 } : { width: all[k].ext.w, height: all[k].ext.h, rim: all[k].rim ?? 0 }))
+      const pick = (bad: (l: Laid) => boolean | undefined) => KEYS.map((k) => (bad(all[k]) && BOUNDS[k] ? { width: Infinity, height: Infinity, rim: 0 } : { width: all[k].ext.w, height: all[k].ext.h, rim: all[k].rim ?? 0, touched: all[k].touched }))
       // 線が見出しを通る配置・線が背の高いラベルに接する配置は、ほかに列の幅に等倍で入る配置があるときだけ外す
       // (外すと何も入らないなら、列をはみ出すより線が通るほうがよい)。見出しに線が通ると見出しの文字が読めないので、見出しのほうを先に守る
       // (ラベルは nudgeLabels で線の当たらない所へずらしてあり、残るのは線の束の中で動かせなかったものだけ)

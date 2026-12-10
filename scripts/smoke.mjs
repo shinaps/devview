@@ -2577,6 +2577,40 @@ const checkOrient = async () => {
     await modal.locator('[data-orient="right"]').click()
     if (!(await until(async () => (await shape()) > tall * 1.2, 5000))) fail(`添付した図のモーダルで横を選んでも、横長の配置にならない(縦 ${tall?.toFixed(2)}・横 ${(await shape())?.toFixed(2)})`)
   }
+  await page.keyboard.press("Escape")
+  // 本文の中の手順図の配置は、画面(ウインドウ)の高さに依らない(高い画面だけ別の配置になり、線が手順の説明の箱を貫いていた。部品カタログの F-1)。
+  // 手順の説明など背の高いラベルの中ほどを、どの線も貫かない(線は縁に沿わせる。縁から 8px の内側までは縁に沿うとみなす)
+  const seen = async () => {
+    const sec = page.locator('main section[data-ref="F-1"]').first()
+    await sec.scrollIntoViewIfNeeded()
+    await until(() => sec.evaluate((s) => !!s.querySelector(".react-flow__node-comp") && !s.querySelector(".react-flow.invisible")), 8000)
+    return sec.evaluate((s) => {
+      const w = s.querySelector("[data-layout]")
+      const f = w.getBoundingClientRect()
+      const nodes = [...w.querySelectorAll(".react-flow__node-comp")].map((n) => { const q = n.getBoundingClientRect(); return `${n.dataset.id}:${Math.round(q.left - f.left)},${Math.round(q.top - f.top)}` }).join(" ")
+      const tall = [...w.querySelectorAll(".react-flow__edgelabel-renderer > *")].map((e) => e.getBoundingClientRect()).filter((r) => r.height > 48)
+      let pierced = 0
+      for (const path of w.querySelectorAll(".react-flow__edge-path")) {
+        const mx = path.getScreenCTM()
+        for (let d = 0, len = path.getTotalLength(); d <= len; d += 4) {
+          const p = path.getPointAtLength(d).matrixTransform(mx)
+          if (tall.some((r) => p.x > r.left + 8 && p.x < r.right - 8 && p.y > r.top + 8 && p.y < r.bottom - 8)) {
+            pierced++
+            break
+          }
+        }
+      }
+      return { layout: `${w.dataset.layout} ${nodes}`, pierced, tall: tall.length }
+    })
+  }
+  await page.goto(base + "catalog.html")
+  const low = await seen()
+  await page.setViewportSize({ width: 1440, height: 1400 })
+  await page.reload()
+  const high = await seen()
+  if (low.layout !== high.layout) fail(`本文の中の手順図(部品カタログの F-1)の配置が、画面の高さで変わる(高さ 900: ${low.layout} / 1400: ${high.layout})`)
+  if (!low.tall) fail("部品カタログの F-1 に手順の説明の箱がなく、線が貫かないかを確かめられない")
+  if (low.pierced || high.pierced) fail(`手順図(部品カタログの F-1)で、線が手順の説明の箱の中を貫く(${Math.max(low.pierced, high.pierced)} 本)`)
   await ctx.close()
 }
 
