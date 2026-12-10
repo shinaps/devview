@@ -3,6 +3,7 @@ import { ArrowRight, ChevronLeft, ChevronRight, CornerDownLeft, IterationCw, Pau
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react"
 import { OverlayCtx, useOverlayHeight } from "@/lib/overlay"
 import { cn, scrollBehavior, scrollBox } from "@/lib/utils"
+import { backEdges, flowOrder, layerPlan, type Order } from "../lib/layering"
 import { ScopedSpec, useSpecData } from "../lib/store"
 import { ArchCanvas, changeMark, condMark, END_MARK, MUST_MARK } from "../doc/ArchCanvas"
 import { Markdown } from "./Markdown"
@@ -92,6 +93,14 @@ function scopeTo(spec: Spec, steps: Flow["steps"], nums: string[]): { spec: Spec
   return { spec: { ...spec, components, zones: spec.zones.filter((z) => zones.has(z.id)), connections: used }, edges }
 }
 
+/** 流れ全体の部品の段と並び。全手順の図を、構成図と同じ層の決め方(backEdges・layerPlan)で数える */
+function orderOf(spec: Spec, steps: Flow["steps"], nums: string[]): Order {
+  const full = scopeTo(spec, steps, nums)
+  const zone = layerPlan(full.spec, new Set(full.edges.filter((i) => i !== undefined)))
+  const back = new Set([...backEdges(full.spec.connections, steps, full.edges), ...zone.back])
+  return flowOrder(full.spec, back, zone.side, steps.flatMap((s) => [s.from, s.to]))
+}
+
 /** 続きの図の上の、図の番号の行(「①〜⑥」)と間の高さ(px) */
 const STAGE_CAPTION = 32
 /** 区切らずに1枚で描く手順(場面)の数の上限。これより多い流れは、手順の線とラベルが1枚の図に重なって番号を追えなくなる */
@@ -143,16 +152,17 @@ export function FlowSteps({ flow }: { flow: Flow }) {
   const { scenes, nums, tied } = useMemo(() => flowScenes(flow.steps), [flow.steps])
   // 続きの図は場面の区切りで分ける(分岐の枝を別々の図に分けない)。a・b は手順の位置、sa・sb は場面の位置。
   // 枝の続きの場面は手順の並びと順が入れ替わることがあるので(③a・④a・③b)、手順の位置は場面の中の最小と最大で取る
-  const stages = useMemo(
-    () =>
-      stagesOf(tied).map(([sa, sb]) => {
-        const at = scenes.slice(sa, sb).flat()
-        const a = Math.min(...at)
-        const b = Math.max(...at) + 1
-        return { a, b, sa, sb, nums: nums.slice(a, b), ...scopeTo(model.spec, flow.steps.slice(a, b), nums.slice(a, b)) }
-      }),
-    [model.spec, flow, scenes, nums, tied],
-  )
+  const stages = useMemo(() => {
+    const cuts = stagesOf(tied)
+    // 続きの図に分けるときは、全手順の図で部品の段と並びを決め、どの図もそれに従って描く(同じ部品が図ごとに違う所に出ないように)
+    const order = cuts.length > 1 ? orderOf(model.spec, flow.steps, nums) : undefined
+    return cuts.map(([sa, sb]) => {
+      const at = scenes.slice(sa, sb).flat()
+      const a = Math.min(...at)
+      const b = Math.max(...at) + 1
+      return { a, b, sa, sb, nums: nums.slice(a, b), order, ...scopeTo(model.spec, flow.steps.slice(a, b), nums.slice(a, b)) }
+    })
+  }, [model.spec, flow, scenes, nums, tied])
   const last = scenes.length - 1
   const [pos, setPos] = useState<number | null>(null)
   const [playing, setPlaying] = useState(false)
@@ -366,7 +376,7 @@ function show(els: Element[], player: HTMLElement | null) {
   host.scrollBy({ top: d, behavior: scrollBehavior() })
 }
 
-type StageData = { a: number; b: number; sa: number; sb: number; nums: string[]; spec: Spec; edges: (number | undefined)[] }
+type StageData = { a: number; b: number; sa: number; sb: number; nums: string[]; spec: Spec; edges: (number | undefined)[]; order?: Order }
 
 /** 区切った手順図の1枚。いまの場面がこの図にあれば、その手順(分岐なら枝のすべて)を光らせて吹き出しを出す */
 function Stage({ flow, stage, scene, pos, many, current }: { flow: Flow; stage: StageData; scene?: number[]; pos: number | null; many: boolean; current: boolean }) {
@@ -378,6 +388,7 @@ function Stage({ flow, stage, scene, pos, many, current }: { flow: Flow; stage: 
       steps: flow.steps.slice(stage.a, stage.b).map((s) => ({ ...s, note: s.from === s.to && s.must && s.say ? plain(s.say) : undefined, tip: !s.must && s.say ? plain(s.say) : undefined })),
       nums: stage.nums,
       edges: stage.edges,
+      order: stage.order,
       active: here?.map((i) => i - stage.a),
       // 説明の吹き出しは、場面の最初の手順の線(自分自身への手順ならその部品)に付ける
       bubble: here ? { step: here[0] - stage.a, content: <SceneBody key={here[0]} flow={flow} scene={here} nums={stage.nums} first={stage.a} sceneNo={pos!} /> } : undefined,

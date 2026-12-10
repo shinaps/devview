@@ -15,7 +15,7 @@ import { chooseFit, type Fit } from "../lib/fit"
 import { BADGE_CHROME, FONT, rem, textWidth } from "../lib/measure"
 import { roundedPath, sectionPoints } from "../lib/path"
 import { goImpactAt, useSpecData, useUI } from "../lib/store"
-import { backEdges, layerPlan } from "../lib/layering"
+import { backEdges, layerPlan, type Order } from "../lib/layering"
 import { chainEdges, headParts, nudgeLabels, PARALLEL_GAP, routeSide, spreadParallel, touchedByOthers, zoneEdges, type Plan } from "../lib/archLayout"
 
 const elk = new ELK()
@@ -755,7 +755,24 @@ const swap = (p: Pt): Pt => ({ x: p.y, y: p.x })
  * これでラベルが部品の下に隠れたり、ラベルどうしが重なったりしない。
  */
 async function layoutDir(spec: Spec, sizes: Sizes, dir: Dir, bound: Bound | undefined, plan: Plan, compact = true): Promise<Laid> {
-  const { back, side } = plan
+  const { back, side, pos } = plan
+  // 流れ全体で決めた段の中の並び(続きの手順図)。ELK は段の中の順を位置(elk.position)から取り、ゾーンの中にも同じ設定が要る。
+  // 位置は段の中の向きの座標だけが効くので、横に流す図にも縦に流す図にも効くよう x と y に同じ値を入れる
+  const posOpts = (p: number): Record<string, string> => (pos ? { "elk.layered.crossingMinimization.semiInteractive": "true", "elk.position": `(${p * 100},${p * 100})` } : {})
+  // 流れ全体で決めた段の順(続きの手順図)。段を図の段として、隣り合う段の部品どうしを見えない線でつなぐ。間の段の部品がない図でも上下の順が流れ全体と同じになる。
+  // 1段に並べる数を絞る配置では、段を並びの順に上限の数ずつに分けて縦に積む(ELK に分けさせると、どの部品が上に来るかが図ごとに変わる)。
+  // 絞った配置を選んだ図でも、段の順と段の中の並びを読む順(上から、同じ段は左から)は流れ全体と同じになる
+  const cap = bound ? Math.min(bound.outer, bound.leaf) : Infinity
+  const rows = (plan.layers ?? []).flatMap((ids) => Array.from({ length: Math.ceil(ids.length / cap) }, (_, n) => ids.slice(n * cap, (n + 1) * cap)))
+  const hint = rows.slice(1).flatMap((ids, n) => rows[n].flatMap((a) => ids.map((b): [string, string] => [a, b])))
+  // ELK に場所を取らせたラベル(reserved)は、隣り合う段の間の線では1段を取り、行き先の部品だけが1段下がる(同じ段のほかの部品とずれる)。
+  // その段の間の見えない線にも大きさのないラベルを付けて同じだけ下げ、段の部品を揃える(文字が空のラベルには ELK が段を取らないので、空白1文字にする)
+  const rowOf = new Map(rows.flatMap((ids, n) => ids.map((id) => [id, n] as const)))
+  const labeledGap = (a: string) =>
+    spec.connections.some((k, i) => {
+      const [f, t] = [rowOf.get(k.from), rowOf.get(k.to)]
+      return reserved.has(i) && f !== undefined && t !== undefined && Math.abs(f - t) === 1 && Math.min(f, t) === rowOf.get(a)
+    })
   // 参照エラーのあるスペック(serve で編集中など)でも図を描けるよう、ない zone に属する部品はトップレベルに置き、
   // ない部品につながる線は配置に渡さない(ELK は存在しない端点で失敗する)
   const zoneIds = new Set(spec.zones.map((z) => z.id))
@@ -772,28 +789,29 @@ async function layoutDir(spec: Spec, sizes: Sizes, dir: Dir, bound: Bound | unde
   // 1段の数の上限は、ゾーンの中にも同じ設定を渡す(ルートだけでは中の段に効かない)
   const narrowOpts = (n?: number): Record<string, string> => n
     ? {
-        "elk.layered.layering.strategy": "COFFMAN_GRAHAM",
-        "elk.layered.layering.coffmanGraham.layerBound": String(n),
+        // 流れ全体の段に従わせる図(pos)は、段を上限の数ずつに分けて見えない線でつないであるので、ELK に段を分けさせない
+        ...(pos ? {} : { "elk.layered.layering.strategy": "COFFMAN_GRAHAM", "elk.layered.layering.coffmanGraham.layerBound": String(n) }),
         "elk.aspectRatio": "0.2",
         // 段ごとの箱を左に寄せる(線をまっすぐにするために箱を左右にずらすと、入れ子のゾーンが段ごとに右へずれて横に広がる)
         "elk.layered.nodePlacement.strategy": "SIMPLE",
-        // 段の間を、線の長さが短くなるよう詰める(段の数を絞ると、ゾーンの間の段が線の束の分だけ空き、図が縦に長くなるため)
-        ...(compact ? { "elk.layered.compaction.postCompaction.strategy": "EDGE_LENGTH" } : {}),
+        // 段の間を、線の長さが短くなるよう詰める(段の数を絞ると、ゾーンの間の段が線の束の分だけ空き、図が縦に長くなるため)。
+        // 流れ全体の段に従わせる図では詰めない(部品ごとに段の向きへずらすので、同じ段の部品が上下にずれ、続きの図と段が揃わない)
+        ...(compact && !pos ? { "elk.layered.compaction.postCompaction.strategy": "EDGE_LENGTH" } : {}),
       }
     : {}
   const zoneNode = (z: Spec["zones"][number]): ElkNode => ({
     id: `zone:${z.id}`,
-    layoutOptions: { ...SPACING, ...narrowOpts(spec.zones.some((x) => parent.get(x.id) === z.id && filled(x.id)) ? bound?.outer : bound?.leaf), "elk.padding": `[top=${ZONE_TOP},left=${ZONE_PAD},bottom=${ZONE_PAD},right=${ZONE_PAD}]` },
+    layoutOptions: { ...SPACING, ...narrowOpts(spec.zones.some((x) => parent.get(x.id) === z.id && filled(x.id)) ? bound?.outer : bound?.leaf), "elk.padding": `[top=${ZONE_TOP},left=${ZONE_PAD},bottom=${ZONE_PAD},right=${ZONE_PAD}]`, ...posOpts(Math.min(...spec.components.filter((c) => zonesOf(spec, c.zone).includes(z.id)).map((c) => pos?.get(c.id) ?? 0))) },
     children: [...spec.zones.filter((x) => parent.get(x.id) === z.id && filled(x.id)).map(zoneNode), ...spec.components.filter((c) => c.zone === z.id).map((c) => leaf(c.id))],
   })
-  const leaf = (id: string): ElkNode => ({ id, width: sizes.get(id)?.w ?? NW, height: sizes.get(id)?.h ?? NH })
+  const leaf = (id: string): ElkNode => ({ id, width: sizes.get(id)?.w ?? NW, height: sizes.get(id)?.h ?? NH, ...(pos ? { layoutOptions: posOpts(pos.get(id) ?? 0) } : {}) })
   const labels = spec.connections.map((k) => k.label || undefined)
   // 1段に1つずつにするゾーン(と図の一番外)の中の部品を、見えない線で順につなぐ(chainEdges)
   const levels = [undefined, ...spec.zones.filter((z) => filled(z.id)).map((z) => z.id)]
   const isOuter = (z?: string) => !z || spec.zones.some((x) => parent.get(x.id) === z && filled(x.id))
   const chain = !bound?.strict ? [] : chainEdges(
-    levels.filter((z) => (isOuter(z) ? bound?.outer : bound?.leaf) === 1).map((z) => spec.components.filter((c) => (z ? c.zone === z : !inZone.has(c.id))).map((c) => c.id)),
-    spec.connections.flatMap((k, i) => (compIds.has(k.from) && compIds.has(k.to) && !side.has(i) && k.from !== k.to ? [(back.has(i) ? [k.to, k.from] : [k.from, k.to]) as [string, string]] : [])),
+    levels.filter((z) => (isOuter(z) ? bound?.outer : bound?.leaf) === 1).map((z) => spec.components.filter((c) => (z ? c.zone === z : !inZone.has(c.id))).map((c) => c.id).sort((a, b) => (pos ? pos.get(a)! - pos.get(b)! : 0))),
+    [...spec.connections.flatMap((k, i) => (compIds.has(k.from) && compIds.has(k.to) && !side.has(i) && k.from !== k.to ? [(back.has(i) ? [k.to, k.from] : [k.from, k.to]) as [string, string]] : [])), ...hint],
   )
   const reserved = new Set<number>()
   let result: Laid | undefined
@@ -818,6 +836,7 @@ async function layoutDir(spec: Spec, sizes: Sizes, dir: Dir, bound: Bound | unde
         "elk.layered.thoroughness": "100",
         "elk.padding": `[top=${rem(1.5)},left=${rem(1.5)},bottom=${rem(1.5)},right=${rem(1.5)}]`,
         ...narrowOpts(bound?.outer),
+        ...(pos ? { "elk.layered.crossingMinimization.semiInteractive": "true" } : {}),
       },
       children: [
         ...spec.zones.filter((z) => !parent.get(z.id) && filled(z.id)).map(zoneNode),
@@ -828,7 +847,7 @@ async function layoutDir(spec: Spec, sizes: Sizes, dir: Dir, bound: Bound | unde
           ? // 戻る向きの線(backEdges)は向きを入れ替えて渡し、層の計算で呼び出し元が先(上・左)に来るようにする。描く点の並びはあとで戻す
             [{ id: `e${i}`, sources: [back.has(i) ? k.to : k.from], targets: [back.has(i) ? k.from : k.to], labels: reserved.has(i) ? [{ id: `l${i}`, text: labels[i], width: labelSize(labels[i]!).w, height: labelSize(labels[i]!).h }] : [] }]
           : [],
-      ).concat(chain.map(([a, b], n) => ({ id: `x${n}`, sources: [a], targets: [b], labels: [] }))),
+      ).concat([...chain, ...hint].map(([a, b], n) => ({ id: `x${n}`, sources: [a], targets: [b], labels: n >= chain.length && labeledGap(a) ? [{ id: `xl${n}`, text: " ", width: 0, height: 0 }] : [] }))),
     }
     const out = await elk.layout(graph)
     tighten(out)
@@ -1391,7 +1410,28 @@ const mid = (pts: Pt[]) => pts[Math.floor(pts.length / 2)] ?? { x: 0, y: 0 }
 /** nums は手順ごとに図に出す番号(「⑤」、分岐の枝は「⑤a」)。長い流れを区切って描くとき、続きの図でも番号を通しで振る */
 /** 自分自身への手順は、must の印・分岐の条件(when)・要点の文(note)をその部品の箱の中の行に書く */
 /** 自分自身への手順の change(ピル)・end(終わりの札)も箱の中の行に書く。線に載る手順は、手順図の側でラベルに印を入れてある。tip はラベルにホバーしたときに出す説明 */
-type Route = { steps: { from: string; to: string; label: string; type?: string; must?: boolean; when?: string; note?: string; change?: ChangeKind; end?: boolean; tip?: string }[]; nums: string[]; edges?: (number | undefined)[]; active?: number[]; bubble?: { step: number; content: ReactNode } }
+/** order は続きの手順図で、流れ全体で決めた部品の段と並び(flowOrder)。あれば図ごとの層の決め方より優先する */
+type Route = { steps: { from: string; to: string; label: string; type?: string; must?: boolean; when?: string; note?: string; change?: ChangeKind; end?: boolean; tip?: string }[]; nums: string[]; edges?: (number | undefined)[]; active?: number[]; bubble?: { step: number; content: ReactNode }; order?: Order }
+
+/**
+ * 流れ全体の段と並び(order)に従わせる配置の決め方(planKey に入れる形)。
+ * - 線の向きは段で決める(段の深い部品から浅い部品への線を逆向きに数える)。図ごとに手順の順から決めると、続きの図で同じ2つの部品の上下が入れ替わるため
+ * - 段の同じ部品の間の線(流れ全体で層の計算に渡さなかった線)は、この図でも渡さない
+ * - 図にある部品を段ごとに、段の中の並びの順にまとめる(layers。配置で見えない線でつなぐ)
+ * - 段の中の並びは pos(ELK の semiInteractive に位置として渡す)
+ */
+function orderPlan(spec: Spec, order: Order, side: Set<number>): [number[], number[], string[][], [string, number][]] {
+  const at = (id: string) => order.get(id)?.[0] ?? 0
+  const back: number[] = []
+  const skip = new Set(side)
+  spec.connections.forEach((k, i) => {
+    if (at(k.from) > at(k.to)) back.push(i)
+    else if (at(k.from) === at(k.to) && k.from !== k.to) skip.add(i)
+  })
+  const posOf = (id: string) => order.get(id)?.[1] ?? 0
+  const layers = [...new Set(spec.components.map((c) => at(c.id)))].sort((a, b) => a - b).map((l) => spec.components.filter((c) => at(c.id) === l).map((c) => c.id).sort((a, b) => posOf(a) - posOf(b)))
+  return [back, [...skip], layers, spec.components.map((c) => [c.id, posOf(c.id)])]
+}
 
 /** 文書の中の図が選んだ配置の候補。スペックごと・図(layoutKey)ごと。大きく見る画面はこれを使う */
 const sameLayout = new WeakMap<Spec, Map<string, string>>()
@@ -1449,10 +1489,10 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
   // 層の計算で逆向きに数える線と、層の計算に渡さない線。手順のある図は手順の順で、ほかは接続を書いた順で決め(backEdges)、
   // 兄弟のゾーンの順は入口からの近さで決める(layerPlan)
   const zonePlan = layerPlan(spec, new Set(route?.edges?.filter((i) => i !== undefined)))
-  const planKey = JSON.stringify([[...backEdges(spec.connections, route?.steps, route?.edges), ...zonePlan.back], [...zonePlan.side]])
+  const planKey = JSON.stringify(route?.order ? orderPlan(spec, route.order, zonePlan.side) : [[...backEdges(spec.connections, route?.steps, route?.edges), ...zonePlan.back], [...zonePlan.side]])
   const plan = useMemo((): Plan => {
-    const [b, sd] = JSON.parse(planKey) as number[][]
-    return { back: new Set(b), side: new Set(sd) }
+    const [b, sd, layers, pos] = JSON.parse(planKey) as [number[], number[], string[][]?, [string, number][]?]
+    return { back: new Set(b), side: new Set(sd), ...(layers && pos ? { layers, pos: new Map(pos) } : {}) }
   }, [planKey])
   const [all, setAll] = useState<Awaited<ReturnType<typeof layout>> | null>(null)
   // 文書の中の図とオーバーレイの図で、同じ配置を使うための見分け(同じスペック・同じ手順の図)
@@ -1786,6 +1826,7 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
   return (
     <div
       ref={wrap}
+      data-layout={laid ? dir : undefined}
       className="relative overflow-hidden rounded-xl border border-line bg-panel shadow-xs"
       style={{ height }}
     >
