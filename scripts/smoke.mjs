@@ -2727,12 +2727,17 @@ const checkLayout = async (shared) => {
   const ov = page.locator("[data-overlay]")
   await until(async () => (await ov.locator("[data-copy]").count()) === 6, 5000).catch(() => {})
   await page.waitForTimeout(300)
-  // オーバーレイでも縮めない(全体が入らなければ等倍で、中を動かして見る)
+  // オーバーレイは全体を見るための画面なので、読める大きさ(等倍の 0.8 倍。図の文字が本文の 0.75 倍)までは縮めてよい。
+  // それより小さくはせず、縮めても全体が入らなければ、はみ出す向きの端をぼかして続きを示す
   const big = await ov.evaluate((e) => {
     const v = e.querySelector("[data-zoom-view]")
-    return v.getBoundingClientRect().width / v.offsetWidth
+    const pane = v.closest('[role="group"]').getBoundingClientRect()
+    const r = v.getBoundingClientRect()
+    const out = r.top < pane.top - 1 || r.bottom > pane.bottom + 1 || r.left < pane.left - 1 || r.right > pane.right + 1
+    return { s: r.width / v.offsetWidth, out, fades: e.querySelectorAll("[data-edge-more]").length }
   })
-  if (big < 0.99) failures.push(`[layout] オーバーレイの ER 図が縮めて描かれている(倍率 ${big.toFixed(2)})`)
+  if (big.s < 0.79) failures.push(`[layout] オーバーレイの ER 図が読める大きさより縮めて描かれている(倍率 ${big.s.toFixed(2)})`)
+  if (big.out !== big.fades > 0) failures.push(`[layout] オーバーレイの ER 図の端のぼかしが、はみ出しと合わない(はみ出し ${big.out}・ぼかし ${big.fades})`)
   await ctx?.close()
 }
 
@@ -5233,6 +5238,7 @@ const checkViews = async () => {
   if (!(await until(async () => (await page.locator("[data-bubble-attach] [data-attach]").count()) > 0, 5000))) fail("再生中の吹き出しに、添付した図の印が出ない")
   if (await modal.count()) fail("再生で添付のある手順に来ると、図が自動で開く")
   await page.keyboard.press(" ").catch(() => {})
+  await checkPlayHandoff(page, fail)
   // 検索: 図(スナップショット)の中だけにある列名で、その図が当たる
   await page.keyboard.press(process.platform === "darwin" ? "Meta+k" : "Control+k")
   await page.locator("[cmdk-input]").fill("legacy_nickname_backup")
@@ -5243,6 +5249,45 @@ const checkViews = async () => {
     if (!(await at("V-3"))) fail("検索で図を選んでも、その図のモーダルが開かない")
   }
   await ctx.close()
+}
+
+/**
+ * 手順図の再生の状態(staged-er の views の組の中で): 大きく見る画面は本文の今の手順・再生中かを引き継ぎ、開いている間は本文の再生が進まず、
+ * 閉じると大きく見る画面で進めた手順が本文に戻る。添付の図のモーダルを開くと再生が止まる(裏で手順が進まない)
+ */
+const checkPlayHandoff = async (page, fail) => {
+  const flow = page.locator("main [data-flow-steps]").first()
+  const pos = (f) => f.locator("[data-pos]").innerText()
+  const playing = async (f) => (await f.locator('button[aria-label="止める"]').count()) > 0
+  await flow.scrollIntoViewIfNeeded()
+  // 2つ目の手順を選んで、そこから再生する(1つの手順は 1.8 秒以上見せるので、すぐ開けば2つ目のまま)
+  await flow.locator('button[aria-label="手順 2"]').click()
+  await flow.locator('button[aria-label="再生"]').click()
+  const part = flow.locator("xpath=ancestor::*[@data-block][1]")
+  await part.hover()
+  await part.locator(":scope > [data-expand]").click()
+  const ov = page.locator("[data-overlay] [data-flow-steps]").first()
+  if (!(await ov.waitFor({ timeout: 3000 }).then(() => true, () => false))) return fail("手順図を大きく見る画面が開かない")
+  const first = await pos(ov)
+  if (!/^[23] \//.test(first) || !(await playing(ov))) fail(`再生中の手順図を大きく見ると、今の手順・再生中を引き継がない(大きく見る画面: ${first}・${(await playing(ov)) ? "再生中" : "止まっている"})`)
+  // 開いている間は本文の再生は自分では進まず、大きく見る画面と同じ1つの再生になる(本文が別に進むと、閉じたときに見ていない手順まで進んでいる)。
+  // 大きく見る画面を止めてから最後まで待つ間に、本文だけが進まないことを見る
+  if (!(await until(async () => (await pos(ov)).startsWith("3 /"), 8000))) fail("大きく見る画面で再生が進まない")
+  await ov.locator('button[aria-label="止める"]').click().catch(() => {})
+  const last = await pos(ov)
+  if (await until(async () => (await pos(flow)) !== last || (await playing(flow)), 1500)) fail(`大きく見る画面を開いている間に、本文の再生が裏で別に進む(大きく見る画面 ${last}・本文 ${await pos(flow)})`)
+  await page.keyboard.press("Escape")
+  await until(async () => (await page.locator("[data-overlay]").count()) === 0)
+  if ((await pos(flow)) !== last) fail(`大きく見る画面を閉じても、そこで進めた手順が本文に戻らない(大きく見る画面 ${last}・本文 ${await pos(flow)})`)
+  // 再生中に添付の図のモーダルを開くと止まり、閉じても止まったまま
+  await flow.locator('button[aria-label="手順 1"]').click()
+  await flow.locator('button[aria-label="再生"]').click()
+  await flow.locator("[data-attach]").first().click()
+  await page.locator("[data-view-modal]").waitFor({ timeout: 3000 }).catch(() => {})
+  if (!(await until(async () => !(await playing(flow)), 2000))) fail("添付の図のモーダルを開いても、裏で手順図の再生が続く")
+  await page.keyboard.press("Escape")
+  await until(async () => (await page.locator("[data-view-modal]").count()) === 0)
+  if (await playing(flow)) fail("添付の図のモーダルを閉じると、止まっていた再生が勝手に続く")
 }
 
 // 未決事項の案を数で比べる表(数は右揃え・桁区切り、良い向きの項目はいちばん良い値を強調)と、構成図の部品の量の変更前後
@@ -5584,6 +5629,13 @@ const checkCaptureFrames = async () => {
       if (process.env.SMOKE_TRACE) console.error(`[画像] ${name} ${k}: ${copied ? "コピーできた" : shown ? "画像を出した" : "どちらもない"}`)
       if (!shown && !copied) fail(`${name}: 「${k === "copy" ? "画像をコピー" : "画像で保存"}」を押しても、コピーも画像の表示もされない`)
       if (shown && !(await app.locator("[data-capture-preview]").innerText()).includes("右クリック")) fail(`${name}: 画像のダイアログに、右クリックでコピー・保存できることが出ない`)
+      // 画像は画面に入る大きさで全体を見せ(等倍だと縦横に送らないと見えない)、枠の中では止められる保存のリンクは出さない
+      const look = shown && (await app.locator("[data-capture-preview]").evaluate((d) => {
+        const r = d.querySelector("img").getBoundingClientRect()
+        return { link: !!d.querySelector("a[download]"), fits: r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1 && r.left >= -1 && r.top >= -1 }
+      }))
+      if (look?.link) fail(`${name}: 枠の中の画像のダイアログに、止められる保存のリンクが出る`)
+      if (look && !look.fits) fail(`${name}: 画像のダイアログの画像が画面に入らない(縦横に送らないと全体が見えない)`)
       await p.keyboard.press("Escape")
       await p.waitForTimeout(200)
     }
@@ -5722,7 +5774,22 @@ const checkLandingReview = async (page, fail) => {
     }))
     if (plain.pressed !== "false" || !plain.halves.length) fail("差分の「折り返す」を押しても、折り返さない表示にならない")
     for (const [l, r] of plain.halves) if (!r || Math.abs(l - r) > 1.5) fail(`折り返さない差分の左右の幅が違う(${Math.round(l)}:${Math.round(r ?? 0)})`)
-    await fig.locator("[data-diff-wrap]").click()
+    // 大きく見る画面は、本文の折り返しの設定(ここでは折り返さない)を引き継ぎ、そこで変えた設定は閉じると本文へ戻る
+    const part = fig.locator("xpath=ancestor::*[@data-block][1]")
+    await part.hover()
+    await part.locator(":scope > [data-expand]").click()
+    const ovWrap = page.locator("[data-overlay] [data-diff-wrap]").first()
+    if (!(await ovWrap.waitFor({ timeout: 3000 }).then(() => true, () => false))) fail("差分を大きく見る画面が開かない")
+    else {
+      if ((await ovWrap.getAttribute("aria-pressed")) !== "false") fail("本文で折り返さない表示にした差分を大きく見ると、折り返して出る")
+      await ovWrap.click()
+      await page.keyboard.press("Escape")
+      await until(async () => (await page.locator("[data-overlay]").count()) === 0)
+    }
+    if ((await fig.locator("[data-diff-wrap]").getAttribute("aria-pressed")) !== "true") {
+      fail("大きく見る画面で変えた折り返しの設定が、閉じても本文に戻らない")
+      await fig.locator("[data-diff-wrap]").click()
+    }
   } else fail("左右に並べた差分が見つからない")
   const tones = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll("main header [data-review-summary] [data-count]")].map((b) => [b.dataset.count, getComputedStyle(b).backgroundColor])))
   if (!tones.ok || tones.ok === tones.diff) fail(`照合の件数の「設計どおり」が「設計と違う」と同じ色で出る(${JSON.stringify(tones)})`)

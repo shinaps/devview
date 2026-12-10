@@ -4,14 +4,14 @@ import { Background, BaseEdge, EdgeLabelRenderer, Handle, MarkerType, Position, 
 import "@xyflow/react/dist/style.css"
 import ELK, { type ElkExtendedEdge, type ElkNode } from "elkjs/lib/elk.bundled.js"
 import { IterationCw, Zap } from "lucide-react"
-import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react"
 import { cn, scrollBehavior } from "@/lib/utils"
 import { land } from "../lib/land"
 import { zoneIcon } from "@/lib/cloudIcons"
 import { HAS_TIP, Bubble, CHANGE_BORDER, KindIcon, Pill, ProviderTag, ReviewMark, STRUCK, StatusPill, TimerTag, timerTagWidth } from "../components/parts"
 import { overlap, segRects, type Pt, type Rect } from "../lib/geom"
 import type { Obstacles } from "../lib/place"
-import { ZoomBand, ZoomButtons } from "../components/ZoomPane"
+import { EdgeFades, overflowOf, useFocusFollow, ZoomBand, ZoomButtons } from "../components/ZoomPane"
 import { chooseFit, type Fit, placeAxis, screenFrame, seenMid, wireCost } from "../lib/fit"
 import { badgeWidth, FONT, rem, textWidth } from "../lib/measure"
 import { roundedPath, sectionPoints } from "../lib/path"
@@ -2399,6 +2399,12 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
     if (dx || dy) void rf.setViewport({ ...v, x: v.x + dx, y: v.y + dy }, { duration: 300 })
   }, [scene, fitted, activeKey, rf, height])
 
+  // 大きく見る画面で、キーボードで選んだ部品の名前などが枠の外なら、枠の中へ送る
+  useFocusFollow(wrap, overlay !== null, (dx, dy) => {
+    moved.current = true
+    const v = rf.getViewport()
+    void rf.setViewport({ ...v, x: v.x + dx, y: v.y + dy }, { duration: 200 })
+  })
   // ボタンを続けて押したときは、前の押しの置き直し(settleView)を取り消す。待ちが次の拡大縮小の動きの途中で走ると、その動きを止めて倍率が1段分足りなくなる
   const controls = <Controls onFit={() => ((zoomed.current = true), fit(200))} onZoom={() => ((moved.current = true), (zoomed.current = true), clearTimeout(settle.current))} />
   return (
@@ -2457,11 +2463,28 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
       </JumpCtx>
       </SceneCtx>
       {all && laid && <Legend spec={all.spec} back={edges.some((e) => e.data?.back)} scene={scene ?? EMPTY_SCENE} />}
+      {overlay !== null && laid && fitted && <ArchFades ext={laid.ext} height={height} frame={wrap} />}
       {overlay === null && <div className="absolute right-0 bottom-0 p-3">{controls}</div>}
     </div>
     {overlay !== null && <ZoomBand>{controls}</ZoomBand>}
     </>
   )
+}
+
+/** 大きく見る画面で、図の中身(周りの余白 EXT_PAD を除く)が枠からはみ出している向きの端をぼかす(EdgeFades)。見え方が動くたびに描き直すので、図とは別の小さな部品にする */
+function ArchFades({ ext, height, frame }: { ext: Rect; height: number; frame: RefObject<HTMLDivElement | null> }) {
+  const { x, y, zoom } = useViewport()
+  const [w, setW] = useState(0)
+  useLayoutEffect(() => {
+    const el = frame.current
+    if (!el) return
+    const ro = new ResizeObserver(() => setW(el.clientWidth))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [frame])
+  const x0 = (ext.x + EXT_PAD) * zoom + x
+  const y0 = (ext.y + EXT_PAD) * zoom + y
+  return <EdgeFades more={overflowOf(x0, y0, x0 + (ext.w - 2 * EXT_PAD) * zoom, y0 + (ext.h - 2 * EXT_PAD) * zoom, w, height)} />
 }
 
 /**
