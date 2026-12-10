@@ -3,6 +3,9 @@
  */
 import { routeWires, type Pt, type Rect, type Wire } from "./wire"
 
+/** 平行に走る線どうしの最小の間隔。これより近いと、目でたどるときに隣の線へ移ってしまう */
+export const PARALLEL_GAP = 24
+
 /** 層の計算の決め方(layering.ts)。back は逆向きに数える線、side は層の計算に渡さない線(spec.connections の番号) */
 export type Plan = { back: Set<number>; side: Set<number> }
 
@@ -68,6 +71,165 @@ export function chainEdges(groups: string[][], edges: [string, string][]): [stri
       chain.push([a, b])
     }
   return chain
+}
+
+/**
+ * 出発点の近くにもラベルを置く線の長さ。ラベルは行き先の手前に置くので、これより長い線は出発点からラベルまでが1画面ほど離れ、
+ * 出発点の側でどの線か分からなくなる
+ */
+export const LONG_WIRE = 900
+/** 出発点の近くのラベルを置く範囲(線の始まりからの長さ) */
+const HEAD = 240
+
+const length = (pts: Pt[]) => pts.slice(1).reduce((n, b, i) => n + Math.abs(b.x - pts[i].x) + Math.abs(b.y - pts[i].y), 0)
+
+/** 線の始まりから len までの部分 */
+function headOf(pts: Pt[], len: number): Pt[] {
+  const out = [pts[0]]
+  let left = len
+  for (let i = 1; i < pts.length && left > 0; i++) {
+    const [a, b] = [pts[i - 1], pts[i]]
+    const d = Math.abs(b.x - a.x) + Math.abs(b.y - a.y)
+    const t = Math.min(1, left / Math.max(1, d))
+    out.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t })
+    left -= d
+  }
+  return out
+}
+
+/** 線の始まりから、ラベル(box)にいちばん近い所までの長さ */
+function along(pts: Pt[], box: Rect): number {
+  const c = { x: box.x + box.w / 2, y: box.y + box.h / 2 }
+  let best = { d: Infinity, at: 0 }
+  let run = 0
+  for (let i = 1; i < pts.length; i++) {
+    const [a, b] = [pts[i - 1], pts[i]]
+    const seg = Math.abs(b.x - a.x) + Math.abs(b.y - a.y)
+    const t = seg ? Math.max(0, Math.min(1, ((c.x - a.x) * (b.x - a.x) + (c.y - a.y) * (b.y - a.y)) / (seg * seg))) : 0
+    const d = Math.hypot(a.x + (b.x - a.x) * t - c.x, a.y + (b.y - a.y) * t - c.y)
+    if (d < best.d) best = { d, at: run + seg * t }
+    run += seg
+  }
+  return best.at
+}
+
+/**
+ * 出発点の近くにもラベルを置く線の、ラベルを置く部分(出発点の側の HEAD だけ。逆向きにして、ラベルの置き方が出発点に近い所から試すようにする)。
+ * LONG_WIRE より長く、置いたラベルが出発点から LONG_WIRE / 2 より離れている線だけ。ほかは undefined
+ */
+export function headParts(paths: Pt[][], boxes: (Rect | undefined)[]): (Pt[] | undefined)[] {
+  return paths.map((p, i) => {
+    const b = boxes[i]
+    if (!b || p.length < 2 || length(p) < LONG_WIRE || along(p, b) < LONG_WIRE / 2) return undefined
+    return headOf(p, HEAD).reverse()
+  })
+}
+
+/** 直交の線の区間 k(pts[k] → pts[k+1])が縦か。横なら false */
+const vertical = (pts: Pt[], k: number) => Math.abs(pts[k].x - pts[k + 1].x) < 0.5
+/** 区間の、走る向きの範囲と、それに直交する位置 */
+const span = (pts: Pt[], k: number) => {
+  const v = vertical(pts, k)
+  const [a, b] = [pts[k], pts[k + 1]]
+  return { v, at: v ? a.x : a.y, lo: v ? Math.min(a.y, b.y) : Math.min(a.x, b.x), hi: v ? Math.max(a.y, b.y) : Math.max(a.x, b.x) }
+}
+/** 平行に並ぶとみなす重なりの長さ。これより短く並ぶ所(曲がり角の近くなど)は、隣の線と取り違えない */
+const RUN = 30
+
+/**
+ * 別々の線の平行な区間が PARALLEL_GAP より近く並ぶとき、片方の中の区間(両端の部品に接しない区間)を、相手から離れる向きに PARALLEL_GAP の位置までずらす。
+ * ELK は線の間を空けて引くが、階層の境目の段差を消す処理(straighten)が区間を最大 10px 寄せるため、14px ほどで並ぶ線が残る。
+ * ずらした区間と前後の区間が、部品・ゾーンの枠・ほかの線の平行な区間に近づくならずらさない(線の形は曲がりの数も変えない)
+ */
+export function spreadParallel(paths: Pt[][], boxes: Rect[], zones: Rect[]): void {
+  const walls = zoneEdges(zones)
+  const on = (p: Pt, b: Rect) => p.x >= b.x - 1 && p.x <= b.x + b.w + 1 && p.y >= b.y - 1 && p.y <= b.y + b.h + 1
+  // 部品の辺。線の端でない部品の脇を沿って走る線も、部品の枠の一部に見えてどこへ行く線か追えないので、ほかの線と同じだけ離す
+  const sides = boxes.map((b) => [
+    { v: true, at: b.x, lo: b.y, hi: b.y + b.h },
+    { v: true, at: b.x + b.w, lo: b.y, hi: b.y + b.h },
+    { v: false, at: b.y, lo: b.x, hi: b.x + b.w },
+    { v: false, at: b.y + b.h, lo: b.x, hi: b.x + b.w },
+  ])
+  // 区間 (i, k) の近くに並ぶ、ほかの線の平行な区間と、線の端でない部品の辺
+  const crowd = (i: number, k: number, pts: Pt[]) => {
+    const s = span(pts, k)
+    const out: { at: number }[] = []
+    const near = (t: { v: boolean; at: number; lo: number; hi: number }) =>
+      t.v === s.v && Math.abs(t.at - s.at) >= 0.5 && Math.abs(t.at - s.at) < PARALLEL_GAP - 0.5 && Math.min(s.hi, t.hi) - Math.max(s.lo, t.lo) > RUN
+    paths.forEach((q, j) => {
+      if (j === i) return
+      for (let m = 0; m + 1 < q.length; m++) if (near(span(q, m))) out.push(span(q, m))
+    })
+    boxes.forEach((b, n) => {
+      if (on(pts[0], b) || on(pts[pts.length - 1], b)) return
+      for (const t of sides[n]) if (near(t)) out.push(t)
+    })
+    return out
+  }
+  const moveTo = (pts: Pt[], k: number, at: number): Pt[] => {
+    const next = pts.map((p) => ({ ...p }))
+    const key = vertical(pts, k) ? "x" : "y"
+    next[k][key] = next[k + 1][key] = at
+    return next
+  }
+  // ずらした線の、変わった3区間(前・自分・後)が部品・ゾーンの枠に触れず、近くに並ぶ線も増えない。
+  // 前後の区間が線の端なら、端の部品には接してよい(部品の辺から出入りする所)
+  // 線 i がほかの線と交わる数(交わりを増やしてまで離すと、かえって追いにくい)
+  const crossings = (i: number, pts: Pt[]) => {
+    let n = 0
+    for (let k = 0; k + 1 < pts.length; k++) {
+      const s = span(pts, k)
+      paths.forEach((q, j) => {
+        if (j === i) return
+        for (let m = 0; m + 1 < q.length; m++) {
+          const t = span(q, m)
+          if (t.v !== s.v && t.at > s.lo + 0.5 && t.at < s.hi - 0.5 && s.at > t.lo + 0.5 && s.at < t.hi - 0.5) n++
+        }
+      })
+    }
+    return n
+  }
+  const fits =(i: number, k: number, prev: Pt[], next: Pt[]) => {
+    if (crossings(i, next) > crossings(i, prev)) return false
+    const last = next.length - 1
+    const ends = boxes.filter((b) => on(prev[0], b) || on(prev[last], b))
+    // 線の端の区間をずらすときは、端の点が部品の同じ辺の上に、角の丸みと矢じりにかからない所(角から 12px)で残る
+    for (const e of [k === 0 ? 0 : -1, k + 1 === last ? last : -1].filter((x) => x >= 0)) {
+      const b = ends.find((r) => on(prev[e], r))
+      const p = next[e]
+      if (!b || !(vertical(next, k) ? p.x >= b.x + 12 && p.x <= b.x + b.w - 12 : p.y >= b.y + 12 && p.y <= b.y + b.h - 12)) return false
+    }
+    return [k - 1, k, k + 1].filter((m) => m >= 0 && m < last).every((m) => {
+      const r = segRects(next.slice(m, m + 2))[0]
+      const own = m === 0 || m + 1 === last
+      // ゾーンの枠は、ずらした区間が枠に沿って走らないかだけ見る(前後の区間は枠を横切ってよい)
+      return !boxes.some((b) => !(own && ends.includes(b)) && hit(r, b, 6)) && !(m === k && walls.some((w) => (vertical(next, k) ? w.w : w.h) <= 1 && hit(r, w, 4))) && crowd(i, m, next).length <= (m === k ? 0 : crowd(i, m, prev).length)
+    })
+  }
+  for (let pass = 0; pass < 3; pass++) {
+    let moved = false
+    paths.forEach((_, i) => {
+      for (let k = 0; k + 1 < paths[i].length; k++) {
+        const pts = paths[i]
+        const near = crowd(i, k, pts)
+        if (!near.length) continue
+        const s = span(pts, k)
+        // 近い区間すべてから PARALLEL_GAP 離れる位置。片側にしか相手がいなければ、その反対へ
+        const up = Math.max(...near.map((t) => t.at)) + PARALLEL_GAP
+        const down = Math.min(...near.map((t) => t.at)) - PARALLEL_GAP
+        const tries = [up, down].sort((a, b) => Math.abs(a - s.at) - Math.abs(b - s.at))
+        for (const at of tries) {
+          const next = moveTo(pts, k, at)
+          if (!fits(i, k, pts, next)) continue
+          paths[i] = next
+          moved = true
+          break
+        }
+      }
+    })
+    if (!moved) break
+  }
 }
 
 const hit = (a: Rect, b: Rect, m = 0) => a.x < b.x + b.w + m && b.x < a.x + a.w + m && a.y < b.y + b.h + m && b.y < a.y + a.h + m

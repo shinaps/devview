@@ -1,0 +1,370 @@
+{
+  "feature": {
+    "id": "invoice-idor",
+    "title": "請求書の IDOR を直す: 認可ポリシーの層を全 API に当てる",
+    "summary": "管理画面の API に、テナントを確かめるポリシーの層を足し、すべてのルートで既定で拒否にする。",
+    "updated": "2026-12-10",
+    "ticket": {
+      "id": "SEC-412",
+      "url": "https://example.com/issues/SEC-412"
+    }
+  },
+  "zones": [
+    {
+      "id": "user",
+      "name": "管理者の端末"
+    },
+    {
+      "id": "app",
+      "name": "本番環境"
+    }
+  ],
+  "components": [
+    {
+      "id": "web",
+      "name": "管理画面",
+      "kind": "browser",
+      "tech": "Next.js",
+      "zone": "user",
+      "desc": "テナントの管理者が請求書を見る画面。"
+    },
+    {
+      "id": "api",
+      "name": "管理 API",
+      "kind": "worker",
+      "tech": "Hono",
+      "zone": "app",
+      "change": "modified",
+      "desc": "全ルートの手前で認可ポリシーを呼ぶようにした。"
+    },
+    {
+      "id": "policy",
+      "name": "認可ポリシー",
+      "kind": "worker",
+      "tech": "TypeScript",
+      "zone": "app",
+      "change": "new",
+      "desc": "利用者のテナントと対象のテナントを比べ、許可か拒否を返す。"
+    },
+    {
+      "id": "db",
+      "name": "DB",
+      "kind": "postgres",
+      "tech": "PostgreSQL",
+      "zone": "app",
+      "desc": "テナント・請求書を持つ。"
+    },
+    {
+      "id": "logs",
+      "name": "アクセスログ",
+      "kind": "monitor",
+      "tech": "BigQuery",
+      "zone": "app",
+      "desc": "API のアクセスログ。90日分を持ち、今回の調査に使った。"
+    }
+  ],
+  "connections": [
+    {
+      "from": "web",
+      "to": "api",
+      "label": "API を呼ぶ"
+    },
+    {
+      "from": "api",
+      "to": "policy",
+      "label": "認可を問う",
+      "change": "new"
+    },
+    {
+      "from": "policy",
+      "to": "db",
+      "label": "対象のテナントを読む",
+      "change": "new"
+    },
+    {
+      "from": "api",
+      "to": "db",
+      "label": "読み書き"
+    },
+    {
+      "from": "api",
+      "to": "logs",
+      "label": "記録する",
+      "async": true
+    }
+  ],
+  "flows": [
+    {
+      "id": "F-1",
+      "title": "請求書を開くリクエストと認可の位置",
+      "participants": [
+        "web",
+        "api",
+        "policy",
+        "db"
+      ],
+      "steps": [
+        {
+          "from": "web",
+          "to": "api",
+          "label": "GET /admin/invoices/:id"
+        },
+        {
+          "from": "api",
+          "to": "api",
+          "label": "セッションから利用者とテナントを得る"
+        },
+        {
+          "from": "api",
+          "to": "policy",
+          "label": "invoice:read を問う",
+          "change": "new",
+          "must": true,
+          "say": "ハンドラより前のミドルウェアで問います。ルートにポリシーが登録されていなければ、ここで拒否します。"
+        },
+        {
+          "from": "policy",
+          "to": "db",
+          "label": "請求書の tenant_id を読む",
+          "change": "new"
+        },
+        {
+          "from": "policy",
+          "to": "api",
+          "label": "許可か拒否を返す",
+          "type": "return",
+          "change": "new",
+          "say": "利用者のテナントと請求書のテナントが同じときだけ許可します。"
+        },
+        {
+          "from": "api",
+          "to": "db",
+          "label": "請求書を読む",
+          "when": "許可なら"
+        },
+        {
+          "from": "api",
+          "to": "web",
+          "label": "404 を返す",
+          "type": "return",
+          "when": "拒否なら",
+          "change": "new",
+          "say": "他テナントの請求書があるかどうかも分からないよう、存在しないときと同じ 404 にします。"
+        },
+        {
+          "from": "api",
+          "to": "web",
+          "label": "請求書を返す",
+          "type": "return"
+        }
+      ]
+    }
+  ],
+  "decisions": [
+    {
+      "id": "D-1",
+      "title": "ハンドラの外にポリシーの層を置き、既定で拒否する",
+      "why": "ハンドラごとの確かめは足し忘れが起き、今回の漏れもそれだった。",
+      "alt": "漏れていた3本のハンドラに tenant_id の条件だけを足す",
+      "targets": [
+        "policy",
+        "api"
+      ]
+    },
+    {
+      "id": "D-2",
+      "title": "他テナントの資源には 404 を返す",
+      "why": "403 だと ID が実在することが分かり、ID の総当たりの手がかりになる。",
+      "alt": "403 を返す",
+      "targets": [
+        "F-1"
+      ]
+    },
+    {
+      "id": "D-3",
+      "title": "拒否した認可を監査ログに残す",
+      "why": "ID の総当たりなどの試みを後から追えるようにする。",
+      "alt": "アクセスログの 404 から推し量る",
+      "targets": [
+        "api",
+        "policy"
+      ]
+    }
+  ],
+  "impacts": [
+    {
+      "id": "I-1",
+      "when": "ポリシーを登録していないルートが呼ばれたとき",
+      "then": "既定の拒否で 404 になる。",
+      "why": "社内ツールが使う内部 API 4本はまだ登録していない。",
+      "scope": "/admin/internal/* の4本",
+      "reversible": "yes",
+      "reversibleWhy": "ルートにポリシーを登録すれば戻る。",
+      "targets": [
+        "api",
+        "policy"
+      ]
+    },
+    {
+      "id": "I-2",
+      "when": "ポリシーが DB で対象のテナントを読むとき",
+      "then": "請求書の API ごとに主キーでの読み取りが1回増える。",
+      "scope": "請求書の API の全リクエスト",
+      "reversible": "yes",
+      "cost": "ステージングで計測して p95 が +3ms",
+      "targets": [
+        "policy",
+        "db"
+      ]
+    }
+  ],
+  "questions": [
+    {
+      "id": "Q-1",
+      "target": "I-1",
+      "text": "ポリシーをまだ登録していない内部 API 4本を、この PR でどう扱うか。",
+      "options": [
+        {
+          "title": "既定の拒否のまま出す",
+          "pros": "漏れの経路が残らない。",
+          "cons": "社内の集計ツールが次の PR まで止まる。"
+        },
+        {
+          "title": "4本だけ一時的な許可リストに入れて出し、次の PR で登録する",
+          "pros": "社内ツールが止まらない。",
+          "cons": "許可リストの間は、4本に今回と同じ漏れが残り得る。"
+        }
+      ],
+      "recommend": 1,
+      "reason": "4本は社内ツールだけが使い、止まっても顧客に影響しない。許可リストという例外の仕組みを作らずに済む。",
+      "owner": "セキュリティ担当",
+      "due": "2026-12-12"
+    },
+    {
+      "id": "Q-2",
+      "text": "ログで見つかった他テナントの請求書の参照(3件・2テナント)を、該当テナントに通知するか。",
+      "options": [
+        {
+          "title": "2テナントに通知する",
+          "pros": "契約上の通知の義務を確実に満たす。",
+          "cons": "参照したのが自社の検証用のアカウントでも通知することになる。"
+        },
+        {
+          "title": "参照元を確かめてから決める",
+          "pros": "社内の検証による参照なら通知が要らない。",
+          "cons": "確かめる分、通知が遅れる。"
+        }
+      ],
+      "recommend": 1,
+      "reason": "請求書の中身(金額・宛名)が見られた以上、参照元に関わらず通知の対象になる。",
+      "owner": "セキュリティ担当・法務",
+      "due": "2026-12-15"
+    }
+  ],
+  "assumptions": [
+    "他テナントの参照は、リクエストの invoice の tenant_id とセッションの tenant_id が違う行として数えた"
+  ],
+  "review": {
+    "updated": "2026-12-10",
+    "source": "PR #1287 fix/invoice-idor",
+    "summary": "認可ポリシーの層(policy.ts)を足し、全ルートをミドルウェアで通す。ポリシーのないルートは既定で拒否する。",
+    "focus": [
+      {
+        "id": "R-1",
+        "title": "ポリシーのないルートを既定で拒否している",
+        "aspect": "security",
+        "why": "ここが許可に倒れると、次に足すルートで同じ漏れが起きる。",
+        "ask": "ルートの登録漏れを起動時に例外にするか、実行時の拒否だけでよいかを見てほしい。",
+        "targets": [
+          "policy",
+          "api",
+          "D-1"
+        ],
+        "code": [
+          {
+            "path": "apps/admin-api/src/authz/middleware.ts",
+            "line": 12,
+            "diff": "@@ -0,0 +1,11 @@\n+export const authorize = (): MiddlewareHandler<Env> => async (c, next) => {\n+  const rule = policies.get(c.req.routePath)\n+  if (!rule) {\n+    // 登録のないルートは許可しない。足し忘れを漏れにしないための既定。\n+    return c.json({ code: \"not_found\" }, 404)\n+  }\n+  const user = c.get(\"user\")\n+  const decision = await rule(user, c.req.param(), c.get(\"db\"))\n+  if (decision !== \"allow\") return c.json({ code: \"not_found\" }, 404)\n+  await next()\n+}"
+          },
+          {
+            "path": "apps/admin-api/src/authz/policies.ts",
+            "line": 8,
+            "diff": "@@ -0,0 +1,10 @@\n+export const sameTenant = (kind: ResourceKind): Rule => async (user, params, db) => {\n+  const row = await db.selectFrom(tables[kind])\n+    .select(\"tenant_id\")\n+    .where(\"id\", \"=\", params.id)\n+    .executeTakeFirst()\n+  // 存在しない ID と他テナントの ID を同じ拒否にし、404 で区別できなくする\n+  if (!row || row.tenant_id !== user.tenantId) return \"deny\"\n+  return \"allow\"\n+}"
+          },
+          {
+            "path": "apps/admin-api/src/app.ts",
+            "line": 24,
+            "diff": "@@ -21,6 +21,7 @@ const app = new Hono<Env>()\n app.use(\"/admin/*\", session())\n+app.use(\"/admin/*\", authorize())\n app.route(\"/admin/invoices\", invoices)\n app.route(\"/admin/users\", users)"
+          }
+        ]
+      },
+      {
+        "id": "R-2",
+        "title": "一覧と CSV は行をテナントで絞り込む",
+        "aspect": "security",
+        "why": "一覧は対象の ID がないのでポリシーの判定では守れず、クエリの条件が唯一の守りになる。",
+        "ask": "リポジトリの関数が tenant_id を必須の引数にした形で十分かを見てほしい。",
+        "targets": [
+          "db"
+        ],
+        "code": [
+          {
+            "path": "apps/admin-api/src/invoices/repo.ts",
+            "line": 40,
+            "diff": "@@ -38,7 +38,8 @@\n-export function listInvoices(db: Db, q: ListQuery) {\n-  return db.selectFrom(\"invoices\").where(\"status\", \"=\", q.status)\n+export function listInvoices(db: Db, tenantId: TenantId, q: ListQuery) {\n+  return db.selectFrom(\"invoices\")\n+    .where(\"tenant_id\", \"=\", tenantId)\n+    .where(\"status\", \"=\", q.status)"
+          }
+        ]
+      },
+      {
+        "id": "R-3",
+        "title": "他テナントの資源は 403 ではなく 404 になる",
+        "aspect": "impact",
+        "why": "管理画面は 403 で「権限がありません」を出していたが、今後は「見つかりません」になる。",
+        "ask": "この文言の変化を受け入れるか。",
+        "targets": [
+          "D-2",
+          "web"
+        ],
+        "code": [
+          {
+            "path": "apps/admin-web/src/invoices/InvoicePage.tsx",
+            "line": 31,
+            "diff": "@@ -29,4 +29,3 @@\n-  if (res.status === 403) return <Forbidden />\n   if (res.status === 404) return <NotFound />"
+          }
+        ]
+      }
+    ],
+    "omitted": "テストの補助関数の追加と、ルートの定義の並べ替え。",
+    "items": [
+      {
+        "target": "policy",
+        "status": "missing",
+        "note": "内部 API 4本が未登録(Q-1)。ほかの32ルートは、ルート表とポリシー表を突き合わせるテストで確かめた。",
+        "code": [
+          {
+            "path": "apps/admin-api/src/authz/policies.ts",
+            "line": 58,
+            "diff": "@@ -56,3 +56,4 @@\n   [\"/admin/invoices/:id/pdf\", sameTenant(\"invoice\")],\n   [\"/admin/invoices/:id/resend\", sameTenant(\"invoice\")],\n+  // TODO: /admin/internal/* の4本(Q-1)"
+          }
+        ]
+      },
+      {
+        "target": "api",
+        "status": "diff",
+        "note": "D-3 では拒否を監査ログに残すが、今は 404 を返すだけで記録していない。",
+        "code": [
+          {
+            "path": "apps/admin-api/src/authz/middleware.ts",
+            "line": 20,
+            "diff": "@@ -18,2 +18,2 @@\n   if (decision !== \"allow\") return c.json({ code: \"not_found\" }, 404)\n+  // TODO: 拒否を audit_logs に残す"
+          }
+        ]
+      },
+      {
+        "target": "F-1",
+        "status": "ok",
+        "note": "他テナントの請求書 ID で 404、自テナントで 200 を結合テストで確かめた。"
+      }
+    ]
+  }
+}

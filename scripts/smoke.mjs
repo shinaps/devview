@@ -1489,6 +1489,74 @@ const checkArchFit = async ([file, width, height]) => {
       return { bad, legend: statuses.length > 0 && !!legend, replacedTags: Object.fromEntries([...a.querySelectorAll("[data-replaced]")].map((e) => [e.closest("[data-ref]").dataset.ref, e.dataset.replaced])), texts: [...a.querySelectorAll("[data-replaced]")].map((e) => e.textContent) }
     })
     for (const b of r.bad) failures.push(`${tag} ${b}`)
+    // 線の読みやすさ(9周目のレビュー: cost・saga):
+    // - 別々の線の平行な区間は、読める間隔(24px。測りの丸めの分を引いて 20px)を空けて並ぶ
+    // - 線は、線の端でない部品の辺に沿って近く(16px 未満)を長く(100px より)走らない(部品の枠の一部に見え、どこへ行く線か追えない)
+    // - 長い線(900px より)には、出発点の近く(320px 以内)にもラベルがある(行き先の手前のラベルまで、線を目で追わなくてよい)
+    const lines = await arch.evaluate((a) => {
+      const bad = []
+      const vp = a.querySelector(".react-flow__viewport").style.transform
+      const zoom = Number(/scale\(([\d.]+)\)/.exec(vp)?.[1] ?? 1)
+      const comps = [...a.querySelectorAll(".react-flow__node-comp")].map((n) => n.getBoundingClientRect())
+      const edges = [...a.querySelectorAll(".react-flow__edge")].map((e) => {
+        const p = e.querySelector(".react-flow__edge-path")
+        const m = p.getScreenCTM()
+        const len = p.getTotalLength()
+        const pts = []
+        for (let d = 0; d <= len; d += 2) pts.push(new DOMPoint(p.getPointAtLength(d).x, p.getPointAtLength(d).y).matrixTransform(m))
+        return { id: e.getAttribute("data-id"), name: e.getAttribute("aria-label"), len: len * zoom, pts }
+      })
+      // 点の列を、縦横の区間にまとめる(角の丸みの所は短い区間になり、20px 未満は数えない)
+      const segs = []
+      edges.forEach((e, i) => {
+        const P = e.pts
+        let s = 0
+        for (let k = 1; k <= P.length; k++) {
+          const h = (u, v) => Math.abs(P[v].y - P[u].y) < 0.6
+          const v = (u, w) => Math.abs(P[w].x - P[u].x) < 0.6
+          if (k < P.length && ((h(s, k) && h(k - 1, k)) || (v(s, k) && v(k - 1, k)))) continue
+          const A = P[s], B = P[k - 1]
+          if (Math.hypot(A.x - B.x, A.y - B.y) > 20) segs.push({ i, h: Math.abs(A.y - B.y) < 1, at: Math.abs(A.y - B.y) < 1 ? A.y : A.x, lo: Math.abs(A.y - B.y) < 1 ? Math.min(A.x, B.x) : Math.min(A.y, B.y), hi: Math.abs(A.y - B.y) < 1 ? Math.max(A.x, B.x) : Math.max(A.y, B.y) })
+          s = k - 1
+        }
+      })
+      const run = (p, q) => Math.min(p.hi, q.hi) - Math.max(p.lo, q.lo)
+      for (let x = 0; x < segs.length; x++)
+        for (let y = x + 1; y < segs.length; y++) {
+          const [p, q] = [segs[x], segs[y]]
+          const gap = Math.abs(p.at - q.at)
+          if (p.i !== q.i && p.h === q.h && gap > 0.5 && gap < 20 * zoom && run(p, q) > 40) bad.push(`線「${edges[p.i].name}」と「${edges[q.i].name}」が ${Math.round(gap / zoom)}px の間隔で並ぶ`)
+        }
+      for (const s of segs) {
+        const e = edges[s.i]
+        const [A, B] = [e.pts[0], e.pts[e.pts.length - 1]]
+        const inside = (p, r) => p.x >= r.left - 2 && p.x <= r.right + 2 && p.y >= r.top - 2 && p.y <= r.bottom + 2
+        for (const r of comps) {
+          if (inside(A, r) || inside(B, r)) continue
+          const sides = s.h ? [r.top, r.bottom] : [r.left, r.right]
+          const d = Math.min(...sides.map((v) => Math.abs(v - s.at)))
+          const along = s.h ? run(s, { lo: r.left, hi: r.right }) : run(s, { lo: r.top, hi: r.bottom })
+          if (d > 0.5 && d < 16 * zoom && along > 100 * zoom) bad.push(`線「${e.name}」が部品の辺から ${Math.round(d / zoom)}px の所を沿って走る`)
+        }
+      }
+      const labels = [...a.querySelectorAll(".react-flow__edgelabel-renderer [data-edge]")].map((l) => ({ edge: l.dataset.edge, r: l.getBoundingClientRect() }))
+      for (const e of edges) {
+        // 手順のラベル(番号つき)は手順ごとの箱なので写さない(手順図は手順の番号で線を追える)
+        if (e.len <= 900 || !/: /.test(e.name) || /: (?:[①-⑳]|\(\d+\))/.test(e.name)) continue
+        const s = e.pts[0]
+        const near = labels.some((l) => l.edge === e.id && Math.hypot(l.r.left + l.r.width / 2 - s.x, l.r.top + l.r.height / 2 - s.y) < 320 * zoom)
+        if (!near) bad.push(`長い線「${e.name}」(${Math.round(e.len)}px)の出発点の近くにラベルがない`)
+      }
+      return [...new Set(bad)]
+    })
+    for (const b of lines) failures.push(`${tag} ${b}`)
+    // ハブを中心にした図(saga: 注文イベントに4つのサービスが発行・購読する)の高さの上限。箱は 256px 以上なので列には2つずつしか並ばず、
+    // 部品9つのゾーンと上下の外部の帯で7段が下限になる。段の間を線の束で広げすぎていないか(1段が 270px を超えないか)を見る
+    const cap = { "saga.json": 1950 }[file.split("/").pop()]
+    if (cap && width >= 1400) {
+      const h = await arch.evaluate((a) => a.querySelector(".react-flow").getBoundingClientRect().height)
+      if (h > cap) failures.push(`${tag} ハブを中心にした図が縦に長すぎる(${Math.round(h)}px)`)
+    }
     if (r.legend) seen.add("legend")
     for (const [id, to] of Object.entries(replaced)) {
       if (!(await arch.locator(`.react-flow__node[data-id="${id}"]`).count())) continue
@@ -1525,7 +1593,13 @@ const checkArchFit = async ([file, width, height]) => {
           const q = x.getBoundingClientRect()
           return t.left < q.right - 1 && q.left + 1 < t.right && t.top < q.bottom - 1 && q.top + 1 < t.bottom
         })
-        return o ? `${self} の説明の吹き出しが ${o.getAttribute("data-id")} に重なる` : ""
+        if (o) return `${self} の説明の吹き出しが ${o.getAttribute("data-id")} に重なる`
+        // ゾーンの見出しも覆わない(図のどの範囲の話かが読めなくなる)
+        const z = [...nd.closest(".react-flow").querySelectorAll("[data-zone-title]")].find((x) => {
+          const q = x.getBoundingClientRect()
+          return t.left < q.right - 1 && q.left + 1 < t.right && t.top < q.bottom - 1 && q.top + 1 < t.bottom
+        })
+        return z ? `${self} の説明の吹き出しがゾーンの見出し「${z.textContent}」に重なる` : ""
       })
       if (hit) failures.push(`${tag} ${hit}`)
       else if (hit === "") seen.add("tip")
@@ -1539,7 +1613,7 @@ const checkArchFit = async ([file, width, height]) => {
 // - 入口から同期で呼ばれる側が上: アプリが呼ぶ推薦 API(配信のゾーン)が、学習・集計のゾーンより上にある
 //   (裏の処理から配信へ書き戻す線が多くても、層の順を決めさせない)
 // - 同じ部品から振り分けて呼ぶ兄弟の地域は横に並ぶ(縦に積むと図が長くなりすぎる)
-// - 図の高さが、地域を縦に積み、線の束で段の間が空いていたころ(ratelimit 2828px・recsys 3388px)より十分低い
+// - 図の高さが、地域を縦に積み、線の束で段の間が空いていたころ(ratelimit 2828px)より十分低い。recsys は平行な線の間を 24px 空けるようにしてから(9周目)線の束の分だけ高く(3342px)、上限はその分を見る
 // - 大きく見る画面でも、部品の上下左右の並びは文書の中の図と同じ
 const checkArchOrder = async (file) => {
   const tag = `[arch-order ${file}]`
@@ -1568,7 +1642,7 @@ const checkArchOrder = async (file) => {
     const a = inline.zones.tokyo, b = inline.zones.virginia
     if (!a || !b || !(a.r <= b.l || b.r <= a.l) || a.b <= b.t || b.b <= a.t) failures.push(`${tag} 東京と米国の地域のゾーンが横に並んでいない`)
   }
-  const limit = { "ratelimit.html": 2100, "recsys.html": 3100 }[file]
+  const limit = { "ratelimit.html": 2100, "recsys.html": 3400 }[file]
   if (inline.h > limit) failures.push(`${tag} 図が縦に長すぎる(${Math.round(inline.h)}px)`)
   await arch.locator(":scope > [data-expand]").click()
   const ov = page.locator("[data-overlay]")
