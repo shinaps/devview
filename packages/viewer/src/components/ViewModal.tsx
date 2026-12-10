@@ -18,6 +18,12 @@ import { useSpecData } from "../lib/store"
 const VIEW_EVENT = "devview:view"
 export const openView = (id: string, seq?: string[]) => dispatchEvent(new CustomEvent(VIEW_EVENT, { detail: { id, seq } }))
 
+/**
+ * 図の中の、別の図へ移る・開く印(添付した図・状態遷移図)の見た目。アイコンと墨の太字の下線で押せると示し、枠と地は付けない
+ * (図の箱やラベルの中で枠の中の枠にならないように。枠を持てるのは新規・変更・削除のピルだけ)。幅は枠がない前提で測る(attachWidth・statesMarkWidth)
+ */
+export const LINK_MARK = "inline-flex cursor-pointer items-center gap-1 font-semibold whitespace-nowrap text-ink underline decoration-faint underline-offset-2 hover:decoration-ink"
+
 /** 図の題。データにない ID(check が知らせる)は ID のまま出す */
 export const viewTitle = (views: View[], id: string) => views.find((v) => v.id === id)?.title ?? id
 
@@ -37,7 +43,8 @@ export function AttachMark({ id, title, seq, className }: { id: string; title: s
       }}
       onPointerDown={(e) => e.stopPropagation()}
       className={cn(
-        "nodrag nopan pointer-events-auto inline-flex cursor-pointer items-center gap-1 rounded-sm border border-primary-ring bg-primary-soft px-1 align-[0.5px] text-fine leading-[1.15] font-semibold whitespace-nowrap text-primary no-underline hover:border-primary",
+        "nodrag nopan pointer-events-auto align-[0.5px] text-fine leading-[1.15]",
+        LINK_MARK,
         className,
       )}
     >
@@ -124,7 +131,7 @@ function Frame({ title, i, n, move, owner, children }: { title: string; i: numbe
             </span>
           </>
         )}
-        <Layers strokeWidth={2.25} aria-hidden="true" className="ml-1 size-4 flex-none text-primary" />
+        <Layers strokeWidth={2.25} aria-hidden="true" className="ml-1 size-4 flex-none text-ink" />
         <DialogTitle className="min-w-0">{title}</DialogTitle>
         {orientable && <OrientToggle orient={orient} choose={choose} className="ml-auto flex-none" />}
       </div>

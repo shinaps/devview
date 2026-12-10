@@ -97,7 +97,7 @@ export function FigureActions({ label, part: partOf, orient, onExpand, className
               <img src={shown.url} alt={label} data-capture-image className="mx-auto block max-h-[70dvh] max-w-full rounded-lg border border-line object-contain" onLoad={(e) => (e.currentTarget.style.width = `${e.currentTarget.naturalWidth / 2}px`)} />
               {/* 埋め込みの枠の中では、保存のリンク(download)が止められて押しても何も起きないので出さない(案内の文で右クリックを勧める) */}
               {!inFrame() && (
-                <a href={shown.url} download={`${shown.name}.png`} className="self-end text-sm font-medium text-primary underline-offset-4 hover:underline">
+                <a href={shown.url} download={`${shown.name}.png`} className="self-end text-sm font-medium text-primary underline underline-offset-4">
                   {shown.name}.png を保存
                 </a>
               )}

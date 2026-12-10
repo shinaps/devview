@@ -1339,6 +1339,9 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
             }
             return out
           })
+          // 再生していない手順図は、線もラベルも中立の色で描く(全部を光らせると、どこが今の手順か・何を強調したいのかが読めない)
+          const litStill = await app.locator("main article").evaluate((a) => a.querySelectorAll("[data-flow-steps] .react-flow__edgelabel-renderer > [data-on]").length)
+          if (litStill) bad.push(`再生していない手順図で、${litStill} 個のラベルが光っている`)
           if (flows.box.length) bad.push(`手順図の下に must の注意の箱がある(${flows.box[0]})`)
           if (flows.unmarked.length) bad.push(`must の手順のラベルに印がない(${flows.unmarked[0]})`)
           if (flows.extra.length) bad.push(`手順図に流れに出てこない線がある(${flows.extra[0]})`)
@@ -1842,33 +1845,57 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
         if (blocked) throw new Error("要素でない所の右クリックでブラウザのメニューを止めている")
         frameSeen.add("menu")
       })
-      // 埋め込んだ文法でコードに色が付く(キーワードは primary の色)
+      // 埋め込んだ文法でコードに色が付く(関数・文字列の色)
       if (await app.locator('main [data-block="diff"]').count())
         await step(`spec ${s} ${v} highlight`, async () => {
-          const colored = await app.locator("#root").evaluate((r) => r.querySelectorAll('span[style*="--color-primary"]').length)
+          const colored = await app.locator("#root").evaluate((r) => r.querySelectorAll('span[style*="--color-code-fn"], span[style*="--color-new"]').length)
           if (!colored) throw new Error("コードに色が付いていない")
         })
-      // ピル(推す案)の字は、ライトでもダークでも地の色に対して 4.5:1 以上(ダークの明るい藍の地に白い字を置くと読めない)
-      if (await app.locator("main [data-recommend]").count())
-        await step(`spec ${s} ${v} pill contrast`, async () => {
-          const low = await app.locator("main").evaluate((m) => {
-            const cv = document.createElement("canvas").getContext("2d", { willReadFrequently: true })
-            const rgb = (c) => {
-              cv.clearRect(0, 0, 1, 1)
+      // ピル(新規・変更・削除・障害・推す案)と手順図のラベルの字は、ライトでもダークでも、下に重なる地の色に対して 4.5:1 以上。
+      // ピルの地は半透明(bg-new/14 など)なので、不透明な祖先の地から順に重ねて塗った色と比べる(地の色だけを読むと、下の白や灰を見落とす)。
+      // 主の色(primary とその淡い段・輪)は墨と灰に寄せる(藍の色相を残さない。利用者が藍を AI っぽい配色と判断した)
+      await step(`spec ${s} ${v} pill contrast`, async () => {
+        const low = await app.locator("main").evaluate((m) => {
+          const cv = document.createElement("canvas").getContext("2d", { willReadFrequently: true })
+          const paint = (layers) => {
+            cv.clearRect(0, 0, 1, 1)
+            for (const c of layers) {
               cv.fillStyle = c
               cv.fillRect(0, 0, 1, 1)
-              return [...cv.getImageData(0, 0, 1, 1).data.slice(0, 3)]
             }
-            const lum = (c) => c.map((x) => ((x /= 255) <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4)).reduce((a, x, i) => a + x * [0.2126, 0.7152, 0.0722][i], 0)
-            return [...m.querySelectorAll("[data-recommend]")].flatMap((e) => {
-              const cs = getComputedStyle(e)
-              const [a, b] = [lum(rgb(cs.color)), lum(rgb(cs.backgroundColor))].sort((x, y) => y - x)
-              const r = (a + 0.05) / (b + 0.05)
-              return r < 4.5 ? [`${e.textContent} ${r.toFixed(2)}:1`] : []
-            })
-          })
-          if (low.length) throw new Error(`ピルの字が地の色に対して薄い(${low.join(" / ")})`)
+            return [...cv.getImageData(0, 0, 1, 1).data.slice(0, 3)]
+          }
+          const alpha = (c) => (cv.clearRect(0, 0, 1, 1), (cv.fillStyle = c), cv.fillRect(0, 0, 1, 1), cv.getImageData(0, 0, 1, 1).data[3])
+          const lum = (c) => c.map((x) => ((x /= 255) <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4)).reduce((a, x, i) => a + x * [0.2126, 0.7152, 0.0722][i], 0)
+          const out = []
+          for (const e of m.querySelectorAll("[data-recommend], [data-slot=badge], .react-flow__edgelabel-renderer > [data-step]")) {
+            if (!e.getClientRects().length || !e.textContent.trim()) continue
+            const layers = []
+            let faded = false
+            for (let x = e; x; x = x.parentElement) {
+              const cs = getComputedStyle(x)
+              if (+cs.opacity < 1) faded = true
+              layers.unshift(cs.backgroundColor)
+              if (alpha(cs.backgroundColor) === 255) break
+            }
+            // 薄くした手順(再生中のほかの手順)は、わざと退かせているので数えない
+            if (faded) continue
+            const [a, b] = [lum(paint([getComputedStyle(e).color])), lum(paint(["#fff", ...layers]))].sort((x, y) => y - x)
+            const r = (a + 0.05) / (b + 0.05)
+            if (r < 4.5) out.push(`${e.textContent.trim().slice(0, 16)} ${r.toFixed(2)}:1`)
+          }
+          for (const t of ["--color-primary", "--color-primary-soft", "--color-primary-ring"]) {
+            const probe = document.createElement("i")
+            probe.style.color = `var(${t})`
+            m.append(probe)
+            const c = paint([getComputedStyle(probe).color])
+            probe.remove()
+            if (Math.max(...c) - Math.min(...c) > 12) out.push(`${t} が墨・灰でない(rgb(${c.join(", ")}))`)
+          }
+          return out
         })
+        if (low.length) throw new Error(`ピル・ラベルの字が地の色に対して薄いか、主の色に色相が残る(${[...new Set(low)].slice(0, 6).join(" / ")})`)
+      })
       // 枠の中のダーク: 同じページで OS の設定をダークに切り替える。ビューアが切り替えに従い(テーマのボタンが「ライトにする」になる)、
       // 描き直しても空にならずエラーも出ない
       if (sandbox && scheme === "light") {
@@ -3553,7 +3580,7 @@ const checkRunbook = async () => {
   const hash = await page.evaluate(() => decodeURIComponent(location.hash))
   if (hash !== "#手順-a-キューを止める") fail(`見出しへ飛んだ後の URL の # が見出しの id にならない(${hash})`)
 
-  // IMPORTANT の囲み: 灰色ではない色の地で、WARNING・CAUTION と見分けがつく(片側だけの太い罫では目印にしない。罫の有無は checkLayout が見る)
+  // IMPORTANT の囲み: WARNING・CAUTION と見分けがつき、墨の濃い枠で WARNING より弱く見えない(色相のある主色は使わない。片側だけの太い罫では目印にしない。罫の有無は checkLayout が見る)
   const alerts = await page.evaluate(() => {
     const find = (w) => [...document.querySelectorAll("main [data-alert]")].find((a) => a.textContent.includes(w))
     const look = (a) => a && { bg: getComputedStyle(a).backgroundColor, rule: getComputedStyle(a).borderLeftColor }
@@ -3566,7 +3593,7 @@ const checkRunbook = async () => {
   const im = alerts.important
   if (!im) fail("IMPORTANT の囲みが見つからない")
   else {
-    if (chroma(im.bg) < 8) fail(`IMPORTANT の囲みの地が灰色のまま(地 ${im.bg})`)
+    if (chroma(im.rule) > 12 || chroma(im.bg) > 12) fail(`IMPORTANT の囲みが墨・灰でない(枠 ${im.rule} / 地 ${im.bg})`)
     for (const [name, o] of [["WARNING", alerts.warning], ["CAUTION", alerts.caution]]) if (o && o.bg === im.bg && o.rule === im.rule) fail(`IMPORTANT の囲みが ${name} と同じ見た目`)
   }
 

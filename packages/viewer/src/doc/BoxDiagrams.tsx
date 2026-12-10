@@ -143,11 +143,12 @@ function GraphCanvas({ laid, hover, setHover }: { laid: GLaid & { g: Graph }; ho
                 data-from={e.from}
                 data-to={e.to}
                 data-change={e.change}
-                className={cn("transition-opacity", on ? "text-primary" : e.change ? LINE_TONE[e.change] : "text-edge", hover !== null && !on && "opacity-25")}
+                // 強調は線の太さで示し、新規・変更・削除の線は強調しても意味の色のままにする(墨に変えると変わり方が読めなくなる)
+                className={cn("transition-opacity", e.change ? LINE_TONE[e.change] : on ? "text-primary" : "text-edge", hover !== null && !on && "opacity-25")}
               >
                 {e.title && <title>{e.title}</title>}
                 {/* なくなる関係は細かい点線(依存・実装の破線と見分ける) */}
-                <path data-line d={roundedPath(l.pts, rem(0.5))} fill="none" stroke="currentColor" strokeWidth={on ? 2 : 1.5} strokeDasharray={e.change === "removed" ? "2 3" : e.dashed ? "6 4" : undefined} />
+                <path data-line d={roundedPath(l.pts, rem(0.5))} fill="none" stroke="currentColor" strokeWidth={on ? 2.5 : 1.5} strokeDasharray={e.change === "removed" ? "2 3" : e.dashed ? "6 4" : undefined} />
                 {marks.map((m, i) => (
                   <path key={i} data-mark d={m.d} fill={m.fill === "line" ? "currentColor" : m.fill === "panel" ? "var(--color-panel)" : "none"} stroke="currentColor" strokeWidth={1.5} strokeLinejoin="round" />
                 ))}
@@ -200,15 +201,18 @@ const DESC_PB = rem(0.5)
 /** 集約の境界の見出しの高さ */
 const ZONE_TOP = rem(2.5)
 
-/** 箱の種類の印(色付きの1文字)と、名前の横に出すステレオタイプ */
+/**
+ * 箱の種類の印(色付きの地に1〜2文字)と、名前の横に出すステレオタイプ。色は地にだけ使い、字は墨にする
+ * (系列の色の字は黄・緑・橙で白地に 1.6〜3.1:1 しかなく読めない。種類は地の色と字の両方で見分ける)
+ */
 const BOX_KIND: Record<ModelBox["kind"], { letter: string; tone: string; stereo?: string }> = {
-  class: { letter: "C", tone: "bg-series-1/15 text-series-1" },
-  interface: { letter: "I", tone: "bg-series-3/15 text-series-3", stereo: "«interface»" },
-  abstract: { letter: "A", tone: "bg-series-5/15 text-series-5", stereo: "«abstract»" },
-  enum: { letter: "E", tone: "bg-series-4/20 text-series-4", stereo: "«enumeration»" },
-  aggregate: { letter: "R", tone: "bg-series-2/15 text-series-2", stereo: "«aggregate root»" },
-  entity: { letter: "En", tone: "bg-series-1/15 text-series-1", stereo: "«entity»" },
-  value: { letter: "V", tone: "bg-series-6/15 text-series-6", stereo: "«value object»" },
+  class: { letter: "C", tone: "bg-series-1/30 text-ink" },
+  interface: { letter: "I", tone: "bg-series-3/30 text-ink", stereo: "«interface»" },
+  abstract: { letter: "A", tone: "bg-series-5/30 text-ink", stereo: "«abstract»" },
+  enum: { letter: "E", tone: "bg-series-4/35 text-ink", stereo: "«enumeration»" },
+  aggregate: { letter: "R", tone: "bg-series-2/30 text-ink", stereo: "«aggregate root»" },
+  entity: { letter: "En", tone: "bg-series-1/30 text-ink", stereo: "«entity»" },
+  value: { letter: "V", tone: "bg-series-6/30 text-ink", stereo: "«value object»" },
 }
 
 const REL_LABEL: Record<ModelRelation["kind"], string> = { inherits: "継承", implements: "実装", composition: "合成", aggregation: "集約", association: "関連", dependency: "依存" }
@@ -248,13 +252,13 @@ function memberSegs(m: ModelMember, method: boolean): Seg[] {
 const segText = (s: Seg[]) => s.map((x) => x.text).join("")
 
 /**
- * 変わった行の印は、地の色だけにする(左に色の縦帯を引くと、生成 AI の UI に典型的な片側の縁取りになる。箱ごとの変わり方はピルで出す)。行の頭の +・-・~ は可視性の記号(+ - # ~)と並んで「+ +」「~ -」と読めてしまうので、
+ * 変わった行の印は、地の色だけにする(地は 15% にし、地の色だけで変わった行と分かる濃さにする。左に色の縦帯を引くと、生成 AI の UI に典型的な片側の縁取りになる。箱ごとの変わり方はピルで出す)。行の頭の +・-・~ は可視性の記号(+ - # ~)と並んで「+ +」「~ -」と読めてしまうので、
  * 頭の記号は可視性に譲る
  */
 const ROW_TONE: Record<ChangeKind, string> = {
-  new: "bg-new/10",
-  removed: "bg-err/10",
-  modified: "bg-mod/10",
+  new: "bg-new/15",
+  removed: "bg-err/15",
+  modified: "bg-mod/15",
 }
 
 function MemberRow({ m, method }: { m: ModelMember; method: boolean }) {
@@ -365,9 +369,10 @@ function ClassDiagram({ m, head }: { m: ClassModel; head?: ReactNode }) {
         root: r,
         top: ZONE_TOP,
         label: rem(0.875) + textWidth(`集約 ${b.name ?? b.id}`, FONT.fine, 600),
-        className: "border-dashed border-series-2/60 bg-series-2/[0.04]",
+        // 集約の境界は中立の破線と地にする(橙は構成図・ER図で「変更」の色で、別の意味に読める)
+        className: "border-dashed border-line-2 bg-soft/60",
         el: (
-          <span data-group-label className="absolute font-sans text-fine font-semibold whitespace-nowrap text-series-2" style={{ left: rem(0.875), top: rem(0.625) }}>
+          <span data-group-label className="absolute font-sans text-fine font-semibold whitespace-nowrap text-muted-foreground" style={{ left: rem(0.875), top: rem(0.625) }}>
             集約 {b.name ?? b.id}
           </span>
         ),
