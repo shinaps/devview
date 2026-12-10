@@ -1778,6 +1778,52 @@ function drawnComponents(spec: Spec, blocks: DocBlock[], placed: Set<string>): S
 }
 
 /**
+ * 書き手が hub を書かない部品をハブとみなす、線が入ってくる部品の数。4つ(サーガのイベントのバス・移行で読み書きを付け替える DB)は
+ * 図の主役のことが多く線で見せたいので、それより多い所から。線の集まる部品の長い線のラベルを写さない HUB_DEGREE(出る線も数えて6本)より1つ少ない:
+ * 入る線だけで5本あれば、写しを止めるほど線が集まっている
+ */
+export const HUB_IN = 5
+
+/**
+ * 構成図のハブ(入る線を描かず札にまとめる部品)の id。hub: true は入る線が1本でも、書かなければ入ってくる部品が HUB_IN 以上の部品。hub: false はまとめない。
+ * ビューアの描き方と check の縦に長い図の注意で同じ数え方にする
+ */
+export function hubIds(spec: Pick<Spec, "components" | "connections">): Set<string> {
+  const ids = new Set(spec.components.map((c) => c.id))
+  const from = new Map<string, Set<string>>()
+  for (const k of spec.connections) if (k.from !== k.to && ids.has(k.from) && ids.has(k.to)) from.set(k.to, (from.get(k.to) ?? new Set()).add(k.from))
+  return new Set(spec.components.filter((c) => (from.get(c.id)?.size ?? 0) >= (c.hub ? 1 : HUB_IN) && c.hub !== false).map((c) => c.id))
+}
+
+/**
+ * 縦に長くなる構成図とみなす、部品の数と描く線(ハブへまとめた線を除く)の数。どちらかがこれ以上あると、狭いほうの本文の列(約720px)では
+ * 2列に並べても画面4枚分を越える高さになり、線が図の縁を長く走る(部品16・線15の図で約3100px、部品21・線33の図で約6400px)
+ */
+const TALL_COMPONENTS = 18
+const TALL_WIRES = 18
+/** hub: true を勧める部品の、線が入ってくる部品の数の下限 */
+const HUB_HINT = 3
+
+/** 構成図が縦に長くなりそうなら、hub: true を付けるか図を分けるよう注意する */
+function checkTallArch(spec: Spec, warnings: Issue[]) {
+  const hubs = hubIds(spec)
+  const wires = spec.connections.filter((k) => k.from !== k.to && !hubs.has(k.to)).length
+  const n = spec.components.length
+  if (n < TALL_COMPONENTS && wires < TALL_WIRES) return
+  const from = new Map<string, Set<string>>()
+  for (const k of spec.connections) if (k.from !== k.to && !hubs.has(k.to)) from.set(k.to, (from.get(k.to) ?? new Set()).add(k.from))
+  const cands = spec.components
+    .filter((c) => c.hub !== false && (from.get(c.id)?.size ?? 0) >= HUB_HINT)
+    .sort((a, b) => from.get(b.id)!.size - from.get(a.id)!.size)
+    .slice(0, 3)
+    .map((c) => `${c.name}(${c.id}・${from.get(c.id)!.size}つから)`)
+  warnings.push({
+    path: "components",
+    message: `構成図の部品が ${n} 個・描く線が ${wires} 本あり、本文の列(約720px)では縦に長くなります。${cands.length ? `線の集まる部品(${cands.join("、")})に hub: true を付けて入る線を札にまとめるか、` : ""}図を分けてください(1つの図に入れる部品・線を減らす)`,
+  })
+}
+
+/**
  * スキーマにない項目を拾う。スキーマは知らない項目を黙って捨てるので、綴りを間違えた項目(storys など)がビューアから消えたことに気づけない。
  * 読んだ元のデータと検証後のデータを並べてたどり、検証後に残らなかったキーを注意として返す。
  */
@@ -1915,6 +1961,7 @@ export function validate(raw: unknown): Validation {
 
   unknownKeys(raw, spec, "", warnings)
   checkDiagrams(spec, errors, warnings)
+  checkTallArch(spec, warnings)
 
   spec.components.forEach((c, i) => {
     if (c.zone) need(zones.has(c.zone), `components.${i}.zone`, `zone "${c.zone}" がありません`)
