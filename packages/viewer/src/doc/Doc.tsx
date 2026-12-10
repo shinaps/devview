@@ -17,6 +17,11 @@ import { Compare, FileTree, Stats } from "./Blocks"
 import { StateDiagram } from "./States"
 import { ErDiagram } from "./Er"
 import { LineChart, Trace } from "./Charts"
+import { Gantt } from "./Gantt"
+import { Journey } from "./Journey"
+import { Kanban } from "./Kanban"
+import { GitGraph } from "./GitGraph"
+import { Timing } from "./Timing"
 import { BucketCard, TableCard } from "./Data"
 import { ImpactCard } from "./Impacts"
 import { FocusCard, ReviewList, ReviewSummary } from "./Review"
@@ -275,6 +280,36 @@ function Block({ block: b, headIds }: { block: DocBlock; headIds: string[] }) {
       return (
         <Part name="compare" label="比較" className="@container/compare">
           <Compare heads={b.heads} parts={b.parts} block={(x) => <Block block={x} headIds={[]} />} />
+        </Part>
+      )
+    case "gantt":
+      return (
+        <Part name="gantt" label="ガントチャート" className="leading-normal">
+          <Gantt gantt={b.gantt} />
+        </Part>
+      )
+    case "journey":
+      return (
+        <Part name="journey" label="ユーザージャーニー" className="leading-normal">
+          <Journey journey={b.journey} />
+        </Part>
+      )
+    case "kanban":
+      return (
+        <Part name="kanban" label="かんばん" className="leading-normal">
+          <Kanban kanban={b.kanban} />
+        </Part>
+      )
+    case "gitgraph":
+      return (
+        <Part name="gitgraph" label="ブランチ図" className="leading-normal">
+          <GitGraph git={b.git} />
+        </Part>
+      )
+    case "timing":
+      return (
+        <Part name="timing" label="タイミング図" className="leading-normal">
+          <Timing timing={b.timing} />
         </Part>
       )
     case "embed":

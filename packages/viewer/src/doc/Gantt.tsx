@@ -1,0 +1,226 @@
+import { ganttSchedule, ganttShown, type Gantt as GanttData, type GanttStatus } from "@shinaps/devview-schema"
+import { CircleAlert, CircleCheck, CircleDashed, CircleDot, UserRound } from "lucide-react"
+import { useId, useMemo, useRef } from "react"
+import { Markdown } from "../components/Markdown"
+import { FONT, rem, textWidth, useFontsVersion } from "../lib/measure"
+import { cn } from "../lib/utils"
+import { useBoxWidth, useRowCenters } from "./laneKit"
+
+const DAY = 86400000
+/**
+ * 1日の幅の下限(px)。これより狭くなる長い計画は、縮めずに枠の中で横にスクロールさせる。
+ * 週の目盛り(「12/14」)が隣と重ならない幅(7日で 3.5rem)にしている
+ */
+const MIN_DAY = rem(0.5)
+/** 日ごとの目盛りを出す1日の幅(日の数字が1つ入る幅) */
+const DAY_TICKS = rem(1.5)
+/** 名前の列の幅の上限。長い名前は折り返す(省略しない) */
+const LABEL_MAX = rem(15)
+const LABEL_MIN = rem(8)
+
+/** 状態の印。色だけに頼らず、形の違うアイコンで見分ける(済みは ✓、作業中は点、未着手は破線の丸、遅れは !) */
+const STATUS: Record<GanttStatus, { label: string; icon: typeof CircleCheck; text: string }> = {
+  done: { label: "済み", icon: CircleCheck, text: "text-new" },
+  active: { label: "作業中", icon: CircleDot, text: "text-primary" },
+  todo: { label: "未着手", icon: CircleDashed, text: "text-faint" },
+  late: { label: "遅れ", icon: CircleAlert, text: "text-err" },
+}
+
+const ymd = (t: number) => {
+  const d = new Date(t)
+  return { y: d.getUTCFullYear(), m: d.getUTCMonth() + 1, d: d.getUTCDate(), w: d.getUTCDay() }
+}
+const fmtDay = (t: number) => {
+  const x = ymd(t)
+  return `${x.y}/${x.m}/${x.d}`
+}
+
+/**
+ * ガントチャート(```gantt)。左に作業の名前と担当、右に日付の軸の上の棒。横軸は日付の間隔どおりで、
+ * 短い計画は枠の幅いっぱいに、長い計画は1日の幅の下限で止めて横にスクロールさせる(縮小して読めなくしない)。
+ * 名前の列はスクロールしても左に残す。依存(after)は前の作業の終わりから次の作業の始まりへの矢印で、今日の線は縦の線で描く。
+ * 段階(section)は見出しの行と、その段階の作業全体の範囲を示す細い帯にする(移行や段階リリースの計画で、段階ごとの区切りを見せる)
+ */
+export function Gantt({ gantt }: { gantt: GanttData }) {
+  useFontsVersion()
+  const box = useRef<HTMLDivElement>(null)
+  const grid = useRef<HTMLDivElement>(null)
+  const arrowId = useId()
+  const W = useBoxWidth(box)
+  const { spans, today } = useMemo(() => ganttSchedule(gantt), [gantt])
+  const rows = useMemo(() => {
+    // 段階の見出しの行を、作業の前に挟む(書いた順のまま)
+    const out: ({ kind: "section"; name: string } | { kind: "task"; i: number })[] = []
+    let sec = ""
+    gantt.tasks.forEach((t, i) => {
+      if (t.section && t.section !== sec) out.push({ kind: "section", name: t.section })
+      sec = t.section
+      out.push({ kind: "task", i })
+    })
+    return out
+  }, [gantt])
+  const known = spans.filter((s) => s !== null)
+  const from = known.length ? Math.min(...known.map((s) => s.from)) : 0
+  // 終わりは、最後の作業の終わりの日・マイルストーンの日・今日を含む所まで(マイルストーンの印が右端で切れないよう、1日足す)
+  const to = known.length ? Math.max(...known.map((s) => (s.to === s.from ? s.to + DAY : s.to)), today !== null ? today + DAY : 0) : DAY
+  const days = Math.max(1, Math.round((to - from) / DAY))
+  const labelW = Math.min(LABEL_MAX, Math.max(LABEL_MIN, ...gantt.tasks.map((t) => textWidth(t.name, FONT.sm, 400) + rem(2.75)), ...gantt.tasks.map((t) => textWidth(t.section, FONT.sm, 600) + rem(1))))
+  // 横の余白(枠の px-4)と名前の列を除いた幅に、日付の範囲を広げる。下限より狭くなるなら下限で止める(横にスクロールする)
+  const dayW = Math.max(MIN_DAY, (W - labelW - rem(1)) / days)
+  const tlW = Math.round(dayW * days)
+  const x = (t: number) => ((t - from) / DAY) * dayW
+  const ticks = useMemo(() => {
+    const out: { t: number; label: string; month?: string }[] = []
+    let prevMonth = -1
+    for (let t = from; t <= to; t += DAY) {
+      const d = ymd(t)
+      const monthStart = d.m !== prevMonth
+      prevMonth = d.m
+      const show = dayW >= DAY_TICKS ? true : dayW * 7 >= rem(3.5) ? d.w === 1 : d.d === 1
+      if (show || monthStart) out.push({ t, label: show ? (dayW >= DAY_TICKS ? String(d.d) : dayW * 7 >= rem(3.5) ? `${d.m}/${d.d}` : `${d.m}月`) : "", month: monthStart && dayW * 7 >= rem(3.5) ? `${d.y}年${d.m}月` : undefined })
+    }
+    return out
+  }, [from, to, dayW])
+  // 月の名前は、次の月の名前と重ならず、軸の右端からはみ出さないものだけ出す(短い月の頭や、軸の終わりの日が月の頭のとき)
+  const months = ticks.filter((t) => t.month).filter((t, i, a) => {
+    const w = textWidth(t.month!, FONT.fine, 500) + rem(0.5)
+    return x(t.t) + w <= tlW && (!a[i + 1] || x(a[i + 1].t) - x(t.t) >= w)
+  })
+  const ys = useRowCenters(grid, "[data-gantt-row]", [rows, W, tlW])
+  const rowY = (i: number) => ys[rows.findIndex((r) => r.kind === "task" && r.i === i)]
+  const byName = new Map(gantt.tasks.map((t, i) => [t.name, i]))
+  // 目盛りの帯: 上から月の名前・今日の札・日の目盛り
+  const head = rem(4.25)
+  return (
+    <figure ref={box} data-gantt className="overflow-x-auto rounded-xl border border-line bg-panel px-4 py-3">
+      <div ref={grid} className="relative grid text-sm" style={{ gridTemplateColumns: `${labelW}px ${tlW}px`, gridTemplateRows: `${head}px repeat(${rows.length}, minmax(2.25rem, auto))` }}>
+        <div className="sticky left-0 z-20 bg-panel" />
+        {/* 目盛り: 上の段に月、下の段に日(か週の頭・月の頭) */}
+        <div data-gantt-axis className="relative text-fine text-faint tabular-nums">
+          {months.map((t) => (
+            <span key={`m${t.t}`} className="absolute top-0 font-medium whitespace-nowrap text-muted-foreground" style={{ left: x(t.t) }}>
+              {t.month}
+            </span>
+          ))}
+          {ticks.filter((t) => t.label).map((t) => (
+            <span key={t.t} data-gantt-tick={t.t} className="absolute bottom-1 -translate-x-1/2 whitespace-nowrap" style={{ left: x(t.t) + (dayW >= DAY_TICKS ? dayW / 2 : 0) }}>
+              {t.label}
+            </span>
+          ))}
+        </div>
+        {/* 目盛りの線・今日の線・依存の矢印は、行の後ろの1枚に描く(行をまたぐので) */}
+        <div className="pointer-events-none relative" style={{ gridColumn: 2, gridRow: `2 / span ${rows.length}` }}>
+          {ticks.filter((t) => t.label || t.month).map((t) => (
+            <span key={t.t} aria-hidden="true" className={cn("absolute inset-y-0 w-px", t.month ? "bg-line-2" : "bg-grid")} style={{ left: x(t.t) }} />
+          ))}
+        </div>
+        {rows.map((r, k) =>
+          r.kind === "section" ? (
+            <Section key={`s${k}`} name={r.name} row={k + 2} labelW={labelW} range={sectionRange(gantt, spans, r.name, k, rows)} x={x} />
+          ) : (
+            <Task key={r.i} k={k} gantt={gantt} i={r.i} span={spans[r.i]} today={today} x={x} dayW={dayW} />
+          ),
+        )}
+        <svg aria-hidden="true" className="pointer-events-none absolute top-0 overflow-visible" style={{ left: labelW, width: tlW, height: "100%" }}>
+          <defs>
+            <marker id={arrowId} viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto">
+              <path d="M0,0 L8,4 L0,8 z" fill="var(--color-edge)" />
+            </marker>
+          </defs>
+          {gantt.tasks.flatMap((t, i) =>
+            t.after.map((n) => {
+              const j = byName.get(n)
+              const a = j === undefined ? null : spans[j]
+              const b = spans[i]
+              const y1 = j === undefined ? undefined : rowY(j)
+              const y2 = rowY(i)
+              if (!a || !b || y1 === undefined || y2 === undefined) return null
+              const x1 = x(a.to)
+              const x2 = x(b.from) - (gantt.tasks[i].milestone ? rem(0.5) : 0)
+              // 前の作業の終わりから少し右へ出て、次の行の上の縁まで下り、次の作業の始まりの左から入る
+              const mid = y2 - (y2 > y1 ? rem(1.125) : -rem(1.125))
+              return <path key={`${i}-${n}`} data-gantt-dep d={`M${x1},${y1} h6 V${mid} H${Math.min(x2, x1 + 6) - 6} V${y2} H${x2 - 1}`} fill="none" stroke="var(--color-edge)" strokeWidth={1.25} markerEnd={`url(#${arrowId})`} />
+            }),
+          )}
+        </svg>
+        {today !== null && today >= from && today <= to && (
+          <div data-gantt-today={today} className="pointer-events-none absolute top-0 bottom-0 z-10" style={{ left: labelW + x(today) }}>
+            <span className="absolute -translate-x-1/2 rounded-sm bg-err px-1 text-fine font-semibold whitespace-nowrap text-bg" style={{ top: rem(1.375) }}>
+              今日
+            </span>
+            <span aria-hidden="true" className="absolute bottom-0 w-0.5 -translate-x-1/2 bg-err" style={{ top: rem(2.625) }} />
+          </div>
+        )}
+      </div>
+    </figure>
+  )
+}
+
+/** 段階の範囲(その段階の作業の始まりから終わりまで) */
+function sectionRange(g: GanttData, spans: ReturnType<typeof ganttSchedule>["spans"], name: string, k: number, rows: { kind: string; i?: number }[]) {
+  const next = rows.findIndex((r, j) => j > k && r.kind === "section")
+  const mine = rows.slice(k + 1, next < 0 ? undefined : next).flatMap((r) => (r.kind === "task" && spans[r.i!] && g.tasks[r.i!].section === name ? [spans[r.i!]!] : []))
+  return mine.length ? { from: Math.min(...mine.map((s) => s.from)), to: Math.max(...mine.map((s) => s.to)) } : null
+}
+
+function Section({ name, row, range, x }: { name: string; row: number; labelW: number; range: { from: number; to: number } | null; x: (t: number) => number }) {
+  return (
+    <>
+      <div data-gantt-row data-gantt-section className="sticky left-0 z-20 flex items-end border-t border-line bg-panel pt-2 pb-1 font-semibold text-ink" style={{ gridRow: row, gridColumn: 1 }}>
+        {name}
+      </div>
+      <div className="relative border-t border-line" style={{ gridRow: row, gridColumn: 2 }}>
+        {range && <span aria-hidden="true" className="absolute bottom-2 h-1.5 rounded-full bg-ink/70" style={{ left: x(range.from), width: Math.max(2, x(range.to) - x(range.from)) }} />}
+      </div>
+    </>
+  )
+}
+
+function Task({ k, gantt, i, span, today, x, dayW }: { k: number; gantt: GanttData; i: number; span: { from: number; to: number } | null; today: number | null; x: (t: number) => number; dayW: number }) {
+  const t = gantt.tasks[i]
+  const status = ganttShown(t, span, today)
+  const s = STATUS[status]
+  const Icon = s.icon
+  const when = span ? (t.milestone ? fmtDay(span.from) : `${fmtDay(span.from)}〜${fmtDay(span.to - DAY)}`) : "日付が読めません"
+  // 作業中の塗りは、今日の線があれば今日まで、なければ半分まで(どこまで進んだかを棒の中で見せる)
+  const done = span && status === "active" ? (today !== null && today > span.from && today < span.to ? (today - span.from) / (span.to - span.from) : 0.5) : 0
+  return (
+    <>
+      <div data-gantt-row data-gantt-task={t.name} className="sticky left-0 z-20 flex items-center gap-1.5 bg-panel py-1 pr-3 leading-snug" style={{ gridRow: k + 2, gridColumn: 1 }}>
+        <Icon className={cn("size-4 shrink-0", s.text)} aria-label={s.label} />
+        <span className={cn("min-w-0", status === "late" && "font-medium text-err")}>
+          <Markdown text={t.name} inline />
+          {t.assignee && (
+            <span className="ml-1.5 inline-flex items-center gap-0.5 text-muted-foreground">
+              <UserRound className="size-3.5" aria-hidden="true" />
+              {t.assignee}
+            </span>
+          )}
+        </span>
+      </div>
+      <div className="relative flex items-center" style={{ gridRow: k + 2, gridColumn: 2 }} title={`${t.name}: ${when}(${s.label})`}>
+        {span &&
+          (t.milestone ? (
+            <span data-gantt-bar={t.name} data-gantt-status={status} data-from={span.from} data-to={span.to} className="absolute size-3.5 -translate-x-1/2 rotate-45 rounded-[2px] border-2 border-ink" style={{ left: x(span.from), background: status === "done" ? "var(--color-new)" : status === "late" ? "var(--color-err)" : "var(--color-ink)" }} />
+          ) : (
+            <span
+              data-gantt-bar={t.name}
+              data-gantt-status={status}
+              data-from={span.from}
+              data-to={span.to}
+              className={cn(
+                "absolute flex h-4 items-center overflow-hidden rounded-sm border-2",
+                status === "done" && "border-new bg-new",
+                status === "active" && "border-primary bg-primary/15",
+                status === "todo" && "border-dashed border-line-2 bg-transparent",
+                status === "late" && "border-err bg-err",
+              )}
+              style={{ left: x(span.from) + 1, width: Math.max(dayW / 2, x(span.to) - x(span.from) - 2) }}
+            >
+              {status === "active" && <span aria-hidden="true" className="h-full bg-primary" style={{ width: `${done * 100}%` }} />}
+            </span>
+          ))}
+      </div>
+    </>
+  )
+}
