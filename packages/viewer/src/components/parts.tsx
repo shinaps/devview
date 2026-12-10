@@ -1,4 +1,4 @@
-import { diffSides, lineInDiff, PROVIDERS, ReviewStatus, STATUS_LABEL, type ChangeKind, type CodeRef, type ComponentKind, type ComponentStatus, type Provider, type ReviewStatusKind } from "@shinaps/devview-schema"
+import { diffSides, lineInDiff, PROVIDERS, STATUS_LABEL, type ChangeKind, type CodeRef, type ComponentKind, type ComponentStatus, type Provider, type ReviewStatusKind } from "@shinaps/devview-schema"
 import { cva, type VariantProps } from "class-variance-authority"
 import { Activity, AppWindow, Archive, ChevronLeft, ChevronRight, ArrowDownToLine, ArrowUpFromLine, Bot, Box, ChartColumnBig, CircleAlert, CircleCheck, CircleDashed, Clock, Cpu, Database, DatabaseZap, FileJson, Globe, IdCard, KeyRound, Layers, ListOrdered, LockKeyhole, Monitor, OctagonX, RadioTower, Sparkles, Split, SquareDashed, SquareTerminal, TriangleAlert, type LucideIcon, Waves, Workflow, WrapText } from "lucide-react"
 import { Fragment, useCallback, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type ReactElement, type ReactNode } from "react"
@@ -77,30 +77,41 @@ export function Row({ className, lead, ...props }: RowProps) {
 type Tone = "error" | "warn"
 const TONE_TEXT: Record<Tone, string> = { error: "text-err", warn: "text-mod" }
 
-export function RowId({ tone, className, children }: { tone?: Tone; className?: string; children: ReactNode }) {
-  return <span className={cn("inline-flex h-5.5 items-center font-mono text-xs text-muted-foreground", tone && TONE_TEXT[tone], className)}>{children}</span>
+export function RowId({ tone, className, children, ...props }: { tone?: Tone; className?: string; children: ReactNode; "data-item-id"?: boolean }) {
+  return <span {...props} className={cn("inline-flex h-5.5 items-center font-mono text-xs text-muted-foreground", tone && TONE_TEXT[tone], className)}>{children}</span>
 }
 
 /**
  * 判断・未決事項・影響・レビューの注目点のカードの見出し: ID・題・右端の字(戻せない影響・観点)。
  * 題と本文は余白で分け、間に線を引かない(4つのカードで同じ形にし、枠の中の区切りを増やさない)。
- * ID は折らない(「Q-99」が「Q-」と「99」に割れると、本文から指す名前が読めない)。本文は itemBody で題の頭にそろえる
+ * ID は折らない(「Q-99」が「Q-」と「99」に割れると、本文から指す名前が読めない)。本文は itemBody で題の頭にそろえる。
+ *
+ * 4つのカードでは、1つの事実を1か所・1つの印で言う(強調を足して伝えると、同じことを何度も言ってガチャガチャする):
+ * - 推す案 = 問いの下の1文「案n を推す。」だけ(案の名前の太さや「推す案」の字で重ねない)
+ * - 読み手に決めてほしいこと = オレンジの ID(tone="warn")と、問い・ask の文だけ(カードの中に「決めてほしいこと」の字を置かない)
+ * - 元に戻せない = 見出しの右の赤い字だけ(本文の文で繰り返さない)
+ * - 太字 = 題と、案の比較の各列でいちばん良い値と、上の赤い字だけ
+ * 文の重さは2段: 主文は base の墨、補足は sm の muted。判断の why は選んだ理由そのものなので主文、
+ * 影響と注目点の why は、きっかけ・題を補う根拠なので補足にする
  */
 export function ItemHead({ id, tone, aside, children }: { id: string; tone?: Tone; aside?: ReactNode; children: ReactNode }) {
   return (
     <div className="flex items-start gap-x-3 px-4.5 pt-3.5">
-      {/* 色の付かない ID は faint にそろえる(題より先に目に入らないように。色はオレンジの「決めてほしいこと」だけ) */}
-      <RowId tone={tone} className={cn("h-6 min-w-8 flex-none whitespace-nowrap", !tone && "text-faint")}>
+      {/* 色の付かない ID は faint にそろえる(題より先に目に入らないように。色が付くのは、読み手が決める番のオレンジだけ)。
+          ID の列は固定の幅にする(中身の幅で伸ばすと、「D-12」のような長い ID のカードだけ題が右にずれ、固定の字下げの本文と頭がそろわない) */}
+      <RowId tone={tone} data-item-id className={cn("h-6 w-11 flex-none whitespace-nowrap", !tone && "text-faint")}>
         {id}
       </RowId>
-      <span className="min-w-0 flex-1 text-base font-semibold">{children}</span>
+      <span data-item-title className="min-w-0 flex-1 text-base font-semibold">
+        {children}
+      </span>
       {aside}
     </div>
   )
 }
 
-/** ItemHead の下の本文。左は ID の列の分だけ空け、題の頭にそろえる(狭い画面では ID の列を空けない) */
-export const itemBody = "pt-2.5 pr-4.5 pb-4.5 pl-[62px] max-md:pl-4.5"
+/** ItemHead の下の本文。左は ID の列の分(左の余白 18px + ID の列 44px + 間 12px)だけ空け、題の頭にそろえる(狭い画面では ID の列を空けない) */
+export const itemBody = "pt-2.5 pr-4.5 pb-4.5 pl-[74px] max-md:pl-4.5"
 
 export function Card({ className, ...props }: ComponentProps<"div">) {
   return <UICard className={cn("mb-5", className)} {...props} />
@@ -420,17 +431,6 @@ export function ReviewMark({ status, label, className }: { status: ReviewStatusK
       {label && m.label}
     </span>
   )
-}
-
-/** 照合の状態ごとの件数 */
-export function ReviewCounts({ items }: { items: { status: ReviewStatusKind }[] }) {
-  return ReviewStatus.options.map((st) => (
-    <span key={st} className="inline-flex items-center gap-1.5">
-      <ReviewMark status={st} />
-      {REVIEW_META[st].label}
-      <span className="text-ink tabular-nums">{items.filter((x) => x.status === st).length}</span>
-    </span>
-  ))
 }
 
 /** 要素IDから実装レビューの状態を引いて出す。レビューがなければ何も出さない */
@@ -828,10 +828,13 @@ export function CodeLine({ tokens = [], word = [], kind = " ", wrap, skip = 0 }:
   )
 }
 
-/** コードの場所と、あれば差分。差分は変更前(左)と変更後(右)を並べる */
-export function CodeBlock({ code }: { code: CodeRef }) {
-  if (!code.diff) return <CodePath c={code} className="py-0.5" />
-  return <SplitDiff code={code} />
+/**
+ * コードの場所と、あれば差分。差分は変更前(左)と変更後(右)を並べる。
+ * bare はカードの中に置くとき: 外枠と角丸を持たず、上の線1本で区切ってカードの左右の端まで広げる(枠の中に枠を重ねない。角丸はカードの枠に任せる)
+ */
+export function CodeBlock({ code, bare }: { code: CodeRef; bare?: boolean }) {
+  if (!code.diff) return <CodePath c={code} className={bare ? "border-t border-line px-4.5 py-2.5" : "py-0.5"} />
+  return <SplitDiff code={code} bare={bare} />
 }
 
 /**
@@ -842,7 +845,7 @@ export function CodeBlock({ code }: { code: CodeRef }) {
  *   (横のスクロールは見出し(hunk)ごと・片側ずつ持ち、片側を動かすともう片側も同じだけ動く。行番号は動かない。最初は行の頭から)
  * - 行番号の列の幅は左右で揃える(中身の長さで幅が変わらない)
  */
-function SplitDiff({ code }: { code: CodeRef }) {
+function SplitDiff({ code, bare }: { code: CodeRef; bare?: boolean }) {
   const rows = useMemo(() => splitDiff(code.diff!, code.path), [code.diff, code.path])
   const digits = Math.max(1, ...rows.flatMap((r) => ("gap" in r ? [] : [r.left?.n, r.right?.n].map((n) => String(n ?? "").length))))
   // 行番号の桁数 + 左右の余白(pl-3・pr-2)
@@ -857,8 +860,8 @@ function SplitDiff({ code }: { code: CodeRef }) {
   // 既定は折り返す(長い行が右端で切れて読めないため)。押すと折り返さずに横に送る表示になる
   const [wrap, setWrap] = useState(true)
   return (
-    <figure data-copy={codeKey(code)} className="overflow-hidden rounded-lg border border-line bg-panel">
-      <figcaption className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line bg-soft px-3 py-1.5">
+    <figure data-copy={codeKey(code)} className={cn("overflow-hidden bg-panel", bare ? "border-t border-line" : "rounded-lg border border-line")}>
+      <figcaption className={cn("flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line bg-soft py-1.5", bare ? "px-4.5" : "px-3")}>
         <CodePath c={code} />
         {/* 見出しの行番号が差分に出てこない。読み手が表示の中で行を探して迷わないよう、外であることを書く */}
         {outside && (
@@ -885,13 +888,13 @@ function SplitDiff({ code }: { code: CodeRef }) {
   )
 }
 
-/** 実装の場所の並び。差分があるものはコードごと出す */
-export function CodeLocations({ code }: { code: CodeRef[] }) {
+/** 実装の場所の並び。差分があるものはコードごと出す。bare はカードの中に置くとき(CodeBlock)で、間を空けずに上の線だけで区切る */
+export function CodeLocations({ code, bare }: { code: CodeRef[]; bare?: boolean }) {
   if (!code.length) return null
   return (
-    <div className="mt-1.5 grid gap-1.5">
+    <div className={bare ? "grid" : "mt-1.5 grid gap-1.5"}>
       {code.map((c, i) => (
-        <CodeBlock key={i} code={c} />
+        <CodeBlock key={i} code={c} bare={bare} />
       ))}
     </div>
   )

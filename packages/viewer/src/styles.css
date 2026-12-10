@@ -111,10 +111,11 @@
   }
 }
 
-/* コードの色付けで関数・引数に使う色。TSX からは style の var() でしか参照しないので、使われていなくても出力する(static)。 */
+/* コードの色付けで関数・引数に使う色。TSX からは style の var() でしか参照しないので、使われていなくても出力する(static)。
+   ライトは、コードの地(soft)と差分の追加・削除の行の地の上でも 4.5:1 以上になる濃さにする */
 @theme static {
-  --color-code-fn: light-dark(#0f7b8a, #4fc6d6);
-  --color-code-param: light-dark(#a8560a, #eba35e);
+  --color-code-fn: light-dark(#0d6f7c, #4fc6d6);
+  --color-code-param: light-dark(#9a4f08, #eba35e);
 }
 
 /* 画面幅の境目(md: 狭い画面の積み方に切り替える幅)。本文と目次を並べる幅は、画面ではなく枠の幅で決める(@min-[1100px]) */

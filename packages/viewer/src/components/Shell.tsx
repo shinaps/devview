@@ -158,7 +158,7 @@ export function Toc() {
   if (shown.length < 2) return null
   return (
     <nav ref={nav} aria-label="目次" className="sticky top-9 hidden max-h-[calc(100dvh-7rem)] self-start overflow-y-auto @min-[1100px]/doc:col-start-3 @min-[1100px]/doc:row-start-1 @min-[1100px]/doc:block">
-      <p className="mb-2 text-xs font-medium text-faint">目次</p>
+      {/* 「目次」の字は置かない(右の列の見出しの並びで目次と分かる。読み上げには nav の名前で伝わる) */}
       <ol>
         {shown.map((i) => heads[i]).map((h, k) => (
           <li key={h.id}>
@@ -324,12 +324,16 @@ function ValidationButton({ side }: { side: "top" | "bottom" }) {
   )
 }
 
-/** 検証・テーマ・接続状態。上のバーの右端に置く */
+/**
+ * 検証・テーマ・接続状態。上のバーの右端に置く。
+ * 検証結果は書いている最中(serve・開発)だけに出す。書き出した HTML(embedded)を開くのは読み手で、
+ * 書き手(エージェント)への注意を直せないのに、文書に問題があるように見えるため
+ */
 function Controls() {
   const { live, source } = useSpecData()
   return (
     <>
-      <ValidationButton side="bottom" />
+      {source !== "embedded" && <ValidationButton side="bottom" />}
       <ThemeButton side="bottom" />
       {source === "api" && (
         <span

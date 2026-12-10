@@ -660,17 +660,17 @@ const QuestionOption = z.object({
 /** 案を比べる数の項目。案を横に並べた表の行になる */
 const QuestionMetric = z.object({
   name: doc(Text, "項目の名前(案の values の名前)"),
-  unit: doc(Text.optional(), "単位(例: `円`・`人日`・`ms`)。表の項目名の横に出す"),
-  better: doc(Better.optional(), "`lower` 小さいほど良い(既定) / `higher` 大きいほど良い。表でいちばん良い値を強調する"),
+  unit: doc(Text.optional(), "単位(例: `円`・`人日`・`ms`)。表の項目名の下に出す"),
+  better: doc(Better.optional(), "`lower` 小さいほど良い(既定) / `higher` 大きいほど良い。表で列ごとにいちばん良い値を太字にする(`higher` の列だけ見出しに「多いほど良い」と出す)"),
 })
 export const Question = z.object({
   id: doc(Id, "Q-n"),
   target: doc(Id.optional(), "関係する要素の ID か「テーブル名.列名」(事業の判断など、合う要素がなければ書かない)"),
   text: Text,
   options: doc(z.array(QuestionOption), "案(比べてほしい選択肢)。カードに案ごとの長所・短所を並べる").default([]),
-  metrics: doc(z.array(QuestionMetric).default([]), "案を数で比べる項目(月額・工数・遅延など)。案の values と合わせて書くと、カードに行が案・列が項目の表を出す"),
-  recommend: doc(z.number().int().min(1).optional(), "推す案の番号(options の1から)。カードで推す案に印を付ける"),
-  reason: doc(Text.optional(), "推す理由(1〜2文)。recommend と一緒に書く。カードで問いの下に「案n を推す。」に続けて出す"),
+  metrics: doc(z.array(QuestionMetric).default([]), "案を数で比べる項目(月額・工数・遅延など)。案の values と合わせて書くと、カードに行が案・列が項目の表を出す(どの案にも値のない項目は出ない)"),
+  recommend: doc(z.number().int().min(1).optional(), "推す案の番号(options の1から)。カードで問いの下に「案n を推す。」と出す(推す案を示すのはこの1文だけ)"),
+  reason: doc(Text.optional(), "推す理由(1〜2文)。recommend と一緒に書く。カードで「案n を推す。」に続けて出す"),
   owner: doc(Text.optional(), "決める人か役割(例: `PM`・`山田`)。カードの見出しの下に出す"),
   due: doc(Text.optional(), "いつまでに決めてほしいか(例: `2026-12-20`・`次のリリース前`)。カードの見出しの下に出す"),
 })
@@ -723,7 +723,7 @@ export const Focus = z.object({
   title: Text,
   aspect: FocusAspect,
   why: doc(Text.default(""), "なぜ見るべきか、何に効くか"),
-  ask: doc(Text.optional(), "人に決めてほしいこと"),
+  ask: doc(Text.optional(), "人に決めてほしいこと。書くとカードの ID がオレンジになり、題のすぐ下に出る。title・why と同じことを書かない"),
   targets: doc(z.array(Id).default([]), "関係する設計の要素の ID か「テーブル名.列名」"),
   code: doc(z.array(CodeRef).default([]), "照らし合わせる箇所を読む順に"),
 })
@@ -2175,6 +2175,11 @@ export function validate(raw: unknown): Validation {
     q.options.forEach((o, j) =>
       Object.keys(o.values ?? {}).forEach((k) => !q.metrics.some((m) => m.name === k) && warnings.push({ path: `questions.${i}.options.${j}.values`, message: `${q.id} の案${j + 1}の "${k}" は metrics にありません。metrics に { "name": "${k}" } を書くと、案を比べる表に出ます` })),
     ),
+  )
+  // どの案にも値のない項目は、表に列として出ない(「—」だけの列は比べる材料にならない)。値のある項目が1つもなければ、表ではなく案の一覧で出る
+  spec.questions.forEach((q, i) =>
+    q.options.length &&
+    q.metrics.forEach((m, k) => !q.options.some((o) => o.values?.[m.name] !== undefined) && warnings.push({ path: `questions.${i}.metrics.${k}`, message: `${q.id} の項目 "${m.name}" は、どの案にも値(values)がないので表に出ません。案の values に { "${m.name}": 数 } を書いてください` })),
   )
   spec.questions.forEach((q, i) => need(!q.recommend || q.recommend <= q.options.length, `questions.${i}.recommend`, `推す案の番号 ${q.recommend} に当たる案がありません(options は ${q.options.length} 個)`))
 
