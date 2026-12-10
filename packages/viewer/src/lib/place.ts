@@ -82,6 +82,12 @@ export function placeBubble(size: { w: number; h: number }, target: Rect, gap: n
         if ((align === "right" || align === "left") && (vertical ? cx - x < 12 || cx - x > w - 12 : cy - y < 12 || cy - y > h - 12)) continue
         const tail = vertical ? Math.min(w - 12, Math.max(12, cx - x)) : Math.min(h - 12, Math.max(12, cy - y))
         cands.push({ x, y, side, tail, key: `${side}:${align}:${far}` })
+        // 上下に離して置くと枠の上端・下端をはみ出すときは、枠の端に揃えた置き方も試す(背の高い吹き出しは、離す段の間の距離に
+        // ちょうど収まる段がなく、1段手前では指すものの隣の部品に被り、1段先では枠をはみ出していた)。指すものの向こう側へは回り込ませない
+        if (b && vertical && far > 0) {
+          const iy = clamp(y, b.y, b.y + b.h - h)
+          if (iy !== y && (side === "top" ? iy + h <= target.y - gap : iy >= target.y + target.h + gap)) cands.push({ x, y: iy, side, tail, key: `${side}:${align}:${far}:in` })
+        }
         // 左右に置くと枠を少しはみ出すときは、枠の中へ押し戻し、指すものの上か下の行へずらした置き方も試す。枠の端の近くのラベルでは、
         // ぴったり脇に置くと少しだけはみ出し、その代わりに光っている部品の上へ置いていた(行をずらすのは、押し戻した分で指すものの文字を隠さないため)
         if (b && far === 0 && !vertical) {
@@ -123,5 +129,6 @@ export function placeBubble(size: { w: number; h: number }, target: Rect, gap: n
     // 場面が変わっても、同じ置き方で済むならそのままにする(吹き出しが飛び回らないように)
     return s + i * 0.002 - (p.key === prev ? 0.05 : 0)
   }
-  return cands.reduce((b, p, i) => (score(p, i) < score(b.p, b.i) ? { p, i } : b), { p: cands[0], i: 0 }).p
+  // 点は候補ごとに1度だけ数える(候補は百数十あり、比べるたびに数え直すと倍かかる)
+  return cands.map((p, i) => ({ p, s: score(p, i) })).reduce((b, c) => (c.s < b.s ? c : b)).p
 }

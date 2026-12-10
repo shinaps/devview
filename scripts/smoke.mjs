@@ -320,6 +320,7 @@ await Promise.all([
   cli("publish", join(root, "scripts/fixtures/api-migration.json"), "-o", join(dir, "api-migration.html")),
   // イベント・同じ経路・本文の検索・図の影響の札・改名した列・差分の外の行番号を確かめる文書(注文のサーガ)も、単独で書き出す
   cli("publish", join(root, "scripts/fixtures/saga.json"), "-o", join(dir, "saga.html")),
+  cli("publish", join(root, "scripts/fixtures/saga-bus.json"), "-o", join(dir, "saga-bus.html")),
   // 運用手順書(コードのコピー・見出しへのリンクなど)も単独で書き出し、サンドボックスの枠で開くページも作る
   cli("publish", join(root, "scripts/fixtures/runbook.json"), "-o", join(dir, "runbook.html")),
   (async () => writeFileSync(join(dir, "runbook-frame.html"), `<!doctype html><body style="margin:0"><iframe src="runbook.html" sandbox="allow-scripts" style="border:0;width:100vw;height:100vh"></iframe>`))(),
@@ -2973,6 +2974,30 @@ const checkProcedure = async () => {
 
 // テーブル: カードの見出しに置き場所が出る。PART・CLUSTER の札、複合主キーの印、テーブルの説明と保持期限がカードと ER 図に出る。
 // 同じ文書のカードどうしで、型・札・説明の列の左端がそろう。左右に分けた ER 図の箱では、列の説明が変更後の側に出る(列の説明が常に出ることは layout が見る)
+// どの手順図のどの手順でも、吹き出しは光っている線・部品・ラベルを隠さない(部品の間が狭い図・枠の端のラベルで隠していた。
+// saga-bus は9周目の saga の材料で、F-1 の手順13・F-2 の手順8 で隠していた)。手順をすべて選ぶので、ほかの確かめのあとに順に走らせる
+const checkFlowCover = async (file) => {
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" })
+  const page = await ctx.newPage()
+  const fail = (m) => failures.push(`[flow-cover ${file}] ${m}`)
+  await page.goto(base + file)
+  await until(() => page.locator("main").evaluate((m) => m.querySelectorAll(".react-flow").length > 0 && !m.querySelector(".react-flow.invisible")), 8000)
+  for (const w of [1440, 1280]) {
+    await page.setViewportSize({ width: w, height: 900 })
+    for (const sec of await page.locator("main section[data-ref]").filter({ has: page.locator("[data-player]") }).all()) {
+      const player = sec.locator("[data-player]")
+      const n = await player.locator('[aria-label^="手順 "]').count()
+      for (let k = 0; k < n; k++) {
+        await player.locator(`[aria-label="手順 ${k + 1}"]`).click()
+        await still(() => sec.evaluate((f) => { const r = f.querySelector("[data-bubble] > div")?.getBoundingClientRect(); return r ? `${Math.round(r.left)},${Math.round(r.top)}` : "" }), 2000)
+        const bad = await sec.evaluate(bubbleCovers)
+        if (bad) fail(`幅 ${w} の ${await sec.getAttribute("data-ref")} 手順 ${k + 1} で、吹き出しが光っている線・部品・ラベルを隠す(${bad})`)
+      }
+    }
+  }
+  await ctx.close()
+}
+
 // 注文のサーガ(scripts/fixtures/saga): イベントのカード・同じ経路・本文の検索・図の影響の札・改名した列・表の識別子・目次・見出しの余白・チップ・差分の行番号
 const checkSaga = async () => {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" })
@@ -3083,20 +3108,6 @@ const checkSaga = async () => {
     const text = await h.textContent()
     const ok = await until(() => page.evaluate((t) => document.querySelector('nav[aria-label="目次"] [aria-current]')?.textContent === t, text), 2000)
     if (!ok) fail(`見出し「${text}」が画面の上の方にあるのに、目次が別の節を指す`)
-  }
-  // どの手順図のどの手順でも、吹き出しは光っている線・部品・ラベルを隠さない(部品の間が狭い図・枠の端のラベルで隠していた)
-  for (const w of [1440, 1280]) {
-    await page.setViewportSize({ width: w, height: 900 })
-    for (const sec of await page.locator("main section[data-ref]").filter({ has: page.locator("[data-player]") }).all()) {
-      const player = sec.locator("[data-player]")
-      const n = await player.locator('[aria-label^="手順 "]').count()
-      for (let k = 0; k < n; k++) {
-        await player.locator(`[aria-label="手順 ${k + 1}"]`).click()
-        await still(() => sec.evaluate((f) => { const r = f.querySelector("[data-bubble] > div")?.getBoundingClientRect(); return r ? `${Math.round(r.left)},${Math.round(r.top)}` : "" }), 2000)
-        const bad = await sec.evaluate(bubbleCovers)
-        if (bad) fail(`幅 ${w} の ${await sec.getAttribute("data-ref")} 手順 ${k + 1} で、吹き出しが光っている線・部品・ラベルを隠す(${bad})`)
-      }
-    }
   }
   await ctx.close()
 }
@@ -3810,8 +3821,6 @@ await Promise.all([
   timed("migration", checkMigration),
   timed("sso", checkSso),
   timed("flow-branch", checkFlowBranch),
-  timed("flow-continue", checkFlowContinue),
-  ...[1440, 700].map((w) => timed(`flow-follow sso ${w}`, () => checkFlowFollow("sso.html", "F-1", w))),
   timed("書き方", checkWriter),
   timed("積み上げ", checkStacked),
   // 開くページの数を増やしすぎないよう、並びの材料は1つの組で順に見る(箱の文字・線の確かめも、この材料は広い列の1つだけ)
@@ -3836,6 +3845,12 @@ await Promise.all([
   timed("文字 catalog", () => checkText("catalog.html", [1280, 1])),
   ...[[1280, 1], [800, 1], [1920, 2]].map((w) => timed(`グラフ ${w.join(" ")}`, () => checkChart(w))),
 ])
+
+// 手順図の続き・送り・吹き出しの確かめは、上の確かめが終わってから1つずつ走らせる。上と同時にページを開くと、最初に枠の文書を
+// 読み込む所でブラウザが混み、枠の goto が時間切れになる(上の組だけでも、同時に開くページの数は限界に近い)
+await timed("flow-continue", checkFlowContinue)
+for (const w of [1440, 700]) await timed(`flow-follow sso ${w}`, () => checkFlowFollow("sso.html", "F-1", w))
+for (const f of ["saga.html", "saga-bus.html"]) await timed(`flow-cover ${f}`, () => checkFlowCover(f))
 
 if (!diffSeen.single) failures.push("[diff] 追加だけ・削除だけの差分を1枚で出している所が見つからない")
 if (!diffSeen.more) failures.push("[diff] 横にはみ出している差分の枠が見つからない(続きの印を確かめられていない)")
