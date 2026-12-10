@@ -1797,10 +1797,11 @@ export function hubIds(spec: Pick<Spec, "components" | "connections">): Set<stri
 
 /**
  * 縦に長くなる構成図とみなす、部品の数と描く線(ハブへまとめた線を除く)の数。どちらかがこれ以上あると、狭いほうの本文の列(約720px)では
- * 2列に並べても画面4枚分を越える高さになり、線が図の縁を長く走る(部品16・線15の図で約3100px、部品21・線33の図で約6400px)
+ * 2列に並べても画面3枚分を越える高さになり、線が図の縁を長く走る(部品16・線15の図で約3100px、部品21・線33の図で約6400px)。
+ * 配置の高さは線の通し方で大きく変わり check では見積もれないので、数で見る
  */
-const TALL_COMPONENTS = 18
-const TALL_WIRES = 18
+const TALL_COMPONENTS = 14
+const TALL_WIRES = 14
 /** hub: true を勧める部品の、線が入ってくる部品の数の下限 */
 const HUB_HINT = 3
 
