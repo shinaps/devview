@@ -138,7 +138,7 @@ export function Journey({ journey }: { journey: JourneyData }) {
           ))}
           {xs.length === n && (
             <svg aria-hidden="true" className="absolute inset-0 size-full overflow-visible">
-              <polyline data-journey-line points={steps.map((s, i) => `${xs[i]},${yOf(s.score)}`).join(" ")} fill="none" stroke="var(--color-primary)" strokeWidth={2} strokeLinejoin="round" />
+              <polyline data-journey-line points={steps.map((s, i) => `${xs[i]},${yOf(s.score)}`).join(" ")} fill="none" stroke="var(--color-ink)" strokeWidth={2} strokeLinejoin="round" />
             </svg>
           )}
           {steps.map((s, i) => {

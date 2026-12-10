@@ -764,7 +764,7 @@ function TableBox({ b, dim, onHover }: { b: Box; dim: boolean; onHover: (h: Hove
                 className="flex items-center font-mono text-fine whitespace-nowrap"
                 style={{ height: INFO_LINE, gap: GAP / 2 }}
               >
-                <span className={cn("font-semibold text-primary", struck)}>{indexKind(x)}</span>
+                <span className={cn("font-semibold text-muted-foreground", struck)}>{indexKind(x)}</span>
                 <span data-index-cols className={cn("text-ink", struck)}>
                   <IndexColumns columns={x.columns} />
                 </span>
@@ -788,7 +788,7 @@ function TableBox({ b, dim, onHover }: { b: Box; dim: boolean; onHover: (h: Hove
           <div key={c.name} data-col={c.name} className="font-mono">
             <div className="flex items-center" style={{ height: ROW, gap: GAP, paddingInline: PAD }}>
               {b.keyW > 0 && (
-                <span data-keys className="flex-none text-fine font-semibold text-primary" style={{ width: b.keyW }}>
+                <span data-keys className="flex-none text-fine font-semibold text-muted-foreground" style={{ width: b.keyW }}>
                   {keysOf(c).map((k) => keyLabel(k, composite)).join(" ")}
                 </span>
               )}
@@ -845,7 +845,7 @@ function SplitRows({ t, s, descX }: { t: Table; s: Split; descX: number }) {
             {kind === " " ? "" : kind}
           </span>
           {s.keyW > 0 && (
-            <span className="flex-none text-fine font-semibold text-primary" style={{ width: s.keyW }}>
+            <span className="flex-none text-fine font-semibold text-muted-foreground" style={{ width: s.keyW }}>
               {d.keys && words("keys")}
             </span>
           )}

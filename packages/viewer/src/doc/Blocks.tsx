@@ -18,7 +18,7 @@ export function FileTree({ items }: { items: TreeItem[] }) {
           // 行は contents にして、名前・ピル・説明を ul の3つの列に載せる
           <li key={i} className="contents">
             <span className="flex min-w-0 items-start gap-2" style={{ paddingLeft: `${x.depth * 1.25}rem` }}>
-              <Icon aria-hidden="true" className={cn("mt-[5px] flex-none", x.dir ? "text-primary" : "text-faint")} />
+              <Icon aria-hidden="true" className={cn("mt-[5px] flex-none", x.dir ? "text-muted-foreground" : "text-faint")} />
               <span className={cn(x.dir && "font-semibold", x.change === "removed" && `text-muted-foreground ${STRUCK}`)}>
                 {x.name}
                 {x.dir && "/"}

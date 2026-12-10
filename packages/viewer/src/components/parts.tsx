@@ -18,7 +18,7 @@ import { CHANGE_LABEL, codeKey, codeText, columnTable, impactFacts, KIND, REVIEW
 import { useSpecData, useUI } from "../lib/store"
 import { ToolToggle } from "./PartTools"
 import { Prose } from "./Markdown"
-import { chipSequence, openView } from "./ViewModal"
+import { chipSequence, LINK_MARK, openView } from "./ViewModal"
 
 const KIND_ICON: Record<ComponentKind, LucideIcon> = {
   client: Monitor,
@@ -252,26 +252,26 @@ export function Pill({ change, className }: { change: ChangeKind; className?: st
 }
 
 /**
- * 時刻・時間の条件の札(「5分たったら」「毎日 03:00」)。時計の印で、何かを待つ・時刻で起動する手順だと、ほかの手順や分岐の条件と見分けられるようにする。
- * 文字は text-fine の 600。幅は timerTagWidth で測る(図のラベルの大きさを、描く札と同じ幅で決めるため)
+ * 時刻・時間の条件(「5分たったら」「毎日 03:00」)。時計の印で、何かを待つ・時刻で起動する手順だと、ほかの手順や分岐の条件と見分けられるようにする。
+ * 線のラベルの中に札(枠)を入れないよう、時計のアイコンと墨の太字だけにする。幅は timerTagWidth で測る(図のラベルの大きさを、描く印と同じ幅で決めるため)
  */
 export function TimerTag({ text, className }: { text: string; className?: string }) {
   return (
-    <span data-timer-tag className={cn("inline-flex items-center gap-0.5 rounded-sm border border-ink px-1 font-semibold whitespace-nowrap text-ink no-underline", className)}>
+    <span data-timer-tag className={cn("inline-flex items-center gap-0.5 font-semibold whitespace-nowrap text-ink no-underline", className)}>
       <Clock strokeWidth={2.5} aria-label="時刻・時間の条件" className="size-[1em] flex-none" />
       {text}
     </span>
   )
 }
-/** 時刻の札の幅: 時計の印(1em)・間(gap-0.5)・左右の余白(px-1)・縁(1px ずつ) */
-export const timerTagWidth = (text: string, fontPx: number) => fontPx + 2 + textWidth(text, fontPx, 600) + rem(0.5) + 2
+/** 時刻の印の幅: 時計の印(1em)・間(gap-0.5)・字 */
+export const timerTagWidth = (text: string, fontPx: number) => fontPx + 2 + textWidth(text, fontPx, 600)
 
 /** 状態遷移図の枠の、結んだ列の印(data 属性)。列の札から図へ移るときに、この印で図を探す */
 export const STATES_COLUMN_ATTR = "data-states-column"
 /** 状態遷移図へ移る札の文字 */
 export const STATES_MARK_TEXT = "状態遷移図"
-/** 状態遷移図へ移る札の幅: 印(size-3)・間(gap-1)・文字(text-fine の 600)・左右の余白(px-1)・縁 */
-export const statesMarkWidth = () => rem(0.75) + rem(0.25) + textWidth(STATES_MARK_TEXT, FONT.fine, 600) + rem(0.5) + 2
+/** 状態遷移図へ移る印の幅: 印(size-3)・間(gap-1)・文字(text-fine の 600) */
+export const statesMarkWidth = () => rem(0.75) + rem(0.25) + textWidth(STATES_MARK_TEXT, FONT.fine, 600)
 
 /**
  * 列(status など)から、その列に結んだ状態遷移図(```states の column:)へ移る札。列の値の並びだけでは、どの値からどの値へ移れるかが読めないため。
@@ -283,13 +283,13 @@ export function StatesMark({ column, className }: { column: string; className?: 
       type="button"
       data-states-mark={column}
       title={`${column} の状態遷移図へ`}
-      className={cn("inline-flex cursor-pointer items-center gap-1 rounded-sm border border-primary-ring bg-primary-soft px-1 font-sans text-fine leading-[1.3] font-semibold whitespace-nowrap text-primary hover:border-primary", className)}
+      className={cn(LINK_MARK, "font-sans text-fine leading-[1.3]", className)}
       onClick={(e) => {
         e.stopPropagation()
         const el = document.querySelector(`main [${STATES_COLUMN_ATTR}="${CSS.escape(column)}"]`)
         if (!el) return
         reveal(el, "center")
-        el.animate([{ boxShadow: "0 0 0 3px var(--color-primary-ring)" }, { boxShadow: "0 0 0 3px transparent" }], { duration: 1600, easing: "ease-out" })
+        el.animate([{ boxShadow: "0 0 0 3px var(--color-primary)" }, { boxShadow: "0 0 0 3px transparent" }], { duration: 1600, easing: "ease-out" })
       }}
     >
       <Workflow strokeWidth={2.25} aria-hidden="true" className="size-3 flex-none" />
@@ -551,7 +551,7 @@ export const CHANGE_BORDER: Record<ChangeKind, string> = {
   removed: "border-dashed border-[color-mix(in_srgb,var(--color-err)_50%,var(--color-line-2))]",
 }
 
-export const HAS_TIP = "underline decoration-dotted decoration-primary/75 decoration-2 underline-offset-[5px] cursor-help"
+export const HAS_TIP = "underline decoration-dotted decoration-faint decoration-2 underline-offset-[5px] cursor-help"
 
 /** 差分の行の地。`~` は両側にある変更の行(ER 図の列・クラス図の属性)で、削除・追加と見分けられるよう橙にする */
 export const DIFF_BG = { "-": "bg-err/10", "+": "bg-new/10", "~": "bg-mod/10", " ": "" }
@@ -930,7 +930,8 @@ export function Bubble({ target, avoid = {}, zoom, live, tone = "scene", childre
         ref={box}
         className={cn(
           "relative w-max max-w-80 rounded-lg border bg-panel px-3 py-2 text-left text-sm leading-relaxed font-normal whitespace-normal text-ink",
-          tone === "scene" ? "animate-page-in border-primary-ring motion-reduce:animate-none" : "border-line-2",
+          "border-line-2",
+          tone === "scene" && "animate-page-in motion-reduce:animate-none",
         )}
       >
         {children}
@@ -938,7 +939,7 @@ export function Bubble({ target, avoid = {}, zoom, live, tone = "scene", childre
         {p && (
           <span
             aria-hidden="true"
-            className={cn("absolute size-2.5 rotate-45 bg-panel", tone === "scene" ? "border-primary-ring" : "border-line-2", TAIL[p.side])}
+            className={cn("absolute size-2.5 rotate-45 bg-panel", "border-line-2", TAIL[p.side])}
             style={p.side === "top" || p.side === "bottom" ? { left: p.tail * zoom - 5 } : { top: p.tail * zoom - 5 }}
           />
         )}
@@ -999,7 +1000,7 @@ export function KindGlyph({ kind, icon, className }: { kind: ComponentKind; icon
 
 // 手続き型の API(tRPC など)も、読む(query)は GET、変える(mutation)は POST と同じ色にして、REST と並んでも読み分けられるようにする
 // ANY(すべてのメソッド)は読む・変えるのどちらにも寄せない灰色のまま
-const METHOD_TONE: Record<string, string> = { GET: "text-primary", POST: "text-new", PUT: "text-new", PATCH: "text-new", DELETE: "text-err", query: "text-primary", mutation: "text-new", subscription: "text-primary", event: "text-mod" }
+const METHOD_TONE: Record<string, string> = { GET: "text-ink", POST: "text-new", PUT: "text-new", PATCH: "text-new", DELETE: "text-err", query: "text-ink", mutation: "text-new", subscription: "text-ink", event: "text-mod" }
 
 export function Method({ method }: { method: string }) {
   return (

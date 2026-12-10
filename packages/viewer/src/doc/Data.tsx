@@ -16,12 +16,12 @@ const top = (cols: { name: string }[]) => new Set(cols.map((c) => c.name))
 const keyText = (k: string, composite: boolean) => (k === "PK" && composite ? "PK 複合" : k)
 const KEY_HINT: Record<string, string> = { PK: "主キー", FK: "外部キー", IDX: "インデックス", UQ: "一意", PART: "パーティションのキー", CLUSTER: "クラスタのキー" }
 /**
- * 分割(PART)とクラスタ(CLUSTER)の札の色。どちらも読み方(どの範囲を読むか・どの順に並ぶか)を決める大事な印なので、
- * ほかの灰色の札と分け、互いにも違う色にする(同じ灰色だと、どれが分割でどれがクラスタかを文字を読むまで見分けられない)
+ * 分割(PART)とクラスタ(CLUSTER)の札。どちらも読み方(どの範囲を読むか・どの順に並ぶか)を決める大事な印なので、ほかの灰色の札より太く墨の縁にする。
+ * 色は付けない(色は新規・変更・削除などの意味にだけ使う。どちらかは札の字で読む)
  */
 const KEY_TONE: Record<string, string> = {
-  PART: "border-primary/40 bg-primary-soft font-semibold text-primary",
-  CLUSTER: "border-series-3/55 bg-series-3/15 font-semibold text-ink",
+  PART: "border-ink/60 font-semibold text-ink",
+  CLUSTER: "border-ink/60 font-semibold text-ink",
 }
 const MARK_TEXT = { added: "追加", removed: "削除" } as const
 type KeyItem = { k: string; mark?: keyof typeof MARK_TEXT }
