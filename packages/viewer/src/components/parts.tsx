@@ -1106,6 +1106,17 @@ export const inlineChipClass =
  * 判断・影響など題を持つ要素(D-1 など)と API(E-1 など)は、文の途中で長い題やパスを出すと文が読めなくなるので ID だけ(中身はホバーで出す)
  */
 export const inlineIdOnly = (ref: { kind: keyof typeof KIND } | undefined) => !!ref && (!!KIND[ref.kind].titled || ref.kind === "endpoint")
+/**
+ * 文の中のチップの幅(px)。InlineRefContent と inlineChipClass の描き方(text-fine の字、名前の前のアイコン 1em と間 0.3em、左右の余白 0.3em、枠線)で測る。
+ * 文の幅をあらかじめ決める部品(ジャーニーの列)が、チップの分を実際の幅で見込むため
+ */
+export function inlineChipWidth(model: Model, id: string) {
+  const ref = model.refs.get(id)
+  const em = FONT.fine
+  if (inlineIdOnly(ref) || !ref) return textWidth(id, em, 400, true) + em * 0.6 + 2
+  const named = ref.kind === "component" || ref.kind === "zone"
+  return textWidth(ref.label ?? id, em, 400, !named) + em * 1.3 + em * 0.6 + 2
+}
 function InlineRefContent({ model, id }: { model: Model; id: string }) {
   const ref = model.refs.get(id)
   if (inlineIdOnly(ref)) return id

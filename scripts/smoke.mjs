@@ -5488,6 +5488,26 @@ const checkLanes = async (width, shared) => {
       // 満足度の高い顔ほど上にある
       for (const f of faces) for (const g of faces) if (+f.dataset.journeyFace > +g.dataset.journeyFace && box(f).top >= box(g).top) bad.push(`ジャーニーの満足度 ${f.dataset.journeyFace} の顔が ${g.dataset.journeyFace} より上にない`)
       overlapAll("ジャーニーの行動", [...fig.querySelectorAll("[data-journey-step]")])
+      // 行動の文は、最後の行に1字だけ残さない(列の幅は文の長さとチップの幅から決めている)
+      for (const st of fig.querySelectorAll("[data-journey-text]")) {
+        const tops = []
+        const walk = document.createTreeWalker(st, NodeFilter.SHOW_TEXT)
+        const range = document.createRange()
+        for (let t; (t = walk.nextNode()); ) {
+          // チップは折れない1つの塊なので、チップの中の字は1つに数える
+          const chip = t.parentElement.closest("button, [data-copy]")
+          for (let i = 0; i < t.length; i++) {
+            if (/\s/.test(t.data[i])) continue
+            range.setStart(t, i)
+            range.setEnd(t, i + 1)
+            const r = range.getBoundingClientRect()
+            if (r.width) tops.push({ top: Math.round(r.top), chip })
+            if (chip) break
+          }
+        }
+        const lines = [...new Set(tops.map((x) => x.top))]
+        if (lines.length > 1 && tops.filter((x) => x.top === lines.at(-1)).length === 1) bad.push(`ジャーニーの行動「${st.textContent.trim().slice(0, 20)}」の最後の行に1字だけ残る`)
+      }
     }
     for (const fig of figs("gitgraph")) {
       seen.git++

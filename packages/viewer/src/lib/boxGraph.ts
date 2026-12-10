@@ -620,12 +620,16 @@ export function measureText(text: string, width: number, className: string) {
   return h
 }
 
+/** 測る文。文字列か、測る要素に中身を入れる関数(折れない塊のチップを、同じ幅の inline-block で置き換えるときなど) */
+type Content = string | ((el: HTMLElement) => void)
+
 /** 折り返した文の行の数と、最後の行の幅 */
-function lastLine(text: string, width: number, className: string) {
+function lastLine(text: Content, width: number, className: string) {
   const el = document.createElement("div")
   el.className = className
   el.style.cssText = `position:absolute;visibility:hidden;pointer-events:none;left:-99999px;top:0;width:${width}px`
-  el.textContent = text
+  if (typeof text === "string") el.textContent = text
+  else text(el)
   document.body.append(el)
   const range = document.createRange()
   range.selectNodeContents(el)
@@ -641,7 +645,7 @@ function lastLine(text: string, width: number, className: string) {
  * 説明の文の幅。最後の行に 1〜2 字だけが落ちる(「使\nう。」)幅なら、1行少なく収まる所まで広げる(limit まで)。
  * 文の流し込み方(行末まで流し込む・文節で折らない)は変えず、箱の幅の側で直す。広げても収まらなければそのまま
  */
-export function orphanFreeWidth(text: string, width: number, className: string, limit: number) {
+export function orphanFreeWidth(text: Content, width: number, className: string, limit: number) {
   const r = lastLine(text, width, className)
   if (r.lines < 2 || r.last >= r.size * 3) return width
   const wider = Math.ceil(width + r.last / (r.lines - 1) + r.size)
