@@ -1,4 +1,4 @@
-import { lineInDiff, PROVIDERS, ReviewStatus, STATUS_LABEL, type ChangeKind, type CodeRef, type ComponentKind, type ComponentStatus, type Impact, type Provider, type ReviewStatusKind } from "@shinaps/devview-schema"
+import { diffSides, lineInDiff, PROVIDERS, ReviewStatus, STATUS_LABEL, type ChangeKind, type CodeRef, type ComponentKind, type ComponentStatus, type Impact, type Provider, type ReviewStatusKind } from "@shinaps/devview-schema"
 import { cva, type VariantProps } from "class-variance-authority"
 import { Activity, AppWindow, Archive, ArrowDownToLine, ArrowUpFromLine, Bot, Box, ChartColumnBig, CircleAlert, CircleCheck, CircleDashed, Cpu, Database, OctagonX, TriangleAlert, DatabaseZap, FileCode, FileJson, Globe, IdCard, KeyRound, Layers, ListOrdered, LockKeyhole, Monitor, RadioTower, Sparkles, Split, SquareDashed, SquareTerminal, Waves, Zap, type LucideIcon } from "lucide-react"
 import { Fragment, useCallback, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type ReactElement, type ReactNode } from "react"
@@ -432,10 +432,10 @@ const lineText = (tokens: Token[] = []) => tokens.map((t) => t.content).join("")
 function splitDiff(diff: string, path: string): DiffRow[] {
   const raw = diff.replace(/\n$/, "").split("\n")
   const kind = (l: string) => (l.startsWith("@@") ? "@" : l[0] === "+" || l[0] === "-" ? l[0] : " ")
-  // 左右それぞれのコードとしてまとめて色付けする(消した行と足した行を混ぜると文字列やコメントの範囲がずれる)
-  const side = (k: string) => raw.filter((l) => kind(l) === " " || kind(l) === k).map((l) => l.slice(1))
-  const oldTok = highlightLines(side("-").join("\n"), path)
-  const newTok = highlightLines(side("+").join("\n"), path)
+  // 左右それぞれのコードとしてまとめて色付けする(diffSides。CLI も同じコードで要る文法を選ぶ)
+  const [oldSide, newSide] = diffSides(diff)
+  const oldTok = highlightLines(oldSide.join("\n"), path)
+  const newTok = highlightLines(newSide.join("\n"), path)
   let oi = 0
   let ni = 0
   let on: number | undefined
@@ -493,6 +493,12 @@ function splitDiff(diff: string, path: string): DiffRow[] {
  */
 /** 削除した物・前の名前の取り消し線。どの部品でも同じ線にする(線の色で削除だと分かるように) */
 export const STRUCK = "line-through decoration-err/70"
+/** 新規・変更・削除した箱(構成図の部品・ER 図のテーブル)の縁。図が違っても同じ区分は同じ縁にする(見比べたとき、色の違いが別の意味に読めるため) */
+export const CHANGE_BORDER: Record<ChangeKind, string> = {
+  new: "border-[color-mix(in_srgb,var(--color-new)_45%,var(--color-line-2))]",
+  modified: "border-[color-mix(in_srgb,var(--color-mod)_50%,var(--color-line-2))]",
+  removed: "border-dashed border-[color-mix(in_srgb,var(--color-err)_50%,var(--color-line-2))]",
+}
 
 export const HAS_TIP = "underline decoration-dotted decoration-primary/75 decoration-2 underline-offset-[5px] cursor-help"
 

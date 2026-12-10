@@ -1,12 +1,13 @@
 import { columnKeys, columnRef, indexColumn, primaryKey, type ChangeKind, type Column, type IndexDef, type Table } from "@shinaps/devview-schema"
 import { Clock, Database } from "lucide-react"
 import { Fragment, useRef, useState } from "react"
-import { Change, DIFF_BG, DIFF_NUM, inlineIdOnly, KindIcon, STRUCK } from "../components/parts"
+import { Change, CHANGE_BORDER, DIFF_BG, DIFF_NUM, inlineIdOnly, KindIcon, STRUCK } from "../components/parts"
 import { Prose } from "../components/Markdown"
 import { IndexColumns } from "./Data"
 import { useFitLayout, ZoomPane } from "../components/ZoomPane"
 import { type Aim } from "../lib/fit"
-import { FONT, rem, textWidth, useFontsVersion } from "../lib/measure"
+import { badgeWidth, FONT, rem, textWidth, useFontsVersion } from "../lib/measure"
+import { CHANGE_LABEL } from "../lib/model"
 import { roundedPath } from "../lib/path"
 import type { Pt, Rect } from "../lib/geom"
 import { useSpecData } from "../lib/store"
@@ -38,8 +39,8 @@ const ICON = rem(1.5) + rem(0.5)
 const GAP = rem(0.75)
 /** 左右に分けた箱の行の頭の、−/+ の印の幅 */
 const MARK = rem(1.25)
-/** 変更のピルの幅のめやす(箱の幅を決めるときだけ使う) */
-const PILL = rem(3.25)
+/** 変更のピルの幅(箱の幅を決めるときに使う)。描くピルと同じ文字で測る(決め打ちの幅だと、文字の幅が変わったときに箱からはみ出すか余る) */
+const pillWidth = (change: ChangeKind) => badgeWidth(CHANGE_LABEL[change])
 /** 線の端の印を置く、箱からの距離。印と「1」「N」の札が線の曲がり角にかからないよう、線は箱からこれ以上まっすぐ出す */
 const END = rem(1.5)
 
@@ -164,9 +165,9 @@ async function layout(tables: Table[], rels: Rel[], aim: Aim, stores: Map<string
       const tableDescW = t.desc ? textWidth(plain(t.desc), FONT.fine, 400) : 0
       const retW = t.retention ? rem(1.25) + textWidth(`保持期限 ${plain(t.retention)}`, FONT.fine, 400) : 0
       // 索引の行: 札・列の並び・ピル(新規・削除など)
-      const idxW = Math.max(0, ...t.indexes.map((x) => textWidth(indexKind(x), FONT.fine, 600, true) + GAP / 2 + textWidth(indexText(x), FONT.fine, 400, true) + (x.change ? GAP / 2 + PILL : 0)))
+      const idxW = Math.max(0, ...t.indexes.map((x) => textWidth(indexKind(x), FONT.fine, 600, true) + GAP / 2 + textWidth(indexText(x), FONT.fine, 400, true) + (x.change ? GAP / 2 + pillWidth(x.change) : 0)))
       const store = stores.get(t.store) ?? t.store
-      const head = PAD * 2 + ICON + textWidth(t.name, FONT.base, 600) + GAP + textWidth(store, FONT.fine, 400) + (t.change ? PILL + GAP : 0)
+      const head = PAD * 2 + ICON + textWidth(t.name, FONT.base, 600) + GAP + textWidth(store, FONT.fine, 400) + (t.change ? pillWidth(t.change) + GAP : 0)
       const info = (w: number) => Math.min(DESC_MAX, Math.max(w, 0)) + PAD * 2
       let keyW: number, nameW: number, w: number, descX: number
       let sp: Split | undefined = undefined
@@ -575,7 +576,7 @@ function TableBox({ b, dim, onHover }: { b: Box; dim: boolean; onHover: (on: boo
       className={cn(
         // 並べ直したとき(枠の幅が変わったとき)は、箱が新しい位置へ動く
         "absolute overflow-hidden rounded-xl border bg-raised shadow-xs transition-[left,top,opacity] duration-300 motion-reduce:transition-none",
-        tc === "new" ? "border-new/60" : tc === "removed" ? "border-dashed border-err/50" : tc === "modified" ? "border-mod/60" : "border-line-2",
+        tc ? CHANGE_BORDER[tc] : "border-line-2",
         dim && "opacity-45",
       )}
       style={{ left: b.x, top: b.y, width: b.w, height: b.h }}

@@ -4,7 +4,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realp
 import { basename, dirname, extname, join, relative, resolve } from "node:path"
 import { homedir } from "node:os"
 import { fileURLToPath } from "node:url"
-import { allBlocks, docProse, fencePath, MAX_DOC_CHARS, parseDoc, specCodes, validate, type Spec, type Validation } from "@shinaps/devview-schema"
+import { allBlocks, diffSides, docProse, fencePath, MAX_DOC_CHARS, parseDoc, specCodes, validate, type Spec, type Validation } from "@shinaps/devview-schema"
 import { grammarsFor, langsFor } from "./highlight.js"
 import { downloadIcons, iconsFor } from "./icons.js"
 
@@ -132,10 +132,20 @@ const codePaths = (spec: Spec) =>
     ...allBlocks(parseDoc(spec.doc ?? "")).flatMap((b) => (b.type === "code" && b.lang ? [fencePath(b.lang)] : [])),
   ])
 
+/**
+ * 色付けするコードと言語(要る文法を選ぶのに使う)。ビューアが色付けするのと同じ単位にする: 差分は変更前・変更後のそれぞれ(diffSides)、
+ * 文書のコードの囲みはその中身
+ */
+const codeTexts = (spec: Spec, langs: Record<string, string>) =>
+  [
+    ...specCodes(spec).flatMap((x) => (x.code.diff ? diffSides(x.code.diff).map((side) => ({ path: x.code.path, text: side.join("\n") })) : [])),
+    ...allBlocks(parseDoc(spec.doc ?? "")).flatMap((b) => (b.type === "code" && b.lang ? [{ path: fencePath(b.lang), text: b.text }] : [])),
+  ].flatMap((c) => (langs[c.path] ? [{ lang: langs[c.path], text: c.text }] : []))
+
 /** serve が1つのスペックと一緒に返す、スペックのファイル・言語・文法と、使ったクラウドの公式アイコン(取得してあれば) */
 async function withCode(file: string, spec: Spec) {
   const langs = langsFor(codePaths(spec))
-  return { ...specFile(file), langs, grammars: await grammarsFor(Object.values(langs)), icons: iconsFor([spec]) }
+  return { ...specFile(file), langs, grammars: await grammarsFor(Object.values(langs), codeTexts(spec, langs)), icons: iconsFor([spec]) }
 }
 
 /**
@@ -318,7 +328,7 @@ async function publish(files: string[], out?: string): Promise<number> {
   }
   // 文法は全スペックで共有するので1回だけ入れ、スペックごとにはパスと言語の対応だけを持たせる
   const entries = vs.map((v) => ({ spec: v.spec!, ...specFile(v.file), langs: langsFor(codePaths(v.spec!)) }))
-  const grammars = await grammarsFor(entries.flatMap((e) => Object.values(e.langs)))
+  const grammars = await grammarsFor(entries.flatMap((e) => Object.values(e.langs)), entries.flatMap((e) => codeTexts(e.spec, e.langs)))
   const tpl = join(VIEWER_DIST, "index.html")
   if (!existsSync(tpl)) {
     console.error(NOT_BUILT)

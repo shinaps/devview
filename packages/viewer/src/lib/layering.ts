@@ -127,3 +127,54 @@ export function layerPlan(spec: Plan, carried: Set<number> = new Set()): { back:
   }
   return { back, side }
 }
+
+/** 部品ごとの段(0 から)と、段の中の並び(小さいほど左。横に流す図では上) */
+export type Order = Map<string, [layer: number, pos: number]>
+
+/**
+ * 続きの手順図で使う、流れ全体の部品の段と並び。続きの図をそれぞれ配置し直すと、同じ部品が図ごとに違う段・違う側に出て、
+ * 前の図から目で追ってきた部品を見失うため、全手順の図で一度だけ決め、続きの図はその部分集合として描く(構成図の側で順に従わせる)。
+ * - 段: 層の計算と同じ向き(back は逆向きに数え、side は数えない)に線をたどった、入口からいちばん長い道の段の数
+ * - 並び: ゾーンの入れ子を崩さない順(同じゾーンの部品は隣り合う)。兄弟どうしは流れに先に出てくる順(seen)。ELK は兄弟のゾーンを
+ *   ひとかたまりに置くので、ゾーンをまたいで交互に並べる順は守れないため
+ */
+export function flowOrder(spec: Plan, back: Set<number>, side: Set<number>, seen: string[]): Order {
+  const ids = spec.components.map((c) => c.id)
+  const out = new Map<string, string[]>(ids.map((id) => [id, []]))
+  spec.connections.forEach((k, i) => {
+    if (side.has(i) || k.from === k.to || !out.has(k.from) || !out.has(k.to)) return
+    out.get(back.has(i) ? k.to : k.from)!.push(back.has(i) ? k.from : k.to)
+  })
+  // 残った輪(ゾーンの順で逆にした線が新しく作るもの)は、たどっている途中の部品へ戻る線を数えずに切る
+  const state = new Map<string, "open" | "done">()
+  const order: string[] = []
+  const visit = (n: string) => {
+    state.set(n, "open")
+    out.set(n, out.get(n)!.filter((m) => state.get(m) !== "open"))
+    for (const m of out.get(n)!) if (!state.has(m)) visit(m)
+    state.set(n, "done")
+    order.push(n)
+  }
+  ids.forEach((id) => state.has(id) || visit(id))
+  const layer = new Map<string, number>(ids.map((id) => [id, 0]))
+  for (const n of order.reverse()) for (const m of out.get(n)!) layer.set(m, Math.max(layer.get(m)!, layer.get(n)! + 1))
+  const first = new Map<string, number>()
+  ;[...seen, ...ids].forEach((id) => first.has(id) || first.set(id, first.size))
+  const parent = new Map(spec.zones.map((z) => [z.id, z.in]))
+  const chain = (zone?: string) => {
+    const zs: string[] = []
+    for (let z = zone; z && parent.has(z) && !zs.includes(z); z = parent.get(z)) zs.unshift(z)
+    return zs
+  }
+  const paths = new Map(spec.components.map((c) => [c.id, [...chain(c.zone), c.id]]))
+  // ゾーンが流れに出てくる順は、中の部品のいちばん先に出てくるもの
+  const zoneFirst = new Map<string, number>()
+  for (const [id, p] of paths) for (const z of p.slice(0, -1)) zoneFirst.set(z, Math.min(zoneFirst.get(z) ?? Infinity, first.get(id)!))
+  const key = (id: string) => paths.get(id)!.map((x, i, p) => (i < p.length - 1 ? zoneFirst.get(x)! : first.get(x)!))
+  const sorted = [...ids].sort((a, b) => {
+    const [ka, kb] = [key(a), key(b)]
+    for (let i = 0; i < Math.min(ka.length, kb.length); i++) if (ka[i] !== kb[i]) return ka[i] - kb[i]
+    return ka.length - kb.length
+  })
+  return new Map(sorted.map((id, i) => [id, [layer.get(id)!, i]]))
+}

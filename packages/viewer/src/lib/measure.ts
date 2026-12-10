@@ -13,6 +13,8 @@ export const FONT = { fine: rem(0.8125), sm: rem(1), base: rem(1.0625), lg: rem(
 
 /** 札(Badge の既定の大きさ)の、文字のほかの幅: 左右の余白(px-1.5)と枠線。文字は text-fine で測る */
 export const BADGE_CHROME = rem(0.75) + 2
+/** 札の幅(新規・変更のピルなど。text-fine の 600 で測る)。箱の幅や札の置き場所を、描く札と同じ幅で決めるため */
+export const badgeWidth = (text: string) => textWidth(text, FONT.fine, 600) + BADGE_CHROME
 
 let ctx: CanvasRenderingContext2D | null = null
 

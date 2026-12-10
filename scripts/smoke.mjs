@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url"
 import { crc32, gzipSync } from "node:zlib"
 import { chromium } from "playwright-core"
 import { chartAxisKind, chartTimes, docProse, flowScenes, Kind, limitSeries, metricTrend, parseDoc, quantity, Spec, timelineTimes, unitMismatch, validate, waterfallBars } from "../packages/schema/src/index.ts"
+import { grammarsFor } from "../packages/cli/src/highlight.ts"
 import { catalogItems } from "./catalog-doc.ts"
 
 const root = resolve(fileURLToPath(import.meta.url), "../..")
@@ -3249,6 +3250,55 @@ const checkFlowCover = async (file) => {
   await ctx.close()
 }
 
+// 書き出しに入れる文法は、コードの色付けに効くものだけ(Ruby のヒアドキュメントの SQL は入れ、使わない C++ などは入れない)。
+// 外しても色が変わらないことは、外すかを決めるとき CLI が色付けして比べている
+const checkGrammars = async () => {
+  const fail = (m) => failures.push(`[文法] ${m}`)
+  const names = async (text) => (await grammarsFor(["ruby"], [{ lang: "ruby", text }])).map((g) => g.name).sort().join(",")
+  const plain = await names("def up\n  add_index :orders, :user_id\nend")
+  if (plain !== "ruby") fail(`ヒアドキュメントのない Ruby に、ほかの言語の文法が入る(${plain})`)
+  const heredoc = await names("def up\n  execute <<~SQL\n    SELECT id FROM orders\n  SQL\nend")
+  if (heredoc !== "ruby,sql") fail(`SQL のヒアドキュメントのある Ruby に入る文法が、Ruby と SQL にならない(${heredoc})`)
+}
+
+// 続きの手順図(長い流れを区切った図)どうしで、共通の部品の相対的な並びが一致する(9周目のレビュー: 図ごとに配置し直していたので、
+// sso の社内 IdP が1枚目は2段目・2枚目は一番下に、saga-bus の注文 DB と注文イベントが図ごとに左右・上下入れ替わって出ていた)。
+// 部品の組ごとに、上下(箱の縦の範囲が重ならない)か、同じ段なら左右かを比べる。続きの図のない流れ(saga)は比べる組がなく、通るだけ
+// 狭い列では続きの図ごとに1段に並べる数を絞った配置を選ぶことがあるので、広い列と狭い列の両方で見る
+const checkFlowAlign = async (file, width) => {
+  const ctx = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce" })
+  const page = await ctx.newPage()
+  const fail = (m) => failures.push(`[flow-align ${file} ${width}] ${m}`)
+  await page.goto(base + file)
+  const flows = page.locator("main section[data-ref]").filter({ has: page.locator("[data-stage]") })
+  await until(() => page.locator("main").evaluate((m) => [...m.querySelectorAll("[data-stage] [data-canvas]")].every((c) => c.querySelector("[data-layout]") && c.querySelector(".react-flow__node-comp"))), 10000)
+  let many = 0
+  for (const sec of await flows.all()) {
+    const read = () =>
+      sec.evaluate((f) =>
+        [...f.querySelectorAll("[data-stage]")].map((s) => ({
+          stage: s.getAttribute("data-stage"),
+          nodes: Object.fromEntries([...s.querySelectorAll(".react-flow__node-comp")].map((n) => { const r = n.getBoundingClientRect(); return [n.getAttribute("data-id"), [r.left, r.top, r.bottom]] })),
+        })),
+      )
+    await still(async () => JSON.stringify(await read()), 3000)
+    const stages = await read()
+    if (stages.length < 2) continue
+    many++
+    const rel = ([al, at, ab], [bl, bt, bb]) => (ab <= bt + 1 ? "上" : bb <= at + 1 ? "下" : al < bl ? "左" : "右")
+    for (let i = 0; i < stages.length; i++)
+      for (let j = i + 1; j < stages.length; j++) {
+        const [a, b] = [stages[i].nodes, stages[j].nodes]
+        const common = Object.keys(a).filter((id) => b[id])
+        for (const x of common)
+          for (const y of common)
+            if (x < y && rel(a[x], a[y]) !== rel(b[x], b[y])) fail(`${await sec.getAttribute("data-ref")} の図 ${stages[i].stage} と ${stages[j].stage} で、${x} が ${y} の${rel(a[x], a[y])}と${rel(b[x], b[y])}に分かれる`)
+      }
+  }
+  if (file !== "saga.html" && !many) fail("続きの手順図に区切った流れが見つからない")
+  await ctx.close()
+}
+
 // 注文のサーガ(scripts/fixtures/saga): イベントのカード・同じ経路・本文の検索・図の影響の札・改名した列・表の識別子・目次・見出しの余白・チップ・差分の行番号
 const checkSaga = async () => {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" })
@@ -4461,6 +4511,8 @@ const jobs = [
   ...["text.html", "icon.html", "cloudicon.html", "catalog.html", ...archFiles.map((f) => `${f.split("/").pop()}.html`)].flatMap((f) => [1440, 1280, 800].map((w) => [`arch ${f} ${w}`, () => checkArch([f, w])])),
   ["saga", checkSaga],
   ...["saga-bus.html", "saga.html"].map((f) => [`flow-cover ${f}`, () => checkFlowCover(f)]),
+  ...["sso.html", "saga.html", "saga-bus.html"].flatMap((f) => [1440, 800].map((w) => [`flow-align ${f} ${w}`, () => checkFlowAlign(f, w)])),
+  ["文法", checkGrammars],
   ["flow-branch", checkFlowBranch],
   // 並びの材料は、箱の文字・線の確かめも広い列の1つだけ
   ...orderFiles.map((x) => `${x.split("/").pop()}.html`).map((f) => [`arch-order ${f}`, async () => {
