@@ -240,6 +240,60 @@ const Zone = doc(
   "配置の境界(利用者の端末 / クラウドのアカウントやプロジェクト / リージョン / VPC / 外部 SaaS など)。部品の `zone` で所属させる",
 )
 
+/** 量の良い向き。`lower` は小さいほど良い(費用・遅延・工数)、`higher` は大きいほど良い(処理量・成功率) */
+export const Better = z.enum(["lower", "higher"])
+export type Better = z.infer<typeof Better>
+
+/** 量の文字の形: 前の記号(¥・$)・数・桁の単位(k・万)・後ろの単位(円・ms) */
+const QTY = /^([^\d+\-.]*)([-+]?(?:\d[\d,_]*)?\.?\d+)\s*([kKMBG千万億])?\s*(.*)$/
+/**
+ * 「¥320k」「1,200万円」「120ms」のような量の文字を、比べるための数にする(読めなければ null)。
+ * 書いたままの文字を出しつつ、増えたか減ったかだけを決めるのに使う。単位(円・ms など)は読み飛ばすので、比べる2つは同じ単位で書く
+ */
+const QTY_SCALE: Record<string, number> = { k: 1e3, K: 1e3, 千: 1e3, M: 1e6, 万: 1e4, B: 1e9, G: 1e9, 億: 1e8 }
+export function quantity(v: string | number | undefined): number | null {
+  if (typeof v === "number") return Number.isFinite(v) ? v : null
+  const m = QTY.exec(v?.trim() ?? "")
+  if (!m) return null
+  const n = Number(m[2].replace(/[,_]/g, ""))
+  return Number.isNaN(n) ? null : n * (m[3] ? QTY_SCALE[m[3]] : 1)
+}
+
+/**
+ * 前後の量の単位が明らかに違うか(「120ms」と「1.2s」、「¥」と「$」)。数の前の記号どうし・後ろの単位どうしを、両方に書いてあるときだけ比べる。
+ * 量は単位を読み飛ばして比べるので、違う単位だと良し悪しの向きを取り違える
+ */
+export function unitMismatch(a: string | number | undefined, b: string | number | undefined): boolean {
+  const pa = typeof a === "string" ? QTY.exec(a.trim()) : null
+  const pb = typeof b === "string" ? QTY.exec(b.trim()) : null
+  if (!pa || !pb) return false
+  const differ = (x: string, y: string) => !!x.trim() && !!y.trim() && x.trim() !== y.trim()
+  return differ(pa[1], pb[1]) || differ(pa[4], pb[4])
+}
+
+/**
+ * 変更前と変更後の量の、良くなったか悪くなったか(1 良くなった / -1 悪くなった / 0 同じか比べられない)。
+ * 向きを書かなければ小さいほど良い(費用・遅延など、構成図で比べたい量の多くがそうなので)
+ */
+export function metricTrend(m: { before?: string | number; after?: string | number; better?: Better }): 1 | -1 | 0 {
+  const a = quantity(m.before)
+  const b = quantity(m.after)
+  if (a === null || b === null || a === b) return 0
+  return (b < a) === ((m.better ?? "lower") === "lower") ? 1 : -1
+}
+
+const Qty = z.union([Text, z.number()])
+/**
+ * 部品の1つの量の変更前後(費用・遅延・処理量など)。費用に限らず、改善で何が変わるかを部品ごとに見せる。
+ * 1つの部品に1つだけ(箱に何行も数字を詰めると、図の線と部品が読めなくなる)
+ */
+const Metric = z.object({
+  label: doc(Text.optional(), "量の名前(例: `月額`・`p95`)。箱で値の前に出す"),
+  before: doc(Qty.optional(), "変更前(例: `¥320k`)。新しく足す部品なら書かない"),
+  after: doc(Qty.optional(), "変更後(例: `¥120k`)。なくす部品なら書かない"),
+  better: doc(Better.optional(), "`lower` 小さいほど良い(既定) / `higher` 大きいほど良い。良くなったら緑、悪くなったら赤で後の値を出す"),
+})
+
 export const Component = z.object({
   id: doc(Id, "英小文字"),
   name: Text,
@@ -256,6 +310,10 @@ export const Component = z.object({
   count: doc(
     z.number().int().min(2).optional(),
     "同じ形の部品がいくつもあるときの数(例: 5つの業務システムなら 5)。1つの箱で描き、名前の後ろに「×5」と出す(箱を N 個並べると図が読めなくなるため)",
+  ),
+  metric: doc(
+    Metric.optional(),
+    "費用など1つの量の変更前後(例: `{ \"label\": \"月額\", \"before\": \"¥320k\", \"after\": \"¥120k\" }`)。箱に「月額 ¥320k → ¥120k」と小さく出し、良くなったか悪くなったかを色で示す。前後は同じ単位で書く",
   ),
   desc: Text.default(""),
   /** 削除(removed)したとき、役目を引き継ぐ要素のID */
@@ -498,16 +556,28 @@ export const Decision = z.object({
   title: Text,
   why: Text.default(""),
   alt: doc(Text.default(""), "採らなかった案"),
-  targets: doc(z.array(Id).default([]), "任意の ID"),
+  targets: doc(z.array(Id).default([]), "任意の ID か「テーブル名.列名」"),
 })
 
 /** 未決事項の案。決めてほしい人が案を比べられるよう、長所と短所を1文ずつ */
-const QuestionOption = z.object({ title: Text, pros: doc(Text.optional(), "長所(1文)"), cons: doc(Text.optional(), "短所(1文)") })
+const QuestionOption = z.object({
+  title: Text,
+  pros: doc(Text.optional(), "長所(1文)"),
+  cons: doc(Text.optional(), "短所(1文)"),
+  values: doc(z.record(Text, z.number()).optional(), "比べる数(例: `{ \"月額\": 320000, \"工数\": 5 }`)。名前は問いの metrics に書いたもの。数のまま書く(桁区切りと単位は表が付ける)"),
+})
+/** 案を比べる数の項目。案を横に並べた表の行になる */
+const QuestionMetric = z.object({
+  name: doc(Text, "項目の名前(案の values の名前)"),
+  unit: doc(Text.optional(), "単位(例: `円`・`人日`・`ms`)。表の項目名の横に出す"),
+  better: doc(Better.optional(), "`lower` 小さいほど良い(既定) / `higher` 大きいほど良い。表でいちばん良い値を強調する"),
+})
 export const Question = z.object({
   id: doc(Id, "Q-n"),
-  target: doc(Id.optional(), "関係する要素の ID(事業の判断など、合う要素がなければ書かない)"),
+  target: doc(Id.optional(), "関係する要素の ID か「テーブル名.列名」(事業の判断など、合う要素がなければ書かない)"),
   text: Text,
   options: doc(z.array(QuestionOption), "案(比べてほしい選択肢)。カードに案ごとの長所・短所を並べる").default([]),
+  metrics: doc(z.array(QuestionMetric).default([]), "案を数で比べる項目(月額・工数・遅延など)。案の values と合わせて書くと、カードに案を横に並べた表を出す"),
   recommend: doc(z.number().int().min(1).optional(), "推す案の番号(options の1から)。カードで推す案に印を付ける"),
   reason: doc(Text.optional(), "推す理由(1〜2文)。recommend と一緒に書く。カードで推す案のそばに出す"),
   owner: doc(Text.optional(), "決める人か役割(例: `PM`・`山田`)。カードの見出しの下に出す"),
@@ -769,7 +839,7 @@ export function specCodes(spec: Spec) {
  * - ```states``` + 「状態 -> 状態: きっかけ」の行 : 状態遷移図
  * - ```tree``` + 字下げしたパスの行(後ろに + / ~ / - と説明) : ファイルツリー
  * - ```chart``` + 見出し「時刻 | 系列」と「時刻 | 値」の行(「= 値 | ラベル | 系列」でしきい値、「@ 時刻 | 出来事」で出来事、「@ 開始..終了 | 文」で時間の範囲の網、値を「9.0 [8.6..9.4]」で信頼区間の帯) : 時系列グラフ。
- *   ```chart stacked``` なら系列を積み上げて合計と一緒に見せる(費用の内訳など)
+ *   ```chart stacked``` なら系列を積み上げて合計と一緒に見せる(費用の内訳など)。```chart waterfall``` なら開始から増減を経て合計に至る内訳(ウォーターフォール)
  * - ```trace``` + 「区間 | 始まり | 長さ | slow」の行(字下げで入れ子。数は ms、s・min を付けてもよい) : トレースのウォーターフォール
  * - ```stats``` + 「値 | 説明 | 補足 | good/bad/warn」の行 : 数値の強調
  * - ```compare 変更前 | 変更後``` + 左右の中身を --- の行で区切る : 左右の比較。左右の中身は文書と同じ読み方で、trace・chart などの囲みも置ける
@@ -815,7 +885,9 @@ const timeValue = (t: string) => {
   const d = DATE.exec(s)
   // 年のない「1.5」は数として上で読むので、ここで . を日付の区切りに読むのは年のあるときだけ
   if (d && (d[1] || !/^\d+\.\d+$/.test(s))) return Date.UTC(d[1] ? Number(d[1]) : NO_YEAR, Number(d[2]) - 1, Number(d[3]), Number(d[4] ?? 0), Number(d[5] ?? 0), Number(d[6] ?? 0))
-  return Date.parse(s)
+  // Date.parse は「1%」「5%」まで日付に読む(段階を横軸にしたグラフが、でたらめな間隔の時間軸になる)ので、4桁の年があるときだけ任せる。
+  // ほかは読めない(NaN)として、横軸を行の等間隔(文字の軸)にする
+  return /\d{4}/.test(s) ? Date.parse(s) : NaN
 }
 /**
  * 出来事の時刻が、グラフの行のどこに当たるか(行の番号。行と行の間なら小数)。行の時刻と同じでなくても、
@@ -839,16 +911,88 @@ export function chartTimes(chart: Chart): number[] | null {
   return t.length > 1 && t.every((v, i) => Number.isFinite(v) && (i === 0 || v > t[i - 1])) ? t : null
 }
 
-/** しきい値。series はどの系列のものか(書いたときだけ。系列名か、単位の括弧書きを除いた名前) */
+/** しきい値。series はどの系列のものか(書いたときだけ。系列名か、末尾の単位・「(見込み)」を省いた名前) */
 export type ChartLimit = { value: number; label: string; series?: string }
 /** 時間の範囲(「最初の数日は除く」「障害の時間帯」など)。from・to は書いた時刻のまま(出来事と同じく行の間にも置ける) */
 export type ChartRange = { from: string; to: string; label: string }
 /** グラフの行。bands は系列ごとの信頼区間 [下限, 上限](値の欄に「9.0 [8.6..9.4]」と書いたときだけ。書かない系列は null) */
-export type ChartRow = { at: string; values: (number | null)[]; bands?: ([number, number] | null)[] }
-/** stacked は「```chart stacked」と書いたとき。系列を下から順に積み上げ、一番上の縁を合計として描く */
-export type Chart = { x: string; series: string[]; rows: ChartRow[]; limits: ChartLimit[]; events: { at: string; label: string }[]; ranges: ChartRange[]; stacked?: boolean }
+export type ChartRow = { at: string; values: (number | null)[]; bands?: ([number, number] | null)[]; delta?: true }
+/**
+ * stacked は「```chart stacked」と書いたとき。系列を下から順に積み上げ、一番上の縁を合計として描く。
+ * waterfall は「```chart waterfall」と書いたとき。行の delta は増減の行(waterfallBars を参照)
+ */
+export type Chart = { x: string; series: string[]; rows: ChartRow[]; limits: ChartLimit[]; events: { at: string; label: string }[]; ranges: ChartRange[]; stacked?: boolean; waterfall?: boolean }
 /** ```chart の後ろに書ける言葉 */
-export const CHART_WORDS = ["stacked"] as const
+export const CHART_WORDS = ["stacked", "waterfall"] as const
+/**
+ * ウォーターフォールの棒。level は地から立てる棒(開始・途中の合計・最後の合計)、delta は前の棒の頂から増減の分だけ宙に浮かせる棒。
+ * 最初と最後の行は必ず level。間の行は、値に符号(+ / - / −)を書けば delta、書かなければ途中の合計の level
+ * (書き手が「新機能 | 9」と符号を落とすと途中の合計に読まれるが、ここまでの和と合わないので check が知らせる)。
+ * expected は、最初の行より後の level の棒で、ここまでの増減を足した値(書いた値と合わなければ check が知らせる)
+ */
+export type WaterfallBar = { label: string; value: number; kind: "level" | "delta"; from: number; to: number; expected?: number }
+export function waterfallBars(chart: Chart): WaterfallBar[] {
+  let run = 0
+  return chart.rows.flatMap((r, i): WaterfallBar[] => {
+    const v = r.values[0]
+    if (v === null || v === undefined) return []
+    if (r.delta) {
+      const from = run
+      run += v
+      return [{ label: r.at, value: v, kind: "delta", from, to: run }]
+    }
+    const expected = i === 0 ? undefined : run
+    run = v
+    return [{ label: r.at, value: v, kind: "level", from: 0, to: v, ...(expected === undefined ? {} : { expected }) }]
+  })
+}
+/** 足し算の結果と書いた値が同じか(0.1 + 0.2 のような小数の足し算の誤差は同じとみなす) */
+export const sameSum = (a: number, b: number) => Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b))
+
+/** Markdown の表の行のセル。\| はセルの区切りではなく、文字の | として読む(check とビューアが同じに読む) */
+export const tableCells = (line: string) =>
+  line
+    .trim()
+    .replace(/^\|/, "")
+    .replace(/(?<!\\)\|$/, "")
+    .split(/(?<!\\)\|/)
+    .map((c) => c.replace(/\\\|/g, "|").trim())
+/** 表の行(| で始まり | で終わる)と、2行目の区切りの行(|---|:--:|) */
+export const TABLE_ROW = /^\s*\|.*\|\s*$/
+export const TABLE_RULE = /^[\s|:-]+$/
+/** 表の合計の行か。最後の行の1列目が「合計」か「計」(**で囲んでもよい)なら、太字で上に線を引いて区切り、check が数値の列の和を照らす */
+export const isTotalRow = (cells: string[]) => /^(合計|計)$/.test((cells[0] ?? "").replace(/\*\*/g, "").trim())
+/**
+ * 表のセルの数。カンマ・前の通貨の記号(¥ $ など)・後ろの単位(万円 件 % ms など)は外し、符号は + - − と会計の ▲(負)を読む。
+ * 数が1つでないセル(「3〜5」「v1.2」の文など)は読まない(null)
+ */
+export function cellNumber(text: string): { value: number; unit: string; places: number } | null {
+  const m = /^([+\-−▲]?)\s*([¥￥$€£]?)\s*(\d[\d,]*(?:\.\d+)?)\s*([^\d]*)$/.exec(text.replace(/\*\*/g, "").trim())
+  if (!m || /[\d+\-−▲]/.test(m[4])) return null
+  const digits = m[3].replace(/,/g, "")
+  const v = Number(digits)
+  return Number.isNaN(v) ? null : { value: m[1] && m[1] !== "+" ? -v : v, unit: `${m[2]}|${m[4].trim()}`, places: digits.split(".")[1]?.length ?? 0 }
+}
+/**
+ * 合計の行のある表で、合計のセルが列の和と合わない列。照らすのは、合計のセルが数で、ほかの行のセルがすべて数か空(と - だけ)で、
+ * 単位がそろった列だけ(文字の列・単位の混ざる列は和を取れないので照らさない)。小数は書いた桁までで比べる(丸めた値の和の端数は誤差とみなさない)
+ */
+export function tableSumGaps(rows: string[][]): { column: string; written: number; sum: number }[] {
+  const [head, ...body] = rows
+  const total = body.at(-1)
+  if (!head || !total || body.length < 2 || !isTotalRow(total)) return []
+  return head.flatMap((name, k) => {
+    if (k === 0) return []
+    const t = cellNumber(total[k] ?? "")
+    if (!t) return []
+    const parts = body.slice(0, -1).map((r) => (r[k] ?? "").trim())
+    const nums = parts.filter((c) => !/^[-–—―]?$/.test(c)).map(cellNumber)
+    if (!nums.length || nums.some((x) => !x || x.unit !== t.unit)) return []
+    const places = Math.max(t.places, ...nums.map((x) => x!.places))
+    const sum = +nums.reduce((a, x) => a + x!.value, 0).toFixed(places)
+    return sameSum(sum, t.value) ? [] : [{ column: name, written: t.value, sum }]
+  })
+}
 /** グラフの系列の色の数(ビューアの --color-series-1〜6)。これを超えると色が繰り返される(2巡目からは点線にして見分ける。破線は見込みの印) */
 export const CHART_COLORS = 6
 /** 系列名の末尾の括弧書き(単位)。全角・半角どちらの括弧も読む */
@@ -861,14 +1005,22 @@ export const SERIES_FORECAST = /\s*[(（]見込み[)）]/
 /** 系列名から見込みの印を外したもの(単位は残す) */
 export const seriesPlain = (s: string) => s.replace(SERIES_FORECAST, "").trim()
 /**
- * しきい値に書いた系列が、見出しの何番目の系列か(なければ -1)。単位の括弧書きは省いて書いてよい
- * (見出しが「5xx の割合(%)」でも、書き手は「5xx の割合」と書きがちなので)
+ * しきい値に書いた系列に当たる、見出しの系列の番号(当たらなければ空)。末尾の単位と「(見込み)」は省いて書いてよい
+ * (見出しが「売上(見込み)(万円)」でも、書き手は「売上(見込み)」や「売上」と書きがちなので)。
+ * そのまま同じ名前 → 単位だけ省いた名前(見込みかどうかは合わせる)→ 単位も見込みも省いた名前、の順に探し、最初に当たった段の候補を返す
  */
-export function limitSeries(chart: Pick<Chart, "series">, name: string): number {
-  const bare = (t: string) => t.replace(SERIES_UNIT, "").trim()
-  const exact = chart.series.findIndex((s) => s.trim() === name.trim())
-  return exact >= 0 ? exact : chart.series.findIndex((s) => bare(s) === bare(name))
+export function limitMatches(chart: Pick<Chart, "series">, name: string): number[] {
+  const base = (t: string) => seriesPlain(t).replace(SERIES_UNIT, "").trim()
+  const forecast = (t: string) => SERIES_FORECAST.test(t)
+  const tiers = [(s: string) => s.trim() === name.trim(), (s: string) => base(s) === base(name) && forecast(s) === forecast(name), (s: string) => base(s) === base(name)]
+  for (const hit of tiers) {
+    const xs = chart.series.flatMap((s, i) => (hit(s) ? [i] : []))
+    if (xs.length) return xs
+  }
+  return []
 }
+/** しきい値に書いた系列が、見出しの何番目の系列か(なければ -1)。候補が複数なら最初のもの(check が候補を知らせる) */
+export const limitSeries = (chart: Pick<Chart, "series">, name: string): number => limitMatches(chart, name)[0] ?? -1
 /** トレースの区間。start と ms はミリ秒(書き手が s・min で書いても読むときにミリ秒にそろえる)。depth は字下げ(2文字で1段) */
 export type Span = { name: string; depth: number; start: number; ms: number; slow: boolean }
 export type StatItem = { value: string; label: string; note: string; tone?: "good" | "bad" | "warn" }
@@ -908,7 +1060,7 @@ function parseStats(body: string[]): StatItem[] {
 }
 
 const num = (t: string) => {
-  const v = Number(t.replace(/[,_\s]/g, "").replace(/(ms|s|%)$/i, ""))
+  const v = Number(t.replace(/[,_\s]/g, "").replace(/^−/, "-").replace(/(ms|s|%)$/i, ""))
   return t.trim() === "" || Number.isNaN(v) ? null : v
 }
 
@@ -918,7 +1070,7 @@ const num = (t: string) => {
  * 「@ 開始..終了 | 文」は時間の範囲の網(出来事と同じ @ にしたのは、どちらも時刻に付ける注記で、書き手が範囲か点かを .. の有無だけで選べるように)。読めない行の番号は bad に返す
  */
 function parseChart(body: string[], words: string[] = []): { chart: Chart; bad: number[]; unknown: string[] } {
-  const chart: Chart = { x: "", series: [], rows: [], limits: [], events: [], ranges: [], ...(words.includes("stacked") ? { stacked: true } : {}) }
+  const chart: Chart = { x: "", series: [], rows: [], limits: [], events: [], ranges: [], ...(words.includes("stacked") ? { stacked: true } : {}), ...(words.includes("waterfall") ? { waterfall: true } : {}) }
   const bad: number[] = []
   let head = false
   body.forEach((raw, k) => {
@@ -950,9 +1102,11 @@ function parseChart(body: string[], words: string[] = []): { chart: Chart; bad: 
       // 空のセル(と「-」だけのセル)は「値がない」(線を切る。実績と見込みの続きなど)。それ以外で数として読めないセルは書き間違いなので知らせる
       const unread = chart.series.some((_, i) => values[i] === null && !/^[-–—―]?$/.test((cells[i + 1] ?? "").trim()))
       if (values.every((v) => v === null) || unread || parts.some((m, i) => m && !bands[i])) bad.push(k)
-      chart.rows.push({ at: cells[0], values, ...(bands.some(Boolean) ? { bands } : {}) })
+      chart.rows.push({ at: cells[0], values, ...(bands.some(Boolean) ? { bands } : {}), ...(chart.waterfall && /^[+\-−]/.test(cells[1] ?? "") ? { delta: true as const } : {}) })
     }
   })
+  // ウォーターフォールの最初と最後の行は、符号を書いても地から立てる棒(開始と合計)
+  if (chart.waterfall) for (const r of [chart.rows[0], chart.rows.at(-1)]) if (r) delete r.delta
   return { chart, bad, unknown: words.filter((w) => !(CHART_WORDS as readonly string[]).includes(w)) }
 }
 
@@ -1390,7 +1544,12 @@ export function validate(raw: unknown): Validation {
     need(comps.has(k.from), `connections.${i}.from`, `部品 "${k.from}" がありません`)
     need(comps.has(k.to), `connections.${i}.to`, `部品 "${k.to}" がありません`)
   })
-  spec.stories.forEach((s, i) => s.refs.forEach((r, j) => need(linkable.has(r), `stories.${i}.refs.${j}`, `参照 "${r}" がありません`)))
+  // ストーリーの refs は、ストーリーと一緒に描くフローと、たどる API・部品をつなぐもの。テーブルはストーリーの部品に描かれないので、文の [[テーブル名]] で指す
+  spec.stories.forEach((s, i) =>
+    s.refs.forEach((r, j) =>
+      need(linkable.has(r), `stories.${i}.refs.${j}`, all.has(r) || r.includes(".") ? `refs に書けるのはフロー・API・部品の ID です("${r}")。テーブルや列は why・acceptance の文に [[${r}]] で書いてください` : `参照 "${r}" がありません`),
+    ),
+  )
   spec.flows.forEach((f, i) => {
     const ps = new Set(f.participants)
     f.participants.forEach((p, j) => need(comps.has(p), `flows.${i}.participants.${j}`, `部品 "${p}" がありません`))
@@ -1446,8 +1605,10 @@ export function validate(raw: unknown): Validation {
     t.accessedBy.forEach((a, j) => need(comps.has(a), `data.tables.${i}.accessedBy.${j}`, `部品 "${a}" がありません`))
   })
   spec.data.buckets.forEach((b, i) => need(comps.has(b.store), `data.buckets.${i}.store`, `ストア "${b.store}" が部品にありません`))
-  spec.decisions.forEach((d, i) => d.targets.forEach((t, j) => need(all.has(t), `decisions.${i}.targets.${j}`, `参照 "${t}" がありません`)))
+  // 要素や列を指す欄(判断・影響・未決事項・見るべき所)は、どれも要素の ID か「テーブル名.列名」を受け付ける(欄ごとに指し方を変えない)
   const columns = new Set(spec.data.tables.flatMap((t) => t.columns.map((c) => `${t.name}.${c.name}`)))
+  const target = (t: string, path: string) => need(all.has(t) || columns.has(t), path, `参照 "${t}" がありません(要素ID か「テーブル名.列名」)`)
+  spec.decisions.forEach((d, i) => d.targets.forEach((t, j) => target(t, `decisions.${i}.targets.${j}`)))
   // 外部キーの参照先は、テーブルか「テーブル名.列名」
   const tableNames = new Set(spec.data.tables.map((t) => t.name))
   spec.data.tables.forEach((t, i) =>
@@ -1459,12 +1620,19 @@ export function validate(raw: unknown): Validation {
       if (r) need(tableNames.has(r) || columns.has(r), `data.tables.${i}.columns.${j}.ref`, `参照先 "${r}" がありません(テーブル名か「テーブル名.列名」)`)
     }),
   )
-  spec.impacts.forEach((x, i) => x.targets.forEach((t, j) => need(all.has(t) || columns.has(t), `impacts.${i}.targets.${j}`, `参照 "${t}" がありません(要素ID か「テーブル名.列名」)`)))
-  spec.questions.forEach((q, i) => need(!q.target || all.has(q.target), `questions.${i}.target`, `参照 "${q.target}" がありません`))
+  spec.impacts.forEach((x, i) => x.targets.forEach((t, j) => target(t, `impacts.${i}.targets.${j}`)))
+  spec.questions.forEach((q, i) => q.target && target(q.target, `questions.${i}.target`))
   // 「A か、B か」と選ばせる問いは、案を options に書くとカードで案を比べられ、推す案(recommend)に印が付く
   spec.questions.forEach((q, i) => !q.options.length && /か[、,].+か[。?？]?\s*$/.test(q.text) && warnings.push({ path: `questions.${i}`, message: `${q.id} は案を選ばせる問いです。案を options(title・pros・cons)に、推す案を recommend に書くと、カードで比べられます` }))
   // 推す理由は推す案のそばに出すので、推す案がないと置き場所がない
   spec.questions.forEach((q, i) => q.reason && !q.recommend && warnings.push({ path: `questions.${i}.reason`, message: `${q.id} に推す理由(reason)がありますが、推す案(recommend)がありません` }))
+  spec.components.forEach((c, i) => c.metric && unitMismatch(c.metric.before, c.metric.after) && warnings.push({ path: `components.${i}.metric`, message: `${c.id} の量の前後(${c.metric.before} → ${c.metric.after})の単位が違います。単位を読み飛ばして比べるので、良くなったか悪くなったかを取り違えます。同じ単位で書いてください` }))
+  // 項目に書いていない名前の数は表に出ない(書き間違いで黙って消えないように知らせる)
+  spec.questions.forEach((q, i) =>
+    q.options.forEach((o, j) =>
+      Object.keys(o.values ?? {}).forEach((k) => !q.metrics.some((m) => m.name === k) && warnings.push({ path: `questions.${i}.options.${j}.values`, message: `${q.id} の案${j + 1}の "${k}" は metrics にありません。metrics に { "name": "${k}" } を書くと、案を比べる表に出ます` })),
+    ),
+  )
   spec.questions.forEach((q, i) => need(!q.recommend || q.recommend <= q.options.length, `questions.${i}.recommend`, `推す案の番号 ${q.recommend} に当たる案がありません(options は ${q.options.length} 個)`))
 
   // フィールドは1行に1つ。配列は type で示し、中身は fields に入れ子で書く(ビューアが木で描く)
@@ -1552,7 +1720,8 @@ export function validate(raw: unknown): Validation {
   if (spec.review) {
     const seenTargets = new Set<string>()
     spec.review.items.forEach((r, i) => {
-      need(all.has(r.target), `review.items.${i}.target`, `参照 "${r.target}" がありません`)
+      // 照合は要素ごと(要素の印やカードに出す)なので、列ではなくそのテーブルに付ける
+      need(all.has(r.target), `review.items.${i}.target`, columns.has(r.target) ? `"${r.target}" は列です。照合はテーブル "${r.target.slice(0, r.target.lastIndexOf("."))}" に付け、列のことは note に書いてください` : `参照 "${r.target}" がありません`)
       if (seenTargets.has(r.target)) errors.push({ path: `review.items.${i}.target`, message: `"${r.target}" のレビューが重複しています` })
       seenTargets.add(r.target)
       if (r.status !== "ok" && !r.note) warnings.push({ path: `review.items.${i}.note`, message: `${r.target} の note に、何が違うか・何が残っているかを書いてください` })
@@ -1564,7 +1733,7 @@ export function validate(raw: unknown): Validation {
     spec.review.focus.forEach((f, i) => {
       if (focusIds.has(f.id) || all.has(f.id)) errors.push({ path: `review.focus.${i}.id`, message: `ID "${f.id}" が重複しています` })
       focusIds.add(f.id)
-      f.targets.forEach((t, j) => need(all.has(t) || columns.has(t), `review.focus.${i}.targets.${j}`, `参照 "${t}" がありません(要素ID か「テーブル名.列名」)`))
+      f.targets.forEach((t, j) => target(t, `review.focus.${i}.targets.${j}`))
       if (!f.code.length) warnings.push({ path: `review.focus.${i}.code`, message: `${f.id} に見るべきコード(code)がありません` })
     })
     if (spec.review.focus.length > MAX_FOCUS)
@@ -1639,7 +1808,12 @@ export function validate(raw: unknown): Validation {
           if (bad.length) warnings.push({ path: at, message: `範囲の時刻 ${bad.map((t) => `"${t}"`).join("・")} が、グラフの行の時刻の範囲にありません(読めないか、最初の行より前・最後の行より後)` })
           else if (chartPos(b.chart, r.from) >= chartPos(b.chart, r.to)) warnings.push({ path: at, message: `範囲 "${r.from}..${r.to}" は、開始を終了より前に書いてください` })
         })
-        b.chart.limits.forEach((l) => !l.series || limitSeries(b.chart, l.series) >= 0 || warnings.push({ path: at, message: `しきい値の系列 "${l.series}" が見出しにありません(書けるのは ${b.chart.series.join(" / ")})` }))
+        b.chart.limits.forEach((l) => {
+          if (!l.series) return
+          const hits = limitMatches(b.chart, l.series)
+          if (!hits.length) warnings.push({ path: at, message: `しきい値の系列 "${l.series}" が見出しにありません(書けるのは ${b.chart.series.join(" / ")})` })
+          else if (hits.length > 1) warnings.push({ path: at, message: `しきい値の系列 "${l.series}" が ${hits.map((i) => b.chart.series[i]).join(" / ")} に当たります。どれか1つの名前を書いてください(今は ${b.chart.series[hits[0]]} のグラフに引きます)` })
+        })
         if (b.unknown.length) warnings.push({ path: at, message: `\`\`\`chart の後ろの ${b.unknown.map((w) => `"${w}"`).join("・")} は読めません(書けるのは ${CHART_WORDS.join(" / ")})` })
         if (b.chart.series.length > CHART_COLORS) warnings.push({ path: at, message: `系列が ${b.chart.series.length} つあり、色が ${CHART_COLORS} つを超えて繰り返されます(7つ目からは同じ色の点線)。系列をまとめるか、グラフを分けてください` })
         if (b.chart.stacked) {
@@ -1648,6 +1822,16 @@ export function validate(raw: unknown): Validation {
           if (b.chart.rows.some((r) => r.bands)) warnings.push({ path: at, message: "```chart stacked では信頼区間の帯は描きません。帯を見せるなら stacked を外してください" })
           // 積み上げでは空のセルを 0 として積む(線を切ると上の系列が宙に浮く)。見込みの書き方は実績の最後の行を両方の列に書くので、その行が二重に積まれる
           if (b.chart.series.some((x) => SERIES_FORECAST.test(x))) warnings.push({ path: at, message: "```chart stacked に「(見込み)」の系列があります。積み上げでは空のセルを 0 として積むので、実績と見込みの両方に書いた行が二重に数えられます。見込みは stacked を外したグラフで見せてください" })
+        }
+        if (b.chart.waterfall) {
+          const c = b.chart
+          if (c.stacked) warnings.push({ path: at, message: "```chart waterfall と stacked は一緒に書けません。増減の内訳なら waterfall だけにしてください" })
+          if (c.series.length !== 1) warnings.push({ path: at, message: "```chart waterfall の値は1列です。1行目は「項目 | 値(万円)」のように2列で書いてください" })
+          if (c.rows.length < 3) warnings.push({ path: at, message: "```chart waterfall は「開始 | 120」、増減の行(「NAT 削減 | -18」のように符号付き)、最後に「合計 | 102」の3行以上で書いてください" })
+          if (c.limits.length || c.events.length || c.ranges.length || c.rows.some((r) => r.bands)) warnings.push({ path: at, message: "```chart waterfall では、しきい値(=)・出来事と範囲(@)・信頼区間の帯は描きません" })
+          for (const w of waterfallBars(c))
+            if (w.expected !== undefined && !sameSum(w.expected, w.value))
+              warnings.push({ path: at, message: `ウォーターフォールの "${w.label}" の ${w.value} は、ここまでの増減を足した ${+w.expected.toFixed(6)} と合いません(増減の行のつもりなら、値に + か - の符号を付けてください)` })
         }
       }
       if (b.type === "trace") {
@@ -1660,6 +1844,18 @@ export function validate(raw: unknown): Validation {
         else need(b.sides[1].trim() !== "", at, "```compare の中を --- の行で左右に分けてください")
       }
       if (b.type === "figure") for (const x of b.issues) (x.error ? errors : warnings).push({ path: x.line === undefined ? at : `文書 ${b.line + x.line + 1} 行目`, message: x.message })
+      // 表の合計の行(最後の行の1列目が「合計」「計」)が、数値の列の和と合うか(ビューアが太字で区切って合計として見せるので、合わないと読み手が誤った合計を信じる)
+      if (b.type === "md") {
+        const tables: { line: number; rows: string[][] }[] = []
+        b.text.split("\n").forEach((l, k, ls) => {
+          if (!TABLE_ROW.test(l)) return
+          if (!TABLE_ROW.test(ls[k - 1] ?? "")) tables.push({ line: b.line + k, rows: [] })
+          if (!TABLE_RULE.test(l)) tables.at(-1)!.rows.push(tableCells(l))
+        })
+        for (const t of tables)
+          for (const g of tableSumGaps(t.rows))
+            warnings.push({ path: `文書 ${t.line} 行目`, message: `表の「${g.column}」の合計 ${g.written} が、上の行の和 ${g.sum} と合いません(和を取らない列なら、合計の行のその列は空か - にしてください)` })
+      }
       if (b.type === "stats") b.items.forEach((x, k) => x.label || warnings.push({ path: `文書 ${b.line + k + 1} 行目`, message: "数値の行は「値 | 説明 | 補足 | good/bad/warn」の形で、説明まで書いてください" }))
     }
     // 前提は1か所にまとめて出す。2つ目からは同じ前提が重ねて出るだけなので、ビューアは最初の所にだけ出す

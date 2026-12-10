@@ -1,4 +1,4 @@
-import { CHART_COLORS, chartPos, chartTimes, limitSeries, SERIES_FORECAST, SERIES_UNIT, seriesPlain, type Chart, type Span } from "@shinaps/devview-schema"
+import { CHART_COLORS, chartPos, chartTimes, limitSeries, SERIES_FORECAST, SERIES_UNIT, seriesPlain, waterfallBars, type Chart, type Span } from "@shinaps/devview-schema"
 import { useLayoutEffect, useRef, useState } from "react"
 import { useOverlayHeight } from "@/lib/overlay"
 import { FONT, rem, cssWidth, textWidth, useFontsVersion } from "../lib/measure"
@@ -91,13 +91,18 @@ function groupSeries(chart: Chart, count: number) {
 type Box = { x: number; y: number; w: number; h: number }
 const overlaps = (a: Box, b: Box) => a.x < b.x + b.w + 2 && b.x < a.x + a.w + 2 && a.y < b.y + b.h + 2 && b.y < a.y + a.h + 2
 
+/** ```chart の囲み。waterfall と書けばウォーターフォール、ほかは時系列グラフ */
+export function LineChart({ chart }: { chart: Chart }) {
+  return chart.waterfall ? <Waterfall chart={chart} /> : <SeriesChart chart={chart} />
+}
+
 /**
  * 時系列グラフ(```chart)。縦軸は1本(単位の違う数は別のグラフに。二軸にはしない)。しきい値は横の破線、出来事は縦の点線、時間の範囲は網で、線の動きと出来事の前後を読ませる。
  * 桁の離れた系列(合計と内訳など)は、自動で小さなグラフに分けて縦に並べる(横軸の範囲と位置はそろえる)。
  * 凡例は各グラフの上に出す(線の右端には名前を添えない。凡例と二重になり、右端の名前どうしや時刻の目盛りと重なるため)。
  * 全系列に共通の単位は、凡例から外して縦軸の上に1回だけ出す(分けたグラフでは各グラフの見出しの最後に1回)。マウスを乗せると、その時刻の値を出す
  */
-export function LineChart({ chart }: { chart: Chart }) {
+function SeriesChart({ chart }: { chart: Chart }) {
   useFontsVersion()
   const [hover, setHover] = useState<{ i: number; p: number } | null>(null)
   const box = useRef<HTMLDivElement>(null)
@@ -576,6 +581,120 @@ export function LineChart({ chart }: { chart: Chart }) {
             </div>
           </div>
         ))}
+      </div>
+    </figure>
+  )
+}
+
+/**
+ * 増減の色。良し悪しの色(新規の緑・しきい値の赤)ではなく系列の色から、色相の離れた青(減る)と橙(増える)にする
+ * (費用なら減るのが良く、売上なら増えるのが良いので、色に良し悪しを込めると題材によって逆に読める)。
+ * 開始・途中の合計・最後の合計の棒は、増減と取り違えない灰色
+ */
+const WF = { up: "var(--color-series-2)", down: "var(--color-series-1)", level: "var(--color-faint)" }
+/** 棒1本の取り分の最小の幅。これより狭い枠では横に送る(項目の名前と値のラベルが隣と重ならないように) */
+const WF_SLOT = rem(5.5)
+const signed = (v: number) => (v > 0 ? `+${fmt(v)}` : v < 0 ? `−${fmt(-v)}` : "±0")
+
+/**
+ * ウォーターフォール(```chart waterfall)。開始から増減を経て合計に至る内訳を、棒の並びで見せる。
+ * 開始・途中の合計・最後の合計は地(0)から立て、増減は前の棒の頂から増減の分だけ宙に浮かせ、前の棒の頂から次の棒へ細い線でつなぐ
+ * (線をたどると、どの増減でどこまで動いたかが読める)。縦軸は 0 から(棒の長さそのものを大きさとして比べさせるので、0 を外すと開始と合計の差が誇張される)。
+ * 値は棒の上に出す(増減は符号付き)。項目の名前は棒の下に、棒の取り分の幅の中で折り返す(「…」で切らない)
+ */
+function Waterfall({ chart }: { chart: Chart }) {
+  useFontsVersion()
+  const box = useRef<HTMLDivElement>(null)
+  const [W, setW] = useState(760)
+  useLayoutEffect(() => {
+    const el = box.current
+    if (!el) return
+    const ro = new ResizeObserver(([e]) => setW(Math.max(320, Math.round(e.contentRect.width))))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+  const overlay = useOverlayHeight()
+  const bars = waterfallBars(chart)
+  const n = Math.max(1, bars.length)
+  const ys = ticks(Math.min(0, ...bars.flatMap((b) => [b.from, b.to])), Math.max(0, ...bars.flatMap((b) => [b.from, b.to])))
+  const lo = ys[0]
+  const hi = ys[ys.length - 1]
+  const left = Math.max(BASE.left, ...ys.map((v) => cssWidth(fmt(v), FONT.fine, 400, true) + rem(0.5) + 4))
+  const right = BASE.right
+  const M = { top: BASE.top, bottom: rem(0.75) }
+  // 大きく見るオーバーレイでは、ダイアログの高さに合わせて伸ばす(凡例・項目の名前の行と枠の余白の分を引く)。文書の中の高さより低くはしない
+  const plotH = Math.max(H - BASE.top - BASE.bottom, overlay === null ? 0 : overlay - rem(1.5) - rem(1.75) - rem(3.5) - M.top - M.bottom)
+  const h = M.top + plotH + M.bottom
+  const y = (v: number) => M.top + (1 - (v - lo) / (hi - lo || 1)) * plotH
+  const slot = (W - left - right) / n
+  const bw = Math.min(slot * 0.62, rem(4.5))
+  const cx = (i: number) => left + slot * (i + 0.5)
+  const ups = bars.some((b) => b.kind === "delta" && b.value > 0)
+  const downs = bars.some((b) => b.kind === "delta" && b.value < 0)
+  const fill = (b: (typeof bars)[number]) => (b.kind === "level" ? WF.level : b.value >= 0 ? WF.up : WF.down)
+  return (
+    <figure data-waterfall className="overflow-x-auto rounded-xl border border-line bg-panel px-4 pt-3 pb-2">
+      <div ref={box} className="flex flex-col gap-1" style={{ minWidth: left + right + n * WF_SLOT }}>
+        <div data-chart-legend className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+          <span className="font-medium">{chart.series[0]}</span>
+          {ups && (
+            <span className="inline-flex items-center gap-1.5">
+              <span className="size-2.5 rounded-sm" style={{ background: WF.up }} aria-hidden="true" />
+              増加
+            </span>
+          )}
+          {downs && (
+            <span className="inline-flex items-center gap-1.5">
+              <span className="size-2.5 rounded-sm" style={{ background: WF.down }} aria-hidden="true" />
+              減少
+            </span>
+          )}
+        </div>
+        <svg width={W} height={h} role="img" aria-label={`${chart.series[0]} の増減の内訳`} className="block">
+          {ys.map((v) => (
+            <g key={v}>
+              <line x1={left} x2={W - right} y1={y(v)} y2={y(v)} className={v === 0 ? "stroke-faint" : "stroke-grid"} strokeWidth={1} />
+              <text x={left - rem(0.5)} y={y(v)} textAnchor="end" dominantBaseline="central" className="fill-faint text-fine tabular-nums">
+                {fmt(v)}
+              </text>
+            </g>
+          ))}
+          {/* つなぐ線は、前の棒の頂(増減の後の値)の高さで、前の棒の右の端から次の棒の左の端まで */}
+          {bars.slice(1).map((_, j) => (
+            <line key={j} data-wf-connector x1={cx(j) + bw / 2} x2={cx(j + 1) - bw / 2} y1={y(bars[j].to)} y2={y(bars[j].to)} className="stroke-muted-foreground" strokeWidth={1} />
+          ))}
+          {bars.map((b, i) => {
+            const top = y(Math.max(b.from, b.to))
+            const bottom = y(Math.min(b.from, b.to))
+            // 値のラベルは棒の上に。地から下へ伸びる負の合計の棒だけは、棒の下に出す
+            const under = b.kind === "level" && b.value < 0
+            return (
+              <g key={i}>
+                <rect
+                  data-wf-bar={b.kind}
+                  data-wf-dir={b.kind === "delta" ? (b.value >= 0 ? "up" : "down") : undefined}
+                  x={cx(i) - bw / 2}
+                  y={top}
+                  width={bw}
+                  height={Math.max(1, bottom - top)}
+                  rx={2}
+                  fill={fill(b)}
+                />
+                <text data-wf-value x={cx(i)} y={under ? bottom + rem(1) : top - rem(0.375)} textAnchor="middle" className="fill-ink text-sm font-medium tabular-nums">
+                  {b.kind === "delta" ? signed(b.value) : fmt(b.value)}
+                </text>
+              </g>
+            )
+          })}
+        </svg>
+        {/* 項目の名前は、棒と同じ取り分で並べて棒の真下に置く。長い名前は取り分の中で語の切れ目で折る */}
+        <div className="flex pb-1 text-sm text-ink [word-break:auto-phrase]" style={{ paddingLeft: left, paddingRight: right }}>
+          {bars.map((b, i) => (
+            <div key={i} data-wf-label className={cn("min-w-0 flex-1 basis-0 px-1 text-center leading-snug", b.kind === "level" && "font-medium")}>
+              {b.label}
+            </div>
+          ))}
+        </div>
       </div>
     </figure>
   )
