@@ -304,8 +304,8 @@ const SceneCtx = createContext<Scene>(EMPTY_SCENE)
 
 type Shape = { width: number; height: number }
 /**
- * 本文の縮図で、続きの手順図(長い流れを区切った図)の向きを揃える口。図ごとに配置の候補の大きさ(KEYS の順)を report し、
- * 全部の図がそろったら pick(KEYS の位置)が決まる。図ごとに選ぶと、ある図は横・ある図は縦になり、図どうしで部品の並びを読み比べられない
+ * 本文の縮図で、続きの手順図(長い流れを区切った図)の向きを揃える口。図ごとに配置の候補の大きさ(LAYS の順)を report し、
+ * 全部の図がそろったら pick(LAYS の位置)が決まる。図ごとに選ぶと、ある図は横・ある図は縦になり、図どうしで部品の並びを読み比べられない
  */
 export const StagesCtx = createContext<{ report: (id: string, shape: Shape[] | null) => void; pick: number | null } | null>(null)
 
@@ -691,6 +691,25 @@ type Dir = "RIGHT" | "DOWN"
  */
 const KEYS = ["RIGHT", "DOWN"] as const
 type Key = (typeof KEYS)[number]
+/**
+ * 本文の縮図と画像の候補。KEYS に、外のゾーンごとの塊を縦に組んで横に並べる配置(COLS。layoutDir の split)を足す。
+ * 大きく見る画面は縦・横の切り替えと組み替えがあるので KEYS だけを使う
+ */
+const LAYS = [...KEYS, "COLS"] as const
+/**
+ * COLS は塊をまたぐ線を ELK でなく後から引く(routeSide)ので、またぐ線が多いと線が図の中を回り込み、並んで走る線や置けないラベルが増える。
+ * ゾーンをまたぐ線がこの数までの図だけで組む(入れ子の構成図で、外のゾーンどうしが数本の線でつながる形を救うための候補)
+ */
+const COLS_MAX_CROSSING = 3
+/**
+ * COLS を候補に残すか。横・縦の配置で置けたラベルを1つでも置けないか、線の長さと曲がり(wireCost)が横・縦の短いほうの 1.25 倍を超えるなら、
+ * 読みにくくなった分が大きく入る利点を上回るので外す(候補から外せば、縮図の選び方にも「ほかの配置」の確かめにも出ない)
+ */
+function colsReadable(spec: Spec, cols: Laid, plain: Laid[]): boolean {
+  const lost = spec.connections.some((k, i) => k.label && !cols.labelBoxes[i] && plain.some((l) => l.labelBoxes[i]))
+  return !lost && wireCost(cols.paths) <= 1.25 * Math.min(...plain.map((l) => wireCost(l.paths)))
+}
+type Lay = (typeof LAYS)[number]
 /** tags: 部品の札を置く角(tagCorners) */
 /** ext: 中身(ゾーン・部品・線・ラベル)の範囲に余白を足した矩形。最初の見え方と枠の高さはこれで決める */
 /** 2行以上のラベル(手順の説明など)とみなす高さ。これより低いラベルは線の脇に寄せて置けるので、線が接しても読み違えない */
@@ -740,8 +759,17 @@ function tagCorners(spec: Spec, boxById: Map<string, Rect>, paths: Pt[][]): Map<
     const tags: Tags = {}
     for (const [name, w, prefs] of want) {
       const rect = (k: Corner): Rect => ({ x: k[1] === "l" ? b.x + TAG_INSET : b.x + b.w - TAG_INSET - w, y: k[0] === "t" ? b.y + TAG_INSET : b.y + b.h - TAG_INSET - TAG_H, w, h: TAG_H })
-      // 矢じりは線の端から 10px ほど戻った所まで広がるので、札の周りにも少し余白を見る
-      const hits = (k: Corner) => all.filter((s) => overlap(s, rect(k), 6)).length
+      // 札から箱の角の外側までを見る。線は箱の辺で止まり、札は辺から TAG_INSET 内側にあるので、札の矩形だけを見ると、札の高さで辺に来る線
+      // (矢じりが札に触れる)を数え落とす。矢じりは線の端から 10px ほど戻った所まで広がるので、周りにも少し余白を見る
+      const reach = (k: Corner): Rect => {
+        const r = rect(k)
+        const x0 = k[1] === "l" ? b.x - 2 : r.x
+        const x1 = k[1] === "r" ? b.x + b.w + 2 : r.x + r.w
+        const y0 = k[0] === "t" ? b.y - 2 : r.y
+        const y1 = k[0] === "b" ? b.y + b.h + 2 : r.y + r.h
+        return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }
+      }
+      const hits = (k: Corner) => all.filter((s) => overlap(s, reach(k), 6)).length
       const free = prefs.filter((k) => !used.has(k))
       const k = free.find((x) => !hits(x)) ?? free.reduce((m, x) => (hits(x) < hits(m) ? x : m))
       used.add(k)
@@ -876,6 +904,46 @@ function tighten(n: ElkNode) {
 }
 
 /**
+ * 塊を並べた配置(split)で、塊の間を gap まで広げる。ELK は離れた塊を詰めて並べ(間の設定は効かない)、塊をまたぐ線のラベルの置き場がなくなるため。
+ * block は部品の ID から塊への対応。トップレベルの子(ゾーンか部品)と、塊の中の線(図全体の座標)を、左の塊から順に右へずらす
+ */
+function spreadBlocks(out: ElkNode, block: Map<string, string>, gap: number) {
+  const kids = out.children ?? []
+  const firstLeaf = (n: ElkNode): string | undefined => (n.id.startsWith("zone:") ? (n.children ?? []).map(firstLeaf).find(Boolean) : n.id)
+  const of = new Map(kids.map((k) => [k, block.get(firstLeaf(k) ?? "") ?? k.id]))
+  const span = new Map<string, { l: number; r: number }>()
+  for (const k of kids) {
+    const b = of.get(k)!
+    const s = span.get(b) ?? { l: Infinity, r: -Infinity }
+    span.set(b, { l: Math.min(s.l, k.x ?? 0), r: Math.max(s.r, (k.x ?? 0) + (k.width ?? 0)) })
+  }
+  const order = [...span].sort((a, b) => a[1].l - b[1].l)
+  const shift = new Map<string, number>()
+  let add = 0
+  order.forEach(([b, s], i) => {
+    if (i > 0) add += Math.max(0, gap - (s.l - order[i - 1][1].r))
+    shift.set(b, add)
+  })
+  for (const k of kids) k.x = (k.x ?? 0) + shift.get(of.get(k)!)!
+  const move = (e: ElkExtendedEdge) => {
+    const dx = shift.get(block.get(e.sources[0]) ?? "") ?? 0
+    if (!dx) return
+    for (const sec of e.sections ?? []) {
+      sec.startPoint.x += dx
+      sec.endPoint.x += dx
+      for (const p of sec.bendPoints ?? []) p.x += dx
+    }
+    for (const l of e.labels ?? []) l.x = (l.x ?? 0) + dx
+  }
+  const walk = (n: ElkNode) => {
+    for (const e of (n.edges ?? []) as ElkExtendedEdge[]) move(e)
+    n.children?.forEach(walk)
+  }
+  walk(out)
+  out.width = (out.width ?? 0) + add
+}
+
+/**
  * 何もない横の帯を詰めて残す高さ(closeGaps)。ラベル(1行 22px ほど)を縦の線の上に2つ重ねずに置け、上下の部品から線の曲がりまでも空く高さ。
  * 段の間の通常の間(edgeNodeBetweenLayers の 64px)より広い帯だけを詰める
  */
@@ -918,14 +986,88 @@ function compBoxes(out: ElkNode): Map<string, Rect> {
  * 部品やほかのラベルに重なる位置しかなかった線だけ、ELK にラベルの場所を取らせて配置し直す。
  * これでラベルが部品の下に隠れたり、ラベルどうしが重なったりしない。
  */
-async function layoutDir(spec: Spec, sizes: Sizes, dir: Dir, plan: Plan): Promise<Laid> {
-  const { back, side, pos } = plan
+/** 子の並びを塊の順(order。部品の ID かゾーンの ID)にする。順のないものは元の並びのまま後ろに */
+function byOrder(ns: ElkNode[], order: string[]): ElkNode[] {
+  if (!order.length) return ns
+  const rank = (n: ElkNode) => {
+    const k = order.indexOf(n.id.startsWith("zone:") ? n.id.slice(5) : n.id)
+    return k < 0 ? order.length : k
+  }
+  return [...ns].sort((a, b) => rank(a) - rank(b))
+}
+
+/**
+ * 塊(split)の分け方。線を順に見て、両端の塊をつなぐ。ただし外のゾーンを含む塊どうしはつながず、その線を塊をまたぐ線(side)にする。
+ * 外のゾーンに入っていない部品は、つながる塊に入る(入口の部品がゾーンの上に付く)。塊の順は、流れの入口からの段の深さの浅い順
+ */
+function splitBlocks(spec: Spec, compIds: Set<string>, zoneIds: Set<string>, parent: Map<string, string | undefined>, plan: Plan) {
+  const top = (id: string) => {
+    let z = spec.components.find((c) => c.id === id)?.zone
+    if (!z || !zoneIds.has(z)) return undefined
+    for (let up = parent.get(z); up; up = parent.get(up)) z = up
+    return z
+  }
+  const root = new Map<string, string>(spec.components.map((c) => [c.id, c.id]))
+  const find = (id: string): string => (root.get(id) === id ? id : find(root.get(id)!))
+  const zoned = new Map<string, string | undefined>(spec.components.map((c) => [c.id, top(c.id)]))
+  // 同じ外のゾーンの部品は、線がなくても同じ塊
+  for (const c of spec.components) {
+    const z = zoned.get(c.id)
+    const first = z ? spec.components.find((x) => zoned.get(x.id) === z) : undefined
+    if (first && first.id !== c.id) root.set(find(c.id), find(first.id))
+  }
+  const side = new Set<number>()
+  const zoneOf = (r: string) => zoned.get(r)
+  spec.connections.forEach((k, i) => {
+    if (!compIds.has(k.from) || !compIds.has(k.to) || k.from === k.to || plan.side.has(i)) return
+    const [a, b] = [find(k.from), find(k.to)]
+    if (a === b) return
+    if (zoneOf(a) && zoneOf(b)) side.add(i)
+    else {
+      // ゾーンのある塊を根に残す(塊のゾーンを根で引けるように)
+      if (zoneOf(a)) root.set(b, a)
+      else root.set(a, b)
+    }
+  })
+  const block = new Map(spec.components.map((c) => [c.id, find(c.id)]))
+  // 段の深さ(入口からの最長の道。戻りの線は向きを戻して数える)
+  const edges = spec.connections.flatMap((k, i) => (compIds.has(k.from) && compIds.has(k.to) && k.from !== k.to && !plan.side.has(i) ? [plan.back.has(i) ? [k.to, k.from] : [k.from, k.to]] : []))
+  const depth = new Map<string, number>()
+  const deep = (id: string, seen = new Set<string>()): number => {
+    if (depth.has(id)) return depth.get(id)!
+    if (seen.has(id)) return 0
+    seen.add(id)
+    const d = Math.max(0, ...edges.filter(([, b]) => b === id).map(([a]) => deep(a, seen) + 1))
+    depth.set(id, d)
+    return d
+  }
+  const rank = new Map<string, number>()
+  for (const c of spec.components) {
+    const r = block.get(c.id)!
+    rank.set(r, Math.min(rank.get(r) ?? Infinity, deep(c.id)))
+  }
+  // 子の ID で順を返す: 塊の外のゾーン、ゾーンのない塊はその部品たち
+  const blocks = [...rank].sort((a, b) => a[1] - b[1]).map(([r]) => r)
+  const order = blocks.flatMap((r) => {
+    const z = zoneOf(r)
+    return z ? [z, ...spec.components.filter((c) => block.get(c.id) === r && !zoned.get(c.id)).map((c) => c.id)] : spec.components.filter((c) => block.get(c.id) === r).map((c) => c.id)
+  })
+  return { side, block, order }
+}
+
+/**
+ * split: 外のゾーン(トップレベルのゾーン)ごとの塊を、中は dir の向きに組み、塊どうしは流れの順に dir と直交する向きに並べる
+ * (縦に流すなら塊を横に並べる)。入れ子のある構成図を1つの向きだけで組むと、ゾーンが流れの順に一列に積まれて縦か横に極端に長くなり、
+ * 横長の枠(縮図・画像)に入れると文字が豆粒になるため。塊をまたぐ線は層の計算に渡さず、配置の後で部品を避けて引く(routeSide)
+ */
+async function layoutDir(spec: Spec, sizes: Sizes, dir: Dir, plan: Plan, split = false): Promise<Laid> {
+  const { back, pos } = plan
   // 流れ全体で決めた段の中の並び(続きの手順図)。ELK は段の中の順を位置(elk.position)から取り、ゾーンの中にも同じ設定が要る。
   // 位置は段の中の向きの座標だけが効くので、横に流す図にも縦に流す図にも効くよう x と y に同じ値を入れる
   const posOpts = (p: number): Record<string, string> => (pos ? { "elk.layered.crossingMinimization.semiInteractive": "true", "elk.position": `(${p * 100},${p * 100})` } : {})
   // 流れ全体で決めた段の順(続きの手順図)。段を図の段として、隣り合う段の部品どうしを見えない線でつなぐ。間の段の部品がない図でも上下の順が流れ全体と同じになる
   const rows = plan.layers ?? []
-  const hint = rows.slice(1).flatMap((ids, n) => rows[n].flatMap((a) => ids.map((b): [string, string] => [a, b])))
+  const allHint = rows.slice(1).flatMap((ids, n) => rows[n].flatMap((a) => ids.map((b): [string, string] => [a, b])))
   // ELK に場所を取らせたラベル(reserved)は、隣り合う段の間の線では1段を取り、行き先の部品だけが1段下がる(同じ段のほかの部品とずれる)。
   // その段の間の見えない線にも大きさのないラベルを付けて同じだけ下げ、段の部品を揃える(文字が空のラベルには ELK が段を取らないので、空白1文字にする)
   const rowOf = new Map(rows.flatMap((ids, n) => ids.map((id) => [id, n] as const)))
@@ -947,6 +1089,10 @@ async function layoutDir(spec: Spec, sizes: Sizes, dir: Dir, plan: Plan): Promis
     }),
   )
   const filled = (id: string): boolean => spec.components.some((c) => c.zone === id) || spec.zones.some((z) => parent.get(z.id) === id && filled(z.id))
+  const cut = split ? splitBlocks(spec, compIds, zoneIds, parent, plan) : { side: new Set<number>(), block: new Map<string, string>(), order: [] as string[] }
+  const side = split ? new Set([...plan.side, ...cut.side]) : plan.side
+  // 塊をまたぐ見えない線(続きの手順図の段の順・ハブの段)も渡さない(渡すと塊がつながり、一列に積まれる)
+  const sameBlock = ([a, b]: [string, string]) => !split || cut.block.get(a) === cut.block.get(b)
   const zoneNode = (z: Spec["zones"][number]): ElkNode => ({
     id: `zone:${z.id}`,
     layoutOptions: { ...SPACING, "elk.padding": `[top=${ZONE_TOP},left=${ZONE_PAD},bottom=${ZONE_PAD},right=${ZONE_PAD}]`, ...posOpts(Math.min(...spec.components.filter((c) => zonesOf(spec, c.zone).includes(z.id)).map((c) => pos?.get(c.id) ?? 0))) },
@@ -954,11 +1100,14 @@ async function layoutDir(spec: Spec, sizes: Sizes, dir: Dir, plan: Plan): Promis
   })
   const leaf = (id: string): ElkNode => ({ id, width: sizes.get(id)?.w ?? NW, height: sizes.get(id)?.h ?? NH, ...(pos ? { layoutOptions: posOpts(pos.get(id) ?? 0) } : {}) })
   const labels = spec.connections.map((k) => k.label || undefined)
+  // 塊の間は、塊をまたぐ線のラベルが横に入る幅だけ空ける(狭いとラベルの置き場がなく、手順の番号とラベルが消える)
+  const cutGap = Math.max(rem(3), ...[...cut.side].map((i) => (labels[i] ? labelSize(labels[i]!).w + rem(3) : 0)))
   // 層の計算に渡す線(向きは渡す向き)
   const real = spec.connections.flatMap((k, i) => (compIds.has(k.from) && compIds.has(k.to) && !side.has(i) && k.from !== k.to ? [(back.has(i) ? [k.to, k.from] : [k.from, k.to]) as [string, string]] : []))
   // ハブの箱(線をまとめた行き先)を、同じゾーンの中の出る側の部品より下の段に置く見えない線(描かない)。まとめた線は描かないので、
   // ハブは線のない部品になり、段の途中(ゾーンの真ん中)に置かれる。札の並ぶ背の高い箱が部品の間に挟まり、ほかの線がその脇を回るため。
   // 見えない線も ELK は通り道を空けて引くので、ハブごとに1本、出る側のうち段のいちばん深い部品(入口からの最長の道)からだけ引く。輪になる組はつながない
+  const hint = allHint.filter(sameBlock)
   const flow = [...real, ...hint]
   const depth = new Map<string, number>()
   const deep = (id: string, seen = new Set<string>()): number => {
@@ -973,7 +1122,7 @@ async function layoutDir(spec: Spec, sizes: Sizes, dir: Dir, plan: Plan): Promis
     const from = [...new Set((sizes.get(c.id)?.hubs.into ?? []).flat().map((h) => h.to))].filter((f) => spec.components.find((x) => x.id === f)?.zone === c.zone)
     return from.length ? [[from.reduce((m, f) => (deep(f) > deep(m) ? f : m)), c.id]] : []
   })
-  const sinks = pairs.length ? chainEdges(pairs, flow) : []
+  const sinks = (pairs.length ? chainEdges(pairs, flow) : []).filter(sameBlock)
   const reserved = new Set<number>()
   let result: Laid | undefined
   // 縁を走る線を引き直すと(rerouteRim)出発点の近くに写しを置けなくなったか、写しがハブのそばに来たとき、引き直さずに組み直す
@@ -998,13 +1147,19 @@ async function layoutDir(spec: Spec, sizes: Sizes, dir: Dir, plan: Plan): Promis
         "elk.layered.mergeEdges": "false",
         // 交差を減らす探索を増やす。部品は多くても数十なので、計算時間は問題にならない
         "elk.layered.thoroughness": "100",
+        // 段の中で部品の脇を通る線と部品の間。既定の 10px では、線が部品の辺に沿って走り、箱の枠と見分けにくい(横に流す配置で、隣の段の部品へ回り込む線)。
+        // ゾーンの中には渡さない(ゾーンの中で部品の並びが変わり、続きの手順図どうしで部品の並びが揃わなくなった)
+        "elk.spacing.edgeNode": String(rem(1.125)),
         "elk.padding": `[top=${rem(1.5)},left=${rem(1.5)},bottom=${rem(1.5)},right=${rem(1.5)}]`,
         ...(pos ? { "elk.layered.crossingMinimization.semiInteractive": "true" } : {}),
+        // 塊は流れの順(cut.order)に並べる。ELK は離れた塊を子の順に並べる
+        // (塊の順を効かせるには、段の中の並べ方にも子の順を考える設定が要る。線の交差を減らすほうを先にする PREFER_EDGES にする)
+        ...(split ? { "elk.layered.considerModelOrder.components": "MODEL_ORDER", "elk.layered.considerModelOrder.strategy": "PREFER_EDGES", "elk.aspectRatio": "100" } : {}),
       },
-      children: [
-        ...spec.zones.filter((z) => !parent.get(z.id) && filled(z.id)).map(zoneNode),
-        ...spec.components.filter((c) => !inZone.has(c.id)).map((c) => leaf(c.id)),
-      ],
+      children: byOrder(
+        [...spec.zones.filter((z) => !parent.get(z.id) && filled(z.id)).map(zoneNode), ...spec.components.filter((c) => !inZone.has(c.id)).map((c) => leaf(c.id))],
+        cut.order,
+      ),
       edges: spec.connections.flatMap((k, i) =>
         compIds.has(k.from) && compIds.has(k.to) && !side.has(i)
           ? // 戻る向きの線(backEdges)は向きを入れ替えて渡し、層の計算で呼び出し元が先(上・左)に来るようにする。描く点の並びはあとで戻す
@@ -1017,6 +1172,7 @@ async function layoutDir(spec: Spec, sizes: Sizes, dir: Dir, plan: Plan): Promis
     if (elkLast?.key !== key) elkLast = { key, out: structuredClone(await elk.layout(graph)) }
     const out = structuredClone(elkLast.out)
     tighten(out)
+    if (split) spreadBlocks(out, cut.block, cutGap)
     const raw: ElkExtendedEdge[] = []
     const walk = (n: ElkNode) => {
       raw.push(...((n.edges ?? []) as ElkExtendedEdge[]))
@@ -1052,7 +1208,15 @@ async function layoutDir(spec: Spec, sizes: Sizes, dir: Dir, plan: Plan): Promis
       return dir === "RIGHT" ? straighten(pts) : straighten(pts.map(swap)).map(swap)
     })
     // 層の計算に渡さなかった線(layerPlan の side)は、配置の後で部品を避けて引く
-    routeSide(spec.connections, side, boxById, paths, { x: 0, y: 0, w: out.width ?? 0, h: out.height ?? 0 })
+    // 塊を並べた配置では塊をまたぐ線が多いので、ゾーンの見出しの帯を避け、部品の辺から平行な線の間(PARALLEL_GAP)だけ離して引く
+    routeSide(
+      spec.connections,
+      side,
+      boxById,
+      paths,
+      { x: 0, y: 0, w: out.width ?? 0, h: out.height ?? 0 },
+      split ? { obstacles: [...zoneBoxes.values()].map((z) => ({ x: z.x, y: z.y, w: z.w, h: ZONE_TOP - rem(0.5) })), inset: TAG_BAND, clear: PARALLEL_GAP - 4 } : {},
+    )
     // 縦に流す配置では、図の縁を長く走る線を部品の間の通り道へ引き直す(rerouteRim)
     // ELK がラベルの場所を取った線も引き直してよい。引き直した線のラベルは、ほかの線と同じく後で置く(置けなければ引き直さずに組み直す)
     const moved = dir === "DOWN" && !keep ? rerouteRim(paths, boxes, spec.connections.map((k) => (k.change === "removed" ? "removed" : k.async ? "async" : ""))) : []
@@ -1184,9 +1348,14 @@ async function layout(spec: Spec, loops: Loops, plan: Plan, fold = true) {
   })
   const sizes: Sizes = new Map(spec.components.map((c) => [c.id, compSize(c, impacts(c.id), !!reviewMark(c, spec.review?.items.find((x) => x.target === c.id)?.status), loops.get(c.id), hasTags(spec, c), c.change === "removed" ? nameOf(c.replacedBy) : undefined, attached(c), hubTags(c.id))]))
   // 段の間を詰める処理(postCompaction)は使わないので、ELK が失敗するのは壊れたスペック(serve で編集中など)だけ
-  const laid = await Promise.all(KEYS.map((k) => layoutDir(spec, sizes, k, plan)))
+  // 外のゾーンが2つ以上なければ、塊を並べる配置は縦の配置と同じなので組まない
+  const topOf = (id: string) => zonesOf(spec, spec.components.find((c) => c.id === id)?.zone).at(-1)
+  const tops = new Set(spec.components.map((c) => topOf(c.id)).filter((z) => z && spec.zones.some((x) => x.id === z)))
+  const crossing = spec.connections.filter((k) => topOf(k.from) !== topOf(k.to)).length
+  const laid = await Promise.all([...KEYS.map((k) => layoutDir(spec, sizes, k, plan)), tops.size > 1 && crossing <= COLS_MAX_CROSSING ? layoutDir(spec, sizes, "DOWN", plan, true) : undefined])
+  const cols = laid[2] && colsReadable(spec, laid[2], [laid[0]!, laid[1]!]) ? laid[2] : undefined
   // 配置を計算したスペックも返す。live reload で新しいスペックが来ても、配置が追いつくまでは古い配置と古いスペックの組で描く
-  return { spec, loops, sizes, ...(Object.fromEntries(KEYS.map((k, i) => [k, laid[i]])) as Record<Key, Laid>) }
+  return { spec, loops, sizes, RIGHT: laid[0]!, DOWN: laid[1]!, COLS: cols ?? laid[1]! } satisfies Record<Lay, Laid> & Record<string, unknown>
 }
 
 /**
@@ -1837,7 +2006,7 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
     return { back: new Set(b), side: new Set(sd), ...(layers && pos ? { layers, pos: new Map(pos) } : {}) }
   }, [planKey])
   const [all, setAll] = useState<Awaited<ReturnType<typeof layout>> | null>(null)
-  const [chosen, setDir] = useState<Key>("RIGHT")
+  const [chosen, setDir] = useState<Lay>("RIGHT")
   const [fitted, setFitted] = useState(false)
   const [frameH, setHeight] = useState(480)
   // ホバー中の部品か線。それに関わる部品と線を浮かせる
@@ -1864,7 +2033,7 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
   const stageId = useId()
   // 本文の縮図の向き: 横長の枠にいちばん大きく入る配置(画像の書き出しと同じ)。続きの手順図はほかの図と揃えた向きで、揃うまでは描かない
   // (仮の向きで描くと、揃えたときに縮図の大きさが跳ねる)。列の幅によらないので、描くときに決める
-  const thumbKey = overlay !== null || !all ? null : stages ? (stages.pick === null ? null : KEYS[stages.pick]) : KEYS[landscape(KEYS.map((k) => ({ width: all[k].ext.w, height: all[k].ext.h })))]
+  const thumbKey = overlay !== null || !all ? null : stages ? (stages.pick === null ? null : LAYS[stages.pick]) : LAYS[landscape(LAYS.map((k) => ({ width: all[k].ext.w, height: all[k].ext.h })))]
   const dir = thumbKey ?? chosen
   const laid = overlay === null && stages && stages.pick === null ? undefined : all?.[dir]
   // 縮図は図の高さ(と下の凡例の分)をそのまま枠にし、Thumb が縮める
@@ -2036,7 +2205,7 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
   const report = overlay === null ? stages?.report : undefined
   useEffect(() => {
     if (!report || !all) return
-    report(stageId, KEYS.map((k) => ({ width: all[k].ext.w, height: all[k].ext.h })))
+    report(stageId, LAYS.map((k) => ({ width: all[k].ext.w, height: all[k].ext.h })))
     return () => report(stageId, null)
   }, [report, all, stageId])
 
@@ -2360,7 +2529,7 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
   if (thumb)
     return laid ? (
       // 続きの手順図は図どうしで向きを揃えるので、1枚ごとの選ばなかった配置は出さない(1枚だけで比べると、揃えた向きが負けて見える)
-      <Thumb width={laid.ext.w} height={height} label={route ? "手順図" : "構成図"} alts={all && !stages ? KEYS.filter((k) => k !== dir).map((k) => ({ width: all[k].ext.w, height: all[k].ext.h })) : []}>
+      <Thumb width={laid.ext.w} height={height} label={route ? "手順図" : "構成図"} alts={all && !stages ? LAYS.filter((k, i) => all[k] !== all[dir] && LAYS.findIndex((x) => all[x] === all[k]) === i).map((k) => ({ width: all[k].ext.w, height: all[k].ext.h })) : []}>
         {canvas}
       </Thumb>
     ) : (

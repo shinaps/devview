@@ -13,18 +13,31 @@ export const wideAim = (dir: Aim["dir"]): Aim => ({ dir, aspect: WIDE.width / WI
 type Size = { width: number; height: number }
 const wideScore = (c: Size) => Math.min(WIDE.width / Math.max(1, c.width), WIDE.height / Math.max(1, c.height))
 
-/** 候補のうち、横長の枠(WIDE)に全体を入れたときの倍率がいちばん大きいもの(同じなら先の候補)。本文の縮図と画像の書き出しで同じ選び方にする */
+/**
+ * 横長とみなす中身の縦横の比(幅 ÷ 高さ)の下限。縦長の配置は、横長の枠に入れると左右に大きな余白が残り、
+ * 枠の高さに合わせて縮むので文字が豆粒になる。横長の候補があれば、枠に大きく入るかより先にそれを選ぶ
+ */
+export const LANDSCAPE_RATIO = 1.2
+export const wideEnough = (c: Size) => c.width >= c.height * LANDSCAPE_RATIO
+
+/**
+ * 候補のうち、中身が横長(LANDSCAPE_RATIO 以上)で、横長の枠(WIDE)に全体を入れたときの倍率がいちばん大きいもの(同じなら先の候補)。
+ * 横長の候補がなければ、倍率のいちばん大きいもの。本文の縮図と画像の書き出しで同じ選び方にする
+ */
 export function landscape(cands: Size[]): number {
   return landscapeAll([cands])
 }
 
 /**
- * 何枚かの図で同じ候補(向き)を選ぶときの landscape。どの図も横長の枠に入れたとき、いちばん小さく入る図がいちばん大きくなる候補にする。
+ * 何枚かの図で同じ候補(向き)を選ぶときの landscape。どの図も横長になる候補のうち、横長の枠に入れたときいちばん小さく入る図がいちばん大きくなる候補にする。
  * 長い流れを区切った続きの手順図は、図どうしで部品の並びを読み比べるので、向きを揃える。groups は図ごとの候補の大きさ(候補の並びは同じ)
  */
 export function landscapeAll(groups: Size[][]): number {
   const score = (i: number) => Math.min(...groups.map((g) => wideScore(g[i])))
-  return groups[0].reduce((b, _, i) => (score(i) > score(b) * 1.0001 ? i : b), 0)
+  const idx = groups[0].map((_, i) => i)
+  const wide = idx.filter((i) => groups.every((g) => wideEnough(g[i])))
+  const pool = wide.length ? wide : idx
+  return pool.reduce((b, i) => (score(i) > score(b) * 1.0001 ? i : b), pool[0])
 }
 
 /**

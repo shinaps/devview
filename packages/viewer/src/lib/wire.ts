@@ -83,7 +83,7 @@ class Heap {
  * nearOnly なら両端の近く(detour)で道がない線は図全体で探し直さず、戻り値に入れない(引き直すかを選ぶだけの呼び出しで、図全体を探す時間を省く)。
  * weight は行き先までの見積もりに掛ける数。1 より大きいと最短の道は保証されないが、探す升が大きく減る(extra の重い升が広い図で、配置の候補ごとに引き直すとき)
  */
-export function routeWires(rects: Rect[], wires: Wire[], area: Rect, opts: { stub: number; detour: number; gap?: number; lines?: Pt[][]; extra?: (x: number, y: number) => number; nearOnly?: boolean; weight?: number }): Map<string, Pt[]> {
+export function routeWires(rects: Rect[], wires: Wire[], area: Rect, opts: { stub: number; detour: number; gap?: number; lines?: Pt[][]; extra?: (x: number, y: number) => number; nearOnly?: boolean; weight?: number; clear?: number }): Map<string, Pt[]> {
   // 並んで走る線との間を空ける升の数。gap(px)を渡せばその間隔まで、なければ1升
   const spread = Math.max(1, Math.ceil((opts.gap ?? CELL) / CELL) - 1)
   const cols = Math.ceil(area.w / CELL)
@@ -95,10 +95,11 @@ export function routeWires(rects: Rect[], wires: Wire[], area: Rect, opts: { stu
   const cj = (y: number) => Math.floor((y - area.y) / CELL)
   const blocked = new Uint8Array(n)
   const extra = opts.extra ? Float32Array.from({ length: n }, (_, c) => opts.extra!(cx(c % cols), cy(Math.floor(c / cols)))) : undefined
-  // 箱は少し広げて塞ぐ(線が箱の縁に沿って走ると、箱の枠と見分けにくい)
+  // 箱は少し広げて塞ぐ(線が箱の縁に沿って走ると、箱の枠と見分けにくい)。広げる幅は clear(既定 4px)
+  const m = opts.clear ?? 4
   for (const r of rects) {
-    for (let j = Math.max(0, cj(r.y - 4)); j <= Math.min(rows - 1, cj(r.y + r.h + 4)); j++)
-      for (let i = Math.max(0, ci(r.x - 4)); i <= Math.min(cols - 1, ci(r.x + r.w + 4)); i++) blocked[j * cols + i] = 1
+    for (let j = Math.max(0, cj(r.y - m)); j <= Math.min(rows - 1, cj(r.y + r.h + m)); j++)
+      for (let i = Math.max(0, ci(r.x - m)); i <= Math.min(cols - 1, ci(r.x + r.w + m)); i++) blocked[j * cols + i] = 1
   }
   // 端ごとに、左右の辺から出る所の升。stubOwner には箱から出るまっすぐな部分の持ち主(端の番号 + 1)を入れる
   const stubOwner = new Int32Array(n)

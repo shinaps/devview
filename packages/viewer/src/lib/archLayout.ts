@@ -11,22 +11,34 @@ export const PARALLEL_GAP = 24
 /** 続きの手順図では、流れ全体で決めた段と並びにも従わせる: layers は段ごとの部品(段の中の並びの順)、pos は段の中の並び(layering.ts の flowOrder) */
 export type Plan = { back: Set<number>; side: Set<number>; layers?: string[][]; pos?: Map<string, number> }
 
+/** 2つの箱の低いほうの高さの3分の1(ずらす線の間を空けられる帯の上限) */
+const r0 = (a: Rect, b: Rect) => Math.min(a.h, b.h) / 3
 /**
  * 層の計算に渡さなかった線(side)を、部品を避けて直交の線で引き、paths に入れる。部品の左右の辺の真ん中どうしを結ぶ。
- * 道を探す範囲は両端の部品の周りに限る(図の外を大回りする線にしない)
+ * 道を探す範囲は両端の部品の周りに限る(図の外を大回りする線にしない)。
+ * opts.obstacles は線が通らない所(ゾーンの見出しの帯など。部品の箱のほか)。opts.inset は、同じ2つの部品の間の線をずらすときに
+ * 箱の上下に空けておく帯(角の札に線の端が刺さらないように)。opts.clear は箱の周りの線を通さない幅
  */
-export function routeSide(conns: { from: string; to: string }[], side: Set<number>, boxById: Map<string, Rect>, paths: Pt[][], area: Rect) {
+export function routeSide(conns: { from: string; to: string }[], side: Set<number>, boxById: Map<string, Rect>, paths: Pt[][], area: Rect, opts: { obstacles?: Rect[]; inset?: number; clear?: number } = {}) {
   if (!side.size) return
   const ids = [...boxById.keys()]
-  const rects = ids.map((id) => boxById.get(id)!)
+  const rects = [...ids.map((id) => boxById.get(id)!), ...(opts.obstacles ?? [])]
   const wires: Wire[] = []
+  // 同じ2つの部品の間の線(行きと戻りなど)は、辺の上の高さをずらして別々に引く(同じ高さから出すと1本に重なり、片方のラベルの置き場がなくなる)
+  const pair = (i: number) => [conns[i].from, conns[i].to].sort().join("\n")
+  const same = new Map<string, number[]>()
+  for (const i of side) same.set(pair(i), [...(same.get(pair(i)) ?? []), i])
   for (const i of side) {
     const a = ids.indexOf(conns[i].from)
     const b = ids.indexOf(conns[i].to)
     if (a < 0 || b < 0) continue
-    wires.push({ id: String(i), group: String(i), from: { rect: a, y: rects[a].y + rects[a].h / 2 }, to: { rect: b, y: rects[b].y + rects[b].h / 2 } })
+    const group = same.get(pair(i))!
+    // ずらすのは inset を渡したとき(塊を並べた配置)だけ。ほかの配置の後から引く線は、これまでどおり辺の真ん中から出す
+    const inset = opts.inset === undefined ? undefined : Math.min(opts.inset, r0(rects[a], rects[b]))
+    const at = (r: Rect) => r.y + r.h / 2 + (inset === undefined ? 0 : (group.indexOf(i) - (group.length - 1) / 2) * Math.min(PARALLEL_GAP, (r.h - 2 * inset) / Math.max(1, group.length - 1)))
+    wires.push({ id: String(i), group: String(i), from: { rect: a, y: at(rects[a]) }, to: { rect: b, y: at(rects[b]) } })
   }
-  const out = routeWires(rects, wires, area, { stub: 16, detour: 48, gap: PARALLEL_GAP, lines: paths.filter((p, i) => !side.has(i) && p.length > 1) })
+  const out = routeWires(rects, wires, area, { stub: 16, detour: 48, gap: PARALLEL_GAP, lines: paths.filter((p, i) => !side.has(i) && p.length > 1), clear: opts.clear })
   for (const [id, pts] of out) paths[Number(id)] = pts
 }
 
