@@ -1969,7 +1969,7 @@ const checkOrient = async () => {
   await arch.locator(".react-flow__node-comp").first().waitFor({ timeout: 10000 }).catch(() => {})
   await open(arch)
   const down = await read()
-  if (down.pressed !== "down") fail(`大きく見る画面の既定が縦でない(${down.pressed ?? "切り替えがない"})`)
+  if (down.pressed !== "auto" || down.layout === "RIGHT") fail(`大きく見る画面の既定が自動(縦から始まる)でない(${down.pressed ?? "切り替えがない"}・${down.layout})`)
   await ov.locator('[data-orient="right"]').click()
   await until(async () => (await read()).layout === "RIGHT", 5000)
   await settle()
@@ -2047,6 +2047,90 @@ const checkOrient = async () => {
     if (r.x < -1) sent = true
   }
   if (!sent) fail("横の手順図で、次へで進めても右の外の手順へ横に送られない")
+  await ctx.close()
+}
+
+// 拡大縮小のあとに配置を選び直す(自動のとき):
+// - 横に流す配置なら入る倍率まで縮めると横に組み替わり、等倍に戻すと縦(最初の配置)に戻る
+// - 組み替えの前後で、見えていた所の真ん中にあった部品は画面の中にある
+// - 大きく見る画面で縦を手で選んでいれば、縮めても組み替わらない
+// - ER 図も、縮めると見える範囲の幅に詰め直し(横に広がる)、等倍に戻すと元の幅に戻る
+// Ctrl + ホイールの倍率は掛け算なので、同じ量を逆に回すと元の倍率に戻る
+const checkZoomRelayout = async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" })
+  const page = await ctx.newPage()
+  const fail = (m) => failures.push(`[zoom-relayout] ${m}`)
+  const wheelZoom = async (root, dy, n = 3) => {
+    const c = await root.evaluate((e) => {
+      const r = e.getBoundingClientRect()
+      return { x: (r.left + r.right) / 2, y: (Math.max(r.top, 0) + Math.min(r.bottom, innerHeight)) / 2 }
+    })
+    await page.mouse.move(c.x, c.y)
+    await page.keyboard.down("Control")
+    for (let i = 0; i < n; i++) await page.mouse.wheel(0, dy)
+    await page.keyboard.up("Control")
+  }
+  await page.goto(base + "ratelimit.html")
+  const arch = page.locator('main [data-block="arch"]').first()
+  await arch.locator(".react-flow__node-comp").first().waitFor({ timeout: 10000 }).catch(() => {})
+  await arch.scrollIntoViewIfNeeded()
+  await until(() => arch.evaluate((a) => !a.querySelector(".react-flow.invisible")), 5000)
+  const frame = arch.locator("[data-layout]")
+  const layout = () => frame.evaluate((f) => f.dataset.layout)
+  const start = await layout()
+  // 見えている所の真ん中にいちばん近い部品
+  const nearest = () =>
+    frame.evaluate((f) => {
+      const r = f.getBoundingClientRect()
+      const cx = (r.left + r.right) / 2, cy = (Math.max(r.top, 0) + Math.min(r.bottom, innerHeight)) / 2
+      let best = null, d = Infinity
+      for (const n of f.querySelectorAll(".react-flow__node-comp")) {
+        const q = n.getBoundingClientRect()
+        const dd = Math.hypot((q.left + q.right) / 2 - cx, (q.top + q.bottom) / 2 - cy)
+        if (dd < d) [best, d] = [n.dataset.id, dd]
+      }
+      return best
+    })
+  const seen = (id) => frame.evaluate((f, id) => {
+    const q = f.querySelector(`.react-flow__node-comp[data-id="${CSS.escape(id)}"]`)?.getBoundingClientRect()
+    return !!q && q.right > 0 && q.left < innerWidth && q.bottom > 0 && q.top < innerHeight
+  }, id)
+  if (start === "RIGHT") fail("ratelimit の文書の中の構成図が、最初から横に流す配置になっている(確かめられない)")
+  await wheelZoom(frame, 30)
+  await still(() => frame.evaluate((f) => f.querySelector(".react-flow__viewport").style.transform), 2000)
+  const mid = await nearest()
+  if (!(await until(async () => (await layout()) === "RIGHT", 3000))) fail(`横なら入る倍率まで縮めても、横に組み替わらない(${await layout()})`)
+  await still(() => frame.evaluate((f) => f.querySelector(".react-flow__viewport").style.transform), 2000)
+  if (mid && !(await seen(mid))) fail(`組み替えたあと、見えていた所の真ん中にあった ${mid} が画面の外に出る`)
+  await wheelZoom(frame, -30)
+  if (!(await until(async () => (await layout()) === start, 3000))) fail(`等倍に戻しても、縦の配置(${start})に戻らない(${await layout()})`)
+  // 手で選んだ縦は、縮めても変わらない
+  await arch.hover()
+  await arch.locator(":scope > [data-expand]").click()
+  const ov = page.locator("[data-overlay]")
+  await until(() => ov.evaluate((o) => !!o.querySelector(".react-flow__node-comp") && !o.querySelector(".react-flow.invisible")), 8000)
+  await ov.locator('[data-orient="down"]').click()
+  const big = ov.locator("[data-layout]")
+  const before = await big.evaluate((f) => f.dataset.layout)
+  await wheelZoom(big, 30)
+  await page.waitForTimeout(800)
+  const after = await big.evaluate((f) => f.dataset.layout)
+  if (after !== before) fail(`大きく見る画面で縦を選んだのに、縮めると組み替わる(${before} → ${after})`)
+  await page.keyboard.press("Escape")
+  // ER 図
+  await page.goto(base + "catalog.html")
+  const er = page.locator('main [data-block="er"]').nth(2)
+  await er.scrollIntoViewIfNeeded()
+  await until(async () => (await er.locator("[data-copy]").count()) > 0, 8000)
+  await page.waitForTimeout(300)
+  const view = er.locator("[data-zoom-view]")
+  const width = () => er.evaluate((e) => e.querySelector("[data-zoom-view]").offsetWidth)
+  const w0 = await width()
+  await wheelZoom(er.locator('[role="group"][aria-label="ER図"]'), 30)
+  if (!(await until(async () => (await width()) > w0 * 1.2, 3000))) fail(`ER 図を縮めても、見える範囲の幅に詰め直さない(幅 ${w0} → ${await width()})`)
+  await view.waitFor()
+  await wheelZoom(er.locator('[role="group"][aria-label="ER図"]'), -30)
+  if (!(await until(async () => (await width()) === w0, 3000))) fail(`ER 図を等倍に戻しても、元の幅に戻らない(${w0} → ${await width()})`)
   await ctx.close()
 }
 
@@ -4025,6 +4109,7 @@ const jobs = [
   }]),
   ["er", checkErLayout],
   ["orient", checkOrient],
+  ["zoom-relayout", checkZoomRelayout],
   ["serve", checkServe],
   ["runbook", checkRunbook],
   ["order-history", checkOrderHistory],

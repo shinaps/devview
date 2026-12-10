@@ -89,3 +89,22 @@ export const aimOptions = (aim: Aim, nodeW: number, gap: number): Record<string,
     : {}),
 })
 
+/** 線を目で追う手間の目安で、曲がり角1つを線の長さに換算した量(px)。曲がるたびに、どちらへ折れたかを読み直すため */
+const BEND = 48
+/**
+ * 配置の読みやすさの目安(小さいほど読みやすい)。線の長さの合計に、曲がり角の数を BEND で足したもの。
+ * 拡大縮小で縦と横の配置の両方が枠に入るとき、線を短く・曲がり少なくたどれるほうを選ぶのに使う
+ */
+export function wireCost(lines: { x: number; y: number }[][]): number {
+  let cost = 0
+  for (const ps of lines)
+    for (let i = 1; i < ps.length; i++) {
+      cost += Math.hypot(ps[i].x - ps[i - 1].x, ps[i].y - ps[i - 1].y)
+      if (i > 1) {
+        const [a, b, c] = [ps[i - 2], ps[i - 1], ps[i]]
+        if (Math.abs((b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x)) > 1) cost += BEND
+      }
+    }
+  return cost
+}
+

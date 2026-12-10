@@ -1,4 +1,4 @@
-import { ArrowDownFromLine, ArrowRightFromLine, Maximize2 } from "lucide-react"
+import { ArrowDownFromLine, ArrowRightFromLine, Maximize2, Sparkles } from "lucide-react"
 import { useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { Button } from "@/components/ui/button"
 import { ButtonGroup } from "@/components/ui/button-group"
@@ -45,6 +45,7 @@ export function Expand({ label, className, children }: { label: string; classNam
 }
 
 const ORIENTS: { v: Orient; label: string; icon: typeof ArrowDownFromLine }[] = [
+  { v: "auto", label: "自動", icon: Sparkles },
   { v: "down", label: "縦", icon: ArrowDownFromLine },
   { v: "right", label: "横", icon: ArrowRightFromLine },
 ]
@@ -58,7 +59,10 @@ function Body({ className, children }: { className?: string; children: ReactNode
   const box = useRef<HTMLDivElement>(null)
   const [h, setH] = useState<number | null>(null)
   const key = useContext(OrientKeyCtx)
-  const [orient, setOrient] = useState<Orient>(() => (storage.getItem(key) === "right" ? "right" : "down"))
+  const [orient, setOrient] = useState<Orient>(() => {
+    const v = storage.getItem(key)
+    return v === "down" || v === "right" ? v : "auto"
+  })
   const [orientable, setOrientable] = useState(false)
   const register = useCallback(() => setOrientable(true), [])
   const ctx = useMemo(() => ({ orient, register }), [orient, register])

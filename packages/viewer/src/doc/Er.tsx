@@ -5,7 +5,7 @@ import { Change, DIFF_BG, DIFF_NUM, inlineIdOnly, KindIcon, STRUCK } from "../co
 import { Prose } from "../components/Markdown"
 import { IndexColumns } from "./Data"
 import { useFitLayout, ZoomPane } from "../components/ZoomPane"
-import { type Aim } from "../lib/fit"
+import { wireCost, type Aim } from "../lib/fit"
 import { FONT, rem, textWidth, useFontsVersion } from "../lib/measure"
 import { roundedPath } from "../lib/path"
 import type { Pt, Rect } from "../lib/geom"
@@ -687,16 +687,21 @@ export function ErDiagram({ tables }: { tables: Table[] }) {
   const key = JSON.stringify([tables, [...stores], fonts])
   // 配置は列の幅だけで決まり、流す向き(aim.dir)には依らない。useFitLayout は向きの候補ごとに呼ぶので、同じ中身・同じ幅の配置は1度だけ求める
   const memo = useRef<{ key: string; byWidth: Map<number, Promise<Laid>> }>({ key: "", byWidth: new Map() })
-  const { ref, laid, onMove } = useFitLayout(key, (aim) => {
-    if (memo.current.key !== key) memo.current = { key, byWidth: new Map() }
-    const m = memo.current.byWidth
-    if (!m.has(aim.width)) m.set(aim.width, layout(tables, rels, aim, stores, plain))
-    return m.get(aim.width)!
-  })
+  // 拡大縮小のあとは見える範囲の幅で詰め直した配置も候補にする。線の長さと曲がりで読みやすさを比べ、テーブルの箱の真ん中を目印にする
+  const { ref, laid, hold, onSettle, onMove } = useFitLayout(
+    key,
+    (aim) => {
+      if (memo.current.key !== key) memo.current = { key, byWidth: new Map() }
+      const m = memo.current.byWidth
+      if (!m.has(aim.width)) m.set(aim.width, layout(tables, rels, aim, stores, plain))
+      return m.get(aim.width)!
+    },
+    { cost: (l) => wireCost([...l.lines.values()]), points: (l) => new Map([...l.boxes].map(([n, b]) => [n, { x: b.x + b.w / 2, y: b.y + b.h / 2 }])) },
+  )
   return (
     <div ref={ref}>
       {laid ? (
-        <ZoomPane width={laid.width} height={laid.height} label="ER図" onMove={onMove}>
+        <ZoomPane width={laid.width} height={laid.height} label="ER図" hold={hold} onMove={onMove} onSettle={onSettle}>
           <ErCanvas laid={laid} rels={rels} hover={hover} setHover={setHover} />
         </ZoomPane>
       ) : (
