@@ -2629,11 +2629,11 @@ const checkOrient = async () => {
   if (nearHub.length) fail(`線の集まる部品のそばに、長い線のラベルの写しが出る(${nearHub.join(" / ")})`)
   await open(arch)
   // 自動: hub は文書の中の配置でも横に流す配置でも、全体は読める大きさで入らない。横を左端から見せると図の左の一部しか見えず、
-  // 背の高い右の部分に合わせた上の空きが残るので、文書の中の配置のまま読める大きさの下限(等倍の 0.8 倍。図の文字が本文の 0.75 倍)で上端から見せる
-  // (全体を見るための画面なので、等倍より多くを1画面に入れる。画面の幅に入り、縦に送るだけで全体を読める)
+  // 背の高い右の部分に合わせた上の空きが残るので、文書の中の配置のまま、等倍(画面の幅に入らなければ幅に入るまで、0.8 倍まで縮めて)で上端から見せる
+  // (細部を読む画面なので等倍より縮めない。画面の幅に入り、縦に送るだけで全体を読める)
   const auto = await read()
   if (auto.pressed !== "auto" || auto.layout === "RIGHT") fail(`大きく見る画面の自動が、横でも全体の入らない hub で横を選ぶ(${auto.pressed ?? "切り替えがない"}・${auto.layout})`)
-  if (Math.abs(auto.s - 0.8) > 0.01) fail(`自動の最初の表示が読める大きさの下限(0.8)でない(倍率 ${auto.s})`)
+  if (auto.s < 0.79 || auto.s > 1.01) fail(`自動の最初の表示が、等倍か、幅に入れるために縮めた大きさ(0.8 まで)でない(倍率 ${auto.s})`)
   if (auto.r.l < auto.f.l - 1 || auto.r.r > auto.f.r + 1 || auto.r.t - auto.f.t > 40) fail(`自動の図が枠の幅に入らないか、上端から始まらない(左 ${Math.round(auto.r.l - auto.f.l)}・右 ${Math.round(auto.f.r - auto.r.r)}・上 ${Math.round(auto.r.t - auto.f.t)}px)`)
   // 大きく見る画面: 拡大縮小のボタンは図の枠の外(下の帯)にあり、画像のボタンもある。縮めて枠に入った向きは真ん中に置かれる
   const band = await ov.evaluate((o) => {
@@ -2664,7 +2664,7 @@ const checkOrient = async () => {
   await settle()
   const right = await read()
   if (right.layout !== "RIGHT") fail(`横を選んでも横に流す配置にならない(${right.layout})`)
-  if (Math.abs(right.s - 0.8) > 0.01) fail(`横の最初の表示が読める大きさの下限(0.8)でない(倍率 ${right.s})`)
+  if (right.s < 0.79 || right.s > 1.01) fail(`横の最初の表示が、等倍か、幅に入れるために縮めた大きさ(0.8 まで)でない(倍率 ${right.s})`)
   if (!(right.aspect > down.aspect)) fail(`横の図が縦の図より横長でない(横 ${right.aspect.toFixed(2)}・縦 ${down.aspect.toFixed(2)})`)
   // 縦は文書の中の配置(本文の縮図と同じ、横長の枠に向けて組んだ上から下の配置)で、列の幅に詰めた配置ではないので線はもう短い。
   // 横は線を遠回りさせない(縦より線の合計が3割以上長いと、横を選ぶと線を追いにくくなる)
@@ -2925,7 +2925,7 @@ const checkZoomRelayout = async () => {
   const pane = eov.locator('[role="group"][aria-label="ER図"]')
   await wheelZoom(pane, 30, 5)
   if (!(await until(async () => (await width()) > w0 * 1.2, 3000))) fail(`ER 図を縮めても、横に組み替わらない(幅 ${w0} → ${await width()})`)
-  // 等倍に戻したときに元の配置へ戻るかは見ない。大きく見る画面のこの ER 図は読める大きさの下限(0.8)で開き、最初の配置も枠に入らないので、
+  // 等倍に戻したときに元の配置へ戻るかは見ない。大きく見る画面のこの ER 図は読める大きさの下限(等倍)で開き、最初の配置も枠に入らないので、
   // 戻しても入る配置がなく今の配置のまま(onSettle)になる。元に戻るのは、本文の図を枠に合わせて縮めていたころの性質
   await ctx.close()
 }
@@ -3015,6 +3015,48 @@ const checkLayout = async (shared) => {
     await page.keyboard.press("Escape")
     await until(() => page.locator("[data-overlay]").count().then((n) => n === 0), 3000)
   }
+  // 障害の部品をキーボードで選んでも、障害の輪(ring)は残り、フォーカスはその外側の輪郭線(outline)で別に出る(同じ box-shadow にすると輪が置き換わる)。
+  // 選んだ部品は線のラベルの層より前に出る(説明の吹き出しの上にラベルが描かれないように)
+  const down = page.locator('main [data-block="arch"]').filter({ has: page.locator('[data-status="down"]') }).first()
+  if (await down.count()) {
+    await down.locator("[data-thumb]").first().click({ position: { x: 20, y: 20 } })
+    const node = page.locator('[data-overlay] [data-status="down"][tabindex="0"]').first()
+    if (!(await until(() => node.count().then((n) => n > 0), 4000))) failures.push("[layout] 大きく見た障害の構成図で、説明のある障害の部品が選べない")
+    else {
+      // マウスで開いたあとの focus() では :focus-visible にならないので、Tab で選ぶ
+      for (let i = 0; i < 20 && !(await node.evaluate((e) => e === document.activeElement)); i++) await page.keyboard.press("Tab")
+      const f = await node.evaluate((e) => {
+        const s = getComputedStyle(e)
+        const wrap = e.closest(".react-flow__node")
+        const labels = e.closest(".react-flow__viewport").querySelector(".react-flow__edgelabel-renderer")
+        const probe = document.createElement("i")
+        document.body.append(probe)
+        probe.style.color = "var(--color-err)"
+        const err = getComputedStyle(probe).color
+        probe.remove()
+        return { ring: s.boxShadow.includes(err), outline: s.outlineStyle, z: +getComputedStyle(wrap).zIndex || 0, lz: +getComputedStyle(labels).zIndex || 0 }
+      })
+      if (!f.ring) failures.push("[layout] 障害の部品を選ぶと、障害の赤い輪が別の輪に置き換わる")
+      if (f.outline === "none") failures.push("[layout] 障害の部品を選んでも、フォーカスの輪郭線が出ない")
+      if (f.z <= f.lz) failures.push(`[layout] 選んだ部品が線のラベルの層の下にある(部品 ${f.z}・ラベル ${f.lz})。説明の吹き出しにラベルが重なる`)
+    }
+    await page.keyboard.press("Escape")
+    await until(() => page.locator("[data-overlay]").count().then((n) => n === 0), 3000)
+  }
+  // 大きく見る画面は細部を読む所なので、手順図を等倍より小さく描かない(入らなければ送る)。端はぼかさない(グラデーションで部品を隠さない)
+  const flowThumb = page.locator("main [data-flow-steps] [data-thumb]").first()
+  if (await flowThumb.count()) {
+    await flowThumb.scrollIntoViewIfNeeded()
+    await flowThumb.click({ position: { x: 20, y: 20 } })
+    if (await until(() => page.locator("[data-overlay] .react-flow__viewport").count().then((n) => n > 0), 4000)) {
+      await page.waitForTimeout(300)
+      const z = await page.locator("[data-overlay]").evaluate((o) => ({ s: new DOMMatrix(getComputedStyle(o.querySelector(".react-flow__viewport")).transform).a, fades: o.querySelectorAll("[data-edge-more]").length }))
+      if (z.s < 0.99) failures.push(`[layout] 大きく見た手順図が等倍より小さく描かれる(倍率 ${z.s.toFixed(2)})`)
+      if (z.fades) failures.push(`[layout] 大きく見た手順図の端に、部品を隠すぼかしがある(${z.fades} か所)`)
+    } else failures.push("[layout] 手順図の縮図を押しても、大きく見る画面が開かない")
+    await page.keyboard.press("Escape")
+    await until(() => page.locator("[data-overlay]").count().then((n) => n === 0), 3000)
+  }
   // 変更前後の ER 図(6テーブル)
   const er = page.locator('main [data-block="er"]').nth(2)
   // 列の変わったテーブルは、どの ER 図でも箱が左右(変更前・変更後)に分かれる(テーブルごとの新規・削除は1つの箱)
@@ -3067,8 +3109,7 @@ const checkLayout = async (shared) => {
   const ov = page.locator("[data-overlay]")
   await until(async () => (await ov.locator("[data-copy]").count()) === 6, 5000).catch(() => {})
   await page.waitForTimeout(300)
-  // オーバーレイは全体を見るための画面なので、読める大きさ(等倍の 0.8 倍。図の文字が本文の 0.75 倍)までは縮めてよい。
-  // それより小さくはせず、縮めても全体が入らなければ、はみ出す向きの端をぼかして続きを示す
+  // オーバーレイは細部を読む画面なので、等倍より小さくしない。全体が入らなければ送る(端はぼかさない。グラデーションで部品を隠さない)
   const big = await ov.evaluate((e) => {
     const v = e.querySelector("[data-zoom-view]")
     const pane = v.closest('[role="group"]').getBoundingClientRect()
@@ -3076,8 +3117,8 @@ const checkLayout = async (shared) => {
     const out = r.top < pane.top - 1 || r.bottom > pane.bottom + 1 || r.left < pane.left - 1 || r.right > pane.right + 1
     return { s: r.width / v.offsetWidth, out, fades: e.querySelectorAll("[data-edge-more]").length }
   })
-  if (big.s < 0.79) failures.push(`[layout] オーバーレイの ER 図が読める大きさより縮めて描かれている(倍率 ${big.s.toFixed(2)})`)
-  if (big.out !== big.fades > 0) failures.push(`[layout] オーバーレイの ER 図の端のぼかしが、はみ出しと合わない(はみ出し ${big.out}・ぼかし ${big.fades})`)
+  if (big.s < 0.99) failures.push(`[layout] オーバーレイの ER 図が等倍より縮めて描かれている(倍率 ${big.s.toFixed(2)})`)
+  if (big.fades) failures.push(`[layout] オーバーレイの ER 図の端に、部品を隠すぼかしがある(はみ出し ${big.out})`)
   await ctx?.close()
 }
 
@@ -5110,6 +5151,14 @@ const checkLanes = async (width, shared) => {
       const view = box(sc)
       const mark = today ?? fig.querySelector('[data-gantt-status="active"]')
       if (sc !== fig && sc.scrollWidth > sc.clientWidth + 1 && mark && (box(mark).left < names.right || box(mark).left > view.right)) bad.push(`横に送るガントを開いたとき、${today ? "今日の線" : "作業中の棒"}が見える所にない`)
+      // 右の端まで送っても、名前の列は枠の左に留まる(行の包みが枠の幅しかないと、留める範囲が尽きて名前の列が外へ出る)
+      if (sc !== fig && sc.scrollWidth > sc.clientWidth + 1) {
+        const keep = sc.scrollLeft
+        sc.scrollLeft = sc.scrollWidth
+        const gone = [...fig.querySelectorAll("[data-gantt-row]")].filter((row) => box(row).left < view.left - 0.5).length
+        if (gone) bad.push(`横に送ったガントで、名前の列が ${gone} 行、枠の左の外へ出る`)
+        sc.scrollLeft = keep
+      }
       // 月の名前は、横に送っても左の端に残る
       if (!fig.querySelector("[data-gantt-month]") || !fig.querySelector("[data-gantt-line]")) bad.push("ガントの月の名前・目盛りの線が見つからない(端に残るか・線が並ばないかを確かめられない)")
       for (const m of fig.querySelectorAll("[data-gantt-month]")) if (getComputedStyle(m).position !== "sticky") bad.push(`ガントの月の名前「${m.textContent}」が端に残らない`)

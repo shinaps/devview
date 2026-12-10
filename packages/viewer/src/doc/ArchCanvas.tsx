@@ -1,17 +1,17 @@
 import { useOrient, useZoomFrameHeight } from "@/lib/overlay"
 import { attachIds, CHANGE_LABEL, metricTrend, PROVIDERS, serviceProvider, STATUS_LABEL, type ChangeKind, type ComponentKind, type ComponentStatus, type Provider, type ReviewStatusKind, type Spec, zonesOf } from "@shinaps/devview-schema"
-import { Background, BaseEdge, EdgeLabelRenderer, Handle, MarkerType, Position, ReactFlow, ReactFlowProvider, useReactFlow, useViewport, useViewportStore, ViewportPortal, type Edge, type EdgeProps, type Node, type NodeProps } from "@xyflow/react"
+import { BaseEdge, EdgeLabelRenderer, Handle, MarkerType, Position, ReactFlow, ReactFlowProvider, useReactFlow, useViewport, useViewportStore, ViewportPortal, type Edge, type EdgeProps, type Node, type NodeProps } from "@xyflow/react"
 import "@xyflow/react/dist/style.css"
 import ELK, { type ElkExtendedEdge, type ElkNode } from "elkjs/lib/elk.bundled.js"
 import { IterationCw, Zap } from "lucide-react"
-import { createContext, memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react"
+import { createContext, memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { cn, scrollBehavior } from "@/lib/utils"
 import { land } from "../lib/land"
 import { zoneIcon } from "@/lib/cloudIcons"
 import { HAS_TIP, Bubble, CHANGE_BORDER, KindIcon, Pill, ProviderTag, ReviewMark, STRUCK, StatusPill, TimerTag, timerTagWidth } from "../components/parts"
 import { overlap, segRects, type Pt, type Rect } from "../lib/geom"
 import type { Obstacles } from "../lib/place"
-import { EdgeFades, overflowOf, Thumb, useFocusFollow, ZoomBand, ZoomButtons } from "../components/ZoomPane"
+import { Thumb, useFocusFollow, ZoomBand, ZoomButtons } from "../components/ZoomPane"
 import { chooseFit, type Fit, landscape, landscapeAll, placeAxis, seenMid, wireCost } from "../lib/fit"
 import { badgeWidth, FONT, rem, textWidth } from "../lib/measure"
 import { roundedPath, sectionPoints } from "../lib/path"
@@ -1228,6 +1228,8 @@ function edgeStyle(data: EdgeData) {
   }
 }
 
+// フォーカスは障害・劣化の輪(ring = box-shadow)と別の性質の輪郭線(outline)で、輪の外側に離して描く。
+// 同じ ring で描くと、選んだ間だけ障害の赤い輪が消える
 const CompNode = memo(function CompNode({ data }: NodeProps<Node<CompData>>) {
   // 本文の縮図では説明の吹き出しを出さない(CompTip)ので、選べる所にも「?」の形にもしない(縮図は押すと大きく見る画面で開く)
   const thumb = useZoomFrameHeight() === null
@@ -1238,7 +1240,7 @@ const CompNode = memo(function CompNode({ data }: NodeProps<Node<CompData>>) {
       // 説明のある部品はキーボードでも選べ、選ぶと吹き出しが出る
       tabIndex={data.desc && !thumb ? 0 : undefined}
       className={cn(
-        "group/comp relative flex flex-col justify-center rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-primary-ring border border-line-2 bg-raised px-3 text-left transition-[border-color,box-shadow,opacity] duration-[120ms,120ms,160ms] hover:border-faint",
+        "group/comp relative flex flex-col justify-center rounded-lg outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ink border border-line-2 bg-raised px-3 text-left transition-[border-color,box-shadow,opacity] duration-[120ms,120ms,160ms] hover:border-faint",
         data.change && NODE_CHANGE[data.change],
         data.status && NODE_STATUS[data.status],
         data.state === "dim" && "opacity-45",
@@ -2203,10 +2205,10 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
         position: { x: n.x!, y: n.y! },
         data: { w: n.width ?? NW, h: n.height ?? NH, id: c.id, name: c.name, tech: c.tech, desc: c.desc, kind: c.kind, icon: c.icon, provider: ownProvider(spec, c), change: c.change, status: c.status, review: reviewMark(c, model.review.get(c.id)?.status), state, flash: changed.has(c.id), impacts: box?.impacts ?? [], nameLines: box?.name ?? [c.name], techLines: box?.tech ?? [c.tech], loops: box?.loops.length ? box.loops : undefined, loopsOn: [...loopsOn], loopsMust: heads?.must, replacedBy: c.change === "removed" && box?.replaced.length ? c.replacedBy : undefined, replacedLines: box?.replaced, metric: box?.metric, bubble: c.id === bubbleNode ? route?.bubble?.content : undefined, tags: laid.tags.get(c.id) ?? {}, attach: box?.attach.length ? box.attach : undefined, hubs: box && (box.hubs.out.length || box.hubs.into.length) ? box.hubs : undefined },
         draggable: false,
-        // 指を置いた部品を、ほかの部品より前に出す(説明の吹き出しが隠れないように)。React Flow が z-index をインラインで書くので ! で上書きする
+        // 指を置いた部品・キーボードで選んだ部品を、ほかの部品と線のラベルの層より前に出す(説明の吹き出しが隠れないように)。React Flow が z-index をインラインで書くので ! で上書きする
         // 並べ直したとき(枠の幅で向きが変わったとき)は、部品が新しい位置へ動く
         // 自分自身への手順の吹き出しを出している部品も、ほかの部品の下に隠れないよう前に出す
-        className: (c.id === bubbleNode ? "z-[1000]! " : "") + "group/node hover:z-[1001]! transition-transform duration-300 motion-reduce:transition-none",
+        className: (c.id === bubbleNode ? "z-[1000]! " : "") + "group/node hover:z-[1001]! has-[:focus-visible]:z-[1001]! transition-transform duration-300 motion-reduce:transition-none",
         width: n.width ?? NW,
         height: n.height ?? NH,
         // 大きさを測り終えたものとして渡す(ゾーンも同じ)。部品は場面が変わるたびに作り直すので、measured がないと React Flow は
@@ -2349,12 +2351,10 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
         className={cn("[--xy-background-color:transparent] [&_[class*=edgelabel-renderer]]:z-500 [&_[class*=viewport-portal]]:absolute [&_[class*=viewport-portal]]:top-0 [&_[class*=viewport-portal]]:left-0 [&_[class*=viewport-portal]]:z-[1002]", !fitted && "invisible")}
       >
         {/* 縮図では、方眼は縮図の枠が縮めずに描く */}
-        {!thumb && <Background gap={18} size={1} color="var(--color-grid)" />}
       </ReactFlow>
       </JumpCtx>
       </SceneCtx>
       {all && laid && <Legend spec={all.spec} back={edges.some((e) => e.data?.back)} scene={scene ?? EMPTY_SCENE} />}
-      {!thumb && laid && fitted && <ArchFades ext={laid.ext} height={height} frame={wrap} />}
     </div>
   )
   if (thumb)
@@ -2374,22 +2374,6 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
       <ZoomBand>{controls}</ZoomBand>
     </>
   )
-}
-
-/** 大きく見る画面で、図の中身(周りの余白 EXT_PAD を除く)が枠からはみ出している向きの端をぼかす(EdgeFades)。見え方が動くたびに描き直すので、図とは別の小さな部品にする */
-function ArchFades({ ext, height, frame }: { ext: Rect; height: number; frame: RefObject<HTMLDivElement | null> }) {
-  const { x, y, zoom } = useViewport()
-  const [w, setW] = useState(0)
-  useLayoutEffect(() => {
-    const el = frame.current
-    if (!el) return
-    const ro = new ResizeObserver(() => setW(el.clientWidth))
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [frame])
-  const x0 = (ext.x + EXT_PAD) * zoom + x
-  const y0 = (ext.y + EXT_PAD) * zoom + y
-  return <EdgeFades more={overflowOf(x0, y0, x0 + (ext.w - 2 * EXT_PAD) * zoom, y0 + (ext.h - 2 * EXT_PAD) * zoom, w, height)} />
 }
 
 /**

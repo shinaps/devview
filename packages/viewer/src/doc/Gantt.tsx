@@ -144,7 +144,8 @@ export function Gantt({ gantt }: { gantt: GanttData }) {
       <FigureBar className={FIGURE_BAR} />
       {/* 長い計画は横に送る。続きのある端をぼかし(差分と同じ)、切れているのではなく送れることを示す。左のぼかしは留めた名前の列の右に置く */}
       <HScroll left={labelW}>
-      <div ref={grid} className="relative grid text-sm" style={{ gridTemplateColumns: `${labelW}px ${tlW}px`, gridTemplateRows: `${head}px repeat(${rows.length}, minmax(2.25rem, auto))` }}>
+      {/* グリッドは中身の幅(w-max)にする。枠の幅のままだと列が外へあふれ、名前の列を留める範囲(包みの幅)が送る途中で尽きて、名前の列が左の外へ出る */}
+      <div ref={grid} className="relative grid w-max text-sm" style={{ gridTemplateColumns: `${labelW}px ${tlW}px`, gridTemplateRows: `${head}px repeat(${rows.length}, minmax(2.25rem, auto))` }}>
         <div className="sticky left-0 z-20 bg-panel" />
         {/* 目盛り: 上の段に月、下の段に日(か週の頭・月の頭) */}
         <div data-gantt-axis className="relative text-fine text-faint tabular-nums">

@@ -41,17 +41,19 @@ export const thumbScale = (w: number, h: number, colW: number, pad = 0) => Math.
 export type Fit = { index: number; scale: number; frameH: number; whole: boolean }
 
 /**
- * 大きく見る画面の最初の見え方の最小の倍率。図のふつうの文字(1rem)が本文の文字(text-base、1.0625rem)の 0.75倍以上(0.8 × 16px = 12.8px ≥ 0.75 × 17px)になる大きさ。
- * 大きく見る画面は全体を見るために開くので、この大きさで全体が入るなら全体を入れる
+ * 大きく見る画面の最初の見え方の最小の倍率。等倍。本文は縮図なので、細部(手順のラベル・列の説明)を読むのは大きく見る画面で、
+ * ここで等倍より縮めると図の小さな文字(0.8125rem)が 10px 台になって読めない。等倍で全体が入るなら全体を入れ、入らなければ等倍のまま送る
  */
-export const OVERLAY_READABLE = 0.8
+export const OVERLAY_READABLE = 1
+/** 等倍で画面の幅に入る配置がない図だけに許す、幅に入れるための縮める下限(図のふつうの文字 1rem が本文の文字 1.0625rem の 0.75倍以上) */
+const WIDE_FLOOR = 0.8
 /** オーバーレイでの最大の倍率。小さな図が巨大にならないよう止める */
 const OVERLAY_MAX = 2
 
 /**
  * 大きく見る画面で、図を枠に入れるときの倍率と配置。ER図・状態遷移図・構成図で同じ決め方にする。
  * 全体を見るための画面なので、読める大きさ(OVERLAY_READABLE)まで縮めてよく、それで全体が入るなら全体を入れる(大きく入るなら等倍より大きくする)。
- * 入らない図は、読める大きさの下限で whole: false にし、図の側でホイールで送れるようにして、端のぼかし(EdgeFades)で続きを示す
+ * 入らない図は、読める大きさの下限で whole: false にし、図の側でホイールとドラッグで送れるようにする(続きは枠の縁で切れた箱で分かる。端はぼかさない)
  * (枠はダイアログに収め、再生の操作を押し出さない)。
  * 配置の候補(横に流す・縦に流すなど)があれば、いちばん大きく入るものを選ぶ。並びが同じ大きさなら先の候補(ふつうの向き)にする。
  * extra は枠の下に足す分(凡例と図が重ならないように)
@@ -68,8 +70,10 @@ export function chooseFit(cands: { width: number; height: number }[], frameW: nu
   // 一番幅の狭い配置を選ぶと、広い画面の真ん中に細い列が縦に長く伸び、左右が空いたままになる)。どれも入らなければ、いちばん幅の狭いもの
   const fits = cands.map((c, i) => ({ c, i })).filter(({ c }) => c.width * OVERLAY_READABLE <= frameW - 2 * pad)
   const index = fits.length ? fits.reduce((b, x) => (x.c.height < b.c.height ? x : b)).i : cands.reduce((b, c, i) => (c.width * 1.1 < cands[b].width ? i : b), 0)
-  // 倍率は読める大きさの下限にして、できるだけ多くを1画面に見せる(全体を見るための画面なので、等倍で一部だけを見せるより、続きまで見渡せるほうがよい)
-  return { index, scale: OVERLAY_READABLE, frameH: overlay, whole: false }
+  // 倍率は等倍にして、縦に送って読む。等倍で画面の幅に入る配置がないときだけ、幅に入るまで縮める(縦と横の両方に送らせない)。
+  // それでも WIDE_FLOOR(図のふつうの文字が本文の 0.75倍)より小さくはしない
+  const s = fits.length ? OVERLAY_READABLE : Math.max(WIDE_FLOOR, Math.min(OVERLAY_READABLE, wfit(cands[index])))
+  return { index, scale: s, frameH: overlay, whole: false }
 }
 
 /**
