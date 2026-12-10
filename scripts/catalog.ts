@@ -18,7 +18,7 @@ spec.data.tables.push(...JSON.parse(readFileSync(join(root, "catalog/shop-tables
 const boxes = JSON.parse(readFileSync(join(root, "scripts/fixtures/box-diagrams.json"), "utf8"))
 // smoke だけで確かめる図(配置の確かめ用のクラス図など)は、カタログに置かないので借りない
 const shown = readFileSync(join(root, "catalog/parts.md"), "utf8")
-for (const k of ["models"]) spec[k] = [...(spec[k] ?? []), ...boxes[k].filter((x: { id: string }) => shown.includes(`devview ${x.id}`))]
+spec.models = [...(spec.models ?? []), ...boxes.models.filter((x: { id: string }) => shown.includes(`devview ${x.id}`))]
 // 未決事項の決める人・期限・推す理由の見本は、サンプルのデータを変えずにカタログでだけ足す
 Object.assign(spec.questions.find((q: { id: string }) => q.id === "Q-1"), { owner: "PM", due: "2026-12-20", reason: "iPhone の利用者が多く、書き出し直しの手間で投稿をやめる人を減らしたいため。" })
 // 案を数で比べる表(metrics と案の values)の見本も、カタログでだけ足す

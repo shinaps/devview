@@ -616,7 +616,7 @@ function DiffPane({ rows, side, numW, divided, at }: { rows: DiffLine[]; side: "
 
 /**
  * 横に送る枠の、続きのある向き。macOS ではスクロールバーが隠れるので、端をフェードさせて(ScrollFades)、はみ出していることに気づけるようにする。
- * 差分の枠と、列より広い図(マインドマップ・WBS・タイミング図・かんばん)で同じ見せ方にする
+ * 差分の枠と、列より広い図(ガントチャートなど)で同じ見せ方にする
  */
 export function useScrollMore<T extends HTMLElement = HTMLDivElement>() {
   const ref = useRef<T>(null)
@@ -656,7 +656,7 @@ export function ScrollFades({ more, left = 0 }: { more: { left: boolean; right: 
 /** 列より広い中身を横に送る枠。最初の表示は縮めず、はみ出す向きの端をフェードさせる。left は左に留めた列の幅(左のフェードをその右に置く) */
 export function HScroll({ className, left, children }: { className?: string; left?: number; children: ReactNode }) {
   const { ref, more, measure } = useScrollMore()
-  // 中身が描き直されるたびに測り直す(タイミング図の格子のように、中身の幅が変わっても箱の大きさは枠の幅のままで、ResizeObserver が気づかない中身がある)
+  // 中身が描き直されるたびに測り直す(中身の幅が変わっても箱の大きさは枠の幅のままで、ResizeObserver が気づかない中身がある)
   useLayoutEffect(measure)
   return (
     <div className="relative min-w-0">
