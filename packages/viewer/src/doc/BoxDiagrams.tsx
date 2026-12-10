@@ -158,7 +158,17 @@ function GraphCanvas({ laid, hover, setHover }: { laid: GLaid & { g: Graph }; ho
                 ))}
                 {l.labels.map((t, i) => (
                   <text key={i} data-label={t.at} x={t.x + t.w / 2} y={t.y + t.h / 2} textAnchor="middle" dominantBaseline="central" {...HALO} className={cn("text-fine font-semibold", on ? "fill-primary" : "fill-muted-foreground")}>
-                    {t.text}
+                    {/* 変えた多重度は「* → 0..1」と矢印で並べず、前の値を取り消し線で添える(矢印だと、両端の多重度が1か所に並んだように読める) */}
+                    {t.at !== "center" && e.change === "modified" && t.text.includes(" → ") ? (
+                      <>
+                        <tspan data-old-mult className="fill-faint" textDecoration="line-through">
+                          {t.text.split(" → ")[0]}
+                        </tspan>{" "}
+                        {t.text.split(" → ")[1]}
+                      </>
+                    ) : (
+                      t.text
+                    )}
                   </text>
                 ))}
               </g>

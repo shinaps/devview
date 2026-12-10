@@ -3299,6 +3299,9 @@ const checkErLayout = async (shared) => {
     }),
   )
   if (orphans.length) fail(`説明の最後の行に1〜2字だけが落ちる(${orphans.slice(0, 4).join(" / ")})`)
+  // クラス図の変えた多重度は、前の値を取り消し線で添える(「* → 0..1」と矢印で並べると、両端の多重度が1か所に並んだように読める)
+  const multArrow = await page.evaluate(() => [...document.querySelectorAll("main [data-label='tail'], main [data-label='head']")].map((t) => t.textContent).filter((t) => t.includes("→")))
+  if (multArrow.length) fail(`クラス図の多重度の変更が矢印で並ぶ(${multArrow.join(" / ")})`)
   if (!head.tags) fail("列を改名しただけのテーブル(tags)に「変更」のピルが出ない")
   // 端の札(「1」「N」「0..1」)は、ほかの線に切られない(箱の脇の通り道が線の本数に足りないと、札の上を線が走って読めない)
   const cut = await er.evaluate((e) => {
