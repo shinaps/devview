@@ -1,8 +1,8 @@
-// pnpm verify: 型・lint・ビルドを同時に走らせ、そのあとサンプルの check と smoke を通す。
-// 段階ごとにかかった時間を出し、全体が目安の 90 秒を超えたら知らせる(遅くなったことに気づけるように)。
+// pnpm verify: 型・lint・ビルド・サンプルの check を同時に走らせ、そのあと smoke を通す。
+// 段階ごとにかかった時間を出し、全体が目安の 30 秒(空いた機械で)を超えたら知らせる(遅くなったことに気づけるように)。
 import { spawn } from "node:child_process"
 
-const LIMIT = 90
+const LIMIT = 30
 const t0 = performance.now()
 const sec = (t) => ((performance.now() - t) / 1000).toFixed(1)
 
@@ -24,9 +24,8 @@ const run = (label, args) =>
   })
 
 try {
-  // smoke は書き出した HTML を開くので、ビルドのあと
-  await Promise.all([run("typecheck", ["typecheck"]), run("lint", ["lint"]), run("build", ["build"])])
-  await run("check examples", ["check", "examples"])
+  // check はスキーマで確かめるだけでビルドを使わないので一緒に走らせる。smoke は書き出した HTML を開くので、ビルドのあと
+  await Promise.all([run("typecheck", ["typecheck"]), run("lint", ["lint"]), run("build", ["build"]), run("check examples", ["check", "examples"])])
   await run("smoke", ["smoke"])
 } catch {
   console.error(`✗ verify に失敗しました(${sec(t0)}s)`)
@@ -34,4 +33,4 @@ try {
 }
 const total = Number(sec(t0))
 console.log(`✓ verify ${total}s`)
-if (total > LIMIT) console.warn(`注意: verify が ${LIMIT} 秒を超えました。SMOKE_TIME=1 pnpm smoke で遅い所を確かめてください`)
+if (total > LIMIT) console.warn(`注意: verify が ${LIMIT} 秒を超えました。ほかに重い処理が走っていなければ(uptime の負荷)、SMOKE_TIME=1 pnpm smoke で遅い所を確かめてください`)
