@@ -1,6 +1,6 @@
 // 量と木の図(```mindmap・```wbs・```quadrant・```sankey・```pie・```treemap・```radar・```packet・```block)の確かめ。smoke.mjs から呼ぶ。
 // 読み方と check は schema で、描かれ方の性質(ラベルが重ならない・はみ出さない・面積や幅が量に比例する・指を置くと値が出る・検索で引ける)は部品カタログの見本で確かめる
-import { parseDoc, validate } from "../packages/schema/src/index.ts"
+import { parseDoc, sankeyLabel, validate } from "../packages/schema/src/index.ts"
 
 /** 読み方と check: 正しい見本は警告なし、書き間違いは知らせる */
 export function figureSchemaChecks(fail) {
@@ -25,6 +25,12 @@ export function figureSchemaChecks(fail) {
   }
   const s = fig(ok.sankey).figure
   if (s.unit !== "万円" || s.links.length !== 2) fail(`サンキーの見出しの単位・流れの読み方が違う(${JSON.stringify(s)})`)
+  // 「元の節の名前/名前」は同じ名前の別の節(図には / の後ろを出す)。前がどの節でもない「CI/CD」はそのまま
+  const sep = "```sankey\nR | A | 2\nR | B | 2\nA | A/計算 | 1\nB | B/計算 | 1\nR | CI/CD | 1\n```"
+  if (warn(sep)) fail(`元ごとに分けたサンキーの行き先を check が知らせる(${warn(sep)})`)
+  const sepNodes = ["R", "A", "B", "A/計算", "B/計算", "CI/CD"]
+  const shown = sepNodes.map((n) => sankeyLabel(n, sepNodes)).join()
+  if (shown !== "R,A,B,計算,計算,CI/CD") fail(`サンキーの節の出す名前が違う(${shown})`)
   const p = fig(ok.pie).figure
   if (!p.donut || p.unit !== "万円" || p.slices.length !== 2) fail(`割合の見出し・donut の読み方が違う(${JSON.stringify(p)})`)
   const pk = fig(ok.packet).figure.fields.map((x) => `${x.from}-${x.to}`).join()
@@ -42,6 +48,7 @@ export function figureSchemaChecks(fail) {
     ["```pie dount\nA | 1\n```", '"dount" は読めません'],
     ["```sankey\nA | B | 10\nB | A | 5\n```", "輪になります"],
     ["```sankey\nA | B | 10\nB | C | 15\n```", "入る量"],
+    ["```sankey\nR | A | 2\nR | B | 2\nA | 計算 | 1\nB | 計算 | 1\n```", "「A/計算」"],
     ["```treemap\n本番 | 10\n  計算 | 3\n  DB | 2\n```", "合いません"],
     ["```treemap\n本番\n  計算\n```", "量を"],
     ["```quadrant\n横 | 工数 | 小 | 大\nA | 1.4 | 0.2\n```", "0〜1 の外"],
@@ -100,9 +107,19 @@ export async function checkFigures({ browser, base, failures, until }, width) {
       const svg = scrolls ? null : f.querySelector(":scope > div > svg")
       if (svg && box(svg).right > b.right + 0.5) bad.push(`${f.dataset.figure} の図が枠より広い`)
       // 広い列(1280)では、横に送らずに収まる
-      if (scrolls && innerWidth >= 1280 && f.scrollWidth > f.clientWidth + 1) bad.push(`${f.dataset.figure} が広い列でも横にはみ出す(${f.scrollWidth} / ${f.clientWidth}px)`)
+      const sc = f.querySelector("[data-hscroll]")
+      if (scrolls && !sc) bad.push(`${f.dataset.figure} に横に送る枠がない`)
+      if (sc && innerWidth >= 1280 && sc.scrollWidth > sc.clientWidth + 1) bad.push(`${f.dataset.figure} が広い列でも横にはみ出す(${sc.scrollWidth} / ${sc.clientWidth}px)`)
       // SVG の図の文字は、どれも図の中に収まる
       if (svg) bad.push(...inside([...svg.querySelectorAll("text")], svg, `${f.dataset.figure} の文字`))
+    }
+    // 横に送る枠(マインドマップ・WBS・ブロック図・タイミング図・かんばん): はみ出す向きの端だけをフェードさせる(差分の枠と同じ印)。最初は左端なので右だけ
+    for (const sc of art.querySelectorAll("[data-hscroll]")) {
+      const name = sc.closest("[data-figure]")?.dataset.figure ?? (sc.closest("[data-timing]") ? "タイミング図" : sc.closest("[data-kanban]") ? "かんばん" : "?")
+      const fade = (side) => sc.parentElement.querySelector(`:scope > [data-more="${side}"]`)?.classList.contains("opacity-100")
+      const over = sc.scrollWidth > sc.clientWidth + 1
+      if (fade("right") !== over) bad.push(`${name} の右端の続きの印が${over ? "出ない" : "はみ出さないのに出る"}`)
+      if (fade("left")) bad.push(`${name} の左端の続きの印が、左端にいるのに出る`)
     }
     // 象限図: 点のラベルどうし・象限の名前・ほかの点に重ならず、図の中に収まる
     for (const q of art.querySelectorAll('[data-figure="quadrant"]')) {
@@ -113,6 +130,17 @@ export async function checkFigures({ browser, base, failures, until }, width) {
         for (const d of q.querySelectorAll("[data-quadrant-point]"))
           if (d.dataset.quadrantPoint !== l.dataset.quadrantLabel && overlap(box(l), box(d), 0.5)) bad.push(`象限図のラベル「${l.textContent}」が点「${d.dataset.quadrantPoint}」に重なる`)
       if (labels.length !== q.querySelectorAll("[data-quadrant-point]").length) bad.push("象限図の点とラベルの数が合わない")
+      // ラベルは点のある象限の中に置き、区切りの線をまたがない
+      const plot = box(q.querySelector("[data-quadrant-plot]"))
+      const mx = (plot.left + plot.right) / 2
+      const my = (plot.top + plot.bottom) / 2
+      for (const l of labels) {
+        const d = box(q.querySelector(`[data-quadrant-point="${CSS.escape(l.dataset.quadrantLabel)}"]`))
+        const b = box(l)
+        const cx = (d.left + d.right) / 2
+        const cy = (d.top + d.bottom) / 2
+        if ((cx < mx ? b.right > mx : b.left < mx) || (cy < my ? b.bottom > my : b.top < my)) bad.push(`象限図のラベル「${l.textContent}」が点の象限の外に出る`)
+      }
     }
     // 割合: 区切りの角度が量に比例し、6つまで(超えた分は「その他」)、ラベルどうしが重ならない、凡例がある
     for (const p of art.querySelectorAll('[data-figure="pie"]')) {
@@ -187,6 +215,11 @@ export async function checkFigures({ browser, base, failures, until }, width) {
       for (const l of bk.querySelectorAll("[data-block-label]")) for (const n of blocks) if (overlap(box(l), n.b, 0.5)) bad.push(`ブロック図の矢印のラベル「${l.textContent}」がブロック「${n.name}」に重なる`)
       if (bk.querySelectorAll("[data-block-arrow]").length !== 5) bad.push(`ブロック図の矢印が5本ない(${bk.querySelectorAll("[data-block-arrow]").length} 本)`)
     }
+    // 同じ文書のサンキーの節とツリーマップのまとまりは、同じ名前なら同じ色
+    const sankeyFill = new Map([...art.querySelectorAll("[data-sankey-node]")].map((n) => [n.closest("[data-figure]").querySelector(`[data-sankey-label="${CSS.escape(n.dataset.sankeyNode)}"]`)?.textContent.replace(/[\d,.]+万円$/, ""), n.getAttribute("fill")]))
+    const shared = [...art.querySelectorAll("[data-treemap-group]")].filter((g) => sankeyFill.has(g.dataset.treemapGroup))
+    if (!shared.length) bad.push("カタログに、サンキーとツリーマップで同じ名前の区分がない(色をそろえる確かめができない)")
+    for (const g of shared) if (g.getAttribute("stroke") !== sankeyFill.get(g.dataset.treemapGroup)) bad.push(`「${g.dataset.treemapGroup}」の色がサンキー(${sankeyFill.get(g.dataset.treemapGroup)})とツリーマップ(${g.getAttribute("stroke")})で違う`)
     // マインドマップ・WBS: 箱どうしが重ならない。マインドマップの線は、中心以外の箱の数だけある
     for (const m of art.querySelectorAll('[data-figure="mindmap"]')) {
       const nodes = [...m.querySelectorAll("[data-mind-node]")]
@@ -194,6 +227,8 @@ export async function checkFigures({ browser, base, failures, until }, width) {
       if (m.querySelectorAll("[data-mind-edge]").length !== nodes.length - 1) bad.push(`マインドマップの線が箱の数に合わない(線 ${m.querySelectorAll("[data-mind-edge]").length}・箱 ${nodes.length})`)
       const root = box(m.querySelector('[data-mind-id="root"]'))
       if (!nodes.some((n) => box(n).right < root.left) || !nodes.some((n) => box(n).left > root.right)) bad.push("マインドマップの枝が中心の左右に広がらない")
+      // 左の枝も、箱の中の字は左揃え(折り返した行の頭が揃う)
+      for (const n of nodes) if (n.dataset.mindId !== "root" && getComputedStyle(n).textAlign !== "left") bad.push(`マインドマップの「${n.textContent}」の字が左揃えでない`)
     }
     for (const w of art.querySelectorAll('[data-figure="wbs"]')) {
       const nodes = [...w.querySelectorAll("[data-wbs-node]")]

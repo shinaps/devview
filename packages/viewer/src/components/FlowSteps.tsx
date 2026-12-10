@@ -5,10 +5,10 @@ import { OverlayCtx, useOverlayHeight } from "@/lib/overlay"
 import { cn, scrollBehavior, scrollBox } from "@/lib/utils"
 import { backEdges, flowOrder, layerPlan, type Order } from "../lib/layering"
 import { ScopedSpec, useSpecData } from "../lib/store"
-import { ArchCanvas, attachMark, changeMark, condMark, END_MARK, MUST_MARK, PAR_MARK } from "../doc/ArchCanvas"
+import { ArchCanvas, attachMark, changeMark, condMark, END_MARK, MUST_MARK, PAR_MARK, timerMark } from "../doc/ArchCanvas"
 import { AttachMark, viewTitle } from "./ViewModal"
 import { Markdown } from "./Markdown"
-import { CompName, STRUCK } from "./parts"
+import { CompName, STRUCK, TimerTag } from "./parts"
 
 /** 1つの場面を光らせておく最短の時間(等速のとき)。点が線を1回半ほど流れる長さ */
 const STEP_MS = 1800
@@ -85,7 +85,7 @@ function scopeTo(spec: Spec, steps: Flow["steps"], nums: string[]): { spec: Spec
     const label = g.steps
       .map((i) => {
         const s = steps[i]
-        const line = `${nums[i]} ${s.when ? condMark(s.when) : ""}${s.parallel ? PAR_MARK : ""}${s.must ? MUST_MARK : ""}${s.label}${s.change ? changeMark(s.change) : ""}${s.end ? END_MARK : ""}${attachIds(s).map((id) => attachMark(id, viewTitle(spec.views ?? [], id))).join("")}`
+        const line = `${nums[i]} ${s.when ? condMark(s.when) : ""}${s.timer ? timerMark(s.timer) : ""}${s.parallel ? PAR_MARK : ""}${s.must ? MUST_MARK : ""}${s.label}${s.change ? changeMark(s.change) : ""}${s.end ? END_MARK : ""}${attachIds(s).map((id) => attachMark(id, viewTitle(spec.views ?? [], id))).join("")}`
         return s.must && s.say ? `${line}\n${plain(s.say)}` : line
       })
       .join("\n")
@@ -533,6 +533,7 @@ function StepRow({ flow, i, num, brief, cond, hideStory }: { flow: Flow; i: numb
               </span>
             </>
           )}
+          {s.timer && <TimerTag text={s.timer} className="text-fine" />}
           <span className={cn("font-medium text-ink", s.change === "removed" && `text-muted-foreground ${STRUCK}`)}>{s.label}</span>
           {s.type === "async" && <span className="rounded-sm border border-line px-1 text-fine">待たない</span>}
           {/*

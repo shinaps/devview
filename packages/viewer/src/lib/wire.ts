@@ -9,7 +9,8 @@ import type { Pt, Rect } from "./geom"
  */
 /** 箱の辺。-1 が左、1 が右 */
 export type Side = -1 | 1
-export type End = { rect: number; y: number }
+/** side を書いた端は、その辺からだけ出る(ER 図の左右に分けた箱で、片側にしかない列の行は、その列のある側の辺から出す) */
+export type End = { rect: number; y: number; side?: Side }
 export type Wire = { id: string; group: string; from: End; to: End }
 
 /** 升の大きさ。線の間隔の最小になる */
@@ -96,6 +97,7 @@ export function routeWires(rects: Rect[], wires: Wire[], area: Rect, opts: { stu
   // 端ごとに、左右の辺から出る所の升。stubOwner には箱から出るまっすぐな部分の持ち主(端の番号 + 1)を入れる
   const stubOwner = new Int32Array(n)
   const endKey = (e: End) => `${e.rect}:${Math.round(e.y)}`
+  const sidesOf = (e: End): Side[] => (e.side ? [e.side] : [-1, 1])
   const endIds = new Map<string, number>()
   const portCell = (e: End, side: Side) => {
     const r = rects[e.rect]
@@ -113,7 +115,7 @@ export function routeWires(rects: Rect[], wires: Wire[], area: Rect, opts: { stu
       const k = endKey(e)
       if (endIds.has(k)) continue
       endIds.set(k, endIds.size + 1)
-      for (const side of [-1, 1] as Side[]) {
+      for (const side of sidesOf(e)) {
         const c = portCell(e, side)
         if (c < 0) continue
         const j = Math.floor(c / cols), i0 = c % cols
@@ -149,8 +151,8 @@ export function routeWires(rects: Rect[], wires: Wire[], area: Rect, opts: { stu
   const search = (w: Wire, g: number, bound: { i0: number; i1: number; j0: number; j1: number }, own: number[]) => {
     stamp++
     const heap = new Heap()
-    const starts = ([-1, 1] as Side[]).map((s) => ({ s, c: portCell(w.from, s) })).filter((p) => p.c >= 0)
-    const goals = ([-1, 1] as Side[]).map((s) => ({ s, c: portCell(w.to, s) })).filter((p) => p.c >= 0)
+    const starts = sidesOf(w.from).map((s) => ({ s, c: portCell(w.from, s) })).filter((p) => p.c >= 0)
+    const goals = sidesOf(w.to).map((s) => ({ s, c: portCell(w.to, s) })).filter((p) => p.c >= 0)
     if (!starts.length || !goals.length) return null
     const goalAt = new Map(goals.map((p) => [p.c, p.s]))
     const h = (c: number) => {
@@ -237,9 +239,10 @@ export function routeWires(rects: Rect[], wires: Wire[], area: Rect, opts: { stu
     const found = search(w, g, near, own) ?? search(w, g, all, own)
     const px = (r: Rect, s: Side) => (s === 1 ? r.x + r.w : r.x)
     if (!found) {
-      // 道がない(箱で囲まれている): 右の辺どうしをそのまま結ぶ
-      const x = Math.min(area.x + area.w, Math.max(px(a, 1), px(b, 1)) + opts.stub)
-      out.set(w.id, [{ x: px(a, 1), y: w.from.y }, { x, y: w.from.y }, { x, y: w.to.y }, { x: px(b, 1), y: w.to.y }])
+      // 道がない(箱で囲まれている): 右の辺どうし(両端とも左の辺に決まっていれば左の辺どうし)をそのまま結ぶ
+      const s: Side = w.from.side === -1 && w.to.side === -1 ? -1 : 1
+      const x = s === 1 ? Math.min(area.x + area.w, Math.max(px(a, 1), px(b, 1)) + opts.stub) : Math.max(area.x, Math.min(px(a, -1), px(b, -1)) - opts.stub)
+      out.set(w.id, [{ x: px(a, s), y: w.from.y }, { x, y: w.from.y }, { x, y: w.to.y }, { x: px(b, s), y: w.to.y }])
       continue
     }
     // 通った升を記録する(次の線が重ならないように)。箱から出るまっすぐな部分も含める

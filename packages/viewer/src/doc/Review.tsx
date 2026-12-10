@@ -7,7 +7,7 @@ import { useMemo } from "react"
 import { docText, JUMP_EVENT } from "../lib/doc"
 import { REVIEW_LABEL } from "../lib/model"
 import { useSpecData } from "../lib/store"
-import { reveal } from "../lib/utils"
+import { land } from "../lib/land"
 import { Prose } from "../components/Markdown"
 
 const ASPECT_ICON: Record<FocusAspectKind, LucideIcon> = {
@@ -82,8 +82,16 @@ export function ReviewList() {
 /**
  * 照合の件数の要約。文書の題の直下に、書き手が何も書かなくても出す。
  * 件数が末尾の一覧にしかないと、冒頭の「設計どおり」という文と照合の結果が食い違っても気づけないため。
- * 設計と違う・未実装があれば枠ごと目立つ色にし、件数を押すと結果の一覧(```devview review)へ移る
+ * 件数ごとに状態の色(違う=赤・未実装=橙・設計どおり=緑)の地を敷く。枠ごと赤くすると「設計どおり」まで問題に見える。
+ * 0 件の状態は地を敷かない(色が付いた所だけを見れば、何が起きているか分かるように)。件数を押すと結果の一覧(```devview review)のその状態の最初の行へ移る
  */
+const COUNT_TONE: Record<ReviewStatusKind, string> = {
+  diff: "border-err/40 bg-err/10",
+  missing: "border-mod/45 bg-mod/10",
+  ok: "border-new/35 bg-new/8",
+}
+const COUNT_TEXT: Record<ReviewStatusKind, string> = { diff: "font-semibold text-err", missing: "font-semibold text-mod", ok: "text-ink" }
+
 export function ReviewSummary() {
   const { model } = useSpecData()
   const items = model.spec.review?.items ?? []
@@ -94,7 +102,7 @@ export function ReviewSummary() {
   return (
     <p
       data-review-summary={bad ? "problems" : "ok"}
-      className={cn("mt-2.5 flex w-fit flex-wrap items-center gap-x-1 gap-y-1 rounded-lg border px-1.5 py-1 text-sm", bad ? "border-err/40 bg-err/10" : "border-line bg-soft")}
+      className="mt-2.5 flex w-fit flex-wrap items-center gap-x-1.5 gap-y-1.5 text-sm"
     >
       {ReviewStatus.options.map((st) => {
         const n = count(st)
@@ -102,12 +110,12 @@ export function ReviewSummary() {
           <>
             <ReviewMark status={st} />
             <span className="text-muted-foreground">{REVIEW_LABEL[st]}</span>
-            <span data-n className={cn("tabular-nums", n > 0 && PROBLEMS.includes(st) ? "font-semibold text-err" : "text-ink")}>{n}</span>
+            <span data-n className={cn("tabular-nums", n > 0 ? COUNT_TEXT[st] : "text-ink")}>{n}</span>
           </>
         )
-        const cls = "inline-flex items-center gap-1.5 rounded-md px-1.5 py-0.5"
+        const cls = cn("inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5", n > 0 ? COUNT_TONE[st] : "border-line bg-soft")
         return hasList ? (
-          <button key={st} type="button" data-count={st} className={cn(cls, "cursor-pointer hover:bg-hover")} onClick={() => showItem(st)}>
+          <button key={st} type="button" data-count={st} className={cn(cls, "cursor-pointer hover:brightness-95")} onClick={() => showItem(st)}>
             {body}
           </button>
         ) : (
@@ -129,9 +137,7 @@ function showItem(st: ReviewStatusKind) {
   const list = document.querySelector("main article [data-review-list]")
   const el = list?.querySelector(`[data-review-item="${st}"]`) ?? list
   if (!el) return
-  // 画面に入る高さなら真ん中に、入らなければ頭を上端に(長い差分の行の頭が画面の外に出ないように)
-  reveal(el, el.getBoundingClientRect().height < innerHeight * 0.8 ? "center" : "start")
-  el.animate([{ boxShadow: "inset 0 0 0 2px var(--color-primary-ring)" }, { boxShadow: "inset 0 0 0 2px transparent" }], { duration: 1600, easing: "ease-out" })
+  land(el)
   const heads = [...document.querySelectorAll<HTMLElement>("main article [data-heading]")]
   const head = heads.filter((h) => h.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING).at(-1)
   if (head) dispatchEvent(new CustomEvent(JUMP_EVENT, { detail: head.id }))

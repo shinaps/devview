@@ -5,7 +5,6 @@ import { FONT, rem, textWidth, useFontsVersion } from "@/lib/measure"
 import { cn, reveal } from "@/lib/utils"
 import { Expand } from "./Expand"
 import { useSpecData, useUI } from "../lib/store"
-import { storage } from "../lib/storage"
 import { findHeading, jumpToHeading } from "../lib/doc"
 import { inlineChipClass, inlineIdOnly, RefChip, TASK_STATUS, TaskPill, type TaskStatus } from "./parts"
 
@@ -164,7 +163,7 @@ function blocks(lines: string[], o: InlineOpts = {}): ReactNode[] {
                   {inline(x, o)}
                 </li>
               )
-              return <TaskItem key={j} at={`${i}.${j}`} text={task[2]} initial={task[1] !== " "} o={o} />
+              return <TaskItem key={j} text={task[2]} initial={task[1] !== " "} o={o} />
             })}
           </Tag>
         )
@@ -245,11 +244,11 @@ function inline(text: string, opts: InlineOpts = {}): ReactNode {
         tail || head ? (
           <span key={k} className="whitespace-nowrap">
             {head}
-            <InlineRef id={ref.trim()} />
+            <InlineRef id={ref.trim()} cell={opts.cell} />
             {tail}
           </span>
         ) : (
-          <InlineRef key={k} id={ref.trim()} />
+          <InlineRef key={k} id={ref.trim()} cell={opts.cell} />
         ),
       )
       at = m.index + all.length + tail.length
@@ -309,35 +308,16 @@ function DocLink({ href, children }: { href: string; children: ReactNode }) {
 }
 
 /**
- * チェックリストの1項目。押してチェックでき、状態は文書ごとに覚える(読み返したときに、どこまで済んだか分かるように)。
- * 保存先が使えない枠(サンドボックスの iframe)では、そのページを開いている間だけ覚える(storage がそこで切り替える)。
- * 覚えるときの名前は、ブロックの中の位置と項目の文。複数の文書をまとめた HTML でも混ざらないよう、文書の id ごとに分ける
+ * チェックリストの1項目。押してチェックできるが、印はこのページを開いている間だけで、保存しない。
+ * 保存すると、前に訓練で付けた印が開き直しても残り、本番でその手順を済んだものと読んで飛ばす恐れがある
+ * (文書は見せるたびの使い捨てで、続きから再開する用途もない)。開くたびに、文書に書いた [ ] / [x] から始める
  */
-function TaskItem({ at, text, initial, o }: { at: string; text: string; initial: boolean; o: InlineOpts }) {
-  const { model } = useSpecData()
-  const key = `devview:checks:${model.spec.feature.id}`
-  const name = `${at}:${text}`
-  const [done, setDone] = useState(() => {
-    try {
-      const v = (JSON.parse(storage.getItem(key) ?? "{}") as Record<string, boolean>)[name]
-      return typeof v === "boolean" ? v : initial
-    } catch {
-      return initial
-    }
-  })
-  const toggle = (v: boolean) => {
-    setDone(v)
-    try {
-      const all = JSON.parse(storage.getItem(key) ?? "{}") as Record<string, boolean>
-      storage.setItem(key, JSON.stringify({ ...all, [name]: v }))
-    } catch {
-      /* 覚えられなくても、今の表示のチェックは変わる */
-    }
-  }
+function TaskItem({ text, initial, o }: { text: string; initial: boolean; o: InlineOpts }) {
+  const [done, setDone] = useState(initial)
   return (
     <li className="-ml-5 list-none">
       <label className="flex cursor-pointer items-start gap-2">
-        <input type="checkbox" checked={done} onChange={(e) => toggle(e.currentTarget.checked)} className="mt-1.5 size-4 flex-none cursor-pointer accent-primary" />
+        <input type="checkbox" checked={done} onChange={(e) => setDone(e.currentTarget.checked)} className="mt-1.5 size-4 flex-none cursor-pointer accent-primary" />
         <span className={cn(done && "text-muted-foreground")}>{inline(text, o)}</span>
       </label>
     </li>
@@ -402,13 +382,13 @@ function CellCode({ code, tight }: { code: string; tight?: boolean }) {
  * 文の中のチップ。要素なら、部品と同じ行き先のチップ(ホバーで概要、押すと文書の中のその要素へ移る)を、行の高さに収まる細い札で出す。
  * 見るべき所(R-n)は要素ではなく文書の中のカードなので、押すとそのカードまで送る
  */
-function InlineRef({ id }: { id: string }) {
+function InlineRef({ id, cell }: { id: string; cell?: boolean }) {
   const { model } = useSpecData()
   const focus = model.spec.review?.focus.find((f) => f.id === id)
   if (!focus)
     return (
       <span data-inline-ref className="inline">
-        <RefChip id={id} inline />
+        <RefChip id={id} inline wrap={cell} />
       </span>
     )
   return (
@@ -514,6 +494,8 @@ function MdTable({ rows, o }: { rows: string[][]; o: InlineOpts }) {
     // チップは ID ではなく、出る名前(とアイコンの分の空白)で測る。題を出さないチップは ID のまま
     const label = (id: string) => {
       const r = model.refs.get(id.trim())
+      // 図(V-n)のチップは ID ではなく図の題を出すので、題で測る(ID で測ると列が細く配られ、チップが隣の列にはみ出す)
+      if (r?.kind === "view") return `__${r.title ?? id}`
       return r && !inlineIdOnly(r) ? `__${r.label}` : id
     }
     return head.map((_, k) => columnFit([head[k], ...body.map((r) => r[k] ?? "")], body.map((r) => r[k] ?? ""), label))

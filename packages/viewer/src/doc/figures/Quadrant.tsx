@@ -12,9 +12,10 @@ const LABEL_GAP = rem(0.375)
 
 /**
  * 点のラベルを、ほかのラベル・点・象限の名前に重ならない所に置く。点の右・左・上・下・斜めの順に試し、
- * どこもふさがっていれば少しずつ点から離して探す(離れたラベルには点からの細い線を引く)。図の外には出さない
+ * どこもふさがっていれば少しずつ点から離して探す。ラベルは点のある象限の中に置き(区切りの線をまたぐと、どちらの象限の案か読み違える)、
+ * 象限に入らないときだけ図の中に広げる。点の真横に付かなかったラベル(上下・斜め・離れた所)には点からの細い線を引く
  */
-function placeLabels(pts: { x: number; y: number; w: number; h: number }[], area: Box, taken: Box[]) {
+function placeLabels(pts: { x: number; y: number; w: number; h: number; area: Box }[], plot: Box, taken: Box[]) {
   const boxes: Box[] = []
   const dots = pts.map((p) => ({ x: p.x - DOT, y: p.y - DOT, w: DOT * 2, h: DOT * 2 }))
   const out = pts.map((p, i) => {
@@ -29,22 +30,23 @@ function placeLabels(pts: { x: number; y: number; w: number; h: number }[], area
       [p.x - r * 0.7 - p.w, p.y - r * 0.7 - p.h],
       [p.x - r * 0.7 - p.w, p.y + r * 0.7],
     ]
-    const inside = (b: Box) => b.x >= area.x && b.y >= area.y && b.x + b.w <= area.x + area.w && b.y + b.h <= area.y + area.h
+    const within = (b: Box, a: Box) => b.x >= a.x && b.y >= a.y && b.x + b.w <= a.x + a.w && b.y + b.h <= a.y + a.h
     let best: { b: Box; n: number } | undefined
-    for (let r = DOT + LABEL_GAP; r < DOT + LABEL_GAP + rem(8); r += rem(0.5)) {
-      for (const [x, y] of cands(r)) {
-        const b = { x, y, w: p.w, h: p.h }
-        if (!inside(b)) continue
-        const n = [...boxes, ...others, ...taken].filter((o) => hits(b, o)).length
-        if (!n) {
-          boxes.push(b)
-          return { b, far: r > DOT + LABEL_GAP }
+    for (const area of [p.area, plot])
+      for (let r = DOT + LABEL_GAP; r < DOT + LABEL_GAP + rem(8); r += rem(0.5)) {
+        for (const [k, [x, y]] of cands(r).entries()) {
+          const b = { x, y, w: p.w, h: p.h }
+          if (!within(b, area)) continue
+          const n = [...boxes, ...others, ...taken].filter((o) => hits(b, o)).length
+          if (!n) {
+            boxes.push(b)
+            return { b, far: r > DOT + LABEL_GAP || k > 1 }
+          }
+          if (!best || n < best.n) best = { b, n }
         }
-        if (!best || n < best.n) best = { b, n }
       }
-    }
     // どこにも空きがない(点が密集しすぎている)ときは、重なりの一番少ない所に置く
-    const b = best?.b ?? { x: Math.min(p.x + DOT + LABEL_GAP, area.x + area.w - p.w), y: p.y - p.h / 2, w: p.w, h: p.h }
+    const b = best?.b ?? { x: Math.min(p.x + DOT + LABEL_GAP, plot.x + plot.w - p.w), y: p.y - p.h / 2, w: p.w, h: p.h }
     boxes.push(b)
     return { b, far: true }
   })
@@ -89,8 +91,14 @@ export function Quadrant({ f }: { f: Q }) {
     const lines = wrapLabel(p.name, labelMax, FONT.sm, 500)
     return { ...p, lines, cx: X(p.x), cy: Y(p.y), w: linesWidth(lines, FONT.sm, 500), h: lines.length * LINE }
   })
+  // 点のある象限の箱(区切りの線から少し離す)
+  const quad = (p: { x: number; y: number }): Box => {
+    const r = p.x >= 0.5
+    const t = p.y >= 0.5
+    return { x: r ? X(0.5) + 2 : left + 1, y: t ? top + 1 : Y(0.5) + 2, w: plotW / 2 - 3, h: plotH / 2 - 3 }
+  }
   const placed = placeLabels(
-    pts.map((p) => ({ x: p.cx, y: p.cy, w: p.w, h: p.h })),
+    pts.map((p) => ({ x: p.cx, y: p.cy, w: p.w, h: p.h, area: quad(p) })),
     { x: left + 1, y: top + 1, w: plotW - 2, h: plotH - 2 },
     corners.map((c) => c.b),
   )
@@ -105,7 +113,7 @@ export function Quadrant({ f }: { f: Q }) {
           {/* 象限の面。対角の象限どうしを同じ網にして、4つの区切りを網の違いで見せる */}
           <rect x={left} y={top} width={plotW / 2} height={plotH / 2} className="fill-soft" />
           <rect x={left + plotW / 2} y={top + plotH / 2} width={plotW / 2} height={plotH / 2} className="fill-soft" />
-          <rect x={left} y={top} width={plotW} height={plotH} fill="none" className="stroke-line-2" />
+          <rect data-quadrant-plot x={left} y={top} width={plotW} height={plotH} fill="none" className="stroke-line-2" />
           <line x1={X(0.5)} x2={X(0.5)} y1={top} y2={top + plotH} className="stroke-line-2" />
           <line x1={left} x2={left + plotW} y1={Y(0.5)} y2={Y(0.5)} className="stroke-line-2" />
           <text x={left - rem(0.375)} y={top + rem(0.5)} textAnchor="end" dominantBaseline="central" className="fill-faint text-fine">

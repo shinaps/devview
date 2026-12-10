@@ -5,9 +5,10 @@ import "@xyflow/react/dist/style.css"
 import ELK, { type ElkExtendedEdge, type ElkNode } from "elkjs/lib/elk.bundled.js"
 import { IterationCw, Zap } from "lucide-react"
 import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
-import { cn, reveal, scrollBehavior } from "@/lib/utils"
+import { cn, scrollBehavior } from "@/lib/utils"
+import { land } from "../lib/land"
 import { zoneIcon } from "@/lib/cloudIcons"
-import { HAS_TIP, Bubble, CHANGE_BORDER, KindIcon, Pill, ProviderTag, ReviewMark, STRUCK, StatusPill } from "../components/parts"
+import { HAS_TIP, Bubble, CHANGE_BORDER, KindIcon, Pill, ProviderTag, ReviewMark, STRUCK, StatusPill, TimerTag, timerTagWidth } from "../components/parts"
 import { overlap, segRects, type Pt, type Rect } from "../lib/geom"
 import type { Obstacles } from "../lib/place"
 import { ZoomButtons } from "../components/ZoomPane"
@@ -132,7 +133,7 @@ function metricText(m: Metric): { text: string; after: number } {
   return { text, after: b && a ? text.length - a.length : text.length }
 }
 /** 自分自身への手順の行(配置で分けた行): 条件の札・番号とラベルの行・要点の文の行 */
-type LoopLines = { head: string; cond?: string; par?: boolean; change?: ChangeKind; end?: boolean; lines: string[]; note: string[]; attach?: Attached[] }
+type LoopLines = { head: string; cond?: string; timer?: string; par?: boolean; change?: ChangeKind; end?: boolean; lines: string[]; note: string[]; attach?: Attached[] }
 
 /** 削除した部品の置き換え先の行の文字。測る(compSize)のと描く(ReplacedRow)のとで同じ文字にする */
 const replacedLine = (name: string) => `→ ${name}${REPLACED_TAIL}`
@@ -183,8 +184,8 @@ function compSize(c: Spec["components"][number], impacts: string[], review: bool
   const avail = w - chrome - 4
   const name = wrapLines(c.name, FONT.base, 600, avail)
   const tech = wrapLines(c.tech ?? "", FONT.sm, 400, avail)
-  const loopLines: LoopLines[] = loops.map((l, i) => ({ head: l.head, cond: l.cond, par: l.par, change: l.change, end: l.end, attach: l.attach, lines: wrapLines(loopText[i], FONT.sm, 500, w - loopChrome), note: l.note ? wrapLines(l.note, FONT.sm, 400, w - loopChrome) : [] }))
-  const loopH = loopLines.reduce((n, l) => n + rem(0.25) + (l.cond || l.par || l.change || l.end ? LINE.sm : 0) + l.lines.length * LINE.sm + l.note.length * LINE.sm + (l.attach?.length ?? 0) * LINE.sm, 0)
+  const loopLines: LoopLines[] = loops.map((l, i) => ({ head: l.head, cond: l.cond, timer: l.timer, par: l.par, change: l.change, end: l.end, attach: l.attach, lines: wrapLines(loopText[i], FONT.sm, 500, w - loopChrome), note: l.note ? wrapLines(l.note, FONT.sm, 400, w - loopChrome) : [] }))
+  const loopH = loopLines.reduce((n, l) => n + rem(0.25) + (l.cond || l.timer || l.par || l.change || l.end ? LINE.sm : 0) + l.lines.length * LINE.sm + l.note.length * LINE.sm + (l.attach?.length ?? 0) * LINE.sm, 0)
   const attachH = attach.length ? rem(0.25) + attach.length * LINE.sm : 0
   const replaced = replacedBy ? replacedLines(replacedBy, avail) : []
   const repH = replaced.length ? rem(0.25) + replaced.length * LINE.sm : 0
@@ -217,7 +218,7 @@ type CompData = { w: number; h: number; id: string; name: string; tech: string; 
  * 箱の外に出すと部品や線のラベルに重なるので、箱の大きさに含めて測る(compSize)
  */
 /** change は手順の変更の区分(ピルで出す)、end は分岐の枝がこの手順で終わること(「終わり」の札) */
-type Loop = { head: string; label: string; must?: boolean; cond?: string; par?: boolean; note?: string; change?: ChangeKind; end?: boolean; attach?: Attached[] }
+type Loop = { head: string; label: string; must?: boolean; cond?: string; timer?: string; par?: boolean; note?: string; change?: ChangeKind; end?: boolean; attach?: Attached[] }
 type Loops = Map<string, Loop[]>
 /** titleX: 見出し(名前とクラウドの札)の左端のゾーンの中での位置。線の通らない所に置く(placeTitle)。titleLines: 2行に折った見出しの名前(wrapTitle) */
 type ZoneData = { name: string; provider?: Provider; icon?: string; titleX: number; titleLines?: string[] }
@@ -287,29 +288,31 @@ export const changeMark = (kind: ChangeKind) => `\uE002${kind}\uE003`
 /** 分岐の枝がこの手順で終わる印。手順図がラベルの後ろに入れ、描画が「終わり」の札にする(その枝の後に続く手順がないと、図で読めるように) */
 export const END_MARK = "\uE004"
 /** 並列のまとまりの手順の印。手順図が番号の後ろに入れ、描画が「並列」の札にする(同じ番号の -1・-2 が、順に進む手順でなく同時に走る手順だと読めるように) */
-export const PAR_MARK = "\uE008"
+export const PAR_MARK = "\uE00A"
 const PAR_TEXT = "並列"
 /** 手順に添付した図(view)の印。手順図がラベルの後ろに入れ、描画が押せる印(AttachMark)にする。幅を測れるよう題も入れる */
 export const attachMark = (id: string, title: string) => `\uE005${id}\uE007${title}\uE006`
+/** 時刻・時間の条件(「5分たったら」)の印。手順図が番号の後ろに入れ、描画が時計の札(TimerTag)にする */
+export const timerMark = (text: string) => `\uE008${text}\uE009`
 const END_TEXT = "終わり"
-const MARKS = /\uE000([^\uE001]*)\uE001|\uE002(new|modified|removed)\uE003|\uE005([^\uE007]*)\uE007([^\uE006]*)\uE006|\uE004|(\uE008)/g
-type Token = { t: "text"; v: string } | { t: "cond"; v: string } | { t: "change"; v: ChangeKind } | { t: "end" } | { t: "par" } | { t: "attach"; id: string; v: string }
+const MARKS = /\uE000([^\uE001]*)\uE001|\uE002(new|modified|removed)\uE003|\uE005([^\uE007]*)\uE007([^\uE006]*)\uE006|\uE004|\uE008([^\uE009]*)\uE009|(\uE00A)/g
+type Token = { t: "text"; v: string } | { t: "cond"; v: string } | { t: "change"; v: ChangeKind } | { t: "end" } | { t: "par" } | { t: "attach"; id: string; v: string } | { t: "timer"; v: string }
 /** ラベルの行を、文字と札(条件・変更の区分・終わり)に分ける。測る(lineWidth)のと描く(LabelText)のとで同じ分け方にする */
 function tokens(given: string): Token[] {
   // 折り返した手順の行の続きの印(STEP_CONT)は文字にしない。ラベル全体を読み上げるときは、折る前の1行に戻す
-  const text = given.replace(/\n?\uE009/g, "")
+  const text = given.replace(/\n?\uE00B/g, "")
   const out: Token[] = []
   let at = 0
   for (const m of text.matchAll(MARKS)) {
     if (m.index > at) out.push({ t: "text", v: text.slice(at, m.index) })
-    out.push(m[1] !== undefined ? { t: "cond", v: m[1] } : m[2] ? { t: "change", v: m[2] as ChangeKind } : m[3] !== undefined ? { t: "attach", id: m[3], v: m[4] } : m[5] ? { t: "par" } : { t: "end" })
+    out.push(m[5] !== undefined ? { t: "timer", v: m[5] } : m[6] ? { t: "par" } : m[1] !== undefined ? { t: "cond", v: m[1] } : m[2] ? { t: "change", v: m[2] as ChangeKind } : m[3] !== undefined ? { t: "attach", id: m[3], v: m[4] } : { t: "end" })
     at = m.index + m[0].length
   }
   if (at < text.length) out.push({ t: "text", v: text.slice(at) })
   return out
 }
 /** 読み上げ・コピー用に、札の印を文字にする */
-export const markText = (text: string) => tokens(text).map((k) => (k.t === "text" ? k.v : k.t === "cond" ? `(${k.v}) ` : k.t === "change" ? ` (この手順は${CHANGE_LABEL[k.v]})` : k.t === "attach" ? ` (図: ${k.v})` : k.t === "par" ? `(${PAR_TEXT}) ` : ` (${END_TEXT})`)).join("")
+export const markText = (text: string) => tokens(text).map((k) => (k.t === "text" ? k.v : k.t === "cond" ? `(${k.v}) ` : k.t === "change" ? ` (この手順は${CHANGE_LABEL[k.v]})` : k.t === "attach" ? ` (図: ${k.v})` : k.t === "timer" ? `(${k.v}) ` : k.t === "par" ? `(${PAR_TEXT}) ` : ` (${END_TEXT})`)).join("")
 /** 札の左右の余白(px-1)と後ろの間(mr-1) */
 const COND_PAD = rem(0.75)
 /** ラベルの後ろのピル・終わりの札の左右の余白(px-1)・前の間(ml-1)・縁(1px ずつ) */
@@ -319,7 +322,7 @@ const lineWidth = (text: string) =>
   tokens(text).reduce(
     (n, k) =>
       n +
-      (k.t === "text" ? textWidth(k.v, FONT.fine, 500) : k.t === "cond" ? textWidth(k.v, FONT.fine, 600) + COND_PAD : k.t === "par" ? textWidth(PAR_TEXT, FONT.fine, 600) + COND_PAD + 2 : k.t === "attach" ? attachWidth(k.v) + rem(0.25) : textWidth(k.t === "change" ? CHANGE_LABEL[k.v] : END_TEXT, FONT.fine, 600) + PILL_PAD),
+      (k.t === "text" ? textWidth(k.v, FONT.fine, 500) : k.t === "cond" ? textWidth(k.v, FONT.fine, 600) + COND_PAD : k.t === "attach" ? attachWidth(k.v) + rem(0.25) : k.t === "timer" ? timerTagWidth(k.v, FONT.fine) + rem(0.25) : k.t === "par" ? textWidth(PAR_TEXT, FONT.fine, 600) + COND_PAD + 2 : textWidth(k.t === "change" ? CHANGE_LABEL[k.v] : END_TEXT, FONT.fine, 600) + PILL_PAD),
     0,
   )
 /** 添付した図の印(AttachMark)の幅: アイコン(size-3)と間(gap-1)・題・左右の余白と縁 */
@@ -334,7 +337,7 @@ const NOTE_MIN = rem(16)
  * 手順の行を折り返した続きの行の頭に付ける印。要点の文の行(細い字)と分け、手順の行と同じ太さで描く。
  * 配置の前に capSteps が入れるので、測る(labelLines)のと描く(ElkEdge)のとで同じ行になる
  */
-const STEP_CONT = "\uE009"
+const STEP_CONT = "\uE00B"
 /** 手順の行か、その折り返しの続きか(要点の文の行でないか) */
 const stepLine = (l: string) => STEP_HEAD.test(l) || l.startsWith(STEP_CONT)
 /**
@@ -1204,12 +1207,13 @@ function LoopRow({ loop, on, must }: { loop: LoopLines; on: boolean; must: boole
   return (
     <span data-loop={loop.head} data-on={on || undefined} data-must={must || undefined} data-cond={loop.cond || undefined} className={cn("mt-1 grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-1 text-sm font-medium", on ? "text-primary" : "text-ink")}>
       {/* 分岐の枝の条件の札は、番号の行の上に1行で置く(compSize で1行分を足してある) */}
-      {(loop.cond || loop.par || loop.change || loop.end) && (
+      {(loop.cond || loop.timer || loop.par || loop.change || loop.end) && (
         <span className="col-start-2 flex items-center justify-self-start">
           {loop.cond && <CondTag>{loop.cond}</CondTag>}
-          {loop.par && <ParTag className={cn(loop.cond && "ml-1")} />}
-          {loop.change && <Pill change={loop.change} className={cn("h-auto px-1", loop.cond && "ml-1")} />}
-          {loop.end && <EndTag className={cn((loop.cond || loop.change) && "ml-1")} />}
+          {loop.timer && <TimerTag text={loop.timer} className={cn(loop.cond && "ml-1")} />}
+          {loop.par && <ParTag className={cn((loop.cond || loop.timer) && "ml-1")} />}
+          {loop.change && <Pill change={loop.change} className={cn("h-auto px-1", (loop.cond || loop.timer || loop.par) && "ml-1")} />}
+          {loop.end && <EndTag className={cn((loop.cond || loop.timer || loop.par || loop.change) && "ml-1")} />}
         </span>
       )}
       <IterationCw strokeWidth={2.25} className="col-start-1 mt-0.5 size-4 flex-none text-primary" aria-label="自分自身への手順" />
@@ -1523,6 +1527,8 @@ function LabelText({ text }: { text: string }) {
       <AttachMark key={i} id={k.id} title={k.v} className="ml-1" />
     ) : k.t === "par" ? (
       <ParTag key={i} className="mr-1 align-[0.5px] leading-[1.15]" />
+    ) : k.t === "timer" ? (
+      <TimerTag key={i} text={k.v} className="mr-1 align-[0.5px] leading-[1.15]" />
     ) : (
       <EndTag key={i} className="ml-1 align-[0.5px] leading-[1.15]" />
     ),
@@ -1584,7 +1590,7 @@ const mid = (pts: Pt[]) => pts[Math.floor(pts.length / 2)] ?? { x: 0, y: 0 }
 /** nums は手順ごとに図に出す番号(「⑤」、分岐の枝は「⑤a」)。長い流れを区切って描くとき、続きの図でも番号を通しで振る */
 /** 自分自身への手順は、must の印・分岐の条件(when)・要点の文(note)をその部品の箱の中の行に書く */
 /** 自分自身への手順の change(ピル)・end(終わりの札)も箱の中の行に書く。線に載る手順は、手順図の側でラベルに印を入れてある。tip はラベルにホバーしたときに出す説明 */
-type Route = { steps: { from: string; to: string; label: string; type?: string; must?: boolean; when?: string; parallel?: boolean; note?: string; change?: ChangeKind; end?: boolean; tip?: string; attach?: string[] }[]; nums: string[]; edges?: (number | undefined)[]; active?: number[]; bubble?: { step: number; content: ReactNode }; order?: Order }
+type Route = { steps: { from: string; to: string; label: string; type?: string; must?: boolean; when?: string; timer?: string; parallel?: boolean; note?: string; change?: ChangeKind; end?: boolean; tip?: string; attach?: string[] }[]; nums: string[]; edges?: (number | undefined)[]; active?: number[]; bubble?: { step: number; content: ReactNode }; order?: Order }
 /** order は続きの手順図で、流れ全体で決めた部品の段と並び(flowOrder)。あれば図ごとの層の決め方より優先する */
 
 /**
@@ -1657,7 +1663,7 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
   const hlGiven = given_hl?.join(" ") ?? ""
   const routeKey = route ? `${route.nums.join(",")}|${route.steps.map((x, j) => `${x.from}>${x.to}:${x.type ?? ""}:${x.must ? "!" : ""}:${route.edges?.[j] ?? ""}`).join(" ")}|${route.active?.join(",") ?? ""}` : ""
   // 自分自身への手順は部品の箱の中に行で描くので、箱の大きさ(配置)に関わる。手順が変わったときだけ配置し直す
-  const loopKey = route ? JSON.stringify(route.steps.flatMap((x, j) => (x.from === x.to ? [[x.from, { head: route.nums[j], label: x.label, must: x.must, cond: x.when, par: x.parallel, note: x.note, change: x.change, end: x.end, attach: x.attach?.map((id) => ({ id, title: viewTitle(spec.views ?? [], id) })) } satisfies Loop]] : []))) : "[]"
+  const loopKey = route ? JSON.stringify(route.steps.flatMap((x, j) => (x.from === x.to ? [[x.from, { head: route.nums[j], label: x.label, must: x.must, cond: x.when, timer: x.timer, par: x.parallel, note: x.note, change: x.change, end: x.end, attach: x.attach?.map((id) => ({ id, title: viewTitle(spec.views ?? [], id) })) } satisfies Loop]] : []))) : "[]"
   const loops = useMemo(() => {
     const m: Loops = new Map()
     for (const [id, l] of JSON.parse(loopKey) as [string, Loop][]) m.set(id, [...(m.get(id) ?? []), l])
@@ -1947,8 +1953,7 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
           void rf.setCenter(at.x + (n.width ?? NW) / 2, at.y + (n.height ?? NH) / 2, { zoom: rf.getZoom(), duration: 300 })
         }
       }
-      requestAnimationFrame(() => reveal(el, "center"))
-      el.animate([{ boxShadow: "0 0 0 3px var(--color-primary-ring)" }, { boxShadow: "0 0 0 3px transparent" }], { duration: 1600, easing: "ease-out" })
+      requestAnimationFrame(() => land(el))
     },
     [rf],
   )

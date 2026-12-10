@@ -391,7 +391,17 @@ export function laneWarnings(b: LaneBlock): LaneWarning[] {
       if (t.badStatus) row(t.k, `状態「${t.badStatus}」は読めません(書けるのは 済み / 作業中 / 未着手 / 遅れ。done / active / crit も読みます)`)
       if (t.milestone && t.end) row(t.k, `マイルストーン「${t.name}」は1日の印なので、期間「${t.end}」は描きません。期間のある作業なら ◆ を外してください`)
     })
-    ganttSchedule(b.gantt).problems.forEach((p) => row(p.k, p.message))
+    const sched = ganttSchedule(b.gantt)
+    sched.problems.forEach((p) => row(p.k, p.message))
+    // 今日の線を書くと、済みでないのに終わりの日が過ぎた作業は遅れとして描く。書き手は「作業中」と書いたので、描かれ方が違うことを知らせる
+    b.gantt.tasks.forEach((t, i) => {
+      const s = sched.spans[i]
+      if (!s || t.status === "late" || ganttShown(t, s, sched.today) !== "late") return
+      const d = new Date(s.to - DAY)
+      const end = `${d.getUTCMonth() + 1}月${d.getUTCDate()}日`
+      const word = t.status === "active" ? "作業中" : "未着手"
+      row(t.k, `「${t.name}」は${word}ですが、終わりの日(${end})が今日(${b.gantt.today})より前なので、遅れとして描きます。済んだなら「済み」に、延びたなら終わりの日を直してください`)
+    })
   }
   if (b.type === "journey") {
     if (!b.journey.steps.length) out.push({ path: at, message: "```journey の中に「section 段階」と「行動 | 満足度(1〜5) | 人」の行を書いてください" })

@@ -96,7 +96,7 @@ spec.flows.push({
 })
 // 並列の手順(parallel)の見本も、カタログでだけ足す。写真を消すとき、原本と行を同時に消し、両方が済んでから返す
 spec.flows.push({
-  id: "F-12",
+  id: "F-13",
   title: "写真を消す",
   participants: ["web", "api", "files", "db"],
   steps: [
@@ -182,11 +182,41 @@ spec.flows.push({
     { from: "api", to: "db", label: "古い列 name を消す", attach: "V-3", say: "前の版がすべて止まってから消します。" },
   ],
 })
+// 時刻・時間の条件(timer)の見本も、カタログでだけ足す。時刻で起動する手順・待ってからやり直す自分自身への手順・待ってから進むアクティビティ図の線
+spec.flows.push({
+  id: "F-12",
+  title: "送りかけの写真を片付ける",
+  participants: ["api", "db", "files"],
+  steps: [
+    { from: "api", to: "db", label: "期限切れの送りかけを探す", timer: "毎日 03:00" },
+    { from: "api", to: "files", label: "送りかけの写真を消す" },
+    { from: "api", to: "api", label: "消せなかった分をやり直す", timer: "5分たったら" },
+  ],
+})
+spec.activities.push({
+  id: "payment-wait",
+  lanes: [{ id: "order", name: "注文サービス" }],
+  nodes: [
+    { id: "s", kind: "start", lane: "order" },
+    { id: "wait", kind: "decision", label: "支払いを待つ", lane: "order" },
+    { id: "ship", label: "発送を頼む", lane: "order" },
+    { id: "cancel", label: "注文を取り消す", lane: "order" },
+    { id: "e", kind: "end", lane: "order" },
+  ],
+  edges: [
+    { from: "s", to: "wait" },
+    { from: "wait", to: "ship", label: "支払われた" },
+    { from: "wait", to: "cancel", timer: "30分たったら" },
+    { from: "ship", to: "e" },
+    { from: "cancel", to: "e" },
+  ],
+})
 const stageUsers = (cols: object[]) => [{ store: "db", name: "users", columns: [{ name: "id", type: "TEXT", key: "PK" }, ...cols] }]
 spec.views = [
   { id: "V-1", title: "段階1 列を足す", tables: stageUsers([{ name: "name", type: "TEXT" }, { name: "display_name", type: "TEXT", null: true, change: "new", desc: "新しい表示名。まだ空。" }]) },
-  { id: "V-2", title: "段階2 両方に書く", tables: stageUsers([{ name: "name", type: "TEXT", desc: "前の版のために書き続ける。" }, { name: "display_name", type: "TEXT", change: "modified", before: { null: true }, desc: "埋め終えたので NOT NULL にする。" }]) },
-  { id: "V-3", title: "段階3 古い列を消す", tables: stageUsers([{ name: "name", type: "TEXT", change: "removed" }, { name: "display_name", type: "TEXT" }]) },
+  // 2段階目からは前の図を元に(base)、変わる列だけを書く
+  { id: "V-2", title: "段階2 両方に書く", base: "V-1", tables: [{ name: "users", columns: [{ name: "name", desc: "前の版のために書き続ける。" }, { name: "display_name", null: false, desc: "埋め終えたので NOT NULL にする。" }] }] },
+  { id: "V-3", title: "段階3 古い列を消す", base: "V-2", tables: [{ name: "users", columns: [{ name: "name", change: "removed" }] }] },
 ]
 // 箱と線の図の箱に添付した図(V-11 から。上の段階の図と ID が重ならないように付けてある)
 spec.views.push(...boxes.views)

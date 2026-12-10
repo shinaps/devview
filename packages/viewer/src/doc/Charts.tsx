@@ -736,8 +736,11 @@ function marginText(v: number, l: { value: number; side?: "above" | "below" }, u
  * 開始・途中の合計・最後の合計の棒は、増減と取り違えない灰色
  */
 const WF = { up: "var(--color-series-2)", down: "var(--color-series-1)", level: "var(--color-faint)" }
-/** 棒1本の取り分の最小の幅。これより狭い枠では横に送る(項目の名前と値のラベルが隣と重ならないように) */
-const WF_SLOT = rem(5.5)
+/**
+ * 棒1本の取り分の最小の幅。これより狭い枠では横に送る(項目の名前と値のラベルが隣と重ならないように)。
+ * 本文の列(1280px の画面で約 690px)に8本ほどの内訳が横に送らずに入る幅にする。名前は語の切れ目で折るので、5文字ほどの語が1行に入れば足りる
+ */
+const WF_SLOT = rem(4.5)
 const signed = (v: number) => (v > 0 ? `+${fmt(v)}` : v < 0 ? `−${fmt(-v)}` : "±0")
 
 /**
@@ -763,13 +766,16 @@ function Waterfall({ chart }: { chart: Chart }) {
   const ys = ticks(Math.min(0, ...bars.flatMap((b) => [b.from, b.to])), Math.max(0, ...bars.flatMap((b) => [b.from, b.to])))
   const lo = ys[0]
   const hi = ys[ys.length - 1]
-  const left = Math.max(BASE.left, ...ys.map((v) => cssWidth(fmt(v), FONT.fine, 400, true) + rem(0.5) + 4))
-  const right = BASE.right
+  // 左右の余白は目盛りの数の幅と、端の棒の値のラベルが枠に掛からない分だけにする(時系列グラフの余白のままだと、本文の列で棒の取り分が狭まり、項目の名前が語の途中で折れる)
+  const left = Math.max(rem(2), ...ys.map((v) => cssWidth(fmt(v), FONT.fine, 400, true) + rem(0.5) + 4))
+  const right = rem(0.25)
   const M = { top: BASE.top, bottom: rem(0.75) }
   // 大きく見るオーバーレイでは、ダイアログの高さに合わせて伸ばす(凡例・項目の名前の行と枠の余白の分を引く)。文書の中の高さより低くはしない
   const plotH = Math.max(H - BASE.top - BASE.bottom, overlay === null ? 0 : overlay - rem(1.5) - rem(1.75) - rem(3.5) - M.top - M.bottom)
   const h = M.top + plotH + M.bottom
   const y = (v: number) => M.top + (1 - (v - lo) / (hi - lo || 1)) * plotH
+  // 値のラベル(「+1,234」など)が隣と重ならない幅は、取り分の最小の幅より狭くしない
+  const slotMin = Math.max(WF_SLOT, ...bars.map((b) => cssWidth(b.kind === "delta" ? signed(b.value) : fmt(b.value), FONT.sm, 500, true) + rem(0.75)))
   const slot = (W - left - right) / n
   const bw = Math.min(slot * 0.62, rem(4.5))
   const cx = (i: number) => left + slot * (i + 0.5)
@@ -778,7 +784,7 @@ function Waterfall({ chart }: { chart: Chart }) {
   const fill = (b: (typeof bars)[number]) => (b.kind === "level" ? WF.level : b.value >= 0 ? WF.up : WF.down)
   return (
     <figure data-waterfall className="overflow-x-auto rounded-xl border border-line bg-panel px-4 pt-3 pb-2">
-      <div ref={box} className="flex flex-col gap-1" style={{ minWidth: left + right + n * WF_SLOT }}>
+      <div ref={box} className="flex flex-col gap-1" style={{ minWidth: left + right + n * slotMin }}>
         <div data-chart-legend className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
           <span className="font-medium">{chart.series[0]}</span>
           {ups && (
@@ -834,7 +840,7 @@ function Waterfall({ chart }: { chart: Chart }) {
         {/* 項目の名前は、棒と同じ取り分で並べて棒の真下に置く。長い名前は取り分の中で語の切れ目で折る */}
         <div className="flex pb-1 text-sm text-ink [word-break:auto-phrase]" style={{ paddingLeft: left, paddingRight: right }}>
           {bars.map((b, i) => (
-            <div key={i} data-wf-label className={cn("min-w-0 flex-1 basis-0 px-1 text-center leading-snug", b.kind === "level" && "font-medium")}>
+            <div key={i} data-wf-label className={cn("min-w-0 flex-1 basis-0 text-center leading-snug wrap-break-word", b.kind === "level" && "font-medium")}>
               {b.label}
             </div>
           ))}

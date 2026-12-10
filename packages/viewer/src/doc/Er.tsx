@@ -1,7 +1,7 @@
 import { columnKeys, columnRef, indexColumn, primaryKey, type ChangeKind, type Column, type IndexDef, type Table } from "@shinaps/devview-schema"
 import { Clock, Database } from "lucide-react"
 import { Fragment, useRef, useState } from "react"
-import { Change, CHANGE_BORDER, DIFF_BG, DIFF_NUM, inlineIdOnly, KindIcon, STRUCK } from "../components/parts"
+import { Change, CHANGE_BORDER, DIFF_BG, DIFF_NUM, inlineIdOnly, KindIcon, StatesMark, statesMarkWidth, STRUCK } from "../components/parts"
 import { Prose } from "../components/Markdown"
 import { IndexColumns } from "./Data"
 import { useFitLayout, ZoomPane } from "../components/ZoomPane"
@@ -12,7 +12,7 @@ import { roundedPath } from "../lib/path"
 import type { Pt, Rect } from "../lib/geom"
 import { useSpecData } from "../lib/store"
 import { cn } from "../lib/utils"
-import { routeWires, type Wire } from "../lib/wire"
+import { routeWires, type Side, type Wire } from "../lib/wire"
 
 /** 箱の寸法(rem から取る)。見出しの行・列の行の高さと、左右の余白・列の間 */
 const HEAD = rem(2.75)
@@ -54,7 +54,17 @@ type Split = { half: number; keyW: number; nameW: number; typeW: number }
 type Box = { t: Table; x: number; y: number; w: number; h: number; keyW: number; nameW: number; info: number; tops: number[]; descX: number; split?: Split }
 type Laid = { width: number; height: number; boxes: Map<string, Box>; lines: Map<string, Pt[]> }
 /** 1本の線の両端。a が親(参照される側)のテーブルと、線のつく高さ(箱の上から)、b が子(外部キーの側) */
-type Tie = { id: string; group: string; a: string; ay: number; b: string; by: number }
+type Tie = { id: string; group: string; a: string; ay: number; b: string; by: number; aSide?: Side; bSide?: Side }
+
+/**
+ * 左右に分けた箱で、片側にしかない列の行から出る線の辺。新規の列は変更後(右)の辺、削除の列と参照先を変えた前の線は変更前(左)の辺。
+ * 反対側の辺から出すと、その側の空き行から線が出て、ない列の関係に見える。両側にある列はどちらの辺でもよい
+ */
+function splitSide(t: Table, col: Column | undefined, before = false): Side | undefined {
+  if (!col || !isSplit(t)) return undefined
+  if (before || col.change === "removed") return -1
+  return col.change === "new" ? 1 : undefined
+}
 
 /**
  * 描く列(入れ子は ER 図では出さない)と、外部キーから読む関係。参照先が描くテーブルにない線は引かない。
@@ -107,18 +117,22 @@ const def = (c: Pick<Column, "name" | "type" | "key" | "ref" | "null">): Def => 
 })
 /** 変更前の定義。before に書いた属性だけ差し替える(書いていない属性は変わっていない)。名前を変えた列は前の名前(renamedFrom)で出す */
 const beforeDef = (c: Column) => def({ ...c, ...c.before, name: c.renamedFrom ?? c.before?.name ?? c.name })
-type Kind = "-" | "+" | " "
+/** 行の印。`~` は両側にある列の変更(型・NULL・名前など)で、削除と追加の組に見えないよう両側を橙にする(クラス図の変更の印と同じ) */
+type Kind = "-" | "+" | "~" | " "
 /** 名前を変えた列(変更前の名前が今と違う)。左右の箱では、変更後の側の名前の横に前の名前を出す */
 const renamedCol = (c: Column) => c.change === "modified" && !!c.renamedFrom && c.renamedFrom !== c.name
 const renamedText = (c: Column) => `← ${c.renamedFrom}`
 /** 名前と前の名前の間 */
 const RENAMED_GAP = rem(0.375)
-/** 列の行の左右。同じ列は同じ行に、片側にしかない列の反対側は空き行にする(ファイルの差分の左右表示と同じ) */
+/** 列名と、状態遷移図へ移る札の間(ml-1.5) */
+const MARK_GAP = rem(0.375)
+/** 列の行の左右。同じ列は同じ行に、片側にしかない列の反対側は空き行にする(ファイルの差分の左右表示と同じ)。両側にあって定義が違う列は変更の行 */
 function sides(c: Column, table?: Table["change"]) {
   const left = table === "new" || c.change === "new" ? undefined : c.change === "modified" ? beforeDef(c) : def(c)
   const right = table === "removed" || c.change === "removed" ? undefined : def(c)
   const same = left && right && (["keys", "name", "type", "ref"] as const).every((a) => left[a] === right[a])
-  return { left, right, kind: (same ? { left: " ", right: " " } : { left: "-", right: "+" }) as { left: Kind; right: Kind } }
+  const kind = (k: Kind) => (same ? " " : left && right ? "~" : k)
+  return { left, right, kind: { left: kind("-"), right: kind("+") } }
 }
 
 const keysOf = (c: Column) => [...columnKeys(c), ...(columnRef(c) ? ["FK"] : [])]
@@ -154,7 +168,7 @@ const rowCenter = (i: number, tops: number[]) => (i < 0 ? HEAD / 2 : tops[i] + R
  * 1つのテーブルに入る線は列の行ごとに分かれ、同じ親の列から出る線だけが幹を共有する。
  * 層に分けて並べる配置(ELK)は使わない: つながりの深さだけ段が増えて縦1列に伸び、層をまたぐ線が図の外周を回るため
  */
-async function layout(tables: Table[], rels: Rel[], aim: Aim, stores: Map<string, string>, plain: (text: string) => string): Promise<Laid> {
+async function layout(tables: Table[], rels: Rel[], aim: Aim, stores: Map<string, string>, plain: (text: string) => string, states: Set<string>): Promise<Laid> {
   // 説明の高さを測るので、文字の形が決まってから並べる
   await document.fonts?.ready
   const sizes = new Map(
@@ -181,6 +195,8 @@ async function layout(tables: Table[], rels: Rel[], aim: Aim, stores: Map<string
           ...defs.map((d) => textWidth(d.name, FONT.sm, 500, true) + rem(0.25)),
           // 名前を変えた列は、今の側の名前の横に前の名前(← is_confirmed)を出すので、その分も入れる
           ...t.columns.filter(renamedCol).map((c) => textWidth(c.name, FONT.sm, 500, true) + RENAMED_GAP + textWidth(renamedText(c), FONT.fine, 400, true) + rem(0.25)),
+          // 状態遷移図へ移る札は、今の側の名前の後ろに出す
+          ...t.columns.filter((c) => states.has(`${t.name}.${c.name}`)).map((c) => textWidth(c.name, FONT.sm, 500, true) + MARK_GAP + statesMarkWidth() + rem(0.25)),
         )
         const typeW = Math.max(0, ...defs.map((d) => textWidth(d.type, FONT.sm, 400, true) + rem(0.5)))
         const half = Math.ceil(MARK + (keyW ? keyW + GAP : 0) + nameW + GAP + typeW + PAD)
@@ -193,7 +209,7 @@ async function layout(tables: Table[], rels: Rel[], aim: Aim, stores: Map<string
       } else {
         const composite = primaryKey(t).length > 1
         keyW = Math.max(0, ...t.columns.map((c) => (keysOf(c).length ? textWidth(keysOf(c).map((k) => keyLabel(k, composite)).join(" "), FONT.fine, 600, true) : 0)))
-        nameW = Math.max(0, ...t.columns.map((c) => textWidth(c.name, FONT.sm, 500, true)))
+        nameW = Math.max(0, ...t.columns.map((c) => textWidth(c.name, FONT.sm, 500, true) + (states.has(`${t.name}.${c.name}`) ? MARK_GAP + statesMarkWidth() : 0)))
         const typeW = Math.max(0, ...t.columns.map((c) => textWidth(c.type + (c.null ? " NULL" : ""), FONT.sm, 400, true)))
         descX = PAD + (keyW ? keyW + GAP : 0)
         const body = descX + nameW + GAP + typeW + PAD
@@ -225,15 +241,18 @@ async function layout(tables: Table[], rels: Rel[], aim: Aim, stores: Map<string
   const ties: Tie[] = rels.map((r) => {
     const ti = targetIndex(byName.get(r.to)!, r.toCol)
     const shift = twice.has(`${r.from}.${r.fromCol}`) ? (r.change === "removed" ? -TWIN : TWIN) : 0
-    return { id: r.id, group: `${r.to}:${ti}`, a: r.to, ay: rowCenter(ti, sizes.get(r.to)!.tops), b: r.from, by: rowCenter(rowOf(r), sizes.get(r.from)!.tops) + shift }
+    const [to, from] = [byName.get(r.to)!, byName.get(r.from)!]
+    const aSide = splitSide(to, to.columns[ti])
+    const bSide = splitSide(from, from.columns[rowOf(r)], r.id.endsWith("~before"))
+    return { id: r.id, group: `${r.to}:${ti}`, a: r.to, ay: rowCenter(ti, sizes.get(r.to)!.tops), b: r.from, by: rowCenter(rowOf(r), sizes.get(r.from)!.tops) + shift, aSide, bSide }
   })
   const route = (pos: Map<string, Pt>) => {
     const names = [...pos.keys()]
     const rects: Rect[] = names.map((n) => ({ ...pos.get(n)!, w: sizes.get(n)!.w, h: sizes.get(n)!.h }))
     const at = new Map(names.map((n, i) => [n, i]))
     const wires: Wire[] = ties.map((t) => {
-      const end = (name: string, y: number) => ({ rect: at.get(name)!, y: pos.get(name)!.y + y })
-      return { id: t.id, group: t.group, from: end(t.a, t.ay), to: end(t.b, t.by) }
+      const end = (name: string, y: number, side?: Side) => ({ rect: at.get(name)!, y: pos.get(name)!.y + y, side })
+      return { id: t.id, group: t.group, from: end(t.a, t.ay, t.aSide), to: end(t.b, t.by, t.bSide) }
     })
     // 揃った線(両端が同じ高さ)を先に引き、ほかの線に道をふさがれずに水平の直線で引けるようにする。
     // 残りは近いテーブルどうしの線から引く(先に引いた線ほど短い道を取れるので、短く引ける線に譲る)。同じ親から出る線は続けて引き、幹を共有させる
@@ -645,8 +664,9 @@ function TableBox({ b, dim, onHover }: { b: Box; dim: boolean; onHover: (on: boo
                   {keysOf(c).map((k) => keyLabel(k, composite)).join(" ")}
                 </span>
               )}
-              <span className="flex flex-none items-center gap-1.5" style={{ width: b.nameW }}>
+              <span className="flex flex-none items-center" style={{ width: b.nameW, gap: MARK_GAP }}>
                 <span className="text-sm font-medium text-ink">{c.name}</span>
+                {model.stateColumns.has(`${t.name}.${c.name}`) && <StatesMark column={`${t.name}.${c.name}`} />}
               </span>
               <span className="flex-none text-sm text-muted-foreground">
                 {c.type}
@@ -662,13 +682,14 @@ function TableBox({ b, dim, onHover }: { b: Box; dim: boolean; onHover: (on: boo
 }
 
 /** 変わった語を強調する色。行の地より濃くして、ファイルの差分の単語の強調と同じ見え方にする */
-const WORD = { "-": "rounded-sm bg-err/25 px-0.5", "+": "rounded-sm bg-new/25 px-0.5", " ": "" }
+const WORD = { "-": "rounded-sm bg-err/25 px-0.5", "+": "rounded-sm bg-new/25 px-0.5", "~": "rounded-sm bg-mod/25 px-0.5", " ": "" }
 
 /**
- * 左右に分けた箱の列の行。左が変更前、右が変更後で、ファイルの差分の左右表示と同じ色と印で描く。
+ * 左右に分けた箱の列の行。左が変更前、右が変更後で、片側だけの列はファイルの差分の左右表示と同じ色と印(−/+)、両側にある変更の列は橙と ~ で描く。
  * 変更の列では、反対側の同じ属性にない語だけを強調する(索引を足しただけなら IDX だけ、型を変えたなら型だけ)
  */
 function SplitRows({ t, s, descX }: { t: Table; s: Split; descX: number }) {
+  const marked = useSpecData().model.stateColumns
   const composite = { before: compositeBefore(t), after: primaryKey(t).length > 1 }
   const half = (c: Column, side: "before" | "after", d: Def | undefined, other: Def | undefined, kind: Kind, desc: boolean) => {
     const row = c.name
@@ -690,7 +711,7 @@ function SplitRows({ t, s, descX }: { t: Table; s: Split; descX: number }) {
       })
     }
     return (
-      <div data-cell={`${side}:${row}`} className={cn("h-full", DIFF_BG[kind], side === "after" && "border-l border-line")} style={{ width: s.half }}>
+      <div data-cell={`${side}:${row}`} data-kind={kind} className={cn("h-full", DIFF_BG[kind], side === "after" && "border-l border-line")} style={{ width: s.half }}>
         <div className="flex items-center whitespace-pre" style={{ height: ROW, gap: GAP, paddingRight: PAD }}>
           <span aria-hidden="true" className={cn("flex-none text-center select-none", DIFF_NUM[kind])} style={{ width: MARK, marginRight: -GAP }}>
             {kind === " " ? "" : kind}
@@ -713,6 +734,7 @@ function SplitRows({ t, s, descX }: { t: Table; s: Split; descX: number }) {
                 {renamedText(c)}
               </span>
             )}
+            {side === "after" && marked.has(`${t.name}.${c.name}`) && <StatesMark column={`${t.name}.${c.name}`} className="ml-1.5 align-[1px]" />}
           </span>
           <span className="flex-none text-sm text-muted-foreground">{words("type")}</span>
         </div>
@@ -794,7 +816,7 @@ export function ErDiagram({ tables }: { tables: Table[] }) {
   // tables は描くたびに新しい配列になるので、中身で比べる
   // 文字の形を読み終えたら並べ直す(説明の行数と箱の幅は、実際の文字の形で測るため)
   const fonts = useFontsVersion()
-  const key = JSON.stringify([tables, [...stores], fonts])
+  const key = JSON.stringify([tables, [...stores], fonts, [...model.stateColumns]])
   // 配置は列の幅だけで決まり、流す向き(aim.dir)には依らない。useFitLayout は向きの候補ごとに呼ぶので、同じ中身・同じ幅の配置は1度だけ求める
   const memo = useRef<{ key: string; byWidth: Map<number, Promise<Laid>> }>({ key: "", byWidth: new Map() })
   // 拡大縮小のあとは見える範囲の幅で詰め直した配置も候補にする。線の長さと曲がりで読みやすさを比べ、テーブルの箱の真ん中を目印にする
@@ -803,7 +825,7 @@ export function ErDiagram({ tables }: { tables: Table[] }) {
     (aim) => {
       if (memo.current.key !== key) memo.current = { key, byWidth: new Map() }
       const m = memo.current.byWidth
-      if (!m.has(aim.width)) m.set(aim.width, layout(tables, rels, aim, stores, plain))
+      if (!m.has(aim.width)) m.set(aim.width, layout(tables, rels, aim, stores, plain, model.stateColumns))
       return m.get(aim.width)!
     },
     { cost: (l) => wireCost([...l.lines.values()]), points: (l) => new Map([...l.boxes].map(([n, b]) => [n, { x: b.x + b.w / 2, y: b.y + b.h / 2 }])) },

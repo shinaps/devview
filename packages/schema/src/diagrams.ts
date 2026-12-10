@@ -178,7 +178,17 @@ export const Activity = doc(
       "手順・分岐・並列",
     ),
     edges: doc(
-      z.array(z.object({ from: doc(Id, "nodes の id"), to: doc(Id, "nodes の id"), label: doc(Text.optional(), "分岐の条件(例: 在庫あり)"), change: Change.optional() })).default([]),
+      z
+        .array(
+          z.object({
+            from: doc(Id, "nodes の id"),
+            to: doc(Id, "nodes の id"),
+            label: doc(Text.optional(), "分岐の条件(例: 在庫あり)"),
+            timer: doc(Text.optional(), "時刻・時間の条件(例: `5分たったら`・`毎日 03:00`)。待ってから進む・その時刻に起動する流れに書く。線に時計の印の札で出る"),
+            change: Change.optional(),
+          }),
+        )
+        .default([]),
       "流れ。書いた順に左から並ぶ",
     ),
   }),
@@ -222,7 +232,11 @@ export function checkDiagrams(spec: Diagrams, errors: Issue[], warnings: Issue[]
       if (b.kind === "aggregate" && b.in) warnings.push({ path: `${p}.in`, message: `集約のルート ${b.id} は、ほかの集約の中に入れられません(集約は入れ子にしない)。in を消してください` })
       if (b.of && b.kind !== "object") warnings.push({ path: `${p}.of`, message: "of は kind: object(オブジェクト図のインスタンス)にだけ書きます" })
       if (b.kind === "enum" && b.methods.length) warnings.push({ path: `${p}.methods`, message: "enum の値は attrs に書きます" })
-      unchanged(b, p, b.id)
+      // 箱の名前・種類を変えずに属性やメソッドだけを変えたなら、それらの change だけで変わった所が描ける(ER 図のテーブルと同じ)。
+      // 箱に modified を付けたくなるのはこの場合が多いので、before を求めるのではなく、箱の change を外す案内にする
+      if (b.change === "modified" && !b.before && [...b.attrs, ...b.methods].some((a) => a.change))
+        warnings.push({ path: `${p}.change`, message: `${b.id} の名前・種類を変えていないなら、属性・メソッドの change だけで変わった所が描けるので、箱の change は外してください(名前・種類を変えたなら before にその前の値を書きます)` })
+      else unchanged(b, p, b.id)
       ;[...b.attrs.map((a, n) => [a, `${p}.attrs.${n}`] as const), ...b.methods.map((a, n) => [a, `${p}.methods.${n}`] as const)].forEach(([a, ap]) => unchanged(a, ap, `${b.id}.${a.name}`))
     })
     m.relations.forEach((r, k) => {
@@ -279,7 +293,7 @@ export function checkDiagrams(spec: Diagrams, errors: Issue[], warnings: Issue[]
       if (n.kind === "fork" && out(n.id) < 2) warnings.push({ path: p, message: `並列の始まり(fork)${n.id} から出る線が ${out(n.id)} 本です。同時に走る手順へ2本以上引きます` })
       if (n.kind === "join" && inn(n.id) < 2) warnings.push({ path: p, message: `並列の合流(join)${n.id} に入る線が ${inn(n.id)} 本です。待ち合わせる手順から2本以上引きます` })
       if (n.kind === "decision" && out(n.id) < 2) warnings.push({ path: p, message: `分岐(decision)${n.id} から出る線が ${out(n.id)} 本です。枝ごとに条件(label)を付けて2本以上引きます` })
-      if (n.kind === "decision" && a.edges.some((e) => e.from === n.id && !e.label)) warnings.push({ path: p, message: `分岐(decision)${n.id} から出る線に条件(label)のないものがあります` })
+      if (n.kind === "decision" && a.edges.some((e) => e.from === n.id && !e.label && !e.timer)) warnings.push({ path: p, message: `分岐(decision)${n.id} から出る線に条件(label か timer)のないものがあります` })
       if (n.kind === "start" && inn(n.id)) warnings.push({ path: p, message: `始まり ${n.id} に入る線があります` })
       if (n.kind === "end" && out(n.id)) warnings.push({ path: p, message: `終わり ${n.id} から出る線があります` })
     })

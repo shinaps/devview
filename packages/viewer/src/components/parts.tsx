@@ -1,6 +1,6 @@
 import { diffSides, lineInDiff, PROVIDERS, ReviewStatus, STATUS_LABEL, type ChangeKind, type CodeRef, type ComponentKind, type ComponentStatus, type Impact, type Provider, type ReviewStatusKind } from "@shinaps/devview-schema"
 import { cva, type VariantProps } from "class-variance-authority"
-import { Activity, AppWindow, Archive, ArrowDownToLine, ArrowUpFromLine, Bot, Box, ChartColumnBig, CircleAlert, CircleCheck, CircleDashed, Cpu, Database, OctagonX, TriangleAlert, DatabaseZap, FileCode, FileJson, Globe, IdCard, KeyRound, Layers, ListOrdered, LockKeyhole, Monitor, RadioTower, Sparkles, Split, SquareDashed, SquareTerminal, Waves, Zap, type LucideIcon } from "lucide-react"
+import { Activity, AppWindow, Archive, ArrowDownToLine, ArrowUpFromLine, Bot, Box, ChartColumnBig, CircleAlert, CircleCheck, CircleDashed, Clock, Cpu, Database, DatabaseZap, FileCode, FileJson, Globe, IdCard, KeyRound, Layers, ListOrdered, LockKeyhole, Monitor, OctagonX, RadioTower, Sparkles, Split, SquareDashed, SquareTerminal, TriangleAlert, type LucideIcon, Waves, Workflow, WrapText, Zap } from "lucide-react"
 import { Fragment, useCallback, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type ReactElement, type ReactNode } from "react"
 import { isInkIcon } from "../lib/cloudIcons"
 import type { Rect } from "../lib/geom"
@@ -11,7 +11,8 @@ import { Card as UICard, CardFooter, CardHeader, CardTitle as UICardTitle } from
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card"
 import { Table, TableBody } from "@/components/ui/table"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
-import { cn } from "@/lib/utils"
+import { cn, reveal } from "@/lib/utils"
+import { FONT, rem, textWidth } from "../lib/measure"
 import { highlightLines, parseHunk, type Token } from "../lib/highlight"
 import { CHANGE_LABEL, codeKey, codeText, columnTable, impactFacts, KIND, REVIEW_LABEL, type Model } from "../lib/model"
 import { useSpecData, useUI } from "../lib/store"
@@ -244,6 +245,53 @@ export function Pill({ change, className }: { change: ChangeKind; className?: st
     <Badge variant={PILL_VARIANT[change]} className={className}>
       {CHANGE_LABEL[change]}
     </Badge>
+  )
+}
+
+/**
+ * 時刻・時間の条件の札(「5分たったら」「毎日 03:00」)。時計の印で、何かを待つ・時刻で起動する手順だと、ほかの手順や分岐の条件と見分けられるようにする。
+ * 文字は text-fine の 600。幅は timerTagWidth で測る(図のラベルの大きさを、描く札と同じ幅で決めるため)
+ */
+export function TimerTag({ text, className }: { text: string; className?: string }) {
+  return (
+    <span data-timer-tag className={cn("inline-flex items-center gap-0.5 rounded-sm border border-ink px-1 font-semibold whitespace-nowrap text-ink no-underline", className)}>
+      <Clock strokeWidth={2.5} aria-label="時刻・時間の条件" className="size-[1em] flex-none" />
+      {text}
+    </span>
+  )
+}
+/** 時刻の札の幅: 時計の印(1em)・間(gap-0.5)・左右の余白(px-1)・縁(1px ずつ) */
+export const timerTagWidth = (text: string, fontPx: number) => fontPx + 2 + textWidth(text, fontPx, 600) + rem(0.5) + 2
+
+/** 状態遷移図の枠の、結んだ列の印(data 属性)。列の札から図へ移るときに、この印で図を探す */
+export const STATES_COLUMN_ATTR = "data-states-column"
+/** 状態遷移図へ移る札の文字 */
+export const STATES_MARK_TEXT = "状態遷移図"
+/** 状態遷移図へ移る札の幅: 印(size-3)・間(gap-1)・文字(text-fine の 600)・左右の余白(px-1)・縁 */
+export const statesMarkWidth = () => rem(0.75) + rem(0.25) + textWidth(STATES_MARK_TEXT, FONT.fine, 600) + rem(0.5) + 2
+
+/**
+ * 列(status など)から、その列に結んだ状態遷移図(```states の column:)へ移る札。列の値の並びだけでは、どの値からどの値へ移れるかが読めないため。
+ * 文書の中の図を、要素へ移るときと同じく真ん中に出して光らせる(大きく見る枠の中の写しではなく、本文の図へ)
+ */
+export function StatesMark({ column, className }: { column: string; className?: string }) {
+  return (
+    <button
+      type="button"
+      data-states-mark={column}
+      title={`${column} の状態遷移図へ`}
+      className={cn("inline-flex cursor-pointer items-center gap-1 rounded-sm border border-primary-ring bg-primary-soft px-1 font-sans text-fine leading-[1.3] font-semibold whitespace-nowrap text-primary hover:border-primary", className)}
+      onClick={(e) => {
+        e.stopPropagation()
+        const el = document.querySelector(`main [${STATES_COLUMN_ATTR}="${CSS.escape(column)}"]`)
+        if (!el) return
+        reveal(el, "center")
+        el.animate([{ boxShadow: "0 0 0 3px var(--color-primary-ring)" }, { boxShadow: "0 0 0 3px transparent" }], { duration: 1600, easing: "ease-out" })
+      }}
+    >
+      <Workflow strokeWidth={2.25} aria-hidden="true" className="size-3 flex-none" />
+      {STATES_MARK_TEXT}
+    </button>
   )
 }
 
@@ -502,10 +550,11 @@ export const CHANGE_BORDER: Record<ChangeKind, string> = {
 
 export const HAS_TIP = "underline decoration-dotted decoration-primary/75 decoration-2 underline-offset-[5px] cursor-help"
 
-export const DIFF_BG = { "-": "bg-err/10", "+": "bg-new/10", " ": "" }
+/** 差分の行の地。`~` は両側にある変更の行(ER 図の列・クラス図の属性)で、削除・追加と見分けられるよう橙にする */
+export const DIFF_BG = { "-": "bg-err/10", "+": "bg-new/10", "~": "bg-mod/10", " ": "" }
 /** 留めた行番号の地。下のコードが透けないよう、地の色に差分の色を重ねた不透明な色にする */
 const DIFF_GUTTER = { "-": "bg-[color-mix(in_srgb,var(--color-err)_10%,var(--color-panel))]", "+": "bg-[color-mix(in_srgb,var(--color-new)_10%,var(--color-panel))]", " ": "bg-panel" }
-export const DIFF_NUM = { "-": "text-err", "+": "text-new", " ": "text-faint" }
+export const DIFF_NUM = { "-": "text-err", "+": "text-new", "~": "text-mod", " ": "text-faint" }
 
 /**
  * 片側を横に動かしたら、もう片側を同じ位置にする。動かされた側の scroll では動かし返さない:
@@ -527,27 +576,7 @@ function mirror(pane: HTMLElement) {
  * 行は折り返さないので高さが揃い、左右の同じ行が同じ高さに並ぶ。空の側は地の色を変えて、行がないことを示す
  */
 function DiffPane({ rows, side, numW, divided, at }: { rows: DiffLine[]; side: "left" | "right"; numW: string; divided?: boolean; at?: { side: "left" | "right"; n: number } }) {
-  const ref = useRef<HTMLDivElement>(null)
-  // 枠の外に続きがある向き。macOS ではスクロールバーが隠れるので、端をフェードさせて、はみ出していることに気づけるようにする
-  const [more, setMore] = useState({ left: false, right: false })
-  const measure = () => {
-    const el = ref.current
-    if (!el) return
-    const max = el.scrollWidth - el.clientWidth
-    // 端に着いたかは 1px の余裕で見る(拡大率によって scrollLeft が端の手前の小数で止まる)
-    const next = { left: el.scrollLeft > 1, right: el.scrollLeft < max - 1 }
-    setMore((m) => (m.left === next.left && m.right === next.right ? m : next))
-  }
-  useLayoutEffect(() => {
-    const el = ref.current
-    if (!el) return
-    measure()
-    // 枠の幅が変わる(画面の幅・左右の列の開け閉め)と、はみ出すかどうかも変わる
-    const ro = new ResizeObserver(measure)
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [])
-  const fade = "pointer-events-none absolute inset-y-0 z-[2] w-8 from-panel to-transparent"
+  const { ref, more, measure } = useScrollMore()
   return (
     <div className={cn("relative min-w-0", divided && "border-l border-line")}>
       {/* 長い行は折り返さず、片側ずつ横にスクロールする(折り返すとコードの形が崩れて読みにくい)。もう片側も同じだけ動かす */}
@@ -580,8 +609,61 @@ function DiffPane({ rows, side, numW, divided, at }: { rows: DiffLine[]; side: "
         </div>
       </div>
       {/* 左の印は留めた行番号の右に置く(行番号の下にコードが隠れているので) */}
-      <div aria-hidden="true" data-more="left" className={cn(fade, "bg-linear-to-r", more.left ? "opacity-100" : "opacity-0")} style={{ left: numW }} />
+      <ScrollFades more={more} left={numW} />
+    </div>
+  )
+}
+
+/**
+ * 横に送る枠の、続きのある向き。macOS ではスクロールバーが隠れるので、端をフェードさせて(ScrollFades)、はみ出していることに気づけるようにする。
+ * 差分の枠と、列より広い図(マインドマップ・WBS・ブロック図・タイミング図・かんばん)で同じ見せ方にする
+ */
+export function useScrollMore<T extends HTMLElement = HTMLDivElement>() {
+  const ref = useRef<T>(null)
+  const [more, setMore] = useState({ left: false, right: false })
+  const measure = useCallback(() => {
+    const el = ref.current
+    if (!el) return
+    const max = el.scrollWidth - el.clientWidth
+    // 端に着いたかは 1px の余裕で見る(拡大率によって scrollLeft が端の手前の小数で止まる)
+    const next = { left: el.scrollLeft > 1, right: el.scrollLeft < max - 1 }
+    setMore((m) => (m.left === next.left && m.right === next.right ? m : next))
+  }, [])
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    measure()
+    // 枠の幅や中身の幅が変わる(画面の幅・左右の列の開け閉め・文字の読み込み)と、はみ出すかどうかも変わる
+    const ro = new ResizeObserver(measure)
+    ro.observe(el)
+    if (el.firstElementChild) ro.observe(el.firstElementChild)
+    return () => ro.disconnect()
+  }, [measure])
+  return { ref, more, measure }
+}
+
+/** 続きのある端のフェード。親は relative にする。left は左のフェードの位置(留めた列の右など) */
+export function ScrollFades({ more, left = 0 }: { more: { left: boolean; right: boolean }; left?: string | number }) {
+  const fade = "pointer-events-none absolute inset-y-0 z-[2] w-8 from-panel to-transparent"
+  return (
+    <>
+      <div aria-hidden="true" data-more="left" className={cn(fade, "bg-linear-to-r", more.left ? "opacity-100" : "opacity-0")} style={{ left }} />
       <div aria-hidden="true" data-more="right" className={cn(fade, "right-0 bg-linear-to-l", more.right ? "opacity-100" : "opacity-0")} />
+    </>
+  )
+}
+
+/** 列より広い中身を横に送る枠。最初の表示は縮めず、はみ出す向きの端をフェードさせる。left は左に留めた列の幅(左のフェードをその右に置く) */
+export function HScroll({ className, left, children }: { className?: string; left?: number; children: ReactNode }) {
+  const { ref, more, measure } = useScrollMore()
+  // 中身が描き直されるたびに測り直す(タイミング図の格子のように、中身の幅が変わっても箱の大きさは枠の幅のままで、ResizeObserver が気づかない中身がある)
+  useLayoutEffect(measure)
+  return (
+    <div className="relative min-w-0">
+      <div ref={ref} data-hscroll onScroll={measure} className={cn("overflow-x-auto", className)}>
+        {children}
+      </div>
+      <ScrollFades more={more} left={left} />
     </div>
   )
 }
@@ -642,7 +724,7 @@ function fitHunk(panes: HTMLElement[]) {
 }
 
 /** 見出し(hunk)1つ分の左右。最初の表示と、人が横に動かすまでの幅の変化・文字の読み込みのたびに、変わった所が見える位置に合わせる */
-function DiffHunk({ rows, sides, numW, at }: { rows: DiffLine[]; sides: ("left" | "right")[]; numW: string; at?: { side: "left" | "right"; n: number } }) {
+function DiffHunk({ rows, sides, numW, at, tracks }: { rows: DiffLine[]; sides: ("left" | "right")[]; numW: string; at?: { side: "left" | "right"; n: number }; tracks?: string }) {
   const ref = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     const el = ref.current
@@ -668,12 +750,54 @@ function DiffHunk({ rows, sides, numW, at }: { rows: DiffLine[]; sides: ("left" 
     }
   }, [])
   return (
-    <div ref={ref} data-diff-hunk className={cn("grid", sides.length === 2 ? "grid-cols-2" : "grid-cols-1")}>
+    <div ref={ref} data-diff-hunk className="grid" style={{ gridTemplateColumns: sides.length === 2 && tracks ? tracks : "minmax(0,1fr)" }}>
       {sides.map((side, i) => (
         <DiffPane key={side} rows={rows} side={side} numW={numW} divided={i > 0} at={at} />
       ))}
     </div>
   )
+}
+
+/**
+ * 折り返して読む見出し(hunk)1つ分。左右それぞれの中で折り返す。左右の同じ行を1つのグリッドの同じ段に置き、
+ * 折り返して背が伸びた行に、反対側の行の高さもそろえる(左右を別の枠にすると、折り返した行の数だけ左右の行がずれる)
+ */
+function DiffWrapped({ rows, sides, numW, at, tracks }: { rows: DiffLine[]; sides: ("left" | "right")[]; numW: string; at?: { side: "left" | "right"; n: number }; tracks?: string }) {
+  const cols = sides.length === 2 && tracks ? tracks.split(" ").flatMap((t) => [numW, t]).join(" ") : `${numW} minmax(0,1fr)`
+  return (
+    <div data-diff-hunk data-wrapped className="grid py-1.5" style={{ gridTemplateColumns: cols }}>
+      {rows.map((r, i) =>
+        sides.map((side, k) => {
+          const cell = r[side]
+          const edge = k > 0 && "border-l border-line"
+          if (!cell) return <div key={`${i}:${side}`} className={cn("col-span-2 min-h-5 bg-soft", edge)} />
+          const here = at?.side === side && cell.n === at.n
+          return (
+            <Fragment key={`${i}:${side}`}>
+              <span aria-hidden="true" className={cn("pr-2 pl-3 text-right tabular-nums select-none", DIFF_NUM[cell.kind], cell.kind === " " ? "bg-panel" : DIFF_GUTTER[cell.kind], here && "font-bold text-ink shadow-[inset_3px_0_0_var(--color-primary)]", edge)}>
+                {cell.n ?? (cell.kind === " " ? "" : cell.kind)}
+              </span>
+              <span data-line={cell.kind} data-at-line={here ? "" : undefined} className={cn("min-w-0 pr-3", DIFF_BG[cell.kind], here && "bg-primary-soft")}>
+                <CodeLine tokens={cell.tokens} word={cell.word} kind={cell.kind} wrap />
+              </span>
+            </Fragment>
+          )
+        }),
+      )}
+    </div>
+  )
+}
+
+/**
+ * 左右の列の幅の配分。それぞれの側のいちばん長い行の文字数に合わせる(短い側を狭く)。半々に割ると、左に空きがあっても
+ * 右の長い行の変わった所が切れる。片側が細くなりすぎて行番号とわずかな文字しか見えなくならないよう、どちらも全体の3割は残す
+ */
+function diffTracks(rows: DiffRow[]): string {
+  const len = (sd: "left" | "right") => Math.max(1, ...rows.flatMap((r) => ("gap" in r || !r[sd] ? [] : [lineText(r[sd]!.tokens).length])))
+  const [l, rr] = [len("left"), len("right")]
+  const floor = (l + rr) * 0.3
+  const [a, b] = [Math.max(l, floor), Math.max(rr, floor)]
+  return `minmax(0,${a.toFixed(1)}fr) minmax(0,${b.toFixed(1)}fr)`
 }
 
 const DIFF_WORD = { "-": "rounded-sm bg-err/30", "+": "rounded-sm bg-new/30", " ": "" }
@@ -682,7 +806,7 @@ const DIFF_WORD = { "-": "rounded-sm bg-err/30", "+": "rounded-sm bg-new/30", " 
  * 色付けしたコードの1行。fontStyle は shiki のビット(1: 斜体, 2: 太字)。
  * word があれば、その範囲(行の中で変わった所)を差分の色で強調する。色付けの区切りが範囲の端をまたぐときは、端で分ける
  */
-export function CodeLine({ tokens = [], word = [], kind = " " }: { tokens?: Token[]; word?: [number, number][]; kind?: DiffCell["kind"] }) {
+export function CodeLine({ tokens = [], word = [], kind = " ", wrap }: { tokens?: Token[]; word?: [number, number][]; kind?: DiffCell["kind"]; wrap?: boolean }) {
   // 色付けの区切りを、変わった所の端でも分け、区切りごとに入る変わった所の番号(-1 は外)を持たせる
   const pieces: { t: Token; text: string; w: number }[] = []
   const edges = word.flat()
@@ -708,7 +832,7 @@ export function CodeLine({ tokens = [], word = [], kind = " " }: { tokens?: Toke
     else groups.push([p])
   }
   return (
-    <span className="whitespace-pre">
+    <span className={wrap ? "whitespace-pre-wrap wrap-anywhere" : "whitespace-pre"}>
       {groups.map((g, i) =>
         g[0].w < 0 ? (
           <Fragment key={i}>{g.map(draw)}</Fragment>
@@ -731,7 +855,8 @@ export function CodeBlock({ code }: { code: CodeRef }) {
 
 /**
  * 左右に並べた差分。エディタの差分の見え方に合わせる:
- * - 左右はいつも同じ幅(区切りは枠の真ん中)。行番号の列の幅も左右で揃える(中身の長さで幅が変わらない)
+ * - 左右の幅は、それぞれの側のいちばん長い行に合わせて配る(diffTracks)。行番号の列の幅は左右で揃える(中身の長さで幅が変わらない)
+ * - 見出しの「折り返す」で、左右それぞれの中で折り返して読める(既定は折り返さない)
  * - 横のスクロールは見出し(hunk)ごと・片側ずつ持ち、片側を動かすともう片側も同じだけ動く。行番号は動かない。縦はページのスクロールのまま。
  *   見出しごとに分けるのは、変わった所の横の位置が見出しごとに違うため(最初の表示で、見出しごとに変わった所が見える位置まで動かしておく)
  * - 追加だけ(新規ファイルなど)・削除だけの差分は左右に分けず、枠の幅いっぱいの1枚で出す(片側が丸ごと空いたまま幅の半分を取り、
@@ -754,6 +879,9 @@ function SplitDiff({ code }: { code: CodeRef }) {
   const outside = lineInDiff(code) === false
   // 見出し(hunk)ごとの行。行が続かない見出しの所(gap)で分ける
   const hunks = rows.reduce<DiffLine[][]>((hs, r) => ("gap" in r ? [...hs, []] : (hs[hs.length - 1].push(r), hs)), [[]])
+  const tracks = useMemo(() => diffTracks(rows), [rows])
+  // 既定は折り返さない(コードの形のまま横に送り、変わった所へ寄せる)。押すと左右それぞれの中で折り返す
+  const [wrap, setWrap] = useState(false)
   return (
     <figure data-copy={codeKey(code)} className="overflow-hidden rounded-lg border border-line bg-panel">
       <figcaption className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line bg-soft px-3 py-1.5">
@@ -765,12 +893,22 @@ function SplitDiff({ code }: { code: CodeRef }) {
             {code.line} 行目は下の差分の外
           </span>
         )}
+        <button
+          type="button"
+          data-diff-wrap
+          aria-pressed={wrap}
+          onClick={() => setWrap((w) => !w)}
+          className="ml-auto inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-xs text-muted-foreground hover:bg-hover hover:text-ink aria-pressed:bg-primary-soft aria-pressed:text-primary"
+        >
+          <WrapText aria-hidden="true" className="size-3.5" />
+          折り返す
+        </button>
       </figcaption>
       <pre data-split-diff className="font-mono text-xs leading-5 [font-variant-ligatures:none]">
         {hunks.map((h, i) => (
           <Fragment key={i}>
             {i > 0 && <div aria-hidden="true" className="h-px bg-line" />}
-            <DiffHunk rows={h} sides={sides} numW={numW} at={at} />
+            {wrap ? <DiffWrapped rows={h} sides={sides} numW={numW} at={at} tracks={tracks} /> : <DiffHunk rows={h} sides={sides} numW={numW} at={at} tracks={tracks} />}
           </Fragment>
         ))}
       </pre>
@@ -1029,7 +1167,8 @@ function InlineRefContent({ model, id }: { model: Model; id: string }) {
  * IDで別の要素へ移動するチップ。ストーリーやフローはタイトルも出す。
  * 参照先がなければ警告色で出す。inline は文や表の中に置く細い版(inlineChipClass)
  */
-export function RefChip({ id, inline }: { id: string; inline?: boolean }) {
+/** wrap: 表のセルの中。図のチップは題を出すので、列の幅に合わせてチップの中で折り返す(折らないと隣の列にはみ出して重なる) */
+export function RefChip({ id, inline, wrap }: { id: string; inline?: boolean; wrap?: boolean }) {
   const { model } = useSpecData()
   const { go } = useUI()
   const ref = model.refs.get(id)
@@ -1042,7 +1181,7 @@ export function RefChip({ id, inline }: { id: string; inline?: boolean }) {
         data-view-chip={id}
         data-copy={id}
         title={`${ref.title}を開く`}
-        className={cn(inline ? inlineChipClass : chipClass, "cursor-pointer gap-1 border-primary-ring bg-primary-soft font-sans font-semibold text-primary hover:border-primary hover:text-primary", !inline && "items-center")}
+        className={cn(inline ? inlineChipClass : chipClass, "cursor-pointer gap-1 border-primary-ring bg-primary-soft font-sans font-semibold text-primary hover:border-primary hover:text-primary", !inline && "items-center", wrap && "text-left whitespace-normal")}
         onClick={(e) => openView(id, chipSequence(e.currentTarget))}
       >
         <Layers strokeWidth={2.25} aria-hidden="true" className={cn("flex-none", inline ? "size-[1em] self-center" : "size-3.5")} />

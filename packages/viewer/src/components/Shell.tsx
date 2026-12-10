@@ -171,11 +171,14 @@ export function Toc() {
               // 日本語は文節の区切りで折る(「既存アカウン/トとの紐付け」のように語の途中で折れると読めない)。
               // auto-phrase の効かないブラウザでは、この指定が捨てられて今までの1文字ずつの折り方に戻る
               className={cn(
-                "-ml-px block border-l-2 border-transparent py-1 pr-1 pl-3 text-sm leading-snug text-balance [word-break:auto-phrase] text-muted-foreground hover:text-ink aria-[current]:border-primary aria-[current]:font-medium aria-[current]:text-ink",
+                "-ml-px block border-l-2 border-transparent py-1 pr-1 pl-3 text-sm leading-snug text-balance [word-break:auto-phrase] text-muted-foreground hover:text-ink aria-[current]:border-primary aria-[current]:font-medium aria-[current]:text-ink focus-visible:-outline-offset-2",
                 h.level === 3 && "pl-6",
               )}
               onClick={(e) => {
                 e.preventDefault()
+                // マウスで押したときは、フォーカスの枠を残さない(残ると、送った後も押した項目に枠が付き、現在地の印と食い違う)。
+                // キーボード(Enter は detail が 0)ではフォーカスを残し、:focus-visible の枠で今いる項目を示す
+                if (e.detail > 0) e.currentTarget.blur()
                 jumpToHeading(i)
               }}
             >

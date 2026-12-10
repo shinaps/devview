@@ -1,4 +1,4 @@
-import { CHANGE_LABEL, elements, specCodes, type Bucket, type CodeRef, type Component, type Decision, type ElementKind, type Endpoint, type Flow, type Impact, type Question, type ReviewItem, type Spec, type Story, type Table, type Validation, SERVICES } from "@shinaps/devview-schema"
+import { allBlocks, CHANGE_LABEL, elements, parseDoc, specCodes, type Bucket, type CodeRef, type Component, type Decision, type ElementKind, type Endpoint, type Flow, type Impact, type Question, type ReviewItem, type Spec, type Story, type Table, type Validation, SERVICES } from "@shinaps/devview-schema"
 import { compIcon } from "./cloudIcons"
 
 export { CHANGE_LABEL }
@@ -49,6 +49,8 @@ export interface Model {
   impactsFor: (id: string) => Impact[]
   /** 「テーブル名.列名」→ テーブル名(影響の対象は列も指せる。テーブル名にドットがあっても引けるよう、文字列を分けずに引く) */
   columns: Map<string, string>
+  /** 文書の状態遷移図に結んだ列(「テーブル名.列名」。column: の行)。列から状態遷移図へ札で移るのに使う */
+  stateColumns: Set<string>
   questions: Map<string, Question>
   zones: Map<string, Spec["zones"][number]>
   /** IDから元の要素(更新の差分検出・置き換え先の参照用) */
@@ -91,11 +93,25 @@ const REVERSIBLE = {
   partial: ["一部しか元に戻せない", true, "一部しか戻せない"],
   no: ["取り消しても元に戻せない", true, "元に戻せない"],
 } as const
-/** 判断に効く順(戻せるか・費用・範囲)に並べる */
+/**
+ * 費用の向き。cost は自由な文なので、書き手が「月額 -38万円」「約2割減」と書いた減りを「増える」と言い切らないよう、
+ * 数の前の符号と「減・増」の語から読む。どちらとも読めない・両方あるときは向きを言わない(誤った向きを出すより安全)
+ */
+export function costDirection(cost: string): "up" | "down" | undefined {
+  const down = /(^|[^\w.])[-−▲△]\s*[¥$€£]?\d/.test(cost) || /減|下が|下げ|安く|節約/.test(cost)
+  const up = /(^|[^\w.])\+\s*[¥$€£]?\d/.test(cost) || /増|上が|上げ|高く/.test(cost)
+  return down === up ? undefined : down ? "down" : "up"
+}
+const COST = { up: ["費用・負荷が増える", "費用・負荷が増える"], down: ["費用・負荷が減る", undefined], none: ["費用・負荷", "費用・負荷"] } as const
+const costFact = (cost: string) => {
+  const [lead, short] = COST[costDirection(cost) ?? "none"]
+  return [lead, cost, false, short] as const
+}
+/** 判断に効く順(戻せるか・費用・範囲)に並べる。費用の札は、減るなら注意ではないので出さない */
 export const impactFacts = (x: Impact) =>
   [
     x.reversible && fact("reversible", REVERSIBLE[x.reversible][0], x.reversibleWhy, REVERSIBLE[x.reversible][1], REVERSIBLE[x.reversible][2]),
-    x.cost && fact("cost", "費用・負荷が増える", x.cost, false, "費用・負荷が増える"),
+    x.cost && fact("cost", ...costFact(x.cost)),
     x.scope && fact("scope", `影響が及ぶのは、${x.scope.replace(/。$/, "")}`, "", false),
   ].filter((f): f is ImpactFact => !!f)
 
@@ -156,6 +172,7 @@ export function buildModel(given: Spec, file?: string): Model {
     impacts: byId(spec.impacts),
     impactsFor: (id) => [...(impactsBy.get(id) ?? [])],
     columns,
+    stateColumns: new Set(allBlocks(parseDoc(spec.doc ?? "")).flatMap((b) => (b.type === "states" && b.column ? [b.column] : []))),
     questions: byId(spec.questions),
     zones: byId(spec.zones),
     raw,

@@ -1,4 +1,4 @@
-import type { StateEdge } from "@shinaps/devview-schema"
+import { STATE_EDGE_MARK, type StateEdge } from "@shinaps/devview-schema"
 import ELK, { type ElkNode } from "elkjs/lib/elk.bundled.js"
 import { aimOptions, wireCost, type Aim } from "../lib/fit"
 import { FONT, rem, textWidth } from "../lib/measure"
@@ -18,13 +18,32 @@ const PAD = rem(0.75)
 const STATE_LABEL_GAP = 4
 /** 線の終わりの、矢じりの長さ。ほかの線のラベルでここを隠さない */
 const TIP = rem(0.75)
+/** 自分自身への遷移の輪が、箱の縁から外へ出る長さ */
+const LOOP = rem(1.75)
+
+/**
+ * 始まり([*] -> 状態)と終わり(状態 -> [*])の印の、図の中の名前。UML と同じく始まりは黒丸、終わりは二重丸で描き、状態の箱と見分ける。
+ * 終わりは状態ごとに1つ置く(取り消し・返金済みなど終わりが多い図で、1つの印に線が集まって交差しないように)
+ */
+// 図の中の名前は data-from などの属性にも出て、画像に書き出すときは XML になるので、制御文字を使わず [*] で始める(状態の名前は [*] で始まらない)
+const START = "[*]始まり:"
+const END = "[*]終わり:"
+const kindOf = (id: string) => (id.startsWith(START) ? "start" : id.startsWith(END) ? "end" : "state")
+/** 始まりの黒丸と終わりの二重丸の直径 */
+const DOT = rem(1)
+const RING = rem(1.375)
+const nodeW = (id: string) => ({ start: DOT, end: RING, state: textWidth(id, FONT.sm, 600) + PAD_X })[kindOf(id)]
+const nodeH = (id: string) => ({ start: DOT, end: RING, state: NODE_H })[kindOf(id)]
+/** 書いた行の [*] を、始まり・終わりの印の名前にする */
+const pseudo = (edges: StateEdge[]): StateEdge[] => edges.map((e) => ({ ...e, from: e.from === STATE_EDGE_MARK ? START + e.to : e.from, to: e.to === STATE_EDGE_MARK ? END + e.from : e.to }))
+const spoken = (id: string) => ({ start: "始まり", end: "終わり", state: id })[kindOf(id)]
 
 /** きっかけのラベル。同じ向きの同じ2つの状態の間の線は1本にまとめるので、きっかけを行に並べる */
 type Label = { lines: string[]; x: number; y: number; w: number; h: number }
 /** 線を描く単位。書いた行のうち、from と to が同じものを1本にまとめたもの */
 type Way = { from: string; to: string; lines: string[] }
 /** dx・dy は、曲げた線やラベルが ELK の枠の左・上にはみ出す分のずらし(図全体をこの分だけ動かして描く) */
-type Laid = { width: number; height: number; dx: number; dy: number; nodes: { id: string; x: number; y: number; w: number }[]; edges: { from: string; to: string; d: string; label?: Label }[] }
+type Laid = { width: number; height: number; dx: number; dy: number; nodes: { id: string; x: number; y: number; w: number; h: number }[]; edges: { from: string; to: string; d: string; label?: Label }[] }
 
 const labelWidth = (lines: string[]) => Math.max(0, ...lines.map((t) => textWidth(t, FONT.fine, 500))) + rem(0.75)
 /** ラベルの2行目からの行の送り */
@@ -115,7 +134,7 @@ function stateOrder(edges: Way[]): string[] {
 }
 
 async function layout(written: StateEdge[], aim: Aim): Promise<Laid> {
-  const edges = ways(written)
+  const edges = ways(pseudo(written))
   const names = stateOrder(edges)
   const widest = Math.max(0, ...edges.map((e) => (e.lines.length ? labelWidth(e.lines) : 0)))
   const tallest = Math.max(0, ...edges.map((e) => (e.lines.length ? labelHeight(e.lines) : 0)))
@@ -126,7 +145,7 @@ async function layout(written: StateEdge[], aim: Aim): Promise<Laid> {
     id: "root",
     layoutOptions: {
       "elk.algorithm": "layered",
-      ...aimOptions(aim, Math.max(...names.map((n) => textWidth(n, FONT.sm, 600) + PAD_X)), sideGap),
+      ...aimOptions(aim, Math.max(...names.map(nodeW)), sideGap),
       "elk.edgeRouting": "SPLINES",
       // ラベルは ELK に置かせず、線の中ほどに自分で置く(ELK の inline のラベルは段の間の1列に並び、どの線のものか読めない)。
       // その分、横に流すときは段の間をいちばん長いラベルが線の上に乗る幅だけ空ける
@@ -142,15 +161,18 @@ async function layout(written: StateEdge[], aim: Aim): Promise<Laid> {
       "elk.layered.considerModelOrder.strategy": "NODES_AND_EDGES",
       "elk.padding": `[top=${PAD},left=${PAD},bottom=${PAD},right=${PAD}]`,
     },
-    children: names.map((n, i) => ({ id: n, width: textWidth(n, FONT.sm, 600) + PAD_X, height: NODE_H, layoutOptions: i === 0 ? { "elk.layered.layering.layerConstraint": "FIRST" } : undefined })),
-    edges: edges.map((e, i) => ({ id: `e${i}`, sources: [e.from], targets: [e.to] })),
+    // 始まりの印があればそれを、なければ最初に書いた状態を先頭の段に置く
+    children: names.map((n, i) => ({ id: n, width: nodeW(n), height: nodeH(n), layoutOptions: (names.some((x) => kindOf(x) === "start") ? kindOf(n) === "start" : i === 0) ? { "elk.layered.layering.layerConstraint": "FIRST" } : undefined })),
+    // 自分自身への遷移は ELK に渡さず、箱の横に輪を自分で描く(ELK の輪は箱に重なって描かれず、ラベルが箱に隠れる)
+    edges: edges.flatMap((e, i) => (e.from === e.to ? [] : [{ id: `e${i}`, sources: [e.from], targets: [e.to] }])),
   }
   const out = await elk.layout(graph)
-  const nodes = (out.children ?? []).map((n) => ({ id: n.id, x: n.x ?? 0, y: n.y ?? 0, w: n.width ?? 0 }))
+  const routed = new Map((out.edges ?? []).map((e) => [e.id, e]))
+  const nodes = (out.children ?? []).map((n) => ({ id: n.id, x: n.x ?? 0, y: n.y ?? 0, w: n.width ?? 0, h: n.height ?? 0 }))
   const at = new Map(nodes.map((n) => [n.id, n]))
   const center = (id: string) => {
     const n = at.get(id)!
-    return { x: n.x + n.w / 2, y: n.y + NODE_H / 2 }
+    return { x: n.x + n.w / 2, y: n.y + n.h / 2 }
   }
   // 同じ2つの状態の間の線(向きは問わない)を組にする。2本以上の組は重ならないよう、両側へ曲げて離す
   const pair = (e: Way) => [e.from, e.to].sort().join("\u0000")
@@ -173,8 +195,9 @@ async function layout(written: StateEdge[], aim: Aim): Promise<Laid> {
     const o = offset.get(i)
     let line: Pt[]
     let d: string
+    if (e.from === e.to) return { d: "", line: [] as Pt[] }
     if (o === undefined) {
-      const s = out.edges?.[i]?.sections?.[0]
+      const s = routed.get(`e${i}`)?.sections?.[0]
       line = s ? sectionPoints(s) : []
       d = pathOf(line)
       line = samples(line)
@@ -185,8 +208,8 @@ async function layout(written: StateEdge[], aim: Aim): Promise<Laid> {
       const len = Math.hypot(q.x - p.x, q.y - p.y) || 1
       const m = { x: (a.x + b.x) / 2 + (-(q.y - p.y) / len) * o, y: (a.y + b.y) / 2 + ((q.x - p.x) / len) * o }
       const hw = (id: string) => at.get(id)!.w / 2
-      const s = rim(a, hw(e.from), NODE_H / 2, { x: m.x - a.x, y: m.y - a.y })
-      const t = rim(b, hw(e.to), NODE_H / 2, { x: m.x - b.x, y: m.y - b.y })
+      const s = rim(a, hw(e.from), at.get(e.from)!.h / 2, { x: m.x - a.x, y: m.y - a.y })
+      const t = rim(b, hw(e.to), at.get(e.to)!.h / 2, { x: m.x - b.x, y: m.y - b.y })
       // 曲線の t=0.5 の点が m を通る制御点(2次ベジェの中点は (始点 + 2×制御点 + 終点) / 4)
       const c = { x: (4 * m.x - s.x - t.x) / 2, y: (4 * m.y - s.y - t.y) / 2 }
       d = `M${s.x},${s.y} Q${c.x},${c.y} ${t.x},${t.y}`
@@ -201,9 +224,50 @@ async function layout(written: StateEdge[], aim: Aim): Promise<Laid> {
   // 中ほどがほかのラベル・ほかの線・状態の箱・矢じりに STATE_LABEL_GAP より近ければ、自分の線に乗せたまま前後へずらす。
   // どこも空かなければ、ぶつかる点の一番少ない所にする
   type Box = { x: number; y: number; w: number; h: number }
-  const boxes: Box[] = nodes.map((n) => ({ x: n.x, y: n.y, w: n.w, h: NODE_H }))
+  const boxes: Box[] = nodes.map((n) => ({ x: n.x, y: n.y, w: n.w, h: n.h }))
   const near = (b: Box, p: Pt) => p.x > b.x - STATE_LABEL_GAP && p.x < b.x + b.w + STATE_LABEL_GAP && p.y > b.y - STATE_LABEL_GAP && p.y < b.y + b.h + STATE_LABEL_GAP
   const touch = (a: Box, b: Box) => a.x < b.x + b.w + STATE_LABEL_GAP && b.x < a.x + a.w + STATE_LABEL_GAP && a.y < b.y + b.h + STATE_LABEL_GAP && b.y < a.y + a.h + STATE_LABEL_GAP
+  // 自分自身への遷移: 箱の右・左・上・下のうち、輪とそのラベル(輪の外)がほかの箱・線・輪にいちばん当たらない側に輪を描く
+  const loopLabels: (Label | undefined)[] = edges.map(() => undefined)
+  const loopBoxes: Box[] = []
+  edges.forEach((e, i) => {
+    if (e.from !== e.to) return
+    const n = at.get(e.from)!
+    const c = center(e.from)
+    const w = e.lines.length ? labelWidth(e.lines) : 0
+    const lh = e.lines.length ? labelHeight(e.lines) : 0
+    const spread = Math.min(n.h, n.w) * 0.3
+    const sides = [
+      // 縁の点 s・t(輪の始まりと終わり)、外向きの向き、ラベルの箱
+      { s: { x: n.x + n.w - n.h * 0.15, y: c.y - spread }, t: { x: n.x + n.w - n.h * 0.15, y: c.y + spread }, out: { x: 1, y: 0 }, label: { x: n.x + n.w + LOOP + STATE_LABEL_GAP, y: c.y - lh / 2 } },
+      { s: { x: n.x + n.h * 0.15, y: c.y + spread }, t: { x: n.x + n.h * 0.15, y: c.y - spread }, out: { x: -1, y: 0 }, label: { x: n.x - LOOP - STATE_LABEL_GAP - w, y: c.y - lh / 2 } },
+      { s: { x: c.x - spread, y: n.y }, t: { x: c.x + spread, y: n.y }, out: { x: 0, y: -1 }, label: { x: c.x - w / 2, y: n.y - LOOP - STATE_LABEL_GAP - lh } },
+      { s: { x: c.x + spread, y: n.y + n.h }, t: { x: c.x - spread, y: n.y + n.h }, out: { x: 0, y: 1 }, label: { x: c.x - w / 2, y: n.y + n.h + LOOP + STATE_LABEL_GAP } },
+    ].map((sd) => {
+      const k = LOOP * 1.33
+      const c1 = { x: sd.s.x + sd.out.x * k - sd.out.y * spread, y: sd.s.y + sd.out.y * k + sd.out.x * -spread }
+      const c2 = { x: sd.t.x + sd.out.x * k - sd.out.y * -spread, y: sd.t.y + sd.out.y * k + sd.out.x * spread }
+      const line = Array.from({ length: 25 }, (_, j) => {
+        const u = j / 24
+        const v = 1 - u
+        return { x: v * v * v * sd.s.x + 3 * v * v * u * c1.x + 3 * v * u * u * c2.x + u * u * u * sd.t.x, y: v * v * v * sd.s.y + 3 * v * v * u * c1.y + 3 * v * u * u * c2.y + u * u * u * sd.t.y }
+      })
+      const lb = { ...sd.label, w, h: lh }
+      const outer = line.filter((p) => !(p.x > n.x && p.x < n.x + n.w && p.y > n.y && p.y < n.y + n.h))
+      const others = laidEdges.flatMap((o, j) => (j === i ? [] : o.line))
+      const cost =
+        boxes.filter((b) => b !== boxes[nodes.indexOf(n)] && (outer.some((p) => near(b, p)) || (lh > 0 && touch(lb, b)))).length * 1000 +
+        loopBoxes.filter((b) => lh > 0 && touch(lb, b)).length * 1000 +
+        others.filter((p) => (lh > 0 && near(lb, p)) || outer.some((q) => Math.hypot(p.x - q.x, p.y - q.y) < STATE_LABEL_GAP * 2)).length
+      return { d: `M${sd.s.x},${sd.s.y} C${c1.x},${c1.y} ${c2.x},${c2.y} ${sd.t.x},${sd.t.y}`, line, lb, cost }
+    })
+    const best = sides.reduce((a, b) => (b.cost < a.cost ? b : a))
+    laidEdges[i] = { d: best.d, line: best.line }
+    if (lh > 0) {
+      loopLabels[i] = { lines: e.lines, ...best.lb }
+      loopBoxes.push(best.lb)
+    }
+  })
   // 矢じりは線の終わりの TIP の長さ。自分の線のラベルでも隠さない
   const tips = laidEdges.map((e) => {
     const end = e.line.at(-1)
@@ -212,12 +276,13 @@ async function layout(written: StateEdge[], aim: Aim): Promise<Laid> {
   // 線の長さの 50% から、前後へ 4% ずつ 14%〜86% まで
   const ts = [0.5, ...Array.from({ length: 9 }, (_, k) => [0.5 - (k + 1) * 0.04, 0.5 + (k + 1) * 0.04]).flat()]
   const placeAll = (order: number[]) => {
-    const placed: Box[] = []
-    const labels: (Label | undefined)[] = edges.map(() => undefined)
+    // 自分自身への遷移のラベルは輪の外に決めてあるので、ほかのラベルはそれを避けて置く
+    const placed: Box[] = [...loopBoxes]
+    const labels: (Label | undefined)[] = [...loopLabels]
     let cost = 0
     for (const i of order) {
       const e = edges[i]
-      if (!e.lines.length) continue
+      if (!e.lines.length || e.from === e.to) continue
       const w = labelWidth(e.lines)
       const lh = labelHeight(e.lines)
       const others = laidEdges.flatMap((o, j) => (j === i ? tips[j] : o.line))
@@ -284,13 +349,13 @@ export function StateDiagram({ edges }: { edges: StateEdge[] }) {
   const { ref, laid, wide, hold, onSettle, onMove } = useFitLayout(JSON.stringify(edges), (aim) => layout(edges, aim), {
     orient: true,
     cost: (l) => wireCost(l.edges.map((e) => pathPoints(e.d))),
-    points: (l) => new Map(l.nodes.map((n) => [n.id, { x: n.x + l.dx + n.w / 2, y: n.y + l.dy + NODE_H / 2 }])),
+    points: (l) => new Map(l.nodes.map((n) => [n.id, { x: n.x + l.dx + n.w / 2, y: n.y + l.dy + n.h / 2 }])),
   })
   if (!laid) return <div ref={ref} data-capture-busy className="h-40 rounded-xl border border-line bg-panel" />
   return (
     <div ref={ref}>
       <ZoomPane width={laid.width} height={laid.height} label="状態遷移図" wide={wide} hold={hold} onMove={onMove} onSettle={onSettle}>
-      <svg role="img" aria-label={edges.map((e) => `${e.from} から ${e.to}${e.label ? `(${e.label})` : ""}`).join("、")} width={laid.width} height={laid.height} className="block max-w-none">
+      <svg role="img" aria-label={pseudo(edges).map((e) => `${spoken(e.from)} から ${spoken(e.to)}${e.label ? `(${e.label})` : ""}`).join("、")} width={laid.width} height={laid.height} className="block max-w-none">
         <defs>
           <marker id="state-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
             <path d="M0,0 L10,5 L0,10 z" className="fill-muted-foreground" />
@@ -315,11 +380,22 @@ export function StateDiagram({ edges }: { edges: StateEdge[] }) {
             ),
         )}
         {laid.nodes.map((n) => (
-          <g key={n.id} style={{ transform: `translate(${n.x}px, ${n.y}px)` }} className="transition-transform duration-300 motion-reduce:transition-none">
-            <rect width={n.w} height={NODE_H} rx={NODE_H / 2} className="fill-raised stroke-line-2" strokeWidth={1.25} />
-            <text x={n.w / 2} y={NODE_H / 2} textAnchor="middle" dominantBaseline="central" className="fill-ink text-sm font-semibold">
-              {n.id}
-            </text>
+          <g key={n.id} data-state={n.id} style={{ transform: `translate(${n.x}px, ${n.y}px)` }} className="transition-transform duration-300 motion-reduce:transition-none">
+            {kindOf(n.id) === "start" ? (
+              <circle data-state-start cx={n.w / 2} cy={n.h / 2} r={n.w / 2} className="fill-ink" />
+            ) : kindOf(n.id) === "end" ? (
+              <g data-state-end>
+                <circle cx={n.w / 2} cy={n.h / 2} r={n.w / 2 - 0.75} className="fill-panel stroke-ink" strokeWidth={1.5} />
+                <circle cx={n.w / 2} cy={n.h / 2} r={n.w / 2 - rem(0.3125)} className="fill-ink" />
+              </g>
+            ) : (
+              <>
+                <rect width={n.w} height={NODE_H} rx={NODE_H / 2} className="fill-raised stroke-line-2" strokeWidth={1.25} />
+                <text x={n.w / 2} y={NODE_H / 2} textAnchor="middle" dominantBaseline="central" className="fill-ink text-sm font-semibold">
+                  {n.id}
+                </text>
+              </>
+            )}
           </g>
         ))}
         </g>

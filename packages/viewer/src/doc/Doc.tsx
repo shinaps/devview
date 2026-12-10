@@ -1,7 +1,7 @@
-import { embedGroups, FIGURE_LABEL, LIST_KINDS, parseDoc, parseInlineArch, type DocBlock, type ListKind, type Question, type Spec, type Story, type View } from "@shinaps/devview-schema"
+import { embedGroups, FIGURE_LABEL, LIST_KINDS, parseDoc, parseInlineArch, type DocBlock, type ListKind, type Question, type Spec, type Story, type View, viewTables } from "@shinaps/devview-schema"
 import { CalendarClock, Lightbulb, UserRound } from "lucide-react"
 import { createContext, Fragment, useContext, useMemo, useRef, useState, type ReactNode } from "react"
-import { Card, CardHead, Checks, chipsClass, CodeBlock, RefChip, RowId } from "../components/parts"
+import { Card, CardHead, Checks, chipsClass, CodeBlock, RefChip, RowId, STATES_COLUMN_ATTR } from "../components/parts"
 import { CodeFence } from "../components/CodeFence"
 import { Toc } from "../components/Shell"
 import { ASSUMPTIONS_HEAD, autoSections, docText, outline, QUESTIONS_HEAD } from "../lib/doc"
@@ -26,7 +26,8 @@ import { Journey } from "./Journey"
 import { Kanban } from "./Kanban"
 import { GitGraph } from "./GitGraph"
 import { Timing } from "./Timing"
-import { Figure } from "./figures"
+import { docNameColors, Figure } from "./figures"
+import { NameColorProvider } from "./figures/common"
 import { BucketCard, TableCard } from "./Data"
 import { ImpactCard } from "./Impacts"
 import { FocusCard, ReviewList, ReviewSummary } from "./Review"
@@ -51,6 +52,7 @@ export function Doc() {
   const auto = useMemo(() => autoSections(model.spec, blocks), [model.spec, blocks])
   // 見出しの id は目次と同じ outline で文書全体を通して決め、ブロックごとに渡す(同じ見出しが別のブロックにあっても一意になる)
   const heads = useMemo(() => outline(model), [model])
+  const nameColors = useMemo(() => docNameColors(blocks.flatMap((b) => (b.type === "figure" ? [b.figure] : []))), [blocks])
   const idsOf = (block: number | "end") => heads.filter((h) => h.block === block).map((h) => h.id)
   return (
     // 本文の列は画面の中央に置き(左右に目次と同じ幅の余白)、目次は右端に留める。画面が狭いときは目次を畳む
@@ -67,6 +69,7 @@ export function Doc() {
           </header>
           {/* data-doc-id は部品の画像のファイル名に使う(lib/capture) */}
           <article data-doc-id={f.id} className="text-base leading-[1.8]">
+            <NameColorProvider value={nameColors}>
             <PlacedFlows value={placed}>
               {blocks.map((b, i) =>
                 // 前提は最初の置き場所にだけ出す(2つ目からは同じ前提が重なるだけ。check が知らせる)
@@ -82,6 +85,7 @@ export function Doc() {
                 ),
               )}
             </PlacedFlows>
+            </NameColorProvider>
             {/* 書き手が前提の置き場所(```devview assumptions)を選ばなかったときも、終わりに必ず出す(数字や判断の前提が読み手に見えないままにならないように) */}
             {auto.end && <Assumptions end id={idsOf("end")[0]} />}
           </article>
@@ -262,12 +266,20 @@ function Block({ block: b, headIds }: { block: DocBlock; headIds: string[] }) {
           <Timeline items={b.items} />
         </Part>
       )
-    case "states":
-      return (
+    case "states": {
+      const part = (
         <Part name="states" label="状態遷移図" className="leading-normal">
+          {/* 結んだ列(column:)のチップ。押すとその列のテーブルへ移る(列の札から図へ移るのと対になる) */}
+          {b.column && (
+            <div data-states-column-chip className="mb-2 flex">
+              <RefChip id={b.column} />
+            </div>
+          )}
           <StateDiagram edges={b.edges} />
         </Part>
       )
+      return b.column ? <div {...{ [STATES_COLUMN_ATTR]: b.column }}>{part}</div> : part
+    }
     case "tree":
       return (
         <Part name="tree" label="ファイルツリー">
@@ -398,16 +410,18 @@ function Embed({ id }: { id: string }) {
 function ViewBody({ view }: { view: View }) {
   const { model } = useSpecData()
   const s = model.spec
+  // 前の図を元に差だけを書いた図(base)は、元の図に差を重ねたテーブルを描く
+  const tables = useMemo(() => (view.ids ? [] : viewTables(s, view)), [view, s])
   const scoped = useMemo((): Spec | undefined => {
     if (view.ids) return undefined
     const comps = view.components ?? []
     const own = new Set(comps.map((c) => c.id))
     // ストアの名前とアイコンは、この図の部品になければデータの部品から引く
-    const components = [...comps, ...s.components.filter((c) => !own.has(c.id) && (view.tables ?? []).some((t) => t.store === c.id))]
+    const components = [...comps, ...s.components.filter((c) => !own.has(c.id) && tables.some((t) => t.store === c.id))]
     const zoneIds = new Set(view.zones?.map((z) => z.id))
     const zones = [...(view.zones ?? []), ...s.zones.filter((z) => !zoneIds.has(z.id) && comps.some((c) => c.zone === z.id))]
-    return { ...s, zones, components, connections: view.connections ?? [], data: { tables: view.tables ?? [], buckets: [] } }
-  }, [view, s])
+    return { ...s, zones, components, connections: view.connections ?? [], data: { tables, buckets: [] } }
+  }, [view, s, tables])
   if (!scoped) return <Embeds ids={view.ids ?? []} />
   const archIds = (view.components ?? []).map((c) => c.id)
   return (
@@ -417,9 +431,9 @@ function ViewBody({ view }: { view: View }) {
           <ArchCanvas highlight={[]} />
         </div>
       )}
-      {(view.tables?.length ?? 0) > 0 && (
+      {tables.length > 0 && (
         <div data-block="er">
-          <ErDiagram tables={view.tables!} />
+          <ErDiagram tables={tables} />
         </div>
       )}
     </ScopedSpec>
@@ -546,7 +560,8 @@ function OptionTable({ q }: { q: Question }) {
           {q.options.map((o, i) => (
             <TableHead key={i} data-option-head={i + 1} className={cn("min-w-28 max-w-64 text-right align-bottom whitespace-normal", q.recommend === i + 1 && "bg-primary-soft")}>
               <span className="block font-mono text-fine text-faint">案{i + 1}</span>
-              <span className="block text-sm font-semibold text-ink">{o.title}</span>
+              {/* 案の名前は語の切れ目で折る(1文字ずつ折れる日本語は「オンデマンドのま/ま」のように語の途中で切れる) */}
+              <span className="block text-sm font-semibold text-ink [word-break:auto-phrase]">{o.title}</span>
             </TableHead>
           ))}
         </TableRow>
