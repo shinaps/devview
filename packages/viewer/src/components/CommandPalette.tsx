@@ -123,7 +123,7 @@ function goStep(id: string, scene: number): HTMLElement | undefined {
   if (!card || !seg) return undefined
   pushPlace(id)
   arrive(card, () => {
-    selectStep(id, scene)
+    selectStep(card, id, scene)
     // 吹き出しが出て、再生の側が見える所まで送り終える(位置が数フレーム止まる)のを待ってから光らせる
     const find = () => card.querySelector<HTMLElement>(`[data-stage][data-current] [data-bubble][data-side] > div:has([data-scene="${scene}"])`)
     let last = ""

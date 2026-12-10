@@ -15,7 +15,7 @@ import { REM } from "../lib/measure"
 import { useKeepCenter } from "../lib/keepCenter"
 import { storage } from "../lib/storage"
 import { OrientKeyCtx } from "../lib/overlay"
-import { SharedScope } from "../lib/share"
+import { ShareAt, SharedScope } from "../lib/share"
 import { ArchCanvas } from "./ArchCanvas"
 import { Compare, FileTree, Stats } from "./Blocks"
 import { StateDiagram } from "./States"
@@ -351,8 +351,17 @@ function Embeds({ ids }: { ids: string[] }) {
   )
 }
 
-/** ID の種類に合わせた部品。どれも詳しい中身を最初から全部出す(押して開く所は作らない) */
+/** ID の種類に合わせた部品。並べた部品が同じ手順図などを持っても、再生の状態は部品ごとに分ける */
 function Embed({ id }: { id: string }) {
+  return (
+    <ShareAt at={id}>
+      <EmbedBody id={id} />
+    </ShareAt>
+  )
+}
+
+/** ID の種類に合わせた部品の中身。どれも詳しい中身を最初から全部出す(押して開く所は作らない) */
+function EmbedBody({ id }: { id: string }) {
   const { model } = useSpecData()
   const s = model.spec
   const focus = s.review?.focus.find((x) => x.id === id)

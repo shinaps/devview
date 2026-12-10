@@ -142,9 +142,12 @@ const sayOf = (s: Flow["steps"][number]) => (s.must ? "" : (s.say ?? ""))
 const readOf = (s: Flow["steps"][number]) => (s.say ?? "").length
 const RATES = [0.5, 1, 2]
 
-/** 手順図の外(検索など)から手順を選ぶ口。flow はフローの ID、scene は場面の位置(0 から。分岐は1つと数える)。選ぶと止めて、その手順を光らせる */
+/**
+ * 手順図の外(検索など)から手順を選ぶ口。card はその手順図を含む要素、flow はフローの ID、scene は場面の位置(0 から。分岐は1つと数える)。選ぶと止めて、その手順を光らせる。
+ * 同じフローは文書の何か所にも描かれるので(一覧の2つのストーリーが同じフローを持つなど)、card の中の手順図だけが受ける(全部が受けると、それぞれが自分の吹き出しへ本文を送り合う)
+ */
 const STEP_EVENT = "devview:step"
-export const selectStep = (flow: string, scene: number) => dispatchEvent(new CustomEvent(STEP_EVENT, { detail: { flow, scene } }))
+export const selectStep = (card: Element, flow: string, scene: number) => dispatchEvent(new CustomEvent(STEP_EVENT, { detail: { card, flow, scene } }))
 
 /**
  * 図に描く手順。枝の続きは条件の札を出さないので when を外し、並列のまとまりの手順にだけ parallel を残す
@@ -290,8 +293,8 @@ export function FlowSteps({ flow }: { flow: Flow }) {
   useEffect(() => {
     if (overlay !== null) return
     const on = (e: Event) => {
-      const { flow: id, scene } = (e as CustomEvent<{ flow: string; scene: number }>).detail
-      if (id === flow.id) pick(scene)
+      const { card, flow: id, scene } = (e as CustomEvent<{ card: Element; flow: string; scene: number }>).detail
+      if (id === flow.id && box.current && card.contains(box.current)) pick(scene)
     }
     addEventListener(STEP_EVENT, on)
     return () => removeEventListener(STEP_EVENT, on)

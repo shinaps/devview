@@ -35,11 +35,22 @@ export function Unshared({ children }: { children: ReactNode }) {
   return createElement(ScopeCtx, { value: null }, children)
 }
 
+/**
+ * 包みの中で同じ部品が2度描かれるとき(一覧の2つのストーリーが同じ手順図を持つなど)、それぞれの状態を分ける名前。
+ * 鍵が部品の ID だけだと、片方の次へでもう片方の手順も進み、両方が自分の吹き出しへ本文を送り合う
+ */
+const PathCtx = createContext("")
+export function ShareAt({ at, children }: { at: string; children: ReactNode }) {
+  const outer = useContext(PathCtx)
+  return createElement(PathCtx, { value: `${outer}${at}/` }, children)
+}
+
 const none = () => () => {}
 
 /** 包みの中で分け合う状態。包みの外(表の中など)では、その部品だけの状態になる */
-export function useShared<T>(key: string, init: T | (() => T)): [T, (v: T | ((p: T) => T)) => void] {
+export function useShared<T>(name: string, init: T | (() => T)): [T, (v: T | ((p: T) => T)) => void] {
   const scope = useContext(ScopeCtx)
+  const key = useContext(PathCtx) + name
   const [local, setLocal] = useState(init)
   // 最初に描いた側(文書の中の部品)の初めの値を入れておく
   scope?.init(key, () => (typeof init === "function" ? (init as () => T)() : init))
