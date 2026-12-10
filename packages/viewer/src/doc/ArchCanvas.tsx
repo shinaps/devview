@@ -2539,7 +2539,7 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
       </ReactFlow>
       </JumpCtx>
       </SceneCtx>
-      {all && laid && <Legend spec={all.spec} back={edges.some((e) => e.data?.back)} flow={!!route} />}
+      {all && laid && <Legend spec={all.spec} back={edges.some((e) => e.data?.back)} flow={!!route} reviews={[...new Set(nodes.flatMap((n) => (n.type === "comp" && (n.data as CompData).review ? [(n.data as CompData).review!] : [])))]} />}
     </div>
   )
   if (thumb)
@@ -2568,7 +2568,7 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
  * 箱の枠は付けない(図の枠の中の枠になる)。大きく見る画面で動かした図が帯の下を通っても読めるよう、帯には地を敷く。
  * 手順図(flow)では新規・変更の見本を出さない。部品の箱のピルと同じことの繰り返しで、線の見本(削除する線・戻り・非同期)だけが図から読めないため
  */
-function Legend({ spec, back, flow }: { spec: Spec; back: boolean; flow: boolean }) {
+function Legend({ spec, back, flow, reviews }: { spec: Spec; back: boolean; flow: boolean; reviews: ReviewStatusKind[] }) {
   const statuses = (["down", "degraded"] as const).filter((k) => spec.components.some((c) => c.status === k))
   const changes = flow ? [] : (["new", "modified", "removed"] as const).filter((k) => spec.components.some((c) => c.change === k))
   // 線の種類も、この図で使っているものだけ出す(破線が非同期だと図から読めず、本文で説明するしかなかったため)
@@ -2579,7 +2579,7 @@ function Legend({ spec, back, flow }: { spec: Spec; back: boolean; flow: boolean
     ...(drawn.some((k) => k.change === "removed") ? [{ key: "line-removed", label: "削除する線", dash: REMOVED_DASH, color: "var(--color-err)" }] : []),
     ...(back ? [{ key: "line-back", label: "戻り", dash: undefined, color: "var(--color-edge)", open: true }] : []),
   ]
-  if (!statuses.length && !changes.length && !lines.length) return null
+  if (!statuses.length && !changes.length && !lines.length && !reviews.length) return null
   const item = (key: string, label: string, swatch: string) => (
     <span key={key} data-legend-item={key} className="flex items-center gap-1.5">
       <span aria-hidden="true" className={cn("size-3 flex-none rounded-[3px] border border-line-2 bg-raised", swatch)} />
@@ -2591,6 +2591,12 @@ function Legend({ spec, back, flow }: { spec: Spec; back: boolean; flow: boolean
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-fine font-medium text-muted-foreground">
         {statuses.map((k) => item(k, STATUS_LABEL[k], NODE_STATUS[k]))}
         {changes.map((k) => item(k, CHANGE_LABEL[k], NODE_CHANGE[k]))}
+        {/* 実装レビューの印(箱の中の丸)も、図で使っている状態だけ並べる(印の意味が、指を置いたときの title でしか読めなかったため) */}
+        {(["ok", "diff", "missing"] as const).filter((k) => reviews.includes(k)).map((k) => (
+          <span key={`review-${k}`} data-legend-item={`review-${k}`}>
+            <ReviewMark status={k} label className="text-fine" />
+          </span>
+        ))}
         {lines.map((l) => (
           <span key={l.key} data-legend-item={l.key} className="flex items-center gap-1.5">
             {/* 線と同じ太さ・破線・矢じりの見本 */}

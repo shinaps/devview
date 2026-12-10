@@ -415,7 +415,7 @@ export function ReviewMark({ status, label, className }: { status: ReviewStatusK
   const m = REVIEW_META[status]
   const Icon = m.icon
   return (
-    <span className={cn("inline-flex flex-none items-center gap-1 text-xs font-medium whitespace-nowrap", m.className, className)} title={label ? undefined : m.label}>
+    <span data-review={status} className={cn("inline-flex flex-none items-center gap-1 text-xs font-medium whitespace-nowrap", m.className, className)} title={label ? undefined : m.label}>
       <Icon strokeWidth={2} aria-hidden={label ? "true" : undefined} aria-label={label ? undefined : m.label} />
       {label && m.label}
     </span>

@@ -3302,6 +3302,16 @@ const checkErLayout = async (shared) => {
     }),
   )
   if (orphans.length) fail(`説明の最後の行に1〜2字だけが落ちる(${orphans.slice(0, 4).join(" / ")})`)
+  // 構成図の箱の実装レビューの印は、図で使っている状態だけが凡例にも並ぶ(印の意味が title でしか読めないままにしない)
+  const rv = await page.evaluate(() =>
+    [...document.querySelectorAll("main [data-block] .react-flow")].flatMap((f) => {
+      const used = [...new Set([...f.querySelectorAll(".react-flow__node-comp [data-review]")].map((e) => e.dataset.review))].sort().join(" ")
+      const legend = [...new Set([...(f.closest("[data-block]")?.querySelectorAll("[data-legend] [data-review]") ?? [])].map((e) => e.dataset.review))].sort().join(" ")
+      return used || legend ? [{ used, legend }] : []
+    }),
+  )
+  if (!rv.length) fail("実装レビューの印のある構成図がカタログに見つからない(凡例を確かめられない)")
+  for (const x of rv) if (x.used !== x.legend) fail(`構成図の実装レビューの印が凡例と合わない(箱 ${x.used || "なし"}・凡例 ${x.legend || "なし"})`)
   // クラス図の変えた多重度は、前の値を取り消し線で添える(「* → 0..1」と矢印で並べると、両端の多重度が1か所に並んだように読める)
   const multArrow = await page.evaluate(() => [...document.querySelectorAll("main [data-label='tail'], main [data-label='head']")].map((t) => t.textContent).filter((t) => t.includes("→")))
   if (multArrow.length) fail(`クラス図の多重度の変更が矢印で並ぶ(${multArrow.join(" / ")})`)
