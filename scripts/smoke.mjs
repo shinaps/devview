@@ -16,7 +16,7 @@ import { crc32, gzipSync } from "node:zlib"
 import { chromium } from "playwright-core"
 import { allBlocks, chartAxisKind, chartTimes, docProse, flowScenes, ganttSchedule, ganttShown, gitCommits, Kind, limitSeries, metricTrend, parseDoc, quantity, removedPart, Spec, timelineTimes, unitMismatch, validate, viewTables, waterfallBars } from "../packages/schema/src/index.ts"
 import { grammarsFor } from "../packages/cli/src/highlight.ts"
-import { catalogItems, expressions } from "./catalog-doc.ts"
+import { catalogItems, expressions, headHref, itemLink } from "./catalog-doc.ts"
 import { checkFigures, figureSchemaChecks } from "./smoke-figures.mjs"
 
 const root = resolve(fileURLToPath(import.meta.url), "../..")
@@ -219,15 +219,27 @@ const prep = Promise.all([
   smokeHtml,
   // スキル: 早見表がスキーマから作ったものと同じか、ひな形が check を通るか(どちらも手で合わせるとずれる)
   run("pnpm", ["skill", "--check"], { cwd: root }),
-  // 表現の名前(利用者が「これで表現して」と頼む名前): 一意で、手引きの早見表にすべての名前がある(名前から書き方を引けないと、頼まれても書けない)
+  // 表現のキーと名前(利用者が「これで表現して」と頼む呼び名): キーは一意で小文字の kebab-case(変わり種は元のキーに / で1つ添え、名前の括弧と対応する)、
+  // 名前も一意で、手引きの早見表にすべてのキーと名前の組がある(キーか名前から書き方を引けないと、頼まれても書けない)
   (async () => {
-    const names = expressions(readFileSync(join(root, "catalog/parts.md"), "utf8")).map((x) => x.name)
-    const dup = names.filter((n, i) => names.indexOf(n) !== i)
-    if (dup.length) failures.push(`[表現の名前] 同じ名前が2つある: ${[...new Set(dup)].join("・")}`)
+    const xs = expressions(readFileSync(join(root, "catalog/parts.md"), "utf8"))
+    for (const [what, vs] of [["キー", xs.map((x) => x.key)], ["名前", xs.map((x) => x.name)]]) {
+      const dup = vs.filter((n, i) => vs.indexOf(n) !== i)
+      if (dup.length) failures.push(`[表現の名前] 同じ${what}が2つある: ${[...new Set(dup)].join("・")}`)
+    }
+    const bad = xs.filter((x) => !/^[a-z0-9]+(-[a-z0-9]+)*(\/[a-z0-9]+(-[a-z0-9]+)*)?$/.test(x.key)).map((x) => x.key)
+    if (bad.length) failures.push(`[表現の名前] キーが小文字の kebab-case(変わり種は「元/変わり種」)でない: ${bad.join("・")}`)
+    const base = (n) => /^(.+?)\(.+\)$/.exec(n)?.[1]
+    const unpaired = xs.filter((x) => {
+      const [k, v] = x.key.split("/")
+      const b = base(x.name)
+      return !!v !== !!b || (b && xs.find((y) => y.name === b)?.key !== k)
+    })
+    if (unpaired.length) failures.push(`[表現の名前] / の付いたキーと括弧の付いた名前(同じ部品の変わり種)が対応しない: ${unpaired.map((x) => `${x.key} ${x.name}`).join("・")}`)
     const skill = readFileSync(join(root, ".claude/skills/devview/devview.md"), "utf8")
-    const rows = new Set([...skill.matchAll(/^\| ([^|]+?) \| .* \| \d+–\d+ \|$/gm)].map((m) => m[1]))
-    const lost = names.filter((n) => !rows.has(n))
-    if (lost.length) failures.push(`[表現の名前] 手引きの早見表にない名前: ${lost.join("・")}`)
+    const rows = new Set([...skill.matchAll(/^\| `([^`|]+)` \| ([^|]+?) \| .* \| \d+–\d+ \|$/gm)].map((m) => `${m[1]} ${m[2]}`))
+    const lost = xs.filter((x) => !rows.has(`${x.key} ${x.name}`)).map((x) => x.key)
+    if (lost.length) failures.push(`[表現の名前] 手引きの早見表にないキー: ${lost.join("・")}`)
   })(),
   (async () => {
     const skill = readFileSync(join(root, ".claude/skills/devview/devview.md"), "utf8")
@@ -702,6 +714,15 @@ figureSchemaChecks((m) => failures.push(`[量と木の図] ${m}`))
   for (const k of ["```mindmap", "```wbs", "```treemap", "```radar", "```packet", "```kanban", "```timing"]) {
     const errs = validate({ feature: { id: "x", title: "x" }, doc: "````compare a | b\n" + k + "\nx\n```\n---\nb\n````" }).errors
     if (!errs.some((e) => e.message === removedPart(k) && /はありません。.+「.+」の節.*で書いてください$/.test(e.message))) fail(`${k} を check が代わりの部品を案内するエラーにしない(${errs.map((e) => e.message).join(" / ") || "なし"})`)
+  }
+  // なくした部品の案内が添える代わりの表現のキー(`flow` など)は、カタログにあるキー(キーで覚えた書き手が、そのまま早見表で引ける)
+  {
+    const keys = new Set(expressions(readFileSync(join(root, "catalog/parts.md"), "utf8")).map((x) => x.key))
+    const block = validate({ feature: { id: "x", title: "x" }, doc: "```block\nx\n```" }).errors.find((e) => e.message.startsWith("ブロック図はありません"))?.message ?? ""
+    for (const m of [block, ...["activities", "usecases", "requirements", "kind: object", "```mindmap", "```wbs", "```treemap", "```radar", "```packet", "```kanban", "```timing"].map(removedPart)]) {
+      const named = [...(m ?? "").matchAll(/`([^`]+)`/g)].map((x) => x[1])
+      if (!named.length || named.some((k) => !keys.has(k))) fail(`なくした部品の案内に、代わりの表現のキーがないか、カタログにないキーがある(${m || "案内なし"})`)
+    }
   }
   for (const [k, spec] of [["usecases", { usecases: [] }], ["requirements", { requirements: [] }], ["activities", { activities: [] }], ["kind: object", { models: [{ id: "m", boxes: [{ id: "a", kind: "object" }] }] }]]) {
     const errs = validate({ feature: { id: "x", title: "x" }, doc: "x", ...spec }).errors
@@ -5103,9 +5124,9 @@ const checkWriter = async (shared) => {
   const catalogDoc = JSON.parse(readFileSync(join(dir, "catalog.html"), "utf8").match(/<script type="application\/json" id="spec">([\s\S]*?)<\/script>/)[1]).specs[0].spec.doc
   if (typeof catalogDoc !== "string" || /^`{3,}\s*markdown/m.test(catalogDoc)) fail("部品カタログの書き出しに、書き方の囲み(markdown のコード)が出ている")
   const items = catalogItems(readFileSync(join(root, "catalog/parts.md"), "utf8"))
-  // 頭の名前の一覧(目次)に、すべての名前がその節へのリンクで並ぶ
-  const tocLost = items.filter((x) => !catalogDoc.includes(`[${x.name}](#`)).map((x) => x.name)
-  if (tocLost.length) fail(`部品カタログの頭の名前の一覧にない名前: ${tocLost.join("・")}`)
+  // 頭の一覧に、すべてのキーと名前の組がその節へのリンクで並ぶ
+  const tocLost = items.filter((x) => !catalogDoc.includes(`[${itemLink(x)}](${headHref(x)})`)).map((x) => x.key)
+  if (tocLost.length) fail(`部品カタログの頭の一覧にないキー: ${tocLost.join("・")}`)
   const shown = await page.evaluate((items) => {
     const art = document.querySelector("main article")
     const fences = [...art.querySelectorAll("pre, code")].filter((e) => /^`{3,}/m.test(e.textContent)).length
@@ -5121,7 +5142,7 @@ const checkWriter = async (shared) => {
       )
       return between.length === 0
     })
-    // 頭の名前の一覧(最初の表)のリンクは、押すとその名前の節の見出しへ移り(同じ名前の要素の部品へ行かない)、名前は語の途中で折れない。
+    // 頭の一覧(最初の表)のリンクは、押すとそのキーの節の見出しへ移り(同じ名前の要素の部品へ行かない。キーの api と部品の api など)、キーと名前の組は途中で折れない。
     // 行き先の探し方はビューアのリンクと同じ: 要素の ID を先に、次に見出しの id、見出しの id の規則にした文字、空白・記号を外した見出しの文字
     const slug = (t) => t.trim().toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu, "").replace(/\s+/g, "-")
     const loose = (t) => t.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "")
@@ -5130,18 +5151,21 @@ const checkWriter = async (shared) => {
       const name = a.textContent
       if (document.querySelector(`main [data-ref="${CSS.escape(target)}"]`)) return [`${name}(要素 ${target} へ移る)`]
       const h = heads.find((e) => e.id === target) ?? heads.find((e) => e.id === slug(target)) ?? heads.find((e) => loose(e.dataset.headingText ?? "") === loose(target))
-      if (h?.dataset.headingText !== name) return [`${name}(見出し「${h?.dataset.headingText ?? "なし"}」へ移る)`]
+      const want = items.find((x) => x.link === name)?.title
+      if (!want || h?.dataset.headingText !== want) return [`${name}(見出し「${h?.dataset.headingText ?? "なし"}」へ移る)`]
       return a.getClientRects().length === 1 ? [] : [`${name}(語の途中で折れる)`]
     })
     return { fences, empty: empty.map((x) => x.title), toc, links: art.querySelector("table")?.querySelectorAll('a[href^="#"]').length ?? 0 }
-  }, items.map(({ name, use }) => ({ title: name, summary: use })))
-  if (shown.links !== items.length) fail(`部品カタログの頭の名前の一覧のリンクが名前の数(${items.length})と合わない(${shown.links})`)
-  if (shown.toc.length) fail(`部品カタログの頭の名前の一覧のリンクがその節へ移らないか折れる: ${shown.toc.join(", ")}`)
+  }, items.map((x) => ({ title: x.key, summary: `${x.name} ${x.use}`, link: itemLink(x) })))
+  if (shown.links !== items.length) fail(`部品カタログの頭の一覧のリンクがキーの数(${items.length})と合わない(${shown.links})`)
+  if (shown.toc.length) fail(`部品カタログの頭の一覧のリンクがその節へ移らないか折れる: ${shown.toc.join(", ")}`)
   if (items.length < 30) fail(`部品カタログの項目が parts.md から読めていない(${items.length} 項目)`)
   if (shown.fences) fail(`部品カタログに、書き方の囲みの行(\`\`\`)が描かれている(${shown.fences} か所)`)
   if (shown.empty.length) fail(`部品カタログの項目に、描かれた部品がない: ${shown.empty.join(", ")}`)
-  await page.locator('main article a[href="#囲み"]').first().click()
-  const moved = await until(() => page.evaluate(() => { const h = [...document.querySelectorAll("main article [data-level]")].find((e) => e.textContent === "囲み"); const b = h?.getBoundingClientRect(); return !!b && b.top >= 0 && b.bottom <= innerHeight }))
+  // 描かれ方の中の節へのリンク(parts.md の [囲みの書き方](#囲み))は、書き出しの見出し(キーの callout)へ付け替えられ、押すとそこへ移る
+  const callout = items.find((x) => x.name === "囲み")
+  await page.locator(`main article a[href="${headHref(callout)}"]:not(table a)`).first().click()
+  const moved = await until(() => page.evaluate((key) => { const h = [...document.querySelectorAll("main article [data-level]")].find((e) => e.textContent === key); const b = h?.getBoundingClientRect(); return !!b && b.top >= 0 && b.bottom <= innerHeight }, callout.key))
   if (!moved) fail("見出しへのリンク [囲みの書き方](#囲み) を押しても、その見出しへ移らない")
   await ctx?.close()
 }
