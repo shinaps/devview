@@ -1,6 +1,7 @@
 import { basename } from "node:path"
 import { bundledLanguages, bundledLanguagesInfo, type BundledLanguage } from "shiki"
-import type { LanguageRegistration } from "shiki/core"
+import { createCssVariablesTheme, createHighlighterCore, type LanguageRegistration } from "shiki/core"
+import { createJavaScriptRegexEngine } from "shiki/engine/javascript"
 
 /*
  * シンタックスハイライトの言語は CLI が決め、そのスペックが参照するファイルの言語の文法だけを HTML に入れる。
@@ -49,14 +50,70 @@ export function langsFor(paths: Iterable<string>): Record<string, string> {
 }
 
 /**
- * 言語の文法(埋め込みに使う別言語の文法も含め、名前で重複を除く)。
- * 埋め込みの文法は外さない(Vue の script、Markdown のコードブロック、Ruby のヒアドキュメントも色付けする)。
- * Ruby のように埋め込みが多い言語は 1MB を超えるが、その言語を参照したスペックの HTML だけが重くなる。
+ * 色付けに要る文法。言語の文法に、埋め込みに使う別言語の文法(Vue の script、Markdown のコードブロック、Ruby のヒアドキュメントなど)のうち、
+ * 実際のコード(codes)の色付けに効くものだけを足す。言語の文法が連れてくる埋め込みを全部入れると、Ruby は SQL・HTML・C++ などの文法で
+ * 1.7MB になり、ヒアドキュメントのない Ruby のコードを1行見せるだけの文書も重くなるため。
+ * 効くかは、ビューアと同じエンジンで色付けして確かめる: 埋め込みの文法を1つずつ外し、どのコードの色も変わらなければ外したままにする
+ * (どの文法の規則が使われたかは shiki から取れないので、出来上がりの色で比べる。比べるのは色と字体だけなので、外しても見た目は変わらない)
  */
-export async function grammarsFor(langs: Iterable<string>): Promise<LanguageRegistration[]> {
+export async function grammarsFor(langs: Iterable<string>, codes: { lang: string; text: string }[] = []): Promise<LanguageRegistration[]> {
+  // serve は保存のたびに呼ぶ。コードが変わっていなければ色付けし直さない
+  const key = JSON.stringify([[...new Set(langs)].sort(), codes])
+  const hit = chosen.get(key)
+  if (hit) return hit
+  const out = await choose(new Set(langs), codes)
+  // 編集のたびに鍵が増えるので、溜まったら捨てる
+  if (chosen.size > 32) chosen.clear()
+  chosen.set(key, out)
+  return out
+}
+
+const chosen = new Map<string, LanguageRegistration[]>()
+
+async function choose(langs: Set<string>, codes: { lang: string; text: string }[]): Promise<LanguageRegistration[]> {
   const byName = new Map<string, LanguageRegistration>()
-  for (const l of new Set(langs) as Set<BundledLanguage>) {
-    for (const g of (await bundledLanguages[l]()).default) byName.set(g.name, g)
+  const main = new Set<string>()
+  for (const l of langs as Set<BundledLanguage>) {
+    const gs = (await bundledLanguages[l]()).default
+    for (const g of gs) byName.set(g.name, g)
+    // 言語そのものの文法は、埋め込みの文法の後に並んでいる
+    main.add(gs[gs.length - 1].name)
   }
-  return [...byName.values()]
+  let keep = [...byName.values()]
+  const extra = keep.filter((g) => !main.has(g.name))
+  if (!extra.length) return keep
+  const full = await colors(keep, codes)
+  // ほとんどのコードは埋め込みを使わないので、先に言語の文法だけで足りるかを見る(文法を1つずつ外して色付けし直す回数を省く)
+  const bare = trim(keep.filter((g) => main.has(g.name)))
+  if ((await colors(bare, codes)) === full) return bare
+  for (const g of extra) {
+    const without = keep.filter((x) => x !== g)
+    if ((await colors(trim(without), codes)) === full) keep = without
+  }
+  return trim(keep)
+}
+
+/**
+ * 外した文法を、残した文法の埋め込みの一覧(embeddedLangs)からも外す。一覧にある文法がないと shiki が読み込みを断るため
+ * (文法の中の外した言語への参照は、色を付けずに読み飛ばされる)
+ */
+function trim(grammars: LanguageRegistration[]): LanguageRegistration[] {
+  const names = new Set(grammars.map((g) => g.name))
+  const only = (xs?: string[]) => xs?.filter((x) => names.has(x))
+  return grammars.map((g) => (g.embeddedLangs || g.embeddedLangsLazy ? { ...g, embeddedLangs: only(g.embeddedLangs), embeddedLangsLazy: only(g.embeddedLangsLazy) } : g))
+}
+
+const THEME = createCssVariablesTheme({ name: "devview" })
+
+/**
+ * 文法の組で、コードを色付けした結果(色と字体)。ビューアと同じ JavaScript のエンジン・forgiving で読む。
+ * 1行の色付けの時間の上限はなくす(混んだ機械で上限に当たると行の途中から色が付かず、要らない文法も外せないと判断していた)
+ */
+async function colors(grammars: LanguageRegistration[], codes: { lang: string; text: string }[]): Promise<string> {
+  const hl = await createHighlighterCore({ themes: [THEME], langs: [grammars], engine: createJavaScriptRegexEngine({ forgiving: true }) })
+  try {
+    return JSON.stringify(codes.map((c) => hl.codeToTokensBase(c.text, { lang: c.lang, theme: "devview", tokenizeTimeLimit: 0 }).map((line) => line.map((t) => [t.content, t.color, t.fontStyle]))))
+  } finally {
+    hl.dispose()
+  }
 }

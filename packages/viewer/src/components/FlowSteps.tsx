@@ -1,12 +1,14 @@
-import { CHANGE_LABEL, flowScenes, zonesOf, type Flow, type Spec } from "@shinaps/devview-schema"
+import { attachIds, CHANGE_LABEL, flowScenes, zonesOf, type Flow, type Spec } from "@shinaps/devview-schema"
 import { ArrowRight, ChevronLeft, ChevronRight, CornerDownLeft, IterationCw, Pause, Play } from "lucide-react"
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react"
 import { OverlayCtx, useOverlayHeight } from "@/lib/overlay"
 import { cn, scrollBehavior, scrollBox } from "@/lib/utils"
+import { backEdges, flowOrder, layerPlan, type Order } from "../lib/layering"
 import { ScopedSpec, useSpecData } from "../lib/store"
-import { ArchCanvas, changeMark, condMark, END_MARK, MUST_MARK } from "../doc/ArchCanvas"
+import { ArchCanvas, attachMark, changeMark, condMark, END_MARK, MUST_MARK } from "../doc/ArchCanvas"
+import { AttachMark, viewTitle } from "./ViewModal"
 import { Markdown } from "./Markdown"
-import { CompName } from "./parts"
+import { CompName, STRUCK } from "./parts"
 
 /** 1つの場面を光らせておく最短の時間(等速のとき)。点が線を1回半ほど流れる長さ */
 const STEP_MS = 1800
@@ -81,7 +83,7 @@ function scopeTo(spec: Spec, steps: Flow["steps"], nums: string[]): { spec: Spec
     const label = g.steps
       .map((i) => {
         const s = steps[i]
-        const line = `${nums[i]} ${s.when ? condMark(s.when) : ""}${s.must ? MUST_MARK : ""}${s.label}${s.change ? changeMark(s.change) : ""}${s.end ? END_MARK : ""}`
+        const line = `${nums[i]} ${s.when ? condMark(s.when) : ""}${s.must ? MUST_MARK : ""}${s.label}${s.change ? changeMark(s.change) : ""}${s.end ? END_MARK : ""}${attachIds(s).map((id) => attachMark(id, viewTitle(spec.views ?? [], id))).join("")}`
         return s.must && s.say ? `${line}\n${plain(s.say)}` : line
       })
       .join("\n")
@@ -90,6 +92,14 @@ function scopeTo(spec: Spec, steps: Flow["steps"], nums: string[]): { spec: Spec
   const edges: (number | undefined)[] = steps.map(() => undefined)
   list.forEach((g, gi) => g.steps.forEach((i) => (edges[i] = gi)))
   return { spec: { ...spec, components, zones: spec.zones.filter((z) => zones.has(z.id)), connections: used }, edges }
+}
+
+/** 流れ全体の部品の段と並び。全手順の図を、構成図と同じ層の決め方(backEdges・layerPlan)で数える */
+function orderOf(spec: Spec, steps: Flow["steps"], nums: string[]): Order {
+  const full = scopeTo(spec, steps, nums)
+  const zone = layerPlan(full.spec, new Set(full.edges.filter((i) => i !== undefined)))
+  const back = new Set([...backEdges(full.spec.connections, steps, full.edges), ...zone.back])
+  return flowOrder(full.spec, back, zone.side, steps.flatMap((s) => [s.from, s.to]))
 }
 
 /** 続きの図の上の、図の番号の行(「①〜⑥」)と間の高さ(px) */
@@ -143,16 +153,17 @@ export function FlowSteps({ flow }: { flow: Flow }) {
   const { scenes, nums, tied } = useMemo(() => flowScenes(flow.steps), [flow.steps])
   // 続きの図は場面の区切りで分ける(分岐の枝を別々の図に分けない)。a・b は手順の位置、sa・sb は場面の位置。
   // 枝の続きの場面は手順の並びと順が入れ替わることがあるので(③a・④a・③b)、手順の位置は場面の中の最小と最大で取る
-  const stages = useMemo(
-    () =>
-      stagesOf(tied).map(([sa, sb]) => {
-        const at = scenes.slice(sa, sb).flat()
-        const a = Math.min(...at)
-        const b = Math.max(...at) + 1
-        return { a, b, sa, sb, nums: nums.slice(a, b), ...scopeTo(model.spec, flow.steps.slice(a, b), nums.slice(a, b)) }
-      }),
-    [model.spec, flow, scenes, nums, tied],
-  )
+  const stages = useMemo(() => {
+    const cuts = stagesOf(tied)
+    // 続きの図に分けるときは、全手順の図で部品の段と並びを決め、どの図もそれに従って描く(同じ部品が図ごとに違う所に出ないように)
+    const order = cuts.length > 1 ? orderOf(model.spec, flow.steps, nums) : undefined
+    return cuts.map(([sa, sb]) => {
+      const at = scenes.slice(sa, sb).flat()
+      const a = Math.min(...at)
+      const b = Math.max(...at) + 1
+      return { a, b, sa, sb, nums: nums.slice(a, b), order, ...scopeTo(model.spec, flow.steps.slice(a, b), nums.slice(a, b)) }
+    })
+  }, [model.spec, flow, scenes, nums, tied])
   const last = scenes.length - 1
   const [pos, setPos] = useState<number | null>(null)
   const [playing, setPlaying] = useState(false)
@@ -366,7 +377,7 @@ function show(els: Element[], player: HTMLElement | null) {
   host.scrollBy({ top: d, behavior: scrollBehavior() })
 }
 
-type StageData = { a: number; b: number; sa: number; sb: number; nums: string[]; spec: Spec; edges: (number | undefined)[] }
+type StageData = { a: number; b: number; sa: number; sb: number; nums: string[]; spec: Spec; edges: (number | undefined)[]; order?: Order }
 
 /** 区切った手順図の1枚。いまの場面がこの図にあれば、その手順(分岐なら枝のすべて)を光らせて吹き出しを出す */
 function Stage({ flow, stage, scene, pos, many, current }: { flow: Flow; stage: StageData; scene?: number[]; pos: number | null; many: boolean; current: boolean }) {
@@ -378,6 +389,7 @@ function Stage({ flow, stage, scene, pos, many, current }: { flow: Flow; stage: 
       steps: flow.steps.slice(stage.a, stage.b).map((s) => ({ ...s, note: s.from === s.to && s.must && s.say ? plain(s.say) : undefined, tip: !s.must && s.say ? plain(s.say) : undefined })),
       nums: stage.nums,
       edges: stage.edges,
+      order: stage.order,
       active: here?.map((i) => i - stage.a),
       // 説明の吹き出しは、場面の最初の手順の線(自分自身への手順ならその部品)に付ける
       bubble: here ? { step: here[0] - stage.a, content: <SceneBody key={here[0]} flow={flow} scene={here} nums={stage.nums} first={stage.a} sceneNo={pos!} /> } : undefined,
@@ -480,7 +492,7 @@ function StepRow({ flow, i, num, brief }: { flow: Flow; i: number; num: string; 
               </span>
             </>
           )}
-          <span className={cn("font-medium text-ink", s.change === "removed" && "text-err line-through")}>{s.label}</span>
+          <span className={cn("font-medium text-ink", s.change === "removed" && `text-muted-foreground ${STRUCK}`)}>{s.label}</span>
           {s.type === "async" && <span className="rounded-sm border border-line px-1 text-fine">待たない</span>}
           {/*
             手順の変更の区分は、節点のピル(新規・変更・削除)と別の言葉・見た目の地の文で出す。
@@ -490,6 +502,14 @@ function StepRow({ flow, i, num, brief }: { flow: Flow; i: number; num: string; 
           {s.end && <span data-end className="font-semibold text-ink">この枝はここで終わり</span>}
         </span>
         {sayOf(s) && <Markdown text={sayOf(s)} inline />}
+        {/* 添付した図は再生中も印だけを出す(自動で開くと再生が止まり、流れを追えなくなる) */}
+        {attachIds(s).length > 0 && (
+          <span data-bubble-attach className="flex flex-wrap gap-1">
+            {attachIds(s).map((id) => (
+              <AttachMark key={id} id={id} title={viewTitle(model.spec.views ?? [], id)} />
+            ))}
+          </span>
+        )}
       </span>
     </div>
   )

@@ -337,7 +337,7 @@ function CallsChain({ e }: { e: Endpoint }) {
           {i > 0 && k.from !== links[i - 1].to && <span aria-hidden="true" className="mx-1 h-4 w-px bg-line-2" />}
           {(i === 0 || k.from !== links[i - 1].to) && chip(k.from)}
           {(k.label || k.async || k.change) && (
-            <span className={cn("inline-flex items-center gap-1.5 text-xs text-muted-foreground", k.change === "removed" && "text-err line-through")}>
+            <span className={cn("inline-flex items-center gap-1.5 text-xs text-muted-foreground", k.change === "removed" && STRUCK)}>
               {k.label && <span>{k.label}</span>}
               {k.async && <span className="rounded-sm border border-line px-1 text-fine">待たない</span>}
               {k.change && <Pill change={k.change} />}

@@ -1,10 +1,12 @@
-// 部品カタログ(簡易ストーリーブック)を書き出す。文書の書き方ごとに「書き方」と「描かれ方」を並べた1枚の HTML。
-// 中身のデータはサンプルのスペックを借り、文書だけを catalog/parts.md に差し替える(データを二重に持たない)。
-// pnpm catalog [-o out.html]。smoke も書き出して、カタログの書き方が check を通ることを確かめる
+// 部品カタログ(簡易ストーリーブック)を書き出す。人が見る1枚の HTML で、部品の描かれ方だけを種類ごとに並べる(書き方は出さない)。
+// 書き方と描かれ方の正本は catalog/parts.md(書き手のエージェントの資料)。書き出す文書は scripts/catalog-doc.ts がそこから組み立てる。
+// 中身のデータはサンプルのスペックを借りる(データを二重に持たない)。
+// pnpm catalog [-o out.html]。parts.md そのもの(書き方を含む全部)が check を通ることも確かめる。smoke も書き出す
 import { execFileSync } from "node:child_process"
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
+import { catalogDoc } from "./catalog-doc.ts"
 
 const root = join(import.meta.dirname, "..")
 const i = process.argv.indexOf("-o")
@@ -12,8 +14,29 @@ const out = resolve(i >= 0 ? process.argv[i + 1] : "devview-catalog.html")
 const spec = JSON.parse(readFileSync(join(root, "examples/cloudflare-upload.json"), "utf8"))
 // ER図の見本には、テーブルの多い EC(マルチテナントの SaaS)のデータを足す(写真のアップロードのテーブルだけでは、複雑な図が読めるかを見せられない)
 spec.data.tables.push(...JSON.parse(readFileSync(join(root, "catalog/shop-tables.json"), "utf8")).tables)
+// 箱と線の図(クラス図・オブジェクト図・ユースケース図・要件図・アクティビティ図)の見本は、smoke の材料(scripts/fixtures/box-diagrams)のデータを借りる
+const boxes = JSON.parse(readFileSync(join(root, "scripts/fixtures/box-diagrams.json"), "utf8"))
+for (const k of ["models", "usecases", "requirements", "activities"]) spec[k] = [...(spec[k] ?? []), ...boxes[k]]
 // 未決事項の決める人・期限・推す理由の見本は、サンプルのデータを変えずにカタログでだけ足す
 Object.assign(spec.questions.find((q: { id: string }) => q.id === "Q-1"), { owner: "PM", due: "2026-12-20", reason: "iPhone の利用者が多く、書き出し直しの手間で投稿をやめる人を減らしたいため。" })
+// 案を数で比べる表(metrics と案の values)の見本も、カタログでだけ足す
+spec.questions.push({
+  id: "Q-9",
+  text: "サムネイルをどこで作るか。",
+  metrics: [
+    { name: "月額", unit: "円", better: "lower" },
+    { name: "工数", unit: "人日" },
+    { name: "p95", unit: "ms", better: "lower" },
+    { name: "処理量", unit: "枚/秒", better: "higher" },
+  ],
+  options: [
+    { title: "今の Worker で作る", values: { 月額: 1280000, 工数: 0, p95: 950, 処理量: 40 } },
+    { title: "画像変換のサービスに任せる", values: { 月額: 420000, 工数: 5, p95: 320, 処理量: 400 } },
+    { title: "キューで後から作る", values: { 月額: 160000, 工数: 12, p95: 2400, 処理量: 400 } },
+  ],
+  recommend: 2,
+  reason: "月額と待ち時間の両方を小さくでき、手間も1週間で済むため。",
+})
 // 手続き名で呼ぶ API(tRPC など)の見本も、カタログでだけ足す(写真のアップロードのサンプルは REST なので)
 spec.endpoints.push({
   id: "E-9",
@@ -136,13 +159,35 @@ spec.data.tables.push({
     { name: "sessions_id_member", columns: ["id", "member_id"], unique: true },
   ],
 })
+// 段階に添付する図(view)の見本も、カタログでだけ足す。デプロイの3段階の手順に、その時点の ER 図を添付する
+spec.flows.push({
+  id: "F-11",
+  title: "表示名の列を足すデプロイ",
+  participants: ["api", "db"],
+  steps: [
+    { from: "api", to: "db", label: "列 display_name を足す", attach: "V-1", say: "NULL を許す列として足すので、今の版はそのまま動きます。" },
+    { from: "api", to: "db", label: "両方の列に書く", attach: "V-2", say: "新しい版は name と display_name の両方に書きます。" },
+    { from: "api", to: "db", label: "古い列 name を消す", attach: "V-3", say: "前の版がすべて止まってから消します。" },
+  ],
+})
+const stageUsers = (cols: object[]) => [{ store: "db", name: "users", columns: [{ name: "id", type: "TEXT", key: "PK" }, ...cols] }]
+spec.views = [
+  { id: "V-1", title: "段階1 列を足す", tables: stageUsers([{ name: "name", type: "TEXT" }, { name: "display_name", type: "TEXT", null: true, change: "new", desc: "新しい表示名。まだ空。" }]) },
+  { id: "V-2", title: "段階2 両方に書く", tables: stageUsers([{ name: "name", type: "TEXT", desc: "前の版のために書き続ける。" }, { name: "display_name", type: "TEXT", change: "modified", before: { null: true }, desc: "埋め終えたので NOT NULL にする。" }]) },
+  { id: "V-3", title: "段階3 古い列を消す", tables: stageUsers([{ name: "name", type: "TEXT", change: "removed" }, { name: "display_name", type: "TEXT" }]) },
+]
+// 箱と線の図の箱に添付した図(V-11 から。上の段階の図と ID が重ならないように付けてある)
+spec.views.push(...boxes.views)
 // 設計どおりの照合に根拠(note)を書いた見本も、カタログでだけ足す
 Object.assign(spec.review.items.find((r: { target: string }) => r.target === "US-1"), { note: "写真を10枚続けて送り、10枚とも一覧に出ることを確かめた。" })
-spec.feature = { ...spec.feature, id: "catalog", title: "devview 部品カタログ", summary: "文書に埋め込める書き方と部品の一覧" }
+spec.feature = { ...spec.feature, id: "catalog", title: "devview 部品カタログ", summary: "文書に埋め込める部品の描かれ方" }
 const file = join(mkdtempSync(join(tmpdir(), "devview-catalog-")), "catalog.json")
 writeFileSync(file, JSON.stringify(spec))
-// 文書は JSON と同じ名前の .md から読まれる
-writeFileSync(file.replace(/\.json$/, ".md"), readFileSync(join(root, "catalog/parts.md"), "utf8"))
+// 文書は JSON と同じ名前の .md から読まれる。書き手が読む parts.md は全部 check を通し、書き出しは描かれ方だけの文書にする
+const parts = readFileSync(join(root, "catalog/parts.md"), "utf8")
+writeFileSync(file.replace(/\.json$/, ".md"), parts)
+execFileSync("node", [join(root, "packages/cli/bin/devview.js"), "check", file], { stdio: "inherit" })
+writeFileSync(file.replace(/\.json$/, ".md"), catalogDoc(parts, spec))
 // インフラ構成図の見本(Google Cloud・Cloudflare・AWS を混ぜた構成)も一緒に入れ、上のメニューで切り替えて見せる
 // (構成図は1つのスペックの部品をすべて描くので、写真のアップロードの図に混ぜると両方とも読みにくい)
 execFileSync("node", [join(root, "packages/cli/bin/devview.js"), "publish", file, join(root, "examples/infra-multicloud.json"), "-o", out], { stdio: "inherit" })

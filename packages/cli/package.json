@@ -1,6 +1,6 @@
 {
   "name": "@shinaps/devview",
-  "version": "0.22.0",
+  "version": "0.23.0",
   "private": true,
   "type": "module",
   "description": "設計スペックを検証し、ビューアで表示する CLI",
@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@shinaps/devview-schema": "workspace:*",
+    "playwright-core": "^1.65.2",
     "shiki": "4.6.1",
     "tsx": "^4.23.15"
   },

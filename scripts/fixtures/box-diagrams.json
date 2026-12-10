@@ -1,0 +1,733 @@
+{
+  "feature": {
+    "id": "box-diagrams",
+    "title": "注文のドメインモデルと決済の流れ",
+    "summary": "クラス図・オブジェクト図・ユースケース図・要件図・アクティビティ図(泳ぎ線)の見本"
+  },
+  "models": [
+    {
+      "id": "order-domain",
+      "title": "注文の集約と決済",
+      "boxes": [
+        {
+          "id": "Order",
+          "kind": "aggregate",
+          "desc": "1件の注文。明細と合計を持ち、確定したら変えられない。",
+          "attrs": [
+            {
+              "name": "id",
+              "type": "OrderId",
+              "vis": "+"
+            },
+            {
+              "name": "status",
+              "type": "OrderStatus",
+              "vis": "+"
+            },
+            {
+              "name": "total",
+              "type": "Money",
+              "vis": "-",
+              "change": "modified",
+              "before": {
+                "type": "int"
+              }
+            },
+            {
+              "name": "couponCode",
+              "type": "string",
+              "vis": "-",
+              "change": "removed"
+            }
+          ],
+          "methods": [
+            {
+              "name": "addLine(product, qty)",
+              "type": "void",
+              "vis": "+"
+            },
+            {
+              "name": "place()",
+              "type": "void",
+              "vis": "+"
+            },
+            {
+              "name": "cancel(reason)",
+              "type": "void",
+              "vis": "+",
+              "change": "new"
+            }
+          ],
+          "attach": "V-11"
+        },
+        {
+          "id": "OrderLine",
+          "kind": "entity",
+          "in": "Order",
+          "attrs": [
+            {
+              "name": "productId",
+              "type": "ProductId",
+              "vis": "+"
+            },
+            {
+              "name": "qty",
+              "type": "int",
+              "vis": "+"
+            },
+            {
+              "name": "unitPrice",
+              "type": "Money",
+              "vis": "+",
+              "change": "new"
+            }
+          ]
+        },
+        {
+          "id": "Money",
+          "kind": "value",
+          "in": "Order",
+          "attrs": [
+            {
+              "name": "amount",
+              "type": "decimal"
+            },
+            {
+              "name": "currency",
+              "type": "string"
+            }
+          ]
+        },
+        {
+          "id": "ShippingAddress",
+          "kind": "value",
+          "in": "Order",
+          "change": "new",
+          "attrs": [
+            {
+              "name": "postalCode",
+              "type": "string"
+            },
+            {
+              "name": "line1",
+              "type": "string"
+            }
+          ]
+        },
+        {
+          "id": "OrderStatus",
+          "kind": "enum",
+          "attrs": [
+            {
+              "name": "DRAFT"
+            },
+            {
+              "name": "PLACED"
+            },
+            {
+              "name": "CANCELLED",
+              "change": "new"
+            }
+          ]
+        },
+        {
+          "id": "Customer",
+          "kind": "aggregate",
+          "attrs": [
+            {
+              "name": "id",
+              "type": "CustomerId",
+              "vis": "+"
+            },
+            {
+              "name": "email",
+              "type": "Email",
+              "vis": "+"
+            }
+          ]
+        },
+        {
+          "id": "PaymentGateway",
+          "kind": "interface",
+          "methods": [
+            {
+              "name": "charge(order)",
+              "type": "PaymentResult",
+              "vis": "+"
+            }
+          ]
+        },
+        {
+          "id": "StripeGateway",
+          "desc": "Stripe の API を呼ぶ。冪等キーに注文の ID を使う。",
+          "methods": [
+            {
+              "name": "charge(order)",
+              "type": "PaymentResult",
+              "vis": "+"
+            }
+          ]
+        },
+        {
+          "id": "Discount",
+          "kind": "abstract",
+          "methods": [
+            {
+              "name": "apply(total)",
+              "type": "Money",
+              "vis": "+"
+            }
+          ]
+        },
+        {
+          "id": "PercentDiscount",
+          "attrs": [
+            {
+              "name": "rate",
+              "type": "decimal",
+              "vis": "-"
+            }
+          ]
+        },
+        {
+          "id": "LegacyCoupon",
+          "change": "removed",
+          "attrs": [
+            {
+              "name": "code",
+              "type": "string"
+            }
+          ]
+        }
+      ],
+      "relations": [
+        {
+          "from": "Order",
+          "to": "OrderLine",
+          "kind": "composition",
+          "fromMult": "1",
+          "toMult": "1..*"
+        },
+        {
+          "from": "Order",
+          "to": "Money",
+          "kind": "composition",
+          "toMult": "1"
+        },
+        {
+          "from": "Order",
+          "to": "ShippingAddress",
+          "kind": "composition",
+          "toMult": "1",
+          "change": "new"
+        },
+        {
+          "from": "Order",
+          "to": "OrderStatus",
+          "kind": "association"
+        },
+        {
+          "from": "Order",
+          "to": "Customer",
+          "kind": "association",
+          "label": "注文する",
+          "fromMult": "*",
+          "toMult": "1"
+        },
+        {
+          "from": "Order",
+          "to": "Discount",
+          "kind": "aggregation",
+          "toMult": "0..1",
+          "change": "modified",
+          "before": {
+            "toMult": "*"
+          }
+        },
+        {
+          "from": "Order",
+          "to": "PaymentGateway",
+          "kind": "dependency",
+          "label": "支払う"
+        },
+        {
+          "from": "StripeGateway",
+          "to": "PaymentGateway",
+          "kind": "implements"
+        },
+        {
+          "from": "PercentDiscount",
+          "to": "Discount",
+          "kind": "inherits"
+        },
+        {
+          "from": "LegacyCoupon",
+          "to": "Discount",
+          "kind": "inherits",
+          "change": "removed"
+        }
+      ]
+    },
+    {
+      "id": "order-sample",
+      "title": "注文の例(オブジェクト図)",
+      "boxes": [
+        {
+          "id": "o1",
+          "kind": "object",
+          "of": "Order",
+          "attrs": [
+            {
+              "name": "id",
+              "value": "\"ord_42\""
+            },
+            {
+              "name": "status",
+              "value": "PLACED"
+            },
+            {
+              "name": "total",
+              "value": "3,300 JPY"
+            }
+          ]
+        },
+        {
+          "id": "l1",
+          "kind": "object",
+          "of": "OrderLine",
+          "attrs": [
+            {
+              "name": "productId",
+              "value": "\"tea\""
+            },
+            {
+              "name": "qty",
+              "value": "2"
+            }
+          ]
+        },
+        {
+          "id": "l2",
+          "kind": "object",
+          "of": "OrderLine",
+          "attrs": [
+            {
+              "name": "productId",
+              "value": "\"cup\""
+            },
+            {
+              "name": "qty",
+              "value": "1"
+            }
+          ]
+        },
+        {
+          "id": "c1",
+          "kind": "object",
+          "of": "Customer",
+          "attrs": [
+            {
+              "name": "email",
+              "value": "\"hana@example.com\""
+            }
+          ]
+        }
+      ],
+      "relations": [
+        {
+          "from": "o1",
+          "to": "l1",
+          "kind": "composition"
+        },
+        {
+          "from": "o1",
+          "to": "l2",
+          "kind": "composition"
+        },
+        {
+          "from": "o1",
+          "to": "c1",
+          "label": "注文する"
+        }
+      ]
+    }
+  ],
+  "usecases": [
+    {
+      "id": "checkout-usecases",
+      "title": "購入のユースケース",
+      "system": "EC サイト",
+      "actors": [
+        {
+          "id": "buyer",
+          "name": "購入者"
+        },
+        {
+          "id": "member",
+          "name": "会員"
+        },
+        {
+          "id": "admin",
+          "name": "店舗の担当者"
+        },
+        {
+          "id": "psp",
+          "name": "決済サービス"
+        }
+      ],
+      "cases": [
+        {
+          "id": "search",
+          "name": "商品を探す"
+        },
+        {
+          "id": "order",
+          "name": "注文する"
+        },
+        {
+          "id": "pay",
+          "name": "支払う"
+        },
+        {
+          "id": "coupon",
+          "name": "クーポンを使う",
+          "change": "new"
+        },
+        {
+          "id": "cancel",
+          "name": "注文を取り消す"
+        },
+        {
+          "id": "stock",
+          "name": "在庫を直す"
+        }
+      ],
+      "links": [
+        {
+          "from": "buyer",
+          "to": "search"
+        },
+        {
+          "from": "buyer",
+          "to": "order"
+        },
+        {
+          "from": "member",
+          "to": "cancel"
+        },
+        {
+          "from": "member",
+          "to": "buyer",
+          "kind": "generalization"
+        },
+        {
+          "from": "order",
+          "to": "pay",
+          "kind": "include"
+        },
+        {
+          "from": "coupon",
+          "to": "order",
+          "kind": "extend",
+          "change": "new"
+        },
+        {
+          "from": "pay",
+          "to": "psp"
+        },
+        {
+          "from": "admin",
+          "to": "stock"
+        }
+      ]
+    }
+  ],
+  "requirements": [
+    {
+      "id": "checkout-reqs",
+      "title": "購入の要件",
+      "items": [
+        {
+          "id": "REQ-1",
+          "name": "速い確定",
+          "text": "注文は、購入者が確定を押してから3秒以内に確定する。",
+          "kind": "performance",
+          "risk": "medium",
+          "verify": "test"
+        },
+        {
+          "id": "REQ-1.1",
+          "name": "在庫の引き当て",
+          "text": "在庫の引き当ては1秒以内に終える。",
+          "kind": "performance",
+          "verify": "test"
+        },
+        {
+          "id": "REQ-2",
+          "name": "二重決済の防止",
+          "text": "同じ注文で2回請求しない。通信が切れて再送しても1回だけ請求する。",
+          "kind": "functional",
+          "risk": "high",
+          "verify": "test"
+        },
+        {
+          "id": "REQ-3",
+          "name": "カード番号を持たない",
+          "text": "カード番号を自社のデータベースとログに保存しない。",
+          "kind": "design",
+          "risk": "high",
+          "verify": "inspection",
+          "change": "new"
+        }
+      ],
+      "elements": [
+        {
+          "id": "api",
+          "name": "注文 API",
+          "type": "部品",
+          "ref": "services/order/src/place.ts"
+        },
+        {
+          "id": "idem",
+          "name": "冪等キー",
+          "type": "仕組み",
+          "ref": "Idempotency-Key ヘッダ"
+        },
+        {
+          "id": "k6",
+          "name": "負荷試験",
+          "type": "試験",
+          "ref": "load/checkout.js"
+        },
+        {
+          "id": "token",
+          "name": "カードのトークン化",
+          "type": "仕組み",
+          "change": "new"
+        }
+      ],
+      "links": [
+        {
+          "from": "REQ-1",
+          "to": "REQ-1.1",
+          "kind": "contains"
+        },
+        {
+          "from": "api",
+          "to": "REQ-1",
+          "kind": "satisfies"
+        },
+        {
+          "from": "k6",
+          "to": "REQ-1",
+          "kind": "verifies"
+        },
+        {
+          "from": "idem",
+          "to": "REQ-2",
+          "kind": "satisfies"
+        },
+        {
+          "from": "token",
+          "to": "REQ-3",
+          "kind": "satisfies",
+          "change": "new"
+        },
+        {
+          "from": "REQ-1.1",
+          "to": "REQ-2",
+          "kind": "traces"
+        }
+      ]
+    }
+  ],
+  "activities": [
+    {
+      "id": "checkout-flow",
+      "title": "注文から確定まで",
+      "lanes": [
+        {
+          "id": "buyer",
+          "name": "購入者"
+        },
+        {
+          "id": "order",
+          "name": "注文サービス"
+        },
+        {
+          "id": "stock",
+          "name": "在庫サービス"
+        },
+        {
+          "id": "payment",
+          "name": "決済サービス"
+        }
+      ],
+      "nodes": [
+        {
+          "id": "s",
+          "kind": "start",
+          "lane": "buyer"
+        },
+        {
+          "id": "submit",
+          "label": "注文を確定する",
+          "lane": "buyer"
+        },
+        {
+          "id": "validate",
+          "label": "注文を検証する",
+          "lane": "order"
+        },
+        {
+          "id": "has",
+          "kind": "decision",
+          "label": "在庫はある?",
+          "lane": "order"
+        },
+        {
+          "id": "soldout",
+          "label": "品切れを知らせる",
+          "lane": "order"
+        },
+        {
+          "id": "f",
+          "kind": "fork"
+        },
+        {
+          "id": "reserve",
+          "label": "在庫を引き当てる",
+          "lane": "stock"
+        },
+        {
+          "id": "charge",
+          "label": "支払いを確定する",
+          "lane": "payment"
+        },
+        {
+          "id": "paid",
+          "kind": "decision",
+          "label": "支払えた?",
+          "lane": "payment"
+        },
+        {
+          "id": "retry",
+          "label": "カードを変えて送り直す",
+          "lane": "buyer"
+        },
+        {
+          "id": "j",
+          "kind": "join"
+        },
+        {
+          "id": "confirm",
+          "label": "注文を確定の状態にする",
+          "lane": "order",
+          "attach": "V-12"
+        },
+        {
+          "id": "mail",
+          "label": "確認のメールを送る",
+          "lane": "order",
+          "change": "new"
+        },
+        {
+          "id": "e1",
+          "kind": "end"
+        },
+        {
+          "id": "e2",
+          "kind": "end"
+        }
+      ],
+      "edges": [
+        {
+          "from": "s",
+          "to": "submit"
+        },
+        {
+          "from": "submit",
+          "to": "validate"
+        },
+        {
+          "from": "validate",
+          "to": "has"
+        },
+        {
+          "from": "has",
+          "to": "f",
+          "label": "ある"
+        },
+        {
+          "from": "has",
+          "to": "soldout",
+          "label": "ない"
+        },
+        {
+          "from": "soldout",
+          "to": "e2"
+        },
+        {
+          "from": "f",
+          "to": "reserve"
+        },
+        {
+          "from": "f",
+          "to": "charge"
+        },
+        {
+          "from": "charge",
+          "to": "paid"
+        },
+        {
+          "from": "paid",
+          "to": "j",
+          "label": "はい"
+        },
+        {
+          "from": "paid",
+          "to": "retry",
+          "label": "いいえ"
+        },
+        {
+          "from": "retry",
+          "to": "charge"
+        },
+        {
+          "from": "reserve",
+          "to": "j"
+        },
+        {
+          "from": "j",
+          "to": "confirm"
+        },
+        {
+          "from": "confirm",
+          "to": "mail",
+          "change": "new"
+        },
+        {
+          "from": "mail",
+          "to": "e1",
+          "change": "new"
+        }
+      ]
+    }
+  ],
+  "views": [
+    {
+      "id": "V-11",
+      "title": "注文から確定までの流れ",
+      "ids": [
+        "checkout-flow"
+      ]
+    },
+    {
+      "id": "V-12",
+      "title": "注文の集約",
+      "ids": [
+        "order-domain"
+      ]
+    }
+  ]
+}

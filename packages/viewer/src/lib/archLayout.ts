@@ -8,7 +8,8 @@ import { routeWires, type Wire } from "./wire"
 export const PARALLEL_GAP = 24
 
 /** 層の計算の決め方(layering.ts)。back は逆向きに数える線、side は層の計算に渡さない線(spec.connections の番号) */
-export type Plan = { back: Set<number>; side: Set<number> }
+/** 続きの手順図では、流れ全体で決めた段と並びにも従わせる: layers は段ごとの部品(段の中の並びの順)、pos は段の中の並び(layering.ts の flowOrder) */
+export type Plan = { back: Set<number>; side: Set<number>; layers?: string[][]; pos?: Map<string, number> }
 
 /**
  * 層の計算に渡さなかった線(side)を、部品を避けて直交の線で引き、paths に入れる。部品の左右の辺の真ん中どうしを結ぶ。
