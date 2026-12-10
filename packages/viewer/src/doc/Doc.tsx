@@ -8,9 +8,10 @@ import { cn } from "@/lib/utils"
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Heading, Markdown, Prose } from "../components/Markdown"
 import { ExpandOverlay, FigureTools } from "../components/Expand"
-import { NoTools, PartTools } from "../components/PartTools"
+import { NoTools } from "../components/PartTools"
 import { ViewHost } from "../components/ViewModal"
 import { ScopedSpec, useSpecData } from "../lib/store"
+import type { Model } from "../lib/model"
 import { REM } from "../lib/measure"
 import { useKeepCenter } from "../lib/keepCenter"
 import { storage } from "../lib/storage"
@@ -38,15 +39,85 @@ import { BoxDiagram } from "./BoxDiagrams"
  * ストーリーとフロー・構成図・差分・一覧・時系列・状態遷移・ファイルツリー・数値・左右の比較)を埋め込む。部品は詳しい中身を最初から全部出し、押して開く所は作らない(文書だけで全部わかるように)。
  * 文は読みやすい幅で折り返し、部品は幅いっぱいに広げる。どちらも同じ左端から始める
  */
-/** 文書に ID を書いて直接置いたフロー。ストーリーの部品は、これらの手順図を描き直さず、そこへのチップにする(同じ図を2度出さない) */
-const PlacedFlows = createContext<Set<string>>(new Set())
+/**
+ * 同じ要素のカード(ストーリー・手順図・API・テーブル・影響・判断・未決事項・見るべき所)は、文書の中で最初に出た所にだけ描き、2回目からはそこへのチップにする。
+ * 同じカードが2回出ると文書が長くなり、読み手は2回目で前と何が違うのかを探してしまう(書き手は一覧を置いたとき、前に置いた要素を外さなくてよい)。
+ * 値は、そのブロックより前に描いたカードの ID。ストーリーを描いたら、その手順図も描いたことにする(次のストーリーが同じ手順図を持っても描き直さない)。
+ * 構成図・ER 図・添付の図は、同じ要素を別の強調・別の時点で描く図なので数えない。大きく見る画面・添付の図のモーダルの中は文書の外なので空(全部描く)
+ */
+const NONE_DRAWN: ReadonlySet<string> = new Set()
+const DrawnBefore = createContext(NONE_DRAWN)
+const CARD_KINDS = new Set(["story", "flow", "endpoint", "table", "bucket", "impact", "decision", "question"])
+/** カードとして描く要素か(見るべき所は refs にない) */
+const isCard = (model: Model, id: string) => CARD_KINDS.has(model.refs.get(id)?.kind ?? "") || !!model.spec.review?.focus.some((f) => f.id === id)
+/** その要素のカードを描くと、一緒に描かれる要素(ストーリーはその手順図も) */
+const drawnWith = (model: Model, id: string) => (model.stories.has(id) ? [id, ...model.flowsOf(id).map((f) => f.id)] : [id])
+/**
+ * 並べた ID を、前に描いたカード(チップにする)と、ここで描くものに分ける。並べた中で同じ要素を2回書いたときも、2回目はチップにする。
+ * 構成図・ER 図にまとめる要素(カードでないもの)はいつも描く
+ */
+function splitDrawn(model: Model, before: ReadonlySet<string>, ids: string[]) {
+  const seen = new Set(before)
+  const again: string[] = []
+  const fresh: string[] = []
+  // 描く要素ごとの、それより前に描いたカード(ストーリーが、前のストーリーと同じ手順図をチップにするため)
+  const beforeOf = new Map<string, ReadonlySet<string>>()
+  for (const id of ids) {
+    if (!isCard(model, id)) fresh.push(id)
+    else if (seen.has(id)) again.push(id)
+    else {
+      fresh.push(id)
+      beforeOf.set(id, new Set(seen))
+      for (const x of drawnWith(model, id)) seen.add(x)
+    }
+  }
+  return { again, fresh, seen, beforeOf }
+}
+/**
+ * 並べた要素のうち、図を描く最初の要素の位置(図の操作のボタンはその要素の見出しの行に置く)。なければ -1(並べた部品を図として扱わない)。
+ * ストーリーは手順図を描くときだけ図。手順図のないストーリーや、手順図を前に描いてチップにしたストーリーは、見出しと受け入れ条件の文だけになる
+ */
+function firstFigure(model: Model, ids: string[], beforeOf: Map<string, ReadonlySet<string>>) {
+  return ids.findIndex((id) => FIGURES.has(model.refs.get(id)?.kind ?? "") && (!model.stories.has(id) || model.flowsOf(id).some((f) => !(beforeOf.get(id) ?? NONE_DRAWN).has(f.id))))
+}
+/** 並べた ID のうち、構成図・ER 図にまとめる要素を除いたもの(図は数えない。つながったテーブルは前にカードで描いていても ER 図に描く) */
+function cardIds(model: Model, ids: string[]) {
+  const inFigure = new Set(embedGroups(model.spec, ids).flatMap((g) => (g.kind === "arch" || g.kind === "er" ? g.ids : [])))
+  return ids.filter((id) => !inFigure.has(id))
+}
+/** 一覧のブロックが並べる要素(ListPart と同じ)。ストーリーに属するフローは、ストーリーと一緒に描くので外す */
+function listIds(model: Model, what: ListKind) {
+  if (what === "review") return []
+  const inStory = new Set(model.spec.stories.flatMap((st) => model.flowsOf(st.id).map((f) => f.id)))
+  return LIST_KINDS[what].ids(model.spec).filter((id) => model.refs.has(id) && !inStory.has(id))
+}
+/** 前に描いたカードへのチップの行。カードの間と同じだけ下をあける */
+function DrawnChips({ ids }: { ids: string[] }) {
+  if (!ids.length) return null
+  return (
+    <p data-drawn-again className={cn(chipsClass, "mb-5")}>
+      {ids.map((id) => (
+        <RefChip key={id} id={id} />
+      ))}
+    </p>
+  )
+}
 
 export function Doc() {
   const { model } = useSpecData()
   const f = model.spec.feature
   // 構成図に渡す強調の配列を、描き直しのたびに作り直さない(作り直すと配置し直しになる)
   const blocks = useMemo(() => parseDoc(docText(model.spec)), [model.spec])
-  const placed = useMemo(() => new Set(blocks.flatMap((b) => (b.type === "embed" ? b.ids.filter((id) => model.flows.has(id)) : []))), [blocks, model.flows])
+  // ブロックごとの、それより前に描いたカード(DrawnBefore)
+  const before = useMemo(() => {
+    let seen: ReadonlySet<string> = new Set()
+    return blocks.map((b) => {
+      const at = seen
+      const ids = b.type === "embed" ? cardIds(model, b.ids) : b.type === "list" ? listIds(model, b.what as ListKind) : []
+      seen = splitDrawn(model, seen, ids).seen
+      return at
+    })
+  }, [blocks, model])
   // ビューアが足す節(見出しより前の未決事項・終わりの前提)。本文に見出しを出し、目次は outline が同じ規則で項目にする
   const auto = useMemo(() => autoSections(model.spec, blocks), [model.spec, blocks])
   // 見出しの id は目次と同じ outline で文書全体を通して決め、ブロックごとに渡す(同じ見出しが別のブロックにあっても一意になる)
@@ -69,7 +140,6 @@ export function Doc() {
           </header>
           {/* data-doc-id は部品の画像のファイル名に使う(lib/capture) */}
           <article data-doc-id={f.id} className="text-base leading-[1.8]">
-            <PlacedFlows value={placed}>
               {blocks.map((b, i) =>
                 // 前提は最初の置き場所にだけ出す(2つ目からは同じ前提が重なるだけ。check が知らせる)
                 b.type === "assumptions" && blocks.findIndex((x) => x.type === "assumptions") !== i ? null : (
@@ -79,11 +149,12 @@ export function Doc() {
                         {QUESTIONS_HEAD}
                       </Heading>
                     )}
-                    <Block block={b} headIds={idsOf(i)} />
+                    <DrawnBefore value={before[i]}>
+                      <Block block={b} headIds={idsOf(i)} />
+                    </DrawnBefore>
                   </Fragment>
                 ),
               )}
-            </PlacedFlows>
             {/* 書き手が前提の置き場所(```devview assumptions)を選ばなかったときも、終わりに必ず出す(数字や判断の前提が読み手に見えないままにならないように) */}
             {auto.end && <Assumptions end id={idsOf("end")[0]} />}
           </article>
@@ -323,10 +394,33 @@ function Block({ block: b, headIds }: { block: DocBlock; headIds: string[] }) {
   }
 }
 
+/** 種類ごとにまとめたカードの部品。操作のボタンは1つの部品に1組で、図を描く最初の要素の見出しの行に置く(firstFigure) */
+function EmbedGroup({ ids, beforeOf, before }: { ids: string[]; beforeOf: Map<string, ReadonlySet<string>>; before: ReadonlySet<string> }) {
+  const { model } = useSpecData()
+  const at = firstFigure(model, ids, beforeOf)
+  return (
+    <Part name="embed" id={ids.join(" ")} items={at < 0 ? [] : ids} className="text-sm leading-normal [&>*:last-child]:mb-0">
+      <RouteGraph.Provider value={routeGraph(ids.map((id) => model.endpoints.get(id)))}>
+        <CardGroupProvider ids={ids}>{ids.map((id, k) => <DrawnBefore key={id} value={beforeOf.get(id) ?? before}>{k !== at ? <NoTools><Embed id={id} /></NoTools> : <Embed id={id} />}</DrawnBefore>)}</CardGroupProvider>
+      </RouteGraph.Provider>
+    </Part>
+  )
+}
+
 /** 並べた ID を、種類ごとの部品にして出す(部品・ゾーンは構成図、つながったテーブルは ER 図、ほかはカード) */
 function Embeds({ ids }: { ids: string[] }) {
   const { model } = useSpecData()
-  return embedGroups(model.spec, ids).map((g) =>
+  const before = useContext(DrawnBefore)
+  const { again, fresh, beforeOf } = splitDrawn(model, before, cardIds(model, ids))
+  // 図(構成図・ER 図)は並べた全部でまとめ、カードは描くもの(fresh)だけを残す
+  const drawn = new Set(fresh)
+  const groups = embedGroups(model.spec, ids)
+    .map((g) => (g.kind === "arch" || g.kind === "er" ? g : { ...g, ids: [...new Set(g.ids.filter((id) => drawn.has(id)))] }))
+    .filter((g) => g.ids.length > 0)
+  return (
+    <>
+      <DrawnChips ids={again} />
+      {groups.map((g) =>
     g.kind === "arch" ? (
       <Part key={g.ids.join(" ")} name="arch" label="構成図" id={g.ids.join(" ")} className="text-sm leading-normal">
         <ArchCanvas highlight={g.ids} />
@@ -334,13 +428,10 @@ function Embeds({ ids }: { ids: string[] }) {
     ) : g.kind === "er" ? (
       <ErBlock key={g.ids.join(" ")} ids={g.ids} />
     ) : (
-      <Part key={g.ids.join(" ")} name="embed" id={g.ids.join(" ")} className="text-sm leading-normal [&>*:last-child]:mb-0">
-        <RouteGraph.Provider value={routeGraph(g.ids.map((id) => model.endpoints.get(id)))}>
-          {/* 操作のボタンは1つの部品に1組。並べた要素のうち最初の要素の見出しの行に置く */}
-          <CardGroupProvider ids={g.ids}>{g.ids.map((id, k) => (k ? <NoTools key={id}><Embed id={id} /></NoTools> : <Embed key={id} id={id} />))}</CardGroupProvider>
-        </RouteGraph.Provider>
-      </Part>
+      <EmbedGroup key={g.ids.join(" ")} ids={g.ids} beforeOf={beforeOf} before={before} />
     ),
+      )}
+    </>
   )
 }
 
@@ -406,7 +497,13 @@ function ViewBody({ view }: { view: View }) {
     const zones = [...(view.zones ?? []), ...s.zones.filter((z) => !zoneIds.has(z.id) && comps.some((c) => c.zone === z.id))]
     return { ...s, zones, components, connections: view.connections ?? [], data: { tables, buckets: [] } }
   }, [view, s, tables])
-  if (!scoped) return <Embeds ids={view.ids ?? []} />
+  // 添付の図はその時点の1枚なので、文書の前に出た要素もチップにせず描く
+  if (!scoped)
+    return (
+      <DrawnBefore value={NONE_DRAWN}>
+        <Embeds ids={view.ids ?? []} />
+      </DrawnBefore>
+    )
   const archIds = (view.components ?? []).map((c) => c.id)
   return (
     <ScopedSpec spec={scoped}>
@@ -677,7 +774,6 @@ function StoryHead({ st }: { st: Story }) {
           </span>
         )}
       </span>
-      <PartTools className="self-start" />
     </div>
   )
 }
@@ -688,13 +784,13 @@ function StoryHead({ st }: { st: Story }) {
  */
 function StoryFlow({ id }: { id: string }) {
   const { model } = useSpecData()
-  const placed = useContext(PlacedFlows)
+  const before = useContext(DrawnBefore)
   const flow = model.flows.get(id)
   // フローの ID なら、書き手が置きたいのはその手順図だけ(ストーリーの見出しは付けない)
   const st = flow ? undefined : model.stories.get(id)
   const flows = flow ? [flow] : st ? model.flowsOf(st.id) : []
-  // 文書のほかの場所に置いた手順図は描き直さず、そこへのチップにする
-  const shown = flows.filter((f) => !flow && placed.has(f.id))
+  // 前に描いた手順図は描き直さず、そこへのチップにする(DrawnBefore)
+  const shown = flows.filter((f) => !flow && before.has(f.id))
   const drawn = flows.filter((f) => !shown.includes(f))
   return (
     <Card className="mb-5" {...(st ? { "data-ref": st.id } : {})}>
@@ -706,10 +802,10 @@ function StoryFlow({ id }: { id: string }) {
           ))}
         </div>
       )}
-      {/* 操作のボタンはストーリーの見出しの行に置く。ストーリーがなければ最初の手順図の見出しの行に置く */}
+      {/* 操作のボタンは図にだけ付けるので、最初に描く手順図の見出しの行に置く(ストーリーの見出しは文なので付けない。手順図を描かないストーリーには出さない) */}
       {drawn.map((f, i) => (
         <div key={f.id} className={cn((st || i > 0 || shown.length > 0) && "border-t border-line")}>
-          {st || i > 0 ? (
+          {i > 0 ? (
             <NoTools>
               <FlowBlock flow={f} />
             </NoTools>
@@ -726,7 +822,7 @@ function StoryFlow({ id }: { id: string }) {
  * 一覧(```devview <種類>)。その種類の要素を、文書に埋め込んだときと同じ詳しい部品で全部並べる。実装レビューは結果の一覧。
  * ストーリーは手順図ごと出す(どのストーリーにも属さないフローは単独で)
  */
-function ListBlock({ what, ids }: { what: ListKind; ids: string[] }) {
+function ListBlock({ what, ids, beforeOf, at }: { what: ListKind; ids: string[]; beforeOf: Map<string, ReadonlySet<string>>; at: number }) {
   const { model } = useSpecData()
   if (what === "review") return <ReviewList />
   const shared = sharedAccess(ids.flatMap((id) => model.spec.data.tables.filter((t) => t.name === id)))
@@ -741,9 +837,9 @@ function ListBlock({ what, ids }: { what: ListKind; ids: string[] }) {
             ))}
           </p>
         )}
-        {/* 操作のボタンは1つの部品に1組。並べた要素のうち最初の要素の見出しの行に置く */}
+        {/* 操作のボタンは1つの部品に1組。図を描く最初の要素の見出しの行に置く(firstFigure) */}
         <SharedAccess value={shared}>
-          <CardGroupProvider ids={ids}>{ids.map((id, k) => (k ? <NoTools key={id}><Embed id={id} /></NoTools> : <Embed key={id} id={id} />))}</CardGroupProvider>
+          <CardGroupProvider ids={ids}>{ids.map((id, k) => <DrawnBefore key={id} value={beforeOf.get(id) ?? NONE_DRAWN}>{k !== at ? <NoTools><Embed id={id} /></NoTools> : <Embed id={id} />}</DrawnBefore>)}</CardGroupProvider>
         </SharedAccess>
       </div>
     </RouteGraph.Provider>
@@ -753,12 +849,18 @@ function ListBlock({ what, ids }: { what: ListKind; ids: string[] }) {
 /** 一覧の部品。並べる要素(ids)が図(ストーリー・フローなど)だけなら、図の操作のボタンを付ける(Part の items) */
 function ListPart({ what }: { what: ListKind }) {
   const { model } = useSpecData()
-  const inStory = new Set(model.spec.stories.flatMap((st) => model.flowsOf(st.id).map((f) => f.id)))
-  const ids = what === "review" ? [] : LIST_KINDS[what].ids(model.spec).filter((id) => model.refs.has(id) && !inStory.has(id))
+  // 前に描いた要素はチップにして、残りを一覧の部品にする(DrawnBefore)
+  const { again, fresh: ids, beforeOf } = splitDrawn(model, useContext(DrawnBefore), listIds(model, what))
+  const at = firstFigure(model, ids, beforeOf)
   return (
-    <Part name="list" label={LIST_KINDS[what]?.label ?? "一覧"} items={ids} className="text-sm leading-normal">
-      <ListBlock what={what} ids={ids} />
-    </Part>
+    <>
+      <DrawnChips ids={again} />
+      {(what === "review" || ids.length > 0) && (
+        <Part name="list" label={LIST_KINDS[what]?.label ?? "一覧"} items={at < 0 ? [] : ids} className="text-sm leading-normal">
+          <ListBlock what={what} ids={ids} beforeOf={beforeOf} at={at} />
+        </Part>
+      )}
+    </>
   )
 }
 

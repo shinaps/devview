@@ -1453,6 +1453,26 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
           await until(async () => !(await app.locator("[data-overlay]").count()), 3000)
           frameSeen.add("play")
         })
+      // 同じ要素のカード(ストーリー・手順図・API・判断など)は、文書に1回だけ描く。2回目からは前のカードへのチップにする
+      // (同じカードが2回出ると、読み手は前と何が違うのかを探す)。チップの行き先のカードは、文書でチップより前にある
+      if (full)
+        await step(`spec ${s} cards once`, async () => {
+          const r = await app.locator("main article").evaluate((a) => {
+            const cards = [...a.querySelectorAll("[data-ref]")].filter((e) => !e.closest(".react-flow"))
+            const n = new Map()
+            for (const c of cards) n.set(c.dataset.ref, (n.get(c.dataset.ref) ?? 0) + 1)
+            const twice = [...n].filter(([, k]) => k > 1).map(([id, k]) => `${id} が ${k} 回`)
+            const chips = [...a.querySelectorAll("[data-drawn-again] [data-copy]")]
+            const lost = chips.filter((c) => !cards.some((e) => e.dataset.ref === c.dataset.copy && e.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING)).map((c) => c.dataset.copy)
+            // ストーリーの見出しは文なので、図の操作のボタンを置かない(ボタンは手順図の見出しの行にだけ)
+            const storyTools = a.querySelectorAll("[data-story-head] [data-expand]").length
+            return { twice, lost, chips: chips.length, storyTools }
+          })
+          if (r.storyTools) throw new Error(`ストーリーの見出しに図の操作のボタンがある(${r.storyTools} 組)`)
+          if (r.twice.length) throw new Error(`同じ要素のカードが文書に2回以上描かれる(${r.twice.slice(0, 4).join("・")})`)
+          if (r.lost.length) throw new Error(`前に描いたカードへのチップの行き先が、文書でチップより前にない(${r.lost.slice(0, 4).join("・")})`)
+          if (r.chips) seen.add("drawnAgain")
+        })
       // 要素の ID のリンク(#I-1 など)で、文書の中のその要素まで送る(詳しい中身は最初から文書に出ている)
       // 要素のない文書もある。getAttribute は要素が出るまで既定の 15 秒待ち続けるので、いまある要素から探す
       // (ブロックが描き終わるのは blocks で待っている。要素のない文書で時間切れまで待たない)
@@ -2901,13 +2921,17 @@ const checkOrient = async () => {
   let ls = []
   if (!(await until(async () => (ls = await lays()).length > 1 && ls.every((l) => l.layout === "RIGHT" && l.h <= l.frame + 1), 5000)))
     fail(`ストーリーの部品で横を選んでも、横に流す配置で枠に入らない図がある(${ls.map((l) => `${l.layout} 枠${l.frame}・図${l.h}`).join(" / ")})`)
-  // 続きの図(段階)をまたいで進めても横のまま(F-1 は ①〜⑤ と ⑥〜⑩ に分かれる)
-  const play = ov.locator("[data-flow-steps]").first().locator("[data-player]")
-  await play.locator("[data-progress] button").nth(4).click()
+  // 続きの図(段階)をまたいで進めても横のまま。続きの図に分かれた手順図(F-2 など)の、最初の図の最後の場面から次へで進める
+  // (F-1 は前の節で描いたので、この一覧ではチップになる。どの手順図かに依らず、段階が2つ以上ある最初の手順図で見る)
+  const multi = ov.locator("[data-flow-steps]").filter({ has: ov.locator("[data-stage] ~ [data-stage]") }).first()
+  const play = multi.locator("[data-player]")
+  const stages = await multi.locator("[data-stage]").evaluateAll((es) => es.map((e) => e.dataset.stage))
+  const firstEnd = Number(stages[0]?.split("-")[1] ?? 0)
+  await play.locator("[data-progress] button").nth(firstEnd - 1).click()
   await play.locator('button[aria-label="次へ"]').click()
-  await still(async () => JSON.stringify(await lays()) + (await ov.locator("[data-flow-steps]").first().locator("[data-stage][data-current]").getAttribute("data-stage").catch(() => "")), 3000)
-  const crossed = await ov.locator("[data-flow-steps]").first().locator("[data-stage][data-current]").getAttribute("data-stage").catch(() => null)
-  if (crossed !== "6-10") fail(`ストーリーの部品の F-1 で、次へで続きの図(⑥〜)へ進めない(${crossed})`)
+  await still(async () => JSON.stringify(await lays()) + (await multi.locator("[data-stage][data-current]").getAttribute("data-stage").catch(() => "")), 3000)
+  const crossed = await multi.locator("[data-stage][data-current]").getAttribute("data-stage").catch(() => null)
+  if (stages.length < 2 || crossed !== stages[1]) fail(`ストーリーの部品の続きの図に分かれた手順図で、次へで続きの図へ進めない(${stages.join("・")} で ${crossed})`)
   if ((await lays()).some((l) => l.layout !== "RIGHT")) fail("ストーリーの部品で横を選んで続きの図へ進めると、横の配置が保たれない")
   await play.locator('button[aria-label="再生"]').click()
   await ov.locator('[data-orient="down"]').click()
@@ -6898,7 +6922,7 @@ const archFitOnly = new Set(["legend", "replaced", "tip"])
 if (!fitSeen.oneSided) failures.push("[diff] 追加だけ・削除だけの差分が見つからない(左右に並ぶことを確かめられていない)")
 if (!diffSeen.more) failures.push("[diff] 折り返さない表示で横にはみ出している差分の枠が見つからない(続きの印を確かめられていない)")
 if (!fitSeen.doc) failures.push("[diff] 最初の表示の差分の見出しが見つからない(境目と行の頭を確かめられていない)")
-for (const [k, what] of Object.entries({ chain: "短い経路の API の1行の流れ", graph: "分岐のある API の手順図", same: "手順図と同じ経路の API の1行の流れとリンク", sameApi: "前の API と同じ経路の API のリンク", count: "再生前の手順図の「N手順」", must: "手順図の線のラベルの must の印", steps: "再生していない手順図の手順のラベル", loop: "自分自身への手順のループ", down: "障害の部品の札", degraded: "劣化の部品の札", legend: "構成図の状態の凡例", replaced: "削除した部品の置き換え先の札", tip: "構成図の部品の説明の吹き出し" }))
+for (const [k, what] of Object.entries({ chain: "短い経路の API の1行の流れ", graph: "分岐のある API の手順図", same: "手順図と同じ経路の API の1行の流れとリンク", sameApi: "前の API と同じ経路の API のリンク", drawnAgain: "前に描いたカードへのチップ", count: "再生前の手順図の「N手順」", must: "手順図の線のラベルの must の印", steps: "再生していない手順図の手順のラベル", loop: "自分自身への手順のループ", down: "障害の部品の札", degraded: "劣化の部品の札", legend: "構成図の状態の凡例", replaced: "削除した部品の置き換え先の札", tip: "構成図の部品の説明の吹き出し" }))
   if (!seen.has(k) && (FULL || !archFitOnly.has(k))) failures.push(`[部品] ${what}がどの文書にも出てこず、確かめられなかった`)
 
 await browser.close()
