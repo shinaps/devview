@@ -18,7 +18,7 @@ import { allBlocks, chartAxisKind, chartTimes, docProse, flowScenes, ganttSchedu
 import { grammarsFor } from "../packages/cli/src/highlight.ts"
 import { catalogItems, expressions, headHref, itemLink } from "./catalog-doc.ts"
 import { checkFigures, figureSchemaChecks, quadrantIssues } from "./smoke-figures.mjs"
-import { checkCardHeads, checkDataParts } from "./smoke-data.mjs"
+import { checkCardHeads, checkDataParts, checkFieldTables } from "./smoke-data.mjs"
 
 const root = resolve(fileURLToPath(import.meta.url), "../..")
 const dir = mkdtempSync(join(tmpdir(), "devview-smoke-"))
@@ -6845,7 +6845,7 @@ const jobs = [
   // catalog.html を同じ大きさで見る確かめは1つのページで順に(ER 図の確かめは別の HTML へ移るので最後)
   ["catalog 1440: metric・layout・スクリーンショット・er", onCatalog({ width: 1440, height: 900 }, [checkMetrics, checkLayout, checkScreenshot, checkErLayout])],
   ["catalog 1280: ウォーターフォール light・量と木の図・書き方・レーン", onCatalog({ width: 1280, height: 900 }, [(p) => checkWaterfall("light", p), (p) => checkFigures({ browser, base, failures, until }, 1280, p), checkWriter, (p) => checkLanes(1280, p)])],
-  ["catalog データ 1280", onCatalog({ width: 1280, height: 900 }, [(p) => checkDataParts({ failures, until }, p), (p) => checkCardHeads({ failures, until }, p)])],
+  ["catalog データ 1280", onCatalog({ width: 1280, height: 900 }, [(p) => checkDataParts({ failures, until }, p), (p) => checkCardHeads({ failures, until }, p), (p) => checkFieldTables({ failures, until }, p)])],
   full(["catalog 800: 量と木の図・レーン", onCatalog({ width: 800, height: 900 }, [(p) => checkFigures({ browser, base, failures, until }, 800, p), (p) => checkLanes(800, p)])]),
   ...["light", "dark"].map((c, k) => (k ? full : (x) => x)([`しきい値 ${c}`, () => checkThreshold(c)])),
   ...[1440, 1280, 800].map((w, k) => (k ? full : (x) => x)([`gateway ${w}`, () => checkGateway(w)])),

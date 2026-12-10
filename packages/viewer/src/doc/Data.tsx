@@ -4,7 +4,7 @@ import { FileJson } from "lucide-react"
 import { createContext, Fragment, useContext, useMemo, type ReactNode } from "react"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { TableCell, TableRow } from "@/components/ui/table"
-import { Card, CardFoot, CardHead, CardTitle, Change, Checks, chipsClass, FieldTable, FieldTree, FieldType, IMPACT_WORD, ImpactOf, KindIcon, Pill, RefChip, ReviewOf, sharedTracks, StatesMark, STRUCK, Tag, Was } from "../components/parts"
+import { Card, CardFoot, CardHead, CardTitle, Change, Checks, chipsClass, FieldTable, FieldTree, FieldType, IMPACT_WORD, ImpactOf, KindIcon, Pill, RefChip, ReviewOf, sharedTracks, StatesMark, STRUCK, Tag, type Tracks, Was } from "../components/parts"
 import { cn } from "@/lib/utils"
 import { BADGE_CHROME, FONT, rem, textWidth, useFontsVersion } from "../lib/measure"
 import { CHANGE_LABEL } from "../lib/model"
@@ -48,15 +48,12 @@ export function CardGroupProvider({ ids, children }: { ids: string[]; children: 
   return <CardGroup.Provider value={ids}>{children}</CardGroup.Provider>
 }
 
-/** 型の列の上限。これより長い型は折り返す(長い型1つのために、ほかの行の説明の列を狭めない) */
-const TYPE_CAP = rem(12)
-
 /**
  * テーブルのカードの列の幅(名前・型・札・説明)。カードは別々の要素で1つのグリッドに乗せられないので、
  * 同じ埋め込みに並べたテーブルの中身から幅を測って、そのどのカードにも同じ幅を渡す(カードごとに中身に合わせると、型や説明の列の始まりがカードごとにずれる)。
- * 上限は名前 16rem・型 12rem で、それを超える名前や型は折り返す
+ * 名前と型は折らない。並べると説明の列が残らない幅なら、説明を名前の下の行に回す(FieldTable)
  */
-function useTableTracks(t0: Table): string {
+function useTableTracks(t0: Table): Tracks {
   const { model } = useSpecData()
   const group = useContext(CardGroup)
   const fonts = useFontsVersion()
@@ -86,9 +83,9 @@ function useTableTracks(t0: Table): string {
         if (c.fields?.length) walk(t, c.fields, depth + 1)
       })
     for (const t of tables) walk(t, t.columns, 0)
-    // 幅に余裕があれば、どのカードの列も測った幅になる。狭いときは、どのカードも同じ割合で縮めるので、そろったまま説明の列が残る
-    const track = (w: number, cap = Infinity) => Math.min(w + SLACK, cap) + CELL_PAD
-    return sharedTracks([track(name, rem(16)), track(type, TYPE_CAP), track(tag)], rem(12))
+    // どのカードの列も測った幅になる(名前・型は折らない)。説明の列が残らない幅のカードは、どれも説明を下の行に回す
+    const track = (w: number) => w + SLACK + CELL_PAD
+    return sharedTracks([track(name), track(type), track(tag)])
     // fonts は中では使わないが、文字の形を読み終えたら測り直すために依存に入れる
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [model, fonts, group, t0])
@@ -354,7 +351,7 @@ export function TableCard({ t }: { t: Table }) {
           ))}
         </div>
       )}
-      <FieldTable cols={["name", "type", "key", "desc"]} tracks={tracks}>
+      <FieldTable tracks={tracks}>
         <FieldTree
           items={t.columns}
           row={(c, name, path) => {

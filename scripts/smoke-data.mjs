@@ -63,3 +63,40 @@ export async function checkCardHeads({ failures }, page) {
   if (!r.issues) fail("API・テーブルのカードの見出しに「設計と違う」「未実装」が1つもない(確かめられない)")
   for (const g of r.groups) if (g.auth || g.shared !== 1) fail(`並べた API で同じ認証の方式が、頭に1回ではなくカードごとに出る(カード ${g.auth} 枚・頭 ${g.shared} 回)`)
 }
+
+/**
+ * 項目・列の表(API・テーブルのカード): 名前と型は途中で折れない(識別子の途中・「前 → 今」の矢印の前で折らない)。
+ * 説明の列は 14rem 以上か、説明を名前の下の行に回している。root は表を探す範囲(既定はカタログの API・データの節)
+ */
+export const fieldTableIssues = (root) => {
+  const out = []
+  const lines = (el) => new Set([...el.getClientRects()].filter((r) => r.width > 0).map((r) => Math.round(r.top))).size
+  const remPx = parseFloat(getComputedStyle(document.documentElement).fontSize)
+  const tables = (root ? [root] : ["api-2", "apierror-headers", "apidiff", "event", "table", "tableindexes"].flatMap((k) => window.__section(k))).flatMap((e) => [...e.querySelectorAll("[data-ref] [data-slot=table-container]")])
+  for (const t of tables) {
+    const where = t.closest("[data-ref]")?.dataset.ref ?? ""
+    for (const tr of t.querySelectorAll("tr")) {
+      const [name, type] = tr.querySelectorAll("td")
+      const id = name?.querySelector("code")
+      if (id && lines(id) > 1) out.push(`${where}: 名前が途中で折れる(${id.textContent})`)
+      const rn = name?.querySelector("[data-renamed-from]")
+      if (rn && id && Math.abs(rn.getBoundingClientRect().top - id.getBoundingClientRect().top) > 4 && !t.closest("[data-stacked]")) out.push(`${where}: 前の名前と今の名前が別の行に分かれる(${id.textContent})`)
+      for (const w of type?.querySelectorAll("[data-was]") ?? []) {
+        const [a, b] = [...w.children].map((c) => c.getBoundingClientRect())
+        if (a && b && b.top >= a.bottom - 2) out.push(`${where}: 型の「前 → 今」が折れる(${w.textContent})`)
+      }
+      for (const c of type?.querySelectorAll("code") ?? []) if (lines(c) > 1) out.push(`${where}: 型が途中で折れる(${c.textContent})`)
+      const desc = tr.querySelector("td:last-child")
+      if (!t.closest("[data-stacked]") && getComputedStyle(t.querySelector("tbody")).display === "grid" && desc && desc.getBoundingClientRect().width < 14 * remPx - 1) out.push(`${where}: 説明の列が 14rem より狭い(${Math.round(desc.getBoundingClientRect().width)}px)`)
+    }
+    if (t.scrollWidth > t.clientWidth + 1) out.push(`${where}: 表が横にはみ出す`)
+  }
+  return out
+}
+
+export async function checkFieldTables({ failures }, page) {
+  const fail = (m) => failures.push(`[データ ${page.viewportSize().width}] ${m}`)
+  if (!(await page.locator("[data-ref] [data-slot=table-container]").count())) fail("項目・列の表がない")
+  await page.evaluate(`window.__fieldTableIssues = ${fieldTableIssues}`)
+  for (const m of [...new Set(await page.evaluate(() => window.__fieldTableIssues()))]) fail(m)
+}

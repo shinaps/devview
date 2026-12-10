@@ -120,61 +120,69 @@ export function CardFoot({ children }: { children: ReactNode }) {
 }
 
 /**
- * フィールド表の列の幅。短い値(名前・型・キーなど)は余白があるかぎり折り返さず、
- * 長い型だけが上限を超えたところで折り返す。説明は残りの幅を使う。
- */
-const COL_TRACK = {
-  name: "fit-content(16rem)",
-  label: "fit-content(14rem)",
-  type: "fit-content(28rem)",
-  key: "max-content",
-  status: "max-content",
-  desc: "minmax(12rem,1fr)",
-} as const
-type FieldCol = keyof typeof COL_TRACK
-/**
  * 並べた表どうしで列の位置をそろえる列の幅。widths は測った列の幅(px、セルの余白込み)で、最後に説明の列(残りの幅)を足す。
- * 幅に余裕があれば各列は測った幅になる。足りないときは、どの表でも同じ割合(測った幅の比)で縮める
- * (下限を中身の最小の幅にすると、表ごとに中身が違うので縮み方が変わり、同じカードの中で列の始まりがずれる)
+ * 名前・型などの識別子の列は測った幅のまま縮めない(縮めると識別子が「payment_ / method」と途中で折れ、型が「string / → integer」と矢印の前で折れる)。
+ * 説明の列は desc 以上の残りの幅をすべて取る。fit は表を3列以上で並べられる最小の幅で、これより狭い表は説明を名前の下の行に回す(FieldTable)。
+ * 測った幅は中身から決まるので、同じ中身から測ったカードどうし(1つの埋め込みに並べたテーブル・1枚の API の表)は、列の始まりがそろう
  */
-export function sharedTracks(widths: number[], desc = 192) {
-  const total = widths.reduce((a, w) => a + w, 0) + desc
-  const share = (w: number) => `${((w / total) * 100).toFixed(2)}%`
-  return [...widths.map((w) => `minmax(min(${Math.ceil(w)}px,${share(w)}),${Math.ceil(w)}px)`), `minmax(min(${desc}px,${share(desc)}),1fr)`].join(" ")
+export function sharedTracks(widths: number[], desc = rem(14)) {
+  const fixed = widths.map((w) => Math.ceil(w))
+  return { tracks: [...fixed.map((w) => `${w}px`), `minmax(${desc}px,1fr)`].join(" "), fit: fixed.reduce((a, w) => a + w, 0) + desc }
 }
+export type Tracks = ReturnType<typeof sharedTracks>
 
-/** 列の幅の並び(grid-template-columns)。表を並べる親が、列をそろえるために使う */
-const fieldTracks = (cols: FieldCol[]) => cols.map((c) => COL_TRACK[c]).join(" ")
+/** 狭い表の積み方: 1行目に名前と型(と札)、2行目に説明。狭い画面(max-md)と、説明の列が残らない幅の表(data-stacked)で同じ形にする */
+const STACKED = cn(
+  "block [&_tbody]:block",
+  "[&_tr]:flex [&_tr]:flex-wrap [&_tr]:items-baseline [&_tr]:gap-x-3 [&_tr]:gap-y-1 [&_tr]:border-b [&_tr]:border-line [&_tr]:px-4.5 [&_tr]:py-2.5 [&_tr:last-child]:border-b-0",
+  "[&_td]:border-0 [&_td]:p-0 [&_td:empty]:hidden [&_td:last-child]:basis-full",
+  "[&_tr[data-change]_td]:bg-transparent [&_tr[data-change=new]]:bg-new/8 [&_tr[data-change=modified]]:bg-mod/8 [&_tr[data-change=removed]]:bg-err/8",
+)
+const STACKED_MD = cn(
+  "max-md:block max-md:[&_tbody]:block",
+  "max-md:[&_tr]:flex max-md:[&_tr]:flex-wrap max-md:[&_tr]:items-baseline max-md:[&_tr]:gap-x-3 max-md:[&_tr]:gap-y-1 max-md:[&_tr]:border-b max-md:[&_tr]:border-line max-md:[&_tr]:px-4.5 max-md:[&_tr]:py-2.5 max-md:[&_tr:last-child]:border-b-0",
+  "max-md:[&_td]:border-0 max-md:[&_td]:p-0 max-md:[&_td:empty]:hidden max-md:[&_td:last-child]:basis-full",
+  "max-md:[&_tr[data-change]_td]:bg-transparent max-md:[&_tr[data-change=new]]:bg-new/8 max-md:[&_tr[data-change=modified]]:bg-mod/8 max-md:[&_tr[data-change=removed]]:bg-err/8",
+)
 
 /**
  * フィールド表。罫線と、変更のある行の地の色を持つ。
  * 列の幅を中身に合わせるため、広い画面では表をグリッドで並べる(table の自動レイアウトは、説明が長いと短い列まで折り返す)。
- * 狭い画面では1行目に名前と型、2行目に説明の形に積む。
+ * 狭い画面と、名前と型を折らずに並べると説明の列が残らない幅(tracks.fit)では、1行目に名前と型、2行目に説明の形に積む。
+ * 列の幅(tracks)は呼び出し側が中身から測って渡す。別々のカードの表どうしで列の位置をそろえるため
+ * (カードは別の要素なので、1つのグリッドには乗せられない)
  */
-/**
- * tracks を渡すと、列の幅(grid-template-columns)をそれで決める。別々のカードの表どうしで列の位置をそろえるときに、
- * 呼び出し側が全部の表の中身から測った幅を渡す(カードは別の要素なので、1つのグリッドには乗せられない)
- */
-export function FieldTable({ cols, tracks, children }: { cols: FieldCol[]; tracks?: string; children: ReactNode }) {
+export function FieldTable({ tracks, children }: { tracks: Tracks; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const [stacked, setStacked] = useState(false)
+  const { fit } = tracks
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const update = () => setStacked(el.clientWidth > 0 && el.clientWidth < fit)
+    update()
+    const ro = new ResizeObserver(update)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [fit])
   return (
-    <Table
-      style={{ "--cols": tracks ?? fieldTracks(cols) } as CSSProperties}
-      className={cn(
-        "md:block md:[&_tbody]:grid md:[&_tbody]:grid-cols-(--cols) md:[&_tr]:contents",
-        // 変わった行は、名前の横のピルと行の地の色で示す(行の左に色の縦線を引くと、生成 AI の UI に典型的な片側の縁取りになる)。
-        // 広い画面では tr が contents で箱を持たないので、地の色は td に塗る
-        "[&_tr[data-change=new]_td]:bg-new/8 [&_tr[data-change=modified]_td]:bg-mod/8 [&_tr[data-change=removed]_td]:bg-err/8",
-        // 削除する行は名前と型に取り消し線を引く(説明は理由を読めるよう線を引かない)
-        // 名前は inline-flex の中にあり、取り消し線が子に伝わらないので code にも直接引く
-        "[&_tr[data-change=removed]_td:not(:last-child)]:line-through [&_tr[data-change=removed]_td:not(:last-child)]:decoration-err/70 [&_tr[data-change=removed]_td:first-child_code]:line-through [&_tr[data-change=removed]_td:first-child_code]:decoration-err/70",
-        "max-md:block max-md:[&_tbody]:block",
-        "max-md:[&_tr]:flex max-md:[&_tr]:flex-wrap max-md:[&_tr]:items-baseline max-md:[&_tr]:gap-x-3 max-md:[&_tr]:gap-y-1 max-md:[&_tr]:border-b max-md:[&_tr]:border-line max-md:[&_tr]:px-4.5 max-md:[&_tr]:py-2.5 max-md:[&_tr:last-child]:border-b-0",
-        "max-md:[&_td]:border-0 max-md:[&_td]:p-0 max-md:[&_td:empty]:hidden max-md:[&_td:last-child]:basis-full",
-        "max-md:[&_tr[data-change]_td]:bg-transparent max-md:[&_tr[data-change=new]]:bg-new/8 max-md:[&_tr[data-change=modified]]:bg-mod/8 max-md:[&_tr[data-change=removed]]:bg-err/8",
-      )}
-    >
-      <TableBody>{children}</TableBody>
-    </Table>
+    <div ref={ref} data-field-table data-stacked={stacked || undefined}>
+      <Table
+        style={{ "--cols": tracks.tracks } as CSSProperties}
+        className={cn(
+          !stacked && "md:block md:[&_tbody]:grid md:[&_tbody]:grid-cols-(--cols) md:[&_tr]:contents",
+          // 変わった行は、名前の横のピルと行の地の色で示す(行の左に色の縦線を引くと、生成 AI の UI に典型的な片側の縁取りになる)。
+          // 広い画面では tr が contents で箱を持たないので、地の色は td に塗る
+          "[&_tr[data-change=new]_td]:bg-new/8 [&_tr[data-change=modified]_td]:bg-mod/8 [&_tr[data-change=removed]_td]:bg-err/8",
+          // 削除する行は名前と型に取り消し線を引く(説明は理由を読めるよう線を引かない)
+          // 名前は inline-flex の中にあり、取り消し線が子に伝わらないので code にも直接引く
+          "[&_tr[data-change=removed]_td:not(:last-child)]:line-through [&_tr[data-change=removed]_td:not(:last-child)]:decoration-err/70 [&_tr[data-change=removed]_td:first-child_code]:line-through [&_tr[data-change=removed]_td:first-child_code]:decoration-err/70",
+          stacked ? STACKED : STACKED_MD,
+        )}
+      >
+        <TableBody>{children}</TableBody>
+      </Table>
+    </div>
   )
 }
 

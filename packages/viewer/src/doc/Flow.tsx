@@ -6,7 +6,7 @@ import { createContext, useContext, useMemo, type ReactNode } from "react"
 import { BADGE_CHROME, FONT, rem, textWidth, useFontsVersion } from "../lib/measure"
 import { CHANGE_LABEL } from "../lib/model"
 import { TableCell, TableRow } from "@/components/ui/table"
-import { Card, CardHead, Change, CompName, FieldTable, FieldTree, FieldType, ImpactOf, Method, Pill, RefChip, ReviewOf, RowId, sharedTracks, STRUCK, Tag, Was } from "../components/parts"
+import { Card, CardHead, Change, CompName, FieldTable, FieldTree, FieldType, ImpactOf, Method, Pill, RefChip, ReviewOf, RowId, sharedTracks, STRUCK, Tag, type Tracks, Was } from "../components/parts"
 import { useSpecData } from "../lib/store"
 import { drawnFlows, placedEndpoints } from "../lib/doc"
 import { FlowSteps } from "../components/FlowSteps"
@@ -41,9 +41,9 @@ type FieldList = { fields: Field[]; optional: string }
 /**
  * 1枚の API のカードの中の、すべての項目の表で共有する列の幅(名前・型・説明)。表ごとに中身に合わせると、
  * 受け取ると返すで型や説明の列の始まりがずれ、縦に追えない。名前の列は、名前の横に並ぶもの(前の名前・置き場所の札・任意・変更のピル)まで
- * 1行に入る幅にする(入らないとピルだけ次の行に落ち、行ごとにピルの位置が変わる)。上限は名前 20rem・型 14rem で、超えるものは折る
+ * 1行に入る幅にする(入らないとピルだけ次の行に落ち、行ごとにピルの位置が変わる)。名前と型は折らず、カードに入らなければ説明を下の行に回す
  */
-function useFieldTracks(lists: FieldList[]): string {
+function useFieldTracks(lists: FieldList[]): Tracks {
   const fonts = useFontsVersion()
   return useMemo(() => {
     let name = 0
@@ -68,8 +68,8 @@ function useFieldTracks(lists: FieldList[]): string {
         if (f.fields?.length) walk(f.fields, depth + 1, optional)
       })
     for (const l of lists) walk(l.fields, 0, l.optional)
-    const track = (w: number, cap: number) => Math.min(w + SLACK, cap) + CELL_PAD
-    return sharedTracks([track(name, rem(20)), track(type, rem(14))], rem(12))
+    const track = (w: number) => w + SLACK + CELL_PAD
+    return sharedTracks([track(name), track(type)])
     // fonts は中では使わないが、文字の形を読み終えたら測り直すために依存に入れる
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lists, fonts])
@@ -79,11 +79,11 @@ function useFieldTracks(lists: FieldList[]): string {
  * 受け取る・返す項目の表(名前・型・説明)。入れ子の項目は木で出す。カードの枠の中なので表の外枠は付けず、行の間の横線だけにする
  * (枠の中にもう1つ枠を重ねない)
  */
-function Fields({ fields, optional, tracks }: { fields: Field[]; optional: string; tracks: string }) {
+function Fields({ fields, optional, tracks }: { fields: Field[]; optional: string; tracks: Tracks }) {
   // 必須かどうかは、ふだんは必須でないときだけ言葉を出す。前後で変わったときは、両方の言葉を並べないと何が変わったか読めない
   return (
     <div data-fields>
-      <FieldTable cols={["name", "type", "desc"]} tracks={tracks}>
+      <FieldTable tracks={tracks}>
         <FieldTree
           items={fields}
           // 名前を変えた項目は、前の名前を取り消し線で今の名前の前に置き、1行で「source → payment_method」と読ませる(入れ子の字下げの内側に置く)
