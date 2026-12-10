@@ -1,8 +1,9 @@
-import { lineInDiff, PROVIDERS, ReviewStatus, type ChangeKind, type CodeRef, type ComponentKind, type ComponentStatus, type Impact, type Provider, type ReviewStatusKind } from "@shinaps/devview-schema"
+import { lineInDiff, PROVIDERS, ReviewStatus, STATUS_LABEL, type ChangeKind, type CodeRef, type ComponentKind, type ComponentStatus, type Impact, type Provider, type ReviewStatusKind } from "@shinaps/devview-schema"
 import { cva, type VariantProps } from "class-variance-authority"
 import { Activity, AppWindow, Archive, ArrowDownToLine, ArrowUpFromLine, Bot, Box, ChartColumnBig, CircleAlert, CircleCheck, CircleDashed, Cpu, Database, OctagonX, TriangleAlert, DatabaseZap, FileCode, FileJson, Globe, IdCard, KeyRound, ListOrdered, LockKeyhole, Monitor, RadioTower, Sparkles, Split, SquareDashed, SquareTerminal, Waves, Zap, type LucideIcon } from "lucide-react"
 import { Fragment, useCallback, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type ReactElement, type ReactNode } from "react"
-import { placeBubble, type Obstacles, type Rect } from "../lib/place"
+import type { Rect } from "../lib/geom"
+import { placeBubble, type Obstacles } from "../lib/place"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card as UICard, CardFooter, CardHeader, CardTitle as UICardTitle } from "@/components/ui/card"
@@ -86,7 +87,7 @@ export function CardHead({ children }: { children: ReactNode }) {
 
 /** removed なら取り消し線を引く(削除する要素だと見出しだけで分かるように) */
 export function CardTitle({ removed, children }: { removed?: boolean; children: ReactNode }) {
-  return <UICardTitle className={cn("min-w-0", removed && "text-muted-foreground line-through decoration-err/70")}>{children}</UICardTitle>
+  return <UICardTitle className={cn("min-w-0", removed && `text-muted-foreground ${STRUCK}`)}>{children}</UICardTitle>
 }
 
 export function CardFoot({ children }: { children: ReactNode }) {
@@ -220,7 +221,7 @@ export function Was({ was, children }: { was?: ReactNode; children: ReactNode })
   return (
     // 狭くて折り返すときは「前」と「→ 今」に分ける(矢印が行末に残ると、次の行の値とのつながりが読めない)
     <span data-was className="inline-flex flex-wrap items-center gap-x-1">
-      <del className="text-muted-foreground line-through decoration-err/70">{was}</del>
+      <del className={`text-muted-foreground ${STRUCK}`}>{was}</del>
       <span className="inline-flex items-center gap-1">
         <span aria-hidden="true" className="text-faint">
           →
@@ -265,15 +266,15 @@ export function TaskPill({ status }: { status: TaskStatus }) {
   )
 }
 
-const STATUS = { down: { label: "障害", Icon: OctagonX }, degraded: { label: "劣化", Icon: TriangleAlert } } as const
+const STATUS_ICON = { down: OctagonX, degraded: TriangleAlert } as const
 
 /** 障害の振り返りでの部品の状態(障害・劣化)の札。新規・変更・削除のピルとは別の印にする */
 export function StatusPill({ status, className }: { status: ComponentStatus; className?: string }) {
-  const { label, Icon } = STATUS[status]
+  const Icon = STATUS_ICON[status]
   return (
     <Badge variant={status} className={className}>
       <Icon strokeWidth={2.25} aria-hidden="true" />
-      {label}
+      {STATUS_LABEL[status]}
     </Badge>
   )
 }
@@ -488,6 +489,9 @@ function splitDiff(diff: string, path: string): DiffRow[] {
  * 指を置くと説明の吹き出しが出る文字の印。点線の下線を主の色で引き、指の形を「?」付きにする(説明があると気づけるように。
  * 灰色の下線だけでは、ただの飾りや区切りに見えて見過ごされる)
  */
+/** 削除した物・前の名前の取り消し線。どの部品でも同じ線にする(線の色で削除だと分かるように) */
+export const STRUCK = "line-through decoration-err/70"
+
 export const HAS_TIP = "underline decoration-dotted decoration-primary/75 decoration-2 underline-offset-[5px] cursor-help"
 
 export const DIFF_BG = { "-": "bg-err/10", "+": "bg-new/10", " ": "" }
@@ -960,9 +964,9 @@ function RefIcon({ model, id, className }: { model: Model; id: string; className
 }
 
 /** チップの中身: 種類のアイコン、ID、タイトル */
-function RefContent({ model, id, idOnly }: { model: Model; id: string; idOnly?: boolean }) {
+function RefContent({ model, id }: { model: Model; id: string }) {
   const ref = model.refs.get(id)!
-  const titled = !idOnly && ref.title && KIND[ref.kind].titled
+  const titled = ref.title && KIND[ref.kind].titled
   const ep = ref.kind === "endpoint" ? model.endpoints.get(id) : undefined
   return (
     <>
@@ -1010,7 +1014,7 @@ function InlineRefContent({ model, id }: { model: Model; id: string }) {
  * IDで別の要素へ移動するチップ。ストーリーやフローはタイトルも出す。
  * 参照先がなければ警告色で出す。inline は文や表の中に置く細い版(inlineChipClass)
  */
-export function RefChip({ id, idOnly, inline }: { id: string; idOnly?: boolean; inline?: boolean }) {
+export function RefChip({ id, inline }: { id: string; inline?: boolean }) {
   const { model } = useSpecData()
   const { go } = useUI()
   const ref = model.refs.get(id)
@@ -1049,7 +1053,7 @@ export function RefChip({ id, idOnly, inline }: { id: string; idOnly?: boolean; 
   // 押さなくても何かわかるよう、ホバーで概要を出す。押すとその要素へ移動する
   return (
     <RefHover id={id} render={<Button variant="outline" size="xs" data-copy={id} className={cn(chipButtonClass, "group/leave")} onClick={() => go(id)} />}>
-      <RefContent model={model} id={id} idOnly={idOnly} />
+      <RefContent model={model} id={id} />
     </RefHover>
   )
 }
@@ -1087,7 +1091,7 @@ function MiniFields({ fields }: { fields: MiniField[] }) {
         const modified = f.change === "modified"
         const oldName = (f.renamedFrom ?? (modified ? f.before?.name : undefined)) || undefined
         const oldType = modified && f.before?.type !== undefined && f.before.type !== f.type ? f.before.type : undefined
-        const struck = "text-muted-foreground line-through decoration-err/70"
+        const struck = `text-muted-foreground ${STRUCK}`
         return (
           <li key={f.name} data-mini-field={f.name} data-change={f.change}>
             <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
@@ -1210,7 +1214,7 @@ function RefSummaryBody({ id }: { id: string }) {
           <div className="flex flex-wrap items-center gap-2">
             {(e.before?.method || e.before?.path) && (
               <>
-                <del className="font-mono text-xs text-muted-foreground line-through decoration-err/70">
+                <del className={`font-mono text-xs text-muted-foreground ${STRUCK}`}>
                   {e.before.method ?? e.method} {e.before.path ?? e.path}
                 </del>
                 <span aria-hidden="true" className="text-faint">

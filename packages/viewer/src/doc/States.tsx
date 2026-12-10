@@ -3,7 +3,7 @@ import ELK, { type ElkNode } from "elkjs/lib/elk.bundled.js"
 import { aimOptions, type Aim } from "../lib/fit"
 import { FONT, rem, textWidth } from "../lib/measure"
 import { sectionPoints } from "../lib/path"
-import type { Pt } from "../lib/place"
+import type { Pt } from "../lib/geom"
 import { useFitLayout, ZoomPane } from "../components/ZoomPane"
 
 const elk = new ELK()

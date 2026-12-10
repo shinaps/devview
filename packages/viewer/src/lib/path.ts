@@ -1,4 +1,4 @@
-import type { Pt } from "./place"
+import type { Pt } from "./geom"
 
 /** ELK が引いた線の区間を、始点・曲がり角・終点の点の並びにする */
 export const sectionPoints = (s: { startPoint: Pt; endPoint: Pt; bendPoints?: Pt[] }): Pt[] => [s.startPoint, ...(s.bendPoints ?? []), s.endPoint]

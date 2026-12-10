@@ -646,6 +646,8 @@ export interface Validation {
 }
 
 export const CHANGE_LABEL: Record<z.infer<typeof Change>, string> = { new: "新規", modified: "変更", removed: "削除" }
+/** 障害の振り返りでの部品の状態の呼び名(箱の札・凡例・札の幅の見積もりで同じ言葉を使う) */
+export const STATUS_LABEL: Record<ComponentStatus, string> = { down: "障害", degraded: "劣化" }
 /** 見るべき所の観点の呼び名。ビューアの見出しとスキルで同じ言葉を使う */
 export const ASPECT_LABEL: Record<z.infer<typeof FocusAspect>, string> = {
   ux: "体験",

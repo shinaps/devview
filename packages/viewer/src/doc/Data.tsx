@@ -3,9 +3,9 @@ import { columnKeys, columnRef, indexColumn, primaryKey, type Bucket, type Colum
 import { Clock, FileJson } from "lucide-react"
 import { Fragment, useMemo } from "react"
 import { TableCell, TableRow } from "@/components/ui/table"
-import { Card, CardFoot, CardHead, CardTitle, Change, Checks, chipsClass, FieldTable, FieldTree, FieldType, KindIcon, RefChip, ImpactOf, ReviewOf, Tag, Was } from "../components/parts"
+import { Card, CardFoot, CardHead, CardTitle, Change, Checks, chipsClass, FieldTable, FieldTree, FieldType, ImpactOf, KindIcon, RefChip, ReviewOf, STRUCK, Tag, Was } from "../components/parts"
 import { cn } from "@/lib/utils"
-import { FONT, rem, textWidth, useFontsVersion } from "../lib/measure"
+import { BADGE_CHROME, FONT, rem, textWidth, useFontsVersion } from "../lib/measure"
 import { CHANGE_LABEL } from "../lib/model"
 import { useSpecData, useUI } from "../lib/store"
 import { Prose } from "../components/Markdown"
@@ -31,8 +31,7 @@ const CELL_PAD = rem(2.25)
 /** FieldTree の入れ子の1段の字下げ(parts の INDENT と同じ)と、子の行の「└」の後ろの間 */
 const INDENT = 18
 const TREE_MARK_GAP = rem(0.375)
-/** 札(Tag)の左右の余白と枠、札どうしの間、札と「追加」「削除」の印の間 */
-const TAG_CHROME = rem(0.75) + 2
+/** 札(Tag)どうしの間、札と「追加」「削除」の印の間 */
 const TAG_GAP = rem(0.25)
 const MARK_GAP = rem(0.125)
 /** 「前 → 今」の、前の値と矢印・矢印と今の値の間(Was の gap-x-1 と gap-1) */
@@ -59,8 +58,8 @@ function useTableTracks(): string {
         // 名前の横に並ぶもの(前の名前・変更のピル・影響のチップ)も同じ行に入る幅にする(入らないとピルだけ次の行に落ちる)
         const beside = [
           oldNameOf(c) ? textWidth(oldNameOf(c)!, FONT.sm, 400, true) : 0,
-          c.change ? textWidth(CHANGE_LABEL[c.change], FONT.fine, 600) + TAG_CHROME : 0,
-          ...(depth ? [] : model.impactsFor(`${t.name}.${c.name}`).map((x) => FONT.fine + TAG_GAP + textWidth(x.id, FONT.fine, 500, true) + TAG_CHROME)),
+          c.change ? textWidth(CHANGE_LABEL[c.change], FONT.fine, 600) + BADGE_CHROME : 0,
+          ...(depth ? [] : model.impactsFor(`${t.name}.${c.name}`).map((x) => FONT.fine + TAG_GAP + textWidth(x.id, FONT.fine, 500, true) + BADGE_CHROME)),
         ].filter(Boolean)
         name = Math.max(name, head + textWidth(c.name, FONT.sm, 500, true) + beside.reduce((a, w) => a + rem(0.375) + w, 0))
         const b = beforeOf(c)
@@ -69,7 +68,7 @@ function useTableTracks(): string {
         const nul = nulls ? was(nullText(c.null), nullText(b.null), FONT.fine) : c.null ? textWidth("NULL", FONT.fine, 400, true) : 0
         type = Math.max(type, was(c.type, b.type, FONT.sm) + (nul ? rem(0.375) + nul : 0))
         // 札の列は、いちばん広い札1枚(と印)の幅にする。札が2枚以上の行は縦に重ねる(札の合計の幅を取ると、ほとんどの行で空いたまま説明の列が細くなる)
-        for (const x of keyItems(t, c)) tag = Math.max(tag, textWidth(x.k, FONT.fine, KEY_TONE[x.k] ? 600 : 400) + TAG_CHROME + (x.mark ? MARK_GAP + textWidth(MARK_TEXT[x.mark], FONT.fine, 600) : 0))
+        for (const x of keyItems(t, c)) tag = Math.max(tag, textWidth(x.k, FONT.fine, KEY_TONE[x.k] ? 600 : 400) + BADGE_CHROME + (x.mark ? MARK_GAP + textWidth(MARK_TEXT[x.mark], FONT.fine, 600) : 0))
         if (c.fields?.length) walk(t, c.fields, depth + 1)
       })
     for (const t of tables) walk(t, t.columns, 0)
@@ -134,7 +133,7 @@ function KeyTag({ k, table, names, pk, struck }: { k: string; table: string; nam
   const row = names.has(target)
   const other = !row && model.refs.has(target) && ["table", "bucket"].includes(model.refs.get(target)!.kind)
   // 外した札は取り消し線で(札は inline-flex なので、外の要素の取り消し線は中の文字に伝わらない。札の文字に直接引く)
-  const tone = cn(KEY_TONE[k], struck && "line-through decoration-err/70")
+  const tone = cn(KEY_TONE[k], struck && STRUCK)
   if (!row && !other) {
     return (
       <span title={hint} data-key={composite ? "PK" : k} data-composite={composite ? "" : undefined}>
@@ -216,7 +215,7 @@ export function IndexColumns({ columns }: { columns: string[] }) {
  */
 function IndexLine({ x }: { x: IndexDef }) {
   const b = (x.change === "modified" && x.before) || {}
-  const struck = x.change === "removed" && "line-through decoration-err/70"
+  const struck = x.change === "removed" && STRUCK
   const was = b.columns && b.columns.join() !== x.columns.join() ? b.columns : undefined
   const kind = (u?: boolean) => (u ? "UQ" : "IDX")
   return (
@@ -323,7 +322,7 @@ export function TableCard({ t }: { t: Table }) {
                   {name}
                   {/* 名前を変えた列は、前の名前を打ち消し線で添える(カードだけ見ても、前の列と同じものだと分かるように) */}
                   {oldName && (
-                    <span data-renamed-from className="font-mono text-xs text-muted-foreground line-through decoration-err/70" title="変更前の列名">
+                    <span data-renamed-from className={`font-mono text-xs text-muted-foreground ${STRUCK}`} title="変更前の列名">
                       {oldName}
                     </span>
                   )}

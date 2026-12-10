@@ -1,17 +1,17 @@
 import { columnKeys, columnRef, indexColumn, primaryKey, type ChangeKind, type Column, type IndexDef, type Table } from "@shinaps/devview-schema"
 import { Clock, Database } from "lucide-react"
 import { Fragment, useRef, useState } from "react"
-import { Change, DIFF_BG, DIFF_NUM, inlineIdOnly, KindIcon } from "../components/parts"
+import { Change, DIFF_BG, DIFF_NUM, inlineIdOnly, KindIcon, STRUCK } from "../components/parts"
 import { Prose } from "../components/Markdown"
 import { IndexColumns } from "./Data"
 import { useFitLayout, ZoomPane } from "../components/ZoomPane"
 import { type Aim } from "../lib/fit"
 import { FONT, rem, textWidth, useFontsVersion } from "../lib/measure"
 import { roundedPath } from "../lib/path"
-import type { Pt } from "../lib/place"
+import type { Pt, Rect } from "../lib/geom"
 import { useSpecData } from "../lib/store"
 import { cn } from "../lib/utils"
-import { routeWires, type Rect, type Wire } from "../lib/wire"
+import { routeWires, type Wire } from "../lib/wire"
 
 /** 箱の寸法(rem から取る)。見出しの行・列の行の高さと、左右の余白・列の間 */
 const HEAD = rem(2.75)
@@ -473,7 +473,7 @@ function TableBox({ b, dim, onHover }: { b: Box; dim: boolean; onHover: (on: boo
     >
       <div className="flex items-center gap-2 border-b border-line bg-soft" style={{ height: HEAD, paddingInline: PAD }}>
         <StoreMark store={t.store} />
-        <span className={cn("min-w-0 text-base font-semibold whitespace-nowrap", tc === "removed" && "line-through decoration-err/70")}>{t.name}</span>
+        <span className={cn("min-w-0 text-base font-semibold whitespace-nowrap", tc === "removed" && STRUCK)}>{t.name}</span>
         {/* 置き場所(BigQuery のデータセットなど)。同じ名前のテーブルが層ごとにあっても、どこの表か分かるように */}
         <span data-store className="min-w-0 text-fine whitespace-nowrap text-muted-foreground" style={{ marginLeft: GAP - rem(0.5) }}>
           {model.components.get(t.store)?.name ?? t.store}
@@ -497,7 +497,7 @@ function TableBox({ b, dim, onHover }: { b: Box; dim: boolean; onHover: (on: boo
           )}
           {/* 索引は1つを1行に(複合索引を列ごとの IDX で描くと、単独の索引がいくつもあるように見える)。名前は指を置くと出る */}
           {t.indexes.map((x, i) => {
-            const struck = x.change === "removed" && "line-through decoration-err/70"
+            const struck = x.change === "removed" && STRUCK
             return (
               <p
                 key={i}

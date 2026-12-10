@@ -10,6 +10,9 @@ export const rem = (n: number) => n * REM
 /** 文字の大きさのトークン(styles.css の --text-*)の px。図の文字の幅を測るのに使う */
 export const FONT = { fine: rem(0.8125), sm: rem(1), base: rem(1.0625), lg: rem(1.25) }
 
+/** 札(Badge の既定の大きさ)の、文字のほかの幅: 左右の余白(px-1.5)と枠線。文字は text-fine で測る */
+export const BADGE_CHROME = rem(0.75) + 2
+
 let ctx: CanvasRenderingContext2D | null = null
 
 /** 文字の幅を実際のフォントで測る(図の箱やラベルの大きさを文字に合わせる)。mono なら等幅のフォントで測る */

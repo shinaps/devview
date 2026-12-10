@@ -3,7 +3,7 @@ import { Prose } from "../components/Markdown"
 import { ArrowDownToLine, ArrowUpFromLine, Braces, KeyRound, MoveRight, Workflow } from "lucide-react"
 import { useMemo, type ReactNode } from "react"
 import { TableCell, TableRow } from "@/components/ui/table"
-import { Card, CardHead, Change, CompName, FieldTable, FieldTree, FieldType, ImpactOf, Method, Pill, RefChip, ReviewOf, RowId, Tag } from "../components/parts"
+import { Card, CardHead, Change, CompName, FieldTable, FieldTree, FieldType, ImpactOf, Method, Pill, RefChip, ReviewOf, RowId, STRUCK, Tag, Was } from "../components/parts"
 import { useSpecData } from "../lib/store"
 import { drawnFlows, placedEndpoints } from "../lib/doc"
 import { FlowSteps } from "../components/FlowSteps"
@@ -20,26 +20,6 @@ function Part({ head, children }: { head: ReactNode; children: ReactNode }) {
   )
 }
 
-/**
- * 変わった属性の、前の値(取り消し線)と今の値を「前 → 今」と並べる。テーブルの列の変更前・変更後と同じく、変わった所だけを見せる。
- * 前の値がなければ今の値だけ
- */
-function Was({ was, children }: { was?: ReactNode; children: ReactNode }) {
-  if (was === undefined) return children
-  return (
-    // 狭くて折り返すときは「前」と「→ 今」に分ける(矢印が行末に残ると、次の行の値とのつながりが読めない)
-    <span data-was className="inline-flex flex-wrap items-center gap-x-1">
-      <del className="text-muted-foreground line-through decoration-err/70">{was}</del>
-      <span className="inline-flex items-center gap-1">
-        <span aria-hidden="true" className="text-faint">
-          →
-        </span>
-        {children}
-      </span>
-    </span>
-  )
-}
-
 /** 受け取る・返す項目の表(名前・型・説明)。入れ子の項目は木で出す */
 function Fields({ fields, optional }: { fields: Field[]; optional: string }) {
   // 必須かどうかは、ふだんは必須でないときだけ札を出す。前後で変わったときは、両方の言葉を並べないと何が変わったか読めない
@@ -53,7 +33,7 @@ function Fields({ fields, optional }: { fields: Field[]; optional: string }) {
           lead={(f) =>
             f.renamedFrom && f.renamedFrom !== f.name ? (
               <span data-renamed-from className="mr-1 inline-flex items-center gap-1 font-mono">
-                <del className="text-muted-foreground line-through decoration-err/70">{f.renamedFrom}</del>
+                <del className={`text-muted-foreground ${STRUCK}`}>{f.renamedFrom}</del>
                 <span aria-hidden="true" className="text-faint">
                   →
                 </span>
@@ -122,7 +102,7 @@ export function EndpointCard({ e }: { e: Endpoint }) {
         {(e.before?.method || e.before?.path) && (
           <span data-was-endpoint className="inline-flex min-w-0 items-center gap-1.5">
             {/* 札(inline-block)には親の取り消し線が届かないので、前の方は札にせず1つの文字列で打ち消す */}
-            <del className="min-w-0 font-mono text-sm wrap-anywhere text-muted-foreground line-through decoration-err/70">
+            <del className={`min-w-0 font-mono text-sm wrap-anywhere text-muted-foreground ${STRUCK}`}>
               {e.before.method ?? e.method} {e.before.path ?? e.path}
             </del>
             <span aria-hidden="true" className="text-faint">
@@ -182,7 +162,7 @@ export function EndpointCard({ e }: { e: Endpoint }) {
             <ul className="grid gap-1">
               {e.errors.map((x, i) => {
                 // 削除するエラーは、項目の表と同じく、数字と名前に取り消し線を引く(説明は理由を読めるよう線を引かない)
-                const struck = x.change === "removed" && "line-through decoration-err/70"
+                const struck = x.change === "removed" && STRUCK
                 return (
                   // HTTP の数字がないエラー(tRPC のエラーコードなど)は、数字の代わりにエラーの名前を赤い列に出す
                   <li key={i} data-error data-change={x.change} className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-2.5 gap-y-1.5">

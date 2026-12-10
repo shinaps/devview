@@ -2,7 +2,7 @@ import { CHANGE_LABEL, flowScenes, zonesOf, type Flow, type Spec } from "@shinap
 import { ArrowRight, ChevronLeft, ChevronRight, CornerDownLeft, IterationCw, Pause, Play } from "lucide-react"
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react"
 import { OverlayCtx, useOverlayHeight } from "@/lib/overlay"
-import { cn } from "@/lib/utils"
+import { cn, scrollBehavior, scrollBox } from "@/lib/utils"
 import { ScopedSpec, useSpecData } from "../lib/store"
 import { ArchCanvas, changeMark, condMark, END_MARK, MUST_MARK } from "../doc/ArchCanvas"
 import { Markdown } from "./Markdown"
@@ -345,8 +345,7 @@ export function FlowSteps({ flow }: { flow: Flow }) {
  */
 function show(els: Element[], player: HTMLElement | null) {
   if (!els.length) return
-  let sc: Element | null = els[0].parentElement
-  while (sc && !(/(auto|scroll)/.test(getComputedStyle(sc).overflowY) && sc.scrollHeight > sc.clientHeight)) sc = sc.parentElement
+  let sc = scrollBox(els[0])
   // body の overflow は(html が visible のとき)画面に移るので、body が見つかったら画面を送る(狭い画面ではページ全体が送られる。body を送っても動かない)
   if (sc === document.body || sc === document.documentElement) sc = null
   const host = sc ?? document.scrollingElement!
@@ -364,7 +363,7 @@ function show(els: Element[], player: HTMLElement | null) {
   const bubble = els.findIndex((e) => e.closest("[data-bubble]"))
   const anchor = rs[bubble >= 0 ? bubble : 0]
   const d = end - start <= room ? start - (top + (room - (end - start)) / 2) : anchor.top - top
-  host.scrollBy({ top: d, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" })
+  host.scrollBy({ top: d, behavior: scrollBehavior() })
 }
 
 type StageData = { a: number; b: number; sa: number; sb: number; nums: string[]; spec: Spec; edges: (number | undefined)[] }

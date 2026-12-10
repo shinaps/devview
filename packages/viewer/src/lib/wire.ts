@@ -1,3 +1,5 @@
+import type { Pt, Rect } from "./geom"
+
 /**
  * 箱の左右の辺の決まった高さ(ER図の列の行)どうしを、直交の線で短く結ぶ。
  * 図を細かい升目に分け、箱を避けて A* で道を探す。先に引いた線と重なる升は高く、交わる升は少しだけ高くして、
@@ -5,8 +7,6 @@
  * 道を探す範囲は、両端の箱を囲む矩形を detour だけ広げた中に限る(図の外周を大回りする線を作らないため)。
  * その中で道がなければ、図全体で探し直す
  */
-export type Pt = { x: number; y: number }
-export type Rect = { x: number; y: number; w: number; h: number }
 /** 箱の辺。-1 が左、1 が右 */
 export type Side = -1 | 1
 export type End = { rect: number; y: number }

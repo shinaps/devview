@@ -3,7 +3,7 @@ import { File, Folder } from "lucide-react"
 import { Fragment, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react"
 import { cn } from "@/lib/utils"
 import { Markdown } from "../components/Markdown"
-import { Pill } from "../components/parts"
+import { Pill, STRUCK } from "../components/parts"
 
 /**
  * ファイルツリー(```tree)。実装レビューで「どこを触ったか」、設計で「どこに何を置くか」を、字下げの木で見せる。
@@ -19,7 +19,7 @@ export function FileTree({ items }: { items: TreeItem[] }) {
           <li key={i} className="contents">
             <span className="flex min-w-0 items-start gap-2" style={{ paddingLeft: `${x.depth * 1.25}rem` }}>
               <Icon aria-hidden="true" className={cn("mt-[5px] flex-none", x.dir ? "text-primary" : "text-faint")} />
-              <span className={cn(x.dir && "font-semibold", x.change === "removed" && "text-muted-foreground line-through decoration-err/70")}>
+              <span className={cn(x.dir && "font-semibold", x.change === "removed" && `text-muted-foreground ${STRUCK}`)}>
                 {x.name}
                 {x.dir && "/"}
               </span>

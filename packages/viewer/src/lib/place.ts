@@ -1,10 +1,10 @@
+import type { Pt, Rect } from "./geom"
+
 /**
  * 吹き出しの置き場所。隠してはいけないもの(いま光っている線・その両端の箱・その線のラベル・指している要素)を避け、
  * ほかの箱との重なりも減らし、図の枠からはみ出さない場所を、指す要素の上下左右の候補から選ぶ。
  * 吹き出しが線や箱に被さると、説明している当のものが読めなくなるため。
  */
-export type Rect = { x: number; y: number; w: number; h: number }
-export type Pt = { x: number; y: number }
 type Side = "top" | "bottom" | "left" | "right"
 /** x, y は吹き出しの左上。tail は吹き出しの辺に沿った尾の位置(辺の始まりから) */
 type Placement = { x: number; y: number; side: Side; tail: number; key: string }

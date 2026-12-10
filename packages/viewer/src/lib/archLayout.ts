@@ -1,7 +1,8 @@
 /**
  * 構成図の配置の後始末。ELK の配置の後に、ELK に任せなかった線を引く。
  */
-import { routeWires, type Pt, type Rect, type Wire } from "./wire"
+import { overlap, segRects, type Pt, type Rect } from "./geom"
+import { routeWires, type Wire } from "./wire"
 
 /** 平行に走る線どうしの最小の間隔。これより近いと、目でたどるときに隣の線へ移ってしまう */
 export const PARALLEL_GAP = 24
@@ -213,7 +214,7 @@ export function spreadParallel(paths: Pt[][], boxes: Rect[], zones: Rect[]): voi
       const r = segRects(next.slice(m, m + 2))[0]
       const own = m === 0 || m + 1 === last
       // ゾーンの枠は、ずらした区間が枠に沿って走らないかだけ見る(前後の区間は枠を横切ってよい)
-      return !boxes.some((b) => !(own && ends.includes(b)) && hit(r, b, 6)) && !(m === k && walls.some((w) => (vertical(next, k) ? w.w : w.h) <= 1 && hit(r, w, 4))) && crowd(i, m, next, m === k ? gap : PARALLEL_GAP).length <= (m === k ? 0 : crowd(i, m, prev).length)
+      return !boxes.some((b) => !(own && ends.includes(b)) && overlap(r, b, 6)) && !(m === k && walls.some((w) => (vertical(next, k) ? w.w : w.h) <= 1 && overlap(r, w, 4))) && crowd(i, m, next, m === k ? gap : PARALLEL_GAP).length <= (m === k ? 0 : crowd(i, m, prev).length)
     })
   }
   for (let pass = 0; pass < 3; pass++) {
@@ -248,8 +249,8 @@ export function spreadParallel(paths: Pt[][], boxes: Rect[], zones: Rect[]): voi
   }
 }
 
-const hit = (a: Rect, b: Rect, m = 0) => a.x < b.x + b.w + m && b.x < a.x + a.w + m && a.y < b.y + b.h + m && b.y < a.y + a.h + m
-const segRects = (pts: Pt[]): Rect[] => pts.slice(1).map((b, i) => ({ x: Math.min(pts[i].x, b.x), y: Math.min(pts[i].y, b.y), w: Math.abs(b.x - pts[i].x), h: Math.abs(b.y - pts[i].y) }))
+/** 背の高いラベルの箱 b に、i 番目の線より外の線が接する・くぐるか(segsOf は線ごとの区間の矩形) */
+export const touchedByOthers = (b: Rect, i: number, segsOf: Rect[][]) => segsOf.some((ss, j) => j !== i && ss.some((s) => overlap(s, b, 1.5)))
 
 /**
  * 背の高いラベル(2行以上: 手順の説明など)に自分以外の線が接する・くぐるとき、ラベルを横か自分の線に沿って少しずらし、線の当たらない所へ動かす。
@@ -258,12 +259,12 @@ const segRects = (pts: Pt[]): Rect[] => pts.slice(1).map((b, i) => ({ x: Math.mi
  */
 export function nudgeLabels(boxes: (Rect | undefined)[], paths: Pt[][], obstacles: Rect[], tall: number): void {
   const segsOf = paths.map(segRects)
-  const touched = (b: Rect, i: number) => segsOf.some((ss, j) => j !== i && ss.some((s) => hit(s, b, 1.5)))
+  const touched = (b: Rect, i: number) => touchedByOthers(b, i, segsOf)
   boxes.forEach((b, i) => {
     if (!b || b.h <= tall || !touched(b, i)) return
     const own = segsOf[i] ?? []
     const others = boxes.filter((o, j): o is Rect => !!o && j !== i)
-    const ok = (c: Rect) => own.some((s) => hit(s, c)) && !touched(c, i) && !obstacles.some((o) => hit(o, c, 4)) && !others.some((o) => hit(o, c, 4))
+    const ok = (c: Rect) => own.some((s) => overlap(s, c)) && !touched(c, i) && !obstacles.some((o) => overlap(o, c, 4)) && !others.some((o) => overlap(o, c, 4))
     // 近い所から試す(元の位置から大きく離れると、線の束のどこの説明か追いにくい)
     const steps = [...Array(Math.ceil(b.w / 8))].map((_, k) => (k + 1) * 8)
     for (const d of steps)

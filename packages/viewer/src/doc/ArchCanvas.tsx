@@ -1,5 +1,5 @@
 import { useOverlayHeight } from "@/lib/overlay"
-import { CHANGE_LABEL, PROVIDERS, serviceProvider, zonesOf, type ChangeKind, type ComponentKind, type ComponentStatus, type Provider, type ReviewStatusKind, type Spec } from "@shinaps/devview-schema"
+import { CHANGE_LABEL, PROVIDERS, serviceProvider, STATUS_LABEL, zonesOf, type ChangeKind, type ComponentKind, type ComponentStatus, type Provider, type ReviewStatusKind, type Spec } from "@shinaps/devview-schema"
 import { Background, BaseEdge, EdgeLabelRenderer, Handle, MarkerType, Position, ReactFlow, ReactFlowProvider, useReactFlow, useViewport, useViewportStore, ViewportPortal, type Edge, type EdgeProps, type Node, type NodeProps } from "@xyflow/react"
 import "@xyflow/react/dist/style.css"
 import ELK, { type ElkExtendedEdge, type ElkNode } from "elkjs/lib/elk.bundled.js"
@@ -8,14 +8,15 @@ import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffec
 import { cn, reveal } from "@/lib/utils"
 import { zoneIcon } from "@/lib/cloudIcons"
 import { HAS_TIP, Bubble, KindIcon, Pill, ProviderTag, ReviewMark, StatusPill } from "../components/parts"
-import type { Obstacles, Pt, Rect } from "../lib/place"
+import { overlap, segRects, type Pt, type Rect } from "../lib/geom"
+import type { Obstacles } from "../lib/place"
 import { ZoomButtons } from "../components/ZoomPane"
 import { chooseFit, type Fit } from "../lib/fit"
-import { FONT, rem, textWidth } from "../lib/measure"
+import { BADGE_CHROME, FONT, rem, textWidth } from "../lib/measure"
 import { roundedPath, sectionPoints } from "../lib/path"
 import { goImpactAt, useSpecData, useUI } from "../lib/store"
 import { backEdges, layerPlan } from "../lib/layering"
-import { chainEdges, headParts, nudgeLabels, PARALLEL_GAP, routeSide, spreadParallel, zoneEdges, type Plan } from "../lib/archLayout"
+import { chainEdges, headParts, nudgeLabels, PARALLEL_GAP, routeSide, spreadParallel, touchedByOthers, zoneEdges, type Plan } from "../lib/archLayout"
 
 const elk = new ELK()
 /** 部品の箱の大きさ(rem から取る)。ELK・React Flow・ノードの見た目はすべてこの値を使う */
@@ -386,7 +387,6 @@ function straighten(input: Pt[]): Pt[] {
 
 type Seg = { a: Pt; b: Pt; edge: number }
 
-const overlap = (a: Rect, b: Rect, m = 0) => a.x < b.x + b.w + m && b.x < a.x + a.w + m && a.y < b.y + b.h + m && b.y < a.y + a.h + m
 const segBox = (s: { a: Pt; b: Pt }): Rect => ({ x: Math.min(s.a.x, s.b.x), y: Math.min(s.a.y, s.b.y), w: Math.abs(s.b.x - s.a.x), h: Math.abs(s.b.y - s.a.y) })
 const segs = (pts: Pt[], edge: number): Seg[] => pts.slice(1).map((b, i) => ({ a: pts[i], b, edge }))
 
@@ -418,6 +418,8 @@ function uniqueParts(s: Seg, others: Seg[]): Seg[] {
 
 /** ラベルの箱とほかの線の間に空ける幅 */
 const LINE_CLEAR = 3
+/** ラベルの箱と部品の間に空ける幅。置き場所の評価と、配置を選び直すかの判定(clash)で同じ幅を使う */
+const CLASH_GAP = 4
 
 /**
  * ラベルの置き場所を決める。ELK に場所を取らせると層の間が広がるので、配置後に置く。
@@ -439,8 +441,8 @@ function placeLabels(paths: Pt[][], labels: (string | undefined)[], obstacles: R
 
   const penalty = (box: Rect, edge: number) => {
     let n = 0
-    // 部品との間は、配置を選ぶときの判定(clash の 4px)と同じだけ空ける。狭いと、置けたはずのラベルが部品に接し、その配置ごと選ばれなくなる
-    for (const o of obstacles) if (overlap(o, box, 4)) n += 100
+    // 部品との間は、配置を選ぶときの判定(clash)と同じだけ空ける。狭いと、置けたはずのラベルが部品に接し、その配置ごと選ばれなくなる
+    for (const o of obstacles) if (overlap(o, box, CLASH_GAP)) n += 100
     if (box.x < bounds.x || box.y < bounds.y || box.x + box.w > bounds.x + bounds.w || box.y + box.h > bounds.y + bounds.h) n += 100
     for (const o of placed) if (overlap(o, box, 2)) n += 100
     // ほかの線は、箱を横切るだけでなく縁に接するのも避ける(縁に沿って走る線は、ラベルの箱から線が出ているように見える)
@@ -578,7 +580,7 @@ const TAG_INSET = rem(0.375)
 /** 札のある箱の上下に空ける帯。枠線からの間・札の高さ・中の文字との間 */
 const TAG_BAND = TAG_INSET + TAG_H + rem(0.25)
 /** 札の幅。text-fine の 600 と左右の余白(px-1.5)・枠線。障害・劣化の札はアイコン(size-3)と間(gap-1)の分を足す */
-const tagWidth = (text: string, icon = false) => textWidth(text, FONT.fine, 600) + rem(0.75) + 2 + (icon ? rem(0.75) + rem(0.25) : 0)
+const tagWidth = (text: string, icon = false) => textWidth(text, FONT.fine, 600) + BADGE_CHROME + (icon ? rem(0.75) + rem(0.25) : 0)
 
 /**
  * 札を置く角を、線の来ない角から選ぶ。札は箱の内側に置くが、線の入ってくる角のそばにあると矢じりと札が近く、
@@ -588,14 +590,14 @@ const tagWidth = (text: string, icon = false) => textWidth(text, FONT.fine, 600)
  */
 function tagCorners(spec: Spec, boxById: Map<string, Rect>, paths: Pt[][]): Map<string, Tags> {
   const out = new Map<string, Tags>()
-  const all = paths.flatMap((p, i) => segs(p, i).map(segBox))
+  const all = paths.flatMap(segRects)
   for (const c of spec.components) {
     const b = boxById.get(c.id)
     if (!b) continue
     const provider = ownProvider(spec, c)
     const want: [keyof Tags, number, Corner[]][] = []
     if (c.change) want.push(["change", tagWidth(CHANGE_LABEL[c.change]), ["tr", "tl", "br", "bl"]])
-    if (c.status) want.push(["status", tagWidth(c.status === "down" ? "障害" : "劣化", true), ["br", "bl", "tr", "tl"]])
+    if (c.status) want.push(["status", tagWidth(STATUS_LABEL[c.status], true), ["br", "bl", "tr", "tl"]])
     if (provider) want.push(["provider", tagWidth(PROVIDERS[provider]), ["tl", "tr", "bl", "br"]])
     if (!want.length) continue
     const used = new Set<Corner>()
@@ -619,7 +621,7 @@ const TITLE_X = rem(0.875)
 const TITLE_Y = rem(0.625)
 const TITLE_H = rem(1.5)
 /** 見出しの幅。公式アイコン(size-4 と gap-2)、名前(text-xs の 600)と、間(gap-2)とクラウドの札(text-fine の 600・左右の余白 px-1.5・枠線) */
-const titleWidth = (z: Spec["zones"][number]) => textWidth(z.name, FONT.sm, 600) + (zoneIcon(z) ? rem(1.5) : 0) + (z.provider ? rem(0.5) + textWidth(PROVIDERS[z.provider], FONT.fine, 600) + rem(0.75) + 2 : 0)
+const titleWidth = (z: Spec["zones"][number]) => textWidth(z.name, FONT.sm, 600) + (zoneIcon(z) ? rem(1.5) : 0) + (z.provider ? rem(0.5) + tagWidth(PROVIDERS[z.provider]) : 0)
 
 /**
  * ゾーンの見出しを置く位置(ゾーンの左端から)。線が見出しの上を通ると文字が読めないので、見出しの帯を横切る線と
@@ -629,7 +631,7 @@ const titleWidth = (z: Spec["zones"][number]) => textWidth(z.name, FONT.sm, 600)
  */
 function placeTitle(zone: Rect, w: number, paths: Pt[][], ctx: { labels: Rect[]; fixed: Set<number>; ends: [Rect?, Rect?][]; boxes: Rect[]; titles: Rect[] }, h = TITLE_H): number {
   const band = { x: zone.x, y: zone.y + TITLE_Y - 3, w: zone.w, h: h + 6 }
-  const blocked = [...paths.flatMap((p) => segs(p, 0).map(segBox)), ...ctx.labels].filter((b) => overlap(b, band)).map((b) => [b.x - 6, b.x + b.w + 6] as const)
+  const blocked = [...paths.flatMap(segRects), ...ctx.labels].filter((b) => overlap(b, band)).map((b) => [b.x - 6, b.x + b.w + 6] as const)
   const left = zone.x + TITLE_X
   const right = zone.x + zone.w - TITLE_X - w
   const hits = (x: number) => blocked.filter(([a, b]) => a < x + w && x < b).length
@@ -665,7 +667,7 @@ function nudge(title: Rect, paths: Pt[][], ctx: { fixed: Set<number>; ends: [Rec
       if (ok === undefined) return false
       a.x = b.x = ok
       // ずらした区間と前後の区間が、部品(両端の部品の辺に接する所を除く)かほかの見出しに重ならない
-      const moved = segs(pts.slice(Math.max(0, k - 1), k + 3), i).map(segBox)
+      const moved = segRects(pts.slice(Math.max(0, k - 1), k + 3))
       const inner = (r: Rect) => ({ x: r.x + 1, y: r.y + 1, w: r.w - 2, h: r.h - 2 })
       if (moved.some((m) => ctx.titles.some((t) => overlap(m, t, 2)) || ctx.boxes.some((r) => overlap(m, inner(r))))) return false
     }
@@ -875,7 +877,7 @@ async function layoutDir(spec: Spec, sizes: Sizes, dir: Dir, bound: Bound | unde
     // 見出し(題とクラウドの札)は線を避けて置き、残りのラベルの障害物にする
     const titles = new Map<string, { x: number; w: number; h: number; lines?: string[] }>()
     const zoneTitles: Rect[] = []
-    const crosses = (t: Rect) => paths.some((p, i) => segs(p, i).some((g) => overlap(segBox(g), { x: t.x + 1, y: t.y + 1, w: t.w - 2, h: t.h - 2 })))
+    const crosses = (t: Rect) => paths.some((p) => segRects(p).some((g) => overlap(g, { x: t.x + 1, y: t.y + 1, w: t.w - 2, h: t.h - 2 })))
     for (const z of spec.zones) {
       let zb = zoneBoxes.get(z.id)
       if (!zb) continue
@@ -924,7 +926,7 @@ async function layoutDir(spec: Spec, sizes: Sizes, dir: Dir, bound: Bound | unde
     const headRetry = retry.length ? placeLabels(paths.map((p, i) => heads[i] ?? p), labels.map((l, i) => (retry.includes(i) ? l : undefined)), [...boxes, ...zoneTitles, ...labelBoxes.filter((b) => !!b), ...headPlaced.boxes.filter((b, i): b is Rect => !!b && !!heads[i] && !headPlaced.failed.includes(i))], within) : undefined
     const headBoxes = headPlaced.boxes.map((b, i) => (!headPlaced.failed.includes(i) ? b : headRetry && retry.includes(i) && !headRetry.failed.includes(i) ? headRetry.boxes[i] : undefined))
     // 少しの余白を見て判定する(ぎりぎりで接するラベルは、拡大したときに部品と重なって見える)
-    result = { out, paths, labelBoxes, headBoxes, titles, tags: tagCorners(spec, boxById, paths), ext: extent([...boxes, ...zoneBoxes.values(), ...labelBoxes.filter((b) => !!b), ...headBoxes.filter((b) => !!b), ...paths.flat().map((p) => ({ ...p, w: 0, h: 0 }))]), clash: labelBoxes.some((l) => l && boxes.some((b) => overlap(l, b, 4))), crossed: zoneTitles.some(crosses), touched: labelBoxes.some((l, i) => l && l.h > TALL_LABEL && paths.some((p, j) => j !== i && segs(p, j).some((g) => overlap(segBox(g), l, 1.5)))) }
+    result = { out, paths, labelBoxes, headBoxes, titles, tags: tagCorners(spec, boxById, paths), ext: extent([...boxes, ...zoneBoxes.values(), ...labelBoxes.filter((b) => !!b), ...headBoxes.filter((b) => !!b), ...paths.flat().map((p) => ({ ...p, w: 0, h: 0 }))]), clash: labelBoxes.some((l) => l && boxes.some((b) => overlap(l, b, CLASH_GAP))), crossed: zoneTitles.some(crosses), touched: labelBoxes.some((l, i) => l && l.h > TALL_LABEL && touchedByOthers(l, i, paths.map(segRects))) }
     if (!placed.failed.length) break
     placed.failed.forEach((i) => reserved.add(i))
   }
@@ -1899,7 +1901,6 @@ function Legend({ spec, back, scene }: { spec: Spec; back: boolean; scene: Scene
     </div>
   )
 }
-const STATUS_LABEL = { down: "障害", degraded: "劣化" } as const
 
 /**
  * 構成図。highlight の部品(ゾーンも可)を強調し、route を渡すと手順をたどる線に番号を振って光らせる
