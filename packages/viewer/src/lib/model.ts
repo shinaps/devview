@@ -63,7 +63,12 @@ export interface Model {
   code: Map<string, CodeRef>
   /** スペックのファイル(リポジトリのルートからの相対パス)。コピーする文で、どのスペックの話かを示す */
   file?: string
+  /** 文書の画像(文書に書いたパス → CLI が埋め込んだ data URI と本文の大きさ)。ここにない画像は描かない(外のファイルを読まない) */
+  images: Record<string, DocImage>
 }
+
+/** 埋め込んだ画像。w・h は本文に描く大きさ(CSS の px。Retina の2倍の画像は半分) */
+export type DocImage = { src: string; w: number; h: number }
 
 /**
  * コードの場所を、要素のIDと同じく右クリックのコピー(data-copy)で指すときのキー。
@@ -119,7 +124,7 @@ const add = (m: Map<string, Set<string>>, k: string, v: string) => {
 
 const byId = <T extends { id: string }>(xs: T[]) => new Map(xs.map((x) => [x.id, x]))
 
-export function buildModel(given: Spec, file?: string): Model {
+export function buildModel(given: Spec, file?: string, images: Record<string, DocImage> = {}): Model {
   // サービス(service)を書いて技術(tech)を書かなかった部品は、サービス名を技術として出す。
   // アイコンは、部品に書いた icon がなければ service の公式アイコン(利用者が取得してあるとき)
   // 同じ形の部品の数(count)は名前の後ろに「×N」と添え、図・チップ・カードのどこでも1つの箱が N 個を表すと読めるようにする。
@@ -182,6 +187,7 @@ export function buildModel(given: Spec, file?: string): Model {
       .map((x) => x.code)
       .reduce((m, c) => (m.get(codeKey(c))?.diff ? m : m.set(codeKey(c), c)), new Map<string, CodeRef>()),
     file,
+    images,
   }
 }
 

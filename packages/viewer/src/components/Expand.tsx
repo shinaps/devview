@@ -16,7 +16,7 @@ import { cn } from "@/lib/utils"
  * 部品が画面より高く、上端が画面の上に隠れているときは、ボタンを画面の中(上の端)へ下げる(useFollow)。図の途中にマウスを置いても、ボタンに届くように。
  * 置く側の要素は relative にし、このボタンを最後の子に置く
  */
-export function Expand({ label, className, children }: { label: string; className?: string; children: ReactNode }) {
+export function Expand({ label, className, open, onOpenChange, children }: { label: string; className?: string; open?: boolean; onOpenChange?: (open: boolean) => void; children: ReactNode }) {
   const trigger = useRef<HTMLButtonElement>(null)
   useFollow(trigger)
   // 大きく見る画面の画像のボタンは、文書の中の部品(このボタンの親)を写す。文書の中のボタンと同じ画像にするため
@@ -27,7 +27,8 @@ export function Expand({ label, className, children }: { label: string; classNam
     <CaptureButtons label={label} className={className}>
       {children}
     </CaptureButtons>
-    <Dialog>
+    {/* open・onOpenChange は、部品そのものを押して開く部品(画像)が渡す */}
+    <Dialog open={open} onOpenChange={onOpenChange ? (v) => onOpenChange(v) : undefined}>
       {/* 札(ツールチップ)は付けない。Esc で閉じるとボタンにフォーカスが戻り、札が出て部品の上に重なるため */}
       <DialogTrigger
         render={

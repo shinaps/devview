@@ -2,7 +2,7 @@ import { Spec, validate, type Validation } from "@shinaps/devview-schema"
 import type { LanguageRegistration } from "shiki/core"
 import { registerCloudIcons } from "./cloudIcons"
 import { registerGrammars } from "./highlight"
-import { buildModel, type Loaded } from "./model"
+import { buildModel, type DocImage, type Loaded } from "./model"
 
 function embedded(): unknown | null {
   const el = document.getElementById("spec")
@@ -16,7 +16,7 @@ function embedded(): unknown | null {
 }
 
 /** langs はパス → 言語 id。文法(grammars)は publish では全スペックで1回、serve ではスペックごとに届く */
-type Code = { file?: string; langs?: Record<string, string>; grammars?: LanguageRegistration[]; icons?: Record<string, string> }
+type Code = { file?: string; langs?: Record<string, string>; grammars?: LanguageRegistration[]; icons?: Record<string, string>; images?: Record<string, DocImage> }
 
 /**
  * スキーマ違反で読めないスペックの代わりに出す空のスペック。素のデータは既定値が埋まっておらず、描画のあちこちで落ちるので使わない。
@@ -34,7 +34,7 @@ function fromRaw(raw: unknown, source: Loaded["source"], extra?: Partial<Loaded>
   const rawId = (raw as { feature?: { id?: unknown } } | null)?.feature?.id
   const spec = validation.spec ?? unreadable(extra?.currentId ?? (typeof rawId === "string" && rawId ? rawId : "spec"))
   return {
-    model: buildModel(spec, code?.file),
+    model: buildModel(spec, code?.file, code?.images),
     validation,
     source,
     specs: [{ id: spec.feature.id, title: spec.feature.title, errors: validation.errors.length }],

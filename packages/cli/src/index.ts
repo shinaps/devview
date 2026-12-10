@@ -4,10 +4,11 @@ import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSyn
 import { basename, dirname, extname, join, relative, resolve } from "node:path"
 import { homedir, tmpdir } from "node:os"
 import { fileURLToPath } from "node:url"
-import { allBlocks, diffSides, docProse, fencePath, MAX_DOC_CHARS, parseDoc, specCodes, validate, type Spec, type Validation } from "@shinaps/devview-schema"
+import { allBlocks, diffSides, docImages, docProse, fencePath, IMAGE_TYPES, MAX_DOC_CHARS, parseDoc, specCodes, validate, type Spec, type Validation } from "@shinaps/devview-schema"
 import { grammarsFor, langsFor } from "./highlight.js"
 import { downloadIcons, iconsFor } from "./icons.js"
 import { image, isOrient } from "./image.js"
+import { embedImages, type DocImage } from "./embed-images.js"
 
 const here = dirname(fileURLToPath(import.meta.url))
 const VIEWER_DIST = resolve(here, "../../viewer/dist")
@@ -55,14 +56,24 @@ function splitTitle(md: string): { title?: string; body: string } {
   return m ? { title: m[1].trim(), body: "\n".repeat(m[0].split("\n").length - 1) + md.slice(m[0].length) } : { body: md }
 }
 
-function load(file: string): Validation & { file: string } {
+type Loaded = Validation & { file: string; images?: Record<string, DocImage> }
+
+/** 文書の画像を読んで埋め込む。読めない画像はエラーにする(画像の抜けた文書を公開しない) */
+function withImages(v: Loaded, md: string): Loaded {
+  if (!v.spec?.doc) return v
+  const before = v.errors.length
+  const images = embedImages(md, v.spec.doc, v.errors)
+  return { ...v, ok: v.ok && v.errors.length === before, images }
+}
+
+function load(file: string): Loaded {
   // 文書だけのスペック。同じ名前の .json があればそちらから読む
   if (file.endsWith(".md")) {
     const json = file.replace(/\.md$/, ".json")
     if (existsSync(json)) return load(json)
     const id = basename(file, ".md")
     const { title, body } = splitTitle(readFileSync(file, "utf8"))
-    return { file, ...validate({ feature: { id, title: title ?? id }, doc: body }) }
+    return withImages({ file, ...validate({ feature: { id, title: title ?? id }, doc: body }) }, file)
   }
   try {
     const raw = JSON.parse(readFileSync(file, "utf8"))
@@ -84,7 +95,7 @@ function load(file: string): Validation & { file: string } {
     if (v.spec) embedIcons(file, v.spec, v.warnings)
     if (hidden) v.warnings.push({ path: "feature.title", message: `題名はデータの feature.title「${hidden.data}」になり、文書の最初の「# ${hidden.md}」は出ません。文書の題を出すなら feature.title を消し、データの題でよいなら文書の「# 」の行を消してください` })
     if (inJson) v.warnings.push({ path: "doc", message: `文書は JSON ではなく ${basename(docFile(file))} に書いてください(JSON の doc は使いません)` })
-    return { file, ...v }
+    return withImages({ file, ...v }, docFile(file))
   } catch (e) {
     return { file, ok: false, errors: [{ path: "", message: `JSON として読めません: ${(e as Error).message}` }], warnings: [] }
   }
@@ -227,7 +238,7 @@ function serve(target: string, port: number) {
   const clients = new Set<ServerResponse>()
   // 同じ feature.id のファイルが複数あると片方が隠れるので、2つ目以降はファイル名で区別する
   const byId = () => {
-    const m = new Map<string, { v: Validation & { file: string }; f: string }>()
+    const m = new Map<string, { v: Loaded; f: string }>()
     for (const f of specFiles(dir)) {
       const v = load(f)
       const id = v.spec?.feature.id ?? basename(f).replace(/\.(json|md)$/, "")
@@ -244,17 +255,36 @@ function serve(target: string, port: number) {
   }
 
   let timer: NodeJS.Timeout | undefined
-  watch(dir, (_e, name) => {
+  const reload = (spec: string) => {
+    const f = join(dir, spec)
+    if (!existsSync(f)) return
+    const v = load(f)
+    send(v.ok ? "spec-updated" : "spec-invalid", { id: v.spec?.feature.id ?? basename(spec).replace(/\.(json|md)$/, ""), file: basename(spec) })
+  }
+  // 画像は文書の下のフォルダにも置けるので、下のフォルダの保存も聞く
+  watch(dir, { recursive: true }, (_e, name) => {
+    if (!name) return
+    // 画像を保存したときは、その画像を貼った文書を読み直す
+    if (IMAGE_TYPES[extname(name).toLowerCase()]) {
+      clearTimeout(timer)
+      timer = setTimeout(() => {
+        const changed = resolve(dir, name)
+        for (const f of specFiles(dir)) {
+          const md = docFile(f)
+          if (!existsSync(md)) continue
+          const doc = readFileSync(md, "utf8")
+          if (docImages(parseDoc(doc)).some((x) => resolve(dirname(md), x.path) === changed)) reload(basename(f))
+        }
+      }, 80)
+      return
+    }
+    // スペックはフォルダの直下だけ
+    if (name.includes("/") || name.includes("\\")) return
     // 文書(.md)を保存したときは、同じ名前の .json があればそのスペックを読み直す
-    const spec = name?.endsWith(".md") && existsSync(join(dir, name.replace(/\.md$/, ".json"))) ? name.replace(/\.md$/, ".json") : name
-    if (!spec || !isSpecFile(spec)) return
+    const spec = name.endsWith(".md") && existsSync(join(dir, name.replace(/\.md$/, ".json"))) ? name.replace(/\.md$/, ".json") : name
+    if (!isSpecFile(spec)) return
     clearTimeout(timer)
-    timer = setTimeout(() => {
-      const f = join(dir, spec)
-      if (!existsSync(f)) return
-      const v = load(f)
-      send(v.ok ? "spec-updated" : "spec-invalid", { id: v.spec?.feature.id ?? basename(spec).replace(/\.(json|md)$/, ""), file: basename(spec) })
-    }, 80)
+    timer = setTimeout(() => reload(spec), 80)
   })
 
   const server = createServer((req, res) => {
@@ -293,6 +323,7 @@ function serve(target: string, port: number) {
         return json(res, 200, {
           spec: hit.v.spec ?? null,
           validation: { ok: hit.v.ok, errors: hit.v.errors, warnings: hit.v.warnings },
+          images: hit.v.images ?? {},
           ...(hit.v.spec ? await withCode(hit.f, hit.v.spec) : {}),
         })
     }
@@ -335,7 +366,7 @@ async function publish(files: string[], out?: string, quiet = false): Promise<nu
     return 1
   }
   // 文法は全スペックで共有するので1回だけ入れ、スペックごとにはパスと言語の対応だけを持たせる
-  const entries = vs.map((v) => ({ spec: v.spec!, ...specFile(v.file), langs: langsFor(codePaths(v.spec!)) }))
+  const entries = vs.map((v) => ({ spec: v.spec!, ...specFile(v.file), langs: langsFor(codePaths(v.spec!)), images: v.images ?? {} }))
   const grammars = await grammarsFor(entries.flatMap((e) => Object.values(e.langs)), entries.flatMap((e) => codeTexts(e.spec, e.langs)))
   const tpl = join(VIEWER_DIST, "index.html")
   if (!existsSync(tpl)) {
