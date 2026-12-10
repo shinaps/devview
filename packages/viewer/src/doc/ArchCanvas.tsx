@@ -1275,10 +1275,11 @@ const CompNode = memo(function CompNode({ data }: NodeProps<Node<CompData>>) {
         <span className="ml-auto flex flex-none items-center gap-1.5">
           {/* 影響がある部品は、図の上でも目に入るようにする。どの影響かを指を置かずに読めるよう、ID を横に出す */}
           {data.impacts.length > 0 && (
-            <span data-impacts onClick={goImpactAt} className="nodrag nopan pointer-events-auto flex cursor-pointer items-center gap-1 text-fine font-semibold whitespace-nowrap text-mod hover:underline">
+            // 押すとその影響のカードへ移るので、キーボードでも選べるボタンにする(名前で行き先を読み上げる)
+            <button type="button" data-impacts aria-label={`影響 ${data.impacts.join("・")} へ移る`} onClick={goImpactAt} className="nodrag nopan pointer-events-auto flex cursor-pointer items-center gap-1 rounded-sm text-fine font-semibold whitespace-nowrap text-mod outline-none hover:underline focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-ink">
               <Zap strokeWidth={2.25} className="size-4 flex-none" aria-hidden="true" />
               {impactText(data.impacts)}
-            </span>
+            </button>
           )}
           {data.review && <ReviewMark status={data.review} />}
         </span>
@@ -1293,8 +1294,8 @@ const CompNode = memo(function CompNode({ data }: NodeProps<Node<CompData>>) {
           ))}
         </span>
       )}
-      {data.hubs && <HubTagRows rows={data.hubs.out} dir="out" />}
-      {data.hubs && <HubTagRows rows={data.hubs.into} dir="into" />}
+      {data.hubs && <HubTagRows rows={data.hubs.out} dir="out" owner={data.name} />}
+      {data.hubs && <HubTagRows rows={data.hubs.into} dir="into" owner={data.name} />}
       {data.loops?.map((l) => (
         <LoopRow key={l.head} loop={l} on={!!data.loopsOn?.includes(l.head)} must={!!data.loopsMust?.includes(l.head)} />
       ))}
@@ -1408,7 +1409,7 @@ function ReplacedRow({ to, lines }: { to: string; lines: string[] }) {
  * ハブへまとめた線の札の行(HubChip)。押すと相手の部品へ移る(Canvas の jump)。行き先の札(out)は data-hub-tag に行き先、
  * 入ってくる部品の札(into)は data-hub-from に出る側の部品を持つ。削除する線の札は、線と同じく赤い取り消し線で出す(削除が札に残るように)
  */
-function HubTagRows({ rows, dir }: { rows: HubChip[][]; dir: "out" | "into" }) {
+function HubTagRows({ rows, dir, owner }: { rows: HubChip[][]; dir: "out" | "into"; owner: string }) {
   const jump = useContext(JumpCtx)
   if (!rows.length) return null
   return (
@@ -1422,10 +1423,13 @@ function HubTagRows({ rows, dir }: { rows: HubChip[][]; dir: "out" | "into" }) {
               data-hub-tag={dir === "out" ? c.to : undefined}
               data-hub-from={dir === "into" ? c.to : undefined}
               data-change={c.change}
-              // 部品の説明の吹き出しの層(pointer-events-none)より前で押せるようにする。押しても図を動かす操作(ドラッグ)にしない
+              // 同じ行き先の札がほかの部品にもあるので、読み上げではどの部品の札かを名前の頭に出す
+              aria-label={dir === "out" ? `${owner} から ${c.lines.join("").replace(/^→\s*/, "")} へ移る` : `${c.lines.join("").replace(/^←\s*/, "")} から ${owner} へ`}
+              // 部品の説明の吹き出しの層(pointer-events-none)より前で押せるようにする。押しても図を動かす操作(ドラッグ)にしない。
+              // 札は縁を付けない灰の文字(箱の中の箱にすると、部品の名前より札が重く見える)。押せることはホバーの下線で示す
               className={cn(
-                "nodrag nopan pointer-events-auto cursor-pointer rounded-sm border border-line-2 bg-panel px-1.5 text-left text-sm font-medium outline-none hover:border-faint hover:underline focus-visible:ring-2 focus-visible:ring-primary-ring",
-                c.change === "removed" ? cn("text-err", STRUCK) : "text-ink",
+                "nodrag nopan pointer-events-auto cursor-pointer rounded-sm border border-transparent px-1.5 text-left text-sm font-medium outline-none hover:underline focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-ink",
+                c.change === "removed" ? cn("text-err", STRUCK) : "text-muted-foreground",
               )}
               onClick={(e) => (e.stopPropagation(), jump(c.to))}
             >

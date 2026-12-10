@@ -3046,6 +3046,14 @@ const checkLayout = async (shared) => {
     await page.keyboard.press("Escape")
     await until(() => page.locator("[data-overlay]").count().then((n) => n === 0), 3000)
   }
+  // 影響の印は押すとその影響へ移るので、キーボードで選べるボタンで、行き先を名前に持つ。ハブの札は、同じ行き先の札どうしでも名前で見分けられる
+  const a11y = await page.locator("main").evaluate((m) => {
+    const imp = [...m.querySelectorAll("[data-impacts]")].filter((e) => e.tagName !== "BUTTON" || !e.getAttribute("aria-label")).length
+    const hub = [...m.querySelectorAll("[data-hub-tag]")].map((e) => e.getAttribute("aria-label") ?? "")
+    return { imp, hubDup: hub.filter((x, i) => !x || hub.indexOf(x) !== i) }
+  })
+  if (a11y.imp) failures.push(`[layout] 構成図の影響の印が、名前のあるボタンでない(${a11y.imp} 個)`)
+  if (a11y.hubDup.length) failures.push(`[layout] ハブの札の読み上げの名前が空か重なる(${a11y.hubDup.slice(0, 2).join(" / ")})`)
   // 大きく見る画面は細部を読む所なので、手順図を等倍より小さく描かない(入らなければ送る)。端はぼかさない(グラデーションで部品を隠さない)
   const flowThumb = page.locator("main [data-flow-steps] [data-thumb]").first()
   if (await flowThumb.count()) {
