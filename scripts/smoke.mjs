@@ -4305,11 +4305,17 @@ const checkFlowContinue = async () => {
   // must でない手順の説明: 大きく見る画面でラベルに指を置くと出る(本文の縮図では出さない)
   await page.keyboard.press("Escape")
   await until(async () => (await ctx.clock.runFor(100), !(await page.locator("[data-overlay]").count())), 3000)
-  const i = steps.findIndex((s, j) => !s.must && s.say && s.from !== s.to && labels[nums[j]])
-  await flow.locator(`.react-flow__edgelabel-renderer > [data-step="${nums[i]}"]`).first().hover()
+  const cands = steps.flatMap((s, j) => (!s.must && s.say && s.from !== s.to && labels[nums[j]] ? [j] : []))
+  await flow.locator(`.react-flow__edgelabel-renderer > [data-step="${nums[cands[0]]}"]`).first().hover()
   await ctx.clock.runFor(300)
   if (await flow.locator("[data-step-tip]").count()) fail("本文の縮図で手順の説明の吹き出しが出る")
   const sov = await openFlow(page, flow, ctx.clock)
+  // 大きく見る画面は読める大きさで開くので、下のほうのラベルは枠の外にあり指を置けない。枠の中に見えているラベルで確かめる
+  const shown = await sov.evaluate((f, ns) => ns.filter((n) => {
+    const b = f.querySelector(`.react-flow__edgelabel-renderer > [data-step="${n}"]`)?.getBoundingClientRect()
+    return b && document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)?.closest("[data-step]")?.getAttribute("data-step") === n
+  }), cands.map((j) => nums[j]))
+  const i = cands.find((j) => shown.includes(nums[j])) ?? cands[0]
   const box = sov.locator(`.react-flow__edgelabel-renderer > [data-step="${nums[i]}"]`).first()
   await box.hover()
   await ctx.clock.runFor(300)
