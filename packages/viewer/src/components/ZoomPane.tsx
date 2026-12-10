@@ -76,7 +76,8 @@ export function useFocusFollow(frame: RefObject<HTMLElement | null>, on: boolean
 /**
  * 本文の縮図の枠。図の全体を、列の幅と高さの上限(thumbCap)に入る大きさに縮めて置く(thumbScale。等倍で入る小さな図は拡大しない)。
  * 読み手は図を大きく見る画面で読むので、本文では図の形と、どこに何があるかが分かればよい。本文では拡大・縮小や移動の操作はしない。
- * どこを押しても(Enter でも)大きく見る画面で開く(部品の包みが渡す ExpandCtx)。図の中のボタン・リンクは、それぞれの動きにする。
+ * マウスではどこを押しても大きく見る画面で開く(部品の包みが渡す ExpandCtx)。図の中のボタン・リンクは、それぞれの動きにする。
+ * キーボードでは枠に止まらず、上の行の「大きく見る」ボタンで開く(枠も止まると、同じ名前の止まり所が2つ続き、読み上げも2度読む)。
  * 部品にマウスを載せたときの強調や、チップから部品へ移って光らせる動きは、縮図の中でもそのまま動く(どこにあるかが分かるように)。
  * width・height は図の大きさ、pad は図の周りの余白(図の座標の px)。corner は枠の左上に、縮めずに置くもの(状態遷移図の列のチップ)。
  * alts は選ばなかった配置の大きさ(横長の枠に入る大きさで選んだことを smoke が確かめる)。
@@ -108,19 +109,13 @@ export function Thumb({ width, height, pad = 0, label, corner, head, foot, alts 
     <div
       data-thumb
       data-thumb-alts={alts.map((a) => `${Math.round(a.width)} ${Math.round(a.height)}`).join(";") || undefined}
-      role={open ? "button" : "group"}
-      tabIndex={open ? 0 : undefined}
-      aria-label={open ? `${label}を大きく見る` : label}
+      role="group"
+      aria-label={label}
       title={open ? "大きく見る" : undefined}
-      className={cn("overflow-hidden rounded-xl border border-line bg-panel select-none", open && "cursor-zoom-in transition-colors hover:border-line-2 focus-visible:border-primary focus-visible:outline-none")}
+      className={cn("overflow-hidden rounded-xl border border-line bg-panel select-none", open && "cursor-zoom-in transition-colors hover:border-line-2")}
       onClick={(e) => {
         // 図の中のボタン・リンク(添付の図の印・置き換え先の札など)と影響の札(押すと影響のカードへ移る。札の文字ごとに押し分けるので span で作ってある)は、それぞれの動きにする
         if (!(e.target as Element).closest("a, button, [data-impacts]")) go()
-      }}
-      onKeyDown={(e) => {
-        if (e.key !== "Enter" || e.target !== e.currentTarget) return
-        e.preventDefault()
-        go()
       }}
     >
       <FigureBar className="px-3 pt-2.5">{head}</FigureBar>

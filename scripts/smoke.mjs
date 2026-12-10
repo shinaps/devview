@@ -2357,6 +2357,8 @@ const checkArch = async ([file, width], shared) => {
             break
           }
     }
+    // 縮図の枠はキーボードで止まらない(上の行の「大きく見る」ボタンと同じ名前の止まり所が2つ続いた)
+    for (const t of m.querySelectorAll("[data-thumb][tabindex], [data-thumb][role=button]")) out.push(`縮図の枠「${t.getAttribute("aria-label")}」がキーボードで止まる`)
     return { out: [...new Set(out)], seen }
   })
   for (const b of marks.out) failures.push(`${tag} ${b}`)
