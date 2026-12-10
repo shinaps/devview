@@ -1,6 +1,7 @@
 import { Maximize2 } from "lucide-react"
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react"
 import { Button } from "@/components/ui/button"
+import { CaptureButtons } from "@/components/CaptureButtons"
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
 import { OverlayCtx } from "@/lib/overlay"
 import { cn } from "@/lib/utils"
@@ -14,6 +15,9 @@ import { cn } from "@/lib/utils"
  */
 export function Expand({ label, className, children }: { label: string; className?: string; children: ReactNode }) {
   return (
+    <>
+    {/* 画像をコピー・画像で保存のボタン。大きく見るボタンの左に並ぶ */}
+    <CaptureButtons label={label} />
     <Dialog>
       {/* 札(ツールチップ)は付けない。Esc で閉じるとボタンにフォーカスが戻り、札が出て部品の上に重なるため */}
       <DialogTrigger
@@ -39,6 +43,7 @@ export function Expand({ label, className, children }: { label: string; classNam
         <Body className={className}>{children}</Body>
       </DialogContent>
     </Dialog>
+    </>
   )
 }
 

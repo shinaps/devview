@@ -810,7 +810,8 @@ export function ErDiagram({ tables }: { tables: Table[] }) {
           <ErCanvas laid={laid} rels={rels} hover={hover} setHover={setHover} />
         </ZoomPane>
       ) : (
-        <div className="h-60 rounded-xl border border-line bg-panel" />
+        // 配置を計算している間の枠。画像にするときは、この印がなくなるまで待つ(lib/capture)
+        <div data-capture-busy className="h-60 rounded-xl border border-line bg-panel" />
       )}
     </div>
   )

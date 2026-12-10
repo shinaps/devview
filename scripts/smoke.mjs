@@ -4495,6 +4495,106 @@ const checkBoxDiagrams = async ([width, scheme]) => {
   await ctx.close()
 }
 
+/** PNG の幅と高さ(IHDR) */
+const pngSize = (buf) => ({ w: buf.readUInt32BE(16), h: buf.readUInt32BE(20), png: buf.subarray(1, 4).toString() === "PNG" })
+
+/**
+ * 部品を画像にする(画像をコピー・画像で保存・devview image)。
+ * 拡大・移動できる図は、画面に見えている所ではなく図の全体が等倍の2倍で入る(幅は 2 ×(図の範囲 + 枠の中の余白 16px×2 + 周りの余白 24px×2)、
+ * 高さは図の範囲より高い)。図を拡大していても同じ画像になる。埋め込みの枠では、断られたら画像をダイアログに出す
+ */
+const checkCapture = async () => {
+  const fail = (m) => failures.push(`[画像] ${m}`)
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce", acceptDownloads: true, permissions: ["clipboard-read", "clipboard-write"] })
+  const page = await ctx.newPage()
+  const errors = []
+  page.on("pageerror", (e) => errors.push(e.message))
+  await page.goto(base + "catalog.html")
+  await page.locator("main article").first().waitFor({ timeout: 10000 })
+  await until(() => page.evaluate(() => !document.querySelector(".react-flow.invisible") && !document.body.innerText.includes("配置を計算中")), 10000)
+  /** 部品の、図の全体が入ったときの CSS の大きさ(幅は等しく、高さは下限) */
+  const expected = (part) =>
+    part.evaluate((p) => {
+      const f = p.querySelector("[data-capture-box]")
+      if (!f) return { w: p.offsetWidth + 48, h: p.offsetHeight + 48, exact: false }
+      const [, , bw, bh] = f.dataset.captureBox.split(" ").map(Number)
+      return { w: Math.max(p.offsetWidth, p.offsetWidth - f.clientWidth + bw + 32) + 48, h: bh + 32 + 48, exact: true }
+    })
+  const save = async (part) => {
+    await part.scrollIntoViewIfNeeded()
+    await part.hover()
+    const [dl] = await Promise.all([page.waitForEvent("download", { timeout: 10000 }), part.locator(':scope > div > [data-capture="save"]').click()])
+    return { name: dl.suggestedFilename(), ...pngSize(readFileSync(await dl.path())) }
+  }
+  const kinds = { arch: 'main [data-block="arch"]', er: 'main [data-block="er"]', states: 'main [data-block="states"]', chart: 'main [data-block="chart"]', table: "main [data-table]" }
+  for (const [k, sel] of Object.entries(kinds)) {
+    const part = page.locator(sel).first()
+    const want = await expected(part).catch(() => null)
+    const got = await save(part).catch((e) => (fail(`${k}: 画像で保存できない(${e.message.split("\n")[0]})`), null))
+    if (!got || !want) continue
+    if (!got.png || !got.name.startsWith("catalog-") || !got.name.endsWith(".png")) fail(`${k}: PNG のファイル(catalog-….png)にならない(${got.name})`)
+    if (want.exact ? Math.abs(got.w - 2 * want.w) > 4 : got.w < 2 * want.w - 4) fail(`${k}: 幅が図の全体の2倍にならない(${got.w}px、期待 ${2 * want.w}px)`)
+    if (got.h < 2 * want.h - 4) fail(`${k}: 高さが図の全体の2倍より低い(${got.h}px、期待 ${2 * want.h}px 以上)`)
+    // 構成図は拡大してから撮っても、図の全体が等倍で入る(見えている所や倍率に左右されない)
+    if (k === "arch") {
+      await part.getByRole("button", { name: "拡大" }).first().click()
+      await part.getByRole("button", { name: "拡大" }).first().click()
+      await page.waitForTimeout(400)
+      const zoomed = await save(part).catch(() => null)
+      if (!zoomed || zoomed.w !== got.w || zoomed.h !== got.h) fail(`構成図を拡大してから撮ると大きさが変わる(${got.w}×${got.h} → ${zoomed ? `${zoomed.w}×${zoomed.h}` : "撮れない"})`)
+      // 画像をコピー: クリップボードに同じ大きさの PNG が入る
+      await part.hover()
+      await part.locator(':scope > div > [data-capture="copy"]').click()
+      const clip = await until(() => part.locator('[data-capture="copy"] .lucide-check').count(), 20000)
+      const size = clip
+        ? await page.evaluate(async () => {
+            const item = (await navigator.clipboard.read()).find((i) => i.types.includes("image/png"))
+            const bmp = item && (await createImageBitmap(await item.getType("image/png")))
+            return bmp ? { w: bmp.width, h: bmp.height } : null
+          })
+        : null
+      if (!size || size.w !== got.w || size.h !== got.h) fail(`画像をコピーしても、クリップボードに図の PNG が入らない(${size ? `${size.w}×${size.h}` : "なし"})`)
+    }
+  }
+  if (errors.length) fail(`画像にするときにエラー: ${errors.join(" | ")}`)
+  await ctx.close()
+  // 埋め込みの枠: コピーは同一オリジンなら入り、同一オリジンなしでは断られて画像をダイアログに出す。保存は枠の中では画像を出す(右クリックで保存できる)。
+  // クリップボードの許可は Chrome の利用者の既定(押した操作での書き込みは許す)に合わせて与える。与えないと Playwright では許可待ちのまま止まる
+  for (const name of ["frame(opaque)", "frame(same-origin)"]) {
+    const c = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce", permissions: ["clipboard-read", "clipboard-write"] })
+    const p = await c.newPage()
+    await p.goto(base + encodeURIComponent(`${name}.html`))
+    const app = p.frameLocator("iframe")
+    const part = app.locator('main [data-block="er"]').first()
+    await part.locator("[data-capture-box]").first().waitFor({ timeout: 10000 }).catch(() => {})
+    for (const k of ["copy", "save"]) {
+      await part.scrollIntoViewIfNeeded().catch(() => {})
+      await part.hover()
+      await part.locator(`:scope > div > [data-capture="${k}"]`).click()
+      const img = app.locator("[data-capture-preview] img")
+      // コピーできた印(チェック)は少しで消えるので、画像の表示と一緒に待つ
+      let copied = false
+      const shown = await until(async () => (copied ||= k === "copy" && (await part.locator('[data-capture="copy"] .lucide-check').count()) > 0) || (await img.evaluate((i) => i.naturalWidth > 0).catch(() => false)), 20000).then(() => !copied && img.evaluate((i) => i.naturalWidth > 0).catch(() => false))
+      if (process.env.SMOKE_TRACE) console.error(`[画像] ${name} ${k}: ${copied ? "コピーできた" : shown ? "画像を出した" : "どちらもない"}`)
+      if (!shown && !copied) fail(`${name}: 「${k === "copy" ? "画像をコピー" : "画像で保存"}」を押しても、コピーも画像の表示もされない`)
+      if (shown && !(await app.locator("[data-capture-preview]").innerText()).includes("右クリック")) fail(`${name}: 画像のダイアログに、右クリックでコピー・保存できることが出ない`)
+      await p.keyboard.press("Escape")
+      await p.waitForTimeout(200)
+    }
+    await c.close()
+  }
+  // CLI: devview image で、要素の ID の図と、--all --dark で全部の図が PNG になる
+  const out = join(dir, "images")
+  await cli("image", join(root, "examples/infra-multicloud.md"), "gcp", "-o", join(out, "gcp.png")).catch((e) => fail(`devview image が失敗する(${e.message.split("\n")[0]})`))
+  const one = existsSync(join(out, "gcp.png")) && pngSize(readFileSync(join(out, "gcp.png")))
+  if (!one?.png || one.w < 1000) fail(`devview image で gcp.png ができない(${JSON.stringify(one)})`)
+  await cli("image", join(root, "examples/infra-multicloud.md"), "--all", "--dark", "-o", join(out, "all")).catch((e) => fail(`devview image --all が失敗する(${e.message.split("\n")[0]})`))
+  const all = existsSync(join(out, "all")) ? readdirSync(join(out, "all")) : []
+  if (all.length < 2 || !all.every((f) => f.startsWith("infra-multicloud-") && f.endsWith(".png"))) fail(`devview image --all で図ごとの PNG ができない(${all.join(", ")})`)
+  const bad = await cli("image", join(root, "examples/infra-multicloud.md"), "ない見出し", "-o", join(out, "x.png")).then(() => true, () => false)
+  if (bad) fail("devview image に当たらない図を指定しても失敗にならない")
+}
+
 // 確かめる組。同時に開くページを JOBS 個までにして、1つのブラウザの中で並べる。
 // 全部を一度に開くと、レンダラーが CPU を奪い合って1つずつの待ちが延び、負荷の高い機械では読み込みや操作が時間切れになる。
 // 組はおおよそ長くかかる順に並べる(長い組が最後に残って、ほかが空いたまま待たないように)。1つの組はなるべく 10 秒前後に収める
@@ -4521,6 +4621,7 @@ const jobs = [
   }]),
   ["er", checkErLayout],
   ["views", checkViews],
+  ["画像", checkCapture],
   ["serve", checkServe],
   ["runbook", checkRunbook],
   ["order-history", checkOrderHistory],

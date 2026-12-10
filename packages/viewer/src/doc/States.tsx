@@ -275,7 +275,8 @@ function pathOf(pts: Pt[]) {
 export function StateDiagram({ edges }: { edges: StateEdge[] }) {
   // edges は描くたびに新しい配列になるので、中身で比べる
   const { ref, laid, onMove } = useFitLayout(JSON.stringify(edges), (aim) => layout(edges, aim))
-  if (!laid) return <div ref={ref} className="h-40 rounded-xl border border-line bg-panel" />
+  // 配置を計算している間の枠。画像にするときは、この印がなくなるまで待つ(lib/capture)
+  if (!laid) return <div ref={ref} data-capture-busy className="h-40 rounded-xl border border-line bg-panel" />
   return (
     <div ref={ref}>
       <ZoomPane width={laid.width} height={laid.height} label="状態遷移図" onMove={onMove}>
