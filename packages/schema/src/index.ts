@@ -1,4 +1,7 @@
 import { z } from "zod"
+import { isFigureLang, parseFigure, type Figure, type FigureIssue } from "./figures.ts"
+
+export * from "./figures.ts"
 
 /**
  * 設計スペックのスキーマ。ビューアと CLI の両方がこれを使う。
@@ -789,6 +792,8 @@ export type DocBlock =
   | { type: "chart"; chart: Chart; bad: number[]; unknown: string[]; line: number }
   | { type: "trace"; spans: Span[]; bad: number[]; line: number }
   | { type: "compare"; heads: string[]; sides: string[]; parts: DocBlock[][]; closedBy?: string; line: number }
+  // 量と木の図(```mindmap・```pie など。figures.ts)。書き間違いは読むときに issues に集める
+  | { type: "figure"; figure: Figure; issues: FigureIssue[]; line: number }
 export type StateEdge = { from: string; to: string; label: string }
 /** 時系列の行。phase は検知・判断・対処・復旧のような段階の札(書き手が段階の始まりの行にだけ書く) */
 export type TimelineItem = { at: string; phase?: string; text: string }
@@ -1054,6 +1059,7 @@ export function parseDoc(md: string, base = 0): DocBlock[] {
     else if (lang === "stats") out.push({ type: "stats", line, items: parseStats(body) })
     else if (lang === "chart") out.push({ type: "chart", line, ...parseChart(body, words) })
     else if (lang === "trace") out.push({ type: "trace", line, ...parseTrace(body) })
+    else if (isFigureLang(lang)) out.push({ type: "figure", line, ...parseFigure(lang, body, words) })
     else if (lang === "compare") {
       const heads = rest.split("|").map((x) => x.trim())
       const at = compareSplit(body)
@@ -1653,6 +1659,7 @@ export function validate(raw: unknown): Validation {
           need(false, at, `\`\`\`compare の中の \`\`\`${b.closedBy} の行で、比較が閉じています。中に囲みを置くときは、比較の外側を \`\`\`\`compare のように4つ以上の \` で囲み、閉じも同じ数にしてください`)
         else need(b.sides[1].trim() !== "", at, "```compare の中を --- の行で左右に分けてください")
       }
+      if (b.type === "figure") for (const x of b.issues) (x.error ? errors : warnings).push({ path: x.line === undefined ? at : `文書 ${b.line + x.line + 1} 行目`, message: x.message })
       if (b.type === "stats") b.items.forEach((x, k) => x.label || warnings.push({ path: `文書 ${b.line + k + 1} 行目`, message: "数値の行は「値 | 説明 | 補足 | good/bad/warn」の形で、説明まで書いてください" }))
     }
     // 前提は1か所にまとめて出す。2つ目からは同じ前提が重ねて出るだけなので、ビューアは最初の所にだけ出す

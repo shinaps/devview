@@ -1,4 +1,4 @@
-import { embedGroups, LIST_KINDS, parseDoc, parseInlineArch, type DocBlock, type ListKind, type Story } from "@shinaps/devview-schema"
+import { embedGroups, FIGURE_LABEL, LIST_KINDS, parseDoc, parseInlineArch, type DocBlock, type ListKind, type Story } from "@shinaps/devview-schema"
 import { CalendarClock, Lightbulb, UserRound } from "lucide-react"
 import { createContext, Fragment, useContext, useMemo, useRef, useState, type ReactNode } from "react"
 import { Card, CardHead, Checks, chipsClass, CodeBlock, PhaseTag, RefChip, RowId } from "../components/parts"
@@ -17,6 +17,7 @@ import { Compare, FileTree, Stats } from "./Blocks"
 import { StateDiagram } from "./States"
 import { ErDiagram } from "./Er"
 import { LineChart, Trace } from "./Charts"
+import { Figure } from "./figures"
 import { BucketCard, TableCard } from "./Data"
 import { ImpactCard } from "./Impacts"
 import { FocusCard, ReviewList, ReviewSummary } from "./Review"
@@ -209,6 +210,12 @@ function Block({ block: b, headIds }: { block: DocBlock; headIds: string[] }) {
       return (
         <Part name="trace" label="トレース" className="leading-normal">
           <Trace spans={b.spans} />
+        </Part>
+      )
+    case "figure":
+      return (
+        <Part name={b.figure.kind} label={FIGURE_LABEL[b.figure.kind]} className="leading-normal">
+          <Figure figure={b.figure} />
         </Part>
       )
     case "er":
