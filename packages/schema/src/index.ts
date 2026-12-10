@@ -1951,7 +1951,10 @@ function removedData(raw: unknown): Issue[] {
   const out = Object.keys(raw).flatMap((k) => (REMOVED_PARTS[k] ? [{ path: k, message: removedPart(k)! }] : []))
   if (Array.isArray(r.models))
     r.models.forEach((m, i) =>
-      (Array.isArray(m?.boxes) ? m.boxes : []).forEach((b: { kind?: unknown }, j: number) => b?.kind === "object" && out.push({ path: `models.${i}.boxes.${j}.kind`, message: removedPart("kind: object")! })),
+      (Array.isArray(m?.boxes) ? m.boxes : []).forEach((b: { kind?: unknown; before?: { kind?: unknown } }, j: number) => {
+        if (b?.kind === "object") out.push({ path: `models.${i}.boxes.${j}.kind`, message: removedPart("kind: object")! })
+        if (b?.before?.kind === "object") out.push({ path: `models.${i}.boxes.${j}.before.kind`, message: removedPart("kind: object")! })
+      }),
     )
   return out
 }
