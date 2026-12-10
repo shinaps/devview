@@ -8,9 +8,15 @@ import { pathToFileURL } from "node:url"
  * 公開した HTML を手元の Chrome(playwright-core)で開き、ビューアの「画像で保存」と同じ作り方(window.__devviewCapture)で取り出す。
  * 作り方を CLI 用に別に持たないのは、画面で保存した画像と CLI で書き出した画像を同じにするため
  */
-export type ImageOpts = { target?: string; out?: string; all: boolean; dark: boolean; log: (s: string) => void; warn: (s: string) => void }
+export type ImageOpts = { target?: string; out?: string; all: boolean; dark: boolean; orient: Orient; log: (s: string) => void; warn: (s: string) => void }
 
-/** 本文の列の幅で図の向き(横に流す・縦に流す)が決まるので、画面の大きさは決めておく */
+/** 図の向き。auto は 16:10 に大きく収まるほう、down は本文と同じ縦に流す配置、right は横に流す配置(ビューアの CaptureOrient と同じ) */
+export type Orient = "auto" | "down" | "right"
+export const isOrient = (s: string): s is Orient => s === "auto" || s === "down" || s === "right"
+
+/**
+ * 画面の大きさ。拡大・移動できる図は画面によらず 16:10 の枠で組み直すが、表やグラフは本文の列の幅のまま写すので、列の幅が決まるよう決めておく
+ */
 const VIEWPORT = { width: 1440, height: 1000 }
 
 /** 使う Chrome の候補。DEVVIEW_CHROME・インストール済みの Chrome・Playwright のキャッシュの順(smoke と同じ) */
@@ -64,17 +70,17 @@ export async function image(html: string, doc: string, o: ImageOpts): Promise<nu
       ? parts.map((p, i) => ({ p, i }))
       : (() => {
           const t = o.target!.trim()
-          const i = [(p: Part) => p.ids.includes(t), (p: Part) => p.heading === t, (p: Part) => p.heading.includes(t)].map((f) => parts.findIndex(f)).find((x) => x >= 0)
+          const i = [(p: Part) => p.ids.includes(t), (p: Part) => p.title === t, (p: Part) => p.heading === t, (p: Part) => p.title.includes(t), (p: Part) => p.heading.includes(t)].map((f) => parts.findIndex(f)).find((x) => x >= 0)
           return i === undefined ? [] : [{ p: parts[i], i }]
         })()
     if (!picks.length) {
-      o.warn(`「${o.target}」に当たる図がありません。要素の ID か、図の前の見出しの文字を指定してください。画像にできる図:\n${parts.map((p) => `  ${p.ids.length ? `ID ${p.ids.join(" ")}` : p.heading ? `見出し ${p.heading}` : "(ID も見出しもない。--all で書き出す)"}  → ${p.name}.png`).join("\n")}`)
+      o.warn(`「${o.target}」に当たる図がありません。要素の ID か、図の題か、図の前の見出しの文字を指定してください。画像にできる図:\n${parts.map((p) => `  ${[p.ids.length ? `ID ${p.ids.join(" ")}` : "", p.title ? `題 ${p.title}` : "", !p.ids.length && p.heading ? `見出し ${p.heading}` : ""].filter(Boolean).join("・") || "(ID も題も見出しもない。--all で書き出す)"}  → ${p.name}.png`).join("\n")}`)
       return 1
     }
     const dir = o.all ? resolve(o.out ?? `${doc}-images`) : undefined
     for (const { p, i } of picks) {
       const dest = dir ? join(dir, `${p.name}.png`) : resolve(o.out ?? `${p.name}.png`)
-      const png = await (page.evaluate(`window.__devviewCapture.png(${i})`) as Promise<string>).catch((e: Error) => {
+      const png = await (page.evaluate(`window.__devviewCapture.png(${i}, "${o.orient}")`) as Promise<string>).catch((e: Error) => {
         o.warn(`${p.name}: ${e.message.split("\n")[0]}`)
         return undefined
       })
@@ -91,4 +97,4 @@ export async function image(html: string, doc: string, o: ImageOpts): Promise<nu
 }
 
 /** ビューアの window.__devviewCapture.list() が返す、画像にできる図 */
-type Part = { name: string; ids: string[]; heading: string; width: number }
+type Part = { name: string; ids: string[]; title: string; heading: string; width: number }

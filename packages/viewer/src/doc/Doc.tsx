@@ -348,7 +348,7 @@ function Embeds({ ids }: { ids: string[] }) {
       <ErBlock key={g.ids.join(" ")} ids={g.ids} />
     ) : (
       // ボタンが最後の子に入るので、最後の部品の下の余白は「後ろから2番目」で消す
-      <Part key={g.ids.join(" ")} name="embed" label={g.ids.join(" ")} id={g.ids.join(" ")} className="text-sm leading-normal [&>*:nth-last-child(2)]:mb-0">
+      <Part key={g.ids.join(" ")} name="embed" id={g.ids.join(" ")} className="text-sm leading-normal [&>*:nth-last-child(2)]:mb-0">
         {g.ids.map((id) => (
           <Embed key={id} id={id} />
         ))}
@@ -679,19 +679,32 @@ function ListBlock({ what }: { what: ListKind }) {
 /**
  * 埋め込んだ部品の包み。右上に、画面いっぱいのオーバーレイで大きく見るボタンを付ける(どの部品も同じ仕組み)。
  * 上の余白は、枠のすぐ上に出るボタン(1.5rem と 1px)が前の部品の枠にかからない高さにする。
- * className は文書の中とオーバーレイの中の両方の中身に効く。id は部品に書いた要素の ID(画像のファイル名や devview image で部品を選ぶのに使う)
+ * className は文書の中とオーバーレイの中の両方の中身に効く。id は部品に書いた要素の ID(devview image で部品を選ぶのに使う)。
+ * 要素の題(図の題・判断の題・部品の名前など)は data-part-title に入れ、画像のファイル名と、label を省いた部品のボタンの名前にする(内部の ID を見せない)
  */
-function Part({ name, label, id, className, expand = true, children }: { name: string; label: string; id?: string; className?: string; expand?: boolean; children: ReactNode }) {
+function Part({ name, label, id, className, expand = true, children }: { name: string; label?: string; id?: string; className?: string; expand?: boolean; children: ReactNode }) {
+  const { model } = useSpecData()
+  const title = id ? partTitle(model.refs, id) : undefined
   return (
-    <div data-block={name} data-part-id={id || undefined} className={cn("group/part relative mt-7 mb-6", className)}>
+    <div data-block={name} data-part-id={id || undefined} data-part-title={title} className={cn("group/part relative mt-7 mb-6", className)}>
       {children}
       {expand && (
-        <Expand label={label} className={className}>
+        <Expand label={label ?? title ?? id ?? name} className={className}>
           {children}
         </Expand>
       )}
     </div>
   )
+}
+
+/** 並べた要素の題を「・」でつなぐ。部品・ゾーン・API は名前、ほかは題(なければ ID)。どれも ID のままなら題なし */
+function partTitle(refs: ReturnType<typeof useSpecData>["model"]["refs"], id: string): string | undefined {
+  const ids = id.split(/\s+/).filter(Boolean)
+  const names = ids.map((i) => {
+    const r = refs.get(i)
+    return (r && (r.kind === "component" || r.kind === "zone" || r.kind === "endpoint" ? r.label : r.title)) || i
+  })
+  return names.some((n, k) => n !== ids[k]) ? names.join("・") : undefined
 }
 
 /** ER図。テーブル名を書けばそのテーブルだけ、なければすべて */

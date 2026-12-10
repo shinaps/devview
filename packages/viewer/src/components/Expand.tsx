@@ -1,7 +1,7 @@
 import { ArrowDownFromLine, ArrowRightFromLine, Maximize2, Sparkles } from "lucide-react"
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react"
 import { Button } from "@/components/ui/button"
-import { CaptureButtons } from "@/components/CaptureButtons"
+import { CaptureActions, CaptureButtons } from "@/components/CaptureButtons"
 import { ButtonGroup } from "@/components/ui/button-group"
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
 import { OrientCtx, OrientKeyCtx, OverlayCtx, type Orient } from "@/lib/overlay"
@@ -24,7 +24,9 @@ export function Expand({ label, className, children }: { label: string; classNam
   return (
     <>
     {/* 画像をコピー・画像で保存のボタン。大きく見るボタンの左に並ぶ */}
-    <CaptureButtons label={label} />
+    <CaptureButtons label={label} className={className}>
+      {children}
+    </CaptureButtons>
     <Dialog>
       {/* 札(ツールチップ)は付けない。Esc で閉じるとボタンにフォーカスが戻り、札が出て部品の上に重なるため */}
       <DialogTrigger
@@ -172,7 +174,8 @@ function Body({ label, part, className, children }: { label: string; part: () =>
         </ButtonGroup>
       )}
       {/* 閉じるボタン(right-3、1.75rem)の左に、0.5rem 空けて並べる。高さは閉じるボタンの真ん中に揃える */}
-      <CaptureButtons label={label} part={part} className="absolute top-3.5 right-[calc(0.75rem+2.25rem)] z-10 flex gap-1" />
+      {/* 写すのは文書の中の部品(ダイアログは body の直下にあるので、Expand から渡す)。向きは読み手が選んだもの(画像の配置も揃える) */}
+      <CaptureActions label={label} part={part} orient={orient} className="absolute top-3.5 right-[calc(0.75rem+2.25rem)] z-10 flex gap-1" />
       {/* 上は閉じるボタン・画像のボタン(右上)と向きの切り替え(左上)の分だけ空ける */}
       <div ref={box} className="min-h-0 flex-1 overflow-auto p-6 pt-12">
         {h !== null && (

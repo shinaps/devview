@@ -356,7 +356,8 @@ export function ActivityDiagram({ a }: { a: Activity }) {
     const tries = FITS.map((f) => layout(a, aim.dir, f, (id) => viewTitle(views, id)))
     return tries.find((l) => l.width <= aim.width - 48) ?? tries.reduce((x, y) => (y.width < x.width ? y : x))
   })
-  if (!laid) return <div ref={ref} className="h-60 rounded-xl border border-line bg-panel" />
+  // 配置を計算している間の枠。画像にするときは、この印がなくなるまで待つ(lib/capture)
+  if (!laid) return <div ref={ref} data-capture-busy className="h-60 rounded-xl border border-line bg-panel" />
   const down = laid.dir === "DOWN"
   return (
     <div ref={ref}>
