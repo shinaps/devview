@@ -1795,8 +1795,35 @@ const checkServe = async () => {
   s2.components = s2.components.filter((c) => c.id !== "extra")
   s2.zones = []
   await check("部品とゾーンを消す(参照エラーが残る)", undefined, () => put("a.json", s2))
-  await check("壊れた JSON", "読めません", () => put("a.json", "{ broken"))
+  // 壊れた JSON を保存しても、最後に読めた描画とスクロールの位置を残し(誤りは検証結果の印で知らせる)、直せば同じ位置のまま描き直す
+  // 壊す前と直した後を同じ中身にして、位置が変わらないことを見る(中身が変われば、ブラウザのスクロールの錨で位置がずれてよい)
+  await check("元に戻す", src.feature.title, () => put("a.json", src))
+  await until(async () => !(await page.locator('[aria-label="検証結果"] .text-err').count()))
+  const scrollMain = (y) => page.evaluate((y) => (y === undefined ? document.querySelector("main").scrollTop : (document.querySelector("main").scrollTop = y)), y)
+  await scrollMain(1500)
+  const kept = await scrollMain()
+  if (kept < 500) failures.push(`[serve] 本文を送れない(scrollTop ${kept})`)
+  // 検証結果の印が誤り(赤)か。この文書には注意が1つあるので、数ではなく色で見る
+  const errMark = page.locator('[aria-label="検証結果"] .text-err')
+  const keepsLast = async (label) => {
+    const [text, nodes, y, errs] = await Promise.all([
+      page.locator("#root").innerText(),
+      page.locator("main .react-flow__node-comp").count(),
+      scrollMain(),
+      errMark.count(),
+    ])
+    if (text.includes("読めません") || !text.includes(src.feature.title) || !nodes) failures.push(`[serve] ${label}: 最後に読めた描画が消える`)
+    if (Math.abs(y - kept) > 2) failures.push(`[serve] ${label}: スクロールの位置が ${kept} → ${y} に変わる`)
+    return errs
+  }
+  for (const label of ["壊れた JSON", "壊れた JSON をもう一度保存"]) {
+    await check(label, undefined, () => put("a.json", "{ broken"))
+    await until(async () => (await errMark.count()) > 0)
+    if (!(await keepsLast(label))) failures.push(`[serve] ${label}: 検証結果の印に誤りが出ない`)
+  }
   await check("直す", src.feature.title, () => put("a.json", src))
+  await until(async () => !(await errMark.count()))
+  if (await keepsLast("直す")) failures.push("[serve] 直しても検証結果の印が誤りのまま")
   // 文書(.md)を保存しても読み直す
   await check("文書を足す", "文書の保存", () => put("a.md", "## 文書の保存\n\n```devview api\n```\n"))
   await check("文書を消す", src.feature.title, () => rmSync(join(live, "a.md")))
@@ -1823,6 +1850,14 @@ const checkServe = async () => {
     .then(() => page.getByRole("menuitem", { name: "リリースの手順" }).click({ timeout: 3000 }))
     .catch(() => failures.push("[serve] 文書だけのスペックが切り替えのメニューに出ない"))
   await check("文書だけのスペックを開く", "切り戻す")
+  // 選んだ文書は URL(?doc=)に出し、読み直しても同じ文書を開く。URL で文書を選んで開ける
+  if (new URL(page.url()).searchParams.get("doc") !== "ops") failures.push(`[serve] 選んだ文書が URL に出ない(${page.url()})`)
+  await page.reload()
+  await check("読み直しても同じ文書", "切り戻す")
+  await page.goto(`http://127.0.0.1:${port}/?doc=other`)
+  await check("URL で文書を選ぶ", "別のスペック")
+  await page.goto(`http://127.0.0.1:${port}/?doc=ops`)
+  await check("URL で文書だけのスペックを選ぶ", "切り戻す")
   for (const [sel, what] of [
     ["main table", "表"],
     ['main input[type="checkbox"]', "チェックリスト"],
