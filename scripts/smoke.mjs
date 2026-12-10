@@ -1273,6 +1273,23 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
           // 手順図はフローの section か、API のカード(たどる部品)の中にある
           const flow = player.locator("xpath=ancestor::*[self::section or @data-ref][1]")
           await player.scrollIntoViewIfNeeded()
+          // 場面が変わっても、図の線がすべて消えたり、ゾーンが隠れたりしない。部品を作り直すたびに React Flow が測り直すまで線を描かず、
+          // ゾーンを隠すと、遅い PC では線と場面の説明の吹き出しが数秒出なくなる。空いた機械でも、一瞬消えたことを DOM の変化で拾う。
+          // 描き終わる前から見ると消えているので、線とゾーンが出てから見始める
+          const shown = () =>
+            flow.evaluate((f) => {
+              const rf = f.querySelector(".react-flow")
+              return !!rf?.querySelector(".react-flow__edge") && !rf.querySelector('.react-flow__node[style*="visibility: hidden"]')
+            })
+          if (!(await until(shown, 5000))) throw new Error("再生する前の手順図に、線かゾーンが出ない")
+          await flow.evaluate((f) => {
+            const rf = f.querySelector(".react-flow")
+            const gone = () => !rf.querySelector(".react-flow__edge") || !!rf.querySelector('.react-flow__node[style*="visibility: hidden"]')
+            window.edgesWatch?.disconnect()
+            window.edgesGone = ""
+            window.edgesWatch = new MutationObserver(() => gone() && (window.edgesGone ||= f.querySelector("[data-pos]")?.textContent ?? "?"))
+            window.edgesWatch.observe(rf, { childList: true, subtree: true, attributeFilter: ["style"] })
+          })
           await player.locator('button[aria-label="再生"]').click()
           // 場面の長さは説明の長さで変わる(最長 8 秒)ので、時計を進めながら 2 場面目に進むまで見る
           let at = ""
@@ -1289,9 +1306,12 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
           const w2 = await bar.evaluate((e) => e.getBoundingClientRect().width)
           if (!(w2 > w1)) throw new Error(`再生中にバーが伸びない(${w1} → ${w2})`)
           // いまの場面の説明が、線(自分自身への手順はその部品)のそばの吹き出しに出る
-          // 吹き出しは図の描き直しのあとに置かれるので、出るまで待つ。描き直しは実時間で終わり、そのあとの配置は偽の時計の
-          // requestAnimationFrame を待つので、時計も少しずつ進める(重い機械で描き直しが runFor のあとにずれると、止まった時計のまま出ない)
-          if (!(await until(async () => (await ctx.clock.runFor(16), await flow.locator("[data-bubble]").first().innerText({ timeout: 500 })).includes(":"), 5000))) throw new Error("再生中に、場面の説明が出ない")
+          // 吹き出しは図の描き直しのあとに置かれるので、出るまで待つ(偽の時計は止めていないので、待つ間も実時間で進む)
+          const told = await until(async () => (await flow.locator("[data-bubble]").first().innerText({ timeout: 500 })).includes(":"), 5000)
+          // 吹き出しが出ないのは線が消えたままのときが多いので、先に線とゾーンを見て、原因に近いほうで落とす
+          const gone = await flow.evaluate(() => (window.edgesWatch?.disconnect(), window.edgesGone))
+          if (gone) throw new Error(`再生で場面が変わったときに、図の線がすべて消えたかゾーンが隠れた(${gone})`)
+          if (!told) throw new Error("再生中に、場面の説明が出ない")
           // 止まったあとの手順と、時計を進めたあとの手順を比べる。押す前に読むと、押したキーが届くまでの間にも時計が進み、
           // 短い手順では次の手順に変わっていて、止まっているのに止まらないと見誤る。止まると再生のボタンに戻る
           // 最後まで再生し終えても再生のボタンに戻るので、バーが満ちきっていない(途中で止まった)ことも見る
