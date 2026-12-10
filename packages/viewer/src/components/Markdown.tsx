@@ -1,5 +1,5 @@
 import { BadgeAlert, CircleAlert, Info, Lightbulb, TriangleAlert, type LucideIcon } from "lucide-react"
-import { headingsOf } from "@shinaps/devview-schema"
+import { headingsOf, isTotalRow, TABLE_ROW, TABLE_RULE, tableCells as cells } from "@shinaps/devview-schema"
 import { Fragment, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react"
 import { FONT, rem, textWidth, useFontsVersion } from "@/lib/measure"
 import { cn, reveal } from "@/lib/utils"
@@ -50,14 +50,6 @@ type InlineOpts = { doc?: boolean; ids?: Set<string>; heads?: string[]; cell?: b
 
 type Para = { kind: "p" | "quote"; lines: string[] } | { kind: "h"; level: number; text: string } | { kind: "ul" | "ol"; items: string[]; start?: number } | { kind: "hr" } | { kind: "table"; rows: string[][] }
 
-// 表のセル。\| はセルの区切りではなく、文字の | として出す
-const cells = (line: string) =>
-  line
-    .trim()
-    .replace(/^\|/, "")
-    .replace(/(?<!\\)\|$/, "")
-    .split(/(?<!\\)\|/)
-    .map((c) => c.replace(/\\\|/g, "|").trim())
 
 function parse(lines: string[]): Para[] {
   const out: Para[] = []
@@ -68,11 +60,11 @@ function parse(lines: string[]): Para[] {
     const ul = /^\s*[-*]\s+(.*)$/.exec(line)
     const ol = /^\s*(\d+)[.)]\s+(.*)$/.exec(line)
     const quote = /^>\s?(.*)$/.exec(line)
-    const row = /^\s*\|.*\|\s*$/.test(line)
+    const row = TABLE_ROW.test(line)
     if (!line.trim()) out.push({ kind: "p", lines: [] })
     // 表。2行目の |---|---| は区切りなので行にしない
     else if (row) {
-      if (/^[\s|:-]+$/.test(line)) continue
+      if (TABLE_RULE.test(line)) continue
       if (last?.kind === "table") last.rows.push(cells(line))
       else out.push({ kind: "table", rows: [cells(line)] })
     }
@@ -540,6 +532,9 @@ function MdTable({ rows, o }: { rows: string[][]; o: InlineOpts }) {
   }, [])
   const widths = width ? columnWidths(cols, width) : undefined
   const tight = cols.map((c, k) => !!widths && widths[k] < c.min - 1)
+  // 合計の行は太字にし、上に濃い線を引いて内訳の行と区切る(和が合うかは check が照らす)。
+  // 区切りは合計の行の上の線で引く(border-collapse で前の行の下の細い線より太い方が勝つ)。合計の行には、最後の行の線を消す last:border-0 を付けない(上の線まで消える)
+  const total = body.length > 1 && isTotalRow(body[body.length - 1])
   return (
     <div ref={box} className="overflow-x-auto rounded-lg">
       <table className={cn("w-full border-collapse text-sm", widths && "table-fixed")}>
@@ -561,7 +556,7 @@ function MdTable({ rows, o }: { rows: string[][]; o: InlineOpts }) {
         </thead>
         <tbody>
           {body.map((r, j) => (
-            <tr key={j} className="border-b border-line last:border-0">
+            <tr key={j} data-total-row={(total && j === body.length - 1) || undefined} className={total && j === body.length - 1 ? "border-t-2 border-t-ink font-semibold" : "border-b border-line last:border-0"}>
               {head.map((_, k) => (
                 <td key={k} data-tight={tight[k] || undefined} className={cn("px-3 py-2 align-top", cols[k].num && "text-right tabular-nums")}>
                   <Cell text={r[k] ?? ""} o={{ ...o, cell: true, tight: tight[k] }} />

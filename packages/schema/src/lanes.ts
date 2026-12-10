@@ -4,7 +4,7 @@
  * check とビューアが同じ読み方をするよう、組み立て(日付の解決・コミットの並び)もここで行う。
  * 日付と長さは時系列グラフと同じ読み方(timeValue・dur)にする(同じ文書で「12/3」の読み方が部品ごとに違わないように)
  */
-import { DATE, dur, timeValue } from "./index"
+import { DATE, dur, timeValue } from "./index.js"
 
 /** 「section 名前」の行。ガント・ジャーニー・かんばんで共通のまとまりの書き方 */
 const SECTION = /^section\s+(.+)$/i
