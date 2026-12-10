@@ -685,7 +685,8 @@ export function specCodes(spec: Spec) {
  * - ```timeline``` + 「時刻 出来事」か「時刻 | 段階 | 出来事」の行 : 時系列(段階は検知・対処などの任意の札)
  * - ```states``` + 「状態 -> 状態: きっかけ」の行 : 状態遷移図
  * - ```tree``` + 字下げしたパスの行(後ろに + / ~ / - と説明) : ファイルツリー
- * - ```chart``` + 見出し「時刻 | 系列」と「時刻 | 値」の行(「= 値 | ラベル | 系列」でしきい値、「@ 時刻 | 出来事」で出来事、「@ 開始..終了 | 文」で時間の範囲の網、値を「9.0 [8.6..9.4]」で信頼区間の帯) : 時系列グラフ
+ * - ```chart``` + 見出し「時刻 | 系列」と「時刻 | 値」の行(「= 値 | ラベル | 系列」でしきい値、「@ 時刻 | 出来事」で出来事、「@ 開始..終了 | 文」で時間の範囲の網、値を「9.0 [8.6..9.4]」で信頼区間の帯) : 時系列グラフ。
+ *   ```chart stacked``` なら系列を積み上げて合計と一緒に見せる(費用の内訳など)
  * - ```trace``` + 「区間 | 始まり | 長さ | slow」の行(字下げで入れ子。数は ms、s・min を付けてもよい) : トレースのウォーターフォール
  * - ```stats``` + 「値 | 説明 | 補足 | good/bad/warn」の行 : 数値の強調
  * - ```compare 変更前 | 変更後``` + 左右の中身を --- の行で区切る : 左右の比較。左右の中身は文書と同じ読み方で、trace・chart などの囲みも置ける
@@ -705,7 +706,7 @@ export type DocBlock =
   | { type: "states"; edges: StateEdge[]; bad: number[]; line: number }
   | { type: "tree"; items: TreeItem[]; line: number }
   | { type: "stats"; items: StatItem[]; line: number }
-  | { type: "chart"; chart: Chart; bad: number[]; line: number }
+  | { type: "chart"; chart: Chart; bad: number[]; unknown: string[]; line: number }
   | { type: "trace"; spans: Span[]; bad: number[]; line: number }
   | { type: "compare"; heads: string[]; sides: string[]; parts: DocBlock[][]; closedBy?: string; line: number }
 export type StateEdge = { from: string; to: string; label: string }
@@ -759,7 +760,12 @@ export type ChartLimit = { value: number; label: string; series?: string }
 export type ChartRange = { from: string; to: string; label: string }
 /** グラフの行。bands は系列ごとの信頼区間 [下限, 上限](値の欄に「9.0 [8.6..9.4]」と書いたときだけ。書かない系列は null) */
 export type ChartRow = { at: string; values: (number | null)[]; bands?: ([number, number] | null)[] }
-export type Chart = { x: string; series: string[]; rows: ChartRow[]; limits: ChartLimit[]; events: { at: string; label: string }[]; ranges: ChartRange[] }
+/** stacked は「```chart stacked」と書いたとき。系列を下から順に積み上げ、一番上の縁を合計として描く */
+export type Chart = { x: string; series: string[]; rows: ChartRow[]; limits: ChartLimit[]; events: { at: string; label: string }[]; ranges: ChartRange[]; stacked?: boolean }
+/** ```chart の後ろに書ける言葉 */
+export const CHART_WORDS = ["stacked"] as const
+/** グラフの系列の色の数(ビューアの --color-series-1〜6)。これを超えると色が繰り返される(2巡目からは破線にして見分ける) */
+export const CHART_COLORS = 6
 /** 系列名の末尾の括弧書き(単位)。全角・半角どちらの括弧も読む */
 export const SERIES_UNIT = /\s*[(（]([^()（）]+)[)）]\s*$/
 /**
@@ -819,8 +825,8 @@ const num = (t: string) => {
  * 「= 値 | ラベル | 系列」はしきい値の横線(系列は省ける)、「@ 時刻 | 出来事」は出来事の縦線、
  * 「@ 開始..終了 | 文」は時間の範囲の網(出来事と同じ @ にしたのは、どちらも時刻に付ける注記で、書き手が範囲か点かを .. の有無だけで選べるように)。読めない行の番号は bad に返す
  */
-function parseChart(body: string[]): { chart: Chart; bad: number[] } {
-  const chart: Chart = { x: "", series: [], rows: [], limits: [], events: [], ranges: [] }
+function parseChart(body: string[], words: string[] = []): { chart: Chart; bad: number[]; unknown: string[] } {
+  const chart: Chart = { x: "", series: [], rows: [], limits: [], events: [], ranges: [], ...(words.includes("stacked") ? { stacked: true } : {}) }
   const bad: number[] = []
   let head = false
   body.forEach((raw, k) => {
@@ -853,7 +859,7 @@ function parseChart(body: string[]): { chart: Chart; bad: number[] } {
       chart.rows.push({ at: cells[0], values, ...(bands.some(Boolean) ? { bands } : {}) })
     }
   })
-  return { chart, bad }
+  return { chart, bad, unknown: words.filter((w) => !(CHART_WORDS as readonly string[]).includes(w)) }
 }
 
 /** 時間の長さをミリ秒で読む。単位がなければ ms。分単位の遅延を「420000」と書かせると桁を読み違えるので、s・min・h も書ける */
@@ -957,7 +963,7 @@ export function parseDoc(md: string, base = 0): DocBlock[] {
     else if (lang === "states") out.push({ type: "states", line, ...parseStates(body) })
     else if (lang === "tree") out.push({ type: "tree", line, items: parseTree(body) })
     else if (lang === "stats") out.push({ type: "stats", line, items: parseStats(body) })
-    else if (lang === "chart") out.push({ type: "chart", line, ...parseChart(body) })
+    else if (lang === "chart") out.push({ type: "chart", line, ...parseChart(body, words) })
     else if (lang === "trace") out.push({ type: "trace", line, ...parseTrace(body) })
     else if (lang === "compare") {
       const heads = rest.split("|").map((x) => x.trim())
@@ -1474,6 +1480,13 @@ export function validate(raw: unknown): Validation {
           else if (chartPos(b.chart, r.from) >= chartPos(b.chart, r.to)) warnings.push({ path: at, message: `範囲 "${r.from}..${r.to}" は、開始を終了より前に書いてください` })
         })
         b.chart.limits.forEach((l) => !l.series || limitSeries(b.chart, l.series) >= 0 || warnings.push({ path: at, message: `しきい値の系列 "${l.series}" が見出しにありません(書けるのは ${b.chart.series.join(" / ")})` }))
+        if (b.unknown.length) warnings.push({ path: at, message: `\`\`\`chart の後ろの ${b.unknown.map((w) => `"${w}"`).join("・")} は読めません(書けるのは ${CHART_WORDS.join(" / ")})` })
+        if (b.chart.series.length > CHART_COLORS) warnings.push({ path: at, message: `系列が ${b.chart.series.length} つあり、色が ${CHART_COLORS} つを超えて繰り返されます(7つ目からは同じ色の破線)。系列をまとめるか、グラフを分けてください` })
+        if (b.chart.stacked) {
+          if (b.chart.series.length < 2) warnings.push({ path: at, message: "```chart stacked は内訳を積み上げる書き方です。系列を2つ以上書いてください" })
+          if (b.chart.rows.some((r) => r.values.some((v) => v !== null && v < 0))) warnings.push({ path: at, message: "```chart stacked に負の値があります。積み上げでは負の値を正しく描けないので、stacked を外してください" })
+          if (b.chart.rows.some((r) => r.bands)) warnings.push({ path: at, message: "```chart stacked では信頼区間の帯は描きません。帯を見せるなら stacked を外してください" })
+        }
       }
       if (b.type === "trace") {
         need(b.spans.length > 0, at, "```trace の中に「区間 | 始まり | 長さ」の行を書いてください(数は ms。s・min を付けてもよい)")

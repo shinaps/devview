@@ -284,6 +284,15 @@ await Promise.all([
   if (!rangeWarn("@ 09:08..09:02 | x").includes("開始を終了より前")) fail("逆順の範囲を check が知らせない")
   if (rangeWarn("@ 09:02..09:08 | x")) fail(`正しい範囲を check が警告する(${rangeWarn("@ 09:02..09:08 | x")})`)
   if (!run("```chart\nt | A\n1 | 5 [6..7]\n2 | 2\n```").warnings.some((w) => w.message.includes("下限・値・上限の順"))) fail("値が信頼区間の外にあるのを check が知らせない")
+  // 積み上げ「```chart stacked」: 読めること、書き間違い・積み上げにできない中身・色の尽きる系列の数を check が知らせること
+  const chartWarn = (head, body) => run("```" + head + "\n" + body + "\n```").warnings.map((w) => w.message).join(" / ")
+  const [stk] = parseDoc("```chart stacked\nt | A | B\n1 | 1 | 2\n2 | 2 | 3\n```")
+  if (!stk.chart.stacked || stk.unknown.length) fail(`「chart stacked」が積み上げとして読まれない(${JSON.stringify(stk.chart.stacked)})`)
+  if (chartWarn("chart stacked", "t | A | B\n1 | 1 | 2\n2 | 2 | 3")) fail(`正しい積み上げを check が警告する(${chartWarn("chart stacked", "t | A | B\n1 | 1 | 2\n2 | 2 | 3")})`)
+  if (!chartWarn("chart stack", "t | A | B\n1 | 1 | 2\n2 | 2 | 3").includes('"stack" は読めません')) fail("「chart stack」の書き間違いを check が知らせない")
+  if (!chartWarn("chart stacked", "t | A | B\n1 | -1 | 2\n2 | 2 | 3").includes("負の値")) fail("積み上げの負の値を check が知らせない")
+  if (!chartWarn("chart stacked", "t | A\n1 | 1\n2 | 2").includes("2つ以上")) fail("系列が1つの積み上げを check が知らせない")
+  if (!chartWarn("chart", "t | A | B | C | D | E | F | G\n1 | 1 | 2 | 3 | 4 | 5 | 6 | 7\n2 | 1 | 2 | 3 | 4 | 5 | 6 | 7").includes("色が 6 つを超えて")) fail("色の数を超える系列を check が知らせない")
   const links = run("## 戻し方 の手順\n\n[戻す](#戻し方の手順) と [ない所](#ない)").warnings.filter((w) => w.message.includes("リンクの行き先"))
   // ビューアが自動で足す「前提」の見出しへのリンクも、ビューアと同じく行き先として認める
   if (run("[前提を見る](#前提)", { assumptions: ["a"] }).warnings.some((w) => w.message.includes("リンクの行き先"))) fail("ビューアが足す「前提」の見出しへのリンクを check が行き先なしとする")
@@ -2713,7 +2722,8 @@ const checkText = async (file, [width, zoom]) => {
       // しきい値のラベルの上を折れ線が通らない(背景で隠れていても、置き場所が線にかぶっている)
       for (const it of items.filter((x) => x.limit)) {
         const b = it.limit.getBBox()
-        for (const path of svg.querySelectorAll("path")) {
+        // 積み上げの面は線ではない(面の縁の下側がしきい値のラベルの下を通るのは、面の中にラベルを置いただけ)
+        for (const path of svg.querySelectorAll("path:not([data-chart-area])")) {
           const len = path.getTotalLength()
           for (let d = 0; d <= len; d += 2) {
             const p = path.getPointAtLength(d)
@@ -2723,6 +2733,22 @@ const checkText = async (file, [width, zoom]) => {
             }
           }
         }
+      }
+    }
+    // グラフの系列は、桁で分けても色が尽きても全部描かれる(黙って描かないと、凡例にも吹き出しにも出ず、なくなったことに気づけない)
+    for (const fig of document.querySelectorAll('main article [data-block="chart"] figure[data-chart-series]')) {
+      const want = +fig.dataset.chartSeries
+      const drawn = new Set([...fig.querySelectorAll("[data-chart-line], [data-chart-area]")].map((e) => e.dataset.chartLine ?? e.dataset.chartArea))
+      if (drawn.size !== want) bad.push(`グラフの系列 ${want} 本のうち ${drawn.size} 本しか描かれない(${fig.querySelector("[data-chart-legend]")?.textContent ?? ""})`)
+    }
+    // 出来事の名前は、ほかの出来事の縦線に重ならない(2px 以上離す。線が名前を横切ると、どの名前の線か読めない)
+    for (const svg of document.querySelectorAll('main article [data-block="chart"] svg')) {
+      const lines = [...svg.querySelectorAll("[data-chart-event]")].map((l) => ({ name: l.dataset.chartEvent, r: box(l) }))
+      for (const t of svg.querySelectorAll("[data-chart-note]")) {
+        const r = box(t)
+        for (const l of lines)
+          if (l.name !== t.textContent && l.r.left > r.left - 2 && l.r.left < r.right + 2 && l.r.top < r.bottom + 2 && l.r.bottom > r.top - 2)
+            bad.push(`グラフの出来事の名前「${t.textContent}」に、「${l.name}」の縦線が重なる`)
       }
     }
     for (const fig of document.querySelectorAll('main article [data-block="trace"] figure')) {
@@ -2859,15 +2885,31 @@ const checkText = async (file, [width, zoom]) => {
         return out
       })
       const labels = [...svg.querySelectorAll("[data-state-label]")].map((g) => ({ i: +g.dataset.stateLabel, name: g.textContent, r: box(g.querySelector("rect")) }))
+      // ラベルどうし・ラベルとほかの線・矢じりは、接して見えないよう 2px 以上離れる(描く側は 4px 空ける)
+      const GAP = 2
+      const grow = (r) => ({ left: r.left - GAP, right: r.right + GAP, top: r.top - GAP, bottom: r.bottom + GAP })
+      const ends = [...svg.querySelectorAll("[data-state-edge]")].map((p) => ({ from: p.dataset.from, to: p.dataset.to }))
+      const nodes = [...svg.querySelectorAll("g > rect.fill-raised")].map((r) => ({ id: r.parentElement.textContent, r: box(r) }))
+      // 線は、つながっていない状態の箱の中や脇(4px 以内)を通らない(箱の脇をすり抜ける線は、その状態に入る線に見える)
+      paths.forEach((ps, j) => {
+        for (const n of nodes) {
+          if (n.id === ends[j]?.from || n.id === ends[j]?.to) continue
+          const near = ps.find((p) => p.x > n.r.left - 4 && p.x < n.r.right + 4 && p.y > n.r.top - 4 && p.y < n.r.bottom + 4)
+          if (near) bad.push(`状態遷移図の ${ends[j]?.from} から ${ends[j]?.to} への線が、つながっていない状態「${n.id}」の箱の脇を通る`)
+        }
+      })
       for (const l of labels) {
         counts.stateLabel++
         const c = { x: (l.r.left + l.r.right) / 2, y: (l.r.top + l.r.bottom) / 2 }
         const own = Math.min(...(paths[l.i] ?? []).map((p) => Math.hypot(p.x - c.x, p.y - c.y)))
         if (!(own <= 3)) bad.push(`状態遷移図のラベル「${l.name}」が自分の矢印の上にない(${Math.round(own)}px 離れる)`)
-        const inside = (p) => p.x > l.r.left + 1 && p.x < l.r.right - 1 && p.y > l.r.top + 1 && p.y < l.r.bottom - 1
-        paths.forEach((ps, j) => j !== l.i && ps.some(inside) && bad.push(`状態遷移図のラベル「${l.name}」の上を別の矢印(${j + 1}本目)が通る`))
+        const g = grow(l.r)
+        const inside = (p) => p.x > g.left && p.x < g.right && p.y > g.top && p.y < g.bottom
+        paths.forEach((ps, j) => j !== l.i && ps.some(inside) && bad.push(`状態遷移図のラベル「${l.name}」の上か脇(${GAP}px 以内)を別の矢印(${j + 1}本目)が通る`))
+        // 矢じり(線の終わり)を、自分のものも含めてラベルで隠さない
+        paths.forEach((ps, j) => ps.length && inside(ps.at(-1)) && bad.push(`状態遷移図のラベル「${l.name}」が ${j + 1}本目の矢じりを隠す`))
       }
-      for (let a = 0; a < labels.length; a++) for (let b = a + 1; b < labels.length; b++) if (hit(labels[a].r, labels[b].r)) bad.push(`状態遷移図のラベル「${labels[a].name}」と「${labels[b].name}」が重なる`)
+      for (let a = 0; a < labels.length; a++) for (let b = a + 1; b < labels.length; b++) if (hit(grow(labels[a].r), labels[b].r)) bad.push(`状態遷移図のラベル「${labels[a].name}」と「${labels[b].name}」が接する(${GAP}px 未満)`)
     }
     // 目次の項目は、日本語の文節で折れる環境(word-break: auto-phrase)では語の途中で折れない。目次の幅を少しずつ狭めて、折れた所が語の区切りかを確かめる
     const phrase = tocShown && CSS.supports("word-break", "auto-phrase")
@@ -3008,7 +3050,7 @@ const checkText = async (file, [width, zoom]) => {
   await ctx.close()
 }
 
-// 桁の違う系列のグラフ(費用の合計と内訳): 別のグラフに分かれて内訳の線の動きが見える、横軸がそろう、しきい値は桁の合うグラフにだけ出る、
+// 桁の違う系列のグラフ(費用の合計と、その1割に満たない費用): 別のグラフに分かれて小さい費用の線の動きが見える、横軸がそろう、しきい値は桁の合うグラフにだけ出る、
 // 横軸の目盛りが枠に入る、吹き出しがしきい値のラベル・凡例を隠さない、共通の単位が凡例で繰り返されず軸に1回出る
 const checkChart = async ([width, zoom]) => {
   const tag = `[グラフ 幅 ${width}${zoom > 1 ? ` 倍率 ${zoom * 100}%` : ""}]`
@@ -3017,7 +3059,7 @@ const checkChart = async ([width, zoom]) => {
   await page.goto(base + "text.html")
   await page.locator("main article").first().waitFor({ timeout: 10000 }).catch(() => {})
   await page.waitForTimeout(300)
-  const chart = page.locator('main article [data-block="chart"]').filter({ hasText: "合計" }).first()
+  const chart = page.locator('main article [data-block="chart"]').filter({ hasText: "CloudWatch" }).first()
   if (!(await chart.count())) {
     failures.push(`${tag} 費用の合計と内訳のグラフが見つからない`)
     return void (await ctx.close())
@@ -3057,10 +3099,10 @@ const checkChart = async ([width, zoom]) => {
   const parts = r.panels.filter((p) => p !== total)
   if (r.svgs < 2 || !total || !parts.length) failures.push(`${tag} 合計と内訳(桁の違う系列)が別のグラフに分かれない(グラフ ${r.svgs} 枚)`)
   else {
-    if (["EKS", "S3", "RDS"].some((s) => total.legend.includes(s))) failures.push(`${tag} 内訳の系列が合計と同じグラフに入る(${total.legend})`)
-    // 本文が「EKS が +37%、S3 が +56%」と書く線は、縦軸の15%以上動いて見える(1つの軸に合計と描くと6%ほどでほぼ水平になる)
-    for (const p of parts) for (const [i, path] of p.paths.entries()) if (["EKS", "S3"].includes(p.names[i]) && path.share < 0.15) failures.push(`${tag} 内訳のグラフの「${p.names[i]}」の線の動きが縦軸の ${Math.round(path.share * 100)}% しかなく、ほぼ水平に見える`)
-    if (!parts.some((p) => p.names.includes("EKS") && p.names.includes("S3"))) failures.push(`${tag} 内訳のグラフの凡例に EKS・S3 が出ない(${parts.map((p) => p.names.join("・")).join(" / ")})`)
+    if (["CloudWatch", "NAT"].some((s) => total.legend.includes(s))) failures.push(`${tag} 桁の小さい系列が合計と同じグラフに入る(${total.legend})`)
+    // 小さい費用の線(CloudWatch +70%・NAT +53%)は、縦軸の15%以上動いて見える(1つの軸に合計と描くと3〜4%ほどでほぼ水平になる)
+    for (const p of parts) for (const [i, path] of p.paths.entries()) if (["CloudWatch", "NAT"].includes(p.names[i]) && path.share < 0.15) failures.push(`${tag} 小さい費用のグラフの「${p.names[i]}」の線の動きが縦軸の ${Math.round(path.share * 100)}% しかなく、ほぼ水平に見える`)
+    if (!parts.some((p) => p.names.includes("CloudWatch") && p.names.includes("NAT"))) failures.push(`${tag} 小さい費用のグラフの凡例に CloudWatch・NAT が出ない(${parts.map((p) => p.names.join("・")).join(" / ")})`)
     if (total.limits !== 1 || parts.some((p) => p.limits)) failures.push(`${tag} しきい値のラベルが桁の合うグラフ(合計)にだけ出ていない(合計 ${total.limits}、内訳 ${parts.map((p) => p.limits).join(", ")})`)
   }
   const xs = r.panels.flatMap((p) => p.paths.flatMap((q) => [q.x0, q.x1]))
@@ -3119,6 +3161,50 @@ const checkChart = async ([width, zoom]) => {
       for (const o of [...t.limits, ...t.legends]) if (hit(t.tip, o.r)) failures.push(`${tag} ${k + 1}枚目のグラフの${i + 1}番目の時刻の吹き出しが「${o.name}」を隠す`)
       if (t.tip.left < t.frame.left - 0.5 || t.tip.right > t.frame.right + 0.5 || t.tip.top < t.frame.top - 0.5 || t.tip.bottom > t.frame.bottom + 0.5) failures.push(`${tag} ${k + 1}枚目のグラフの${i + 1}番目の時刻の吹き出しがグラフの枠からはみ出す`)
     }
+  }
+  await ctx.close()
+}
+
+// 系列の多いグラフと積み上げ(text.md の費用の内訳): 桁が1つ違わない5系列は1枚に全部描かれる(分けると上下で目盛りが違い、同じ増え方が違って見える)。
+// 積み上げは面が系列の数だけ重なり、縦軸は 0 から、一番上に合計の線、吹き出しに合計と全系列が出る
+const checkStacked = async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, reducedMotion: "reduce" })
+  const page = await ctx.newPage()
+  const fail = (m) => failures.push(`[積み上げ] ${m}`)
+  await page.goto(base + "text.html")
+  await page.locator("main article").first().waitFor({ timeout: 10000 }).catch(() => {})
+  const r = await page.evaluate(() => {
+    const charts = [...document.querySelectorAll('main article [data-block="chart"]')].filter((c) => c.textContent.includes("開発環境"))
+    const plain = charts.find((c) => !c.querySelector("[data-chart-area]"))
+    const stacked = charts.find((c) => c.querySelector("[data-chart-area]"))
+    const eks = [...document.querySelectorAll('main article [data-block="chart"]')].find((c) => c.textContent.includes("EKS"))
+    return {
+      plain: plain && { panels: plain.querySelectorAll("[data-chart-panel]").length, lines: plain.querySelectorAll("[data-chart-line]").length },
+      eks: eks && { panels: eks.querySelectorAll("[data-chart-panel]").length, lines: eks.querySelectorAll("[data-chart-line]").length },
+      stacked: stacked && {
+        areas: stacked.querySelectorAll("[data-chart-area]").length,
+        total: stacked.querySelectorAll("[data-chart-total]").length,
+        low: Math.min(...[...stacked.querySelectorAll("line.stroke-grid + text")].map((t) => Number(t.textContent.replace(/,/g, "")))),
+        legend: stacked.querySelector("[data-chart-legend]")?.textContent ?? "",
+      },
+    }
+  })
+  if (!r.plain || r.plain.panels !== 1 || r.plain.lines !== 5) fail(`桁の近い5系列(380〜70万円)が1枚のグラフに全部描かれない(${JSON.stringify(r.plain)})`)
+  if (!r.eks || r.eks.panels !== 1 || r.eks.lines !== 4) fail(`10倍に満たない系列(合計 480・S3 78万円)が分かれるか、描かれない系列がある(${JSON.stringify(r.eks)})`)
+  if (!r.stacked) fail("```chart stacked の面が描かれない")
+  else {
+    if (r.stacked.areas !== 5 || r.stacked.total !== 1) fail(`積み上げの面が系列の数だけないか、合計の線がない(面 ${r.stacked.areas}・合計 ${r.stacked.total})`)
+    if (r.stacked.low !== 0) fail(`積み上げの縦軸が 0 から始まらない(一番下の目盛り ${r.stacked.low})`)
+    // 凡例は面の重なりと同じ上からの順(合計、一番上の開発環境 … 一番下の計算)
+    if (!/^合計開発環境S3NATDB計算/.test(r.stacked.legend.replace(/\s/g, ""))) fail(`積み上げの凡例が面の重なりの順でない(${r.stacked.legend})`)
+    const chart = page.locator('main article [data-block="chart"]').filter({ has: page.locator("[data-chart-area]") }).first()
+    await chart.scrollIntoViewIfNeeded()
+    const band = await chart.evaluate((el) => { const b = [...el.querySelectorAll('svg rect[fill="transparent"]')].at(-1).getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2] })
+    await page.mouse.move(band[0], band[1])
+    await until(() => chart.evaluate((el) => !!el.querySelector('[role="tooltip"]')))
+    const tip = await chart.evaluate((el) => el.querySelector('[role="tooltip"]')?.textContent ?? "")
+    // 2026-11 の合計は 380 + 170 + 110 + 90 + 70 = 820
+    if (!tip.includes("合計: 820万円") || !["計算", "DB", "NAT", "S3", "開発環境"].every((n) => tip.includes(n))) fail(`積み上げの吹き出しに合計と全系列が出ない(${tip})`)
   }
   await ctx.close()
 }
@@ -3202,6 +3288,7 @@ await Promise.all([
   timed("sso", checkSso),
   timed("flow-branch", checkFlowBranch),
   timed("書き方", checkWriter),
+  timed("積み上げ", checkStacked),
   // 開くページの数を増やしすぎないよう、並びの材料は1つの組で順に見る(箱の文字・線の確かめも、この材料は広い列の1つだけ)
   timed("arch-order", async () => {
     for (const f of orderFiles.map((x) => `${x.split("/").pop()}.html`)) {
