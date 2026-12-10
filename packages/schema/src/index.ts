@@ -1,6 +1,7 @@
 import { z } from "zod"
 import { checkDiagrams, ClassModel, diagramAttachables } from "./diagrams.ts"
 export * from "./diagrams.ts"
+import { issueText, PLACEHOLDER, repairData } from "./schemaIssues.js"
 import { isLane, LANE_TYPES, laneAttachments, laneWarnings, parseLane, type LaneBlock } from "./lanes.js"
 export * from "./lanes.js"
 import { isFigureLang, parseFigure, type Figure, type FigureIssue } from "./figures.ts"
@@ -740,14 +741,14 @@ const Review = doc(
 
 export const Spec = z.object({
   specVersion: internal(z.string().optional()),
-  feature: z.object({
+  feature: doc(z.object({
     id: Id,
     title: Text,
     summary: Text.default(""),
     updated: doc(Text.default(""), "YYYY-MM-DD"),
     source: internal(Text.optional()),
     ticket: doc(z.object({ id: Text, url: Text.optional() }).optional(), "イシュー"),
-  }),
+  }), "文書の題 title と、イシューIDか英小文字のスラッグの id"),
   zones: z.array(Zone).default([]),
   components: z.array(Component).default([]),
   connections: z.array(Connection).default([]),
@@ -1965,11 +1966,15 @@ export function validate(raw: unknown): Validation {
   const removed = removedData(raw)
   const covered = (path: string) => removed.some((x) => path === x.path || path.startsWith(`${x.path}.`))
   if (!parsed.success) {
-    return {
-      ok: false,
-      errors: [...removed, ...parsed.error.issues.map((i) => ({ path: i.path.join("."), message: i.message })).filter((e) => !covered(e.path))],
-      warnings: [],
-    }
+    const errors = [...removed, ...parsed.error.issues.map((i) => ({ path: i.path.join("."), message: issueText(Spec, raw, i) })).filter((e) => !covered(e.path))]
+    // スキーマの誤りだけで止めると、直すたびに次の層(参照・文書の誤り)が出て何往復もかかる。誤りの所を仮の値で埋めて検証を続け、
+    // その結果のうち、埋めた所とその下・仮の値が出てくる文(スキーマの誤りの言い換え)・もう出した文を除いてまとめて出す
+    const fixed = repairData(Spec, raw)
+    if (!fixed) return { ok: false, errors, warnings: [] }
+    const rest = validate(fixed.data)
+    const seen = new Set(errors.map((x) => `${x.path}\n${x.message}`))
+    const own = (x: Issue) => !seen.has(`${x.path}\n${x.message}`) && !x.message.includes(PLACEHOLDER) && !fixed.repaired.some((p) => x.path === p || x.path.startsWith(`${p}.`))
+    return { ok: false, errors: [...errors, ...rest.errors.filter(own)], warnings: rest.warnings.filter(own) }
   }
   const spec = parsed.data
   const errors: Issue[] = [...removed]
@@ -2423,7 +2428,7 @@ export function validate(raw: unknown): Validation {
           need(false, at, `\`\`\`compare の中の \`\`\`${b.closedBy} の行で、比較が閉じています。中に囲みを置くときは、比較の外側を \`\`\`\`compare のように4つ以上の \` で囲み、閉じも同じ数にしてください`)
         else need(b.sides[1].trim() !== "", at, "```compare の中を --- の行で左右に分けてください")
       }
-      if (isLane(b)) warnings.push(...laneWarnings(b))
+      if (isLane(b)) for (const x of laneWarnings(b)) (x.error ? errors : warnings).push({ path: x.path, message: x.message })
       if (b.type === "figure") for (const x of b.issues) (x.error ? errors : warnings).push({ path: x.line === undefined ? at : `文書 ${b.line + x.line + 1} 行目`, message: x.message })
       // 表の合計の行(最後の行の1列目が「合計」「計」)が、数値の列の和と合うか(ビューアが太字で区切って合計として見せるので、合わないと読み手が誤った合計を信じる)
       if (b.type === "md") {
