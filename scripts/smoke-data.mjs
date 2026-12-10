@@ -100,3 +100,29 @@ export async function checkFieldTables({ failures }, page) {
   await page.evaluate(`window.__fieldTableIssues = ${fieldTableIssues}`)
   for (const m of [...new Set(await page.evaluate(() => window.__fieldTableIssues()))]) fail(m)
 }
+
+/** 左右の比較の中のコード: 行末まで見える(横にはみ出さない)。枠の中の枠にしない(コードの外枠を付けない) */
+export async function checkCompareCode({ failures }, page) {
+  const fail = (m) => failures.push(`[データ ${page.viewportSize().width}] ${m}`)
+  const r = await page.evaluate(() =>
+    window.__section("compare").flatMap((e) => [...e.querySelectorAll("[data-code]")]).map((c) => {
+      const pre = c.querySelector("pre")
+      const text = pre.textContent
+      return { text: text.trim().split("\n").pop().slice(-30), over: pre.scrollWidth > pre.clientWidth + 1, border: parseFloat(getComputedStyle(c).borderTopWidth) }
+    }),
+  )
+  if (!r.length) fail("比較の中のコードがない(確かめられない)")
+  const inner = await page.evaluate(() => {
+    const sec = window.__section("compare")
+    return {
+      stats: sec.flatMap((e) => [...e.querySelectorAll("[data-stat-tone], [data-stat-value]")]).map((v) => v.closest("[data-stat-row] > div")).filter((d) => d && parseFloat(getComputedStyle(d).borderTopWidth) > 0).length,
+      bullets: sec.flatMap((e) => [...e.querySelectorAll("[data-compare-rows] [data-row] > ul")]).filter((u) => getComputedStyle(u).listStyleType !== "none").length,
+    }
+  })
+  if (inner.stats) fail(`比較の中の数のカードに枠が付く(枠の中の枠 ${inner.stats} 枚)`)
+  if (inner.bullets) fail(`行の線で区切った比較の項目に、箇条書きの点も付く(${inner.bullets} か所)`)
+  for (const c of r) {
+    if (c.over) fail(`比較の中のコードの行末が切れる(…${c.text})`)
+    if (c.border) fail(`比較の中のコードに外枠が付く(枠の中の枠。…${c.text})`)
+  }
+}
