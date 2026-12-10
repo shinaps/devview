@@ -29,7 +29,7 @@ import { NameColorProvider } from "./figures/common"
 import { BucketCard, TableCard } from "./Data"
 import { ImpactCard } from "./Impacts"
 import { FocusCard, ReviewList, ReviewSummary } from "./Review"
-import { EndpointCard, FlowBlock } from "./Flow"
+import { EndpointCard, FlowBlock, RouteGraph, routeGraph } from "./Flow"
 import { BoxDiagram } from "./BoxDiagrams"
 
 /**
@@ -268,13 +268,17 @@ function Block({ block: b, headIds }: { block: DocBlock; headIds: string[] }) {
     case "states": {
       const part = (
         <Part name="states" label="状態遷移図" className="leading-normal">
-          {/* 結んだ列(column:)のチップ。押すとその列のテーブルへ移る(列の札から図へ移るのと対になる) */}
-          {b.column && (
-            <div data-states-column-chip className="mb-2 flex">
-              <RefChip id={b.column} />
-            </div>
-          )}
-          <StateDiagram edges={b.edges} />
+          {/* 結んだ列(column:)のチップは、図の題として枠の左上に置く。押すとその列のテーブルへ移る(列の札から図へ移るのと対になる) */}
+          <StateDiagram
+            edges={b.edges}
+            corner={
+              b.column && (
+                <div data-states-column-chip className="flex">
+                  <RefChip id={b.column} />
+                </div>
+              )
+            }
+          />
         </Part>
       )
       return b.column ? <div {...{ [STATES_COLUMN_ATTR]: b.column }}>{part}</div> : part
@@ -336,9 +340,11 @@ function Embeds({ ids }: { ids: string[] }) {
     ) : (
       // ボタンが最後の子に入るので、最後の部品の下の余白は「後ろから2番目」で消す
       <Part key={g.ids.join(" ")} name="embed" id={g.ids.join(" ")} className="text-sm leading-normal [&>*:nth-last-child(2)]:mb-0">
-        {g.ids.map((id) => (
-          <Embed key={id} id={id} />
-        ))}
+        <RouteGraph.Provider value={routeGraph(g.ids.map((id) => model.endpoints.get(id)))}>
+          {g.ids.map((id) => (
+            <Embed key={id} id={id} />
+          ))}
+        </RouteGraph.Provider>
       </Part>
     ),
   )
@@ -500,7 +506,7 @@ function QuestionCard({ id }: { id: string }) {
                   <span className="flex items-baseline gap-2">
                     <span className="font-mono text-fine text-faint">案{i + 1}</span>
                     <span className="font-semibold">{o.title}</span>
-                    {rec && <span className="ml-auto flex-none rounded-full bg-primary px-2 text-fine font-semibold text-white">推す案</span>}
+                    {rec && <span data-recommend className="ml-auto flex-none rounded-full bg-primary px-2 text-fine font-semibold text-primary-foreground">推す案</span>}
                   </span>
                   {o.pros && (
                     <span>
@@ -652,11 +658,13 @@ function ListBlock({ what }: { what: ListKind }) {
   const inStory = new Set(model.spec.stories.flatMap((st) => model.flowsOf(st.id).map((f) => f.id)))
   const ids = LIST_KINDS[what].ids(model.spec).filter((id) => model.refs.has(id) && !inStory.has(id))
   return (
-    <div>
-      {ids.map((id) => (
-        <Embed key={id} id={id} />
-      ))}
-    </div>
+    <RouteGraph.Provider value={routeGraph(ids.map((id) => model.endpoints.get(id)))}>
+      <div>
+        {ids.map((id) => (
+          <Embed key={id} id={id} />
+        ))}
+      </div>
+    </RouteGraph.Provider>
   )
 }
 

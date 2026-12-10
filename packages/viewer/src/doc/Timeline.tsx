@@ -9,6 +9,9 @@ const CAP = 4
 /** 一番短い間隔の1倍ぶんの、行の間に足す高さ(rem)。一番短い間隔の行どうしは足さない(最小の行の高さのまま) */
 const STEP = 1.25
 
+/** 日付と時刻を書いた時刻(2026-12-09 09:41) */
+const DATED = /^(\d{4}-\d{2}-\d{2})[ T](\d{1,2}:\d{2}(?::\d{2})?)$/
+
 /** 空きの長さを読める単位で。時:分だけの行は秒、日付の行はミリ秒で数になっている */
 function gapText(d: number, clock: boolean) {
   const min = clock ? d / 60 : d / 60000
@@ -28,8 +31,13 @@ export function Timeline({ items }: { items: TimelineItem[] }) {
   const clock = !!read?.clock
   const gaps = times ? times.slice(1).map((t, i) => t - times[i]) : []
   const unit = Math.min(...gaps.filter((g) => g > 0))
+  // 段階の札は本文の前の列にそろえる(札のない行の本文が札の位置から始まり、行ごとに本文の始まりがずれないように)
+  const phased = items.some((x) => x.phase)
+  // 日付のない時刻の行と日付付きの行が混ざるときは、日付を時刻の下に小さく添える(1行に並べると、その行だけ時刻の列からはみ出して見える)
+  const dated = items.map((x) => DATED.exec(x.at))
+  const mixed = dated.some((d) => d) && dated.some((d) => !d)
   return (
-    <ol className="grid grid-cols-[max-content_1rem_minmax(0,1fr)] gap-x-3 text-sm leading-normal">
+    <ol className={cn("grid gap-x-3 text-sm leading-normal", phased ? "grid-cols-[max-content_1rem_max-content_minmax(0,1fr)]" : "grid-cols-[max-content_1rem_minmax(0,1fr)]")}>
       {items.map((x, i) => {
         const g = i > 0 && times ? gaps[i - 1] : 0
         const ratio = g > 0 && Number.isFinite(unit) ? g / unit : 0
@@ -45,28 +53,38 @@ export function Timeline({ items }: { items: TimelineItem[] }) {
               <span className="relative flex justify-center">
                 {cut ? (
                   <>
-                    <span className="absolute top-0 h-[calc(50%-0.5rem)] w-px bg-line" />
+                    <span className="absolute top-0 h-[calc(50%-0.5rem)] w-px bg-line-2" />
                     <svg viewBox="0 0 8 16" className="absolute top-1/2 h-4 w-2 -translate-y-1/2 overflow-visible">
                       <path d="M4 0 L1 4 L7 8 L1 12 L4 16" fill="none" className="stroke-faint" strokeWidth={1.25} strokeLinejoin="round" />
                     </svg>
-                    <span className="absolute bottom-0 h-[calc(50%-0.5rem)] w-px bg-line" />
+                    <span className="absolute bottom-0 h-[calc(50%-0.5rem)] w-px bg-line-2" />
                   </>
                 ) : (
-                  <span className="absolute inset-y-0 w-px bg-line" />
+                  <span className="absolute inset-y-0 w-px bg-line-2" />
                 )}
               </span>
               <span />
+              {phased && <span />}
             </li>
           ),
           // 行は contents にして ol の列に載せる(時刻の列を全行でそろえる)
           <li key={i} data-timeline-item className="contents">
-            <span className="py-1.5 text-right font-mono text-xs text-muted-foreground tabular-nums">{x.at}</span>
+            <span data-at={x.at} className="py-1.5 text-right font-mono text-xs text-muted-foreground tabular-nums">
+              {mixed && dated[i] ? (
+                <>
+                  {dated[i]![2]}
+                  <span data-timeline-date className="block text-fine text-faint">{dated[i]![1]}</span>
+                </>
+              ) : (
+                x.at
+              )}
+            </span>
             <span className="relative flex justify-center">
-              <span className={cn("absolute w-px bg-line", i === 0 ? "top-3" : "top-0", i === items.length - 1 ? "h-3" : "bottom-0")} />
+              <span className={cn("absolute w-px bg-line-2", i === 0 ? "top-3" : "top-0", i === items.length - 1 ? "h-3" : "bottom-0")} />
               <span data-timeline-dot className="relative mt-2.5 size-2.5 rounded-full border-2 border-primary bg-panel" />
             </span>
-            <span className="py-1.5">
-              {x.phase && <PhaseTag phase={x.phase} />}
+            {phased && <span className="py-1.5 [&>[data-phase]]:mr-0">{x.phase && <PhaseTag phase={x.phase} />}</span>}
+            <span data-timeline-text className="py-1.5">
               <Markdown text={x.text} inline />
             </span>
           </li>,

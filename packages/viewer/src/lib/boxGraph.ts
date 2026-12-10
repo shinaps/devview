@@ -579,7 +579,10 @@ async function layoutOnce(nodes: GNode[], groups: GGroup[], edges: GEdge[], aim:
 
 /** 線の端から線に沿って d、横へ n だけ進んだ点(端の印を線の向きに合わせて描く) */
 function endFrame(pts: Pt[], end: "start" | "end") {
-  const [p, q] = end === "start" ? [pts[0], pts[1]] : [pts[pts.length - 1], pts[pts.length - 2]]
+  // 向きは端から最初に離れた点で決める(配置の道筋は端と同じ点を重ねて返すことがあり、隣の点で測ると向きがなく、印が潰れて消える)
+  const seq = end === "start" ? pts : [...pts].reverse()
+  const p = seq[0]
+  const q = seq.find((a) => Math.hypot(a.x - p.x, a.y - p.y) > 0.5) ?? seq[1]
   const len = Math.hypot(q.x - p.x, q.y - p.y) || 1
   const u = { x: (q.x - p.x) / len, y: (q.y - p.y) / len }
   return (d: number, n = 0) => ({ x: p.x + u.x * d - u.y * n, y: p.y + u.y * d + u.x * n })

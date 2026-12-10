@@ -1,4 +1,4 @@
-import { BadgeAlert, CircleAlert, Info, Lightbulb, TriangleAlert, type LucideIcon } from "lucide-react"
+import { BadgeAlert, CircleAlert, Flag, Info, Lightbulb, TriangleAlert, type LucideIcon } from "lucide-react"
 import { headingsOf, isTotalRow, TABLE_ROW, TABLE_RULE, tableCells as cells } from "@shinaps/devview-schema"
 import { Fragment, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react"
 import { FONT, rem, textWidth, useFontsVersion } from "@/lib/measure"
@@ -185,6 +185,8 @@ function blocks(lines: string[], o: InlineOpts = {}): ReactNode[] {
         const A = alert && ALERTS[alert[1].toUpperCase()]
         if (A) {
           const label = alert[2].trim() || A.label
+          // 見出しを書いた IMPORTANT は決まり・基準の囲みなので、決めてほしいことの感嘆符と別のアイコン(旗)にする(同じアイコン・同じ色だと見分けられない)
+          const Icon = alert[1].toUpperCase() === "IMPORTANT" && alert[2].trim() ? Flag : A.icon
           // 1行目に囲みの見出しと同じ言葉(「決めてほしいこと」など)を書いた文書は多い。二重に出さないよう落とす
           const body = p.lines.slice(1)
           const same = (l: string) => l.replace(/[*:：。\s]/g, "") === label.replace(/[*:：。\s]/g, "")
@@ -192,7 +194,7 @@ function blocks(lines: string[], o: InlineOpts = {}): ReactNode[] {
           if (body.length && same(body[0])) body.shift()
           return (
             <div key={i} data-alert className={cn("my-4 grid grid-cols-[auto_minmax(0,1fr)] gap-x-2.5 rounded-lg border px-3.5 py-2.5", A.className)}>
-              <A.icon aria-hidden="true" className="mt-1" />
+              <Icon aria-hidden="true" className="mt-1" />
               <div>
                 <span data-alert-label className="block text-xs font-semibold">{inline(label, o)}</span>
                 {/* 囲みの中も箇条書き・段落を描く(1段落に詰めると、決めてほしい項目が読み分けられない) */}
