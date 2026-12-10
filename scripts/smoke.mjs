@@ -1510,6 +1510,9 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
           // 図でない部品(コード・差分・表)にはボタンがない
           for (const p of root.querySelectorAll('[data-block="code"], [data-block="diff"], [data-table]'))
             if (p.querySelector("[data-expand], [data-capture]")) out.push(`${p.dataset.block ?? "表"} に図の操作のボタンがある`)
+          // 図の部品は、どれも図の操作のボタンを持つ部品(data-figure-part)の中にある
+          const kinds = ["arch", "er", "states", "trace", "gantt", "journey", "gitgraph", "timeline", "chart", "pie", "sankey", "quadrant"]
+          for (const p of root.querySelectorAll(kinds.map((k) => `[data-block="${k}"]`).join(","))) if (!p.closest("[data-figure-part]")) out.push(`${p.dataset.block} が図の操作のボタンを持つ部品になっていない`)
           const figures = [...root.querySelectorAll("[data-figure-part]")]
           for (const p of figures) {
             const kind = p.dataset.block
@@ -1560,6 +1563,7 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
         if (!frameSeen.has("tip")) {
           frameSeen.add("tip")
           const group = app.locator("main article [data-part-tools]").first()
+          if (!(await group.count())) throw new Error("図の操作のボタンのまとまり(data-part-tools)がない")
           await group.scrollIntoViewIfNeeded()
           for (const b of await group.locator("button").all()) {
             const label = await b.getAttribute("aria-label")
