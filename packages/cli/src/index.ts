@@ -185,6 +185,9 @@ function check(targets: string[]): number {
   // 打ち間違えたパスを黙って飛ばすと、検証が通ったように見える
   const missing = targets.filter((t) => !specFiles(t).length)
   for (const t of missing) console.error(`${c.red}スペックが見つかりません:${c.reset} ${t}`)
+  // 書き手は文書を書いた .devview/ の中でそのまま check しがち。既定の .devview はその1つ上から見る場所
+  if (missing.length && basename(process.cwd()) === ".devview")
+    console.error(`いまは .devview/ の中にいます。1つ上のフォルダ(${dirname(process.cwd())})で devview check を実行してください(ここでなら devview check . でも見られます)`)
   const files = targets.flatMap(specFiles)
   if (!files.length) return 1
   ignoreSpecs(files)

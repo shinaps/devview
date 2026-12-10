@@ -114,6 +114,15 @@
       }
     ]
   },
+  "decisions": [
+    {
+      "id": "D-1",
+      "title": "一覧は利用者ごとに created_at の降順の複合索引で引く",
+      "why": "新しい順の一覧を、並べ替えなしで返すため。",
+      "alt": "created_at だけの索引",
+      "targets": ["orders", "orders.created_at"]
+    }
+  ],
   "questions": [
     {
       "id": "Q-1",
