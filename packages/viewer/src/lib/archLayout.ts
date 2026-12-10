@@ -69,3 +69,31 @@ export function chainEdges(groups: string[][], edges: [string, string][]): [stri
     }
   return chain
 }
+
+const hit = (a: Rect, b: Rect, m = 0) => a.x < b.x + b.w + m && b.x < a.x + a.w + m && a.y < b.y + b.h + m && b.y < a.y + a.h + m
+const segRects = (pts: Pt[]): Rect[] => pts.slice(1).map((b, i) => ({ x: Math.min(pts[i].x, b.x), y: Math.min(pts[i].y, b.y), w: Math.abs(b.x - pts[i].x), h: Math.abs(b.y - pts[i].y) }))
+
+/**
+ * 背の高いラベル(2行以上: 手順の説明など)に自分以外の線が接する・くぐるとき、ラベルを横か自分の線に沿って少しずらし、線の当たらない所へ動かす。
+ * 背の高い箱は線の束の間に置かれやすく、隣の線が箱の縁をなぞると、どの線の説明か読み違えるため。
+ * 動かした先でも自分の線は箱を通る(線とラベルの対応を保つ)。部品・見出し・ゾーンの縁・ほかのラベルにも重ならない所だけにする。動かせなければそのまま
+ */
+export function nudgeLabels(boxes: (Rect | undefined)[], paths: Pt[][], obstacles: Rect[], tall: number): void {
+  const segsOf = paths.map(segRects)
+  const touched = (b: Rect, i: number) => segsOf.some((ss, j) => j !== i && ss.some((s) => hit(s, b, 1.5)))
+  boxes.forEach((b, i) => {
+    if (!b || b.h <= tall || !touched(b, i)) return
+    const own = segsOf[i] ?? []
+    const others = boxes.filter((o, j): o is Rect => !!o && j !== i)
+    const ok = (c: Rect) => own.some((s) => hit(s, c)) && !touched(c, i) && !obstacles.some((o) => hit(o, c, 4)) && !others.some((o) => hit(o, c, 4))
+    // 近い所から試す(元の位置から大きく離れると、線の束のどこの説明か追いにくい)
+    const steps = [...Array(Math.ceil(b.w / 8))].map((_, k) => (k + 1) * 8)
+    for (const d of steps)
+      for (const [dx, dy] of [[d, 0], [-d, 0], [0, d], [0, -d]]) {
+        const c = { ...b, x: b.x + dx, y: b.y + dy }
+        if (!ok(c)) continue
+        boxes[i] = c
+        return
+      }
+  })
+}

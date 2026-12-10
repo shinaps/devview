@@ -15,7 +15,7 @@ import { FONT, rem, textWidth } from "../lib/measure"
 import { roundedPath, sectionPoints } from "../lib/path"
 import { useSpecData, useUI } from "../lib/store"
 import { backEdges, layerPlan } from "../lib/layering"
-import { chainEdges, routeSide, zoneEdges, type Plan } from "../lib/archLayout"
+import { chainEdges, nudgeLabels, routeSide, zoneEdges, type Plan } from "../lib/archLayout"
 
 const elk = new ELK()
 /** 部品の箱の大きさ(rem から取る)。ELK・React Flow・ノードの見た目はすべてこの値を使う */
@@ -524,6 +524,8 @@ const BOUNDS: Partial<Record<Key, Bound>> = { NARROW: { outer: 2, leaf: 2 }, STA
 /** clash: 線のラベルが部品に重なってしまった配置(段の数を絞った候補で起きる。選ばない)。tags: 部品の札を置く角(tagCorners) */
 /** ext: 中身(ゾーン・部品・線・ラベル)の範囲に余白を足した矩形。最初の見え方と枠の高さはこれで決める */
 /** crossed: 線がゾーンの見出しの上を通ってしまった配置(ゾーンの上の辺から入る線が多く、見出しを置く隙間がない。ほかに列に入る配置があれば選ばない) */
+/** 2行以上のラベル(手順の説明など)とみなす高さ。これより低いラベルは線の脇に寄せて置けるので、線が接しても読み違えない */
+const TALL_LABEL = 2 * rem(1.25)
 /** touched: 2行以上のラベル(手順の説明など)に、ほかの線が接する・くぐる配置(1行のラベルは線の脇に寄せられるが、背の高い箱は線をまたいで文字が読みにくい) */
 type Laid = { out: ElkNode; paths: Pt[][]; labelBoxes: (Rect | undefined)[]; titles: Map<string, { x: number; w: number; h: number; lines?: string[] }>; tags: Map<string, Tags>; ext: Rect; clash?: boolean; crossed?: boolean; touched?: boolean }
 
@@ -876,8 +878,9 @@ async function layoutDir(spec: Spec, sizes: Sizes, dir: Dir, bound: Bound | unde
     const rest = labels.map((l, i) => (reserved.has(i) ? undefined : l))
     const placed = placeLabels(paths, rest, [...boxes, ...zoneTitles, ...zoneEdges([...zoneBoxes.values()]), ...elkBoxes.filter((b) => !!b)], { x: 0, y: 0, w: out.width ?? 0, h: out.height ?? 0 })
     const labelBoxes = elkBoxes.map((b, i) => b ?? placed.boxes[i])
+    nudgeLabels(labelBoxes, paths, [...boxes, ...zoneTitles, ...zoneEdges([...zoneBoxes.values()])], TALL_LABEL)
     // 少しの余白を見て判定する(ぎりぎりで接するラベルは、拡大したときに部品と重なって見える)
-    result = { out, paths, labelBoxes, titles, tags: tagCorners(spec, boxById, paths), ext: extent([...boxes, ...zoneBoxes.values(), ...labelBoxes.filter((b) => !!b), ...paths.flat().map((p) => ({ ...p, w: 0, h: 0 }))]), clash: labelBoxes.some((l) => l && boxes.some((b) => overlap(l, b, 4))), crossed: zoneTitles.some(crosses), touched: labelBoxes.some((l, i) => l && l.h > 2 * rem(1.25) && paths.some((p, j) => j !== i && segs(p, j).some((g) => overlap(segBox(g), l, 1.5)))) }
+    result = { out, paths, labelBoxes, titles, tags: tagCorners(spec, boxById, paths), ext: extent([...boxes, ...zoneBoxes.values(), ...labelBoxes.filter((b) => !!b), ...paths.flat().map((p) => ({ ...p, w: 0, h: 0 }))]), clash: labelBoxes.some((l) => l && boxes.some((b) => overlap(l, b, 4))), crossed: zoneTitles.some(crosses), touched: labelBoxes.some((l, i) => l && l.h > TALL_LABEL && paths.some((p, j) => j !== i && segs(p, j).some((g) => overlap(segBox(g), l, 1.5)))) }
     if (!placed.failed.length) break
     placed.failed.forEach((i) => reserved.add(i))
   }
@@ -1406,8 +1409,9 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
       const pad = Math.max(8, padFor(w) - EXT_PAD)
       const pick = (bad: (l: Laid) => boolean | undefined) => KEYS.map((k) => (bad(all[k]) && BOUNDS[k] ? { width: Infinity, height: Infinity } : { width: all[k].ext.w, height: all[k].ext.h }))
       // 線が見出しを通る配置・線が背の高いラベルに接する配置は、ほかに列の幅に等倍で入る配置があるときだけ外す
-      // (外すと何も入らないなら、列をはみ出すより線が通るほうがよい)。見出しは2行に折る手が先に効いているので、ラベルのほうを重く見る
-      const tiers = [(l: Laid) => l.clash || l.crossed || l.touched, (l: Laid) => l.clash || l.touched, (l: Laid) => l.clash]
+      // (外すと何も入らないなら、列をはみ出すより線が通るほうがよい)。見出しに線が通ると見出しの文字が読めないので、見出しのほうを先に守る
+      // (ラベルは nudgeLabels で線の当たらない所へずらしてあり、残るのは線の束の中で動かせなかったものだけ)
+      const tiers = [(l: Laid) => l.clash || l.crossed || l.touched, (l: Laid) => l.clash || l.crossed, (l: Laid) => l.clash || l.touched, (l: Laid) => l.clash]
       const cands = tiers.map(pick).find((cs) => cs.some((c) => c.width <= w - 2 * pad)) ?? pick((l) => l.clash)
       // 横に流す配置と縦に流す配置から、枠に大きく入るほうを選ぶ(ER図・状態遷移図と同じ決め方)。右下の操作ボタン・左下の凡例の分だけ枠の下を足す。
       // 文書の中では枠を中身の高さまで伸ばす(grow)。上下の端の部品(外部の帯など)が枠の外に出て、図の入口と出口が読めなくなるため
