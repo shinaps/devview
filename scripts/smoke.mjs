@@ -377,6 +377,8 @@ await Promise.all([
   // 手順の分岐・must のラベル・吹き出し・大きく見る画面の手順図を確かめる文書(レート制限・推薦の ML 基盤)も、単独で書き出す
   cli("publish", join(root, "scripts/fixtures/ratelimit.json"), "-o", join(dir, "ratelimit.html")),
   cli("publish", join(root, "scripts/fixtures/recsys.json"), "-o", join(dir, "recsys.html")),
+  // ほぼ全部の部品が2つの部品(地図・正本)につながり、列の幅では細く縦に長くなる構成図。大きく見る画面の横と、縮めたときの組み替えを確かめる
+  cli("publish", join(root, "scripts/fixtures/hub.json"), "-o", join(dir, "hub.html")),
   // 分岐の枝の続き・終わり・新規の手順のピル・説明のホバーを確かめる文書(請求書の IDOR)も、単独で書き出す
   cli("publish", join(root, "scripts/fixtures/authz.json"), "-o", join(dir, "authz.html")),
   // 実装レビューの根拠・API の変更の区分・エラーのヘッダ・複合索引・新規のテーブルを確かめる文書も、単独で書き出す
@@ -2031,7 +2033,9 @@ const checkOrient = async () => {
       const s = Number(/scale\(([\d.]+)\)/.exec(w.querySelector(".react-flow__viewport").style.transform)?.[1] ?? 1)
       const rs = [...w.querySelectorAll(".react-flow__node")].map((n) => n.getBoundingClientRect())
       const r = { l: Math.min(...rs.map((x) => x.left)), r: Math.max(...rs.map((x) => x.right)), t: Math.min(...rs.map((x) => x.top)), b: Math.max(...rs.map((x) => x.bottom)) }
-      return { layout: w.dataset.layout, s, f: { l: f.left, r: f.right, t: f.top, b: f.bottom }, r, aspect: (r.r - r.l) / (r.b - r.t), pressed: o.querySelector('[data-orient][aria-pressed="true"]')?.dataset.orient }
+      // 線の長さの合計(図の単位)。横にすると線の束が短くなるかを見る
+      const wires = [...w.querySelectorAll(".react-flow__edge-path")].reduce((a, p) => a + p.getTotalLength(), 0)
+      return { layout: w.dataset.layout, s, f: { l: f.left, r: f.right, t: f.top, b: f.bottom }, r, aspect: (r.r - r.l) / (r.b - r.t), wires, pressed: o.querySelector('[data-orient][aria-pressed="true"]')?.dataset.orient }
     })
   const settle = async () => {
     await until(() => ov.evaluate((o) => !!o.querySelector(".react-flow__node-comp") && !o.querySelector(".react-flow.invisible")), 8000)
@@ -2043,7 +2047,7 @@ const checkOrient = async () => {
     await part.locator(":scope > [data-expand]").click()
     await settle()
   }
-  await page.goto(base + "recsys.html")
+  await page.goto(base + "hub.html")
   const arch = page.locator('main [data-block="arch"]').first()
   await arch.locator(".react-flow__node-comp").first().waitFor({ timeout: 10000 }).catch(() => {})
   await open(arch)
@@ -2056,6 +2060,7 @@ const checkOrient = async () => {
   if (right.layout !== "RIGHT") fail(`横を選んでも横に流す配置にならない(${right.layout})`)
   if (Math.abs(right.s - 1) > 0.01) fail(`横の最初の表示が等倍でない(倍率 ${right.s})`)
   if (!(right.aspect > down.aspect)) fail(`横の図が縦の図より横長でない(横 ${right.aspect.toFixed(2)}・縦 ${down.aspect.toFixed(2)})`)
+  if (!(right.wires < down.wires * 0.8)) fail(`横にしても線の長さの合計がはっきり短くならない(横 ${Math.round(right.wires)}・縦 ${Math.round(down.wires)})`)
   if (right.r.t < right.f.t - 1 || right.r.b > right.f.b + 1) fail("横の図の高さが枠に入らない")
   if (right.r.r <= right.f.r) fail("横の図が枠の幅に入ってしまい、横に送る確かめができない")
   if (right.r.l < right.f.l || right.r.l - right.f.l > 80) fail(`横の図が左端から始まらない(枠の左から ${Math.round(right.r.l - right.f.l)}px)`)
@@ -2149,7 +2154,7 @@ const checkZoomRelayout = async () => {
     for (let i = 0; i < n; i++) await page.mouse.wheel(0, dy)
     await page.keyboard.up("Control")
   }
-  await page.goto(base + "ratelimit.html")
+  await page.goto(base + "hub.html")
   const arch = page.locator('main [data-block="arch"]').first()
   await arch.locator(".react-flow__node-comp").first().waitFor({ timeout: 10000 }).catch(() => {})
   await arch.scrollIntoViewIfNeeded()
@@ -2174,7 +2179,7 @@ const checkZoomRelayout = async () => {
     const q = f.querySelector(`.react-flow__node-comp[data-id="${CSS.escape(id)}"]`)?.getBoundingClientRect()
     return !!q && q.right > 0 && q.left < innerWidth && q.bottom > 0 && q.top < innerHeight
   }, id)
-  if (start === "RIGHT") fail("ratelimit の文書の中の構成図が、最初から横に流す配置になっている(確かめられない)")
+  if (start === "RIGHT") fail("hub の文書の中の構成図が、最初から横に流す配置になっている(確かめられない)")
   await wheelZoom(frame, 30)
   await still(() => frame.evaluate((f) => f.querySelector(".react-flow__viewport").style.transform), 2000)
   const mid = await nearest()
