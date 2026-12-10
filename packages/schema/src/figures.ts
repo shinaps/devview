@@ -1,11 +1,11 @@
 import { SERIES_UNIT } from "./index.ts"
 
 /**
- * 量と木の図(```mindmap・```wbs・```quadrant・```sankey・```pie・```treemap・```radar・```packet・```block)の読み方。
+ * 量と木の図(```mindmap・```wbs・```quadrant・```sankey・```pie・```treemap・```radar・```packet)の読み方。
  * どれも1行に1つ、`|` で区切る(```chart と同じ流儀)。単位は値の見出し・系列名の末尾に `(万円)` と書く。
  * check とビューアが同じ読み方をするよう、ここだけで読み、書き間違いも読むときに集める(issues)
  */
-export const FIGURE_LANGS = ["mindmap", "wbs", "quadrant", "sankey", "pie", "treemap", "radar", "packet", "block"] as const
+export const FIGURE_LANGS = ["mindmap", "wbs", "quadrant", "sankey", "pie", "treemap", "radar", "packet"] as const
 export type FigureLang = (typeof FIGURE_LANGS)[number]
 export const isFigureLang = (lang: string): lang is FigureLang => (FIGURE_LANGS as readonly string[]).includes(lang)
 
@@ -19,7 +19,6 @@ export const FIGURE_LABEL: Record<FigureLang, string> = {
   treemap: "ツリーマップ",
   radar: "レーダー",
   packet: "パケット図",
-  block: "ブロック図",
 }
 
 /** 書き間違い。line は囲みの中の行の番号(0 から。行に結び付かないものは省く)。error は描けないもの */
@@ -32,7 +31,6 @@ export type QuadrantPoint = { name: string; x: number; y: number }
 export type SankeyLink = { from: string; to: string; value: number }
 export type PieSlice = { name: string; value: number }
 export type PacketField = { from: number; to: number; name: string }
-export type BlockArrow = { from: string; to: string; label: string }
 
 export type Figure =
   | { kind: "mindmap" | "wbs"; root: FigureNode | null }
@@ -42,7 +40,6 @@ export type Figure =
   | { kind: "treemap"; title: string; unit: string; roots: FigureNode[] }
   | { kind: "radar"; head: string; series: string[]; max?: number; axes: { name: string; values: (number | null)[] }[] }
   | { kind: "packet"; bits: number; fields: PacketField[] }
-  | { kind: "block"; rows: (string | null)[][]; arrows: BlockArrow[] }
 
 /** ```pie の後ろに書ける言葉 */
 export const PIE_WORDS = ["donut"] as const
@@ -344,33 +341,6 @@ function parsePacket(body: string[], words: string[], issues: FigureIssue[]): Fi
   return { kind: "packet", bits, fields }
 }
 
-const ARROW = /^(.+?)\s*-+>\s*(.+?)(?:\s*:\s*(.*))?$/
-
-function parseBlock(body: string[], issues: FigureIssue[]): Figure {
-  const rows: (string | null)[][] = []
-  const arrows: BlockArrow[] = []
-  const lineOf = new Map<string, number>()
-  body.forEach((raw, k) => {
-    if (!raw.trim()) return
-    const a = ARROW.exec(raw.trim())
-    if (a) return void arrows.push({ from: a[1], to: a[2], label: a[3]?.trim() ?? "" })
-    // 空のセル(と「-」)は格子の空き。行の頭の「| 」で左を空けられる。行の終わりの空きは描く所がないだけで害はない
-    const cells = cellsOf(raw.trim()).map((c) => (c === "" || c === "-" ? null : c))
-    for (const c of cells) {
-      if (!c) continue
-      if (lineOf.has(c)) issues.push({ line: k, message: `ブロック「${c}」が2つあります。矢印でどちらを指すか決まらないので、名前を分けてください` })
-      else lineOf.set(c, k)
-    }
-    rows.push(cells)
-  })
-  arrows.forEach((a) => {
-    const missing = [a.from, a.to].filter((n) => !lineOf.has(n))
-    if (missing.length) issues.push({ message: `矢印「${a.from} -> ${a.to}」の ${missing.map((n) => `「${n}」`).join("・")} が、並べたブロックにありません` })
-  })
-  if (!lineOf.size) issues.push({ error: true, message: "```block の中に、ブロックを `|` で区切って並べた行(1行が格子の1段)と、「元 -> 先: ラベル」の矢印の行を書いてください" })
-  return { kind: "block", rows, arrows: arrows.filter((a) => lineOf.has(a.from) && lineOf.has(a.to)) }
-}
-
 export function parseFigure(lang: FigureLang, body: string[], words: string[]): { figure: Figure; issues: FigureIssue[] } {
   const issues: FigureIssue[] = []
   const figure =
@@ -386,8 +356,6 @@ export function parseFigure(lang: FigureLang, body: string[], words: string[]): 
               ? parseTreemap(body, issues)
               : lang === "radar"
                 ? parseRadar(body, issues)
-                : lang === "packet"
-                  ? parsePacket(body, words, issues)
-                  : parseBlock(body, issues)
+                : parsePacket(body, words, issues)
   return { figure, issues }
 }

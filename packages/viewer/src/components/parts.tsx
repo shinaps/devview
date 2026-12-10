@@ -616,7 +616,7 @@ function DiffPane({ rows, side, numW, divided, at }: { rows: DiffLine[]; side: "
 
 /**
  * 横に送る枠の、続きのある向き。macOS ではスクロールバーが隠れるので、端をフェードさせて(ScrollFades)、はみ出していることに気づけるようにする。
- * 差分の枠と、列より広い図(マインドマップ・WBS・ブロック図・タイミング図・かんばん)で同じ見せ方にする
+ * 差分の枠と、列より広い図(マインドマップ・WBS・タイミング図・かんばん)で同じ見せ方にする
  */
 export function useScrollMore<T extends HTMLElement = HTMLDivElement>() {
   const ref = useRef<T>(null)

@@ -1679,6 +1679,9 @@ export function matchHeading<T extends { id: string; text: string }>(heads: T[],
   return heads.find((h) => h.id === target) ?? heads.find((h) => h.id === slug(target)) ?? heads.find((h) => looseHeading(h.text) === looseHeading(target))
 }
 
+/** なくしたブロック図(```block)を書いたときの案内 */
+const NO_BLOCK = "ブロック図はありません。部品と線は構成図で書いてください(書き方は部品カタログ catalog.md の「構成図」の節。データなしなら ```devview の中に zones・components・connections の JSON をその場で書けます)"
+
 /** 一覧のブロックで並べられる種類と、そこに出る要素 */
 export const LIST_KINDS = {
   api: { label: "API", ids: (s: Spec) => s.endpoints.map((x) => x.id) },
@@ -2267,6 +2270,11 @@ export function validate(raw: unknown): Validation {
       // 引けない [[ ]] は、ビューアで名前もアイコンもない警告色のチップになり、何を指したかったのか読めない
       for (const id of new Set(chipIds(b)))
         need(all.has(id) || focusIds.has(id) || columnIds.has(id), at, `[[${id}]] の参照先がありません。部品・テーブル・判断などの ID か、「テーブル名.列名」を書いてください`)
+      // ブロック図はなくした。箱と線の概念図を別に持つと、部品のつながりが構成図と二重になる
+      if ((b.type === "code" && b.lang === "block") || (b.type === "embed" && b.ids.includes("block") && !all.has("block"))) {
+        need(false, at, NO_BLOCK)
+        continue
+      }
       if (b.type === "embed") {
         need(b.ids.length > 0, at, "```devview の後ろに、出す要素の ID を書いてください")
         // 部品を選ぶ言葉はなくなった(ID の種類で決める)。前の書き方を知らせる

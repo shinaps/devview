@@ -1,6 +1,5 @@
 import { sankeyLabel, sankeyLayers, type Figure as F } from "@shinaps/devview-schema"
 import { NEUTRAL, SERIES } from "./common"
-import { BlockDiagram } from "./BlockDiagram"
 import { Packet } from "./Packet"
 import { Pie } from "./Pie"
 import { Quadrant } from "./Quadrant"
@@ -28,8 +27,6 @@ export function Figure({ figure: f }: { figure: F }) {
       return f.series.length > 0 && f.axes.length >= 3 && <Radar f={f} />
     case "packet":
       return f.fields.length > 0 && <Packet f={f} />
-    case "block":
-      return f.rows.some((r) => r.some(Boolean)) && <BlockDiagram f={f} />
   }
 }
 

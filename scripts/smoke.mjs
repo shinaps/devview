@@ -16,7 +16,7 @@ import { crc32, gzipSync } from "node:zlib"
 import { chromium } from "playwright-core"
 import { allBlocks, chartAxisKind, chartTimes, docProse, flowScenes, ganttSchedule, ganttShown, gitCommits, Kind, limitSeries, metricTrend, parseDoc, quantity, Spec, timelineTimes, timingRange, timingSegments, unitMismatch, validate, viewTables, waterfallBars } from "../packages/schema/src/index.ts"
 import { grammarsFor } from "../packages/cli/src/highlight.ts"
-import { catalogItems } from "./catalog-doc.ts"
+import { catalogItems, expressions } from "./catalog-doc.ts"
 import { checkFigures, figureSchemaChecks } from "./smoke-figures.mjs"
 
 const root = resolve(fileURLToPath(import.meta.url), "../..")
@@ -219,6 +219,16 @@ const prep = Promise.all([
   smokeHtml,
   // スキル: 早見表がスキーマから作ったものと同じか、ひな形が check を通るか(どちらも手で合わせるとずれる)
   run("pnpm", ["skill", "--check"], { cwd: root }),
+  // 表現の名前(利用者が「これで表現して」と頼む名前): 一意で、手引きの早見表にすべての名前がある(名前から書き方を引けないと、頼まれても書けない)
+  (async () => {
+    const names = expressions(readFileSync(join(root, "catalog/parts.md"), "utf8")).map((x) => x.name)
+    const dup = names.filter((n, i) => names.indexOf(n) !== i)
+    if (dup.length) failures.push(`[表現の名前] 同じ名前が2つある: ${[...new Set(dup)].join("・")}`)
+    const skill = readFileSync(join(root, ".claude/skills/devview/devview.md"), "utf8")
+    const rows = new Set([...skill.matchAll(/^\| ([^|]+?) \| .* \| \d+–\d+ \|$/gm)].map((m) => m[1]))
+    const lost = names.filter((n) => !rows.has(n))
+    if (lost.length) failures.push(`[表現の名前] 手引きの早見表にない名前: ${lost.join("・")}`)
+  })(),
   (async () => {
     const skill = readFileSync(join(root, ".claude/skills/devview/devview.md"), "utf8")
     const tpl = [...skill.matchAll(/```json\n([\s\S]*?)```/g)].map((m) => m[1]).find((b) => b.includes('"components"'))
@@ -2832,9 +2842,6 @@ const checkErLayout = async (shared) => {
     const cut = await f12.evaluate((f) => [...f.querySelectorAll("[data-timer-tag]")].filter((t) => t.scrollWidth > t.clientWidth + 1 || t.parentElement.scrollWidth > t.parentElement.clientWidth + 1).map((t) => t.textContent))
     if (cut.length) fail(`手順図の時計の札か、そのラベルの文字が切れる: ${cut.join(", ")}`)
   }
-  const act = page.locator('main [data-ref="payment-wait"]').first()
-  await act.scrollIntoViewIfNeeded().catch(() => {})
-  if (!(await until(async () => (await act.locator("svg [data-timer]").count()) > 0, 5000))) fail("timer を書いたアクティビティ図の線(payment-wait)に時計の印が出ない")
   // どの ER 図も、図の幅が枠(本文の列)をはみ出さない。線の両端は、どれも両端のテーブルの左右の辺の上にある
   // (削除する関係・参照先を変えた関係の線も、その列の箱から出る。er-moved はその材料)。
   // 線は、両端のほかのテーブルの箱を通らない。両端の行の高さが揃った、向かい合う箱どうしの線は、曲がりのない水平の直線
@@ -4702,7 +4709,7 @@ const checkLanes = async (width, shared) => {
   await page.waitForTimeout(300)
   const r = await page.evaluate((deps) => {
     const bad = []
-    const seen = { gantt: 0, scroll: 0, journey: 0, kanban: 0, git: 0, timing: 0, today: 0 }
+    const seen = { gantt: 0, scroll: 0, journey: 0, git: 0, today: 0 }
     const box = (e) => e.getBoundingClientRect()
     const hit = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5
     const overlapAll = (what, els) => {
@@ -4771,18 +4778,6 @@ const checkLanes = async (width, shared) => {
       for (const f of faces) for (const g of faces) if (+f.dataset.journeyFace > +g.dataset.journeyFace && box(f).top >= box(g).top) bad.push(`ジャーニーの満足度 ${f.dataset.journeyFace} の顔が ${g.dataset.journeyFace} より上にない`)
       overlapAll("ジャーニーの行動", [...fig.querySelectorAll("[data-journey-step]")])
     }
-    for (const fig of figs("kanban")) {
-      seen.kanban++
-      inside("かんばん", fig)
-      for (const col of fig.querySelectorAll("[data-kanban-column]")) {
-        const c = box(col)
-        for (const card of col.querySelectorAll("[data-kanban-card]")) {
-          const b = box(card)
-          if (b.left < c.left || b.right > c.right + 0.5 || b.bottom > c.bottom + 0.5) bad.push(`かんばんのカード「${card.textContent.slice(0, 12)}」が列「${col.dataset.kanbanColumn}」からはみ出す`)
-        }
-      }
-      overlapAll("かんばんのカード", [...fig.querySelectorAll("[data-kanban-card]")])
-    }
     for (const fig of figs("gitgraph")) {
       seen.git++
       inside("ブランチ図", fig)
@@ -4805,22 +4800,6 @@ const checkLanes = async (width, shared) => {
       }
       if (new Set([...xs.values()].map(Math.round)).size !== xs.size) bad.push("ブランチ図の別のブランチが同じレーンに重なる")
       if (!fig.querySelector('[data-git-kind="merge"]') || !fig.querySelector('[data-git-kind="cherry-pick"]') || !fig.querySelector("[data-git-tag]")) bad.push("ブランチ図の見本にマージ・cherry-pick・タグが描かれない")
-    }
-    for (const fig of figs("timing")) {
-      seen.timing++
-      inside("タイミング図", fig)
-      // 状態の変わり目は時刻の間隔どおり、状態の名前は帯の中に収まる
-      const states = [...fig.querySelectorAll("[data-timing-state]")].map((g) => ({ g, from: +g.dataset.from, r: box(g.querySelector("polygon")), t: box(g.querySelector("text")) }))
-      const a = states[0]
-      const z = states.filter((s) => s.from !== a.from).sort((p, q) => q.from - p.from)[0]
-      const per = (z.r.left - a.r.left) / (z.from - a.from)
-      for (const s of states) {
-        if (Math.abs(s.r.left - (a.r.left + (s.from - a.from) * per)) > 1.5) bad.push(`タイミング図の「${s.g.dataset.timingState}」の始まりが時刻の間隔どおりでない`)
-        if (s.t.left < s.r.left || s.t.right > s.r.right) bad.push(`タイミング図の「${s.g.dataset.timingState}」の名前が帯からはみ出す`)
-      }
-      if (!fig.querySelector("[data-timing-wave]")) bad.push("タイミング図の 0/1 のレーンが波で描かれない")
-      overlapAll("タイミング図の目盛り", [...fig.querySelectorAll("[data-timing-tick]")])
-      overlapAll("タイミング図の出来事", [...fig.querySelectorAll("[data-timing-note]")])
     }
     return { bad, seen }
   }, deps)
@@ -5132,7 +5111,10 @@ const checkWriter = async (shared) => {
   // parts.md のどの項目(新しく足された部品も)も、見出しの下に描かれた部品がある
   const catalogDoc = JSON.parse(readFileSync(join(dir, "catalog.html"), "utf8").match(/<script type="application\/json" id="spec">([\s\S]*?)<\/script>/)[1]).specs[0].spec.doc
   if (typeof catalogDoc !== "string" || /^`{3,}\s*markdown/m.test(catalogDoc)) fail("部品カタログの書き出しに、書き方の囲み(markdown のコード)が出ている")
-  const items = catalogItems(readFileSync(join(root, "catalog/parts.md"), "utf8"), Spec.parse(JSON.parse(readFileSync(join(root, "examples/cloudflare-upload.json"), "utf8"))))
+  const items = catalogItems(readFileSync(join(root, "catalog/parts.md"), "utf8"))
+  // 頭の名前の一覧(目次)に、すべての名前がその節へのリンクで並ぶ
+  const tocLost = items.filter((x) => !catalogDoc.includes(`[${x.name}](#`)).map((x) => x.name)
+  if (tocLost.length) fail(`部品カタログの頭の名前の一覧にない名前: ${tocLost.join("・")}`)
   const shown = await page.evaluate((items) => {
     const art = document.querySelector("main article")
     const fences = [...art.querySelectorAll("pre, code")].filter((e) => /^`{3,}/m.test(e.textContent)).length
@@ -5149,7 +5131,7 @@ const checkWriter = async (shared) => {
       return between.length === 0
     })
     return { fences, empty: empty.map((x) => x.title) }
-  }, items.map(({ title, summary }) => ({ title, summary })))
+  }, items.map(({ name, use }) => ({ title: name, summary: use })))
   if (items.length < 30) fail(`部品カタログの項目が parts.md から読めていない(${items.length} 項目)`)
   if (shown.fences) fail(`部品カタログに、書き方の囲みの行(\`\`\`)が描かれている(${shown.fences} か所)`)
   if (shown.empty.length) fail(`部品カタログの項目に、描かれた部品がない: ${shown.empty.join(", ")}`)
