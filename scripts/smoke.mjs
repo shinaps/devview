@@ -1704,9 +1704,9 @@ const checkArchFit = async ([file, width, height]) => {
       return [...new Set(bad)]
     })
     for (const b of lines) failures.push(`${tag} ${b}`)
-    // ハブを中心にした図(saga: 注文イベントに4つのサービスが発行・購読する)の高さの上限。箱は 256px 以上なので列には2つずつしか並ばず、
+    // ハブを中心にした図(saga-bus: 9周目の saga。注文イベントに4つのサービスが発行・購読する)の高さの上限。箱は 256px 以上なので列には2つずつしか並ばず、
     // 部品9つのゾーンと上下の外部の帯で7段が下限になる。段の間を線の束で広げすぎていないか(1段が 270px を超えないか)を見る
-    const cap = { "saga.json": 1950 }[file.split("/").pop()]
+    const cap = { "saga-bus.json": 1950 }[file.split("/").pop()]
     if (cap && width >= 1400) {
       const h = await arch.evaluate((a) => a.querySelector(".react-flow").getBoundingClientRect().height)
       if (h > cap) failures.push(`${tag} ハブを中心にした図が縦に長すぎる(${Math.round(h)}px)`)
