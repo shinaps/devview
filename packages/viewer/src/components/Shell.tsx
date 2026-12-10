@@ -158,7 +158,7 @@ export function Toc() {
   if (shown.length < 2) return null
   return (
     <nav ref={nav} aria-label="目次" className="sticky top-9 hidden max-h-[calc(100dvh-7rem)] self-start overflow-y-auto @min-[1100px]/doc:col-start-3 @min-[1100px]/doc:row-start-1 @min-[1100px]/doc:block">
-      <p className="mb-2 text-xs font-medium text-faint">目次</p>
+      {/* 「目次」の字は置かない(右の列の見出しの並びで目次と分かる。読み上げには nav の名前で伝わる) */}
       <ol>
         {shown.map((i) => heads[i]).map((h, k) => (
           <li key={h.id}>

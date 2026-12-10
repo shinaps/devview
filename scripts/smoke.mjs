@@ -3628,6 +3628,8 @@ const checkDecide = async () => {
   // 推す案と理由は、問いの下の1文「案1 を推す。理由」で言う(案の中に置くと、名前と印を2度出すことになる)
   const reason = await text(card.locator("[data-reason]"))
   if (!reason.startsWith("案1 を推す。") || !reason.includes("同意なし")) fail(`推す案と理由が問いの下の1文「案1 を推す。…」で出ない(${reason})`)
+  // 目次に「目次」の字を置かない(見出しの並びで目次と分かる。UI を見れば分かるラベルは付けない)
+  if (await page.locator('nav[aria-label="目次"] > :not(ol)').count()) fail("目次の上に、見れば分かる「目次」の字がある")
   // 目次: 見出しより前の未決事項は「決めてほしいこと」の項目になり、押すとその部品へ送る
   const links = page.locator('nav[aria-label="目次"] a')
   if ((await text(links)) !== "決めてほしいこと") fail(`見出しより前の未決事項が目次に出ない(目次の先頭: ${await text(links)})`)
