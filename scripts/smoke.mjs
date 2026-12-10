@@ -2774,8 +2774,11 @@ const checkOrient = async () => {
         const inV = (q) => q.left >= vis.l - 1 && q.right <= vis.r + 1 && q.top >= vis.t - 1 && q.bottom <= vis.b + 1
         const ls = [...cur.querySelectorAll(".react-flow__edgelabel-renderer > [data-on], .react-flow [data-loop][data-on]")].map((e) => e.getBoundingClientRect())
         const bub = cur.querySelector("[data-bubble] > div")?.getBoundingClientRect()
-        if (!ls.length || !bub) return { ok: false, why: "光るラベルか吹き出しがない" }
+        // 説明のない1つだけの手順の場面は吹き出しを出さない(読み上げ専用の文で伝える)。そのときは光るラベルが見えればよい
+        const quiet = !bub && !!o.querySelector("[data-step-live]")?.textContent
+        if (!ls.length || (!bub && !quiet)) return { ok: false, why: "光るラベルか吹き出しがない" }
         const hidden = ls.filter((q) => !inV(q)).length
+        if (quiet) return { ok: !hidden, why: hidden ? `光るラベル ${hidden} 個が図の場所に見えない` : "", stage: cur.getAttribute("data-stage") }
         const ov = (q) => (Math.max(0, Math.min(bub.right, q.right) - Math.max(bub.left, q.left)) * Math.max(0, Math.min(bub.bottom, q.bottom) - Math.max(bub.top, q.top))) / (q.width * q.height)
         const cover = Math.max(0, ...[...cur.querySelectorAll(".react-flow__node-comp")].map((n) => ov(n.getBoundingClientRect())))
         const why = hidden ? `光るラベル ${hidden} 個が図の場所に見えない` : !inV(bub) ? "吹き出しが図の場所に見えない" : cover > 0.2 ? `吹き出しが部品の ${Math.round(cover * 100)}% を隠す` : ""
