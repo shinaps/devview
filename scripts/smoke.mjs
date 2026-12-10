@@ -2243,13 +2243,17 @@ const checkArch = async ([file, width], shared) => {
     const out = []
     for (const f of m.querySelectorAll(".react-flow")) {
       const tags = [...f.querySelectorAll(".react-flow__node-comp :is([data-slot=badge], [data-provider])")].map((e) => ({ t: e.textContent, ref: e.closest("[data-ref]")?.getAttribute("data-ref"), r: e.getBoundingClientRect() }))
+      // 本文の図は縮図なので、矢じりも画面の上の縮め具合(k)で小さくなる。矢じりの長さと幅は k を掛けて見る
+      const one = f.querySelector(".react-flow__node-comp")
+      const k = one ? one.getBoundingClientRect().width / one.offsetWidth : 1
       for (const path of f.querySelectorAll(".react-flow__edge-path")) {
         const mx = path.getScreenCTM()
         const len = path.getTotalLength()
-        // 矢じりの長さ(線の端から 12px)の間の点が、札の矩形に入るか。矢じりは線より幅があるので、札の周り 4px までを札とみる
+        // 矢じりの長さ(線の端から 12px)の間の点が、札の矩形に入るか。矢じりは線より幅があるので、札の周り 4px までを札とみる。
+        // getTotalLength と点は図の中の座標なので長さはそのまま、札の周りは画面の上なので k を掛ける
         for (const d of [0, 3, 6, 9, 12].flatMap((x) => [x, len - x]).filter((x) => x >= 0 && x <= len)) {
           const p = path.getPointAtLength(d).matrixTransform(mx)
-          const hit = tags.find(({ r }) => p.x > r.left - 4 && p.x < r.right + 4 && p.y > r.top - 4 && p.y < r.bottom + 4)
+          const hit = tags.find(({ r }) => p.x > r.left - 4 * k && p.x < r.right + 4 * k && p.y > r.top - 4 * k && p.y < r.bottom + 4 * k)
           if (hit) {
             out.push(`${hit.ref} の「${hit.t}」の札に線の端が刺さる`)
             break
@@ -2659,6 +2663,9 @@ const checkOrient = async () => {
   await page.goto(base + "hub.html")
   const arch = page.locator('main [data-block="arch"]').first()
   await arch.locator(".react-flow__node-comp").first().waitFor({ timeout: 10000 }).catch(() => {})
+  // 文書の中の図(縮図)の配置。大きく見る画面で向きを選んでも変わらない
+  await until(() => arch.evaluate((a) => !a.querySelector(".react-flow.invisible")), 5000)
+  const inline0 = await arch.evaluate((a) => a.querySelector("[data-layout]").dataset.layout)
   // 長い線のラベルの写し(data-head)は、線の集まる部品(6本以上)のそばには置かない(写しが並ぶと線の本数が倍に見える)
   await until(() => arch.evaluate((a) => !a.querySelector(".react-flow.invisible")), 5000)
   const hubSpec = JSON.parse(readFileSync(join(dir, "hub-lines.json"), "utf8"))
@@ -2756,9 +2763,9 @@ const checkOrient = async () => {
   const again = await read()
   if (again.layout !== "RIGHT" || again.pressed !== "right") fail("読み込み直すと、選んだ横の向きを忘れる")
   await page.keyboard.press("Escape")
-  // 文書の中の図は縦のまま
+  // 文書の中の図は、向きを選ぶ前の配置のまま
   const inline = await arch.evaluate((a) => a.querySelector("[data-layout]").dataset.layout)
-  if (inline === "RIGHT") fail("横を選んだあと、文書の中の図まで横になる")
+  if (inline !== inline0) fail(`横を選んだあと、文書の中の図の配置が変わる(${inline0} → ${inline})`)
   // 手順図: 横で次へを進めると、いまの手順のラベルが枠の中に来る(右の外の手順へは横に送る)
   await page.goto(base + "sso.html")
   const flow = page.locator("main [data-block]:has([data-flow-steps])").first()
@@ -2982,10 +2989,14 @@ const checkZoomRelayout = async () => {
  * 配置は、横長の枠(1600×1000)に全体を入れたときに、選ばなかった配置(data-thumb-alts)より小さくならないものを選んでいる。
  * 押せる形(ボタンの役割・フォーカスできる・拡大のカーソル)で、本文には再生の操作・拡大縮小のボタン・横送りの端のぼかしがない。見つけたことの文の一覧を返す
  */
-const thumbFaults = (page) =>
-  page.evaluate(() => {
+/** 部品カタログで、中身がはっきり縦長(縦横の比 0.75 未満)でよい縮図(data-part-id か「部品 ID」)と理由。今はない */
+const CATALOG_TALL = []
+const thumbFaults = (page, opts = {}) =>
+  page.evaluate(({ landscape, allow }) => {
     const out = []
     const score = (w, h) => Math.min(1600 / Math.max(1, w), 1000 / Math.max(1, h))
+    // 選ぶ形の縦横の比の下限(lib/fit の LANDSCAPE_RATIO): はっきり縦長でない
+    const wideEnough = (w, h) => w >= h * 0.75
     const ts = [...document.querySelectorAll("main [data-thumb]")].filter((t) => t.offsetWidth)
     if (!ts.length) out.push("本文に図の縮図がない")
     for (const t of ts) {
@@ -3000,10 +3011,15 @@ const thumbFaults = (page) =>
       if (v.width / layer.offsetWidth > 1.001) out.push(`${name}: 縮図が等倍より大きい`)
       if (f.height > Math.min(f.width * 0.7, innerHeight * 0.6) + 2) out.push(`${name}: 縮図が高さの上限を超える(${Math.round(f.height)}px)`)
       const [, , w, h] = t.querySelector("[data-capture-box]").dataset.captureBox.split(" ").map(Number)
+      // はっきり縦長でない(縦横の比 0.75 以上の)配置があればそれを選び、そのうちで横長の枠にいちばん大きく入るもの
       for (const a of (t.dataset.thumbAlts ?? "").split(";").filter(Boolean)) {
         const [aw, ah] = a.split(" ").map(Number)
-        if (score(aw, ah) > score(w, h) * 1.001) out.push(`${name}: 横長の枠により大きく入る配置(${aw}×${ah})があるのに ${Math.round(w)}×${Math.round(h)} を選んだ`)
+        if (wideEnough(aw, ah) && !wideEnough(w, h)) out.push(`${name}: 縦横の比 0.75 以上の配置(${aw}×${ah})があるのに縦長の ${Math.round(w)}×${Math.round(h)} を選んだ`)
+        else if (wideEnough(aw, ah) === wideEnough(w, h) && score(aw, ah) > score(w, h) * 1.001) out.push(`${name}: 横長の枠により大きく入る配置(${aw}×${ah})があるのに ${Math.round(w)}×${Math.round(h)} を選んだ`)
       }
+      // 部品カタログでは、線でつながる図はどれも中身が横長(許可リストの図を除く)
+      const key = t.closest("[data-part-id]")?.dataset.partId ?? name
+      if (landscape && !wideEnough(w, h) && !allow.includes(key)) out.push(`${name}: 縮図の中身が縦長(${Math.round(w)}×${Math.round(h)})`)
       if (!t.matches('[role="button"][tabindex="0"]') || getComputedStyle(t).cursor !== "zoom-in") out.push(`${name}: 縮図が押せる形になっていない`)
       // 縮図の中で選べるのは、それぞれの動きを持つリンク・ボタン・影響の札だけ(ほかは選んでも Enter で開かない)。説明の「?」の形も出さない(吹き出しは大きく見る画面だけ)
       const stops = [...t.querySelectorAll('[tabindex]:not([tabindex^="-"])')].filter((e) => !e.matches("a, button, [data-impacts], [data-impacts] *"))
@@ -3014,7 +3030,7 @@ const thumbFaults = (page) =>
     if (document.querySelector('main [aria-label="キャンバス操作"]')) out.push("本文に図の拡大縮小のボタンがある")
     if (document.querySelector('main [data-edge="left"], main [data-edge="right"]')) out.push("本文の図に横送りの端のぼかしがある")
     return out
-  })
+  }, { landscape: !!opts.landscape, allow: opts.allow ?? [] })
 
 const checkLayout = async (shared) => {
   const ctx = shared ? null : await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" })
@@ -3084,7 +3100,9 @@ const checkLayout = async (shared) => {
   failures.push(...plainness.map((f) => `[layout] ${f}`))
   // 本文の図は縮図: 列からはみ出さず全体が見え、横長の枠に大きく入る配置で、押すと(Enter でも)大きく見る画面で開く
   await until(() => page.evaluate(() => document.querySelectorAll("main [data-thumb]").length > 0 && !document.querySelector("main [data-capture-busy], main .react-flow.invisible")), 8000)
-  failures.push(...(await thumbFaults(page)).map((f) => `[layout] ${f}`))
+  // 部品カタログの線でつながる図(構成図・手順図・ストーリー・状態遷移図・クラス図・ER 図)は、どれも中身がはっきり縦長でない(縦横の比 0.75 以上)形に組まれる。
+  // そう組めない図は理由を添えて CATALOG_TALL に足す(今はない)
+  failures.push(...(await thumbFaults(page, { landscape: true, allow: CATALOG_TALL })).map((f) => `[layout] ${f}`))
   const thumb = page.locator('main [data-block="arch"] [data-thumb]').first()
   if (await thumb.count()) {
     await thumb.scrollIntoViewIfNeeded()
@@ -3772,7 +3790,8 @@ const checkGateway = async (width) => {
       const dir = f.closest("[data-layout]")?.getAttribute("data-layout")
       const at = (id) => f.querySelector(`.react-flow__node-comp [data-ref="${id}"]`)?.getBoundingClientRect()
       const [m, g] = [at("merchant"), at("gateway")]
-      return { where, dir, ok: !!m && !!g && (dir === "RIGHT" ? m.left < g.left : m.top < g.top) }
+      // COLS(ゾーンごとの塊を縦に組んで横に並べる)では、前の塊は左、同じ塊の中では上
+      return { where, dir, ok: !!m && !!g && (dir === "RIGHT" ? m.left < g.left : dir === "COLS" ? m.right <= g.left || m.top < g.top : m.top < g.top) }
     })
     return {
       e1Chips: e1?.querySelectorAll("[data-chain] .rounded-md").length ?? 0,
@@ -6171,8 +6190,8 @@ const checkCapture = async () => {
     if (got.w < 2 * want.w - 4) fail(`${k}: 幅が本文の部品の2倍より狭い(${got.w}px、期待 ${2 * want.w}px 以上)`)
     if (!want.boxed && got.h < 2 * want.h - 4) fail(`${k}: 高さが部品の2倍より低い(${got.h}px、期待 ${2 * want.h}px 以上)`)
     if (k === "arch") {
-      // 構成図は、本文の列の縦に流す配置ではなく、16:10 の枠に入る横長の配置で写る
-      if (got.h > got.w) fail(`構成図の画像が縦長のまま(${got.w}×${got.h})。16:10 に入る配置で描いていない`)
+      // 構成図は、本文の列の縦に流す配置ではなく、16:10 の枠に大きく入る、はっきり縦長でない(縦横の比 0.75 以上の)配置で写る
+      if (got.w < got.h * 0.75) fail(`構成図の画像が縦長のまま(${got.w}×${got.h})。16:10 に入る配置で描いていない`)
       // 図の部品にマウスを載せて強調していても、強調のない画像になる(撮ったものと同じ中身)
       const i = await part.evaluate((p) => [...document.querySelectorAll("main article [data-figure-part]")].indexOf(p))
       await part.locator(".react-flow__node-comp").first().hover()

@@ -10,7 +10,7 @@ import { pathToFileURL } from "node:url"
  */
 export type ImageOpts = { target?: string; out?: string; all: boolean; dark: boolean; orient: Orient; log: (s: string) => void; warn: (s: string) => void }
 
-/** 図の向き。auto は 16:10 に大きく収まるほう、down は本文と同じ縦に流す配置、right は横に流す配置(ビューアの CaptureOrient と同じ) */
+/** 図の向き。auto は本文の縮図と同じ組み方(中身の縦横の比が 0.75 以上で 16:10 に最も大きく収まるもの)、down は本文と同じ縦に流す配置、right は横に流す配置(ビューアの CaptureOrient と同じ) */
 export type Orient = "auto" | "down" | "right"
 export const isOrient = (s: string): s is Orient => s === "auto" || s === "down" || s === "right"
 
