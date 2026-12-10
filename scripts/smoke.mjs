@@ -5221,7 +5221,25 @@ const checkBoxDiagrams = async ([width, scheme]) => {
         const extra = len - Math.abs(ps[ps.length - 1].x - ps[0].x) - Math.abs(ps[ps.length - 1].y - ps[0].y)
         if (extra > 560) detour.push(`${e.from}→${e.to}(${Math.round(extra)}px)`)
       }
-      return { scale, wide: view.offsetWidth * scale > frame.width + 1, overlap, outside, escaped, loose, cross, detour, edges: edges.map(({ pts, ...e }) => e) }
+      // 囲みの中も含めた線全体の回り込みと、別の線と束になって並ぶ所(クラス図で確かめる)。束は、同じ向きの別の線の区間が 1rem 以内の間隔で
+      // 5rem より長く重なる所(ELK は並ぶ線を 0.75rem 空けて引く)
+      const whole = edges.map((e) => {
+        const len = e.pts.slice(1).reduce((d, p, i) => d + Math.abs(p.x - e.pts[i].x) + Math.abs(p.y - e.pts[i].y), 0)
+        const [a, b] = [e.pts[0], e.pts[e.pts.length - 1]]
+        return { name: `${e.from}→${e.to}`, extra: e.pts.length ? len - Math.abs(b.x - a.x) - Math.abs(b.y - a.y) : 0 }
+      })
+      const segs = edges.flatMap((e, k) => e.pts.slice(1).map((p, i) => ({ k, a: e.pts[i], b: p })))
+      const bundles = []
+      for (const s of segs) for (const t of segs) {
+        if (s.k >= t.k) continue
+        const v = Math.abs(s.a.x - s.b.x) < 0.5
+        if (v !== Math.abs(t.a.x - t.b.x) < 0.5) continue
+        const [p, q] = v ? ["x", "y"] : ["y", "x"]
+        if (Math.abs(s.a[p] - t.a[p]) > 16) continue
+        const ov = Math.min(Math.max(s.a[q], s.b[q]), Math.max(t.a[q], t.b[q])) - Math.max(Math.min(s.a[q], s.b[q]), Math.min(t.a[q], t.b[q]))
+        if (ov > 80) bundles.push(`${whole[s.k].name}|${whole[t.k].name}`)
+      }
+      return { scale, wide: view.offsetWidth * scale > frame.width + 1, overlap, outside, escaped, loose, cross, detour, whole, bundles, edges: edges.map(({ pts, ...e }) => e) }
     }, id)
     if (r.scale !== 1) fail(`${id} が最初から縮めて出る(scale ${r.scale})`)
     if (r.wide) fail(`${id} が列の幅をはみ出す`)
@@ -5232,6 +5250,13 @@ const checkBoxDiagrams = async ([width, scheme]) => {
     if (r.cross.length) fail(`${id} の線が途中の箱を横切る: ${r.cross.slice(0, 3).join(", ")}`)
     if (r.detour.length) fail(`${id} の線が回り込む: ${r.detour.slice(0, 3).join(", ")}`)
     if (id === "order-domain") {
+      // クラス図は、囲みの中も含めた線全体の回り込み(端どうしを縦横にまっすぐ結ぶより長い分)を 25rem までにし、線どうしを束にしない。
+      // 相手との距離に比べた割合ではなく長さで見るのは、狭い列(800)では部品を2段に積み、2段目の部品への近い線が1段目の部品の脇を回る分
+      // (〜20rem、距離の8割ほど)が残るため。集約ルートから囲みの縁を伝って遠くの箱へ回り込む線(〜28rem 以上)を捕まえる。
+      // 進む向きに沿って囲みの外側を長く下る線(狭い列で、ルートの左右から下の箱へ向かう線)は回り込みが小さく、ここでは捕まえない
+      const far = r.whole.filter((e) => e.extra > 400).map((e) => `${e.name}(${Math.round(e.extra)}px)`)
+      if (far.length) fail(`${id} の線が回り込む: ${far.slice(0, 3).join(", ")}`)
+      if (r.bundles.length) fail(`${id} の線が束になって並ぶ: ${r.bundles.slice(0, 3).join(", ")}`)
       const want = { inherits: ["end", "triangle"], implements: ["end", "triangle"], composition: ["start", "diamond-filled"], aggregation: ["start", "diamond"] }
       for (const e of r.edges) {
         const w = want[e.kind]

@@ -12,13 +12,13 @@ import { sectionPoints } from "./path"
  */
 const elk = new ELK()
 
-/** ports: 箱の縁の決まった位置から線を出す(集約の囲みの下の辺の、左右の通り道の位置)。線の fromPort・toPort で指す */
-export type GNode = { id: string; w: number; h: number; group?: string; layer?: "first" | "last"; ports?: { id: string; side: "SOUTH" | "NORTH"; x: number; y: number }[] }
+/** ports: 箱の縁の決まった位置から線を出す(集約の囲みの縁の、ルートの前の位置)。線の fromPort・toPort で指す */
+export type GNode = { id: string; w: number; h: number; group?: string; layer?: "first" | "last"; ports?: { id: string; side: "SOUTH" | "NORTH" | "WEST" | "EAST"; x: number; y: number }[] }
 /**
  * root を書いた囲み(集約の境界)は、囲みの外とつながる線がどれもその箱に入るなら、中を別に並べて、外からは1つの箱として並べる
- * (layoutGraph の説明)。書かなければ、中の箱を囲みの外の箱と一緒に並べる
+ * (sealedLayout の説明)。書かなければ、中の箱を囲みの外の箱と一緒に並べる。label は囲みの左上の見出しの右端(線を見出しに重ねない)
  */
-export type GGroup = { id: string; top: number; root?: string }
+export type GGroup = { id: string; top: number; root?: string; label?: number }
 /** at は書いた向きでの位置(tail は from の端、head は to の端)。flip は層を決めるときだけ向きを逆にする(親を上に置くためなど) */
 export type GLabel = { text: string; w: number; h: number; at: "center" | "head" | "tail" }
 export type GEdge = { id: string; from: string; to: string; flip?: boolean; labels?: GLabel[]; fromPort?: string; toPort?: string }
@@ -28,6 +28,8 @@ export type GLaid = { width: number; height: number; nodes: Map<string, Rect>; g
 const PAD = rem(0.5)
 /** 囲みの内側の余白 */
 const GROUP_PAD = rem(1)
+/** 同じ段の箱の間(ELK の spacing.nodeNode) */
+const NODE_GAP = rem(1.5)
 
 /**
  * 列の幅に入る配置を探す。縦に流すときは、1段に並べる箱の数(layerBound)を、箱の幅のめやすから決めた数から1つずつ減らして試し、
@@ -45,138 +47,277 @@ export async function layoutGraph(nodes: GNode[], groups: GGroup[], edges: GEdge
   return sealedLayout(nodes, groups, edges, aim, sealed)
 }
 
-/** 集約の囲みの中で、外とつながる線を通す縦の通り道の間隔 */
-const LANE = rem(0.75)
+/** 囲みの縁で、ルートへ入る線どうしの間と、ルートの角から離す分 */
+const PORT_GAP = rem(1)
 
 /**
  * 根のある囲み(集約)を、中と外に分けて並べる。囲みの中の箱を外の箱と一緒に並べると、外の箱へ向かう線が囲みの中の部品の脇を通って
- * 長く回り込み、ほかの線と交差する。そこで囲みの中だけを先に並べて1つの箱の大きさにする。中はルートを一番上に置き(上から読むと、
- * 集約の入口のルートが先に来る)、部品はその下に並べる。外の箱とつながる線は、ルートの横から出て、囲みの左右の内側の通り道を下り、
- * 囲みの下の辺から出る(中の部品の脇を通らず、外の箱は囲みの下に並ぶ)。左右のどちらを通すかは、一度並べて相手の箱が囲みのどちら側に
- * 来たかで決めて並べ直す。同じ側の線は、外の相手ほど外側の通り道を通り、ルートの高い所に入れて交差させない
+ * 長く回り込み、ほかの線と交差する。そこで囲みの中だけを先に並べて1つの箱にし、外の箱と並べる。
+ *
+ * 外とつながる線は、どれもルートの縁から囲みの縁へまっすぐ抜ける(囲みの縁に沿って走らせない)。そのためルートの、外の箱へ向く辺と
+ * 囲みの縁のあいだを空けておく。横に流すときは、外の箱は左右の段に来るので、中はルートを上・部品を下に並べる(ルートの左右が縁に面する)。
+ * 縦に流すときは、外の箱は上下の段に来る。上だけならルートを上・部品を下に並べ、下にも来るならルートを左・部品を右に並べる(ルートの
+ * 上下が縁に面する)。左右に並べた囲みが列の幅に入らなければ(狭い列)、ルートを上・部品を下に並べ、下の箱への線はルートの左右の辺から
+ * 出して部品の脇を通す(囲みの下の縁から出すと部品を横切る。下の箱をどれも上に回すと上の段が何段にも積まれ、線が段の間を長く走る)。
+ *
+ * 外の箱が、囲みへの線のほかに何ともつながらないなら、線の向きによらず囲みの前(上・左)に置く。関係の多い集約ルートの周りで、
+ * 1本だけでつながる箱(列挙型・別の集約など)が後ろの段に回り、継承の木などと一緒に下に積まれて線が長くなるのを防ぐ
+ * (前に置けばルートの縁から1段で届く)。
+ *
+ * 関係のいちばん多い囲み(集約ルート)に1本だけでつながる塊(継承の木・列挙型・別の集約など)は、塊ごとに先に並べて1つの箱にし、
+ * 線の届く箱の縁から出す。外の段に並ぶ箱が少なくなり、ELK がどの塊も囲みの縁の点の正面に置ける(箱を1つずつ並べると、
+ * 塊の中の箱どうしが同じ段で押し合い、塊がルートの正面からずれて線が曲がる)。線の届く箱の、囲みに向く辺が塊の中の箱でふさがれていれば
+ * (囲みの上に置いた継承の木の親など)、その箱の横の辺から出す。
  */
 async function sealedLayout(nodes: GNode[], groups: GGroup[], edges: GEdge[], aim: Aim, sealed: GGroup[]): Promise<GLaid> {
+  const down = aim.dir === "DOWN"
+  const room = aim.width - 48
   const sealedOf = new Map<string, GGroup>()
   for (const g of sealed) for (const n of nodes) if (n.group === g.id) sealedOf.set(n.id, g)
-  const inner = new Map<string, GLaid>()
-  const layInner = async (g: GGroup, width: number) => {
+  const enclosure = (id: string) => (sealedOf.has(id) ? `sealed:${sealedOf.get(id)!.id}` : id)
+  const links = edges.filter((e) => enclosure(e.from) !== enclosure(e.to))
+  const degree = new Map<string, number>()
+  for (const e of links) for (const u of [enclosure(e.from), enclosure(e.to)]) degree.set(u, (degree.get(u) ?? 0) + 1)
+
+  // 囲みの中の並べ方。stack はルートを上・部品を下、beside はルートを左・部品を右
+  const width = aim.width - 2 * GROUP_PAD
+  const insides = (g: GGroup) => {
     const ns = nodes.filter((n) => n.group === g.id).map((n) => ({ ...n, group: undefined, layer: n.id === g.root ? ("first" as const) : undefined }))
-    // ルートにつながる線は、どれもルートを層の元(上)にする(一番上の段に置く制約と食い違わないように)
-    const es = edges
-      .filter((e) => sealedOf.get(e.from) === g && sealedOf.get(e.to) === g)
-      .map((e) => ((e.flip ? e.from : e.to) === g.root ? { ...e, flip: !e.flip } : e))
-    // 中の箱は左に寄せて詰めるだけにする(線をまっすぐ通す置き方では、ルートから出る線ごとに部品が階段に並んで背が伸びる)
-    inner.set(g.id, await fitLayout(ns, [], es, { ...aim, width }, ["SIMPLE"]))
+    // ルートにつながる線は、どれもルートを層の元にする(先頭の段に置く制約と食い違わないように)
+    const es = edges.filter((e) => sealedOf.get(e.from) === g && sealedOf.get(e.to) === g).map((e) => ((e.flip ? e.from : e.to) === g.root ? { ...e, flip: !e.flip } : e))
+    return { ns, es }
   }
-  for (const g of sealed) await layInner(g, aim.width - 2 * GROUP_PAD - 2 * LANE)
-  const end = (id: string) => (sealedOf.has(id) ? `sealed:${sealedOf.get(id)!.id}` : id)
-  const crossing = edges.filter((e) => !(sealedOf.has(e.from) && sealedOf.get(e.from) === sealedOf.get(e.to)) && (sealedOf.has(e.from) || sealedOf.has(e.to)))
-  type Lane = { side: "W" | "E" | "N"; k: number }
-  /** 囲みごとの左右の通り道の数と、左右の内側の余白 */
-  const pads = (g: GGroup, lanes: Map<string, Lane>) => {
-    const n = (side: Lane["side"]) => crossing.flatMap((e) => (["from", "to"] as const).filter((k) => sealedOf.get(e[k]) === g && lanes.get(`${e.id}:${k}`)?.side === side)).length
-    const w = n("W"), e = n("E")
-    return { w, e, left: Math.max(GROUP_PAD, rem(0.5) + w * LANE), right: Math.max(GROUP_PAD, rem(0.5) + e * LANE) }
+  // 上下に並べる中の箱は左に寄せて詰めるだけにする(線をまっすぐ通す置き方では、ルートから出る線ごとに部品が階段に並んで背が伸びる)
+  const stack = (g: GGroup) => fitLayout(insides(g).ns, [], insides(g).es, { ...aim, dir: "DOWN", width }, ["SIMPLE"])
+  const beside = (g: GGroup) => fitLayout(insides(g).ns, [], insides(g).es, { ...aim, dir: "RIGHT", width })
+  const fitsRoom = (L: GLaid) => L.width + 2 * GROUP_PAD <= room
+
+  // 線の向き(層で前の端が上・左)。1本だけでつながる外の箱は囲みの前に置く
+  const sourceOf = (e: GEdge) => (e.flip ? e.to : e.from)
+  const targetOf = (e: GEdge) => (e.flip ? e.from : e.to)
+  const oriented = new Map(
+    edges.map((e) => {
+      const [s, t] = [sourceOf(e), targetOf(e)]
+      const single = (sealedOf.has(s) || sealedOf.has(t)) && degree.get(enclosure(t)) === 1 && degree.get(enclosure(s))! > 1
+      return [e.id, single ? { ...e, flip: !e.flip } : e]
+    }),
+  )
+  const inner = new Map<string, GLaid>()
+  const lateral = new Map<string, "WEST" | "EAST">()
+  for (const g of sealed) {
+    const u = `sealed:${g.id}`
+    const outward = links.filter((e) => enclosure(sourceOf(oriented.get(e.id)!)) === u)
+    if (!down || !outward.length || insides(g).ns.length < 2) continue
+    const L = await beside(g)
+    if (fitsRoom(L)) inner.set(g.id, L)
+    // 左右に交互に振り分け、片側の脇を何本も並んで通らないようにする
+    else outward.forEach((e, i) => lateral.set(e.id, i % 2 ? "EAST" : "WEST"))
   }
-  const geometry = (g: GGroup, lanes: Map<string, Lane>) => {
+  const source = (e: GEdge) => (oriented.get(e.id)!.flip ? "to" : "from")
+
+  type Side = GNode["ports"] extends (infer P)[] | undefined ? P extends { side: infer S } ? S : never : never
+  const facing = (after: boolean): Side => (down ? (after ? "SOUTH" : "NORTH") : after ? "EAST" : "WEST")
+  // 関係のいちばん多い囲みと、そこへ1本だけでつながる塊
+  const hub = sealed.map((g) => `sealed:${g.id}`).reduce<string | undefined>((a, u) => ((degree.get(u) ?? 0) > (a ? degree.get(a)! : 1) ? u : a), undefined)
+  const unitOf = new Map(nodes.map((n) => [n.id, enclosure(n.id)]))
+  const blocks = new Map<string, { anchor: string; laid: GLaid; side: Side }>()
+  if (hub) {
+    const seen = new Set([hub])
+    for (const start of new Set(unitOf.values())) {
+      if (seen.has(start)) continue
+      const comp = new Set([start])
+      for (const u of comp) for (const e of links) for (const [a, b] of [[e.from, e.to], [e.to, e.from]]) if (enclosure(a) === u && enclosure(b) !== hub) comp.add(enclosure(b))
+      comp.forEach((u) => seen.add(u))
+      const toHub = links.filter((e) => [e.from, e.to].some((x) => enclosure(x) === hub) && [e.from, e.to].some((x) => comp.has(enclosure(x))))
+      if (toHub.length !== 1) continue
+      const edge = toHub[0]
+      const anchor = comp.has(enclosure(edge.from)) ? edge.from : edge.to
+      const ids = new Set(nodes.filter((n) => comp.has(enclosure(n.id))).map((n) => n.id))
+      const laid = await layoutGraph(
+        nodes.filter((n) => ids.has(n.id)),
+        groups.filter((g) => nodes.some((n) => n.group === g.id && ids.has(n.id))),
+        edges.filter((e) => ids.has(e.from) && ids.has(e.to)),
+        aim,
+      )
+      // 線の届く箱(別の集約ならその囲み)から塊の縁までにほかの箱がない辺から出す。囲みに向く辺、だめなら横の辺。どれもだめなら1つの箱にしない
+      const g = sealedOf.get(anchor)
+      const A = (g && laid.groups.get(g.id)) || laid.nodes.get(anchor)!
+      const free = (s: Side) =>
+        ![...laid.nodes].some(([id, r]) => {
+          if (id === anchor) return false
+          const across = s === "NORTH" || s === "SOUTH" ? r.x < A.x + A.w && A.x < r.x + r.w : r.y < A.y + A.h && A.y < r.y + r.h
+          return across && (s === "NORTH" ? r.y < A.y : s === "SOUTH" ? r.y + r.h > A.y + A.h : s === "WEST" ? r.x < A.x : r.x + r.w > A.x + A.w)
+        })
+      const front = facing(source(edge) === (edge.from === anchor ? "from" : "to"))
+      const mid = (r: Rect) => (down ? r.x + r.w / 2 : r.y + r.h / 2)
+      const toward: Side[] = down ? (mid(A) < laid.width / 2 ? ["WEST", "EAST"] : ["EAST", "WEST"]) : mid(A) < laid.height / 2 ? ["NORTH", "SOUTH"] : ["SOUTH", "NORTH"]
+      const side = [front, ...toward].find(free)
+      if (!side) continue
+      const id = `block:${start}`
+      blocks.set(id, { anchor, laid, side })
+      ids.forEach((n) => unitOf.set(n, id))
+    }
+  }
+  const unit = (id: string) => unitOf.get(id)!
+  const boxed = (id: string) => unit(id) !== id
+  const crossing = edges.filter((e) => unit(e.from) !== unit(e.to) && (boxed(e.from) || boxed(e.to))).map((e) => oriented.get(e.id)!)
+  /** 囲み・塊の縁から出る線の端。other は相手の端の箱 */
+  type End = { key: string; unit: string; other: string; side: Side }
+  // 層で前の端(線の元)は後ろの辺(下・右)から、後の端は前の辺(上・左)から出る
+  const ends: End[] = crossing.flatMap((e) =>
+    (["from", "to"] as const)
+      .filter((k) => boxed(e[k]))
+      .map((k) => ({ key: `${e.id}:${k}`, unit: unit(e[k]), other: k === "from" ? e.to : e.from, side: blocks.get(unit(e[k]))?.side ?? ((sealedOf.has(e[k]) && lateral.get(e.id)) || facing(source(e) === k)) })),
+  )
+
+  for (const g of sealed) if (unit(g.root!) === `sealed:${g.id}` && !inner.has(g.id)) inner.set(g.id, await stack(g))
+  const own = sealed.filter((g) => unit(g.root!) === `sealed:${g.id}`)
+  const compound = () => fitLayout(nodes, groups, edges, aim)
+  const size = (g: GGroup) => {
     const L = inner.get(g.id)!
-    const p = pads(g, lanes)
     const R = L.nodes.get(g.root!)!
-    const w = L.width - 2 * PAD + p.left + p.right
-    const h = L.height - 2 * PAD + g.top + GROUP_PAD
-    // 通り道 k(0 が内側)の x と、ルートに入る高さ(囲みの左上から)
-    const north = crossing.filter((e) => (["from", "to"] as const).some((k) => sealedOf.get(e[k]) === g && lanes.get(`${e.id}:${k}`)?.side === "N")).length
-    const laneX = (l: Lane) => (l.side === "N" ? p.left - PAD + R.x + R.w / 2 + (l.k - (north - 1) / 2) * LANE : l.side === "W" ? p.left - rem(0.5) - l.k * LANE + LANE / 2 : w - p.right + rem(0.5) + l.k * LANE - LANE / 2)
-    const count = (l: Lane) => (l.side === "W" ? p.w : p.e)
-    const laneY = (l: Lane) => R.y - PAD + g.top + R.h / 2 + ((count(l) - 1) / 2 - l.k) * Math.min(LANE, (R.h - rem(1)) / Math.max(1, count(l)))
-    return { w, h, left: p.left, laneX, laneY }
+    const ox = GROUP_PAD - PAD, oy = g.top - PAD
+    return { w: L.width - 2 * PAD + 2 * GROUP_PAD, h: L.height - 2 * PAD + g.top + GROUP_PAD, ox, oy, root: { ...R, x: R.x + ox, y: R.y + oy } }
   }
-  const arrange = (lanes?: Map<string, Lane>) => {
-    const outerNodes: GNode[] = [
-      ...nodes.filter((n) => !sealedOf.has(n.id)),
-      ...sealed.map((g) => {
-        if (!lanes) {
-          const L = inner.get(g.id)!
-          return { id: `sealed:${g.id}`, w: L.width - 2 * PAD + 2 * GROUP_PAD, h: L.height - 2 * PAD + g.top + GROUP_PAD }
-        }
-        const G = geometry(g, lanes)
-        const ports = crossing.flatMap((e) =>
-          (["from", "to"] as const)
-            .filter((k) => sealedOf.get(e[k]) === g)
-            .map((k) => {
-              const l = lanes.get(`${e.id}:${k}`)!
-              return { id: `${e.id}:${k}`, side: l.side === "N" ? ("NORTH" as const) : ("SOUTH" as const), x: G.laneX(l), y: l.side === "N" ? 0 : G.h }
-            }),
-        )
-        return { id: `sealed:${g.id}`, w: G.w, h: G.h, ports }
+  // 囲みが単独で列の幅を超えるなら、中と外を一緒に並べる
+  if (down && own.some((g) => size(g).w + 2 * PAD > room)) return compound()
+  /** 一度並べた配置での、箱の真ん中(縦に流すときは横の位置、横に流すときは縦の位置) */
+  const centerIn = (first: GLaid, id: string) => {
+    const u = unit(id)
+    const U = first.nodes.get(u)!
+    const b = blocks.get(u)
+    const g = sealedOf.get(id)
+    const r = b ? b.laid.nodes.get(id)! : g && u === `sealed:${g.id}` ? size(g).root : undefined
+    const at = r ? { x: U.x + r.x - (b ? PAD : 0), y: U.y + r.y - (b ? PAD : 0), w: r.w, h: r.h } : U
+    return down ? at.x + at.w / 2 : at.y + at.h / 2
+  }
+  /**
+   * 囲みの縁の、線の出る点(囲みの左上から)。置き方は辺ごとに2通り: 一度並べた配置で相手の箱が来た位置の正面(並べ直しても箱はほぼ
+   * 同じ所に来るので線がまっすぐになる)と、相手の箱を来た順に間を空けて詰めた並びをルートの真ん中に寄せたときの、線の届く箱の正面
+   * (相手の箱が小さければ、どれもルートの正面に並べられる)。packed[0] が前の辺、packed[1] が後ろの辺。どちらがよいかは並べて比べる。
+   * ルートの幅(横に流すときは高さ)に入らない点は縁に寄せ、同じ辺の点どうしは PORT_GAP より近づけない
+   */
+  const portsOf = (g: GGroup, first: GLaid, packed: boolean[]) => {
+    const S = size(g)
+    const R = S.root
+    const G = first.nodes.get(`sealed:${g.id}`)!
+    return [false, true].flatMap((after) => {
+      const at = (r: Rect) => (down ? r.x : r.y)
+      const xs = ends
+        .filter((x) => x.unit === `sealed:${g.id}` && x.side === facing(after))
+        .map((x) => {
+          const U = first.nodes.get(unit(x.other))!
+          const c = centerIn(first, x.other)
+          return { x, c: c - at(G), off: c - at(U), w: down ? U.w : U.h }
+        })
+        .sort((a, b) => a.c - b.c)
+      // 縦に流すとき、上の辺の点は囲みの見出し(集約の名前)を避ける
+      const lo = down ? Math.max(R.x, after ? 0 : (g.label ?? 0)) + PORT_GAP : R.y + PORT_GAP
+      const hi = Math.max(lo, (down ? R.x + R.w : R.y + R.h) - PORT_GAP)
+      if (packed[Number(after)] && xs.length) {
+        // 相手の箱を詰めて並べたときの、線の届く箱の真ん中。同じ相手への2本目からは、相手の箱の中で間を空ける
+        let left = 0
+        xs.forEach((x, i) => {
+          if (i && unit(xs[i - 1].x.other) === unit(x.x.other)) return void (x.c = xs[i - 1].c + PORT_GAP)
+          if (i) left += xs[i - 1].w + NODE_GAP
+          x.c = left + x.off
+        })
+        const row = left + xs[xs.length - 1].w
+        const span = down ? S.w : S.h
+        // 並びの真ん中をルートの真ん中に寄せる。並びが囲みの幅に入るなら囲みの幅の中に、入らなければ囲みの真ん中に置く(並びが囲みの外へ
+        // はみ出すと、図が列の幅を超える)
+        const ideal = (down ? R.x + R.w / 2 : R.y + R.h / 2) - (xs[0].c + xs[xs.length - 1].c) / 2
+        const shift = row <= span ? Math.min(Math.max(ideal, 0), span - row) : (span - row) / 2
+        xs.forEach((x) => (x.c += shift))
+      }
+      const ts = xs.map(({ c }) => Math.min(hi, Math.max(lo, c)))
+      for (let i = 1; i < ts.length; i++) ts[i] = Math.max(ts[i], ts[i - 1] + PORT_GAP)
+      for (let i = ts.length - 2; i >= 0; i--) ts[i] = Math.min(ts[i], ts[i + 1] - PORT_GAP)
+      return xs.map(({ x }, i) => ({ id: x.key, side: x.side, x: down ? ts[i] : after ? S.w : 0, y: down ? (after ? S.h : 0) : ts[i] }))
+    }).concat(
+      (["WEST", "EAST"] as const).flatMap((sd) => {
+        const xs = ends.filter((x) => x.unit === `sealed:${g.id}` && x.side === sd)
+        return xs.map((x, i) => ({ id: x.key, side: sd, x: sd === "WEST" ? 0 : S.w, y: R.y + ((i + 1) * R.h) / (xs.length + 1) }))
       }),
-    ]
-    const outerEdges = edges
-      .filter((e) => !(sealedOf.has(e.from) && sealedOf.get(e.from) === sealedOf.get(e.to)))
-      // 囲みとつながる線は、囲みを層の元(上)にする。両端とも囲みなら書いた向きのまま
-      .map((e) => ({
-        ...e,
-        from: end(e.from),
-        to: end(e.to),
-        fromPort: lanes && sealedOf.has(e.from) ? `${e.id}:from` : undefined,
-        toPort: lanes && sealedOf.has(e.to) ? `${e.id}:to` : undefined,
-        flip: sealedOf.has(e.from) !== sealedOf.has(e.to) ? sealedOf.has(e.to) : e.flip,
-      }))
-    return fitLayout(outerNodes, groups.filter((g) => !sealed.includes(g)), outerEdges, aim)
+    )
   }
+  /** 塊の縁の、線の届く箱の真ん中の点 */
+  const blockNode = (id: string): GNode => {
+    const { laid, anchor, side } = blocks.get(id)!
+    const w = laid.width - 2 * PAD, h = laid.height - 2 * PAD
+    const A = laid.nodes.get(anchor)!
+    const across = side === "NORTH" || side === "SOUTH"
+    const x = across ? A.x + A.w / 2 - PAD : side === "EAST" ? w : 0
+    const y = across ? (side === "SOUTH" ? h : 0) : A.y + A.h / 2 - PAD
+    return { id, w, h, ports: ends.filter((e) => e.unit === id).map((e) => ({ id: e.key, side, x, y })) }
+  }
+  const arrange = (first?: GLaid, packed: boolean[] = []) =>
+    fitLayout(
+      [
+        ...nodes.filter((n) => !boxed(n.id)),
+        ...own.map((g) => ({ id: `sealed:${g.id}`, w: size(g).w, h: size(g).h, ports: first && portsOf(g, first, packed) })),
+        ...[...blocks.keys()].map(blockNode),
+      ],
+      groups.filter((g) => nodes.some((n) => n.group === g.id && !boxed(n.id))),
+      [
+        ...edges.filter((e) => !boxed(e.from) && !boxed(e.to)),
+        ...crossing.map((e) => ({
+          ...e,
+          from: unit(e.from),
+          to: unit(e.to),
+          fromPort: boxed(e.from) && (first || blocks.has(unit(e.from))) ? `${e.id}:from` : undefined,
+          toPort: boxed(e.to) && (first || blocks.has(unit(e.to))) ? `${e.id}:to` : undefined,
+        })),
+      ],
+      aim,
+      // 囲み・塊を縁の点の正面に置くには、線をまっすぐ通す置き方が要る。BRANDES_KOEPF は NETWORK_SIMPLEX ほど横に広げずに線をそろえる
+      // (箱の少ない外の段では、NETWORK_SIMPLEX は線をそろえるために段を左右にずらして列の幅を超えやすい)
+      ["BRANDES_KOEPF", "NETWORK_SIMPLEX", "SIMPLE"],
+    )
   const first = await arrange()
-  const cx = (id: string) => { const r = first.nodes.get(end(id))!; return r.x + r.w / 2 }
-  const lanes = new Map<string, Lane>()
-  // 層の向きで囲みが線の先になる端(両端とも囲みの線の下の囲み)は、上の辺からルートへまっすぐ入れる
-  const elkTarget = (e: GEdge, k: "from" | "to") => (sealedOf.has(e.from) && sealedOf.has(e.to) && e.flip ? "from" : "to") === k && sealedOf.has(e.from) && sealedOf.has(e.to)
-  for (const g of sealed) {
-    const ends = crossing.flatMap((e) => (["from", "to"] as const).filter((k) => sealedOf.get(e[k]) === g).map((k) => ({ key: `${e.id}:${k}`, x: cx(k === "from" ? e.to : e.from), top: elkTarget(e, k) })))
-    const mid = cx(g.root!)
-    ends.filter((x) => x.top).sort((a, b) => a.x - b.x).forEach((x, k) => lanes.set(x.key, { side: "N", k }))
-    const west = ends.filter((x) => !x.top && x.x < mid).sort((a, b) => b.x - a.x)
-    const east = ends.filter((x) => !x.top && x.x >= mid).sort((a, b) => a.x - b.x)
-    west.forEach((x, k) => lanes.set(x.key, { side: "W", k }))
-    east.forEach((x, k) => lanes.set(x.key, { side: "E", k }))
-  }
-  // 通り道の数で囲みの左右の余白が決まったので、その分を引いた幅で中を並べ直す(通り道の分だけ囲みが列の幅をはみ出さないように)
-  for (const g of sealed) {
-    const p = pads(g, lanes)
-    await layInner(g, aim.width - p.left - p.right)
-  }
-  const outer = await arrange(lanes)
+  const tries = await Promise.all([[false, false], [true, false], [false, true], [true, true]].map((packed) => arrange(first, packed)))
+  const fits = tries.filter((l) => l.width <= room)
+  const outer = (fits.length ? fits : tries).reduce((a, b) => (cost(b) < cost(a) ? b : a))
   const nodesOut = new Map(outer.nodes)
   const groupsOut = new Map(outer.groups)
   const edgesOut = new Map(outer.edges)
-  for (const g of sealed) {
+  const put = (L: GLaid, ox: number, oy: number) => {
+    const move = (p: Pt) => ({ x: p.x + ox, y: p.y + oy })
+    for (const [id, r] of L.nodes) nodesOut.set(id, { ...r, ...move(r) })
+    for (const [id, r] of L.groups) groupsOut.set(id, { ...r, ...move(r) })
+    for (const [id, e] of L.edges) edgesOut.set(id, { pts: e.pts.map(move), labels: e.labels.map((l) => ({ ...l, ...move(l) })) })
+  }
+  for (const g of own) {
     const G = outer.nodes.get(`sealed:${g.id}`)!
-    const geo = geometry(g, lanes)
+    const S = size(g)
     nodesOut.delete(`sealed:${g.id}`)
     groupsOut.set(g.id, G)
-    const ox = G.x + geo.left - PAD
-    const oy = G.y + g.top - PAD
-    const L = inner.get(g.id)!
-    for (const [id, r] of L.nodes) nodesOut.set(id, { ...r, x: r.x + ox, y: r.y + oy })
-    for (const [id, e] of L.edges) edgesOut.set(id, { pts: e.pts.map((p) => ({ x: p.x + ox, y: p.y + oy })), labels: e.labels.map((l) => ({ ...l, x: l.x + ox, y: l.y + oy })) })
+    put(inner.get(g.id)!, G.x + S.ox, G.y + S.oy)
   }
-  // 囲みの下の辺の出口から、通り道を上ってルートの横の縁まで(返す点は出口の次から)
-  const reach = (key: string, g: GGroup): Pt[] => {
-    const l = lanes.get(key)!
-    const G = groupsOut.get(g.id)!
-    const geo = geometry(g, lanes)
-    const R = nodesOut.get(g.root!)!
-    const x = G.x + geo.laneX(l), y = G.y + geo.laneY(l)
-    if (l.side === "N") return [{ x, y: R.y }]
-    return [{ x, y }, { x: l.side === "W" ? R.x : R.x + R.w, y }]
+  for (const [id, b] of blocks) {
+    const B = outer.nodes.get(id)!
+    nodesOut.delete(id)
+    put(b.laid, B.x - PAD, B.y - PAD)
+  }
+  // 縁の点から、線の届く箱(囲みならルート)の縁までまっすぐ
+  const reach = (p: Pt, k: "from" | "to", e: GEdge): Pt => {
+    const R = nodesOut.get(e[k])!
+    const side = ends.find((x) => x.key === `${e.id}:${k}`)!.side
+    return side === "NORTH" ? { x: p.x, y: R.y } : side === "SOUTH" ? { x: p.x, y: R.y + R.h } : side === "WEST" ? { x: R.x, y: p.y } : { x: R.x + R.w, y: p.y }
   }
   for (const e of crossing) {
     const laid = edgesOut.get(e.id)
     if (!laid?.pts.length) continue
     let pts = laid.pts
-    if (sealedOf.has(e.to)) pts = [...pts, ...reach(`${e.id}:to`, sealedOf.get(e.to)!)]
-    if (sealedOf.has(e.from)) pts = [...reach(`${e.id}:from`, sealedOf.get(e.from)!).reverse(), ...pts]
+    if (boxed(e.to)) pts = [...pts, reach(pts[pts.length - 1], "to", e)]
+    if (boxed(e.from)) pts = [reach(pts[0], "from", e), ...pts]
     edgesOut.set(e.id, { ...laid, pts })
   }
-  return { ...outer, nodes: nodesOut, groups: groupsOut, edges: edgesOut }
+  const laid = { ...outer, nodes: nodesOut, groups: groupsOut, edges: edgesOut }
+  // 外の箱の段が列の幅をはみ出すなら、中と外を一緒に並べたものと比べて狭いほうにする
+  if (!down || laid.width <= room) return laid
+  const other = await compound()
+  return other.width < laid.width ? other : laid
 }
 
 /** 端どうしを縦横にまっすぐ結ぶより長い分(回り込み) */
@@ -191,7 +332,7 @@ const cost = (l: GLaid) => {
   return wireCost(ls) + 2 * ls.reduce((d, ps) => d + detour(ps), 0) + l.height
 }
 
-type Place = "NETWORK_SIMPLEX" | "SIMPLE"
+type Place = "NETWORK_SIMPLEX" | "SIMPLE" | "BRANDES_KOEPF"
 async function fitLayout(nodes: GNode[], groups: GGroup[], edges: GEdge[], aim: Aim, places: Place[] = ["NETWORK_SIMPLEX", "SIMPLE"]): Promise<GLaid> {
   if (aim.dir !== "DOWN") return layoutOnce(nodes, groups, edges, aim)
   const room = aim.width - 48
@@ -334,7 +475,7 @@ async function layoutOnce(nodes: GNode[], groups: GGroup[], edges: GEdge[], aim:
       "elk.edgeRouting": "ORTHOGONAL",
       "elk.json.edgeCoords": "ROOT",
       "elk.json.shapeCoords": "PARENT",
-      "elk.spacing.nodeNode": String(rem(1.5)),
+      "elk.spacing.nodeNode": String(NODE_GAP),
       "elk.layered.spacing.nodeNodeBetweenLayers": String(rem(3.5)),
       "elk.spacing.edgeNode": String(rem(1)),
       "elk.spacing.edgeEdge": String(rem(0.75)),
