@@ -1287,6 +1287,40 @@ export const tableCells = (line: string) =>
 /** 表の行(| で始まり | で終わる)と、2行目の区切りの行(|---|:--:|) */
 export const TABLE_ROW = /^\s*\|.*\|\s*$/
 export const TABLE_RULE = /^[\s|:-]+$/
+/** 指標のカードの値を照らすための形(空白・桁区切り・強調・コードの印を落とす) */
+const statKey = (t: string) => t.replace(/[\s,，*`]/g, "")
+/** key が hay の中に、前後の数字に続かない形で出るか(「30分」を「130分」の中に見つけない) */
+const hasNumber = (hay: string, key: string) => {
+  for (let i = hay.indexOf(key); i >= 0; i = hay.indexOf(key, i + 1))
+    if (!/[\d.]/.test(hay[i - 1] ?? "") && !(/\d$/.test(key) && /[\d.]/.test(hay[i + key.length] ?? ""))) return true
+  return false
+}
+/**
+ * 指標のカードの値のうち、文書のほか(地の文・表・コードと差分を除くほかの部品)かデータにも出るもの。
+ * 「→」で前後を書いた値は前後それぞれを照らす。頭の「約」は落とす。数字のない値と2桁までの素の数は、たまたま重なりやすいので照らさない
+ */
+export function statDuplicates(spec: Spec, blocks: DocBlock[]): { line: number; value: string; at: string }[] {
+  const places: { at: string; hay: string }[] = []
+  for (const b of allBlocks(blocks))
+    if (b.type === "md") b.text.split("\n").forEach((l, k) => places.push({ at: `文書 ${b.line + k} 行目`, hay: statKey(l) }))
+    // コードと差分は書き方の見本や設定の値で、読み手に数として見せる部品ではないので照らさない
+    else if (b.type !== "stats" && b.type !== "compare" && b.type !== "code" && b.type !== "diff") places.push({ at: `文書 ${b.line} 行目`, hay: statKey(JSON.stringify(b, (k, v) => (k === "line" ? undefined : v))) })
+  // データは要素ごとに照らし、どの要素に出るかを ID(なければ名前・セクション)で示す
+  for (const [k, v] of Object.entries(spec))
+    if (k !== "doc" && k !== "feature" && v && typeof v === "object")
+      for (const x of (Array.isArray(v) ? v : [v]) as { id?: string; name?: string }[]) places.push({ at: `データ(${x?.id ?? x?.name ?? k})`, hay: statKey(JSON.stringify(x)) })
+  const out: { line: number; value: string; at: string }[] = []
+  for (const b of allBlocks(blocks))
+    if (b.type === "stats")
+      b.items.forEach((x, k) => {
+        for (const part of x.value.split("→").map((v) => statKey(v).replace(/^約/, ""))) {
+          if (!/\d/.test(part) || /^\d{1,2}$/.test(part)) continue
+          const hit = places.find((p) => hasNumber(p.hay, part))
+          if (hit) return out.push({ line: b.line + k + 1, value: x.value, at: hit.at })
+        }
+      })
+  return out
+}
 /** 表の合計の行か。最後の行の1列目が「合計」か「計」(**で囲んでもよい)なら、太字で上に線を引いて区切り、check が数値の列の和を照らす */
 export const isTotalRow = (cells: string[]) => /^(合計|計)$/.test((cells[0] ?? "").replace(/\*\*/g, "").trim())
 /**
@@ -2501,6 +2535,10 @@ export function validate(raw: unknown): Validation {
       }
       if (b.type === "stats") b.items.forEach((x, k) => x.label || warnings.push({ path: `文書 ${b.line + k + 1} 行目`, message: "数値の行は「値 | 説明 | 補足 | good/bad/warn」の形で、説明まで書いてください" }))
     }
+    // 指標のカードの値が、文書のほかの所かデータにも出ていれば知らせる(表の件数・影響・経緯に出る数をカードで数え直すと、
+    // 同じ数を2か所で読ませる。カードには、ほかに出ない決め手の数だけを置く)
+    for (const d of statDuplicates(spec, blocks))
+      warnings.push({ path: `文書 ${d.line} 行目`, message: `指標のカードの「${d.value}」が、${d.at}にも出ています。1つの数は1か所に置き、カードにはほかに出ない決め手の数だけを書いてください` })
     // 前提は1か所にまとめて出す。2つ目からは同じ前提が重ねて出るだけなので、ビューアは最初の所にだけ出す
     blocks.filter((b) => b.type === "assumptions").slice(1).forEach((b) => warnings.push({ path: `文書 ${b.line} 行目`, message: "```devview assumptions が2つ以上あります。前提は最初の所にだけ出るので、1つにしてください" }))
     // 文の中のリンク [文](#行き先) は、要素の ID か文書の見出し(ビューアが足す「決めてほしいこと」「前提」も含む)へ移る。

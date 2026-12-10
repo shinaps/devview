@@ -776,6 +776,15 @@ figureSchemaChecks((m) => failures.push(`[量と木の図] ${m}`))
   const gap = tableWarn("| 計算 | 1,200万円 | +2 | 3 | a |\n| DB | 800万円 | -1 | 4 | b |\n| 計 | 2,100万円 | +1 | | c |")
   if (!gap.includes("「月額」の合計 2100") || gap.includes("前月比")) fail(`和の合わない列だけを check が知らせない(${gap})`)
   if (tableWarn("| 計算 | 1,200万円 | +2 | 3 | a |\n| 合算 | 1万円 | 0 | 4 | b |")) fail("1列目が合計でない最後の行を、check が合計として照らす")
+  // 指標のカードの値が、文書のほか(表・地の文・ほかの部品)かデータにも出れば知らせる。前後の数字に続く所・2桁までの素の数は照らさない
+  const statWarn = (doc, extra) => run(doc, extra).warnings.filter((w) => w.message.includes("指標のカード")).map((w) => `${w.path} ${w.message}`).join(" / ")
+  const stats = "```stats\n約2,100万円 | 月額 | 試算\n約30分 → 12分 | 復旧 | 速くなる\n3 | 案 | 数\n```\n"
+  const dupTable = statWarn(stats + "| 費目 | 月額 |\n|---|---|\n| 計 | 2100万円 |\n")
+  if (!dupTable.includes("「約2,100万円」が、文書 8 行目")) fail(`指標のカードと同じ値の表のセルを check が知らせない(${dupTable})`)
+  const dupData = statWarn(stats, { impacts: [{ id: "I-1", when: "a", then: "12分で戻る" }] })
+  if (!dupData.includes("「約30分 → 12分」が、データ(I-1)")) fail(`指標のカードの → の後ろの値がデータに出るのを check が知らせない(${dupData})`)
+  const apart = statWarn(stats + "月額は 12,100万円、復旧は 112分、案は 3 つ。\n")
+  if (apart) fail(`前後の数字に続く所や2桁までの素の数まで、指標のカードの重なりとして知らせる(${apart})`)
   const links = run("## 戻し方 の手順\n\n[戻す](#戻し方の手順) と [ない所](#ない)").warnings.filter((w) => w.message.includes("リンクの行き先"))
   // ビューアが自動で足す「前提」の見出しへのリンクも、ビューアと同じく行き先として認める
   if (run("[前提を見る](#前提)", { assumptions: ["a"] }).warnings.some((w) => w.message.includes("リンクの行き先"))) fail("ビューアが足す「前提」の見出しへのリンクを check が行き先なしとする")
