@@ -5474,6 +5474,20 @@ const checkCapture = async () => {
       if (!size || size.w !== got.w || size.h !== got.h) fail(`画像をコピーしても、クリップボードに図の PNG が入らない(${size ? `${size.w}×${size.h}` : "なし"})`)
     }
   }
+  // クラス図(箱と線の図)も、箱にマウスを載せて強調していても強調のない画像になる。ボタンの名前は要素の ID ではなく図の題
+  const box = page.locator('main [data-block="embed"]').filter({ has: page.locator("[data-capture-box] [data-node]") }).first()
+  if (await box.count()) {
+    const i = await box.evaluate((p) => [...document.querySelectorAll("main article :is([data-block], [data-table])")].filter((el) => el.querySelector(":scope > [data-expand]")).indexOf(p))
+    await box.scrollIntoViewIfNeeded()
+    await page.mouse.move(0, 0)
+    const plain = await page.evaluate((i) => window.__devviewCapture.png(i), i)
+    await box.locator("[data-node]").first().hover()
+    const hovered = await page.evaluate((i) => window.__devviewCapture.png(i), i)
+    if (hovered !== plain) fail("クラス図の箱にマウスを載せたまま画像にすると、強調(ほかを薄くした見た目)が写る")
+    const name = await box.locator(':scope > div > [data-capture="copy"]').getAttribute("aria-label")
+    const id = await box.getAttribute("data-part-id")
+    if (!name || name.startsWith(id)) fail(`クラス図の画像のボタンの名前が、図の題ではなく要素の ID(${name})`)
+  } else fail("カタログにクラス図が見つからず、画像の強調を確かめられなかった")
   if (errors.length) fail(`画像にするときにエラー: ${errors.join(" | ")}`)
   await ctx.close()
 }
