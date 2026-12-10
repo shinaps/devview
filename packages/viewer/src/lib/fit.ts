@@ -14,22 +14,23 @@ type Size = { width: number; height: number }
 const wideScore = (c: Size) => Math.min(WIDE.width / Math.max(1, c.width), WIDE.height / Math.max(1, c.height))
 
 /**
- * 横長とみなす中身の縦横の比(幅 ÷ 高さ)の下限。縦長の配置は、横長の枠に入れると左右に大きな余白が残り、
- * 枠の高さに合わせて縮むので文字が豆粒になる。横長の候補があれば、枠に大きく入るかより先にそれを選ぶ
+ * 選ぶ候補の中身の縦横の比(幅 ÷ 高さ)の下限。横が縦以上。縦長の配置は、横長の枠に入れると左右に大きな余白が残り、
+ * 枠の高さに合わせて縮むので文字が豆粒になる。横が縦以上の候補があれば、枠に大きく入るかより先にそれを選ぶ。
+ * 下限を上げる(1.2 など)と、正方形に近い形で枠いっぱいに入る候補を捨てて細長い帯を選び、文字がかえって小さくなる
  */
-export const LANDSCAPE_RATIO = 1.2
+export const LANDSCAPE_RATIO = 1
 export const wideEnough = (c: Size) => c.width >= c.height * LANDSCAPE_RATIO
 
 /**
- * 候補のうち、中身が横長(LANDSCAPE_RATIO 以上)で、横長の枠(WIDE)に全体を入れたときの倍率がいちばん大きいもの(同じなら先の候補)。
- * 横長の候補がなければ、倍率のいちばん大きいもの。本文の縮図と画像の書き出しで同じ選び方にする
+ * 候補のうち、中身の横が縦以上(LANDSCAPE_RATIO 以上)で、横長の枠(WIDE)に全体を入れたときの倍率がいちばん大きいもの(同じなら先の候補)。
+ * そういう候補がなければ、倍率のいちばん大きいもの。本文の縮図と画像の書き出しで同じ選び方にする
  */
 export function landscape(cands: Size[]): number {
   return landscapeAll([cands])
 }
 
 /**
- * 何枚かの図で同じ候補(向き)を選ぶときの landscape。どの図も横長になる候補のうち、横長の枠に入れたときいちばん小さく入る図がいちばん大きくなる候補にする。
+ * 何枚かの図で同じ候補(向き)を選ぶときの landscape。どの図も横が縦以上になる候補のうち、横長の枠に入れたときいちばん小さく入る図がいちばん大きくなる候補にする。
  * 長い流れを区切った続きの手順図は、図どうしで部品の並びを読み比べるので、向きを揃える。groups は図ごとの候補の大きさ(候補の並びは同じ)
  */
 export function landscapeAll(groups: Size[][]): number {

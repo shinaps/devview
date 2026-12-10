@@ -2975,14 +2975,14 @@ const checkZoomRelayout = async () => {
  * 配置は、横長の枠(1600×1000)に全体を入れたときに、選ばなかった配置(data-thumb-alts)より小さくならないものを選んでいる。
  * 押せる形(ボタンの役割・フォーカスできる・拡大のカーソル)で、本文には再生の操作・拡大縮小のボタン・横送りの端のぼかしがない。見つけたことの文の一覧を返す
  */
-/** 部品カタログで、中身が横長でなくてよい縮図(data-part-id か「部品 ID」)と理由。今はない */
+/** 部品カタログで、中身の横が縦以上でなくてよい縮図(data-part-id か「部品 ID」)と理由。今はない */
 const CATALOG_TALL = []
 const thumbFaults = (page, opts = {}) =>
   page.evaluate(({ landscape, allow }) => {
     const out = []
     const score = (w, h) => Math.min(1600 / Math.max(1, w), 1000 / Math.max(1, h))
-    // 横長とみなす縦横の比(lib/fit の LANDSCAPE_RATIO)
-    const wideEnough = (w, h) => w >= h * 1.2
+    // 選ぶ形の縦横の比の下限(lib/fit の LANDSCAPE_RATIO): 横が縦以上
+    const wideEnough = (w, h) => w >= h * 1
     const ts = [...document.querySelectorAll("main [data-thumb]")].filter((t) => t.offsetWidth)
     if (!ts.length) out.push("本文に図の縮図がない")
     for (const t of ts) {
@@ -2997,15 +2997,15 @@ const thumbFaults = (page, opts = {}) =>
       if (v.width / layer.offsetWidth > 1.001) out.push(`${name}: 縮図が等倍より大きい`)
       if (f.height > Math.min(f.width * 0.7, innerHeight * 0.6) + 2) out.push(`${name}: 縮図が高さの上限を超える(${Math.round(f.height)}px)`)
       const [, , w, h] = t.querySelector("[data-capture-box]").dataset.captureBox.split(" ").map(Number)
-      // 横長の配置があれば横長を選び、そのうちで横長の枠にいちばん大きく入るもの
+      // 横が縦以上の配置があればそれを選び、そのうちで横長の枠にいちばん大きく入るもの
       for (const a of (t.dataset.thumbAlts ?? "").split(";").filter(Boolean)) {
         const [aw, ah] = a.split(" ").map(Number)
-        if (wideEnough(aw, ah) && !wideEnough(w, h)) out.push(`${name}: 横長の配置(${aw}×${ah})があるのに縦長の ${Math.round(w)}×${Math.round(h)} を選んだ`)
+        if (wideEnough(aw, ah) && !wideEnough(w, h)) out.push(`${name}: 横が縦以上の配置(${aw}×${ah})があるのに縦長の ${Math.round(w)}×${Math.round(h)} を選んだ`)
         else if (wideEnough(aw, ah) === wideEnough(w, h) && score(aw, ah) > score(w, h) * 1.001) out.push(`${name}: 横長の枠により大きく入る配置(${aw}×${ah})があるのに ${Math.round(w)}×${Math.round(h)} を選んだ`)
       }
       // 部品カタログでは、線でつながる図はどれも中身が横長(許可リストの図を除く)
       const key = t.closest("[data-part-id]")?.dataset.partId ?? name
-      if (landscape && !wideEnough(w, h) && !allow.includes(key)) out.push(`${name}: 縮図の中身が横長でない(${Math.round(w)}×${Math.round(h)})`)
+      if (landscape && !wideEnough(w, h) && !allow.includes(key)) out.push(`${name}: 縮図の中身が縦長(${Math.round(w)}×${Math.round(h)})`)
       if (!t.matches('[role="button"][tabindex="0"]') || getComputedStyle(t).cursor !== "zoom-in") out.push(`${name}: 縮図が押せる形になっていない`)
       // 縮図の中で選べるのは、それぞれの動きを持つリンク・ボタン・影響の札だけ(ほかは選んでも Enter で開かない)。説明の「?」の形も出さない(吹き出しは大きく見る画面だけ)
       const stops = [...t.querySelectorAll('[tabindex]:not([tabindex^="-"])')].filter((e) => !e.matches("a, button, [data-impacts], [data-impacts] *"))
@@ -3050,8 +3050,8 @@ const checkLayout = async (shared) => {
   if (decorated.length) failures.push(`[layout] 本文の部品に片側だけの色の縁取りか影が ${decorated.length} 個ある(${[...new Set(decorated)].slice(0, 6).join(" / ")})`)
   // 本文の図は縮図: 列からはみ出さず全体が見え、横長の枠に大きく入る配置で、押すと(Enter でも)大きく見る画面で開く
   await until(() => page.evaluate(() => document.querySelectorAll("main [data-thumb]").length > 0 && !document.querySelector("main [data-capture-busy], main .react-flow.invisible")), 8000)
-  // 部品カタログの線でつながる図(構成図・手順図・ストーリー・状態遷移図・クラス図・ER 図)は、どれも中身が横長に組まれる。
-  // 横長にできない図は理由を添えて CATALOG_TALL に足す(今はない)
+  // 部品カタログの線でつながる図(構成図・手順図・ストーリー・状態遷移図・クラス図・ER 図)は、どれも中身の横が縦以上に組まれる。
+  // そう組めない図は理由を添えて CATALOG_TALL に足す(今はない)
   failures.push(...(await thumbFaults(page, { landscape: true, allow: CATALOG_TALL })).map((f) => `[layout] ${f}`))
   const thumb = page.locator('main [data-block="arch"] [data-thumb]').first()
   if (await thumb.count()) {

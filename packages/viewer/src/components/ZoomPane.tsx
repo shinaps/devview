@@ -166,7 +166,7 @@ const STEP = 1.2
 /** 配置の候補。ふつうの向き(左から右)と上から下。枠の縦横に合うほうを選ぶ */
 const AIMS: Aim["dir"][] = ["RIGHT", "DOWN"]
 /** 本文の縮図の配置を求める枠の幅の倍率(WIDE の幅に掛ける) */
-const WIDE_STEPS = [1, 1.5, 2, 3]
+const WIDE_STEPS = [1, 1.25, 1.5, 1.75, 2, 3]
 
 /**
  * 図の配置を求め直す。本文(縮図)では、横に流す配置と上から下の配置を横長の枠(WIDE)の大きさで求め、その枠にいちばん大きく入るほうを選ぶ
@@ -227,9 +227,9 @@ export function useFitLayout<L extends { width: number; height: number }>(
         ? AIMS.map(wideAim)
         : // 横に流すときは、離れた塊も横に並べる(縦横の比を上限まで横長にする)
           AIMS.filter((d) => (wide ? d === "RIGHT" : down ? d === "DOWN" : true)).map((dir) => ({ dir, aspect: wide ? 4 : w / overlay, width: w }))
-    // 本文の縮図: 横長の枠(WIDE)の幅で組んだ配置に横長のものがなければ、その幅を広げた枠でも組む(縦横の比は同じ)。幅を詰めて並べる図
-    // (ER 図・縦に流す配置)は、枠の幅に入るだけ並べても縦に長いことがあり、広い枠で組むと列が増えて横長になる。
-    // 横長があれば広げない(配置を求める手間を増やさない)。選ぶのは landscape(横長で、横長の枠にいちばん大きく入るもの)
+    // 本文の縮図: 横長の枠(WIDE)の幅で組んだ配置に横が縦以上のものがなければ、その幅を広げた枠でも組む(縦横の比は同じ)。幅を詰めて並べる図
+    // (ER 図・縦に流す配置)は、枠の幅に入るだけ並べても縦に長いことがあり、広い枠で組むと列が増えて横が縦以上になる。
+    // 横が縦以上のものがあれば広げない(配置を求める手間を増やさない)。選ぶのは landscape(横が縦以上で、横長の枠にいちばん大きく入るもの)
     const wider = (ls: L[]) =>
       overlay !== null || ls.some(wideEnough) ? ls : Promise.all(WIDE_STEPS.slice(1).flatMap((k) => AIMS.map((d) => make({ ...wideAim(d), width: wideAim(d).width * k })))).then((more) => [...ls, ...more])
     void Promise.all(aims.map(make)).then(wider).then((all) => {
