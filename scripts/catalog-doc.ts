@@ -10,7 +10,7 @@ type Group = (typeof GROUPS)[number]
 
 /**
  * 項目の見出しの下に出す1行の「何を見せる部品か」。parts.md の説明は書き方の説明なので、見る人向けの1行はここに持つ。
- * ここにない項目(新しく足された部品)は、parts.md の説明の最初の1文を出す
+ * ここにない項目(新しく足された部品)は、parts.md の説明のうちコードを含まない最初の1文を出す
  */
 const SUMMARY: Record<string, string> = {
   "見出し・段落・箇条書き": "文書の地の文。見出し・段落・箇条書き・番号付きの手順。",
@@ -21,6 +21,7 @@ const SUMMARY: Record<string, string> = {
   表: "権限や網羅を記号の色で、作業の状態をピルで読ませる表。",
   時系列: "出来事を時刻の順に縦に並べた記録。",
   時系列グラフ: "値の推移を、しきい値と出来事の線と一緒に見せるグラフ。",
+  増減の内訳: "開始から合計までの増減を、項目ごとの棒の上がり下がりで見せる。",
   トレース: "1つの処理の区間ごとの時間を、棒の長さで見せる。",
   状態遷移図: "どの状態から何をするとどこへ移るか。",
   ファイルツリー: "変えたファイルを、フォルダの入れ子と新規・変更・削除の印で見せる。",
@@ -122,11 +123,12 @@ export function catalogDoc(md: string, spec: Spec): string {
   }).join("\n\n") + "\n"
 }
 
-/** 説明の最初の1文(説明のない項目は空) */
+/**
+ * 説明の中の、コード(書き方)を含まない最初の1文。見る人のカタログに書き方を出さないため、どの文にもコードがあれば空にする
+ */
 function firstSentence(prose: string[]): string {
-  const p = prose.find((l) => !/^[-|>*\d]/.test(l.trim()))?.trim() ?? ""
-  const end = p.indexOf("。")
-  return end >= 0 ? p.slice(0, end + 1) : p
+  const text = prose.filter((l) => !/^\s*[-|>*\d]/.test(l)).join("")
+  return text.match(/[^。]+。/g)?.find((x) => !x.includes("`"))?.trim() ?? ""
 }
 
 /** 項目のまとまりは、最初の部品の種類で決める(地の文だけの項目は文章) */
