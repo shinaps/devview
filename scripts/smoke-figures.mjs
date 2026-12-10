@@ -75,7 +75,8 @@ export async function checkFigures({ browser, base, failures, until }, width) {
   const ctx = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce" })
   const page = await ctx.newPage()
   await page.goto(base + "catalog.html")
-  await page.locator('main article [data-block="block"] [data-block-arrow]').first().waitFor({ timeout: 10000 }).catch(() => {})
+  // 矢印は水平・垂直の線だと高さか幅が 0 で「見える」にならないので、置かれたこと(attached)を待つ
+  await page.locator('main article [data-block="block"] [data-block-arrow]').first().waitFor({ state: "attached", timeout: 10000 }).catch(() => {})
   await page.evaluate(() => document.fonts.ready)
   const r = await page.evaluate(() => {
     const art = document.querySelector("main article")

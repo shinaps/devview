@@ -1087,6 +1087,8 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
   // ダークは CSS の色が変わるだけ(ビューアの描き方は変わらない)なので、最初からダークで開くのは同一オリジンありの枠にまとめ、
   // 同一オリジンなしの枠では、ライトで確かめたあと同じページで OS の設定をダークに切り替えて見る(読み込み直さない)
   const moves = name !== "frame(same-origin)"
+  // 大きく見るで開いた部品の種類(この組の中で、種類ごとに1つ開けば足りる)
+  const expandSeen = new Set()
   // 複数の文書は、上のバーのメニューで切り替える
   const specs = Number((await app.locator('[aria-label="文書を切り替える"]').getAttribute("data-specs").catch(() => null)) ?? 0)
   const openSpec = async (n) => {
@@ -1373,25 +1375,32 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
           if (!seen) throw new Error(`#${lastRef} で、文書のその要素まで送られない`)
           await app.locator("#root").evaluate(() => history.replaceState(null, "", location.pathname + location.search))
         })
-      // 大きく見る: 部品の右上のボタンで、画面いっぱいのオーバーレイに同じ部品を大きく描き、Esc で閉じる。
-      // すべての部品はライトの通常表示で、枠の中(サンドボックス)とダークでは最初の部品だけ確かめる(同じ仕組みなので)
+      // 大きく見る: 部品の右上のボタンで、画面いっぱいのオーバーレイに同じ部品を大きく描き、Esc か閉じるボタンで閉じる。
+      // ボタンの置き場所はすべての部品で見る。開くのは、図の中身で結果が変わる構成図(中心に合わせる)と差分(変わった所まで動かす)はすべて、
+      // ほかは種類(と図を含むか)ごとに、この組で最初に出てきた1つだけ(オーバーレイの仕組みは種類ごとに同じで、開くたびに部品を描き直すのが重い)。
+      // 枠の中(サンドボックス)では最初の部品だけ確かめる
       if (moves) await step(`spec ${s} expand`, async () => {
         const buttons = app.locator("main article [data-expand]")
-        const n = full ? await buttons.count() : Math.min(1, await buttons.count())
-        if (!(await buttons.count())) throw new Error("大きく見るボタンが1つもない")
-        for (let k = 0; k < n; k++) {
-          const btn = buttons.nth(k)
-          const part = btn.locator("xpath=..")
-          const kind = (await part.getAttribute("data-block")) ?? "表"
-          // ボタンは部品の枠のすぐ上に置き、枠の縁にまたがせない(枠線がボタンを横切って見える)
-          // 前の部品の枠の下の縁にもかからない
-          const [straddle, prev] = await btn.evaluate((b) => {
+        // ボタンは部品の枠のすぐ上に置き、枠の縁にまたがせない(枠線がボタンを横切って見える)
+        // 前の部品の枠の下の縁にもかからない
+        const all = await buttons.evaluateAll((bs) =>
+          bs.map((b) => {
             const r = b.getBoundingClientRect()
-            const p = b.parentElement.previousElementSibling?.getBoundingClientRect()
-            return [r.bottom - b.parentElement.getBoundingClientRect().top, p && p.height && p.right > r.left ? p.bottom - r.top : 0]
-          })
+            const part = b.parentElement
+            const p = part.previousElementSibling?.getBoundingClientRect()
+            const kind = part.getAttribute("data-block") ?? "表"
+            return { kind, key: `${kind} ${!!part.querySelector(".react-flow, [data-zoom-view], figure")}`, straddle: r.bottom - part.getBoundingClientRect().top, prev: p && p.height && p.right > r.left ? p.bottom - r.top : 0 }
+          }),
+        )
+        if (!all.length) throw new Error("大きく見るボタンが1つもない")
+        for (const { kind, straddle, prev } of all) {
           if (straddle > 0.5) failures.push(`spec ${s} ${name} ${scheme} ${kind} の大きく見るボタンが、枠の上の縁に ${Math.round(straddle)}px かかる`)
           if (prev > 0.5) failures.push(`spec ${s} ${name} ${scheme} ${kind} の大きく見るボタンが、前の要素に ${Math.round(prev)}px かかる`)
+        }
+        const open = full ? all.flatMap((b, k) => (b.kind === "arch" || b.kind === "diff" || !expandSeen.has(b.key) ? (expandSeen.add(b.key), [k]) : [])) : [0]
+        for (const [i, k] of open.entries()) {
+          const btn = buttons.nth(k)
+          const kind = all[k].kind
           await btn.click()
           const ov = app.locator("[data-overlay]")
           await ov.waitFor({ timeout: 3000 })
@@ -1437,9 +1446,9 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
           let gap = null
           if (kind === "arch" && !(await until(async () => (gap = await off()) !== null && gap < 3, 4000))) failures.push(`spec ${s} ${name} ${scheme} 構成図を大きく見ると、図の中心が枠の中心から ${gap === null ? "?" : Math.round(gap)}px ずれる`)
           // 閉じる: 1つ目は Esc、ほかは閉じるボタン(どちらでも閉じる)
-          if (k === 0) await page.keyboard.press("Escape")
+          if (i === 0) await page.keyboard.press("Escape")
           else await ov.getByRole("button", { name: "閉じる" }).click()
-          if (!(await until(async () => !(await ov.count())))) throw new Error(`${kind} のオーバーレイが${k === 0 ? " Esc で" : "閉じるボタンで"}閉じない`)
+          if (!(await until(async () => !(await ov.count())))) throw new Error(`${kind} のオーバーレイが${i === 0 ? " Esc で" : "閉じるボタンで"}閉じない`)
           if (bad) throw new Error(bad)
         }
       })
