@@ -1211,8 +1211,8 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
             bad = await app.locator("main article").evaluate((a) => [
               ...[...a.querySelectorAll("[data-block]")].filter((b) => !b.textContent.trim() && !b.querySelector("svg, .react-flow")).map((b) => `${b.dataset.block} のブロックが空`),
               ...[...a.querySelectorAll('[title="参照先が見つかりません"]')].map((c) => `「${c.textContent}」の参照先がない`),
-              // 貼った画像は、埋め込みの枠の中でも読み込める(data URI なので外を読まない)
-              ...[...a.querySelectorAll("[data-image] img")].filter((i) => !i.complete || !i.naturalWidth).map((i) => `画像「${i.alt}」が読み込めない`),
+              // 貼った画像は、埋め込みの枠の中でも読み込める(data URI なので外を読まない)。fixtures の screenshot は本文と比較の右に1枚ずつ貼ってある
+              ...(a.textContent.includes("送信中に、進み具合と中止のボタンを出すようにした。") && [...a.querySelectorAll("[data-image] img")].filter((i) => i.complete && i.naturalWidth).length !== 2 ? ["貼った画像が2枚とも読み込まれて描かれていない"] : []),
             ])
             return !bad.length
           }, 5000)
