@@ -1,0 +1,257 @@
+/**
+ * 図で見せるべきことを文だけで書いた段落・箇条書きを見つける(check の注意)。
+ * 持ち主の指摘: 図で見せたほうが分かりやすい手順の流れ・数の比べ・構成のつながりを、部品を置かずに地の文に並べた文書は、めちゃくちゃ見にくい。
+ * 手引きの「伝えたいことごとに図にできるかを先に決める」の文だけでは書き手が気づけないので、典型の形を check で知らせる。
+ *
+ * 誤って知らせると、書き手は図の要らない所に図を足す(手引きが避ける「不要な図」)。そのため場合を足さず、
+ * 文で書くと読みにくくなる性質(並ぶ段の数・並ぶ数の個数・並ぶつながりの数)だけを数え、しきい値は examples・fixtures・カタログ(parts.md)で
+ * 1つも出ない所に置く(下の各しきい値のコメント)。すぐ近くに同じ種類の部品があるときは知らせない(文が部品を繰り返しているかは別の確かめの範囲)。
+ *
+ * index.ts は validate からこれを呼ぶので、ここからは index.ts の値を読まない(型だけ。読むと輪になる)
+ */
+import { maskInlineCode, stripInlineCode } from "./basics.ts"
+import type { DocBlock, Spec } from "./index.ts"
+
+type Kind = "flow" | "steps" | "numbers" | "structure"
+export type ProseFigure = { line: number; kind: Kind; list: boolean }
+
+/** 文書の段落・箇条書き・表・見出しのまとまり。items は箇条書きなら1項目ずつ、段落なら1文ずつ */
+type Unit = { type: "para" | "list" | "ordered" | "check" | "table" | "head"; start: number; end: number; items: string[] }
+
+const LIST_ITEM = /^\s*(?:[-*+]|(\d+)[.)])\s+(.*)$/
+const CHECK_ITEM = /^\s*[-*+]\s+\[[ xX]\]\s/
+const TABLE_LINE = /^\s*\|.*\|\s*$/
+
+function units(text: string, line: number): Unit[] {
+  const out: Unit[] = []
+  let cur: Unit | undefined
+  const close = () => (cur = undefined)
+  text.split("\n").forEach((raw, k) => {
+    // 注記(> [!NOTE] など)の中も地の文として読む。注記の見出しの行は文ではないので区切りにする
+    const l = raw.replace(/^\s*>\s?/, "")
+    const at = line + k
+    if (!l.trim() || /^\s*\[!\w+\]/.test(l)) return close()
+    const type: Unit["type"] = /^\s*#/.test(l) ? "head" : TABLE_LINE.test(l) ? "table" : CHECK_ITEM.test(l) ? "check" : LIST_ITEM.test(l) ? (LIST_ITEM.exec(l)![1] ? "ordered" : "list") : "para"
+    const item = type === "list" || type === "ordered" ? LIST_ITEM.exec(l)![2] : l.trim()
+    // 箇条書きの項目の下に字下げして続く行は、その項目の続き
+    if (cur && (cur.type === "list" || cur.type === "ordered") && type === "para" && /^\s/.test(l)) {
+      cur.items[cur.items.length - 1] += item
+      cur.end = at
+      return
+    }
+    if (!cur || cur.type !== type || type === "head") {
+      cur = { type, start: at, end: at, items: [] }
+      out.push(cur)
+    }
+    cur.end = at
+    if (type === "para") cur.items.push(...item.split(/(?<=[。!?])/).filter((s) => s.trim()))
+    else cur.items.push(item)
+  })
+  // 段落は文の途中で改行してもよいので、1文ずつに切り直す
+  for (const u of out) if (u.type === "para") u.items = u.items.join("").split(/(?<=[。!?])/).filter((s) => s.trim())
+  return out
+}
+
+/** 矢印の連なり(A → B → C → D)。前後の値(¥320k → ¥120k)や改名(a → b)は2つなので数えない。数だけの段は流れの段ではない */
+const ARROW = /\s*(?:→|->|⇒|⟶)\s*/
+const chainLength = (s: string) => stripInlineCode(s, "x").split(ARROW).filter((x) => /[^\d\s.,%+\-¥$万円件秒分]/.test(x)).length
+/** 順を言う語。「そして」「また」は並べるだけの文にも出るので数えない */
+const ORDER = /まず|最初に|次に|その次|その後|そのあと|続いて|それから|最後に|終わったら/g
+/** 数と単位の組(日付・時刻・版は単位がないので数えない) */
+const QTY = /(?<![\d.,/:#vV-])\d[\d,]*(?:\.\d+)?\s*(%|％|ms|秒|s(?![a-z])|分|min|時間|件|万件|行|万行|円|千円|万円|億円|人|人日|回|倍|KB|MB|GB|TB|rps|req\/s|件\/秒|台|個|日|週|か月|ヶ月|ドル|\$)/g
+/**
+ * 並んだ数の個数と、いちばん多い単位の個数。比べる数は同じ単位で並ぶ(「p95 は 820ms・340ms・290ms」)。
+ * 単位のばらばらな数(「告知から 6か月、予行は 15分を週 1回」)は決まりの説明で、グラフにしても読みやすくならない
+ */
+function quantities(plain: string): { all: number; same: number } {
+  const units = [...plain.matchAll(QTY)].map((m) => m[1].replace("％", "%"))
+  const count = new Map<string, number>()
+  for (const x of units) count.set(x, (count.get(x) ?? 0) + 1)
+  return { all: units.length, same: Math.max(0, ...count.values()) }
+}
+/** コンポーネントどうしのつながりを言う動詞(呼ぶ・送る・書く・読む・返す・受ける・流す・発行・購読・保存・転送) */
+const RELATION = /呼(?:ぶ|び|ん)|送(?:る|り|っ)|書(?:く|き|い)|読(?:む|み|ん)|返(?:す|し)|受け(?:る|取|て)|流(?:す|し)|発行|購読|保存|転送|問い合わせ|渡(?:す|し)|投げ|叩/
+/**
+ * つながりの両端になる名前: チップ([[api]])・英字の名前(API・Worker・R2)・3字以上のカタカナ(キュー・ワーカー)。
+ * 漢字の語は普通の語と見分けられないので数えない(見逃しても、誤って知らせるよりよい)。コードの中は書き方の例(`devview E-1`・`before`)なので数えない
+ */
+const ENTITY = /\[\[[^\]]+\]\]|[A-Za-z][\w.-]*[A-Za-z0-9]|[ァ-ヶー]{3,}/g
+const entities = (s: string) => new Set(stripInlineCode(s, " ").match(ENTITY) ?? [])
+const relates = (s: string) => RELATION.test(s) && entities(s).size >= 2
+/**
+ * 番号付きの手順の1段: コンポーネントの名前が主語か呼ぶ先の項目(「payment-gw で確定する」「points-api `POST /grants`」)か、
+ * 名前とつながりの動詞のある項目(「orders-db から読む」)。手順では呼ぶ側が前の段から決まるので、名前は1つでよい。
+ * 「コインゲートの遅延に備える」のような対策の並び(名前の後ろが「の」)は段にしない
+ */
+const STEP_HEAD = new RegExp(`^(?:${ENTITY.source})\\s*(?:から|で|に|へ|が|は|を|\`)`)
+const acts = (s: string) => STEP_HEAD.test(s.trim()) || (RELATION.test(s) && entities(s).size >= 1)
+
+/**
+ * しきい値。examples・fixtures・parts.md・page-detail.md で数えた一番大きい値より上に置く(誤って知らせると、書き手は要らない図を足す)。
+ * 評価のケースの材料(evals/cases の各 context)では、手順を番号で並べた現行の処理(6段)・影響の数の並び(7つ)などに掛かる。
+ * - 矢印は1文で4段(見本の最大は3段。前後の値・改名は2段)
+ * - 順を言う語は1つのまとまりに4つ(見本の最大は2つ。「まず…次に…」は短い説明に普通に出る)
+ * - 番号付きの箇条書きで、コンポーネントの名前が主語か呼ぶ先の段が4つ(見本には2つ以上の所がない)
+ * - 数と単位の組は1つのまとまりに6つで、同じ単位が3つ(見本の最大は4つ。結論の決め手の前後と目標までは普通に出る)
+ * - 構成のつながりの項目は1つの箇条書きに4つ(見本の最大は1つ)
+ */
+const MIN_CHAIN = 4
+const MIN_ORDER = 4
+const MIN_STEPS = 4
+const MIN_QTY = 6
+const MIN_SAME_UNIT = 3
+const MIN_RELATION = 4
+
+function judge(u: Unit): Kind | undefined {
+  const plain = stripInlineCode(u.items.join("\n"), "x")
+  if (u.items.some((s) => chainLength(s) >= MIN_CHAIN) || (plain.match(ORDER)?.length ?? 0) >= MIN_ORDER || (u.type === "ordered" && u.items.filter(acts).length >= MIN_STEPS))
+    // コンポーネントどうしのやりとり(名前とつながりの動詞のある段が2つ以上)は手順図、そうでない手順(人が順にする作業・移行の段階)はチェックリスト。
+    // 手引きの手順図は「実行時のコンポーネントどうしのやりとり」に限るので、人の作業を手順図に寄せない
+    return u.items.flatMap((s) => s.split(ARROW)).filter((s) => RELATION.test(s) && entities(s).size >= 1).length >= 2 ? "flow" : "steps"
+  const q = quantities(plain)
+  if (q.all >= MIN_QTY && q.same >= MIN_SAME_UNIT) return "numbers"
+  // 構成のつながりは箇条書きだけを見る。段落の文は書き方の説明(「`path` に書く」)にも同じ動詞と英字の名前が並び、見分けられない
+  if (u.type === "list" && u.items.filter(relates).length >= MIN_RELATION) return "structure"
+}
+
+/** 同じ種類の部品か(近くにあれば、その文は部品の前置きか読み上げで、この確かめの範囲ではない) */
+function partKinds(spec: Spec, b: DocBlock | Unit | undefined): Set<Kind> {
+  const out = new Set<Kind>()
+  if (!b) return out
+  const add = (...ks: Kind[]) => ks.forEach((k) => out.add(k))
+  if ("items" in b && "start" in b) {
+    if (b.type === "table") add("numbers", "structure", "steps")
+    if (b.type === "check") add("steps", "flow")
+    return out
+  }
+  const d = b as DocBlock
+  if (d.type === "compare" || d.type === "select") {
+    for (const x of d.type === "compare" ? d.parts.flat() : d.items.flatMap((y) => y.parts)) for (const k of partKinds(spec, x)) out.add(k)
+    return out
+  }
+  if (d.type === "states" || d.type === "timeline" || d.type === "gantt" || d.type === "journey" || d.type === "gitgraph") add("flow", "steps")
+  if (d.type === "trace") add("flow", "numbers")
+  if (d.type === "chart" || d.type === "stats" || d.type === "figure") add("numbers")
+  if (d.type === "arch" || d.type === "er" || d.type === "tree") add("structure", "numbers")
+  if (d.type === "code") add("steps")
+  if (d.type === "embed" || d.type === "list") {
+    const ids = d.type === "embed" ? d.ids : [d.what]
+    const comps = new Set([...spec.components.map((c) => c.id), ...spec.zones.map((z) => z.id), ...spec.models.map((m) => m.id), ...spec.data.tables.map((t) => t.name)])
+    for (const id of ids) {
+      if (spec.flows.some((f) => f.id === id) || spec.stories.some((s) => s.id === id) || id === "stories") add("flow", "steps", "structure")
+      if (comps.has(id) || spec.endpoints.some((e) => e.id === id) || id === "api" || id === "data") add("structure", "flow")
+      if (spec.questions.some((q) => q.id === id && q.metrics.length) || spec.impacts.some((x) => x.id === id) || id === "impacts") add("numbers")
+    }
+  }
+  return out
+}
+
+/** 段落が部品から離れているとみなす間(この間の短い前置き「〜を見る」の1文は挟んでよい) */
+const isLead = (u: Unit) => u.type === "para" && u.items.length === 1 && u.items[0].length <= 80
+
+function scan(spec: Spec, list: DocBlock[], out: ProseFigure[]) {
+  list.forEach((b, i) => {
+    if (b.type === "compare") return b.parts.forEach((p) => scan(spec, p, out))
+    if (b.type === "select") return b.items.forEach((x) => scan(spec, x.parts, out))
+    // レビューへの対応は、指摘の引用(quote)を書き手が直せないので、対応の文(parts)だけを見る
+    if (b.type === "replies") return b.items.forEach((x) => scan(spec, x.parts, out))
+    if (b.type !== "md") return
+    const us = units(b.text, b.line)
+    us.forEach((u, k) => {
+      if (u.type !== "para" && u.type !== "list" && u.type !== "ordered") return
+      const kind = judge(u)
+      if (!kind) return
+      // 前後の隣(前置きの1文を挟んでもよい)。md の端なら、隣のブロック
+      const side = (dir: -1 | 1) => {
+        let j = k + dir
+        if (us[j] && isLead(us[j])) j += dir
+        return j < 0 ? list[i - 1] : j >= us.length ? list[i + 1] : us[j]
+      }
+      if ([side(-1), side(1)].some((x) => partKinds(spec, x).has(kind))) return
+      out.push({ line: u.start, kind, list: u.type !== "para" })
+    })
+  })
+}
+
+/** 文書(ページごとのブロック)の中の、図で見せるべきことを文で書いた段落・箇条書き */
+export function proseFigures(spec: Spec, byPage: DocBlock[][]): ProseFigure[] {
+  const out: ProseFigure[] = []
+  for (const blocks of byPage) scan(spec, blocks, out)
+  return out
+}
+
+const ADVICE: Record<Kind, string> = {
+  flow: "コンポーネントどうしのやりとりの流れを文で書いています。手順図にすると、分岐と順番が一目で読めます",
+  steps: "手順の流れを文で書いています。人が順に行う作業はチェックリスト、移行の段階は段階表(状態の移り変わりなら状態遷移図)にすると、順番が一目で読めます",
+  numbers: "数の比べを文で並べています。グラフ・表・指標のカードにすると、大小と増減が一目で読めます",
+  structure: "コンポーネントのつながりを文で並べています。構成図にすると、何が何を呼ぶかが一目で読めます",
+}
+
+/** check の注意の文 */
+export const proseFigureMessage = (x: ProseFigure) => `この${x.list ? "箇条書き" : "段落"}は${ADVICE[x.kind]}(地の文には、図から読み取れない判断・理由・読む順だけを残す)`
+
+/**
+ * 表のセル・チェックリストの項目の、読む字数。リンクは見える文字だけ、チップは ID、コード(コマンド・項目名)は1語(2字)に数え、空白と強調の印は数えない。
+ * コードを長さに入れると、運用手順の「1文とコマンド」の項目が長く見える(コマンドは折り返しても読める)
+ */
+const cellLength = (t: string) =>
+  stripInlineCode(t, "xx")
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/\[\[([^\]]+)\]\]/g, "$1")
+    .replace(/\*\*|\s/g, "").length
+const sentences = (t: string) => stripInlineCode(t, "x").split(/(?<=[。!?])/).filter((s) => s.replace(/[\s)）」]/g, "")).length
+
+/**
+ * 長いセル・項目のしきい値。表のセルとチェックリストの1項目は短い言い切りの句(目安 40 字・1文)にし、条件・理由・例外は別の列・入れ子・注記に分ける。
+ * 60 字を超えるか、2文で 45 字を超えると知らせる。examples のセル・項目は 45 字未満、fixtures の2文のセルは 44 字まで(「同じ冪等キーで再送。3回失敗したら…」)。
+ * 掛かるのは、長い文の折り返しを確かめる fixtures/text.md の3つのセルと、evals のケースの材料で2〜3文を詰めた「メモ」「コメント」の列の2つ
+ */
+const MAX_CELL = 60
+const MAX_CELL_TWO = 45
+
+export type LongCell = { line: number; column?: string; check: boolean }
+
+/** 長い表のセル(見出しの行は除く)とチェックリストの項目。画像だけのセルは字数で折り返さないので見ない */
+export function longCells(byPage: DocBlock[][]): LongCell[] {
+  const out: LongCell[] = []
+  const long = (t: string) => {
+    if (/^!\[[^\]]*\]\([^)]*\)$/.test(t.trim())) return false
+    const n = cellLength(t)
+    return n > MAX_CELL || (n > MAX_CELL_TWO && sentences(t) >= 2)
+  }
+  const scan = (list: DocBlock[]) =>
+    list.forEach((b) => {
+      if (b.type === "compare") return b.parts.forEach(scan)
+      if (b.type === "select") return b.items.forEach((x) => scan(x.parts))
+      if (b.type === "replies") return b.items.forEach((x) => scan(x.parts))
+      if (b.type !== "md") return
+      let head: string[] | undefined
+      b.text.split("\n").forEach((raw, k) => {
+        const l = raw.replace(/^\s*>\s?/, "")
+        if (!TABLE_LINE.test(l)) head = undefined
+        const item = /^\s*[-*+]\s+\[[ xX]\]\s+(.*)$/.exec(l)
+        if (item && long(item[1])) out.push({ line: b.line + k, check: true })
+        if (!TABLE_LINE.test(l) || /^[\s|:-]+$/.test(l)) return
+        // コードの中の |(シェルのパイプなど)は区切りにしない
+        const row = l.trim().replace(/^\||\|$/g, "")
+        const cuts = [...maskInlineCode(row).matchAll(/(?<!\\)\|/g)].map((m) => m.index)
+        const cells = [-1, ...cuts].map((at, j) => row.slice(at + 1, cuts[j] ?? row.length).trim())
+        if (!head) return void (head = cells)
+        const seen = new Set<string>()
+        cells.forEach((c, j) => {
+          if (!long(c)) return
+          const column = head?.[j]?.replace(/\*\*/g, "") || undefined
+          // 同じ行に長いセルが2つあれば列ごとに知らせる(どの列を分けるかが読めるように)
+          if (!seen.has(column ?? "")) out.push({ line: b.line + k, column, check: false })
+          seen.add(column ?? "")
+        })
+      })
+    })
+  for (const blocks of byPage) scan(blocks)
+  return out
+}
+
+export const longCellMessage = (x: LongCell) =>
+  x.check
+    ? "このチェックリストの項目は長い文です。1項目は短い言い切りの句(目安 40 字・1文)にし、条件や理由は入れ子の箇条書きか直前の注意に分けてください"
+    : `${x.column ? `「${x.column}」の列の` : "この表の"}セルは長い文です。セルは短い言い切りの句(目安 40 字・1文)にし、条件や理由は別の列か表の下の箇条書きに分けてください`

@@ -19,6 +19,7 @@ import { grammarsFor } from "../packages/cli/src/highlight.ts"
 import { crossings, landscapeRead } from "../packages/viewer/src/lib/fit.ts"
 import { catalogItems, expressions, headHref, itemLink } from "./catalog-doc.ts"
 import { checkFigures, figureSchemaChecks } from "./smoke-figures.mjs"
+import { proseFigureChecks } from "./smoke-prose.mjs"
 import { checkPages, pageSchemaChecks } from "./smoke-pages.mjs"
 import { checkCardHeads, checkCompareCode, checkDataParts, checkErrorRows, checkChartHeads, checkExtremeData, checkFieldTables, checkLineCharts, checkNumUnits, checkPieLeaders, checkRoutes, checkTableCards } from "./smoke-data.mjs"
 
@@ -967,6 +968,9 @@ prep.catch(() => {})
 
 // 量と木の図の読み方と check(描かれ方はカタログの見本で checkFigures が確かめる)
 figureSchemaChecks((m) => failures.push(`[量と木の図] ${m}`))
+
+// 図で見せるべきことを文だけで書いた段落・箇条書きの注意(典型で出る・隣に同じ部品があれば出ない・見本で出ない)
+proseFigureChecks(root, (m) => failures.push(`[文で書いた図] ${m}`))
 
 // 線のたどりやすさ: 交わりは縦と横の区間が両方の内側で交わる所だけを数え(同じ所から出て重なる線・端で触れるだけの線は数えない)、
 // 縮図は大きさがほぼ同じ(いちばん大きく入る候補の 0.85 倍以上)候補の中で線のたどりやすいものを選ぶ(細長い帯を選ばない)
