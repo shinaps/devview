@@ -10,11 +10,19 @@ import { grammarsFor, langsFor } from "./highlight.js"
 import { downloadIcons, iconCache, iconsFor, specComponents } from "./icons.js"
 import { formatOf, image, isFormat, isOrient, listLines, REPO, writeOut, type ImageFormat, type ImageOpts, type Listed, type Written } from "./image.js"
 import { embedImages, type DocImage } from "./embed-images.js"
+import { linkHosts, linkIcons, linkIconsOff } from "./link-icons.js"
 
 const here = dirname(fileURLToPath(import.meta.url))
 const VIEWER_DIST = resolve(here, "../../viewer/dist")
 // 別のリポジトリから呼ばれても直し方がわかるよう、devview 本体の場所を入れる。手引きは「ビルドされていません」でインストール手順を伝えるので、同じ手順を指す
 const NOT_BUILT = `ビューアがビルドされていません。devview の README(${join(REPO, "README.md")})の「エージェント向け: インストール手順」を実行してください(ビルドまで行います)。`
+/**
+ * 外へのリンクのサイトのアイコンを取りに行くか(--no-link-icons・DEVVIEW_LINK_ICONS=0 で止める)。引数から外すのは main で、
+ * publish・serve・image のどれでも同じ設定を使う
+ */
+const LINK_ICONS = !linkIconsOff(process.argv.slice(2))
+/** 文書で使った外へのリンクのアイコン(ホスト → data URL)。止めているときは取りに行かず、キャッシュも見ない */
+const linkIconsFor = async (specs: Spec[]) => (LINK_ICONS ? await linkIcons(linkHosts(specs)) : {})
 const c = { red: "\x1b[31m", yellow: "\x1b[33m", green: "\x1b[32m", dim: "\x1b[2m", bold: "\x1b[1m", reset: "\x1b[0m" }
 
 /** ビューアのソース(とスキーマ)が dist より新しいか。リポジトリを直接リンクして使うので、ビルドし忘れると古い見た目で書き出してしまう */
@@ -252,7 +260,7 @@ const codeTexts = (spec: Spec, langs: Record<string, string>) =>
 /** serve が1つの文書と一緒に返す、文書のファイル・言語・文法と、使ったクラウドの公式アイコン(取得してあれば) */
 async function withCode(file: string, spec: Spec) {
   const langs = langsFor(codePaths(spec))
-  return { ...specFile(file), langs, grammars: await grammarsFor(Object.values(langs), codeTexts(spec, langs)), icons: iconsFor([spec]) }
+  return { ...specFile(file), langs, grammars: await grammarsFor(Object.values(langs), codeTexts(spec, langs)), icons: iconsFor([spec]), linkIcons: await linkIconsFor([spec]) }
 }
 
 /**
@@ -649,7 +657,9 @@ async function buildHtml(vs: Loaded[], names: string[]): Promise<{ html: string 
   // U+FFFD は文法の文字範囲などに正しく含まれるが、そのまま書くと壊れた UTF-8 と見分けられず、アーティファクトのアップロードが拒否する。
   // JSON のエスケープにすると読み込み後の値は同じになる
   // クラウドの公式アイコンも文法と同じく全文書で1回だけ入れる。文書で使ったものだけ
-  const data = JSON.stringify({ specs: entries, grammars, icons: iconsFor(entries.map((e) => e.spec)) }).replace(/</g, "\\u003c").replace(/\uFFFD/g, "\\ufffd")
+  // 外へのリンクのサイトのアイコンも全文書で1回だけ。開いた人の画面は外へ取りに行かないので、書き出す時に取って埋め込む
+  const linkIcons = await linkIconsFor(entries.map((e) => e.spec))
+  const data = JSON.stringify({ specs: entries, grammars, icons: iconsFor(entries.map((e) => e.spec)), linkIcons }).replace(/</g, "\\u003c").replace(/\uFFFD/g, "\\ufffd")
   // 置き換えは関数で渡す。埋め込むコードに含まれる $& などを置換パターンとして読ませない
   const template = readFileSync(tpl, "utf8")
   const html = template.replace(/<script type="application\/json" id="spec">[\s\S]*?<\/script>/, () => `<script type="application/json" id="spec">${data}</script>`)
@@ -738,7 +748,7 @@ async function images(file: string, o: Omit<ImageOpts, "log" | "warn" | "wrote" 
 }
 
 /* ---------- main ---------- */
-const [cmd, ...args] = process.argv.slice(2)
+const [cmd, ...args] = process.argv.slice(2).filter((a) => a !== "--no-link-icons")
 /** 値を取る引数(-o out など)。値がない・次が別の引数(- で始まる)なら、黙って既定値にせず止める */
 const flag = (name: string, example: string) => {
   const i = args.indexOf(name)
@@ -755,8 +765,10 @@ const VERSION: string = JSON.parse(readFileSync(resolve(here, "../package.json")
 const help = `devview <command>
 
   check [dir|file...]      文書とデータを検証する(既定: .devview)
-  serve [dir|file] [--port n]  ビューアをローカルで開く(既定: .devview, 4173。文書のファイルならその文書だけを開く)
-  publish <file...> [-o out]  文書とデータを埋め込んだ単一 HTML を書き出す(複数なら切り替えられる)
+  serve [dir|file] [--port n] [--no-link-icons]
+                           ビューアをローカルで開く(既定: .devview, 4173。文書のファイルならその文書だけを開く)
+  publish <file...> [-o out] [--no-link-icons]
+                           文書とデータを埋め込んだ単一 HTML を書き出す(複数なら切り替えられる)
   image <file> <ID|題|見出し> [-o out.webp] [--dark] [--orient auto|down|right]
                            文書の図を WebP に書き出す(PR に貼る用。等倍の2倍、背景・見出し付き。-o に .png を書くと PNG)。
                            要素の ID か、図の題か、図の前の見出しの文字で図を選ぶ(続きのページの図も探す)。手元の Chrome を使う。
@@ -780,6 +792,9 @@ const help = `devview <command>
   icons [--accept azure]   クラウドの公式アイコンを各社の配布元から、公式のないサービスのロゴを
                            Iconify のアイコン集(npm)から取得する(service から自動で出る)。
                            配布ページで同意を求める提供元は、規約を読んで同意したときだけ --accept で取る
+  --no-link-icons          publish・serve・image で、外へのリンク(https)の前に出すサイトのアイコンを取りに行かない
+                           (既定は書き出す時にリンク先のサイトから /favicon などを取り、HTML に埋め込む。
+                           ~/.cache/devview/favicons に 30 日置く。環境変数 DEVVIEW_LINK_ICONS=0 でも止まる)
   -v, --version            版を出す
   -h, --help               この説明を出す`
 
