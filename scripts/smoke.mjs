@@ -7926,7 +7926,8 @@ const checkArchFocus = async () => {
       if (!(await chip.isVisible())) fail(`${host.id} の吹き出しのチップへ指を移す途中で、吹き出しが消える`)
       else {
         const after = await rel()
-        if (after.join() !== before.join()) fail(`${host.id} の吹き出しが、指を箱から移す間に別の所へ跳ぶ(${before.join(",")} → ${after.join(",")})`)
+        // 跳ぶのは反対側へ移るような数十 px の動き。負荷の高い機械では、小数の位置の丸めで 1px ずれることがあるので、2px までは同じ所と見る。
+        if (after.some((v, i) => Math.abs(v - before[i]) > 2)) fail(`${host.id} の吹き出しが、指を箱から移す間に別の所へ跳ぶ(${before.join(",")} → ${after.join(",")})`)
       }
       await chip.click()
       // 重い機械では閉じる動きと送る動きが延びるので、待ちは長めに取る(閉じれば待たずに進む)
