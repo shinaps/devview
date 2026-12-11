@@ -1840,7 +1840,7 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
             return ""
           }, kind)
           // 構成図は、開いた直後に図の全体の中心が枠の中心に来る(列での向きのまま測って、図が枠の外へずれていたことがある)。
-          // 縦に入りきらない図と横に流す配置は、横は真ん中のまま上端から見せる(縦も真ん中に合わせると、等倍の真ん中あたりしか出ず、上下の端の部品が見えない)
+          // 縦に入りきらない図は、横は真ん中のまま上端から見せる(縦も真ん中に合わせると、等倍の真ん中あたりしか出ず、上下の端の部品が見えない)。横に流す配置も、入れば上下の真ん中に置く
           const off = async () =>
             ov.evaluate((o) => {
               const f = o.querySelector(".react-flow")
@@ -1853,9 +1853,9 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
               const left = Math.min(...ns.map((n) => n.left))
               const right = Math.max(...ns.map((n) => n.right))
               const cx = (left + right) / 2
-              // 横に流す配置は、入るときも上に詰めて見せる(上下の真ん中に置くと、上に大きな空きができる)
-              const across = o.querySelector("[data-layout]")?.dataset.layout === "RIGHT"
-              const dy = bottom - top <= fr.height && !across ? Math.abs((top + bottom) / 2 - (fr.top + fr.bottom) / 2) : top >= fr.top && top <= fr.top + 64 ? 0 : Math.abs(top - fr.top)
+              // 幅が入らず左端から見せる横に流す配置は、上に詰めて見せる
+              const wideTop = o.querySelector("[data-layout]")?.dataset.layout === "RIGHT" && right - left > fr.width
+              const dy = bottom - top <= fr.height && !wideTop ? Math.abs((top + bottom) / 2 - (fr.top + fr.bottom) / 2) : top >= fr.top && top <= fr.top + 64 ? 0 : Math.abs(top - fr.top)
               // 自動で横に流す配置を選び、幅が枠に入らない図は、左端(入口の側)から見せる
               const wideLeft = o.querySelector("[data-layout]")?.dataset.layout === "RIGHT" && right - left > fr.width
               const dx = wideLeft ? (left >= fr.left - 1 && left - fr.left <= 80 ? 0 : Math.abs(left - fr.left)) : Math.abs(cx - (fr.left + fr.right) / 2)

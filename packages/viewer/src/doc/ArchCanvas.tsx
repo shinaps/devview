@@ -2243,8 +2243,9 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
       setWheelPan(!f.whole || left ? { ext, x: left, y: !f.whole && (ext.h - 2 * EXT_PAD) * f.scale > f.frameH } : null)
       // 高さを変えてから(次のフレームで)最初の見え方にする
       setHeight(f.frameH)
-      // 横に流す配置は、上に詰めて見せる(横長の図を上下の真ん中に置くと、上に大きな空きができ、下の操作の帯から離れる)
-      frame = requestAnimationFrame(() => requestAnimationFrame(() => initial(ext, f.scale, f.frameH, left, d === "RIGHT")))
+      // 横に流す配置も、全体が枠に入れば上下の真ん中に置く(上に詰めると、全画面の枠の下の半分が空き、図が上に偏って見える)。
+      // 幅が入らず左端から横に送って見る図は、上に詰める(送るたびに光っている手順へ寄せる動きが、上下の真ん中を基準にすると部品を枠の外へ押し出す)
+      frame = requestAnimationFrame(() => requestAnimationFrame(() => initial(ext, f.scale, f.frameH, left, left)))
     }
     let lastW = wrap.current.clientWidth
     const ro = new ResizeObserver(([e]) => {
