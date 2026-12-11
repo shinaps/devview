@@ -19,6 +19,8 @@ node packages/cli/bin/devview.js publish .devview/<id>.md -o out.html
 node packages/cli/bin/devview.js image .devview/<id>.md <要素の ID か図の題か見出し> -o out.webp  # 図を WebP に(PR に貼る用。続きのページの図も探す。--all・--dark。-o に .png で PNG)
 node packages/cli/bin/devview.js image .devview/<id>.md --page -o page.webp  # ページ全体を縦長の WebP に(--page <page> で続きのページ。長い文書は見出しの前で区切って -01・-02…)
 node packages/cli/bin/devview.js image .devview/<id>.md --section <見出し> -o section.webp  # 見出しの節(次の同じ段以上の見出しの前まで)を WebP に(既定の名前は <id>-<見出し>.webp。長い節はページと同じく区切る)
+node packages/cli/bin/devview.js image .devview/<id>.md --list --json  # 画像にできる図の一覧(渡し直すとその図だけに当たる指定・題・見出し・ページ・項目・既定の書き先)
+node packages/cli/bin/devview.js image .devview/<id>.md <指定> --json --format png  # 書いたファイルの path・bytes・contentType・width・height・alt を JSON で(エージェントが貼り先へアップロードする用。-o を省くと OS の一時フォルダの devview-images/<id>/ に書く)
 ```
 
 開発時は `pnpm dev` でビューアを Vite で起動できます(同梱のサンプルの文書を表示)。

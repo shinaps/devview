@@ -7,7 +7,7 @@
 // - 固定の時間で待たない(waitForTimeout)。until / still で条件を見る。再生などの時間は ctx.clock で早送りする
 // - 組は前回の時間の長い順に始まる。SMOKE_TIME=1 で組ごとの時間と、時間切れまで待った until が出る
 import { execFile, execFileSync, spawn } from "node:child_process"
-import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { createServer, request as httpRequest } from "node:http"
 import { availableParallelism, homedir, tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
@@ -561,6 +561,9 @@ const prep = Promise.all([
       [["serve", join(repo, "nope")], 1, ["フォルダが見つかりません"]],
       // image の --all の -o がファイルなら、Chrome を開く前に文で止める
       [["image", join(repo, "docs/ok.md"), "--all", "-o", join(repo, "docs/ok.md")], 1, ["はファイルです"]],
+      // --format は -o の拡張子と同じ意味。食い違い・ない形式は Chrome を開く前に止める
+      [["image", join(repo, "docs/ok.md"), "x", "--format", "png", "-o", join(repo, "x.webp")], 1, ["--format png と -o", "食い違っています"]],
+      [["image", join(repo, "docs/ok.md"), "x", "--format", "gif"], 1, ["--format には png か webp"]],
       [["--help"], 0, ["-v, --version"]],
       [["-h"], 0, ["-h, --help"]],
     ]
@@ -8210,6 +8213,7 @@ const checkImageCli = async () => {
   const sel = selectDoc()
   mkdirSync(out, { recursive: true })
   const pages = checkImagePages(out, fail)
+  const agent = checkImageAgent(out, md, sel, fail)
   const [, , , , , , bad] = await Promise.all([
     // select の選ばれていない項目の中の図も、--all と項目の名前の指定で書き出せる
     cli("image", sel, "--all", "-o", join(out, "sel")).catch((e) => fail(`devview image --all(select)が失敗する(${e.message.split("\n")[0]})`)),
@@ -8235,6 +8239,74 @@ const checkImageCli = async () => {
   if (sels.join(" ") !== "sel-状態-推移.webp sel-状態-注文.webp sel-状態-返品.webp") fail(`devview image --all で select の項目ごとの図ができない(${sels.join(", ")})`)
   if (size("sel-return.webp")?.type !== "webp") fail("devview image で select の選ばれていない項目の図(返品)を書き出せない")
   await pages
+  // --list の既定の名前は、--all で書いた名前と同じ(一覧に出ない図・一覧にしかない図がない)
+  const listed = await agent
+  const stems = (fs) => fs.map((f) => f.replace(/\.(webp|png)$/, "")).sort().join(" ")
+  if (listed && stems(listed.map((l) => l.file.split("/").pop())) !== stems(all)) fail(`devview image --list の図が --all で書いた図と食い違う(一覧 ${stems(listed.map((l) => l.name))}・--all ${stems(all)})`)
+}
+/**
+ * エージェントの出口: --list --json で図を選び、--json で書いたファイルの値をそのまま貼り先のアップロードに渡す。
+ * 一覧の target は渡し直すとその図だけに当たり、ページ・select の項目も出る。書き出しの json は実物と合う(path がある・bytes が実サイズ・
+ * contentType と寸法が中身と同じ・alt が題)。-o を省くと、リポジトリ・今のフォルダではなく OS の一時フォルダの devview-images/<id>/ に書く
+ * 返すのは infra-multicloud の一覧(呼び手が --all の結果と比べる)
+ */
+const checkImageAgent = async (out, md, sel, fail) => {
+  const json = async (args, label) => {
+    const r = await cliAny(args, { cwd: out })
+    try {
+      if (r.code) throw new Error(r.out.slice(0, 200))
+      return JSON.parse(r.out.slice(r.out.indexOf("[")))
+    } catch (e) {
+      fail(`${label} が JSON を出さない(${e.message.split("\n")[0]})`)
+      return undefined
+    }
+  }
+  // 既定の書き先は同時に走るほかの smoke と重ならない id の文書で確かめる(devview-images/<id>/ は機械で1つ)
+  const id = `smoke-default-${process.pid}`
+  const d = join(dir, "imagedefault")
+  mkdirSync(d, { recursive: true })
+  writeFileSync(join(d, `${id}.md`), "# 既定の書き先\n\n## 状態\n\n```states\n待機 -> 済み: 進める\n```\n")
+  const [list, opList, selList, wrote, png, def] = await Promise.all([
+    json(["image", md, "--list", "--json"], "devview image --list --json"),
+    json(["image", join(root, "examples/order-payments.md"), "--list", "--json"], "devview image --list --json(続きのページ)"),
+    json(["image", sel, "--list", "--json"], "devview image --list --json(select)"),
+    json(["image", md, "gcp", "--json", "-o", join(out, "agent-gcp.webp")], "devview image --json"),
+    json(["image", md, "gcp", "--json", "--format", "png", "-o", join(out, "agent-gcp")], "devview image --json --format png"),
+    json(["image", join(d, `${id}.md`), "状態", "--json"], "devview image --json(-o なし)"),
+  ])
+  if (list) {
+    for (const l of list) {
+      if (!l.file.endsWith(`${l.name}.webp`)) fail(`devview image --list の既定のファイル名が図の名前と違う(${l.name}・${l.file})`)
+      if (l.target !== null && !(l.ids.includes(l.target) || [l.title, l.heading, l.item].includes(l.target))) fail(`devview image --list の target が図の ID・題・見出し・項目のどれでもない(${JSON.stringify(l)})`)
+    }
+    // target は渡し直すとその図だけに当たる: 同じ照らし方で前の図に当たる指定は選ばない
+    const gcp = list.find((l) => l.ids.includes("gcp"))
+    if (gcp?.target !== "gcp") fail(`devview image --list に要素の ID gcp の図が target gcp で出ない(${JSON.stringify(gcp)})`)
+  }
+  if (opList && !opList.some((l) => l.page === "pay" && l.title === "決済")) fail(`devview image --list に続きのページ(pay)の図が出ない(${JSON.stringify(opList)})`)
+  if (selList && selList.map((l) => l.item).join(" ") !== "注文 返品 推移") fail(`devview image --list に select の項目ごとの図が出ない(${selList?.map((l) => l.item).join(" ")})`)
+  const real = (w, want) => {
+    if (!w) return
+    const label = `devview image --json(${want})`
+    if (!w.path.startsWith("/") || !existsSync(w.path)) return fail(`${label} の path が書いたファイルの絶対パスでない(${w.path})`)
+    const buf = readFileSync(w.path)
+    const got = imgSize(buf)
+    if (w.bytes !== buf.length) fail(`${label} の bytes(${w.bytes})が実サイズ(${buf.length})と違う`)
+    if (w.contentType !== `image/${got.type}` || got.type !== want) fail(`${label} の contentType(${w.contentType})が中身(${got.type})と違う`)
+    if (w.width !== got.w || w.height !== got.h) fail(`${label} の寸法(${w.width}×${w.height})が実寸(${got.w}×${got.h})と違う`)
+    if (!w.alt || w.alt !== w.title || !w.name) fail(`${label} の alt が図の題でない(${JSON.stringify({ title: w.title, alt: w.alt, name: w.name })})`)
+  }
+  if (wrote?.length !== 1 || png?.length !== 1) fail(`devview image --json が書いた1枚の記録を出さない(${JSON.stringify(wrote)}・${JSON.stringify(png)})`)
+  real(wrote?.[0], "webp")
+  real(png?.[0], "png")
+  const gcp = list?.find((l) => l.ids.includes("gcp"))
+  if (gcp && wrote?.[0] && wrote[0].alt !== (gcp.title || gcp.heading || gcp.item)) fail(`devview image --json の alt(${wrote[0].alt})が一覧の題(${gcp.title || gcp.heading})と違う`)
+  const p = def?.[0]?.path ?? ""
+  const tmp = realpathSync(tmpdir())
+  if (!realpathSync(existsSync(p) ? p : tmp).startsWith(join(tmp, "devview-images", id)) || p.startsWith(root) || p.startsWith(out)) fail(`devview image の -o を省いた書き先が、一時フォルダの devview-images/<id>/ でない(${p})`)
+  real(def?.[0], "webp")
+  rmSync(join(tmpdir(), "devview-images", id), { recursive: true, force: true })
+  return list
 }
 /**
  * 続きのページ(<id>.<page>.md)の図とページ: 図は描いた画面から探すので、続きのページにしかない図(決済の中身の図)も、指定・--all で書き出せる。
@@ -8245,8 +8317,8 @@ const checkImagePages = async (out, fail) => {
   const [one, all, pay, api, nope] = await Promise.all([
     cliAny(["image", op, "決済", "-o", join(out, "op-pay.webp")]),
     cliAny(["image", op, "--all", "-o", join(out, "op-all")]),
-    cliAny(["image", op, "--page", "pay"], { cwd: out }),
-    cliAny(["image", join(root, "examples/order-payments.api.md"), "--page"], { cwd: out }),
+    cliAny(["image", op, "--page", "pay", "-o", join(out, "order-payments.pay.webp")]),
+    cliAny(["image", join(root, "examples/order-payments.api.md"), "--page", "-o", join(out, "order-payments.api.webp")]),
     cliAny(["image", op, "--page", "nope"]),
   ])
   const size = (f) => (existsSync(join(out, f)) ? imgSize(readFileSync(join(out, f))) : null)
@@ -8450,7 +8522,7 @@ const checkWideImage = async () => {
   // CLI: --section で節を書き出す。図の指定(見出しの文字で図を選ぶ)とは別の口
   const out = join(dir, "wideimage-cli")
   mkdirSync(out, { recursive: true })
-  const [ok, none] = await Promise.all([cliAny(["image", join(doc, "wideimage.md"), "--section", "広い表の節"], { cwd: out }), cliAny(["image", join(doc, "wideimage.md"), "--section", "ない節"], { cwd: out })])
+  const [ok, none] = await Promise.all([cliAny(["image", join(doc, "wideimage.md"), "--section", "広い表の節", "-o", join(out, "wideimage-広い表の節.webp")]), cliAny(["image", join(doc, "wideimage.md"), "--section", "ない節"], { cwd: out })])
   const f = join(out, "wideimage-広い表の節.webp")
   const size = existsSync(f) ? imgSize(readFileSync(f)) : null
   if (ok.code || size?.type !== "webp" || Math.abs(size.w / 2 - 48 - CAP) > 1) fail(`devview image --section で節の画像(上限の幅の WebP)ができない(${ok.out.slice(0, 200)}・${size && `${size.w}×${size.h}`})`)

@@ -5,10 +5,10 @@ import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSyn
 import { basename, dirname, extname, join, relative, resolve, sep } from "node:path"
 import { homedir, tmpdir } from "node:os"
 import { fileURLToPath } from "node:url"
-import { allBlocks, diffSides, docBodyProse, docImages, docProse, fencePath, IMAGE_TYPES, MAX_DOC_CHARS, PAGE_ID, pageFile, pageOrder, parseDoc, parseInlineArch, specBlocks, specCodes, splitTitle, validate, type Spec, type Validation } from "@shinaps/devview-schema"
+import { allBlocks, diffSides, docPages, docBodyProse, docImages, docProse, fencePath, IMAGE_TYPES, MAX_DOC_CHARS, PAGE_ID, pageFile, pageOrder, parseDoc, parseInlineArch, specBlocks, specCodes, splitTitle, validate, type Spec, type Validation } from "@shinaps/devview-schema"
 import { grammarsFor, langsFor } from "./highlight.js"
 import { downloadIcons, iconCache, iconsFor, specComponents } from "./icons.js"
-import { image, isOrient, REPO, writeOut, type ImageOpts } from "./image.js"
+import { formatOf, image, isFormat, isOrient, listLines, REPO, writeOut, type ImageFormat, type ImageOpts, type Listed, type Written } from "./image.js"
 import { embedImages, type DocImage } from "./embed-images.js"
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -678,7 +678,7 @@ async function publish(files: string[], out?: string, quiet = false): Promise<nu
 
 /* ---------- image ---------- */
 /** 文書の図・ページ全体を画像にする。一時フォルダに書き出した HTML を手元の Chrome で開き、ビューアと同じ作り方で書き出す */
-async function images(file: string, o: Omit<ImageOpts, "log" | "warn">): Promise<number> {
+async function images(file: string, o: Omit<ImageOpts, "log" | "warn" | "wrote" | "listed">, json: boolean): Promise<number> {
   const warn = (s: string) => console.error(`${c.red}${s}${c.reset}`)
   const tmp = mkdtempSync(join(tmpdir(), "devview-image-"))
   const clean = () => rmSync(tmp, { recursive: true, force: true })
@@ -702,7 +702,22 @@ async function images(file: string, o: Omit<ImageOpts, "log" | "warn">): Promise
       warn(`ページ「${target}」がありません。--page の後ろには、ページの名前(${pageFile(spec.feature.id, "<page>")} の <page>)を書いてください。この文書のページ: ${pages.map((p) => p || "(最初のページ。名前なし)").join("・")}`)
       return 1
     }
-    return await image(html, doc, pages, { ...o, target, log: (s) => console.log(`${c.green}✓${c.reset} ${s}`), warn })
+    const pageTitles = Object.fromEntries(docPages(spec).map((p) => [p.id, p.title]))
+    // --json は標準出力を JSON 1つだけにする(書けた分は、途中で失敗しても出す)。注意・失敗は今どおり標準エラー
+    const wrote: Written[] = []
+    let listed: Listed[] | undefined
+    const done = await image(html, doc, pages, {
+      ...o,
+      target,
+      pageTitles,
+      log: (s) => console.log(`${c.green}✓${c.reset} ${s}`),
+      warn,
+      listed: (l: Listed[]) => (listed = l),
+      ...(json ? { wrote: (w: Written) => wrote.push(w) } : {}),
+    })
+    if (o.list && listed) console.log(json ? JSON.stringify(listed, null, 2) : listLines(listed))
+    else if (json && !o.list) console.log(JSON.stringify(wrote, null, 2))
+    return done
   } catch (e) {
     // 時間切れも思いがけない失敗も、スタックトレースではなく1行で出す
     const why = (e as Error).name === "TimeoutError" ? "文書と図の描画が時間内に終わりませんでした" : (e as Error).message.split("\n")[0]
@@ -740,15 +755,21 @@ const help = `devview <command>
                            要素の ID か、図の題か、図の前の見出しの文字で図を選ぶ(続きのページの図も探す)。手元の Chrome を使う。
                            拡大・移動できる図は中身の縦横の比が 0.75 以上で 16:10 に最も大きく収まる組み方で組む(--orient down で縦、right で横に決める)
   image <file> --all [-o dir] [--dark] [--orient auto|down|right]
-                           文書の全部の図を1つのフォルダに書き出す(既定: <id>-images)
+                           文書の全部の図を1つのフォルダに書き出す(既定: 一時フォルダの devview-images/<id>)
   image <file> --page [<page>] [-o out.webp] [--dark]
-                           ページ全体(題から最後まで)を縦長の WebP に書き出す(既定: <id>.webp、続きのページは <id>.<page>.webp)。
+                           ページ全体(題から最後まで)を縦長の WebP に書き出す(名前は <id>.webp、続きのページは <id>.<page>.webp)。
                            <page> で続きのページ(<id>.<page>.md)を選ぶ(なければ渡したファイルのページ)。
                            長くて1枚に入らない文書は見出しの前で区切り、<名前>-01.webp・-02.webp… に分ける
+  image <file> --list [--json]
+                           画像にできる図の一覧(渡し直すとその図だけに当たる指定 target・ID・題・前の見出し・ページ・
+                           選んで見る部品の項目・既定の書き先)を出す。--json で配列にする
   image <file> --section <見出し> [-o out.webp] [--dark]
                            見出し(# 〜 ###)の節(その見出しから、次の同じ段以上の見出しの前まで)を WebP に書き出す
-                           (既定: <id>-<見出し>.webp)。見出しは文字か # のリンクの行き先で選ぶ(続きのページも探す)。
+                           (名前は <id>-<見出し>.webp)。見出しは文字か # のリンクの行き先で選ぶ(続きのページも探す)。
                            長い節はページと同じく -01.webp・-02.webp… に分ける
+  image の共通: -o を省くと、OS の一時フォルダの devview-images/<id>/ に書く(文書のフォルダやリポジトリには書かない)。
+                           --format png|webp で形式を選ぶ(既定 webp。-o の拡張子と同じ意味で、食い違えば止める)。
+                           --json で書いたファイルごとの {path(絶対パス), bytes, contentType, width, height, title, alt, name} を配列で出す
   icons [--accept azure]   クラウドの公式アイコンを各社の配布元から、公式のないサービスのロゴを
                            Iconify のアイコン集(npm)から取得する(service から自動で出る)。
                            配布ページで同意を求める提供元は、規約を読んで同意したときだけ --accept で取る
@@ -791,15 +812,27 @@ switch (cmd) {
     const section = flag("--section", "見出し")
     const pageOpt = pick("--page")
     const dark = pick("--dark")
+    const list = pick("--list")
+    const json = pick("--json")
+    const format = flag("--format", "png")
+    if (format !== undefined && !isFormat(format)) {
+      console.error(`${c.red}--format には png か webp を指定してください。${c.reset}`)
+      process.exit(1)
+    }
+    // -o の拡張子は --format と同じ意味。食い違えば Chrome を開く前に止める
+    if (format && formatOf(out) && formatOf(out) !== format) {
+      console.error(`${c.red}--format ${format} と -o ${out} の拡張子が食い違っています。${c.reset}どちらかに揃えてください(-o を .${format} にするか、--format を省く)。`)
+      process.exit(1)
+    }
     if (!isOrient(orient)) {
       console.error(`${c.red}--orient には auto・down・right のどれかを指定してください。${c.reset}`)
       process.exit(1)
     }
-    if (!args[0] || (!all && !pageOpt && section === undefined && !args[1])) {
+    if (!args[0] || (!all && !pageOpt && !list && section === undefined && !args[1])) {
       console.error(help)
       process.exit(1)
     }
-    process.exit(await images(args[0], { target: args[1], out, all, page: pageOpt, section, dark, orient }))
+    process.exit(await images(args[0], { target: args[1], out, all, page: pageOpt, section, dark, orient, list, format: format as ImageFormat | undefined }, json))
   }
   case "icons":
     process.exit(await downloadIcons((flag("--accept", "azure") ?? "").split(",").filter(Boolean), console.log, (s) => console.warn(`${c.yellow}${s}${c.reset}`)))
