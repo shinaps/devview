@@ -628,7 +628,7 @@ function MdTable({ rows, align = [], o }: { rows: string[][]; align?: TableAlign
           <tr>
             {head.map((c, j) => (
               <th key={j} className={cn("border-b border-line px-3 py-2 font-medium", ALIGN[aligns[j]])} style={widths ? undefined : { minWidth: cols[j].min }}>
-                {cellImage(c) ? <CellImage {...cellImage(c)!} /> : inline(c, { ...o, cell: true, tight: tight[j] })}
+                <Cell text={c} o={{ ...o, cell: true, tight: tight[j] }} head />
               </th>
             ))}
           </tr>
@@ -674,9 +674,11 @@ const MARKS: Record<string, [string, string]> = {
   "-": ["text-faint", "当てはまらない"],
 }
 
-function Cell({ text, o }: { text: string; o: InlineOpts }) {
+// head: 見出しのセル。画像は描くが、状態のピルと記号の色は本文のセルだけ(見出しは列の名前なので文字のまま)
+function Cell({ text, o, head }: { text: string; o: InlineOpts; head?: boolean }) {
   const image = cellImage(text)
   if (image) return <CellImage alt={image.alt} path={image.path} />
+  if (head) return <>{inline(text, o)}</>
   // 再発防止策・対応の表の状態は、色つきのピルにする(どれが残っているかを一目で拾えるように)
   if (Object.hasOwn(TASK_STATUS, text.trim())) return <TaskPill status={text.trim() as TaskStatus} />
   const m = MARKS[text.trim()]

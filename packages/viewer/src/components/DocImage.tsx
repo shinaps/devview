@@ -10,9 +10,12 @@ import { ExpandOverlay } from "./Expand"
  * 押すと大きく見る画面で、本文で縮めた画像を描く大きさ(Retina の画像は半分の寸法)まで広げて見せる(画像そのものが入口なので、図の操作のボタンは付けない)
  */
 export function DocImage({ alt, path }: { alt: string; path: string }) {
+  const img = useSpecData().model.images[path]
+  // 埋め込めなかった画像(serve で見つからない・大きすぎるなど。check がエラーで知らせる)は、キャプションも余白も残さない
+  if (!img) return null
   return (
     <figure data-image className="relative mt-7 mb-4">
-      <ZoomableImage alt={alt} path={path} />
+      <ZoomableImage alt={alt} img={img} />
       <figcaption className="mt-2 text-sm text-muted-foreground">{alt}</figcaption>
     </figure>
   )
@@ -25,17 +28,17 @@ export function DocImage({ alt, path }: { alt: string; path: string }) {
  * 横の位置はセルの揃え(text-align)に従う(inline-block)。画像の列は既定で中央、区切りの行の :--- / ---: で左・右にも寄せられる
  */
 export function CellImage({ alt, path }: { alt: string; path: string }) {
+  const img = useSpecData().model.images[path]
+  if (!img) return null
   return (
     <span data-image data-cell-image className="inline-block max-w-full align-middle">
-      <ZoomableImage alt={alt} path={path} inline />
+      <ZoomableImage alt={alt} img={img} inline />
     </span>
   )
 }
 
-function ZoomableImage({ alt, path, inline }: { alt: string; path: string; inline?: boolean }) {
-  const img = useSpecData().model.images[path]
+function ZoomableImage({ alt, img, inline }: { alt: string; img: { src: string; w: number; h: number }; inline?: boolean }) {
   const [open, setOpen] = useState(false)
-  if (!img) return null
   return (
     <>
       <button type="button" onClick={() => setOpen(true)} aria-label={`${alt}を大きく見る`} className={cn("max-w-full cursor-zoom-in overflow-hidden rounded-lg border border-line-2 align-middle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring", inline ? "inline-block" : "block")}>

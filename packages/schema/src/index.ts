@@ -1726,20 +1726,31 @@ export function cellImageProblem(cell: string): string | undefined {
       : "表のセルの画像は、セルに ![説明](パス) だけを書いてください。文と混ぜると画像になりません(説明の文は隣の列か見出しに書きます)"
 }
 
+/**
+ * 文書の地の文の行。囲み(> [!NOTE] など)の中の行は、頭の > を落とす(ビューアは囲みの中身を > を外した行として描き、画像や表も出す。
+ * check と埋め込みが > の付いたまま見ると、囲みの中の画像が確かめも埋め込みもされずに消える)
+ */
+const docLines = (b: Extract<DocBlock, { type: "md" }>) => b.text.split("\n").map((l) => l.replace(/^>\s?/, ""))
+
 /** 文書の表の行(区切りの行を除く)と、その行番号。行のセルは tableCells で読む */
 const docTableRows = (b: Extract<DocBlock, { type: "md" }>) =>
-  b.text.split("\n").flatMap((l, k) => (TABLE_ROW.test(l) && !TABLE_RULE.test(l) ? [{ cells: tableCells(l), line: b.line + k }] : []))
+  docLines(b).flatMap((l, k) => (TABLE_ROW.test(l) && !TABLE_RULE.test(l) ? [{ cells: tableCells(l), line: b.line + k }] : []))
 
 /** 文書の画像の行と、表のセルの画像(比較の左右の中も)。path は書いたままの文字(埋め込んだ画像を引く鍵) */
 export function docImages(blocks: DocBlock[]): { alt: string; path: string; line: number }[] {
   return allBlocks(blocks).flatMap((b) =>
     b.type === "md"
       ? [
-          ...b.text.split("\n").flatMap((l, k) => {
+          ...docLines(b).flatMap((l, k) => {
             const m = IMAGE_LINE.exec(l)
             return m ? [{ alt: m[1].trim(), path: m[2].trim(), line: b.line + k }] : []
           }),
-          ...docTableRows(b).flatMap((r) => r.cells.flatMap((c) => (cellImage(c) ? [{ ...cellImage(c)!, line: r.line }] : []))),
+          ...docTableRows(b).flatMap((r) =>
+            r.cells.flatMap((c) => {
+              const image = cellImage(c)
+              return image ? [{ ...image, line: r.line }] : []
+            }),
+          ),
         ].sort((x, y) => x.line - y.line)
       : [],
   )
@@ -1747,7 +1758,16 @@ export function docImages(blocks: DocBlock[]): { alt: string; path: string; line
 
 /** 表のセルの、画像にならない ![ ] の誤り(行番号つき) */
 export const cellImageProblems = (blocks: DocBlock[]) =>
-  allBlocks(blocks).flatMap((b) => (b.type === "md" ? docTableRows(b).flatMap((r) => r.cells.flatMap((c) => (cellImageProblem(c) ? [{ line: r.line, message: cellImageProblem(c)! }] : []))) : []))
+  allBlocks(blocks).flatMap((b) =>
+    b.type === "md"
+      ? docTableRows(b).flatMap((r) =>
+          r.cells.flatMap((c) => {
+            const message = cellImageProblem(c)
+            return message ? [{ line: r.line, message }] : []
+          }),
+        )
+      : [],
+  )
 
 /**
  * 表の区切りの行(2行目)に書いた列の揃え。Markdown と同じく :--- は左、:---: は中央、---: は右。: のない列は undefined(ビューアが中身から決める)
