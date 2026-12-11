@@ -1,6 +1,6 @@
 // 部品カタログ(簡易ストーリーブック)を書き出す。人が見る1枚の HTML で、部品の描かれ方だけを種類ごとに並べる(書き方は出さない)。
 // 書き方と描かれ方の正本は catalog/parts.md(書き手のエージェントの資料)。書き出す文書は scripts/catalog-doc.ts がそこから組み立てる。
-// 中身のデータはサンプルのスペックを借りる(データを二重に持たない)。
+// 中身のデータはサンプルのデータを借りる(データを二重に持たない)。
 // pnpm catalog [-o out.html]。parts.md そのもの(書き方を含む全部)が check を通ることも確かめる。smoke も書き出す
 import { execFileSync } from "node:child_process"
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
@@ -142,7 +142,7 @@ spec.endpoints.push({
     { status: "503", code: "maintenance", desc: "メンテナンス中", change: "removed" },
   ],
 })
-// イベント(発行する部品・トピック・受ける部品・キー・ペイロード)の見本も、カタログでだけ足す
+// イベント(発行するコンポーネント・トピック・受けるコンポーネント・キー・ペイロード)の見本も、カタログでだけ足す
 spec.endpoints.push({
   id: "E-12",
   method: "event",
@@ -176,7 +176,7 @@ spec.data.tables.push({
     { name: "sessions_id_member", columns: ["id", "member_id"], unique: true },
   ],
 })
-// 段階に添付する図(view)の見本も、カタログでだけ足す。デプロイの3段階の手順に、その時点の ER 図を添付する
+// 段階に添付する図(view)の見本も、カタログでだけ足す。デプロイの3段階の手順に、その時点の ER図を添付する
 spec.flows.push({
   id: "F-11",
   title: "表示名の列を足すデプロイ",
@@ -230,5 +230,5 @@ for (const x of docImages(parseDoc(parts))) {
 execFileSync("node", [join(root, "packages/cli/bin/devview.js"), "check", file], { stdio: "inherit" })
 writeFileSync(file.replace(/\.json$/, ".md"), catalogDoc(parts))
 // インフラ構成図の見本(Google Cloud・Cloudflare・AWS を混ぜた構成)も一緒に入れ、上のメニューで切り替えて見せる
-// (構成図は1つのスペックの部品をすべて描くので、写真のアップロードの図に混ぜると両方とも読みにくい)
+// (構成図は1つのデータのコンポーネントをすべて描くので、写真のアップロードの図に混ぜると両方とも読みにくい)
 execFileSync("node", [join(root, "packages/cli/bin/devview.js"), "publish", file, join(root, "examples/infra-multicloud.json"), "-o", out], { stdio: "inherit" })

@@ -1,7 +1,7 @@
 {
   "feature": {
     "id": "devview-viewer",
-    "title": "設計スペックビューア 第一版",
+    "title": "設計の文書のビューア 第一版",
     "summary": "Claude Codeが設計を1つのJSONに書き出し、ビューアがそこから図と表を描く。",
     "updated": "2026-12-08",
     "source": ".devview/SPEC-1.json"
@@ -35,7 +35,7 @@
       "kind": "agent",
       "tech": "WebStormのターミナル",
       "zone": "dev",
-      "desc": "設計を考え、スペックを書き、検証エラーとレビューの指摘を読んで直す。"
+      "desc": "設計を考え、文書を書き、検証エラーとレビューの指摘を読んで直す。"
     },
     {
       "id": "skill",
@@ -44,7 +44,7 @@
       "tech": ".claude/skills",
       "zone": "repo",
       "change": "new",
-      "desc": "スペックの書き方と、check・serve・publish の使い方を教えるスキル。"
+      "desc": "文書の書き方と、check・serve・publish の使い方を教えるスキル。"
     },
     {
       "id": "claudemd",
@@ -57,7 +57,7 @@
     },
     {
       "id": "spec",
-      "name": "設計スペック",
+      "name": "設計の文書",
       "kind": "file",
       "tech": ".devview/*.json",
       "zone": "repo",
@@ -80,7 +80,7 @@
       "tech": "ローカルサーバ / SSE",
       "zone": "tool",
       "change": "new",
-      "desc": "スペックを監視して配信し、変更をSSEでビューアに通知する。"
+      "desc": "文書を監視して配信し、変更をSSEでビューアに通知する。"
     },
     {
       "id": "viewer",
@@ -89,7 +89,7 @@
       "tech": "静的HTML + TS",
       "zone": "browser",
       "change": "new",
-      "desc": "スペックを読んで5つのビューを描く。外部ブラウザで開く。serve と publish で共用。"
+      "desc": "文書を読んで5つのビューを描く。外部ブラウザで開く。serve と publish で共用。"
     },
     {
       "id": "artifact",
@@ -97,7 +97,7 @@
       "kind": "external",
       "tech": "単一HTML",
       "zone": "cloud",
-      "desc": "今のワークフローとの互換。スペックを埋め込んだビューアを公開する。"
+      "desc": "今のワークフローとの互換。文書を埋め込んだビューアを公開する。"
     }
   ],
   "connections": [
@@ -148,7 +148,7 @@
     {
       "id": "US-1",
       "who": "開発者",
-      "want": "Claude Codeに機能の設計をスペックとして書き出させたい",
+      "want": "Claude Codeに機能の設計を文書として書き出させたい",
       "why": "どの機能でも同じ形で設計を確認できる",
       "acceptance": [
         "/devview で .devview/<id>.md と .json が作られる",
@@ -163,7 +163,7 @@
     {
       "id": "US-2",
       "who": "レビュアー",
-      "want": "ストーリー・構成・フロー・API・データを1つの画面で行き来したい",
+      "want": "ストーリー・構成・手順図・API・データを1つの画面で行き来したい",
       "why": "関連をたどりながら設計の穴を見つけられる",
       "acceptance": [
         "5つのビューがタブで切り替わる",
@@ -180,7 +180,7 @@
     {
       "id": "US-3",
       "who": "レビュアー",
-      "want": "アーティファクトのコメントやチャットで指摘し、Claude Codeにスペックへ反映させたい",
+      "want": "アーティファクトのコメントやチャットで指摘し、Claude Codeに文書へ反映させたい",
       "why": "指摘の置き場をビューアに作らず、普段のコメント機能で済ませられる",
       "acceptance": [
         "要素のID(US-1、E-2 など)で指摘する場所を伝えられる",
@@ -198,7 +198,7 @@
       "want": "今まで通りアーティファクトでも設計を見たい",
       "why": "ローカルサーバを立てずにスマホからも確認できる",
       "acceptance": [
-        "publish でスペック埋め込みの単一HTMLが出力される",
+        "publish で文書埋め込みの単一HTMLが出力される",
         "外部への通信なしで表示できる"
       ],
       "refs": [
@@ -224,7 +224,7 @@
           "from": "cc",
           "to": "claudemd",
           "label": "CLAUDE.md を読む",
-          "say": "Claude Code は、まずリポジトリの CLAUDE.md で、スペックの置き場所と書き方の決まりを確かめます。",
+          "say": "Claude Code は、まずリポジトリの CLAUDE.md で、文書の置き場所と書き方の決まりを確かめます。",
           "story": "US-1"
         },
         {
@@ -286,8 +286,8 @@
         {
           "from": "serve",
           "to": "viewer",
-          "label": "スペックと検証結果",
-          "say": "画面は新しいスペックと検証結果を読み直し、そのまま最新の内容が見えます。",
+          "label": "文書と検証結果",
+          "say": "画面は新しい文書と検証結果を読み直し、そのまま最新の内容が見えます。",
           "type": "return",
           "story": "US-2"
         }
@@ -295,7 +295,7 @@
     },
     {
       "id": "F-2",
-      "title": "指摘をスペックに反映する",
+      "title": "指摘を文書に反映する",
       "participants": [
         "artifact",
         "cc",
@@ -313,7 +313,7 @@
         {
           "from": "cc",
           "to": "spec",
-          "label": "スペックを直す",
+          "label": "文書を直す",
           "story": "US-3"
         },
         {
@@ -357,7 +357,7 @@
         {
           "from": "cc",
           "to": "viewer",
-          "label": "スペックを埋め込む",
+          "label": "文書を埋め込む",
           "story": "US-4"
         },
         {
@@ -376,7 +376,7 @@
       "method": "GET",
       "path": "/api/specs",
       "component": "serve",
-      "summary": "スペックの一覧と検証状態を返す",
+      "summary": "文書の一覧と検証状態を返す",
       "auth": "localhost のみ",
       "calls": [{"from": "viewer", "to": "serve", "label": "GET /api/specs"}, {"to": "spec", "label": "一覧を読んで検証"}],
       "change": "new",
@@ -419,7 +419,7 @@
       "method": "GET",
       "path": "/api/specs/{id}",
       "component": "serve",
-      "summary": "スペック本体と検証結果を返す",
+      "summary": "文書本体と検証結果を返す",
       "auth": "localhost のみ",
       "calls": [{"from": "viewer", "to": "serve", "label": "GET /api/specs/{id}"}, {"to": "spec", "label": "読んで検証・コードを集める"}],
       "change": "new",
@@ -439,7 +439,7 @@
             "name": "spec",
             "type": "Spec",
             "required": true,
-            "desc": "設計スペック(このページの元データと同じ形)"
+            "desc": "設計の文書(このページの元データと同じ形)"
           },
           {
             "name": "validation",
@@ -461,7 +461,7 @@
                     "name": "path",
                     "type": "string",
                     "required": true,
-                    "desc": "スペック内の位置(例: flows.0.steps.2)"
+                    "desc": "文書内の位置(例: flows.0.steps.2)"
                   },
                   {
                     "name": "message",
@@ -496,7 +496,7 @@
       "method": "GET",
       "path": "/api/events",
       "component": "serve",
-      "summary": "スペックの変更を通知するSSE",
+      "summary": "文書の変更を通知するSSE",
       "auth": "localhost のみ",
       "calls": [{"from": "viewer", "to": "serve", "label": "GET /api/events"}, {"to": "spec", "label": "変更を監視"}, {"from": "serve", "to": "viewer", "label": "更新を通知(SSE)", "async": true}],
       "change": "new",
@@ -519,7 +519,7 @@
                 "name": "id",
                 "type": "string",
                 "required": true,
-                "desc": "対象スペックのID"
+                "desc": "対象の文書のID"
               },
               {
                 "name": "changedIds",
@@ -539,7 +539,7 @@
     "tables": [
       {
         "store": "spec",
-        "name": "設計スペック",
+        "name": "設計の文書",
         "file": ".devview/<id>.json",
         "change": "new",
         "accessedBy": [
@@ -580,13 +580,13 @@
             "name": "components",
             "type": "Component[]",
             "key": "id",
-            "desc": "部品",
+            "desc": "コンポーネント",
             "fields": [
               {
                 "name": "id",
                 "type": "string",
                 "key": "PK",
-                "desc": "スペック内で一意"
+                "desc": "文書内で一意"
               },
               {
                 "name": "kind",
@@ -609,7 +609,7 @@
           {
             "name": "connections",
             "type": "Connection[]",
-            "desc": "部品どうしのつながり",
+            "desc": "コンポーネントどうしのつながり",
             "fields": [
               {
                 "name": "from",
@@ -665,7 +665,7 @@
                 "name": "refs",
                 "type": "string[]",
                 "key": "→ ID",
-                "desc": "実現するフロー・API・部品"
+                "desc": "実現する手順図・API・コンポーネント"
               }
             ]
           },
@@ -679,7 +679,7 @@
                 "name": "participants",
                 "type": "string[]",
                 "key": "→ components",
-                "desc": "登場する部品"
+                "desc": "登場するコンポーネント"
               },
               {
                 "name": "steps",
@@ -735,7 +735,7 @@
               {
                 "name": "request",
                 "type": "Field[]",
-                "desc": "入力のフィールド。中身は fields で入れ子にできる"
+                "desc": "入力の項目。中身は fields で入れ子にできる"
               },
               {
                 "name": "response",
@@ -830,7 +830,7 @@
     },
     {
       "id": "D-5",
-      "title": "スペックは依頼ごとの使い捨てにする",
+      "title": "文書は依頼ごとの使い捨てにする",
       "why": "保守しないので、版管理やID維持のルールが要らない。gitを汚さない。",
       "alt": "docs/design に置いてリポジトリで保守する",
       "targets": [
@@ -841,7 +841,7 @@
   "impacts": [
     {
       "id": "I-1",
-      "when": "serve 中にスペックの JSON を保存したとき",
+      "when": "serve 中にデータの JSON を保存したとき",
       "then": "開いているビューアがすべて読み直す。選んでいた要素が消えていれば選択が外れる",
       "targets": [
         "serve",
@@ -867,7 +867,7 @@
   "assumptions": [
     "実装言語はTypeScript、配布はnpm(npx)",
     "当面のレビュアーは本人1人。認証はなく localhost のみで動かす",
-    "スペックは .devview/ に置き、gitignore する"
+    "文書は .devview/ に置き、gitignore する"
   ],
   "review": {
     "updated": "2026-12-08",
@@ -876,10 +876,10 @@
     "focus": [
       {
         "id": "R-1",
-        "title": "実装レビューをスペックの中に持たせた",
+        "title": "実装レビューを文書の中に持たせた",
         "aspect": "design",
-        "why": "設計と実装の照合結果を同じ JSON に入れたので、ビューアは要素IDで状態を引ける。代わりにスペックが設計と結果の両方を持ち、承認後もエージェントが書き換える。",
-        "ask": "レビューを別ファイルに分けず、スペックの review に入れる形でよいか。",
+        "why": "設計と実装の照合結果を同じ JSON に入れたので、ビューアは要素IDで状態を引ける。代わりに文書が設計と結果の両方を持ち、承認後もエージェントが書き換える。",
+        "ask": "レビューを別ファイルに分けず、データの review に入れる形でよいか。",
         "targets": [
           "spec",
           "viewer",
@@ -950,7 +950,7 @@
       },
       {
         "id": "R-5",
-        "title": "部品の種類の名前が Cloudflare 由来のまま",
+        "title": "コンポーネントの種類の名前が Cloudflare 由来のまま",
         "aspect": "extensibility",
         "why": "r2・d1 などの名前は、ほかのクラウドでは役割で読み替える必要がある。いまはスキルに対応表を書いて補っている。",
         "ask": "storage・database のような中立な名前に変えるか(古い名前も通す)。",
@@ -1100,7 +1100,7 @@
         ]
       },
       {
-        "target": "設計スペック",
+        "target": "設計の文書",
         "status": "ok",
         "code": [
           {

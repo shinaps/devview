@@ -2,7 +2,7 @@ import type { z } from "zod"
 import { ASPECT_LABEL, Change, FocusAspect, Kind, KIND_ROLE, PROVIDERS, SERVICES, serviceProvider, Spec } from "./index"
 
 /**
- * スキルに載せるスペックの早見表を、スキーマから作る(手で書くと、スキーマを変えたときにずれる)。
+ * スキルに載せる文書とデータの早見表を、スキーマから作る(手で書くと、スキーマを変えたときにずれる)。
  * 項目の説明はスキーマの meta({ doc }) に書き、ここでは並べ方だけを決める。
  */
 
@@ -32,7 +32,7 @@ function unwrap(s: Any): { inner: Any; required: boolean; m: Meta } {
 const code = (s: string) => `\`${s}\``
 const ID_HINT = /^[A-Z]+-n$/
 
-/** フィールド1つ分の書き方: 必須は太字、配列は []、説明か列挙の値を添える */
+/** 項目1つ分の書き方: 必須は太字、配列は []、説明か列挙の値を添える */
 function field(name: string, s: Any, rows: Row[], path: string, seen: Map<Any, Row>, parent: Any): string | undefined {
   const { inner, required, m } = unwrap(s)
   if (m.internal) return
@@ -108,7 +108,7 @@ export function referenceTable(): string {
     ...rows.map((r) => `| ${r.labels.map(code).join("・")} | ${[r.cells.join(", "), r.doc].filter(Boolean).join("。")} |`),
     "",
     `- \`change\` は ${Change.options.map(code).join(" / ")}。既存のままなら付けない。`,
-    `- \`aspect\`(見るべき所の観点)は ${FocusAspect.options.map((x) => `${code(x)}(${ASPECT_LABEL[x]})`).join("・")}。`,
+    `- \`aspect\`(注目点の観点)は ${FocusAspect.options.map((x) => `${code(x)}(${ASPECT_LABEL[x]})`).join("・")}。`,
     `- \`kind\` は役割で選ぶ(アイコンと色だけに効く。サービス名は \`service\` か \`tech\` に)。どのクラウドでも役割の近いものを選ぶ: ${kinds}。`,
     `- \`service\`(使っているサービス)に書ける値。クラウドごとに、サービスと合う \`kind\`: ${services}。一覧にないサービスは \`tech\` に名前だけ書く。`,
   ].join("\n")

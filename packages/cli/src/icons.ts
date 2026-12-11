@@ -67,7 +67,7 @@ const SOURCES = {
 } satisfies Record<string, Source>
 
 /**
- * service(部品のサービスとゾーンの種類)→ 配布 zip の中のファイル。ファイル名の末尾で探す
+ * service(コンポーネントのサービスとゾーンの種類)→ 配布 zip の中のファイル。ファイル名の末尾で探す
  * (zip のフォルダには日付が入り、Azure は名前の前に番号が付くので、版が変わっても変わらない部分で合わせる)
  */
 const ICONS: Record<string, [keyof typeof SOURCES, string]> = {
@@ -164,7 +164,7 @@ const LIBRARY: Record<string, [Collection, string]> = {
   "cloudflare/workers": ["logos", "cloudflare-workers-icon"],
   "cloudflare/pages": ["simple-icons", "cloudflarepages"],
   // Cloudflare のほかの製品(R2・D1・KV・Queues など)は、製品ごとのロゴがアイコン集にないので、ロゴを当てずに種類のアイコン(ストレージ・DB・キュー)で描く。
-  // 会社の雲のロゴを当てると全部の部品が同じ絵になって種類を見分けられず、クラウドの名前はゾーンの札がすでに言っている
+  // 会社の雲のロゴを当てると全部のコンポーネントが同じ絵になって種類を見分けられず、クラウドの名前はゾーンの札がすでに言っている
   kafka: ["simple-icons", "apachekafka"],
   redis: ["simple-icons", "redis"],
   postgresql: ["simple-icons", "postgresql"],
@@ -187,7 +187,7 @@ const LIBRARY: Record<string, [Collection, string]> = {
   openai: ["simple-icons", "openai"],
 }
 
-/** 1つのアイコンの大きさの上限。部品の icon と同じく、1つの HTML に入れて図のアイコンとして十分な大きさまで */
+/** 1つのアイコンの大きさの上限。コンポーネントの icon と同じく、1つの HTML に入れて図のアイコンとして十分な大きさまで */
 const ICON_MAX = 100 * 1024
 
 /** キャッシュの中のファイル。名前は対応表のキーから作り、zip の中のパスは使わない(zip のパスでキャッシュの外に書かないため) */
@@ -196,12 +196,12 @@ const cached = (key: string) => join(iconCache(), `${key}.svg`)
 const cachedLibrary = (key: string) => join(iconCache(), "iconify", `${key}.svg`)
 
 /**
- * 文書で使っている service(データの部品・ゾーン・段階に添付する図の部品と、文書の中にその場で書いた構成図の分)。
- * 自分の icon(埋め込み済みの data URL)で描く部品の分は入れない(HTML に使わない画像を入れない)
+ * 文書で使っている service(データのコンポーネント・ゾーン・段階に添付する図のコンポーネントと、文書の中にその場で書いた構成図の分)。
+ * 自分の icon(埋め込み済みの data URL)で描くコンポーネントの分は入れない(HTML に使わない画像を入れない)
  */
 function usedServices(spec: Spec): Set<string> {
   const specs = [spec, ...parseDoc(spec.doc ?? "").flatMap((b) => (b.type === "arch" && b.inline ? [parseInlineArch(b.inline)] : [])).flatMap((r) => ("spec" in r ? [r.spec] : []))]
-  // 段階に添付する図(views)の部品も、図として描くので数える
+  // 段階に添付する図(views)のコンポーネントも、図として描くので数える
   const comps = (s: Spec) => [...s.components, ...s.views.flatMap((v) => v.components ?? [])]
   return new Set(specs.flatMap((s) => [...comps(s).map((c) => (c.icon?.startsWith("data:") ? undefined : c.service)), ...s.zones.map(zoneService)]).filter((k): k is string => !!k))
 }

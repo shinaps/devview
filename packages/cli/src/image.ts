@@ -5,7 +5,7 @@ import { fileURLToPath, pathToFileURL } from "node:url"
 
 /**
  * devview image: 文書の図を PNG に書き出す(エージェントが PR に貼る用)。
- * 公開した HTML を手元の Chrome(playwright-core)で開き、ビューアの「画像で保存」と同じ作り方(window.__devviewCapture)で取り出す。
+ * 書き出した HTML を手元の Chrome(playwright-core)で開き、ビューアの「画像で保存」と同じ作り方(window.__devviewCapture)で取り出す。
  * 作り方を CLI 用に別に持たないのは、画面で保存した画像と CLI で書き出した画像を同じにするため
  */
 export type ImageOpts = { target?: string; out?: string; all: boolean; dark: boolean; orient: Orient; log: (s: string) => void; warn: (s: string) => void }

@@ -18,7 +18,7 @@ const REPO = resolve(here, "../../..")
 const NOT_BUILT = `ビューアがビルドされていません。devview の README(${join(REPO, "README.md")})の「エージェント向け: インストール手順」を実行してください(ビルドまで行います)。`
 const c = { red: "\x1b[31m", yellow: "\x1b[33m", green: "\x1b[32m", dim: "\x1b[2m", bold: "\x1b[1m", reset: "\x1b[0m" }
 
-/** ビューアのソース(とスキーマ)が dist より新しいか。リポジトリを直接リンクして使うので、ビルドし忘れると古い見た目で公開してしまう */
+/** ビューアのソース(とスキーマ)が dist より新しいか。リポジトリを直接リンクして使うので、ビルドし忘れると古い見た目で書き出してしまう */
 function viewerIsStale(): boolean {
   const built = join(VIEWER_DIST, "index.html")
   if (!existsSync(built)) return false
@@ -30,8 +30,8 @@ function viewerIsStale(): boolean {
 const STALE = `ビューアのソースがビルドより新しくなっています。pnpm --dir ${REPO} build で作り直してください。`
 
 /**
- * スペックは、文書(<id>.md)と、部品のデータ(<id>.json)の組。データは文書の部品の材料なので、なくてもよい(文書だけのスペック)。
- * フォルダからは、.json と、同じ名前の .json がない .md をスペックとして読む
+ * 1つの文書は、文書(<id>.md)と、部品の材料のデータ(<id>.json)の組。データは文書の部品の材料なので、なくてもよい(データのない文書)。
+ * フォルダからは、.json と、同じ名前の .json がない .md を文書として読む
  */
 const isSpecFile = (f: string) => f.endsWith(".json") || f.endsWith(".md")
 
@@ -46,12 +46,12 @@ function specFiles(target: string): string[] {
     .sort()
 }
 
-/** スペックの文書は、JSON と同じ名前の .md(.devview/<id>.json なら .devview/<id>.md) */
+/** データの文書は、JSON と同じ名前の .md(.devview/<id>.json なら .devview/<id>.md) */
 const docFile = (file: string) => file.replace(/\.json$/, ".md")
 
 type Loaded = Validation & { file: string; images?: Record<string, DocImage> }
 
-/** 文書の画像を読んで埋め込む。読めない画像はエラーにする(画像の抜けた文書を公開しない) */
+/** 文書の画像を読んで埋め込む。読めない画像はエラーにする(画像の抜けた文書を書き出さない) */
 function withImages(v: Loaded, md: string): Loaded {
   if (!v.spec?.doc) return v
   const before = v.errors.length
@@ -60,7 +60,7 @@ function withImages(v: Loaded, md: string): Loaded {
 }
 
 /**
- * スペックを読んで確かめる。読めない・ないファイルや、画像・アイコンを読む途中の失敗も、例外にせず誤りとして返す
+ * 文書とデータを読んで確かめる。読めない・ないファイルや、画像・アイコンを読む途中の失敗も、例外にせず誤りとして返す
  * (check は残りのファイルを確かめ続け、serve は動き続ける)
  */
 function load(file: string): Loaded {
@@ -72,7 +72,7 @@ function load(file: string): Loaded {
 }
 
 function read(file: string): Loaded {
-  // 文書だけのスペック。同じ名前の .json があればそちらから読む
+  // データのない文書。同じ名前の .json があればそちらから読む
   if (file.endsWith(".md")) {
     const json = file.replace(/\.md$/, ".json")
     if (existsSync(json)) return read(json)
@@ -116,18 +116,18 @@ function read(file: string): Loaded {
   return withImages({ file, ...v }, docFile(file))
 }
 
-/** 部品のアイコンにできる画像と、その大きさの上限(1つの HTML に入れるので、図のアイコンとして十分な大きさまで) */
+/** コンポーネントのアイコンにできる画像と、その大きさの上限(1つの HTML に入れるので、図のアイコンとして十分な大きさまで) */
 const ICON_TYPES: Record<string, string> = { ".svg": "image/svg+xml", ".png": "image/png", ".webp": "image/webp", ".jpg": "image/jpeg", ".jpeg": "image/jpeg" }
 const ICON_MAX = 100 * 1024
 
-/** データの部品(components と、段階に添付する図の views[].components)と、その icon の欄の場所 */
+/** データのコンポーネント(components と、段階に添付する図の views[].components)と、その icon の欄の場所 */
 const iconComponents = (spec: Spec) => [
   ...spec.components.map((comp, i) => ({ comp, at: `components.${i}.icon` })),
   ...spec.views.flatMap((view, i) => (view.components ?? []).map((comp, j) => ({ comp, at: `views.${i}.components.${j}.icon` }))),
 ]
 
 /**
- * 部品の icon(データの JSON からの相対パス)の画像を読み、data URL にして埋め込む。HTML には、使った画像だけが入る。
+ * コンポーネントの icon(データの JSON からの相対パス)の画像を読み、data URL にして埋め込む。HTML には、使った画像だけが入る。
  * データのフォルダの外を指すもの(URL・絶対パス・..・外を指すリンク)はエラーにする(秘密のファイルを誤って HTML に入れない。文書の画像と同じ規則)。
  * 読めない・種類が違う・大きすぎるものは知らせて外す(図は種類のアイコンで描く)。
  * SVG も <img> で出すので、中のスクリプトは動かない
@@ -177,14 +177,14 @@ function inlineIcons(spec: Spec, warnings: Validation["warnings"]) {
       if (comp.icon && !comp.icon.startsWith("data:"))
         warnings.push({
           path: `文書 ${b.line} 行目`,
-          message: `その場で書いた構成図の部品 ${comp.id} の icon(${comp.icon})は HTML に埋め込めません(公開した HTML やアーティファクトでは画像が出ません)。画像のアイコンを使うなら、部品をデータの JSON の components に書いて \`\`\`devview <id> で置くか、service を書いて devview icons のアイコンで描いてください`,
+          message: `その場で書いた構成図のコンポーネント ${comp.id} の icon(${comp.icon})は HTML に埋め込めません(書き出した HTML やアーティファクトでは画像が出ません)。画像のアイコンを使うなら、コンポーネントをデータの JSON の components に書いて \`\`\`devview <id> で置くか、service を書いて devview icons のアイコンで描いてください`,
         })
   }
 }
 
 /* ---------- 実装レビューのコード ---------- */
 
-/** スペックのファイルの、リポジトリ(git のルート、なければスペックのフォルダ)からの相対パス。コピーする文でどのスペックかを示すのに使う */
+/** 文書のファイルの、リポジトリ(git のルート、なければ文書のフォルダ)からの相対パス。コピーする文でどの文書かを示すのに使う */
 function specFile(file: string): { file: string } {
   const dir = dirname(file)
   let root = realpathSync(dir)
@@ -214,14 +214,14 @@ const codeTexts = (spec: Spec, langs: Record<string, string>) =>
     ...allBlocks(parseDoc(spec.doc ?? "")).flatMap((b) => (b.type === "code" && b.lang ? [{ path: fencePath(b.lang), text: b.text }] : [])),
   ].flatMap((c) => (langs[c.path] ? [{ lang: langs[c.path], text: c.text }] : []))
 
-/** serve が1つのスペックと一緒に返す、スペックのファイル・言語・文法と、使ったクラウドの公式アイコン(取得してあれば) */
+/** serve が1つの文書と一緒に返す、文書のファイル・言語・文法と、使ったクラウドの公式アイコン(取得してあれば) */
 async function withCode(file: string, spec: Spec) {
   const langs = langsFor(codePaths(spec))
   return { ...specFile(file), langs, grammars: await grammarsFor(Object.values(langs), codeTexts(spec, langs)), icons: iconsFor([spec]) }
 }
 
 /**
- * スペックはコミットしない使い捨てなので、.devview/ が git に無視されていなければ利用者のグローバルの ignore に足す。
+ * 文書とデータはコミットしない使い捨てなので、.devview/ が git に無視されていなければ利用者のグローバルの ignore に足す。
  * リポジトリの .gitignore は人のものなので触らない。git がない・リポジトリの外なら何もしない
  */
 function ignoreSpecs(files: string[]) {
@@ -263,9 +263,9 @@ function ignoreSpecs(files: string[]) {
 
 /* ---------- check ---------- */
 /** 打ち間違えたパスを黙って飛ばすと、検証が通ったように見える。check と publish で同じ文言で知らせる */
-const notFound = (t: string, hint = "") => console.error(`${c.red}スペックが見つかりません:${c.reset} ${t}${hint}`)
+const notFound = (t: string, hint = "") => console.error(`${c.red}文書が見つかりません:${c.reset} ${t}${hint}`)
 
-/** 1つのスペックの誤りと注意。check と publish で同じ形で出す */
+/** 1つの文書の誤りと注意。check と publish で同じ形で出す */
 function report(v: Loaded, log: (s: string) => void) {
   for (const e of v.errors) log(`  ${c.red}error${c.reset} ${c.dim}${e.path || "(root)"}${c.reset} ${e.message}`)
   for (const w of v.warnings) log(`  ${c.yellow}warn${c.reset}  ${c.dim}${w.path}${c.reset} ${w.message}`)
@@ -286,7 +286,7 @@ function check(targets: string[]): number {
     // 文書(.md)も一緒に確かめたことがわかるように、組になった文書の名前も出す
     const md = f.endsWith(".json") && existsSync(f.replace(/\.json$/, ".md")) ? ` + ${basename(f.replace(/\.json$/, ".md"))}` : ""
     const name = basename(f) + md
-    // 字数は成功の行にも2つ出す。地の文(表・チェックリスト・囲み・コードを除く)は書き手が型の目安と比べる数、全体は上限 2500 の注意と同じ数え方。
+    // 字数は成功の行にも2つ出す。地の文(表・チェックリスト・注記・コードを除く)は書き手が型の目安と比べる数、全体は上限 2500 の注意と同じ数え方。
     // 2500 は目標と読まれないよう「上限」と出し、全体の後ろに置く(地の文と並べて上限が地の文に掛かると読まれないように)
     const prose = v.spec?.doc?.trim() ? ` ${c.dim}地の文 ${docBodyProse(v.spec.doc)}字・全体 ${docProse(v.spec.doc)}字(上限 ${MAX_DOC_CHARS})${c.reset}` : ""
     if (v.ok) console.log(`${c.green}✓${c.reset} ${name}${prose}${v.warnings.length ? ` ${c.yellow}(注意 ${v.warnings.length})${c.reset}` : ""}`)
@@ -303,7 +303,7 @@ function check(targets: string[]): number {
 const MIME: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".json": "application/json", ".woff2": "font/woff2" }
 
 /**
- * スペックのファイルが読む画像とアイコンのファイル(絶対パス)。画像やアイコンを保存・削除したとき、読み直す文書を選ぶのに使う。
+ * 文書のファイルが読む画像とアイコンのファイル(絶対パス)。画像やアイコンを保存・削除したとき、読み直す文書を選ぶのに使う。
  * 読めないファイルは何も読まないものとする(そのファイル自身の保存で読み直す)
  */
 function assetsOf(f: string): Set<string> {
@@ -371,7 +371,7 @@ function serve(target: string | undefined, port: number): number | undefined {
     return m
   }
   /**
-   * 1つのスペックを返すときは、一覧を出したときの名前から先にファイルを引き、そのファイルだけを読む(全部の文書を読み直さない)。
+   * 1つの文書を返すときは、一覧を出したときの名前から先にファイルを引き、そのファイルだけを読む(全部の文書を読み直さない)。
    * 読んだ後も同じ id に当たるときだけ使い、id が変わっていれば全部を読み直して引く
    */
   const one = (id: string) => {
@@ -391,7 +391,7 @@ function serve(target: string | undefined, port: number): number | undefined {
     for (const r of clients) r.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)
   }
 
-  // スペックのファイルを読み直して知らせる。消えたファイルも知らせる(ビューアは通知で一覧から読み直すので、消えた文書は一覧から外れ、
+  // 文書のファイルを読み直して知らせる。消えたファイルも知らせる(ビューアは通知で一覧から読み直すので、消えた文書は一覧から外れ、
   // 開いていたなら最初の文書に移る)
   const reload = (f: string) => {
     if (!existsSync(f)) {
@@ -426,9 +426,9 @@ function serve(target: string | undefined, port: number): number | undefined {
         for (const f of specFiles(dir)) if (assetsOf(f).has(changed)) reload(f)
       })
     }
-    // スペックはフォルダの直下だけ
+    // 文書はフォルダの直下だけ
     if (name.includes("/") || name.includes("\\")) return
-    // 文書(.md)を保存したときは、同じ名前の .json があればそのスペックを読み直す
+    // 文書(.md)を保存したときは、同じ名前の .json があればそのデータと一緒に読み直す
     const spec = name.endsWith(".md") && existsSync(join(dir, name.replace(/\.md$/, ".json"))) ? name.replace(/\.md$/, ".json") : name
     if (!isSpecFile(spec)) return
     later(spec, () => reload(join(dir, spec)))
@@ -496,7 +496,7 @@ function serve(target: string | undefined, port: number): number | undefined {
     console.error(`${c.red}起動できません:${c.reset} ${e.code === "EADDRINUSE" ? `ポート ${port} は使用中です。--port で別の番号を指定してください。` : e.message}`)
     process.exit(1)
   })
-  // スペックと参照先のコードを返すので、同じネットワークの別の機械からは読ませない
+  // 文書と参照先のコードを返すので、同じネットワークの別の機械からは読ませない
   server.listen(port, "127.0.0.1", () => {
     console.log(`${c.green}devview${c.reset} ${dir}`)
     if (viewerIsStale()) console.warn(`  ${c.yellow}注意${c.reset} ${STALE}`)
@@ -507,14 +507,14 @@ function serve(target: string | undefined, port: number): number | undefined {
 }
 
 /* ---------- publish ---------- */
-/** 複数のスペックを渡すと1つの HTML にまとめ、ビューアの上のバーで切り替えられるようにする。files は渡されたパスのまま(案内に使う) */
+/** 複数の文書を渡すと1つの HTML にまとめ、ビューアの上のバーで切り替えられるようにする。files は渡されたパスのまま(案内に使う) */
 async function publish(files: string[], out?: string, quiet = false): Promise<number> {
-  // ない・フォルダのパスは check と同じく見つからないと出す(フォルダのスペックを黙って読まない)
+  // ない・フォルダのパスは check と同じく見つからないと出す(フォルダの文書を黙って読まない)
   const missing = files.filter((f) => !existsSync(f) || !statSync(f).isFile())
   for (const f of missing) notFound(f, existsSync(f) ? "(publish にはフォルダではなく、文書(.md)かデータ(.json)のファイルを渡してください)" : "")
   if (missing.length) return 1
   const vs = files.map((f) => load(resolve(f)))
-  // 誤りも注意も check と同じ形で出す(注意を見ずに公開しないように)。出力の HTML のパスと混ざらないよう stderr に
+  // 誤りも注意も check と同じ形で出す(注意を見ずに書き出さないように)。出力の HTML のパスと混ざらないよう stderr に
   const bad = files.filter((_, i) => !vs[i].ok || !vs[i].spec)
   vs.forEach((v, i) => {
     if (!v.errors.length && !v.warnings.length) return
@@ -522,17 +522,17 @@ async function publish(files: string[], out?: string, quiet = false): Promise<nu
     report(v, console.error)
   })
   if (bad.length) {
-    console.error(`${c.red}検証エラーがあるため公開できません。${c.reset}上の error を直し、devview check ${bad.join(" ")} で確かめてください。`)
+    console.error(`${c.red}検証エラーがあるため書き出せません。${c.reset}上の error を直し、devview check ${bad.join(" ")} で確かめてください。`)
     return 1
   }
-  // ビューアはスペックを feature.id で切り替えるので、同じ id が2つあると片方を開けない
+  // ビューアは文書を feature.id で切り替えるので、同じ id が2つあると片方を開けない
   const ids = vs.map((v) => v.spec!.feature.id)
   const dup = ids.find((id, i) => ids.indexOf(id) !== i)
   if (dup) {
-    console.error(`${c.red}feature.id "${dup}" のスペックが複数あります。${c.reset}別の id にしてから公開してください。`)
+    console.error(`${c.red}feature.id "${dup}" の文書が複数あります。${c.reset}別の id にしてから書き出してください。`)
     return 1
   }
-  // 文法は全スペックで共有するので1回だけ入れ、スペックごとにはパスと言語の対応だけを持たせる
+  // 文法は全文書で共有するので1回だけ入れ、文書ごとにはパスと言語の対応だけを持たせる
   const entries = vs.map((v) => ({ spec: v.spec!, ...specFile(v.file), langs: langsFor(codePaths(v.spec!)), images: v.images ?? {} }))
   const grammars = await grammarsFor(entries.flatMap((e) => Object.values(e.langs)), entries.flatMap((e) => codeTexts(e.spec, e.langs)))
   const tpl = join(VIEWER_DIST, "index.html")
@@ -543,7 +543,7 @@ async function publish(files: string[], out?: string, quiet = false): Promise<nu
   if (viewerIsStale()) console.warn(`${c.yellow}注意${c.reset} ${STALE}`)
   // U+FFFD は文法の文字範囲などに正しく含まれるが、そのまま書くと壊れた UTF-8 と見分けられず、アーティファクトのアップロードが拒否する。
   // JSON のエスケープにすると読み込み後の値は同じになる
-  // クラウドの公式アイコンも文法と同じく全スペックで1回だけ入れる。文書で使ったものだけ
+  // クラウドの公式アイコンも文法と同じく全文書で1回だけ入れる。文書で使ったものだけ
   const data = JSON.stringify({ specs: entries, grammars, icons: iconsFor(entries.map((e) => e.spec)) }).replace(/</g, "\\u003c").replace(/\uFFFD/g, "\\ufffd")
   // 置き換えは関数で渡す。埋め込むコードに含まれる $& などを置換パターンとして読ませない
   const html = readFileSync(tpl, "utf8").replace(/<script type="application\/json" id="spec">[\s\S]*?<\/script>/, () => `<script type="application/json" id="spec">${data}</script>`)
@@ -556,7 +556,7 @@ async function publish(files: string[], out?: string, quiet = false): Promise<nu
 }
 
 /* ---------- image ---------- */
-/** 文書の図を PNG にする。一時フォルダに公開した HTML を手元の Chrome で開き、ビューアと同じ作り方で書き出す */
+/** 文書の図を PNG にする。一時フォルダに書き出した HTML を手元の Chrome で開き、ビューアと同じ作り方で書き出す */
 async function images(file: string, o: Omit<Parameters<typeof image>[2], "log" | "warn">): Promise<number> {
   const warn = (s: string) => console.error(`${c.red}${s}${c.reset}`)
   const tmp = mkdtempSync(join(tmpdir(), "devview-image-"))
@@ -603,9 +603,9 @@ const flag = (name: string, example: string) => {
 const VERSION: string = JSON.parse(readFileSync(resolve(here, "../package.json"), "utf8")).version
 const help = `devview <command>
 
-  check [dir|file...]      スペックを検証する(既定: .devview)
+  check [dir|file...]      文書とデータを検証する(既定: .devview)
   serve [dir|file] [--port n]  ビューアをローカルで開く(既定: .devview, 4173。文書のファイルならその文書を開く)
-  publish <file...> [-o out]  スペック埋め込みの単一 HTML を書き出す(複数なら切り替えられる)
+  publish <file...> [-o out]  文書とデータを埋め込んだ単一 HTML を書き出す(複数なら切り替えられる)
   image <file> <ID|題|見出し> [-o out.png] [--dark] [--orient auto|down|right]
                            文書の図を PNG に書き出す(PR に貼る用。等倍の2倍、背景・見出し付き)。
                            要素の ID か、図の題か、図の前の見出しの文字で図を選ぶ。手元の Chrome を使う。

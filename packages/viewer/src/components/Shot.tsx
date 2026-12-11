@@ -1,4 +1,4 @@
-import type { ShotNote } from "@shinaps/devview-schema"
+import type { ImageNote } from "@shinaps/devview-schema"
 import { useLayoutEffect, useRef, useState } from "react"
 import { useSpecData } from "@/lib/store"
 import { cn } from "@/lib/utils"
@@ -16,7 +16,7 @@ const TONE: Record<string, { fill: string; text: string; border: string; bg: str
   問題: { fill: "fill-err", text: "text-bg", border: "border-err", bg: "bg-err" },
 }
 const PLAIN = { fill: "fill-tip", text: "text-tip-ink", border: "border-tip", bg: "bg-tip" }
-const toneOf = (n: ShotNote) => (n.tone && TONE[n.tone]) || PLAIN
+const toneOf = (n: ImageNote) => (n.tone && TONE[n.tone]) || PLAIN
 type Box = { x0: number; y0: number; x1: number; y1: number }
 type Side = "right" | "left" | "below" | "above"
 /** 吹き出しの置き場所。anchor は口の先が指す所の、吹き出しの辺に沿った位置(吹き出しの左上から) */
@@ -45,7 +45,7 @@ const EXT = 160
  * (一部だけ番号にすると、読み手が2つの読み方を行き来する)。
  * 吹き出しの地は、ツールチップと同じ、ライトでもダークでも暗い面(tip)。どんな色のスクリーンショットの上でも文字が読める。影は付けない
  */
-export function Shot({ alt, path, notes }: { alt: string; path: string; notes: ShotNote[] }) {
+export function Shot({ alt, path, notes }: { alt: string; path: string; notes: ImageNote[] }) {
   const img = useSpecData().model.images[path]
   const [open, setOpen] = useState(false)
   if (!img) return null
@@ -61,7 +61,7 @@ export function Shot({ alt, path, notes }: { alt: string; path: string; notes: S
 }
 
 /** full: 大きく見る画面。画像を描く大きさ(Retina の画像は半分の寸法)のまま置き、枠より大きければ送って見る */
-function ShotView({ alt, img, notes, full, onOpen }: { alt: string; img: Img; notes: ShotNote[]; full?: boolean; onOpen?: () => void }) {
+function ShotView({ alt, img, notes, full, onOpen }: { alt: string; img: Img; notes: ImageNote[]; full?: boolean; onOpen?: () => void }) {
   const box = useRef<HTMLDivElement>(null)
   const tips = useRef<(HTMLDivElement | null)[]>([])
   const [width, setWidth] = useState(0)

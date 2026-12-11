@@ -4,7 +4,7 @@ import { createCssVariablesTheme, createHighlighterCore, type LanguageRegistrati
 import { createJavaScriptRegexEngine } from "shiki/engine/javascript"
 
 /*
- * シンタックスハイライトの言語は CLI が決め、そのスペックが参照するファイルの言語の文法だけを HTML に入れる。
+ * シンタックスハイライトの言語は CLI が決め、その文書が参照するファイルの言語の文法だけを HTML に入れる。
  * ビューアに固定の言語を同梱すると、使わない文法で HTML が重くなり、入れていない言語は色が付かない。
  * 参照ごとに選べば shiki の全言語に対応したまま、HTML には必要な分しか入らない。
  */

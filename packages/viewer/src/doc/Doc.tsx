@@ -434,7 +434,7 @@ function Block({ block: b, headIds }: { block: DocBlock; headIds: string[] }) {
           <Compare heads={b.heads} parts={b.parts} block={(x) => <Block block={x} headIds={[]} />} />
         </Part>
       )
-    case "shot":
+    case "image-notes":
       return <Shot alt={b.alt} path={b.path} notes={b.notes} />
     case "replies":
       return (

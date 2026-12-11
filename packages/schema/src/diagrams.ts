@@ -68,7 +68,7 @@ export const ClassModel = doc(
     boxes: z.array(ModelBox).min(1),
     relations: z.array(ModelRelation).default([]),
   }),
-  "クラス図・ドメインモデル。集約ルート(kind: aggregate)と `in` で指した箱は集約の境界で囲む。change・before を書けば ER 図と同じ色で変更前後を描く",
+  "クラス図・ドメインモデル。集約ルート(kind: aggregate)と `in` で指した箱は集約の境界で囲む。change・before を書けば ER図と同じ色で変更前後を描く",
 )
 
 export type ClassModel = z.infer<typeof ClassModel>
@@ -103,7 +103,7 @@ export function checkDiagrams(spec: Diagrams, errors: Issue[], warnings: Issue[]
       if (b.in) need(boxes.get(b.in)?.kind === "aggregate", `${p}.in`, `集約のルート "${b.in}" がありません。in には kind: aggregate の箱の id を書きます`)
       if (b.kind === "aggregate" && b.in) warnings.push({ path: `${p}.in`, message: `集約のルート ${b.id} は、ほかの集約の中に入れられません(集約は入れ子にしない)。in を消してください` })
       if (b.kind === "enum" && b.methods.length) warnings.push({ path: `${p}.methods`, message: "enum の値は attrs に書きます" })
-      // 箱の名前・種類を変えずに属性やメソッドだけを変えたなら、それらの change だけで変わった所が描ける(ER 図のテーブルと同じ)。
+      // 箱の名前・種類を変えずに属性やメソッドだけを変えたなら、それらの change だけで変わった所が描ける(ER図のテーブルと同じ)。
       // 箱に modified を付けたくなるのはこの場合が多いので、before を求めるのではなく、箱の change を外す案内にする
       if (b.change === "modified" && !b.before && [...b.attrs, ...b.methods].some((a) => a.change))
         warnings.push({ path: `${p}.change`, message: `${b.id} の名前・種類を変えていないなら、属性・メソッドの change だけで変わった所が描けるので、箱の change は外してください(名前・種類を変えたなら before にその前の値を書きます)` })

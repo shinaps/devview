@@ -22,7 +22,7 @@
 
 ## 全体の形
 
-Claude Code がスキルに沿ってスペックを書き、`check` で確かめ、`serve` か書き出した HTML で人が見ます。
+Claude Code がスキルに沿って文書を書き、`check` で確かめ、`serve` か書き出した HTML で人が見ます。
 
 ```devview skill spec check serve viewer
 ```
@@ -36,7 +36,7 @@ Claude Code がスキルに沿ってスペックを書き、`check` で確かめ
 ```devview E-1 E-2 E-3
 ```
 
-```devview 設計スペック
+```devview 設計の文書
 ```
 
 ## そのほか

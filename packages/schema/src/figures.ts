@@ -13,7 +13,7 @@ export const isFigureLang = (lang: string): lang is FigureLang => (FIGURE_LANGS 
 export const FIGURE_LABEL: Record<FigureLang, string> = {
   quadrant: "象限図",
   sankey: "サンキー",
-  pie: "割合",
+  pie: "円グラフ",
 }
 
 /** 書き間違い。line は囲みの中の行の番号(0 から。行に結び付かないものは省く)。error は描けないもの */
@@ -193,7 +193,7 @@ function parsePie(body: string[], words: string[], issues: FigureIssue[]): Figur
     }
     const c = cellsOf(raw.trim())
     const v = figureNum(c[1])
-    if (!c[0] || v === null) return void issues.push({ line: k, message: "割合の行は「名前 | 値」の形で、値を数で書いてください(46% のように % を付けてもよい)" })
+    if (!c[0] || v === null) return void issues.push({ line: k, message: "円グラフの行は「名前 | 値」の形で、値を数で書いてください(46% のように % を付けてもよい)" })
     if (v <= 0) return void issues.push({ line: k, message: `「${c[0]}」の値 ${v} は 0 より大きくしてください(0 以下は円に描けません)` })
     if (slices.some((s) => s.name === c[0])) issues.push({ line: k, message: `「${c[0]}」が2回あります。1行にまとめてください` })
     marks.push(/[%％]\s*$/.test(c[1]))

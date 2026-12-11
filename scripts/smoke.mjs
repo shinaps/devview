@@ -378,8 +378,8 @@ const prep = Promise.all([
     if (!out.includes("「# 文書の題」は出ません")) failures.push(`[check] feature.title が文書の題を置き換えるのを知らせない(${out.trim()})`)
     if (!out.includes("文書 6 行目")) failures.push(`[check] 題の行を外した文書で、check の行の番号が .md の行とずれる(${out.trim()})`)
   })(),
-  // 例の文書(エージェントがまねる型)は、読み手に決めてほしいこと(ask のある見るべき所と未決事項)を全部「決めてほしいこと」の節に置き、
-  // 結論からは ID で指すだけにする(期限のある問いが文書の終わりに埋もれたり、ask の文を結論で書き写したりしない)
+  // 例の文書(エージェントがまねる型)は、読み手に決めてほしいこと(ask のある注目点と未決事項)を全部「決めてほしいこと」の節に置き、
+  // 結論からは ID で指すだけにする(期限のある未決事項が文書の終わりに埋もれたり、ask の文を結論で書き写したりしない)
   (async () => {
     for (const name of ["cloudflare-upload", "devview", "infra-multicloud"]) {
       const spec = JSON.parse(readFileSync(join(root, `examples/${name}.json`), "utf8"))
@@ -530,7 +530,7 @@ const prep = Promise.all([
       if (text.includes("smoke-secret-4")) failures.push("[icon] フォルダの外のファイルが HTML に入っている")
     }
     // 注意も publish が check と同じ形で出す
-    if (!out.includes("warn") || !out.includes("部品 q の icon(ok.svg)は HTML に埋め込めません")) failures.push(`[icon] その場で書いた構成図の icon を publish が注意として出さない(${out.trim().slice(0, 200)})`)
+    if (!out.includes("warn") || !out.includes("コンポーネント q の icon(ok.svg)は HTML に埋め込めません")) failures.push(`[icon] その場で書いた構成図の icon を publish が注意として出さない(${out.trim().slice(0, 200)})`)
   })(),
   // CLI の入口: ない・読めない・フォルダの引数、値のない引数、書けない出力先は、スタックトレースではなく直し方の文で止める。
   // 1つのファイルが読めなくても、check は残りを確かめる
@@ -542,8 +542,8 @@ const prep = Promise.all([
     const trace = (out) => /\n\s+at .+:\d+:\d+/.test(out)
     const cases = [
       [["check", join(repo, "docs")], 1, ["✓ ok.md", "broken.md を読めません", "JSON として読めません"]],
-      [["check", join(repo, "nope.md")], 1, ["スペックが見つかりません"]],
-      [["publish", join(repo, "docs"), join(repo, "nope.md")], 1, ["スペックが見つかりません: " + join(repo, "docs") + "(publish にはフォルダではなく", "スペックが見つかりません: " + join(repo, "nope.md")]],
+      [["check", join(repo, "nope.md")], 1, ["文書が見つかりません"]],
+      [["publish", join(repo, "docs"), join(repo, "nope.md")], 1, ["文書が見つかりません: " + join(repo, "docs") + "(publish にはフォルダではなく", "文書が見つかりません: " + join(repo, "nope.md")]],
       [["publish", join(repo, "docs/x.json")], 1, ["JSON として読めません", `devview check ${join(repo, "docs/x.json")}`]],
       [["publish", join(repo, "docs/ok.md"), "-o", join(repo, "docs")], 1, ["はフォルダです"]],
       [["publish", join(repo, "docs/ok.md"), "-o", join(repo, "docs/ok.md/x.html")], 1, ["に書き出せません"]],
@@ -808,15 +808,15 @@ prep.catch(() => {})
   if (!r.ok) fail(`metrics・values・metric の書き方が check を通らない(${r.errors.map((e) => e.path).join(", ")})`)
   if (!r.warnings.some((w) => w.path === "questions.0.options.0.values" && w.message.includes("工数"))) fail("metrics にない名前の数(工数)を check が知らせない")
   if (r.warnings.some((w) => w.path === "questions.0.options.1.values")) fail("metrics にある名前だけの数を check が知らせる")
-  // 問いの決める人・期限: 片方でも欠ければ知らせ(人・日付を作らず「未定」で足りることも示す)、両方あれば知らせない
+  // 未決事項の決める人・期限: 片方でも欠ければ知らせ(人・日付を作らず「未定」で足りることも示す)、両方あれば知らせない
   const who = (extra) => validate({ feature: { id: "x", title: "x" }, questions: [{ id: "Q-1", text: "x", ...extra }] }).warnings.filter((w) => w.path === "questions.0").map((w) => w.message).join(" / ")
-  if (!who({ owner: "PM" }).includes("期限(due)") || who({ owner: "PM" }).includes("決める人(owner)") || !who({}).includes("問いを消して") || !who({}).includes("作らない")) fail(`決める人・期限のない問いを check が知らせない(${who({ owner: "PM" })})`)
-  if (who({ owner: "PM", due: "2026-12-20" })) fail(`決める人と期限のある問いを check が知らせる(${who({ owner: "PM", due: "2026-12-20" })})`)
-  if (who({ owner: "未定", due: "未定" })) fail(`決める人・期限を「未定」と書いた問いを check が知らせる`)
+  if (!who({ owner: "PM" }).includes("期限(due)") || who({ owner: "PM" }).includes("決める人(owner)") || !who({}).includes("未決事項を消して") || !who({}).includes("作らない")) fail(`決める人・期限のない未決事項を check が知らせない(${who({ owner: "PM" })})`)
+  if (who({ owner: "PM", due: "2026-12-20" })) fail(`決める人と期限のある未決事項を check が知らせる(${who({ owner: "PM", due: "2026-12-20" })})`)
+  if (who({ owner: "未定", due: "未定" })) fail(`決める人・期限を「未定」と書いた未決事項を check が知らせる`)
   // 推す案: 案が2つ以上あって推す案がなければ知らせ、推す案があるか案が1つ以下なら知らせない
   const rec = (extra) => validate({ feature: { id: "x", title: "x" }, questions: [{ id: "Q-1", text: "x", owner: "PM", due: "未定", options: [{ title: "a" }, { title: "b" }], ...extra }] }).warnings.some((w) => w.path === "questions.0.recommend")
-  if (!rec({})) fail("案が2つあって推す案(recommend)のない問いを check が知らせない")
-  if (rec({ recommend: 1 }) || rec({ options: [{ title: "a" }] })) fail("推す案のある問い・案が1つの問いを、推す案がないと check が知らせる")
+  if (!rec({})) fail("案が2つあって推す案(recommend)のない未決事項を check が知らせない")
+  if (rec({ recommend: 1 }) || rec({ options: [{ title: "a" }] })) fail("推す案のある未決事項・案が1つの未決事項を、推す案がないと check が知らせる")
   for (const [t, v] of [["¥320k", 320000], ["1,200万円", 12000000], ["$1.5M", 1500000], ["120ms", 120], ["92%", 92]]) if (quantity(t) !== v) fail(`量の文字 ${t} を ${v} と読まない(${quantity(t)})`)
   if (metricTrend({ before: "¥320k", after: "¥120k" }) !== 1) fail("費用が減ったのを良くなったと決めない")
   if (metricTrend({ before: "90%", after: "80%", better: "higher" }) !== -1) fail("大きいほど良い量が減ったのを悪くなったと決めない")
@@ -976,8 +976,8 @@ figureSchemaChecks((m) => failures.push(`[量と木の図] ${m}`))
   {
     const [sh] = parseDoc("```image\n![画面](a.png)\n10 20 | 点\n30% 40% 20% 10% | 範囲\n```")
     const [ml] = parseDoc("```image\n![画面](a.png)\n10 20 | 1行目\n  2行目\n```")
-    if (ml.type !== "shot" || ml.notes.length !== 1 || ml.notes[0].text !== "1行目\n2行目") fail(`画像の注釈の、字下げした続きの行が改行にならない(${JSON.stringify(ml)})`)
-    const ok = sh.type === "shot" && sh.path === "a.png" && sh.alt === "画面" && sh.notes.length === 2 && sh.notes[0].x === 10 && sh.notes[0].w === undefined && sh.notes[1].w === 20 && sh.notes[1].h === 10 && sh.notes[1].text === "範囲" && sh.notes[1].line === 4
+    if (ml.type !== "image-notes" || ml.notes.length !== 1 || ml.notes[0].text !== "1行目\n2行目") fail(`画像の注釈の、字下げした続きの行が改行にならない(${JSON.stringify(ml)})`)
+    const ok = sh.type === "image-notes" && sh.path === "a.png" && sh.alt === "画面" && sh.notes.length === 2 && sh.notes[0].x === 10 && sh.notes[0].w === undefined && sh.notes[1].w === 20 && sh.notes[1].h === 10 && sh.notes[1].text === "範囲" && sh.notes[1].line === 4
     if (!ok) fail(`画像の注釈の読み方が違う(${JSON.stringify(sh)})`)
     if (!docImages([sh]).some((x) => x.path === "a.png")) fail("画像(注釈)の画像が、埋め込む画像に入らない")
     const errs = (md) => run(md).errors.map((e) => e.message).join(" / ")
@@ -987,7 +987,7 @@ figureSchemaChecks((m) => failures.push(`[量と木の図] ${m}`))
     if (!errs("```image\n![画面](a.png)\n10 20 |\n```").includes("注釈の文")) fail("文のない注釈を check が知らせない")
     if (!errs("```image\n10 20 | x\n```").includes("1行目に")) fail("画像のない ```image を check が知らせない")
     const [tn] = parseDoc("```image\n![画面](a.png)\n10 20 30 10 新規 | 足した\n```")
-    if (tn.type !== "shot" || tn.notes[0].tone !== "新規" || tn.notes[0].w !== 30 || tn.notes[0].text !== "足した") fail(`画像の注釈の色の言葉を読めない(${JSON.stringify(tn)})`)
+    if (tn.type !== "image-notes" || tn.notes[0].tone !== "新規" || tn.notes[0].w !== 30 || tn.notes[0].text !== "足した") fail(`画像の注釈の色の言葉を読めない(${JSON.stringify(tn)})`)
     if (!errs("```image\n![画面](a.png)\n10 20 青 | x\n```").includes("色の言葉")) fail("注釈の色の言葉でない言葉を check が知らせない")
   }
   if (timelineTimes([{ at: "09:12" }, { at: "2026-12-09 09:41" }]) || timelineTimes([{ at: "1" }, { at: "2" }]) || timelineTimes([{ at: "10:00" }, { at: "09:00" }])) fail("時刻の種類が混ざる・数だけ・時間の順でない時系列を、間隔どおりに並べている")
@@ -1069,7 +1069,7 @@ figureSchemaChecks((m) => failures.push(`[量と木の図] ${m}`))
   const proseWarn = (doc, extra) => run(doc, extra).warnings.filter((w) => w.message.includes("地の文の「")).map((w) => `${w.path} ${w.message}`).join(" / ")
   const chart = "```chart\n日 | 月額(万円) | 遅れ(秒)\n11/01 | 404 | 0.2\n12/01 | 449 | 6.9\n= 300 | 目標\n```\n"
   const read = proseWarn(chart + "\n月額は 404 万円から 449 万円に増え、遅れは 6.9 秒まで伸びた。\n")
-  if (!read.includes("文書 8 行目") || !read.includes("「404 万円」「449 万円」「6.9 秒」") || !read.includes("グラフ(1 行目)")) fail(`地の文がグラフの値を読み上げるのを check が知らせない(${read})`)
+  if (!read.includes("文書 8 行目") || !read.includes("「404 万円」「449 万円」「6.9 秒」") || !read.includes("折れ線グラフ(1 行目)")) fail(`地の文がグラフの値を読み上げるのを check が知らせない(${read})`)
   const near = proseWarn("案 B は約 357 万円。\n", { questions: [{ id: "Q-1", text: "x", owner: "a", due: "b", metrics: [{ name: "月額", unit: "万円/月" }], options: [{ title: "A", values: { 月額: 385.3 } }, { title: "B", values: { 月額: 357.3 } }] }] })
   if (!near.includes("Q-1 の案の数")) fail(`地の文が「約」で丸めて案の数を読み上げるのを check が知らせない(${near})`)
   const calm = proseWarn(chart + "\n目標は 300 万円。200ms の休みで 6 秒。`404 万円` は例。\n| 月 | 月額 |\n|---|---|\n| 11 月 | 404 万円 |\n")
@@ -1267,11 +1267,11 @@ figureSchemaChecks((m) => failures.push(`[量と木の図] ${m}`))
     const [g] = parseDoc("```chart\n段階 | A\n" + xs.map((x, i) => `${x} | ${i}`).join("\n") + "\n```")
     if (chartTimes(g.chart)) fail(`時刻でない横軸 ${xs.join(" / ")} が時間の軸に読まれる(等間隔の文字の軸にならない)`)
   }
-  // ID の重なりは、どの種類のどこと重なったかを両方とも言う(図・クラス図・見るべき所も同じ名前空間)
+  // ID の重なりは、どの種類のどこと重なったかを両方とも言う(図・クラス図・注目点も同じ名前空間)
   const dupView = validate({ ...base, doc: "x", components: [{ id: "api", name: "API", kind: "worker" }], views: [{ id: "api", title: "v" }] }).errors.find((e) => e.path === "views.0.id")
-  if (!dupView || !/部品\(components\.0\.id\)/.test(dupView.message) || !/図\(views\)\(views\.0\.id\)/.test(dupView.message)) fail(`部品と図の ID の重なりで、重なった両方の場所を言わない(${dupView?.message})`)
+  if (!dupView || !/コンポーネント\(components\.0\.id\)/.test(dupView.message) || !/図\(views\)\(views\.0\.id\)/.test(dupView.message)) fail(`コンポーネントと図の ID の重なりで、重なった両方の場所を言わない(${dupView?.message})`)
   const dupFocus = validate({ ...base, doc: "x", components: [{ id: "R-1", name: "R", kind: "worker" }], review: { focus: [{ id: "R-1", title: "t", aspect: "ux" }] } }).errors.find((e) => e.path === "review.focus.0.id")
-  if (!dupFocus?.message.includes("components.0.id")) fail(`見るべき所と部品の ID の重なりで、相手の場所を言わない(${dupFocus?.message})`)
+  if (!dupFocus?.message.includes("components.0.id")) fail(`注目点と部品の ID の重なりで、相手の場所を言わない(${dupFocus?.message})`)
   // 状態遷移図に結んだ列(column:)の値と図の状態のずれ: 図にない値・列にない状態は注意、ない列はエラー、値のない列は values を書くよう注意
   const stTable = (values) => ({ components: [{ id: "db", name: "DB", kind: "db" }], data: { tables: [{ store: "db", name: "orders", columns: [{ name: "status", type: "TEXT", ...(values ? { values } : {}) }] }] } })
   const stDoc = (col) => "```devview orders\n```\n\n```states\ncolumn: " + col + "\npending -> paid: 支払い\npaid -> shiped: 発送\n```"
@@ -1296,7 +1296,7 @@ const cwdCheck = (async () => {
   if (!out.includes("1つ上のフォルダ")) failures.push(`[check] .devview/ の中で実行したとき、1つ上で実行するよう案内しない(${out.trim()})`)
 })()
 
-// check: 見るべき所の対象は「テーブル名.列名」も受ける。すべてのメソッドは ANY(* でも同じ)。エラーに change と headers を書ける。
+// check: 注目点の対象は「テーブル名.列名」も受ける。すべてのメソッドは ANY(* でも同じ)。エラーに change と headers を書ける。
 // 索引の列はそのテーブルの列で、降順は「列名 DESC」
 {
   const fail = (m) => failures.push(`[order-history] ${m}`)
@@ -1308,7 +1308,7 @@ const cwdCheck = (async () => {
   if (clean.spec?.endpoints.find((e) => e.id === "E-2")?.errors[0].headers[0]?.name !== "Retry-After") fail("エラーの headers が読まれない")
   const bad = structuredClone(spec)
   bad.review.focus[0].targets.push("orders.nothing")
-  if (!validate({ ...bad, doc }).errors.some((e) => e.path === "review.focus.0.targets.2")) fail("見るべき所の対象のない列を check が知らせない")
+  if (!validate({ ...bad, doc }).errors.some((e) => e.path === "review.focus.0.targets.2")) fail("注目点の対象のない列を check が知らせない")
   const idx = structuredClone(spec)
   idx.data.tables[0].indexes[0].columns.push("nothing DESC")
   if (!validate({ ...idx, doc }).errors.some((e) => e.path === "data.tables.0.indexes.0.columns" && e.message.includes('"nothing"'))) fail("索引のない列を check が知らせない(DESC を除いた列名で照らす)")
@@ -2396,7 +2396,7 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
           const colored = await app.locator("#root").evaluate((r) => r.querySelectorAll('span[style*="--color-code-fn"], span[style*="--color-new"]').length)
           if (!colored) throw new Error("コードに色が付いていない")
         })
-      // 推す案は問いの下の1文「案n を推す。」だけで示す。どの文書でも、案の名前の太さ・「推す案」の字・推す案の行の塗りと枠で重ねて示さない
+      // 推す案は未決事項の下の1文「案n を推す。」だけで示す。どの文書でも、案の名前の太さ・「推す案」の字・推す案の行の塗りと枠で重ねて示さない
       if (await app.locator("main [data-reason]").count())
         await step(`spec ${s} ${v} recommend once`, async () => {
           const bad = await app.locator("main").evaluate((m) =>
@@ -2412,7 +2412,7 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
               return out
             }),
           )
-          if (bad.length) throw new Error(`推す案を問いの下の1文のほかでも示している(${[...new Set(bad)].slice(0, 3).join(" / ")})`)
+          if (bad.length) throw new Error(`推す案を未決事項の下の1文のほかでも示している(${[...new Set(bad)].slice(0, 3).join(" / ")})`)
         })
       // ピル(新規・変更・削除・障害)と手順図のラベルの字は、ライトでもダークでも、下に重なる地の色に対して 4.5:1 以上。
       // ピルの地は半透明(bg-new/14 など)なので、不透明な祖先の地から順に重ねて塗った色と比べる(地の色だけを読むと、下の白や灰を見落とす)。
@@ -4300,9 +4300,9 @@ const checkDecide = async () => {
   if (!(await text(card.locator("[data-due]"))).includes("2026-12-20")) fail("未決事項のカードに期限(due)が出ない")
   // 決める人・期限はアイコンではなく字で書く(小さなアイコンは意味が読み取りにくい)
   if (!(await text(card.locator("[data-owner]"))).startsWith("決める人") || !(await text(card.locator("[data-due]"))).startsWith("期限") || (await card.locator("[data-owner] svg, [data-due] svg").count())) fail("決める人・期限が「決める人 PM」「期限 …」の字で出ない(アイコンのまま)")
-  // 推す案と理由は、問いの下の1文「案1 を推す。理由」で言う(案の中に置くと、名前と印を2度出すことになる)
+  // 推す案と理由は、未決事項の下の1文「案1 を推す。理由」で言う(案の中に置くと、名前と印を2度出すことになる)
   const reason = await text(card.locator("[data-reason]"))
-  if (!reason.startsWith("案1 を推す。") || !reason.includes("同意なし")) fail(`推す案と理由が問いの下の1文「案1 を推す。…」で出ない(${reason})`)
+  if (!reason.startsWith("案1 を推す。") || !reason.includes("同意なし")) fail(`推す案と理由が未決事項の下の1文「案1 を推す。…」で出ない(${reason})`)
   // 目次に「目次」の字を置かない(見出しの並びで目次と分かる。UI を見れば分かるラベルは付けない)
   if (await page.locator('nav[aria-label="目次"] > :not(ol)').count()) fail("目次の上に、見れば分かる「目次」の字がある")
   // 目次: 見出しより前の未決事項は「決めてほしいこと」の項目になり、押すとその部品へ送る
@@ -4358,10 +4358,10 @@ const checkDecide = async () => {
   await ctx.close()
 }
 
-// 判断・確認の部品(判断・未決事項・案の比較・影響・見るべき所)は、1つの事実を1か所・1つの印で言う(scripts/fixtures/judge)。
+// 判断・確認の部品(判断・未決事項・案の比較・影響・注目点)は、1つの事実を1か所・1つの印で言う(scripts/fixtures/judge)。
 // 極端なデータ(長い ID・長い名前・値のない項目・戻せない影響・コードのある注目点)でも崩れない。性質で確かめる:
 // - 太字(600 以上)はカードの題と、案の比較のいちばん良い値と、戻せない影響の赤い字だけ
-// - 推す案は問いの下の1文だけで言う。決めてほしいことはオレンジの ID と ask の文だけで言う。戻せないことは見出しの右の赤い字だけで言う
+// - 推す案は未決事項の下の1文だけで言う。決めてほしいことはオレンジの ID と ask の文だけで言う。戻せないことは見出しの右の赤い字だけで言う
 // - カードの中に、4辺の枠と角丸を持つ大きな箱(枠の中の枠)を置かない
 // - ID の長さによらず、題の頭と本文の頭がそろう
 const checkJudge = async () => {
@@ -4392,7 +4392,7 @@ const checkJudge = async () => {
         .filter((e) => !e.closest("[data-item-title]") && !e.closest("[data-best]") && !e.closest("[data-severe-label]") && !e.closest("pre, figcaption") && !e.closest("[data-hover-card], [data-slot=hover-card-content]"))
         .map((e) => `${c.dataset.ref}「${e.textContent.trim().slice(0, 12)}」`),
     )
-    // 推す案: 「推す案」の字がなく、問いの下の1文だけ
+    // 推す案: 「推す案」の字がなく、未決事項の下の1文だけ
     out.recLabels = document.querySelectorAll("main article [data-recommend]").length
     out.q1Reason = document.querySelector('main article [data-ref="Q-1"] [data-reason]')?.textContent ?? ""
     // 案の比較: 灰色の棒がない。値のない項目は列ごと出さない。向きは多いほど良い列だけに書く
@@ -4402,7 +4402,7 @@ const checkJudge = async () => {
     out.headText = t1 ? [...t1.querySelectorAll("[data-metric-head]")].map((h) => h.textContent) : []
     // 案の名前の列は、長い名前でも潰れない(16rem 以上)
     out.nameCol = t1 ? Math.round(t1.querySelector("[data-option-row] td").getBoundingClientRect().width) : 0
-    // どの案にも値のない項目しかない問いは、表ではなく案の一覧で出す
+    // どの案にも値のない項目しかない未決事項は、表ではなく案の一覧で出す
     const q2 = document.querySelector('main article [data-ref="Q-2"]')
     out.q2 = { table: !!q2?.querySelector("[data-option-table]"), list: q2?.querySelectorAll("li[data-option]").length ?? 0 }
     // 影響: 戻せないことは見出しの右の赤い字だけ(性質の文で繰り返さない)。戻せるものは性質の文で言う
@@ -4414,7 +4414,7 @@ const checkJudge = async () => {
       const heavy = [...(c?.querySelectorAll("[data-fact], [data-fact] *") ?? [])].some((e) => +getComputedStyle(e).fontWeight > 400)
       return { id, label, facts, heavy }
     })
-    // 見るべき所: カードの中に「決めてほしいこと」の字がない。ask のあるカードは ID がオレンジ、ないカードは faint。ask は題のすぐ下(why より前)
+    // 注目点: カードの中に「決めてほしいこと」の字がない。ask のあるカードは ID がオレンジ、ないカードは faint。ask は題のすぐ下(why より前)
     out.focus = ["R-1", "R-2"].map((id) => {
       const c = document.querySelector(`main article [data-ref="${id}"]`)
       const ask = c?.querySelector("[data-ask]")
@@ -4459,13 +4459,13 @@ const checkJudge = async () => {
     return out
   })
   if (r.bold.length) fail(`カードの題・いちばん良い値・戻せない影響の赤い字のほかに太字がある(${r.bold.slice(0, 6).join(" / ")})`)
-  if (r.recLabels) fail(`推す案を「推す案」の字でも示している(問いの下の1文と重なる: ${r.recLabels}か所)`)
-  if (!r.q1Reason.startsWith("案4 を推す。")) fail(`推す案が問いの下の1文「案4 を推す。…」で出ない(${r.q1Reason})`)
+  if (r.recLabels) fail(`推す案を「推す案」の字でも示している(未決事項の下の1文と重なる: ${r.recLabels}か所)`)
+  if (!r.q1Reason.startsWith("案4 を推す。")) fail(`推す案が未決事項の下の1文「案4 を推す。…」で出ない(${r.q1Reason})`)
   if (r.bars) fail(`案の比較に数の棒が残る(${r.bars}本。少ないほど良い列では、いちばん長い棒がいちばん悪い値になる)`)
   if (r.heads.join() !== "月額の費用(税込み・試算),工数,処理量") fail(`どの案にも値のない項目が列として出る(${r.heads.join(" / ")})`)
   if (r.headText.some((h) => h.includes("少ないほど")) || !r.headText.find((h) => h.startsWith("処理量"))?.includes("多いほど良い")) fail(`良い向きが、多いほど良い列だけに書かれていない(${r.headText.join(" / ")})`)
   if (r.nameCol < 256) fail(`案の比較の案の名前の列が、長い名前で潰れる(${r.nameCol}px)`)
-  if (r.q2.table || r.q2.list !== 2) fail(`どの案にも値のない項目しかない問いが、案の一覧で出ない(表 ${r.q2.table}・一覧 ${r.q2.list})`)
+  if (r.q2.table || r.q2.list !== 2) fail(`どの案にも値のない項目しかない未決事項が、案の一覧で出ない(表 ${r.q2.table}・一覧 ${r.q2.list})`)
   for (const x of r.impacts) if (x.label && x.facts.some((f) => f.includes(x.label) || f.includes("元に戻せない"))) fail(`${x.id} で戻せないことを2回言っている(見出しの「${x.label}」と、性質の文「${x.facts.find((f) => f.includes(x.label) || f.includes("元に戻せない"))}」)`)
   for (const x of r.impacts) if (x.heavy) fail(`${x.id} の性質の文に太字がある(太字は見出しの戻せない影響の赤い字だけ)`)
   const i1 = r.impacts.find((x) => x.id === "I-1")
@@ -4479,7 +4479,7 @@ const checkJudge = async () => {
     if (f.ask && (!f.askFirst || f.askColor !== r.ink)) fail(`${f.id} の決めてほしいことが、題のすぐ下の本文の色の文でない(why より前 ${f.askFirst}・色 ${f.askColor})`)
   }
   if (r.nested.length) fail(`カードの中に枠の中の枠がある(${r.nested.slice(0, 4).join(" / ")})`)
-  if (!r.codeEdge || r.codeEdge.l !== 1 || r.codeEdge.r !== 1 || r.codeEdge.b !== 1) fail(`見るべき所のコードが、カードの左右と下の端まで広がらない(${JSON.stringify(r.codeEdge)})`)
+  if (!r.codeEdge || r.codeEdge.l !== 1 || r.codeEdge.r !== 1 || r.codeEdge.b !== 1) fail(`注目点のコードが、カードの左右と下の端まで広がらない(${JSON.stringify(r.codeEdge)})`)
   if (r.align.length) fail(`ID の長さで、題の頭と本文の頭がずれる(${r.align.join(" / ")})`)
   // 検証結果のボタンは、書いている最中(serve)だけに出す。書き出した HTML を開くのは読み手で、書き手への注意を直せない
   if (await page.locator('[aria-label="検証結果"]').count()) fail("書き出した HTML に検証結果のボタンが出る(書き手への注意が読み手に見える)")
@@ -5350,7 +5350,7 @@ const checkFlowBranch = async () => {
   await ctx.close()
 }
 
-// IMPORTANT の囲みは未決事項(問い)と別のアイコン・色で、書き手の見出しのまま出る。前提は ```devview assumptions の所に1度だけ出る。
+// IMPORTANT の注記は未決事項と別のアイコン・色で、書き手の見出しのまま出る。前提は ```devview assumptions の所に1度だけ出る。
 // 手続き型の API のカードは、メソッドの札・手続き名・エラーの名前(数字のないもの)を出す
 const checkProcedure = async () => {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" })
@@ -5399,7 +5399,7 @@ const checkProcedure = async () => {
   if (!r.alert) fail("「> [!IMPORTANT] 戻す基準」の囲みが見つからない")
   else {
     if (r.label !== "戻す基準") fail(`IMPORTANT の囲みに書き手の見出しが出ない(${r.label})`)
-    if (/help|question/.test(r.iconClass)) fail(`IMPORTANT の囲みのアイコンが問い(?)のまま(${r.iconClass})`)
+    if (/help|question/.test(r.iconClass)) fail(`IMPORTANT の注記のアイコンが未決事項(?)のまま(${r.iconClass})`)
     // 見出しを書いた IMPORTANT(決まり・基準)は、決めてほしいことの感嘆符と別のアイコン
     if (r.iconClass) fail(`見出しを書いた IMPORTANT の囲みにアイコンが残る(${r.iconClass})`)
     // 色(灰色でない・WARNING と CAUTION と見分けがつく)は runbook の確かめが見る
@@ -7014,11 +7014,11 @@ const checkWriter = async (shared) => {
   if (items.length < 30) fail(`部品カタログの項目が parts.md から読めていない(${items.length} 項目)`)
   if (shown.fences) fail(`部品カタログに、書き方の囲みの行(\`\`\`)が描かれている(${shown.fences} か所)`)
   if (shown.empty.length) fail(`部品カタログの項目に、描かれた部品がない: ${shown.empty.join(", ")}`)
-  // 描かれ方の中の節へのリンク(parts.md の [囲みの書き方](#囲み))は、書き出しの見出し(キーの callout)へ付け替えられ、押すとそこへ移る
-  const callout = items.find((x) => x.name === "囲み")
+  // 描かれ方の中の節へのリンク(parts.md の [注記の書き方](#注記))は、書き出しの見出し(キーの callout)へ付け替えられ、押すとそこへ移る
+  const callout = items.find((x) => x.name === "注記")
   await page.locator(`main article a[href="${headHref(callout)}"]:not(table a)`).first().click()
   const moved = await until(() => page.evaluate((key) => { const h = [...document.querySelectorAll("main article [data-level]")].find((e) => e.textContent === key); const b = h?.getBoundingClientRect(); return !!b && b.top >= 0 && b.bottom <= innerHeight }, callout.key))
-  if (!moved) fail("見出しへのリンク [囲みの書き方](#囲み) を押しても、その見出しへ移らない")
+  if (!moved) fail("見出しへのリンク [注記の書き方](#注記) を押しても、その見出しへ移らない")
   await ctx?.close()
 }
 
@@ -7185,7 +7185,7 @@ const checkMetrics = async (shared) => {
         // いちばん良い値は数の太さだけで示す(緑は新規の意味なので使わない)
         bestLook: [...e.querySelectorAll("[data-best] [data-num]")].map((n) => ({ weight: +getComputedStyle(n).fontWeight, color: getComputedStyle(n).color })),
         ink, green,
-        // 推す案はピル・塗り・枠・太さ・「推す案」の字で示さない(問いの下の1文だけ。表の太字は「いちばん良い値」の意味だけ)
+        // 推す案はピル・塗り・枠・太さ・「推す案」の字で示さない(未決事項の下の1文だけ。表の太字は「いちばん良い値」の意味だけ)
         recFilled: !!rec && [rec, ...rec.querySelectorAll("*")].some(filled),
         recLabel: rec?.querySelector("[data-recommend]")?.textContent ?? "",
         recWeight: rec ? +getComputedStyle(rec.querySelector("[data-option-name]")).fontWeight : 0,
@@ -7205,8 +7205,8 @@ const checkMetrics = async (shared) => {
     if (t.bestWork.join() !== "true,false,false") fail(`良い向きを書かない項目(工数)が、小さいほど良いとして強調されない(${t.bestWork.join()})`)
     if (!t.bestLook.length || t.bestLook.some((b) => b.weight < 700 || b.color !== t.ink)) fail(`いちばん良い値が本文の色の太字でない(緑などの色が付く: ${JSON.stringify(t.bestLook[0])})`)
     if (t.recFilled) fail("推す案の行に塗り(ピル・帯)がある")
-    if (t.recLabel || t.recWeight >= 600) fail(`推す案の行を、問いの下の1文のほかに太字か「推す案」の字でも示している(${t.recLabel}・${t.recWeight})`)
-    if (!t.reason.startsWith("案2 を推す。")) fail(`推す案と理由が問いの下の1文「案2 を推す。…」で出ない(${t.reason})`)
+    if (t.recLabel || t.recWeight >= 600) fail(`推す案の行を、未決事項の下の1文のほかに太字か「推す案」の字でも示している(${t.recLabel}・${t.recWeight})`)
+    if (!t.reason.startsWith("案2 を推す。")) fail(`推す案と理由が未決事項の下の1文「案2 を推す。…」で出ない(${t.reason})`)
     if (t.listed !== 0) fail(`表を出すとき、案が表の外の一覧にも出る(${t.listed})`)
     if (t.fits === null) fail("案を比べる表が、続きのある端をフェードさせる横送りの枠に入っていない")
     else if (!t.fits) fail("案3つ・項目4つの表が、本文の列に入らず横に送られる")

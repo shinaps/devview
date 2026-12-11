@@ -188,7 +188,7 @@ export async function checkFigures({ browser, base, failures, until }, width, sh
         if (getComputedStyle(other).fill !== getComputedStyle(probe).color) bad.push(`割合の「その他」が灰色でない(${getComputedStyle(other).fill})`)
         probe.remove()
       }
-      if (!p.closest("[data-block]")?.querySelector("table[data-value-table]")) bad.push("割合の図に、値を読み上げで届ける隠した表がない")
+      if (!p.closest("[data-block]")?.querySelector("table[data-value-table]")) bad.push("円グラフに、値を読み上げで届ける隠した表がない")
     }
     const pies = [...art.querySelectorAll('[data-figure="pie"]')]
     const seven = pies.find((p) => p.textContent.includes("監視"))

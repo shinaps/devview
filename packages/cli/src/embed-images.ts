@@ -17,7 +17,7 @@ const SHRINK = "macOS なら sips -Z 1600 <画像> で長い辺を 1600px に縮
 
 /**
  * 文書の画像(文書の .md からの相対パス)を読み、data URI にして返す。HTML を1枚で完結させるため、外のファイルや URL は読ませない。
- * 誤りは公開を止めるエラーにする(画像の抜けた文書を人に見せない)。キーは文書に書いたパスのまま
+ * 誤りは書き出しを止めるエラーにする(画像の抜けた文書を人に見せない)。キーは文書に書いたパスのまま
  */
 export function embedImages(docFile: string, doc: string, errors: Validation["errors"]): Record<string, DocImage> {
   const out: Record<string, DocImage> = {}
