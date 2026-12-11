@@ -3,7 +3,7 @@ import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNod
 import { Button } from "@/components/ui/button"
 import { ButtonGroup } from "@/components/ui/button-group"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
-import { chooseFit, landscape, wideEnough, placeAxis, seenMid, thumbScale, wideAim, type Aim } from "@/lib/fit"
+import { chooseFit, landscape, landscapeRead, wideEnough, placeAxis, seenMid, thumbScale, wideAim, type Aim } from "@/lib/fit"
 import { cn } from "@/lib/utils"
 import { FigureBar } from "@/components/PartTools"
 import { ExpandCtx, useOrient, useZoomFrameHeight, ZOOM_BAND } from "@/lib/overlay"
@@ -85,13 +85,16 @@ export function useFocusFollow(frame: RefObject<HTMLElement | null>, on: boolean
  * どこを押しても(Enter でも)大きく見る画面で開く(部品の包みが渡す ExpandCtx)。図の中のボタン・リンクは、それぞれの動きにする。
  * 部品にマウスを載せたときの強調や、チップから部品へ移って光らせる動きは、縮図の中でもそのまま動く(どこにあるかが分かるように)。
  * width・height は図の大きさ、pad は図の周りの余白(図の座標の px)。corner は枠の左上に、縮めずに置くもの(状態遷移図の列のチップ)。
- * alts は選ばなかった配置の大きさ(横長の枠に入る大きさで選んだことを smoke が確かめる)。
+ * alts は選ばなかった配置の大きさと線のたどりやすさ(cost)、cost は選んだ配置の線のたどりやすさ(選び方を smoke が確かめる)。
  * 枠の内側の一番上の行(FigureBar)に、見出し(head)と図の操作のボタン(画像・大きく見る)を置く。縮める層の外なので、ボタンは縮まず図にも重ならない。
  * 行のボタンを押しても縮図は開かない(押した所が button なら、それぞれの動きにする)。
  * 画像に写すときは、縮める層(data-thumb-scale)を等倍に戻し、縮図の枠(data-thumb-box)を中身の高さにして写す(lib/capture)。
  * foot は枠の内側の一番下の行に、縮めずに置くもの(構成図の凡例。図と一緒に縮むと文字が読めない大きさになる)
  */
-export function Thumb({ width, height, pad = 0, label, corner, head, foot, alts = [], children }: { width: number; height: number; pad?: number; label: string; corner?: ReactNode; head?: ReactNode; foot?: ReactNode; alts?: { width: number; height: number }[]; children: ReactNode }) {
+/** 選ばなかった配置の大きさと、線のたどりやすさ(線で選ぶ図だけ) */
+type Alt = { width: number; height: number; cost?: number }
+
+export function Thumb({ width, height, pad = 0, label, corner, head, foot, alts = [], cost, children }: { width: number; height: number; pad?: number; label: string; corner?: ReactNode; head?: ReactNode; foot?: ReactNode; alts?: Alt[]; cost?: number; children: ReactNode }) {
   const open = useContext(ExpandCtx)
   const box = useRef<HTMLDivElement>(null)
   const [colW, setColW] = useState(0)
@@ -113,7 +116,8 @@ export function Thumb({ width, height, pad = 0, label, corner, head, foot, alts 
   return (
     <div
       data-thumb
-      data-thumb-alts={alts.map((a) => `${Math.round(a.width)} ${Math.round(a.height)}`).join(";") || undefined}
+      data-thumb-alts={alts.map((a) => [a.width, a.height, ...(a.cost === undefined ? [] : [a.cost])].map(Math.round).join(" ")).join(";") || undefined}
+      data-thumb-cost={cost === undefined ? undefined : Math.round(cost)}
       role={open ? "button" : "group"}
       tabIndex={open ? 0 : undefined}
       aria-label={open ? `${label}を大きく見る` : label}
@@ -157,8 +161,8 @@ const WIDE_STEPS = [1, 1.25, 1.5, 1.75, 2, 3]
 
 /**
  * 図の配置を求め直す。本文(縮図)では、横に流す配置と上から下の配置を横長の枠(WIDE)の大きさで求め、その枠にいちばん大きく入るほうを選ぶ
- * (landscape。画像の書き出しと同じ配置)。
- * 大きく見る画面では、枠の幅と高さに合わせて配置し直し、候補からいちばん大きく入る配置を選ぶ(chooseFit)。幅の変化は少し待ってからまとめて配置し直す。
+ * (landscape。画像の書き出しと同じ配置。read の図は、ほぼ同じ大きさで入る中で線のたどりやすいもの。landscapeRead)。
+ * 大きく見る画面では、枠の幅と高さに合わせて配置し直し、候補からいちばん大きく入る配置(read の図は、読める大きさに入る中で線のたどりやすいもの)を選ぶ(chooseFit)。幅の変化は少し待ってからまとめて配置し直す。
  * 読み手が図を拡大・移動したら、その後は幅が変わっても配置し直さない(見ていた所を見失わないため。onMove を ZoomPane に渡す)。
  * 縦・横を切り替えられる(make が流す向き aim.dir で配置を変える図はどれも)。縦を選んだら縦に流す配置だけ、横を選んだら横に流す配置だけを作る(wide を ZoomPane に渡す)。
  *
@@ -170,7 +174,7 @@ const WIDE_STEPS = [1, 1.25, 1.5, 1.75, 2, 3]
 export function useFitLayout<L extends { width: number; height: number }>(
   key: string,
   make: (aim: Aim) => Promise<L>,
-  opts: { cost?: (l: L) => number; points?: (l: L) => Map<string, { x: number; y: number }> } = {},
+  opts: { cost?: (l: L) => number; read?: boolean; points?: (l: L) => Map<string, { x: number; y: number }> } = {},
 ) {
   const ref = useRef<HTMLDivElement>(null)
   const overlay = useZoomFrameHeight()
@@ -182,7 +186,7 @@ export function useFitLayout<L extends { width: number; height: number }>(
     if (orientable) register()
   }, [orientable, register])
   const [w, setW] = useState(0)
-  const [state, setState] = useState<{ l: L; hold?: Hold; alts?: L[] } | null>(null)
+  const [state, setState] = useState<{ l: L; hold?: Hold; alts?: Alt[]; cost?: number } | null>(null)
   const pinned = useRef(false)
   // 最初に選んだ配置(拡大縮小で選び直すときの縦の候補)と、いま描いている配置
   const base = useRef<L | null>(null)
@@ -223,9 +227,11 @@ export function useFitLayout<L extends { width: number; height: number }>(
       if (!live) return
       // 同じ配置(広げても変わらない図)は1つにする
       const ls = all.filter((l, i) => all.findIndex((x) => x === l || (x.width === l.width && x.height === l.height)) === i)
-      const l = ls[overlay === null ? landscape(ls) : chooseFit(ls, w, { pad: PAD, overlay }).index]
+      // read の図(ER 図)は、読める大きさに入る候補のうち線をいちばん追いやすい(cost の小さい)ものを選ぶ(縦か横かは問わない)
+      const cost = opts.read && opts.cost ? ls.map(opts.cost) : undefined
+      const l = ls[overlay === null ? (cost ? landscapeRead(ls, cost) : landscape(ls)) : chooseFit(ls, w, { pad: PAD, overlay, cost }).index]
       base.current = l
-      setState({ l, alts: ls.filter((x) => x !== l) })
+      setState({ l, alts: ls.flatMap((x, i) => (x === l ? [] : [{ width: x.width, height: x.height, cost: cost?.[i] }])), cost: cost?.[ls.indexOf(l)] })
     })
     return () => {
       live = false
@@ -261,7 +267,7 @@ export function useFitLayout<L extends { width: number; height: number }>(
     const y = id ? v.y + (p0.get(id)!.y - p1.get(id)!.y) * v.s : 0
     setState({ l: next, hold: { s: v.s, x: placeAxis(x, 0, next.width, v.s, frameW, center.x), y: placeAxis(y, 0, next.height, v.s, frameH, center.y) } })
   }
-  return { ref, laid: state?.l ?? null, hold: state?.hold, alts: state?.alts, wide, onSettle, onMove: () => (pinned.current = true) }
+  return { ref, laid: state?.l ?? null, hold: state?.hold, alts: state?.alts, cost: state?.cost, wide, onSettle, onMove: () => (pinned.current = true) }
 }
 
 type View = { s: number; x: number; y: number }
@@ -283,7 +289,9 @@ type PaneProps = {
   /** 枠の内側の一番上の行(図を動かす所の上)に置く見出し(クラス図の種類のアイコン・ID・題)。同じ行の右端に、文書では図の操作のボタン(FigureBar)、大きく見る画面では拡大縮小のボタン(ZoomBand)が入る */
   head?: ReactNode
   /** 選ばなかった配置の大きさ(縮図の data-thumb-alts) */
-  alts?: { width: number; height: number }[]
+  alts?: Alt[]
+  /** 選んだ配置の線のたどりやすさ(縮図の data-thumb-cost) */
+  cost?: number
   children: ReactNode
 }
 
@@ -294,9 +302,9 @@ type PaneProps = {
 export function ZoomPane(props: PaneProps) {
   const overlay = useZoomFrameHeight()
   if (overlay !== null) return <OverlayPane {...props} overlay={overlay} />
-  const { width, height, label, corner, head, alts, children } = props
+  const { width, height, label, corner, head, alts, cost, children } = props
   return (
-    <Thumb width={width} height={height} pad={PAD} label={label} corner={corner} head={head} alts={alts}>
+    <Thumb width={width} height={height} pad={PAD} label={label} corner={corner} head={head} alts={alts} cost={cost}>
       <div data-capture-box={`0 0 ${width} ${height}`} className="relative" style={{ width, height }}>
         <div data-capture-view className="absolute top-0 left-0" style={{ width, height }}>
           {children}

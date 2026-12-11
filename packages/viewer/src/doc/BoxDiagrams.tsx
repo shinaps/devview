@@ -62,7 +62,7 @@ type Graph = {
 function GraphView({ label: name, keyText, build, head }: { label: string; keyText: string; build: () => Graph; head?: ReactNode }) {
   const fonts = useFontsVersion()
   const views = useSpecData().model.spec.views
-  const { ref, laid, alts, wide, hold, onSettle, onMove } = useFitLayout(`${keyText}:${fonts}`, async (aim) => {
+  const { ref, laid, alts, cost, wide, hold, onSettle, onMove } = useFitLayout(`${keyText}:${fonts}`, async (aim) => {
     // 箱の大きさは文字の形で測るので、読み終えてから組み立てる
     await document.fonts?.ready
     const g = withAttach(build(), views)
@@ -73,7 +73,7 @@ function GraphView({ label: name, keyText, build, head }: { label: string; keyTe
   if (!laid) return <div ref={ref} data-capture-busy className="h-60 rounded-xl border border-line bg-panel" />
   return (
     <div ref={ref}>
-      <ZoomPane width={laid.width} height={laid.height} label={name} alts={alts} wide={wide} hold={hold} onMove={onMove} onSettle={onSettle} head={head}>
+      <ZoomPane width={laid.width} height={laid.height} label={name} alts={alts} cost={cost} wide={wide} hold={hold} onMove={onMove} onSettle={onSettle} head={head}>
         <GraphCanvas laid={laid} hover={hover} setHover={setHover} />
       </ZoomPane>
     </div>

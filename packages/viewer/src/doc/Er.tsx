@@ -6,7 +6,7 @@ import { Prose } from "../components/Markdown"
 import { IndexColumns } from "./Data"
 import { useFitLayout, ZoomPane } from "../components/ZoomPane"
 import { useOrient, useZoomFrameHeight } from "../lib/overlay"
-import { type Aim, wireCost } from "../lib/fit"
+import { type Aim, readCost } from "../lib/fit"
 import { badgeWidth, FONT, rem, textWidth, useFontsVersion } from "../lib/measure"
 import { CHANGE_LABEL } from "../lib/model"
 import { roundedPath } from "../lib/path"
@@ -170,7 +170,11 @@ const rowCenter = (i: number, tops: number[]) => (i < 0 ? HEAD / 2 : tops[i] + R
  * 箱の並べ方。dir は流す向き: DOWN(縦)は列の幅(width)に入る少ない列に、参照される側を上にして積む。RIGHT(横)は参照の深さごとの列を、参照される側を左にして並べる。
  * limit は枠の高さ(図の高さの目安)。縦は列の数をこの高さに入る少なさにし、横は1つの深さの列がこれより高くなれば、同じ深さの列を隣に足して分ける
  */
-type Plan = { dir: Aim["dir"]; width: number; limit: number }
+/**
+ * wrap: 横に流した並びが枠の幅に入らないとき、段に折り返した並びも候補にするか(手で横を選んだ大きく見る画面では折り返さず、横に送って見る)。
+ * fewest: 縦を、枠の高さに入るいちばん少ない列の数だけで並べるか(手で縦を選んだら、線のために列を増やして横長にしない)
+ */
+type Plan = { dir: Aim["dir"]; width: number; limit: number; wrap: boolean; fewest: boolean }
 
 /**
  * テーブルを流す向き(aim.dir)と列の幅(aim.width)に合わせて並べ(place)、線を直交で引く(routeWires)。
@@ -310,14 +314,17 @@ async function layout(tables: Table[], rels: Rel[], aim: Plan, stores: Map<strin
     )
     const onTag = (x: number, y: number) => (tags.some((g) => x > g.l - WIRE_CELL / 2 && x < g.r + WIRE_CELL / 2 && y > g.t && y < g.b) ? TAG_COST : 0)
     const routed = routeWires(rects, wires, { x: 0, y: -GAP_Y, w: room, h: bottom + 2 * GAP_Y }, { stub: STUB, detour: DETOUR, extra: onTag })
-    const bends = [...routed.values()].reduce((s, ps) => s + Math.max(0, ps.length - 2), 0)
-    return { names, rects, routed, bends, bottom }
+    return { names, rects, routed, bottom }
   }
   // 縦の位置合わせは、揃えた線のために箱を下げると、ほかの線の道が長くなり曲がりが増えることがある。
-  // 揃えない並び(列の順番だけ)でも線を引き、曲がりの合計が少ないほう(同じなら低いほう)を使う
-  const aligned = route(place(tables, rels, sizes, aim, ties))
-  const packed = route(place(tables, rels, sizes, aim, []))
-  const { names, rects, routed } = packed.bends < aligned.bends || (packed.bends === aligned.bends && packed.bottom < aligned.bottom) ? packed : aligned
+  // 並びの候補(縦なら列の数ごと)を、揃えた並びと揃えない並び(列の順番だけ)の両方で線を引き、線がいちばんたどりやすいもの
+  // (交わり・曲がり・長さ。readCost。同じなら低いほう)を使う
+  const all = [...place(tables, rels, sizes, aim, ties), ...place(tables, rels, sizes, aim, [])].map(route)
+  // 枠の幅に入る並びがあれば、その中から選ぶ(折り返さない横の帯は、線は少なくても枠をはみ出す)
+  const inside = all.filter((c) => Math.max(...c.rects.map((r) => r.x + r.w)) <= aim.width - 2 * MARGIN + 1)
+  const tried = aim.wrap && inside.length ? inside : all
+  const score = (c: (typeof tried)[number]) => readCost([...c.routed.values()])
+  const { names, rects, routed } = tried.reduce((b, c) => (score(c) < score(b) - 0.5 || (Math.abs(score(c) - score(b)) <= 0.5 && c.bottom < b.bottom) ? c : b))
   // 箱と線の全体を、余白を付けて左上から置く
   // 線の両端の札(親の側の「1」「0..1」、子の側の「1」「N」)は、箱から線に沿って置き(RelLine)、まっすぐな部分の先へ横に広がることがあるので、その分も図の範囲に入れる
   const byId = new Map(rels.map((r) => [r.id, r]))
@@ -458,13 +465,35 @@ function place(tables: Table[], rels: Rel[], sizes: Map<string, { w: number; h: 
   }
   const plan = (k: number) => {
     const colW = (soft - (k - 1) * GAP_X) / k
-    const inCols = k === 1 ? seq : seq.filter((n) => w(n) <= colW)
+    const fits = k === 1 ? seq : seq.filter((n) => w(n) <= colW)
     // 列に入らない広い箱は、列の外側へ積む(脇に線を通す幅のない広い箱を図の端に置き、列と広い箱を結ぶ線が、ほかの広い箱の脇を回らずに済む)。
     // 参照される側を上にする向きを保つよう、列の箱の深さの真ん中より浅い箱は列の上に、深い箱は列の下に、浅いものから積む
-    const mid = [...inCols].map((n) => depth.get(n)!).sort((a, b) => a - b)[Math.floor(inCols.length / 2)] ?? 0
-    const wide = seq.filter((n) => !inCols.includes(n)).sort((a, b) => depth.get(a)! - depth.get(b)! || w(b) - w(a))
-    const above = wide.filter((n) => depth.get(n)! < mid)
-    const below = wide.filter((n) => depth.get(n)! >= mid)
+    const mid = [...fits].map((n) => depth.get(n)!).sort((a, b) => a - b)[Math.floor(fits.length / 2)] ?? 0
+    const wide = seq.filter((n) => !fits.includes(n))
+    // 下に積む広い箱を参照する(深い側の)箱と、上に積む広い箱が参照する(浅い側の)箱も、同じ側へ一緒に積む。
+    // 列に残すと、広い箱より上の列にその子が、下の列にその親が来て、参照される側を上にする向きが逆になり、線が広い箱を回り込んで交わる
+    const kin = (from: Set<string>, up: boolean) => {
+      const out = new Set(from)
+      for (let grew = true; grew; ) {
+        grew = false
+        for (const r of rels) {
+          if (r.from === r.to || r.change === "removed") continue
+          const [have, add] = up ? [r.from, r.to] : [r.to, r.from]
+          if (out.has(have) && !out.has(add) && fits.includes(add)) {
+            out.add(add)
+            grew = true
+          }
+        }
+      }
+      return out
+    }
+    const byDepth = (a: string, b: string) => depth.get(a)! - depth.get(b)! || w(b) - w(a)
+    const downSet = kin(new Set(wide.filter((n) => depth.get(n)! >= mid)), false)
+    const upSet = kin(new Set(wide.filter((n) => depth.get(n)! < mid)), true)
+    // 両側に引かれる箱(上の広い箱の親で、下の広い箱の子でもある)は列に残す
+    const above = [...upSet].filter((n) => !downSet.has(n) || wide.includes(n)).sort(byDepth)
+    const below = [...downSet].filter((n) => !upSet.has(n) || wide.includes(n)).sort(byDepth)
+    const inCols = fits.filter((n) => !above.includes(n) && !below.includes(n))
     // 同じ深さの中では、上の広い箱とつながるテーブルほど列の上に、下の広い箱とつながるテーブルほど列の下に置く
     const up = hops(above), down = hops(below)
     // 近さは距離の逆数(つながらなければ 0)。上に近いほど小さく、下に近いほど大きい
@@ -518,48 +547,76 @@ function place(tables: Table[], rels: Rel[], sizes: Map<string, { w: number; h: 
     })
     return { cols, groups, above: [] as string[], below: [] as string[] }
   }
+  // 縦の候補: 枠の高さ(limit)に入る列の数の並びを全部返し、どれが読みやすいかは線を引いてから比べる(layout)。
+  // 列の数で線の交わり方が大きく変わり、いちばん少ない列の数がいちばん読みやすいとは限らないため。
+  // どれも入らなければ、図がいちばん低くなるもの(1割も低くならないなら少ないほう。列が多いほど、離れた列を結ぶ線が増えるため)
   const chooseDown = () => {
     let best = plan(1)
-    if (best.height <= limit) return best
+    const fit = best.height <= limit ? [best] : []
+    if (fit.length && aim.fewest) return fit
     for (let k = 2; (soft - (k - 1) * GAP_X) / k >= Math.min(...seq.map(w)); k++) {
       const p = plan(k)
       if (!p.ok) continue
-      if (p.height <= limit) return p
-      if (p.height < best.height * 0.9) best = p
+      if (p.height <= limit) {
+        fit.push(p)
+        if (aim.fewest) break
+      } else if (!fit.length && p.height < best.height * 0.9) best = p
     }
-    return best
+    return fit.length ? fit : [best]
   }
-  const best = aim.dir === "RIGHT" ? layered() : { ...chooseDown(), groups: undefined }
-  const pos = new Map<string, { x: number; y: number }>()
-  let y = 0
-  const stack = (ns: string[]) => {
-    for (const n of ns) {
-      // 真ん中に置く。両脇に線を通す幅がなければ、右の脇だけでも空ける
-      pos.set(n, { x: Math.max(0, Math.min((hard - w(n)) / 2, hard - w(n) - ROOM)), y })
-      y += h(n) + GAP_Y
+  const plans = aim.dir === "RIGHT" ? [layered()] : chooseDown().map((p) => ({ ...p, groups: undefined }))
+  const out = plans.map((best) => posOf(best, [orderColumns(best.cols, rels, best.groups)]))
+  // 横に流した並びが枠の幅に入らなければ、参照の深さの順のまま、幅に入るだけの列ずつの段に折り返した並びも候補にする
+  // (左から右へ読む向きを保ったまま、細長い帯にせず枠の形に近づける。どちらを使うかは線を引いてから layout が決める)
+  if (aim.dir === "RIGHT" && aim.wrap) {
+    const best = plans[0]
+    const cols = orderColumns(best.cols, rels, best.groups)
+    const span = (cs: string[][]) => cs.reduce((a, c) => a + Math.max(...c.map(w)), 0) + (cs.length - 1) * GAP_X
+    if (span(cols) > soft && cols.length > 1) {
+      const bands: string[][][] = [[]]
+      for (const c of cols) {
+        const cur = bands[bands.length - 1]
+        if (cur.length && span([...cur, c]) > soft) bands.push([c])
+        else cur.push(c)
+      }
+      if (bands.length > 1) out.push(posOf(best, bands))
     }
   }
-  stack(best.above)
-  // 後から足す段: 列の並びの順番(つながる箱を隣の列へ)と、列の中の箱の縦の位置(つながる行の高さを揃える)
-  const cols = orderColumns(best.cols, rels, best.groups)
-  const ys = alignRows(cols, h, ties)
-  const colW = cols.map((c) => Math.max(...c.map(w)))
-  // 列の並びは真ん中に置く。両脇に線を通す幅がなければ、右の脇だけでも空ける(広い箱の積みと同じ)
-  const total = colW.reduce((a, b) => a + b, 0) + (colW.length - 1) * GAP_X
-  let x = Math.max(0, Math.min((hard - total) / 2, hard - total - ROOM))
-  const top = y
-  cols.forEach((c, i) => {
-    for (const n of c) {
-      // 左端の列は右へ、右端の列は左へ、間の列は真ん中に寄せる
-      const slack = colW[i] - w(n)
-      const dx = cols.length === 1 ? slack / 2 : i === 0 ? slack : i === cols.length - 1 ? 0 : slack / 2
-      pos.set(n, { x: x + dx, y: top + ys.get(n)! })
-      y = Math.max(y, top + ys.get(n)! + h(n) + GAP_Y)
+  return out
+  /** 箱の位置。bands は横に並べる列の段(上から下へ積む)。段ごとに、列の中の箱の縦の位置を揃える */
+  function posOf(best: { above: string[]; below: string[] }, bands: string[][][]) {
+    const pos = new Map<string, { x: number; y: number }>()
+    let y = 0
+    const stack = (ns: string[]) => {
+      for (const n of ns) {
+        // 真ん中に置く。両脇に線を通す幅がなければ、右の脇だけでも空ける
+        pos.set(n, { x: Math.max(0, Math.min((hard - w(n)) / 2, hard - w(n) - ROOM)), y })
+        y += h(n) + GAP_Y
+      }
     }
-    x += colW[i] + GAP_X
-  })
-  stack(best.below)
-  return pos
+    stack(best.above)
+    for (const cols of bands) {
+      // 列の中の箱の縦の位置(つながる行の高さを揃える)
+      const ys = alignRows(cols, h, ties)
+      const colW = cols.map((c) => Math.max(...c.map(w)))
+      // 列の並びは真ん中に置く。両脇に線を通す幅がなければ、右の脇だけでも空ける(広い箱の積みと同じ)
+      const total = colW.reduce((a, b) => a + b, 0) + (colW.length - 1) * GAP_X
+      let x = Math.max(0, Math.min((hard - total) / 2, hard - total - ROOM))
+      const top = y
+      cols.forEach((c, i) => {
+        for (const n of c) {
+          // 左端の列は右へ、右端の列は左へ、間の列は真ん中に寄せる
+          const slack = colW[i] - w(n)
+          const dx = cols.length === 1 ? slack / 2 : i === 0 ? slack : i === cols.length - 1 ? 0 : slack / 2
+          pos.set(n, { x: x + dx, y: top + ys.get(n)! })
+          y = Math.max(y, top + ys.get(n)! + h(n) + GAP_Y)
+        }
+        x += colW[i] + GAP_X
+      })
+    }
+    stack(best.below)
+    return pos
+  }
 }
 
 /**
@@ -1033,7 +1090,7 @@ export function ErDiagram({ tables }: { tables: Table[] }) {
   // useFitLayout は向きの候補ごとに呼び、拡大縮小のあとにも同じ配置を求め直すことがあるので、同じ中身・向き・幅・高さの配置は1度だけ求める
   const memo = useRef<{ key: string; laid: Map<string, Promise<Laid>> }>({ key: "", laid: new Map() })
   // 拡大縮小のあとは見える範囲に合わせて横に流した配置も候補にする。線の長さと曲がりで読みやすさを比べ、テーブルの箱の真ん中を目印にする
-  const { ref, laid, alts, wide, hold, onSettle, onMove } = useFitLayout(
+  const { ref, laid, alts, cost, wide, hold, onSettle, onMove } = useFitLayout(
     key,
     (aim) => {
       if (memo.current.key !== key) memo.current = { key, laid: new Map() }
@@ -1041,21 +1098,21 @@ export function ErDiagram({ tables }: { tables: Table[] }) {
       const limit = Math.max(rem(10), (across && frame ? frame : aim.width / aim.aspect) - rem(3))
       const m = memo.current.laid
       const get = (dir: Aim["dir"]) => {
-        const k = `${dir}:${aim.width}:${Math.round(limit)}`
-        if (!m.has(k)) m.set(k, layout(tables, rels, { dir, width: aim.width, limit }, stores, plain, model.stateColumns))
+        const k = `${dir}:${aim.width}:${Math.round(limit)}:${orient}`
+        if (!m.has(k)) m.set(k, layout(tables, rels, { dir, width: aim.width, limit, wrap: !across, fewest: frame !== null && orient === "down" }, stores, plain, model.stateColumns))
         return m.get(k)!
       }
       if (aim.dir === "DOWN" || across) return get(aim.dir)
-      // 横が枠の幅に入らなければ、縦をその幅で並べたものを横の候補にする(手で横を選んだときだけ、はみ出す横を描いて横に送って見る)。
+      // 横は、段に折り返しても枠の幅に入らなければ、縦をその幅で並べたものを横の候補にする(手で横を選んだときだけ、はみ出す横を描いて横に送って見る)。
       // 自動で枠をはみ出す横を選ばないためと、拡大縮小のあとに見える範囲の幅で詰め直せるようにするため
       return get("RIGHT").then((l) => (l.width <= aim.width ? l : get("DOWN")))
     },
-    { cost: (l) => wireCost([...l.lines.values()]), points: (l) => new Map([...l.boxes].map(([n, b]) => [n, { x: b.x + b.w / 2, y: b.y + b.h / 2 }])) },
+    { read: true, cost: (l) => readCost([...l.lines.values()]), points: (l) => new Map([...l.boxes].map(([n, b]) => [n, { x: b.x + b.w / 2, y: b.y + b.h / 2 }])) },
   )
   return (
     <div ref={ref}>
       {laid ? (
-        <ZoomPane width={laid.width} height={laid.height} label="ER図" alts={alts} wide={wide} hold={hold} onMove={onMove} onSettle={onSettle}>
+        <ZoomPane width={laid.width} height={laid.height} label="ER図" alts={alts} cost={cost} wide={wide} hold={hold} onMove={onMove} onSettle={onSettle}>
           <ErCanvas laid={laid} rels={rels} hover={hover} setHover={setHover} />
         </ZoomPane>
       ) : (

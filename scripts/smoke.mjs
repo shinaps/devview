@@ -16,6 +16,7 @@ import { crc32, gzipSync } from "node:zlib"
 import { chromium } from "playwright-core"
 import { allBlocks, chartAxisKind, chartTimes, docBodyProse, docProse, flowScenes, ganttSchedule, ganttShown, gitCommits, Kind, limitSeries, metricTrend, parseDoc, quantity, removedPart, Spec, timelineTimes, unitMismatch, validate, viewTables, waterfallBars } from "../packages/schema/src/index.ts"
 import { grammarsFor } from "../packages/cli/src/highlight.ts"
+import { crossings, landscapeRead } from "../packages/viewer/src/lib/fit.ts"
 import { catalogItems, expressions, headHref, itemLink } from "./catalog-doc.ts"
 import { checkFigures, figureSchemaChecks, quadrantIssues } from "./smoke-figures.mjs"
 import { checkCardHeads, checkCompareCode, checkDataParts, checkErrorRows, checkChartHeads, checkExtremeData, checkFieldTables, checkLineCharts, checkNumUnits, checkPieLeaders, checkRoutes, checkTableCards } from "./smoke-data.mjs"
@@ -748,6 +749,20 @@ prep.catch(() => {})
 
 // 量と木の図の読み方と check(描かれ方はカタログの見本で checkFigures が確かめる)
 figureSchemaChecks((m) => failures.push(`[量と木の図] ${m}`))
+
+// 線のたどりやすさ: 交わりは縦と横の区間が両方の内側で交わる所だけを数え(同じ所から出て重なる線・端で触れるだけの線は数えない)、
+// 縮図は大きさがほぼ同じ(いちばん大きく入る候補の 0.85 倍以上)候補の中で線のたどりやすいものを選ぶ(細長い帯を選ばない)
+{
+  const fail = (m) => failures.push(`[線の読みやすさ] ${m}`)
+  const P = (...xy) => xy.map(([x, y]) => ({ x, y }))
+  if (crossings([P([0, 5], [10, 5]), P([5, 0], [5, 10])]) !== 1) fail("十字に交わる2本の線を交わりと数えない")
+  if (crossings([P([0, 0], [10, 0], [10, 10]), P([0, 0], [10, 0], [10, -10])]) !== 0) fail("同じ所から出て重なる線を交わりと数える")
+  if (crossings([P([0, 5], [10, 5]), P([10, 0], [10, 10])]) !== 0) fail("端で触れるだけの線を交わりと数える")
+  if (crossings([P([0, 5], [10, 5], [10, 20]), P([5, 0], [5, 10])]) !== 1) fail("曲がる線の途中の交わりを数えない")
+  // 1600×1000 の枠に 0.89 倍で入る縦と、0.6 倍の細長い横(線は横のほうがたどりやすい)では、大きさを先にして縦を選ぶ
+  if (landscapeRead([{ width: 1104, height: 1118 }, { width: 2653, height: 556 }], [6000, 4500]) !== 0) fail("縮図が、大きく入る配置より細長い帯の配置を線で選ぶ")
+  if (landscapeRead([{ width: 1300, height: 900 }, { width: 1350, height: 880 }], [6000, 4500]) !== 1) fail("同じくらいの大きさの配置から、線のたどりやすいほうを選ばない")
+}
 
 // 書き手が手引きだけで書く書き方: 時系列の段階の札、しきい値の系列、トレースの単位、見出しへのリンク、同じ形の部品の数
 {
@@ -3364,8 +3379,20 @@ const thumbFaults = (page, opts = {}) =>
       if (v.width / layer.offsetWidth > 1.001) out.push(`${name}: 縮図が等倍より大きい`)
       if (f.height > Math.min(f.width * 0.7, innerHeight * 0.6) + 2) out.push(`${name}: 縮図が高さの上限を超える(${Math.round(f.height)}px)`)
       const [, , w, h] = t.querySelector("[data-capture-box]").dataset.captureBox.split(" ").map(Number)
+      const alts = (t.dataset.thumbAlts ?? "").split(";").filter(Boolean).map((a) => a.split(" ").map(Number))
+      // 線のたどりやすさで選ぶ図(data-thumb-cost): はっきり縦長でない配置のうち、横長の枠にいちばん大きく入る配置の 0.85 倍以上で入るものの中で、
+      // 線がいちばんたどりやすい(交わり・曲がり・長さの目安がいちばん小さい)もの(lib/fit の landscapeRead)
+      if (t.dataset.thumbCost !== undefined) {
+        const all = [[w, h, Number(t.dataset.thumbCost)], ...alts]
+        const pool = all.some(([aw, ah]) => wideEnough(aw, ah)) ? all.filter(([aw, ah]) => wideEnough(aw, ah)) : all
+        const top = Math.max(...pool.map(([aw, ah]) => score(aw, ah)))
+        const near = pool.filter(([aw, ah]) => score(aw, ah) >= top * 0.85 - 0.001)
+        if (!near.some(([aw, ah]) => aw === Math.round(w) && ah === Math.round(h))) out.push(`${name}: 縦長でなく大きく入る配置の 0.85 倍より小さく入る ${Math.round(w)}×${Math.round(h)} を選んだ`)
+        const better = near.find(([, , c]) => c < Number(t.dataset.thumbCost) - 1)
+        if (better) out.push(`${name}: 同じくらいの大きさで線がたどりやすい配置(${better[0]}×${better[1]}、${better[2]})があるのに ${Math.round(w)}×${Math.round(h)}(${t.dataset.thumbCost})を選んだ`)
+      }
       // はっきり縦長でない(縦横の比 0.75 以上の)配置があればそれを選び、そのうちで横長の枠にいちばん大きく入るもの
-      for (const a of (t.dataset.thumbAlts ?? "").split(";").filter(Boolean)) {
+      else for (const a of (t.dataset.thumbAlts ?? "").split(";").filter(Boolean)) {
         const [aw, ah] = a.split(" ").map(Number)
         if (wideEnough(aw, ah) && !wideEnough(w, h)) out.push(`${name}: 縦横の比 0.75 以上の配置(${aw}×${ah})があるのに縦長の ${Math.round(w)}×${Math.round(h)} を選んだ`)
         else if (wideEnough(aw, ah) === wideEnough(w, h) && score(aw, ah) > score(w, h) * 1.001) out.push(`${name}: 横長の枠により大きく入る配置(${aw}×${ah})があるのに ${Math.round(w)}×${Math.round(h)} を選んだ`)
