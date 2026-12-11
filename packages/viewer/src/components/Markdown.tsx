@@ -178,7 +178,7 @@ function blocks(paras: Para[], o: InlineOpts = {}): ReactNode[] {
               // チェックリストの項目は、行頭の点の代わりに四角を出す(手順の確認などに使う)
               const task = /^\[([ xX])\]\s+(.*)$/.exec(x)
               if (!task) return (
-                <li key={j} className="pl-1">
+                <li key={j} className={cn("pl-1", shortItem(x))}>
                   {inline(x, o)}
                 </li>
               )
@@ -398,6 +398,18 @@ function PageLink({ href, raw, cell, children }: { href: string; raw: string; ce
 }
 
 /**
+ * 1文の短い項目(一覧・チェックリストの1項目、表のセル)の折り返し。
+ * 段落は行末まで流し込む(文節で折ると行の右端が揃わず読みにくい)が、1文の短い項目は見出しと同じく1つの句のまとまりなので、
+ * 折れるときは文節の切れ目で、2行の長さを揃えて折る(「〜を超えないか / 見る」のように、最後の行に1語だけ落ちて意味の切れ目でない所で切れるのを避ける)。
+ * 長い項目(SHORT_ITEM 字を越えるか、文が2つ以上)は段落と同じく流し込む。auto-phrase の効かないブラウザでは今までの折り方に戻る
+ */
+const SHORT_ITEM = 48
+const shortItem = (text: string) => {
+  const t = text.replace(/`|\*\*|\[\[|\]\]/g, "").trim()
+  return t.length <= SHORT_ITEM && !/[。！？!?]./.test(t) ? "text-balance [word-break:auto-phrase]" : undefined
+}
+
+/**
  * チェックリストの1項目。押してチェックできるが、印はこのページを開いている間だけで、保存しない。
  * 保存すると、前に訓練で付けた印が開き直しても残り、本番でその手順を済んだものと読んで飛ばす恐れがある
  * (文書は見せるたびの使い捨てで、続きから再開する用途もない)。開くたびに、文書に書いた [ ] / [x] から始める
@@ -408,7 +420,7 @@ function TaskItem({ text, initial, o }: { text: string; initial: boolean; o: Inl
     <li className="-ml-5 list-none">
       <label className="flex cursor-pointer items-start gap-2">
         <input type="checkbox" checked={done} onChange={(e) => setDone(e.currentTarget.checked)} className="mt-1.5 size-4 flex-none cursor-pointer accent-primary" />
-        <span className={cn(done && "text-muted-foreground")}>{inline(text, o)}</span>
+        <span className={cn(shortItem(text), done && "text-muted-foreground")}>{inline(text, o)}</span>
       </label>
     </li>
   )
@@ -686,7 +698,7 @@ function MdTable({ rows, align = [], o }: { rows: string[][]; align?: TableAlign
             return (
             <tr key={j} data-total-row={(total && j === body.length - 1) || undefined} className={total && j === body.length - 1 ? "border-t-2 border-t-ink font-semibold" : "border-b border-line last:border-0"}>
               {head.map((_, k) => (
-                <td key={k} data-tight={tight[k] || undefined} className={cn("px-3 py-2", middle ? "align-middle" : "align-top", ALIGN[aligns[k]], cols[k].num && "tabular-nums")}>
+                <td key={k} data-tight={tight[k] || undefined} className={cn("px-3 py-2", middle ? "align-middle" : "align-top", ALIGN[aligns[k]], cols[k].num && "tabular-nums", shortItem(r[k] ?? ""))}>
                   <Cell text={r[k] ?? ""} o={{ ...o, cell: true, tight: tight[k] }} />
                 </td>
               ))}
