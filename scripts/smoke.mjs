@@ -3287,7 +3287,7 @@ const checkLayout = async (shared) => {
   const page = shared ?? (await ctx.newPage())
   if (!shared) await page.goto(base + "catalog.html")
   // 本文の部品は、片側だけの色の縁取り(左右どちらかの縁だけ太い色の線)と影で飾らない。どちらも生成 AI の UI に典型的な形で、利用者が禁じた。
-  // 区切りは細い枠線と地の濃さで付ける。影を使うのは本文の上に重なって出るもの(ツールチップ・ポップオーバー・メニュー・ダイアログ)だけで、それらは main の外に出る。
+  // 区切りは細い枠線と地の濃さで付ける。影は本文の上に重なって出るもの(ツールチップ・ポップオーバー・メニュー・ダイアログ・全画面の表示)にも使わない(下で確かめる)。
   // 線の色(line)・地の色(panel)・透明の縁は、列の区切りなどの構造の線なので数えない。ずらさず・ぼかさない影(0 0 0 Npx)は輪郭の輪(障害の部品の輪・フォーカスの輪)なので数えない。
   const decorated = await page.evaluate(() => {
     const probe = document.createElement("i")
@@ -3312,6 +3312,31 @@ const checkLayout = async (shared) => {
     return out
   })
   if (decorated.length) failures.push(`[layout] 本文の部品に片側だけの色の縁取りか影が ${decorated.length} 個ある(${[...new Set(decorated)].slice(0, 6).join(" / ")})`)
+  // 重なって出るもの(ツールチップ・全画面の表示)にも影がない。利用者が「影はない方がいい」と重ねて指摘した。大きく見る画面を開き、ボタンのツールチップを出して、画面の全部の要素を見る
+  {
+    const btn = page.locator("main [data-expand]").first()
+    await btn.hover()
+    await btn.click()
+    await page.locator("[data-overlay]").first().waitFor({ timeout: 5000 }).catch(() => {})
+    await page.locator("[data-overlay] [data-slot=button]").first().hover().catch(() => {})
+    await page.waitForTimeout(300)
+    const shadowed = await page.evaluate(() =>
+      [...document.querySelectorAll("body *")]
+        .filter((e) => {
+          const s = getComputedStyle(e)
+          const box = s.boxShadow.split(/,(?![^(]*\))/).some((x) => {
+            const m = x.replace(/^.*\)\s*/, "").match(/^(-?[\d.]+)px (-?[\d.]+)px ([\d.]+)px/)
+            return m && !/rgba\(.*, 0\)/.test(x) && (+m[1] !== 0 || +m[2] !== 0 || +m[3] !== 0)
+          })
+          return box || s.filter.includes("drop-shadow") || s.textShadow !== "none"
+        })
+        .map((e) => `${e.tagName.toLowerCase()}.${String(e.className).split(" ").slice(0, 3).join(".")}`),
+    )
+    const opened = await page.locator("[data-overlay]").count()
+    await page.keyboard.press("Escape")
+    if (!opened) failures.push("[layout] 影の確かめで、大きく見る画面が開かない")
+    if (shadowed.length) failures.push(`[layout] 重なって出るもの(ツールチップ・全画面の表示など)に影がある(${[...new Set(shadowed)].slice(0, 6).join(" / ")})`)
+  }
   // 判断・確認すること系(判断・未決事項・案の比較・影響・レビューの注目点・前提・囲み・表)は飾りを削って整える。
   // 枠の中に枠を入れない(チップと、レビューの注目点のコードの抜き出しは除く)。置いた所の前提は枠なしの小見出しと箇条書き。
   // 決めてほしいこと(見出しなしの IMPORTANT)は、オレンジの字だけ(塗り・枠・アイコンなし)。

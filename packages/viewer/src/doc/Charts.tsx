@@ -782,7 +782,7 @@ function SeriesChart({ chart }: { chart: Chart }) {
                 (() => {
                   const b = tipBox(hover.i)
                   return (
-                    <div ref={tip} role="tooltip" className="pointer-events-none absolute z-10 rounded-md bg-tip px-2.5 py-1.5 text-xs whitespace-nowrap text-tip-ink shadow-pop" style={{ left: b.x, top: b.y }}>
+                    <div ref={tip} role="tooltip" className="pointer-events-none absolute z-10 rounded-md bg-tip px-2.5 py-1.5 text-xs whitespace-nowrap text-tip-ink" style={{ left: b.x, top: b.y }}>
                       <div className="mb-0.5 font-medium tabular-nums">{atText[hover.i]}</div>
                       {stacked && (
                         <div data-chart-total-tip className="flex items-center gap-1.5 font-medium tabular-nums">

@@ -217,7 +217,7 @@ export function SkipLinks() {
     }
     el.focus()
   }
-  const link = "sr-only rounded-md border border-line bg-panel text-sm font-medium text-primary shadow-pop focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-70 focus:px-3 focus:py-1.5"
+  const link = "sr-only rounded-md border border-line bg-panel text-sm font-medium text-primary focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-70 focus:px-3 focus:py-1.5"
   return (
     // 目次の有無は、Tab で届いたときにも確かめ直す(幅を変えずに目次の見出しが変わることがある)
     <div onFocus={() => setToc(tocShown())}>

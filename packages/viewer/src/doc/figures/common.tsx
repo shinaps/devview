@@ -145,7 +145,7 @@ export function Tip({ tip, width }: { tip: { x: number; y: number; body: ReactNo
   const left = tip.x + gap + size.w <= width ? tip.x + gap : Math.max(0, tip.x - gap - size.w)
   const top = tip.y - gap - size.h >= 0 ? tip.y - gap - size.h : tip.y + gap
   return (
-    <div ref={ref} role="tooltip" className="pointer-events-none absolute z-10 rounded-md bg-tip px-2.5 py-1.5 text-xs whitespace-nowrap text-tip-ink tabular-nums shadow-pop" style={{ left, top }}>
+    <div ref={ref} role="tooltip" className="pointer-events-none absolute z-10 rounded-md bg-tip px-2.5 py-1.5 text-xs whitespace-nowrap text-tip-ink tabular-nums" style={{ left, top }}>
       {tip.body}
     </div>
   )
