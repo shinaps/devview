@@ -4,6 +4,8 @@
 /** カタログの節(h4#key)から次の見出しまでの要素。ブラウザの中で動かす */
 const SECTION = `(key) => {
   const h = document.getElementById(key)
+  // 節がなければ黙って空にせず落とす(キーを変えたときに、確かめが何も見ないまま通らないように)
+  if (!h) throw new Error("部品カタログの節 #" + key + " がありません")
   const out = []
   for (let e = h?.nextElementSibling; e && !/^H[34]$/.test(e.tagName); e = e.nextElementSibling) out.push(e)
   return out
@@ -54,7 +56,7 @@ export async function checkDataParts({ failures, until }, page) {
 export async function checkCardHeads({ failures }, page) {
   const fail = (m) => failures.push(`[データ ${page.viewportSize().width}] ${m}`)
   const r = await page.evaluate(() => {
-    const keys = ["api-2", "apierror-headers", "apidiff", "event", "table", "tableindexes"]
+    const keys = ["api-2", "table"]
     const cards = keys.flatMap((k) => window.__section(k).flatMap((e) => [...e.querySelectorAll("[data-ref]")].filter((c) => c.querySelector(":scope > [data-slot=card-head], :scope > div")))).filter((c) => !c.parentElement.closest("[data-ref]"))
     const heads = cards.map((c) => c.firstElementChild)
     const groups = window.__section("api-2").map((e) => ({ cards: e.querySelectorAll("[data-ref]:has([data-auth]), [data-ref]").length, auth: e.querySelectorAll("[data-auth]").length, shared: e.querySelectorAll("[data-shared-auth]").length })).filter((g) => g.cards > 1)
@@ -77,7 +79,7 @@ export const fieldTableIssues = (root) => {
   const out = []
   const lines = (el) => new Set([...el.getClientRects()].filter((r) => r.width > 0).map((r) => Math.round(r.top))).size
   const remPx = parseFloat(getComputedStyle(document.documentElement).fontSize)
-  const tables = (root ? [root] : ["api-2", "apierror-headers", "apidiff", "event", "table", "tableindexes"].flatMap((k) => window.__section(k))).flatMap((e) => [...e.querySelectorAll("[data-ref] [data-slot=table-container]")])
+  const tables = (root ? [root] : ["api-2", "table"].flatMap((k) => window.__section(k))).flatMap((e) => [...e.querySelectorAll("[data-ref] [data-slot=table-container]")])
   for (const t of tables) {
     const where = t.closest("[data-ref]")?.dataset.ref ?? ""
     for (const tr of t.querySelectorAll("tr")) {
@@ -142,7 +144,7 @@ export async function checkErrorRows({ failures }, page) {
   const fail = (m) => failures.push(`[データ ${page.viewportSize().width}] ${m}`)
   const r = await page.evaluate(() => {
     const out = []
-    const cards = ["api-2", "apierror-headers"].flatMap((k) => window.__section(k).flatMap((e) => [...e.querySelectorAll("[data-ref^='E-']")]))
+    const cards = ["api-2"].flatMap((k) => window.__section(k).flatMap((e) => [...e.querySelectorAll("[data-ref^='E-']")]))
     let rows = 0
     for (const c of cards) {
       const errs = [...c.querySelectorAll("[data-error]")]
@@ -190,7 +192,7 @@ export async function checkRoutes({ failures }, page) {
       // 経路の行どうしは、折り返しの行の間より広く空く
       for (let i = 1; i < kids.length; i++) if (kids[i].getBoundingClientRect().top - kids[i - 1].getBoundingClientRect().bottom < 10) out.push(`${c.closest("[data-ref]")?.dataset.ref}: 経路の行の間が詰まり、折り返しと見分けられない`)
     }
-    for (const card of window.__section("event").flatMap((e) => [...e.querySelectorAll("[data-ref^='E-']")]).filter((x) => x.querySelector("[data-event-route]"))) {
+    for (const card of window.__section("api-2").flatMap((e) => [...e.querySelectorAll("[data-ref^='E-']")]).filter((x) => x.querySelector("[data-event-route]"))) {
       const pub = card.querySelector("[data-publisher]")?.dataset.publisher
       const inHead = [...card.firstElementChild.querySelectorAll("[data-copy]")].map((x) => x.dataset.copy)
       if (inHead.includes(pub)) out.push(`${card.dataset.ref}: 発行する部品のチップが見出しと経路の2回出る`)
@@ -211,7 +213,7 @@ export async function checkRoutes({ failures }, page) {
 export async function checkTableCards({ failures }, page) {
   const fail = (m) => failures.push(`[データ ${page.viewportSize().width}] ${m}`)
   const r = await page.evaluate(() => {
-    const sec = ["table", "tableindexes"].flatMap((k) => window.__section(k))
+    const sec = ["table"].flatMap((k) => window.__section(k))
     const q = (sel) => sec.flatMap((e) => [...e.querySelectorAll(sel)])
     const removed = q("[data-index][data-change=removed]")
     return {
@@ -240,7 +242,7 @@ export async function checkLineCharts({ failures }, page) {
   // full だけの組は checkDataParts を通らずにここへ来るので、節を引く関数もここで入れる
   await page.evaluate(`window.__section = ${SECTION}`)
   const r = await page.evaluate(() =>
-    ["line-chart", "line-chartstacked"].flatMap((k) => window.__section(k)).flatMap((e) => [...e.querySelectorAll("figure[data-chart-series]")]).map((fig) => {
+    ["chart"].flatMap((k) => window.__section(k)).flatMap((e) => [...e.querySelectorAll("figure[data-chart-series]")]).map((fig) => {
       const legend = fig.querySelector("[data-chart-legend]")?.textContent ?? ""
       const out = []
       for (const svg of fig.querySelectorAll("[data-chart-panel] svg")) {
@@ -304,7 +306,7 @@ export async function checkPieLeaders({ failures }, page) {
 export async function checkChartHeads({ failures }, page) {
   const fail = (m) => failures.push(`[データ ${page.viewportSize().width}] ${m}`)
   const heads = await page.evaluate(() =>
-    ["line-chart", "line-chartstacked", "waterfall"].flatMap((k) => window.__section(k)).flatMap((e) => [...e.querySelectorAll("[data-chart-legend]")]).map((l) => ({ text: l.textContent, unit: !!l.querySelector("[data-chart-unit]") })),
+    ["chart"].flatMap((k) => window.__section(k)).flatMap((e) => [...e.querySelectorAll("[data-chart-legend]")]).map((l) => ({ text: l.textContent, unit: !!l.querySelector("[data-chart-unit]") })),
   )
   if (!heads.length) fail("グラフの頭がない(確かめられない)")
   for (const h of heads) {
@@ -341,7 +343,7 @@ export async function checkNumUnits({ failures }, page) {
   const r = await page.evaluate(() => {
     const out = []
     let n = 0
-    for (const td of window.__section("phase-table").flatMap((e) => [...e.querySelectorAll("td")])) {
+    for (const td of window.__section("md-table").flatMap((e) => [...e.querySelectorAll("td")])) {
       const walker = document.createTreeWalker(td, NodeFilter.SHOW_TEXT)
       for (let t = walker.nextNode(); t; t = walker.nextNode()) {
         const keep = t.parentElement.closest("[data-num-unit]")

@@ -1,13 +1,13 @@
 // 部品カタログ(簡易ストーリーブック)を書き出す。人が見る1枚の HTML で、部品の描かれ方だけを種類ごとに並べる(書き方は出さない)。
 // 書き方と描かれ方の正本は catalog/parts.md(書き手のエージェントの資料)。書き出す文書は scripts/catalog-doc.ts がそこから組み立てる。
 // 中身のデータはサンプルのデータを借りる(データを二重に持たない)。
-// pnpm catalog [-o out.html]。parts.md そのもの(書き方を含む全部)が check を通ることも確かめる。smoke も書き出す
+// pnpm catalog [-o out.html] [--flat]。parts.md そのもの(書き方を含む全部)が check を通ることも確かめる。smoke も書き出す
 import { execFileSync } from "node:child_process"
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { docImages, parseDoc } from "../packages/schema/src/index.ts"
-import { catalogDoc } from "./catalog-doc.ts"
+import { catalogDoc, flattenSelects } from "./catalog-doc.ts"
 
 const root = join(import.meta.dirname, "..")
 const i = process.argv.indexOf("-o")
@@ -228,7 +228,8 @@ for (const x of docImages(parseDoc(parts))) {
   copyFileSync(join(root, "catalog", x.path), join(dirname(file), x.path))
 }
 execFileSync("node", [join(root, "packages/cli/bin/devview.js"), "check", file], { stdio: "inherit" })
-writeFileSync(file.replace(/\.json$/, ".md"), catalogDoc(parts))
+// --flat は選んで見るの項目を全部並べる(smoke が全部の見本の描かれ方を確かめる書き出し)
+writeFileSync(file.replace(/\.json$/, ".md"), process.argv.includes("--flat") ? flattenSelects(catalogDoc(parts)) : catalogDoc(parts))
 // インフラ構成図の見本(Google Cloud・Cloudflare・AWS を混ぜた構成)も一緒に入れ、上のメニューで切り替えて見せる
 // (構成図は1つのデータのコンポーネントをすべて描くので、写真のアップロードの図に混ぜると両方とも読みにくい)
 execFileSync("node", [join(root, "packages/cli/bin/devview.js"), "publish", file, join(root, "examples/infra-multicloud.json"), "-o", out], { stdio: "inherit" })
