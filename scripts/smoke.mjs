@@ -7816,8 +7816,10 @@ const checkCapture = async () => {
       // 向きを決めると、その向きで描く(縦は本文と同じ縦に流す配置で、横に流す配置より縦に長い)
       const [down, right] = await page.evaluate((i) => Promise.all([window.__devviewCapture.image(i, "down"), window.__devviewCapture.image(i, "right")]), i)
       if (down.h / down.w <= right.h / right.w) fail(`構成図を縦(down)で画像にしても、横(right)の画像と変わらない(縦 ${down.w}×${down.h}・横 ${right.w}×${right.h})`)
-      // 向きを決めないときは、貼った先で縮めて出されても読めるよう、とても横長(横が縦の 2.5 倍より長い)の画像にしない
-      if (got.w / got.h > 2.5) fail(`構成図の画像がとても横長(${got.w}×${got.h})`)
+      // 向きを決めないときは、貼った先で縮めて出されても読めるよう、横長すぎる画像なら縦に流す配置と比べて 16:10 に近いほうになる
+      // (図の形によっては縦に流しても横長のままなので、比の上限ではなく、縦の配置より 16:10 から遠くないことを確かめる)
+      const off = (x) => Math.abs(Math.log(x.w / x.h / 1.6))
+      if (got.w / got.h > 2 && off(got) > off(down) + 0.01) fail(`構成図の画像がとても横長(${got.w}×${got.h})で、縦に流す配置(${down.w}×${down.h})のほうが 16:10 に近い`)
       // 画像をコピー: クリップボードに同じ大きさの PNG が入る
       await part.hover()
       await part.locator('[data-capture="copy"]').click()
