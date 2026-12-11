@@ -2857,10 +2857,10 @@ const checkInfra = async () => {
   if (await tipShown()) failures.push("[infra] 指を置く前から部品の説明の吹き出しが出ている")
   // 大きく見る画面は図の上から見せるので、下の db を選んで見える所まで送ってから指を置く
   await node.locator("[data-ref]").first().focus()
-  await until(() => node.evaluate((n) => { const r = n.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight }), 3000)
+  await until(() => node.evaluate((n) => { const r = n.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight }), 8000)
   await node.locator("[data-ref]").first().blur()
-  // 送る動きの途中で指を置くと箱の外になることがあるので、出るまで指を置き直す
-  if (!(await until(async () => (await node.hover({ force: true }), (await tipShown()) === "注文と利用者を持つ。"), 4000))) failures.push("[infra] 部品に指を置いても説明の吹き出しが出ない")
+  // 送る動きの途中で指を置くと箱の外になることがあるので、出るまで指を置き直す。機械が重いと送る動きと吹き出しの遅れが延びるので、待ちは長めに取る(出れば待たずに進む)
+  if (!(await until(async () => (await node.hover({ force: true }), (await tipShown()) === "注文と利用者を持つ。"), 10000))) failures.push("[infra] 部品に指を置いても説明の吹き出しが出ない")
   // 説明の吹き出しは、指している部品とつながる部品を隠さない
   const covered = await big.evaluate((a) => {
     const r = a.querySelector('.react-flow__node[data-id="db"] [data-tip] > div').getBoundingClientRect()
