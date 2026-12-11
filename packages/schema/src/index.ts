@@ -2308,6 +2308,9 @@ export function validate(raw: unknown): Validation {
   spec.questions.forEach((q, i) => !q.options.length && /か[、,].+か[。?？]?\s*$/.test(q.text) && warnings.push({ path: `questions.${i}`, message: `${q.id} は案を選ばせる問いです。案を options(title・pros・cons)に、推す案を recommend に書くと、カードで比べられます` }))
   // 推す理由は「案n を推す。」に続けて出すので、推す案がないと何の理由か分からない
   spec.questions.forEach((q, i) => q.reason && !q.recommend && warnings.push({ path: `questions.${i}.reason`, message: `${q.id} に推す理由(reason)がありますが、推す案(recommend)がありません` }))
+  // 推す案のない問いは、読み手が案を比べ直すところから始めることになる。多くは材料に決め手がない問い(仕様の未定・実測がない)で、
+  // 埋めることだけを急かすと根拠のない推しを作るので、仮の推しと、決め手になる測り方を理由に書かせる
+  spec.questions.forEach((q, i) => q.options.length >= 2 && !q.recommend && !q.reason && warnings.push({ path: `questions.${i}.recommend`, message: `${q.id} に推す案(recommend)がありません。材料に決め手がなければ、仮の推しを recommend に、決め手になる測り方(何が分かれば決まるか)を reason に書いてください` }))
   // 決める人と期限のない問いは、誰がいつ答えるかが読めず止まる。ただし埋めることを促すと、warn を消すために材料にない人・日付を作る
   // (評価で複数のケースが作った)。材料の言葉のまま書かせ、なければ「未定」で通す。期限が分からないことは問いを消す理由にならない
   spec.questions.forEach((q, i) => {
