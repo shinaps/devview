@@ -1,0 +1,14 @@
+# ログの種類ごとの量(11 月の1日平均)と、11 月に検索された回数。保持は今の設定(ホット=OpenSearch / アーカイブ=S3)
+source,gb_per_day,searches_per_month,hot_days,archive_days,owner,note
+api-access,420,3100,30,365,SRE,
+app-debug,610,140,30,365,各チーム,9 月から DEBUG が出たまま(下のメモ)
+app-error,18,5200,30,365,各チーム,
+audit-admin,2.1,60,90,2555,セキュリティ,管理画面の操作
+audit-payment,0.8,25,90,2555,決済,決済の操作
+k8s-events,95,40,30,365,SRE,
+lb-access,380,900,30,365,SRE,api-access とほぼ同じ内容
+cdn-access,290,30,30,365,SRE,
+db-slowquery,4.5,1800,30,365,DBA,
+batch-jobs,26,310,30,365,データ基盤,
+security-ids,12,15400,90,365,セキュリティ,15400 のうち 15000 はダッシュボードの自動の更新(1分ごと)
+mail-delivery,7,450,30,365,CS,問い合わせの調査に使う

@@ -1,0 +1,6 @@
+2026-12-04T08:00:01Z WARN  push-sender  APNs: BadDeviceToken token=8f2c… user=u_10233
+2026-12-04T08:00:01Z WARN  push-sender  APNs: BadDeviceToken token=19ab… user=u_20871
+2026-12-04T08:00:02Z ERROR push-sender  FCM: QUOTA_EXCEEDED project=tenken-prod retry_in=60s
+2026-12-04T08:01:02Z INFO  push-sender  FCM: retry ok sent=1,204
+2026-12-04T08:15:44Z WARN  push-sender  APNs: Unregistered token=55d0… user=u_33012
+2026-12-04T09:00:00Z INFO  push-sender  daily reminder batch done sent=8,912 failed=17
