@@ -9296,7 +9296,8 @@ const onCatalog = (viewport, checks) => async () => {
 }
 /**
  * 読む位置と移り方: 読み進めて再読み込み・開き直すと同じ位置(誤差の範囲)、# で来たら # が勝つ、開いた直後に PageDown で本文が動く(輪郭は出ない)、
- * 図の Tab の止まりに同じ動作が重ならない、同じページの中で降りて「戻る」で降りる前の位置、節・要素へのリンクのコピーは http で出て file:// で出ない・中身は今の URL に # を付けたもの。
+ * 図の Tab の止まりに同じ動作が重ならない、同じページの中で降りて「戻る」で降りる前の位置、節・要素へのリンクのコピーは http で出て file:// で出ない・中身は今の URL に # を付けたもの
+ * (ほかのページに置いた要素なら、そのページの ?page= にしたもの)。
  * 材料はその場で書く長い文書(同じページに全体の図と決済の中身の図を置く)
  */
 const checkReadingPlace = async () => {
@@ -9397,6 +9398,21 @@ const checkReadingPlace = async () => {
     if (!(await until(async () => (await page.evaluate(() => navigator.clipboard.readText())) === `${url}#pay-api`))) fail(`要素へのリンクのコピーの中身が今の URL に #pay-api を付けたものでない(${await page.evaluate(() => navigator.clipboard.readText())})`)
   }
   await page.keyboard.press("Escape")
+  // ほかのページに置いた要素のチップから写したリンクは、そのページを開く(?page= 付き)
+  const pagesHtml = join(dir, "nav-pages.html")
+  const pagesPub = await cliAny(["publish", join(root, "examples/order-payments.md"), "-o", pagesHtml])
+  if (pagesPub.code) fail(`examples/order-payments.md を publish できない(${pagesPub.out.slice(0, 200)})`)
+  else {
+    const pay = await open(base + "nav-pages.html?page=pay")
+    const chip = await menuOf(pay, pay.locator('main article button[data-copy="E-1"]').first())
+    if (!chip.includes("この要素へのリンクをコピー")) fail(`ほかのページの要素のチップの右クリックのメニューにリンクのコピーがない(${chip.join("・")})`)
+    else {
+      await pay.locator("[role=menu] [data-copy-link]").click()
+      const want = base + "nav-pages.html?page=api#E-1"
+      if (!(await until(async () => (await pay.evaluate(() => navigator.clipboard.readText())) === want))) fail(`ほかのページの要素へのリンクが、そのページを開く URL でない(${await pay.evaluate(() => navigator.clipboard.readText())} / ${want})`)
+    }
+    await pay.close()
+  }
   // file:// では相手が開けないので出さない
   const local = await open("file://" + html)
   const lsec = await menuOf(local, local.locator("main article [data-heading]").nth(3))

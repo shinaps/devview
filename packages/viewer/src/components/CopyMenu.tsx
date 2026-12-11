@@ -25,7 +25,8 @@ export function CopyMenu({ children }: { children: ReactNode }) {
         const found = key ? copyTarget(model, key) : undefined
         if (!found || getSelection()?.toString().trim()) return
         // 移れる要素(要素ID・実装レビューの注目点)には、その要素へのリンクも添える(相手も開ける所で開いているときだけ)。コードの場所は移り先にならない
-        const url = key && (model.refs.has(key) || model.spec.review?.focus.some((f) => f.id === key)) ? shareUrl(key) : undefined
+        // 要素を置いたページが別なら、そのページを開く URL にする
+        const url = key && (model.refs.has(key) || model.spec.review?.focus.some((f) => f.id === key)) ? shareUrl(key, model.placements.get(key)) : undefined
         const target = url ? { ...found, items: [...found.items, { label: "この要素へのリンクをコピー", text: url, link: true }] } : found
         e.preventDefault()
         setMenu({ target, at: { x: e.clientX, y: e.clientY } })

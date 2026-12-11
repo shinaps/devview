@@ -101,15 +101,17 @@ export function recallSpot(doc: string, sig: string): { page: string; top: numbe
 
 /**
  * その節・要素を開く URL(いまの URL の # をその id にしたもの)。相手もそのまま開ける所で開いているときだけ返す:
- * file:// は相手の手元にないパスになり、埋め込みの枠の中の URL は読み手に見えている URL ではない(枠を置いたページのもの)ので返さない
+ * file:// は相手の手元にないパスになり、埋め込みの枠の中の URL は読み手に見えている URL ではない(枠を置いたページのもの)ので返さない。
+ * page を渡すと ?page= をそのページにする(ほかのページに置いた要素のチップから写したとき。開いたときの # はいまのページの中だけを探す)
  */
-export function shareUrl(id: string): string | undefined {
+export function shareUrl(id: string, page?: string): string | undefined {
   if (!/^https?:$/.test(location.protocol)) return undefined
   try {
     if (window.self !== window.top) return undefined
   } catch {
     return undefined
   }
+  if (page !== undefined) return pageUrl(page, id)
   const url = new URL(location.href)
   url.hash = id
   return url.href

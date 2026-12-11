@@ -317,6 +317,9 @@ function UIProvider({ children }: { children: ReactNode }) {
    * どちらでもなければ開き直しとして、この文書で最後に読んでいた所(中身が変わっていれば頭から)
    */
   const onOpen = useEffectEvent(() => {
+    // # で来たときも、フォーカスを置くのは最初に開いたときだけ(後で文書を切り替えたときに置かない)
+    const first = !focusedOnce
+    focusedOnce = true
     const reading = readingTop(currentId, page)
     const spot = reading === undefined && !location.hash ? recallSpot(currentId, docSig(model)) : undefined
     if (reading !== undefined) afterSettle(() => restoreTop(reading))
@@ -330,10 +333,10 @@ function UIProvider({ children }: { children: ReactNode }) {
         /* URL を書き換えられない枠でも、ページは移る */
       }
       // 本文はページごとに作り直すので、フォーカスは移った先のページの本文に置く
-      pending.current = { top: spot.top, focus: true }
+      pending.current = { top: spot.top, focus: first }
       return setPage(spot.page)
     }
-    focusArticle()
+    if (first) focusArticle()
   })
   useEffect(() => {
     // 「戻る」「進む」: 位置を覚えている項目ならそこへすぐ移る。覚えていなければ # の行き先へ(履歴は積まない)
@@ -378,12 +381,10 @@ function docSig(model: Model): string {
 let focusedOnce = false
 /**
  * 開いた直後に本文へフォーカスを置く(PageDown・Space・矢印キーで、すぐ本文を送れるように。フォーカスがどこにもないと、キーは動かない外のページに行く)。
- * 最初の1回だけで、文書の切り替えでは動かさない。ほかの所へフォーカスが行っているときと、埋め込みの枠の中(置いたページの入力欄などからフォーカスを奪う)では置かない。
+ * 最初に開いたときだけ呼ぶ(文書の切り替えでは動かさない。UIProvider の onOpen)。ほかの所へフォーカスが行っているときと、埋め込みの枠の中(置いたページの入力欄などからフォーカスを奪う)では置かない。
  * 置いても位置は動かさず、輪郭も出さない(読み手が選んだのではない)。tabindex は「本文へ」のリンクと同じく、離れたら外す
  */
 function focusArticle() {
-  if (focusedOnce) return
-  focusedOnce = true
   try {
     if (window.self !== window.top) return
   } catch {
