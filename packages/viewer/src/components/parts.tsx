@@ -1,8 +1,9 @@
 import { diffSides, lineInDiff, PROVIDERS, STATUS_LABEL, type ChangeKind, type CodeRef, type ComponentKind, type ComponentStatus, type Provider, type ReviewStatusKind } from "@shinaps/devview-schema"
 import { cva, type VariantProps } from "class-variance-authority"
 import { Activity, AppWindow, Archive, ChevronLeft, ChevronRight, ArrowDownToLine, ArrowUpFromLine, Bot, Box, ChartColumnBig, CircleAlert, CircleCheck, CircleMinus, Clock, Cpu, Database, DatabaseZap, FileJson, Globe, IdCard, KeyRound, Layers, ListOrdered, LockKeyhole, Monitor, OctagonX, RadioTower, Sparkles, Split, SquareDashed, SquareTerminal, TriangleAlert, type LucideIcon, Waves, Workflow, WrapText } from "lucide-react"
-import { Fragment, useCallback, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type ReactElement, type ReactNode } from "react"
+import { Fragment, useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps, type CSSProperties, type ReactElement, type ReactNode } from "react"
 import { isInkIcon } from "../lib/cloudIcons"
+import { storage } from "../lib/storage"
 import type { Rect } from "../lib/geom"
 import { placeBubble, type Obstacles } from "../lib/place"
 import { Badge } from "@/components/ui/badge"
@@ -760,7 +761,7 @@ const WRAP_INDENT = 2
 const CONT_MARK = `url("data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12 20"><path d="M3 5v5a2 2 0 0 0 2 2h5M8 9.5 10.5 12 8 14.5" fill="none" stroke="black" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>')}")`
 
 /**
- * 折り返して読む見出し(hunk)1つ分。既定の表示。左右それぞれの中で折り返す。左右の同じ行を1つのグリッドの同じ段に置き、
+ * 折り返して読む見出し(hunk)1つ分。見出しの「折り返す」を押したときの表示。左右それぞれの中で折り返す。左右の同じ行を1つのグリッドの同じ段に置き、
  * 折り返して背が伸びた行に、反対側の行の高さもそろえる(左右を別の枠にすると、折り返した行の数だけ左右の行がずれる)。
  * 折り返した続きは元の字下げにそろえ(コードの形が崩れないように)、行番号は最初の行にだけ出し、続きの行には行番号の列に ↪ を出す
  */
@@ -862,11 +863,33 @@ export function CodeBlock({ code, bare }: { code: CodeRef; bare?: boolean }) {
 }
 
 /**
+ * 差分を折り返すか。読み手の1つの好みとして、画面の差分すべてで同じ値を使い、次に開いたときも使う
+ * (差分ごとに持つと、長い行のある差分に出会うたびに押し直すことになる)。保存するのは押したときだけで、押していなければ既定の折り返さない表示
+ */
+const WRAP_KEY = "devview:diff-wrap"
+const wrapSubs = new Set<() => void>()
+let diffWrap = storage.getItem(WRAP_KEY) === "1"
+const subWrap = (fn: () => void) => (wrapSubs.add(fn), () => void wrapSubs.delete(fn))
+function useDiffWrap() {
+  const wrap = useSyncExternalStore(subWrap, () => diffWrap)
+  const toggle = () => {
+    diffWrap = !diffWrap
+    try {
+      storage.setItem(WRAP_KEY, diffWrap ? "1" : "0")
+    } catch {
+      // 保存先がいっぱいなどで保存できなくても、今の表示は切り替わる
+    }
+    wrapSubs.forEach((f) => f())
+  }
+  return [wrap, toggle] as const
+}
+
+/**
  * 左右に並べた差分。エディタの差分の見え方に合わせる:
  * - 変更前(左)と変更後(右)をいつも左右に並べ、境目は真ん中に置く。追加だけ・削除だけの差分も、空の側を地の色で示して並べる
  *   (どの差分でも左が変更前・右が変更後と読める)
- * - 既定は折り返して、長い行も右端で切らずに全部見せる。見出しの「折り返す」を外すと、コードの形のまま横に送る表示になる
- *   (横のスクロールは見出し(hunk)ごと・片側ずつ持ち、片側を動かすともう片側も同じだけ動く。行番号は動かない。最初は行の頭から)
+ * - 既定は折り返さず、コードの形のまま横に送る(エディタと同じ形で読める。横のスクロールは見出し(hunk)ごと・片側ずつ持ち、
+ *   片側を動かすともう片側も同じだけ動く。行番号は動かない。最初は行の頭から)。見出しの「折り返す」を押すと、長い行も右端で折り返して全部見せる
  * - 行番号の列の幅は左右で揃える(中身の長さで幅が変わらない)
  */
 function SplitDiff({ code, bare }: { code: CodeRef; bare?: boolean }) {
@@ -881,8 +904,7 @@ function SplitDiff({ code, bare }: { code: CodeRef; bare?: boolean }) {
   const outside = lineInDiff(code) === false
   // 見出し(hunk)ごとの行。行が続かない見出しの所(gap)で分ける
   const hunks = rows.reduce<DiffLine[][]>((hs, r) => ("gap" in r ? [...hs, []] : (hs[hs.length - 1].push(r), hs)), [[]])
-  // 既定は折り返す(長い行が右端で切れて読めないため)。押すと折り返さずに横に送る表示になる
-  const [wrap, setWrap] = useState(true)
+  const [wrap, toggleWrap] = useDiffWrap()
   return (
     <figure data-copy={codeKey(code)} className={cn("overflow-hidden bg-panel", bare ? "border-t border-line" : "rounded-lg border border-line")}>
       <figcaption className={cn("flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line bg-soft py-1.5", bare ? "px-4.5" : "px-3")}>
@@ -896,7 +918,7 @@ function SplitDiff({ code, bare }: { code: CodeRef; bare?: boolean }) {
         )}
         {/* 押した状態(折り返す)は、地の色とアイコンの濃さで示す。何のボタンか・今どちらかはツールチップと読み上げの名前で分かる */}
         <span className="ml-auto">
-          <ToolToggle tip={wrap ? "折り返す" : "折り返さない"} pressed={wrap} icon={WrapText} onClick={() => setWrap((w) => !w)} data-diff-wrap="" />
+          <ToolToggle tip={wrap ? "折り返す" : "折り返さない"} pressed={wrap} icon={WrapText} onClick={toggleWrap} data-diff-wrap="" />
         </span>
       </figcaption>
       <pre data-split-diff className="font-mono text-xs leading-5 [font-variant-ligatures:none] [tab-size:4]">

@@ -15,7 +15,7 @@ export async function checkDataParts({ failures, until }, page) {
   await page.evaluate(`window.__section = ${SECTION}`)
   await page.evaluate(() => document.fonts.ready)
 
-  // 差分の見出しの行番号が指す行: 足した行・消した行なら、行の地と行番号の色は区分のまま(灰の地で上書きしない)。折り返す表示と折り返さない表示の両方
+  // 差分の見出しの行番号が指す行: 足した行・消した行なら、行の地と行番号の色は区分のまま(灰の地で上書きしない)。折り返さない表示(最初)と折り返す表示の両方
   const here = () =>
     page.evaluate(() => {
       const out = []
@@ -36,13 +36,18 @@ export async function checkDataParts({ failures, until }, page) {
       }
       return { out, n }
     })
-  const wrapped = await here()
-  if (!wrapped.n) fail("差分の節に、足した行か消した行を指す見出しの行番号がない(確かめられない)")
-  for (const m of wrapped.out) fail(`差分(折り返す): ${m}`)
-  const toggles = page.locator('#diff ~ * [data-diff-wrap]')
-  for (let i = 0; i < (await toggles.count()); i++) await toggles.nth(i).click()
-  for (const m of (await here()).out) fail(`差分(折り返さない): ${m}`)
-  for (let i = 0; i < (await toggles.count()); i++) await toggles.nth(i).click()
+  const plain = await here()
+  if (!plain.n) fail("差分の節に、足した行か消した行を指す見出しの行番号がない(確かめられない)")
+  for (const m of plain.out) fail(`差分(折り返さない): ${m}`)
+  // 折り返すかは画面の差分で1つの値なので、ボタンは1つだけ押す(全部押すと押した数だけ行き来する)。表示が変わったのを見てから確かめる
+  const flip = async (want) => {
+    await page.locator("#diff ~ * [data-diff-wrap]").first().click()
+    const done = () => page.evaluate((want) => window.__section("diff").flatMap((e) => [...e.querySelectorAll("[data-diff-hunk]")]).every((h) => h.matches("[data-wrapped]") === want), want)
+    if (!(await until(done, 2000))) fail(`差分の「折り返す」を押しても、${want ? "折り返す" : "折り返さない"}表示にならない`)
+  }
+  await flip(true)
+  for (const m of (await here()).out) fail(`差分(折り返す): ${m}`)
+  await flip(false)
 }
 
 /** API・テーブルのカードの見出し: 照合は違うもの(設計と違う・未実装)だけ、並べた API で同じ認証の方式は並びの頭に1回 */

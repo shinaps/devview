@@ -34,11 +34,13 @@ const examples = [...jsons("examples"), ...jsons("scripts/fixtures")]
 const failures = []
 // 差分の確かめが空回りしていないか(折り返さない表示ではみ出す枠を、どこかで1度は見たか)。scripts/fixtures/diff の文書が持つ
 const diffSeen = { more: 0 }
-// 最初の表示の差分(既定は折り返す)を見たか(doc)と、片側だけの差分を見たか(oneSided)
-const fitSeen = { doc: 0, oneSided: 0 }
+// 差分の見出しを、最初の表示(折り返さない)で見たか(doc)・折り返す表示で見たか(wrapped)と、片側だけの差分を見たか(oneSided)
+const fitSeen = { doc: 0, wrapped: 0, oneSided: 0 }
 /**
- * 最初の表示の差分(既定は折り返す)の見出し(hunk)ごとに、左右の境目が真ん中(±1px)にあり、どの行も頭から見え(横に送っていない・はみ出さない)、
- * 左右の同じ段の行の頭の高さが揃っているか。片側だけの差分(追加だけ・削除だけ)も左右に並ぶか。ブラウザの中で動かす(evaluate に渡す)ので、外の変数を使わない
+ * 差分の見出し(hunk)ごとに、今の表示(折り返さない・折り返す)のまま、左右の境目が真ん中(±1px)にあり、どの行も頭から見えるか。
+ * 折り返さない表示: 最初から横に送っておらず、行の頭が留めた行番号の下に隠れない(見出しごと横にはみ出さず、横に送るのは片側の枠)。
+ * 折り返す表示: 横にはみ出さず、続きの行は字下げされ、左右の同じ段の行の頭の高さが揃う。
+ * 片側だけの差分(追加だけ・削除だけ)も数える。plain・wrapped はそれぞれの表示で見た見出しの数。ブラウザの中で動かす(evaluate に渡す)ので、外の変数を使わない
  */
 const diffFit = async (root) => {
   await document.fonts.ready
@@ -47,25 +49,45 @@ const diffFit = async (root) => {
   for (let i = 0; i < 300 && !root.querySelector("[data-diff-hunk]"); i++) await frame()
   await frame()
   const out = []
-  let n = 0
+  let plain = 0
+  let wrapped = 0
   let oneSided = 0
   for (const d of root.querySelectorAll("[data-split-diff]")) {
     const where = d.closest("[data-copy]")?.dataset.copy ?? ""
     if (!d.clientWidth) continue
-    const lines = (side) => d.querySelectorAll(`[data-diff-side="${side}"][data-line]`).length
+    // 折り返す表示は行に data-diff-side、折り返さない表示は片側の枠に data-diff-pane を持つ
+    const lines = (side) => d.querySelectorAll(`[data-diff-side="${side}"][data-line], [data-diff-pane="${side}"] [data-line]`).length
     if (!lines("left") || !lines("right")) oneSided++
     for (const h of d.querySelectorAll("[data-diff-hunk]")) {
-      n++
       const box = h.getBoundingClientRect()
       const mid = box.left + box.width / 2
+      if (h.scrollWidth > h.clientWidth + 1) out.push(`${where}: 差分の見出しごと横にはみ出す`)
       if (!h.matches("[data-wrapped]")) {
-        out.push(`${where}: 最初の表示が折り返していない`)
+        plain++
+        const panes = [...h.querySelectorAll("[data-diff-pane]")]
+        if (panes.length !== 2) {
+          out.push(`${where}: 折り返さない表示の差分が左右に並ばない`)
+          continue
+        }
+        // 境目(右の枠の、区切りの線を持つ親の左の縁)が真ん中にある
+        const edge = panes[1].parentElement.getBoundingClientRect().left
+        if (Math.abs(edge - mid) > 1) out.push(`${where}: 左右の境目が真ん中にない(${Math.round(edge - box.left)}px / 幅 ${Math.round(box.width)}px)`)
+        for (const pane of panes) if (pane.scrollLeft > 1) out.push(`${where}: 折り返さない表示で、最初から横に送っている(行の頭が隠れる)`)
+        // 字のある行の頭が、留めた行番号の右に見えている
+        for (const l of h.querySelectorAll("[data-line]")) {
+          const num = l.previousElementSibling?.getBoundingClientRect()
+          const t = l.firstElementChild?.getBoundingClientRect()
+          if (num && t && l.textContent.trim() && t.left < num.right - 0.5) {
+            out.push(`${where}: 行の頭が隠れている(${l.textContent.trim().slice(0, 20)})`)
+            break
+          }
+        }
         continue
       }
+      wrapped++
       // 境目(右の側の最初の列の左の縁)が真ん中にある
       const firstRight = h.querySelector('[data-diff-side="right"]')
       if (!firstRight || Math.abs(firstRight.getBoundingClientRect().left - mid) > 1) out.push(`${where}: 左右の境目が真ん中にない(${Math.round((firstRight?.getBoundingClientRect().left ?? 0) - box.left)}px / 幅 ${Math.round(box.width)}px)`)
-      if (h.scrollWidth > h.clientWidth + 1) out.push(`${where}: 折り返した差分が横にはみ出す`)
       // 字のある行の頭が、その列の中に見えている(列の左の縁より左に出ていない)
       for (const l of h.querySelectorAll("[data-line]")) {
         const t = l.querySelector("[data-line] > span > span:last-child")?.getBoundingClientRect()
@@ -91,7 +113,18 @@ const diffFit = async (root) => {
       if (lt.length !== rt.length || lt.some((t, i) => Math.abs(t - rt[i]) > 1)) out.push(`${where}: 折り返した差分で、左右の行の頭の高さが揃わない`)
     }
   }
-  return { out, n, oneSided }
+  return { out, plain, wrapped, oneSided }
+}
+/**
+ * 差分の「折り返す」を1つだけ押し、画面の差分すべてが want の表示(true: 折り返す)に揃って変わるまで待つ。
+ * 折り返すかは画面の差分で1つの値なので、全部のボタンを押すと押した数だけ行き来して、元の表示に戻ってしまう。ブラウザの中で動かす
+ */
+const flipDiffWrap = async (root, want) => {
+  const frame = () => new Promise((ok) => requestAnimationFrame(() => ok()))
+  root.querySelector("[data-diff-wrap]").click()
+  const done = () => [...root.querySelectorAll("[data-diff-hunk]")].every((h) => h.matches("[data-wrapped]") === want)
+  for (let i = 0; i < 120 && !done(); i++) await frame()
+  return done()
 }
 // 文書のどこかに出るはずの部品の形。サンプルにないと確かめが黙って飛ばされるので、最後に全部見たかを確かめる
 const seen = new Set()
@@ -1818,23 +1851,19 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
         )
         if (cut.length) throw new Error(`… で省略している: ${cut.slice(0, 3).join(" / ")}`)
       })
-      // 左右に並べた差分: 最初は折り返して、境目が真ん中・行の頭から見える。折り返さない表示では、左右は同じ幅で、行の頭から見せ、
-      // 片側を横に動かすともう片側も同じ位置に動き、行番号は動かない
+      // 左右に並べた差分: 最初は折り返さず、左右は同じ幅(境目が真ん中)で、行の頭から見せ、片側を横に動かすともう片側も同じ位置に動き、
+      // 行番号は動かない。「折り返す」を1つ押すと画面の差分すべてが折り返し、そこでも境目が真ん中・行の頭から見え、はみ出さない
       if (layout && (await app.locator("main [data-split-diff]").count()))
         await step(`spec ${s} ${v} split diff`, async () => {
           const fit = await app.locator("main").evaluate(diffFit)
-          fitSeen.doc += fit.n
+          fitSeen.doc += fit.plain
           fitSeen.oneSided += fit.oneSided
+          if (fit.wrapped) throw new Error(`差分が最初から折り返している(${fit.wrapped} 個の見出し)`)
           if (fit.out.length) throw new Error(fit.out.slice(0, 3).join(" / "))
           const { bad, more } = await app.locator("main").evaluate(async (m) => {
             const out = []
             let more = 0
             const frame = () => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)))
-            // 折り返さない表示に切り替えて確かめ、終わったら戻す
-            const toggles = [...m.querySelectorAll("[data-diff-wrap]")]
-            for (const t of toggles) t.click()
-            await frame()
-            for (const pane of m.querySelectorAll("[data-diff-pane]")) if (pane.scrollLeft > 1) out.push("折り返さない表示で、最初から横に送っている(行の頭が隠れる)")
             // 枠からはみ出している側にだけ、続きがある印(端のフェード)が見える。端までスクロールすると消える
             const shown = (pane, side) => getComputedStyle(pane.parentElement.querySelector(`[data-more="${side}"]`)).opacity !== "0"
             for (const pane of m.querySelectorAll("[data-diff-pane]")) {
@@ -1890,12 +1919,18 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
               const a = [...box.querySelectorAll('[data-cell^="after:"], [data-empty^="after:"]')][0]
               if (a && b && Math.abs(a.getBoundingClientRect().width - b.getBoundingClientRect().width) > 1) out.push("ER図の変更前と変更後の幅が違う")
             }
-            for (const t of toggles) t.click()
-            await frame()
             return { bad: out, more }
           })
           diffSeen.more += more
           if (bad.length) throw new Error(bad.slice(0, 3).join(" / "))
+          // 折り返す表示で確かめ、終わったら戻す(同じページで次に開く文書も、最初の表示で確かめるため)
+          if (!(await app.locator("main").evaluate(flipDiffWrap, true))) throw new Error("「折り返す」を1つ押しても、画面の差分すべてが折り返す表示にならない")
+          const wrapped = await app.locator("main").evaluate(diffFit)
+          const back = await app.locator("main").evaluate(flipDiffWrap, false)
+          fitSeen.wrapped += wrapped.wrapped
+          if (wrapped.plain) throw new Error(`「折り返す」を押しても、折り返さない見出しが残る(${wrapped.plain} 個)`)
+          if (wrapped.out.length) throw new Error(`折り返す表示: ${wrapped.out.slice(0, 3).join(" / ")}`)
+          if (!back) throw new Error("「折り返す」をもう一度押しても、折り返さない表示に戻らない")
         })
       // 象限図: 文字が重ならず、ラベルが縦に積み重ならず、網がない(カタログの見本のほか、fixtures/figures の極端なデータ(長い名前・0 と 1 の点・密集)でも)
       if (layout && (await app.locator('main article [data-figure="quadrant"]').count()))
@@ -7169,13 +7204,32 @@ const checkLandingSaga = async (page, fail) => {
   }
 }
 
-/** 差分の左右の幅と「折り返す」、照合の件数の色と着く所(order-history.html の組の終わりで) */
+/** 差分の左右の幅と「折り返す」(開き直しても選んだ表示を使う)、照合の件数の色と着く所(order-history.html の組の終わりで) */
 const checkLandingReview = async (page, fail) => {
   const arrived = (sel) => arrivedAt(page, sel)
   // 照合の件数: 件数ごとの色で、設計どおりは赤くない。押すとその状態の最初の行に着く
-  // 差分: 最初は折り返して、左右の行が同じ段に並び、横にはみ出さない。「折り返す」を押すと折り返さない表示になり、左右は同じ幅
+  // 差分: 最初は折り返さず、左右は同じ幅。「折り返す」を押すと折り返す表示になり、左右の行が同じ段に並び、横にはみ出さない。
+  // 押して選んだ表示は、開き直しても使う(読み手の好み)
   const fig = page.locator("main article figure:has([data-split-diff])").first()
   if (await fig.count()) {
+    const lookOf = () => fig.evaluate((f) => { const b = f.querySelector("[data-diff-wrap]"); return `${getComputedStyle(b).backgroundColor} ${getComputedStyle(b).color}` })
+    const stateOf = () =>
+      fig.evaluate((f) => {
+        const btn = f.querySelector("[data-diff-wrap]")
+        const hs = [...f.querySelectorAll("[data-diff-hunk]")]
+        return {
+          look: `${getComputedStyle(btn).backgroundColor} ${getComputedStyle(btn).color}|${btn.getAttribute("aria-label")}|${btn.textContent.trim()}`,
+          wrapped: hs.filter((h) => h.matches("[data-wrapped]")).length,
+          halves: hs.filter((h) => !h.matches("[data-wrapped]")).map((h) => [...h.querySelectorAll("[data-diff-pane]")].map((p) => p.getBoundingClientRect().width)),
+        }
+      })
+    const plain = await stateOf()
+    if (plain.wrapped || !plain.halves.length || plain.look.split("|")[1] !== "折り返さない") fail(`差分が最初から折り返さない表示になっていない(折り返す見出し ${plain.wrapped} 個・ボタン ${plain.look.split("|")[1]})`)
+    for (const [l, r] of plain.halves) if (!r || Math.abs(l - r) > 1.5) fail(`折り返さない差分の左右の幅が違う(${Math.round(l)}:${Math.round(r ?? 0)})`)
+    await fig.locator("[data-diff-wrap]").click()
+    // 指を置いたままの見た目(ホバー)で比べない。色は少しかけて変わる(transition)ので、押した状態になってから比べる
+    await page.mouse.move(0, 0)
+    await until(async () => (await lookOf()) !== plain.look.split("|")[0], 1000)
     const wrapped = await fig.evaluate((f) => {
       const hs = [...f.querySelectorAll("[data-wrapped]")]
       const over = hs.some((h) => h.scrollWidth > h.clientWidth + 1)
@@ -7193,22 +7247,12 @@ const checkLandingReview = async (page, fail) => {
       const btn = f.querySelector("[data-diff-wrap]")
       return { n: hs.length, over, bad, look: `${getComputedStyle(btn).backgroundColor} ${getComputedStyle(btn).color}|${btn.getAttribute("aria-label")}|${btn.textContent.trim()}` }
     })
-    if (!wrapped.n || wrapped.look.split("|")[1] !== "折り返す") fail("差分が最初から折り返した表示になっていない")
+    if (!wrapped.n || wrapped.look.split("|")[1] !== "折り返す") fail("差分の「折り返す」を押しても、折り返す表示にならない")
     if (wrapped.over) fail("折り返した差分が横にはみ出す")
     if (wrapped.bad) fail("折り返した差分で、左右の行が同じ段に並ばない")
-    await fig.locator("[data-diff-wrap]").click()
-    // 指を置いたままの見た目(ホバー)で比べない。色は少しかけて変わる(transition)ので、押した状態が外れてから比べる
-    await page.mouse.move(0, 0)
-    const lookOf = () => fig.evaluate((f) => { const b = f.querySelector("[data-diff-wrap]"); return `${getComputedStyle(b).backgroundColor} ${getComputedStyle(b).color}` })
-    await until(async () => (await lookOf()) !== wrapped.look.split("|")[0], 1000)
-    const plain = await fig.evaluate((f) => {
-      const btn = f.querySelector("[data-diff-wrap]")
-      return {
-      look: `${getComputedStyle(btn).backgroundColor} ${getComputedStyle(btn).color}|${btn.getAttribute("aria-label")}|${btn.textContent.trim()}`,
-      halves: [...f.querySelectorAll("[data-diff-hunk]")].map((h) => [...h.querySelectorAll("[data-diff-pane]")].map((p) => p.getBoundingClientRect().width)),
-      }
-    })
-    if (plain.look.split("|")[1] !== "折り返さない" || !plain.halves.length) fail("差分の「折り返す」を押しても、折り返さない表示にならない")
+    // 折り返すかは画面の差分で1つの値: 1つを押すと、ほかの差分も揃って変わる
+    const others = await page.evaluate(() => [...document.querySelectorAll("main article [data-diff-hunk]")].filter((h) => !h.matches("[data-wrapped]")).length)
+    if (others) fail(`差分の「折り返す」を1つ押しても、ほかの差分の ${others} 個の見出しが折り返さないまま`)
     // 折り返すボタンはアイコンだけ(文字を出さない)。押した状態と外した状態は、地の色とアイコンの濃さで違って見え、
     // 読み上げの名前は状態に合わせて「折り返す」「折り返さない」になる(名前が状態を言うので aria-pressed は付けない)
     const [wLook, wName, wText] = wrapped.look.split("|")
@@ -7217,10 +7261,18 @@ const checkLandingReview = async (page, fail) => {
     if (wLook === pLook) fail(`差分の折り返すボタンの押した状態が見た目で分からない(押した ${wLook} / 外した ${pLook})`)
     if (wName !== "折り返す" || pName !== "折り返さない") fail(`差分の折り返すボタンの読み上げの名前が状態に合わない(押した ${wName} / 外した ${pName})`)
     if (await fig.locator("[data-diff-wrap][aria-pressed]").count()) fail("差分の折り返すボタンに aria-pressed がある(名前が状態を言うので、読み上げが食い違う)")
-    for (const [l, r] of plain.halves) if (!r || Math.abs(l - r) > 1.5) fail(`折り返さない差分の左右の幅が違う(${Math.round(l)}:${Math.round(r ?? 0)})`)
     // 差分は図ではないので、図の操作のボタン(画像・大きく見る)を持たない。見出しの右のボタンは折り返すだけ
     if (await fig.locator("xpath=ancestor::*[@data-block][1]").locator("[data-expand], [data-capture]").count()) fail("差分に図の操作のボタンがある")
+    // 開き直しても、押して選んだ表示を使う。折り返さない表示に戻して開き直すと、折り返さない表示のまま
+    const reopened = async () => {
+      await page.reload()
+      await fig.locator("[data-diff-hunk]").first().waitFor({ timeout: 10000 }).catch(() => {})
+      await page.evaluate(() => document.fonts.ready)
+      return (await stateOf()).wrapped
+    }
+    if (!(await reopened())) fail("差分を折り返す表示にして開き直すと、折り返さない表示に戻る(選んだ表示を覚えていない)")
     await fig.locator("[data-diff-wrap]").click()
+    if (await reopened()) fail("差分を折り返さない表示に戻して開き直すと、折り返す表示になる(戻した表示を覚えていない)")
   } else fail("左右に並べた差分が見つからない")
   // 件数は枠と地の色を付けず、件数の字の色で状態を見分ける(違う=赤・未実装=橙)
   const tones = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll("main header [data-review-summary] [data-count]")].map((b) => [b.dataset.count, getComputedStyle(b.querySelector("[data-n]")).color])))
@@ -7394,6 +7446,7 @@ const archFitOnly = new Set(["legend", "replaced", "tip", "review-legend"])
 if (!fitSeen.oneSided) failures.push("[diff] 追加だけ・削除だけの差分が見つからない(左右に並ぶことを確かめられていない)")
 if (!diffSeen.more) failures.push("[diff] 折り返さない表示で横にはみ出している差分の枠が見つからない(続きの印を確かめられていない)")
 if (!fitSeen.doc) failures.push("[diff] 最初の表示の差分の見出しが見つからない(境目と行の頭を確かめられていない)")
+if (!fitSeen.wrapped) failures.push("[diff] 折り返す表示の差分の見出しが見つからない(はみ出さないこと・左右の行の高さ・続きの字下げを確かめられていない)")
 for (const [k, what] of Object.entries({ chain: "短い経路の API の1行の流れ", graph: "分岐のある API の手順図", same: "手順図と同じ経路の API の1行の流れとリンク", sameApi: "前の API と同じ経路の API のリンク", drawnAgain: "前に描いたカードへのチップ", count: "再生前の手順図の「N手順」", must: "手順図の線のラベルの must の印", steps: "再生していない手順図の手順のラベル", loop: "自分自身への手順のループ", down: "障害の部品の札", degraded: "劣化の部品の札", legend: "構成図の凡例", replaced: "削除した部品の置き換え先の札", tip: "構成図の部品の説明の吹き出し", "review-legend": "実装レビューの印(設計と違う・未実装)のある構成図" }))
   if (!seen.has(k) && (FULL || !archFitOnly.has(k))) failures.push(`[部品] ${what}がどの文書にも出てこず、確かめられなかった`)
 
