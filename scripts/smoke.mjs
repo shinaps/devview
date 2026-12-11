@@ -6599,6 +6599,24 @@ const checkWaterfall = async (scheme, shared) => {
   }
 }
 
+/**
+ * 注釈付きの画像の吹き出しの形が、文の箱と同じ大きさか(文書のすべての注釈付きの画像で見る)。開いた直後の幅でも、幅を変えた後でも見る
+ *(文字の形を読み終える前の大きさで形を描いたまま残ると、形だけが文より大きい)。口は出す向き(data-side)にだけ伸びるので、その向きと直交する辺の長さは箱と同じ
+ */
+const bubbleShapeFaults = (page) =>
+  page.evaluate(() => {
+    const out = []
+    for (const [k, b] of [...document.querySelectorAll('main [data-shot] [data-shot-box="bubbles"]')].entries())
+      for (const n of b.querySelectorAll("[data-shot-note]")) {
+        const r = n.getBoundingClientRect()
+        const shape = n.querySelector("[data-shot-shape] path")?.getBoundingClientRect()
+        const across = n.dataset.side === "left" || n.dataset.side === "right" ? ["height", "top", "bottom"] : ["width", "left", "right"]
+        if (!shape || shape.left > r.left + 1 || shape.right < r.right - 1 || shape.top > r.top + 1 || shape.bottom < r.bottom - 1 || across.some((p) => Math.abs(shape[p] - r[p]) > 1))
+          out.push(`${k + 1} 枚目の画像の注釈 ${n.dataset.shotNote} の吹き出しの形が文の箱と合わない(形 ${Math.round(shape?.width)}×${Math.round(shape?.height)}・箱 ${Math.round(r.width)}×${Math.round(r.height)}・向き ${n.dataset.side})`)
+      }
+    return out
+  })
+
 const checkWriter = async (shared) => {
   const ctx = shared ? null : await browser.newContext({ viewport: { width: 1280, height: 900 }, reducedMotion: "reduce" })
   const page = shared ?? (await ctx.newPage())
@@ -6649,9 +6667,9 @@ const checkWriter = async (shared) => {
         return marks === notes.length && items === notes.length ? "" : `注釈を一覧にしたのに、番号(${marks})か一覧(${items})の数が注釈(${notes.length})と合わない`
       }
       if (f.dataset.shotBox !== "bubbles") return "注釈の吹き出しが置かれない"
+      const out = []
       const rs = notes.map((n) => n.getBoundingClientRect())
       const hit = (a, b, pad = 0) => a.left < b.right + pad && b.left < a.right + pad && a.top < b.bottom + pad && b.top < a.bottom + pad
-      const out = []
       rs.forEach((r, i) => {
         if (r.left < box.left - 0.5 || r.right > box.right + 0.5 || r.top < box.top - 0.5 || r.bottom > box.bottom + 0.5) out.push(`注釈 ${i + 1} の吹き出しが図の外に出る`)
         const text = notes[i].querySelector("[data-shot-text]")?.getBoundingClientRect()
@@ -6661,23 +6679,22 @@ const checkWriter = async (shared) => {
         // 口の先(吹き出しの外へ尖った端)が、指す所の範囲の枠か点に届く
         const tail = notes[i].querySelector("svg")?.getBoundingClientRect()
         if (!tail) out.push(`注釈 ${i + 1} の吹き出しに口がない`)
-        // 吹き出しの形は文の箱と同じ大きさ(列の幅で折り返しが変わっても、形だけ前の大きさのまま残らない)。形は箱に口の分を足した大きさ
-        const shape = notes[i].querySelector("[data-shot-shape] path")?.getBoundingClientRect()
-        if (!shape || shape.left > r.left + 1 || shape.right < r.right - 1 || shape.top > r.top + 1 || shape.bottom < r.bottom - 1 || shape.width > r.width + 12 || shape.height > r.height + 12) out.push(`注釈 ${i + 1} の吹き出しの形が文の箱と合わない`)
+
       })
       return out.slice(0, 3).join(" / ")
     })
   {
     const bad = await shotFaults()
     if (bad) fail(bad)
-    // 幅を変えて、吹き出しの折り返しが変わっても同じ性質を保つ(広い列・目次を畳む幅・狭い幅)
+    // 幅を変えて、吹き出しの折り返しが変わっても同じ性質を保つ(既定の幅の列・広い列・目次を畳む幅・狭い幅)
     const vp = page.viewportSize()
     const box = () => page.evaluate(() => [...document.querySelectorAll("main [data-shot] [data-shot-note], main [data-shot] [data-shot-shape] path")].map((e) => JSON.stringify(e.getBoundingClientRect())).join())
-    for (const width of [1000, 860, 420]) {
+    for (const width of [1440, 1000, 860, 420]) {
       await page.setViewportSize({ width, height: vp.height })
       await still(box, 2000)
       const at = await shotFaults()
       if (at) fail(`幅 ${width}px で: ${at}`)
+      for (const m of await bubbleShapeFaults(page)) fail(`幅 ${width}px で: ${m}`)
     }
     await page.setViewportSize(vp)
     await still(box, 2000)
@@ -7697,6 +7714,10 @@ const checkNested = async () => {
  */
 const checkScreenshot = async (page) => {
   const fail = (m) => failures.push(`[スクリーンショット] ${m}`)
+  // 開いた直後(幅を変える前)の吹き出しの形
+  await page.evaluate(() => document.fonts.ready)
+  await still(() => page.evaluate(() => [...document.querySelectorAll("main [data-shot] [data-shot-shape] path")].map((e) => JSON.stringify(e.getBoundingClientRect())).join()), 2000)
+  for (const m of await bubbleShapeFaults(page)) fail(m)
   const shots = await page.locator("main article [data-image]").evaluateAll((fs) =>
     fs.map((f) => {
       const img = f.querySelector("img")
