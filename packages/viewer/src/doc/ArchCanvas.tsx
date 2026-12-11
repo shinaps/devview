@@ -1541,7 +1541,7 @@ const CompNode = memo(function CompNode({ data }: NodeProps<Node<CompData>>) {
                   e.stopPropagation()
                   drillTo(data.id)
                 }}
-                className="nodrag nopan pointer-events-auto grid size-5 flex-none cursor-pointer place-items-center rounded-sm text-muted-foreground outline-none hover:bg-hover hover:text-ink focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                className="nodrag nopan pointer-events-auto grid size-5 flex-none cursor-pointer place-items-center rounded-sm text-primary outline-none hover:bg-hover focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
               >
                 <SquareArrowDownRight strokeWidth={2} className="size-4" aria-hidden="true" />
               </button>

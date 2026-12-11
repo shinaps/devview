@@ -369,7 +369,8 @@ function afterSettle(fn: () => void) {
 function landDrill(id: string) {
   let left = 180
   const look = () => {
-    const el = document.querySelector(`main [data-drill="${CSS.escape(id)}"]`)
+    // 光らせるのは中の部品の枠(包みの箱は角が丸くないので、輪の角が部品の丸い角からはみ出す)
+    const el = document.querySelector(`main [data-drill="${CSS.escape(id)}"] > *`)
     if (el || left-- <= 0) land(el)
     else requestAnimationFrame(look)
   }
