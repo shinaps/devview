@@ -22,7 +22,10 @@ export const PLAIN_NUMBER = /^[+-]?\d+(\.\d+)?$/
  * インラインのコード(`…`。` の数をそろえた囲み)を repl に置き換える。コードの中の [[ID]]・V-1・数は書き方の例なので、
  * チップ・参照・読み上げの確かめで数えない(ビューアもコードとして出す)
  */
-export const stripInlineCode = (text: string, repl = "") => text.replace(/(`+)(.+?)(?<!`)\1(?!`)/g, repl)
+const INLINE_CODE = /(`+)(.+?)(?<!`)\1(?!`)/g
+export const stripInlineCode = (text: string, repl = "") => text.replace(INLINE_CODE, repl)
+/** インラインのコードを同じ長さの _ で塗る。区切りの記号(| など)を探す位置を、元の文の位置のまま使うため */
+export const maskInlineCode = (text: string) => text.replace(INLINE_CODE, (c) => "_".repeat(c.length))
 
 /** [[ ]] で囲まずに書いた「英大文字-数字」の ID(Q-1・V-2 など)。英数字や - に続く所(COVID-19a・X-1-2)は ID にしない */
 export const BARE_ID = /(?<![\w-])([A-Z]+-\d+)(?![\w-])/g

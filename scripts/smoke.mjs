@@ -1240,6 +1240,8 @@ const cwdCheck = (async () => {
     if (!said.some((x) => x.message.includes(word) && at(doc, x.path).includes(text))) fail(`「${text}」の書き間違いを、check がその行の番号で知らせない(${said.filter((x) => x.message.includes(word)).map((x) => x.path).join(", ") || "知らせない"})`)
   const [tl] = parseDoc("```timeline\n09:00|検知|鳴る\n```")
   if (tl.items[0].at !== "09:00" || tl.items[0].phase !== "検知" || tl.items[0].text !== "鳴る") fail(`時系列の | の前後に空白がない行を読めない(${JSON.stringify(tl.items[0])})`)
+  const [pipe] = parseDoc("```timeline\n09:10 `kubectl logs x|grep err` で確かめる\n09:20 | 対処 | `a|b` を戻す\n```")
+  if (pipe.items[0].at !== "09:10" || pipe.items[0].text !== "`kubectl logs x|grep err` で確かめる" || pipe.items[1].phase !== "対処" || pipe.items[1].text !== "`a|b` を戻す") fail(`時系列の \`コード\` の中の | を区切りに読む(${JSON.stringify(pipe.items)})`)
   // 囲みの閉じは、開きと同じ数以上の ` だけの行。言語を書いた行は中身。閉じのない囲みは、どの言語でも知らせる
   const [md, after] = parseDoc("````md\n```ts\nx\n```\n````\n後ろ")
   if (md?.type !== "code" || md.text !== "```ts\nx\n```" || after?.type !== "md") fail("```md の見本の中の ```ts の行で、外の囲みが閉じる")

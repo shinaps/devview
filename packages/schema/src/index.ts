@@ -1,5 +1,5 @@
 import { z } from "zod"
-import { BARE_ID, hasKey, PLAIN_NUMBER, SERIES_UNIT, stripInlineCode } from "./basics.ts"
+import { BARE_ID, hasKey, maskInlineCode, PLAIN_NUMBER, SERIES_UNIT, stripInlineCode } from "./basics.ts"
 export * from "./basics.ts"
 import { checkDiagrams, ClassModel, diagramAttachables } from "./diagrams.ts"
 export * from "./diagrams.ts"
@@ -1782,12 +1782,19 @@ export function parseDoc(md: string, base = 0): DocBlock[] {
         line,
         // 「時刻 | 出来事」か「時刻 出来事」(最初の空白まで)。日付と時刻を空白で並べたいときは | で区切る(| の前後の空白は要らない)。
         // 「時刻 | 段階 | 出来事」と3つに分けたときは、真ん中を段階の札にする(障害の振り返りで検知・対処・復旧の区切りを見せる)
+        // `コード` の中の |(シェルのパイプなど)は区切りにしない
         items: body.flatMap((l, row): TimelineItem[] => {
           if (!l.trim()) return []
-          const m = /^\s*(.*?)\s*\|\s*(.*)$/.exec(l) ?? /^\s*(\S+)\s+(.*)$/.exec(l)
-          if (!m) return [{ at: "", text: l.trim(), row }]
-          const p = /^(.+?)\s*\|\s*(.*)$/.exec(m[2])
-          return [p ? { at: m[1], phase: p[1].trim(), text: p[2], row } : { at: m[1], text: m[2], row }]
+          const masked = maskInlineCode(l)
+          const a = masked.indexOf("|")
+          if (a < 0) {
+            const m = /^\s*(\S+)\s+(.*)$/.exec(l)
+            return [m ? { at: m[1], text: m[2], row } : { at: "", text: l.trim(), row }]
+          }
+          const b = masked.indexOf("|", a + 1)
+          const at = l.slice(0, a).trim()
+          const phase = b < 0 ? "" : l.slice(a + 1, b).trim()
+          return [phase ? { at, phase, text: l.slice(b + 1).trim(), row } : { at, text: l.slice(b < 0 ? a + 1 : b + 1).trim(), row }]
         }),
       })
     else if (lang === "states") out.push({ type: "states", line, ...parseStates(body) })
