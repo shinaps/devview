@@ -100,6 +100,11 @@ const MIN_ORDER = 4
 const MIN_STEPS = 4
 const MIN_QTY = 6
 const MIN_SAME_UNIT = 3
+/**
+ * 数の比べは数が詰まって並ぶ(100字に1つ以上)。長い説明の段落に決まりの数(幅 16px・45%・2倍)が散らばっているのは比べではない
+ * (部品カタログの注釈の節の段落は 1400 字に7つで、図にしても読みやすくならない)
+ */
+const QTY_PER_100 = 1
 const MIN_RELATION = 4
 
 function judge(u: Unit): Kind | undefined {
@@ -109,7 +114,7 @@ function judge(u: Unit): Kind | undefined {
     // 手引きの手順図は「実行時のコンポーネントどうしのやりとり」に限るので、人の作業を手順図に寄せない
     return u.items.flatMap((s) => s.split(ARROW)).filter((s) => RELATION.test(s) && entities(s).size >= 1).length >= 2 ? "flow" : "steps"
   const q = quantities(plain)
-  if (q.all >= MIN_QTY && q.same >= MIN_SAME_UNIT) return "numbers"
+  if (q.all >= MIN_QTY && q.same >= MIN_SAME_UNIT && q.all * 100 >= plain.length * QTY_PER_100) return "numbers"
   // 構成のつながりは箇条書きだけを見る。段落の文は書き方の説明(「`path` に書く」)にも同じ動詞と英字の名前が並び、見分けられない
   if (u.type === "list" && u.items.filter(relates).length >= MIN_RELATION) return "structure"
 }
