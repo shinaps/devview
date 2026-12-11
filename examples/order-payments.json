@@ -1,6 +1,6 @@
 {
   "feature": {
-    "id": "checkout",
+    "id": "order-payments",
     "title": "注文と決済の構成",
     "summary": "決済を別のサービスに分け、カードの情報を注文の側に持たない。",
     "updated": "2026-12-11"

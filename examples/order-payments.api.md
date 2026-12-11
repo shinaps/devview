@@ -12,4 +12,4 @@
 ```devview E-2
 ```
 
-[全体の図に戻る](checkout.md#全体)
+[全体の図に戻る](order-payments.md#全体)

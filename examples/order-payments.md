@@ -12,4 +12,4 @@
 ```devview components
 ```
 
-決済が受ける API と出来事の項目は [API の詳細](checkout.api.md) にまとめました。
+決済が受ける API と出来事の項目は [API の詳細](order-payments.api.md) にまとめました。

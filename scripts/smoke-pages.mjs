@@ -1,0 +1,181 @@
+// ページ(1つの文書を <id>.<page>.md に分けたもの)の確かめ。smoke.mjs から呼ぶ。
+// 材料は examples/order-payments(最初のページ → 決済の中身(降りる先)→ API の詳細)。check の誤りの知らせは validate に小さな文書を渡して見る
+import { spawn } from "node:child_process"
+import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import { createServer } from "node:http"
+import { join } from "node:path"
+import { validate } from "../packages/schema/src/index.ts"
+
+/** check の誤りと注意(ページのリンク・たどれないページ・parent・同じカードを2つのページに置く・中身の図のない親) */
+export function pageSchemaChecks(failures) {
+  const fail = (m) => failures.push(`[ページ check] ${m}`)
+  const feature = { id: "x", title: "x" }
+  const components = [
+    { id: "a", name: "A", kind: "worker" },
+    { id: "b", name: "B", kind: "worker", parent: "a" },
+  ]
+  const spec = (doc, pages, extra = {}) => ({ feature, components, connections: [], doc, pages: pages.map(([id, d]) => ({ id, title: id, doc: d })), ...extra })
+  const has = (r, kind, text) => r[kind].some((x) => x.message.includes(text) || x.path.includes(text))
+  const ok = validate(spec("# x\n\n```devview components\n```\n\n[詳細](x.api.md#与信)", [["a", "# 中\n\n```devview a\n```"], ["api", "# API\n\n## 与信\n\n文"]]))
+  if (!ok.ok || ok.warnings.length) fail(`正しいページの文書が check を通らない(${[...ok.errors, ...ok.warnings].map((e) => e.message).join(" / ")})`)
+  if (!has(validate(spec("# x\n\n[詳細](x.nope.md)", [])), "errors", "リンク先のページ x.nope.md がありません")) fail("ないページへのリンクをエラーにしない")
+  if (!has(validate(spec("# x\n\n```devview a\n```\n\n[詳細](x.api.md#ない)", [["api", "# API\n\n## 与信"]])), "errors", '"#ない"')) fail("ほかのページの # の行き先がないのをエラーにしない")
+  if (!has(validate(spec("# x\n\n```devview a\n```", [["lost", "# 迷子"]])), "errors", "x.lost.md は最初のページからたどれません")) fail("最初のページからたどれないページをエラーにしない")
+  const self = validate({ feature, components: [{ id: "a", name: "A", kind: "worker", parent: "a" }], doc: "# x" })
+  if (!has(self, "errors", "自分自身")) fail("自分自身を parent にした部品をエラーにしない")
+  const loop = validate({ feature, components: [{ id: "a", name: "A", kind: "worker", parent: "b" }, { id: "b", name: "B", kind: "worker", parent: "a" }], doc: "# x" })
+  if (!has(loop, "errors", "輪になっています")) fail("輪になった parent をエラーにしない")
+  if (!validate({ feature, components: [{ id: "a", name: "A", kind: "worker", parent: "zz" }], doc: "# x" }).errors.some((e) => e.path === "components.0.parent")) fail("ない部品を parent にしたのをエラーにしない")
+  if (!has(validate(spec("# x\n\n```devview components\n```", [])), "warnings", "中身の図")) fail("中身の図(```devview <親>)のない親を注意しない")
+  const twice = validate({ ...spec("# x\n\n```devview a\n```\n\n```devview D-1\n```\n\n[次](x.more.md)", [["more", "# 次\n\n```devview D-1\n```"]]), decisions: [{ id: "D-1", title: "決め", why: "理由" }] })
+  if (!has(twice, "warnings", "D-1 が x.md と x.more.md の両方に置かれています")) fail("同じカードを2つのページに置いたのを注意しない")
+  // 行の場所はページのファイルの行で出す(全ページを1つに数えた行ではなく)
+  const where = validate(spec("# x\n\n```devview a\n```\n\n[次](x.more.md)", [["more", "# 次\n\n[ない](x.none.md)"]])).errors.find((e) => e.message.includes("x.none.md"))?.path
+  if (where !== "x.more.md 3 行目") fail(`ほかのページの誤りの場所がそのページのファイルの行でない(${where})`)
+}
+
+const KEY = process.platform === "darwin" ? "Meta+k" : "Control+k"
+
+/** ブラウザでページの間を行き来する。publish は全ページを1つの HTML に入れ、serve はどのページの保存でも読み直す */
+export async function checkPages({ browser, base, dir, root, failures, until, cliAny }) {
+  const fail = (m) => failures.push(`[ページ] ${m}`)
+  const html = join(dir, "pages.html")
+  const pub = await cliAny(["publish", join(root, "examples/order-payments.md"), "-o", html])
+  if (pub.code) return fail(`examples/order-payments.md を publish できない(${pub.out.slice(0, 200)})`)
+  // ほかのページの文も HTML に入る(1つの HTML で全ページを開ける)
+  const text = readFileSync(html, "utf8")
+  for (const w of ["同じ注文の ID で2回呼ばれたら", "確定ワーカーが出荷の知らせを受けて"]) if (!text.includes(w)) fail(`publish した HTML にほかのページの文(${w})が入っていない`)
+  writeFileSync(join(dir, "pages-frame.html"), `<!doctype html><body style="margin:0"><iframe src="pages.html" sandbox="allow-scripts" style="border:0;width:100vw;height:100vh"></iframe>`)
+
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" })
+  const page = await ctx.newPage()
+  const errors = []
+  page.on("pageerror", (e) => errors.push(e.message))
+  const shown = () => page.locator("main article").getAttribute("data-page")
+  const scroll = () => page.evaluate(() => document.querySelector("main").scrollTop)
+  await page.goto(base + "pages.html")
+  await page.locator("main .react-flow__node-comp").first().waitFor({ timeout: 10000 }).catch(() => {})
+
+  // 全体の図: 子(決済 API など)は親(決済)の箱に畳み、子の線は親の線にまとめて本数をラベルにする
+  const nodes = await page.locator("main .react-flow__node-comp").evaluateAll((ns) => ns.map((n) => n.getAttribute("data-id")))
+  if (nodes.some((id) => id?.startsWith("pay-"))) fail(`全体の図に親へ畳むはずの子が出ている(${nodes.join(", ")})`)
+  if (!nodes.includes("pay")) fail("全体の図に親(決済)の箱がない")
+  if (!(await page.locator("main [data-block=arch]").first().innerText()).includes("2本")) fail("子の線を親へまとめた線に本数(2本)のラベルがない")
+
+  // 目次のページの木: 最初のページの下にほかのページ、今のページを示す
+  const tree = await page.locator("[data-page-tree] > li > a").allInnerTexts()
+  if (tree.length !== 3 || !tree[0].includes("注文と決済の構成")) fail(`目次のページの木が最初のページとほかの2ページでない(${tree.join(" / ")})`)
+  if ((await page.locator('[data-page-tree] a[aria-current="page"]').innerText().catch(() => "")) !== "注文と決済の構成") fail("目次のページの木が今のページ(最初のページ)を示さない")
+
+  // 降りる印: 親の中身の図を置いたページへ移り、中身の図に着く。中身の図は子と外の相手を描く
+  // 押す前に印を画面に入れておき、その位置を覚える(押すときに送られると、覚えた位置と違う所から降りる)
+  await page.locator('[data-drill-mark="pay"]').scrollIntoViewIfNeeded()
+  await page.locator("main").evaluate((m) => m.scrollBy(0, 40))
+  const before = await scroll()
+  if (before < 100) fail(`降りる前に本文を送れていない(${before})`)
+  await page.locator('[data-drill-mark="pay"]').click()
+  if (!(await until(async () => (await shown()) === "pay"))) fail("降りる印を押しても、中身の図のページへ移らない")
+  if (!page.url().includes("page=pay")) fail(`降りた先の URL が ?page=pay でない(${page.url()})`)
+  await page.locator("main [data-drill=pay] .react-flow__node-comp").first().waitFor({ timeout: 5000 }).catch(() => {})
+  const inner = await page.locator("main [data-drill=pay] .react-flow__node-comp").evaluateAll((ns) => ns.map((n) => n.getAttribute("data-id")))
+  for (const id of ["pay-api", "pay-worker", "pay-db", "orders", "psp"]) if (!inner.includes(id)) fail(`中身の図に ${id} がない(${inner.join(", ")})`)
+  if (inner.includes("pay")) fail("中身の図に親(決済)の箱そのものが出ている")
+  if ((await page.locator('[data-page-tree] a[aria-current="page"]').innerText().catch(() => "")) !== "決済の中身") fail("ページを移っても、目次のページの木が今のページを示さない")
+  if ((await page.locator("main h1").first().innerText()) !== "決済の中身") fail("ほかのページの題がそのページの題でない")
+
+  // ほかのページの要素のチップ: そのページへ移ってから要素へ着く
+  await page.locator('main article button[data-copy="E-1"]').first().click()
+  if (!(await until(async () => (await shown()) === "api"))) fail("ほかのページの要素のチップを押しても、そのページへ移らない")
+  const landed = await until(() => page.evaluate(() => { const b = document.querySelector('main [data-ref="E-1"]')?.getBoundingClientRect(); return !!b && b.top >= 0 && b.top < innerHeight }))
+  if (!landed) fail("ほかのページの要素のチップで移ったのに、その要素が画面に入らない")
+
+  // ブラウザの戻る: 前のページへ戻る(2つ戻ると最初のページの、降りる前の位置)
+  await page.goBack()
+  if (!(await until(async () => (await shown()) === "pay"))) fail("ブラウザの戻るで前のページへ戻らない")
+  await page.goBack()
+  if (!(await until(async () => (await shown()) === "" && Math.abs((await scroll()) - before) < 4))) fail(`ブラウザの戻るで最初のページの降りる前の位置へ戻らない(${await scroll()} / ${before})`)
+
+  // ページへのリンク: 印(アイコン)が付き、押すとそのページへ移る。# の見出しがあればそこへ着く
+  const link = page.locator('main article a[data-page-link="api"]')
+  if (!(await link.locator("svg").count())) fail("ほかのページへのリンクに印がない")
+  await link.click()
+  if (!(await until(async () => (await shown()) === "api"))) fail("ほかのページへのリンクを押しても、そのページへ移らない")
+  await page.locator('main article a[data-page-link=""]').click()
+  const head = await until(async () => (await shown()) === "" && (await page.evaluate(() => { const h = [...document.querySelectorAll("main article [data-heading]")].find((e) => e.textContent === "全体")?.getBoundingClientRect(); return !!h && h.top >= 0 && h.top < 300 })))
+  if (!head) fail("[文](order-payments.md#全体) のリンクで、最初のページの見出しへ着かない")
+
+  // ⌘K: ほかのページの見出し・文・要素も引け、候補にページの名前が付く。選ぶとそのページへ移る
+  await page.keyboard.press(KEY)
+  await page.locator("[cmdk-input]").fill("同じ注文の ID")
+  const hit = page.locator("[cmdk-item][data-value^='page:text:']").first()
+  if (!(await until(async () => (await hit.count()) > 0, 2000))) fail("⌘K でほかのページの文を引けない")
+  else if (!(await hit.innerText()).includes("API の詳細")) fail("⌘K のほかのページの候補にページの名前がない")
+  await page.locator("[cmdk-input]").fill("与信")
+  const e1 = page.locator("[cmdk-item]").filter({ has: page.locator("[data-hit-page]") }).first()
+  if (!(await until(async () => (await e1.count()) > 0, 2000))) fail("⌘K でほかのページに置いた要素・見出しにページの名前が付かない")
+  await page.locator("[cmdk-input]").fill("出荷の知らせ")
+  await page.locator("[cmdk-item][data-value^='page:head:']").first().click().catch(() => fail("⌘K でほかのページの見出しが出ない"))
+  if (!(await until(async () => (await shown()) === "api"))) fail("⌘K でほかのページの見出しを選んでも、そのページへ移らない")
+  if (errors.length) fail(`ページを移る間にエラー: ${errors.join(" | ")}`)
+  await ctx.close()
+
+  // サンドボックスの枠(履歴を積めない): 左上の「← 前のページ」で戻る。claude.ai のアーティファクトの枠のように、
+  // 枠の中で履歴を積むと拒まれる所を、pushState が投げるようにして作る(smoke の枠は同じ場所の HTML なので積めてしまう)
+  const fctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" })
+  await fctx.addInitScript(() => {
+    if (window !== window.top)
+      history.pushState = () => {
+        throw new DOMException("拒否", "SecurityError")
+      }
+  })
+  const fpage = await fctx.newPage()
+  await fpage.goto(base + "pages-frame.html")
+  const app = fpage.frameLocator("iframe")
+  await app.locator('[data-drill-mark="pay"]').waitFor({ timeout: 10000 }).catch(() => {})
+  if (await app.locator("[data-page-back]").count()) fail("枠で開いた直後から戻るボタンが出ている")
+  await app.locator('[data-drill-mark="pay"]').click()
+  const back = app.locator("[data-page-back]")
+  if (!(await until(async () => (await app.locator("main article").getAttribute("data-page")) === "pay" && (await back.count()) > 0))) fail("サンドボックスの枠でページを移っても、戻るボタンが出ない")
+  else {
+    if (!(await back.innerText()).includes("注文と決済の構成")) fail(`戻るボタンに前のページの題がない(${await back.innerText()})`)
+    await back.click()
+    if (!(await until(async () => (await app.locator("main article").getAttribute("data-page")) === "" && !(await back.count())))) fail("サンドボックスの枠の戻るボタンで前のページへ戻らない")
+  }
+  await fctx.close()
+
+  await checkPagesServe({ browser, dir, root, fail, until })
+}
+
+/** serve: ほかのページを保存しても読み直す */
+async function checkPagesServe({ browser, dir, root, fail, until }) {
+  const live = join(dir, "pages-live")
+  mkdirSync(live)
+  for (const f of ["order-payments.json", "order-payments.md", "order-payments.pay.md", "order-payments.api.md"]) cpSync(join(root, "examples", f), join(live, f))
+  const port = await new Promise((r) => {
+    const s = createServer().listen(0, "127.0.0.1", () => {
+      const { port } = s.address()
+      s.close(() => r(port))
+    })
+  })
+  const proc = spawn("node", [join(root, "packages/cli/bin/devview.js"), "serve", join(live, "order-payments.md"), "--port", String(port)], { stdio: "ignore" })
+  process.on("exit", () => proc.kill())
+  try {
+    let up = false
+    for (let i = 0; i < 100 && !up; i++) {
+      up = await fetch(`http://127.0.0.1:${port}/api/specs`).then((r) => r.ok, () => false)
+      if (!up) await new Promise((r) => setTimeout(r, 100))
+    }
+    if (!up) return fail("serve が立ち上がらない")
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } })
+    const page = await ctx.newPage()
+    await page.goto(`http://127.0.0.1:${port}/?page=api`)
+    await until(async () => (await page.locator("main article").getAttribute("data-page")) === "api", 10000)
+    const api = join(live, "order-payments.api.md")
+    writeFileSync(api, readFileSync(api, "utf8").replace("## 与信", "## 与信を取る"))
+    if (!(await until(async () => (await page.locator("main article").innerText()).includes("与信を取る"), 5000))) fail("serve でほかのページ(order-payments.api.md)を保存しても読み直さない")
+    else if ((await page.locator("main article").getAttribute("data-page")) !== "api") fail("serve で保存して読み直したら、開いていたページから離れた")
+    await ctx.close()
+  } finally {
+    proc.kill()
+  }
+}
