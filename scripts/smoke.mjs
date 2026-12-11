@@ -7013,47 +7013,82 @@ const checkWriter = async (shared) => {
     if (!replies.muted) fail("レビューへの対応の指摘が地の色の吹き出しに入らず、答えと見分けられない")
   }
 
-  // 画像(注釈): 吹き出しは列の幅に収まり、吹き出しどうしも、どの指す所(範囲の枠・点)にも重ならず、文が切れず、口の先が指す所に届く。
+  // 画像(注釈): 文書のすべての注釈付きの画像で、吹き出しは図の中に収まり、吹き出しどうしも、どの指す所(範囲の枠・点)にも重ならず、文が切れず、文字は 16px。
+  // 吹き出しの形(体と口)は1本の path で塗りと縁を持ち(口の付け根に縁の切れ目や重ねた形の継ぎ目がない)、口の先は、画像の位置と注釈の %(data-at)から求めた指す所
+  //(点ならその点、範囲なら吹き出しの側の枠の辺の真ん中)に届く(置き場所の計算の数は使わない)。
   // 吹き出しを置けない幅なら、注釈の数だけ番号と一覧が出る。狭い幅でも同じ性質を確かめる
   const shotFaults = () =>
     page.evaluate(() => {
-      const f = document.querySelector("main [data-image-notes] [data-image-notes-box]")
-      if (!f) return "画像(注釈)が描かれない"
-      const box = f.getBoundingClientRect()
-      const notes = [...f.querySelectorAll("[data-image-notes-note]")]
-      if (f.dataset.imageNotesBox === "list") {
-        const marks = f.querySelectorAll("[data-image-notes-mark]").length
-        const items = f.parentElement.querySelectorAll("[data-image-notes-list] li").length
-        return marks === notes.length && items === notes.length ? "" : `注釈を一覧にしたのに、番号(${marks})か一覧(${items})の数が注釈(${notes.length})と合わない`
-      }
-      if (f.dataset.imageNotesBox !== "bubbles") return "注釈の吹き出しが置かれない"
+      const figs = [...document.querySelectorAll("main [data-image-notes] [data-image-notes-box]")]
+      if (!figs.length) return { faults: ["画像(注釈)が描かれない"], sides: [] }
       const out = []
-      const rs = notes.map((n) => n.getBoundingClientRect())
+      const sides = new Set()
       const hit = (a, b, pad = 0) => a.left < b.right + pad && b.left < a.right + pad && a.top < b.bottom + pad && b.top < a.bottom + pad
-      rs.forEach((r, i) => {
-        if (r.left < box.left - 0.5 || r.right > box.right + 0.5 || r.top < box.top - 0.5 || r.bottom > box.bottom + 0.5) out.push(`注釈 ${i + 1} の吹き出しが図の外に出る`)
-        const text = notes[i].querySelector("[data-image-notes-text]")?.getBoundingClientRect()
-        if (!text || text.left < r.left || text.right > r.right + 0.5 || text.top < r.top || text.bottom > r.bottom + 0.5) out.push(`注釈 ${i + 1} の文が吹き出しからはみ出す`)
-        rs.forEach((q, k) => k > i && hit(r, q) && out.push(`注釈 ${i + 1} と ${k + 1} の吹き出しが重なる`))
-        for (const a of f.querySelectorAll("[data-image-notes-area]")) if (hit(r, a.getBoundingClientRect())) out.push(`注釈 ${i + 1} の吹き出しが指す範囲を隠す`)
-        // 口の先(吹き出しの外へ尖った端)が、指す所の範囲の枠か点に届く
-        const tail = notes[i].querySelector("svg")?.getBoundingClientRect()
-        if (!tail) out.push(`注釈 ${i + 1} の吹き出しに口がない`)
-
-      })
-      return out.slice(0, 3).join(" / ")
+      for (const [k, f] of figs.entries()) {
+        const at = `${k + 1} 枚目の画像の`
+        const box = f.getBoundingClientRect()
+        const notes = [...f.querySelectorAll("[data-image-notes-note]")]
+        if (f.dataset.imageNotesBox === "list") {
+          const marks = f.querySelectorAll("[data-image-notes-mark]").length
+          const items = [...f.parentElement.querySelectorAll("[data-image-notes-list] li")]
+          if (marks !== notes.length || items.length !== notes.length) out.push(`${at}注釈を一覧にしたのに、番号(${marks})か一覧(${items.length})の数が注釈(${notes.length})と合わない`)
+          for (const li of items) if (getComputedStyle(li).fontSize !== "16px") out.push(`${at}一覧の注釈の文字が 16px でない(${getComputedStyle(li).fontSize})`)
+          continue
+        }
+        if (f.dataset.imageNotesBox !== "bubbles") {
+          out.push(`${at}注釈の吹き出しが置かれない`)
+          continue
+        }
+        const frame = f.querySelector("img").parentElement.getBoundingClientRect()
+        const rs = notes.map((n) => n.getBoundingClientRect())
+        rs.forEach((r, i) => {
+          const n = notes[i]
+          const it = `${at}注釈 ${i + 1} `
+          sides.add(n.dataset.side)
+          if (getComputedStyle(n).fontSize !== "16px") out.push(`${it}の文字が 16px でない(${getComputedStyle(n).fontSize})`)
+          if (r.left < box.left - 0.5 || r.right > box.right + 0.5 || r.top < box.top - 0.5 || r.bottom > box.bottom + 0.5) out.push(`${it}の吹き出しが図の外に出る`)
+          const text = n.querySelector("[data-image-notes-text]")?.getBoundingClientRect()
+          if (!text || text.left < r.left || text.right > r.right + 0.5 || text.top < r.top || text.bottom > r.bottom + 0.5) out.push(`${it}の文が吹き出しからはみ出す`)
+          rs.forEach((q, j) => j > i && hit(r, q) && out.push(`${it}と ${j + 1} の吹き出しが重なる`))
+          for (const a of f.querySelectorAll("[data-image-notes-area]")) if (hit(r, a.getBoundingClientRect())) out.push(`${it}の吹き出しが指す範囲を隠す`)
+          // 形は1本の path(1つの M と Z)で、塗りと縁の両方を持つ。注釈の箱そのものは地も枠も持たない(箱の四角が口の付け根に重なって継ぎ目にならない)
+          const paths = n.querySelectorAll("[data-image-notes-shape] path")
+          const path = paths[0]
+          const d = path?.getAttribute("d") ?? ""
+          const cs = path && getComputedStyle(path)
+          const ns = getComputedStyle(n)
+          if (paths.length !== 1 || (d.match(/M/g) ?? []).length !== 1 || (d.match(/Z/g) ?? []).length !== 1 || cs.fill === "none" || cs.stroke === "none" || !(parseFloat(cs.strokeWidth) > 0))
+            out.push(`${it}の吹き出しの体と口が、塗りと縁を持つ1本の path でない(path ${paths.length}・${d.slice(0, 40)})`)
+          if (ns.backgroundColor !== "rgba(0, 0, 0, 0)" || parseFloat(ns.borderTopWidth) || parseFloat(ns.borderLeftWidth) || ns.boxShadow !== "none") out.push(`${it}の箱に地か枠がある(口の付け根に継ぎ目が出る)`)
+          if (!path) return
+          // 口の先: 形の線の上で、吹き出しから指す所へいちばん出た点
+          const m = path.getScreenCTM()
+          const len = path.getTotalLength()
+          const pts = Array.from({ length: 401 }, (_, s) => new DOMPoint(path.getPointAtLength((len * s) / 400).x, path.getPointAtLength((len * s) / 400).y).matrixTransform(m))
+          const side = n.dataset.side
+          const key = side === "right" ? (p) => p.x : side === "left" ? (p) => -p.x : side === "below" ? (p) => p.y : (p) => -p.y
+          const tip = pts.reduce((a, b) => (key(b) < key(a) ? b : a))
+          const [x, y, w = 0, h = 0] = n.dataset.at.split(" ").map(Number)
+          const t = { x0: frame.left + (x / 100) * frame.width, y0: frame.top + (y / 100) * frame.height, x1: frame.left + ((x + w) / 100) * frame.width, y1: frame.top + ((y + h) / 100) * frame.height }
+          const want = side === "right" ? [t.x1, (t.y0 + t.y1) / 2] : side === "left" ? [t.x0, (t.y0 + t.y1) / 2] : side === "below" ? [(t.x0 + t.x1) / 2, t.y1] : [(t.x0 + t.x1) / 2, t.y0]
+          if (Math.hypot(tip.x - want[0], tip.y - want[1]) > 2.5) out.push(`${it}の口の先(${Math.round(tip.x)},${Math.round(tip.y)})が指す所(${Math.round(want[0])},${Math.round(want[1])})に届かない(向き ${side})`)
+        })
+      }
+      return { faults: out.slice(0, 5), sides: [...sides] }
     })
   {
-    const bad = await shotFaults()
-    if (bad) fail(bad)
+    const first = await shotFaults()
+    for (const m of first.faults) fail(m)
+    // カタログの見本(上下左右)で、吹き出しが右・左・下・上のどれにも出て、どの向きでも口の向きと届く所を確かめている
+    const missing = ["right", "left", "below", "above"].filter((x) => !first.sides.includes(x))
+    if (missing.length) fail(`画像の注釈の吹き出しが ${missing.join("・")} に置かれる見本がない(上下左右の口の向きを確かめられない)`)
     // 幅を変えて、吹き出しの折り返しが変わっても同じ性質を保つ(既定の幅の列・広い列・目次を畳む幅・狭い幅)
     const vp = page.viewportSize()
     const box = () => page.evaluate(() => [...document.querySelectorAll("main [data-image-notes] [data-image-notes-note], main [data-image-notes] [data-image-notes-shape] path")].map((e) => JSON.stringify(e.getBoundingClientRect())).join())
     for (const width of [1440, 1000, 860, 420]) {
       await page.setViewportSize({ width, height: vp.height })
       await still(box, 2000)
-      const at = await shotFaults()
-      if (at) fail(`幅 ${width}px で: ${at}`)
+      for (const m of (await shotFaults()).faults) fail(`幅 ${width}px で: ${m}`)
       for (const m of await bubbleShapeFaults(page)) fail(`幅 ${width}px で: ${m}`)
     }
     await page.setViewportSize(vp)

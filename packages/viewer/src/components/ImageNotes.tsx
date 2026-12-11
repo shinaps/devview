@@ -28,12 +28,16 @@ type Side = "right" | "left" | "below" | "above"
  */
 type Place = { x: number; y: number; side: Side; anchor: number; w: number; h: number }
 
-/** 吹き出しと指す所の間(口の長さ)。口の先がちょうど指す所に届く */
-const GAP = 10
-/** 口の付け根が辺へなめらかに広がる幅(片側) */
-const FLARE = 4
-/** 口(付け根の広がりまで)を吹き出しの角の丸みに掛けない */
-const CORNER = 8 + 4 + FLARE
+/** 吹き出しと指す所の間(口の長さ)。吹き出しはいつも指す所からこの距離に置くので、口の先がちょうど指す所(範囲なら枠の辺)に届き、別の線は要らない */
+const GAP = 12
+/** 口の付け根の幅の半分。三角が一目で指す向きを示す太さ */
+const HALF = 7
+/** 口の付け根が辺へなめらかに広がる長さ(辺に沿って片側)。辺と口の間に角が立たない */
+const FLARE = 3
+/** 吹き出しの角の丸み */
+const RADIUS = 8
+/** 口の付け根(広がりまで)を角の丸みに掛けない: 口の先の位置は、角からこれだけ離す */
+const CORNER = RADIUS + HALF + FLARE
 /** 吹き出しどうしの間 */
 const APART = 6
 /** 点を指す注釈の、ほかの吹き出しに隠させない範囲(指す所の周り) */
@@ -44,10 +48,10 @@ const EXT = 160
 /**
  * 注釈の吹き出しを付けた画像(```image)。画面のどこに何があるか・何が変わったかを、画像の上の吹き出しで、指す所の隣に書く。
  * 注釈を画像の下に箇条書きで並べると、読み手が文と画面の場所を目で突き合わせることになるため。
- * 吹き出しは本文の文字の大きさのまま(画像と一緒に縮めると、列の幅で文字が読めない大きさになる)。画像は列の幅に収め、中央に置く。
+ * 吹き出しの文字は 16px(1rem)のまま(画像と一緒に縮めると、列の幅で文字が読めない大きさになる)。画像は列の幅に収め、中央に置く。
  * 吹き出しは、指す所の右・左・下・上のうち、本文の列の幅からはみ出さず、ほかの吹き出しにも、どの指す所にも重ならない所に置く。
  * 画像の中身を隠す面積と、画像の上下にはみ出して図を高くする分の少ない所を選ぶ(横の余白に出せればそこ、出せなければ画像の上下)。
- * どれか1つでも置けないとき(狭い列・注釈が多い画像)は、吹き出しをやめ、指す所に番号を付けて、注釈を番号つきで画像の下に並べる
+ * どれか1つでも置けないとき(狭い列・注釈が多い画像)と、列が狭くて吹き出しの1行に NARROW 文字も入らないときは、吹き出しをやめ、指す所に番号を付けて、注釈を番号つきで画像の下に並べる
  * (一部だけ番号にすると、読み手が2つの読み方を行き来する)。
  * 吹き出しの地は、ツールチップと同じ、ライトでもダークでも暗い面(tip)。どんな色のスクリーンショットの上でも文字が読める。影は付けない
  */
@@ -80,11 +84,19 @@ function NotesZoom({ alt, img, notes }: { alt: string; img: Img; notes: ImageNot
   )
 }
 
-/** 大きく見る画面で、画像の左右に吹き出しを出せる幅(吹き出しの幅の上限と口の長さ)。置いた後は、使わなかった分を切り詰める */
-const SIDE = 352 + GAP
+/**
+ * 吹き出しの幅の上限(文字の数。吹き出しの文字は 1rem)。長い文はこの幅で折り返す。列が狭いときは列の幅の 45% まで
+ * (半分を超えると、左右に置いた吹き出しが画像の真ん中を越えて、反対側の指す所を隠しやすい)
+ */
+const WIDE = 22
+const SHARE = 0.45
+/** 吹き出しの1行に入れたい最少の文字の数。列の 45% がこれより狭いと、文が縦に細長く積まれて画像を広く隠すので、番号と一覧にする */
+const NARROW = 8
+/** 吹き出しの文字の大きさ(px)。幅の上限・下限を文字の数で決めるため、利用者が文字を大きくしていればそれに合わせる */
+const rem = () => parseFloat(getComputedStyle(document.documentElement).fontSize) || 16
 
 /**
- * full: 大きく見る画面。画像を描く大きさ(Retina の画像は半分の寸法)のまま、左右に吹き出しを出せる幅(SIDE)を空けて置き、
+ * full: 大きく見る画面。画像を描く大きさ(Retina の画像は半分の寸法)のまま、左右に吹き出しを出せる幅を空けて置き、
  * 置いた後は画像と吹き出しの範囲だけの大きさにして onFrame で知らせる(ZoomPane に渡す1枚の絵の大きさ)
  */
 function NotesView({ alt, img, notes, full, onOpen, onFrame }: { alt: string; img: Img; notes: ImageNote[]; full?: boolean; onOpen?: () => void; onFrame?: (size: { w: number; h: number }) => void }) {
@@ -97,7 +109,8 @@ function NotesView({ alt, img, notes, full, onOpen, onFrame }: { alt: string; im
   const places = placed && placed !== "list" ? placed.places : placed
   const iw = full ? img.w : Math.min(img.w, width || img.w)
   const ih = (img.h * iw) / img.w
-  const W = full ? img.w + 2 * SIDE : Math.max(width, iw)
+  // 大きく見る画面では、画像の左右に吹き出しの幅の上限と口の長さを空けて置き、置いた後は使わなかった分を切り詰める
+  const W = full ? img.w + 2 * (WIDE * rem() + GAP) : Math.max(width, iw)
   const ix = (W - iw) / 2
   // 指す所(本文の列の中の位置)。点は大きさ 0 の範囲
   const targets: Box[] = notes.map((n) => {
@@ -123,7 +136,8 @@ function NotesView({ alt, img, notes, full, onOpen, onFrame }: { alt: string; im
   useLayoutEffect(() => {
     if (!full && !width) return
     const sizes = tips.current.slice(0, notes.length).map((t) => ({ w: t?.offsetWidth ?? 0, h: t?.offsetHeight ?? 0 }))
-    setPlaced(placeAll(targets, sizes, { W, H: ih, image: { x0: ix, y0: 0, x1: ix + iw, y1: ih } }) ?? "list")
+    const narrow = W * SHARE < NARROW * rem()
+    setPlaced((narrow ? undefined : placeAll(targets, sizes, { W, H: ih, image: { x0: ix, y0: 0, x1: ix + iw, y1: ih } })) ?? "list")
     // targets は key(幅と高さ)と notes から決まる
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, notes])
@@ -179,9 +193,11 @@ function NotesView({ alt, img, notes, full, onOpen, onFrame }: { alt: string; im
                     tips.current[i] = el
                   }}
                   data-image-notes-note={i + 1}
+                  // 指す所(画像に対する %)。smoke が口の先の届く所を、置き場所の計算とは別に画像の位置から確かめる
+                  data-at={[n.x, n.y, ...(n.w !== undefined ? [n.w, n.h] : [])].join(" ")}
                   data-side={p?.side}
                   className={cn("pointer-events-none absolute isolate w-max px-3 py-1.5 text-sm leading-normal whitespace-pre-line", toneOf(n).text, (!p || list) && "invisible")}
-                  style={{ left: p?.x ?? 0, top: top + (p?.y ?? 0), maxWidth: Math.min(352, W * 0.45) }}
+                  style={{ left: p?.x ?? 0, top: top + (p?.y ?? 0), maxWidth: Math.min(WIDE * rem(), W * SHARE) }}
                 >
                   {p && !list && <Bubble place={p} fill={toneOf(n).fill} />}
                   <span data-image-notes-text>{n.text}</span>
@@ -192,7 +208,7 @@ function NotesView({ alt, img, notes, full, onOpen, onFrame }: { alt: string; im
         })}
       </div>
       {list && (
-        <ol data-image-notes-list className="mt-3 grid gap-1.5">
+        <ol data-image-notes-list className="mt-3 grid gap-1.5 text-sm">
           {notes.map((n, i) => (
             <li key={i} className="grid grid-cols-[1.5rem_minmax(0,1fr)] items-baseline gap-x-2">
               <span className={cn("flex size-6 items-center justify-center self-start rounded-full text-xs font-semibold", toneOf(n).bg, toneOf(n).text)}>{i + 1}</span>
@@ -205,16 +221,14 @@ function NotesView({ alt, img, notes, full, onOpen, onFrame }: { alt: string; im
   )
 }
 
-/** 吹き出しの角の丸み */
-const RADIUS = 8
 /** 角を円に近い3次曲線で描く制御点の位置 */
 const K = 0.5523
 
 /**
- * 吹き出しの形。体と口を1つの線で描き、1つの地の色で塗って、1つの細い明るい縁で囲む
- * (口を別の形で重ねると、暗い画面の上では体と口の境目や、口だけ縁のない所が見える)。
- * 口の付け根は辺に沿う向きから始まって先へ細くなり、辺と口の間に角が立たない。
- * 縁は暗い画面の上で吹き出しの形を見せるため(明るい画面の上では地の暗さで見える)。at は吹き出しの辺に沿った口の先の位置
+ * 吹き出しの形。体と口を1本の線(1つの path)で描き、1つの地の色で塗って、1つの細い明るい縁で囲む
+ * (口を別の形で重ねると、体と口の境目の縁の線が途切れたり、継ぎ目が見えたりする)。
+ * 口は付け根から先へまっすぐ細くなる三角で、付け根は辺へなめらかに広がり(辺と口の間に角が立たない)、先は指す所にちょうど届く。
+ * 縁は暗い画面の上で吹き出しの形を見せるため(明るい画面の上では地の暗さで見える)
  */
 function Bubble({ place: { w, h, side, anchor }, fill }: { place: Place; fill: string }) {
   return (
@@ -224,7 +238,7 @@ function Bubble({ place: { w, h, side, anchor }, fill }: { place: Place; fill: s
   )
 }
 
-/** 口を左の辺に置いた形を描き、置く向きに合わせて写す(左右は鏡に、上下は縦横を入れ替える) */
+/** 口を左の辺に置いた形を描き、置く向きに合わせて写す(左右は鏡に、上下は縦横を入れ替える)。a は辺に沿った口の先の位置 */
 function bubblePath(w: number, h: number, side: Side, a: number) {
   const across = side === "right" || side === "left"
   // 写す前の形の幅と高さ(口は左の辺)
@@ -233,7 +247,9 @@ function bubblePath(w: number, h: number, side: Side, a: number) {
     side === "right" ? [x, y] : side === "left" ? [w - x, y] : side === "below" ? [y, x] : [y, h - x]
   const r = RADIUS
   const k = K * r
-  const s = 8 + FLARE
+  // 口の斜めの辺の上で、付け根の広がりが終わる所(f)と、先の丸めが始まる所(1 - g)の割合
+  const f = FLARE / Math.hypot(GAP, HALF)
+  const g = 0.12
   const P = (...xy: number[]) => {
     const out: string[] = []
     for (let i = 0; i < xy.length; i += 2) out.push(map(xy[i], xy[i + 1]).map((v) => +v.toFixed(2)).join(" "))
@@ -247,10 +263,13 @@ function bubblePath(w: number, h: number, side: Side, a: number) {
     `C${P(W, H - r + k, W - r + k, H, W - r, H)}`,
     `L${P(r, H)}`,
     `C${P(r - k, H, 0, H - r + k, 0, H - r)}`,
-    `L${P(0, a + s)}`,
-    `C${P(0, a + s - 5, -6, a + 2.5, -GAP + 1.2, a + 0.8)}`,
-    `Q${P(-GAP, a, -GAP + 1.2, a - 0.8)}`,
-    `C${P(-6, a - 2.5, 0, a - s + 5, 0, a - s)}`,
+    `L${P(0, a + HALF + FLARE)}`,
+    `Q${P(0, a + HALF, -GAP * f, a + HALF * (1 - f))}`,
+    `L${P(-GAP * (1 - g), a + HALF * g)}`,
+    // 先は小さく丸めるが、丸めた頂点がちょうど -GAP(指す所)に来るよう制御点を外に置く
+    `Q${P(-GAP * (1 + g), a, -GAP * (1 - g), a - HALF * g)}`,
+    `L${P(-GAP * f, a - HALF * (1 - f))}`,
+    `Q${P(0, a - HALF, 0, a - HALF - FLARE)}`,
     `L${P(0, r)}`,
     `C${P(0, r - k, r - k, 0, r, 0)}`,
     "Z",
