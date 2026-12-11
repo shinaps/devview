@@ -10,7 +10,7 @@ import { hasKey } from "./basics.ts"
 const SECTION = /^section\s+(.+)$/i
 const cellsOf = (l: string) => l.split("|").map((x) => x.trim())
 /**
- * 行のセルから「attach V-1, V-2」のセルを抜き出す(データの手順・部品の attach と同じ語)。どの位置に書いてもよく、
+ * 行のセルから「attach V-1, V-2」のセルを抜き出す(データの手順・コンポーネントの attach と同じ語)。どの位置に書いてもよく、
  * 残りのセルは書いた順のまま(ほかの欄を空にしなくても、行の終わりに足すだけで添付できるように)
  */
 const ATTACH_CELL = /^attach\s+(.+)$/i
