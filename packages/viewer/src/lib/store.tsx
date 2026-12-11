@@ -278,7 +278,7 @@ function UIProvider({ children }: { children: ReactNode }) {
     if (p.top !== undefined) return restoreTop(p.top)
     docScroller().box.scrollTo({ top: 0 })
     if (p.drill) landDrill(p.drill)
-    else if (p.hash) toHash(p.hash)
+    else if (p.hash) afterSettle(() => toHash(p.hash!))
   }, [page, toHash])
 
   // #E-2 のような要素の ID で、文書の中のその要素へ移れる(レビューの指摘や文書の中のリンクで場所を指す用)
@@ -344,6 +344,25 @@ function restoreTop(top: number) {
     if (Math.abs(box.scrollTop - top) > 1 && left-- > 0) requestAnimationFrame(step)
   }
   step()
+}
+
+/**
+ * 替えたページの高さが落ち着いてから(図の配置は非同期で、描いた直後のページは短い)fn を呼ぶ。
+ * 短いうちに見出しへ送ると、送れる所までで止まり、図が組み上がった後に見出しが画面の下に残る。
+ * 本文の高さが数フレーム続けて変わらなければ落ち着いたとみなし、どんなに長くても 3 秒で打ち切る
+ */
+function afterSettle(fn: () => void) {
+  let left = 180
+  let last = -1
+  let still = 0
+  const step = () => {
+    const h = docScroller().box.scrollHeight
+    still = h === last ? still + 1 : 0
+    last = h
+    if (still >= 6 || left-- <= 0) fn()
+    else requestAnimationFrame(step)
+  }
+  requestAnimationFrame(step)
 }
 
 /** 親の中身の図(```devview <親>)へ着く。図は配置を終えてから現れるので、現れるまで待つ */
