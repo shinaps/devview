@@ -544,9 +544,10 @@ function SeriesChart({ chart }: { chart: Chart }) {
       // 積み上げも同じ置き方にする(面は隠れるが、値は吹き出しに全部ある。描画域の上の外に出すと凡例と1行目を隠す)
       const want = high ? h - M.bottom - th : M.top
       const tops = [...Array(Math.max(1, Math.floor((h - th) / 4) + 1)).keys()].map((j) => j * 4).sort((a, b) => Math.abs(a - want) - Math.abs(b - want))
-      // 横はグラフの枠(figure)の左右の余白(px-4)まで使ってよい(枠の線の内側なので、どのグラフの吹き出しかは変わらない。
-      // 右端の1つ手前の時刻で、吹き出しが数 px 足りずに左へ回り、前の時刻を隠すことが多いため)
-      const pad = rem(1) - 1
+      // 横はグラフの枠(figure)の左右の余白(px-4)を全部使ってよい(枠の線の内側なので、どのグラフの吹き出しかは変わらない。
+      // 右端の1つ手前の時刻で、吹き出しが数 px 足りずに左へ回り、前の時刻を隠すことが多いため)。
+      // 1px でも余白より狭く見ると、吹き出しの幅(offsetWidth は整数に丸める)の端数で、右に入るのに左へ回る
+      const pad = rem(1)
       const at = (tx: number) => tops.map((ty) => ({ x: tx, y: ty, w, h: th })).filter((b) => b.x >= -pad && b.x + b.w <= W + pad && b.y >= 0 && b.y + b.h <= h)
       // 折れ線の頂点(値の変わり目)も隠さない。マウスを乗せた時刻の点もここに入る
       const vertices = members.flatMap((s) =>

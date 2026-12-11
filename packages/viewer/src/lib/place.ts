@@ -109,6 +109,20 @@ export function placeBubble(size: { w: number; h: number }, target: Rect, gap: n
             }
         }
       }
+  // 接する所だけに置くとき(コンポーネントの説明)は、隠してはいけない箱のすぐ外まで吹き出しを辺に沿ってずらした所も候補にする。
+  // 揃え方(真ん中・端)の候補だけでは、背の高い吹き出し(手順図・API のチップを並べた説明)が、つながる箱の角にかかる所と、
+  // そこを避けて薄いコンポーネントを大きく隠す所しかなく、つながる箱の角にかかる方を選んでいた。その間の、どちらも避ける所を拾う
+  if (o.near)
+    for (const side of ["top", "bottom", "right", "left"] as const) {
+      const vertical = side === "top" || side === "bottom"
+      const fixed = vertical ? (side === "top" ? target.y - gap - h : target.y + target.h + gap) : side === "right" ? target.x + target.w + gap : target.x - gap - w
+      for (const [k, v] of (o.avoid ?? []).entries())
+        for (const [edge, at] of (vertical ? [["after", v.x + v.w + gap], ["before", v.x - gap - w]] : [["after", v.y + v.h + gap], ["before", v.y - gap - h]]) as [string, number][]) {
+          const tail = vertical ? Math.min(w - 12, Math.max(12, cx - at)) : Math.min(h - 12, Math.max(12, cy - at))
+          if (!tailOn(at + tail, vertical ? target.x : target.y, vertical ? target.w : target.h)) continue
+          cands.push(vertical ? { x: at, y: fixed, side, tail, key: `${side}:clear-${edge}:${k}` } : { x: fixed, y: at, side, tail, key: `${side}:clear-${edge}:${k}` })
+        }
+    }
   const score = (p: Placement, i: number) => {
     const r = { x: p.x, y: p.y, w, h }
     const a = area(r)
