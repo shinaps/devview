@@ -5,6 +5,7 @@ import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { createServer } from "node:http"
 import { join } from "node:path"
 import { parseInlineArch, validate } from "../packages/schema/src/index.ts"
+import { zip } from "../packages/viewer/src/lib/zip.ts"
 
 /** check の誤りと注意(ページのリンク・たどれないページ・parent・同じカードを2つのページに置く・中身の図のない親) */
 export function pageSchemaChecks(failures) {
@@ -32,12 +33,16 @@ export function pageSchemaChecks(failures) {
   if (!has(validate(spec("# x\n\n```devview a\n```\n\n[次](x.Bad_X.md)", [["Bad_X", "# 次"]])), "errors", 'ページの名前 "Bad_X"')) fail("英小文字のスラッグでないページの名前をエラーにしない")
   const q = { id: "Q-1", text: "どちらにするか", options: [{ title: "a" }, { title: "b" }] }
   if (!has(validate({ ...spec("# x\n\n```devview a\n```\n\n[次](x.more.md)", [["more", "# 次\n\n```devview Q-1\n```"]]), questions: [q] }), "warnings", "未決事項は最初のページ")) fail("最初のページ以外に置いた未決事項を注意しない")
-  // その場の構成図・段階の図は親に畳まず並べて描くので、parent を書いたら知らせる(置けない中身の図を促す注意は出さない)
+  // その場の構成図は親に畳まず並べて描くので、parent を書いたら知らせる(置けない中身の図を促す注意は出さない)
   const inline = parseInlineArch(JSON.stringify({ components, connections: [] }))
   if (!inline.warnings?.some((w) => w.path === "components.1.parent") || inline.warnings.some((w) => w.message.includes("どのページにもありません"))) fail(`その場の構成図の parent を知らせないか、置けない中身の図を促す(${inline.warnings?.map((w) => w.message).join(" / ")})`)
   if (inline.spec?.components.some((c) => c.parent)) fail("その場の構成図の parent が描くデータに残る")
-  const staged = validate({ feature, components: [{ id: "a", name: "A", kind: "worker", attach: ["V-1"] }], views: [{ id: "V-1", title: "次", components }], doc: "# x\n\n```devview components\n```" })
-  if (!staged.warnings.some((w) => w.path === "views.0.components.1.parent")) fail("段階の図の components の parent を知らせない")
+  // 段階の図は全体の図と同じく親に畳む。データの親の中身の図があれば何も言わず、なければ(子がどこにも描かれないので)知らせる
+  const stagedSpec = (doc, pages = []) => spec(doc, pages, { components: [{ ...components[0], attach: ["V-1"] }, components[1]], views: [{ id: "V-1", title: "次", components }] })
+  const staged = validate(stagedSpec("# x\n\n```devview components\n```\n\n[中](x.a.md)", [["a", "# 中\n\n```devview a\n```"]]))
+  if (staged.warnings.some((w) => w.path.startsWith("views."))) fail(`中身の図のある親を畳む段階の図に注意が出る(${staged.warnings.map((w) => w.message).join(" / ")})`)
+  const lost = validate({ ...stagedSpec("# x\n\n```devview components\n```"), components: [{ id: "a", name: "A", kind: "worker", attach: ["V-1"] }] })
+  if (!lost.warnings.some((w) => w.path === "views.0.components.0" && w.message.includes("どのページにもありません"))) fail(`段階の図で中身の図のない親(子が描かれない)を知らせない(${lost.warnings.map((w) => w.message).join(" / ")})`)
   // 行の場所はページのファイルの行で出す(全ページを1つに数えた行ではなく)
   const where = validate(spec("# x\n\n```devview a\n```\n\n[次](x.more.md)", [["more", "# 次\n\n[ない](x.none.md)"]])).errors.find((e) => e.message.includes("x.none.md"))?.path
   if (where !== "x.more.md 3 行目") fail(`ほかのページの誤りの場所がそのページのファイルの行でない(${where})`)
@@ -169,6 +174,85 @@ export async function checkPages({ browser, base, dir, root, failures, until, cl
   await fctx.close()
 
   await checkPagesServe({ browser, dir, root, fail, until })
+  await checkStagedParents({ browser, base, dir, root, fail, until, cliAny })
+  await checkZipDate(fail)
+}
+
+/**
+ * 段階の図の中の構成図も、子を親の箱に畳む(子の線は親の線にまとめて本数の札に)。段階で子が増えた・消えた親は「変更」のピルになる。
+ * 段階の図の降りる印は、モーダルを閉じて中身の図のページへ移る。同じ全体の図をページをまたいで描くときは、配置をやり直さず(ELK を呼ばず)同じ位置に描く。
+ * 材料は scripts/fixtures/parent-stages(全体の図を最初のページと more に置き、決済の中身を pay に置く)
+ */
+async function checkStagedParents({ browser, base, dir, root, fail, until, cliAny }) {
+  const pub = await cliAny(["publish", join(root, "scripts/fixtures/parent-stages.md"), "-o", join(dir, "parent-stages.html")])
+  if (pub.code) return fail(`scripts/fixtures/parent-stages.md を publish できない(${pub.out.slice(0, 200)})`)
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" })
+  const page = await ctx.newPage()
+  const errors = []
+  page.on("pageerror", (e) => errors.push(e.message))
+  await page.goto(base + "parent-stages.html")
+  const comps = (scope) => page.locator(`${scope} .react-flow__node-comp`)
+  await comps("main [data-block=arch]").first().waitFor({ timeout: 10000 }).catch(() => {})
+
+  // ページをまたいで同じ全体の図: 配置をやり直さず、同じ位置に描く
+  const places = () => comps("main [data-block=arch]").evaluateAll((ns) => ns.map((n) => `${n.getAttribute("data-id")}@${n.style.transform}`).join(" "))
+  const laidCount = () => page.evaluate(() => window.__devviewLayouts ?? 0)
+  await until(async () => (await places()).includes("pay@"))
+  const first = await places()
+  const laid = await laidCount()
+  await page.locator('main article a[data-page-link="more"]').click()
+  if (!(await until(async () => (await page.locator("main article").getAttribute("data-page")) === "more" && (await comps("main [data-block=arch]").count()) > 0))) fail("parent-stages の more のページへ移れない")
+  else {
+    if ((await laidCount()) !== laid) fail(`ページを移って同じ全体の図を描くと、配置をやり直している(配置の回数 ${laid} → ${await laidCount()})`)
+    if ((await places()) !== first) fail(`ページを移って描いた同じ全体の図の位置が違う(${first} / ${await places()})`)
+  }
+  await page.goBack()
+  await until(async () => (await page.locator("main article").getAttribute("data-page")) === "")
+
+  // 段階の図: 子は親(決済)の箱に畳まれ、子の線は本数の札にまとまる。子を足した段階(V-2)の親は「変更」のピル
+  const open = async (id) => {
+    await page.locator(`main [data-view-chip="${id}"]`).first().click()
+    const modal = page.locator(`[data-view-modal="${id}"]`)
+    await modal.locator(".react-flow__node-comp").first().waitFor({ timeout: 8000 }).catch(() => {})
+    return modal
+  }
+  const stage = async (id) => {
+    const modal = await open(id)
+    const got = await modal.evaluate((m) => ({
+      nodes: [...m.querySelectorAll(".react-flow__node-comp")].map((n) => n.getAttribute("data-id")),
+      pill: m.querySelector('.react-flow__node-comp[data-id="pay"] [data-pill]')?.getAttribute("data-pill") ?? null,
+      text: m.innerText,
+      drill: !!m.querySelector('[data-drill-mark="pay"]'),
+    }))
+    return { modal, ...got }
+  }
+  const v1 = await stage("V-1")
+  if (v1.nodes.some((x) => x.startsWith("pay-")) || !v1.nodes.includes("pay")) fail(`段階の図 V-1 で子が親(決済)の箱に畳まれない(${v1.nodes.join(", ")})`)
+  if (v1.pill !== "new") fail(`段階の図 V-1 で新規の親(決済)のピルが新規でない(${v1.pill})`)
+  await page.keyboard.press("Escape")
+  const v2 = await stage("V-2")
+  if (v2.nodes.some((x) => x.startsWith("pay-"))) fail(`段階の図 V-2 で子が親の箱に畳まれない(${v2.nodes.join(", ")})`)
+  if (!v2.text.includes("2本")) fail("段階の図 V-2 で、子から同じ相手への線が本数の札(2本)にまとまらない")
+  if (v2.pill !== "modified") fail(`段階の図 V-2 で子(確定ワーカー)を足した親(決済)のピルが「変更」でない(${v2.pill})`)
+  if (!v2.drill) fail("段階の図 V-2 の親(決済)の箱に降りる印がない")
+  else {
+    await v2.modal.locator('[data-drill-mark="pay"]').click()
+    if (!(await until(async () => (await page.locator("main article").getAttribute("data-page")) === "pay" && !(await page.locator("[data-view-modal]").count())))) fail("段階の図の降りる印で、モーダルを閉じて中身の図のページへ移らない")
+    else if (!(await page.locator("main [data-drill=pay] .react-flow__node-comp").count())) fail("段階の図から降りた先に決済の中身の図がない")
+  }
+  if (errors.length) fail(`段階の図の親を畳む間にエラー: ${errors.join(" | ")}`)
+  await ctx.close()
+}
+
+/** ページの画像の zip の日時の欄が、作った日(DOS の日時。0 だと 1980 年になる) */
+async function checkZipDate(fail) {
+  const bytes = new DataView(await (await zip([{ name: "a.webp", blob: new Blob([new Uint8Array([1, 2, 3])]) }])).arrayBuffer())
+  const now = new Date()
+  const today = ((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate()
+  const cen = bytes.byteLength - 22 - 46 - "a.webp".length
+  const local = bytes.getUint16(12, true)
+  const central = bytes.getUint16(cen + 14, true)
+  if (local !== today || central !== today) fail(`zip の日付の欄が今日でない(ローカル ${local}・中央 ${central} / 今日 ${today})`)
 }
 
 /** serve: ほかのページを保存しても読み直す */
