@@ -799,6 +799,8 @@ figureSchemaChecks((m) => failures.push(`[量と木の図] ${m}`))
   // 吹き出しにしか出ない部品の desc と、試算の元を書く前提は照らさない(手引きが、そこにも書くよう促す所)
   if (statWarn(stats, { components: [{ id: "a", name: "A", kind: "worker", desc: "月額 約2,100万円" }], assumptions: ["12分は 3 回の平均"] })) fail("部品の desc や前提にある値まで、指標のカードの重なりとして知らせる")
   if (apart) fail(`前後の数字に続く所や2桁までの素の数まで、指標のカードの重なりとして知らせる(${apart})`)
+  // グラフ・トレースは形を見せる部品なので、決め手の数をカードにも置いてよい(性能・障害の型のカードを落とさせない)
+  if (statWarn(stats + "```chart\n日 | 月額(万円)\n11/01 | 2100\n@ 11/01 | 着地 2,100万円\n```\n\n```trace\n12分で復旧 | 0 | 12min\n```\n")) fail("グラフ・トレースにある値まで、指標のカードの重なりとして知らせる")
   // 地の文がグラフ・トレース・案の数を同じ単位で読み上げたら知らせる。しきい値の線・単位の違う数(200ms と 0.2 秒)・1桁の整数・コードの中は照らさない。「約」は部品の値を丸めて照らす
   const proseWarn = (doc, extra) => run(doc, extra).warnings.filter((w) => w.message.includes("地の文の「")).map((w) => `${w.path} ${w.message}`).join(" / ")
   const chart = "```chart\n日 | 月額(万円) | 遅れ(秒)\n11/01 | 404 | 0.2\n12/01 | 449 | 6.9\n= 300 | 目標\n```\n"

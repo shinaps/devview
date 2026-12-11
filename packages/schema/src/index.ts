@@ -1303,8 +1303,10 @@ export function statDuplicates(spec: Spec, blocks: DocBlock[]): { line: number; 
   const places: { at: string; hay: string }[] = []
   for (const b of allBlocks(blocks))
     if (b.type === "md") b.text.split("\n").forEach((l, k) => places.push({ at: `文書 ${b.line + k} 行目`, hay: statKey(l) }))
-    // コードと差分は書き方の見本や設定の値で、読み手に数として見せる部品ではないので照らさない
-    else if (b.type !== "stats" && b.type !== "compare" && b.type !== "code" && b.type !== "diff") places.push({ at: `文書 ${b.line} 行目`, hay: statKey(JSON.stringify(b, (k, v) => (k === "line" ? undefined : v))) })
+    // コードと差分は書き方の見本や設定の値で、読み手に数として見せる部品ではないので照らさない。
+    // グラフとトレースは形(推移・棒の長さ)を見せる部品で、決め手の数(前後・目標との差)をカードで大きく見せても二重に読ませない。
+    // 評価で、グラフ・トレースにある数を避けて性能・障害の型の指標のカードごと落とした
+    else if (b.type !== "stats" && b.type !== "compare" && b.type !== "code" && b.type !== "diff" && b.type !== "chart" && b.type !== "trace") places.push({ at: `文書 ${b.line} 行目`, hay: statKey(JSON.stringify(b, (k, v) => (k === "line" ? undefined : v))) })
   // データは、本文の大きさのカードに出る要素だけを照らす(部品・ゾーンの desc は吹き出し、手順の say は再生にしか出ず、
   // 前提は試算の元を書く所なので、手引きどおりに書くと重なる)。どの要素に出るかを ID(なければ名前)で示す
   const shown = { questions: spec.questions, decisions: spec.decisions, impacts: spec.impacts, stories: spec.stories, endpoints: spec.endpoints, tables: spec.data?.tables, review: spec.review ? [spec.review] : [] }
@@ -2640,9 +2642,9 @@ export function validate(raw: unknown): Validation {
       if (b.type === "stats") b.items.forEach((x, k) => x.label || warnings.push({ path: `文書 ${b.line + k + 1} 行目`, message: "数値の行は「値 | 説明 | 補足 | good/bad/warn」の形で、説明まで書いてください" }))
     }
     // 指標のカードの値が、文書のほかの所かデータにも出ていれば知らせる(表の件数・影響・経緯に出る数をカードで数え直すと、
-    // 同じ数を2か所で読ませる。カードには、ほかに出ない決め手の数だけを置く)
+    // 同じ数を2か所で読ませる。グラフ・トレースは statDuplicates が照らさない)
     for (const d of statDuplicates(spec, blocks))
-      warnings.push({ path: `文書 ${d.line} 行目`, message: `指標のカードの「${d.value}」が、${d.at}にも出ています。1つの数は1か所に置き、カードにはほかに出ない決め手の数だけを書いてください` })
+      warnings.push({ path: `文書 ${d.line} 行目`, message: `指標のカードの「${d.value}」が、${d.at}にも出ています。1つの数は1か所に置き、表・影響・問いに出る数はカードで数え直さないでください(グラフ・トレースとは重なってよい)` })
     for (const d of proseRepeats(spec, blocks))
       warnings.push({ path: `文書 ${d.line} 行目`, message: `地の文の「${d.values.join("」「")}」が、${d.at}にも出ています。部品の数は地の文で読み上げず、何を見るかだけを書いてください(結論で要るなら [[ID]] で部品を指す)` })
     // 前提は1か所にまとめて出す。2つ目からは同じ前提が重ねて出るだけなので、ビューアは最初の所にだけ出す
