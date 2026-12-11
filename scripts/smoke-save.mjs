@@ -14,11 +14,11 @@ export function saveSchemaChecks(failures) {
   const fail = (m) => failures.push(`[リンク check] ${m}`)
   const run = (doc, pages = []) => validate({ feature: { id: "x", title: "x" }, doc, pages: pages.map(([id, d]) => ({ id, title: id, doc: d })) })
   const local = (r) => r.errors.some((e) => e.message.includes("手元のファイルを指しています"))
-  for (const href of ["file:///Users/a/b.md", "/Users/a/b.html", "/home/a/b.txt", "C:\\Users\\a\\b.md", "~/Downloads/a.pdf", "../other/a.md", "other.md", "notes.txt", "./img/a.png", "//host/a"])
+  for (const href of ["file:///Users/a/b.md", "/Users/a/b.html", "/home/a/b.txt", "C:\\Users\\a\\b.md", "~/Downloads/a.pdf", "../other/a.md", "other.md", "notes.txt", "./img/a.png", "//host/a", "vscode://file/Users/a/b.ts", "mailto:a@example.com"])
     if (!local(run(`# x\n\n[行き先](${href})`))) fail(`手元のファイルを指すリンク ${href} を誤りにしない`)
-  const ok = run("# x\n\n## 見出し\n\n[ページ](x.more.md)・[見出し](#見出し)・[外](https://example.com/a)・[メール](mailto:a@example.com)", [["more", "# 続き\n\n[戻る](x.md)"]])
+  const ok = run("# x\n\n## 見出し\n\n[ページ](x.more.md)・[見出し](#見出し)・[外](https://example.com/a)・[![画面](shot.png)](https://example.com/b)", [["more", "# 続き\n\n[戻る](x.md)"]])
   if (!ok.ok) fail(`ページ・見出し・外の URL へのリンクが check を通らない(${ok.errors.map((e) => e.message).join(" / ")})`)
-  // 画像 ![説明](パス) はリンクの規則ではなく画像の規則で見る(文書のフォルダの中の画像は埋め込む)
+  // 画像 ![説明](パス) はリンクの規則ではなく画像の規則で見る(文書のフォルダの中の画像は埋め込む。画像を包んだリンクの中の画像も)
   if (local(run("# x\n\n![画面](shot.png)"))) fail("文書のフォルダの中の画像を、手元のファイルへのリンクとして誤りにする")
 }
 

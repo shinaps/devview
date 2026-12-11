@@ -2247,9 +2247,9 @@ export function pageLink(docId: string, href: string): { page: string; hash?: st
   return { page: m[1].slice(docId.length + 1), hash: hash || undefined }
 }
 
-/** 文の中のリンク [文](行き先) の行き先と、その行(文書の行の番号)。画像 ![説明](パス) は含めない(画像の規則は imageProblem) */
+/** 文の中のリンク [文](行き先) の行き先と、その行(文書の行の番号)。画像 ![説明](パス) と、画像を包んだリンクは含めない(画像の規則は imageProblem) */
 export function docLinks(blocks: DocBlock[]): { href: string; line: number }[] {
-  return authoredBlocks(blocks).flatMap((b) => (b.type === "md" ? b.text.split("\n").flatMap((l, k) => [...stripInlineCode(l).matchAll(/(?<!!)\[[^\]]+\]\(([^)\s]+)\)/g)].map((m) => ({ href: m[1], line: b.line + k }))) : []))
+  return authoredBlocks(blocks).flatMap((b) => (b.type === "md" ? b.text.split("\n").flatMap((l, k) => [...stripInlineCode(l).matchAll(/(?<!!)\[(?!!)[^\]]+\]\(([^)\s]+)\)/g)].map((m) => ({ href: m[1], line: b.line + k }))) : []))
 }
 
 type Comp = Spec["components"][number]
@@ -3422,9 +3422,9 @@ export function validate(raw: unknown): Validation {
           continue
         }
         const to = pageLink(spec.feature.id, l.href)
-        // ページでも外の URL でもない行き先(file://・絶対パス・~・../・ほかの .md やファイルへの相対パス)は、HTML を渡した先にないファイルを指す。
-        // 押しても開けないうえ手元のパスを人に見せるので誤りにする。C:\ のようなドライブの1文字は URL の種類として読まない
-        if (!to && (!/^[a-z][a-z0-9+.-]+:/i.test(l.href) || /^file:/i.test(l.href)))
+        // ページでも外の URL(ビューアがリンクにする https?://)でもない行き先(file://・絶対パス・~・../・ほかの .md やファイルへの相対パス・
+        // vscode:// のようなエディタで手元のファイルを開く URL)は、HTML を渡した先にないファイルを指す。押しても開けないうえ手元のパスを人に見せるので誤りにする
+        if (!to && !/^https?:\/\//i.test(l.href))
           errors.push({ path: at, message: `リンクの行き先 "${l.href}" は手元のファイルを指しています。HTML を渡した先では開けないので、文書の中(#要素の ID・#見出し・${pageFile(spec.feature.id, "<page>")} のページ)か外の URL(https://…)にしてください` })
         if (!to) continue
         const j = pageIds.indexOf(to.page)
