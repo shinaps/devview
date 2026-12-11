@@ -29,6 +29,9 @@ export function pageSchemaChecks(failures) {
   if (!has(validate(spec("# x\n\n```devview components\n```", [])), "warnings", "中身の図")) fail("中身の図(```devview <親>)のない親を注意しない")
   const twice = validate({ ...spec("# x\n\n```devview a\n```\n\n```devview D-1\n```\n\n[次](x.more.md)", [["more", "# 次\n\n```devview D-1\n```"]]), decisions: [{ id: "D-1", title: "決め", why: "理由" }] })
   if (!has(twice, "warnings", "D-1 が x.md と x.more.md の両方に置かれています")) fail("同じカードを2つのページに置いたのを注意しない")
+  if (!has(validate(spec("# x\n\n```devview a\n```\n\n[次](x.Bad_X.md)", [["Bad_X", "# 次"]])), "errors", 'ページの名前 "Bad_X"')) fail("英小文字のスラッグでないページの名前をエラーにしない")
+  const q = { id: "Q-1", text: "どちらにするか", options: [{ title: "a" }, { title: "b" }] }
+  if (!has(validate({ ...spec("# x\n\n```devview a\n```\n\n[次](x.more.md)", [["more", "# 次\n\n```devview Q-1\n```"]]), questions: [q] }), "warnings", "未決事項は最初のページ")) fail("最初のページ以外に置いた未決事項を注意しない")
   // 行の場所はページのファイルの行で出す(全ページを1つに数えた行ではなく)
   const where = validate(spec("# x\n\n```devview a\n```\n\n[次](x.more.md)", [["more", "# 次\n\n[ない](x.none.md)"]])).errors.find((e) => e.message.includes("x.none.md"))?.path
   if (where !== "x.more.md 3 行目") fail(`ほかのページの誤りの場所がそのページのファイルの行でない(${where})`)
@@ -103,6 +106,16 @@ export async function checkPages({ browser, base, dir, root, failures, until, cl
   await page.locator('main article a[data-page-link=""]').click()
   const head = await until(async () => (await shown()) === "" && (await page.evaluate(() => { const h = [...document.querySelectorAll("main article [data-heading]")].find((e) => e.textContent === "全体")?.getBoundingClientRect(); return !!h && h.top >= 0 && h.top < 300 })))
   if (!head) fail("[文](order-payments.md#全体) のリンクで、最初のページの見出しへ着かない")
+
+  // 大きく見る画面の降りる印: 画面を閉じて中身の図のページへ移る
+  await page.locator('[data-page-tree] a[data-page-link=""]').click()
+  await until(async () => (await shown()) === "")
+  await page.locator("main [data-block=arch] .react-flow").first().click()
+  if (!(await until(async () => (await page.locator("[data-overlay] [data-drill-mark]").count()) > 0))) fail("大きく見る画面の親の箱に降りる印がない")
+  else {
+    await page.locator("[data-overlay] [data-drill-mark]").first().click()
+    if (!(await until(async () => (await shown()) === "pay" && !(await page.locator("[data-overlay]").count())))) fail("大きく見る画面の降りる印で、画面を閉じて中身の図のページへ移らない")
+  }
 
   // ⌘K: ほかのページの見出し・文・要素も引け、候補にページの名前が付く。選ぶとそのページへ移る
   await page.keyboard.press(KEY)
