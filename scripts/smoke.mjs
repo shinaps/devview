@@ -2853,7 +2853,8 @@ const checkInfra = async () => {
   const node = big.locator('.react-flow__node[data-id="db"]')
   await node.waitFor({ timeout: 5000 }).catch(() => {})
   await page.mouse.move(0, 0)
-  const tipShown = () => node.locator("[data-tip]").evaluate((t) => getComputedStyle(t.parentElement).visibility === "visible" && t.textContent).catch(() => "")
+  // 吹き出しの文は説明だけを読む(下に手順図・API・テーブルのチップが並ぶことがある)
+  const tipShown = () => node.locator("[data-tip]").evaluate((t) => getComputedStyle(t.parentElement).visibility === "visible" && (t.querySelector("[data-tip-desc]") ?? t).textContent).catch(() => "")
   if (await tipShown()) failures.push("[infra] 指を置く前から部品の説明の吹き出しが出ている")
   // 大きく見る画面は図の上から見せるので、下の db を選んで見える所まで送ってから指を置く
   await node.locator("[data-ref]").first().focus()
@@ -7616,6 +7617,131 @@ const checkViewPeek = async () => {
   await touch.close()
 }
 
+/**
+ * 構成図の箱から大きく見る画面へ(scripts/fixtures の recsys。大きく見る画面で図が枠の高さに入らない背の高い構成図):
+ * - 本文の縮図で下の段の箱を押して開くと、その箱が枠の中にあって光る(上端から見せると、下の段の箱は枠の外から始まっていた)
+ * - 検索(⌘K)でそのコンポーネントを選んでも、同じく大きく見る画面で枠の中にあって光る
+ * - 箱の吹き出しに、その箱が出てくる手順図のチップがあり、押すと画面を閉じてその手順図へ移る。どこにも出てこない箱にはチップがない
+ */
+const checkArchFocus = async () => {
+  const fail = (m) => failures.push(`[arch-focus] ${m}`)
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" })
+  const page = await ctx.newPage()
+  await page.goto(base + "recsys.html")
+  const arch = page.locator('main [data-block="arch"]').first()
+  const big = page.locator("[data-overlay]")
+  await until(() => arch.evaluate((a) => !!a.querySelector(".react-flow__node-comp") && !a.querySelector(".react-flow.invisible")), 10000)
+  // 本文の縮図でいちばん下の段の箱
+  const low = await arch.evaluate((a) => {
+    const ns = [...a.querySelectorAll(".react-flow__node-comp")].map((n) => ({ id: n.dataset.id, name: n.querySelector("[data-text=name]")?.textContent ?? "", y: n.getBoundingClientRect().bottom }))
+    return ns.sort((p, q) => q.y - p.y)[0]
+  })
+  const opened = () => until(() => big.evaluate((o) => !!o.querySelector(".react-flow__node-comp") && !o.querySelector(".react-flow.invisible")).catch(() => false), 8000)
+  // 押した箱が枠の中にあり、光っているか。図が枠の高さに入らないこと(上端から見せればその箱が枠の外になること)も見る(入る図では確かめにならない)
+  const inFrame = async (how) => {
+    await until(() => big.evaluate((o, id) => !!o.querySelector(`.react-flow__node[data-id="${id}"] [data-ref][data-landed]`), low.id).catch(() => false), 3000)
+    const m = await big.evaluate((o, id) => {
+      const f = o.querySelector(".react-flow").getBoundingClientRect()
+      const nodes = [...o.querySelectorAll(".react-flow__node-comp")].map((n) => n.getBoundingClientRect())
+      const r = o.querySelector(`.react-flow__node[data-id="${id}"] [data-ref]`)
+      const b = r.getBoundingClientRect()
+      return { inside: b.top >= f.top - 1 && b.bottom <= f.bottom + 1 && b.left >= f.left - 1 && b.right <= f.right + 1, tall: b.bottom - Math.min(...nodes.map((n) => n.top)) > f.height, lit: r.hasAttribute("data-landed") }
+    }, low.id)
+    if (!m.tall) fail(`${how}: 大きく見る画面で図が枠の高さに入り、下の段の箱が枠に入るかの確かめにならない`)
+    if (!m.inside) fail(`${how}: 下の段の ${low.id} が大きく見る画面の枠の外から始まる`)
+    if (!m.lit) fail(`${how}: 大きく見る画面で ${low.id} の箱が光らない`)
+  }
+  await arch.locator(`.react-flow__node[data-id="${low.id}"] [data-ref]`).click()
+  if (!(await opened())) fail("縮図の箱を押しても大きく見る画面が開かない")
+  else await inFrame("縮図の箱を押して開いたとき")
+  await page.keyboard.press("Escape")
+  await until(() => big.count().then((n) => n === 0), 3000)
+  await page.keyboard.press(process.platform === "darwin" ? "Meta+k" : "Control+k")
+  await page.locator("[cmdk-input]").fill(low.name)
+  await page.locator(`[cmdk-item][data-value="ref:${low.id}"]`).click()
+  if (!(await opened())) fail(`検索で ${low.name} を選んでも大きく見る画面が開かない`)
+  else await inFrame("検索で選んで開いたとき")
+  // 枠の中の、手順図のチップを持つ箱に指を置く。吹き出しのチップへ指を移しても吹き出しは消えず、押すと画面を閉じてその手順図へ移る
+  const host = await big.evaluate((o) => {
+    const f = o.querySelector(".react-flow").getBoundingClientRect()
+    for (const n of o.querySelectorAll(".react-flow__node-comp")) {
+      const r = n.querySelector("[data-ref]").getBoundingClientRect()
+      const chip = n.querySelector('[data-use^="F-"]')
+      if (chip && r.top >= f.top && r.bottom <= f.bottom && r.left >= f.left && r.right <= f.right) return { id: n.dataset.id, flow: chip.dataset.use, x: r.left + r.width / 2, y: r.top + 12 }
+    }
+    return null
+  })
+  if (!host) fail("大きく見る画面の枠の中に、手順図のチップを持つ箱がない")
+  else {
+    // キーボードでも、箱から Tab でチップへ移れる(箱のフォーカスが外れた瞬間に吹き出しを隠すと、チップにフォーカスできず文書の頭へ落ちていた)
+    const comp = big.locator(`.react-flow__node[data-id="${host.id}"] [data-ref]`)
+    await comp.focus()
+    await page.keyboard.press("Shift+Tab")
+    await page.keyboard.press("Tab")
+    let reached = false
+    for (let k = 0; k < 8 && !reached; k++) {
+      await page.keyboard.press("Tab")
+      reached = await page.evaluate((id) => !!document.activeElement?.closest(`.react-flow__node[data-id="${id}"] [data-uses]`), host.id)
+    }
+    if (!reached) fail(`${host.id} の箱から Tab で吹き出しのチップへ移れない`)
+    await comp.evaluate((e) => e.focus())
+    await comp.blur()
+    await page.mouse.move(host.x, host.y)
+    const chip = big.locator(`.react-flow__node[data-id="${host.id}"] [data-use="${host.flow}"]`)
+    if (!(await until(() => chip.isVisible(), 2000))) fail(`${host.id} に指を置いても、吹き出しに手順図 ${host.flow} のチップが出ない`)
+    else {
+      // 指を移す間に吹き出しが跳ばない(光り方で置き場所を決めていたころは、指が箱を出入りするたびに箱の反対側へ跳び、指の下から逃げた)。
+      // 図ごと動くこと(キーボードで選んだ箱を枠の中へ送る動きの終わり)と分けるため、箱からの位置で比べる
+      const rel = () => big.evaluate((o, [id, use]) => {
+        const n = o.querySelector(`.react-flow__node[data-id="${id}"]`)
+        const b = n.querySelector("[data-ref]").getBoundingClientRect()
+        const r = n.querySelector(`[data-use="${use}"]`).getBoundingClientRect()
+        return [Math.round(r.left - b.left), Math.round(r.top - b.top)]
+      }, [host.id, host.flow])
+      const before = await rel()
+      // 箱の、吹き出しのある側の縁の近くから、間を通って吹き出しのチップへ指を移す(重い機械では指の動きの間が空くので、箱の真ん中から斜めに動かすと、
+      // 箱の角の外を通る間に吹き出しが閉じることがある。読み手も吹き出しへはその側から入る)
+      const start = await big.evaluate((o, id) => {
+        const n = o.querySelector(`.react-flow__node[data-id="${id}"]`)
+        const b = n.querySelector("[data-ref]").getBoundingClientRect()
+        const t = n.querySelector("[data-tip]")
+        const r = t.getBoundingClientRect()
+        const clamp = (v, lo, hi) => Math.max(lo + 4, Math.min(hi - 4, v))
+        const side = t.dataset.side
+        if (side === "left" || side === "right") return { x: side === "left" ? b.left + 4 : b.right - 4, y: clamp(r.top + r.height / 2, b.top, b.bottom) }
+        return { x: clamp(r.left + r.width / 2, b.left, b.right), y: side === "top" ? b.top + 4 : b.bottom - 4 }
+      }, host.id)
+      await page.mouse.move(start.x, start.y)
+      const c = await chip.boundingBox()
+      await page.mouse.move(c.x + 8, c.y + c.height / 2, { steps: 12 })
+      if (!(await chip.isVisible())) fail(`${host.id} の吹き出しのチップへ指を移す途中で、吹き出しが消える`)
+      else {
+        const after = await rel()
+        if (after.join() !== before.join()) fail(`${host.id} の吹き出しが、指を箱から移す間に別の所へ跳ぶ(${before.join(",")} → ${after.join(",")})`)
+      }
+      await chip.click()
+      // 重い機械では閉じる動きと送る動きが延びるので、待ちは長めに取る(閉じれば待たずに進む)
+      if (!(await until(() => big.count().then((n) => n === 0), 10000))) fail("吹き出しの手順図のチップを押しても、大きく見る画面が閉じない")
+      else if (!(await until(() => page.locator(`main [data-ref="${host.flow}"][data-landed]`).count().then((n) => n > 0), 10000))) fail(`吹き出しの手順図のチップを押しても、手順図 ${host.flow} へ移らない`)
+    }
+  }
+  // チップは、データでその箱の ID を指す手順図・API・テーブルだけ(onlinefs は手順図 3 つと、store のテーブル。dash は accessedBy のテーブルだけ)。
+  // どの手順図・API・テーブルにも出てこない箱(ratelimit の rebalancer)にはチップがない
+  const uses = async (file, ids) => {
+    await page.goto(base + file)
+    await until(() => arch.evaluate((a) => !!a.querySelector(".react-flow__node-comp") && !a.querySelector(".react-flow.invisible")), 10000)
+    await arch.locator("[data-thumb]").click({ position: { x: 4, y: 4 } })
+    if (!(await opened())) return null
+    return big.evaluate((o, ids) => ids.map((id) => [...o.querySelectorAll(`.react-flow__node[data-id="${id}"] [data-use]`)].map((e) => e.dataset.use).join(" ")), ids)
+  }
+  const [online, dash] = (await uses("recsys.html", ["onlinefs", "dash"])) ?? []
+  if (online !== "F-1 F-2 F-3 user_features") fail(`onlinefs の吹き出しのチップが、出てくる手順図とテーブルの並びでない(${online})`)
+  if (dash !== "watch_events") fail(`dash の吹き出しのチップが、accessedBy に書いたテーブルだけでない(${dash})`)
+  const [none] = (await uses("ratelimit.html", ["rebalancer"])) ?? []
+  if (none !== "") fail(`どこにも出てこない rebalancer の吹き出しにチップがある(${none})`)
+  await ctx.close()
+}
+
 // リンクの行き先の表示: 外のリンクは指を置くとツールチップでホストとパスを省かずに出し、新しいタブの印が付く。
 // ほかのページへのリンク・同じページの見出しへのリンク・要素へのリンクは、段階の図と同じ吹き出しで約 800ms 後に行き先を出す
 // (置いてすぐは出ない・矢印がリンクを指す・影がない・指を外すと閉じる・中を押すと移る・タッチでは出ない)。列と注目点のチップにも概要が出る
@@ -9329,6 +9455,7 @@ const jobs = [
   ["views", checkViews],
   ["view-peek", checkViewPeek],
   ["link-peek", checkLinkPeek],
+  ["arch-focus", checkArchFocus],
   ["入れ子", checkNested],
   ["選んで見る", checkSelect],
   ["画像", withClipboard(checkCapture)],

@@ -4,7 +4,8 @@ import { Braces, CircleHelp, Copy, Database, FileCode, Hash, ImageDown, Layers, 
 import { DIAGRAM_ICON } from "../doc/BoxDiagrams"
 import { CommandDialog, Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command"
 import { jumpToHeading, outline } from "../lib/doc"
-import { impactFacts, KIND, type Model, type RefKind } from "../lib/model"
+import { impactFacts, KIND, type RefKind } from "../lib/model"
+import { refName, shown, texts } from "../lib/refIndex"
 import { useSpecData, useUI } from "../lib/store"
 import { KindGlyph } from "./parts"
 import { selectStep } from "./FlowSteps"
@@ -12,30 +13,9 @@ import { copyText } from "../lib/clipboard"
 import { arrive, land, mark } from "../lib/land"
 import { pushPlace } from "../lib/nav"
 import { openView } from "./ViewModal"
+import { expandFocus } from "../lib/overlay"
 import { saveHtml, savePage } from "./SaveMenu"
 import { otherPages } from "../lib/pages"
-
-/** 要素のデータに書いた文字すべて(手順のラベル・説明、項目の名前・説明、列名など)。名前だけで引くと、文書に出ている文で探して「見つかりません」になる */
-function texts(v: unknown, out: string[] = []): string[] {
-  if (typeof v === "string") {
-    if (v.trim()) out.push(v)
-  }
-  else if (Array.isArray(v)) v.forEach((x) => texts(x, out))
-  else if (v && typeof v === "object") Object.values(v).forEach((x) => texts(x, out))
-  return out
-}
-
-/** 要素の ID だけの値と、文の中の [[ID]] を、画面に出す名前にする(内部の ID を検索の候補にそのまま出さない) */
-function shown(t: string, model: Model): string {
-  const name = (id: string) => refName(model, id)
-  return name(t.trim()) ?? t.replace(/\[\[([^\]]+)\]\]/g, (m, id: string) => name(id) ?? m)
-}
-
-/** 要素の画面に出す名前(題のある種類は「ID 題」) */
-function refName(model: Model, id: string): string | undefined {
-  const ref = model.refs.get(id)
-  return ref ? (KIND[ref.kind].titled && ref.title ? `${ref.label} ${ref.title}` : ref.label) : undefined
-}
 
 /** 本文の文字をまとめる単位(段落・項目・表のセル・引用と注記・コード)。カードは要素として引けるので、ここでは拾わない */
 const BLOCK = "p, li, td, th, blockquote, figcaption, dt, dd, pre"
@@ -160,6 +140,21 @@ function goStep(id: string, scene: number): HTMLElement | undefined {
   return card
 }
 
+/**
+ * コンポーネントを選んだとき、本文の構成図の縮図の中にその箱があれば、縮図へ送ってから大きく見る画面を開き、その箱を枠に入れて光らせる(expandFocus)。
+ * 本文の縮図で光らせるだけにしないのは、縮図は列の幅に縮めた図で、箱の名前や線のラベルが読める大きさでないことが多く、
+ * 箱の説明やその箱が出てくる手順図・API(箱の吹き出し)も大きく見る画面にしか出ないため(手順を選んだときに大きく見る画面で見せる goStep と同じ考え)。
+ * 先に縮図へ送るのは、閉じたときに本文のその図の所に戻るように。着いた先の縮図を返す。構成図の縮図になければ undefined(呼び手はカードへ移る)
+ */
+function goComp(id: string): HTMLElement | undefined {
+  const box = [...document.querySelectorAll<HTMLElement>(`main [data-thumb] .react-flow__node-comp [data-ref="${CSS.escape(id)}"]`)].find((e) => !e.closest("[data-route]"))
+  const thumb = box?.closest<HTMLElement>("[data-thumb]")
+  if (!box || !thumb) return undefined
+  pushPlace(id)
+  arrive(box, () => expandFocus(box, id))
+  return thumb
+}
+
 /** 検索で移った先にフォーカスを移す。フォーカスできない所(カード・見出し・段落)は、その間だけ tabindex="-1" を付ける */
 function focusAt(el: HTMLElement) {
   if (!el.matches("a[href], button, input, select, textarea, [tabindex]")) {
@@ -225,7 +220,7 @@ export function CommandPalette({ open, onOpenChange, returnTo }: { open: boolean
     else if (model.refs.get(id)?.kind === "view") openView(id)
     else {
       const scene = stepHit(id)
-      const seg = scene === undefined ? undefined : goStep(id, scene)
+      const seg = scene === undefined ? (model.refs.get(id)?.kind === "component" ? goComp(id) : undefined) : goStep(id, scene)
       if (seg) dest.current = seg
       else {
         go(id)

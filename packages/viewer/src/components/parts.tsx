@@ -1001,7 +1001,8 @@ export function KindIcon({ kind, icon, size, className }: { kind: ComponentKind;
  * 置き場所は、隠してはいけない線や箱(avoid)を避けて placeBubble が選ぶ。座標はどれも、吹き出しを置く場所と同じ図の座標。
  * 図の拡大縮小に関係なく、文字は等倍の大きさで出す(zoom で打ち消す)。場面が変わったときは、新しい場所へなめらかに動く
  */
-export function Bubble({ target, avoid = {}, zoom, live, tone = "scene", children }: { target: Rect; avoid?: Obstacles; zoom: number; live?: boolean; tone?: "scene" | "plain"; children: ReactNode }) {
+/** interactive: 中に押せるもの(構成図の箱の吹き出しの手順図・API のチップ)があり、吹き出しに指を載せられるようにする */
+export function Bubble({ target, avoid = {}, zoom, live, tone = "scene", interactive, children }: { target: Rect; avoid?: Obstacles; zoom: number; live?: boolean; tone?: "scene" | "plain"; interactive?: boolean; children: ReactNode }) {
   const box = useRef<HTMLDivElement>(null)
   const [size, setSize] = useState<{ w: number; h: number } | null>(null)
   // 前の置き方。場面が変わっても同じ置き方で済むなら変えない
@@ -1027,7 +1028,7 @@ export function Bubble({ target, avoid = {}, zoom, live, tone = "scene", childre
       data-side={p?.side}
       role={live ? undefined : "tooltip"}
       aria-live={live ? "polite" : undefined}
-      className={cn("nodrag nopan pointer-events-none absolute z-10 origin-top-left transition-transform duration-200 motion-reduce:transition-none", !p && "invisible")}
+      className={cn("nodrag nopan absolute z-10 origin-top-left transition-transform duration-200 motion-reduce:transition-none", interactive ? "pointer-events-auto" : "pointer-events-none", !p && "invisible")}
       style={{ left: 0, top: 0, transform: `translate(${p?.x ?? target.x}px, ${p?.y ?? target.y}px) scale(${1 / zoom})` }}
     >
       <div
@@ -1036,6 +1037,9 @@ export function Bubble({ target, avoid = {}, zoom, live, tone = "scene", childre
           "relative w-max max-w-80 rounded-lg border bg-panel px-3 py-2 text-left text-sm leading-relaxed font-normal whitespace-normal text-ink",
           "border-line-2",
           tone === "scene" && "animate-page-in motion-reduce:animate-none",
+          // 押せる吹き出しは、周りに見えない縁(12px)を足して指の通り道にする。指を要素から吹き出しへ移す間(吹き出しは要素から数 px 離して置く)に、
+          // 要素からも吹き出しからも外れて吹き出しが消えないように。中身より下の層に置き、中のチップを押す邪魔をしない
+          interactive && "before:absolute before:-inset-3 before:-z-10 before:content-['']",
         )}
       >
         {children}
@@ -1152,7 +1156,7 @@ function RefIcon({ model, id, className }: { model: Model; id: string; className
 }
 
 /** チップの中身: 種類のアイコン、ID、タイトル */
-function RefContent({ model, id }: { model: Model; id: string }) {
+export function RefContent({ model, id }: { model: Model; id: string }) {
   const ref = model.refs.get(id)!
   const titled = ref.title && KIND[ref.kind].titled
   const ep = ref.kind === "endpoint" ? model.endpoints.get(id) : undefined

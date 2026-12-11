@@ -22,7 +22,7 @@ import { COLUMN_REM, REM } from "../lib/measure"
 import { useKeepCenter } from "../lib/keepCenter"
 import { storage } from "../lib/storage"
 import { OrientKeyCtx } from "../lib/overlay"
-import { ExpandCtx, type OpenIntent } from "../lib/overlay"
+import { ExpandCtx, onLeaveOverlays, type OpenIntent } from "../lib/overlay"
 import { BucketCard, CardGroupProvider, SharedAccess, sharedAccess, TableCard } from "./Data"
 import { ArchCanvas, type DrillSpec } from "./ArchCanvas"
 import { Compare, FileTree, Replies, Stats } from "./Blocks"
@@ -1186,6 +1186,8 @@ function Part({ name, label, id, items, className, children }: { name: string; l
   // 開いているときの頼み(null なら閉じている)
   const [intent, setIntent] = useState<OpenIntent | null>(null)
   const open = useCallback((i?: OpenIntent) => setIntent(i ?? {}), [])
+  // 大きく見る画面の中から文書のほかの所へ移るときは閉じる(leaveOverlays)
+  useEffect(() => onLeaveOverlays(() => setIntent(null)), [])
   // 写し台(画像のための描き直し)。図の画像と、ページ全体の画像(図でない部品も、見ている画面の幅によらない決まった幅で描き直す)に使う
   const stage = useCaptureStage(root, children, className)
   return (

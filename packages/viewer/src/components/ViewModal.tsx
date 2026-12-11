@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { createHoverCardHandle, HoverCard, HoverCardArrow, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card"
 import { OrientToggle, useOrientChoice } from "@/components/Expand"
-import { OrientCtx, OverlayCtx } from "@/lib/overlay"
+import { onLeaveOverlays, OrientCtx, OverlayCtx } from "@/lib/overlay"
 import { InLayer, useLayer } from "@/lib/layers"
 import { cn } from "@/lib/utils"
 import { DRILL_EVENT, useSpecData } from "../lib/store"
@@ -275,9 +275,12 @@ export function ViewHost({ body }: { body: (v: View) => ReactNode }) {
       setAt(null)
     }
     addEventListener(DRILL_EVENT, drill)
+    // 中の構成図の箱の吹き出しから文書のほかの所へ移るときも閉じる(leaveOverlays)
+    const off = onLeaveOverlays(drill)
     return () => {
       removeEventListener(VIEW_EVENT, on)
       removeEventListener(DRILL_EVENT, drill)
+      off()
     }
   }, [spec])
   const view = at ? spec.views.find((v) => v.id === at.id) : undefined
