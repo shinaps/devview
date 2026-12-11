@@ -191,7 +191,8 @@ export function Journey({ journey }: { journey: JourneyData }) {
             </svg>
           )}
           {steps.map((s, i) => {
-            const label = SCORE_LABEL[s.score as keyof typeof SCORE_LABEL]
+            // 小数(調査の平均)の名前は、いちばん近い段の名前にする
+            const label = SCORE_LABEL[Math.round(s.score) as keyof typeof SCORE_LABEL]
             const valley = s.score < 3 && s.score === low
             // 点を線の上の値の位置に置き、数はその右に添える(数を含めて真ん中に寄せると、点が線の頂点からずれる)
             return (

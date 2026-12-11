@@ -179,7 +179,7 @@ export const ganttShown = (t: GanttTask, s: GanttSpan | null, today: number | nu
 export type JourneyStep = { text: string; section: string; score: number; actors: string[]; attach: string[]; k: number }
 export type Journey = { steps: JourneyStep[]; bad: number[] }
 
-/** `section 段階` と `行動 | 満足度(1〜5) | 人, 人` の行 */
+/** `section 段階` と `行動 | 満足度(1〜5。小数も可) | 人, 人` の行 */
 export function parseJourney(body: string[]): Journey {
   const j: Journey = { steps: [], bad: [] }
   let section = ""
@@ -190,8 +190,9 @@ export function parseJourney(body: string[]): Journey {
     if (sec) return void (section = sec[1].trim())
     const { cells, attach } = splitAttach(cellsOf(l))
     const [text = "", score = "", actors = ""] = cells
-    const v = Number(score)
-    if (!text || !Number.isInteger(v) || v < 1 || v > 5) return void j.bad.push(k)
+    // 満足度は調査の平均(1.8 など)が普通なので小数も受ける。Number だけでは「0x2」「1e0」も数になるので、十進の形だけを読む
+    const v = /^\d+(\.\d+)?$/.test(score) ? Number(score) : NaN
+    if (!text || !(v >= 1 && v <= 5)) return void j.bad.push(k)
     j.steps.push({ text, section, score: v, actors: actors.split(/[,、]/).map((x) => x.trim()).filter(Boolean), attach, k })
   })
   return j
@@ -311,7 +312,7 @@ export function laneWarnings(b: LaneBlock): LaneWarning[] {
   }
   if (b.type === "journey") {
     if (!b.journey.steps.length) out.push({ path: at, message: "```journey の中に「section 段階」と「行動 | 満足度(1〜5) | 人」の行を書いてください" })
-    b.journey.bad.forEach((k) => row(k, "ジャーニーの行は「行動 | 満足度 | 人, 人」の形で、満足度は 1〜5 の整数で書いてください(段階は「section 名前」)"))
+    b.journey.bad.forEach((k) => row(k, "ジャーニーの行は「行動 | 満足度 | 人, 人」の形で、満足度は 1〜5 の数(1.8 のような小数も可)で書いてください(段階は「section 名前」)"))
     // 段階のない行動は、名前のない段階の帯の下に描かれる。段階を1つも書かない囲みも同じ(どこまでが1つの段階か読めない)
     const loose = b.journey.steps.filter((s) => !s.section)
     if (loose.length) row(loose[0].k, `「${loose[0].text}」${loose.length > 1 ? `など ${loose.length} つの行動` : ""}が、どの段階(section)にも入っていません。名前のない段階として描くので、前に「section 段階の名前」の行を書いてください`)
