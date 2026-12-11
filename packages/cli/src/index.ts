@@ -5,7 +5,7 @@ import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSyn
 import { basename, dirname, extname, join, relative, resolve, sep } from "node:path"
 import { homedir, tmpdir } from "node:os"
 import { fileURLToPath } from "node:url"
-import { allBlocks, diffSides, docPages, docBodyProse, docImages, docProse, fencePath, IMAGE_TYPES, MAX_DOC_CHARS, PAGE_ID, pageFile, pageOrder, parseDoc, parseInlineArch, specBlocks, specCodes, splitTitle, validate, type Spec, type Validation } from "@shinaps/devview-schema"
+import { allBlocks, diffSides, docPages, docBodyProse, docImages, docProse, fencePath, IMAGE_TYPES, MAX_DOC_CHARS, PAGE_ID, pageFile, pageOrder, parseDoc, parseInlineSpec, specBlocks, specCodes, splitTitle, validate, type Spec, type Validation } from "@shinaps/devview-schema"
 import { grammarsFor, langsFor } from "./highlight.js"
 import { downloadIcons, iconCache, iconsFor, specComponents } from "./icons.js"
 import { formatOf, image, isFormat, isOrient, listLines, REPO, writeOut, type ImageFormat, type ImageOpts, type Listed, type Written } from "./image.js"
@@ -206,13 +206,14 @@ function embedIcons(file: string, spec: Spec, errors: Validation["errors"], warn
 function inlineIcons(spec: Spec, warnings: Validation["warnings"]) {
   for (const b of allBlocks(specBlocks(spec))) {
     if (b.type !== "arch" || b.inline === undefined) continue
-    const r = parseInlineArch(b.inline)
+    const r = parseInlineSpec(b.inline, spec)
     if ("error" in r) continue
+    // その場の手順図がデータから引いたコンポーネントの icon は、データの側で埋め込む
     for (const comp of r.spec.components)
-      if (comp.icon && !comp.icon.startsWith("data:"))
+      if (comp.icon && !comp.icon.startsWith("data:") && !spec.components.some((d) => d.id === comp.id && d.icon === comp.icon))
         warnings.push({
           path: `文書 ${b.line} 行目`,
-          message: `その場で書いた構成図のコンポーネント ${comp.id} の icon(${comp.icon})は HTML に埋め込めません(書き出した HTML やアーティファクトでは画像が出ません)。画像のアイコンを使うなら、コンポーネントをデータの JSON の components に書いて \`\`\`devview <id> で置くか、service を書いて devview icons のアイコンで描いてください`,
+          message: `その場で書いた${r.label}のコンポーネント ${comp.id} の icon(${comp.icon})は HTML に埋め込めません(書き出した HTML やアーティファクトでは画像が出ません)。画像のアイコンを使うなら、コンポーネントをデータの JSON の components に書いて \`\`\`devview <id> で置くか、service を書いて devview icons のアイコンで描いてください`,
         })
   }
 }

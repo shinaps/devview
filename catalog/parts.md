@@ -16,7 +16,7 @@
 
 | キー | 名前 | 書き方 | 向くこと |
 |---|---|---|---|
-| `flow` | 手順図 | データの `flows` と `devview F-n`、書けること: 分岐(`when`・`end`)・時刻(`timer`)・並列(`parallel`)・長い流れ | コンポーネントどうしのやりとりを、番号順にたどらせ再生でも見せます。 |
+| `flow` | 手順図 | データか囲みの JSON の `flows` と `devview F-n`、書けること: 分岐(`when`・`end`)・時刻(`timer`)・並列(`parallel`)・長い流れ | コンポーネントどうしのやりとりを、番号順にたどらせ再生でも見せます。 |
 | `stage-views` | 段階の図 | 手順・コンポーネントの `attach: "V-n"`(段階表・ガントチャートの行は `attach V-n`)とデータの `views` | 段階ごとのテーブルや構成の形の変わり方を、行に添えて順に見せます。 |
 | `story` | ストーリー | データの `stories` と `devview US-n` | 誰が何をなぜしたいかと受け入れ条件を、手順図と一緒に見せます。 |
 | `journey` | ユーザージャーニー | `journey` の囲み | 段階ごとの利用者の行動と、満足度の上がり下がりを見せます。 |
@@ -1716,6 +1716,7 @@ tRPC・GraphQL・gRPC のような手続き名で呼ぶ API は、`method` に `
 | 並列 | 続けて書いた手順に `parallel: true` | 同じ番号の枝(②-1・②-2)。次の手順が合流 |
 | 長い流れ | 書き方は同じ(8手順以上) | 続きの手順図に区切り、番号は通し |
 | 新規・変更・削除 | 手順の `change` | ラベルの後ろのピル |
+| その場の図 | `devview` の囲みの中に components と flows の JSON(participants はデータのコンポーネントも使える) | データの手順図と同じ図 |
 
 ````select 手順図
 --- 基本
@@ -1740,6 +1741,23 @@ tRPC・GraphQL・gRPC のような手続き名で呼ぶ API は、`method` に `
 
 --- 長い流れ
 ```devview F-9
+```
+
+--- その場の図
+```devview
+{
+  "components": [
+    {"id": "mail", "name": "メール送信", "kind": "external", "tech": "SendGrid"}
+  ],
+  "flows": [
+    {"id": "F-20", "title": "登録の知らせ", "participants": ["web", "api", "db", "mail"], "steps": [
+      {"from": "web", "to": "api", "label": "写真を登録する"},
+      {"from": "api", "to": "db", "label": "行を書く"},
+      {"from": "api", "to": "mail", "label": "登録を知らせる", "type": "async", "must": true, "say": "知らせは送れなくても登録は済ませます。"},
+      {"from": "api", "to": "web", "label": "登録済みを返す", "type": "return"}
+    ]}
+  ]
+}
 ```
 ````
 
@@ -1810,6 +1828,28 @@ tRPC・GraphQL・gRPC のような手続き名で呼ぶ API は、`method` に `
 ```devview F-9
 ```
 ````
+
+#### その場の図
+
+データの JSON を作らずに、文書の中で手順図を書けます。`devview` の囲みの中に `flows`(書き方はデータの `flows` と同じ)と、`participants` が指すコンポーネントの `components` を JSON で書きます。囲みにないコンポーネントはデータの `components` から引くので、データの構成図に描いた箱の流れも、データに `flows` を足さずに書けます(囲みとデータの両方にあれば囲みのものを使います)。`flows` のある囲みは手順図だけを描き、`components` は名前・種類の定義として使います(同じ箱の構成図と手順図が1つの囲みから2枚出ると、どちらが何を伝える図か迷うため。構成図も見せたいなら別の囲みに書きます)。縮図・大きく見る・画像・HTML への保存・続きのページは、データの手順図と同じです。手順図の ID はデータの ID・ほかの囲みの手順図の ID と重ねられず、`participants` が囲みにもデータにもなければ check が誤りにします。囲みの `` ```devview `` の後ろに手順図の ID を書くと、その手順図だけを描きます。その場の手順図は文の `[[F-n]]` のチップでは指せず、手順の `story` でストーリーにも結べません(チップの名前と移る先、ストーリーと手順図の組はデータから引くため)。
+
+`````markdown
+```devview
+{
+  "components": [
+    {"id": "mail", "name": "メール送信", "kind": "external", "tech": "SendGrid"}
+  ],
+  "flows": [
+    {"id": "F-20", "title": "登録の知らせ", "participants": ["web", "api", "db", "mail"], "steps": [
+      {"from": "web", "to": "api", "label": "写真を登録する"},
+      {"from": "api", "to": "db", "label": "行を書く"},
+      {"from": "api", "to": "mail", "label": "登録を知らせる", "type": "async", "must": true, "say": "知らせは送れなくても登録は済ませます。"},
+      {"from": "api", "to": "web", "label": "登録済みを返す", "type": "return"}
+    ]}
+  ]
+}
+```
+`````
 
 ````markdown
 ```devview US-1
