@@ -17,7 +17,7 @@
 
 ### よくある迷い
 
-- 外部の SaaS(メール配信など)で `service` の一覧にないものは、コンポーネントに `kind: "external"` と、`tech` にサービスの名前を書く。
+- 外部の SaaS(メール配信など)で `service` の一覧(`data-sections.md` の「値の一覧」)にないものは、コンポーネントに `kind: "external"` と、`tech` にサービスの名前を書く。
 - 要素を指す欄(`decisions`・`impacts`・`questions`・`review.focus` の対象)には、どれも要素の ID か `テーブル名.列名` を書ける。新規の列も、データに書いてあれば指せる。
 
 ### セクションの決まり
@@ -25,7 +25,7 @@
 - コンポーネント・ゾーンの `id`、テーブル・バケットの `name`、ストーリー・手順図・API・判断・影響・未決事項の `id` は1つの名前空間で、重ねられない(文の中の `[[orders]]` がどれか決まらないため)。コンポーネント `orders` とテーブル `orders` は並べられないので、コンポーネントを `orders-api`・`orders-db` のように役割で分ける。
 - ストレージ・DB・キューなどのリソースは1つずつコンポーネントにする。
 - 自前の Kafka は `kind: "stream"`・`service: "kafka"`(マネージドなら `service` に `aws/msk`・`gcp/managed-kafka`)。IdP は `idp`、監視・ログ・ダッシュボードは `monitor`。
-- クラウドのリソースや外部のサービス・ソフトウェアには `service`(早見表の一覧から)を書く。一覧にないサービスは `tech` に名前だけ書く。アイコンは `icon` に書かない。利用者が `devview icons` で取得してあれば、`service`(ゾーンは `service` か `provider`)から自動で出る。Azure の取得には規約への同意が要るので、エージェントは `--accept azure` を付けず、利用者に任せる。
+- クラウドのリソースや外部のサービス・ソフトウェアには `service`(`data-sections.md` の「値の一覧」から)を書く。一覧にないサービスは `tech` に名前だけ書く。アイコンは `icon` に書かない。利用者が `devview icons` で取得してあれば、`service`(ゾーンは `service` か `provider`)から自動で出る。Azure の取得には規約への同意が要るので、エージェントは `--accept azure` を付けず、利用者に任せる。
 - アイコンは 公式 → アイコン集のロゴ → 種類のアイコン の順に出る。公式アイコンのないもの(Cloudflare・Kafka・Datadog など)は、`devview icons` が Iconify のアイコン集(logos・simple-icons)を npm から取得して描く。devview には同梱しない。Cloudflare は固有のロゴのある Workers・Pages だけロゴで、R2・D1・KV・Queues などは種類のアイコンになる(`kind` を合わせて書く)。
 
 ### イベント
