@@ -3372,9 +3372,18 @@ const checkLayout = async (shared) => {
     const row = given.querySelector("tbody tr")
     const [, shot, text] = row.querySelectorAll("td")
     const img = shot.querySelector("img")?.getBoundingClientRect()
+    // 左に寄せた画像の左の空きは、セルの左の余白(px-3 の 12px)と画像の枠(1px)だけ
     if (!img || Math.abs(img.left - shot.getBoundingClientRect().left - 13) > 2) out.push(":--- を書いた画像の列が左に寄らない")
     if (getComputedStyle(text).textAlign !== "center" || getComputedStyle(given.querySelectorAll("th")[2]).textAlign !== "center") out.push(":---: を書いた列が中央に揃わない")
     if (img && getComputedStyle(row.querySelector("td")).verticalAlign !== "middle") out.push("画像のある行の、行の頭のセルが縦の中央に揃わない")
+    // 揃えを指定しない表は今までどおり: 数の列は右、文の列は左(start)、文だけの行は上に揃う
+    const plain = [...document.querySelectorAll("main article [data-table]")].find((t) => t.querySelector("th")?.textContent === "値")
+    const cells = plain?.querySelector("tbody tr")?.querySelectorAll("td")
+    if (!cells) out.push("揃えを指定しない比較表(値・意味・しきい値)が見つからない")
+    else {
+      const [, mean, limit] = [...cells].map((c) => getComputedStyle(c))
+      if (limit.textAlign !== "right" || ["center", "right"].includes(mean.textAlign) || mean.verticalAlign !== "top") out.push(`揃えを指定しない表の揃えが変わった(しきい値 ${limit.textAlign}・意味 ${mean.textAlign} ${mean.verticalAlign})`)
+    }
     return out
   })
   failures.push(...cellImages.map((f) => `[表の画像] ${f}`))
