@@ -1,3 +1,4 @@
+import { hasKey } from "./basics.ts"
 /**
  * 時間とレーンの図(```gantt・```journey・```gitgraph)の読み方と確かめ。
  * どれも1行に1つ、`|` で区切る(```timeline・```chart と同じ流儀)。まとまりの行は Mermaid と同じ `section 名前`。
@@ -84,7 +85,8 @@ export function parseGantt(body: string[]): Gantt {
     if (!l) return
     const sec = SECTION.exec(l)
     if (sec) return void (section = sec[1].trim())
-    const today = /^(?:today|今日)\s*\|?\s*(.+)$/i.exec(l)
+    // 語の後ろに | か空白を要る(「今日のデプロイ | …」のような作業の名前を今日の行に読まない)
+    const today = /^(?:today|今日)(?:\s*\|\s*|\s+)(.+)$/i.exec(l)
     if (today) {
       g.today = today[1].trim()
       g.todayK = k
@@ -95,7 +97,9 @@ export function parseGantt(body: string[]): Gantt {
     const [name = "", start = "", end = "", assignee = "", status = ""] = cells
     if (!name || !start) return void g.bad.push(k)
     const after = /^after\s+(.+)$/i.exec(start)
-    const st = GANTT_STATUS[status.toLowerCase()] ?? GANTT_STATUS[status]
+    // 書き手の語で引くので、toString など Object の持ち物を状態に読まないよう、表に書いた語だけを見る
+    const word = [status.toLowerCase(), status].find((w) => hasKey(GANTT_STATUS, w))
+    const st = word === undefined ? undefined : GANTT_STATUS[word]
     g.tasks.push({
       name,
       section,
@@ -336,12 +340,12 @@ export type LaneBlock =
   | { type: "journey"; journey: Journey; unknown: string[]; line: number }
   | { type: "gitgraph"; git: GitGraph; unknown: string[]; line: number }
 
-/** 囲みの言語が時間とレーンの図なら、そのブロック。違えば undefined */
-export function parseLane(lang: string, body: string[], words: string[], line: number): LaneBlock | undefined {
+/** 時間とレーンの図の囲みのブロック(言語は LANE_TYPES のどれか) */
+export function parseLane(lang: (typeof LANE_TYPES)[number], body: string[], words: string[], line: number): LaneBlock {
   const unknown = words
   if (lang === "gantt") return { type: "gantt", gantt: parseGantt(body), unknown, line }
   if (lang === "journey") return { type: "journey", journey: parseJourney(body), unknown, line }
-  if (lang === "gitgraph") return { type: "gitgraph", git: parseGitGraph(body), unknown, line }
+  return { type: "gitgraph", git: parseGitGraph(body), unknown, line }
 }
 
 /**
@@ -356,3 +360,4 @@ export function laneAttachments(b: LaneBlock): { group: string; path: string; at
 /** 時間とレーンの図の囲みの言語 */
 export const LANE_TYPES = ["gantt", "journey", "gitgraph"] as const
 export const isLane = (b: { type: string }): b is LaneBlock => (LANE_TYPES as readonly string[]).includes(b.type)
+export const isLaneLang = (lang: string): lang is (typeof LANE_TYPES)[number] => (LANE_TYPES as readonly string[]).includes(lang)

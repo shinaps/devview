@@ -10,7 +10,11 @@ type Def = { type: string; innerType?: Any; element?: Any; shape?: Record<string
 const def = (s: Any) => (s as unknown as { def: Def }).def
 const docOf = (s: Any): string | undefined => (s as unknown as { meta(): { doc?: string } | undefined }).meta()?.doc
 
-/** optional・default・lazy・pipe を外した中身と、途中で付いた説明 */
+/**
+ * optional・default・lazy・pipe を外した中身と、途中で付いた説明。
+ * pipe は、in が transform(z.preprocess の前処理)なら out をたどる。前処理は値を書き換えるだけで形を持たないので、
+ * in をたどると書ける形も仮の値も分からず、誤りを仮の値で埋められない(要素ごと外れ、別の所に偽の参照切れが出る)
+ */
 function unwrap(s: Any): { inner: Any; required: boolean; doc?: string } {
   let required = true
   let doc = docOf(s)
@@ -20,7 +24,7 @@ function unwrap(s: Any): { inner: Any; required: boolean; doc?: string } {
       required &&= d.type === "nullable"
       s = d.innerType!
     } else if (d.type === "lazy") s = d.getter!()
-    else if (d.type === "pipe") s = d.in!
+    else if (d.type === "pipe") s = def(d.in!).type === "transform" ? d.out! : d.in!
     else break
     doc ??= docOf(s)
   }
@@ -97,6 +101,7 @@ export function issueText(root: Any, raw: unknown, i: ZIssue): string {
       if (v === undefined) return `${name} がありません。${want ?? i.expected}で書いてください`
       return `${name} に${typeName(v)}が書かれています。${want ?? i.expected}で書いてください`
     case "invalid_value":
+      if (v === undefined) return `${name} がありません。書けるのは ${i.values.map((x) => JSON.stringify(x)).join(" / ")}`
       return `${name} の ${JSON.stringify(v)} は書けません。書けるのは ${i.values.map((x) => JSON.stringify(x)).join(" / ")}`
     case "too_small":
       if (i.origin === "string") return `${name} が空です。${want ?? "文字列"}で書いてください`
