@@ -10,6 +10,7 @@ import { grammarsFor, langsFor } from "./highlight.js"
 import { downloadIcons, iconCache, iconsFor, specComponents } from "./icons.js"
 import { formatOf, image, isFormat, isOrient, listLines, REPO, writeOut, type ImageFormat, type ImageOpts, type Listed, type Written } from "./image.js"
 import { embedImages, type DocImage } from "./embed-images.js"
+import { outline, outlineLines } from "./doctor.js"
 
 const here = dirname(fileURLToPath(import.meta.url))
 const VIEWER_DIST = resolve(here, "../../viewer/dist")
@@ -737,6 +738,37 @@ async function images(file: string, o: Omit<ImageOpts, "log" | "warn" | "wrote" 
   }
 }
 
+/* ---------- doctor ---------- */
+/**
+ * 診る側(devview-doctor のスキル)の手助けに、1つの文書の節ごとの部品・地の文の字数・同じ部品の続き・check の結果を出す。
+ * 出すのは機械で取れる事実だけで、部品が合うかの判断は診る側がする(判断を出すと、診る側がそれを答えにして読まなくなる)
+ */
+function doctor(file: string | undefined, json: boolean): number {
+  if (!file || !existsSync(file) || !statSync(file).isFile()) {
+    notFound(file ?? "(なし)", "(doctor には文書(.md)かデータ(.json)のファイルを1つ渡してください)")
+    return 1
+  }
+  const v = load(resolve(file))
+  if (!v.spec) {
+    console.log(`${c.red}✗${c.reset} ${file}`)
+    report(v, console.log)
+    return 1
+  }
+  const docs = [v.spec.doc ?? "", ...(v.spec.pages ?? []).map((p) => p.doc)]
+  const prose = docs.reduce((n, d) => n + docBodyProse(d), 0)
+  const whole = docs.reduce((n, d) => n + docProse(d), 0)
+  const o = outline(v.spec)
+  if (json) {
+    console.log(JSON.stringify({ file: basename(v.file), prose, whole, ...o, errors: v.errors, warnings: v.warnings }, null, 2))
+    return 0
+  }
+  console.log(`${v.spec.feature.title}(${basename(v.file)}${docs.length > 1 ? ` ほか ${docs.length - 1} ページ` : ""})  地の文 ${prose}字・全体 ${whole}字`)
+  for (const l of outlineLines(o)) console.log(l)
+  console.log(`check: error ${v.errors.length}・warn ${v.warnings.length}`)
+  report(v, console.log)
+  return 0
+}
+
 /* ---------- main ---------- */
 const [cmd, ...args] = process.argv.slice(2)
 /** 値を取る引数(-o out など)。値がない・次が別の引数(- で始まる)なら、黙って既定値にせず止める */
@@ -777,6 +809,8 @@ const help = `devview <command>
   image の共通: -o を省くと、OS の一時フォルダの devview-images/<id>/ に書く(文書のフォルダやリポジトリには書かない)。
                            --format png|webp で形式を選ぶ(既定 webp。-o の拡張子と同じ意味で、食い違えば止める)。
                            --json で書いたファイルごとの {path(絶対パス), bytes, contentType, width, height, title, alt, name} を配列で出す
+  doctor <file> [--json]   文書を診る側のための事実の一覧(節ごとの見出し・部品のキーと行・地の文の字数、
+                           部品の数、同じ部品の続き、check の error と warn)を出す。判断は出さない
   icons [--accept azure]   クラウドの公式アイコンを各社の配布元から、公式のないサービスのロゴを
                            Iconify のアイコン集(npm)から取得する(service から自動で出る)。
                            配布ページで同意を求める提供元は、規約を読んで同意したときだけ --accept で取る
@@ -840,6 +874,10 @@ switch (cmd) {
       process.exit(1)
     }
     process.exit(await images(args[0], { target: args[1], out, all, page: pageOpt, section, dark, orient, list, format: format as ImageFormat | undefined }, json))
+  }
+  case "doctor": {
+    const json = args.includes("--json")
+    process.exit(doctor(args.find((a) => a !== "--json"), json))
   }
   case "icons":
     process.exit(await downloadIcons((flag("--accept", "azure") ?? "").split(",").filter(Boolean), console.log, (s) => console.warn(`${c.yellow}${s}${c.reset}`)))

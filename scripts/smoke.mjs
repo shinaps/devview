@@ -368,6 +368,24 @@ const prep = Promise.all([
     const out = await cli("check", f)
     if (!out.includes("地の文 5字・全体 31字(上限 2500)")) failures.push(`[check] 成功の行に地の文と全体の字数が出ない(${out.trim()})`)
   })(),
+  // doctor: 診る側のための事実の一覧。節ごとの見出しと部品のキー・行・地の文の字数、地の文を挟んでも続く同じ部品、check の結果を出す
+  (async () => {
+    const f = join(dir, "doctor.md")
+    writeFileSync(f, "# 題\n\n結論です。\n\n## 流れ\n\n```states\nA -> B: x\n```\n\nあいだの文。\n\n```states\nB -> C: y\n```\n\n## 数\n\n| a | b |\n|---|---|\n| 1 | 2 |\n")
+    const out = (await cli("doctor", f)).replace(/\x1b\[\d+m/g, "")
+    for (const x of ["部品の数: states 2・md-table 1", "同じ部品の続き: states ×2(7・13 行目)", "## 流れ  5行目  地の文 6字", "    states  7行目  遷移 1", "    md-table  19行目  1行", "check: error 0・warn 0"])
+      if (!out.includes(x)) failures.push(`[doctor] 「${x}」が出ない(${out.trim().slice(0, 300)})`)
+    const json = JSON.parse(await cli("doctor", f, "--json"))
+    if (json.runs?.[0]?.key !== "states" || json.runs[0].count !== 2) failures.push(`[doctor] --json に同じ部品の続きが出ない(${JSON.stringify(json.runs)})`)
+  })(),
+  // スキルのフォルダはどれも install.sh がユーザーのスキルにリンクする(足したスキルがほかのリポジトリで使えないままにならない)。
+  // devview-doctor の手引き・カタログは devview のフォルダへのリンクで読むので、リンク先があることも見る
+  (async () => {
+    const install = readFileSync(join(root, "scripts/install.sh"), "utf8")
+    for (const name of readdirSync(join(root, ".claude/skills")))
+      if (!install.includes(`link .claude/skills/${name} "$skills_dir/${name}"`)) failures.push(`[install] scripts/install.sh が .claude/skills/${name} をリンクしない`)
+    for (const f of ["devview.md", "catalog.md"]) if (!existsSync(join(root, ".claude/skills/devview-doctor", f))) failures.push(`[install] .claude/skills/devview-doctor/${f} のリンク先がない`)
+  })(),
   // データの feature.title が文書の「# 題」を置き換えるときは知らせる。題の行を外しても、check の行の番号は .md の行の番号のまま
   (async () => {
     writeFileSync(join(dir, "titled.json"), JSON.stringify({ feature: { id: "titled", title: "データの題" } }))
