@@ -59,12 +59,14 @@ export async function linkIconUnitChecks(failures, dir) {
   // 文書とデータのリンクから、https のホストだけを集める(画像と、画像を包んだリンクは入れない)
   const v = validate({
     feature: { id: "x", title: "x" },
-    doc: "# x\n\n[a](https://a.example/p?q=1) [b](http://b.example/) [c](https://c.example:8443/x)\n\n![画面](shot.png)\n\n[![画面](shot.png)](https://d.example/)",
+    doc: "# x\n\n[a](https://a.example/p?q=1) [b](http://b.example/) [c](https://c.example:8443/x)\n\n![画面](shot.png)\n\n[![画面](shot.png)](https://d.example/)\n\n```timeline\n09:12 [f](https://f.example/) を見た\n```\n\n````select 見る所\n--- 一つ目\n[g](https://g.example/)\n````\n\n```md\n[h](https://h.example/) はコードの中\n```",
     decisions: [{ id: "D-1", title: "決め", why: "[e](https://e.example/z) を読んだ" }],
   })
   const hosts = v.spec ? linkHosts([v.spec]) : []
   const want = ["a.example", "c.example:8443"]
   if (!want.every((h) => hosts.includes(h)) || hosts.includes("b.example") || hosts.includes("d.example")) fail(`集めるホストが違う(${hosts.join(" ")})`)
+  if (!hosts.includes("f.example") || !hosts.includes("g.example")) fail(`図の部品(タイムライン)・選んで見るの中のリンクのホストを集めない(${hosts.join(" ")})`)
+  if (hosts.includes("h.example")) fail("コードの囲みの中のリンクのホストまで集める")
   if (!hosts.includes("e.example")) fail(`データの文のリンクのホストを集めない(${hosts.join(" ")})`)
 
   // head の <link rel="icon">(暗い背景用は外す)、なければ /favicon.ico。中身は頭のバイトで見分ける

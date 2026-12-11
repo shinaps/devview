@@ -4,7 +4,7 @@ import { request } from "node:https"
 import { BlockList, isIP, type LookupFunction } from "node:net"
 import { homedir } from "node:os"
 import { join } from "node:path"
-import { docLinks, pagesBlocks, type Spec } from "@shinaps/devview-schema"
+import { allBlocks, docLinks, specBlocks, type Spec } from "@shinaps/devview-schema"
 
 /*
  * 外へのリンクの前に出すサイトのアイコン(favicon)。
@@ -37,24 +37,32 @@ export const linkIconsOff = (args: string[]) => args.includes("--no-link-icons")
 
 const LINK = /(?<!!)\[(?!!)[^\]]+\]\((https:\/\/[^)\s]+)\)/g
 
-/** 文字列の値を全部たどる(データの文はビューアの Prose が文書と同じ行の書き方で描き、リンクも外へのリンクになる) */
+/**
+ * 文字列の値を全部たどる(データの文や図の部品の文は、ビューアが文書と同じ行の書き方で描き、リンクも外へのリンクになる)。
+ * 差分(diff)はコードとして描きリンクにしないので見ない(.md の差分のリンクのアイコンまで取りに行かない)
+ */
 function strings(x: unknown, out: string[]) {
   if (typeof x === "string") out.push(x)
   else if (Array.isArray(x)) for (const v of x) strings(v, out)
-  else if (x && typeof x === "object") for (const v of Object.values(x)) strings(v, out)
+  else if (x && typeof x === "object") for (const [k, v] of Object.entries(x)) if (k !== "diff") strings(v, out)
 }
 
 /**
  * 文書とデータに書いた https の外へのリンクのホスト(ビューアの外へのリンクと同じく URL の host で、ポートも含む)。
- * 文書は check と同じ見分け方(docLinks。画像と、画像を包んだリンクは入れない。ビューアもそれらを外へのリンクにしない)
+ * 文書の地の文は check と同じ見分け方(docLinks。画像と、画像を包んだリンクは入れない。ビューアもそれらを外へのリンクにしない)。
+ * 図の部品(タイムライン・注釈など)の文はその中の文字列から探す。コードの囲みと差分はリンクにしないので見ない。
+ * 前後の比較・選んで見る・レビューへの対応は、中のブロックを allBlocks が別に返すので、囲み自体は見ない
  */
 export function linkHosts(specs: Spec[]): string[] {
   const hrefs: string[] = []
   for (const spec of specs) {
-    for (const l of pagesBlocks(spec).flatMap(docLinks)) hrefs.push(l.href)
     const { doc: _doc, pages: _pages, ...data } = spec
     const texts: string[] = []
     strings(data, texts)
+    for (const b of allBlocks(specBlocks(spec))) {
+      if (b.type === "md") hrefs.push(...docLinks([b]).map((l) => l.href))
+      else if (!["code", "diff", "compare", "select", "replies"].includes(b.type)) strings(b, texts)
+    }
     for (const t of texts) for (const m of t.matchAll(LINK)) hrefs.push(m[1])
   }
   const hosts = new Set<string>()
@@ -303,7 +311,6 @@ export async function linkIcons(hosts: string[], opts: { get?: Get; dir?: string
         left = []
         ok()
       }, opts.totalMs ?? TOTAL_MS)
-      timer.unref()
     }),
   ])
   clearTimeout(timer)
