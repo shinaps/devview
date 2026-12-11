@@ -1,4 +1,4 @@
-import { allBlocks, CHANGE_LABEL, elements, parseDoc, specCodes, type Bucket, type CodeRef, type Component, type Decision, type ElementKind, type Endpoint, type Flow, type Impact, type Question, type ReviewItem, type Spec, type Story, type Table, type Validation, SERVICES } from "@shinaps/devview-schema"
+import { allBlocks, CHANGE_LABEL, docPages, drillPages, elements, pageOrder, pagePlacements, specBlocks, specCodes, type Bucket, type DocPage, type CodeRef, type Component, type Decision, type ElementKind, type Endpoint, type Flow, type Impact, type Question, type ReviewItem, type Spec, type Story, type Table, type Validation, SERVICES } from "@shinaps/devview-schema"
 import { compIcon } from "./cloudIcons"
 
 export { CHANGE_LABEL }
@@ -65,6 +65,14 @@ export interface Model {
   file?: string
   /** 文書の画像(文書に書いたパス → CLI が埋め込んだ data URI と本文の大きさ)。ここにない画像は描かない(外のファイルを読まない) */
   images: Record<string, DocImage>
+  /** 文書のページ。最初のページ(id は "")から、リンクと降りる印をたどった順 */
+  pages: DocPage[]
+  /** いま描いているページの id(最初のページは "")。spec.doc はこのページの文書 */
+  page: string
+  /** 要素の ID → それを置いた(図に描いた)最初のページ。チップ・リンク・検索で、ほかのページの要素へ移るのに使う */
+  placements: Map<string, string>
+  /** 親のコンポーネントの ID → その中身の図(```devview <親>)を置いたページ。構成図の親の箱の「降りる」印の行き先 */
+  drills: Map<string, string>
 }
 
 /** 埋め込んだ画像。w・h は本文に描く大きさ(CSS の px。Retina の2倍の画像は半分) */
@@ -171,7 +179,7 @@ export function buildModel(given: Spec, file?: string, images: Record<string, Do
     impacts: byId(spec.impacts),
     impactsFor: (id) => [...(impactsBy.get(id) ?? [])],
     columns,
-    stateColumns: new Set(allBlocks(parseDoc(spec.doc ?? "")).flatMap((b) => (b.type === "states" && b.column ? [b.column] : []))),
+    stateColumns: new Set(allBlocks(specBlocks(spec)).flatMap((b) => (b.type === "states" && b.column ? [b.column] : []))),
     questions: byId(spec.questions),
     zones: byId(spec.zones),
     raw,
@@ -185,7 +193,34 @@ export function buildModel(given: Spec, file?: string, images: Record<string, Do
       .reduce((m, c) => (m.get(codeKey(c))?.diff ? m : m.set(codeKey(c), c)), new Map<string, CodeRef>()),
     file,
     images,
+    ...pageParts(spec),
   }
+}
+
+/** ページの並び・要素を置いたページ・降りる先。ページのない文書では最初のページだけ */
+function pageParts(spec: Spec): Pick<Model, "pages" | "page" | "placements" | "drills"> {
+  const all = docPages(spec)
+  const order = all.length > 1 ? pageOrder(spec).order : [""]
+  const placements = new Map<string, string>()
+  if (all.length > 1)
+    // 同じページの中は、カードを先に(コンポーネントは全体の図にも中身の図にも描かれるので、カードのあるページを優先しない)
+    for (const x of pagePlacements(spec)) for (const id of [...x.placed, ...x.drawn]) if (!placements.has(id)) placements.set(id, x.page)
+  return { pages: order.map((id) => all.find((p) => p.id === id)!), page: "", placements, drills: drillPages(spec) }
+}
+
+/**
+ * そのページを描くときの中身。spec.doc をそのページの文書にする(本文・目次・検索の見出しはどれも spec.doc を読む)。
+ * 要素・データ・ページの並びは文書全体のまま。同じページには同じ中身を返す(図の配置を使い回せるように)
+ */
+const pageViews = new WeakMap<Model, Map<string, Model>>()
+export function pageModel(m: Model, page: string): Model {
+  const p = m.pages.find((x) => x.id === page)
+  if (!p || !page) return m
+  const views = pageViews.get(m) ?? new Map<string, Model>()
+  pageViews.set(m, views)
+  let v = views.get(page)
+  if (!v) views.set(page, (v = { ...m, spec: { ...m.spec, doc: p.doc }, page }))
+  return v
 }
 
 /** "components.2.zone" のような検証パスから要素IDを引く */

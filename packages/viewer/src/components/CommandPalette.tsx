@@ -12,6 +12,7 @@ import { copyText } from "../lib/clipboard"
 import { arrive, land, mark } from "../lib/land"
 import { pushPlace } from "../lib/nav"
 import { openView } from "./ViewModal"
+import { otherPages } from "../lib/pages"
 
 /** 要素のデータに書いた文字すべて(手順のラベル・説明、項目の名前・説明、列名など)。名前だけで引くと、文書に出ている文で探して「見つかりません」になる */
 function texts(v: unknown, out: string[] = []): string[] {
@@ -74,6 +75,18 @@ function docTexts(name: (id: string) => string | undefined, isRef: (id: string) 
   }
   const heads = [...root.querySelectorAll<HTMLElement>("[data-heading]")]
   return [...out].map(([el, text]) => ({ el, text, where: whereOf(el, heads, name) }))
+}
+
+const NO_PAGES = { heads: [], texts: [] }
+
+/** ほかのページの候補に添える、そのページの名前(右端に小さく) */
+function PageName({ title }: { title?: string }) {
+  if (!title) return null
+  return (
+    <span data-hit-page className="ml-auto flex-none pl-2 text-xs text-muted-foreground">
+      {title}
+    </span>
+  )
 }
 
 /** 検索に出す種類と並び(ゾーンは出さない)。コンポーネントは種類ごとのアイコンで出す */
@@ -162,15 +175,18 @@ function focusAt(el: HTMLElement) {
  */
 export function CommandPalette({ open, onOpenChange, returnTo }: { open: boolean; onOpenChange: (o: boolean) => void; returnTo?: { current: Element | null } }) {
   const { model } = useSpecData()
-  const { go } = useUI()
+  const { go, openPage } = useUI()
   const heads = outline(model)
+  // ほかのページの見出しと文(ページの名前を添えて出す)。ほかのページに置いた要素は go がそのページへ移ってから着く
+  const others = open ? otherPages(model, (id) => refName(model, id)) : NO_PAGES
   // 移れるのは文書に部品がある要素だけ(go は文書の中の部品へ送るので、部品のない要素を出すと押しても何も起きない)。開くたびに文書から拾い直す
   const placed = useMemo(() => (open ? new Set([...document.querySelectorAll("main [data-ref]")].map((e) => e.getAttribute("data-ref"))) : new Set<string | null>()), [open])
+  const pageOf = (id: string) => (placed.has(id) ? undefined : model.pages.find((p) => p.id === model.placements.get(id)))
   const groups = (Object.keys(KIND_ICON2) as RefKind[]).map((kind) => ({
     kind,
     label: KIND[kind].label,
     // 図(view)は文書に置かず段階に添付して見せるので、置いた所の有無で絞らない(選ぶとモーダルで開く)
-    items: [...model.refs.values()].filter((r) => r.kind === kind && (kind === "view" || placed.has(r.id))),
+    items: [...model.refs.values()].filter((r) => r.kind === kind && (kind === "view" || placed.has(r.id) || model.placements.has(r.id))),
   }))
   const body = useMemo(() => (open ? docTexts((id) => refName(model, id), (id) => model.refs.has(id)) : []), [open, model])
   // Enter で移った先(閉じたあとにフォーカスを移す)。Esc や外を押して閉じたときは null のまま
@@ -179,10 +195,17 @@ export function CommandPalette({ open, onOpenChange, returnTo }: { open: boolean
   const needle = q.trim().toLowerCase()
   // 候補の値は本文の中の位置で決める(打つたびに並びが変わっても、同じ値の候補の文字が変わらないように。cmdk は値ごとに最初の文字を覚える)
   const hits = needle ? body.map((b, i) => ({ ...b, i })).filter((b) => b.text.toLowerCase().includes(needle)).slice(0, MAX_TEXT) : []
+  const pageHits = needle ? others.texts.map((b, i) => ({ ...b, i })).filter((b) => b.text.toLowerCase().includes(needle)).slice(0, Math.max(0, MAX_TEXT - hits.length)) : []
   const run = (value: string) => {
     dest.current = null
     onOpenChange(false)
     setQ("")
+    if (value.startsWith("page:")) {
+      const [kind, i] = value.slice(5).split(":")
+      const x = (kind === "head" ? others.heads : others.texts)[Number(i)]
+      if (x) openPage(x.page, x.id)
+      return
+    }
     const id = value.slice(4)
     const at = (sel: string) => document.querySelector<HTMLElement>(sel)
     if (value.startsWith("head:")) {
@@ -240,12 +263,19 @@ export function CommandPalette({ open, onOpenChange, returnTo }: { open: boolean
         <CommandInput value={q} onValueChange={setQ} aria-label="検索" placeholder="見出し・コンポーネント・API・本文の文字を検索" />
         <CommandList>
           <CommandEmpty>見つかりません</CommandEmpty>
-          {heads.length > 0 && (
+          {heads.length + others.heads.length > 0 && (
             <CommandGroup heading="見出し">
               {heads.map((h, i) => (
                 <CommandItem key={i} value={`head:${i}`} keywords={[h.text]} onSelect={run}>
                   <Hash strokeWidth={1.75} aria-hidden="true" />
                   <Hi text={h.text} q={q} />
+                </CommandItem>
+              ))}
+              {others.heads.map((h, i) => (
+                <CommandItem key={`p${i}`} value={`page:head:${i}`} keywords={[h.text, h.title]} onSelect={run}>
+                  <Hash strokeWidth={1.75} aria-hidden="true" />
+                  <Hi text={h.text} q={q} />
+                  <PageName title={h.title} />
                 </CommandItem>
               ))}
             </CommandGroup>
@@ -278,13 +308,14 @@ export function CommandPalette({ open, onOpenChange, returnTo }: { open: boolean
                           </span>
                         )}
                       </span>
+                      <PageName title={pageOf(r.id)?.title} />
                     </CommandItem>
                   )
                 })}
               </CommandGroup>
             ) : null,
           )}
-          {hits.length > 0 && (
+          {hits.length + pageHits.length > 0 && (
             <CommandGroup heading="本文">
               {hits.map((h) => (
                 <CommandItem key={h.i} value={`txt:${h.i}`} keywords={[h.text]} onSelect={run} className="h-auto min-h-9 py-1.5">
@@ -292,6 +323,17 @@ export function CommandPalette({ open, onOpenChange, returnTo }: { open: boolean
                   {/* 文は切らずに全部出す(… で切ると、どの文か読み分けられない)。上に所属(節・表の行)を添える */}
                   <span className="grid min-w-0">
                     {h.where && <span data-hit-where className="text-xs text-muted-foreground">{h.where}</span>}
+                    <span data-hit-text className="text-sm">
+                      <Hi text={h.text} q={q} />
+                    </span>
+                  </span>
+                </CommandItem>
+              ))}
+              {pageHits.map((h) => (
+                <CommandItem key={`p${h.i}`} value={`page:text:${h.i}`} keywords={[h.text]} onSelect={run} className="h-auto min-h-9 py-1.5">
+                  <TextSearch strokeWidth={1.75} aria-hidden="true" />
+                  <span className="grid min-w-0">
+                    <span data-hit-where className="text-xs text-muted-foreground">{h.where}</span>
                     <span data-hit-text className="text-sm">
                       <Hi text={h.text} q={q} />
                     </span>

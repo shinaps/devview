@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react"
 import { cn, docScroller } from "@/lib/utils"
 import { storage } from "../lib/storage"
 import { JUMP_EVENT, jumpToHeading } from "../lib/doc"
+import { pageUrl } from "../lib/nav"
 import type { DocHeading } from "@shinaps/devview-schema"
 import { useIssues, useSpecData, useUI } from "../lib/store"
 import { Badge } from "@/components/ui/badge"
@@ -145,11 +146,12 @@ export function Toc({ folded, heads }: { folded?: boolean; heads: DocHeading[] }
   // 目次に載せるのは ### まで(#### より下は細かく、目次が長くなって今どこかを見失う)。#### 以下を読んでいるときは、その上の見出しを光らせる
   const shown = heads.flatMap((h, i) => (h.level <= 3 ? [i] : []))
   const current = shown.findLast((i) => i <= active) ?? shown[0]
-  if (shown.length < 2) return null
-  return (
-    <nav ref={nav} aria-label="目次" className={cn("sticky top-9 hidden max-h-[calc(100dvh-7rem)] self-start overflow-y-auto", !folded && "@min-[1100px]/doc:col-start-2 @min-[1100px]/doc:row-start-1 @min-[1100px]/doc:block")}>
-      {/* 「目次」の字は置かない(右の列の見出しの並びで目次と分かる。読み上げには nav の名前で伝わる) */}
-      <ol>
+  const { model } = useSpecData()
+  const { openPage } = useUI()
+  const paged = model.pages.length > 1
+  if (shown.length < 2 && !paged) return null
+  const list = (
+      <ol className={cn(paged && "mt-0.5 mb-1.5")}>
         {shown.map((i) => heads[i]).map((h, k) => (
           <li key={h.id}>
             <a
@@ -162,6 +164,8 @@ export function Toc({ folded, heads }: { folded?: boolean; heads: DocHeading[] }
               className={cn(
                 "block rounded-md py-1 pr-1 pl-3 text-sm leading-snug text-balance [word-break:auto-phrase] text-muted-foreground hover:text-ink aria-[current]:bg-soft aria-[current]:font-semibold aria-[current]:text-ink focus-visible:-outline-offset-2",
                 h.level === 3 && "pl-6",
+                // ページの木の中では、今のページの見出しをそのページの下に1段下げて並べる
+                paged && (h.level === 3 ? (model.page ? "pl-12" : "pl-9") : model.page ? "pl-9" : "pl-6"),
               )}
               onClick={(e) => {
                 e.preventDefault()
@@ -176,6 +180,40 @@ export function Toc({ folded, heads }: { folded?: boolean; heads: DocHeading[] }
           </li>
         ))}
       </ol>
+  )
+  return (
+    <nav ref={nav} aria-label="目次" className={cn("sticky top-9 hidden max-h-[calc(100dvh-7rem)] self-start overflow-y-auto", !folded && "@min-[1100px]/doc:col-start-2 @min-[1100px]/doc:row-start-1 @min-[1100px]/doc:block")}>
+      {/* 「目次」の字は置かない(右の列の見出しの並びで目次と分かる。読み上げには nav の名前で伝わる) */}
+      {paged ? (
+        // ページの木: 最初のページの下にほかのページ。今のページは太い字で示し、その下に今のページの見出しを並べる。
+        // ページの行はアイコンで見出しの行と見分ける(どちらも押すと移るが、ページは別の画面に替わる)
+        <ol data-page-tree>
+          {model.pages.map((p, k) => (
+            <li key={p.id}>
+              <a
+                href={pageUrl(p.id)}
+                data-page-link={p.id}
+                aria-current={p.id === model.page ? "page" : undefined}
+                onClick={(e) => {
+                  e.preventDefault()
+                  if (e.detail > 0) e.currentTarget.blur()
+                  openPage(p.id)
+                }}
+                className={cn(
+                  "flex items-start gap-1.5 rounded-md py-1 pr-1 pl-3 text-sm leading-snug text-balance [word-break:auto-phrase] text-muted-foreground hover:text-ink aria-[current=page]:font-semibold aria-[current=page]:text-ink focus-visible:-outline-offset-2",
+                  k > 0 && "pl-6",
+                )}
+              >
+                <FileText aria-hidden="true" className="mt-0.75 size-3.5 flex-none" />
+                {p.id ? p.title : model.spec.feature.title}
+              </a>
+              {p.id === model.page && shown.length > 0 && list}
+            </li>
+          ))}
+        </ol>
+      ) : (
+        list
+      )}
     </nav>
   )
 }

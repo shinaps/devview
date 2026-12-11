@@ -33,8 +33,17 @@ type Head = DocHeading
  * 本文の見出しと目次の href は、どちらもここで決めた id を使う(ブロックごとに決めると、別のブロックにある同じ見出しが同じ id になり、目次と本文の行き先がずれる)。
  * 要素の ID(コンポーネントの api・テーブルの photos・レビューの注目点の R-1 など)とは重ねない
  */
-export function outline({ spec, refs }: Pick<Model, "spec" | "refs">): Head[] {
-  return docHeadings(spec, parseDoc(docText(spec)), [...refs.keys(), ...(spec.review?.focus.map((f) => f.id) ?? [])])
+export function outline(model: Pick<Model, "spec" | "refs" | "page" | "pages">): Head[] {
+  const { spec, refs } = model
+  return docHeadings(spec, parseDoc(docText(spec)), [...refs.keys(), ...(spec.review?.focus.map((f) => f.id) ?? [])], assumptionsEnd(model))
+}
+
+/**
+ * 前提の置き場所を書かなかったとき、このページの終わりに前提の節を足すか。足すのは最初のページだけで、ほかのページに ```devview assumptions を置いたら足さない
+ * (check の見出しの確かめと同じ決め方)
+ */
+export function assumptionsEnd({ page, pages }: Pick<Model, "page" | "pages">): boolean {
+  return page === "" && !pages.some((p) => p.id && parseDoc(p.doc).some((b) => b.type === "assumptions"))
 }
 
 /**
