@@ -1127,6 +1127,44 @@ figureSchemaChecks((m) => failures.push(`[量と木の図] ${m}`))
   if (!near.includes("Q-1 の案の数")) fail(`地の文が「約」で丸めて案の数を読み上げるのを check が知らせない(${near})`)
   const calm = proseWarn(chart + "\n目標は 300 万円。200ms の休みで 6 秒。`404 万円` は例。\n| 月 | 月額 |\n|---|---|\n| 11 月 | 404 万円 |\n")
   if (calm) fail(`しきい値・単位の違う数・1桁の整数・コード・表の数まで、地の文の読み上げとして知らせる(${calm})`)
+  // 地の文の段落・箇条書きが、隣の部品(表・指標のカード・手順図)の中身を並べ直したら知らせる。結論の段落が部品の数を1つ引くのは知らせない
+  {
+    const again = (doc, extra) => run(doc, extra).warnings.filter((w) => w.message.includes("と同じ内容を繰り返しています")).map((w) => `${w.path} ${w.message}`).join(" / ")
+    const table = "| アラート | 発火(4週) | 対応した割合 | 判断 |\n|---|---:|---:|---|\n| api-cpu-high | 112 | 3% | 消す |\n| disk-usage-80 | 96 | 4% | 消す |\n| pod-restart | 60 | 0% | 消す |\n| payment-timeout | 4 | 100% | 残す |\n"
+    const listed = again(table + "\n- api-cpu-high は 112 回鳴り、対応したのは 3% なので消す\n- disk-usage-80 は 96 回鳴り、対応は 4% で消す\n- pod-restart は 60 回鳴って 0% なので消す\n- payment-timeout は 4 回で 100% 対応しているので残す\n")
+    if (!listed.includes("文書 8 行目 この箇条書きは直前の表と同じ内容を繰り返しています。表に任せて、表から読み取れない判断・理由だけを書いてください")) fail(`表の行を箇条書きで並べ直したのを check が知らせない(${listed || "知らせない"})`)
+    const stats = "```stats\n1.8s | p95 の応答 | 目標 0.8s | bad\n2.4% | 決済のエラー率 | 平時 0.3% | bad\n1,240 件 | 影響を受けた注文 | 12/01 09:10〜09:55 | bad\n```\n"
+    const said = run(stats + "\np95 の応答は 1.8s で目標の 0.8s を超え、決済のエラー率は 2.4% と平時の 0.3% の8倍、影響を受けた注文は 1,240 件でした。\n").warnings
+    if (!said.some((w) => w.message.startsWith("この段落は直前の指標のカードと同じ内容を繰り返しています"))) fail(`指標のカードの数を段落で読み直したのを check が知らせない(${said.map((w) => w.message).join(" / ") || "知らせない"})`)
+    // 段落ごとの繰り返しを知らせたら、その段落の数ごとの重なり(指標のカード)は重ねて知らせない
+    if (said.length !== 1) fail(`段落ごとの繰り返しに、同じ段落の数の重なりの注意を重ねる(${said.map((w) => w.message).join(" / ")})`)
+    const flow = { flows: [{ id: "F-1", title: "アップロード", participants: ["web", "api"], steps: [{ from: "web", to: "api", label: "URL を頼む", say: "利用者が写真を選ぶと、画面が API にアップロード先の URL を頼む" }, { from: "api", to: "api", label: "署名", say: "API が R2 の鍵で、5分だけ有効な書き込み用の URL に署名する" }, { from: "api", to: "web", label: "URL", say: "署名した URL を画面に返す" }, { from: "web", to: "api", label: "登録", say: "送り終えたら、画面が API に写真の登録を伝える" }] }], components: [{ id: "web", name: "画面" }, { id: "api", name: "API" }] }
+    const steps = again("```devview F-1\n```\n\n1. 利用者が写真を選ぶと、画面が API にアップロード先の URL を頼む\n2. API が R2 の鍵で、5分だけ有効な URL に署名する\n3. 署名した URL を画面に返す\n4. 送り終えたら、画面が API に写真の登録を伝える\n", flow)
+    if (!steps.includes("この箇条書きは直前の手順図と同じ内容を繰り返しています")) fail(`手順図の手順を箇条書きで再掲したのを check が知らせない(${steps || "知らせない"})`)
+    const calm = again("まず api-cpu-high を消します。4週で 112 回鳴るのに、鳴っても誰も手を動かしておらず、当番の夜を削っているいちばんの原因だからです。\n\n" + table + "\n消す3つは、当番の手順書からも外します。payment-timeout は鳴れば必ず対応しているので、しきい値も今のまま残します。\n")
+    if (calm) fail(`結論で表の数を1つ引く段落・表から読めない判断を書いた段落まで、繰り返しとして知らせる(${calm})`)
+    // 手本の文書(examples)・fixtures・部品カタログの地の文では出ない(しきい値はここで誤検知が出ない所に置いた)
+    const corpus = ["examples", "scripts/fixtures"].flatMap((dir) =>
+      readdirSync(join(root, dir))
+        .filter((f) => f.endsWith(".md") && f.split(".").length === 2)
+        .map((f) => {
+          const base = f.slice(0, -3)
+          const json = join(root, dir, base + ".json")
+          const raw = existsSync(json) ? JSON.parse(readFileSync(json, "utf8")) : { feature: { id: base, title: base } }
+          raw.doc = readFileSync(join(root, dir, f), "utf8").replace(/^# .*\n/, "")
+          const pages = readdirSync(join(root, dir)).filter((g) => g.startsWith(base + ".") && g.endsWith(".md") && g !== f).map((g) => ({ id: g.slice(base.length + 1, -3), title: g, doc: readFileSync(join(root, dir, g), "utf8") }))
+          if (pages.length) raw.pages = pages
+          return [`${dir}/${f}`, raw]
+        }),
+    )
+    const shop = JSON.parse(readFileSync(join(root, "examples/cloudflare-upload.json"), "utf8"))
+    shop.data.tables.push(...JSON.parse(readFileSync(join(root, "catalog/shop-tables.json"), "utf8")).tables)
+    corpus.push(["catalog/parts.md", { ...shop, doc: readFileSync(join(root, "catalog/parts.md"), "utf8") }])
+    for (const [name, raw] of corpus) {
+      const hit = validate(raw).warnings.filter((w) => w.message.includes("と同じ内容を繰り返しています"))
+      if (hit.length) fail(`${name} の地の文を、部品の繰り返しとして知らせる(${hit.map((w) => `${w.path} ${w.message}`).join(" / ")})`)
+    }
+  }
   const links = run("## 戻し方 の手順\n\n[戻す](#戻し方の手順) と [ない所](#ない)").warnings.filter((w) => w.message.includes("リンクの行き先"))
   // ビューアが自動で足す「前提」の見出しへのリンクも、ビューアと同じく行き先として認める
   if (run("[前提を見る](#前提)", { assumptions: ["a"] }).warnings.some((w) => w.message.includes("リンクの行き先"))) fail("ビューアが足す「前提」の見出しへのリンクを check が行き先なしとする")

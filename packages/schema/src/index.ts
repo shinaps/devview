@@ -1425,6 +1425,141 @@ export function proseRepeats(spec: Spec, blocks: DocBlock[]): { line: number; va
       })
   return out
 }
+/**
+ * 地の文の段落・箇条書きが、すぐ前か後ろの部品(表・指標のカード・手順図・API・構成図など)の中身を並べ直している所。
+ * 評価(evals の rubric の「部品と地の文の重複」)でいちばん多い減点で、手引きの文だけでは直らなかった。数だけを照らす proseRepeats・statDuplicates では、
+ * 表の行の値を文で列挙する・手順図の手順を箇条書きで再掲するといった、語句ごとの繰り返しを拾えない。
+ * 判定は性質で決める。段落の字のうち隣の部品にもそのまま出る語句(かな以外の字を含む3字以上の連なりか、2字以上の数)の占める割合が REPEAT_SHARE 以上で、
+ * その語句が部品の別々の行(表の行・指標・手順・列・案など)REPEAT_ENTRIES 個以上から来ているとき。
+ * 行の数の下限が「並べ直し」と「要約」を分ける: 結論の段落が判断のカード1枚を言い切り直す・部品の要点の数を1つ引くのは、語句が1〜2行からしか来ない。
+ * かなだけの連なりは「している」のような言い回しで部品の中身ではないので数えない。
+ * しきい値は examples・カタログ(catalog/parts.md)・scripts/fixtures の地の文で1件も出ない所に置いた(過去の評価の出力は残っていない)。
+ * そこでは、要約の段落(判断のカードの言い切り直し・手順図の枝の要約)は割合が 0.73 まであっても語句の来る行は1〜2で、3行以上から来る段落は割合が 0.41 まで。
+ * 表の行の列挙・表の値の段落での読み上げ・指標の読み上げ・手順の再掲(smoke の例)は、割合 0.56〜0.88、行 3〜5。
+ * 部品から読めない判断・理由を書き足した段落は、部品にない字が増えて割合が下がるので出ない
+ */
+const REPEAT_SHARE = 0.5
+const REPEAT_ENTRIES = 3
+/** 段落の長さの下限(字)。「表を見る」のような部品の前の1文は短く、割合が高くても繰り返しではない */
+const REPEAT_MIN = 20
+/** 照らす字: 空白・記号・チップの括弧を外して小文字に(表のセルの `コード` と地の文の地の字の書き分けで外れないように) */
+const repeatNorm = (s: string) => s.replace(/\[\[|\]\]|[`*_|#>~\s、。・,.:;:;!?！？()（）「」『』[\]{}"'“”=+\-→←/\\]/g, "").toLowerCase()
+/** 部品の中の文字(値)を全部つなげたもの。JSON の名前(キー)は読み手に見えないので外す */
+const leafText = (x: unknown): string =>
+  typeof x === "string" ? x : typeof x === "number" ? String(x) : Array.isArray(x) ? x.map(leafText).join("\n") : x && typeof x === "object" ? Object.entries(x).filter(([k]) => k !== "line" && k !== "row").map(([, v]) => leafText(v)).join("\n") : ""
+/**
+ * 部品の行: 部品が並べる要素(表の行・指標・手順・列・案・出来事など)。浅い所(2段まで)にある2つ以上の要素の配列のうち、字のいちばん多いもの
+ * (手順図の参加者より手順、のように中身を持つ方)の要素を行にし、なければ部品全体を1行にする
+ */
+function leafEntries(x: unknown): string[] {
+  const found: string[][] = []
+  const walk = (v: unknown, depth: number) => {
+    if (Array.isArray(v) && v.length > 1) found.push(v.map(leafText))
+    else if (depth < 2 && v && typeof v === "object" && !Array.isArray(v)) for (const w of Object.values(v)) walk(w, depth + 1)
+  }
+  walk(x, 0)
+  const size = (e: string[]) => e.reduce((a, s) => a + s.length, 0)
+  return found.sort((a, b) => size(b) - size(a))[0] ?? [leafText(x)]
+}
+/** データの要素(手順図・API・テーブルなど)の行と、どの部品で描かれるかの名前。ID で引く */
+const REPEAT_KINDS: [string, string][] = [["flows", "手順図"], ["endpoints", "API"], ["components", "構成図"], ["zones", "構成図"], ["tables", "テーブル"], ["questions", "未決事項"], ["decisions", "判断"], ["impacts", "影響のカード"], ["stories", "ストーリー"], ["models", "クラス図"], ["views", "段階の図"], ["focus", "レビューの注目点"]]
+function repeatElements(spec: Spec, ids: string[]): { name: string; entries: string[] } {
+  const lists = (k: string) => ((k === "tables" ? spec.data?.tables : k === "focus" ? spec.review?.focus : (spec as Record<string, unknown>)[k]) ?? []) as { id?: string; name?: string }[]
+  let name = ""
+  const entries: string[] = []
+  for (const [k, label] of REPEAT_KINDS)
+    for (const x of lists(k))
+      if (ids.includes(x.id ?? x.name ?? "") || ids.includes(k)) {
+        name ||= label
+        // 要素の題・説明は1行、要素が並べるもの(手順・列・案)はそれぞれ1行
+        const inner = leafEntries(x)
+        entries.push(...(inner.length > 1 ? inner : [leafText(x)]))
+      }
+  return { name: name || "部品", entries }
+}
+const REPEAT_BLOCK: Partial<Record<DocBlock["type"], string>> = { stats: "指標のカード", chart: "グラフ", trace: "トレース", timeline: "タイムライン", gantt: "ガントチャート", journey: "ユーザージャーニー", gitgraph: "ブランチ図", states: "状態遷移図", tree: "ファイルツリー", arch: "構成図", er: "ER図", figure: "図", compare: "前後の比較", select: "選んで見る", replies: "レビューへの対応", "image-notes": "画像" }
+type RepeatUnit = { kind: "prose" | "list" | "part" | "stop"; text: string; line: number; name?: string; entries?: string[] }
+/** 部品と地の文の並び。表とチェックリストは md の中の部品、見出し・注記・画像・コード・差分は隣り合いを切るだけ(照らさない) */
+function repeatUnits(spec: Spec, blocks: DocBlock[]): RepeatUnit[] {
+  const out: RepeatUnit[] = []
+  for (const b of blocks) {
+    if (b.type === "md") {
+      let cur: RepeatUnit | undefined
+      b.text.split("\n").forEach((l, k) => {
+        const kind: RepeatUnit["kind"] | "blank" = !l.trim() ? "blank" : TABLE_ROW.test(l) || /^\s*[-*]\s+\[[ xX]\]/.test(l) ? "part" : /^\s*(#|>|!\[)/.test(l) ? "stop" : /^\s*([-*+]|\d+[.)])\s/.test(l) ? "list" : cur?.kind === "list" && /^\s+\S/.test(l) ? "list" : "prose"
+        if (kind === "blank") {
+          if (cur?.kind === "prose") cur = undefined
+          return
+        }
+        if (cur && cur.kind === kind && kind !== "stop") {
+          cur.text += "\n" + l
+          // 表の区切りの行(|---|)は行にしない
+          if (kind === "part" && !/^\s*\|[\s:|-]+\|\s*$/.test(l)) cur.entries!.push(l)
+        } else {
+          cur = { kind, text: l, line: b.line + k, name: kind === "part" ? (TABLE_ROW.test(l) ? "表" : "チェックリスト") : undefined, entries: kind === "part" && !TABLE_ROW.test(l) ? [l] : [] }
+          out.push(cur)
+        }
+      })
+    } else if (b.type === "code" || b.type === "diff" || b.type === "assumptions") out.push({ kind: "stop", text: "", line: b.line })
+    else if (b.type === "embed" || (b.type === "arch" && !b.inline) || b.type === "er" || b.type === "list") {
+      const ids = b.type === "list" ? [b.what === "data" ? "tables" : b.what === "api" ? "endpoints" : b.what === "review" ? "focus" : b.what] : b.ids
+      const el = repeatElements(spec, ids)
+      out.push({ kind: "part", text: el.entries.join("\n"), line: b.line, name: b.type === "er" ? "ER図" : el.name, entries: el.entries })
+    } else {
+      const entries = leafEntries(b)
+      out.push({ kind: "part", text: entries.join("\n"), line: b.line, name: REPEAT_BLOCK[b.type] ?? "部品", entries })
+    }
+  }
+  return out
+}
+/** 段落の字のうち、部品にもそのまま出る語句の割合と、その語句が来た部品の行の数 */
+export function repeatShare(prose: string, entries: string[]): { share: number; entries: number } {
+  const p = repeatNorm(stripInlineCode(prose, " ").replace(/^\s*([-*+]|\d+[.)])\s/gm, ""))
+  const rows = entries.map(repeatNorm)
+  const hay = rows.join("\n")
+  if (!p.length || !hay.length) return { share: 0, entries: 0 }
+  let covered = 0
+  const hit = new Set<number>()
+  for (let i = 0; i < p.length; ) {
+    let n = 0
+    while (i + n < p.length && hay.includes(p.slice(i, i + n + 1))) n++
+    const run = p.slice(i, i + n)
+    if ((n >= 3 && /[^ぁ-ゟ]/u.test(run)) || (n >= 2 && /^\d+$|\d.*[%件回秒個人円]|^\d/.test(run) && /\d/.test(run))) {
+      covered += n
+      // 語句がいくつもの行に出る(列の名前など)なら、どの行から来たかを決められないので数えない
+      const from = rows.flatMap((r, k) => (r.includes(run) ? [k] : []))
+      if (from.length === 1) hit.add(from[0])
+      i += n
+    } else i++
+  }
+  return { share: covered / p.length, entries: hit.size }
+}
+/** limit はしきい値の調べ(0 にすると、隣に部品のある段落を全部返す)にだけ渡す */
+export function partRepeats(spec: Spec, blocks: DocBlock[], limit = { share: REPEAT_SHARE, entries: REPEAT_ENTRIES }): { line: number; end: number; what: string; side: "前" | "後"; part: string; share: number; entries: number }[] {
+  const out: { line: number; end: number; what: string; side: "前" | "後"; part: string; share: number; entries: number }[] = []
+  // 前後の比較の左右・選んで見るの項目・レビューへの対応の文は、それぞれの中で隣り合いを見る
+  const seqs: DocBlock[][] = [blocks]
+  for (const b of authoredBlocks(blocks)) {
+    if (b.type === "compare") seqs.push(...b.parts)
+    if (b.type === "select") seqs.push(...b.items.map((x) => x.parts))
+    if (b.type === "replies") seqs.push(...b.items.map((x) => x.parts))
+  }
+  for (const seq of seqs) {
+    const units = repeatUnits(spec, seq)
+    units.forEach((u, k) => {
+      if ((u.kind !== "prose" && u.kind !== "list") || repeatNorm(u.text).length < REPEAT_MIN) return
+      const found = (
+        [
+          ["後", units[k + 1]],
+          ["前", units[k - 1]],
+        ] as const
+      ).flatMap(([side, n]) => (n?.kind === "part" ? [{ side, part: n.name ?? "部品", ...repeatShare(u.text, n.entries ?? []) }] : []))
+      const r = found.find((x) => x.share >= limit.share && x.entries >= limit.entries) ?? (limit.share ? undefined : found.sort((a, b) => b.share - a.share)[0])
+      if (r) out.push({ line: u.line, end: u.line + u.text.split("\n").length - 1, what: u.kind === "list" ? "箇条書き" : "段落", ...r })
+    })
+  }
+  return out
+}
 /** 表の合計の行か。最後の行の1列目が「合計」か「計」(**で囲んでもよい)なら、太字で上に線を引いて区切り、check が数値の列の和を照らす */
 export const isTotalRow = (cells: string[]) => /^(合計|計)$/.test((cells[0] ?? "").replace(/\*\*/g, "").trim())
 /**
@@ -3228,11 +3363,16 @@ export function validate(raw: unknown): Validation {
           if (x.badTone) warnings.push({ path: where, message: `良し悪しの「${x.badTone}」は読めないので、色が付きません。4つ目の欄は ${[...STAT_TONES].join(" / ")} のどれかにするか、空にしてください` })
         })
     }
+    // 段落ごと部品を繰り返していれば、その段落の数の読み上げ(statDuplicates・proseRepeats)は重ねて知らせない(段落を消せば全部が直る)
+    const repeated = partRepeats(spec, blocks)
+    const inRepeated = (line: number) => repeated.some((r) => r.line <= line && line <= r.end)
+    for (const d of repeated)
+      warnings.push({ path: `文書 ${d.line} 行目`, message: `この${d.what}は直${d.side}の${d.part}と同じ内容を繰り返しています。${d.part}に任せて、${d.part}から読み取れない判断・理由だけを書いてください` })
     // 指標のカードの値が、文書のほかの所かデータにも出ていれば知らせる(表の件数・影響・経緯に出る数をカードで数え直すと、
     // 同じ数を2か所で読ませる。グラフ・トレースは statDuplicates が照らさない)
-    for (const d of statDuplicates(spec, blocks))
+    for (const d of statDuplicates(spec, blocks).filter((x) => !inRepeated(Number(/^文書 (\d+) 行目$/.exec(x.at)?.[1] ?? -1))))
       warnings.push({ path: `文書 ${d.line} 行目`, message: `指標のカードの「${d.value}」が、${d.at}にも出ています。1つの数は1か所に置き、表・影響・未決事項に出る数はカードで数え直さないでください(グラフ・トレースとは重なってよい)` })
-    for (const d of proseRepeats(spec, blocks))
+    for (const d of proseRepeats(spec, blocks).filter((x) => !inRepeated(x.line)))
       warnings.push({ path: `文書 ${d.line} 行目`, message: `地の文の「${d.values.join("」「")}」が、${d.at}にも出ています。部品の数は地の文で読み上げず、何を見るかだけを書いてください(結論で要るなら [[ID]] で部品を指す)` })
     // 前提は1か所にまとめて出す。2つ目からは同じ前提が重ねて出るだけなので、ビューアは最初の所にだけ出す
     blocks.filter((b) => b.type === "assumptions").slice(1).forEach((b) => warnings.push({ path: `文書 ${b.line} 行目`, message: "```devview assumptions が2つ以上あります。前提は最初の所にだけ出るので、1つにしてください" }))
