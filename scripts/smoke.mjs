@@ -8251,28 +8251,32 @@ const checkImageCli = async () => {
  * 返すのは infra-multicloud の一覧(呼び手が --all の結果と比べる)
  */
 const checkImageAgent = async (out, md, sel, fail) => {
-  const json = async (args, label) => {
-    const r = await cliAny(args, { cwd: out })
+  // 標準出力だけを丸ごと読む(エージェントは | jq や JSON.parse(stdout) で読むので、注意・案内の行が混ざると使えない)
+  const json = (args, label) =>
+    new Promise((ok) => execFile("node", [join(root, "packages/cli/bin/devview.js"), ...args], { encoding: "utf8", cwd: out }, (e, stdout, stderr) => ok({ e, stdout, stderr }))).then(({ e, stdout, stderr }) => {
     try {
-      if (r.code) throw new Error(r.out.slice(0, 200))
-      return JSON.parse(r.out.slice(r.out.indexOf("[")))
+      if (e) throw new Error(stderr.slice(0, 200))
+      return JSON.parse(stdout)
     } catch (e) {
-      fail(`${label} が JSON を出さない(${e.message.split("\n")[0]})`)
+      fail(`${label} が標準出力に JSON だけを出さない(${e.message.split("\n")[0]})`)
       return undefined
     }
-  }
-  // 既定の書き先は同時に走るほかの smoke と重ならない id の文書で確かめる(devview-images/<id>/ は機械で1つ)
+  })
+  // 既定の書き先は同時に走るほかの smoke と重ならない id の文書で確かめる(devview-images/<id>/ は機械で1つ)。
+  // 図(見出し「状態」の図は <id>-状態)と節(<id>-<見出し>)は同じ名前になりうるので、同時に書く図と節は別の見出しにする
   const id = `smoke-default-${process.pid}`
   const d = join(dir, "imagedefault")
   mkdirSync(d, { recursive: true })
-  writeFileSync(join(d, `${id}.md`), "# 既定の書き先\n\n## 状態\n\n```states\n待機 -> 済み: 進める\n```\n")
-  const [list, opList, selList, wrote, png, def] = await Promise.all([
+  writeFileSync(join(d, `${id}.md`), "# 既定の書き先\n\n## 状態\n\n```states\n待機 -> 済み: 進める\n```\n\n## 説明\n\n節の画像の文。\n")
+  const [list, opList, selList, wrote, png, def, defPage, defSection] = await Promise.all([
     json(["image", md, "--list", "--json"], "devview image --list --json"),
     json(["image", join(root, "examples/order-payments.md"), "--list", "--json"], "devview image --list --json(続きのページ)"),
     json(["image", sel, "--list", "--json"], "devview image --list --json(select)"),
     json(["image", md, "gcp", "--json", "-o", join(out, "agent-gcp.webp")], "devview image --json"),
     json(["image", md, "gcp", "--json", "--format", "png", "-o", join(out, "agent-gcp")], "devview image --json --format png"),
     json(["image", join(d, `${id}.md`), "状態", "--json"], "devview image --json(-o なし)"),
+    json(["image", join(d, `${id}.md`), "--page", "--json"], "devview image --page --json(-o なし)"),
+    json(["image", join(d, `${id}.md`), "--section", "説明", "--json"], "devview image --section --json(-o なし)"),
   ])
   if (list) {
     for (const l of list) {
@@ -8305,6 +8309,11 @@ const checkImageAgent = async (out, md, sel, fail) => {
   const tmp = realpathSync(tmpdir())
   if (!realpathSync(existsSync(p) ? p : tmp).startsWith(join(tmp, "devview-images", id)) || p.startsWith(root) || p.startsWith(out)) fail(`devview image の -o を省いた書き先が、一時フォルダの devview-images/<id>/ でない(${p})`)
   real(def?.[0], "webp")
+  // ページ・節も同じ所に、既定の名前(<id>.webp・<id>-<見出し>.webp)で書く。ページの代替テキストはページの題
+  for (const [w, name, alt] of [[defPage?.[0], `${id}.webp`, "既定の書き先"], [defSection?.[0], `${id}-説明.webp`, "説明"]]) {
+    if (!w || !realpathSync(existsSync(w.path) ? w.path : tmp).startsWith(join(tmp, "devview-images", id, name))) fail(`devview image の -o を省いたページ・節の書き先が、一時フォルダの devview-images/<id>/${name} でない(${w?.path})`)
+    else if (w.alt !== alt) fail(`devview image の ページ・節の alt(${w.alt})が題(${alt})でない`)
+  }
   rmSync(join(tmpdir(), "devview-images", id), { recursive: true, force: true })
   return list
 }
