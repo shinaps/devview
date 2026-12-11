@@ -210,3 +210,42 @@ export function crossings(lines: { x: number; y: number }[][]): number {
 
 /** 線のたどりやすさの目安(小さいほど読みやすい)。線の長さと曲がり角(wireCost)に、交わりの数を CROSS で足したもの */
 export const readCost = (lines: { x: number; y: number }[][]) => wireCost(lines) + CROSS * crossings(lines)
+
+/**
+ * 曲線(細かい点の並びにしたもの)どうしが交わる数。状態遷移図の線は曲線なので、縦横の区間だけを見る crossings では数えられない。
+ * 2本の線の区間どうしが交わる所を数える(区間の始まりを含み終わりを含まない範囲で見て、点の並びの継ぎ目で1つの交わりを2度数えない)。
+ * どちらかの線の端から ends より近い交わりは数えない(同じ状態の箱の縁から出る・入る線どうしは、箱の際で触れるだけで、たどるときに読み分けない)
+ */
+export function curveCrossings(lines: { x: number; y: number }[][], ends = 6): number {
+  type P = { x: number; y: number }
+  const box = lines.map((ps) => ps.reduce((b, p) => ({ l: Math.min(b.l, p.x), r: Math.max(b.r, p.x), t: Math.min(b.t, p.y), b: Math.max(b.b, p.y) }), { l: Infinity, r: -Infinity, t: Infinity, b: -Infinity }))
+  const nearEnd = (p: P, ps: P[]) => Math.hypot(p.x - ps[0].x, p.y - ps[0].y) < ends || Math.hypot(p.x - ps.at(-1)!.x, p.y - ps.at(-1)!.y) < ends
+  let n = 0
+  for (let i = 0; i < lines.length; i++)
+    for (let j = i + 1; j < lines.length; j++) {
+      const [A, B] = [lines[i], lines[j]]
+      if (A.length < 2 || B.length < 2 || box[i].r < box[j].l || box[j].r < box[i].l || box[i].b < box[j].t || box[j].b < box[i].t) continue
+      for (let a = 1; a < A.length; a++)
+        for (let b = 1; b < B.length; b++) {
+          const [p, q, r, s] = [A[a - 1], A[a], B[b - 1], B[b]]
+          const den = (q.x - p.x) * (s.y - r.y) - (q.y - p.y) * (s.x - r.x)
+          if (Math.abs(den) < 1e-9) continue
+          const t = ((r.x - p.x) * (s.y - r.y) - (r.y - p.y) * (s.x - r.x)) / den
+          const u = ((r.x - p.x) * (q.y - p.y) - (r.y - p.y) * (q.x - p.x)) / den
+          if (t < 0 || t >= 1 || u < 0 || u >= 1) continue
+          const at = { x: p.x + (q.x - p.x) * t, y: p.y + (q.y - p.y) * t }
+          if (!nearEnd(at, A) && !nearEnd(at, B)) n++
+        }
+    }
+  return n
+}
+
+/**
+ * 曲線の線のたどりやすさの目安(小さいほど読みやすい)。線の長さの合計に、交わりの数(curveCrossings)を CROSS で足したもの。
+ * 曲がり角は数えない(曲線には折れる所がなく、どちらへ折れたかを読み直す手間がない。細かい点の並びの継ぎ目を曲がり角と数えると、長い曲線ほど重くなる)
+ */
+export function curveCost(lines: { x: number; y: number }[][]): number {
+  let len = 0
+  for (const ps of lines) for (let i = 1; i < ps.length; i++) len += Math.hypot(ps[i].x - ps[i - 1].x, ps[i].y - ps[i - 1].y)
+  return len + CROSS * curveCrossings(lines)
+}

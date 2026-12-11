@@ -1,6 +1,6 @@
 import type { ChangeKind } from "@shinaps/devview-schema"
 import ELK, { type ElkExtendedEdge, type ElkNode } from "elkjs/lib/elk.bundled.js"
-import { aimOptions, type Aim, wireCost } from "./fit"
+import { aimOptions, type Aim, readCost, wireCost } from "./fit"
 import type { Pt, Rect } from "./geom"
 import { rem } from "./measure"
 import { sectionPoints } from "./path"
@@ -22,7 +22,8 @@ export type GGroup = { id: string; top: number; root?: string; label?: number }
 /** at は書いた向きでの位置(tail は from の端、head は to の端)。flip は層を決めるときだけ向きを逆にする(親を上に置くためなど) */
 type GLabel = { text: string; w: number; h: number; at: "center" | "head" | "tail" }
 export type GEdge = { id: string; from: string; to: string; flip?: boolean; labels?: GLabel[]; fromPort?: string; toPort?: string }
-export type GLaid = { width: number; height: number; nodes: Map<string, Rect>; groups: Map<string, Rect>; edges: Map<string, { pts: Pt[]; labels: (Rect & { text: string; at: GLabel["at"] })[] }> }
+/** plain は、線の交わりを数えずに選んでいたら選んだ、別の配置(交わりを数えて選び直したときだけ。縮図の data-thumb-cross で交わりの数を比べる) */
+export type GLaid = { width: number; height: number; nodes: Map<string, Rect>; groups: Map<string, Rect>; edges: Map<string, { pts: Pt[]; labels: (Rect & { text: string; at: GLabel["at"] })[] }>; plain?: GLaid }
 
 /** 図の外周の余白。札や曲がった線が枠に触れないように */
 const PAD = rem(0.5)
@@ -44,7 +45,9 @@ export async function layoutGraph(nodes: GNode[], groups: GGroup[], edges: GEdge
     return a === b || (a ? e.from : e.to) === g.root
   }))
   if (!sealed.length) return fitLayout(nodes, groups, edges, aim)
-  return sealedLayout(nodes, groups, edges, aim, sealed)
+  // 囲みを分けて並べた配置は、外の箱の並びに中の並びを組み合わせたもので、外の並びの別の候補(plain)は描ける配置ではないので渡さない
+  const { plain: _, ...laid } = await sealedLayout(nodes, groups, edges, aim, sealed)
+  return laid
 }
 
 /** 囲みの縁で、ルートへ入る線どうしの間と、ルートの角から離す分 */
@@ -366,11 +369,12 @@ const detour = (ps: Pt[]) =>
   ps.length < 2 ? 0 : ps.slice(1).reduce((d, p, i) => d + Math.abs(p.x - ps[i].x) + Math.abs(p.y - ps[i].y), 0) - Math.abs(ps[ps.length - 1].x - ps[0].x) - Math.abs(ps[ps.length - 1].y - ps[0].y)
 /**
  * 配置の比べ方。線の長さ・曲がり(wireCost)に、回り込みの分を重く足す(合計が少し短くても、1本が大きく回り込む配置は、
- * その線を目で追えない)。図の高さも足す(線をまっすぐにするため箱を1段に1つずつ積むと、横が空いたまま縦に長くなる)
+ * その線を目で追えない)。図の高さも足す(線をまっすぐにするため箱を1段に1つずつ積むと、横が空いたまま縦に長くなる)。
+ * 線の交わりも ER図・構成図と同じ重みで足す(段の割り当てと置き方の候補は、交わりの数が違うことがある。readCost)。cross を false にすると交わりを数えない(今までの比べ方)
  */
-const cost = (l: GLaid) => {
+const cost = (l: GLaid, cross = true) => {
   const ls = [...l.edges.values()].map((e) => e.pts)
-  return wireCost(ls) + 2 * ls.reduce((d, ps) => d + detour(ps), 0) + l.height
+  return (cross ? readCost(ls) : wireCost(ls)) + 2 * ls.reduce((d, ps) => d + detour(ps), 0) + l.height
 }
 
 type Place = "NETWORK_SIMPLEX" | "SIMPLE" | "BRANDES_KOEPF"
@@ -402,7 +406,11 @@ async function fitLayout(nodes: GNode[], groups: GGroup[], edges: GEdge[], aim: 
   })
   const laid = await Promise.all(packs.flatMap((layers) => places.map((place) => layoutOnce(nodes, groups, edges, aim, undefined, { layers, place }))))
   fits.push(...laid.filter((l) => l.width <= room))
-  return fits.length ? fits.reduce((a, b) => (cost(b) < cost(a) ? b : a)) : best!
+  if (!fits.length) return best!
+  const least = (by: (l: GLaid) => number) => fits.reduce((a, b) => (by(b) < by(a) ? b : a))
+  const chosen = least(cost)
+  const plain = least((l) => cost(l, false))
+  return plain === chosen ? chosen : { ...chosen, plain }
 }
 
 /**
