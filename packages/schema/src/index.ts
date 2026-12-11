@@ -3037,8 +3037,9 @@ export function validate(raw: unknown): Validation {
   spec.questions.forEach((q, i) => !q.options.length && /か[、,].+か[。?？]?\s*$/.test(q.text) && warnings.push({ path: `questions.${i}`, message: `${q.id} は案を選ばせる未決事項です。案を options(title・pros・cons)に、推す案を recommend に書くと、カードで比べられます` }))
   // 推す理由は「案n を推す。」に続けて出すので、推す案がないと何の理由か分からない
   spec.questions.forEach((q, i) => q.reason && !q.recommend && warnings.push({ path: `questions.${i}.reason`, message: `${q.id} に推す理由(reason)がありますが、推す案(recommend)がありません` }))
-  // 長所も短所もない案は、カードで名前だけが並び、推す理由が対案と何で分かれるのかを読み手が確かめられない(評価で Codex の文書に多かった)
-  spec.questions.forEach((q, i) => q.options.length >= 2 && q.options.forEach((o, j) => !o.pros && !o.cons && !o.values && warnings.push({ path: `questions.${i}.options.${j}`, message: `${q.id} の案「${o.title}」に長所(pros)・短所(cons)・比べる数(values)がありません。推す案と何で分かれるかを、文書にある数で書いてください` })))
+  // 長所か短所の欠けた案は、カードで片側だけが並び、推す理由が対案と何で分かれるのかを読み手が確かめられない(評価で Codex の文書に多かった。
+  // 3つとも空のときだけでは一度も鳴らず、片方だけ空の案が残った)。比べる数(values)があれば数で比べられるので外す
+  spec.questions.forEach((q, i) => q.options.length >= 2 && q.options.forEach((o, j) => (!o.pros || !o.cons) && !o.values && warnings.push({ path: `questions.${i}.options.${j}`, message: `${q.id} の案「${o.title}」に長所(pros)か短所(cons)がありません(比べる数 values があればよい)。推す案と何で分かれるかを、文書にある数で書いてください` })))
   // 推す案のない未決事項は、読み手が案を比べ直すところから始めることになる。多くは材料に決め手がない未決事項(仕様の未定・実測がない)で、
   // 埋めることだけを急かすと根拠のない推しを作るので、仮の推しと、決め手になる測り方を理由に書かせる
   spec.questions.forEach((q, i) => q.options.length >= 2 && !q.recommend && !q.reason && warnings.push({ path: `questions.${i}.recommend`, message: `${q.id} に推す案(recommend)がありません。材料に決め手がなければ、仮の推しを recommend に、決め手になる測り方(何が分かれば決まるか)を reason に書いてください` }))
