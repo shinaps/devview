@@ -5,6 +5,18 @@ import { cn } from "@/lib/utils"
 import { ExpandOverlay } from "./Expand"
 
 type Img = { src: string; w: number; h: number }
+
+/**
+ * 注釈の色。既定はツールチップと同じ暗い面、言葉を書けば差分のピルと同じ意味の色(新規は緑・変更は橙・問題は赤)。
+ * 色の付いた吹き出しの文字は地の色(ライトでは白、ダークでは黒に近い色)にし、どちらのテーマでも色の上で読める
+ */
+const TONE: Record<string, { fill: string; text: string; border: string; bg: string }> = {
+  新規: { fill: "fill-new", text: "text-bg", border: "border-new", bg: "bg-new" },
+  変更: { fill: "fill-mod", text: "text-bg", border: "border-mod", bg: "bg-mod" },
+  問題: { fill: "fill-err", text: "text-bg", border: "border-err", bg: "bg-err" },
+}
+const PLAIN = { fill: "fill-tip", text: "text-tip-ink", border: "border-tip", bg: "bg-tip" }
+const toneOf = (n: ShotNote) => (n.tone && TONE[n.tone]) || PLAIN
 type Box = { x0: number; y0: number; x1: number; y1: number }
 type Side = "right" | "left" | "below" | "above"
 /** 吹き出しの置き場所。anchor は口の先が指す所の、吹き出しの辺に沿った位置(吹き出しの左上から) */
@@ -113,13 +125,13 @@ function ShotView({ alt, img, notes, full, onOpen }: { alt: string; img: Img; no
                 <span
                   aria-hidden
                   data-shot-area
-                  className="pointer-events-none absolute rounded-sm border-2 border-tip outline-1 outline-tip-ink"
+                  className={cn("pointer-events-none absolute rounded-sm border-2 outline-1 outline-tip-ink", toneOf(n).border)}
                   style={{ left: t.x0 - 2, top: top + t.y0 - 2, width: t.x1 - t.x0 + 4, height: t.y1 - t.y0 + 4 }}
                 />
               )}
               {/* 番号は、範囲なら枠の左上の角に、点ならその点に置く(範囲の真ん中に置くと、指している中身を番号が隠す) */}
               {list && (
-                <span aria-hidden data-shot-mark className="pointer-events-none absolute flex size-6 items-center justify-center rounded-full bg-tip text-xs font-semibold text-tip-ink outline-1 outline-tip-ink" style={{ left: t.x0 - 12, top: top + t.y0 - 12 }}>
+                <span aria-hidden data-shot-mark className={cn("pointer-events-none absolute flex size-6 items-center justify-center rounded-full text-xs font-semibold outline-1 outline-tip-ink", toneOf(n).bg, toneOf(n).text)} style={{ left: t.x0 - 12, top: top + t.y0 - 12 }}>
                   {i + 1}
                 </span>
               )}
@@ -131,10 +143,10 @@ function ShotView({ alt, img, notes, full, onOpen }: { alt: string; img: Img; no
                   }}
                   data-shot-note={i + 1}
                   data-side={p?.side}
-                  className={cn("pointer-events-none absolute isolate w-max px-3 py-1.5 text-sm leading-normal whitespace-pre-line text-tip-ink", (!p || list) && "invisible")}
+                  className={cn("pointer-events-none absolute isolate w-max px-3 py-1.5 text-sm leading-normal whitespace-pre-line", toneOf(n).text, (!p || list) && "invisible")}
                   style={{ left: p?.x ?? 0, top: top + (p?.y ?? 0), maxWidth: Math.min(352, W * 0.45) }}
                 >
-                  {p && !list && <Bubble side={p.side} at={p.anchor} />}
+                  {p && !list && <Bubble side={p.side} at={p.anchor} fill={toneOf(n).fill} />}
                   <span data-shot-text>{n.text}</span>
                 </div>
               )}
@@ -146,7 +158,7 @@ function ShotView({ alt, img, notes, full, onOpen }: { alt: string; img: Img; no
         <ol data-shot-list className="mt-3 grid gap-1.5">
           {notes.map((n, i) => (
             <li key={i} className="grid grid-cols-[1.5rem_minmax(0,1fr)] items-baseline gap-x-2">
-              <span className="flex size-6 items-center justify-center self-start rounded-full bg-tip text-xs font-semibold text-tip-ink">{i + 1}</span>
+              <span className={cn("flex size-6 items-center justify-center self-start rounded-full text-xs font-semibold", toneOf(n).bg, toneOf(n).text)}>{i + 1}</span>
               <span className="whitespace-pre-line">{n.text}</span>
             </li>
           ))}
@@ -167,7 +179,7 @@ const K = 0.5523
  * 口の付け根は辺に沿う向きから始まって先へ細くなり、辺と口の間に角が立たない。
  * 縁は暗い画面の上で吹き出しの形を見せるため(明るい画面の上では地の暗さで見える)。at は吹き出しの辺に沿った口の先の位置
  */
-function Bubble({ side, at }: { side: Side; at: number }) {
+function Bubble({ side, at, fill }: { side: Side; at: number; fill: string }) {
   const ref = useRef<SVGSVGElement>(null)
   const [size, setSize] = useState<{ w: number; h: number } | null>(null)
   useLayoutEffect(() => {
@@ -176,7 +188,7 @@ function Bubble({ side, at }: { side: Side; at: number }) {
   }, [side, at])
   return (
     <svg ref={ref} aria-hidden data-shot-shape className="absolute inset-0 -z-10 size-full overflow-visible">
-      {size && <path d={bubblePath(size.w, size.h, side, at)} className="fill-tip stroke-tip-ink/45" strokeWidth={1} />}
+      {size && <path d={bubblePath(size.w, size.h, side, at)} className={cn(fill, "stroke-tip-ink/45")} strokeWidth={1} />}
     </svg>
   )
 }

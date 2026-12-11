@@ -1123,7 +1123,7 @@ export function specCodes(spec: Spec) {
  *   (囲みを入れるときは、外側を ```` のように長くする)
  * - ```gantt```・```journey```・```gitgraph``` : 時間とレーンの図(書き方と組み立ては lanes.ts)
  * - ```replies``` + 「状態 | 指摘した人 | 場所」の行・> の行の指摘・対応の文と差分を、--- の行で指摘ごとに区切る : レビューの指摘への対応
- * - ```shot``` + 1行目に ![説明](パス)、続く「x y | 注釈」か「x y 幅 高さ | 注釈」の行 : 注釈の吹き出しを付けたスクリーンショット(字下げした行は上の注釈の続きで、吹き出しの中で改行する)
+ * - ```shot``` + 1行目に ![説明](パス)、続く「x y | 注釈」か「x y 幅 高さ | 注釈」の行(| の前に 新規・変更・問題 を書くとその色) : 注釈の吹き出しを付けたスクリーンショット(字下げした行は上の注釈の続きで、吹き出しの中で改行する)
  * 囲みの中身は、devview のブロックでは使わない。ほかの言語の囲みは、ふつうのコードとして出す
  */
 export type DocBlock =
@@ -1152,7 +1152,12 @@ export type StateEdge = { from: string; to: string; label: string }
  * スクリーンショットの注釈。x・y は指す所(画像の左上からの位置を、画像の幅・高さに対する % で)。w・h を書けば指す範囲(枠で囲む)。
  * 位置を画素でなく % にするのは、書き手は画像を見て目で位置を読み、Retina の2倍の画像では画素と描く大きさが食い違うため
  */
-export type ShotNote = { x: number; y: number; w?: number; h?: number; text: string; line: number }
+export type ShotNote = { x: number; y: number; w?: number; h?: number; tone?: string; text: string; line: number }
+/**
+ * 注釈の色の言葉(書かなければ暗い既定の色)。差分のピルと同じ意味の色で、足した所・変えた所・直すべき所を、文を読む前に見分けられるようにする。
+ * 意味のない色分けは読み手に意味を探させるので、言葉は意味のあるものだけにする
+ */
+export const SHOT_TONES = ["新規", "変更", "問題"] as const
 /**
  * レビューの指摘への対応の状態。直した(差分で見せる)・直さない(理由を書く)・別で対応(イシューなど行き先を書く)・答えた(質問への回答)。
  * 「直さない」と「別で対応」を分けるのは、別で対応はまだ残る仕事で、読み手が行き先を追うかどうかが違うため
@@ -1677,7 +1682,7 @@ function parseReplies(body: string[], base: number): ReplyItem[] {
 }
 
 /** 注釈の行「x y | 注釈」「x y 幅 高さ | 注釈」。数は % で、% の字は付けても付けなくてもよい */
-const SHOT_NOTE = /^\s*(-?[\d.]+)%?\s+(-?[\d.]+)%?(?:\s+(-?[\d.]+)%?\s+(-?[\d.]+)%?)?\s*\|\s*(.*?)\s*$/
+const SHOT_NOTE = /^\s*(-?[\d.]+)%?\s+(-?[\d.]+)%?(?:\s+(-?[\d.]+)%?\s+(-?[\d.]+)%?)?(?:\s+([^\s|\d.-][^\s|]*))?\s*\|\s*(.*?)\s*$/
 
 /**
  * ```shot の中身。最初の空でない行が画像(![説明](パス))、残りが注釈の行。読めない行は bad(文書の行番号)に集める。
@@ -1696,7 +1701,7 @@ function parseShot(body: string[], base: number): { alt: string; path: string; n
     if (!m && /^\s/.test(l) && notes.length) return void ((notes[notes.length - 1].text = [notes[notes.length - 1].text, l.trim()].filter(Boolean).join("\n")))
     if (!m) return bad.push(base + k + 1)
     const [x, y, w, h] = [m[1], m[2], m[3], m[4]].map((v) => (v === undefined ? undefined : Number(v)))
-    notes.push({ x: x!, y: y!, ...(w !== undefined && h !== undefined ? { w, h } : {}), text: m[5], line: base + k + 1 })
+    notes.push({ x: x!, y: y!, ...(w !== undefined && h !== undefined ? { w, h } : {}), ...(m[5] ? { tone: m[5] } : {}), text: m[6], line: base + k + 1 })
   })
   return { alt: image?.[1].trim() ?? "", path: image?.[2].trim() ?? "", notes, bad }
 }
@@ -2789,6 +2794,7 @@ export function validate(raw: unknown): Validation {
           if (x.w !== undefined && x.h !== undefined)
             need(x.w > 0 && x.h > 0 && x.x + x.w <= 100 && x.y + x.h <= 100, where, `注釈の範囲(${x.x} ${x.y} から幅 ${x.w} 高さ ${x.h})が画像からはみ出すか、大きさが 0 です。範囲は画像の中に収めてください`)
           need(x.text !== "", where, "注釈の文を | の後ろに書いてください")
+          if (x.tone !== undefined) need((SHOT_TONES as readonly string[]).includes(x.tone), where, `"${x.tone}" は注釈の色の言葉ではありません。| の前に ${SHOT_TONES.join("・")} のどれかを書くか、既定の色なら何も書かないでください`)
         }
         // 注釈のないスクリーンショットは、1行の ![説明](パス) で足りる(囲みにする理由がない)
         if (b.path && !b.notes.length && !b.bad.length) warnings.push({ path: at, message: "```shot に注釈の行がありません。注釈を付けないなら、1行の ![説明](パス) で貼ってください" })
