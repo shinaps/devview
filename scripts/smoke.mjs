@@ -691,6 +691,13 @@ prep.catch(() => {})
   const noResponse = structuredClone(spec)
   delete noResponse.endpoints[0].response
   if (!run(noResponse).errors.some((x) => x.path === "endpoints.0.response")) fail("返すもの(response)のない API を check が通す")
+  // 結果の一覧に行が出るだけの API・テーブルは、項目・列が文書にないので知らせる。カードで置けば知らせない
+  const listOnly = (r, id) => r.warnings.some((w) => w.message.startsWith(`${id} は実装レビューの結果の一覧に行が出るだけ`))
+  const noCard = structuredClone(spec)
+  noCard.review.items.push({ target: "processed_events", status: "ok" })
+  if (listOnly(run(noCard), "E-1") || listOnly(run(noCard), "processed_events")) fail("カードで置いた API・テーブルまで、結果の一覧に行が出るだけと check が知らせる")
+  const onlyList = run(noCard, doc.replace("```devview E-1 E-9\n```", "```devview E-9\n```").replace("```devview processed_events\n```", ""))
+  if (!listOnly(onlyList, "E-1") || !listOnly(onlyList, "processed_events")) fail(`結果の一覧に行が出るだけの API・テーブルを check が知らせない(${onlyList.warnings.map((w) => w.message).join(" / ")})`)
   const quiet = run(spec, doc.replace("```devview Q-1 Q-2 Q-3\n```", "Q-1 と Q-2 と Q-3 を決めてください。"))
   if (quiet.warnings.some((w) => /Q-2|Q-3/.test(w.message) && w.message.includes("文書に出てきません"))) fail(`地の文に書いた Q-2 を、文書に出てこないと check が知らせる(${quiet.warnings.map((w) => w.message).join(" / ")})`)
 }
@@ -792,6 +799,15 @@ figureSchemaChecks((m) => failures.push(`[量と木の図] ${m}`))
   // 吹き出しにしか出ない部品の desc と、試算の元を書く前提は照らさない(手引きが、そこにも書くよう促す所)
   if (statWarn(stats, { components: [{ id: "a", name: "A", kind: "worker", desc: "月額 約2,100万円" }], assumptions: ["12分は 3 回の平均"] })) fail("部品の desc や前提にある値まで、指標のカードの重なりとして知らせる")
   if (apart) fail(`前後の数字に続く所や2桁までの素の数まで、指標のカードの重なりとして知らせる(${apart})`)
+  // 地の文がグラフ・トレース・案の数を同じ単位で読み上げたら知らせる。しきい値の線・単位の違う数(200ms と 0.2 秒)・1桁の整数・コードの中は照らさない。「約」は部品の値を丸めて照らす
+  const proseWarn = (doc, extra) => run(doc, extra).warnings.filter((w) => w.message.includes("地の文の「")).map((w) => `${w.path} ${w.message}`).join(" / ")
+  const chart = "```chart\n日 | 月額(万円) | 遅れ(秒)\n11/01 | 404 | 0.2\n12/01 | 449 | 6.9\n= 300 | 目標\n```\n"
+  const read = proseWarn(chart + "\n月額は 404 万円から 449 万円に増え、遅れは 6.9 秒まで伸びた。\n")
+  if (!read.includes("文書 8 行目") || !read.includes("「404 万円」「449 万円」「6.9 秒」") || !read.includes("グラフ(1 行目)")) fail(`地の文がグラフの値を読み上げるのを check が知らせない(${read})`)
+  const near = proseWarn("案 B は約 357 万円。\n", { questions: [{ id: "Q-1", text: "x", owner: "a", due: "b", metrics: [{ name: "月額", unit: "万円/月" }], options: [{ title: "A", values: { 月額: 385.3 } }, { title: "B", values: { 月額: 357.3 } }] }] })
+  if (!near.includes("Q-1 の案の数")) fail(`地の文が「約」で丸めて案の数を読み上げるのを check が知らせない(${near})`)
+  const calm = proseWarn(chart + "\n目標は 300 万円。200ms の休みで 6 秒。`404 万円` は例。\n| 月 | 月額 |\n|---|---|\n| 11 月 | 404 万円 |\n")
+  if (calm) fail(`しきい値・単位の違う数・1桁の整数・コード・表の数まで、地の文の読み上げとして知らせる(${calm})`)
   const links = run("## 戻し方 の手順\n\n[戻す](#戻し方の手順) と [ない所](#ない)").warnings.filter((w) => w.message.includes("リンクの行き先"))
   // ビューアが自動で足す「前提」の見出しへのリンクも、ビューアと同じく行き先として認める
   if (run("[前提を見る](#前提)", { assumptions: ["a"] }).warnings.some((w) => w.message.includes("リンクの行き先"))) fail("ビューアが足す「前提」の見出しへのリンクを check が行き先なしとする")

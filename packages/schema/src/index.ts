@@ -1322,6 +1322,59 @@ export function statDuplicates(spec: Spec, blocks: DocBlock[]): { line: number; 
       })
   return out
 }
+/**
+ * 地の文で読み上げた数を照らす単位。書き方の揺れ(秒と s など)だけをそろえ、ms と秒のような換算はしない
+ * (換算すると「200ms の休み」が 0.2 秒の点に当たるような偶然の一致が増える)
+ */
+const PROSE_UNITS: Record<string, string> = { "%": "%", "％": "%", ms: "ms", 秒: "s", s: "s", 分: "min", min: "min", 時間: "h", 件: "件", 万件: "万件", 行: "行", 万行: "万行", 円: "円", 千円: "千円", 万円: "万円", 億円: "億円", 人: "人", 人日: "人日", 回: "回", 倍: "倍", GB: "GB", TB: "TB", "件/秒": "件/秒", rps: "件/秒" }
+const PROSE_UNIT_RE = Object.keys(PROSE_UNITS).sort((a, b) => b.length - a.length).map((u) => u.replace(/[/%]/g, "\\$&")).join("|")
+/** 部品の単位(系列名の括弧・metrics の unit。「万円/月」は頭の単位で照らす)を照らす単位にする */
+const partUnit = (u: string | undefined) => {
+  const t = (u ?? "").trim()
+  return PROSE_UNITS[t] ?? PROSE_UNITS[t.split("/")[0]]
+}
+/**
+ * 地の文(表・見出し・コードを除く)が、グラフ・トレース・サンキーと割合の図・案の比較の数を、同じ単位で読み上げている所。
+ * 評価で、結論やまとめの段落が案の values やグラフの値を読み上げる重なりが4回続いた(手引きの文だけでは直らなかった)。
+ * 照らすのは部品が値として描く数だけで、しきい値・目標の線や系列名・ラベルは照らさない(「目標 300ms」は読み上げではない)。
+ * 指標のカードは statDuplicates が照らすので外す。1桁の整数は偶然に重なりやすいので外す。「約」を付けた数は、部品の値を書いた桁で丸めて照らす
+ */
+export function proseRepeats(spec: Spec, blocks: DocBlock[]): { line: number; values: string[]; at: string }[] {
+  const nums: { unit: string; value: number; at: string }[] = []
+  const put = (value: number | null | undefined, unit: string | undefined, at: string) => {
+    const u = partUnit(unit)
+    if (u && typeof value === "number") nums.push({ unit: u, value, at })
+  }
+  for (const b of allBlocks(blocks)) {
+    if (b.type === "chart") b.chart.series.forEach((name, k) => b.chart.rows.forEach((r) => put(r.values[k], SERIES_UNIT.exec(name)?.[1], `グラフ(${b.line} 行目)`)))
+    if (b.type === "trace") b.spans.forEach((x) => put(x.ms, "ms", `トレース(${b.line} 行目)`))
+    if (b.type === "figure" && b.figure.kind === "sankey") b.figure.links.forEach((x) => put(x.value, (b.figure as { unit: string }).unit, `サンキー(${b.line} 行目)`))
+    if (b.type === "figure" && b.figure.kind === "pie") b.figure.slices.forEach((x) => put(x.value, (b.figure as { unit: string }).unit, `割合の図(${b.line} 行目)`))
+  }
+  for (const q of spec.questions) for (const o of q.options) for (const [k, v] of Object.entries(o.values ?? {})) put(v, q.metrics.find((m) => m.name === k)?.unit, `${q.id} の案の数`)
+  if (!nums.length) return []
+  const out: { line: number; values: string[]; at: string }[] = []
+  const re = new RegExp(`(約\\s*)?(?<![\\d.,/:#vV-])(\\d[\\d,]*(?:\\.\\d+)?)\\s*(${PROSE_UNIT_RE})(?![A-Za-z])`, "g")
+  for (const b of blocks)
+    if (b.type === "md")
+      b.text.split("\n").forEach((l, k) => {
+        if (TABLE_ROW.test(l) || /^\s*#/.test(l)) return
+        const hits: string[] = []
+        let at = ""
+        for (const m of l.replace(/(`+)(.+?)(?<!`)\1(?!`)/g, " ").matchAll(re)) {
+          if (/^\d$/.test(m[2])) continue
+          const v = Number(m[2].replace(/,/g, ""))
+          const places = m[2].split(".")[1]?.length ?? 0
+          const hit = nums.find((x) => x.unit === PROSE_UNITS[m[3]] && (x.value === v || (!!m[1] && Number(x.value.toFixed(places)) === v)))
+          if (hit) {
+            hits.push(m[0].replace(/^約\s*/, ""))
+            at ||= hit.at
+          }
+        }
+        if (hits.length) out.push({ line: b.line + k, values: hits, at })
+      })
+  return out
+}
 /** 表の合計の行か。最後の行の1列目が「合計」か「計」(**で囲んでもよい)なら、太字で上に線を引いて区切り、check が数値の列の和を照らす */
 export const isTotalRow = (cells: string[]) => /^(合計|計)$/.test((cells[0] ?? "").replace(/\*\*/g, "").trim())
 /**
@@ -1808,9 +1861,10 @@ function bareIds(b: DocBlock): string[] {
 
 /**
  * 文書に出てくる要素の ID(埋め込み・構成図・一覧・文の中の [[ID]])。データに書いたのに文書に出てこない要素を見つけるのに使う。
- * chips を false にすると、文の中の [[ID]](名前のチップだけで、中身は出ない)を数えない
+ * chips を false にすると、文の中の [[ID]](名前のチップだけで、中身は出ない)を数えない。
+ * review を false にすると、実装レビューの結果の一覧(照合の行に名前が出るだけ)を数えない
  */
-function docMentions(spec: Spec, blocks = parseDoc(spec.doc ?? ""), chips = true): Set<string> {
+function docMentions(spec: Spec, blocks = parseDoc(spec.doc ?? ""), chips = true, review = true): Set<string> {
   const out = new Set<string>()
   const ids = collectIds(spec)
   for (const b of allBlocks(blocks)) {
@@ -1820,7 +1874,7 @@ function docMentions(spec: Spec, blocks = parseDoc(spec.doc ?? ""), chips = true
     if (b.type === "arch" && !b.inline) (b.ids.length ? b.ids : [...spec.components.map((c) => c.id), ...spec.zones.map((z) => z.id)]).forEach((id) => out.add(id))
     // 何も書かない ER 図は、すべてのテーブルを出す
     if (b.type === "er") (b.ids.length ? b.ids : spec.data.tables.map((t) => t.name)).forEach((id) => out.add(id))
-    if (b.type === "list" && b.what in LIST_KINDS) LIST_KINDS[b.what as ListKind].ids(spec).forEach((id) => out.add(id))
+    if (b.type === "list" && b.what in LIST_KINDS && (review || b.what !== "review")) LIST_KINDS[b.what as ListKind].ids(spec).forEach((id) => out.add(id))
     if (chips) [...chipIds(b), ...bareIds(b).filter((id) => ids.has(id))].forEach((id) => out.add(id))
   }
   // ストーリーとフローは1つの部品なので、どちらを置いても両方が描かれる
@@ -2546,6 +2600,8 @@ export function validate(raw: unknown): Validation {
     // 同じ数を2か所で読ませる。カードには、ほかに出ない決め手の数だけを置く)
     for (const d of statDuplicates(spec, blocks))
       warnings.push({ path: `文書 ${d.line} 行目`, message: `指標のカードの「${d.value}」が、${d.at}にも出ています。1つの数は1か所に置き、カードにはほかに出ない決め手の数だけを書いてください` })
+    for (const d of proseRepeats(spec, blocks))
+      warnings.push({ path: `文書 ${d.line} 行目`, message: `地の文の「${d.values.join("」「")}」が、${d.at}にも出ています。部品の数は地の文で読み上げず、何を見るかだけを書いてください(結論で要るなら [[ID]] で部品を指す)` })
     // 前提は1か所にまとめて出す。2つ目からは同じ前提が重ねて出るだけなので、ビューアは最初の所にだけ出す
     blocks.filter((b) => b.type === "assumptions").slice(1).forEach((b) => warnings.push({ path: `文書 ${b.line} 行目`, message: "```devview assumptions が2つ以上あります。前提は最初の所にだけ出るので、1つにしてください" }))
     // 文の中のリンク [文](#行き先) は、要素の ID か文書の見出し(ビューアが足す「決めてほしいこと」「前提」も含む)へ移る。
@@ -2580,6 +2636,9 @@ export function validate(raw: unknown): Validation {
     // 部品・ゾーンは構成図やフローの材料なので、文書に名指しで出てこなくてよい。
     // ただしチップで名指ししたのにどの図にも描かれていなければ、ほかの要素と同じく知らせる(名前だけで、どこにあるか見せられない)
     const drawn = drawnComponents(spec, blocks, placed)
+    // 結果の一覧は照合の行に名前と結果を出すだけで、API の項目やテーブルの列は出ない。評価で、データに書いた API・テーブルを一覧の行だけで済ませ、
+    // 実装レビューの型が求める変更前後のカードが落ちた(どちらも「文書に出てきた」と数えて知らせなかった)
+    const carded = docMentions(spec, blocks, false, false)
     // 種類の名前を1つだけ書いた囲みは一覧(や全体の図)として読むので、同じ名前の要素があっても、その要素の部品にはならない。
     // その要素がほかの所で出ていれば、書き手は一覧のつもりなので知らせない
     for (const b of allBlocks(blocks)) {
@@ -2597,6 +2656,8 @@ export function validate(raw: unknown): Validation {
       }
       if (!shown.has(x.id)) warnings.push({ path: x.path, message: `${x.id} は文書に出てきません。文書に置くか、データから消してください` })
       else if (!placed.has(x.id)) warnings.push({ path: x.path, message: `${x.id} は文の中のチップで名前が出るだけで、中身が文書にありません。読む流れの所に \`\`\`devview ${x.id} で置いてください` })
+      else if ((x.kind === "endpoint" || x.kind === "table" || x.kind === "bucket") && !carded.has(x.id))
+        warnings.push({ path: x.path, message: `${x.id} は実装レビューの結果の一覧に行が出るだけで、${x.kind === "endpoint" ? "API の項目" : "列"}が文書にありません。変わった所が見えるよう、見るべき所の近くに \`\`\`devview ${x.id} で置いてください` })
     }
     spec.review?.focus.forEach((f, i) => {
       if (!shown.has(f.id)) warnings.push({ path: `review.focus.${i}`, message: `${f.id} は文書に出てきません` })

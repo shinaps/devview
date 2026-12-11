@@ -36,6 +36,9 @@ Claude Code がスキルに沿ってスペックを書き、`check` で確かめ
 ```devview E-1 E-2 E-3
 ```
 
+```devview 設計スペック
+```
+
 ## そのほか
 
 ```devview R-4
