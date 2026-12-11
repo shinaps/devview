@@ -262,7 +262,7 @@ const REPLY_VARIANT = { 直した: "new", 直さない: "secondary", 別で対�
 /**
  * レビューの指摘への対応(```replies)。指摘ごとに1行で、状態のピル・指摘した場所と人・指摘の文・対応(文と差分)を上から並べる。
  * 指摘と対応を同じ行に組にするのは、指摘の一覧と変更の一覧を別々に見せると、どの変更がどの指摘への答えかを読み手が突き合わせることになるため。
- * 指摘(人の言葉)は人のアイコンから出る吹き出しに入れ、頭に名前を置く。対応(自分の言葉)は吹き出しの下に、返信の矢印を頭に付けて置く。
+ * 指摘(人の言葉)は、人の印(名前の頭文字)と名前の下に吹き出しで置く。対応(自分の言葉)は吹き出しの下に、返信の矢印を頭に付けて置く。
  * 指摘を控えめな文字の色にして名前を頭に並べるだけでは、名前が人の名前に見えず、指摘の文も対応の文と見分けにくかった。並びは書いた順(指摘された順)のまま
  */
 export function Replies({ items, block }: { items: ReplyItem[]; block: (b: DocBlock) => ReactNode }) {
@@ -280,19 +280,23 @@ export function Replies({ items, block }: { items: ReplyItem[]; block: (b: DocBl
           </div>
           {/* 指摘は人のアイコンから出る吹き出しにする(誰かが言ったことだと、名前を読む前に形で分かる)。名前は吹き出しの頭に置く */}
           {(x.quote.length > 0 || x.who) && (
-            <div data-reply-quote className="grid min-w-0 grid-cols-[1.75rem_minmax(0,1fr)] items-start gap-x-2.5">
-              <span aria-hidden className="flex size-7 items-center justify-center rounded-full border bg-muted text-muted-foreground">
-                <UserRound className="size-4" />
+            <div data-reply-quote className="grid min-w-0 grid-cols-[1.75rem_minmax(0,1fr)] items-center gap-x-2.5 gap-y-1">
+              {/* 人の印は名前の頭文字(同じ人の指摘が続くと、名前を読まなくても同じ人だと分かる)。名前がなければ人のアイコン */}
+              <span aria-hidden className="flex size-7 items-center justify-center rounded-full bg-hover text-sm font-semibold text-muted-foreground">
+                {x.who ? [...x.who.replace(/^@/, "")][0]?.toUpperCase() : <UserRound className="size-4" />}
               </span>
-              {/* 吹き出しは文の長さまでにする(行の幅いっぱいに伸ばすと、ただの囲みに見えて吹き出しに見えない) */}
-              <div data-reply-bubble className="relative grid min-w-0 gap-1 justify-self-start rounded-lg border bg-muted px-3.5 py-2.5">
-                {/* 吹き出しの口。吹き出しの左の枠に重ねて同じ地の色で塗り、枠を口の所だけ切る */}
-                <span aria-hidden className="absolute top-2 -left-[6px] size-2.5 rotate-45 border-b border-l bg-muted" />
-                {x.who && (
-                  <span data-reply-who className="min-w-0 text-sm font-semibold break-all">
-                    {x.who}
-                  </span>
-                )}
+              {x.who && (
+                <span data-reply-who className="min-w-0 text-sm font-semibold break-all">
+                  {x.who}
+                </span>
+              )}
+              {/* 吹き出しは名前の下に、文の長さまでにする(行の幅いっぱいに伸ばすと、ただの囲みに見えて吹き出しに見えない)。
+                  口の形は付けず、人の印に向く左上の角だけ丸みを小さくして、どこから出た言葉かを示す(三角の口は枠の上で継ぎ目が目立った)。
+                  地は soft より1段濃い hover にする(ダークの枠の地の上で、soft では吹き出しの形がほとんど見えなかった) */}
+              <div
+                data-reply-bubble
+                className={cn("col-start-2 min-w-0 justify-self-start rounded-xl rounded-tl-sm bg-hover px-4 py-2.5", !x.who && "row-start-1")}
+              >
                 {/* 部品(差分・コード)の上下の余白は本文の中の大きさなので、吹き出しの中では詰める */}
                 <div className="min-w-0 [&>:first-child]:mt-0 [&>:last-child]:mb-0 [&_[data-block]]:my-2">
                   {x.quote.map((b, k) => (
