@@ -29,7 +29,7 @@ function TooltipContent({
         <TooltipPrimitive.Popup
           data-slot="tooltip-content"
           className={cn(
-            "flex w-fit max-w-xs origin-(--transform-origin) items-center gap-2 rounded-md bg-tip px-2 py-1.25 text-xs text-tip-ink shadow-pop",
+            "flex w-fit max-w-xs origin-(--transform-origin) items-center gap-2 rounded-md bg-tip px-2 py-1.25 text-xs text-tip-ink",
             "transition-[opacity,translate] duration-120 data-ending-style:opacity-0 data-starting-style:opacity-0 data-[side=bottom]:data-starting-style:-translate-y-0.5 data-[side=top]:data-starting-style:translate-y-0.5",
             className,
           )}

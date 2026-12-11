@@ -93,9 +93,9 @@
   --radius-xl: 0.75rem;
   --radius-full: 9999px;
 
+  /* 影は使わない(本文の上に重なって出るツールチップ・ポップオーバー・ダイアログも)。重なりは枠線と地の濃さ、ダイアログは下の暗い幕で分かる。
+     影の値を持たないので、shadow-* のクラスを書いても何も付かない */
   --shadow-*: initial;
-  --shadow-xs: 0 1px 2px light-dark(rgb(0 0 0 / 0.04), rgb(0 0 0 / 0.4));
-  --shadow-pop: 0 8px 28px light-dark(rgb(16 18 27 / 0.12), rgb(0 0 0 / 0.5));
 
   /* 動きの速さと曲線。どの動きも短く、始めに速く終わりにゆっくり(画面の切り替えで待たせない) */
   --default-transition-duration: 160ms;
