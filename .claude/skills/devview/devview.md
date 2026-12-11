@@ -60,17 +60,17 @@ devview やこのスキルの問題に気づいたら、作業中のプロジェ
 
 | キー | 名前 | 書き方 | 行 |
 | --- | --- | --- | --- |
-| `architecture` | 構成図 | `devview components`(全体)か `devview <コンポーネントの ID>`(そのコンポーネントを強調)。データの `components`・`connections`・`zones`。書けること: 新規・変更・削除(`change`)・ハブ(`hub`)・量の変化(`metric`)・障害(`status`)・インフラ(`service`、ゾーンの `provider`・`in`)・ロゴのアイコン(`devview icons`)・降りる(`parent`) | 2018–2484 |
-| `class` | クラス図 | データの `models` と `devview <図の id>` | 2489–2522 |
+| `architecture` | 構成図 | `devview components`(全体)か `devview <コンポーネントの ID>`(そのコンポーネントを強調)。データの `components`・`connections`・`zones`。書けること: 新規・変更・削除(`change`)・ハブ(`hub`)・量の変化(`metric`)・障害(`status`)・インフラ(`service`、ゾーンの `provider`・`in`)・ロゴのアイコン(`devview icons`)・降りる(`parent`) | 2010–2476 |
+| `class` | クラス図 | データの `models` と `devview <図の id>` | 2481–2514 |
 | `file-tree` | ファイルツリー | `tree` の囲み | 932–955 |
 
 **流れ・手順**
 
 | キー | 名前 | 書き方 | 行 |
 | --- | --- | --- | --- |
-| `flow` | 手順図 | データの `flows` と `devview F-n`。書けること: 分岐(`when`・`end`)・時刻(`timer`)・並列(`parallel`)・長い流れ(8手順以上は自動で区切る) | 1727–1843 |
-| `stage-views` | 段階の図 | 手順・コンポーネントの `attach: "V-n"`(段階表・ガントチャートの行は `attach V-n`)とデータの `views` | 1844–1879 |
-| `story` | ストーリー | データの `stories` と `devview US-n` | 1720–1726 |
+| `flow` | 手順図 | データの `flows` と `devview F-n`。書けること: 分岐(`when`・`end`)・時刻(`timer`)・並列(`parallel`)・長い流れ(8手順以上は自動で区切る) | 1719–1835 |
+| `stage-views` | 段階の図 | 手順・コンポーネントの `attach: "V-n"`(段階表・ガントチャートの行は `attach V-n`)とデータの `views` | 1836–1871 |
+| `story` | ストーリー | データの `stories` と `devview US-n` | 1712–1718 |
 | `journey` | ユーザージャーニー | `journey` の囲み | 808–835 |
 | `state-machine` | 状態遷移図 | `states` の囲み(テーブルの列なら `column: テーブル名.列名`) | 884–931 |
 | `timeline` | タイムライン | `timeline` の囲み | 339–396 |
@@ -80,9 +80,9 @@ devview やこのスキルの問題に気づいたら、作業中のプロジェ
 
 | キー | 名前 | 書き方 | 行 |
 | --- | --- | --- | --- |
-| `api` | API | データの `endpoints` と `devview E-n`。書けること: イベント(`method: "event"`)・エラーのヘッダ(`headers`、すべてのメソッドは `ANY`)・新規・変更・削除(`change`・`before`・`renamedFrom`) | 1456–1562 |
-| `table` | テーブル | データの `data.tables`・`data.buckets` と `devview <テーブル名>`。書けること: 索引(`indexes`) | 1563–1645 |
-| `er` | ER図 | `devview tables` か、外部キーでつながったテーブル名を2つ以上。書けること: 新規・変更・削除(列の `change` と `before`)・列の改名(`renamedFrom`) | 1646–1719 |
+| `api` | API | データの `endpoints` と `devview E-n`。書けること: イベント(`method: "event"`)・エラーのヘッダ(`headers`、すべてのメソッドは `ANY`)・新規・変更・削除(`change`・`before`・`renamedFrom`) | 1448–1554 |
+| `table` | テーブル | データの `data.tables`・`data.buckets` と `devview <テーブル名>`。書けること: 索引(`indexes`) | 1555–1637 |
+| `er` | ER図 | `devview tables` か、外部キーでつながったテーブル名を2つ以上。書けること: 新規・変更・削除(列の `change` と `before`)・列の改名(`renamedFrom`) | 1638–1711 |
 
 **量・割合・推移**
 
@@ -90,8 +90,8 @@ devview やこのスキルの問題に気づいたら、作業中のプロジェ
 | --- | --- | --- | --- |
 | `stats` | 指標のカード | `stats` の囲み | 956–973 |
 | `chart` | グラフ | `chart` の囲み(しきい値は `=`、出来事は `@` の行)。書けること: 折れ線(既定)・積み上げ(`chart stacked`)・増減(`chart waterfall`) | 397–681 |
-| `pie` | 円グラフ | `pie` の囲み(穴あきは `pie donut`) | 1404–1451 |
-| `sankey` | サンキー | `sankey` の囲み | 1324–1403 |
+| `pie` | 円グラフ | `pie` の囲み(穴あきは `pie donut`) | 1396–1443 |
+| `sankey` | サンキー | `sankey` の囲み | 1316–1395 |
 
 **計画・進み具合**
 
@@ -104,25 +104,25 @@ devview やこのスキルの問題に気づいたら、作業中のプロジェ
 
 | キー | 名前 | 書き方 | 行 |
 | --- | --- | --- | --- |
-| `diff` | 差分 | `diff <パス>:<行>` の囲み(中身は unified 形式) | 2523–2564 |
+| `diff` | 差分 | `diff <パス>:<行>` の囲み(中身は unified 形式) | 2515–2556 |
 | `compare` | 前後の比較 | `compare` の囲み(後ろに左右の見出し、中を `---` の行で左右に分ける) | 974–1045 |
 | `select` | 選んで見る | `select` の囲み(後ろに題、中を `--- 項目の名前` の行で項目に分ける) | 1046–1079 |
-| `image` | 画像 | 1行だけの `![説明](文書からの相対パス)`(表のセル・前後の比較の左右にも置ける)。書けること: 注釈(`image` の囲み。指す所の位置か範囲と注釈の行) | 1080–1233 |
+| `image` | 画像 | 1行だけの `![説明](文書からの相対パス)`(表のセル・前後の比較の左右にも置ける)。書けること: 注釈(`image` の囲み。指す所の位置か範囲と注釈の行) | 1080–1225 |
 | `gitgraph` | ブランチ図 | `gitgraph` の囲み | 836–883 |
-| `review-replies` | レビューへの対応 | `replies` の囲み(指摘ごとに状態・指摘した人・場所の行と、`>` の行の指摘と、対応。指摘の間は `---` の行) | 1234–1283 |
+| `review-replies` | レビューへの対応 | `replies` の囲み(指摘ごとに状態・指摘した人・場所の行と、`>` の行の指摘と、対応。指摘の間は `---` の行) | 1226–1275 |
 
 **判断・確認すること**
 
 | キー | 名前 | 書き方 | 行 |
 | --- | --- | --- | --- |
-| `decision` | 判断 | データの `decisions` と `devview D-n` | 1904–1915 |
-| `question` | 未決事項 | データの `questions` と `devview Q-n`。書けること: 案の比較(`metrics` と案の `values`) | 1916–1979 |
+| `decision` | 判断 | データの `decisions` と `devview D-n` | 1896–1907 |
+| `question` | 未決事項 | データの `questions` と `devview Q-n`。書けること: 案の比較(`metrics` と案の `values`) | 1908–1971 |
 | `md-table` | 表 | Markdown の表。書けること: 記号(`✓`・`✗`・`△`・`—`)・状態の語(`済み`・`作業中`・`未着手`・`決定待ち`)・合計の行(最後の行の1列目を `合計` か `計`) | 212–338 |
-| `quadrant` | 象限図 | `quadrant` の囲み | 1288–1323 |
-| `impact` | 影響のカード | データの `impacts` と `devview I-n` | 1880–1891 |
-| `review-focus` | レビューの注目点 | データの `review.focus` と `devview R-n` | 1892–1903 |
-| `list` | 種類ごとの一覧 | `devview api`・`devview data`・`devview review` など、種類の名前を1つ | 1980–2005 |
-| `assumptions` | 前提 | データの `assumptions` と `devview assumptions` | 2006–2017 |
+| `quadrant` | 象限図 | `quadrant` の囲み | 1280–1315 |
+| `impact` | 影響のカード | データの `impacts` と `devview I-n` | 1872–1883 |
+| `review-focus` | レビューの注目点 | データの `review.focus` と `devview R-n` | 1884–1895 |
+| `list` | 種類ごとの一覧 | `devview api`・`devview data`・`devview review` など、種類の名前を1つ | 1972–1997 |
+| `assumptions` | 前提 | データの `assumptions` と `devview assumptions` | 1998–2009 |
 
 **文章の書き方**
 
@@ -133,7 +133,7 @@ devview やこのスキルの問題に気づいたら、作業中のプロジェ
 | `chip` | 要素へのチップ | `[[ID]]` | 138–147 |
 | `callout` | 注記 | `> [!IMPORTANT]`・`> [!WARNING]`・`> [!CAUTION]`・`> [!NOTE]`・`> [!TIP]` | 188–211 |
 | `pages` | ページ | 続きのページのファイル `<id>.<page>.md` と、そこへのリンク `[文](<id>.<page>.md)`(`#見出しか要素の ID` も付けられる) | 148–171 |
-| `code` | コードブロック | 言語の名前の囲み(`sh`・`json` など) | 2565–2600 |
+| `code` | コードブロック | 言語の名前の囲み(`sh`・`json` など) | 2557–2592 |
 <!-- 表現の名前ここまで -->
 
 ### 読みやすい文書の組み立て
