@@ -1,0 +1,4 @@
+axe の結果(after、/checkout/payment)
+- violations: 0
+- color-contrast: エラーの文言 #c5221f on #ffffff = 5.9:1(AA を満たす)
+- aria-describedby: 4/4 の欄に付いている

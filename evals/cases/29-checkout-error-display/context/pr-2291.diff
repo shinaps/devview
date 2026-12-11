@@ -1,0 +1,24 @@
+diff --git a/src/checkout/PaymentForm.tsx b/src/checkout/PaymentForm.tsx
+@@ -41,12 +41,27 @@ export function PaymentForm({ onSubmit }: Props) {
+-  const [error, setError] = useState<string | null>(null);
++  const [errors, setErrors] = useState<FieldErrors>({});
+@@ -58,9 +73,14 @@ export function PaymentForm({ onSubmit }: Props) {
+-    if (!result.ok) setError(`入力内容に誤りがあります。ご確認ください。(${result.code})`);
++    if (!result.ok) {
++      setErrors(result.fieldErrors);
++      summaryRef.current?.focus();
++    }
+@@ -80,6 +100,18 @@ export function PaymentForm({ onSubmit }: Props) {
+-      {error && <Banner tone="danger">{error}</Banner>}
++      {count(errors) > 0 && (
++        <ErrorSummary ref={summaryRef} fields={errors} />
++      )}
++      <Field name="cardNumber" error={errors.cardNumber} aria-describedby="cardNumber-error" />
+diff --git a/src/checkout/validate.ts b/src/checkout/validate.ts
+@@ -12,6 +12,22 @@
++export const messages = {
++  cardNumber: (n: number) => `16桁で入力してください(今は${n}桁)`,
++  expiry: () => "月は01〜12です",
++  cvc: () => "カード裏の3桁です",
++  holder: () => "ローマ字で入力してください(例: TARO YAMADA)",
++};
