@@ -14,7 +14,7 @@ import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { crc32, gzipSync } from "node:zlib"
 import { chromium } from "playwright-core"
-import { allBlocks, chartAxisKind, chartTimes, docBodyProse, docProse, flowScenes, ganttSchedule, ganttShown, gitCommits, Kind, limitSeries, metricTrend, parseDoc, quantity, removedPart, Spec, timelineTimes, unitMismatch, validate, viewTables, waterfallBars } from "../packages/schema/src/index.ts"
+import { allBlocks, chartAxisKind, chartTimes, docBodyProse, docImages, docProse, flowScenes, ganttSchedule, ganttShown, gitCommits, Kind, limitSeries, metricTrend, parseDoc, quantity, removedPart, Spec, timelineTimes, unitMismatch, validate, viewTables, waterfallBars } from "../packages/schema/src/index.ts"
 import { grammarsFor } from "../packages/cli/src/highlight.ts"
 import { crossings, landscapeRead } from "../packages/viewer/src/lib/fit.ts"
 import { catalogItems, expressions, headHref, itemLink } from "./catalog-doc.ts"
@@ -800,6 +800,12 @@ figureSchemaChecks((m) => failures.push(`[量と木の図] ${m}`))
       if (!run("```replies\n直した\n> x\n```diff a.ts\n-a\n+b\n```\n```").errors.some((e) => e.message.includes("囲みが閉じています"))) fail("中の囲みで閉じたレビューへの対応を check が知らせない")
       if (!run("````replies\n直さない\n> x\n```ts\nconst a = 1\n```\n````").warnings.some((w) => w.message.includes("直さない理由"))) fail("理由の文のない「直さない」を check が知らせない")
     }
+    // 人の札を画像で書くと、説明が名前・パスが人のアイコンになり(パスを場所と取り違えない)、画像として埋め込む・確かめる対象に入る
+    const face = parseDoc("```replies\n直した | ![alice](avatars/alice.png) | src/a.ts:3\n> x\n直しました。\n```")[0]
+    const f = face.items?.[0]
+    if (f?.who !== "alice" || f?.avatar !== "avatars/alice.png" || f?.at !== "src/a.ts:3") fail(`レビューへの対応の人のアイコンの読み方が違う(${JSON.stringify(f)})`)
+    if (!docImages([face]).some((x) => x.path === "avatars/alice.png" && x.alt === "alice")) fail("レビューへの対応の人のアイコンが、埋め込む画像に入らない")
+    if (!run("```replies\n直した | ![alice](https://example.com/a.png)\n> x\n直しました。\n```").errors.some((e) => e.message.includes("URL"))) fail("人のアイコンに外の URL を書いても check が知らせない")
   }
   if (timelineTimes([{ at: "09:12" }, { at: "2026-12-09 09:41" }]) || timelineTimes([{ at: "1" }, { at: "2" }]) || timelineTimes([{ at: "10:00" }, { at: "09:00" }])) fail("時刻の種類が混ざる・数だけ・時間の順でない時系列を、間隔どおりに並べている")
   const tlDays = timelineTimes([{ at: "2026-12-14" }, { at: "2026-12-25" }])
@@ -6541,6 +6547,8 @@ const checkWriter = async (shared) => {
       n: rows.length,
       pills: rows.map((r) => r.querySelector("[data-reply-status]")?.textContent ?? "").join(","),
       who: rows.every((r) => r.querySelector("[data-reply-who]")),
+      // 画像で書いた人はアイコンの画像、書かない人(carol)は頭文字
+      faces: rows.map((r) => (r.querySelector("[data-reply-avatar]")?.naturalWidth ? "img" : "-")).join(","),
       diff: !!rows[0]?.querySelector('[data-reply-body] [data-block="diff"]'),
       // 指摘(人の言葉)は地の色の付いた吹き出しに入り、自分の答えはその外に出る
       muted: !!rows[0]?.querySelector("[data-reply-bubble]") && getComputedStyle(rows[0].querySelector("[data-reply-bubble]")).backgroundColor !== "rgba(0, 0, 0, 0)" && !rows[0].querySelector("[data-reply-quote] [data-reply-body]"),
@@ -6550,6 +6558,7 @@ const checkWriter = async (shared) => {
   else {
     if (replies.n !== 4 || replies.pills !== "直した,直さない,別で対応,答えた") fail(`レビューへの対応の指摘か状態のピルが違う(${JSON.stringify(replies)})`)
     if (!replies.who) fail("レビューへの対応の指摘の文に、指摘した人の名前が付かない")
+    if (replies.faces !== "img,img,img,-") fail(`レビューへの対応の人のアイコンの画像が出ない(${replies.faces})`)
     if (!replies.diff) fail("レビューへの対応の、直した差分が行の中に出ない")
     if (!replies.muted) fail("レビューへの対応の指摘が地の色の吹き出しに入らず、答えと見分けられない")
   }

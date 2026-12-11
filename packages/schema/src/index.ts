@@ -1153,7 +1153,8 @@ export type StateEdge = { from: string; to: string; label: string }
 export const REPLY_STATUS = ["直した", "直さない", "別で対応", "答えた"] as const
 export type ReplyStatus = (typeof REPLY_STATUS)[number]
 /** 指摘1つ。quote は指摘の文(> の行)、parts は対応(文と差分・コード)。どちらも文書と同じ読み方のブロック */
-export type ReplyItem = { status: string; who: string; at: string; quote: DocBlock[]; parts: DocBlock[]; line: number }
+/** avatar: 指摘した人のアイコンの画像(文書からの相対パス)。人の札に ![名前](パス) と書いたとき */
+export type ReplyItem = { status: string; who: string; avatar?: string; at: string; quote: DocBlock[]; parts: DocBlock[]; line: number }
 /** 時系列の行。phase は検知・判断・対処・復旧のような段階の札(書き手が段階の始まりの行にだけ書く) */
 export type TimelineItem = { at: string; phase?: string; text: string }
 export type TreeItem = { depth: number; name: string; dir: boolean; change?: ChangeKind; note: string }
@@ -1636,7 +1637,8 @@ const LOOKS_LIKE_PATH = /[/.]|:\d+$/
 
 /**
  * ```replies の中身を、--- の行で指摘ごとに分けて読む。base は中身の1行目が文書の何行目の前か。
- * 指摘ごとに、最初の行が「状態 | 指摘した人 | 場所」(人と場所は省ける・順は問わない)、続く > の行が指摘の文、残りが対応
+ * 指摘ごとに、最初の行が「状態 | 指摘した人 | 場所」(人と場所は省ける・順は問わない)、続く > の行が指摘の文、残りが対応。
+ * 人の札を ![名前](パス) と画像にすると、その画像を人のアイコンにする(GitHub のアイコンを文書のフォルダに保存して指す。外の URL は読まない)
  */
 function parseReplies(body: string[], base: number): ReplyItem[] {
   const cuts = [-1, ...fenceSplits(body), body.length]
@@ -1646,8 +1648,10 @@ function parseReplies(body: string[], base: number): ReplyItem[] {
     const h = lines.findIndex((l) => l.trim())
     if (h < 0) return []
     const [status = "", ...rest] = lines[h].split("|").map((x) => x.trim())
-    const at = rest.find((x) => LOOKS_LIKE_PATH.test(x)) ?? ""
-    const who = rest.find((x) => x && x !== at) ?? ""
+    // 画像の札は人のアイコン(パスを含むので、場所の札と取り違えないよう先に見る)
+    const face = rest.map((x) => IMAGE_LINE.exec(x)).find(Boolean)
+    const at = rest.find((x) => !IMAGE_LINE.test(x) && LOOKS_LIKE_PATH.test(x)) ?? ""
+    const who = face ? face[1].trim() : (rest.find((x) => x && x !== at) ?? "")
     let q = h + 1
     while (q < lines.length && /^\s*>/.test(lines[q])) q++
     const head = base + from + h
@@ -1655,6 +1659,7 @@ function parseReplies(body: string[], base: number): ReplyItem[] {
       {
         status,
         who: who.replace(/^@/, ""),
+        ...(face ? { avatar: face[2].trim() } : {}),
         at,
         quote: parseDoc(lines.slice(h + 1, q).map((l) => l.replace(/^\s*> ?/, "")).join("\n"), head + 1),
         parts: parseDoc(lines.slice(q).join("\n"), head + (q - h)),
@@ -1785,10 +1790,12 @@ const docLines = (b: Extract<DocBlock, { type: "md" }>) => b.text.split("\n").ma
 const docTableRows = (b: Extract<DocBlock, { type: "md" }>) =>
   docLines(b).flatMap((l, k) => (TABLE_ROW.test(l) && !TABLE_RULE.test(l) ? [{ cells: tableCells(l), line: b.line + k }] : []))
 
-/** 文書の画像の行と、表のセルの画像(比較の左右の中も)。path は書いたままの文字(埋め込んだ画像を引く鍵) */
+/** 文書の画像の行と、表のセルの画像(比較の左右の中も)と、レビューへの対応の人のアイコン。path は書いたままの文字(埋め込んだ画像を引く鍵) */
 export function docImages(blocks: DocBlock[]): { alt: string; path: string; line: number }[] {
   return allBlocks(blocks).flatMap((b) =>
-    b.type === "md"
+    b.type === "replies"
+      ? b.items.flatMap((x) => (x.avatar ? [{ alt: x.who, path: x.avatar, line: x.line }] : []))
+      : b.type === "md"
       ? [
           ...docLines(b).flatMap((l, k) => {
             const m = IMAGE_LINE.exec(l)

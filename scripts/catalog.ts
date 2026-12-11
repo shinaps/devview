@@ -3,7 +3,7 @@
 // 中身のデータはサンプルのスペックを借りる(データを二重に持たない)。
 // pnpm catalog [-o out.html]。parts.md そのもの(書き方を含む全部)が check を通ることも確かめる。smoke も書き出す
 import { execFileSync } from "node:child_process"
-import { copyFileSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { docImages, parseDoc } from "../packages/schema/src/index.ts"
@@ -222,7 +222,11 @@ writeFileSync(file, JSON.stringify(spec))
 const parts = readFileSync(join(root, "catalog/parts.md"), "utf8")
 writeFileSync(file.replace(/\.json$/, ".md"), parts)
 // スクリーンショットの見本の画像は文書からの相対パスで指すので、一時の文書の隣にも置く
-for (const x of docImages(parseDoc(parts))) copyFileSync(join(root, "catalog", x.path), join(dirname(file), x.path))
+for (const x of docImages(parseDoc(parts))) {
+  // 画像はフォルダの中にも置く(レビューへの対応の人のアイコンは avatars/ の下)
+  mkdirSync(dirname(join(dirname(file), x.path)), { recursive: true })
+  copyFileSync(join(root, "catalog", x.path), join(dirname(file), x.path))
+}
 execFileSync("node", [join(root, "packages/cli/bin/devview.js"), "check", file], { stdio: "inherit" })
 writeFileSync(file.replace(/\.json$/, ".md"), catalogDoc(parts))
 // インフラ構成図の見本(Google Cloud・Cloudflare・AWS を混ぜた構成)も一緒に入れ、上のメニューで切り替えて見せる
