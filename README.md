@@ -28,7 +28,7 @@ node packages/cli/bin/devview.js outline .devview/<id>.md  # 文書をレビュ�
 
 ## Claude Code で使う
 
-スキルは `devview` と `devview-review` の2つです。`devview` は、見せたいことを伝えると、文書(と要るならデータ)を書いて `check` を通し、単一 HTML に書き出して開く(claude.ai のアーティファクトを使える環境ではアーティファクトとして公開する)ところまでを行います。書き方の手引きは `.claude/skills/devview/devview.md` の1か所にあります。
+スキルは `devview` と `devview-review` の2つです。`devview` は、見せたいことを伝えると、文書(と要るならデータ)を書いて `check` を通し、単一 HTML に書き出して開く(claude.ai のアーティファクトを使える環境ではアーティファクトとして公開する)ところまでを行います。書き方の手引きは `.claude/skills/devview/` にあり、エージェントが1回の読み取りで切られずに読める大きさに分けてあります(核の `devview.md`、型ごとの `types/<型>.md`、部品の書き方の `syntax.md`、データの `data.md`・`data-sections.md`)。
 `devview-review` は、書いた文書を書いた本人と別の文脈(サブエージェント)でレビューし、中身(結論が本文の数で成り立つか・前提のぶれ・決めるのに要る数と決めてほしいこと・抜け)と見せ方(部品の選び方・流用・意味のない部品・読む順)の直す所を返します。文書は直しません。`devview` の手順の「確かめる」から、重い指摘がなくなるまで繰り返し呼ばれ、「この devview の文書をレビューして」でも使えます。手引きとカタログは `devview` のフォルダのものをリンクで読みます。
 
 ```text
@@ -60,7 +60,7 @@ node packages/cli/bin/devview.js outline .devview/<id>.md  # 文書をレビュ�
    - 別のディレクトリから `devview check` が通ることを確かめる。
    - 入れた版(`devview --version`)を表示する。版ごとの変更は `CHANGELOG.md` にある。
 
-   置き場所を変えるときは `DEVVIEW_HOME`、リンクの置き場所を変えるときは `DEVVIEW_BIN_DIR`・`DEVVIEW_SKILLS_DIR` を指定します。既定と別の場所なら、シェルの設定にも `DEVVIEW_HOME` を入れます(スキルは CLI が PATH にないとき `DEVVIEW_HOME` を使います)。Codex など別のエージェントでは、スキルのフォルダごと(`SKILL.md` は同じフォルダの手引き `devview.md` を読むので、`SKILL.md` だけでは足りません)そのツールのスキルの置き場所にリンクします: `ln -s "${DEVVIEW_HOME:-$HOME/shinaps/devview-project/devview}/.claude/skills/devview" <スキルの置き場所>/devview`。レビューのスキルも同じくフォルダごとリンクします: `ln -s "${DEVVIEW_HOME:-$HOME/shinaps/devview-project/devview}/.claude/skills/devview-review" <スキルの置き場所>/devview-review`(手引きとカタログは、リポジトリの中の `devview` のフォルダへのリンクで読むので、`devview` と同じリポジトリを指していれば足ります)。リンクなので、更新の手順でそちらも最新になります。
+   置き場所を変えるときは `DEVVIEW_HOME`、リンクの置き場所を変えるときは `DEVVIEW_BIN_DIR`・`DEVVIEW_SKILLS_DIR` を指定します。既定と別の場所なら、シェルの設定にも `DEVVIEW_HOME` を入れます(スキルは CLI が PATH にないとき `DEVVIEW_HOME` を使います)。Codex など別のエージェントでは、スキルのフォルダごと(`SKILL.md` は同じフォルダの手引き(`devview.md`・`types/`・`syntax.md`・`data.md` など)を読むので、`SKILL.md` だけでは足りません)そのツールのスキルの置き場所にリンクします: `ln -s "${DEVVIEW_HOME:-$HOME/shinaps/devview-project/devview}/.claude/skills/devview" <スキルの置き場所>/devview`。レビューのスキルも同じくフォルダごとリンクします: `ln -s "${DEVVIEW_HOME:-$HOME/shinaps/devview-project/devview}/.claude/skills/devview-review" <スキルの置き場所>/devview-review`(手引きとカタログは、リポジトリの中の `devview` のフォルダへのリンクで読むので、`devview` と同じリポジトリを指していれば足ります)。リンクなので、更新の手順でそちらも最新になります。
 
 3. 確かめる。git の入った作業用リポジトリで、新しいセッションから `/devview ボタンを押すと挨拶を返す API を足す設計を起こして` のような小さな依頼を出し、`.devview/<id>.md` と `.devview/<id>.html` ができて開かれることを見ます。
 

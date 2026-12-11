@@ -360,7 +360,7 @@ const prep = Promise.all([
     if (lost.length) failures.push(`[表現の名前] 手引きの早見表にないキー: ${lost.join("・")}`)
   })(),
   (async () => {
-    const skill = readFileSync(join(root, ".claude/skills/devview/devview.md"), "utf8")
+    const skill = readFileSync(join(root, ".claude/skills/devview/data.md"), "utf8")
     const tpl = [...skill.matchAll(/```json\n([\s\S]*?)```/g)].map((m) => m[1]).find((b) => b.includes('"components"'))
     writeFileSync(join(dir, "template.json"), tpl)
     await cli("check", join(dir, "template.json"))
@@ -385,12 +385,12 @@ const prep = Promise.all([
     if (json.runs?.[0]?.key !== "states" || json.runs[0].count !== 2) failures.push(`[outline] --json に同じ部品の続きが出ない(${JSON.stringify(json.runs)})`)
   })(),
   // スキルのフォルダはどれも install.sh がユーザーのスキルにリンクする(足したスキルがほかのリポジトリで使えないままにならない)。
-  // devview-review の手引き・カタログは devview のフォルダへのリンクで読むので、リンク先があることも見る
+  // devview-review の手引き(核・型・書き方・データ)・カタログは devview のフォルダへのリンクで読むので、リンク先があることも見る
   (async () => {
     const install = readFileSync(join(root, "scripts/install.sh"), "utf8")
     for (const name of readdirSync(join(root, ".claude/skills")))
       if (!install.includes(`link .claude/skills/${name} "$skills_dir/${name}"`)) failures.push(`[install] scripts/install.sh が .claude/skills/${name} をリンクしない`)
-    for (const f of ["devview.md", "catalog.md"]) if (!existsSync(join(root, ".claude/skills/devview-review", f))) failures.push(`[install] .claude/skills/devview-review/${f} のリンク先がない`)
+    for (const f of ["devview.md", "syntax.md", "data.md", "data-sections.md", "types", "catalog.md"]) if (!existsSync(join(root, ".claude/skills/devview-review", f))) failures.push(`[install] .claude/skills/devview-review/${f} のリンク先がない`)
   })(),
   // データの feature.title が文書の「# 題」を置き換えるときは知らせる。題の行を外しても、check の行の番号は .md の行の番号のまま
   (async () => {

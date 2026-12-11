@@ -78,7 +78,7 @@ function addRow(label: string, s: Any, rows: Row[], seen: Map<Any, Row>) {
   }
 }
 
-export function referenceTable(): string {
+export function dataReference(): string {
   const rows: Row[] = []
   const seen = new Map<Any, Row>()
   for (const [k, v] of Object.entries(def(Spec).shape!)) {
@@ -100,16 +100,54 @@ export function referenceTable(): string {
   const services = Object.keys(PROVIDERS)
     .map((p) => `${PROVIDERS[p as keyof typeof PROVIDERS]}は ${Object.entries(SERVICES).filter(([k]) => k.startsWith(`${p}/`)).map(([k, v]) => `${code(k)}(${v.kind})`).join("・")}`)
     .concat(`クラウドに属さないもの(名前だけで書く)は ${Object.entries(SERVICES).filter(([k]) => !serviceProvider(k)).map(([k, v]) => `${code(k)}(${v.kind})`).join("・")}`)
-    .join("。")
   const kinds = Kind.options.map((x) => `${code(x)}(${KIND_ROLE[x]})`).join("・")
+  // 1行は LINE_MAX 字まで: エージェントの読み取り(Codex のシェルの出力など)は長い行や大きなファイルを途中で切るので、表の1行にせず、
+  // セクションごとの見出しと項目ごとの箇条書きにし、長い説明は文の切れ目で続きの行に折る(Markdown では同じ項目の続き)
+  const sections = rows.flatMap((r) => [`### ${r.labels.map(code).join("・")}`, "", ...(r.doc ? [r.doc, ""] : []), ...r.cells.map((c) => `- ${c}`), ...(r.cells.length ? [""] : [])])
+  const servicesBullets = [
+    `- \`service\`(使っているサービス)に書ける値。一覧にないサービスは \`tech\` に名前だけ書く。クラウドごとに、サービスと合う \`kind\`:`,
+    ...services.map((x) => `  - ${x}。`),
+  ]
   return [
-    "| セクション | 中身 |",
-    "| --- | --- |",
-    ...rows.map((r) => `| ${r.labels.map(code).join("・")} | ${[r.cells.join(", "), r.doc].filter(Boolean).join("。")} |`),
+    ...sections,
+    "### 値の一覧",
     "",
     `- \`change\` は ${Change.options.map(code).join(" / ")}。既存のままなら付けない。`,
     `- \`aspect\`(注目点の観点)は ${FocusAspect.options.map((x) => `${code(x)}(${ASPECT_LABEL[x]})`).join("・")}。`,
     `- \`kind\` は役割で選ぶ(アイコンと色だけに効く。サービス名は \`service\` か \`tech\` に)。どのクラウドでも役割の近いものを選ぶ: ${kinds}。`,
-    `- \`service\`(使っているサービス)に書ける値。クラウドごとに、サービスと合う \`kind\`: ${services}。一覧にないサービスは \`tech\` に名前だけ書く。`,
-  ].join("\n")
+    ...servicesBullets,
+  ]
+    .flatMap((l) => wrap(l))
+    .join("\n")
+}
+
+/** 生成する手引きの1行の上限(字) */
+export const LINE_MAX = 300
+
+/**
+ * LINE_MAX を超える行を、文の切れ目(。、なければ ・ 、 ) の後ろ)で続きの行に折る。続きの行は箇条書きの中身の位置に字下げする
+ */
+export function wrap(line: string, max = LINE_MAX): string[] {
+  const chars = [...line]
+  if (chars.length <= max) return [line]
+  const indent = " ".repeat((/^(\s*(?:[-*]|\d+\.)?\s*)/.exec(line)?.[1] ?? "").length)
+  const out: string[] = []
+  let rest = chars
+  let first = true
+  while (rest.length > (first ? max : max - indent.length)) {
+    const limit = (first ? max : max - indent.length) - 1
+    const at = (marks: string) => {
+      for (let i = limit; i > limit / 3; i--) if (marks.includes(rest[i])) return i + 1
+      return -1
+    }
+    let cut = at("。")
+    if (cut < 0) cut = at("・、)")
+    if (cut < 0) cut = limit
+    out.push((first ? "" : indent) + rest.slice(0, cut).join("").trimEnd())
+    rest = rest.slice(cut)
+    while (rest[0] === " ") rest = rest.slice(1)
+    first = false
+  }
+  if (rest.length) out.push((first ? "" : indent) + rest.join(""))
+  return out
 }

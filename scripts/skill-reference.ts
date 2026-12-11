@@ -1,23 +1,26 @@
-// スキルの手引きの生成部分を作り直す。早見表はスキーマ(packages/schema)から、表現の名前の早見表は catalog/parts.md から。
-// --check ならずれているかだけを見る(smoke が使う)
-import { readFileSync, writeFileSync } from "node:fs"
-import { join } from "node:path"
+// スキルの手引きの生成部分を作り直す。データのセクション早見表はスキーマ(packages/schema)から、表現の名前の早見表は catalog/parts.md から。
+// 手引きはエージェントが1回の読み取りで全部受け取れる大きさに分けてある(Codex はシェルの出力を約1万トークンで途中を切る)ので、
+// 全部のファイルの1行の字数と大きさも確かめる。--check ならずれているかだけを見る(smoke が使う)
+import { readdirSync, readFileSync, writeFileSync } from "node:fs"
+import { join, relative } from "node:path"
 import { isFenceClose } from "../packages/schema/src/index.ts"
-import { referenceTable } from "../packages/schema/src/reference"
+import { dataReference, LINE_MAX } from "../packages/schema/src/reference"
 import { catalogItems, expressions, groupsOf } from "./catalog-doc.ts"
 
 const root = join(import.meta.dirname, "..")
-const file = join(root, ".claude/skills/devview/devview.md")
+const skill = join(root, ".claude/skills/devview")
+/** 1ファイルの大きさの上限(バイト)。日本語の手引きは 4 バイトで約1トークンなので約8千トークン。Codex の1回の読み取り(約1万トークン)に余裕を持って収める */
+const FILE_MAX_BYTES = 32_000
 
 /**
- * 表現の名前の早見表。利用者がキーか名前で頼んだとき(「flow で」「手順図で」)、書き手がその書き方と、カタログの節の行の範囲を引けるようにする。
- * 選ぶときの列(カタログの向くこと)は、頼まれずに書き手が部品を選ぶときの手掛かり。書き方だけを並べると、書き手は前に使った部品・慣れた部品を
- * 繰り返しやすいので、どの問いに答えるときに選ぶか(選ばないときの代わり)を同じ行に置く。
- * キー・名前・まとめ・向くこと・書き方は catalog/parts.md の頭の「表現の名前」の表から、行の範囲はその名前の見出しから次の見出しの前まで
+ * 表現の名前の早見表。キー・名前・まとめ・向くこと・書き方は catalog/parts.md の頭の「表現の名前」の表から、行の範囲はその名前の見出しから次の見出しの前まで
  *(カタログは千行を超え、一度に読める量を超えるので、要る節だけを行の範囲で読む)。
- * 囲み(``` / ````)の中の見出しは書き方の例なので数えず、その例を描いた見出し(囲みの中と同じ見出し)も節の切れ目にしない
+ * 囲み(``` / ````)の中の見出しは書き方の例なので数えず、その例を描いた見出し(囲みの中と同じ見出し)も節の切れ目にしない。
+ * choose(核の devview.md): 頼まれずに書き手が部品を選ぶときの手掛かり。書き方だけを並べると、書き手は前に使った部品・慣れた部品を
+ * 繰り返しやすいので、どの問いに答えるときに選ぶか(選ばないときの代わり)を置く。
+ * how(syntax.md): 利用者がキーか名前で頼んだとき(「flow で」「手順図で」)に、書き方を引く。
  */
-function expressionTable(): string {
+function expressionTable(kind: "choose" | "how"): string {
   const md = readFileSync(join(root, "catalog/parts.md"), "utf8")
   const lines = md.replace(/\n$/, "").split("\n")
   const heads: { title: string; line: number }[] = []
@@ -46,26 +49,50 @@ function expressionTable(): string {
     const k = sections.findIndex((h) => h.title === name)
     return `${sections[k].line}–${(sections[k + 1]?.line ?? lines.length + 1) - 1}`
   }
+  const head = kind === "choose" ? ["| キー | 名前 | 選ぶとき | カタログの行 |", "| --- | --- | --- | --- |"] : ["| キー | 名前 | 書き方 |", "| --- | --- | --- |"]
+  const row = (x: (typeof names)[number]) => (kind === "choose" ? `| \`${x.key}\` | ${x.name} | ${x.use} | ${range(x.name)} |` : `| \`${x.key}\` | ${x.name} | ${x.how} |`)
   return groupsOf(names)
-    .map((g) => [`**${g}**`, "", "| キー | 名前 | 選ぶとき | 書き方 | 行 |", "| --- | --- | --- | --- | --- |", ...names.filter((x) => x.group === g).map((x) => `| \`${x.key}\` | ${x.name} | ${x.use} | ${x.how} | ${range(x.name)} |`)].join("\n"))
+    .map((g) => [`**${g}**`, "", ...head, ...names.filter((x) => x.group === g).map(row)].join("\n"))
     .join("\n\n")
 }
 
 const parts = [
-  { start: "<!-- 早見表: スキーマから生成。手で直さず pnpm skill を実行する -->", end: "<!-- 早見表ここまで -->", body: referenceTable },
-  { start: "<!-- 表現の名前: catalog/parts.md から生成。手で直さず pnpm skill を実行する -->", end: "<!-- 表現の名前ここまで -->", body: expressionTable },
+  { file: "data-sections.md", start: "<!-- 早見表: スキーマから生成。手で直さず pnpm skill を実行する -->", end: "<!-- 早見表ここまで -->", body: dataReference },
+  { file: "devview.md", start: "<!-- 表現の名前: catalog/parts.md から生成。手で直さず pnpm skill を実行する -->", end: "<!-- 表現の名前ここまで -->", body: () => expressionTable("choose") },
+  { file: "syntax.md", start: "<!-- 表現の書き方: catalog/parts.md から生成。手で直さず pnpm skill を実行する -->", end: "<!-- 表現の書き方ここまで -->", body: () => expressionTable("how") },
 ]
-const text = readFileSync(file, "utf8")
-let next = text
-for (const p of parts) {
-  const a = next.indexOf(p.start)
-  const b = next.indexOf(p.end)
-  if (a < 0 || b < a) throw new Error(`devview.md に目印(${p.start} … ${p.end})がありません`)
-  next = `${next.slice(0, a + p.start.length)}\n${p.body()}\n${next.slice(b)}`
-}
-if (process.argv.includes("--check")) {
-  if (next !== text) {
-    console.error("devview.md の早見表か表現の名前の早見表が、スキーマ・catalog/parts.md とずれています。pnpm skill を実行してください")
-    process.exit(1)
+const check = process.argv.includes("--check")
+const stale: string[] = []
+for (const file of new Set(parts.map((p) => p.file))) {
+  const path = join(skill, file)
+  const text = readFileSync(path, "utf8")
+  let next = text
+  for (const p of parts.filter((p) => p.file === file)) {
+    const a = next.indexOf(p.start)
+    const b = next.indexOf(p.end)
+    if (a < 0 || b < a) throw new Error(`${file} に目印(${p.start} … ${p.end})がありません`)
+    next = `${next.slice(0, a + p.start.length)}\n${p.body()}\n${next.slice(b)}`
   }
-} else writeFileSync(file, next)
+  if (next === text) continue
+  if (check) stale.push(file)
+  else writeFileSync(path, next)
+}
+if (stale.length) {
+  console.error(`${stale.join("・")} の生成部分が、スキーマ・catalog/parts.md とずれています。pnpm skill を実行してください`)
+  process.exit(1)
+}
+
+// スキルの Markdown(リンクのカタログは千行を超えるので行の範囲で読む前提で除く)の1行の字数と大きさ
+const mdFiles = (dir: string): string[] =>
+  readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? mdFiles(join(dir, e.name)) : e.isFile() && e.name.endsWith(".md") ? [join(dir, e.name)] : []))
+const problems = mdFiles(join(root, ".claude/skills")).flatMap((f) => {
+  const text = readFileSync(f, "utf8")
+  const name = relative(root, f)
+  const long = text.split("\n").flatMap((l, i) => ([...l].length > LINE_MAX ? [`${name}:${i + 1} が ${[...l].length} 字(${LINE_MAX} 字まで)`] : []))
+  const bytes = Buffer.byteLength(text)
+  return bytes > FILE_MAX_BYTES ? [...long, `${name} が ${bytes} バイト(${FILE_MAX_BYTES} バイトまで。ファイルを分ける)`] : long
+})
+if (problems.length) {
+  console.error(`スキルの手引きは、エージェントが1回の読み取りで切られずに読める形にします:\n${problems.join("\n")}`)
+  process.exit(1)
+}
