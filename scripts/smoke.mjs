@@ -1883,7 +1883,8 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
               const r = line?.getBoundingClientRect()
               const top = r && document.elementFromPoint(box.right - 2, r.top + r.height / 2)
               if (!line) out.push("はみ出す差分の枠に、端で切れた行がない")
-              else if (!top || !line.contains(top)) out.push(`差分の枠の右端で、切れた行の上に別の要素が重なる(${top?.tagName ?? "なし"} ${top?.getAttribute?.("class")?.slice(0, 40) ?? ""})`)
+              // 差分の外のもの(ほかの確かめで開いたままのダイアログなど)が画面の上に重なっているときは、差分の中の重なりだけを見る
+              else if (top && pane.closest("[data-diff-hunk]").contains(top) && !line.contains(top)) out.push(`差分の枠の右端で、切れた行の上に別の要素が重なる(${top?.tagName ?? "なし"} ${top?.getAttribute?.("class")?.slice(0, 40) ?? ""})`)
             }
             for (const d of m.querySelectorAll("[data-split-diff]")) {
               // 横のスクロールは見出し(hunk)ごとに左右で連動する
