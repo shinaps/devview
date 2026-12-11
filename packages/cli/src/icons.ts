@@ -196,14 +196,21 @@ const cached = (key: string) => join(iconCache(), `${key}.svg`)
 const cachedLibrary = (key: string) => join(iconCache(), "iconify", `${key}.svg`)
 
 /**
+ * データのコンポーネント(components と、段階に添付する図の views[].components。どちらも図として描く)と、その icon の欄の場所。
+ * アイコンを埋め込む所(icon の画像・service のアイコン)はどれもこの並びを見る
+ */
+export const specComponents = (spec: Spec) => [
+  ...spec.components.map((comp, i) => ({ comp, at: `components.${i}.icon` })),
+  ...spec.views.flatMap((view, i) => (view.components ?? []).map((comp, j) => ({ comp, at: `views.${i}.components.${j}.icon` }))),
+]
+
+/**
  * 文書で使っている service(データのコンポーネント・ゾーン・段階に添付する図のコンポーネントと、文書の中にその場で書いた構成図の分)。
  * 自分の icon(埋め込み済みの data URL)で描くコンポーネントの分は入れない(HTML に使わない画像を入れない)
  */
 function usedServices(spec: Spec): Set<string> {
   const specs = [spec, ...parseDoc(spec.doc ?? "").flatMap((b) => (b.type === "arch" && b.inline ? [parseInlineArch(b.inline)] : [])).flatMap((r) => ("spec" in r ? [r.spec] : []))]
-  // 段階に添付する図(views)のコンポーネントも、図として描くので数える
-  const comps = (s: Spec) => [...s.components, ...s.views.flatMap((v) => v.components ?? [])]
-  return new Set(specs.flatMap((s) => [...comps(s).map((c) => (c.icon?.startsWith("data:") ? undefined : c.service)), ...s.zones.map(zoneService)]).filter((k): k is string => !!k))
+  return new Set(specs.flatMap((s) => [...specComponents(s).map(({ comp: c }) => (c.icon?.startsWith("data:") ? undefined : c.service)), ...s.zones.map(zoneService)]).filter((k): k is string => !!k))
 }
 
 /** 文書で使っていて、キャッシュにあるアイコン(公式、なければアイコン集)を data URL で。HTML には使ったものだけを入れる */

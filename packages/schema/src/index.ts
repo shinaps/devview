@@ -1394,7 +1394,7 @@ export function proseRepeats(spec: Spec, blocks: DocBlock[]): { line: number; va
   if (!nums.length) return []
   const out: { line: number; values: string[]; at: string }[] = []
   const re = new RegExp(`(約\\s*)?(?<![\\d.,/:#vV-])(\\d[\\d,]*(?:\\.\\d+)?)\\s*(${PROSE_UNIT_RE})(?![A-Za-z])`, "g")
-  for (const b of allBlocks(blocks))
+  for (const b of authoredBlocks(blocks))
     if (b.type === "md")
       b.text.split("\n").forEach((l, k) => {
         if (TABLE_ROW.test(l) || /^\s*#/.test(l)) return
@@ -1646,7 +1646,7 @@ const FENCE = /^(`{3,})\s*(\S*)\s*(.*)$/
  * 囲みの閉じの行か。CommonMark と同じく、開きと同じ数以上の ` だけの行(後ろに言語を書いた行は閉じではなく、中身の1行。
  * ```md の見本の中に書いた ```ts の行で外の囲みが閉じると、見本の残りが地の文として描かれる)
  */
-const isFenceClose = (line: string, fence: string) => {
+export const isFenceClose = (line: string, fence: string) => {
   const m = /^(`{3,})\s*$/.exec(line)
   return !!m && m[1].length >= fence.length
 }
@@ -1828,6 +1828,12 @@ export function parseDoc(md: string, base = 0): DocBlock[] {
 /** 文書のブロックと、前後の比較の左右・レビューへの対応の中に置いたブロック(中の囲みも、文書に直接置いたものと同じに確かめ、同じに数える) */
 export const allBlocks = (blocks: DocBlock[]): DocBlock[] =>
   blocks.flatMap((b) => (b.type === "compare" ? [b, ...allBlocks(b.parts.flat())] : b.type === "replies" ? [b, ...allBlocks(b.items.flatMap((x) => [...x.quote, ...x.parts]))] : [b]))
+/**
+ * 書き手の文の部品(allBlocks から、レビューへの対応の > の引用を外したもの)。引用はレビューした人の言葉をそのまま写した所で、
+ * 書き手が直せないので、文の書き方の確かめ(数の読み上げ・リンクの行き先・「手順 N」)では見ない。対応の文(parts)は確かめる
+ */
+const authoredBlocks = (blocks: DocBlock[]): DocBlock[] =>
+  blocks.flatMap((b) => (b.type === "compare" ? [b, ...authoredBlocks(b.parts.flat())] : b.type === "replies" ? [b, ...authoredBlocks(b.items.flatMap((x) => x.parts))] : [b]))
 
 /**
  * 画像(スクリーンショット)の行。1行が丸ごと ![説明](パス) のときだけ画像にする(文の途中の ![ ] は文字のまま)。
@@ -2202,6 +2208,24 @@ function isSecretEnv(path: string): boolean {
   const name = (path.split(/[\\/]/).pop() ?? "").toLowerCase()
   if (!name.startsWith(".env") && !name.endsWith(".env")) return false
   return !/[.\-_](example|sample|template|dist)$/.test(name)
+}
+
+/** 秘密の値を持つらしい環境変数の名前(語の一部で、大文字小文字を問わない。API_KEY・DB_PASSWORD・GITHUB_TOKEN・AUTH_URL など) */
+const SECRET_ENV_NAME = /KEY|SECRET|TOKEN|PASS|PRIVATE|CREDENTIAL|AUTH/i
+/** 伏せた値の形(xxx・***・空と、それを引用符で囲んだもの、<…> の置き場所、${…} の参照) */
+const MASKED_ENV_VALUE = /^(?:(["']?)(?:x+|\*+|)\1|<[^>]*>|\$\{[^}]*\})$/i
+/**
+ * .env の差分で、変えた行(+/-)に値が見えている変数の名前。文脈の行(先頭が空白)は今回の変更ではないので見ない。
+ * shell の書き方の export KEY=… も読む。行末の注釈(空白の後ろの #)は値に含めない
+ */
+function envValuesShown(lines: string[]): string[] {
+  const names = new Set<string>()
+  for (const l of lines) {
+    const m = /^[+-](?![+-])\s*(?:export\s+)?([\w.]+)\s*=(.*)$/.exec(l)
+    const value = m?.[2].replace(/\s+#.*$/, "").trim()
+    if (m && !MASKED_ENV_VALUE.test(value!)) names.add(m[1])
+  }
+  return [...names]
 }
 
 /** 注目点は、人が判断すべき所だけに絞る(多いと大事な所が埋もれる) */
@@ -2646,12 +2670,22 @@ export function validate(raw: unknown): Validation {
   // 書いた差分はそのまま HTML に入る。本物の .env の差分に値が見えていたら伏せさせる(実装レビューと文書の両方)
   for (const { code: k, path: p } of specCodes(spec, blocks)) {
     const lines = k.diff?.split("\n") ?? []
+    // 文書の差分は「文書 N 行目」を場所にする(データの項目ではないので .diff などを付けない)
+    const at = (key: string) => (p.startsWith("文書") ? p : `${p}.${key}`)
     if (lineInDiff(k) === false)
-      warnings.push({ path: `${p}.line`, message: `${k.path}:${k.line} の行が、差分の範囲(${diffHunks(k.diff!).map((h) => `${h.new}〜${h.new + Math.max(h.newCount, 1) - 1}`).join("・")}行目)の外です。見出しの行番号と表示の行が合いません。差分の中の行を書いてください` })
-    if (lines.length > MAX_DIFF_LINES) warnings.push({ path: `${p}.diff`, message: `${k.path} の差分が ${lines.length} 行あります。判断に要る部分だけ(${MAX_DIFF_LINES} 行まで)にしてください` })
-    // 値が見えていたら書き出しを止める(注意では HTML に秘密の値が入ったまま出せてしまう)。shell の書き方の export KEY=… も読む
-    if (isSecretEnv(k.path) && lines.some((l) => /^[+\- ]\s*(?:export\s+)?[\w.]+\s*=\s*(?!x+\s*$|\*+\s*$|$)\S/i.test(l)))
-      errors.push({ path: `${p}.diff`, message: `${k.path} の差分に値が見えています。差分はそのまま HTML に入るので、= の後ろを xxx か *** に伏せてください(例: +API_KEY=xxx)。名前だけで判断できる差分なら値は要りません` })
+      warnings.push({ path: at("line"), message: `${k.path}:${k.line} の行が、差分の範囲(${diffHunks(k.diff!).map((h) => `${h.new}〜${h.new + Math.max(h.newCount, 1) - 1}`).join("・")}行目)の外です。見出しの行番号と表示の行が合いません。差分の中の行を書いてください` })
+    if (lines.length > MAX_DIFF_LINES) warnings.push({ path: at("diff"), message: `${k.path} の差分が ${lines.length} 行あります。判断に要る部分だけ(${MAX_DIFF_LINES} 行まで)にしてください` })
+    if (isSecretEnv(k.path)) {
+      const shown = envValuesShown(lines)
+      // 秘密らしい名前の値は書き出しを止める(注意では HTML に秘密の値が入ったまま出せてしまう)。
+      // ほかの値(PORT・LOG_LEVEL など)は秘密とは限らないので注意に留め、正しい文書を止めない
+      const secret = shown.filter((n) => SECRET_ENV_NAME.test(n))
+      const other = shown.filter((n) => !SECRET_ENV_NAME.test(n))
+      if (secret.length)
+        errors.push({ path: at("diff"), message: `${k.path} の差分に ${secret.join("・")} の値が見えています。差分はそのまま HTML に入るので、= の後ろを xxx か *** に伏せてください(例: +API_KEY=xxx)。名前だけで判断できる差分なら値は要りません` })
+      if (other.length)
+        warnings.push({ path: at("diff"), message: `${k.path} の差分に ${other.join("・")} の値が見えています。差分はそのまま HTML に入ります。秘密の値なら = の後ろを xxx か *** に伏せてください` })
+    }
   }
   if (spec.review) {
     const seenTargets = new Map<string, number>()
@@ -2937,8 +2971,8 @@ export function validate(raw: unknown): Validation {
     // 文の中のリンク [文](#行き先) は、要素の ID か文書の見出し(ビューアが足す「決めてほしいこと」「前提」も含む)へ移る。
     // 見出しの id と照らし方はビューアと同じ(docHeadings・matchHeading)。どちらでもなければ押しても動かない
     const heads = docHeadings(spec, blocks, [...all, ...focusIds])
-    // 前後の比較の左右・レビューへの対応の中の文も、文書に直接書いた文と同じに確かめる(allBlocks)
-    for (const b of allBlocks(blocks))
+    // 前後の比較の左右・レビューへの対応の文も、文書に直接書いた文と同じに確かめる(指摘の引用は外す。authoredBlocks)
+    for (const b of authoredBlocks(blocks))
       if (b.type === "md")
         b.text.split("\n").forEach((l, k) => {
           for (const m of l.matchAll(/\[[^\]]+\]\(#([^)\s]+)\)/g)) {
@@ -2956,7 +2990,7 @@ export function validate(raw: unknown): Validation {
     // 本文の「手順 N」は、手順図の手順の数を超えない(再生の番号や図の線のラベルと照らして読まれるので、ずれると辿れない)
     const most = Math.max(0, ...spec.flows.map((f) => flowScenes(f.steps).scenes.length))
     if (spec.flows.length)
-      for (const b of allBlocks(blocks))
+      for (const b of authoredBlocks(blocks))
         if (b.type === "md")
           b.text.split("\n").forEach((l, k) => {
             for (const m of l.matchAll(/手順\s*([0-9０-９]+)/g)) {
