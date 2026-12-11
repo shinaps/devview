@@ -1,4 +1,4 @@
-import { CircleAlert, FileText, Info, Lightbulb, TriangleAlert, type LucideIcon } from "lucide-react"
+import { ArrowUpRight, CircleAlert, FileText, Info, Lightbulb, TriangleAlert, type LucideIcon } from "lucide-react"
 import { cellImage, headingsOf, pageLink, IMAGE_LINE, isTotalRow, TABLE_ROW, TABLE_RULE, tableAligns, tableCells as cells, type TableAlign } from "@shinaps/devview-schema"
 import { Fragment, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react"
 import { FONT, rem, textWidth, useFontsVersion } from "@/lib/measure"
@@ -6,9 +6,12 @@ import { tableLayout } from "@/lib/tableWidths"
 import { cn } from "@/lib/utils"
 import { CellImage, DocImage } from "./DocImage"
 import { useSpecData, useUI } from "../lib/store"
-import { findHeading, jumpToHeading } from "../lib/doc"
+import { jumpToHeading } from "../lib/doc"
 import { pageUrl } from "../lib/nav"
-import { inlineChipClass, inlineIdOnly, RefChip, TASK_STATUS, TaskPill, type TaskStatus } from "./parts"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { samePageTarget } from "./LinkPeek"
+import { PeekTrigger } from "./ViewModal"
+import { inlineChipClass, inlineIdOnly, RefChip, RefHover, TASK_STATUS, TaskPill, type TaskStatus } from "./parts"
 
 /**
  * 文書の地の文を描く、小さな Markdown。エージェントが書いた文をそのまま HTML にしないよう、要る書き方だけを React で組む。
@@ -324,9 +327,9 @@ function inline(text: string, opts: InlineOpts = {}): ReactNode {
             {label}
           </DocLink>
         ) : (
-          <a key={k} href={href} className={LINK} target="_blank" rel="noreferrer">
+          <ExternalLink key={k} href={href}>
             {label}
-          </a>
+          </ExternalLink>
         ),
       )
     else out.push(all)
@@ -346,30 +349,64 @@ const LINK = "text-ink underline decoration-faint underline-offset-2 hover:decor
 function DocLink({ href, children, cell }: { href: string; children: ReactNode; cell?: boolean }) {
   const { go } = useUI()
   const { model } = useSpecData()
-  const onClick = (e: MouseEvent) => {
-    let target = href.slice(1)
-    try {
-      target = decodeURIComponent(target)
-    } catch {
-      /* 手で書いた不正なエンコードはそのまま使う */
-    }
-    // ほかのページに置いた要素も、そのページへ移ってから着く(go が置いたページを引く)
-    if (document.querySelector(`main [data-ref="${CSS.escape(target)}"]`) || (model.placements.has(target) && !findHeading(target))) {
-      e.preventDefault()
-      go(target)
-      return
-    }
-    const h = findHeading(target)
-    if (!h) return
-    e.preventDefault()
-    jumpToHeading(h)
+  let target = href.slice(1)
+  try {
+    target = decodeURIComponent(target)
+  } catch {
+    /* 手で書いた不正なエンコードはそのまま使う */
+  }
+  // 行き先は吹き出し(LinkPeek)と同じ samePageTarget で決める(吹き出しに出た所と押して着く所を食い違わせない)。
+  // ほかのページに置いた要素も、そのページへ移ってから着く(go が置いたページを引く)。行き先がなければブラウザに任せる
+  const follow = (e?: MouseEvent) => {
+    const t = samePageTarget(model, target)
+    if (!t) return
+    e?.preventDefault()
+    if ("element" in t) go(t.element)
+    else jumpToHeading(t.heading)
   }
   return (
+    // 指を置いて待つと、行き先の見出しと段落の頭か、要素の概要を吹き出しで出す(PeekTrigger)。
     // 表のセルの中では、行き先の名前を語の途中で折らない(識別子と同じ。部品カタログの名前の一覧のように、名前を並べたセルで「サン/キー」と割れると名前として読めない)。
     // 名前どうしの間(「、」など)では折れる
-    <a href={href} className={cn(LINK, cell && "whitespace-nowrap")} onClick={onClick}>
+    <PeekTrigger payload={{ kind: "link", page: model.page, hash: target, open: () => follow() }} click={follow} render={<a href={href} className={cn(LINK, PEEK_OPEN, cell && "whitespace-nowrap")} />}>
       {children}
-    </a>
+    </PeekTrigger>
+  )
+}
+
+/** 吹き出しを出している間のリンクの地。どのリンクの吹き出しかを示す(段階の図の印と同じく、地の色を輪郭線で文字の周りへ広げる) */
+const PEEK_OPEN = "rounded-sm data-popup-open:bg-accent data-popup-open:decoration-ink data-popup-open:outline-2 data-popup-open:outline-accent"
+
+/**
+ * 外へのリンク。新しいタブで開くので、文書の中のリンクと見分けられるよう後ろに外への印(ArrowUpRight)を付ける。
+ * 指を置くと(ほかのツールチップと同じ待ちで)行き先のホストを太字で、パスを省かずに出す。文の言葉からはどこへ行くか分からないため。
+ * 行き先の中身は取りに行かない(文書は外に通信しない)
+ */
+function ExternalLink({ href, children }: { href: string; children: ReactNode }) {
+  const url = URL.parse(href)
+  if (!url)
+    return (
+      <a href={href} className={LINK} target="_blank" rel="noreferrer">
+        {children}
+      </a>
+    )
+  let rest = url.pathname + url.search + url.hash
+  try {
+    rest = decodeURI(rest)
+  } catch {
+    /* 手で書いた不正なエンコードはそのまま出す */
+  }
+  return (
+    <Tooltip>
+      <TooltipTrigger render={<a href={href} data-external-link className={LINK} target="_blank" rel="noreferrer" />}>
+        {children}
+        <ArrowUpRight aria-hidden="true" className="ml-px inline size-[0.85em] -translate-y-px align-middle text-muted-foreground" />
+      </TooltipTrigger>
+      <TooltipContent side="bottom" data-link-tip className="block max-w-sm">
+        <span className="font-semibold">{url.host}</span>
+        {rest !== "/" && <span className="wrap-anywhere">{rest}</span>}
+      </TooltipContent>
+    </Tooltip>
   )
 }
 
@@ -382,20 +419,21 @@ function PageLink({ href, raw, cell, children }: { href: string; raw: string; ce
   const { openPage } = useUI()
   const to = pageLink(model.spec.feature.id, href)
   if (!to || !model.pages.some((p) => p.id === to.page)) return <>{raw}</>
+  const open = () => openPage(to.page, to.hash)
   return (
-    <a
-      href={pageUrl(to.page, to.hash)}
-      data-page-link={to.page}
-      className={cn(LINK, cell && "whitespace-nowrap")}
-      onClick={(e) => {
+    // 指を置いて待つと、行き先のページの題と、# の見出しと段落の頭(# がなければそのページの見出しの並び)を吹き出しで出す(PeekTrigger)
+    <PeekTrigger
+      payload={{ kind: "link", page: to.page, hash: to.hash, open }}
+      click={(e) => {
         if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return
         e.preventDefault()
-        openPage(to.page, to.hash)
+        open()
       }}
+      render={<a href={pageUrl(to.page, to.hash)} data-page-link={to.page} className={cn(LINK, PEEK_OPEN, cell && "whitespace-nowrap")} />}
     >
       <FileText aria-hidden="true" className="mr-0.5 inline size-[0.9em] -translate-y-px align-middle" />
       {children}
-    </a>
+    </PeekTrigger>
   )
 }
 
@@ -515,9 +553,10 @@ function InlineRef({ id, cell }: { id: string; cell?: boolean }) {
       </span>
     )
   return (
-    <button type="button" data-inline-ref title={focus.title} className={inlineChipClass} aria-label={`${id} ${focus.title}`} onClick={() => go(id)}>
+    // 注目点のチップも、ほかのチップと同じくホバーで題と理由を出す(ブラウザの title の小札は待ちが長く、題しか出せない)
+    <RefHover id={id} render={<button type="button" data-inline-ref className={inlineChipClass} aria-label={`${id} ${focus.title}`} onClick={() => go(id)} />}>
       {id}
-    </button>
+    </RefHover>
   )
 }
 
