@@ -1437,7 +1437,7 @@ export function limitMatches(chart: Pick<Chart, "series">, name: string): number
 /** しきい値に書いた系列が、見出しの何番目の系列か(なければ -1)。候補が複数なら最初のもの(check が候補を知らせる) */
 export const limitSeries = (chart: Pick<Chart, "series">, name: string): number => limitMatches(chart, name)[0] ?? -1
 /** トレースの区間。start と ms はミリ秒(書き手が s・min で書いても読むときにミリ秒にそろえる)。depth は字下げ(2文字で1段) */
-export type Span = { name: string; depth: number; start: number; ms: number; slow: boolean }
+export type Span = { name: string; depth: number; start: number; ms: number; slow: boolean; /** 囲みの中の行(0 から)。check が知らせる行の番号に使う */ row?: number }
 export type StatItem = { value: string; label: string; note: string; tone?: "good" | "bad" | "warn" }
 const TREE_MARK = { "+": "new", "~": "modified", "-": "removed" } as const
 const STAT_TONES = new Set(["good", "bad", "warn"])
@@ -1550,6 +1550,26 @@ export function dur(t: string): number | null {
 }
 
 /** トレースの中身。「区間の名前 | 始まり | 長さ | slow」の行を、字下げで入れ子にする */
+/** 区間の範囲を、書き手が書いた桁に近い単位で(ms のままだと分単位のバッチが 9000000 のように読めない) */
+const spanRange = (s: Span) => {
+  const u = s.start + s.ms >= 600000 ? ["min", 60000] as const : s.start + s.ms >= 10000 ? ["s", 1000] as const : ["ms", 1] as const
+  return `${+(s.start / u[1]).toFixed(1)}〜${+((s.start + s.ms) / u[1]).toFixed(1)}${u[0]}`
+}
+
+/** 親の区間(1つ浅い字下げの直前の区間)の範囲を超える子の区間 */
+export function traceOverflows(spans: Span[]): { parent: Span; child: Span }[] {
+  const out: { parent: Span; child: Span }[] = []
+  const stack: Span[] = []
+  for (const s of spans) {
+    while (stack.length && stack[stack.length - 1].depth >= s.depth) stack.pop()
+    const p = stack[stack.length - 1]
+    // 書いた桁の丸めで端がわずかにはみ出すのは見逃す(1ms 未満)
+    if (p && (s.start < p.start - 0.5 || s.start + s.ms > p.start + p.ms + 0.5)) out.push({ parent: p, child: s })
+    stack.push(s)
+  }
+  return out
+}
+
 function parseTrace(body: string[]): { spans: Span[]; bad: number[] } {
   const spans: Span[] = []
   const bad: number[] = []
@@ -1560,7 +1580,7 @@ function parseTrace(body: string[]): { spans: Span[]; bad: number[] } {
     const s0 = dur(start)
     const d = dur(ms)
     if (s0 === null || d === null) return void bad.push(k)
-    spans.push({ name, depth, start: s0, ms: d, slow: flag.toLowerCase() === "slow" })
+    spans.push({ name, depth, start: s0, ms: d, slow: flag.toLowerCase() === "slow", row: k })
   })
   return { spans, bad }
 }
@@ -1979,7 +1999,7 @@ function isSecretEnv(path: string): boolean {
 const MAX_FOCUS = 7
 /** 差分は判断に要る部分だけ。1か所がこれより長いと、要点を探す手間が増える */
 const MAX_DIFF_LINES = 40
-/** 文書の地の文(ブロックを除く)の上限。1ページで読み切れる長さに収め、細部は埋め込んだ部品に任せる */
+/** 文書の全体の字数(囲みの部品を除き、表・囲み・チェックリストは含む。docProse)の上限。1ページで読み切れる長さに収め、細部は埋め込んだ部品に任せる */
 export const MAX_DOC_CHARS = 2500
 
 /**
@@ -1993,11 +2013,31 @@ export function splitTitle(md: string): { title?: string; body: string } {
 }
 
 /**
- * 文書の地の文の字数。囲み(```)の外の Markdown の空白以外の字で、表・見出し・箇条書きも入る。囲みの部品とコードは数えない。
- * check の注意と、check の成功の行に出す字数(目安にどれだけ近いかを書き手が知れるように)を同じ数え方にする
+ * 文書の全体の字数。囲み(```)の外の Markdown の空白以外の字で、表・見出し・箇条書きも入る。囲みの部品とコードは数えない。
+ * 上限 2500 の注意と、check の成功の行に出す「全体」を同じ数え方にする(評価の集計 evals/collect.mjs もこの数を使う)
  */
 export function docProse(doc: string, blocks = parseDoc(doc)): number {
   return blocks.reduce((n, b) => n + (b.type === "md" ? b.text.replace(/\s/g, "").length : 0), 0)
+}
+
+/**
+ * 書き手が型の目安と比べる地の文の字数。docProse から、表の行・チェックリストの行・囲み(> [!…] とそれに続く > の行)・インラインのコードを除く。
+ * 評価で、型の必須の部品(段階表・チェックリスト)とその中のコマンドだけで目安の 1.2 倍を超え、文を削っても届かなかった。
+ * 表やチェックリストの量は部品の量なので、目安とは比べず、全体(docProse)の上限 2500 だけで抑える
+ */
+export function docBodyProse(doc: string, blocks = parseDoc(doc)): number {
+  let n = 0
+  for (const b of blocks) {
+    if (b.type !== "md") continue
+    let callout = false
+    for (const l of b.text.split("\n")) {
+      if (/^\s*>\s*\[!\w+\]/.test(l)) callout = true
+      else if (!(callout && /^\s*>/.test(l))) callout = false
+      if (callout || TABLE_ROW.test(l) || /^\s*[-*+]\s+\[[ xX]\]/.test(l)) continue
+      n += l.replace(/`[^`\n]*`/g, "").replace(/\s/g, "").length
+    }
+  }
+  return n
 }
 
 /**
@@ -2574,6 +2614,9 @@ export function validate(raw: unknown): Validation {
       if (b.type === "trace") {
         need(b.spans.length > 0, at, "```trace の中に「区間 | 始まり | 長さ」の行を書いてください(数は ms。s・min を付けてもよい)")
         b.bad.forEach((k) => warnings.push({ path: `文書 ${b.line + k + 1} 行目`, message: "トレースの行は「区間 | 始まり | 長さ | slow」の形で、数(ms。120s・7min のように単位を付けてもよい)で書いてください" }))
+        // 入れ子の区間は親の区間の中で起きる。評価で、親(普通の日の全体)より後ろまで伸びる子を書き、材料の読み違いが図に出たまま気づかれなかった
+        for (const x of traceOverflows(b.spans))
+          warnings.push({ path: `文書 ${b.line + (x.child.row ?? 0) + 1} 行目`, message: `トレースの区間 "${x.child.name}"(${spanRange(x.child)})が、親の "${x.parent.name}"(${spanRange(x.parent)})の範囲を超えています。始まり・長さか、字下げ(親子)を見直してください` })
       }
       if (b.type === "compare") {
         if (b.closedBy)
@@ -2629,7 +2672,7 @@ export function validate(raw: unknown): Validation {
             const n = Number(m[1].replace(/[０-９]/g, (d) => String.fromCharCode(d.charCodeAt(0) - 0xfee0)))
             if (n > most) warnings.push({ path: "doc", message: `文書の「${m[0]}」に当たる手順がありません(フローの手順は多くて ${most} 個)` })
           }
-    if (prose > MAX_DOC_CHARS) warnings.push({ path: "doc", message: `文書の地の文が ${prose} 字あります。結論を先に、${MAX_DOC_CHARS} 字までに絞り、細部は部品に任せてください` })
+    if (prose > MAX_DOC_CHARS) warnings.push({ path: "doc", message: `文書の全体(表・囲み・チェックリストを含む)が ${prose} 字あります。結論を先に、${MAX_DOC_CHARS} 字までに絞り、細部は部品に任せてください(表・囲みの補足から削る)` })
     const shown = docMentions(spec, blocks)
     // 文書だけで全部わかるように、詳しい中身は押して開かせず、部品として文書に置く。[[ID]] のチップは名前だけなので、それだけでは中身が出ない
     const placed = docMentions(spec, blocks, false)

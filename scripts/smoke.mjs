@@ -14,7 +14,7 @@ import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { crc32, gzipSync } from "node:zlib"
 import { chromium } from "playwright-core"
-import { allBlocks, chartAxisKind, chartTimes, docProse, flowScenes, ganttSchedule, ganttShown, gitCommits, Kind, limitSeries, metricTrend, parseDoc, quantity, removedPart, Spec, timelineTimes, unitMismatch, validate, viewTables, waterfallBars } from "../packages/schema/src/index.ts"
+import { allBlocks, chartAxisKind, chartTimes, docBodyProse, docProse, flowScenes, ganttSchedule, ganttShown, gitCommits, Kind, limitSeries, metricTrend, parseDoc, quantity, removedPart, Spec, timelineTimes, unitMismatch, validate, viewTables, waterfallBars } from "../packages/schema/src/index.ts"
 import { grammarsFor } from "../packages/cli/src/highlight.ts"
 import { catalogItems, expressions, headHref, itemLink } from "./catalog-doc.ts"
 import { checkFigures, figureSchemaChecks, quadrantIssues } from "./smoke-figures.mjs"
@@ -294,12 +294,12 @@ const prep = Promise.all([
   })(),
   // 文字の折れ・重なり・切れを確かめる文書だけの書き出し(最初に開く文書にする)
   cli("publish", join(root, "scripts/fixtures/text.json"), "-o", join(dir, "text.html")),
-  // check の成功の行に、地の文の字数と上限が出る(書き手が型の目安と比べられるように)
+  // check の成功の行に、地の文(型の目安と比べる)と全体(上限と比べる)の字数が出る
   (async () => {
     const f = join(dir, "prose.md")
-    writeFileSync(f, "# 題\n\nあいう えお\n\n```sh\nls\n```\n")
+    writeFileSync(f, "# 題\n\nあいう えお `ls`\n\n- [ ] か\n\n> [!NOTE]\n> き\n\n| a |\n|---|\n\n```sh\nls\n```\n")
     const out = await cli("check", f)
-    if (!out.includes("地の文 5字(上限 2500)")) failures.push(`[check] 成功の行に地の文の字数が出ない(${out.trim()})`)
+    if (!out.includes("地の文 5字・全体 31字(上限 2500)")) failures.push(`[check] 成功の行に地の文と全体の字数が出ない(${out.trim()})`)
   })(),
   // データの feature.title が文書の「# 題」を置き換えるときは知らせる。題の行を外しても、check の行の番号は .md の行の番号のまま
   (async () => {
@@ -938,6 +938,14 @@ figureSchemaChecks((m) => failures.push(`[量と木の図] ${m}`))
   const doc = "## 題\n\nあいう えお\n\n```chart\nt | A\n1 | 1\n2 | 2\n```\n\n| a | b |\n|---|---|\n| c | d |\n"
   const want = "##題あいうえお|a|b||---|---||c|d|".length
   if (docProse(doc) !== want) fail(`地の文の字数の数え方が違う(${docProse(doc)} 字。囲みの外の空白以外は ${want} 字)`)
+  // 地の文は、全体から表・チェックリスト・囲み・インラインのコードを除く(型の必須の部品だけで目安を超えないように)
+  const body = "あい `cmd`\n\n- [ ] う\n- [x] え\n\n> [!WARNING] 見出し\n> お\n\nか\n\n| a | b |\n|---|---|\n"
+  if (docBodyProse(body) !== 3) fail(`地の文(表・チェックリスト・囲み・コードを除く)の字数が違う(${docBodyProse(body)} 字。あい・か の 3 字)`)
+  // トレースの子の区間が親の範囲を超えたら知らせる(材料の読み違い)。親の中に収まる子と、根を2つ並べた比べは知らせない
+  const traceWarn = (t) => validate({ ...base, doc: "```trace\n" + t + "\n```\n" }).warnings.filter((w) => w.message.includes("親の")).map((w) => `${w.path} ${w.message}`)
+  const over = traceWarn("普通の日 | 0 | 158min\n  集計 | 0 | 100min\n  書き出し | 150min | 12min")
+  if (over.length !== 1 || !over[0].startsWith("文書 4 行目") || !over[0].includes('"書き出し"')) fail(`親の範囲を超えるトレースの子を check が知らせない(${over.join(" / ") || "なし"})`)
+  if (traceWarn("直す前 | 0 | 4200\n  DB | 100 | 4000\n直した後 | 0 | 380\n  DB | 100 | 200").length) fail("親の中に収まるトレースの子(根が2つ)を、範囲を超えると知らせる")
   const many = "あ".repeat(2501)
   if (!validate({ ...base, doc: many }).warnings.some((w) => w.message.includes(`${docProse(many)} 字`))) fail("地の文が目安を超えても、check が同じ字数で知らせない")
   // 部品・テーブルなどの ID は1つの名前空間。重なったら、そのことを言うエラーにする

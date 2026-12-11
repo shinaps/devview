@@ -4,7 +4,7 @@ import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSyn
 import { basename, dirname, extname, join, relative, resolve } from "node:path"
 import { homedir, tmpdir } from "node:os"
 import { fileURLToPath } from "node:url"
-import { allBlocks, diffSides, docImages, docProse, fencePath, IMAGE_TYPES, MAX_DOC_CHARS, parseDoc, specCodes, splitTitle, validate, type Spec, type Validation } from "@shinaps/devview-schema"
+import { allBlocks, diffSides, docBodyProse, docImages, docProse, fencePath, IMAGE_TYPES, MAX_DOC_CHARS, parseDoc, specCodes, splitTitle, validate, type Spec, type Validation } from "@shinaps/devview-schema"
 import { grammarsFor, langsFor } from "./highlight.js"
 import { downloadIcons, iconsFor } from "./icons.js"
 import { image, isOrient } from "./image.js"
@@ -207,8 +207,9 @@ function check(targets: string[]): number {
     // 文書(.md)も一緒に確かめたことがわかるように、組になった文書の名前も出す
     const md = f.endsWith(".json") && existsSync(f.replace(/\.json$/, ".md")) ? ` + ${basename(f.replace(/\.json$/, ".md"))}` : ""
     const name = basename(f) + md
-    // 地の文の字数は、書き手が型の目安と比べられるように、成功の行にも出す(数え方は check の注意と同じ)。2500 は目標と読まれないよう「上限」と出す
-    const prose = v.spec?.doc?.trim() ? ` ${c.dim}地の文 ${docProse(v.spec.doc)}字(上限 ${MAX_DOC_CHARS})${c.reset}` : ""
+    // 字数は成功の行にも2つ出す。地の文(表・チェックリスト・囲み・コードを除く)は書き手が型の目安と比べる数、全体は上限 2500 の注意と同じ数え方。
+    // 2500 は目標と読まれないよう「上限」と出し、全体の後ろに置く(地の文と並べて上限が地の文に掛かると読まれないように)
+    const prose = v.spec?.doc?.trim() ? ` ${c.dim}地の文 ${docBodyProse(v.spec.doc)}字・全体 ${docProse(v.spec.doc)}字(上限 ${MAX_DOC_CHARS})${c.reset}` : ""
     if (v.ok) console.log(`${c.green}✓${c.reset} ${name}${prose}${v.warnings.length ? ` ${c.yellow}(注意 ${v.warnings.length})${c.reset}` : ""}`)
     else {
       bad++
