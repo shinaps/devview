@@ -443,13 +443,13 @@ function PageLink({ href, raw, cell, children }: { href: string; raw: string; ce
 }
 
 /**
- * 1文の短い項目(一覧・チェックリストの1項目、表のセル)の折り返し。
+ * 1文の短い項目(一覧・チェックリストの1項目、表のセル、数字のカードの注記)の折り返し。
  * 段落は行末まで流し込む(文節で折ると行の右端が揃わず読みにくい)が、1文の短い項目は見出しと同じく1つの句のまとまりなので、
  * 折れるときは文節の切れ目で、2行の長さを揃えて折る(「〜を超えないか / 見る」のように、最後の行に1語だけ落ちて意味の切れ目でない所で切れるのを避ける)。
  * 長い項目(SHORT_ITEM 字を越えるか、文が2つ以上)は段落と同じく流し込む。auto-phrase の効かないブラウザでは今までの折り方に戻る
  */
 const SHORT_ITEM = 48
-const shortItem = (text: string) => {
+export const shortItem = (text: string) => {
   const t = text.replace(/`|\*\*|\[\[|\]\]/g, "").trim()
   return t.length <= SHORT_ITEM && !/[。！？!?]./.test(t) ? "text-balance [word-break:auto-phrase]" : undefined
 }

@@ -234,7 +234,8 @@ export async function checkTableCards({ failures }, page) {
 }
 
 /**
- * 折れ線グラフ: しきい値のラベルは描く所の右の外の列に、値を入れて出す。3本以上の折れ線と積み上げの面は、同じ列に系列名を直接添える。
+ * 折れ線グラフ: しきい値のラベルは描く所の右の外の列に、値を入れて出す。系列の名前は、凡例か線の右端の札のどちらか1つだけで全系列
+ * (積み上げは合計も)に揃える(両方は出さない)。3本以上の折れ線と積み上げの面は、札が列に入るなら札にする。
  * 点の多い系列は印を付けない。範囲の網と信頼区間の縁は、データの線より目立たない
  */
 export async function checkLineCharts({ failures }, page) {
@@ -245,7 +246,9 @@ export async function checkLineCharts({ failures }, page) {
     ["chart"].flatMap((k) => window.__section(k)).flatMap((e) => [...e.querySelectorAll("figure[data-chart-series]")]).map((fig) => {
       const legend = fig.querySelector("[data-chart-legend]")?.textContent ?? ""
       const out = []
-      for (const svg of fig.querySelectorAll("[data-chart-panel] svg")) {
+      const modes = []
+      for (const panel of fig.querySelectorAll("[data-chart-panel]")) {
+        const svg = panel.querySelector("svg")
         const plotR = Math.max(...[...svg.querySelectorAll("line.stroke-grid")].map((l) => l.getBoundingClientRect().right))
         for (const g of svg.querySelectorAll("[data-limit-label]")) {
           if (g.getBoundingClientRect().left < plotR) out.push(`しきい値のラベル「${g.textContent}」が描く所の中にある`)
@@ -254,18 +257,23 @@ export async function checkLineCharts({ failures }, page) {
         const lines = svg.querySelectorAll("[data-chart-line]").length
         const areas = svg.querySelectorAll("[data-chart-area]").length
         const ends = svg.querySelectorAll("[data-chart-end]").length
-        if (lines >= 3 && ends !== lines) out.push(`${lines} 本の折れ線に、線の右端の系列名が ${ends} 個しかない`)
-        if (areas && !ends) out.push("積み上げの面に、右端の系列名がない")
+        const named = panel.querySelectorAll("[data-chart-legend] > span:not([data-chart-unit])").length
+        // 名前を出す系列の数: 折れ線は線の数、積み上げは面と合計
+        const want = lines + (areas ? areas + 1 : 0)
+        if (named && ends) out.push(`系列の名前が凡例(${named})と右端の札(${ends})の両方に出る`)
+        if (named !== want && ends !== want) out.push(`${want} 系列のうち、凡例に ${named}・右端の札に ${ends} しか名前がない`)
+        if (want >= 3) modes.push(ends ? "ends" : "legend")
         for (const e of svg.querySelectorAll("[data-chart-end]")) if (e.getBoundingClientRect().left < plotR) out.push(`系列名「${e.textContent}」が描く所の中にある`)
         const pts = svg.querySelectorAll("[data-chart-hit]").length
         if (pts > 8 && svg.querySelector('[data-chart-mark=""]')) out.push(`点が ${pts} ある系列に、全部の点の印が付く`)
         for (const rg of svg.querySelectorAll("[data-chart-range]")) if (Number(rg.getAttribute("fill-opacity")) > 0.1) out.push(`範囲の網が濃い(${rg.getAttribute("fill-opacity")})`)
         for (const b of svg.querySelectorAll("[data-chart-band]")) if (Number(b.getAttribute("stroke-width")) > 0.75 || Number(b.getAttribute("stroke-opacity")) > 0.5) out.push("信頼区間の縁の線が太いか濃い")
       }
-      return { legend, out }
+      return { legend, out, modes }
     }),
   )
   if (!r.length) fail("折れ線グラフがない(確かめられない)")
+  if (!r.some((c) => c.modes.includes("ends"))) fail("系列の名前を右端の札で出したグラフがない(凡例と札のどちらか1つを確かめられない)")
   for (const c of r) for (const m of c.out) fail(`「${c.legend}」: ${m}`)
 }
 

@@ -1,4 +1,4 @@
-import { diffSides, lineInDiff, PROVIDERS, STATUS_LABEL, type ChangeKind, type CodeRef, type ComponentKind, type ComponentStatus, type Provider, type ReviewStatusKind } from "@shinaps/devview-schema"
+import { diffSides, lineInDiff, PROVIDERS, specCodes, STATUS_LABEL, type ChangeKind, type CodeRef, type ComponentKind, type ComponentStatus, type Provider, type ReviewStatusKind } from "@shinaps/devview-schema"
 import { cva, type VariantProps } from "class-variance-authority"
 import { Activity, AppWindow, Archive, ChevronLeft, ChevronRight, ArrowDownToLine, ArrowUpFromLine, Bot, Box, ChartColumnBig, CircleAlert, CircleCheck, CircleMinus, Clock, Cpu, Database, DatabaseZap, FileJson, Globe, IdCard, KeyRound, Layers, ListOrdered, LockKeyhole, Monitor, OctagonX, RadioTower, Sparkles, Split, SquareDashed, SquareTerminal, TriangleAlert, type LucideIcon, Waves, Workflow, WrapText } from "lucide-react"
 import { Fragment, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps, type CSSProperties, type ReactElement, type ReactNode } from "react"
@@ -18,6 +18,8 @@ import { StagedCtx } from "../lib/overlay"
 import { highlightLines, parseHunk, type Token } from "../lib/highlight"
 import { CHANGE_LABEL, codeKey, codeText, columnTable, KIND, REVIEW_LABEL, type Model } from "../lib/model"
 import { useSpecData, useUI } from "../lib/store"
+import { JUMP_EVENT } from "../lib/doc"
+import { arrive, mark } from "../lib/land"
 import { ToolToggle } from "./PartTools"
 import { Prose } from "./Markdown"
 import { chipSequence, LINK_MARK, openView, ViewPeek } from "./ViewModal"
@@ -669,7 +671,7 @@ function DiffPane({ rows, side, numW, divided, at }: { rows: DiffLine[]; side: "
                 <span aria-hidden="true" className={cn("sticky left-0 z-[1] pr-2 pl-3 text-right tabular-nums select-none", gutterClass(cell.kind, here))}>
                   {cell.n ?? (cell.kind === " " ? "" : cell.kind)}
                 </span>
-                <span data-line={cell.kind} data-at-line={here ? "" : undefined} className={cn("pr-3 whitespace-pre", DIFF_BG[cell.kind], here && hereLine(cell.kind))}>
+                <span data-line={cell.kind} data-n={cell.n} data-at-line={here ? "" : undefined} className={cn("pr-3 whitespace-pre", DIFF_BG[cell.kind], here && hereLine(cell.kind))}>
                   <CodeLine tokens={cell.tokens} word={cell.word} kind={cell.kind} />
                 </span>
               </Fragment>
@@ -784,7 +786,7 @@ function DiffWrapped({ rows, numW, at }: { rows: DiffLine[]; numW: string; at?: 
               <span aria-hidden="true" data-diff-side={side} className={cn("pr-2 pl-3 text-right tabular-nums select-none", gutterClass(cell.kind, here), edge)}>
                 {cell.n ?? (cell.kind === " " ? "" : cell.kind)}
               </span>
-              <span data-line={cell.kind} data-diff-side={side} data-at-line={here ? "" : undefined} className={cn("min-w-0 pr-3", DIFF_BG[cell.kind], here && hereLine(cell.kind))}>
+              <span data-line={cell.kind} data-n={cell.n} data-diff-side={side} data-at-line={here ? "" : undefined} className={cn("min-w-0 pr-3", DIFF_BG[cell.kind], here && hereLine(cell.kind))}>
                 {/* 印は、この行の字の高さの中(段の高さではなく)に置く。反対側の行だけが折り返して段が伸びたときに、折り返していない側に印を出さない */}
                 <span className="relative block" style={{ paddingLeft: `${indent + WRAP_INDENT}ch`, textIndent: `-${WRAP_INDENT}ch` }}>
                   <span aria-hidden="true" data-diff-cont className={cn("absolute top-[1lh] bottom-0 -left-3 w-3 bg-current opacity-50", DIFF_NUM[cell.kind])} style={{ maskImage: CONT_MARK, maskRepeat: "repeat-y", maskSize: "0.75rem 1lh" }} />
@@ -858,8 +860,88 @@ function CodeLine({ tokens = [], word = [], kind = " ", wrap, skip = 0 }: { toke
  * bare はカードの中に置くとき: 外枠と角丸を持たず、上の線1本で区切ってカードの左右の端まで広げる(枠の中に枠を重ねない。角丸はカードの枠に任せる)
  */
 export function CodeBlock({ code, bare }: { code: CodeRef; bare?: boolean }) {
-  if (!code.diff) return <CodePath c={code} className={bare ? "border-t border-line px-4.5 py-2.5" : "py-0.5"} />
+  if (!code.diff) return <CodeSpot c={code} className={bare ? "border-t border-line px-4.5 py-2.5" : "py-0.5"} />
   return <SplitDiff code={code} bare={bare} />
+}
+
+/** 本文に描いた差分の目印。値は差分の場所(codeText)。差分のない場所から、同じファイルの差分を探して移るのに使う(CodeSpot) */
+const DIFF_AT = "data-diff-at"
+
+/**
+ * 差分のない場所(path:line)に合う、本文に描いた差分の囲み。同じパスで、その行が差分の見出し(hunk)の範囲に入るもののうち、本文で最初のもの。
+ * 行のない場所・範囲の外の行は合わせない(ファイルのどこを指すか分からない場所を、たまたま同じファイルの別の所の差分へ送らない)。
+ * 本文(main article)の中だけを探す(吹き出しの中の差分と、データにあっても今のページに描いていない差分は行き先にならない)
+ */
+function diffFor(c: CodeRef, codes: CodeRef[]): { code: CodeRef; fig: HTMLElement } | undefined {
+  if (!c.line) return undefined
+  const cands = codes.filter((d) => d.diff && d.path === c.path && lineInDiff({ line: c.line, diff: d.diff }) === true)
+  if (!cands.length) return undefined
+  for (const fig of document.querySelectorAll<HTMLElement>(`main article figure[${DIFF_AT}]`)) {
+    const code = cands.find((d) => codeText(d) === fig.getAttribute(DIFF_AT))
+    if (code) return { code, fig }
+  }
+  return undefined
+}
+
+/**
+ * 差分のない場所。本文の別の所(差分の囲み・注目点のカード)に、同じファイルのその行を含む差分があるときだけリンクにする。
+ * 押すとその差分へ移って指した行を光らせ(行が描かれていなければ差分ごと)、指を置くと差分を吹き出しで見せる(参照のチップと同じ動き)。
+ * 差分がなければ今までどおりの文字(押せそうに見えて何も起きない所を作らない)。行き先は描いた後の本文で決める(どの差分を本文に置いたかは文書の書き方で決まる)
+ */
+function CodeSpot({ c, className }: { c: CodeRef; className?: string }) {
+  const { model } = useSpecData()
+  const codes = useMemo(() => specCodes(model.spec).map((x) => x.code), [model.spec])
+  const [to, setTo] = useState<CodeRef>()
+  const [column, setColumn] = useState<Element>()
+  // 行き先は描いた本文から探すので、場所の要素を置いたとき(本文の全部の要素が置かれた後)に決める
+  const probe = useCallback(
+    (el: HTMLElement | null) => {
+      setTo(el ? diffFor(c, codes)?.code : undefined)
+      setColumn(el?.closest("[data-column]") ?? undefined)
+    },
+    [c, codes],
+  )
+  const jump = () => {
+    const fig = diffFor(c, codes)?.fig
+    if (!fig) return
+    // 指した行は変更後の側を先に探す(差分の見出しの行番号と同じ決め方)。折り返さない表示は片側の枠、折り返す表示は行の印で側を持つ
+    const row = (side: "left" | "right") => fig.querySelector<HTMLElement>(`[data-diff-pane="${side}"] [data-n="${c.line}"], [data-diff-side="${side}"][data-line][data-n="${c.line}"]`)
+    const line = row("right") ?? row("left")
+    // 差分の頭(パス)が見える所へ送り、光らせるのは行(差分ごと光らせると、長い差分のどこを指したか分からない)
+    arrive(fig, () => mark(line ?? fig))
+    const heads = [...document.querySelectorAll<HTMLElement>("main article [data-heading]")]
+    const head = heads.filter((h) => h.compareDocumentPosition(fig) & Node.DOCUMENT_POSITION_FOLLOWING).at(-1)
+    if (head) dispatchEvent(new CustomEvent(JUMP_EVENT, { detail: head.id }))
+  }
+  return (
+    <span ref={probe} className={cn("block min-w-0", className)}>
+      {!to ? (
+        <CodePath c={c} />
+      ) : (
+        <HoverCard>
+          <HoverCardTrigger
+            render={
+              <button
+                type="button"
+                data-copy={codeKey(c)}
+                data-code-link={codeText(to)}
+                className={cn(LINK_MARK, "inline cursor-pointer text-left font-mono text-sm font-normal whitespace-normal wrap-anywhere")}
+                onClick={jump}
+              />
+            }
+          >
+            {codeText(c)}
+          </HoverCardTrigger>
+          {/* 差分は幅を使うので、チップの吹き出しより広くする。中は押せないようにする(折り返しの切り替えは画面のすべての差分に効くため) */}
+          <HoverCardContent collisionBoundary={column} className="w-[40rem] overflow-hidden p-0" data-code-peek>
+            <div inert className="max-h-[min(20rem,50vh)] overflow-hidden">
+              <SplitDiff code={to} peek />
+            </div>
+          </HoverCardContent>
+        </HoverCard>
+      )}
+    </span>
+  )
 }
 
 /**
@@ -892,7 +974,7 @@ function useDiffWrap() {
  *   片側を動かすともう片側も同じだけ動く。行番号は動かない。最初は行の頭から)。見出しの「折り返す」を押すと、長い行も右端で折り返して全部見せる
  * - 行番号の列の幅は左右で揃える(中身の長さで幅が変わらない)
  */
-function SplitDiff({ code, bare }: { code: CodeRef; bare?: boolean }) {
+function SplitDiff({ code, bare, peek }: { code: CodeRef; bare?: boolean; peek?: boolean }) {
   const rows = useMemo(() => splitDiff(code.diff!, code.path), [code.diff, code.path])
   const digits = Math.max(1, ...rows.flatMap((r) => ("gap" in r ? [] : [r.left?.n, r.right?.n].map((n) => String(n ?? "").length))))
   // 行番号の桁数 + 左右の余白(pl-3・pr-2)
@@ -919,7 +1001,12 @@ function SplitDiff({ code, bare }: { code: CodeRef; bare?: boolean }) {
   }, [staged, rows, digits])
   const wrap = wrapPref || tooWide
   return (
-    <figure data-copy={codeKey(code)} className={cn("overflow-hidden bg-panel", bare ? "border-t border-line" : "rounded-lg border border-line")}>
+    // 吹き出しの中(peek)は行き先でもコピーの的でもないので、目印を付けない。枠は吹き出しの枠が持つ
+    <figure
+      data-copy={peek ? undefined : codeKey(code)}
+      {...{ [DIFF_AT]: peek ? undefined : codeText(code) }}
+      className={cn("overflow-hidden bg-panel", peek ? "" : bare ? "border-t border-line" : "rounded-lg border border-line")}
+    >
       <figcaption className={cn("flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line bg-soft py-1.5", bare ? "px-4.5" : "px-3")}>
         <CodePath c={code} />
         {/* 見出しの行番号が差分に出てこない。読み手が表示の中で行を探して迷わないよう、外であることを書く */}
@@ -930,11 +1017,11 @@ function SplitDiff({ code, bare }: { code: CodeRef; bare?: boolean }) {
           </span>
         )}
         {/* 押した状態(折り返す)は、地の色とアイコンの濃さで示す。何のボタンか・今どちらかはツールチップと読み上げの名前で分かる */}
-        <span className="ml-auto">
+        {!peek && <span className="ml-auto">
           <ToolToggle tip={wrap ? "折り返す" : "折り返さない"} pressed={wrap} icon={WrapText} onClick={toggleWrap} data-diff-wrap="" />
-        </span>
+        </span>}
       </figcaption>
-      <pre data-split-diff className="font-mono text-xs leading-5 [font-variant-ligatures:none] [tab-size:4]">
+      <pre data-split-diff={peek ? undefined : true} className="font-mono text-xs leading-5 [font-variant-ligatures:none] [tab-size:4]">
         {hunks.map((h, i) => (
           <Fragment key={i}>
             {/* 離れた見出しの間。細い線1本では続いた行に見えるので、地の色の帯にして、行が飛んでいることを示す */}
