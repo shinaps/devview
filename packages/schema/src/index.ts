@@ -1123,7 +1123,7 @@ export function specCodes(spec: Spec) {
  *   (囲みを入れるときは、外側を ```` のように長くする)
  * - ```gantt```・```journey```・```gitgraph``` : 時間とレーンの図(書き方と組み立ては lanes.ts)
  * - ```replies``` + 「状態 | 指摘した人 | 場所」の行・> の行の指摘・対応の文と差分を、--- の行で指摘ごとに区切る : レビューの指摘への対応
- * - ```shot``` + 1行目に ![説明](パス)、続く「x y | 注釈」か「x y 幅 高さ | 注釈」の行 : 注釈の吹き出しを付けたスクリーンショット
+ * - ```shot``` + 1行目に ![説明](パス)、続く「x y | 注釈」か「x y 幅 高さ | 注釈」の行 : 注釈の吹き出しを付けたスクリーンショット(字下げした行は上の注釈の続きで、吹き出しの中で改行する)
  * 囲みの中身は、devview のブロックでは使わない。ほかの言語の囲みは、ふつうのコードとして出す
  */
 export type DocBlock =
@@ -1692,6 +1692,8 @@ function parseShot(body: string[], base: number): { alt: string; path: string; n
     if (k === first && image) return
     if (!l.trim()) return
     const m = SHOT_NOTE.exec(l)
+    // 字下げした行は、すぐ上の注釈の続き(改行して同じ吹き出しに書く)
+    if (!m && /^\s/.test(l) && notes.length) return void ((notes[notes.length - 1].text = [notes[notes.length - 1].text, l.trim()].filter(Boolean).join("\n")))
     if (!m) return bad.push(base + k + 1)
     const [x, y, w, h] = [m[1], m[2], m[3], m[4]].map((v) => (v === undefined ? undefined : Number(v)))
     notes.push({ x: x!, y: y!, ...(w !== undefined && h !== undefined ? { w, h } : {}), text: m[5], line: base + k + 1 })

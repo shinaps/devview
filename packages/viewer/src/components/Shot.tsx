@@ -12,8 +12,10 @@ type Place = { x: number; y: number; side: Side; anchor: number }
 
 /** 吹き出しと指す所の間(口の長さ)。口の先がちょうど指す所に届く */
 const GAP = 10
-/** 口を吹き出しの角の丸みに掛けない */
-const CORNER = 10
+/** 口の付け根が辺へなめらかに広がる幅(片側) */
+const FLARE = 4
+/** 口(付け根の広がりまで)を吹き出しの角の丸みに掛けない */
+const CORNER = 8 + 4 + FLARE
 /** 吹き出しどうしの間 */
 const APART = 6
 /** 点を指す注釈の、ほかの吹き出しに隠させない範囲(指す所の周り) */
@@ -115,8 +117,9 @@ function ShotView({ alt, img, notes, full, onOpen }: { alt: string; img: Img; no
                   style={{ left: t.x0 - 2, top: top + t.y0 - 2, width: t.x1 - t.x0 + 4, height: t.y1 - t.y0 + 4 }}
                 />
               )}
+              {/* 番号は、範囲なら枠の左上の角に、点ならその点に置く(範囲の真ん中に置くと、指している中身を番号が隠す) */}
               {list && (
-                <span aria-hidden data-shot-mark className="pointer-events-none absolute flex size-6 items-center justify-center rounded-full bg-tip text-xs font-semibold text-tip-ink outline-1 outline-tip-ink" style={{ left: (t.x0 + t.x1) / 2 - 12, top: top + (t.y0 + t.y1) / 2 - 12 }}>
+                <span aria-hidden data-shot-mark className="pointer-events-none absolute flex size-6 items-center justify-center rounded-full bg-tip text-xs font-semibold text-tip-ink outline-1 outline-tip-ink" style={{ left: t.x0 - 12, top: top + t.y0 - 12 }}>
                   {i + 1}
                 </span>
               )}
@@ -128,11 +131,11 @@ function ShotView({ alt, img, notes, full, onOpen }: { alt: string; img: Img; no
                   }}
                   data-shot-note={i + 1}
                   data-side={p?.side}
-                  className={cn("pointer-events-none absolute w-max rounded-lg bg-tip px-3 py-1.5 text-sm leading-normal text-tip-ink", (!p || list) && "invisible")}
+                  className={cn("pointer-events-none absolute isolate w-max px-3 py-1.5 text-sm leading-normal whitespace-pre-line text-tip-ink", (!p || list) && "invisible")}
                   style={{ left: p?.x ?? 0, top: top + (p?.y ?? 0), maxWidth: Math.min(352, W * 0.45) }}
                 >
+                  {p && !list && <Bubble side={p.side} at={p.anchor} />}
                   <span data-shot-text>{n.text}</span>
-                  {p && !list && <Tail side={p.side} at={p.anchor} />}
                 </div>
               )}
             </div>
@@ -144,7 +147,7 @@ function ShotView({ alt, img, notes, full, onOpen }: { alt: string; img: Img; no
           {notes.map((n, i) => (
             <li key={i} className="grid grid-cols-[1.5rem_minmax(0,1fr)] items-baseline gap-x-2">
               <span className="flex size-6 items-center justify-center self-start rounded-full bg-tip text-xs font-semibold text-tip-ink">{i + 1}</span>
-              <span>{n.text}</span>
+              <span className="whitespace-pre-line">{n.text}</span>
             </li>
           ))}
         </ol>
@@ -153,24 +156,62 @@ function ShotView({ alt, img, notes, full, onOpen }: { alt: string; img: Img; no
   )
 }
 
-/** 吹き出しの口。吹き出しと同じ地の色の、なめらかに尖る1つの形。at は吹き出しの辺に沿った口の先の位置 */
-function Tail({ side, at }: { side: Side; at: number }) {
-  const across = side === "right" || side === "left"
+/** 吹き出しの角の丸み */
+const RADIUS = 8
+/** 角を円に近い3次曲線で描く制御点の位置 */
+const K = 0.5523
+
+/**
+ * 吹き出しの形。体と口を1つの線で描き、1つの地の色で塗って、1つの細い明るい縁で囲む
+ * (口を別の形で重ねると、暗い画面の上では体と口の境目や、口だけ縁のない所が見える)。
+ * 口の付け根は辺に沿う向きから始まって先へ細くなり、辺と口の間に角が立たない。
+ * 縁は暗い画面の上で吹き出しの形を見せるため(明るい画面の上では地の暗さで見える)。at は吹き出しの辺に沿った口の先の位置
+ */
+function Bubble({ side, at }: { side: Side; at: number }) {
+  const ref = useRef<SVGSVGElement>(null)
+  const [size, setSize] = useState<{ w: number; h: number } | null>(null)
+  useLayoutEffect(() => {
+    const el = ref.current?.parentElement
+    if (el) setSize({ w: el.offsetWidth, h: el.offsetHeight })
+  }, [side, at])
   return (
-    <svg
-      aria-hidden
-      viewBox={across ? "0 0 10 16" : "0 0 16 10"}
-      className="absolute fill-tip"
-      style={
-        across
-          ? { width: GAP, height: 16, top: at - 8, [side === "right" ? "left" : "right"]: -GAP, transform: side === "left" ? "scaleX(-1)" : undefined }
-          : { width: 16, height: GAP, left: at - 8, [side === "below" ? "top" : "bottom"]: -GAP, transform: side === "above" ? "scaleY(-1)" : undefined }
-      }
-    >
-      {/* 右に置いた吹き出しの左の辺から左へ尖る形(横)と、下に置いた吹き出しの上の辺から上へ尖る形(縦) */}
-      <path d={across ? "M10 0C6 4 2 6.4.7 7.2c-.6.4-.6 1.2 0 1.6C2 9.6 6 12 10 16Z" : "M0 10C4 6 6.4 2 7.2.7c.4-.6 1.2-.6 1.6 0C9.6 2 12 6 16 10Z"} />
+    <svg ref={ref} aria-hidden data-shot-shape className="absolute inset-0 -z-10 size-full overflow-visible">
+      {size && <path d={bubblePath(size.w, size.h, side, at)} className="fill-tip stroke-tip-ink/45" strokeWidth={1} />}
     </svg>
   )
+}
+
+/** 口を左の辺に置いた形を描き、置く向きに合わせて写す(左右は鏡に、上下は縦横を入れ替える) */
+export function bubblePath(w: number, h: number, side: Side, a: number) {
+  const across = side === "right" || side === "left"
+  // 写す前の形の幅と高さ(口は左の辺)
+  const [W, H] = across ? [w, h] : [h, w]
+  const map = (x: number, y: number): [number, number] =>
+    side === "right" ? [x, y] : side === "left" ? [w - x, y] : side === "below" ? [y, x] : [y, h - x]
+  const r = RADIUS
+  const k = K * r
+  const s = 8 + FLARE
+  const P = (...xy: number[]) => {
+    const out: string[] = []
+    for (let i = 0; i < xy.length; i += 2) out.push(map(xy[i], xy[i + 1]).map((v) => +v.toFixed(2)).join(" "))
+    return out.join(" ")
+  }
+  return [
+    `M${P(r, 0)}`,
+    `L${P(W - r, 0)}`,
+    `C${P(W - r + k, 0, W, r - k, W, r)}`,
+    `L${P(W, H - r)}`,
+    `C${P(W, H - r + k, W - r + k, H, W - r, H)}`,
+    `L${P(r, H)}`,
+    `C${P(r - k, H, 0, H - r + k, 0, H - r)}`,
+    `L${P(0, a + s)}`,
+    `C${P(0, a + s - 5, -6, a + 2.5, -GAP + 1.2, a + 0.8)}`,
+    `Q${P(-GAP, a, -GAP + 1.2, a - 0.8)}`,
+    `C${P(-6, a - 2.5, 0, a - s + 5, 0, a - s)}`,
+    `L${P(0, r)}`,
+    `C${P(0, r - k, r - k, 0, r, 0)}`,
+    "Z",
+  ].join("")
 }
 
 const overlaps = (a: Box, b: Box, pad = 0) => a.x0 < b.x1 + pad && b.x0 < a.x1 + pad && a.y0 < b.y1 + pad && b.y0 < a.y1 + pad

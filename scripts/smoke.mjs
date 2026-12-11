@@ -810,6 +810,8 @@ figureSchemaChecks((m) => failures.push(`[量と木の図] ${m}`))
   // スクリーンショット(注釈): 1行目の画像と、点(x y)・範囲(x y 幅 高さ)の注釈を読み、% の字は付けても付けなくてもよい。読めない行・画像の外・はみ出す範囲・文のない注釈・画像のない囲みは check のエラー
   {
     const [sh] = parseDoc("```shot\n![画面](a.png)\n10 20 | 点\n30% 40% 20% 10% | 範囲\n```")
+    const [ml] = parseDoc("```shot\n![画面](a.png)\n10 20 | 1行目\n  2行目\n```")
+    if (ml.type !== "shot" || ml.notes.length !== 1 || ml.notes[0].text !== "1行目\n2行目") fail(`スクリーンショットの注釈の、字下げした続きの行が改行にならない(${JSON.stringify(ml)})`)
     const ok = sh.type === "shot" && sh.path === "a.png" && sh.alt === "画面" && sh.notes.length === 2 && sh.notes[0].x === 10 && sh.notes[0].w === undefined && sh.notes[1].w === 20 && sh.notes[1].h === 10 && sh.notes[1].text === "範囲" && sh.notes[1].line === 4
     if (!ok) fail(`スクリーンショットの注釈の読み方が違う(${JSON.stringify(sh)})`)
     if (!docImages([sh]).some((x) => x.path === "a.png")) fail("スクリーンショット(注釈)の画像が、埋め込む画像に入らない")

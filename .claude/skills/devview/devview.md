@@ -60,27 +60,27 @@ devview やこのスキルの問題に気づいたら、作業中のプロジェ
 
 | キー | 名前 | 書き方 | 行 |
 | --- | --- | --- | --- |
-| `architecture` | 構成図 | `devview components`(全体)か `devview <部品の ID>`(その部品を強調)。データの `components`・`connections`・`zones` | 1762–1785 |
-| `architecture/diff` | 構成図(新規・変更・削除) | 部品・つながりの `change` | 1786–1831 |
-| `architecture/hub` | 構成図(ハブ) | 部品の `hub: true`(5つ以上の部品から線が入る部品は自動) | 1832–1879 |
-| `architecture/metric` | 構成図(量の変化) | 部品の `metric`(`label`・`before`・`after`) | 1880–1917 |
-| `architecture/status` | 構成図(障害) | 部品の `status`(`down` / `degraded`) | 1918–1955 |
-| `architecture/infra` | 構成図(インフラ) | 部品の `service`、ゾーンの `provider`・`in`。データなしなら `devview` の囲みの中に zones・components・connections の JSON | 1956–2062 |
-| `architecture/icons` | 構成図(ロゴのアイコン) | 部品の `service`(`kafka`・`datadog` など)と `devview icons` | 2063–2140 |
-| `class` | クラス図 | データの `models` と `devview <図の id>` | 2145–2178 |
+| `architecture` | 構成図 | `devview components`(全体)か `devview <部品の ID>`(その部品を強調)。データの `components`・`connections`・`zones` | 1834–1857 |
+| `architecture/diff` | 構成図(新規・変更・削除) | 部品・つながりの `change` | 1858–1903 |
+| `architecture/hub` | 構成図(ハブ) | 部品の `hub: true`(5つ以上の部品から線が入る部品は自動) | 1904–1951 |
+| `architecture/metric` | 構成図(量の変化) | 部品の `metric`(`label`・`before`・`after`) | 1952–1989 |
+| `architecture/status` | 構成図(障害) | 部品の `status`(`down` / `degraded`) | 1990–2027 |
+| `architecture/infra` | 構成図(インフラ) | 部品の `service`、ゾーンの `provider`・`in`。データなしなら `devview` の囲みの中に zones・components・connections の JSON | 2028–2134 |
+| `architecture/icons` | 構成図(ロゴのアイコン) | 部品の `service`(`kafka`・`datadog` など)と `devview icons` | 2135–2212 |
+| `class` | クラス図 | データの `models` と `devview <図の id>` | 2217–2250 |
 | `file-tree` | ファイルツリー | `tree` の囲み | 892–915 |
 
 **流れ・手順**
 
 | キー | 名前 | 書き方 | 行 |
 | --- | --- | --- | --- |
-| `flow` | 手順図 | データの `flows` と `devview F-n` | 1513–1521 |
-| `flow/branch` | 手順図(分岐) | 手順の `when`(その枝で終わる手順は `end: true`) | 1522–1553 |
-| `flow/timer` | 手順図(時刻) | 手順の `timer` | 1554–1570 |
-| `flow/parallel` | 手順図(並列) | 手順の `parallel: true` | 1571–1588 |
-| `flow/long` | 手順図(長い流れ) | 手順図と同じ(8手順以上は自動で区切る) | 1589–1610 |
-| `flow/stages` | 手順図(段階ごとの図) | 手順・部品の `attach: "V-n"` とデータの `views` | 1611–1646 |
-| `story` | ストーリー | データの `stories` と `devview US-n` | 1506–1512 |
+| `flow` | 手順図 | データの `flows` と `devview F-n` | 1585–1593 |
+| `flow/branch` | 手順図(分岐) | 手順の `when`(その枝で終わる手順は `end: true`) | 1594–1625 |
+| `flow/timer` | 手順図(時刻) | 手順の `timer` | 1626–1642 |
+| `flow/parallel` | 手順図(並列) | 手順の `parallel: true` | 1643–1660 |
+| `flow/long` | 手順図(長い流れ) | 手順図と同じ(8手順以上は自動で区切る) | 1661–1682 |
+| `flow/stages` | 手順図(段階ごとの図) | 手順・部品の `attach: "V-n"` とデータの `views` | 1683–1718 |
+| `story` | ストーリー | データの `stories` と `devview US-n` | 1578–1584 |
 | `journey` | ユーザージャーニー | `journey` の囲み | 768–795 |
 | `state-machine` | 状態遷移図 | `states` の囲み(テーブルの列なら `column: テーブル名.列名`) | 844–891 |
 | `timeline` | タイムライン | `timeline` の囲み | 318–375 |
@@ -90,15 +90,15 @@ devview やこのスキルの問題に気づいたら、作業中のプロジェ
 
 | キー | 名前 | 書き方 | 行 |
 | --- | --- | --- | --- |
-| `api` | API | データの `endpoints` と `devview E-n` | 1300–1326 |
-| `api/error-headers` | API(エラーのヘッダ) | エラーの `headers`、すべてのメソッドなら `method: "ANY"` | 1345–1367 |
-| `api/diff` | API(変更前後) | API の `change: "modified"` と `before`、項目の `before`・`renamedFrom` | 1368–1390 |
-| `event` | イベント | `endpoints` の `method: "event"`(`consumers`・`key`・`fields`) | 1327–1344 |
-| `table` | テーブル | データの `data.tables`・`data.buckets` と `devview <テーブル名>` | 1391–1431 |
-| `table/indexes` | テーブル(索引) | テーブルの `indexes` | 1432–1459 |
-| `er` | ER図 | `devview tables` か、外部キーでつながったテーブル名を2つ以上 | 1460–1481 |
-| `er/diff` | ER図(変更前後) | 列の `change` と `before` | 1482–1493 |
-| `er/rename` | ER図(列の改名) | 列の `renamedFrom` | 1494–1505 |
+| `api` | API | データの `endpoints` と `devview E-n` | 1372–1398 |
+| `api/error-headers` | API(エラーのヘッダ) | エラーの `headers`、すべてのメソッドなら `method: "ANY"` | 1417–1439 |
+| `api/diff` | API(変更前後) | API の `change: "modified"` と `before`、項目の `before`・`renamedFrom` | 1440–1462 |
+| `event` | イベント | `endpoints` の `method: "event"`(`consumers`・`key`・`fields`) | 1399–1416 |
+| `table` | テーブル | データの `data.tables`・`data.buckets` と `devview <テーブル名>` | 1463–1503 |
+| `table/indexes` | テーブル(索引) | テーブルの `indexes` | 1504–1531 |
+| `er` | ER図 | `devview tables` か、外部キーでつながったテーブル名を2つ以上 | 1532–1553 |
+| `er/diff` | ER図(変更前後) | 列の `change` と `before` | 1554–1565 |
+| `er/rename` | ER図(列の改名) | 列の `renamedFrom` | 1566–1577 |
 
 **量・割合・推移**
 
@@ -108,8 +108,8 @@ devview やこのスキルの問題に気づいたら、作業中のプロジェ
 | `line-chart` | 折れ線グラフ | `chart` の囲み(しきい値は `=`、出来事は `@` の行) | 376–585 |
 | `line-chart/stacked` | 折れ線グラフ(積み上げ) | `chart stacked` の囲み | 586–611 |
 | `waterfall` | 増減グラフ | `chart waterfall` の囲み(ウォーターフォール) | 612–641 |
-| `pie` | 円グラフ | `pie` の囲み(穴あきは `pie donut`) | 1248–1295 |
-| `sankey` | サンキー | `sankey` の囲み | 1168–1247 |
+| `pie` | 円グラフ | `pie` の囲み(穴あきは `pie donut`) | 1320–1367 |
+| `sankey` | サンキー | `sankey` の囲み | 1240–1319 |
 | `breakdown-table` | 内訳表 | Markdown の表の最後の行の1列目を `合計`(か `計`)にする | 298–317 |
 
 **計画・進み具合**
@@ -125,26 +125,26 @@ devview やこのスキルの問題に気づいたら、作業中のプロジェ
 
 | キー | 名前 | 書き方 | 行 |
 | --- | --- | --- | --- |
-| `diff` | 差分 | `diff <パス>:<行>` の囲み(中身は unified 形式) | 2179–2220 |
+| `diff` | 差分 | `diff <パス>:<行>` の囲み(中身は unified 形式) | 2251–2292 |
 | `compare` | 前後の比較 | `compare` の囲み(後ろに左右の見出し、中を `---` の行で左右に分ける) | 934–1005 |
 | `screenshot` | スクリーンショット | 1行だけの `![説明](文書からの相対パス)`(表のセル・前後の比較の左右にも置ける) | 1006–1057 |
-| `screenshot/notes` | スクリーンショット(注釈) | `shot` の囲み(1行目に画像、続く行に指す所の位置か範囲と注釈。位置は画像の幅・高さに対する %) | 1058–1077 |
+| `screenshot/notes` | スクリーンショット(注釈) | `shot` の囲み(1行目に画像、続く行に指す所の位置か範囲と注釈。位置は画像の幅・高さに対する %) | 1058–1149 |
 | `branch-graph` | ブランチ図 | `gitgraph` の囲み | 796–843 |
-| `review-replies` | レビューへの対応 | `replies` の囲み(指摘ごとに状態・指摘した人・場所の行と、`>` の行の指摘と、対応。指摘の間は `---` の行) | 1078–1127 |
+| `review-replies` | レビューへの対応 | `replies` の囲み(指摘ごとに状態・指摘した人・場所の行と、`>` の行の指摘と、対応。指摘の間は `---` の行) | 1150–1199 |
 
 **判断・確認すること**
 
 | キー | 名前 | 書き方 | 行 |
 | --- | --- | --- | --- |
-| `decision` | 判断・未決事項 | データの `decisions`・`questions` と `devview D-n Q-n` | 1671–1693 |
-| `option-metrics` | 案の比較 | 問いの `metrics` と案の `values` | 1694–1723 |
+| `decision` | 判断・未決事項 | データの `decisions`・`questions` と `devview D-n Q-n` | 1743–1765 |
+| `option-metrics` | 案の比較 | 問いの `metrics` と案の `values` | 1766–1795 |
 | `comparison-table` | 比較表 | Markdown の表 | 228–259 |
 | `check-matrix` | ○×表 | Markdown の表のセルに `✓`・`✗`・`△`・`—` だけを書く | 210–227 |
-| `quadrant` | 象限図 | `quadrant` の囲み | 1132–1167 |
-| `impact` | 影響のカード | データの `impacts` と `devview I-n` | 1647–1658 |
-| `review-focus` | レビューの注目点 | データの `review.focus` と `devview R-n` | 1659–1670 |
-| `list` | 種類ごとの一覧 | `devview api`・`devview data`・`devview review` など、種類の名前を1つ | 1724–1749 |
-| `assumptions` | 前提 | データの `assumptions` と `devview assumptions` | 1750–1761 |
+| `quadrant` | 象限図 | `quadrant` の囲み | 1204–1239 |
+| `impact` | 影響のカード | データの `impacts` と `devview I-n` | 1719–1730 |
+| `review-focus` | レビューの注目点 | データの `review.focus` と `devview R-n` | 1731–1742 |
+| `list` | 種類ごとの一覧 | `devview api`・`devview data`・`devview review` など、種類の名前を1つ | 1796–1821 |
+| `assumptions` | 前提 | データの `assumptions` と `devview assumptions` | 1822–1833 |
 
 **文章の書き方**
 
@@ -154,8 +154,8 @@ devview やこのスキルの問題に気づいたら、作業中のプロジェ
 | `inline` | 強調・コード・引用・リンク | `**強調**`・`コード`・`>`・`[文](#要素の ID か見出し)` | 142–159 |
 | `chip` | 要素へのチップ | `[[ID]]` | 160–169 |
 | `callout` | 囲み | `> [!IMPORTANT]`・`> [!WARNING]`・`> [!CAUTION]`・`> [!NOTE]`・`> [!TIP]` | 186–209 |
-| `code` | コードブロック | 言語の名前の囲み(`sh`・`json` など) | 2221–2257 |
-| `runbook-example` | 例: 運用手順 | 見出し・囲み・チェックリスト | 2258–2290 |
+| `code` | コードブロック | 言語の名前の囲み(`sh`・`json` など) | 2293–2329 |
+| `runbook-example` | 例: 運用手順 | 見出し・囲み・チェックリスト | 2330–2362 |
 <!-- 表現の名前ここまで -->
 
 ### 読みやすい文書の組み立て
@@ -206,7 +206,7 @@ devview やこのスキルの問題に気づいたら、作業中のプロジェ
 - 前後の比較 `compare` `` ```compare 変更前 | 変更後 `` の中を `---` の行で左右に分ける(中身は Markdown)。左右に `trace`・`chart`・`stats`・`states`・`tree`・`timeline`・コードの囲みも置ける。そのときは外側を4つの `` ` `` で囲む(`` ````compare 変更前 | 変更後 `` 〜 ` ```` `)。構成図・ER図・要素のカード・一覧・差分は幅が足りないので、比較の外に置く
 - 差分 `diff` `` ```diff path/to/file.ts:58 `` の中に unified 形式の差分。左右に並べて出す。秘密の値は伏せる
 - スクリーンショット `screenshot` 1行だけの `![画面の何を見せるか](shots/upload.png)`。図では伝わらない実物の画面(変更の前後・不具合の再現)を見せる。パスは文書からの相対パスで、文書のフォルダの中に置いた png・jpg・webp・gifを HTML に埋め込む。説明は必ず書く。Retina のスクリーンショットは名前に `@2x` を付けると半分の大きさで描く。画面を並べるなら表のセルに `![説明](パス)` だけを書く(1セル1枚。画像は中央に揃い、キャプションは出ないので何の画面かは列の見出しか行の頭に書く)。貼る前に、秘密の値(トークン・鍵など)や個人の情報が写っていないか確かめ、写っていれば切り取るか伏せる
-- スクリーンショット(注釈) `screenshot/notes` 画面の部分ごとに伝えること(変わった所・見てほしい所・押すと何が起きるか)があるときは、`shot` の囲みの1行目に `![説明](パス)`、続く行に「x y | 注釈」(点)か「x y 幅 高さ | 注釈」(範囲)を書く。位置は画像を開いて見て、画像の左上からの % で読む(画素で書かない)。ボタンや入力欄は範囲で囲む。注釈は1つ1文で短く、多くても5つまで(多いと吹き出しが置けず番号の一覧になる)。画像の下に箇条書きで説明を並べず、この囲みで指す所の隣に書く
+- スクリーンショット(注釈) `screenshot/notes` 画面の部分ごとに伝えること(変わった所・見てほしい所・押すと何が起きるか)があるときは、`shot` の囲みの1行目に `![説明](パス)`、続く行に「x y | 注釈」(点)か「x y 幅 高さ | 注釈」(範囲)を書く。位置は画像を開いて見て、画像の左上からの % で読む(画素で書かない)。ボタンや入力欄は範囲で囲む。注釈は1つ1文で短く(理由や詳しいことを足すなら、次の行を字下げして続けると吹き出しの中で改行する)、多くても5つまで(多いと吹き出しが置けず番号の一覧になる)。画像の下に箇条書きで説明を並べず、この囲みで指す所の隣に書く
 - ほかの言語の囲みは、その言語で色を付けたコードとして出す(API の例は `json`、コマンドは `sh`)
 
 データ(JSON)の要素を使うもの:
