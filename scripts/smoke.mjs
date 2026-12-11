@@ -14,7 +14,7 @@ import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { crc32, gzipSync } from "node:zlib"
 import { chromium } from "playwright-core"
-import { allBlocks, chartAxisKind, chartTimes, docBodyProse, docImages, docProse, flowScenes, ganttSchedule, ganttShown, gitCommits, Kind, limitSeries, metricTrend, parseDoc, quantity, removedPart, Spec, timelineTimes, unitMismatch, validate, viewTables, waterfallBars } from "../packages/schema/src/index.ts"
+import { allBlocks, chartAxisKind, chartTimes, docBodyProse, docImages, docProse, embedGroups, flowScenes, ganttSchedule, ganttShown, gitCommits, Kind, limitSeries, metricTrend, parseDoc, quantity, removedPart, Spec, timelineTimes, unitMismatch, validate, viewTables, waterfallBars } from "../packages/schema/src/index.ts"
 import { grammarsFor } from "../packages/cli/src/highlight.ts"
 import { crossings, landscapeRead } from "../packages/viewer/src/lib/fit.ts"
 import { catalogItems, expressions, headHref, itemLink } from "./catalog-doc.ts"
@@ -1171,6 +1171,96 @@ const cwdCheck = (async () => {
     ["models.0.boxes.1.in", (x) => (x.models[0].boxes[1].in = "PaymentGateway"), "集約ルートでない箱を指す in"],
   ]
   for (const [path, edit, what] of cases) if (!errs(edit).some((p) => p.startsWith(path.split(".").slice(0, 2).join(".")))) fail(`${what}を check が知らせない`)
+}
+
+// check の頑丈さ: 書き間違い・ふつうでない入力でも落ちず、誤りはその所の1件だけを、直し方と書いた行の番号つきで知らせる(独立レビューの指摘)
+{
+  const fail = (m) => failures.push(`[check-robust] ${m}`)
+  const feature = { id: "x", title: "x" }
+  const at = (doc, path) => doc.split("\n")[Number(/^文書 (\d+) 行目$/.exec(path)?.[1]) - 1] ?? ""
+  const safe = (label, raw) => {
+    try {
+      return validate(raw)
+    } catch (e) {
+      fail(`${label} で check が落ちる(${e.message})`)
+      return { ok: false, errors: [], warnings: [] }
+    }
+  }
+  // スキーマの誤り1つ(前処理のある kind・method・attach も)は、その所の1件だけ。仮の値で埋めて続け、別の所に偽の参照切れを出さず、後ろの本物の誤りも消さない
+  const typos = { "components.0.kind": (s) => (s.components[0].kind = "wrker"), "endpoints.0.method": (s) => (s.endpoints[0].method = "GTE"), "flows.0.steps.0.attach": (s) => (s.flows[0].steps[0].attach = 5), "components.1.kind": (s) => delete s.components[1].kind }
+  for (const [path, edit] of Object.entries(typos)) {
+    const s = {
+      feature,
+      components: [{ id: "a", name: "a", kind: "worker" }, { id: "b", name: "b", kind: "db" }],
+      connections: [{ from: "a", to: "b" }, { from: "a", to: "zz" }],
+      endpoints: [{ id: "E-1", method: "GET", path: "/", component: "a", response: { status: "200" } }],
+      flows: [{ id: "F-1", title: "f", participants: ["a", "b"], steps: [{ from: "a", to: "b", label: "x" }] }],
+      decisions: [{ id: "D-1", title: "t", targets: ["E-1", "F-1", "b"] }],
+    }
+    edit(s)
+    const got = safe(path, s).errors.map((e) => e.path).sort().join()
+    if (got !== [path, "connections.1.to"].sort().join()) fail(`${path} の書き間違いで、誤りがその所と本物の参照切れ(connections.1.to)だけにならない(${got})`)
+  }
+  if (!safe("kind なし", { feature, components: [{ id: "a", name: "a" }] }).errors.some((e) => e.path === "components.0.kind" && e.message.includes("がありません"))) fail("kind を書き忘れた部品に「がありません」と言わない")
+  // 書き手の語で引く表は、Object の持ち物の名前(toString など)を「ある」と読まない
+  for (const w of ["toString", "constructor", "__proto__", "hasOwnProperty"]) {
+    const r = safe(w, {
+      feature,
+      zones: [{ id: "z", name: "z", service: w }],
+      components: [{ id: "a", name: "a", kind: "worker", service: w }, { id: "b", name: "b", kind: "worker", service: `${w}/x` }],
+      doc: ["```devview " + w, "```", "```gantt", `A | 2026-12-01 | 3d | | ${w}`, "```", "```chart", "t | A", "1 | 1", "2 | 2", `= 1 | x | | ${w}`, "```", "![画面](a." + w + ")"].join("\n"),
+    })
+    const said = [...r.errors, ...r.warnings].map((x) => `${x.path} ${x.message}`).join("\n")
+    for (const [where, word] of [["文書 1 行目", `"${w}"`], ["zones.0.service", "知りません"], ["components.0.service", "知りません"], ["components.1.service", "知りません"], ["文書 4 行目", "読めません"], ["文書 10 行目", "危険な側"], ["文書 12 行目", "貼れない形式"]])
+      if (!said.split("\n").some((l) => l.startsWith(`${where} `) && l.includes(word))) fail(`"${w}" を書いた ${where} を、check が知らない語として知らせない`)
+    if (safe(`kind ${w}`, { feature, components: [{ id: "a", name: "a", kind: w }] }).ok) fail(`kind に "${w}" を書いても check が通る`)
+  }
+  // その場の構成図の中身がオブジェクトでなくても落ちず、その囲みの行で知らせる。綴りを誤った項目は注意する
+  for (const body of ["null", "[]", "1", '{"components": 1}', '{"components": [null, 1]}'])
+    if (!safe(`構成図 ${body}`, { feature, doc: "x\n```devview\n" + body + "\n```" }).errors.some((e) => e.path === "文書 2 行目")) fail(`その場の構成図の中身 ${body} を check がその囲みの行で知らせない`)
+  if (!safe("構成図の綴り", { feature, doc: 'x\n```devview\n{"components": [{"id": "a", "name": "a", "kind": "worker", "zoen": "z"}]}\n```' }).warnings.some((w) => w.path === "文書 2 行目" && w.message.includes("zoen"))) fail("その場の構成図の綴りを誤った項目を check が知らせない")
+  // 項目の重なりは置き場所(in)ごと。索引の変更前(before.columns)は改名前の列名でも書ける
+  const fields = (request) => safe("項目", { feature, components: [{ id: "a", name: "a", kind: "worker" }], endpoints: [{ id: "E-1", method: "PUT", path: "/:id", component: "a", request, response: { status: "200" } }] }).errors.filter((e) => e.path.startsWith("endpoints.0.request"))
+  if (fields([{ name: "id", in: "path", type: "string" }, { name: "id", type: "string" }]).length) fail("path の id と body の id を、check が重なりとして知らせる")
+  if (!fields([{ name: "id", type: "string" }, { name: "id", in: "body", type: "string" }]).length) fail("body の同じ名前の項目を、check が重なりとして知らせない")
+  const idx = { feature, components: [{ id: "db", name: "db", kind: "db" }], data: { tables: [{ store: "db", name: "t", columns: [{ name: "role", type: "TEXT", change: "modified", renamedFrom: "is_admin" }], indexes: [{ columns: ["role"], change: "modified", before: { columns: ["is_admin"] } }] }] } }
+  if (safe("索引", idx).errors.length) fail(`索引の変更前の列を改名前の名前で書くと、check が誤りにする(${safe("索引", idx).errors.map((e) => e.message).join(" / ")})`)
+  // 知らせる行は、その書き間違いのある行(空の行を挟んでも・長い段落の途中でも・囲みの中の表でも・比較の中でも)
+  const doc = [
+    "```stats", "", "12件 |", "", "3% | 失敗 | | great", "```",
+    "段落の1行目", "2行目", "3行目 [[nope]] と [ここ](#nowhere)", "",
+    "```timeline", "09:00|検知|鳴る", "| 時刻のない行", "```",
+    "```chart", "t | A", "1 | 1 | 9", "2 | Infinity", "3 | 0x10", "4 | 1e3", "```",
+    "> [!NOTE]", "> | 項目 | 件数 |", "> |---|---|", "> | a | 1 |", "> | b | 2 |", "> | 合計 | 4 |",
+    "````compare 前 | 後", "[比較の中](#nowhere2)", "---", "手順 9 を見る", "````",
+  ].join("\n")
+  const r = safe("行の番号", { feature, components: [{ id: "a", name: "a", kind: "worker" }], flows: [{ id: "F-1", title: "f", participants: ["a"], steps: [{ from: "a", to: "a", label: "x" }] }], doc })
+  const said = [...r.errors, ...r.warnings]
+  for (const [text, word] of [["12件 |", "説明まで"], ["great", "great"], ["[[nope]]", "[[nope]]"], ["#nowhere)", "#nowhere\""], ["| 時刻のない行", "時刻がありません"], ["1 | 1 | 9", "系列"], ["2 | Infinity", "数として読めません"], ["3 | 0x10", "数として読めません"], ["4 | 1e3", "数として読めません"], ["> | 項目", "合計"], ["#nowhere2", "#nowhere2"], ["手順 9", "手順 9"]])
+    if (!said.some((x) => x.message.includes(word) && at(doc, x.path).includes(text))) fail(`「${text}」の書き間違いを、check がその行の番号で知らせない(${said.filter((x) => x.message.includes(word)).map((x) => x.path).join(", ") || "知らせない"})`)
+  const [tl] = parseDoc("```timeline\n09:00|検知|鳴る\n```")
+  if (tl.items[0].at !== "09:00" || tl.items[0].phase !== "検知" || tl.items[0].text !== "鳴る") fail(`時系列の | の前後に空白がない行を読めない(${JSON.stringify(tl.items[0])})`)
+  // 囲みの閉じは、開きと同じ数以上の ` だけの行。言語を書いた行は中身。閉じのない囲みは、どの言語でも知らせる
+  const [md, after] = parseDoc("````md\n```ts\nx\n```\n````\n後ろ")
+  if (md?.type !== "code" || md.text !== "```ts\nx\n```" || after?.type !== "md") fail("```md の見本の中の ```ts の行で、外の囲みが閉じる")
+  for (const lang of ["ts", "md", "chart", "devview", "compare a | b", "replies", "gantt", ""])
+    if (!safe(`閉じのない ${lang}`, { feature, doc: "前\n```" + lang + "\nx" }).errors.some((e) => e.path === "文書 2 行目" && e.message.includes("閉じの行がありません"))) fail(`閉じのない \`\`\`${lang} を check が知らせない`)
+  for (const f of ["catalog/parts.md", ...readdirSync(join(root, "examples")).filter((x) => x.endsWith(".md")).map((x) => `examples/${x}`)])
+    if (allBlocks(parseDoc(readFileSync(join(root, f), "utf8"))).some((b) => b.unclosed)) fail(`${f} に閉じのない囲みがある(囲みの閉じの読み方が変わった)`)
+  // ガントの今日の行は、語の後ろに | か空白がある行だけ
+  const [g] = parseDoc("```gantt\n今日のデプロイ | 2026-12-01 | 3d\n今日 | 2026-12-10\n```")
+  if (g.gantt.today !== "2026-12-10" || g.gantt.tasks[0]?.name !== "今日のデプロイ") fail(`「今日のデプロイ」の作業を今日の行に読む(${JSON.stringify(g.gantt)})`)
+  // 以前の外部キーの書き方(key: → 参照先)でつながったテーブルも、ER 図にまとめる
+  const fk = { feature, components: [{ id: "db", name: "db", kind: "db" }], data: { tables: [{ store: "db", name: "users", columns: [{ name: "id", type: "TEXT", key: "PK" }] }, { store: "db", name: "orders", columns: [{ name: "user_id", type: "TEXT", key: "→ users.id" }] }] } }
+  const fkSpec = safe("外部キー", fk).spec
+  if (fkSpec && embedGroups(fkSpec, ["users", "orders"])[0]?.kind !== "er") fail("key に「→ 参照先」と書いた外部キーのテーブルを ER 図にまとめない")
+  // 参照切れは、何を・どこに書くかと、書ける ID の候補(似た名前から)を添える
+  const ref = safe("参照切れ", { feature, components: [{ id: "api", name: "api", kind: "worker" }, { id: "db", name: "db", kind: "db" }], connections: [{ from: "ap", to: "db" }] }).errors.find((e) => e.path === "connections.0.from")
+  if (!ref?.message.includes('書けるのは "api"')) fail(`参照切れに書ける ID の候補を添えない(${ref?.message})`)
+  // 本物の .env の差分に値が見えていたら、公開を止めるエラー(export の書き方も)。伏せた値は通す
+  const env = (line) => safe(".env", { feature, doc: "```diff .env:1\n@@ -1 +1 @@\n" + line + "\n```" }).errors.filter((e) => e.message.includes("値が見えています")).length
+  if (!env("+export TOKEN=abc123") || !env("+TOKEN=abc123")) fail("本物の .env の差分に見えている値を、check がエラーにしない")
+  if (env("+TOKEN=xxx") || env("+export TOKEN=***")) fail("伏せた .env の値まで check がエラーにする")
 }
 
 // 埋め込みの枠。claude.ai のアーティファクトがどちらで開くかは決まっていないので両方試す

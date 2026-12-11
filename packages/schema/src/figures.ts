@@ -1,4 +1,4 @@
-import { SERIES_UNIT } from "./index.ts"
+import { hasKey, SERIES_UNIT } from "./basics.ts"
 
 /**
  * 量の図(```quadrant・```sankey・```pie)の読み方。
@@ -67,14 +67,14 @@ function parseQuadrant(body: string[], issues: FigureIssue[]): Figure {
   body.forEach((raw, k) => {
     if (!raw.trim()) return
     const c = cellsOf(raw.trim())
-    const axis = AXIS[c[0].toLowerCase()]
+    const axis = hasKey(AXIS, c[0].toLowerCase()) ? AXIS[c[0].toLowerCase()] : undefined
     if (axis) {
       f[axis] = { name: c[1] ?? "", low: c[2] ?? "", high: c[3] ?? "" }
       seen[axis] = true
       // 低い側・高い側のラベルがないと、軸の端のどちらが良いのか読めない
       const miss = [!c[2] && "低い側", !c[3] && "高い側"].filter(Boolean)
       if (miss.length) issues.push({ line: k, message: `${axis === "x" ? "横" : "縦"}の軸に${miss.join("と")}のラベルがありません。「${axis === "x" ? "横 | 工数 | 小さい | 大きい" : "縦 | 効果 | 低い | 高い"}」のように、軸の名前の後ろに低い側・高い側を書いてください` })
-    } else if (CORNER[c[0]]) f.corners[CORNER[c[0]]] = c[1] ?? ""
+    } else if (hasKey(CORNER, c[0])) f.corners[CORNER[c[0]]] = c[1] ?? ""
     else {
       const x = figureNum(c[1])
       const y = figureNum(c[2])
