@@ -262,7 +262,7 @@ const REPLY_VARIANT = { 直した: "new", 直さない: "secondary", 別で対�
 /**
  * レビューの指摘への対応(```replies)。指摘ごとに1行で、状態のピル・指摘した場所と人・指摘の文・対応(文と差分)を上から並べる。
  * 指摘と対応を同じ行に組にするのは、指摘の一覧と変更の一覧を別々に見せると、どの変更がどの指摘への答えかを読み手が突き合わせることになるため。
- * 指摘(人の言葉)は地の色と全周の枠の囲みに入れ、頭に人のアイコンと名前を置く。対応(自分の言葉)は囲みの下に、返信の矢印を頭に付けて置く。
+ * 指摘(人の言葉)は人のアイコンから出る吹き出しに入れ、頭に名前を置く。対応(自分の言葉)は吹き出しの下に、返信の矢印を頭に付けて置く。
  * 指摘を控えめな文字の色にして名前を頭に並べるだけでは、名前が人の名前に見えず、指摘の文も対応の文と見分けにくかった。並びは書いた順(指摘された順)のまま
  */
 export function Replies({ items, block }: { items: ReplyItem[]; block: (b: DocBlock) => ReactNode }) {
@@ -278,29 +278,34 @@ export function Replies({ items, block }: { items: ReplyItem[]; block: (b: DocBl
             )}
             {x.at && <code className="min-w-0 text-sm break-all">{x.at}</code>}
           </div>
-          {/* 人のアイコンは、名前がユーザー名(GitHub のログイン名など)だと分かるように置く。名前だけでは、英字の名前が何の語か読み取れなかった */}
+          {/* 指摘は人のアイコンから出る吹き出しにする(誰かが言ったことだと、名前を読む前に形で分かる)。名前は吹き出しの頭に置く */}
           {(x.quote.length > 0 || x.who) && (
-            <div data-reply-quote className="grid min-w-0 gap-1 rounded-md border bg-muted/50 px-3.5 py-2.5">
-              {x.who && (
-                <span className="flex min-w-0 items-center gap-1.5 text-sm font-semibold">
-                  <UserRound aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-                  <span data-reply-who className="min-w-0 break-all">
+            <div data-reply-quote className="grid min-w-0 grid-cols-[1.75rem_minmax(0,1fr)] items-start gap-x-2.5">
+              <span aria-hidden className="flex size-7 items-center justify-center rounded-full border bg-muted text-muted-foreground">
+                <UserRound className="size-4" />
+              </span>
+              {/* 吹き出しは文の長さまでにする(行の幅いっぱいに伸ばすと、ただの囲みに見えて吹き出しに見えない) */}
+              <div data-reply-bubble className="relative grid min-w-0 gap-1 justify-self-start rounded-lg border bg-muted px-3.5 py-2.5">
+                {/* 吹き出しの口。吹き出しの左の枠に重ねて同じ地の色で塗り、枠を口の所だけ切る */}
+                <span aria-hidden className="absolute top-2 -left-[6px] size-2.5 rotate-45 border-b border-l bg-muted" />
+                {x.who && (
+                  <span data-reply-who className="min-w-0 text-sm font-semibold break-all">
                     {x.who}
                   </span>
-                </span>
-              )}
-              {/* 部品(差分・コード)の上下の余白は本文の中の大きさなので、囲みの中では詰める */}
-              <div className="min-w-0 [&>:first-child]:mt-0 [&>:last-child]:mb-0 [&_[data-block]]:my-2">
-                {x.quote.map((b, k) => (
-                  <Fragment key={k}>{block(b)}</Fragment>
-                ))}
+                )}
+                {/* 部品(差分・コード)の上下の余白は本文の中の大きさなので、吹き出しの中では詰める */}
+                <div className="min-w-0 [&>:first-child]:mt-0 [&>:last-child]:mb-0 [&_[data-block]]:my-2">
+                  {x.quote.map((b, k) => (
+                    <Fragment key={k}>{block(b)}</Fragment>
+                  ))}
+                </div>
               </div>
             </div>
           )}
           {x.parts.length > 0 && (
-            // 返信の矢印は、下の文と差分が上の指摘への答えだと示す(囲みの外に並ぶ文が、次の指摘の前置きにも読めないように)
-            <div data-reply-body className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-2 ps-1">
-              <CornerDownRight aria-hidden className="mt-[0.3em] size-4 text-muted-foreground" />
+            // 返信の矢印をアイコンの列に置き、下の文と差分が上の吹き出しへの答えだと示す(吹き出しの外に並ぶ文が、次の指摘の前置きにも読めないように)
+            <div data-reply-body className="grid min-w-0 grid-cols-[1.75rem_minmax(0,1fr)] gap-x-2.5">
+              <CornerDownRight aria-hidden className="mt-[0.3em] size-4 justify-self-center text-muted-foreground" />
               <div className="min-w-0 [&>:first-child]:mt-0 [&>:last-child]:mb-0 [&_[data-block]]:my-3">
                 {x.parts.map((b, k) => (
                   <Fragment key={k}>{block(b)}</Fragment>
