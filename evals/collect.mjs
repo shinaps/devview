@@ -22,12 +22,12 @@ if (!root) {
 }
 
 /** 消すことにした部品(正解に含めない)。使えばどのケースでも不適切に数える */
-const REMOVED = ["ブロック図", "アクティビティ図", "ユースケース図", "オブジェクト図", "WBS", "かんばん", "ツリーマップ", "マインドマップ", "要件図", "タイミング図", "パケット図", "レーダー", "シーケンス図"]
+const REMOVED = ["象限図", "ブロック図", "アクティビティ図", "ユースケース図", "オブジェクト図", "WBS", "かんばん", "ツリーマップ", "マインドマップ", "要件図", "タイミング図", "パケット図", "レーダー", "シーケンス図"]
 
-const FIGURE = { mindmap: "マインドマップ", wbs: "WBS", quadrant: "象限図", sankey: "サンキー", pie: "円グラフ", treemap: "ツリーマップ", radar: "レーダー", packet: "パケット図", block: "ブロック図" }
+const FIGURE = { mindmap: "マインドマップ", wbs: "WBS", sankey: "サンキー", pie: "円グラフ", treemap: "ツリーマップ", radar: "レーダー", packet: "パケット図", block: "ブロック図" }
 const LANE = { gantt: "ガントチャート", journey: "ユーザージャーニー", kanban: "かんばん", gitgraph: "ブランチ図", timing: "タイミング図" }
 // devview から消えた部品の囲みは、ふつうのコードとして読まれる。言語の名前で消す部品に数える
-const GONE = { block: "ブロック図", mindmap: "マインドマップ", wbs: "WBS", treemap: "ツリーマップ", radar: "レーダー", packet: "パケット図", kanban: "かんばん", timing: "タイミング図" }
+const GONE = { quadrant: "象限図", block: "ブロック図", mindmap: "マインドマップ", wbs: "WBS", treemap: "ツリーマップ", radar: "レーダー", packet: "パケット図", kanban: "かんばん", timing: "タイミング図" }
 const LIST = { api: null, stories: "手順図", data: "ER図・テーブル", impacts: "影響のカード", decisions: "判断", questions: "未決事項", review: "レビューの結果" }
 
 /** データの ID から部品の名前へ */

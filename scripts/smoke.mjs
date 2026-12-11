@@ -14,11 +14,11 @@ import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { crc32, gzipSync } from "node:zlib"
 import { chromium } from "playwright-core"
-import { allBlocks, chartAxisKind, chartTimes, docBodyProse, docImages, docProse, embedGroups, flowScenes, ganttSchedule, ganttShown, gitCommits, Kind, limitSeries, metricTrend, parseDoc, quantity, removedPart, Spec, timelineTimes, unitMismatch, validate, viewTables, waterfallBars } from "../packages/schema/src/index.ts"
+import { allBlocks, chartAxisKind, chartTimes, docBodyProse, docImages, docProse, embedGroups, flowScenes, ganttSchedule, ganttShown, gitCommits, Kind, limitSeries, metricTrend, parseDoc, QUADRANT_GONE, quantity, removedPart, Spec, timelineTimes, unitMismatch, validate, viewTables, waterfallBars } from "../packages/schema/src/index.ts"
 import { grammarsFor } from "../packages/cli/src/highlight.ts"
 import { crossings, landscapeRead } from "../packages/viewer/src/lib/fit.ts"
 import { catalogItems, expressions, headHref, itemLink } from "./catalog-doc.ts"
-import { checkFigures, figureSchemaChecks, quadrantIssues } from "./smoke-figures.mjs"
+import { checkFigures, figureSchemaChecks } from "./smoke-figures.mjs"
 import { checkPages, pageSchemaChecks } from "./smoke-pages.mjs"
 import { checkCardHeads, checkCompareCode, checkDataParts, checkErrorRows, checkChartHeads, checkExtremeData, checkFieldTables, checkLineCharts, checkNumUnits, checkPieLeaders, checkRoutes, checkTableCards } from "./smoke-data.mjs"
 
@@ -1179,12 +1179,14 @@ figureSchemaChecks((m) => failures.push(`[量と木の図] ${m}`))
   const err = (head, body) => validate({ feature: { id: "x", title: "x" }, doc: "```" + head + "\n" + body + "\n```" }).errors.map((w) => w.message).join(" / ")
   for (const body of ["A | あした | 3d", "A | 12/05 | 2d", "A | 2026/12/05 | 2d", "A | 2026-02-30 | 2d", "A | 2026-12-01 | 12/05", "today 2026/12/10\nA | 2026-12-01 | 2d"])
     if (!err("gantt", body).includes("2026-12-01 のように")) fail(`ガントの YYYY-MM-DD でない日付を check がエラーにしない(${body.replace(/\n/g, " / ")}: ${err("gantt", body) || warn("gantt", body)})`)
-  // 段階(section)より前の行動・低い側と高い側のない象限図の軸・% で書いた位置・説明のない commit を、check が知らせる
+  // 段階(section)より前の行動・説明のない commit を、check が知らせる
   if (!warn("journey", "選ぶ | 4 | 利用者\nsection 待つ\n待つ | 3").includes("どの段階(section)にも入っていません")) fail("ジャーニーの段階より前の行動を check が知らせない")
-  const quad = (body) => validate({ feature: { id: "x", title: "x" }, doc: "```quadrant\n" + body + "\n```" }).warnings.map((w) => w.message).join(" / ")
-  if (!quad("横 | 工数\n縦 | 効果 | 低い | 高い\nA | 0.5 | 0.5").includes("低い側と高い側のラベルがありません")) fail("象限図の軸の低い側・高い側がないのを check が知らせない")
-  if (quad("横 | 工数 | 小さい | 大きい\n縦 | 効果 | 低い | 高い\nA | 0.4 | 0.6")) fail(`正しい象限図を check が警告する(${quad("横 | 工数 | 小さい | 大きい\n縦 | 効果 | 低い | 高い\nA | 0.4 | 0.6")})`)
-  if (!quad("横 | a | b | c\n縦 | a | b | c\nA | 20% | 0.5\nB | 0.1 | 0.2").includes("20% は 0.2")) fail("象限図の % で書いた位置に、0〜1 で書く案内が出ない")
+  // なくした象限図は、以前の文書が通るよう誤りにせず、振り分け表へ案内する注意にする(前後の比較の中でも)
+  {
+    const gone = validate({ feature: { id: "x", title: "x" }, doc: "````compare a | b\n```quadrant\n横 | 工数 | 小 | 大\nA | 0.2 | 0.8\n```\n---\nb\n````" })
+    if (gone.errors.length || !gone.warnings.some((w) => w.message === QUADRANT_GONE)) fail(`\`\`\`quadrant を check が誤りにせず振り分け表へ案内する注意にしない(誤り: ${gone.errors.map((e) => e.message).join(" / ") || "なし"}・注意: ${gone.warnings.map((e) => e.message).join(" / ") || "なし"})`)
+    if (!/^象限図はなくなりました。.+振り分け表.+にしてください$/.test(QUADRANT_GONE)) fail(`象限図の案内の文の形が違う(${QUADRANT_GONE})`)
+  }
   if (!warn("gitgraph", "commit\ncommit a\nbranch dev\ncommit").includes("説明のない commit が 2 つ")) fail("ブランチ図の説明のない commit を check が知らせない")
   if (warn("gitgraph", "commit a\nbranch dev\ncommit b\ncheckout main\nmerge dev")) fail(`説明を書いたブランチ図を check が警告する(${warn("gitgraph", "commit a\nbranch dev\ncommit b\ncheckout main\nmerge dev")})`)
   if (!warn("gantt more", "A | 2026-12-01 | 3d").includes('"more" は読めません')) fail("```gantt の後ろの書き間違いを check が知らせない")
@@ -1218,7 +1220,7 @@ figureSchemaChecks((m) => failures.push(`[量と木の図] ${m}`))
   {
     const keys = new Set(expressions(readFileSync(join(root, "catalog/parts.md"), "utf8")).map((x) => x.key))
     const block = validate({ feature: { id: "x", title: "x" }, doc: "```block\nx\n```" }).errors.find((e) => e.message.startsWith("ブロック図はありません"))?.message ?? ""
-    for (const m of [block, ...["activities", "usecases", "requirements", "kind: object", "```mindmap", "```wbs", "```treemap", "```radar", "```packet", "```kanban", "```timing"].map(removedPart)]) {
+    for (const m of [block, QUADRANT_GONE, ...["activities", "usecases", "requirements", "kind: object", "```mindmap", "```wbs", "```treemap", "```radar", "```packet", "```kanban", "```timing"].map(removedPart)]) {
       const named = [...(m ?? "").matchAll(/`([^`]+)`/g)].map((x) => x[1])
       if (!named.length || named.some((k) => !keys.has(k))) fail(`なくした部品の案内に、代わりの表現のキーがないか、カタログにないキーがある(${m || "案内なし"})`)
     }
@@ -2117,7 +2119,7 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
           for (const p of root.querySelectorAll('[data-block="code"], [data-block="diff"], [data-table]'))
             if (p.querySelector("[data-expand], [data-capture]")) out.push(`${p.dataset.block ?? "表"} に図の操作のボタンがある`)
           // 図の部品は、どれも図の操作のボタンを持つ部品(data-figure-part)の中にある
-          const kinds = ["arch", "er", "states", "trace", "gantt", "journey", "gitgraph", "timeline", "chart", "pie", "sankey", "quadrant"]
+          const kinds = ["arch", "er", "states", "trace", "gantt", "journey", "gitgraph", "timeline", "chart", "pie", "sankey"]
           for (const p of root.querySelectorAll(kinds.map((k) => `[data-block="${k}"]`).join(","))) if (!p.closest("[data-figure-part]")) out.push(`${p.dataset.block} が図の操作のボタンを持つ部品になっていない`)
           const figures = [...root.querySelectorAll("[data-figure-part]")]
           for (const p of figures) {
@@ -2394,12 +2396,6 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
           if (wrapped.plain) throw new Error(`「折り返す」を押しても、折り返さない見出しが残る(${wrapped.plain} 個)`)
           if (wrapped.out.length) throw new Error(`折り返す表示: ${wrapped.out.slice(0, 3).join(" / ")}`)
           if (!back) throw new Error("「折り返す」をもう一度押しても、折り返さない表示に戻らない")
-        })
-      // 象限図: 文字が重ならず、ラベルが縦に積み重ならず、網がない(カタログの見本のほか、fixtures/figures の極端なデータ(長い名前・0 と 1 の点・密集)でも)
-      if (layout && (await app.locator('main article [data-figure="quadrant"]').count()))
-        await step(`spec ${s} ${v} quadrant`, async () => {
-          const bad = await app.locator("main article").first().evaluate(quadrantIssues)
-          if (bad.length) throw new Error(bad.slice(0, 4).join(" / "))
         })
       // 図の中の文字は、箱からはみ出したり切れたりしない(箱の大きさは文字を測って決め、入らなければ折り返す)
       if (layout) await step(`spec ${s} ${v} diagram text fits`, async () => {

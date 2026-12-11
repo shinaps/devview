@@ -1,17 +1,16 @@
-import { hasKey, SERIES_UNIT } from "./basics.ts"
+import { SERIES_UNIT } from "./basics.ts"
 
 /**
- * 量の図(```quadrant・```sankey・```pie)の読み方。
+ * 量の図(```sankey・```pie)の読み方。
  * どれも1行に1つ、`|` で区切る(```chart と同じ流儀)。単位は値の見出し・系列名の末尾に `(万円)` と書く。
  * check とビューアが同じ読み方をするよう、ここだけで読み、書き間違いも読むときに集める(issues)
  */
-export const FIGURE_LANGS = ["quadrant", "sankey", "pie"] as const
+export const FIGURE_LANGS = ["sankey", "pie"] as const
 export type FigureLang = (typeof FIGURE_LANGS)[number]
 export const isFigureLang = (lang: string): lang is FigureLang => (FIGURE_LANGS as readonly string[]).includes(lang)
 
 /** 画面の部品の名前(大きく見るボタンの読み上げにも使う) */
 export const FIGURE_LABEL: Record<FigureLang, string> = {
-  quadrant: "象限図",
   sankey: "サンキー",
   pie: "円グラフ",
 }
@@ -19,13 +18,10 @@ export const FIGURE_LABEL: Record<FigureLang, string> = {
 /** 書き間違い。line は囲みの中の行の番号(0 から。行に結び付かないものは省く)。error は描けないもの */
 export type FigureIssue = { line?: number; message: string; error?: boolean }
 
-export type QuadrantAxis = { name: string; low: string; high: string }
-export type QuadrantPoint = { name: string; x: number; y: number }
 export type SankeyLink = { from: string; to: string; value: number }
 export type PieSlice = { name: string; value: number }
 
 export type Figure =
-  | { kind: "quadrant"; x: QuadrantAxis; y: QuadrantAxis; corners: { tr: string; tl: string; bl: string; br: string }; points: QuadrantPoint[] }
   | { kind: "sankey"; title: string; unit: string; links: SankeyLink[] }
   | { kind: "pie"; donut: boolean; title: string; unit: string; percent: boolean; slices: PieSlice[] }
 
@@ -56,42 +52,6 @@ export function pieSlices(slices: PieSlice[]): (PieSlice & { merged?: string[] }
 const isHead = (l: string) => {
   const c = cellsOf(l)
   return c.length >= 2 && figureNum(c[1]) === null
-}
-
-const CORNER: Record<string, "tr" | "tl" | "bl" | "br"> = { 右上: "tr", 左上: "tl", 左下: "bl", 右下: "br" }
-const AXIS: Record<string, "x" | "y"> = { 横: "x", x: "x", 縦: "y", y: "y" }
-
-function parseQuadrant(body: string[], issues: FigureIssue[]): Figure {
-  const f = { kind: "quadrant" as const, x: { name: "", low: "", high: "" }, y: { name: "", low: "", high: "" }, corners: { tr: "", tl: "", bl: "", br: "" }, points: [] as QuadrantPoint[] }
-  const seen = { x: false, y: false }
-  body.forEach((raw, k) => {
-    if (!raw.trim()) return
-    const c = cellsOf(raw.trim())
-    const axis = hasKey(AXIS, c[0].toLowerCase()) ? AXIS[c[0].toLowerCase()] : undefined
-    if (axis) {
-      f[axis] = { name: c[1] ?? "", low: c[2] ?? "", high: c[3] ?? "" }
-      seen[axis] = true
-      // 低い側・高い側のラベルがないと、軸の端のどちらが良いのか読めない
-      const miss = [!c[2] && "低い側", !c[3] && "高い側"].filter(Boolean)
-      if (miss.length) issues.push({ line: k, message: `${axis === "x" ? "横" : "縦"}の軸に${miss.join("と")}のラベルがありません。「${axis === "x" ? "横 | 工数 | 小さい | 大きい" : "縦 | 効果 | 低い | 高い"}」のように、軸の名前の後ろに低い側・高い側を書いてください` })
-    } else if (hasKey(CORNER, c[0])) f.corners[CORNER[c[0]]] = c[1] ?? ""
-    else {
-      const x = figureNum(c[1])
-      const y = figureNum(c[2])
-      // 割合で考えた書き手は 20% と書く。位置は 0〜1 の数なので、書き直す値をそのまま出す
-      const pct = [c[1], c[2]].map((v) => /^\s*(-?\d+(?:\.\d+)?)\s*%\s*$/.exec(v ?? "")?.[1])
-      if (pct.some((v) => v !== undefined))
-        issues.push({ line: k, message: `「${c[0]}」の位置は % ではなく 0〜1 の数で書いてください(${[c[1], c[2]].map((v, i) => (pct[i] !== undefined ? `${v} は ${+(Number(pct[i]) / 100).toFixed(4)}` : "")).filter(Boolean).join("、")})` })
-      if (x === null || y === null) return void issues.push({ line: k, message: "点の行は「名前 | 横の位置 | 縦の位置」の形で、位置を 0〜1 の数で書いてください(軸は「横 | 名前 | 低い | 高い」、象限は「右上 | 名前」)" })
-      if ((x < 0 || x > 1 || y < 0 || y > 1) && !pct.some((v) => v !== undefined)) issues.push({ line: k, message: `「${c[0]}」の位置 ${x}, ${y} が 0〜1 の外です。端に寄せて描きます` })
-      // ちょうど 0.5 の点は十字の線の上に乗り、どちらの象限の案か図から読めない(描くときは右・上の象限として扱う)
-      if (x === 0.5 || y === 0.5) issues.push({ line: k, message: `「${c[0]}」は象限の境の上です(位置 0.5)。どちらの象限の案か読めるよう、0.5 から少しずらしてください` })
-      f.points.push({ name: c[0], x: Math.min(1, Math.max(0, x)), y: Math.min(1, Math.max(0, y)) })
-    }
-  })
-  for (const a of ["x", "y"] as const) if (!seen[a]) issues.push({ message: `${a === "x" ? "横" : "縦"}の軸の行「${a === "x" ? "横 | 工数 | 小さい | 大きい" : "縦 | 効果 | 低い | 高い"}」を書いてください(軸の名前と、低い側・高い側のラベル)` })
-  if (!f.points.length) issues.push({ error: true, message: "```quadrant の中に、点の行「名前 | 横の位置 | 縦の位置」(0〜1)を書いてください" })
-  return f
 }
 
 function parseSankey(body: string[], issues: FigureIssue[]): Figure {
@@ -211,11 +171,6 @@ function parsePie(body: string[], words: string[], issues: FigureIssue[]): Figur
 
 export function parseFigure(lang: FigureLang, body: string[], words: string[]): { figure: Figure; issues: FigureIssue[] } {
   const issues: FigureIssue[] = []
-  const figure =
-    lang === "quadrant"
-      ? parseQuadrant(body, issues)
-      : lang === "sankey"
-        ? parseSankey(body, issues)
-        : parsePie(body, words, issues)
+  const figure = lang === "sankey" ? parseSankey(body, issues) : parsePie(body, words, issues)
   return { figure, issues }
 }

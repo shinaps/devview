@@ -2573,6 +2573,12 @@ const REMOVED_PARTS: Record<string, [name: string, instead: string]> = {
   "```packet": ["パケット図", "Markdown の表 `md-table`(部品カタログ catalog.md の「表」の節。ビットの範囲と項目を1行ずつ)"],
   "```radar": ["レーダー", "表 `md-table`(部品カタログ catalog.md の「表」の節。案を列、観点を行に)"],
 }
+/**
+ * 象限図(```quadrant)はなくした。アラート・負債・依存・機能フラグの整理で比較表と読み比べ、どの場面でも表のほうが速く誤読しにくかった
+ * (判断は2つの量の外の事情(置き換え先・順番の依存・待機期間)でも決まり、象限の名前と食い違う点がいちばん目立つ所に出る。10点を超えるとラベルが重なる)。
+ * ほかのなくした部品と違い、以前の文書が check を通るよう誤りにせず注意にとどめ、ビューアは図の代わりにこの文を出す
+ */
+export const QUADRANT_GONE = "象限図はなくなりました。項目を行に、2つの量を数の列に、判断(消す・残すなど)と理由を列にして、判断ごとにまとめて並べた振り分け表(表 `md-table`。部品カタログ catalog.md の「表」の節)にしてください"
 /** なくした部品の書き方なら、代わりを案内する文。違えば undefined */
 export function removedPart(key: string): string | undefined {
   const r = hasKey(REMOVED_PARTS, key) ? REMOVED_PARTS[key] : undefined
@@ -3019,6 +3025,7 @@ export function validate(raw: unknown): Validation {
       // 閉じのない囲みは、文書の終わりまでが囲みの中身になり、後ろの文や部品が黙って消える
       if (b.unclosed && !clashed.has(b)) need(false, at, "この行で開いた囲みに、閉じの行がありません。開きと同じ数以上の ` だけの行(```)で閉じてください(中に囲みを置いたなら、外側の ` を中より多くします)")
       if (b.type === "code" && removedPart("```" + b.lang)) need(false, at, removedPart("```" + b.lang)!)
+      if (b.type === "code" && b.lang === "quadrant") warnings.push({ path: at, message: QUADRANT_GONE })
       if (inCompare.has(b) && (b.type === "embed" || b.type === "arch" || b.type === "er" || b.type === "list" || b.type === "assumptions" || b.type === "diff" || b.type === "compare" || b.type === "replies" || b.type === "select"))
         warnings.push({
           path: at,
