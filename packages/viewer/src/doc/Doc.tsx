@@ -752,14 +752,15 @@ function Embed({ id }: { id: string }) {
  * スナップショットの図(view)を描くデータ。前の図を元に差だけを書いた図(base)は、元の図に差を重ねたテーブルにする。
  * 文書のデータと図ごとに1つだけ作る(モーダルや縮図の吹き出しは開くたびに描き直すが、同じデータなら構成図の配置を使い回せるように。ArchCanvas の layoutOnce)
  */
-const viewSpecs = new WeakMap<Spec, WeakMap<View, { tables: ReturnType<typeof viewTables>; scoped?: Spec }>>()
-function viewSpec(s: Spec, view: View) {
+const viewSpecs = new WeakMap<Spec, WeakMap<View, { tables: ReturnType<typeof viewTables>; scoped?: DrillSpec }>>()
+function viewSpec(model: Model, view: View) {
+  const s = model.spec
   const byView = viewSpecs.get(s) ?? new WeakMap()
   viewSpecs.set(s, byView)
   const hit = byView.get(view)
   if (hit) return hit
   const tables = view.ids ? [] : viewTables(s, view)
-  let scoped: Spec | undefined
+  let scoped: DrillSpec | undefined
   if (!view.ids) {
     const comps = view.components ?? []
     const own = new Set(comps.map((c) => c.id))
@@ -768,6 +769,12 @@ function viewSpec(s: Spec, view: View) {
     const zoneIds = new Set(view.zones?.map((z) => z.id))
     const zones = [...(view.zones ?? []), ...s.zones.filter((z) => !zoneIds.has(z.id) && comps.some((c) => c.zone === z.id))]
     scoped = { ...s, zones, components, connections: view.connections ?? [], data: { tables, buckets: [] } }
+    // 子(parent)のある段階の図も、全体の図と同じく子を親の箱に畳む(archView)。降りる先は文書の親の中身の図
+    const folded = archView(scoped, [])
+    if (folded) {
+      const parents = parentIds(scoped)
+      scoped = { ...scoped, components: folded.components, connections: folded.connections, zones: folded.zones, drillable: folded.components.filter((c) => parents.has(c.id) && model.drills.has(c.id)).map((c) => c.id) }
+    }
   }
   const out = { tables, scoped }
   byView.set(view, out)
@@ -781,8 +788,7 @@ function viewSpec(s: Spec, view: View) {
  */
 function ViewBody({ view }: { view: View }) {
   const { model } = useSpecData()
-  const s = model.spec
-  const { tables, scoped } = viewSpec(s, view)
+  const { tables, scoped } = viewSpec(model, view)
   // 添付の図はその時点の1枚なので、文書の前に出た要素もチップにせず描く
   const plan = useMemo(() => planEmbed(model, NONE_DRAWN, view.ids ?? []), [model, view.ids])
   if (!scoped) return <Embeds ids={view.ids ?? []} plan={plan} />

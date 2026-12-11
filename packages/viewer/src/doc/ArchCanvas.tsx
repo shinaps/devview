@@ -1369,20 +1369,36 @@ async function layoutDir(spec: Spec, sizes: Sizes, dir: Dir, plan: Plan, split =
  * 実装レビューの照合の印も、構成図(fold)だけに出す。手順図では手順を読むのに使わず、ガントの「済み」と同じ緑のチェックに読める
  */
 /**
- * 配置の結果を、同じデータ(spec の同じもの)と同じ手順・並び(key)なら使い回す。添付の図のモーダルや縮図の吹き出しは開くたびに図を描き直すが、
- * ELK の配置は重く、開くたびに待たされる(データが同じなら結果も同じ)。データが変われば spec が別のものになり、古い結果は WeakMap ごと消える
+ * 配置の結果を、同じ中身(描く箱・線・大きさを決めるデータ)と同じ手順・並び(key)なら使い回す。添付の図のモーダルや縮図の吹き出しは開くたびに図を描き直し、
+ * ページを移るとそのページの中身(spec の別のもの)で描き直すが、ELK の配置は重く、そのたびに待たされる(中身が同じなら結果も同じ)。
+ * そのため spec のものではなく中身から鍵を作る。ページごとに違うのは文書(doc・pages)だけなので、それを除いた spec を鍵にする
+ * (配置が読む項目を拾い出すと、読む項目を足したときに古い配置を使い回す)。serve で保存してデータが変われば鍵も変わる。
+ * 鍵は spec ごとに1度だけ作り、覚える配置は直近の LAID_KEEP 個まで(serve で保存を重ねても溜めない)
  */
-const laidCache = new WeakMap<Spec, Map<string, ReturnType<typeof layout>>>()
+const LAID_KEEP = 32
+const laidCache = new Map<string, ReturnType<typeof layout>>()
+const contentKeys = new WeakMap<Spec, string>()
+const contentKey = (spec: Spec) => {
+  let k = contentKeys.get(spec)
+  if (k === undefined) contentKeys.set(spec, (k = JSON.stringify({ ...spec, doc: undefined, pages: undefined })))
+  return k
+}
 function layoutOnce(spec: Spec, loops: Loops, plan: Plan, fold: boolean, key: string) {
-  const bySpec = laidCache.get(spec) ?? new Map<string, ReturnType<typeof layout>>()
-  laidCache.set(spec, bySpec)
-  let p = bySpec.get(key)
-  if (!p) {
-    p = layout(spec, loops, plan, fold)
-    bySpec.set(key, p)
-    // 失敗した配置は覚えない(次に描くときにやり直す)
-    p.catch(() => bySpec.delete(key))
+  const k = `${key}\n${contentKey(spec)}`
+  let p = laidCache.get(k)
+  if (p) {
+    // 使った配置を新しい側へ(古い側から捨てる)
+    laidCache.delete(k)
+    laidCache.set(k, p)
+    return p
   }
+  p = layout(spec, loops, plan, fold)
+  // smoke が、ページを移って同じ図を描くときに配置をやり直していないか(この数が増えないか)を確かめる
+  ;(globalThis as { __devviewLayouts?: number }).__devviewLayouts = ((globalThis as { __devviewLayouts?: number }).__devviewLayouts ?? 0) + 1
+  laidCache.set(k, p)
+  if (laidCache.size > LAID_KEEP) laidCache.delete(laidCache.keys().next().value!)
+  // 失敗した配置は覚えない(次に描くときにやり直す)
+  p.catch(() => laidCache.get(k) === p && laidCache.delete(k))
   return p
 }
 

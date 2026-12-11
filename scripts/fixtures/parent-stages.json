@@ -1,0 +1,79 @@
+{
+  "specVersion": "0.1",
+  "feature": { "id": "parent-stages", "title": "決済を段階で分ける" },
+  "components": [
+    { "id": "web", "name": "Web", "kind": "browser", "tech": "React" },
+    { "id": "orders", "name": "注文 API", "kind": "worker", "tech": "Cloud Run" },
+    { "id": "pay", "name": "決済", "kind": "worker", "tech": "決済サービス", "attach": ["V-1", "V-2", "V-3"] },
+    { "id": "pay-api", "name": "決済 API", "kind": "worker", "tech": "Cloud Run", "parent": "pay" },
+    { "id": "pay-db", "name": "決済 DB", "kind": "postgres", "tech": "Cloud SQL", "parent": "pay" },
+    { "id": "pay-worker", "name": "確定ワーカー", "kind": "worker", "tech": "Cloud Run ジョブ", "parent": "pay" },
+    { "id": "psp", "name": "カード会社", "kind": "external", "tech": "Stripe" }
+  ],
+  "connections": [
+    { "from": "web", "to": "orders", "label": "注文する" },
+    { "from": "orders", "to": "pay-api", "label": "与信を頼む" },
+    { "from": "pay-api", "to": "pay-db", "label": "状態を書く" },
+    { "from": "pay-worker", "to": "pay-db", "label": "確定を書く" },
+    { "from": "pay-api", "to": "psp", "label": "与信" },
+    { "from": "pay-worker", "to": "psp", "label": "売上を確定" }
+  ],
+  "views": [
+    {
+      "id": "V-1",
+      "title": "段階1 決済を分ける",
+      "components": [
+        { "id": "orders", "name": "注文 API", "kind": "worker", "tech": "Cloud Run", "change": "modified" },
+        { "id": "pay", "name": "決済", "kind": "worker", "tech": "決済サービス", "change": "new" },
+        { "id": "pay-api", "name": "決済 API", "kind": "worker", "tech": "Cloud Run", "parent": "pay", "change": "new" },
+        { "id": "pay-db", "name": "決済 DB", "kind": "postgres", "tech": "Cloud SQL", "parent": "pay", "change": "new" },
+        { "id": "psp", "name": "カード会社", "kind": "external", "tech": "Stripe" }
+      ],
+      "connections": [
+        { "from": "orders", "to": "pay-api", "label": "与信を頼む", "change": "new" },
+        { "from": "pay-api", "to": "pay-db", "label": "状態を書く", "change": "new" },
+        { "from": "pay-api", "to": "psp", "label": "与信", "change": "new" }
+      ]
+    },
+    {
+      "id": "V-2",
+      "title": "段階2 確定ワーカーを足す",
+      "components": [
+        { "id": "orders", "name": "注文 API", "kind": "worker", "tech": "Cloud Run" },
+        { "id": "pay", "name": "決済", "kind": "worker", "tech": "決済サービス" },
+        { "id": "pay-api", "name": "決済 API", "kind": "worker", "tech": "Cloud Run", "parent": "pay" },
+        { "id": "pay-db", "name": "決済 DB", "kind": "postgres", "tech": "Cloud SQL", "parent": "pay" },
+        { "id": "pay-worker", "name": "確定ワーカー", "kind": "worker", "tech": "Cloud Run ジョブ", "parent": "pay", "change": "new" },
+        { "id": "psp", "name": "カード会社", "kind": "external", "tech": "Stripe" }
+      ],
+      "connections": [
+        { "from": "orders", "to": "pay-api", "label": "与信を頼む" },
+        { "from": "pay-api", "to": "pay-db", "label": "状態を書く" },
+        { "from": "pay-worker", "to": "pay-db", "label": "確定を書く", "change": "new" },
+        { "from": "pay-api", "to": "psp", "label": "与信" },
+        { "from": "pay-worker", "to": "psp", "label": "売上を確定", "change": "new" }
+      ]
+    },
+    {
+      "id": "V-3",
+      "title": "段階3 与信の直呼びをやめる",
+      "components": [
+        { "id": "orders", "name": "注文 API", "kind": "worker", "tech": "Cloud Run" },
+        { "id": "pay", "name": "決済", "kind": "worker", "tech": "決済サービス" },
+        { "id": "pay-api", "name": "決済 API", "kind": "worker", "tech": "Cloud Run", "parent": "pay" },
+        { "id": "pay-db", "name": "決済 DB", "kind": "postgres", "tech": "Cloud SQL", "parent": "pay" },
+        { "id": "pay-worker", "name": "確定ワーカー", "kind": "worker", "tech": "Cloud Run ジョブ", "parent": "pay" },
+        { "id": "pay-old", "name": "旧与信ジョブ", "kind": "worker", "tech": "cron", "parent": "pay", "change": "removed" },
+        { "id": "psp", "name": "カード会社", "kind": "external", "tech": "Stripe" }
+      ],
+      "connections": [
+        { "from": "orders", "to": "pay-api", "label": "与信を頼む" },
+        { "from": "pay-api", "to": "pay-db", "label": "状態を書く" },
+        { "from": "pay-worker", "to": "pay-db", "label": "確定を書く" },
+        { "from": "pay-api", "to": "psp", "label": "与信" },
+        { "from": "pay-worker", "to": "psp", "label": "売上を確定" },
+        { "from": "pay-old", "to": "psp", "label": "与信を直に呼ぶ", "change": "removed" }
+      ]
+    }
+  ]
+}

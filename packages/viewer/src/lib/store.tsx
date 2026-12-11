@@ -40,7 +40,7 @@ const GO_EVENT = "devview:go"
 export const goTo = (id: string) => dispatchEvent(new CustomEvent(GO_EVENT, { detail: id }))
 
 /** 構成図の親の箱の「降りる」印から、その親の中身の図へ移るのを頼む通知の名前 */
-const DRILL_EVENT = "devview:drill"
+export const DRILL_EVENT = "devview:drill"
 /** 親のコンポーネントの中身の図(```devview <親>)へ移る。同じページなら同じ場所の図へ、ほかのページならそのページへ移ってから着く */
 export const drillTo = (id: string) => dispatchEvent(new CustomEvent(DRILL_EVENT, { detail: id }))
 

@@ -321,7 +321,7 @@ export const Component = z.object({
   zone: Id.optional(),
   parent: doc(
     Id.optional(),
-    "中に入っている親のコンポーネントの id(決済の中の API・DB など)。全体の構成図(`devview components`)では子を親の箱に畳み、子のつながりを親の線にまとめる(本数を札に出す)。`devview <親の id>` を置いた図では親の中身(子と、子とつながる外の相手)を描き、全体の図の親の箱に「降りる」の印が付く",
+    "中に入っている親のコンポーネントの id(決済の中の API・DB など)。全体の構成図(`devview components`)と段階の図(`views[]`)では子を親の箱に畳み、子のつながりを親の線にまとめる(本数を札に出す)。`devview <親の id>` を置いた図では親の中身(子と、子とつながる外の相手)を描き、全体の図・段階の図の親の箱に「降りる」の印が付く。その場の構成図では畳まない",
   ),
   change: Change.optional(),
   status: doc(
@@ -2138,6 +2138,8 @@ export const parentIds = (spec: Pick<Spec, "components">): Set<string> => {
  *   (ラベルは降りた先の図で見せる)。親の中だけのつながりは描かない
  * - 中身の図(```devview <親> の1つだけ): その親の子と、子とつながる外の相手(相手の側も、親と並ぶ所まで畳む)を描く
  * 強調(highlight)は、畳んだ子なら親を強調する。parent を書いたコンポーネントがなければ undefined(今までどおりデータのまま描く)
+ * 変更の区分(change)は畳んでも消さない。子に変更(新規・変更・削除)があれば、change のない親は「変更あり」にし、
+ * まとめた線の区分が揃わなければ「変更あり」にする(段階の図で子を足した・消した段階が、畳んだ全体の図で何も変わらないように見えないように)
  */
 export type ArchView = CompSet & { highlight: string[]; drill?: string }
 export function archView(spec: CompSet, ids: string[]): ArchView | undefined {
@@ -2172,13 +2174,18 @@ export function archView(spec: CompSet, ids: string[]): ArchView | undefined {
   const connections = [...groups.values()].map((ks) => {
     if (ks.length === 1) return ks[0]
     const same = <T,>(f: (k: (typeof ks)[number]) => T) => (ks.every((k) => f(k) === f(ks[0])) ? f(ks[0]) : undefined)
-    return { from: ks[0].from, to: ks[0].to, label: `${ks.length}本`, async: same((k) => k.async), both: ks.some((k) => k.both) || undefined, change: same((k) => k.change) }
+    const change = same((k) => k.change) ?? (ks.some((k) => k.change) ? ("modified" as const) : undefined)
+    return { from: ks[0].from, to: ks[0].to, label: `${ks.length}本`, async: same((k) => k.async), both: ks.some((k) => k.both) || undefined, change }
   })
   const linked = new Set(connections.flatMap((k) => [k.from, k.to]))
-  const components = spec.components.filter((c) => {
-    const s = shown(c.id)
-    return s?.at === c.id && (s.inside || linked.has(c.id))
-  })
+  /** 畳んだ子(その箱に描かれ、箱そのものではないコンポーネント)のどれかに変更があるか */
+  const folded = new Set(spec.components.flatMap((c) => (c.change && shown(c.id) && shown(c.id)!.at !== c.id ? [shown(c.id)!.at] : [])))
+  const components = spec.components
+    .filter((c) => {
+      const s = shown(c.id)
+      return s?.at === c.id && (s.inside || linked.has(c.id))
+    })
+    .map((c) => (!c.change && folded.has(c.id) ? { ...c, change: "modified" as const } : c))
   const used = new Set(components.flatMap((c) => zonesOf(spec, c.zone)))
   const highlight = drill ? [] : [...new Set(ids.flatMap((id) => (comps.has(id) ? [shown(id)!.at] : [id])))]
   return { components, connections, zones: spec.zones.filter((z) => used.has(z.id)), highlight, drill }
@@ -2680,18 +2687,21 @@ export function validate(raw: unknown): Validation {
       })
     }
   })
-  // 親(parent): あるコンポーネントで、輪になっていない(全体の図で子を畳む先と、中身の図の範囲が決まらない)
-  {
-    const byId = new Map(spec.components.map((c) => [c.id, c]))
-    spec.components.forEach((c, i) => {
+  // 親(parent): あるコンポーネントで、輪になっていない(全体の図で子を畳む先と、中身の図の範囲が決まらない)。
+  // 段階の図(views)の構成もその図の中で同じ規則で畳むので、同じことを確かめる(段階の図は前から注意に留めているので注意にする)
+  const parentIssues = (list: Comp[], at: string, out: Issue[]) => {
+    const byId = new Map(list.map((c) => [c.id, c]))
+    list.forEach((c, i) => {
       if (!c.parent) return
-      if (c.parent === c.id) return void errors.push({ path: `components.${i}.parent`, message: `${c.id} の parent が自分自身です。中に入っている親のコンポーネントの id を書いてください` })
-      if (!byId.has(c.parent)) return void errors.push({ path: `components.${i}.parent`, message: noComp(c.parent, "parent") })
+      const path = `${at}.${i}.parent`
+      if (c.parent === c.id) return void out.push({ path, message: `${c.id} の parent が自分自身です。中に入っている親のコンポーネントの id を書いてください` })
+      if (!byId.has(c.parent)) return void out.push({ path, message: noComp(c.parent, "parent", byId.keys()) })
       const chain = componentAncestors(byId, c.id)
       const top = byId.get(chain.at(-1)!)?.parent
-      if (top && (top === c.id || chain.includes(top))) errors.push({ path: `components.${i}.parent`, message: `${c.id} の親が輪になっています(${[c.id, ...chain, top].join(" → ")})。いちばん外のコンポーネントの parent を消してください` })
+      if (top && (top === c.id || chain.includes(top))) out.push({ path, message: `${c.id} の親が輪になっています(${[c.id, ...chain, top].join(" → ")})。いちばん外のコンポーネントの parent を消してください` })
     })
   }
+  parentIssues(spec.components, "components", errors)
   spec.zones.forEach((z, i) => {
     if (z.service && !hasKey(ZONE_SERVICES, z.service)) warnings.push({ path: `zones.${i}.service`, message: `ゾーンの種類 "${z.service}" を知りません。書けるのは ${Object.keys(ZONE_SERVICES).join(" / ")}` })
   })
@@ -2957,6 +2967,8 @@ export function validate(raw: unknown): Validation {
       if (!a.doc) a.views.forEach((id) => need(views.has(id), a.path, `添付する図 "${id}" が views にありません。attach には views の id を書いてください。${candidates(views.keys(), id)}`))
     const used = new Set(attached.flatMap((a) => a.views))
     for (const b of allBlocks(blocks)) if (b.type === "embed") b.ids.forEach((id) => used.add(id))
+    let drillAt: Map<string, string> | undefined
+    const drills = () => (drillAt ??= drillPages(spec))
     spec.views.forEach((v, i) => {
       const p = `views.${i}`
       const snap = !!(v.tables || v.base || v.zones || v.components || v.connections)
@@ -2970,8 +2982,13 @@ export function validate(raw: unknown): Validation {
       for (const x of issues) errors.push(x)
       vTables?.forEach((t, j) => t.store && need(vComps.has(t.store), v.base ? `${p}.tables` : `${p}.tables.${j}.store`, `ストア "${t.store}" がコンポーネントにありません(データの components か、この図の components に書いてください)。${candidates(vComps, t.store)}`))
       v.components?.forEach((c, j) => c.zone && need(vZones.has(c.zone), `${p}.components.${j}.zone`, noZone(c.zone, vZones)))
-      // 段階の図は親に畳まず、全部のコンポーネントを並べて描く(降りる先の中身の図はデータの構成図だけ)。黙って並べると、畳んだつもりの子が出るので知らせる
-      v.components?.forEach((c, j) => c.parent && warnings.push({ path: `${p}.components.${j}.parent`, message: `段階の図(views)では parent を使いません(子も親と並べて描きます)。親の箱に畳んで中身の図へ降りるなら、データの components に書いてください` }))
+      // 段階の図も全体の図と同じく子を親の箱に畳む。降りる先はデータの親の中身の図(```devview <親>)なので、それがどのページにもない親の子は、どこにも描かれない
+      parentIssues(v.components ?? [], `${p}.components`, warnings)
+      const viewParents = parentIds({ components: v.components ?? [] })
+      ;(v.components ?? []).forEach((c, j) => {
+        if (!viewParents.has(c.id) || drills().has(c.id)) return
+        warnings.push({ path: `${p}.components.${j}`, message: `段階の図 ${v.id} の ${c.id} は子(parent が ${c.id} のコンポーネント)を持ちますが、中身の図(\`\`\`devview ${c.id})がどのページにもありません。この図では子が ${c.name} の箱に畳まれ、降りる印が出ず、子が描かれません。データの components にも ${c.id} の子を書き、中身の図を置いてください` })
+      })
       v.connections?.forEach((k, j) => {
         need(vComps.has(k.from), `${p}.connections.${j}.from`, noComp(k.from, "from", vComps))
         need(vComps.has(k.to), `${p}.connections.${j}.to`, noComp(k.to, "to", vComps))

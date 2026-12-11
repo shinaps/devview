@@ -17,8 +17,18 @@ const crc32 = (b: Uint8Array) => {
   return (c ^ 0xffffffff) >>> 0
 }
 
-export async function zip(files: { name: string; blob: Blob }[]): Promise<Blob> {
+/**
+ * 作った時の日時を、zip の日時の欄の形(DOS の日時。手元の時刻で、秒は2秒刻み)にする。
+ * 0 のままだと、展開した画像の日時が 1980 年になり、いつ保存した画像か分からない
+ */
+const dosTime = (d: Date) => ({
+  time: (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1),
+  date: ((Math.max(1980, d.getFullYear()) - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate(),
+})
+
+export async function zip(files: { name: string; blob: Blob }[], made = new Date()): Promise<Blob> {
   const enc = new TextEncoder()
+  const { time, date } = dosTime(made)
   const parts: BlobPart[] = []
   const central: Uint8Array<ArrayBuffer>[] = []
   let offset = 0
@@ -35,6 +45,8 @@ export async function zip(files: { name: string; blob: Blob }[]): Promise<Blob> 
     const local = head(0x04034b50, 30)
     local.setUint16(4, 20, true)
     local.setUint16(6, 0x0800, true)
+    local.setUint16(10, time, true)
+    local.setUint16(12, date, true)
     local.setUint32(14, crc, true)
     local.setUint32(18, data.length, true)
     local.setUint32(22, data.length, true)
@@ -44,6 +56,8 @@ export async function zip(files: { name: string; blob: Blob }[]): Promise<Blob> 
     cen.setUint16(4, 20, true)
     cen.setUint16(6, 20, true)
     cen.setUint16(8, 0x0800, true)
+    cen.setUint16(12, time, true)
+    cen.setUint16(14, date, true)
     cen.setUint32(16, crc, true)
     cen.setUint32(20, data.length, true)
     cen.setUint32(24, data.length, true)
