@@ -8077,7 +8077,10 @@ const checkPageImage = async () => {
     sizes.push(r.imgs.map((i) => `${i.w}×${i.h}`).join(" "))
     if (width === 1440) {
       if (r.imgs.length < 2) fail(`上限を越える長い文書が区切られない(${r.imgs.length} 枚)`)
-      const cap = Math.min(16383, Math.floor(16777216 / r.imgs[0].w))
+      // smoke の Chrome は大きな canvas を描けるので、1枚の上限は WebP の一辺(Safari の面積の上限に合わせて短く区切らない)
+      const cap = 16383
+      if (process.env.SMOKE_TRACE) console.error(`[ページの画像] longpage ${r.imgs.map((i) => `${i.w}×${i.h}`).join(" ")}`)
+      if (r.imgs[0].h <= Math.floor(16777216 / r.imgs[0].w)) fail(`区切った1枚目が Safari の面積の上限(高さ ${Math.floor(16777216 / r.imgs[0].w)}px)までで区切られ、描ける大きさまで使っていない(${r.imgs.map((i) => i.h).join(", ")})`)
       // 区切った各枚は倍率を下げない(幅が本文の既定の列の幅の2倍のまま)
       for (const i of r.imgs) if (i.type !== "image/webp" || i.h > cap || i.w !== 2 * CAPTURE_MIN) fail(`区切った ${i.name} が上限(高さ ${cap}px)を越えるか、倍率が下がるか、WebP でない(${i.w}×${i.h}・${i.type})`)
       if (!r.imgs.every((x, k) => x.name === `longpage-${String(k + 1).padStart(2, "0")}`)) fail(`区切った画像の名前が longpage-01… でない(${r.imgs.map((x) => x.name).join(", ")})`)

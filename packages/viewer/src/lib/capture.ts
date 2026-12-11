@@ -375,14 +375,36 @@ export const extOf = (b: Blob) => (b.type === "image/webp" ? "webp" : b.type ===
 
 /**
  * canvas の面積の上限(px)。Safari は約 16.7M(4096×4096)で、これを越える canvas は描けない(Chrome は 268M)。
- * ページ全体の画像は、どのブラウザで作っても同じ所で区切られるよう、いちばん小さい Safari の上限で区切る
+ * 枚数が少ないほど保存・貼り付けが楽なので、ページの画像は今のブラウザで描ける大きさまで1枚に入れる。
+ * 上限はブラウザの名前では決めず、その大きさの canvas の隅に描いて読み戻せるかで確かめる(描けない canvas は黙って空になるため)
  */
-const CANVAS_AREA = 16_777_216
+const SAFE_AREA = 16_777_216
+let areaCache: number | undefined
+function canvasArea(w: number): number {
+  if (areaCache) return areaCache
+  const c = document.createElement("canvas")
+  c.width = Math.ceil(w)
+  c.height = WEBP_MAX
+  let ok = false
+  try {
+    const g = c.getContext("2d", { willReadFrequently: true })
+    if (g) {
+      g.fillRect(c.width - 1, c.height - 1, 1, 1)
+      ok = g.getImageData(c.width - 1, c.height - 1, 1, 1).data[3] === 255
+    }
+  } catch {
+    ok = false
+  }
+  // 確かめに使った大きな canvas のメモリをすぐ返す
+  c.width = c.height = 0
+  areaCache = ok ? Math.ceil(w) * WEBP_MAX : SAFE_AREA
+  return areaCache
+}
 
 /**
  * ページ全体(文書の題から最後まで。目次・上のバーは入れない)を縦長の画像にする。本文の既定の列の幅で、今の配色。
  * 部品は写し台で描き直して入れる(図は本文の縮図の見え方。読み手のホバーや拡大の状態、手順図の再生の途中は写さない)。地の文は今の DOM を写す(CSS だけで組まれるので、幅を変えても同じに組み直る)。
- * 1枚が上限(WebP の一辺 WEBP_MAX と canvas の面積 CANVAS_AREA)を越える長い文書は、倍率を下げずに縦に区切って何枚かにする(倍率を下げると文字が読めなくなる)。
+ * 1枚が上限(WebP の一辺 WEBP_MAX と 今のブラウザの canvas の面積の上限)を越える長い文書は、倍率を下げずに縦に区切って何枚かにする(倍率を下げると文字が読めなくなる)。
  * 区切るのはブロックの境目だけ(図・表・コードの途中では切らない)。区切りは見出しの前(上の段の見出しほど先)を選び、見出しの直後では切らない。
  * 1つのブロックだけで上限を越えるときは、その1枚だけ倍率を下げて収める
  */
@@ -414,7 +436,8 @@ export async function capturePage(type: ImageType = "webp"): Promise<{ name: str
     }
     await inlineImages(page)
     await s.doc.fonts.ready
-    const cap = Math.floor(Math.min(WEBP_MAX, CANVAS_AREA / (sheetW * SCALE)) / SCALE)
+    const area = canvasArea(sheetW * SCALE)
+    const cap = Math.floor(Math.min(WEBP_MAX, area / (sheetW * SCALE)) / SCALE)
     const slices = planSlices(nodes, page, cap - 2 * PAD)
     const name = fileName(docId())
     const images: { name: string; blob: Blob }[] = []
@@ -430,7 +453,7 @@ export async function capturePage(type: ImageType = "webp"): Promise<{ name: str
       part.append(...own)
       box.append(part)
       const h = box.offsetHeight
-      const scale = Math.min(SCALE, Math.min(WEBP_MAX, CANVAS_AREA / (sheetW * SCALE)) / Math.max(1, h))
+      const scale = Math.min(SCALE, Math.min(WEBP_MAX, area / (sheetW * SCALE)) / Math.max(1, h))
       const blob = await encode(await paint(s, box, scale), type)
       box.remove()
       images.push({ name: slices.length > 1 ? `${name}-${String(k + 1).padStart(2, "0")}` : name, blob })
