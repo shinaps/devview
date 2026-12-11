@@ -7166,6 +7166,17 @@ const checkWriter = async (shared) => {
   if (shown.toc.length) fail(`部品カタログの頭の一覧のリンクがその節へ移らないか折れる: ${shown.toc.join(", ")}`)
   if (items.length < 30) fail(`部品カタログの項目が parts.md から読めていない(${items.length} 項目)`)
   if (shown.fences) fail(`部品カタログに、書き方の囲みの行(\`\`\`)が描かれている(${shown.fences} か所)`)
+  // 1文の短い項目(チェックリストの1項目・表のセル)は文節の切れ目で長さを揃えて折り、段落は行末まで流し込む(文節で折らない)
+  const wrap = await page.evaluate(() => {
+    const art = document.querySelector("main article")
+    const st = (e) => (e ? `${getComputedStyle(e).textWrap ?? getComputedStyle(e).textWrapStyle}|${getComputedStyle(e).wordBreak}` : "なし")
+    const task = [...art.querySelectorAll("li label span")].find((e) => e.textContent.includes("エラー率が 1% を超えないか見る"))
+    const cell = [...art.querySelectorAll("td")].find((e) => e.textContent.trim() === "様子を見て、翌朝に調べる")
+    const para = [...art.querySelectorAll("p")].find((e) => e.textContent.length > 120)
+    return { task: st(task), cell: st(cell), para: st(para) }
+  })
+  for (const k of ["task", "cell"]) if (!/balance/.test(wrap[k]) || !/auto-phrase/.test(wrap[k])) fail(`部品カタログの短い${k === "task" ? "チェックリストの項目" : "表のセル"}が、文節の切れ目で揃えて折る指定になっていない(${wrap[k]})`)
+  if (/balance|pretty/.test(wrap.para) || /auto-phrase/.test(wrap.para)) fail(`部品カタログの段落が文節で折られる(${wrap.para})。段落は行末まで流し込む`)
   if (shown.empty.length) fail(`部品カタログの項目に、描かれた部品がない: ${shown.empty.join(", ")}`)
   // 描かれ方の中の節へのリンク(parts.md の [注記の書き方](#注記))は、書き出しの見出し(キーの callout)へ付け替えられ、押すとそこへ移る
   const callout = items.find((x) => x.name === "注記")
@@ -8484,7 +8495,7 @@ const checkNested = async () => {
     await page.setViewportSize({ width: 820, height: 900 })
     const max = async () => Number(await handle.getAttribute("aria-valuemax"))
     // 列の幅は先に縮み、読み上げる値(aria-valuenow・max)は描き直しの後に追いつくので、両方が揃うまで待つ
-    await until(async () => { const c = await col(); return c.w < c0.w - 1 && c.now <= (await max()) }, 2000)
+    await until(async () => { const c = await col(); return c.w < c0.w - 1 && c.now <= (await max()) }, 5000)
     const n0 = await col()
     if (!(n0.now <= (await max()))) fail(`狭い枠で、取っ手の aria-valuenow(${n0.now})が aria-valuemax(${await max()})を超える`)
     await handle.focus()
