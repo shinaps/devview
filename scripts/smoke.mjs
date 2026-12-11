@@ -7469,6 +7469,169 @@ const checkViewPeek = async () => {
   await touch.close()
 }
 
+// リンクの行き先の表示: 外のリンクは指を置くとツールチップでホストとパスを省かずに出し、新しいタブの印が付く。
+// ほかのページへのリンク・同じページの見出しへのリンク・要素へのリンクは、段階の図と同じ吹き出しで約 800ms 後に行き先を出す
+// (置いてすぐは出ない・矢印がリンクを指す・影がない・指を外すと閉じる・中を押すと移る・タッチでは出ない)。列と注目点のチップにも概要が出る
+const checkLinkPeek = async () => {
+  const fail = (m) => failures.push(`[link-peek] ${m}`)
+  const pub = await cliAny(["publish", join(root, "examples/order-payments.md"), "-o", join(dir, "linkpeek.html")])
+  if (pub.code) return fail(`examples/order-payments.md を publish できない(${pub.out.slice(0, 200)})`)
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" })
+  const page = await ctx.newPage()
+  const peek = page.locator("[data-link-peek]")
+  const away = () => page.mouse.move(4, 4)
+  const gone = () => until(async () => (await peek.count()) === 0)
+  const shown = () => until(async () => (await peek.count()) > 0 && (await peek.innerText().catch(() => "")).trim().length > 0, 4000)
+  // 吹き出しの形: 矢印がリンクを指し、リンクと吹き出しの間にあり、画面に収まり、影・グラデーションがない
+  const shape = (sel) =>
+    page.evaluate((sel) => {
+      const p = document.querySelector("[data-link-peek]")
+      const a = p.parentElement.querySelector("[data-slot=hover-card-arrow]") ?? document.querySelector("[data-slot=hover-card-arrow]")
+      const l = [...document.querySelectorAll(sel)].find((e) => e.matches("[data-popup-open]"))
+      const r = (e) => e.getBoundingClientRect()
+      const bad = [p, a, ...p.querySelectorAll("*")].filter((e) => {
+        const s = getComputedStyle(e)
+        const box = s.boxShadow.split(/,(?![^(]*\))/).some((x) => {
+          const m = x.replace(/^.*\)\s*/, "").match(/^(-?[\d.]+)px (-?[\d.]+)px ([\d.]+)px/)
+          return m && !/rgba\(.*, 0\)/.test(x) && (+m[1] !== 0 || +m[2] !== 0 || +m[3] !== 0)
+        })
+        return box || s.filter.includes("drop-shadow") || s.backgroundImage.includes("gradient")
+      })
+      const P = r(p)
+      return {
+        link: l && { left: r(l).left, right: r(l).right, top: r(l).top, bottom: r(l).bottom },
+        arrow: a && { x: r(a).left + r(a).width / 2, y: r(a).top + r(a).height / 2 },
+        popup: { left: P.left, right: P.right, top: P.top, bottom: P.bottom },
+        vw: innerWidth,
+        vh: innerHeight,
+        bad: bad.map((e) => e.tagName.toLowerCase()),
+      }
+    }, sel)
+  const checkShape = async (what, sel) => {
+    const m = await shape(sel)
+    if (!m.link) return fail(`${what}: 吹き出しを出している間、元のリンクに開いている印(data-popup-open)が付かない`)
+    if (!m.arrow) return fail(`${what}: 吹き出しにリンクを指す矢印がない`)
+    if (m.arrow.x < m.link.left - 1 || m.arrow.x > m.link.right + 1) fail(`${what}: 吹き出しの矢印がリンクを指さない`)
+    const below = m.popup.top >= m.link.bottom
+    const between = below ? m.arrow.y >= m.link.bottom - 1 && m.arrow.y <= m.popup.top + 1 : m.arrow.y <= m.link.top + 1 && m.arrow.y >= m.popup.bottom - 1
+    if (!between) fail(`${what}: 吹き出しの矢印がリンクと吹き出しの間にない`)
+    if (m.popup.left < 0 || m.popup.top < 0 || m.popup.right > m.vw || m.popup.bottom > m.vh) fail(`${what}: 吹き出しが画面からはみ出す`)
+    if (m.bad.length) fail(`${what}: 吹き出しに影かグラデーションがある(${m.bad.slice(0, 3).join(" / ")})`)
+  }
+
+  // ほかのページへのリンク(# なし): ページの題と見出しの並び
+  await page.goto(base + "linkpeek.html")
+  const toApi = page.locator('main article a[data-page-link="api"]')
+  if (!(await toApi.waitFor({ timeout: 10000 }).then(() => true, () => false))) {
+    fail("ほかのページへのリンクがない")
+    return ctx.close()
+  }
+  await toApi.evaluate((e) => e.scrollIntoView({ block: "center" }))
+  await settled(page)
+  await toApi.hover()
+  if (await until(async () => (await peek.count()) > 0, 200)) fail("リンクに指を置いてすぐ(200ms)に吹き出しが出る")
+  if (!(await shown())) fail("ほかのページへのリンクに指を置いて待っても、行き先の吹き出しが出ない")
+  else {
+    const title = await peek.locator("[data-peek-title]").innerText().catch(() => "")
+    const heads = await peek.locator("[data-peek-heads] li").allInnerTexts()
+    if (title !== "API の詳細") fail(`ページへのリンクの吹き出しにページの題が出ない(${title})`)
+    if (heads.join(" / ") !== "与信 / 出荷の知らせ") fail(`ページへのリンクの吹き出しに、そのページの見出しの並びが出ない(${heads.join(" / ")})`)
+    await checkShape("ページへのリンク", "a[data-page-link]")
+    await away()
+    if (!(await gone())) fail("指を外しても、リンクの吹き出しが閉じない")
+  }
+  // 中を押すとそのページへ移る
+  await toApi.hover()
+  if (await shown()) {
+    await peek.click()
+    if (!(await until(async () => (await page.locator("main article").getAttribute("data-page")) === "api"))) fail("ページへのリンクの吹き出しの中を押しても、そのページへ移らない")
+    if (!(await gone())) fail("吹き出しの中を押して移っても、吹き出しが残る")
+  }
+  // ほかのページの見出しへのリンク(#全体): ページの題・見出し・段落の頭。押すと移る
+  await away()
+  const back = page.locator('main article a[data-page-link=""]')
+  await back.evaluate((e) => e.scrollIntoView({ block: "center" }))
+  await settled(page)
+  await back.hover()
+  if (!(await shown())) fail("ほかのページの見出しへのリンクに指を置いて待っても、吹き出しが出ない")
+  else {
+    const t = { page: await peek.locator("[data-peek-page]").innerText().catch(() => ""), head: await peek.locator("[data-peek-title]").innerText().catch(() => ""), lead: await peek.locator("[data-peek-lead]").innerText().catch(() => "") }
+    if (t.page !== "注文と決済の構成" || t.head !== "全体" || !t.lead.startsWith("注文 API は決済に与信を頼み")) fail(`見出しへのリンクの吹き出しに、ページの題・見出し・段落の頭が出ない(${JSON.stringify(t)})`)
+    if (!/[。.]$/.test(t.lead)) fail(`段落の頭が文の途中で切れる(${t.lead})`)
+    await checkShape("見出しへのリンク", "a[data-page-link]")
+    await away()
+    await gone()
+  }
+  await back.click()
+  if (!(await until(async () => (await page.locator("main article").getAttribute("data-page")) === ""))) fail("見出しへのリンクを押しても、そのページへ移らない")
+
+  // 部品カタログ: 外のリンク・同じページの見出しへのリンク・要素へのリンク・列と注目点のチップ
+  await page.goto(base + "catalog.html")
+  const ext = page.locator("main a[data-external-link]").first()
+  if (!(await ext.waitFor({ timeout: 10000 }).then(() => true, () => false))) fail("外のリンクに data-external-link がない")
+  else {
+    await ext.evaluate((e) => e.scrollIntoView({ block: "center" }))
+    await settled(page)
+    if (!(await ext.locator("svg").count())) fail("外のリンクに新しいタブの印がない")
+    await ext.hover()
+    const tip = page.locator("[data-link-tip]")
+    if (!(await until(async () => (await tip.count()) > 0, 2000))) fail("外のリンクに指を置いても、行き先のツールチップが出ない")
+    else {
+      const t = await tip.evaluate((e) => ({ text: e.textContent, bold: getComputedStyle(e.firstElementChild).fontWeight, host: e.firstElementChild.textContent }))
+      if (t.host !== "developers.cloudflare.com" || +t.bold < 600) fail(`外のリンクのツールチップのホストが太字で出ない(${t.host} ${t.bold})`)
+      if (t.text !== "developers.cloudflare.com/r2/") fail(`外のリンクのツールチップにパスが省かずに出ない(${t.text})`)
+    }
+    await away()
+    await until(async () => (await tip.count()) === 0)
+    // 同じページの見出しへのリンク: 見出しの文字と最初の段落の頭
+    const same = page.locator("main p a").filter({ hasText: "注記の書き方" }).first()
+    await same.hover()
+    if (!(await shown())) fail("同じページの見出しへのリンクに指を置いて待っても、吹き出しが出ない")
+    else {
+      const head = await peek.locator("[data-peek-title]").innerText().catch(() => "")
+      const lead = await peek.locator("[data-peek-lead]").innerText().catch(() => "")
+      if (!head || !lead) fail(`同じページの見出しへのリンクの吹き出しに、見出しと段落の頭が出ない(${head} / ${lead})`)
+      await checkShape("同じページの見出しへのリンク", "main a")
+    }
+    await away()
+    await gone()
+    // 要素へのリンク: 要素の概要
+    const el = page.locator("main p a").filter({ hasText: "API の E-1" }).first()
+    await el.hover()
+    if (!(await shown())) fail("要素へのリンクに指を置いて待っても、吹き出しが出ない")
+    else if (!(await peek.innerText()).includes("/photos/upload-url")) fail("要素へのリンクの吹き出しに、その要素の概要が出ない")
+    await away()
+    await gone()
+  }
+  // 列と注目点のチップ: ほかのチップと同じくホバーで概要
+  for (const [id, want] of [["photos.id", "photos"], ["R-1", ""]]) {
+    const chip = page.locator(`main p :is([data-copy="photos"], [data-inline-ref])`).filter({ hasText: id }).first()
+    if (!(await chip.count())) {
+      fail(`${id} のチップがない`)
+      continue
+    }
+    await chip.hover()
+    const card = page.locator("[data-slot=hover-card-content]:not([data-link-peek]):not([data-view-peek])")
+    if (!(await until(async () => (await card.count()) > 0 && (await card.innerText()).trim().length > 0, 2000))) fail(`${id} のチップに指を置いても、概要が出ない`)
+    else if (want && !(await card.innerText()).includes(want)) fail(`${id} のチップの概要にテーブルの名前が出ない`)
+    await away()
+    await until(async () => (await card.count()) === 0)
+  }
+  await ctx.close()
+  // タッチでは出さない(押すと移る)
+  const touch = await browser.newContext({ viewport: { width: 1024, height: 800 }, hasTouch: true, reducedMotion: "reduce" })
+  const tp = await touch.newPage()
+  await tp.goto(base + "linkpeek.html")
+  const tl = tp.locator('main article a[data-page-link="api"]')
+  if (await tl.waitFor({ timeout: 10000 }).then(() => true, () => false)) {
+    await tl.evaluate((e) => e.scrollIntoView({ block: "center" }))
+    await tl.tap()
+    if (!(await until(async () => (await tp.locator("main article").getAttribute("data-page")) === "api"))) fail("タッチでページへのリンクを押しても移らない")
+    if (await until(async () => (await tp.locator("[data-link-peek]").count()) > 0, 1200)) fail("タッチでリンクを押すと、行き先の吹き出しが出る")
+  }
+  await touch.close()
+}
+
 // 未決事項の案を数で比べる表(数は右揃え・桁区切り、良い向きの項目はいちばん良い値を強調)と、構成図の部品の量の変更前後
 // (後の値を良し悪しの色で出し、箱に入らなければ折り返して箱を縦に伸ばす)。見本は部品カタログの Q-9 と「部品の量の変更前後」の図
 const checkMetrics = async (shared) => {
@@ -8668,6 +8831,7 @@ const jobs = [
   }]),
   ["views", checkViews],
   ["view-peek", checkViewPeek],
+  ["link-peek", checkLinkPeek],
   ["入れ子", checkNested],
   ["選んで見る", checkSelect],
   ["画像", withClipboard(checkCapture)],

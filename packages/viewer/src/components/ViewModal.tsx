@@ -1,6 +1,6 @@
 import { viewSequence, type View } from "@shinaps/devview-schema"
 import { ChevronLeft, ChevronRight, Layers } from "lucide-react"
-import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactElement, type ReactNode } from "react"
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactElement, type ReactNode, type RefObject } from "react"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { createHoverCardHandle, HoverCard, HoverCardArrow, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card"
@@ -9,6 +9,7 @@ import { OrientCtx, OverlayCtx } from "@/lib/overlay"
 import { InLayer, useLayer } from "@/lib/layers"
 import { cn } from "@/lib/utils"
 import { useSpecData } from "../lib/store"
+import { LinkPeekBody, type LinkTarget } from "./LinkPeek"
 
 /**
  * 段階に添付した図(view)を、全画面のモーダルで開く。
@@ -71,11 +72,12 @@ export function chipSequence(el: Element): string[] | undefined {
 
 /**
  * 段階の図の縮図の吹き出し(ViewPeek)。印やチップに指を置いて待つと、その図を本文の縮図と同じ描き方で小さく出し、全画面を開かずに形を確かめられる。
+ * 文の中のリンクの行き先(ほかのページ・見出し・要素)も、同じ吹き出しで出す(LinkPeek)。
  * 吹き出しは文書に1つだけ置き(ViewHost)、印は持ち手(peek)で頼む。印は図の部品・大きく見る画面・モーダルの中にもあり、その中で描くと
  * 大きく見る画面の描き方・図の操作のボタン・その場の構成図のデータを引き継いでしまうので、モーダルと同じ文書の根元の文脈で描く。
- * open はその印を押したときの動き(吹き出しの中を押しても同じに開く)
+ * open はその引き金を押したときの動き(吹き出しの中を押しても同じに動く)
  */
-type Peek = { id: string; open: () => void }
+export type Peek = { kind: "view"; id: string; open: () => void } | ({ kind: "link"; open: () => void } & LinkTarget)
 const peek = createHoverCardHandle<Peek>()
 /**
  * 指を置いてから吹き出しを出すまでの待ち。表の上を指が通り過ぎるだけでは出ず(通り過ぎる指は 1 つのチップに 300ms ほどしか留まらない)、
@@ -83,7 +85,7 @@ const peek = createHoverCardHandle<Peek>()
  */
 const PEEK_DELAY = 800
 
-/** 吹き出しを閉じてから、押したときの動き(全画面で開く)をする。開いたモーダルの裏に吹き出しが残らないように */
+/** 吹き出しを閉じてから、押したときの動き(全画面で開く・リンクの行き先へ移る)をする。開いたモーダルの裏に吹き出しが残らないように */
 function closePeek(then: () => void) {
   peek.close()
   then()
@@ -97,11 +99,12 @@ function closePeek(then: () => void) {
 const NEVER = 2 ** 31 - 1
 
 /**
- * 段階の図の縮図を出す引き金。render の要素(印・チップ)をそのまま使い、押すと open をする。
- * マウスの指を置いて PEEK_DELAY 待つと開く(タッチでは出さない。押すと全画面が開く)。
+ * 文書に1つの吹き出しを出す引き金。render の要素(印・チップ・リンク)をそのまま使う。
+ * マウスの指を置いて PEEK_DELAY 待つと開く(タッチでは出さない。押すとその要素の動きをする)。
+ * 押したときは吹き出しを閉じてから click をする(引き金の要素の動き。リンクは ⌘ を押しながらの新しいタブもそのまま)。
  * 吹き出しを出している間は data-popup-open が付く(地の色で、どの印の吹き出しかを示す)
  */
-export function ViewPeek({ id, open, render, children }: { id: string; open: () => void; render: ReactElement; children: ReactNode }) {
+export function PeekTrigger({ payload, click, render, children }: { payload: Peek; click?: (e: MouseEvent) => void; render: ReactElement; children: ReactNode }) {
   const trigger = useId()
   const wait = useRef(0)
   const stop = () => clearTimeout(wait.current)
@@ -110,7 +113,7 @@ export function ViewPeek({ id, open, render, children }: { id: string; open: () 
     <HoverCardTrigger
       id={trigger}
       handle={peek}
-      payload={{ id, open }}
+      payload={payload}
       delay={NEVER}
       closeDelay={0}
       render={render}
@@ -119,14 +122,45 @@ export function ViewPeek({ id, open, render, children }: { id: string; open: () 
         if (e.pointerType === "mouse" || e.pointerType === "pen") wait.current = window.setTimeout(() => peek.open(trigger), PEEK_DELAY)
       }}
       onPointerLeave={stop}
-      onClick={() => {
+      onClick={(e: MouseEvent) => {
         stop()
-        closePeek(open)
+        peek.close()
+        click?.(e)
       }}
     >
       {children}
     </HoverCardTrigger>
   )
+}
+
+/** 段階の図の縮図を出す引き金。押すと open(全画面で開く)をする */
+export function ViewPeek({ id, open, render, children }: { id: string; open: () => void; render: ReactElement; children: ReactNode }) {
+  return (
+    <PeekTrigger payload={{ kind: "view", id, open }} click={open} render={render}>
+      {children}
+    </PeekTrigger>
+  )
+}
+
+/**
+ * 吹き出しを開いている間の見張り。スクロールしたら閉じ(吹き出しが引き金から離れて、どの印のものか分からなくなる)、
+ * Esc は吹き出しだけを閉じる。大きく見る画面・モーダルの中の印から出したとき、その Esc の見張りより先に受けて止める
+ * (止めないと、1回の Esc で吹き出しと下の画面が一緒に閉じる。吹き出しはダイアログの外に描くので、Base UI の入れ子の扱いに入らない)
+ */
+function usePeekWatch(box: RefObject<HTMLElement | null>) {
+  useEffect(() => {
+    const off = (e: Event) => {
+      if (!(e.target instanceof Node && box.current?.closest("[data-slot=hover-card-content]")?.contains(e.target))) peek.close()
+    }
+    const esc = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== "Escape") return
+      e.stopPropagation()
+      peek.close()
+    }
+    addEventListener("scroll", off, true)
+    addEventListener("keydown", esc, true)
+    return () => (removeEventListener("scroll", off, true), removeEventListener("keydown", esc, true))
+  }, [box])
 }
 
 /**
@@ -138,8 +172,7 @@ const PEEK_CAP = "min(24rem, 60vh, calc(var(--available-height, 100vh) - 3.5rem)
 /**
  * 吹き出しの中身を上限の高さに収める。中の縮図(Thumb)は幅に合わせて縮むが、構成図と ER図を重ねた図や要素を並べた図は高さが上限を超えるので、
  * 全体をもう一段縮める(左右の真ん中に寄せる)。上限は CSS で決まる高さを見えない札(probe)で測る(出す側が変わると空きも変わるので、測り続ける)。
- * 中身は押せないようにし(inert)、押した所は吹き出しの地が受けて全画面で開く。中の印に指を置いても、吹き出しの中に吹き出しを出さない。
- * 開いている間だけあるので、スクロール・Esc で閉じる見張りもここに置く
+ * 中身は押せないようにし(inert)、押した所は吹き出しの地が受けて全画面で開く。中の印に指を置いても、吹き出しの中に吹き出しを出さない
  */
 function PeekFit({ children }: { children: ReactNode }) {
   const probe = useRef<HTMLDivElement>(null)
@@ -158,21 +191,9 @@ function PeekFit({ children }: { children: ReactNode }) {
     })
     ro.observe(p)
     ro.observe(el)
-    // 開いている間にスクロールしたら閉じる(吹き出しが引き金から離れて、どの印のものか分からなくなる)
-    const off = (e: Event) => {
-      if (!(e.target instanceof Node && el.closest("[data-view-peek]")?.contains(e.target))) peek.close()
-    }
-    addEventListener("scroll", off, true)
-    // Esc は吹き出しだけを閉じる。大きく見る画面・モーダルの中の印から出したとき、その Esc の見張りより先に受けて止める
-    // (止めないと、1回の Esc で吹き出しと下の画面が一緒に閉じる。吹き出しはダイアログの外に描くので、Base UI の入れ子の扱いに入らない)
-    const esc = (e: globalThis.KeyboardEvent) => {
-      if (e.key !== "Escape") return
-      e.stopPropagation()
-      peek.close()
-    }
-    addEventListener("keydown", esc, true)
-    return () => (ro.disconnect(), removeEventListener("scroll", off, true), removeEventListener("keydown", esc, true))
+    return () => ro.disconnect()
   }, [])
+  usePeekWatch(inner)
   const s = h && cap ? Math.min(1, cap / h) : 1
   return (
     <div className="relative overflow-hidden" style={{ height: h ? Math.ceil(h * s) : undefined }}>
@@ -184,13 +205,18 @@ function PeekFit({ children }: { children: ReactNode }) {
   )
 }
 
-/** 吹き出しの本体。図の題と縮図。中を押すと、その印を押したときと同じに全画面で開く */
+/**
+ * 吹き出しの本体。段階の図なら図の題と縮図、リンクなら行き先(LinkPeekBody)。中を押すと、その引き金を押したときと同じ所へ移る。
+ * 段階の図とリンクの吹き出しは同じ形(矢印で引き金につながる、同じ地と細い枠)で、幅だけ中身に合わせる(リンクは文の数行と見出しの並びなので、縮図より狭い)
+ */
 function PeekCard({ p, body }: { p: Peek | undefined; body: (v: View) => ReactNode }) {
   const { model } = useSpecData()
-  const view = p ? model.spec.views.find((v) => v.id === p.id) : undefined
+  const view = p?.kind === "view" ? model.spec.views.find((v) => v.id === p.id) : undefined
+  const link = p?.kind === "link" ? p : undefined
   return (
     <HoverCardContent
-      data-view-peek={p?.id}
+      data-view-peek={view?.id}
+      data-link-peek={link ? (link.page ?? "") + (link.hash ? `#${link.hash}` : "") : undefined}
       side="bottom"
       align="center"
       sideOffset={10}
@@ -198,7 +224,7 @@ function PeekCard({ p, body }: { p: Peek | undefined; body: (v: View) => ReactNo
       collisionAvoidance={{ side: "flip", align: "shift", fallbackAxisSide: "none" }}
       // 大きく見る画面・モーダル(z-61)の中の印からも、その上に出す。ツールチップ(z-70)よりは下
       positionerClassName="z-65"
-      className="w-[min(36rem,90vw)] max-w-none cursor-zoom-in p-0"
+      className={cn("max-w-none p-0", link ? "w-[min(26rem,90vw)] cursor-pointer" : "w-[min(36rem,90vw)] cursor-zoom-in")}
       onClick={() => p && closePeek(p.open)}
     >
       <HoverCardArrow />
@@ -216,7 +242,19 @@ function PeekCard({ p, body }: { p: Peek | undefined; body: (v: View) => ReactNo
           </div>
         </>
       )}
+      {link && <LinkPeekFrame key={`${link.page}#${link.hash}`} to={link} />}
     </HoverCardContent>
+  )
+}
+
+/** リンクの吹き出しの中身。押せないようにし(inert)、押した所は吹き出しの地が受けてリンクの行き先へ移る */
+function LinkPeekFrame({ to }: { to: LinkTarget }) {
+  const box = useRef<HTMLDivElement>(null)
+  usePeekWatch(box)
+  return (
+    <div ref={box} inert className="px-3.5 pt-2.5 pb-3 text-sm leading-normal">
+      <LinkPeekBody to={to} />
+    </div>
   )
 }
 

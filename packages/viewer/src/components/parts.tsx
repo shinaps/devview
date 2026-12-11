@@ -1242,11 +1242,13 @@ export function RefChip({ id, inline, wrap }: { id: string; inline?: boolean; wr
           {id}
         </span>
       )
-    if (!ref) return (
-      <button type="button" data-copy={table} title={table} className={inlineChipClass} onClick={() => go(table!)}>
-        <InlineRefContent model={model} id={id} />
-      </button>
-    )
+    // 列のチップは、ほかのチップと同じくホバーで概要(テーブル・型・説明)を出す。押すとそのテーブルへ移る
+    if (!ref)
+      return (
+        <RefHover id={id} render={<button type="button" data-copy={table} className={inlineChipClass} onClick={() => go(table!)} />}>
+          <InlineRefContent model={model} id={id} />
+        </RefHover>
+      )
     return (
       <RefHover id={id} render={<button type="button" data-copy={id} aria-label={ref.title ? `${inlineIdOnly(ref) ? id : ref.label} ${ref.title}` : undefined} className={inlineChipClass} onClick={() => go(id)} />}>
         <InlineRefContent model={model} id={id} />
@@ -1255,10 +1257,10 @@ export function RefChip({ id, inline, wrap }: { id: string; inline?: boolean; wr
   }
   if (!ref && table)
     return (
-      <Button variant="outline" size="xs" data-copy={table} className={chipButtonClass} onClick={() => go(table)}>
+      <RefHover id={id} render={<Button variant="outline" size="xs" data-copy={table} className={chipButtonClass} onClick={() => go(table)} />}>
         <RefIcon model={model} id={id} />
         <code className="min-w-0 wrap-anywhere">{id}</code>
-      </Button>
+      </RefHover>
     )
   if (!ref)
     return (
@@ -1295,7 +1297,7 @@ export function ColumnLink({ id }: { id: string }) {
  * チップにホバーしたときの要素の概要。本文の列の中のチップなら、概要も本文の列の中に収める
  * (画面の端まで使うと、右に留めた目次の上に重なり、目次の項目が読めなくなる)。列の外(大きく見る枠など)では画面の中に収める
  */
-function RefHover({ id, render, children }: { id: string; render: ReactElement; children: ReactNode }) {
+export function RefHover({ id, render, children }: { id: string; render: ReactElement; children: ReactNode }) {
   const [column, setColumn] = useState<Element>()
   const anchor = useCallback((el: HTMLElement | null) => setColumn(el?.closest("[data-column]") ?? undefined), [])
   return (
@@ -1381,7 +1383,7 @@ function ReviewNote({ id }: { id: string }) {
 }
 
 /** 要素の概要と、あれば実装レビューの照合。ホバーカードの中身 */
-function RefSummary({ id }: { id: string }) {
+export function RefSummary({ id }: { id: string }) {
   return (
     <>
       <RefSummaryBody id={id} />
@@ -1393,10 +1395,40 @@ function RefSummary({ id }: { id: string }) {
 function RefSummaryBody({ id }: { id: string }) {
   const { model } = useSpecData()
   const ref = model.refs.get(id)
-  if (!ref) return null
   const idLine = <div className="mb-1 font-mono text-fine text-faint">{id}</div>
   const title = (t: ReactNode) => <div className="text-sm font-semibold">{t}</div>
   const body = (t?: string) => t && <p className="mt-1.5 text-xs text-muted-foreground">{t}</p>
+  if (!ref) {
+    // 要素ではないが、チップで指せるもの: レビューの注目点(R-n)と列(テーブル名.列名)
+    const focus = model.spec.review?.focus.find((f) => f.id === id)
+    if (focus)
+      return (
+        <>
+          {idLine}
+          {title(focus.title)}
+          {body(focus.ask ?? focus.why)}
+        </>
+      )
+    const table = columnTable(model, id)
+    const t = table ? model.tables.get(table) : undefined
+    const c = t && "columns" in t ? t.columns.find((x) => x.name === id.slice(table!.length + 1)) : undefined
+    if (!t || !c) return null
+    return (
+      <>
+        <div className="flex items-center gap-2 text-xs text-muted-foreground">
+          <RefIcon model={model} id={id} />
+          {t.name}
+        </div>
+        <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+          <code className="text-sm font-semibold">{c.name}</code>
+          <code className="min-w-0 text-xs wrap-anywhere text-faint">{c.type}</code>
+          {c.key && <span className="font-mono text-fine text-muted-foreground">{c.key}</span>}
+          <Change change={c.change} />
+        </div>
+        {body(c.desc)}
+      </>
+    )
+  }
   switch (ref.kind) {
     case "component": {
       const c = model.components.get(id)!
