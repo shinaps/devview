@@ -8479,8 +8479,9 @@ const checkNested = async () => {
     // 狭い枠で既定より狭く描かれた列で「広げる」を押しても、描いた幅 + 2rem(既定より狭い)を保存しない(広い窓で開くと狭い列になる)。
     // 読み上げる値は描いた幅で、aria-valuemax を超えない
     await page.setViewportSize({ width: 820, height: 900 })
-    await until(async () => (await col()).w < c0.w - 1, 2000)
     const max = async () => Number(await handle.getAttribute("aria-valuemax"))
+    // 列の幅は先に縮み、読み上げる値(aria-valuenow・max)は描き直しの後に追いつくので、両方が揃うまで待つ
+    await until(async () => { const c = await col(); return c.w < c0.w - 1 && c.now <= (await max()) }, 2000)
     const n0 = await col()
     if (!(n0.now <= (await max()))) fail(`狭い枠で、取っ手の aria-valuenow(${n0.now})が aria-valuemax(${await max()})を超える`)
     await handle.focus()
