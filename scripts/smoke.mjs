@@ -7994,6 +7994,8 @@ const checkWideImage = async () => {
     "```ts\n" + `const capture = await client.payments.capture({ ${Array.from({ length: 30 }, (_, i) => `field${i}: "value-${i}"`).join(", ")}, last: "CODEEND" })` + "\n```",
     "## 中くらいの節",
     "```ts\n" + `const middle = "${"m".repeat(120)}MIDEND"` + "\n```",
+    "## 差分の節",
+    "```diff src/a.ts:1\n" + `-const left = "${"l".repeat(40)}LEFTEND"\n+const right = "${"r".repeat(40)}RIGHTEND"` + "\n```",
     "## 次の節",
     "NEXTSECTION の文。",
     "```journey\nsection 長い旅\n" + journey + "\n```",
@@ -8060,10 +8062,10 @@ const checkWideImage = async () => {
   }
   const COL = 52 * 16
   const CAP = 2 * COL
-  // ページ: 上限の幅で、表の最後の列とコードの最後(上限を越えて折り返す)が入る
+  // ページ: 表の最後の列とコードの最後(上限を越えて折り返す)と、折り返せない横に長いジャーニーの最後(上限を越えて広げる)が入る
   const pg = await shoot("() => window.__devviewCapture.page()")
   const pw = pg.imgs[0].w / 2 - 48
-  if (pg.imgs.length !== 1 || Math.abs(pw - CAP) > 1) fail(`広い表のあるページの画像の幅が上限(${CAP}px)でない(${pg.imgs.map((i) => `${i.w}×${i.h}`).join(" ")})`)
+  if (pg.imgs.length !== 1 || pw < CAP - 1) fail(`広い表と横に長い図のあるページの画像の幅が上限(${CAP}px)より狭い(${pg.imgs.map((i) => `${i.w}×${i.h}`).join(" ")})`)
   const pin = await inside(pg.html, pw, ["ENDCOL", "CODEEND", "MIDEND", "JOURNEYEND"])
   for (const [m, v] of Object.entries(pin)) if (v !== "入る") fail(`ページの画像で ${m} が${v}`)
   // 地の文は列の幅のまま・上限を越えた表はセルの中で折り返す・上限を越えたコードは折り返す
@@ -8085,6 +8087,7 @@ const checkWideImage = async () => {
   const text = (html) => html.replace(/<style[\s\S]*?<\/style>/g, "").replace(/<[^>]+>/g, " ")
   if (sec.imgs[0]?.name !== "wideimage-広い表の節") fail(`節の画像の名前が wideimage-広い表の節 でない(${sec.imgs[0]?.name})`)
   if (!text(sec.html).includes("小見出し") || text(sec.html).includes("中くらいの節") || text(sec.html).includes("はじめに")) fail("節の画像が、見出しから次の同じ段の見出しの前までになっていない")
+  if (Math.abs(sec.imgs[0].w / 2 - 48 - CAP) > 1) fail(`上限を越える表とコードの節の画像の幅が上限(${CAP}px)で止まらない(${sec.imgs[0].w}×${sec.imgs[0].h})`)
   if (!(sec.imgs[0].h < pg.imgs[0].h)) fail(`節の画像(${sec.imgs[0].h})がページの画像(${pg.imgs[0].h})より短くない`)
   const sin = await inside(sec.html, sec.imgs[0].w / 2 - 48, ["ENDCOL", "CODEEND"])
   for (const [m, v] of Object.entries(sin)) if (v !== "入る") fail(`節の画像で ${m} が${v}`)
@@ -8093,6 +8096,32 @@ const checkWideImage = async () => {
   const mw = mid.imgs[0].w / 2 - 48
   if (!(mw > COL + 8 && mw < CAP - 8)) fail(`上限より狭い広いコードの節の画像の幅(${mw}px)が、列(${COL}px)より広く上限(${CAP}px)より狭くならない`)
   if ((await inside(mid.html, mw, ["MIDEND"])).MIDEND !== "入る") fail("中くらいの節の画像でコードの右端が入らない")
+  // 差分の左右: 長い行の差分は、左の行の終わりが右の側に重ならず、右の行の終わりまで入り、境目は真ん中のまま
+  const df = await shoot(`() => window.__devviewCapture.section("差分の節")`)
+  const dw = df.imgs[0].w / 2 - 48
+  if (!(dw > COL + 8)) fail(`長い行の差分の節の画像が列の幅(${COL}px)のまま(${dw}px)`)
+  if ((await inside(df.html, dw, ["RIGHTEND"])).RIGHTEND !== "入る") fail("差分の節の画像で右の行の終わりが入らない")
+  const split = await probe.evaluate(() => {
+    const [l, r] = ["left", "right"].map((k) => document.querySelector(`[data-diff-pane="${k}"]`)?.getBoundingClientRect())
+    const hunk = document.querySelector("[data-diff-hunk]")?.getBoundingClientRect()
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
+    let n
+    let end = null
+    while ((n = walker.nextNode())) {
+      const i = n.textContent.indexOf("LEFTEND")
+      if (i < 0) continue
+      const range = document.createRange()
+      range.setStart(n, i)
+      range.setEnd(n, i + 7)
+      end = range.getBoundingClientRect().right
+    }
+    return l && r && hunk && end !== null ? { over: end - r.left, center: Math.abs(r.left - (hunk.left + hunk.width / 2)) } : null
+  })
+  if (!split) fail("差分の節の画像に左右の差分が見つからない")
+  else {
+    if (split.over > 1) fail(`差分の節の画像で、左の行の終わりが右の側に ${Math.round(split.over)}px 重なる`)
+    if (split.center > 2) fail(`差分の節の画像で、左右の境目が真ん中から ${Math.round(split.center)}px ずれる`)
+  }
   // 部品の画像: 横に送るジャーニーは、送った先の最後の行動まで入る
   const parts = await page.evaluate(() => window.__devviewCapture.list().map((p) => p.name))
   const ji = parts.findIndex((n) => n.includes("次の節"))

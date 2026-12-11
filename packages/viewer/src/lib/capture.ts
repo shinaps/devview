@@ -296,8 +296,8 @@ async function drawPart(part: HTMLElement, titleText: string): Promise<HTMLCanva
 function fitWide(s: Sheet, units: HTMLElement[], base: number): number {
   const cap = Math.max(base, wideCap())
   const unitOf = (e: Element) => units.find((u) => u.contains(e))!
-  const grow = (u: HTMLElement, by: number) => {
-    const w = Math.min(cap, u.offsetWidth + Math.ceil(by))
+  const grow = (u: HTMLElement, by: number, limit = cap) => {
+    const w = Math.min(limit, u.offsetWidth + Math.ceil(by))
     if (w <= u.offsetWidth) return false
     Object.assign(u.style, { width: `${w}px`, maxWidth: "none" })
     return true
@@ -325,15 +325,21 @@ function fitWide(s: Sheet, units: HTMLElement[], base: number): number {
   for (const x of tables) if (x.min > room(x.t)) grow(unitOf(x.t), x.max - room(x.t))
   tables.forEach(relayout)
   const scrollers = units.flatMap((u) => [u, ...u.querySelectorAll<HTMLElement>("*")]).filter((e) => /auto|scroll/.test(s.style(e).overflowX))
-  // 広げると折り返しが変わり、はみ出しも変わるので、はみ出しがなくなるか上限に着くまで数回
-  for (let i = 0; i < 4; i++) {
-    let grew = false
-    for (const e of scrollers) if (e.scrollWidth - e.clientWidth >= 1 && grow(unitOf(e), e.scrollWidth - e.clientWidth)) grew = true
-    if (!grew) break
-    tables.forEach(relayout)
+  // はみ出しがなくなるか上限に着くまで広げる。広げると折り返しが変わってはみ出しも変わり、差分の左右のように列を分け合う所は、
+  // ブロックを広げた分の一部(半分)しか広がらないので、1回では届かない(半分ずつ近づくので、数十回で 1px 未満になる)
+  const widen = (limit: number) => {
+    for (let i = 0; i < 24; i++) {
+      let grew = false
+      for (const e of scrollers) if (e.scrollWidth - e.clientWidth >= 1 && grow(unitOf(e), e.scrollWidth - e.clientWidth, limit)) grew = true
+      if (!grew) break
+      tables.forEach(relayout)
+    }
   }
+  widen(cap)
   // 上限でもはみ出すコードは、行を折り返す(コードの囲み CodeFence の、前後の比較の中での折り返しと同じ組み方)
   for (const e of scrollers) if (e.scrollWidth - e.clientWidth >= 1 && e.closest("[data-code]")) wrapCode(s, e)
+  // 折り返すと形の崩れるもの(差分の左右の行・横に送る図)は、上限を越えて広げる(切ることも、隣に重ねることもしない)
+  widen(Infinity)
   scrollers.forEach((e) => Object.assign(e.style, { overflowX: "visible" }))
   return Math.ceil(Math.max(base, ...units.map((u) => Math.max(u.offsetWidth, u.scrollWidth))))
 }
