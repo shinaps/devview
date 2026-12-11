@@ -270,7 +270,11 @@ export function Replies({ items, block }: { items: ReplyItem[]; block: (b: DocBl
   const images = useSpecData().model.images
   return (
     <List>
-      {items.map((x, i) => (
+      {items.map((x, i) => {
+        // アイコンの画像があれば、名前は出さない(見慣れた顔で誰か分かり、名前の行のぶん指摘が上に詰まる)。名前は画像の代わりの文字と、指したときの札に残す
+        const face = x.avatar ? images[x.avatar] : undefined
+        const named = !!x.who && !face
+        return (
         <div key={i} data-reply={x.status} className="grid gap-2 px-4.5 py-3.5">
           <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
             {(REPLY_STATUS as readonly string[]).includes(x.status) && (
@@ -280,21 +284,22 @@ export function Replies({ items, block }: { items: ReplyItem[]; block: (b: DocBl
             )}
             {x.at && <code className="min-w-0 text-sm break-all">{x.at}</code>}
           </div>
-          {/* 指摘は人のアイコンから出る吹き出しにする(誰かが言ったことだと、名前を読む前に形で分かる)。名前は吹き出しの頭に置く */}
+          {/* 指摘は人のアイコンから出る吹き出しにする(誰かが言ったことだと、名前を読む前に形で分かる)。名前は吹き出しの頭に置く。
+              名前の行がないときは、吹き出しをアイコンの隣に並べ、アイコンを吹き出しの口の高さ(上)に揃える */}
           {(x.quote.length > 0 || x.who) && (
-            <div data-reply-quote className="grid min-w-0 grid-cols-[1.75rem_minmax(0,1fr)] items-center gap-x-2.5 gap-y-1">
+            <div data-reply-quote className={cn("grid min-w-0 grid-cols-[1.75rem_minmax(0,1fr)] gap-x-2.5 gap-y-1", named ? "items-center" : "items-start")}>
               {/* 人の印は、アイコンの画像(GitHub のアイコンなど。レビューの画面で見慣れた顔で誰の指摘か分かる)、なければ名前の頭文字
                   (同じ人の指摘が続くと、名前を読まなくても同じ人だと分かる)。名前もなければ人のアイコン */}
-              <span aria-hidden className="flex size-7 items-center justify-center overflow-hidden rounded-full bg-hover text-sm font-semibold text-muted-foreground">
-                {x.avatar && images[x.avatar] ? (
-                  <img data-reply-avatar src={images[x.avatar].src} alt="" className="size-full object-cover" />
+              <span aria-hidden={!face} className="flex size-7 items-center justify-center overflow-hidden rounded-full bg-hover text-sm font-semibold text-muted-foreground">
+                {face ? (
+                  <img data-reply-avatar src={face.src} alt={x.who} title={x.who} className="size-full object-cover" />
                 ) : x.who ? (
                   [...x.who][0]?.toUpperCase()
                 ) : (
                   <UserRound className="size-4" />
                 )}
               </span>
-              {x.who && (
+              {named && (
                 <span data-reply-who className="min-w-0 text-sm font-semibold break-all">
                   {x.who}
                 </span>
@@ -305,7 +310,7 @@ export function Replies({ items, block }: { items: ReplyItem[]; block: (b: DocBl
                   地は soft より1段濃い hover にする(ダークの枠の地の上で、soft では吹き出しの形がほとんど見えなかった) */}
               <div
                 data-reply-bubble
-                className={cn("relative col-start-2 min-w-0 justify-self-start rounded-xl rounded-tl-none bg-hover px-4 py-2.5", !x.who && "row-start-1")}
+                className={cn("relative col-start-2 min-w-0 justify-self-start rounded-xl rounded-tl-none bg-hover px-4 py-2.5", !named && "row-start-1")}
               >
                 <svg aria-hidden viewBox="0 0 10 14" className="absolute top-0 -left-2.5 h-3.5 w-2.5 fill-hover">
                   <path d="M10 0H1.6C.5 0 0 1.1.7 1.9 3.4 5 6.6 9.3 10 14Z" />
@@ -331,7 +336,8 @@ export function Replies({ items, block }: { items: ReplyItem[]; block: (b: DocBl
             </div>
           )}
         </div>
-      ))}
+        )
+      })}
     </List>
   )
 }

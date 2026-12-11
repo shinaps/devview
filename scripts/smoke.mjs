@@ -6559,7 +6559,9 @@ const checkWriter = async (shared) => {
     return {
       n: rows.length,
       pills: rows.map((r) => r.querySelector("[data-reply-status]")?.textContent ?? "").join(","),
-      who: rows.every((r) => r.querySelector("[data-reply-who]")),
+      // 誰の指摘かは、アイコンの画像(名前は画像の代わりの文字)か、画像のない人は名前で分かる。画像のある人の名前は重ねて出さない
+      who: rows.every((r) => r.querySelector("[data-reply-avatar]")?.alt || r.querySelector("[data-reply-who]")),
+      twice: rows.some((r) => r.querySelector("[data-reply-avatar]") && r.querySelector("[data-reply-who]")),
       // 画像で書いた人はアイコンの画像、書かない人(carol)は頭文字
       faces: rows.map((r) => (r.querySelector("[data-reply-avatar]")?.naturalWidth ? "img" : "-")).join(","),
       diff: !!rows[0]?.querySelector('[data-reply-body] [data-block="diff"]'),
@@ -6571,6 +6573,7 @@ const checkWriter = async (shared) => {
   else {
     if (replies.n !== 4 || replies.pills !== "直した,直さない,別で対応,答えた") fail(`レビューへの対応の指摘か状態のピルが違う(${JSON.stringify(replies)})`)
     if (!replies.who) fail("レビューへの対応の指摘の文に、指摘した人の名前が付かない")
+    if (replies.twice) fail("レビューへの対応で、アイコンの画像のある人の名前も出ている")
     if (replies.faces !== "img,img,img,-") fail(`レビューへの対応の人のアイコンの画像が出ない(${replies.faces})`)
     if (!replies.diff) fail("レビューへの対応の、直した差分が行の中に出ない")
     if (!replies.muted) fail("レビューへの対応の指摘が地の色の吹き出しに入らず、答えと見分けられない")
