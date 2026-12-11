@@ -26,6 +26,8 @@ Object.assign(spec.questions.find((q: { id: string }) => q.id === "Q-1"), { reas
 spec.questions.push({
   id: "Q-9",
   text: "サムネイルをどこで作るか。",
+  owner: "テックリード",
+  due: "2026-12-20",
   metrics: [
     { name: "月額", unit: "円", better: "lower" },
     { name: "工数", unit: "人日" },
