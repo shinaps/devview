@@ -370,13 +370,19 @@ const prep = Promise.all([
       ["![SVG](a.svg)", "貼れない形式"],
       ["![大きい](big.png)", "1枚 3.0MB まで"],
       ["![壊れ](broken.png)", "寸法が読めません"],
+      // 表のセルの画像も同じ規則で確かめる。1つのセルに1枚だけで、文と混ぜたセル・2枚のセルはエラー
+      ["| 前 |\n|---|\n| ![セル](cell-missing.png) |", "cell-missing.png がありません"],
+      ["| 前 |\n|---|\n| ![a](ok@2x.png) ![b](ok@2x.png) |", "画像が2枚以上"],
+      ["| 前 |\n|---|\n| 画面 ![a](ok@2x.png) |", "文と混ぜると画像になりません"],
     ]
     writeFileSync(join(repo, "doc/bad.md"), `# 誤り\n\n${cases.map(([l]) => l).join("\n\n")}\n`)
     // エラーで終わる(終了コードが 1)ので、出力は終わり方によらず受け取る
     const out = await new Promise((r) => execFile("node", [join(root, "packages/cli/bin/devview.js"), "check", join(repo, "doc/bad.md")], { encoding: "utf8" }, (_e, stdout) => r(stdout)))
     for (const [l, msg] of cases) if (!out.includes(msg)) failures.push(`[画像の貼り付け] ${l} を check がエラーにしない(「${msg}」が出ない)`)
     // 前後の比較の左右に置いた画像も埋め込む。合計の上限は、1枚ずつは通る画像を何枚も貼ったときに効く
-    writeFileSync(join(repo, "doc/good.md"), "# 画面\n\n```compare 前 | 後\n![前の画面](ok@2x.png)\n---\n![後の画面](ok@2x.png)\n```\n")
+    // 表のセルの画像も埋め込む(コードの中の ![ ] は書き方の例なので画像にもエラーにもしない)
+    copyFileSync(join(root, "scripts/fixtures/screenshot@2x.png"), join(repo, "doc/cell@2x.png"))
+    writeFileSync(join(repo, "doc/good.md"), "# 画面\n\n```compare 前 | 後\n![前の画面](ok@2x.png)\n---\n![後の画面](ok@2x.png)\n```\n\n| 画面 | 書き方 |\n|:---:|---|\n| ![表の画面](cell@2x.png) | `![説明](パス)` |\n")
     await cli("publish", join(repo, "doc/good.md"), "-o", join(repo, "good.html"))
     const text = readFileSync(join(repo, "good.html"), "utf8")
     const images = JSON.parse(text.match(/<script type="application\/json" id="spec">([\s\S]*?)<\/script>/)[1]).specs[0].images
@@ -385,6 +391,7 @@ const prep = Promise.all([
     // @2x の画像は、画素の半分の大きさで描く(Retina のスクリーンショット)
     else if (img.w !== 360 || img.h !== 216) failures.push(`[画像の貼り付け] @2x の画像を半分の大きさにしない(${img.w}×${img.h})`)
     if (text.includes("smoke-secret-3")) failures.push("[画像の貼り付け] 文書のフォルダの外のファイルが HTML に入っている")
+    if (!images?.["cell@2x.png"]?.src.startsWith("data:image/png;base64,")) failures.push("[画像の貼り付け] 表のセルの画像が data URI で埋め込まれない")
   })(),
   // 部品のアイコン(icon): データの JSON からの相対パスの画像を data URL にして入れる。ない画像は知らせて外す
   (async () => {
@@ -3341,6 +3348,46 @@ const checkLayout = async (shared) => {
     return out
   })
   failures.push(...plainness.map((f) => `[layout] ${f}`))
+  // 表のセルの画像(カタログのスクリーンショットの節): 埋め込んだ画像として描かれ、画像の列は中央に揃い、画像の列どうしは同じ幅で、
+  // 区切りの行の :--- / :---: が列の揃えを変える(指定のない ○×表の中央揃えは上で見ている)。押すと大きく見る画面が開く
+  const cellImages = await page.evaluate(() => {
+    const out = []
+    const tables = [...document.querySelectorAll("main article [data-table]")].filter((t) => t.querySelector("[data-cell-image]"))
+    const auto = tables.find((t) => t.querySelector("th")?.textContent === "変更前")
+    const given = tables.find((t) => t.querySelector("th")?.textContent === "状態")
+    if (!auto || !given) return ["表のセルの画像の見本(変更前・変更後の表と、揃えを指定した表)が見つからない"]
+    const imgs = [...auto.querySelectorAll("td [data-cell-image] img")]
+    if (imgs.length !== 2 || imgs.some((i) => !i.src.startsWith("data:image/") || !i.complete || !i.naturalWidth)) out.push("表のセルの画像が、埋め込んだ画像として2枚とも描かれていない")
+    if (auto.querySelector("td")?.textContent.includes("![")) out.push("表のセルの ![説明](パス) が文字のまま出ている")
+    for (const img of imgs) {
+      const td = img.closest("td").getBoundingClientRect(), r = img.getBoundingClientRect()
+      if (Math.abs(r.left - td.left - (td.right - r.right)) > 1.5) out.push(`表の画像がセルの横の中央にない(左 ${Math.round(r.left - td.left)}px・右 ${Math.round(td.right - r.right)}px)`)
+      if (r.width > td.width) out.push("表の画像が列の幅に収まっていない")
+    }
+    const [a, b] = [...auto.querySelectorAll("col")].map((c) => c.getBoundingClientRect().width)
+    if (Math.abs(a - b) > 1) out.push(`画像の列どうしが同じ幅に配られない(${Math.round(a)}px・${Math.round(b)}px)`)
+    if ([...auto.querySelectorAll("th")].some((th) => getComputedStyle(th).textAlign !== "center")) out.push("画像の列の見出しが中央に揃わない")
+    if ([...auto.querySelectorAll("td")].some((td) => getComputedStyle(td).verticalAlign !== "middle")) out.push("画像のある行のセルが縦の中央に揃わない")
+    // 揃えの指定: 画像の列に :---(左)、文の列に :---:(中央)
+    const row = given.querySelector("tbody tr")
+    const [, shot, text] = row.querySelectorAll("td")
+    const img = shot.querySelector("img")?.getBoundingClientRect()
+    if (!img || Math.abs(img.left - shot.getBoundingClientRect().left - 13) > 2) out.push(":--- を書いた画像の列が左に寄らない")
+    if (getComputedStyle(text).textAlign !== "center" || getComputedStyle(given.querySelectorAll("th")[2]).textAlign !== "center") out.push(":---: を書いた列が中央に揃わない")
+    if (img && getComputedStyle(row.querySelector("td")).verticalAlign !== "middle") out.push("画像のある行の、行の頭のセルが縦の中央に揃わない")
+    return out
+  })
+  failures.push(...cellImages.map((f) => `[表の画像] ${f}`))
+  {
+    const shot = page.locator("main article [data-table] [data-cell-image] button").first()
+    if (await shot.count()) {
+      await shot.scrollIntoViewIfNeeded()
+      await shot.click()
+      if (!(await until(() => page.locator("[data-overlay] img").count().then((n) => n > 0), 3000))) failures.push("[表の画像] 表の画像を押しても、大きく見る画面が開かない")
+      await page.keyboard.press("Escape")
+      await until(() => page.locator("[data-overlay]").count().then((n) => n === 0), 3000)
+    }
+  }
   // 本文の図は縮図: 列からはみ出さず全体が見え、横長の枠に大きく入る配置で、押すと(Enter でも)大きく見る画面で開く
   await until(() => page.evaluate(() => document.querySelectorAll("main [data-thumb]").length > 0 && !document.querySelector("main [data-capture-busy], main .react-flow.invisible")), 8000)
   // 部品カタログの線でつながる図(構成図・手順図・ストーリー・状態遷移図・クラス図・ER 図)は、どれも中身がはっきり縦長でない(縦横の比 0.75 以上)形に組まれる。
@@ -7181,7 +7228,8 @@ const checkLandingReview = async (page, fail) => {
 }
 
 /**
- * 文書に貼った画像(カタログのスクリーンショットの節): 埋め込んだ data URI で描き、説明が読み上げとキャプションの両方にある。
+ * 文書に貼った画像(カタログのスクリーンショットの節): 埋め込んだ data URI で描き、説明が読み上げとキャプションの両方にある
+ * (表のセルの画像はキャプションを出さず、説明は読み上げ(alt と押す所の名前)にだけ使う。何の画面かは列の見出しが示す)。
  * 幅と高さは読み込む前から決まり、本文や比較の片側の幅に収め、拡大しない。押すと大きく見る画面で、描く大きさのまま開く
  */
 const checkScreenshot = async (page) => {
@@ -7190,14 +7238,15 @@ const checkScreenshot = async (page) => {
     fs.map((f) => {
       const img = f.querySelector("img")
       const box = (f.closest("[data-side]") ?? f.closest("article")).getBoundingClientRect()
-      return { alt: img.alt, cap: f.querySelector("figcaption")?.textContent ?? "", data: img.getAttribute("src").startsWith("data:image/"), w: Number(img.getAttribute("width")), h: Number(img.getAttribute("height")), shown: img.getBoundingClientRect().width, room: box.width, side: !!f.closest("[data-side]") }
+      return { alt: img.alt, cell: f.hasAttribute("data-cell-image"), label: f.querySelector("button")?.getAttribute("aria-label") ?? "", cap: f.querySelector("figcaption")?.textContent ?? "", data: img.getAttribute("src").startsWith("data:image/"), w: Number(img.getAttribute("width")), h: Number(img.getAttribute("height")), shown: img.getBoundingClientRect().width, room: box.width, side: !!f.closest("[data-side]") }
     }),
   )
   if (shots.length < 3) return fail(`カタログに画像が3枚(1枚と比較の左右)描かれていない(${shots.length} 枚)`)
   if (!shots.some((x) => x.side)) fail("前後の比較の左右に置いた画像が描かれていない")
   for (const x of shots) {
     if (!x.data) fail(`画像「${x.alt}」が埋め込んだ data URI で描かれていない`)
-    if (!x.alt || x.cap !== x.alt) fail(`画像の説明が読み上げ(alt)とキャプションの両方にない(alt: ${x.alt} / キャプション: ${x.cap})`)
+    if (x.cell ? !x.alt || x.cap || !x.label.includes(x.alt) : !x.alt || x.cap !== x.alt)
+      fail(x.cell ? `表のセルの画像の説明が、読み上げ(alt と押す所の名前)だけに出ていない(alt: ${x.alt} / 名前: ${x.label} / キャプション: ${x.cap})` : `画像の説明が読み上げ(alt)とキャプションの両方にない(alt: ${x.alt} / キャプション: ${x.cap})`)
     if (!x.w || !x.h) fail(`画像「${x.alt}」に、読み込む前に場所を決める幅と高さがない`)
     if (x.shown > Math.min(x.w, x.room) + 1) fail(`画像「${x.alt}」が原寸(${x.w}px)か置き場所(${Math.round(x.room)}px)より大きく描かれる(${Math.round(x.shown)}px)`)
   }
