@@ -23,6 +23,7 @@ import { proseFigureChecks } from "./smoke-prose.mjs"
 import { checkPages, pageSchemaChecks } from "./smoke-pages.mjs"
 import { checkInlineFlow, inlineFlowSchemaChecks } from "./smoke-inline-flow.mjs"
 import { checkHtmlSave, saveSchemaChecks } from "./smoke-save.mjs"
+import { checkLinkIcons, linkIconUnitChecks } from "./smoke-link-icons.mjs"
 import { checkCardHeads, checkCompareCode, checkDataParts, checkErrorRows, checkChartHeads, checkExtremeData, checkFieldTables, checkLineCharts, checkNumUnits, checkPieLeaders, checkRoutes, checkTableCards } from "./smoke-data.mjs"
 
 const root = resolve(fileURLToPath(import.meta.url), "../..")
@@ -31,6 +32,9 @@ const html = join(dir, "smoke.html")
 // クラウドの公式アイコンのキャッシュ。利用者が devview icons で取得していても、確かめは取得していない見た目で行う
 // (子プロセスの CLI にも渡る)。公式アイコンの確かめだけ、fixtures の小さなテスト用 SVG をキャッシュにする
 process.env.DEVVIEW_ICONS = join(dir, "no-icons")
+// 外へのリンクのサイトのアイコンは、確かめでは取りに行かない(examples・カタログの https のリンクでネットに出て、遅くなったり揺れたりしないように)。
+// 取りに行く所の確かめは smoke-link-icons.mjs が、取りに行く関数を差し替えるか、置いたキャッシュで行う
+process.env.DEVVIEW_LINK_ICONS = "0"
 const iconFixtures = join(root, "scripts/fixtures/icons")
 // examples に加えて、構成図の崩れやすい形(横に長い・線が密)のスペックも通す
 const jsons = (d) => readdirSync(join(root, d)).filter((f) => f.endsWith(".json")).map((f) => join(root, d, f))
@@ -1574,6 +1578,8 @@ pageSchemaChecks(failures)
 inlineFlowSchemaChecks(root, failures)
 // 手元のファイルを指すリンクの check の誤り
 saveSchemaChecks(failures)
+// 外へのリンクのアイコンを取る決まり(手元のアドレスへ行かない・種類と大きさ・キャッシュ・時間の上限)
+await linkIconUnitChecks(failures, dir)
 
 // 埋め込みの枠。claude.ai のアーティファクトがどちらで開くかは決まっていないので両方試す
 const frames = {
@@ -9464,6 +9470,7 @@ const jobs = [
   ["ページ", () => checkPages({ browser, base, dir, root, failures, until, cliAny })],
   ["その場の手順図", () => checkInlineFlow({ browser, base, dir, root, failures, until, cliAny })],
   ["HTML で保存", () => checkHtmlSave({ browser, base, dir, root, failures, until, cliAny })],
+  ["リンクのアイコン", () => checkLinkIcons({ browser, base, dir, failures, cliAny })],
   ["runbook", withClipboard(checkRunbook)],
   ["order-history", checkOrderHistory],
   ...[[1440, "light"], [1440, "dark"], [800, "light"]].map((w, k) => (k ? full : (x) => x)([`box-diagrams ${w.join(" ")}`, () => checkBoxDiagrams(w)])),

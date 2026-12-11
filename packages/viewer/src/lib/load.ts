@@ -2,6 +2,7 @@ import { Spec, validate, type Validation } from "@shinaps/devview-schema"
 import type { LanguageRegistration } from "shiki/core"
 import { registerCloudIcons } from "./cloudIcons"
 import { registerGrammars } from "./highlight"
+import { registerLinkIcons } from "./linkIcons"
 import { buildModel, type DocImage, type Loaded } from "./model"
 
 function embedded(): unknown | null {
@@ -16,7 +17,7 @@ function embedded(): unknown | null {
 }
 
 /** langs はパス → 言語 id。文法(grammars)は publish では全文書で1回、serve では文書ごとに届く */
-type Code = { file?: string; langs?: Record<string, string>; grammars?: LanguageRegistration[]; icons?: Record<string, string>; images?: Record<string, DocImage> }
+type Code = { file?: string; langs?: Record<string, string>; grammars?: LanguageRegistration[]; icons?: Record<string, string>; linkIcons?: Record<string, string>; images?: Record<string, DocImage> }
 
 /**
  * スキーマ違反で読めない文書の代わりに出す空のデータ。素のデータは既定値が埋まっておらず、描画のあちこちで落ちるので使わない。
@@ -30,6 +31,7 @@ function fromRaw(raw: unknown, source: Loaded["source"], extra?: Partial<Loaded>
   registerGrammars(code?.langs, code?.grammars)
   // 公式アイコンは、コンポーネントの絵を決める buildModel より前に入れる
   registerCloudIcons(code?.icons)
+  registerLinkIcons(code?.linkIcons)
   const validation = given ?? validate(raw)
   const rawId = (raw as { feature?: { id?: unknown } } | null)?.feature?.id
   const spec = validation.spec ?? unreadable(extra?.currentId ?? (typeof rawId === "string" && rawId ? rawId : "spec"))
@@ -50,9 +52,10 @@ export async function loadSpec(wantId?: string): Promise<Loaded> {
   // publish は文書ごとに、実装レビューが指すファイルの中身と一緒に埋め込む。複数あれば上のバーで切り替える。
   // 埋め込みは変わらないので、解析と検証は最初の1回だけにする(切り替えのたびに全文書を検証し直さない)
   if (!embeddedAll) {
-    const data = embedded() as { specs?: ({ spec: unknown } & Code)[]; grammars?: LanguageRegistration[]; icons?: Record<string, string> } | null
+    const data = embedded() as { specs?: ({ spec: unknown } & Code)[]; grammars?: LanguageRegistration[]; icons?: Record<string, string>; linkIcons?: Record<string, string> } | null
     registerGrammars(undefined, data?.grammars)
     registerCloudIcons(data?.icons)
+    registerLinkIcons(data?.linkIcons)
     embeddedAll = (data?.specs ?? []).map((x) => fromRaw(x.spec, "embedded", undefined, x))
   }
   const all = embeddedAll

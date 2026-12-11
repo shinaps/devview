@@ -8,6 +8,7 @@ import { CellImage, DocImage } from "./DocImage"
 import { useSpecData, useUI } from "../lib/store"
 import { focusHeading, jumpToHeading } from "../lib/doc"
 import { pageUrl } from "../lib/nav"
+import { linkIcon } from "../lib/linkIcons"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { samePageTarget } from "./LinkPeek"
 import { PeekTrigger } from "./ViewModal"
@@ -328,9 +329,7 @@ function inline(text: string, opts: InlineOpts = {}): ReactNode {
             {label}
           </DocLink>
         ) : (
-          <ExternalLink key={k} href={href}>
-            {label}
-          </ExternalLink>
+          <ExternalLink key={k} href={href} label={label} />
         ),
       )
     else out.push(all)
@@ -383,16 +382,19 @@ function DocLink({ href, children, cell }: { href: string; children: ReactNode; 
 const PEEK_OPEN = "rounded-sm data-popup-open:bg-accent data-popup-open:decoration-ink data-popup-open:outline-2 data-popup-open:outline-accent"
 
 /**
- * 外へのリンク。新しいタブで開くので、文書の中のリンクと見分けられるよう後ろに外への印(ArrowUpRight)を付ける。
+ * 外へのリンク。新しいタブで開くので、文書の中のリンクと見分けられるよう外への印を付ける。
+ * 印は、CLI が書き出す時にリンク先のサイトから取ったアイコン(favicon)があれば文字の前に、なければ後ろに外への矢印(ArrowUpRight)。
+ * アイコンはどのサイトへ行くかと外へ出ることの両方を示すので、矢印は重ねない(印は1つのリンクに1つ)。
+ * アイコンを前に置くのは、ほかのページへのリンクの印(FileText)と同じく、行き先の種類を読む前に示すため。
  * 指を置くと(ほかのツールチップと同じ待ちで)行き先のホストを太字で、パスを省かずに出す。文の言葉からはどこへ行くか分からないため。
- * 行き先の中身は取りに行かない(文書は外に通信しない)
+ * ビューアは行き先の中身もアイコンも取りに行かない(文書は外に通信しない。アイコンは HTML に埋め込んだ data URL)
  */
-function ExternalLink({ href, children }: { href: string; children: ReactNode }) {
+function ExternalLink({ href, label }: { href: string; label: string }) {
   const url = URL.parse(href)
   if (!url)
     return (
       <a href={href} className={LINK} target="_blank" rel="noreferrer">
-        {children}
+        {label}
       </a>
     )
   let rest = url.pathname + url.search + url.hash
@@ -401,11 +403,27 @@ function ExternalLink({ href, children }: { href: string; children: ReactNode })
   } catch {
     /* 手で書いた不正なエンコードはそのまま出す */
   }
+  const icon = linkIcon(url)
+  // アイコンと最初の1字は同じ行に置く(日本語はどこでも折れるので、アイコンだけが行末に残って文字が次の行に落ちないように)
+  const [first = "", ...more] = Array.from(label)
   return (
     <Tooltip>
       <TooltipTrigger render={<a href={href} data-external-link className={LINK} target="_blank" rel="noreferrer" />}>
-        {children}
-        <ArrowUpRight aria-hidden="true" className="ml-px inline size-[0.85em] -translate-y-px align-middle text-muted-foreground" />
+        {icon ? (
+          <>
+            <span className="whitespace-nowrap">
+              {/* 文字の高さ(1em)に合わせ、見出しの中では大きくなる。ダークでは黒いアイコン(多い)が地に沈まないよう、明るい地の小さな札に載せる */}
+              <img src={icon} alt="" aria-hidden="true" data-link-icon className="mr-[0.3em] inline-block size-[1em] rounded-[3px] align-[-0.125em] dark:bg-ink dark:p-px" />
+              {first}
+            </span>
+            {more.join("")}
+          </>
+        ) : (
+          <>
+            {label}
+            <ArrowUpRight aria-hidden="true" className="ml-px inline size-[0.85em] -translate-y-px align-middle text-muted-foreground" />
+          </>
+        )}
       </TooltipTrigger>
       <TooltipContent side="bottom" data-link-tip className="block max-w-sm">
         <span className="font-semibold">{url.host}</span>
