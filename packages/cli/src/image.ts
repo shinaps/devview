@@ -4,12 +4,12 @@ import { dirname, join, resolve } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 
 /**
- * devview image: 文書の図か、ページ全体を画像(WebP)に書き出す(エージェントが PR に貼る用)。
+ * devview image: 文書の図か、ページ全体か、見出しの節を画像(WebP)に書き出す(エージェントが PR に貼る用)。
  * 書き出した HTML を手元の Chrome(playwright-core)で開き、ビューアの「画像で保存」「ページを画像で保存」と同じ作り方(window.__devviewCapture)で取り出す。
  * 作り方を CLI 用に別に持たないのは、画面で保存した画像と CLI で書き出した画像を同じにするため(WebP への変換もブラウザの中で行うので、CLI に画像の依存を足さない)。
  * -o に .png を書いたときは PNG にする(貼る先が WebP を受けないとき)
  */
-export type ImageOpts = { target?: string; out?: string; all: boolean; page: boolean; dark: boolean; orient: Orient; log: (s: string) => void; warn: (s: string) => void }
+export type ImageOpts = { target?: string; out?: string; all: boolean; page: boolean; section?: string; dark: boolean; orient: Orient; log: (s: string) => void; warn: (s: string) => void }
 
 /** ビューアの window.__devviewCapture が返す画像。data は base64、type は作れた形式 */
 type Encoded = { name: string; data: string; type: string; w: number; h: number }
@@ -110,12 +110,8 @@ export async function image(html: string, doc: string, pages: string[], o: Image
       opened = id
     }
     const type = typeOf(o.out)
-    if (o.page) {
-      // ページ全体(--page <ページ> ならそのページ)。長くて何枚かに分かれたときは、-o の名前に -01・-02… を付けて同じフォルダに並べる
-      const at = o.target ?? ""
-      await open(at)
-      const imgs = (await page.evaluate(`window.__devviewCapture.page("${type}")`)) as Encoded[]
-      const first = resolve(o.out ?? `${doc}${at ? `.${at}` : ""}${extOf(imgs[0].type)}`)
+    /** 画像を書く。何枚かに分かれたときは、-o の名前(なければ 1枚目の名前)に -01・-02… を付けて同じフォルダに並べる */
+    const writeAll = (imgs: Encoded[], first: string) => {
       const stem = first.replace(/\.(webp|png)$/i, "")
       let ok = true
       for (const [k, img] of imgs.entries()) {
@@ -124,6 +120,29 @@ export async function image(html: string, doc: string, pages: string[], o: Image
         else o.log(`${dest} (${img.w}×${img.h})`)
       }
       return ok ? 0 : 1
+    }
+    if (o.section !== undefined) {
+      // 見出しの節。ページを順に開き、# のリンクと同じ照らし方で見出しを探す(最初に当たったページの節)
+      const heads: string[] = []
+      for (const pg of pages) {
+        await open(pg)
+        const imgs = (await page.evaluate(`window.__devviewCapture.section(${JSON.stringify(o.section)}, "${type}")`)) as Encoded[] | null
+        if (imgs) {
+          // 区切ったときの名前は <名前>-01 なので、頭の名前は区切りの番号を外したもの
+          const name = imgs.length > 1 ? imgs[0].name.replace(/-01$/, "") : imgs[0].name
+          return writeAll(imgs, resolve(o.out ?? `${name}${extOf(imgs[0].type)}`))
+        }
+        heads.push(...((await page.evaluate(`window.__devviewCapture.sections()`)) as string[]))
+      }
+      o.warn(`「${o.section}」に当たる見出しがありません。節の画像にできるのは # 〜 ### の見出しです。この文書の見出し:\n${heads.map((h) => `  ${h}`).join("\n")}`)
+      return 1
+    }
+    if (o.page) {
+      // ページ全体(--page <ページ> ならそのページ)。長くて何枚かに分かれたときは、-o の名前に -01・-02… を付けて同じフォルダに並べる
+      const at = o.target ?? ""
+      await open(at)
+      const imgs = (await page.evaluate(`window.__devviewCapture.page("${type}")`)) as Encoded[]
+      return writeAll(imgs, resolve(o.out ?? `${doc}${at ? `.${at}` : ""}${extOf(imgs[0].type)}`))
     }
     // 図を集める。ページごとに、そのページを開いて集める(図は描いた画面から探すので、続きのページの図はそのページを開かないと見つからない)。
     // 選んで見る部品(```select)は選んだ項目しか描かないので、一番外の select の項目を1つずつ選び、その項目の中の図も集める

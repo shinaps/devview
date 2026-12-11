@@ -2,6 +2,7 @@ import { Component, useEffect, useRef, useState, type ReactNode } from "react"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { CommandPalette } from "./components/CommandPalette"
 import { CopyMenu } from "./components/CopyMenu"
+import { SectionMenu } from "./components/SectionMenu"
 import { SkipLinks, TopBar } from "./components/Shell"
 import { type Loaded } from "./lib/model"
 import { SpecProvider, useSpecData } from "./lib/store"
@@ -36,9 +37,11 @@ function Shell() {
       <SkipLinks />
       <TopBar onSearch={openPalette} />
       <CopyMenu>
-        <main className="min-h-0 flex-1 overflow-auto max-md:overflow-visible">
-          <Doc />
-        </main>
+        <SectionMenu>
+          <main className="min-h-0 flex-1 overflow-auto max-md:overflow-visible">
+            <Doc />
+          </main>
+        </SectionMenu>
       </CopyMenu>
       <CommandPalette open={palette} onOpenChange={setPalette} returnTo={opener} />
     </div>

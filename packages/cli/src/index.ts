@@ -648,8 +648,8 @@ async function images(file: string, o: Omit<ImageOpts, "log" | "warn">): Promise
     const doc = spec.feature.id.replace(/[\\/:*?"<>|]|\.\./g, "_")
     // 図は全ページから探す(目次と同じ並び)。--page はページの名前(なければ、渡したファイルのページ)のページ全体
     const pages = spec.pages?.length ? pageOrder(spec).order : [""]
-    const target = o.page ? (o.target ?? pageOf(file)) : o.target
-    if (o.page && !pages.includes(target ?? "")) {
+    const target = o.page && o.section === undefined ? (o.target ?? pageOf(file)) : o.target
+    if (o.page && o.section === undefined && !pages.includes(target ?? "")) {
       warn(`ページ「${target}」がありません。--page の後ろには、ページの名前(${pageFile(spec.feature.id, "<page>")} の <page>)を書いてください。この文書のページ: ${pages.map((p) => p || "(最初のページ。名前なし)").join("・")}`)
       return 1
     }
@@ -696,6 +696,10 @@ const help = `devview <command>
                            ページ全体(題から最後まで)を縦長の WebP に書き出す(既定: <id>.webp、続きのページは <id>.<page>.webp)。
                            <page> で続きのページ(<id>.<page>.md)を選ぶ(なければ渡したファイルのページ)。
                            長くて1枚に入らない文書は見出しの前で区切り、<名前>-01.webp・-02.webp… に分ける
+  image <file> --section <見出し> [-o out.webp] [--dark]
+                           見出し(# 〜 ###)の節(その見出しから、次の同じ段以上の見出しの前まで)を WebP に書き出す
+                           (既定: <id>-<見出し>.webp)。見出しは文字か # のリンクの行き先で選ぶ(続きのページも探す)。
+                           長い節はページと同じく -01.webp・-02.webp… に分ける
   icons [--accept azure]   クラウドの公式アイコンを各社の配布元から、公式のないサービスのロゴを
                            Iconify のアイコン集(npm)から取得する(service から自動で出る)。
                            配布ページで同意を求める提供元は、規約を読んで同意したときだけ --accept で取る
@@ -735,17 +739,18 @@ switch (cmd) {
     }
     const orient = flag("--orient", "down") ?? "auto"
     const all = pick("--all")
+    const section = flag("--section", "見出し")
     const pageOpt = pick("--page")
     const dark = pick("--dark")
     if (!isOrient(orient)) {
       console.error(`${c.red}--orient には auto・down・right のどれかを指定してください。${c.reset}`)
       process.exit(1)
     }
-    if (!args[0] || (!all && !pageOpt && !args[1])) {
+    if (!args[0] || (!all && !pageOpt && section === undefined && !args[1])) {
       console.error(help)
       process.exit(1)
     }
-    process.exit(await images(args[0], { target: args[1], out, all, page: pageOpt, dark, orient }))
+    process.exit(await images(args[0], { target: args[1], out, all, page: pageOpt, section, dark, orient }))
   }
   case "icons":
     process.exit(await downloadIcons((flag("--accept", "azure") ?? "").split(",").filter(Boolean), console.log, (s) => console.warn(`${c.yellow}${s}${c.reset}`)))

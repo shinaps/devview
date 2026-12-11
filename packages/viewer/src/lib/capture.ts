@@ -1,5 +1,7 @@
+import { findHeading } from "./doc"
 import { COLUMN_REM, REM } from "./measure"
 import { chooseItem } from "./select"
+import { tableLayout, type TableCol } from "./tableWidths"
 
 /**
  * 部品(図・グラフ・表など)と、ページ全体を画像にする。PR やコメントに貼れるよう、ブラウザの中だけで作り、外へは送らない。
@@ -22,7 +24,7 @@ import { chooseItem } from "./select"
  * - 拡大・移動できる枠は data-capture-box="x y w h"(中身の座標での範囲)を持つ。写しでは枠を中身の大きさに合わせ、中身を等倍にして範囲の左上から描く。
  *   動かす層は [data-capture-view]、React Flow ならその viewport と同じ transform を持つ層(線のラベル・吹き出しの層)すべて。
  *   data-capture-extra は枠の下に足す高さ(凡例の場所)。新しく足す図も、この印を付ければ同じ仕組みで全体が写る
- * - 横・縦にスクロールする所(横に長い表やコード)は、はみ出した分まで広げる
+ * - 横・縦にスクロールする所(横に長い表やコード)と Markdown の表は、画像の幅の規則(fitWide)で広げる。どの画像でも切らない
  * - [data-capture-busy] は配置を計算している間の枠。これがなくなるまで待ってから写す
  * - [data-capture-hide](拡大縮小のボタンなど)・大きく見るボタン・再生やコピーの操作(HIDE)は写さない
  * - 構成図の凡例([data-legend])は、見えている所に合わせて置いた角ではなく、左下の決まった所に置く(全体を写すと、ほかの角はコンポーネントに重なりうる)
@@ -44,6 +46,12 @@ const HIDE = "[data-expand], [data-capture-hide], [data-part-tools], [data-playe
 
 /** 本文の既定の列の幅(px)。画像はこの幅で描く(lib/measure の COLUMN_REM) */
 export const columnWidth = () => COLUMN_REM * REM
+/**
+ * 広い表・コード・横にはみ出す部品のために画像を広げる上限(中身の幅、px)。列の2倍(約 1660px)。
+ * 貼った先(PR・チャット)は画像を幅 700〜1000px ほどに縮めて出すので、これより広げると、地の文まで縮んで読めなくなる。
+ * 2倍までなら、縮めて出されても文字は等倍の半分で、拡大すれば読める
+ */
+const wideCap = () => 2 * columnWidth()
 
 /** 画像の向き。auto は縦・横のうち 16:10 の枠に大きく入るほう。down は本文と同じ縦に流す配置、right は横に流す配置 */
 export type CaptureOrient = "auto" | "down" | "right"
@@ -222,7 +230,7 @@ function sheetBox(s: Sheet, width: number): HTMLElement {
   return wrap
 }
 
-/** 描けた部品の DOM を写して canvas に描く。幅は本文の既定の列の幅より狭くしない(図のほかの文やカードが細く折り返さないように) */
+/** 描けた部品の DOM を写して canvas に描く。幅は本文の既定の列の幅より狭くしない(図のほかの文やカードが細く折り返さないように)。広い表・コードの所は fitWide で広げる */
 async function drawPart(part: HTMLElement, titleText: string): Promise<HTMLCanvasElement> {
   const minWidth = columnWidth()
   const s = await openSheet(Math.max(minWidth, part.offsetWidth) + 2 * PAD)
@@ -258,20 +266,95 @@ async function drawPart(part: HTMLElement, titleText: string): Promise<HTMLCanva
       const fit = Math.max(...frames.map((f) => f.w - f.frame.clientWidth))
       wrap.style.width = `${Math.max(minWidth, clone.offsetWidth + fit) + 2 * PAD}px`
     }
-    const scrollers = [...clone.querySelectorAll<HTMLElement>("*")].filter((e) => {
-      const cs = s.style(e)
-      return /auto|scroll/.test(cs.overflowX) || /auto|scroll/.test(cs.overflowY)
-    })
-    scrollers.forEach((e) => Object.assign(e.style, { overflow: "visible", maxHeight: "none" }))
-    // 広げた分だけ全体の幅を足す。折り返しが変わると幅も変わるので、はみ出しがなくなるまで数回
+    // 縦にスクロールする所(高さの上限のある中身)は全部を出す
+    for (const e of clone.querySelectorAll<HTMLElement>("*")) if (/auto|scroll/.test(s.style(e).overflowY)) Object.assign(e.style, { overflowY: "visible", maxHeight: "none" })
+    // 広い表・コード・横にはみ出す所は、ページの画像と同じ規則で広げる(fitWide)
+    const w = fitWide(s, [clone], clone.offsetWidth)
+    wrap.style.width = `${Math.max(clone.offsetWidth, w) + 2 * PAD}px`
+    // 図の範囲が、広げた後の組み方でまだ枠からはみ出すなら、その分だけ足す(折り返しが変わると枠の幅も変わる)
     for (let i = 0; i < 4; i++) {
-      const need = Math.max(0, ...frames.map((f) => f.w - f.frame.clientWidth), ...scrollers.map((e) => e.scrollWidth - e.clientWidth))
+      const need = Math.max(0, ...frames.map((f) => f.w - f.frame.clientWidth))
       if (need < 1) break
       wrap.style.width = `${wrap.offsetWidth + Math.ceil(need)}px`
     }
     return await paint(s, wrap, SCALE)
   } finally {
     s.done()
+  }
+}
+
+/**
+ * 画像の幅の規則(部品・ページ・節の画像で同じ)。units は写しの一番上の段のブロック(ページと節ならブロック、部品なら部品)で、列の幅で組んである。
+ * 画像の幅 = max(列の幅, いちばん広い表・コード・横にはみ出す部品の本来の幅)で、上限は wideCap。
+ * 広げるのは、はみ出すブロックだけ。地の文は列の幅のまま折り返す(左に揃い、広い表の横だけ文の右が空く)。
+ * - Markdown の表(data-cols): 列の幅に途中で折らない語(識別子・値)が入らない表は、1行に収める幅まで広げる。どの表も、置かれた幅で列を配り直す
+ *   (写しは画面の DOM なので、画面で本文の幅を変えていても、画像の幅で組み直す)。列の幅に入る表は画面と同じく、列の幅でセルの中で折り返す
+ * - 横にスクロールする所(コード・差分・横に送る図): はみ出した分だけブロックを広げる
+ * - 上限でも入らないとき: 表はセルの中で、コードは行を折り返す(white-space: pre-wrap)。折り返すと形の崩れるもの(差分の左右の行・図)は、上限を越えて広げる
+ * どの場合も、はみ出しを切らない。返すのは中身の幅(px)
+ */
+function fitWide(s: Sheet, units: HTMLElement[], base: number): number {
+  const cap = Math.max(base, wideCap())
+  const unitOf = (e: Element) => units.find((u) => u.contains(e))!
+  const grow = (u: HTMLElement, by: number) => {
+    const w = Math.min(cap, u.offsetWidth + Math.ceil(by))
+    if (w <= u.offsetWidth) return false
+    Object.assign(u.style, { width: `${w}px`, maxWidth: "none" })
+    return true
+  }
+  const tables = units.flatMap((u) => [...u.querySelectorAll<HTMLTableElement>("table[data-cols]")]).map((t) => {
+    const d = JSON.parse(t.dataset.cols!) as { total: boolean; cols: [number, number][] }
+    const cols: TableCol[] = d.cols.map(([min, max]) => ({ min, max }))
+    return { t, total: d.total, cols, min: cols.reduce((a, c) => a + c.min, 0), max: cols.reduce((a, c) => a + c.max, 0) }
+  })
+  // 表の枠(MdTable の外の箱)の、枠線の内側の幅
+  const room = (t: HTMLTableElement) => (t.parentElement?.parentElement?.clientWidth ?? 0) - 2
+  const relayout = ({ t, total, cols, min }: (typeof tables)[number]) => {
+    const { snug, natural, widths } = tableLayout(cols, room(t), total)
+    t.parentElement?.classList.toggle("w-fit", snug)
+    t.classList.toggle("w-auto", snug)
+    t.classList.toggle("w-full", !snug)
+    t.classList.add("table-fixed")
+    t.style.width = snug ? `${Math.ceil(natural)}px` : ""
+    const group = t.querySelector(":scope > colgroup") ?? t.insertBefore(s.doc.createElement("colgroup"), t.firstChild)
+    group.replaceChildren(...widths.map((w) => Object.assign(s.doc.createElement("col"), { style: `width:${Math.floor(w)}px` })))
+    t.querySelectorAll<HTMLElement>("th").forEach((c) => (c.style.minWidth = ""))
+    // 上限でも途中で折らない語が入らない表は、語の途中でも折る(セルからはみ出させない)
+    if (min > room(t) + 0.5) t.querySelectorAll<HTMLElement>("th, td").forEach((c) => (c.style.overflowWrap = "anywhere"))
+  }
+  for (const x of tables) if (x.min > room(x.t)) grow(unitOf(x.t), x.max - room(x.t))
+  tables.forEach(relayout)
+  const scrollers = units.flatMap((u) => [u, ...u.querySelectorAll<HTMLElement>("*")]).filter((e) => /auto|scroll/.test(s.style(e).overflowX))
+  // 広げると折り返しが変わり、はみ出しも変わるので、はみ出しがなくなるか上限に着くまで数回
+  for (let i = 0; i < 4; i++) {
+    let grew = false
+    for (const e of scrollers) if (e.scrollWidth - e.clientWidth >= 1 && grow(unitOf(e), e.scrollWidth - e.clientWidth)) grew = true
+    if (!grew) break
+    tables.forEach(relayout)
+  }
+  // 上限でもはみ出すコードは、行を折り返す(コードの囲み CodeFence の、前後の比較の中での折り返しと同じ組み方)
+  for (const e of scrollers) if (e.scrollWidth - e.clientWidth >= 1 && e.closest("[data-code]")) wrapCode(s, e)
+  scrollers.forEach((e) => Object.assign(e.style, { overflowX: "visible" }))
+  return Math.ceil(Math.max(base, ...units.map((u) => Math.max(u.offsetWidth, u.scrollWidth))))
+}
+
+/**
+ * コードを折り返して組む(CodeFence の、前後の比較の中での折り返す組み方に揃える)。行の字は pre-wrap と語の途中の折り返しで、
+ * 1行の高さに決めた行の箱は高さを中身に合わせ(1行の高さは下限に残す)、行の格子(行番号の列と行の列)は行の列を残りの幅にする
+ */
+function wrapCode(s: Sheet, pre: HTMLElement) {
+  for (const e of [pre, ...pre.querySelectorAll<HTMLElement>("*")]) {
+    const cs = s.style(e)
+    if (cs.whiteSpace === "pre") e.style.whiteSpace = "pre-wrap"
+    e.style.overflowWrap = "anywhere"
+    e.style.minWidth = "0"
+    if (e.matches("[data-code-line]")) e.style.display = "block"
+    if (cs.display === "flex" && cs.height !== "auto") Object.assign(e.style, { minHeight: cs.height, height: "auto" })
+    if (cs.display === "grid") {
+      const tracks = cs.gridTemplateColumns.split(" ")
+      tracks[tracks.length - 1] = "minmax(0,1fr)"
+      e.style.gridTemplateColumns = tracks.join(" ")
+    }
   }
 }
 
@@ -402,49 +485,92 @@ function canvasArea(w: number): number {
 }
 
 /**
- * ページ全体(文書の題から最後まで。目次・上のバーは入れない)を縦長の画像にする。本文の既定の列の幅で、今の配色。
+ * ページ全体(文書の題から最後まで。目次・上のバーは入れない)を縦長の画像にする。今の配色。幅は本文の既定の列の幅で、広い表・コードがあれば fitWide の規則で広げる。
  * 部品は写し台で描き直して入れる(図は本文の縮図の見え方。読み手のホバーや拡大の状態、手順図の再生の途中は写さない)。地の文は今の DOM を写す(CSS だけで組まれるので、幅を変えても同じに組み直る)。
  * 1枚が上限(WebP の一辺 WEBP_MAX と 今のブラウザの canvas の面積の上限)を越える長い文書は、倍率を下げずに縦に区切って何枚かにする(倍率を下げると文字が読めなくなる)。
  * 区切るのはブロックの境目だけ(図・表・コードの途中では切らない)。区切りは見出しの前(上の段の見出しほど先)を選び、見出しの直後では切らない。
  * 1つのブロックだけで上限を越えるときは、その1枚だけ倍率を下げて収める
  */
-export async function capturePage(type: ImageType = "webp"): Promise<{ name: string; images: { name: string; blob: Blob }[] }> {
-  const article = document.querySelector<HTMLElement>("main article[data-doc-id]")
-  if (!article) throw new Error("文書が見つかりません")
-  const header = article.parentElement?.querySelector<HTMLElement>(":scope > header")
+export async function capturePage(type: ImageType = "webp"): Promise<Captured> {
+  const article = docArticle()
+  const header = article.parentElement?.querySelector<HTMLElement>(":scope > header") ?? undefined
+  return captureBlocks(article, [...article.children] as HTMLElement[], header, fileName(docId()), type)
+}
+
+/** 節の画像にできる見出し(本文の h2〜h4。# 〜 ###)。見出しが本文の一番上の段のブロックか、その頭にあるとき(節の範囲をブロックの境目で決められる) */
+export function sectionable(h: Element | null | undefined): h is HTMLElement {
+  if (!(h instanceof HTMLElement) || !h.matches("main article[data-doc-id] [data-heading]") || Number(h.dataset.level) > 3) return false
+  const top = topBlock(h)
+  return !!top && (top === h || top.firstElementChild === h)
+}
+const topBlock = (el: Element) => [...docArticle().children].find((c) => c.contains(el)) as HTMLElement | undefined
+
+/**
+ * 見出しの節(その見出しから、次の同じ段以上の見出しの前まで)を画像にする。写し方・幅の規則・長いときの区切りはページの画像と同じ。
+ * 名前は <id>-<見出しの文字>(区切ったら -01・-02…)
+ */
+export async function captureSection(heading: HTMLElement, type: ImageType = "webp"): Promise<Captured> {
+  if (!sectionable(heading)) throw new Error("この見出しの節は画像にできません")
+  const article = docArticle()
+  const kids = [...article.children] as HTMLElement[]
+  const level = Number(heading.dataset.level)
+  const a = kids.indexOf(topBlock(heading)!)
+  const b = kids.findIndex((k, i) => i > a && blockLevel(k) > 0 && blockLevel(k) <= level)
+  const text = heading.dataset.headingText ?? heading.textContent?.trim() ?? ""
+  return captureBlocks(article, kids.slice(a, b < 0 ? undefined : b), undefined, fileName(`${docId()}-${text}`), type)
+}
+
+type Captured = { name: string; images: { name: string; blob: Blob }[] }
+const docArticle = () => {
+  const a = document.querySelector<HTMLElement>("main article[data-doc-id]")
+  if (!a) throw new Error("文書が見つかりません")
+  return a
+}
+/** ブロックの頭の見出しの段(見出しで始まらないブロックは 0) */
+const blockLevel = (n: Element) => Number((n.matches("[data-level]") ? n : n.firstElementChild?.matches("[data-level]") ? n.firstElementChild : null)?.getAttribute("data-level") ?? 0)
+
+/** 文書のブロック(blocks。header は頭に置く文書の題)を縦長の画像にする(ページと節の共通の作り方) */
+async function captureBlocks(article: HTMLElement, blocks: HTMLElement[], header: HTMLElement | undefined, name: string, type: ImageType): Promise<Captured> {
   await settled(article, 0)
   await Promise.all([...article.querySelectorAll("img")].map((i) => i.decode().catch(() => {})))
   const width = columnWidth()
   const ratio = width / Math.max(1, article.offsetWidth)
   // 部品は写し台で、本文の既定の列の幅の中で占める幅で描き直す
   const units: HTMLElement[] = header ? [await restage(header, () => width)] : []
-  for (const child of article.children) units.push(await restage(child as HTMLElement, (el) => (el === child ? width : Math.round(el.offsetWidth * ratio))))
-  const sheetW = width + 2 * PAD
-  const s = await openSheet(sheetW)
+  for (const child of blocks) units.push(await restage(child, (el) => (el === child ? width : Math.round(el.offsetWidth * ratio))))
+  // 測り台は列の幅で開く(CSS の画面の幅による切り替えを、本文の列の見え方に揃える)。広げた画像は測り台より広くてよい(写しは絶対位置の箱)
+  const s = await openSheet(width + 2 * PAD)
+  // 地の文は列の幅のまま組む。広い表・コードのブロックだけが列の右へはみ出して広がる
+  const shellOf = () => {
+    const a = s.doc.importNode(article.cloneNode(false), true) as HTMLElement
+    a.style.width = `${width}px`
+    return a
+  }
   try {
     const page = sheetBox(s, width)
-    const shell = s.doc.importNode(article.cloneNode(false), true) as HTMLElement
+    const shell = shellOf()
     const nodes = units.map((u) => s.doc.importNode(u, true))
     if (header) page.append(nodes[0])
     shell.append(...nodes.slice(header ? 1 : 0))
     page.append(shell)
-    // 縦にスクロールする所(高さの上限のあるコードなど)は全部を出す。横にはみ出す所は列の幅のまま(画像の幅を列の幅に揃える)
-    for (const e of page.querySelectorAll<HTMLElement>("*")) {
-      const cs = s.style(e)
-      if (/auto|scroll/.test(cs.overflowY)) Object.assign(e.style, { overflowY: "visible", maxHeight: "none" })
-      if (/auto|scroll/.test(cs.overflowX)) e.style.overflowX = "hidden"
-    }
+    // 節は見出しから始まるので、頭の余白は要らない
+    if (!header && nodes[0]) nodes[0].style.marginTop = "0"
+    // 縦にスクロールする所(高さの上限のあるコードなど)は全部を出す
+    for (const e of page.querySelectorAll<HTMLElement>("*")) if (/auto|scroll/.test(s.style(e).overflowY)) Object.assign(e.style, { overflowY: "visible", maxHeight: "none" })
+    // 広い表・コード・横にはみ出す所は、画像の幅を広げて入れる(切らない)。全部の枚で同じ幅にする
+    const W = fitWide(s, nodes, width)
+    page.style.width = `${W + 2 * PAD}px`
     await inlineImages(page)
     await s.doc.fonts.ready
+    const sheetW = W + 2 * PAD
     const area = canvasArea(sheetW * SCALE)
     const cap = Math.floor(Math.min(WEBP_MAX, area / (sheetW * SCALE)) / SCALE)
     const slices = planSlices(nodes, page, cap - 2 * PAD)
-    const name = fileName(docId())
     const images: { name: string; blob: Blob }[] = []
     page.remove()
     for (const [k, [a, b]] of slices.entries()) {
-      const box = sheetBox(s, width)
-      const part = s.doc.importNode(article.cloneNode(false), true) as HTMLElement
+      const box = sheetBox(s, W)
+      const part = shellOf()
       const own = nodes.slice(a, b).map((n) => n.cloneNode(true) as HTMLElement)
       // 区切った2枚目からは、前の枚の続きのブロックで始まる。上の余白(前のブロックとの間)は要らないので外す
       if (k > 0) own[0].style.marginTop = "0"
@@ -502,7 +628,7 @@ function planSlices(nodes: HTMLElement[], page: HTMLElement, cap: number): [numb
   const edges = nodes.map((n) => n.getBoundingClientRect().top - top0)
   const end = page.getBoundingClientRect().height - 2 * PAD
   const edge = (i: number) => (i < nodes.length ? edges[i] : end)
-  const level = (n: HTMLElement) => Number((n.matches("[data-level]") ? n : n.firstElementChild?.matches("[data-level]") ? n.firstElementChild : null)?.getAttribute("data-level") ?? 0)
+  const level = blockLevel
   // 見出しの前を先に選ぶ。上の段の見出し(## > ### > ####…)ほど先(## のない文書でも、### や #### の前で区切る)
   const rank = (i: number) => level(nodes[i]) || 9
   const out: [number, number][] = []
@@ -559,6 +685,10 @@ declare global {
       list: () => { name: string; ids: string[]; title: string; heading: string; item: string; width: number; pick: string }[]
       image: (index: number, orient?: CaptureOrient, type?: ImageType) => Promise<Encoded>
       page: (type?: ImageType) => Promise<Encoded[]>
+      /** 節の画像にできる見出しの文字(書いた文字) */
+      sections: () => string[]
+      /** 見出し(# のリンクと同じ照らし方。文字か id)の節の画像。当たる見出しがなければ null */
+      section: (target: string, type?: ImageType) => Promise<Encoded[] | null>
       /** 一番外の select ごとの項目の数 */
       selects: () => number[]
       /** 一番外の select の項目を選ぶ。選べたら true */
@@ -590,4 +720,9 @@ window.__devviewCapture = {
     return encoded(p.name, await capturePart(p.el, partLabel(p.el), { orient, type }))
   },
   page: async (type) => Promise.all((await capturePage(type)).images.map((i) => encoded(i.name, i.blob))),
+  sections: () => [...document.querySelectorAll<HTMLElement>("main article [data-heading]")].filter(sectionable).map((h) => h.dataset.headingText ?? h.textContent?.trim() ?? ""),
+  section: async (target, type) => {
+    const h = findHeading(target)
+    return sectionable(h) ? Promise.all((await captureSection(h, type)).images.map((i) => encoded(i.name, i.blob))) : null
+  },
 }
