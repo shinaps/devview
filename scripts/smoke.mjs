@@ -8,7 +8,7 @@
 // - 組は前回の時間の長い順に始まる。SMOKE_TIME=1 で組ごとの時間と、時間切れまで待った until が出る
 import { execFile, execFileSync, spawn } from "node:child_process"
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
-import { createServer } from "node:http"
+import { createServer, request as httpRequest } from "node:http"
 import { availableParallelism, homedir, tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -210,6 +210,38 @@ const still = async (read, ms = 3000) => {
 }
 
 /**
+ * 画面が止まるまで待つ: スクロール・本文の列の幅・文書の高さ・図の拡大と位置・配置の途中の印・重なって出るもの、が hold ms 変わらないまで。
+ * ビューアはタイマーで後から組み直す所がある(図の幅の変更は 150ms、拡大縮小の後の選び直しは 200ms 待つ)ので、続けて読んだ2回が同じ(still)では
+ * 組み直しの前に止まったと見誤る。固定の時間で待つ代わりに使う(動いている間は待ち続ける)
+ */
+const settled = (page, hold = 250, ms = 5000) => {
+  let last
+  let since = 0
+  return until(async () => {
+    const now = await page
+      .evaluate(() => {
+        const m = document.querySelector("main")
+        return [
+          m?.scrollTop,
+          m?.scrollHeight,
+          document.scrollingElement.scrollTop,
+          document.body.scrollHeight,
+          document.querySelector("[data-column]")?.getBoundingClientRect().width,
+          document.querySelectorAll(".react-flow.invisible, [data-capture-busy]").length,
+          [...document.querySelectorAll(".react-flow__viewport, [data-zoom-view]")].map((e) => e.style.transform).join("|"),
+          document.querySelectorAll('[role="tooltip"], [role="dialog"], [data-overlay]').length,
+        ].join(" ")
+      })
+      .catch(() => "")
+    if (now !== last) {
+      last = now
+      since = Date.now()
+    }
+    return Date.now() - since >= hold
+  }, ms)
+}
+
+/**
  * 本文の手順図(縮図)を押して大きく見る画面で開き、その中の手順図を返す(再生の操作はそこにだけある)。
  * card は手順図を含む本文の要素。開いている大きく見る画面があれば先に閉じる。clock は偽の時計を入れたコンテキスト(待つ間に時計を進める)
  */
@@ -248,6 +280,9 @@ const run = (cmd, args, opts = {}) =>
 const cli = (...args) => run("node", [join(root, "packages/cli/bin/devview.js"), ...args])
 /** 公式アイコンのキャッシュを fixtures の小さなテスト用 SVG にして CLI を走らせる */
 const cliIcons = (...args) => run("node", [join(root, "packages/cli/bin/devview.js"), ...args], { env: { ...process.env, DEVVIEW_ICONS: iconFixtures } })
+/** 終わり方によらず、CLI の終了コードと出力(stdout と stderr を合わせたもの)を返す。失敗を確かめる所で使う */
+const cliAny = (args, opts = {}) =>
+  new Promise((ok) => execFile("node", [join(root, "packages/cli/bin/devview.js"), ...args], { encoding: "utf8", ...opts }, (e, stdout, stderr) => ok({ code: e ? (e.code ?? 1) : 0, out: `${stdout}${stderr}`.replace(/\x1b\[\d+m/g, "") })))
 
 // 構成図の最初の見え方(枠に全部入る・左右の真ん中・札・凡例・置き換え先・説明の吹き出し)は、部品のある材料すべてで見る。
 // 材料を足しても見落とさないよう、examples と fixtures から集める
@@ -459,6 +494,127 @@ const prep = Promise.all([
     await cliIcons("publish", join(repo, "inline.md"), "-o", join(dir, "inline-icon.html"))
     const inlineKeys = Object.keys(JSON.parse(readFileSync(join(dir, "inline-icon.html"), "utf8").match(/<script type="application\/json" id="spec">([\s\S]*?)<\/script>/)[1]).icons).sort().join(" ")
     if (inlineKeys !== "gcp/cloud-run gcp/cloud-sql gcp/project gcp/vpc") failures.push(`[cloud icon] その場で書いた構成図の公式アイコンが入っていない(${inlineKeys})`)
+  })(),
+  // 部品の icon がデータのフォルダの外(..・絶対パス・外を指すリンク)を指したら、エラーにして公開を止め、外のファイルを読まない。
+  // 段階に添付する図(views)の部品の icon も同じく埋め込み、その service の公式アイコンも入れる。その場で書いた構成図の icon は埋め込めないので知らせる
+  (async () => {
+    const repo = join(dir, "iconbad")
+    mkdirSync(join(repo, "data"), { recursive: true })
+    writeFileSync(join(repo, "secret.svg"), '<svg xmlns="http://www.w3.org/2000/svg"><text>smoke-secret-4</text></svg>')
+    symlinkSync("../secret.svg", join(repo, "data/link.svg"))
+    writeFileSync(join(repo, "data/ok.svg"), '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16" fill="#0f9d58"/></svg>')
+    const spec = JSON.parse(readFileSync(join(root, "examples/infra-multicloud.json"), "utf8"))
+    const outside = ["../secret.svg", join(repo, "secret.svg"), "link.svg"]
+    outside.forEach((icon, i) => (spec.components[i].icon = icon))
+    writeFileSync(join(repo, "data/bad.json"), JSON.stringify(spec))
+    for (const cmd of ["check", "publish"]) {
+      const { code, out } = await cliAny([cmd, join(repo, "data/bad.json"), ...(cmd === "publish" ? ["-o", join(repo, "bad.html")] : [])])
+      if (!code) failures.push(`[icon] フォルダの外を指す icon を ${cmd} がエラーにしない`)
+      for (const [i, icon] of outside.entries()) if (!out.includes(`components.${i}.icon`) || !out.includes(`アイコン ${icon} がデータの JSON のフォルダの外`)) failures.push(`[icon] ${cmd} が ${icon} をフォルダの外と知らせない`)
+    }
+    if (existsSync(join(repo, "bad.html"))) failures.push("[icon] フォルダの外を指す icon のある文書を publish が書き出した")
+    const view = {
+      feature: { id: "viewicon", title: "添付する図のアイコン" },
+      components: [{ id: "api", name: "API", kind: "worker", attach: "V-1" }],
+      views: [{ id: "V-1", title: "段階1", components: [{ id: "w", name: "W", kind: "worker", icon: "ok.svg" }, { id: "db", name: "DB", kind: "postgres", service: "gcp/cloud-sql" }], connections: [] }],
+    }
+    writeFileSync(join(repo, "data/view.json"), JSON.stringify(view))
+    writeFileSync(join(repo, "data/view.md"), '## 構成\n\n```devview components\n```\n\n```devview\n{"components":[{"id":"q","name":"Q","kind":"worker","icon":"ok.svg"}],"connections":[]}\n```\n')
+    const { code, out } = await cliAny(["publish", join(repo, "data/view.json"), "-o", join(repo, "view.html")], { env: { ...process.env, DEVVIEW_ICONS: iconFixtures } })
+    if (code) failures.push(`[icon] views の部品のある文書を publish できない(${out.trim().slice(0, 200)})`)
+    else {
+      const text = readFileSync(join(repo, "view.html"), "utf8")
+      const data = JSON.parse(text.match(/<script type="application\/json" id="spec">([\s\S]*?)<\/script>/)[1])
+      if (!data.specs[0].spec.views[0].components[0].icon?.startsWith("data:image/svg+xml;base64,")) failures.push("[icon] views の部品の icon が data URL で埋め込まれない")
+      if (!data.icons["gcp/cloud-sql"]) failures.push("[cloud icon] views の部品の service の公式アイコンが入っていない")
+      if (text.includes("smoke-secret-4")) failures.push("[icon] フォルダの外のファイルが HTML に入っている")
+    }
+    // 注意も publish が check と同じ形で出す
+    if (!out.includes("warn") || !out.includes("部品 q の icon(ok.svg)は HTML に埋め込めません")) failures.push(`[icon] その場で書いた構成図の icon を publish が注意として出さない(${out.trim().slice(0, 200)})`)
+  })(),
+  // CLI の入口: ない・読めない・フォルダの引数、値のない引数、書けない出力先は、スタックトレースではなく直し方の文で止める。
+  // 1つのファイルが読めなくても、check は残りを確かめる
+  (async () => {
+    const repo = join(dir, "clicase")
+    mkdirSync(join(repo, "docs/broken.md"), { recursive: true })
+    writeFileSync(join(repo, "docs/ok.md"), "# 読める\n\n本文\n")
+    writeFileSync(join(repo, "docs/x.json"), "{ broken")
+    const trace = (out) => /\n\s+at .+:\d+:\d+/.test(out)
+    const cases = [
+      [["check", join(repo, "docs")], 1, ["✓ ok.md", "broken.md を読めません", "JSON として読めません"]],
+      [["check", join(repo, "nope.md")], 1, ["スペックが見つかりません"]],
+      [["publish", join(repo, "docs"), join(repo, "nope.md")], 1, ["スペックが見つかりません: " + join(repo, "docs") + "(publish にはフォルダではなく", "スペックが見つかりません: " + join(repo, "nope.md")]],
+      [["publish", join(repo, "docs/x.json")], 1, ["JSON として読めません", `devview check ${join(repo, "docs/x.json")}`]],
+      [["publish", join(repo, "docs/ok.md"), "-o", join(repo, "docs")], 1, ["はフォルダです"]],
+      [["publish", join(repo, "docs/ok.md"), "-o", join(repo, "docs/ok.md/x.html")], 1, ["に書き出せません"]],
+      [["publish", join(repo, "docs/ok.md"), "-o"], 1, ["-o の後ろに値がありません"]],
+      [["serve", "--port", "--x"], 1, ["--port の後ろに値がありません"]],
+      [["image", join(repo, "docs/ok.md"), "--all", "--orient"], 1, ["--orient の後ろに値がありません"]],
+      [["serve", join(repo, "nope")], 1, ["フォルダが見つかりません"]],
+      [["--help"], 0, ["-v, --version"]],
+      [["-h"], 0, ["-h, --help"]],
+    ]
+    for (const [args, want, says] of cases) {
+      const { code, out } = await cliAny(args, { cwd: repo })
+      const label = `devview ${args.map((a) => a.replace(repo, "…")).join(" ")}`
+      if ((code === 0) !== (want === 0)) failures.push(`[cli] ${label} の終了コードが ${code}(${want} のはず)`)
+      if (trace(out)) failures.push(`[cli] ${label} がスタックトレースを出す`)
+      for (const x of says) if (!out.includes(x)) failures.push(`[cli] ${label} が「${x.replace(repo, "…")}」を出さない(${out.trim().slice(0, 200)})`)
+    }
+    if (existsSync(join(repo, "nope"))) failures.push("[cli] serve が打ち間違えたフォルダを作った")
+    // git のグローバルの ignore に書けなくても、check は注意を出して通る
+    const git = join(repo, "git")
+    mkdirSync(join(git, ".devview"), { recursive: true })
+    writeFileSync(join(git, ".devview/a.md"), "# 題\n\n本文\n")
+    writeFileSync(join(repo, "gitconfig"), "[core]\n\texcludesFile = /dev/null/ignore\n")
+    execFileSync("git", ["init", "-q", git])
+    const { code, out } = await cliAny(["check"], { cwd: git, env: { ...process.env, GIT_CONFIG_GLOBAL: join(repo, "gitconfig") } })
+    if (code || !out.includes("足せませんでした") || trace(out)) failures.push(`[cli] git の ignore に書けないと check が落ちる(${out.trim().slice(0, 200)})`)
+  })(),
+  // serve: --port 0 は実際の番号を出す。文書のファイルを渡すとその文書を選んだ URL を出す。別のホスト名からの読み込みは断る。
+  // 続けて別のファイルを保存しても両方を知らせ、消したファイルも知らせる
+  (async () => {
+    const live = join(dir, "serve-cli")
+    mkdirSync(live)
+    writeFileSync(join(live, "a.md"), "# A\n\n本文\n")
+    writeFileSync(join(live, "b.md"), "# B\n\n本文\n")
+    const proc = spawn("node", [join(root, "packages/cli/bin/devview.js"), "serve", join(live, "b.md"), "--port", "0"], { stdio: ["ignore", "pipe", "pipe"] })
+    process.on("exit", () => proc.kill())
+    try {
+      let log = ""
+      proc.stdout.on("data", (d) => (log += d))
+      if (!(await until(async () => /http:\/\/127\.0\.0\.1:\d+/.test(log), 10000))) return failures.push(`[serve] --port 0 で開く URL を出さない(${log.trim()})`)
+      const url = log.match(/http:\/\/127\.0\.0\.1:(\d+)\/(\S*)/)
+      if (url[1] === "0") failures.push("[serve] --port 0 で :0 の URL を出す")
+      if (!url[2].startsWith("?doc=b")) failures.push(`[serve] 文書のファイルを渡しても、その文書を選んだ URL を出さない(${url[0]})`)
+      const port = Number(url[1])
+      const status = (host) =>
+        new Promise((ok) => {
+          const r = httpRequest({ host: "127.0.0.1", port, path: "/api/specs", headers: { host } }, (res) => (res.resume(), ok(res.statusCode)))
+          r.on("error", () => ok(0))
+          r.end()
+        })
+      for (const [host, want] of [[`evil.example:${port}`, 403], [`127.0.0.1:${port}`, 200], [`localhost:${port}`, 200]]) {
+        const got = await status(host)
+        if (got !== want) failures.push(`[serve] Host ${host} への応答が ${got}(${want} のはず)`)
+      }
+      let events = ""
+      const es = httpRequest({ host: "127.0.0.1", port, path: "/api/events", headers: { host: `127.0.0.1:${port}` } }, (res) => res.on("data", (d) => (events += d)))
+      es.on("error", () => {})
+      es.end()
+      await until(async () => events.includes("connected"))
+      const seen = (file) => events.split("\n\n").filter((e) => e.includes(`"file":"${file}"`)).length
+      // 80ms の待ちの内に2つのファイルを保存する
+      writeFileSync(join(live, "a.md"), "# A2\n")
+      writeFileSync(join(live, "b.md"), "# B2\n")
+      if (!(await until(async () => seen("a.md") >= 1 && seen("b.md") >= 1))) failures.push(`[serve] 続けて2つのファイルを保存すると、片方の通知が消える(${events.replace(/\n+/g, " ")})`)
+      const before = seen("a.md")
+      rmSync(join(live, "a.md"))
+      if (!(await until(async () => seen("a.md") > before))) failures.push("[serve] 文書を消しても知らせない")
+      es.destroy()
+    } finally {
+      proc.kill()
+    }
   })(),
   // devview icons: 配布ページで同意を求める提供元(Azure)は、利用者が --accept で同意したときだけ取る。同意の要らない AWS はそのまま取る。
   // ネットにはつながず、fixtures の SVG を各社の zip と同じ名前で入れた小さな zip を DEVVIEW_ICON_ZIPS から読ませる
@@ -1293,14 +1449,14 @@ const checkWidth = async ([width, zoom]) => {
       const y = Math.max(h.y, 0) + 200
       await page.evaluate(() => { delete window.__mid })
       await page.locator("main").evaluate((e) => (e.scrollTop = e.scrollHeight / 3))
-      await page.waitForTimeout(100)
+      await settled(page, 150)
       const mid0 = await mid()
       await page.mouse.move(h.x + h.width / 2, y)
       await page.mouse.down()
       await page.mouse.move(h.x + h.width / 2 + 100, y, { steps: 5 })
       await page.mouse.up()
       const after = await page.locator("[data-column]").boundingBox()
-      await page.waitForTimeout(300)
+      await settled(page, 300)
       const mid1 = await mid()
       if (mid0 === null) failures.push(`${tag} 画面の真ん中に本文が見つからない(幅を変えたときの位置を確かめられない)`)
       else if (Math.abs(mid1 - mid0) > 4) failures.push(`${tag} 列の幅を変えると、画面の真ん中にあった段落が ${Math.round(mid1 - mid0)}px 動く`)
@@ -1311,7 +1467,7 @@ const checkWidth = async ([width, zoom]) => {
       await page.locator('[data-col-handle="right"]').dblclick()
       const reset = await page.locator("[data-column]").boundingBox()
       if (Math.abs(reset.width - m.col.w) > 1) failures.push(`${tag} ダブルクリックで元の幅に戻らない`)
-      await page.waitForTimeout(300)
+      await settled(page, 300)
       const mid2 = await mid()
       if (mid0 !== null && Math.abs(mid2 - mid0) > 4) failures.push(`${tag} ダブルクリックで元の幅に戻すと、画面の真ん中にあった段落が ${Math.round(mid2 - mid0)}px 動く`)
     }
@@ -1341,7 +1497,7 @@ const checkWidth = async ([width, zoom]) => {
       await page.mouse.down()
       await page.mouse.move(x + dx, y, { steps: 10 })
       await page.mouse.up()
-      await page.waitForTimeout(300)
+      await settled(page, 300)
     }
     const wideEnough = (w) => w >= m.vw - 2 * 48
     if (!m.toc) failures.push(`${tag} 列を広げる前から目次が畳まれている`)
@@ -1354,7 +1510,7 @@ const checkWidth = async ([width, zoom]) => {
     for (const f of await thumbFaults(page)) failures.push(`${tag} 目次を畳んだあと: ${f}`)
     await page.reload()
     await page.locator("main article").first().waitFor({ timeout: 10000 }).catch(() => {})
-    await page.waitForTimeout(300)
+    await settled(page, 300)
     const again = await measure()
     if (await tocOn()) failures.push(`${tag} 広げた幅で開き直すと目次が戻る(畳まれたままにならない)`)
     if (Math.abs(again.col.w - wide.col.w) > 1) failures.push(`${tag} 広げた幅で開き直すと列の幅が変わる(${Math.round(wide.col.w)}px → ${Math.round(again.col.w)}px)`)
@@ -1366,7 +1522,7 @@ const checkWidth = async ([width, zoom]) => {
     }
     await drag(600)
     await page.locator('[data-col-handle="right"]').dblclick()
-    await page.waitForTimeout(300)
+    await settled(page, 300)
     const reset = await measure()
     if (!(await tocOn())) failures.push(`${tag} 目次を畳んだ後にダブルクリックで元の幅に戻しても、目次が戻らない`)
     if (Math.abs(reset.col.w - m.col.w) > 1) failures.push(`${tag} 目次を畳んだ後のダブルクリックで元の幅に戻らない`)
@@ -3357,7 +3513,15 @@ const checkZoomRelayout = async () => {
   await until(async () => (await big.evaluate((f) => f.dataset.layout)) !== "RIGHT", 5000)
   const before = await big.evaluate((f) => f.dataset.layout)
   await wheelZoom(big, 30)
-  await page.waitForTimeout(800)
+  // 縮めた後、配置と倍率が止まるまで待ってから比べる。ビューアは拡大縮小が止まって SETTLE_MS(200ms)後に配置を選び直すので、
+  // 続けて読んだ2回が同じ(still)では選び直しの前に止まったと見誤る。同じ値が 500ms 続くまで待つ
+  const layoutNow = () => big.evaluate((f) => `${f.dataset.layout} ${f.closest("[data-overlay]")?.querySelector("[data-zoom-view], .react-flow__viewport")?.getAttribute("style") ?? ""}`)
+  let held = { v: undefined, since: 0 }
+  await until(async () => {
+    const v = await layoutNow()
+    if (v !== held.v) held = { v, since: Date.now() }
+    return Date.now() - held.since >= 500
+  }, 8000)
   const after = await big.evaluate((f) => f.dataset.layout)
   if (after !== before) fail(`大きく見る画面で縦を選んだのに、縮めると組み替わる(${before} → ${after})`)
   await page.keyboard.press("Escape")
@@ -3479,7 +3643,7 @@ const checkLayout = async (shared) => {
     await btn.click()
     await page.locator("[data-overlay]").first().waitFor({ timeout: 5000 }).catch(() => {})
     await page.locator("[data-overlay] [data-slot=button]").first().hover().catch(() => {})
-    await page.waitForTimeout(300)
+    await settled(page, 300)
     const shadowed = await page.evaluate(() =>
       [...document.querySelectorAll("body *")]
         .filter((e) => {
@@ -3658,7 +3822,7 @@ const checkLayout = async (shared) => {
     await flowThumb.scrollIntoViewIfNeeded()
     await flowThumb.click({ position: { x: 20, y: 20 } })
     if (await until(() => page.locator("[data-overlay] .react-flow__viewport").count().then((n) => n > 0), 4000)) {
-      await page.waitForTimeout(300)
+      await settled(page, 300)
       const z = await page.locator("[data-overlay]").evaluate((o) => ({ s: new DOMMatrix(getComputedStyle(o.querySelector(".react-flow__viewport")).transform).a, fades: o.querySelectorAll("[data-edge-more]").length }))
       if (z.s < 0.99) failures.push(`[layout] 大きく見た手順図が等倍より小さく描かれる(倍率 ${z.s.toFixed(2)})`)
       if (z.fades) failures.push(`[layout] 大きく見た手順図の端に、部品を隠すぼかしがある(${z.fades} か所)`)
@@ -3717,7 +3881,7 @@ const checkLayout = async (shared) => {
   await er.locator("[data-expand]").first().click()
   const ov = page.locator("[data-overlay]")
   await until(async () => (await ov.locator("[data-copy]").count()) === 6, 5000).catch(() => {})
-  await page.waitForTimeout(300)
+  await settled(page, 300)
   // オーバーレイは細部を読む画面なので、等倍より小さくしない。全体が入らなければ送る(端はぼかさない。グラデーションで部品を隠さない)
   const big = await ov.evaluate((e) => {
     const v = e.querySelector("[data-zoom-view]")
@@ -3744,7 +3908,7 @@ const checkErLayout = async (shared) => {
     fail("テーブルの多い ER 図が見つからない")
     return ctx?.close()
   }
-  await page.waitForTimeout(300)
+  await settled(page, 300)
   // 線から離れてよい量。線を引くときに、両端の箱を囲む矩形の外へ出てよい量(4rem)と、升の丸めの分
   const slack = 72
   const g = await er.evaluate((e, slack) => {
@@ -3833,7 +3997,7 @@ const checkErLayout = async (shared) => {
   await er.locator("[data-expand]").first().click()
   const ov = page.locator("[data-overlay]")
   await until(async () => (await ov.locator("[data-copy]").count()) >= 10, 5000).catch(() => {})
-  await page.waitForTimeout(400)
+  await settled(page, 300)
   const o = await ov.evaluate((e) => {
     const f = e.querySelector('[role="group"][aria-label="ER図"]').getBoundingClientRect()
     const v = e.querySelector("[data-zoom-view]").getBoundingClientRect()
@@ -4347,7 +4511,7 @@ const checkRunbook = async () => {
   page.on("pageerror", (e) => errors.push(e.message))
   await page.goto(base + "runbook.html")
   await page.locator("main article").first().waitFor({ timeout: 10000 }).catch(() => {})
-  await page.waitForTimeout(300)
+  await settled(page, 300)
   const current = () => page.locator('nav[aria-label="目次"] [aria-current]').textContent().catch(() => "")
   const headingTop = (id) => page.evaluate((id) => {
     const h = document.getElementById(id)
@@ -4402,17 +4566,29 @@ const checkRunbook = async () => {
   // 見出しの id が一意で目次の href がそれを指すことは、全部の文書について checkFrame の outline で確かめる
   // 表のセルの中の、見出しの文字のまま書いたリンク(#手順B前の版に戻す)で飛び、目次の現在地もそこになる
   await page.locator("main td a", { hasText: "手順 B" }).click()
-  await page.waitForTimeout(300)
+  // 飛んだ先に着く(スクロールが始まる前の止まった位置で見誤らない)まで待ち、止まってから測る
+  await until(async () => {
+    const t = await headingTop("手順-b-前の版に戻す")
+    return t !== null && t >= -2 && t <= 80
+  }, 3000)
+  await still(() => headingTop("手順-b-前の版に戻す"))
+  // 目次の現在地はスクロールが止まってから決まる
+  await until(async () => (await current()) === "手順 B: 前の版に戻す", 2000)
   const topB = await headingTop("手順-b-前の版に戻す")
   if (topB === null || topB < -2 || topB > 80) fail(`表のセルの (#見出しの文字) のリンクで見出しへ飛ばない(上端から ${topB}px)`)
   if ((await current()) !== "手順 B: 前の版に戻す") fail(`表のリンクで飛んだ後の目次の現在地が合わない(${await current()})`)
   // 文書の終わりの短い節(画面の上端まで届かない)へ飛んでも、目次の現在地はその節
   await page.locator("main article p a", { hasText: "連絡先" }).click()
-  await page.waitForTimeout(300)
+  await until(async () => (await current()) === "連絡先")
   if ((await current()) !== "連絡先") fail(`文書の終わりの短い節へのリンクで、目次の現在地が合わない(${await current()})`)
   // id で書いたリンク(#手順-a-キューを止める)と、その id の URL を開いたとき
   await page.locator("main article p a", { hasText: "手順 A" }).click()
-  await page.waitForTimeout(300)
+  // 飛んだ先に着く(スクロールが始まる前の止まった位置で見誤らない)まで待ち、止まってから測る
+  await until(async () => {
+    const t = await headingTop("手順-a-キューを止める")
+    return t !== null && t >= -2 && t <= 80
+  }, 3000)
+  await still(() => headingTop("手順-a-キューを止める"))
   const topA = await headingTop("手順-a-キューを止める")
   if (topA === null || topA < -2 || topA > 80) fail(`(#id) のリンクで見出しへ飛ばない(上端から ${topA}px)`)
   const hash = await page.evaluate(() => decodeURIComponent(location.hash))
@@ -5443,7 +5619,7 @@ const checkText = async (file, [width, zoom]) => {
   const page = await ctx.newPage()
   await page.goto(base + file)
   await page.locator("main article").first().waitFor({ timeout: 10000 }).catch(() => {})
-  await page.waitForTimeout(300)
+  await settled(page, 300)
   const bad = await page.evaluate(async () => {
     const bad = []
     const box = (e) => e.getBoundingClientRect()
@@ -5851,7 +6027,7 @@ const checkChart = async ([width, zoom]) => {
   const page = await ctx.newPage()
   await page.goto(base + "text.html")
   await page.locator("main article").first().waitFor({ timeout: 10000 }).catch(() => {})
-  await page.waitForTimeout(300)
+  await settled(page, 300)
   const chart = page.locator('main article [data-block="chart"]').filter({ hasText: "CloudWatch" }).first()
   if (!(await chart.count())) {
     failures.push(`${tag} 費用の合計と内訳のグラフが見つからない`)
@@ -5988,7 +6164,7 @@ const checkLanes = async (width, shared) => {
   if (!shared) await page.goto(base + "catalog.html")
   await page.locator("main article").first().waitFor({ timeout: 10000 }).catch(() => {})
   await page.evaluate(() => document.fonts.ready)
-  await page.waitForTimeout(300)
+  await settled(page, 300)
   const r = await page.evaluate((deps) => {
     const bad = []
     const seen = { gantt: 0, scroll: 0, journey: 0, git: 0, today: 0 }
@@ -6298,7 +6474,7 @@ const checkThreshold = async (scheme) => {
   const fail = (m) => failures.push(`[しきい値 ${scheme}] ${m}`)
   await page.goto(base + "catalog.html")
   await page.locator('main article [data-block="chart"]').first().waitFor({ timeout: 10000 }).catch(() => {})
-  await page.waitForTimeout(300)
+  await settled(page, 300)
   const r = await page.evaluate(() => {
     const box = (e) => e.getBoundingClientRect()
     return [...document.querySelectorAll('main article [data-block="chart"] figure[data-chart-series]')].map((fig) => {
@@ -6406,7 +6582,7 @@ const checkThreshold = async (scheme) => {
     await part.locator("[data-expand]").first().click()
     const ov = page.locator("[data-overlay]")
     await ov.waitFor({ timeout: 3000 })
-    await page.waitForTimeout(300)
+    await settled(page, 300)
     const out = await ov.evaluate((o) => {
       const box = o.getBoundingClientRect()
       const bottom = Math.min(box.bottom, innerHeight)
@@ -6623,11 +6799,11 @@ const checkWriter = async (shared) => {
     if (bad) fail(bad)
     const vp = page.viewportSize()
     await page.setViewportSize({ width: 420, height: vp.height })
-    await page.waitForTimeout(300)
+    await settled(page, 300)
     const narrow = await shotFaults()
     if (narrow) fail(`狭い幅で: ${narrow}`)
     await page.setViewportSize(vp)
-    await page.waitForTimeout(300)
+    await settled(page, 300)
   }
 
   const r = await page.evaluate(() => {
@@ -7000,7 +7176,7 @@ const checkBoxDiagrams = async ([width, scheme]) => {
     fail("箱と線の図が描かれない")
     return ctx.close()
   }
-  await page.waitForTimeout(400)
+  await settled(page, 300)
   for (const f of await thumbFaults(page)) fail(f)
   for (const id of ids) {
     const r = await page.evaluate((id) => {
@@ -7289,7 +7465,7 @@ const checkCaptureFrames = async () => {
       if (look?.link) fail(`${name}: 枠の中の画像のダイアログに、止められる保存のリンクが出る`)
       if (look && !look.fits) fail(`${name}: 画像のダイアログの画像が画面に入らない(縦横に送らないと全体が見えない)`)
       await p.keyboard.press("Escape")
-      await p.waitForTimeout(200)
+      await until(async () => !(await app.locator("[data-capture-preview]").count()))
     }
     await c.close()
   }

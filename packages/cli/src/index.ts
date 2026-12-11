@@ -1,19 +1,21 @@
 import { execFileSync } from "node:child_process"
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http"
+import type { AddressInfo } from "node:net"
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, readdirSync, realpathSync, statSync, watch, writeFileSync } from "node:fs"
-import { basename, dirname, extname, join, relative, resolve } from "node:path"
+import { basename, dirname, extname, join, relative, resolve, sep } from "node:path"
 import { homedir, tmpdir } from "node:os"
 import { fileURLToPath } from "node:url"
-import { allBlocks, diffSides, docBodyProse, docImages, docProse, fencePath, IMAGE_TYPES, MAX_DOC_CHARS, parseDoc, specCodes, splitTitle, validate, type Spec, type Validation } from "@shinaps/devview-schema"
+import { allBlocks, diffSides, docBodyProse, docImages, docProse, fencePath, IMAGE_TYPES, MAX_DOC_CHARS, parseDoc, parseInlineArch, specCodes, splitTitle, validate, type Spec, type Validation } from "@shinaps/devview-schema"
 import { grammarsFor, langsFor } from "./highlight.js"
 import { downloadIcons, iconsFor } from "./icons.js"
-import { image, isOrient } from "./image.js"
+import { image, isOrient, writeOut } from "./image.js"
 import { embedImages, type DocImage } from "./embed-images.js"
 
 const here = dirname(fileURLToPath(import.meta.url))
 const VIEWER_DIST = resolve(here, "../../viewer/dist")
-// 別のリポジトリから呼ばれても直し方がわかるよう、ビルドを促す文言には devview 本体の場所を入れる
-const NOT_BUILT = `ビューアがビルドされていません。pnpm --dir ${resolve(here, "../../..")} build を実行してください。`
+const REPO = resolve(here, "../../..")
+// 別のリポジトリから呼ばれても直し方がわかるよう、devview 本体の場所を入れる。手引きは「ビルドされていません」でインストール手順を伝えるので、同じ手順を指す
+const NOT_BUILT = `ビューアがビルドされていません。devview の README(${join(REPO, "README.md")})の「エージェント向け: インストール手順」を実行してください(ビルドまで行います)。`
 const c = { red: "\x1b[31m", yellow: "\x1b[33m", green: "\x1b[32m", dim: "\x1b[2m", bold: "\x1b[1m", reset: "\x1b[0m" }
 
 /** ビューアのソース(とスキーマ)が dist より新しいか。リポジトリを直接リンクして使うので、ビルドし忘れると古い見た目で公開してしまう */
@@ -25,7 +27,7 @@ function viewerIsStale(): boolean {
     existsSync(dir) && readdirSync(dir, { withFileTypes: true }).some((e) => (e.isDirectory() ? newer(join(dir, e.name)) : (statSync(join(dir, e.name), { throwIfNoEntry: false })?.mtimeMs ?? 0) > since))
   return [resolve(here, "../../viewer/src"), resolve(here, "../../schema/src")].some(newer)
 }
-const STALE = `ビューアのソースがビルドより新しくなっています。pnpm --dir ${resolve(here, "../../..")} build で作り直してください。`
+const STALE = `ビューアのソースがビルドより新しくなっています。pnpm --dir ${REPO} build で作り直してください。`
 
 /**
  * スペックは、文書(<id>.md)と、部品のデータ(<id>.json)の組。データは文書の部品の材料なので、なくてもよい(文書だけのスペック)。
@@ -57,67 +59,127 @@ function withImages(v: Loaded, md: string): Loaded {
   return { ...v, ok: v.ok && v.errors.length === before, images }
 }
 
+/**
+ * スペックを読んで確かめる。読めない・ないファイルや、画像・アイコンを読む途中の失敗も、例外にせず誤りとして返す
+ * (check は残りのファイルを確かめ続け、serve は動き続ける)
+ */
 function load(file: string): Loaded {
+  try {
+    return read(file)
+  } catch (e) {
+    return { file, ok: false, errors: [{ path: "", message: `${file} を読めません(${(e as Error).message.split("\n")[0]})。ファイルがあり、読める権限があるか確かめてください` }], warnings: [] }
+  }
+}
+
+function read(file: string): Loaded {
   // 文書だけのスペック。同じ名前の .json があればそちらから読む
   if (file.endsWith(".md")) {
     const json = file.replace(/\.md$/, ".json")
-    if (existsSync(json)) return load(json)
+    if (existsSync(json)) return read(json)
     const id = basename(file, ".md")
     const { title, body } = splitTitle(readFileSync(file, "utf8"))
-    return withImages({ file, ...validate({ feature: { id, title: title ?? id }, doc: body }) }, file)
+    const v = validate({ feature: { id, title: title ?? id }, doc: body })
+    if (v.spec) inlineIcons(v.spec, v.warnings)
+    return withImages({ file, ...v }, file)
   }
+  let raw
   try {
-    const raw = JSON.parse(readFileSync(file, "utf8"))
-    // 文書は .md にだけ書く。JSON に doc があっても使わない(書き場所を1つにする)
-    const inJson = raw && typeof raw === "object" && "doc" in raw
-    let hidden: { md: string; data: string } | undefined
-    if (raw && typeof raw === "object") {
-      const md = docFile(file)
-      if (existsSync(md)) {
-        const { title, body } = splitTitle(readFileSync(md, "utf8"))
-        raw.doc = body
-        // 題名はデータの feature.title を優先し、なければ文書の「# 題」を使う
-        if (title && raw.feature && typeof raw.feature === "object" && !raw.feature.title) raw.feature.title = title
-        // 両方に書いて違うと、文書の「# 題」は画面のどこにも出ない。書き手は文書の題が出ると思って書くので知らせる
-        else if (title && typeof raw.feature?.title === "string" && raw.feature.title.trim() !== title) hidden = { md: title, data: raw.feature.title.trim() }
-      } else delete raw.doc
-    }
-    const v = validate(raw)
-    if (v.spec) embedIcons(file, v.spec, v.warnings)
-    if (hidden) v.warnings.push({ path: "feature.title", message: `題名はデータの feature.title「${hidden.data}」になり、文書の最初の「# ${hidden.md}」は出ません。文書の題を出すなら feature.title を消し、データの題でよいなら文書の「# 」の行を消してください` })
-    if (inJson) v.warnings.push({ path: "doc", message: `文書は JSON ではなく ${basename(docFile(file))} に書いてください(JSON の doc は使いません)` })
-    return withImages({ file, ...v }, docFile(file))
+    raw = JSON.parse(readFileSync(file, "utf8"))
   } catch (e) {
-    return { file, ok: false, errors: [{ path: "", message: `JSON として読めません: ${(e as Error).message}` }], warnings: [] }
+    // ない・読めないファイルは load が受ける
+    if (!(e instanceof SyntaxError)) throw e
+    return { file, ok: false, errors: [{ path: "", message: `JSON として読めません: ${e.message}` }], warnings: [] }
   }
+  // 文書は .md にだけ書く。JSON に doc があっても使わない(書き場所を1つにする)
+  const inJson = raw && typeof raw === "object" && "doc" in raw
+  let hidden: { md: string; data: string } | undefined
+  if (raw && typeof raw === "object") {
+    const md = docFile(file)
+    if (existsSync(md)) {
+      const { title, body } = splitTitle(readFileSync(md, "utf8"))
+      raw.doc = body
+      // 題名はデータの feature.title を優先し、なければ文書の「# 題」を使う
+      if (title && raw.feature && typeof raw.feature === "object" && !raw.feature.title) raw.feature.title = title
+      // 両方に書いて違うと、文書の「# 題」は画面のどこにも出ない。書き手は文書の題が出ると思って書くので知らせる
+      else if (title && typeof raw.feature?.title === "string" && raw.feature.title.trim() !== title) hidden = { md: title, data: raw.feature.title.trim() }
+    } else delete raw.doc
+  }
+  const v = validate(raw)
+  if (v.spec) {
+    const before = v.errors.length
+    embedIcons(file, v.spec, v.errors, v.warnings)
+    inlineIcons(v.spec, v.warnings)
+    v.ok &&= v.errors.length === before
+  }
+  if (hidden) v.warnings.push({ path: "feature.title", message: `題名はデータの feature.title「${hidden.data}」になり、文書の最初の「# ${hidden.md}」は出ません。文書の題を出すなら feature.title を消し、データの題でよいなら文書の「# 」の行を消してください` })
+  if (inJson) v.warnings.push({ path: "doc", message: `文書は JSON ではなく ${basename(docFile(file))} に書いてください(JSON の doc は使いません)` })
+  return withImages({ file, ...v }, docFile(file))
 }
 
 /** 部品のアイコンにできる画像と、その大きさの上限(1つの HTML に入れるので、図のアイコンとして十分な大きさまで) */
 const ICON_TYPES: Record<string, string> = { ".svg": "image/svg+xml", ".png": "image/png", ".webp": "image/webp", ".jpg": "image/jpeg", ".jpeg": "image/jpeg" }
 const ICON_MAX = 100 * 1024
 
+/** データの部品(components と、段階に添付する図の views[].components)と、その icon の欄の場所 */
+const iconComponents = (spec: Spec) => [
+  ...spec.components.map((comp, i) => ({ comp, at: `components.${i}.icon` })),
+  ...spec.views.flatMap((view, i) => (view.components ?? []).map((comp, j) => ({ comp, at: `views.${i}.components.${j}.icon` }))),
+]
+
 /**
  * 部品の icon(データの JSON からの相対パス)の画像を読み、data URL にして埋め込む。HTML には、使った画像だけが入る。
+ * データのフォルダの外を指すもの(URL・絶対パス・..・外を指すリンク)はエラーにする(秘密のファイルを誤って HTML に入れない。文書の画像と同じ規則)。
  * 読めない・種類が違う・大きすぎるものは知らせて外す(図は種類のアイコンで描く)。
  * SVG も <img> で出すので、中のスクリプトは動かない
  */
-function embedIcons(file: string, spec: Spec, warnings: Validation["warnings"]) {
-  spec.components.forEach((comp, i) => {
-    if (!comp.icon || comp.icon.startsWith("data:")) return
-    const path = resolve(dirname(file), comp.icon)
+function embedIcons(file: string, spec: Spec, errors: Validation["errors"], warnings: Validation["warnings"]) {
+  const dir = realpathSync(dirname(file))
+  for (const { comp, at } of iconComponents(spec)) {
+    if (!comp.icon || comp.icon.startsWith("data:")) continue
+    const icon = comp.icon
+    const path = resolve(dir, icon)
+    const real = existsSync(path) ? realpathSync(path) : undefined
+    const outside = /^[a-z][a-z0-9+.-]*:/i.test(icon)
+      ? `アイコン ${icon} は URL です。HTML は1枚で完結させ、外の URL は読みません。画像をデータの JSON と同じフォルダか、その下に保存して相対パスで書いてください`
+      : /^[/\\~]/.test(icon) || icon.split(/[/\\]/).includes("..") || (real && real !== dir && !real.startsWith(dir + sep))
+        ? `アイコン ${icon} がデータの JSON のフォルダの外を指しています。秘密のファイルを誤って埋め込まないよう、画像そのものをデータの JSON と同じフォルダか、その下に置いて相対パスで書いてください`
+        : ""
+    if (outside) {
+      errors.push({ path: at, message: outside })
+      delete comp.icon
+      continue
+    }
     const type = ICON_TYPES[extname(path).toLowerCase()]
     const problem = !type
       ? `アイコンは ${Object.keys(ICON_TYPES).join(" / ")} の画像にしてください`
-      : !existsSync(path)
-        ? `アイコンの画像 ${comp.icon} がありません(データの JSON からの相対パスで書きます)`
-        : statSync(path).size > ICON_MAX
-          ? `アイコンの画像 ${comp.icon} が ${ICON_MAX / 1024}KB を超えています`
+      : !real
+        ? `アイコンの画像 ${icon} がありません(データの JSON からの相対パスで書きます)`
+        : statSync(real).size > ICON_MAX
+          ? `アイコンの画像 ${icon} が ${ICON_MAX / 1024}KB を超えています`
           : ""
     if (problem) {
-      warnings.push({ path: `components.${i}.icon`, message: `${problem}。種類のアイコンで描きます` })
+      warnings.push({ path: at, message: `${problem}。種類のアイコンで描きます` })
       delete comp.icon
-    } else comp.icon = `data:${type};base64,${readFileSync(path).toString("base64")}`
-  })
+    } else comp.icon = `data:${type};base64,${readFileSync(real!).toString("base64")}`
+  }
+}
+
+/**
+ * 文書の中にその場で書いた構成図の icon(画像のパス)は、HTML に埋め込めない(文書の文字のまま描くので、ビューアは画像を読めない)。
+ * 書いてあれば知らせる。service の公式アイコン・ロゴは埋め込むのでそちらを案内する
+ */
+function inlineIcons(spec: Spec, warnings: Validation["warnings"]) {
+  for (const b of allBlocks(parseDoc(spec.doc ?? ""))) {
+    if (b.type !== "arch" || b.inline === undefined) continue
+    const r = parseInlineArch(b.inline)
+    if ("error" in r) continue
+    for (const comp of r.spec.components)
+      if (comp.icon && !comp.icon.startsWith("data:"))
+        warnings.push({
+          path: `文書 ${b.line} 行目`,
+          message: `その場で書いた構成図の部品 ${comp.id} の icon(${comp.icon})は HTML に埋め込めません(公開した HTML やアーティファクトでは画像が出ません)。画像のアイコンを使うなら、部品をデータの JSON の components に書いて \`\`\`devview <id> で置くか、service を書いて devview icons のアイコンで描いてください`,
+        })
+  }
 }
 
 /* ---------- 実装レビューのコード ---------- */
@@ -174,8 +236,12 @@ function ignoreSpecs(files: string[]) {
     try {
       git("check-ignore", "-q", join(d, "x.json"))
       continue // 無視されている(終了コード0)
-    } catch {
-      /* 無視されていない */
+    } catch (e) {
+      // 1 は無視されていない。それ以外(128 など)は確かめられなかったので、ignore を書き換えずに知らせる
+      if ((e as { status?: number }).status !== 1) {
+        console.warn(`${c.yellow}注意${c.reset} ${d} が git に無視されているか確かめられませんでした。.devview/ を git に入れないよう、git check-ignore ${join(d, "x.json")} で確かめてください`)
+        continue
+      }
     }
     let f = ""
     try {
@@ -184,17 +250,30 @@ function ignoreSpecs(files: string[]) {
       /* 未設定なら git の既定の場所 */
     }
     f ||= join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "git", "ignore")
-    mkdirSync(dirname(f), { recursive: true })
-    appendFileSync(f, "\n.devview/\n")
-    console.log(`${c.dim}.devview/ を git のグローバルの ignore(${f})に足しました${c.reset}`)
+    // 書けなくても確かめは続ける(ignore は付け足しの手間を省くためで、検証そのものではない)
+    try {
+      mkdirSync(dirname(f), { recursive: true })
+      appendFileSync(f, "\n.devview/\n")
+      console.log(`${c.dim}.devview/ を git のグローバルの ignore(${f})に足しました${c.reset}`)
+    } catch (e) {
+      console.warn(`${c.yellow}注意${c.reset} .devview/ を git のグローバルの ignore(${f})に足せませんでした(${(e as Error).message})。文書を git に入れないよう、${f} に .devview/ の行を足してください`)
+    }
   }
 }
 
 /* ---------- check ---------- */
+/** 打ち間違えたパスを黙って飛ばすと、検証が通ったように見える。check と publish で同じ文言で知らせる */
+const notFound = (t: string, hint = "") => console.error(`${c.red}スペックが見つかりません:${c.reset} ${t}${hint}`)
+
+/** 1つのスペックの誤りと注意。check と publish で同じ形で出す */
+function report(v: Loaded, log: (s: string) => void) {
+  for (const e of v.errors) log(`  ${c.red}error${c.reset} ${c.dim}${e.path || "(root)"}${c.reset} ${e.message}`)
+  for (const w of v.warnings) log(`  ${c.yellow}warn${c.reset}  ${c.dim}${w.path}${c.reset} ${w.message}`)
+}
+
 function check(targets: string[]): number {
-  // 打ち間違えたパスを黙って飛ばすと、検証が通ったように見える
   const missing = targets.filter((t) => !specFiles(t).length)
-  for (const t of missing) console.error(`${c.red}スペックが見つかりません:${c.reset} ${t}`)
+  for (const t of missing) notFound(t)
   // 書き手は文書を書いた .devview/ の中でそのまま check しがち。既定の .devview はその1つ上から見る場所
   if (missing.length && basename(process.cwd()) === ".devview")
     console.error(`いまは .devview/ の中にいます。1つ上のフォルダ(${dirname(process.cwd())})で devview check を実行してください(ここでなら devview check . でも見られます)`)
@@ -215,8 +294,7 @@ function check(targets: string[]): number {
       bad++
       console.log(`${c.red}✗${c.reset} ${c.bold}${name}${c.reset}`)
     }
-    for (const e of v.errors) console.log(`  ${c.red}error${c.reset} ${c.dim}${e.path || "(root)"}${c.reset} ${e.message}`)
-    for (const w of v.warnings) console.log(`  ${c.yellow}warn${c.reset}  ${c.dim}${w.path}${c.reset} ${w.message}`)
+    report(v, console.log)
   }
   return bad ? 1 : 0
 }
@@ -224,17 +302,64 @@ function check(targets: string[]): number {
 /* ---------- serve ---------- */
 const MIME: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".json": "application/json", ".woff2": "font/woff2" }
 
-function serve(target: string, port: number) {
-  const dir = resolve(target)
-  mkdirSync(dir, { recursive: true })
+/**
+ * スペックのファイルが読む画像とアイコンのファイル(絶対パス)。画像やアイコンを保存・削除したとき、読み直す文書を選ぶのに使う。
+ * 読めないファイルは何も読まないものとする(そのファイル自身の保存で読み直す)
+ */
+function assetsOf(f: string): Set<string> {
+  const out = new Set<string>()
+  try {
+    const md = docFile(f)
+    if (existsSync(md)) for (const x of docImages(parseDoc(readFileSync(md, "utf8")))) out.add(resolve(dirname(md), x.path))
+    if (f.endsWith(".json")) {
+      const raw = JSON.parse(readFileSync(f, "utf8"))
+      const comps = [...(raw?.components ?? []), ...(raw?.views ?? []).flatMap((v: { components?: unknown[] }) => v?.components ?? [])]
+      for (const comp of comps) if (typeof comp?.icon === "string" && !comp.icon.startsWith("data:")) out.add(resolve(dirname(f), comp.icon))
+    }
+  } catch {
+    /* 読めないファイル */
+  }
+  return out
+}
+
+/** target を渡さなければ既定の .devview(なければ作る)。文書のファイルを渡すと、そのフォルダを開き、その文書を選んだ URL を出す */
+function serve(target: string | undefined, port: number): number | undefined {
+  let dir = resolve(target ?? ".devview")
+  let pick: string | undefined
+  if (!existsSync(dir)) {
+    // 打ち間違えたパスのフォルダを黙って作ると、空のビューアが開いて原因がわからない
+    if (target) {
+      console.error(`${c.red}フォルダが見つかりません:${c.reset} ${target}。文書(.devview/<id>.md)のあるフォルダか文書のファイルを渡してください(省くと .devview を開きます)`)
+      return 1
+    }
+    mkdirSync(dir, { recursive: true })
+  } else if (statSync(dir).isFile()) {
+    if (!isSpecFile(dir)) {
+      console.error(`${c.red}文書ではありません:${c.reset} ${target}。文書(.md)かデータ(.json)のファイルか、それらのあるフォルダを渡してください`)
+      return 1
+    }
+    // 同じ名前の .json があれば、それと組の文書として選ぶ
+    pick = dir.endsWith(".md") && existsSync(dir.replace(/\.md$/, ".json")) ? dir.replace(/\.md$/, ".json") : dir
+    dir = dirname(dir)
+  }
   const clients = new Set<ServerResponse>()
   // 同じ feature.id のファイルが複数あると片方が隠れるので、2つ目以降はファイル名で区別する
   // 編集の途中で読めなくなったファイルは、最後に読めたときの id と題名で返す。ファイル名に変わると、ビューアが別の文書と思って
   // 描き直し(スクロールの位置を失う)、切り替えのメニューにもファイル名が出る。serve を起動してから一度も読めていなければファイル名
   const lastGood = new Map<string, { id: string; title: string }>()
+  const known = (f: string) => lastGood.get(f) ?? { id: basename(f).replace(/\.(json|md)$/, ""), title: basename(f) }
   const named = (f: string, v: Validation) => {
     if (v.spec) lastGood.set(f, { id: v.spec.feature.id, title: v.spec.feature.title })
-    return lastGood.get(f) ?? { id: basename(f).replace(/\.(json|md)$/, ""), title: basename(f) }
+    return known(f)
+  }
+  /** 一覧の id(重なれば「id (ファイル名)」)とファイル。名前は最後に読めたときのものを使い、ここでは読まない */
+  const keys = () => {
+    const m = new Map<string, string>()
+    for (const f of specFiles(dir)) {
+      const { id } = known(f)
+      m.set(m.has(id) ? `${id} (${basename(f)})` : id, f)
+    }
+    return m
   }
   const byId = () => {
     const m = new Map<string, { v: Loaded; f: string; title: string }>()
@@ -245,6 +370,19 @@ function serve(target: string, port: number) {
     }
     return m
   }
+  /**
+   * 1つのスペックを返すときは、一覧を出したときの名前から先にファイルを引き、そのファイルだけを読む(全部の文書を読み直さない)。
+   * 読んだ後も同じ id に当たるときだけ使い、id が変わっていれば全部を読み直して引く
+   */
+  const one = (id: string) => {
+    const f = keys().get(id)
+    if (f) {
+      const v = load(f)
+      const { title } = named(f, v)
+      if (keys().get(id) === f) return { v, f, title }
+    }
+    return byId().get(id)
+  }
   const json = (res: ServerResponse, status: number, body: unknown) => {
     res.writeHead(status, { "content-type": "application/json; charset=utf-8" })
     res.end(JSON.stringify(body))
@@ -253,37 +391,47 @@ function serve(target: string, port: number) {
     for (const r of clients) r.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)
   }
 
-  let timer: NodeJS.Timeout | undefined
-  const reload = (spec: string) => {
-    const f = join(dir, spec)
-    if (!existsSync(f)) return
+  // スペックのファイルを読み直して知らせる。消えたファイルも知らせる(ビューアは通知で一覧から読み直すので、消えた文書は一覧から外れ、
+  // 開いていたなら最初の文書に移る)
+  const reload = (f: string) => {
+    if (!existsSync(f)) {
+      const { id } = known(f)
+      lastGood.delete(f)
+      return send("spec-updated", { id, file: basename(f) })
+    }
     const v = load(f)
-    send(v.ok ? "spec-updated" : "spec-invalid", { id: named(f, v).id, file: basename(spec) })
+    send(v.ok ? "spec-updated" : "spec-invalid", { id: named(f, v).id, file: basename(f) })
   }
-  // 画像は文書の下のフォルダにも置けるので、下のフォルダの保存も聞く
+  // 保存は続けて何度も来る(エディタの書き込みが複数回のイベントになる)ので、ファイルごとに少し待ってまとめる。
+  // 待ちをファイルごとに分けるのは、続けて別のファイルを保存したとき、先のファイルの通知を消さないため
+  const timers = new Map<string, NodeJS.Timeout>()
+  const later = (key: string, fn: () => void) => {
+    clearTimeout(timers.get(key))
+    timers.set(
+      key,
+      setTimeout(() => {
+        timers.delete(key)
+        fn()
+      }, 80),
+    )
+  }
+  // 画像・アイコンは文書の下のフォルダにも置けるので、下のフォルダの保存も聞く
   watch(dir, { recursive: true }, (_e, name) => {
     if (!name) return
-    // 画像を保存したときは、その画像を貼った文書を読み直す
-    if (IMAGE_TYPES[extname(name).toLowerCase()]) {
-      clearTimeout(timer)
-      timer = setTimeout(() => {
-        const changed = resolve(dir, name)
-        for (const f of specFiles(dir)) {
-          const md = docFile(f)
-          if (!existsSync(md)) continue
-          const doc = readFileSync(md, "utf8")
-          if (docImages(parseDoc(doc)).some((x) => resolve(dirname(md), x.path) === changed)) reload(basename(f))
-        }
-      }, 80)
-      return
+    const ext = extname(name).toLowerCase()
+    // 画像・アイコンを保存・削除したときは、それを貼った・使った文書を読み直す
+    if (IMAGE_TYPES[ext] || ICON_TYPES[ext]) {
+      const changed = resolve(dir, name)
+      return later(changed, () => {
+        for (const f of specFiles(dir)) if (assetsOf(f).has(changed)) reload(f)
+      })
     }
     // スペックはフォルダの直下だけ
     if (name.includes("/") || name.includes("\\")) return
     // 文書(.md)を保存したときは、同じ名前の .json があればそのスペックを読み直す
     const spec = name.endsWith(".md") && existsSync(join(dir, name.replace(/\.md$/, ".json"))) ? name.replace(/\.md$/, ".json") : name
     if (!isSpecFile(spec)) return
-    clearTimeout(timer)
-    timer = setTimeout(() => reload(spec), 80)
+    later(spec, () => reload(join(dir, spec)))
   })
 
   const server = createServer((req, res) => {
@@ -294,7 +442,15 @@ function serve(target: string, port: number) {
       else res.end()
     })
   })
+  const listening = () => (server.address() as AddressInfo).port
   const handle = async (req: IncomingMessage, res: ServerResponse) => {
+    // 別の名前のホストからの読み込みは断る。悪意のあるページが自分の名前を 127.0.0.1 に向け直すと(DNS rebinding)、
+    // ブラウザは同じオリジンとして /api の文書や参照先のコードを読ませてしまうため
+    const host = req.headers.host
+    if (host !== `127.0.0.1:${listening()}` && host !== `localhost:${listening()}`) {
+      res.writeHead(403, { "content-type": "text/plain; charset=utf-8" })
+      return res.end(`http://127.0.0.1:${listening()} から開いてください(ほかのホスト名からの読み込みは断ります)。`)
+    }
     const url = new URL(req.url ?? "/", "http://localhost")
     const m = url.pathname.match(/^\/api\/specs\/([^/]+)$/)
     if (url.pathname === "/api/specs") {
@@ -316,7 +472,7 @@ function serve(target: string, port: number) {
       } catch {
         return json(res, 400, { code: "bad_id" })
       }
-      const hit = byId().get(id)
+      const hit = one(id)
       if (!hit) return json(res, 404, { code: "spec_not_found" })
       if (req.method === "GET")
         return json(res, 200, {
@@ -344,17 +500,29 @@ function serve(target: string, port: number) {
   server.listen(port, "127.0.0.1", () => {
     console.log(`${c.green}devview${c.reset} ${dir}`)
     if (viewerIsStale()) console.warn(`  ${c.yellow}注意${c.reset} ${STALE}`)
-    console.log(`  ${c.bold}http://127.0.0.1:${port}${c.reset} をブラウザで開いてください`)
+    // --port 0 では OS が選んだ番号を出す。文書のファイルを渡されたら、その文書を選んだ URL にする
+    const doc = pick ? [...byId()].find(([, x]) => x.f === pick)?.[0] : undefined
+    console.log(`  ${c.bold}http://127.0.0.1:${listening()}/${doc ? `?doc=${encodeURIComponent(doc)}` : ""}${c.reset} をブラウザで開いてください`)
   })
 }
 
 /* ---------- publish ---------- */
-/** 複数のスペックを渡すと1つの HTML にまとめ、ビューアの上のバーで切り替えられるようにする */
+/** 複数のスペックを渡すと1つの HTML にまとめ、ビューアの上のバーで切り替えられるようにする。files は渡されたパスのまま(案内に使う) */
 async function publish(files: string[], out?: string, quiet = false): Promise<number> {
+  // ない・フォルダのパスは check と同じく見つからないと出す(フォルダのスペックを黙って読まない)
+  const missing = files.filter((f) => !existsSync(f) || !statSync(f).isFile())
+  for (const f of missing) notFound(f, existsSync(f) ? "(publish にはフォルダではなく、文書(.md)かデータ(.json)のファイルを渡してください)" : "")
+  if (missing.length) return 1
   const vs = files.map((f) => load(resolve(f)))
-  const bad = vs.filter((v) => !v.ok || !v.spec)
+  // 誤りも注意も check と同じ形で出す(注意を見ずに公開しないように)。出力の HTML のパスと混ざらないよう stderr に
+  const bad = files.filter((_, i) => !vs[i].ok || !vs[i].spec)
+  vs.forEach((v, i) => {
+    if (!v.errors.length && !v.warnings.length) return
+    console.error(`${v.ok ? `${c.yellow}注意${c.reset}` : `${c.red}✗${c.reset}`} ${files[i]}`)
+    report(v, console.error)
+  })
   if (bad.length) {
-    console.error(`${c.red}検証エラーがあるため公開できません。${c.reset} devview check ${bad.map((v) => basename(v.file)).join(" ")} で確認してください。`)
+    console.error(`${c.red}検証エラーがあるため公開できません。${c.reset}上の error を直し、devview check ${bad.join(" ")} で確かめてください。`)
     return 1
   }
   // ビューアはスペックを feature.id で切り替えるので、同じ id が2つあると片方を開けない
@@ -381,38 +549,62 @@ async function publish(files: string[], out?: string, quiet = false): Promise<nu
   const html = readFileSync(tpl, "utf8").replace(/<script type="application\/json" id="spec">[\s\S]*?<\/script>/, () => `<script type="application/json" id="spec">${data}</script>`)
   // 既定のファイル名は id から作る。区切りや .. を含む id でも、今のフォルダの外やない場所に書かない
   const dest = resolve(out ?? `${entries[0].spec.feature.id.replace(/[\\/:*?"<>|]|\.\./g, "_")}.html`)
-  mkdirSync(dirname(dest), { recursive: true })
-  writeFileSync(dest, html)
-  if (!quiet) console.log(`${c.green}✓${c.reset} ${dest} (${(html.length / 1024).toFixed(0)} KB)`)
+  if (!writeOut(dest, html, (s) => console.error(`${c.red}${s}${c.reset}`))) return 1
+  // 大きさはファイルの大きさ(バイト)で出す。文字数で数えると日本語の多い文書で小さく出る
+  if (!quiet) console.log(`${c.green}✓${c.reset} ${dest} (${(Buffer.byteLength(html) / 1024).toFixed(0)} KB)`)
   return 0
 }
 
 /* ---------- image ---------- */
 /** 文書の図を PNG にする。一時フォルダに公開した HTML を手元の Chrome で開き、ビューアと同じ作り方で書き出す */
 async function images(file: string, o: Omit<Parameters<typeof image>[2], "log" | "warn">): Promise<number> {
+  const warn = (s: string) => console.error(`${c.red}${s}${c.reset}`)
   const tmp = mkdtempSync(join(tmpdir(), "devview-image-"))
+  const clean = () => rmSync(tmp, { recursive: true, force: true })
+  // Ctrl-C・kill で止めても一時フォルダを残さない(finally は走らない)。Chrome は playwright が終わりに閉じる
+  const stop = (signal: NodeJS.Signals) => {
+    clean()
+    process.exit(signal === "SIGINT" ? 130 : 143)
+  }
+  process.once("SIGINT", stop)
+  process.once("SIGTERM", stop)
   try {
     const html = join(tmp, "doc.html")
     const code = await publish([file], html, true)
     if (code) return code
     const doc = load(resolve(file)).spec!.feature.id.replace(/[\\/:*?"<>|]|\.\./g, "_")
-    return await image(html, doc, { ...o, log: (s) => console.log(`${c.green}✓${c.reset} ${s}`), warn: (s) => console.error(`${c.red}${s}${c.reset}`) })
+    return await image(html, doc, { ...o, log: (s) => console.log(`${c.green}✓${c.reset} ${s}`), warn })
+  } catch (e) {
+    // 時間切れも思いがけない失敗も、スタックトレースではなく1行で出す
+    const why = (e as Error).name === "TimeoutError" ? "文書と図の描画が時間内に終わりませんでした" : (e as Error).message.split("\n")[0]
+    warn(`図を書き出せませんでした(${why})。devview serve で文書を開き、図が描けるか確かめてください`)
+    return 1
   } finally {
-    rmSync(tmp, { recursive: true, force: true })
+    process.off("SIGINT", stop)
+    process.off("SIGTERM", stop)
+    clean()
   }
 }
 
 /* ---------- main ---------- */
 const [cmd, ...args] = process.argv.slice(2)
-const flag = (name: string) => {
+/** 値を取る引数(-o out など)。値がない・次が別の引数(- で始まる)なら、黙って既定値にせず止める */
+const flag = (name: string, example: string) => {
   const i = args.indexOf(name)
-  return i >= 0 ? args.splice(i, 2)[1] : undefined
+  if (i < 0) return undefined
+  const v = args[i + 1]
+  if (v === undefined || v.startsWith("-")) {
+    console.error(`${c.red}${name} の後ろに値がありません。${c.reset}${name} ${example} のように書いてください。`)
+    process.exit(1)
+  }
+  args.splice(i, 2)
+  return v
 }
 const VERSION: string = JSON.parse(readFileSync(resolve(here, "../package.json"), "utf8")).version
 const help = `devview <command>
 
   check [dir|file...]      スペックを検証する(既定: .devview)
-  serve [dir] [--port n]   ビューアをローカルで開く(既定: .devview, 4173)
+  serve [dir|file] [--port n]  ビューアをローカルで開く(既定: .devview, 4173。文書のファイルならその文書を開く)
   publish <file...> [-o out]  スペック埋め込みの単一 HTML を書き出す(複数なら切り替えられる)
   image <file> <ID|題|見出し> [-o out.png] [--dark] [--orient auto|down|right]
                            文書の図を PNG に書き出す(PR に貼る用。等倍の2倍、背景・見出し付き)。
@@ -423,7 +615,8 @@ const help = `devview <command>
   icons [--accept azure]   クラウドの公式アイコンを各社の配布元から、公式のないサービスのロゴを
                            Iconify のアイコン集(npm)から取得する(service から自動で出る)。
                            配布ページで同意を求める提供元は、規約を読んで同意したときだけ --accept で取る
-  --version                版を出す`
+  -v, --version            版を出す
+  -h, --help               この説明を出す`
 
 switch (cmd) {
   case "--version":
@@ -433,16 +626,17 @@ switch (cmd) {
   case "check":
     process.exit(check(args.length ? args : [".devview"]))
   case "serve": {
-    const port = Number(flag("--port") ?? 4173)
+    const port = Number(flag("--port", "4173") ?? 4173)
     if (!Number.isInteger(port) || port < 0 || port > 65535) {
       console.error(`${c.red}--port には 0〜65535 の数を指定してください。${c.reset}`)
       process.exit(1)
     }
-    serve(args[0] ?? ".devview", port)
+    const code = serve(args[0], port)
+    if (code) process.exit(code)
     break
   }
   case "publish": {
-    const out = flag("-o")
+    const out = flag("-o", ".devview/<id>.html")
     if (!args[0]) {
       console.error(help)
       process.exit(1)
@@ -450,12 +644,12 @@ switch (cmd) {
     process.exit(await publish(args, out))
   }
   case "image": {
-    const out = flag("-o")
+    const out = flag("-o", "out.png")
     const pick = (name: string) => {
       const i = args.indexOf(name)
       return i >= 0 ? (args.splice(i, 1), true) : false
     }
-    const orient = flag("--orient") ?? "auto"
+    const orient = flag("--orient", "down") ?? "auto"
     const all = pick("--all")
     const dark = pick("--dark")
     if (!isOrient(orient)) {
@@ -469,8 +663,13 @@ switch (cmd) {
     process.exit(await images(args[0], { target: args[1], out, all, dark, orient }))
   }
   case "icons":
-    process.exit(await downloadIcons((flag("--accept") ?? "").split(",").filter(Boolean), console.log, (s) => console.warn(`${c.yellow}${s}${c.reset}`)))
-  default:
+    process.exit(await downloadIcons((flag("--accept", "azure") ?? "").split(",").filter(Boolean), console.log, (s) => console.warn(`${c.yellow}${s}${c.reset}`)))
+  case "--help":
+  case "-h":
+  case undefined:
     console.log(help)
-    process.exit(cmd ? 1 : 0)
+    process.exit(0)
+  default:
+    console.error(`${c.red}${cmd} というコマンドはありません。${c.reset}\n\n${help}`)
+    process.exit(1)
 }

@@ -1,7 +1,7 @@
-import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { dirname, join, resolve } from "node:path"
-import { pathToFileURL } from "node:url"
+import { fileURLToPath, pathToFileURL } from "node:url"
 
 /**
  * devview image: 文書の図を PNG に書き出す(エージェントが PR に貼る用)。
@@ -9,6 +9,22 @@ import { pathToFileURL } from "node:url"
  * 作り方を CLI 用に別に持たないのは、画面で保存した画像と CLI で書き出した画像を同じにするため
  */
 export type ImageOpts = { target?: string; out?: string; all: boolean; dark: boolean; orient: Orient; log: (s: string) => void; warn: (s: string) => void }
+
+/** 書き出す先のファイルを書く。フォルダを指す・途中にファイルがあるなど書けないときは、直し方を出して false */
+export function writeOut(dest: string, data: string | Buffer, warn: (s: string) => void, ext = ".html"): boolean {
+  if (existsSync(dest) && statSync(dest).isDirectory()) {
+    warn(`書き出す先 ${dest} はフォルダです。-o にはファイルの名前(例: ${join(dest, `out${ext}`)})を指定してください`)
+    return false
+  }
+  try {
+    mkdirSync(dirname(dest), { recursive: true })
+    writeFileSync(dest, data)
+    return true
+  } catch (e) {
+    warn(`${dest} に書き出せません(${(e as Error).message.split("\n")[0]})。-o の行き先の途中にファイルがないか、書き込めるフォルダか確かめてください`)
+    return false
+  }
+}
 
 /** 図の向き。auto は本文の縮図と同じ組み方(中身の縦横の比が 0.75 以上で 16:10 に最も大きく収まるもの)、down は本文と同じ縦に流す配置、right は横に流す配置(ビューアの CaptureOrient と同じ) */
 export type Orient = "auto" | "down" | "right"
@@ -34,13 +50,16 @@ function chromes(): { channel?: string; executablePath?: string }[] {
 
 const NO_CHROME = "Chrome を起動できません。Google Chrome をインストールするか、DEVVIEW_CHROME に Chrome(Chromium)の実行ファイルのパスを入れてください。"
 
+/** devview のリポジトリ。別のリポジトリから呼ばれても直す場所がわかるよう、案内に入れる */
+const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "../../..")
+
 /** html: publish で書き出した HTML。doc: ファイル名の頭に付ける文書の id */
 export async function image(html: string, doc: string, o: ImageOpts): Promise<number> {
   let chromium: typeof import("playwright-core").chromium
   try {
     ;({ chromium } = await import("playwright-core"))
   } catch {
-    o.warn(`playwright-core が入っていません。devview のリポジトリで pnpm install を実行してください。`)
+    o.warn(`playwright-core が入っていません。devview のリポジトリ(${REPO})で pnpm install を実行してください。`)
     return 1
   }
   let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined
@@ -55,6 +74,7 @@ export async function image(html: string, doc: string, o: ImageOpts): Promise<nu
   try {
     const ctx = await browser.newContext({ viewport: VIEWPORT, colorScheme: o.dark ? "dark" : "light", reducedMotion: "reduce" })
     const page = await ctx.newPage()
+    // 待ちの時間切れ(TimeoutError)は、呼び出し元(index.ts の images)が文にする
     await page.goto(pathToFileURL(html).href)
     await page.locator("main article").first().waitFor({ timeout: 15000 })
     // 図の配置(構成図・ER図などは配置を非同期に計算する)とフォントの読み込みが済むまで待つ
@@ -78,19 +98,27 @@ export async function image(html: string, doc: string, o: ImageOpts): Promise<nu
       return 1
     }
     const dir = o.all ? resolve(o.out ?? `${doc}-images`) : undefined
+    if (dir && existsSync(dir) && !statSync(dir).isDirectory()) {
+      o.warn(`書き出す先 ${dir} はファイルです。--all の -o には図を入れるフォルダを指定してください`)
+      return 1
+    }
+    // --all は1枚の失敗で止めず、全部を試してから書き出せなかった図をまとめて出す
+    const failed: string[] = []
     for (const { p, i } of picks) {
       const dest = dir ? join(dir, `${p.name}.png`) : resolve(o.out ?? `${p.name}.png`)
       const png = await (page.evaluate(`window.__devviewCapture.png(${i}, "${o.orient}")`) as Promise<string>).catch((e: Error) => {
         o.warn(`${p.name}: ${e.message.split("\n")[0]}`)
         return undefined
       })
-      if (!png) return 1
-      mkdirSync(dirname(dest), { recursive: true })
-      const buf = Buffer.from(png, "base64")
-      writeFileSync(dest, buf)
+      const buf = png ? Buffer.from(png, "base64") : undefined
+      if (!buf || !writeOut(dest, buf, o.warn, ".png")) {
+        failed.push(p.name)
+        continue
+      }
       o.log(`${dest} (${buf.readUInt32BE(16)}×${buf.readUInt32BE(20)})`)
     }
-    return 0
+    if (failed.length && o.all) o.warn(`書き出せなかった図(${failed.length} / ${picks.length}): ${failed.join(" ")}`)
+    return failed.length ? 1 : 0
   } finally {
     await browser.close()
   }

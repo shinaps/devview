@@ -196,12 +196,14 @@ const cached = (key: string) => join(iconCache(), `${key}.svg`)
 const cachedLibrary = (key: string) => join(iconCache(), "iconify", `${key}.svg`)
 
 /**
- * 文書で使っている service(データの部品・ゾーンと、文書の中にその場で書いた構成図の分)。
+ * 文書で使っている service(データの部品・ゾーン・段階に添付する図の部品と、文書の中にその場で書いた構成図の分)。
  * 自分の icon(埋め込み済みの data URL)で描く部品の分は入れない(HTML に使わない画像を入れない)
  */
 function usedServices(spec: Spec): Set<string> {
   const specs = [spec, ...parseDoc(spec.doc ?? "").flatMap((b) => (b.type === "arch" && b.inline ? [parseInlineArch(b.inline)] : [])).flatMap((r) => ("spec" in r ? [r.spec] : []))]
-  return new Set(specs.flatMap((s) => [...s.components.map((c) => (c.icon?.startsWith("data:") ? undefined : c.service)), ...s.zones.map(zoneService)]).filter((k): k is string => !!k))
+  // 段階に添付する図(views)の部品も、図として描くので数える
+  const comps = (s: Spec) => [...s.components, ...s.views.flatMap((v) => v.components ?? [])]
+  return new Set(specs.flatMap((s) => [...comps(s).map((c) => (c.icon?.startsWith("data:") ? undefined : c.service)), ...s.zones.map(zoneService)]).filter((k): k is string => !!k))
 }
 
 /** 文書で使っていて、キャッシュにあるアイコン(公式、なければアイコン集)を data URL で。HTML には使ったものだけを入れる */
@@ -247,11 +249,31 @@ function readZip(buf: Buffer): { name: string; read: () => Buffer }[] {
   return out
 }
 
+/**
+ * 時間の上限を付けて取得する。配布元が応答しないまま止まると、devview icons(インストールの後に利用者が流す)が終わらないため。
+ * 時間切れは、何をどうすればよいかの文にする
+ */
+async function fetchWithin<T>(url: string, ms: number, read: (r: Response) => Promise<T>): Promise<T> {
+  try {
+    // 上限は中身を読み終えるまでに掛かる(遅い配布元で本文の受け取りが止まっても終わる)
+    const res = await fetch(url, { signal: AbortSignal.timeout(ms) })
+    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    return await read(res)
+  } catch (e) {
+    if ((e as Error).name === "TimeoutError") throw new Error(`${url} が ${ms / 1000} 秒で応答しませんでした。ネットワークを確かめて devview icons をやり直してください`)
+    throw e
+  }
+}
+
+/** 規約などのページ・レジストリの情報と、配布物(zip・tarball。数十 MB になる)の上限 */
+const PAGE_MS = 30_000
+const FILE_MS = 180_000
+
 /** 規約のページから今の配布 zip のリンクを探す。見つからなければ既知の URL */
 async function zipUrl(s: Source): Promise<string> {
   if (!s.find) return s.zip
   try {
-    const page = await fetch(s.terms).then((r) => (r.ok ? r.text() : ""))
+    const page = await fetchWithin(s.terms, PAGE_MS, (r) => r.text())
     return s.find.exec(page)?.[0] ?? s.zip
   } catch {
     return s.zip
@@ -266,9 +288,7 @@ async function zipOf(id: string, s: Source): Promise<{ url: string; buf: Buffer 
   const local = process.env.DEVVIEW_ICON_ZIPS
   if (local) return { url: join(local, `${id}.zip`), buf: readFileSync(join(local, `${id}.zip`)) }
   const url = await zipUrl(s)
-  const res = await fetch(url)
-  if (!res.ok) throw new Error(`HTTP ${res.status}`)
-  return { url, buf: Buffer.from(await res.arrayBuffer()) }
+  return { url, buf: Buffer.from(await fetchWithin(url, FILE_MS, (r) => r.arrayBuffer())) }
 }
 
 /** tar.gz の中の、名前の合うファイルの中身。ふつうのファイル(種類 0)だけを見る(依存を足さないため) */
@@ -294,12 +314,9 @@ function readTgz(buf: Buffer, want: string[]): Map<string, Buffer> {
 async function tarballOf(name: Collection): Promise<Buffer> {
   const local = process.env.DEVVIEW_ICON_ZIPS
   if (local) return readFileSync(join(local, `${name}.tgz`))
-  const meta = await fetch(`https://registry.npmjs.org/@iconify-json/${name}/latest`)
-  if (!meta.ok) throw new Error(`HTTP ${meta.status}`)
-  const dist = ((await meta.json()) as { dist: { tarball: string; integrity: string } }).dist
-  const res = await fetch(dist.tarball)
-  if (!res.ok) throw new Error(`HTTP ${res.status}`)
-  const buf = Buffer.from(await res.arrayBuffer())
+  const meta = await fetchWithin(`https://registry.npmjs.org/@iconify-json/${name}/latest`, PAGE_MS, (r) => r.json() as Promise<{ dist: { tarball: string; integrity: string } }>)
+  const dist = meta.dist
+  const buf = Buffer.from(await fetchWithin(dist.tarball, FILE_MS, (r) => r.arrayBuffer()))
   const [algo, digest] = dist.integrity.split("-")
   if (createHash(algo).update(buf).digest("base64") !== digest) throw new Error("配布物の integrity が合いません")
   return buf

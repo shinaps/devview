@@ -5,7 +5,7 @@
 人間は文書を上から読みます。部品は詳しい中身を最初から全部出すので、文書だけで全部わかります。指摘はビューアには持たず、ホストのコメント機能(claude.ai のアーティファクトのコメントなど)かチャットで伝えます。
 文書は見せたら捨てる使い捨てで、git には入れません。
 
-> 開発中(v0.1)。
+> 開発中。版ごとの変更は `CHANGELOG.md` にあります(`devview --version` で入っている版がわかります)。
 
 ## 使い方
 
@@ -16,7 +16,7 @@ pnpm check                       # .devview のスペックを検証
 pnpm serve                       # http://127.0.0.1:4173 で表示(保存すると自動更新)
 pnpm example                     # 同梱サンプル(このツール自身の設計)を表示
 node packages/cli/bin/devview.js publish .devview/<id>.md -o out.html
-node packages/cli/bin/devview.js image .devview/<id>.md <要素の ID か見出し> -o out.png  # 図を PNG に(PR に貼る用。--all・--dark)
+node packages/cli/bin/devview.js image .devview/<id>.md <要素の ID か図の題か見出し> -o out.png  # 図を PNG に(PR に貼る用。--all・--dark)
 ```
 
 開発時は `pnpm dev` でビューアを Vite で起動できます(同梱のサンプルスペックを表示)。
@@ -53,7 +53,7 @@ node packages/cli/bin/devview.js image .devview/<id>.md <要素の ID か見出�
    - 別のディレクトリから `devview check` が通ることを確かめる。
    - 入れた版(`devview --version`)を表示する。版ごとの変更は `CHANGELOG.md` にある。
 
-   置き場所を変えるときは `DEVVIEW_HOME`、リンクの置き場所を変えるときは `DEVVIEW_BIN_DIR`・`DEVVIEW_SKILLS_DIR` を指定します。既定と別の場所なら、シェルの設定にも `DEVVIEW_HOME` を入れます(スキルは CLI が PATH にないとき `DEVVIEW_HOME` を使います)。Codex など別のエージェントでは、`SKILL.md` をそのツールのスキル(またはプロンプト)の置き場所にコピーします。
+   置き場所を変えるときは `DEVVIEW_HOME`、リンクの置き場所を変えるときは `DEVVIEW_BIN_DIR`・`DEVVIEW_SKILLS_DIR` を指定します。既定と別の場所なら、シェルの設定にも `DEVVIEW_HOME` を入れます(スキルは CLI が PATH にないとき `DEVVIEW_HOME` を使います)。Codex など別のエージェントでは、スキルのフォルダごと(`SKILL.md` は同じフォルダの手引き `devview.md` を読むので、`SKILL.md` だけでは足りません)そのツールのスキルの置き場所にリンクします: `ln -s "${DEVVIEW_HOME:-$HOME/shinaps/devview-project/devview}/.claude/skills/devview" <スキルの置き場所>/devview`。リンクなので、更新の手順でそちらも最新になります。
 
 3. 確かめる。git の入った作業用リポジトリで、新しいセッションから `/devview ボタンを押すと挨拶を返す API を足す設計を起こして` のような小さな依頼を出し、`.devview/<id>.md` と `.devview/<id>.html` ができて開かれることを見ます。
 
@@ -64,7 +64,7 @@ node packages/cli/bin/devview.js image .devview/<id>.md <要素の ID か見出�
 アンインストール:
 
 ```sh
-rm ~/.local/bin/devview             # リンクだけを消す(pnpm link の場合は pnpm rm --global devview)
+rm ~/.local/bin/devview             # リンクだけを消す
 rm ~/.claude/skills/devview   # リンクだけを消す
 ```
 
@@ -81,7 +81,7 @@ pnpm catalog -o devview-catalog.html
 | パッケージ | 役割 |
 | --- | --- |
 | `packages/schema` | データの Zod スキーマ、文書の読み方と参照チェック |
-| `packages/cli` | `check` / `serve` / `publish` / `image` |
+| `packages/cli` | `check` / `serve` / `publish` / `image` / `icons` |
 | `packages/viewer` | React + shadcn/ui(Base UI)+ Tailwind CSS v4 + React Flow(ELK で自動配置)+ lucide-react のビューア |
 | `examples` | サンプル(文書とデータ) |
 | `catalog` | 部品カタログの文書 |
