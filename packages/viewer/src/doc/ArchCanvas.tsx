@@ -1361,6 +1361,24 @@ async function layoutDir(spec: Spec, sizes: Sizes, dir: Dir, plan: Plan, split =
  * fold: ハブへまとめた線の札を箱に出すか。手順図(線をまとめない)では出さない(線と札が二重になる)。
  * 実装レビューの照合の印も、構成図(fold)だけに出す。手順図では手順を読むのに使わず、ガントの「済み」と同じ緑のチェックに読める
  */
+/**
+ * 配置の結果を、同じデータ(spec の同じもの)と同じ手順・並び(key)なら使い回す。添付の図のモーダルや縮図の吹き出しは開くたびに図を描き直すが、
+ * ELK の配置は重く、開くたびに待たされる(データが同じなら結果も同じ)。データが変われば spec が別のものになり、古い結果は WeakMap ごと消える
+ */
+const laidCache = new WeakMap<Spec, Map<string, ReturnType<typeof layout>>>()
+function layoutOnce(spec: Spec, loops: Loops, plan: Plan, fold: boolean, key: string) {
+  const bySpec = laidCache.get(spec) ?? new Map<string, ReturnType<typeof layout>>()
+  laidCache.set(spec, bySpec)
+  let p = bySpec.get(key)
+  if (!p) {
+    p = layout(spec, loops, plan, fold)
+    bySpec.set(key, p)
+    // 失敗した配置は覚えない(次に描くときにやり直す)
+    p.catch(() => bySpec.delete(key))
+  }
+  return p
+}
+
 async function layout(spec: Spec, loops: Loops, plan: Plan, fold = true) {
   // ラベルの幅を実際のフォントで測るため、フォントの読み込みを待つ
   await document.fonts?.ready
@@ -2124,14 +2142,14 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
 
   useEffect(() => {
     let alive = true
-    layout(spec, loops, plan, fold).then(
+    layoutOnce(spec, loops, plan, fold, `${fold}|${planKey}|${loopKey}`).then(
       (l) => alive && setAll(l),
       (e) => console.warn("構成図の配置に失敗しました", e),
     )
     return () => {
       alive = false
     }
-  }, [spec, loops, plan, fold])
+  }, [spec, loops, plan, fold, planKey, loopKey])
 
   /** 図の全体を枠に入れる(「全体を表示」のボタン)。等倍より大きくはしない */
   const fit = useCallback((duration = 0) => {

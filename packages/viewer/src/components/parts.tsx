@@ -19,7 +19,7 @@ import { CHANGE_LABEL, codeKey, codeText, columnTable, KIND, REVIEW_LABEL, type 
 import { useSpecData, useUI } from "../lib/store"
 import { ToolToggle } from "./PartTools"
 import { Prose } from "./Markdown"
-import { chipSequence, LINK_MARK, openView } from "./ViewModal"
+import { chipSequence, LINK_MARK, openView, ViewPeek } from "./ViewModal"
 
 const KIND_ICON: Record<ComponentKind, LucideIcon> = {
   client: Monitor,
@@ -1205,21 +1205,36 @@ export function RefChip({ id, inline, wrap }: { id: string; inline?: boolean; wr
   const { go } = useUI()
   const ref = model.refs.get(id)
   const table = columnTable(model, id)
+  const self = useRef<HTMLButtonElement>(null)
   // 図(view)のチップは、その図へ移るのではなく全画面のモーダルで開く(図は文書に置かず、段階に添付して見せるもののため)。表の行・タイムラインの行に段階の図を添えるのにも使う
-  if (ref?.kind === "view")
+  if (ref?.kind === "view") {
+    const open = () => openView(id, self.current ? chipSequence(self.current) : undefined)
     return (
-      <button
-        type="button"
-        data-view-chip={id}
-        data-copy={id}
-        title={`${ref.title}を開く`}
-        className={cn(inline ? inlineChipClass : chipClass, "cursor-pointer gap-1 border-primary-ring bg-primary-soft font-sans font-semibold text-primary hover:border-primary hover:text-primary", !inline && "items-center", wrap && "text-left whitespace-normal")}
-        onClick={(e) => openView(id, chipSequence(e.currentTarget))}
+      // 指を置いて待つと、その図の縮図を吹き出しで出す(ViewPeek)。吹き出しを出している間は墨の地にして、どのチップの図かを示す
+      // (チップはふだんから淡い地を持つので、淡い地を足しても変わらない)
+      <ViewPeek
+        id={id}
+        open={open}
+        render={
+          <button
+            ref={self}
+            type="button"
+            data-view-chip={id}
+            data-copy={id}
+            className={cn(
+              inline ? inlineChipClass : chipClass,
+              "cursor-pointer gap-1 border-primary-ring bg-primary-soft font-sans font-semibold text-primary hover:border-primary hover:text-primary data-popup-open:border-primary data-popup-open:bg-primary data-popup-open:text-primary-foreground",
+              !inline && "items-center",
+              wrap && "text-left whitespace-normal",
+            )}
+          />
+        }
       >
         <Layers strokeWidth={2.25} aria-hidden="true" className={cn("flex-none", inline ? "size-[1em] self-center" : "size-3.5")} />
         {ref.title}
-      </button>
+      </ViewPeek>
     )
+  }
   if (inline) {
     if (!ref && !table)
       return (

@@ -7220,6 +7220,136 @@ const checkPlayAttach = async (page, fail) => {
   await until(async () => (await page.locator("[data-overlay]").count()) === 0)
 }
 
+// 段階の図の縮図の吹き出し(scripts/fixtures/staged-er): 図のチップ・印に指を置いて待つと、その図の題と縮図が吹き出しで出る。
+// 置いてすぐは出ない・元のチップに地の色が付く・矢印がチップを指す・画面からはみ出さない・影がない・指を外す/Esc/スクロールで閉じる・
+// 吹き出しの上に指を移しても閉じない・中を押すと全画面で開く(表のチップの順に前後へ移れる)・モーダルを閉じてフォーカスが戻っても出ない・タッチでは出ない
+const checkViewPeek = async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" })
+  const page = await ctx.newPage()
+  const fail = (m) => failures.push(`[view-peek] ${m}`)
+  await page.goto(base + "staged-er.html")
+  const peek = page.locator("[data-view-peek]")
+  const shown = (id) => until(async () => (await peek.getAttribute("data-view-peek", { timeout: 100 }).catch(() => null)) === id && (await peek.locator("[data-thumb]").count()) > 0, 4000)
+  const gone = () => until(async () => (await peek.count()) === 0)
+  // 指を、チップも吹き出しもない所(本文の上の余白)へ外す
+  const away = () => page.mouse.move(4, 4)
+  const chip = page.locator('main table [data-view-chip="V-2"]').first()
+  if (!(await chip.waitFor({ timeout: 10000 }).then(() => true, () => false))) {
+    fail("表に段階の図のチップがない")
+    return ctx.close()
+  }
+  await chip.evaluate((c) => c.scrollIntoView({ block: "center" }))
+  await settled(page)
+  const bgBefore = await chip.evaluate((c) => getComputedStyle(c).backgroundColor)
+  await chip.hover()
+  if (await until(async () => (await peek.count()) > 0, 200)) fail("チップに指を置いてすぐ(200ms)に吹き出しが出る(通り過ぎる指でも出てしまう)")
+  if (!(await shown("V-2"))) {
+    fail("段階の図のチップに指を置いて待っても、その図の縮図の吹き出しが出ない")
+    return ctx.close()
+  }
+  // 配置が止まってから測る(縮図の大きさが決まると吹き出しの位置が変わる)
+  await still(() => peek.evaluate((p) => [p.getBoundingClientRect().top, p.getBoundingClientRect().height]))
+  const m = await page.evaluate(() => {
+    const p = document.querySelector("[data-view-peek]")
+    const a = document.querySelector("[data-slot=hover-card-arrow]")
+    const c = document.querySelector('main table [data-view-chip="V-2"][data-popup-open]')
+    const r = (e) => e.getBoundingClientRect()
+    const shadowed = [p, a, ...p.querySelectorAll("*")].filter((e) => {
+      const s = getComputedStyle(e)
+      const box = s.boxShadow.split(/,(?![^(]*\))/).some((x) => {
+        const m = x.replace(/^.*\)\s*/, "").match(/^(-?[\d.]+)px (-?[\d.]+)px ([\d.]+)px/)
+        return m && !/rgba\(.*, 0\)/.test(x) && (+m[1] !== 0 || +m[2] !== 0 || +m[3] !== 0)
+      })
+      return box || s.filter.includes("drop-shadow") || s.backgroundImage.includes("gradient")
+    })
+    const P = r(p)
+    const top = document.elementFromPoint(P.left + P.width / 2, P.top + P.height / 2)
+    return {
+      title: p.querySelector("[data-peek-title]")?.textContent ?? "",
+      chip: c && { left: r(c).left, right: r(c).right, top: r(c).top, bottom: r(c).bottom, bg: getComputedStyle(c).backgroundColor },
+      arrow: a && { x: r(a).left + r(a).width / 2, y: r(a).top + r(a).height / 2 },
+      popup: { left: P.left, right: P.right, top: P.top, bottom: P.bottom },
+      vw: innerWidth,
+      vh: innerHeight,
+      onTop: p.contains(top),
+      shadowed: shadowed.map((e) => `${e.tagName.toLowerCase()}.${String(e.className).split(" ").slice(0, 2).join(".")}`),
+    }
+  })
+  if (!m.title.includes("段階2")) fail(`吹き出しに図の題が出ない(${m.title || "なし"})`)
+  if (!m.chip) fail("吹き出しを出している間、元のチップに開いている印(data-popup-open)が付かない")
+  else {
+    if (m.chip.bg === bgBefore) fail(`吹き出しを出している間も、元のチップの地の色が変わらない(どのチップの吹き出しか分からない。${m.chip.bg})`)
+    if (!m.arrow) fail("吹き出しに、チップを指す矢印がない")
+    else {
+      if (m.arrow.x < m.chip.left || m.arrow.x > m.chip.right) fail(`吹き出しの矢印がチップを指さない(矢印 ${Math.round(m.arrow.x)}・チップ ${Math.round(m.chip.left)}〜${Math.round(m.chip.right)})`)
+      const below = m.popup.top >= m.chip.bottom
+      const between = below ? m.arrow.y >= m.chip.bottom - 1 && m.arrow.y <= m.popup.top + 1 : m.arrow.y <= m.chip.top + 1 && m.arrow.y >= m.popup.bottom - 1
+      if (!between) fail(`吹き出しの矢印が、チップと吹き出しの間にない(矢印 y ${Math.round(m.arrow.y)}・チップ ${Math.round(m.chip.top)}〜${Math.round(m.chip.bottom)}・吹き出し ${Math.round(m.popup.top)}〜${Math.round(m.popup.bottom)})`)
+    }
+  }
+  if (m.popup.left < 0 || m.popup.top < 0 || m.popup.right > m.vw || m.popup.bottom > m.vh) fail(`吹き出しが画面からはみ出す(${["left", "top", "right", "bottom"].map((k) => Math.round(m.popup[k])).join(" ")})`)
+  if (!m.onTop) fail("吹き出しの上に別のものが重なる")
+  if (m.shadowed.length) fail(`吹き出しに影かグラデーションがある(${m.shadowed.slice(0, 4).join(" / ")})`)
+  // 吹き出しの上に指を移しても閉じない
+  await page.mouse.move((m.popup.left + m.popup.right) / 2, (m.popup.top + m.popup.bottom) / 2, { steps: 8 })
+  if (await until(async () => (await peek.count()) === 0, 600)) fail("吹き出しの上に指を移すと閉じる")
+  // 指を外すと閉じる
+  await away()
+  if (!(await gone())) fail("指を外しても吹き出しが閉じない")
+  // Esc で閉じる
+  await chip.hover()
+  if (await shown("V-2")) {
+    await page.keyboard.press("Escape")
+    if (!(await gone())) fail("Esc で吹き出しが閉じない")
+  }
+  // スクロールで閉じる
+  await away()
+  await gone()
+  await chip.hover()
+  if (await shown("V-2")) {
+    // 表は文書の終わりの近くにあり、下へは送れないことがあるので上へ送る
+    await page.mouse.wheel(0, -60)
+    if (!(await gone())) fail("スクロールしても吹き出しが閉じない")
+  }
+  // 中を押すと全画面で開き、表のチップの順に前後へ移れる。吹き出しは閉じる
+  await away()
+  await gone()
+  await chip.evaluate((c) => c.scrollIntoView({ block: "center" }))
+  await chip.hover()
+  const modal = page.locator("[data-view-modal]")
+  if (await shown("V-2")) {
+    await peek.click()
+    if (!(await until(async () => (await modal.getAttribute("data-view-modal").catch(() => null)) === "V-2"))) fail("吹き出しの中を押しても、その図の全画面が開かない")
+    else if (!(await modal.textContent()).includes("2 / 3")) fail("吹き出しから開いた図の前後の並びが、表の段階の順にならない")
+    if (!(await gone())) fail("吹き出しの中を押して全画面を開いても、吹き出しが残る")
+    // 閉じるとフォーカスはチップに戻るが、吹き出しは出さない(次の Esc が吹き出しを閉じるのに使われないように)
+    await away()
+    await page.keyboard.press("Escape")
+    await until(async () => (await modal.count()) === 0)
+    if (await until(async () => (await peek.count()) > 0, 1500)) fail("全画面を閉じてフォーカスがチップに戻ると、吹き出しが出る")
+  }
+  // 部品の箱に添付した図の印にも出て、その印に地の色が付く
+  const mark = page.locator('main [data-ref="db"] [data-attach="V-3"]').first()
+  await mark.evaluate((c) => c.scrollIntoView({ block: "center" }))
+  await settled(page)
+  await mark.hover()
+  if (!(await shown("V-3"))) fail("部品の箱に添付した図の印に指を置いて待っても、縮図の吹き出しが出ない")
+  else if (!(await mark.evaluate((e) => e.matches("[data-popup-open]") && getComputedStyle(e).backgroundColor !== "rgba(0, 0, 0, 0)"))) fail("吹き出しを出している間、元の印に地の色が付かない")
+  await ctx.close()
+  // タッチの端末では出さない(押すと全画面で開く)
+  const touch = await browser.newContext({ viewport: { width: 1024, height: 800 }, hasTouch: true, reducedMotion: "reduce" })
+  const tp = await touch.newPage()
+  await tp.goto(base + "staged-er.html")
+  const tchip = tp.locator('main table [data-view-chip="V-2"]').first()
+  if (await tchip.waitFor({ timeout: 10000 }).then(() => true, () => false)) {
+    await tchip.evaluate((c) => c.scrollIntoView({ block: "center" }))
+    await tchip.tap()
+    if (!(await until(async () => (await tp.locator("[data-view-modal]").count()) > 0))) fail("タッチでチップを押しても全画面が開かない")
+    if (await until(async () => (await tp.locator("[data-view-peek]").count()) > 0, 1200)) fail("タッチでチップを押すと、縮図の吹き出しが出る")
+  }
+  await touch.close()
+}
+
 // 未決事項の案を数で比べる表(数は右揃え・桁区切り、良い向きの項目はいちばん良い値を強調)と、構成図の部品の量の変更前後
 // (後の値を良し悪しの色で出し、箱に入らなければ折り返して箱を縦に伸ばす)。見本は部品カタログの Q-9 と「部品の量の変更前後」の図
 const checkMetrics = async (shared) => {
@@ -8133,6 +8263,7 @@ const jobs = [
     await checkArch([f, 1440])
   }]),
   ["views", checkViews],
+  ["view-peek", checkViewPeek],
   ["入れ子", checkNested],
   ["画像", withClipboard(checkCapture)],
   full(["画像 枠", withClipboard(checkCaptureFrames)]),
