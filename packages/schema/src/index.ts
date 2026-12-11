@@ -2687,18 +2687,21 @@ export function validate(raw: unknown): Validation {
       })
     }
   })
-  // 親(parent): あるコンポーネントで、輪になっていない(全体の図で子を畳む先と、中身の図の範囲が決まらない)
-  {
-    const byId = new Map(spec.components.map((c) => [c.id, c]))
-    spec.components.forEach((c, i) => {
+  // 親(parent): あるコンポーネントで、輪になっていない(全体の図で子を畳む先と、中身の図の範囲が決まらない)。
+  // 段階の図(views)の構成もその図の中で同じ規則で畳むので、同じことを確かめる(段階の図は前から注意に留めているので注意にする)
+  const parentIssues = (list: Comp[], at: string, out: Issue[]) => {
+    const byId = new Map(list.map((c) => [c.id, c]))
+    list.forEach((c, i) => {
       if (!c.parent) return
-      if (c.parent === c.id) return void errors.push({ path: `components.${i}.parent`, message: `${c.id} の parent が自分自身です。中に入っている親のコンポーネントの id を書いてください` })
-      if (!byId.has(c.parent)) return void errors.push({ path: `components.${i}.parent`, message: noComp(c.parent, "parent") })
+      const path = `${at}.${i}.parent`
+      if (c.parent === c.id) return void out.push({ path, message: `${c.id} の parent が自分自身です。中に入っている親のコンポーネントの id を書いてください` })
+      if (!byId.has(c.parent)) return void out.push({ path, message: noComp(c.parent, "parent", byId.keys()) })
       const chain = componentAncestors(byId, c.id)
       const top = byId.get(chain.at(-1)!)?.parent
-      if (top && (top === c.id || chain.includes(top))) errors.push({ path: `components.${i}.parent`, message: `${c.id} の親が輪になっています(${[c.id, ...chain, top].join(" → ")})。いちばん外のコンポーネントの parent を消してください` })
+      if (top && (top === c.id || chain.includes(top))) out.push({ path, message: `${c.id} の親が輪になっています(${[c.id, ...chain, top].join(" → ")})。いちばん外のコンポーネントの parent を消してください` })
     })
   }
+  parentIssues(spec.components, "components", errors)
   spec.zones.forEach((z, i) => {
     if (z.service && !hasKey(ZONE_SERVICES, z.service)) warnings.push({ path: `zones.${i}.service`, message: `ゾーンの種類 "${z.service}" を知りません。書けるのは ${Object.keys(ZONE_SERVICES).join(" / ")}` })
   })
@@ -2980,6 +2983,7 @@ export function validate(raw: unknown): Validation {
       vTables?.forEach((t, j) => t.store && need(vComps.has(t.store), v.base ? `${p}.tables` : `${p}.tables.${j}.store`, `ストア "${t.store}" がコンポーネントにありません(データの components か、この図の components に書いてください)。${candidates(vComps, t.store)}`))
       v.components?.forEach((c, j) => c.zone && need(vZones.has(c.zone), `${p}.components.${j}.zone`, noZone(c.zone, vZones)))
       // 段階の図も全体の図と同じく子を親の箱に畳む。降りる先はデータの親の中身の図(```devview <親>)なので、それがどのページにもない親の子は、どこにも描かれない
+      parentIssues(v.components ?? [], `${p}.components`, warnings)
       const viewParents = parentIds({ components: v.components ?? [] })
       ;(v.components ?? []).forEach((c, j) => {
         if (!viewParents.has(c.id) || drills().has(c.id)) return

@@ -43,6 +43,8 @@ export function pageSchemaChecks(failures) {
   if (staged.warnings.some((w) => w.path.startsWith("views."))) fail(`中身の図のある親を畳む段階の図に注意が出る(${staged.warnings.map((w) => w.message).join(" / ")})`)
   const lost = validate({ ...stagedSpec("# x\n\n```devview components\n```"), components: [{ id: "a", name: "A", kind: "worker", attach: ["V-1"] }] })
   if (!lost.warnings.some((w) => w.path === "views.0.components.0" && w.message.includes("どのページにもありません"))) fail(`段階の図で中身の図のない親(子が描かれない)を知らせない(${lost.warnings.map((w) => w.message).join(" / ")})`)
+  const stray = validate({ ...stagedSpec("# x\n\n```devview components\n```"), views: [{ id: "V-1", title: "次", components: [components[0], { ...components[1], parent: "zz" }] }] })
+  if (!stray.warnings.some((w) => w.path === "views.0.components.1.parent")) fail("段階の図の components の、その図にない parent を知らせない")
   // 行の場所はページのファイルの行で出す(全ページを1つに数えた行ではなく)
   const where = validate(spec("# x\n\n```devview a\n```\n\n[次](x.more.md)", [["more", "# 次\n\n[ない](x.none.md)"]])).errors.find((e) => e.message.includes("x.none.md"))?.path
   if (where !== "x.more.md 3 行目") fail(`ほかのページの誤りの場所がそのページのファイルの行でない(${where})`)
@@ -221,7 +223,6 @@ async function checkStagedParents({ browser, base, dir, root, fail, until, cliAn
     const got = await modal.evaluate((m) => ({
       nodes: [...m.querySelectorAll(".react-flow__node-comp")].map((n) => n.getAttribute("data-id")),
       pill: m.querySelector('.react-flow__node-comp[data-id="pay"] [data-pill]')?.getAttribute("data-pill") ?? null,
-      text: m.innerText,
       drill: !!m.querySelector('[data-drill-mark="pay"]'),
     }))
     return { modal, ...got }
@@ -232,13 +233,14 @@ async function checkStagedParents({ browser, base, dir, root, fail, until, cliAn
   await page.keyboard.press("Escape")
   const v2 = await stage("V-2")
   if (v2.nodes.some((x) => x.startsWith("pay-"))) fail(`段階の図 V-2 で子が親の箱に畳まれない(${v2.nodes.join(", ")})`)
-  if (!v2.text.includes("2本")) fail("段階の図 V-2 で、子から同じ相手への線が本数の札(2本)にまとまらない")
+  // 線の札は箱より後に描かれる(負荷が高いと、箱が出た時にはまだない)
+  if (!(await until(async () => (await v2.modal.innerText()).includes("2本"), 5000))) fail("段階の図 V-2 で、子から同じ相手への線が本数の札(2本)にまとまらない")
   if (v2.pill !== "modified") fail(`段階の図 V-2 で子(確定ワーカー)を足した親(決済)のピルが「変更」でない(${v2.pill})`)
   if (!v2.drill) fail("段階の図 V-2 の親(決済)の箱に降りる印がない")
   else {
     await v2.modal.locator('[data-drill-mark="pay"]').click()
     if (!(await until(async () => (await page.locator("main article").getAttribute("data-page")) === "pay" && !(await page.locator("[data-view-modal]").count())))) fail("段階の図の降りる印で、モーダルを閉じて中身の図のページへ移らない")
-    else if (!(await page.locator("main [data-drill=pay] .react-flow__node-comp").count())) fail("段階の図から降りた先に決済の中身の図がない")
+    else if (!(await until(async () => (await page.locator("main [data-drill=pay] .react-flow__node-comp").count()) > 0, 8000))) fail("段階の図から降りた先に決済の中身の図がない")
   }
   if (errors.length) fail(`段階の図の親を畳む間にエラー: ${errors.join(" | ")}`)
   await ctx.close()
