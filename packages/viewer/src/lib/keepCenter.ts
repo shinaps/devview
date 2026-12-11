@@ -34,8 +34,8 @@ export function useKeepCenter(box: RefObject<HTMLElement | null>) {
       const cy = centerY()
       let el: Element = root
       for (let depth = 0; depth < 8; depth++) {
-        // 列の端の取っ手は列と同じ高さで並んでいるので、基準にしない
-        const kids = [...el.children].filter((c) => !c.matches("[data-col-handle]") && c.getBoundingClientRect().height > 0)
+        // 列の端の取っ手と列の右の目次の箱は列と同じ高さで並んでいるので、基準にしない
+        const kids = [...el.children].filter((c) => !c.matches("[data-col-handle], [data-toc-box]") && c.getBoundingClientRect().height > 0)
         const next = kids.find((c) => {
           const r = c.getBoundingClientRect()
           return r.top <= cy && cy < r.bottom
