@@ -8,7 +8,7 @@ import { OrientToggle, useOrientChoice } from "@/components/Expand"
 import { OrientCtx, OverlayCtx } from "@/lib/overlay"
 import { InLayer, useLayer } from "@/lib/layers"
 import { cn } from "@/lib/utils"
-import { useSpecData } from "../lib/store"
+import { DRILL_EVENT, useSpecData } from "../lib/store"
 import { LinkPeekBody, type LinkTarget } from "./LinkPeek"
 
 /**
@@ -269,7 +269,16 @@ export function ViewHost({ body }: { body: (v: View) => ReactNode }) {
       setAt({ id, seq: seq?.includes(id) ? seq : viewSequence(spec, id) })
     }
     addEventListener(VIEW_EVENT, on)
-    return () => removeEventListener(VIEW_EVENT, on)
+    // 段階の図の親の箱から降りるときは、モーダルと吹き出しを閉じる(降りた先の中身の図は文書の中にあり、開いたままだとその裏で移る)
+    const drill = () => {
+      peek.close()
+      setAt(null)
+    }
+    addEventListener(DRILL_EVENT, drill)
+    return () => {
+      removeEventListener(VIEW_EVENT, on)
+      removeEventListener(DRILL_EVENT, drill)
+    }
   }, [spec])
   const view = at ? spec.views.find((v) => v.id === at.id) : undefined
   // 開いている間は、裏の手順図の再生を止める(lib/layers)。中に描いた手順図(図の ids に手順図を並べたとき)は止めない

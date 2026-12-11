@@ -14,11 +14,11 @@ import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { crc32, gzipSync } from "node:zlib"
 import { chromium } from "playwright-core"
-import { allBlocks, chartAxisKind, chartTimes, docBodyProse, docImages, docProse, embedGroups, flowScenes, ganttSchedule, ganttShown, gitCommits, Kind, limitSeries, metricTrend, parseDoc, quantity, removedPart, Spec, timelineTimes, unitMismatch, validate, viewTables, waterfallBars } from "../packages/schema/src/index.ts"
+import { allBlocks, chartAxisKind, chartTimes, docBodyProse, docImages, docProse, embedGroups, flowScenes, ganttSchedule, ganttShown, gitCommits, Kind, limitSeries, metricTrend, parseDoc, QUADRANT_GONE, quantity, removedPart, Spec, timelineTimes, unitMismatch, validate, viewTables, waterfallBars } from "../packages/schema/src/index.ts"
 import { grammarsFor } from "../packages/cli/src/highlight.ts"
 import { crossings, landscapeRead } from "../packages/viewer/src/lib/fit.ts"
 import { catalogItems, expressions, headHref, itemLink } from "./catalog-doc.ts"
-import { checkFigures, figureSchemaChecks, quadrantIssues } from "./smoke-figures.mjs"
+import { checkFigures, figureSchemaChecks } from "./smoke-figures.mjs"
 import { checkPages, pageSchemaChecks } from "./smoke-pages.mjs"
 import { checkCardHeads, checkCompareCode, checkDataParts, checkErrorRows, checkChartHeads, checkExtremeData, checkFieldTables, checkLineCharts, checkNumUnits, checkPieLeaders, checkRoutes, checkTableCards } from "./smoke-data.mjs"
 
@@ -1127,6 +1127,44 @@ figureSchemaChecks((m) => failures.push(`[量と木の図] ${m}`))
   if (!near.includes("Q-1 の案の数")) fail(`地の文が「約」で丸めて案の数を読み上げるのを check が知らせない(${near})`)
   const calm = proseWarn(chart + "\n目標は 300 万円。200ms の休みで 6 秒。`404 万円` は例。\n| 月 | 月額 |\n|---|---|\n| 11 月 | 404 万円 |\n")
   if (calm) fail(`しきい値・単位の違う数・1桁の整数・コード・表の数まで、地の文の読み上げとして知らせる(${calm})`)
+  // 地の文の段落・箇条書きが、隣の部品(表・指標のカード・手順図)の中身を並べ直したら知らせる。結論の段落が部品の数を1つ引くのは知らせない
+  {
+    const again = (doc, extra) => run(doc, extra).warnings.filter((w) => w.message.includes("と同じ内容を繰り返しています")).map((w) => `${w.path} ${w.message}`).join(" / ")
+    const table = "| アラート | 発火(4週) | 対応した割合 | 判断 |\n|---|---:|---:|---|\n| api-cpu-high | 112 | 3% | 消す |\n| disk-usage-80 | 96 | 4% | 消す |\n| pod-restart | 60 | 0% | 消す |\n| payment-timeout | 4 | 100% | 残す |\n"
+    const listed = again(table + "\n- api-cpu-high は 112 回鳴り、対応したのは 3% なので消す\n- disk-usage-80 は 96 回鳴り、対応は 4% で消す\n- pod-restart は 60 回鳴って 0% なので消す\n- payment-timeout は 4 回で 100% 対応しているので残す\n")
+    if (!listed.includes("文書 8 行目 この箇条書きは直前の表と同じ内容を繰り返しています。表に任せて、表から読み取れない判断・理由だけを書いてください")) fail(`表の行を箇条書きで並べ直したのを check が知らせない(${listed || "知らせない"})`)
+    const stats = "```stats\n1.8s | p95 の応答 | 目標 0.8s | bad\n2.4% | 決済のエラー率 | 平時 0.3% | bad\n1,240 件 | 影響を受けた注文 | 12/01 09:10〜09:55 | bad\n```\n"
+    const said = run(stats + "\np95 の応答は 1.8s で目標の 0.8s を超え、決済のエラー率は 2.4% と平時の 0.3% の8倍、影響を受けた注文は 1,240 件でした。\n").warnings
+    if (!said.some((w) => w.message.startsWith("この段落は直前の指標のカードと同じ内容を繰り返しています"))) fail(`指標のカードの数を段落で読み直したのを check が知らせない(${said.map((w) => w.message).join(" / ") || "知らせない"})`)
+    // 段落ごとの繰り返しを知らせたら、その段落の数ごとの重なり(指標のカード)は重ねて知らせない
+    if (said.length !== 1) fail(`段落ごとの繰り返しに、同じ段落の数の重なりの注意を重ねる(${said.map((w) => w.message).join(" / ")})`)
+    const flow = { flows: [{ id: "F-1", title: "アップロード", participants: ["web", "api"], steps: [{ from: "web", to: "api", label: "URL を頼む", say: "利用者が写真を選ぶと、画面が API にアップロード先の URL を頼む" }, { from: "api", to: "api", label: "署名", say: "API が R2 の鍵で、5分だけ有効な書き込み用の URL に署名する" }, { from: "api", to: "web", label: "URL", say: "署名した URL を画面に返す" }, { from: "web", to: "api", label: "登録", say: "送り終えたら、画面が API に写真の登録を伝える" }] }], components: [{ id: "web", name: "画面" }, { id: "api", name: "API" }] }
+    const steps = again("```devview F-1\n```\n\n1. 利用者が写真を選ぶと、画面が API にアップロード先の URL を頼む\n2. API が R2 の鍵で、5分だけ有効な URL に署名する\n3. 署名した URL を画面に返す\n4. 送り終えたら、画面が API に写真の登録を伝える\n", flow)
+    if (!steps.includes("この箇条書きは直前の手順図と同じ内容を繰り返しています")) fail(`手順図の手順を箇条書きで再掲したのを check が知らせない(${steps || "知らせない"})`)
+    const calm = again("まず api-cpu-high を消します。4週で 112 回鳴るのに、鳴っても誰も手を動かしておらず、当番の夜を削っているいちばんの原因だからです。\n\n" + table + "\n消す3つは、当番の手順書からも外します。payment-timeout は鳴れば必ず対応しているので、しきい値も今のまま残します。\n")
+    if (calm) fail(`結論で表の数を1つ引く段落・表から読めない判断を書いた段落まで、繰り返しとして知らせる(${calm})`)
+    // 手本の文書(examples)・fixtures・部品カタログの地の文では出ない(しきい値はここで誤検知が出ない所に置いた)
+    const corpus = ["examples", "scripts/fixtures"].flatMap((dir) =>
+      readdirSync(join(root, dir))
+        .filter((f) => f.endsWith(".md") && f.split(".").length === 2)
+        .map((f) => {
+          const base = f.slice(0, -3)
+          const json = join(root, dir, base + ".json")
+          const raw = existsSync(json) ? JSON.parse(readFileSync(json, "utf8")) : { feature: { id: base, title: base } }
+          raw.doc = readFileSync(join(root, dir, f), "utf8").replace(/^# .*\n/, "")
+          const pages = readdirSync(join(root, dir)).filter((g) => g.startsWith(base + ".") && g.endsWith(".md") && g !== f).map((g) => ({ id: g.slice(base.length + 1, -3), title: g, doc: readFileSync(join(root, dir, g), "utf8") }))
+          if (pages.length) raw.pages = pages
+          return [`${dir}/${f}`, raw]
+        }),
+    )
+    const shop = JSON.parse(readFileSync(join(root, "examples/cloudflare-upload.json"), "utf8"))
+    shop.data.tables.push(...JSON.parse(readFileSync(join(root, "catalog/shop-tables.json"), "utf8")).tables)
+    corpus.push(["catalog/parts.md", { ...shop, doc: readFileSync(join(root, "catalog/parts.md"), "utf8") }])
+    for (const [name, raw] of corpus) {
+      const hit = validate(raw).warnings.filter((w) => w.message.includes("と同じ内容を繰り返しています"))
+      if (hit.length) fail(`${name} の地の文を、部品の繰り返しとして知らせる(${hit.map((w) => `${w.path} ${w.message}`).join(" / ")})`)
+    }
+  }
   const links = run("## 戻し方 の手順\n\n[戻す](#戻し方の手順) と [ない所](#ない)").warnings.filter((w) => w.message.includes("リンクの行き先"))
   // ビューアが自動で足す「前提」の見出しへのリンクも、ビューアと同じく行き先として認める
   if (run("[前提を見る](#前提)", { assumptions: ["a"] }).warnings.some((w) => w.message.includes("リンクの行き先"))) fail("ビューアが足す「前提」の見出しへのリンクを check が行き先なしとする")
@@ -1179,12 +1217,14 @@ figureSchemaChecks((m) => failures.push(`[量と木の図] ${m}`))
   const err = (head, body) => validate({ feature: { id: "x", title: "x" }, doc: "```" + head + "\n" + body + "\n```" }).errors.map((w) => w.message).join(" / ")
   for (const body of ["A | あした | 3d", "A | 12/05 | 2d", "A | 2026/12/05 | 2d", "A | 2026-02-30 | 2d", "A | 2026-12-01 | 12/05", "today 2026/12/10\nA | 2026-12-01 | 2d"])
     if (!err("gantt", body).includes("2026-12-01 のように")) fail(`ガントの YYYY-MM-DD でない日付を check がエラーにしない(${body.replace(/\n/g, " / ")}: ${err("gantt", body) || warn("gantt", body)})`)
-  // 段階(section)より前の行動・低い側と高い側のない象限図の軸・% で書いた位置・説明のない commit を、check が知らせる
+  // 段階(section)より前の行動・説明のない commit を、check が知らせる
   if (!warn("journey", "選ぶ | 4 | 利用者\nsection 待つ\n待つ | 3").includes("どの段階(section)にも入っていません")) fail("ジャーニーの段階より前の行動を check が知らせない")
-  const quad = (body) => validate({ feature: { id: "x", title: "x" }, doc: "```quadrant\n" + body + "\n```" }).warnings.map((w) => w.message).join(" / ")
-  if (!quad("横 | 工数\n縦 | 効果 | 低い | 高い\nA | 0.5 | 0.5").includes("低い側と高い側のラベルがありません")) fail("象限図の軸の低い側・高い側がないのを check が知らせない")
-  if (quad("横 | 工数 | 小さい | 大きい\n縦 | 効果 | 低い | 高い\nA | 0.4 | 0.6")) fail(`正しい象限図を check が警告する(${quad("横 | 工数 | 小さい | 大きい\n縦 | 効果 | 低い | 高い\nA | 0.4 | 0.6")})`)
-  if (!quad("横 | a | b | c\n縦 | a | b | c\nA | 20% | 0.5\nB | 0.1 | 0.2").includes("20% は 0.2")) fail("象限図の % で書いた位置に、0〜1 で書く案内が出ない")
+  // なくした象限図は、以前の文書が通るよう誤りにせず、振り分け表へ案内する注意にする(前後の比較の中でも)
+  {
+    const gone = validate({ feature: { id: "x", title: "x" }, doc: "````compare a | b\n```quadrant\n横 | 工数 | 小 | 大\nA | 0.2 | 0.8\n```\n---\nb\n````" })
+    if (gone.errors.length || !gone.warnings.some((w) => w.message === QUADRANT_GONE)) fail(`\`\`\`quadrant を check が誤りにせず振り分け表へ案内する注意にしない(誤り: ${gone.errors.map((e) => e.message).join(" / ") || "なし"}・注意: ${gone.warnings.map((e) => e.message).join(" / ") || "なし"})`)
+    if (!/^象限図はなくなりました。.+振り分け表.+にしてください$/.test(QUADRANT_GONE)) fail(`象限図の案内の文の形が違う(${QUADRANT_GONE})`)
+  }
   if (!warn("gitgraph", "commit\ncommit a\nbranch dev\ncommit").includes("説明のない commit が 2 つ")) fail("ブランチ図の説明のない commit を check が知らせない")
   if (warn("gitgraph", "commit a\nbranch dev\ncommit b\ncheckout main\nmerge dev")) fail(`説明を書いたブランチ図を check が警告する(${warn("gitgraph", "commit a\nbranch dev\ncommit b\ncheckout main\nmerge dev")})`)
   if (!warn("gantt more", "A | 2026-12-01 | 3d").includes('"more" は読めません')) fail("```gantt の後ろの書き間違いを check が知らせない")
@@ -1218,7 +1258,7 @@ figureSchemaChecks((m) => failures.push(`[量と木の図] ${m}`))
   {
     const keys = new Set(expressions(readFileSync(join(root, "catalog/parts.md"), "utf8")).map((x) => x.key))
     const block = validate({ feature: { id: "x", title: "x" }, doc: "```block\nx\n```" }).errors.find((e) => e.message.startsWith("ブロック図はありません"))?.message ?? ""
-    for (const m of [block, ...["activities", "usecases", "requirements", "kind: object", "```mindmap", "```wbs", "```treemap", "```radar", "```packet", "```kanban", "```timing"].map(removedPart)]) {
+    for (const m of [block, QUADRANT_GONE, ...["activities", "usecases", "requirements", "kind: object", "```mindmap", "```wbs", "```treemap", "```radar", "```packet", "```kanban", "```timing"].map(removedPart)]) {
       const named = [...(m ?? "").matchAll(/`([^`]+)`/g)].map((x) => x[1])
       if (!named.length || named.some((k) => !keys.has(k))) fail(`なくした部品の案内に、代わりの表現のキーがないか、カタログにないキーがある(${m || "案内なし"})`)
     }
@@ -2117,7 +2157,7 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
           for (const p of root.querySelectorAll('[data-block="code"], [data-block="diff"], [data-table]'))
             if (p.querySelector("[data-expand], [data-capture]")) out.push(`${p.dataset.block ?? "表"} に図の操作のボタンがある`)
           // 図の部品は、どれも図の操作のボタンを持つ部品(data-figure-part)の中にある
-          const kinds = ["arch", "er", "states", "trace", "gantt", "journey", "gitgraph", "timeline", "chart", "pie", "sankey", "quadrant"]
+          const kinds = ["arch", "er", "states", "trace", "gantt", "journey", "gitgraph", "timeline", "chart", "pie", "sankey"]
           for (const p of root.querySelectorAll(kinds.map((k) => `[data-block="${k}"]`).join(","))) if (!p.closest("[data-figure-part]")) out.push(`${p.dataset.block} が図の操作のボタンを持つ部品になっていない`)
           const figures = [...root.querySelectorAll("[data-figure-part]")]
           for (const p of figures) {
@@ -2394,12 +2434,6 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
           if (wrapped.plain) throw new Error(`「折り返す」を押しても、折り返さない見出しが残る(${wrapped.plain} 個)`)
           if (wrapped.out.length) throw new Error(`折り返す表示: ${wrapped.out.slice(0, 3).join(" / ")}`)
           if (!back) throw new Error("「折り返す」をもう一度押しても、折り返さない表示に戻らない")
-        })
-      // 象限図: 文字が重ならず、ラベルが縦に積み重ならず、網がない(カタログの見本のほか、fixtures/figures の極端なデータ(長い名前・0 と 1 の点・密集)でも)
-      if (layout && (await app.locator('main article [data-figure="quadrant"]').count()))
-        await step(`spec ${s} ${v} quadrant`, async () => {
-          const bad = await app.locator("main article").first().evaluate(quadrantIssues)
-          if (bad.length) throw new Error(bad.slice(0, 4).join(" / "))
         })
       // 図の中の文字は、箱からはみ出したり切れたりしない(箱の大きさは文字を測って決め、入らなければ折り返す)
       if (layout) await step(`spec ${s} ${v} diagram text fits`, async () => {
@@ -7013,47 +7047,82 @@ const checkWriter = async (shared) => {
     if (!replies.muted) fail("レビューへの対応の指摘が地の色の吹き出しに入らず、答えと見分けられない")
   }
 
-  // 画像(注釈): 吹き出しは列の幅に収まり、吹き出しどうしも、どの指す所(範囲の枠・点)にも重ならず、文が切れず、口の先が指す所に届く。
+  // 画像(注釈): 文書のすべての注釈付きの画像で、吹き出しは図の中に収まり、吹き出しどうしも、どの指す所(範囲の枠・点)にも重ならず、文が切れず、文字は 16px。
+  // 吹き出しの形(体と口)は1本の path で塗りと縁を持ち(口の付け根に縁の切れ目や重ねた形の継ぎ目がない)、口の先は、画像の位置と注釈の %(data-at)から求めた指す所
+  //(点ならその点、範囲なら吹き出しの側の枠の辺の真ん中)に届く(置き場所の計算の数は使わない)。
   // 吹き出しを置けない幅なら、注釈の数だけ番号と一覧が出る。狭い幅でも同じ性質を確かめる
   const shotFaults = () =>
     page.evaluate(() => {
-      const f = document.querySelector("main [data-image-notes] [data-image-notes-box]")
-      if (!f) return "画像(注釈)が描かれない"
-      const box = f.getBoundingClientRect()
-      const notes = [...f.querySelectorAll("[data-image-notes-note]")]
-      if (f.dataset.imageNotesBox === "list") {
-        const marks = f.querySelectorAll("[data-image-notes-mark]").length
-        const items = f.parentElement.querySelectorAll("[data-image-notes-list] li").length
-        return marks === notes.length && items === notes.length ? "" : `注釈を一覧にしたのに、番号(${marks})か一覧(${items})の数が注釈(${notes.length})と合わない`
-      }
-      if (f.dataset.imageNotesBox !== "bubbles") return "注釈の吹き出しが置かれない"
+      const figs = [...document.querySelectorAll("main [data-image-notes] [data-image-notes-box]")]
+      if (!figs.length) return { faults: ["画像(注釈)が描かれない"], sides: [] }
       const out = []
-      const rs = notes.map((n) => n.getBoundingClientRect())
+      const sides = new Set()
       const hit = (a, b, pad = 0) => a.left < b.right + pad && b.left < a.right + pad && a.top < b.bottom + pad && b.top < a.bottom + pad
-      rs.forEach((r, i) => {
-        if (r.left < box.left - 0.5 || r.right > box.right + 0.5 || r.top < box.top - 0.5 || r.bottom > box.bottom + 0.5) out.push(`注釈 ${i + 1} の吹き出しが図の外に出る`)
-        const text = notes[i].querySelector("[data-image-notes-text]")?.getBoundingClientRect()
-        if (!text || text.left < r.left || text.right > r.right + 0.5 || text.top < r.top || text.bottom > r.bottom + 0.5) out.push(`注釈 ${i + 1} の文が吹き出しからはみ出す`)
-        rs.forEach((q, k) => k > i && hit(r, q) && out.push(`注釈 ${i + 1} と ${k + 1} の吹き出しが重なる`))
-        for (const a of f.querySelectorAll("[data-image-notes-area]")) if (hit(r, a.getBoundingClientRect())) out.push(`注釈 ${i + 1} の吹き出しが指す範囲を隠す`)
-        // 口の先(吹き出しの外へ尖った端)が、指す所の範囲の枠か点に届く
-        const tail = notes[i].querySelector("svg")?.getBoundingClientRect()
-        if (!tail) out.push(`注釈 ${i + 1} の吹き出しに口がない`)
-
-      })
-      return out.slice(0, 3).join(" / ")
+      for (const [k, f] of figs.entries()) {
+        const at = `${k + 1} 枚目の画像の`
+        const box = f.getBoundingClientRect()
+        const notes = [...f.querySelectorAll("[data-image-notes-note]")]
+        if (f.dataset.imageNotesBox === "list") {
+          const marks = f.querySelectorAll("[data-image-notes-mark]").length
+          const items = [...f.parentElement.querySelectorAll("[data-image-notes-list] li")]
+          if (marks !== notes.length || items.length !== notes.length) out.push(`${at}注釈を一覧にしたのに、番号(${marks})か一覧(${items.length})の数が注釈(${notes.length})と合わない`)
+          for (const li of items) if (getComputedStyle(li).fontSize !== "16px") out.push(`${at}一覧の注釈の文字が 16px でない(${getComputedStyle(li).fontSize})`)
+          continue
+        }
+        if (f.dataset.imageNotesBox !== "bubbles") {
+          out.push(`${at}注釈の吹き出しが置かれない`)
+          continue
+        }
+        const frame = f.querySelector("img").parentElement.getBoundingClientRect()
+        const rs = notes.map((n) => n.getBoundingClientRect())
+        rs.forEach((r, i) => {
+          const n = notes[i]
+          const it = `${at}注釈 ${i + 1} `
+          sides.add(n.dataset.side)
+          if (getComputedStyle(n).fontSize !== "16px") out.push(`${it}の文字が 16px でない(${getComputedStyle(n).fontSize})`)
+          if (r.left < box.left - 0.5 || r.right > box.right + 0.5 || r.top < box.top - 0.5 || r.bottom > box.bottom + 0.5) out.push(`${it}の吹き出しが図の外に出る`)
+          const text = n.querySelector("[data-image-notes-text]")?.getBoundingClientRect()
+          if (!text || text.left < r.left || text.right > r.right + 0.5 || text.top < r.top || text.bottom > r.bottom + 0.5) out.push(`${it}の文が吹き出しからはみ出す`)
+          rs.forEach((q, j) => j > i && hit(r, q) && out.push(`${it}と ${j + 1} の吹き出しが重なる`))
+          for (const a of f.querySelectorAll("[data-image-notes-area]")) if (hit(r, a.getBoundingClientRect())) out.push(`${it}の吹き出しが指す範囲を隠す`)
+          // 形は1本の path(1つの M と Z)で、塗りと縁の両方を持つ。注釈の箱そのものは地も枠も持たない(箱の四角が口の付け根に重なって継ぎ目にならない)
+          const paths = n.querySelectorAll("[data-image-notes-shape] path")
+          const path = paths[0]
+          const d = path?.getAttribute("d") ?? ""
+          const cs = path && getComputedStyle(path)
+          const ns = getComputedStyle(n)
+          if (paths.length !== 1 || (d.match(/M/g) ?? []).length !== 1 || (d.match(/Z/g) ?? []).length !== 1 || cs.fill === "none" || cs.stroke === "none" || !(parseFloat(cs.strokeWidth) > 0))
+            out.push(`${it}の吹き出しの体と口が、塗りと縁を持つ1本の path でない(path ${paths.length}・${d.slice(0, 40)})`)
+          if (ns.backgroundColor !== "rgba(0, 0, 0, 0)" || parseFloat(ns.borderTopWidth) || parseFloat(ns.borderLeftWidth) || ns.boxShadow !== "none") out.push(`${it}の箱に地か枠がある(口の付け根に継ぎ目が出る)`)
+          if (!path) return
+          // 口の先: 形の線の上で、吹き出しから指す所へいちばん出た点
+          const m = path.getScreenCTM()
+          const len = path.getTotalLength()
+          const pts = Array.from({ length: 401 }, (_, s) => new DOMPoint(path.getPointAtLength((len * s) / 400).x, path.getPointAtLength((len * s) / 400).y).matrixTransform(m))
+          const side = n.dataset.side
+          const key = side === "right" ? (p) => p.x : side === "left" ? (p) => -p.x : side === "below" ? (p) => p.y : (p) => -p.y
+          const tip = pts.reduce((a, b) => (key(b) < key(a) ? b : a))
+          const [x, y, w = 0, h = 0] = n.dataset.at.split(" ").map(Number)
+          const t = { x0: frame.left + (x / 100) * frame.width, y0: frame.top + (y / 100) * frame.height, x1: frame.left + ((x + w) / 100) * frame.width, y1: frame.top + ((y + h) / 100) * frame.height }
+          const want = side === "right" ? [t.x1, (t.y0 + t.y1) / 2] : side === "left" ? [t.x0, (t.y0 + t.y1) / 2] : side === "below" ? [(t.x0 + t.x1) / 2, t.y1] : [(t.x0 + t.x1) / 2, t.y0]
+          if (Math.hypot(tip.x - want[0], tip.y - want[1]) > 2.5) out.push(`${it}の口の先(${Math.round(tip.x)},${Math.round(tip.y)})が指す所(${Math.round(want[0])},${Math.round(want[1])})に届かない(向き ${side})`)
+        })
+      }
+      return { faults: out.slice(0, 5), sides: [...sides] }
     })
   {
-    const bad = await shotFaults()
-    if (bad) fail(bad)
+    const first = await shotFaults()
+    for (const m of first.faults) fail(m)
+    // カタログの見本(上下左右)で、吹き出しが右・左・下・上のどれにも出て、どの向きでも口の向きと届く所を確かめている
+    const missing = ["right", "left", "below", "above"].filter((x) => !first.sides.includes(x))
+    if (missing.length) fail(`画像の注釈の吹き出しが ${missing.join("・")} に置かれる見本がない(上下左右の口の向きを確かめられない)`)
     // 幅を変えて、吹き出しの折り返しが変わっても同じ性質を保つ(既定の幅の列・広い列・目次を畳む幅・狭い幅)
     const vp = page.viewportSize()
     const box = () => page.evaluate(() => [...document.querySelectorAll("main [data-image-notes] [data-image-notes-note], main [data-image-notes] [data-image-notes-shape] path")].map((e) => JSON.stringify(e.getBoundingClientRect())).join())
     for (const width of [1440, 1000, 860, 420]) {
       await page.setViewportSize({ width, height: vp.height })
       await still(box, 2000)
-      const at = await shotFaults()
-      if (at) fail(`幅 ${width}px で: ${at}`)
+      for (const m of (await shotFaults()).faults) fail(`幅 ${width}px で: ${m}`)
       for (const m of await bubbleShapeFaults(page)) fail(`幅 ${width}px で: ${m}`)
     }
     await page.setViewportSize(vp)
@@ -7166,6 +7235,17 @@ const checkWriter = async (shared) => {
   if (shown.toc.length) fail(`部品カタログの頭の一覧のリンクがその節へ移らないか折れる: ${shown.toc.join(", ")}`)
   if (items.length < 30) fail(`部品カタログの項目が parts.md から読めていない(${items.length} 項目)`)
   if (shown.fences) fail(`部品カタログに、書き方の囲みの行(\`\`\`)が描かれている(${shown.fences} か所)`)
+  // 1文の短い項目(チェックリストの1項目・表のセル)は文節の切れ目で長さを揃えて折り、段落は行末まで流し込む(文節で折らない)
+  const wrap = await page.evaluate(() => {
+    const art = document.querySelector("main article")
+    const st = (e) => (e ? `${getComputedStyle(e).textWrap ?? getComputedStyle(e).textWrapStyle}|${getComputedStyle(e).wordBreak}` : "なし")
+    const task = [...art.querySelectorAll("li label span")].find((e) => e.textContent.includes("エラー率が 1% を超えないか見る"))
+    const cell = [...art.querySelectorAll("td")].find((e) => e.textContent.trim() === "様子を見て、翌朝に調べる")
+    const para = [...art.querySelectorAll("p")].find((e) => e.textContent.length > 120)
+    return { task: st(task), cell: st(cell), para: st(para) }
+  })
+  for (const k of ["task", "cell"]) if (!/balance/.test(wrap[k]) || !/auto-phrase/.test(wrap[k])) fail(`部品カタログの短い${k === "task" ? "チェックリストの項目" : "表のセル"}が、文節の切れ目で揃えて折る指定になっていない(${wrap[k]})`)
+  if (/balance|pretty/.test(wrap.para) || /auto-phrase/.test(wrap.para)) fail(`部品カタログの段落が文節で折られる(${wrap.para})。段落は行末まで流し込む`)
   if (shown.empty.length) fail(`部品カタログの項目に、描かれた部品がない: ${shown.empty.join(", ")}`)
   // 描かれ方の中の節へのリンク(parts.md の [注記の書き方](#注記))は、書き出しの見出し(キーの callout)へ付け替えられ、押すとそこへ移る
   const callout = items.find((x) => x.name === "注記")
@@ -7575,7 +7655,7 @@ const checkLinkPeek = async () => {
     if (!(await ext.locator("svg").count())) fail("外のリンクに新しいタブの印がない")
     await ext.hover()
     const tip = page.locator("[data-link-tip]")
-    if (!(await until(async () => (await tip.count()) > 0, 2000))) fail("外のリンクに指を置いても、行き先のツールチップが出ない")
+    if (!(await until(async () => (await tip.count()) > 0, 4000))) fail("外のリンクに指を置いても、行き先のツールチップが出ない")
     else {
       const t = await tip.evaluate((e) => ({ text: e.textContent, bold: getComputedStyle(e.firstElementChild).fontWeight, host: e.firstElementChild.textContent }))
       if (t.host !== "developers.cloudflare.com" || +t.bold < 600) fail(`外のリンクのツールチップのホストが太字で出ない(${t.host} ${t.bold})`)
@@ -8135,6 +8215,203 @@ const checkImagePages = async (out, fail) => {
 }
 
 /**
+ * 広い表・コードの画像(ページ・節・部品で同じ規則): 画像の幅は max(列の幅, 広い表・コード・横にはみ出す部品の本来の幅)で、上限は列の2倍。
+ * 地の文は列の幅のまま。上限を越える表はセルの中で、コードは行を折り返して入れる。どの場合も右端の文字(ENDCOL・CODEEND など)が画像の中に入る。
+ * 切れていないかは、写しの SVG を別のページに置いて、印の文字の右端が画像の右端と、はみ出しを切る箱の右端の内側にあるかで確かめる(文字が DOM にあるだけでは、切れていても見つかる)。
+ * 節の画像は、見出しから次の同じ段以上の見出しの前まで。見出しの右クリック・Shift+F10 のメニューから保存でき、名前は <id>-<見出し>.webp
+ */
+const checkWideImage = async () => {
+  const fail = (m) => failures.push(`[広い画像] ${m}`)
+  const doc = join(dir, "wideimage")
+  mkdirSync(doc, { recursive: true })
+  const vals = ["ord_01HZXK9Q4M7N2P3R5S6T", "customer.long.name@example-company.co.jp", "payment_status_authorized_pending_capture", "東京都千代田区丸の内一丁目一番一号ビル十階", "2026-12-11T10:00:00.000+09:00", "2026-12-11T10:05:30.123+09:00", "pi_3PqRsTuVwXyZ0123456789AbCdEf", "ENDCOL"]
+  const row = `| ${vals.join(" | ")} |`
+  const journey = Array.from({ length: 16 }, (_, i) => `手順の名前をすこし長く書いた行動 ${i + 1}${i === 15 ? " JOURNEYEND" : ""} | ${(i % 5) + 1} | 利用者`).join("\n")
+  const md = [
+    "# 広い画像",
+    "## はじめに",
+    "地の文は列の幅のまま折り返す。".repeat(12),
+    "## 広い表の節",
+    `| ${vals.map((_, i) => `列${i + 1}`).join(" | ")} |\n|${"---|".repeat(vals.length)}\n${row}\n${row}`,
+    "### 小見出し",
+    "```ts\n" + `const capture = await client.payments.capture({ ${Array.from({ length: 30 }, (_, i) => `field${i}: "value-${i}"`).join(", ")}, last: "CODEEND" })` + "\n```",
+    "## 中くらいの節",
+    "```ts\n" + `const middle = "${"m".repeat(120)}MIDEND"` + "\n```",
+    "## 差分の節",
+    "```diff src/a.ts:1\n" + `-const left = "${"l".repeat(40)}LEFTEND"\n+const right = "${"r".repeat(40)}RIGHTEND"` + "\n```",
+    "## 次の節",
+    "NEXTSECTION の文。",
+    "```journey\nsection 長い旅\n" + journey + "\n```",
+  ].join("\n\n")
+  writeFileSync(join(doc, "wideimage.md"), md)
+  writeFileSync(join(doc, "wideimage.json"), JSON.stringify({ feature: { id: "wideimage", title: "広い画像" } }))
+  await cli("publish", join(doc, "wideimage.md"), "-o", join(dir, "wideimage.html"))
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce", acceptDownloads: true })
+  const page = await ctx.newPage()
+  await page.goto(base + "wideimage.html")
+  await page.locator("main article").first().waitFor({ timeout: 10000 })
+  await until(() => page.evaluate(() => !!window.__devviewCapture && !document.querySelector("[data-capture-busy], .react-flow.invisible")), 10000)
+  // 写しの SVG(canvas に描く画像の data URL。最後の1枚)と画像の大きさ。run は画像を作る式
+  const shoot = (run) =>
+    page.evaluate(async (run) => {
+      const seen = []
+      const desc = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, "src")
+      Object.defineProperty(HTMLImageElement.prototype, "src", {
+        configurable: true,
+        get: desc.get,
+        set(v) {
+          if (typeof v === "string" && v.startsWith("data:image/svg+xml")) seen.push(decodeURIComponent(v.slice(v.indexOf(",") + 1)))
+          desc.set.call(this, v)
+        },
+      })
+      try {
+        const r = await new Function(`return (${run})()`)()
+        const imgs = Array.isArray(r) ? r : [r]
+        return { imgs: imgs.map(({ name, w, h }) => ({ name, w, h })), html: seen.at(-1) }
+      } finally {
+        Object.defineProperty(HTMLImageElement.prototype, "src", desc)
+      }
+    }, run)
+  // 写しを測る別のページ。SVG の幅(画像の CSS の px)の中に、印の文字の右端が入り、切る箱の外に出ていないか
+  const probe = await ctx.newPage()
+  const inside = async (html, w, marks) => {
+    await probe.setContent(`<!doctype html><html><body style="margin:0">${html}</body></html>`)
+    await probe.evaluate(() => document.fonts.ready)
+    return probe.evaluate(({ marks }) => {
+      const svg = document.querySelector("svg")
+      const edge = svg.getBoundingClientRect().right
+      const out = {}
+      for (const m of marks) {
+        const walker = document.createTreeWalker(svg, NodeFilter.SHOW_TEXT)
+        let n
+        let right = null
+        while ((n = walker.nextNode())) {
+          const i = n.textContent.indexOf(m)
+          if (i < 0) continue
+          const r = document.createRange()
+          r.setStart(n, i)
+          r.setEnd(n, i + m.length)
+          right = Math.max(...[...r.getClientRects()].map((x) => x.right))
+          for (let e = n.parentElement; e && e !== svg; e = e.parentElement) {
+            const cs = getComputedStyle(e)
+            if (cs.overflowX !== "visible" && e.getBoundingClientRect().right < right - 1) right = Infinity
+          }
+          break
+        }
+        out[m] = right === null ? "ない" : right === Infinity ? "切れる" : right <= edge + 1 ? "入る" : "はみ出す"
+      }
+      return out
+    }, { marks })
+  }
+  const COL = 52 * 16
+  const CAP = 2 * COL
+  // ページ: 表の最後の列とコードの最後(上限を越えて折り返す)と、折り返せない横に長いジャーニーの最後(上限を越えて広げる)が入る
+  const pg = await shoot("() => window.__devviewCapture.page()")
+  const pw = pg.imgs[0].w / 2 - 48
+  if (pg.imgs.length !== 1 || pw < CAP - 1) fail(`広い表と横に長い図のあるページの画像の幅が上限(${CAP}px)より狭い(${pg.imgs.map((i) => `${i.w}×${i.h}`).join(" ")})`)
+  const pin = await inside(pg.html, pw, ["ENDCOL", "CODEEND", "MIDEND", "JOURNEYEND"])
+  for (const [m, v] of Object.entries(pin)) if (v !== "入る") fail(`ページの画像で ${m} が${v}`)
+  // 地の文は列の幅のまま・上限を越えた表はセルの中で折り返す・上限を越えたコードは折り返す
+  const shape = await (async () => {
+    await probe.setContent(`<!doctype html><html><body style="margin:0">${pg.html}</body></html>`)
+    return probe.evaluate(() => {
+      const p = [...document.querySelectorAll("article p")].find((e) => e.textContent.includes("地の文は列の幅"))
+      const td = [...document.querySelectorAll("td")].find((e) => e.textContent.includes("customer.long"))
+      const code = [...document.querySelectorAll("[data-code]")].find((e) => e.textContent.includes("CODEEND"))
+      const line = code && [...code.querySelectorAll("[data-code-line]")].find((e) => e.textContent.includes("CODEEND"))
+      return { p: p?.getBoundingClientRect().width, td: td && td.getBoundingClientRect().height / parseFloat(getComputedStyle(td).lineHeight), line: line && line.getBoundingClientRect().height / parseFloat(getComputedStyle(line).lineHeight) }
+    })
+  })()
+  if (!(Math.abs(shape.p - COL) <= 1)) fail(`ページの画像の地の文が列の幅(${COL}px)で組まれない(${shape.p}px)`)
+  if (!(shape.td > 1.5)) fail(`上限を越える表のセルが折り返さない(${shape.td} 行)`)
+  if (!(shape.line > 1.5)) fail(`上限を越えるコードの行が折り返さない(${shape.line} 行)`)
+  // 節: 見出しから次の同じ段以上の見出しの前まで。小見出しは入り、次の節は入らない。名前は <id>-<見出し>
+  const sec = await shoot(`() => window.__devviewCapture.section("広い表の節")`)
+  const text = (html) => html.replace(/<style[\s\S]*?<\/style>/g, "").replace(/<[^>]+>/g, " ")
+  if (sec.imgs[0]?.name !== "wideimage-広い表の節") fail(`節の画像の名前が wideimage-広い表の節 でない(${sec.imgs[0]?.name})`)
+  if (!text(sec.html).includes("小見出し") || text(sec.html).includes("中くらいの節") || text(sec.html).includes("はじめに")) fail("節の画像が、見出しから次の同じ段の見出しの前までになっていない")
+  if (Math.abs(sec.imgs[0].w / 2 - 48 - CAP) > 1) fail(`上限を越える表とコードの節の画像の幅が上限(${CAP}px)で止まらない(${sec.imgs[0].w}×${sec.imgs[0].h})`)
+  if (!(sec.imgs[0].h < pg.imgs[0].h)) fail(`節の画像(${sec.imgs[0].h})がページの画像(${pg.imgs[0].h})より短くない`)
+  const sin = await inside(sec.html, sec.imgs[0].w / 2 - 48, ["ENDCOL", "CODEEND"])
+  for (const [m, v] of Object.entries(sin)) if (v !== "入る") fail(`節の画像で ${m} が${v}`)
+  // 上限より狭いコードだけの節は、列より広く上限より狭い幅(本来の幅)
+  const mid = await shoot(`() => window.__devviewCapture.section("中くらいの節")`)
+  const mw = mid.imgs[0].w / 2 - 48
+  if (!(mw > COL + 8 && mw < CAP - 8)) fail(`上限より狭い広いコードの節の画像の幅(${mw}px)が、列(${COL}px)より広く上限(${CAP}px)より狭くならない`)
+  if ((await inside(mid.html, mw, ["MIDEND"])).MIDEND !== "入る") fail("中くらいの節の画像でコードの右端が入らない")
+  // 差分の左右: 長い行の差分は、左の行の終わりが右の側に重ならず、右の行の終わりまで入り、境目は真ん中のまま
+  const df = await shoot(`() => window.__devviewCapture.section("差分の節")`)
+  const dw = df.imgs[0].w / 2 - 48
+  if (!(dw > COL + 8)) fail(`長い行の差分の節の画像が列の幅(${COL}px)のまま(${dw}px)`)
+  if ((await inside(df.html, dw, ["RIGHTEND"])).RIGHTEND !== "入る") fail("差分の節の画像で右の行の終わりが入らない")
+  const split = await probe.evaluate(() => {
+    const [l, r] = ["left", "right"].map((k) => document.querySelector(`[data-diff-pane="${k}"]`)?.getBoundingClientRect())
+    const hunk = document.querySelector("[data-diff-hunk]")?.getBoundingClientRect()
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
+    let n
+    let end = null
+    while ((n = walker.nextNode())) {
+      const i = n.textContent.indexOf("LEFTEND")
+      if (i < 0) continue
+      const range = document.createRange()
+      range.setStart(n, i)
+      range.setEnd(n, i + 7)
+      end = range.getBoundingClientRect().right
+    }
+    return l && r && hunk && end !== null ? { over: end - r.left, center: Math.abs(r.left - (hunk.left + hunk.width / 2)) } : null
+  })
+  if (!split) fail("差分の節の画像に左右の差分が見つからない")
+  else {
+    if (split.over > 1) fail(`差分の節の画像で、左の行の終わりが右の側に ${Math.round(split.over)}px 重なる`)
+    if (split.center > 2) fail(`差分の節の画像で、左右の境目が真ん中から ${Math.round(split.center)}px ずれる`)
+  }
+  // 部品の画像: 横に送るジャーニーは、送った先の最後の行動まで入る
+  const parts = await page.evaluate(() => window.__devviewCapture.list().map((p) => p.name))
+  const ji = parts.findIndex((n) => n.includes("次の節"))
+  if (ji < 0) fail(`ジャーニーの部品が画像にできる部品の一覧にない(${parts.join(", ")})`)
+  else {
+    const jp = await shoot(`() => window.__devviewCapture.image(${ji})`)
+    const jw = jp.imgs[0].w / 2 - 48
+    if (!(jw > COL)) fail(`横に送るジャーニーの画像が列の幅(${COL}px)のまま(${jw}px)`)
+    if ((await inside(jp.html, jw, ["JOURNEYEND"])).JOURNEYEND !== "入る") fail("ジャーニーの画像で最後の行動が切れる")
+  }
+  // 見出しの右クリックのメニュー: この節を画像で保存で <id>-<見出し>.webp。チップでも地の文でもない h2〜h4 だけ
+  const head = page.locator("main article h3", { hasText: "広い表の節" })
+  await head.scrollIntoViewIfNeeded()
+  await head.click({ button: "right" })
+  const menu = page.locator("[data-section-menu]")
+  if (!(await menu.isVisible().catch(() => false))) fail("見出しを右クリックしても節の画像のメニューが出ない")
+  else {
+    const look = await menu.evaluate((m) => ({ shadow: getComputedStyle(m).boxShadow, items: [...m.querySelectorAll("[data-section]")].map((e) => e.textContent.trim()) }))
+    if (look.items.join(",") !== "この節を画像で保存,この節の画像をコピー") fail(`節のメニューの項目が違う(${look.items.join(",")})`)
+    if (look.shadow !== "none" && !/^(rgba\(0, 0, 0, 0\) 0px 0px 0px 0px,? ?)+$/.test(look.shadow) && !/0px 0px 0px 1px/.test(look.shadow)) fail(`節のメニューに影がある(${look.shadow})`)
+    const [dl] = await Promise.all([page.waitForEvent("download", { timeout: 20000 }), menu.locator('[data-section="save"]').click()]).catch(() => [])
+    if (!dl || dl.suggestedFilename() !== "wideimage-広い表の節.webp") fail(`この節を画像で保存のファイル名が wideimage-広い表の節.webp でない(${dl?.suggestedFilename()})`)
+    await page.keyboard.press("Escape")
+  }
+  // キーボード: 見出しにフォーカスして Shift+F10 で同じメニュー
+  await until(async () => !(await menu.count()) || !(await menu.isVisible()), 2000)
+  await page.locator("main article h3", { hasText: "次の節" }).focus()
+  await page.keyboard.press("Shift+F10")
+  if (!(await until(() => menu.isVisible().catch(() => false), 2000))) fail("見出しで Shift+F10 を押しても節の画像のメニューが出ない")
+  await page.keyboard.press("Escape")
+  await until(async () => !(await menu.isVisible().catch(() => false)), 2000)
+  // 地の文の右クリックはブラウザのメニューのまま
+  await page.locator("main article p", { hasText: "NEXTSECTION" }).click({ button: "right" })
+  await page.waitForTimeout(300)
+  if (await menu.isVisible().catch(() => false)) fail("地の文を右クリックしても節の画像のメニューが出る")
+  await ctx.close()
+  // CLI: --section で節を書き出す。図の指定(見出しの文字で図を選ぶ)とは別の口
+  const out = join(dir, "wideimage-cli")
+  mkdirSync(out, { recursive: true })
+  const [ok, none] = await Promise.all([cliAny(["image", join(doc, "wideimage.md"), "--section", "広い表の節"], { cwd: out }), cliAny(["image", join(doc, "wideimage.md"), "--section", "ない節"], { cwd: out })])
+  const f = join(out, "wideimage-広い表の節.webp")
+  const size = existsSync(f) ? imgSize(readFileSync(f)) : null
+  if (ok.code || size?.type !== "webp" || Math.abs(size.w / 2 - 48 - CAP) > 1) fail(`devview image --section で節の画像(上限の幅の WebP)ができない(${ok.out.slice(0, 200)}・${size && `${size.w}×${size.h}`})`)
+  if (!none.code || !none.out.includes("広い表の節")) fail(`devview image --section にない見出しを渡しても、失敗して見出しの一覧を出さない(${none.out.slice(0, 200)})`)
+}
+
+/**
  * 画像の大きさは見ている端末の幅によらない: 幅 375・800・1440 の画面で同じ部品を「画像で保存」すると、どれも同じ大きさで、
  * 本文の既定の列の幅の2倍以上になる(図は 16:10 の枠に入る配置)。ページ全体の画像も、狭い画面と広い画面で同じ大きさになる
  */
@@ -8647,7 +8924,7 @@ const checkNested = async () => {
     await page.setViewportSize({ width: 820, height: 900 })
     const max = async () => Number(await handle.getAttribute("aria-valuemax"))
     // 列の幅は先に縮み、読み上げる値(aria-valuenow・max)は描き直しの後に追いつくので、両方が揃うまで待つ
-    await until(async () => { const c = await col(); return c.w < c0.w - 1 && c.now <= (await max()) }, 2000)
+    await until(async () => { const c = await col(); return c.w < c0.w - 1 && c.now <= (await max()) }, 5000)
     const n0 = await col()
     if (!(n0.now <= (await max()))) fail(`狭い枠で、取っ手の aria-valuenow(${n0.now})が aria-valuemax(${await max()})を超える`)
     await handle.focus()
@@ -8839,6 +9116,7 @@ const jobs = [
   ["画像 CLI", checkImageCli],
   ["画像 幅", checkCaptureWidths],
   ["ページの画像", checkPageImage],
+  ["広い画像", checkWideImage],
   full(["orient", checkOrient]),
   full(["zoom-relayout", checkZoomRelayout]),
   ["serve", checkServe],

@@ -1,0 +1,8 @@
+Run pnpm turbo run test --filter=...[origin/main]
+• Packages in scope: @hakobi/booking, @hakobi/domain, @hakobi/web
+@hakobi/domain:test: ✓ slot.test.ts (42 tests) 311ms
+@hakobi/booking:test: ✓ createBooking.test.ts (18 tests) 1.2s
+@hakobi/web:test: ✓ BookingForm.test.tsx (9 tests) 2.4s
+ Tasks:    3 successful, 3 total
+Cached:    1 cached, 3 total
+  Time:    14.8s

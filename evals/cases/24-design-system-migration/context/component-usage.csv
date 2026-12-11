@@ -1,0 +1,11 @@
+# Kumo UI の部品の使われ方(2026-12-08、grep で数えた。川口)
+component,files,usages,storybook_usages
+KHeader,121,121,4
+KTabs,64,88,6
+KTextField,97,1240,310
+KDatePicker,38,92,40
+KSwitch,52,170,58
+KButton,118,1460,402
+KToast,73,140,12
+DangerLink,29,31,0
+# usages は storybook_usages を含む(stories ファイルも数えている)

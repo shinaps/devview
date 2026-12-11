@@ -1,0 +1,5 @@
+2026-12-08T02:11:09Z WARN  nvidia-smi  Xid 13 on GPU 0 (train-node-07): Graphics Engine Exception
+2026-12-08T02:11:10Z WARN  trainer     job=recsys-train-221 CUDA error: an illegal memory access was encountered
+2026-12-08T02:11:12Z ERROR trainer     job=recsys-train-221 failed, restarting from checkpoint step=48000
+2026-12-08T03:40:55Z WARN  nvidia-smi  ECC single-bit errors corrected on GPU 1 (train-node-03): 2
+2026-12-09T01:02:31Z INFO  trainer     job=recsys-train-221 finished step=120000

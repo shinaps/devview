@@ -1,0 +1,22 @@
+# git ls-files を2階層までまとめたもの(2026-12-10)。数はファイルの数
+.github/workflows/            6
+apps/web/                   412   利用者の予約画面(Next.js)
+apps/admin/                 238   営業所の管理画面(Next.js)
+apps/driver/                301   ドライバーのアプリ(React Native)
+services/booking/           188   予約の API(TypeScript, Hono)
+services/dispatch/          143   ドライバーの割り当て(Go)
+services/notify/             41   SMS・プッシュの送信(TypeScript)
+packages/domain/             96   配送の枠・予約の型と決まり(TypeScript)
+packages/ui/                154   共通の UI 部品
+packages/db/                 72   Prisma のスキーマとマイグレーション
+packages/config/             12   eslint・tsconfig の共通設定
+infra/terraform/            118
+legacy/slot-calculator/      34   旧・枠の計算(PHP)。2025-08 に packages/domain へ移して停止
+docs/adr/                    23   設計の判断の記録(ADR-001〜023)
+scripts/                     15
+node_modules/             48211
+apps/web/.next/            3920
+dist/                       611
+pnpm-workspace.yaml           1
+turbo.json                    1
+Makefile                      1   2026-03 に中身を空にした(残骸)

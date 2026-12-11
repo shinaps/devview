@@ -1,0 +1,17 @@
+# /v1/classify のトレース(1 リクエスト)。区間は ms
+
+## 12/03 14:05(普通の日)
+gateway           0 - 4
+preprocess        4 - 31     画像の縮小・正規化(CPU)
+triton.queue     31 - 36     バッチがそろうのを待つ
+triton.compute   36 - 118    GPU での推論(batch=5)
+postprocess     118 - 124
+response        124 - 127
+
+## 12/09 14:05(遅い日)
+gateway           0 - 4
+preprocess        4 - 33
+triton.queue     33 - 81     バッチがそろうのを待つ
+triton.compute   81 - 402    GPU での推論(batch=28)
+postprocess     402 - 409
+response        409 - 412

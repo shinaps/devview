@@ -29,6 +29,12 @@
 | 18-nightly-pipeline |  |  |  | 結 / 重 / 決 / 量 =  /8 |  |  |
 | 19-checkout-state |  |  |  | 結 / 重 / 決 / 量 =  /8 |  |  |
 | 20-alert-design |  |  |  | 結 / 重 / 決 / 量 =  /8 |  |  |
+| 21-offline-sync-conflicts |  |  |  | 結 / 重 / 決 / 量 =  /8 |  |  |
+| 22-inference-latency |  |  |  | 結 / 重 / 決 / 量 =  /8 |  |  |
+| 23-multi-region-db |  |  |  | 結 / 重 / 決 / 量 =  /8 |  |  |
+| 24-design-system-migration |  |  |  | 結 / 重 / 決 / 量 =  /8 |  |  |
+| 25-log-retention-cost |  |  |  | 結 / 重 / 決 / 量 =  /8 |  |  |
+| 26-repo-onboarding |  |  |  | 結 / 重 / 決 / 量 =  /8 |  |  |
 
 「文章の点」は 結(結論が先か)・重(部品と地の文の重複)・決(決めてほしいことが明確か)・量 を各 0〜2 点。
 

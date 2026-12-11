@@ -1,4 +1,4 @@
-// 量の図(```quadrant・```sankey・```pie)の確かめ。smoke.mjs から呼ぶ。
+// 量の図(```sankey・```pie)の確かめ。smoke.mjs から呼ぶ。
 // 読み方と check は schema で、描かれ方の性質(ラベルが重ならない・はみ出さない・面積や幅が量に比例する・指を置くと値が出る・検索で引ける)は部品カタログの見本で確かめる
 import { parseDoc, sankeyLabel, validate } from "../packages/schema/src/index.ts"
 
@@ -8,7 +8,6 @@ export function figureSchemaChecks(fail) {
   const warn = (doc) => [...run(doc).errors, ...run(doc).warnings].map((w) => w.message).join(" / ")
   const fig = (doc) => parseDoc(doc)[0]
   const ok = {
-    quadrant: "```quadrant\n横 | 工数 | 小 | 大\n縦 | 効果 | 低 | 高\n右上 | 計画\nA | 0.2 | 0.8\n```",
     sankey: "```sankey\n元 | 先 | 費用(万円)\nA | B | 10\nB | C | 6\n```",
     pie: "```pie donut\n項目 | 費用(万円)\nA | 10\nB | 20\n```",
   }
@@ -36,9 +35,6 @@ export function figureSchemaChecks(fail) {
     ["```sankey\nA | B | 10\nB | A | 5\n```", "輪になります"],
     ["```sankey\nA | B | 10\nB | C | 15\n```", "入る量"],
     ["```sankey\nR | A | 2\nR | B | 2\nA | 計算 | 1\nB | 計算 | 1\n```", "「A/計算」"],
-    ["```quadrant\n横 | 工数 | 小 | 大\nA | 1.4 | 0.2\n```", "0〜1 の外"],
-    ["```quadrant\n横 | 工数 | 小 | 大\nA | 0.4 | 0.2\n```", "縦の軸"],
-    ["```quadrant\n横 | 工数 | 小 | 大\n縦 | 効果 | 低 | 高\nA | 0.5 | 0.2\n```", "象限の境の上"],
     // ブロック図はなくした(部品と線は構成図で書く)。書いたら check が構成図へ案内する
     ["```block\nA | B\nA -> B\n```", "ブロック図はありません"],
     ["```devview block\n```", "ブロック図はありません"],
@@ -46,65 +42,6 @@ export function figureSchemaChecks(fail) {
   for (const [d, want] of bad) if (!warn(d).includes(want)) fail(`書き間違い ${JSON.stringify(d)} を check が「${want}」と知らせない(${warn(d) || "知らせない"})`)
   // 描けない中身(空)はエラーにする
   for (const k of Object.keys(ok)) if (run("```" + k + "\n```").ok) fail(`中身のない \`\`\`${k} を check がエラーにしない`)
-}
-
-/**
- * 象限図の描かれ方の性質(root の中のすべての象限図)。page.evaluate に文字列で渡すので、この関数の中だけで完結させる。
- * - 象限の名前・点のラベル・軸の句は、どれも互いに重ならない
- * - 横に重なる2つの点のラベルは、縦に 4px 以上あく(あきが狭いと、2つのラベルが2行の1つのラベルに読める)
- * - ラベルはほかの点に重ならず、点のある象限の中に置く(区切りの線をまたぐと、どちらの象限の案か読み違える)
- * - 象限の名前は描画域の外(上下の帯)に置く(中に置くと点や点のラベルとぶつかり、ずらすと置き場の決まりが読めなくなる)
- * - 網・描画域の枠を描かない(rect がない)。点からの線は水平か垂直だけ(斜めの線はどの点の線か読みにくい)
- */
-export function quadrantIssues(root) {
-  const box = (e) => e.getBoundingClientRect()
-  const overlap = (a, b, gap = 0) => a.left < b.right - gap && b.left < a.right - gap && a.top < b.bottom - gap && b.top < a.bottom - gap
-  const bad = []
-  for (const q of root.querySelectorAll('[data-figure="quadrant"]')) {
-    const labels = [...q.querySelectorAll("[data-quadrant-label]")]
-    const names = [...q.querySelectorAll("[data-quadrant-name]")]
-    const axes = [...q.querySelectorAll("[data-quadrant-axis]")]
-    const dots = [...q.querySelectorAll("[data-quadrant-point]")]
-    const texts = [...labels, ...names, ...axes].map((e) => ({ e, b: box(e) }))
-    texts.forEach((p, i) => texts.slice(i + 1).forEach((o) => overlap(p.b, o.b, 0.5) && bad.push(`象限図の文字「${p.e.textContent.trim()}」と「${o.e.textContent.trim()}」が重なる`)))
-    const ls = labels.map((e) => ({ e, b: box(e) }))
-    ls.forEach((p, i) =>
-      ls.slice(i + 1).forEach((o) => {
-        if (p.b.left >= o.b.right || o.b.left >= p.b.right) return
-        const gap = Math.max(o.b.top - p.b.bottom, p.b.top - o.b.bottom)
-        if (gap > -0.5 && gap < 4 - 0.5) bad.push(`象限図のラベル「${p.e.textContent}」と「${o.e.textContent}」が縦に ${gap.toFixed(1)}px しかあかず、1つのラベルに読める`)
-      }),
-    )
-    for (const l of labels)
-      for (const d of dots) if (d.dataset.quadrantPoint !== l.dataset.quadrantLabel && overlap(box(l), box(d), 0.5)) bad.push(`象限図のラベル「${l.textContent}」が点「${d.dataset.quadrantPoint}」に重なる`)
-    if (labels.length !== dots.length) bad.push("象限図の点とラベルの数が合わない")
-    if ([...q.querySelectorAll("svg rect")].some((r) => !r.closest("[data-figure-bar]"))) bad.push("象限図に網か描画域の枠(rect)がある(区切りは十字の線だけで示す)")
-    const plotEl = q.querySelector("[data-quadrant-plot]")
-    if (!plotEl) {
-      bad.push("象限図の描画域(data-quadrant-plot)がない")
-      continue
-    }
-    const plot = box(plotEl)
-    const mx = (plot.left + plot.right) / 2
-    const my = (plot.top + plot.bottom) / 2
-    for (const l of labels) {
-      const d = box(q.querySelector(`[data-quadrant-point="${CSS.escape(l.dataset.quadrantLabel)}"]`))
-      const b = box(l)
-      const cx = (d.left + d.right) / 2
-      const cy = (d.top + d.bottom) / 2
-      if ((cx < mx ? b.right > mx : b.left < mx) || (cy < my ? b.bottom > my : b.top < my)) bad.push(`象限図のラベル「${l.textContent}」が点の象限の外に出る`)
-    }
-    for (const d of dots) {
-      const b = box(d)
-      if (b.left < plot.left - 0.5 || b.right > plot.right + 0.5 || b.top < plot.top - 0.5 || b.bottom > plot.bottom + 0.5) bad.push(`象限図の点「${d.dataset.quadrantPoint}」が描画域からはみ出す`)
-    }
-    for (const n of names) if (overlap(box(n), plot, 0.5)) bad.push(`象限図の象限の名前「${n.textContent}」が描画域の中にある`)
-    for (const ln of q.querySelectorAll("[data-quadrant-leader]")) {
-      const [x1, y1, x2, y2] = ["x1", "y1", "x2", "y2"].map((a) => Number(ln.getAttribute(a)))
-      if (Math.abs(x1 - x2) > 0.5 && Math.abs(y1 - y2) > 0.5) bad.push(`象限図の「${ln.dataset.quadrantLeader}」の点からの線が斜め`)
-    }
-  }
-  return bad
 }
 
 /**
@@ -137,7 +74,7 @@ export async function checkFigures({ browser, base, failures, until }, width, sh
     const bad = []
     const figs = [...art.querySelectorAll("[data-figure]")]
     const kinds = new Set(figs.map((f) => f.dataset.figure))
-    for (const k of ["quadrant", "sankey", "pie"]) if (!kinds.has(k)) bad.push(`カタログに ${k} の図がない`)
+    for (const k of ["sankey", "pie"]) if (!kinds.has(k)) bad.push(`カタログに ${k} の図がない`)
     // どの図も本文の列の幅に収まる(SVG の図は枠の幅で描き、横に送らない)
     const col = box(document.querySelector("main [data-column]"))
     for (const f of figs) {
@@ -224,9 +161,8 @@ export async function checkFigures({ browser, base, failures, until }, width, sh
     return bad
   })
   for (const m of r) fail(m)
-  for (const m of await page.locator("main article").first().evaluate(quadrantIssues)) fail(m)
 
-  // 指を置くと値が出る: サンキーの帯(象限図の点は出さない。位置の 0〜1 は書き手が決めた相対の位置で、読み手の判断材料にならない)。
+  // 指を置くと値が出る: サンキーの帯。
   // 割合の区切りは、どれにも値のラベルがあるので吹き出しを出さず、ほかの区切りを薄くして強調する
   {
     const slice = page.locator('main article [data-figure="pie"] [data-pie-slice="計算"]').first()
@@ -262,10 +198,10 @@ export async function checkFigures({ browser, base, failures, until }, width, sh
     await page.mouse.move(0, 0)
   }
 
-  // 図の中の文字は検索で引ける(象限の名前・サンキーの節)
+  // 図の中の文字は検索で引ける(サンキーの節)
   if (width === 1280) {
     const key = process.platform === "darwin" ? "Meta+k" : "Control+k"
-    for (const w of ["計画してやる", "決済の手数料"]) {
+    for (const w of ["決済の手数料"]) {
       await page.keyboard.press(key)
       await page.locator("[cmdk-input]").fill(w)
       const found = await until(() => page.evaluate(() => document.querySelectorAll("[cmdk-item][data-value^='txt:']").length > 0), 2000)

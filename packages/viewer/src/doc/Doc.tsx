@@ -1,4 +1,4 @@
-import { allBlocks, archView, embedGroups, parentIds, FIGURE_LABEL, LIST_KINDS, parseDoc, parseInlineArch, type DocBlock, type ListKind, type Question, type Spec, type Story, type View, viewTables } from "@shinaps/devview-schema"
+import { allBlocks, archView, QUADRANT_GONE, embedGroups, parentIds, FIGURE_LABEL, LIST_KINDS, parseDoc, parseInlineArch, type DocBlock, type ListKind, type Question, type Spec, type Story, type View, viewTables } from "@shinaps/devview-schema"
 import { ArrowLeft } from "lucide-react"
 import { flushSync } from "react-dom"
 import { createContext, Fragment, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
@@ -527,6 +527,8 @@ function Block({ block: b, headIds }: { block: DocBlock; headIds?: string[] }) {
         </Part>
       )
     case "code":
+      // なくした象限図は、以前の文書を開いても図の代わりに案内の文だけを出す(点の位置は書き手が決めた 0〜1 で、表にしても読み手の材料にならない)
+      if (b.lang === "quadrant") return <Markdown text={`> [!NOTE]\n> ${QUADRANT_GONE}`} />
       return (
         <Part name="code" label="コードブロック">
           <CodeFence lang={b.lang} text={b.text} />
@@ -752,14 +754,15 @@ function Embed({ id }: { id: string }) {
  * スナップショットの図(view)を描くデータ。前の図を元に差だけを書いた図(base)は、元の図に差を重ねたテーブルにする。
  * 文書のデータと図ごとに1つだけ作る(モーダルや縮図の吹き出しは開くたびに描き直すが、同じデータなら構成図の配置を使い回せるように。ArchCanvas の layoutOnce)
  */
-const viewSpecs = new WeakMap<Spec, WeakMap<View, { tables: ReturnType<typeof viewTables>; scoped?: Spec }>>()
-function viewSpec(s: Spec, view: View) {
+const viewSpecs = new WeakMap<Spec, WeakMap<View, { tables: ReturnType<typeof viewTables>; scoped?: DrillSpec }>>()
+function viewSpec(model: Model, view: View) {
+  const s = model.spec
   const byView = viewSpecs.get(s) ?? new WeakMap()
   viewSpecs.set(s, byView)
   const hit = byView.get(view)
   if (hit) return hit
   const tables = view.ids ? [] : viewTables(s, view)
-  let scoped: Spec | undefined
+  let scoped: DrillSpec | undefined
   if (!view.ids) {
     const comps = view.components ?? []
     const own = new Set(comps.map((c) => c.id))
@@ -768,6 +771,12 @@ function viewSpec(s: Spec, view: View) {
     const zoneIds = new Set(view.zones?.map((z) => z.id))
     const zones = [...(view.zones ?? []), ...s.zones.filter((z) => !zoneIds.has(z.id) && comps.some((c) => c.zone === z.id))]
     scoped = { ...s, zones, components, connections: view.connections ?? [], data: { tables, buckets: [] } }
+    // 子(parent)のある段階の図も、全体の図と同じく子を親の箱に畳む(archView)。降りる先は文書の親の中身の図
+    const folded = archView(scoped, [])
+    if (folded) {
+      const parents = parentIds(scoped)
+      scoped = { ...scoped, components: folded.components, connections: folded.connections, zones: folded.zones, drillable: folded.components.filter((c) => parents.has(c.id) && model.drills.has(c.id)).map((c) => c.id) }
+    }
   }
   const out = { tables, scoped }
   byView.set(view, out)
@@ -781,8 +790,7 @@ function viewSpec(s: Spec, view: View) {
  */
 function ViewBody({ view }: { view: View }) {
   const { model } = useSpecData()
-  const s = model.spec
-  const { tables, scoped } = viewSpec(s, view)
+  const { tables, scoped } = viewSpec(model, view)
   // 添付の図はその時点の1枚なので、文書の前に出た要素もチップにせず描く
   const plan = useMemo(() => planEmbed(model, NONE_DRAWN, view.ids ?? []), [model, view.ids])
   if (!scoped) return <Embeds ids={view.ids ?? []} plan={plan} />
@@ -1155,7 +1163,7 @@ const FIGURES = new Set([
   // 配置を持つ図
   "arch", "er", "states", "trace", "gantt", "journey", "gitgraph", "timeline",
   // グラフ
-  "chart", "pie", "sankey", "quadrant",
+  "chart", "pie", "sankey",
   // 並べた要素(embed)のうち図になるもの: ストーリー・手順図・クラス図・添付の図・構成図のコンポーネント
   "story", "flow", "model", "view", "component", "zone",
 ])
