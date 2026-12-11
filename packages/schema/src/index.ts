@@ -4,7 +4,7 @@ export * from "./basics.ts"
 import { checkDiagrams, ClassModel, diagramAttachables } from "./diagrams.ts"
 export * from "./diagrams.ts"
 import { issueText, PLACEHOLDER, repairData } from "./schemaIssues.js"
-import { proseFigureMessage, proseFigures } from "./proseFigures.ts"
+import { longCellMessage, longCells, proseFigureMessage, proseFigures } from "./proseFigures.ts"
 import { isLane, isLaneLang, laneAttachments, laneWarnings, parseLane, type LaneBlock } from "./lanes.js"
 export * from "./lanes.js"
 import { isFigureLang, parseFigure, type Figure, type FigureIssue } from "./figures.ts"
@@ -2669,6 +2669,8 @@ export function validate(raw: unknown): Validation {
   checkTallArch(spec, warnings)
   // 図で見せるべきこと(手順の流れ・数の比べ・構成のつながり)を文だけで書いた段落・箇条書き(proseFigures.ts)
   for (const x of proseFigures(spec, byPage)) warnings.push({ path: `文書 ${x.line} 行目`, message: proseFigureMessage(x) })
+  // 1行に文を詰め込んだ表のセル・チェックリストの項目(変な所で折り返される。条件や理由は列・入れ子に分けさせる)
+  for (const x of longCells(byPage)) warnings.push({ path: `文書 ${x.line} 行目`, message: longCellMessage(x) })
 
   spec.components.forEach((c, i) => {
     if (c.zone) need(zones.has(c.zone), `components.${i}.zone`, noZone(c.zone))

@@ -4,7 +4,7 @@
 import { readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { parseDoc, validate } from "../packages/schema/src/index.ts"
-import { proseFigures } from "../packages/schema/src/proseFigures.ts"
+import { longCells, proseFigures } from "../packages/schema/src/proseFigures.ts"
 
 export function proseFigureChecks(root, fail) {
   const feature = { id: "x", title: "x" }
@@ -53,4 +53,33 @@ export function proseFigureChecks(root, fail) {
   ]
   for (const f of files)
     for (const x of proseFigures(empty, [parseDoc(readFileSync(join(root, f), "utf8"))])) fail(`見本の ${f} ${x.line} 行目に「図で見せるべきことを文で書いた」注意(${x.kind})が出る`)
+
+  // 長い表のセル・チェックリストの項目(1行に文を詰め込むと変な所で折り返される)。長い文・2文で長いもの・長い項目に出し、列の名前を添える
+  const cells = (doc) => validate({ feature, doc }).warnings.filter((w) => w.message.includes("長い文です"))
+  const long = "初回のログインで外部の ID と既存のアカウントを結び、結んだ記録を監査用のテーブルに残し、失敗したら次回のログインでもう一度やり直す"
+  const two = "同じ冪等キーで決済の代行に送り直す。3回続けて失敗したら注文を取り消し、利用者にメールで知らせる"
+  for (const [name, doc, word] of [
+    ["長いセル", `# x\n\n| 手順 | すること |\n|---|---|\n| 結ぶ | ${long} |`, "「すること」の列のセル"],
+    ["2文で長いセル", `# x\n\n| 失敗 | 対応 |\n|---|---|\n| 時間切れ | ${two} |`, "「対応」の列のセル"],
+    ["長いチェックリストの項目", `# x\n\n- [ ] ${long}`, "チェックリストの項目"],
+  ]) {
+    const got = cells(doc)
+    if (got.length !== 1 || !got[0].message.includes(word)) fail(`${name}で「${word}」の注意が1つ出ない(${got.map((w) => w.message).join(" / ") || "なし"})`)
+  }
+  // 短い2文・画像だけ・リンクの URL・コマンドは長さに入れない(コマンドは折り返しても読め、運用手順の項目は「1文とコマンド」)
+  const quietCells = [
+    "| 失敗 | 対応 |\n|---|---|\n| 時間切れ | 同じ冪等キーで再送。3回失敗したら PaymentFailed(timeout) |",
+    "| 前 | 後 |\n|---|---|\n| ![送信中はボタンが押せなくなるだけの画面で、進み具合も中止のボタンもない](a.png) | 後 |",
+    "| 規約 |\n|---|\n| [商標の規約](https://www.cloudflare.com/trademark/)・[ドキュメントのライセンス](https://developers.cloudflare.com/license/) |",
+    "- [ ] 止める `kubectl -n payments scale deploy/payments-worker --replicas=0 && kubectl -n payments rollout status deploy/payments-worker`",
+  ]
+  for (const doc of quietCells) if (cells(`# x\n\n${doc}`).length) fail(`短いセル・項目に長い文の注意が出る(${doc.split("\n").at(-1)})`)
+  // 見本で出ない。部品カタログ(parts.md)は、頭の「表現の名前」の表(手引きの早見表の元で、書き手のエージェントが引く辞書)と
+  // アイコンの規約の表(出典の一覧)を除く。どちらも人に見せる文書ではなく、長い説明のセルを分けると早見表の作り方ごと変わる(別の作業で扱う)
+  const parts = readFileSync(join(root, "catalog/parts.md"), "utf8")
+  const reference = (line) => line < parts.split("\n").findIndex((l) => l === "## 文章") + 1 || /^\| *(提供元|AWS Architecture Icons|Google Cloud の製品アイコン|Azure architecture icons|Cloudflare の製品アイコン|Iconify の logos)/.test(parts.split("\n")[line - 1])
+  for (const f of files)
+    for (const x of longCells([parseDoc(readFileSync(join(root, f), "utf8"))]))
+      // fixtures/text.md は長い文の折り返しを確かめる材料で、長いセルをわざと置いている
+      if (!(f === "catalog/parts.md" && reference(x.line)) && f !== "scripts/fixtures/text.md") fail(`見本の ${f} ${x.line} 行目に長いセル・項目の注意が出る`)
 }

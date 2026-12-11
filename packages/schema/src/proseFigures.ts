@@ -9,7 +9,7 @@
  *
  * index.ts は validate からこれを呼ぶので、ここからは index.ts の値を読まない(型だけ。読むと輪になる)
  */
-import { stripInlineCode } from "./basics.ts"
+import { maskInlineCode, stripInlineCode } from "./basics.ts"
 import type { DocBlock, Spec } from "./index.ts"
 
 type Kind = "flow" | "steps" | "numbers" | "structure"
@@ -189,3 +189,69 @@ const ADVICE: Record<Kind, string> = {
 
 /** check の注意の文 */
 export const proseFigureMessage = (x: ProseFigure) => `この${x.list ? "箇条書き" : "段落"}は${ADVICE[x.kind]}(地の文には、図から読み取れない判断・理由・読む順だけを残す)`
+
+/**
+ * 表のセル・チェックリストの項目の、読む字数。リンクは見える文字だけ、チップは ID、コード(コマンド・項目名)は1語(2字)に数え、空白と強調の印は数えない。
+ * コードを長さに入れると、運用手順の「1文とコマンド」の項目が長く見える(コマンドは折り返しても読める)
+ */
+const cellLength = (t: string) =>
+  stripInlineCode(t, "xx")
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/\[\[([^\]]+)\]\]/g, "$1")
+    .replace(/\*\*|\s/g, "").length
+const sentences = (t: string) => stripInlineCode(t, "x").split(/(?<=[。!?])/).filter((s) => s.replace(/[\s)）」]/g, "")).length
+
+/**
+ * 長いセル・項目のしきい値。表のセルとチェックリストの1項目は短い言い切りの句(目安 40 字・1文)にし、条件・理由・例外は別の列・入れ子・注記に分ける。
+ * 60 字を超えるか、2文で 45 字を超えると知らせる。examples のセル・項目は 45 字未満、fixtures の2文のセルは 44 字まで(「同じ冪等キーで再送。3回失敗したら…」)。
+ * 掛かるのは、長い文の折り返しを確かめる fixtures/text.md の3つのセルと、evals のケースの材料で2〜3文を詰めた「メモ」「コメント」の列の2つ
+ */
+const MAX_CELL = 60
+const MAX_CELL_TWO = 45
+
+export type LongCell = { line: number; column?: string; check: boolean }
+
+/** 長い表のセル(見出しの行は除く)とチェックリストの項目。画像だけのセルは字数で折り返さないので見ない */
+export function longCells(byPage: DocBlock[][]): LongCell[] {
+  const out: LongCell[] = []
+  const long = (t: string) => {
+    if (/^!\[[^\]]*\]\([^)]*\)$/.test(t.trim())) return false
+    const n = cellLength(t)
+    return n > MAX_CELL || (n > MAX_CELL_TWO && sentences(t) >= 2)
+  }
+  const scan = (list: DocBlock[]) =>
+    list.forEach((b) => {
+      if (b.type === "compare") return b.parts.forEach(scan)
+      if (b.type === "select") return b.items.forEach((x) => scan(x.parts))
+      if (b.type === "replies") return b.items.forEach((x) => scan(x.parts))
+      if (b.type !== "md") return
+      let head: string[] | undefined
+      b.text.split("\n").forEach((raw, k) => {
+        const l = raw.replace(/^\s*>\s?/, "")
+        if (!TABLE_LINE.test(l)) head = undefined
+        const item = /^\s*[-*+]\s+\[[ xX]\]\s+(.*)$/.exec(l)
+        if (item && long(item[1])) out.push({ line: b.line + k, check: true })
+        if (!TABLE_LINE.test(l) || /^[\s|:-]+$/.test(l)) return
+        // コードの中の |(シェルのパイプなど)は区切りにしない
+        const row = l.trim().replace(/^\||\|$/g, "")
+        const cuts = [...maskInlineCode(row).matchAll(/(?<!\\)\|/g)].map((m) => m.index)
+        const cells = [-1, ...cuts].map((at, j) => row.slice(at + 1, cuts[j] ?? row.length).trim())
+        if (!head) return void (head = cells)
+        const seen = new Set<string>()
+        cells.forEach((c, j) => {
+          if (!long(c)) return
+          const column = head?.[j]?.replace(/\*\*/g, "") || undefined
+          // 同じ行に長いセルが2つあれば列ごとに知らせる(どの列を分けるかが読めるように)
+          if (!seen.has(column ?? "")) out.push({ line: b.line + k, column, check: false })
+          seen.add(column ?? "")
+        })
+      })
+    })
+  for (const blocks of byPage) scan(blocks)
+  return out
+}
+
+export const longCellMessage = (x: LongCell) =>
+  x.check
+    ? "このチェックリストの項目は長い文です。1項目は短い言い切りの句(目安 40 字・1文)にし、条件や理由は入れ子の箇条書きか直前の注意に分けてください"
+    : `${x.column ? `「${x.column}」の列の` : "この表の"}セルは長い文です。セルは短い言い切りの句(目安 40 字・1文)にし、条件や理由は別の列か表の下の箇条書きに分けてください`
