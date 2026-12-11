@@ -1,4 +1,5 @@
-import { embedGroups, FIGURE_LABEL, LIST_KINDS, parseDoc, parseInlineArch, type DocBlock, type ListKind, type Question, type Spec, type Story, type View, viewTables } from "@shinaps/devview-schema"
+import { allBlocks, embedGroups, FIGURE_LABEL, LIST_KINDS, parseDoc, parseInlineArch, type DocBlock, type ListKind, type Question, type Spec, type Story, type View, viewTables } from "@shinaps/devview-schema"
+import { flushSync } from "react-dom"
 import { createContext, Fragment, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { Card, Checks, chipsClass, CodeBlock, ColumnLink, HScroll, ItemHead, itemBody, RefChip, RowId, STATES_COLUMN_ATTR } from "../components/parts"
 import { CodeFence } from "../components/CodeFence"
@@ -11,6 +12,8 @@ import { ImageNotes } from "../components/ImageNotes"
 import { ExpandOverlay, FigureTools } from "../components/Expand"
 import { NoTools } from "../components/PartTools"
 import { ViewHost } from "../components/ViewModal"
+import { PickMenu } from "../components/PickMenu"
+import { onReveal } from "../lib/select"
 import { ScopedSpec, useSpecData } from "../lib/store"
 import type { Model } from "../lib/model"
 import { REM } from "../lib/measure"
@@ -112,6 +115,18 @@ function planDoc(model: Model, blocks: DocBlock[]): DocPlan {
   let seen: ReadonlySet<string> = new Set()
   const walk = (b: DocBlock) => {
     if (b.type === "compare") b.parts.flat().forEach(walk)
+    else if (b.type === "select") {
+      // 項目はどれか1つだけを描く(並びではなく選ぶもの)。どの項目も select の前までに描いたカードから数え始め、
+      // 項目どうしではチップにしない(前の項目のカードは、その項目を選んでいないときは描かれていない)。select の後ろは、どれかの項目で描いたカードを描いたことにする
+      const start = seen
+      const after = new Set(seen)
+      for (const x of b.items) {
+        seen = start
+        x.parts.forEach(walk)
+        seen.forEach((id) => after.add(id))
+      }
+      seen = after
+    }
     else if (b.type === "replies") b.items.forEach((x) => [...x.quote, ...x.parts].forEach(walk))
     else if (b.type === "embed" || b.type === "list") {
       const plan = b.type === "embed" ? planEmbed(model, seen, b.ids) : planList(model, seen, b.what)
@@ -511,6 +526,8 @@ function Block({ block: b, headIds }: { block: DocBlock; headIds?: string[] }) {
       )
     case "image-notes":
       return <ImageNotes alt={b.alt} path={b.path} notes={b.notes} />
+    case "select":
+      return <SelectBlock block={b} />
     case "replies":
       return (
         <Part name="replies" label="レビューへの対応" className="leading-normal">
@@ -541,6 +558,64 @@ function Block({ block: b, headIds }: { block: DocBlock; headIds?: string[] }) {
       // 前提は最初の置き場所にだけ出す(2つ目からは同じ前提が重なるだけ。check が知らせる)
       return b === assumptions ? <Assumptions /> : null
   }
+}
+
+/**
+ * 項目の中で描く要素の ID(チップ・URL の # で移る先)。カードと一覧の要素、ストーリーの手順図、構成図のコンポーネント。
+ * 選ばれていない項目は描かないので、移る先がどの項目にあるかをここで決めておき、移るときにその項目へ切り替える
+ */
+function itemRefs(model: Model, parts: DocBlock[]): Set<string> {
+  return new Set(
+    allBlocks(parts).flatMap((b) =>
+      b.type === "embed"
+        ? b.ids.flatMap((id) => drawnWith(model, id))
+        : b.type === "list"
+          ? listIds(model, b.what).flatMap((id) => drawnWith(model, id))
+          : b.type === "arch" && b.inline === undefined
+            ? b.ids.length
+              ? b.ids
+              : model.spec.components.map((c) => c.id)
+            : [],
+    ),
+  )
+}
+
+/**
+ * 選んで見る(```select 題)。同じ部品の変わり種や案A・案Bを同じ場所に置き、上のボタンで選んだ項目だけを描く
+ * (選ばれていない項目は描かないので、図の配置は選んだときに初めて計算する)。
+ * ボタンは上のバーの文書の切り替えと同じ部品(PickMenu)。選んだ項目は覚えない(開き直すと最初の項目)。
+ * 枠は付けない: 項目の中の部品がそれぞれの枠と図の操作(画像のコピー・保存・大きく見る)を持ち、操作は今選んでいる項目の部品に効く
+ */
+function SelectBlock({ block: b }: { block: Extract<DocBlock, { type: "select" }> }) {
+  const { model } = useSpecData()
+  const [k, setK] = useState(0)
+  const refs = useMemo(() => b.items.map((x) => itemRefs(model, x.parts)), [b, model])
+  useEffect(
+    () =>
+      onReveal((id) => {
+        const at = refs.findIndex((r) => r.has(id))
+        if (at < 0) return false
+        // 移る側がすぐ行き先を探せるよう、同期で描き直す
+        if (at !== k) flushSync(() => setK(at))
+        return true
+      }),
+    [refs, k],
+  )
+  const item = b.items[k] ?? b.items[0]
+  if (!item) return null
+  return (
+    <div data-block="select" data-select-item={item.name} className="mt-7 mb-6">
+      {/* ghost のボタンの文字を本文の左端にそろえる(ボタンの内側の余白の分だけ左へ出す) */}
+      <div className="-ml-2.5 flex">
+        <PickMenu label={b.title ? `${b.title}を選ぶ` : "見る項目を選ぶ"} prefix={b.title || undefined} value={String(k)} options={b.items.map((x, i) => ({ id: String(i), label: x.name }))} onPick={(id) => setK(Number(id))} />
+      </div>
+      <div key={k} className="[&>:first-child]:mt-2 [&>:last-child]:mb-0">
+        {item.parts.map((x, i) => (
+          <Block key={i} block={x} />
+        ))}
+      </div>
+    </div>
+  )
 }
 
 /** 種類ごとにまとめたカードの部品。操作のボタンは1つの部品に1組で、図を描く最初の要素の見出しの行に置く(firstFigure) */

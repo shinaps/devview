@@ -1,6 +1,6 @@
 import { pushPlace } from "./nav"
 import { reveal } from "./utils"
-import { docHeadings, matchHeading, parseDoc, type DocHeading, type Spec } from "@shinaps/devview-schema"
+import { allBlocks, docHeadings, matchHeading, parseDoc, type DocHeading, type Spec } from "@shinaps/devview-schema"
 import type { Model } from "./model"
 
 /**
@@ -79,7 +79,7 @@ export function jumpToHeading(target: number | HTMLElement | undefined, push = t
 export function drawnFlows(spec: Spec, flowsOf: (storyId: string) => { id: string }[]): Set<string> {
   const flows = new Set(spec.flows.map((f) => f.id))
   const out = new Set<string>()
-  for (const b of parseDoc(docText(spec))) {
+  for (const b of allBlocks(parseDoc(docText(spec)))) {
     if (b.type === "list" && b.what === "stories") flows.forEach((id) => out.add(id))
     if (b.type === "embed") for (const id of b.ids) (flows.has(id) ? [{ id }] : flowsOf(id)).forEach((f) => out.add(f.id))
   }
@@ -93,7 +93,7 @@ export function drawnFlows(spec: Spec, flowsOf: (storyId: string) => { id: strin
 export function placedEndpoints(spec: Spec): string[] {
   const ids = new Set(spec.endpoints.map((e) => e.id))
   const out = new Set<string>()
-  for (const b of parseDoc(docText(spec))) {
+  for (const b of allBlocks(parseDoc(docText(spec)))) {
     if (b.type === "list" && b.what === "api") ids.forEach((id) => out.add(id))
     if (b.type === "embed") for (const id of b.ids) if (ids.has(id)) out.add(id)
   }

@@ -1,4 +1,4 @@
-import { Check, ChevronDown, CircleAlert, CircleCheck, FileText, Moon, Search, Sun, TriangleAlert } from "lucide-react"
+import { CircleAlert, CircleCheck, FileText, Moon, Search, Sun, TriangleAlert } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import { cn, docScroller } from "@/lib/utils"
 import { storage } from "../lib/storage"
@@ -8,10 +8,10 @@ import { useIssues, useSpecData, useUI } from "../lib/store"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Kbd } from "@/components/ui/kbd"
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Popover, PopoverContent, PopoverHeader, PopoverTitle, PopoverTrigger } from "@/components/ui/popover"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { IconButton } from "./parts"
+import { PickMenu } from "./PickMenu"
 
 /**
  * 上の細いバー。画面は文書1枚なので、左のサイドバーは置かない(目次は文書の右、詳細は文書の中)。
@@ -20,7 +20,6 @@ import { IconButton } from "./parts"
 export function TopBar({ onSearch }: { onSearch: () => void }) {
   const { specs, currentId, openSpec } = useSpecData()
   const mac = isMac()
-  const current = specs.find((x) => x.id === currentId)
   return (
     <header className="flex min-h-12 flex-none items-center gap-2 border-b border-line bg-panel px-3 max-md:sticky max-md:top-0 max-md:z-10">
       <div className="flex flex-none items-center gap-2.25 pr-2 pl-1 text-sm font-semibold tracking-[-0.01em]">
@@ -37,34 +36,24 @@ export function TopBar({ onSearch }: { onSearch: () => void }) {
         <span className="max-md:hidden">devview</span>
       </div>
       {specs.length > 1 && (
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            render={<Button variant="ghost" size="sm" aria-label="文書を切り替える" data-specs={specs.length} className="h-auto min-h-8 min-w-0 gap-1.5 py-1 font-normal whitespace-normal text-muted-foreground hover:text-ink" />}
-          >
-            <FileText strokeWidth={1.75} aria-hidden="true" />
-            {/* 題名は省略しない。長い題名は折り返し、バーがその分だけ縦に伸びる */}
-            <span className="max-w-[40ch] min-w-0 text-left wrap-anywhere">
-              {current?.title || currentId}
-            </span>
-            <ChevronDown aria-hidden="true" className="flex-none text-faint" />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" className="min-w-64">
-            {specs.map((x) => (
-              <DropdownMenuItem key={x.id} onClick={() => openSpec(x.id)} className={cn(x.id === currentId && "font-medium text-ink")}>
-                <FileText strokeWidth={1.75} aria-hidden="true" />
-                <span className="min-w-0 flex-1 wrap-anywhere" title={x.id}>
-                  {x.title || x.id}
-                </span>
-                {x.errors > 0 && (
-                  <Badge variant="destructive" className="rounded-full tabular-nums">
-                    {x.errors}
-                  </Badge>
-                )}
-                {x.id === currentId && <Check aria-hidden="true" />}
-              </DropdownMenuItem>
-            ))}
-          </DropdownMenuContent>
-        </DropdownMenu>
+        // 題名は省略しない。長い題名は折り返し、バーがその分だけ縦に伸びる
+        <PickMenu
+          label="文書を切り替える"
+          data-specs={specs.length}
+          icon={FileText}
+          value={currentId}
+          onPick={openSpec}
+          options={specs.map((x) => ({
+            id: x.id,
+            label: x.title || x.id,
+            title: x.id,
+            badge: x.errors > 0 && (
+              <Badge variant="destructive" className="rounded-full tabular-nums">
+                {x.errors}
+              </Badge>
+            ),
+          }))}
+        />
       )}
       <div className="ml-auto flex flex-none items-center gap-1">
         <Button variant="outline" size="sm" className="w-52 justify-start gap-2 font-normal text-faint hover:text-muted-foreground max-md:w-8 max-md:justify-center max-md:p-0" aria-label="検索" onClick={onSearch}>

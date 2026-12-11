@@ -1126,6 +1126,8 @@ export function specCodes(spec: Spec, blocks = parseDoc(spec.doc ?? "")) {
  * - ```stats``` + 「値 | 説明 | 補足 | good/bad/warn」の行 : 数値の強調
  * - ```compare 変更前 | 変更後``` + 左右の中身を --- の行で区切る : 前後の比較。左右の中身は文書と同じ読み方で、trace・chart などの囲みも置ける
  *   (囲みを入れるときは、外側を ```` のように長くする)
+ * - ```select 題``` + 「--- 項目の名前」の行で項目に分ける : 選んで見る。同じ部品の変わり種や案A・案Bを同じ場所に置き、上のボタンで選んだ項目だけを描く。
+ *   項目の中身は文書と同じ読み方(devview の囲み・グラフなども置ける)。最初の項目が既定
  * - ```gantt```・```journey```・```gitgraph``` : 時間とレーンの図(書き方と組み立ては lanes.ts)
  * - ```replies``` + 「状態 | 指摘した人 | 場所」の行・> の行の指摘・対応の文と差分を、--- の行で指摘ごとに区切る : レビューの指摘への対応
  * - ```image``` + 1行目に ![説明](パス)、続く「x y | 注釈」か「x y 幅 高さ | 注釈」の行(| の前に 新規・変更・問題 を書くとその色) : 注釈の吹き出しを付けた画像(字下げした行は上の注釈の続きで、吹き出しの中で改行する)
@@ -1148,6 +1150,7 @@ export type DocBlock = (
   | { type: "trace"; spans: Span[]; bad: number[]; line: number }
   | { type: "compare"; heads: string[]; sides: string[]; parts: DocBlock[][]; closedBy?: string; line: number }
   | { type: "replies"; items: ReplyItem[]; closedBy?: string; line: number }
+  | { type: "select"; title: string; items: SelectItem[]; lead: string; closedBy?: string; line: number }
   | { type: "image-notes"; alt: string; path: string; notes: ImageNote[]; bad: number[]; line: number }
   | LaneBlock
   // 量の図(```pie・```sankey など。figures.ts)。書き間違いは読むときに issues に集める
@@ -1157,6 +1160,8 @@ export type DocBlock = (
   unclosed?: true
 }
 export type StateEdge = { from: string; to: string; label: string }
+/** 選んで見るの項目1つ。name は選ぶボタンとメニューに出す名前、parts は中身(文書と同じ読み方)、line は「--- 名前」の行 */
+export type SelectItem = { name: string; parts: DocBlock[]; line: number }
 /**
  * 画像の注釈。x・y は指す所(画像の左上からの位置を、画像の幅・高さに対する % で)。w・h を書けば指す範囲(枠で囲む)。
  * 位置を画素でなく % にするのは、書き手は画像を見て目で位置を読み、Retina の2倍の画像では画素と描く大きさが食い違うため
@@ -1343,7 +1348,7 @@ export function statDuplicates(spec: Spec, blocks: DocBlock[]): { line: number; 
     // コードと差分は書き方の見本や設定の値で、読み手に数として見せる部品ではないので照らさない。
     // グラフとトレースは形(推移・棒の長さ)を見せる部品で、決め手の数(前後・目標との差)をカードで大きく見せても二重に読ませない。
     // 評価で、グラフ・トレースにある数を避けて性能・障害の型の指標のカードごと落とした
-    else if (b.type !== "stats" && b.type !== "compare" && b.type !== "code" && b.type !== "diff" && b.type !== "chart" && b.type !== "trace") places.push({ at: `文書 ${b.line} 行目`, hay: statKey(JSON.stringify(b, (k, v) => (k === "line" ? undefined : v))) })
+    else if (b.type !== "stats" && b.type !== "compare" && b.type !== "select" && b.type !== "code" && b.type !== "diff" && b.type !== "chart" && b.type !== "trace") places.push({ at: `文書 ${b.line} 行目`, hay: statKey(JSON.stringify(b, (k, v) => (k === "line" ? undefined : v))) })
   // データは、本文の大きさのカードに出る要素だけを照らす(コンポーネント・ゾーンの desc は吹き出し、手順の say は再生にしか出ず、
   // 前提は試算の元を書く所なので、手引きどおりに書くと重なる)。どの要素に出るかを ID(なければ名前)で示す
   const shown = { questions: spec.questions, decisions: spec.decisions, impacts: spec.impacts, stories: spec.stories, endpoints: spec.endpoints, tables: spec.data?.tables, review: spec.review ? [spec.review] : [] }
@@ -1673,6 +1678,30 @@ function fenceSplits(body: string[]): number[] {
 }
 const compareSplit = (body: string[]) => fenceSplits(body)[0] ?? -1
 
+/** 選んで見るの項目の区切りの行「--- 名前」。名前のない --- は区切りにしない(中に置いた前後の比較や地の文の区切りの線を壊さないように) */
+const SELECT_ITEM = /^-{3,}\s+(\S.*?)\s*$/
+
+/**
+ * ```select の中身を、「--- 名前」の行で項目に分けて読む。中に置いた囲みの中の行は区切りにしない。
+ * lead は最初の区切りより前の中身(書き間違い。check が知らせる)。base は囲みの開きの行が文書の何行目か
+ */
+function parseSelect(body: string[], base: number): { items: SelectItem[]; lead: string } {
+  const cuts: { at: number; name: string }[] = []
+  let inner = ""
+  body.forEach((l, k) => {
+    const f = FENCE.exec(l)
+    if (inner) {
+      if (isFenceClose(l, inner)) inner = ""
+    } else if (f) inner = f[1]
+    else {
+      const m = SELECT_ITEM.exec(l)
+      if (m) cuts.push({ at: k, name: m[1] })
+    }
+  })
+  const items = cuts.map((c, n) => ({ name: c.name, line: base + c.at + 1, parts: parseDoc(body.slice(c.at + 1, cuts[n + 1]?.at ?? body.length).join("\n"), base + c.at + 1) }))
+  return { items, lead: body.slice(0, cuts[0]?.at ?? body.length).join("\n") }
+}
+
 /** 場所の札らしい語(パス・ファイル名・「:行」)。指摘した人の名前と見分ける(書く順を決めずに済むように) */
 const LOOKS_LIKE_PATH = /[/.]|:\d+$/
 
@@ -1809,6 +1838,9 @@ export function parseDoc(md: string, base = 0): DocBlock[] {
       const sides = at < 0 ? [body.join("\n"), ""] : [body.slice(0, at).join("\n"), body.slice(at + 1).join("\n")]
       const closedBy = innerFenceClash(body, fence)
       out.push({ type: "compare", line, heads: [heads[0] || "", heads[1] || ""], sides, parts: [parseDoc(sides[0], line), parseDoc(sides[1], line + at + 1)], ...(closedBy ? { closedBy } : {}) })
+    } else if (lang === "select") {
+      const closedBy = innerFenceClash(body, fence)
+      out.push({ type: "select", line, title: rest.trim(), ...parseSelect(body, line), ...(closedBy ? { closedBy } : {}) })
     } else if (lang === "replies") {
       const closedBy = innerFenceClash(body, fence)
       out.push({ type: "replies", line, items: parseReplies(body, line), ...(closedBy ? { closedBy } : {}) })
@@ -1825,15 +1857,19 @@ export function parseDoc(md: string, base = 0): DocBlock[] {
   return out
 }
 
-/** 文書のブロックと、前後の比較の左右・レビューへの対応の中に置いたブロック(中の囲みも、文書に直接置いたものと同じに確かめ、同じに数える) */
+/** 文書のブロックと、前後の比較の左右・選んで見るの項目・レビューへの対応の中に置いたブロック(中の囲みも、文書に直接置いたものと同じに確かめ、同じに数える) */
 export const allBlocks = (blocks: DocBlock[]): DocBlock[] =>
-  blocks.flatMap((b) => (b.type === "compare" ? [b, ...allBlocks(b.parts.flat())] : b.type === "replies" ? [b, ...allBlocks(b.items.flatMap((x) => [...x.quote, ...x.parts]))] : [b]))
+  blocks.flatMap((b) =>
+    b.type === "compare" ? [b, ...allBlocks(b.parts.flat())] : b.type === "select" ? [b, ...allBlocks(b.items.flatMap((x) => x.parts))] : b.type === "replies" ? [b, ...allBlocks(b.items.flatMap((x) => [...x.quote, ...x.parts]))] : [b],
+  )
 /**
  * 書き手の文の部品(allBlocks から、レビューへの対応の > の引用を外したもの)。引用はレビューした人の言葉をそのまま写した所で、
  * 書き手が直せないので、文の書き方の確かめ(数の読み上げ・リンクの行き先・「手順 N」)では見ない。対応の文(parts)は確かめる
  */
 const authoredBlocks = (blocks: DocBlock[]): DocBlock[] =>
-  blocks.flatMap((b) => (b.type === "compare" ? [b, ...authoredBlocks(b.parts.flat())] : b.type === "replies" ? [b, ...authoredBlocks(b.items.flatMap((x) => x.parts))] : [b]))
+  blocks.flatMap((b) =>
+    b.type === "compare" ? [b, ...authoredBlocks(b.parts.flat())] : b.type === "select" ? [b, ...authoredBlocks(b.items.flatMap((x) => x.parts))] : b.type === "replies" ? [b, ...authoredBlocks(b.items.flatMap((x) => x.parts))] : [b],
+  )
 
 /**
  * 画像(スクリーンショット)の行。1行が丸ごと ![説明](パス) のときだけ画像にする(文の途中の ![ ] は文字のまま)。
@@ -2339,17 +2375,17 @@ const KIND_NAME: Record<ElementKind, string> = {
  * 代わりの表現には、カタログの表現のキー(`flow` など)を添える(書き手がキーで覚えていても、名前で覚えていても引けるように)
  */
 const REMOVED_PARTS: Record<string, [name: string, instead: string]> = {
-  activities: ["アクティビティ図(泳ぎ線)", "手順図 `flow`(部品カタログ catalog.md の「手順図」の節。分岐は「手順図(分岐)」`flow/branch`、並列は「手順図(並列)」`flow/parallel` の節。データの flows)"],
+  activities: ["アクティビティ図(泳ぎ線)", "手順図 `flow`(部品カタログ catalog.md の「手順図」の節。分岐(when)・並列(parallel)はその節の書けること。データの flows)"],
   usecases: ["ユースケース図", "ストーリー `story` と手順図 `flow`(部品カタログ catalog.md の「ストーリー」「手順図」の節。データの stories と flows)"],
   requirements: ["要件図", "判断 `decision` と未決事項 `question`(部品カタログ catalog.md の「判断」「未決事項」の節。データの decisions と questions)か、チェックリスト `checklist`(「チェックリスト」の節)"],
   "kind: object": ["オブジェクト図", "クラス図 `class`(部品カタログ catalog.md の「クラス図」の節。箱の kind は class・entity・value など)"],
   "```wbs": ["WBS", "ガントチャート `gantt`(部品カタログ catalog.md の「ガントチャート」の節)か、チェックリスト `checklist`(「チェックリスト」の節)"],
-  "```kanban": ["かんばん", "対策表 `action-table`(部品カタログ catalog.md の「対策表」の節。状態のセルは 済み・作業中・未着手 のピルになる)"],
+  "```kanban": ["かんばん", "表 `md-table` の対策表(部品カタログ catalog.md の「表」の節。状態のセルは 済み・作業中・未着手 のピルになる)"],
   "```treemap": ["ツリーマップ", "円グラフ `pie`(部品カタログ catalog.md の「円グラフ」の節)か、サンキー `sankey`(「サンキー」の節)"],
-  "```mindmap": ["マインドマップ", "伝えたい構造に合う部品(構成図 `architecture`・ファイルツリー `file-tree`・比較表 `comparison-table`。部品カタログ catalog.md の「構成図」「ファイルツリー」「比較表」の節)や、箇条書き"],
+  "```mindmap": ["マインドマップ", "伝えたい構造に合う部品(構成図 `architecture`・ファイルツリー `file-tree`・表 `md-table`。部品カタログ catalog.md の「構成図」「ファイルツリー」「表」の節)や、箇条書き"],
   "```timing": ["タイミング図", "タイムライン `timeline`(部品カタログ catalog.md の「タイムライン」の節)か、ガントチャート `gantt`(「ガントチャート」の節)"],
-  "```packet": ["パケット図", "Markdown の表(比較表 `comparison-table` と同じ書き方。部品カタログ catalog.md の「比較表」の節。ビットの範囲と項目を1行ずつ)"],
-  "```radar": ["レーダー", "比較表 `comparison-table`(部品カタログ catalog.md の「比較表」の節。案を列、観点を行に)"],
+  "```packet": ["パケット図", "Markdown の表 `md-table`(部品カタログ catalog.md の「表」の節。ビットの範囲と項目を1行ずつ)"],
+  "```radar": ["レーダー", "表 `md-table`(部品カタログ catalog.md の「表」の節。案を列、観点を行に)"],
 }
 /** なくした部品の書き方なら、代わりを案内する文。違えば undefined */
 export function removedPart(key: string): string | undefined {
@@ -2760,9 +2796,15 @@ export function validate(raw: unknown): Validation {
     const focusIds = new Set(spec.review?.focus.map((f) => f.id))
     const columnIds = new Set(spec.data.tables.flatMap((t) => t.columns.map((c) => `${t.name}.${c.name}`)))
     // 前後の比較の左右に置いたブロックの番号。左右の幅は半分なので、幅の要る部品は外に出させる
-    const inCompare = new Set(blocks.flatMap((b) => (b.type === "compare" ? allBlocks(b.parts.flat()) : [])))
+    const inCompare = new Set(allBlocks(blocks).flatMap((b) => (b.type === "compare" ? allBlocks(b.parts.flat()) : [])))
     // 中の囲みの閉じで早く閉じた前後の比較・レビューへの対応の中は、閉じのない囲みがあって当然なので、その囲みの誤り(closedBy)だけを知らせる
-    const clashed = new Set(allBlocks(blocks).flatMap((b) => (b.type === "compare" && b.closedBy ? allBlocks(b.parts.flat()) : b.type === "replies" && b.closedBy ? allBlocks(b.items.flatMap((x) => [...x.quote, ...x.parts])) : [])))
+    const clashed = new Set(
+      allBlocks(blocks).flatMap((b) =>
+        b.type === "compare" && b.closedBy ? allBlocks(b.parts.flat()) : b.type === "select" && b.closedBy ? allBlocks(b.items.flatMap((x) => x.parts)) : b.type === "replies" && b.closedBy ? allBlocks(b.items.flatMap((x) => [...x.quote, ...x.parts])) : [],
+      ),
+    )
+    // 選んで見るの項目の中に置いたブロック。選ばれていない項目は描かれないので、いつも出すもの(前提)や、選ぶボタンの入れ子は置かせない
+    const inSelect = new Set(allBlocks(blocks).flatMap((x) => (x.type === "select" ? allBlocks(x.items.flatMap((y) => y.parts)) : [])))
     // 画像の、ファイルを読まずにわかる誤り(ファイルがない・大きすぎるなどは、読み込む CLI が確かめる)
     for (const x of docImages(blocks)) {
       const problem = imageProblem(x)
@@ -2774,13 +2816,13 @@ export function validate(raw: unknown): Validation {
       // 閉じのない囲みは、文書の終わりまでが囲みの中身になり、後ろの文や部品が黙って消える
       if (b.unclosed && !clashed.has(b)) need(false, at, "この行で開いた囲みに、閉じの行がありません。開きと同じ数以上の ` だけの行(```)で閉じてください(中に囲みを置いたなら、外側の ` を中より多くします)")
       if (b.type === "code" && removedPart("```" + b.lang)) need(false, at, removedPart("```" + b.lang)!)
-      if (inCompare.has(b) && (b.type === "embed" || b.type === "arch" || b.type === "er" || b.type === "list" || b.type === "assumptions" || b.type === "diff" || b.type === "compare" || b.type === "replies"))
+      if (inCompare.has(b) && (b.type === "embed" || b.type === "arch" || b.type === "er" || b.type === "list" || b.type === "assumptions" || b.type === "diff" || b.type === "compare" || b.type === "replies" || b.type === "select"))
         warnings.push({
           path: at,
           message:
             b.type === "diff"
               ? "差分はそれだけで左右に並ぶので、```compare の中ではなく外に置いてください"
-              : "```compare の左右は幅が半分なので、構成図・ER図・要素のカード・一覧・前後の比較は読める大きさになりません。前後の比較の外の、前か後ろに置いてください(前後の比較の中に置けるのは文と、trace・chart・stats・states・tree・timeline・コードの囲みです)",
+              : "```compare の左右は幅が半分なので、構成図・ER図・要素のカード・一覧・前後の比較・選んで見るは読める大きさになりません。前後の比較の外の、前か後ろに置いてください(前後の比較の中に置けるのは文と、trace・chart・stats・states・tree・timeline・コードの囲みです)",
         })
       // 引けない [[ ]] は、ビューアで名前もアイコンもない警告色のチップになり、何を指したかったのか読めない
       const chipSeen = new Set<string>()
@@ -2906,6 +2948,22 @@ export function validate(raw: unknown): Validation {
         // 入れ子の区間は親の区間の中で起きる。評価で、親(普通の日の全体)より後ろまで伸びる子を書き、材料の読み違いが図に出たまま気づかれなかった
         for (const x of traceOverflows(b.spans))
           warnings.push({ path: `文書 ${b.line + (x.child.row ?? 0) + 1} 行目`, message: `トレースの区間 "${x.child.name}"(${spanRange(x.child)})が、親の "${x.parent.name}"(${spanRange(x.parent)})の範囲を超えています。始まり・長さか、字下げ(親子)を見直してください` })
+      }
+      if (inSelect.has(b) && b.type === "select") need(false, at, "```select の中に ```select は置けません(選ぶボタンが入れ子になり、どれを選んだのか読めません)。中の項目を外の select の項目に並べてください")
+      if (inSelect.has(b) && b.type === "assumptions")
+        warnings.push({ path: at, message: "```select の項目は選んだときだけ描かれるので、前提が読み手に見えないことがあります。```devview assumptions は選んで見るの外に置いてください" })
+      if (b.type === "select") {
+        if (b.closedBy)
+          need(false, at, `\`\`\`select の中の \`\`\`${b.closedBy} の囲みの閉じの行で、選んで見るが閉じています。中に囲みを置くときは、外側を \`\`\`\`select のように4つ以上の \` で囲み、閉じも同じ数にしてください`)
+        else {
+          need(!b.lead.trim(), at, "```select の中身は「--- 項目の名前」の行から始めてください(最初の区切りより前の中身は、どの項目にも入りません)")
+          need(b.items.length >= 2, at, "```select には「--- 項目の名前」の行で項目を2つ以上書いてください(1つなら選ぶものがないので、select で囲まずに置きます)")
+          const names = b.items.map((x) => x.name)
+          for (const x of b.items) {
+            need(names.indexOf(x.name) === b.items.indexOf(x), `文書 ${x.line} 行目`, `項目の名前「${x.name}」が同じ select の中で重なっています。項目ごとに違う名前にしてください`)
+            need(x.parts.length > 0, `文書 ${x.line} 行目`, `項目「${x.name}」に中身がありません。見せる部品か文を書いてください`)
+          }
+        }
       }
       if (b.type === "compare") {
         if (b.closedBy)
