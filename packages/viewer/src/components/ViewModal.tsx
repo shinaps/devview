@@ -1,6 +1,6 @@
 import { viewSequence, type View } from "@shinaps/devview-schema"
 import { ChevronLeft, ChevronRight, Layers } from "lucide-react"
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactElement, type ReactNode } from "react"
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactElement, type ReactNode } from "react"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { createHoverCardHandle, HoverCard, HoverCardArrow, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card"
@@ -31,7 +31,7 @@ export const viewTitle = (views: View[], id: string) => views.find((v) => v.id =
 /**
  * 添付した図の印。図のアイコンと題。押すとモーダルでその図を開き、指を置いて待つとその図の縮図を吹き出しで出す(ViewPeek)。図の中(React Flow)でも押せるよう、図を動かす操作には渡さない。
  * 手順図のラベルとコンポーネントの箱は、この印の幅を文字から測って場所を取る(ArchCanvas の attachWidth)。見た目を変えるときはそちらも合わせる
- * (縮図を出している間の地の色は、左右に同じだけはみ出させて(-mx-1 px-1)、測った幅を変えない)
+ * (縮図を出している間の地の色は、同じ色の輪郭線(outline)で文字の周りへ広げる。余白で広げると測った幅が変わり、呼ぶ側の ml-1 などとも重なる)
  */
 export function AttachMark({ id, title, seq, className }: { id: string; title: string; seq?: string[]; className?: string }) {
   const open = () => openView(id, seq)
@@ -46,7 +46,7 @@ export function AttachMark({ id, title, seq, className }: { id: string; title: s
           onClick={(e: MouseEvent) => e.stopPropagation()}
           onPointerDown={(e) => e.stopPropagation()}
           className={cn(
-            "nodrag nopan pointer-events-auto -mx-1 rounded-sm px-1 align-[0.5px] text-fine leading-[1.15] data-popup-open:bg-accent data-popup-open:decoration-ink",
+            "nodrag nopan pointer-events-auto rounded-sm align-[0.5px] text-fine leading-[1.15] data-popup-open:bg-accent data-popup-open:decoration-ink data-popup-open:outline-3 data-popup-open:outline-accent",
             LINK_MARK,
             className,
           )}
@@ -90,12 +90,40 @@ function closePeek(then: () => void) {
 }
 
 /**
+ * Base UI の開くまでの待ちは使わない。同じ持ち手の引き金すべてで1つのタイマーを共有し、どれか1つの引き金が消えるたびに取り消されるため
+ * (大きく見る画面の手順図では、指の動きで手順の吹き出しの印が出入りし続け、待っても出なかった)。待ちは引き金ごとに持ち(PEEK_DELAY)、Base UI には開かせない。
+ * 閉じる待ちも同じタイマーなので 0 にする(取り消されると、指を外しても閉じなくなる)。吹き出しへ指を移す間は safePolygon が開いたままにする
+ */
+const NEVER = 2 ** 31 - 1
+
+/**
  * 段階の図の縮図を出す引き金。render の要素(印・チップ)をそのまま使い、押すと open をする。
+ * マウスの指を置いて PEEK_DELAY 待つと開く(タッチでは出さない。押すと全画面が開く)。
  * 吹き出しを出している間は data-popup-open が付く(地の色で、どの印の吹き出しかを示す)
  */
 export function ViewPeek({ id, open, render, children }: { id: string; open: () => void; render: ReactElement; children: ReactNode }) {
+  const trigger = useId()
+  const wait = useRef(0)
+  const stop = () => clearTimeout(wait.current)
+  useEffect(() => stop, [])
   return (
-    <HoverCardTrigger handle={peek} payload={{ id, open }} delay={PEEK_DELAY} render={render} onClick={() => closePeek(open)}>
+    <HoverCardTrigger
+      id={trigger}
+      handle={peek}
+      payload={{ id, open }}
+      delay={NEVER}
+      closeDelay={0}
+      render={render}
+      onPointerEnter={(e) => {
+        stop()
+        if (e.pointerType === "mouse" || e.pointerType === "pen") wait.current = window.setTimeout(() => peek.open(trigger), PEEK_DELAY)
+      }}
+      onPointerLeave={stop}
+      onClick={() => {
+        stop()
+        closePeek(open)
+      }}
+    >
       {children}
     </HoverCardTrigger>
   )
@@ -111,7 +139,7 @@ const PEEK_CAP = "min(24rem, 60vh, calc(var(--available-height, 100vh) - 3.5rem)
  * 吹き出しの中身を上限の高さに収める。中の縮図(Thumb)は幅に合わせて縮むが、構成図と ER図を重ねた図や要素を並べた図は高さが上限を超えるので、
  * 全体をもう一段縮める(左右の真ん中に寄せる)。上限は CSS で決まる高さを見えない札(probe)で測る(出す側が変わると空きも変わるので、測り続ける)。
  * 中身は押せないようにし(inert)、押した所は吹き出しの地が受けて全画面で開く。中の印に指を置いても、吹き出しの中に吹き出しを出さない。
- * 開いている間だけあるので、スクロールで閉じる見張りもここに置く
+ * 開いている間だけあるので、スクロール・Esc で閉じる見張りもここに置く
  */
 function PeekFit({ children }: { children: ReactNode }) {
   const probe = useRef<HTMLDivElement>(null)
@@ -135,7 +163,15 @@ function PeekFit({ children }: { children: ReactNode }) {
       if (!(e.target instanceof Node && el.closest("[data-view-peek]")?.contains(e.target))) peek.close()
     }
     addEventListener("scroll", off, true)
-    return () => (ro.disconnect(), removeEventListener("scroll", off, true))
+    // Esc は吹き出しだけを閉じる。大きく見る画面・モーダルの中の印から出したとき、その Esc の見張りより先に受けて止める
+    // (止めないと、1回の Esc で吹き出しと下の画面が一緒に閉じる。吹き出しはダイアログの外に描くので、Base UI の入れ子の扱いに入らない)
+    const esc = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== "Escape") return
+      e.stopPropagation()
+      peek.close()
+    }
+    addEventListener("keydown", esc, true)
+    return () => (ro.disconnect(), removeEventListener("scroll", off, true), removeEventListener("keydown", esc, true))
   }, [])
   const s = h && cap ? Math.min(1, cap / h) : 1
   return (

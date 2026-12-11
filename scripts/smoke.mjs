@@ -7335,6 +7335,42 @@ const checkViewPeek = async () => {
   await mark.hover()
   if (!(await shown("V-3"))) fail("部品の箱に添付した図の印に指を置いて待っても、縮図の吹き出しが出ない")
   else if (!(await mark.evaluate((e) => e.matches("[data-popup-open]") && getComputedStyle(e).backgroundColor !== "rgba(0, 0, 0, 0)"))) fail("吹き出しを出している間、元の印に地の色が付かない")
+  // 大きく見る画面(ダイアログ)の中の印からも、画面の上に出る。Esc 1回は吹き出しだけを閉じ、中を押すと全画面が大きく見る画面の上に開き、閉じると大きく見る画面に戻る
+  await away()
+  await gone()
+  await page.locator("main [data-play-open]").first().scrollIntoViewIfNeeded()
+  await page.locator("main [data-play-open]").first().click()
+  const overlay = page.locator("[data-overlay]")
+  const inMark = page.locator("[data-overlay] [data-attach]").first()
+  if (!(await inMark.waitFor({ timeout: 5000 }).then(() => true, () => false))) fail("大きく見る画面に添付した図の印が出ない")
+  else {
+    // 再生を止めて(吹き出しが動いて印が外れないように)、印の上で待つ
+    await page.locator('[data-overlay] button[aria-label="止める"]').click().catch(() => {})
+    await settled(page)
+    const peekOver = async () => {
+      await page.locator("[data-overlay] [data-attach]").first().hover()
+      return until(async () => (await peek.count()) > 0 && (await peek.locator("[data-thumb]").count()) > 0, 4000)
+    }
+    if (!(await peekOver())) fail("大きく見る画面の中の印に指を置いて待っても、縮図の吹き出しが出ない")
+    else {
+      const onTop = await peek.evaluate((p) => {
+        const r = p.getBoundingClientRect()
+        return p.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2))
+      })
+      if (!onTop) fail("大きく見る画面の中の印の吹き出しが、画面の下に隠れる")
+      await page.keyboard.press("Escape")
+      if (!(await gone())) fail("大きく見る画面の中の吹き出しが Esc で閉じない")
+      if (!(await overlay.count())) fail("吹き出しを Esc で閉じると、大きく見る画面まで閉じる")
+      else if (await peekOver()) {
+        await peek.click()
+        if (!(await until(async () => (await modal.count()) > 0))) fail("大きく見る画面の中の吹き出しを押しても、図の全画面が開かない")
+        await away()
+        await page.keyboard.press("Escape")
+        await until(async () => (await modal.count()) === 0)
+        if (!(await overlay.count())) fail("吹き出しから開いた図の全画面を閉じると、大きく見る画面まで閉じる")
+      }
+    }
+  }
   await ctx.close()
   // タッチの端末では出さない(押すと全画面で開く)
   const touch = await browser.newContext({ viewport: { width: 1024, height: 800 }, hasTouch: true, reducedMotion: "reduce" })
