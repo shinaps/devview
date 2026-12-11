@@ -8381,8 +8381,8 @@ const checkWideImage = async () => {
   await page.locator("main article").first().waitFor({ timeout: 10000 })
   await until(() => page.evaluate(() => !!window.__devviewCapture && !document.querySelector("[data-capture-busy], .react-flow.invisible")), 10000)
   // 写しの SVG(canvas に描く画像の data URL。最後の1枚)と画像の大きさ。run は画像を作る式
-  const shoot = (run) =>
-    page.evaluate(async (run) => {
+  const shoot = (run, on = page) =>
+    on.evaluate(async (run) => {
       const seen = []
       const desc = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, "src")
       Object.defineProperty(HTMLImageElement.prototype, "src", {
@@ -8510,6 +8510,53 @@ const checkWideImage = async () => {
     if (!(jw > COL)) fail(`横に送るジャーニーの画像が列の幅(${COL}px)のまま(${jw}px)`)
     if ((await inside(jp.html, jw, ["JOURNEYEND"])).JOURNEYEND !== "入る") fail("ジャーニーの画像で最後の行動が切れる")
   }
+  // 列を広げて見ている画像(広い窓 2560px で列を 130rem に広げ、画面で見切れずに出ている表): 画像の土台の幅は見えている列の幅で、
+  // ページ・節・部品のどの画像も幅が列の幅以上になり、表は画面と同じく折り返さずに右端まで入る(画像のときだけ折り返す・縮めることをしない)
+  {
+    const wdoc = join(dir, "widecol")
+    mkdirSync(wdoc, { recursive: true })
+    const toks = ["ord_01HZXK9Q4M7N2P3R5S6T_long_identifier", "payment_status_authorized_pending_capture", "customer.long.name@example-company.co.jp", "WIDEEND"]
+    const wmd = ["# 列を広げた画像", "## 表の節", `| ${toks.map((_, i) => `列${i + 1}`).join(" | ")} |\n|${"---|".repeat(toks.length)}\n| ${toks.join(" | ")} |`, "## グラフの節", "```chart\n案 | p95(ms)\nA | 820\nB | 340\n```"].join("\n\n")
+    writeFileSync(join(wdoc, "widecol.md"), wmd)
+    writeFileSync(join(wdoc, "widecol.json"), JSON.stringify({ feature: { id: "widecol", title: "列を広げた画像" } }))
+    await cli("publish", join(wdoc, "widecol.md"), "-o", join(dir, "widecol.html"))
+    const wctx = await browser.newContext({ viewport: { width: 2560, height: 1200 }, reducedMotion: "reduce" })
+    await wctx.addInitScript(() => localStorage.setItem("devview:column", "130"))
+    const wp = await wctx.newPage()
+    await wp.goto(base + "widecol.html")
+    await wp.locator("main article").first().waitFor({ timeout: 10000 })
+    await until(() => wp.evaluate(() => !!window.__devviewCapture && !document.querySelector("[data-capture-busy], .react-flow.invisible")), 10000)
+    const view = await wp.evaluate(() => {
+      const t = document.querySelector("main article table")
+      const scroller = [...document.querySelectorAll("main article *")].find((e) => e.contains(t) && /auto|scroll/.test(getComputedStyle(e).overflowX))
+      const td = Math.max(...[...t.querySelectorAll("td")].map((c) => c.getBoundingClientRect().height))
+      return { col: document.querySelector("main article").offsetWidth, table: t.getBoundingClientRect().width, td, scrolls: !!scroller && scroller.scrollWidth - scroller.clientWidth >= 1 }
+    })
+    if (!(view.col > CAP / 2 + 400) || view.scrolls || !(view.table > COL)) fail(`2560px の窓で列を広げても、既定の列より広い表が見切れずに出ない(列 ${view.col}px・表 ${Math.round(view.table)}px・横に送る ${view.scrolls})`)
+    const lines = async (html) => {
+      await probe.setContent(`<!doctype html><html><body style="margin:0">${html}</body></html>`)
+      return probe.evaluate(() => Math.max(...[...document.querySelectorAll("td")].map((td) => td.getBoundingClientRect().height)))
+    }
+    const wparts = await wp.evaluate(() => window.__devviewCapture.list().map((p) => p.name))
+    const ci = wparts.findIndex((n) => n.includes("グラフの節"))
+    if (ci < 0) fail(`グラフの部品が画像にできる部品の一覧にない(${wparts.join(", ")})`)
+    for (const [what, run] of [
+      ["ページ", "() => window.__devviewCapture.page()"],
+      ["節", `() => window.__devviewCapture.section("表の節")`],
+      ["グラフの部品", `() => window.__devviewCapture.image(${ci})`],
+    ]) {
+      if (what === "グラフの部品" && ci < 0) continue
+      const got = await shoot(run, wp)
+      const w = got.imgs[0].w / 2 - 48
+      if (!(w >= view.col - 1)) fail(`列を ${view.col}px に広げた${what}の画像の幅 ${w}px が列の幅より狭い`)
+      if (what === "グラフの部品") continue
+      if ((await inside(got.html, w, ["WIDEEND"])).WIDEEND !== "入る") fail(`列を広げた${what}の画像で表の右端(WIDEEND)が入らない`)
+      // セルの高さが画面と同じ(1行のまま。折り返せば行の高さの分だけ高くなる)
+      const h = await lines(got.html)
+      if (Math.abs(h - view.td) > 2) fail(`画面で折り返さずに出ている表が、列を広げた${what}の画像ではセルの中で折り返す(セルの高さ 画面 ${view.td}px・画像 ${h}px)`)
+    }
+    await wctx.close()
+  }
   // 見出しの右クリックのメニュー: この節を画像で保存で <id>-<見出し>.webp。チップでも地の文でもない h2〜h4 だけ
   const head = page.locator("main article h3", { hasText: "広い表の節" })
   await head.scrollIntoViewIfNeeded()
@@ -8551,14 +8598,17 @@ const checkWideImage = async () => {
 }
 
 /**
- * 画像の大きさは見ている端末の幅によらない: 幅 375・800・1440 の画面で同じ部品を「画像で保存」すると、どれも同じ大きさで、
- * 本文の既定の列の幅の2倍以上になる(図は 16:10 の枠に入る配置)。ページ全体の画像も、狭い画面と広い画面で同じ大きさになる
+ * 画像の土台の幅は見えている本文の列の幅で、下限は既定の列の幅: 列を変えていない幅 375・800・1440 の画面で同じ部品を「画像で保存」すると、
+ * どれも既定の大きさで揃い(狭い画面でも小さくならない)、本文の既定の列の幅の2倍以上になる(図は 16:10 の枠に入る配置)。
+ * 列を広げると、表やグラフの画像も広がる(構成図は等倍のまま。本文の縮図も等倍より大きくしないので、見たとおり)。CLI(devview image)は既定の大きさ
  */
 const checkCaptureWidths = async () => {
   const fail = (m) => failures.push(`[画像 幅] ${m}`)
   const seen = []
-  for (const width of [375, 800, 1440]) {
+  // col は読み手が取っ手で広げた列の幅(rem)。最後の組は 1440px の窓で列を 80rem(1280px)に広げる
+  for (const [width, col] of [[375], [800], [1440], [1440, 80]]) {
     const ctx = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce", acceptDownloads: true })
+    if (col) await ctx.addInitScript((c) => localStorage.setItem("devview:column", String(c)), col)
     const page = await ctx.newPage()
     await page.goto(base + "catalog.html")
     await page.locator("main article").first().waitFor({ timeout: 10000 })
@@ -8571,15 +8621,24 @@ const checkCaptureWidths = async () => {
       const size = dl ? imgSize(readFileSync(await dl.path())) : null
       if (!size) fail(`${width}px: ${k} を画像で保存できない`)
       else if (size.w < 2 * CAPTURE_MIN) fail(`${width}px: ${k} の画像の幅 ${size.w}px が、本文の既定の列の幅の2倍(${2 * CAPTURE_MIN}px)より狭い`)
-      got[k] = size && `${size.w}×${size.h}`
+      got[k] = size
     }
+    if (col) got.col = await page.evaluate(() => document.querySelector("main article").offsetWidth)
     seen.push([width, got])
     await ctx.close()
   }
+  const plain = seen.slice(0, 3)
+  const dim = (s) => s && `${s.w}×${s.h}`
   for (const k of ["chart", "arch"]) {
-    const sizes = new Set(seen.map(([, g]) => g[k]))
-    if (sizes.size > 1) fail(`${k} の画像の大きさが画面の幅で変わる(${seen.map(([w, g]) => `${w}px: ${g[k]}`).join("・")})`)
+    const sizes = new Set(plain.map(([, g]) => dim(g[k])))
+    if (sizes.size > 1) fail(`列を変えていない画面で ${k} の画像の大きさが画面の幅で変わる(${plain.map(([w, g]) => `${w}px: ${dim(g[k])}`).join("・")})`)
   }
+  // 列を広げると、グラフの画像は見えている列の幅で描かれて広がる。構成図(16:10 の枠の図)は等倍のまま、既定のときと同じ大きさ
+  const [, wide] = seen[3]
+  const [, def] = seen[2]
+  if (wide.chart && !(wide.chart.w / 2 - 48 >= wide.col - 1)) fail(`列を ${wide.col}px に広げたグラフの画像の幅 ${wide.chart.w / 2 - 48}px が列の幅より狭い`)
+  if (wide.chart && def.chart && !(wide.chart.w > def.chart.w)) fail(`列を広げてもグラフの画像が広がらない(${dim(def.chart)} → ${dim(wide.chart)})`)
+  if (dim(wide.arch) !== dim(def.arch)) fail(`列を広げると構成図の画像の大きさが変わる(${dim(def.arch)} → ${dim(wide.arch)})`)
 }
 
 /**

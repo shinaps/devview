@@ -7,17 +7,25 @@ import { useEffect, useState } from "react"
  */
 export const REM = (typeof document !== "undefined" && parseFloat(getComputedStyle(document.documentElement).fontSize)) || 16
 export const rem = (n: number) => n * REM
-/**
- * 本文の列の既定の幅(rem)。日本語の文が読みやすい行の長さ(1行に約40字)にする。
- * 画像(部品・ページ全体)もこの幅で描く(見ている画面の幅や、読み手が変えた列の幅によらず、どこで作っても同じ大きさの画像になるように)
- */
+/** 本文の列の既定の幅(rem)。日本語の文が読みやすい行の長さ(1行に約40字)にする */
 export const COLUMN_REM = 52
 /**
- * 広い表・コード・差分のために画像を広げる上限(中身の幅、px)。列の2倍(約 1660px)。
- * 貼った先(PR・チャット)は画像を幅 700〜1000px ほどに縮めて出すので、これより広げると、地の文まで縮んで読めなくなる。
- * 2倍までなら、縮めて出されても文字は等倍の半分で、拡大すれば読める
+ * 画像(部品・ページ・節)の土台の幅(px): 今見えている本文の列の幅。下限は既定の列の幅。
+ * 読み手が広い画面や列の幅の取っ手で列を広げ、表やコードが見切れずに出ているなら、画像もその幅で撮る(画像のときだけ折り返したり縮めたりしない。見たとおり)。
+ * 狭い画面(スマホ・狭い窓)では列が既定より狭いので、既定の幅まで広げて撮る(端末によって画像が小さくならない)。
+ * devview image は列を変えていない広い窓で開くので、既定の幅になる
  */
-export const wideCap = () => 2 * COLUMN_REM * REM
+export const imageWidth = () => {
+  const col = typeof document === "undefined" ? 0 : (document.querySelector<HTMLElement>("main article[data-doc-id]")?.offsetWidth ?? 0)
+  return Math.max(COLUMN_REM * REM, col)
+}
+/**
+ * 広い表・コード・差分(土台の幅で横に送る所)のために画像を広げる上限(中身の幅、px)。既定の列の2倍(約 1660px)か、土台の幅の広いほう。
+ * 貼った先(PR・チャット)は画像を幅 700〜1000px ほどに縮めて出す。既定の列の2倍までなら、縮めて出されても文字は等倍の半分で、拡大すれば読める。
+ * 上限を土台の幅に合わせて伸ばす(土台の2倍など)と、列を広げた読み手の画像がさらに倍に広がり、貼った先では文字が読めない大きさまで縮む。
+ * 一方、土台より狭い上限で切ると、画面で見切れずに出ている表まで画像で折り返すので、土台の幅は下回らない
+ */
+export const wideCap = () => Math.max(2 * COLUMN_REM * REM, imageWidth())
 
 /** 文字の大きさのトークン(styles.css の --text-*)の px。図の文字の幅を測るのに使う */
 export const FONT = { fine: rem(0.8125), sm: rem(1), base: rem(1.0625), lg: rem(1.25) }
