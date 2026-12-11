@@ -46,10 +46,34 @@ export const OrientKeyCtx = createContext("devview:orient")
 
 /**
  * 大きく見る画面を開いたときに、中の図に頼むこと。flow の手順図で、play なら再生を始め、scene ならその場面(手順)を選ぶ。
- * 本文の手順図は縮図で再生の操作を置かないので、再生や検索で選んだ手順は大きく見る画面で見せる
+ * 本文の手順図は縮図で再生の操作を置かないので、再生や検索で選んだ手順は大きく見る画面で見せる。
+ * focus は構成図のコンポーネントの ID。縮図でその箱を押したとき・検索でそのコンポーネントを選んだときに、最初の倍率はそのままで、その箱が枠に入る所に置いて光らせる
  */
-export type OpenIntent = { flow?: string; scene?: number; play?: boolean }
+export type OpenIntent = { flow?: string; scene?: number; play?: boolean; focus?: string }
 /** 本文の縮図から、その部品を大きく見る画面で開く口(部品の包み Part が渡す)。包みの外・大きく見る画面の中では null */
 export const ExpandCtx = createContext<((intent?: OpenIntent) => void) | null>(null)
 /** 大きく見る画面を開いたときの頼み(Expand が中身に渡す) */
 export const IntentCtx = createContext<OpenIntent | null>(null)
+
+/** 本文の縮図の中の要素(el)を、大きく見る画面で開いて見せる頼み(検索で選んだコンポーネント)。el を含む縮図(Thumb)が受け、focus を頼んで開く */
+const FOCUS_EVENT = "devview:expand-focus"
+export const expandFocus = (el: Element, id: string) => dispatchEvent(new CustomEvent(FOCUS_EVENT, { detail: { el, id } }))
+export const onExpandFocus = (f: (el: Element, id: string) => void) => {
+  const on = (e: Event) => {
+    const { el, id } = (e as CustomEvent<{ el: Element; id: string }>).detail
+    f(el, id)
+  }
+  addEventListener(FOCUS_EVENT, on)
+  return () => removeEventListener(FOCUS_EVENT, on)
+}
+
+/**
+ * 大きく見る画面と段階の図のモーダルを閉じる頼み。中から文書のほかの所へ移るとき(構成図の箱の吹き出しの手順図・API のチップ)に、
+ * 開いたままだと移った先が画面の裏に隠れるので、先に閉じる
+ */
+const LEAVE_EVENT = "devview:leave-overlay"
+export const leaveOverlays = () => dispatchEvent(new Event(LEAVE_EVENT))
+export const onLeaveOverlays = (f: () => void) => {
+  addEventListener(LEAVE_EVENT, f)
+  return () => removeEventListener(LEAVE_EVENT, f)
+}

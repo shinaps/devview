@@ -7,7 +7,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { chooseFit, landscape, landscapeRead, wideEnough, placeAxis, seenMid, thumbScale, wideAim, type Aim } from "@/lib/fit"
 import { cn } from "@/lib/utils"
 import { FigureBar } from "@/components/PartTools"
-import { ExpandCtx, StagedCtx, useOrient, useZoomFrameHeight, ZOOM_BAND } from "@/lib/overlay"
+import { ExpandCtx, onExpandFocus, StagedCtx, useOrient, useZoomFrameHeight, ZOOM_BAND } from "@/lib/overlay"
 
 /** 図の拡大縮小のボタン(縮小・拡大・全体を表示)。構成図・手順図と、そのほかの図で同じ見た目と並びにする */
 export function ZoomButtons({ onOut, onIn, onFit }: { onOut: () => void; onIn: () => void; onFit: () => void }) {
@@ -112,6 +112,11 @@ export function Thumb({ width, height, pad = 0, label, corner, head, foot, alts 
   const staged = useContext(StagedCtx)
   const s = colW ? thumbScale(width + 2 * pad, height + 2 * pad, colW, 0, staged ?? undefined) : 1
   const go = () => open?.()
+  // 検索で選んだコンポーネントがこの縮図の中にあれば、大きく見る画面をその箱に合わせて開く(expandFocus)
+  useEffect(() => {
+    if (!open) return
+    return onExpandFocus((el, id) => box.current?.contains(el) && open({ focus: id }))
+  }, [open])
   return (
     <div
       data-thumb
@@ -125,7 +130,11 @@ export function Thumb({ width, height, pad = 0, label, corner, head, foot, alts 
       className={cn(panelClass, "overflow-hidden select-none", open && "cursor-zoom-in transition-colors hover:border-line-2 focus-visible:border-primary focus-visible:outline-none")}
       onClick={(e) => {
         // 図の中のボタン・リンク(添付の図の印・置き換え先の札など)と影響の札(押すと影響のカードへ移る。札の文字ごとに押し分けるので span で作ってある)は、それぞれの動きにする
-        if (!(e.target as Element).closest("a, button, [data-impacts]")) go()
+        // 構成図のコンポーネントの箱を押したときは、大きく見る画面でもその箱が枠に入る所から見せる(背の高い図を上端から見せると、下の段の箱は枠の外になる)
+        const t = e.target as Element
+        if (t.closest("a, button, [data-impacts]")) return
+        const comp = t.closest<HTMLElement>(".react-flow__node-comp [data-ref]")?.dataset.ref
+        open?.(comp ? { focus: comp } : undefined)
       }}
       onKeyDown={(e) => {
         if (e.key !== "Enter" || e.target !== e.currentTarget) return
