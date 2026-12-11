@@ -2711,7 +2711,7 @@ const REMOVED_PARTS: Record<string, [name: string, instead: string]> = {
   "```wbs": ["WBS", "ガントチャート `gantt`(部品カタログ catalog.md の「ガントチャート」の節)か、チェックリスト `checklist`(「チェックリスト」の節)"],
   "```kanban": ["かんばん", "表 `md-table` の対策表(部品カタログ catalog.md の「表」の節。状態のセルは 済み・作業中・未着手 のピルになる)"],
   "```treemap": ["ツリーマップ", "円グラフ `pie`(部品カタログ catalog.md の「円グラフ」の節)か、サンキー `sankey`(「サンキー」の節)"],
-  "```mindmap": ["マインドマップ", "伝えたい構造に合う部品(構成図 `architecture`・ファイルツリー `file-tree`・表 `md-table`。部品カタログ catalog.md の「構成図」「ファイルツリー」「表」の節)や、箇条書き"],
+  "```mindmap": ["マインドマップ", "伝えたい構造に合う部品(構成図 `architecture`・ファイルツリー `tree`・表 `md-table`。部品カタログ catalog.md の「構成図」「ファイルツリー」「表」の節)や、箇条書き"],
   "```timing": ["タイミング図", "タイムライン `timeline`(部品カタログ catalog.md の「タイムライン」の節)か、ガントチャート `gantt`(「ガントチャート」の節)"],
   "```packet": ["パケット図", "Markdown の表 `md-table`(部品カタログ catalog.md の「表」の節。ビットの範囲と項目を1行ずつ)"],
   "```radar": ["レーダー", "表 `md-table`(部品カタログ catalog.md の「表」の節。案を列、観点を行に)"],

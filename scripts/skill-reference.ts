@@ -35,6 +35,11 @@ function expressionTable(): string {
   // 表の行を節の範囲より先に確かめる(catalogItems が、名前の表と節の見出しが1対1かを見る)
   catalogItems(md)
   const names = expressions(md)
+  // 囲みで書く部品のキーは囲みの名前と同じにする(キーと書く名前が2つあると、書き手も読み手もどちらが正しいか迷う)
+  for (const x of names) {
+    const fence = /^`([a-z]+)[^`]*` の囲み/.exec(x.how)?.[1]
+    if (fence && fence !== x.key) throw new Error(`表現の名前の表で、キー \`${x.key}\` が囲みの名前 \`${fence}\` と違います。キーを囲みの名前に揃えてください`)
+  }
   const range = (name: string) => {
     const k = sections.findIndex((h) => h.title === name)
     return `${sections[k].line}–${(sections[k + 1]?.line ?? lines.length + 1) - 1}`
