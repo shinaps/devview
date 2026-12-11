@@ -99,7 +99,8 @@ export function Stats({ items }: { items: StatItem[] }) {
             {items.slice(from, from + count).map((x, i) => (
               <div key={i} data-stat-tone={x.tone} className={cn("grid content-start gap-1", !bare && cn(panelClass, "px-4 py-3.5"))}>
                 <StatValue value={x.value} className={x.tone ? TONE[x.tone] : "text-ink"} />
-                <span className="text-sm font-medium">
+                {/* 名前も短い1文なので、注記と同じく文節で揃えて折る(「推す案を全部やった着 / 地」のように語の途中で折れない) */}
+                <span className={cn("text-sm font-medium", shortItem(x.label))}>
                   <Markdown text={x.label} inline />
                 </span>
                 {/* 補足は説明より小さくする(同じ大きさだと、しきい値などの補足が説明と同じ重さに見える) */}
