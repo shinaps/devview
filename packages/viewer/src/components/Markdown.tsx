@@ -1,9 +1,9 @@
 import { CircleAlert, Info, Lightbulb, TriangleAlert, type LucideIcon } from "lucide-react"
-import { headingsOf, IMAGE_LINE, isTotalRow, TABLE_ROW, TABLE_RULE, tableCells as cells } from "@shinaps/devview-schema"
+import { cellImage, headingsOf, IMAGE_LINE, isTotalRow, TABLE_ROW, TABLE_RULE, tableAligns, tableCells as cells, type TableAlign } from "@shinaps/devview-schema"
 import { Fragment, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react"
 import { FONT, rem, textWidth, useFontsVersion } from "@/lib/measure"
 import { cn } from "@/lib/utils"
-import { DocImage } from "./DocImage"
+import { CellImage, DocImage } from "./DocImage"
 import { useSpecData, useUI } from "../lib/store"
 import { findHeading, jumpToHeading } from "../lib/doc"
 import { inlineChipClass, inlineIdOnly, RefChip, TASK_STATUS, TaskPill, type TaskStatus } from "./parts"
@@ -47,7 +47,7 @@ function useBareIds() {
 // tight: 表のセルで、列が最小の幅(識別子の幅)より狭く配られたとき。識別子を区切り(_ - . / とキャメルケース)でだけ折る
 type InlineOpts = { doc?: boolean; ids?: Set<string>; heads?: string[]; cell?: boolean; tight?: boolean }
 
-type Para = { kind: "p" | "quote"; lines: string[] } | { kind: "h"; level: number; text: string } | { kind: "ul" | "ol"; items: string[]; start?: number } | { kind: "hr" } | { kind: "table"; rows: string[][] } | { kind: "img"; alt: string; path: string }
+type Para = { kind: "p" | "quote"; lines: string[] } | { kind: "h"; level: number; text: string } | { kind: "ul" | "ol"; items: string[]; start?: number } | { kind: "hr" } | { kind: "table"; rows: string[][]; align?: TableAlign[] } | { kind: "img"; alt: string; path: string }
 
 
 function parse(lines: string[]): Para[] {
@@ -64,9 +64,12 @@ function parse(lines: string[]): Para[] {
     if (!line.trim()) out.push({ kind: "p", lines: [] })
     // 画像は1行で1枚。前後の文とはつなげない(check と同じ規則で見分ける)
     else if (img) out.push({ kind: "img", alt: img[1].trim(), path: img[2].trim() })
-    // 表。2行目の |---|---| は区切りなので行にしない
+    // 表。2行目の |---|---| は区切りなので行にしない。見出しのすぐ下の区切りの行からは、列の揃え(:--- / :---: / ---:)を読む
     else if (row) {
-      if (TABLE_RULE.test(line)) continue
+      if (TABLE_RULE.test(line)) {
+        if (last?.kind === "table" && last.rows.length === 1 && !last.align) last.align = tableAligns(line)
+        continue
+      }
       if (last?.kind === "table") last.rows.push(cells(line))
       else out.push({ kind: "table", rows: [cells(line)] })
     }
@@ -152,7 +155,7 @@ function blocks(lines: string[], o: InlineOpts = {}): ReactNode[] {
         return (
           // 表は図ではないので、操作のボタン(画像・大きく見る)を付けない(doc/Doc の FIGURES)
           <div key={i} data-table className="relative mt-7 mb-4">
-            <MdTable rows={p.rows} o={o} />
+            <MdTable rows={p.rows} align={p.align} o={o} />
           </div>
         )
       }
@@ -473,6 +476,12 @@ const plain = (md: string, label: (id: string) => string) =>
 const NUM = /^(約|〜|~|≈|±)?\s*[+\-−]?[¥$€£]?\s*\d[\d,]*(\.\d+)?\s*(万|億|千|百万)?\s*(円|ドル|%|％|ms|s|秒|分|時間|日|件|人|個|回|倍|[KMGT]i?B)?$/
 const EMPTY = /^[-—–ー]?$/
 
+/**
+ * 画像の列の最小の幅。これより狭く配るときだけ画像をさらに縮める(縮めすぎると画面の中身が読めず、並べる意味がなくなる)。
+ * 文の列の最小の幅(折らない語)より先に画像が譲るよう小さめにする(狭い画面で画像の列が幅を取ると、行の頭の「iPhone」が「i / Phone」と折れる。画像は縮めても形は読める)
+ */
+const IMAGE_MIN = rem(6)
+
 /** 1つのまとまりとして折らないセルの幅の上限。これより長い語・文は、列が狭ければ途中で折る(表が本文の列より極端に広がらないように) */
 const UNBREAKABLE = rem(10)
 
@@ -481,9 +490,16 @@ const UNBREAKABLE = rem(10)
  * 短いセル(「対応中」「12-23」「pg_bigm を足す」)はセル全体を1語とみなす。
  * 日本語は1文字ごとに折れるので、何もしないと長い説明の列に幅を取られ、短い列が「対応/中」のように1〜2文字ずつ折れる
  */
-function columnFit(all: string[], body: string[], label: (id: string) => string) {
+function columnFit(all: string[], body: string[], label: (id: string) => string, imageWidth: (path: string) => number) {
   let max = 0
   const words = all.flatMap((c, i) => {
+    // 画像のセルは画像の幅で測る(説明の文字では測らない)。列が狭ければ画像を縮めるので、最小の幅は小さく取る
+    const image = cellImage(c)
+    if (image) {
+      const w = imageWidth(image.path)
+      max = Math.max(max, w)
+      return [Math.min(w, IMAGE_MIN)]
+    }
     const t = plain(c, label).trim()
     const weight = i === 0 ? 500 : 400
     const whole = textWidth(t, FONT.sm, weight)
@@ -504,7 +520,9 @@ function columnFit(all: string[], body: string[], label: (id: string) => string)
   // 1行に収める幅は、等幅で測ったコードの幅(最小の幅)を下回らない(地の文の字形で測るとコードの分だけ狭く、セルからはみ出す)
   // 記号だけの列(○×表)は中央にそろえる(列の見出しの下に記号が縦に並び、列ごとに読める)
   const mark = body.length > 0 && body.every((c) => Object.hasOwn(MARKS, c.trim()))
-  return { min, max: Math.max(min, Math.ceil(max) + pad + (num ? rem(1) : rem(0.375))), num, mark }
+  // 画像だけの列(空のセルは数えない)。画像は列の中央に置き、同じ行の画像どうしは縦の中央で揃える
+  const image = cells.length > 0 && body.every((c) => EMPTY.test(plain(c, label).trim()) || !!cellImage(c))
+  return { min, max: Math.max(min, Math.ceil(max) + pad + (num ? rem(1) : rem(0.375))), num, mark, image }
 }
 
 /**
@@ -549,7 +567,7 @@ function columnWidths(cols: { min: number; max: number }[], width: number) {
  * Markdown の表。置かれた枠の幅を測って列の幅を配り(columnWidths)、table-layout: fixed で組む。
  * 本文の中と、大きく見るオーバーレイでは枠の幅が違うので、置かれた所ごとに測る
  */
-function MdTable({ rows, o }: { rows: string[][]; o: InlineOpts }) {
+function MdTable({ rows, align = [], o }: { rows: string[][]; align?: TableAlign[]; o: InlineOpts }) {
   const { model } = useSpecData()
   const fonts = useFontsVersion()
   const [head, ...body] = rows
@@ -561,7 +579,12 @@ function MdTable({ rows, o }: { rows: string[][]; o: InlineOpts }) {
       if (r?.kind === "view") return `__${r.title ?? id}`
       return r && !inlineIdOnly(r) ? `__${r.label}` : id
     }
-    return head.map((_, k) => columnFit([head[k], ...body.map((r) => r[k] ?? "")], body.map((r) => r[k] ?? ""), label))
+    const imageWidth = (path: string) => model.images[path]?.w ?? 0
+    const fit = head.map((_, k) => columnFit([head[k], ...body.map((r) => r[k] ?? "")], body.map((r) => r[k] ?? ""), label, imageWidth))
+    // 画像の列どうしは同じ幅にする(画面のスクリーンショットを並べる表で、列ごとに画像の大きさが違うと比べにくい)。
+    // 配り方(columnWidths)は中身の幅の比で配るので、取り分の目安を揃えれば同じ幅になる
+    const widest = Math.max(0, ...fit.filter((c) => c.image).map((c) => c.max))
+    return fit.map((c) => (c.image ? { ...c, max: widest } : c))
     // fonts は中では使わないが、文字の形を読み終えたら測り直すために依存に入れる
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rows, model, fonts])
@@ -584,6 +607,10 @@ function MdTable({ rows, o }: { rows: string[][]; o: InlineOpts }) {
   const snug = total && !!width && natural <= width
   const widths = width ? (snug ? cols.map((c) => c.max) : columnWidths(cols, width)) : undefined
   const tight = cols.map((c, k) => !!widths && widths[k] < c.min - 1)
+  // 列の揃え。区切りの行に書いた揃え(:--- / :---: / ---:)を先に使い、なければ中身から決める(数は右、記号と画像は中央、ほかは左)
+  const aligns = cols.map((c, k) => align[k] ?? (c.num ? "right" : c.mark || c.image ? "center" : "left"))
+  // 左は既定の揃え(見出しは thead の text-left、本文は start)のままにする
+  const ALIGN = { left: undefined, center: "text-center", right: "text-right" } as const
   return (
     // 枠は表を包む。内訳表を中身の幅にしたときは、枠も表の幅に縮める(枠だけ本文の列いっぱいに残ると、右に空いた箱に見える)
     <div ref={box}>
@@ -600,22 +627,27 @@ function MdTable({ rows, o }: { rows: string[][]; o: InlineOpts }) {
         <thead className="text-left">
           <tr>
             {head.map((c, j) => (
-              <th key={j} className={cn("border-b border-line px-3 py-2 font-medium", cols[j].num && "text-right", cols[j].mark && "text-center")} style={widths ? undefined : { minWidth: cols[j].min }}>
-                {inline(c, { ...o, cell: true, tight: tight[j] })}
+              <th key={j} className={cn("border-b border-line px-3 py-2 font-medium", ALIGN[aligns[j]])} style={widths ? undefined : { minWidth: cols[j].min }}>
+                {cellImage(c) ? <CellImage {...cellImage(c)!} /> : inline(c, { ...o, cell: true, tight: tight[j] })}
               </th>
             ))}
           </tr>
         </thead>
         <tbody>
-          {body.map((r, j) => (
+          {body.map((r, j) => {
+            // 画像のある行は、どのセルも縦の中央に揃える(高さの違う画像の中心が並び、行の頭の名前も画像の真ん中の高さに来る)。
+            // 文だけの行は上に揃える(折り返した長い文と短い文の頭を揃えて読む)
+            const middle = r.some((c) => !!cellImage(c))
+            return (
             <tr key={j} data-total-row={(total && j === body.length - 1) || undefined} className={total && j === body.length - 1 ? "border-t-2 border-t-ink font-semibold" : "border-b border-line last:border-0"}>
               {head.map((_, k) => (
-                <td key={k} data-tight={tight[k] || undefined} className={cn("px-3 py-2 align-top", cols[k].num && "text-right tabular-nums", cols[k].mark && "text-center")}>
+                <td key={k} data-tight={tight[k] || undefined} className={cn("px-3 py-2", middle ? "align-middle" : "align-top", ALIGN[aligns[k]], cols[k].num && "tabular-nums")}>
                   <Cell text={r[k] ?? ""} o={{ ...o, cell: true, tight: tight[k] }} />
                 </td>
               ))}
             </tr>
-          ))}
+            )
+          })}
         </tbody>
       </table>
       </div>
@@ -643,6 +675,8 @@ const MARKS: Record<string, [string, string]> = {
 }
 
 function Cell({ text, o }: { text: string; o: InlineOpts }) {
+  const image = cellImage(text)
+  if (image) return <CellImage alt={image.alt} path={image.path} />
   // 再発防止策・対応の表の状態は、色つきのピルにする(どれが残っているかを一目で拾えるように)
   if (Object.hasOwn(TASK_STATUS, text.trim())) return <TaskPill status={text.trim() as TaskStatus} />
   const m = MARKS[text.trim()]

@@ -1,5 +1,6 @@
 import { useState } from "react"
 import { useSpecData } from "@/lib/store"
+import { cn } from "@/lib/utils"
 import { ExpandOverlay } from "./Expand"
 
 /**
@@ -9,20 +10,42 @@ import { ExpandOverlay } from "./Expand"
  * 押すと大きく見る画面で、本文で縮めた画像を描く大きさ(Retina の画像は半分の寸法)まで広げて見せる(画像そのものが入口なので、図の操作のボタンは付けない)
  */
 export function DocImage({ alt, path }: { alt: string; path: string }) {
+  return (
+    <figure data-image className="relative mt-7 mb-4">
+      <ZoomableImage alt={alt} path={path} />
+      <figcaption className="mt-2 text-sm text-muted-foreground">{alt}</figcaption>
+    </figure>
+  )
+}
+
+/**
+ * 表のセルの画像。1行の画像と同じく押すと大きく見られ、列の幅に収まるよう縮める。
+ * キャプションは出さない: 並べた画像が何かは列の見出しや行の頭のセルが示す(同じことを画像ごとに書き添えると、見出しの言い直しになる)。
+ * 説明の長さが画像ごとに違うと、キャプションの行数の分だけ画像の下がずれ、並べて比べる表の揃いが崩れる。説明は読み上げ(alt と押す所の名前)に使う。
+ * 横の位置はセルの揃え(text-align)に従う(inline-block)。画像の列は既定で中央、区切りの行の :--- / ---: で左・右にも寄せられる
+ */
+export function CellImage({ alt, path }: { alt: string; path: string }) {
+  return (
+    <span data-image data-cell-image className="inline-block max-w-full align-middle">
+      <ZoomableImage alt={alt} path={path} inline />
+    </span>
+  )
+}
+
+function ZoomableImage({ alt, path, inline }: { alt: string; path: string; inline?: boolean }) {
   const img = useSpecData().model.images[path]
   const [open, setOpen] = useState(false)
   if (!img) return null
   return (
-    <figure data-image className="relative mt-7 mb-4">
-      <button type="button" onClick={() => setOpen(true)} aria-label={`${alt}を大きく見る`} className="block max-w-full cursor-zoom-in overflow-hidden rounded-lg border border-line-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+    <>
+      <button type="button" onClick={() => setOpen(true)} aria-label={`${alt}を大きく見る`} className={cn("max-w-full cursor-zoom-in overflow-hidden rounded-lg border border-line-2 align-middle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring", inline ? "inline-block" : "block")}>
         <img src={img.src} alt={alt} width={img.w} height={img.h} decoding="async" className="block h-auto max-w-full" />
       </button>
-      <figcaption className="mt-2 text-sm text-muted-foreground">{alt}</figcaption>
       <ExpandOverlay label="スクリーンショット" open={open} onOpenChange={setOpen}>
         <div className="mx-auto w-fit overflow-hidden rounded-lg border border-line-2">
           <img src={img.src} alt={alt} width={img.w} height={img.h} className="block h-auto max-w-none" />
         </div>
       </ExpandOverlay>
-    </figure>
+    </>
   )
 }

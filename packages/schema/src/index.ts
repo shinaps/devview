@@ -1707,24 +1707,61 @@ export const IMAGE_LINE = /^\s*!\[([^\]]*)\]\(\s*<?([^<>)]*?)>?\s*\)\s*$/
 /** 埋め込める画像の種類。スクリーンショットの形式だけ(SVG はスクリプトを含められ、寸法も読みにくいので外す) */
 export const IMAGE_TYPES: Record<string, string> = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif" }
 
-/** 文書の画像の行(比較の左右の中も)。path は書いたままの文字(埋め込んだ画像を引く鍵) */
+/**
+ * 表のセルの画像。セルの中身が丸ごと ![説明](パス) のときだけ画像にする(1行の画像と同じ規則。セルは前後の空白を落としてある)。
+ * 画像を並べて見せる表(画面ごと・端末ごとのスクリーンショット)のため。文と混ぜたセルは、文の幅で画像が縮んで読めなくなるので画像にしない(cellImageProblem)
+ */
+export const cellImage = (cell: string): { alt: string; path: string } | undefined => {
+  const m = IMAGE_LINE.exec(cell)
+  return m ? { alt: m[1].trim(), path: m[2].trim() } : undefined
+}
+
+/** 画像にならない表のセルの ![ ](ここにだけ書いた理由は、セルでは書き手が画像を並べるつもりで書くので、文字のまま出ると気づけない)。コードの中の ![ ] は書き方の例なので見ない */
+export function cellImageProblem(cell: string): string | undefined {
+  if (cellImage(cell)) return
+  const n = cell.replace(/(`+)(.+?)\1/g, "").match(/!\[[^\]]*\]\(/g)?.length ?? 0
+  if (n)
+    return n > 1
+      ? "表の1つのセルに画像が2枚以上あります。画像は1つのセルに1枚にして、並べたい画像は隣の列に分けてください"
+      : "表のセルの画像は、セルに ![説明](パス) だけを書いてください。文と混ぜると画像になりません(説明の文は隣の列か見出しに書きます)"
+}
+
+/** 文書の表の行(区切りの行を除く)と、その行番号。行のセルは tableCells で読む */
+const docTableRows = (b: Extract<DocBlock, { type: "md" }>) =>
+  b.text.split("\n").flatMap((l, k) => (TABLE_ROW.test(l) && !TABLE_RULE.test(l) ? [{ cells: tableCells(l), line: b.line + k }] : []))
+
+/** 文書の画像の行と、表のセルの画像(比較の左右の中も)。path は書いたままの文字(埋め込んだ画像を引く鍵) */
 export function docImages(blocks: DocBlock[]): { alt: string; path: string; line: number }[] {
   return allBlocks(blocks).flatMap((b) =>
     b.type === "md"
-      ? b.text.split("\n").flatMap((l, k) => {
-          const m = IMAGE_LINE.exec(l)
-          return m ? [{ alt: m[1].trim(), path: m[2].trim(), line: b.line + k }] : []
-        })
+      ? [
+          ...b.text.split("\n").flatMap((l, k) => {
+            const m = IMAGE_LINE.exec(l)
+            return m ? [{ alt: m[1].trim(), path: m[2].trim(), line: b.line + k }] : []
+          }),
+          ...docTableRows(b).flatMap((r) => r.cells.flatMap((c) => (cellImage(c) ? [{ ...cellImage(c)!, line: r.line }] : []))),
+        ].sort((x, y) => x.line - y.line)
       : [],
   )
 }
+
+/** 表のセルの、画像にならない ![ ] の誤り(行番号つき) */
+export const cellImageProblems = (blocks: DocBlock[]) =>
+  allBlocks(blocks).flatMap((b) => (b.type === "md" ? docTableRows(b).flatMap((r) => r.cells.flatMap((c) => (cellImageProblem(c) ? [{ line: r.line, message: cellImageProblem(c)! }] : []))) : []))
+
+/**
+ * 表の区切りの行(2行目)に書いた列の揃え。Markdown と同じく :--- は左、:---: は中央、---: は右。: のない列は undefined(ビューアが中身から決める)
+ */
+export type TableAlign = "left" | "center" | "right" | undefined
+export const tableAligns = (rule: string): TableAlign[] =>
+  tableCells(rule).map((c) => (c.startsWith(":") && c.endsWith(":") && c.length > 1 ? "center" : c.startsWith(":") ? "left" : c.endsWith(":") ? "right" : undefined))
 
 /**
  * 画像の行の、ファイルを読まずにわかる誤り。文書の HTML は1枚で完結させ、外の URL は読めない(claude.ai のサンドボックスの枠も外を読まない)。
  * 文書のフォルダの外は、秘密のファイルを誤って埋め込まないよう指させない
  */
 export function imageProblem(x: { alt: string; path: string }): string | undefined {
-  if (!x.alt) return `画像 ${x.path || "(パスなし)"} に説明がありません。![画面の何を見せるか](パス) のように、読み上げとキャプションに使う説明を書いてください`
+  if (!x.alt) return `画像 ${x.path || "(パスなし)"} に説明がありません。![画面の何を見せるか](パス) のように、読み上げに使う説明を書いてください(1行の画像ではキャプションにもなります)`
   if (/^[a-z][a-z0-9+.-]*:/i.test(x.path))
     return `画像 ${x.path} は URL です。文書は1枚の HTML で完結させ、外の URL は読みません。画像を文書のフォルダに保存し、文書からの相対パスで貼ってください`
   if (!x.path) return `画像「${x.alt}」のパスがありません。文書からの相対パスを書いてください`
@@ -2495,6 +2532,7 @@ export function validate(raw: unknown): Validation {
       const problem = imageProblem(x)
       if (problem) errors.push({ path: `文書 ${x.line} 行目`, message: problem })
     }
+    for (const x of cellImageProblems(blocks)) errors.push({ path: `文書 ${x.line} 行目`, message: x.message })
     for (const b of allBlocks(blocks)) {
       const at = `文書 ${b.line} 行目`
       if (b.type === "code" && removedPart("```" + b.lang)) need(false, at, removedPart("```" + b.lang)!)
