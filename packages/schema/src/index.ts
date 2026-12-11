@@ -2502,13 +2502,19 @@ export function parseInlineArch(text: string): { spec: Spec; warnings: Issue[] }
     return { error: INLINE_SHAPE }
   }
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { error: INLINE_SHAPE }
+  // その場の構成図は1枚だけで、降りる先の中身の図を置けないので、親に畳まずに全部のコンポーネントを並べて描く。
+  // parent はここで外して知らせる(残すと、置けない中身の図を置くよう促す注意になる)
+  const comps = (raw as { components?: unknown }).components
+  const nested = Array.isArray(comps) ? comps.flatMap((c, i) => (c && typeof c === "object" && "parent" in c ? [i] : [])) : []
+  if (nested.length) (raw as { components: object[] }).components = (comps as object[]).map((c, i) => (nested.includes(i) ? { ...c, parent: undefined } : c))
   const r = validate({ ...(raw as object), feature: { id: "inline", title: "構成図" }, doc: "-" })
   // コンポーネントに添付する図(attach)は文書のデータの views にあるので、ここでは確かめない(validate の図の確かめが文書の側で見る)
   const own = (e: Issue) => !e.path.endsWith(".attach")
   const errors = r.errors.filter(own)
   if (errors.length || !r.spec) return { error: `構成図の中身: ${errors.map((e) => `${e.path} ${e.message}`).join(" / ")}` }
   // 注意も返す(綴りを誤った項目は黙って捨てられ、図から消えたことに気づけないので)。文書がない・文書に出ないといった、文書の側の注意は外す
-  return { spec: r.spec, warnings: r.warnings.filter((w) => own(w) && w.path !== "doc" && !w.path.startsWith("文書")) }
+  const flat = nested.map((i) => ({ path: `components.${i}.parent`, message: "その場の構成図では parent を使いません(子も親と並べて描きます)。親の箱に畳んで中身の図へ降りるなら、データ(<id>.json)の components に書いてください" }))
+  return { spec: r.spec, warnings: [...flat, ...r.warnings.filter((w) => own(w) && w.path !== "doc" && !w.path.startsWith("文書"))] }
 }
 
 /** 「テーブル名.列名」の列(今の定義。入れ子の列は見ない) */
@@ -2964,6 +2970,8 @@ export function validate(raw: unknown): Validation {
       for (const x of issues) errors.push(x)
       vTables?.forEach((t, j) => t.store && need(vComps.has(t.store), v.base ? `${p}.tables` : `${p}.tables.${j}.store`, `ストア "${t.store}" がコンポーネントにありません(データの components か、この図の components に書いてください)。${candidates(vComps, t.store)}`))
       v.components?.forEach((c, j) => c.zone && need(vZones.has(c.zone), `${p}.components.${j}.zone`, noZone(c.zone, vZones)))
+      // 段階の図は親に畳まず、全部のコンポーネントを並べて描く(降りる先の中身の図はデータの構成図だけ)。黙って並べると、畳んだつもりの子が出るので知らせる
+      v.components?.forEach((c, j) => c.parent && warnings.push({ path: `${p}.components.${j}.parent`, message: `段階の図(views)では parent を使いません(子も親と並べて描きます)。親の箱に畳んで中身の図へ降りるなら、データの components に書いてください` }))
       v.connections?.forEach((k, j) => {
         need(vComps.has(k.from), `${p}.connections.${j}.from`, noComp(k.from, "from", vComps))
         need(vComps.has(k.to), `${p}.connections.${j}.to`, noComp(k.to, "to", vComps))

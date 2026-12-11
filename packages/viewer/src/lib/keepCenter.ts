@@ -83,7 +83,9 @@ export function useKeepCenter(box: RefObject<HTMLElement | null>) {
       if (!anchor?.el.isConnected) return void (anchor = pick())
       // 覚えた後に送られて、その scroll がまだ届いていない(同じフレームで見出しへ送った・ページを替えて着いた直後に図が組み上がった)。
       // 送った先が読む所なので、前の点へ戻さず、今の位置で覚え直す
-      if (!switched && scroller.scrollTop !== anchor.at) return void (anchor = pick())
+      // ただし中身が縮んで、ブラウザが位置を送れる所の下端まで詰めた(読み手も見出しも送っていない)ときは、覚えた点へ直す
+      const clamped = scroller.scrollTop < anchor.at && scroller.scrollTop >= scroller.scrollHeight - scroller.clientHeight - 1
+      if (!switched && scroller.scrollTop !== anchor.at && !clamped) return void (anchor = pick())
       const r = anchor.el.getBoundingClientRect()
       const d = r.top + anchor.ratio * r.height + anchor.off - centerY()
       if (Math.abs(d) < 0.5) return

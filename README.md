@@ -16,8 +16,8 @@ pnpm check                       # .devview の文書とデータを検証
 pnpm serve                       # http://127.0.0.1:4173 で表示(保存すると自動更新)
 pnpm example                     # 同梱サンプル(このツール自身の設計)を表示
 node packages/cli/bin/devview.js publish .devview/<id>.md -o out.html
-node packages/cli/bin/devview.js image .devview/<id>.md <要素の ID か図の題か見出し> -o out.webp  # 図を WebP に(PR に貼る用。--all・--dark。-o に .png で PNG)
-node packages/cli/bin/devview.js image .devview/<id>.md --page -o page.webp  # ページ全体を縦長の WebP に(長い文書は見出しの前で区切って -01・-02…)
+node packages/cli/bin/devview.js image .devview/<id>.md <要素の ID か図の題か見出し> -o out.webp  # 図を WebP に(PR に貼る用。続きのページの図も探す。--all・--dark。-o に .png で PNG)
+node packages/cli/bin/devview.js image .devview/<id>.md --page -o page.webp  # ページ全体を縦長の WebP に(--page <page> で続きのページ。長い文書は見出しの前で区切って -01・-02…)
 ```
 
 開発時は `pnpm dev` でビューアを Vite で起動できます(同梱のサンプルの文書を表示)。

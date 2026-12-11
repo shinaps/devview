@@ -5,10 +5,10 @@ import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSyn
 import { basename, dirname, extname, join, relative, resolve, sep } from "node:path"
 import { homedir, tmpdir } from "node:os"
 import { fileURLToPath } from "node:url"
-import { allBlocks, diffSides, docBodyProse, docImages, docProse, fencePath, IMAGE_TYPES, MAX_DOC_CHARS, PAGE_ID, pageFile, parseDoc, parseInlineArch, specBlocks, specCodes, splitTitle, validate, type Spec, type Validation } from "@shinaps/devview-schema"
+import { allBlocks, diffSides, docBodyProse, docImages, docProse, fencePath, IMAGE_TYPES, MAX_DOC_CHARS, PAGE_ID, pageFile, pageOrder, parseDoc, parseInlineArch, specBlocks, specCodes, splitTitle, validate, type Spec, type Validation } from "@shinaps/devview-schema"
 import { grammarsFor, langsFor } from "./highlight.js"
 import { downloadIcons, iconsFor, specComponents } from "./icons.js"
-import { image, isOrient, REPO, writeOut } from "./image.js"
+import { image, isOrient, REPO, writeOut, type ImageOpts } from "./image.js"
 import { embedImages, type DocImage } from "./embed-images.js"
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -65,6 +65,9 @@ function readPages(main: string): NonNullable<Spec["pages"]> {
     return { id, title: title ?? id, doc: body }
   })
 }
+
+/** ページのファイル(<a>.<page>.md)なら、その <page>。最初のページか、ページでないファイルなら "" */
+const pageOf = (file: string) => (pageOwner(resolve(file)) ? /\.([^.]+)\.md$/.exec(basename(file))![1] : "")
 
 function specFiles(target: string): string[] {
   const p = resolve(target)
@@ -626,7 +629,7 @@ async function publish(files: string[], out?: string, quiet = false): Promise<nu
 
 /* ---------- image ---------- */
 /** 文書の図・ページ全体を画像にする。一時フォルダに書き出した HTML を手元の Chrome で開き、ビューアと同じ作り方で書き出す */
-async function images(file: string, o: Omit<Parameters<typeof image>[2], "log" | "warn">): Promise<number> {
+async function images(file: string, o: Omit<ImageOpts, "log" | "warn">): Promise<number> {
   const warn = (s: string) => console.error(`${c.red}${s}${c.reset}`)
   const tmp = mkdtempSync(join(tmpdir(), "devview-image-"))
   const clean = () => rmSync(tmp, { recursive: true, force: true })
@@ -641,8 +644,16 @@ async function images(file: string, o: Omit<Parameters<typeof image>[2], "log" |
     const html = join(tmp, "doc.html")
     const code = await publish([file], html, true)
     if (code) return code
-    const doc = load(resolve(file)).spec!.feature.id.replace(/[\\/:*?"<>|]|\.\./g, "_")
-    return await image(html, doc, { ...o, log: (s) => console.log(`${c.green}✓${c.reset} ${s}`), warn })
+    const spec = load(resolve(file)).spec!
+    const doc = spec.feature.id.replace(/[\\/:*?"<>|]|\.\./g, "_")
+    // 図は全ページから探す(目次と同じ並び)。--page はページの名前(なければ、渡したファイルのページ)のページ全体
+    const pages = spec.pages?.length ? pageOrder(spec).order : [""]
+    const target = o.page ? (o.target ?? pageOf(file)) : o.target
+    if (o.page && !pages.includes(target ?? "")) {
+      warn(`ページ「${target}」がありません。--page の後ろには、ページの名前(${pageFile(spec.feature.id, "<page>")} の <page>)を書いてください。この文書のページ: ${pages.map((p) => p || "(最初のページ。名前なし)").join("・")}`)
+      return 1
+    }
+    return await image(html, doc, pages, { ...o, target, log: (s) => console.log(`${c.green}✓${c.reset} ${s}`), warn })
   } catch (e) {
     // 時間切れも思いがけない失敗も、スタックトレースではなく1行で出す
     const why = (e as Error).name === "TimeoutError" ? "文書と図の描画が時間内に終わりませんでした" : (e as Error).message.split("\n")[0]
@@ -677,12 +688,13 @@ const help = `devview <command>
   publish <file...> [-o out]  文書とデータを埋め込んだ単一 HTML を書き出す(複数なら切り替えられる)
   image <file> <ID|題|見出し> [-o out.webp] [--dark] [--orient auto|down|right]
                            文書の図を WebP に書き出す(PR に貼る用。等倍の2倍、背景・見出し付き。-o に .png を書くと PNG)。
-                           要素の ID か、図の題か、図の前の見出しの文字で図を選ぶ。手元の Chrome を使う。
+                           要素の ID か、図の題か、図の前の見出しの文字で図を選ぶ(続きのページの図も探す)。手元の Chrome を使う。
                            拡大・移動できる図は中身の縦横の比が 0.75 以上で 16:10 に最も大きく収まる組み方で組む(--orient down で縦、right で横に決める)
   image <file> --all [-o dir] [--dark] [--orient auto|down|right]
                            文書の全部の図を1つのフォルダに書き出す(既定: <id>-images)
-  image <file> --page [-o out.webp] [--dark]
-                           ページ全体(題から最後まで)を縦長の WebP に書き出す(既定: <id>.webp)。
+  image <file> --page [<page>] [-o out.webp] [--dark]
+                           ページ全体(題から最後まで)を縦長の WebP に書き出す(既定: <id>.webp、続きのページは <id>.<page>.webp)。
+                           <page> で続きのページ(<id>.<page>.md)を選ぶ(なければ渡したファイルのページ)。
                            長くて1枚に入らない文書は見出しの前で区切り、<名前>-01.webp・-02.webp… に分ける
   icons [--accept azure]   クラウドの公式アイコンを各社の配布元から、公式のないサービスのロゴを
                            Iconify のアイコン集(npm)から取得する(service から自動で出る)。

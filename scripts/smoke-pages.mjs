@@ -4,7 +4,7 @@ import { spawn } from "node:child_process"
 import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { createServer } from "node:http"
 import { join } from "node:path"
-import { validate } from "../packages/schema/src/index.ts"
+import { parseInlineArch, validate } from "../packages/schema/src/index.ts"
 
 /** check の誤りと注意(ページのリンク・たどれないページ・parent・同じカードを2つのページに置く・中身の図のない親) */
 export function pageSchemaChecks(failures) {
@@ -32,6 +32,12 @@ export function pageSchemaChecks(failures) {
   if (!has(validate(spec("# x\n\n```devview a\n```\n\n[次](x.Bad_X.md)", [["Bad_X", "# 次"]])), "errors", 'ページの名前 "Bad_X"')) fail("英小文字のスラッグでないページの名前をエラーにしない")
   const q = { id: "Q-1", text: "どちらにするか", options: [{ title: "a" }, { title: "b" }] }
   if (!has(validate({ ...spec("# x\n\n```devview a\n```\n\n[次](x.more.md)", [["more", "# 次\n\n```devview Q-1\n```"]]), questions: [q] }), "warnings", "未決事項は最初のページ")) fail("最初のページ以外に置いた未決事項を注意しない")
+  // その場の構成図・段階の図は親に畳まず並べて描くので、parent を書いたら知らせる(置けない中身の図を促す注意は出さない)
+  const inline = parseInlineArch(JSON.stringify({ components, connections: [] }))
+  if (!inline.warnings?.some((w) => w.path === "components.1.parent") || inline.warnings.some((w) => w.message.includes("どのページにもありません"))) fail(`その場の構成図の parent を知らせないか、置けない中身の図を促す(${inline.warnings?.map((w) => w.message).join(" / ")})`)
+  if (inline.spec?.components.some((c) => c.parent)) fail("その場の構成図の parent が描くデータに残る")
+  const staged = validate({ feature, components: [{ id: "a", name: "A", kind: "worker", attach: ["V-1"] }], views: [{ id: "V-1", title: "次", components }], doc: "# x\n\n```devview components\n```" })
+  if (!staged.warnings.some((w) => w.path === "views.0.components.1.parent")) fail("段階の図の components の parent を知らせない")
   // 行の場所はページのファイルの行で出す(全ページを1つに数えた行ではなく)
   const where = validate(spec("# x\n\n```devview a\n```\n\n[次](x.more.md)", [["more", "# 次\n\n[ない](x.none.md)"]])).errors.find((e) => e.message.includes("x.none.md"))?.path
   if (where !== "x.more.md 3 行目") fail(`ほかのページの誤りの場所がそのページのファイルの行でない(${where})`)
@@ -85,6 +91,10 @@ export async function checkPages({ browser, base, dir, root, failures, until, cl
   if (inner.includes("pay")) fail("中身の図に親(決済)の箱そのものが出ている")
   if ((await page.locator('[data-page-tree] a[aria-current="page"]').innerText().catch(() => "")) !== "決済の中身") fail("ページを移っても、目次のページの木が今のページを示さない")
   if ((await page.locator("main h1").first().innerText()) !== "決済の中身") fail("ほかのページの題がそのページの題でない")
+  // ページの画像は今のページ(続きのページ)を写す。枠で前のページへ戻るボタンが出ていても、ボタンは写さない(下の枠の確かめで同じ高さか比べる)
+  const pageImage = (p) => p.evaluate(async () => (await window.__devviewCapture.page()).map((i) => `${i.name} ${i.w}×${i.h}`).join(" "))
+  const payImage = await pageImage(page)
+  if (!payImage.startsWith("order-payments.pay ")) fail(`続きのページの画像の名前が <id>.<page> でない(${payImage})`)
 
   // ほかのページの要素のチップ: そのページへ移ってから要素へ着く
   await page.locator('main article button[data-copy="E-1"]').first().click()
@@ -151,6 +161,8 @@ export async function checkPages({ browser, base, dir, root, failures, until, cl
   if (!(await until(async () => (await app.locator("main article").getAttribute("data-page")) === "pay" && (await back.count()) > 0))) fail("サンドボックスの枠でページを移っても、戻るボタンが出ない")
   else {
     if (!(await back.innerText()).includes("注文と決済の構成")) fail(`戻るボタンに前のページの題がない(${await back.innerText()})`)
+    const framed = await pageImage(fpage.frames().find((f) => f !== fpage.mainFrame()))
+    if (framed !== payImage) fail(`枠で戻るボタンが出ているページの画像が、ボタンのないときと違う(戻るボタンを写している。${framed} / ${payImage})`)
     await back.click()
     if (!(await until(async () => (await app.locator("main article").getAttribute("data-page")) === "" && !(await back.count())))) fail("サンドボックスの枠の戻るボタンで前のページへ戻らない")
   }

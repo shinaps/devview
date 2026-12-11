@@ -1647,6 +1647,21 @@ const checkWidth = async ([width, zoom]) => {
       await settled(page, 300)
       const mid2 = await mid()
       if (mid0 !== null && Math.abs(mid2 - mid0) > 4) failures.push(`${tag} ダブルクリックで元の幅に戻すと、画面の真ん中にあった段落が ${Math.round(mid2 - mid0)}px 動く`)
+      // 下端の近くで読んでいて広げると、中身が縮んでブラウザが位置を下端まで詰める。詰めた位置を「送られた先」と取り違えず、真ん中の段落へ戻す
+      // (取り違えると 50px ほど動く。下端の近くは段落の選び方が keepCenter と少し違うので、普段より広く 20px まで見る)
+      await page.evaluate(() => { delete window.__mid })
+      await page.locator("main").evaluate((e) => (e.scrollTop = e.scrollHeight - e.clientHeight - 60))
+      await settled(page, 150)
+      const low0 = await mid()
+      await page.mouse.move(h.x + h.width / 2, y)
+      await page.mouse.down()
+      await page.mouse.move(h.x + h.width / 2 + 100, y, { steps: 5 })
+      await page.mouse.up()
+      await settled(page, 300)
+      const low1 = await mid()
+      if (low0 !== null && Math.abs(low1 - low0) > 20) failures.push(`${tag} 下端の近くで列の幅を広げると、画面の真ん中にあった段落が ${Math.round(low1 - low0)}px 動く`)
+      await page.locator('[data-col-handle="right"]').dblclick()
+      await settled(page, 300)
     }
     // ER図の変更前後: 列の変わった photos の箱だけが左右に分かれる。削除した列は左(変更前)だけにあり、右の同じ行は空き行。変更した列は両側に並び、変わった語だけを強調する
     const sd = page.locator('main [data-block="er"]').filter({ has: page.locator("[data-cell]") }).first()
@@ -7904,6 +7919,8 @@ const checkImageCli = async () => {
   const out = join(dir, "images")
   const md = join(root, "examples/infra-multicloud.md")
   const sel = selectDoc()
+  mkdirSync(out, { recursive: true })
+  const pages = checkImagePages(out, fail)
   const [, , , , , , bad] = await Promise.all([
     // select の選ばれていない項目の中の図も、--all と項目の名前の指定で書き出せる
     cli("image", sel, "--all", "-o", join(out, "sel")).catch((e) => fail(`devview image --all(select)が失敗する(${e.message.split("\n")[0]})`)),
@@ -7928,6 +7945,30 @@ const checkImageCli = async () => {
   const sels = existsSync(join(out, "sel")) ? readdirSync(join(out, "sel")).sort() : []
   if (sels.join(" ") !== "sel-状態-推移.webp sel-状態-注文.webp sel-状態-返品.webp") fail(`devview image --all で select の項目ごとの図ができない(${sels.join(", ")})`)
   if (size("sel-return.webp")?.type !== "webp") fail("devview image で select の選ばれていない項目の図(返品)を書き出せない")
+  await pages
+}
+/**
+ * 続きのページ(<id>.<page>.md)の図とページ: 図は描いた画面から探すので、続きのページにしかない図(決済の中身の図)も、指定・--all で書き出せる。
+ * --page <page> はそのページ全体を <id>.<page>.webp に、ページのファイルを渡した --page はそのページを、ない名前のページは失敗にする
+ */
+const checkImagePages = async (out, fail) => {
+  const op = join(root, "examples/order-payments.md")
+  const [one, all, pay, api, nope] = await Promise.all([
+    cliAny(["image", op, "決済", "-o", join(out, "op-pay.webp")]),
+    cliAny(["image", op, "--all", "-o", join(out, "op-all")]),
+    cliAny(["image", op, "--page", "pay"], { cwd: out }),
+    cliAny(["image", join(root, "examples/order-payments.api.md"), "--page"], { cwd: out }),
+    cliAny(["image", op, "--page", "nope"]),
+  ])
+  const size = (f) => (existsSync(join(out, f)) ? imgSize(readFileSync(join(out, f))) : null)
+  if (one.code || size("op-pay.webp")?.type !== "webp") fail(`devview image で続きのページにある図(決済)を書き出せない(${one.out.slice(0, 200)})`)
+  const files = existsSync(join(out, "op-all")) ? readdirSync(join(out, "op-all")).sort() : []
+  if (all.code || files.join(" ") !== "order-payments-全体.webp order-payments.pay-決済.webp") fail(`devview image --all が続きのページの図を書き出さない(${files.join(", ")})`)
+  if (pay.code || size("order-payments.pay.webp")?.type !== "webp") fail(`devview image --page pay で続きのページの画像(order-payments.pay.webp)ができない(${pay.out.slice(0, 200)})`)
+  if (api.code || size("order-payments.api.webp")?.type !== "webp") fail(`ページのファイルを渡した devview image --page で、そのページの画像ができない(${api.out.slice(0, 200)})`)
+  const [a, b] = [size("order-payments.pay.webp"), size("order-payments.api.webp")]
+  if (a && b && a.h === b.h) fail("devview image --page で、別のページを指定しても同じ高さの画像になる(ページを移っていない)")
+  if (!nope.code || !nope.out.includes("ページ「nope」がありません")) fail(`devview image --page にない名前のページを渡しても失敗にならない(${nope.out.slice(0, 200)})`)
 }
 
 /**

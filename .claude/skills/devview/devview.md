@@ -13,7 +13,7 @@ command -v devview >/dev/null || devview() { node "${DEVVIEW_HOME:-$HOME/shinaps
 ```
 
 - `devview check [file|dir...]` 検証(既定は `.devview`)。`devview publish <file> -o <out.html>` 外部通信のない単一 HTML に書き出す。`devview serve [dir]` ローカルで開き、保存で再読み込み(書き出さずに描画を確かめるときもこれ)。
-- `devview image <file> <要素の ID か図の題か見出しの文字> -o <out.webp>` 図を WebP に書き出す(`-o` に `.png` を書くと PNG。`--orient down|right` で縦・横に決める。`--all` で全部の図を1つのフォルダに、`--dark` でダークの配色)。`devview image <file> --page -o <out.webp>` でページ全体を縦長の WebP に(長い文書は `-01`・`-02`… に区切る)。手元の Chrome を使う。
+- `devview image <file> <要素の ID か図の題か見出しの文字> -o <out.webp>` 図を WebP に書き出す(`-o` に `.png` を書くと PNG。`--orient down|right` で縦・横に決める。`--all` で全部の図を1つのフォルダに、`--dark` でダークの配色。続きのページの図も探す)。`devview image <file> --page [<page>] -o <out.webp>` でページ全体を縦長の WebP に(`<page>` で続きのページ `<id>.<page>.md`。長い文書は `-01`・`-02`… に区切る)。手元の Chrome を使う。
 - 見つからない・「ビルドされていません」と出たら、devview の README の「エージェント向け: インストール手順」を伝えて止まる。勝手にインストールしない。
 
 ## 指摘の反映

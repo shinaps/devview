@@ -39,8 +39,8 @@ const VIEW_PAD = 16
  * 縮めて出すチャットのプレビューで見ても文字がにじまない)
  */
 export const SCALE = 2
-/** 写さない操作。手順図の再生の操作とコードのコピーのボタンは、図の中身ではないので外す */
-const HIDE = "[data-expand], [data-capture-hide], [data-part-tools], [data-player], [data-copy-code], [data-copy-status]"
+/** 写さない操作。手順図の再生の操作とコードのコピーのボタン、題の上の前のページへ戻るボタン(履歴を積めない枠で出る)は、中身ではないので外す */
+const HIDE = "[data-expand], [data-capture-hide], [data-part-tools], [data-player], [data-copy-code], [data-copy-status], [data-page-back]"
 
 /** 本文の既定の列の幅(px)。画像はこの幅で描く(lib/measure の COLUMN_REM) */
 export const columnWidth = () => COLUMN_REM * REM
@@ -66,7 +66,15 @@ export function registerStage(part: HTMLElement, stage: Stage) {
 
 type PartInfo = { el: HTMLElement; name: string; ids: string[]; title: string; heading: string; item: string }
 
-const docId = () => document.querySelector<HTMLElement>("main article[data-doc-id]")?.dataset.docId ?? "devview"
+/**
+ * 画像のファイル名の頭。文書の id で、続きのページでは <id>.<page>(ページのファイル <id>.<page>.md と同じ名前の付け方。
+ * ほかのページの同じ題の図・ページ全体の画像が同じ名前にならないように)
+ */
+const docId = () => {
+  const a = document.querySelector<HTMLElement>("main article[data-doc-id]")
+  const id = a?.dataset.docId ?? "devview"
+  return a?.dataset.page ? `${id}.${a.dataset.page}` : id
+}
 
 /**
  * 写せる部品(図。部品の包みが data-figure-part を付ける。doc/Doc の FIGURES)を、文書の上から順に。名前は図の題: 1つの要素の部品はその題、いくつもの要素を並べた部品(構成図など)は
