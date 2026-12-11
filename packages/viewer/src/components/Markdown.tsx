@@ -1,10 +1,11 @@
 import { ArrowUpRight, CircleAlert, FileText, Info, Lightbulb, TriangleAlert, type LucideIcon } from "lucide-react"
-import { cellImage, headingsOf, pageLink, IMAGE_LINE, isTotalRow, TABLE_ROW, TABLE_RULE, tableAligns, tableCells as cells, type TableAlign } from "@shinaps/devview-schema"
+import { INLINE_MATH_SOURCE, isInlineMath, renderMath, cellImage, headingsOf, pageLink, IMAGE_LINE, isTotalRow, TABLE_ROW, TABLE_RULE, tableAligns, tableCells as cells, type TableAlign } from "@shinaps/devview-schema"
 import { Fragment, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react"
 import { FONT, rem, textWidth, useFontsVersion } from "@/lib/measure"
 import { tableLayout } from "@/lib/tableWidths"
 import { cn } from "@/lib/utils"
 import { CellImage, DocImage } from "./DocImage"
+import { MATH_CLASS } from "../doc/figures/MathBlock"
 import { useSpecData, useUI } from "../lib/store"
 import { focusHeading, jumpToHeading } from "../lib/doc"
 import { pageUrl } from "../lib/nav"
@@ -271,7 +272,8 @@ function blocks(paras: Para[], o: InlineOpts = {}): ReactNode[] {
 /** 行の中の書き方。長い一致から順に試し、合わないところは文字のまま出す */
 // コードは CommonMark と同じく、同じ数のバッククォートで囲む(`` ```diff `` のように、中にバッククォートを含められる)
 // 最後の選択肢は [[ ]] で囲まない要素の ID(データの文だけでチップにする)。前後が英数字・-・_ なら語の一部(「COVID-19」など)なので取らない
-const INLINE = /(`+)(.+?)(?<!`)\1(?!`)|\*\*([^*]+)\*\*|\[\[([^\]]+)\]\]|\[([^\]]+)\]\(([^)\s]+)\)|(?<![\w-])([A-Z]+-\d+)(?![\w-])/g
+// 最後の組は文の中の数式 $…$(値段の $ と取り違えない決まりは schema の INLINE_MATH_SOURCE)。コードの組が先に当たるので、`$x$` はコードのまま
+const INLINE = new RegExp(String.raw`(\`+)(.+?)(?<!\`)\1(?!\`)|\*\*([^*]+)\*\*|\[\[([^\]]+)\]\]|\[([^\]]+)\]\(([^)\s]+)\)|(?<![\w-])([A-Z]+-\d+)(?![\w-])|` + INLINE_MATH_SOURCE, "g")
 const OPEN = /[(（[［「『【〔〈《]+$/
 const CLOSE = /^[)）\]］」』】〕〉》、。，．,.!！?？:：;；]+/
 // チップの前の1文字。閉じ括弧・句読点・空白の後ろはもともと改行してよい所なので取らない
@@ -282,12 +284,16 @@ function inline(text: string, opts: InlineOpts = {}): ReactNode {
   let at = 0
   for (const m of text.matchAll(INLINE)) {
     if (m.index > at) out.push(text.slice(at, m.index))
-    const [all, , rawCode, strong, bracketed, label, href, bare] = m
+    const [all, , rawCode, strong, bracketed, label, href, bare, tex] = m
     const ref = bracketed ?? (bare && opts.ids?.has(bare) ? bare : undefined)
     // 囲みの内側の空白1つずつは、バッククォートと中身を離すためのものなので外す
     const code = rawCode && /^ .* $/.test(rawCode) && rawCode.trim() ? rawCode.slice(1, -1) : rawCode
     const k = m.index
-    if (code) out.push(opts.cell ? <CellCode key={k} code={code} tight={opts.tight} /> : <code key={k} className="rounded-sm bg-soft px-1 py-0.5 font-mono wrap-anywhere">{code}</code>)
+    if (tex !== undefined) {
+      const r = isInlineMath(tex) ? renderMath(tex, false) : undefined
+      // 読めない式(check が知らせる)と、数字で始まる値段のような中身は、書いたままの文字で出す
+      out.push(r?.html ? <span key={k} data-inline-math className={cn("inline-block", MATH_CLASS)} dangerouslySetInnerHTML={{ __html: r.html }} /> : all)
+    } else if (code) out.push(opts.cell ? <CellCode key={k} code={code} tight={opts.tight} /> : <code key={k} className="rounded-sm bg-soft px-1 py-0.5 font-mono wrap-anywhere">{code}</code>)
     else if (strong) out.push(<strong key={k} className="font-semibold">{inline(strong, opts)}</strong>)
     else if (ref) {
       // チップの直後の閉じ括弧・句読点と、直前の開き括弧とその前の1文字は、チップと一緒に改行する
