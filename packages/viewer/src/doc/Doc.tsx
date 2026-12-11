@@ -20,7 +20,7 @@ import { SharedScope } from "../lib/share"
 import { ExpandCtx, type OpenIntent } from "../lib/overlay"
 import { BucketCard, CardGroupProvider, SharedAccess, sharedAccess, TableCard } from "./Data"
 import { ArchCanvas } from "./ArchCanvas"
-import { Compare, FileTree, Stats } from "./Blocks"
+import { Compare, FileTree, Replies, Stats } from "./Blocks"
 import { StateDiagram } from "./States"
 import { ErDiagram } from "./Er"
 import { LineChart, Trace } from "./Charts"
@@ -432,6 +432,12 @@ function Block({ block: b, headIds }: { block: DocBlock; headIds: string[] }) {
       return (
         <Part name="compare" label="比較" className="@container/compare">
           <Compare heads={b.heads} parts={b.parts} block={(x) => <Block block={x} headIds={[]} />} />
+        </Part>
+      )
+    case "replies":
+      return (
+        <Part name="replies" label="レビューへの対応" className="leading-normal">
+          <Replies items={b.items} block={(x) => <Block block={x} headIds={[]} />} />
         </Part>
       )
     case "gantt":

@@ -770,6 +770,22 @@ figureSchemaChecks((m) => failures.push(`[量と木の図] ${m}`))
   if (chartTimes(mixed.chart)) fail("単位の違う数の横軸を、数として比べている")
   const [days] = parseDoc("```chart\n日 | A\n1月1日 | 1\n1月4日 | 2\n```")
   if (chartAxisKind(days.chart) !== "time") fail("日付の横軸が時刻の軸として読まれない")
+  // レビューへの対応: --- で指摘ごとに分け(中の囲みの --- では分けない)、人と場所は順を問わず読み、状態のない・理由のない対応を知らせる
+  {
+    const [rp] = parseDoc("````replies\n直した | src/a.ts:3 | alice\n> 定数を設定に\n直しました。\n```diff src/a.ts:3\n-a\n+b\n```\n---\n直さない | bob\n> x\n---\n済み\n> y\n````")
+    const [a, b, c] = rp.items ?? []
+    if (rp.type !== "replies" || rp.items.length !== 3) fail(`レビューへの対応の指摘の数が違う(${JSON.stringify(rp.items?.length)})`)
+    else {
+      if (a.at !== "src/a.ts:3" || a.who !== "alice" || a.line !== 2 || a.parts.map((x) => x.type).join() !== "md,diff" || a.quote[0]?.line !== 3) fail(`レビューへの対応の指摘の読み方が違う(${JSON.stringify(a)})`)
+      if (b.who !== "bob" || b.at) fail("場所のない指摘の、指摘した人が読めない")
+      const r = run("````replies\n直した | src/a.ts:3 | alice\n> 定数を設定に\n直しました。\n```diff src/a.ts:3\n-a\n+b\n```\n---\n直さない | bob\n> x\n---\n済み\n> y\n````")
+      if (!r.errors.some((e) => e.message.includes('"済み" は対応の状態ではありません'))) fail("対応の状態でない語を check が知らせない")
+      if (!r.warnings.some((w) => w.path === "文書 10 行目" && w.message.includes("対応を書いてください"))) fail(`対応のない指摘を check が知らせない(${JSON.stringify(r.warnings)})`)
+      if (r.warnings.some((w) => w.path === "文書 2 行目")) fail("差分と文のある対応まで check が知らせる")
+      if (!run("```replies\n直した\n> x\n```diff a.ts\n-a\n+b\n```\n```").errors.some((e) => e.message.includes("囲みが閉じています"))) fail("中の囲みで閉じたレビューへの対応を check が知らせない")
+      if (!run("````replies\n直さない\n> x\n```ts\nconst a = 1\n```\n````").warnings.some((w) => w.message.includes("直さない理由"))) fail("理由の文のない「直さない」を check が知らせない")
+    }
+  }
   if (timelineTimes([{ at: "09:12" }, { at: "2026-12-09 09:41" }]) || timelineTimes([{ at: "1" }, { at: "2" }]) || timelineTimes([{ at: "10:00" }, { at: "09:00" }])) fail("時刻の種類が混ざる・数だけ・時間の順でない時系列を、間隔どおりに並べている")
   const tlDays = timelineTimes([{ at: "2026-12-14" }, { at: "2026-12-25" }])
   if (!tlDays || tlDays.values[1] - tlDays.values[0] !== 11 * 86400000) fail("日付の時系列の間隔が読めない")
@@ -6488,6 +6504,29 @@ const checkWriter = async (shared) => {
   if (!shared) await page.goto(base + "catalog.html")
   await page.locator("main article").first().waitFor({ timeout: 10000 }).catch(() => {})
   await page.locator('main article .react-flow__node-comp').filter({ hasText: "業務システム" }).first().waitFor({ timeout: 8000 }).catch(() => {})
+  // レビューへの対応: 指摘ごとに状態のピル・指摘した人の名前つきの指摘の文・対応が並び、直した差分は行の中に左右で出る
+  const replies = await page.evaluate(() => {
+    const box = document.querySelector('main [data-block="replies"]')
+    if (!box) return null
+    const rows = [...box.querySelectorAll("[data-reply]")]
+    const color = (el) => el && getComputedStyle(el).color
+    return {
+      n: rows.length,
+      pills: rows.map((r) => r.querySelector("[data-reply-status]")?.textContent ?? "").join(","),
+      who: rows.every((r) => r.querySelector("[data-reply-who]")),
+      diff: !!rows[0]?.querySelector('[data-reply-body] [data-block="diff"]'),
+      // 指摘の文は自分の答えより控えめな色(誰の言葉かを色の濃さでも分ける)
+      muted: color(rows[0]?.querySelector("[data-reply-quote] p")) !== color(rows[0]?.querySelector("[data-reply-body] p")),
+    }
+  })
+  if (!replies) fail("レビューへの対応が描かれない")
+  else {
+    if (replies.n !== 4 || replies.pills !== "直した,直さない,別で対応,答えた") fail(`レビューへの対応の指摘か状態のピルが違う(${JSON.stringify(replies)})`)
+    if (!replies.who) fail("レビューへの対応の指摘の文に、指摘した人の名前が付かない")
+    if (!replies.diff) fail("レビューへの対応の、直した差分が行の中に出ない")
+    if (!replies.muted) fail("レビューへの対応の指摘の文と答えが同じ色で、見分けられない")
+  }
+
   const r = await page.evaluate(() => {
     const art = document.querySelector("main article")
     const chart = [...art.querySelectorAll('[data-block="chart"]')].find((c) => c.textContent.includes("5xx のアラート"))

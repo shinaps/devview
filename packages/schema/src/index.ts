@@ -1122,6 +1122,7 @@ export function specCodes(spec: Spec) {
  * - ```compare 変更前 | 変更後``` + 左右の中身を --- の行で区切る : 左右の比較。左右の中身は文書と同じ読み方で、trace・chart などの囲みも置ける
  *   (囲みを入れるときは、外側を ```` のように長くする)
  * - ```gantt```・```journey```・```gitgraph``` : 時間とレーンの図(書き方と組み立ては lanes.ts)
+ * - ```replies``` + 「状態 | 指摘した人 | 場所」の行・> の行の指摘・対応の文と差分を、--- の行で指摘ごとに区切る : レビューの指摘への対応
  * 囲みの中身は、devview のブロックでは使わない。ほかの言語の囲みは、ふつうのコードとして出す
  */
 export type DocBlock =
@@ -1140,10 +1141,19 @@ export type DocBlock =
   | { type: "chart"; chart: Chart; bad: number[]; badSide: number[]; unknown: string[]; line: number }
   | { type: "trace"; spans: Span[]; bad: number[]; line: number }
   | { type: "compare"; heads: string[]; sides: string[]; parts: DocBlock[][]; closedBy?: string; line: number }
+  | { type: "replies"; items: ReplyItem[]; closedBy?: string; line: number }
   | LaneBlock
   // 量の図(```pie・```sankey など。figures.ts)。書き間違いは読むときに issues に集める
   | { type: "figure"; figure: Figure; issues: FigureIssue[]; line: number }
 export type StateEdge = { from: string; to: string; label: string }
+/**
+ * レビューの指摘への対応の状態。直した(差分で見せる)・直さない(理由を書く)・別で対応(イシューなど行き先を書く)・答えた(質問への回答)。
+ * 「直さない」と「別で対応」を分けるのは、別で対応はまだ残る仕事で、読み手が行き先を追うかどうかが違うため
+ */
+export const REPLY_STATUS = ["直した", "直さない", "別で対応", "答えた"] as const
+export type ReplyStatus = (typeof REPLY_STATUS)[number]
+/** 指摘1つ。quote は指摘の文(> の行)、parts は対応(文と差分・コード)。どちらも文書と同じ読み方のブロック */
+export type ReplyItem = { status: string; who: string; at: string; quote: DocBlock[]; parts: DocBlock[]; line: number }
 /** 時系列の行。phase は検知・判断・対処・復旧のような段階の札(書き手が段階の始まりの行にだけ書く) */
 export type TimelineItem = { at: string; phase?: string; text: string }
 export type TreeItem = { depth: number; name: string; dir: boolean; change?: ChangeKind; note: string }
@@ -1607,16 +1617,51 @@ const FENCE = /^(`{3,})\s*(\S*)\s*(.*)$/
 /**
  * ```compare の中身を左右に分ける行(---)の位置。中に置いた囲みの中の --- は区切りにしない(YAML の区切りなどがある)
  */
-function compareSplit(body: string[]): number {
+function fenceSplits(body: string[]): number[] {
+  const out: number[] = []
   let inner = ""
   for (let k = 0; k < body.length; k++) {
     const f = FENCE.exec(body[k])
     if (inner) {
       if (f && f[1].length >= inner.length && !f[2]) inner = ""
     } else if (f) inner = f[1]
-    else if (/^-{3,}\s*$/.test(body[k])) return k
+    else if (/^-{3,}\s*$/.test(body[k])) out.push(k)
   }
-  return -1
+  return out
+}
+const compareSplit = (body: string[]) => fenceSplits(body)[0] ?? -1
+
+/** 場所の札らしい語(パス・ファイル名・「:行」)。指摘した人の名前と見分ける(書く順を決めずに済むように) */
+const LOOKS_LIKE_PATH = /[/.]|:\d+$/
+
+/**
+ * ```replies の中身を、--- の行で指摘ごとに分けて読む。base は中身の1行目が文書の何行目の前か。
+ * 指摘ごとに、最初の行が「状態 | 指摘した人 | 場所」(人と場所は省ける・順は問わない)、続く > の行が指摘の文、残りが対応
+ */
+function parseReplies(body: string[], base: number): ReplyItem[] {
+  const cuts = [-1, ...fenceSplits(body), body.length]
+  return cuts.slice(1).flatMap((end, n): ReplyItem[] => {
+    const from = cuts[n] + 1
+    const lines = body.slice(from, end)
+    const h = lines.findIndex((l) => l.trim())
+    if (h < 0) return []
+    const [status = "", ...rest] = lines[h].split("|").map((x) => x.trim())
+    const at = rest.find((x) => LOOKS_LIKE_PATH.test(x)) ?? ""
+    const who = rest.find((x) => x && x !== at) ?? ""
+    let q = h + 1
+    while (q < lines.length && /^\s*>/.test(lines[q])) q++
+    const head = base + from + h
+    return [
+      {
+        status,
+        who: who.replace(/^@/, ""),
+        at,
+        quote: parseDoc(lines.slice(h + 1, q).map((l) => l.replace(/^\s*> ?/, "")).join("\n"), head + 1),
+        parts: parseDoc(lines.slice(q).join("\n"), head + (q - h)),
+        line: head + 1,
+      },
+    ]
+  })
 }
 
 /** base は、md が文書の何行目の後ろから始まるか(比較の左右のように、文書の一部を読むときの行の番号のずれ) */
@@ -1684,6 +1729,9 @@ export function parseDoc(md: string, base = 0): DocBlock[] {
       // 閉じた行の後ろに言語が書いてあれば、中に置くつもりの囲みの開きで比較が閉じてしまっている(外側の ` が中と同じ数)
       const closedBy = FENCE.exec(lines[j] ?? "")?.[2] || undefined
       out.push({ type: "compare", line, heads: [heads[0] || "", heads[1] || ""], sides, parts: [parseDoc(sides[0], line), parseDoc(sides[1], line + at + 1)], ...(closedBy ? { closedBy } : {}) })
+    } else if (lang === "replies") {
+      const closedBy = FENCE.exec(lines[j] ?? "")?.[2] || undefined
+      out.push({ type: "replies", line, items: parseReplies(body, line), ...(closedBy ? { closedBy } : {}) })
     } else if ((LANE_TYPES as readonly string[]).includes(lang)) out.push(parseLane(lang, body, words, line)!)
     else if (lang === "diff" && words[0]) {
       const m = /^(.+?)(?::(\d+))?$/.exec(words[0])!
@@ -1696,8 +1744,9 @@ export function parseDoc(md: string, base = 0): DocBlock[] {
   return out
 }
 
-/** 文書のブロックと、比較の左右に置いたブロック(左右の中の囲みも、文書に直接置いたものと同じに確かめ、同じに数える) */
-export const allBlocks = (blocks: DocBlock[]): DocBlock[] => blocks.flatMap((b) => (b.type === "compare" ? [b, ...allBlocks(b.parts.flat())] : [b]))
+/** 文書のブロックと、比較の左右・レビューへの対応の中に置いたブロック(中の囲みも、文書に直接置いたものと同じに確かめ、同じに数える) */
+export const allBlocks = (blocks: DocBlock[]): DocBlock[] =>
+  blocks.flatMap((b) => (b.type === "compare" ? [b, ...allBlocks(b.parts.flat())] : b.type === "replies" ? [b, ...allBlocks(b.items.flatMap((x) => [...x.quote, ...x.parts]))] : [b]))
 
 /**
  * 画像(スクリーンショット)の行。1行が丸ごと ![説明](パス) のときだけ画像にする(文の途中の ![ ] は文字のまま)。
@@ -2556,7 +2605,7 @@ export function validate(raw: unknown): Validation {
     for (const b of allBlocks(blocks)) {
       const at = `文書 ${b.line} 行目`
       if (b.type === "code" && removedPart("```" + b.lang)) need(false, at, removedPart("```" + b.lang)!)
-      if (inCompare.has(b) && (b.type === "embed" || b.type === "arch" || b.type === "er" || b.type === "list" || b.type === "assumptions" || b.type === "diff" || b.type === "compare"))
+      if (inCompare.has(b) && (b.type === "embed" || b.type === "arch" || b.type === "er" || b.type === "list" || b.type === "assumptions" || b.type === "diff" || b.type === "compare" || b.type === "replies"))
         warnings.push({
           path: at,
           message:
@@ -2685,6 +2734,23 @@ export function validate(raw: unknown): Validation {
         if (b.closedBy)
           need(false, at, `\`\`\`compare の中の \`\`\`${b.closedBy} の行で、比較が閉じています。中に囲みを置くときは、比較の外側を \`\`\`\`compare のように4つ以上の \` で囲み、閉じも同じ数にしてください`)
         else need(b.sides[1].trim() !== "", at, "```compare の中を --- の行で左右に分けてください")
+      }
+      if (b.type === "replies") {
+        if (b.closedBy)
+          need(false, at, `\`\`\`replies の中の \`\`\`${b.closedBy} の行で、囲みが閉じています。中に差分などの囲みを置くときは、外側を \`\`\`\`replies のように4つ以上の \` で囲み、閉じも同じ数にしてください`)
+        else need(b.items.length > 0, at, "```replies の中に、指摘ごとに「状態 | 指摘した人 | 場所」の行と、> の行の指摘、対応を書いてください(指摘の間は --- の行で区切ります)")
+        const words = REPLY_STATUS.join("・")
+        for (const x of b.items) {
+          const where = `文書 ${x.line} 行目`
+          const said = (bs: DocBlock[]) => bs.some((y) => y.type === "md")
+          need((REPLY_STATUS as readonly string[]).includes(x.status), where, `"${x.status}" は対応の状態ではありません。指摘ごとの最初の行の先頭に ${words} のどれかを書いてください`)
+          // 何への対応かが読めないと、対応が足りているかを読み手が判断できない
+          if (!x.quote.length) warnings.push({ path: where, message: "指摘の文を、状態の行のすぐ後ろに > の行で書いてください(要約でよい)" })
+          if (!x.parts.length) warnings.push({ path: where, message: "対応を書いてください。直したなら差分(```diff)、そうでなければ理由か行き先の文です" })
+          // 直さない・別で対応は差分がないので、理由・行き先の文がないと判断の材料がない
+          else if ((x.status === "直さない" || x.status === "別で対応") && !said(x.parts))
+            warnings.push({ path: where, message: x.status === "直さない" ? "直さない理由を文で書いてください" : "どこで対応するか(イシュー・PR など)を文で書いてください" })
+        }
       }
       if (isLane(b)) for (const x of laneWarnings(b)) (x.error ? errors : warnings).push({ path: x.path, message: x.message })
       if (b.type === "figure") for (const x of b.issues) (x.error ? errors : warnings).push({ path: x.line === undefined ? at : `文書 ${b.line + x.line + 1} 行目`, message: x.message })

@@ -1,10 +1,11 @@
-import type { DocBlock, StatItem, TreeItem } from "@shinaps/devview-schema"
+import { REPLY_STATUS, type DocBlock, type ReplyItem, type ReplyStatus, type StatItem, type TreeItem } from "@shinaps/devview-schema"
 import { CircleX, File, Folder, TriangleAlert, type LucideIcon } from "lucide-react"
 import { Fragment, useContext, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react"
 import { cn } from "@/lib/utils"
 import { InCompare } from "../components/CodeFence"
 import { Markdown } from "../components/Markdown"
-import { Pill, STRUCK } from "../components/parts"
+import { List, Pill, STRUCK } from "../components/parts"
+import { Badge } from "../components/ui/badge"
 
 /**
  * ファイルツリー(```tree)。実装レビューで「どこを触ったか」、設計で「どこに何を置くか」を、字下げの木で見せる。
@@ -249,5 +250,54 @@ export function Compare({ heads, parts, block }: { heads: string[]; parts: DocBl
         </section>
       ))}
     </div>
+  )
+}
+
+/**
+ * 対応の状態の色。直したは済んだ色(緑)、別で対応はまだ残る仕事なので注意の色、答えたは墨、直さないは灰色。
+ * 対策表の状態(済み・作業中・決定待ち・未着手)と同じ色の役割に合わせ、文書の中で同じ色が違う意味にならないようにする
+ */
+const REPLY_VARIANT = { 直した: "new", 直さない: "secondary", 別で対応: "modified", 答えた: "progress" } as const
+
+/**
+ * レビューの指摘への対応(```replies)。指摘ごとに1行で、状態のピル・指摘した場所と人・指摘の文・対応(文と差分)を上から並べる。
+ * 指摘と対応を同じ行に組にするのは、指摘の一覧と変更の一覧を別々に見せると、どの変更がどの指摘への答えかを読み手が突き合わせることになるため。
+ * 指摘の文は引用と同じく控えめな文字の色で、対応(自分の言葉)と見分ける。並びは書いた順(指摘された順)のまま
+ */
+export function Replies({ items, block }: { items: ReplyItem[]; block: (b: DocBlock) => ReactNode }) {
+  return (
+    <List>
+      {items.map((x, i) => (
+        <div key={i} data-reply={x.status} className="grid gap-2 px-4.5 py-3.5">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
+            {(REPLY_STATUS as readonly string[]).includes(x.status) && (
+              <Badge data-reply-status variant={REPLY_VARIANT[x.status as ReplyStatus]}>
+                {x.status}
+              </Badge>
+            )}
+            {x.at && <code className="min-w-0 text-sm break-all">{x.at}</code>}
+          </div>
+          {/* 指摘した人の名前は指摘の文の頭に置く(「誰が言ったこと」と「自分の答え」の境目を、色の濃さだけでなく名前でも示す) */}
+          {(x.quote.length > 0 || x.who) && (
+            <div data-reply-quote className={cn("min-w-0 text-muted-foreground", x.who && "grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-2.5")}>
+              {x.who && <span data-reply-who className="text-sm font-semibold">{x.who}</span>}
+              {/* 部品(差分・コード)の上下の余白は本文の中の大きさなので、行の中では詰める */}
+              <div className="min-w-0 [&>:first-child]:mt-0 [&>:last-child]:mb-0 [&_[data-block]]:my-2">
+                {x.quote.map((b, k) => (
+                  <Fragment key={k}>{block(b)}</Fragment>
+                ))}
+              </div>
+            </div>
+          )}
+          {x.parts.length > 0 && (
+            <div data-reply-body className="min-w-0 [&>:first-child]:mt-0 [&>:last-child]:mb-0 [&_[data-block]]:my-3">
+              {x.parts.map((b, k) => (
+                <Fragment key={k}>{block(b)}</Fragment>
+              ))}
+            </div>
+          )}
+        </div>
+      ))}
+    </List>
   )
 }
