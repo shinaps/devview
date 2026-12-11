@@ -35,6 +35,10 @@
 | 24-design-system-migration |  |  |  | 結 / 重 / 決 / 量 =  /8 |  |  |
 | 25-log-retention-cost |  |  |  | 結 / 重 / 決 / 量 =  /8 |  |  |
 | 26-repo-onboarding |  |  |  | 結 / 重 / 決 / 量 =  /8 |  |  |
+| 27-bundle-size-reduction |  |  |  | 結 / 重 / 決 / 量 =  /8 |  |  |
+| 28-maintenance-schedule |  |  |  | 結 / 重 / 決 / 量 =  /8 |  |  |
+| 29-checkout-error-display |  |  |  | 結 / 重 / 決 / 量 =  /8 |  |  |
+| 30-d1-split-design |  |  |  | 結 / 重 / 決 / 量 =  /8 |  |  |
 
 「文章の点」は 結(結論が先か)・重(部品と地の文の重複)・決(決めてほしいことが明確か)・量 を各 0〜2 点。
 

@@ -1,0 +1,8 @@
+# next build の First Load JS(/dashboard、gzip 後、KB)。各 PR を main に順に積んで計測
+step,pr,description,first_load_kb
+0,-,main(11/04 時点),1462
+1,#812,moment.js を dayjs に置き換え,1391
+2,#815,グラフの編集画面(monaco)を動的 import に,1043
+3,#819,lodash の重複(lodash と lodash-es)を lodash-es に統一,1001
+4,#823,アイコンを個別 import に(lucide 全体の import をやめる),968
+5,#827,CSV の書き出し機能を追加(papaparse),993

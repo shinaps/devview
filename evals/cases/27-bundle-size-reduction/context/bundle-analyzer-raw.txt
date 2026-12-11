@@ -1,0 +1,12 @@
+# @next/bundle-analyzer の出力(11/04、main、parsed size。gzip 前)
+node_modules/monaco-editor  2,310 KB
+node_modules/moment         289 KB
+node_modules/moment/locale  412 KB
+node_modules/lodash         531 KB
+node_modules/lodash-es      322 KB
+node_modules/lucide-react   498 KB
+node_modules/core-js        176 KB
+node_modules/recharts       402 KB
+node_modules/react-dom      131 KB
+src/                        1,021 KB
+(以下 214 行省略)
