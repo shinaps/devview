@@ -2212,6 +2212,11 @@ export function validate(raw: unknown): Validation {
   spec.questions.forEach((q, i) => !q.options.length && /か[、,].+か[。?？]?\s*$/.test(q.text) && warnings.push({ path: `questions.${i}`, message: `${q.id} は案を選ばせる問いです。案を options(title・pros・cons)に、推す案を recommend に書くと、カードで比べられます` }))
   // 推す理由は「案n を推す。」に続けて出すので、推す案がないと何の理由か分からない
   spec.questions.forEach((q, i) => q.reason && !q.recommend && warnings.push({ path: `questions.${i}.reason`, message: `${q.id} に推す理由(reason)がありますが、推す案(recommend)がありません` }))
+  // 決める人と期限のない問いは、誰がいつ答えるかが読めず止まる。書けないなら、人に決めてもらうことではない(決まりで答えが出る・共有で足りる)ことが多い
+  spec.questions.forEach((q, i) => {
+    const lack = [!q.owner && "決める人(owner)", !q.due && "期限(due)"].filter(Boolean)
+    if (lack.length) warnings.push({ path: `questions.${i}`, message: `${q.id} に${lack.join("と")}がありません。書いてください(期限は依頼に会議の日があればそれ、なければ「次のリリース前」など)。決める人が違う問いは分けます。書けないなら、人が案を選ぶことではないので、問いを消して本文で済ませてください` })
+  })
   // 箱には「名前 前 → 後」と出るので、名前の中の矢印は前後の矢印と混ざり、どれが前でどれが後か読めなくなる
   spec.components.forEach((c, i) => c.metric?.label && /→|->|⇒|=>/.test(c.metric.label) && warnings.push({ path: `components.${i}.metric.label`, message: `${c.id} の量の名前「${c.metric.label}」に矢印があります。箱には「名前 前 → 後」と出るので、前後の矢印と混ざって読めません。名前は量だけ(例: 月額)にし、何から何に変えるかは desc に書いてください` }))
   spec.components.forEach((c, i) => c.metric && unitMismatch(c.metric.before, c.metric.after) && warnings.push({ path: `components.${i}.metric`, message: `${c.id} の量の前後(${c.metric.before} → ${c.metric.after})の単位が違います。単位を読み飛ばして比べるので、良くなったか悪くなったかを取り違えます。同じ単位で書いてください` }))

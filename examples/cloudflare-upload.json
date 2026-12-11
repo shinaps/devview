@@ -549,6 +549,8 @@
   "questions": [
     {
       "id": "Q-1",
+      "owner": "PM",
+      "due": "2026-12-20",
       "target": "US-1",
       "text": "HEIC も受け付けるか。",
       "options": [

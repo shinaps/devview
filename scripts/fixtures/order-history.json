@@ -126,6 +126,8 @@
   "questions": [
     {
       "id": "Q-1",
+      "owner": "CS の責任者",
+      "due": "2026-12-20",
       "target": "order_events",
       "text": "注文の状態の変化を何日残すか。",
       "options": [
