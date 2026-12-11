@@ -1,7 +1,7 @@
 import { diffSides, lineInDiff, PROVIDERS, STATUS_LABEL, type ChangeKind, type CodeRef, type ComponentKind, type ComponentStatus, type Provider, type ReviewStatusKind } from "@shinaps/devview-schema"
 import { cva, type VariantProps } from "class-variance-authority"
 import { Activity, AppWindow, Archive, ChevronLeft, ChevronRight, ArrowDownToLine, ArrowUpFromLine, Bot, Box, ChartColumnBig, CircleAlert, CircleCheck, CircleMinus, Clock, Cpu, Database, DatabaseZap, FileJson, Globe, IdCard, KeyRound, Layers, ListOrdered, LockKeyhole, Monitor, OctagonX, RadioTower, Sparkles, Split, SquareDashed, SquareTerminal, TriangleAlert, type LucideIcon, Waves, Workflow, WrapText } from "lucide-react"
-import { Fragment, useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps, type CSSProperties, type ReactElement, type ReactNode } from "react"
+import { Fragment, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps, type CSSProperties, type ReactElement, type ReactNode } from "react"
 import { isInkIcon } from "../lib/cloudIcons"
 import { storage } from "../lib/storage"
 import type { Rect } from "../lib/geom"
@@ -13,7 +13,8 @@ import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/h
 import { Table, TableBody } from "@/components/ui/table"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { cn, reveal, scrollBehavior } from "@/lib/utils"
-import { FONT, rem, textWidth } from "../lib/measure"
+import { FONT, rem, textWidth, wideCap } from "../lib/measure"
+import { StagedCtx } from "../lib/overlay"
 import { highlightLines, parseHunk, type Token } from "../lib/highlight"
 import { CHANGE_LABEL, codeKey, codeText, columnTable, KIND, REVIEW_LABEL, type Model } from "../lib/model"
 import { useSpecData, useUI } from "../lib/store"
@@ -903,7 +904,20 @@ function SplitDiff({ code, bare }: { code: CodeRef; bare?: boolean }) {
   const outside = lineInDiff(code) === false
   // 見出し(hunk)ごとの行。行が続かない見出しの所(gap)で分ける
   const hunks = rows.reduce<DiffLine[][]>((hs, r) => ("gap" in r ? [...hs, []] : (hs[hs.length - 1].push(r), hs)), [[]])
-  const [wrap, toggleWrap] = useDiffWrap()
+  const [wrapPref, toggleWrap] = useDiffWrap()
+  // 画像の写し台(StagedCtx)では、左右を折り返さずに並べた幅が画像の幅の上限(wideCap)を越える差分を、折り返す表示で描く。
+  // 折り返さない表示のまま上限を越えて広げると、貼った先で縮めて出されたときに地の文まで読めなくなる。左右の行は片側ずつ折り返すと
+  // 高さがずれるので、写しの DOM を後から折り返すのではなく、左右の行を同じ段に置く折り返す表示(DiffWrapped)で描き直す
+  const staged = useContext(StagedCtx) !== null
+  const tooWide = useMemo(() => {
+    if (!staged) return false
+    const size = rem(0.75)
+    const longest = Math.max(0, ...rows.flatMap((r) => ("gap" in r ? [] : [r.left, r.right].map((c) => (c ? textWidth(lineText(c.tokens).replace(/\t/g, "    "), size, 400, true) : 0)))))
+    // 片側 = 行番号の列(桁 + 左右の余白 1.25rem)+ 行 + 行の右の余白(pr-3)。左右と、境目と枠の線
+    const side = digits * textWidth("0", size, 400, true) + rem(1.25) + longest + rem(0.75)
+    return 2 * side + 3 > wideCap()
+  }, [staged, rows, digits])
+  const wrap = wrapPref || tooWide
   return (
     <figure data-copy={codeKey(code)} className={cn("overflow-hidden bg-panel", bare ? "border-t border-line" : "rounded-lg border border-line")}>
       <figcaption className={cn("flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line bg-soft py-1.5", bare ? "px-4.5" : "px-3")}>

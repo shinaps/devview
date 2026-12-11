@@ -8285,6 +8285,8 @@ const checkWideImage = async () => {
     "```ts\n" + `const middle = "${"m".repeat(120)}MIDEND"` + "\n```",
     "## 差分の節",
     "```diff src/a.ts:1\n" + `-const left = "${"l".repeat(40)}LEFTEND"\n+const right = "${"r".repeat(40)}RIGHTEND"` + "\n```",
+    "## とても長い差分の節",
+    "```diff src/b.ts:1\n" + `-const left = "${"l".repeat(300)}LONGLEFTEND"\n+const right = "${"r".repeat(300)}LONGRIGHTEND"` + "\n```",
     "## 次の節",
     "NEXTSECTION の文。",
     "```journey\nsection 長い旅\n" + journey + "\n```",
@@ -8411,6 +8413,12 @@ const checkWideImage = async () => {
     if (split.over > 1) fail(`差分の節の画像で、左の行の終わりが右の側に ${Math.round(split.over)}px 重なる`)
     if (split.center > 2) fail(`差分の節の画像で、左右の境目が真ん中から ${Math.round(split.center)}px ずれる`)
   }
+  // 左右に並べると上限を越える差分は、上限を越えて広げず、折り返す表示(左右の行を同じ段に置く)で写す。行の終わりまで入る
+  const lf = await shoot(`() => window.__devviewCapture.section("とても長い差分の節")`)
+  const lw = lf.imgs[0].w / 2 - 48
+  if (lw > CAP + 1) fail(`上限を越える差分の節の画像が上限(${CAP}px)を越えて広がる(${lw}px)`)
+  if (!lf.html.includes("data-wrapped")) fail("上限を越える差分の節の画像が、折り返す表示で写されない")
+  for (const [m, v] of Object.entries(await inside(lf.html, lw, ["LONGLEFTEND", "LONGRIGHTEND"]))) if (v !== "入る") fail(`上限を越える差分の節の画像で ${m} が${v}`)
   // 部品の画像: 横に送るジャーニーは、送った先の最後の行動まで入る
   const parts = await page.evaluate(() => window.__devviewCapture.list().map((p) => p.name))
   const ji = parts.findIndex((n) => n.includes("次の節"))
@@ -8435,9 +8443,13 @@ const checkWideImage = async () => {
     if (!dl || dl.suggestedFilename() !== "wideimage-広い表の節.webp") fail(`この節を画像で保存のファイル名が wideimage-広い表の節.webp でない(${dl?.suggestedFilename()})`)
     await page.keyboard.press("Escape")
   }
-  // キーボード: 見出しにフォーカスして Shift+F10 で同じメニュー
+  // キーボード: 見出しは Tab では止まらない(tabindex -1)。目次の項目を Enter で押すと着いた見出しへフォーカスが移り、Shift+F10 で同じメニュー
   await until(async () => !(await menu.count()) || !(await menu.isVisible()), 2000)
-  await page.locator("main article h3", { hasText: "次の節" }).focus()
+  const tabs = await page.evaluate(() => [...document.querySelectorAll("main article [data-heading]")].map((h) => h.getAttribute("tabindex")))
+  if (tabs.some((t) => t !== null && t !== "-1")) fail(`本文の見出しが Tab で止まる(tabindex ${tabs.join(",")})`)
+  await page.locator('nav[aria-label="目次"] a', { hasText: "次の節" }).focus()
+  await page.keyboard.press("Enter")
+  if (!(await until(() => page.evaluate(() => document.activeElement?.matches("main article [data-heading]") && document.activeElement.textContent.includes("次の節")), 2000))) fail("目次の項目を Enter で押しても、着いた見出しにフォーカスが移らない")
   await page.keyboard.press("Shift+F10")
   if (!(await until(() => menu.isVisible().catch(() => false), 2000))) fail("見出しで Shift+F10 を押しても節の画像のメニューが出ない")
   await page.keyboard.press("Escape")

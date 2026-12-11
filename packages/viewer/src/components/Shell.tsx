@@ -2,7 +2,7 @@ import { CircleAlert, CircleCheck, FileText, Moon, Search, Sun, TriangleAlert } 
 import { useEffect, useRef, useState } from "react"
 import { cn, docScroller } from "@/lib/utils"
 import { storage } from "../lib/storage"
-import { JUMP_EVENT, jumpToHeading } from "../lib/doc"
+import { focusHeading, JUMP_EVENT, jumpToHeading } from "../lib/doc"
 import { pageUrl } from "../lib/nav"
 import type { DocHeading } from "@shinaps/devview-schema"
 import { useIssues, useSpecData, useUI } from "../lib/store"
@@ -171,9 +171,10 @@ export function Toc({ folded, heads }: { folded?: boolean; heads: DocHeading[] }
               onClick={(e) => {
                 e.preventDefault()
                 // マウスで押したときは、フォーカスの枠を残さない(残ると、送った後も押した項目に枠が付き、現在地の印と食い違う)。
-                // キーボード(Enter は detail が 0)ではフォーカスを残し、:focus-visible の枠で今いる項目を示す
+                // キーボード(Enter は detail が 0)では、着いた見出しへフォーカスを移す(そこから Tab で節の中へ進める。focusHeading)
                 if (e.detail > 0) e.currentTarget.blur()
                 jumpToHeading(shown[k])
+                if (e.detail === 0) focusHeading(shown[k])
               }}
             >
               {h.text}

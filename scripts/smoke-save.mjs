@@ -14,9 +14,11 @@ export function saveSchemaChecks(failures) {
   const fail = (m) => failures.push(`[リンク check] ${m}`)
   const run = (doc, pages = []) => validate({ feature: { id: "x", title: "x" }, doc, pages: pages.map(([id, d]) => ({ id, title: id, doc: d })) })
   const local = (r) => r.errors.some((e) => e.message.includes("手元のファイルを指しています"))
-  for (const href of ["file:///Users/a/b.md", "/Users/a/b.html", "/home/a/b.txt", "C:\\Users\\a\\b.md", "~/Downloads/a.pdf", "../other/a.md", "other.md", "notes.txt", "./img/a.png", "//host/a", "vscode://file/Users/a/b.ts", "mailto:a@example.com"])
+  for (const href of ["file:///Users/a/b.md", "/Users/a/b.html", "/home/a/b.txt", "C:\\Users\\a\\b.md", "~/Downloads/a.pdf", "../other/a.md", "other.md", "notes.txt", "./img/a.png", "//host/a", "vscode://file/Users/a/b.ts"])
     if (!local(run(`# x\n\n[行き先](${href})`))) fail(`手元のファイルを指すリンク ${href} を誤りにしない`)
   const ok = run("# x\n\n## 見出し\n\n[ページ](x.more.md)・[見出し](#見出し)・[外](https://example.com/a)・[![画面](shot.png)](https://example.com/b)", [["more", "# 続き\n\n[戻る](x.md)"]])
+  // メールのリンクは手元のファイルではない
+  if (local(run("# x\n\n[連絡](mailto:a@example.com)"))) fail("mailto: のリンクを手元のファイルを指すリンクとして誤りにする")
   if (!ok.ok) fail(`ページ・見出し・外の URL へのリンクが check を通らない(${ok.errors.map((e) => e.message).join(" / ")})`)
   // 画像 ![説明](パス) はリンクの規則ではなく画像の規則で見る(文書のフォルダの中の画像は埋め込む。画像を包んだリンクの中の画像も)
   if (local(run("# x\n\n![画面](shot.png)"))) fail("文書のフォルダの中の画像を、手元のファイルへのリンクとして誤りにする")
@@ -50,6 +52,15 @@ export async function checkHtmlSave({ browser, base, dir, root, failures, until,
   writeFileSync(join(leakDir, "leak.md"), `# 漏れ\n\n設定は \`${join(homedir(), ".config/x")}\` にある。\n`)
   const leak = await cliAny(["publish", join(leakDir, "leak.md"), "-o", join(dir, "leak.html.out")])
   if (!leak.code || !leak.out.includes("手元のパス")) fail(`ホームのパスを書いた文書を publish が書き出す(${leak.out.slice(0, 200)})`)
+  // URL に書いたパス(%20 など)と、貼った SVG の中に書き出したツールが残したパスも見つける(SVG は base64 の data: で入る)
+  writeFileSync(join(leakDir, "leak-url.md"), `# 漏れ\n\n[開く](https://example.com/?p=${encodeURI(join(homedir(), "my docs/x"))})\n`)
+  writeFileSync(join(leakDir, "leak-svg.json"), JSON.stringify({ feature: { id: "leak-svg", title: "漏れ" }, components: [{ id: "db", name: "DB", kind: "db", icon: "db.svg" }] }))
+  writeFileSync(join(leakDir, "leak-svg.md"), "# 漏れ\n\n```devview components\n```\n")
+  writeFileSync(join(leakDir, "db.svg"), `<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" inkscape:export-filename="${join(homedir(), "Desktop/db.png")}" viewBox="0 0 10 10"><rect width="10" height="10"/></svg>`)
+  for (const f of ["leak-url.md", "leak-svg.json"]) {
+    const r = await cliAny(["publish", join(leakDir, f), "-o", join(dir, `${f}.out`)])
+    if (!r.code || !r.out.includes("手元のパス")) fail(`手元のパスの入った ${f} を publish が書き出す(${r.out.slice(0, 200)})`)
+  }
 
   const doc = saveDoc(root, dir)
   const pub = await cliAny(["publish", join(doc, "save.json"), join(root, "examples/order-payments.md"), "-o", join(dir, "save.html")])
@@ -135,6 +146,18 @@ export async function checkHtmlSave({ browser, base, dir, root, failures, until,
     await sameDoc(page, `保存した HTML を ${how} で開き直す`)
     if (outside.length) fail(`保存した HTML が外へ通信する(${outside.join(" ")})`)
     if (errors.length) fail(`保存した HTML を ${how} で開くとエラー(${errors.join(" | ")})`)
+    await ctx.close()
+  }
+  // 保存した HTML を開いてもう一度保存すると、一字も違わない HTML になる(開くたびに改行などが増えていかない)
+  {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce", acceptDownloads: true })
+    const page = await ctx.newPage()
+    await page.goto(base + "saved.html")
+    await page.locator("main article").first().waitFor({ timeout: 10000 }).catch(() => {})
+    const first = readFileSync(join(dir, "saved.html"), "utf8")
+    const twice = await saveFrom(page)
+    if (!twice) fail("保存した HTML を開いて、もう一度 HTML で保存できない")
+    else if (twice.text !== first) fail(`保存した HTML を開いてもう一度保存すると、中身が変わる(${first.length} → ${twice.text.length} 字)`)
     await ctx.close()
   }
   // サンドボックスの枠: ダウンロードが止められるので、保存せずに案内を出す

@@ -6,7 +6,7 @@ import { tableLayout } from "@/lib/tableWidths"
 import { cn } from "@/lib/utils"
 import { CellImage, DocImage } from "./DocImage"
 import { useSpecData, useUI } from "../lib/store"
-import { jumpToHeading } from "../lib/doc"
+import { focusHeading, jumpToHeading } from "../lib/doc"
 import { pageUrl } from "../lib/nav"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { samePageTarget } from "./LinkPeek"
@@ -144,8 +144,9 @@ export function Heading({ level, toc, wrapped, children, ...rest }: { level: num
   const Tag = (["h2", "h3", "h4", "h5", "h6", "h6"] as const)[level - 1]
   return (
     // 文書の頭の見出しだけ上の余白をなくす(first:mt-0)。wrapped は、節の枠(section)の頭に置いた見出しで、枠の中では1つ目でも文書の頭ではないので余白を残す
-    // 本文の h2〜h4 は Tab で止まる(フォーカスして Shift+F10・メニューキーで、節を画像にするメニューを開ける。components/SectionMenu)
-    <Tag data-heading={toc ? "" : undefined} data-level={level} tabIndex={toc && level <= 3 ? 0 : undefined} className={cn(H_CLASS[level], "scroll-mt-6 rounded-sm outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary", !wrapped && "first:mt-0")} {...rest}>
+    // 本文の h2〜h4 はフォーカスできるが Tab では止まらない(tabIndex -1。見出しの多い文書で Tab の数が増えすぎ、部品の操作へ届くのが遅くなる)。
+    // 目次・⌘K・# のリンクで着いた見出しにフォーカスが移るので、そこで Shift+F10・メニューキーを押すと、節を画像にするメニューが開く(components/SectionMenu)
+    <Tag data-heading={toc ? "" : undefined} data-level={level} tabIndex={toc && level <= 3 ? -1 : undefined} className={cn(H_CLASS[level], "scroll-mt-6 rounded-sm outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary", !wrapped && "first:mt-0")} {...rest}>
       {children}
     </Tag>
   )
@@ -362,7 +363,11 @@ function DocLink({ href, children, cell }: { href: string; children: ReactNode; 
     if (!t) return
     e?.preventDefault()
     if ("element" in t) go(t.element)
-    else jumpToHeading(t.heading)
+    else {
+      jumpToHeading(t.heading)
+      // Enter で押したとき(detail が 0)は、着いた見出しへフォーカスを移す
+      if (e?.detail === 0) focusHeading(t.heading)
+    }
   }
   return (
     // 指を置いて待つと、行き先の見出しと段落の頭か、要素の概要を吹き出しで出す(PeekTrigger)。

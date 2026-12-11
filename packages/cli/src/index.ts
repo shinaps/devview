@@ -604,20 +604,27 @@ const htmlName = (id: string) => `${id.replace(/[\\/:*?"<>|]|\.\./g, "_")}.html`
  * (ホーム・作業フォルダ・devview 本体・アイコンのキャッシュ)や file://、外から読み込む URL があると、開けないか手元の様子を漏らす。
  * 外の URL は、ビューア(template)の中の読み込む書き方(script・link・CSS の url()・@import。ビルドが書く小文字だけ。文言の「URL(https://…)」は拾わない)だけを見る。文書の文字はビューアが文字として描くだけで
  * 読み込まれず(画像・アイコンは data: だけを埋め込む)、文の中の http(s) のリンクは押して開く普通のリンクなので許す。
- * 文書の文字はデータの JSON の中に入る(JSON では \\ が2つになる)ので、パスはそのままと JSON の書き方の両方で探す。
+ * 文書の文字はデータの JSON の中に入る(JSON では \\ が2つになる)ので、パスはそのままと JSON の書き方の両方で探す。区切りは / と \ のどちらで書いても、
+ * URL に書いたとき(%20 など)も同じパスとして探す。macOS と Windows のファイル名は大文字・小文字を区別しないので、そこでは大小を問わない。
+ * 埋め込んだ SVG(アイコン・画像は base64 の data: で入る)は、書き出したツールが手元のパスを中に残すことがある(inkscape:export-filename など)ので、
+ * 開いて同じように探す。
  * / やホームのように短すぎるパスは、ほかの文字と見分けられないので探さない
  */
 function leaks(html: string, template: string): string[] {
   const paths = [homedir(), process.cwd(), REPO, process.env.DEVVIEW_HOME, iconCache()].filter((p): p is string => !!p && p.split(/[\\/]/).filter(Boolean).length >= 2)
+  const fold = process.platform === "darwin" || process.platform === "win32" ? (s: string) => s.toLowerCase() : (s: string) => s
+  const svgs = [...html.matchAll(/data:image\/svg\+xml;base64,([A-Za-z0-9+/=]+)/g)].map((m) => Buffer.from(m[1], "base64").toString("utf8"))
+  const texts = [html, ...svgs].map((t) => ({ raw: t, hay: fold(t) }))
   const out: string[] = []
-  const near = (i: number, len: number) => html.slice(Math.max(0, i - 30), i + len + 30).replace(/\s+/g, " ")
-  for (const p of new Set(paths))
-    for (const form of new Set([p, JSON.stringify(p).slice(1, -1)])) {
-      const i = html.indexOf(form)
-      if (i >= 0) out.push(`手元のパス ${p} が入っています(…${near(i, form.length)}…)。文書から手元のパスを消してください`)
-    }
-  const file = /file:\/\//i.exec(html)
-  if (file) out.push(`file:// が入っています(…${near(file.index, 7)}…)。手元のファイルは渡した先で開けません。文書から消してください`)
+  const near = (t: string, i: number, len: number) => t.slice(Math.max(0, i - 30), i + len + 30).replace(/\s+/g, " ")
+  for (const p of new Set(paths)) {
+    const slash = p.replace(/\\/g, "/")
+    const forms = new Set([p, slash, p.replace(/\//g, "\\"), encodeURI(slash)].flatMap((f) => [f, JSON.stringify(f).slice(1, -1)]).map(fold))
+    const hit = texts.flatMap((t) => [...forms].map((f) => ({ t: t.raw, i: t.hay.indexOf(f), len: f.length }))).find((x) => x.i >= 0)
+    if (hit) out.push(`手元のパス ${p} が入っています(…${near(hit.t, hit.i, hit.len)}…)。文書(と貼った画像・アイコン)から手元のパスを消してください`)
+  }
+  const file = texts.map((t) => ({ t: t.raw, m: /file:\/\//i.exec(t.raw) })).find((x) => x.m)
+  if (file) out.push(`file:// が入っています(…${near(file.t, file.m!.index, 7)}…)。手元のファイルは渡した先で開けません。文書(と貼った画像・アイコン)から消してください`)
   const load = /<(?:script|link|img|iframe)\b[^>]*\b(?:src|href)\s*=\s*["']?(?:https?:)?\/\/|url\(\s*["']?(?:https?:)?\/\/|@import\s+["']?(?:url\()?\s*["']?(?:https?:)?\/\//.exec(template)
   if (load) out.push(`ビューアが外から読み込む URL を含んでいます(…${template.slice(Math.max(0, load.index - 30), load.index + load[0].length + 30)}…)。HTML は1枚で完結させ、外のものを読み込みません。ビューアのビルドを確かめてください`)
   return out

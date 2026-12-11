@@ -74,12 +74,9 @@ export function proseFigureChecks(root, fail) {
     "- [ ] 止める `kubectl -n payments scale deploy/payments-worker --replicas=0 && kubectl -n payments rollout status deploy/payments-worker`",
   ]
   for (const doc of quietCells) if (cells(`# x\n\n${doc}`).length) fail(`短いセル・項目に長い文の注意が出る(${doc.split("\n").at(-1)})`)
-  // 見本で出ない。部品カタログ(parts.md)は、頭の「表現の名前」の表(手引きの早見表の元で、書き手のエージェントが引く辞書)と
-  // アイコンの規約の表(出典の一覧)を除く。どちらも人に見せる文書ではなく、長い説明のセルを分けると早見表の作り方ごと変わる(別の作業で扱う)
-  const parts = readFileSync(join(root, "catalog/parts.md"), "utf8")
-  const reference = (line) => line < parts.split("\n").findIndex((l) => l === "## 文章") + 1 || /^\| *(提供元|AWS Architecture Icons|Google Cloud の製品アイコン|Azure architecture icons|Cloudflare の製品アイコン|Iconify の logos)/.test(parts.split("\n")[line - 1])
+  // 見本で出ない(部品カタログ parts.md の頭の「表現の名前」の表とアイコンの規約の表も、セルを短い句にしてあるので例外にしない)
   for (const f of files)
     for (const x of longCells([parseDoc(readFileSync(join(root, f), "utf8"))]))
       // fixtures/text.md は長い文の折り返しを確かめる材料で、長いセルをわざと置いている
-      if (!(f === "catalog/parts.md" && reference(x.line)) && f !== "scripts/fixtures/text.md") fail(`見本の ${f} ${x.line} 行目に長いセル・項目の注意が出る`)
+      if (f !== "scripts/fixtures/text.md") fail(`見本の ${f} ${x.line} 行目に長いセル・項目の注意が出る`)
 }

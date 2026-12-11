@@ -1,5 +1,5 @@
 import { findHeading } from "./doc"
-import { COLUMN_REM, REM } from "./measure"
+import { COLUMN_REM, REM, wideCap } from "./measure"
 import { chooseItem } from "./select"
 import { tableLayout, type TableCol } from "./tableWidths"
 
@@ -46,12 +46,6 @@ const HIDE = "[data-expand], [data-capture-hide], [data-part-tools], [data-playe
 
 /** 本文の既定の列の幅(px)。画像はこの幅で描く(lib/measure の COLUMN_REM) */
 export const columnWidth = () => COLUMN_REM * REM
-/**
- * 広い表・コード・横にはみ出す部品のために画像を広げる上限(中身の幅、px)。列の2倍(約 1660px)。
- * 貼った先(PR・チャット)は画像を幅 700〜1000px ほどに縮めて出すので、これより広げると、地の文まで縮んで読めなくなる。
- * 2倍までなら、縮めて出されても文字は等倍の半分で、拡大すれば読める
- */
-const wideCap = () => 2 * columnWidth()
 
 /** 画像の向き。auto は縦・横のうち 16:10 の枠に大きく入るほう。down は本文と同じ縦に流す配置、right は横に流す配置 */
 export type CaptureOrient = "auto" | "down" | "right"
@@ -290,7 +284,8 @@ async function drawPart(part: HTMLElement, titleText: string): Promise<HTMLCanva
  * - Markdown の表(data-cols): 列の幅に途中で折らない語(識別子・値)が入らない表は、1行に収める幅まで広げる。どの表も、置かれた幅で列を配り直す
  *   (写しは画面の DOM なので、画面で本文の幅を変えていても、画像の幅で組み直す)。列の幅に入る表は画面と同じく、列の幅でセルの中で折り返す
  * - 横にスクロールする所(コード・差分・横に送る図): はみ出した分だけブロックを広げる
- * - 上限でも入らないとき: 表はセルの中で、コードは行を折り返す(white-space: pre-wrap)。折り返すと形の崩れるもの(差分の左右の行・図)は、上限を越えて広げる
+ * - 上限でも入らないとき: 表はセルの中で、コードは行を折り返す(white-space: pre-wrap)。差分は写し台で折り返す表示に描き替えてある(components/parts の SplitDiff)。
+ *   折り返すと形の崩れる横に送る図は、上限を越えて広げる
  * どの場合も、はみ出しを切らない。返すのは中身の幅(px)
  */
 function fitWide(s: Sheet, units: HTMLElement[], base: number): number {
@@ -338,7 +333,7 @@ function fitWide(s: Sheet, units: HTMLElement[], base: number): number {
   widen(cap)
   // 上限でもはみ出すコードは、行を折り返す(コードの囲み CodeFence の、前後の比較の中での折り返しと同じ組み方)
   for (const e of scrollers) if (e.scrollWidth - e.clientWidth >= 1 && e.closest("[data-code]")) wrapCode(s, e)
-  // 折り返すと形の崩れるもの(差分の左右の行・横に送る図)は、上限を越えて広げる(切ることも、隣に重ねることもしない)
+  // 折り返すと形の崩れる横に送る図は、上限を越えて広げる(切ることも、隣に重ねることもしない)
   widen(Infinity)
   scrollers.forEach((e) => Object.assign(e.style, { overflowX: "visible" }))
   return Math.ceil(Math.max(base, ...units.map((u) => Math.max(u.offsetWidth, u.scrollWidth))))

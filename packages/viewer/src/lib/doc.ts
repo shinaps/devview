@@ -66,6 +66,20 @@ export const JUMP_EVENT = "devview:jump"
  *(そのまま URL を渡せば、相手も同じ見出しを開ける)。文書の終わりの短い節は画面の上端まで届かないので、現在地はスクロールの位置では決められない。
  * push は履歴を積むか(pushPlace)。開いたときの # や「戻る」「進む」で送るときは積まず、# を見出しの id に書き換えるだけ
  */
+/**
+ * キーボードで見出しへ送ったとき(目次の項目・文書の中のリンクを Enter で押したとき)は、着いた見出しへフォーカスも移す
+ *(ブラウザの # のリンクと同じく、そこから Tab で節の中へ進め、Shift+F10 で節を画像にするメニューを開ける)。マウスで押したときは移さない
+ */
+export function focusHeading(target: number | HTMLElement | undefined) {
+  const el = typeof target === "number" ? document.querySelectorAll<HTMLElement>("main article [data-heading]")[target] : target
+  if (!el) return
+  if (!el.hasAttribute("tabindex")) {
+    el.tabIndex = -1
+    el.addEventListener("blur", () => el.removeAttribute("tabindex"), { once: true })
+  }
+  el.focus({ preventScroll: true })
+}
+
 export function jumpToHeading(target: number | HTMLElement | undefined, push = true) {
   const el = typeof target === "number" ? document.querySelectorAll<HTMLElement>("main article [data-heading]")[target] : target
   if (!el) return

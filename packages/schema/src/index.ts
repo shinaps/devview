@@ -3424,7 +3424,8 @@ export function validate(raw: unknown): Validation {
         const to = pageLink(spec.feature.id, l.href)
         // ページでも外の URL(ビューアがリンクにする https?://)でもない行き先(file://・絶対パス・~・../・ほかの .md やファイルへの相対パス・
         // vscode:// のようなエディタで手元のファイルを開く URL)は、HTML を渡した先にないファイルを指す。押しても開けないうえ手元のパスを人に見せるので誤りにする
-        if (!to && !/^https?:\/\//i.test(l.href))
+        // メール(mailto:)・電話(tel:)は手元のファイルではない(ビューアはリンクにせず文字のまま出す)
+        if (!to && !/^https?:\/\//i.test(l.href) && !/^(mailto|tel):/i.test(l.href))
           errors.push({ path: at, message: `リンクの行き先 "${l.href}" は手元のファイルを指しています。HTML を渡した先では開けないので、文書の中(#要素の ID・#見出し・${pageFile(spec.feature.id, "<page>")} のページ)か外の URL(https://…)にしてください` })
         if (!to) continue
         const j = pageIds.indexOf(to.page)

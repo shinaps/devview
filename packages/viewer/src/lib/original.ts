@@ -30,6 +30,8 @@ const body = [...document.body.childNodes].map((n) => (n === spec ? n : n.nodeTy
 /** publish が書いた元の HTML。データ(#spec)がなければ(serve・開発中)undefined */
 export function originalHtml(): string | undefined {
   if (!spec?.textContent?.trim()) return undefined
-  const b = body.map((x) => (typeof x === "string" ? x : (x as Element).outerHTML)).join("")
-  return `<!doctype html>\n<html${htmlAttrs}>\n  <head>${head}</head>\n  <body${bodyAttrs}>${b}</body>\n</html>\n`
+  // 終わりの空白は落として決まった形で閉じる。</body> と </html> の後ろの改行は、開くと body の終わりの文字に入るので、
+  // そのまま書くと保存して開き直すたびに改行が増え、二度保存した HTML が同じにならない
+  const b = body.map((x) => (typeof x === "string" ? x : (x as Element).outerHTML)).join("").replace(/\s+$/, "")
+  return `<!doctype html>\n<html${htmlAttrs}>\n  <head>${head}</head>\n  <body${bodyAttrs}>${b}\n  </body>\n</html>\n`
 }
