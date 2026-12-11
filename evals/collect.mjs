@@ -1,4 +1,4 @@
-// 評価の自動で取れる所を集める: 文書に使われた部品の種類・devview check の結果・地の文の字数。
+// 評価の自動で取れる所を集める: 文書に使われた部品の種類・devview check の結果・地の文と全体の字数(check と同じ数え方)。
 // 使い方: node --import tsx evals/collect.mjs <作業の置き場所> [--json]
 //   作業の置き場所は、ケースごとのフォルダ(01-new-booking-service など)を並べたもの。各フォルダの .devview/*.md を読む。
 //   evals/cases/<同じ名前>/rubric.md の頭の「必須:」「不適切:」の行と照らし、必須の漏れ・不適切な使用を出す。
@@ -9,7 +9,7 @@ import { execFileSync } from "node:child_process"
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs"
 import { basename, dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
-import { allBlocks, docProse, parseDoc, splitTitle } from "../packages/schema/src/index.ts"
+import { allBlocks, docBodyProse, docProse, parseDoc, splitTitle } from "../packages/schema/src/index.ts"
 
 const here = dirname(fileURLToPath(import.meta.url))
 const cli = resolve(here, "../packages/cli/bin/devview.js")
@@ -98,7 +98,8 @@ export function partsOf(mdFile) {
   // 前提はデータに書けば、置かなくても文書の終わりに出る
   if (spec.assumptions?.length && !parts.has("前提")) add("前提")
   // check と同じく、題名になる最初の「# 題」の行は地の文に数えない
-  return { parts, prose: docProse(splitTitle(doc).body), doc }
+  const body = splitTitle(doc).body
+  return { parts, prose: docProse(body), bodyProse: docBodyProse(body), doc }
 }
 
 /** devview check の結果(✓ / ✗・error と warn の数) */
@@ -139,13 +140,13 @@ function docsIn(dir) {
 }
 
 const rows = docsIn(resolve(root)).map(({ caseName, md }) => {
-  const { parts, prose } = partsOf(md)
+  const { parts, prose, bodyProse } = partsOf(md)
   const check = checkOf(md)
   const r = rubricOf(caseName)
   const used = [...parts.keys()]
   const missing = r ? r.must.filter((m) => !m.split("|").some((alt) => parts.has(alt.trim()))) : []
   const misused = [...new Set([...(r ? r.bad.filter((b) => parts.has(b)) : []), ...used.filter((u) => REMOVED.includes(u))])]
-  return { case: caseName, doc: basename(md), parts: Object.fromEntries(parts), missing, misused, check, prose, rubric: Boolean(r) }
+  return { case: caseName, doc: basename(md), parts: Object.fromEntries(parts), missing, misused, check, prose, bodyProse, rubric: Boolean(r) }
 })
 
 if (asJson) console.log(JSON.stringify(rows, null, 2))
@@ -155,7 +156,7 @@ else {
   console.log("|---|---|---|---|---|---|---|")
   for (const r of rows) {
     const parts = Object.entries(r.parts).map(([k, n]) => (n > 1 ? `${k}×${n}` : k)).join("、")
-    const check = `${r.check.ok ? "✓" : "✗"} error ${r.check.errors} / warn ${r.check.warns} / 地の文 ${r.prose}字`
+    const check = `${r.check.ok ? "✓" : "✗"} error ${r.check.errors} / warn ${r.check.warns} / 地の文 ${r.bodyProse}字・全体 ${r.prose}字`
     const note = r.rubric ? "" : "rubric なし"
     // 1つのケースに文書が2つ以上あれば、どの文書の行かを添える
     const name = rows.filter((x) => x.case === r.case).length > 1 ? `${r.case}(${r.doc})` : r.case
