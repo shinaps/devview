@@ -179,7 +179,7 @@ async function openSheet(width: number): Promise<Sheet> {
   doc.close()
   doc.documentElement.dataset.theme = theme()
   const st = doc.createElement("style")
-  st.textContent = css()
+  st.textContent = css(win)
   doc.head.append(st)
   return { doc, win, style: (el) => win.getComputedStyle(el), done: () => f.remove(), boxes: [] }
 }
@@ -277,7 +277,7 @@ async function paint(s: Sheet, wrap: HTMLElement, scale: number): Promise<HTMLCa
   Object.assign(out.style, { position: "", left: "", top: "" })
   const svg =
     `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" data-theme="${theme()}" style="font-size:${getComputedStyle(document.documentElement).fontSize}">` +
-    `<style><![CDATA[${css()}]]></style><foreignObject x="0" y="0" width="${w}" height="${h}">${new XMLSerializer().serializeToString(out)}</foreignObject></svg>`
+    `<style><![CDATA[${css(s.win)}]]></style><foreignObject x="0" y="0" width="${w}" height="${h}">${new XMLSerializer().serializeToString(out)}</foreignObject></svg>`
   return rasterize(svg, w, h, scale)
 }
 
@@ -301,8 +301,12 @@ async function inlineImages(root: HTMLElement) {
 }
 
 let cssCache: string | undefined
-/** 今のページの CSS(同梱のフォントは data URL のまま入る)。動きは止め、最後の見た目で写す */
-function css(): string {
+/**
+ * 今のページの CSS(同梱のフォントは data URL のまま入る)。動きは止め、最後の見た目で写す。
+ * @media の条件は、写しを組んで測る所(win。測り台の iframe か、使えないときは今のページ)で決めて all・not all に書き換える。
+ * SVG の中の @media は SVG の幅で決まるので、そのままでは測り台と描いた画像で組み方が変わりうる(狭い枠で測ると下が空く・切れる)
+ */
+function css(win: Window = window): string {
   cssCache ??= [...document.styleSheets]
     .map((s) => {
       try {
@@ -312,7 +316,13 @@ function css(): string {
       }
     })
     .join("\n")
-  return `${cssCache}\n*,::before,::after{animation:none!important;transition:none!important}`.replaceAll("]]>", "]]\\>")
+  const seen = new Map<string, boolean>()
+  const fixed = cssCache.replace(/@media\s+([^{;]+)\{/g, (_, cond: string) => {
+    const c = cond.trim()
+    if (!seen.has(c)) seen.set(c, win.matchMedia(c).matches)
+    return `@media ${seen.get(c) ? "all" : "not all"} {`
+  })
+  return `${fixed}\n*,::before,::after{animation:none!important;transition:none!important}`.replaceAll("]]>", "]]\\>")
 }
 
 async function rasterize(svg: string, w: number, h: number, scale: number): Promise<HTMLCanvasElement> {
@@ -365,7 +375,7 @@ const CANVAS_AREA = 16_777_216
  * ページ全体(文書の題から最後まで。目次・上のバーは入れない)を縦長の画像にする。本文の既定の列の幅で、今の配色。
  * 部品は写し台で描き直して入れる(図は本文の縮図の見え方。読み手のホバーや拡大の状態、手順図の再生の途中は写さない)。地の文は今の DOM を写す(CSS だけで組まれるので、幅を変えても同じに組み直る)。
  * 1枚が上限(WebP の一辺 WEBP_MAX と canvas の面積 CANVAS_AREA)を越える長い文書は、倍率を下げずに縦に区切って何枚かにする(倍率を下げると文字が読めなくなる)。
- * 区切るのはブロックの境目だけ(図・表・コードの途中では切らない)。区切りは見出し(## の前、なければ ### の前)を先に選び、見出しの直後では切らない。
+ * 区切るのはブロックの境目だけ(図・表・コードの途中では切らない)。区切りは見出しの前(上の段の見出しほど先)を選び、見出しの直後では切らない。
  * 1つのブロックだけで上限を越えるときは、その1枚だけ倍率を下げて収める
  */
 export async function capturePage(type: ImageType = "webp"): Promise<{ name: string; images: { name: string; blob: Blob }[] }> {
@@ -453,7 +463,7 @@ async function restage(live: HTMLElement, widthOf: (el: HTMLElement) => number):
 
 /**
  * ページを区切る所を決める。nodes は上から並んだブロック、cap は1枚に入れる中身の高さ(px)。返すのは [始め, 終わり) の並び。
- * 1枚に入る所までのうち、半分より下で、## の前 > ### の前 > ブロックの境目の順に、いちばん下の所で区切る(見出しで区切ると、各枚が節の頭から始まる)。
+ * 1枚に入る所までのうち、半分より下で、## の前 > ### の前 > #### の前… > ブロックの境目の順に、いちばん下の所で区切る(見出しで区切ると、各枚が節の頭から始まる)。
  * 見出しの直後では切らない(見出しだけが前の枚の終わりに残る)
  */
 function planSlices(nodes: HTMLElement[], page: HTMLElement, cap: number): [number, number][] {
@@ -462,10 +472,8 @@ function planSlices(nodes: HTMLElement[], page: HTMLElement, cap: number): [numb
   const end = page.getBoundingClientRect().height - 2 * PAD
   const edge = (i: number) => (i < nodes.length ? edges[i] : end)
   const level = (n: HTMLElement) => Number((n.matches("[data-level]") ? n : n.firstElementChild?.matches("[data-level]") ? n.firstElementChild : null)?.getAttribute("data-level") ?? 0)
-  const rank = (i: number) => {
-    const l = level(nodes[i])
-    return l && l <= 2 ? 0 : l === 3 ? 1 : 2
-  }
+  // 見出しの前を先に選ぶ。上の段の見出し(## > ### > ####…)ほど先(## のない文書でも、### や #### の前で区切る)
+  const rank = (i: number) => level(nodes[i]) || 9
   const out: [number, number][] = []
   for (let a = 0; a < nodes.length; ) {
     let b = a + 1
