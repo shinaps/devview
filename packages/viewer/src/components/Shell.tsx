@@ -13,11 +13,11 @@ import { Popover, PopoverContent, PopoverHeader, PopoverTitle, PopoverTrigger } 
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { IconButton } from "./parts"
 import { PickMenu } from "./PickMenu"
-import { PageImageButton } from "./PageImage"
+import { SaveMenu } from "./SaveMenu"
 
 /**
  * 上の細いバー。画面は文書1枚なので、左のサイドバーは置かない(目次は文書の右、詳細は文書の中)。
- * ここには、文書の切り替え(複数の文書をまとめた HTML のときだけ)・検索・検証・ページを画像で保存・テーマだけを置く
+ * ここには、文書の切り替え(複数の文書をまとめた HTML のときだけ)・検索・検証・保存(画像・HTML)・テーマだけを置く
  */
 export function TopBar({ onSearch }: { onSearch: () => void }) {
   const { specs, currentId, openSpec } = useSpecData()
@@ -354,7 +354,7 @@ function ValidationButton({ side }: { side: "top" | "bottom" }) {
 }
 
 /**
- * 検証・ページを画像で保存・テーマ・接続状態。上のバーの右端に置く。
+ * 検証・保存(画像・HTML)・テーマ・接続状態。上のバーの右端に置く。
  * 検証結果は書いている最中(serve・開発)だけに出す。書き出した HTML(embedded)を開くのは読み手で、
  * 書き手(エージェント)への注意を直せないのに、文書に問題があるように見えるため
  */
@@ -363,7 +363,7 @@ function Controls() {
   return (
     <>
       {source !== "embedded" && <ValidationButton side="bottom" />}
-      <PageImageButton />
+      <SaveMenu />
       <ThemeButton side="bottom" />
       {source === "api" && (
         <span

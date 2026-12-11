@@ -21,6 +21,7 @@ import { catalogItems, expressions, headHref, itemLink } from "./catalog-doc.ts"
 import { checkFigures, figureSchemaChecks } from "./smoke-figures.mjs"
 import { proseFigureChecks } from "./smoke-prose.mjs"
 import { checkPages, pageSchemaChecks } from "./smoke-pages.mjs"
+import { checkHtmlSave, saveSchemaChecks } from "./smoke-save.mjs"
 import { checkCardHeads, checkCompareCode, checkDataParts, checkErrorRows, checkChartHeads, checkExtremeData, checkFieldTables, checkLineCharts, checkNumUnits, checkPieLeaders, checkRoutes, checkTableCards } from "./smoke-data.mjs"
 
 const root = resolve(fileURLToPath(import.meta.url), "../..")
@@ -1546,6 +1547,8 @@ const cwdCheck = (async () => {
 
 // ページ(<id>.<page>.md)の check の誤りと注意
 pageSchemaChecks(failures)
+// 手元のファイルを指すリンクの check の誤り
+saveSchemaChecks(failures)
 
 // 埋め込みの枠。claude.ai のアーティファクトがどちらで開くかは決まっていないので両方試す
 const frames = {
@@ -8487,7 +8490,7 @@ const checkCaptureWidths = async () => {
 }
 
 /**
- * ページ全体の画像: 上のバーの「ページを画像で保存」で、題から終わりまでの WebP ができる。幅は本文の既定の列の幅の2倍で、上のバー・目次・図の操作のボタンは入らない。
+ * ページ全体の画像: 上のバーの保存のメニューの「ページを画像で保存」で、題から終わりまでの WebP ができる。幅は本文の既定の列の幅の2倍で、上のバー・目次・図の操作のボタンは入らない。
  * 上限(WebP の一辺・canvas の面積)を越える長い文書は、ブロックの境目で何枚かに区切られ(zip で保存)、各枚は上限以下で、図の途中では切れず、
  * 枚の高さの合計がページの高さに合う。狭い画面で作っても同じ大きさになる
  */
@@ -8520,7 +8523,8 @@ const checkPageImage = async () => {
   // 短い文書: ボタンで1枚の WebP
   {
     const { ctx, page } = await open(1440, "pagecase.html")
-    const [dl] = await Promise.all([page.waitForEvent("download", { timeout: 30000 }), page.locator("[data-page-image]").click()]).catch(() => [])
+    await page.locator("[data-save-menu]").click()
+    const [dl] = await Promise.all([page.waitForEvent("download", { timeout: 30000 }), page.locator('[data-save="image"]').click()]).catch(() => [])
     const buf = dl && readFileSync(await dl.path())
     const size = buf && imgSize(buf)
     if (!size || size.type !== "webp" || !dl.suggestedFilename().endsWith(".webp")) fail(`ページを画像で保存しても WebP にならない(${dl?.suggestedFilename()}・${size?.type})`)
@@ -9164,6 +9168,7 @@ const jobs = [
   full(["zoom-relayout", checkZoomRelayout]),
   ["serve", checkServe],
   ["ページ", () => checkPages({ browser, base, dir, root, failures, until, cliAny })],
+  ["HTML で保存", () => checkHtmlSave({ browser, base, dir, root, failures, until, cliAny })],
   ["runbook", withClipboard(checkRunbook)],
   ["order-history", checkOrderHistory],
   ...[[1440, "light"], [1440, "dark"], [800, "light"]].map((w, k) => (k ? full : (x) => x)([`box-diagrams ${w.join(" ")}`, () => checkBoxDiagrams(w)])),

@@ -459,8 +459,8 @@ export async function encode(canvas: HTMLCanvasElement, type: ImageType = "webp"
   return out
 }
 
-/** 画像の Blob の拡張子(WebP を作れなかったブラウザでは PNG なので、作れた形式に合わせる) */
-export const extOf = (b: Blob) => (b.type === "image/webp" ? "webp" : b.type === "application/zip" ? "zip" : "png")
+/** 保存する Blob の拡張子(画像は、WebP を作れなかったブラウザでは PNG なので作れた形式に合わせる。zip・HTML も) */
+export const extOf = (b: Blob) => (b.type === "image/webp" ? "webp" : b.type === "application/zip" ? "zip" : b.type.startsWith("text/html") ? "html" : "png")
 
 /**
  * canvas の面積の上限(px)。Safari は約 16.7M(4096×4096)で、これを越える canvas は描けない(Chrome は 268M)。

@@ -1,0 +1,160 @@
+import { Check, Download, FileCode, ImageDown, LoaderCircle } from "lucide-react"
+import { useEffect, useRef, useState } from "react"
+import { Button } from "@/components/ui/button"
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { capturePage, download, extOf, inFrame } from "@/lib/capture"
+import { originalHtml } from "@/lib/original"
+import { useSpecData } from "@/lib/store"
+import { zip } from "@/lib/zip"
+import { failedOf, ImageDialog, shownOf, type Shown } from "./CaptureButtons"
+
+/** 検索(コマンドパレット)の「ページを画像で保存」「このページを HTML で保存」が、上のバーの保存のボタンに頼む知らせ(作っている間の印と結果は、ボタンが出す) */
+const SAVE_PAGE = "devview:save-page"
+const SAVE_HTML = "devview:save-html"
+export const savePage = () => dispatchEvent(new Event(SAVE_PAGE))
+export const saveHtml = () => dispatchEvent(new Event(SAVE_HTML))
+
+/** 保存した印を出しておく時間(図の画像のボタンと同じ) */
+const DONE_MS = 1200
+const TIP = "保存"
+
+/** HTML を保存できなかったときのダイアログ(題と、代わりにできること) */
+type Note = { title: string; reason: string }
+const FRAME_NOTE: Note = {
+  title: "この枠では HTML を保存できません",
+  reason: "埋め込みの枠の中ではダウンロードが止められます。枠の外(新しいタブ)でこのページを開いて保存するか、文書を devview publish で書き出してください。",
+}
+
+/** 書き出した HTML のファイル名。devview publish の既定(<id>.html)と同じ作り方 */
+const htmlName = (id: string) => id.replace(/[\\/:*?"<>|]|\.\./g, "_")
+
+/**
+ * 保存のボタン。上のバーの右に置き、押すとメニューで「ページを画像で保存」「このページを HTML で保存」を選ぶ
+ * (保存の仕方ごとにボタンを並べるとバーのボタンが増えるので、1つにまとめる)。作っている間は回る印を出し、もう一度選んでも重ねて作らない。
+ *
+ * 画像: ページ全体を縦長の画像(WebP)にする。長くて何枚かに分かれたときは、1つの zip にまとめて保存する(ダウンロードを何回も出さない)。
+ * 埋め込みの枠の中ではダウンロードが止められることがあるので、図の画像と同じく、画像をダイアログに出して右クリックで保存してもらう。
+ *
+ * HTML: devview publish と同じ1枚で開ける HTML(全ページ・データ・アイコン・画像入り)を <id>.html で保存する。
+ * 書き出した HTML を開いているときは、開いた時点の元の HTML(lib/original)を、serve では serve が publish と同じものを返す。
+ * 開いた人の画面の状態(スクロール・モーダル・選んだ項目・テーマ)は入らない。開発中のサンプルには元の HTML がないので出さない。
+ * 埋め込みの枠の中では止められても知る手段がなく、画像のように右クリックで保存する代わりもないので、保存せずに代わりの方法を案内する
+ */
+export function SaveMenu() {
+  const { source, specs, currentId } = useSpecData()
+  const [busy, setBusy] = useState(false)
+  const [done, setDone] = useState(false)
+  const [hover, setHover] = useState(false)
+  const [shown, setShown] = useState<Shown>()
+  const [note, setNote] = useState<Note>()
+  const running = useRef(false)
+  const canHtml = source !== "sample"
+  /** 作っている間は、もう一度選んでも重ねて作らない */
+  const once = async (fn: () => Promise<void>) => {
+    if (running.current) return
+    running.current = true
+    setBusy(true)
+    try {
+      await fn()
+    } finally {
+      running.current = false
+      setBusy(false)
+    }
+  }
+  const image = () =>
+    once(async () => {
+      try {
+        const { name, images } = await capturePage()
+        if (inFrame()) setShown(shownOf(images, "埋め込みの枠の中では、ここから保存できないことがあります。画像を右クリックして保存してください。"))
+        else {
+          download(images.length > 1 ? await zip(images.map((i) => ({ name: `${i.name}.${extOf(i.blob)}`, blob: i.blob }))) : images[0].blob, name)
+          setDone(true)
+        }
+      } catch (e) {
+        setShown(failedOf(e))
+      }
+    })
+  const html = () =>
+    once(async () => {
+      if (!canHtml) return
+      if (inFrame()) return setNote(FRAME_NOTE)
+      try {
+        let text: string
+        let id: string
+        if (source === "embedded") {
+          text = originalHtml() ?? ""
+          if (!text) throw new Error("このページには文書のデータがありません")
+          // 何枚かの文書をまとめた HTML は、開くと最初の文書が出るので、publish の既定と同じく最初の文書の名前にする
+          id = specs[0]?.id ?? currentId
+        } else {
+          id = currentId
+          const res = await fetch(`/api/specs/${encodeURIComponent(id)}/html`)
+          if (!res.ok) throw new Error(((await res.json().catch(() => null)) as { message?: string } | null)?.message ?? `serve が HTML を返しませんでした(${res.status})`)
+          text = await res.text()
+        }
+        download(new Blob([text], { type: "text/html" }), htmlName(id))
+        setDone(true)
+      } catch (e) {
+        setNote({ title: "HTML にできませんでした", reason: (e as Error).message || "HTML にできませんでした" })
+      }
+    })
+  // 検索(⌘K)からの知らせは一度だけ聞き、今の文書で動く最新の処理を呼ぶ
+  const latest = useRef({ image, html })
+  useEffect(() => {
+    latest.current = { image, html }
+  })
+  useEffect(() => {
+    const onImage = () => void latest.current.image()
+    const onHtml = () => void latest.current.html()
+    addEventListener(SAVE_PAGE, onImage)
+    addEventListener(SAVE_HTML, onHtml)
+    return () => {
+      removeEventListener(SAVE_PAGE, onImage)
+      removeEventListener(SAVE_HTML, onHtml)
+    }
+  }, [])
+  useEffect(() => {
+    if (!done) return
+    const t = setTimeout(() => setDone(false), DONE_MS)
+    return () => clearTimeout(t)
+  }, [done])
+  const Icon = busy ? LoaderCircle : done ? Check : Download
+  return (
+    <>
+      <DropdownMenu>
+        <Tooltip open={hover || done} onOpenChange={setHover}>
+          <DropdownMenuTrigger
+            render={<TooltipTrigger render={<Button variant="ghost" size="icon-sm" aria-label={TIP} aria-busy={busy || undefined} data-save-menu={busy ? "busy" : done ? "done" : ""} />} />}
+          >
+            <Icon aria-hidden="true" className={busy ? "motion-safe:animate-spin" : done ? "text-new" : undefined} />
+          </DropdownMenuTrigger>
+          <TooltipContent side="bottom">{done ? "保存しました" : TIP}</TooltipContent>
+        </Tooltip>
+        <DropdownMenuContent align="end" className="w-auto">
+          <DropdownMenuItem data-save="image" onClick={() => void image()}>
+            <ImageDown strokeWidth={1.75} aria-hidden="true" />
+            ページを画像で保存
+          </DropdownMenuItem>
+          {canHtml && (
+            <DropdownMenuItem data-save="html" onClick={() => void html()}>
+              <FileCode strokeWidth={1.75} aria-hidden="true" />
+              このページを HTML で保存
+            </DropdownMenuItem>
+          )}
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <span role="status" className="sr-only">
+        {busy ? "保存するものを作っています" : done ? "保存しました" : ""}
+      </span>
+      <ImageDialog shown={shown} label="ページ" onClose={() => setShown(undefined)} />
+      <Dialog open={!!note} onOpenChange={(o) => !o && setNote(undefined)}>
+        <DialogContent data-save-note className="w-[min(520px,calc(100vw-32px))]">
+          <DialogTitle>{note?.title}</DialogTitle>
+          <DialogDescription>{note?.reason}</DialogDescription>
+        </DialogContent>
+      </Dialog>
+    </>
+  )
+}

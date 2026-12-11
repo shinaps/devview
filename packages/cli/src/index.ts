@@ -7,7 +7,7 @@ import { homedir, tmpdir } from "node:os"
 import { fileURLToPath } from "node:url"
 import { allBlocks, diffSides, docBodyProse, docImages, docProse, fencePath, IMAGE_TYPES, MAX_DOC_CHARS, PAGE_ID, pageFile, pageOrder, parseDoc, parseInlineArch, specBlocks, specCodes, splitTitle, validate, type Spec, type Validation } from "@shinaps/devview-schema"
 import { grammarsFor, langsFor } from "./highlight.js"
-import { downloadIcons, iconsFor, specComponents } from "./icons.js"
+import { downloadIcons, iconCache, iconsFor, specComponents } from "./icons.js"
 import { image, isOrient, REPO, writeOut, type ImageOpts } from "./image.js"
 import { embedImages, type DocImage } from "./embed-images.js"
 
@@ -537,6 +537,23 @@ function serve(target: string | undefined, port: number): number | undefined {
       req.on("close", () => clients.delete(res))
       return
     }
+    // ビューアの「HTML で保存」: その文書を devview publish と同じ1枚の HTML にして返す(読めない文書は理由を返し、空のビューアを保存させない)。
+    // 下の静的ファイルの受け口は知らないパスにもビューアを返すので、その前で受ける
+    const asHtml = url.pathname.match(/^\/api\/specs\/([^/]+)\/html$/)
+    if (asHtml) {
+      let id: string
+      try {
+        id = decodeURIComponent(asHtml[1])
+      } catch {
+        return json(res, 400, { code: "bad_id" })
+      }
+      const hit = one(id)
+      if (!hit) return json(res, 404, { code: "spec_not_found", message: `文書 ${id} が見つかりません` })
+      const built = await buildHtml([hit.v], [basename(hit.f)])
+      if ("problems" in built) return json(res, 422, { code: "not_publishable", message: built.problems.join("\n") })
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8" })
+      return res.end(built.html)
+    }
     if (m) {
       let id: string
       try {
@@ -579,6 +596,60 @@ function serve(target: string | undefined, port: number): number | undefined {
 }
 
 /* ---------- publish ---------- */
+/** id から作るファイル名。区切りや .. を含む id でも、今のフォルダの外やない場所に書かない */
+const htmlName = (id: string) => `${id.replace(/[\\/:*?"<>|]|\.\./g, "_")}.html`
+
+/**
+ * 書き出した HTML に、書き手の手元を指すものが残っていないか。HTML は人に渡して開くものなので、渡した先にない手元のパス
+ * (ホーム・作業フォルダ・devview 本体・アイコンのキャッシュ)や file://、外から読み込む URL があると、開けないか手元の様子を漏らす。
+ * 外の URL は、ビューア(template)の中の読み込む書き方(script・link・CSS の url()・@import。ビルドが書く小文字だけ。文言の「URL(https://…)」は拾わない)だけを見る。文書の文字はビューアが文字として描くだけで
+ * 読み込まれず(画像・アイコンは data: だけを埋め込む)、文の中の http(s) のリンクは押して開く普通のリンクなので許す。
+ * 文書の文字はデータの JSON の中に入る(JSON では \\ が2つになる)ので、パスはそのままと JSON の書き方の両方で探す。
+ * / やホームのように短すぎるパスは、ほかの文字と見分けられないので探さない
+ */
+function leaks(html: string, template: string): string[] {
+  const paths = [homedir(), process.cwd(), REPO, process.env.DEVVIEW_HOME, iconCache()].filter((p): p is string => !!p && p.split(/[\\/]/).filter(Boolean).length >= 2)
+  const out: string[] = []
+  const near = (i: number, len: number) => html.slice(Math.max(0, i - 30), i + len + 30).replace(/\s+/g, " ")
+  for (const p of new Set(paths))
+    for (const form of new Set([p, JSON.stringify(p).slice(1, -1)])) {
+      const i = html.indexOf(form)
+      if (i >= 0) out.push(`手元のパス ${p} が入っています(…${near(i, form.length)}…)。文書から手元のパスを消してください`)
+    }
+  const file = /file:\/\//i.exec(html)
+  if (file) out.push(`file:// が入っています(…${near(file.index, 7)}…)。手元のファイルは渡した先で開けません。文書から消してください`)
+  const load = /<(?:script|link|img|iframe)\b[^>]*\b(?:src|href)\s*=\s*["']?(?:https?:)?\/\/|url\(\s*["']?(?:https?:)?\/\/|@import\s+["']?(?:url\()?\s*["']?(?:https?:)?\/\//.exec(template)
+  if (load) out.push(`ビューアが外から読み込む URL を含んでいます(…${template.slice(Math.max(0, load.index - 30), load.index + load[0].length + 30)}…)。HTML は1枚で完結させ、外のものを読み込みません。ビューアのビルドを確かめてください`)
+  return out
+}
+
+/**
+ * 読んだ文書から、1枚で開ける HTML(全ページ・データ・アイコン・画像・ビューア入り)を作る。publish と、serve の「HTML で保存」が同じものを返す。
+ * 作れなければ理由(1行ずつ)を返す。names は文書を示す名前(案内に使う)
+ */
+async function buildHtml(vs: Loaded[], names: string[]): Promise<{ html: string } | { problems: string[] }> {
+  const bad = names.filter((_, i) => !vs[i].ok || !vs[i].spec)
+  if (bad.length) return { problems: [`検証エラーがあるため書き出せません。error を直し、devview check ${bad.join(" ")} で確かめてください。`] }
+  // ビューアは文書を feature.id で切り替えるので、同じ id が2つあると片方を開けない
+  const ids = vs.map((v) => v.spec!.feature.id)
+  const dup = ids.find((id, i) => ids.indexOf(id) !== i)
+  if (dup) return { problems: [`feature.id "${dup}" の文書が複数あります。別の id にしてから書き出してください。`] }
+  const tpl = join(VIEWER_DIST, "index.html")
+  if (!existsSync(tpl)) return { problems: [NOT_BUILT] }
+  // 文法は全文書で共有するので1回だけ入れ、文書ごとにはパスと言語の対応だけを持たせる
+  const entries = vs.map((v) => ({ spec: v.spec!, ...specFile(v.file), langs: langsFor(codePaths(v.spec!)), images: v.images ?? {} }))
+  const grammars = await grammarsFor(entries.flatMap((e) => Object.values(e.langs)), entries.flatMap((e) => codeTexts(e.spec, e.langs)))
+  // U+FFFD は文法の文字範囲などに正しく含まれるが、そのまま書くと壊れた UTF-8 と見分けられず、アーティファクトのアップロードが拒否する。
+  // JSON のエスケープにすると読み込み後の値は同じになる
+  // クラウドの公式アイコンも文法と同じく全文書で1回だけ入れる。文書で使ったものだけ
+  const data = JSON.stringify({ specs: entries, grammars, icons: iconsFor(entries.map((e) => e.spec)) }).replace(/</g, "\\u003c").replace(/\uFFFD/g, "\\ufffd")
+  // 置き換えは関数で渡す。埋め込むコードに含まれる $& などを置換パターンとして読ませない
+  const template = readFileSync(tpl, "utf8")
+  const html = template.replace(/<script type="application\/json" id="spec">[\s\S]*?<\/script>/, () => `<script type="application/json" id="spec">${data}</script>`)
+  const leaked = leaks(html, template)
+  return leaked.length ? { problems: leaked } : { html }
+}
+
 /** 複数の文書を渡すと1つの HTML にまとめ、ビューアの上のバーで切り替えられるようにする。files は渡されたパスのまま(案内に使う) */
 async function publish(files: string[], out?: string, quiet = false): Promise<number> {
   // ない・フォルダのパスは check と同じく見つからないと出す(フォルダの文書を黙って読まない)
@@ -587,43 +658,21 @@ async function publish(files: string[], out?: string, quiet = false): Promise<nu
   if (missing.length) return 1
   const vs = files.map((f) => load(resolve(f)))
   // 誤りも注意も check と同じ形で出す(注意を見ずに書き出さないように)。出力の HTML のパスと混ざらないよう stderr に
-  const bad = files.filter((_, i) => !vs[i].ok || !vs[i].spec)
   vs.forEach((v, i) => {
     if (!v.errors.length && !v.warnings.length) return
     console.error(`${v.ok ? `${c.yellow}注意${c.reset}` : `${c.red}✗${c.reset}`} ${files[i]}`)
     report(v, console.error)
   })
-  if (bad.length) {
-    console.error(`${c.red}検証エラーがあるため書き出せません。${c.reset}上の error を直し、devview check ${bad.join(" ")} で確かめてください。`)
-    return 1
-  }
-  // ビューアは文書を feature.id で切り替えるので、同じ id が2つあると片方を開けない
-  const ids = vs.map((v) => v.spec!.feature.id)
-  const dup = ids.find((id, i) => ids.indexOf(id) !== i)
-  if (dup) {
-    console.error(`${c.red}feature.id "${dup}" の文書が複数あります。${c.reset}別の id にしてから書き出してください。`)
-    return 1
-  }
-  // 文法は全文書で共有するので1回だけ入れ、文書ごとにはパスと言語の対応だけを持たせる
-  const entries = vs.map((v) => ({ spec: v.spec!, ...specFile(v.file), langs: langsFor(codePaths(v.spec!)), images: v.images ?? {} }))
-  const grammars = await grammarsFor(entries.flatMap((e) => Object.values(e.langs)), entries.flatMap((e) => codeTexts(e.spec, e.langs)))
-  const tpl = join(VIEWER_DIST, "index.html")
-  if (!existsSync(tpl)) {
-    console.error(NOT_BUILT)
+  const built = await buildHtml(vs, files)
+  if ("problems" in built) {
+    for (const p of built.problems) console.error(`${c.red}${p}${c.reset}`)
     return 1
   }
   if (viewerIsStale()) console.warn(`${c.yellow}注意${c.reset} ${STALE}`)
-  // U+FFFD は文法の文字範囲などに正しく含まれるが、そのまま書くと壊れた UTF-8 と見分けられず、アーティファクトのアップロードが拒否する。
-  // JSON のエスケープにすると読み込み後の値は同じになる
-  // クラウドの公式アイコンも文法と同じく全文書で1回だけ入れる。文書で使ったものだけ
-  const data = JSON.stringify({ specs: entries, grammars, icons: iconsFor(entries.map((e) => e.spec)) }).replace(/</g, "\\u003c").replace(/\uFFFD/g, "\\ufffd")
-  // 置き換えは関数で渡す。埋め込むコードに含まれる $& などを置換パターンとして読ませない
-  const html = readFileSync(tpl, "utf8").replace(/<script type="application\/json" id="spec">[\s\S]*?<\/script>/, () => `<script type="application/json" id="spec">${data}</script>`)
-  // 既定のファイル名は id から作る。区切りや .. を含む id でも、今のフォルダの外やない場所に書かない
-  const dest = resolve(out ?? `${entries[0].spec.feature.id.replace(/[\\/:*?"<>|]|\.\./g, "_")}.html`)
-  if (!writeOut(dest, html, (s) => console.error(`${c.red}${s}${c.reset}`))) return 1
+  const dest = resolve(out ?? htmlName(vs[0].spec!.feature.id))
+  if (!writeOut(dest, built.html, (s) => console.error(`${c.red}${s}${c.reset}`))) return 1
   // 大きさはファイルの大きさ(バイト)で出す。文字数で数えると日本語の多い文書で小さく出る
-  if (!quiet) console.log(`${c.green}✓${c.reset} ${dest} (${(Buffer.byteLength(html) / 1024).toFixed(0)} KB)`)
+  if (!quiet) console.log(`${c.green}✓${c.reset} ${dest} (${(Buffer.byteLength(built.html) / 1024).toFixed(0)} KB)`)
   return 0
 }
 

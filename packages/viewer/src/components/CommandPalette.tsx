@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from "react"
 import { flowScenes, viewTables } from "@shinaps/devview-schema"
-import { Braces, CircleHelp, Copy, Database, Hash, ImageDown, Layers, Lightbulb, TextSearch, Users, Workflow, Zap } from "lucide-react"
+import { Braces, CircleHelp, Copy, Database, FileCode, Hash, ImageDown, Layers, Lightbulb, TextSearch, Users, Workflow, Zap } from "lucide-react"
 import { DIAGRAM_ICON } from "../doc/BoxDiagrams"
 import { CommandDialog, Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command"
 import { jumpToHeading, outline } from "../lib/doc"
@@ -12,7 +12,7 @@ import { copyText } from "../lib/clipboard"
 import { arrive, land, mark } from "../lib/land"
 import { pushPlace } from "../lib/nav"
 import { openView } from "./ViewModal"
-import { savePage } from "./PageImage"
+import { saveHtml, savePage } from "./SaveMenu"
 import { otherPages } from "../lib/pages"
 
 /** 要素のデータに書いた文字すべて(手順のラベル・説明、項目の名前・説明、列名など)。名前だけで引くと、文書に出ている文で探して「見つかりません」になる */
@@ -175,7 +175,7 @@ function focusAt(el: HTMLElement) {
  * Enter で移ったときは、移った先(部品・手順・見出し・段落)へフォーカスを移す(戻す所がないとフォーカスが body に落ち、Tab が文書の頭からになる)
  */
 export function CommandPalette({ open, onOpenChange, returnTo }: { open: boolean; onOpenChange: (o: boolean) => void; returnTo?: { current: Element | null } }) {
-  const { model } = useSpecData()
+  const { model, source } = useSpecData()
   const { go, openPage } = useUI()
   const heads = outline(model)
   // ほかのページの見出しと文(ページの名前を添えて出す)。ほかのページに置いた要素は go がそのページへ移ってから着く
@@ -221,6 +221,7 @@ export function CommandPalette({ open, onOpenChange, returnTo }: { open: boolean
       dest.current = el ?? null
     } else if (value === "act:copy") void copyText(JSON.stringify(model.spec, null, 2))
     else if (value === "act:page") savePage()
+    else if (value === "act:html") saveHtml()
     else if (model.refs.get(id)?.kind === "view") openView(id)
     else {
       const scene = stepHit(id)
@@ -353,6 +354,12 @@ export function CommandPalette({ open, onOpenChange, returnTo }: { open: boolean
               <ImageDown strokeWidth={1.75} aria-hidden="true" />
               <Hi text="ページを画像で保存" q={q} />
             </CommandItem>
+            {source !== "sample" && (
+              <CommandItem value="act:html" keywords={["このページを HTML で保存", "save page html download"]} onSelect={run}>
+                <FileCode strokeWidth={1.75} aria-hidden="true" />
+                <Hi text="このページを HTML で保存" q={q} />
+              </CommandItem>
+            )}
           </CommandGroup>
         </CommandList>
       </Command>
