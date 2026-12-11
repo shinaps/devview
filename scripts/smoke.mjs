@@ -333,7 +333,7 @@ const prep = Promise.all([
   smokeHtml,
   // スキル: 早見表がスキーマから作ったものと同じか、ひな形が check を通るか(どちらも手で合わせるとずれる)
   run("pnpm", ["skill", "--check"], { cwd: root }),
-  // 表現のキーと名前(利用者が「これで表現して」と頼む呼び名): キーは一意で小文字の kebab-case(変わり種は元のキーに / で1つ添え、名前の括弧と対応する)、
+  // 表現のキーと名前(利用者が「これで表現して」と頼む呼び名): キーは一意で小文字の kebab-case(描く部品が違うものだけ。変わり種のキーの / や名前の括弧は作らない)、
   // 名前も一意で、手引きの早見表にすべてのキーと名前の組がある(キーか名前から書き方を引けないと、頼まれても書けない)
   (async () => {
     const xs = expressions(readFileSync(join(root, "catalog/parts.md"), "utf8"))
@@ -341,15 +341,10 @@ const prep = Promise.all([
       const dup = vs.filter((n, i) => vs.indexOf(n) !== i)
       if (dup.length) failures.push(`[表現の名前] 同じ${what}が2つある: ${[...new Set(dup)].join("・")}`)
     }
-    const bad = xs.filter((x) => !/^[a-z0-9]+(-[a-z0-9]+)*(\/[a-z0-9]+(-[a-z0-9]+)*)?$/.test(x.key)).map((x) => x.key)
-    if (bad.length) failures.push(`[表現の名前] キーが小文字の kebab-case(変わり種は「元/変わり種」)でない: ${bad.join("・")}`)
-    const base = (n) => /^(.+?)\(.+\)$/.exec(n)?.[1]
-    const unpaired = xs.filter((x) => {
-      const [k, v] = x.key.split("/")
-      const b = base(x.name)
-      return !!v !== !!b || (b && xs.find((y) => y.name === b)?.key !== k)
-    })
-    if (unpaired.length) failures.push(`[表現の名前] / の付いたキーと括弧の付いた名前(同じ部品の変わり種)が対応しない: ${unpaired.map((x) => `${x.key} ${x.name}`).join("・")}`)
+    const bad = xs.filter((x) => !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(x.key)).map((x) => x.key)
+    if (bad.length) failures.push(`[表現の名前] キーが小文字の kebab-case でない(変わり種は / のキーにせず、元の部品の節の「書けること」に足す): ${bad.join("・")}`)
+    const variant = xs.filter((x) => /\(.+\)$/.test(x.name)).map((x) => x.name)
+    if (variant.length) failures.push(`[表現の名前] 括弧の付いた名前(変わり種)がある。元の部品の節の「書けること」に足してください: ${variant.join("・")}`)
     const skill = readFileSync(join(root, ".claude/skills/devview/devview.md"), "utf8")
     const rows = new Set([...skill.matchAll(/^\| `([^`|]+)` \| ([^|]+?) \| .* \| \d+–\d+ \|$/gm)].map((m) => `${m[1]} ${m[2]}`))
     const lost = xs.filter((x) => !rows.has(`${x.key} ${x.name}`)).map((x) => x.key)
@@ -399,7 +394,17 @@ const prep = Promise.all([
     }
   })(),
   // 部品カタログ: 書き出せる(parts.md の書き方と、書き出す描かれ方だけの文書が check を通る)
-  run("pnpm", ["catalog", "-o", join(dir, "catalog.html")], { cwd: root }),
+  // 選んで見るの項目は全部並べて書き出す(見本の描かれ方の確かめは、選ばれていない項目も見る)。選んで見るそのものは、ほどかない catalog-select.html で確かめる
+  run("pnpm", ["catalog", "--flat", "-o", join(dir, "catalog.html")], { cwd: root }),
+  // 選んで見る(select)の確かめの文書: 写真のアップロードのデータに、構成図・API・手順図を選んで見る文書を書き、ほかの文書と一緒に書き出す(上のバーの文書の切り替えのボタンと見比べる)
+  (async () => {
+    copyFileSync(join(root, "examples/cloudflare-upload.json"), join(dir, "select.json"))
+    writeFileSync(
+      join(dir, "select.md"),
+      "# 選んで見る\n\n[[E-2]] と [[F-1]] を見る。\n\n````select 見本\n--- 構成\n```devview components\n```\n--- API\n```devview E-2\n```\n--- 手順\n```devview F-1\n```\n````\n",
+    )
+    await cli("publish", join(dir, "select.json"), join(root, "examples/devview.json"), "-o", join(dir, "select.html"))
+  })(),
   // 書き出しの中身: 参照するファイルの中身は入れない(本物の .env も)。参照するファイルの言語の文法だけが入る。
   // .env は利用者のグローバルの git ignore で無視されがちなので、リポジトリに置かずここで作る
   (async () => {
@@ -7524,7 +7529,7 @@ const checkMetrics = async (shared) => {
     return out
   })
   if (codeContrast.length) fail(`コードの色付けの字が地の色に対して 4.5:1 に届かない(${codeContrast.join("・")})`)
-  // ○×表の △ は墨(琥珀は文書全体で「変更」の色なので使わない)。見本は部品カタログの check-matrix
+  // ○×表の △ は墨(琥珀は文書全体で「変更」の色なので使わない)。見本は部品カタログの表 md-table の ○×表
   const partial = await page.evaluate(() => {
     const probe = document.createElement("i")
     document.body.append(probe)
@@ -8086,6 +8091,63 @@ const checkLandingReview = async (page, fail) => {
  * - 本文の列の取っ手: キーで幅を変え・Enter で既定の幅に戻し、ドラッグが取り消されても終わる(残った幅を保存し、その後の指の動きで幅を変えない)
  * - 窓の幅が 768px をまたいで変わり、スクロールする箱が <main> とページで入れ替わっても、読んでいた段落を画面の真ん中に留める
  */
+// 選んで見る(```select): ボタンに今の項目の名前が出て、メニューで選ぶと中身が入れ替わり、選ばれていない項目は描かれない。
+// ボタンは上のバーの文書の切り替えと同じ部品(同じクラス・高さ)。チップで選ばれていない項目の中の要素へ移ると、その項目に切り替わって着く。
+// ライト・ダークで影がなく、狭い幅でもはみ出さない
+const checkSelect = async () => {
+  const fail = (m) => failures.push(`[選んで見る] ${m}`)
+  for (const [width, scheme] of [[1280, "light"], [1280, "dark"], [375, "light"]]) {
+    const ctx = await browser.newContext({ viewport: { width, height: 900 }, colorScheme: scheme, reducedMotion: "reduce" })
+    const page = await ctx.newPage()
+    const at = `${width} ${scheme}`
+    await page.goto(base + "select.html")
+    const sel = page.locator("main [data-block=select]")
+    await sel.waitFor({ timeout: 10000 })
+    const button = sel.locator("[data-pick-menu]")
+    const state = () => sel.evaluate((x) => ({ item: x.dataset.selectItem, button: x.querySelector("[data-pick-menu]").textContent, e2: !!document.querySelector('main [data-ref="E-2"]'), f1: !!document.querySelector('main [data-ref="F-1"]'), arch: !!x.querySelector('[data-block="arch"]') }))
+    let r = await state()
+    if (r.item !== "構成" || r.button !== "見本: 構成") fail(`${at}: 最初の項目が既定にならないか、ボタンに今の項目の名前が出ない(${r.item} / ${r.button})`)
+    if (r.e2 || r.f1 || !r.arch) fail(`${at}: 選ばれていない項目が描かれているか、選んだ項目が描かれない(${JSON.stringify(r)})`)
+    // 上のバーの文書の切り替えと同じ部品(狭い画面では上のバーの文書のボタンは隠れないので、どの幅でも比べる)
+    // 影はずらすかぼかすもの(枠線の代わりの 0 0 0 1px の輪は影ではない。layout の確かめと同じ見方)
+    const shadowed = (v) => v.split(/,(?![^(]*\))/).some((x) => {
+      const m = x.replace(/^.*\)\s*/, "").match(/^(-?[\d.]+)px (-?[\d.]+)px ([\d.]+)px/)
+      return m && !/rgba\(.*, 0\)/.test(x) && (+m[1] !== 0 || +m[2] !== 0 || +m[3] !== 0)
+    })
+    const look = (l) => l.evaluate((b) => ({ cls: b.className, h: Math.round(b.getBoundingClientRect().height), font: getComputedStyle(b).fontSize, shadow: getComputedStyle(b).boxShadow }))
+    const top = page.locator("header [data-pick-menu]")
+    if (!(await top.count())) fail(`${at}: 上のバーに文書の切り替えのボタンがない(見比べられない)`)
+    else {
+      const [a, b] = [await look(button), await look(top)]
+      if (a.cls !== b.cls || a.font !== b.font || (width > 400 && a.h !== b.h)) fail(`${at}: 選ぶボタンが上のバーの文書のボタンと違う(${JSON.stringify(a)} / ${JSON.stringify(b)})`)
+    }
+    if (shadowed((await look(button)).shadow)) fail(`${at}: 選ぶボタンに影がある`)
+    // メニューで選ぶと中身が入れ替わる。メニューにも影がない
+    await button.click()
+    const menu = page.locator("[data-slot=dropdown-menu-content]")
+    await menu.waitFor()
+    const menuShadow = await menu.evaluate((m) => getComputedStyle(m).boxShadow)
+    if (shadowed(menuShadow)) fail(`${at}: 選ぶメニューに影がある(${menuShadow})`)
+    await page.getByRole("menuitem", { name: "API" }).click()
+    await until(async () => (await state()).item === "API", 5000)
+    r = await state()
+    if (r.item !== "API" || r.button !== "見本: API" || !r.e2 || r.arch) fail(`${at}: メニューで選んでも中身が入れ替わらない(${JSON.stringify(r)})`)
+    // チップで選ばれていない項目の中の手順図へ移ると、その項目に切り替わって着く
+    await page.locator("main article button[data-copy='F-1']").first().click()
+    await until(async () => (await state()).f1 && (await page.evaluate(() => !!document.querySelector('main [data-ref="F-1"][data-landed]'))), 8000)
+    r = await state()
+    if (r.item !== "手順" || !r.f1) fail(`${at}: チップで選ばれていない項目の手順図へ移っても、項目が切り替わらない(${JSON.stringify(r)})`)
+    else if (!(await page.evaluate(() => !!document.querySelector('main [data-ref="F-1"][data-landed]')))) fail(`${at}: 切り替えた項目の手順図に着かない`)
+    // 狭い幅でもはみ出さない(ボタンの文字は折り返し、項目の中身は本文の列に収まる)
+    const over = await sel.evaluate((x) => {
+      const col = x.closest("article").getBoundingClientRect()
+      return [...x.querySelectorAll("[data-pick-menu], [data-block]")].filter((e) => e.getBoundingClientRect().right > col.right + 1).map((e) => e.dataset.block ?? "button")
+    })
+    if (over.length) fail(`${at}: 選んで見るが本文の列からはみ出す(${over.join("・")})`)
+    await ctx.close()
+  }
+}
+
 const checkNested = async () => {
   const fail = (m) => failures.push(`[入れ子] ${m}`)
   const src = join(dir, "nested")
@@ -8358,6 +8420,7 @@ const jobs = [
   ["views", checkViews],
   ["view-peek", checkViewPeek],
   ["入れ子", checkNested],
+  ["選んで見る", checkSelect],
   ["画像", withClipboard(checkCapture)],
   full(["画像 枠", withClipboard(checkCaptureFrames)]),
   ["画像 CLI", checkImageCli],

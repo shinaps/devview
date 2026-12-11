@@ -6,7 +6,7 @@
 import { isFenceClose, parseDoc } from "../packages/schema/src/index.ts"
 
 /**
- * 表現の名前の表の1行。key は利用者・エージェントが英語で呼べる一意の識別子(小文字の kebab-case。変わり種は元のキーに / で添える)、
+ * 表現の名前の表の1行。key は利用者・エージェントが英語で呼べる一意の識別子(小文字の kebab-case。描く部品が違うものだけ。変わり種はキーにせず、節の「書けること」に並べる)、
  * name は日本語の名前(節の見出し)、group は伝えたいことのまとめ、how は書き手向けの書き方、use は人に見せる「何を伝えるのに向くか」
  */
 export type Expression = { key: string; name: string; group: string; how: string; use: string }
@@ -80,6 +80,14 @@ function sections(md: string): { title: string; body: string }[] {
       i = j
       continue
     }
+    // 「書けること」の表(書けること・書き方・描かれ方)は、変わり種の一覧として書き出しにも載せる(キーのない変わり種を、読む人が見本を選ぶ前に見渡せるように)
+    if (/^\| 書けること \| 書き方 \| 描かれ方 \|/.test(lines[i])) {
+      let j = i
+      while (lines[j + 1]?.startsWith("|")) j++
+      cur?.parts.push(lines.slice(i, j + 1).join("\n"))
+      i = j
+      continue
+    }
     const f = fences.find((x) => x.start === i)
     if (f) {
       const text = lines.slice(f.start, f.end + 1).join("\n")
@@ -115,7 +123,7 @@ export function catalogItems(md: string): CatalogItem[] {
 
 /**
  * 書き出しの節の見出しはキーだけにし、日本語の名前はすぐ下の行の頭に太字で添える(「`sankey`」の下に「**サンキー** 量が…」)。
- * 見出しはそのまま右の目次に載り、目次の列は狭い(1440 の幅で約 200px)。キーと名前を並べた見出しは、変わり種の多くが2行に折れて目次が読みにくくなる
+ * 見出しはそのまま右の目次に載り、目次の列は狭い(1440 の幅で約 200px)。キーと名前を並べた見出しは、長い名前が2行に折れて目次が読みにくくなる
  */
 export const itemHeading = (x: Pick<Expression, "key">) => `\`${x.key}\``
 /** 頭の一覧のリンクの文字。キーと名前の組(リンクの中のコードの書き方は描かれないので、キーは地の文字で) */
@@ -140,11 +148,47 @@ export function catalogDoc(md: string): string {
   const groups = groupsOf(items)
   const relink = (body: string) => items.reduce((b, x) => b.replaceAll(`](#${x.name})`, `](${headHref(x)})`), body)
   const toc = [
-    "キーか名前で「これで表現して」と頼めます。`/` の付いたキーと括弧の付いた名前は、同じ部品の変わり種です。",
+    "キーか名前で「これで表現して」と頼めます。同じ部品の変わり種(構成図の障害、手順図の分岐など)は、節の中の選ぶボタンで切り替えて見られます。",
     "| 伝えたいこと | キーと名前 |\n|---|---|\n" + groups.map((g) => `| ${g} | ${items.filter((x) => x.group === g).map((x) => `[${itemLink(x)}](${headHref(x)})`).join("、")} |`).join("\n"),
   ]
   const examples = sections(md).filter((d) => EXAMPLE.test(d.title))
   return (
     [...toc, ...groups.flatMap((g) => [`## ${g}`, ...items.filter((x) => x.group === g).flatMap((x) => [`### ${itemHeading(x)}`, itemLead(x), relink(x.body)])]), ...examples.flatMap((d) => [`## ${d.title}`, relink(d.body)])].join("\n\n") + "\n"
   )
+}
+
+/**
+ * 選んで見る(```select)の囲みをほどき、どの項目も上から順に並べた文書にする(項目の前に「題: 項目の名前」の太字の行)。
+ * smoke は部品カタログの見本の描かれ方を、全部の項目を描いた文書で確かめる(選ばれていない項目は描かれないので、そのままでは最初の項目しか見られない)。
+ * 選んで見るそのものの動きは、ほどかない書き出しで確かめる
+ */
+export function flattenSelects(md: string): string {
+  const out: string[] = []
+  const lines = md.split("\n")
+  for (let i = 0; i < lines.length; i++) {
+    const m = FENCE.exec(lines[i])
+    if (!m) {
+      out.push(lines[i])
+      continue
+    }
+    let j = i + 1
+    while (j < lines.length && !isFenceClose(lines[j], m[1])) j++
+    if (m[2] !== "select") {
+      out.push(...lines.slice(i, j + 1))
+      i = j
+      continue
+    }
+    const title = lines[i].slice(m[0].length).trim()
+    let inner = ""
+    for (const l of lines.slice(i + 1, j)) {
+      const f = FENCE.exec(l)
+      const item = !inner && !f && /^-{3,}\s+(\S.*?)\s*$/.exec(l)
+      if (inner) {
+        if (isFenceClose(l, inner)) inner = ""
+      } else if (f) inner = f[1]
+      out.push(item ? `\n**${title ? `${title}: ` : ""}${item[1]}**\n` : l)
+    }
+    i = j
+  }
+  return out.join("\n")
 }

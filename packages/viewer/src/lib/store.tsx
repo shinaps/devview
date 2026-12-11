@@ -1,4 +1,5 @@
 import { land } from "./land"
+import { revealRef } from "./select"
 import { isOurPlace, pushPlace, restorePlace, watchPlaces } from "./nav"
 import { findHeading, jumpToHeading } from "./doc"
 import { createContext, useCallback, useContext, useEffect, useEffectEvent, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react"
@@ -161,15 +162,21 @@ function UIProvider({ children }: { children: ReactNode }) {
   // 履歴を積まずに移る(開いたときの # と、「戻る」「進む」で位置を覚えていない項目へ)
   const move = useCallback((id: string) => {
     setFocus((f) => ({ id, n: (f?.n ?? 0) + 1 }))
-    requestAnimationFrame(() => {
-      const el = document.querySelector(`main [data-ref="${CSS.escape(id)}"]`)
-      land(el)
-    })
+    const find = () => document.querySelector(`main [data-ref="${CSS.escape(id)}"]`)
+    // 行き先が選んで見るの選ばれていない項目の中なら、その項目に切り替えてから移る。
+    // 図(構成図など)の中の要素は配置を終えてから現れるので、現れるまで待つ(数秒で打ち切る)
+    let left = find() || !revealRef(id) ? 0 : 180
+    const look = () => {
+      const el = find()
+      if (el || left-- <= 0) land(el)
+      else requestAnimationFrame(look)
+    }
+    requestAnimationFrame(look)
   }, [])
   // 押して移るときは、飛ぶ前の位置を履歴に残し、URL の # を移った先の ID にする
   const go = useCallback(
     (id: string) => {
-      if (document.querySelector(`main [data-ref="${CSS.escape(id)}"]`)) pushPlace(id)
+      if (document.querySelector(`main [data-ref="${CSS.escape(id)}"]`) || revealRef(id)) pushPlace(id)
       move(id)
     },
     [move],
