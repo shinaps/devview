@@ -8052,6 +8052,203 @@ const checkImagePages = async (out, fail) => {
 }
 
 /**
+ * 広い表・コードの画像(ページ・節・部品で同じ規則): 画像の幅は max(列の幅, 広い表・コード・横にはみ出す部品の本来の幅)で、上限は列の2倍。
+ * 地の文は列の幅のまま。上限を越える表はセルの中で、コードは行を折り返して入れる。どの場合も右端の文字(ENDCOL・CODEEND など)が画像の中に入る。
+ * 切れていないかは、写しの SVG を別のページに置いて、印の文字の右端が画像の右端と、はみ出しを切る箱の右端の内側にあるかで確かめる(文字が DOM にあるだけでは、切れていても見つかる)。
+ * 節の画像は、見出しから次の同じ段以上の見出しの前まで。見出しの右クリック・Shift+F10 のメニューから保存でき、名前は <id>-<見出し>.webp
+ */
+const checkWideImage = async () => {
+  const fail = (m) => failures.push(`[広い画像] ${m}`)
+  const doc = join(dir, "wideimage")
+  mkdirSync(doc, { recursive: true })
+  const vals = ["ord_01HZXK9Q4M7N2P3R5S6T", "customer.long.name@example-company.co.jp", "payment_status_authorized_pending_capture", "東京都千代田区丸の内一丁目一番一号ビル十階", "2026-12-11T10:00:00.000+09:00", "2026-12-11T10:05:30.123+09:00", "pi_3PqRsTuVwXyZ0123456789AbCdEf", "ENDCOL"]
+  const row = `| ${vals.join(" | ")} |`
+  const journey = Array.from({ length: 16 }, (_, i) => `手順の名前をすこし長く書いた行動 ${i + 1}${i === 15 ? " JOURNEYEND" : ""} | ${(i % 5) + 1} | 利用者`).join("\n")
+  const md = [
+    "# 広い画像",
+    "## はじめに",
+    "地の文は列の幅のまま折り返す。".repeat(12),
+    "## 広い表の節",
+    `| ${vals.map((_, i) => `列${i + 1}`).join(" | ")} |\n|${"---|".repeat(vals.length)}\n${row}\n${row}`,
+    "### 小見出し",
+    "```ts\n" + `const capture = await client.payments.capture({ ${Array.from({ length: 30 }, (_, i) => `field${i}: "value-${i}"`).join(", ")}, last: "CODEEND" })` + "\n```",
+    "## 中くらいの節",
+    "```ts\n" + `const middle = "${"m".repeat(120)}MIDEND"` + "\n```",
+    "## 差分の節",
+    "```diff src/a.ts:1\n" + `-const left = "${"l".repeat(40)}LEFTEND"\n+const right = "${"r".repeat(40)}RIGHTEND"` + "\n```",
+    "## 次の節",
+    "NEXTSECTION の文。",
+    "```journey\nsection 長い旅\n" + journey + "\n```",
+  ].join("\n\n")
+  writeFileSync(join(doc, "wideimage.md"), md)
+  writeFileSync(join(doc, "wideimage.json"), JSON.stringify({ feature: { id: "wideimage", title: "広い画像" } }))
+  await cli("publish", join(doc, "wideimage.md"), "-o", join(dir, "wideimage.html"))
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce", acceptDownloads: true })
+  const page = await ctx.newPage()
+  await page.goto(base + "wideimage.html")
+  await page.locator("main article").first().waitFor({ timeout: 10000 })
+  await until(() => page.evaluate(() => !!window.__devviewCapture && !document.querySelector("[data-capture-busy], .react-flow.invisible")), 10000)
+  // 写しの SVG(canvas に描く画像の data URL。最後の1枚)と画像の大きさ。run は画像を作る式
+  const shoot = (run) =>
+    page.evaluate(async (run) => {
+      const seen = []
+      const desc = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, "src")
+      Object.defineProperty(HTMLImageElement.prototype, "src", {
+        configurable: true,
+        get: desc.get,
+        set(v) {
+          if (typeof v === "string" && v.startsWith("data:image/svg+xml")) seen.push(decodeURIComponent(v.slice(v.indexOf(",") + 1)))
+          desc.set.call(this, v)
+        },
+      })
+      try {
+        const r = await new Function(`return (${run})()`)()
+        const imgs = Array.isArray(r) ? r : [r]
+        return { imgs: imgs.map(({ name, w, h }) => ({ name, w, h })), html: seen.at(-1) }
+      } finally {
+        Object.defineProperty(HTMLImageElement.prototype, "src", desc)
+      }
+    }, run)
+  // 写しを測る別のページ。SVG の幅(画像の CSS の px)の中に、印の文字の右端が入り、切る箱の外に出ていないか
+  const probe = await ctx.newPage()
+  const inside = async (html, w, marks) => {
+    await probe.setContent(`<!doctype html><html><body style="margin:0">${html}</body></html>`)
+    await probe.evaluate(() => document.fonts.ready)
+    return probe.evaluate(({ marks }) => {
+      const svg = document.querySelector("svg")
+      const edge = svg.getBoundingClientRect().right
+      const out = {}
+      for (const m of marks) {
+        const walker = document.createTreeWalker(svg, NodeFilter.SHOW_TEXT)
+        let n
+        let right = null
+        while ((n = walker.nextNode())) {
+          const i = n.textContent.indexOf(m)
+          if (i < 0) continue
+          const r = document.createRange()
+          r.setStart(n, i)
+          r.setEnd(n, i + m.length)
+          right = Math.max(...[...r.getClientRects()].map((x) => x.right))
+          for (let e = n.parentElement; e && e !== svg; e = e.parentElement) {
+            const cs = getComputedStyle(e)
+            if (cs.overflowX !== "visible" && e.getBoundingClientRect().right < right - 1) right = Infinity
+          }
+          break
+        }
+        out[m] = right === null ? "ない" : right === Infinity ? "切れる" : right <= edge + 1 ? "入る" : "はみ出す"
+      }
+      return out
+    }, { marks })
+  }
+  const COL = 52 * 16
+  const CAP = 2 * COL
+  // ページ: 表の最後の列とコードの最後(上限を越えて折り返す)と、折り返せない横に長いジャーニーの最後(上限を越えて広げる)が入る
+  const pg = await shoot("() => window.__devviewCapture.page()")
+  const pw = pg.imgs[0].w / 2 - 48
+  if (pg.imgs.length !== 1 || pw < CAP - 1) fail(`広い表と横に長い図のあるページの画像の幅が上限(${CAP}px)より狭い(${pg.imgs.map((i) => `${i.w}×${i.h}`).join(" ")})`)
+  const pin = await inside(pg.html, pw, ["ENDCOL", "CODEEND", "MIDEND", "JOURNEYEND"])
+  for (const [m, v] of Object.entries(pin)) if (v !== "入る") fail(`ページの画像で ${m} が${v}`)
+  // 地の文は列の幅のまま・上限を越えた表はセルの中で折り返す・上限を越えたコードは折り返す
+  const shape = await (async () => {
+    await probe.setContent(`<!doctype html><html><body style="margin:0">${pg.html}</body></html>`)
+    return probe.evaluate(() => {
+      const p = [...document.querySelectorAll("article p")].find((e) => e.textContent.includes("地の文は列の幅"))
+      const td = [...document.querySelectorAll("td")].find((e) => e.textContent.includes("customer.long"))
+      const code = [...document.querySelectorAll("[data-code]")].find((e) => e.textContent.includes("CODEEND"))
+      const line = code && [...code.querySelectorAll("[data-code-line]")].find((e) => e.textContent.includes("CODEEND"))
+      return { p: p?.getBoundingClientRect().width, td: td && td.getBoundingClientRect().height / parseFloat(getComputedStyle(td).lineHeight), line: line && line.getBoundingClientRect().height / parseFloat(getComputedStyle(line).lineHeight) }
+    })
+  })()
+  if (!(Math.abs(shape.p - COL) <= 1)) fail(`ページの画像の地の文が列の幅(${COL}px)で組まれない(${shape.p}px)`)
+  if (!(shape.td > 1.5)) fail(`上限を越える表のセルが折り返さない(${shape.td} 行)`)
+  if (!(shape.line > 1.5)) fail(`上限を越えるコードの行が折り返さない(${shape.line} 行)`)
+  // 節: 見出しから次の同じ段以上の見出しの前まで。小見出しは入り、次の節は入らない。名前は <id>-<見出し>
+  const sec = await shoot(`() => window.__devviewCapture.section("広い表の節")`)
+  const text = (html) => html.replace(/<style[\s\S]*?<\/style>/g, "").replace(/<[^>]+>/g, " ")
+  if (sec.imgs[0]?.name !== "wideimage-広い表の節") fail(`節の画像の名前が wideimage-広い表の節 でない(${sec.imgs[0]?.name})`)
+  if (!text(sec.html).includes("小見出し") || text(sec.html).includes("中くらいの節") || text(sec.html).includes("はじめに")) fail("節の画像が、見出しから次の同じ段の見出しの前までになっていない")
+  if (Math.abs(sec.imgs[0].w / 2 - 48 - CAP) > 1) fail(`上限を越える表とコードの節の画像の幅が上限(${CAP}px)で止まらない(${sec.imgs[0].w}×${sec.imgs[0].h})`)
+  if (!(sec.imgs[0].h < pg.imgs[0].h)) fail(`節の画像(${sec.imgs[0].h})がページの画像(${pg.imgs[0].h})より短くない`)
+  const sin = await inside(sec.html, sec.imgs[0].w / 2 - 48, ["ENDCOL", "CODEEND"])
+  for (const [m, v] of Object.entries(sin)) if (v !== "入る") fail(`節の画像で ${m} が${v}`)
+  // 上限より狭いコードだけの節は、列より広く上限より狭い幅(本来の幅)
+  const mid = await shoot(`() => window.__devviewCapture.section("中くらいの節")`)
+  const mw = mid.imgs[0].w / 2 - 48
+  if (!(mw > COL + 8 && mw < CAP - 8)) fail(`上限より狭い広いコードの節の画像の幅(${mw}px)が、列(${COL}px)より広く上限(${CAP}px)より狭くならない`)
+  if ((await inside(mid.html, mw, ["MIDEND"])).MIDEND !== "入る") fail("中くらいの節の画像でコードの右端が入らない")
+  // 差分の左右: 長い行の差分は、左の行の終わりが右の側に重ならず、右の行の終わりまで入り、境目は真ん中のまま
+  const df = await shoot(`() => window.__devviewCapture.section("差分の節")`)
+  const dw = df.imgs[0].w / 2 - 48
+  if (!(dw > COL + 8)) fail(`長い行の差分の節の画像が列の幅(${COL}px)のまま(${dw}px)`)
+  if ((await inside(df.html, dw, ["RIGHTEND"])).RIGHTEND !== "入る") fail("差分の節の画像で右の行の終わりが入らない")
+  const split = await probe.evaluate(() => {
+    const [l, r] = ["left", "right"].map((k) => document.querySelector(`[data-diff-pane="${k}"]`)?.getBoundingClientRect())
+    const hunk = document.querySelector("[data-diff-hunk]")?.getBoundingClientRect()
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
+    let n
+    let end = null
+    while ((n = walker.nextNode())) {
+      const i = n.textContent.indexOf("LEFTEND")
+      if (i < 0) continue
+      const range = document.createRange()
+      range.setStart(n, i)
+      range.setEnd(n, i + 7)
+      end = range.getBoundingClientRect().right
+    }
+    return l && r && hunk && end !== null ? { over: end - r.left, center: Math.abs(r.left - (hunk.left + hunk.width / 2)) } : null
+  })
+  if (!split) fail("差分の節の画像に左右の差分が見つからない")
+  else {
+    if (split.over > 1) fail(`差分の節の画像で、左の行の終わりが右の側に ${Math.round(split.over)}px 重なる`)
+    if (split.center > 2) fail(`差分の節の画像で、左右の境目が真ん中から ${Math.round(split.center)}px ずれる`)
+  }
+  // 部品の画像: 横に送るジャーニーは、送った先の最後の行動まで入る
+  const parts = await page.evaluate(() => window.__devviewCapture.list().map((p) => p.name))
+  const ji = parts.findIndex((n) => n.includes("次の節"))
+  if (ji < 0) fail(`ジャーニーの部品が画像にできる部品の一覧にない(${parts.join(", ")})`)
+  else {
+    const jp = await shoot(`() => window.__devviewCapture.image(${ji})`)
+    const jw = jp.imgs[0].w / 2 - 48
+    if (!(jw > COL)) fail(`横に送るジャーニーの画像が列の幅(${COL}px)のまま(${jw}px)`)
+    if ((await inside(jp.html, jw, ["JOURNEYEND"])).JOURNEYEND !== "入る") fail("ジャーニーの画像で最後の行動が切れる")
+  }
+  // 見出しの右クリックのメニュー: この節を画像で保存で <id>-<見出し>.webp。チップでも地の文でもない h2〜h4 だけ
+  const head = page.locator("main article h3", { hasText: "広い表の節" })
+  await head.scrollIntoViewIfNeeded()
+  await head.click({ button: "right" })
+  const menu = page.locator("[data-section-menu]")
+  if (!(await menu.isVisible().catch(() => false))) fail("見出しを右クリックしても節の画像のメニューが出ない")
+  else {
+    const look = await menu.evaluate((m) => ({ shadow: getComputedStyle(m).boxShadow, items: [...m.querySelectorAll("[data-section]")].map((e) => e.textContent.trim()) }))
+    if (look.items.join(",") !== "この節を画像で保存,この節の画像をコピー") fail(`節のメニューの項目が違う(${look.items.join(",")})`)
+    if (look.shadow !== "none" && !/^(rgba\(0, 0, 0, 0\) 0px 0px 0px 0px,? ?)+$/.test(look.shadow) && !/0px 0px 0px 1px/.test(look.shadow)) fail(`節のメニューに影がある(${look.shadow})`)
+    const [dl] = await Promise.all([page.waitForEvent("download", { timeout: 20000 }), menu.locator('[data-section="save"]').click()]).catch(() => [])
+    if (!dl || dl.suggestedFilename() !== "wideimage-広い表の節.webp") fail(`この節を画像で保存のファイル名が wideimage-広い表の節.webp でない(${dl?.suggestedFilename()})`)
+    await page.keyboard.press("Escape")
+  }
+  // キーボード: 見出しにフォーカスして Shift+F10 で同じメニュー
+  await until(async () => !(await menu.count()) || !(await menu.isVisible()), 2000)
+  await page.locator("main article h3", { hasText: "次の節" }).focus()
+  await page.keyboard.press("Shift+F10")
+  if (!(await until(() => menu.isVisible().catch(() => false), 2000))) fail("見出しで Shift+F10 を押しても節の画像のメニューが出ない")
+  await page.keyboard.press("Escape")
+  await until(async () => !(await menu.isVisible().catch(() => false)), 2000)
+  // 地の文の右クリックはブラウザのメニューのまま
+  await page.locator("main article p", { hasText: "NEXTSECTION" }).click({ button: "right" })
+  await page.waitForTimeout(300)
+  if (await menu.isVisible().catch(() => false)) fail("地の文を右クリックしても節の画像のメニューが出る")
+  await ctx.close()
+  // CLI: --section で節を書き出す。図の指定(見出しの文字で図を選ぶ)とは別の口
+  const out = join(dir, "wideimage-cli")
+  mkdirSync(out, { recursive: true })
+  const [ok, none] = await Promise.all([cliAny(["image", join(doc, "wideimage.md"), "--section", "広い表の節"], { cwd: out }), cliAny(["image", join(doc, "wideimage.md"), "--section", "ない節"], { cwd: out })])
+  const f = join(out, "wideimage-広い表の節.webp")
+  const size = existsSync(f) ? imgSize(readFileSync(f)) : null
+  if (ok.code || size?.type !== "webp" || Math.abs(size.w / 2 - 48 - CAP) > 1) fail(`devview image --section で節の画像(上限の幅の WebP)ができない(${ok.out.slice(0, 200)}・${size && `${size.w}×${size.h}`})`)
+  if (!none.code || !none.out.includes("広い表の節")) fail(`devview image --section にない見出しを渡しても、失敗して見出しの一覧を出さない(${none.out.slice(0, 200)})`)
+}
+
+/**
  * 画像の大きさは見ている端末の幅によらない: 幅 375・800・1440 の画面で同じ部品を「画像で保存」すると、どれも同じ大きさで、
  * 本文の既定の列の幅の2倍以上になる(図は 16:10 の枠に入る配置)。ページ全体の画像も、狭い画面と広い画面で同じ大きさになる
  */
@@ -8755,6 +8952,7 @@ const jobs = [
   ["画像 CLI", checkImageCli],
   ["画像 幅", checkCaptureWidths],
   ["ページの画像", checkPageImage],
+  ["広い画像", checkWideImage],
   full(["orient", checkOrient]),
   full(["zoom-relayout", checkZoomRelayout]),
   ["serve", checkServe],

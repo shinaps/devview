@@ -2,6 +2,7 @@ import { CircleAlert, FileText, Info, Lightbulb, TriangleAlert, type LucideIcon 
 import { cellImage, headingsOf, pageLink, IMAGE_LINE, isTotalRow, TABLE_ROW, TABLE_RULE, tableAligns, tableCells as cells, type TableAlign } from "@shinaps/devview-schema"
 import { Fragment, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react"
 import { FONT, rem, textWidth, useFontsVersion } from "@/lib/measure"
+import { tableLayout } from "@/lib/tableWidths"
 import { cn } from "@/lib/utils"
 import { CellImage, DocImage } from "./DocImage"
 import { useSpecData, useUI } from "../lib/store"
@@ -140,7 +141,8 @@ export function Heading({ level, toc, wrapped, children, ...rest }: { level: num
   const Tag = (["h2", "h3", "h4", "h5", "h6", "h6"] as const)[level - 1]
   return (
     // 文書の頭の見出しだけ上の余白をなくす(first:mt-0)。wrapped は、節の枠(section)の頭に置いた見出しで、枠の中では1つ目でも文書の頭ではないので余白を残す
-    <Tag data-heading={toc ? "" : undefined} data-level={level} className={cn(H_CLASS[level], "scroll-mt-6", !wrapped && "first:mt-0")} {...rest}>
+    // 本文の h2〜h4 は Tab で止まる(フォーカスして Shift+F10・メニューキーで、節を画像にするメニューを開ける。components/SectionMenu)
+    <Tag data-heading={toc ? "" : undefined} data-level={level} tabIndex={toc && level <= 3 ? 0 : undefined} className={cn(H_CLASS[level], "scroll-mt-6 rounded-sm outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary", !wrapped && "first:mt-0")} {...rest}>
       {children}
     </Tag>
   )
@@ -583,44 +585,6 @@ function columnFit(all: string[], body: string[], label: (id: string) => string,
 }
 
 /**
- * 表の列の幅を、本文の列の幅(width)の中に配る。
- * 1行に収まる短い列(1列あたりの取り分に入る列)は中身の幅のままにして折り返さず、残りを長い列に文字数(中身の幅)の比で配る
- * (表の自動の組み方は、短いセルを1語として決めた最小の幅が並ぶと本文の列からはみ出し、余りも短い列に回すので、長い説明の列が細く折れる)。
- * 長い列も最小の幅(いちばん長い語)より狭くはしない。それでも入らないときだけ、全体を縮めて列の中で折り返す
- */
-function columnWidths(cols: { min: number; max: number }[], width: number) {
-  const w = cols.map(() => 0)
-  let open = cols.map((_, i) => i)
-  let left = width
-  for (let fixed = true; fixed && open.length; ) {
-    const share = left / open.length
-    const fit = open.filter((i) => cols[i].max <= share)
-    fixed = fit.length > 0
-    for (const i of fit) left -= w[i] = cols[i].max
-    open = open.filter((i) => !fit.includes(i))
-  }
-  if (!open.length) {
-    // 全部の列が1行に収まる: 余りは中身の幅の比で配る(表は本文の列いっぱいに広げる)
-    const sum = cols.reduce((a, c) => a + c.max, 0)
-    return w.map((x, i) => x + (left * cols[i].max) / sum)
-  }
-  while (open.length) {
-    const sum = open.reduce((a, i) => a + cols[i].max, 0)
-    const under = open.filter((i) => (left * cols[i].max) / sum < cols[i].min)
-    if (!under.length) {
-      for (const i of open) w[i] = (left * cols[i].max) / sum
-      break
-    }
-    for (const i of under) left -= w[i] = cols[i].min
-    open = open.filter((i) => !under.includes(i))
-  }
-  // 最小の幅(途中で折らない識別子・コード)の合計でも本文の列に入らないときだけ、全体を縮める。
-  // そのときは最小の幅より狭くなった列(MdTable の tight)で、識別子を区切りの所でだけ折る(表は本文の列からはみ出させない)
-  const total = w.reduce((a, x) => a + x, 0)
-  return total > width ? w.map((x) => (x * width) / total) : w
-}
-
-/**
  * Markdown の表。置かれた枠の幅を測って列の幅を配り(columnWidths)、table-layout: fixed で組む。
  * 本文の中と、大きく見るオーバーレイでは枠の幅が違うので、置かれた所ごとに測る
  */
@@ -660,9 +624,10 @@ function MdTable({ rows, align = [], o }: { rows: string[][]; align?: TableAlign
   // 区切りは合計の行の上の線で引く(border-collapse で前の行の下の細い線より太い方が勝つ)。合計の行には、最後の行の線を消す last:border-0 を付けない(上の線まで消える)
   const total = body.length > 1 && isTotalRow(body[body.length - 1])
   // 内訳表(合計の行のある表)は、本文の列いっぱいに広げず中身の幅にする(費目と数が離れると、どの行の数かを目で追いにくい)。入らなければほかの表と同じく配る
-  const natural = cols.reduce((a, c) => a + c.max, 0)
-  const snug = total && !!width && natural <= width
-  const widths = width ? (snug ? cols.map((c) => c.max) : columnWidths(cols, width)) : undefined
+  const layout = width ? tableLayout(cols, width, total) : undefined
+  const snug = !!layout?.snug
+  const natural = layout?.natural ?? 0
+  const widths = layout?.widths
   const tight = cols.map((c, k) => !!widths && widths[k] < c.min - 1)
   // 列の揃え。区切りの行に書いた揃え(:--- / :---: / ---:)を先に使い、なければ中身から決める(数は右、記号と画像は中央、ほかは左)
   const aligns = cols.map((c, k) => align[k] ?? (c.num ? "right" : c.mark || c.image ? "center" : "left"))
@@ -672,7 +637,8 @@ function MdTable({ rows, align = [], o }: { rows: string[][]; align?: TableAlign
     // 枠は表を包む。内訳表を中身の幅にしたときは、枠も表の幅に縮める(枠だけ本文の列いっぱいに残ると、右に空いた箱に見える)
     <div ref={box}>
       <div className={cn("overflow-x-auto rounded-lg border border-line", snug && "w-fit")}>
-      <table data-snug={snug || undefined} className={cn("border-collapse text-sm", snug ? "w-auto" : "w-full", widths && "table-fixed")} style={snug ? { width: Math.ceil(natural) } : undefined}>
+      {/* data-cols: 画像の写しで、画像の幅に合わせて列を配り直すための目安(lib/capture の fitWide) */}
+      <table data-snug={snug || undefined} data-cols={JSON.stringify({ total, cols: cols.map((c) => [c.min, c.max]) })} className={cn("border-collapse text-sm", snug ? "w-auto" : "w-full", widths && "table-fixed")} style={snug ? { width: Math.ceil(natural) } : undefined}>
         {widths && (
           <colgroup>
             {widths.map((w, k) => (
