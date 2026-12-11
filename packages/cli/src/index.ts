@@ -5,7 +5,7 @@ import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSyn
 import { basename, dirname, extname, join, relative, resolve, sep } from "node:path"
 import { homedir, tmpdir } from "node:os"
 import { fileURLToPath } from "node:url"
-import { allBlocks, diffSides, docBodyProse, docImages, docProse, fencePath, IMAGE_TYPES, MAX_DOC_CHARS, parseDoc, parseInlineArch, specCodes, splitTitle, validate, type Spec, type Validation } from "@shinaps/devview-schema"
+import { allBlocks, diffSides, docBodyProse, docImages, docProse, fencePath, IMAGE_TYPES, MAX_DOC_CHARS, PAGE_ID, pageFile, parseDoc, parseInlineArch, specBlocks, specCodes, splitTitle, validate, type Spec, type Validation } from "@shinaps/devview-schema"
 import { grammarsFor, langsFor } from "./highlight.js"
 import { downloadIcons, iconsFor, specComponents } from "./icons.js"
 import { image, isOrient, REPO, writeOut } from "./image.js"
@@ -34,13 +34,45 @@ const STALE = `ビューアのソースがビルドより新しくなってい�
  */
 const isSpecFile = (f: string) => f.endsWith(".json") || f.endsWith(".md")
 
+/**
+ * ページのファイル(<a>.<page>.md)なら、その文書の最初のファイル(<a>.json、なければ <a>.md)。
+ * <a>.md か <a>.json があるときだけページとして扱う(今ある <a>.<b>.md の読み方は変えない)
+ */
+function pageOwner(file: string): string | undefined {
+  const m = /^(.+)\.([^.]+)\.md$/.exec(basename(file))
+  if (!m || !PAGE_ID.test(m[2])) return undefined
+  const dir = dirname(file)
+  return [".json", ".md"].map((ext) => join(dir, m[1] + ext)).find((f) => existsSync(f))
+}
+
+/** 文書のほかのページ(最初のページを除く)。main は文書の .json か .md。並びは名前の順(画面の目次はリンクをたどった順に並べ直す) */
+function pageFiles(main: string): { id: string; file: string }[] {
+  const base = basename(main).replace(/\.(json|md)$/, "")
+  const dir = dirname(main)
+  if (!existsSync(dir)) return []
+  return readdirSync(dir)
+    .flatMap((f) => {
+      const id = f.startsWith(`${base}.`) && f.endsWith(".md") ? f.slice(base.length + 1, -3) : ""
+      return PAGE_ID.test(id) ? [{ id, file: join(dir, f) }] : []
+    })
+    .sort((a, b) => a.id.localeCompare(b.id))
+}
+
+/** 文書のほかのページを読む。題はページの「# 題」、なければページの名前 */
+function readPages(main: string): NonNullable<Spec["pages"]> {
+  return pageFiles(main).map(({ id, file }) => {
+    const { title, body } = splitTitle(readFileSync(file, "utf8"))
+    return { id, title: title ?? id, doc: body }
+  })
+}
+
 function specFiles(target: string): string[] {
   const p = resolve(target)
   if (!existsSync(p)) return []
-  if (statSync(p).isFile()) return [p]
+  if (statSync(p).isFile()) return [pageOwner(p) ?? p]
   const names = readdirSync(p)
   return names
-    .filter((f) => f.endsWith(".json") || (f.endsWith(".md") && !names.includes(f.replace(/\.md$/, ".json"))))
+    .filter((f) => f.endsWith(".json") || (f.endsWith(".md") && !names.includes(f.replace(/\.md$/, ".json")) && !pageOwner(join(p, f))))
     .map((f) => join(p, f))
     .sort()
 }
@@ -52,9 +84,10 @@ type Loaded = Validation & { file: string; images?: Record<string, DocImage> }
 
 /** 文書の画像を読んで埋め込む。読めない画像はエラーにする(画像の抜けた文書を書き出さない) */
 function withImages(v: Loaded, md: string): Loaded {
-  if (!v.spec?.doc) return v
+  if (!v.spec?.doc && !v.spec?.pages?.length) return v
   const before = v.errors.length
-  const images = embedImages(md, v.spec.doc, v.errors)
+  const id = v.spec.feature.id
+  const images = embedImages(md, [{ doc: v.spec.doc ?? "" }, ...(v.spec.pages ?? []).map((p) => ({ doc: p.doc, file: pageFile(id, p.id) }))], v.errors)
   return { ...v, ok: v.ok && v.errors.length === before, images }
 }
 
@@ -62,7 +95,9 @@ function withImages(v: Loaded, md: string): Loaded {
  * 文書とデータを読んで確かめる。読めない・ないファイルや、画像・アイコンを読む途中の失敗も、例外にせず誤りとして返す
  * (check は残りのファイルを確かめ続け、serve は動き続ける)
  */
-function load(file: string): Loaded {
+function load(given: string): Loaded {
+  // ページのファイルを渡されたら、その文書として読む(ページだけを1つの文書として確かめると、ほかのページへのリンクがみな切れる)
+  const file = pageOwner(given) ?? given
   try {
     return read(file)
   } catch (e) {
@@ -77,7 +112,8 @@ function read(file: string): Loaded {
     if (existsSync(json)) return read(json)
     const id = basename(file, ".md")
     const { title, body } = splitTitle(readFileSync(file, "utf8"))
-    const v = validate({ feature: { id, title: title ?? id }, doc: body })
+    const pages = readPages(file)
+    const v = validate({ feature: { id, title: title ?? id }, doc: body, ...(pages.length ? { pages } : {}) })
     if (v.spec) inlineIcons(v.spec, v.warnings)
     return withImages({ file, ...v }, file)
   }
@@ -102,6 +138,9 @@ function read(file: string): Loaded {
       // 両方に書いて違うと、文書の「# 題」は画面のどこにも出ない。書き手は文書の題が出ると思って書くので知らせる
       else if (title && typeof raw.feature?.title === "string" && raw.feature.title.trim() !== title) hidden = { md: title, data: raw.feature.title.trim() }
     } else delete raw.doc
+    const pages = readPages(file)
+    if (pages.length) raw.pages = pages
+    else delete raw.pages
   }
   const v = validate(raw)
   if (v.spec) {
@@ -162,7 +201,7 @@ function embedIcons(file: string, spec: Spec, errors: Validation["errors"], warn
  * 書いてあれば知らせる。service の公式アイコン・ロゴは埋め込むのでそちらを案内する
  */
 function inlineIcons(spec: Spec, warnings: Validation["warnings"]) {
-  for (const b of allBlocks(parseDoc(spec.doc ?? ""))) {
+  for (const b of allBlocks(specBlocks(spec))) {
     if (b.type !== "arch" || b.inline === undefined) continue
     const r = parseInlineArch(b.inline)
     if ("error" in r) continue
@@ -194,7 +233,7 @@ const codePaths = (spec: Spec) =>
   new Set([
     ...specCodes(spec).map((x) => x.code.path),
     // 文書のふつうのコードの囲み(JSON の例など)も、書いた言語で色付けする
-    ...allBlocks(parseDoc(spec.doc ?? "")).flatMap((b) => (b.type === "code" && b.lang ? [fencePath(b.lang)] : [])),
+    ...allBlocks(specBlocks(spec)).flatMap((b) => (b.type === "code" && b.lang ? [fencePath(b.lang)] : [])),
   ])
 
 /**
@@ -204,7 +243,7 @@ const codePaths = (spec: Spec) =>
 const codeTexts = (spec: Spec, langs: Record<string, string>) =>
   [
     ...specCodes(spec).flatMap((x) => (x.code.diff ? diffSides(x.code.diff).map((side) => ({ path: x.code.path, text: side.join("\n") })) : [])),
-    ...allBlocks(parseDoc(spec.doc ?? "")).flatMap((b) => (b.type === "code" && b.lang ? [{ path: fencePath(b.lang), text: b.text }] : [])),
+    ...allBlocks(specBlocks(spec)).flatMap((b) => (b.type === "code" && b.lang ? [{ path: fencePath(b.lang), text: b.text }] : [])),
   ].flatMap((c) => (langs[c.path] ? [{ lang: langs[c.path], text: c.text }] : []))
 
 /** serve が1つの文書と一緒に返す、文書のファイル・言語・文法と、使ったクラウドの公式アイコン(取得してあれば) */
@@ -278,7 +317,9 @@ function check(targets: string[]): number {
     const v = load(f)
     // 文書(.md)も一緒に確かめたことがわかるように、組になった文書の名前も出す
     const md = f.endsWith(".json") && existsSync(f.replace(/\.json$/, ".md")) ? ` + ${basename(f.replace(/\.json$/, ".md"))}` : ""
-    const name = basename(f) + md
+    // ページも一緒に確かめたことがわかるように、ページのファイルの名前も出す
+    const pages = pageFiles(f).map((p) => ` + ${basename(p.file)}`).join("")
+    const name = basename(f) + md + pages
     // 字数は成功の行にも2つ出す。地の文(表・チェックリスト・注記・コードを除く)は書き手が型の目安と比べる数、全体は上限 2500 の注意と同じ数え方。
     // 2500 は目標と読まれないよう「上限」と出し、全体の後ろに置く(地の文と並べて上限が地の文に掛かると読まれないように)
     const prose = v.spec?.doc?.trim() ? ` ${c.dim}地の文 ${docBodyProse(v.spec.doc)}字・全体 ${docProse(v.spec.doc)}字(上限 ${MAX_DOC_CHARS})${c.reset}` : ""
@@ -303,7 +344,7 @@ function assetsOf(f: string): Set<string> {
   const out = new Set<string>()
   try {
     const md = docFile(f)
-    if (existsSync(md)) for (const x of docImages(parseDoc(readFileSync(md, "utf8")))) out.add(resolve(dirname(md), x.path))
+    for (const page of [md, ...pageFiles(f).map((p) => p.file)]) if (existsSync(page)) for (const x of docImages(parseDoc(readFileSync(page, "utf8")))) out.add(resolve(dirname(page), x.path))
     if (f.endsWith(".json")) {
       const raw = JSON.parse(readFileSync(f, "utf8"))
       const comps = [...(raw?.components ?? []), ...(raw?.views ?? []).flatMap((v: { components?: unknown[] }) => v?.components ?? [])]
@@ -335,8 +376,9 @@ function serve(target: string | undefined, port: number): number | undefined {
       console.error(`${c.red}文書ではありません:${c.reset} ${target}。文書(.md)かデータ(.json)のファイルか、それらのあるフォルダを渡してください`)
       return 1
     }
-    // 同じ名前の .json があれば、それと組の文書として選ぶ
-    pick = dir.endsWith(".md") && existsSync(dir.replace(/\.md$/, ".json")) ? dir.replace(/\.md$/, ".json") : dir
+    // 同じ名前の .json があれば、それと組の文書として選ぶ。ページのファイルなら、そのページの文書を選ぶ
+    const main = pageOwner(dir) ?? dir
+    pick = main.endsWith(".md") && existsSync(main.replace(/\.md$/, ".json")) ? main.replace(/\.md$/, ".json") : main
     dir = dirname(dir)
   }
   /** 一覧に出す文書。ファイルを渡したときはその文書だけ(消すと空になる) */
@@ -424,9 +466,10 @@ function serve(target: string | undefined, port: number): number | undefined {
       })
     // 文書はフォルダの直下だけ
     if (dirname(changed) !== dir) return
-    // 文書(.md)を保存したときは、同じ名前の .json があればそのデータと一緒に読み直す
+    // 文書(.md)を保存したときは、同じ名前の .json があればそのデータと一緒に読み直す。ページ(<id>.<page>.md)はその文書を読み直す
     const name = basename(changed)
-    const spec = name.endsWith(".md") && existsSync(join(dir, name.replace(/\.md$/, ".json"))) ? name.replace(/\.md$/, ".json") : name
+    const owner = name.endsWith(".md") ? pageOwner(changed) : undefined
+    const spec = owner ? basename(owner) : name.endsWith(".md") && existsSync(join(dir, name.replace(/\.md$/, ".json"))) ? name.replace(/\.md$/, ".json") : name
     if (!isSpecFile(spec) || (pick && join(dir, spec) !== pick)) return
     later(spec, () => {
       reload(join(dir, spec))

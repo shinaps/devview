@@ -19,12 +19,13 @@ const SHRINK = "macOS なら sips -Z 1600 <画像> で長い辺を 1600px に縮
  * 文書の画像(文書の .md からの相対パス)を読み、data URI にして返す。HTML を1枚で完結させるため、外のファイルや URL は読ませない。
  * 誤りは書き出しを止めるエラーにする(画像の抜けた文書を人に見せない)。キーは文書に書いたパスのまま
  */
-export function embedImages(docFile: string, doc: string, errors: Validation["errors"]): Record<string, DocImage> {
+export function embedImages(docFile: string, pages: { doc: string; file?: string }[], errors: Validation["errors"]): Record<string, DocImage> {
   const out: Record<string, DocImage> = {}
   const dir = realpathSync(dirname(docFile))
   let total = 0
-  for (const x of docImages(parseDoc(doc))) {
-    const at = `文書 ${x.line} 行目`
+  // ページ(<id>.<page>.md)は最初のページと同じフォルダにあるので、どのページの画像も同じフォルダからの相対パスで読む。大きさの上限は全ページの合計(1枚の HTML に入る)
+  for (const { x, file } of pages.flatMap((p) => docImages(parseDoc(p.doc)).map((x) => ({ x, file: p.file })))) {
+    const at = file ? `${file} ${x.line} 行目` : `文書 ${x.line} 行目`
     // 説明・URL・外・形式の誤りは validate が出している
     if (imageProblem(x) || out[x.path]) continue
     const path = resolve(dir, x.path)
