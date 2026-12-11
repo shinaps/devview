@@ -3,7 +3,7 @@ import { isOurPlace, pushPlace, restorePlace, watchPlaces } from "./nav"
 import { findHeading, jumpToHeading } from "./doc"
 import { createContext, useCallback, useContext, useEffect, useEffectEvent, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react"
 import { loadSpec } from "./load"
-import { buildModel, pathToId, type Loaded } from "./model"
+import { buildModel, pathToId, type Loaded, type Model } from "./model"
 import type { Spec } from "@shinaps/devview-schema"
 
 /** 文書の中身と読み込み。更新されたときだけ変わる。 */
@@ -225,10 +225,21 @@ function UIProvider({ children }: { children: ReactNode }) {
  * 文書の中にその場で書いた構成図のように、データとは別の1枚の図を描くときに、その中だけデータを差し替える。
  * 部品はそのデータを読むので、図の部品に手を入れずに同じ描き方を使える
  */
+/**
+ * その場の構成図の中身。同じ spec なら、作り直した部品(開くたびに描く添付の図のモーダル・縮図の吹き出し)でも同じ中身を使う
+ * (中身が同じものなら、構成図はその配置の結果を使い回せる。ArchCanvas の layoutOnce)
+ */
+const scopedModels = new WeakMap<Spec, Model>()
+const scopedModel = (spec: Spec) => {
+  let m = scopedModels.get(spec)
+  if (!m) scopedModels.set(spec, (m = buildModel(spec)))
+  return m
+}
+
 export function ScopedSpec({ spec, children }: { spec: Spec; children: ReactNode }) {
   const outer = useSpecData()
   // 組み立てた中身は spec だけから決める(外の文脈が接続の切り替えなどで変わっても、新しい中身を作らない。作ると図の配置がやり直される)
-  const model = useMemo(() => buildModel(spec), [spec])
+  const model = useMemo(() => scopedModel(spec), [spec])
   const value = useMemo(() => ({ ...outer, model }), [outer, model])
   // 差し替えた図は文書のデータとは別の1枚なので、保存で変わった要素の強調は付けない
   return (

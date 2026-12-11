@@ -621,6 +621,32 @@ function Embed({ id }: { id: string }) {
 }
 
 /**
+ * スナップショットの図(view)を描くデータ。前の図を元に差だけを書いた図(base)は、元の図に差を重ねたテーブルにする。
+ * 文書のデータと図ごとに1つだけ作る(モーダルや縮図の吹き出しは開くたびに描き直すが、同じデータなら構成図の配置を使い回せるように。ArchCanvas の layoutOnce)
+ */
+const viewSpecs = new WeakMap<Spec, WeakMap<View, { tables: ReturnType<typeof viewTables>; scoped?: Spec }>>()
+function viewSpec(s: Spec, view: View) {
+  const byView = viewSpecs.get(s) ?? new WeakMap()
+  viewSpecs.set(s, byView)
+  const hit = byView.get(view)
+  if (hit) return hit
+  const tables = view.ids ? [] : viewTables(s, view)
+  let scoped: Spec | undefined
+  if (!view.ids) {
+    const comps = view.components ?? []
+    const own = new Set(comps.map((c) => c.id))
+    // ストアの名前とアイコンは、この図のコンポーネントになければデータのコンポーネントから引く
+    const components = [...comps, ...s.components.filter((c) => !own.has(c.id) && tables.some((t) => t.store === c.id))]
+    const zoneIds = new Set(view.zones?.map((z) => z.id))
+    const zones = [...(view.zones ?? []), ...s.zones.filter((z) => !zoneIds.has(z.id) && comps.some((c) => c.zone === z.id))]
+    scoped = { ...s, zones, components, connections: view.connections ?? [], data: { tables, buckets: [] } }
+  }
+  const out = { tables, scoped }
+  byView.set(view, out)
+  return out
+}
+
+/**
  * 段階に添付した図(view)の中身。モーダルと、```devview V-1 で文書に置いたときに描く。
  * ID の並びなら文書に置いたときと同じ部品で、スナップショットならその時点のテーブル(ER図)と構成(構成図)を、データとは別の1枚として描く。
  * テーブルは change・before をそのまま渡すので、変更前後の色は文書の ER図と同じになる
@@ -628,18 +654,7 @@ function Embed({ id }: { id: string }) {
 function ViewBody({ view }: { view: View }) {
   const { model } = useSpecData()
   const s = model.spec
-  // 前の図を元に差だけを書いた図(base)は、元の図に差を重ねたテーブルを描く
-  const tables = useMemo(() => (view.ids ? [] : viewTables(s, view)), [view, s])
-  const scoped = useMemo((): Spec | undefined => {
-    if (view.ids) return undefined
-    const comps = view.components ?? []
-    const own = new Set(comps.map((c) => c.id))
-    // ストアの名前とアイコンは、この図のコンポーネントになければデータのコンポーネントから引く
-    const components = [...comps, ...s.components.filter((c) => !own.has(c.id) && tables.some((t) => t.store === c.id))]
-    const zoneIds = new Set(view.zones?.map((z) => z.id))
-    const zones = [...(view.zones ?? []), ...s.zones.filter((z) => !zoneIds.has(z.id) && comps.some((c) => c.zone === z.id))]
-    return { ...s, zones, components, connections: view.connections ?? [], data: { tables, buckets: [] } }
-  }, [view, s, tables])
+  const { tables, scoped } = viewSpec(s, view)
   // 添付の図はその時点の1枚なので、文書の前に出た要素もチップにせず描く
   const plan = useMemo(() => planEmbed(model, NONE_DRAWN, view.ids ?? []), [model, view.ids])
   if (!scoped) return <Embeds ids={view.ids ?? []} plan={plan} />
