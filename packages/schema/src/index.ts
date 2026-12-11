@@ -1123,6 +1123,7 @@ export function specCodes(spec: Spec) {
  *   (囲みを入れるときは、外側を ```` のように長くする)
  * - ```gantt```・```journey```・```gitgraph``` : 時間とレーンの図(書き方と組み立ては lanes.ts)
  * - ```replies``` + 「状態 | 指摘した人 | 場所」の行・> の行の指摘・対応の文と差分を、--- の行で指摘ごとに区切る : レビューの指摘への対応
+ * - ```shot``` + 1行目に ![説明](パス)、続く「x y | 注釈」か「x y 幅 高さ | 注釈」の行 : 注釈の吹き出しを付けたスクリーンショット
  * 囲みの中身は、devview のブロックでは使わない。ほかの言語の囲みは、ふつうのコードとして出す
  */
 export type DocBlock =
@@ -1142,10 +1143,16 @@ export type DocBlock =
   | { type: "trace"; spans: Span[]; bad: number[]; line: number }
   | { type: "compare"; heads: string[]; sides: string[]; parts: DocBlock[][]; closedBy?: string; line: number }
   | { type: "replies"; items: ReplyItem[]; closedBy?: string; line: number }
+  | { type: "shot"; alt: string; path: string; notes: ShotNote[]; bad: number[]; line: number }
   | LaneBlock
   // 量の図(```pie・```sankey など。figures.ts)。書き間違いは読むときに issues に集める
   | { type: "figure"; figure: Figure; issues: FigureIssue[]; line: number }
 export type StateEdge = { from: string; to: string; label: string }
+/**
+ * スクリーンショットの注釈。x・y は指す所(画像の左上からの位置を、画像の幅・高さに対する % で)。w・h を書けば指す範囲(枠で囲む)。
+ * 位置を画素でなく % にするのは、書き手は画像を見て目で位置を読み、Retina の2倍の画像では画素と描く大きさが食い違うため
+ */
+export type ShotNote = { x: number; y: number; w?: number; h?: number; text: string; line: number }
 /**
  * レビューの指摘への対応の状態。直した(差分で見せる)・直さない(理由を書く)・別で対応(イシューなど行き先を書く)・答えた(質問への回答)。
  * 「直さない」と「別で対応」を分けるのは、別で対応はまだ残る仕事で、読み手が行き先を追うかどうかが違うため
@@ -1669,6 +1676,29 @@ function parseReplies(body: string[], base: number): ReplyItem[] {
   })
 }
 
+/** 注釈の行「x y | 注釈」「x y 幅 高さ | 注釈」。数は % で、% の字は付けても付けなくてもよい */
+const SHOT_NOTE = /^\s*(-?[\d.]+)%?\s+(-?[\d.]+)%?(?:\s+(-?[\d.]+)%?\s+(-?[\d.]+)%?)?\s*\|\s*(.*?)\s*$/
+
+/**
+ * ```shot の中身。最初の空でない行が画像(![説明](パス))、残りが注釈の行。読めない行は bad(文書の行番号)に集める。
+ * base は囲みの開きの行が文書の何行目か
+ */
+function parseShot(body: string[], base: number): { alt: string; path: string; notes: ShotNote[]; bad: number[] } {
+  const first = body.findIndex((l) => l.trim())
+  const image = first < 0 ? null : IMAGE_LINE.exec(body[first])
+  const notes: ShotNote[] = []
+  const bad: number[] = []
+  body.forEach((l, k) => {
+    if (k === first && image) return
+    if (!l.trim()) return
+    const m = SHOT_NOTE.exec(l)
+    if (!m) return bad.push(base + k + 1)
+    const [x, y, w, h] = [m[1], m[2], m[3], m[4]].map((v) => (v === undefined ? undefined : Number(v)))
+    notes.push({ x: x!, y: y!, ...(w !== undefined && h !== undefined ? { w, h } : {}), text: m[5], line: base + k + 1 })
+  })
+  return { alt: image?.[1].trim() ?? "", path: image?.[2].trim() ?? "", notes, bad }
+}
+
 /** base は、md が文書の何行目の後ろから始まるか(比較の左右のように、文書の一部を読むときの行の番号のずれ) */
 export function parseDoc(md: string, base = 0): DocBlock[] {
   const out: DocBlock[] = []
@@ -1737,7 +1767,8 @@ export function parseDoc(md: string, base = 0): DocBlock[] {
     } else if (lang === "replies") {
       const closedBy = FENCE.exec(lines[j] ?? "")?.[2] || undefined
       out.push({ type: "replies", line, items: parseReplies(body, line), ...(closedBy ? { closedBy } : {}) })
-    } else if ((LANE_TYPES as readonly string[]).includes(lang)) out.push(parseLane(lang, body, words, line)!)
+    } else if (lang === "shot") out.push({ type: "shot", line, ...parseShot(body, line) })
+    else if ((LANE_TYPES as readonly string[]).includes(lang)) out.push(parseLane(lang, body, words, line)!)
     else if (lang === "diff" && words[0]) {
       const m = /^(.+?)(?::(\d+))?$/.exec(words[0])!
       out.push({ type: "diff", code: { path: m[1], line: m[2] ? Number(m[2]) : undefined, diff: body.join("\n") }, line })
@@ -1795,7 +1826,11 @@ export function docImages(blocks: DocBlock[]): { alt: string; path: string; line
   return allBlocks(blocks).flatMap((b) =>
     b.type === "replies"
       ? b.items.flatMap((x) => (x.avatar ? [{ alt: x.who, path: x.avatar, line: x.line }] : []))
-      : b.type === "md"
+      : b.type === "shot"
+        ? b.path
+          ? [{ alt: b.alt, path: b.path, line: b.line + 1 }]
+          : []
+        : b.type === "md"
       ? [
           ...docLines(b).flatMap((l, k) => {
             const m = IMAGE_LINE.exec(l)
@@ -2741,6 +2776,20 @@ export function validate(raw: unknown): Validation {
         if (b.closedBy)
           need(false, at, `\`\`\`compare の中の \`\`\`${b.closedBy} の行で、比較が閉じています。中に囲みを置くときは、比較の外側を \`\`\`\`compare のように4つ以上の \` で囲み、閉じも同じ数にしてください`)
         else need(b.sides[1].trim() !== "", at, "```compare の中を --- の行で左右に分けてください")
+      }
+      if (b.type === "shot") {
+        need(!!b.path, at, "```shot の1行目に、注釈を付ける画像を ![説明](パス) で書いてください")
+        for (const l of b.bad) need(false, `文書 ${l} 行目`, "注釈の行は「x y | 注釈」か「x y 幅 高さ | 注釈」で書いてください。x・y は指す所の、画像の左上からの位置(画像の幅・高さに対する %)です")
+        for (const x of b.notes) {
+          const where = `文書 ${x.line} 行目`
+          const inside = (v: number) => v >= 0 && v <= 100
+          need(inside(x.x) && inside(x.y), where, `注釈の位置 ${x.x} ${x.y} が画像の外です。画像の左上を 0 0、右下を 100 100 とする % で書いてください`)
+          if (x.w !== undefined && x.h !== undefined)
+            need(x.w > 0 && x.h > 0 && x.x + x.w <= 100 && x.y + x.h <= 100, where, `注釈の範囲(${x.x} ${x.y} から幅 ${x.w} 高さ ${x.h})が画像からはみ出すか、大きさが 0 です。範囲は画像の中に収めてください`)
+          need(x.text !== "", where, "注釈の文を | の後ろに書いてください")
+        }
+        // 注釈のないスクリーンショットは、1行の ![説明](パス) で足りる(囲みにする理由がない)
+        if (b.path && !b.notes.length && !b.bad.length) warnings.push({ path: at, message: "```shot に注釈の行がありません。注釈を付けないなら、1行の ![説明](パス) で貼ってください" })
       }
       if (b.type === "replies") {
         if (b.closedBy)

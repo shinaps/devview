@@ -1,0 +1,218 @@
+import type { ShotNote } from "@shinaps/devview-schema"
+import { useLayoutEffect, useRef, useState } from "react"
+import { useSpecData } from "@/lib/store"
+import { cn } from "@/lib/utils"
+import { ExpandOverlay } from "./Expand"
+
+type Img = { src: string; w: number; h: number }
+type Box = { x0: number; y0: number; x1: number; y1: number }
+type Side = "right" | "left" | "below" | "above"
+/** 吹き出しの置き場所。anchor は口の先が指す所の、吹き出しの辺に沿った位置(吹き出しの左上から) */
+type Place = { x: number; y: number; side: Side; anchor: number }
+
+/** 吹き出しと指す所の間(口の長さ)。口の先がちょうど指す所に届く */
+const GAP = 10
+/** 口を吹き出しの角の丸みに掛けない */
+const CORNER = 10
+/** 吹き出しどうしの間 */
+const APART = 6
+/** 点を指す注釈の、ほかの吹き出しに隠させない範囲(指す所の周り) */
+const POINT = 8
+/** 画像の上・下に吹き出しを出せる広さ。出したぶんだけ図の上下を空ける */
+const EXT = 160
+
+/**
+ * 注釈の吹き出しを付けたスクリーンショット(```shot)。画面のどこに何があるか・何が変わったかを、画像の上の吹き出しで、指す所の隣に書く。
+ * 注釈を画像の下に箇条書きで並べると、読み手が文と画面の場所を目で突き合わせることになるため。
+ * 吹き出しは本文の文字の大きさのまま(画像と一緒に縮めると、列の幅で文字が読めない大きさになる)。画像は列の幅に収め、中央に置く。
+ * 吹き出しは、指す所の右・左・下・上のうち、本文の列の幅からはみ出さず、ほかの吹き出しにも、どの指す所にも重ならない所に置く。
+ * 画像の中身を隠す面積と、画像の上下にはみ出して図を高くする分の少ない所を選ぶ(横の余白に出せればそこ、出せなければ画像の上下)。
+ * どれか1つでも置けないとき(狭い列・注釈が多い画像)は、吹き出しをやめ、指す所に番号を付けて、注釈を番号つきで画像の下に並べる
+ * (一部だけ番号にすると、読み手が2つの読み方を行き来する)。
+ * 吹き出しの地は、ツールチップと同じ、ライトでもダークでも暗い面(tip)。どんな色のスクリーンショットの上でも文字が読める。影は付けない
+ */
+export function Shot({ alt, path, notes }: { alt: string; path: string; notes: ShotNote[] }) {
+  const img = useSpecData().model.images[path]
+  const [open, setOpen] = useState(false)
+  if (!img) return null
+  return (
+    <figure data-block="shot" data-shot className="mt-7 mb-4">
+      <ShotView alt={alt} img={img} notes={notes} onOpen={() => setOpen(true)} />
+      <figcaption className="mt-2 text-sm text-muted-foreground">{alt}</figcaption>
+      <ExpandOverlay label="スクリーンショット" open={open} onOpenChange={setOpen}>
+        <ShotView alt={alt} img={img} notes={notes} full />
+      </ExpandOverlay>
+    </figure>
+  )
+}
+
+/** full: 大きく見る画面。画像を描く大きさ(Retina の画像は半分の寸法)のまま置き、枠より大きければ送って見る */
+function ShotView({ alt, img, notes, full, onOpen }: { alt: string; img: Img; notes: ShotNote[]; full?: boolean; onOpen?: () => void }) {
+  const box = useRef<HTMLDivElement>(null)
+  const tips = useRef<(HTMLDivElement | null)[]>([])
+  const [width, setWidth] = useState(0)
+  // null: まだ測っていない。"list": 吹き出しを置けないので、番号と画像の下の一覧にする
+  const [placed, setPlaced] = useState<{ places: Place[]; top: number; bottom: number } | "list" | null>(null)
+  const places = placed && placed !== "list" ? placed.places : placed
+  const iw = full ? img.w : Math.min(img.w, width || img.w)
+  const ih = (img.h * iw) / img.w
+  const W = Math.max(width, iw)
+  const ix = (W - iw) / 2
+  // 指す所(本文の列の中の位置)。点は大きさ 0 の範囲
+  const targets: Box[] = notes.map((n) => {
+    const x0 = ix + (n.x / 100) * iw
+    const y0 = (n.y / 100) * ih
+    return n.w !== undefined && n.h !== undefined ? { x0, y0, x1: x0 + (n.w / 100) * iw, y1: y0 + (n.h / 100) * ih } : { x0, y0, x1: x0, y1: y0 }
+  })
+
+  useLayoutEffect(() => {
+    const el = box.current
+    if (!el) return
+    const ro = new ResizeObserver(() => setWidth(el.clientWidth))
+    ro.observe(el)
+    setWidth(el.clientWidth)
+    return () => ro.disconnect()
+  }, [])
+
+  // 吹き出しの大きさを測ってから置き場所を決める(文の長さで大きさが決まるので、描いてみないと分からない)
+  const key = `${W}:${ih}`
+  useLayoutEffect(() => {
+    if (!width) return
+    const sizes = tips.current.slice(0, notes.length).map((t) => ({ w: t?.offsetWidth ?? 0, h: t?.offsetHeight ?? 0 }))
+    setPlaced(placeAll(targets, sizes, { W, H: ih, image: { x0: ix, y0: 0, x1: ix + iw, y1: ih } }) ?? "list")
+    // targets は key(幅と高さ)と notes から決まる
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, notes])
+
+  const list = places === "list"
+  // 画像の上・下にはみ出した吹き出しの分だけ、図の上下を空ける(画像の上端を 0 とした置き場所を、空けた分だけ下げて描く)
+  const top = placed && placed !== "list" ? placed.top : 0
+  const bottom = placed && placed !== "list" ? placed.bottom : 0
+  return (
+    <div>
+      <div ref={box} data-shot-box={list ? "list" : places ? "bubbles" : undefined} className="relative" style={{ height: top + ih + bottom }}>
+        <button
+          type="button"
+          onClick={onOpen}
+          disabled={!onOpen}
+          aria-label={onOpen ? `${alt}を大きく見る` : undefined}
+          className={cn("absolute top-0 overflow-hidden rounded-lg border border-line-2", onOpen && "cursor-zoom-in focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring")}
+          style={{ left: ix, top, width: iw }}
+        >
+          <img src={img.src} alt={alt} width={img.w} height={img.h} decoding="async" className="block h-auto w-full" />
+        </button>
+        {notes.map((n, i) => {
+          const t = targets[i]
+          const p = places && !list ? places[i] : undefined
+          return (
+            <div key={i} className="contents">
+              {/* 範囲の注釈は、その範囲を枠で囲む。暗い線と明るい線を重ね、明るい画面でも暗い画面でも見える */}
+              {n.w !== undefined && (
+                <span
+                  aria-hidden
+                  data-shot-area
+                  className="pointer-events-none absolute rounded-sm border-2 border-tip outline-1 outline-tip-ink"
+                  style={{ left: t.x0 - 2, top: top + t.y0 - 2, width: t.x1 - t.x0 + 4, height: t.y1 - t.y0 + 4 }}
+                />
+              )}
+              {list && (
+                <span aria-hidden data-shot-mark className="pointer-events-none absolute flex size-6 items-center justify-center rounded-full bg-tip text-xs font-semibold text-tip-ink outline-1 outline-tip-ink" style={{ left: (t.x0 + t.x1) / 2 - 12, top: top + (t.y0 + t.y1) / 2 - 12 }}>
+                  {i + 1}
+                </span>
+              )}
+              {/* 一覧にしたときも吹き出しは隠して描いておく(列の幅が広がったら、測り直して吹き出しに戻す) */}
+              {(
+                <div
+                  ref={(el) => {
+                    tips.current[i] = el
+                  }}
+                  data-shot-note={i + 1}
+                  data-side={p?.side}
+                  className={cn("pointer-events-none absolute w-max rounded-lg bg-tip px-3 py-1.5 text-sm leading-normal text-tip-ink", (!p || list) && "invisible")}
+                  style={{ left: p?.x ?? 0, top: top + (p?.y ?? 0), maxWidth: Math.min(352, W * 0.45) }}
+                >
+                  <span data-shot-text>{n.text}</span>
+                  {p && !list && <Tail side={p.side} at={p.anchor} />}
+                </div>
+              )}
+            </div>
+          )
+        })}
+      </div>
+      {list && (
+        <ol data-shot-list className="mt-3 grid gap-1.5">
+          {notes.map((n, i) => (
+            <li key={i} className="grid grid-cols-[1.5rem_minmax(0,1fr)] items-baseline gap-x-2">
+              <span className="flex size-6 items-center justify-center self-start rounded-full bg-tip text-xs font-semibold text-tip-ink">{i + 1}</span>
+              <span>{n.text}</span>
+            </li>
+          ))}
+        </ol>
+      )}
+    </div>
+  )
+}
+
+/** 吹き出しの口。吹き出しと同じ地の色の、なめらかに尖る1つの形。at は吹き出しの辺に沿った口の先の位置 */
+function Tail({ side, at }: { side: Side; at: number }) {
+  const across = side === "right" || side === "left"
+  return (
+    <svg
+      aria-hidden
+      viewBox={across ? "0 0 10 16" : "0 0 16 10"}
+      className="absolute fill-tip"
+      style={
+        across
+          ? { width: GAP, height: 16, top: at - 8, [side === "right" ? "left" : "right"]: -GAP, transform: side === "left" ? "scaleX(-1)" : undefined }
+          : { width: 16, height: GAP, left: at - 8, [side === "below" ? "top" : "bottom"]: -GAP, transform: side === "above" ? "scaleY(-1)" : undefined }
+      }
+    >
+      {/* 右に置いた吹き出しの左の辺から左へ尖る形(横)と、下に置いた吹き出しの上の辺から上へ尖る形(縦) */}
+      <path d={across ? "M10 0C6 4 2 6.4.7 7.2c-.6.4-.6 1.2 0 1.6C2 9.6 6 12 10 16Z" : "M0 10C4 6 6.4 2 7.2.7c.4-.6 1.2-.6 1.6 0C9.6 2 12 6 16 10Z"} />
+    </svg>
+  )
+}
+
+const overlaps = (a: Box, b: Box, pad = 0) => a.x0 < b.x1 + pad && b.x0 < a.x1 + pad && a.y0 < b.y1 + pad && b.y0 < a.y1 + pad
+const area = (a: Box, b: Box) => Math.max(0, Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0)) * Math.max(0, Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0))
+const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v))
+
+/**
+ * 吹き出しを注釈の順に1つずつ置く。指す所の右・左・下・上のうち、幅 W の中に収まり、画像の上下には EXT までしかはみ出さず、口が角に掛からず、
+ * 置いた吹き出しにもどの指す所にも重ならない所を選ぶ。そのうち、画像に重なる面積と、画像の上下にはみ出す高さ × 吹き出しの幅の和が小さい所を先にする。
+ * 1つでも置けなければ undefined(番号と一覧にする)。top・bottom は、画像の上・下にはみ出した高さ(図の上下を空ける分)
+ */
+export function placeAll(targets: Box[], sizes: { w: number; h: number }[], { W, H, image }: { W: number; H: number; image: Box }): { places: Place[]; top: number; bottom: number } | undefined {
+  const keep = targets.map((t) => ({ x0: t.x0 - (t.x1 === t.x0 ? POINT : 0), y0: t.y0 - (t.y1 === t.y0 ? POINT : 0), x1: t.x1 + (t.x1 === t.x0 ? POINT : 0), y1: t.y1 + (t.y1 === t.y0 ? POINT : 0) }))
+  const placed: Box[] = []
+  const out: Place[] = []
+  for (let i = 0; i < targets.length; i++) {
+    const t = targets[i]
+    const { w, h } = sizes[i]
+    if (!w || !h) return undefined
+    const cx = (t.x0 + t.x1) / 2
+    const cy = (t.y0 + t.y1) / 2
+    const cands: (Place & { box: Box })[] = []
+    for (const side of ["right", "left", "below", "above"] as Side[]) {
+      const across = side === "right" || side === "left"
+      const x = side === "right" ? t.x1 + GAP : side === "left" ? t.x0 - GAP - w : clamp(cx - w / 2, 0, W - w)
+      // 横に置くときは、なるべく画像の高さの中に(はみ出させるのは、画像より背の高い吹き出しか、端の近くを指すときだけ)
+      const y = side === "below" ? t.y1 + GAP : side === "above" ? t.y0 - GAP - h : clamp(cy - h / 2, Math.min(0, cy - h + CORNER), Math.max(H - h, cy - CORNER))
+      const anchor = across ? cy - y : cx - x
+      const box = { x0: x, y0: y, x1: x + w, y1: y + h }
+      if (x < 0 || box.x1 > W || y < -EXT || box.y1 > H + EXT) continue
+      if (anchor < CORNER || anchor > (across ? h : w) - CORNER) continue
+      if (placed.some((b) => overlaps(b, box, APART)) || keep.some((k) => overlaps(k, box))) continue
+      cands.push({ x, y, side, anchor, box })
+    }
+    if (!cands.length) return undefined
+    // はみ出す高さは、今までに置いた吹き出しが空けた分を超える所だけ数える(一度空けた上下の余白は、ほかの吹き出しも使える)
+    const top = Math.max(0, ...placed.map((b) => -b.y0))
+    const bottom = Math.max(0, ...placed.map((b) => b.y1 - H))
+    const cost = (c: { box: Box }) => area(c.box, image) + (Math.max(0, -c.box.y0 - top) + Math.max(0, c.box.y1 - H - bottom)) * (c.box.x1 - c.box.x0)
+    const best = cands.reduce((a, b) => (cost(b) < cost(a) ? b : a))
+    placed.push(best.box)
+    out.push({ x: best.x, y: best.y, side: best.side, anchor: best.anchor })
+  }
+  return { places: out, top: Math.max(0, ...placed.map((b) => -b.y0)), bottom: Math.max(0, ...placed.map((b) => b.y1 - H)) }
+}

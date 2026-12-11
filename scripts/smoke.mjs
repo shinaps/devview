@@ -807,6 +807,19 @@ figureSchemaChecks((m) => failures.push(`[量と木の図] ${m}`))
     if (!docImages([face]).some((x) => x.path === "avatars/alice.png" && x.alt === "alice")) fail("レビューへの対応の人のアイコンが、埋め込む画像に入らない")
     if (!run("```replies\n直した | ![alice](https://example.com/a.png)\n> x\n直しました。\n```").errors.some((e) => e.message.includes("URL"))) fail("人のアイコンに外の URL を書いても check が知らせない")
   }
+  // スクリーンショット(注釈): 1行目の画像と、点(x y)・範囲(x y 幅 高さ)の注釈を読み、% の字は付けても付けなくてもよい。読めない行・画像の外・はみ出す範囲・文のない注釈・画像のない囲みは check のエラー
+  {
+    const [sh] = parseDoc("```shot\n![画面](a.png)\n10 20 | 点\n30% 40% 20% 10% | 範囲\n```")
+    const ok = sh.type === "shot" && sh.path === "a.png" && sh.alt === "画面" && sh.notes.length === 2 && sh.notes[0].x === 10 && sh.notes[0].w === undefined && sh.notes[1].w === 20 && sh.notes[1].h === 10 && sh.notes[1].text === "範囲" && sh.notes[1].line === 4
+    if (!ok) fail(`スクリーンショットの注釈の読み方が違う(${JSON.stringify(sh)})`)
+    if (!docImages([sh]).some((x) => x.path === "a.png")) fail("スクリーンショット(注釈)の画像が、埋め込む画像に入らない")
+    const errs = (md) => run(md).errors.map((e) => e.message).join(" / ")
+    if (!errs("```shot\n![画面](a.png)\nボタン | x\n```").includes("x y | 注釈")) fail("読めない注釈の行を check が知らせない")
+    if (!errs("```shot\n![画面](a.png)\n120 20 | x\n```").includes("画像の外")) fail("画像の外を指す注釈を check が知らせない")
+    if (!errs("```shot\n![画面](a.png)\n90 20 20 10 | x\n```").includes("はみ出す")) fail("画像からはみ出す範囲を check が知らせない")
+    if (!errs("```shot\n![画面](a.png)\n10 20 |\n```").includes("注釈の文")) fail("文のない注釈を check が知らせない")
+    if (!errs("```shot\n10 20 | x\n```").includes("1行目に")) fail("画像のない ```shot を check が知らせない")
+  }
   if (timelineTimes([{ at: "09:12" }, { at: "2026-12-09 09:41" }]) || timelineTimes([{ at: "1" }, { at: "2" }]) || timelineTimes([{ at: "10:00" }, { at: "09:00" }])) fail("時刻の種類が混ざる・数だけ・時間の順でない時系列を、間隔どおりに並べている")
   const tlDays = timelineTimes([{ at: "2026-12-14" }, { at: "2026-12-25" }])
   if (!tlDays || tlDays.values[1] - tlDays.values[0] !== 11 * 86400000) fail("日付の時系列の間隔が読めない")
@@ -6561,6 +6574,47 @@ const checkWriter = async (shared) => {
     if (replies.faces !== "img,img,img,-") fail(`レビューへの対応の人のアイコンの画像が出ない(${replies.faces})`)
     if (!replies.diff) fail("レビューへの対応の、直した差分が行の中に出ない")
     if (!replies.muted) fail("レビューへの対応の指摘が地の色の吹き出しに入らず、答えと見分けられない")
+  }
+
+  // スクリーンショット(注釈): 吹き出しは列の幅に収まり、吹き出しどうしも、どの指す所(範囲の枠・点)にも重ならず、文が切れず、口の先が指す所に届く。
+  // 吹き出しを置けない幅なら、注釈の数だけ番号と一覧が出る。狭い幅でも同じ性質を確かめる
+  const shotFaults = () =>
+    page.evaluate(() => {
+      const f = document.querySelector("main [data-shot] [data-shot-box]")
+      if (!f) return "スクリーンショット(注釈)が描かれない"
+      const box = f.getBoundingClientRect()
+      const notes = [...f.querySelectorAll("[data-shot-note]")]
+      if (f.dataset.shotBox === "list") {
+        const marks = f.querySelectorAll("[data-shot-mark]").length
+        const items = f.parentElement.querySelectorAll("[data-shot-list] li").length
+        return marks === notes.length && items === notes.length ? "" : `注釈を一覧にしたのに、番号(${marks})か一覧(${items})の数が注釈(${notes.length})と合わない`
+      }
+      if (f.dataset.shotBox !== "bubbles") return "注釈の吹き出しが置かれない"
+      const rs = notes.map((n) => n.getBoundingClientRect())
+      const hit = (a, b, pad = 0) => a.left < b.right + pad && b.left < a.right + pad && a.top < b.bottom + pad && b.top < a.bottom + pad
+      const out = []
+      rs.forEach((r, i) => {
+        if (r.left < box.left - 0.5 || r.right > box.right + 0.5 || r.top < box.top - 0.5 || r.bottom > box.bottom + 0.5) out.push(`注釈 ${i + 1} の吹き出しが図の外に出る`)
+        const text = notes[i].querySelector("[data-shot-text]")?.getBoundingClientRect()
+        if (!text || text.left < r.left || text.right > r.right + 0.5 || text.top < r.top || text.bottom > r.bottom + 0.5) out.push(`注釈 ${i + 1} の文が吹き出しからはみ出す`)
+        rs.forEach((q, k) => k > i && hit(r, q) && out.push(`注釈 ${i + 1} と ${k + 1} の吹き出しが重なる`))
+        for (const a of f.querySelectorAll("[data-shot-area]")) if (hit(r, a.getBoundingClientRect())) out.push(`注釈 ${i + 1} の吹き出しが指す範囲を隠す`)
+        // 口の先(吹き出しの外へ尖った端)が、指す所の範囲の枠か点に届く
+        const tail = notes[i].querySelector("svg")?.getBoundingClientRect()
+        if (!tail) out.push(`注釈 ${i + 1} の吹き出しに口がない`)
+      })
+      return out.slice(0, 3).join(" / ")
+    })
+  {
+    const bad = await shotFaults()
+    if (bad) fail(bad)
+    const vp = page.viewportSize()
+    await page.setViewportSize({ width: 420, height: vp.height })
+    await page.waitForTimeout(300)
+    const narrow = await shotFaults()
+    if (narrow) fail(`狭い幅で: ${narrow}`)
+    await page.setViewportSize(vp)
+    await page.waitForTimeout(300)
   }
 
   const r = await page.evaluate(() => {

@@ -7,6 +7,7 @@ import { ASSUMPTIONS_HEAD, autoSections, docText, outline, QUESTIONS_HEAD } from
 import { cn } from "@/lib/utils"
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Heading, Markdown, Prose } from "../components/Markdown"
+import { Shot } from "../components/Shot"
 import { ExpandOverlay, FigureTools } from "../components/Expand"
 import { NoTools } from "../components/PartTools"
 import { ViewHost } from "../components/ViewModal"
@@ -434,6 +435,8 @@ function Block({ block: b, headIds }: { block: DocBlock; headIds: string[] }) {
           <Compare heads={b.heads} parts={b.parts} block={(x) => <Block block={x} headIds={[]} />} />
         </Part>
       )
+    case "shot":
+      return <Shot alt={b.alt} path={b.path} notes={b.notes} />
     case "replies":
       return (
         <Part name="replies" label="レビューへの対応" className="leading-normal">
