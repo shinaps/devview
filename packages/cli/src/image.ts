@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs"
-import { homedir } from "node:os"
+import { homedir, tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 
@@ -9,13 +9,49 @@ import { fileURLToPath, pathToFileURL } from "node:url"
  * 作り方を CLI 用に別に持たないのは、画面で保存した画像と CLI で書き出した画像を同じにするため(WebP への変換もブラウザの中で行うので、CLI に画像の依存を足さない)。
  * -o に .png を書いたときは PNG にする(貼る先が WebP を受けないとき)
  */
-export type ImageOpts = { target?: string; out?: string; all: boolean; page: boolean; section?: string; dark: boolean; orient: Orient; log: (s: string) => void; warn: (s: string) => void }
+export type ImageOpts = {
+  target?: string
+  out?: string
+  all: boolean
+  page: boolean
+  section?: string
+  dark: boolean
+  orient: Orient
+  /** 書き出さずに、画像にできる図の一覧を出す(listed に渡す) */
+  list?: boolean
+  /** 形式。-o の拡張子と同じ意味で、呼び手(index.ts)が食い違いを確かめてから渡す。なければ -o の拡張子から(既定 WebP) */
+  format?: ImageFormat
+  /** ページの題(ページの名前 → 題。最初のページは "")。ページの画像の代替テキストにする */
+  pageTitles?: Record<string, string>
+  log: (s: string) => void
+  warn: (s: string) => void
+  /** 書いたファイルごとに呼ぶ(--json で、貼り先のアップロードにそのまま渡せる値を出すため) */
+  wrote?: (w: Written) => void
+  /** --list の結果を渡す */
+  listed?: (parts: Listed[]) => void
+}
+export type ImageFormat = "webp" | "png"
+export const isFormat = (s: string): s is ImageFormat => s === "webp" || s === "png"
+/** 書いたファイル。path は絶対パス、bytes は書いた大きさ、contentType はブラウザが実際に作った形式、alt は貼るときの代替テキスト(図の題か見出し) */
+export type Written = { path: string; bytes: number; contentType: string; width: number; height: number; title: string; alt: string; name: string }
+/** 画像にできる図。target は渡し直すとその図だけに当たる指定(当たる指定がなければ null で、--all でだけ書き出せる)。file は既定の書き先 */
+export type Listed = { name: string; target: string | null; ids: string[]; title: string; heading: string; page: string; item: string; file: string }
+/** --list の文の形(1行に1つの図。頭が渡し直す指定) */
+export const listLines = (listed: Listed[]) =>
+  listed.length
+    ? listed.map((l) => `${l.target ?? "(--all でだけ書き出せる)"}  ${[l.title && `題 ${l.title}`, l.heading && `見出し ${l.heading}`, l.page && `ページ ${l.page}`, l.item && `項目 ${l.item}`].filter(Boolean).join("・")}  → ${l.file}`).join("\n")
+    : "この文書には画像にできる図がありません。"
+/**
+ * -o を省いたときの書き先。エージェントが続けてアップロードに使う一時の置き場で、文書のフォルダやリポジトリを汚さない(貼った後に残っても OS が片付ける)。
+ * 文書ごとに分けるのは、同じ図の名前(<id>-<題>)が別の文書と重ならないようにするため
+ */
+export const defaultDir = (doc: string) => join(tmpdir(), "devview-images", doc)
 
 /** ビューアの window.__devviewCapture が返す画像。data は base64、type は作れた形式 */
 type Encoded = { name: string; data: string; type: string; w: number; h: number }
 const extOf = (type: string) => (type === "image/webp" ? ".webp" : ".png")
-/** -o の拡張子が .png なら PNG、ほかは WebP */
-const typeOf = (out?: string) => (out && /\.png$/i.test(out) ? "png" : "webp")
+/** -o の拡張子が .png なら PNG、.webp なら WebP、ほかは決めない */
+export const formatOf = (out?: string): ImageFormat | undefined => (out && /\.png$/i.test(out) ? "png" : out && /\.webp$/i.test(out) ? "webp" : undefined)
 
 /** 書き出す先のファイルを書く。フォルダを指す・途中にファイルがあるなど書けないときは、直し方を出して false */
 export function writeOut(dest: string, data: string | Buffer, warn: (s: string) => void, ext = ".html"): boolean {
@@ -67,7 +103,8 @@ export const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "../../..")
  */
 export async function image(html: string, doc: string, pages: string[], o: ImageOpts): Promise<number> {
   // 書き出す先の誤りは、Chrome を開いて描く前に知らせる
-  const dir = o.all && !o.page ? resolve(o.out ?? `${doc}-images`) : undefined
+  const base = defaultDir(doc)
+  const dir = o.all && !o.page && !o.list ? (o.out ? resolve(o.out) : base) : undefined
   if (dir && existsSync(dir) && !statSync(dir).isDirectory()) {
     o.warn(`書き出す先 ${dir} はファイルです。--all の -o には図を入れるフォルダを指定してください`)
     return 1
@@ -109,15 +146,24 @@ export async function image(html: string, doc: string, pages: string[], o: Image
       if ((shown ?? "") !== id) throw new Error(`ページ ${id} を開けません`)
       opened = id
     }
-    const type = typeOf(o.out)
-    /** 画像を書く。何枚かに分かれたときは、-o の名前(なければ 1枚目の名前)に -01・-02… を付けて同じフォルダに並べる */
-    const writeAll = (imgs: Encoded[], first: string) => {
+    const type = o.format ?? formatOf(o.out) ?? "webp"
+    /** -o を省いたときの書き先(既定の名前) */
+    const outPath = (name: string) => (o.out ? resolve(o.out) : join(base, name))
+    /** 1つのファイルを書き、書けたら知らせる。題と代替テキストは貼るときに使う */
+    const put = (dest: string, img: Encoded, title: string) => {
+      const buf = Buffer.from(img.data, "base64")
+      if (!writeOut(dest, buf, o.warn, extOf(img.type))) return false
+      if (o.wrote) o.wrote({ path: dest, bytes: buf.length, contentType: img.type, width: img.w, height: img.h, title, alt: title || img.name, name: img.name })
+      else o.log(`${dest} (${img.w}×${img.h})`)
+      return true
+    }
+    /** 画像を書く。何枚かに分かれたときは、-o の名前(なければ 1枚目の名前)に -01・-02… を付けて同じフォルダに並べる(題に (1/3) などを付ける) */
+    const writeAll = (imgs: Encoded[], first: string, title: string) => {
       const stem = first.replace(/\.(webp|png)$/i, "")
       let ok = true
       for (const [k, img] of imgs.entries()) {
         const dest = imgs.length > 1 ? `${stem}-${String(k + 1).padStart(2, "0")}${extOf(img.type)}` : first
-        if (!writeOut(dest, Buffer.from(img.data, "base64"), o.warn, extOf(img.type))) ok = false
-        else o.log(`${dest} (${img.w}×${img.h})`)
+        if (!put(dest, img, imgs.length > 1 ? `${title}(${k + 1}/${imgs.length})` : title)) ok = false
       }
       return ok ? 0 : 1
     }
@@ -130,7 +176,7 @@ export async function image(html: string, doc: string, pages: string[], o: Image
         if (imgs) {
           // 区切ったときの名前は <名前>-01 なので、頭の名前は区切りの番号を外したもの
           const name = imgs.length > 1 ? imgs[0].name.replace(/-01$/, "") : imgs[0].name
-          return writeAll(imgs, resolve(o.out ?? `${name}${extOf(imgs[0].type)}`))
+          return writeAll(imgs, outPath(`${name}${extOf(imgs[0].type)}`), o.section.trim().replace(/^#+\s*/, ""))
         }
         heads.push(...((await page.evaluate(`window.__devviewCapture.sections()`)) as string[]))
       }
@@ -139,10 +185,10 @@ export async function image(html: string, doc: string, pages: string[], o: Image
     }
     if (o.page) {
       // ページ全体(--page <ページ> ならそのページ)。長くて何枚かに分かれたときは、-o の名前に -01・-02… を付けて同じフォルダに並べる
-      const at = o.target ?? ""
-      await open(at)
+      const pg = o.target ?? ""
+      await open(pg)
       const imgs = (await page.evaluate(`window.__devviewCapture.page("${type}")`)) as Encoded[]
-      return writeAll(imgs, resolve(o.out ?? `${doc}${at ? `.${at}` : ""}${extOf(imgs[0].type)}`))
+      return writeAll(imgs, outPath(`${doc}${pg ? `.${pg}` : ""}${extOf(imgs[0].type)}`), o.pageTitles?.[pg] ?? "")
     }
     // 図を集める。ページごとに、そのページを開いて集める(図は描いた画面から探すので、続きのページの図はそのページを開かないと見つからない)。
     // 選んで見る部品(```select)は選んだ項目しか描かないので、一番外の select の項目を1つずつ選び、その項目の中の図も集める
@@ -172,7 +218,16 @@ export async function image(html: string, doc: string, pages: string[], o: Image
           if (item === n - 1) await choose(undefined, [sel, 0])
         }
       // 要素の ID がそのまま当たる図(いちばん先に選ぶ当たり方)が見つかったら、残りのページは開かない
-      if (!o.all && parts.some(({ p }) => p.ids.includes(o.target!.trim()))) break
+      if (!o.all && !o.list && parts.some(({ p }) => p.ids.includes(o.target!.trim()))) break
+    }
+    if (o.list) {
+      const listed = parts.map(({ p, page: pg }) => {
+        const self = parts.findIndex((x) => x.p === p)
+        const target = [...p.ids, p.title, p.heading, p.item].find((t) => t && find(parts, t) === self) ?? null
+        return { name: p.name, target, ids: p.ids, title: p.title, heading: p.heading, page: pg, item: p.item, file: join(base, `${p.name}.${type}`) }
+      })
+      o.listed?.(listed)
+      return 0
     }
     if (!parts.length) {
       o.warn("この文書には画像にできる図がありません。")
@@ -181,12 +236,11 @@ export async function image(html: string, doc: string, pages: string[], o: Image
     const picks = o.all
       ? parts
       : (() => {
-          const t = o.target!.trim()
-          const i = [(p: Part) => p.ids.includes(t), (p: Part) => p.title === t, (p: Part) => p.heading === t, (p: Part) => p.item === t, (p: Part) => p.title.includes(t), (p: Part) => p.heading.includes(t), (p: Part) => !!p.item && p.item.includes(t)].map((f) => parts.findIndex((x) => f(x.p))).find((x) => x >= 0)
+          const i = find(parts, o.target!)
           return i === undefined ? [] : [parts[i]]
         })()
     if (!picks.length) {
-      o.warn(`「${o.target}」に当たる図がありません。要素の ID か、図の題か、図の前の見出しの文字か、選んで見る部品の項目の名前を指定してください。画像にできる図:\n${parts.map(({ p }) => `  ${[p.ids.length ? `ID ${p.ids.join(" ")}` : "", p.title ? `題 ${p.title}` : "", !p.ids.length && p.heading ? `見出し ${p.heading}` : "", p.item ? `項目 ${p.item}` : ""].filter(Boolean).join("・") || "(ID も題も見出しもない。--all で書き出す)"}  → ${p.name}.webp`).join("\n")}`)
+      o.warn(`「${o.target}」に当たる図がありません。要素の ID か、図の題か、図の前の見出しの文字か、選んで見る部品の項目の名前を指定してください。画像にできる図:\n${parts.map(({ p }) => `  ${[p.ids.length ? `ID ${p.ids.join(" ")}` : "", p.title ? `題 ${p.title}` : "", !p.ids.length && p.heading ? `見出し ${p.heading}` : "", p.item ? `項目 ${p.item}` : ""].filter(Boolean).join("・") || "(ID も題も見出しもない。--all で書き出す)"}  → ${p.name}.${type}`).join("\n")}\n(devview image <文書> --list --json で、渡し直すとその図だけに当たる指定 target と一緒に出せる)`)
       return 1
     }
     // --all は1枚の失敗で止めず、全部を試してから書き出せなかった図をまとめて出す
@@ -202,16 +256,13 @@ export async function image(html: string, doc: string, pages: string[], o: Image
         await choose(at, shown)
         shown = at
       }
-      const img = await (page.evaluate(`window.__devviewCapture.image(${i}, "${o.orient}", "${dir ? "webp" : type}")`) as Promise<Encoded>).catch((e: Error) => {
+      const img = await (page.evaluate(`window.__devviewCapture.image(${i}, "${o.orient}", "${type}")`) as Promise<Encoded>).catch((e: Error) => {
         o.warn(`${p.name}: ${e.message.split("\n")[0]}`)
         return undefined
       })
-      const dest = img && (dir ? join(dir, `${p.name}${extOf(img.type)}`) : resolve(o.out ?? `${p.name}${extOf(img.type)}`))
-      if (!img || !dest || !writeOut(dest, Buffer.from(img.data, "base64"), o.warn, extOf(img.type))) {
-        failed.push(p.name)
-        continue
-      }
-      o.log(`${dest} (${img.w}×${img.h})`)
+      const dest = img && (dir ? join(dir, `${p.name}${extOf(img.type)}`) : outPath(`${p.name}${extOf(img.type)}`))
+      // 名前は重なりを避けた p.name(ビューアの名前は同じ題の図で重なる)
+      if (!img || !dest || !put(dest, { ...img, name: p.name }, p.title || p.heading || p.item)) failed.push(p.name)
     }
     if (failed.length && o.all) o.warn(`書き出せなかった図(${failed.length} / ${picks.length}): ${failed.join(" ")}`)
     return failed.length ? 1 : 0
@@ -224,3 +275,8 @@ export async function image(html: string, doc: string, pages: string[], o: Image
 type Part = { name: string; ids: string[]; title: string; heading: string; item: string; width: number; pick: string }
 /** 集めた図。i は図を描けるページ(page)と選び方(at。なければ最初の項目のまま)での、list() の番号 */
 type Found = { p: Part; i: number; page: string; at?: [number, number] }
+/** 指定に当たる図の番号。ID → 題 → 見出し → 項目 → それぞれの部分一致の順に照らし、最初に当たったもの */
+const find = (parts: Found[], target: string) => {
+  const t = target.trim()
+  return [(p: Part) => p.ids.includes(t), (p: Part) => p.title === t, (p: Part) => p.heading === t, (p: Part) => p.item === t, (p: Part) => p.title.includes(t), (p: Part) => p.heading.includes(t), (p: Part) => !!p.item && p.item.includes(t)].map((f) => parts.findIndex((x) => f(x.p))).find((x) => x >= 0)
+}
