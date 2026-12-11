@@ -89,6 +89,7 @@ export function partsOf(mdFile) {
       case "chart": add(b.chart.waterfall ? "増減グラフ" : "時系列グラフ"); break
       case "trace": add("トレース"); break
       case "compare": add("前後の比較"); break
+      case "select": add("選んで見る"); break
       case "figure": add(FIGURE[b.figure.kind]); break
       default: add(LANE[b.type] ?? b.type)
     }

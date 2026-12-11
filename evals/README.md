@@ -125,24 +125,24 @@ node --import tsx evals/collect.mjs "$RUN" --json # 詳しく(部品ごとの数
 
 | 名前 | 文書での書き方 | カタログの表現の名前 |
 |---|---|---|
-| 構成図 | `devview components`・部品やゾーンの ID・インラインの構成図 | 構成図(とその変わり種) |
-| 手順図 | `devview F-n`(ストーリーとフロー。`US-n`・`devview stories` もここに数える) | 手順図・ストーリー(とその変わり種) |
+| 構成図 | `devview components`・部品やゾーンの ID・インラインの構成図 | 構成図(書けることも含む) |
+| 手順図 | `devview F-n`(ストーリーとフロー。`US-n`・`devview stories` もここに数える) | 手順図・ストーリー(書けることも含む) |
 | 段階の図 | データの `views[]`(`V-n`)。表の `[[V-1]]`・手順や部品の `attach` | 段階の図 |
 | 状態遷移図 | `states` | 状態遷移図 |
-| ER図・テーブル | `devview tables`・テーブル名・`devview data` | ER図・テーブル(とその変わり種) |
+| ER図・テーブル | `devview tables`・テーブル名・`devview data` | ER図・テーブル(書けることも含む) |
 | クラス図 | `models` の ID | クラス図 |
-| API | `devview E-n`(`method` が `event` 以外)・`devview api` | API(とその変わり種) |
-| イベント | `devview E-n`(`method: event`) | イベント |
+| API | `devview E-n`(`method` が `event` 以外)・`devview api` | API(書けることも含む) |
+| イベント | `devview E-n`(`method: event`) | API(書けること: イベント) |
 | 差分 | `diff path:line` | 差分 |
 | 影響のカード | `devview I-n`・`devview impacts` | 影響のカード |
 | レビューの注目点 | `devview R-n` | レビューの注目点 |
 | レビューの結果 | `devview review` | 種類ごとの一覧(`devview review`) |
 | 判断 | `devview D-n`・`devview decisions` | 判断 |
-| 未決事項 | `devview Q-n`・`devview questions` | 未決事項・案の比較 |
+| 未決事項 | `devview Q-n`・`devview questions` | 未決事項(書けること: 案の比較) |
 | 前提 | `devview assumptions`(データの `assumptions` があれば文書の終わりに出る) | 前提 |
-| 時系列グラフ | `chart`・`chart stacked` | 折れ線グラフ・積み上げグラフ |
+| 時系列グラフ | `chart`・`chart stacked` | グラフ(折れ線・積み上げ) |
 | 指標のカード | `stats` | 指標のカード |
-| 増減グラフ | `chart waterfall` | 増減グラフ |
+| 増減グラフ | `chart waterfall` | グラフ(増減) |
 | 円グラフ | `pie`・`pie donut` | 円グラフ |
 | サンキー | `sankey` | サンキー |
 | トレース | `trace` | トレース |
@@ -151,8 +151,9 @@ node --import tsx evals/collect.mjs "$RUN" --json # 詳しく(部品ごとの数
 | ブランチ図 | `gitgraph` | ブランチ図 |
 | 象限図 | `quadrant` | 象限図 |
 | ユーザージャーニー | `journey` | ユーザージャーニー |
-| 表 | Markdown の表 | 比較表・段階表・対策表・○×表・内訳表 |
+| 表 | Markdown の表 | 表(比較表・段階表・対策表・○×表・内訳表) |
 | 前後の比較 | `compare` | 前後の比較 |
+| 選んで見る | `select`(中の部品はそれぞれの名前でも数える) | 選んで見る |
 | チェックリスト | `- [ ]` | チェックリスト |
 | ファイルツリー | `tree` | ファイルツリー |
 | 注記 | `> [!IMPORTANT]` など | 注記 |
