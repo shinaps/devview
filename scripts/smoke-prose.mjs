@@ -53,6 +53,12 @@ export function proseFigureChecks(root, fail) {
   ]
   for (const f of files)
     for (const x of proseFigures(empty, [parseDoc(readFileSync(join(root, f), "utf8"))])) fail(`見本の ${f} ${x.line} 行目に「図で見せるべきことを文で書いた」注意(${x.kind})が出る`)
+  // 決まりや事実を並べた箇条書き(評価のケースの材料)は数の比べではない。単位がばらばらで、同じ単位の数は1つの項目の内訳に固まる
+  for (const f of ["08-search-latency/context/es-popular-note.md", "10-security-review/context/cs-operations.md", "11-api-v2-breaking/context/deprecation-policy.md", "20-alert-design/context/slo-draft.md"])
+    for (const x of proseFigures(empty, [parseDoc(readFileSync(join(root, "evals/cases", f), "utf8"))]))
+      if (x.kind === "numbers") fail(`決まりや事実を並べた evals/cases/${f} ${x.line} 行目に数の比べの注意が出る`)
+  // 同じ単位の数が1つの項目に固まった内訳は、項目を並べた比べではない(同じ項目の同じ単位は1つに数える)
+  quiet("1つの項目に固まった同じ単位の内訳", "# x\n\n- CS は 42 人。うち在宅が 15 人、個人の PC が 6 人、委託が 8 人\n- 1 日 平均 60 件、月末に 1 回 200 件\n- 手配に 1 か月\n\n[[F-1]]")
 
   // 長い表のセル・チェックリストの項目(1行に文を詰め込むと変な所で折り返される)。長い文・2文で長いもの・長い項目に出し、列の名前を添える
   const cells = (doc) => validate({ feature, doc }).warnings.filter((w) => w.message.includes("長い文です"))

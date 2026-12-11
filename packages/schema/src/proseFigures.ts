@@ -60,14 +60,15 @@ const ORDER = /まず|最初に|次に|その次|その後|そのあと|続い�
 /** 数と単位の組(日付・時刻・版は単位がないので数えない)。長い単位(人日・件/秒)を短い単位(人・件)より先に置く(先に書いた方が当たるので、逆だと 5 人日 が 人 に数えられる) */
 const QTY = /(?<![\d.,/:#vV-])\d[\d,]*(?:\.\d+)?\s*(%|％|ms|秒|s(?![a-z])|分|min|時間|件\/秒|件|万件|行|万行|円|千円|万円|億円|人日|人|回|倍|KB|MB|GB|TB|rps|req\/s|台|個|日|週|か月|ヶ月|ドル|\$)/g
 /**
- * 並んだ数の個数と、いちばん多い単位の個数。比べる数は同じ単位で並ぶ(「p95 は 820ms・340ms・290ms」)。
- * 単位のばらばらな数(「告知から 6か月、予行は 15分を週 1回」)は決まりの説明で、グラフにしても読みやすくならない
+ * 並んだ数の個数(all)と、いちばん多くの項目に出る単位の、その項目の数(same)。items は箇条書きなら1項目ずつ、段落なら1文ずつ。
+ * 比べる数は、同じ単位の数が別々の項目に1つずつ並ぶ(「- 案A は 820ms」「- 案B は 340ms」)。同じ項目の中で同じ単位が重なっても1つに数える
+ * (「CS は 42 人。うち在宅が 15 人、個人の PC が 6 人」は1つの事実の内訳で、項目を並べた比べではない)
  */
-function quantities(plain: string): { all: number; same: number } {
-  const units = [...plain.matchAll(QTY)].map((m) => m[1].replace("％", "%"))
+function quantities(items: string[]): { all: number; same: number } {
+  const per = items.map((s) => [...stripInlineCode(s, "x").matchAll(QTY)].map((m) => m[1].replace("％", "%")))
   const count = new Map<string, number>()
-  for (const x of units) count.set(x, (count.get(x) ?? 0) + 1)
-  return { all: units.length, same: Math.max(0, ...count.values()) }
+  for (const units of per) for (const x of new Set(units)) count.set(x, (count.get(x) ?? 0) + 1)
+  return { all: per.flat().length, same: Math.max(0, ...count.values()) }
 }
 /** コンポーネントどうしのつながりを言う動詞(呼ぶ・送る・書く・読む・返す・受ける・流す・発行・購読・保存・転送) */
 const RELATION = /呼(?:ぶ|び|ん)|送(?:る|り|っ)|書(?:く|き|い)|読(?:む|み|ん)|返(?:す|し)|受け(?:る|取|て)|流(?:す|し)|発行|購読|保存|転送|問い合わせ|渡(?:す|し)|投げ|叩/
@@ -92,7 +93,9 @@ const acts = (s: string) => STEP_HEAD.test(s.trim()) || (RELATION.test(s) && ent
  * - 矢印は1文で4段(見本の最大は3段。前後の値・改名は2段)
  * - 順を言う語は1つのまとまりに4つ(見本の最大は2つ。「まず…次に…」は短い説明に普通に出る)
  * - 番号付きの箇条書きで、コンポーネントの名前が主語か呼ぶ先の段が4つ(見本には2つ以上の所がない)
- * - 数と単位の組は1つのまとまりに6つで、同じ単位が3つ(見本の最大は4つ。結論の決め手の前後と目標までは普通に出る)
+ * - 数と単位の組は1つのまとまりに6つで、同じ単位が別々の項目に3つ、かつその項目の数が全部の数の半分以上(見本の最大は4つ。結論の決め手の前後と目標までは普通に出る)。
+ *   決まりや事実を並べた箇条書き(廃止の決まりの「6 か月・1 日に 15 分・週 1 回」、運用の事実の「42 人・1 日 60 件・1 回 200〜800 件」)は、
+ *   単位がばらばらで、同じ単位の数も同じ項目に固まるので、比べる単位が数の半分に届かない(evals の 08・10・11・20 の context)
  * - 構成のつながりの項目は1つの箇条書きに4つ(見本の最大は1つ)
  */
 const MIN_CHAIN = 4
@@ -113,8 +116,8 @@ function judge(u: Unit): Kind | undefined {
     // コンポーネントどうしのやりとり(名前とつながりの動詞のある段が2つ以上)は手順図、そうでない手順(人が順にする作業・移行の段階)はチェックリスト。
     // 手引きの手順図は「実行時のコンポーネントどうしのやりとり」に限るので、人の作業を手順図に寄せない
     return u.items.flatMap((s) => s.split(ARROW)).filter((s) => RELATION.test(s) && entities(s).size >= 1).length >= 2 ? "flow" : "steps"
-  const q = quantities(plain)
-  if (q.all >= MIN_QTY && q.same >= MIN_SAME_UNIT && q.all * 100 >= plain.length * QTY_PER_100) return "numbers"
+  const q = quantities(u.items)
+  if (q.all >= MIN_QTY && q.same >= MIN_SAME_UNIT && 2 * q.same >= q.all && q.all * 100 >= plain.length * QTY_PER_100) return "numbers"
   // 構成のつながりは箇条書きだけを見る。段落の文は書き方の説明(「`path` に書く」)にも同じ動詞と英字の名前が並び、見分けられない
   if (u.type === "list" && u.items.filter(relates).length >= MIN_RELATION) return "structure"
 }

@@ -1,5 +1,5 @@
 import { findHeading } from "./doc"
-import { COLUMN_REM, REM, wideCap } from "./measure"
+import { COLUMN_REM, imageWidth, REM, wideCap } from "./measure"
 import { chooseItem } from "./select"
 import { tableLayout, type TableCol } from "./tableWidths"
 
@@ -11,7 +11,9 @@ import { tableLayout, type TableCol } from "./tableWidths"
  *   描き直した図はその状態を持たない
  * - 拡大・移動できる図(data-capture-box を持つ部品)は、本文の縮図と同じく、16:10 の枠(WIDE)にいちばん大きく入る配置で描く(lib/fit の landscape)。
  *   PR やスライドに貼って読める形にする。orient で縦・横に決めたときは、大きく見る画面でその向きを選んだときと同じ組み方で描く
- * - それ以外の部品(表・グラフなど)は、本文の既定の列の幅(columnWidth)で描き直す。見ている画面の幅にはよらない(スマホで作っても画像が小さくならない)
+ *   本文の縮図は等倍より大きくしない(列を広げても図は等倍のまま真ん中に置かれる)ので、16:10 の枠の図は列の幅によらず等倍で、幅は図の範囲に合わせる(見たとおり。列に合わせて広げても右が空くだけ)
+ * - それ以外の部品(表・グラフなど)とページ・節の画像は、土台の幅(lib/measure の imageWidth。今見えている本文の列の幅で、下限は既定の列の幅)で描き直す。
+ *   列を広げて見ていればその幅のまま(見たとおり)、狭い画面では既定の幅に広げる(スマホで作っても画像が小さくならない)
  * 手順図も描き直すので、再生の途中の場面ではなく、最初の見え方が写る。
  *
  * 写した DOM は、今の CSS のまま組み直してから、SVG の foreignObject に入れて canvas に描く。
@@ -44,7 +46,7 @@ export const SCALE = 2
 /** 写さない操作。手順図の再生の操作とコードのコピーのボタン、題の上の前のページへ戻るボタン(履歴を積めない枠で出る)は、中身ではないので外す */
 const HIDE = "[data-expand], [data-capture-hide], [data-part-tools], [data-player], [data-copy-code], [data-copy-status], [data-page-back]"
 
-/** 本文の既定の列の幅(px)。画像はこの幅で描く(lib/measure の COLUMN_REM) */
+/** 本文の既定の列の幅(px)。画像の幅の下限(lib/measure の COLUMN_REM) */
 export const columnWidth = () => COLUMN_REM * REM
 
 /** 画像の向き。auto は縦・横のうち 16:10 の枠に大きく入るほう。down は本文と同じ縦に流す配置、right は横に流す配置 */
@@ -55,7 +57,7 @@ export type ImageType = "webp" | "png"
 /**
  * 写し台: 部品をもう一度、画面の外に描いて、描けた部品の要素を返す(components/CaptureStage が部品ごとに登録する)。
  * frame があれば 16:10 の枠の幅で描く。向きが auto なら本文の縮図と同じ配置、down・right なら大きく見る画面でその向きを選んだときの配置。
- * null なら本文と同じ見え方で、width(既定は columnWidth)の幅で描く。done で描いた写しを外す
+ * null なら本文と同じ見え方で、width(既定は土台の幅 imageWidth)の幅で描く。done で描いた写しを外す
  */
 export type Stage = (frame: { orient: CaptureOrient } | null, width?: number) => Promise<{ el: HTMLElement; done: () => void }>
 const stages = new WeakMap<HTMLElement, Stage>()
@@ -224,9 +226,12 @@ function sheetBox(s: Sheet, width: number): HTMLElement {
   return wrap
 }
 
-/** 描けた部品の DOM を写して canvas に描く。幅は本文の既定の列の幅より狭くしない(図のほかの文やカードが細く折り返さないように)。広い表・コードの所は fitWide で広げる */
+/**
+ * 描けた部品の DOM を写して canvas に描く。幅は土台の幅(imageWidth)より狭くしない(図のほかの文やカードが細く折り返さないように)。広い表・コードの所は fitWide で広げる。
+ * 16:10 の枠の図は等倍で描くので、下限は既定の列の幅にして、幅を図の範囲に合わせる(列を広げていても右が空かない)
+ */
 async function drawPart(part: HTMLElement, titleText: string): Promise<HTMLCanvasElement> {
-  const minWidth = columnWidth()
+  const minWidth = part.querySelector("[data-capture-box]") ? columnWidth() : imageWidth()
   const s = await openSheet(Math.max(minWidth, part.offsetWidth) + 2 * PAD)
   try {
     const wrap = sheetBox(s, Math.max(minWidth, part.offsetWidth))
@@ -255,7 +260,7 @@ async function drawPart(part: HTMLElement, titleText: string): Promise<HTMLCanva
       // 図の範囲を収める箱。縮図(Thumb)の中の枠は、縮める層が中身の幅なので、列の幅を持つ縮図の枠(data-thumb-box)で比べる
       return { frame: frame.closest<HTMLElement>("[data-thumb-box]") ?? frame, w: w + 2 * VIEW_PAD }
     })
-    // 枠のある図は、全体の幅を図の範囲にちょうど合わせる(描き直した枠は 16:10 の幅なので、小さな図では左右が空く)。本文の列の幅より狭くはしない
+    // 枠のある図は、全体の幅を図の範囲にちょうど合わせる(描き直した枠は 16:10 の幅なので、小さな図では左右が空く)。本文の既定の列の幅より狭くはしない
     if (frames.length) {
       const fit = Math.max(...frames.map((f) => f.w - f.frame.clientWidth))
       wrap.style.width = `${Math.max(minWidth, clone.offsetWidth + fit) + 2 * PAD}px`
@@ -278,8 +283,8 @@ async function drawPart(part: HTMLElement, titleText: string): Promise<HTMLCanva
 }
 
 /**
- * 画像の幅の規則(部品・ページ・節の画像で同じ)。units は写しの一番上の段のブロック(ページと節ならブロック、部品なら部品)で、列の幅で組んである。
- * 画像の幅 = max(列の幅, いちばん広い表・コード・横にはみ出す部品の本来の幅)で、上限は wideCap。
+ * 画像の幅の規則(部品・ページ・節の画像で同じ)。units は写しの一番上の段のブロック(ページと節ならブロック、部品なら部品)で、土台の幅(imageWidth)で組んである。
+ * 画像の幅 = max(土台の幅, いちばん広い表・コード・横にはみ出す部品の本来の幅)で、上限は wideCap(土台の幅は下回らない)。
  * 広げるのは、はみ出すブロックだけ。地の文は列の幅のまま折り返す(左に揃い、広い表の横だけ文の右が空く)。
  * - Markdown の表(data-cols): 列の幅に途中で折らない語(識別子・値)が入らない表は、1行に収める幅まで広げる。どの表も、置かれた幅で列を配り直す
  *   (写しは画面の DOM なので、画面で本文の幅を変えていても、画像の幅で組み直す)。列の幅に入る表は画面と同じく、列の幅でセルの中で折り返す
@@ -486,7 +491,7 @@ function canvasArea(w: number): number {
 }
 
 /**
- * ページ全体(文書の題から最後まで。目次・上のバーは入れない)を縦長の画像にする。今の配色。幅は本文の既定の列の幅で、広い表・コードがあれば fitWide の規則で広げる。
+ * ページ全体(文書の題から最後まで。目次・上のバーは入れない)を縦長の画像にする。今の配色。幅は土台の幅(imageWidth)で、広い表・コードがあれば fitWide の規則で広げる。
  * 部品は写し台で描き直して入れる(図は本文の縮図の見え方。読み手のホバーや拡大の状態、手順図の再生の途中は写さない)。地の文は今の DOM を写す(CSS だけで組まれるので、幅を変えても同じに組み直る)。
  * 1枚が上限(WebP の一辺 WEBP_MAX と 今のブラウザの canvas の面積の上限)を越える長い文書は、倍率を下げずに縦に区切って何枚かにする(倍率を下げると文字が読めなくなる)。
  * 区切るのはブロックの境目だけ(図・表・コードの途中では切らない)。区切りは見出しの前(上の段の見出しほど先)を選び、見出しの直後では切らない。
@@ -534,9 +539,9 @@ const blockLevel = (n: Element) => Number((n.matches("[data-level]") ? n : n.fir
 async function captureBlocks(article: HTMLElement, blocks: HTMLElement[], header: HTMLElement | undefined, name: string, type: ImageType): Promise<Captured> {
   await settled(article, 0)
   await Promise.all([...article.querySelectorAll("img")].map((i) => i.decode().catch(() => {})))
-  const width = columnWidth()
+  const width = imageWidth()
   const ratio = width / Math.max(1, article.offsetWidth)
-  // 部品は写し台で、本文の既定の列の幅の中で占める幅で描き直す
+  // 部品は写し台で、土台の幅の中で占める幅で描き直す
   const units: HTMLElement[] = header ? [await restage(header, () => width)] : []
   for (const child of blocks) units.push(await restage(child, (el) => (el === child ? width : Math.round(el.offsetWidth * ratio))))
   // 測り台は列の幅で開く(CSS の画面の幅による切り替えを、本文の列の見え方に揃える)。広げた画像は測り台より広くてよい(写しは絶対位置の箱)
