@@ -626,22 +626,15 @@ function mirror(pane: HTMLElement) {
 
 /**
  * 差分の片側(変更前か変更後)、または追加だけ・削除だけの差分の1枚。行番号の列は横にスクロールしても左に留める(どの行かを見失わないように)。
- * 行は折り返さないので高さが揃い、左右の同じ行が同じ高さに並ぶ。空の側は地の色を変えて、行がないことを示す
+ * 行は折り返さないので高さが揃い、左右の同じ行が同じ高さに並ぶ。空の側は地の色を変えて、行がないことを示す。
+ * 枠の外に続きがあることは、端で切れた行の字そのもので分かる(構成図の、端で切れている箱が続きの印になるのと同じ)。
+ * 端をフェードさせない(ぼかしが影に見え、グラデーションの地にもなるため)
  */
 function DiffPane({ rows, side, numW, divided, at }: { rows: DiffLine[]; side: "left" | "right"; numW: string; divided?: boolean; at?: { side: "left" | "right"; n: number } }) {
-  const { ref, more, measure } = useScrollMore()
   return (
-    <div className={cn("relative min-w-0", divided && "border-l border-line")}>
+    <div className={cn("min-w-0", divided && "border-l border-line")}>
       {/* 長い行は折り返さず、片側ずつ横にスクロールする(折り返すとコードの形が崩れて読みにくい)。もう片側も同じだけ動かす */}
-      <div
-        ref={ref}
-        data-diff-pane={side}
-        onScroll={(e) => {
-          mirror(e.currentTarget)
-          measure()
-        }}
-        className="overflow-x-auto py-1.5"
-      >
+      <div data-diff-pane={side} onScroll={(e) => mirror(e.currentTarget)} className="overflow-x-auto py-1.5">
         <div className="grid w-max min-w-full" style={{ gridTemplateColumns: `${numW} minmax(max-content, 1fr)` }}>
           {rows.map((r, i) => {
             const cell = r[side]
@@ -661,17 +654,12 @@ function DiffPane({ rows, side, numW, divided, at }: { rows: DiffLine[]; side: "
           })}
         </div>
       </div>
-      {/* 左の印は留めた行番号の右に置く(行番号の下にコードが隠れているので) */}
-      <ScrollFades more={more} left={numW} />
     </div>
   )
 }
 
-/**
- * 横に送る枠の、続きのある向き。macOS ではスクロールバーが隠れるので、端をフェードさせて(ScrollFades)、はみ出していることに気づけるようにする。
- * 差分の枠で使う
- */
-export function useScrollMore<T extends HTMLElement = HTMLDivElement>() {
+/** 横に送る枠の、続きのある向き。HScroll が、はみ出しているときだけ送るボタンを出し、端に着いた向きのボタンを押せなくするのに使う */
+function useScrollMore<T extends HTMLElement = HTMLDivElement>() {
   const ref = useRef<T>(null)
   const [more, setMore] = useState({ left: false, right: false })
   const measure = useCallback(() => {
@@ -693,17 +681,6 @@ export function useScrollMore<T extends HTMLElement = HTMLDivElement>() {
     return () => ro.disconnect()
   }, [measure])
   return { ref, more, measure }
-}
-
-/** 続きのある端のフェード。親は relative にする。left は左のフェードの位置(留めた列の右など) */
-export function ScrollFades({ more, left = 0 }: { more: { left: boolean; right: boolean }; left?: string | number }) {
-  const fade = "pointer-events-none absolute inset-y-0 z-[2] w-8 from-panel to-transparent"
-  return (
-    <>
-      <div aria-hidden="true" data-more="left" className={cn(fade, "bg-linear-to-r", more.left ? "opacity-100" : "opacity-0")} style={{ left }} />
-      <div aria-hidden="true" data-more="right" className={cn(fade, "right-0 bg-linear-to-l", more.right ? "opacity-100" : "opacity-0")} />
-    </>
-  )
 }
 
 /**

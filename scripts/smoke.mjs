@@ -1864,25 +1864,26 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
             const out = []
             let more = 0
             const frame = () => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)))
-            // 枠からはみ出している側にだけ、続きがある印(端のフェード)が見える。端までスクロールすると消える
-            const shown = (pane, side) => getComputedStyle(pane.parentElement.querySelector(`[data-more="${side}"]`)).opacity !== "0"
+            // 枠からはみ出している側は、端で切れた行の字そのものが続きの印になる。端にぼかし(フェード)を重ねない(影に見え、グラデーションの地になる)。
+            // 右端に重なる要素が、切れた行の字(コード)か行の地であることを、はみ出す枠ごとに確かめる
             for (const pane of m.querySelectorAll("[data-diff-pane]")) {
-              if (pane.scrollWidth <= pane.clientWidth + 1) {
-                if (shown(pane, "right")) out.push("はみ出していない枠に続きの印が出ている")
-                continue
-              }
+              if (pane.scrollWidth <= pane.clientWidth + 1) continue
               more++
-              if (shown(pane, "right") !== pane.scrollLeft < pane.scrollWidth - pane.clientWidth - 1) out.push("右の続きの印が、右に続きがあるかと合わない")
-              if (shown(pane, "left") !== pane.scrollLeft > 1) out.push("左の続きの印が、左にスクロールした分があるかと合わない")
-              // scroll は非同期に届き、隠れた画面では届かないこともあるので、左右の連動の確かめと同じく自分で送る
-              pane.scrollLeft = pane.scrollWidth
-              pane.dispatchEvent(new Event("scroll"))
+              // 重なりは画面に見えている所でしか測れないので、枠を画面に入れてから測る
+              pane.scrollIntoView({ block: "center" })
               await frame()
-              if (shown(pane, "right")) out.push("右端までスクロールしても右の続きの印が消えない")
-              if (!shown(pane, "left")) out.push("右へスクロールしても左の続きの印が出ない")
-              pane.scrollLeft = 0
-              pane.dispatchEvent(new Event("scroll"))
-              await frame()
+              const box = pane.getBoundingClientRect()
+              for (const el of pane.closest("[data-diff-hunk]").querySelectorAll("*")) {
+                if (getComputedStyle(el).backgroundImage.includes("gradient")) {
+                  out.push("差分の枠の端にぼかし(グラデーション)が重なる")
+                  break
+                }
+              }
+              const line = [...pane.querySelectorAll("[data-line]")].find((l) => l.scrollWidth && l.getBoundingClientRect().right > box.right + 1)
+              const r = line?.getBoundingClientRect()
+              const top = r && document.elementFromPoint(box.right - 2, r.top + r.height / 2)
+              if (!line) out.push("はみ出す差分の枠に、端で切れた行がない")
+              else if (!top || !line.contains(top)) out.push(`差分の枠の右端で、切れた行の上に別の要素が重なる(${top?.tagName ?? "なし"} ${top?.getAttribute?.("class")?.slice(0, 40) ?? ""})`)
             }
             for (const d of m.querySelectorAll("[data-split-diff]")) {
               // 横のスクロールは見出し(hunk)ごとに左右で連動する
@@ -7444,7 +7445,7 @@ const jobs = [
 // 実装レビューの「設計と違う」「未実装」の印のある構成図(examples/devview)は、構成図の確かめを全部の文書で行う全部の確かめだけで開く
 const archFitOnly = new Set(["legend", "replaced", "tip", "review-legend"])
 if (!fitSeen.oneSided) failures.push("[diff] 追加だけ・削除だけの差分が見つからない(左右に並ぶことを確かめられていない)")
-if (!diffSeen.more) failures.push("[diff] 折り返さない表示で横にはみ出している差分の枠が見つからない(続きの印を確かめられていない)")
+if (!diffSeen.more) failures.push("[diff] 折り返さない表示で横にはみ出している差分の枠が見つからない(端で切れた行に何も重ならないことを確かめられていない)")
 if (!fitSeen.doc) failures.push("[diff] 最初の表示の差分の見出しが見つからない(境目と行の頭を確かめられていない)")
 if (!fitSeen.wrapped) failures.push("[diff] 折り返す表示の差分の見出しが見つからない(はみ出さないこと・左右の行の高さ・続きの字下げを確かめられていない)")
 for (const [k, what] of Object.entries({ chain: "短い経路の API の1行の流れ", graph: "分岐のある API の手順図", same: "手順図と同じ経路の API の1行の流れとリンク", sameApi: "前の API と同じ経路の API のリンク", drawnAgain: "前に描いたカードへのチップ", count: "再生前の手順図の「N手順」", must: "手順図の線のラベルの must の印", steps: "再生していない手順図の手順のラベル", loop: "自分自身への手順のループ", down: "障害の部品の札", degraded: "劣化の部品の札", legend: "構成図の凡例", replaced: "削除した部品の置き換え先の札", tip: "構成図の部品の説明の吹き出し", "review-legend": "実装レビューの印(設計と違う・未実装)のある構成図" }))
