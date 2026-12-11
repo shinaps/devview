@@ -25,7 +25,7 @@ export function docText(spec: Spec): string {
 // 見出しの文字・id・自動で足す節の決め方は、check のリンクの確かめと同じものを使う(スキーマに一か所で持つ)
 export { ASSUMPTIONS_HEAD, autoSections, QUESTIONS_HEAD } from "@shinaps/devview-schema"
 
-export type Head = DocHeading
+type Head = DocHeading
 
 /**
  * 文書の見出し(右の目次と検索に出す)。並びは画面の [data-heading] の並びと同じ。

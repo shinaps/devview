@@ -99,7 +99,7 @@ const REVERSIBLE = {
  * 費用の向き。cost は自由な文なので、書き手が「月額 -38万円」「約2割減」と書いた減りを「増える」と言い切らないよう、
  * 数の前の符号と「減・増」の語から読む。どちらとも読めない・両方あるときは向きを言わない(誤った向きを出すより安全)
  */
-export function costDirection(cost: string): "up" | "down" | undefined {
+function costDirection(cost: string): "up" | "down" | undefined {
   const down = /(^|[^\w.])[-−▲△]\s*[¥$€£]?\d/.test(cost) || /減|下が|下げ|安く|節約/.test(cost)
   const up = /(^|[^\w.])\+\s*[¥$€£]?\d/.test(cost) || /増|上が|上げ|高く/.test(cost)
   return down === up ? undefined : down ? "down" : "up"

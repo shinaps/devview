@@ -5,11 +5,9 @@
  */
 import { hubIds, type Spec } from "@shinaps/devview-schema"
 
-export { HUB_IN, hubIds } from "@shinaps/devview-schema"
-
 /** まとめた線1本。from から to(ハブ)へ。label・async・change は元の線のもの(札にも同じ情報を残す) */
 export type HubLink = { from: string; to: string; label: string; async?: boolean; change?: Spec["connections"][number]["change"] }
-export type Folded = { spec: Spec; out: Map<string, HubLink[]>; into: Map<string, HubLink[]> }
+type Folded = { spec: Spec; out: Map<string, HubLink[]>; into: Map<string, HubLink[]> }
 
 /** 同じスペックからは同じものを返す(文書の中の図と大きく見る画面で、配置を選ぶ見分けにスペックの同一性を使うため) */
 const cache = new WeakMap<Spec, Folded>()

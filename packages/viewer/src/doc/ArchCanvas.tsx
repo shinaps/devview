@@ -428,7 +428,7 @@ function tokens(given: string): Token[] {
   return out
 }
 /** 読み上げ・コピー用に、札の印を文字にする */
-export const markText = (text: string) => tokens(text).map((k) => (k.t === "text" ? k.v : k.t === "cond" ? `(${k.v}) ` : k.t === "change" ? ` (この手順は${CHANGE_LABEL[k.v]})` : k.t === "attach" ? ` (図: ${k.v})` : k.t === "timer" ? `(${k.v}) ` : ` (${END_TEXT})`)).join("")
+const markText = (text: string) => tokens(text).map((k) => (k.t === "text" ? k.v : k.t === "cond" ? `(${k.v}) ` : k.t === "change" ? ` (この手順は${CHANGE_LABEL[k.v]})` : k.t === "attach" ? ` (図: ${k.v})` : k.t === "timer" ? `(${k.v}) ` : ` (${END_TEXT})`)).join("")
 /** 条件・終わりの字(枠なし)と、前後の語との間(mr-1・ml-1) */
 const TAG_GAP = rem(0.25)
 /** ラベルの後ろのピルの左右の余白(px-1)・前の間(ml-1)・縁(1px ずつ) */

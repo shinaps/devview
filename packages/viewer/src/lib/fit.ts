@@ -77,7 +77,7 @@ export type Fit = { index: number; scale: number; frameH: number; whole: boolean
  * 大きく見る画面の最初の見え方の最小の倍率。等倍。本文は縮図なので、細部(手順のラベル・列の説明)を読むのは大きく見る画面で、
  * ここで等倍より縮めると図の小さな文字(0.8125rem)が 10px 台になって読めない。等倍で全体が入るなら全体を入れ、入らなければ等倍のまま送る
  */
-export const OVERLAY_READABLE = 1
+const OVERLAY_READABLE = 1
 /** 等倍で画面の幅に入る配置がない図だけに許す、幅に入れるための縮める下限(図のふつうの文字 1rem が本文の文字 1.0625rem の 0.75倍以上) */
 const WIDE_FLOOR = 0.8
 /** オーバーレイでの最大の倍率。小さな図が巨大にならないよう止める */

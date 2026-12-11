@@ -53,7 +53,7 @@ type Command = { from: number; to: number; text: string }
  * ヒアドキュメント(<<EOF … EOF)は終わりの行までを1つのコマンドにする。for … do / if … then / 関数の { のように
  * 複数の行で1つになる書き方を含むコードは、行ごとに分けない(空を返す。1行目だけを貼ると、端末が続きを待って止まる)
  */
-export function shellCommands(lines: string[], prompt: boolean): Command[] {
+function shellCommands(lines: string[], prompt: boolean): Command[] {
   if (lines.some((l) => /\b(do|then|else)\s*$|[{(]\s*$|^\s*(done|fi|esac)\b/.test(l))) return []
   const out: Command[] = []
   for (let i = 0; i < lines.length; i++) {

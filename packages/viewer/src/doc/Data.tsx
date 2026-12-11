@@ -43,7 +43,7 @@ const SLACK = 2
  * 1つの埋め込み(同じ ```devview の囲み・一覧)に並べた要素の ID。並べたテーブルのカードどうしで列の幅をそろえるために使う。
  * 囲みの外(ほかの埋め込み)のテーブルには合わせない(文書のどこかの長い型に合わせると、短い型だけのカードで型の列が空き、説明が折れる)
  */
-export const CardGroup = createContext<string[] | null>(null)
+const CardGroup = createContext<string[] | null>(null)
 export function CardGroupProvider({ ids, children }: { ids: string[]; children: ReactNode }) {
   return <CardGroup.Provider value={ids}>{children}</CardGroup.Provider>
 }

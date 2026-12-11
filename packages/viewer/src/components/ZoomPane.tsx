@@ -45,9 +45,6 @@ export function ZoomBand({ left, children }: { left?: ReactNode; children: React
   )
 }
 
-/** 図の範囲(倍率を掛けた後、枠の左上から)が、枠の大きさ(w・h)からどの向きにはみ出しているか。1px までは入っているとみなす */
-export const overflowOf = (x0: number, y0: number, x1: number, y1: number, w: number, h: number) => ({ left: x0 < -1, right: x1 > w + 1, top: y0 < -1, bottom: y1 > h + 1 })
-
 /**
  * 大きく見る画面で、キーボードで選んだ要素(部品の名前など)が枠の外にあれば、枠の中へ送る(フォーカスが見えない所へ移っても、表示が追わなかった)。
  * pan は今の見え方をずらす量(dx・dy)を受け取って動かす

@@ -20,7 +20,7 @@ export type GNode = { id: string; w: number; h: number; group?: string; layer?: 
  */
 export type GGroup = { id: string; top: number; root?: string; label?: number }
 /** at は書いた向きでの位置(tail は from の端、head は to の端)。flip は層を決めるときだけ向きを逆にする(親を上に置くためなど) */
-export type GLabel = { text: string; w: number; h: number; at: "center" | "head" | "tail" }
+type GLabel = { text: string; w: number; h: number; at: "center" | "head" | "tail" }
 export type GEdge = { id: string; from: string; to: string; flip?: boolean; labels?: GLabel[]; fromPort?: string; toPort?: string }
 export type GLaid = { width: number; height: number; nodes: Map<string, Rect>; groups: Map<string, Rect>; edges: Map<string, { pts: Pt[]; labels: (Rect & { text: string; at: GLabel["at"] })[] }> }
 

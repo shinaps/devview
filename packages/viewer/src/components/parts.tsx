@@ -295,9 +295,6 @@ export function Was({ was, children }: { was?: ReactNode; children: ReactNode })
   )
 }
 
-/** 手順の番号(①②③)。20 を超えたら (21) のように書く */
-export const circled = (n: number) => (n <= 20 ? String.fromCodePoint(0x2460 + n - 1) : `(${n})`)
-
 const PILL_VARIANT = { new: "new", modified: "modified", removed: "destructive" } as const
 
 export function Pill({ change, className }: { change: ChangeKind; className?: string }) {
@@ -326,7 +323,7 @@ export const timerTagWidth = (text: string, fontPx: number) => fontPx + 2 + text
 /** 状態遷移図の枠の、結んだ列の印(data 属性)。列の札から図へ移るときに、この印で図を探す */
 export const STATES_COLUMN_ATTR = "data-states-column"
 /** 状態遷移図へ移る札の文字 */
-export const STATES_MARK_TEXT = "状態遷移図"
+const STATES_MARK_TEXT = "状態遷移図"
 /** 状態遷移図へ移る印の幅: 印(size-3)・間(gap-1)・文字(text-fine の 600) */
 export const statesMarkWidth = () => rem(0.75) + rem(0.25) + textWidth(STATES_MARK_TEXT, FONT.fine, 600)
 
@@ -782,7 +779,7 @@ const DIFF_WORD = { "-": "rounded-sm bg-err/30", "+": "rounded-sm bg-new/30", " 
  * 色付けしたコードの1行。fontStyle は shiki のビット(1: 斜体, 2: 太字)。
  * word があれば、その範囲(行の中で変わった所)を差分の色で強調する。色付けの区切りが範囲の端をまたぐときは、端で分ける
  */
-export function CodeLine({ tokens = [], word = [], kind = " ", wrap, skip = 0 }: { tokens?: Token[]; word?: [number, number][]; kind?: DiffCell["kind"]; wrap?: boolean; skip?: number }) {
+function CodeLine({ tokens = [], word = [], kind = " ", wrap, skip = 0 }: { tokens?: Token[]; word?: [number, number][]; kind?: DiffCell["kind"]; wrap?: boolean; skip?: number }) {
   // 色付けの区切りを、変わった所の端でも分け、区切りごとに入る変わった所の番号(-1 は外)を持たせる
   const pieces: { t: Token; text: string; w: number }[] = []
   const edges = word.flat()

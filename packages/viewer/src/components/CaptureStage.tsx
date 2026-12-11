@@ -3,7 +3,6 @@ import { createPortal } from "react-dom"
 import { registerStage, type Stage } from "@/lib/capture"
 import { WIDE } from "@/lib/fit"
 import { OrientCtx, OverlayCtx, type Orient } from "@/lib/overlay"
-import { Unshared } from "@/lib/share"
 import { NoTools } from "@/components/PartTools"
 import { cn } from "@/lib/utils"
 
@@ -53,9 +52,7 @@ export function useCaptureStage(part: RefObject<HTMLElement | null>, children: R
           <OverlayCtx value={j.overlay}>
             <OrientCtx value={j.orient}>
               <div ref={(el) => void (el && mounted.current.get(j.id)?.(el))} className={cn("relative", className)}>
-                <Unshared>
-                  <NoTools>{children}</NoTools>
-                </Unshared>
+                <NoTools>{children}</NoTools>
               </div>
             </OrientCtx>
           </OverlayCtx>

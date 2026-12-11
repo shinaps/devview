@@ -194,7 +194,7 @@ function Bubble({ side, at, fill }: { side: Side; at: number; fill: string }) {
 }
 
 /** 口を左の辺に置いた形を描き、置く向きに合わせて写す(左右は鏡に、上下は縦横を入れ替える) */
-export function bubblePath(w: number, h: number, side: Side, a: number) {
+function bubblePath(w: number, h: number, side: Side, a: number) {
   const across = side === "right" || side === "left"
   // 写す前の形の幅と高さ(口は左の辺)
   const [W, H] = across ? [w, h] : [h, w]

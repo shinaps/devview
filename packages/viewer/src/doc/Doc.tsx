@@ -17,7 +17,6 @@ import { REM } from "../lib/measure"
 import { useKeepCenter } from "../lib/keepCenter"
 import { storage } from "../lib/storage"
 import { OrientKeyCtx } from "../lib/overlay"
-import { SharedScope } from "../lib/share"
 import { ExpandCtx, type OpenIntent } from "../lib/overlay"
 import { BucketCard, CardGroupProvider, SharedAccess, sharedAccess, TableCard } from "./Data"
 import { ArchCanvas } from "./ArchCanvas"
@@ -967,26 +966,23 @@ function Part({ name, label, id, items, className, children }: { name: string; l
   // 開いているときの頼み(null なら閉じている)
   const [intent, setIntent] = useState<OpenIntent | null>(null)
   const open = useCallback((i?: OpenIntent) => setIntent(i ?? {}), [])
-  // 文書の中の部品と大きく見る画面の部品とで、差分の折り返しなどを分け合う(lib/share)
   return (
-    <SharedScope>
-      <div ref={root} data-block={name} data-figure-part={figure || undefined} data-part-id={id || undefined} data-part-title={title} className={cn("relative mt-7 mb-6", className)}>
-        {/* 図でない部品の中の縮図(API やイベントを並べた中の手順図など)も、押すと大きく見る画面で開く */}
-        <ExpandCtx value={open}>
-          {figure ? (
-            <FigureTools label={heading} className={className} part={root} onExpand={open}>
-              {children}
-            </FigureTools>
-          ) : (
-            // 図でない部品の中の図には、外の部品のボタンを置かない
-            <NoTools>{children}</NoTools>
-          )}
-        </ExpandCtx>
-        <ExpandOverlay label={heading} className={className} open={intent !== null} onOpenChange={(o) => setIntent(o ? {} : null)} intent={intent} part={figure ? partEl : undefined}>
-          {children}
-        </ExpandOverlay>
-      </div>
-    </SharedScope>
+    <div ref={root} data-block={name} data-figure-part={figure || undefined} data-part-id={id || undefined} data-part-title={title} className={cn("relative mt-7 mb-6", className)}>
+      {/* 図でない部品の中の縮図(API やイベントを並べた中の手順図など)も、押すと大きく見る画面で開く */}
+      <ExpandCtx value={open}>
+        {figure ? (
+          <FigureTools label={heading} className={className} part={root} onExpand={open}>
+            {children}
+          </FigureTools>
+        ) : (
+          // 図でない部品の中の図には、外の部品のボタンを置かない
+          <NoTools>{children}</NoTools>
+        )}
+      </ExpandCtx>
+      <ExpandOverlay label={heading} className={className} open={intent !== null} onOpenChange={(o) => setIntent(o ? {} : null)} intent={intent} part={figure ? partEl : undefined}>
+        {children}
+      </ExpandOverlay>
+    </div>
   )
 }
 

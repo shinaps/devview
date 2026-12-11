@@ -91,7 +91,7 @@ export function chainEdges(groups: string[][], edges: [string, string][]): [stri
  * 出発点の近くにもラベルを置く線の長さ。ラベルは行き先の手前に置くので、これより長い線は出発点からラベルまでが1画面ほど離れ、
  * 出発点の側でどの線か分からなくなる
  */
-export const LONG_WIRE = 900
+const LONG_WIRE = 900
 /** 出発点の近くのラベルを置く範囲(線の始まりからの長さ) */
 const HEAD = 320
 
@@ -268,7 +268,7 @@ export function spreadParallel(paths: Pt[][], boxes: Rect[], zones: Rect[]): voi
 /** 背の高いラベルの縁から、自分の線が通っても縁に沿うとみなす幅(nudgeLabels) */
 const PIERCE_IN = 8
 /** 背の高いラベルの箱 b に、i 番目の線より外の線が接する・くぐるか(segsOf は線ごとの区間の矩形) */
-export const touchedByOthers = (b: Rect, i: number, segsOf: Rect[][]) => segsOf.some((ss, j) => j !== i && ss.some((s) => overlap(s, b, 1.5)))
+const touchedByOthers = (b: Rect, i: number, segsOf: Rect[][]) => segsOf.some((ss, j) => j !== i && ss.some((s) => overlap(s, b, 1.5)))
 
 /**
  * 背の高いラベル(2行以上: 手順の説明など)に自分以外の線が接する・くぐるとき、ラベルを横か自分の線に沿って少しずらし、線の当たらない所へ動かす。
@@ -338,12 +338,12 @@ export function closeGaps(blocks: { lo: number; hi: number; pad?: number }[], ke
 }
 
 /** 縁を走るとみなす縦の区間の長さの下限(部品の箱2つ分と段の間ほど)。引き直す線を選ぶのに使う */
-export const RIM_MIN = 320
+const RIM_MIN = 320
 /**
  * 図の縁の通り道を長く走る線の長さの合計。縦の区間で、長さが min 以上、その高さの範囲にある部品の箱がすべて片側にあるもの(図の外側を回る線)。
  * 縁を走る線は、出発点と行き先が離れ、隣に並ぶ線と見分けにくいまま図の半分ほどの高さを追うことになる。配置を選ぶときの減点に使う
  */
-export function rimLength(paths: Pt[][], boxes: Rect[], min = RIM_MIN): number {
+function rimLength(paths: Pt[][], boxes: Rect[], min = RIM_MIN): number {
   return rimSegs(paths, boxes, min).reduce((n, s) => n + s.len, 0)
 }
 

@@ -48,7 +48,7 @@ export function registerStage(part: HTMLElement, stage: Stage) {
   }
 }
 
-export type PartInfo = { el: HTMLElement; name: string; ids: string[]; title: string; heading: string }
+type PartInfo = { el: HTMLElement; name: string; ids: string[]; title: string; heading: string }
 
 /**
  * 写せる部品(図。部品の包みが data-figure-part を付ける。doc/Doc の FIGURES)を、文書の上から順に。名前は図の題: 1つの要素の部品はその題、いくつもの要素を並べた部品(構成図など)は
@@ -250,7 +250,7 @@ async function rasterize(svg: string, w: number, h: number): Promise<Blob> {
   return blob
 }
 
-export const TOO_BIG = "図が大きすぎて、このブラウザでは画像にできません"
+const TOO_BIG = "図が大きすぎて、このブラウザでは画像にできません"
 
 /** ダウンロードさせる。サンドボックスの枠で止められても、ここでは知ることができない */
 export function download(blob: Blob, name: string) {
