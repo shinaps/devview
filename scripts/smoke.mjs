@@ -8789,7 +8789,7 @@ const checkWideImage = async () => {
   if (!(await menu.isVisible().catch(() => false))) fail("見出しを右クリックしても節の画像のメニューが出ない")
   else {
     const look = await menu.evaluate((m) => ({ shadow: getComputedStyle(m).boxShadow, items: [...m.querySelectorAll("[data-section]")].map((e) => e.textContent.trim()) }))
-    if (look.items.join(",") !== "この節を画像で保存,この節の画像をコピー") fail(`節のメニューの項目が違う(${look.items.join(",")})`)
+    if (look.items.join(",") !== "この節を画像で保存,この節の画像をコピー,この節へのリンクをコピー") fail(`節のメニューの項目が違う(${look.items.join(",")})`)
     if (look.shadow !== "none" && !/^(rgba\(0, 0, 0, 0\) 0px 0px 0px 0px,? ?)+$/.test(look.shadow) && !/0px 0px 0px 1px/.test(look.shadow)) fail(`節のメニューに影がある(${look.shadow})`)
     const [dl] = await Promise.all([page.waitForEvent("download", { timeout: 20000 }), menu.locator('[data-section="save"]').click()]).catch(() => [])
     if (!dl || dl.suggestedFilename() !== "wideimage-広い表の節.webp") fail(`この節を画像で保存のファイル名が wideimage-広い表の節.webp でない(${dl?.suggestedFilename()})`)
@@ -9500,6 +9500,164 @@ const onCatalog = (viewport, checks) => async () => {
   }
   await ctx.close()
 }
+/**
+ * 読む位置と移り方: 読み進めて再読み込み・開き直すと同じ位置(誤差の範囲)、# で来たら # が勝つ、開いた直後に PageDown で本文が動く(輪郭は出ない)、
+ * 図の Tab の止まりに同じ動作が重ならない、同じページの中で降りて「戻る」で降りる前の位置、節・要素へのリンクのコピーは http で出て file:// で出ない・中身は今の URL に # を付けたもの
+ * (ほかのページに置いた要素なら、そのページの ?page= にしたもの)。
+ * 材料はその場で書く長い文書(同じページに全体の図と決済の中身の図を置く)
+ */
+const checkReadingPlace = async () => {
+  const fail = (m) => failures.push(`[読む位置] ${m}`)
+  const src = join(dir, "nav-long")
+  const para = "決済の与信は注文のたびに一度だけ呼び、同じ注文の ID で二度呼ばれたら前の結果を返す。".repeat(4)
+  writeFileSync(`${src}.json`, JSON.stringify({ feature: { id: "nav-long", title: "読む位置" }, components: [{ id: "web", name: "Web", kind: "browser" }, { id: "pay", name: "決済", kind: "worker" }, { id: "pay-api", name: "決済 API", kind: "worker", parent: "pay" }, { id: "pay-db", name: "決済 DB", kind: "postgres", parent: "pay" }], connections: [{ from: "web", to: "pay-api", label: "与信" }, { from: "pay-api", to: "pay-db", label: "書く" }] }))
+  writeFileSync(`${src}.md`, `# 読む位置\n\n## 全体\n\n\`\`\`devview components\n\`\`\`\n\n${Array.from({ length: 30 }, (_, i) => `## 節 ${i + 1}\n\n${para}\n\n${para}\n\n`).join("")}## 決済の中身\n\n\`\`\`devview pay\n\`\`\`\n`)
+  const html = join(dir, "nav-long.html")
+  const pub = await cliAny(["publish", `${src}.md`, "-o", html])
+  if (pub.code) return fail(`読む位置の文書を publish できない(${pub.out.slice(0, 200)})`)
+  const url = base + "nav-long.html"
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce", permissions: ["clipboard-read", "clipboard-write"] })
+  const open = async (to) => {
+    const page = await ctx.newPage()
+    await page.goto(to)
+    await page.locator("main .react-flow__node").first().waitFor({ timeout: 10000 }).catch(() => {})
+    // 図の縮図は配置を終えてから背が伸びる。伸びる前に送ると、ブラウザのスクロールの留め(scroll anchoring)で位置がずれる
+    await still(() => page.evaluate(() => document.querySelector("main").scrollHeight), 5000)
+    return page
+  }
+  const top = (page) => page.evaluate(() => document.querySelector("main").scrollTop)
+  const near = async (page, want) => until(async () => Math.abs((await top(page)) - want) <= 4, 5000)
+  const page = await open(url)
+
+  // 開いた直後: フォーカスは本文にあり、輪郭は出ない。PageDown で本文が動く
+  const f = await until(() => page.evaluate(() => document.activeElement?.matches("main article")))
+  if (!f) fail(`開いた直後のフォーカスが本文にない(${await page.evaluate(() => document.activeElement?.tagName)})`)
+  else if (await page.evaluate(() => { const a = document.activeElement; return a.matches(":focus-visible") || getComputedStyle(a).outlineStyle !== "none" })) fail("開いた直後に本文へ置いたフォーカスの輪郭が出る")
+  await page.keyboard.press("PageDown")
+  if (!(await until(async () => (await top(page)) > 100))) fail(`開いた直後に PageDown で本文が動かない(${await top(page)}px)`)
+  // キーの送りはなめらかに動くので、止まってから次へ(動いている間に位置を決めると、残りの送りが足される)
+  await still(() => top(page))
+
+  // 読み進めて再読み込み: 同じ位置。開き直し(新しいタブで同じ URL): 同じ位置
+  await page.evaluate(() => document.querySelector("main").scrollTo(0, 3000))
+  if (!(await until(() => page.evaluate(() => history.state?.devview?.top === 3000)))) fail("スクロールが止まっても、履歴の項目に位置が書かれない")
+  await page.reload()
+  if (!(await near(page, 3000))) fail(`読み進めて再読み込みすると、読んでいた位置に戻らない(${await top(page)}px・読んでいたのは 3000px)`)
+  const again = await open(url)
+  if (!(await near(again, 3000))) fail(`読み進めて開き直すと、読んでいた位置に戻らない(${await top(again)}px・読んでいたのは 3000px)`)
+  await again.close()
+  // # で来たら # が勝つ(覚えている位置があっても)
+  const hashed = await open(`${url}#${encodeURIComponent("節-20")}`)
+  const head = await until(() => hashed.evaluate(() => { const r = document.getElementById("節-20")?.getBoundingClientRect(); return !!r && r.top >= 0 && r.top < 200 }), 5000)
+  if (!head) fail(`# で来たのに、覚えていた位置(3000px)へ戻り、# の見出しへ着かない(${await top(hashed)}px)`)
+  await hashed.close()
+
+  // 図1枚の Tab の止まり: 同じ動作(同じ読み上げの名前)の止まりが2つない。開いた直後から Tab で最初の図の止まりを順に通って確かめる
+  const tabbed = await open(url)
+  await until(() => tabbed.evaluate(() => document.activeElement?.matches("main article")))
+  const stops = []
+  for (let i = 0; i < 12; i++) {
+    await tabbed.keyboard.press("Tab")
+    const s = await tabbed.evaluate(() => { const e = document.activeElement; const b = e.closest('[data-block="arch"]'); return b && b === document.querySelector('main [data-block="arch"]') ? e.getAttribute("aria-label") ?? e.textContent.trim() : null })
+    if (s !== null) stops.push(s)
+    else if (stops.length) break
+  }
+  const twice = stops.filter((s, i) => stops.indexOf(s) !== i)
+  if (!stops.length) fail("開いた直後から Tab で構成図に止まらない")
+  if (twice.length) fail(`構成図の Tab の止まりに同じ動作が2つある(${twice.join("・")} / ${stops.join("・")})`)
+  await tabbed.close()
+
+  // 同じページの中で降りて「戻る」: 降りる前の図の位置へ戻る(文書から出ない)
+  await page.evaluate(() => document.querySelector("main").scrollTo(0, 0))
+  await page.locator('main [data-drill-mark="pay"]').first().scrollIntoViewIfNeeded()
+  await page.locator("main").evaluate((m) => m.scrollBy(0, 40))
+  const before = await top(page)
+  const length = await page.evaluate(() => history.length)
+  await page.locator('main [data-drill-mark="pay"]').first().click()
+  if (!(await until(async () => (await top(page)) > before + 1000, 5000))) fail("同じページの中の降りる印で、中身の図へ移らない")
+  if ((await page.evaluate(() => history.length)) !== length + 1) fail("同じページの中で降りても、履歴が積まれない(「戻る」で文書から出る)")
+  await page.goBack()
+  if (!(await near(page, before)) || !page.url().startsWith(url)) fail(`同じページの中で降りた後の「戻る」で、降りる前の位置へ戻らない(${page.url()}・${await top(page).catch(() => "文書の外")}px・降りる前は ${before}px)`)
+
+  // 節・要素へのリンクのコピー(http): 中身は今の URL に # を付けたもの
+  const menuOf = async (p, target) => {
+    await target.scrollIntoViewIfNeeded()
+    await target.click({ button: "right" })
+    await p.locator("[role=menu]").waitFor({ timeout: 3000 }).catch(() => {})
+    const items = await p.locator("[role=menu] [role=menuitem]").allInnerTexts()
+    return items
+  }
+  const heading = page.locator("main article [data-heading]#" + "節-3".replace(/[^\w-]/g, (c) => `\\${c}`))
+  const sec = await menuOf(page, heading)
+  if (!sec.includes("この節へのリンクをコピー")) fail(`http で開いた見出しの右クリックのメニューに「この節へのリンクをコピー」がない(${sec.join("・")})`)
+  else {
+    await page.locator('[data-section="link"]').click()
+    const want = `${url}#${encodeURIComponent("節-3")}`
+    if (!(await until(async () => (await page.evaluate(() => navigator.clipboard.readText())) === want))) fail(`節へのリンクのコピーの中身が今の URL に # を付けたものでない(${await page.evaluate(() => navigator.clipboard.readText())} / ${want})`)
+  }
+  await page.keyboard.press("Escape")
+  const node = page.locator('main [data-ref="pay-api"]').first()
+  const el = await menuOf(page, node)
+  if (!el.includes("この要素へのリンクをコピー")) fail(`http で開いた要素の右クリックのメニューに「この要素へのリンクをコピー」がない(${el.join("・")})`)
+  else {
+    await page.locator("[role=menu] [data-copy-link]").click()
+    if (!(await until(async () => (await page.evaluate(() => navigator.clipboard.readText())) === `${url}#pay-api`))) fail(`要素へのリンクのコピーの中身が今の URL に #pay-api を付けたものでない(${await page.evaluate(() => navigator.clipboard.readText())})`)
+  }
+  await page.keyboard.press("Escape")
+  // ほかのページに置いた要素のチップから写したリンクは、そのページを開く(?page= 付き)
+  const pagesHtml = join(dir, "nav-pages.html")
+  const pagesPub = await cliAny(["publish", join(root, "examples/order-payments.md"), "-o", pagesHtml])
+  if (pagesPub.code) fail(`examples/order-payments.md を publish できない(${pagesPub.out.slice(0, 200)})`)
+  else {
+    const pay = await open(base + "nav-pages.html?page=pay")
+    const chip = await menuOf(pay, pay.locator('main article button[data-copy="E-1"]').first())
+    if (!chip.includes("この要素へのリンクをコピー")) fail(`ほかのページの要素のチップの右クリックのメニューにリンクのコピーがない(${chip.join("・")})`)
+    else {
+      await pay.locator("[role=menu] [data-copy-link]").click()
+      const want = base + "nav-pages.html?page=api#E-1"
+      if (!(await until(async () => (await pay.evaluate(() => navigator.clipboard.readText())) === want))) fail(`ほかのページの要素へのリンクが、そのページを開く URL でない(${await pay.evaluate(() => navigator.clipboard.readText())} / ${want})`)
+    }
+    await pay.close()
+  }
+  // file:// では相手が開けないので出さない
+  const local = await open("file://" + html)
+  const lsec = await menuOf(local, local.locator("main article [data-heading]").nth(3))
+  if (lsec.some((t) => t.includes("リンク"))) fail(`file:// で開いた見出しの右クリックのメニューにリンクのコピーが出る(${lsec.join("・")})`)
+  await local.keyboard.press("Escape")
+  const lel = await menuOf(local, local.locator('main [data-ref="pay-api"]').first())
+  if (!lel.length) fail("file:// で開いた要素の右クリックのメニューが出ない(リンクのコピーが出ないことを確かめられない)")
+  if (lel.some((t) => t.includes("リンク"))) fail(`file:// で開いた要素の右クリックのメニューにリンクのコピーが出る(${lel.join("・")})`)
+  await ctx.close()
+}
+
+/** 図の部品ごとに、Tab で止まる所に同じ動作(同じ読み上げの名前)が2つない(部品カタログの全部の図で) */
+const checkFigureStops = async () => {
+  const fail = (m) => failures.push(`[Tab の止まり] ${m}`)
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" })
+  const page = await ctx.newPage()
+  await page.goto(base + "catalog.html")
+  await page.locator("main .react-flow__node").first().waitFor({ timeout: 10000 }).catch(() => {})
+  // 図1枚(縮図、縮図でなければ部品)の中の止まりの名前が重ならない。縮図そのものが開くボタンなら、同じ部品の大きく見るボタンは止まりにならない
+  const dup = await page.evaluate(() =>
+    [...document.querySelectorAll("main [data-figure-part]")].flatMap((part) => {
+      const stops = [...part.querySelectorAll("a[href], button, [tabindex]")].filter((e) => e.tabIndex >= 0 && !e.disabled && e.closest("[data-figure-part]") === part && e.getClientRects().length)
+      const out = []
+      const units = new Map()
+      for (const e of stops) {
+        const u = e.closest("[data-thumb]") ?? part
+        units.set(u, [...(units.get(u) ?? []), e.getAttribute("aria-label") ?? e.textContent.trim()])
+      }
+      for (const names of units.values()) {
+        const twice = [...new Set(names.filter((n, i) => n && names.indexOf(n) !== i))]
+        if (twice.length) out.push(`${part.dataset.block}: ${twice.join("・")}`)
+      }
+      if (stops.some((e) => e.matches('[data-thumb][role="button"]')) && stops.some((e) => e.matches("[data-expand]"))) out.push(`${part.dataset.block}: 縮図と大きく見るボタン`)
+      return out
+    }),
+  )
+  if (dup.length) fail(`図の Tab の止まりに同じ動作が2つある(${dup.slice(0, 5).join(" / ")})`)
+  await ctx.close()
+}
 // OS のクリップボードはコンテキストをまたいで1つなので、読み書きする組(画像・runbook)は同時に走らせない(互いの中身を読んで落ちる)
 let clipboardFree = Promise.resolve()
 const withClipboard = (fn) => () => {
@@ -9535,6 +9693,8 @@ const jobs = [
   ["views", checkViews],
   ["view-peek", checkViewPeek],
   ["link-peek", checkLinkPeek],
+  ["読む位置", withClipboard(checkReadingPlace)],
+  ["Tab の止まり", checkFigureStops],
   ["入れ子", checkNested],
   ["選んで見る", checkSelect],
   ["画像", withClipboard(checkCapture)],

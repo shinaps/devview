@@ -26,6 +26,23 @@ export function FigureActions({ label, part: partOf, orient, onExpand, className
   const [last, setLast] = useState<Done>()
   const finish = (k: Done) => (setDone(k), setLast(k))
   const [shown, setShown] = useState<Shown>()
+  // 本文の縮図はそれ自体が「大きく見る」ボタン(ZoomPane の Thumb・手順図の縮図)。部品の中に縮図があれば、大きく見るボタンを
+  // Tab の止まりと読み上げから外す(同じ動作の止まりが2つ並ばないように)。マウスで押せば開くのは同じ。
+  // 縮図は図の配置を待って後から現れることがあるので、現れるまで部品の中の変化を見る(見つけたら見るのをやめる)
+  const [inOpener, setInOpener] = useState(false)
+  useEffect(() => {
+    const part = partOf()
+    if (!onExpand || !part) return
+    const check = () => {
+      if (![...part.querySelectorAll(OPENER)].some((t) => t.closest("[data-figure-part]") === part)) return
+      setInOpener(true)
+      mo.disconnect()
+    }
+    const mo = new MutationObserver(check)
+    mo.observe(part, { childList: true, subtree: true, attributes: true, attributeFilter: ["role"] })
+    const first = requestAnimationFrame(check)
+    return () => (cancelAnimationFrame(first), mo.disconnect())
+  }, [partOf, onExpand])
   useEffect(() => {
     if (!done) return
     const t = setTimeout(() => setDone(undefined), DONE_MS)
@@ -80,7 +97,7 @@ export function FigureActions({ label, part: partOf, orient, onExpand, className
       <ButtonGroup data-capture-hide data-part-tools data-capture-done={last} aria-label={`${label}の操作`} className={cn("rounded-lg bg-panel", className)}>
         <ToolButton lead={`${label}の`} tip="画像をコピー" icon={ClipboardCopy} notice={done === "copy" ? DONE_TEXT.copy : undefined} onClick={copy} data-capture="copy" />
         <ToolButton lead={`${label}の`} tip="画像で保存" icon={ImageDown} notice={done === "save" ? DONE_TEXT.save : undefined} onClick={save} data-capture="save" />
-        {onExpand && <ToolButton lead={`${label}を`} tip="大きく見る" icon={Maximize2} onClick={onExpand} data-expand="" />}
+        {onExpand && <ToolButton lead={`${label}を`} tip="大きく見る" icon={Maximize2} onClick={onExpand} quiet={inOpener} data-expand="" />}
       </ButtonGroup>
       {/* 結果のツールチップは読み上げられないので、同じ文言を読み上げにも渡す */}
       <span role="status" className="sr-only">
@@ -90,6 +107,9 @@ export function FigureActions({ label, part: partOf, orient, onExpand, className
     </>
   )
 }
+
+/** 押すと大きく見る画面を開く本文の縮図(ZoomPane の Thumb) */
+export const OPENER = '[data-thumb][role="button"]'
 
 /** 画像のダイアログに出すもの。images が空なら失敗(reason が理由) */
 export type Shown = { images: { url: string; file: string }[]; reason: string }

@@ -1,8 +1,9 @@
-import { Check, Copy, MessageSquareText, X } from "lucide-react"
+import { Check, Copy, Link, MessageSquareText, X } from "lucide-react"
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import { ContextMenu, ContextMenuContent, ContextMenuGroup, ContextMenuItem, ContextMenuLabel } from "@/components/ui/context-menu"
 import { copyText } from "../lib/clipboard"
 import { copyTarget, type CopyItem as CopyItemData, type CopyTarget } from "../lib/copy"
+import { shareUrl } from "../lib/nav"
 import { useSpecData } from "../lib/store"
 
 /**
@@ -23,8 +24,12 @@ export function CopyMenu({ children }: { children: ReactNode }) {
         if (e.defaultPrevented) return
         const el = (e.target as HTMLElement).closest<HTMLElement>("[data-copy], [data-ref]")
         const key = el?.dataset.copy ?? el?.dataset.ref
-        const target = key ? copyTarget(model, key) : undefined
-        if (!target || getSelection()?.toString().trim()) return
+        const found = key ? copyTarget(model, key) : undefined
+        if (!found || getSelection()?.toString().trim()) return
+        // 移れる要素(要素ID・実装レビューの注目点)には、その要素へのリンクも添える(相手も開ける所で開いているときだけ)。コードの場所は移り先にならない
+        // 要素を置いたページが別なら、そのページを開く URL にする
+        const url = key && (model.refs.has(key) || model.spec.review?.focus.some((f) => f.id === key)) ? shareUrl(key, model.placements.get(key)) : undefined
+        const target = url ? { ...found, items: [...found.items, { label: "この要素へのリンクをコピー", text: url, link: true }] } : found
         e.preventDefault()
         setMenu({ target, at: { x: e.clientX, y: e.clientY } })
         setOpen(true)
@@ -48,14 +53,15 @@ export function CopyMenu({ children }: { children: ReactNode }) {
 }
 
 /** コピーできたか(できなかったか)を、閉じる前に一瞬だけ項目の中で知らせる */
-function CopyItem({ label, text, chat, onDone }: CopyItemData & { onDone: () => void }) {
+function CopyItem({ label, text, chat, link, onDone }: CopyItemData & { onDone: () => void }) {
   const [result, setResult] = useState<"ok" | "ng">()
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
   useEffect(() => () => clearTimeout(timer.current), [])
-  const Icon = result === "ok" ? Check : result === "ng" ? X : chat ? MessageSquareText : Copy
+  const Icon = result === "ok" ? Check : result === "ng" ? X : chat ? MessageSquareText : link ? Link : Copy
   return (
     <ContextMenuItem
       closeOnClick={false}
+      data-copy-link={link ? "" : undefined}
       onClick={() => {
         void copyText(text).then((ok) => {
           setResult(ok ? "ok" : "ng")
