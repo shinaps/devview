@@ -319,6 +319,10 @@ export const Component = z.object({
   service: doc(Text.optional(), "使っているサービス。クラウドのサービスは「クラウド/サービス」で書き(例: `gcp/cloud-run`・`aws/s3`・`cloudflare/r2`)、図にクラウドの札を付ける。クラウドに属さないものは名前だけ(例: `kafka`・`datadog`)。tech がなければサービス名を出す"),
   icon: doc(Text.optional(), "アイコンにする画像(SVG / PNG)のパス。データの JSON からの相対パス。クラウドの公式アイコンとアイコン集のロゴは `devview icons` で取得すれば service から出るので書かない。それ以外の画像を使うとき、またはそれらの代わりに使うときに書く"),
   zone: Id.optional(),
+  parent: doc(
+    Id.optional(),
+    "中に入っている親のコンポーネントの id(決済の中の API・DB など)。全体の構成図(`devview components`)では子を親の箱に畳み、子のつながりを親の線にまとめる(本数を札に出す)。`devview <親の id>` を置いた図では親の中身(子と、子とつながる外の相手)を描き、全体の図の親の箱に「降りる」の印が付く",
+  ),
   change: Change.optional(),
   status: doc(
     z.enum(["down", "degraded"]).optional(),
@@ -768,6 +772,8 @@ export const Spec = z.object({
   // 文書(Markdown)。エージェントは JSON の中ではなく、同じ名前の .md(<id>.md)に書き、CLI が読み込んでここに入れる。
   // 長い Markdown を JSON の文字列に入れると、改行や引用符の書き方で崩れやすいため
   doc: internal(Text.optional()),
+  // 最初のページ(doc)のほかのページ。<id>.<page>.md に書き、CLI が読み込んでここに入れる(id は <page>、title は「# 題」、なければ <page>)
+  pages: internal(z.array(z.object({ id: Id, title: Text, doc: Text })).optional()),
 })
 
 export type Spec = z.infer<typeof Spec>
@@ -1037,7 +1043,7 @@ function viewMentions(b: DocBlock, views: Set<string>): string[] {
  * 添付の一覧(どこに・どの図を)。データの手順・コンポーネントと、文書のインラインの構成図のコンポーネント、文書の段落・表・時系列の行に書いた図のチップ。
  * 文書の中のものは path が「文書 N 行目」
  */
-export function attachments(spec: Spec, blocks = parseDoc(spec.doc ?? "")): { group: string; path: string; views: string[]; doc?: boolean }[] {
+export function attachments(spec: Spec, blocks = specBlocks(spec)): { group: string; path: string; views: string[]; doc?: boolean }[] {
   const out: { group: string; path: string; views: string[]; doc?: boolean }[] = ATTACHABLE.flatMap((f) => f(spec, blocks)).filter((x) => x.attach?.length).map((x) => ({ group: x.group, path: x.path, views: x.attach! }))
   const views = new Set(spec.views.map((v) => v.id))
   for (const b of allBlocks(blocks)) {
@@ -1099,7 +1105,7 @@ export function endpointLinks(e: Endpoint) {
 }
 
 /** データと文書が指すコードの場所すべて(実装レビューの注目点・照合と、文書の差分)を、検証パス付きで */
-export function specCodes(spec: Spec, blocks = parseDoc(spec.doc ?? "")) {
+export function specCodes(spec: Spec, blocks = specBlocks(spec)) {
   const review = spec.review
   return [
     ...(review?.focus ?? []).flatMap((f, i) => f.code.map((code, j) => ({ code, path: `review.focus.${i}.code.${j}` }))),
@@ -2028,8 +2034,8 @@ export function headlessQuestions(spec: Pick<Spec, "questions">, blocks: DocBloc
  * (データに前提があり、書き手が置き場所 ```devview assumptions を選ばなかったとき)。
  * 本文の描画と目次と check のリンクの確かめが、すべてこれで決める(別々に決めると、目次にあって本文にない見出しや、その逆ができる)
  */
-export function autoSections(spec: Pick<Spec, "questions" | "assumptions">, blocks: DocBlock[]) {
-  return { questions: headlessQuestions(spec, blocks), end: spec.assumptions.length > 0 && !blocks.some((b) => b.type === "assumptions") }
+export function autoSections(spec: Pick<Spec, "questions" | "assumptions">, blocks: DocBlock[], endAllowed = true) {
+  return { questions: headlessQuestions(spec, blocks), end: endAllowed && spec.assumptions.length > 0 && !blocks.some((b) => b.type === "assumptions") }
 }
 
 /** 見出しの id にしない名前(ビューアが使う要素の id とぶつかると、その要素を見失う) */
@@ -2041,8 +2047,8 @@ export type DocHeading = { level: number; text: string; id: string; block: numbe
  * 文書の見出し(ビューアが自動で足す節の見出しも含む)と id。id は文書の中で一意にする(同じ見出しが2つ目からは -2・-3 を付ける)。
  * taken(要素の ID・注目点の ID)とも重ねない。# の行き先は要素を先に探すので、「## API」の id が api だと見出しではなく api の部品へ送ってしまう
  */
-export function docHeadings(spec: Pick<Spec, "questions" | "assumptions">, blocks: DocBlock[], taken: Iterable<string>): DocHeading[] {
-  const auto = autoSections(spec, blocks)
+export function docHeadings(spec: Pick<Spec, "questions" | "assumptions">, blocks: DocBlock[], taken: Iterable<string>, endAllowed = true): DocHeading[] {
+  const auto = autoSections(spec, blocks, endAllowed)
   const raw = [
     ...blocks.flatMap((b, i) => [...(i === auto.questions ? [{ level: 2, text: QUESTIONS_HEAD, block: i }] : []), ...(b.type === "md" ? headingsOf(b.text).map((h) => ({ ...h, block: i })) : [])]),
     ...(auto.end ? [{ level: 2, text: ASSUMPTIONS_HEAD, block: "end" as const }] : []),
@@ -2063,6 +2069,177 @@ export function docHeadings(spec: Pick<Spec, "questions" | "assumptions">, block
  */
 export function matchHeading<T extends { id: string; text: string }>(heads: T[], target: string): T | undefined {
   return heads.find((h) => h.id === target) ?? heads.find((h) => h.id === slug(target)) ?? heads.find((h) => looseHeading(h.text) === looseHeading(target))
+}
+
+/* ---------- ページ ---------- */
+
+/**
+ * 文書の1つのページ。1つの文書は、データ1つ(<id>.json)とページいくつか。最初のページは <id>.md(id は "")、
+ * ほかのページは <id>.<page>.md(id は <page>)。ID の名前の範囲は文書に1つで、ページごとに持つのは見出しの id だけ
+ */
+export type DocPage = { id: string; title: string; doc: string }
+/** ページの名前(<id>.<page>.md の <page>)。英小文字の短いスラッグ */
+export const PAGE_ID = /^[a-z][a-z0-9-]*$/
+/**
+ * 全ページを1つの並びにして確かめるときの、ページごとの行の番号のずらし幅。k 番目のページの N 行目は k * PAGE_LINES + N として数え、
+ * 知らせるときにそのページのファイルの行に戻す(確かめの文の「文書 N 行目」を、どのファイルの何行目かに直す)
+ */
+export const PAGE_LINES = 1_000_000
+export const docPages = (spec: Pick<Spec, "feature" | "doc" | "pages">): DocPage[] => [{ id: "", title: spec.feature.title, doc: spec.doc ?? "" }, ...(spec.pages ?? [])]
+/** ページのファイルの名前 */
+export const pageFile = (docId: string, page: string) => (page ? `${docId}.${page}.md` : `${docId}.md`)
+/** ページごとのブロック。行の番号はページごとに PAGE_LINES ずつずらす(最初のページはそのまま) */
+export const pagesBlocks = (spec: Pick<Spec, "feature" | "doc" | "pages">): DocBlock[][] => docPages(spec).map((p, i) => parseDoc(p.doc, i * PAGE_LINES))
+/** 全ページのブロック(文書に出てくる要素・画像・差分など、ページをまたいで数えるもの) */
+export const specBlocks = (spec: Pick<Spec, "feature" | "doc" | "pages">): DocBlock[] => pagesBlocks(spec).flat()
+
+/**
+ * リンクの行き先がこの文書のページなら、そのページの id("" は最初のページ)と # の後ろ。書き方は普通の Markdown の相対リンク
+ * `[文](<id>.api.md)`・`[文](<id>.api.md#E-2)`(頭の ./ も読む)。この文書のページでなければ undefined(ほかの .md へのリンクは今までどおり文字のまま)
+ */
+export function pageLink(docId: string, href: string): { page: string; hash?: string } | undefined {
+  const m = /^(?:\.\/)?([^/#?]+)\.md(?:#(.*))?$/.exec(href)
+  if (!m) return undefined
+  let hash: string | undefined = m[2]
+  try {
+    hash = hash === undefined ? undefined : decodeURIComponent(hash)
+  } catch {
+    /* 手で書いた不正なエンコードはそのまま */
+  }
+  if (m[1] === docId) return { page: "", hash: hash || undefined }
+  if (!m[1].startsWith(`${docId}.`)) return undefined
+  return { page: m[1].slice(docId.length + 1), hash: hash || undefined }
+}
+
+/** 文の中のリンク [文](行き先) の行き先と、その行(文書の行の番号) */
+export function docLinks(blocks: DocBlock[]): { href: string; line: number }[] {
+  return authoredBlocks(blocks).flatMap((b) => (b.type === "md" ? b.text.split("\n").flatMap((l, k) => [...stripInlineCode(l).matchAll(/\[[^\]]+\]\(([^)\s]+)\)/g)].map((m) => ({ href: m[1], line: b.line + k }))) : []))
+}
+
+type Comp = Spec["components"][number]
+type CompSet = Pick<Spec, "components" | "connections" | "zones">
+
+/** コンポーネントの親のたどり(近い順。自分は入れない)。ない親と輪の所で止まる */
+export function componentAncestors(comps: Map<string, Comp>, id: string): string[] {
+  const out: string[] = []
+  for (let p = comps.get(id)?.parent; p && comps.has(p) && p !== id && !out.includes(p); p = comps.get(p)?.parent) out.push(p)
+  return out
+}
+
+/** 子を持つコンポーネントの id */
+export const parentIds = (spec: Pick<Spec, "components">): Set<string> => {
+  const ids = new Set(spec.components.map((c) => c.id))
+  return new Set(spec.components.flatMap((c) => (c.parent && ids.has(c.parent) && c.parent !== c.id ? [c.parent] : [])))
+}
+
+/**
+ * 親(parent)のある構成図で、1つの図に描くもの。
+ * - 全体の図(drill なし): いちばん外のコンポーネントだけを描き、子は親の箱に畳む。子のつながりは親どうしの線にまとめ、2本以上まとまった線は「N本」の札にする
+ *   (ラベルは降りた先の図で見せる)。親の中だけのつながりは描かない
+ * - 中身の図(```devview <親> の1つだけ): その親の子と、子とつながる外の相手(相手の側も、親と並ぶ所まで畳む)を描く
+ * 強調(highlight)は、畳んだ子なら親を強調する。parent を書いたコンポーネントがなければ undefined(今までどおりデータのまま描く)
+ */
+export type ArchView = CompSet & { highlight: string[]; drill?: string }
+export function archView(spec: CompSet, ids: string[]): ArchView | undefined {
+  const parents = parentIds(spec)
+  if (!parents.size) return undefined
+  const comps = new Map(spec.components.map((c) => [c.id, c]))
+  const drill = ids.length === 1 && parents.has(ids[0]) ? ids[0] : undefined
+  const outer = drill ? [drill, ...componentAncestors(comps, drill)] : []
+  /** その図で id が描かれる箱。中身の図の外の相手は、親と並ぶ所(親の祖先の子)まで畳む */
+  const shown = (id: string): { at: string; inside: boolean } | undefined => {
+    if (!comps.has(id)) return undefined
+    const chain = [id, ...componentAncestors(comps, id)]
+    const top = (c: string) => {
+      const p = comps.get(c)!.parent
+      return !p || !comps.has(p) || p === c
+    }
+    if (!drill) return { at: chain.find(top) ?? chain.at(-1)!, inside: true }
+    const k = chain.findIndex((c) => comps.get(c)!.parent === drill)
+    if (k >= 0) return { at: chain[k], inside: true }
+    if (chain.includes(drill)) return undefined
+    const at = chain.find((c) => top(c) || outer.includes(comps.get(c)!.parent!))
+    return at && !outer.includes(at) ? { at, inside: false } : undefined
+  }
+  const groups = new Map<string, Spec["connections"]>()
+  for (const k of spec.connections) {
+    const a = shown(k.from)
+    const b = shown(k.to)
+    if (!a || !b || a.at === b.at || (!a.inside && !b.inside)) continue
+    const key = `${a.at}\n${b.at}`
+    groups.set(key, [...(groups.get(key) ?? []), { ...k, from: a.at, to: b.at }])
+  }
+  const connections = [...groups.values()].map((ks) => {
+    if (ks.length === 1) return ks[0]
+    const same = <T,>(f: (k: (typeof ks)[number]) => T) => (ks.every((k) => f(k) === f(ks[0])) ? f(ks[0]) : undefined)
+    return { from: ks[0].from, to: ks[0].to, label: `${ks.length}本`, async: same((k) => k.async), both: ks.some((k) => k.both) || undefined, change: same((k) => k.change) }
+  })
+  const linked = new Set(connections.flatMap((k) => [k.from, k.to]))
+  const components = spec.components.filter((c) => {
+    const s = shown(c.id)
+    return s?.at === c.id && (s.inside || linked.has(c.id))
+  })
+  const used = new Set(components.flatMap((c) => zonesOf(spec, c.zone)))
+  const highlight = drill ? [] : [...new Set(ids.flatMap((id) => (comps.has(id) ? [shown(id)!.at] : [id])))]
+  return { components, connections, zones: spec.zones.filter((z) => used.has(z.id)), highlight, drill }
+}
+
+/** データの構成図を描くブロックなら、そこに並べたコンポーネント・ゾーンの ID(全体の図は [])。その場で書いた構成図とほかのブロックは undefined */
+export function archIdsOf(spec: Spec, b: DocBlock): string[] | undefined {
+  if (b.type === "arch") return b.inline === undefined ? b.ids : undefined
+  if (b.type !== "embed") return undefined
+  return embedGroups(spec, b.ids).find((g) => g.kind === "arch")?.ids
+}
+
+/** ページごとに、そのページの図に描かれるコンポーネント・ゾーン(畳んだ子は数えない)と、置いた要素(カード・図・一覧)。チップで別のページの要素へ移るのと、check に使う */
+export function pagePlacements(spec: Spec): { page: string; drawn: Set<string>; placed: Set<string> }[] {
+  const comps = new Set([...spec.components.map((c) => c.id), ...spec.zones.map((z) => z.id)])
+  return pagesBlocks(spec).map((bl, i) => {
+    const drawn = new Set<string>()
+    for (const b of allBlocks(bl)) {
+      const ids = archIdsOf(spec, b)
+      if (!ids) continue
+      const v = archView(spec, ids)
+      ;(v ? [...v.components.map((c) => c.id), ...v.zones.map((z) => z.id)] : ids.length ? ids : [...comps]).forEach((id) => drawn.add(id))
+    }
+    const placed = new Set([...docMentions(spec, bl, false)].filter((id) => !comps.has(id)))
+    return { page: docPages(spec)[i].id, drawn, placed }
+  })
+}
+
+/** 親の中身の図(```devview <親>)を置いたページ。親の id → ページの id(最初に置いたページ) */
+export function drillPages(spec: Spec): Map<string, string> {
+  const parents = parentIds(spec)
+  const out = new Map<string, string>()
+  if (!parents.size) return out
+  pagesBlocks(spec).forEach((bl, i) => {
+    for (const b of allBlocks(bl)) {
+      const ids = archIdsOf(spec, b)
+      if (ids?.length === 1 && parents.has(ids[0]) && !out.has(ids[0])) out.set(ids[0], docPages(spec)[i].id)
+    }
+  })
+  return out
+}
+
+/** ページのつながり(リンクと、降りる印)。最初のページから順にたどった並び(たどれないページは後ろに)と、たどれないページ */
+export function pageOrder(spec: Spec): { order: string[]; unreachable: string[] } {
+  const pages = docPages(spec)
+  const ids = new Set(pages.map((p) => p.id))
+  const blocks = pagesBlocks(spec)
+  const drills = drillPages(spec)
+  const parents = parentIds(spec)
+  const places = pagePlacements(spec)
+  const next = (k: number) => [
+    ...docLinks(blocks[k]).flatMap((l) => {
+      const t = pageLink(spec.feature.id, l.href)
+      return t && ids.has(t.page) ? [t.page] : []
+    }),
+    ...[...places[k].drawn].flatMap((c) => (parents.has(c) && drills.has(c) ? [drills.get(c)!] : [])),
+  ]
+  const seen = [""]
+  for (let i = 0; i < seen.length; i++) for (const p of next(pages.findIndex((x) => x.id === seen[i]))) if (!seen.includes(p)) seen.push(p)
+  const unreachable = pages.map((p) => p.id).filter((p) => !seen.includes(p))
+  return { order: [...seen, ...unreachable], unreachable }
 }
 
 /** なくしたブロック図(```block)を書いたときの案内 */
@@ -2135,7 +2312,7 @@ function bareIds(b: DocBlock): string[] {
  * chips を false にすると、文の中の [[ID]](名前のチップだけで、中身は出ない)を数えない。
  * review を false にすると、実装レビューの結果の一覧(照合の行に名前が出るだけ)を数えない
  */
-function docMentions(spec: Spec, blocks = parseDoc(spec.doc ?? ""), chips = true, review = true): Set<string> {
+function docMentions(spec: Spec, blocks = specBlocks(spec), chips = true, review = true): Set<string> {
   const out = new Set<string>()
   const ids = collectIds(spec)
   for (const b of allBlocks(blocks)) {
@@ -2200,7 +2377,10 @@ const TALL_WIRES = 14
 const HUB_HINT = 3
 
 /** 構成図が大きく見る画面でも一目で読めなくなりそうなら、hub: true を付けるか図を分けるよう注意する */
-function checkTallArch(spec: Spec, warnings: Issue[]) {
+function checkTallArch(given: Spec, warnings: Issue[]) {
+  // 親(parent)のある図は、子を畳んだ全体の図で数える(中身はそれぞれの中身の図に描く)
+  const v = archView(given, [])
+  const spec = v ? { ...given, ...v } : given
   const hubs = hubIds(spec)
   const wires = spec.connections.filter((k) => k.from !== k.to && !hubs.has(k.to)).length
   const n = spec.components.length
@@ -2442,8 +2622,11 @@ export function validate(raw: unknown): Validation {
     return { ok: false, errors: [...errors, ...rest.errors.filter(own)], warnings: rest.warnings.filter(own) }
   }
   const spec = parsed.data
-  // 文書は1回だけ読み、確かめのどれもがこの読んだ結果を使う(長い文書で何度も読み直さないように)
-  const blocks = parseDoc(spec.doc ?? "")
+  // 文書は1回だけ読み、確かめのどれもがこの読んだ結果を使う(長い文書で何度も読み直さないように)。
+  // ページは全部を1つの並びにして確かめ(文書に出てくるか・前提・数の重なりなど)、字数・見出し・リンクだけをページごとに確かめる
+  const pages = docPages(spec)
+  const byPage = pagesBlocks(spec)
+  const blocks = byPage.flat()
   const errors: Issue[] = [...removed]
   const warnings: Issue[] = []
   const comps = new Set(spec.components.map((c) => c.id))
@@ -2491,6 +2674,18 @@ export function validate(raw: unknown): Validation {
       })
     }
   })
+  // 親(parent): あるコンポーネントで、輪になっていない(全体の図で子を畳む先と、中身の図の範囲が決まらない)
+  {
+    const byId = new Map(spec.components.map((c) => [c.id, c]))
+    spec.components.forEach((c, i) => {
+      if (!c.parent) return
+      if (c.parent === c.id) return void errors.push({ path: `components.${i}.parent`, message: `${c.id} の parent が自分自身です。中に入っている親のコンポーネントの id を書いてください` })
+      if (!byId.has(c.parent)) return void errors.push({ path: `components.${i}.parent`, message: noComp(c.parent, "parent") })
+      const chain = componentAncestors(byId, c.id)
+      const top = byId.get(chain.at(-1)!)?.parent
+      if (top && (top === c.id || chain.includes(top))) errors.push({ path: `components.${i}.parent`, message: `${c.id} の親が輪になっています(${[c.id, ...chain, top].join(" → ")})。いちばん外のコンポーネントの parent を消してください` })
+    })
+  }
   spec.zones.forEach((z, i) => {
     if (z.service && !hasKey(ZONE_SERVICES, z.service)) warnings.push({ path: `zones.${i}.service`, message: `ゾーンの種類 "${z.service}" を知りません。書けるのは ${Object.keys(ZONE_SERVICES).join(" / ")}` })
   })
@@ -3028,23 +3223,38 @@ export function validate(raw: unknown): Validation {
     blocks.filter((b) => b.type === "assumptions").slice(1).forEach((b) => warnings.push({ path: `文書 ${b.line} 行目`, message: "```devview assumptions が2つ以上あります。前提は最初の所にだけ出るので、1つにしてください" }))
     // 文の中のリンク [文](#行き先) は、要素の ID か文書の見出し(ビューアが足す「決めてほしいこと」「前提」も含む)へ移る。
     // 見出しの id と照らし方はビューアと同じ(docHeadings・matchHeading)。どちらでもなければ押しても動かない
-    const heads = docHeadings(spec, blocks, [...all, ...focusIds])
+    // 見出しはページごと(ほかのページの見出しへは、そのページへのリンクの # で移る)。前提の節を終わりに足すのは最初のページだけ
+    const elsewhere = byPage.slice(1).some((bl) => bl.some((b) => b.type === "assumptions"))
+    const headsOf = byPage.map((bl, k) => docHeadings(spec, bl, [...all, ...focusIds], k === 0 && !elsewhere))
+    const places = pagePlacements(spec)
+    const pageIds = pages.map((p) => p.id)
+    const known = pageIds.slice(1).map((p) => pageFile(spec.feature.id, p))
     // 前後の比較の左右・レビューへの対応の文も、文書に直接書いた文と同じに確かめる(指摘の引用は外す。authoredBlocks)
-    for (const b of authoredBlocks(blocks))
-      if (b.type === "md")
-        b.text.split("\n").forEach((l, k) => {
-          for (const m of l.matchAll(/\[[^\]]+\]\(#([^)\s]+)\)/g)) {
-            let t = m[1]
-            try {
-              t = decodeURIComponent(t)
-            } catch {
-              /* 手で書いた不正なエンコードはそのまま照らす */
-            }
-            if (!all.has(t) && !focusIds.has(t) && !matchHeading(heads, t))
-              warnings.push({ path: `文書 ${b.line + k} 行目`, message: `リンクの行き先 "#${t}" が、要素の ID にも見出しにもありません(見出しへは、見出しの id(例: 手順-a)か、見出しの文字を空白・記号なしで書きます)` })
+    byPage.forEach((bl, k) => {
+      for (const l of docLinks(bl)) {
+        const at = `文書 ${l.line} 行目`
+        if (l.href.startsWith("#")) {
+          let t = l.href.slice(1)
+          try {
+            t = decodeURIComponent(t)
+          } catch {
+            /* 手で書いた不正なエンコードはそのまま照らす */
           }
-        })
-    const prose = docProse(spec.doc, blocks)
+          if (!all.has(t) && !focusIds.has(t) && !matchHeading(headsOf[k], t))
+            warnings.push({ path: at, message: `リンクの行き先 "#${t}" が、要素の ID にも見出しにもありません(見出しへは、見出しの id(例: 手順-a)か、見出しの文字を空白・記号なしで書きます)` })
+          continue
+        }
+        const to = pageLink(spec.feature.id, l.href)
+        if (!to) continue
+        const j = pageIds.indexOf(to.page)
+        if (j < 0) {
+          errors.push({ path: at, message: `リンク先のページ ${pageFile(spec.feature.id, to.page)} がありません。${known.length ? `この文書のページは ${[pageFile(spec.feature.id, ""), ...known].join(" / ")} です` : `ページは ${pageFile(spec.feature.id, "<page>")}(<page> は英小文字のスラッグ)のファイルに書きます`}` })
+          continue
+        }
+        if (to.hash && !places[j].placed.has(to.hash) && !places[j].drawn.has(to.hash) && !matchHeading(headsOf[j], to.hash))
+          errors.push({ path: at, message: `リンクの行き先 "${l.href}" の "#${to.hash}" が、${pageFile(spec.feature.id, to.page)} の見出しにも、そのページに置いた要素にもありません(要素は置いたページへ、見出しはそのページの見出しの id か文字で書きます)` })
+      }
+    })
     // 本文の「手順 N」は、手順図の手順の数を超えない(再生の番号や図の線のラベルと照らして読まれるので、ずれると辿れない)
     const most = Math.max(0, ...spec.flows.map((f) => flowScenes(f.steps).scenes.length))
     if (spec.flows.length)
@@ -3056,7 +3266,12 @@ export function validate(raw: unknown): Validation {
               if (n > most) warnings.push({ path: `文書 ${b.line + k} 行目`, message: `文書の「${m[0]}」に当たる手順がありません(手順図の手順は多くて ${most} 個)。番号を直すか、再生の番号ではないなら「手順」と書かずに言い換えてください` })
             }
           })
-    if (prose > MAX_DOC_CHARS) warnings.push({ path: "doc", message: `文書の全体(表・注記・チェックリストを含む)が ${prose} 字あります。結論を先に、${MAX_DOC_CHARS} 字までに絞り、細部は部品に任せてください(表・注記の補足から削る)` })
+    // 字数の上限はページごと(ページに分けるのは、1ページの上限を越えるときと降りる先を作るときだけ)
+    byPage.forEach((bl, k) => {
+      const prose = docProse(pages[k].doc, bl)
+      if (prose > MAX_DOC_CHARS) warnings.push({ path: k ? pageFile(spec.feature.id, pages[k].id) : "doc", message: `${k ? "このページ" : "文書"}の全体(表・注記・チェックリストを含む)が ${prose} 字あります。結論を先に、${MAX_DOC_CHARS} 字までに絞り、細部は部品に任せてください(表・注記の補足から削る)${pages.length > 1 || prose > MAX_DOC_CHARS * 1.5 ? "。細部を読み手が自分で開いて読むなら、別のページ(<id>.<page>.md)に分けてリンクしてもよい" : ""}` })
+    })
+    checkPages(spec, pages, places, warnings, errors)
     const shown = docMentions(spec, blocks)
     // 文書だけで全部わかるように、詳しい中身は押して開かせず、部品として文書に置く。[[ID]] のチップは名前だけなので、それだけでは中身が出ない
     const placed = docMentions(spec, blocks, false)
@@ -3100,5 +3315,52 @@ export function validate(raw: unknown): Validation {
     }
   }
 
+  // ページの行は全部を1つの並びで数えたので、知らせる文の「文書 N 行目」をそのページのファイルの行に戻す
+  if (pages.length > 1) {
+    const back = (t: string) =>
+      t.replace(/文書 (\d+) 行目/g, (m, n: string) => {
+        const k = Math.floor(Number(n) / PAGE_LINES)
+        return k && pages[k] ? `${pageFile(spec.feature.id, pages[k].id)} ${Number(n) % PAGE_LINES} 行目` : m
+      })
+    for (const x of [...errors, ...warnings]) {
+      x.path = back(x.path)
+      x.message = back(x.message)
+    }
+  }
   return { ok: errors.length === 0, spec, errors, warnings }
+}
+
+/**
+ * ページの確かめ。最初のページからたどれないページ(リンクも降りる印もない)は誤り(読み手が開けない)。
+ * 同じカードを2つのページに置いたら注意(同じ中身が2か所に出て、どちらが正か迷う)。子を持つ親の中身の図をどこにも置いていなければ注意(降りる印が出ない)。
+ * 未決事項は最初のページに置く(冒頭だけで、決めてほしいことが分かるように)
+ */
+function checkPages(spec: Spec, pages: DocPage[], places: ReturnType<typeof pagePlacements>, warnings: Issue[], errors: Issue[]) {
+  const id = spec.feature.id
+  pages.slice(1).forEach((p) => {
+    if (!PAGE_ID.test(p.id)) errors.push({ path: pageFile(id, p.id), message: `ページの名前 "${p.id}" は英小文字で始まる英小文字・数字・- のスラッグにしてください` })
+  })
+  if (pages.length > 1)
+    for (const p of pageOrder(spec).unreachable)
+      errors.push({ path: pageFile(id, p), message: `${pageFile(id, p)} は最初のページからたどれません。どこかのページに [文](${pageFile(id, p)}) のリンクを置くか、このページに親の中身の図(\`\`\`devview <親>)を置いてください` })
+  const comps = new Set([...spec.components.map((c) => c.id), ...spec.zones.map((z) => z.id)])
+  const seen = new Map<string, string>()
+  for (const x of places)
+    for (const e of x.placed) {
+      if (comps.has(e)) continue
+      const prev = seen.get(e)
+      if (prev === undefined) seen.set(e, x.page)
+      else if (prev !== x.page) warnings.push({ path: pageFile(id, x.page), message: `${e} が ${pageFile(id, prev)} と ${pageFile(id, x.page)} の両方に置かれています。カードは1つのページに置き、ほかのページからは [[${e}]] のチップで指してください` })
+    }
+  const drills = drillPages(spec)
+  const parents = parentIds(spec)
+  spec.components.forEach((c, i) => {
+    if (parents.has(c.id) && !drills.has(c.id))
+      warnings.push({ path: `components.${i}`, message: `${c.id} は子(parent が ${c.id} のコンポーネント)を持ちますが、中身の図(\`\`\`devview ${c.id})がどのページにもありません。全体の図の ${c.name} の箱に降りる印が出ず、子が描かれません。中身を見せるなら、置くページ(例: ${pageFile(id, c.id.replace(/[^a-z0-9-]/g, "") || "detail")})に \`\`\`devview ${c.id} を置いてください` })
+  })
+  if (pages.length > 1)
+    spec.questions.forEach((q, i) => {
+      const at = places.filter((x) => x.placed.has(q.id)).map((x) => x.page)
+      if (at.length && !at.includes("")) warnings.push({ path: `questions.${i}`, message: `${q.id} は ${pageFile(id, at[0])} に置かれています。未決事項は最初のページ(${pageFile(id, "")})に置いてください(冒頭だけで、決めてほしいことが分かるように)` })
+    })
 }

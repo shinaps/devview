@@ -215,12 +215,22 @@ spec.models = JSON.parse(JSON.stringify(spec.models), (k, v) => (k === "attach" 
 spec.views.push(...borrowed)
 // 設計どおりの照合に根拠(note)を書いた見本も、カタログでだけ足す
 Object.assign(spec.review.items.find((r: { target: string }) => r.target === "US-1"), { note: "写真を10枚続けて送り、10枚とも一覧に出ることを確かめた。" })
+// 構成図の「降りる」(parent)の見本: THUMBS の中身(変換を待つ行列と変換のワーカー)を子にする。全体の図では THUMBS の箱に畳まれ、
+// 箱の降りる印から中身の図(```devview thumbs)へ移る。親そのものへの線は中身の図に描けないので、API からの投入は子の行列へ向ける
+spec.components.push(
+  { id: "thumbs-q", name: "変換待ち", kind: "queue", tech: "Queues", parent: "thumbs" },
+  { id: "thumbs-worker", name: "変換", kind: "worker", tech: "Workers", parent: "thumbs" },
+)
+spec.connections = spec.connections.map((k: { from: string; to: string }) => (k.from === "api" && k.to === "thumbs" ? { ...k, to: "thumbs-q" } : k))
+spec.connections.push({ from: "thumbs-q", to: "thumbs-worker", label: "取り出す" }, { from: "thumbs-worker", to: "files", label: "縮小を書く" })
 spec.feature = { ...spec.feature, id: "catalog", title: "devview 部品カタログ", summary: "名前で頼める表現と、その描かれ方" }
 const file = join(mkdtempSync(join(tmpdir(), "devview-catalog-")), "catalog.json")
 writeFileSync(file, JSON.stringify(spec))
 // 文書は JSON と同じ名前の .md から読まれる。書き手が読む parts.md は全部 check を通し、書き出しは描かれ方だけの文書にする
 const parts = readFileSync(join(root, "catalog/parts.md"), "utf8")
 writeFileSync(file.replace(/\.json$/, ".md"), parts)
+// 「ページ」の見本の続きのページ(catalog.detail.md)。部品カタログは1つ目のページに全部の部品を並べ、続きのページは移る見本だけ
+copyFileSync(join(root, "catalog/page-detail.md"), file.replace(/\.json$/, ".detail.md"))
 // スクリーンショットの見本の画像は文書からの相対パスで指すので、一時の文書の隣にも置く
 for (const x of docImages(parseDoc(parts))) {
   // 画像はフォルダの中にも置く(レビューへの対応の人のアイコンは avatars/ の下)

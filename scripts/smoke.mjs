@@ -19,6 +19,7 @@ import { grammarsFor } from "../packages/cli/src/highlight.ts"
 import { crossings, landscapeRead } from "../packages/viewer/src/lib/fit.ts"
 import { catalogItems, expressions, headHref, itemLink } from "./catalog-doc.ts"
 import { checkFigures, figureSchemaChecks, quadrantIssues } from "./smoke-figures.mjs"
+import { checkPages, pageSchemaChecks } from "./smoke-pages.mjs"
 import { checkCardHeads, checkCompareCode, checkDataParts, checkErrorRows, checkChartHeads, checkExtremeData, checkFieldTables, checkLineCharts, checkNumUnits, checkPieLeaders, checkRoutes, checkTableCards } from "./smoke-data.mjs"
 
 const root = resolve(fileURLToPath(import.meta.url), "../..")
@@ -1492,6 +1493,9 @@ const cwdCheck = (async () => {
   if (!replyLinks.some((m) => m.includes('"#reply-x"'))) fail("レビューへの対応の文のリンクの行き先を check が確かめない")
 }
 
+// ページ(<id>.<page>.md)の check の誤りと注意
+pageSchemaChecks(failures)
+
 // 埋め込みの枠。claude.ai のアーティファクトがどちらで開くかは決まっていないので両方試す
 const frames = {
   top: null,
@@ -1792,16 +1796,17 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
       await step(`spec ${s} doc blocks`, blocks)
       // 目次: 右の目次の見出しを押すと、文書のその見出しまで送り、目次ではその見出しが光る
       if (moves && perDoc("outline")) await step(`spec ${s} outline`, async () => {
-        const links = app.locator('nav[aria-label="目次"] a')
+        const links = app.locator('nav[aria-label="目次"] a:not([data-page-link])')
         const k = await links.count()
         // 見出しが1つ以下の文書には目次を出さない
         if (!k) return
         // 目次の項目と本文の見出しは、同じ数・同じ並び・同じ文字で1つずつ対応する(ビューアが自動で足す節の見出しも本文に出る)。
         // 送り先の印(data-heading)は、目に見える見出しの要素に付いている
         const pair = await app.locator("main").evaluate((m) => ({
-          toc: [...document.querySelectorAll('nav[aria-label="目次"] a')].map((a) => a.textContent.trim()),
+          // ページを分けた文書の目次のページの行(data-page-link)は、見出しではないので除く
+          toc: [...document.querySelectorAll('nav[aria-label="目次"] a:not([data-page-link])')].map((a) => a.textContent.trim()),
           body: [...m.querySelectorAll("article [data-heading]")].map((h) => (/^H[1-6]$/.test(h.tagName) && h.getClientRects().length ? h.textContent.trim() : `(見出しでない ${h.tagName})`)),
-          hrefs: [...document.querySelectorAll('nav[aria-label="目次"] a')].map((a) => a.getAttribute("href")),
+          hrefs: [...document.querySelectorAll('nav[aria-label="目次"] a:not([data-page-link])')].map((a) => a.getAttribute("href")),
           ids: [...m.querySelectorAll("article [data-heading]")].map((h) => h.id),
           refs: [...new Set([...m.querySelectorAll("[data-ref]")].map((e) => e.getAttribute("data-ref")))],
         }))
@@ -2261,7 +2266,8 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
           app.locator("#root").evaluate(() => {
             const placed = new Set([...document.querySelectorAll("main [data-ref]")].map((e) => e.getAttribute("data-ref")))
             for (const e of document.querySelectorAll("main [data-attach], main [data-view-chip]")) placed.add(e.getAttribute("data-attach") ?? e.getAttribute("data-view-chip"))
-            return [...document.querySelectorAll('[cmdk-item][data-value^="ref:"]')].map((e) => e.getAttribute("data-value").slice(4)).filter((id) => !placed.has(id))
+            // ほかのページに置いた要素(候補にページの名前 data-hit-page が付く)は、そのページへ移ってから着くので除く
+            return [...document.querySelectorAll('[cmdk-item][data-value^="ref:"]:not(:has([data-hit-page]))')].map((e) => e.getAttribute("data-value").slice(4)).filter((id) => !placed.has(id))
           })
         let dead = await deadNow()
         if (dead.length) await until(async () => !(dead = await deadNow()).length, 5000)
@@ -8625,6 +8631,7 @@ const jobs = [
   full(["orient", checkOrient]),
   full(["zoom-relayout", checkZoomRelayout]),
   ["serve", checkServe],
+  ["ページ", () => checkPages({ browser, base, dir, root, failures, until, cliAny })],
   ["runbook", withClipboard(checkRunbook)],
   ["order-history", checkOrderHistory],
   ...[[1440, "light"], [1440, "dark"], [800, "light"]].map((w, k) => (k ? full : (x) => x)([`box-diagrams ${w.join(" ")}`, () => checkBoxDiagrams(w)])),

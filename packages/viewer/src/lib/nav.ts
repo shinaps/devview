@@ -20,23 +20,43 @@ function saveTop() {
 
 /**
  * 飛ぶ前に呼ぶ。いまの位置を今の項目に残し、飛び先の項目を積む。id を渡すと URL の # をそれにする(そのまま URL を渡せば、相手も同じ所を開ける)。
- * 同じ # へもう一度飛ぶときは積まない(同じチップを何度押しても、「戻る」が同じ所で足踏みしないように)
+ * 同じ # へもう一度飛ぶときは積まない(同じチップを何度押しても、「戻る」が同じ所で足踏みしないように)。
+ * page を渡すとほかのページへ移る項目にし、URL の ?page= をそのページにする(最初のページ "" なら外す)。
+ * 履歴を積めたら true。サンドボックスの枠などで積めなければ false(呼び手はページの移動をメモリに覚え、戻るボタンを出す)
  */
-export function pushPlace(id?: string) {
+export function pushPlace(id?: string, page?: string): boolean {
   const hash = id === undefined ? undefined : `#${id}`
-  if (hash !== undefined && safeDecode(location.hash) === hash) return
+  if (page === undefined && hash !== undefined && safeDecode(location.hash) === hash) return true
   saveTop()
+  const url = page === undefined ? hash : pageUrl(page, id)
   try {
-    history.pushState({ devview: {} } satisfies Place, "", hash)
+    history.pushState({ devview: {} } satisfies Place, "", url)
+    return true
   } catch {
     // 積めない枠でも、URL の # だけは飛び先にしておく(書き換えも拒まれたら何もしない)
     try {
-      if (hash) history.replaceState(history.state, "", hash)
+      if (url) history.replaceState(history.state, "", url)
     } catch {
       /* 履歴も URL も触れない枠では、飛ぶだけ */
     }
+    return false
   }
 }
+
+/** そのページ(と # の行き先)を開く URL。いまの URL の ?doc= などはそのまま */
+export function pageUrl(page: string, id?: string): string {
+  const url = new URL(location.href)
+  if (page) url.searchParams.set("page", page)
+  else url.searchParams.delete("page")
+  url.hash = id ? `#${id}` : ""
+  return url.href
+}
+
+/** URL の ?page=(なければ最初のページ "") */
+export const urlPage = () => new URL(location.href).searchParams.get("page") ?? ""
+
+/** 「戻る」「進む」で着いた項目の、覚えている本文のスクロールの位置 */
+export const placeTop = (state: unknown): number | undefined => placeOf(state)?.top
 
 const safeDecode = (h: string) => {
   try {

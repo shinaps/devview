@@ -1,11 +1,12 @@
-import { CircleAlert, Info, Lightbulb, TriangleAlert, type LucideIcon } from "lucide-react"
-import { cellImage, headingsOf, IMAGE_LINE, isTotalRow, TABLE_ROW, TABLE_RULE, tableAligns, tableCells as cells, type TableAlign } from "@shinaps/devview-schema"
+import { CircleAlert, FileText, Info, Lightbulb, TriangleAlert, type LucideIcon } from "lucide-react"
+import { cellImage, headingsOf, pageLink, IMAGE_LINE, isTotalRow, TABLE_ROW, TABLE_RULE, tableAligns, tableCells as cells, type TableAlign } from "@shinaps/devview-schema"
 import { Fragment, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react"
 import { FONT, rem, textWidth, useFontsVersion } from "@/lib/measure"
 import { cn } from "@/lib/utils"
 import { CellImage, DocImage } from "./DocImage"
 import { useSpecData, useUI } from "../lib/store"
 import { findHeading, jumpToHeading } from "../lib/doc"
+import { pageUrl } from "../lib/nav"
 import { inlineChipClass, inlineIdOnly, RefChip, TASK_STATUS, TaskPill, type TaskStatus } from "./parts"
 
 /**
@@ -306,6 +307,13 @@ function inline(text: string, opts: InlineOpts = {}): ReactNode {
       at = m.index + all.length + tail.length
       continue
     }
+    // この文書のほかのページへのリンク([文](<id>.api.md#E-2))。この文書のページでなければ、今までどおり文字のまま出す
+    else if (label && /\.md(#|$)/.test(href))
+      out.push(
+        <PageLink key={k} href={href} raw={all} cell={opts.cell}>
+          {label}
+        </PageLink>,
+      )
     // 外へのリンクは http(s) だけ、中は #要素ID だけ(書き手はエージェントなので、それ以外の形は文字のまま出す)
     else if (label && /^(https?:\/\/|#)/.test(href))
       out.push(
@@ -335,6 +343,7 @@ const LINK = "text-ink underline decoration-faint underline-offset-2 hover:decor
  */
 function DocLink({ href, children, cell }: { href: string; children: ReactNode; cell?: boolean }) {
   const { go } = useUI()
+  const { model } = useSpecData()
   const onClick = (e: MouseEvent) => {
     let target = href.slice(1)
     try {
@@ -342,7 +351,8 @@ function DocLink({ href, children, cell }: { href: string; children: ReactNode; 
     } catch {
       /* 手で書いた不正なエンコードはそのまま使う */
     }
-    if (document.querySelector(`main [data-ref="${CSS.escape(target)}"]`)) {
+    // ほかのページに置いた要素も、そのページへ移ってから着く(go が置いたページを引く)
+    if (document.querySelector(`main [data-ref="${CSS.escape(target)}"]`) || (model.placements.has(target) && !findHeading(target))) {
       e.preventDefault()
       go(target)
       return
@@ -356,6 +366,32 @@ function DocLink({ href, children, cell }: { href: string; children: ReactNode; 
     // 表のセルの中では、行き先の名前を語の途中で折らない(識別子と同じ。部品カタログの名前の一覧のように、名前を並べたセルで「サン/キー」と割れると名前として読めない)。
     // 名前どうしの間(「、」など)では折れる
     <a href={href} className={cn(LINK, cell && "whitespace-nowrap")} onClick={onClick}>
+      {children}
+    </a>
+  )
+}
+
+/**
+ * ほかのページへのリンク。押すとそのページへ移り(履歴を積む)、# の後ろがあればその要素か見出しへ着く。
+ * 同じページの中のリンクと見分けられるよう、頭にページの印(FileText)を付ける。href は移った先の URL(新しいタブで開いても同じ所が出る)
+ */
+function PageLink({ href, raw, cell, children }: { href: string; raw: string; cell?: boolean; children: ReactNode }) {
+  const { model } = useSpecData()
+  const { openPage } = useUI()
+  const to = pageLink(model.spec.feature.id, href)
+  if (!to || !model.pages.some((p) => p.id === to.page)) return <>{raw}</>
+  return (
+    <a
+      href={pageUrl(to.page, to.hash)}
+      data-page-link={to.page}
+      className={cn(LINK, cell && "whitespace-nowrap")}
+      onClick={(e) => {
+        if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return
+        e.preventDefault()
+        openPage(to.page, to.hash)
+      }}
+    >
+      <FileText aria-hidden="true" className="mr-0.5 inline size-[0.9em] -translate-y-px align-middle" />
       {children}
     </a>
   )

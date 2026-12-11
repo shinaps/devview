@@ -3,7 +3,7 @@ import { attachIds, CHANGE_LABEL, metricTrend, PROVIDERS, serviceProvider, STATU
 import { BaseEdge, EdgeLabelRenderer, Handle, MarkerType, Position, ReactFlow, ReactFlowProvider, useReactFlow, useViewport, useViewportStore, ViewportPortal, type Edge, type EdgeProps, type Node, type NodeProps } from "@xyflow/react"
 import "@xyflow/react/dist/style.css"
 import ELK, { type ElkExtendedEdge, type ElkNode } from "elkjs/lib/elk.bundled.js"
-import { IterationCw, Zap } from "lucide-react"
+import { IterationCw, SquareArrowDownRight, Zap } from "lucide-react"
 import { createContext, memo, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react"
 import { cn, scrollBehavior } from "@/lib/utils"
 import { land } from "../lib/land"
@@ -15,7 +15,7 @@ import { Thumb, useFocusFollow, ZoomBand, ZoomButtons } from "../components/Zoom
 import { chooseFit, type Fit, landscape, landscapeAll, placeAxis, seenMid, wireCost } from "../lib/fit"
 import { badgeWidth, FONT, rem, textWidth } from "../lib/measure"
 import { roundedPath, sectionPoints } from "../lib/path"
-import { goImpactAt, useChanged, useSpecData } from "../lib/store"
+import { drillTo, goImpactAt, useChanged, useSpecData } from "../lib/store"
 import { REVIEW_LABEL } from "../lib/model"
 import { AttachMark, viewTitle } from "../components/ViewModal"
 import { backEdges, layerPlan, type Order } from "../lib/layering"
@@ -120,12 +120,19 @@ function wrapLines(text: string, size: number, weight: number, avail: number): s
  */
 const impactText = (impacts: string[]) => impacts.join(" · ")
 
-/** コンポーネントの箱の右の印の幅。影響(⚡ と影響の ID)とレビューの印。描画(CompNode)の並びと同じ大きさで測る */
-function marksWidth(impacts: string[], review: boolean): number {
-  if (!impacts.length && !review) return 0
-  const ids = impacts.length ? rem(1) + rem(0.25) + textWidth(impactText(impacts), FONT.fine, 600) : 0
-  return rem(0.75) + ids + (impacts.length && review ? rem(0.375) : 0) + (review ? rem(1.25) : 0)
+/** コンポーネントの箱の右の印の幅。影響(⚡ と影響の ID)・レビューの印・降りる印。描画(CompNode)の並び(間は gap-1.5)と同じ大きさで測る */
+function marksWidth(impacts: string[], review: boolean, drill = false): number {
+  const items = [impacts.length ? rem(1) + rem(0.25) + textWidth(impactText(impacts), FONT.fine, 600) : 0, review ? rem(1.25) : 0, drill ? rem(1.25) : 0].filter((w) => w > 0)
+  if (!items.length) return 0
+  return rem(0.75) + items.reduce((a, b) => a + b, 0) + (items.length - 1) * rem(0.375)
 }
+
+/**
+ * 子を畳んだ親の箱に「降りる」印を付けるコンポーネント。親(parent)のある構成図を描くとき、文書の部品(Doc の DataArch)が
+ * 図に渡すデータに書き足す(印の行き先 ```devview <親> がどこかのページにある親だけ)
+ */
+export type DrillSpec = Spec & { drillable?: string[] }
+const drillable = (spec: Spec) => new Set((spec as DrillSpec).drillable ?? [])
 
 /** コンポーネントの箱の大きさと、箱の中に描く名前・技術・置き換え先の行(配置と描画で同じ行を使う) */
 type CompBox = { w: number; h: number; name: string[]; tech: string[]; impacts: string[]; replaced: string[]; loops: LoopLines[]; metric?: MetricLines; attach: Attached[]; hubs: HubRows; pill?: ChangeKind }
@@ -256,10 +263,10 @@ const techText = (m: { quiet: boolean }, c: { tech?: string; change?: ChangeKind
  * 入らない分は語の切れ目で折り返して縦に伸ばす。図の文字は省略しない(… で切ると、何のコンポーネントか読めない)。
  * 幅は文字全体が入る幅(上限 MAXW)なので、いちばん長い区切りも上限までは必ず1行に入る
  */
-function compSize(c: Spec["components"][number], impacts: string[], review: boolean, loops: Loop[] = [], tagged = false, replacedBy?: string, attach: Attached[] = [], hubTags: { out: HubTag[]; into: HubTag[] } = { out: [], into: [] }): CompBox {
+function compSize(c: Spec["components"][number] & { drill?: boolean }, impacts: string[], review: boolean, loops: Loop[] = [], tagged = false, replacedBy?: string, attach: Attached[] = [], hubTags: { out: HubTag[]; into: HubTag[] } = { out: [], into: [] }): CompBox {
   const met = c.metric && metricText(c.metric)
-  // 枠線・左右の余白・アイコンと間・右の印(影響・レビュー)の分
-  const chrome = 2 + rem(1.5) + rem(2) + rem(0.75) + marksWidth(impacts, review)
+  // 枠線・左右の余白・アイコンと間・右の印(影響・レビュー・降りる)の分
+  const chrome = 2 + rem(1.5) + rem(2) + rem(0.75) + marksWidth(impacts, review, c.drill)
   const nameW = textWidth(c.name, FONT.base, 600)
   const techW = c.tech ? textWidth(c.tech, FONT.sm, 400) : 0
   const loopText = loops.map(loopLine)
@@ -308,7 +315,7 @@ type Sizes = Map<string, CompBox>
 const LABEL_H = rem(1.25) + 2
 const LABEL_PAD_X = rem(1)
 
-type CompData = { w: number; h: number; id: string; name: string; tech: string; kind: ComponentKind; icon?: string; provider?: Provider; change?: ChangeKind; pill?: ChangeKind; status?: ComponentStatus; review?: ReviewStatusKind; desc?: string; state: "rel" | "dim" | "idle"; flash: boolean; impacts: string[]; nameLines: string[]; techLines: string[]; loops?: LoopLines[]; loopsOn?: string[]; loopsMust?: string[]; replacedBy?: string; replacedLines?: string[]; metric?: MetricLines; bubble?: ReactNode; tags: Tags; attach?: Attached[]; hubs?: HubRows }
+type CompData = { drill?: boolean; w: number; h: number; id: string; name: string; tech: string; kind: ComponentKind; icon?: string; provider?: Provider; change?: ChangeKind; pill?: ChangeKind; status?: ComponentStatus; review?: ReviewStatusKind; desc?: string; state: "rel" | "dim" | "idle"; flash: boolean; impacts: string[]; nameLines: string[]; techLines: string[]; loops?: LoopLines[]; loopsOn?: string[]; loopsMust?: string[]; replacedBy?: string; replacedLines?: string[]; metric?: MetricLines; bubble?: ReactNode; tags: Tags; attach?: Attached[]; hubs?: HubRows }
 /**
  * 送り手と受け手が同じコンポーネントの手順(自分自身への手順)。線が引けないので、そのコンポーネントの箱の中に、ループの矢印と番号と手順のラベルの行で描く。
  * 箱の外に出すとコンポーネントや線のラベルに重なるので、箱の大きさに含めて測る(compSize)
@@ -1398,10 +1405,11 @@ async function layout(spec: Spec, loops: Loops, plan: Plan, fold = true) {
     into: (into.get(id) ?? []).map((l) => ({ to: l.from, text: `← ${nameOf(l.from) ?? l.from}`, change: l.change })),
   })
   const marks = changeMarks(spec, !fold)
+  const drills = drillable(spec)
   const sizes: Sizes = new Map(
     spec.components.map((c) => {
       const pill = changePill(marks, c)
-      const box = compSize({ ...c, tech: techText(marks, c) ?? "" }, impacts(c.id), fold && !!reviewMark(c, spec.review?.items.find((x) => x.target === c.id)?.status), loops.get(c.id), hasTags(spec, c, pill), c.change === "removed" ? nameOf(c.replacedBy) : undefined, attached(c), hubTags(c.id))
+      const box = compSize({ ...c, tech: techText(marks, c) ?? "", drill: drills.has(c.id) }, impacts(c.id), fold && !!reviewMark(c, spec.review?.items.find((x) => x.target === c.id)?.status), loops.get(c.id), hasTags(spec, c, pill), c.change === "removed" ? nameOf(c.replacedBy) : undefined, attached(c), hubTags(c.id))
       return [c.id, { ...box, pill }]
     }),
   )
@@ -1511,7 +1519,7 @@ const CompNode = memo(function CompNode({ data }: NodeProps<Node<CompData>>) {
           {data.replacedBy && data.replacedLines?.length ? <ReplacedRow to={data.replacedBy} lines={data.replacedLines} /> : null}
         </span>
         {/* 右の印の列は、印があるときだけ置く(空でも行の間 gap-3 を取り、測った幅(marksWidth は印がなければ 0)より名前の列が狭くなる) */}
-        {(data.impacts.length > 0 || data.review) && (
+        {(data.impacts.length > 0 || data.review || data.drill) && (
           <span className={cn("ml-auto flex flex-none items-center gap-1.5", dimHide(data))}>
             {/* 影響があるコンポーネントは、図の上でも目に入るようにする。どの影響かを指を置かずに読めるよう、ID を横に出す */}
             {data.impacts.length > 0 && (
@@ -1522,6 +1530,22 @@ const CompNode = memo(function CompNode({ data }: NodeProps<Node<CompData>>) {
               </button>
             )}
             {data.review && <ReviewMark status={data.review} />}
+            {/* 子を畳んだ親の箱の「降りる」印。押すとその親の中身の図(```devview <親>)を置いた所へ移る。影響の札と同じく縮図でも押せる */}
+            {data.drill && (
+              <button
+                type="button"
+                data-drill-mark={data.id}
+                aria-label={`${data.name} の中身へ降りる`}
+                title="中身へ降りる"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  drillTo(data.id)
+                }}
+                className="nodrag nopan pointer-events-auto grid size-5 flex-none cursor-pointer place-items-center rounded-sm text-primary outline-none hover:bg-hover focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+              >
+                <SquareArrowDownRight strokeWidth={2} className="size-4" aria-hidden="true" />
+              </button>
+            )}
           </span>
         )}
       </span>
@@ -2464,7 +2488,7 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
         type: "comp",
         parentId,
         position: { x: n.x!, y: n.y! },
-        data: { w: n.width ?? NW, h: n.height ?? NH, id: c.id, name: c.name, tech: c.tech, desc: c.desc, kind: c.kind, icon: c.icon, provider: ownProvider(spec, c), change: changeBorder(all.marks, c), pill: box?.pill, status: c.status, review: route ? undefined : reviewMark(c, model.review.get(c.id)?.status), state, flash: changed.has(c.id), impacts: box?.impacts ?? [], nameLines: box?.name ?? [c.name], techLines: box?.tech ?? [techText(all.marks, c) ?? ""], loops: box?.loops.length ? box.loops : undefined, loopsOn: [...loopsOn], loopsMust: heads?.must, replacedBy: c.change === "removed" && box?.replaced.length ? c.replacedBy : undefined, replacedLines: box?.replaced, metric: box?.metric, bubble: c.id === bubbleNode ? route?.bubble?.content : undefined, tags: laid.tags.get(c.id) ?? {}, attach: box?.attach.length ? box.attach : undefined, hubs: box && (box.hubs.out.length || box.hubs.into.length) ? box.hubs : undefined },
+        data: { drill: !route && drillable(spec).has(c.id), w: n.width ?? NW, h: n.height ?? NH, id: c.id, name: c.name, tech: c.tech, desc: c.desc, kind: c.kind, icon: c.icon, provider: ownProvider(spec, c), change: changeBorder(all.marks, c), pill: box?.pill, status: c.status, review: route ? undefined : reviewMark(c, model.review.get(c.id)?.status), state, flash: changed.has(c.id), impacts: box?.impacts ?? [], nameLines: box?.name ?? [c.name], techLines: box?.tech ?? [techText(all.marks, c) ?? ""], loops: box?.loops.length ? box.loops : undefined, loopsOn: [...loopsOn], loopsMust: heads?.must, replacedBy: c.change === "removed" && box?.replaced.length ? c.replacedBy : undefined, replacedLines: box?.replaced, metric: box?.metric, bubble: c.id === bubbleNode ? route?.bubble?.content : undefined, tags: laid.tags.get(c.id) ?? {}, attach: box?.attach.length ? box.attach : undefined, hubs: box && (box.hubs.out.length || box.hubs.into.length) ? box.hubs : undefined },
         draggable: false,
         // 指を置いたコンポーネント・キーボードで選んだコンポーネントを、ほかのコンポーネントと線のラベルの層より前に出す(説明の吹き出しが隠れないように)。React Flow が z-index をインラインで書くので ! で上書きする
         // 並べ直したとき(枠の幅で向きが変わったとき)は、コンポーネントが新しい位置へ動く

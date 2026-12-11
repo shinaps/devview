@@ -1,10 +1,11 @@
-import { allBlocks, embedGroups, FIGURE_LABEL, LIST_KINDS, parseDoc, parseInlineArch, type DocBlock, type ListKind, type Question, type Spec, type Story, type View, viewTables } from "@shinaps/devview-schema"
+import { allBlocks, archView, embedGroups, parentIds, FIGURE_LABEL, LIST_KINDS, parseDoc, parseInlineArch, type DocBlock, type ListKind, type Question, type Spec, type Story, type View, viewTables } from "@shinaps/devview-schema"
+import { ArrowLeft } from "lucide-react"
 import { flushSync } from "react-dom"
 import { createContext, Fragment, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { Card, Checks, chipsClass, CodeBlock, ColumnLink, HScroll, ItemHead, itemBody, RefChip, RowId, STATES_COLUMN_ATTR } from "../components/parts"
 import { CodeFence } from "../components/CodeFence"
 import { Toc } from "../components/Shell"
-import { ASSUMPTIONS_HEAD, autoSections, docText, outline, QUESTIONS_HEAD } from "../lib/doc"
+import { assumptionsEnd, ASSUMPTIONS_HEAD, autoSections, docText, outline, QUESTIONS_HEAD } from "../lib/doc"
 import { cn } from "@/lib/utils"
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Heading, Markdown, Prose } from "../components/Markdown"
@@ -15,7 +16,7 @@ import { useCaptureStage } from "../components/CaptureStage"
 import { ViewHost } from "../components/ViewModal"
 import { PickMenu } from "../components/PickMenu"
 import { onChoose, onReveal } from "../lib/select"
-import { ScopedSpec, useSpecData } from "../lib/store"
+import { ScopedSpec, useSpecData, useUI } from "../lib/store"
 import type { Model } from "../lib/model"
 import { COLUMN_REM, REM } from "../lib/measure"
 import { useKeepCenter } from "../lib/keepCenter"
@@ -23,7 +24,7 @@ import { storage } from "../lib/storage"
 import { OrientKeyCtx } from "../lib/overlay"
 import { ExpandCtx, type OpenIntent } from "../lib/overlay"
 import { BucketCard, CardGroupProvider, SharedAccess, sharedAccess, TableCard } from "./Data"
-import { ArchCanvas } from "./ArchCanvas"
+import { ArchCanvas, type DrillSpec } from "./ArchCanvas"
 import { Compare, FileTree, Replies, Stats } from "./Blocks"
 import { StateDiagram } from "./States"
 import { ErDiagram } from "./Er"
@@ -161,15 +162,17 @@ export function Doc() {
   // 構成図に渡す強調の配列を、描き直しのたびに作り直さない(作り直すと配置し直しになる)
   const blocks = useMemo(() => parseDoc(docText(model.spec)), [model.spec])
   const plan = useMemo(() => planDoc(model, blocks), [blocks, model])
-  // ビューアが足す節(見出しより前の未決事項・終わりの前提)。本文に見出しを出し、目次は outline が同じ規則で項目にする
-  const auto = useMemo(() => autoSections(model.spec, blocks), [model.spec, blocks])
+  // ビューアが足す節(見出しより前の未決事項・終わりの前提)。本文に見出しを出し、目次は outline が同じ規則で項目にする。終わりの前提は最初のページだけ
+  const auto = useMemo(() => autoSections(model.spec, blocks, assumptionsEnd(model)), [model, blocks])
   // 見出しの id は目次と同じ outline で文書全体を通して決め、ブロックごとに渡す(同じ見出しが別のブロックにあっても一意になる)
   const heads = useMemo(() => outline(model), [model])
   const idsOf = (block: number | "end") => heads.filter((h) => h.block === block).map((h) => h.id)
+  // ほかのページでは、題はそのページの題(文書の題はページの木の頭に出る)
+  const sub = model.page ? model.pages.find((p) => p.id === model.page) : undefined
   // タブの題は文書の題にする(どの文書でも「devview」だと、複数の文書を開いたときに区別できない)
   useEffect(() => {
-    document.title = `${f.title} — devview`
-  }, [f.title])
+    document.title = `${sub ? `${sub.title} — ${f.title}` : f.title} — devview`
+  }, [f.title, sub])
   // 本文の列を目次と並べて入らない幅まで広げたときは、目次の列を畳み、本文を画面の幅いっぱいまで使わせる
   const [folded, setFolded] = useState(false)
   return (
@@ -190,13 +193,14 @@ export function Doc() {
         <Toc folded={folded} heads={heads} />
         <Column folded={folded} onFolded={setFolded}>
           <header className="mb-6">
-            <h1 className="text-xl font-semibold tracking-[-0.02em]">{f.title}</h1>
-            {f.summary && <p className="mt-1.5 text-base text-muted-foreground">{f.summary}</p>}
+            <BackButton />
+            <h1 className="text-xl font-semibold tracking-[-0.02em]">{sub?.title ?? f.title}</h1>
+            {!sub && f.summary && <p className="mt-1.5 text-base text-muted-foreground">{f.summary}</p>}
             {/* 照合の件数は要約の後に置く(題と、題を説明する1行の間に挟むと、2つが離れる) */}
-            <ReviewSummary />
+            {!sub && <ReviewSummary />}
           </header>
-          {/* data-doc-id は部品の画像のファイル名に使う(lib/capture) */}
-          <article data-doc-id={f.id} className="text-base leading-[1.8]">
+          {/* data-doc-id は部品の画像のファイル名に使う(lib/capture)。ページを替えたら本文を作り直す(前のページの図の状態を引きずらない) */}
+          <article key={model.page} data-doc-id={f.id} data-page={model.page} className="text-base leading-[1.8]">
             <DocPlanCtx value={plan}>
               {blocks.map((b, i) => (
                 <Fragment key={i}>
@@ -217,6 +221,21 @@ export function Doc() {
       <ViewHost body={(v) => <ViewBody view={v} />} />
     </div>
     </OrientKeyCtx>
+  )
+}
+
+/**
+ * 履歴を積めない枠(サンドボックスのアーティファクト)でページを移ってきたときの、来たページへ戻るボタン。
+ * 履歴を積める所ではブラウザの「戻る」で戻れるので出さない
+ */
+function BackButton() {
+  const { back, goBack } = useUI()
+  if (!back) return null
+  return (
+    <button type="button" data-page-back onClick={goBack} className="mb-2 inline-flex cursor-pointer items-center gap-1 rounded-md py-0.5 pr-1.5 text-sm text-muted-foreground outline-none hover:text-ink focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-primary">
+      <ArrowLeft aria-hidden="true" className="size-4" />
+      {back}
+    </button>
   )
 }
 
@@ -415,6 +434,40 @@ function Column({ children, folded, onFolded }: { children: ReactNode; folded: b
   )
 }
 
+/**
+ * データの構成図(```devview components・```devview <コンポーネント>)。親(parent)のあるデータでは、全体の図は子を親の箱に畳み、
+ * ```devview <親> の1つだけを置いた図はその親の中身(子と外の相手)を描く(archView)。畳んだ親の箱には、中身の図を置いたページがあれば「降りる」印を付ける。
+ * 中身の図には data-drill を付ける(降りる印から着く先)
+ */
+const archSpecs = new WeakMap<Spec, Map<string, { spec: DrillSpec; highlight: string[]; drill?: string } | null>>()
+function archSpec(model: Model, ids: string[]) {
+  const bySpec = archSpecs.get(model.spec) ?? new Map()
+  archSpecs.set(model.spec, bySpec)
+  const key = ids.join(" ")
+  if (bySpec.has(key)) return bySpec.get(key)!
+  const v = archView(model.spec, ids)
+  const parents = parentIds(model.spec)
+  const out = v && { spec: { ...model.spec, pages: undefined, components: v.components, connections: v.connections, zones: v.zones, drillable: v.components.filter((c) => parents.has(c.id) && model.drills.has(c.id)).map((c) => c.id) }, highlight: v.highlight, drill: v.drill }
+  bySpec.set(key, out ?? null)
+  return out ?? null
+}
+function DataArch({ ids }: { ids: string[] }) {
+  const { model } = useSpecData()
+  const scoped = archSpec(model, ids)
+  const part = (
+    <Part name="arch" label="構成図" id={ids.join(" ")} className="text-sm leading-normal">
+      {scoped ? (
+        <ScopedSpec spec={scoped.spec}>
+          <ArchCanvas highlight={scoped.highlight} />
+        </ScopedSpec>
+      ) : (
+        <ArchCanvas highlight={ids} />
+      )}
+    </Part>
+  )
+  return scoped?.drill ? <div data-drill={scoped.drill}>{part}</div> : part
+}
+
 /** 文書の中にその場で書いた構成図。データの構成図とは別の1枚として描く(読めない中身は check が知らせ、ここでは描かない) */
 function InlineArch({ text, ids }: { text: string; ids: string[] }) {
   const { model } = useSpecData()
@@ -445,9 +498,7 @@ function Block({ block: b, headIds }: { block: DocBlock; headIds?: string[] }) {
       return b.inline !== undefined ? (
         <InlineArch text={b.inline} ids={b.ids} />
       ) : (
-        <Part name="arch" label="構成図" id={b.ids.join(" ")} className="text-sm leading-normal">
-          <ArchCanvas highlight={b.ids} />
-        </Part>
+        <DataArch ids={b.ids} />
       )
     case "chart":
       return (
@@ -651,9 +702,7 @@ function Embeds({ ids, plan }: { ids: string[]; plan: Plan }) {
       <DrawnChips ids={again} />
       {groups.map((g) =>
     g.kind === "arch" ? (
-      <Part key={g.ids.join(" ")} name="arch" label="構成図" id={g.ids.join(" ")} className="text-sm leading-normal">
-        <ArchCanvas highlight={g.ids} />
-      </Part>
+      <DataArch key={g.ids.join(" ")} ids={g.ids} />
     ) : g.kind === "er" ? (
       <ErBlock key={g.ids.join(" ")} ids={g.ids} />
     ) : (

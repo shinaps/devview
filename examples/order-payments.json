@@ -1,0 +1,244 @@
+{
+  "feature": {
+    "id": "order-payments",
+    "title": "注文と決済の構成",
+    "summary": "決済を別のサービスに分け、カードの情報を注文の側に持たない。",
+    "updated": "2026-12-11"
+  },
+  "components": [
+    {
+      "id": "web",
+      "name": "Web",
+      "kind": "browser",
+      "tech": "React",
+      "desc": "利用者が注文する画面。"
+    },
+    {
+      "id": "orders",
+      "name": "注文 API",
+      "kind": "worker",
+      "tech": "Cloud Run",
+      "desc": "カートを注文にし、決済を頼む。"
+    },
+    {
+      "id": "orders-db",
+      "name": "注文 DB",
+      "kind": "postgres",
+      "tech": "Cloud SQL",
+      "desc": "注文と明細を持つ。"
+    },
+    {
+      "id": "pay",
+      "name": "決済",
+      "kind": "worker",
+      "tech": "決済サービス",
+      "change": "new",
+      "desc": "カードの与信と売上の確定を受け持つ。中身は決済のページ。"
+    },
+    {
+      "id": "pay-api",
+      "name": "決済 API",
+      "kind": "worker",
+      "tech": "Cloud Run",
+      "parent": "pay",
+      "change": "new",
+      "desc": "与信と確定の入口。"
+    },
+    {
+      "id": "pay-db",
+      "name": "決済 DB",
+      "kind": "postgres",
+      "tech": "Cloud SQL",
+      "parent": "pay",
+      "change": "new",
+      "desc": "支払いの状態だけを持つ。カード番号は持たない。"
+    },
+    {
+      "id": "pay-worker",
+      "name": "確定ワーカー",
+      "kind": "worker",
+      "tech": "Cloud Run ジョブ",
+      "parent": "pay",
+      "change": "new",
+      "desc": "出荷の知らせを受けて売上を確定する。"
+    },
+    {
+      "id": "events",
+      "name": "出来事",
+      "kind": "queue",
+      "tech": "Pub/Sub",
+      "desc": "注文と出荷の出来事を配る。"
+    },
+    {
+      "id": "psp",
+      "name": "カード会社",
+      "kind": "external",
+      "tech": "Stripe",
+      "desc": "カードの情報を預かり、与信と売上を行う。"
+    }
+  ],
+  "connections": [
+    {
+      "from": "web",
+      "to": "orders",
+      "label": "注文する"
+    },
+    {
+      "from": "orders",
+      "to": "orders-db",
+      "label": "読み書き"
+    },
+    {
+      "from": "orders",
+      "to": "pay-api",
+      "label": "与信を頼む",
+      "change": "new"
+    },
+    {
+      "from": "orders",
+      "to": "events",
+      "label": "出荷を知らせる",
+      "async": true
+    },
+    {
+      "from": "events",
+      "to": "pay-worker",
+      "label": "出荷を受ける",
+      "async": true,
+      "change": "new"
+    },
+    {
+      "from": "pay-api",
+      "to": "pay-db",
+      "label": "状態を書く",
+      "change": "new"
+    },
+    {
+      "from": "pay-worker",
+      "to": "pay-db",
+      "label": "確定を書く",
+      "change": "new"
+    },
+    {
+      "from": "pay-api",
+      "to": "psp",
+      "label": "与信",
+      "change": "new"
+    },
+    {
+      "from": "pay-worker",
+      "to": "psp",
+      "label": "売上を確定",
+      "change": "new"
+    }
+  ],
+  "endpoints": [
+    {
+      "id": "E-1",
+      "method": "POST",
+      "path": "/payments/authorize",
+      "component": "pay-api",
+      "summary": "注文の金額で与信を取る。",
+      "auth": "サービス間のトークン",
+      "change": "new",
+      "calls": [
+        {
+          "from": "orders",
+          "to": "pay-api",
+          "label": "POST /payments/authorize"
+        },
+        {
+          "to": "psp",
+          "label": "与信"
+        },
+        {
+          "to": "pay-db",
+          "label": "authorized を書く"
+        }
+      ],
+      "request": [
+        {
+          "name": "orderId",
+          "type": "string",
+          "required": true,
+          "desc": "注文の ID。同じ ID の2回目は前の結果を返す。"
+        },
+        {
+          "name": "amount",
+          "type": "number",
+          "required": true,
+          "desc": "税込みの金額(円)。"
+        },
+        {
+          "name": "paymentMethod",
+          "type": "string",
+          "required": true,
+          "desc": "カード会社のトークン。カード番号は送らない。"
+        }
+      ],
+      "response": {
+        "status": "200",
+        "fields": [
+          {
+            "name": "paymentId",
+            "type": "string",
+            "desc": "支払いの ID。"
+          },
+          {
+            "name": "status",
+            "type": "string",
+            "desc": "authorized か declined。"
+          }
+        ]
+      },
+      "errors": [
+        {
+          "status": "402",
+          "code": "card_declined",
+          "desc": "カード会社が断った。注文は作らない。"
+        },
+        {
+          "status": "409",
+          "code": "amount_mismatch",
+          "desc": "同じ注文の ID で金額が違う。"
+        }
+      ]
+    },
+    {
+      "id": "E-2",
+      "method": "event",
+      "path": "order.shipped",
+      "component": "orders",
+      "summary": "出荷したら売上を確定する。",
+      "consumers": [
+        "pay-worker"
+      ],
+      "change": "new",
+      "fields": [
+        {
+          "name": "orderId",
+          "type": "string",
+          "required": true,
+          "desc": "出荷した注文。"
+        },
+        {
+          "name": "shippedAt",
+          "type": "string",
+          "required": true,
+          "desc": "出荷の時刻(ISO 8601)。"
+        }
+      ]
+    }
+  ],
+  "decisions": [
+    {
+      "id": "D-1",
+      "title": "決済を別のサービスに分ける",
+      "why": "カードの情報に触れる所を決済のサービスだけにし、監査の範囲を狭くする。注文 API からは与信の API を呼ぶだけにする。",
+      "alt": "注文 API の中に決済の処理を置く案は、注文 API の全体が監査の範囲に入るので採らない。",
+      "targets": [
+        "pay"
+      ]
+    }
+  ]
+}

@@ -28,7 +28,9 @@ export function useKeepCenter(box: RefObject<HTMLElement | null>) {
     // 真ん中の高さにある要素を、子へ降りながら一番小さいものまで探す(段落・部品の単位で留めたいので、文の中までは降りない)
     // 真ん中が部品の間の余白に当たったときは、いちばん近い子の端から真ん中までの距離(off)で覚える。
     // 外側の要素の高さの割合で覚えると、中の図の高さが変わったときに割合の分だけずれる
-    const pick = (): { el: Element; ratio: number; off: number } | null => {
+    // at は覚えたときの本文のスクロールの位置
+    const pick = (): { el: Element; ratio: number; off: number; at: number } | null => {
+      const at = docScroller().box.scrollTop
       const cy = centerY()
       let el: Element = root
       for (let depth = 0; depth < 8; depth++) {
@@ -46,7 +48,7 @@ export function useKeepCenter(box: RefObject<HTMLElement | null>) {
           const near = kids.sort((a, b) => dist(a) - dist(b))[0]
           if (!near || el === root) break
           const r = near.getBoundingClientRect()
-          return r.top > cy ? { el: near, ratio: 0, off: cy - r.top } : { el: near, ratio: 1, off: cy - r.bottom }
+          return r.top > cy ? { el: near, ratio: 0, off: cy - r.top, at } : { el: near, ratio: 1, off: cy - r.bottom, at }
         }
         if (next.matches("p, li, h1, h2, h3, h4, pre, table, figure, svg, .react-flow")) {
           el = next
@@ -56,7 +58,7 @@ export function useKeepCenter(box: RefObject<HTMLElement | null>) {
       }
       if (el === root) return null
       const r = el.getBoundingClientRect()
-      return { el, ratio: r.height ? (cy - r.top) / r.height : 0, off: 0 }
+      return { el, ratio: r.height ? (cy - r.top) / r.height : 0, off: 0, at }
     }
     let anchor = pick()
     // 前に直したときの本文の箱。箱が変わった直後は新しい箱が上端にあるが、読み手が上端へ戻ったのではないので、覚えた点へ送る
@@ -79,11 +81,15 @@ export function useKeepCenter(box: RefObject<HTMLElement | null>) {
       last = scroller
       if (!switched && scroller.scrollTop <= 0) return void (anchor = pick())
       if (!anchor?.el.isConnected) return void (anchor = pick())
+      // 覚えた後に送られて、その scroll がまだ届いていない(同じフレームで見出しへ送った・ページを替えて着いた直後に図が組み上がった)。
+      // 送った先が読む所なので、前の点へ戻さず、今の位置で覚え直す
+      if (!switched && scroller.scrollTop !== anchor.at) return void (anchor = pick())
       const r = anchor.el.getBoundingClientRect()
       const d = r.top + anchor.ratio * r.height + anchor.off - centerY()
       if (Math.abs(d) < 0.5) return
       const before = scroller.scrollTop
       scroller.scrollTop = before + d
+      anchor.at = scroller.scrollTop
       // 端で止まって動かなければ scroll は起きないので、印も立てない
       if (scroller.scrollTop !== before) ours = true
     }
