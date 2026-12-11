@@ -36,7 +36,7 @@ const POINT = 8
 const EXT = 160
 
 /**
- * 注釈の吹き出しを付けたスクリーンショット(```shot)。画面のどこに何があるか・何が変わったかを、画像の上の吹き出しで、指す所の隣に書く。
+ * 注釈の吹き出しを付けた画像(```image)。画面のどこに何があるか・何が変わったかを、画像の上の吹き出しで、指す所の隣に書く。
  * 注釈を画像の下に箇条書きで並べると、読み手が文と画面の場所を目で突き合わせることになるため。
  * 吹き出しは本文の文字の大きさのまま(画像と一緒に縮めると、列の幅で文字が読めない大きさになる)。画像は列の幅に収め、中央に置く。
  * 吹き出しは、指す所の右・左・下・上のうち、本文の列の幅からはみ出さず、ほかの吹き出しにも、どの指す所にも重ならない所に置く。
@@ -53,7 +53,7 @@ export function Shot({ alt, path, notes }: { alt: string; path: string; notes: S
     <figure data-block="shot" data-shot className="mt-7 mb-4">
       <ShotView alt={alt} img={img} notes={notes} onOpen={() => setOpen(true)} />
       <figcaption className="mt-2 text-sm text-muted-foreground">{alt}</figcaption>
-      <ExpandOverlay label="スクリーンショット" open={open} onOpenChange={setOpen}>
+      <ExpandOverlay label="画像" open={open} onOpenChange={setOpen}>
         <ShotView alt={alt} img={img} notes={notes} full />
       </ExpandOverlay>
     </figure>

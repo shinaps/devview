@@ -807,23 +807,23 @@ figureSchemaChecks((m) => failures.push(`[量と木の図] ${m}`))
     if (!docImages([face]).some((x) => x.path === "avatars/alice.png" && x.alt === "alice")) fail("レビューへの対応の人のアイコンが、埋め込む画像に入らない")
     if (!run("```replies\n直した | ![alice](https://example.com/a.png)\n> x\n直しました。\n```").errors.some((e) => e.message.includes("URL"))) fail("人のアイコンに外の URL を書いても check が知らせない")
   }
-  // スクリーンショット(注釈): 1行目の画像と、点(x y)・範囲(x y 幅 高さ)の注釈を読み、% の字は付けても付けなくてもよい。読めない行・画像の外・はみ出す範囲・文のない注釈・画像のない囲みは check のエラー
+  // 画像(注釈): 1行目の画像と、点(x y)・範囲(x y 幅 高さ)の注釈を読み、% の字は付けても付けなくてもよい。読めない行・画像の外・はみ出す範囲・文のない注釈・画像のない囲みは check のエラー
   {
-    const [sh] = parseDoc("```shot\n![画面](a.png)\n10 20 | 点\n30% 40% 20% 10% | 範囲\n```")
-    const [ml] = parseDoc("```shot\n![画面](a.png)\n10 20 | 1行目\n  2行目\n```")
-    if (ml.type !== "shot" || ml.notes.length !== 1 || ml.notes[0].text !== "1行目\n2行目") fail(`スクリーンショットの注釈の、字下げした続きの行が改行にならない(${JSON.stringify(ml)})`)
+    const [sh] = parseDoc("```image\n![画面](a.png)\n10 20 | 点\n30% 40% 20% 10% | 範囲\n```")
+    const [ml] = parseDoc("```image\n![画面](a.png)\n10 20 | 1行目\n  2行目\n```")
+    if (ml.type !== "shot" || ml.notes.length !== 1 || ml.notes[0].text !== "1行目\n2行目") fail(`画像の注釈の、字下げした続きの行が改行にならない(${JSON.stringify(ml)})`)
     const ok = sh.type === "shot" && sh.path === "a.png" && sh.alt === "画面" && sh.notes.length === 2 && sh.notes[0].x === 10 && sh.notes[0].w === undefined && sh.notes[1].w === 20 && sh.notes[1].h === 10 && sh.notes[1].text === "範囲" && sh.notes[1].line === 4
-    if (!ok) fail(`スクリーンショットの注釈の読み方が違う(${JSON.stringify(sh)})`)
-    if (!docImages([sh]).some((x) => x.path === "a.png")) fail("スクリーンショット(注釈)の画像が、埋め込む画像に入らない")
+    if (!ok) fail(`画像の注釈の読み方が違う(${JSON.stringify(sh)})`)
+    if (!docImages([sh]).some((x) => x.path === "a.png")) fail("画像(注釈)の画像が、埋め込む画像に入らない")
     const errs = (md) => run(md).errors.map((e) => e.message).join(" / ")
-    if (!errs("```shot\n![画面](a.png)\nボタン | x\n```").includes("x y | 注釈")) fail("読めない注釈の行を check が知らせない")
-    if (!errs("```shot\n![画面](a.png)\n120 20 | x\n```").includes("画像の外")) fail("画像の外を指す注釈を check が知らせない")
-    if (!errs("```shot\n![画面](a.png)\n90 20 20 10 | x\n```").includes("はみ出す")) fail("画像からはみ出す範囲を check が知らせない")
-    if (!errs("```shot\n![画面](a.png)\n10 20 |\n```").includes("注釈の文")) fail("文のない注釈を check が知らせない")
-    if (!errs("```shot\n10 20 | x\n```").includes("1行目に")) fail("画像のない ```shot を check が知らせない")
-    const [tn] = parseDoc("```shot\n![画面](a.png)\n10 20 30 10 新規 | 足した\n```")
-    if (tn.type !== "shot" || tn.notes[0].tone !== "新規" || tn.notes[0].w !== 30 || tn.notes[0].text !== "足した") fail(`スクリーンショットの注釈の色の言葉を読めない(${JSON.stringify(tn)})`)
-    if (!errs("```shot\n![画面](a.png)\n10 20 青 | x\n```").includes("色の言葉")) fail("注釈の色の言葉でない言葉を check が知らせない")
+    if (!errs("```image\n![画面](a.png)\nボタン | x\n```").includes("x y | 注釈")) fail("読めない注釈の行を check が知らせない")
+    if (!errs("```image\n![画面](a.png)\n120 20 | x\n```").includes("画像の外")) fail("画像の外を指す注釈を check が知らせない")
+    if (!errs("```image\n![画面](a.png)\n90 20 20 10 | x\n```").includes("はみ出す")) fail("画像からはみ出す範囲を check が知らせない")
+    if (!errs("```image\n![画面](a.png)\n10 20 |\n```").includes("注釈の文")) fail("文のない注釈を check が知らせない")
+    if (!errs("```image\n10 20 | x\n```").includes("1行目に")) fail("画像のない ```image を check が知らせない")
+    const [tn] = parseDoc("```image\n![画面](a.png)\n10 20 30 10 新規 | 足した\n```")
+    if (tn.type !== "shot" || tn.notes[0].tone !== "新規" || tn.notes[0].w !== 30 || tn.notes[0].text !== "足した") fail(`画像の注釈の色の言葉を読めない(${JSON.stringify(tn)})`)
+    if (!errs("```image\n![画面](a.png)\n10 20 青 | x\n```").includes("色の言葉")) fail("注釈の色の言葉でない言葉を check が知らせない")
   }
   if (timelineTimes([{ at: "09:12" }, { at: "2026-12-09 09:41" }]) || timelineTimes([{ at: "1" }, { at: "2" }]) || timelineTimes([{ at: "10:00" }, { at: "09:00" }])) fail("時刻の種類が混ざる・数だけ・時間の順でない時系列を、間隔どおりに並べている")
   const tlDays = timelineTimes([{ at: "2026-12-14" }, { at: "2026-12-25" }])
@@ -6589,12 +6589,12 @@ const checkWriter = async (shared) => {
     if (!replies.muted) fail("レビューへの対応の指摘が地の色の吹き出しに入らず、答えと見分けられない")
   }
 
-  // スクリーンショット(注釈): 吹き出しは列の幅に収まり、吹き出しどうしも、どの指す所(範囲の枠・点)にも重ならず、文が切れず、口の先が指す所に届く。
+  // 画像(注釈): 吹き出しは列の幅に収まり、吹き出しどうしも、どの指す所(範囲の枠・点)にも重ならず、文が切れず、口の先が指す所に届く。
   // 吹き出しを置けない幅なら、注釈の数だけ番号と一覧が出る。狭い幅でも同じ性質を確かめる
   const shotFaults = () =>
     page.evaluate(() => {
       const f = document.querySelector("main [data-shot] [data-shot-box]")
-      if (!f) return "スクリーンショット(注釈)が描かれない"
+      if (!f) return "画像(注釈)が描かれない"
       const box = f.getBoundingClientRect()
       const notes = [...f.querySelectorAll("[data-shot-note]")]
       if (f.dataset.shotBox === "list") {

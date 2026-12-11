@@ -44,7 +44,7 @@ function ZoomableImage({ alt, img, inline }: { alt: string; img: { src: string; 
       <button type="button" onClick={() => setOpen(true)} aria-label={`${alt}を大きく見る`} className={cn("max-w-full cursor-zoom-in overflow-hidden rounded-lg border border-line-2 align-middle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring", inline ? "inline-block" : "block")}>
         <img src={img.src} alt={alt} width={img.w} height={img.h} decoding="async" className="block h-auto max-w-full" />
       </button>
-      <ExpandOverlay label="スクリーンショット" open={open} onOpenChange={setOpen}>
+      <ExpandOverlay label="画像" open={open} onOpenChange={setOpen}>
         <div className="mx-auto w-fit overflow-hidden rounded-lg border border-line-2">
           <img src={img.src} alt={alt} width={img.w} height={img.h} className="block h-auto max-w-none" />
         </div>
