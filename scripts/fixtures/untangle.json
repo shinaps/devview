@@ -1,0 +1,79 @@
+{
+  "feature": {
+    "id": "untangle",
+    "title": "線の交わりの少ない並びを選ぶ図"
+  },
+  "models": [
+    {
+      "id": "shop-services",
+      "title": "店のサービス",
+      "boxes": [
+        {
+          "id": "Checkout"
+        },
+        {
+          "id": "Cart"
+        },
+        {
+          "id": "Inventory"
+        },
+        {
+          "id": "AdminConsole"
+        },
+        {
+          "id": "Pricing"
+        },
+        {
+          "id": "Promotion"
+        }
+      ],
+      "relations": [
+        {
+          "from": "Checkout",
+          "to": "Cart",
+          "kind": "dependency"
+        },
+        {
+          "from": "AdminConsole",
+          "to": "Pricing",
+          "kind": "dependency"
+        },
+        {
+          "from": "Promotion",
+          "to": "Pricing",
+          "kind": "dependency"
+        },
+        {
+          "from": "Promotion",
+          "to": "Cart",
+          "kind": "dependency"
+        },
+        {
+          "from": "Pricing",
+          "to": "Inventory",
+          "kind": "association"
+        },
+        {
+          "from": "AdminConsole",
+          "to": "Checkout",
+          "kind": "association"
+        },
+        {
+          "from": "Checkout",
+          "to": "Inventory",
+          "kind": "association"
+        },
+        {
+          "from": "AdminConsole",
+          "to": "Inventory",
+          "kind": "dependency"
+        },
+        {
+          "from": "AdminConsole",
+          "to": "Promotion",
+          "kind": "association"
+        }
+      ]
+    }
+  ]
+}

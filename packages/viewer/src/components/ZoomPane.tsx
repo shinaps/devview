@@ -92,7 +92,7 @@ export function useFocusFollow(frame: RefObject<HTMLElement | null>, on: boolean
 /** 選ばなかった配置の大きさと、線のたどりやすさ(線で選ぶ図だけ) */
 type Alt = { width: number; height: number; cost?: number }
 
-export function Thumb({ width, height, pad = 0, label, corner, head, foot, alts = [], cost, children }: { width: number; height: number; pad?: number; label: string; corner?: ReactNode; head?: ReactNode; foot?: ReactNode; alts?: Alt[]; cost?: number; children: ReactNode }) {
+export function Thumb({ width, height, pad = 0, label, corner, head, foot, alts = [], cost, cross, children }: { width: number; height: number; pad?: number; label: string; corner?: ReactNode; head?: ReactNode; foot?: ReactNode; alts?: Alt[]; cost?: number; cross?: [number, number]; children: ReactNode }) {
   const open = useContext(ExpandCtx)
   const box = useRef<HTMLDivElement>(null)
   const [colW, setColW] = useState(0)
@@ -117,6 +117,7 @@ export function Thumb({ width, height, pad = 0, label, corner, head, foot, alts 
       data-thumb
       data-thumb-alts={alts.map((a) => [a.width, a.height, ...(a.cost === undefined ? [] : [a.cost])].map(Math.round).join(" ")).join(";") || undefined}
       data-thumb-cost={cost === undefined ? undefined : Math.round(cost)}
+      data-thumb-cross={cross?.join(" ")}
       role={open ? "button" : "group"}
       tabIndex={open ? 0 : undefined}
       aria-label={open ? `${label}を大きく見る` : label}
@@ -174,8 +175,8 @@ const WIDE_STEPS = [1, 1.25, 1.5, 1.75, 2, 3]
  */
 export function useFitLayout<L extends { width: number; height: number }>(
   key: string,
-  make: (aim: Aim) => Promise<L>,
-  opts: { cost?: (l: L) => number; read?: boolean; points?: (l: L) => Map<string, { x: number; y: number }> } = {},
+  make: (aim: Aim) => Promise<L | L[]>,
+  opts: { cost?: (l: L) => number; read?: boolean; points?: (l: L) => Map<string, { x: number; y: number }>; crossings?: (l: L) => number; plainOf?: (l: L) => L } = {},
 ) {
   const ref = useRef<HTMLDivElement>(null)
   const overlay = useZoomFrameHeight()
@@ -187,7 +188,11 @@ export function useFitLayout<L extends { width: number; height: number }>(
     if (orientable) register()
   }, [orientable, register])
   const [w, setW] = useState(0)
-  const [state, setState] = useState<{ l: L; hold?: Hold; alts?: Alt[]; cost?: number } | null>(null)
+  // make は1つの向きに何通りかの並び(候補)を返してよい。全部を並べて選ぶ。先頭はその図のふつうの並び(並びの候補を足す前の並び)で、plain に集める。
+  // 1つだけ返す図で、中で選び直した配置は、plainOf が選び直す前の配置を返す
+  const makeAll = (aims: Aim[], plain?: L[]) =>
+    Promise.all(aims.map(make)).then((ls) => ls.flatMap((x) => (Array.isArray(x) ? (plain?.push(x[0]), x) : (plain?.push(opts.plainOf?.(x) ?? x), [x]))))
+  const [state, setState] = useState<{ l: L; hold?: Hold; alts?: Alt[]; cost?: number; cross?: [number, number] } | null>(null)
   const pinned = useRef(false)
   // 最初に選んだ配置(拡大縮小で選び直すときの縦の候補)と、いま描いている配置
   const base = useRef<L | null>(null)
@@ -222,17 +227,22 @@ export function useFitLayout<L extends { width: number; height: number }>(
     // 本文の縮図: 横長の枠(WIDE)の幅で組んだ配置にはっきり縦長でない(LANDSCAPE_RATIO 以上の)ものがなければ、その幅を広げた枠でも組む(縦横の比は同じ)。幅を詰めて並べる図
     // (ER図・縦に流す配置)は、枠の幅に入るだけ並べても縦に長いことがあり、広い枠で組むと列が増えて縦長でなくなる。
     // 縦長でないものがあれば広げない(配置を求める手間を増やさない)。選ぶのは landscape(縦長でなく、横長の枠にいちばん大きく入るもの)
+    const plain: L[] = []
     const wider = (ls: L[]) =>
-      overlay !== null || ls.some(wideEnough) ? ls : Promise.all(WIDE_STEPS.slice(1).flatMap((k) => AIMS.map((d) => make({ ...wideAim(d), width: wideAim(d).width * k })))).then((more) => [...ls, ...more])
-    void Promise.all(aims.map(make)).then(wider).then((all) => {
+      overlay !== null || ls.some(wideEnough) ? ls : makeAll(WIDE_STEPS.slice(1).flatMap((k) => AIMS.map((d) => ({ ...wideAim(d), width: wideAim(d).width * k }))), plain).then((more) => [...ls, ...more])
+    void makeAll(aims, plain).then(wider).then((all) => {
       if (!live) return
-      // 同じ配置(広げても変わらない図)は1つにする
-      const ls = all.filter((l, i) => all.findIndex((x) => x === l || (x.width === l.width && x.height === l.height)) === i)
-      // read の図(ER図)は、読める大きさに入る候補のうち線をいちばん追いやすい(cost の小さい)ものを選ぶ(縦か横かは問わない)
-      const cost = opts.read && opts.cost ? ls.map(opts.cost) : undefined
+      // 同じ大きさの配置(広げても変わらない図)は1つにする。read の図は、並びだけが違う候補(同じ大きさで線の交わり方が違う)の中から、線のいちばんたどりやすいものを残す
+      const price = all.map((l) => (opts.read && opts.cost ? opts.cost(l) : 0))
+      const keep = all.flatMap((l, i) => (all.some((x, j) => j !== i && x.width === l.width && x.height === l.height && (price[j] < price[i] || (price[j] === price[i] && j < i))) ? [] : [i]))
+      const ls = keep.map((i) => all[i])
+      // read の図(ER図・状態遷移図・クラス図)は、読める大きさに入る候補のうち線をいちばん追いやすい(cost の小さい)ものを選ぶ(縦か横かは問わない)
+      const cost = opts.read && opts.cost ? keep.map((i) => price[i]) : undefined
       const l = ls[overlay === null ? (cost ? landscapeRead(ls, cost) : landscape(ls)) : chooseFit(ls, w, { pad: PAD, overlay, cost }).index]
       base.current = l
-      setState({ l, alts: ls.flatMap((x, i) => (x === l ? [] : [{ width: x.width, height: x.height, cost: cost?.[i] }])), cost: cost?.[ls.indexOf(l)] })
+      // 縮図の線の交わり(選んだ配置と、ふつうの並びだけから大きさで選んだときの配置)。並びの候補を足して線で選ぶと交わりが減る(増えない)かを smoke が見る
+      const cross: [number, number] | undefined = overlay === null && opts.crossings && plain.length ? [opts.crossings(l), opts.crossings(plain[landscape(plain)])] : undefined
+      setState({ l, alts: ls.flatMap((x, i) => (x === l ? [] : [{ width: x.width, height: x.height, cost: cost?.[i] }])), cost: cost?.[ls.indexOf(l)], cross })
     })
     return () => {
       live = false
@@ -248,10 +258,11 @@ export function useFitLayout<L extends { width: number; height: number }>(
     if (!b || !now || orient !== "auto") return
     const W = frameW / v.s
     const H = frameH / v.s
-    const across = await make({ dir: "RIGHT", aspect: W / H, width: Math.round(W) })
+    const cost = opts.cost ?? (() => 0)
+    // 横に流す候補が何通りかあれば、線のいちばんたどりやすいもの
+    const across = (await makeAll([{ dir: "RIGHT", aspect: W / H, width: Math.round(W) }])).reduce((b, l) => (cost(l) < cost(b) ? l : b))
     // 図は周りの余白を含んで測ってあるので、枠の余白(PAD)は足さずに見る
     const fits = (l: L) => l.width * v.s <= frameW + 1 && l.height * v.s <= frameH + 1
-    const cost = opts.cost ?? (() => 0)
     const next = fits(b) && fits(across) ? (cost(across) <= cost(b) * 1.1 ? across : b) : fits(across) ? across : fits(b) ? b : undefined
     if (!next || next === now || (next.width === now.width && next.height === now.height) || cur.current !== now) return
     // 見えていた所の真ん中にいちばん近い要素を、組み替えた後も同じ所に置く。全体が枠に入る配置なので、はみ出さないよう枠の中へ寄せる
@@ -268,7 +279,7 @@ export function useFitLayout<L extends { width: number; height: number }>(
     const y = id ? v.y + (p0.get(id)!.y - p1.get(id)!.y) * v.s : 0
     setState({ l: next, hold: { s: v.s, x: placeAxis(x, 0, next.width, v.s, frameW, center.x), y: placeAxis(y, 0, next.height, v.s, frameH, center.y) } })
   }
-  return { ref, laid: state?.l ?? null, hold: state?.hold, alts: state?.alts, cost: state?.cost, wide, onSettle, onMove: () => (pinned.current = true) }
+  return { ref, laid: state?.l ?? null, hold: state?.hold, alts: state?.alts, cost: state?.cost, cross: state?.cross, wide, onSettle, onMove: () => (pinned.current = true) }
 }
 
 type View = { s: number; x: number; y: number }
@@ -293,6 +304,8 @@ type PaneProps = {
   alts?: Alt[]
   /** 選んだ配置の線のたどりやすさ(縮図の data-thumb-cost) */
   cost?: number
+  /** 選んだ配置と、ふつうの並びだけから選んだときの配置の、線の交わりの数(縮図の data-thumb-cross) */
+  cross?: [number, number]
   /**
    * 大きく見る画面を開いたとき、全体を枠に入れる(画像)。等倍より大きくはしない(画像を引き伸ばすとぼやけ、実物の見え方と違う)。
    * 図は小さな文字を読ませるので読める大きさより縮めないが、画像は全体の形を先に見せ、細部は拡大して見る
@@ -308,9 +321,9 @@ type PaneProps = {
 export function ZoomPane(props: PaneProps) {
   const overlay = useZoomFrameHeight()
   if (overlay !== null) return <OverlayPane {...props} overlay={overlay} />
-  const { width, height, label, corner, head, alts, cost, children } = props
+  const { width, height, label, corner, head, alts, cost, cross, children } = props
   return (
-    <Thumb width={width} height={height} pad={PAD} label={label} corner={corner} head={head} alts={alts} cost={cost}>
+    <Thumb width={width} height={height} pad={PAD} label={label} corner={corner} head={head} alts={alts} cost={cost} cross={cross}>
       <div data-capture-box={`0 0 ${width} ${height}`} className="relative" style={{ width, height }}>
         <div data-capture-view className="absolute top-0 left-0" style={{ width, height }}>
           {children}

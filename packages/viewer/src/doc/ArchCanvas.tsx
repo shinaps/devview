@@ -12,7 +12,7 @@ import { Bubble, CHANGE_BORDER, HAS_TIP, KindIcon, panelClass, Pill, ProviderTag
 import { overlap, segRects, type Pt, type Rect } from "../lib/geom"
 import type { Obstacles } from "../lib/place"
 import { Thumb, useFocusFollow, ZoomBand, ZoomButtons } from "../components/ZoomPane"
-import { chooseFit, type Fit, landscape, landscapeAll, placeAxis, seenMid, wireCost } from "../lib/fit"
+import { chooseFit, crossings, type Fit, landscape, landscapeAll, landscapeRead, placeAxis, readCost, seenMid, wireCost } from "../lib/fit"
 import { badgeWidth, FONT, rem, textWidth } from "../lib/measure"
 import { roundedPath, sectionPoints } from "../lib/path"
 import { drillTo, goImpactAt, useChanged, useSpecData } from "../lib/store"
@@ -741,6 +741,68 @@ function colsReadable(spec: Spec, cols: Laid, plain: Laid[]): boolean {
   return !lost && wireCost(cols.paths) <= 1.25 * Math.min(...plain.map((l) => wireCost(l.paths)))
 }
 type Lay = (typeof LAYS)[number]
+
+/** 本文の縮図(と画像)の配置。横長の枠にほぼ同じ大きさで入る配置の中で、線のいちばんたどりやすいもの(landscapeRead) */
+const thumbLay = (all: Record<Lay, Laid>): Lay => LAYS[landscapeRead(LAYS.map((k) => ({ width: all[k].ext.w, height: all[k].ext.h })), LAYS.map((k) => lineCost(all[k])))]
+/**
+ * 部品の辺に沿って走る線の区間の数。辺から HUG_GAP 未満の所を HUG_RUN 以上、辺と平行に走る区間(その線の両端の部品は除く)。
+ * 沿って走る線は、その部品から出入りする線に見え、どの部品の線かを読み違える。長さは、幅の広い部品(MAXW まで)の辺のほぼ全部に沿う長さ
+ * (短い辺の脇を通るだけの線は、どの配置にもあり、読み違えない)
+ */
+const HUG_GAP = 16
+const HUG_RUN = 300
+function hugs(l: Laid): number {
+  const boxes = [...compBoxes(l.out).values()]
+  const inside = (p: Pt, r: Rect) => p.x >= r.x - 2 && p.x <= r.x + r.w + 2 && p.y >= r.y - 2 && p.y <= r.y + r.h + 2
+  let n = 0
+  for (const ps of l.paths) {
+    if (ps.length < 2) continue
+    const others = boxes.filter((r) => !inside(ps[0], r) && !inside(ps.at(-1)!, r))
+    // 同じ向きに続く点は1つの区間にまとめる
+    for (let i = 0, j = 1; j < ps.length; i = j, j++) {
+      const flat = Math.abs(ps[i].y - ps[j].y) < 0.5
+      if (!flat && Math.abs(ps[i].x - ps[j].x) >= 0.5) continue
+      while (j + 1 < ps.length && (flat ? Math.abs(ps[j + 1].y - ps[i].y) < 0.5 : Math.abs(ps[j + 1].x - ps[i].x) < 0.5)) j++
+      const [a, b] = flat ? [ps[i].x, ps[j].x] : [ps[i].y, ps[j].y]
+      const [lo, hi, at] = [Math.min(a, b), Math.max(a, b), flat ? ps[i].y : ps[i].x]
+      for (const r of others) {
+        const d = Math.min(...(flat ? [r.y, r.y + r.h] : [r.x, r.x + r.w]).map((v) => Math.abs(v - at)))
+        const along = flat ? Math.min(hi, r.x + r.w) - Math.max(lo, r.x) : Math.min(hi, r.y + r.h) - Math.max(lo, r.y)
+        if (d > 0.5 && d < HUG_GAP && along >= HUG_RUN) n++
+      }
+    }
+  }
+  return n
+}
+/**
+ * 部品の辺に沿って走る線1つを、線のたどりやすさの目安に換算した量(px)。交わり60個ほどの重さで、沿って走る線のない配置がほかにあれば、それを選ぶ
+ * (交わりは線をたどれば読み分けられるが、沿って走る線はどの部品の線かを取り違えさせる)
+ */
+const HUG = 10000
+/**
+ * 配置の線のたどりやすさ。ER図・クラス図と同じ目安(readCost。交わり・曲がり・長さ)に、部品の辺に沿って走る線(hugs)を足したもの。
+ * 縮図・大きく見る画面・拡大縮小のあとの選び直しで何度も見るので、配置ごとに1度だけ測る
+ */
+const costs = new WeakMap<Laid, number>()
+const lineCost = (l: Laid) => costs.get(l) ?? costs.set(l, readCost(l.paths) + HUG * hugs(l)).get(l)!
+/**
+ * 線の交わる配置のために作る、並びの探索の出発点を変えた並び(ELK の randomSeed)。ELK は段の中の並びを、出発点の並びから交わりを減らす向きに
+ * 入れ替えて決めるので、ゾーンの入れ子で動ける並びが限られる構成図では、出発点によって行き着く並びが変わり、交わりの数が違う(既定の出発点がいちばん少ないとは限らない)。
+ * 試した中で交わりの減ることが多かった2つにする(数を増やすと、交わる図の配置の時間がその数だけ延びる)
+ */
+const SEEDS = ["2", "3"]
+/**
+ * 線の交わる配置(base)に、出発点を変えた並びを足して、線のいちばんたどりやすいものを選ぶ(縮図と同じ選び方 landscapeRead。大きさがほぼ同じものの中から)。
+ * 交わりがなければ作らない(並べ直して減らせるのは主に交わりで、どの図にも配置をやり直すと待つ時間が延びる)。
+ * 続きの手順図(段の順や段の中の並びを流れ全体で決めた plan.layers・plan.pos)では作らない(図どうしでコンポーネントの並びを揃えて読み比べるため)
+ */
+async function untangle(base: Laid, plan: Plan, again: (tune: Record<string, string>) => Promise<Laid>): Promise<Laid> {
+  if (plan.layers || plan.pos || !crossings(base.paths)) return base
+  // 元の並びで置けた線のラベルを置けなくなった並びは外す(ラベルが消えると、手順の番号やつながりの意味が読めなくなる。COLS と同じ)
+  const more = (await Promise.all(SEEDS.map((seed) => again({ "elk.randomSeed": seed })))).filter((l) => base.labelBoxes.every((b, i) => !b || l.labelBoxes[i]))
+  const all = [base, ...more]
+  return all[landscapeRead(all.map((l) => ({ width: l.ext.w, height: l.ext.h })), all.map(lineCost))]
+}
 /** tags: コンポーネントの札を置く角(tagCorners) */
 /** ext: 中身(ゾーン・コンポーネント・線・ラベル)の範囲に余白を足した矩形。最初の見え方と枠の高さはこれで決める */
 /** 2行以上のラベル(手順の説明など)とみなす高さ。これより低いラベルは線の脇に寄せて置けるので、線が接しても読み違えない */
@@ -1097,7 +1159,7 @@ function splitBlocks(spec: Spec, compIds: Set<string>, zoneIds: Set<string>, par
  * (縦に流すなら塊を横に並べる)。入れ子のある構成図を1つの向きだけで組むと、ゾーンが流れの順に一列に積まれて縦か横に極端に長くなり、
  * 横長の枠(縮図・画像)に入れると文字が豆粒になるため。塊をまたぐ線は層の計算に渡さず、配置の後でコンポーネントを避けて引く(routeSide)
  */
-async function layoutDir(spec: Spec, sizes: Sizes, dir: Dir, plan: Plan, split = false): Promise<Laid> {
+async function layoutDir(spec: Spec, sizes: Sizes, dir: Dir, plan: Plan, split = false, tune: Record<string, string> = {}): Promise<Laid> {
   const { back, pos } = plan
   // 流れ全体で決めた段の中の並び(続きの手順図)。ELK は段の中の順を位置(elk.position)から取り、ゾーンの中にも同じ設定が要る。
   // 位置は段の中の向きの座標だけが効くので、横に流す図にも縦に流す図にも効くよう x と y に同じ値を入れる
@@ -1192,6 +1254,7 @@ async function layoutDir(spec: Spec, sizes: Sizes, dir: Dir, plan: Plan, split =
         // 塊は流れの順(cut.order)に並べる。ELK は離れた塊を子の順に並べる
         // (塊の順を効かせるには、段の中の並べ方にも子の順を考える設定が要る。線の交差を減らすほうを先にする PREFER_EDGES にする)
         ...(split ? { "elk.layered.considerModelOrder.components": "MODEL_ORDER", "elk.layered.considerModelOrder.strategy": "PREFER_EDGES", "elk.aspectRatio": "100" } : {}),
+        ...tune,
       },
       children: byOrder(
         [...spec.zones.filter((z) => !parent.get(z.id) && filled(z.id)).map(zoneNode), ...spec.components.filter((c) => !inZone.has(c.id)).map((c) => leaf(c.id))],
@@ -1434,10 +1497,13 @@ async function layout(spec: Spec, loops: Loops, plan: Plan, fold = true) {
   const topOf = (id: string) => zonesOf(spec, spec.components.find((c) => c.id === id)?.zone).at(-1)
   const tops = new Set(spec.components.map((c) => topOf(c.id)).filter((z) => z && spec.zones.some((x) => x.id === z)))
   const crossing = spec.connections.filter((k) => topOf(k.from) !== topOf(k.to)).length
-  const laid = await Promise.all([...KEYS.map((k) => layoutDir(spec, sizes, k, plan)), tops.size > 1 && crossing <= COLS_MAX_CROSSING ? layoutDir(spec, sizes, "DOWN", plan, true) : undefined])
-  const cols = laid[2] && colsReadable(spec, laid[2], [laid[0]!, laid[1]!]) ? laid[2] : undefined
-  // 配置を計算したデータも返す。live reload で新しいデータが来ても、配置が追いつくまでは古い配置と古いデータの組で描く
-  return { spec, loops, sizes, marks, RIGHT: laid[0]!, DOWN: laid[1]!, COLS: cols ?? laid[1]! } satisfies Record<Lay, Laid> & Record<string, unknown>
+  const [right, down, split] = await Promise.all([...KEYS.map((k) => layoutDir(spec, sizes, k, plan)), tops.size > 1 && crossing <= COLS_MAX_CROSSING ? layoutDir(spec, sizes, "DOWN", plan, true) : undefined])
+  // 横・縦は、線が交われば並びの探索の出発点を変えた並びも作り、線のたどりやすさで選ぶ(untangle)
+  const [r, d] = await Promise.all(KEYS.map((k, i) => untangle([right, down][i]!, plan, (tune) => layoutDir(spec, sizes, k, plan, false, tune))))
+  const cols = split && colsReadable(spec, split, [r, d]) ? split : undefined
+  // 配置を計算したデータも返す。live reload で新しいデータが来ても、配置が追いつくまでは古い配置と古いデータの組で描く。
+  // plain は並びの候補を足す前の配置(縮図の data-thumb-cross で、線で選んだ配置と交わりの数を比べる)
+  return { spec, loops, sizes, marks, RIGHT: r, DOWN: d, COLS: cols ?? d, plain: { RIGHT: right!, DOWN: down!, COLS: cols ?? down! } } satisfies Record<Lay, Laid> & Record<string, unknown>
 }
 
 /**
@@ -2143,9 +2209,9 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
   // 本文の続きの手順図なら、図どうしで向きを揃える口(大きく見る画面は向きを自分で選ぶので使わない)
   const stages = useContext(StagesCtx)
   const stageId = useId()
-  // 本文の縮図の向き: 横長の枠にいちばん大きく入る配置(画像の書き出しと同じ)。続きの手順図はほかの図と揃えた向きで、揃うまでは描かない
-  // (仮の向きで描くと、揃えたときに縮図の大きさが跳ねる)。列の幅によらないので、描くときに決める
-  const thumbKey = overlay !== null || !all ? null : stages ? (stages.pick === null ? null : LAYS[stages.pick]) : LAYS[landscape(LAYS.map((k) => ({ width: all[k].ext.w, height: all[k].ext.h })))]
+  // 本文の縮図の向き: 横長の枠にほぼ同じ大きさで入る配置の中で、線のいちばんたどりやすいもの(ER図と同じ選び方。画像の書き出しと同じ)。
+  // 続きの手順図はほかの図と揃えた向きで、揃うまでは描かない(仮の向きで描くと、揃えたときに縮図の大きさが跳ねる)。列の幅によらないので、描くときに決める
+  const thumbKey = overlay !== null || !all ? null : stages ? (stages.pick === null ? null : LAYS[stages.pick]) : thumbLay(all)
   const dir = thumbKey ?? chosen
   const laid = overlay === null && stages && stages.pick === null ? undefined : all?.[dir]
   // 縮図は図の高さをそのまま枠にし、Thumb が縮める(凡例は縮める層の外の行に置く)
@@ -2271,15 +2337,16 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
       const R = KEYS.indexOf("RIGHT")
       const D = KEYS.indexOf("DOWN")
       // 横を選んだときは横に流す配置(RIGHT)、縦を選んだときは上から下の配置(DOWN)に決める。
-      // 「自動」では、全体が読める大きさで入る配置のうち、いちばん大きく入るものを選ぶ(本文の縮図と同じ向きを先の候補にし、わずかな差では変えない)。
-      // どちらも入らなければ、画面の幅に入る配置のうち背の低いものを上端から見せ、縦に送って読む(chooseFit)。
+      // 「自動」では、全体が読める大きさで入る配置のうち、線のいちばんたどりやすいものを選ぶ(本文の縮図と同じ向きを先の候補にし、同じなら先の候補)。
+      // どちらも入らなければ、画面の幅に入る配置のうち線のいちばんたどりやすいものを上端から見せ、縦に送って読む(chooseFit)。
       // 横に流す配置が入らないからと上から下の配置に決めると、枠より背の高い図になって光っている手順の行き先が枠の外に切れ、
       // 横に流す配置が入れば小さくても選ぶと、背の低い図が枠の上に寄って下の半分が空いていた
       const across = one(R)
-      const thumbDir = LAYS[landscape(LAYS.map((k) => ({ width: all[k].ext.w, height: all[k].ext.h })))]
+      const thumbDir = thumbLay(all)
       const order = thumbDir === "DOWN" ? [D, R] : [R, D]
       const auto = (): Fit => {
-        const c = chooseFit(order.map((i) => cands[i]), w, opts)
+        // 線のたどりやすさで選ぶ(読める大きさに入る配置の中で、線のいちばんたどりやすいもの。ER図と同じ)
+        const c = chooseFit(order.map((i) => cands[i]), w, { ...opts, cost: order.map((i) => lineCost(all[KEYS[i]])) })
         return { ...c, index: order[c.index] }
       }
       const f = wide ? across : orient === "down" ? one(D) : auto()
@@ -2342,7 +2409,7 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
 
   /**
    * 拡大縮小のあとに配置を選び直す。今の倍率で枠に見える範囲(枠の幅・高さ ÷ 倍率)に、縦の配置(最初に選んだ配置)と横に流す配置(RIGHT)の
-   * どちらが入るかを見る。片方だけ入ればそれに、両方入れば線を短く・曲がり少なくたどれるほう(wireCost。横が縦の1割増しまでなら横。
+   * どちらが入るかを見る。片方だけ入ればそれに、両方入れば線のたどりやすいほう(交わり・曲がり・長さ。lineCost。横が縦の1割増しまでなら横。
    * 縮めて全体を見ている読み手には、横に広い画面を使う配置のほうが追いやすい)に、どちらも入らなければ今のまま。
    * 大きく見る画面で縦・横を手で選んでいれば選び直さない。
    * 組み替えたら、見えていた所の真ん中にあったコンポーネントが同じ所に来るよう図を置き、図が枠からはみ出さないよう寄せる(入る配置にしか組み替えないので、全体が枠に見える)
@@ -2356,7 +2423,7 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
     // 入るかは周りの余白(EXT_PAD)を除いた中身で見る(最初の見え方と同じ。余白だけが入らない配置を外すと、横に流す配置へ組み替わるのが1段遅れる)
     const fits = (k: Key) => (all[k].ext.w - 2 * EXT_PAD) * zoom <= fw && (all[k].ext.h - 2 * EXT_PAD) * zoom <= height
     const both = fits(base) && fits("RIGHT")
-    const next: Key | undefined = both ? (wireCost(all.RIGHT.paths) <= wireCost(all[base].paths) * 1.1 ? "RIGHT" : base) : fits("RIGHT") ? "RIGHT" : fits(base) ? base : undefined
+    const next: Key | undefined = both ? (lineCost(all.RIGHT) <= lineCost(all[base]) * 1.1 ? "RIGHT" : base) : fits("RIGHT") ? "RIGHT" : fits(base) ? base : undefined
     if (!next || next === dir) return false
     // 見えている所(枠と画面の重なり)の真ん中にいちばん近いコンポーネントを目印にする。文書の中の枠は画面より高いことがあるので、枠の真ん中では見ていた所とずれる
     const { x: cx, y: cy } = seenMid(el)
@@ -2687,7 +2754,16 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
   if (thumb)
     return laid ? (
       // 続きの手順図は図どうしで向きを揃えるので、1枚ごとの選ばなかった配置は出さない(1枚だけで比べると、揃えた向きが負けて見える)
-      <Thumb width={laid.ext.w} height={height} foot={legend} label={route ? "手順図" : "構成図"} alts={all && !stages ? LAYS.filter((k, i) => all[k] !== all[dir] && LAYS.findIndex((x) => all[x] === all[k]) === i).map((k) => ({ width: all[k].ext.w, height: all[k].ext.h })) : []}>
+      <Thumb
+        width={laid.ext.w}
+        height={height}
+        foot={legend}
+        label={route ? "手順図" : "構成図"}
+        // 縮図で選ばなかった配置と、選んだ配置の線のたどりやすさ(続きの手順図は図どうしで向きを揃えるので、線では選ばない)
+        alts={all && !stages ? LAYS.filter((k, i) => all[k] !== all[dir] && LAYS.findIndex((x) => all[x] === all[k]) === i).map((k) => ({ width: all[k].ext.w, height: all[k].ext.h, cost: lineCost(all[k]) })) : []}
+        cost={all && !stages ? lineCost(laid) : undefined}
+        cross={all && !stages ? [crossings(laid.paths), crossings(all.plain[LAYS[landscape(LAYS.map((k) => ({ width: all.plain[k].ext.w, height: all.plain[k].ext.h })))]].paths)] : undefined}
+      >
         {canvas}
       </Thumb>
     ) : (

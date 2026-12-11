@@ -7,6 +7,7 @@ import { useFitLayout, ZoomPane } from "../components/ZoomPane"
 import { BOX_TONE, endMark, layoutGraph, LINE_TONE, measureText, orphanFreeWidth, type EndMark, type GEdge, type GGroup, type GLaid, type GNode } from "../lib/boxGraph"
 import { FONT, rem, textWidth, useFontsVersion } from "../lib/measure"
 import { roundedPath } from "../lib/path"
+import { crossings, readCost } from "../lib/fit"
 import { useSpecData } from "../lib/store"
 import { useZoomFrameHeight } from "../lib/overlay"
 import { cn } from "../lib/utils"
@@ -62,18 +63,25 @@ type Graph = {
 function GraphView({ label: name, keyText, build, head }: { label: string; keyText: string; build: () => Graph; head?: ReactNode }) {
   const fonts = useFontsVersion()
   const views = useSpecData().model.spec.views
-  const { ref, laid, alts, cost, wide, hold, onSettle, onMove } = useFitLayout(`${keyText}:${fonts}`, async (aim) => {
-    // 箱の大きさは文字の形で測るので、読み終えてから組み立てる
-    await document.fonts?.ready
-    const g = withAttach(build(), views)
-    return { ...(await layoutGraph(g.nodes, g.groups, g.edges, aim)), g }
-  })
+  // 縦・横の配置は、ER図と同じく線のたどりやすさ(交わり・曲がり・長さ。readCost)で選ぶ(read)。向きごとの並びは layoutGraph が交わりも数えて選ぶ
+  // (交わりを数えずに選んでいた並びは plain。縮図で交わりの数を比べる)
+  const lines = (l: GLaid) => [...l.edges.values()].map((e) => e.pts)
+  const { ref, laid, alts, cost, cross, wide, hold, onSettle, onMove } = useFitLayout(
+    `${keyText}:${fonts}`,
+    async (aim) => {
+      // 箱の大きさは文字の形で測るので、読み終えてから組み立てる
+      await document.fonts?.ready
+      const g = withAttach(build(), views)
+      return { ...(await layoutGraph(g.nodes, g.groups, g.edges, aim)), g }
+    },
+    { read: true, cost: (l) => readCost(lines(l)), crossings: (l) => crossings(lines(l)), plainOf: (l) => (l.plain ? { ...l.plain, g: l.g } : l) },
+  )
   const [hover, setHover] = useState<string | null>(null)
   // 配置を計算している間の枠。画像にするときは、この印がなくなるまで待つ(lib/capture)
   if (!laid) return <div ref={ref} data-capture-busy className={cn(panelClass, "h-60")} />
   return (
     <div ref={ref}>
-      <ZoomPane width={laid.width} height={laid.height} label={name} alts={alts} cost={cost} wide={wide} hold={hold} onMove={onMove} onSettle={onSettle} head={head}>
+      <ZoomPane width={laid.width} height={laid.height} label={name} alts={alts} cost={cost} cross={cross} wide={wide} hold={hold} onMove={onMove} onSettle={onSettle} head={head}>
         <GraphCanvas laid={laid} hover={hover} setHover={setHover} />
       </ZoomPane>
     </div>

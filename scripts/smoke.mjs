@@ -16,7 +16,7 @@ import { crc32, gzipSync } from "node:zlib"
 import { chromium } from "playwright-core"
 import { allBlocks, chartAxisKind, chartTimes, docBodyProse, docImages, docProse, embedGroups, flowScenes, ganttSchedule, ganttShown, gitCommits, Kind, limitSeries, metricTrend, parseDoc, QUADRANT_GONE, quantity, removedPart, Spec, timelineTimes, unitMismatch, validate, viewTables, waterfallBars } from "../packages/schema/src/index.ts"
 import { grammarsFor } from "../packages/cli/src/highlight.ts"
-import { crossings, landscapeRead } from "../packages/viewer/src/lib/fit.ts"
+import { crossings, curveCrossings, landscapeRead } from "../packages/viewer/src/lib/fit.ts"
 import { catalogItems, expressions, headHref, itemLink } from "./catalog-doc.ts"
 import { checkFigures, figureSchemaChecks } from "./smoke-figures.mjs"
 import { proseFigureChecks } from "./smoke-prose.mjs"
@@ -826,6 +826,8 @@ const prep = Promise.all([
   cli("publish", join(root, "scripts/fixtures/order-history.json"), "-o", join(dir, "order-history.html")),
   // 箱と線の図(クラス図)も、単独で書き出す
   cli("publish", join(root, "scripts/fixtures/box-diagrams.json"), "-o", join(dir, "box-diagrams.html")),
+  // ふつうの並びでは線が交わる状態遷移図・クラス図(並びの候補から線の交わりの少ないものを選ぶかを見る)
+  cli("publish", join(root, "scripts/fixtures/untangle.json"), "-o", join(dir, "untangle.html")),
   // API の変更前と変更後を確かめる文書も、単独で書き出す
   cli("publish", join(root, "scripts/fixtures/api-migration.json"), "-o", join(dir, "api-migration.html")),
   // 長い名前・多い行の API とテーブル(極端なデータ)も、単独で書き出す
@@ -984,6 +986,11 @@ proseFigureChecks(root, (m) => failures.push(`[文で書いた図] ${m}`))
   // 1600×1000 の枠に 0.89 倍で入る縦と、0.6 倍の細長い横(線は横のほうがたどりやすい)では、大きさを先にして縦を選ぶ
   if (landscapeRead([{ width: 1104, height: 1118 }, { width: 2653, height: 556 }], [6000, 4500]) !== 0) fail("縮図が、大きく入る配置より細長い帯の配置を線で選ぶ")
   if (landscapeRead([{ width: 1300, height: 900 }, { width: 1350, height: 880 }], [6000, 4500]) !== 1) fail("同じくらいの大きさの配置から、線のたどりやすいほうを選ばない")
+  // 曲線(状態遷移図の線を細かい点の並びにしたもの)の交わり: 斜めに交わる2本は1つ。点の並びの継ぎ目で交わっても1つ。同じ箱の縁(線の端)の近くで触れるだけなら数えない
+  const arc = (x0, y0, x1, y1, n = 8) => Array.from({ length: n + 1 }, (_, i) => ({ x: x0 + ((x1 - x0) * i) / n, y: y0 + ((y1 - y0) * i) / n + Math.sin((Math.PI * i) / n) * 10 }))
+  if (curveCrossings([arc(0, 0, 100, 100), arc(0, 100, 100, 0)]) !== 1) fail("斜めに交わる2本の曲線を1つの交わりと数えない")
+  if (curveCrossings([P([0, 0], [50, 50], [100, 100]), P([0, 100], [50, 50], [100, 0])]) !== 1) fail("点の並びの継ぎ目で交わる曲線を1つの交わりと数えない")
+  if (curveCrossings([P([0, 0], [100, 0]), P([2, -20], [2, 20])]) !== 0) fail("線の端の近くで触れるだけの曲線を交わりと数える")
 }
 
 // 書き手が手引きだけで書く書き方: 時系列の段階の札、しきい値の系列、トレースの単位、見出しへのリンク、同じ形の部品の数
@@ -3836,7 +3843,8 @@ const thumbFaults = (page, opts = {}) =>
       // 線のたどりやすさで選ぶ図(data-thumb-cost): はっきり縦長でない配置のうち、横長の枠にいちばん大きく入る配置の 0.85 倍以上で入るものの中で、
       // 線がいちばんたどりやすい(交わり・曲がり・長さの目安がいちばん小さい)もの(lib/fit の landscapeRead)
       if (t.dataset.thumbCost !== undefined) {
-        const all = [[w, h, Number(t.dataset.thumbCost)], ...alts]
+        // 構成図の範囲(data-capture-box)は端数のある大きさなので、候補(data-thumb-alts。丸めてある)と同じく丸めて比べる
+        const all = [[Math.round(w), Math.round(h), Number(t.dataset.thumbCost)], ...alts]
         const pool = all.some(([aw, ah]) => wideEnough(aw, ah)) ? all.filter(([aw, ah]) => wideEnough(aw, ah)) : all
         const top = Math.max(...pool.map(([aw, ah]) => score(aw, ah)))
         const near = pool.filter(([aw, ah]) => score(aw, ah) >= top * 0.85 - 0.001)
@@ -3844,8 +3852,13 @@ const thumbFaults = (page, opts = {}) =>
         const better = near.find(([, , c]) => c < Number(t.dataset.thumbCost) - 1)
         if (better) out.push(`${name}: 同じくらいの大きさで線がたどりやすい配置(${better[0]}×${better[1]}、${better[2]})があるのに ${Math.round(w)}×${Math.round(h)}(${t.dataset.thumbCost})を選んだ`)
       }
+      // 並びの候補を足して線で選んだ配置(data-thumb-cross の1つ目)は、ふつうの並びだけから大きさで選んでいた配置(2つ目)より線の交わりが増えない
+      if (t.dataset.thumbCross) {
+        const [now, plain] = t.dataset.thumbCross.split(" ").map(Number)
+        if (now > plain) out.push(`${name}: 線で選んだ配置の交わり(${now})が、ふつうの並びから選んでいた配置(${plain})より多い`)
+      }
       // はっきり縦長でない(縦横の比 0.75 以上の)配置があればそれを選び、そのうちで横長の枠にいちばん大きく入るもの
-      else for (const a of (t.dataset.thumbAlts ?? "").split(";").filter(Boolean)) {
+      if (t.dataset.thumbCost === undefined) for (const a of (t.dataset.thumbAlts ?? "").split(";").filter(Boolean)) {
         const [aw, ah] = a.split(" ").map(Number)
         if (wideEnough(aw, ah) && !wideEnough(w, h)) out.push(`${name}: 縦横の比 0.75 以上の配置(${aw}×${ah})があるのに縦長の ${Math.round(w)}×${Math.round(h)} を選んだ`)
         else if (wideEnough(aw, ah) === wideEnough(w, h) && score(aw, ah) > score(w, h) * 1.001) out.push(`${name}: 横長の枠により大きく入る配置(${aw}×${ah})があるのに ${Math.round(w)}×${Math.round(h)} を選んだ`)
@@ -5511,6 +5524,32 @@ const checkFlowBranch = async () => {
 
 // IMPORTANT の注記は未決事項と別のアイコン・色で、書き手の見出しのまま出る。前提は ```devview assumptions の所に1度だけ出る。
 // 手続き型の API のカードは、メソッドの札・手続き名・エラーの名前(数字のないもの)を出す
+/**
+ * 並びの候補から線の交わりの少ないものを選ぶ(ER図と同じ自動の並び)。ふつうの並び(書いた順を守る・既定の探索・交わりを数えない選び方)では線が交わる
+ * 状態遷移図・クラス図(untangle)と構成図(hub)で、本文の縮図の配置の交わり(data-thumb-cross の1つ目)が、ふつうの並びだけから選んでいた配置(2つ目)より少ない
+ */
+const checkUntangle = async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, reducedMotion: "reduce" })
+  const page = await ctx.newPage()
+  const fail = (m) => failures.push(`[線の交わり] ${m}`)
+  for (const [file, kinds] of [["untangle.html", ["状態遷移図", "クラス図"]], ["hub.html", ["構成図"]]]) {
+    await page.goto(base + file)
+    const ready = () => page.evaluate((n) => !document.querySelector("[data-capture-busy]") && document.querySelectorAll("main [data-thumb-cross]").length >= n, kinds.length)
+    if (!(await until(ready, 15000))) {
+      fail(`${file}: 縮図に線の交わりの数(data-thumb-cross)が出ない`)
+      continue
+    }
+    const seen = await page.evaluate(() => [...document.querySelectorAll("main [data-thumb-cross]")].map((t) => [t.getAttribute("aria-label").replace("を大きく見る", ""), ...t.dataset.thumbCross.split(" ").map(Number)]))
+    for (const kind of kinds) {
+      const x = seen.find(([k]) => k === kind)
+      if (!x) fail(`${file}: ${kind}の縮図がない`)
+      else if (!(x[2] > 0)) fail(`${file}: ${kind}が、ふつうの並びで線の交わる図になっていない(確かめにならない。交わり ${x[2]})`)
+      else if (!(x[1] < x[2])) fail(`${file}: ${kind}で、線の交わりの少ない並びを選んでいない(選んだ配置 ${x[1]}・ふつうの並び ${x[2]})`)
+    }
+  }
+  await ctx.close()
+}
+
 const checkProcedure = async () => {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" })
   const page = await ctx.newPage()
@@ -9134,6 +9173,7 @@ const jobs = [
   ["judge", checkJudge],
   ["sso", checkSso],
   ["procedure", checkProcedure],
+  ["線の交わり", checkUntangle],
   ["api-migration", checkApiMigration],
   ["極端なデータ", () => checkExtremeData({ browser, base, failures })],
   ["data", checkData],

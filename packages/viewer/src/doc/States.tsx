@@ -1,7 +1,7 @@
 import { panelClass } from "../components/parts"
 import { STATE_EDGE_MARK, type StateEdge } from "@shinaps/devview-schema"
 import ELK, { type ElkNode } from "elkjs/lib/elk.bundled.js"
-import { aimOptions, wireCost, type Aim } from "../lib/fit"
+import { aimOptions, curveCost, curveCrossings, type Aim } from "../lib/fit"
 import { FONT, rem, textWidth } from "../lib/measure"
 import { sectionPoints } from "../lib/path"
 import type { Pt } from "../lib/geom"
@@ -49,7 +49,21 @@ type Label = { lines: string[]; x: number; y: number; w: number; h: number }
 /** 線を描く単位。書いた行のうち、from と to が同じものを1本にまとめたもの */
 type Way = { from: string; to: string; lines: string[] }
 /** dx・dy は、曲げた線やラベルが ELK の枠の左・上にはみ出す分のずらし(図全体をこの分だけ動かして描く) */
-type Laid = { width: number; height: number; dx: number; dy: number; nodes: { id: string; x: number; y: number; w: number; h: number }[]; edges: { from: string; to: string; d: string; label?: Label }[] }
+/** line は線を細かい点の並びにしたもの(ELK の枠の座標。線のたどりやすさを測るのに使う) */
+type Laid = { width: number; height: number; dx: number; dy: number; nodes: { id: string; x: number; y: number; w: number; h: number }[]; edges: { from: string; to: string; d: string; line: Pt[]; label?: Label }[] }
+
+/**
+ * 並びの候補の作り方。order は段の中の並べ方: 書いた順を守る(NODES_AND_EDGES。今までの並び)か、線の交わりの少なさだけで並べる(NONE)。
+ * 書いた順を守ると、後に書いた遷移が前の状態の線をまたいで交わることがあるので、守らない並びも作って線のたどりやすさで比べる。
+ * free は縦に流すときの段の割り当て: 1段に並べる数を枠の幅で絞る(aimOptions の Coffman-Graham。今までの並び)か、線の長さの少ない段にする(NETWORK_SIMPLEX)。
+ * 段の数を絞ると、分かれ道が下の段へ折り返され、線が段をまたいで長く回り込むことがあるため。どの候補も、始まりと最初の状態は先頭の段に置き、戻る線の決め方(書いた順)は同じ
+ */
+type Variant = { order: "NODES_AND_EDGES" | "NONE"; free: boolean }
+const variants = (aim: Aim): Variant[] => [
+  { order: "NODES_AND_EDGES", free: false },
+  { order: "NONE", free: false },
+  ...(aim.dir === "DOWN" ? [{ order: "NODES_AND_EDGES", free: true } as const, { order: "NONE", free: true } as const] : []),
+]
 
 const labelWidth = (lines: string[]) => Math.max(0, ...lines.map((t) => textWidth(t, FONT.fine, 500))) + rem(0.75)
 /** ラベルの2行目からの行の送り */
@@ -139,7 +153,10 @@ function stateOrder(edges: Way[]): string[] {
   return order
 }
 
-async function layout(written: StateEdge[], aim: Aim, top: number): Promise<Laid> {
+/** aim の向きで作れる並びの候補を全部作る。先頭は今までの並び(書いた順を守り、縦は1段の数を絞る) */
+const layouts = (written: StateEdge[], aim: Aim, top: number) => Promise.all(variants(aim).map((v) => layout(written, aim, top, v)))
+
+async function layout(written: StateEdge[], aim: Aim, top: number, v: Variant): Promise<Laid> {
   const edges = ways(pseudo(written))
   const names = stateOrder(edges)
   const widest = Math.max(0, ...edges.map((e) => (e.lines.length ? labelWidth(e.lines) : 0)))
@@ -152,6 +169,7 @@ async function layout(written: StateEdge[], aim: Aim, top: number): Promise<Laid
     layoutOptions: {
       "elk.algorithm": "layered",
       ...aimOptions(aim, Math.max(...names.map(nodeW)), sideGap),
+      ...(v.free ? { "elk.layered.layering.strategy": "NETWORK_SIMPLEX" } : {}),
       // 遷移の線は曲線にする(構成図・ER図の直交の線と違えている)。状態遷移図は2つの状態の間を行き来する線が多く、行きと帰りを
       // 両側へ曲げて離して描く(下の組の処理)。直交の線だと、行きと帰りが同じ段の間の縦と横の区間に重なって並び、どちらの向きの線か・
       // どのラベルがどの線か追えなくなる。曲線なら、行きと帰りが互いに膨らんで別の弧に見え、矢じりの向きも線の向きのまま読める
@@ -167,7 +185,7 @@ async function layout(written: StateEdge[], aim: Aim, top: number): Promise<Laid
       // 書いた順を流れの向きとして読む: 先に書いた状態から後の状態へが順向き、逆は戻る線。
       // 最初に書いた状態(始まり)を先頭の段に置く(既定の判断だと、戻る線の多い状態が先頭に来て、始まりが中段に埋もれる)
       "elk.layered.cycleBreaking.strategy": "MODEL_ORDER",
-      "elk.layered.considerModelOrder.strategy": "NODES_AND_EDGES",
+      "elk.layered.considerModelOrder.strategy": v.order,
       "elk.padding": `[top=${PAD},left=${PAD},bottom=${PAD},right=${PAD}]`,
     },
     // 始まりの印があればそれを、なければ最初に書いた状態を先頭の段に置く
@@ -328,7 +346,7 @@ async function layout(written: StateEdge[], aim: Aim, top: number): Promise<Laid
   const dx = -Math.min(...xs)
   // top: 枠の左上に置く列のチップの分を、図の上に空ける
   const dy = -Math.min(...ys) + top
-  return { width: Math.max(...xs) + dx, height: Math.max(...ys) + dy, dx, dy, nodes, edges: laid.map(({ d, label }, i) => ({ from: edges[i].from, to: edges[i].to, d, label })) }
+  return { width: Math.max(...xs) + dx, height: Math.max(...ys) + dy, dx, dy, nodes, edges: laid.map(({ d, line, label }, i) => ({ from: edges[i].from, to: edges[i].to, d, line, label })) }
 }
 
 /** ELK の SPLINES の点列(始点・制御点の組・終点)を、3次ベジェの path にする。組にならない点列は折れ線で結ぶ */
@@ -343,11 +361,9 @@ function pathOf(pts: Pt[]) {
   return `M${pts.map((p) => `${p.x},${p.y}`).join(" L")}`
 }
 
-/** SVG の道(d)の点の並び。曲線の制御点も点として拾う(読みやすさの目安には足りる) */
-const pathPoints = (d: string): Pt[] => {
-  const n = (d.match(/-?[\d.]+/g) ?? []).map(Number)
-  return Array.from({ length: Math.floor(n.length / 2) }, (_, i) => ({ x: n[2 * i], y: n[2 * i + 1] }))
-}
+/** 並びの線のたどりやすさ(curveCost)。候補を選ぶときと拡大縮小のあとに何度も見るので、並びごとに1度だけ測る */
+const costs = new WeakMap<Laid, number>()
+const readCost = (l: Laid) => costs.get(l) ?? costs.set(l, curveCost(l.edges.map((e) => e.line))).get(l)!
 
 /**
  * 状態遷移図(```states)。状態を箱、きっかけを矢印のラベルにして左から右へ並べる。
@@ -356,9 +372,12 @@ const pathPoints = (d: string): Pt[] => {
 export function StateDiagram({ edges, corner }: { edges: StateEdge[]; corner?: ReactNode }) {
   const top = corner ? CORNER_H : 0
   // edges は描くたびに新しい配列になるので、中身で比べる
-  // 拡大縮小のあとに選び直すときは、線(SVG の道の点)の長さと曲がりで読みやすさを比べ、状態の箱の真ん中を目印にする
-  const { ref, laid, alts, cost, wide, hold, onSettle, onMove } = useFitLayout(`${JSON.stringify(edges)}:${top}`, (aim) => layout(edges, aim, top), {
-    cost: (l) => wireCost(l.edges.map((e) => pathPoints(e.d))),
+  // 並びは、向きごとの候補(layouts)から線のたどりやすさ(線の長さと交わり)で選ぶ(ER図と同じ選び方。read)。
+  // 拡大縮小のあとに選び直すときも同じ目安で比べ、状態の箱の真ん中を目印にする
+  const { ref, laid, alts, cost, cross, wide, hold, onSettle, onMove } = useFitLayout(`${JSON.stringify(edges)}:${top}`, (aim) => layouts(edges, aim, top), {
+    read: true,
+    cost: readCost,
+    crossings: (l) => curveCrossings(l.edges.map((e) => e.line)),
     points: (l) => new Map(l.nodes.map((n) => [n.id, { x: n.x + l.dx + n.w / 2, y: n.y + l.dy + n.h / 2 }])),
   })
   // 指を置いた・選んだ状態。その状態に入る線と出る線を濃く太くし、ほかを薄くする(線の多い図で、どこから来てどこへ行けるかを追えるように。構成図・ER図と同じ動き)
@@ -369,7 +388,7 @@ export function StateDiagram({ edges, corner }: { edges: StateEdge[]; corner?: R
   if (!laid) return <div ref={ref} data-capture-busy className={cn(panelClass, "h-40")} />
   return (
     <div ref={ref}>
-      <ZoomPane width={laid.width} height={laid.height} label="状態遷移図" alts={alts} cost={cost} wide={wide} hold={hold} onMove={onMove} onSettle={onSettle} corner={corner}>
+      <ZoomPane width={laid.width} height={laid.height} label="状態遷移図" alts={alts} cost={cost} cross={cross} wide={wide} hold={hold} onMove={onMove} onSettle={onSettle} corner={corner}>
       <svg role="group" aria-label={pseudo(edges).map((e) => `${spoken(e.from)} から ${spoken(e.to)}${e.label ? `(${e.label})` : ""}`).join("、")} width={laid.width} height={laid.height} className="block max-w-none">
         <defs>
           <marker id="state-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
