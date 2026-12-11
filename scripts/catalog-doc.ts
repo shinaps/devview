@@ -3,7 +3,7 @@
 // 項目は「描かれ方(文書のソースそのもの)・説明の文・書き方(````markdown の囲み)」でできている。
 // 書き出しには、名前の一覧(目次)と、名前・向くこと・描かれ方だけを残す: 書き方の囲みの中身と同じ文が、その前に描かれ方として書いてあるので、そこを残し、
 // 書き方の囲み・説明の文・データの形の見本(json のコード)は外す。項目ごとの手作業はしない(名前の表に行を足し、同じ見出しの節を書けば、そのまま並ぶ)
-import { parseDoc } from "../packages/schema/src/index.ts"
+import { isFenceClose, parseDoc } from "../packages/schema/src/index.ts"
 
 /**
  * 表現の名前の表の1行。key は利用者・エージェントが英語で呼べる一意の識別子(小文字の kebab-case。変わり種は元のキーに / で添える)、
@@ -36,7 +36,7 @@ export function expressions(md: string): Expression[] {
 /** 名前の表のまとめを、表の順に */
 export const groupsOf = (xs: Expression[]) => [...new Set(xs.map((x) => x.group))]
 
-// 囲みの開き。閉じは同じ数の ` で始まる行(parseDoc と同じ読み方。5つの ` の囲みの中の4つの ` の囲みは閉じにならない)
+// 囲みの開き。閉じは parseDoc と同じ isFenceClose で読む(開きと同じ数以上の ` だけの行。5つの ` の囲みの中の4つの ` の行や、``` の後ろに言語を書いた行は閉じにならない)
 const FENCE = /^(`{3,})\s*(\S*)/
 const HEADING = /^#{2,3}\s+(.+)$/
 
@@ -54,7 +54,7 @@ function sections(md: string): { title: string; body: string }[] {
     const m = FENCE.exec(lines[i])
     if (!m) continue
     let j = i + 1
-    while (j < lines.length && !lines[j].startsWith(m[1])) j++
+    while (j < lines.length && !isFenceClose(lines[j], m[1])) j++
     fences.push({ start: i, end: Math.min(j, lines.length - 1), how: m[2] === "markdown" && m[1].length >= 4 })
     i = j
   }

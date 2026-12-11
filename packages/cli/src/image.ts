@@ -51,7 +51,7 @@ function chromes(): { channel?: string; executablePath?: string }[] {
 const NO_CHROME = "Chrome を起動できません。Google Chrome をインストールするか、DEVVIEW_CHROME に Chrome(Chromium)の実行ファイルのパスを入れてください。"
 
 /** devview のリポジトリ。別のリポジトリから呼ばれても直す場所がわかるよう、案内に入れる */
-const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "../../..")
+export const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "../../..")
 
 /** html: publish で書き出した HTML。doc: ファイル名の頭に付ける文書の id */
 export async function image(html: string, doc: string, o: ImageOpts): Promise<number> {

@@ -2,6 +2,7 @@
 // --check ならずれているかだけを見る(smoke が使う)
 import { readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
+import { isFenceClose } from "../packages/schema/src/index.ts"
 import { referenceTable } from "../packages/schema/src/reference"
 import { catalogItems, expressions, groupsOf } from "./catalog-doc.ts"
 
@@ -21,9 +22,10 @@ function expressionTable(): string {
   const inFence = new Set<string>()
   let fence = ""
   lines.forEach((l, i) => {
-    const f = /^(`{3,})/.exec(l)?.[1]
-    if (f && !fence) fence = f
-    else if (f && fence && l.trim() === fence) fence = ""
+    // 閉じの読み方は parseDoc と同じ(isFenceClose)
+    if (fence) {
+      if (isFenceClose(l, fence)) fence = ""
+    } else fence = /^(`{3,})/.exec(l)?.[1] ?? ""
     const h = /^#{2,3} (.+)$/.exec(l)
     if (!h) return
     if (fence) inFence.add(h[1])

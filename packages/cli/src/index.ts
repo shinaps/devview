@@ -1,19 +1,18 @@
 import { execFileSync } from "node:child_process"
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http"
 import type { AddressInfo } from "node:net"
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, readdirSync, realpathSync, statSync, watch, writeFileSync } from "node:fs"
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, readdirSync, realpathSync, statSync, watch, writeFileSync, type FSWatcher } from "node:fs"
 import { basename, dirname, extname, join, relative, resolve, sep } from "node:path"
 import { homedir, tmpdir } from "node:os"
 import { fileURLToPath } from "node:url"
 import { allBlocks, diffSides, docBodyProse, docImages, docProse, fencePath, IMAGE_TYPES, MAX_DOC_CHARS, parseDoc, parseInlineArch, specCodes, splitTitle, validate, type Spec, type Validation } from "@shinaps/devview-schema"
 import { grammarsFor, langsFor } from "./highlight.js"
-import { downloadIcons, iconsFor } from "./icons.js"
-import { image, isOrient, writeOut } from "./image.js"
+import { downloadIcons, iconsFor, specComponents } from "./icons.js"
+import { image, isOrient, REPO, writeOut } from "./image.js"
 import { embedImages, type DocImage } from "./embed-images.js"
 
 const here = dirname(fileURLToPath(import.meta.url))
 const VIEWER_DIST = resolve(here, "../../viewer/dist")
-const REPO = resolve(here, "../../..")
 // 別のリポジトリから呼ばれても直し方がわかるよう、devview 本体の場所を入れる。手引きは「ビルドされていません」でインストール手順を伝えるので、同じ手順を指す
 const NOT_BUILT = `ビューアがビルドされていません。devview の README(${join(REPO, "README.md")})の「エージェント向け: インストール手順」を実行してください(ビルドまで行います)。`
 const c = { red: "\x1b[31m", yellow: "\x1b[33m", green: "\x1b[32m", dim: "\x1b[2m", bold: "\x1b[1m", reset: "\x1b[0m" }
@@ -120,12 +119,6 @@ function read(file: string): Loaded {
 const ICON_TYPES: Record<string, string> = { ".svg": "image/svg+xml", ".png": "image/png", ".webp": "image/webp", ".jpg": "image/jpeg", ".jpeg": "image/jpeg" }
 const ICON_MAX = 100 * 1024
 
-/** データのコンポーネント(components と、段階に添付する図の views[].components)と、その icon の欄の場所 */
-const iconComponents = (spec: Spec) => [
-  ...spec.components.map((comp, i) => ({ comp, at: `components.${i}.icon` })),
-  ...spec.views.flatMap((view, i) => (view.components ?? []).map((comp, j) => ({ comp, at: `views.${i}.components.${j}.icon` }))),
-]
-
 /**
  * コンポーネントの icon(データの JSON からの相対パス)の画像を読み、data URL にして埋め込む。HTML には、使った画像だけが入る。
  * データのフォルダの外を指すもの(URL・絶対パス・..・外を指すリンク)はエラーにする(秘密のファイルを誤って HTML に入れない。文書の画像と同じ規則)。
@@ -134,7 +127,7 @@ const iconComponents = (spec: Spec) => [
  */
 function embedIcons(file: string, spec: Spec, errors: Validation["errors"], warnings: Validation["warnings"]) {
   const dir = realpathSync(dirname(file))
-  for (const { comp, at } of iconComponents(spec)) {
+  for (const { comp, at } of specComponents(spec)) {
     if (!comp.icon || comp.icon.startsWith("data:")) continue
     const icon = comp.icon
     const path = resolve(dir, icon)
@@ -322,7 +315,11 @@ function assetsOf(f: string): Set<string> {
   return out
 }
 
-/** target を渡さなければ既定の .devview(なければ作る)。文書のファイルを渡すと、そのフォルダを開き、その文書を選んだ URL を出す */
+/**
+ * target を渡さなければ既定の .devview(なければ作る)。フォルダを渡すとその直下の文書を一覧にする。
+ * 文書のファイルを渡すと、その文書(と同じ名前の .json)だけを一覧にし、その文書を選んだ URL を出す
+ * (リポジトリの根の README.md を渡しても、隣の CHANGELOG.md などを文書として並べない)
+ */
 function serve(target: string | undefined, port: number): number | undefined {
   let dir = resolve(target ?? ".devview")
   let pick: string | undefined
@@ -342,6 +339,8 @@ function serve(target: string | undefined, port: number): number | undefined {
     pick = dir.endsWith(".md") && existsSync(dir.replace(/\.md$/, ".json")) ? dir.replace(/\.md$/, ".json") : dir
     dir = dirname(dir)
   }
+  /** 一覧に出す文書。ファイルを渡したときはその文書だけ(消すと空になる) */
+  const files = () => specFiles(pick ?? dir)
   const clients = new Set<ServerResponse>()
   // 同じ feature.id のファイルが複数あると片方が隠れるので、2つ目以降はファイル名で区別する
   // 編集の途中で読めなくなったファイルは、最後に読めたときの id と題名で返す。ファイル名に変わると、ビューアが別の文書と思って
@@ -355,7 +354,7 @@ function serve(target: string | undefined, port: number): number | undefined {
   /** 一覧の id(重なれば「id (ファイル名)」)とファイル。名前は最後に読めたときのものを使い、ここでは読まない */
   const keys = () => {
     const m = new Map<string, string>()
-    for (const f of specFiles(dir)) {
+    for (const f of files()) {
       const { id } = known(f)
       m.set(m.has(id) ? `${id} (${basename(f)})` : id, f)
     }
@@ -363,7 +362,7 @@ function serve(target: string | undefined, port: number): number | undefined {
   }
   const byId = () => {
     const m = new Map<string, { v: Loaded; f: string; title: string }>()
-    for (const f of specFiles(dir)) {
+    for (const f of files()) {
       const v = load(f)
       const { id, title } = named(f, v)
       m.set(m.has(id) ? `${id} (${basename(f)})` : id, { v, f, title })
@@ -415,24 +414,50 @@ function serve(target: string | undefined, port: number): number | undefined {
       }, 80),
     )
   }
-  // 画像・アイコンは文書の下のフォルダにも置けるので、下のフォルダの保存も聞く
-  watch(dir, { recursive: true }, (_e, name) => {
-    if (!name) return
-    const ext = extname(name).toLowerCase()
+  /** 保存・削除されたファイル(絶対パス)に合わせて、読み直す文書を知らせる */
+  const changedFile = (changed: string) => {
+    const ext = extname(changed).toLowerCase()
     // 画像・アイコンを保存・削除したときは、それを貼った・使った文書を読み直す
-    if (IMAGE_TYPES[ext] || ICON_TYPES[ext]) {
-      const changed = resolve(dir, name)
+    if (IMAGE_TYPES[ext] || ICON_TYPES[ext])
       return later(changed, () => {
-        for (const f of specFiles(dir)) if (assetsOf(f).has(changed)) reload(f)
+        for (const f of files()) if (assetsOf(f).has(changed)) reload(f)
       })
-    }
     // 文書はフォルダの直下だけ
-    if (name.includes("/") || name.includes("\\")) return
+    if (dirname(changed) !== dir) return
     // 文書(.md)を保存したときは、同じ名前の .json があればそのデータと一緒に読み直す
+    const name = basename(changed)
     const spec = name.endsWith(".md") && existsSync(join(dir, name.replace(/\.md$/, ".json"))) ? name.replace(/\.md$/, ".json") : name
-    if (!isSpecFile(spec)) return
-    later(spec, () => reload(join(dir, spec)))
-  })
+    if (!isSpecFile(spec) || (pick && join(dir, spec) !== pick)) return
+    later(spec, () => {
+      reload(join(dir, spec))
+      // 貼った画像・使う icon が変わったかもしれないので、見張る所を合わせ直す
+      if (pick) watchPicked()
+    })
+  }
+  /**
+   * ファイルを渡したときに見張るフォルダ(その文書のフォルダと、使う画像・icon のフォルダ。下のフォルダは見ない)。
+   * ファイルそのものではなくフォルダを見張るのは、エディタが別名に書いて置き換える保存でも見失わないため。
+   * フォルダの中のほかのファイルは changedFile で外す(文書のフォルダがリポジトリの根でも、node_modules まで見張らない)
+   */
+  const watchers = new Map<string, FSWatcher>()
+  const watchPicked = () => {
+    const want = new Set([dir, ...files().flatMap((f) => [...assetsOf(f)].map((a) => dirname(a)))])
+    for (const [d, w] of watchers)
+      if (!want.has(d)) {
+        w.close()
+        watchers.delete(d)
+      }
+    for (const d of want) {
+      if (watchers.has(d) || !existsSync(d)) continue
+      const w = watch(d, (_e, name) => name && changedFile(resolve(d, name)))
+      // 見張るフォルダが消えても serve は止めない(次に文書を保存したときに合わせ直す)
+      w.on("error", () => watchers.delete(d))
+      watchers.set(d, w)
+    }
+  }
+  if (pick) watchPicked()
+  // フォルダを渡したときは、画像・アイコンを文書の下のフォルダにも置けるので、下のフォルダの保存も聞く
+  else watch(dir, { recursive: true }, (_e, name) => name && changedFile(resolve(dir, name)))
 
   const server = createServer((req, res) => {
     handle(req, res).catch((e) => {
@@ -445,9 +470,10 @@ function serve(target: string | undefined, port: number): number | undefined {
   const listening = () => (server.address() as AddressInfo).port
   const handle = async (req: IncomingMessage, res: ServerResponse) => {
     // 別の名前のホストからの読み込みは断る。悪意のあるページが自分の名前を 127.0.0.1 に向け直すと(DNS rebinding)、
-    // ブラウザは同じオリジンとして /api の文書や参照先のコードを読ませてしまうため
-    const host = req.headers.host
-    if (host !== `127.0.0.1:${listening()}` && host !== `localhost:${listening()}`) {
+    // ブラウザは同じオリジンとして /api の文書や参照先のコードを読ませてしまうため。
+    // 見るのはホスト名だけ(rebinding はホスト名で防げる)。SSH のポート転送で手元の番号が変わっても開けるよう、ポートは問わない
+    const hostname = /^(\[[^\]]*\]|[^:]*)(?::\d+)?$/.exec(req.headers.host ?? "")?.[1]
+    if (hostname !== "127.0.0.1" && hostname !== "localhost" && hostname !== "[::1]") {
       res.writeHead(403, { "content-type": "text/plain; charset=utf-8" })
       return res.end(`http://127.0.0.1:${listening()} から開いてください(ほかのホスト名からの読み込みは断ります)。`)
     }
@@ -604,7 +630,7 @@ const VERSION: string = JSON.parse(readFileSync(resolve(here, "../package.json")
 const help = `devview <command>
 
   check [dir|file...]      文書とデータを検証する(既定: .devview)
-  serve [dir|file] [--port n]  ビューアをローカルで開く(既定: .devview, 4173。文書のファイルならその文書を開く)
+  serve [dir|file] [--port n]  ビューアをローカルで開く(既定: .devview, 4173。文書のファイルならその文書だけを開く)
   publish <file...> [-o out]  文書とデータを埋め込んだ単一 HTML を書き出す(複数なら切り替えられる)
   image <file> <ID|題|見出し> [-o out.png] [--dark] [--orient auto|down|right]
                            文書の図を PNG に書き出す(PR に貼る用。等倍の2倍、背景・見出し付き)。

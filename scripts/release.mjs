@@ -44,7 +44,15 @@ if (!ok("sh", ["-c", "command -v devview"])) die("devview が PATH にありま�
 // 手元の変更を巻き込まない・古い main から出さない
 if (out("git", ["status", "--porcelain"])) die("コミットしていない変更があります。先にコミットしてください")
 if (out("git", ["branch", "--show-current"]) !== "main") die("main で実行してください")
-run("git", ["fetch", "-q", "--tags", "origin", "main"])
+/** origin とのやりとり(fetch・ls-remote)。版を上げる前の段の失敗は、スタックトレースではなく何を確かめるかの1行で止める */
+const remote = (f) => {
+  try {
+    return f()
+  } catch {
+    die("origin に届きませんでした。ネットワークと git の認証を確かめてから実行してください")
+  }
+}
+remote(() => run("git", ["fetch", "-q", "--tags", "origin", "main"]))
 const head = out("git", ["rev-parse", "HEAD"])
 const remoteHead = out("git", ["rev-parse", "origin/main"])
 const hasTag = () => ok("git", ["rev-parse", "-q", "--verify", `refs/tags/${tag}`])
@@ -64,8 +72,13 @@ if (resume) {
   notes = log.match(new RegExp(`\\n## ${next.replace(/\./g, "\\.")}\\n([\\s\\S]*?)(?=\\n## |$)`))?.[1].trim()
   if (!notes) die(`CHANGELOG.md に「## ${next}」の変更が書かれていません`)
 } else {
-  if (head !== remoteHead) die("origin main と一致していません(pull か push してから)")
-  if (hasTag() || remoteTag()) die(`タグ ${tag} が既にあります。前の実行の続きなら pnpm release ${next}、別の版を出すなら版を指定して実行してください`)
+  if (head !== remoteHead) {
+    // 前の実行が版を上げるコミットの後(push など)で止まったときは、版はもう上がっている。新しい版ではなく、その版の続きを案内する
+    const ahead = ok("git", ["merge-base", "--is-ancestor", "origin/main", "HEAD"])
+    if (ahead && out("git", ["log", "-n1", "--format=%s"]) === `版を ${cur} にする`) die(`前の実行が版を ${cur} にしたところで止まっています。pnpm release ${cur} で続きから出してください`)
+    die("origin main と一致していません(pull か push してから)")
+  }
+  if (hasTag() || remote(remoteTag)) die(`タグ ${tag} が既にあります。前の実行の続きなら pnpm release ${next}、別の版を出すなら版を指定して実行してください`)
 
   const log = readFileSync("CHANGELOG.md", "utf8")
   const m = log.match(/## 次の版\n([\s\S]*?)(?=\n## )/)

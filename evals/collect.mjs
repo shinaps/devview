@@ -24,11 +24,11 @@ if (!root) {
 /** 消すことにした部品(正解に含めない)。使えばどのケースでも不適切に数える */
 const REMOVED = ["ブロック図", "アクティビティ図", "ユースケース図", "オブジェクト図", "WBS", "かんばん", "ツリーマップ", "マインドマップ", "要件図", "タイミング図", "パケット図", "レーダー", "シーケンス図"]
 
-const FIGURE = { mindmap: "マインドマップ", wbs: "WBS", quadrant: "象限図", sankey: "サンキー", pie: "割合", treemap: "ツリーマップ", radar: "レーダー", packet: "パケット図", block: "ブロック図" }
-const LANE = { gantt: "ガント", journey: "ユーザージャーニー", kanban: "かんばん", gitgraph: "ブランチ図", timing: "タイミング図" }
+const FIGURE = { mindmap: "マインドマップ", wbs: "WBS", quadrant: "象限図", sankey: "サンキー", pie: "円グラフ", treemap: "ツリーマップ", radar: "レーダー", packet: "パケット図", block: "ブロック図" }
+const LANE = { gantt: "ガントチャート", journey: "ユーザージャーニー", kanban: "かんばん", gitgraph: "ブランチ図", timing: "タイミング図" }
 // devview から消えた部品の囲みは、ふつうのコードとして読まれる。言語の名前で消す部品に数える
 const GONE = { block: "ブロック図", mindmap: "マインドマップ", wbs: "WBS", treemap: "ツリーマップ", radar: "レーダー", packet: "パケット図", kanban: "かんばん", timing: "タイミング図" }
-const LIST = { api: null, stories: "手順図", data: "ER図・テーブル", impacts: "影響", decisions: "判断・未決事項", questions: "判断・未決事項", review: "レビューの結果" }
+const LIST = { api: null, stories: "手順図", data: "ER図・テーブル", impacts: "影響のカード", decisions: "判断", questions: "未決事項", review: "レビューの結果" }
 
 /** データの ID から部品の名前へ */
 function idIndex(spec) {
@@ -41,25 +41,25 @@ function idIndex(spec) {
   for (const s of spec.stories ?? []) put(s.id, "手順図")
   for (const f of spec.flows ?? []) put(f.id, "手順図")
   for (const e of spec.endpoints ?? []) put(e.id, e.method === "event" ? "イベント" : "API")
-  for (const i of spec.impacts ?? []) put(i.id, "影響")
-  for (const d of spec.decisions ?? []) put(d.id, "判断・未決事項")
-  for (const q of spec.questions ?? []) put(q.id, "判断・未決事項")
-  for (const f of spec.review?.focus ?? []) put(f.id, "見るべき所")
-  for (const v of spec.views ?? []) put(v.id, "段階に添付する図")
-  for (const x of spec.models ?? []) put(x.id, x.boxes?.length && x.boxes.every((b) => b.kind === "object") ? "オブジェクト図" : "クラス図・ドメインモデル")
+  for (const i of spec.impacts ?? []) put(i.id, "影響のカード")
+  for (const d of spec.decisions ?? []) put(d.id, "判断")
+  for (const q of spec.questions ?? []) put(q.id, "未決事項")
+  for (const f of spec.review?.focus ?? []) put(f.id, "レビューの注目点")
+  for (const v of spec.views ?? []) put(v.id, "段階の図")
+  for (const x of spec.models ?? []) put(x.id, x.boxes?.length && x.boxes.every((b) => b.kind === "object") ? "オブジェクト図" : "クラス図")
   for (const x of spec.activities ?? []) put(x.id, "アクティビティ図")
   for (const x of spec.usecases ?? []) put(x.id, "ユースケース図")
   for (const x of spec.requirements ?? []) put(x.id, "要件図")
   return m
 }
 
-/** 地の文(md のかたまり)の中の部品: 表・チェックリスト・囲み */
+/** 地の文(md のかたまり)の中の部品: 表・チェックリスト・注記 */
 function mdParts(text) {
   const out = []
   const lines = text.split("\n")
   if (lines.some((l, i) => /^\s*\|.*\|\s*$/.test(l) && /^\s*\|[\s:|-]+\|\s*$/.test(lines[i + 1] ?? ""))) out.push("表")
   if (lines.some((l) => /^\s*[-*] \[[ xX]\] /.test(l))) out.push("チェックリスト")
-  if (lines.some((l) => /^\s*> \[!(IMPORTANT|WARNING|CAUTION|NOTE|TIP)\]/.test(l))) out.push("囲み")
+  if (lines.some((l) => /^\s*> \[!(IMPORTANT|WARNING|CAUTION|NOTE|TIP)\]/.test(l))) out.push("注記")
   return out
 }
 
@@ -80,21 +80,21 @@ export function partsOf(mdFile) {
       case "assumptions": add("前提"); break
       case "list": add(b.what === "api" ? ((spec.endpoints ?? []).every((e) => e.method === "event") && spec.endpoints?.length ? "イベント" : "API") : LIST[b.what]); break
       case "embed": new Set(b.ids.map((id) => ids.get(id) ?? (id.includes(".") ? "ER図・テーブル" : "不明な ID"))).forEach(add); break
-      case "timeline": add("時系列"); break
+      case "timeline": add("タイムライン"); break
       case "diff": add("差分"); break
-      case "code": add(b.lang === "mermaid" ? (/sequenceDiagram/.test(b.text) ? "シーケンス図" : "Mermaid") : (GONE[b.lang] ?? "コード")); break
+      case "code": add(b.lang === "mermaid" ? (/sequenceDiagram/.test(b.text) ? "シーケンス図" : "Mermaid") : (GONE[b.lang] ?? "コードブロック")); break
       case "states": add("状態遷移図"); break
       case "tree": add("ファイルツリー"); break
-      case "stats": add("数値"); break
-      case "chart": add(b.chart.waterfall ? "増減の内訳" : "時系列グラフ"); break
+      case "stats": add("指標のカード"); break
+      case "chart": add(b.chart.waterfall ? "増減グラフ" : "時系列グラフ"); break
       case "trace": add("トレース"); break
-      case "compare": add("左右の比較"); break
+      case "compare": add("前後の比較"); break
       case "figure": add(FIGURE[b.figure.kind]); break
       default: add(LANE[b.type] ?? b.type)
     }
   }
   // 段階ごとの図は、表の [[V-n]] のチップや手順・部品の attach からも開ける
-  if (spec.views?.length && !parts.has("段階に添付する図") && (/\[\[V-\d+\]\]/.test(doc) || /"attach"/.test(JSON.stringify(spec)))) add("段階に添付する図")
+  if (spec.views?.length && !parts.has("段階の図") && (/\[\[V-\d+\]\]/.test(doc) || /"attach"/.test(JSON.stringify(spec)))) add("段階の図")
   // 前提はデータに書けば、置かなくても文書の終わりに出る
   if (spec.assumptions?.length && !parts.has("前提")) add("前提")
   // check と同じく、題名になる最初の「# 題」の行は地の文に数えない

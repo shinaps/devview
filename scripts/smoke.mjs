@@ -573,14 +573,14 @@ const prep = Promise.all([
     const { code, out } = await cliAny(["check"], { cwd: git, env: { ...process.env, GIT_CONFIG_GLOBAL: join(repo, "gitconfig") } })
     if (code || !out.includes("足せませんでした") || trace(out)) failures.push(`[cli] git の ignore に書けないと check が落ちる(${out.trim().slice(0, 200)})`)
   })(),
-  // serve: --port 0 は実際の番号を出す。文書のファイルを渡すとその文書を選んだ URL を出す。別のホスト名からの読み込みは断る。
+  // serve: --port 0 は実際の番号を出す。別のホスト名からの読み込みは断る(ポートは問わない)。
   // 続けて別のファイルを保存しても両方を知らせ、消したファイルも知らせる
   (async () => {
     const live = join(dir, "serve-cli")
     mkdirSync(live)
     writeFileSync(join(live, "a.md"), "# A\n\n本文\n")
     writeFileSync(join(live, "b.md"), "# B\n\n本文\n")
-    const proc = spawn("node", [join(root, "packages/cli/bin/devview.js"), "serve", join(live, "b.md"), "--port", "0"], { stdio: ["ignore", "pipe", "pipe"] })
+    const proc = spawn("node", [join(root, "packages/cli/bin/devview.js"), "serve", live, "--port", "0"], { stdio: ["ignore", "pipe", "pipe"] })
     process.on("exit", () => proc.kill())
     try {
       let log = ""
@@ -588,7 +588,6 @@ const prep = Promise.all([
       if (!(await until(async () => /http:\/\/127\.0\.0\.1:\d+/.test(log), 10000))) return failures.push(`[serve] --port 0 で開く URL を出さない(${log.trim()})`)
       const url = log.match(/http:\/\/127\.0\.0\.1:(\d+)\/(\S*)/)
       if (url[1] === "0") failures.push("[serve] --port 0 で :0 の URL を出す")
-      if (!url[2].startsWith("?doc=b")) failures.push(`[serve] 文書のファイルを渡しても、その文書を選んだ URL を出さない(${url[0]})`)
       const port = Number(url[1])
       const status = (host) =>
         new Promise((ok) => {
@@ -596,7 +595,7 @@ const prep = Promise.all([
           r.on("error", () => ok(0))
           r.end()
         })
-      for (const [host, want] of [[`evil.example:${port}`, 403], [`127.0.0.1:${port}`, 200], [`localhost:${port}`, 200]]) {
+      for (const [host, want] of [[`evil.example:${port}`, 403], [`127.0.0.1.evil.example:${port}`, 403], [`127.0.0.1:${port}`, 200], [`localhost:${port}`, 200], ["127.0.0.1:18080", 200], ["[::1]:18080", 200], ["localhost", 200]]) {
         const got = await status(host)
         if (got !== want) failures.push(`[serve] Host ${host} への応答が ${got}(${want} のはず)`)
       }
@@ -620,6 +619,54 @@ const prep = Promise.all([
       const iconBefore = seen("c.json")
       writeFileSync(join(live, "i.svg"), '<svg xmlns="http://www.w3.org/2000/svg"><rect width="8" height="8"/></svg>')
       if (!(await until(async () => seen("c.json") > iconBefore))) failures.push("[serve] 部品の icon の画像を保存し直しても知らせない")
+      es.destroy()
+    } finally {
+      proc.kill()
+    }
+  })(),
+  // serve に文書のファイルを渡すと、その文書(と同じ名前の .json)だけを一覧にし、その文書を選んだ URL を出す。
+  // 見張るのもその文書と、使う icon だけ(隣の文書・下のフォルダの文書の保存は知らせない)
+  (async () => {
+    const live = join(dir, "serve-file")
+    mkdirSync(join(live, "icons"), { recursive: true })
+    mkdirSync(join(live, "sub"))
+    writeFileSync(join(live, "a.md"), "# A\n\n本文\n")
+    writeFileSync(join(live, "b.md"), "# B\n\n本文\n")
+    writeFileSync(join(live, "icons/i.svg"), '<svg xmlns="http://www.w3.org/2000/svg"><rect width="4" height="4"/></svg>')
+    writeFileSync(join(live, "b.json"), JSON.stringify({ feature: { id: "b", title: "B" }, components: [{ id: "x", name: "X", kind: "worker", icon: "icons/i.svg" }] }))
+    const proc = spawn("node", [join(root, "packages/cli/bin/devview.js"), "serve", join(live, "b.md"), "--port", "0"], { stdio: ["ignore", "pipe", "pipe"] })
+    process.on("exit", () => proc.kill())
+    try {
+      let log = ""
+      proc.stdout.on("data", (d) => (log += d))
+      if (!(await until(async () => /http:\/\/127\.0\.0\.1:\d+/.test(log), 10000))) return failures.push(`[serve-file] 開く URL を出さない(${log.trim()})`)
+      const url = log.match(/http:\/\/127\.0\.0\.1:(\d+)\/(\S*)/)
+      if (!url[2].startsWith("?doc=b")) failures.push(`[serve-file] 文書のファイルを渡しても、その文書を選んだ URL を出さない(${url[0]})`)
+      const port = Number(url[1])
+      const specs = await new Promise((ok) => {
+        const r = httpRequest({ host: "127.0.0.1", port, path: "/api/specs" }, (res) => {
+          let body = ""
+          res.on("data", (d) => (body += d))
+          res.on("end", () => ok(JSON.parse(body).specs.map((x) => x.file)))
+        })
+        r.on("error", () => ok([]))
+        r.end()
+      })
+      if (specs.join() !== "b.json") failures.push(`[serve-file] 文書のファイルを渡すと、ほかの文書も一覧に出す(${specs.join("・")})`)
+      let events = ""
+      const es = httpRequest({ host: "127.0.0.1", port, path: "/api/events" }, (res) => res.on("data", (d) => (events += d)))
+      es.on("error", () => {})
+      es.end()
+      await until(async () => events.includes("connected"))
+      const seen = (file) => events.split("\n\n").filter((e) => e.includes(`"file":"${file}"`)).length
+      writeFileSync(join(live, "a.md"), "# A2\n")
+      writeFileSync(join(live, "sub/c.md"), "# C\n")
+      writeFileSync(join(live, "b.md"), "# B2\n")
+      if (!(await until(async () => seen("b.json") >= 1))) failures.push("[serve-file] 渡した文書を保存しても知らせない")
+      const before = seen("b.json")
+      writeFileSync(join(live, "icons/i.svg"), '<svg xmlns="http://www.w3.org/2000/svg"><rect width="8" height="8"/></svg>')
+      if (!(await until(async () => seen("b.json") > before))) failures.push("[serve-file] 文書が使う icon の画像を保存し直しても知らせない")
+      if (seen("a.md") || seen("c.md")) failures.push(`[serve-file] 渡していない文書の保存も知らせる(${events.replace(/\n+/g, " ")})`)
       es.destroy()
     } finally {
       proc.kill()
@@ -1428,6 +1475,16 @@ const cwdCheck = (async () => {
   const env = (line) => safe(".env", { feature, doc: "```diff .env:1\n@@ -1 +1 @@\n" + line + "\n```" }).errors.filter((e) => e.message.includes("値が見えています")).length
   if (!env("+export TOKEN=abc123") || !env("+TOKEN=abc123")) fail("本物の .env の差分に見えている値を、check がエラーにしない")
   if (env("+TOKEN=xxx") || env("+export TOKEN=***")) fail("伏せた .env の値まで check がエラーにする")
+  // エラーは秘密らしい名前の、変えた行の伏せていない値だけ。文脈の行や秘密でない名前(PORT など)は正しい文書を止めない
+  if (env("+API_KEY=xxx") || env('+API_KEY="xxx"') || env("+API_KEY=<redacted>") || env("+API_KEY=${API_KEY}")) fail("伏せた形の .env の値まで check がエラーにする")
+  if (!env("+API_KEY=sk-abc123")) fail("+API_KEY=sk-abc123 を check がエラーにしない")
+  if (env(" PORT=3000") || env("+PORT=3000")) fail("秘密でない .env の値(PORT=3000)を check がエラーにする")
+  const envPath = safe(".env", { feature, doc: "```diff .env:1\n@@ -1 +1 @@\n+PORT=3000\n```" }).warnings.find((w) => w.message.includes("値が見えています"))?.path
+  if (!envPath || envPath.endsWith(".diff")) fail(`秘密でない .env の値の注意の場所が文書の行でない(${envPath})`)
+  // レビューへの対応の > の引用はレビューした人の言葉で書き手が直せないので、文の確かめ(リンクの行き先)では見ない。対応の文は確かめる
+  const replyLinks = safe("引用のリンク", { feature, doc: "```replies\n直した | alice\n> [ここ](#quoted-x) を直してください\n[直した所](#reply-x) を見てください\n```" }).warnings.map((w) => w.message)
+  if (replyLinks.some((m) => m.includes('"#quoted-x"'))) fail("レビューへの対応の > の引用の中のリンクまで、行き先を check が確かめる")
+  if (!replyLinks.some((m) => m.includes('"#reply-x"'))) fail("レビューへの対応の文のリンクの行き先を check が確かめない")
 }
 
 // 埋め込みの枠。claude.ai のアーティファクトがどちらで開くかは決まっていないので両方試す
