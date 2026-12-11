@@ -7363,7 +7363,7 @@ const checkMetrics = async (shared) => {
     return out
   })
   if (codeContrast.length) fail(`コードの色付けの字が地の色に対して 4.5:1 に届かない(${codeContrast.join("・")})`)
-  // ○×表の △ は墨(琥珀は文書全体で「変更」の色なので使わない)。見本は部品カタログの check-matrix
+  // ○×表の △ は墨(琥珀は文書全体で「変更」の色なので使わない)。見本は部品カタログの表 md-table の ○×表
   const partial = await page.evaluate(() => {
     const probe = document.createElement("i")
     document.body.append(probe)
