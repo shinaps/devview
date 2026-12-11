@@ -6,8 +6,8 @@ import { CHANGE_LABEL, CODE_PREFIX, codeText, impactFacts, KIND, REVIEW_LABEL, t
  * 書き出しには、貼った先のエージェントが文書とコードを開き直さずに話を始められるだけの文脈(文書のファイル、要素、状態、差分)を入れる。
  */
 
-/** chat: 会話の書き出し(名前だけのコピーと見分けてアイコンを変える) */
-export type CopyItem = { label: string; text: string; chat?: boolean }
+/** chat: 会話の書き出し、link: その要素へのリンク(名前だけのコピーと見分けてアイコンを変える) */
+export type CopyItem = { label: string; text: string; chat?: boolean; link?: boolean }
 export type CopyTarget = { title: string; items: CopyItem[] }
 
 /** 影響の性質を「(元に戻せるか: 戻せない / 費用・負荷: … / 範囲: …)」の形で添える */

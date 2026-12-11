@@ -30,7 +30,11 @@ export function ExpandOverlay({ label, className, open, onOpenChange, intent = n
     <Dialog open={open} onOpenChange={(o) => onOpenChange(o)}>
       <DialogContent
         // 閉じたら、開いた大きく見るボタンへフォーカスを戻す。ボタンはダイアログの Trigger ではない(図の枠の中の行に置く)ので、戻す先を自分で渡す
-        finalFocus={() => (part && [...(part()?.querySelectorAll<HTMLElement>("[data-expand]") ?? [])].find((b) => b.closest("[data-figure-part]") === part())) || true}
+        // 縮図がそれ自体で開くボタンのとき(大きく見るボタンは Tab で止まらない)は、開く前にフォーカスのあった所(押した縮図)へ戻す
+        finalFocus={() => {
+          const btn = part && [...(part()?.querySelectorAll<HTMLElement>("[data-expand]") ?? [])].find((b) => b.closest("[data-figure-part]") === part())
+          return (btn && btn.tabIndex >= 0 && btn) || true
+        }}
         // 手順図の再生・手順の選択で開いたときは、初めのフォーカスを手順図の進みバーに置く(FlowSteps が描いたあとに移す)。
         // 既定の最初のボタン(画像をコピー)に置くと、再生/停止のスペースで画像のダイアログが開き、←→ も手順を動かさない
         initialFocus={intent?.flow ? false : true}

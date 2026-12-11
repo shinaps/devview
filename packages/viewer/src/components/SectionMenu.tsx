@@ -1,7 +1,9 @@
-import { Check, ClipboardCopy, ImageDown, LoaderCircle } from "lucide-react"
+import { Check, ClipboardCopy, ImageDown, Link, LoaderCircle, X } from "lucide-react"
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import { ContextMenu, ContextMenuContent, ContextMenuGroup, ContextMenuItem, ContextMenuLabel } from "@/components/ui/context-menu"
 import { captureSection, download, extOf, inFrame, sectionable } from "@/lib/capture"
+import { copyText } from "@/lib/clipboard"
+import { shareUrl } from "@/lib/nav"
 import { zip } from "@/lib/zip"
 import { failedOf, ImageDialog, shownOf, type Shown } from "./CaptureButtons"
 
@@ -13,7 +15,7 @@ const DONE_MS = 600
 
 /**
  * 本文の見出し(h2〜h4)を右クリックするか、見出しにフォーカスして Shift+F10・メニューキーを押すと、その節(見出しから次の同じ段以上の見出しの前まで)を
- * 画像で保存・コピーするメニューを出す。写し方と長いときの区切りはページの画像と同じ(lib/capture の captureSection)。
+ * 画像で保存・コピーするメニューと、その節へのリンクのコピー(相手も開ける所で開いているときだけ。lib/nav の shareUrl)を出す。写し方と長いときの区切りはページの画像と同じ(lib/capture の captureSection)。
  * 見出しの中のチップ(要素のコピーのメニューを持つ)の上や、文字を選んでいるときは何もせず、外の CopyMenu・ブラウザのメニューに任せる
  */
 export function SectionMenu({ children }: { children: ReactNode }) {
@@ -58,6 +60,7 @@ export function SectionMenu({ children }: { children: ReactNode }) {
               {(["save", "copy"] as const).map((k) => (
                 <SectionItem key={k} act={k} heading={menu.heading} onDone={() => setOpen(false)} onShow={setShown} />
               ))}
+              <LinkItem heading={menu.heading} onDone={() => setOpen(false)} />
             </ContextMenuGroup>
           </ContextMenuContent>
         </ContextMenu>
@@ -126,6 +129,31 @@ function SectionItem({ act, heading, onDone, onShow }: { act: Act; heading: HTML
     >
       <Icon aria-hidden="true" className={state === "busy" ? "text-muted-foreground motion-safe:animate-spin" : state === "done" ? "text-new" : "text-muted-foreground"} />
       {state === "done" ? DONE[act] : LABEL[act]}
+    </ContextMenuItem>
+  )
+}
+
+/** その節へのリンク(いまの URL の # を見出しの id にしたもの)をコピーする項目。相手が開けない所(file://・埋め込みの枠)では出さない */
+function LinkItem({ heading, onDone }: { heading: HTMLElement; onDone: () => void }) {
+  const [result, setResult] = useState<"ok" | "ng">()
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  useEffect(() => () => clearTimeout(timer.current), [])
+  const url = heading.id ? shareUrl(heading.id) : undefined
+  if (!url) return null
+  const Icon = result === "ok" ? Check : result === "ng" ? X : Link
+  return (
+    <ContextMenuItem
+      closeOnClick={false}
+      data-section="link"
+      onClick={() =>
+        void copyText(url).then((ok) => {
+          setResult(ok ? "ok" : "ng")
+          timer.current = setTimeout(onDone, ok ? DONE_MS : 1200)
+        })
+      }
+    >
+      <Icon aria-hidden="true" className={result === "ok" ? "text-new" : result === "ng" ? "text-err" : "text-muted-foreground"} />
+      {result === "ok" ? DONE.copy : result === "ng" ? "コピーできませんでした" : "この節へのリンクをコピー"}
     </ContextMenuItem>
   )
 }

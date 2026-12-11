@@ -52,9 +52,10 @@ type Data = Record<`data-${string}`, string | undefined>
 /**
  * アイコンだけの操作のボタン1つ(図の操作のボタン・差分の折り返し)。ツールチップは待たずに出す(アイコンだけなので、何のボタンかを指を置いたらすぐ読めるように)。
  * 続けて隣のボタンに移ったときも待たない。押した後の結果(notice。「コピーしました」など)は、同じツールチップの位置に出す。
- * 読み上げの名前は、ツールチップの文言の前に部品の名前(lead。「構成図の」など)を付けたもの
+ * 読み上げの名前は、ツールチップの文言の前に部品の名前(lead。「構成図の」など)を付けたもの。
+ * quiet は、同じ動作を外側の要素(押すと開く縮図)が持つときに、Tab の止まりと読み上げから外す(マウスでは押せる)
  */
-export function ToolButton({ lead = "", tip, icon: Icon, notice, className, onClick, ...data }: { lead?: string; tip: string; icon: LucideIcon; notice?: string; className?: string; onClick: () => void } & Data) {
+export function ToolButton({ lead = "", tip, icon: Icon, notice, quiet, className, onClick, ...data }: { lead?: string; tip: string; icon: LucideIcon; notice?: string; quiet?: boolean; className?: string; onClick: () => void } & Data) {
   const [hover, setHover] = useState(false)
   // 押したら名前の札は閉じる(結果の札 notice は別に出す)。開いたダイアログの裏に札が開いたまま残ると、
   // 次に開いたダイアログ(⌘K など)の Esc が先にその札を閉じて、ダイアログが1回で閉じない
@@ -80,7 +81,7 @@ export function ToolButton({ lead = "", tip, icon: Icon, notice, className, onCl
       <TooltipTrigger
         delay={0}
         closeDelay={0}
-        render={<Button variant="outline" size="icon-sm" aria-label={`${lead}${tip}`} onClick={press} className={cn("bg-panel [&_svg]:size-3.5", className)} {...data} />}
+        render={<Button variant="outline" size="icon-sm" aria-label={`${lead}${tip}`} tabIndex={quiet ? -1 : undefined} aria-hidden={quiet || undefined} onClick={press} className={cn("bg-panel [&_svg]:size-3.5", className)} {...data} />}
       >
         {notice ? <Check className="text-new" aria-hidden="true" /> : <Icon aria-hidden="true" />}
       </TooltipTrigger>

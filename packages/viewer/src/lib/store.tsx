@@ -1,6 +1,6 @@
 import { land } from "./land"
 import { revealRef } from "./select"
-import { isOurPlace, placeTop, pushPlace, restorePlace, urlPage, watchPlaces } from "./nav"
+import { isOurPlace, pageUrl, placeTop, pushPlace, readingTop, recallSpot, rememberSpot, restorePlace, urlPage, watchPlaces } from "./nav"
 import { findHeading, jumpToHeading } from "./doc"
 import { docScroller } from "./utils"
 import { createContext, useCallback, useContext, useEffect, useEffectEvent, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react"
@@ -182,13 +182,14 @@ export function SpecProvider({ initial, children }: { initial: Loaded; children:
 
 function UIProvider({ children }: { children: ReactNode }) {
   const [focus, setFocus] = useState<UIStore["focus"]>(null)
-  const { model, page, setPage } = useSpecData()
-  const now = useRef({ model, page })
+  const { model, page, setPage, currentId } = useSpecData()
+  // 文書の id は変わらない(文書を切り替えたら UIProvider ごと作り直す)
+  const now = useRef({ model, page, id: currentId })
   useEffect(() => {
-    now.current = { model, page }
-  }, [model, page])
+    now.current = { model, page, id: currentId }
+  }, [model, page, currentId])
   // ページを替えた後、描き終えてから行う着地(# の行き先・降りる先の図・「戻る」で覚えていた位置)
-  const pending = useRef<{ hash?: string; drill?: string; top?: number } | null>(null)
+  const pending = useRef<{ hash?: string; drill?: string; top?: number; focus?: boolean } | null>(null)
   // 履歴を積めない枠でのページの移動の記録(戻り先のページと位置)。積めた枠ではブラウザの「戻る」を使うので空のまま
   const [memory, setMemory] = useState<{ page: string; top: number }[]>([])
 
@@ -223,7 +224,11 @@ function UIProvider({ children }: { children: ReactNode }) {
   const openPage = useCallback(
     (to: string, hash?: string, drill?: string) => {
       const cur = now.current.page
-      if (to === cur) return void (drill ? landDrill(drill) : hash ? toHash(hash, true) : docScroller().box.scrollTo({ top: 0 }))
+      if (to === cur) {
+        // 同じページの中で降りるときも履歴を積む(「戻る」で降りる前の図の位置へ戻る。積まないと「戻る」で文書から出る)
+        if (drill) pushPlace()
+        return void (drill ? landDrill(drill) : hash ? toHash(hash, true) : docScroller().box.scrollTo({ top: 0 }))
+      }
       const top = docScroller().box.scrollTop
       if (!pushPlace(hash, to)) setMemory((m) => [...m, { page: cur, top }])
       pending.current = { hash, drill }
@@ -275,6 +280,7 @@ function UIProvider({ children }: { children: ReactNode }) {
     const p = pending.current
     pending.current = null
     if (!p) return
+    if (p.focus) focusArticle()
     if (p.top !== undefined) return restoreTop(p.top)
     docScroller().box.scrollTo({ top: 0 })
     if (p.drill) landDrill(p.drill)
@@ -306,6 +312,29 @@ function UIProvider({ children }: { children: ReactNode }) {
     setPage(to)
     return true
   })
+  /**
+   * 開いたときの位置: 再読み込み・戻ってきた項目ならその項目で最後に見ていた位置、# で来たら # の行き先、
+   * どちらでもなければ開き直しとして、この文書で最後に読んでいた所(中身が変わっていれば頭から)
+   */
+  const onOpen = useEffectEvent(() => {
+    const reading = readingTop(currentId, page)
+    const spot = reading === undefined && !location.hash ? recallSpot(currentId, docSig(model)) : undefined
+    if (reading !== undefined) afterSettle(() => restoreTop(reading))
+    else if (location.hash) return onHash()
+    else if (spot && spot.page === page) afterSettle(() => restoreTop(spot.top))
+    // 読んでいたのがほかのページなら、URL でページを選んで開いたのでないときだけ、そのページへ移ってから戻す(履歴は積まない)
+    else if (spot && !new URL(location.href).searchParams.has("page") && model.pages.some((x) => x.id === spot.page)) {
+      try {
+        history.replaceState(history.state, "", pageUrl(spot.page))
+      } catch {
+        /* URL を書き換えられない枠でも、ページは移る */
+      }
+      // 本文はページごとに作り直すので、フォーカスは移った先のページの本文に置く
+      pending.current = { top: spot.top, focus: true }
+      return setPage(spot.page)
+    }
+    focusArticle()
+  })
   useEffect(() => {
     // 「戻る」「進む」: 位置を覚えている項目ならそこへすぐ移る。覚えていなければ # の行き先へ(履歴は積まない)
     const onPop = (e: PopStateEvent) => {
@@ -316,8 +345,8 @@ function UIProvider({ children }: { children: ReactNode }) {
     const onHashChange = () => {
       if (!isOurPlace(history.state)) onHash()
     }
-    onHash()
-    const unwatch = watchPlaces()
+    onOpen()
+    const unwatch = watchPlaces((top) => rememberSpot(now.current.id, docSig(now.current.model), now.current.page, top))
     addEventListener("popstate", onPop)
     addEventListener("hashchange", onHashChange)
     return () => {
@@ -330,6 +359,47 @@ function UIProvider({ children }: { children: ReactNode }) {
   const back = memory.length ? (model.pages.find((p) => p.id === memory.at(-1)!.page)?.title ?? null) : null
   const value = useMemo<UIStore>(() => ({ go, focus, openPage, back, goBack }), [go, focus, openPage, back, goBack])
   return <UICtx.Provider value={value}>{children}</UICtx.Provider>
+}
+
+/** 文書の中身の手がかり(全ページの文書とデータ)。開き直したとき、読んでいた位置がまだ同じ所を指すかを見分ける */
+const sigs = new WeakMap<Model["pages"], string>()
+function docSig(model: Model): string {
+  let sig = sigs.get(model.pages)
+  if (sig === undefined) {
+    const text = JSON.stringify({ ...model.spec, doc: model.pages[0]?.doc })
+    // FNV-1a。読み手の手元で見分けるだけなので、短く速いものでよい
+    let h = 0x811c9dc5
+    for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193)
+    sigs.set(model.pages, (sig = `${text.length}:${(h >>> 0).toString(36)}`))
+  }
+  return sig
+}
+
+let focusedOnce = false
+/**
+ * 開いた直後に本文へフォーカスを置く(PageDown・Space・矢印キーで、すぐ本文を送れるように。フォーカスがどこにもないと、キーは動かない外のページに行く)。
+ * 最初の1回だけで、文書の切り替えでは動かさない。ほかの所へフォーカスが行っているときと、埋め込みの枠の中(置いたページの入力欄などからフォーカスを奪う)では置かない。
+ * 置いても位置は動かさず、輪郭も出さない(読み手が選んだのではない)。tabindex は「本文へ」のリンクと同じく、離れたら外す
+ */
+function focusArticle() {
+  if (focusedOnce) return
+  focusedOnce = true
+  try {
+    if (window.self !== window.top) return
+  } catch {
+    return
+  }
+  // 本文は図の部品の読み込みを待って描かれることがあるので、現れるまで待つ(3秒まで)
+  let left = 180
+  const step = () => {
+    if (document.activeElement && document.activeElement !== document.body) return
+    const a = document.querySelector<HTMLElement>("main article")
+    if (!a) return void (left-- > 0 && requestAnimationFrame(step))
+    a.tabIndex = -1
+    a.addEventListener("blur", () => a.removeAttribute("tabindex"), { once: true })
+    a.focus({ preventScroll: true, focusVisible: false } as FocusOptions)
+  }
+  step()
 }
 
 /**
