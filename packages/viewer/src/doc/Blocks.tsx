@@ -3,9 +3,9 @@ import { CircleX, CornerDownRight, File, Folder, TriangleAlert, UserRound, type 
 import { Fragment, useContext, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react"
 import { useSpecData } from "@/lib/store"
 import { cn } from "@/lib/utils"
-import { InCompare } from "../components/CodeFence"
+import { InCompare } from "@/lib/overlay"
 import { Markdown } from "../components/Markdown"
-import { List, Pill, STRUCK } from "../components/parts"
+import { List, panelClass, Pill, STRUCK } from "../components/parts"
 import { Badge } from "../components/ui/badge"
 
 /**
@@ -14,7 +14,7 @@ import { Badge } from "../components/ui/badge"
  */
 export function FileTree({ items }: { items: TreeItem[] }) {
   return (
-    <ul className="grid grid-cols-[max-content_max-content_minmax(0,1fr)] gap-x-3 rounded-xl border border-line bg-panel px-3 py-2.5 font-mono text-sm leading-6">
+    <ul className={cn(panelClass, "grid grid-cols-[max-content_max-content_minmax(0,1fr)] gap-x-3 px-3 py-2.5 font-mono text-sm leading-6")}>
       {items.map((x, i) => {
         const Icon = x.dir ? Folder : File
         return (
@@ -97,7 +97,7 @@ export function Stats({ items }: { items: StatItem[] }) {
         return (
           <div key={r} data-stat-row className="grid gap-3" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
             {items.slice(from, from + count).map((x, i) => (
-              <div key={i} data-stat-tone={x.tone} className={cn("grid content-start gap-1", !bare && "rounded-xl border border-line bg-panel px-4 py-3.5")}>
+              <div key={i} data-stat-tone={x.tone} className={cn("grid content-start gap-1", !bare && cn(panelClass, "px-4 py-3.5"))}>
                 <StatValue value={x.value} className={x.tone ? TONE[x.tone] : "text-ink"} />
                 <span className="text-sm font-medium">
                   <Markdown text={x.label} inline />
@@ -211,7 +211,7 @@ export function Compare({ heads, parts, block }: { heads: string[]; parts: DocBl
         </h4>
       ) : null
     return (
-      <div data-compare-rows={n} className="grid grid-cols-[minmax(0,1fr)] overflow-hidden rounded-xl border border-line bg-panel @min-[44rem]/compare:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+      <div data-compare-rows={n} className={cn(panelClass, "grid grid-cols-[minmax(0,1fr)] overflow-hidden @min-[44rem]/compare:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]")}>
         {head(0)}
         {head(1)}
         {left.map((_, r) =>
@@ -239,7 +239,7 @@ export function Compare({ heads, parts, block }: { heads: string[]; parts: DocBl
     )
   }
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)] overflow-hidden rounded-xl border border-line bg-panel @min-[44rem]/compare:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+    <div className={cn(panelClass, "grid grid-cols-[minmax(0,1fr)] overflow-hidden @min-[44rem]/compare:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]")}>
       {[left, right].map((us, i) => (
         <section key={i} data-side={i} className={cn("grid min-w-0 content-start", i > 0 && "border-line @max-[44rem]/compare:border-t @min-[44rem]/compare:border-l")}>
           {heads[i] && <h4 className={sideHead}>{heads[i]}</h4>}

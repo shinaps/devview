@@ -15,9 +15,6 @@ export const color = (i: number) => SERIES[i % SERIES.length]
 /** 系列の色を使い切った後の区分と、いくつもの区分が混ざる節・帯の色(色を繰り返すと、違う区分が同じ色に見える) */
 export const NEUTRAL = "var(--color-faint)"
 
-/** 図の枠。ほかのグラフ(```chart)と同じ角・線・面 */
-export const FRAME = "rounded-xl border border-line bg-panel"
-
 /** 数の出し方(```chart と同じ。千以上は3桁区切り、端数は3桁まで) */
 const fmt = (v: number) => (Math.abs(v) >= 1000 ? v.toLocaleString("ja-JP", { maximumFractionDigits: 3 }) : String(+v.toFixed(3)))
 /** 割合。1% 未満も 0% と出さず、小数1桁で出す(区切りがあるのに 0% と読めると、書き間違いに見える) */

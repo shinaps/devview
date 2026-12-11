@@ -1,3 +1,5 @@
+import { panelClass } from "../components/parts"
+import { cn } from "../lib/utils"
 import { gitCommits, type GitGraph as GitData } from "@shinaps/devview-schema"
 import { FIGURE_BAR, FigureBar } from "@/components/PartTools"
 import { Cherry, GitBranch, GitMerge, Tag } from "lucide-react"
@@ -47,7 +49,7 @@ export function GitGraph({ git }: { git: GitData }) {
         )
       : []
   return (
-    <figure data-gitgraph className="overflow-x-auto rounded-xl border border-line bg-panel px-4 py-3">
+    <figure data-gitgraph className={cn(panelClass, "overflow-x-auto px-4 py-3")}>
       <FigureBar className={FIGURE_BAR} />
       <div ref={grid} className="relative grid gap-x-3 text-sm" style={{ gridTemplateColumns: `${w}px minmax(0, 1fr)` }}>
         <svg aria-hidden="true" className="pointer-events-none absolute top-0 left-0 overflow-visible" width={w} height="100%">

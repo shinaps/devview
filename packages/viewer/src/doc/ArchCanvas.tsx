@@ -8,14 +8,14 @@ import { createContext, memo, useCallback, useContext, useEffect, useId, useMemo
 import { cn, scrollBehavior } from "@/lib/utils"
 import { land } from "../lib/land"
 import { zoneIcon } from "@/lib/cloudIcons"
-import { HAS_TIP, Bubble, CHANGE_BORDER, KindIcon, Pill, ProviderTag, ReviewMark, STRUCK, StatusPill, TimerTag, timerTagWidth } from "../components/parts"
+import { Bubble, CHANGE_BORDER, HAS_TIP, KindIcon, panelClass, Pill, ProviderTag, ReviewMark, StatusPill, STRUCK, TimerTag, timerTagWidth } from "../components/parts"
 import { overlap, segRects, type Pt, type Rect } from "../lib/geom"
 import type { Obstacles } from "../lib/place"
 import { Thumb, useFocusFollow, ZoomBand, ZoomButtons } from "../components/ZoomPane"
 import { chooseFit, type Fit, landscape, landscapeAll, placeAxis, seenMid, wireCost } from "../lib/fit"
 import { badgeWidth, FONT, rem, textWidth } from "../lib/measure"
 import { roundedPath, sectionPoints } from "../lib/path"
-import { goImpactAt, useSpecData } from "../lib/store"
+import { goImpactAt, useChanged, useSpecData } from "../lib/store"
 import { REVIEW_LABEL } from "../lib/model"
 import { AttachMark, viewTitle } from "../components/ViewModal"
 import { backEdges, layerPlan, type Order } from "../lib/layering"
@@ -2033,7 +2033,8 @@ function Controls({ onFit, onZoom }: { onFit: () => void; onZoom: () => void }) 
 }
 
 function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: Route }) {
-  const { model, changed } = useSpecData()
+  const { model } = useSpecData()
+  const changed = useChanged()
   // ハブへ入る線は札にまとめる(lib/hubs.ts)。手順図では線を全部引く: 手順図に描く線はどれも手順を載せていて、
   // 札にすると再生でその手順の線が光らず、番号のラベルも置けないため(手順を載せた線はまとめない)
   const fold = !route
@@ -2632,13 +2633,13 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
         {canvas}
       </Thumb>
     ) : (
-      <div data-capture-busy className="grid h-60 place-items-center rounded-xl border border-line bg-panel text-sm text-faint">
+      <div data-capture-busy className={cn(panelClass, "grid h-60 place-items-center text-sm text-faint")}>
         配置を計算中…
       </div>
     )
   // 大きく見る画面: 枠の内側の一番上の行に拡大縮小のボタンを置き(ZoomBand)、その下を図を動かす所にする
   return (
-    <div data-zoom-frame className="overflow-hidden rounded-xl border border-line bg-panel">
+    <div data-zoom-frame className={cn(panelClass, "overflow-hidden")}>
       <ZoomBand>{controls}</ZoomBand>
       {canvas}
     </div>

@@ -56,15 +56,22 @@ function highlighter(): HighlighterCore {
 
 export type Token = Pick<ThemedToken, "content" | "color" | "fontStyle">
 
-// 同じファイルを開き直すたびに色付けし直さない
+// 同じファイルを開き直すたびに色付けし直さない。serve では保存のたびに新しい中身のコードが届くので、数に上限を付け、
+// 長く使っていないものから捨てる(上限は1つの文書に出るコードの数より十分大きく取る)
 const cache = new Map<string, Token[][]>()
+const CACHE_MAX = 500
 
 /** コードを行ごとのトークンにする。複数行のコメントや文字列も正しく色が付くよう、まとめて色付けする */
 export function highlightLines(text: string, path: string): Token[][] {
   const lang = langs.get(path)
   const key = `${lang}\0${text}`
   const hit = cache.get(key)
-  if (hit) return hit
+  if (hit) {
+    // 使った順に並べ直す(Map は入れた順に並ぶので、先頭がいちばん長く使っていないもの)
+    cache.delete(key)
+    cache.set(key, hit)
+    return hit
+  }
   let lines: Token[][]
   try {
     lines = lang ? highlighter().codeToTokensBase(text, { lang, theme: "devview" }) : plain(text)
@@ -73,6 +80,7 @@ export function highlightLines(text: string, path: string): Token[][] {
     lines = plain(text)
   }
   cache.set(key, lines)
+  if (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value!)
   return lines
 }
 

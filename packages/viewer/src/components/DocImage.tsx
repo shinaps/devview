@@ -2,12 +2,14 @@ import { useState } from "react"
 import { useSpecData } from "@/lib/store"
 import { cn } from "@/lib/utils"
 import { ExpandOverlay } from "./Expand"
+import { ImageFrame, imageTitle } from "./parts"
+import { ZoomPane } from "./ZoomPane"
 
 /**
  * 文書に貼った画像(スクリーンショット)。CLI が埋め込んだ data URI だけを描き、書いたパスをそのまま src にしない(1枚の HTML の外を読まない)。
  * 本文の幅に収め、小さい画像は原寸のまま(拡大するとぼやけて、実物の見え方と違ってしまう)。幅と高さは CLI が読んだ寸法で先に決め、読み込みで本文がずれないようにする。
  * 枠は濃いほうの罫(暗い画面のスクリーンショットをダークの地に置いても境目が見える)。枠は画像の外側に付け、画像そのものの幅を枠の分だけ削らない(Retina の画像が半端な倍率で縮んでぼやける)。説明はキャプションとして下に出す。
- * 押すと大きく見る画面で、本文で縮めた画像を描く大きさ(Retina の画像は半分の寸法)まで広げて見せる(画像そのものが入口なので、図の操作のボタンは付けない)
+ * 押すと大きく見る画面で、画像を描く大きさ(Retina の画像は半分の寸法)を上限に全体を見せ、ほかの図と同じ操作で拡大して細部を見る(画像そのものが入口なので、図の操作のボタンは付けない)
  */
 export function DocImage({ alt, path }: { alt: string; path: string }) {
   const img = useSpecData().model.images[path]
@@ -41,13 +43,18 @@ function ZoomableImage({ alt, img, inline }: { alt: string; img: { src: string; 
   const [open, setOpen] = useState(false)
   return (
     <>
-      <button type="button" onClick={() => setOpen(true)} aria-label={`${alt}を大きく見る`} className={cn("max-w-full cursor-zoom-in overflow-hidden rounded-lg border border-line-2 align-middle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring", inline ? "inline-block" : "block")}>
+      <ImageFrame alt={alt} onOpen={() => setOpen(true)} className={cn("max-w-full align-middle", inline ? "inline-block" : "block")}>
         <img src={img.src} alt={alt} width={img.w} height={img.h} decoding="async" className="block h-auto max-w-full" />
-      </button>
-      <ExpandOverlay label="画像" open={open} onOpenChange={setOpen}>
-        <div className="mx-auto w-fit overflow-hidden rounded-lg border border-line-2">
-          <img src={img.src} alt={alt} width={img.w} height={img.h} className="block h-auto max-w-none" />
-        </div>
+      </ImageFrame>
+      {/* 大きく見る画面は、ほかの図と同じ枠(ZoomPane)で拡大縮小・移動する。開いたときは全体が見える大きさで枠の真ん中に置く。
+          絵の大きさは画像を描く大きさに枠線(左右・上下 1px ずつ)を足したもの */}
+      <ExpandOverlay label={imageTitle(alt)} open={open} onOpenChange={setOpen}>
+        <ZoomPane width={img.w + 2} height={img.h + 2} label={imageTitle(alt)} whole>
+          <ImageFrame alt={alt}>
+            {/* ドラッグで絵を動かすので、画像そのものをドラッグで持ち出させない */}
+            <img src={img.src} alt={alt} width={img.w} height={img.h} draggable={false} className="block max-w-none" />
+          </ImageFrame>
+        </ZoomPane>
       </ExpandOverlay>
     </>
   )

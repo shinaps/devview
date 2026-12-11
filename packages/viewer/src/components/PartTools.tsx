@@ -80,7 +80,7 @@ export function ToolButton({ lead = "", tip, icon: Icon, notice, className, onCl
       <TooltipTrigger
         delay={0}
         closeDelay={0}
-        render={<Button variant="outline" size="icon-sm" aria-label={`${lead}${tip}`} onClick={press} className={cn("bg-panel shadow-none [&_svg]:size-3.5", className)} {...data} />}
+        render={<Button variant="outline" size="icon-sm" aria-label={`${lead}${tip}`} onClick={press} className={cn("bg-panel [&_svg]:size-3.5", className)} {...data} />}
       >
         {notice ? <Check className="text-new" aria-hidden="true" /> : <Icon aria-hidden="true" />}
       </TooltipTrigger>

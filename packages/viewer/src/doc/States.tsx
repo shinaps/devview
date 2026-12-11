@@ -1,3 +1,4 @@
+import { panelClass } from "../components/parts"
 import { STATE_EDGE_MARK, type StateEdge } from "@shinaps/devview-schema"
 import ELK, { type ElkNode } from "elkjs/lib/elk.bundled.js"
 import { aimOptions, wireCost, type Aim } from "../lib/fit"
@@ -365,7 +366,7 @@ export function StateDiagram({ edges, corner }: { edges: StateEdge[]; corner?: R
   // キーボードで状態を選べるのは大きく見る画面だけ(本文の縮図は、押すと大きく見る画面を開く1つのボタンとして選ぶ)
   const thumb = useZoomFrameHeight() === null
   const lit = (e: { from: string; to: string }) => on === null || e.from === on || e.to === on
-  if (!laid) return <div ref={ref} data-capture-busy className="h-40 rounded-xl border border-line bg-panel" />
+  if (!laid) return <div ref={ref} data-capture-busy className={cn(panelClass, "h-40")} />
   return (
     <div ref={ref}>
       <ZoomPane width={laid.width} height={laid.height} label="状態遷移図" alts={alts} cost={cost} wide={wide} hold={hold} onMove={onMove} onSettle={onSettle} corner={corner}>

@@ -1,10 +1,11 @@
+import { panelClass } from "../../components/parts"
 import type { Figure } from "@shinaps/devview-schema"
 import { useRef } from "react"
 import { FIGURE_BAR, FigureBar } from "@/components/PartTools"
 import { useOverlayHeight } from "@/lib/overlay"
 import { cn } from "@/lib/utils"
 import { cssWidth, FONT, rem, useFontsVersion } from "../../lib/measure"
-import { color, FRAME, hits, LINE, linesWidth, useWidth, wrapLabel, type Box } from "./common"
+import { color, hits, LINE, linesWidth, useWidth, wrapLabel, type Box } from "./common"
 
 type Q = Extract<Figure, { kind: "quadrant" }>
 type Corner = "tl" | "tr" | "bl" | "br"
@@ -235,7 +236,7 @@ export function Quadrant({ f }: { f: Q }) {
   )
 
   return (
-    <figure data-figure="quadrant" className={cn(FRAME, "mx-auto p-4")} style={fitW === null ? undefined : { maxWidth: fitW + FRAME_PAD }}>
+    <figure data-figure="quadrant" className={cn(panelClass, "mx-auto p-4")} style={fitW === null ? undefined : { maxWidth: fitW + FRAME_PAD }}>
       <FigureBar className={FIGURE_BAR} />
       <div ref={ref}>
         <svg width={W} height={H} role="img" aria-label={`${f.y.name}と${f.x.name}の象限図。${spoken}`} className="block">

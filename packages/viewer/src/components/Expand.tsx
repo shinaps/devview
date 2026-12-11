@@ -121,6 +121,10 @@ function Body({ label, part, className, children }: { label: string; part?: () =
   useLayoutEffect(() => {
     const el = box.current
     if (!el) return
+    // 開いた直後に中身を描けるよう、最初の高さはすぐ測る(ResizeObserver の最初の知らせは描いた後に来るので、待つと空の画面が1回出る)。
+    // 知らせの contentRect と同じく、余白を除いた中身の高さにする(違う値で始めると、図が2回組み直される)
+    const s = getComputedStyle(el)
+    setH(Math.round(el.clientHeight - parseFloat(s.paddingTop) - parseFloat(s.paddingBottom)))
     const ro = new ResizeObserver(([e]) => setH(Math.round(e.contentRect.height)))
     ro.observe(el)
     return () => ro.disconnect()

@@ -10,8 +10,6 @@ import type { Spec } from "@shinaps/devview-schema"
 interface DataStore extends Loaded {
   live: boolean
   openSpec: (id: string) => void
-  /** 直前の更新で変わった要素のID(強調表示用) */
-  changed: Set<string>
 }
 
 /**
@@ -54,6 +52,12 @@ export function goImpactAt(e: MouseEvent<HTMLElement>) {
 }
 
 const DataCtx = createContext<DataStore | null>(null)
+/**
+ * 直前の更新で変わった要素の ID(構成図の強調表示用)。スペックの中身とは別の文脈にする: 保存の直後と4秒後に変わるので、
+ * 中身と同じ文脈に入れると、読むだけの部品やその場の構成図(ScopedSpec)まで描き直され、図の配置がやり直される
+ */
+const NO_CHANGE: ReadonlySet<string> = new Set()
+const ChangedCtx = createContext<ReadonlySet<string>>(NO_CHANGE)
 const UICtx = createContext<UIStore | null>(null)
 
 export function SpecProvider({ initial, children }: { initial: Loaded; children: ReactNode }) {
@@ -140,11 +144,13 @@ export function SpecProvider({ initial, children }: { initial: Loaded; children:
     }
   }, [data.currentId, data.specs.length])
 
-  const value = useMemo<DataStore>(() => ({ ...data, live, openSpec, changed }), [data, live, openSpec, changed])
+  const value = useMemo<DataStore>(() => ({ ...data, live, openSpec }), [data, live, openSpec])
   return (
     <DataCtx.Provider value={value}>
-      {/* 構成図の寄せ先はスペックごとのもの。スペックを切り替えたら作り直し、前のスペックの要素IDを引きずらない */}
-      <UIProvider key={data.currentId}>{children}</UIProvider>
+      <ChangedCtx.Provider value={changed}>
+        {/* 構成図の寄せ先はスペックごとのもの。スペックを切り替えたら作り直し、前のスペックの要素IDを引きずらない */}
+        <UIProvider key={data.currentId}>{children}</UIProvider>
+      </ChangedCtx.Provider>
     </DataCtx.Provider>
   )
 }
@@ -221,9 +227,19 @@ function UIProvider({ children }: { children: ReactNode }) {
  */
 export function ScopedSpec({ spec, children }: { spec: Spec; children: ReactNode }) {
   const outer = useSpecData()
-  const value = useMemo(() => ({ ...outer, model: buildModel(spec), changed: new Set<string>() }), [outer, spec])
-  return <DataCtx.Provider value={value}>{children}</DataCtx.Provider>
+  // 組み立てた中身は spec だけから決める(外の文脈が接続の切り替えなどで変わっても、新しい中身を作らない。作ると図の配置がやり直される)
+  const model = useMemo(() => buildModel(spec), [spec])
+  const value = useMemo(() => ({ ...outer, model }), [outer, model])
+  // 差し替えた図は文書のデータとは別の1枚なので、保存で変わった要素の強調は付けない
+  return (
+    <DataCtx.Provider value={value}>
+      <ChangedCtx.Provider value={NO_CHANGE}>{children}</ChangedCtx.Provider>
+    </DataCtx.Provider>
+  )
 }
+
+/** 直前の更新で変わった要素の ID(ChangedCtx) */
+export const useChanged = () => useContext(ChangedCtx)
 
 /** スペックの中身だけを使うときはこちら(移動で描き直さない) */
 export function useSpecData() {

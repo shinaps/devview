@@ -309,17 +309,18 @@ function StoreIcon({ store }: { store: string }) {
 }
 
 /**
- * 一覧(```devview data)で、どのテーブルも同じ部品から使われるときの、その部品の並び(「api,worker」)。
+ * 一覧(```devview data)で、どのテーブルも同じ部品から使われるときの、その部品の並び(["api", "worker"])。
  * そのときは一覧の頭に1回だけ出し、カードごとには繰り返さない(15枚に同じ「API」のチップが並ぶと、違いのない情報で一覧が長くなる)
  */
-export const SharedAccess = createContext<string | null>(null)
+export const SharedAccess = createContext<readonly string[] | null>(null)
 
-/** 並べるテーブルがどれも同じ部品から使われるなら、その部品の並び。違うか、1つだけなら null */
-export function sharedAccess(tables: Table[]): string | null {
-  const keys = new Set(tables.map((t) => t.accessedBy.join(",")))
-  const [key] = keys
-  return tables.length > 1 && keys.size === 1 && key ? key : null
+/** 並べるテーブルがどれも同じ部品から(同じ順で)使われるなら、その部品の並び。違うか、1つだけなら null */
+export function sharedAccess(tables: Table[]): readonly string[] | null {
+  const [first, ...rest] = tables
+  if (!first?.accessedBy.length || !rest.length) return null
+  return rest.every((t) => sameList(t.accessedBy, first.accessedBy)) ? first.accessedBy : null
 }
+const sameList = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((x, i) => x === b[i])
 
 /** テーブル1つのカード(列の木と、使う部品)。データのビューと文書の埋め込みで使う */
 export function TableCard({ t }: { t: Table }) {
@@ -428,7 +429,7 @@ export function TableCard({ t }: { t: Table }) {
           }}
         />
       </FieldTable>
-      {t.accessedBy.length > 0 && t.accessedBy.join(",") !== shared && (
+      {t.accessedBy.length > 0 && !(shared && sameList(t.accessedBy, shared)) && (
         <CardFoot>
           {/* 帯の頭に何のチップかを書く(部品の名前だけ並ぶと、何の部品か読めない) */}
           <div data-accessed-by className={cn(chipsClass, "items-center")}>

@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { OrientToggle, useOrientChoice } from "@/components/Expand"
 import { OrientCtx, OverlayCtx } from "@/lib/overlay"
-import { InLayer, useLayer } from "@/lib/share"
+import { InLayer, useLayer } from "@/lib/layers"
 import { cn } from "@/lib/utils"
 import { useSpecData } from "../lib/store"
 
@@ -78,7 +78,7 @@ export function ViewHost({ body }: { body: (v: View) => ReactNode }) {
     return () => removeEventListener(VIEW_EVENT, on)
   }, [spec])
   const view = at ? spec.views.find((v) => v.id === at.id) : undefined
-  // 開いている間は、裏の手順図の再生を止める(lib/share)。中に描いた手順図(図の ids に手順図を並べたとき)は止めない
+  // 開いている間は、裏の手順図の再生を止める(lib/layers)。中に描いた手順図(図の ids に手順図を並べたとき)は止めない
   const [owner] = useState(() => ({}))
   useLayer(!!view, owner)
   const i = at ? at.seq.indexOf(at.id) : -1
@@ -151,6 +151,10 @@ function Body({ children }: { children: ReactNode }) {
   useLayoutEffect(() => {
     const el = box.current
     if (!el) return
+    // 開いた直後に中身を描けるよう、最初の高さはすぐ測る(ResizeObserver の最初の知らせは描いた後に来るので、待つと空の画面が1回出る)。
+    // 知らせの contentRect と同じく、余白を除いた中身の高さにする(違う値で始めると、図が2回組み直される)
+    const s = getComputedStyle(el)
+    setH(Math.round(el.clientHeight - parseFloat(s.paddingTop) - parseFloat(s.paddingBottom)))
     const ro = new ResizeObserver(([e]) => setH(Math.round(e.contentRect.height)))
     ro.observe(el)
     return () => ro.disconnect()

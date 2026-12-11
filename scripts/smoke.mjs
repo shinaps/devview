@@ -1502,13 +1502,23 @@ const checkWidth = async ([width, zoom]) => {
         const b = e.closest("[data-block]")
         return { name: b?.dataset.block ?? (e.dataset.alert !== undefined ? "囲み" : "表"), l: r.left, r: r.right }
       })
-    return { parts, vw: innerWidth, col: { l: col.left, r: col.right, w: col.width }, toc: toc && { l: toc.left, r: toc.right }, paras: paras.map((r) => r.left) }
+    const grid = document.querySelector("[data-doc-grid]")
+    const gs = getComputedStyle(grid)
+    const g = box(grid)
+    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize)
+    return { parts, vw: innerWidth, rem, gap: parseFloat(gs.columnGap), area: { l: g.left + parseFloat(gs.paddingLeft), r: g.right - parseFloat(gs.paddingRight) }, col: { l: col.left, r: col.right, w: col.width }, toc: toc && { l: toc.left, r: toc.right }, paras: paras.map((r) => r.left) }
   })
   const m = await measure()
   const center = (m.col.l + m.col.r) / 2
   if (m.toc) {
     if (m.vw - m.toc.r > 64) failures.push(`${tag} 目次が画面の右端にない(右に ${Math.round(m.vw - m.toc.r)}px 空いている)`)
-    if (Math.abs(center - m.vw / 2) > 2) failures.push(`${tag} 本文の列が画面の中央にない(中心が ${Math.round(center - m.vw / 2)}px ずれている)`)
+    // 本文の列は、目次の左に残った場所(左の余白から、目次との間を除いた所まで)の中央にある。左にも目次の幅を空けて画面の中央に置くと、
+    // 1100〜1400px の窓で列が細くなる。既定の幅(52rem)は、残った場所に入るなら細くしない
+    const left = m.col.l - m.area.l
+    const right = m.toc.l - m.gap - m.col.r
+    if (Math.abs(left - right) > 2) failures.push(`${tag} 本文の列が目次の左に残った場所の中央にない(左 ${Math.round(left)}px・目次の側 ${Math.round(right)}px)`)
+    const room = m.toc.l - m.gap - m.area.l
+    if (m.col.w < Math.min(52 * m.rem, room) - 1) failures.push(`${tag} 本文の列が既定の幅より細い(${Math.round(m.col.w)}px・既定 ${52 * m.rem}px・残った場所 ${Math.round(room)}px)`)
     if (m.col.r > m.toc.l) failures.push(`${tag} 本文の列が目次に重なる`)
   }
   // 文も部品も、左右の端が列の端に揃う(列を広げきって目次を畳んだときも見る)
@@ -1584,7 +1594,7 @@ const checkWidth = async ([width, zoom]) => {
     if (marked.join(" ") !== "keys") failures.push(`${tag} ER図の変更前後で、変わった語だけが強調されていない(${marked.join(" ") || "なし"})`)
   }
   // 列を目次の横に入らない幅まで広げると目次を畳み、本文は画面の幅近く(左右の余白だけ残す)まで広がる。狭めると目次が戻り、ダブルクリックでも戻る。
-  // 広げた幅は保存され、開き直しても目次は畳まれたまま。既定の幅が目次の横に入らない幅(1280)で見る(広げていなければ目次は出たまま)。
+  // 広げた幅は保存され、開き直しても目次は畳まれたまま。目次を出す幅のうち狭い 1280 で見る(広げていなければ目次は出たまま)。
   // 保存した幅は確かめの前後で消す(ほかの確かめに残さない)
   if (width === 1280 && zoom === 1) {
     const forget = () => page.evaluate(() => localStorage.removeItem("devview:column"))
@@ -2611,7 +2621,7 @@ const checkServe = async () => {
     ['main [data-block="compare"] [data-side]', "比較"],
     ['main [data-block="chart"] svg path', "グラフ"],
     ['main [data-block="trace"] [data-span]', "トレース"],
-    ['main td [aria-label="あり"]', "表の記号"],
+    ['main td [data-cell-mark="あり"]', "表の記号"],
   ])
     if (!(await page.locator(sel).count())) failures.push(`[serve] 文書だけのスペックで${what}が描かれない`)
   // 画像: 文書の下のフォルダの画像を埋め込んで描き、画像だけを保存し直しても読み直す
@@ -2627,6 +2637,34 @@ const checkServe = async () => {
     execFileSync("node", [join(root, "packages/cli/bin/devview.js"), "check", join(live, "ops.md")], { stdio: "ignore" })
   } catch {
     failures.push("[serve] 文書だけのスペックが check を通らない")
+  }
+  // その場で書いた構成図(ScopedSpec)は、図の中身が変わらない限り配置をやり直さない。保存の4秒後に「変わった要素」の強調が消えても、
+  // 接続の印が変わっても、大きく見る画面で拡大した見え方はそのまま残る(配置をやり直すと最初の見え方に戻り、見ていた所を見失う)
+  {
+    const inline = readFileSync(join(root, "catalog/parts.md"), "utf8").match(/```devview\n(\{\n  "zones"[\s\S]*?\n\})\n```/)[1]
+    const scoped = (more = "") => put("scoped.md", `# その場の図の配置\n\n\`\`\`devview\n${inline}\n\`\`\`\n${more}`)
+    scoped()
+    await until(async () => (await fetch(`http://127.0.0.1:${port}/api/specs`).then((r) => r.text())).includes("scoped"), 5000)
+    await page.goto(`http://127.0.0.1:${port}/?doc=scoped`)
+    const arch = page.locator('main [data-block="arch"]').first()
+    await arch.locator(".react-flow__node-comp").first().waitFor({ timeout: 10000 }).catch(() => {})
+    await arch.locator("[data-expand]").first().click({ timeout: 3000 }).catch(() => {})
+    const ov = page.locator("[data-overlay]")
+    await ov.locator(".react-flow__node-comp").first().waitFor({ timeout: 5000 }).catch(() => {})
+    const view = () => ov.locator(".react-flow__viewport").first().evaluate((v) => v.style.transform).catch(() => "")
+    // 保存して読み直し(ここは中身が変わるので組み直してよい)、組み直しが止まってから拡大する
+    await check("その場の構成図のある文書を保存し直す", undefined, () => scoped("\n本文を足した。\n"))
+    const saved = Date.now()
+    await still(view, 3000)
+    for (let i = 0; i < 2; i++) await ov.locator('[data-zoom-band] [aria-label="拡大"]').first().click({ timeout: 2000 }).catch(() => {})
+    await still(view, 2000)
+    const zoomed = await view()
+    // 強調が消えるのは保存の4秒後。そこを越えるまで見る
+    await new Promise((r) => setTimeout(r, Math.max(0, saved + 4600 - Date.now())))
+    await still(view, 2000)
+    const after = await view()
+    if (!zoomed) failures.push("[serve] その場の構成図を大きく見る画面で開けない(配置のやり直しを確かめられない)")
+    else if (after !== zoomed) failures.push(`[serve] 保存の後の強調が消えたとき、その場の構成図の配置がやり直され、拡大した見え方が戻る(${zoomed} → ${after})`)
   }
   await ctx.close()
   proc.kill()
@@ -3792,9 +3830,9 @@ const checkLayout = async (shared) => {
     }
     for (const th of document.querySelectorAll("main article [data-table] thead, main article [data-table] th")) if (!clear(getComputedStyle(th).backgroundColor)) { out.push("表の見出しの行が塗られている"); break }
     const matrix = [...document.querySelectorAll("main article [data-table]")].find((t) => t.textContent.includes("閲覧者"))
-    const mark = matrix && [...matrix.querySelectorAll("td")].find((td) => td.textContent.trim() === "✓")
+    const mark = matrix && [...matrix.querySelectorAll("td")].find((td) => td.querySelector("[data-cell-mark]")?.textContent.trim() === "✓")
     if (!mark) out.push("○×表が見つからない")
-    else if (getComputedStyle(mark.firstElementChild ?? mark).color === green || getComputedStyle(mark).textAlign !== "center") out.push("○×表の ✓ が緑か、記号の列が中央にそろわない")
+    else if (getComputedStyle(mark.querySelector("[data-cell-mark]")).color === green || getComputedStyle(mark).textAlign !== "center") out.push("○×表の ✓ が緑か、記号の列が中央にそろわない")
     return out
   })
   failures.push(...plainness.map((f) => `[layout] ${f}`))
@@ -5910,9 +5948,15 @@ const checkText = async (file, [width, zoom]) => {
       counts.tableFit++
       if (scroller.scrollWidth > scroller.clientWidth + 0.5) bad.push(`表(列「${scroller.querySelector("th")?.textContent}」から始まる)が本文の列から ${Math.round(scroller.scrollWidth - scroller.clientWidth)}px はみ出す`)
       for (const cell of scroller.querySelectorAll("th, td")) {
-        const range = document.createRange()
-        range.selectNodeContents(cell)
-        const right = Math.max(...[...range.getClientRects()].map((r) => r.right))
+        // 読み上げだけの文字(sr-only)は見えないので除く(1px の箱からはみ出して並ぶ文字の位置は、見える中身のはみ出しではない)
+        const rects = []
+        for (const w = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT); w.nextNode(); ) {
+          if (w.currentNode.parentElement.closest(".sr-only")) continue
+          const range = document.createRange()
+          range.selectNodeContents(w.currentNode)
+          rects.push(...range.getClientRects())
+        }
+        const right = Math.max(...rects.map((r) => r.right))
         if (right > box(cell).right + 0.5) bad.push(`表のセル「${cell.textContent.trim().slice(0, 20)}」の中身がセルの右から ${Math.round(right - box(cell).right)}px はみ出す`)
       }
     }
@@ -6457,8 +6501,10 @@ const checkLanes = async (width, shared) => {
             if (chip) break
           }
         }
-        const lines = [...new Set(tops.map((x) => x.top))]
-        if (lines.length > 1 && tops.filter((x) => x.top === lines.at(-1)).length === 1) bad.push(`ジャーニーの行動「${st.textContent.trim().slice(0, 20)}」の最後の行に1字だけ残る`)
+        // 行は上端の近さでまとめる(チップの中の字は小さく、ベースラインに揃うので、同じ行でも上端が数 px 下がる)
+        const lines = []
+        for (const t of [...new Set(tops.map((x) => x.top))].sort((a, b) => a - b)) if (!lines.length || t - lines.at(-1) > 8) lines.push(t)
+        if (lines.length > 1 && tops.filter((x) => x.top >= lines.at(-1)).length === 1) bad.push(`ジャーニーの行動「${st.textContent.trim().slice(0, 20)}」の最後の行に1字だけ残る`)
       }
     }
     for (const fig of figs("gitgraph")) {
@@ -6830,6 +6876,24 @@ const checkWaterfall = async (scheme, shared) => {
   }
 }
 
+/**
+ * 注釈付きの画像の吹き出しの形が、文の箱と同じ大きさか(文書のすべての注釈付きの画像で見る)。開いた直後の幅でも、幅を変えた後でも見る
+ *(文字の形を読み終える前の大きさで形を描いたまま残ると、形だけが文より大きい)。口は出す向き(data-side)にだけ伸びるので、その向きと直交する辺の長さは箱と同じ
+ */
+const bubbleShapeFaults = (page) =>
+  page.evaluate(() => {
+    const out = []
+    for (const [k, b] of [...document.querySelectorAll('main [data-shot] [data-shot-box="bubbles"]')].entries())
+      for (const n of b.querySelectorAll("[data-shot-note]")) {
+        const r = n.getBoundingClientRect()
+        const shape = n.querySelector("[data-shot-shape] path")?.getBoundingClientRect()
+        const across = n.dataset.side === "left" || n.dataset.side === "right" ? ["height", "top", "bottom"] : ["width", "left", "right"]
+        if (!shape || shape.left > r.left + 1 || shape.right < r.right - 1 || shape.top > r.top + 1 || shape.bottom < r.bottom - 1 || across.some((p) => Math.abs(shape[p] - r[p]) > 1))
+          out.push(`${k + 1} 枚目の画像の注釈 ${n.dataset.shotNote} の吹き出しの形が文の箱と合わない(形 ${Math.round(shape?.width)}×${Math.round(shape?.height)}・箱 ${Math.round(r.width)}×${Math.round(r.height)}・向き ${n.dataset.side})`)
+      }
+    return out
+  })
+
 const checkWriter = async (shared) => {
   const ctx = shared ? null : await browser.newContext({ viewport: { width: 1280, height: 900 }, reducedMotion: "reduce" })
   const page = shared ?? (await ctx.newPage())
@@ -6880,9 +6944,9 @@ const checkWriter = async (shared) => {
         return marks === notes.length && items === notes.length ? "" : `注釈を一覧にしたのに、番号(${marks})か一覧(${items})の数が注釈(${notes.length})と合わない`
       }
       if (f.dataset.shotBox !== "bubbles") return "注釈の吹き出しが置かれない"
+      const out = []
       const rs = notes.map((n) => n.getBoundingClientRect())
       const hit = (a, b, pad = 0) => a.left < b.right + pad && b.left < a.right + pad && a.top < b.bottom + pad && b.top < a.bottom + pad
-      const out = []
       rs.forEach((r, i) => {
         if (r.left < box.left - 0.5 || r.right > box.right + 0.5 || r.top < box.top - 0.5 || r.bottom > box.bottom + 0.5) out.push(`注釈 ${i + 1} の吹き出しが図の外に出る`)
         const text = notes[i].querySelector("[data-shot-text]")?.getBoundingClientRect()
@@ -6892,19 +6956,25 @@ const checkWriter = async (shared) => {
         // 口の先(吹き出しの外へ尖った端)が、指す所の範囲の枠か点に届く
         const tail = notes[i].querySelector("svg")?.getBoundingClientRect()
         if (!tail) out.push(`注釈 ${i + 1} の吹き出しに口がない`)
+
       })
       return out.slice(0, 3).join(" / ")
     })
   {
     const bad = await shotFaults()
     if (bad) fail(bad)
+    // 幅を変えて、吹き出しの折り返しが変わっても同じ性質を保つ(既定の幅の列・広い列・目次を畳む幅・狭い幅)
     const vp = page.viewportSize()
-    await page.setViewportSize({ width: 420, height: vp.height })
-    await settled(page, 300)
-    const narrow = await shotFaults()
-    if (narrow) fail(`狭い幅で: ${narrow}`)
+    const box = () => page.evaluate(() => [...document.querySelectorAll("main [data-shot] [data-shot-note], main [data-shot] [data-shot-shape] path")].map((e) => JSON.stringify(e.getBoundingClientRect())).join())
+    for (const width of [1440, 1000, 860, 420]) {
+      await page.setViewportSize({ width, height: vp.height })
+      await still(box, 2000)
+      const at = await shotFaults()
+      if (at) fail(`幅 ${width}px で: ${at}`)
+      for (const m of await bubbleShapeFaults(page)) fail(`幅 ${width}px で: ${m}`)
+    }
     await page.setViewportSize(vp)
-    await settled(page, 300)
+    await still(box, 2000)
   }
 
   const r = await page.evaluate(() => {
@@ -6949,8 +7019,8 @@ const checkWriter = async (shared) => {
       })(),
       // 表の「—」(当てはまらない)は、「✗」(なし)と違う色
       marks: (() => {
-        const color = (t) => { const e = [...art.querySelectorAll("td span[aria-label]")].find((x) => x.textContent === t); return e ? getComputedStyle(e).color : "" }
-        return { na: color("—"), no: color("✗"), label: [...art.querySelectorAll("td span[aria-label]")].find((x) => x.textContent === "—")?.getAttribute("aria-label") ?? "" }
+        const color = (t) => { const e = [...art.querySelectorAll("td [data-cell-mark]")].find((x) => x.textContent === t); return e ? getComputedStyle(e).color : "" }
+        return { na: color("—"), no: color("✗"), label: [...art.querySelectorAll("td [data-cell-mark]")].find((x) => x.textContent === "—")?.getAttribute("data-cell-mark") ?? "" }
       })(),
     }
   })
@@ -7238,7 +7308,7 @@ const checkMetrics = async (shared) => {
     const tone = (v) => ((probe.style.color = `var(${v})`), getComputedStyle(probe).color)
     const ink = tone("--color-ink")
     probe.remove()
-    return { ink, colors: [...new Set([...document.querySelectorAll('main article td [aria-label="一部"]')].map((e) => getComputedStyle(e).color))] }
+    return { ink, colors: [...new Set([...document.querySelectorAll('main article td [data-cell-mark="一部"]')].map((e) => getComputedStyle(e).color))] }
   })
   if (!partial.colors.length) fail("部品カタログの ○×表に △ のセルがない")
   else if (partial.colors.some((c) => c !== partial.ink)) fail(`○×表の △ が墨でない(${partial.colors.join(" / ")})`)
@@ -7786,12 +7856,145 @@ const checkLandingReview = async (page, fail) => {
 }
 
 /**
+ * 入れ子のブロックと本文の列の操作(小さな文書を書き出して開く)。
+ * - 比較・レビューへの対応の中の文の見出しは目次の項目ではない: 目次の項目と本文の送り先の印(data-heading)が、数・並び・id で1つずつ対応する
+ * - 同じカード・前提は、対応の中に書いても文書の中で1回だけ描く(対応の中で先に描いたカードは、後の節ではチップ)
+ * - 大きく見る画面・添付の図のモーダルは、開いたときから中身がある(空の画面を挟まない)
+ * - 本文の列の取っ手: キーで幅を変え・Enter で既定の幅に戻し、ドラッグが取り消されても終わる(残った幅を保存し、その後の指の動きで幅を変えない)
+ * - 窓の幅が 768px をまたいで変わり、スクロールする箱が <main> とページで入れ替わっても、読んでいた段落を画面の真ん中に留める
+ */
+const checkNested = async () => {
+  const fail = (m) => failures.push(`[入れ子] ${m}`)
+  const src = join(dir, "nested")
+  mkdirSync(src)
+  const paras = Array.from({ length: 60 }, (_, i) => `段落 ${i + 1}。本文の列の幅を変えても、読んでいた段落が画面の真ん中に留まるかを確かめる文です。少し長めに書き、折り返しの行数が幅で変わるようにします。`).join("\n\n")
+  writeFileSync(join(src, "nested.json"), JSON.stringify({ feature: { id: "nested", title: "入れ子" }, decisions: [{ id: "D-1", title: "判断", why: "理由" }], assumptions: ["前提の文"], views: [{ id: "V-1", title: "添付の図", ids: ["D-1"] }] }))
+  writeFileSync(
+    join(src, "nested.md"),
+    `# 入れ子\n\n## 前の節\n\n添付の図は [[V-1]]。\n\n\`\`\`devview assumptions\n\`\`\`\n\n\`\`\`states\n待機 -> 実行中: 始める\n実行中 -> 待機: 止める\n\`\`\`\n\n## 対応の節\n\n` +
+      "````replies\n直した | alice | src/a.ts:1\n> 見出しのある指摘\n### 対応の中の見出し\n答えの文。\n```devview D-1\n```\n```devview assumptions\n```\n````\n\n" +
+      `## 後の節\n\n\`\`\`devview D-1\n\`\`\`\n\n${paras}\n`,
+  )
+  await cli("publish", join(src, "nested.md"), "-o", join(dir, "nested.html"))
+  const ctx = await browser.newContext({ viewport: { width: 1600, height: 900 }, reducedMotion: "reduce" })
+  const page = await ctx.newPage()
+  await page.goto(base + "nested.html")
+  await page.locator("main article [data-reply]").first().waitFor({ timeout: 10000 }).catch(() => fail("レビューへの対応が描かれない"))
+
+  const r = await page.evaluate(() => ({
+    hrefs: [...document.querySelectorAll('nav[aria-label="目次"] a')].map((a) => a.getAttribute("href")),
+    ids: [...document.querySelectorAll("main article [data-heading]")].map((h) => `#${h.id}`),
+    inner: !!document.querySelector("main article [data-reply] h4"),
+    cards: document.querySelectorAll('main article [data-ref="D-1"]').length,
+    // 対応の中で先に描いたカードは、後の節ではチップにする
+    chips: [...document.querySelectorAll("main article [data-drawn-again]")].filter((c) => !c.closest("[data-reply]")).length,
+    assumptions: document.querySelectorAll("main article [data-assumptions]").length,
+  }))
+  if (!r.inner) fail("レビューへの対応の中の見出しが描かれない")
+  if (r.hrefs.join(" ") !== r.ids.join(" ")) fail(`目次の項目と本文の見出しの送り先が1つずつ対応しない(目次: ${r.hrefs.join(" ")} | 本文: ${r.ids.join(" ")})`)
+  if (r.cards !== 1 || !r.chips) fail(`対応の中で描いたカードを後の節にも置くと、もう一度描かれる(カード ${r.cards} 枚・チップの行 ${r.chips})`)
+  if (r.assumptions !== 1) fail(`前提が ${r.assumptions} か所に描かれる(最初の置き場所の1か所だけ)`)
+
+  // 開いた直後の中身: 中身を描く箱が文書に入ったとき、もう中身がある
+  await page.evaluate(() => {
+    window.__empty = []
+    new MutationObserver((recs) => {
+      for (const rec of recs)
+        for (const n of rec.addedNodes) {
+          if (!(n instanceof Element)) continue
+          for (const b of [n, ...n.querySelectorAll("*")]) if (b.matches("[data-overlay-scroll], [data-view-body]")) window.__empty.push(b.childElementCount === 0 ? b.getAttribute("data-overlay-scroll") !== null ? "大きく見る画面" : "添付の図のモーダル" : "")
+        }
+    }).observe(document.body, { childList: true, subtree: true })
+  })
+  for (const [open, what] of [[() => page.locator('main article [data-block="states"] [data-expand]').first().click(), "大きく見る画面"], [() => page.locator("main article [data-view-chip]").first().click(), "添付の図のモーダル"]]) {
+    await open().catch(() => fail(`${what}を開けない`))
+    if (!(await until(async () => (await page.evaluate(() => window.__empty.length)) > 0, 3000))) fail(`${what}が開かない`)
+    await page.keyboard.press("Escape")
+    await until(async () => !(await page.locator("[data-overlay]").count()))
+    const empty = await page.evaluate(() => window.__empty.splice(0).filter(Boolean))
+    if (empty.length) fail(`${empty[0]}が、開いた直後に中身のない画面を1回出す`)
+  }
+
+  // 本文の列の取っ手(キー)
+  const col = () => page.evaluate(() => ({ w: document.querySelector("[data-column]").getBoundingClientRect().width, now: Number(document.querySelector("[data-col-handle=right]").getAttribute("aria-valuenow")), saved: localStorage.getItem("devview:column"), rem: parseFloat(getComputedStyle(document.documentElement).fontSize) }))
+  const handle = page.locator("[data-col-handle=right]")
+  await handle.focus()
+  const focused = await page.evaluate(() => document.activeElement?.getAttribute("data-col-handle"))
+  if (focused !== "right") fail("本文の列の取っ手にキーボードで移れない")
+  else {
+    const c0 = await col()
+    await page.keyboard.press("ArrowRight")
+    await until(async () => (await col()).w > c0.w + 1, 2000)
+    const c1 = await col()
+    if (!(c1.w > c0.w + 1) || c1.now !== c0.now + 2 || Number(c1.saved) !== c1.now) fail(`取っ手で → を押しても本文の列が 2rem 広がらない(${Math.round(c0.w)} → ${Math.round(c1.w)}px・${c0.now} → ${c1.now}・保存 ${c1.saved})`)
+    await page.keyboard.press("Enter")
+    await until(async () => (await col()).now === c0.now, 2000)
+    const c2 = await col()
+    if (Math.abs(c2.w - c0.w) > 1 || c2.now !== c0.now) fail(`取っ手で Enter を押しても既定の幅に戻らない(${Math.round(c2.w)}px・${c2.now})`)
+  }
+
+  // 本文の列の取っ手(ドラッグの取り消し): 取り消されたら、そこで終えて今の幅を保存し、その後の指の動きでは幅を変えない
+  {
+    const b = await handle.boundingBox()
+    const x = b.x + b.width / 2
+    const y = b.y + 200
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    for (let k = 1; k <= 4; k++) await page.mouse.move(x + 15 * k, y)
+    await until(async () => (await col()).w > 0, 500)
+    await handle.evaluate((h) => h.dispatchEvent(new PointerEvent("pointercancel", { bubbles: true, pointerId: 1, pointerType: "mouse" })))
+    const cut = await col()
+    for (let k = 5; k <= 8; k++) await page.mouse.move(x + 15 * k, y)
+    await page.mouse.up()
+    const after = await col()
+    if (Math.abs(after.w - cut.w) > 1) fail(`ドラッグが取り消された後の指の動きで、本文の列の幅が変わる(${Math.round(cut.w)} → ${Math.round(after.w)}px)`)
+    if (!cut.saved || Math.abs(Number(cut.saved) * cut.rem - cut.w) > 2) fail(`ドラッグが取り消されたとき、見えている幅(${Math.round(cut.w)}px)が保存されない(保存 ${cut.saved})`)
+    await handle.focus()
+    await page.keyboard.press("Enter")
+  }
+
+  // 窓の幅を 768px をまたいで変えても、読んでいた段落を真ん中に留める
+  {
+    const centered = () =>
+      page.evaluate(() => {
+        const main = document.querySelector("main")
+        const page = !/(auto|scroll)/.test(getComputedStyle(main).overflowY)
+        const r = page ? { top: 0, height: innerHeight } : main.getBoundingClientRect()
+        const cy = r.top + r.height / 2
+        const p = [...document.querySelectorAll("main article p")].find((p) => {
+          const q = p.getBoundingClientRect()
+          return q.top <= cy && cy < q.bottom
+        })
+        return p?.textContent.match(/段落 \d+/)?.[0] ?? ""
+      })
+    await page.evaluate(() => {
+      const p = [...document.querySelectorAll("main article p")].find((p) => p.textContent.startsWith("段落 30。"))
+      p.scrollIntoView({ block: "center" })
+    })
+    await still(centered, 2000)
+    const before = await centered()
+    const pos = () => page.evaluate(() => [document.querySelector("main").scrollTop, document.scrollingElement.scrollTop])
+    for (const width of [700, 1600]) {
+      await page.setViewportSize({ width, height: 900 })
+      await still(pos, 2000)
+      const now = await centered()
+      if (!before || now !== before) fail(`窓の幅を ${width}px に変えると、真ん中で読んでいた段落(${before || "なし"})が ${now || "なし"} にずれる`)
+    }
+  }
+  await ctx.close()
+}
+
+/**
  * 文書に貼った画像(カタログのスクリーンショットの節): 埋め込んだ data URI で描き、説明が読み上げとキャプションの両方にある
  * (表のセルの画像はキャプションを出さず、説明は読み上げ(alt と押す所の名前)にだけ使う。何の画面かは列の見出しが示す)。
  * 幅と高さは読み込む前から決まり、本文や比較の片側の幅に収め、拡大しない。押すと大きく見る画面で、描く大きさのまま開く
  */
 const checkScreenshot = async (page) => {
   const fail = (m) => failures.push(`[スクリーンショット] ${m}`)
+  // 開いた直後(幅を変える前)の吹き出しの形
+  await page.evaluate(() => document.fonts.ready)
+  await still(() => page.evaluate(() => [...document.querySelectorAll("main [data-shot] [data-shot-shape] path")].map((e) => JSON.stringify(e.getBoundingClientRect())).join()), 2000)
+  for (const m of await bubbleShapeFaults(page)) fail(m)
   const shots = await page.locator("main article [data-image]").evaluateAll((fs) =>
     fs.map((f) => {
       const img = f.querySelector("img")
@@ -7808,13 +8011,44 @@ const checkScreenshot = async (page) => {
     if (!x.w || !x.h) fail(`画像「${x.alt}」に、読み込む前に場所を決める幅と高さがない`)
     if (x.shown > Math.min(x.w, x.room) + 1) fail(`画像「${x.alt}」が原寸(${x.w}px)か置き場所(${Math.round(x.room)}px)より大きく描かれる(${Math.round(x.shown)}px)`)
   }
-  const fig = page.locator("main article [data-image]").first()
-  await fig.scrollIntoViewIfNeeded()
-  await fig.locator("button").first().click()
-  const big = page.locator("[data-overlay] img")
-  if (!(await until(async () => (await big.count()) > 0 && (await big.evaluate((i) => i.naturalWidth > 0)), 5000))) return fail("画像を押しても、大きく見る画面に画像が出ない")
-  const w = await big.evaluate((i) => Math.round(i.getBoundingClientRect().width))
-  if (w !== shots[0].w) fail(`大きく見る画面の画像が、描く大きさ(${shots[0].w}px)で出ない(${w}px)`)
+  // 大きく見る画面(画像と、注釈付きの画像): ほかの図と同じ拡大縮小の枠に入り、開いたときは全体が見える大きさ(描く大きさを超えない)で枠の真ん中にある。
+  // 拡大のボタンで大きくなる。画面の題(読み上げ)は画像の説明
+  for (const [sel, what, w0] of [["main article [data-image]:not([data-cell-image])", "画像", shots[0].w], ["main article [data-shot]", "注釈付きの画像", undefined]]) {
+    const fig = page.locator(sel).first()
+    if (!(await fig.count())) {
+      fail(`${what}が描かれていない(大きく見る画面を確かめられない)`)
+      continue
+    }
+    await fig.scrollIntoViewIfNeeded()
+    const alt = await fig.locator("img").first().getAttribute("alt")
+    await fig.locator("button").first().click()
+    const big = page.locator("[data-overlay] [data-zoom-view] img").first()
+    if (!(await until(async () => (await big.count()) > 0 && (await big.evaluate((i) => i.naturalWidth > 0)), 5000))) {
+      fail(`${what}を押しても、大きく見る画面の拡大縮小の枠に画像が出ない`)
+      await page.keyboard.press("Escape")
+      await until(async () => !(await page.locator("[data-overlay]").count()))
+      continue
+    }
+    const read = () =>
+      page.evaluate(() => {
+        const ov = document.querySelector("[data-overlay]")
+        const f = ov.querySelector("[data-zoom-view]").parentElement.getBoundingClientRect()
+        // 絵の全体(注釈付きの画像は吹き出しを含む)
+        const v = ov.querySelector("[data-zoom-view] > *").getBoundingClientRect()
+        const i = ov.querySelector("[data-zoom-view] img").getBoundingClientRect()
+        return { dx: v.left + v.width / 2 - (f.left + f.width / 2), dy: v.top + v.height / 2 - (f.top + f.height / 2), inside: v.left >= f.left - 1 && v.top >= f.top - 1 && v.right <= f.right + 1 && v.bottom <= f.bottom + 1, w: i.width, title: ov.querySelector("[data-slot=dialog-title]")?.textContent ?? "" }
+      })
+    await still(read, 2000)
+    const at = await read()
+    if (!at.inside || Math.abs(at.dx) > 2 || Math.abs(at.dy) > 2) fail(`${what}の大きく見る画面で、開いたときに全体が枠の真ん中にない(ずれ ${Math.round(at.dx)}, ${Math.round(at.dy)}px・枠に入る ${at.inside})`)
+    if (w0 && at.w > w0 + 1) fail(`${what}の大きく見る画面で、画像が描く大きさ(${w0}px)より大きく引き伸ばされる(${Math.round(at.w)}px)`)
+    if (at.title !== alt) fail(`${what}の大きく見る画面の題が画像の説明でない(${at.title} / ${alt})`)
+    await page.locator('[data-overlay] [data-zoom-band] [aria-label="拡大"]').first().click()
+    const zoomed = await until(async () => (await read()).w > at.w + 1, 2000)
+    if (!zoomed) fail(`${what}の大きく見る画面で、拡大のボタンを押しても画像が大きくならない`)
+    await page.keyboard.press("Escape")
+    await until(async () => !(await page.locator("[data-overlay]").count()))
+  }
 }
 
 // 確かめる組。同時に開くページを JOBS 個までにして、1つのブラウザの中で並べる。
@@ -7868,6 +8102,7 @@ const jobs = [
     await checkArch([f, 1440])
   }]),
   ["views", checkViews],
+  ["入れ子", checkNested],
   ["画像", withClipboard(checkCapture)],
   full(["画像 枠", withClipboard(checkCaptureFrames)]),
   ["画像 CLI", checkImageCli],

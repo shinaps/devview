@@ -21,7 +21,16 @@ export function Markdown({ text, inline: only, doc, headIds }: { text: string; i
   // headIds: doc のときの見出しの id(文書全体で一意になるよう、目次と同じ outline で決めたもの)を、このブロックの見出しの順に
   const ids = useBareIds()
   const o = { doc, ids, heads: headIds }
-  return <>{only ? inline(text, o) : blocks(text.split("\n"), o)}</>
+  // 読んだ段落は文が変わるまで使い回す(描くたびに読み直すと、表の行も毎回新しい配列になり、表の列の幅の採寸(MdTable)がやり直しになる)
+  const paras = useMemo(() => (only ? [] : parse(text.split("\n"))), [text, only])
+  return <>{only ? inline(text, o) : blocks(paras, o)}</>
+}
+
+/** 囲みの中の段落。囲みの中身も、文が変わるまで読んだ段落を使い回す(Markdown と同じ理由) */
+function Paras({ lines, o }: { lines: string[]; o: InlineOpts }) {
+  const text = lines.join("\n")
+  const paras = useMemo(() => parse(text.split("\n")), [text])
+  return <>{blocks(paras, o)}</>
 }
 
 /** 文書の中の要素の ID のうち、データの文から自動でチップにするもの(D-1・I-4 のような「英大文字-数字」の形だけ。部品の ID の api・db などは普通の語と区別できない) */
@@ -100,10 +109,10 @@ const joinLines = (lines: string[]) => lines.reduce((acc, l, i) => (i ? acc + jo
 // IMPORTANT はアイコンも色の地も持たない(描き方は blocks の quote)
 const ALERTS: Record<string, { label: string; icon?: LucideIcon; className?: string }> = {
   NOTE: { label: "メモ", icon: Info, className: "border-line bg-soft" },
-  TIP: { label: "ヒント", icon: Lightbulb, className: "border-[color-mix(in_srgb,var(--color-new)_35%,transparent)] bg-[color-mix(in_srgb,var(--color-new)_7%,transparent)] [&>svg]:text-new" },
+  TIP: { label: "ヒント", icon: Lightbulb, className: "border-new/35 bg-new/7 [&>svg]:text-new" },
   IMPORTANT: { label: "決めてほしいこと" },
-  WARNING: { label: "注意", icon: TriangleAlert, className: "border-[color-mix(in_srgb,var(--color-mod)_40%,transparent)] bg-[color-mix(in_srgb,var(--color-mod)_8%,transparent)] [&>svg]:text-mod" },
-  CAUTION: { label: "危険", icon: CircleAlert, className: "border-[color-mix(in_srgb,var(--color-err)_40%,transparent)] bg-[color-mix(in_srgb,var(--color-err)_7%,transparent)] [&>svg]:text-err" },
+  WARNING: { label: "注意", icon: TriangleAlert, className: "border-mod/40 bg-mod/8 [&>svg]:text-mod" },
+  CAUTION: { label: "危険", icon: CircleAlert, className: "border-err/40 bg-err/7 [&>svg]:text-err" },
 }
 
 /**
@@ -136,9 +145,9 @@ export function Heading({ level, toc, wrapped, children, ...rest }: { level: num
   )
 }
 
-function blocks(lines: string[], o: InlineOpts = {}): ReactNode[] {
+function blocks(paras: Para[], o: InlineOpts = {}): ReactNode[] {
   let head = 0
-  return parse(lines).map((p, i) => {
+  return paras.map((p, i) => {
     switch (p.kind) {
       case "h":
         return (
@@ -208,7 +217,7 @@ function blocks(lines: string[], o: InlineOpts = {}): ReactNode[] {
               ) : (
                 <div key={i} data-alert className="my-4">
                   {mark}
-                  <div className="[&>:first-child]:mt-1 [&>:last-child]:mb-0">{blocks(body, { ids: o.ids })}</div>
+                  <div className="[&>:first-child]:mt-1 [&>:last-child]:mb-0"><Paras lines={body} o={{ ids: o.ids }} /></div>
                 </div>
               )
             }
@@ -218,7 +227,7 @@ function blocks(lines: string[], o: InlineOpts = {}): ReactNode[] {
                 <span data-alert-label className="block text-sm font-semibold">
                   {inline(label, o)}
                 </span>
-                <div className="[&>:first-child]:mt-1 [&>:last-child]:mb-0">{blocks(body, { ids: o.ids })}</div>
+                <div className="[&>:first-child]:mt-1 [&>:last-child]:mb-0"><Paras lines={body} o={{ ids: o.ids }} /></div>
               </div>
             )
           }
@@ -229,7 +238,7 @@ function blocks(lines: string[], o: InlineOpts = {}): ReactNode[] {
               <div>
                 <span data-alert-label className="block text-xs font-semibold">{inline(label, o)}</span>
                 {/* 囲みの中も箇条書き・段落を描く(1段落に詰めると、決めてほしい項目が読み分けられない) */}
-                <div className="[&>:first-child]:mt-1 [&>:last-child]:mb-0">{blocks(body, { ids: o.ids })}</div>
+                <div className="[&>:first-child]:mt-1 [&>:last-child]:mb-0"><Paras lines={body} o={{ ids: o.ids }} /></div>
               </div>
             </div>
           )
@@ -683,9 +692,13 @@ function Cell({ text, o, head }: { text: string; o: InlineOpts; head?: boolean }
   if (Object.hasOwn(TASK_STATUS, text.trim())) return <TaskPill status={text.trim() as TaskStatus} />
   const m = MARKS[text.trim()]
   if (!m) return <>{inline(text, o)}</>
+  // 記号は読み上げで読み方が揺れるので、記号は読ませず、意味の言葉(「あり」など)を見えない文字で添える(role のない span の aria-label は読まれない)
   return (
-    <span aria-label={m[1]} className={`text-base leading-none font-semibold ${m[0]}`}>
-      {text.trim()}
-    </span>
+    <>
+      <span aria-hidden="true" data-cell-mark={m[1]} className={`text-base leading-none font-semibold ${m[0]}`}>
+        {text.trim()}
+      </span>
+      <span className="sr-only">{m[1]}</span>
+    </>
   )
 }
