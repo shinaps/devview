@@ -78,12 +78,13 @@ export function TopBar({ onSearch }: { onSearch: () => void }) {
 }
 
 /**
- * 文書の右に置く目次。押すとその見出しへ送り、スクロールに合わせて、いま読んでいる見出しを光らせる。
+ * 文書の右に置く目次。本文の列を広げきって畳んだ間(folded)は、狭い画面と同じく出さない(display: none なので「目次へ」のリンクも出ない)。
+ * 押すとその見出しへ送り、スクロールに合わせて、いま読んでいる見出しを光らせる。
  * 光らせるのは「本文の箱の上から3割の線を過ぎた最後の見出し」。いちばん下まで読んだときは、画面に入っている最後の見出しにする(短い節が最後にあると、上端まで届かないため)。
  * 目次・リンク・URL の # で見出しへ送ったときは、送った見出しが画面にある間はそれを光らせる(終わりの短い節は上端まで届かず、
  * スクロールの位置からは別の見出しが光る)。読み手が自分でスクロールし始めたら、位置から決める光らせ方に戻す
  */
-export function Toc() {
+export function Toc({ folded }: { folded?: boolean }) {
   const { model } = useSpecData()
   const heads = outline(model)
   const [active, setActive] = useState(0)
@@ -157,7 +158,7 @@ export function Toc() {
   const current = shown.findLast((i) => i <= active) ?? shown[0]
   if (shown.length < 2) return null
   return (
-    <nav ref={nav} aria-label="目次" className="sticky top-9 hidden max-h-[calc(100dvh-7rem)] self-start overflow-y-auto @min-[1100px]/doc:col-start-3 @min-[1100px]/doc:row-start-1 @min-[1100px]/doc:block">
+    <nav ref={nav} aria-label="目次" className={cn("sticky top-9 hidden max-h-[calc(100dvh-7rem)] self-start overflow-y-auto", !folded && "@min-[1100px]/doc:col-start-3 @min-[1100px]/doc:row-start-1 @min-[1100px]/doc:block")}>
       {/* 「目次」の字は置かない(右の列の見出しの並びで目次と分かる。読み上げには nav の名前で伝わる) */}
       <ol>
         {shown.map((i) => heads[i]).map((h, k) => (
