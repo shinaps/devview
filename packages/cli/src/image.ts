@@ -4,11 +4,18 @@ import { dirname, join, resolve } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 
 /**
- * devview image: 文書の図を PNG に書き出す(エージェントが PR に貼る用)。
- * 書き出した HTML を手元の Chrome(playwright-core)で開き、ビューアの「画像で保存」と同じ作り方(window.__devviewCapture)で取り出す。
- * 作り方を CLI 用に別に持たないのは、画面で保存した画像と CLI で書き出した画像を同じにするため
+ * devview image: 文書の図か、ページ全体を画像(WebP)に書き出す(エージェントが PR に貼る用)。
+ * 書き出した HTML を手元の Chrome(playwright-core)で開き、ビューアの「画像で保存」「ページを画像で保存」と同じ作り方(window.__devviewCapture)で取り出す。
+ * 作り方を CLI 用に別に持たないのは、画面で保存した画像と CLI で書き出した画像を同じにするため(WebP への変換もブラウザの中で行うので、CLI に画像の依存を足さない)。
+ * -o に .png を書いたときは PNG にする(貼る先が WebP を受けないとき)
  */
-export type ImageOpts = { target?: string; out?: string; all: boolean; dark: boolean; orient: Orient; log: (s: string) => void; warn: (s: string) => void }
+export type ImageOpts = { target?: string; out?: string; all: boolean; page: boolean; dark: boolean; orient: Orient; log: (s: string) => void; warn: (s: string) => void }
+
+/** ビューアの window.__devviewCapture が返す画像。data は base64、type は作れた形式 */
+type Encoded = { name: string; data: string; type: string; w: number; h: number }
+const extOf = (type: string) => (type === "image/webp" ? ".webp" : ".png")
+/** -o の拡張子が .png なら PNG、ほかは WebP */
+const typeOf = (out?: string) => (out && /\.png$/i.test(out) ? "png" : "webp")
 
 /** 書き出す先のファイルを書く。フォルダを指す・途中にファイルがあるなど書けないときは、直し方を出して false */
 export function writeOut(dest: string, data: string | Buffer, warn: (s: string) => void, ext = ".html"): boolean {
@@ -56,7 +63,7 @@ export const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "../../..")
 /** html: publish で書き出した HTML。doc: ファイル名の頭に付ける文書の id */
 export async function image(html: string, doc: string, o: ImageOpts): Promise<number> {
   // 書き出す先の誤りは、Chrome を開いて描く前に知らせる
-  const dir = o.all ? resolve(o.out ?? `${doc}-images`) : undefined
+  const dir = o.all && !o.page ? resolve(o.out ?? `${doc}-images`) : undefined
   if (dir && existsSync(dir) && !statSync(dir).isDirectory()) {
     o.warn(`書き出す先 ${dir} はファイルです。--all の -o には図を入れるフォルダを指定してください`)
     return 1
@@ -87,36 +94,77 @@ export async function image(html: string, doc: string, o: ImageOpts): Promise<nu
     // ページの中で動かす式は文字列で渡す(CLI の型には DOM がないため)
     await page.waitForFunction(`!!window.__devviewCapture && !document.querySelector("[data-capture-busy], .react-flow.invisible")`, undefined, { timeout: 30000 })
     await page.evaluate(`document.fonts.ready.then(() => new Promise((r) => setTimeout(r, 300)))`)
-    const parts = (await page.evaluate(`window.__devviewCapture.list()`)) as Part[]
+    const type = typeOf(o.out)
+    if (o.page) {
+      // ページ全体。長くて何枚かに分かれたときは、-o の名前に -01・-02… を付けて同じフォルダに並べる
+      const imgs = (await page.evaluate(`window.__devviewCapture.page("${type}")`)) as Encoded[]
+      const first = resolve(o.out ?? `${doc}${extOf(imgs[0].type)}`)
+      const stem = first.replace(/\.(webp|png)$/i, "")
+      let ok = true
+      for (const [k, img] of imgs.entries()) {
+        const dest = imgs.length > 1 ? `${stem}-${String(k + 1).padStart(2, "0")}${extOf(img.type)}` : first
+        if (!writeOut(dest, Buffer.from(img.data, "base64"), o.warn, extOf(img.type))) ok = false
+        else o.log(`${dest} (${img.w}×${img.h})`)
+      }
+      return ok ? 0 : 1
+    }
+    // 図を集める。選んで見る部品(```select)は選んだ項目しか描かないので、一番外の select の項目を1つずつ選び、その項目の中の図も集める
+    //(選んでいない select は最初の項目のまま。どの図も、それを描ける選び方 at と一緒に覚える)
+    const settle = () => page.waitForFunction(`!document.querySelector("[data-capture-busy], .react-flow.invisible")`, undefined, { timeout: 30000 })
+    const choose = async (at?: [number, number], back?: [number, number]) => {
+      if (back) await page.evaluate(`window.__devviewCapture.choose(${back[0]}, 0)`)
+      if (at) await page.evaluate(`window.__devviewCapture.choose(${at[0]}, ${at[1]})`)
+      if (at || back) await settle()
+    }
+    const list = () => page.evaluate(`window.__devviewCapture.list()`) as Promise<Part[]>
+    const used = new Set<string>()
+    const unique = (n: string) => {
+      let name = n
+      for (let k = 2; used.has(name); k++) name = `${n}-${k}`
+      used.add(name)
+      return name
+    }
+    const parts: Found[] = (await list()).map((p, i) => ({ p: { ...p, name: unique(p.name) }, i }))
+    const counts = (await page.evaluate(`window.__devviewCapture.selects()`)) as number[]
+    for (const [sel, n] of counts.entries())
+      for (let item = 1; item < n; item++) {
+        await choose([sel, item])
+        for (const [i, p] of (await list()).entries()) if (p.pick === `${sel}:${item}`) parts.push({ p: { ...p, name: unique(p.name) }, i, at: [sel, item] })
+        if (item === n - 1) await choose(undefined, [sel, 0])
+      }
     if (!parts.length) {
       o.warn("この文書には画像にできる図がありません。")
       return 1
     }
     const picks = o.all
-      ? parts.map((p, i) => ({ p, i }))
+      ? parts
       : (() => {
           const t = o.target!.trim()
-          const i = [(p: Part) => p.ids.includes(t), (p: Part) => p.title === t, (p: Part) => p.heading === t, (p: Part) => p.title.includes(t), (p: Part) => p.heading.includes(t)].map((f) => parts.findIndex(f)).find((x) => x >= 0)
-          return i === undefined ? [] : [{ p: parts[i], i }]
+          const i = [(p: Part) => p.ids.includes(t), (p: Part) => p.title === t, (p: Part) => p.heading === t, (p: Part) => p.item === t, (p: Part) => p.title.includes(t), (p: Part) => p.heading.includes(t), (p: Part) => !!p.item && p.item.includes(t)].map((f) => parts.findIndex((x) => f(x.p))).find((x) => x >= 0)
+          return i === undefined ? [] : [parts[i]]
         })()
     if (!picks.length) {
-      o.warn(`「${o.target}」に当たる図がありません。要素の ID か、図の題か、図の前の見出しの文字を指定してください。画像にできる図:\n${parts.map((p) => `  ${[p.ids.length ? `ID ${p.ids.join(" ")}` : "", p.title ? `題 ${p.title}` : "", !p.ids.length && p.heading ? `見出し ${p.heading}` : ""].filter(Boolean).join("・") || "(ID も題も見出しもない。--all で書き出す)"}  → ${p.name}.png`).join("\n")}`)
+      o.warn(`「${o.target}」に当たる図がありません。要素の ID か、図の題か、図の前の見出しの文字か、選んで見る部品の項目の名前を指定してください。画像にできる図:\n${parts.map(({ p }) => `  ${[p.ids.length ? `ID ${p.ids.join(" ")}` : "", p.title ? `題 ${p.title}` : "", !p.ids.length && p.heading ? `見出し ${p.heading}` : "", p.item ? `項目 ${p.item}` : ""].filter(Boolean).join("・") || "(ID も題も見出しもない。--all で書き出す)"}  → ${p.name}.webp`).join("\n")}`)
       return 1
     }
     // --all は1枚の失敗で止めず、全部を試してから書き出せなかった図をまとめて出す
     const failed: string[] = []
-    for (const { p, i } of picks) {
-      const dest = dir ? join(dir, `${p.name}.png`) : resolve(o.out ?? `${p.name}.png`)
-      const png = await (page.evaluate(`window.__devviewCapture.png(${i}, "${o.orient}")`) as Promise<string>).catch((e: Error) => {
+    let shown: [number, number] | undefined
+    for (const { p, i, at } of picks) {
+      if (at?.join() !== shown?.join()) {
+        await choose(at, shown)
+        shown = at
+      }
+      const img = await (page.evaluate(`window.__devviewCapture.image(${i}, "${o.orient}", "${dir ? "webp" : type}")`) as Promise<Encoded>).catch((e: Error) => {
         o.warn(`${p.name}: ${e.message.split("\n")[0]}`)
         return undefined
       })
-      const buf = png ? Buffer.from(png, "base64") : undefined
-      if (!buf || !writeOut(dest, buf, o.warn, ".png")) {
+      const dest = img && (dir ? join(dir, `${p.name}${extOf(img.type)}`) : resolve(o.out ?? `${p.name}${extOf(img.type)}`))
+      if (!img || !dest || !writeOut(dest, Buffer.from(img.data, "base64"), o.warn, extOf(img.type))) {
         failed.push(p.name)
         continue
       }
-      o.log(`${dest} (${buf.readUInt32BE(16)}×${buf.readUInt32BE(20)})`)
+      o.log(`${dest} (${img.w}×${img.h})`)
     }
     if (failed.length && o.all) o.warn(`書き出せなかった図(${failed.length} / ${picks.length}): ${failed.join(" ")}`)
     return failed.length ? 1 : 0
@@ -125,5 +173,7 @@ export async function image(html: string, doc: string, o: ImageOpts): Promise<nu
   }
 }
 
-/** ビューアの window.__devviewCapture.list() が返す、画像にできる図 */
-type Part = { name: string; ids: string[]; title: string; heading: string; width: number }
+/** ビューアの window.__devviewCapture.list() が返す、画像にできる図。pick は図が入っている一番外の select とその項目("<番号>:<項目>")、外なら "" */
+type Part = { name: string; ids: string[]; title: string; heading: string; item: string; width: number; pick: string }
+/** 集めた図。i は図を描ける選び方(at。なければ最初の項目のまま)での、list() の番号 */
+type Found = { p: Part; i: number; at?: [number, number] }

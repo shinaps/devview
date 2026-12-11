@@ -3,7 +3,7 @@ import { useEffect, useState } from "react"
 import { ButtonGroup } from "@/components/ui/button-group"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import { ToolButton } from "@/components/PartTools"
-import { capturePart, captureParts, download, inFrame, type CaptureOrient } from "@/lib/capture"
+import { capturePart, captureParts, download, extOf, inFrame, SCALE, type CaptureOrient } from "@/lib/capture"
 import { cn } from "@/lib/utils"
 
 type Done = "copy" | "save"
@@ -25,13 +25,12 @@ export function FigureActions({ label, part: partOf, orient, onExpand, className
   // 最後に済んだ操作。結果の知らせはすぐ消えるので、済んだかどうかを後から確かめられるよう残す(smoke が読む)
   const [last, setLast] = useState<Done>()
   const finish = (k: Done) => (setDone(k), setLast(k))
-  const [shown, setShown] = useState<{ url: string; name: string; reason: string }>()
+  const [shown, setShown] = useState<Shown>()
   useEffect(() => {
     if (!done) return
     const t = setTimeout(() => setDone(undefined), DONE_MS)
     return () => clearTimeout(t)
   }, [done])
-  useEffect(() => () => void (shown && URL.revokeObjectURL(shown.url)), [shown])
 
   const target = () => {
     const part = partOf()
@@ -39,8 +38,8 @@ export function FigureActions({ label, part: partOf, orient, onExpand, className
     const name = captureParts().find((p) => p.el === part)?.name ?? "devview"
     return { part, name }
   }
-  const show = (blob: Blob, name: string, reason: string) => setShown({ url: URL.createObjectURL(blob), name, reason })
-  const failed = (e: unknown) => setShown({ url: "", name: "", reason: (e as Error).message || "画像にできませんでした" })
+  const show = (blob: Blob, name: string, reason: string) => setShown(shownOf([{ name, blob }], reason))
+  const failed = (e: unknown) => setShown(failedOf(e))
 
   const copy = () => {
     let t: ReturnType<typeof target>
@@ -49,7 +48,8 @@ export function FigureActions({ label, part: partOf, orient, onExpand, className
     } catch (e) {
       return failed(e)
     }
-    const png = capturePart(t.part, label, { orient })
+    // クリップボードに書ける画像は image/png だけなので、コピーは PNG にする(保存は WebP)
+    const png = capturePart(t.part, label, { orient, type: "png" })
     // ClipboardItem には作りかけの画像(Promise)を渡し、押した処理の中ですぐ書く。描き終わるのを待ってから書くと、Safari では押した操作の扱いが切れて断られる
     let wrote: Promise<void>
     try {
@@ -86,25 +86,46 @@ export function FigureActions({ label, part: partOf, orient, onExpand, className
       <span role="status" className="sr-only">
         {done && DONE_TEXT[done]}
       </span>
-      <Dialog open={!!shown} onOpenChange={(o) => !o && setShown(undefined)}>
-        <DialogContent data-capture-preview className="w-[min(960px,calc(100vw-32px))]">
-          <DialogTitle>{shown?.url ? "画像" : "画像にできませんでした"}</DialogTitle>
-          <DialogDescription>{shown?.reason}</DialogDescription>
-          {shown?.url && (
-            <>
-              {/* 画面に入る大きさで全体を見せる(等倍だと縦横に送らないと全体が見えない)。右クリックで保存・コピーされるのは原寸(等倍の2倍)の画像 */}
-              {/* 画像は等倍の2倍で描いてあるので、小さな部品は等倍(幅の半分)より大きく見せない */}
-              <img src={shown.url} alt={label} data-capture-image className="mx-auto block max-h-[70dvh] max-w-full rounded-lg border border-line object-contain" onLoad={(e) => (e.currentTarget.style.width = `${e.currentTarget.naturalWidth / 2}px`)} />
-              {/* 埋め込みの枠の中では、保存のリンク(download)が止められて押しても何も起きないので出さない(案内の文で右クリックを勧める) */}
-              {!inFrame() && (
-                <a href={shown.url} download={`${shown.name}.png`} className="self-end text-sm font-medium text-primary underline underline-offset-4">
-                  {shown.name}.png を保存
-                </a>
-              )}
-            </>
-          )}
-        </DialogContent>
-      </Dialog>
+      <ImageDialog shown={shown} label={label} onClose={() => setShown(undefined)} />
     </>
+  )
+}
+
+/** 画像のダイアログに出すもの。images が空なら失敗(reason が理由) */
+export type Shown = { images: { url: string; file: string }[]; reason: string }
+export const shownOf = (images: { name: string; blob: Blob }[], reason: string): Shown => ({ images: images.map((i) => ({ url: URL.createObjectURL(i.blob), file: `${i.name}.${extOf(i.blob)}` })), reason })
+export const failedOf = (e: unknown): Shown => ({ images: [], reason: (e as Error).message || "画像にできませんでした" })
+
+/**
+ * 作った画像を出すダイアログ(コピー・保存が断られたとき、埋め込みの枠の中で保存するとき)と、画像にできなかったときの知らせ。
+ * 画像は右クリックでコピー・保存できる。ページ全体が何枚かに分かれたときは、上から順に並べる
+ */
+export function ImageDialog({ shown, label, onClose }: { shown?: Shown; label: string; onClose: () => void }) {
+  useEffect(() => () => shown?.images.forEach((i) => URL.revokeObjectURL(i.url)), [shown])
+  const many = (shown?.images.length ?? 0) > 1
+  return (
+    <Dialog open={!!shown} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent data-capture-preview className="w-[min(960px,calc(100vw-32px))]">
+        <DialogTitle>{shown?.images.length ? "画像" : "画像にできませんでした"}</DialogTitle>
+        <DialogDescription>{shown?.reason}</DialogDescription>
+        {!!shown?.images.length && (
+          <div className={cn("flex flex-col gap-3", many && "max-h-[70dvh] overflow-y-auto")}>
+            {shown.images.map((i) => (
+              <div key={i.url} className="flex flex-col gap-1.5">
+                {/* 画面に入る大きさで全体を見せる(等倍だと縦横に送らないと全体が見えない)。右クリックで保存・コピーされるのは原寸(等倍の2倍)の画像 */}
+                {/* 画像は等倍の2倍で描いてあるので、小さな部品は等倍(幅の半分)より大きく見せない */}
+                <img src={i.url} alt={label} data-capture-image className={cn("mx-auto block max-w-full rounded-lg border border-line object-contain", !many && "max-h-[70dvh]")} onLoad={(e) => (e.currentTarget.style.width = `${e.currentTarget.naturalWidth / SCALE}px`)} />
+                {/* 埋め込みの枠の中では、保存のリンク(download)が止められて押しても何も起きないので出さない(案内の文で右クリックを勧める) */}
+                {!inFrame() && (
+                  <a href={i.url} download={i.file} className="self-end text-sm font-medium text-primary underline underline-offset-4">
+                    {i.file} を保存
+                  </a>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
   )
 }

@@ -8,6 +8,13 @@ export const OverlayCtx = createContext<number | null>(null)
 export const useOverlayHeight = () => useContext(OverlayCtx)
 
 /**
+ * 写し台(画像のための描き直し。components/CaptureStage)の中なら、画面の高さの代わりに使う高さ(px)。外なら null。
+ * 本文の縮図の高さの上限は画面の高さで変わるので、写しでは決まった高さにする(どの画面で作っても同じ画像になるように。CLI の画面の高さと同じ)
+ */
+export const StagedCtx = createContext<number | null>(null)
+export const STAGE_SCREEN_H = 1000
+
+/**
  * 前後の比較(compare)の片側の中か。片側は本文の半分の幅で、比較の枠の中にあるので、中の部品は描き方を変える
  * (コードはいつも折り返す・指標のカードは枠を付けない。枠の中に枠を重ねない)
  */

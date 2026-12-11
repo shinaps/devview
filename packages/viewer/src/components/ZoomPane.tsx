@@ -7,7 +7,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { chooseFit, landscape, landscapeRead, wideEnough, placeAxis, seenMid, thumbScale, wideAim, type Aim } from "@/lib/fit"
 import { cn } from "@/lib/utils"
 import { FigureBar } from "@/components/PartTools"
-import { ExpandCtx, useOrient, useZoomFrameHeight, ZOOM_BAND } from "@/lib/overlay"
+import { ExpandCtx, StagedCtx, useOrient, useZoomFrameHeight, ZOOM_BAND } from "@/lib/overlay"
 
 /** 図の拡大縮小のボタン(縮小・拡大・全体を表示)。構成図・手順図と、そのほかの図で同じ見た目と並びにする */
 export function ZoomButtons({ onOut, onIn, onFit }: { onOut: () => void; onIn: () => void; onFit: () => void }) {
@@ -109,7 +109,8 @@ export function Thumb({ width, height, pad = 0, label, corner, head, foot, alts 
     addEventListener("resize", resize)
     return () => (ro.disconnect(), removeEventListener("resize", resize))
   }, [])
-  const s = colW ? thumbScale(width + 2 * pad, height + 2 * pad, colW) : 1
+  const staged = useContext(StagedCtx)
+  const s = colW ? thumbScale(width + 2 * pad, height + 2 * pad, colW, 0, staged ?? undefined) : 1
   const go = () => open?.()
   return (
     <div

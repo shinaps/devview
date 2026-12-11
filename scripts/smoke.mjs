@@ -7752,8 +7752,18 @@ const checkBoxDiagrams = async ([width, scheme]) => {
   await ctx.close()
 }
 
-/** PNG の幅と高さ(IHDR) */
-const pngSize = (buf) => ({ w: buf.readUInt32BE(16), h: buf.readUInt32BE(20), png: buf.subarray(1, 4).toString() === "PNG" })
+/** 画像のファイルの形式(png・webp)と幅・高さ。PNG は IHDR、WebP は VP8X・VP8・VP8L の頭から読む */
+const imgSize = (buf) => {
+  if (buf.subarray(1, 4).toString() === "PNG") return { type: "png", w: buf.readUInt32BE(16), h: buf.readUInt32BE(20) }
+  if (buf.subarray(0, 4).toString() !== "RIFF" || buf.subarray(8, 12).toString() !== "WEBP") return { type: "?", w: 0, h: 0 }
+  const chunk = buf.subarray(12, 16).toString()
+  if (chunk === "VP8X") return { type: "webp", w: 1 + buf.readUIntLE(24, 3), h: 1 + buf.readUIntLE(27, 3) }
+  if (chunk === "VP8 ") return { type: "webp", w: buf.readUInt16LE(26) & 0x3fff, h: buf.readUInt16LE(28) & 0x3fff }
+  const b = buf.readUInt32LE(21)
+  return { type: "webp", w: (b & 0x3fff) + 1, h: ((b >> 14) & 0x3fff) + 1 }
+}
+/** 本文の既定の列の幅(52rem)に左右の余白(24px ずつ)を足した、画像の幅の下限(CSS の px) */
+const CAPTURE_MIN = 52 * 16 + 48
 
 /**
  * 部品を画像にする(画像をコピー・画像で保存・devview image)。
@@ -7777,7 +7787,7 @@ const checkCapture = async () => {
     await part.hover()
     const [dl] = await Promise.all([page.waitForEvent("download", { timeout: 10000 }), part.locator('[data-capture="save"]').click()])
     const buf = readFileSync(await dl.path())
-    return { name: dl.suggestedFilename(), buf, ...pngSize(buf) }
+    return { name: dl.suggestedFilename(), buf, ...imgSize(buf) }
   }
   const kinds = { arch: 'main [data-block="arch"]', er: 'main [data-block="er"]', states: 'main [data-block="states"]', chart: 'main [data-block="chart"]', gantt: 'main [data-block="gantt"]' }
   for (const [k, sel] of Object.entries(kinds)) {
@@ -7786,7 +7796,7 @@ const checkCapture = async () => {
     const got = await save(part).catch((e) => (fail(`${k}: 画像で保存できない(${e.message.split("\n")[0]})`), null))
     if (!got || !want) continue
     if (process.env.SMOKE_TRACE) console.error(`[画像] ${k}: ${got.name} ${got.w}×${got.h}(本文 ${want.w}×${want.h})`)
-    if (!got.png || !got.name.startsWith("catalog-") || !got.name.endsWith(".png")) fail(`${k}: PNG のファイル(catalog-….png)にならない(${got.name})`)
+    if (got.type !== "webp" || !got.name.startsWith("catalog-") || !got.name.endsWith(".webp")) fail(`${k}: WebP のファイル(catalog-….webp)にならない(${got.name}・${got.type})`)
     if (got.w < 2 * want.w - 4) fail(`${k}: 幅が本文の部品の2倍より狭い(${got.w}px、期待 ${2 * want.w}px 以上)`)
     if (!want.boxed && got.h < 2 * want.h - 4) fail(`${k}: 高さが部品の2倍より低い(${got.h}px、期待 ${2 * want.h}px 以上)`)
     if (k === "arch") {
@@ -7795,11 +7805,13 @@ const checkCapture = async () => {
       // 図の部品にマウスを載せて強調していても、強調のない画像になる(撮ったものと同じ中身)
       const i = await part.evaluate((p) => [...document.querySelectorAll("main article [data-figure-part]")].indexOf(p))
       await part.locator(".react-flow__node-comp").first().hover()
-      const hovered = await page.evaluate((i) => window.__devviewCapture.png(i), i)
-      if (hovered !== got.buf.toString("base64")) fail("構成図の部品にマウスを載せたまま画像にすると、強調(ほかを薄くした見た目)が写る")
-      // 向きを決めると、その向きで描く(縦は本文と同じ縦に流す配置で、横より縦に長い)
-      const down = pngSize(Buffer.from(await page.evaluate((i) => window.__devviewCapture.png(i, "down"), i), "base64"))
-      if (down.h / down.w <= got.h / got.w) fail(`構成図を縦(down)で画像にしても、横長の画像と変わらない(${down.w}×${down.h})`)
+      const hovered = await page.evaluate((i) => window.__devviewCapture.image(i), i)
+      if (hovered.data !== got.buf.toString("base64")) fail("構成図の部品にマウスを載せたまま画像にすると、強調(ほかを薄くした見た目)が写る")
+      // 向きを決めると、その向きで描く(縦は本文と同じ縦に流す配置で、横に流す配置より縦に長い)
+      const [down, right] = await page.evaluate((i) => Promise.all([window.__devviewCapture.image(i, "down"), window.__devviewCapture.image(i, "right")]), i)
+      if (down.h / down.w <= right.h / right.w) fail(`構成図を縦(down)で画像にしても、横(right)の画像と変わらない(縦 ${down.w}×${down.h}・横 ${right.w}×${right.h})`)
+      // 向きを決めないときは、貼った先で縮めて出されても読めるよう、とても横長(横が縦の 2.5 倍より長い)の画像にしない
+      if (got.w / got.h > 2.5) fail(`構成図の画像がとても横長(${got.w}×${got.h})`)
       // 画像をコピー: クリップボードに同じ大きさの PNG が入る
       await part.hover()
       await part.locator('[data-capture="copy"]').click()
@@ -7820,9 +7832,9 @@ const checkCapture = async () => {
     const i = await box.evaluate((p) => [...document.querySelectorAll("main article [data-figure-part]")].indexOf(p))
     await box.scrollIntoViewIfNeeded()
     await page.mouse.move(0, 0)
-    const plain = await page.evaluate((i) => window.__devviewCapture.png(i), i)
+    const plain = (await page.evaluate((i) => window.__devviewCapture.image(i), i)).data
     await box.locator("[data-node]").first().hover()
-    const hovered = await page.evaluate((i) => window.__devviewCapture.png(i), i)
+    const hovered = (await page.evaluate((i) => window.__devviewCapture.image(i), i)).data
     if (hovered !== plain) fail("クラス図の箱にマウスを載せたまま画像にすると、強調(ほかを薄くした見た目)が写る")
     const name = await box.locator('[data-capture="copy"]').getAttribute("aria-label")
     const id = await box.getAttribute("data-part-id")
@@ -7869,21 +7881,204 @@ const checkCaptureFrames = async () => {
     await c.close()
   }
 }
-// CLI: devview image で、要素の ID の図と、--all --dark で全部の図が PNG になる。当たらない図の指定は失敗にする。3つは互いに関係しないので同時に走らせる
+// CLI: devview image で、要素の ID の図(-o に .png を書くと PNG)と、--all --dark で全部の図が WebP になり、--page でページ全体が WebP になる。
+// 当たらない図の指定は失敗にする。互いに関係しないので同時に走らせる
+/** 選んで見る部品(```select)の項目ごとに図がある文書。項目の中の図の書き出しと、ページの画像が今の項目で写ることを確かめる */
+const selectDoc = () => {
+  const d = join(dir, "selectcase")
+  mkdirSync(d, { recursive: true })
+  writeFileSync(join(d, "sel.md"), "## 状態\n\n````select 図\n--- 注文\n```states\n待機 -> 支払い済み: 支払う\n支払い済み -> 発送済み: 送る\n```\n--- 返品\n```states\n受付 -> 返金済み: 返金する\n```\n--- 推移\n```chart\n時刻 | エラー率(%)\n09:00 | 0.2\n09:10 | 3.1\n```\n````\n")
+  writeFileSync(join(d, "sel.json"), JSON.stringify({ feature: { id: "sel", title: "選ぶ図" } }))
+  return join(d, "sel.md")
+}
 const checkImageCli = async () => {
   const fail = (m) => failures.push(`[画像] ${m}`)
   const out = join(dir, "images")
   const md = join(root, "examples/infra-multicloud.md")
-  const [, , bad] = await Promise.all([
+  const sel = selectDoc()
+  const [, , , , , , bad] = await Promise.all([
+    // select の選ばれていない項目の中の図も、--all と項目の名前の指定で書き出せる
+    cli("image", sel, "--all", "-o", join(out, "sel")).catch((e) => fail(`devview image --all(select)が失敗する(${e.message.split("\n")[0]})`)),
+    cli("image", sel, "返品", "-o", join(out, "sel-return.webp")).catch((e) => fail(`devview image で select の選ばれていない項目の図を指定すると失敗する(${e.message.split("\n")[0]})`)),
     cli("image", md, "gcp", "--orient", "right", "-o", join(out, "gcp.png")).catch((e) => fail(`devview image が失敗する(${e.message.split("\n")[0]})`)),
+    cli("image", md, "gcp", "-o", join(out, "gcp.webp")).catch((e) => fail(`devview image(WebP)が失敗する(${e.message.split("\n")[0]})`)),
     cli("image", md, "--all", "--dark", "-o", join(out, "all")).catch((e) => fail(`devview image --all が失敗する(${e.message.split("\n")[0]})`)),
+    cli("image", md, "--page", "-o", join(out, "page.webp")).catch((e) => fail(`devview image --page が失敗する(${e.message.split("\n")[0]})`)),
     cli("image", md, "ない見出し", "-o", join(out, "x.png")).then(() => true, () => false),
   ])
-  const one = existsSync(join(out, "gcp.png")) && pngSize(readFileSync(join(out, "gcp.png")))
-  if (!one?.png || one.w < 1000) fail(`devview image で gcp.png ができない(${JSON.stringify(one)})`)
+  const size = (f) => (existsSync(join(out, f)) ? imgSize(readFileSync(join(out, f))) : null)
+  const one = size("gcp.png")
+  if (one?.type !== "png" || one.w < 1000) fail(`devview image -o gcp.png で PNG ができない(${JSON.stringify(one)})`)
+  const webp = size("gcp.webp")
+  if (webp?.type !== "webp" || webp.w < 1000) fail(`devview image -o gcp.webp で WebP ができない(${JSON.stringify(webp)})`)
   const all = existsSync(join(out, "all")) ? readdirSync(join(out, "all")) : []
-  if (all.length < 2 || !all.every((f) => f.startsWith("infra-multicloud-") && f.endsWith(".png"))) fail(`devview image --all で図ごとの PNG ができない(${all.join(", ")})`)
+  if (all.length < 2 || !all.every((f) => f.startsWith("infra-multicloud-") && f.endsWith(".webp"))) fail(`devview image --all で図ごとの WebP ができない(${all.join(", ")})`)
+  // ページ全体: 本文の既定の列の幅の2倍で、題から終わりまでが1枚に入る(この文書は上限より短い)
+  const page = size("page.webp")
+  if (page?.type !== "webp" || page.w !== 2 * CAPTURE_MIN || page.h < 2000) fail(`devview image --page でページ全体の WebP ができない(${JSON.stringify(page)})`)
   if (bad) fail("devview image に当たらない図を指定しても失敗にならない")
+  const sels = existsSync(join(out, "sel")) ? readdirSync(join(out, "sel")).sort() : []
+  if (sels.join(" ") !== "sel-状態-推移.webp sel-状態-注文.webp sel-状態-返品.webp") fail(`devview image --all で select の項目ごとの図ができない(${sels.join(", ")})`)
+  if (size("sel-return.webp")?.type !== "webp") fail("devview image で select の選ばれていない項目の図(返品)を書き出せない")
+}
+
+/**
+ * 画像の大きさは見ている端末の幅によらない: 幅 375・800・1440 の画面で同じ部品を「画像で保存」すると、どれも同じ大きさで、
+ * 本文の既定の列の幅の2倍以上になる(図は 16:10 の枠に入る配置)。ページ全体の画像も、狭い画面と広い画面で同じ大きさになる
+ */
+const checkCaptureWidths = async () => {
+  const fail = (m) => failures.push(`[画像 幅] ${m}`)
+  const seen = []
+  for (const width of [375, 800, 1440]) {
+    const ctx = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce", acceptDownloads: true })
+    const page = await ctx.newPage()
+    await page.goto(base + "catalog.html")
+    await page.locator("main article").first().waitFor({ timeout: 10000 })
+    await until(() => page.evaluate(() => !!window.__devviewCapture && !document.querySelector("[data-capture-busy], .react-flow.invisible")), 10000)
+    const got = {}
+    for (const k of ["chart", "arch"]) {
+      const part = page.locator(`main [data-block="${k}"]`).first()
+      await part.scrollIntoViewIfNeeded()
+      const [dl] = await Promise.all([page.waitForEvent("download", { timeout: 15000 }), part.locator('[data-capture="save"]').click()]).catch(() => [])
+      const size = dl ? imgSize(readFileSync(await dl.path())) : null
+      if (!size) fail(`${width}px: ${k} を画像で保存できない`)
+      else if (size.w < 2 * CAPTURE_MIN) fail(`${width}px: ${k} の画像の幅 ${size.w}px が、本文の既定の列の幅の2倍(${2 * CAPTURE_MIN}px)より狭い`)
+      got[k] = size && `${size.w}×${size.h}`
+    }
+    seen.push([width, got])
+    await ctx.close()
+  }
+  for (const k of ["chart", "arch"]) {
+    const sizes = new Set(seen.map(([, g]) => g[k]))
+    if (sizes.size > 1) fail(`${k} の画像の大きさが画面の幅で変わる(${seen.map(([w, g]) => `${w}px: ${g[k]}`).join("・")})`)
+  }
+}
+
+/**
+ * ページ全体の画像: 上のバーの「ページを画像で保存」で、題から終わりまでの WebP ができる。幅は本文の既定の列の幅の2倍で、上のバー・目次・図の操作のボタンは入らない。
+ * 上限(WebP の一辺・canvas の面積)を越える長い文書は、ブロックの境目で何枚かに区切られ(zip で保存)、各枚は上限以下で、図の途中では切れず、
+ * 枚の高さの合計がページの高さに合う。狭い画面で作っても同じ大きさになる
+ */
+/** ページの長さ(題から本文の終わりまで)と、図の操作のボタンの行の数(写しでは図の操作のボタンを外すので、その行の分だけ画像が短くなる) */
+const pageLength = () => {
+  const col = document.querySelector("main article").parentElement
+  const h = col.querySelector("article").getBoundingClientRect().bottom - col.querySelector(":scope > header").getBoundingClientRect().top
+  return { h, rows: document.querySelectorAll("main article [data-part-tools]").length }
+}
+/** 画像の中身の高さ(余白を除く)がページの長さに合うか。操作のボタンの行(1つ 48px まで)と、区切った所で外す上の余白(1枚 64px まで)の分だけ短くてよい */
+const fits = (got, h, rows, slices) => got <= h + 4 && got >= h - 48 * rows - 64 * (slices - 1) - 4
+const checkPageImage = async () => {
+  const fail = (m) => failures.push(`[ページの画像] ${m}`)
+  // 区切りを確かめる長い文書(見出しと段落と、区切りの近くに置いた図)。図は区切りの前後にまたがらないこと
+  const doc = join(dir, "longpage")
+  mkdirSync(doc, { recursive: true })
+  const para = "長い文書の区切りを確かめるための段落です。見出しとブロックの境目で区切り、図や表の途中では切りません。".repeat(4)
+  const md = Array.from({ length: 24 }, (_, i) => `## 節 ${i + 1}\n\n${para}\n\n${para}\n\n${i % 4 === 3 ? "```states\n待機 -> 送信中: 送る\n送信中 -> 済み: 成功\n送信中 -> 待機: 失敗\n```\n\n" : ""}### 小見出し ${i + 1}\n\n${para}\n`).join("\n")
+  writeFileSync(join(doc, "longpage.md"), md)
+  writeFileSync(join(doc, "longpage.json"), JSON.stringify({ feature: { id: "longpage", title: "長い文書" } }))
+  await Promise.all([cli("publish", join(doc, "longpage.md"), "-o", join(dir, "longpage.html")), cli("publish", join(root, "examples/infra-multicloud.md"), "-o", join(dir, "pagecase.html"))])
+  const open = async (width, file) => {
+    const ctx = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce", acceptDownloads: true })
+    const page = await ctx.newPage()
+    await page.goto(base + file)
+    await page.locator("main article").first().waitFor({ timeout: 10000 })
+    await until(() => page.evaluate(() => !!window.__devviewCapture && !document.querySelector("[data-capture-busy], .react-flow.invisible")), 10000)
+    return { ctx, page }
+  }
+  // 短い文書: ボタンで1枚の WebP
+  {
+    const { ctx, page } = await open(1440, "pagecase.html")
+    const [dl] = await Promise.all([page.waitForEvent("download", { timeout: 30000 }), page.locator("[data-page-image]").click()]).catch(() => [])
+    const buf = dl && readFileSync(await dl.path())
+    const size = buf && imgSize(buf)
+    if (!size || size.type !== "webp" || !dl.suggestedFilename().endsWith(".webp")) fail(`ページを画像で保存しても WebP にならない(${dl?.suggestedFilename()}・${size?.type})`)
+    else if (size.w !== 2 * CAPTURE_MIN) fail(`ページの画像の幅 ${size.w}px が、本文の既定の列の幅の2倍(${2 * CAPTURE_MIN}px)でない`)
+    // 中身: 題から終わりまでの高さ(本文の列の高さ+余白)に合い、上のバー・目次・操作のボタンは入らない。写しの中身は測り台(iframe)にしかないので、写す元の DOM で見る
+    const { h, rows } = await page.evaluate(pageLength)
+    if (size && !fits(size.h / 2 - 48, h, rows, 1)) fail(`ページの画像の高さ ${size.h / 2 - 48}px(余白を除く)が、ページの長さ(${Math.round(h)}px、図の操作のボタンの行 ${rows} つ)と合わない`)
+    const svg = await page.evaluate(async () => {
+      // 画像の中身の文字を確かめるため、写しの SVG を作る直前の DOM を拾う
+      const seen = []
+      const orig = XMLSerializer.prototype.serializeToString
+      XMLSerializer.prototype.serializeToString = function (n) {
+        const s = orig.call(this, n)
+        seen.push(s)
+        return s
+      }
+      try {
+        await window.__devviewCapture.page()
+      } finally {
+        XMLSerializer.prototype.serializeToString = orig
+      }
+      return seen.join("\n")
+    })
+    if (/data-col-handle|aria-label="目次"|<header[^>]*class="[^"]*border-b/.test(svg)) fail("ページの画像に上のバー・目次・列の幅の取っ手が入る")
+    if (/data-capture="(copy|save)"|data-expand/.test(svg)) fail("ページの画像に図の操作のボタンが入る")
+    if (!svg.includes("マルチクラウドの構成")) fail("ページの画像に文書の題が入らない")
+    await ctx.close()
+  }
+  // 長い文書: 区切られ、各枚が上限以下で、図の途中で切れず、高さの合計がページに合う。狭い画面でも同じ
+  const sizes = []
+  for (const width of [1440, 375]) {
+    const { ctx, page } = await open(width, "longpage.html")
+    const r = await page.evaluate(async () => {
+      const imgs = await window.__devviewCapture.page()
+      return { imgs: imgs.map(({ name, w, h, type }) => ({ name, w, h, type })), figures: document.querySelectorAll("main article [data-block]").length }
+    })
+    sizes.push(r.imgs.map((i) => `${i.w}×${i.h}`).join(" "))
+    if (width === 1440) {
+      if (r.imgs.length < 2) fail(`上限を越える長い文書が区切られない(${r.imgs.length} 枚)`)
+      const cap = Math.min(16383, Math.floor(16777216 / r.imgs[0].w))
+      for (const i of r.imgs) if (i.type !== "image/webp" || i.h > cap || i.w > 16383) fail(`区切った ${i.name} が上限(高さ ${cap}px)を越えるか WebP でない(${i.w}×${i.h}・${i.type})`)
+      if (!r.imgs.every((x, k) => x.name === `longpage-${String(k + 1).padStart(2, "0")}`)) fail(`区切った画像の名前が longpage-01… でない(${r.imgs.map((x) => x.name).join(", ")})`)
+      // 図の途中で切れていない: 写しの区切りはブロックの境目だけ。各枚の上下の端に図の枠が切れて残らないことを、写しの組み方(区切った各枚の DOM)で確かめる
+      const cut = await page.evaluate(async () => {
+        const seen = []
+        const orig = XMLSerializer.prototype.serializeToString
+        XMLSerializer.prototype.serializeToString = function (n) {
+          seen.push(n.querySelectorAll?.("[data-block]").length ?? 0)
+          return orig.call(this, n)
+        }
+        try {
+          await window.__devviewCapture.page()
+        } finally {
+          XMLSerializer.prototype.serializeToString = orig
+        }
+        return seen
+      })
+      const total = cut.reduce((a, b) => a + b, 0)
+      if (total !== r.figures) fail(`区切った各枚の図の数の合計(${total})が、文書の図の数(${r.figures})と合わない(図が2枚にまたがるか、抜けている)`)
+      // 高さの合計: 各枚の上下の余白(24px ずつ)を除いた中身の合計が、ページの長さに合う(区切った所の上の余白を外す分だけ短くなりうる)
+      const { h, rows } = await page.evaluate(pageLength)
+      const sum = r.imgs.reduce((a, i) => a + i.h / 2 - 48, 0)
+      if (!fits(sum, h, rows, r.imgs.length)) fail(`区切った画像の高さの合計(${Math.round(sum)}px、余白を除く)が、ページの長さ(${Math.round(h)}px、図の操作のボタンの行 ${rows} つ)と合わない`)
+    }
+    await ctx.close()
+  }
+  if (sizes[0] !== sizes[1]) fail(`ページの画像の大きさが画面の幅で変わる(1440px: ${sizes[0]} / 375px: ${sizes[1]})`)
+  // select は今選んでいる項目で写る
+  await cli("publish", selectDoc(), "-o", join(dir, "selpage.html"))
+  {
+    const { ctx, page } = await open(1440, "selpage.html")
+    const text = await page.evaluate(async () => {
+      window.__devviewCapture.choose(0, 1)
+      await new Promise((r) => setTimeout(r, 300))
+      const seen = []
+      const orig = XMLSerializer.prototype.serializeToString
+      XMLSerializer.prototype.serializeToString = function (n) {
+        seen.push(n.textContent)
+        return orig.call(this, n)
+      }
+      try {
+        await window.__devviewCapture.page()
+      } finally {
+        XMLSerializer.prototype.serializeToString = orig
+      }
+      return seen.join(" ")
+    })
+    if (!text.includes("返金済み") || text.includes("支払い済み")) fail("ページの画像が、select で今選んでいる項目(返品)で写らない")
+    await ctx.close()
+  }
 }
 
 // 移った先の見せ方(チップ・影響の札・照合の件数・検索の Enter): 本文の箱の上端の近く(120px 以内)に着くか、文書の終わりで送りきって画面に入り、
@@ -8424,6 +8619,8 @@ const jobs = [
   ["画像", withClipboard(checkCapture)],
   full(["画像 枠", withClipboard(checkCaptureFrames)]),
   ["画像 CLI", checkImageCli],
+  ["画像 幅", checkCaptureWidths],
+  ["ページの画像", checkPageImage],
   full(["orient", checkOrient]),
   full(["zoom-relayout", checkZoomRelayout]),
   ["serve", checkServe],

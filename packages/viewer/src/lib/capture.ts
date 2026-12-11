@@ -1,17 +1,22 @@
+import { COLUMN_REM, REM } from "./measure"
+import { chooseItem } from "./select"
+
 /**
- * 部品(図・グラフ・表など)を PNG にする。PR やコメントに貼れるよう、ブラウザの中だけで作り、外へは送らない。
+ * 部品(図・グラフ・表など)と、ページ全体を画像にする。PR やコメントに貼れるよう、ブラウザの中だけで作り、外へは送らない。
  *
  * 文書に見えている部品をそのまま写さず、画像のためにもう一度、画面の外に描き直してから写す(写し台。components/CaptureStage):
  * - 読み手のマウスの強調(線やコンポーネントのホバーで、ほかを薄くした見た目)や拡大・移動は、図ごとの React の状態なので、見えている DOM を写すと一緒に写る。
  *   描き直した図はその状態を持たない
  * - 拡大・移動できる図(data-capture-box を持つ部品)は、本文の縮図と同じく、16:10 の枠(WIDE)にいちばん大きく入る配置で描く(lib/fit の landscape)。
  *   PR やスライドに貼って読める形にする。orient で縦・横に決めたときは、大きく見る画面でその向きを選んだときと同じ組み方で描く
- * - それ以外の部品(表・グラフなど)は、本文と同じ幅で描き直す(見た目は本文と同じ)
+ * - それ以外の部品(表・グラフなど)は、本文の既定の列の幅(columnWidth)で描き直す。見ている画面の幅にはよらない(スマホで作っても画像が小さくならない)
  * 手順図も描き直すので、再生の途中の場面ではなく、最初の見え方が写る。
  *
  * 写した DOM は、今の CSS のまま組み直してから、SVG の foreignObject に入れて canvas に描く。
  * 計算した値(computed style)を要素ごとに書き込む方式にしないのは、押した瞬間に部品の上にあるマウスのホバーの見た目まで写ってしまうため。
  * スタイルシートの文をそのまま入れれば、ホバーしていない写しには、ホバーの見た目が付かない。
+ * 組み直しと寸法の測りは、画面の外の測り台(同じ CSS を入れた iframe。openSheet)の中で行う。SVG の中の CSS の画面の幅による切り替え(md: など)は
+ * SVG の幅で決まるので、見ている画面の中で測ると、狭い画面では測った寸法と描かれる見た目が食い違う(下が切れる・空く)。測り台の幅を画像の幅にして揃える。
  *
  * 写しの直し方(図の全体を切らずに、等倍で入れる):
  * - 拡大・移動できる枠は data-capture-box="x y w h"(中身の座標での範囲)を持つ。写しでは枠を中身の大きさに合わせ、中身を等倍にして範囲の左上から描く。
@@ -21,25 +26,36 @@
  * - [data-capture-busy] は配置を計算している間の枠。これがなくなるまで待ってから写す
  * - [data-capture-hide](拡大縮小のボタンなど)・大きく見るボタン・再生やコピーの操作(HIDE)は写さない
  * - 構成図の凡例([data-legend])は、見えている所に合わせて置いた角ではなく、左下の決まった所に置く(全体を写すと、ほかの角はコンポーネントに重なりうる)
- * 画像は等倍の2倍(retina)にし、今の配色の背景・余白・見出しを付ける
+ * 画像は等倍の2倍(retina)にし、今の配色の背景・余白・見出しを付ける。
+ *
+ * 形式は WebP(encode)。画像をコピーだけは PNG にする(クリップボードに書ける画像は image/png だけのため)
  */
 
 const PAD = 24
 /** 広げた枠の中で、図の範囲の周りに空ける余白 */
 const VIEW_PAD = 16
-const SCALE = 2
+/**
+ * 画像の倍率。端末の devicePixelRatio によらず2倍にする(どの端末で作っても同じ画像になるように。1倍の画面で作った画像を retina の画面や、
+ * 縮めて出すチャットのプレビューで見ても文字がにじまない)
+ */
+export const SCALE = 2
 /** 写さない操作。手順図の再生の操作とコードのコピーのボタンは、図の中身ではないので外す */
-const HIDE = "[data-expand], [data-capture-hide], [data-player], [data-copy-code], [data-copy-status]"
+const HIDE = "[data-expand], [data-capture-hide], [data-part-tools], [data-player], [data-copy-code], [data-copy-status]"
+
+/** 本文の既定の列の幅(px)。画像はこの幅で描く(lib/measure の COLUMN_REM) */
+export const columnWidth = () => COLUMN_REM * REM
 
 /** 画像の向き。auto は縦・横のうち 16:10 の枠に大きく入るほう。down は本文と同じ縦に流す配置、right は横に流す配置 */
 export type CaptureOrient = "auto" | "down" | "right"
+/** 書き出す形式。png は画像をコピーと、devview image -o に .png を書いたとき(貼る先が WebP を受けないとき) */
+export type ImageType = "webp" | "png"
 
 /**
  * 写し台: 部品をもう一度、画面の外に描いて、描けた部品の要素を返す(components/CaptureStage が部品ごとに登録する)。
  * frame があれば 16:10 の枠の幅で描く。向きが auto なら本文の縮図と同じ配置、down・right なら大きく見る画面でその向きを選んだときの配置。
- * null なら本文と同じ幅で描く。done で描いた写しを外す
+ * null なら本文と同じ見え方で、width(既定は columnWidth)の幅で描く。done で描いた写しを外す
  */
-export type Stage = (frame: { orient: CaptureOrient } | null) => Promise<{ el: HTMLElement; done: () => void }>
+export type Stage = (frame: { orient: CaptureOrient } | null, width?: number) => Promise<{ el: HTMLElement; done: () => void }>
 const stages = new WeakMap<HTMLElement, Stage>()
 export function registerStage(part: HTMLElement, stage: Stage) {
   stages.set(part, stage)
@@ -48,14 +64,17 @@ export function registerStage(part: HTMLElement, stage: Stage) {
   }
 }
 
-type PartInfo = { el: HTMLElement; name: string; ids: string[]; title: string; heading: string }
+type PartInfo = { el: HTMLElement; name: string; ids: string[]; title: string; heading: string; item: string }
+
+const docId = () => document.querySelector<HTMLElement>("main article[data-doc-id]")?.dataset.docId ?? "devview"
 
 /**
  * 写せる部品(図。部品の包みが data-figure-part を付ける。doc/Doc の FIGURES)を、文書の上から順に。名前は図の題: 1つの要素の部品はその題、いくつもの要素を並べた部品(構成図など)は
- * 画像の題と同じ前の見出し(部品の名前を並べると長いファイル名になる)。なければ要素の ID、部品の種類
+ * 画像の題と同じ前の見出し(部品の名前を並べると長いファイル名になる)。なければ要素の ID、部品の種類。
+ * 選んで見る部品(```select)の項目の中の図は、項目の名前(item)を後ろに付ける(項目ごとに同じ見出しの図が並ぶので)
  */
 export function captureParts(): PartInfo[] {
-  const doc = document.querySelector<HTMLElement>("main article[data-doc-id]")?.dataset.docId ?? "devview"
+  const doc = docId()
   const els = [...document.querySelectorAll<HTMLElement>("main article [data-figure-part]")]
   const used = new Map<string, number>()
   return els.map((el) => {
@@ -64,11 +83,12 @@ export function captureParts(): PartInfo[] {
     const heading = headingOf(el)
     const headText = heading?.dataset.headingText ?? heading?.textContent?.trim() ?? ""
     const name = ids.length > 1 ? headText || title : title
-    const base = fileName(`${doc}-${name || (ids.length ? ids.join("-") : headText || el.dataset.block || "table")}`)
+    const item = el.closest<HTMLElement>("[data-select-item]")?.dataset.selectItem ?? ""
+    const base = fileName(`${doc}-${name || (ids.length ? ids.join("-") : headText || el.dataset.block || "table")}${item ? `-${item}` : ""}`)
     // 同じ名前の部品が複数あるときは、2つ目から番号を付けて上書きしない
     const n = (used.get(base) ?? 0) + 1
     used.set(base, n)
-    return { el, name: n > 1 ? `${base}-${n}` : base, ids, title, heading: headText }
+    return { el, name: n > 1 ? `${base}-${n}` : base, ids, title, heading: headText, item }
   })
 }
 
@@ -98,40 +118,86 @@ async function settled(el: HTMLElement, boxes: number) {
 }
 
 /**
- * 部品を PNG にする(画像をコピー・画像で保存・devview image の共通の入口。大きく見る画面のボタンからも呼べる)。
+ * 部品を画像にする(画像をコピー・画像で保存・devview image の共通の入口。大きく見る画面のボタンからも呼べる)。
  * part は文書の中の部品の要素([data-block] か [data-table])。label は題にする見出しも図の題もないときの題(部品の種類)。
  * 大きすぎて canvas に描けないときは、縮めずに失敗にする(縮めると図の文字が読めなくなる)
  */
-export async function capturePart(part: HTMLElement, label: string, opts: { orient?: CaptureOrient } = {}): Promise<Blob> {
+export async function capturePart(part: HTMLElement, label: string, opts: { orient?: CaptureOrient; type?: ImageType } = {}): Promise<Blob> {
   const title = headingOf(part)?.textContent?.trim() || part.dataset.partTitle || label
   // 拡大・移動できる図かは、文書の中の部品の配置が済んでから数える
   await settled(part, 0)
   const boxes = part.querySelectorAll("[data-capture-box]").length
   const stage = stages.get(part)
-  if (!stage) return draw(part, title, part.offsetWidth)
-  const s = await stage(boxes ? { orient: opts.orient ?? "auto" } : null)
-  try {
-    await settled(s.el, boxes)
-    // 画像の幅は、本文の部品の幅より狭くしない(図のほかの文やカードが、本文より細く折り返さないように)
-    return await draw(s.el, title, part.offsetWidth)
-  } finally {
-    s.done()
+  const type = opts.type ?? "webp"
+  if (!stage) return encode(await drawPart(part, title), type)
+  const shoot = async (frame: { orient: CaptureOrient } | null) => {
+    const s = await stage(frame)
+    try {
+      await settled(s.el, boxes)
+      return await drawPart(s.el, title)
+    } finally {
+      s.done()
+    }
   }
+  const orient = opts.orient ?? "auto"
+  let canvas = await shoot(boxes ? { orient } : null)
+  // 向きを決めていない図が、横に流す配置でとても横長の画像になったときは、縦に流す配置も描いて 16:10 に近いほうにする。
+  // 貼った先(チャット・Slack・GitHub のコメント)はプレビューを幅 400〜700px ほどに縮めて出すので、横に長い画像ほど文字が小さくなって読めない
+  if (boxes && orient === "auto" && canvas.width / canvas.height > WIDE_MAX) {
+    const down = await shoot({ orient: "down" })
+    const off = (c: HTMLCanvasElement) => Math.abs(Math.log(c.width / c.height / (16 / 10)))
+    if (off(down) < off(canvas)) canvas = down
+  }
+  return encode(canvas, type)
 }
 
-/** 描けた部品の DOM を写して PNG にする。minWidth は部品の幅の下限 */
-async function draw(part: HTMLElement, titleText: string, minWidth: number): Promise<Blob> {
+/** 図の画像の横と縦の比の上限(これより横長なら縦に流す配置も試す。capturePart) */
+const WIDE_MAX = 2
+
+/**
+ * 測り台: 今のページの CSS と配色を入れた、画面の外の iframe。写しをこの中で組み、寸法を測る。
+ * width は画像の幅(CSS の画面の幅による切り替えを、描く SVG と同じにする)
+ */
+type Sheet = { doc: Document; win: Window; style: (el: Element) => CSSStyleDeclaration; done: () => void; inPage?: boolean; boxes: HTMLElement[] }
+async function openSheet(width: number): Promise<Sheet> {
+  const f = document.createElement("iframe")
+  f.setAttribute("aria-hidden", "true")
+  f.tabIndex = -1
+  Object.assign(f.style, { position: "fixed", left: "-100000px", top: "0", width: `${Math.ceil(width)}px`, height: "100px", border: "0" })
+  document.body.append(f)
+  const doc = f.contentDocument
+  const win = f.contentWindow
+  if (!doc || !win) {
+    // 同一オリジンのないサンドボックスの枠(アーティファクトの枠など)では、子の iframe も別のオリジンになり、中に触れない。
+    // そのときは今のページの中(画面の外)で組んで測る(画面の幅による切り替えは今の画面のものになるが、そうした枠はふつう広い画面で開かれる)
+    f.remove()
+    const boxes: HTMLElement[] = []
+    return { doc: document, win: window, style: (el) => getComputedStyle(el), done: () => boxes.forEach((b) => b.remove()), inPage: true, boxes }
+  }
+  doc.open()
+  doc.write("<!doctype html><html><head></head><body></body></html>")
+  doc.close()
+  doc.documentElement.dataset.theme = theme()
+  const st = doc.createElement("style")
+  st.textContent = css()
+  doc.head.append(st)
+  return { doc, win, style: (el) => win.getComputedStyle(el), done: () => f.remove(), boxes: [] }
+}
+
+/** 画像の地の箱(今の配色の背景・余白・文字の設定)。width は中身の幅 */
+function sheetBox(s: Sheet, width: number): HTMLElement {
   const scheme = theme()
   const body = getComputedStyle(document.body)
-  const wrap = document.createElement("div")
+  const wrap = s.doc.createElement("div")
   wrap.dataset.theme = scheme
   Object.assign(wrap.style, {
-    position: "fixed",
-    left: "-100000px",
+    // 今のページの中で組むときは、画面の外に置く(測り台の iframe の中なら左上)
+    position: s.inPage ? "fixed" : "absolute",
+    left: s.inPage ? "-100000px" : "0",
     top: "0",
     boxSizing: "border-box",
     padding: `${PAD}px`,
-    width: `${part.offsetWidth + 2 * PAD}px`,
+    width: `${Math.ceil(width) + 2 * PAD}px`,
     colorScheme: scheme,
     background: "var(--color-bg)",
     color: "var(--color-ink)",
@@ -143,16 +209,25 @@ async function draw(part: HTMLElement, titleText: string, minWidth: number): Pro
     fontFeatureSettings: body.fontFeatureSettings,
     lineBreak: "strict",
   })
-  // 画像の題は、部品の前のいちばん近い見出し(なければ図の題、部品の種類)
-  const title = document.createElement("div")
-  title.className = "mb-4 text-lg font-semibold text-ink"
-  title.textContent = titleText
-  const clone = part.cloneNode(true) as HTMLElement
-  clone.querySelectorAll(HIDE).forEach((e) => e.remove())
-  clone.style.margin = "0"
-  wrap.append(title, clone)
-  document.body.append(wrap)
+  s.doc.body.append(wrap)
+  s.boxes.push(wrap)
+  return wrap
+}
+
+/** 描けた部品の DOM を写して canvas に描く。幅は本文の既定の列の幅より狭くしない(図のほかの文やカードが細く折り返さないように) */
+async function drawPart(part: HTMLElement, titleText: string): Promise<HTMLCanvasElement> {
+  const minWidth = columnWidth()
+  const s = await openSheet(Math.max(minWidth, part.offsetWidth) + 2 * PAD)
   try {
+    const wrap = sheetBox(s, Math.max(minWidth, part.offsetWidth))
+    // 画像の題は、部品の前のいちばん近い見出し(なければ図の題、部品の種類)
+    const title = s.doc.createElement("div")
+    title.className = "mb-4 text-lg font-semibold text-ink"
+    title.textContent = titleText
+    const clone = s.doc.importNode(part, true)
+    clone.querySelectorAll(HIDE).forEach((e) => e.remove())
+    clone.style.margin = "0"
+    wrap.append(title, clone)
     // 本文の縮図(components/ZoomPane の Thumb)は、縮める層を等倍に戻し、枠を中身の高さにする
     clone.querySelectorAll<HTMLElement>("[data-thumb-box]").forEach((t) => (t.style.height = "auto"))
     clone.querySelectorAll<HTMLElement>("[data-thumb-scale]").forEach((t) => Object.assign(t.style, { transform: "none", position: "relative", width: "auto", height: "auto" }))
@@ -167,15 +242,16 @@ async function draw(part: HTMLElement, titleText: string, minWidth: number): Pro
         l.classList.remove("top-0", "right-0")
         l.classList.add("bottom-0", "left-0")
       })
-      return { frame, w: w + 2 * VIEW_PAD }
+      // 図の範囲を収める箱。縮図(Thumb)の中の枠は、縮める層が中身の幅なので、列の幅を持つ縮図の枠(data-thumb-box)で比べる
+      return { frame: frame.closest<HTMLElement>("[data-thumb-box]") ?? frame, w: w + 2 * VIEW_PAD }
     })
-    // 枠のある図は、全体の幅を図の範囲にちょうど合わせる(描き直した枠は 16:10 の幅なので、小さな図では左右が空く)。本文の部品の幅より狭くはしない
+    // 枠のある図は、全体の幅を図の範囲にちょうど合わせる(描き直した枠は 16:10 の幅なので、小さな図では左右が空く)。本文の列の幅より狭くはしない
     if (frames.length) {
       const fit = Math.max(...frames.map((f) => f.w - f.frame.clientWidth))
       wrap.style.width = `${Math.max(minWidth, clone.offsetWidth + fit) + 2 * PAD}px`
     }
     const scrollers = [...clone.querySelectorAll<HTMLElement>("*")].filter((e) => {
-      const cs = getComputedStyle(e)
+      const cs = s.style(e)
       return /auto|scroll/.test(cs.overflowX) || /auto|scroll/.test(cs.overflowY)
     })
     scrollers.forEach((e) => Object.assign(e.style, { overflow: "visible", maxHeight: "none" }))
@@ -185,18 +261,24 @@ async function draw(part: HTMLElement, titleText: string, minWidth: number): Pro
       if (need < 1) break
       wrap.style.width = `${wrap.offsetWidth + Math.ceil(need)}px`
     }
-    await inlineImages(wrap)
-    const w = Math.ceil(wrap.offsetWidth)
-    const h = Math.ceil(wrap.offsetHeight)
-    const out = wrap.cloneNode(true) as HTMLElement
-    Object.assign(out.style, { position: "", left: "", top: "" })
-    const svg =
-      `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" data-theme="${scheme}" style="font-size:${getComputedStyle(document.documentElement).fontSize}">` +
-      `<style><![CDATA[${css()}]]></style><foreignObject x="0" y="0" width="${w}" height="${h}">${new XMLSerializer().serializeToString(out)}</foreignObject></svg>`
-    return await rasterize(svg, w, h)
+    return await paint(s, wrap, SCALE)
   } finally {
-    wrap.remove()
+    s.done()
   }
+}
+
+/** 測り台の中の写しを、SVG の foreignObject に入れて canvas に描く */
+async function paint(s: Sheet, wrap: HTMLElement, scale: number): Promise<HTMLCanvasElement> {
+  await inlineImages(wrap)
+  await s.doc.fonts.ready
+  const w = Math.ceil(wrap.offsetWidth)
+  const h = Math.ceil(wrap.offsetHeight)
+  const out = wrap.cloneNode(true) as HTMLElement
+  Object.assign(out.style, { position: "", left: "", top: "" })
+  const svg =
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" data-theme="${theme()}" style="font-size:${getComputedStyle(document.documentElement).fontSize}">` +
+    `<style><![CDATA[${css()}]]></style><foreignObject x="0" y="0" width="${w}" height="${h}">${new XMLSerializer().serializeToString(out)}</foreignObject></svg>`
+  return rasterize(svg, w, h, scale)
 }
 
 /** 写しの中の画像を data URL にする(SVG の画像の中からは、外のファイルを読みに行けないため) */
@@ -233,30 +315,177 @@ function css(): string {
   return `${cssCache}\n*,::before,::after{animation:none!important;transition:none!important}`.replaceAll("]]>", "]]\\>")
 }
 
-async function rasterize(svg: string, w: number, h: number): Promise<Blob> {
+async function rasterize(svg: string, w: number, h: number, scale: number): Promise<HTMLCanvasElement> {
   const img = new Image()
-  // blob: の URL ではなく data: にする。サンドボックスの枠(opaque な origin)でも canvas が汚れず、PNG を取り出せる
+  // blob: の URL ではなく data: にする。サンドボックスの枠(opaque な origin)でも canvas が汚れず、画像を取り出せる
   img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
   await img.decode()
   const canvas = document.createElement("canvas")
-  canvas.width = w * SCALE
-  canvas.height = h * SCALE
+  canvas.width = Math.round(w * scale)
+  canvas.height = Math.round(h * scale)
   const ctx = canvas.getContext("2d")
   if (!ctx) throw new Error(TOO_BIG)
-  ctx.scale(SCALE, SCALE)
+  ctx.scale(canvas.width / w, canvas.height / h)
   ctx.drawImage(img, 0, 0, w, h)
-  const blob = await new Promise<Blob | null>((ok) => canvas.toBlob(ok, "image/png"))
-  if (!blob) throw new Error(TOO_BIG)
-  return blob
+  return canvas
 }
 
 const TOO_BIG = "図が大きすぎて、このブラウザでは画像にできません"
 
-/** ダウンロードさせる。サンドボックスの枠で止められても、ここでは知ることができない */
+/** WebP の一辺の上限(形式の上限。これを越える画像は WebP にできない) */
+export const WEBP_MAX = 16383
+/**
+ * WebP の品質。0.9 は、小さな色の文字(ピル・「元に戻せない」の赤・差分の赤と緑の行)を拡大して見てもふちが崩れず、同じ画像の PNG の約3分の1になる値。
+ * 0.8 は拡大すると色の文字のふちにむらが出始め、0.95 は見分けられる差がないまま2割大きくなる。1.0 は Chrome では可逆の WebP になり、PNG より大きくなる
+ */
+const WEBP_QUALITY = 0.9
+
+/**
+ * canvas を画像のファイルにする(部品・ページ・CLI の共通の入口)。WebP にできないとき(Safari などで toBlob が WebP を作れず PNG を返す・一辺が WEBP_MAX を越える)は PNG にする。
+ * 形式は返した Blob の type で分かる(拡張子は extOf)
+ */
+export async function encode(canvas: HTMLCanvasElement, type: ImageType = "webp"): Promise<Blob> {
+  const blob = (t: string, q?: number) => new Promise<Blob | null>((ok) => canvas.toBlob(ok, t, q))
+  const webp = type === "webp" && canvas.width <= WEBP_MAX && canvas.height <= WEBP_MAX ? await blob("image/webp", WEBP_QUALITY) : null
+  const out = webp ?? (await blob("image/png"))
+  if (!out) throw new Error(TOO_BIG)
+  return out
+}
+
+/** 画像の Blob の拡張子(WebP を作れなかったブラウザでは PNG なので、作れた形式に合わせる) */
+export const extOf = (b: Blob) => (b.type === "image/webp" ? "webp" : b.type === "application/zip" ? "zip" : "png")
+
+/**
+ * canvas の面積の上限(px)。Safari は約 16.7M(4096×4096)で、これを越える canvas は描けない(Chrome は 268M)。
+ * ページ全体の画像は、どのブラウザで作っても同じ所で区切られるよう、いちばん小さい Safari の上限で区切る
+ */
+const CANVAS_AREA = 16_777_216
+
+/**
+ * ページ全体(文書の題から最後まで。目次・上のバーは入れない)を縦長の画像にする。本文の既定の列の幅で、今の配色。
+ * 部品は写し台で描き直して入れる(図は本文の縮図の見え方。読み手のホバーや拡大の状態、手順図の再生の途中は写さない)。地の文は今の DOM を写す(CSS だけで組まれるので、幅を変えても同じに組み直る)。
+ * 1枚が上限(WebP の一辺 WEBP_MAX と canvas の面積 CANVAS_AREA)を越える長い文書は、倍率を下げずに縦に区切って何枚かにする(倍率を下げると文字が読めなくなる)。
+ * 区切るのはブロックの境目だけ(図・表・コードの途中では切らない)。区切りは見出し(## の前、なければ ### の前)を先に選び、見出しの直後では切らない。
+ * 1つのブロックだけで上限を越えるときは、その1枚だけ倍率を下げて収める
+ */
+export async function capturePage(type: ImageType = "webp"): Promise<{ name: string; images: { name: string; blob: Blob }[] }> {
+  const article = document.querySelector<HTMLElement>("main article[data-doc-id]")
+  if (!article) throw new Error("文書が見つかりません")
+  const header = article.parentElement?.querySelector<HTMLElement>(":scope > header")
+  await settled(article, 0)
+  await Promise.all([...article.querySelectorAll("img")].map((i) => i.decode().catch(() => {})))
+  const width = columnWidth()
+  const ratio = width / Math.max(1, article.offsetWidth)
+  // 部品は写し台で、本文の既定の列の幅の中で占める幅で描き直す
+  const units: HTMLElement[] = header ? [await restage(header, () => width)] : []
+  for (const child of article.children) units.push(await restage(child as HTMLElement, (el) => (el === child ? width : Math.round(el.offsetWidth * ratio))))
+  const sheetW = width + 2 * PAD
+  const s = await openSheet(sheetW)
+  try {
+    const page = sheetBox(s, width)
+    const shell = s.doc.importNode(article.cloneNode(false), true) as HTMLElement
+    const nodes = units.map((u) => s.doc.importNode(u, true))
+    if (header) page.append(nodes[0])
+    shell.append(...nodes.slice(header ? 1 : 0))
+    page.append(shell)
+    // 縦にスクロールする所(高さの上限のあるコードなど)は全部を出す。横にはみ出す所は列の幅のまま(画像の幅を列の幅に揃える)
+    for (const e of page.querySelectorAll<HTMLElement>("*")) {
+      const cs = s.style(e)
+      if (/auto|scroll/.test(cs.overflowY)) Object.assign(e.style, { overflowY: "visible", maxHeight: "none" })
+      if (/auto|scroll/.test(cs.overflowX)) e.style.overflowX = "hidden"
+    }
+    await inlineImages(page)
+    await s.doc.fonts.ready
+    const cap = Math.floor(Math.min(WEBP_MAX, CANVAS_AREA / (sheetW * SCALE)) / SCALE)
+    const slices = planSlices(nodes, page, cap - 2 * PAD)
+    const name = fileName(docId())
+    const images: { name: string; blob: Blob }[] = []
+    page.remove()
+    for (const [k, [a, b]] of slices.entries()) {
+      const box = sheetBox(s, width)
+      const part = s.doc.importNode(article.cloneNode(false), true) as HTMLElement
+      const own = nodes.slice(a, b).map((n) => n.cloneNode(true) as HTMLElement)
+      // 区切った2枚目からは、前の枚の続きのブロックで始まる。上の余白(前のブロックとの間)は要らないので外す
+      if (k > 0) own[0].style.marginTop = "0"
+      const head = header && a === 0 ? own.shift() : undefined
+      if (head) box.append(head)
+      part.append(...own)
+      box.append(part)
+      const h = box.offsetHeight
+      const scale = Math.min(SCALE, Math.min(WEBP_MAX, CANVAS_AREA / (sheetW * SCALE)) / Math.max(1, h))
+      const blob = await encode(await paint(s, box, scale), type)
+      box.remove()
+      images.push({ name: slices.length > 1 ? `${name}-${String(k + 1).padStart(2, "0")}` : name, blob })
+    }
+    return { name, images }
+  } finally {
+    s.done()
+  }
+}
+
+/**
+ * ブロックを写す。中の部品(部品の包みが写し台を登録した [data-block])は、写し台で描き直したものに差し替える(図は縮図の最初の見え方、
+ * 図でない部品も今の列の幅ではなく決まった幅で組み直す。表の積み方のように、部品が自分の幅を測って組み方を変えるため)。widthOf はその部品を描く幅。
+ * 読み手が選んだ状態を写したい部品(部品の中の React の状態は描き直すと初めに戻る)は、data-capture-live を付けると今の見え方のまま写す
+ */
+async function restage(live: HTMLElement, widthOf: (el: HTMLElement) => number): Promise<HTMLElement> {
+  const clone = live.cloneNode(true) as HTMLElement
+  const all = [live, ...live.querySelectorAll<HTMLElement>("[data-block]")]
+  const cloned = [clone, ...clone.querySelectorAll<HTMLElement>("[data-block]")]
+  const picked = new Set<HTMLElement>()
+  for (const [i, el] of all.entries()) {
+    if (!stages.has(el) || el.matches("[data-capture-live]") || el.querySelector("[data-capture-live]")) continue
+    // 描き直す部品の中の部品は、外の部品と一緒に描き直される
+    if ([...picked].some((p) => p.contains(el))) continue
+    picked.add(el)
+    const boxes = el.querySelectorAll("[data-capture-box]").length
+    const s = await stages.get(el)!(null, widthOf(el))
+    try {
+      await settled(s.el, boxes)
+      cloned[i].replaceChildren(...[...s.el.childNodes].map((n) => n.cloneNode(true)))
+    } finally {
+      s.done()
+    }
+  }
+  clone.querySelectorAll(HIDE).forEach((e) => e.remove())
+  return clone
+}
+
+/**
+ * ページを区切る所を決める。nodes は上から並んだブロック、cap は1枚に入れる中身の高さ(px)。返すのは [始め, 終わり) の並び。
+ * 1枚に入る所までのうち、半分より下で、## の前 > ### の前 > ブロックの境目の順に、いちばん下の所で区切る(見出しで区切ると、各枚が節の頭から始まる)。
+ * 見出しの直後では切らない(見出しだけが前の枚の終わりに残る)
+ */
+function planSlices(nodes: HTMLElement[], page: HTMLElement, cap: number): [number, number][] {
+  const top0 = page.getBoundingClientRect().top + PAD
+  const edges = nodes.map((n) => n.getBoundingClientRect().top - top0)
+  const end = page.getBoundingClientRect().height - 2 * PAD
+  const edge = (i: number) => (i < nodes.length ? edges[i] : end)
+  const level = (n: HTMLElement) => Number((n.matches("[data-level]") ? n : n.firstElementChild?.matches("[data-level]") ? n.firstElementChild : null)?.getAttribute("data-level") ?? 0)
+  const rank = (i: number) => {
+    const l = level(nodes[i])
+    return l && l <= 2 ? 0 : l === 3 ? 1 : 2
+  }
+  const out: [number, number][] = []
+  for (let a = 0; a < nodes.length; ) {
+    let b = a + 1
+    while (b < nodes.length && edge(b + 1) - edge(a) <= cap) b++
+    if (b < nodes.length) {
+      const cands = []
+      for (let c = a + 1; c <= b; c++) if (edge(c) - edge(a) >= cap / 2 && !level(nodes[c - 1])) cands.push(c)
+      if (cands.length) b = cands.reduce((x, c) => (rank(c) < rank(x) || (rank(c) === rank(x) && c > x) ? c : x))
+    }
+    out.push([a, b])
+    a = b
+  }
+  return out
+}
+
+/** ダウンロードさせる。拡張子は Blob の形式から。サンドボックスの枠で止められても、ここでは知ることができない */
 export function download(blob: Blob, name: string) {
   const a = document.createElement("a")
   a.href = URL.createObjectURL(blob)
-  a.download = `${name}.png`
+  a.download = `${name}.${extOf(blob)}`
   document.body.append(a)
   a.click()
   a.remove()
@@ -272,26 +501,54 @@ export const inFrame = () => {
   }
 }
 
-/** CLI(devview image)とテストが、画面と同じ作り方で PNG を取り出す入口 */
+/**
+ * 文書の一番外の選んで見る部品(```select。選んだ項目だけを描く)。中の select は外の項目と一緒に入れ替わるので、外のものだけを番号で選ぶ。
+ * devview image は、これを順に選んで、選ばれていない項目の中の図も集める
+ */
+const topSelects = () => [...document.querySelectorAll<HTMLElement>("main article [data-select-count]")].filter((e) => !e.parentElement?.closest("[data-select-count]"))
+/** 部品が入っている一番外の select と、その項目("<select の番号>:<項目の番号>")。select の外なら "" */
+const pickOf = (el: HTMLElement) => {
+  const sel = topSelects().find((s) => s.contains(el))
+  return sel ? `${topSelects().indexOf(sel)}:${sel.dataset.selectIndex ?? 0}` : ""
+}
+
+/** CLI(devview image)とテストが、画面と同じ作り方で画像を取り出す入口。data は base64、type は作れた形式 */
+type Encoded = { name: string; data: string; type: string; w: number; h: number }
 declare global {
   interface Window {
     __devviewCapture?: {
-      list: () => { name: string; ids: string[]; title: string; heading: string; width: number }[]
-      png: (index: number, orient?: CaptureOrient) => Promise<string>
+      list: () => { name: string; ids: string[]; title: string; heading: string; item: string; width: number; pick: string }[]
+      image: (index: number, orient?: CaptureOrient, type?: ImageType) => Promise<Encoded>
+      page: (type?: ImageType) => Promise<Encoded[]>
+      /** 一番外の select ごとの項目の数 */
+      selects: () => number[]
+      /** 一番外の select の項目を選ぶ。選べたら true */
+      choose: (select: number, item: number) => boolean
     }
   }
 }
 /** 部品の種類(大きく見るボタンの読み上げの名前は「<種類か図の題>を大きく見る」)。画面のボタンと同じ */
 const partLabel = (part: HTMLElement) =>
   [...part.querySelectorAll("[data-expand]")].find((b) => b.closest("[data-figure-part]") === part)?.getAttribute("aria-label")?.replace(/を大きく見る$/, "") ?? "図"
+const encoded = async (name: string, blob: Blob): Promise<Encoded> => {
+  const bytes = new Uint8Array(await blob.arrayBuffer())
+  let s = ""
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+  const bmp = await createImageBitmap(blob)
+  const size = { w: bmp.width, h: bmp.height }
+  bmp.close()
+  return { name, data: btoa(s), type: blob.type, ...size }
+}
 window.__devviewCapture = {
-  list: () => captureParts().map(({ name, ids, title, heading, el }) => ({ name, ids, title, heading, width: el.offsetWidth })),
-  png: async (index, orient) => {
-    const p = captureParts()[index]
-    const blob = await capturePart(p.el, partLabel(p.el), { orient })
-    const bytes = new Uint8Array(await blob.arrayBuffer())
-    let s = ""
-    for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
-    return btoa(s)
+  list: () => captureParts().map(({ name, ids, title, heading, item, el }) => ({ name, ids, title, heading, item, width: el.offsetWidth, pick: pickOf(el) })),
+  selects: () => topSelects().map((e) => Number(e.dataset.selectCount ?? 1)),
+  choose: (select, item) => {
+    const el = topSelects()[select]
+    return !!el && chooseItem(el, item)
   },
+  image: async (index, orient, type) => {
+    const p = captureParts()[index]
+    return encoded(p.name, await capturePart(p.el, partLabel(p.el), { orient, type }))
+  },
+  page: async (type) => Promise.all((await capturePage(type)).images.map((i) => encoded(i.name, i.blob))),
 }

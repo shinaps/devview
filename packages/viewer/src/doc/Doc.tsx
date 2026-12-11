@@ -11,12 +11,13 @@ import { Heading, Markdown, Prose } from "../components/Markdown"
 import { ImageNotes } from "../components/ImageNotes"
 import { ExpandOverlay, FigureTools } from "../components/Expand"
 import { NoTools } from "../components/PartTools"
+import { useCaptureStage } from "../components/CaptureStage"
 import { ViewHost } from "../components/ViewModal"
 import { PickMenu } from "../components/PickMenu"
-import { onReveal } from "../lib/select"
+import { onChoose, onReveal } from "../lib/select"
 import { ScopedSpec, useSpecData } from "../lib/store"
 import type { Model } from "../lib/model"
-import { REM } from "../lib/measure"
+import { COLUMN_REM, REM } from "../lib/measure"
 import { useKeepCenter } from "../lib/keepCenter"
 import { storage } from "../lib/storage"
 import { OrientKeyCtx } from "../lib/overlay"
@@ -247,8 +248,8 @@ function Assumptions({ end, id }: { end?: boolean; id?: string }) {
   )
 }
 
-/** 本文の列の既定の幅(rem)。日本語の文が読みやすい行の長さ(1行に約40字)にする */
-const COL_DEFAULT = 52
+/** 本文の列の既定の幅(rem) */
+const COL_DEFAULT = COLUMN_REM
 const COL_MIN = 26
 /** キーで本文の幅を変える1回の量(rem)。左右対称に広がるので、片側ずつ 1rem */
 const COL_STEP = 2
@@ -601,10 +602,13 @@ function SelectBlock({ block: b }: { block: Extract<DocBlock, { type: "select" }
       }),
     [refs, k],
   )
+  const root = useRef<HTMLDivElement>(null)
+  useEffect(() => onChoose(() => root.current, (i) => flushSync(() => setK(i))), [])
   const item = b.items[k] ?? b.items[0]
   if (!item) return null
   return (
-    <div data-block="select" data-select-item={item.name} className="mt-7 mb-6">
+    // data-select-count・data-select-index は、devview image が項目を順に選んで図を集めるのに使う(lib/capture)
+    <div ref={root} data-block="select" data-select-item={item.name} data-select-count={b.items.length} data-select-index={k} className="mt-7 mb-6">
       {/* ghost のボタンの文字を本文の左端にそろえる(ボタンの内側の余白の分だけ左へ出す) */}
       <div className="-ml-2.5 flex">
         <PickMenu label={b.title ? `${b.title}を選ぶ` : "見る項目を選ぶ"} prefix={b.title || undefined} value={String(k)} options={b.items.map((x, i) => ({ id: String(i), label: x.name }))} onPick={(id) => setK(Number(id))} />
@@ -1125,12 +1129,15 @@ function Part({ name, label, id, items, className, children }: { name: string; l
   // 開いているときの頼み(null なら閉じている)
   const [intent, setIntent] = useState<OpenIntent | null>(null)
   const open = useCallback((i?: OpenIntent) => setIntent(i ?? {}), [])
+  // 写し台(画像のための描き直し)。図の画像と、ページ全体の画像(図でない部品も、見ている画面の幅によらない決まった幅で描き直す)に使う
+  const stage = useCaptureStage(root, children, className)
   return (
     <div ref={root} data-block={name} data-figure-part={figure || undefined} data-part-id={id || undefined} data-part-title={title} className={cn("relative mt-7 mb-6", className)}>
+      {stage}
       {/* 図でない部品の中の縮図(API やイベントを並べた中の手順図など)も、押すと大きく見る画面で開く */}
       <ExpandCtx value={open}>
         {figure ? (
-          <FigureTools label={heading} className={className} part={root} onExpand={open}>
+          <FigureTools label={heading} part={root} onExpand={open}>
             {children}
           </FigureTools>
         ) : (

@@ -64,12 +64,12 @@ export function landscapeAll(groups: Size[][]): number {
  * 本文の縮図の高さの上限。列の幅の 10分の7(16:10 の図が列の幅いっぱいに入る高さ)と、画面の高さの6割の小さいほう。
  * 縦に長い図でも、縮図が1画面を占めて前後の文が読めなくならないようにする(縮図はどこを見る図かを見つけるためのもので、読むのは大きく見る画面)
  */
-export const thumbCap = (colW: number) => Math.min(colW * 0.7, window.innerHeight * 0.6)
+export const thumbCap = (colW: number, screenH = window.innerHeight) => Math.min(colW * 0.7, screenH * 0.6)
 /**
  * 本文の縮図の倍率。列の幅(colW)と高さの上限(thumbCap)に、図の全体(周りの余白 pad を含む)が入る大きさにする。
  * 等倍で入る小さな図は拡大しない(本文の文字より大きくなるだけで、得るものがない)。縮める倍率に下限は設けない(全体が一目で入ることを優先する)
  */
-export const thumbScale = (w: number, h: number, colW: number, pad = 0) => Math.max(0.01, Math.min(1, (colW - 2 * pad) / Math.max(1, w), (thumbCap(colW) - 2 * pad) / Math.max(1, h)))
+export const thumbScale = (w: number, h: number, colW: number, pad = 0, screenH?: number) => Math.max(0.01, Math.min(1, (colW - 2 * pad) / Math.max(1, w), (thumbCap(colW, screenH) - 2 * pad) / Math.max(1, h)))
 
 export type Fit = { index: number; scale: number; frameH: number; whole: boolean }
 

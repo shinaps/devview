@@ -7,6 +7,11 @@ import { useEffect, useState } from "react"
  */
 export const REM = (typeof document !== "undefined" && parseFloat(getComputedStyle(document.documentElement).fontSize)) || 16
 export const rem = (n: number) => n * REM
+/**
+ * 本文の列の既定の幅(rem)。日本語の文が読みやすい行の長さ(1行に約40字)にする。
+ * 画像(部品・ページ全体)もこの幅で描く(見ている画面の幅や、読み手が変えた列の幅によらず、どこで作っても同じ大きさの画像になるように)
+ */
+export const COLUMN_REM = 52
 
 /** 文字の大きさのトークン(styles.css の --text-*)の px。図の文字の幅を測るのに使う */
 export const FONT = { fine: rem(0.8125), sm: rem(1), base: rem(1.0625), lg: rem(1.25) }

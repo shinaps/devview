@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from "react"
 import { flowScenes, viewTables } from "@shinaps/devview-schema"
-import { Braces, CircleHelp, Copy, Database, Hash, Layers, Lightbulb, TextSearch, Users, Workflow, Zap } from "lucide-react"
+import { Braces, CircleHelp, Copy, Database, Hash, ImageDown, Layers, Lightbulb, TextSearch, Users, Workflow, Zap } from "lucide-react"
 import { DIAGRAM_ICON } from "../doc/BoxDiagrams"
 import { CommandDialog, Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command"
 import { jumpToHeading, outline } from "../lib/doc"
@@ -12,6 +12,7 @@ import { copyText } from "../lib/clipboard"
 import { arrive, land, mark } from "../lib/land"
 import { pushPlace } from "../lib/nav"
 import { openView } from "./ViewModal"
+import { savePage } from "./PageImage"
 
 /** 要素のデータに書いた文字すべて(手順のラベル・説明、項目の名前・説明、列名など)。名前だけで引くと、文書に出ている文で探して「見つかりません」になる */
 function texts(v: unknown, out: string[] = []): string[] {
@@ -196,6 +197,7 @@ export function CommandPalette({ open, onOpenChange, returnTo }: { open: boolean
       land(el)
       dest.current = el ?? null
     } else if (value === "act:copy") void copyText(JSON.stringify(model.spec, null, 2))
+    else if (value === "act:page") savePage()
     else if (model.refs.get(id)?.kind === "view") openView(id)
     else {
       const scene = stepHit(id)
@@ -304,6 +306,10 @@ export function CommandPalette({ open, onOpenChange, returnTo }: { open: boolean
             <CommandItem value="act:copy" keywords={["データのJSONをコピー", "copy json"]} onSelect={run}>
               <Copy strokeWidth={1.75} aria-hidden="true" />
               <Hi text="データのJSONをコピー" q={q} />
+            </CommandItem>
+            <CommandItem value="act:page" keywords={["ページを画像で保存", "save page image webp"]} onSelect={run}>
+              <ImageDown strokeWidth={1.75} aria-hidden="true" />
+              <Hi text="ページを画像で保存" q={q} />
             </CommandItem>
           </CommandGroup>
         </CommandList>

@@ -13,7 +13,7 @@ command -v devview >/dev/null || devview() { node "${DEVVIEW_HOME:-$HOME/shinaps
 ```
 
 - `devview check [file|dir...]` 検証(既定は `.devview`)。`devview publish <file> -o <out.html>` 外部通信のない単一 HTML に書き出す。`devview serve [dir]` ローカルで開き、保存で再読み込み(書き出さずに描画を確かめるときもこれ)。
-- `devview image <file> <要素の ID か図の題か見出しの文字> -o <out.png>` 図を PNG に書き出す(`--orient down|right` で縦・横に決める。`--all` で全部の図を1つのフォルダに、`--dark` でダークの配色)。手元の Chrome を使う。
+- `devview image <file> <要素の ID か図の題か見出しの文字> -o <out.webp>` 図を WebP に書き出す(`-o` に `.png` を書くと PNG。`--orient down|right` で縦・横に決める。`--all` で全部の図を1つのフォルダに、`--dark` でダークの配色)。`devview image <file> --page -o <out.webp>` でページ全体を縦長の WebP に(長い文書は `-01`・`-02`… に区切る)。手元の Chrome を使う。
 - 見つからない・「ビルドされていません」と出たら、devview の README の「エージェント向け: インストール手順」を伝えて止まる。勝手にインストールしない。
 
 ## 指摘の反映
@@ -32,7 +32,7 @@ devview やこのスキルの問題に気づいたら、作業中のプロジェ
 ## 見せ方
 
 - `devview publish .devview/<id>.md -o .devview/<id>.html` は、外部通信のない単一 HTML に書き出す。アーティファクトを公開できるなら、HTML は数MBあるので中身を読まずにファイルのパスで送り、URL を `.devview/<id>.artifact` に残して2回目からは同じアーティファクトに出し直す。できなければブラウザで開く(何度も直すなら `devview serve`)。
-- PR に図を貼るときは、`devview image .devview/<id>.md <要素の ID か図の題か見出しの文字> -o .devview/<名前>.png` で書き出し、`gh pr create --attach .devview/<名前>.png`(既存の PR には `gh pr edit` か `gh pr comment` に `--attach`)で添付する。本文に `![説明](.devview/<名前>.png)` と書いておくと、その所が上げた画像に置き換わる。`--attach` のない古い gh なら、画像はリポジトリにコミットせず、ファイルのパスを伝えて、人に PR の欄へドラッグしてもらう。
+- PR に図を貼るときは、`devview image .devview/<id>.md <要素の ID か図の題か見出しの文字> -o .devview/<名前>.png` で書き出し(`-o` を `.png` にすると、WebP を受けない添付先にも貼れる PNG になる)、`gh pr create --attach .devview/<名前>.png`(既存の PR には `gh pr edit` か `gh pr comment` に `--attach`)で添付する。本文に `![説明](.devview/<名前>.png)` と書いておくと、その所が上げた画像に置き換わる。`--attach` のない古い gh なら、画像はリポジトリにコミットせず、ファイルのパスを伝えて、人に PR の欄へドラッグしてもらう。
 - `.devview/` はコミットしない(まだ無視されていなければ、`devview check` が利用者のグローバルの git ignore に1行足す)。
 
 ## 文書の書き方

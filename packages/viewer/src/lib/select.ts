@@ -23,3 +23,25 @@ export function onReveal(pick: (id: string) => boolean): () => void {
   addEventListener(REVEAL_EVENT, on)
   return () => removeEventListener(REVEAL_EVENT, on)
 }
+
+/**
+ * 項目を番号で選ばせる口(devview image が、選ばれていない項目の中の図も書き出すため)。el は select の部品の要素([data-select-count])。
+ * 選べたら true(同期で描き直す)
+ */
+const CHOOSE_EVENT = "devview:select-choose"
+type Choose = { el: Element; item: number; done: boolean }
+export function chooseItem(el: Element, item: number): boolean {
+  const detail: Choose = { el, item, done: false }
+  dispatchEvent(new CustomEvent<Choose>(CHOOSE_EVENT, { detail }))
+  return detail.done
+}
+export function onChoose(el: () => Element | null, pick: (item: number) => void): () => void {
+  const on = (e: Event) => {
+    const d = (e as CustomEvent<Choose>).detail
+    if (d.done || d.el !== el()) return
+    pick(d.item)
+    d.done = true
+  }
+  addEventListener(CHOOSE_EVENT, on)
+  return () => removeEventListener(CHOOSE_EVENT, on)
+}

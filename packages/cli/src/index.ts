@@ -582,7 +582,7 @@ async function publish(files: string[], out?: string, quiet = false): Promise<nu
 }
 
 /* ---------- image ---------- */
-/** 文書の図を PNG にする。一時フォルダに書き出した HTML を手元の Chrome で開き、ビューアと同じ作り方で書き出す */
+/** 文書の図・ページ全体を画像にする。一時フォルダに書き出した HTML を手元の Chrome で開き、ビューアと同じ作り方で書き出す */
 async function images(file: string, o: Omit<Parameters<typeof image>[2], "log" | "warn">): Promise<number> {
   const warn = (s: string) => console.error(`${c.red}${s}${c.reset}`)
   const tmp = mkdtempSync(join(tmpdir(), "devview-image-"))
@@ -603,7 +603,7 @@ async function images(file: string, o: Omit<Parameters<typeof image>[2], "log" |
   } catch (e) {
     // 時間切れも思いがけない失敗も、スタックトレースではなく1行で出す
     const why = (e as Error).name === "TimeoutError" ? "文書と図の描画が時間内に終わりませんでした" : (e as Error).message.split("\n")[0]
-    warn(`図を書き出せませんでした(${why})。devview serve で文書を開き、図が描けるか確かめてください`)
+    warn(`画像を書き出せませんでした(${why})。devview serve で文書を開き、図が描けるか確かめてください`)
     return 1
   } finally {
     process.off("SIGINT", stop)
@@ -632,12 +632,15 @@ const help = `devview <command>
   check [dir|file...]      文書とデータを検証する(既定: .devview)
   serve [dir|file] [--port n]  ビューアをローカルで開く(既定: .devview, 4173。文書のファイルならその文書だけを開く)
   publish <file...> [-o out]  文書とデータを埋め込んだ単一 HTML を書き出す(複数なら切り替えられる)
-  image <file> <ID|題|見出し> [-o out.png] [--dark] [--orient auto|down|right]
-                           文書の図を PNG に書き出す(PR に貼る用。等倍の2倍、背景・見出し付き)。
+  image <file> <ID|題|見出し> [-o out.webp] [--dark] [--orient auto|down|right]
+                           文書の図を WebP に書き出す(PR に貼る用。等倍の2倍、背景・見出し付き。-o に .png を書くと PNG)。
                            要素の ID か、図の題か、図の前の見出しの文字で図を選ぶ。手元の Chrome を使う。
                            拡大・移動できる図は中身の縦横の比が 0.75 以上で 16:10 に最も大きく収まる組み方で組む(--orient down で縦、right で横に決める)
   image <file> --all [-o dir] [--dark] [--orient auto|down|right]
                            文書の全部の図を1つのフォルダに書き出す(既定: <id>-images)
+  image <file> --page [-o out.webp] [--dark]
+                           ページ全体(題から最後まで)を縦長の WebP に書き出す(既定: <id>.webp)。
+                           長くて1枚に入らない文書は見出しの前で区切り、<名前>-01.webp・-02.webp… に分ける
   icons [--accept azure]   クラウドの公式アイコンを各社の配布元から、公式のないサービスのロゴを
                            Iconify のアイコン集(npm)から取得する(service から自動で出る)。
                            配布ページで同意を求める提供元は、規約を読んで同意したときだけ --accept で取る
@@ -670,23 +673,24 @@ switch (cmd) {
     process.exit(await publish(args, out))
   }
   case "image": {
-    const out = flag("-o", "out.png")
+    const out = flag("-o", "out.webp")
     const pick = (name: string) => {
       const i = args.indexOf(name)
       return i >= 0 ? (args.splice(i, 1), true) : false
     }
     const orient = flag("--orient", "down") ?? "auto"
     const all = pick("--all")
+    const pageOpt = pick("--page")
     const dark = pick("--dark")
     if (!isOrient(orient)) {
       console.error(`${c.red}--orient には auto・down・right のどれかを指定してください。${c.reset}`)
       process.exit(1)
     }
-    if (!args[0] || (!all && !args[1])) {
+    if (!args[0] || (!all && !pageOpt && !args[1])) {
       console.error(help)
       process.exit(1)
     }
-    process.exit(await images(args[0], { target: args[1], out, all, dark, orient }))
+    process.exit(await images(args[0], { target: args[1], out, all, page: pageOpt, dark, orient }))
   }
   case "icons":
     process.exit(await downloadIcons((flag("--accept", "azure") ?? "").split(",").filter(Boolean), console.log, (s) => console.warn(`${c.yellow}${s}${c.reset}`)))

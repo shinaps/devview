@@ -2,7 +2,6 @@ import { ArrowDownFromLine, ArrowRightFromLine } from "lucide-react"
 import { useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react"
 import { Button } from "@/components/ui/button"
 import { FigureActions } from "@/components/CaptureButtons"
-import { useCaptureStage } from "@/components/CaptureStage"
 import { NoTools, ToolsProvider } from "@/components/PartTools"
 import { ButtonGroup } from "@/components/ui/button-group"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
@@ -11,19 +10,13 @@ import { storage } from "@/lib/storage"
 import { cn } from "@/lib/utils"
 
 /**
- * 図の包み(部品の包み Part が、図の部品にだけ使う)。図の操作のボタン(画像をコピー・画像で保存・大きく見る)を作って置き場所(PartTools)に渡し、
- * 写し台(画像のための描き直し)を持つ。part は部品の要素(写す対象)。onExpand は大きく見る画面を開く(画面は Part が持つ)。
+ * 図の包み(部品の包み Part が、図の部品にだけ使う)。図の操作のボタン(画像をコピー・画像で保存・大きく見る)を作って置き場所(PartTools)に渡す。
+ * 写し台(画像のための描き直し)は部品の包みが持つ。part は部品の要素(写す対象)。onExpand は大きく見る画面を開く(画面は Part が持つ)。
  * ボタンは図が自分の枠の内側の一番上の行に置く(components/PartTools。縮図なら縮図の枠の一番上の行)。いつも見えている
  */
-export function FigureTools({ label, className, part, onExpand, children }: { label: string; className?: string; part: RefObject<HTMLElement | null>; onExpand: () => void; children: ReactNode }) {
-  const stage = useCaptureStage(part, children, className)
+export function FigureTools({ label, part, onExpand, children }: { label: string; part: RefObject<HTMLElement | null>; onExpand: () => void; children: ReactNode }) {
   const partEl = useCallback(() => part.current, [part])
-  return (
-    <>
-      {stage}
-      <ToolsProvider value={<FigureActions label={label} part={partEl} onExpand={onExpand} />}>{children}</ToolsProvider>
-    </>
-  )
+  return <ToolsProvider value={<FigureActions label={label} part={partEl} onExpand={onExpand} />}>{children}</ToolsProvider>
 }
 
 /**
