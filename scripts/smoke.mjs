@@ -1398,6 +1398,9 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
     } catch (e) {
       // SMOKE_TRACE=1 なら、失敗の詳しい中身(Playwright の待ちの記録)まで出す
       errors.push(process.env.SMOKE_TRACE ? e.message : e.message.split("\n")[0])
+      // 落ちた手順が開いたままにした画面(大きく見る画面・ダイアログ)を閉じる。残すと、後の手順のクリックやダイアログの確かめまで
+      // 巻き込んで落ち、最初の失敗が埋もれる
+      for (let k = 0; k < 3 && (await page.getByRole("dialog").count().catch(() => 0)); k++) await page.keyboard.press("Escape").catch(() => {})
     }
     if (process.env.SMOKE_TIME) console.error(`    ${((performance.now() - ts) / 1000).toFixed(1)}s [${name} ${scheme}] ${label}`)
     // textContent で見る(innerText は文書全体の配置を計算させるので、手順ごとに呼ぶと重い。落ちた画面は中身ごと消えるので textContent でも分かる)
@@ -1658,14 +1661,8 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
           await ctx.clock.runFor(400)
           const w2 = await bar.evaluate((e) => e.getBoundingClientRect().width)
           if (!(w2 > w1)) throw new Error(`再生中にバーが伸びない(${w1} → ${w2})`)
-          // いまの場面の説明が、線(自分自身への手順はその部品)のそばの吹き出しに出る
-          // 吹き出しは図の描き直しのあとに置かれるので、出るまで待つ(偽の時計は止めていないので、待つ間も実時間で進む)
-          // 説明のない1つだけの手順の場面は吹き出しを出さず、再生の操作の読み上げ専用の文(data-step-live)で伝える
-          const told = await until(async () => (await flow.locator("[data-bubble]").first().innerText({ timeout: 500 }).catch(() => "")).includes(":") || !!(await flow.locator("[data-step-live]").textContent().catch(() => "")), 5000)
-          // 吹き出しが出ないのは線が消えたままのときが多いので、先に線とゾーンを見て、原因に近いほうで落とす
-          const gone = await flow.evaluate(() => (window.edgesWatch?.disconnect(), window.edgesGone))
-          if (gone) throw new Error(`再生で場面が変わったときに、図の線がすべて消えたかゾーンが隠れた(${gone})`)
-          if (!told) throw new Error("再生中に、場面の説明が出ない")
+          // 先に止めてから、場面の説明と線を見る(説明を待つ間も時計は実時間で進むので、短い手順図は待つうちに最後まで再生し終え、
+          // スペースで止める確かめが「最後まで再生した」で落ち、開いたままの画面がその後の確かめまで巻き込んでいた)
           // 止まったあとの手順と、時計を進めたあとの手順を比べる。押す前に読むと、押したキーが届くまでの間にも時計が進み、
           // 短い手順では次の手順に変わっていて、止まっているのに止まらないと見誤る。止まると再生のボタンに戻る
           // 最後まで再生し終えても再生のボタンに戻るので、バーが満ちきっていない(途中で止まった)ことも見る
@@ -1674,6 +1671,14 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
           if (!(await until(() => player.locator('button[aria-label="再生"]').isVisible(), 5000))) throw new Error("スペースで止まらない")
           const held = await player.locator("[data-pos]").innerText()
           if ((await bar.evaluate((e) => e.getBoundingClientRect().width / e.parentElement.getBoundingClientRect().width)) > 0.995) throw new Error("スペースで止まらず、最後まで再生した")
+          // いまの場面の説明が、線(自分自身への手順はその部品)のそばの吹き出しに出る
+          // 吹き出しは図の描き直しのあとに置かれるので、出るまで待つ(偽の時計は止めていないので、待つ間も実時間で進む)
+          // 説明のない1つだけの手順の場面は吹き出しを出さず、再生の操作の読み上げ専用の文(data-step-live)で伝える
+          const told = await until(async () => (await flow.locator("[data-bubble]").first().innerText({ timeout: 500 }).catch(() => "")).includes(":") || !!(await flow.locator("[data-step-live]").textContent().catch(() => "")), 5000)
+          // 吹き出しが出ないのは線が消えたままのときが多いので、先に線とゾーンを見て、原因に近いほうで落とす
+          const gone = await flow.evaluate(() => (window.edgesWatch?.disconnect(), window.edgesGone))
+          if (gone) throw new Error(`再生で場面が変わったときに、図の線がすべて消えたかゾーンが隠れた(${gone})`)
+          if (!told) throw new Error("再生した場面の説明が出ない")
           await ctx.clock.runFor(2000)
           if ((await player.locator("[data-pos]").innerText()) !== held) throw new Error("スペースで止まらない")
           // どの場面でも、吹き出しは光っている線と両端の部品を隠さない(場面ごとに選んで確かめる)。
