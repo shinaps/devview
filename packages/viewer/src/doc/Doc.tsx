@@ -1,4 +1,4 @@
-import { allBlocks, archView, QUADRANT_GONE, embedGroups, parentIds, FIGURE_LABEL, LIST_KINDS, parseDoc, parseInlineArch, type DocBlock, type ListKind, type Question, type Spec, type Story, type View, viewTables } from "@shinaps/devview-schema"
+import { allBlocks, archView, QUADRANT_GONE, embedGroups, parentIds, FIGURE_LABEL, LIST_KINDS, parseDoc, parseInlineSpec, type DocBlock, type ListKind, type Question, type Spec, type Story, type View, viewTables } from "@shinaps/devview-schema"
 import { ArrowLeft } from "lucide-react"
 import { flushSync } from "react-dom"
 import { createContext, Fragment, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
@@ -38,6 +38,7 @@ import { ImpactCard } from "./Impacts"
 import { FocusCard, ReviewList, ReviewSummary } from "./Review"
 import { EndpointCard, EndpointGroup, RouteGraph, routeGraph } from "./Api"
 import { FlowBlock } from "./Flow"
+import { CopyMenu } from "../components/CopyMenu"
 import { BoxDiagram } from "./BoxDiagrams"
 
 /**
@@ -468,18 +469,51 @@ function DataArch({ ids }: { ids: string[] }) {
   return scoped?.drill ? <div data-drill={scoped.drill}>{part}</div> : part
 }
 
-/** 文書の中にその場で書いた構成図。データの構成図とは別の1枚として描く(読めない中身は check が知らせ、ここでは描かない) */
-function InlineArch({ text, ids }: { text: string; ids: string[] }) {
+/**
+ * 文書の中にその場で書いた図(読めない中身は check が知らせ、ここでは描かない)。構成図はデータの構成図とは別の1枚として描く。
+ * flows のある囲みは手順図だけを描き(parseInlineSpec)、データの手順図を ```devview F-1 で置いたときと同じ部品(枠・図の操作・大きく見る・画像)にする。
+ * ストーリーの見出しは付けない(その場の手順図はデータのストーリーに属さない)
+ */
+function InlineFigure({ text, ids }: { text: string; ids: string[] }) {
   const { model } = useSpecData()
-  const r = useMemo(() => parseInlineArch(text), [text])
-  // コンポーネントに添付した図(attach)の題は文書のデータの views から引くので、その場の構成図にも渡す
-  const spec = useMemo(() => ("error" in r ? undefined : { ...r.spec, views: model.spec.views }), [r, model.spec.views])
-  if (!spec) return null
+  const r = useMemo(() => parseInlineSpec(text, model.spec), [text, model.spec])
+  // コンポーネント・手順に添付した図(attach)の題は文書のデータの views から引くので、その場の図にも渡す。
+  // 題名は文書のもの(右クリックでコピーする会話の書き出しが、どの文書の図かを言えるように)
+  const spec = useMemo(() => ("error" in r ? undefined : { ...r.spec, feature: model.spec.feature, views: model.spec.views }), [r, model.spec.feature, model.spec.views])
+  if (!spec || "error" in r) return null
+  if (r.kind === "flow") {
+    // ```devview の後ろに手順図の ID を書いたら、その手順図だけを描く
+    const flows = ids.length ? spec.flows.filter((f) => ids.includes(f.id)) : spec.flows
+    const shown = flows.map((f) => f.id)
+    return (
+      <ScopedSpec spec={spec}>
+        {/* 右クリックのコピーのメニューは、図の中身(その場のデータ)で要素を引く。外の文書のデータには、その場の図の要素がない */}
+        <CopyMenu>
+          <Part name="embed" id={shown.join(" ")} items={shown} className="text-sm leading-normal [&>*:last-child]:mb-0">
+            {/* 図の操作のボタンは、データの手順図を並べたときと同じく最初の手順図の見出しの行にだけ置く */}
+            {flows.map((f, i) => (
+              <Card key={f.id} className="mb-5">
+                {i > 0 ? (
+                  <NoTools>
+                    <FlowBlock flow={f} />
+                  </NoTools>
+                ) : (
+                  <FlowBlock flow={f} />
+                )}
+              </Card>
+            ))}
+          </Part>
+        </CopyMenu>
+      </ScopedSpec>
+    )
+  }
   return (
     <ScopedSpec spec={spec}>
-      <Part name="arch" label="構成図" id={ids.join(" ")} className="text-sm leading-normal">
-        <ArchCanvas highlight={ids} />
-      </Part>
+      <CopyMenu>
+        <Part name="arch" label="構成図" id={ids.join(" ")} className="text-sm leading-normal">
+          <ArchCanvas highlight={ids} />
+        </Part>
+      </CopyMenu>
     </ScopedSpec>
   )
 }
@@ -496,7 +530,7 @@ function Block({ block: b, headIds }: { block: DocBlock; headIds?: string[] }) {
       return headIds ? <Markdown text={b.text} doc headIds={headIds} /> : <Markdown text={b.text} />
     case "arch":
       return b.inline !== undefined ? (
-        <InlineArch text={b.inline} ids={b.ids} />
+        <InlineFigure text={b.inline} ids={b.ids} />
       ) : (
         <DataArch ids={b.ids} />
       )

@@ -4,7 +4,7 @@ import { dirname, join } from "node:path"
 import { createInterface } from "node:readline/promises"
 import { createHash } from "node:crypto"
 import { gunzipSync, inflateRawSync } from "node:zlib"
-import { parseInlineArch, specBlocks, zoneService, type Spec } from "@shinaps/devview-schema"
+import { parseInlineSpec, specBlocks, zoneService, type Spec } from "@shinaps/devview-schema"
 
 /*
  * クラウドの公式アイコン。
@@ -209,7 +209,7 @@ export const specComponents = (spec: Spec) => [
  * 自分の icon(埋め込み済みの data URL)で描くコンポーネントの分は入れない(HTML に使わない画像を入れない)
  */
 function usedServices(spec: Spec): Set<string> {
-  const specs = [spec, ...specBlocks(spec).flatMap((b) => (b.type === "arch" && b.inline ? [parseInlineArch(b.inline)] : [])).flatMap((r) => ("spec" in r ? [r.spec] : []))]
+  const specs = [spec, ...specBlocks(spec).flatMap((b) => (b.type === "arch" && b.inline ? [parseInlineSpec(b.inline, spec)] : [])).flatMap((r) => ("spec" in r ? [r.spec] : []))]
   return new Set(specs.flatMap((s) => [...specComponents(s).map(({ comp: c }) => (c.icon?.startsWith("data:") ? undefined : c.service)), ...s.zones.map(zoneService)]).filter((k): k is string => !!k))
 }
 

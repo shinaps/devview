@@ -19,6 +19,8 @@ export function CopyMenu({ children }: { children: ReactNode }) {
     <div
       className="contents"
       onContextMenu={(e) => {
+        // その場の図の中は、その図の中身で引く内側のメニュー(InlineFigure)が先に出している。外の文書のデータで同じ ID を引いて重ねて出さない
+        if (e.defaultPrevented) return
         const el = (e.target as HTMLElement).closest<HTMLElement>("[data-copy], [data-ref]")
         const key = el?.dataset.copy ?? el?.dataset.ref
         const target = key ? copyTarget(model, key) : undefined

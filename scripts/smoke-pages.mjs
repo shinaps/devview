@@ -4,7 +4,7 @@ import { spawn } from "node:child_process"
 import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { createServer } from "node:http"
 import { join } from "node:path"
-import { parseInlineArch, validate } from "../packages/schema/src/index.ts"
+import { parseInlineSpec, validate } from "../packages/schema/src/index.ts"
 import { zip } from "../packages/viewer/src/lib/zip.ts"
 
 /** check の誤りと注意(ページのリンク・たどれないページ・parent・同じカードを2つのページに置く・中身の図のない親) */
@@ -34,7 +34,7 @@ export function pageSchemaChecks(failures) {
   const q = { id: "Q-1", text: "どちらにするか", options: [{ title: "a" }, { title: "b" }] }
   if (!has(validate({ ...spec("# x\n\n```devview a\n```\n\n[次](x.more.md)", [["more", "# 次\n\n```devview Q-1\n```"]]), questions: [q] }), "warnings", "未決事項は最初のページ")) fail("最初のページ以外に置いた未決事項を注意しない")
   // その場の構成図は親に畳まず並べて描くので、parent を書いたら知らせる(置けない中身の図を促す注意は出さない)
-  const inline = parseInlineArch(JSON.stringify({ components, connections: [] }))
+  const inline = parseInlineSpec(JSON.stringify({ components, connections: [] }))
   if (!inline.warnings?.some((w) => w.path === "components.1.parent") || inline.warnings.some((w) => w.message.includes("どのページにもありません"))) fail(`その場の構成図の parent を知らせないか、置けない中身の図を促す(${inline.warnings?.map((w) => w.message).join(" / ")})`)
   if (inline.spec?.components.some((c) => c.parent)) fail("その場の構成図の parent が描くデータに残る")
   // 段階の図は全体の図と同じく親に畳む。データの親の中身の図があれば何も言わず、なければ(子がどこにも描かれないので)知らせる

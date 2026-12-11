@@ -1,0 +1,9 @@
+{
+  "specVersion": "0.1",
+  "feature": { "id": "inline-flow", "title": "投稿が一覧に出るまで", "summary": "データに flows を書かず、文書の囲みでその場の手順図を書いた文書。", "updated": "2026-12-11" },
+  "components": [
+    { "id": "api", "name": "API", "kind": "worker", "service": "cloudflare/workers", "desc": "投稿を受けて担当の DB に書く。" },
+    { "id": "posts-db", "name": "投稿 D1", "kind": "db", "service": "cloudflare/d1", "desc": "担当の利用者の投稿を持つ。" }
+  ],
+  "connections": [{ "from": "api", "to": "posts-db", "label": "読み書き" }]
+}

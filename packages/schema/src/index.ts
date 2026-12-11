@@ -1050,17 +1050,26 @@ export function attachments(spec: Spec, blocks = specBlocks(spec)): { group: str
   for (const b of allBlocks(blocks)) {
     const at = `文書 ${b.line} 行目`
     if (b.type === "arch" && b.inline !== undefined) {
-      // 読めない中身・形の違う中身(null・配列・components が配列でない)は check が parseInlineArch で知らせるので、ここでは添付なしとして読む
-      let comps: unknown = undefined
-      try {
-        comps = (JSON.parse(b.inline) as { components?: unknown } | null)?.components
-      } catch {
-        /* 上と同じく check が知らせる */
+      // 読めない中身・形の違う中身(null・配列・components が配列でない)は check が parseInlineSpec で知らせるので、ここでは添付なしとして読む
+      const raw = ((): { components?: unknown; flows?: unknown } | null => {
+        try {
+          return JSON.parse(b.inline!) as { components?: unknown; flows?: unknown } | null
+        } catch {
+          return null // 上と同じく check が知らせる
+        }
+      })()
+      const list = (x: unknown) => (Array.isArray(x) ? (x as unknown[]).filter((y): y is Record<string, unknown> => !!y && typeof y === "object") : [])
+      const idsOf = (x: Record<string, unknown>) => attachIds(x as { attach?: string | string[] }).filter((y) => typeof y === "string")
+      for (const c of list(raw?.components)) {
+        const ids = idsOf(c)
+        if (ids.length) out.push({ group: `${at} ${c.id}`, path: at, views: ids })
       }
-      for (const c of Array.isArray(comps) ? comps : []) {
-        const ids = c && typeof c === "object" ? attachIds(c as { attach?: string | string[] }).filter((x) => typeof x === "string") : []
-        if (ids.length) out.push({ group: `${at} ${(c as { id?: unknown }).id}`, path: at, views: ids })
-      }
+      // その場の手順図の手順の添付は、データの手順図と同じく手順図ごとのまとまり(手順の順に前 / 次で移る)
+      for (const f of list(raw?.flows))
+        for (const x of list(f.steps)) {
+          const ids = idsOf(x)
+          if (ids.length) out.push({ group: String(f.id), path: at, views: ids })
+        }
     }
     const ids = viewMentions(b, views)
     if (ids.length) out.push({ group: at, path: at, views: ids, doc: true })
@@ -1648,6 +1657,24 @@ function parseStates(body: string[]) {
 export const STATE_EDGE_MARK = "[*]"
 /** 状態遷移図の状態の名前(書いた順。始まり・終わりの印は除く)。列の取りうる値と照らすのに使う */
 export const stateNames = (edges: StateEdge[]) => [...new Set(edges.flatMap((e) => [e.from, e.to]))].filter((n) => n !== STATE_EDGE_MARK)
+/**
+ * 状態遷移図の状態のうち、処理の段(動作)に見える名前。状態は1つのものが取る名前(公開中・配信停止・Aで運用・Bは待機・再照合中)で、
+ * 処理の段は何かをする文(画像をR2に保存・配置表で担当D1を引く・primaryから最新を読む)。見分けは、目的語の「を」か起点の「から」があるか、
+ * 動詞の言い切り(う段のかなで終わる。「〜ている」は状態なので除く)で終わるか。きっかけ(「:」の後ろ)は動作で書くのが普通なので見ない
+ */
+const actionState = (name: string) => /を|から/.test(name) || (/[うくぐすつぬぶむる]$/.test(name) && !/[てで][いあ]る$/.test(name))
+/**
+ * 状態遷移図の流用を知らせるしきい値(処理の段に見える状態の割合)。手順図にすべき流れを状態遷移図で代用した実際の文書の8枚は 0.44〜0.83、
+ * 同じ文書の正しい2枚(版の移り変わり・切替の段階)は 0 と 0.17(「新構成を照合」の1つ)、examples・カタログ・smoke の fixture の状態遷移図はどれも 0 だった。
+ * 間の 1/3 にし、状態が3つ未満の小さな図と、動作に見える状態が1つだけの図は知らせない(1つの言い回しで決めつけない)
+ */
+const ACTION_STATE_SHARE = 1 / 3
+/** 処理の段に見える状態の名前(知らせるほど多いときだけ。少なければ []) */
+export function actionStates(edges: StateEdge[]): string[] {
+  const names = stateNames(edges)
+  const acts = names.filter(actionState)
+  return names.length >= 3 && acts.length >= 2 && acts.length / names.length >= ACTION_STATE_SHARE ? acts : []
+}
 
 /** 字下げ(2 文字で 1 段)で入れ子を表す。名前が / で終われば フォルダ。名前の後ろの + ~ - は新規・変更・削除、その後ろは説明 */
 function parseTree(body: string[]): TreeItem[] {
@@ -2478,13 +2505,16 @@ function docMentions(spec: Spec, blocks = specBlocks(spec), chips = true, review
 
 /**
  * 文書のどこかの図に描かれるコンポーネント・ゾーン。データの構成図は強調の有無にかかわらず全体を描くので、1つあれば全部。
- * 構成図がなくても、置いた手順図の参加者と、置いた API の処理がたどるコンポーネントは、その手順図に描かれる
+ * 構成図がなくても、置いた手順図(その場で書いた手順図も)の参加者と、置いた API の処理がたどるコンポーネントは、その手順図に描かれる
  */
 function drawnComponents(spec: Spec, blocks: DocBlock[], placed: Set<string>): Set<string> {
   const comps = new Set([...spec.components.map((c) => c.id), ...spec.zones.map((z) => z.id)])
   const arch = allBlocks(blocks).some((b) => (b.type === "arch" && !b.inline) || (b.type === "embed" && b.ids.some((id) => comps.has(id))))
   if (arch) return comps
+  // その場の手順図がデータから引いた participants も、その手順図に描かれる
+  const inline = allBlocks(blocks).flatMap((b) => (b.type === "arch" && b.inline !== undefined ? [parseInlineSpec(b.inline, spec)] : []))
   return new Set([
+    ...inline.flatMap((r) => ("spec" in r && r.kind === "flow" ? r.spec.flows.flatMap((f) => f.participants) : [])),
     ...spec.flows.filter((f) => placed.has(f.id)).flatMap((f) => f.participants),
     ...spec.endpoints.filter((e) => placed.has(e.id)).flatMap((e) => [...endpointLinks(e).components]),
   ])
@@ -2633,11 +2663,16 @@ export function docBodyProse(doc: string, blocks = parseDoc(doc)): number {
 }
 
 /**
- * 文書の中にその場で書いた構成図(```devview の中身の JSON: zones・components・connections)を読む。
- * データ(.json)のコンポーネントとは別の図なので、データとは混ぜずに1つのデータとして検証する
+ * 文書の中にその場で書いた図(```devview の中身の JSON)を読む。zones・components・connections なら構成図、flows があれば手順図。
+ * flows があるときは手順図だけを描き、components は participants の名前・種類の定義として使う(構成図と手順図を1つの囲みから両方描くと、
+ * 同じ箱が2枚並び、どちらが何を伝える図か読み手が迷う。構成図も見せたいなら別の囲みに書く)。
+ * 手順図の participants は、囲みに書いたコンポーネントになければデータ(.json)のコンポーネントから引く(データの構成図に描いた箱の流れを、
+ * データに flows を足さずに書けるように。囲みとデータの両方にあれば囲みのものを使う)。構成図はデータのコンポーネントとは混ぜない別の1枚。
+ * kind はどちらの図か、label は check の文の頭に付ける図の名前
  */
-const INLINE_SHAPE = "構成図の中身が JSON のオブジェクトとして読めません({ \"zones\": [...], \"components\": [...], \"connections\": [...] } の形で書いてください)"
-export function parseInlineArch(text: string): { spec: Spec; warnings: Issue[] } | { error: string } {
+export type InlineFigure = { spec: Spec; warnings: Issue[]; kind: "arch" | "flow"; label: string }
+const INLINE_SHAPE = '囲みの中身が JSON のオブジェクトとして読めません(構成図は { "zones": [...], "components": [...], "connections": [...] }、手順図は { "components": [...], "flows": [...] } の形で書いてください)'
+export function parseInlineSpec(text: string, data?: Pick<Spec, "components" | "zones" | "connections">): InlineFigure | { error: string } {
   let raw: unknown
   try {
     raw = JSON.parse(text)
@@ -2645,19 +2680,56 @@ export function parseInlineArch(text: string): { spec: Spec; warnings: Issue[] }
     return { error: INLINE_SHAPE }
   }
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { error: INLINE_SHAPE }
-  // その場の構成図は1枚だけで、降りる先の中身の図を置けないので、親に畳まずに全部のコンポーネントを並べて描く。
+  const obj = raw as { components?: unknown; zones?: unknown; connections?: unknown; flows?: unknown }
+  const flowsRaw = obj.flows
+  const kind = Array.isArray(flowsRaw) && flowsRaw.length > 0 ? "flow" : "arch"
+  const label = kind === "flow" ? "手順図" : "構成図"
+  // その場の図は1枚だけで、降りる先の中身の図を置けないので、親に畳まずに全部のコンポーネントを並べて描く。
   // parent はここで外して知らせる(残すと、置けない中身の図を置くよう促す注意になる)
-  const comps = (raw as { components?: unknown }).components
-  const nested = Array.isArray(comps) ? comps.flatMap((c, i) => (c && typeof c === "object" && "parent" in c ? [i] : [])) : []
-  if (nested.length) (raw as { components: object[] }).components = (comps as object[]).map((c, i) => (nested.includes(i) ? { ...c, parent: undefined } : c))
-  const r = validate({ ...(raw as object), feature: { id: "inline", title: "構成図" }, doc: "-" })
-  // コンポーネントに添付する図(attach)は文書のデータの views にあるので、ここでは確かめない(validate の図の確かめが文書の側で見る)
-  const own = (e: Issue) => !e.path.endsWith(".attach")
-  const errors = r.errors.filter(own)
-  if (errors.length || !r.spec) return { error: `構成図の中身: ${errors.map((e) => `${e.path} ${e.message}`).join(" / ")}` }
+  const comps = Array.isArray(obj.components) ? (obj.components as unknown[]) : undefined
+  const nested = comps ? comps.flatMap((c, i) => (c && typeof c === "object" && "parent" in c ? [i] : [])) : []
+  const own = { components: comps?.length ?? 0, zones: Array.isArray(obj.zones) ? obj.zones.length : 0, connections: Array.isArray(obj.connections) ? obj.connections.length : 0 }
+  let merged: Record<string, unknown> = { ...obj, ...(comps ? { components: comps.map((c, i) => (nested.includes(i) ? { ...(c as object), parent: undefined } : c)) } : {}) }
+  const missing: Issue[] = []
+  if (kind === "flow") {
+    const ownIds = new Set((comps ?? []).map((c) => (c as { id?: unknown } | null)?.id).filter((x): x is string => typeof x === "string"))
+    const dataIds = new Set((data?.components ?? []).map((c) => c.id))
+    const wanted = new Set<string>()
+    ;(flowsRaw as unknown[]).forEach((f, i) => {
+      const ps = (f as { participants?: unknown } | null)?.participants
+      ;(Array.isArray(ps) ? ps : []).forEach((p, j) => {
+        if (typeof p !== "string" || ownIds.has(p)) return
+        if (dataIds.has(p)) wanted.add(p)
+        else missing.push({ path: `flows.${i}.participants.${j}`, message: `コンポーネント "${p}" が、この囲みの components にもデータ(<id>.json)の components にもありません。participants には、どちらかに書いたコンポーネントの id を書いてください。${candidates([...ownIds, ...dataIds], p)}` })
+      })
+    })
+    // データから引くのは名前・種類・ゾーンを描くための箱だけ。親に畳まず(その場の図は降りられない)、つながりは引いた箱どうしのものだけ
+    const borrowed = (data?.components ?? []).filter((c) => wanted.has(c.id)).map((c) => ({ ...c, parent: undefined, attach: undefined }))
+    const ownZones = new Set((Array.isArray(obj.zones) ? obj.zones : []).map((z) => (z as { id?: unknown } | null)?.id))
+    const zoneIds = new Set(borrowed.flatMap((c) => zonesOf({ zones: data?.zones ?? [] }, c.zone)))
+    const zones = (data?.zones ?? []).filter((z) => zoneIds.has(z.id) && !ownZones.has(z.id))
+    const connections = (data?.connections ?? []).filter((k) => wanted.has(k.from) && wanted.has(k.to))
+    merged = { ...merged, components: [...((merged.components as unknown[]) ?? []), ...borrowed], zones: [...(Array.isArray(obj.zones) ? obj.zones : []), ...zones], connections: [...(Array.isArray(obj.connections) ? obj.connections : []), ...connections] }
+  }
+  // 手順図はこの囲みに置いたものなので、検証のための文書にも置く(置かないと「文書に出てきません」の注意になる)
+  const placedDoc = kind === "flow" ? (flowsRaw as unknown[]).map((f) => `\`\`\`devview ${String((f as { id?: unknown } | null)?.id)}\n\`\`\``).join("\n\n") : "-"
+  const r = validate({ ...merged, feature: { id: "inline", title: label }, doc: placedDoc })
+  // 囲みに書いた所の誤り・注意だけを返す。データから引いた箱(配列の後ろに足した分)はデータの側で確かめている。
+  // コンポーネント・手順に添付する図(attach)は文書のデータの views にあるので、ここでは確かめない(validate の図の確かめが文書の側で見る)。
+  // 囲みにもデータにもない participants は上で知らせたので、validate の同じ誤りは重ねない
+  const mine = (e: Issue) => {
+    // 検証のための文書(placedDoc)の側の誤り・注意は、書き手の文書のものではない
+    if (e.path.endsWith(".attach") || e.path === "doc" || e.path.startsWith("文書") || missing.some((m) => m.path === e.path)) return false
+    const m = /^(components|zones|connections)\.(\d+)/.exec(e.path)
+    return !m || +m[2] < own[m[1] as keyof typeof own]
+  }
+  // ストーリーはデータの flows と組で描く部品なので、その場の手順図は結べない(データにある US-1 でも「ありません」と読めないよう、理由を言う)
+  const storyless = (e: Issue) => (/^flows\.\d+\.steps\.\d+\.story$/.test(e.path) ? { ...e, message: "その場の手順図はストーリーに結べません(ストーリーと手順図はデータの組で描くため)。story を消すか、手順図をデータ(<id>.json)の flows に書いてください" } : e)
+  const errors = [...missing, ...r.errors.filter(mine).map(storyless)]
+  if (errors.length || !r.spec) return { error: `${label}の中身: ${errors.map((e) => `${e.path} ${e.message}`).join(" / ")}` }
   // 注意も返す(綴りを誤った項目は黙って捨てられ、図から消えたことに気づけないので)。文書がない・文書に出ないといった、文書の側の注意は外す
-  const flat = nested.map((i) => ({ path: `components.${i}.parent`, message: "その場の構成図では parent を使いません(子も親と並べて描きます)。親の箱に畳んで中身の図へ降りるなら、データ(<id>.json)の components に書いてください" }))
-  return { spec: r.spec, warnings: [...flat, ...r.warnings.filter((w) => own(w) && w.path !== "doc" && !w.path.startsWith("文書"))] }
+  const flat = nested.map((i) => ({ path: `components.${i}.parent`, message: `その場の${label}では parent を使いません(子も親と並べて描きます)。親の箱に畳んで中身の図へ降りるなら、データ(<id>.json)の components に書いてください` }))
+  return { spec: r.spec, warnings: [...flat, ...r.warnings.filter(mine)], kind, label }
 }
 
 /** 「テーブル名.列名」の列(今の定義。入れ子の列は見ない) */
@@ -3177,6 +3249,20 @@ export function validate(raw: unknown): Validation {
       if (problem) errors.push({ path: `文書 ${x.line} 行目`, message: problem })
     }
     for (const x of cellImageProblems(blocks)) errors.push({ path: `文書 ${x.line} 行目`, message: x.message })
+    // その場で書いた手順図の ID と、置いた囲みの行
+    const inlineFlows = new Map<string, string>()
+    // その場の手順図の ID(文のチップの案内に使う。チップは囲みより前の文にも書けるので先に集める。読めない囲みは下で知らせる)
+    const inlineFlowIds = new Set(
+      allBlocks(blocks).flatMap((b) => {
+        if (b.type !== "arch" || b.inline === undefined) return []
+        try {
+          const f = (JSON.parse(b.inline) as { flows?: unknown } | null)?.flows
+          return Array.isArray(f) ? f.map((x) => String((x as { id?: unknown } | null)?.id)) : []
+        } catch {
+          return []
+        }
+      }),
+    )
     for (const b of allBlocks(blocks)) {
       const at = `文書 ${b.line} 行目`
       // 閉じのない囲みは、文書の終わりまでが囲みの中身になり、後ろの文や部品が黙って消える
@@ -3196,6 +3282,11 @@ export function validate(raw: unknown): Validation {
       for (const c of chipRefs(b)) {
         if (chipSeen.has(`${c.id}\n${c.line}`)) continue
         chipSeen.add(`${c.id}\n${c.line}`)
+        // その場の図の要素はデータにないので、チップの移る先・名前を引けない
+        if (inlineFlowIds.has(c.id) && !all.has(c.id)) {
+          need(false, `文書 ${c.line} 行目`, `[[${c.id}]] はその場で書いた手順図で、チップでは指せません(チップの名前と移る先はデータから引くため)。手順図の題を文で書くか、チップで指したいならデータ(<id>.json)の flows に書いて \`\`\`devview ${c.id} で置いてください`)
+          continue
+        }
         need(all.has(c.id) || focusIds.has(c.id) || columnIds.has(c.id), `文書 ${c.line} 行目`, `[[${c.id}]] の参照先がありません。コンポーネント・テーブル・判断などの ID か、「テーブル名.列名」を書いてください。${candidates([...all, ...focusIds], c.id)}`)
       }
       // ブロック図はなくした。箱と線の概念図を別に持つと、コンポーネントのつながりが構成図と二重になる
@@ -3223,9 +3314,20 @@ export function validate(raw: unknown): Validation {
         )
       }
       if (b.type === "arch" && b.inline !== undefined) {
-        const r = parseInlineArch(b.inline)
+        const r = parseInlineSpec(b.inline, spec)
         if ("error" in r) need(false, at, r.error)
-        else {
+        else if (r.kind === "flow") {
+          for (const w of r.warnings) warnings.push({ path: at, message: `手順図の中身: ${w.path} ${w.message}` })
+          // 文の [[F-1]] や devview image F-1 がどの手順図か決まるよう、その場の手順図の ID もデータの ID・ほかの囲みの手順図と重ねない
+          for (const f of r.spec.flows) {
+            const prev = inlineFlows.get(f.id)
+            need(!all.has(f.id), at, `手順図の ID "${f.id}" はデータ(<id>.json)の ID と重なっています。その場の手順図には、データにない ID を付けてください`)
+            need(prev === undefined, at, `手順図の ID "${f.id}" は ${prev} の囲みの手順図と重なっています。囲みごとに別の ID を付けてください`)
+            inlineFlows.set(f.id, at)
+          }
+          const own = r.spec.flows.map((f) => f.id)
+          b.ids.forEach((id) => need(own.includes(id), at, `手順図 "${id}" がありません。手順図の囲みの \`\`\`devview の後ろには、描く手順図をこの囲みの flows の id で書きます(書かなければ全部を描きます)。${candidates(own, id)}`))
+        } else {
           for (const w of r.warnings) warnings.push({ path: at, message: `構成図の中身: ${w.path} ${w.message}` })
           const own = [...r.spec.components.map((c) => c.id), ...r.spec.zones.map((z) => z.id)]
           b.ids.forEach((id) => need(own.includes(id), at, `コンポーネント "${id}" がありません。\`\`\`devview の後ろには、この囲みの JSON に書いたコンポーネント・ゾーンの id を書いてください(強調するコンポーネント)。${candidates(own, id)}`))
@@ -3246,6 +3348,13 @@ export function validate(raw: unknown): Validation {
         b.bad.forEach((k) => warnings.push({ path: `文書 ${b.line + k + 1} 行目`, message: "状態遷移の行は「状態 -> 状態: きっかけ」の形で書いてください(状態を持つ列は「column: テーブル名.列名」の行)" }))
         b.edges.forEach((e) => e.from === STATE_EDGE_MARK && e.to === STATE_EDGE_MARK && errors.push({ path: at, message: "「[*] -> [*]」は書けません。[*] は始まり(左)か終わり(右)の片方に書いてください" }))
         if (b.column) checkStatesColumn(spec, b.column, stateNames(b.edges), at, errors, warnings)
+        // 列に結んだ図は列の値が状態なので、流用の疑いは見ない。手順図はデータがなくても囲みの JSON で書けるので、そちらへ案内する
+        const acts = b.column ? [] : actionStates(b.edges)
+        if (acts.length)
+          warnings.push({
+            path: at,
+            message: `状態遷移図の状態 ${stateNames(b.edges).length} つのうち ${acts.length} つ(「${acts.slice(0, 2).join("」「")}」など)が、処理の段(動作)に見えます。状態遷移図は1つのものが取る状態(公開中・配信停止など)の移り変わりを描きます。コンポーネントどうしの処理の流れなら手順図にしてください(データの JSON を作らなくても、\`\`\`devview の囲みに components と flows の JSON を書けば、その場の手順図になります)`,
+          })
       }
       if (b.type === "chart") {
         need(b.chart.series.length > 0 && b.chart.rows.length > 1, at, "```chart の1行目に「時刻 | 系列」の見出し、続けて「時刻 | 値」の行を2行以上書いてください")

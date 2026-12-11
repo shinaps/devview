@@ -21,6 +21,7 @@ import { catalogItems, expressions, headHref, itemLink } from "./catalog-doc.ts"
 import { checkFigures, figureSchemaChecks } from "./smoke-figures.mjs"
 import { proseFigureChecks } from "./smoke-prose.mjs"
 import { checkPages, pageSchemaChecks } from "./smoke-pages.mjs"
+import { checkInlineFlow, inlineFlowSchemaChecks } from "./smoke-inline-flow.mjs"
 import { checkHtmlSave, saveSchemaChecks } from "./smoke-save.mjs"
 import { checkCardHeads, checkCompareCode, checkDataParts, checkErrorRows, checkChartHeads, checkExtremeData, checkFieldTables, checkLineCharts, checkNumUnits, checkPieLeaders, checkRoutes, checkTableCards } from "./smoke-data.mjs"
 
@@ -1568,6 +1569,7 @@ const cwdCheck = (async () => {
 
 // ページ(<id>.<page>.md)の check の誤りと注意
 pageSchemaChecks(failures)
+inlineFlowSchemaChecks(root, failures)
 // 手元のファイルを指すリンクの check の誤り
 saveSchemaChecks(failures)
 
@@ -9341,6 +9343,7 @@ const jobs = [
   full(["zoom-relayout", checkZoomRelayout]),
   ["serve", checkServe],
   ["ページ", () => checkPages({ browser, base, dir, root, failures, until, cliAny })],
+  ["その場の手順図", () => checkInlineFlow({ browser, base, dir, root, failures, until, cliAny })],
   ["HTML で保存", () => checkHtmlSave({ browser, base, dir, root, failures, until, cliAny })],
   ["runbook", withClipboard(checkRunbook)],
   ["order-history", checkOrderHistory],
