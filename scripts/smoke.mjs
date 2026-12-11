@@ -602,10 +602,11 @@ prep.catch(() => {})
   if (!r.ok) fail(`metrics・values・metric の書き方が check を通らない(${r.errors.map((e) => e.path).join(", ")})`)
   if (!r.warnings.some((w) => w.path === "questions.0.options.0.values" && w.message.includes("工数"))) fail("metrics にない名前の数(工数)を check が知らせない")
   if (r.warnings.some((w) => w.path === "questions.0.options.1.values")) fail("metrics にある名前だけの数を check が知らせる")
-  // 問いの決める人・期限: 片方でも欠ければ知らせ(書けなければ問いを消す道も示す)、両方あれば知らせない
+  // 問いの決める人・期限: 片方でも欠ければ知らせ(人・日付を作らず「未定」で足りることも示す)、両方あれば知らせない
   const who = (extra) => validate({ feature: { id: "x", title: "x" }, questions: [{ id: "Q-1", text: "x", ...extra }] }).warnings.filter((w) => w.path === "questions.0").map((w) => w.message).join(" / ")
-  if (!who({ owner: "PM" }).includes("期限(due)") || who({ owner: "PM" }).includes("決める人(owner)") || !who({}).includes("問いを消して")) fail(`決める人・期限のない問いを check が知らせない(${who({ owner: "PM" })})`)
+  if (!who({ owner: "PM" }).includes("期限(due)") || who({ owner: "PM" }).includes("決める人(owner)") || !who({}).includes("問いを消して") || !who({}).includes("作らない")) fail(`決める人・期限のない問いを check が知らせない(${who({ owner: "PM" })})`)
   if (who({ owner: "PM", due: "2026-12-20" })) fail(`決める人と期限のある問いを check が知らせる(${who({ owner: "PM", due: "2026-12-20" })})`)
+  if (who({ owner: "未定", due: "未定" })) fail(`決める人・期限を「未定」と書いた問いを check が知らせる`)
   for (const [t, v] of [["¥320k", 320000], ["1,200万円", 12000000], ["$1.5M", 1500000], ["120ms", 120], ["92%", 92]]) if (quantity(t) !== v) fail(`量の文字 ${t} を ${v} と読まない(${quantity(t)})`)
   if (metricTrend({ before: "¥320k", after: "¥120k" }) !== 1) fail("費用が減ったのを良くなったと決めない")
   if (metricTrend({ before: "90%", after: "80%", better: "higher" }) !== -1) fail("大きいほど良い量が減ったのを悪くなったと決めない")

@@ -671,8 +671,8 @@ export const Question = z.object({
   metrics: doc(z.array(QuestionMetric).default([]), "案を数で比べる項目(月額・工数・遅延など)。案の values と合わせて書くと、カードに行が案・列が項目の表を出す(どの案にも値のない項目は出ない)"),
   recommend: doc(z.number().int().min(1).optional(), "推す案の番号(options の1から)。カードで問いの下に「案n を推す。」と出す(推す案を示すのはこの1文だけ)"),
   reason: doc(Text.optional(), "推す理由(1〜2文)。recommend と一緒に書く。カードで「案n を推す。」に続けて出す"),
-  owner: doc(Text.optional(), "決める人か役割(例: `PM`・`山田`)。カードの見出しの下に出す"),
-  due: doc(Text.optional(), "いつまでに決めてほしいか(例: `2026-12-20`・`次のリリース前`)。カードの見出しの下に出す"),
+  owner: doc(Text.optional(), "決める人か役割(依頼・材料にある人。例: `PM`・`山田`。なければ `未定`)。カードの見出しの下に出す"),
+  due: doc(Text.optional(), "いつまでに決めてほしいか(依頼・材料の言葉のまま。例: `2026-12-20`・`木曜の定例`。なければ `未定`)。カードの見出しの下に出す"),
 })
 
 /**
@@ -747,7 +747,7 @@ export const Spec = z.object({
     summary: Text.default(""),
     updated: doc(Text.default(""), "YYYY-MM-DD"),
     source: internal(Text.optional()),
-    ticket: doc(z.object({ id: Text, url: Text.optional() }).optional(), "イシュー"),
+    ticket: doc(z.object({ id: Text, url: Text.optional() }).optional(), "イシュー(url は材料にあるときだけ。仮の URL を作らない)"),
   }), "文書の題 title と、イシューIDか英小文字のスラッグの id"),
   zones: z.array(Zone).default([]),
   components: z.array(Component).default([]),
@@ -2212,10 +2212,11 @@ export function validate(raw: unknown): Validation {
   spec.questions.forEach((q, i) => !q.options.length && /か[、,].+か[。?？]?\s*$/.test(q.text) && warnings.push({ path: `questions.${i}`, message: `${q.id} は案を選ばせる問いです。案を options(title・pros・cons)に、推す案を recommend に書くと、カードで比べられます` }))
   // 推す理由は「案n を推す。」に続けて出すので、推す案がないと何の理由か分からない
   spec.questions.forEach((q, i) => q.reason && !q.recommend && warnings.push({ path: `questions.${i}.reason`, message: `${q.id} に推す理由(reason)がありますが、推す案(recommend)がありません` }))
-  // 決める人と期限のない問いは、誰がいつ答えるかが読めず止まる。書けないなら、人に決めてもらうことではない(決まりで答えが出る・共有で足りる)ことが多い
+  // 決める人と期限のない問いは、誰がいつ答えるかが読めず止まる。ただし埋めることを促すと、warn を消すために材料にない人・日付を作る
+  // (評価で複数のケースが作った)。材料の言葉のまま書かせ、なければ「未定」で通す。期限が分からないことは問いを消す理由にならない
   spec.questions.forEach((q, i) => {
     const lack = [!q.owner && "決める人(owner)", !q.due && "期限(due)"].filter(Boolean)
-    if (lack.length) warnings.push({ path: `questions.${i}`, message: `${q.id} に${lack.join("と")}がありません。書いてください(期限は依頼に会議の日があればそれ、なければ「次のリリース前」など)。決める人が違う問いは分けます。書けないなら、人が案を選ぶことではないので、問いを消して本文で済ませてください` })
+    if (lack.length) warnings.push({ path: `questions.${i}`, message: `${q.id} に${lack.join("と")}がありません。依頼・材料にある人と期限を、その言葉のまま書いてください(「木曜の定例」を暦日に直さない)。材料になければ「未定」と書けば足ります。人や日付を作らないでください。決める人が違う問いは分けます。決まりや材料から答えが出ることなら、問いを消して本文で済ませてください` })
   })
   // 箱には「名前 前 → 後」と出るので、名前の中の矢印は前後の矢印と混ざり、どれが前でどれが後か読めなくなる
   spec.components.forEach((c, i) => c.metric?.label && /→|->|⇒|=>/.test(c.metric.label) && warnings.push({ path: `components.${i}.metric.label`, message: `${c.id} の量の名前「${c.metric.label}」に矢印があります。箱には「名前 前 → 後」と出るので、前後の矢印と混ざって読めません。名前は量だけ(例: 月額)にし、何から何に変えるかは desc に書いてください` }))
