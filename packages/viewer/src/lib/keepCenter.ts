@@ -1,4 +1,5 @@
 import { useLayoutEffect, type RefObject } from "react"
+import { docScroller } from "./utils"
 
 /**
  * 中身の幅や高さが変わっても、画面の縦の真ん中にある内容を同じ位置に留める。
@@ -11,14 +12,17 @@ export function useKeepCenter(box: RefObject<HTMLElement | null>) {
   useLayoutEffect(() => {
     const root = box.current
     if (!root) return
-    // 広い画面では <main> の中で、狭い画面ではページ全体でスクロールする
+    // 広い画面では <main> の中で、狭い画面ではページ全体でスクロールする。どちらかは画面の幅(768px)で変わるので、
+    // 箱は使うたびに決め直す(最初に1回だけ決めると、窓の幅を境目をまたいで変えたとき、もう動かない箱を直し続ける)。
+    // 両方の箱のスクロールアンカーを切る(切った箱だけに効くので、変わった後の箱でも上端を基準に動かさない)
     const main = root.closest("main")
-    const scroller = main && getComputedStyle(main).overflowY !== "visible" ? main : (document.scrollingElement as HTMLElement)
-    const prevAnchor = scroller.style.overflowAnchor
-    scroller.style.overflowAnchor = "none"
+    const boxes = [main, document.scrollingElement as HTMLElement].filter((x): x is HTMLElement => !!x)
+    const prevAnchor = boxes.map((x) => x.style.overflowAnchor)
+    for (const x of boxes) x.style.overflowAnchor = "none"
     const centerY = () => {
-      if (scroller === document.scrollingElement) return innerHeight / 2
-      const r = scroller.getBoundingClientRect()
+      const { page, box } = docScroller()
+      if (page) return innerHeight / 2
+      const r = box.getBoundingClientRect()
       return r.top + r.height / 2
     }
     // 真ん中の高さにある要素を、子へ降りながら一番小さいものまで探す(段落・部品の単位で留めたいので、文の中までは降りない)
@@ -55,16 +59,25 @@ export function useKeepCenter(box: RefObject<HTMLElement | null>) {
       return { el, ratio: r.height ? (cy - r.top) / r.height : 0, off: 0 }
     }
     let anchor = pick()
+    // 前に直したときの本文の箱。箱が変わった直後は新しい箱が上端にあるが、読み手が上端へ戻ったのではないので、覚えた点へ送る
+    let last = docScroller().box
     // 自分で直したスクロールで、覚えた点を選び直さない(選び直すと少しずつずれていく)
     let ours = false
-    const onScroll = () => {
+    // スクロールは本文の箱から上がってこない(<main> の scroll は泡立たない)ので、document で捕まえ、本文の箱のものだけを見る
+    // (図や表の中の箱を横に送っても、覚えた点を選び直さない)
+    const onScroll = (e: Event) => {
+      const { page, box } = docScroller()
+      if (page ? e.target !== document : e.target !== box) return
       if (ours) ours = false
       else anchor = pick()
     }
     const restore = () => {
       // いちばん上にいる間は、上端から読んでいるので上端に留める(真ん中に留めると、開いた直後に図の組み上がりで上の内容が
       // 伸びた分だけ下へ送られ、少し下から始まる)
-      if (scroller.scrollTop <= 0) return void (anchor = pick())
+      const scroller = docScroller().box
+      const switched = scroller !== last
+      last = scroller
+      if (!switched && scroller.scrollTop <= 0) return void (anchor = pick())
       if (!anchor?.el.isConnected) return void (anchor = pick())
       const r = anchor.el.getBoundingClientRect()
       const d = r.top + anchor.ratio * r.height + anchor.off - centerY()
@@ -74,14 +87,13 @@ export function useKeepCenter(box: RefObject<HTMLElement | null>) {
       // 端で止まって動かなければ scroll は起きないので、印も立てない
       if (scroller.scrollTop !== before) ours = true
     }
-    const target = scroller === document.scrollingElement ? window : scroller
-    target.addEventListener("scroll", onScroll, { passive: true })
+    document.addEventListener("scroll", onScroll, { capture: true, passive: true })
     const ro = new ResizeObserver(restore)
     ro.observe(root)
     return () => {
-      target.removeEventListener("scroll", onScroll)
+      document.removeEventListener("scroll", onScroll, { capture: true })
       ro.disconnect()
-      scroller.style.overflowAnchor = prevAnchor
+      boxes.forEach((x, i) => (x.style.overflowAnchor = prevAnchor[i]))
     }
   }, [box])
 }

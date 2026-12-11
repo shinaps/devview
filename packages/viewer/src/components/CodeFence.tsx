@@ -1,10 +1,11 @@
 import { fencePath } from "@shinaps/devview-schema"
 import { Check, Copy } from "lucide-react"
-import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 import { copyText } from "../lib/clipboard"
 import { highlightLines, type Token } from "../lib/highlight"
+import { InCompare } from "../lib/overlay"
 
 /** 1行ずつ(行継続の \ を含めて1つのコマンド)コピーできる言語。console は行頭のプロンプト($ か %)の行だけをコマンドとみなす */
 const SHELL = new Set(["sh", "bash", "shell", "zsh", "console", "shellsession"])
@@ -70,13 +71,6 @@ function shellCommands(lines: string[], prompt: boolean): Command[] {
   return out
 }
 
-/**
- * 左右の比較(compare)の中のコード。単独のコードや差分(既定は折り返さない)と違い、いつも折り返し、続きの行を元の字下げより深く下げる。
- * 片側は本文の半分の幅しかなく、横に送る表示では1画面に入る字が少なすぎて読めず、行末が切れても気づけない。
- * 折り返しを切り替えるボタンも置かない(半分の幅の見出しに置く場所がなく、置いても横に送る表示は読めないため)。枠の中の枠にならないよう、外枠と「コピー」の行を付けず、
- * コピーのボタンはコードの右上に、指を載せたとき(とキーボードで選んだとき)だけ出す
- */
-export const InCompare = createContext(false)
 /** 折り返した続きの行を、その行の字下げより深く下げる字数(差分の折り返す表示と同じ) */
 const WRAP_INDENT = 2
 
@@ -143,6 +137,10 @@ export function CodeFence({ lang, text }: { lang: string; text: string }) {
   const whole = CONSOLE.has(l) ? cmds.map((c) => c.text).join("\n") : text
   const starts = new Map(cmds.map((c) => [c.from, c]))
   const lineNotice = notice?.line === undefined ? undefined : { at: starts.get(notice.line)?.to ?? notice.line, result: notice.result }
+  // 左右の比較(compare)の中のコードは、単独のコードや差分(既定は折り返さない)と違い、いつも折り返し、続きの行を元の字下げより深く下げる。
+  // 片側は本文の半分の幅しかなく、横に送る表示では1画面に入る字が少なすぎて読めず、行末が切れても気づけない。
+  // 折り返しを切り替えるボタンも置かない(半分の幅の見出しに置く場所がなく、置いても横に送る表示は読めないため)。枠の中の枠にならないよう、外枠と「コピー」の行を付けず、
+  // コピーのボタンはコードの右上に、指を載せたとき(とキーボードで選んだとき)だけ出す
   const wrap = useContext(InCompare)
 
   return (
@@ -244,7 +242,7 @@ function FenceRow({ tokens, after, wrap, children }: { tokens: Mark[]; after?: R
           key={i}
           data-placeholder={t.ph || undefined}
           // 差し替える所は、地の色と太さでも分ける(色だけに頼らない)
-          className={t.ph ? "rounded-sm bg-[color-mix(in_srgb,var(--color-mod)_16%,transparent)] font-semibold text-mod" : undefined}
+          className={t.ph ? "rounded-sm bg-mod/16 font-semibold text-mod" : undefined}
           style={t.ph ? undefined : { color: t.color, fontStyle: t.fontStyle && t.fontStyle & 1 ? "italic" : undefined, fontWeight: t.fontStyle && t.fontStyle & 2 ? 600 : undefined }}
         >
           {t.content}

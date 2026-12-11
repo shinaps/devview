@@ -2,7 +2,8 @@ import { Check, ChevronDown, CircleAlert, CircleCheck, FileText, Moon, Search, S
 import { useEffect, useRef, useState } from "react"
 import { cn, docScroller } from "@/lib/utils"
 import { storage } from "../lib/storage"
-import { JUMP_EVENT, jumpToHeading, outline } from "../lib/doc"
+import { JUMP_EVENT, jumpToHeading } from "../lib/doc"
+import type { DocHeading } from "@shinaps/devview-schema"
 import { useIssues, useSpecData, useUI } from "../lib/store"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -82,11 +83,10 @@ export function TopBar({ onSearch }: { onSearch: () => void }) {
  * 押すとその見出しへ送り、スクロールに合わせて、いま読んでいる見出しを光らせる。
  * 光らせるのは「本文の箱の上から3割の線を過ぎた最後の見出し」。いちばん下まで読んだときは、画面に入っている最後の見出しにする(短い節が最後にあると、上端まで届かないため)。
  * 目次・リンク・URL の # で見出しへ送ったときは、送った見出しが画面にある間はそれを光らせる(終わりの短い節は上端まで届かず、
- * スクロールの位置からは別の見出しが光る)。読み手が自分でスクロールし始めたら、位置から決める光らせ方に戻す
+ * スクロールの位置からは別の見出しが光る)。読み手が自分でスクロールし始めたら、位置から決める光らせ方に戻す。
+ * heads は本文の見出しの id を決めた outline そのもの(Doc が文書ごとに1度作る。別に作ると描くたびに文書を読み直す)
  */
-export function Toc({ folded }: { folded?: boolean }) {
-  const { model } = useSpecData()
-  const heads = outline(model)
+export function Toc({ folded, heads }: { folded?: boolean; heads: DocHeading[] }) {
   const [active, setActive] = useState(0)
   const nav = useRef<HTMLElement>(null)
   const key = heads.map((h) => h.id).join("\n")
@@ -158,7 +158,7 @@ export function Toc({ folded }: { folded?: boolean }) {
   const current = shown.findLast((i) => i <= active) ?? shown[0]
   if (shown.length < 2) return null
   return (
-    <nav ref={nav} aria-label="目次" className={cn("sticky top-9 hidden max-h-[calc(100dvh-7rem)] self-start overflow-y-auto", !folded && "@min-[1100px]/doc:col-start-3 @min-[1100px]/doc:row-start-1 @min-[1100px]/doc:block")}>
+    <nav ref={nav} aria-label="目次" className={cn("sticky top-9 hidden max-h-[calc(100dvh-7rem)] self-start overflow-y-auto", !folded && "@min-[1100px]/doc:col-start-2 @min-[1100px]/doc:row-start-1 @min-[1100px]/doc:block")}>
       {/* 「目次」の字は置かない(右の列の見出しの並びで目次と分かる。読み上げには nav の名前で伝わる) */}
       <ol>
         {shown.map((i) => heads[i]).map((h, k) => (

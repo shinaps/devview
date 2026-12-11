@@ -47,11 +47,36 @@ const KIND_ICON: Record<ComponentKind, LucideIcon> = {
 
 /* ---------- ページの骨組み ---------- */
 
+/** 部品の枠(図・表・一覧・数値のカードなど)。角の丸み・細い枠線・枠の地を、どの部品でも同じにする */
+export const panelClass = "rounded-xl border border-line bg-panel"
+
 /** 枠付きのリスト。子(行)の間に罫線を引く。 */
 export function List({ className, ...props }: ComponentProps<"div">) {
   return <div className={cn(listClass, className)} {...props} />
 }
-const listClass = "divide-y divide-line overflow-hidden rounded-xl border border-line bg-panel"
+const listClass = cn("divide-y divide-line overflow-hidden", panelClass)
+
+/** 画像の大きく見る画面の題(読み上げ用)。画像の説明がなければ「画像」 */
+export const imageTitle = (alt: string) => alt.trim() || "画像"
+
+/**
+ * 画像の枠。枠は濃いほうの罫(暗い画面のスクリーンショットをダークの地に置いても境目が見える)。
+ * onOpen があれば押すと大きく見る画面を開くボタン(画像そのものが入口)。大きく見る画面の中のように開く先がなければ、押せない枠
+ */
+export function ImageFrame({ alt, onOpen, className, style, children }: { alt: string; onOpen?: () => void; className?: string; style?: CSSProperties; children: ReactNode }) {
+  const frame = cn("overflow-hidden rounded-lg border border-line-2", className)
+  if (!onOpen)
+    return (
+      <div className={frame} style={style}>
+        {children}
+      </div>
+    )
+  return (
+    <button type="button" onClick={onOpen} aria-label={`${imageTitle(alt)}を大きく見る`} className={cn(frame, "cursor-zoom-in focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring")} style={style}>
+      {children}
+    </button>
+  )
+}
 
 /**
  * 行のグリッド。先頭は ID の列(44px)、アイコンだけの行は 16px。
@@ -1081,7 +1106,7 @@ export const chipsClass = "flex min-w-0 flex-wrap gap-1.5"
 
 // チップの中の題や識別子は省略せず、長ければチップの中で折り返す(… で切ると何を指すか読めない)
 const chipClass = "inline-flex min-h-6 max-w-full items-center gap-1.5 rounded-md border border-line bg-panel px-2 py-0.5 text-xs"
-const chipButtonClass = "h-auto min-h-6 max-w-full justify-start gap-1.5 py-0.5 text-left font-normal whitespace-normal text-foreground shadow-none"
+const chipButtonClass = "h-auto min-h-6 max-w-full justify-start gap-1.5 py-0.5 text-left font-normal whitespace-normal text-foreground"
 
 /**
  * 参照のアイコン。部品は種類のアイコン、テーブル・バケット・列は置き場所の部品の種類のアイコン(BigQuery なら倉庫の形)、

@@ -61,25 +61,31 @@ export function arrive(el: HTMLElement, done: () => void) {
 const STILL_FRAMES = 6
 
 /**
- * 着いた要素を光らせる。内側の枠と地の色で示す(外側の影は、角を切るカードや一覧の枠の中では切れて見えない)。
- * 動きを減らす設定の人には、光らせず(点滅・消えていく動きなし)枠だけを同じ長さ出す。
+ * 着いた要素を光らせる。枠の内側の輪(内側へずらした outline)と地の色で示す(外側に出す輪は、角を切るカードや一覧の枠の中では切れて見えない)。
+ * 輪は要素の枠線の内側から始める(枠線に重ねると、カードの枠線が輪に呑まれて太さが変わって見える)。
+ * 地は要素の地の色に主色を 14% 重ねた色にする(地の色を主色の薄い色に置き換えると、カードの白い地が抜けて下の面が透ける。
+ * 混ぜる割合の計算は、要素の地の上に 14% の主色を重ねたときと同じ)。
+ * 動きを減らす設定の人には、光らせず(点滅・消えていく動きなし)輪だけを同じ長さ出す。
  * 出している間は data-landed を付ける(どこに着いたかを確かめる手がかり)
  */
 export function mark(el: HTMLElement) {
-  const ring = "inset 0 0 0 3px var(--color-primary)"
-  // 地は背景の画像で重ねる(背景の色を変えると、カードの白い地が抜けて下の面が透ける)
-  const fill = "linear-gradient(color-mix(in srgb, var(--color-primary) 14%, transparent), color-mix(in srgb, var(--color-primary) 14%, transparent))"
-  const none = "linear-gradient(transparent, transparent)"
+  // 光っている途中にもう一度着いたら、前の光りを止めてから地の色を読む(光っている途中の色を地として読むと、重ねるたびに濃くなる)
+  for (const x of el.getAnimations()) if (x.id === "land") x.cancel()
+  const s = getComputedStyle(el)
+  const ring = { outlineStyle: "solid", outlineWidth: "3px", outlineOffset: `${-(3 + parseFloat(s.borderTopWidth || "0"))}px`, outlineColor: "var(--color-primary)" }
+  const off = { ...ring, outlineColor: "transparent" }
+  const lit = `color-mix(in srgb, var(--color-primary) 14%, ${s.backgroundColor})`
+  const bg = s.backgroundColor
   const still = matchMedia("(prefers-reduced-motion: reduce)").matches
   el.dataset.landed = ""
   const frames: Keyframe[] = still
-    ? [{ boxShadow: ring }, { boxShadow: ring }]
+    ? [ring, ring]
     : [
-        { boxShadow: ring, backgroundImage: fill, offset: 0 },
-        { boxShadow: "inset 0 0 0 3px transparent", backgroundImage: none, offset: 0.2 },
-        { boxShadow: ring, backgroundImage: fill, offset: 0.4 },
-        { boxShadow: ring, backgroundImage: fill, offset: 0.7 },
-        { boxShadow: "inset 0 0 0 3px transparent", backgroundImage: none, offset: 1 },
+        { ...ring, backgroundColor: lit, offset: 0 },
+        { ...off, backgroundColor: bg, offset: 0.2 },
+        { ...ring, backgroundColor: lit, offset: 0.4 },
+        { ...ring, backgroundColor: lit, offset: 0.7 },
+        { ...off, backgroundColor: bg, offset: 1 },
       ]
   const anim = el.animate(frames, { duration: MARK_MS, easing: "ease-in-out" })
   const clear = () => {

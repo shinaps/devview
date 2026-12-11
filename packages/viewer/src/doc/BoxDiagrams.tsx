@@ -1,7 +1,7 @@
 import type { ChangeKind, ClassModel, ModelBox, ModelMember, ModelRelation, View } from "@shinaps/devview-schema"
 import { Boxes } from "lucide-react"
 import { useState, type ReactNode } from "react"
-import { Change, RowId, STRUCK } from "../components/parts"
+import { Change, panelClass, RowId, STRUCK } from "../components/parts"
 import { Prose } from "../components/Markdown"
 import { useFitLayout, ZoomPane } from "../components/ZoomPane"
 import { BOX_TONE, endMark, layoutGraph, LINE_TONE, measureText, orphanFreeWidth, type EndMark, type GEdge, type GGroup, type GLaid, type GNode } from "../lib/boxGraph"
@@ -70,7 +70,7 @@ function GraphView({ label: name, keyText, build, head }: { label: string; keyTe
   })
   const [hover, setHover] = useState<string | null>(null)
   // 配置を計算している間の枠。画像にするときは、この印がなくなるまで待つ(lib/capture)
-  if (!laid) return <div ref={ref} data-capture-busy className="h-60 rounded-xl border border-line bg-panel" />
+  if (!laid) return <div ref={ref} data-capture-busy className={cn(panelClass, "h-60")} />
   return (
     <div ref={ref}>
       <ZoomPane width={laid.width} height={laid.height} label={name} alts={alts} cost={cost} wide={wide} hold={hold} onMove={onMove} onSettle={onSettle} head={head}>

@@ -1,5 +1,6 @@
+import { panelClass } from "./parts"
 import { Maximize, Minus, Plus } from "lucide-react"
-import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react"
+import { useContext, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react"
 import { Button } from "@/components/ui/button"
 import { ButtonGroup } from "@/components/ui/button-group"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
@@ -20,7 +21,7 @@ export function ZoomButtons({ onOut, onIn, onFit }: { onOut: () => void; onIn: (
     <ButtonGroup data-capture-hide className="rounded-lg bg-raised" aria-label="キャンバス操作">
       {items.map((it) => (
         <Tooltip key={it.label}>
-          <TooltipTrigger render={<Button variant="outline" size="icon-sm" className="bg-raised shadow-none" aria-label={it.label} onClick={it.run} />}>
+          <TooltipTrigger render={<Button variant="outline" size="icon-sm" className="bg-raised" aria-label={it.label} onClick={it.run} />}>
             <it.icon aria-hidden="true" />
           </TooltipTrigger>
           <TooltipContent side="top">{it.label}</TooltipContent>
@@ -119,7 +120,7 @@ export function Thumb({ width, height, pad = 0, label, corner, head, foot, alts 
       tabIndex={open ? 0 : undefined}
       aria-label={open ? `${label}を大きく見る` : label}
       title={open ? "大きく見る" : undefined}
-      className={cn("overflow-hidden rounded-xl border border-line bg-panel select-none", open && "cursor-zoom-in transition-colors hover:border-line-2 focus-visible:border-primary focus-visible:outline-none")}
+      className={cn(panelClass, "overflow-hidden select-none", open && "cursor-zoom-in transition-colors hover:border-line-2 focus-visible:border-primary focus-visible:outline-none")}
       onClick={(e) => {
         // 図の中のボタン・リンク(添付の図の印・置き換え先の札など)と影響の札(押すと影響のカードへ移る。札の文字ごとに押し分けるので span で作ってある)は、それぞれの動きにする
         if (!(e.target as Element).closest("a, button, [data-impacts]")) go()
@@ -148,6 +149,8 @@ export function Thumb({ width, height, pad = 0, label, corner, head, foot, alts 
 }
 
 const PAD = 24
+/** 全体を枠に入れる倍率。等倍より大きくはしない */
+const wholeScale = (width: number, height: number, frameW: number, frameH: number) => Math.max(MIN, Math.min(1, (frameW - 2 * PAD) / width, (frameH - 2 * PAD) / height))
 const MIN = 0.2
 const MAX = 2.4
 const STEP = 1.2
@@ -289,6 +292,11 @@ type PaneProps = {
   alts?: Alt[]
   /** 選んだ配置の線のたどりやすさ(縮図の data-thumb-cost) */
   cost?: number
+  /**
+   * 大きく見る画面を開いたとき、全体を枠に入れる(画像)。等倍より大きくはしない(画像を引き伸ばすとぼやけ、実物の見え方と違う)。
+   * 図は小さな文字を読ませるので読める大きさより縮めないが、画像は全体の形を先に見せ、細部は拡大して見る
+   */
+  whole?: boolean
   children: ReactNode
 }
 
@@ -332,14 +340,14 @@ function useBarHeight() {
  * wide(横を選んだ図)や枠の幅に入らない図: 左端(入口の側)から見せ、横のホイール(Shift + ホイール)で横に、横を選んだ図は枠の高さに入らなければ縦のホイールで縦に送る。
  * 枠からはみ出している向きの端はぼかさない(グラデーションで端の部品を隠さない)。続きは枠の縁で切れた箱で分かり、ホイールとドラッグで送る
  */
-function OverlayPane({ width, height, label, wide = false, hold, onMove, onSettle, corner, head, overlay, children }: PaneProps & { overlay: number }) {
+function OverlayPane({ width, height, label, wide = false, hold, onMove, onSettle, corner, head, whole, overlay, children }: PaneProps & { overlay: number }) {
   const box = useRef<HTMLDivElement>(null)
   const [frameW, setFrameW] = useState(0)
   const barH = useBarHeight()
   // 枠の一番上の行(見出しと拡大縮小のボタン)は図を動かす所の外。使える高さ(overlay)はその行の分(ZOOM_BAND)をもう引いてあるので、
   // 長い見出しが折り返して行が高くなった分だけを引く(引かないと図の枠の下の縁が画面の下で切れる)
   const frameH = overlay - Math.max(0, barH.h - ZOOM_BAND)
-  const first = chooseFit([{ width, height }], frameW || 800, { pad: PAD, overlay: frameH })
+  const first = whole ? { scale: wholeScale(width, height, frameW || 800, frameH), whole: true } : chooseFit([{ width, height }], frameW || 800, { pad: PAD, overlay: frameH })
   // 動かした後の見え方。図の大きさが変わったら(key が変わったら)、最初の見え方に戻す。
   // 枠の幅が変わっても倍率は保ち、見ていた所が同じ位置に来るよう横にずらすだけにする
   // 横に送って見る図: 横を選んだ図と、読める大きさで枠の幅に入らない図
@@ -362,7 +370,7 @@ function OverlayPane({ width, height, label, wide = false, hold, onMove, onSettl
   const setView = (f: (v: { s: number; x: number; y: number }) => { s: number; x: number; y: number }) => setMoved((m) => ({ key, ...f(m?.key === key ? m : natural()) }))
   /** 全体を枠に入れる。等倍より大きくはしない */
   const fit = () => {
-    const s = Math.max(MIN, Math.min(1, (frameW - 2 * PAD) / width, (frameH - 2 * PAD) / height))
+    const s = wholeScale(width, height, frameW, frameH)
     setMoved({ key, s, x: (frameW - width * s) / 2, y: (frameH - height * s) / 2 })
     kick()
   }
@@ -412,20 +420,20 @@ function OverlayPane({ width, height, label, wide = false, hold, onMove, onSettl
       return { s, x: placeAxis(cx - ((cx - v.x) * s) / v.s, 0, width, s, fw, mid.x), y: placeAxis(cy - ((cy - v.y) * s) / v.s, 0, height, s, fh, mid.y) }
     })
   )
-  // Ctrl/⌘ + ホイール(トラックパッドのピンチも Ctrl 付きのホイールで届く)だけを拡大縮小にする。止めるには passive でない登録が要る
+  // Ctrl/⌘ + ホイール(トラックパッドのピンチも Ctrl 付きのホイールで届く)だけを拡大縮小にする。止めるには passive でない登録が要る。
+  // 登録は図ごとに1度で、受けたときは最新の zoomAt(今の図の大きさ・onMove)を使う(登録したときの zoomAt を握ったままにしない)
+  const onZoomWheel = useEffectEvent((e: WheelEvent, el: HTMLElement) => {
+    if (!e.ctrlKey && !e.metaKey) return
+    e.preventDefault()
+    const r = el.getBoundingClientRect()
+    zoomAt(Math.exp(-e.deltaY * 0.01), e.clientX - r.left, e.clientY - r.top)
+  })
   useEffect(() => {
     const el = box.current
     if (!el) return
-    const on = (e: WheelEvent) => {
-      if (!e.ctrlKey && !e.metaKey) return
-      e.preventDefault()
-      const r = el.getBoundingClientRect()
-      zoomAt(Math.exp(-e.deltaY * 0.01), e.clientX - r.left, e.clientY - r.top)
-    }
+    const on = (e: WheelEvent) => onZoomWheel(e, el)
     el.addEventListener("wheel", on, { passive: false })
     return () => el.removeEventListener("wheel", on)
-    // zoomAt は描くたびに作り直されるが、最新の見え方は setMoved の中で読むので登録し直さなくてよい
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key])
   // 横に流す図をホイールで送る。端まで送ったら外へ渡す(ダイアログを縦に送れるように)。今の見え方で決めるので、見え方が変わるたびに付け直す
   useEffect(() => {
@@ -453,7 +461,7 @@ function OverlayPane({ width, height, label, wide = false, hold, onMove, onSettl
   return (
     <>
       {/* 枠。一番上の行(見出しと拡大縮小のボタン)は図を動かす所の外に置き、図の箱や線に重ねない */}
-      <div className="overflow-hidden rounded-xl border border-line bg-panel">
+      <div className={cn(panelClass, "overflow-hidden")}>
       <div ref={barH.ref}>
         <ZoomBand left={head}>
           <ZoomButtons onOut={() => zoomAt(1 / STEP, frameW / 2, frameH / 2)} onIn={() => zoomAt(STEP, frameW / 2, frameH / 2)} onFit={() => fit()} />

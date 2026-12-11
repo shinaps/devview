@@ -6,7 +6,7 @@ import { Markdown } from "../components/Markdown"
 import { FONT, rem, textWidth, useFontsVersion } from "../lib/measure"
 import { useSpecData } from "../lib/store"
 import { cn } from "../lib/utils"
-import { HScroll, inlineChipWidth } from "../components/parts"
+import { HScroll, inlineChipWidth, panelClass } from "../components/parts"
 import { orphanFreeWidth } from "../lib/boxGraph"
 import { useBoxWidth } from "./laneKit"
 import { LaneAttach } from "./LaneAttach"
@@ -161,7 +161,7 @@ export function Journey({ journey }: { journey: JourneyData }) {
   const key = (a: string[]) => [...a].sort().join("\n")
   const shared = n > 1 && steps[0].actors.length > 0 && steps.every((s) => key(s.actors) === key(steps[0].actors))
   return (
-    <figure ref={frame} data-journey className="rounded-xl border border-line bg-panel px-4 py-3">
+    <figure ref={frame} data-journey className={cn(panelClass, "px-4 py-3")}>
       <FigureBar className={FIGURE_BAR} />
       {shared && (
         <div data-journey-actors className="mb-2 flex flex-wrap gap-x-2">

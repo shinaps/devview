@@ -1,10 +1,11 @@
+import { panelClass } from "../../components/parts"
 import { sankeyLabel, sankeyLayers, type Figure } from "@shinaps/devview-schema"
 import { FIGURE_BAR, FigureBar } from "@/components/PartTools"
 import { useState } from "react"
 import { useOverlayHeight } from "@/lib/overlay"
 import { cn } from "@/lib/utils"
 import { FONT, rem, useFontsVersion } from "../../lib/measure"
-import { color, FRAME, LINE, Lines, linesWidth, NEUTRAL, pct, SERIES, Tip, TipRow, useTip, useWidth, ValueTable, withUnit, wrapLabel } from "./common"
+import { color, LINE, Lines, linesWidth, NEUTRAL, pct, SERIES, Tip, TipRow, useTip, useWidth, ValueTable, withUnit, wrapLabel } from "./common"
 
 type S = Extract<Figure, { kind: "sankey" }>
 
@@ -200,7 +201,7 @@ export function Sankey({ f }: { f: S }) {
   })
   const unit = f.unit
   return (
-    <figure data-figure="sankey" className={cn(FRAME, "px-4 pt-3 pb-2")}>
+    <figure data-figure="sankey" className={cn(panelClass, "px-4 pt-3 pb-2")}>
       <FigureBar className={FIGURE_BAR} />
       <div ref={box} className="relative" onPointerLeave={() => (hide(), setHot(null))}>
         <svg width={W} height={H} role="img" aria-label={`${f.title || "流れの量"}のサンキー図`} className="block">

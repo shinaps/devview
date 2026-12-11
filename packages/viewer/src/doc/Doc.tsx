@@ -7,7 +7,7 @@ import { ASSUMPTIONS_HEAD, autoSections, docText, outline, QUESTIONS_HEAD } from
 import { cn } from "@/lib/utils"
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Heading, Markdown, Prose } from "../components/Markdown"
-import { Shot } from "../components/Shot"
+import { ImageNotes } from "../components/ImageNotes"
 import { ExpandOverlay, FigureTools } from "../components/Expand"
 import { NoTools } from "../components/PartTools"
 import { ViewHost } from "../components/ViewModal"
@@ -91,6 +91,38 @@ function listIds(model: Model, what: ListKind) {
   const inStory = new Set(model.spec.stories.flatMap((st) => model.flowsOf(st.id).map((f) => f.id)))
   return LIST_KINDS[what].ids(model.spec).filter((id) => model.refs.has(id) && !inStory.has(id))
 }
+/**
+ * 並べるブロック(embed・一覧)ごとの、チップにする要素(again)・描く要素(fresh)・要素ごとのそれより前に描いたカード(beforeOf)と、
+ * ブロックより前に描いたカード(before)。何をチップにし何を描くかは、ここで1度だけ決める(描く部品の側で決め直さない)
+ */
+type Plan = { before: ReadonlySet<string>; again: string[]; fresh: string[]; beforeOf: Map<string, ReadonlySet<string>> }
+const planEmbed = (model: Model, before: ReadonlySet<string>, ids: string[]) => ({ before, ...splitDrawn(model, before, cardIds(model, ids)) })
+const planList = (model: Model, before: ReadonlySet<string>, what: ListKind) => ({ before, ...splitDrawn(model, before, listIds(model, what)) })
+/**
+ * 文書全体の並べ方。ブロックを描く順(比較の左右・レビューへの対応の指摘と答えの中まで)にたどり、並べるブロックごとの Plan と、
+ * 描く前提のブロック(前提は最初の置き場所にだけ出す)を決める。入れ子の中も数えないと、同じカードや前提が対応の中で2回描かれる
+ */
+type DocPlan = { plans: Map<DocBlock, Plan>; assumptions?: DocBlock }
+function planDoc(model: Model, blocks: DocBlock[]): DocPlan {
+  const plans = new Map<DocBlock, Plan>()
+  let seen: ReadonlySet<string> = new Set()
+  let assumptions: DocBlock | undefined
+  const walk = (b: DocBlock) => {
+    if (b.type === "compare") b.parts.flat().forEach(walk)
+    else if (b.type === "replies") b.items.forEach((x) => [...x.quote, ...x.parts].forEach(walk))
+    else if (b.type === "assumptions") assumptions ??= b
+    else if (b.type === "embed" || b.type === "list") {
+      const plan = b.type === "embed" ? planEmbed(model, seen, b.ids) : planList(model, seen, b.what as ListKind)
+      plans.set(b, plan)
+      seen = plan.seen
+    }
+  }
+  blocks.forEach(walk)
+  return { plans, assumptions }
+}
+const NO_PLAN: DocPlan = { plans: new Map() }
+const DocPlanCtx = createContext<DocPlan>(NO_PLAN)
+
 /** 前に描いたカードへのチップの行。カードの間と同じだけ下をあける */
 function DrawnChips({ ids }: { ids: string[] }) {
   if (!ids.length) return null
@@ -108,16 +140,7 @@ export function Doc() {
   const f = model.spec.feature
   // 構成図に渡す強調の配列を、描き直しのたびに作り直さない(作り直すと配置し直しになる)
   const blocks = useMemo(() => parseDoc(docText(model.spec)), [model.spec])
-  // ブロックごとの、それより前に描いたカード(DrawnBefore)
-  const before = useMemo(() => {
-    let seen: ReadonlySet<string> = new Set()
-    return blocks.map((b) => {
-      const at = seen
-      const ids = b.type === "embed" ? cardIds(model, b.ids) : b.type === "list" ? listIds(model, b.what as ListKind) : []
-      seen = splitDrawn(model, seen, ids).seen
-      return at
-    })
-  }, [blocks, model])
+  const plan = useMemo(() => planDoc(model, blocks), [blocks, model])
   // ビューアが足す節(見出しより前の未決事項・終わりの前提)。本文に見出しを出し、目次は outline が同じ規則で項目にする
   const auto = useMemo(() => autoSections(model.spec, blocks), [model.spec, blocks])
   // 見出しの id は目次と同じ outline で文書全体を通して決め、ブロックごとに渡す(同じ見出しが別のブロックにあっても一意になる)
@@ -127,10 +150,11 @@ export function Doc() {
   useEffect(() => {
     document.title = `${f.title} — devview`
   }, [f.title])
-  // 本文の列を目次と並べて入らない幅まで広げたときは、目次の列(と左の同じ幅の空け)を畳み、本文を画面の幅いっぱいまで使わせる
+  // 本文の列を目次と並べて入らない幅まで広げたときは、目次の列を畳み、本文を画面の幅いっぱいまで使わせる
   const [folded, setFolded] = useState(false)
   return (
-    // 本文の列は画面の中央に置き(左右に目次と同じ幅の余白)、目次は右端に留める。画面が狭いときと、本文の列を広げきったときは目次を畳む。
+    // 目次は右端に留め、本文の列は目次の左に残った場所の中央に置く(左にも目次と同じ幅を空けて画面の中央に置くと、1100〜1400px の窓で列が細くなる)。
+    // 画面が狭いときと、本文の列を広げきったときは目次を畳む。
     // 畳むときは variant を重ねて上書きせず、列の指定そのものを外す(container query の variant が後から勝つことがあるため)
     // 大きく見る画面で選んだ図の向きは、文書ごとに覚える
     <OrientKeyCtx value={`devview:orient:${f.id}`}>
@@ -139,12 +163,11 @@ export function Doc() {
         data-doc-grid
         className={cn(
           "grid animate-page-in gap-x-8 px-10 pt-9 pb-24 motion-reduce:animate-none max-md:px-4 max-md:pt-5 max-md:pb-12",
-          !folded && "@min-[1100px]/doc:grid-cols-[13rem_minmax(0,1fr)_13rem]",
+          !folded && "@min-[1100px]/doc:grid-cols-[minmax(0,1fr)_13rem]",
         )}
       >
-        <div aria-hidden="true" className={cn("hidden", !folded && "@min-[1100px]/doc:block")} />
         {/* 目次は本文より前に置く(キーボードで Tab を進めたとき、長い本文を抜けた最後ではなく、本文の前に目次に届くように)。見た目の位置は右の列のまま */}
-        <Toc folded={folded} />
+        <Toc folded={folded} heads={heads} />
         <Column folded={folded} onFolded={setFolded}>
           <header className="mb-6">
             <h1 className="text-xl font-semibold tracking-[-0.02em]">{f.title}</h1>
@@ -154,21 +177,18 @@ export function Doc() {
           </header>
           {/* data-doc-id は部品の画像のファイル名に使う(lib/capture) */}
           <article data-doc-id={f.id} className="text-base leading-[1.8]">
-              {blocks.map((b, i) =>
-                // 前提は最初の置き場所にだけ出す(2つ目からは同じ前提が重なるだけ。check が知らせる)
-                b.type === "assumptions" && blocks.findIndex((x) => x.type === "assumptions") !== i ? null : (
-                  <Fragment key={i}>
-                    {i === auto.questions && (
-                      <Heading level={2} toc id={idsOf(i)[0]} data-toc="questions">
-                        {QUESTIONS_HEAD}
-                      </Heading>
-                    )}
-                    <DrawnBefore value={before[i]}>
-                      <Block block={b} headIds={idsOf(i)} />
-                    </DrawnBefore>
-                  </Fragment>
-                ),
-              )}
+            <DocPlanCtx value={plan}>
+              {blocks.map((b, i) => (
+                <Fragment key={i}>
+                  {i === auto.questions && (
+                    <Heading level={2} toc id={idsOf(i)[0]} data-toc="questions">
+                      {QUESTIONS_HEAD}
+                    </Heading>
+                  )}
+                  <Block block={b} headIds={idsOf(i)} />
+                </Fragment>
+              ))}
+            </DocPlanCtx>
             {/* 書き手が前提の置き場所(```devview assumptions)を選ばなかったときも、終わりに必ず出す(数字や判断の前提が読み手に見えないままにならないように) */}
             {auto.end && <Assumptions end id={idsOf("end")[0]} />}
           </article>
@@ -211,6 +231,8 @@ function Assumptions({ end, id }: { end?: boolean; id?: string }) {
 /** 本文の列の既定の幅(rem)。日本語の文が読みやすい行の長さ(1行に約40字)にする */
 const COL_DEFAULT = 52
 const COL_MIN = 26
+/** キーで本文の幅を変える1回の量(rem)。左右対称に広がるので、片側ずつ 1rem */
+const COL_STEP = 2
 const COL_KEY = "devview:column"
 /**
  * 保存した幅(rem)。保存がないときと既定の幅のときは null(読み手が幅を選んでいない)。
@@ -220,8 +242,8 @@ const savedColumn = () => {
   const v = Number(storage.getItem(COL_KEY))
   return v >= COL_MIN && v !== COL_DEFAULT ? v : null
 }
-/** 目次を出すときに本文の列の左右で使う幅(rem): 目次の列と左の同じ幅の空け(13rem)、それぞれの間(2rem) */
-const TOC_SPACE = 2 * (13 + 2)
+/** 目次を出すときに本文の列の横で使う幅(rem): 目次の列(13rem)と、列との間(2rem) */
+const TOC_SPACE = 13 + 2
 /** 目次を出せる文書の枠の幅(px)。グリッドの @min-[1100px]/doc と同じ */
 const TOC_DOC_MIN = 1100
 /**
@@ -237,8 +259,17 @@ const FOLD_SLACK = 4
  * 開いたとき・画面の幅が変わったときも、保存した幅が目次の横に入るかで畳むかを決める(入らない幅は、その画面に入る最大で見せる)
  */
 function Column({ children, folded, onFolded }: { children: ReactNode; folded: boolean; onFolded: (folded: boolean) => void }) {
-  const [col, setCol] = useState(savedColumn)
+  const [col, setColState] = useState(savedColumn)
+  // 最新の幅。ドラッグの終わりに保存する値は、終わりの知らせを受けたときの描画が持つ col ではなくこれを読む
+  //(最後の pointermove の幅がまだ描かれていないうちに離すと、1つ前の幅を保存してしまう)
+  const latest = useRef(col)
+  const setCol = (v: number | null) => {
+    latest.current = v
+    setColState(v)
+  }
   const [dragging, setDragging] = useState(false)
+  // 取っ手の読み上げの幅の上限(rem)。目次を畳んで本文の枠いっぱいまで広げた幅
+  const [maxCol, setMaxCol] = useState<number>()
   const box = useRef<HTMLDivElement>(null)
   // 幅を変えても、読んでいた所(画面の真ん中)を動かさない
   useKeepCenter(box)
@@ -263,6 +294,7 @@ function Column({ children, folded, onFolded }: { children: ReactNode; folded: b
     const settle = () => {
       const m = measure()
       onFolded(!!m && m.fits !== null && col !== null && col * REM > m.fits + 1)
+      if (m) setMaxCol(Math.round(m.full / REM))
     }
     settle()
     if (!doc) return
@@ -278,13 +310,45 @@ function Column({ children, folded, onFolded }: { children: ReactNode; folded: b
       // 保存先がいっぱいなどで保存できなくても、今の表示の幅は変わる
     }
   }
+  // ドラッグの終わり。指を離したときも、取り消された(pointercancel)・指を奪われた(lostpointercapture)ときも同じに終える
+  //(終わりを受け損ねると dragging が残り、目次を畳むかの決め直しが止まったままになる)
+  const finish = () => {
+    if (!start.current) return
+    start.current = null
+    setDragging(false)
+    save(latest.current)
+  }
+  // キーで幅を変える。取っ手が動く向き(右の取っ手の → と左の取っ手の ← は広げる)で、1回に STEP ずつ。
+  // 目次を畳むかは、指を離しているときと同じく保存した幅で決める(settle)
+  const nudge = (side: "left" | "right", key: string) => {
+    const m = measure()
+    const now = (box.current?.getBoundingClientRect().width ?? (col ?? COL_DEFAULT) * REM) / REM
+    const wider = (key === "ArrowRight") === (side === "right")
+    const next = Math.max(COL_MIN, Math.min(m ? m.full / REM : Infinity, now + (wider ? COL_STEP : -COL_STEP)))
+    setCol(next)
+    save(next)
+  }
   const handle = (side: "left" | "right") => (
     <div
       role="separator"
+      tabIndex={0}
       aria-orientation="vertical"
-      aria-label="本文の幅を変える(ダブルクリックで元の幅)"
+      aria-label="本文の幅を変える(左右の矢印キーで幅、Enter かダブルクリックで元の幅)"
+      aria-valuenow={Math.round(col ?? COL_DEFAULT)}
+      aria-valuemin={COL_MIN}
+      aria-valuemax={maxCol}
       data-col-handle={side}
-      className={cn("group absolute inset-y-0 z-0 w-4 cursor-col-resize touch-none max-md:hidden", side === "left" ? "-left-6" : "-right-6")}
+      className={cn("group absolute inset-y-0 z-0 w-4 cursor-col-resize touch-none outline-none max-md:hidden", side === "left" ? "-left-6" : "-right-6")}
+      onKeyDown={(e) => {
+        if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+          e.preventDefault()
+          nudge(side, e.key)
+        } else if (e.key === "Enter") {
+          e.preventDefault()
+          setCol(null)
+          save(null)
+        }
+      }}
       onPointerDown={(e) => {
         e.preventDefault()
         e.currentTarget.setPointerCapture(e.pointerId)
@@ -303,22 +367,20 @@ function Column({ children, folded, onFolded }: { children: ReactNode; folded: b
         const area = fold || m.fits === null ? m.full : m.fits
         setCol(Math.max(COL_MIN, Math.min(area, want) / REM))
       }}
-      onPointerUp={() => {
-        if (!start.current) return
-        start.current = null
-        setDragging(false)
-        save(col)
-      }}
+      onPointerUp={finish}
+      onPointerCancel={finish}
+      onLostPointerCapture={finish}
       onDoubleClick={() => {
         setCol(null)
         save(null)
       }}
     >
-      <span className="absolute inset-y-0 left-1/2 w-0.5 -translate-x-1/2 rounded-full bg-transparent transition-colors group-hover:bg-line-2 group-active:bg-primary" />
+      {/* キーボードで選んだときは、押している間と同じ色の線で示す(取っ手は細い線なので、輪で囲むと本文の端に重なる) */}
+      <span className="absolute inset-y-0 left-1/2 w-0.5 -translate-x-1/2 rounded-full bg-transparent transition-colors group-hover:bg-line-2 group-focus-visible:bg-primary group-active:bg-primary" />
     </div>
   )
   return (
-    <div className={cn("min-w-0", !folded && "@min-[1100px]/doc:col-start-2 @min-[1100px]/doc:row-start-1")}>
+    <div className={cn("min-w-0", !folded && "@min-[1100px]/doc:col-start-1 @min-[1100px]/doc:row-start-1")}>
       <div ref={box} data-column className="relative mx-auto w-full" style={{ maxWidth: `${col ?? COL_DEFAULT}rem` }}>
         {handle("left")}
         {handle("right")}
@@ -344,10 +406,16 @@ function InlineArch({ text, ids }: { text: string; ids: string[] }) {
   )
 }
 
-function Block({ block: b, headIds }: { block: DocBlock; headIds: string[] }) {
+/**
+ * 文書のブロック。headIds がないのは、比較の左右・レビューへの対応の中に入れ子で描くブロック。
+ * 入れ子の文の見出しは目次の項目ではない(outline は文書の一番上の段の見出しだけを数える)ので、目次の送り先の印を付けない
+ */
+function Block({ block: b, headIds }: { block: DocBlock; headIds?: string[] }) {
+  const { plans, assumptions } = useContext(DocPlanCtx)
+  const nested = (x: DocBlock) => <Block block={x} />
   switch (b.type) {
     case "md":
-      return <Markdown text={b.text} doc headIds={headIds} />
+      return headIds ? <Markdown text={b.text} doc headIds={headIds} /> : <Markdown text={b.text} />
     case "arch":
       return b.inline !== undefined ? (
         <InlineArch text={b.inline} ids={b.ids} />
@@ -389,9 +457,7 @@ function Block({ block: b, headIds }: { block: DocBlock; headIds: string[] }) {
         </Part>
       )
     case "list":
-      return (
-        <ListPart what={b.what as ListKind} />
-      )
+      return <ListPart what={b.what as ListKind} plan={plans.get(b) ?? NO_LIST} />
     case "timeline":
       return (
         <Part name="timeline" label="時系列">
@@ -431,15 +497,15 @@ function Block({ block: b, headIds }: { block: DocBlock; headIds: string[] }) {
     case "compare":
       return (
         <Part name="compare" label="比較" className="@container/compare">
-          <Compare heads={b.heads} parts={b.parts} block={(x) => <Block block={x} headIds={[]} />} />
+          <Compare heads={b.heads} parts={b.parts} block={nested} />
         </Part>
       )
     case "shot":
-      return <Shot alt={b.alt} path={b.path} notes={b.notes} />
+      return <ImageNotes alt={b.alt} path={b.path} notes={b.notes} />
     case "replies":
       return (
         <Part name="replies" label="レビューへの対応" className="leading-normal">
-          <Replies items={b.items} block={(x) => <Block block={x} headIds={[]} />} />
+          <Replies items={b.items} block={nested} />
         </Part>
       )
     case "gantt":
@@ -461,9 +527,10 @@ function Block({ block: b, headIds }: { block: DocBlock; headIds: string[] }) {
         </Part>
       )
     case "embed":
-      return <Embeds ids={b.ids} />
+      return <Embeds ids={b.ids} plan={plans.get(b) ?? NO_LIST} />
     case "assumptions":
-      return <Assumptions />
+      // 前提は最初の置き場所にだけ出す(2つ目からは同じ前提が重なるだけ。check が知らせる)
+      return b === assumptions ? <Assumptions /> : null
   }
 }
 
@@ -482,11 +549,13 @@ function EmbedGroup({ ids, beforeOf, before }: { ids: string[]; beforeOf: Map<st
   )
 }
 
+/** 並べ方の決まっていないブロック(文書の外で描くときは使わない。Doc はすべての並べるブロックの Plan を作る) */
+const NO_LIST: Plan = { before: NONE_DRAWN, again: [], fresh: [], beforeOf: new Map() }
+
 /** 並べた ID を、種類ごとの部品にして出す(部品・ゾーンは構成図、つながったテーブルは ER 図、ほかはカード) */
-function Embeds({ ids }: { ids: string[] }) {
+function Embeds({ ids, plan }: { ids: string[]; plan: Plan }) {
   const { model } = useSpecData()
-  const before = useContext(DrawnBefore)
-  const { again, fresh, beforeOf } = splitDrawn(model, before, cardIds(model, ids))
+  const { before, again, fresh, beforeOf } = plan
   // 図(構成図・ER 図)は並べた全部でまとめ、カードは描くもの(fresh)だけを残す
   const drawn = new Set(fresh)
   const groups = embedGroups(model.spec, ids)
@@ -530,13 +599,6 @@ function Embed({ id }: { id: string }) {
     case "story":
     case "flow":
       return <StoryFlow id={id} />
-    case "component":
-    case "zone":
-      return (
-        <div className="mb-5">
-          <ArchCanvas highlight={[id]} />
-        </div>
-      )
     case "view":
       return (
         <div className="mb-5">
@@ -573,12 +635,8 @@ function ViewBody({ view }: { view: View }) {
     return { ...s, zones, components, connections: view.connections ?? [], data: { tables, buckets: [] } }
   }, [view, s, tables])
   // 添付の図はその時点の1枚なので、文書の前に出た要素もチップにせず描く
-  if (!scoped)
-    return (
-      <DrawnBefore value={NONE_DRAWN}>
-        <Embeds ids={view.ids ?? []} />
-      </DrawnBefore>
-    )
+  const plan = useMemo(() => planEmbed(model, NONE_DRAWN, view.ids ?? []), [model, view.ids])
+  if (!scoped) return <Embeds ids={view.ids ?? []} plan={plan} />
   const archIds = (view.components ?? []).map((c) => c.id)
   return (
     <ScopedSpec spec={scoped}>
@@ -714,23 +772,28 @@ function OptionName({ children }: { children: string }) {
   )
 }
 
-/** 案の長所(＋)と短所(−)。記号の形で見分けられ、色は補助 */
+/**
+ * 案の長所(＋)と短所(−)。記号の形で見分けられ、色は補助。
+ * 読み上げでは記号を読ませず「長所」「短所」の言葉を見えない文字で添える(role のない span の aria-label は読まれない)
+ */
 function ProsCons({ pros, cons }: { pros?: string; cons?: string }) {
   return (
     <>
       {pros && (
         <span>
-          <span aria-label="長所" className="mr-1.5 text-new">
+          <span aria-hidden="true" className="mr-1.5 text-new">
             ＋
           </span>
+          <span className="sr-only">長所</span>
           <Prose text={pros} />
         </span>
       )}
       {cons && (
         <span>
-          <span aria-label="短所" className="mr-1.5 text-err">
+          <span aria-hidden="true" className="mr-1.5 text-err">
             −
           </span>
+          <span className="sr-only">短所</span>
           <Prose text={cons} />
         </span>
       )}
@@ -857,21 +920,21 @@ function StoryFlow({ id }: { id: string }) {
   const st = flow ? undefined : model.stories.get(id)
   const flows = flow ? [flow] : st ? model.flowsOf(st.id) : []
   // 前に描いた手順図は描き直さず、そこへのチップにする(DrawnBefore)
-  const shown = flows.filter((f) => !flow && before.has(f.id))
-  const drawn = flows.filter((f) => !shown.includes(f))
+  const chips = flows.filter((f) => !flow && before.has(f.id))
+  const fresh = flows.filter((f) => !chips.includes(f))
   return (
     <Card className="mb-5" {...(st ? { "data-ref": st.id } : {})}>
       {st && <StoryHead st={st} />}
-      {shown.length > 0 && (
+      {chips.length > 0 && (
         <div className={cn(chipsClass, "border-t border-line px-4.5 py-3")}>
-          {shown.map((f) => (
+          {chips.map((f) => (
             <RefChip key={f.id} id={f.id} />
           ))}
         </div>
       )}
       {/* 操作のボタンは図にだけ付けるので、最初に描く手順図の見出しの行に置く(ストーリーの見出しは文なので付けない。手順図を描かないストーリーには出さない) */}
-      {drawn.map((f, i) => (
-        <div key={f.id} className={cn((st || i > 0 || shown.length > 0) && "border-t border-line")}>
+      {fresh.map((f, i) => (
+        <div key={f.id} className={cn((st || i > 0 || chips.length > 0) && "border-t border-line")}>
           {i > 0 ? (
             <NoTools>
               <FlowBlock flow={f} />
@@ -891,15 +954,15 @@ function StoryFlow({ id }: { id: string }) {
  */
 function ListBlock({ what, ids, beforeOf, at }: { what: ListKind; ids: string[]; beforeOf: Map<string, ReadonlySet<string>>; at: number }) {
   const { model } = useSpecData()
+  const shared = useMemo(() => sharedAccess(ids.flatMap((id) => model.spec.data.tables.filter((t) => t.name === id))), [ids, model.spec.data.tables])
   if (what === "review") return <ReviewList />
-  const shared = sharedAccess(ids.flatMap((id) => model.spec.data.tables.filter((t) => t.name === id)))
   return (
     <RouteGraph.Provider value={routeGraph(ids.map((id) => model.endpoints.get(id)))}>
       <div>
         {shared && (
           <p data-shared-access className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-1.5">
             <span className="text-xs text-muted-foreground">どのテーブルも読み書きする部品</span>
-            {shared.split(",").map((a) => (
+            {shared.map((a) => (
               <RefChip key={a} id={a} />
             ))}
           </p>
@@ -916,10 +979,10 @@ function ListBlock({ what, ids, beforeOf, at }: { what: ListKind; ids: string[];
 }
 
 /** 一覧の部品。並べる要素(ids)が図(ストーリー・フローなど)だけなら、図の操作のボタンを付ける(Part の items) */
-function ListPart({ what }: { what: ListKind }) {
+function ListPart({ what, plan }: { what: ListKind; plan: Plan }) {
   const { model } = useSpecData()
-  // 前に描いた要素はチップにして、残りを一覧の部品にする(DrawnBefore)
-  const { again, fresh: ids, beforeOf } = splitDrawn(model, useContext(DrawnBefore), listIds(model, what))
+  // 前に描いた要素はチップにして、残りを一覧の部品にする(planDoc)
+  const { again, fresh: ids, beforeOf } = plan
   const at = firstFigure(model, ids, beforeOf)
   return (
     <>

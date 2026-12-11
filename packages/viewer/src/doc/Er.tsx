@@ -1,7 +1,7 @@
 import { columnKeys, columnRef, indexColumn, primaryKey, type ChangeKind, type Column, type IndexDef, type Table } from "@shinaps/devview-schema"
 import { Clock, Database } from "lucide-react"
 import { Fragment, useRef, useState } from "react"
-import { Change, CHANGE_BORDER, DIFF_BG, DIFF_NUM, inlineIdOnly, KindIcon, StatesMark, statesMarkWidth, STRUCK } from "../components/parts"
+import { Change, CHANGE_BORDER, DIFF_BG, DIFF_NUM, inlineIdOnly, KindIcon, panelClass, StatesMark, statesMarkWidth, STRUCK } from "../components/parts"
 import { Prose } from "../components/Markdown"
 import { IndexColumns } from "./Data"
 import { useFitLayout, ZoomPane } from "../components/ZoomPane"
@@ -1117,7 +1117,7 @@ export function ErDiagram({ tables }: { tables: Table[] }) {
         </ZoomPane>
       ) : (
         // 配置を計算している間の枠。画像にするときは、この印がなくなるまで待つ(lib/capture)
-        <div data-capture-busy className="h-60 rounded-xl border border-line bg-panel" />
+        <div data-capture-busy className={cn(panelClass, "h-60")} />
       )}
     </div>
   )

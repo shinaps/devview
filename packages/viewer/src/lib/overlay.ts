@@ -8,6 +8,12 @@ export const OverlayCtx = createContext<number | null>(null)
 export const useOverlayHeight = () => useContext(OverlayCtx)
 
 /**
+ * 左右の比較(compare)の片側の中か。片側は本文の半分の幅で、比較の枠の中にあるので、中の部品は描き方を変える
+ * (コードはいつも折り返す・数値のカードは枠を付けない。枠の中に枠を重ねない)
+ */
+export const InCompare = createContext(false)
+
+/**
  * 大きく見る画面で、拡大縮小できる図(構成図・手順図・ZoomPane の図)の枠の内側の一番上の行の高さ。拡大縮小のボタン(28px)と上下の余白(8px・4px)。
  * ボタンを図の上に重ねると、等倍で枠に入りきらない図では端の部品に重なって読めない。図を動かす所をこの分だけ低くし、ボタンはその上の行に置く(components/ZoomPane の ZoomBand)
  */
