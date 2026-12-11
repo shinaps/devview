@@ -1,7 +1,7 @@
 // devview doctor: 文書を診る側(devview-doctor のスキル)が全体をつかむための、機械で取れる事実の一覧。
 // 書くのは事実だけ(節ごとの部品・地の文の字数、同じ部品の続き)。どの部品が合うかの判断は診る側がする。
 // 部品の名前は手引きと同じキー(states・flow など)にする(診る側が手引きの早見表をそのキーで引けるように)
-import { docBodyProse, parseDoc, type DocBlock, type Spec } from "@shinaps/devview-schema"
+import { docBodyProse, parseDoc, parseInlineSpec, type DocBlock, type Spec } from "@shinaps/devview-schema"
 
 type Part = { key: string; line: number; note?: string }
 type Section = { page: string; heading: string; line: number; prose: number; parts: Part[] }
@@ -61,8 +61,12 @@ function blockPart(b: DocBlock, ids: Map<string, string>): Part[] {
       const keys = [...new Set(b.ids.map((id) => ids.get(id) ?? (id.includes(".") ? "table" : "?")))]
       return keys.map((key) => ({ key, ...at, note: b.ids.join(" ") }))
     }
-    case "arch":
-      return [{ key: "architecture", ...at, note: b.inline ? "その場の図" : b.ids.join(" ") }]
+    case "arch": {
+      // その場の囲みは、flows があれば手順図だけを描く(components は参加者の定義)。手順図を構成図と数えると、診る人が流れを構成図の流用と取り違える
+      if (b.inline === undefined) return [{ key: "architecture", ...at, note: b.ids.join(" ") }]
+      const fig = parseInlineSpec(b.inline)
+      return "error" in fig || fig.kind === "arch" ? [{ key: "architecture", ...at, note: "その場の図" }] : [{ key: "flow", ...at, note: `その場の図 ${(fig.spec.flows ?? []).map((f) => f.id).join(" ")}` }]
+    }
     case "er":
       return [{ key: "er", ...at }]
     case "list":
