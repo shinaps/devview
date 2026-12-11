@@ -1,5 +1,5 @@
 import { REPLY_STATUS, type DocBlock, type ReplyItem, type ReplyStatus, type StatItem, type TreeItem } from "@shinaps/devview-schema"
-import { CircleX, File, Folder, TriangleAlert, type LucideIcon } from "lucide-react"
+import { CircleX, CornerDownRight, File, Folder, TriangleAlert, UserRound, type LucideIcon } from "lucide-react"
 import { Fragment, useContext, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react"
 import { cn } from "@/lib/utils"
 import { InCompare } from "../components/CodeFence"
@@ -262,7 +262,8 @@ const REPLY_VARIANT = { 直した: "new", 直さない: "secondary", 別で対�
 /**
  * レビューの指摘への対応(```replies)。指摘ごとに1行で、状態のピル・指摘した場所と人・指摘の文・対応(文と差分)を上から並べる。
  * 指摘と対応を同じ行に組にするのは、指摘の一覧と変更の一覧を別々に見せると、どの変更がどの指摘への答えかを読み手が突き合わせることになるため。
- * 指摘の文は引用と同じく控えめな文字の色で、対応(自分の言葉)と見分ける。並びは書いた順(指摘された順)のまま
+ * 指摘(人の言葉)は地の色と全周の枠の囲みに入れ、頭に人のアイコンと名前を置く。対応(自分の言葉)は囲みの下に、返信の矢印を頭に付けて置く。
+ * 指摘を控えめな文字の色にして名前を頭に並べるだけでは、名前が人の名前に見えず、指摘の文も対応の文と見分けにくかった。並びは書いた順(指摘された順)のまま
  */
 export function Replies({ items, block }: { items: ReplyItem[]; block: (b: DocBlock) => ReactNode }) {
   return (
@@ -277,11 +278,18 @@ export function Replies({ items, block }: { items: ReplyItem[]; block: (b: DocBl
             )}
             {x.at && <code className="min-w-0 text-sm break-all">{x.at}</code>}
           </div>
-          {/* 指摘した人の名前は指摘の文の頭に置く(「誰が言ったこと」と「自分の答え」の境目を、色の濃さだけでなく名前でも示す) */}
+          {/* 人のアイコンは、名前がユーザー名(GitHub のログイン名など)だと分かるように置く。名前だけでは、英字の名前が何の語か読み取れなかった */}
           {(x.quote.length > 0 || x.who) && (
-            <div data-reply-quote className={cn("min-w-0 text-muted-foreground", x.who && "grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-2.5")}>
-              {x.who && <span data-reply-who className="text-sm font-semibold">{x.who}</span>}
-              {/* 部品(差分・コード)の上下の余白は本文の中の大きさなので、行の中では詰める */}
+            <div data-reply-quote className="grid min-w-0 gap-1 rounded-md border bg-muted/50 px-3.5 py-2.5">
+              {x.who && (
+                <span className="flex min-w-0 items-center gap-1.5 text-sm font-semibold">
+                  <UserRound aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+                  <span data-reply-who className="min-w-0 break-all">
+                    {x.who}
+                  </span>
+                </span>
+              )}
+              {/* 部品(差分・コード)の上下の余白は本文の中の大きさなので、囲みの中では詰める */}
               <div className="min-w-0 [&>:first-child]:mt-0 [&>:last-child]:mb-0 [&_[data-block]]:my-2">
                 {x.quote.map((b, k) => (
                   <Fragment key={k}>{block(b)}</Fragment>
@@ -290,10 +298,14 @@ export function Replies({ items, block }: { items: ReplyItem[]; block: (b: DocBl
             </div>
           )}
           {x.parts.length > 0 && (
-            <div data-reply-body className="min-w-0 [&>:first-child]:mt-0 [&>:last-child]:mb-0 [&_[data-block]]:my-3">
-              {x.parts.map((b, k) => (
-                <Fragment key={k}>{block(b)}</Fragment>
-              ))}
+            // 返信の矢印は、下の文と差分が上の指摘への答えだと示す(囲みの外に並ぶ文が、次の指摘の前置きにも読めないように)
+            <div data-reply-body className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-2 ps-1">
+              <CornerDownRight aria-hidden className="mt-[0.3em] size-4 text-muted-foreground" />
+              <div className="min-w-0 [&>:first-child]:mt-0 [&>:last-child]:mb-0 [&_[data-block]]:my-3">
+                {x.parts.map((b, k) => (
+                  <Fragment key={k}>{block(b)}</Fragment>
+                ))}
+              </div>
             </div>
           )}
         </div>

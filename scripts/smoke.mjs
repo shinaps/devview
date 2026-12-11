@@ -6542,8 +6542,8 @@ const checkWriter = async (shared) => {
       pills: rows.map((r) => r.querySelector("[data-reply-status]")?.textContent ?? "").join(","),
       who: rows.every((r) => r.querySelector("[data-reply-who]")),
       diff: !!rows[0]?.querySelector('[data-reply-body] [data-block="diff"]'),
-      // 指摘の文は自分の答えより控えめな色(誰の言葉かを色の濃さでも分ける)
-      muted: color(rows[0]?.querySelector("[data-reply-quote] p")) !== color(rows[0]?.querySelector("[data-reply-body] p")),
+      // 指摘(人の言葉)は地の色の付いた囲みに入り、自分の答えはその外に出る
+      muted: !!rows[0]?.querySelector("[data-reply-quote]") && getComputedStyle(rows[0].querySelector("[data-reply-quote]")).backgroundColor !== "rgba(0, 0, 0, 0)" && !rows[0].querySelector("[data-reply-quote] [data-reply-body]"),
     }
   })
   if (!replies) fail("レビューへの対応が描かれない")
@@ -6551,7 +6551,7 @@ const checkWriter = async (shared) => {
     if (replies.n !== 4 || replies.pills !== "直した,直さない,別で対応,答えた") fail(`レビューへの対応の指摘か状態のピルが違う(${JSON.stringify(replies)})`)
     if (!replies.who) fail("レビューへの対応の指摘の文に、指摘した人の名前が付かない")
     if (!replies.diff) fail("レビューへの対応の、直した差分が行の中に出ない")
-    if (!replies.muted) fail("レビューへの対応の指摘の文と答えが同じ色で、見分けられない")
+    if (!replies.muted) fail("レビューへの対応の指摘が地の色の囲みに入らず、答えと見分けられない")
   }
 
   const r = await page.evaluate(() => {
