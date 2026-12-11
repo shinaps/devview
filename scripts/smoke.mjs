@@ -819,6 +819,8 @@ const prep = Promise.all([
   ...["gateway", "migration", "sso"].map((f) => cli("publish", join(root, `scripts/fixtures/${f}.json`), "-o", join(dir, `${f}.html`))),
   // 未決事項・目次・実装レビューの要約・列の名前の変更を確かめる文書は、単独でも書き出す(文書の切り替えの並びに頼らずに開くため)
   cli("publish", join(root, "scripts/fixtures/decide-review.json"), "-o", join(dir, "decide.html")),
+  // 目次の幅・段・今の位置を確かめる文書(D1 の見出しの並び)
+  cli("publish", join(root, "scripts/fixtures/toc.md"), "-o", join(dir, "toc.html")),
   // 判断・確認の部品の極端なデータ(長い ID・長い名前・値のない項目・戻せない影響・コードのある注目点)
   cli("publish", join(root, "scripts/fixtures/judge.json"), "-o", join(dir, "judge.html")),
   cli("publish", join(root, "scripts/fixtures/warehouse.json"), "-o", join(dir, "warehouse.html")),
@@ -1620,8 +1622,8 @@ const skipped = []
 // 同時に開くページ(確かめる組)の数。SMOKE_JOBS で変えられる
 const JOBS = Number(process.env.SMOKE_JOBS) || Math.max(2, availableParallelism() - 2)
 
-// 広い画面(1280〜4K)と、ブラウザの倍率 150%・200%(CSS の幅が狭くなる): 本文の列は画面の中央、目次は右端。
-// 本文の列は画面の中央、目次は右端。文も部品も、左右の端を列の端に揃える(はみ出しも、中身の幅での縮みもない)
+// 広い画面(1280〜4K)と、ブラウザの倍率 150%・200%(CSS の幅が狭くなる): 本文の列は画面の中央(目次の入る空きがなければ左へ寄る)、目次は列の右の縁のすぐ外。
+// 文も部品も、左右の端を列の端に揃える(はみ出しも、中身の幅での縮みもない)
 const checkWidth = async ([width, zoom]) => {
   const tag = `[幅 ${width}${zoom > 1 ? ` 倍率 ${zoom * 100}%` : ""}]`
   const ctx = await browser.newContext({ viewport: { width: Math.round(width / zoom), height: Math.round((width * 0.5625) / zoom) }, deviceScaleFactor: zoom, reducedMotion: "reduce" })
@@ -1654,15 +1656,16 @@ const checkWidth = async ([width, zoom]) => {
   const m = await measure()
   const center = (m.col.l + m.col.r) / 2
   if (m.toc) {
-    if (m.vw - m.toc.r > 64) failures.push(`${tag} 目次が画面の右端にない(右に ${Math.round(m.vw - m.toc.r)}px 空いている)`)
-    // 本文の列は、目次の左に残った場所(左の余白から、目次との間を除いた所まで)の中央にある。左にも目次の幅を空けて画面の中央に置くと、
-    // 1100〜1400px の窓で列が細くなる。既定の幅(52rem)は、残った場所に入るなら細くしない
+    // 目次は本文の列の右の縁のすぐ外(一定の間)にあり、列と一緒に動く。列は右の空きが目次に足りれば画面の中央、
+    // 足りなければ目次が画面の右の余白に着く所まで左へ寄る。目次は画面の外にはみ出さず、列は既定の幅(52rem)が入るなら細くしない
+    const gap = m.toc.l - m.col.r
+    if (gap < 1.5 * m.rem || gap > 2.5 * m.rem) failures.push(`${tag} 目次が本文の列の右の縁のすぐ外にない(間 ${Math.round(gap)}px)`)
     const left = m.col.l - m.area.l
-    const right = m.toc.l - m.gap - m.col.r
-    if (Math.abs(left - right) > 2) failures.push(`${tag} 本文の列が目次の左に残った場所の中央にない(左 ${Math.round(left)}px・目次の側 ${Math.round(right)}px)`)
-    const room = m.toc.l - m.gap - m.area.l
-    if (m.col.w < Math.min(52 * m.rem, room) - 1) failures.push(`${tag} 本文の列が既定の幅より細い(${Math.round(m.col.w)}px・既定 ${52 * m.rem}px・残った場所 ${Math.round(room)}px)`)
-    if (m.col.r > m.toc.l) failures.push(`${tag} 本文の列が目次に重なる`)
+    const right = m.area.r - m.col.r
+    if (Math.abs(left - right) > 2 && m.area.r - m.toc.r > 2) failures.push(`${tag} 本文の列が画面の中央になく、目次も右の余白に着いていない(左 ${Math.round(left)}px・右 ${Math.round(right)}px・目次の右 ${Math.round(m.area.r - m.toc.r)}px)`)
+    if (m.toc.r > m.area.r + 1) failures.push(`${tag} 目次が画面の右の余白にはみ出す(${Math.round(m.toc.r - m.area.r)}px)`)
+    const room = m.area.r - m.area.l - 15 * m.rem
+    if (m.col.w < Math.min(52 * m.rem, room) - 1) failures.push(`${tag} 本文の列が既定の幅より細い(${Math.round(m.col.w)}px・既定 ${52 * m.rem}px・目次の下限を除いた幅 ${Math.round(room)}px)`)
   }
   // 文も部品も、左右の端が列の端に揃う(列を広げきって目次を畳んだときも見る)
   const aligned = (m, tag) => {
@@ -1716,6 +1719,9 @@ const checkWidth = async ([width, zoom]) => {
       else if (Math.abs(mid1 - mid0) > 4) failures.push(`${tag} 列の幅を変えると、画面の真ん中にあった段落が ${Math.round(mid1 - mid0)}px 動く`)
       if (Math.abs(after.width - m.col.w - 200) > 8) failures.push(`${tag} 取っ手を 100px 動かしても列の幅が左右に 100px ずつ広がらない(${Math.round(after.width - m.col.w)}px)`)
       if (Math.abs(after.x + after.width / 2 - center) > 2) failures.push(`${tag} 幅を変えると列が中央からずれる`)
+      // 目次は列の右の縁と一緒に、取っ手を動かした分だけ動く
+      const toc1 = await page.locator('nav[aria-label="目次"]').boundingBox()
+      if (m.toc && toc1 && Math.abs(toc1.x - m.toc.l - 100) > 2) failures.push(`${tag} 取っ手を 100px 動かしても、目次が一緒に 100px 動かない(${Math.round(toc1.x - m.toc.l)}px)`)
       // 列を広げても、本文の図は縮図の性質を保つ(列の幅に合わせて縮め直す)
       for (const f of await thumbFaults(page)) failures.push(`${tag} 列を広げたあと: ${f}`)
       await page.locator('[data-col-handle="right"]').dblclick()
@@ -4482,6 +4488,119 @@ const checkErLayout = async (shared) => {
   await sov.locator('[data-orient="auto"]').click()
   await page.keyboard.press("Escape")
   await ctx?.close()
+}
+
+// 目次(D1 の見出しの並び: 9 個の ## と 2 個の ###、長い「Cloudflareの全体像とD1の分け方」を含む文書)。
+// 目次は本文の列の右の縁のすぐ外に置き、列と一緒に動く。項目は1行で出すのが基本で、右の空きが足りるかぎり全部の項目が1行に入る幅まで広げる。
+// 足りない幅では文節で折る(英数字の語の途中では折らない)。## は太く大きく、### は細く小さく字下げして従え、まとまりの間を空ける。
+// 今の位置は太字と地の色で示し、### にいるときは親の ## の番号を濃くする
+const checkToc = async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1920, height: 1080 }, reducedMotion: "reduce" })
+  const page = await ctx.newPage()
+  const fail = (m) => failures.push(`[目次] ${m}`)
+  await page.goto(base + "toc.html")
+  await page.locator("main article").first().waitFor({ timeout: 10000 }).catch(() => {})
+  const read = () =>
+    page.evaluate(() => {
+      const nav = document.querySelector('nav[aria-label="目次"]')
+      if (!nav?.offsetParent) return null
+      const col = document.querySelector("[data-column]").getBoundingClientRect()
+      const n = nav.getBoundingClientRect()
+      const links = [...nav.querySelectorAll("a")].map((a) => {
+        const tn = [...a.childNodes].find((x) => x.nodeType === 3)
+        const rects = [...tn.data].map((_, i) => {
+          const r = document.createRange()
+          r.setStart(tn, i)
+          r.setEnd(tn, i + 1)
+          return r.getBoundingClientRect()
+        })
+        // 行の折り目の前後の字(字の上端が下がる所)
+        const breaks = rects.flatMap((r, i) => (i && r.top > rects[i - 1].top + 2 ? [tn.data.slice(i - 1, i + 1)] : []))
+        const cs = getComputedStyle(a)
+        const before = getComputedStyle(a, "::before")
+        const box = a.getBoundingClientRect()
+        return { text: tn.data, level: a.dataset.tocLevel, lines: breaks.length + 1, breaks, wordBreak: cs.wordBreak, weight: Number(cs.fontWeight), size: parseFloat(cs.fontSize), color: cs.color, bg: cs.backgroundColor, textLeft: rects[0].left, top: box.top, bottom: box.bottom, current: a.getAttribute("aria-current"), num: before.content, numColor: before.color }
+      })
+      return { vw: innerWidth, rem: parseFloat(getComputedStyle(document.documentElement).fontSize), col: { l: col.left, r: col.right }, toc: { l: n.left, r: n.right }, links }
+    })
+  for (const width of [1920, 2560, 3440]) {
+    await page.setViewportSize({ width, height: 1080 })
+    await settled(page, 200)
+    const m = await read()
+    if (!m) {
+      fail(`${width}px で目次が出ない`)
+      continue
+    }
+    if (m.links.length !== 11) fail(`${width}px で目次の項目が 11 個でない(${m.links.length})`)
+    // 目次は本文の列の右の縁から一定の間(2rem)の所にある。画面の右端に離れて置かない
+    const gap = m.toc.l - m.col.r
+    if (gap < 1.5 * m.rem || gap > 2.5 * m.rem) fail(`${width}px で目次が本文の列の右の縁のすぐ外にない(間 ${Math.round(gap)}px)`)
+    // 余白が十分な幅では、本文の列は画面の中央にあり、目次の項目は全部1行
+    if (Math.abs((m.col.l + m.col.r) / 2 - m.vw / 2) > 2) fail(`${width}px で本文の列が画面の中央にない`)
+    const wrapped = m.links.filter((l) => l.lines > 1)
+    if (wrapped.length) fail(`${width}px で目次の項目が1行に収まらない(${wrapped.map((l) => l.text).join("・")})`)
+    if (width !== 1920) continue
+    // 段の差: ## は太く大きく濃く番号付き、### は細く小さく、## の字の頭まで字下げする
+    const heads = m.links.filter((l) => l.level === "head")
+    const subs = m.links.filter((l) => l.level === "sub")
+    if (heads.length !== 9 || subs.length !== 2) fail(`目次の ## と ### の数が 9 と 2 でない(${heads.length}・${subs.length})`)
+    else {
+      if (heads.some((h) => h.weight < 600) || subs.some((x) => x.weight >= 600 && !x.current)) fail("目次の ## が太字でないか、### が太字になっている")
+      if (subs.some((x) => x.size >= heads[0].size)) fail("目次の ### の字が ## より小さくない")
+      if (subs.some((x) => x.color === heads[0].color)) fail("目次の ### の字の色が ## と同じ濃さ")
+      if (subs.some((x) => Math.abs(x.textLeft - heads[0].textLeft) > 2)) fail(`目次の ### が ## の字の頭まで字下げされていない(## ${Math.round(heads[0].textLeft)}px・### ${subs.map((x) => Math.round(x.textLeft)).join("・")}px)`)
+      if (heads.some((h) => !h.num.includes("counter"))) fail("目次の ## に番号が振られていない")
+      // まとまりの間は、まとまりの中(## とその ###)の間より広い
+      const idx = (l) => m.links.indexOf(l)
+      const between = heads.slice(1).map((h) => h.top - m.links[idx(h) - 1].bottom)
+      const within = subs.map((x) => x.top - m.links[idx(x) - 1].bottom)
+      if (Math.min(...between) < Math.max(...within) + 4) fail(`目次のまとまりの間が、まとまりの中の間より広くない(間 ${Math.round(Math.min(...between))}px・中 ${Math.round(Math.max(...within))}px)`)
+    }
+    // 今の位置: ### を押すと、その項目が太字と地の色で光り、親の ## の番号が濃くなる
+    await page.locator('nav[aria-label="目次"] a[data-toc-level="sub"]').first().click()
+    if (!(await until(async () => (await page.locator('nav[aria-label="目次"] a[data-toc-level="sub"]').first().getAttribute("aria-current")) === "location"))) fail("目次の ### を押しても、その項目が今の位置にならない")
+    else {
+      const c = await read()
+      const cur = c.links.find((l) => l.current)
+      const navBg = await page.locator('nav[aria-label="目次"]').evaluate((n) => getComputedStyle(n.closest("main") ?? document.body).backgroundColor)
+      if (cur.weight < 600 || cur.bg === "rgba(0, 0, 0, 0)" || cur.bg === navBg) fail(`目次の今の位置が太字と地の色で示されない(太さ ${cur.weight}・地 ${cur.bg})`)
+      const parent = c.links.filter((l, i) => l.level === "head" && i < c.links.indexOf(cur)).at(-1)
+      const others = c.links.filter((l) => l.level === "head" && l !== parent)
+      if (!parent || others.some((o) => o.numColor === parent.numColor)) fail("### を読んでいるとき、親の ## の番号がほかの ## と見分けられない")
+    }
+    // 取っ手で列を広げると、目次も取っ手と同じだけ動く
+    await page.setViewportSize({ width: 2560, height: 1080 })
+    await settled(page, 200)
+    const h = await page.locator('[data-col-handle="right"]').boundingBox()
+    const before = await read()
+    await page.mouse.move(h.x + h.width / 2, 300)
+    await page.mouse.down()
+    await page.mouse.move(h.x + h.width / 2 + 100, 300, { steps: 5 })
+    await page.mouse.up()
+    await settled(page, 200)
+    const after = await read()
+    if (!after || Math.abs(after.toc.l - before.toc.l - 100) > 2) fail(`取っ手を 100px 動かしても、目次が一緒に 100px 動かない(${after ? Math.round(after.toc.l - before.toc.l) : "目次が消えた"}px)`)
+    await page.locator('[data-col-handle="right"]').dblclick()
+    await page.evaluate(() => localStorage.removeItem("devview:column"))
+  }
+  // 右の空きが足りない幅(文書の枠 1100px): 目次は畳まず、列は左へ寄って目次に場所を空け、入らない項目だけを折る。
+  // 折るのは文節の区切りで、英数字の語(Cloudflare・D1・ID)の途中では折らない
+  await page.setViewportSize({ width: 1100, height: 900 })
+  await settled(page, 200)
+  const n = await read()
+  if (!n) fail("1100px で目次が出ない")
+  else {
+    if (n.toc.l < n.col.r) fail("1100px で本文の列が目次に重なる")
+    if (n.toc.r > n.vw) fail("1100px で目次が画面の外にはみ出す")
+    if (n.links.some((l) => l.wordBreak !== "auto-phrase")) fail("目次の項目が文節で折る指定(word-break: auto-phrase)になっていない")
+    const cut = n.links.flatMap((l) => l.breaks.filter((b) => /^[A-Za-z0-9]{2}$/.test(b)).map((b) => `${l.text}(${b})`))
+    if (cut.length) fail(`目次の項目が英数字の語の途中で折れる(${cut.join("・")})`)
+  }
+  // 狭い画面では目次を出さない
+  await page.setViewportSize({ width: 900, height: 900 })
+  await settled(page, 200)
+  if (await read()) fail("900px で目次が出る(狭い画面では畳む)")
+  await ctx.close()
 }
 
 // 未決事項のカードに決める人・期限・推す理由が出る。見出しより前の未決事項は目次から辿れる。
@@ -9371,6 +9490,7 @@ const jobs = [
   ...[[1280, 1], [1920, 1], [2560, 1], [3840, 1], [1920, 1.5], [1920, 2]].map((w, k) => (k ? full : (x) => x)([`幅 ${w.join(" ")}`, () => checkWidth(w), smokeHtml])),
   ...[[1280, 1], [1920, 1.5], [1920, 2]].map((w, k) => (k ? full : (x) => x)([`文字 ${w.join(" ")}`, () => checkText("text.html", w)])),
   ["文字 catalog", () => checkText("catalog.html", [1280, 1])],
+  ["目次", checkToc],
   ["flow-continue", checkFlowContinue],
   // 構成図の最初の見え方は、画面の大きさごとに材料を4つの組に分け、それぞれ smoke.html の中で文書を切り替えて見る
   // 文書ごとに切り替えて見るので重く、全部の確かめだけ(凡例・置き換え先の札・説明の吹き出しは、ここでしか出ない)

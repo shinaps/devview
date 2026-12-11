@@ -1,5 +1,5 @@
 import { CircleAlert, CircleCheck, FileText, Moon, Search, Sun, TriangleAlert } from "lucide-react"
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { cn, docScroller } from "@/lib/utils"
 import { storage } from "../lib/storage"
 import { focusHeading, JUMP_EVENT, jumpToHeading } from "../lib/doc"
@@ -70,14 +70,15 @@ export function TopBar({ onSearch }: { onSearch: () => void }) {
 }
 
 /**
- * 文書の右に置く目次。本文の列を広げきって畳んだ間(folded)は、狭い画面と同じく出さない(display: none なので「目次へ」のリンクも出ない)。
+ * 本文の列の右に置く目次。置き場所と幅は本文の列が決める(doc/Doc の Column)。visible でないとき(狭い画面・本文の列を広げきって畳んだ間)は出さない
+ *(display: none なので「目次へ」のリンクも出ない)。onWidth には全部の項目を1行で出したときの幅(px。目次がなければ 0)を知らせる。
  * 押すとその見出しへ送り、スクロールに合わせて、いま読んでいる見出しを光らせる。
  * 光らせるのは「本文の箱の上から3割の線を過ぎた最後の見出し」。いちばん下まで読んだときは、画面に入っている最後の見出しにする(短い節が最後にあると、上端まで届かないため)。
  * 目次・リンク・URL の # で見出しへ送ったときは、送った見出しが画面にある間はそれを光らせる(終わりの短い節は上端まで届かず、
  * スクロールの位置からは別の見出しが光る)。読み手が自分でスクロールし始めたら、位置から決める光らせ方に戻す。
  * heads は本文の見出しの id を決めた outline そのもの(Doc が文書ごとに1度作る。別に作ると描くたびに文書を読み直す)
  */
-export function Toc({ folded, heads }: { folded?: boolean; heads: DocHeading[] }) {
+export function Toc({ visible, heads, onWidth }: { visible: boolean; heads: DocHeading[]; onWidth: (px: number) => void }) {
   const [active, setActive] = useState(0)
   const nav = useRef<HTMLElement>(null)
   const key = heads.map((h) => h.id).join("\n")
@@ -150,42 +151,103 @@ export function Toc({ folded, heads }: { folded?: boolean; heads: DocHeading[] }
   const { model } = useSpecData()
   const { openPage } = useUI()
   const paged = model.pages.length > 1
-  if (shown.length < 2 && !paged) return null
+  const none = shown.length < 2 && !paged
+  // 全部の項目を1行で出したときの幅を本文の列に知らせる(列はこれと右の空きから目次の幅を決める)。
+  // 今の位置の項目は太字になるので、全部を太字にして測る(測らないと、読み進めて太字が移るたびに幅が変わる)。
+  // 目次を畳んでいる間(display: none)も測れるよう、測る間だけ画面の外に出す
+  useLayoutEffect(() => {
+    const n = nav.current
+    if (!n) return onWidth(0)
+    let live = true
+    const run = () => {
+      if (!live) return
+      n.dataset.measure = ""
+      const w = Math.ceil(n.getBoundingClientRect().width)
+      delete n.dataset.measure
+      onWidth(w)
+    }
+    run()
+    // 字の形が後から読み込まれると幅が変わるので、読み込み終えたら測り直す
+    void document.fonts?.ready.then(run)
+    return () => {
+      live = false
+    }
+  }, [key, model.page, none, onWidth])
+  if (none) return null
+  // 一番上の段の見出し(ふつうは ##)ごとにまとめ、その下の見出しを従える。一番上の段より前にある下の段の見出しは、頭のないまとまりにする
+  const top = Math.min(...shown.map((i) => heads[i].level))
+  const groups: { head?: number; kids: number[] }[] = []
+  for (const i of shown) {
+    if (heads[i].level === top) groups.push({ head: i, kids: [] })
+    else if (groups.length) groups.at(-1)!.kids.push(i)
+    else groups.push({ kids: [i] })
+  }
+  const here = groups.find((g) => g.head === current || g.kids.includes(current))
+  // 番号は上の段の見出しが2つ以上あるときだけ振る(1つだけの「1」は、数も順も伝えない)
+  const numbered = groups.filter((g) => g.head !== undefined).length > 1
+  const link = (i: number) => {
+    const h = heads[i]
+    const head = h.level === top
+    return (
+      <a
+        href={`#${h.id}`}
+        data-toc-level={head ? "head" : "sub"}
+        aria-current={i === current ? "location" : undefined}
+        // 1行で出すのが基本(目次の幅は1行に入るまで広げる)。右の空きが足りず入らない項目だけ折り返し、日本語は文節の区切りで折って行の長さを揃える
+        //(「既存アカウン/トとの紐付け」のように語の途中で折れると読めない。auto-phrase の効かないブラウザでは1文字ずつの折り方に戻る)。
+        // 段の差は、上の段を太く濃く大きく、下の段を細く薄く小さくし、上の段の字の頭まで字下げして示す。
+        // 上の段の番号は、文書が何の話をいくつ、どの順でするかを目次だけで分かるようにする(本文の見出しの字は変えないので、::before の数え上げで出す)。
+        // 今の位置は、太い文字と控えめな地の色で示す(左の色の縦線で目印にすると、生成 AI の UI に典型的な形になる)。
+        // 下の段を読んでいるときは、そのまとまりの番号を濃くして、どの話の中にいるかを示す(地の色は今の位置の1つだけに使う)
+        className={cn(
+          "flex items-baseline gap-2 rounded-md py-1 pr-2 pl-2 text-balance [word-break:auto-phrase] hover:text-ink aria-[current]:bg-soft aria-[current]:font-semibold aria-[current]:text-ink focus-visible:-outline-offset-2 [[data-measure]_&]:font-semibold [[data-measure]_&]:whitespace-nowrap",
+          // 字の大きさは 1rem が下限(styles.css)なので、## を1段大きくし、### は下限の大きさにする。行の高さは大きさの指定の後に置く(大きさの指定が行の高さも決めるため)
+          head ? "text-base leading-snug font-semibold text-ink" : cn("text-sm leading-snug text-muted-foreground", numbered ? "pl-9" : "pl-5"),
+          head && numbered && "[counter-increment:toc] before:w-5 before:flex-none before:text-right before:text-sm before:font-normal before:text-faint before:tabular-nums before:content-[counter(toc)]",
+          head && numbered && here?.head === i && "before:font-semibold before:text-ink",
+          // # で節を分け、## の下に ### がある文書では、### をもう1段下げる
+          h.level - top > 1 && (numbered ? "pl-13" : "pl-9"),
+        )}
+        onClick={(e) => {
+          e.preventDefault()
+          // マウスで押したときは、フォーカスの枠を残さない(残ると、送った後も押した項目に枠が付き、現在地の印と食い違う)。
+          // キーボード(Enter は detail が 0)では、着いた見出しへフォーカスを移す(そこから Tab で節の中へ進める。focusHeading)
+          if (e.detail > 0) e.currentTarget.blur()
+          jumpToHeading(i)
+          if (e.detail === 0) focusHeading(i)
+        }}
+      >
+        {h.text}
+      </a>
+    )
+  }
+  // まとまりの間を空け、1つの見出しとその下の見出しが1塊に見えるようにする(区切り線は引かない。余白で足りる)
   const list = (
-      <ol className={cn(paged && "mt-0.5 mb-1.5")}>
-        {shown.map((i) => heads[i]).map((h, k) => (
-          <li key={h.id}>
-            <a
-              href={`#${h.id}`}
-              aria-current={shown[k] === current ? "location" : undefined}
-              // 折り返す項目は行の長さを揃える(目次の列は狭く、そのままだと「切り替/え」のように1文字だけ次の行に落ちる)。
-              // 日本語は文節の区切りで折る(「既存アカウン/トとの紐付け」のように語の途中で折れると読めない)。
-              // auto-phrase の効かないブラウザでは、この指定が捨てられて今までの1文字ずつの折り方に戻る。
-              // 今の位置は、太い文字と控えめな地の色で示す(左の色の縦線で目印にすると、生成 AI の UI に典型的な形になる)
-              className={cn(
-                "block rounded-md py-1 pr-1 pl-3 text-sm leading-snug text-balance [word-break:auto-phrase] text-muted-foreground hover:text-ink aria-[current]:bg-soft aria-[current]:font-semibold aria-[current]:text-ink focus-visible:-outline-offset-2",
-                h.level === 3 && "pl-6",
-                // ページの木の中では、今のページの見出しをそのページの下に1段下げて並べる
-                paged && (h.level === 3 ? (model.page ? "pl-12" : "pl-9") : model.page ? "pl-9" : "pl-6"),
-              )}
-              onClick={(e) => {
-                e.preventDefault()
-                // マウスで押したときは、フォーカスの枠を残さない(残ると、送った後も押した項目に枠が付き、現在地の印と食い違う)。
-                // キーボード(Enter は detail が 0)では、着いた見出しへフォーカスを移す(そこから Tab で節の中へ進める。focusHeading)
-                if (e.detail > 0) e.currentTarget.blur()
-                jumpToHeading(shown[k])
-                if (e.detail === 0) focusHeading(shown[k])
-              }}
-            >
-              {h.text}
-            </a>
-          </li>
-        ))}
-      </ol>
+    <ol className={cn("[counter-reset:toc]", paged && "mt-0.5 mb-2", paged && (model.page ? "pl-9" : "pl-5"))}>
+      {groups.map((g) => (
+        <li key={heads[g.head ?? g.kids[0]].id} className="[&+li]:mt-2">
+          {g.head !== undefined && link(g.head)}
+          {g.kids.length > 0 && (
+            <ol>
+              {g.kids.map((i) => (
+                <li key={heads[i].id}>{link(i)}</li>
+              ))}
+            </ol>
+          )}
+        </li>
+      ))}
+    </ol>
   )
   return (
-    <nav ref={nav} aria-label="目次" className={cn("sticky top-9 hidden max-h-[calc(100dvh-7rem)] self-start overflow-y-auto", !folded && "@min-[1100px]/doc:col-start-2 @min-[1100px]/doc:row-start-1 @min-[1100px]/doc:block")}>
-      {/* 「目次」の字は置かない(右の列の見出しの並びで目次と分かる。読み上げには nav の名前で伝わる) */}
+    <nav
+      ref={nav}
+      aria-label="目次"
+      className={cn(
+        "sticky top-9 max-h-[calc(100dvh-7rem)] overflow-y-auto data-measure:invisible data-measure:fixed data-measure:top-0 data-measure:left-0 data-measure:block data-measure:max-h-none data-measure:w-max",
+        !visible && "hidden",
+      )}
+    >
+      {/* 「目次」の字は置かない(本文の右の見出しの並びで目次と分かる。読み上げには nav の名前で伝わる) */}
       {paged ? (
         // ページの木: 最初のページの下にほかのページ。今のページは太い字で示し、その下に今のページの見出しを並べる。
         // ページの行はアイコンで見出しの行と見分ける(どちらも押すと移るが、ページは別の画面に替わる)
@@ -202,11 +264,11 @@ export function Toc({ folded, heads }: { folded?: boolean; heads: DocHeading[] }
                   openPage(p.id)
                 }}
                 className={cn(
-                  "flex items-start gap-1.5 rounded-md py-1 pr-1 pl-3 text-sm leading-snug text-balance [word-break:auto-phrase] text-muted-foreground hover:text-ink aria-[current=page]:font-semibold aria-[current=page]:text-ink focus-visible:-outline-offset-2",
+                  "flex items-start gap-1.5 rounded-md py-1 pr-2 pl-2 text-base leading-snug text-balance [word-break:auto-phrase] text-muted-foreground hover:text-ink aria-[current=page]:font-semibold aria-[current=page]:text-ink focus-visible:-outline-offset-2 [[data-measure]_&]:font-semibold [[data-measure]_&]:whitespace-nowrap",
                   k > 0 && "pl-6",
                 )}
               >
-                <FileText aria-hidden="true" className="mt-0.75 size-3.5 flex-none" />
+                <FileText aria-hidden="true" className="mt-1 size-3.5 flex-none" />
                 {p.id ? p.title : model.spec.feature.title}
               </a>
               {p.id === model.page && shown.length > 0 && list}
