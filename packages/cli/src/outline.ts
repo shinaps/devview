@@ -1,4 +1,4 @@
-// devview doctor: 文書を診る側(devview-doctor のスキル)が全体をつかむための、機械で取れる事実の一覧。
+// devview outline: 文書をレビューする側(devview-review のスキル)が全体をつかむための、機械で取れる事実の一覧。
 // 書くのは事実だけ(節ごとの部品・地の文の字数、同じ部品の続き)。どの部品が合うかの判断は診る側がする。
 // 部品の名前は手引きと同じキー(states・flow など)にする(診る側が手引きの早見表をそのキーで引けるように)
 import { docBodyProse, parseDoc, parseInlineSpec, type DocBlock, type Spec } from "@shinaps/devview-schema"

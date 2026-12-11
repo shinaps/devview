@@ -21,21 +21,21 @@ node packages/cli/bin/devview.js image .devview/<id>.md --page -o page.webp  # �
 node packages/cli/bin/devview.js image .devview/<id>.md --section <見出し> -o section.webp  # 見出しの節(次の同じ段以上の見出しの前まで)を WebP に(既定の名前は <id>-<見出し>.webp。長い節はページと同じく区切る)
 node packages/cli/bin/devview.js image .devview/<id>.md --list --json  # 画像にできる図の一覧(渡し直すとその図だけに当たる指定・題・見出し・ページ・項目・既定の書き先)
 node packages/cli/bin/devview.js image .devview/<id>.md <指定> --json --format png  # 書いたファイルの path・bytes・contentType・width・height・alt を JSON で(エージェントが貼り先へアップロードする用。-o を省くと OS の一時フォルダの devview-images/<id>/ に書く)
-node packages/cli/bin/devview.js doctor .devview/<id>.md   # 文書を診る側のための事実の一覧(節ごとの部品のキーと行・地の文の字数・同じ部品の続き・check の注意。判断は出さない。--json も)
+node packages/cli/bin/devview.js outline .devview/<id>.md  # 文書をレビューする側のための事実の一覧(節ごとの部品のキーと行・地の文の字数・同じ部品の続き・check の注意。判断は出さない。--json も)
 ```
 
 開発時は `pnpm dev` でビューアを Vite で起動できます(同梱のサンプルの文書を表示)。
 
 ## Claude Code で使う
 
-スキルは `devview` と `devview-doctor` の2つです。`devview` は、見せたいことを伝えると、文書(と要るならデータ)を書いて `check` を通し、単一 HTML に書き出して開く(claude.ai のアーティファクトを使える環境ではアーティファクトとして公開する)ところまでを行います。書き方の手引きは `.claude/skills/devview/devview.md` の1か所にあります。
-`devview-doctor` は、書いた文書を書いた本人と別の文脈(サブエージェントなど)で診て、check では分からない部品の選び方(もっと合う部品・同じ部品の流用・文になった図・重複・材料にない数・結論の位置と読む順・決めてほしいこと)の直す所を返します。文書は直しません。`devview` の手順の「確かめる」から呼ばれ、「この devview の文書を診て」「ドクターして」でも使えます。手引きとカタログは `devview` のフォルダのものをリンクで読みます。
+スキルは `devview` と `devview-review` の2つです。`devview` は、見せたいことを伝えると、文書(と要るならデータ)を書いて `check` を通し、単一 HTML に書き出して開く(claude.ai のアーティファクトを使える環境ではアーティファクトとして公開する)ところまでを行います。書き方の手引きは `.claude/skills/devview/devview.md` の1か所にあります。
+`devview-review` は、書いた文書を書いた本人と別の文脈(サブエージェント)でレビューし、中身(結論が本文の数で成り立つか・前提のぶれ・決めるのに要る数と決めてほしいこと・抜け)と見せ方(部品の選び方・流用・意味のない部品・読む順)の直す所を返します。文書は直しません。`devview` の手順の「確かめる」から、重い指摘がなくなるまで繰り返し呼ばれ、「この devview の文書をレビューして」でも使えます。手引きとカタログは `devview` のフォルダのものをリンクで読みます。
 
 ```text
 /devview SHI-123 の設計を起こして
 /devview このブランチを実装レビューして
 /devview 先週の障害を振り返りにまとめて
-/devview-doctor .devview/<id>.md を診て
+/devview-review .devview/<id>.md をレビューして
 ```
 
 このリポジトリの中ではそのまま使えます。ほかのリポジトリで使うには、下の手順で CLI とスキルをユーザー全体に入れます。
@@ -56,11 +56,11 @@ node packages/cli/bin/devview.js doctor .devview/<id>.md   # 文書を診る側�
    スクリプトがすること:
    - リポジトリを `DEVVIEW_HOME`(既定は `~/shinaps/devview-project/devview`)に clone する。既にあれば `git pull --ff-only` で最新にする(手元の変更は消さず、早送りできなければ止まる)。
    - `pnpm install` と `pnpm build`。
-   - CLI を `~/.local/bin/devview` に、スキルを `~/.claude/skills/devview` と `~/.claude/skills/devview-doctor` にリンクする。別の場所の devview を指すリンク(フォルダを移したときなど)は張り替え、前の名前のリンク(`~/.local/bin/specview`、`~/.claude/skills/design-spec`・`devview-design`・`devview-review`)は外す。CLI とスキルはリポジトリへのリンクなので、リポジトリを最新にすれば両方とも最新版になる。既に別のファイルや別の場所へのリンクがあれば上書きせず、伝えて止まる。
+   - CLI を `~/.local/bin/devview` に、スキルを `~/.claude/skills/devview` と `~/.claude/skills/devview-review` にリンクする。別の場所の devview を指すリンク(フォルダを移したときなど)は張り替え、前の名前のリンク(`~/.local/bin/specview`、`~/.claude/skills/design-spec`・`devview-design`・`devview-doctor`)は外す。CLI とスキルはリポジトリへのリンクなので、リポジトリを最新にすれば両方とも最新版になる。既に別のファイルや別の場所へのリンクがあれば上書きせず、伝えて止まる。
    - 別のディレクトリから `devview check` が通ることを確かめる。
    - 入れた版(`devview --version`)を表示する。版ごとの変更は `CHANGELOG.md` にある。
 
-   置き場所を変えるときは `DEVVIEW_HOME`、リンクの置き場所を変えるときは `DEVVIEW_BIN_DIR`・`DEVVIEW_SKILLS_DIR` を指定します。既定と別の場所なら、シェルの設定にも `DEVVIEW_HOME` を入れます(スキルは CLI が PATH にないとき `DEVVIEW_HOME` を使います)。Codex など別のエージェントでは、スキルのフォルダごと(`SKILL.md` は同じフォルダの手引き `devview.md` を読むので、`SKILL.md` だけでは足りません)そのツールのスキルの置き場所にリンクします: `ln -s "${DEVVIEW_HOME:-$HOME/shinaps/devview-project/devview}/.claude/skills/devview" <スキルの置き場所>/devview`。ドクターも同じくフォルダごとリンクします: `ln -s "${DEVVIEW_HOME:-$HOME/shinaps/devview-project/devview}/.claude/skills/devview-doctor" <スキルの置き場所>/devview-doctor`(手引きとカタログは、リポジトリの中の `devview` のフォルダへのリンクで読むので、`devview` と同じリポジトリを指していれば足ります)。リンクなので、更新の手順でそちらも最新になります。
+   置き場所を変えるときは `DEVVIEW_HOME`、リンクの置き場所を変えるときは `DEVVIEW_BIN_DIR`・`DEVVIEW_SKILLS_DIR` を指定します。既定と別の場所なら、シェルの設定にも `DEVVIEW_HOME` を入れます(スキルは CLI が PATH にないとき `DEVVIEW_HOME` を使います)。Codex など別のエージェントでは、スキルのフォルダごと(`SKILL.md` は同じフォルダの手引き `devview.md` を読むので、`SKILL.md` だけでは足りません)そのツールのスキルの置き場所にリンクします: `ln -s "${DEVVIEW_HOME:-$HOME/shinaps/devview-project/devview}/.claude/skills/devview" <スキルの置き場所>/devview`。レビューのスキルも同じくフォルダごとリンクします: `ln -s "${DEVVIEW_HOME:-$HOME/shinaps/devview-project/devview}/.claude/skills/devview-review" <スキルの置き場所>/devview-review`(手引きとカタログは、リポジトリの中の `devview` のフォルダへのリンクで読むので、`devview` と同じリポジトリを指していれば足ります)。リンクなので、更新の手順でそちらも最新になります。
 
 3. 確かめる。git の入った作業用リポジトリで、新しいセッションから `/devview ボタンを押すと挨拶を返す API を足す設計を起こして` のような小さな依頼を出し、`.devview/<id>.md` と `.devview/<id>.html` ができて開かれることを見ます。
 
@@ -73,7 +73,7 @@ node packages/cli/bin/devview.js doctor .devview/<id>.md   # 文書を診る側�
 ```sh
 rm ~/.local/bin/devview             # リンクだけを消す
 rm ~/.claude/skills/devview   # リンクだけを消す
-rm ~/.claude/skills/devview-doctor   # リンクだけを消す
+rm ~/.claude/skills/devview-review   # リンクだけを消す
 ```
 
 ## 部品カタログ
@@ -89,12 +89,12 @@ pnpm catalog -o devview-catalog.html
 | パッケージ | 役割 |
 | --- | --- |
 | `packages/schema` | データの Zod スキーマ、文書の読み方と参照チェック |
-| `packages/cli` | `check` / `serve` / `publish` / `image` / `doctor` / `icons` |
+| `packages/cli` | `check` / `serve` / `publish` / `image` / `outline` / `icons` |
 | `packages/viewer` | React + shadcn/ui(Base UI)+ Tailwind CSS v4 + React Flow(ELK で自動配置)+ lucide-react のビューア |
 | `examples` | サンプル(文書とデータ) |
 | `catalog` | 部品カタログの文書 |
 | `.claude/skills/devview` | エージェントに文書を書かせるスキル |
-| `.claude/skills/devview-doctor` | 書いた文書を別の文脈で診て、直す所を返させるスキル |
+| `.claude/skills/devview-review` | 書いた文書を別の文脈でレビューし、直す所を返させるスキル |
 
 ## 画面
 

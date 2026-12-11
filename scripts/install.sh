@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# devview の CLI とスキル(devview・devview-doctor)を、origin main の最新版でインストールする。何度実行してもよく、2回目以降は最新版への更新になる。
+# devview の CLI とスキル(devview・devview-review)を、origin main の最新版でインストールする。何度実行してもよく、2回目以降は最新版への更新になる。
 # CLI とスキルはこのリポジトリへのリンクなので、リポジトリを最新にしてビルドすれば、両方とも最新版になる。
 # 別の場所の devview(フォルダを移した・別の clone)を指すリンクは張り替え、前の名前(前身)のリンクは外す。
 # それ以外の既にあるファイル・リンクは上書きせず、知らせて止まる(利用者が自分で置いたものを壊さない)。
@@ -39,10 +39,10 @@ link() {
 }
 link packages/cli/bin/devview.js "$bin_dir/devview"
 link .claude/skills/devview "$skills_dir/devview"
-link .claude/skills/devview-doctor "$skills_dir/devview-doctor"
+link .claude/skills/devview-review "$skills_dir/devview-review"
 
-# 前の名前(specview・design-spec・devview-design・devview-review)のリンクは、devview の前身を指すものだけ外す(利用者が置いた別物は触らない)
-for old in "$bin_dir/specview:packages/cli/bin/specview.js" "$skills_dir/design-spec:.claude/skills/design-spec" "$skills_dir/devview-design:.claude/skills/devview-design" "$skills_dir/devview-review:.claude/skills/devview-review"; do
+# 前の名前(specview・design-spec・devview-design・devview-doctor)のリンクは、devview の前身を指すものだけ外す(利用者が置いた別物は触らない)
+for old in "$bin_dir/specview:packages/cli/bin/specview.js" "$skills_dir/design-spec:.claude/skills/design-spec" "$skills_dir/devview-design:.claude/skills/devview-design" "$skills_dir/devview-doctor:.claude/skills/devview-doctor"; do
   if ours "${old%%:*}" "${old#*:}"; then rm "${old%%:*}" && echo "古いリンク ${old%%:*} を外しました"; fi
 done
 
