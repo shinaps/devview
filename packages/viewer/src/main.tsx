@@ -1,3 +1,5 @@
+// 元の文書(publish の書いた HTML)を、React が描く前に覚える。ほかのモジュールより先に動くよう最初に読み込む
+import "./lib/original"
 import { StrictMode } from "react"
 import { createRoot } from "react-dom/client"
 import { App } from "./App"
