@@ -1,1 +1,1 @@
-{"specVersion": "0.1", "feature": {"id": "figures", "title": "量の図", "summary": "象限図・サンキー・割合が、列の幅に収まり、ラベルが重ならず、量に比例して描かれるかを確かめる。", "updated": "2026-12-10"}}
+{"specVersion": "0.1", "feature": {"id": "figures", "title": "量の図", "summary": "サンキー・割合が、列の幅に収まり、ラベルが重ならず、量に比例して描かれるかを確かめる。", "updated": "2026-12-10"}}

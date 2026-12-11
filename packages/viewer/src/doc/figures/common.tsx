@@ -48,13 +48,12 @@ export function labelWords(text: string): string[] {
 /**
  * 図のラベルを、幅 max に入るように行に分ける(図のラベルだけは折ってよい。文は行末まで流す)。
  * 語の切れ目(空白・英単語の境・日本語は Intl.Segmenter の語)でだけ折る。1語で max を超える語だけ字で折る。「…」で切らない(全部の字を出す)
- * phrases なら日本語は文節の切れ目(かなの送りや助詞の後)だけで折る(象限図のラベル。語の切れ目より粗く、2つの語に読める折れ方を避ける)
  */
-export function wrapLabel(text: string, max: number, size: number, weight = 400, phrases = false): string[] {
+export function wrapLabel(text: string, max: number, size: number, weight = 400): string[] {
   if (cssWidth(text, size, weight) <= max) return [text]
   const lines: string[] = []
   let cur = ""
-  for (const t of phrases ? phraseTokens(text) : labelWords(text)) {
+  for (const t of labelWords(text)) {
     const next = cur + t
     if (!cur || cssWidth(next.trimEnd(), size, weight) <= max) {
       cur = next
@@ -76,21 +75,6 @@ export function wrapLabel(text: string, max: number, size: number, weight = 400,
   }
   if (cur.trim()) lines.push(cur.trimEnd())
   return lines
-}
-/**
- * 文節に近い区切り: 漢字・カタカナ・英数の続きと、その後ろのひらがな(送りがな・助詞)を1つにする(「入力欄を」「減らして」「半分にする」)。
- * ひらがなだけの区切り(「API を」の「を」)は前に付け、行の頭に助詞が来ないようにする
- */
-function phraseTokens(text: string): string[] {
-  const out: string[] = []
-  for (const t of text.match(/\s+|[^\s\u3041-\u309f]*[\u3041-\u309f]+[、。]?|[^\s\u3041-\u309f]+/gu) ?? [text]) {
-    if (out.length && /^[\u3041-\u309f]/u.test(t)) {
-      // 前が空白なら、空白の前の語までまとめる(「API を」で行の頭に「を」が来ないように)
-      const ws = /^\s+$/u.test(out[out.length - 1]) && out.length > 1 ? out.pop()! : ""
-      out[out.length - 1] += ws + t
-    } else out.push(t)
-  }
-  return out
 }
 /** 折った行の中で一番広い行の幅 */
 export const linesWidth = (lines: string[], size: number, weight = 400) => Math.max(0, ...lines.map((l) => cssWidth(l, size, weight)))

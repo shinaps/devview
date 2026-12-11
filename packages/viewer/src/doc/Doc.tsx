@@ -1,4 +1,4 @@
-import { allBlocks, archView, embedGroups, parentIds, FIGURE_LABEL, LIST_KINDS, parseDoc, parseInlineArch, type DocBlock, type ListKind, type Question, type Spec, type Story, type View, viewTables } from "@shinaps/devview-schema"
+import { allBlocks, archView, QUADRANT_GONE, embedGroups, parentIds, FIGURE_LABEL, LIST_KINDS, parseDoc, parseInlineArch, type DocBlock, type ListKind, type Question, type Spec, type Story, type View, viewTables } from "@shinaps/devview-schema"
 import { ArrowLeft } from "lucide-react"
 import { flushSync } from "react-dom"
 import { createContext, Fragment, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
@@ -527,6 +527,8 @@ function Block({ block: b, headIds }: { block: DocBlock; headIds?: string[] }) {
         </Part>
       )
     case "code":
+      // なくした象限図は、以前の文書を開いても図の代わりに案内の文だけを出す(点の位置は書き手が決めた 0〜1 で、表にしても読み手の材料にならない)
+      if (b.lang === "quadrant") return <Markdown text={`> [!NOTE]\n> ${QUADRANT_GONE}`} />
       return (
         <Part name="code" label="コードブロック">
           <CodeFence lang={b.lang} text={b.text} />
@@ -1161,7 +1163,7 @@ const FIGURES = new Set([
   // 配置を持つ図
   "arch", "er", "states", "trace", "gantt", "journey", "gitgraph", "timeline",
   // グラフ
-  "chart", "pie", "sankey", "quadrant",
+  "chart", "pie", "sankey",
   // 並べた要素(embed)のうち図になるもの: ストーリー・手順図・クラス図・添付の図・構成図のコンポーネント
   "story", "flow", "model", "view", "component", "zone",
 ])
