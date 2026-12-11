@@ -3,7 +3,7 @@ import { cssWidth, rem } from "../../lib/measure"
 import { cn } from "@/lib/utils"
 
 /**
- * 量と木の図に共通の部品。色・幅・吹き出し・凡例・ラベルの折り返しを、時系列グラフ(Charts.tsx)と同じ流儀でそろえる。
+ * 量と木の図に共通の部品。色・幅・吹き出し・凡例・ラベルの折り返しを、折れ線グラフ(Charts.tsx)と同じ流儀でそろえる。
  */
 
 /**

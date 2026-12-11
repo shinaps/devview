@@ -97,7 +97,7 @@ function rawKeys(c: Pick<Column, "key" | "ref">) {
   return [...columnKeys(c), ...(ref ? [`→ ${ref}`] : [])]
 }
 
-/** 変更(modified)の列の、変更前の値(before に書いた属性だけ)。ER 図の左右と同じく、変更でない列は前後が同じ */
+/** 変更(modified)の列の、変更前の値(before に書いた属性だけ)。ER図の左右と同じく、変更でない列は前後が同じ */
 const beforeOf = (c: Column): NonNullable<Column["before"]> => (c.change === "modified" && c.before) || {}
 const nullText = (v: boolean | undefined) => (v ? "NULL" : "NOT NULL")
 /** 変更前の列名(renamedFrom か before.name)。今の名前と同じなら出さない */
@@ -106,11 +106,11 @@ const oldNameOf = (c: Column) => {
   return n && n !== c.name ? n : undefined
 }
 
-/** 変更前の主キーが複合か(変更前に主キーだった列が2つ以上)。ER 図の左右の箱と同じ数え方 */
+/** 変更前の主キーが複合か(変更前に主キーだった列が2つ以上)。ER図の左右の箱と同じ数え方 */
 const compositeBefore = (t: Table) => t.change !== "new" && t.columns.filter((c) => c.change !== "new" && columnKeys({ ...c, ...beforeOf(c) }).includes("PK")).length > 1
 
 /**
- * 列の札。変更の列でキーを足した・外したときは、ER 図の左右の差分と同じく、足した札に「追加」、外した札に「削除」の印を付けて両方を並べる。
+ * 列の札。変更の列でキーを足した・外したときは、ER図の左右の差分と同じく、足した札に「追加」、外した札に「削除」の印を付けて両方を並べる。
  * 「複合」の添え字は前後それぞれの主キーで決める。足したか外したかは添え字のない元の印で比べる(複合になっただけで PK が光らないように)
  */
 function keyItems(t: Table, c: Column): KeyItem[] {
@@ -180,7 +180,7 @@ function KeyTag({ k, table, names, pk, struck }: { k: string; table: string; nam
     for (const td of cells) td.animate([{ backgroundColor: "var(--color-hover)" }, { backgroundColor: "transparent" }], { duration: 1600, easing: "ease-out" })
   }
   return (
-    // 押すと移る札は、ほかの押せるチップ(部品・F-1)と同じく枠と、指を置いたときの地で示す
+    // 押すと移る札は、ほかの押せるチップ(コンポーネント・F-1)と同じく枠と、指を置いたときの地で示す
     // (点線の下線は「指を置くと説明が出る」だけの物の印。押せる物と説明だけの物を同じ印にしない)
     <Hint
       hint={`${hint}(押すと ${target} へ移る)`}
@@ -295,7 +295,7 @@ function StoreName({ store }: { store: string }) {
   )
 }
 
-/** 置き場所の部品の種類アイコン。部品が見つからなければファイルのアイコン */
+/** 置き場所のコンポーネントの種類アイコン。コンポーネントが見つからなければファイルのアイコン */
 function StoreIcon({ store }: { store: string }) {
   const { model } = useSpecData()
   const c = model.components.get(store)
@@ -309,12 +309,12 @@ function StoreIcon({ store }: { store: string }) {
 }
 
 /**
- * 一覧(```devview data)で、どのテーブルも同じ部品から使われるときの、その部品の並び(["api", "worker"])。
+ * 一覧(```devview data)で、どのテーブルも同じコンポーネントから使われるときの、そのコンポーネントの並び(["api", "worker"])。
  * そのときは一覧の頭に1回だけ出し、カードごとには繰り返さない(15枚に同じ「API」のチップが並ぶと、違いのない情報で一覧が長くなる)
  */
 export const SharedAccess = createContext<readonly string[] | null>(null)
 
-/** 並べるテーブルがどれも同じ部品から(同じ順で)使われるなら、その部品の並び。違うか、1つだけなら null */
+/** 並べるテーブルがどれも同じコンポーネントから(同じ順で)使われるなら、そのコンポーネントの並び。違うか、1つだけなら null */
 export function sharedAccess(tables: Table[]): readonly string[] | null {
   const [first, ...rest] = tables
   if (!first?.accessedBy.length || !rest.length) return null
@@ -322,7 +322,7 @@ export function sharedAccess(tables: Table[]): readonly string[] | null {
 }
 const sameList = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((x, i) => x === b[i])
 
-/** テーブル1つのカード(列の木と、使う部品)。データのビューと文書の埋め込みで使う */
+/** テーブル1つのカード(列の木と、使うコンポーネント)。データのビューと文書の埋め込みで使う */
 export function TableCard({ t }: { t: Table }) {
   const { model } = useSpecData()
   const shared = useContext(SharedAccess)
@@ -390,7 +390,7 @@ export function TableCard({ t }: { t: Table }) {
                 </span>
               </TableCell>
               <TableCell>
-                {/* 型・NULL の変更は ER 図の左右・API の項目と同じく「前 → 今」で、前の値に取り消し線を引く */}
+                {/* 型・NULL の変更は ER図の左右・API の項目と同じく「前 → 今」で、前の値に取り消し線を引く */}
                 <span className="inline-flex flex-wrap items-center gap-x-1.5">
                   <Was was={b.type !== undefined && b.type !== c.type ? <FieldType>{b.type}</FieldType> : undefined}>
                     <FieldType>{c.type}</FieldType>
@@ -431,7 +431,7 @@ export function TableCard({ t }: { t: Table }) {
       </FieldTable>
       {t.accessedBy.length > 0 && !(shared && sameList(t.accessedBy, shared)) && (
         <CardFoot>
-          {/* 帯の頭に何のチップかを書く(部品の名前だけ並ぶと、何の部品か読めない) */}
+          {/* 帯の頭に何のチップかを書く(コンポーネントの名前だけ並ぶと、何のコンポーネントか読めない) */}
           <div data-accessed-by className={cn(chipsClass, "items-center")}>
             <span className="text-xs text-muted-foreground">読み書き</span>
             {t.accessedBy.map((a) => (

@@ -4,7 +4,7 @@ import { createJavaScriptRegexEngine } from "shiki/engine/javascript"
 
 /*
  * VS Code と同じ TextMate の文法で色付けする(shiki)。言語の決定と文法は CLI(publish/serve)が渡す:
- * そのスペックが参照するファイルの言語の文法だけがデータに入る(ビューアに文法を同梱すると HTML が重くなる)。
+ * その文書が参照するファイルの言語の文法だけがデータに入る(ビューアに文法を同梱すると HTML が重くなる)。
  * 書き出す HTML は1ファイルなので、WebAssembly を使わない JavaScript のエンジンにする。
  * 言語が決まらないファイルや文法のないデータ(開発中の同梱サンプルなど)は色なしで出す。
  */
@@ -14,7 +14,7 @@ const langs = new Map<string, string>()
 /** まだハイライタに読み込んでいない文法(名前で重複を除く。serve では保存のたびに同じ文法が届く) */
 const pending = new Map<string, LanguageRegistration>()
 
-/** 読み込んだスペックの言語と文法を登録する。serve でスペックを切り替えると、ハイライタを作った後にも届く */
+/** 読み込んだ文書の言語と文法を登録する。serve で文書を切り替えると、ハイライタを作った後にも届く */
 export function registerGrammars(paths: Record<string, string> | undefined, grammars: LanguageRegistration[] | undefined) {
   for (const [p, l] of Object.entries(paths ?? {})) langs.set(p, l)
   for (const g of grammars ?? []) pending.set(g.name, g)
@@ -39,7 +39,7 @@ const THEME = createCssVariablesTheme({
   },
 })
 
-// 文法の読み込みは最初にコードを出すときまで遅らせる(コードを見ないスペックでは起動を重くしない)。
+// 文法の読み込みは最初にコードを出すときまで遅らせる(コードを見ない文書では起動を重くしない)。
 // forgiving: JS の正規表現にそのまま変換できない書き方を含む文法でも、読み込みで失敗させない
 let hl: HighlighterCore | undefined
 function highlighter(): HighlighterCore {

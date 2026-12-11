@@ -171,7 +171,7 @@ export function Pie({ f }: { f: P }) {
         </div>
       )}
       <div ref={box} className="relative" onPointerLeave={() => setHot(null)}>
-        <svg width={W} height={H} role="img" aria-label={`${f.title || "割合"}の${donut ? "ドーナツ" : "円"}グラフ`} data-pie-circle={`${cx},${cy},${r}`} className="block">
+        <svg width={W} height={H} role="img" aria-label={`${f.title ? `${f.title}の` : ""}${donut ? "ドーナツ" : "円"}グラフ`} data-pie-circle={`${cx},${cy},${r}`} className="block">
           {parts.map((p) => (
             <path
               key={p.i}
@@ -211,7 +211,7 @@ export function Pie({ f }: { f: P }) {
           })}
         </svg>
       </div>
-      <ValueTable caption={`${f.title || "割合"}の内訳`} head={["区切り", "値", "割合"]} rows={parts.map((p) => [p.title, withUnit(p.value, f.percent ? "%" : f.unit), pct(p.value / total)])} />
+      <ValueTable caption={`${f.title ? `${f.title}の` : ""}内訳`} head={["区切り", "値", "割合"]} rows={parts.map((p) => [p.title, withUnit(p.value, f.percent ? "%" : f.unit), pct(p.value / total)])} />
     </figure>
   )
 }

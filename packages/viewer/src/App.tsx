@@ -51,7 +51,7 @@ class Crash extends Component<{ children: ReactNode; reset: unknown }, { error: 
   static getDerivedStateFromError(error: Error) {
     return { error }
   }
-  // スペックが更新されたら(serve で直して保存したなど)、もう一度描いてみる
+  // 文書が更新されたら(serve で直して保存したなど)、もう一度描いてみる
   static getDerivedStateFromProps(props: { reset: unknown }, state: { reset: unknown }) {
     return props.reset !== state.reset ? { error: null, reset: props.reset } : null
   }
@@ -70,7 +70,7 @@ class Crash extends Component<{ children: ReactNode; reset: unknown }, { error: 
   }
 }
 
-/** 境界はデータの内側に置く。描画が落ちても、読み込み済みのスペックと serve の接続は捨てない */
+/** 境界はデータの内側に置く。描画が落ちても、読み込み済みの文書と serve の接続は捨てない */
 function Guarded() {
   const { model } = useSpecData()
   return (

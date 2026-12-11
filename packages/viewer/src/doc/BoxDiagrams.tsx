@@ -45,7 +45,7 @@ const HALO = { stroke: "var(--color-panel)", strokeWidth: 4, paintOrder: "stroke
 const LABEL_PAD = rem(0.5)
 const LABEL_H = rem(1.25)
 const label = (text: string, at: "center" | "head" | "tail") => ({ text, at, w: textWidth(text, FONT.fine, 600) + LABEL_PAD, h: LABEL_H })
-/** 変更した属性の、変わった語の強調(ER 図の変更の行と同じ橙) */
+/** 変更した属性の、変わった語の強調(ER図の変更の行と同じ橙) */
 const WORD_NEW = "rounded-sm bg-mod/25 px-0.5"
 
 /** 描く側が組み立てる図: 箱(中身の要素つき)・囲み・線(端の印・破線・色) */
@@ -318,7 +318,7 @@ function ClassBox({ b, w, descH, marks }: { b: ModelBox; w: number; descH: numbe
           </span>
         )}
         <span className="flex items-center" style={{ gap: GAP }}>
-          {/* 種類の印は ER 図の PK / FK と同じ、箱を読むための目印なので text-fine(本文より目立たせない) */}
+          {/* 種類の印は ER図の PK / FK と同じ、箱を読むための目印なので text-fine(本文より目立たせない) */}
           <span data-kind-mark role="img" aria-label={k.label} title={k.label} className={cn("grid flex-none place-items-center rounded-md font-mono text-fine font-bold", k.tone)} style={{ width: BADGE, height: BADGE }}>
             {k.letter}
           </span>

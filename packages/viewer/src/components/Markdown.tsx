@@ -10,13 +10,13 @@ import { inlineChipClass, inlineIdOnly, RefChip, TASK_STATUS, TaskPill, type Tas
 
 /**
  * 文書の地の文を描く、小さな Markdown。エージェントが書いた文をそのまま HTML にしないよう、要る書き方だけを React で組む。
- * 見出し(# 〜 ###)・段落・箇条書き(- と 1.)・チェックリスト(- [ ] / - [x])・引用(>)・囲み(> [!NOTE] など)・表(| a | b |)・区切り線(---)と、
+ * 見出し(# 〜 ###)・段落・箇条書き(- と 1.)・チェックリスト(- [ ] / - [x])・引用(>)・注記(> [!NOTE] など)・表(| a | b |)・区切り線(---)と、
  * 行の中の `コード`・**強調**・[文](https://… か #要素ID)・[[要素ID]](その要素へのチップ)だけを扱う。ほかはそのまま文字で出す
  */
 export function Markdown({ text, inline: only, doc, headIds }: { text: string; inline?: boolean; doc?: boolean; headIds?: string[] }) {
-  // inline: 段落にせず行の中の書き方だけを使う(時系列の出来事など、1行の文に)
+  // inline: 段落にせず行の中の書き方だけを使う(タイムラインの出来事など、1行の文に)
   // doc: 文書そのものの地の文。見出しに目次の送り先の印(data-heading)を付けるのはこのときだけ
-  //(囲み・比較・部品の説明の中の見出しにまで付けると、目次の項目と本文の見出しの並びがずれ、目次を押すと別の見出しへ送られる)
+  //(注記・前後の比較・部品の説明の中の見出しにまで付けると、目次の項目と本文の見出しの並びがずれ、目次を押すと別の見出しへ送られる)
   // [[ ]] のない ID も、実在すればチップにする(データの文も文書の地の文も同じ。Prose の説明を参照)
   // headIds: doc のときの見出しの id(文書全体で一意になるよう、目次と同じ outline で決めたもの)を、このブロックの見出しの順に
   const ids = useBareIds()
@@ -26,22 +26,22 @@ export function Markdown({ text, inline: only, doc, headIds }: { text: string; i
   return <>{only ? inline(text, o) : blocks(paras, o)}</>
 }
 
-/** 囲みの中の段落。囲みの中身も、文が変わるまで読んだ段落を使い回す(Markdown と同じ理由) */
+/** 注記の中の段落。注記の中身も、文が変わるまで読んだ段落を使い回す(Markdown と同じ理由) */
 function Paras({ lines, o }: { lines: string[]; o: InlineOpts }) {
   const text = lines.join("\n")
   const paras = useMemo(() => parse(text.split("\n")), [text])
   return <>{blocks(paras, o)}</>
 }
 
-/** 文書の中の要素の ID のうち、データの文から自動でチップにするもの(D-1・I-4 のような「英大文字-数字」の形だけ。部品の ID の api・db などは普通の語と区別できない) */
+/** 文書の中の要素の ID のうち、データの文から自動でチップにするもの(D-1・I-4 のような「英大文字-数字」の形だけ。コンポーネントの ID の api・db などは普通の語と区別できない) */
 const BARE_ID = /^[A-Z]+-\d+$/
 
 /**
  * データ(json)に書いた文(判断の理由・案の長所と短所・説明など)。文書の地の文と同じ行の中の書き方に加え、
  * [[ ]] で囲まずに書いた要素の ID も、その文書に実在すればチップにする(エージェントは ID をそのまま書くことが多く、
  * [[I-4]] と書いた所だけがチップになると、同じ ID が所によって押せたり押せなかったりする)。
- * 文書の地の文(囲みの中・表のセルも)も同じに扱う: 囲みに「(Q-1)」と書いた ID が押せず、カードの説明の Q-1 は押せる、という食い違いをなくすため。
- * 対象は「英大文字-数字」の形で、その文書に実在する ID だけ(部品の ID の api・db などは普通の語と区別できないので、[[ ]] で書く)
+ * 文書の地の文(注記の中・表のセルも)も同じに扱う: 注記に「(Q-1)」と書いた ID が押せず、カードの説明の Q-1 は押せる、という食い違いをなくすため。
+ * 対象は「英大文字-数字」の形で、その文書に実在する ID だけ(コンポーネントの ID の api・db などは普通の語と区別できないので、[[ ]] で書く)
  */
 export function Prose({ text }: { text: string }) {
   return <>{inline(text, { ids: useBareIds() })}</>
@@ -187,14 +187,14 @@ function blocks(paras: Para[], o: InlineOpts = {}): ReactNode[] {
         )
       }
       case "quote": {
-        // GitHub と同じ囲みの書き方(> [!NOTE] など)。種類で色とアイコンを変える(IMPORTANT は字と枠だけ)
+        // GitHub と同じ注記の書き方(> [!NOTE] など)。種類で色とアイコンを変える(IMPORTANT は字と枠だけ)
         // 「> [!IMPORTANT] 戻す基準」のように種類の後ろに見出しを書けば、既定の見出しの代わりにそのまま出す
-        //(決まりや基準を目立たせたいだけの囲みに「決めてほしいこと」と出ると、判断を求められていると読み違える)
+        //(決まりや基準を目立たせたいだけの注記に「決めてほしいこと」と出ると、判断を求められていると読み違える)
         const alert = /^\[!(\w+)\]\s*(.*)$/.exec(p.lines[0] ?? "")
         const A = alert && ALERTS[alert[1].toUpperCase()]
         if (A) {
           const label = alert[2].trim() || A.label
-          // 1行目に囲みの見出しと同じ言葉(「決めてほしいこと」など)を書いた文書は多い。二重に出さないよう落とす
+          // 1行目に注記の見出しと同じ言葉(「決めてほしいこと」など)を書いた文書は多い。二重に出さないよう落とす
           const body = p.lines.slice(1)
           const same = (l: string) => l.replace(/[*:：。\s]/g, "") === label.replace(/[*:：。\s]/g, "")
           while (body.length && !body[0].trim()) body.shift()
@@ -237,7 +237,7 @@ function blocks(paras: Para[], o: InlineOpts = {}): ReactNode[] {
               {Icon && <Icon aria-hidden="true" className="mt-1" />}
               <div>
                 <span data-alert-label className="block text-xs font-semibold">{inline(label, o)}</span>
-                {/* 囲みの中も箇条書き・段落を描く(1段落に詰めると、決めてほしい項目が読み分けられない) */}
+                {/* 注記の中も箇条書き・段落を描く(1段落に詰めると、決めてほしい項目が読み分けられない) */}
                 <div className="[&>:first-child]:mt-1 [&>:last-child]:mb-0"><Paras lines={body} o={{ ids: o.ids }} /></div>
               </div>
             </div>
@@ -452,7 +452,7 @@ function CellCode({ code, tight }: { code: string; tight?: boolean }) {
 
 /**
  * 文の中のチップ。要素なら、部品と同じ行き先のチップ(ホバーで概要、押すと文書の中のその要素へ移る)を、行の高さに収まる細い札で出す。
- * 見るべき所(R-n)は要素ではなく文書の中のカードだが、ほかのチップと同じく go でそのカードへ移る(上端の近くに置いて光らせ、履歴を積む)
+ * レビューの注目点(R-n)は要素ではなく文書の中のカードだが、ほかのチップと同じく go でそのカードへ移る(上端の近くに置いて光らせ、履歴を積む)
  */
 function InlineRef({ id, cell }: { id: string; cell?: boolean }) {
   const { model } = useSpecData()

@@ -35,7 +35,7 @@ export function ZoomButtons({ onOut, onIn, onFit }: { onOut: () => void; onIn: (
  * 大きく見る画面で、拡大縮小のボタンを置く枠の内側の一番上の行(高さは ZOOM_BAND: 上の余白 8px・ボタン 28px・下の余白 4px)。
  * 文書の中で図の操作のボタン(画像・大きく見る)を置いていた行と同じ所にする(大きく見る画面ではその行のボタンを外し、画像のボタンは画面の右上に出す)。
  * 拡大縮小はその枠の図だけに効くので、画面の上の行ではなく枠ごとに持つ(続きの手順図のように、1つの画面に枠が何枚も並ぶ)。
- * 図を動かす所の外に置き、図の箱や線に重ねない(右上に重ねると、等倍で入らない図では右上の部品を隠す)。left は行の左に置くもの(図の見出し)
+ * 図を動かす所の外に置き、図の箱や線に重ねない(右上に重ねると、等倍で入らない図では右上の箱を隠す)。left は行の左に置くもの(図の見出し)
  */
 export function ZoomBand({ left, children }: { left?: ReactNode; children: ReactNode }) {
   return (
@@ -47,7 +47,7 @@ export function ZoomBand({ left, children }: { left?: ReactNode; children: React
 }
 
 /**
- * 大きく見る画面で、キーボードで選んだ要素(部品の名前など)が枠の外にあれば、枠の中へ送る(フォーカスが見えない所へ移っても、表示が追わなかった)。
+ * 大きく見る画面で、キーボードで選んだ要素(コンポーネントの名前など)が枠の外にあれば、枠の中へ送る(フォーカスが見えない所へ移っても、表示が追わなかった)。
  * pan は今の見え方をずらす量(dx・dy)を受け取って動かす
  */
 export function useFocusFollow(frame: RefObject<HTMLElement | null>, on: boolean, pan: (dx: number, dy: number) => void) {
@@ -81,7 +81,7 @@ export function useFocusFollow(frame: RefObject<HTMLElement | null>, on: boolean
  * 本文の縮図の枠。図の全体を、列の幅と高さの上限(thumbCap)に入る大きさに縮めて置く(thumbScale。等倍で入る小さな図は拡大しない)。
  * 読み手は図を大きく見る画面で読むので、本文では図の形と、どこに何があるかが分かればよい。本文では拡大・縮小や移動の操作はしない。
  * どこを押しても(Enter でも)大きく見る画面で開く(部品の包みが渡す ExpandCtx)。図の中のボタン・リンクは、それぞれの動きにする。
- * 部品にマウスを載せたときの強調や、チップから部品へ移って光らせる動きは、縮図の中でもそのまま動く(どこにあるかが分かるように)。
+ * コンポーネントにマウスを載せたときの強調や、チップからコンポーネントへ移って光らせる動きは、縮図の中でもそのまま動く(どこにあるかが分かるように)。
  * width・height は図の大きさ、pad は図の周りの余白(図の座標の px)。corner は枠の左上に、縮めずに置くもの(状態遷移図の列のチップ)。
  * alts は選ばなかった配置の大きさと線のたどりやすさ(cost)、cost は選んだ配置の線のたどりやすさ(選び方を smoke が確かめる)。
  * 枠の内側の一番上の行(FigureBar)に、見出し(head)と図の操作のボタン(画像・大きく見る)を置く。縮める層の外なので、ボタンは縮まず図にも重ならない。
@@ -219,7 +219,7 @@ export function useFitLayout<L extends { width: number; height: number }>(
         : // 横に流すときは、離れた塊も横に並べる(縦横の比を上限まで横長にする)
           AIMS.filter((d) => (wide ? d === "RIGHT" : down ? d === "DOWN" : true)).map((dir) => ({ dir, aspect: wide ? 4 : w / overlay, width: w }))
     // 本文の縮図: 横長の枠(WIDE)の幅で組んだ配置にはっきり縦長でない(LANDSCAPE_RATIO 以上の)ものがなければ、その幅を広げた枠でも組む(縦横の比は同じ)。幅を詰めて並べる図
-    // (ER 図・縦に流す配置)は、枠の幅に入るだけ並べても縦に長いことがあり、広い枠で組むと列が増えて縦長でなくなる。
+    // (ER図・縦に流す配置)は、枠の幅に入るだけ並べても縦に長いことがあり、広い枠で組むと列が増えて縦長でなくなる。
     // 縦長でないものがあれば広げない(配置を求める手間を増やさない)。選ぶのは landscape(縦長でなく、横長の枠にいちばん大きく入るもの)
     const wider = (ls: L[]) =>
       overlay !== null || ls.some(wideEnough) ? ls : Promise.all(WIDE_STEPS.slice(1).flatMap((k) => AIMS.map((d) => make({ ...wideAim(d), width: wideAim(d).width * k })))).then((more) => [...ls, ...more])
@@ -227,7 +227,7 @@ export function useFitLayout<L extends { width: number; height: number }>(
       if (!live) return
       // 同じ配置(広げても変わらない図)は1つにする
       const ls = all.filter((l, i) => all.findIndex((x) => x === l || (x.width === l.width && x.height === l.height)) === i)
-      // read の図(ER 図)は、読める大きさに入る候補のうち線をいちばん追いやすい(cost の小さい)ものを選ぶ(縦か横かは問わない)
+      // read の図(ER図)は、読める大きさに入る候補のうち線をいちばん追いやすい(cost の小さい)ものを選ぶ(縦か横かは問わない)
       const cost = opts.read && opts.cost ? ls.map(opts.cost) : undefined
       const l = ls[overlay === null ? (cost ? landscapeRead(ls, cost) : landscape(ls)) : chooseFit(ls, w, { pad: PAD, overlay, cost }).index]
       base.current = l
@@ -338,7 +338,7 @@ function useBarHeight() {
  * 大きく見る画面の枠。最初の倍率は chooseFit で決める(読める大きさで全体が入るなら全体を、入らなければ読める大きさの下限で中を動かして見る)。
  * 「全体を表示」で枠に全体を入れる。Ctrl/⌘ + ホイールかピンチで拡大縮小。ホイールだけではダイアログのスクロールに使い、図に奪わせない。
  * wide(横を選んだ図)や枠の幅に入らない図: 左端(入口の側)から見せ、横のホイール(Shift + ホイール)で横に、横を選んだ図は枠の高さに入らなければ縦のホイールで縦に送る。
- * 枠からはみ出している向きの端はぼかさない(グラデーションで端の部品を隠さない)。続きは枠の縁で切れた箱で分かり、ホイールとドラッグで送る
+ * 枠からはみ出している向きの端はぼかさない(グラデーションで端の箱を隠さない)。続きは枠の縁で切れた箱で分かり、ホイールとドラッグで送る
  */
 function OverlayPane({ width, height, label, wide = false, hold, onMove, onSettle, corner, head, whole, overlay, children }: PaneProps & { overlay: number }) {
   const box = useRef<HTMLDivElement>(null)

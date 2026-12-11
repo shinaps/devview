@@ -9,7 +9,7 @@ import type { Pt, Rect } from "./geom"
  */
 /** 箱の辺。-1 が左、1 が右 */
 export type Side = -1 | 1
-/** side を書いた端は、その辺からだけ出る(ER 図の左右に分けた箱で、片側にしかない列の行は、その列のある側の辺から出す) */
+/** side を書いた端は、その辺からだけ出る(ER図の左右に分けた箱で、片側にしかない列の行は、その列のある側の辺から出す) */
 export type End = { rect: number; y: number; side?: Side }
 export type Wire = { id: string; group: string; from: End; to: End }
 

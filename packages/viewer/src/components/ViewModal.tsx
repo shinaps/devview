@@ -11,7 +11,7 @@ import { useSpecData } from "../lib/store"
 
 /**
  * 段階に添付した図(view)を、全画面のモーダルで開く。
- * 印は構成図の部品の箱・手順図の線のラベル(memo した図の部品や portal の中)にもあるので、props ではなく通知で頼み、文書に1つだけ置いた ViewHost が受ける
+ * 印は構成図のコンポーネントの箱・手順図の線のラベル(memo した図の部品や portal の中)にもあるので、props ではなく通知で頼み、文書に1つだけ置いた ViewHost が受ける
  * (図の部品に開閉の状態を持たせると、開くたびに図が描き直されて配置がやり直しになる)。
  * seq は「前 / 次」で移る図の並び。渡さなければ、その図が添付されたまとまり(viewSequence)
  */
@@ -29,7 +29,7 @@ export const viewTitle = (views: View[], id: string) => views.find((v) => v.id =
 
 /**
  * 添付した図の印。図のアイコンと題。押すとモーダルでその図を開く。図の中(React Flow)でも押せるよう、図を動かす操作には渡さない。
- * 手順図のラベルと部品の箱は、この印の幅を文字から測って場所を取る(ArchCanvas の attachWidth)。見た目を変えるときはそちらも合わせる
+ * 手順図のラベルとコンポーネントの箱は、この印の幅を文字から測って場所を取る(ArchCanvas の attachWidth)。見た目を変えるときはそちらも合わせる
  */
 export function AttachMark({ id, title, seq, className }: { id: string; title: string; seq?: string[]; className?: string }) {
   return (
@@ -55,7 +55,7 @@ export function AttachMark({ id, title, seq, className }: { id: string; title: s
 }
 
 /**
- * 文や表の中の図のチップ([[V-1]])を押したときの、前後の移りの並び。同じ表・同じ時系列・同じ段落にある図のチップの順にする
+ * 文や表の中の図のチップ([[V-1]])を押したときの、前後の移りの並び。同じ表・同じタイムライン・同じ段落にある図のチップの順にする
  * (表の行ごとに段階を書いたとき、表の順に移れるように)。1つしかなければ、添付のまとまり(viewSequence)に任せる
  */
 export function chipSequence(el: Element): string[] | undefined {

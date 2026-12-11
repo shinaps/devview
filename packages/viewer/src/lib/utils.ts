@@ -37,8 +37,8 @@ export function scrollBox(el: Element): Element | null {
 /** 要素まで送る。動きを減らす設定(prefers-reduced-motion)の人には、なめらかに動かさず、すぐ送る */
 export function reveal(el: Element | null | undefined, block: ScrollLogicalPosition) {
   if (!el) return
-  // 図(React Flow)の中の部品は、scrollIntoView を使わず、ページの側だけを送る。scrollIntoView ははみ出しを隠した図の枠の中までずらして図を崩す
-  // (図の中で部品を見せるのは、図の側が倍率と位置を変えて行う)
+  // 図(React Flow)の中のコンポーネントは、scrollIntoView を使わず、ページの側だけを送る。scrollIntoView ははみ出しを隠した図の枠の中までずらして図を崩す
+  // (図の中でコンポーネントを見せるのは、図の側が倍率と位置を変えて行う)
   if (el.closest(".react-flow")) {
     const sc = scrollBox(el)
     const host = sc ?? document.scrollingElement!

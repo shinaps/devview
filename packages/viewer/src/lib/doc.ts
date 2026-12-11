@@ -4,7 +4,7 @@ import { docHeadings, matchHeading, parseDoc, type DocHeading, type Spec } from 
 import type { Model } from "./model"
 
 /**
- * 画面に出す文書。文書のないスペック(データだけ書いたもの)は、データにある種類を一覧で並べた文書を組み立てて出す
+ * 画面に出す文書。地の文のない文書(データだけ書いたもの)は、データにある種類を一覧で並べた文書を組み立てて出す
  * (画面は文書1枚なので、何も出ないよりは中身が見える方がよい)
  */
 export function docText(spec: Spec): string {
@@ -31,7 +31,7 @@ type Head = DocHeading
  * 文書の見出し(右の目次と検索に出す)。並びは画面の [data-heading] の並びと同じ。
  * ビューアが自動で足す節(autoSections)の見出しも、本文に同じ見出しを出すので項目にする。
  * 本文の見出しと目次の href は、どちらもここで決めた id を使う(ブロックごとに決めると、別のブロックにある同じ見出しが同じ id になり、目次と本文の行き先がずれる)。
- * 要素の ID(部品の api・テーブルの photos・見るべき所の R-1 など)とは重ねない
+ * 要素の ID(コンポーネントの api・テーブルの photos・レビューの注目点の R-1 など)とは重ねない
  */
 export function outline({ spec, refs }: Pick<Model, "spec" | "refs">): Head[] {
   return docHeadings(spec, parseDoc(docText(spec)), [...refs.keys(), ...(spec.review?.focus.map((f) => f.id) ?? [])])
@@ -73,8 +73,8 @@ export function jumpToHeading(target: number | HTMLElement | undefined, push = t
 }
 
 /**
- * 文書のどこかに手順図として描かれるフローの ID。フローの ID を直接置いたもの、置いたストーリーのフロー、ストーリーの一覧のすべて。
- * データにあっても文書に描かれないフローは、そこへのリンクを付けても行き先がないので入れない
+ * 文書のどこかに描かれる手順図の ID。手順図の ID を直接置いたもの、置いたストーリーの手順図、ストーリーの一覧のすべて。
+ * データにあっても文書に描かれない手順図は、そこへのリンクを付けても行き先がないので入れない
  */
 export function drawnFlows(spec: Spec, flowsOf: (storyId: string) => { id: string }[]): Set<string> {
   const flows = new Set(spec.flows.map((f) => f.id))

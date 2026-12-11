@@ -204,7 +204,7 @@ export function Sankey({ f }: { f: S }) {
     <figure data-figure="sankey" className={cn(panelClass, "px-4 pt-3 pb-2")}>
       <FigureBar className={FIGURE_BAR} />
       <div ref={box} className="relative" onPointerLeave={() => (hide(), setHot(null))}>
-        <svg width={W} height={H} role="img" aria-label={`${f.title || "流れの量"}のサンキー図`} className="block">
+        <svg width={W} height={H} role="img" aria-label={`${f.title || "流れの量"}のサンキー`} className="block">
           {bands.map((b, i) => {
             const on = hot === null || hot === b.l.from || hot === b.l.to || hot === `${i}`
             return (

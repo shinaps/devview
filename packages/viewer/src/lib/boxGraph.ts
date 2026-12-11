@@ -51,14 +51,14 @@ export async function layoutGraph(nodes: GNode[], groups: GGroup[], edges: GEdge
 const PORT_GAP = rem(1)
 
 /**
- * 根のある囲み(集約)を、中と外に分けて並べる。囲みの中の箱を外の箱と一緒に並べると、外の箱へ向かう線が囲みの中の部品の脇を通って
+ * 根のある囲み(集約)を、中と外に分けて並べる。囲みの中の箱を外の箱と一緒に並べると、外の箱へ向かう線が囲みの中の箱の脇を通って
  * 長く回り込み、ほかの線と交差する。そこで囲みの中だけを先に並べて1つの箱にし、外の箱と並べる。
  *
  * 外とつながる線は、どれもルートの縁から囲みの縁へまっすぐ抜ける(囲みの縁に沿って走らせない)。そのためルートの、外の箱へ向く辺と
- * 囲みの縁のあいだを空けておく。横に流すときは、外の箱は左右の段に来るので、中はルートを上・部品を下に並べる(ルートの左右が縁に面する)。
- * 縦に流すときは、外の箱は上下の段に来る。上だけならルートを上・部品を下に並べ、下にも来るならルートを左・部品を右に並べる(ルートの
- * 上下が縁に面する)。左右に並べた囲みが列の幅に入らなければ(狭い列)、ルートを上・部品を下に並べ、下の箱への線はルートの左右の辺から
- * 出して部品の脇を通す(囲みの下の縁から出すと部品を横切る。下の箱をどれも上に回すと上の段が何段にも積まれ、線が段の間を長く走る)。
+ * 囲みの縁のあいだを空けておく。横に流すときは、外の箱は左右の段に来るので、中はルートを上・中の箱を下に並べる(ルートの左右が縁に面する)。
+ * 縦に流すときは、外の箱は上下の段に来る。上だけならルートを上・中の箱を下に並べ、下にも来るならルートを左・中の箱を右に並べる(ルートの
+ * 上下が縁に面する)。左右に並べた囲みが列の幅に入らなければ(狭い列)、ルートを上・中の箱を下に並べ、下の箱への線はルートの左右の辺から
+ * 出して中の箱の脇を通す(囲みの下の縁から出すと中の箱を横切る。下の箱をどれも上に回すと上の段が何段にも積まれ、線が段の間を長く走る)。
  *
  * 外の箱が、囲みへの線のほかに何ともつながらないなら、線の向きによらず囲みの前(上・左)に置く。関係の多い集約ルートの周りで、
  * 1本だけでつながる箱(列挙型・別の集約など)が後ろの段に回り、継承の木などと一緒に下に積まれて線が長くなるのを防ぐ
@@ -79,7 +79,7 @@ async function sealedLayout(nodes: GNode[], groups: GGroup[], edges: GEdge[], ai
   const degree = new Map<string, number>()
   for (const e of links) for (const u of [enclosure(e.from), enclosure(e.to)]) degree.set(u, (degree.get(u) ?? 0) + 1)
 
-  // 囲みの中の並べ方。stack はルートを上・部品を下、beside はルートを左・部品を右
+  // 囲みの中の並べ方。stack はルートを上・中の箱を下、beside はルートを左・中の箱を右
   const width = aim.width - 2 * GROUP_PAD
   const insides = (g: GGroup) => {
     const ns = nodes.filter((n) => n.group === g.id).map((n) => ({ ...n, group: undefined, layer: n.id === g.root ? ("first" as const) : undefined }))
@@ -87,7 +87,7 @@ async function sealedLayout(nodes: GNode[], groups: GGroup[], edges: GEdge[], ai
     const es = edges.filter((e) => sealedOf.get(e.from) === g && sealedOf.get(e.to) === g).map((e) => ((e.flip ? e.from : e.to) === g.root ? { ...e, flip: !e.flip } : e))
     return { ns, es }
   }
-  // 上下に並べる中の箱は左に寄せて詰めるだけにする(線をまっすぐ通す置き方では、ルートから出る線ごとに部品が階段に並んで背が伸びる)
+  // 上下に並べる中の箱は左に寄せて詰めるだけにする(線をまっすぐ通す置き方では、ルートから出る線ごとに中の箱が階段に並んで背が伸びる)
   const stack = (g: GGroup) => fitLayout(insides(g).ns, [], insides(g).es, { ...aim, dir: "DOWN", width }, ["SIMPLE"])
   const beside = (g: GGroup) => fitLayout(insides(g).ns, [], insides(g).es, { ...aim, dir: "RIGHT", width })
   const fitsRoom = (L: GLaid) => L.width + 2 * GROUP_PAD <= room
@@ -652,7 +652,7 @@ export function orphanFreeWidth(text: Content, width: number, className: string,
   return wider <= limit && lastLine(text, wider, className).lines < r.lines ? wider : width
 }
 
-/** 新規・変更・削除の箱の縁(ER 図の箱と同じ色) */
+/** 新規・変更・削除の箱の縁(ER図の箱と同じ色) */
 export const BOX_TONE = (c?: ChangeKind) => (c === "new" ? "border-new/60" : c === "removed" ? "border-dashed border-err/50" : c === "modified" ? "border-mod/60" : "border-line-2")
-/** 新規・変更・削除の線の色(ER 図の線と同じ) */
+/** 新規・変更・削除の線の色(ER図の線と同じ) */
 export const LINE_TONE = { new: "text-new", modified: "text-mod", removed: "text-err" } as const

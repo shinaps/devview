@@ -6,7 +6,7 @@ import { loadSpec } from "./load"
 import { buildModel, pathToId, type Loaded } from "./model"
 import type { Spec } from "@shinaps/devview-schema"
 
-/** スペックの中身と読み込み。更新されたときだけ変わる。 */
+/** 文書の中身と読み込み。更新されたときだけ変わる。 */
 interface DataStore extends Loaded {
   live: boolean
   openSpec: (id: string) => void
@@ -29,8 +29,8 @@ const GO_EVENT = "devview:go"
 export const goTo = (id: string) => dispatchEvent(new CustomEvent(GO_EVENT, { detail: id }))
 
 /**
- * 図の部品の影響の札(「I-1 · I-3」)を押したときの受け口。押した所の文字から、どの影響の ID かを決め、その影響のカードへ移る
- * (文の中の [[I-2]] のチップと同じ動き)。押した位置の文字が分からないときは最初の影響へ。図を動かす操作や部品の選択には渡さない
+ * 図のコンポーネントの影響の札(「I-1 · I-3」)を押したときの受け口。押した所の文字から、どの影響の ID かを決め、その影響のカードへ移る
+ * (文の中の [[I-2]] のチップと同じ動き)。押した位置の文字が分からないときは最初の影響へ。図を動かす操作やコンポーネントの選択には渡さない
  */
 export function goImpactAt(e: MouseEvent<HTMLElement>) {
   e.stopPropagation()
@@ -53,7 +53,7 @@ export function goImpactAt(e: MouseEvent<HTMLElement>) {
 
 const DataCtx = createContext<DataStore | null>(null)
 /**
- * 直前の更新で変わった要素の ID(構成図の強調表示用)。スペックの中身とは別の文脈にする: 保存の直後と4秒後に変わるので、
+ * 直前の更新で変わった要素の ID(構成図の強調表示用)。文書の中身とは別の文脈にする: 保存の直後と4秒後に変わるので、
  * 中身と同じ文脈に入れると、読むだけの部品やその場の構成図(ScopedSpec)まで描き直され、図の配置がやり直される
  */
 const NO_CHANGE: ReadonlySet<string> = new Set()
@@ -71,7 +71,7 @@ export function SpecProvider({ initial, children }: { initial: Loaded; children:
     dataRef.current = data
   }, [data])
 
-  // 最後に選ばれたスペック。保存の通知で読み直すときも、切り替えの途中なら切り替え先を読む
+  // 最後に選ばれた文書。保存の通知で読み直すときも、切り替えの途中なら切り替え先を読む
   const want = useRef(initial.currentId)
   // 読み込みが重なったら、最後に始めたものの結果だけを使う(遅れて返った古い結果で戻さない)
   const seq = useRef(0)
@@ -87,7 +87,7 @@ export function SpecProvider({ initial, children }: { initial: Loaded; children:
     const good = lastGood.current
     const next = !loaded.validation.spec && good?.currentId === loaded.currentId ? { ...loaded, model: good.model } : loaded
     const prev = dataRef.current
-    // 変わった要素の強調は、同じスペックを読み直したときだけ(別のスペックとの差は意味がない)
+    // 変わった要素の強調は、同じ文書を読み直したときだけ(別の文書との差は意味がない)
     const before = new Map([...prev.model.refs.keys()].map((k) => [k, JSON.stringify(prev.model.raw.get(k))]))
     const diff =
       prev.currentId === next.currentId ? new Set([...next.model.refs.keys()].filter((k) => before.get(k) !== JSON.stringify(next.model.raw.get(k)))) : new Set<string>()
@@ -101,14 +101,14 @@ export function SpecProvider({ initial, children }: { initial: Loaded; children:
 
   useEffect(() => () => clearTimeout(flashTimer.current), [])
 
-  // 開いているスペックのファイルで feature.id が変わったら、新しい id で読み直す(古い id のままだと別のスペックに切り替わる)
+  // 開いている文書のファイルで feature.id が変わったら、新しい id で読み直す(古い id のままだと別の文書に切り替わる)
   const onServerEvent = useEffectEvent((ev: MessageEvent<string>) => {
     try {
       const { id, file } = JSON.parse(ev.data) as { id?: string; file?: string }
       const cur = dataRef.current.specs.find((x) => x.id === want.current)
       if (id && file && cur?.file === file) want.current = id
     } catch {
-      /* 中身が読めなくても、今のスペックを読み直す */
+      /* 中身が読めなくても、今の文書を読み直す */
     }
     void reload()
   })
@@ -148,7 +148,7 @@ export function SpecProvider({ initial, children }: { initial: Loaded; children:
   return (
     <DataCtx.Provider value={value}>
       <ChangedCtx.Provider value={changed}>
-        {/* 構成図の寄せ先はスペックごとのもの。スペックを切り替えたら作り直し、前のスペックの要素IDを引きずらない */}
+        {/* 構成図の寄せ先は文書ごとのもの。文書を切り替えたら作り直し、前の文書の要素IDを引きずらない */}
         <UIProvider key={data.currentId}>{children}</UIProvider>
       </ChangedCtx.Provider>
     </DataCtx.Provider>
@@ -222,8 +222,8 @@ function UIProvider({ children }: { children: ReactNode }) {
 }
 
 /**
- * 文書の中にその場で書いた構成図のように、データとは別の1枚の図を描くときに、その中だけスペックを差し替える。
- * 部品はそのスペックを読むので、図の部品に手を入れずに同じ描き方を使える
+ * 文書の中にその場で書いた構成図のように、データとは別の1枚の図を描くときに、その中だけデータを差し替える。
+ * 部品はそのデータを読むので、図の部品に手を入れずに同じ描き方を使える
  */
 export function ScopedSpec({ spec, children }: { spec: Spec; children: ReactNode }) {
   const outer = useSpecData()
@@ -241,7 +241,7 @@ export function ScopedSpec({ spec, children }: { spec: Spec; children: ReactNode
 /** 直前の更新で変わった要素の ID(ChangedCtx) */
 export const useChanged = () => useContext(ChangedCtx)
 
-/** スペックの中身だけを使うときはこちら(移動で描き直さない) */
+/** 文書の中身だけを使うときはこちら(移動で描き直さない) */
 export function useSpecData() {
   const s = useContext(DataCtx)
   if (!s) throw new Error("SpecProvider がありません")

@@ -6883,13 +6883,13 @@ const checkWaterfall = async (scheme, shared) => {
 const bubbleShapeFaults = (page) =>
   page.evaluate(() => {
     const out = []
-    for (const [k, b] of [...document.querySelectorAll('main [data-shot] [data-shot-box="bubbles"]')].entries())
-      for (const n of b.querySelectorAll("[data-shot-note]")) {
+    for (const [k, b] of [...document.querySelectorAll('main [data-image-notes] [data-image-notes-box="bubbles"]')].entries())
+      for (const n of b.querySelectorAll("[data-image-notes-note]")) {
         const r = n.getBoundingClientRect()
-        const shape = n.querySelector("[data-shot-shape] path")?.getBoundingClientRect()
+        const shape = n.querySelector("[data-image-notes-shape] path")?.getBoundingClientRect()
         const across = n.dataset.side === "left" || n.dataset.side === "right" ? ["height", "top", "bottom"] : ["width", "left", "right"]
         if (!shape || shape.left > r.left + 1 || shape.right < r.right - 1 || shape.top > r.top + 1 || shape.bottom < r.bottom - 1 || across.some((p) => Math.abs(shape[p] - r[p]) > 1))
-          out.push(`${k + 1} 枚目の画像の注釈 ${n.dataset.shotNote} の吹き出しの形が文の箱と合わない(形 ${Math.round(shape?.width)}×${Math.round(shape?.height)}・箱 ${Math.round(r.width)}×${Math.round(r.height)}・向き ${n.dataset.side})`)
+          out.push(`${k + 1} 枚目の画像の注釈 ${n.dataset.imageNotesNote} の吹き出しの形が文の箱と合わない(形 ${Math.round(shape?.width)}×${Math.round(shape?.height)}・箱 ${Math.round(r.width)}×${Math.round(r.height)}・向き ${n.dataset.side})`)
       }
     return out
   })
@@ -6934,25 +6934,25 @@ const checkWriter = async (shared) => {
   // 吹き出しを置けない幅なら、注釈の数だけ番号と一覧が出る。狭い幅でも同じ性質を確かめる
   const shotFaults = () =>
     page.evaluate(() => {
-      const f = document.querySelector("main [data-shot] [data-shot-box]")
+      const f = document.querySelector("main [data-image-notes] [data-image-notes-box]")
       if (!f) return "画像(注釈)が描かれない"
       const box = f.getBoundingClientRect()
-      const notes = [...f.querySelectorAll("[data-shot-note]")]
-      if (f.dataset.shotBox === "list") {
-        const marks = f.querySelectorAll("[data-shot-mark]").length
-        const items = f.parentElement.querySelectorAll("[data-shot-list] li").length
+      const notes = [...f.querySelectorAll("[data-image-notes-note]")]
+      if (f.dataset.imageNotesBox === "list") {
+        const marks = f.querySelectorAll("[data-image-notes-mark]").length
+        const items = f.parentElement.querySelectorAll("[data-image-notes-list] li").length
         return marks === notes.length && items === notes.length ? "" : `注釈を一覧にしたのに、番号(${marks})か一覧(${items})の数が注釈(${notes.length})と合わない`
       }
-      if (f.dataset.shotBox !== "bubbles") return "注釈の吹き出しが置かれない"
+      if (f.dataset.imageNotesBox !== "bubbles") return "注釈の吹き出しが置かれない"
       const out = []
       const rs = notes.map((n) => n.getBoundingClientRect())
       const hit = (a, b, pad = 0) => a.left < b.right + pad && b.left < a.right + pad && a.top < b.bottom + pad && b.top < a.bottom + pad
       rs.forEach((r, i) => {
         if (r.left < box.left - 0.5 || r.right > box.right + 0.5 || r.top < box.top - 0.5 || r.bottom > box.bottom + 0.5) out.push(`注釈 ${i + 1} の吹き出しが図の外に出る`)
-        const text = notes[i].querySelector("[data-shot-text]")?.getBoundingClientRect()
+        const text = notes[i].querySelector("[data-image-notes-text]")?.getBoundingClientRect()
         if (!text || text.left < r.left || text.right > r.right + 0.5 || text.top < r.top || text.bottom > r.bottom + 0.5) out.push(`注釈 ${i + 1} の文が吹き出しからはみ出す`)
         rs.forEach((q, k) => k > i && hit(r, q) && out.push(`注釈 ${i + 1} と ${k + 1} の吹き出しが重なる`))
-        for (const a of f.querySelectorAll("[data-shot-area]")) if (hit(r, a.getBoundingClientRect())) out.push(`注釈 ${i + 1} の吹き出しが指す範囲を隠す`)
+        for (const a of f.querySelectorAll("[data-image-notes-area]")) if (hit(r, a.getBoundingClientRect())) out.push(`注釈 ${i + 1} の吹き出しが指す範囲を隠す`)
         // 口の先(吹き出しの外へ尖った端)が、指す所の範囲の枠か点に届く
         const tail = notes[i].querySelector("svg")?.getBoundingClientRect()
         if (!tail) out.push(`注釈 ${i + 1} の吹き出しに口がない`)
@@ -6965,7 +6965,7 @@ const checkWriter = async (shared) => {
     if (bad) fail(bad)
     // 幅を変えて、吹き出しの折り返しが変わっても同じ性質を保つ(既定の幅の列・広い列・目次を畳む幅・狭い幅)
     const vp = page.viewportSize()
-    const box = () => page.evaluate(() => [...document.querySelectorAll("main [data-shot] [data-shot-note], main [data-shot] [data-shot-shape] path")].map((e) => JSON.stringify(e.getBoundingClientRect())).join())
+    const box = () => page.evaluate(() => [...document.querySelectorAll("main [data-image-notes] [data-image-notes-note], main [data-image-notes] [data-image-notes-shape] path")].map((e) => JSON.stringify(e.getBoundingClientRect())).join())
     for (const width of [1440, 1000, 860, 420]) {
       await page.setViewportSize({ width, height: vp.height })
       await still(box, 2000)
@@ -7871,11 +7871,16 @@ const checkNested = async () => {
   writeFileSync(join(src, "nested.json"), JSON.stringify({ feature: { id: "nested", title: "入れ子" }, decisions: [{ id: "D-1", title: "判断", why: "理由" }], assumptions: ["前提の文"], views: [{ id: "V-1", title: "添付の図", ids: ["D-1"] }] }))
   writeFileSync(
     join(src, "nested.md"),
-    `# 入れ子\n\n## 前の節\n\n添付の図は [[V-1]]。\n\n\`\`\`devview assumptions\n\`\`\`\n\n\`\`\`states\n待機 -> 実行中: 始める\n実行中 -> 待機: 止める\n\`\`\`\n\n## 対応の節\n\n` +
+    `# 入れ子\n\n## 前の節\n\n添付の図は [[V-1]]。\n\n\`\`\`states\n待機 -> 実行中: 始める\n実行中 -> 待機: 止める\n\`\`\`\n\n## 対応の節\n\n` +
       "````replies\n直した | alice | src/a.ts:1\n> 見出しのある指摘\n### 対応の中の見出し\n答えの文。\n```devview D-1\n```\n```devview assumptions\n```\n````\n\n" +
-      `## 後の節\n\n\`\`\`devview D-1\n\`\`\`\n\n${paras}\n`,
+      // 上の段の前提は、前にある対応の中の前提より後に置く(上の段の前提が、入れ子の中の前提に負けて消えないか)
+      `## 後の節\n\n\`\`\`devview assumptions\n\`\`\`\n\n\`\`\`devview D-1\n\`\`\`\n\n${paras}\n`,
   )
   await cli("publish", join(src, "nested.md"), "-o", join(dir, "nested.html"))
+  // 前後の比較の中にだけ前提を置いた文書(上の段に置き場所がないので、終わりの前提の節に1回だけ出る)
+  writeFileSync(join(src, "compare-only.json"), JSON.stringify({ feature: { id: "compare-only", title: "比較の中の前提" }, assumptions: ["前提の文"] }))
+  writeFileSync(join(src, "compare-only.md"), "# 比較の中の前提\n\n````compare 前 | 後\n前の文。\n```devview assumptions\n```\n---\n後の文。\n````\n")
+  await cli("publish", join(src, "compare-only.md"), "-o", join(dir, "compare-only.html"))
   const ctx = await browser.newContext({ viewport: { width: 1600, height: 900 }, reducedMotion: "reduce" })
   const page = await ctx.newPage()
   await page.goto(base + "nested.html")
@@ -7889,11 +7894,21 @@ const checkNested = async () => {
     // 対応の中で先に描いたカードは、後の節ではチップにする
     chips: [...document.querySelectorAll("main article [data-drawn-again]")].filter((c) => !c.closest("[data-reply]")).length,
     assumptions: document.querySelectorAll("main article [data-assumptions]").length,
+    assumptionsInReply: !!document.querySelector("main article [data-reply] [data-assumptions]"),
   }))
   if (!r.inner) fail("レビューへの対応の中の見出しが描かれない")
   if (r.hrefs.join(" ") !== r.ids.join(" ")) fail(`目次の項目と本文の見出しの送り先が1つずつ対応しない(目次: ${r.hrefs.join(" ")} | 本文: ${r.ids.join(" ")})`)
   if (r.cards !== 1 || !r.chips) fail(`対応の中で描いたカードを後の節にも置くと、もう一度描かれる(カード ${r.cards} 枚・チップの行 ${r.chips})`)
-  if (r.assumptions !== 1) fail(`前提が ${r.assumptions} か所に描かれる(最初の置き場所の1か所だけ)`)
+  if (r.assumptions !== 1) fail(`前提が ${r.assumptions} か所に描かれる(上の段の置き場所の1か所だけ)`)
+  if (r.assumptionsInReply) fail("前提が、上の段の置き場所ではなく、前にあるレビューへの対応の中に描かれる(上の段の前提が消える)")
+  {
+    const p = await ctx.newPage()
+    await p.goto(base + "compare-only.html")
+    await p.locator("main article [data-assumptions]").first().waitFor({ timeout: 10000 }).catch(() => {})
+    const c = await p.evaluate(() => ({ n: document.querySelectorAll("main article [data-assumptions]").length, inCompare: !!document.querySelector('main article [data-block="compare"] [data-assumptions]') }))
+    if (c.n !== 1 || c.inCompare) fail(`前後の比較の中にだけ置いた前提が、終わりの前提の節に1回だけ出ない(${c.n} か所・比較の中 ${c.inCompare})`)
+    await p.close()
+  }
 
   // 開いた直後の中身: 中身を描く箱が文書に入ったとき、もう中身がある
   await page.evaluate(() => {
@@ -7931,6 +7946,22 @@ const checkNested = async () => {
     await until(async () => (await col()).now === c0.now, 2000)
     const c2 = await col()
     if (Math.abs(c2.w - c0.w) > 1 || c2.now !== c0.now) fail(`取っ手で Enter を押しても既定の幅に戻らない(${Math.round(c2.w)}px・${c2.now})`)
+    // 狭い枠で既定より狭く描かれた列で「広げる」を押しても、描いた幅 + 2rem(既定より狭い)を保存しない(広い窓で開くと狭い列になる)。
+    // 読み上げる値は描いた幅で、aria-valuemax を超えない
+    await page.setViewportSize({ width: 820, height: 900 })
+    await until(async () => (await col()).w < c0.w - 1, 2000)
+    const max = async () => Number(await handle.getAttribute("aria-valuemax"))
+    const n0 = await col()
+    if (!(n0.now <= (await max()))) fail(`狭い枠で、取っ手の aria-valuenow(${n0.now})が aria-valuemax(${await max()})を超える`)
+    await handle.focus()
+    await page.keyboard.press("ArrowRight")
+    await until(async () => (await col()).saved !== n0.saved, 1000)
+    const n1 = await col()
+    if (Number(n1.saved) < c0.now) fail(`狭い枠で取っ手の → を押すと、既定(${c0.now})より狭い幅 ${n1.saved} を保存する`)
+    if (!(n1.now <= (await max()))) fail(`狭い枠で → を押した後、取っ手の aria-valuenow(${n1.now})が aria-valuemax を超える`)
+    await page.keyboard.press("Enter")
+    await page.setViewportSize({ width: 1600, height: 900 })
+    await until(async () => Math.abs((await col()).w - c0.w) <= 1, 2000)
   }
 
   // 本文の列の取っ手(ドラッグの取り消し): 取り消されたら、そこで終えて今の幅を保存し、その後の指の動きでは幅を変えない
@@ -7993,7 +8024,7 @@ const checkScreenshot = async (page) => {
   const fail = (m) => failures.push(`[スクリーンショット] ${m}`)
   // 開いた直後(幅を変える前)の吹き出しの形
   await page.evaluate(() => document.fonts.ready)
-  await still(() => page.evaluate(() => [...document.querySelectorAll("main [data-shot] [data-shot-shape] path")].map((e) => JSON.stringify(e.getBoundingClientRect())).join()), 2000)
+  await still(() => page.evaluate(() => [...document.querySelectorAll("main [data-image-notes] [data-image-notes-shape] path")].map((e) => JSON.stringify(e.getBoundingClientRect())).join()), 2000)
   for (const m of await bubbleShapeFaults(page)) fail(m)
   const shots = await page.locator("main article [data-image]").evaluateAll((fs) =>
     fs.map((f) => {
@@ -8013,7 +8044,7 @@ const checkScreenshot = async (page) => {
   }
   // 大きく見る画面(画像と、注釈付きの画像): ほかの図と同じ拡大縮小の枠に入り、開いたときは全体が見える大きさ(描く大きさを超えない)で枠の真ん中にある。
   // 拡大のボタンで大きくなる。画面の題(読み上げ)は画像の説明
-  for (const [sel, what, w0] of [["main article [data-image]:not([data-cell-image])", "画像", shots[0].w], ["main article [data-shot]", "注釈付きの画像", undefined]]) {
+  for (const [sel, what, w0] of [["main article [data-image]:not([data-cell-image])", "画像", shots[0].w], ["main article [data-image-notes]", "注釈付きの画像", undefined]]) {
     const fig = page.locator(sel).first()
     if (!(await fig.count())) {
       fail(`${what}が描かれていない(大きく見る画面を確かめられない)`)

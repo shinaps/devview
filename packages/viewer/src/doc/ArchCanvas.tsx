@@ -23,10 +23,10 @@ import { foldHubs, type HubLink } from "../lib/hubs"
 import { chainEdges, closeGaps, headParts, rerouteRim, nudgeLabels, PARALLEL_GAP, routeSide, spreadParallel, zoneEdges, type Plan } from "../lib/archLayout"
 
 const elk = new ELK()
-/** 部品の箱の大きさ(rem から取る)。ELK・React Flow・ノードの見た目はすべてこの値を使う */
+/** コンポーネントの箱の大きさ(rem から取る)。ELK・React Flow・ノードの見た目はすべてこの値を使う */
 const NW = rem(16)
 const NH = rem(4.75)
-/** 部品の箱の最大の幅。名前・技術がこれより長ければ折り返して箱を縦に伸ばす(文字は切らない) */
+/** コンポーネントの箱の最大の幅。名前・技術がこれより長ければ折り返して箱を縦に伸ばす(文字は切らない) */
 const MAXW = rem(22)
 
 /** 英数字の区切り: 記号の後で区切る(パスやドメインは「/」「.」の後で折ると、どこで切れたかが読める) */
@@ -120,23 +120,23 @@ function wrapLines(text: string, size: number, weight: number, avail: number): s
  */
 const impactText = (impacts: string[]) => impacts.join(" · ")
 
-/** 部品の箱の右の印の幅。影響(⚡ と影響の ID)とレビューの印。描画(CompNode)の並びと同じ大きさで測る */
+/** コンポーネントの箱の右の印の幅。影響(⚡ と影響の ID)とレビューの印。描画(CompNode)の並びと同じ大きさで測る */
 function marksWidth(impacts: string[], review: boolean): number {
   if (!impacts.length && !review) return 0
   const ids = impacts.length ? rem(1) + rem(0.25) + textWidth(impactText(impacts), FONT.fine, 600) : 0
   return rem(0.75) + ids + (impacts.length && review ? rem(0.375) : 0) + (review ? rem(1.25) : 0)
 }
 
-/** 部品の箱の大きさと、箱の中に描く名前・技術・置き換え先の行(配置と描画で同じ行を使う) */
+/** コンポーネントの箱の大きさと、箱の中に描く名前・技術・置き換え先の行(配置と描画で同じ行を使う) */
 type CompBox = { w: number; h: number; name: string[]; tech: string[]; impacts: string[]; replaced: string[]; loops: LoopLines[]; metric?: MetricLines; attach: Attached[]; hubs: HubRows; pill?: ChangeKind }
-/** 添付した図(view)の印。部品の箱の行と、自分自身への手順の行に、1つずつ1行で出す */
+/** 添付した図(view)の印。コンポーネントの箱の行と、自分自身への手順の行に、1つずつ1行で出す */
 type Attached = { id: string; title: string }
-/** 部品の量の行(配置で分けた行)。after は後の値が文字の何文字目から始まるか(そこから良し悪しの色にする。行をまたいでもよい) */
+/** コンポーネントの量の行(配置で分けた行)。after は後の値が文字の何文字目から始まるか(そこから良し悪しの色にする。行をまたいでもよい) */
 type MetricLines = { lines: string[]; after: number; end: number; trend: 1 | -1 | 0 }
 type Metric = NonNullable<Spec["components"][number]["metric"]>
 
 /**
- * 量の行の文字「月額 ¥320k → ¥120k」と、後の値の始まり。片方だけなら矢印なしでその値だけ(新しく足す・なくす部品)。
+ * 量の行の文字「月額 ¥320k → ¥120k」と、後の値の始まり。片方だけなら矢印なしでその値だけ(新しく足す・なくすコンポーネント)。
  * 測る(compSize)のと描く(MetricRow)のとで同じ文字にする
  */
 function metricText(m: Metric): { text: string; after: number; end: number } {
@@ -150,8 +150,8 @@ function metricText(m: Metric): { text: string; after: number; end: number } {
 }
 const TREND_WORD = { 1: "改善", [-1]: "悪化", 0: "" } as const
 /**
- * ハブ(lib/hubs.ts)へまとめた線の札。出る側の部品には行き先(「→ 監視(メトリクス)」)、ハブには入ってくる部品(「← BFF」)。
- * to は押したときに移る部品。札は箱の幅いっぱいの行に左から詰めて並べ、入らなければ次の行へ送る(行は配置のときに決める。
+ * ハブ(lib/hubs.ts)へまとめた線の札。出る側のコンポーネントには行き先(「→ 監視(メトリクス)」)、ハブには入ってくるコンポーネント(「← BFF」)。
+ * to は押したときに移るコンポーネント。札は箱の幅いっぱいの行に左から詰めて並べ、入らなければ次の行へ送る(行は配置のときに決める。
  * ブラウザに折り返させると、測った行と描いた行がずれる)。1つの札が箱の幅に入らなければ札の中で折り返す
  */
 type HubChip = { to: string; lines: string[]; change?: ChangeKind }
@@ -164,7 +164,7 @@ const CHIP_GAP = rem(0.375)
 const CHIP_ROW_GAP = rem(0.25)
 const chipText = (t: HubTag) => textWidth(t.text, FONT.sm, 500)
 /**
- * 札を幅 avail の行に詰める。pack(ハブの箱に並べる、入ってくる部品の札)は、書いた順ではなく幅の広い札から入る行に詰め(first fit decreasing)、行の数を減らす。
+ * 札を幅 avail の行に詰める。pack(ハブの箱に並べる、入ってくるコンポーネントの札)は、書いた順ではなく幅の広い札から入る行に詰め(first fit decreasing)、行の数を減らす。
  * 書いた順に詰めると、長い札の後に1つだけの行が続き、札が1つずつの行が縦に並んで箱が背高になるため。行の中と行の順は書いた順を保つ
  */
 function chipRows(tags: HubTag[], avail: number, pack = false): HubChip[][] {
@@ -193,7 +193,7 @@ function chipLines(text: string, avail: number): string[] {
   if (at <= 0 || textWidth(text, FONT.sm, 500) <= avail) return wrapLines(text, FONT.sm, 500, avail)
   return [...wrapLines(text.slice(0, at).trimEnd(), FONT.sm, 500, avail), ...wrapLines(text.slice(at), FONT.sm, 500, avail)]
 }
-/** 入ってくる部品の札を2つずつの行に並べられる幅(広い札と狭い札を組にする)。ハブの箱をこの幅まで広げ、札が1つずつの行が縦に並ばないようにする */
+/** 入ってくるコンポーネントの札を2つずつの行に並べられる幅(広い札と狭い札を組にする)。ハブの箱をこの幅まで広げ、札が1つずつの行が縦に並ばないようにする */
 function pairWidth(tags: HubTag[]): number {
   const ws = tags.map((t) => chipText(t) + CHIP_CHROME).sort((a, b) => b - a)
   let w = ws[0] ?? 0
@@ -206,7 +206,7 @@ const rowsHeight = (rows: HubChip[][]) => (rows.length ? rem(0.25) + rows.reduce
 /** 自分自身への手順の行(配置で分けた行): 条件の札・番号とラベルの行・要点の文の行 */
 type LoopLines = { head: string; cond?: string; timer?: string; change?: ChangeKind; end?: boolean; lines: string[]; note: string[]; attach?: Attached[] }
 
-/** 削除した部品の置き換え先の行の文字。測る(compSize)のと描く(ReplacedRow)のとで同じ文字にする */
+/** 削除したコンポーネントの置き換え先の行の文字。測る(compSize)のと描く(ReplacedRow)のとで同じ文字にする */
 const replacedLine = (name: string) => `→ ${name}${REPLACED_TAIL}`
 const REPLACED_TAIL = " に置き換え"
 /**
@@ -222,7 +222,7 @@ function replacedLines(name: string, avail: number): string[] {
 }
 
 /**
- * 部品の札(新規・変更・削除・クラウド・障害・劣化)。添える部品は、そのクラウドのゾーンの中にあればクラウドの札を付けない(ゾーンの題に出ているので繰り返さない)。
+ * コンポーネントの札(新規・変更・削除・クラウド・障害・劣化)。添えるコンポーネントは、そのクラウドのゾーンの中にあればクラウドの札を付けない(ゾーンの題に出ているので繰り返さない)。
  * 札があるかで箱の高さが変わる(compSize)ので、配置と描画で同じ決め方にする
  */
 function ownProvider(spec: Spec, c: Spec["components"][number]): Provider | undefined {
@@ -233,9 +233,9 @@ const hasTags = (spec: Spec, c: Spec["components"][number], pill?: ChangeKind) =
 
 /**
  * 変更の区分(新規・変更・削除)の見せ方を図ごとに決める。手順図(flow)は今までどおり箱ごとのピルと縁の色。
- * - 障害の図(どれかの部品に status がある): 変更は札にも縁の色にもせず、技術の行の後ろに文字で添える(quiet)。
+ * - 障害の図(どれかのコンポーネントに status がある): 変更は札にも縁の色にもせず、技術の行の後ろに文字で添える(quiet)。
  *   劣化の琥珀と変更の琥珀が同じ箱に重なり、琥珀が2つの意味を持っていた。障害の図で読み手が探すのは止まった所なので、変更は主役にしない
- * - 部品の過半(3つ以上の図で半分を超える数)が同じ区分: その区分(plain)は縁の色だけにし、ピルは少数の区分だけに付ける。
+ * - コンポーネントの過半(3つ以上の図で半分を超える数)が同じ区分: その区分(plain)は縁の色だけにし、ピルは少数の区分だけに付ける。
  *   全部の箱に「新規」が付くと何も見分けず、変わった所(少数の区分)が埋もれる。縁の色の意味は凡例で言う。2つまでの図は凡例よりピルのほうが近い
  */
 function changeMarks(spec: Spec, flow: boolean): { quiet: boolean; plain?: ChangeKind } {
@@ -252,8 +252,8 @@ const changeBorder = (m: { quiet: boolean }, c: { change?: ChangeKind }) => (m.q
 const techText = (m: { quiet: boolean }, c: { tech?: string; change?: ChangeKind }) => (m.quiet && c.change ? [c.tech, QUIET_CHANGE[c.change]].filter(Boolean).join("・") : c.tech)
 
 /**
- * 部品の箱の大きさ。名前と技術の文字を実際のフォントで測り、入る幅にする(最小 NW・最大 MAXW)。
- * 入らない分は語の切れ目で折り返して縦に伸ばす。図の文字は省略しない(… で切ると、何の部品か読めない)。
+ * コンポーネントの箱の大きさ。名前と技術の文字を実際のフォントで測り、入る幅にする(最小 NW・最大 MAXW)。
+ * 入らない分は語の切れ目で折り返して縦に伸ばす。図の文字は省略しない(… で切ると、何のコンポーネントか読めない)。
  * 幅は文字全体が入る幅(上限 MAXW)なので、いちばん長い区切りも上限までは必ず1行に入る
  */
 function compSize(c: Spec["components"][number], impacts: string[], review: boolean, loops: Loop[] = [], tagged = false, replacedBy?: string, attach: Attached[] = [], hubTags: { out: HubTag[]; into: HubTag[] } = { out: [], into: [] }): CompBox {
@@ -310,8 +310,8 @@ const LABEL_PAD_X = rem(1)
 
 type CompData = { w: number; h: number; id: string; name: string; tech: string; kind: ComponentKind; icon?: string; provider?: Provider; change?: ChangeKind; pill?: ChangeKind; status?: ComponentStatus; review?: ReviewStatusKind; desc?: string; state: "rel" | "dim" | "idle"; flash: boolean; impacts: string[]; nameLines: string[]; techLines: string[]; loops?: LoopLines[]; loopsOn?: string[]; loopsMust?: string[]; replacedBy?: string; replacedLines?: string[]; metric?: MetricLines; bubble?: ReactNode; tags: Tags; attach?: Attached[]; hubs?: HubRows }
 /**
- * 送り手と受け手が同じ部品の手順(自分自身への手順)。線が引けないので、その部品の箱の中に、ループの矢印と番号と手順のラベルの行で描く。
- * 箱の外に出すと部品や線のラベルに重なるので、箱の大きさに含めて測る(compSize)
+ * 送り手と受け手が同じコンポーネントの手順(自分自身への手順)。線が引けないので、そのコンポーネントの箱の中に、ループの矢印と番号と手順のラベルの行で描く。
+ * 箱の外に出すとコンポーネントや線のラベルに重なるので、箱の大きさに含めて測る(compSize)
  */
 /** change は手順の変更の区分(ピルで出す)、end は分岐の枝がこの手順で終わること(「終わり」の札) */
 type Loop = { head: string; label: string; must?: boolean; cond?: string; timer?: string; note?: string; change?: ChangeKind; end?: boolean; attach?: Attached[] }
@@ -319,10 +319,10 @@ type Loops = Map<string, Loop[]>
 /** titleX: 見出し(名前とクラウドの札)の左端のゾーンの中での位置。線の通らない所に置く(placeTitle)。titleLines: 2行に折った見出しの名前(wrapTitle) */
 type ZoneData = { name: string; provider?: Provider; icon?: string; titleX: number; titleLines?: string[] }
 /**
- * 吹き出しが避けるもの。部品の位置(図全体の座標)・図の外枠・いま光っている線とその両端の部品・光っている線のラベル。
- * 部品と線は React Flow の別々の部品なので、図を組み立てたときにまとめて渡す
+ * 吹き出しが避けるもの。コンポーネントの位置(図全体の座標)・図の外枠・いま光っている線とその両端のコンポーネント・光っている線のラベル。
+ * コンポーネントと線は React Flow の別々の要素なので、図を組み立てたときにまとめて渡す
  */
-/** titles はゾーンの見出し、wires は図のすべての線(部品の説明の吹き出しが、光っていない線も軽く避けるため) */
+/** titles はゾーンの見出し、wires は図のすべての線(コンポーネントの説明の吹き出しが、光っていない線も軽く避けるため) */
 type Scene = { rects: Map<string, Rect>; bounds: Rect; lit: Pt[][]; litNodes: string[]; litLabels: Rect[]; marks: Rect[]; titles: Rect[]; wires: Pt[][] }
 const EMPTY_SCENE: Scene = { rects: new Map(), bounds: { x: 0, y: 0, w: 0, h: 0 }, lit: [], litNodes: [], litLabels: [], marks: [], titles: [], wires: [] }
 const SceneCtx = createContext<Scene>(EMPTY_SCENE)
@@ -330,7 +330,7 @@ const SceneCtx = createContext<Scene>(EMPTY_SCENE)
 type Shape = { width: number; height: number }
 /**
  * 本文の縮図で、続きの手順図(長い流れを区切った図)の向きを揃える口。図ごとに配置の候補の大きさ(LAYS の順)を report し、
- * 全部の図がそろったら pick(LAYS の位置)が決まる。図ごとに選ぶと、ある図は横・ある図は縦になり、図どうしで部品の並びを読み比べられない
+ * 全部の図がそろったら pick(LAYS の位置)が決まる。図ごとに選ぶと、ある図は横・ある図は縦になり、図どうしでコンポーネントの並びを読み比べられない
  */
 export const StagesCtx = createContext<{ report: (id: string, shape: Shape[] | null) => void; pick: number | null } | null>(null)
 
@@ -348,12 +348,12 @@ export function useStages(count: number) {
   const pick = shapes.size >= count ? landscapeAll([...shapes.values()]) : null
   return useMemo(() => ({ report, pick }), [report, pick])
 }
-/** 図の中の部品へ移る(置き換え先の札を押したとき) */
+/** 図の中のコンポーネントへ移る(置き換え先の札を押したとき) */
 const JumpCtx = createContext<(id: string) => void>(() => {})
 const shift = (r: Rect, d: Pt): Rect => ({ ...r, x: r.x - d.x, y: r.y - d.y })
 /**
  * 枠の中でいま見えている範囲(図の座標)。吹き出しはこの中に収める。
- * 図の外枠(配置の大きさ)で決めると、図の横の空いた所が使えず、狭い所で部品や線の上に乗ってしまう。拡大して見ているときは見えている所に収まる。
+ * 図の外枠(配置の大きさ)で決めると、図の横の空いた所が使えず、狭い所でコンポーネントや線の上に乗ってしまう。拡大して見ているときは見えている所に収まる。
  * 枠の大きさがまだ測れていない間は、図の外枠を使う
  */
 function useVisible(sc: Scene): Rect {
@@ -366,7 +366,7 @@ function useVisible(sc: Scene): Rect {
   const m = 12 / (zoom || 1)
   return w && h && zoom ? { x: -tx / zoom + m, y: -ty / zoom + m, w: w / zoom - 2 * m, h: h / zoom - 2 * m } : sc.bounds
 }
-/** 吹き出しが避けるものを、置く場所(origin)からの座標にする。own は指している部品(ほかの部品から除く)。bounds は吹き出しを収める範囲(図の座標) */
+/** 吹き出しが避けるものを、置く場所(origin)からの座標にする。own は指しているコンポーネント(ほかのコンポーネントから除く)。bounds は吹き出しを収める範囲(図の座標) */
 function obstacles(sc: Scene, origin: Pt, own: string[], extra: string[], bounds: Rect): Obstacles {
   const keep = new Set([...sc.litNodes, ...extra].filter((id) => !own.includes(id)))
   return {
@@ -380,16 +380,16 @@ function obstacles(sc: Scene, origin: Pt, own: string[], extra: string[], bounds
   }
 }
 /**
- * 部品の説明の吹き出しが避けるもの。ほかの部品はすべて隠してはいけないものにし、光っている線は軽く数える。
- * ほかの部品を軽く数えると、枠の縁に近い部品では隣の部品を丸ごと隠す所を選んでいた。説明しているのは部品そのものなので、
- * 線は一部が隠れてもたどれるが、隣の部品は名前ごと読めなくなる。
- * 線は光っていないものも軽く数える(光っている線だけを数えると、隣の部品に入ってくる線の上に、遠く離れて置くことがあった)
+ * コンポーネントの説明の吹き出しが避けるもの。ほかのコンポーネントはすべて隠してはいけないものにし、光っている線は軽く数える。
+ * ほかのコンポーネントを軽く数えると、枠の縁に近いコンポーネントでは隣のコンポーネントを丸ごと隠す所を選んでいた。説明しているのはコンポーネントそのものなので、
+ * 線は一部が隠れてもたどれるが、隣のコンポーネントは名前ごと読めなくなる。
+ * 線は光っていないものも軽く数える(光っている線だけを数えると、隣のコンポーネントに入ってくる線の上に、遠く離れて置くことがあった)
  */
 function tipObstacles(sc: Scene, origin: Pt, own: string, bounds: Rect): Obstacles {
-  // 吹き出しは箱に接する所にしか置かないので、接する所がどこも何かに被ることがある。指を置いて光っている(つながる)部品があれば、
-  // それだけを隠してはいけないものにし、薄くなった部品はなるべく隠したくないもの(others)に下げる(光っている部品の角にかかるより、薄い部品にかかるほうがよい)
+  // 吹き出しは箱に接する所にしか置かないので、接する所がどこも何かに被ることがある。指を置いて光っている(つながる)コンポーネントがあれば、
+  // それだけを隠してはいけないものにし、薄くなったコンポーネントはなるべく隠したくないもの(others)に下げる(光っているコンポーネントの角にかかるより、薄いコンポーネントにかかるほうがよい)
   const o = obstacles(sc, origin, [own], sc.litNodes.length ? [] : [...sc.rects.keys()], bounds)
-  // 部品の説明は、尾とその部品の間にほかの部品を挟まない(挟むと、挟まった部品の説明に見える)
+  // コンポーネントの説明は、尾とそのコンポーネントの間にほかのコンポーネントを挟まない(挟むと、挟まったコンポーネントの説明に見える)
   const across = [...sc.rects].flatMap(([id, r]) => (id === own ? [] : [{ x: r.x - origin.x, y: r.y - origin.y, w: r.w, h: r.h }]))
   return { ...o, lines: [], softLines: sc.wires.map((l) => l.map((p) => ({ x: p.x - origin.x, y: p.y - origin.y }))), across, near: true }
 }
@@ -488,7 +488,7 @@ function simplify(pts: Pt[]): Pt[] {
 /**
  * 階層の境目で ELK が作る数pxの段差を消す。
  * 短い区間の前後どちらかの区間をずらして、段差のない1本の線にする。
- * 端点は部品の辺の上を縦にだけ動かせる(横に動かすと箱から離れる)。
+ * 端点はコンポーネントの辺の上を縦にだけ動かせる(横に動かすと箱から離れる)。
  */
 function straighten(input: Pt[]): Pt[] {
   let pts = simplify(input.map((p) => ({ ...p })))
@@ -532,7 +532,7 @@ function straighten(input: Pt[]): Pt[] {
   for (let i = last; i > 1; i--) for (const k of ["x", "y"] as const) if (near(pts[i][k], pts[i - 1][k])) pts[i - 1][k] = pts[i][k]
   // 前後の合わせ方が食い違うと(3点の線で中の点が前に揃い、また後ろに戻る)斜めの区間が残り、
   // 縦横どちらでもない区間にはラベルを置けなくなる。残った区間は前から揃える。
-  // 横のずれは終点を部品の辺に沿って縦に動かして消せる。縦のずれは中の点だけを動かす。
+  // 横のずれは終点をコンポーネントの辺に沿って縦に動かして消せる。縦のずれは中の点だけを動かす。
   for (let i = 0; i < last; i++) {
     const [a, b] = [pts[i], pts[i + 1]]
     if (near(a.y, b.y)) b.y = a.y
@@ -579,15 +579,15 @@ function uniqueParts(s: Seg, others: Seg[]): Seg[] {
 
 /** ラベルの箱とほかの線の間に空ける幅 */
 const LINE_CLEAR = 3
-/** ラベルの箱と部品の間に空ける幅。置き場所の評価と、配置を選び直すかの判定(clash)で同じ幅を使う */
+/** ラベルの箱とコンポーネントの間に空ける幅。置き場所の評価と、配置を選び直すかの判定(clash)で同じ幅を使う */
 const CLASH_GAP = 4
 
 /**
  * ラベルの置き場所を決める。ELK に場所を取らせると層の間が広がるので、配置後に置く。
  * 置くのはその線だけが通る区間(幹は避ける)。行き先に近い区間から、線の上 → 線の脇の順に試し、
- * 部品・他のラベル・他の線と重ならない最初の位置を使う。部品かほかのラベルに重なる位置しかない線は failed で返し、
+ * コンポーネント・他のラベル・他の線と重ならない最初の位置を使う。コンポーネントかほかのラベルに重なる位置しかない線は failed で返し、
  * layoutDir がその線だけ ELK に場所を取らせて配置し直す。
- * 図の外枠(bounds)からはみ出す位置も、部品に重なるのと同じに扱う。最初の見え方は外枠で決め(縮めない)、
+ * 図の外枠(bounds)からはみ出す位置も、コンポーネントに重なるのと同じに扱う。最初の見え方は外枠で決め(縮めない)、
  * 外枠を広げると図が列からはみ出すので、はみ出したラベルは枠の端で切れて読めない
  */
 function placeLabels(paths: Pt[][], labels: (string | undefined)[], obstacles: Rect[], bounds: Rect, fromStart: (i: number) => boolean = () => false): { boxes: (Rect | undefined)[]; failed: number[] } {
@@ -602,14 +602,14 @@ function placeLabels(paths: Pt[][], labels: (string | undefined)[], obstacles: R
 
   const penalty = (box: Rect, edge: number) => {
     let n = 0
-    // 部品との間は、配置を選ぶときの判定(clash)と同じだけ空ける。狭いと、置けたはずのラベルが部品に接し、その配置ごと選ばれなくなる
+    // コンポーネントとの間は、配置を選ぶときの判定(clash)と同じだけ空ける。狭いと、置けたはずのラベルがコンポーネントに接し、その配置ごと選ばれなくなる
     for (const o of obstacles) if (overlap(o, box, CLASH_GAP)) n += 100
     if (box.x < bounds.x || box.y < bounds.y || box.x + box.w > bounds.x + bounds.w || box.y + box.h > bounds.y + bounds.h) n += 100
     for (const o of placed) if (overlap(o, box, 2)) n += 100
     // ほかの線は、箱を横切るだけでなく縁に接するのも避ける(縁に沿って走る線は、ラベルの箱から線が出ているように見える)
     for (const s of flat) if (s.edge !== edge && overlap(segBox(s), box, LINE_CLEAR)) n += 10
     // ほかの線をまたぐしかないときは、線の曲がり角に載る所を避け、まっすぐな所でまたぐ(角に載ると、ラベルがその線の折れた先のラベルに読め、
-    // 角のそばの矢じりや点も隠れる)。曲がり角は線の途中の点。端(部品の辺)は除く
+    // 角のそばの矢じりや点も隠れる)。曲がり角は線の途中の点。端(コンポーネントの辺)は除く
     for (const [j, p] of paths.entries()) if (j !== edge) for (const q of p.slice(1, -1)) if (overlap({ ...q, w: 0, h: 0 }, box, LINE_CLEAR + 4)) n += 5
     return n
   }
@@ -619,7 +619,7 @@ function placeLabels(paths: Pt[][], labels: (string | undefined)[], obstacles: R
     const others = flat.filter((s) => s.edge !== i)
     const own = all[i]
     const target = own[own.length - 1].b
-    // 手順のラベル(fromStart)は出発点に近い区間から試す。手順は「誰が → 誰に」の順に読むので、出発点のそばにあると、どの部品から出た線の手順か
+    // 手順のラベル(fromStart)は出発点に近い区間から試す。手順は「誰が → 誰に」の順に読むので、出発点のそばにあると、どのコンポーネントから出た線の手順か
     // すぐ追える(行き先のそばに置くと、行き先に集まる線のどれのラベルか分からない)。uniqueParts は区間の中を行き先側から並べるので、その順も逆にする
     const start = fromStart(i)
     const parts = start ? own.flatMap((s) => uniqueParts(s, others).reverse()) : [...own].reverse().flatMap((s) => uniqueParts(s, others))
@@ -662,8 +662,8 @@ function placeLabels(paths: Pt[][], labels: (string | undefined)[], obstacles: R
       }
       byPart.push(h >= 3 * LABEL_H ? [...beside.slice(b0), ...onLine.slice(l0)] : [...onLine.slice(l0), ...beside.slice(b0)])
     }
-    // 隣り合う部品の間の短い線は、どの区間も短すぎて候補が出ない。ラベルを落とさないよう、
-    // 一番長い区間の中央の上下に置く候補を足す(部品やほかのラベルとの重なりは penalty で避ける)
+    // 隣り合うコンポーネントの間の短い線は、どの区間も短すぎて候補が出ない。ラベルを落とさないよう、
+    // 一番長い区間の中央の上下に置く候補を足す(コンポーネントやほかのラベルとの重なりは penalty で避ける)
     if (!onLine.length && !beside.length && own.length) {
       const s = own.reduce((m, x) => (Math.hypot(x.b.x - x.a.x, x.b.y - x.a.y) > Math.hypot(m.b.x - m.a.x, m.b.y - m.a.y) ? x : m))
       const cx = (s.a.x + s.b.x) / 2
@@ -686,7 +686,7 @@ function placeLabels(paths: Pt[][], labels: (string | undefined)[], obstacles: R
       placed.push(best)
       result[i] = best
     }
-    // 部品かほかのラベルに重なる位置しかなかった(線をまたぐだけなら読めるので失敗にしない)。
+    // コンポーネントかほかのラベルに重なる位置しかなかった(線をまたぐだけなら読めるので失敗にしない)。
     // ただし3行以上のラベル(手順の要点の文つき)は、ほかの線をまたぐなら失敗にする。大きな箱の下をくぐる線は、箱から線が出ているように見えるため
     if (!best || bestScore >= 100 * 1000 || (h >= 3 * LABEL_H && bestScore >= 10 * 1000)) failed.push(i)
   }
@@ -696,10 +696,10 @@ function placeLabels(paths: Pt[][], labels: (string | undefined)[], obstacles: R
 /* ---------- レイアウト ---------- */
 
 /** 間隔の設定。ELK はこれを子のグラフ(ゾーンの中)に引き継がないので、ゾーンにも同じものを渡す。
- *  渡さないとゾーンの中だけ層の間が既定の 20px に縮み、隣り合う部品の間の線にラベルが入らない */
+ *  渡さないとゾーンの中だけ層の間が既定の 20px に縮み、隣り合うコンポーネントの間の線にラベルが入らない */
 const SPACING = {
   "elk.layered.spacing.nodeNodeBetweenLayers": String(rem(3)),
-  // 線と部品の間を広めに取り、行き先の手前の横区間にラベルを置けるようにする
+  // 線とコンポーネントの間を広めに取り、行き先の手前の横区間にラベルを置けるようにする
   "elk.layered.spacing.edgeNodeBetweenLayers": String(rem(4)),
   // 平行に走る線の間は、どの線をたどっているか目で追える 24px を空ける(14px では隣の線と1本に見えた)
   "elk.layered.spacing.edgeEdgeBetweenLayers": String(PARALLEL_GAP),
@@ -734,18 +734,18 @@ function colsReadable(spec: Spec, cols: Laid, plain: Laid[]): boolean {
   return !lost && wireCost(cols.paths) <= 1.25 * Math.min(...plain.map((l) => wireCost(l.paths)))
 }
 type Lay = (typeof LAYS)[number]
-/** tags: 部品の札を置く角(tagCorners) */
-/** ext: 中身(ゾーン・部品・線・ラベル)の範囲に余白を足した矩形。最初の見え方と枠の高さはこれで決める */
+/** tags: コンポーネントの札を置く角(tagCorners) */
+/** ext: 中身(ゾーン・コンポーネント・線・ラベル)の範囲に余白を足した矩形。最初の見え方と枠の高さはこれで決める */
 /** 2行以上のラベル(手順の説明など)とみなす高さ。これより低いラベルは線の脇に寄せて置けるので、線が接しても読み違えない */
 const TALL_LABEL = 2 * rem(1.25)
-/** 長い線のラベルを出発点の近くに写さない、線の集まる部品(ハブ)の線の本数。5本までの部品は写す(長い線を出発点で見分けられるように)。
+/** 長い線のラベルを出発点の近くに写さない、線の集まるコンポーネント(ハブ)の線の本数。5本までのコンポーネントは写す(長い線を出発点で見分けられるように)。
  * 6本以上になると、ハブの周りが写しで埋まり、同じラベルが2つずつ並んで線の本数が倍に見える */
 const HUB_DEGREE = 6
 type Laid = { out: ElkNode; paths: Pt[][]; labelBoxes: (Rect | undefined)[]; headBoxes: (Rect | undefined)[]; titles: Map<string, { x: number; w: number; h: number; lines?: string[] }>; tags: Map<string, Tags>; ext: Rect }
 
-/* ---------- 部品の札の角 ---------- */
+/* ---------- コンポーネントの札の角 ---------- */
 
-/** 部品の箱の内側の角に置く札(新規・変更・削除のピル、クラウドの札、障害・劣化の札)の角 */
+/** コンポーネントの箱の内側の角に置く札(新規・変更・削除のピル、クラウドの札、障害・劣化の札)の角 */
 type Corner = "tl" | "tr" | "bl" | "br"
 type Tags = { change?: Corner; provider?: Corner; status?: Corner }
 /**
@@ -847,8 +847,8 @@ function placeTitle(zone: Rect, w: number, paths: Pt[][], ctx: { labels: Rect[];
 
 /**
  * 見出しの矩形 title を横切る縦の区間を、見出しの右か左へ平行にずらす。前後の横の区間が伸び縮みするだけで、線の形は変わらない。
- * 端の区間は、端点が部品の上か下の辺の上にあり、ずらした先もその辺の上に収まるときだけずらす。
- * ずらした線が部品・ほかの見出しに重なるならずらさない。全部ずらせたときだけ反映し、true を返す
+ * 端の区間は、端点がコンポーネントの上か下の辺の上にあり、ずらした先もその辺の上に収まるときだけずらす。
+ * ずらした線がコンポーネント・ほかの見出しに重なるならずらさない。全部ずらせたときだけ反映し、true を返す
  */
 function nudge(title: Rect, paths: Pt[][], ctx: { fixed: Set<number>; ends: [Rect?, Rect?][]; boxes: Rect[]; titles: Rect[] }): boolean {
   const next = paths.map((p) => p.map((q) => ({ ...q })))
@@ -861,14 +861,14 @@ function nudge(title: Rect, paths: Pt[][], ctx: { fixed: Set<number>; ends: [Rec
       const onSide = (p: Pt, n?: Rect) => !!n && (same(p.y, n.y) || same(p.y, n.y + n.h))
       // 矢じり(幅 7px ほど)が箱の角の丸み(8px)にかからない所まで
       const fits = (x: number, n?: Rect) => !!n && x >= n.x + 6 && x <= n.x + n.w - 6
-      // 見出しの文字から 10px 離せる所を先に、入らなければ 4px の所を試す。部品1つの細いゾーンでは、長い見出しがゾーンの幅いっぱいになり、
-      // 10px 離すと線の端が部品の箱から外れて、線が見出しを貫いたままになるため(title は文字の左右に 6px の余白を含む)
+      // 見出しの文字から 10px 離せる所を先に、入らなければ 4px の所を試す。コンポーネント1つの細いゾーンでは、長い見出しがゾーンの幅いっぱいになり、
+      // 10px 離すと線の端がコンポーネントの箱から外れて、線が見出しを貫いたままになるため(title は文字の左右に 6px の余白を含む)
       const ok = [title.x + title.w + 4, title.x - 4, title.x + title.w - 2, title.x + 2].find(
         (x) => (k > 0 || (onSide(a, ctx.ends[i][0]) && fits(x, ctx.ends[i][0]))) && (k + 1 < pts.length - 1 || (onSide(b, ctx.ends[i][1]) && fits(x, ctx.ends[i][1]))),
       )
       if (ok === undefined) return false
       a.x = b.x = ok
-      // ずらした区間と前後の区間が、部品(両端の部品の辺に接する所を除く)かほかの見出しに重ならない
+      // ずらした区間と前後の区間が、コンポーネント(両端のコンポーネントの辺に接する所を除く)かほかの見出しに重ならない
       const moved = segRects(pts.slice(Math.max(0, k - 1), k + 3))
       const inner = (r: Rect) => ({ x: r.x + 1, y: r.y + 1, w: r.w - 2, h: r.h - 2 })
       if (moved.some((m) => ctx.titles.some((t) => overlap(m, t, 2)) || ctx.boxes.some((r) => overlap(m, inner(r))))) return false
@@ -894,7 +894,7 @@ function wrapTitle(z: Spec["zones"][number]): { lines: string[]; w: number } | u
   return undefined
 }
 
-/** ゾーンの上の辺を dy だけ上げる(中の部品・ゾーンの図の上の位置は変えない) */
+/** ゾーンの上の辺を dy だけ上げる(中のコンポーネント・ゾーンの図の上の位置は変えない) */
 function raiseZone(n: ElkNode, id: string, dy: number): boolean {
   for (const c of n.children ?? []) {
     if (c.id === `zone:${id}`) {
@@ -913,9 +913,9 @@ const ZONE_PAD = rem(0.875)
 const ZONE_TOP = rem(2.5)
 
 /**
- * ゾーンの上下の辺を、中身(部品と内側のゾーン)に余白 ZONE_TOP・ZONE_PAD を足した所まで詰める。
- * ELK はゾーンの外から入る線の曲がる所をゾーンの内側に取るので、線の多いゾーンでは見出しから中の部品まで 150px ほど空き、
- * 見出しがどの部品の題か分からなくなる。線は図全体の座標(edgeCoords: ROOT)なので動かさず、曲がる所はゾーンの外に出るだけ。
+ * ゾーンの上下の辺を、中身(コンポーネントと内側のゾーン)に余白 ZONE_TOP・ZONE_PAD を足した所まで詰める。
+ * ELK はゾーンの外から入る線の曲がる所をゾーンの内側に取るので、線の多いゾーンでは見出しから中のコンポーネントまで 150px ほど空き、
+ * 見出しがどのコンポーネントの題か分からなくなる。線は図全体の座標(edgeCoords: ROOT)なので動かさず、曲がる所はゾーンの外に出るだけ。
  * 内側のゾーンを先に詰め、外側はその結果から詰める
  */
 function tighten(n: ElkNode) {
@@ -935,7 +935,7 @@ function tighten(n: ElkNode) {
 
 /**
  * 塊を並べた配置(split)で、塊の間を gap まで広げる。ELK は離れた塊を詰めて並べ(間の設定は効かない)、塊をまたぐ線のラベルの置き場がなくなるため。
- * block は部品の ID から塊への対応。トップレベルの子(ゾーンか部品)と、塊の中の線(図全体の座標)を、左の塊から順に右へずらす
+ * block はコンポーネントの ID から塊への対応。トップレベルの子(ゾーンかコンポーネント)と、塊の中の線(図全体の座標)を、左の塊から順に右へずらす
  */
 function spreadBlocks(out: ElkNode, block: Map<string, string>, gap: number) {
   const kids = out.children ?? []
@@ -974,7 +974,7 @@ function spreadBlocks(out: ElkNode, block: Map<string, string>, gap: number) {
 }
 
 /**
- * 何もない横の帯を詰めて残す高さ(closeGaps)。ラベル(1行 22px ほど)を縦の線の上に2つ重ねずに置け、上下の部品から線の曲がりまでも空く高さ。
+ * 何もない横の帯を詰めて残す高さ(closeGaps)。ラベル(1行 22px ほど)を縦の線の上に2つ重ねずに置け、上下のコンポーネントから線の曲がりまでも空く高さ。
  * 段の間の通常の間(edgeNodeBetweenLayers の 64px)より広い帯だけを詰める
  */
 const GAP_KEEP = rem(5)
@@ -984,7 +984,7 @@ const LINE_KEEP = rem(2.5)
 const EXT_PAD = rem(1.5)
 /**
  * 中身の範囲。ELK の返す大きさ(out.width・height)は使わない: ゾーンを詰めたり(tighten)線を寄せたり(nudge)した後の中身と合わず、
- * 中身が片側に寄って見えたり、枠の高さが足りず上下の部品が枠の外に出たりするため
+ * 中身が片側に寄って見えたり、枠の高さが足りず上下のコンポーネントが枠の外に出たりするため
  */
 function extent(rs: Rect[]): Rect {
   if (!rs.length) return { x: 0, y: 0, w: 0, h: 0 }
@@ -998,7 +998,7 @@ function extent(rs: Rect[]): Rect {
 /** 縦に流す配置では x と y を入れ替えて、横に流す配置と同じ処理(段差の除去)を使う */
 const swap = (p: Pt): Pt => ({ x: p.y, y: p.x })
 
-/** 配置の結果から、部品の箱の絶対座標(ゾーンの中の座標は外側からの相対なので足しながらたどる) */
+/** 配置の結果から、コンポーネントの箱の絶対座標(ゾーンの中の座標は外側からの相対なので足しながらたどる) */
 function compBoxes(out: ElkNode): Map<string, Rect> {
   const m = new Map<string, Rect>()
   const walk = (ns: ElkNode[], ox: number, oy: number) => {
@@ -1013,10 +1013,10 @@ function compBoxes(out: ElkNode): Map<string, Rect> {
 
 /**
  * 1つの向きで配置する。ラベルはまず配置後に空いた場所へ置き(層の間を広げないため)、
- * 部品やほかのラベルに重なる位置しかなかった線だけ、ELK にラベルの場所を取らせて配置し直す。
- * これでラベルが部品の下に隠れたり、ラベルどうしが重なったりしない。
+ * コンポーネントやほかのラベルに重なる位置しかなかった線だけ、ELK にラベルの場所を取らせて配置し直す。
+ * これでラベルがコンポーネントの下に隠れたり、ラベルどうしが重なったりしない。
  */
-/** 子の並びを塊の順(order。部品の ID かゾーンの ID)にする。順のないものは元の並びのまま後ろに */
+/** 子の並びを塊の順(order。コンポーネントの ID かゾーンの ID)にする。順のないものは元の並びのまま後ろに */
 function byOrder(ns: ElkNode[], order: string[]): ElkNode[] {
   if (!order.length) return ns
   const rank = (n: ElkNode) => {
@@ -1028,7 +1028,7 @@ function byOrder(ns: ElkNode[], order: string[]): ElkNode[] {
 
 /**
  * 塊(split)の分け方。線を順に見て、両端の塊をつなぐ。ただし外のゾーンを含む塊どうしはつながず、その線を塊をまたぐ線(side)にする。
- * 外のゾーンに入っていない部品は、つながる塊に入る(入口の部品がゾーンの上に付く)。塊の順は、流れの入口からの段の深さの浅い順
+ * 外のゾーンに入っていないコンポーネントは、つながる塊に入る(入口のコンポーネントがゾーンの上に付く)。塊の順は、流れの入口からの段の深さの浅い順
  */
 function splitBlocks(spec: Spec, compIds: Set<string>, zoneIds: Set<string>, parent: Map<string, string | undefined>, plan: Plan) {
   const top = (id: string) => {
@@ -1040,7 +1040,7 @@ function splitBlocks(spec: Spec, compIds: Set<string>, zoneIds: Set<string>, par
   const root = new Map<string, string>(spec.components.map((c) => [c.id, c.id]))
   const find = (id: string): string => (root.get(id) === id ? id : find(root.get(id)!))
   const zoned = new Map<string, string | undefined>(spec.components.map((c) => [c.id, top(c.id)]))
-  // 同じ外のゾーンの部品は、線がなくても同じ塊
+  // 同じ外のゾーンのコンポーネントは、線がなくても同じ塊
   for (const c of spec.components) {
     const z = zoned.get(c.id)
     const first = z ? spec.components.find((x) => zoned.get(x.id) === z) : undefined
@@ -1076,7 +1076,7 @@ function splitBlocks(spec: Spec, compIds: Set<string>, zoneIds: Set<string>, par
     const r = block.get(c.id)!
     rank.set(r, Math.min(rank.get(r) ?? Infinity, deep(c.id)))
   }
-  // 子の ID で順を返す: 塊の外のゾーン、ゾーンのない塊はその部品たち
+  // 子の ID で順を返す: 塊の外のゾーン、ゾーンのない塊はそのコンポーネントたち
   const blocks = [...rank].sort((a, b) => a[1] - b[1]).map(([r]) => r)
   const order = blocks.flatMap((r) => {
     const z = zoneOf(r)
@@ -1088,26 +1088,26 @@ function splitBlocks(spec: Spec, compIds: Set<string>, zoneIds: Set<string>, par
 /**
  * split: 外のゾーン(トップレベルのゾーン)ごとの塊を、中は dir の向きに組み、塊どうしは流れの順に dir と直交する向きに並べる
  * (縦に流すなら塊を横に並べる)。入れ子のある構成図を1つの向きだけで組むと、ゾーンが流れの順に一列に積まれて縦か横に極端に長くなり、
- * 横長の枠(縮図・画像)に入れると文字が豆粒になるため。塊をまたぐ線は層の計算に渡さず、配置の後で部品を避けて引く(routeSide)
+ * 横長の枠(縮図・画像)に入れると文字が豆粒になるため。塊をまたぐ線は層の計算に渡さず、配置の後でコンポーネントを避けて引く(routeSide)
  */
 async function layoutDir(spec: Spec, sizes: Sizes, dir: Dir, plan: Plan, split = false): Promise<Laid> {
   const { back, pos } = plan
   // 流れ全体で決めた段の中の並び(続きの手順図)。ELK は段の中の順を位置(elk.position)から取り、ゾーンの中にも同じ設定が要る。
   // 位置は段の中の向きの座標だけが効くので、横に流す図にも縦に流す図にも効くよう x と y に同じ値を入れる
   const posOpts = (p: number): Record<string, string> => (pos ? { "elk.layered.crossingMinimization.semiInteractive": "true", "elk.position": `(${p * 100},${p * 100})` } : {})
-  // 流れ全体で決めた段の順(続きの手順図)。段を図の段として、隣り合う段の部品どうしを見えない線でつなぐ。間の段の部品がない図でも上下の順が流れ全体と同じになる
+  // 流れ全体で決めた段の順(続きの手順図)。段を図の段として、隣り合う段のコンポーネントどうしを見えない線でつなぐ。間の段のコンポーネントがない図でも上下の順が流れ全体と同じになる
   const rows = plan.layers ?? []
   const allHint = rows.slice(1).flatMap((ids, n) => rows[n].flatMap((a) => ids.map((b): [string, string] => [a, b])))
-  // ELK に場所を取らせたラベル(reserved)は、隣り合う段の間の線では1段を取り、行き先の部品だけが1段下がる(同じ段のほかの部品とずれる)。
-  // その段の間の見えない線にも大きさのないラベルを付けて同じだけ下げ、段の部品を揃える(文字が空のラベルには ELK が段を取らないので、空白1文字にする)
+  // ELK に場所を取らせたラベル(reserved)は、隣り合う段の間の線では1段を取り、行き先のコンポーネントだけが1段下がる(同じ段のほかのコンポーネントとずれる)。
+  // その段の間の見えない線にも大きさのないラベルを付けて同じだけ下げ、段のコンポーネントを揃える(文字が空のラベルには ELK が段を取らないので、空白1文字にする)
   const rowOf = new Map(rows.flatMap((ids, n) => ids.map((id) => [id, n] as const)))
   const labeledGap = (a: string) =>
     spec.connections.some((k, i) => {
       const [f, t] = [rowOf.get(k.from), rowOf.get(k.to)]
       return reserved.has(i) && f !== undefined && t !== undefined && Math.abs(f - t) === 1 && Math.min(f, t) === rowOf.get(a)
     })
-  // 参照エラーのあるスペック(serve で編集中など)でも図を描けるよう、ない zone に属する部品はトップレベルに置き、
-  // ない部品につながる線は配置に渡さない(ELK は存在しない端点で失敗する)
+  // 参照エラーのあるデータ(serve で編集中など)でも図を描けるよう、ない zone に属するコンポーネントはトップレベルに置き、
+  // ないコンポーネントにつながる線は配置に渡さない(ELK は存在しない端点で失敗する)
   const zoneIds = new Set(spec.zones.map((z) => z.id))
   const compIds = new Set(spec.components.map((c) => c.id))
   const inZone = new Set(spec.components.filter((c) => c.zone && zoneIds.has(c.zone)).map((c) => c.id))
@@ -1134,9 +1134,9 @@ async function layoutDir(spec: Spec, sizes: Sizes, dir: Dir, plan: Plan, split =
   const cutGap = Math.max(rem(3), ...[...cut.side].map((i) => (labels[i] ? labelSize(labels[i]!).w + rem(3) : 0)))
   // 層の計算に渡す線(向きは渡す向き)
   const real = spec.connections.flatMap((k, i) => (compIds.has(k.from) && compIds.has(k.to) && !side.has(i) && k.from !== k.to ? [(back.has(i) ? [k.to, k.from] : [k.from, k.to]) as [string, string]] : []))
-  // ハブの箱(線をまとめた行き先)を、同じゾーンの中の出る側の部品より下の段に置く見えない線(描かない)。まとめた線は描かないので、
-  // ハブは線のない部品になり、段の途中(ゾーンの真ん中)に置かれる。札の並ぶ背の高い箱が部品の間に挟まり、ほかの線がその脇を回るため。
-  // 見えない線も ELK は通り道を空けて引くので、ハブごとに1本、出る側のうち段のいちばん深い部品(入口からの最長の道)からだけ引く。輪になる組はつながない
+  // ハブの箱(線をまとめた行き先)を、同じゾーンの中の出る側のコンポーネントより下の段に置く見えない線(描かない)。まとめた線は描かないので、
+  // ハブは線のないコンポーネントになり、段の途中(ゾーンの真ん中)に置かれる。札の並ぶ背の高い箱がコンポーネントの間に挟まり、ほかの線がその脇を回るため。
+  // 見えない線も ELK は通り道を空けて引くので、ハブごとに1本、出る側のうち段のいちばん深いコンポーネント(入口からの最長の道)からだけ引く。輪になる組はつながない
   const hint = allHint.filter(sameBlock)
   const flow = [...real, ...hint]
   const depth = new Map<string, number>()
@@ -1175,10 +1175,10 @@ async function layoutDir(spec: Spec, sizes: Sizes, dir: Dir, plan: Plan, split =
         // 線は1本ずつ別の経路にする。幹にまとめると、どの線がどこへ行くか追えず、ラベルも幹の脇に積み重なる。
         // まとめないときにできる細かい段差は straighten() で消す
         "elk.layered.mergeEdges": "false",
-        // 交差を減らす探索を増やす。部品は多くても数十なので、計算時間は問題にならない
+        // 交差を減らす探索を増やす。コンポーネントは多くても数十なので、計算時間は問題にならない
         "elk.layered.thoroughness": "100",
-        // 段の中で部品の脇を通る線と部品の間。既定の 10px では、線が部品の辺に沿って走り、箱の枠と見分けにくい(横に流す配置で、隣の段の部品へ回り込む線)。
-        // ゾーンの中には渡さない(ゾーンの中で部品の並びが変わり、続きの手順図どうしで部品の並びが揃わなくなった)
+        // 段の中でコンポーネントの脇を通る線とコンポーネントの間。既定の 10px では、線がコンポーネントの辺に沿って走り、箱の枠と見分けにくい(横に流す配置で、隣の段のコンポーネントへ回り込む線)。
+        // ゾーンの中には渡さない(ゾーンの中でコンポーネントの並びが変わり、続きの手順図どうしでコンポーネントの並びが揃わなくなった)
         "elk.spacing.edgeNode": String(rem(1.125)),
         "elk.padding": `[top=${rem(1.5)},left=${rem(1.5)},bottom=${rem(1.5)},right=${rem(1.5)}]`,
         ...(pos ? { "elk.layered.crossingMinimization.semiInteractive": "true" } : {}),
@@ -1210,7 +1210,7 @@ async function layoutDir(spec: Spec, sizes: Sizes, dir: Dir, plan: Plan, split =
     }
     walk(out)
 
-    // 部品の絶対座標(ラベルの障害物とノードの配置に使う)
+    // コンポーネントの絶対座標(ラベルの障害物とノードの配置に使う)
     const boxes: Rect[] = []
     const boxById = new Map<string, Rect>()
     const zoneBoxes = new Map<string, Rect>()
@@ -1237,8 +1237,8 @@ async function layoutDir(spec: Spec, sizes: Sizes, dir: Dir, plan: Plan, split =
       if (back.has(i)) pts.reverse()
       return dir === "RIGHT" ? straighten(pts) : straighten(pts.map(swap)).map(swap)
     })
-    // 層の計算に渡さなかった線(layerPlan の side)は、配置の後で部品を避けて引く
-    // 塊を並べた配置では塊をまたぐ線が多いので、ゾーンの見出しの帯を避け、部品の辺から平行な線の間(PARALLEL_GAP)だけ離して引く
+    // 層の計算に渡さなかった線(layerPlan の side)は、配置の後でコンポーネントを避けて引く
+    // 塊を並べた配置では塊をまたぐ線が多いので、ゾーンの見出しの帯を避け、コンポーネントの辺から平行な線の間(PARALLEL_GAP)だけ離して引く
     routeSide(
       spec.connections,
       side,
@@ -1247,7 +1247,7 @@ async function layoutDir(spec: Spec, sizes: Sizes, dir: Dir, plan: Plan, split =
       { x: 0, y: 0, w: out.width ?? 0, h: out.height ?? 0 },
       split ? { obstacles: [...zoneBoxes.values()].map((z) => ({ x: z.x, y: z.y, w: z.w, h: ZONE_TOP - rem(0.5) })), inset: TAG_BAND, clear: PARALLEL_GAP - 4 } : {},
     )
-    // 縦に流す配置では、図の縁を長く走る線を部品の間の通り道へ引き直す(rerouteRim)
+    // 縦に流す配置では、図の縁を長く走る線をコンポーネントの間の通り道へ引き直す(rerouteRim)
     // ELK がラベルの場所を取った線も引き直してよい。引き直した線のラベルは、ほかの線と同じく後で置く(置けなければ引き直さずに組み直す)
     const moved = dir === "DOWN" && !keep ? rerouteRim(paths, boxes, spec.connections.map((k) => (k.change === "removed" ? "removed" : k.async ? "async" : ""))) : []
     spreadParallel(paths, boxes, [...zoneBoxes.values()])
@@ -1257,7 +1257,7 @@ async function layoutDir(spec: Spec, sizes: Sizes, dir: Dir, plan: Plan, split =
       return l ? { x: l.x!, y: l.y!, w: l.width!, h: l.height! } : undefined
     })
     // 縦に流す配置では、ゾーンの間などに残る何もない横の帯を詰める(closeGaps)。流れ全体の段に従わせる続きの手順図(pos)も同じに詰める
-    // (詰めるのは y の向きを保つ写し方なので、部品の上下・左右の並びは変わらず、続きの図どうしの並びも揃ったまま。詰めないと Web と API の間に 300px ほどの空きが残っていた)
+    // (詰めるのは y の向きを保つ写し方なので、コンポーネントの上下・左右の並びは変わらず、続きの図どうしの並びも揃ったまま。詰めないと Web と API の間に 300px ほどの空きが残っていた)
     if (dir === "DOWN") {
       const flat = paths.flatMap((p) => p.slice(1).flatMap((b, k) => (Math.abs(b.y - p[k].y) < 0.5 ? [{ lo: b.y, hi: b.y, pad: LINE_KEEP / 2 }] : [])))
       const f = closeGaps([...boxes.map((b) => ({ lo: b.y, hi: b.y + b.h })), ...[...zoneBoxes.values()].flatMap((z) => [{ lo: z.y, hi: z.y }, { lo: z.y + z.h, hi: z.y + z.h }]), ...flat, ...elkBoxes.flatMap((b) => (b ? [{ lo: b.y, hi: b.y + b.h }] : []))], GAP_KEEP)
@@ -1295,7 +1295,7 @@ async function layoutDir(spec: Spec, sizes: Sizes, dir: Dir, plan: Plan, split =
       let title: Rect = { x: zb.x + x, y: zb.y + TITLE_Y, w, h: TITLE_H }
       let lines: string[] | undefined
       // 上の辺から入る線が多く、1行の見出しを置く隙間がない: 名前を2行に折って細くし、ゾーンの上の辺を1行分上げて置けるか試す
-      // (線は動かさない。上げた所に部品やほかのゾーンがあれば上げない)
+      // (線は動かさない。上げた所にコンポーネントやほかのゾーンがあれば上げない)
       const wrapped = crosses(title) ? wrapTitle(z) : undefined
       if (wrapped) {
         const up = { ...zb, y: zb.y - TITLE_H, h: zb.h + TITLE_H }
@@ -1324,10 +1324,10 @@ async function layoutDir(spec: Spec, sizes: Sizes, dir: Dir, plan: Plan, split =
     const labelBoxes = elkBoxes.map((b, i) => b ?? placed.boxes[i])
     nudgeLabels(labelBoxes, paths, [...boxes, ...zoneTitles, ...zoneEdges([...zoneBoxes.values()])], TALL_LABEL, (i) => !!labels[i] && STEP_HEAD.test(labels[i]!))
     // 長い線は、出発点の近くにも同じラベルを置く(headParts)。手順のラベル(番号つき)は手順ごとの箱なので写さない。
-    // 写しは部品とゾーンの範囲の中に置く(写しのために図の範囲が片側へ広がると、部品が枠の真ん中からずれる)
+    // 写しはコンポーネントとゾーンの範囲の中に置く(写しのために図の範囲が片側へ広がると、コンポーネントが枠の真ん中からずれる)
     const nodeExt = extent([...boxes, ...zoneBoxes.values()])
     const within = { x: nodeExt.x + EXT_PAD, y: nodeExt.y + EXT_PAD, w: nodeExt.w - 2 * EXT_PAD, h: nodeExt.h - 2 * EXT_PAD }
-    // 多くの線が集まる部品(ハブ)から出る線は写さない。ハブの周りに写しが並ぶと、同じラベルが2つずつ出て線の本数が倍に見え、
+    // 多くの線が集まるコンポーネント(ハブ)から出る線は写さない。ハブの周りに写しが並ぶと、同じラベルが2つずつ出て線の本数が倍に見え、
     // ハブのそばの限られた場所を写しが埋めて、行き先の手前のラベルまで押し出す
     const degree = new Map<string, number>()
     for (const k of spec.connections) for (const id of new Set([k.from, k.to])) degree.set(id, (degree.get(id) ?? 0) + 1)
@@ -1341,11 +1341,11 @@ async function layoutDir(spec: Spec, sizes: Sizes, dir: Dir, plan: Plan, split =
     const placedHeads = headPlaced.boxes.map((b, i) => (!headPlaced.failed.includes(i) ? b : headRetry && retry.includes(i) && !headRetry.failed.includes(i) ? headRetry.boxes[i] : undefined))
     const gap = (r: Rect, q: Rect) => Math.hypot(Math.max(0, q.x - (r.x + r.w), r.x - (q.x + q.w)), Math.max(0, q.y - (r.y + r.h), r.y - (q.y + q.h)))
     const byHub = (r: Rect) => (degree.get([...boxById].reduce((m, x) => (gap(r, x[1]) < gap(r, m[1]) ? x : m))[0]) ?? 0) >= HUB_DEGREE
-    // ハブから出る線でなくても、写しがいちばん近い部品がハブなら置かない(ハブのそばに写しが並ぶと、線の本数が倍に見える。
-    // 横に流す配置では、ハブの隣の部品から出る線の写しがハブの脇に来る)
+    // ハブから出る線でなくても、写しがいちばん近いコンポーネントがハブなら置かない(ハブのそばに写しが並ぶと、線の本数が倍に見える。
+    // 横に流す配置では、ハブの隣のコンポーネントから出る線の写しがハブの脇に来る)
     const headBoxes = placedHeads.map((b) => (b && !byHub(b) ? b : undefined))
-    // 少しの余白を見て判定する(ぎりぎりで接するラベルは、拡大したときに部品と重なって見える)。
-    // 配置を選ぶときの縁の減点(rim)は図の高さの4分の1より長い区間だけを数える。短い区間まで数えると、続きの手順図ごとに選ぶ配置が変わり、共通の部品の並びがずれる
+    // 少しの余白を見て判定する(ぎりぎりで接するラベルは、拡大したときにコンポーネントと重なって見える)。
+    // 配置を選ぶときの縁の減点(rim)は図の高さの4分の1より長い区間だけを数える。短い区間まで数えると、続きの手順図ごとに選ぶ配置が変わり、共通のコンポーネントの並びがずれる
     result = { out, paths, labelBoxes, headBoxes, titles, tags: tagCorners(spec, sizes, boxById, paths), ext: extent([...boxes, ...zoneBoxes.values(), ...labelBoxes.filter((b) => !!b), ...headBoxes.filter((b) => !!b), ...paths.flat().map((p) => ({ ...p, w: 0, h: 0 }))]) }
     if (moved.some((i) => (heads[i] && (!placedHeads[i] || byHub(placedHeads[i]!))) || (labels[i] && placed.failed.includes(i)))) {
       keep = true
@@ -1368,7 +1368,7 @@ async function layout(spec: Spec, loops: Loops, plan: Plan, fold = true) {
   const impacts = (id: string) => spec.impacts.filter((x) => x.targets.includes(id)).map((x) => x.id)
   const nameOf = (id?: string) => (id ? spec.components.find((x) => x.id === id)?.name : undefined)
   const attached = (c: Spec["components"][number]) => attachIds(c).map((id) => ({ id, title: viewTitle(spec.views ?? [], id) }))
-  // ハブへまとめた線の札(foldHubs はまとめた後のスペックからも同じものを返す)
+  // ハブへまとめた線の札(foldHubs はまとめた後のデータからも同じものを返す)
   const { out, into } = fold ? foldHubs(spec) : { out: new Map<string, HubLink[]>(), into: new Map<string, HubLink[]>() }
   // ハブへ入る線のラベルが全部同じ(「鍵を読む」)なら、札の括弧を省く。どの札にも同じ語が付くだけで何も見分けられず、札が長くなって箱が背高になるため
   const uniform = (hub: string) => {
@@ -1387,19 +1387,19 @@ async function layout(spec: Spec, loops: Loops, plan: Plan, fold = true) {
       return [c.id, { ...box, pill }]
     }),
   )
-  // 段の間を詰める処理(postCompaction)は使わないので、ELK が失敗するのは壊れたスペック(serve で編集中など)だけ
+  // 段の間を詰める処理(postCompaction)は使わないので、ELK が失敗するのは壊れたデータ(serve で編集中など)だけ
   // 外のゾーンが2つ以上なければ、塊を並べる配置は縦の配置と同じなので組まない
   const topOf = (id: string) => zonesOf(spec, spec.components.find((c) => c.id === id)?.zone).at(-1)
   const tops = new Set(spec.components.map((c) => topOf(c.id)).filter((z) => z && spec.zones.some((x) => x.id === z)))
   const crossing = spec.connections.filter((k) => topOf(k.from) !== topOf(k.to)).length
   const laid = await Promise.all([...KEYS.map((k) => layoutDir(spec, sizes, k, plan)), tops.size > 1 && crossing <= COLS_MAX_CROSSING ? layoutDir(spec, sizes, "DOWN", plan, true) : undefined])
   const cols = laid[2] && colsReadable(spec, laid[2], [laid[0]!, laid[1]!]) ? laid[2] : undefined
-  // 配置を計算したスペックも返す。live reload で新しいスペックが来ても、配置が追いつくまでは古い配置と古いスペックの組で描く
+  // 配置を計算したデータも返す。live reload で新しいデータが来ても、配置が追いつくまでは古い配置と古いデータの組で描く
   return { spec, loops, sizes, marks, RIGHT: laid[0]!, DOWN: laid[1]!, COLS: cols ?? laid[1]! } satisfies Record<Lay, Laid> & Record<string, unknown>
 }
 
 /**
- * 部品の箱に出すレビューの印。削除する部品の「未実装」は出さない: 削除で未実装は「まだ消していない」のか「作っていない」のかが重なり、
+ * コンポーネントの箱に出すレビューの印。削除するコンポーネントの「未実装」は出さない: 削除で未実装は「まだ消していない」のか「作っていない」のかが重なり、
  * 初見で意味が取れないため(check が注意する)。配置(箱の幅)と描画の両方がこれで決める
  */
 const reviewMark = (c: Spec["components"][number], status?: ReviewStatusKind) => (status === "ok" || (c.change === "removed" && status === "missing") ? undefined : status)
@@ -1408,7 +1408,7 @@ const reviewMark = (c: Spec["components"][number], status?: ReviewStatusKind) =>
 
 const NODE_CHANGE = { ...CHANGE_BORDER, removed: `${CHANGE_BORDER.removed} bg-soft` }
 /**
- * 障害の振り返りでの部品の状態。新規・変更の縁の色(border)とは別に、外側の太い輪(ring)で出す(両方付いても見分けられるように)。
+ * 障害の振り返りでのコンポーネントの状態。新規・変更の縁の色(border)とは別に、外側の太い輪(ring)で出す(両方付いても見分けられるように)。
  * ring は箱の大きさを変えないので、配置(compSize)はそのまま
  */
 const NODE_STATUS = {
@@ -1450,10 +1450,10 @@ const CompNode = memo(function CompNode({ data }: NodeProps<Node<CompData>>) {
     <div
       aria-label={`${data.name}(${data.tech})`}
       aria-description={data.desc || undefined}
-      // 大きく見る画面では、どの部品もキーボードで選べる。選ぶと、指を置いたときと同じくその部品の線が強調され、説明のある部品は吹き出しも出る
+      // 大きく見る画面では、どのコンポーネントもキーボードで選べる。選ぶと、指を置いたときと同じくそのコンポーネントの線が強調され、説明のあるコンポーネントは吹き出しも出る
       tabIndex={thumb ? undefined : 0}
       role={thumb ? undefined : "group"}
-      aria-roledescription={thumb ? undefined : "部品"}
+      aria-roledescription={thumb ? undefined : "コンポーネント"}
       className={cn(
         "group/comp relative flex flex-col justify-center rounded-lg outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary border border-line-2 bg-raised px-3 text-left transition-[border-color,box-shadow,opacity] duration-[120ms,120ms,160ms] hover:border-faint",
         data.change && NODE_CHANGE[data.change],
@@ -1470,8 +1470,8 @@ const CompNode = memo(function CompNode({ data }: NodeProps<Node<CompData>>) {
       <Handle type="target" position={Position.Left} className={handleClass} isConnectable={false} />
       {/* 札は箱の内側の角に置く(箱の上下に札の帯を空けてある)。角はふだん新規・変更が右上、クラウドが左上、障害・劣化が右下で、線の矢じりが来る角は避ける(tagCorners) */}
       {/* 新規・変更のピルは、図の中で少数の区分だけに付ける(changeMarks)。縁の色(data.change)は区分ごとに付く */}
-      {/* 薄くした箱(強調・指を置いた部品の相手でないもの)では札や印を隠し、名前と枠だけにする。薄い色の小さな印が図じゅうに散らばり、
-          話題の部品から目をそらしていた。場所は空けたままにする(箱の中身が動かないように) */}
+      {/* 薄くした箱(強調・指を置いたコンポーネントの相手でないもの)では札や印を隠し、名前と枠だけにする。薄い色の小さな印が図じゅうに散らばり、
+          話題のコンポーネントから目をそらしていた。場所は空けたままにする(箱の中身が動かないように) */}
       {data.pill && <Pill change={data.pill} className={cn("absolute", CORNER_CLASS[data.tags.change ?? "tr"], dimHide(data))} />}
       {data.provider && <ProviderTag provider={data.provider} className={cn("absolute", CORNER_CLASS[data.tags.provider ?? "tl"], dimHide(data))} />}
       {data.status && <StatusPill status={data.status} className={cn("absolute", CORNER_CLASS[data.tags.status ?? "br"], dimHide(data))} />}
@@ -1481,7 +1481,7 @@ const CompNode = memo(function CompNode({ data }: NodeProps<Node<CompData>>) {
         <span className="flex min-w-0 flex-col">
           {/* 箱の大きさは文字を測って決めている(compSize)。入らない分は折り返す。英数字の語は途中で切らない */}
           {/* 説明の印(点線の下線)は大きく見る画面だけ。縮図では名前に指を置いても吹き出しは出ず、図全体が開くための押せる所なので、印の約束が守られない */}
-          {/* 削除する部品も名前は普通に出す(取り消し線を引くと読みにくい。削除は右上の札と箱の色で分かる) */}
+          {/* 削除するコンポーネントも名前は普通に出す(取り消し線を引くと読みにくい。削除は右上の札と箱の色で分かる) */}
           {/* 行は配置のときに語の切れ目で分けてある(wrapLines)。ブラウザに折り返させると、測った行と描いた行がずれ、語の途中で折れる */}
           <span data-text="name" data-has-tip={data.desc ? "" : undefined} className={cn("min-w-0 text-base font-semibold", data.desc && !thumb && HAS_TIP, thumb && "cursor-zoom-in")}>
             <Lines lines={data.nameLines} />
@@ -1495,7 +1495,7 @@ const CompNode = memo(function CompNode({ data }: NodeProps<Node<CompData>>) {
         {/* 右の印の列は、印があるときだけ置く(空でも行の間 gap-3 を取り、測った幅(marksWidth は印がなければ 0)より名前の列が狭くなる) */}
         {(data.impacts.length > 0 || data.review) && (
           <span className={cn("ml-auto flex flex-none items-center gap-1.5", dimHide(data))}>
-            {/* 影響がある部品は、図の上でも目に入るようにする。どの影響かを指を置かずに読めるよう、ID を横に出す */}
+            {/* 影響があるコンポーネントは、図の上でも目に入るようにする。どの影響かを指を置かずに読めるよう、ID を横に出す */}
             {data.impacts.length > 0 && (
               // 押すとその影響のカードへ移るので、キーボードでも選べるボタンにする(名前で行き先を読み上げる)
               <button type="button" data-impacts aria-label={`影響 ${data.impacts.join("・")} へ移る`} onClick={goImpactAt} className="nodrag nopan pointer-events-auto flex cursor-pointer items-center gap-1 rounded-sm text-fine font-semibold whitespace-nowrap text-mod outline-none hover:underline focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
@@ -1574,7 +1574,7 @@ function LoopRow({ loop, on, must }: { loop: LoopLines; on: boolean; must: boole
 }
 
 /**
- * 部品の量の変更前後(「月額 ¥320k → ¥120k 改善」)。前は控えめに、後の値は墨の太字にし、良くなったか悪くなったかは後ろの語(改善・悪化)で言う。
+ * コンポーネントの量の変更前後(「月額 ¥320k → ¥120k 改善」)。前は控えめに、後の値は墨の太字にし、良くなったか悪くなったかは後ろの語(改善・悪化)で言う。
  * 行は配置のときに分けてある(compSize)ので、後の値や語の始まりが行をまたいでも、行ごとにその位置で分ける
  */
 function MetricRow({ metric }: { metric: MetricLines }) {
@@ -1610,8 +1610,8 @@ function CondTag({ className, children }: { className?: string; children: ReactN
 }
 
 /**
- * 削除した部品の置き換え先。今と後を1枚に重ねた図で、消える部品の役目をどれが引き継ぐかを、線をたどらずに読めるようにする。
- * 押すと置き換え先の部品へ移る(Canvas の jump)。大きさは compSize で測っている(FONT.sm の 500)
+ * 削除したコンポーネントの置き換え先。今と後を1枚に重ねた図で、消えるコンポーネントの役目をどれが引き継ぐかを、線をたどらずに読めるようにする。
+ * 押すと置き換え先のコンポーネントへ移る(Canvas の jump)。大きさは compSize で測っている(FONT.sm の 500)
  */
 function ReplacedRow({ to, lines }: { to: string; lines: string[] }) {
   const jump = useContext(JumpCtx)
@@ -1620,7 +1620,7 @@ function ReplacedRow({ to, lines }: { to: string; lines: string[] }) {
       type="button"
       data-replaced={to}
       data-text="replaced"
-      // 部品の説明の吹き出しの層(pointer-events-none)より前で押せるようにする。押しても図を動かす操作(ドラッグ)にしない
+      // コンポーネントの説明の吹き出しの層(pointer-events-none)より前で押せるようにする。押しても図を動かす操作(ドラッグ)にしない
       // 押せる案内なので、ほかのリンク(LINK_MARK)と同じ墨の字と下線にする。削除の赤にすると、削除の印に読めて押せると分からない
       className="nodrag nopan pointer-events-auto mt-1 cursor-pointer rounded-sm text-left text-sm font-medium text-ink underline decoration-faint underline-offset-2 outline-none hover:decoration-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
       onClick={(e) => (e.stopPropagation(), jump(to))}
@@ -1631,8 +1631,8 @@ function ReplacedRow({ to, lines }: { to: string; lines: string[] }) {
 }
 
 /**
- * ハブへまとめた線の札の行(HubChip)。押すと相手の部品へ移る(Canvas の jump)。行き先の札(out)は data-hub-tag に行き先、
- * 入ってくる部品の札(into)は data-hub-from に出る側の部品を持つ。削除する線の札は、線と同じく赤い取り消し線で出す(削除が札に残るように)
+ * ハブへまとめた線の札の行(HubChip)。押すと相手のコンポーネントへ移る(Canvas の jump)。行き先の札(out)は data-hub-tag に行き先、
+ * 入ってくるコンポーネントの札(into)は data-hub-from に出る側のコンポーネントを持つ。削除する線の札は、線と同じく赤い取り消し線で出す(削除が札に残るように)
  */
 function HubTagRows({ rows, dir, owner }: { rows: HubChip[][]; dir: "out" | "into"; owner: string }) {
   const jump = useContext(JumpCtx)
@@ -1648,10 +1648,10 @@ function HubTagRows({ rows, dir, owner }: { rows: HubChip[][]; dir: "out" | "int
               data-hub-tag={dir === "out" ? c.to : undefined}
               data-hub-from={dir === "into" ? c.to : undefined}
               data-change={c.change}
-              // 同じ行き先の札がほかの部品にもあるので、読み上げではどの部品の札かを名前の頭に出す
+              // 同じ行き先の札がほかのコンポーネントにもあるので、読み上げではどのコンポーネントの札かを名前の頭に出す
               aria-label={dir === "out" ? `${owner} から ${c.lines.join("").replace(/^→\s*/, "")} へ移る` : `${c.lines.join("").replace(/^←\s*/, "")} から ${owner} へ`}
-              // 部品の説明の吹き出しの層(pointer-events-none)より前で押せるようにする。押しても図を動かす操作(ドラッグ)にしない。
-              // 札は縁を付けない灰の文字(箱の中の箱にすると、部品の名前より札が重く見える)。押せることはホバーの下線で示す
+              // コンポーネントの説明の吹き出しの層(pointer-events-none)より前で押せるようにする。押しても図を動かす操作(ドラッグ)にしない。
+              // 札は縁を付けない灰の文字(箱の中の箱にすると、コンポーネントの名前より札が重く見える)。押せることはホバーの下線で示す
               className={cn(
                 "nodrag nopan pointer-events-auto cursor-pointer rounded-sm border border-transparent px-1.5 text-left text-sm font-medium outline-none hover:underline focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
                 c.change === "removed" ? cn("text-err", STRUCK) : "text-muted-foreground",
@@ -1667,7 +1667,7 @@ function HubTagRows({ rows, dir, owner }: { rows: HubChip[][]; dir: "out" | "int
   )
 }
 
-/** 自分自身への手順を再生しているときの説明。その部品の箱のそばに吹き出しで出す(線の吹き出しと同じ置き方) */
+/** 自分自身への手順を再生しているときの説明。そのコンポーネントの箱のそばに吹き出しで出す(線の吹き出しと同じ置き方) */
 function NodeBubble({ id, children }: { id: string; children: ReactNode }) {
   const zoom = useViewportStore((st) => st.transform[2])
   const sc = useContext(SceneCtx)
@@ -1683,9 +1683,9 @@ function NodeBubble({ id, children }: { id: string; children: ReactNode }) {
 }
 
 /**
- * 部品の説明(desc)。部品に指を置いたときに、箱のそばに吹き出しで出す(図の中に文を詰めると線や部品が読めなくなり、
- * 図の外に並べると、どの箱の説明かを目で行き来して探すことになるため)。出し入れは CSS だけで行い、部品ごとに状態を持たない。
- * 本文の縮図では出さない(読むのは大きく見る画面)。縮図の枠は図にぴったりで、隅の部品の吹き出しには空きがなく隣の部品を隠し、
+ * コンポーネントの説明(desc)。コンポーネントに指を置いたときに、箱のそばに吹き出しで出す(図の中に文を詰めると線やコンポーネントが読めなくなり、
+ * 図の外に並べると、どの箱の説明かを目で行き来して探すことになるため)。出し入れは CSS だけで行い、コンポーネントごとに状態を持たない。
+ * 本文の縮図では出さない(読むのは大きく見る画面)。縮図の枠は図にぴったりで、隅のコンポーネントの吹き出しには空きがなく隣のコンポーネントを隠し、
  * 吹き出しの文字も図と一緒に縮んで読めない大きさになるため
  */
 function CompTip({ id, children }: { id: string; children: ReactNode }) {
@@ -1750,7 +1750,7 @@ function ElkEdge({ id, data, markerEnd, markerStart }: EdgeProps<Edge<EdgeData>>
               // ラベルにホバーしても線にホバーしたのと同じに扱う(細い線より狙いやすい)
               onPointerMove={() => data.onHover(true, st.head || undefined)}
               onPointerLeave={() => data.onHover(false)}
-              // ラベルは線の部品の中にあり(EdgeLabelRenderer の portal)、マウスの動きが線のホバー(onEdgeMouseMove)にも届いて、
+              // ラベルは線の React のコンポーネントの中にあり(EdgeLabelRenderer の portal)、マウスの動きが線のホバー(onEdgeMouseMove)にも届いて、
               // 指を置いた手順の番号のないホバーで上書きされる。ラベルの上の動きは線へ渡さない
               onMouseMove={(e) => e.stopPropagation()}
               data-tip-text={(st.head && data.heads?.tips[st.head]) || undefined}
@@ -1807,8 +1807,8 @@ function ElkEdge({ id, data, markerEnd, markerStart }: EdgeProps<Edge<EdgeData>>
         </EdgeLabelRenderer>
       )}
       {/*
-        吹き出しは線のラベルの層ではなく、部品より前の層(viewport-portal)に描く。ラベルの層は部品の吹き出しより下に置いてあり、
-        指を置いた部品・吹き出しのある部品(前に出す)や入れ子のゾーンの中の部品が、再生の吹き出しの文の上に乗っていたため
+        吹き出しは線のラベルの層ではなく、コンポーネントより前の層(viewport-portal)に描く。ラベルの層はコンポーネントの吹き出しより下に置いてあり、
+        指を置いたコンポーネント・吹き出しのあるコンポーネント(前に出す)や入れ子のゾーンの中のコンポーネントが、再生の吹き出しの文の上に乗っていたため
       */}
       {data.bubble && (
         <ViewportPortal>
@@ -1855,7 +1855,7 @@ function Travel({ points, back, slot }: { points: Pt[]; back: boolean; slot?: [n
   )
 }
 
-/** 線のそばに出す吹き出し(再生中の場面の説明)。線のラベルのそばの、光っている線と両端の部品を隠さない場所に置く */
+/** 線のそばに出す吹き出し(再生中の場面の説明)。線のラベルのそばの、光っている線と両端のコンポーネントを隠さない場所に置く */
 function SceneBubble({ target, ends, children }: { target: Rect; ends: string[]; children: ReactNode }) {
   const { zoom } = useViewport()
   const sc = useContext(SceneCtx)
@@ -1867,7 +1867,7 @@ function SceneBubble({ target, ends, children }: { target: Rect; ends: string[];
   )
 }
 
-/** 手順のラベルに指を置いたときの説明の吹き出し。ラベルのそばの、部品と線を隠さない場所に置く。本文の縮図では出さない(部品の説明 CompTip と同じ理由) */
+/** 手順のラベルに指を置いたときの説明の吹き出し。ラベルのそばの、コンポーネントと線を隠さない場所に置く。本文の縮図では出さない(コンポーネントの説明 CompTip と同じ理由) */
 function TipBubble({ target, ends, children }: { target: Rect; ends: string[]; children: ReactNode }) {
   const { zoom } = useViewport()
   const sc = useContext(SceneCtx)
@@ -1957,19 +1957,19 @@ function Leader({ box, points, state }: { box: Rect; points: Pt[]; state: EdgeDa
 
 const mid = (pts: Pt[]) => pts[Math.floor(pts.length / 2)] ?? { x: 0, y: 0 }
 
-/** フローの手順を構成図の上にたどるときの指定。active は光らせる手順(0 から、並行に進む手順は複数)。なければ手順すべて */
+/** 手順図の手順を構成図の上にたどるときの指定。active は光らせる手順(0 から、並行に進む手順は複数)。なければ手順すべて */
 /** edges は手順ごとに載せる線(spec.connections の番号)。手順図の側で1本に決めてある(同じ組に接続が複数あっても、手順は1本の線にだけ載る) */
 /** nums は手順ごとに図に出す番号(「⑤」、分岐の枝は「⑤a」)。長い流れを区切って描くとき、続きの図でも番号を通しで振る */
-/** 自分自身への手順は、must の印・分岐の条件(when)・要点の文(note)をその部品の箱の中の行に書く */
+/** 自分自身への手順は、must の印・分岐の条件(when)・要点の文(note)をそのコンポーネントの箱の中の行に書く */
 /** 自分自身への手順の change(ピル)・end(終わりの札)も箱の中の行に書く。線に載る手順は、手順図の側でラベルに印を入れてある。tip はラベルにホバーしたときに出す説明 */
 type Route = { steps: { from: string; to: string; label: string; type?: string; must?: boolean; when?: string; timer?: string; parallel?: boolean; note?: string; change?: ChangeKind; end?: boolean; tip?: string; attach?: string[] }[]; nums: string[]; edges?: (number | undefined)[]; active?: number[]; bubble?: { step: number; content: ReactNode }; order?: Order }
-/** order は続きの手順図で、流れ全体で決めた部品の段と並び(flowOrder)。あれば図ごとの層の決め方より優先する */
+/** order は続きの手順図で、流れ全体で決めたコンポーネントの段と並び(flowOrder)。あれば図ごとの層の決め方より優先する */
 
 /**
  * 流れ全体の段と並び(order)に従わせる配置の決め方(planKey に入れる形)。
- * - 線の向きは段で決める(段の深い部品から浅い部品への線を逆向きに数える)。図ごとに手順の順から決めると、続きの図で同じ2つの部品の上下が入れ替わるため
- * - 段の同じ部品の間の線(流れ全体で層の計算に渡さなかった線)は、この図でも渡さない
- * - 図にある部品を段ごとに、段の中の並びの順にまとめる(layers。配置で見えない線でつなぐ)
+ * - 線の向きは段で決める(段の深いコンポーネントから浅いコンポーネントへの線を逆向きに数える)。図ごとに手順の順から決めると、続きの図で同じ2つのコンポーネントの上下が入れ替わるため
+ * - 段の同じコンポーネントの間の線(流れ全体で層の計算に渡さなかった線)は、この図でも渡さない
+ * - 図にあるコンポーネントを段ごとに、段の中の並びの順にまとめる(layers。配置で見えない線でつなぐ)
  * - 段の中の並びは pos(ELK の semiInteractive に位置として渡す)
  */
 function orderPlan(spec: Spec, order: Order, side: Set<number>): [number[], number[], string[][], [string, number][]] {
@@ -1993,10 +1993,10 @@ const placeExt = (pos: number, lo: number, size: number, s: number, frame: numbe
 const nodeTypes = { comp: CompNode, zone: ZoneNode }
 const edgeTypes = { elk: ElkEdge }
 
-/** 拡大縮小が止まってから配置を選び直すまでの待ち(操作の途中で何度も組み替えないように)と、組み替えで部品を動かす時間 */
+/** 拡大縮小が止まってから配置を選び直すまでの待ち(操作の途中で何度も組み替えないように)と、組み替えでコンポーネントを動かす時間 */
 const SETTLE_MS = 200
 const GLIDE_MS = 300
-/** 枠の下に足す高さ。凡例の帯(Legend)を、図の下の端の部品に重ねずに置く */
+/** 枠の下に足す高さ。凡例の帯(Legend)を、図の下の端のコンポーネントに重ねずに置く */
 const FRAME_EXTRA = 24
 /** 全体表示のときの図の周りの余白(px)。React Flow の padding は数値だと px として扱われる */
 const FIT_PAD = 32
@@ -2010,10 +2010,10 @@ const MAX_ZOOM = 1.4
 const OVERLAY_ZOOM = 2
 /** 全体表示の設定。本文の列の幅に図の全体を入れる(細かい所は読み手が拡大して見る) */
 const fitOptions = (width: number) => ({ padding: `${padFor(width)}px` as const, minZoom: MIN_ZOOM, maxZoom: MAX_ZOOM })
-/** 全体を入れるときの最小の倍率。これより小さくすると部品の形も見分けられない */
+/** 全体を入れるときの最小の倍率。これより小さくするとコンポーネントの形も見分けられない */
 const MIN_ZOOM = 0.2
 /**
- * 再生で手順の両端を枠に入れるために縮める下限。0.5 では名前の文字は小さいが、線の行き先の部品はアイコンと箱で見分けられ、拡大のボタンで読める。
+ * 再生で手順の両端を枠に入れるために縮める下限。0.5 では名前の文字は小さいが、線の行き先のコンポーネントはアイコンと箱で見分けられ、拡大のボタンで読める。
  * これより縮めると箱の見分けもつかず、大きく見る意味がなくなる(縦に組んだ12手順の流れで、上の段から下の段への線が等倍で枠の高さの 1.7 倍ほどになる)
  */
 const STEP_MIN_ZOOM = 0.5
@@ -2039,12 +2039,12 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
   // 札にすると再生でその手順の線が光らず、番号のラベルも置けないため(手順を載せた線はまとめない)
   const fold = !route
   const spec = fold ? foldHubs(model.spec).spec : model.spec
-  // 手順をたどるときは、光らせる手順の部品(なければ手順に出てくる部品すべて)を強調する
+  // 手順をたどるときは、光らせる手順のコンポーネント(なければ手順に出てくるコンポーネントすべて)を強調する
   const routeSteps = route ? (route.active ? route.active.map((i) => route.steps[i]) : route.steps) : undefined
   const highlight = routeSteps ? routeSteps.flatMap((x) => [x.from, x.to]) : given_hl
   const hlGiven = given_hl?.join(" ") ?? ""
   const routeKey = route ? `${route.nums.join(",")}|${route.steps.map((x, j) => `${x.from}>${x.to}:${x.type ?? ""}:${x.must ? "!" : ""}:${route.edges?.[j] ?? ""}`).join(" ")}|${route.active?.join(",") ?? ""}` : ""
-  // 自分自身への手順は部品の箱の中に行で描くので、箱の大きさ(配置)に関わる。手順が変わったときだけ配置し直す
+  // 自分自身への手順はコンポーネントの箱の中に行で描くので、箱の大きさ(配置)に関わる。手順が変わったときだけ配置し直す
   const loopKey = route ? JSON.stringify(route.steps.flatMap((x, j) => (x.from === x.to ? [[x.from, { head: route.nums[j], label: x.label, must: x.must, cond: x.when, timer: x.timer, note: x.note, change: x.change, end: x.end, attach: x.attach?.map((id) => ({ id, title: viewTitle(spec.views ?? [], id) })) } satisfies Loop]] : []))) : "[]"
   const loops = useMemo(() => {
     const m: Loops = new Map()
@@ -2063,11 +2063,11 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
   const [chosen, setDir] = useState<Lay>("RIGHT")
   const [fitted, setFitted] = useState(false)
   const [frameH, setHeight] = useState(480)
-  // ホバー中の部品か線。それに関わる部品と線を浮かせる
-  // ホバーは指の入り(enter)ではなく指の動き(move)で立てる。手順を選ぶと図が描き直され、止まった指の下に部品やラベルが来たり作り直されたりすると、
+  // ホバー中のコンポーネントか線。それに関わるコンポーネントと線を浮かせる
+  // ホバーは指の入り(enter)ではなく指の動き(move)で立てる。手順を選ぶと図が描き直され、止まった指の下にコンポーネントやラベルが来たり作り直されたりすると、
   // ブラウザは指を動かしていないのに入りを送り、そのあと要素が消えたり離れたりしても出(leave)を送らないことがある。残ったホバーが
   // 再生の吹き出しを止めるため、読み手が実際に指を動かしたときだけホバーとする
-  // また、ホバーは立ったときの場面(再生中の光らせる手順)と組で持ち、場面が変わったら外す(指を部品に置いたまま次の手順へ進めても、吹き出しが出るように)
+  // また、ホバーは立ったときの場面(再生中の光らせる手順)と組で持ち、場面が変わったら外す(指をコンポーネントに置いたまま次の手順へ進めても、吹き出しが出るように)
   const activeKey = route?.active?.join(",")
   // 線のホバーの step は、指を置いた手順のラベルの番号(その手順の説明の吹き出しを出す)
   const [hoverAt, setHoverAt] = useState<{ h: { node: string } | { edge: number; step?: string }; at?: string } | null>(null)
@@ -2112,7 +2112,7 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
   const settle = useRef(0)
   // ResizeObserver や待ちの中から、いまの描画の decide を呼ぶ
   const decideRef = useRef<() => void>(() => {})
-  // 組み替えた直後だけ、部品を新しい位置へ短く動かす
+  // 組み替えた直後だけ、コンポーネントを新しい位置へ短く動かす
   const [gliding, setGliding] = useState(false)
   // 再生で枠の中へ送り終えた場面(下の再生の送りで使う。向きを変えたら送り直す)
   const panned = useRef<string | undefined>(undefined)
@@ -2141,10 +2141,10 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
   /**
    * 最初の見え方。倍率は chooseFit で決める(全体が読める大きさで入るなら全体を、等倍より大きくはしない)。
    * 中身の範囲(ext)を枠の左右の真ん中に置く。縦は、中身が入るなら上下の真ん中に、入らない(大きく見る画面で等倍のとき)なら上端から見せる
-   * (縦も真ん中に合わせると、図の途中を切り取った所から始まり、上の部品が枠の外に出て見えない。ER 図と同じ考え)。
-   * 入るかは周りの余白(EXT_PAD)を除いた中身で見る(余白だけが入らない図を上端に寄せると、下の部品が枠の端で切れる)
+   * (縦も真ん中に合わせると、図の途中を切り取った所から始まり、上のコンポーネントが枠の外に出て見えない。ER図と同じ考え)。
+   * 入るかは周りの余白(EXT_PAD)を除いた中身で見る(余白だけが入らない図を上端に寄せると、下のコンポーネントが枠の端で切れる)
    */
-  // 配置の結果から位置を計算する。描かれた部品から測る fitView は使わない: 向きを変えた直後は、まだ前の向きの部品が
+  // 配置の結果から位置を計算する。描かれたコンポーネントから測る fitView は使わない: 向きを変えた直後は、まだ前の向きのコンポーネントが
   // 描かれていて、全体が枠の外へずれる(「大きく見る」を開くと、列での向きのまま測って図が左上の外に出ていた)。
   // オーバーレイでは chooseFit が画面いっぱいに入る倍率を選ぶ(等倍より大きくしてよい。大きく見るために開くので)
   // 枠の高さは、選んだ高さ(h)を使う。測ると、高さを変えた描画がまだ終わっていないとき前の高さが返り、上下にずれる
@@ -2245,7 +2245,7 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
       // 高さを変えてから(次のフレームで)最初の見え方にする
       setHeight(f.frameH)
       // 横に流す配置も、全体が枠に入れば上下の真ん中に置く(上に詰めると、全画面の枠の下の半分が空き、図が上に偏って見える)。
-      // 幅が入らず左端から横に送って見る図は、上に詰める(送るたびに光っている手順へ寄せる動きが、上下の真ん中を基準にすると部品を枠の外へ押し出す)
+      // 幅が入らず左端から横に送って見る図は、上に詰める(送るたびに光っている手順へ寄せる動きが、上下の真ん中を基準にするとコンポーネントを枠の外へ押し出す)
       frame = requestAnimationFrame(() => requestAnimationFrame(() => initial(ext, f.scale, f.frameH, left, left)))
     }
     let lastW = wrap.current.clientWidth
@@ -2287,7 +2287,7 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
    * どちらが入るかを見る。片方だけ入ればそれに、両方入れば線を短く・曲がり少なくたどれるほう(wireCost。横が縦の1割増しまでなら横。
    * 縮めて全体を見ている読み手には、横に広い画面を使う配置のほうが追いやすい)に、どちらも入らなければ今のまま。
    * 大きく見る画面で縦・横を手で選んでいれば選び直さない。
-   * 組み替えたら、見えていた所の真ん中にあった部品が同じ所に来るよう図を置き、図が枠からはみ出さないよう寄せる(入る配置にしか組み替えないので、全体が枠に見える)
+   * 組み替えたら、見えていた所の真ん中にあったコンポーネントが同じ所に来るよう図を置き、図が枠からはみ出さないよう寄せる(入る配置にしか組み替えないので、全体が枠に見える)
    */
   const decide = (): boolean => {
     const el = wrap.current
@@ -2300,7 +2300,7 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
     const both = fits(base) && fits("RIGHT")
     const next: Key | undefined = both ? (wireCost(all.RIGHT.paths) <= wireCost(all[base].paths) * 1.1 ? "RIGHT" : base) : fits("RIGHT") ? "RIGHT" : fits(base) ? base : undefined
     if (!next || next === dir) return false
-    // 見えている所(枠と画面の重なり)の真ん中にいちばん近い部品を目印にする。文書の中の枠は画面より高いことがあるので、枠の真ん中では見ていた所とずれる
+    // 見えている所(枠と画面の重なり)の真ん中にいちばん近いコンポーネントを目印にする。文書の中の枠は画面より高いことがあるので、枠の真ん中では見ていた所とずれる
     const { x: cx, y: cy } = seenMid(el)
     const center = { x: (cx - x) / zoom, y: (cy - y) / zoom }
     const now = compBoxes(all[dir].out)
@@ -2352,8 +2352,8 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
   }
 
   /**
-   * 図の中の部品へ移る(置き換え先の札を押したとき)。枠の中に見えていれば図は動かさず、ページをその部品まで送って光らせる。
-   * 見えていなければ、倍率を保ったまま部品を枠の真ん中に寄せる(倍率を変えると、図のどこを見ているのか分からなくなるため)
+   * 図の中のコンポーネントへ移る(置き換え先の札を押したとき)。枠の中に見えていれば図は動かさず、ページをそのコンポーネントまで送って光らせる。
+   * 見えていなければ、倍率を保ったままコンポーネントを枠の真ん中に寄せる(倍率を変えると、図のどこを見ているのか分からなくなるため)
    */
   const jump = useCallback(
     (id: string) => {
@@ -2380,7 +2380,7 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
     const spec = all.spec
     const comps = new Map(spec.components.map((c) => [c.id, c]))
     const zones = new Map(spec.zones.map((z) => [z.id, z]))
-    // 文書の構成図は、書き手が指した部品(ゾーンなら中の部品)を、ホバーしていない間ずっと浮かせる
+    // 文書の構成図は、書き手が指したコンポーネント(ゾーンなら中のコンポーネント)を、ホバーしていない間ずっと浮かせる
     const marked = highlight?.length ? new Set(spec.components.filter((c) => highlight.includes(c.id) || zonesOf(spec, c.zone).some((z) => highlight.includes(z))).map((c) => c.id)) : undefined
     const reach = !hover ? marked : undefined
     // 手順をたどるときは、手順のやりとりにあたる線(向きは問わない)と、その手順の番号(番号とラベルは手順図の側で線のラベルに書いてある)
@@ -2412,14 +2412,14 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
         if (route.active) travel.set(k, k.from === x.from ? "forward" : "back")
         if (route.active && route.active.length > 1) slots.set(k, [route.active.indexOf(j), route.active.length])
       })
-    // 自分自身への手順のうち、いま光らせる番号(再生していないときはなし)。吹き出しは、場面の最初の手順が自分自身への手順ならその部品に付ける
+    // 自分自身への手順のうち、いま光らせる番号(再生していないときはなし)。吹き出しは、場面の最初の手順が自分自身への手順ならそのコンポーネントに付ける
     const loopsOn = new Set(route?.active?.flatMap((j) => (route.steps[j].from === route.steps[j].to ? [route.nums[j]] : [])))
     // ラベルの行を光らせる・印の色にする手順の番号(手順図の側でラベルの行の頭に書いた丸数字)
     const head = (j: number) => route?.nums[j] ?? ""
     const heads = route && { on: (route.active ?? []).map(head), must: route.steps.flatMap((x, j) => (x.must ? [head(j)] : [])), tips: Object.fromEntries(route.steps.flatMap((x, j) => (x.tip ? [[head(j), x.tip]] : []))) }
     const bubbleStep = route?.bubble && reach === marked ? route.steps[route.bubble.step] : undefined
     const bubbleNode = bubbleStep && bubbleStep.from === bubbleStep.to ? bubbleStep.from : undefined
-    // 強調の起点: ホバー中の線 > ホバー中の部品
+    // 強調の起点: ホバー中の線 > ホバー中のコンポーネント
     const hoverEdge = hover && "edge" in hover ? spec.connections[hover.edge] : undefined
     const focusComp = hover && "node" in hover ? hover.node : null
     const isOn = (k: Spec["connections"][number]) =>
@@ -2431,7 +2431,7 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
     const related = new Set<string>(reach)
     spec.connections.forEach((k) => isOn(k) && (related.add(k.from), related.add(k.to)))
     if (focusComp) related.add(focusComp)
-    // ハブへまとめた線も、指を置いた部品の相手として浮かせる(線がなくても、どこへ入るか・どこから来るかが分かるように)
+    // ハブへまとめた線も、指を置いたコンポーネントの相手として浮かせる(線がなくても、どこへ入るか・どこから来るかが分かるように)
     if (focusComp && fold) {
       const { out, into } = foldHubs(model.spec)
       for (const l of [...(out.get(focusComp) ?? []), ...(into.get(focusComp) ?? [])]) related.add(l.from).add(l.to)
@@ -2448,13 +2448,13 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
         position: { x: n.x!, y: n.y! },
         data: { w: n.width ?? NW, h: n.height ?? NH, id: c.id, name: c.name, tech: c.tech, desc: c.desc, kind: c.kind, icon: c.icon, provider: ownProvider(spec, c), change: changeBorder(all.marks, c), pill: box?.pill, status: c.status, review: route ? undefined : reviewMark(c, model.review.get(c.id)?.status), state, flash: changed.has(c.id), impacts: box?.impacts ?? [], nameLines: box?.name ?? [c.name], techLines: box?.tech ?? [techText(all.marks, c) ?? ""], loops: box?.loops.length ? box.loops : undefined, loopsOn: [...loopsOn], loopsMust: heads?.must, replacedBy: c.change === "removed" && box?.replaced.length ? c.replacedBy : undefined, replacedLines: box?.replaced, metric: box?.metric, bubble: c.id === bubbleNode ? route?.bubble?.content : undefined, tags: laid.tags.get(c.id) ?? {}, attach: box?.attach.length ? box.attach : undefined, hubs: box && (box.hubs.out.length || box.hubs.into.length) ? box.hubs : undefined },
         draggable: false,
-        // 指を置いた部品・キーボードで選んだ部品を、ほかの部品と線のラベルの層より前に出す(説明の吹き出しが隠れないように)。React Flow が z-index をインラインで書くので ! で上書きする
-        // 並べ直したとき(枠の幅で向きが変わったとき)は、部品が新しい位置へ動く
-        // 自分自身への手順の吹き出しを出している部品も、ほかの部品の下に隠れないよう前に出す
+        // 指を置いたコンポーネント・キーボードで選んだコンポーネントを、ほかのコンポーネントと線のラベルの層より前に出す(説明の吹き出しが隠れないように)。React Flow が z-index をインラインで書くので ! で上書きする
+        // 並べ直したとき(枠の幅で向きが変わったとき)は、コンポーネントが新しい位置へ動く
+        // 自分自身への手順の吹き出しを出しているコンポーネントも、ほかのコンポーネントの下に隠れないよう前に出す
         className: (c.id === bubbleNode ? "z-[1000]! " : "") + "group/node hover:z-[1001]! has-[:focus-visible]:z-[1001]! transition-transform duration-300 motion-reduce:transition-none",
         width: n.width ?? NW,
         height: n.height ?? NH,
-        // 大きさを測り終えたものとして渡す(ゾーンも同じ)。部品は場面が変わるたびに作り直すので、measured がないと React Flow は
+        // 大きさを測り終えたものとして渡す(ゾーンも同じ)。コンポーネントは場面が変わるたびに作り直すので、measured がないと React Flow は
         // 測り直すまで接続点を捨て、その間は線(と線に付く再生の吹き出し)を1本も描かず、大きさを style だけで渡すゾーンは隠す。
         // 遅い PC では測り直しが数秒遅れ、場面の説明が出なかった。実際の大きさが変わったときは、React Flow の ResizeObserver が測り直す
         measured: { width: n.width ?? NW, height: n.height ?? NH },
@@ -2478,8 +2478,8 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
       }
     }
     add(laid.out.children ?? [])
-    // 部品は見た目の順(上から、同じ段は左から)に並べ直す。React Flow は配列の順に DOM へ入れるので、Tab の順と読み上げの順がこれになる
-    //(ELK の子の順のままだと、ゾーンの入れ子の順に飛び、見た目の順と合わない)。ゾーンは中の部品より先に置く決まりなので先頭に残す
+    // コンポーネントは見た目の順(上から、同じ段は左から)に並べ直す。React Flow は配列の順に DOM へ入れるので、Tab の順と読み上げの順がこれになる
+    //(ELK の子の順のままだと、ゾーンの入れ子の順に飛び、見た目の順と合わない)。ゾーンは中のコンポーネントより先に置く決まりなので先頭に残す
     const at = (n: Node) => rects.get(n.id)!
     const ordered = [...nodes.filter((n) => n.type === "zone"), ...nodes.filter((n) => n.type === "comp").sort((a, b) => (Math.abs(at(a).y - at(b).y) > NH / 2 ? at(a).y - at(b).y : at(a).x - at(b).x))]
     nodes.splice(0, nodes.length, ...ordered)
@@ -2497,7 +2497,7 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
         type: "elk",
         markerEnd: marker,
         markerStart: k.both ? marker : undefined,
-        // 読み上げは「画面 → Redux ストア: dispatch / select」の形にする(React Flow の既定は英語の「Edge from ui to redux」で、部品の ID しか出ない)
+        // 読み上げは「画面 → Redux ストア: dispatch / select」の形にする(React Flow の既定は英語の「Edge from ui to redux」で、コンポーネントの ID しか出ない)
         ariaLabel: `${comps.get(k.from)!.name} ${k.both ? "↔" : "→"} ${comps.get(k.to)!.name}${k.label ? `: ${markText(k.label)}` : ""}`,
         data: { points: laid.paths[i], label: k.label, labelBox: laid.labelBoxes[i], headBox: laid.headBoxes[i], heads, travel: state === "on" ? travel.get(k) : undefined, slot: slots.get(k), bubble: k === bubbleEdge && route?.bubble ? { content: route.bubble.content, ends: [k.from, k.to] } : undefined, async: k.async, removed: k.change === "removed", back, state, tipAt: hover && "edge" in hover && hover.edge === i ? hover.step : undefined, onHover: (on, step) => setHover(on ? { edge: i, step } : null) },
       }
@@ -2515,10 +2515,10 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [all, laid, dir, model, changed, hover, hlGiven, routeKey, setHover])
 
-  // 再生で手順が変わったら、いまの手順のラベルと、光っている線の両端の部品が枠の外にあるとき、枠の中へ送る。
-  // 縮めずに描いた大きな図では、手順が枠の横の外にあり、本文をスクロールしても見えないため。ラベルだけを入れると、線の行き先の部品が枠の外に切れたまま残る
+  // 再生で手順が変わったら、いまの手順のラベルと、光っている線の両端のコンポーネントが枠の外にあるとき、枠の中へ送る。
+  // 縮めずに描いた大きな図では、手順が枠の横の外にあり、本文をスクロールしても見えないため。ラベルだけを入れると、線の行き先のコンポーネントが枠の外に切れたまま残る
   // (手順図を大きく見るのは行き先まで読んで流れを追うため)。両端が離れていて今の倍率で枠に入らないときだけ、入るまで縮める
-  // (縦に組んだ図では、上の段の部品から下の段の部品への線が枠の高さを超える)。次の場面で元の倍率に入れば戻す。STEP_MIN_ZOOM より縮めると文字が読めないので、そこで止めて上端(左端)から入れる。
+  // (縦に組んだ図では、上の段のコンポーネントから下の段のコンポーネントへの線が枠の高さを超える)。次の場面で元の倍率に入れば戻す。STEP_MIN_ZOOM より縮めると文字が読めないので、そこで止めて上端(左端)から入れる。
   // 倍率はプログラムで変えるので、配置は選び直さない(onMoveStart は読み手の操作だけを見る)。枠の中にあれば動かさない(panned は上で作る)
   useEffect(() => {
     if (activeKey === undefined) panned.current = undefined
@@ -2549,7 +2549,7 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
     if (dx || dy || zoom !== now.zoom) void rf.setViewport({ zoom, x: v.x + dx, y: v.y + dy }, { duration: 300 })
   }, [scene, fitted, placed, activeKey, rf, height])
 
-  // 大きく見る画面で、キーボードで選んだ部品の名前などが枠の外なら、枠の中へ送る
+  // 大きく見る画面で、キーボードで選んだコンポーネントの名前などが枠の外なら、枠の中へ送る
   useFocusFollow(wrap, overlay !== null, (dx, dy) => {
     moved.current = true
     const v = rf.getViewport()
@@ -2567,7 +2567,7 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
       // 画像に写すときは、中身の範囲(余白込み)を等倍で全部入れ、凡例の分を下に足す(lib/capture)
       data-capture-box={laid ? `${laid.ext.x} ${laid.ext.y} ${laid.ext.w} ${laid.ext.h}` : undefined}
       data-capture-extra={thumb ? undefined : FRAME_EXTRA}
-      // キーボードで部品(とその中の札)を選んだら、指を置いたときと同じくその部品の線を強調する
+      // キーボードでコンポーネント(とその中の札)を選んだら、指を置いたときと同じくそのコンポーネントの線を強調する
       onFocus={(e) => {
         const id = (e.target as HTMLElement).closest<HTMLElement>(".react-flow__node-comp")?.dataset.id
         if (id) setHover({ node: id })
@@ -2615,8 +2615,8 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
         ariaLabelConfig={ARIA_LABELS}
         proOptions={{ hideAttribution: true }}
         // 線のラベルはゾーンより前に出す。入れ子のゾーンは React Flow が深さの分だけ z-index を上げるので、ラベルの層(z-index なし)が
-        // 深いゾーンの背景の下に入り、薄く見えていた。部品の吹き出し(指を置いた部品は 1001)よりは下にする
-        // 再生の吹き出しと手順の説明の吹き出し(viewport-portal)は、部品(指を置いた部品は 1001)より前に出す
+        // 深いゾーンの背景の下に入り、薄く見えていた。コンポーネントの吹き出し(指を置いたコンポーネントは 1001)よりは下にする
+        // 再生の吹き出しと手順の説明の吹き出し(viewport-portal)は、コンポーネント(指を置いたコンポーネントは 1001)より前に出す
         className={cn("[--xy-background-color:transparent] [&_[class*=edgelabel-renderer]]:z-500 [&_[class*=viewport-portal]]:absolute [&_[class*=viewport-portal]]:top-0 [&_[class*=viewport-portal]]:left-0 [&_[class*=viewport-portal]]:z-[1002]", !fitted && "invisible")}
       >
         {/* 縮図では、方眼は縮図の枠が縮めずに描く */}
@@ -2697,7 +2697,7 @@ function Legend({ spec, back, plain, reviews, inline = false }: { spec: Spec; ba
 }
 
 /**
- * 構成図。highlight の部品(ゾーンも可)を強調し、route を渡すと手順をたどる線に番号を振って光らせる
+ * 構成図。highlight のコンポーネント(ゾーンも可)を強調し、route を渡すと手順をたどる線に番号を振って光らせる
  */
 export function ArchCanvas({ highlight, route }: { highlight?: string[]; route?: Route }) {
   return (

@@ -204,7 +204,7 @@ export async function checkFigures({ browser, base, failures, until }, width, sh
       bad.push(...pairs([...s.querySelectorAll("[data-sankey-label]")], "サンキーのラベル"))
       // 読み上げの名前は、何の流れかを図の題(見出しの3列目)で言う
       const named = s.querySelector("svg[role=img]")?.getAttribute("aria-label") ?? ""
-      if (!/^(?!流れの量).+のサンキー図$/.test(named)) bad.push(`サンキーの読み上げの名前に図の題が入らない(${named})`)
+      if (!/^(?!流れの量).+のサンキー$/.test(named)) bad.push(`サンキーの読み上げの名前に図の題が入らない(${named})`)
       if (!s.closest("[data-block]")?.querySelector("table[data-value-table]")) bad.push("サンキーに、値を読み上げで届ける隠した表がない")
       // 帯は、つなぐ2つの節のほかの節の棒の裏を通らない(列を飛ばす帯が途中の節を経由したように読めないように)。
       // ラベルは帯に重ならない(交差する帯に潰されない)。帯の面の中かを、棒とラベルの中の格子の点で確かめる

@@ -50,12 +50,12 @@ const TONE_MARK: Partial<Record<keyof typeof TONE, { icon: LucideIcon; label: st
   warn: { icon: TriangleAlert, label: "注意" },
 }
 
-/** 数値のカードの最小の幅(rem)と、カードの間(gap-3) */
+/** 指標のカードの最小の幅(rem)と、カードの間(gap-3) */
 const STAT_MIN = 12
 const STAT_GAP = 0.75
 
 /**
- * 数値のカードを行に分けたときの、各行の枚数。幅に入る枚数(fit)で行の数を決め、カードを行に均等に割る(5枚で4枚入るなら 3+2)。
+ * 指標のカードを行に分けたときの、各行の枚数。幅に入る枚数(fit)で行の数を決め、カードを行に均等に割る(5枚で4枚入るなら 3+2)。
  * 1枚だけの行と2枚以上の行が混ざる割り方はしない(1枚だけ残った行は、ほかと別の扱いの数に見える)。避けられない狭い幅では1枚ずつ縦に積む
  */
 function statRows(n: number, fit: number): number[] {
@@ -113,7 +113,7 @@ export function Stats({ items }: { items: StatItem[] }) {
   )
 }
 
-/** 数値のカードの補足。悪い・注意の数は、頭に形の印(× か !)を数字と同じ色で付ける */
+/** 指標のカードの補足。悪い・注意の数は、頭に形の印(× か !)を数字と同じ色で付ける */
 function StatNote({ note, tone }: { note?: string; tone?: keyof typeof TONE }) {
   const mark = tone && TONE_MARK[tone]
   const Icon = mark?.icon
@@ -184,12 +184,12 @@ function units(md: string): string[] {
 const sideBody = "text-sm leading-relaxed [&>*:first-child]:mt-0 [&>*:last-child]:mb-0"
 const sideHead = "border-b border-line bg-soft px-4 py-2 text-xs font-semibold text-muted-foreground"
 
-/** 比較の片側の、行に並べる単位。文は units で項目・塊に分け、trace・chart などの囲みは1つの部品で1単位(中の空行で切らない) */
+/** 前後の比較の片側の、行に並べる単位。文は units で項目・塊に分け、trace・chart などの囲みは1つの部品で1単位(中の空行で切らない) */
 type Unit = string | DocBlock
 const sideUnits = (blocks: DocBlock[]): Unit[] => blocks.flatMap((b): Unit[] => (b.type === "md" ? units(b.text) : [b]))
 
 /**
- * 左右の比較(```compare 変更前 | 変更後)。変更前と変更後、案 A と案 B のように、同じ観点の2つを並べて違いを読ませる。
+ * 前後の比較(```compare 変更前 | 変更後)。変更前と変更後、案 A と案 B のように、同じ観点の2つを並べて違いを読ませる。
  * 左右の中身は文書と同じに読んだブロック(parts)で、trace・chart などの部品は block で描く(文書の部品と同じ描き方にする)。
  * 左右の項目の数が同じなら、項目ごとに同じ行に置き、行の高さをそろえる(長さの違う項目が並ぶと、どの左がどの右に当たるかを目で追えない)。
  * 数が違えば、対応が決められないので左右をそれぞれ上から積む。

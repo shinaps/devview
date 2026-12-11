@@ -152,7 +152,7 @@ async function layout(written: StateEdge[], aim: Aim, top: number): Promise<Laid
     layoutOptions: {
       "elk.algorithm": "layered",
       ...aimOptions(aim, Math.max(...names.map(nodeW)), sideGap),
-      // 遷移の線は曲線にする(構成図・ER 図の直交の線と違えている)。状態遷移図は2つの状態の間を行き来する線が多く、行きと帰りを
+      // 遷移の線は曲線にする(構成図・ER図の直交の線と違えている)。状態遷移図は2つの状態の間を行き来する線が多く、行きと帰りを
       // 両側へ曲げて離して描く(下の組の処理)。直交の線だと、行きと帰りが同じ段の間の縦と横の区間に重なって並び、どちらの向きの線か・
       // どのラベルがどの線か追えなくなる。曲線なら、行きと帰りが互いに膨らんで別の弧に見え、矢じりの向きも線の向きのまま読める
       "elk.edgeRouting": "SPLINES",
@@ -361,7 +361,7 @@ export function StateDiagram({ edges, corner }: { edges: StateEdge[]; corner?: R
     cost: (l) => wireCost(l.edges.map((e) => pathPoints(e.d))),
     points: (l) => new Map(l.nodes.map((n) => [n.id, { x: n.x + l.dx + n.w / 2, y: n.y + l.dy + n.h / 2 }])),
   })
-  // 指を置いた・選んだ状態。その状態に入る線と出る線を濃く太くし、ほかを薄くする(線の多い図で、どこから来てどこへ行けるかを追えるように。構成図・ER 図と同じ動き)
+  // 指を置いた・選んだ状態。その状態に入る線と出る線を濃く太くし、ほかを薄くする(線の多い図で、どこから来てどこへ行けるかを追えるように。構成図・ER図と同じ動き)
   const [on, setOn] = useState<string | null>(null)
   // キーボードで状態を選べるのは大きく見る画面だけ(本文の縮図は、押すと大きく見る画面を開く1つのボタンとして選ぶ)
   const thumb = useZoomFrameHeight() === null

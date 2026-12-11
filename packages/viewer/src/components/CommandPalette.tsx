@@ -35,13 +35,13 @@ function refName(model: Model, id: string): string | undefined {
   return ref ? (KIND[ref.kind].titled && ref.title ? `${ref.label} ${ref.title}` : ref.label) : undefined
 }
 
-/** 本文の文字をまとめる単位(段落・項目・表のセル・囲み)。カードは要素として引けるので、ここでは拾わない */
+/** 本文の文字をまとめる単位(段落・項目・表のセル・引用と注記・コード)。カードは要素として引けるので、ここでは拾わない */
 const BLOCK = "p, li, td, th, blockquote, figcaption, dt, dd, pre"
 /** 本文の候補を、出す数の上限 */
 const MAX_TEXT = 20
 
 /**
- * 本文の候補の所属: 節の見出し(その前にある最後の目次の見出し)、図の中の文字ならその要素の名前(ER 図のテーブルなど)、
+ * 本文の候補の所属: 節の見出し(その前にある最後の目次の見出し)、図の中の文字ならその要素の名前(ER図のテーブルなど)、
  * 表のセルなら行の1列目の文字。候補が「本文」とだけ並ぶと、同じ語を含む文のどれがどこの文か読み分けられない
  */
 function whereOf(el: HTMLElement, heads: HTMLElement[], name: (id: string) => string | undefined): string {
@@ -56,7 +56,7 @@ function whereOf(el: HTMLElement, heads: HTMLElement[], name: (id: string) => st
 
 /**
  * 文書に出ている地の文の、探せる単位ごとの文字。要素(isRef)の部品の中の文字は、要素の候補として引けるので拾わない。
- * 見るべき所(R-n)のカードのように、data-ref があっても要素ではないカードの文字は拾う(拾わないと、カードの中の文がどこからも引けない)
+ * レビューの注目点(R-n)のカードのように、data-ref があっても要素ではないカードの文字は拾う(拾わないと、カードの中の文がどこからも引けない)
  */
 function docTexts(name: (id: string) => string | undefined, isRef: (id: string) => boolean): { el: HTMLElement; text: string; where: string }[] {
   const out = new Map<HTMLElement, string>()
@@ -65,7 +65,7 @@ function docTexts(name: (id: string) => string | undefined, isRef: (id: string) 
   const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
   for (let n = walk.nextNode(); n; n = walk.nextNode()) {
     const p = n.parentElement
-    // 図の中の文字(状態遷移図の状態・きっかけ、線のラベル)も拾う。部品の箱は要素(data-ref)として上で引ける
+    // 図の中の文字(状態遷移図の状態・きっかけ、線のラベル)も拾う。コンポーネントの箱は要素(data-ref)として上で引ける
     if (!p || !n.textContent?.trim() || p.closest("[data-heading], button, nav, [aria-hidden='true']")) continue
     const owner = p.closest<HTMLElement>("[data-ref]")?.dataset.ref
     if (owner && isRef(owner)) continue
@@ -76,13 +76,13 @@ function docTexts(name: (id: string) => string | undefined, isRef: (id: string) 
   return [...out].map(([el, text]) => ({ el, text, where: whereOf(el, heads, name) }))
 }
 
-/** 検索に出す種類と並び(ゾーンは出さない)。部品は種類ごとのアイコンで出す */
+/** 検索に出す種類と並び(ゾーンは出さない)。コンポーネントは種類ごとのアイコンで出す */
 const KIND_ICON2 = { component: Workflow, story: Users, flow: Workflow, endpoint: Braces, table: Database, bucket: Database, decision: Lightbulb, impact: Zap, question: CircleHelp, view: Layers, ...DIAGRAM_ICON }
 
 /**
  * 部分一致で絞り込む(cmdk 既定のあいまい一致だと無関係な候補が残る)。
  * 並びは、名前(keywords の頭の2つ: 名前と ID、見出しの文字)がちょうど同じ > 名前に含む > 説明・本文に含む。
- * 「ビューア」で、名前がビューアの部品より、説明に「ビューア」と出てくるだけの部品が上に来ないように(cmdk は群れの並びも、いちばん高い候補で決める)
+ * 「ビューア」で、名前がビューアのコンポーネントより、説明に「ビューア」と出てくるだけのコンポーネントが上に来ないように(cmdk は群れの並びも、いちばん高い候補で決める)
  */
 const filter = (value: string, search: string, keywords?: string[]) => {
   const q = search.trim().toLowerCase()
@@ -112,7 +112,7 @@ function Hi({ text, q }: { text: string; q: string }) {
 }
 
 /**
- * 手順の文に当たったフローの候補を選んだとき、当たった手順を選んだ状態にして吹き出しを出し、光らせる(フローのカードに着くだけだと、
+ * 手順の文に当たった手順図の候補を選んだとき、当たった手順を選んだ状態にして吹き出しを出し、光らせる(手順図のカードに着くだけだと、
  * 文は吹き出しにしか出ないので、何も書かれていない図に着いたように見える)。本文の手順図は縮図なので、手順図の口(selectStep)が大きく見る画面を開いて、その手順を選ぶ。
  * フォーカスは大きく見る画面の再生の操作のバーの、その区切りのボタンへ移す。区切った続きの図ではその手順の図が今の図になる。
  * カードへ送り終えてから選ぶ(閉じたときに、本文のそのカードに戻るように)。
@@ -207,7 +207,7 @@ export function CommandPalette({ open, onOpenChange, returnTo }: { open: boolean
       }
     }
   }
-  // 名前ではなく手順の文に当たったフローなら、当たった手順の場面の番号(分岐の枝は、枝をまとめた場面)
+  // 名前ではなく手順の文に当たった手順図なら、当たった手順の場面の番号(分岐の枝は、枝をまとめた場面)
   const stepHit = (id: string): number | undefined => {
     const flow = model.flows.get(id)
     const ref = model.refs.get(id)
@@ -237,7 +237,7 @@ export function CommandPalette({ open, onOpenChange, returnTo }: { open: boolean
       }}
     >
       <Command loop filter={filter}>
-        <CommandInput value={q} onValueChange={setQ} aria-label="検索" placeholder="見出し・部品・API・本文の文字を検索" />
+        <CommandInput value={q} onValueChange={setQ} aria-label="検索" placeholder="見出し・コンポーネント・API・本文の文字を検索" />
         <CommandList>
           <CommandEmpty>見つかりません</CommandEmpty>
           {heads.length > 0 && (
@@ -301,9 +301,9 @@ export function CommandPalette({ open, onOpenChange, returnTo }: { open: boolean
             </CommandGroup>
           )}
           <CommandGroup heading="操作">
-            <CommandItem value="act:copy" keywords={["スペックのJSONをコピー", "copy json"]} onSelect={run}>
+            <CommandItem value="act:copy" keywords={["データのJSONをコピー", "copy json"]} onSelect={run}>
               <Copy strokeWidth={1.75} aria-hidden="true" />
-              <Hi text="スペックのJSONをコピー" q={q} />
+              <Hi text="データのJSONをコピー" q={q} />
             </CommandItem>
           </CommandGroup>
         </CommandList>

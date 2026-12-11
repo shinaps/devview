@@ -15,11 +15,11 @@ function embedded(): unknown | null {
   }
 }
 
-/** langs はパス → 言語 id。文法(grammars)は publish では全スペックで1回、serve ではスペックごとに届く */
+/** langs はパス → 言語 id。文法(grammars)は publish では全文書で1回、serve では文書ごとに届く */
 type Code = { file?: string; langs?: Record<string, string>; grammars?: LanguageRegistration[]; icons?: Record<string, string>; images?: Record<string, DocImage> }
 
 /**
- * スキーマ違反で読めないスペックの代わりに出す空のスペック。素のデータは既定値が埋まっておらず、描画のあちこちで落ちるので使わない。
+ * スキーマ違反で読めない文書の代わりに出す空のデータ。素のデータは既定値が埋まっておらず、描画のあちこちで落ちるので使わない。
  * 中身は空のまま、検証結果(トップバー)でどこが悪いかを見せる。
  */
 function unreadable(id: string): Spec {
@@ -28,7 +28,7 @@ function unreadable(id: string): Spec {
 
 function fromRaw(raw: unknown, source: Loaded["source"], extra?: Partial<Loaded>, code?: Code, given?: Validation): Loaded {
   registerGrammars(code?.langs, code?.grammars)
-  // 公式アイコンは、部品の絵を決める buildModel より前に入れる
+  // 公式アイコンは、コンポーネントの絵を決める buildModel より前に入れる
   registerCloudIcons(code?.icons)
   const validation = given ?? validate(raw)
   const rawId = (raw as { feature?: { id?: unknown } } | null)?.feature?.id
@@ -47,8 +47,8 @@ let embeddedAll: Loaded[] | undefined
 
 /** 読み込み順: 埋め込み(publish) → serve の API → 同梱サンプル */
 export async function loadSpec(wantId?: string): Promise<Loaded> {
-  // publish はスペックごとに、実装レビューが指すファイルの中身と一緒に埋め込む。複数あれば上のバーで切り替える。
-  // 埋め込みは変わらないので、解析と検証は最初の1回だけにする(切り替えのたびに全スペックを検証し直さない)
+  // publish は文書ごとに、実装レビューが指すファイルの中身と一緒に埋め込む。複数あれば上のバーで切り替える。
+  // 埋め込みは変わらないので、解析と検証は最初の1回だけにする(切り替えのたびに全文書を検証し直さない)
   if (!embeddedAll) {
     const data = embedded() as { specs?: ({ spec: unknown } & Code)[]; grammars?: LanguageRegistration[]; icons?: Record<string, string> } | null
     registerGrammars(undefined, data?.grammars)
@@ -67,7 +67,7 @@ export async function loadSpec(wantId?: string): Promise<Loaded> {
     const id = wantId && specs.some((s) => s.id === wantId) ? wantId : specs[0]?.id
     if (id) {
       const res = await fetch(`/api/specs/${encodeURIComponent(id)}`).then((r) => r.json())
-      // 読めないスペック(spec が null)でも serve の表示のまま検証結果を出す。サンプルに切り替えると自動更新も止まる
+      // 読めない文書(spec が null)でも serve の表示のまま検証結果を出す。サンプルに切り替えると自動更新も止まる
       return fromRaw(res.spec, "api", { specs, currentId: id }, res, res.spec ? undefined : res.validation)
     }
   } catch {

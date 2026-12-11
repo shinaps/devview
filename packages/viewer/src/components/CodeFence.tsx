@@ -137,7 +137,7 @@ export function CodeFence({ lang, text }: { lang: string; text: string }) {
   const whole = CONSOLE.has(l) ? cmds.map((c) => c.text).join("\n") : text
   const starts = new Map(cmds.map((c) => [c.from, c]))
   const lineNotice = notice?.line === undefined ? undefined : { at: starts.get(notice.line)?.to ?? notice.line, result: notice.result }
-  // 左右の比較(compare)の中のコードは、単独のコードや差分(既定は折り返さない)と違い、いつも折り返し、続きの行を元の字下げより深く下げる。
+  // 前後の比較(compare)の中のコードは、単独のコードや差分(既定は折り返さない)と違い、いつも折り返し、続きの行を元の字下げより深く下げる。
   // 片側は本文の半分の幅しかなく、横に送る表示では1画面に入る字が少なすぎて読めず、行末が切れても気づけない。
   // 折り返しを切り替えるボタンも置かない(半分の幅の見出しに置く場所がなく、置いても横に送る表示は読めないため)。枠の中の枠にならないよう、外枠と「コピー」の行を付けず、
   // コピーのボタンはコードの右上に、指を載せたとき(とキーボードで選んだとき)だけ出す

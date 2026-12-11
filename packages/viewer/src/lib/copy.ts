@@ -3,7 +3,7 @@ import { CHANGE_LABEL, CODE_PREFIX, codeText, impactFacts, KIND, REVIEW_LABEL, t
 
 /*
  * 右クリックのメニューでコピーする文。名前だけと、エディタのチャット(Claude Code など)にそのまま貼って話を始められる書き出しの2種類。
- * 書き出しには、貼った先のエージェントがスペックとコードを開き直さずに話を始められるだけの文脈(スペックのファイル、要素、状態、差分)を入れる。
+ * 書き出しには、貼った先のエージェントが文書とコードを開き直さずに話を始められるだけの文脈(文書のファイル、要素、状態、差分)を入れる。
  */
 
 /** chat: 会話の書き出し(名前だけのコピーと見分けてアイコンを変える) */
@@ -25,14 +25,14 @@ function fenced(c: CodeRef): string {
 
 function specName(model: Model): string {
   const f = model.spec.feature
-  return model.file ? `設計スペック ${model.file}(${f.title})` : `設計スペック「${f.title}」(${f.id})`
+  return model.file ? `文書 ${model.file}(${f.title})` : `文書「${f.title}」(${f.id})`
 }
 
 /** 書き出しの最後は空行にして、貼ったあとにそのまま質問や依頼を続けて書けるようにする */
 const opening = (head: string, lines: (string | false | undefined)[], blocks: string[] = []) =>
   [head, ...lines.filter(Boolean), ...(blocks.length ? ["", blocks.join("\n\n")] : []), "", ""].join("\n")
 
-/** 要素ID・実装レビューの見るべき所の ID・コードの場所のキーから、コピーできる文を作る。どれでもなければ undefined */
+/** 要素ID・実装レビューの注目点の ID・コードの場所のキーから、コピーできる文を作る。どれでもなければ undefined */
 export function copyTarget(model: Model, key: string): CopyTarget | undefined {
   if (key.startsWith(CODE_PREFIX)) {
     const c = model.code.get(key)
@@ -57,7 +57,7 @@ export function copyTarget(model: Model, key: string): CopyTarget | undefined {
           label: "会話の書き出しをコピー",
           chat: true,
           text: opening(
-            `${specName(model)}の実装レビューで見るべき所「${name}」について。`,
+            `${specName(model)}の実装レビューの注目点「${name}」について。`,
             [focus.why && `- なぜ見るか: ${focus.why}`, focus.ask && `- 決めてほしいこと: ${focus.ask}`, focus.targets.length > 0 && `- 関係する設計の要素: ${focus.targets.map((t) => model.refs.get(t)?.label ?? t).join(", ")}`],
             focus.code.map(fenced),
           ),
@@ -75,7 +75,7 @@ export function copyTarget(model: Model, key: string): CopyTarget | undefined {
   const ep = model.endpoints.get(key)
   const compName = (id: string) => model.components.get(id)?.name ?? id
   const items: CopyItem[] = [{ label: "名前をコピー", text: name }]
-  // 部品の id(api など)は名前と違い、スペックの JSON を直すときに使う
+  // コンポーネントの id(api など)は名前と違い、データの JSON を直すときに使う
   if (ref.kind === "component" && ref.id !== ref.label) items.push({ label: "ID をコピー", text: ref.id })
   items.push({
     label: "会話の書き出しをコピー",

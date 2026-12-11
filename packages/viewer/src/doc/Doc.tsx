@@ -23,7 +23,7 @@ import { ArchCanvas } from "./ArchCanvas"
 import { Compare, FileTree, Replies, Stats } from "./Blocks"
 import { StateDiagram } from "./States"
 import { ErDiagram } from "./Er"
-import { LineChart, Trace } from "./Charts"
+import { ChartBlock, chartLabel, Trace } from "./Charts"
 import { Timeline } from "./Timeline"
 import { Gantt } from "./Gantt"
 import { Journey } from "./Journey"
@@ -31,30 +31,31 @@ import { GitGraph } from "./GitGraph"
 import { Figure } from "./figures"
 import { ImpactCard } from "./Impacts"
 import { FocusCard, ReviewList, ReviewSummary } from "./Review"
-import { EndpointCard, EndpointGroup, FlowBlock, RouteGraph, routeGraph } from "./Flow"
+import { EndpointCard, EndpointGroup, RouteGraph, routeGraph } from "./Api"
+import { FlowBlock } from "./Flow"
 import { BoxDiagram } from "./BoxDiagrams"
 
 /**
- * 画面そのもの。エージェントが人に見せたいことを読む順に書いた Markdown を上から描き、間に部品(API・テーブル・影響・見るべき所・
- * ストーリーとフロー・構成図・差分・一覧・時系列・状態遷移・ファイルツリー・数値・左右の比較)を埋め込む。部品は詳しい中身を最初から全部出し、押して開く所は作らない(文書だけで全部わかるように)。
+ * 画面そのもの。エージェントが人に見せたいことを読む順に書いた Markdown を上から描き、間に部品(API・テーブル・影響・レビューの注目点・
+ * ストーリーと手順図・構成図・差分・一覧・タイムライン・状態遷移図・ファイルツリー・指標のカード・前後の比較)を埋め込む。部品は詳しい中身を最初から全部出し、押して開く所は作らない(文書だけで全部わかるように)。
  * 文は読みやすい幅で折り返し、部品は幅いっぱいに広げる。どちらも同じ左端から始める
  */
 /**
- * 同じ要素のカード(ストーリー・手順図・API・テーブル・影響・判断・未決事項・見るべき所)は、文書の中で最初に出た所にだけ描き、2回目からはそこへのチップにする。
+ * 同じ要素のカード(ストーリー・手順図・API・テーブル・影響・判断・未決事項・レビューの注目点)は、文書の中で最初に出た所にだけ描き、2回目からはそこへのチップにする。
  * 同じカードが2回出ると文書が長くなり、読み手は2回目で前と何が違うのかを探してしまう(書き手は一覧を置いたとき、前に置いた要素を外さなくてよい)。
  * 値は、そのブロックより前に描いたカードの ID。ストーリーを描いたら、その手順図も描いたことにする(次のストーリーが同じ手順図を持っても描き直さない)。
- * 構成図・ER 図・添付の図は、同じ要素を別の強調・別の時点で描く図なので数えない。大きく見る画面・添付の図のモーダルの中は文書の外なので空(全部描く)
+ * 構成図・ER図・添付の図は、同じ要素を別の強調・別の時点で描く図なので数えない。大きく見る画面・添付の図のモーダルの中は文書の外なので空(全部描く)
  */
 const NONE_DRAWN: ReadonlySet<string> = new Set()
 const DrawnBefore = createContext(NONE_DRAWN)
 const CARD_KINDS = new Set(["story", "flow", "endpoint", "table", "bucket", "impact", "decision", "question"])
-/** カードとして描く要素か(見るべき所は refs にない) */
+/** カードとして描く要素か(レビューの注目点は refs にない) */
 const isCard = (model: Model, id: string) => CARD_KINDS.has(model.refs.get(id)?.kind ?? "") || !!model.spec.review?.focus.some((f) => f.id === id)
 /** その要素のカードを描くと、一緒に描かれる要素(ストーリーはその手順図も) */
 const drawnWith = (model: Model, id: string) => (model.stories.has(id) ? [id, ...model.flowsOf(id).map((f) => f.id)] : [id])
 /**
  * 並べた ID を、前に描いたカード(チップにする)と、ここで描くものに分ける。並べた中で同じ要素を2回書いたときも、2回目はチップにする。
- * 構成図・ER 図にまとめる要素(カードでないもの)はいつも描く
+ * 構成図・ER図にまとめる要素(カードでないもの)はいつも描く
  */
 function splitDrawn(model: Model, before: ReadonlySet<string>, ids: string[]) {
   const seen = new Set(before)
@@ -80,12 +81,12 @@ function splitDrawn(model: Model, before: ReadonlySet<string>, ids: string[]) {
 function firstFigure(model: Model, ids: string[], beforeOf: Map<string, ReadonlySet<string>>) {
   return ids.findIndex((id) => FIGURES.has(model.refs.get(id)?.kind ?? "") && (!model.stories.has(id) || model.flowsOf(id).some((f) => !(beforeOf.get(id) ?? NONE_DRAWN).has(f.id))))
 }
-/** 並べた ID のうち、構成図・ER 図にまとめる要素を除いたもの(図は数えない。つながったテーブルは前にカードで描いていても ER 図に描く) */
+/** 並べた ID のうち、構成図・ER図にまとめる要素を除いたもの(図は数えない。つながったテーブルは前にカードで描いていても ER図に描く) */
 function cardIds(model: Model, ids: string[]) {
   const inFigure = new Set(embedGroups(model.spec, ids).flatMap((g) => (g.kind === "arch" || g.kind === "er" ? g.ids : [])))
   return ids.filter((id) => !inFigure.has(id))
 }
-/** 一覧のブロックが並べる要素(ListPart と同じ)。ストーリーに属するフローは、ストーリーと一緒に描くので外す */
+/** 一覧のブロックが並べる要素(ListPart と同じ)。ストーリーに属する手順図は、ストーリーと一緒に描くので外す */
 function listIds(model: Model, what: ListKind) {
   if (what === "review") return []
   const inStory = new Set(model.spec.stories.flatMap((st) => model.flowsOf(st.id).map((f) => f.id)))
@@ -99,29 +100,32 @@ type Plan = { before: ReadonlySet<string>; again: string[]; fresh: string[]; bef
 const planEmbed = (model: Model, before: ReadonlySet<string>, ids: string[]) => ({ before, ...splitDrawn(model, before, cardIds(model, ids)) })
 const planList = (model: Model, before: ReadonlySet<string>, what: ListKind) => ({ before, ...splitDrawn(model, before, listIds(model, what)) })
 /**
- * 文書全体の並べ方。ブロックを描く順(比較の左右・レビューへの対応の指摘と答えの中まで)にたどり、並べるブロックごとの Plan と、
- * 描く前提のブロック(前提は最初の置き場所にだけ出す)を決める。入れ子の中も数えないと、同じカードや前提が対応の中で2回描かれる
+ * 文書全体の並べ方。ブロックを描く順(比較の左右・レビューへの対応の指摘と答えの中まで)にたどり、並べるブロックごとの Plan を決める。
+ * 入れ子の中も数えないと、同じカードが対応の中で2回描かれる。
+ * 前提を描くブロックは、上の段の最初の ```devview assumptions だけ(schema の autoSections と同じく上の段しか見ない。
+ * 比較・対応の中の前提を数えると、終わりに足す前提の節と2回出たり、上の段の前提が入れ子の中の前提に負けて消えたりする)。
+ * planOf は Doc が作ったブロックの Plan を返す。Plan のないブロックは Doc の外で描いたもので、黙って空の並びにせず落とす
  */
-type DocPlan = { plans: Map<DocBlock, Plan>; assumptions?: DocBlock }
+type DocPlan = { planOf: (b: DocBlock) => Plan; assumptions?: DocBlock }
 function planDoc(model: Model, blocks: DocBlock[]): DocPlan {
   const plans = new Map<DocBlock, Plan>()
   let seen: ReadonlySet<string> = new Set()
-  let assumptions: DocBlock | undefined
   const walk = (b: DocBlock) => {
     if (b.type === "compare") b.parts.flat().forEach(walk)
     else if (b.type === "replies") b.items.forEach((x) => [...x.quote, ...x.parts].forEach(walk))
-    else if (b.type === "assumptions") assumptions ??= b
     else if (b.type === "embed" || b.type === "list") {
-      const plan = b.type === "embed" ? planEmbed(model, seen, b.ids) : planList(model, seen, b.what as ListKind)
+      const plan = b.type === "embed" ? planEmbed(model, seen, b.ids) : planList(model, seen, b.what)
       plans.set(b, plan)
       seen = plan.seen
     }
   }
   blocks.forEach(walk)
-  return { plans, assumptions }
+  return { planOf: (b) => plans.get(b) ?? noPlan(), assumptions: blocks.find((b) => b.type === "assumptions") }
 }
-const NO_PLAN: DocPlan = { plans: new Map() }
-const DocPlanCtx = createContext<DocPlan>(NO_PLAN)
+const noPlan = (): never => {
+  throw new Error("並べるブロックの Plan がありません(文書の外で描いた)")
+}
+const DocPlanCtx = createContext<DocPlan>({ planOf: noPlan })
 
 /** 前に描いたカードへのチップの行。カードの間と同じだけ下をあける */
 function DrawnChips({ ids }: { ids: string[] }) {
@@ -322,9 +326,13 @@ function Column({ children, folded, onFolded }: { children: ReactNode; folded: b
   // 目次を畳むかは、指を離しているときと同じく保存した幅で決める(settle)
   const nudge = (side: "left" | "right", key: string) => {
     const m = measure()
-    const now = (box.current?.getBoundingClientRect().width ?? (col ?? COL_DEFAULT) * REM) / REM
+    // 元にするのは選んだ幅(描いた幅ではない)。狭い画面で既定より狭く描かれている列で「広げる」を押したとき、
+    // 描いた幅 + STEP(既定より狭い)を保存すると、広い画面で開き直したときに狭い列になる。
+    // 枠の全幅で切るのは広げるときだけで、すでに全幅を超えている幅は狭めない(押して狭い値を保存しない)
+    const now = col ?? COL_DEFAULT
+    const full = m ? m.full / REM : Infinity
     const wider = (key === "ArrowRight") === (side === "right")
-    const next = Math.max(COL_MIN, Math.min(m ? m.full / REM : Infinity, now + (wider ? COL_STEP : -COL_STEP)))
+    const next = wider ? Math.max(now, Math.min(full, now + COL_STEP)) : Math.max(COL_MIN, Math.min(now, full) - COL_STEP)
     setCol(next)
     save(next)
   }
@@ -334,7 +342,8 @@ function Column({ children, folded, onFolded }: { children: ReactNode; folded: b
       tabIndex={0}
       aria-orientation="vertical"
       aria-label="本文の幅を変える(左右の矢印キーで幅、Enter かダブルクリックで元の幅)"
-      aria-valuenow={Math.round(col ?? COL_DEFAULT)}
+      // 読み上げる値は描いた幅(狭い枠では選んだ幅より狭く描かれ、aria-valuemax を超えないように)
+      aria-valuenow={Math.round(Math.min(col ?? COL_DEFAULT, maxCol ?? Infinity))}
       aria-valuemin={COL_MIN}
       aria-valuemax={maxCol}
       data-col-handle={side}
@@ -390,11 +399,11 @@ function Column({ children, folded, onFolded }: { children: ReactNode; folded: b
   )
 }
 
-/** 文書の中にその場で書いた構成図。データの部品とは別の1枚として描く(読めない中身は check が知らせ、ここでは描かない) */
+/** 文書の中にその場で書いた構成図。データの構成図とは別の1枚として描く(読めない中身は check が知らせ、ここでは描かない) */
 function InlineArch({ text, ids }: { text: string; ids: string[] }) {
   const { model } = useSpecData()
   const r = useMemo(() => parseInlineArch(text), [text])
-  // 部品に添付した図(attach)の題は文書のデータの views から引くので、その場の構成図にも渡す
+  // コンポーネントに添付した図(attach)の題は文書のデータの views から引くので、その場の構成図にも渡す
   const spec = useMemo(() => ("error" in r ? undefined : { ...r.spec, views: model.spec.views }), [r, model.spec.views])
   if (!spec) return null
   return (
@@ -411,7 +420,7 @@ function InlineArch({ text, ids }: { text: string; ids: string[] }) {
  * 入れ子の文の見出しは目次の項目ではない(outline は文書の一番上の段の見出しだけを数える)ので、目次の送り先の印を付けない
  */
 function Block({ block: b, headIds }: { block: DocBlock; headIds?: string[] }) {
-  const { plans, assumptions } = useContext(DocPlanCtx)
+  const { planOf, assumptions } = useContext(DocPlanCtx)
   const nested = (x: DocBlock) => <Block block={x} />
   switch (b.type) {
     case "md":
@@ -426,8 +435,8 @@ function Block({ block: b, headIds }: { block: DocBlock; headIds?: string[] }) {
       )
     case "chart":
       return (
-        <Part name="chart" label="グラフ" className="leading-normal">
-          <LineChart chart={b.chart} />
+        <Part name="chart" label={chartLabel(b.chart)} className="leading-normal">
+          <ChartBlock chart={b.chart} />
         </Part>
       )
     case "trace":
@@ -452,15 +461,15 @@ function Block({ block: b, headIds }: { block: DocBlock; headIds?: string[] }) {
       )
     case "code":
       return (
-        <Part name="code" label="コード">
+        <Part name="code" label="コードブロック">
           <CodeFence lang={b.lang} text={b.text} />
         </Part>
       )
     case "list":
-      return <ListPart what={b.what as ListKind} plan={plans.get(b) ?? NO_LIST} />
+      return <ListPart what={b.what} plan={planOf(b)} />
     case "timeline":
       return (
-        <Part name="timeline" label="時系列">
+        <Part name="timeline" label="タイムライン">
           <Timeline items={b.items} />
         </Part>
       )
@@ -490,13 +499,13 @@ function Block({ block: b, headIds }: { block: DocBlock; headIds?: string[] }) {
       )
     case "stats":
       return (
-        <Part name="stats" label="数値" className="leading-normal">
+        <Part name="stats" label="指標のカード" className="leading-normal">
           <Stats items={b.items} />
         </Part>
       )
     case "compare":
       return (
-        <Part name="compare" label="比較" className="@container/compare">
+        <Part name="compare" label="前後の比較" className="@container/compare">
           <Compare heads={b.heads} parts={b.parts} block={nested} />
         </Part>
       )
@@ -527,7 +536,7 @@ function Block({ block: b, headIds }: { block: DocBlock; headIds?: string[] }) {
         </Part>
       )
     case "embed":
-      return <Embeds ids={b.ids} plan={plans.get(b) ?? NO_LIST} />
+      return <Embeds ids={b.ids} plan={planOf(b)} />
     case "assumptions":
       // 前提は最初の置き場所にだけ出す(2つ目からは同じ前提が重なるだけ。check が知らせる)
       return b === assumptions ? <Assumptions /> : null
@@ -549,14 +558,11 @@ function EmbedGroup({ ids, beforeOf, before }: { ids: string[]; beforeOf: Map<st
   )
 }
 
-/** 並べ方の決まっていないブロック(文書の外で描くときは使わない。Doc はすべての並べるブロックの Plan を作る) */
-const NO_LIST: Plan = { before: NONE_DRAWN, again: [], fresh: [], beforeOf: new Map() }
-
-/** 並べた ID を、種類ごとの部品にして出す(部品・ゾーンは構成図、つながったテーブルは ER 図、ほかはカード) */
+/** 並べた ID を、種類ごとの部品にして出す(コンポーネント・ゾーンは構成図、つながったテーブルは ER図、ほかはカード) */
 function Embeds({ ids, plan }: { ids: string[]; plan: Plan }) {
   const { model } = useSpecData()
   const { before, again, fresh, beforeOf } = plan
-  // 図(構成図・ER 図)は並べた全部でまとめ、カードは描くもの(fresh)だけを残す
+  // 図(構成図・ER図)は並べた全部でまとめ、カードは描くもの(fresh)だけを残す
   const drawn = new Set(fresh)
   const groups = embedGroups(model.spec, ids)
     .map((g) => (g.kind === "arch" || g.kind === "er" ? g : { ...g, ids: [...new Set(g.ids.filter((id) => drawn.has(id)))] }))
@@ -616,8 +622,8 @@ function Embed({ id }: { id: string }) {
 
 /**
  * 段階に添付した図(view)の中身。モーダルと、```devview V-1 で文書に置いたときに描く。
- * ID の並びなら文書に置いたときと同じ部品で、スナップショットならその時点のテーブル(ER 図)と構成(構成図)を、データとは別の1枚として描く。
- * テーブルは change・before をそのまま渡すので、変更前後の色は文書の ER 図と同じになる
+ * ID の並びなら文書に置いたときと同じ部品で、スナップショットならその時点のテーブル(ER図)と構成(構成図)を、データとは別の1枚として描く。
+ * テーブルは change・before をそのまま渡すので、変更前後の色は文書の ER図と同じになる
  */
 function ViewBody({ view }: { view: View }) {
   const { model } = useSpecData()
@@ -628,7 +634,7 @@ function ViewBody({ view }: { view: View }) {
     if (view.ids) return undefined
     const comps = view.components ?? []
     const own = new Set(comps.map((c) => c.id))
-    // ストアの名前とアイコンは、この図の部品になければデータの部品から引く
+    // ストアの名前とアイコンは、この図のコンポーネントになければデータのコンポーネントから引く
     const components = [...comps, ...s.components.filter((c) => !own.has(c.id) && tables.some((t) => t.store === c.id))]
     const zoneIds = new Set(view.zones?.map((z) => z.id))
     const zones = [...(view.zones ?? []), ...s.zones.filter((z) => !zoneIds.has(z.id) && comps.some((c) => c.zone === z.id))]
@@ -690,8 +696,8 @@ function DecisionCard({ id }: { id: string }) {
 
 /**
  * 未決事項。決めてほしいこと・誰がいつまでに決めるか・推す案とその理由・案(数で比べるなら表)・対象。
- * 推す案は、問いのすぐ下の1文「案n を推す。理由」だけで示す。案の名前を太くしたり「推す案」の字を添えたりしない
- * (同じ1つの事実を3か所で言うと、案の一覧がカードでいちばん強い所になり、問いより先に目に入る。
+ * 推す案は、未決事項の文のすぐ下の1文「案n を推す。理由」だけで示す。案の名前を太くしたり「推す案」の字を添えたりしない
+ * (同じ1つの事実を3か所で言うと、案の一覧がカードでいちばん強い所になり、未決事項の文より先に目に入る。
  * 案の比較の表では、太字は「その列でいちばん良い値」の意味だけにする)。案の名前は1文の中で繰り返さない
  */
 function QuestionCard({ id }: { id: string }) {
@@ -710,7 +716,7 @@ function QuestionCard({ id }: { id: string }) {
         <Prose text={q.text} />
       </ItemHead>
       <div className={cn(itemBody, "grid gap-3")}>
-        {/* 誰が・いつまでに決めるかは、問いのすぐ下に字で出す(本文に散らすと、頼まれた人が自分の番だと気づけない。小さなアイコンでは何の値か読み取りにくい) */}
+        {/* 誰が・いつまでに決めるかは、未決事項の文のすぐ下に字で出す(本文に散らすと、頼まれた人が自分の番だと気づけない。小さなアイコンでは何の値か読み取りにくい) */}
         {(q.owner || q.due) && (
           <p className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
             {q.owner && (
@@ -762,7 +768,7 @@ function OptionNo({ n }: { n: number }) {
   return <span className="font-mono text-fine text-faint">案{n}</span>
 }
 
-/** 案の名前。推す案かどうかで見た目を変えない(推す案は問いの下の1文で言う) */
+/** 案の名前。推す案かどうかで見た目を変えない(推す案は未決事項の文の下の1文で言う) */
 function OptionName({ children }: { children: string }) {
   // 案の名前は語の切れ目で折る(1文字ずつ折れる日本語は「オンデマンドのま/ま」のように語の途中で切れる)
   return (
@@ -811,7 +817,7 @@ function ProsCons({ pros, cons }: { pros?: string; cons?: string }) {
 function OptionTable({ q, metrics }: { q: Question; metrics: Question["metrics"] }) {
   const cols = metrics.map((m) => {
     const nums = q.options.map((o) => o.values?.[m.name]).filter((v): v is number => v !== undefined)
-    // 向きを書かなければ小さいほど良い(部品の量と同じ。月額・工数・遅延など、比べる数の多くがそうなので)
+    // 向きを書かなければ小さいほど良い(コンポーネントの量と同じ。月額・工数・遅延など、比べる数の多くがそうなので)
     const best = new Set(nums).size > 1 ? ((m.better ?? "lower") === "lower" ? Math.min(...nums) : Math.max(...nums)) : undefined
     return { best }
   })
@@ -909,14 +915,14 @@ function StoryHead({ st }: { st: Story }) {
 }
 
 /**
- * ストーリーとフローは文書では1つの部品にする。上に誰が・何をしたいか・なぜと受け入れ条件、下に手順図。
- * ストーリーの ID ならそのフローをすべて、フローの ID ならそのフローだけを描く。どのストーリーにも属さないフローは図だけ
+ * ストーリーと手順図は文書では1つの部品にする。上に誰が・何をしたいか・なぜと受け入れ条件、下に手順図。
+ * ストーリーの ID ならその手順図をすべて、手順図の ID ならその手順図だけを描く。どのストーリーにも属さない手順図は、ストーリーの見出しなしで図だけ
  */
 function StoryFlow({ id }: { id: string }) {
   const { model } = useSpecData()
   const before = useContext(DrawnBefore)
   const flow = model.flows.get(id)
-  // フローの ID なら、書き手が置きたいのはその手順図だけ(ストーリーの見出しは付けない)
+  // 手順図の ID なら、書き手が置きたいのはその手順図だけ(ストーリーの見出しは付けない)
   const st = flow ? undefined : model.stories.get(id)
   const flows = flow ? [flow] : st ? model.flowsOf(st.id) : []
   // 前に描いた手順図は描き直さず、そこへのチップにする(DrawnBefore)
@@ -950,7 +956,7 @@ function StoryFlow({ id }: { id: string }) {
 
 /**
  * 一覧(```devview <種類>)。その種類の要素を、文書に埋め込んだときと同じ詳しい部品で全部並べる。実装レビューは結果の一覧。
- * ストーリーは手順図ごと出す(どのストーリーにも属さないフローは単独で)
+ * ストーリーは手順図ごと出す(どのストーリーにも属さない手順図は単独で)
  */
 function ListBlock({ what, ids, beforeOf, at }: { what: ListKind; ids: string[]; beforeOf: Map<string, ReadonlySet<string>>; at: number }) {
   const { model } = useSpecData()
@@ -961,7 +967,7 @@ function ListBlock({ what, ids, beforeOf, at }: { what: ListKind; ids: string[];
       <div>
         {shared && (
           <p data-shared-access className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-1.5">
-            <span className="text-xs text-muted-foreground">どのテーブルも読み書きする部品</span>
+            <span className="text-xs text-muted-foreground">どのテーブルも読み書きするコンポーネント</span>
             {shared.map((a) => (
               <RefChip key={a} id={a} />
             ))}
@@ -978,7 +984,7 @@ function ListBlock({ what, ids, beforeOf, at }: { what: ListKind; ids: string[];
   )
 }
 
-/** 一覧の部品。並べる要素(ids)が図(ストーリー・フローなど)だけなら、図の操作のボタンを付ける(Part の items) */
+/** 一覧の部品。並べる要素(ids)が図(ストーリー・手順図など)だけなら、図の操作のボタンを付ける(Part の items) */
 function ListPart({ what, plan }: { what: ListKind; plan: Plan }) {
   const { model } = useSpecData()
   // 前に描いた要素はチップにして、残りを一覧の部品にする(planDoc)
@@ -998,7 +1004,7 @@ function ListPart({ what, plan }: { what: ListKind; plan: Plan }) {
 
 /**
  * 図の操作のボタン(画像をコピー・画像で保存・大きく見る)を付ける部品。図と言えるもの(配置を持つ図とグラフ)だけにする。
- * コード・差分・表・囲み・チェックリスト・API やイベントのカード・文章の部品・数値のカードには付けない(画像や大きく見る画面にしても、本文と同じものが並ぶだけ)。
+ * コードブロック・差分・表・注記・チェックリスト・API やイベントのカード・文章の部品・指標のカードには付けない(画像や大きく見る画面にしても、本文と同じものが並ぶだけ)。
  * スクリーンショットは押すと大きく見る画面で開くので、ボタンは付けない。
  * 部品の名前(Part の name)と、並べた要素(embed・一覧)の要素の種類を、この1つの一覧で決める
  */
@@ -1007,7 +1013,7 @@ const FIGURES = new Set([
   "arch", "er", "states", "trace", "gantt", "journey", "gitgraph", "timeline",
   // グラフ
   "chart", "pie", "sankey", "quadrant",
-  // 並べた要素(embed)のうち図になるもの: ストーリー・手順図・クラス図・添付の図・構成図の部品
+  // 並べた要素(embed)のうち図になるもの: ストーリー・手順図・クラス図・添付の図・構成図のコンポーネント
   "story", "flow", "model", "view", "component", "zone",
 ])
 
@@ -1050,8 +1056,8 @@ function Part({ name, label, id, items, className, children }: { name: string; l
 }
 
 /**
- * 並べた要素の題を「・」でつなぐ。部品・ゾーン・API は名前、ほかは題(なければ ID)。どれも ID のままなら題なし。
- * short はボタンの読み上げの名前用: 文のように長い題(未決事項の問いなど)は ID にする。「…を大きく見る」「…の画像をコピー」の前に問いの文が丸ごと読まれると、
+ * 並べた要素の題を「・」でつなぐ。コンポーネント・ゾーン・API は名前、ほかは題(なければ ID)。どれも ID のままなら題なし。
+ * short はボタンの読み上げの名前用: 文のように長い題(未決事項の文など)は ID にする。「…を大きく見る」「…の画像をコピー」の前に未決事項の文が丸ごと読まれると、
  * どのボタンかを聞き取るまでが長すぎる(ID はカードに書いてあるので、画面と読み上げが対応する)
  */
 function partTitle(refs: ReturnType<typeof useSpecData>["model"]["refs"], id: string, short = false): string | undefined {

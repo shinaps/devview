@@ -47,7 +47,7 @@ const KIND_ICON: Record<ComponentKind, LucideIcon> = {
 
 /* ---------- ページの骨組み ---------- */
 
-/** 部品の枠(図・表・一覧・数値のカードなど)。角の丸み・細い枠線・枠の地を、どの部品でも同じにする */
+/** 部品の枠(図・表・一覧・指標のカードなど)。角の丸み・細い枠線・枠の地を、どの部品でも同じにする */
 export const panelClass = "rounded-xl border border-line bg-panel"
 
 /** 枠付きのリスト。子(行)の間に罫線を引く。 */
@@ -113,8 +113,8 @@ export function RowId({ tone, className, children, ...props }: { tone?: Tone; cl
  * ID は折らない(「Q-99」が「Q-」と「99」に割れると、本文から指す名前が読めない)。本文は itemBody で題の頭にそろえる。
  *
  * 4つのカードでは、1つの事実を1か所・1つの印で言う(強調を足して伝えると、同じことを何度も言ってガチャガチャする):
- * - 推す案 = 問いの下の1文「案n を推す。」だけ(案の名前の太さや「推す案」の字で重ねない)
- * - 読み手に決めてほしいこと = オレンジの ID(tone="warn")と、問い・ask の文だけ(カードの中に「決めてほしいこと」の字を置かない)
+ * - 推す案 = 未決事項の文の下の1文「案n を推す。」だけ(案の名前の太さや「推す案」の字で重ねない)
+ * - 読み手に決めてほしいこと = オレンジの ID(tone="warn")と、未決事項の文・ask の文だけ(カードの中に「決めてほしいこと」の字を置かない)
  * - 元に戻せない = 見出しの右の赤い字だけ(本文の文で繰り返さない)
  * - 太字 = 題と、案の比較の各列でいちばん良い値と、上の赤い字だけ
  * 文の重さは2段: 主文は base の墨、補足は sm の muted。判断の why は選んだ理由そのものなので主文、
@@ -377,7 +377,7 @@ export function StatesMark({ column, className }: { column: string; className?: 
   )
 }
 
-/** 時系列の行の段階(検知・判断・対処・復旧など、書き手が付ける任意の札)。時刻とは別の印にし、出来事の文の頭に置く */
+/** タイムラインの行の段階(検知・判断・対処・復旧など、書き手が付ける任意の札)。時刻とは別の印にし、出来事の文の頭に置く */
 export function PhaseTag({ phase }: { phase: string }) {
   return (
     <Badge data-phase variant="outline" className="mr-2 align-[0.1em] font-medium">
@@ -400,7 +400,7 @@ export function TaskPill({ status }: { status: TaskStatus }) {
 
 const STATUS_ICON = { down: OctagonX, degraded: TriangleAlert } as const
 
-/** 障害の振り返りでの部品の状態(障害・劣化)の札。新規・変更・削除のピルとは別の印にする */
+/** 障害の振り返りでのコンポーネントの状態(障害・劣化)の札。新規・変更・削除のピルとは別の印にする */
 export function StatusPill({ status, className }: { status: ComponentStatus; className?: string }) {
   const Icon = STATUS_ICON[status]
   return (
@@ -607,7 +607,7 @@ function splitDiff(diff: string, path: string): DiffRow[] {
  */
 /** 削除した物・前の名前の取り消し線。どの部品でも同じ線にする(線の色で削除だと分かるように) */
 export const STRUCK = "line-through decoration-err/70"
-/** 新規・変更・削除した箱(構成図の部品・ER 図のテーブル)の縁。図が違っても同じ区分は同じ縁にする(見比べたとき、色の違いが別の意味に読めるため) */
+/** 新規・変更・削除した箱(構成図のコンポーネント・ER図のテーブル)の縁。図が違っても同じ区分は同じ縁にする(見比べたとき、色の違いが別の意味に読めるため) */
 export const CHANGE_BORDER: Record<ChangeKind, string> = {
   new: "border-[color-mix(in_srgb,var(--color-new)_45%,var(--color-line-2))]",
   modified: "border-[color-mix(in_srgb,var(--color-mod)_50%,var(--color-line-2))]",
@@ -616,7 +616,7 @@ export const CHANGE_BORDER: Record<ChangeKind, string> = {
 
 export const HAS_TIP = "underline decoration-dotted decoration-faint decoration-2 underline-offset-[5px] cursor-help"
 
-/** 差分の行の地。`~` は両側にある変更の行(ER 図の列・クラス図の属性)で、削除・追加と見分けられるよう橙にする */
+/** 差分の行の地。`~` は両側にある変更の行(ER図の列・クラス図の属性)で、削除・追加と見分けられるよう橙にする */
 export const DIFF_BG = { "-": "bg-err/10", "+": "bg-new/10", "~": "bg-mod/10", " ": "" }
 /** 留めた行番号の地。下のコードが透けないよう、地の色に差分の色を重ねた不透明な色にする */
 const DIFF_GUTTER = { "-": "bg-[color-mix(in_srgb,var(--color-err)_10%,var(--color-panel))]", "+": "bg-[color-mix(in_srgb,var(--color-new)_10%,var(--color-panel))]", " ": "bg-panel" }
@@ -964,7 +964,7 @@ const kindIconVariants = cva("grid flex-none place-items-center border border-ki
 })
 
 /**
- * 部品の種類を示す色付きアイコン。icon(部品に書いた画像。CLI が data URL にして埋め込む)があれば、その画像を同じ大きさで出す
+ * コンポーネントの種類を示す色付きアイコン。icon(コンポーネントに書いた画像。CLI が data URL にして埋め込む)があれば、その画像を同じ大きさで出す
  * (クラウドの公式アイコンなどは、それ自体に色と形があるので、種類の色の枠に入れない)
  */
 export function KindIcon({ kind, icon, size, className }: { kind: ComponentKind; icon?: string; className?: string } & VariantProps<typeof kindIconVariants>) {
@@ -1002,7 +1002,7 @@ export function Bubble({ target, avoid = {}, zoom, live, tone = "scene", childre
     return () => ro.disconnect()
   }, [])
   // 場面の説明は手順の番号の分だけ離す
-  // 接する所に置く吹き出し(部品の説明)は、尾の先が箱から数 px の所に来るよう少し詰める
+  // 接する所に置く吹き出し(コンポーネントの説明)は、尾の先が箱から数 px の所に来るよう少し詰める
   const gap = (tone === "scene" ? 20 : avoid.near ? 8 : 10) / zoom
   const p = size ? placeBubble({ w: size.w / zoom, h: size.h / zoom }, target, gap, avoid, last) : null
   if (p && p.key !== last) setLast(p.key)
@@ -1040,7 +1040,7 @@ export function Bubble({ target, avoid = {}, zoom, live, tone = "scene", childre
 
 const TAIL = { top: "-bottom-[5.5px] border-r border-b", bottom: "-top-[5.5px] border-t border-l", left: "-right-[5.5px] border-t border-r", right: "-left-[5.5px] border-b border-l" }
 
-/** クラウドの名前の札(部品の service・ゾーンの provider)。どのクラウドも同じ見た目にし、特定のクラウドの色を使わない */
+/** クラウドの名前の札(コンポーネントの service・ゾーンの provider)。どのクラウドも同じ見た目にし、特定のクラウドの色を使わない */
 export function ProviderTag({ provider, className }: { provider: Provider; className?: string }) {
   return (
     <span data-provider={provider} className={cn("inline-flex h-5 items-center rounded-sm border border-line-2 bg-raised px-1.5 text-fine leading-none font-semibold whitespace-nowrap text-muted-foreground", className)}>
@@ -1049,7 +1049,7 @@ export function ProviderTag({ provider, className }: { provider: Provider; class
   )
 }
 
-/** 部品の種類のアイコンと名前(文中の小さな表示)。部品がなければ ID のまま */
+/** コンポーネントの種類のアイコンと名前(文中の小さな表示)。コンポーネントがなければ ID のまま */
 export function CompName({ model, id }: { model: Model; id: string }) {
   const c = model.components.get(id)
   return (
@@ -1066,8 +1066,8 @@ function InkIcon({ src, className }: { src: string; className?: string }) {
 }
 
 /**
- * 枠のない種類アイコン(行やチップの中で使う)。部品に画像のアイコン(service の公式アイコンなど)があればそれを出す
- * (図の箱は公式アイコンなのにチップだけ種類のアイコンだと、同じ部品に見えない)。
+ * 枠のない種類アイコン(行やチップの中で使う)。コンポーネントに画像のアイコン(service の公式アイコンなど)があればそれを出す
+ * (図の箱は公式アイコンなのにチップだけ種類のアイコンだと、同じコンポーネントに見えない)。
  * 画像も svg に入れて、種類のアイコンと同じ大きさの決まり(置かれた所の svg の大きさ)に従わせる
  */
 export function KindGlyph({ kind, icon, className }: { kind: ComponentKind; icon?: string; className?: string }) {
@@ -1109,8 +1109,8 @@ const chipClass = "inline-flex min-h-6 max-w-full items-center gap-1.5 rounded-m
 const chipButtonClass = "h-auto min-h-6 max-w-full justify-start gap-1.5 py-0.5 text-left font-normal whitespace-normal text-foreground"
 
 /**
- * 参照のアイコン。部品は種類のアイコン、テーブル・バケット・列は置き場所の部品の種類のアイコン(BigQuery なら倉庫の形)、
- * 置き場所が部品にないときはデータベース・箱のアイコン、ゾーンは囲みのアイコン。ほかの種類(判断・API など)は出さない
+ * 参照のアイコン。コンポーネントは種類のアイコン、テーブル・バケット・列は置き場所のコンポーネントの種類のアイコン(BigQuery なら倉庫の形)、
+ * 置き場所がコンポーネントにないときはデータベース・箱のアイコン、ゾーンは囲みのアイコン。ほかの種類(判断・API など)は出さない
  */
 function RefIcon({ model, id, className }: { model: Model; id: string; className?: string }) {
   const ref = model.refs.get(id)
@@ -1167,7 +1167,7 @@ export const inlineChipClass =
   "inline-flex cursor-pointer items-baseline rounded-sm border border-line bg-soft px-[0.3em] align-baseline font-mono text-fine leading-[1.3] whitespace-nowrap text-muted-foreground hover:border-line-2 hover:text-ink"
 
 /**
- * 文の中のチップの中身。部品・ゾーン・テーブル・列など名前で呼ぶ要素は、アイコンと表示名(部品の ID ではなく名前)で出す。
+ * 文の中のチップの中身。コンポーネント・ゾーン・テーブル・列など名前で呼ぶ要素は、アイコンと表示名(コンポーネントの ID ではなく名前)で出す。
  * 判断・影響など題を持つ要素(D-1 など)と API(E-1 など)は、文の途中で長い題やパスを出すと文が読めなくなるので ID だけ(中身はホバーで出す)
  */
 export const inlineIdOnly = (ref: { kind: keyof typeof KIND } | undefined) => !!ref && (!!KIND[ref.kind].titled || ref.kind === "endpoint")
@@ -1185,7 +1185,7 @@ export function inlineChipWidth(model: Model, id: string) {
 function InlineRefContent({ model, id }: { model: Model; id: string }) {
   const ref = model.refs.get(id)
   if (inlineIdOnly(ref)) return id
-  // 部品・ゾーンの名前はふつうの文字、テーブル・列は識別子なので等幅のまま
+  // コンポーネント・ゾーンの名前はふつうの文字、テーブル・列は識別子なので等幅のまま
   const named = ref?.kind === "component" || ref?.kind === "zone"
   return (
     <>
@@ -1196,7 +1196,7 @@ function InlineRefContent({ model, id }: { model: Model; id: string }) {
 }
 
 /**
- * IDで別の要素へ移動するチップ。ストーリーやフローはタイトルも出す。
+ * IDで別の要素へ移動するチップ。ストーリーや手順図はタイトルも出す。
  * 参照先がなければ警告色で出す。inline は文や表の中に置く細い版(inlineChipClass)
  */
 /** wrap: 表のセルの中。図のチップは題を出すので、列の幅に合わせてチップの中で折り返す(折らないと隣の列にはみ出して重なる) */
@@ -1205,7 +1205,7 @@ export function RefChip({ id, inline, wrap }: { id: string; inline?: boolean; wr
   const { go } = useUI()
   const ref = model.refs.get(id)
   const table = columnTable(model, id)
-  // 図(view)のチップは、その図へ移るのではなく全画面のモーダルで開く(図は文書に置かず、段階に添付して見せるもののため)。表の行・時系列の行に段階の図を添えるのにも使う
+  // 図(view)のチップは、その図へ移るのではなく全画面のモーダルで開く(図は文書に置かず、段階に添付して見せるもののため)。表の行・タイムラインの行に段階の図を添えるのにも使う
   if (ref?.kind === "view")
     return (
       <button

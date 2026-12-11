@@ -11,9 +11,9 @@ export type RefKind = ElementKind
  */
 export const KIND: Record<RefKind, { label: string; titled?: boolean }> = {
   zone: { label: "ゾーン" },
-  component: { label: "部品" },
+  component: { label: "コンポーネント" },
   story: { label: "ストーリー", titled: true },
-  flow: { label: "フロー", titled: true },
+  flow: { label: "手順図", titled: true },
   endpoint: { label: "API" },
   table: { label: "テーブル" },
   bucket: { label: "バケット" },
@@ -21,7 +21,7 @@ export const KIND: Record<RefKind, { label: string; titled?: boolean }> = {
   impact: { label: "影響", titled: true },
   question: { label: "未決事項", titled: true },
   model: { label: "クラス図", titled: true },
-  view: { label: "図", titled: true },
+  view: { label: "段階の図", titled: true },
 }
 
 interface Ref {
@@ -52,7 +52,7 @@ export interface Model {
   zones: Map<string, Spec["zones"][number]>
   /** IDから元の要素(更新の差分検出・置き換え先の参照用) */
   raw: Map<string, { replacedBy?: string }>
-  /** ストーリーとフローの所属(refs で指したものと、ステップの帯で示したもの) */
+  /** ストーリーと手順図の所属(refs で指したものと、手順の帯で示したもの) */
   flowsOf: (storyId: string) => Flow[]
   /** ある要素を参照している要素のID */
   backlinks: Map<string, Set<string>>
@@ -61,7 +61,7 @@ export interface Model {
   review: Map<string, ReviewItem>
   /** 実装レビューが指すコードの場所(codeKey で引く)。右クリックのコピーで使う */
   code: Map<string, CodeRef>
-  /** スペックのファイル(リポジトリのルートからの相対パス)。コピーする文で、どのスペックの話かを示す */
+  /** 文書のファイル(リポジトリのルートからの相対パス)。コピーする文で、どの文書の話かを示す */
   file?: string
   /** 文書の画像(文書に書いたパス → CLI が埋め込んだ data URI と本文の大きさ)。ここにない画像は描かない(外のファイルを読まない) */
   images: Record<string, DocImage>
@@ -122,10 +122,10 @@ const add = (m: Map<string, Set<string>>, k: string, v: string) => {
 const byId = <T extends { id: string }>(xs: T[]) => new Map(xs.map((x) => [x.id, x]))
 
 export function buildModel(given: Spec, file?: string, images: Record<string, DocImage> = {}): Model {
-  // サービス(service)を書いて技術(tech)を書かなかった部品は、サービス名を技術として出す。
-  // アイコンは、部品に書いた icon がなければ service の公式アイコン(利用者が取得してあるとき)
-  // 同じ形の部品の数(count)は名前の後ろに「×N」と添え、図・チップ・カードのどこでも1つの箱が N 個を表すと読めるようにする。
-  // 名前に入れた count は外す: 手順図や部分の図は、組み立てたスペック(model.spec)の一部をもう一度 buildModel に通すので、残すと「×12 ×12」と2回付く
+  // サービス(service)を書いて技術(tech)を書かなかったコンポーネントは、サービス名を技術として出す。
+  // アイコンは、コンポーネントに書いた icon がなければ service の公式アイコン(利用者が取得してあるとき)
+  // 同じ形のコンポーネントの数(count)は名前の後ろに「×N」と添え、図・チップ・カードのどこでも1つの箱が N 個を表すと読めるようにする。
+  // 名前に入れた count は外す: 手順図や部分の図は、組み立てたデータ(model.spec)の一部をもう一度 buildModel に通すので、残すと「×12 ×12」と2回付く
   const spec = { ...given, components: given.components.map((c) => ({ ...c, icon: compIcon(c), ...(c.count ? { name: `${c.name} ×${c.count}`, count: undefined } : {}), ...(!c.tech && c.service && SERVICES[c.service] ? { tech: SERVICES[c.service].name } : {}) })) }
   const raw = new Map<string, { replacedBy?: string }>()
   const all = elements(spec)

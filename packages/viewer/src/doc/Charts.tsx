@@ -124,13 +124,16 @@ function groupSeries(chart: Chart, count: number) {
 type Box = { x: number; y: number; w: number; h: number }
 const overlaps = (a: Box, b: Box) => a.x < b.x + b.w + 2 && b.x < a.x + a.w + 2 && a.y < b.y + b.h + 2 && b.y < a.y + a.h + 2
 
-/** ```chart の囲み。waterfall と書けばウォーターフォール、ほかは時系列グラフ */
-export function LineChart({ chart }: { chart: Chart }) {
+/** ```chart の囲みの部品の名前(大きく見るボタンの読み上げ・画像の名前)。カタログの表現の名前と同じ */
+export const chartLabel = (chart: Chart) => (chart.waterfall ? "増減グラフ" : chart.stacked ? "積み上げグラフ" : "折れ線グラフ")
+
+/** ```chart の囲み。waterfall と書けば増減グラフ、ほかは折れ線グラフ(stacked なら積み上げグラフ) */
+export function ChartBlock({ chart }: { chart: Chart }) {
   return chart.waterfall ? <Waterfall chart={chart} /> : <SeriesChart chart={chart} />
 }
 
 /**
- * 時系列グラフ(```chart)。縦軸は1本(単位の違う数は別のグラフに。二軸にはしない)。しきい値は横の破線、出来事は縦の点線、時間の範囲は網で、線の動きと出来事の前後を読ませる。
+ * 折れ線グラフ・積み上げグラフ(```chart・```chart stacked)。縦軸は1本(単位の違う数は別のグラフに。二軸にはしない)。しきい値は横の破線、出来事は縦の点線、時間の範囲は網で、線の動きと出来事の前後を読ませる。
  * 桁の離れた系列(合計と内訳など)は、自動で小さなグラフに分けて縦に並べる(横軸の範囲と位置はそろえる)。
  * 凡例は各グラフの上に出す。3本以上の折れ線と積み上げの面には、線を描く所の右の外の列に系列名も直接添える(色だけでは近くを通る線を見分けられない。
  * 列の中で名前どうし・しきい値のラベルと重ならないよう縦に押して並べ、描く所の外なので時刻の目盛りとも重ならない)。
@@ -874,7 +877,7 @@ const WF_SLOT = rem(4.5)
 const signed = (v: number) => (v > 0 ? `+${fmt(v)}` : v < 0 ? `−${fmt(-v)}` : "±0")
 
 /**
- * ウォーターフォール(```chart waterfall)。開始から増減を経て合計に至る内訳を、棒の並びで見せる。
+ * 増減グラフ(```chart waterfall)。開始から増減を経て合計に至る内訳を、棒の並びで見せる。
  * 開始・途中の合計・最後の合計は地(0)から立て、増減は前の棒の頂から増減の分だけ宙に浮かせ、前の棒の頂から次の棒へ細い線でつなぐ
  * (線をたどると、どの増減でどこまで動いたかが読める)。縦軸は 0 から(棒の長さそのものを大きさとして比べさせるので、0 を外すと開始と合計の差が誇張される)。
  * 値は棒の上に出す(増減は符号付き)。項目の名前は棒の下に、棒の取り分の幅の中で折り返す(「…」で切らない)
@@ -899,7 +902,7 @@ function Waterfall({ chart }: { chart: Chart }) {
   const ys = ticks(Math.min(0, ...bars.flatMap((b) => [b.from, b.to])), Math.max(0, ...bars.flatMap((b) => [b.from, b.to])))
   const lo = ys[0]
   const hi = ys[ys.length - 1]
-  // 左右の余白は目盛りの数の幅と、端の棒の値のラベルが枠に掛からない分だけにする(時系列グラフの余白のままだと、本文の列で棒の取り分が狭まり、項目の名前が語の途中で折れる)
+  // 左右の余白は目盛りの数の幅と、端の棒の値のラベルが枠に掛からない分だけにする(折れ線グラフの余白のままだと、本文の列で棒の取り分が狭まり、項目の名前が語の途中で折れる)
   const left = Math.max(rem(2), ...ys.map((v) => cssWidth(fmt(v), FONT.fine, 400, true) + rem(0.5) + 4))
   const right = rem(0.25)
   const M = { top: BASE.top, bottom: rem(0.75) }
@@ -1017,7 +1020,7 @@ const fmtDur = (ms: number) => {
 }
 
 /**
- * トレースのウォーターフォール(```trace)。1つのリクエストの区間を、時間の軸の上の横棒で並べる(入れ子は字下げ)。
+ * トレース(```trace)。1つのリクエストの区間を、時間の軸の上の横棒で並べる(入れ子は字下げ)。
  * slow の区間は赤くし、どこで時間を使っているかを一目で見せる。長さの数字は棒の右に出す
  */
 export function Trace({ spans }: { spans: Span[] }) {

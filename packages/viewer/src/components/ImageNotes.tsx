@@ -56,7 +56,7 @@ export function ImageNotes({ alt, path, notes }: { alt: string; path: string; no
   const [open, setOpen] = useState(false)
   if (!img) return null
   return (
-    <figure data-block="image-notes" data-shot className="mt-7 mb-4">
+    <figure data-block="image-notes" data-image-notes className="mt-7 mb-4">
       <NotesView alt={alt} img={img} notes={notes} onOpen={() => setOpen(true)} />
       <figcaption className="mt-2 text-sm text-muted-foreground">{alt}</figcaption>
       <ExpandOverlay label={imageTitle(alt)} open={open} onOpenChange={setOpen}>
@@ -147,7 +147,7 @@ function NotesView({ alt, img, notes, full, onOpen, onFrame }: { alt: string; im
   }, [onFrame])
   return (
     <div ref={outer} style={full ? { width: x1 - x0 } : undefined}>
-      <div ref={box} data-shot-box={list ? "list" : places ? "bubbles" : undefined} className="relative" style={full ? { height: top + ih + bottom, width: W, marginLeft: -x0 } : { height: top + ih + bottom }}>
+      <div ref={box} data-image-notes-box={list ? "list" : places ? "bubbles" : undefined} className="relative" style={full ? { height: top + ih + bottom, width: W, marginLeft: -x0 } : { height: top + ih + bottom }}>
         <ImageFrame alt={alt} onOpen={onOpen} className="absolute top-0" style={{ left: ix, top, width: iw }}>
           {/* 大きく見る画面ではドラッグで絵を動かすので、画像そのものをドラッグで持ち出させない */}
           <img src={img.src} alt={alt} width={img.w} height={img.h} decoding="async" draggable={!full} className="block h-auto w-full" />
@@ -161,14 +161,14 @@ function NotesView({ alt, img, notes, full, onOpen, onFrame }: { alt: string; im
               {n.w !== undefined && (
                 <span
                   aria-hidden
-                  data-shot-area
+                  data-image-notes-area
                   className={cn("pointer-events-none absolute rounded-sm border-2 outline-1 outline-tip-ink", toneOf(n).border)}
                   style={{ left: t.x0 - 2, top: top + t.y0 - 2, width: t.x1 - t.x0 + 4, height: t.y1 - t.y0 + 4 }}
                 />
               )}
               {/* 番号は、範囲なら枠の左上の角に、点ならその点に置く(範囲の真ん中に置くと、指している中身を番号が隠す) */}
               {list && (
-                <span aria-hidden data-shot-mark className={cn("pointer-events-none absolute flex size-6 items-center justify-center rounded-full text-xs font-semibold outline-1 outline-tip-ink", toneOf(n).bg, toneOf(n).text)} style={{ left: t.x0 - 12, top: top + t.y0 - 12 }}>
+                <span aria-hidden data-image-notes-mark className={cn("pointer-events-none absolute flex size-6 items-center justify-center rounded-full text-xs font-semibold outline-1 outline-tip-ink", toneOf(n).bg, toneOf(n).text)} style={{ left: t.x0 - 12, top: top + t.y0 - 12 }}>
                   {i + 1}
                 </span>
               )}
@@ -178,13 +178,13 @@ function NotesView({ alt, img, notes, full, onOpen, onFrame }: { alt: string; im
                   ref={(el) => {
                     tips.current[i] = el
                   }}
-                  data-shot-note={i + 1}
+                  data-image-notes-note={i + 1}
                   data-side={p?.side}
                   className={cn("pointer-events-none absolute isolate w-max px-3 py-1.5 text-sm leading-normal whitespace-pre-line", toneOf(n).text, (!p || list) && "invisible")}
                   style={{ left: p?.x ?? 0, top: top + (p?.y ?? 0), maxWidth: Math.min(352, W * 0.45) }}
                 >
                   {p && !list && <Bubble place={p} fill={toneOf(n).fill} />}
-                  <span data-shot-text>{n.text}</span>
+                  <span data-image-notes-text>{n.text}</span>
                 </div>
               )}
             </div>
@@ -192,7 +192,7 @@ function NotesView({ alt, img, notes, full, onOpen, onFrame }: { alt: string; im
         })}
       </div>
       {list && (
-        <ol data-shot-list className="mt-3 grid gap-1.5">
+        <ol data-image-notes-list className="mt-3 grid gap-1.5">
           {notes.map((n, i) => (
             <li key={i} className="grid grid-cols-[1.5rem_minmax(0,1fr)] items-baseline gap-x-2">
               <span className={cn("flex size-6 items-center justify-center self-start rounded-full text-xs font-semibold", toneOf(n).bg, toneOf(n).text)}>{i + 1}</span>
@@ -218,7 +218,7 @@ const K = 0.5523
  */
 function Bubble({ place: { w, h, side, anchor }, fill }: { place: Place; fill: string }) {
   return (
-    <svg aria-hidden data-shot-shape className="absolute inset-0 -z-10 size-full overflow-visible">
+    <svg aria-hidden data-image-notes-shape className="absolute inset-0 -z-10 size-full overflow-visible">
       <path d={bubblePath(w, h, side, anchor)} className={cn(fill, "stroke-tip-ink/45")} strokeWidth={1} />
     </svg>
   )

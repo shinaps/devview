@@ -36,7 +36,7 @@ const DESC_MAX = rem(22)
 /** テーブルの説明・保持期限の帯の上下の余白と、保持期限の行の高さ */
 const INFO_PY = rem(0.5)
 const INFO_LINE = rem(1.25)
-/** 見出しの部品のアイコン(KindIcon の sm)と、その横の間 */
+/** 見出しのコンポーネントのアイコン(KindIcon の sm)と、その横の間 */
 const ICON = rem(1.5) + rem(0.5)
 const GAP = rem(0.75)
 /** 左右に分けた箱の行の頭の、−/+ の印の幅 */
@@ -69,7 +69,7 @@ function splitSide(t: Table, col: Column | undefined, before = false): Side | un
 }
 
 /**
- * 描く列(入れ子は ER 図では出さない)と、外部キーから読む関係。参照先が描くテーブルにない線は引かない。
+ * 描く列(入れ子は ER図では出さない)と、外部キーから読む関係。参照先が描くテーブルにない線は引かない。
  * 変更の列で参照先が変わったなら、前の線を削除・今の線を新規として両方引く
  */
 function relations(tables: Table[]): Rel[] {
@@ -770,7 +770,7 @@ const LINE_TONE = { new: "text-new", modified: "text-mod", removed: "text-err" }
 /** 札の文字の縁取り。札が別の線の上に来ても読めるよう、背景の色で縁を付ける */
 const HALO = { stroke: "var(--color-panel)", strokeWidth: 4, paintOrder: "stroke", strokeLinejoin: "round" } as const
 
-/** 箱の見出しの部品のアイコン。部品が見つからなければデータベースの印 */
+/** 箱の見出しのコンポーネントのアイコン。コンポーネントが見つからなければデータベースの印 */
 function StoreMark({ store }: { store: string }) {
   const { model } = useSpecData()
   const c = model.components.get(store)

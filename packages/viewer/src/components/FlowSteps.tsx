@@ -22,18 +22,18 @@ const MAX_MS = 8000
 const plain = (md: string) => md.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replace(/[`*]/g, "")
 
 /**
- * 手順図に描く構成図は、手順に出てくる部品(と、それを囲むゾーン)と、手順が通る線だけにする。
- * 構成図の全体を手順図ごとに描くと、関係のない部品が場所を取り、同じ大きな図が文書に何度も出て、たどる線が画面の外に出る。
+ * 手順図に描く構成図は、手順に出てくるコンポーネント(と、それを囲むゾーン)と、手順が通る線だけにする。
+ * 構成図の全体を手順図ごとに描くと、関係のないコンポーネントが場所を取り、同じ大きな図が文書に何度も出て、たどる線が画面の外に出る。
  * 流れに出てこない接続の線も描かない(薄く残すと、どれが流れの線か目で選り分けることになり雑音になる)。
  * 手順のある線には、接続のラベルの代わりに手順の番号とラベル(「① 招待を受け入れる」)を書く。
  * 再生しなくても手順の中身が図で読めるように(接続のラベルと番号だけでは、何をするかが再生しないとわからない)。
  * 1本の線に複数の手順が載るときは、手順ごとに1行にして縦に積む(1行に並べると「② … ⑪ …」が1つの文に読める)。
  * 見落とすと困る手順(must)は、行の頭に印を付け、その下に要点の文(say)を続ける(図の下に注意の箱を出すと、吹き出しと同じ文の繰り返しになる)。
- * 本文の縮図と大きく見る画面とで同じ文にする(ラベルの大きさが変わると配置が変わり、縮図と大きく見る画面とで部品の並びが違って見えるため)。
- * ラベルは線のラベルと同じ仕組みで、部品やほかのラベルに重ならない場所に置かれる。
- * 構成図に線のない手順(API のたどる部品など)は、その手順の線を足して描く(図の外に字幕で出すと、図と文を目で行き来することになる)
+ * 本文の縮図と大きく見る画面とで同じ文にする(ラベルの大きさが変わると配置が変わり、縮図と大きく見る画面とでコンポーネントの並びが違って見えるため)。
+ * ラベルは線のラベルと同じ仕組みで、コンポーネントやほかのラベルに重ならない場所に置かれる。
+ * 構成図に線のない手順(API のたどるコンポーネントなど)は、その手順の線を足して描く(図の外に字幕で出すと、図と文を目で行き来することになる)
  *
- * 手順は1つにつき線1本にだけ載せる(edges: steps の手順ごとの線の番号)。同じ2つの部品の間に接続が2本あるとき(移行中の「読み書き」と、なくす「注文の読み書き」など)、
+ * 手順は1つにつき線1本にだけ載せる(edges: steps の手順ごとの線の番号)。同じ2つのコンポーネントの間に接続が2本あるとき(移行中の「読み書き」と、なくす「注文の読み書き」など)、
  * 両方に手順を書くと、変更のない手順が消える線の上にも取り消し線つきで出て、意味が逆に読めるため。
  * 手順は「同じ向きの組・change」でまとめ、まとまりごとに合う接続を1本選ぶ(ラベルが同じ > change が同じ > change のない接続)。
  * 合う接続が残っていなければ線を足す。手順を載せた線の見た目(消える・新規)は手順の change で決め、接続の change は受け継がない。
@@ -100,7 +100,7 @@ function scopeTo(spec: Spec, steps: Flow["steps"], nums: string[]): { spec: Spec
   return { spec: { ...spec, components, zones: spec.zones.filter((z) => zones.has(z.id)), connections: used }, edges }
 }
 
-/** 流れ全体の部品の段と並び。全手順の図を、構成図と同じ層の決め方(backEdges・layerPlan)で数える */
+/** 流れ全体のコンポーネントの段と並び。全手順の図を、構成図と同じ層の決め方(backEdges・layerPlan)で数える */
 function orderOf(spec: Spec, steps: Flow["steps"], nums: string[]): Order {
   const full = scopeTo(spec, steps, nums)
   const zone = layerPlan(full.spec, new Set(full.edges.filter((i) => i !== undefined)))
@@ -137,7 +137,7 @@ function stagesOf(tied: boolean[]): [number, number][] {
 }
 
 /**
- * 再生のときに図と一緒に吹き出しに出す説明。must の手順の説明は、図のラベル(自分自身への手順は部品の箱の行)に要点の文として出ているので、
+ * 再生のときに図と一緒に吹き出しに出す説明。must の手順の説明は、図のラベル(自分自身への手順はコンポーネントの箱の行)に要点の文として出ているので、
  * 吹き出しには繰り返さない(同じ文が2か所に出ると、どちらを読めばよいか迷い、図の場所も取る)
  */
 const sayOf = (s: Flow["steps"][number]) => (s.must ? "" : (s.say ?? ""))
@@ -151,9 +151,9 @@ const readOf = (s: Flow["steps"][number]) => (s.say ?? "").length
 const RATES = [0.5, 1, 2]
 
 /**
- * 手順図の外(検索など)から手順を選ぶ口。card はその手順図を含む要素、flow はフローの ID、scene は場面の位置(0 から。分岐は1つと数える)。
+ * 手順図の外(検索など)から手順を選ぶ口。card はその手順図を含む要素、flow は手順図の ID、scene は場面の位置(0 から。分岐は1つと数える)。
  * 本文の手順図(縮図)が受け、大きく見る画面を開いてその手順を選ぶ(止めて光らせる)。
- * 同じフローは文書の何か所にも描かれるので(一覧の2つのストーリーが同じフローを持つなど)、card の中の手順図だけが受ける
+ * 同じ手順図は文書の何か所にも描かれるので(一覧の2つのストーリーが同じ手順図を持つなど)、card の中の手順図だけが受ける
  */
 const STEP_EVENT = "devview:step"
 export const selectStep = (card: Element, flow: string, scene: number) => dispatchEvent(new CustomEvent(STEP_EVENT, { detail: { card, flow, scene } }))
@@ -165,7 +165,7 @@ export const selectStep = (card: Element, flow: string, scene: number) => dispat
 const drawnSteps = (steps: Flow["steps"], cont: boolean[], par: boolean[]): Flow["steps"] => steps.map((s, i) => ({ ...s, when: cont[i] ? undefined : s.when, parallel: par[i] || undefined }))
 
 /**
- * フローの手順図。シーケンス図は参加者の縦線を目で追い、矢印の行き先の列を探さないと読めないので、
+ * 手順図。シーケンス図は参加者の縦線を目で追い、矢印の行き先の列を探さないと読めないので、
  * 構成図の上で、たどる線に ①②③ と番号を振る。手順が多い流れは、続きの手順図に区切って縦に並べ、番号は通しで振る(stagesOf)。
  * 再生すると手順を1つずつ時間で進め、線の上をやりとりの向きに点が流れ、その線のそばに手順の説明(say)が吹き出しで出る(動画のように置いておけば流れが追える)。
  * 待たない(async)手順も1手順ずつ進める(まとめて1場面にすると、バーの区切りの数と「N手順」「2 / 5」の数が合わない)。
@@ -182,7 +182,7 @@ export function FlowSteps({ flow }: { flow: Flow }) {
   // 枝の続きの場面は手順の並びと順が入れ替わることがあるので(③a・④a・③b)、手順の位置は場面の中の最小と最大で取る
   const stages = useMemo(() => {
     const cuts = stagesOf(tied)
-    // 続きの図に分けるときは、全手順の図で部品の段と並びを決め、どの図もそれに従って描く(同じ部品が図ごとに違う所に出ないように)
+    // 続きの図に分けるときは、全手順の図でコンポーネントの段と並びを決め、どの図もそれに従って描く(同じコンポーネントが図ごとに違う所に出ないように)
     const order = cuts.length > 1 ? orderOf(model.spec, drawn, nums) : undefined
     return cuts.map(([sa, sb]) => {
       const at = scenes.slice(sa, sb).flat()
@@ -336,7 +336,7 @@ export function FlowSteps({ flow }: { flow: Flow }) {
     const root = box.current
     const host = stagesBox.current
     if (overlay === null || !root || !host) return
-    // 流れの見出しは、手順図の題の行(FlowBlock の section の頭)。API のたどる部品のように題の行のない手順図は、自分の頭から
+    // 流れの見出しは、手順図の題の行(FlowBlock の section の頭)。API のたどるコンポーネントのように題の行のない手順図は、自分の頭から
     const own = root.parentElement?.matches("section[data-ref]") ? root.parentElement : root
     const measure = () => {
       const head = host.getBoundingClientRect().top - own.getBoundingClientRect().top
@@ -350,7 +350,7 @@ export function FlowSteps({ flow }: { flow: Flow }) {
     return () => ro.disconnect()
   }, [overlay, stages.length])
   // 大きく見る画面では、いまの手順の図を画面の上端に合わせる(1枚目は流れの見出しから。どの図も画面に入る高さにしてあるので、頭を合わせれば
-  // 光っている線の行き先の部品まで見える)。吹き出しとラベルだけを見える所へ送ると(show)、図が途中で切れたまま止まり、行き先が画面の下に隠れていた
+  // 光っている線の行き先のコンポーネントまで見える)。吹き出しとラベルだけを見える所へ送ると(show)、図が途中で切れたまま止まり、行き先が画面の下に隠れていた
   const stageAt = pos === null ? -1 : stages.findIndex((st) => pos >= st.sa && pos < st.sb)
   useEffect(() => {
     const root = box.current
@@ -364,7 +364,7 @@ export function FlowSteps({ flow }: { flow: Flow }) {
   return (
     // スペースはボタンの上でも再生/停止にする。ボタンが押されるのは離したとき(keyup)なので、そこで止めて二重に切り替えない
     <div ref={box} data-flow-steps className="px-4.5 pt-1 pb-4" onKeyDown={onKey} onKeyUp={(e) => e.key === " " && e.preventDefault()}>
-      {/* 図を主役にする: 図を幅いっぱいに大きく描き、その下に操作を置く。手順の説明は図の線(自分自身への手順はその部品)のそばに出す */}
+      {/* 図を主役にする: 図を幅いっぱいに大きく描き、その下に操作を置く。手順の説明は図の線(自分自身への手順はそのコンポーネント)のそばに出す */}
       {/* 縦に並べるのは flex にする(grid の行に置いた sticky は、その行の高さの中でしか動かず、画面の下に留まらない) */}
       <div className="flex flex-col gap-2 text-sm leading-normal">
         {/* 本文の縮図では再生の操作を置かず、「再生」で大きく見る画面を開いてそこで再生する。手順の数も添える(分岐は枝をまとめて1つと数える) */}
@@ -508,14 +508,14 @@ function Stage({ flow, drawn, par, stage, scene, pos, many, current }: { flow: F
   const here = current ? scene : undefined
   const route = useMemo(
     () => ({
-      // 自分自身への手順は部品の箱の中の行に出るので、must の要点の文はその行の下に続けて書く(箱の大きさは文を含めて測られる)
+      // 自分自身への手順はコンポーネントの箱の中の行に出るので、must の要点の文はその行の下に続けて書く(箱の大きさは文を含めて測られる)
       // must でない手順の説明は、ラベルに指を置いたときに吹き出しで出す(tip)。再生しないと読めないままにしない
       steps: drawn.slice(stage.a, stage.b).map((s) => ({ ...s, note: s.from === s.to && s.must && s.say ? plain(s.say) : undefined, tip: !s.must && s.say ? plain(s.say) : undefined })),
       nums: stage.nums,
       edges: stage.edges,
       order: stage.order,
       active: here?.map((i) => i - stage.a),
-      // 説明の吹き出しは、場面の最初の手順の線(自分自身への手順ならその部品)に付ける
+      // 説明の吹き出しは、場面の最初の手順の線(自分自身への手順ならそのコンポーネント)に付ける
       bubble: here && !quiet(flow, here) ? { step: here[0] - stage.a, content: <SceneBody key={here[0]} flow={flow} scene={here} nums={stage.nums} first={stage.a} sceneNo={pos!} parallel={par[here[0]]} /> } : undefined,
     }),
     [flow, drawn, par, stage, here, pos],
@@ -541,7 +541,7 @@ function Stage({ flow, drawn, par, stage, scene, pos, many, current }: { flow: F
 }
 
 /**
- * 場面の説明。いま光っている手順を、構成図のその手順の線(自分自身への手順はその部品)のそばに吹き出しで出す(図と文を目で行き来しなくてよいように)。
+ * 場面の説明。いま光っている手順を、構成図のその手順の線(自分自身への手順はそのコンポーネント)のそばに吹き出しで出す(図と文を目で行き来しなくてよいように)。
  * 分岐の場面は、枝を条件の札つきで並べ、どれか1つだけが起きることを見出しで示す。並列の場面は、全部が同時に進むことを見出しで示す。
  * 枝の続きの場面(⑥a の後の ⑦a)は、枝の続きであることを見出しで示す(条件の札は枝の頭にだけ出すので、番号の a と見出しで同じ枝と読む)
  */
@@ -577,7 +577,7 @@ function SceneBody({ flow, scene, nums, first, sceneNo, parallel }: { flow: Flow
 /** 手順1つ: 番号・(分岐の条件)・「誰が → 誰に: 何をする」・説明(say)。cond は条件の札を出すか(枝の続きでは出さない)、hideStory はストーリーを場面の見出しに出したか */
 function StepRow({ flow, i, num, brief, cond, hideStory }: { flow: Flow; i: number; num: string; brief?: boolean; cond?: boolean; hideStory?: boolean }) {
   const { model } = useSpecData()
-  // 複数のストーリーにまたがるフローは、その手順がどのストーリーのものかを添える
+  // 複数のストーリーにまたがる手順図は、その手順がどのストーリーのものかを添える
   const multi = new Set(flow.steps.map((s) => s.story).filter(Boolean)).size > 1
   const s = flow.steps[i]
   const back = s.type === "return"
@@ -602,9 +602,9 @@ function StepRow({ flow, i, num, brief, cond, hideStory }: { flow: Flow; i: numb
             </span>
           )}
           {/*
-            「:」は前の部品の名前と1つにして折り返す(「:」だけが次の行の頭に来ると、文の途中から始まったように読める)。
-            分岐の枝を並べるときは、誰から誰へを省いて条件と何をするかだけにする(枝はどれも同じ部品から出て、行き先は光っている線で分かる。
-            枝ごとに部品の名前を並べると吹き出しが大きくなり、図を覆う)
+            「:」は前のコンポーネントの名前と1つにして折り返す(「:」だけが次の行の頭に来ると、文の途中から始まったように読める)。
+            分岐の枝を並べるときは、誰から誰へを省いて条件と何をするかだけにする(枝はどれも同じコンポーネントから出て、行き先は光っている線で分かる。
+            枝ごとにコンポーネントの名前を並べると吹き出しが大きくなり、図を覆う)
           */}
           {brief ? back && <CornerDownLeft aria-label="返す" /> : self ? (
             <span className="whitespace-nowrap">
@@ -632,7 +632,7 @@ function StepRow({ flow, i, num, brief, cond, hideStory }: { flow: Flow; i: numb
           {s.type === "async" && <span className="rounded-sm border border-line px-1 text-fine">待たない</span>}
           {/*
             手順の変更の区分は、節点のピル(新規・変更・削除)と別の言葉・見た目の地の文で出す。
-            同じピルだと、吹き出しの中で部品の区分なのか手順の状態なのかが紛れるため
+            同じピルだと、吹き出しの中でコンポーネントの区分なのか手順の状態なのかが紛れるため
           */}
           {s.change && <span>この手順は{CHANGE_LABEL[s.change]}</span>}
           {s.end && <span data-end className="font-semibold text-ink">この枝はここで終わり</span>}
