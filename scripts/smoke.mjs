@@ -4667,6 +4667,29 @@ const checkDecide = async () => {
     return !cur || cur.textContent === head?.textContent
   }), 2000)
   if (!tocOk) fail("要約の件数で結果の一覧へ移っても、目次が前の節を指したまま")
+  // 結果の一覧のコードの場所: 本文に同じファイルの差分があり、その行が差分の範囲に入る場所だけがリンクで、押すとその差分のその行へ移る。
+  // 指を置くと差分を吹き出しで見せる。範囲の外の行(差分のない場所)は文字のまま
+  {
+    const spots = await page.evaluate(() => [...document.querySelectorAll('main article [data-review-list] [data-copy^="code:"]')].map((e) => ({ text: e.textContent, link: e.matches("button[data-code-link]") })))
+    const at = (t) => spots.find((x) => x.text === t)
+    if (!at("src/routes/members.ts:14")?.link) fail(`差分のある場所(src/routes/members.ts:14)がリンクにならない(${JSON.stringify(spots)})`)
+    if (!at("src/routes/members.ts:80") || at("src/routes/members.ts:80").link) fail(`差分の範囲の外の場所(src/routes/members.ts:80)が文字のままでない(${JSON.stringify(spots)})`)
+    const link = page.locator('main article [data-review-list] button[data-code-link]').first()
+    if (await link.count()) {
+      await link.scrollIntoViewIfNeeded()
+      await link.hover()
+      const peek = page.locator('[data-slot="hover-card-content"][data-code-peek]')
+      if (!(await until(async () => (await peek.locator('[data-line="+"]').count()) > 0))) fail("差分のある場所に指を置いても、差分が吹き出しで出ない")
+      await page.mouse.move(0, 0)
+      await link.click()
+      const landed = () => page.evaluate(() => {
+        const l = document.querySelector('main article figure[data-diff-at] [data-landed][data-n="14"]')
+        const r = l?.getBoundingClientRect()
+        return !!r && r.top >= 0 && r.bottom <= innerHeight
+      })
+      if (!(await until(landed))) fail("差分のある場所を押しても、本文の差分のその行へ移って光らない")
+    }
+  }
   // 名前を変えた列: 変更前の側は前の名前、変更後の側は今の名前で、名前が変わったことを示す
   const er = page.locator('main article [data-block="er"]').first()
   await er.locator('[data-cell="before:role"]').waitFor({ timeout: 5000 }).catch(() => {})
@@ -6074,7 +6097,7 @@ const checkText = async (file, [width, zoom]) => {
     const bad = []
     const box = (e) => e.getBoundingClientRect()
     const hit = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5
-    const counts = { chart: 0, trace: 0, table: 0, stat: 0, chip: 0, h2: 0, inlineChip: 0, statRow: 0, statMark: 0, toc: 0, tableFit: 0, stateLabel: 0, tocPhrase: 0, compareTrace: 0, paraEdge: 0 }
+    const counts = { chart: 0, trace: 0, table: 0, stat: 0, chip: 0, h2: 0, inlineChip: 0, statRow: 0, statMark: 0, statNote: 0, toc: 0, tableFit: 0, stateLabel: 0, tocPhrase: 0, compareTrace: 0, paraEdge: 0 }
     // 文字ごとの行に分ける(行の高さの半分より縦に離れていれば別の行)
     const lines = (root) => {
       const out = []
@@ -6165,6 +6188,26 @@ const checkText = async (file, [width, zoom]) => {
     await frame()
     statsOk(true)
     for (const g of grids) g.style.width = ""
+    await frame()
+    // 数値のカードの短い1文の注記(48字以内)は、折れても最後の行に1〜2文字だけを落とさない。注記の幅を 8px ずつ狭めて、2行になる幅ごとに見る。
+    // 10字に満たない注記は、どこで2行に折っても片方の行が短くなるので見ない
+    for (const note of document.querySelectorAll("main article [data-stat-note] > span:last-child")) {
+      const text = note.textContent.trim()
+      if (text.replace(/\s/g, "").length < 10 || text.length > 48 || /[。！？!?]./.test(text)) continue
+      const full = box(note).width
+      for (let w = full; w > full / 2; w -= 8) {
+        note.style.maxWidth = `${w}px`
+        await frame()
+        const ls = lines(note)
+        if (ls.length !== 2) continue
+        counts.statNote++
+        if (ls[1].n <= 2) {
+          bad.push(`数値のカードの注記「${text}」が幅 ${Math.round(w)}px で、最後の行に${ls[1].n}文字だけ落ちる`)
+          break
+        }
+      }
+      note.style.maxWidth = ""
+    }
     await frame()
     // ## の見出しは本文の1.3倍以上の大きさ(本文とほぼ同じ大きさだと、長い文書で節の区切りが目立たない)
     const bodySize = parseFloat(getComputedStyle(document.querySelector("main article")).fontSize)
@@ -6571,14 +6614,15 @@ const checkChart = async ([width, zoom]) => {
     }),
   )
   for (const m of new Set(marks)) failures.push(`${tag} ${m}`)
-  // 吹き出し: どの時刻にマウスを乗せても、しきい値のラベル・凡例と重ならず、自分のグラフの枠に入る
+  // 吹き出し: どの時刻にマウスを乗せても、しきい値のラベル・凡例と重ならず、自分のグラフの枠に入り、右に入るなら指を置いた点の右に出る
   const hit = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5
   const panels = chart.locator("[data-chart-panel]")
+  let rightSeen = 0
   for (let k = 0; k < (await panels.count()); k++) {
     const panel = panels.nth(k)
     await panel.scrollIntoViewIfNeeded()
-    const bands = await panel.evaluate((p) => [...p.querySelectorAll('svg rect[fill="transparent"]')].map((b) => { const r = b.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2] }))
-    for (const [i, [bx, by]] of bands.entries()) {
+    const bands = await panel.evaluate((p) => [...p.querySelectorAll('svg rect[fill="transparent"]')].map((b) => { const r = b.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2, p.querySelector("svg").getBoundingClientRect().left + Number(b.dataset.x)] }))
+    for (const [i, [bx, by, px]] of bands.entries()) {
       await page.mouse.move(bx, by)
       // 描き直しを待ってから測る(1つ前の時刻の吹き出しを測らないように)。fixture の行は 2026-01 から月ごと
       const month = `2026-${String(i + 1).padStart(2, "0")}`
@@ -6590,6 +6634,8 @@ const checkChart = async ([width, zoom]) => {
         return {
           tip: rect(tip),
           frame: rect(tip.parentElement),
+          // 吹き出しは、グラフの枠(figure)の左右の余白までは使ってよい
+          figure: rect(tip.closest("figure")),
           limits: [...el.querySelectorAll("[data-limit-label] rect")].map((e) => ({ name: e.parentElement.textContent, r: rect(e) })),
           legends: [...el.querySelectorAll("[data-chart-legend]")].map((e) => ({ name: e.textContent, r: rect(e) })),
         }
@@ -6599,9 +6645,14 @@ const checkChart = async ([width, zoom]) => {
         continue
       }
       for (const o of [...t.limits, ...t.legends]) if (hit(t.tip, o.r)) failures.push(`${tag} ${k + 1}枚目のグラフの${i + 1}番目の時刻の吹き出しが「${o.name}」を隠す`)
-      if (t.tip.left < t.frame.left - 0.5 || t.tip.right > t.frame.right + 0.5 || t.tip.top < t.frame.top - 0.5 || t.tip.bottom > t.frame.bottom + 0.5) failures.push(`${tag} ${k + 1}枚目のグラフの${i + 1}番目の時刻の吹き出しがグラフの枠からはみ出す`)
+      if (t.tip.left < t.figure.left || t.tip.right > t.figure.right || t.tip.top < t.frame.top - 0.5 || t.tip.bottom > t.frame.bottom + 0.5) failures.push(`${tag} ${k + 1}枚目のグラフの${i + 1}番目の時刻の吹き出しがグラフの枠からはみ出す`)
+      // 指を置いた点より左の値(前の時刻)を隠さない: 吹き出しの左端は点より右。左に出してよいのは、右に吹き出しの幅が入らないときだけ
+      const room = t.figure.right - 1 - px
+      if (t.tip.left < px && room >= t.tip.right - t.tip.left + 12) failures.push(`${tag} ${k + 1}枚目のグラフの${i + 1}番目の時刻の吹き出しが、右に入るのに点の左に出て前の時刻を隠す`)
+      if (t.tip.left >= px) rightSeen++
     }
   }
+  if (!rightSeen) failures.push(`${tag} 点の右に出た吹き出しがない(吹き出しの向きを確かめられない)`)
   await ctx.close()
 }
 
@@ -6891,7 +6942,9 @@ const checkStacked = async () => {
         areas: stacked.querySelectorAll("[data-chart-area]").length,
         total: stacked.querySelectorAll("[data-chart-total]").length,
         low: Math.min(...[...stacked.querySelectorAll("line.stroke-grid + text")].map((t) => Number(t.textContent.replace(/,/g, "")))),
-        legend: stacked.querySelector("[data-chart-legend]")?.textContent ?? "",
+        legend: [...stacked.querySelectorAll("[data-chart-legend] > span:not([data-chart-unit])")].map((e) => e.textContent),
+        // 線の右端の札は、上から並んだ順に
+        ends: [...stacked.querySelectorAll("[data-chart-end]")].sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top).map((e) => e.getAttribute("data-chart-end")),
       },
     }
   })
@@ -6901,8 +6954,11 @@ const checkStacked = async () => {
   else {
     if (r.stacked.areas !== 5 || r.stacked.total !== 1) fail(`積み上げの面が系列の数だけないか、合計の線がない(面 ${r.stacked.areas}・合計 ${r.stacked.total})`)
     if (r.stacked.low !== 0) fail(`積み上げの縦軸が 0 から始まらない(一番下の目盛り ${r.stacked.low})`)
-    // 凡例は面の重なりと同じ上からの順(合計、一番上の開発環境 … 一番下の計算)
-    if (!/^(単位万円)?合計開発環境S3NATDB計算/.test(r.stacked.legend.replace(/\s/g, ""))) fail(`積み上げの凡例が面の重なりの順でない(${r.stacked.legend})`)
+    // 系列の名前は、凡例か線の右端の札のどちらか1つだけに、合計と全系列を、面の重なりと同じ上からの順(合計、一番上の開発環境 … 一番下の計算)で出す
+    const want = "合計・開発環境・S3・NAT・DB・計算"
+    if (r.stacked.legend.length && r.stacked.ends.length) fail(`積み上げの系列の名前が、凡例(${r.stacked.legend.join("・")})と右端の札(${r.stacked.ends.join("・")})の両方に出る`)
+    const names = (r.stacked.ends.length ? r.stacked.ends : r.stacked.legend).join("・")
+    if (names !== want) fail(`積み上げの系列の名前が、合計と全系列を面の重なりの順で揃えていない(${names || "なし"})`)
     const chart = page.locator('main article [data-block="chart"]').filter({ has: page.locator("[data-chart-area]") }).first()
     await chart.scrollIntoViewIfNeeded()
     const band = await chart.evaluate((el) => { const b = [...el.querySelectorAll('svg rect[fill="transparent"]')].at(-1).getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2] })
@@ -6911,9 +6967,32 @@ const checkStacked = async () => {
     const tip = await chart.evaluate((el) => el.querySelector('[role="tooltip"]')?.textContent ?? "")
     // 2026-11 の合計は 380 + 170 + 110 + 90 + 70 = 820
     if (!tip.includes("合計: 820万円") || !["計算", "DB", "NAT", "S3", "開発環境"].every((n) => tip.includes(n))) fail(`積み上げの吹き出しに合計と全系列が出ない(${tip})`)
-    // 吹き出しは、ほかのグラフと同じくマウスの反対側の描く範囲の中に置き、凡例を隠さない(値は吹き出しに全部あるので、面は隠れてよい)
-    const over = await chart.evaluate((el) => { const t = el.querySelector('[role="tooltip"]').getBoundingClientRect(); const lg = el.querySelector("[data-chart-legend]").getBoundingClientRect(); return [Math.round(t.top), Math.round(lg.bottom)] })
+    // 吹き出しは、ほかのグラフと同じく描く範囲の中に置き、凡例(単位)を隠さない(値は吹き出しに全部あるので、面は隠れてよい)
+    const over = await chart.evaluate((el) => { const t = el.querySelector('[role="tooltip"]').getBoundingClientRect(); const lg = el.querySelector("[data-chart-legend]")?.getBoundingClientRect(); return [Math.round(t.top), Math.round(lg?.bottom ?? 0)] })
     if (over[0] < over[1]) fail(`積み上げの吹き出しが凡例を隠す(吹き出しの上端 ${over[0]}・凡例の下端 ${over[1]})`)
+    // どの時刻でも、吹き出しは右に入るなら点の右に出て、点より左(前の時刻の面と値)を隠さない
+    const hits = await chart.evaluate((el) => { const s = el.querySelector("[data-chart-panel] svg").getBoundingClientRect(); return [...el.querySelectorAll("[data-chart-hit]")].map((b) => { const r = b.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2, s.left + Number(b.dataset.x)] }) })
+    let right = 0
+    for (const [i, [bx, by, px]] of hits.entries()) {
+      await page.mouse.move(bx, by)
+      // 描き直しを待ってから測る: 吹き出しの縦線が今の時刻の点にある
+      const read = () => chart.evaluate((el, px) => {
+        const tip = el.querySelector('[role="tooltip"]')
+        const line = el.querySelector("svg g > line.stroke-line-2")?.getBoundingClientRect()
+        if (!tip || !line || Math.abs(line.left - px) > 1) return null
+        const r = tip.getBoundingClientRect()
+        return { left: r.left, w: r.width, fig: el.querySelector("figure").getBoundingClientRect().right }
+      }, px)
+      await until(read)
+      const t = await read()
+      if (!t) {
+        fail(`積み上げの${i + 1}番目の時刻にマウスを乗せても吹き出しが出ない`)
+        continue
+      }
+      if (t.left >= px) right++
+      else if (t.fig - 1 - px >= t.w + 12) fail(`積み上げの${i + 1}番目の時刻の吹き出しが、右に入るのに点の左に出て前の時刻を隠す`)
+    }
+    if (!right) fail("積み上げで、点の右に出た吹き出しがない(吹き出しの向きを確かめられない)")
   }
   await ctx.close()
 }

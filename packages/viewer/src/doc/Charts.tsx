@@ -22,6 +22,9 @@ const BASE = { top: rem(1.75), right: rem(1.5), bottom: rem(2), left: rem(3.5) }
 const BOTTOM_BARE = rem(0.75)
 /** しきい値のラベルの背景の、文字の左右と線からの間(px) */
 const LIMIT_PAD = 4
+/** 積み上げの合計の、線の右端の札(系列の番号と並べて持つ) */
+const TOTAL_END = "total" as const
+type EndKey = number | typeof TOTAL_END
 const LIMIT_GAP = 3
 /**
  * 一番大きい系列の最大値が、ほかの系列の最大値のこの倍以上(桁が1つ違う)なら、別のグラフに分ける。
@@ -135,8 +138,10 @@ export function ChartBlock({ chart }: { chart: Chart }) {
 /**
  * 折れ線グラフ・積み上げグラフ(```chart・```chart stacked)。縦軸は1本(単位の違う数は別のグラフに。二軸にはしない)。しきい値は横の破線、出来事は縦の点線、時間の範囲は網で、線の動きと出来事の前後を読ませる。
  * 桁の離れた系列(合計と内訳など)は、自動で小さなグラフに分けて縦に並べる(横軸の範囲と位置はそろえる)。
- * 凡例は各グラフの上に出す。3本以上の折れ線と積み上げの面には、線を描く所の右の外の列に系列名も直接添える(色だけでは近くを通る線を見分けられない。
- * 列の中で名前どうし・しきい値のラベルと重ならないよう縦に押して並べ、描く所の外なので時刻の目盛りとも重ならない)。
+ * 系列の色と名前は、凡例か線の右端の札のどちらか1つで全系列を結ぶ(両方を出すと同じ名前を2回読ませ、片方が系列を落とすとどちらを信じるか迷う)。
+ * 3本以上の折れ線と積み上げの面は、線を描く所の右の外の列に全系列(積み上げは合計も)の札が重ならずに入るなら札だけにする(色だけでは近くを通る線を見分けられない。
+ * 列の中で名前どうし・しきい値のラベルと重ならないよう縦に押して並べ、描く所の外なので時刻の目盛りとも重ならない)。入らなければ、各グラフの上の凡例だけにする。
+ * 分けたグラフは、各グラフの見出し(系列名と単位)が凡例を兼ねる。
  * 全系列に共通の単位は、系列名から外して凡例(分けたグラフでは各グラフの見出し)の最後に1回だけ出す。縦軸の上には出さない(単位の場所を1つに決める)。
  * マウスを乗せると、その時刻の値を出す
  */
@@ -218,19 +223,24 @@ function SeriesChart({ chart }: { chart: Chart }) {
     const v = `${fmt(l.value)}${unitOf(groups[k])}`
     return !l.label ? v : l.label.includes(fmt(l.value)) ? l.label : `${v} ${l.label}`
   }
-  // 線の右端の名前を出す系列: 3本以上の折れ線(凡例の色だけでは、近くを通る線を見分けられない)と、積み上げの面
-  const ends = (members: number[]) => (stacked || members.length >= 3 ? members : [])
+  // 線の右端に札を出したい系列: 3本以上の折れ線(凡例の色だけでは、近くを通る線を見分けられない)と、積み上げの面と合計(TOTAL_END)。分けたグラフは見出しが凡例を兼ねるので出さない
+  const wantEnds = (members: number[]): EndKey[] => (split ? [] : stacked ? [...members, TOTAL_END] : members.length >= 3 ? members : [])
+  const endName = (s: EndKey) => (s === TOTAL_END ? "合計" : names[s])
   // 右の列: しきい値のラベルと線の右端の系列名を、描く所の右の外の、線の高さに並べる(置き場所が図ごとに右端・左端と変わらず、点や網の上に載らない)。
   // 列が図の幅の 3 割を超えるほど長い名前なら、列を作らず、しきい値のラベルは描く所の中の空いた所に置く(線を描く所を狭めすぎない)
   const COL_GAP = rem(0.5)
   const SWATCH = rem(0.75)
-  const colW = Math.max(
-    0,
-    ...groups.flatMap((g, k) => [
-      ...limitsOf[k].map((l) => cssWidth(limitText(l, k), FONT.sm, 500) + LIMIT_PAD * 2),
-      ...ends(g).map((s) => SWATCH + rem(0.25) + cssWidth(names[s], FONT.fine, 500) + LIMIT_PAD * 2),
-    ]),
-  )
+  const COL_ROW = rem(1.5)
+  const limitW = (k: number) => limitsOf[k].map((l) => cssWidth(limitText(l, k), FONT.sm, 500) + LIMIT_PAD * 2)
+  const endW = (s: EndKey) => SWATCH + rem(0.25) + cssWidth(endName(s), FONT.fine, 500) + LIMIT_PAD * 2
+  // 札だけにするのは、全系列の札(としきい値のラベル)が、列の幅の上限に収まり、縦に押して並べても枠の高さに重ならずに入るとき。
+  // 高さは文書の中のグラフの高さ(H)で見る(大きく見る画面で伸ばした高さで決めると、文書と大きく見る画面で凡例の出し方が変わる)
+  const direct = groups.map((g, k) => {
+    const es = wantEnds(g)
+    return es.length > 0 && Math.max(...limitW(k), ...es.map(endW)) + COL_GAP <= W * 0.3 && (es.length + limitsOf[k].length) * COL_ROW <= H - 4
+  })
+  const ends = (k: number): EndKey[] => (direct[k] ? wantEnds(groups[k]) : [])
+  const colW = Math.max(0, ...groups.flatMap((_, k) => [...limitW(k), ...ends(k).map(endW)]))
   const column = colW > 0 && colW + COL_GAP <= W * 0.3
   const right = column ? colW + COL_GAP : BASE.right
   // 横軸は、時刻が読めれば時間に比例させる(2分と10分の間隔が同じ幅に見えると、急な立ち上がりが緩やかに見える)。読めなければ行を等間隔に
@@ -408,18 +418,19 @@ function SeriesChart({ chart }: { chart: Chart }) {
       return { b: best?.b ?? { x: W - right - w, y: Math.max(ceil, yl - LIMIT_GAP - bh), w, h: bh }, under: true }
     }
     // 右の列の札(しきい値と系列名)。線の高さを先に、重なれば下へ、枠の下にはみ出せば上へ押して並べる
-    const bh = rem(1.5)
+    const bh = COL_ROW
     const col = column
       ? [
           ...limitsOf[k].map((l) => ({ key: `l${l.value}${l.label}`, at: y(l.value), w: cssWidth(limitText(l, k), FONT.sm, 500) + LIMIT_PAD * 2 })),
-          ...ends(members).flatMap((s) => {
-            const i = chart.rows.findLastIndex((r) => r.values[s] !== null)
-            if (i < 0) return []
-            // 積み上げは面の右端の真ん中に、面が名前の高さより薄ければ出さない(凡例で読む)
+          ...ends(k).map((s) => {
+            // 積み上げの合計は一番上の縁の右端に、面は面の右端の真ん中に(薄い面も札は出す。重なれば押して並べ、色の見本で面と結ぶ)。
+            // 値のない系列(積み上げでは 0 として積む)は、最後の行に置く
+            const i = s === TOTAL_END || stacked ? n - 1 : chart.rows.findLastIndex((r) => r.values[s] !== null)
+            if (s === TOTAL_END) return { key: "t", at: y(cum[total][i]), w: endW(s) }
+            if (i < 0) return { key: `s${s}`, at: M.top, w: endW(s) }
             const lo = stacked && s ? y(cum[s - 1][i]) : stacked ? y(0) : y(top(s, i)!)
             const hi = y(top(s, i)!)
-            if (stacked && lo - hi < FONT.fine * 1.25) return []
-            return [{ key: `s${s}`, at: (lo + hi) / 2, w: SWATCH + rem(0.25) + cssWidth(names[s], FONT.fine, 500) + LIMIT_PAD * 2 }]
+            return { key: `s${s}`, at: (lo + hi) / 2, w: endW(s) }
           }),
         ].sort((a, b) => a.at - b.at)
       : []
@@ -438,7 +449,7 @@ function SeriesChart({ chart }: { chart: Chart }) {
       taken.push(p.b)
       return { ...l, text, ...p }
     })
-    const seriesEnds = col.filter((c) => c.key.startsWith("s")).map((c) => ({ s: Number(c.key.slice(1)), b: colBox(c.key, c.w) }))
+    const seriesEnds = col.filter((c) => c.key === "t" || c.key.startsWith("s")).map((c) => ({ s: (c.key === "t" ? TOTAL_END : Number(c.key.slice(1))) as EndKey, b: colBox(c.key, c.w) }))
     // しきい値に近い点と超えた点の値は、点の横にラベルで出す(すべての点に数字を出すと線が読めなくなるので、しきい値と比べたい点だけ)。
     // しきい値ごとに、その系列(書かなければこのグラフの全系列。積み上げなら合計)の点のうち、縦軸の幅の NEAR 以内の点と、
     // 危険な側が書いてあれば、危険な側にある点と一番危ない点(どれも超えていなければ、一番しきい値に近い点)を拾う。
@@ -519,13 +530,13 @@ function SeriesChart({ chart }: { chart: Chart }) {
         })
         .join("")
     }
-    // 吹き出しは、マウスの反対側(右半分なら縦線の左)の、線を描く所の上か下に置く。しきい値のラベルと出来事の名前にかぶる所は避ける。
+    // 吹き出しは、指を置いた時刻の縦線より後ろ(右)の、線を描く所の上か下に置き、右に入らないときだけ左に置く
+    //(読み手は指を置いた時刻を前の時刻と見比べるので、左を覆うと比べたい前の値が隠れる)。しきい値のラベルと出来事の名前にかぶる所は避ける。
     // グラフの枠(凡例より下、次のグラフの凡例より上)の中に収めるので、凡例も隠さない
     const tipBox = (i: number): Box => {
       const { w, h: th } = tipSize
       const cx = x(i)
       const gap = rem(0.75)
-      const sides = cx > (left + W - right) / 2 ? [cx - gap - w, cx + gap] : [cx + gap, cx - gap - w]
       // 上下は、その時刻の点から遠い側を先に試す(点と線の頂点を吹き出しで隠さないように)
       const vs = members.map((s) => top(s, i)).filter((v): v is number => v !== null)
       const high = vs.length > 0 && vs.reduce((a, v) => a + y(v), 0) / vs.length < (M.top + h - M.bottom) / 2
@@ -533,7 +544,10 @@ function SeriesChart({ chart }: { chart: Chart }) {
       // 積み上げも同じ置き方にする(面は隠れるが、値は吹き出しに全部ある。描画域の上の外に出すと凡例と1行目を隠す)
       const want = high ? h - M.bottom - th : M.top
       const tops = [...Array(Math.max(1, Math.floor((h - th) / 4) + 1)).keys()].map((j) => j * 4).sort((a, b) => Math.abs(a - want) - Math.abs(b - want))
-      const cands = sides.flatMap((tx) => tops.map((ty) => ({ x: tx, y: ty, w, h: th }))).filter((b) => b.x >= 0 && b.x + b.w <= W && b.y >= 0 && b.y + b.h <= h)
+      // 横はグラフの枠(figure)の左右の余白(px-4)まで使ってよい(枠の線の内側なので、どのグラフの吹き出しかは変わらない。
+      // 右端の1つ手前の時刻で、吹き出しが数 px 足りずに左へ回り、前の時刻を隠すことが多いため)
+      const pad = rem(1) - 1
+      const at = (tx: number) => tops.map((ty) => ({ x: tx, y: ty, w, h: th })).filter((b) => b.x >= -pad && b.x + b.w <= W + pad && b.y >= 0 && b.y + b.h <= h)
       // 折れ線の頂点(値の変わり目)も隠さない。マウスを乗せた時刻の点もここに入る
       const vertices = members.flatMap((s) =>
         chart.rows.flatMap((_, j) => {
@@ -541,13 +555,16 @@ function SeriesChart({ chart }: { chart: Chart }) {
           return v === null ? [] : [{ x: x(j) - 6, y: y(v) - 6, w: 12, h: 12 }]
         }),
       )
-      const keep = [...limits.map((l) => l.b), ...seriesEnds.map((e) => e.b), ...valueLabels.map((v) => v.b), ...noteBoxes]
+      // 線の右端の系列名は避けない(吹き出しにも全系列の名前があり、避けると右端の近くで右に置けなくなる)
+      const keep = [...limits.map((l) => l.b), ...valueLabels.map((v) => v.b), ...noteBoxes]
       // 頂点まで全部は避けられないときは、しきい値のラベル・名前を避けたうえで、隠す頂点が一番少ない所に置く
       //(文字は隠すと読めない。頂点は線の続きから読めるが、隠すほど吹き出しが説明している点の近くが読めなくなる)
-      const ok = cands.filter((b) => !keep.some((o) => overlaps(b, o)))
       const hidden = (b: Box) => vertices.filter((o) => overlaps(b, o)).length
-      const best = ok.reduce<Box | undefined>((a, b) => (a === undefined || hidden(b) < hidden(a) ? b : a), undefined)
-      return best ?? cands[0] ?? { x: Math.max(0, Math.min(cx + gap, W - w)), y: 0, w, h: th }
+      const best = (cs: Box[]) => cs.filter((b) => !keep.some((o) => overlaps(b, o))).reduce<Box | undefined>((a, b) => (a === undefined || hidden(b) < hidden(a) ? b : a), undefined)
+      // 右に置ける所(文字を隠さない所)があれば右、なければ左、どちらもなければ枠に入る右か左
+      const r = at(cx + gap)
+      const l = at(cx - gap - w)
+      return best(r) ?? best(l) ?? r[0] ?? l[0] ?? { x: Math.max(0, Math.min(cx + gap, W - w)), y: 0, w, h: th }
     }
     return { members, k, labels, ticksBelow, h, M, ys, y, limits, seriesEnds, valueLabels, events, ranges, noteY, line, area, band, tipBox }
   })
@@ -619,6 +636,13 @@ function SeriesChart({ chart }: { chart: Chart }) {
                   </span>
                 ))}
               </div>
+            ) : direct[k] ? (
+              // 系列名は線の右端の札で読むので、頭には単位だけを出す
+              headUnit(members) && (
+                <div data-chart-legend className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                  {unitTag(members)}
+                </div>
+              )
             ) : stacked ? (
               <div data-chart-legend className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
                 {unitTag(members)}
@@ -728,15 +752,27 @@ function SeriesChart({ chart }: { chart: Chart }) {
                   <line key={l.value + l.label} data-limit-line={l.side ?? ""} x1={left} x2={W - right} y1={y(l.value)} y2={y(l.value)} className={l.side ? "stroke-err" : "stroke-muted-foreground"} strokeWidth={1.5} strokeDasharray={LIMIT_DASH} />
                 ))}
                 {limits.filter((l) => !l.under).map(limitLabel)}
-                {/* 線の右端の系列名(凡例は残す)。系列の色の短い線を添えて、どの線の名前かを色でも結ぶ */}
-                {seriesEnds.map(({ s, b }) => (
-                  <g key={s} data-chart-end={names[s]}>
-                    <line x1={b.x + LIMIT_PAD} x2={b.x + LIMIT_PAD + SWATCH} y1={b.y + b.h / 2} y2={b.y + b.h / 2} stroke={looks[s].color} strokeWidth={stacked ? 6 : 2} strokeDasharray={stacked ? undefined : looks[s].dash} strokeOpacity={stacked ? 0.85 : 1} />
-                    <text x={b.x + LIMIT_PAD + SWATCH + rem(0.25)} y={b.y + b.h / 2} dominantBaseline="central" className="fill-ink text-fine font-medium">
-                      {names[s]}
-                    </text>
-                  </g>
-                ))}
+                {/* 線の右端の系列名(このときは凡例を出さない)。系列の色の短い線を添えて、どの線の名前かを色でも結ぶ。積み上げの合計は合計の線と同じ墨の細い線 */}
+                {seriesEnds.map(({ s, b }) => {
+                  const area = stacked && s !== TOTAL_END
+                  return (
+                    <g key={s} data-chart-end={endName(s)}>
+                      <line
+                        x1={b.x + LIMIT_PAD}
+                        x2={b.x + LIMIT_PAD + SWATCH}
+                        y1={b.y + b.h / 2}
+                        y2={b.y + b.h / 2}
+                        stroke={s === TOTAL_END ? "var(--color-ink)" : looks[s].color}
+                        strokeWidth={area ? 6 : 2}
+                        strokeDasharray={stacked || s === TOTAL_END ? undefined : looks[s].dash}
+                        strokeOpacity={area ? 0.85 : 1}
+                      />
+                      <text x={b.x + LIMIT_PAD + SWATCH + rem(0.25)} y={b.y + b.h / 2} dominantBaseline="central" className="fill-ink text-fine font-medium">
+                        {endName(s)}
+                      </text>
+                    </g>
+                  )
+                })}
                 {/* 点の印。しきい値に近い点・超えた点には、点が詰まっていても付ける(ラベルの数字がどの点のものかを示す) */}
                 {!stacked &&
                   members.flatMap((s) =>

@@ -4,7 +4,7 @@ import { Fragment, useContext, useLayoutEffect, useRef, useState, type CSSProper
 import { useSpecData } from "@/lib/store"
 import { cn } from "@/lib/utils"
 import { InCompare } from "@/lib/overlay"
-import { Markdown } from "../components/Markdown"
+import { Markdown, shortItem } from "../components/Markdown"
 import { List, panelClass, Pill, STRUCK } from "../components/parts"
 import { Badge } from "../components/ui/badge"
 
@@ -120,8 +120,9 @@ function StatNote({ note, tone }: { note?: string; tone?: keyof typeof TONE }) {
   return (
     <span data-stat-note className="flex items-start gap-1 text-fine text-muted-foreground">
       {mark && Icon && <Icon data-stat-mark={tone} strokeWidth={2.25} aria-label={mark.label} className={cn("mt-[0.2em] size-[1.1em] flex-none", TONE[tone!])} />}
+      {/* 注記は数の補足の短い1文が多く、最後の1〜2字だけが次の行に落ちやすい。短い1文なら一覧の項目と同じく文節で揃えて折る(長い注記は流し込む) */}
       {note && (
-        <span className="min-w-0">
+        <span className={cn("min-w-0", shortItem(note))}>
           <Markdown text={note} inline />
         </span>
       )}

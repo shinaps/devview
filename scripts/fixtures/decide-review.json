@@ -69,8 +69,8 @@
     "source": "feature/member-role",
     "items": [
       { "target": "members", "status": "ok" },
-      { "target": "E-1", "status": "diff", "note": "role の値を検証せず、そのまま保存している。" },
-      { "target": "tenants", "status": "missing", "note": "owner がいないテナントを見つける処理が残っている。" }
+      { "target": "E-1", "status": "diff", "note": "role の値を検証せず、そのまま保存している。", "code": [{ "path": "src/routes/members.ts", "line": 14 }] },
+      { "target": "tenants", "status": "missing", "note": "owner がいないテナントを見つける処理が残っている。", "code": [{ "path": "src/routes/members.ts", "line": 80 }] }
     ]
   }
 }
