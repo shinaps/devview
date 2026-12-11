@@ -33,6 +33,25 @@ export function landscape(cands: Size[]): number {
  * 何枚かの図で同じ候補(向き)を選ぶときの landscape。どの図もはっきり縦長でない候補のうち、横長の枠に入れたときいちばん小さく入る図がいちばん大きくなる候補にする。
  * 長い流れを区切った続きの手順図は、図どうしで部品の並びを読み比べるので、向きを揃える。groups は図ごとの候補の大きさ(候補の並びは同じ)
  */
+/**
+ * 縮図で縮める大きさの許し。線のたどりやすさで選ぶ図(landscapeRead)は、いちばん大きく入る候補の 0.85 倍までの大きさで入る候補から、線で選ぶ。
+ * 縮図は本文の列の幅に入れるので、大きさを先にする(線がたどりやすくても細長い帯の配置は、列の幅で文字も箱も豆粒になる)。
+ * 大きさがほぼ同じ候補どうしなら、線が交わらず短いほうが形を読み取りやすい
+ */
+const THUMB_SLACK = 0.85
+
+/**
+ * 線のたどりやすさ(cost。小さいほど読みやすい)で選ぶ図の landscape。はっきり縦長でない候補のうち、横長の枠にいちばん大きく入る候補の
+ * THUMB_SLACK 以上の大きさで入るものの中で、線がいちばんたどりやすいもの
+ */
+export function landscapeRead(cands: Size[], cost: number[]): number {
+  const idx = cands.map((_, i) => i)
+  const wide = idx.filter((i) => wideEnough(cands[i]))
+  const pool = wide.length ? wide : idx
+  const top = Math.max(...pool.map((i) => wideScore(cands[i])))
+  return pool.filter((i) => wideScore(cands[i]) >= top * THUMB_SLACK).reduce((b, i) => (cost[i] < cost[b] ? i : b))
+}
+
 export function landscapeAll(groups: Size[][]): number {
   const score = (i: number) => Math.min(...groups.map((g) => wideScore(g[i])))
   const idx = groups[0].map((_, i) => i)
@@ -72,12 +91,26 @@ const OVERLAY_MAX = 2
  * 配置の候補(横に流す・縦に流すなど)があれば、いちばん大きく入るものを選ぶ。並びが同じ大きさなら先の候補(ふつうの向き)にする。
  * extra は枠の下に足す分(凡例と図が重ならないように)
  */
-export function chooseFit(cands: { width: number; height: number }[], frameW: number, opts: { pad: number; overlay: number; extra?: number }): Fit {
-  const { pad, overlay } = opts
+export function chooseFit(cands: { width: number; height: number }[], frameW: number, opts: { pad: number; overlay: number; extra?: number; cost?: number[] }): Fit {
+  const { pad, overlay, cost } = opts
   const room = overlay - 2 * pad - (opts.extra ?? 0)
   const wfit = (c: { width: number }) => (frameW - 2 * pad) / Math.max(1, c.width)
   // 先の候補(ふつうの向き)を優先し、後の候補は1割以上大きく入るときだけ選ぶ(わずかな差で向きが変わらないように)
   const score = (c: { width: number; height: number }) => Math.min(OVERLAY_MAX, wfit(c), room / Math.max(1, c.height))
+  if (cost) {
+    // 線のたどりやすさ(cost)で選ぶ図: 読める大きさで全体が入る候補があれば、その中で線がいちばんたどりやすいもの。
+    // なければ、読める大きさで幅が枠に入る(縦に送るだけで見られる)候補の中で、線がいちばんたどりやすいもの。
+    // 大きく入るかより線を先にするのは、読める大きさに入っていれば、それ以上大きいことより線を追いやすいことのほうが読む手間を減らすため
+    const all = cands.map((c, i) => ({ c, i }))
+    const least = (xs: typeof all) => xs.reduce((b, x) => (cost[x.i] < cost[b.i] ? x : b))
+    const whole = all.filter(({ c }) => score(c) >= OVERLAY_READABLE)
+    if (whole.length) {
+      const b = least(whole)
+      return { index: b.i, scale: score(b.c), frameH: overlay, whole: true }
+    }
+    const one = all.filter(({ c }) => c.width * OVERLAY_READABLE <= frameW - 2 * pad)
+    if (one.length) return { index: least(one).i, scale: OVERLAY_READABLE, frameH: overlay, whole: false }
+  }
   const b = cands.reduce((b, c, i) => (score(c) > b.s * 1.1 ? { i, s: score(c) } : b), { i: 0, s: score(cands[0]) })
   if (b.s >= OVERLAY_READABLE) return { index: b.i, scale: b.s, frameH: overlay, whole: true }
   // 全体は入らない: 横幅が画面に入る配置のうち、いちばん背の低いものを選ぶ(縦に追う量が少なくて済む。
@@ -150,3 +183,30 @@ export function wireCost(lines: { x: number; y: number }[][]): number {
   return cost
 }
 
+
+/** 交わる2本の線を、目で追う手間に換算した量(px)。交わる所では、どちらへ続く線かを読み分けることになるので、曲がり角より重くする */
+const CROSS = 160
+
+/**
+ * 違う線どうしが交わる数。縦と横の区間が、両方の区間の内側で交わるものだけを数える(同じ所から出る線が重なって進む所や、
+ * 端で触れるだけの所は交わりではない)。ER図・構成図の線は縦横の区間だけでできている
+ */
+export function crossings(lines: { x: number; y: number }[][]): number {
+  type Seg = { a: number; b: number; at: number; line: number }
+  const hs: Seg[] = []
+  const vs: Seg[] = []
+  lines.forEach((ps, line) => {
+    for (let i = 1; i < ps.length; i++) {
+      const [p, q] = [ps[i - 1], ps[i]]
+      if (Math.abs(p.y - q.y) < 0.5 && Math.abs(p.x - q.x) >= 0.5) hs.push({ a: Math.min(p.x, q.x), b: Math.max(p.x, q.x), at: p.y, line })
+      else if (Math.abs(p.x - q.x) < 0.5 && Math.abs(p.y - q.y) >= 0.5) vs.push({ a: Math.min(p.y, q.y), b: Math.max(p.y, q.y), at: p.x, line })
+    }
+  })
+  const inside = (v: number, s: Seg) => v > s.a + 1 && v < s.b - 1
+  let n = 0
+  for (const h of hs) for (const v of vs) if (h.line !== v.line && inside(v.at, h) && inside(h.at, v)) n++
+  return n
+}
+
+/** 線のたどりやすさの目安(小さいほど読みやすい)。線の長さと曲がり角(wireCost)に、交わりの数を CROSS で足したもの */
+export const readCost = (lines: { x: number; y: number }[][]) => wireCost(lines) + CROSS * crossings(lines)

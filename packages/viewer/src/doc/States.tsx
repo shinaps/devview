@@ -356,7 +356,7 @@ export function StateDiagram({ edges, corner }: { edges: StateEdge[]; corner?: R
   const top = corner ? CORNER_H : 0
   // edges は描くたびに新しい配列になるので、中身で比べる
   // 拡大縮小のあとに選び直すときは、線(SVG の道の点)の長さと曲がりで読みやすさを比べ、状態の箱の真ん中を目印にする
-  const { ref, laid, alts, wide, hold, onSettle, onMove } = useFitLayout(`${JSON.stringify(edges)}:${top}`, (aim) => layout(edges, aim, top), {
+  const { ref, laid, alts, cost, wide, hold, onSettle, onMove } = useFitLayout(`${JSON.stringify(edges)}:${top}`, (aim) => layout(edges, aim, top), {
     cost: (l) => wireCost(l.edges.map((e) => pathPoints(e.d))),
     points: (l) => new Map(l.nodes.map((n) => [n.id, { x: n.x + l.dx + n.w / 2, y: n.y + l.dy + n.h / 2 }])),
   })
@@ -368,7 +368,7 @@ export function StateDiagram({ edges, corner }: { edges: StateEdge[]; corner?: R
   if (!laid) return <div ref={ref} data-capture-busy className="h-40 rounded-xl border border-line bg-panel" />
   return (
     <div ref={ref}>
-      <ZoomPane width={laid.width} height={laid.height} label="状態遷移図" alts={alts} wide={wide} hold={hold} onMove={onMove} onSettle={onSettle} corner={corner}>
+      <ZoomPane width={laid.width} height={laid.height} label="状態遷移図" alts={alts} cost={cost} wide={wide} hold={hold} onMove={onMove} onSettle={onSettle} corner={corner}>
       <svg role="group" aria-label={pseudo(edges).map((e) => `${spoken(e.from)} から ${spoken(e.to)}${e.label ? `(${e.label})` : ""}`).join("、")} width={laid.width} height={laid.height} className="block max-w-none">
         <defs>
           <marker id="state-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
