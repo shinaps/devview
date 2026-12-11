@@ -55,6 +55,12 @@ const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "../../..")
 
 /** html: publish で書き出した HTML。doc: ファイル名の頭に付ける文書の id */
 export async function image(html: string, doc: string, o: ImageOpts): Promise<number> {
+  // 書き出す先の誤りは、Chrome を開いて描く前に知らせる
+  const dir = o.all ? resolve(o.out ?? `${doc}-images`) : undefined
+  if (dir && existsSync(dir) && !statSync(dir).isDirectory()) {
+    o.warn(`書き出す先 ${dir} はファイルです。--all の -o には図を入れるフォルダを指定してください`)
+    return 1
+  }
   let chromium: typeof import("playwright-core").chromium
   try {
     ;({ chromium } = await import("playwright-core"))
@@ -95,11 +101,6 @@ export async function image(html: string, doc: string, o: ImageOpts): Promise<nu
         })()
     if (!picks.length) {
       o.warn(`「${o.target}」に当たる図がありません。要素の ID か、図の題か、図の前の見出しの文字を指定してください。画像にできる図:\n${parts.map((p) => `  ${[p.ids.length ? `ID ${p.ids.join(" ")}` : "", p.title ? `題 ${p.title}` : "", !p.ids.length && p.heading ? `見出し ${p.heading}` : ""].filter(Boolean).join("・") || "(ID も題も見出しもない。--all で書き出す)"}  → ${p.name}.png`).join("\n")}`)
-      return 1
-    }
-    const dir = o.all ? resolve(o.out ?? `${doc}-images`) : undefined
-    if (dir && existsSync(dir) && !statSync(dir).isDirectory()) {
-      o.warn(`書き出す先 ${dir} はファイルです。--all の -o には図を入れるフォルダを指定してください`)
       return 1
     }
     // --all は1枚の失敗で止めず、全部を試してから書き出せなかった図をまとめて出す

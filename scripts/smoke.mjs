@@ -551,6 +551,8 @@ const prep = Promise.all([
       [["serve", "--port", "--x"], 1, ["--port の後ろに値がありません"]],
       [["image", join(repo, "docs/ok.md"), "--all", "--orient"], 1, ["--orient の後ろに値がありません"]],
       [["serve", join(repo, "nope")], 1, ["フォルダが見つかりません"]],
+      // image の --all の -o がファイルなら、Chrome を開く前に文で止める
+      [["image", join(repo, "docs/ok.md"), "--all", "-o", join(repo, "docs/ok.md")], 1, ["はファイルです"]],
       [["--help"], 0, ["-v, --version"]],
       [["-h"], 0, ["-h, --help"]],
     ]
@@ -611,6 +613,13 @@ const prep = Promise.all([
       const before = seen("a.md")
       rmSync(join(live, "a.md"))
       if (!(await until(async () => seen("a.md") > before))) failures.push("[serve] 文書を消しても知らせない")
+      // 部品の icon の画像を保存し直したら、それを使う文書を読み直して知らせる
+      writeFileSync(join(live, "i.svg"), '<svg xmlns="http://www.w3.org/2000/svg"><rect width="4" height="4"/></svg>')
+      writeFileSync(join(live, "c.json"), JSON.stringify({ feature: { id: "c", title: "C" }, components: [{ id: "x", name: "X", kind: "worker", icon: "i.svg" }] }))
+      await until(async () => seen("c.json") >= 1)
+      const iconBefore = seen("c.json")
+      writeFileSync(join(live, "i.svg"), '<svg xmlns="http://www.w3.org/2000/svg"><rect width="8" height="8"/></svg>')
+      if (!(await until(async () => seen("c.json") > iconBefore))) failures.push("[serve] 部品の icon の画像を保存し直しても知らせない")
       es.destroy()
     } finally {
       proc.kill()
