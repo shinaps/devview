@@ -1,11 +1,13 @@
 import { SERIES_UNIT } from "./basics.ts"
+import { parseCalc, type Calc } from "./calc.ts"
+import { parseMath, type MathItem } from "./math.ts"
 
 /**
  * 量の図(```sankey・```pie)の読み方。
  * どれも1行に1つ、`|` で区切る(```chart と同じ流儀)。単位は値の見出し・系列名の末尾に `(万円)` と書く。
  * check とビューアが同じ読み方をするよう、ここだけで読み、書き間違いも読むときに集める(issues)
  */
-export const FIGURE_LANGS = ["sankey", "pie"] as const
+export const FIGURE_LANGS = ["sankey", "pie", "calc", "math"] as const
 export type FigureLang = (typeof FIGURE_LANGS)[number]
 export const isFigureLang = (lang: string): lang is FigureLang => (FIGURE_LANGS as readonly string[]).includes(lang)
 
@@ -13,6 +15,8 @@ export const isFigureLang = (lang: string): lang is FigureLang => (FIGURE_LANGS 
 export const FIGURE_LABEL: Record<FigureLang, string> = {
   sankey: "サンキー",
   pie: "円グラフ",
+  calc: "試算",
+  math: "数式",
 }
 
 /** 書き間違い。line は囲みの中の行の番号(0 から。行に結び付かないものは省く)。error は描けないもの */
@@ -24,6 +28,9 @@ export type PieSlice = { name: string; value: number }
 export type Figure =
   | { kind: "sankey"; title: string; unit: string; links: SankeyLink[] }
   | { kind: "pie"; donut: boolean; title: string; unit: string; percent: boolean; slices: PieSlice[] }
+  // 試算(calc.ts)と数式(math.ts)。量の図と同じく、囲みを読むときに書き間違いを集める
+  | { kind: "calc"; calc: Calc }
+  | { kind: "math"; items: MathItem[] }
 
 /** ```pie の後ろに書ける言葉 */
 export const PIE_WORDS = ["donut"] as const
@@ -171,6 +178,14 @@ function parsePie(body: string[], words: string[], issues: FigureIssue[]): Figur
 
 export function parseFigure(lang: FigureLang, body: string[], words: string[]): { figure: Figure; issues: FigureIssue[] } {
   const issues: FigureIssue[] = []
+  if (lang === "calc") {
+    const r = parseCalc(body)
+    return { figure: { kind: "calc", calc: r.calc }, issues: r.issues }
+  }
+  if (lang === "math") {
+    const r = parseMath(body)
+    return { figure: { kind: "math", items: r.items }, issues: r.issues }
+  }
   const figure = lang === "sankey" ? parseSankey(body, issues) : parsePie(body, words, issues)
   return { figure, issues }
 }

@@ -19,6 +19,7 @@ import { grammarsFor } from "../packages/cli/src/highlight.ts"
 import { crossings, curveCrossings, landscapeRead } from "../packages/viewer/src/lib/fit.ts"
 import { catalogItems, expressions, headHref, itemLink } from "./catalog-doc.ts"
 import { checkFigures, figureSchemaChecks } from "./smoke-figures.mjs"
+import { calcSchemaChecks, checkCalc } from "./smoke-calc.mjs"
 import { proseFigureChecks } from "./smoke-prose.mjs"
 import { checkPages, pageSchemaChecks } from "./smoke-pages.mjs"
 import { checkInlineFlow, inlineFlowSchemaChecks } from "./smoke-inline-flow.mjs"
@@ -999,6 +1000,8 @@ prep.catch(() => {})
 
 // 量と木の図の読み方と check(描かれ方はカタログの見本で checkFigures が確かめる)
 figureSchemaChecks((m) => failures.push(`[量と木の図] ${m}`))
+// 試算の計算・数式の読み方と check(描かれ方は publish した HTML で checkCalc が確かめる)
+calcSchemaChecks((m) => failures.push(`[試算と数式] ${m}`))
 
 // 図で見せるべきことを文だけで書いた段落・箇条書きの注意(典型で出る・隣に同じ部品があれば出ない・見本で出ない)
 proseFigureChecks(root, (m) => failures.push(`[文で書いた図] ${m}`))
@@ -9708,6 +9711,7 @@ const jobs = [
   ["serve", checkServe],
   ["ページ", () => checkPages({ browser, base, dir, root, failures, until, cliAny })],
   ["その場の手順図", () => checkInlineFlow({ browser, base, dir, root, failures, until, cliAny })],
+  ["試算と数式", () => checkCalc({ browser, dir, failures, until, cliAny })],
   ["HTML で保存", () => checkHtmlSave({ browser, base, dir, root, failures, until, cliAny })],
   ["リンクのアイコン", () => checkLinkIcons({ browser, base, dir, failures, cliAny })],
   ["runbook", withClipboard(checkRunbook)],

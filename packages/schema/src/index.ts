@@ -8,8 +8,11 @@ import { longCellMessage, longCells, proseFigureMessage, proseFigures } from "./
 import { isLane, isLaneLang, laneAttachments, laneWarnings, parseLane, type LaneBlock } from "./lanes.js"
 export * from "./lanes.js"
 import { isFigureLang, parseFigure, type Figure, type FigureIssue } from "./figures.ts"
+import { inlineMaths, renderMath } from "./math.ts"
 
 export * from "./figures.ts"
+export * from "./calc.ts"
+export * from "./math.ts"
 
 /**
  * 文書(.md)とデータ(.json)のスキーマ。ビューアと CLI の両方がこれを使う。
@@ -2891,6 +2894,15 @@ export function validate(raw: unknown): Validation {
   for (const x of proseFigures(spec, byPage)) warnings.push({ path: `文書 ${x.line} 行目`, message: proseFigureMessage(x) })
   // 1行に文を詰め込んだ表のセル・チェックリストの項目(変な所で折り返される。条件や理由は列・入れ子に分けさせる)
   for (const x of longCells(byPage)) warnings.push({ path: `文書 ${x.line} 行目`, message: longCellMessage(x) })
+  // 文の中の数式 $…$ の書き間違い(ビューアは読めない式を書いたままの文字で出す)
+  for (const b of allBlocks(byPage.flat()))
+    if (b.type === "md")
+      b.text.split("\n").forEach((l, k) => {
+        for (const m of inlineMaths(stripInlineCode(l, "x"))) {
+          const r = renderMath(m.tex, false)
+          if (r.error) warnings.push({ path: `文書 ${b.line + k} 行目`, message: `文の中の数式 $${m.tex}$ が読めません: ${r.error}` })
+        }
+      })
 
   spec.components.forEach((c, i) => {
     if (c.zone) need(zones.has(c.zone), `components.${i}.zone`, noZone(c.zone))
@@ -3269,13 +3281,13 @@ export function validate(raw: unknown): Validation {
       if (b.unclosed && !clashed.has(b)) need(false, at, "この行で開いた囲みに、閉じの行がありません。開きと同じ数以上の ` だけの行(```)で閉じてください(中に囲みを置いたなら、外側の ` を中より多くします)")
       if (b.type === "code" && removedPart("```" + b.lang)) need(false, at, removedPart("```" + b.lang)!)
       if (b.type === "code" && b.lang === "quadrant") warnings.push({ path: at, message: QUADRANT_GONE })
-      if (inCompare.has(b) && (b.type === "embed" || b.type === "arch" || b.type === "er" || b.type === "list" || b.type === "assumptions" || b.type === "diff" || b.type === "compare" || b.type === "replies" || b.type === "select"))
+      if (inCompare.has(b) && (b.type === "embed" || b.type === "arch" || b.type === "er" || b.type === "list" || b.type === "assumptions" || b.type === "diff" || b.type === "compare" || b.type === "replies" || b.type === "select" || (b.type === "figure" && b.figure.kind === "calc")))
         warnings.push({
           path: at,
           message:
             b.type === "diff"
               ? "差分はそれだけで左右に並ぶので、```compare の中ではなく外に置いてください"
-              : "```compare の左右は幅が半分なので、構成図・ER図・要素のカード・一覧・前後の比較・選んで見るは読める大きさになりません。前後の比較の外の、前か後ろに置いてください(前後の比較の中に置けるのは文と、trace・chart・stats・states・tree・timeline・コードの囲みです)",
+              : "```compare の左右は幅が半分なので、構成図・ER図・要素のカード・一覧・前後の比較・選んで見る・試算は読める大きさになりません。前後の比較の外の、前か後ろに置いてください(前後の比較の中に置けるのは文と、trace・chart・stats・states・tree・timeline・コードの囲みです)",
         })
       // 引けない [[ ]] は、ビューアで名前もアイコンもない警告色のチップになり、何を指したかったのか読めない
       const chipSeen = new Set<string>()
