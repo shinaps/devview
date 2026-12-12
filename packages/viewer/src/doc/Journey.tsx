@@ -1,9 +1,10 @@
+import { WidthProbe } from "../components/WidthProbe"
 import type { Journey as JourneyData } from "@shinaps/devview-schema"
 import { FIGURE_BAR, FigureBar } from "@/components/PartTools"
 import { UserRound } from "lucide-react"
 import { useLayoutEffect, useRef, useState } from "react"
 import { Markdown } from "../components/Markdown"
-import { FONT, rem, textWidth, useFontsVersion, useBoxWidth } from "../lib/measure"
+import { FONT, rem, textWidth, useFontsVersion } from "../lib/measure"
 import { useSpecData } from "../lib/store"
 import { cn } from "../lib/utils"
 import { HScroll, inlineChipWidth, panelClass } from "../components/parts"
@@ -108,8 +109,7 @@ export function Journey({ journey }: { journey: JourneyData }) {
   const low = Math.min(...steps.map((s) => s.score))
   const n = steps.length
   const grid = useRef<HTMLDivElement>(null)
-  const frame = useRef<HTMLElement>(null)
-  const W = useBoxWidth(frame)
+  const [W, setWidth] = useState(760)
   // 行動の列の中心(px、格子の左端から)。列の幅は文の長さで違うので、描いたあとに測って顔と線を列の真ん中に置く
   const [xs, setXs] = useState<number[]>([])
   useLayoutEffect(() => {
@@ -165,7 +165,8 @@ export function Journey({ journey }: { journey: JourneyData }) {
   const key = (a: string[]) => [...a].sort().join("\n")
   const shared = n > 1 && steps[0].actors.length > 0 && steps.every((s) => key(s.actors) === key(steps[0].actors))
   return (
-    <figure ref={frame} data-journey className={cn(panelClass, "px-4 py-3")}>
+    <figure data-journey className={cn(panelClass, "px-4 py-3")}>
+      <WidthProbe onWidth={setWidth} />
       <FigureBar className={FIGURE_BAR} />
       {shared && (
         <div data-journey-actors className="mb-2 flex flex-wrap gap-x-2">

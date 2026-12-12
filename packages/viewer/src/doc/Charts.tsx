@@ -1,3 +1,4 @@
+import { WidthProbe } from "../components/WidthProbe"
 import { panelClass } from "../components/parts"
 import {
   CHART_COLORS,
@@ -15,7 +16,7 @@ import {
 import { FIGURE_BAR, FigureBar } from "@/components/PartTools"
 import { Fragment, useLayoutEffect, useRef, useState } from "react"
 import { useOverlayHeight } from "@/lib/overlay"
-import { FONT, rem, cssWidth, textWidth, useFontsVersion, useBoxWidth } from "../lib/measure"
+import { FONT, rem, cssWidth, textWidth, useFontsVersion } from "../lib/measure"
 import { cn } from "../lib/utils"
 import { labelWords, Tip, TipRow, useTip, ValueTable } from "./figures/common"
 
@@ -166,7 +167,8 @@ function SeriesChart({ chart }: { chart: Chart }) {
   const box = useRef<HTMLDivElement>(null)
   const tip = useRef<HTMLDivElement>(null)
   const [tipSize, setTipSize] = useState({ w: 0, h: 0 })
-  const W = useBoxWidth(box, 320)
+  const [width, setWidth] = useState(760)
+  const W = Math.max(width, 320)
   // 吹き出しの置き場所は、実際の大きさで決める(文字の幅から見積もると、フォントや倍率でずれてしきい値のラベルにかぶる)
   useLayoutEffect(() => {
     const el = tip.current
@@ -646,7 +648,8 @@ function SeriesChart({ chart }: { chart: Chart }) {
     // 注記と目盛りが読める幅を確保し、収まらないときはグラフの中だけを横に送る。
     <figure data-chart-series={series.length} className={cn(panelClass, "overflow-x-auto px-2 pt-3 pb-2 sm:px-4")}>
       <FigureBar className={FIGURE_BAR} />
-      <div ref={box} className="flex flex-col gap-3" onMouseLeave={() => setHover(null)}>
+      <div ref={box} className="relative flex flex-col gap-3" onMouseLeave={() => setHover(null)}>
+        <WidthProbe onWidth={setWidth} absolute />
         {panels.map(({ members, k, labels, ticksBelow, h, M, ys, y, limits, seriesEnds, valueLabels, events, ranges, noteY, line, area, band, tipBox }) => (
           // 分けたグラフどうしは間を広くとる(下のグラフの凡例が上のグラフの縦軸の目盛りに接して、上のグラフの続きに読めないように)
           <div key={k} data-chart-panel className={cn("flex flex-col gap-1", k > 0 && "mt-4")}>
@@ -1020,11 +1023,11 @@ const signed = (v: number) => (v > 0 ? `+${fmt(v)}` : v < 0 ? `−${fmt(-v)}` : 
  */
 function Waterfall({ chart }: { chart: Chart }) {
   useFontsVersion()
-  const box = useRef<HTMLDivElement>(null)
   // 吹き出しはほかのグラフと同じ部品で、指を置いた棒の値と前後を出す
   const { box: tipBox, tip, show, hide } = useTip()
   const unit = SERIES_UNIT.exec(chart.series[0] ?? "")?.[1].trim() ?? ""
-  const W = useBoxWidth(box, 320)
+  const [width, setWidth] = useState(760)
+  const W = Math.max(width, 320)
   const overlay = useOverlayHeight()
   const bars = waterfallBars(chart)
   const n = Math.max(1, bars.length)
@@ -1050,7 +1053,8 @@ function Waterfall({ chart }: { chart: Chart }) {
   return (
     <figure data-waterfall className={cn(panelClass, "overflow-x-auto px-4 pt-3 pb-2")}>
       <FigureBar className={FIGURE_BAR} />
-      <div ref={box} className="flex flex-col gap-1" style={{ minWidth: left + right + n * slotMin }}>
+      <div className="relative flex flex-col gap-1" style={{ minWidth: left + right + n * slotMin }}>
+        <WidthProbe onWidth={setWidth} absolute />
         <div data-chart-legend className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
           {/* 頭は折れ線と同じ「単位 X」と、何の数か(単位を外した系列名)の形 */}
           {unit && (

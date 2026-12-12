@@ -1,10 +1,11 @@
+import { WidthProbe } from "../components/WidthProbe"
 import { ganttSchedule, ganttShown, type Gantt as GanttData, type GanttStatus } from "@shinaps/devview-schema"
 import { FIGURE_BAR, FigureBar } from "@/components/PartTools"
 import { CircleAlert, UserRound } from "lucide-react"
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { Markdown } from "../components/Markdown"
 import { HScroll, panelClass } from "../components/parts"
-import { FONT, rem, textWidth, useFontsVersion, useBoxWidth } from "../lib/measure"
+import { FONT, rem, textWidth, useFontsVersion } from "../lib/measure"
 import { cn } from "../lib/utils"
 import { useRowCenters } from "./laneKit"
 import { LaneAttach } from "./LaneAttach"
@@ -57,7 +58,7 @@ export function Gantt({ gantt }: { gantt: GanttData }) {
   const box = useRef<HTMLDivElement>(null)
   const grid = useRef<HTMLDivElement>(null)
   const arrowId = useId()
-  const W = useBoxWidth(box)
+  const [W, setWidth] = useState(760)
   const { spans, today } = useMemo(() => ganttSchedule(gantt), [gantt])
   const rows = useMemo(() => {
     // 段階の見出しの行を、作業の前に挟む(書いた順のまま)
@@ -199,6 +200,7 @@ export function Gantt({ gantt }: { gantt: GanttData }) {
   const head = rem(4.25)
   return (
     <figure ref={box} data-gantt className={cn(panelClass, "px-4 py-3")}>
+      <WidthProbe onWidth={setWidth} />
       <FigureBar className={FIGURE_BAR} />
       {/* 長い計画は横に送る。送れることは HScroll の送るボタンで示す */}
       <HScroll>

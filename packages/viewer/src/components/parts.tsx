@@ -1,3 +1,4 @@
+import { WidthProbe } from "./WidthProbe"
 import {
   diffSides,
   lineInDiff,
@@ -270,20 +271,12 @@ const STACKED_MD = cn(
  * sections のときは children に区切りごとの tbody を並べる(API の受け取る・返す・エラー。1つの表の中で区切りの帯の行から始める)
  */
 export function FieldTable({ tracks, sections, children }: { tracks: Tracks; sections?: boolean; children: ReactNode }) {
-  const ref = useRef<HTMLDivElement>(null)
   const [stacked, setStacked] = useState(false)
   const { fit } = tracks
-  useLayoutEffect(() => {
-    const el = ref.current
-    if (!el) return
-    const update = () => setStacked(el.clientWidth > 0 && el.clientWidth < fit)
-    update()
-    const ro = new ResizeObserver(update)
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [fit])
+  const update = useCallback((width: number) => setStacked(width > 0 && width < fit), [fit])
   return (
-    <div ref={ref} data-field-table data-stacked={stacked || undefined}>
+    <div data-field-table data-stacked={stacked || undefined}>
+      <WidthProbe onWidth={update} />
       <Table
         style={{ "--cols": tracks.tracks } as CSSProperties}
         className={cn(
