@@ -20,6 +20,8 @@
 
 ## 修正とリリース
 
+外部の利用者には [CONTRIBUTING.md](CONTRIBUTING.md) に沿って Issue での報告を案内する。以下の開発・公開手順はオーナーが管理する環境での作業に限る。
+
 他のプロジェクトで見つけた問題もここで直し、発見元のプロジェクトと Issue をコミットメッセージに記す。
 
 日常の確認は `bun run verify`。push 前に `bun run verify --extended` を通したら確認なしで `origin main` に push してよい。push 後は [CHANGELOG](CHANGELOG.md) の「次の版」に変更を書き、修正は `pnpm release patch`、機能追加は `pnpm release minor` でリリースする。

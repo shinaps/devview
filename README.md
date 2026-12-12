@@ -37,6 +37,10 @@ devview serve
 - 文書は使い捨てです。`check` は必要に応じて Git のグローバル除外設定に `.devview/` を追加します。
 - 出力時に外部リンク先からアイコンを取得します。通信を避けるには `DEVVIEW_LINK_ICONS=0` を設定します。
 
+## フィードバック
+
+不具合や改善要望は [GitHub Issues](https://github.com/shinaps/devview/issues/new/choose) で歓迎します。開発・保守はオーナーが担当し、外部からの Pull Request やパッチは受け付けていません。[投稿ガイド](CONTRIBUTING.md)をご覧ください。
+
 ## 開発環境で試す
 
 Bun 1.4 以上と pnpm 10 を用意し、リポジトリのルートで実行します。
