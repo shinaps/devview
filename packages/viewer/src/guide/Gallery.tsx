@@ -1,18 +1,12 @@
 import { parseDoc, type GuideItem, type GuideRecipe } from "@shinaps/devview-schema"
 import { Terminal } from "lucide-react"
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { memo, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { DocExample } from "@/doc/Doc"
 import { partURL } from "./links"
 
 // 一覧の縮図も本物の部品を使う。画面外の複雑な図は配置せず、操作は詳細画面で受ける。
-const Thumbnail = memo(function Thumbnail({ item }: { item: GuideItem }) {
+const Thumbnail = memo(function Thumbnail({ item, mounted }: { item: GuideItem; mounted: boolean }) {
   const box = useRef<HTMLDivElement>(null)
-  const [mounted, setMounted] = useState(false)
-  useEffect(() => {
-    const observer = new IntersectionObserver(([entry]) => setMounted(entry.isIntersecting), { rootMargin: "140px" })
-    observer.observe(box.current!)
-    return () => observer.disconnect()
-  }, [])
   useLayoutEffect(() => {
     if (!mounted) return
     const outer = box.current!,
@@ -59,13 +53,45 @@ const Thumbnail = memo(function Thumbnail({ item }: { item: GuideItem }) {
   )
 })
 
-function Grid({ items }: { items: GuideItem[] }) {
+function Grid({ items, top }: { items: GuideItem[]; top: number }) {
+  const grid = useRef<HTMLDivElement>(null)
+  const [visible, setVisible] = useState<Set<string>>(() => new Set())
+  useLayoutEffect(() => {
+    const el = grid.current!
+    const main = el.closest("main")!
+    // 最初の通知は描画後に届く。戻る位置にあるカードは初回の描画に含め、以後は画面の近くだけ描く。
+    main.scrollTop = top
+    const bounds = main.getBoundingClientRect()
+    const cards = new Set<string>()
+    const update = () => {
+      const next = new Set(cards)
+      setVisible((prev) => (prev.size === next.size && [...prev].every((key) => next.has(key)) ? prev : next))
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          const key = entry.target.getAttribute("data-key")!
+          if (entry.isIntersecting) cards.add(key)
+          else cards.delete(key)
+        }
+        update()
+      },
+      { root: main, rootMargin: "140px" },
+    )
+    for (const card of el.children) {
+      const rect = card.getBoundingClientRect()
+      if (rect.bottom > bounds.top && rect.top < bounds.bottom) cards.add(card.getAttribute("data-key")!)
+      observer.observe(card)
+    }
+    update()
+    return () => observer.disconnect()
+  }, [items, top])
   return (
-    <div className="grid gap-x-5 gap-y-7 md:grid-cols-2 min-[1440px]:grid-cols-3">
+    <div ref={grid} className="grid gap-x-5 gap-y-7 md:grid-cols-2 min-[1440px]:grid-cols-3">
       {items.map((item) => (
-        <div key={item.key} className="group relative min-w-0">
+        <div key={item.key} data-key={item.key} className="group relative min-w-0">
           <div className="overflow-hidden rounded-xl border border-line bg-panel transition-colors group-hover:border-faint">
-            <Thumbnail item={item} />
+            <Thumbnail item={item} mounted={visible.has(item.key)} />
           </div>
           <a data-guide href={partURL(item.key)} className="mt-3 flex items-center gap-2 text-sm font-semibold after:absolute after:inset-0 after:rounded-xl">
             {item.name}
@@ -77,10 +103,11 @@ function Grid({ items }: { items: GuideItem[] }) {
 }
 
 // 最初の画面だけでも、図・コード・数値などの異なる使い方を比較できる順にする。
-const featured = ["chart", "diff", "pie", "gantt", "architecture", "trace"]
+const featured = ["chart", "diff", "pie", "gantt", "architecture", "trace", "stats", "checklist", "table"]
 const order = (key: string) => (featured.includes(key) ? featured.indexOf(key) : featured.length)
-export function Gallery({ items, recipes, query }: { items: GuideItem[]; recipes: GuideRecipe[]; query: string }) {
+export function Gallery({ items, recipes, query, top }: { items: GuideItem[]; recipes: GuideRecipe[]; query: string; top: number }) {
   const filtered = query.trim().length > 0
+  const sorted = useMemo(() => (filtered ? items : items.toSorted((a, b) => order(a.key) - order(b.key))), [items, filtered])
   return (
     <>
       <h1 className="mb-6 flex items-baseline gap-3 text-2xl font-semibold tracking-tight">
@@ -94,7 +121,7 @@ export function Gallery({ items, recipes, query }: { items: GuideItem[]; recipes
           <span className="text-sm text-muted-foreground">{x.description}</span>
         </a>
       ))}
-      {!items.length && !recipes.length ? <p>該当する部品はありません。</p> : <Grid items={filtered ? items : items.toSorted((a, b) => order(a.key) - order(b.key))} />}
+      {!items.length && !recipes.length ? <p>該当する部品はありません。</p> : <Grid items={sorted} top={top} />}
     </>
   )
 }

@@ -69,11 +69,25 @@ function Sidebar({ guide, active }: { guide: Guide; active: string }) {
 }
 
 export function GuideSite({ guide, initial }: { guide: Guide; initial: Loaded }) {
-  const [part, setPart] = useState(current)
-  const [query, setQuery] = useState("")
+  // 同じ部品でも検索経由で開き直した履歴には、別々の読み位置がある。
+  const [place, setPlace] = useState(() => ({ part: current(), query: "", top: 0, beforeSearch: 0 }))
+  const { part, query, top, beforeSearch } = place
   const search = useRef<HTMLInputElement>(null)
   const main = useRef<HTMLElement>(null)
-  const restore = useRef(0)
+  const savePlace = (value = query, position = main.current?.scrollTop) => {
+    try {
+      history.replaceState({ guideQuery: value, guideTop: position, beforeSearch }, "")
+    } catch {
+      // 埋め込み先が履歴の書き換えを許可しない場合も閲覧を続ける。
+    }
+  }
+  const changeQuery = (next: string) => {
+    if (next === query) return
+    const origin = query.trim() ? beforeSearch : (main.current?.scrollTop ?? 0)
+    // 検索前も現在も先頭なら scrollend は発生しない。
+    if (!next.trim()) savePlace("", origin)
+    setPlace({ part, query: next, top: next.trim() ? 0 : origin, beforeSearch: origin })
+  }
   const item = guide.items.find((i) => i.key === part)
   const recipe = guide.recipes.find((x) => "recipe-" + x.key === part)
   // 本文は入力のたびに正規化しない。空検索では索引も走査しない。
@@ -96,9 +110,7 @@ export function GuideSite({ guide, initial }: { guide: Guide; initial: Loaded })
   const browsing = query.trim() || (!item && !recipe && part !== "start")
   useEffect(() => {
     const pop = (event: PopStateEvent) => {
-      restore.current = event.state?.guideTop ?? 0
-      setQuery(event.state?.guideQuery ?? "")
-      setPart(current())
+      setPlace({ part: current(), query: event.state?.guideQuery ?? "", top: event.state?.guideTop ?? 0, beforeSearch: event.state?.beforeSearch ?? 0 })
     }
     const key = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
@@ -115,10 +127,22 @@ export function GuideSite({ guide, initial }: { guide: Guide; initial: Loaded })
     }
   }, [])
   useLayoutEffect(() => {
-    main.current?.scrollTo(0, restore.current)
-    restore.current = 0
     document.title = (query ? "検索" : (item?.name ?? recipe?.title ?? (part === "start" ? "はじめに" : "部品一覧"))) + " – DevView"
-  }, [part, item, recipe, query])
+    const el = main.current!
+    el.scrollTop = top
+    // 非同期で図が広がるまで、元の位置がスクロール範囲の外にある場合だけ待つ。
+    if (el.scrollTop + 1 >= top) return
+    let last = el.scrollTop
+    const observer = new ResizeObserver(() => {
+      // 配置を待つ間に利用者が読み進めたら、その位置を優先する。
+      if (el.scrollTop !== last) return observer.disconnect()
+      el.scrollTop = top
+      last = el.scrollTop
+      if (el.scrollTop + 1 >= top || !el.querySelector("[data-capture-busy]")) observer.disconnect()
+    })
+    for (const child of el.children) observer.observe(child)
+    return () => observer.disconnect()
+  }, [place, part, item, recipe, query, top])
   const single = useMemo(() => ({ ...initial, specs: initial.specs.filter((x) => x.id === initial.currentId) }), [initial])
   const active = query.trim() ? "" : part
   const nav = useMemo(() => <Sidebar guide={guide} active={active} />, [guide, active])
@@ -145,16 +169,14 @@ export function GuideSite({ guide, initial }: { guide: Guide; initial: Loaded })
           e.preventDefault()
           if (next.href !== location.href || query.trim()) {
             try {
-              history.replaceState({ guideQuery: query, guideTop: main.current?.scrollTop }, "")
+              savePlace()
               history.pushState(null, "", next)
             } catch {
               location.assign(next)
               return
             }
           }
-          setPart(current())
-          setQuery("")
-          if (!query && current() === part) main.current?.scrollTo(0, 0)
+          setPlace({ part: current(), query: "", top: 0, beforeSearch: 0 })
           main.current?.focus({ preventScroll: true })
         }}
       >
@@ -172,10 +194,10 @@ export function GuideSite({ guide, initial }: { guide: Guide; initial: Loaded })
                   aria-label="部品を検索"
                   placeholder="検索"
                   className="h-9 w-full min-w-0 rounded-lg border border-line bg-soft/35 pr-3 pl-9 text-sm placeholder:text-faint focus:border-faint"
-                  onChange={(e) => setQuery(e.target.value)}
+                  onChange={(e) => changeQuery(e.target.value)}
                   onKeyDown={(e) => {
                     if (e.nativeEvent.isComposing) return
-                    if (e.key === "Escape") setQuery("")
+                    if (e.key === "Escape") changeQuery("")
                     if (e.key === "Enter" && query.trim()) main.current?.querySelector<HTMLAnchorElement>("a[data-guide]")?.click()
                   }}
                 />
@@ -189,10 +211,10 @@ export function GuideSite({ guide, initial }: { guide: Guide; initial: Loaded })
             </>
           }
         >
-          <main ref={main} tabIndex={-1} className="min-w-0 flex-1 overflow-auto px-3 pt-8 pb-20 outline-none sm:px-9 lg:px-12 lg:pt-12">
+          <main ref={main} onScrollEnd={() => savePlace()} tabIndex={-1} className="min-w-0 flex-1 overflow-auto px-3 pt-8 pb-20 outline-none sm:px-9 lg:px-12 lg:pt-12">
             <SpecProvider initial={single} reader={reader} key={browsing ? "gallery" : part}>
               <CopyMenu>
-                {browsing ? <Gallery {...visible} query={query} /> : recipe ? <RecipePage recipe={recipe} /> : item ? <Detail item={item} guide={guide} /> : <Start />}
+                {browsing ? <Gallery {...visible} query={query} top={top} /> : recipe ? <RecipePage recipe={recipe} /> : item ? <Detail item={item} guide={guide} /> : <Start />}
               </CopyMenu>
             </SpecProvider>
           </main>

@@ -395,11 +395,18 @@ const eachDoc = async (label, viewport, files, check) => {
 const tPrep = performance.now()
 const JOBS = verificationJobs()
 const schedule = queue(JOBS)
-const browserReady = launch()
-const smokeHtml = schedule(() => cli("publish", ...examples, "-o", html)).then((out) => process.stdout.write(out))
-const catalogHtml = schedule(() => run(process.execPath, ["scripts/catalog.ts", "--flat", "-o", join(dir, "catalog.html")], { cwd: root }))
-const prep = Promise.all([
-  smokeHtml,
+const filter = process.env.SMOKE_ONLY ? new RegExp(process.env.SMOKE_ONLY) : null
+// 個別実行では選んだ組が必要とする HTML だけを用意する。同じ HTML を使う組は書き出しを共有する。
+function once<T>(start: () => Promise<T>) {
+  let result: Promise<T> | undefined
+  return () => (result ??= start())
+}
+const browserLaunch = launch()
+const browserReady = () => browserLaunch
+const smokeHtml = once(() => schedule(() => cli("publish", ...examples, "-o", html)).then((out) => process.stdout.write(out)))
+const catalogHtml = once(() => schedule(() => run(process.execPath, ["scripts/catalog.ts", "--flat", "-o", join(dir, "catalog.html")], { cwd: root })))
+const prepareFiles = () => [
+  smokeHtml(),
   // 表現のキーと名前(利用者が「これで表現して」と頼む呼び名): キーは一意で小文字の kebab-case(描く部品が違うものだけ。変わり種のキーの / や名前の括弧は作らない)、
   // 名前も一意で、手引きの早見表にすべてのキーと名前の組がある(キーか名前から書き方を引けないと、頼まれても書けない)
   schedule(async () => {
@@ -489,7 +496,7 @@ const prep = Promise.all([
   }),
   // 部品カタログ: 書き出せる(parts.md の書き方と、書き出す描かれ方だけの文書が check を通る)
   // 選んで見るの項目は全部並べて書き出す(見本の描かれ方の確かめは、選ばれていない項目も見る)。選んで見るそのものは、ほどかない catalog-select.html で確かめる
-  catalogHtml,
+  catalogHtml(),
   // 選んで見る(select)の確かめの文書: 写真のアップロードのデータに、構成図・API・手順図を選んで見る文書を書き、ほかの文書と一緒に書き出す(上のバーの文書の切り替えのボタンと見比べる)
   schedule(async () => {
     copyFileSync(join(root, "examples/cloudflare-upload.json"), join(dir, "select.json"))
@@ -972,9 +979,20 @@ const prep = Promise.all([
       `<!doctype html><body style="margin:0"><iframe src="runbook.html" sandbox="allow-scripts" style="border:0;width:100vw;height:100vh"></iframe>`,
     ),
   ),
-]).then(() => process.env.SMOKE_TIME && console.error(`  ${((performance.now() - tPrep) / 1000).toFixed(1)}s 書き出しと check`))
+  // .devview/ の中で check すると、既定の .devview が見つからない。1つ上で実行するよう案内する
+  schedule(async () => {
+    const inside = join(dir, "cwd-check", ".devview")
+    mkdirSync(inside, { recursive: true })
+    writeFileSync(join(inside, "a.md"), "# 題\n\nあ\n")
+    const out = await new Promise<string>((ok) =>
+      execFile("bun", [join(root, "packages/cli/bin/devview.js"), "check"], { cwd: inside, encoding: "utf8" }, (_, stdout, stderr) => ok(`${stdout}${stderr}`)),
+    )
+    if (!out.includes("1つ上のフォルダ")) failures.push(`[check] .devview/ の中で実行したとき、1つ上で実行するよう案内しない(${out.trim()})`)
+  }),
+]
+const prep = once(() => Promise.all(prepareFiles()).then(() => process.env.SMOKE_TIME && console.error(`  ${((performance.now() - tPrep) / 1000).toFixed(1)}s 書き出しと check`)))
 // 待つのは組を始めるとき。それまでに失敗しても、未処理の拒否で落とさない
-prep.catch(() => {})
+if (!filter) prep().catch(() => {})
 
 // 分岐の枝の続き・終わり・合流の書き方: 同じ when の続きは同じ枝の文字で次の番号、end で終わった枝の続き・すべての枝が終わった後の手順・when のない end は check が知らせる
 {
@@ -1909,17 +1927,6 @@ prep.catch(() => {})
     fail("値(values)のない列を結んだ状態遷移図で、check が values を書くよう知らせない")
 }
 
-// .devview/ の中で check すると、既定の .devview が見つからない。1つ上で実行するよう案内する
-const cwdCheck = schedule(async () => {
-  const inside = join(dir, "cwd-check", ".devview")
-  mkdirSync(inside, { recursive: true })
-  writeFileSync(join(inside, "a.md"), "# 題\n\nあ\n")
-  const out = await new Promise<string>((ok) =>
-    execFile("bun", [join(root, "packages/cli/bin/devview.js"), "check"], { cwd: inside, encoding: "utf8" }, (_, stdout, stderr) => ok(`${stdout}${stderr}`)),
-  )
-  if (!out.includes("1つ上のフォルダ")) failures.push(`[check] .devview/ の中で実行したとき、1つ上で実行するよう案内しない(${out.trim()})`)
-})
-
 // check: 注目点の対象は「テーブル名.列名」も受ける。すべてのメソッドは ANY(* でも同じ)。エラーに change と headers を書ける。
 // 索引の列はそのテーブルの列で、降順は「列名 DESC」
 {
@@ -2263,7 +2270,7 @@ const base = server.url.href
 
 // CLI は全材料を一度に書き出す。単独の文書は共有リンクと同じ ?doc= で開く。
 const fixtureUrl = (file: string) => base + "smoke.html?doc=" + encodeURIComponent(docId(join(root, "scripts/fixtures", file.replace(/\.html$/, ".json"))))
-const browser = await browserReady
+const browser = await browserLaunch
 
 // 広い画面と目次の開閉で列幅が変わる画面: 本文の列は画面の中央(目次の入る空きがなければ左へ寄る)、目次は列の右の縁のすぐ外。
 // 文も部品も、左右の端を列の端に揃える(はみ出しも、中身の幅での縮みもない)。差分とコードだけは、列の外の空きへ広げてよい(wideOk)
@@ -9007,6 +9014,9 @@ async function checkGuide() {
   try {
     await page.goto(pathToFileURL(join(root, "dist/site/index.html")).href)
     const search = page.getByRole("searchbox")
+    // 検索から見本に移動して戻った後も、検索を閉じれば一覧の読んでいた位置に戻る。
+    const main = page.locator("main")
+    await main.evaluate((el) => (el.scrollTop = 600))
     await search.fill("手順図")
     await page.locator('main a[href="?part=flow"]').click()
     await page.getByRole("button", { name: "手順図を選ぶ" }).click()
@@ -9014,14 +9024,22 @@ async function checkGuide() {
     await page.locator('main [data-ref="F-8"]').first().waitFor()
     await page.goBack()
     if ((await search.inputValue()) !== "手順図") failures.push("[部品ガイド] 戻ると検索語が消える")
+    await search.press("Escape")
+    if (!(await until(() => main.evaluate((el) => el.scrollTop === 600)))) failures.push("[部品ガイド] 検索を閉じると一覧の位置が変わる")
     // 開いている見本を検索から選んだ場合も、戻る先は直前の検索結果。
     await page.goForward()
     await page.getByRole("button", { name: "手順図を選ぶ" }).waitFor()
+    await page.setViewportSize({ width: 390, height: 520 })
+    await main.evaluate((el) => (el.scrollTop = 80))
     await search.fill("flow")
     await page.locator('main a[href="?part=flow"]').click()
     await page.goBack()
     await page.locator('main a[href="?part=flow"]').waitFor()
     if ((await search.inputValue()) !== "flow") failures.push("[部品ガイド] 同じ部品を選ぶと検索結果に戻れない")
+    await search.press("Escape")
+    if (!(await until(() => main.evaluate((el) => el.scrollTop === 80)))) failures.push("[部品ガイド] 元の見本の位置を復元できない")
+    await page.goForward()
+    if (!(await until(() => main.evaluate((el) => el.scrollTop === 0)))) failures.push("[部品ガイド] 同じ見本の履歴で位置を混同している")
     await page.goto(new URL("?part=flow#F-8", page.url()).href)
     await page.locator('main [data-ref="F-8"]').first().waitFor()
   } finally {
@@ -9029,7 +9047,8 @@ async function checkGuide() {
   }
 }
 
-const allJobs: [string, () => Promise<unknown>, Promise<unknown>?][] = [
+type SmokeJob = [string, () => Promise<unknown>, (() => Promise<unknown>)?]
+const allJobs: SmokeJob[] = [
   // 書き出し中に始められる組を先に、後半には短い組を残して最後の待ち時間を減らす。
   // 日常確認のプレビュー遷移と保存反映は、ページと serve の操作に含める。
   ["ページの画像", checkPageImage, browserReady],
@@ -9078,7 +9097,7 @@ const allJobs: [string, () => Promise<unknown>, Promise<unknown>?][] = [
   ],
   ["文書と手順", () => checkFrame("top", null, "light", [upload, ...fixtures("ratelimit", "incident")]), smokeHtml],
   ["差分と画像", () => checkFrame("top", null, "light", fixtures("diff", "diff-fit", "screenshot")), smokeHtml],
-  ...(["frame(same-origin)", "frame(opaque)"] as const).map((name): [string, () => Promise<void>, Promise<unknown>] => [
+  ...(["frame(same-origin)", "frame(opaque)"] as const).map((name): SmokeJob => [
     name,
     () => checkFrame(name, frames[name], name === "frame(opaque)" ? "light" : "dark", [upload, ...fixtures("screenshot")]),
     smokeHtml,
@@ -9094,45 +9113,43 @@ const allJobs: [string, () => Promise<unknown>, Promise<unknown>?][] = [
       ),
     smokeHtml,
   ],
-  ["画像", withClipboard(checkCapture)],
-  ["クラス図", () => checkBoxDiagrams([800, "dark"])],
+  ["画像", withClipboard(checkCapture), browserReady],
+  ["クラス図", () => checkBoxDiagrams([800, "dark"]), smokeHtml],
   ["広い画面", () => checkWidth(1920), smokeHtml],
   ["目次の折り畳み", () => checkWidth(1280), smokeHtml],
-  ["文字", () => checkText("text.html", [1920, 1.5])],
+  ["文字", () => checkText("text.html", [1920, 1.5]), smokeHtml],
   ["アイコン", () => checkArch(["icon.html", 1440])],
   ["クラウド", () => checkArch(["cloudicon.html", 800])],
-  ["saga", checkSaga],
-  ["手順と吹き出し", checkFlowLayout],
-  ["図外の吹き出し", () => checkFlowRoom(["flow-room.html", 760, 900])],
-  ["分岐の吹き出し", () => checkFlowRoom(["authz.html", 800, 900])],
-  ["views", checkViews],
-  ["入れ子", checkNested],
+  ["saga", checkSaga, smokeHtml],
+  ["手順と吹き出し", checkFlowLayout, smokeHtml],
+  ["図外の吹き出し", () => checkFlowRoom(["flow-room.html", 760, 900]), smokeHtml],
+  ["分岐の吹き出し", () => checkFlowRoom(["authz.html", 800, 900]), smokeHtml],
+  ["views", checkViews, smokeHtml],
+  ["入れ子", checkNested, browserReady],
   ["選んで見る", checkSelect],
   ["orient", checkOrient],
-  ["その場の手順図", () => checkInlineFlow({ browser, base, dir, root, failures, until, cliAny })],
-  ["試算と数式", () => checkCalc({ browser, dir, failures, until, cliAny })],
-  ["HTML で保存", () => checkHtmlSave({ browser, base, dir, root, failures, until, cliAny })],
-  ["リンクのアイコン", () => checkLinkIcons({ browser, base, dir, failures, cliAny })],
+  ["その場の手順図", () => checkInlineFlow({ browser, base, dir, root, failures, until, cliAny }), browserReady],
+  ["試算と数式", () => checkCalc({ browser, dir, failures, until, cliAny }), browserReady],
+  ["HTML で保存", () => checkHtmlSave({ browser, base, dir, root, failures, until, cliAny }), smokeHtml],
+  ["リンクのアイコン", () => checkLinkIcons({ browser, base, dir, failures, cliAny }), browserReady],
   ["runbook", withClipboard(checkRunbook)],
   ["極端なデータ", () => checkExtremeData({ browser, base, failures })],
-  ["gateway", () => checkGateway(800)],
-  ["グラフ", () => checkChart([1920, 2])],
-  ["印刷", checkPrint],
-  ["flow-continue", checkFlowContinue],
+  ["gateway", () => checkGateway(800), smokeHtml],
+  ["グラフ", () => checkChart([1920, 2]), smokeHtml],
+  ["印刷", checkPrint, smokeHtml],
+  ["flow-continue", checkFlowContinue, smokeHtml],
 ]
 {
-  const filter = process.env.SMOKE_ONLY ? new RegExp(process.env.SMOKE_ONLY) : null
   const jobs = filter ? allJobs.filter(([name]) => filter.test(name)) : allJobs
   if (!jobs.length) failures.push(`SMOKE_ONLY に一致する検査がありません (${process.env.SMOKE_ONLY})`)
   console.log(`ブラウザ検査 ${jobs.length} 組、最大 ${JOBS} 並列`)
   // 前提の書き出しを待つ間は、ほかの組に枠を譲る。
   await Promise.all(
     jobs.map(async ([label, fn, ready = prep]) => {
-      await ready
+      await ready()
       await schedule(() => timed(label, fn))
     }),
   )
-  await Promise.all([prep, cwdCheck])
   // 全体で一度は描いたことを確かめる集計。個別実行では選ばなかった組の見本は現れない。
   if (jobs.length === allJobs.length) checkCoverage()
 }
