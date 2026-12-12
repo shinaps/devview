@@ -161,7 +161,7 @@ export function CodeFence({ lang, text }: { lang: string; text: string }) {
           variant="ghost"
           size="sm"
           data-copy-code
-          className="h-7 gap-1.5 px-2 text-sm font-normal text-muted-foreground hover:text-ink"
+          className="h-7 gap-1.5 px-2 text-sm font-normal text-muted-foreground hover:text-ink print:hidden"
           onClick={() => void copy(whole, 0, raw.length - 1)}
         >
           {notice?.result === "ok" && notice.line === undefined ? <Check aria-hidden="true" className="text-new" /> : <Copy aria-hidden="true" />}
@@ -194,7 +194,7 @@ export function CodeFence({ lang, text }: { lang: string; text: string }) {
                         data-copy-line={k}
                         aria-label={`${k + 1}行目のコマンドをコピー`}
                         title="このコマンドをコピー"
-                        className="grid size-5 cursor-pointer place-items-center rounded-sm text-faint hover:bg-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-primary [&_svg]:size-3.5"
+                        className="grid size-5 cursor-pointer place-items-center rounded-sm text-faint print:invisible hover:bg-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-primary [&_svg]:size-3.5"
                         onClick={() => void copy(cmd.text, cmd.from, cmd.to, k)}
                       >
                         {done ? <Check aria-hidden="true" className="text-new" /> : <Copy aria-hidden="true" />}
