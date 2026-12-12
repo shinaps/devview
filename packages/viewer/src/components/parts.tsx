@@ -1,6 +1,6 @@
 import { diffSides, lineInDiff, PROVIDERS, specCodes, STATUS_LABEL, type ChangeKind, type CodeRef, type ComponentKind, type ComponentStatus, type Provider, type ReviewStatusKind } from "@shinaps/devview-schema"
 import { cva, type VariantProps } from "class-variance-authority"
-import { Activity, AppWindow, Archive, ChevronLeft, ChevronRight, ArrowDownToLine, ArrowUpFromLine, Bot, Box, ChartColumnBig, CircleAlert, CircleCheck, CircleMinus, Clock, Cpu, Database, DatabaseZap, FileJson, Globe, IdCard, KeyRound, Layers, ListOrdered, LockKeyhole, Monitor, OctagonX, RadioTower, Sparkles, Split, SquareDashed, SquareTerminal, TriangleAlert, type LucideIcon, Waves, Workflow, WrapText } from "lucide-react"
+import { Activity, AppWindow, Archive, ChevronLeft, ChevronRight, ArrowDownToLine, ArrowUpFromLine, Bot, Box, ChartColumnBig, CircleAlert, CircleCheck, CircleMinus, Cpu, Database, DatabaseZap, FileJson, Globe, IdCard, KeyRound, Layers, ListOrdered, LockKeyhole, Monitor, OctagonX, RadioTower, Sparkles, Split, SquareDashed, SquareTerminal, TriangleAlert, type LucideIcon, Waves, Workflow, WrapText } from "lucide-react"
 import { Fragment, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps, type CSSProperties, type ReactElement, type ReactNode } from "react"
 import { flushSync } from "react-dom"
 import { isInkIcon } from "../lib/cloudIcons"
@@ -336,19 +336,21 @@ export function Pill({ change, className }: { change: ChangeKind; className?: st
 }
 
 /**
- * 時刻・時間の条件(「5分たったら」「毎日 03:00」)。時計の印で、何かを待つ・時刻で起動する手順だと、ほかの手順や分岐の条件と見分けられるようにする。
- * 線のラベルの中に札(枠)を入れないよう、時計のアイコンと墨の太字だけにする。幅は timerTagWidth で測る(図のラベルの大きさを、描く印と同じ幅で決めるため)
+ * 時刻・時間の条件(「5分たったら」「毎日 03:00」)。墨の太字にして、何かを待つ・時刻で起動する手順だと、手順の文と見分けられるようにする。
+ * 時計のアイコンは付けない(線のラベルの1行の中で、アイコンだけ字と高さ・縦の位置が揃わず、字の大きさが違って見えた。条件は太字の言葉で読める)。
+ * 札(枠)も付けない(線のラベルの中に枠を入れない)。大きさと行の高さは囲む行のものを使い、同じベースラインに並べる。
+ * 読み上げでは、何の言葉かを添える。幅は timerTagWidth で測る(図のラベルの大きさを、描く印と同じ幅で決めるため)
  */
 export function TimerTag({ text, className }: { text: string; className?: string }) {
   return (
-    <span data-timer-tag className={cn("inline-flex items-center gap-0.5 font-semibold whitespace-nowrap text-ink no-underline", className)}>
-      <Clock strokeWidth={2.5} aria-label="時刻・時間の条件" className="size-[1em] flex-none" />
+    <span data-timer-tag className={cn("font-semibold whitespace-nowrap text-ink no-underline", className)}>
+      <span className="sr-only">時刻・時間の条件 </span>
       {text}
     </span>
   )
 }
-/** 時刻の印の幅: 時計の印(1em)・間(gap-0.5)・字 */
-export const timerTagWidth = (text: string, fontPx: number) => fontPx + 2 + textWidth(text, fontPx, 600)
+/** 時刻の印の幅: 太字の字 */
+export const timerTagWidth = (text: string, fontPx: number) => textWidth(text, fontPx, 600)
 
 /** 状態遷移図の枠の、結んだ列の印(data 属性)。列の札から図へ移るときに、この印で図を探す */
 export const STATES_COLUMN_ATTR = "data-states-column"
