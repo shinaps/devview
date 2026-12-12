@@ -51,13 +51,9 @@ export function figureSchemaChecks(fail) {
 /**
  * 部品カタログ(catalog.html)の見本で、描かれ方の性質を確かめる。width は画面の幅(本文の列の幅が変わる)
  */
-export async function checkFigures({ browser, base, failures, until }, width, shared) {
+export async function checkFigures({ failures, until }, width, page) {
   const tag = `[量と木の図 幅 ${width}]`
   const fail = (m) => failures.push(`${tag} ${m}`)
-  // shared は同じ大きさで catalog.html を開いているページ(ほかの確かめと使い回す)
-  const ctx = shared ? null : await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce" })
-  const page = shared ?? (await ctx.newPage())
-  if (!shared) await page.goto(base + "catalog.html")
   await page.evaluate(() => document.fonts.ready)
   const r = await page.evaluate(() => {
     const art = document.querySelector("main article")
@@ -261,5 +257,4 @@ export async function checkFigures({ browser, base, failures, until }, width, sh
       await page.keyboard.press("Escape")
     }
   }
-  await ctx?.close()
 }

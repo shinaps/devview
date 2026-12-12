@@ -14,7 +14,7 @@
     "typecheck": "tsrs -b packages/viewer packages/schema packages/cli . --noEmit",
     "lint": "oxlint --deny-warnings packages scripts evals/collect.ts && bun scripts/no-clip.ts",
     "daily": "bun scripts/daily.ts",
-    "unit": "bun test scripts",
+    "unit": "bun test scripts packages/viewer/src",
     "smoke": "bun scripts/smoke.ts",
     "skill": "bun scripts/skill-reference.ts",
     "catalog": "bun scripts/catalog.ts",

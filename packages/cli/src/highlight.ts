@@ -128,13 +128,16 @@ async function choose(langs: Set<string>, codes: { lang: string; text: string }[
   let keep = [...byName.values()]
   const extra = keep.filter((g) => !main.has(g.name))
   if (!extra.length) return keep
-  const full = await colors(keep, codes)
+  // 同じ文書で文法の組を比較する間は、共通の正規表現をもう一度コンパイルしない。
+  const engine = createJavaScriptRegexEngine({ forgiving: true })
+  const colors = (grammars: LanguageRegistration[]) => tokenColors(engine, grammars, codes)
+  const full = await colors(keep)
   // ほとんどのコードは埋め込みを使わないので、先に言語の文法だけで足りるかを見る(文法を1つずつ外して色付けし直す回数を省く)
   const bare = trim(keep.filter((g) => main.has(g.name)))
-  if ((await colors(bare, codes)) === full) return bare
+  if ((await colors(bare)) === full) return bare
   for (const g of extra) {
     const without = keep.filter((x) => x !== g)
-    if ((await colors(trim(without), codes)) === full) keep = without
+    if ((await colors(trim(without))) === full) keep = without
   }
   return trim(keep)
 }
@@ -155,8 +158,8 @@ const THEME = createCssVariablesTheme({ name: "devview" })
  * 文法の組で、コードを色付けした結果(色と字体)。ビューアと同じ JavaScript のエンジン・forgiving で読む。
  * 1行の色付けの時間の上限はなくす(混んだ機械で上限に当たると行の途中から色が付かず、要らない文法も外せないと判断していた)
  */
-async function colors(grammars: LanguageRegistration[], codes: { lang: string; text: string }[]): Promise<string> {
-  const hl = await createHighlighterCore({ themes: [THEME], langs: [grammars], engine: createJavaScriptRegexEngine({ forgiving: true }) })
+async function tokenColors(engine: ReturnType<typeof createJavaScriptRegexEngine>, grammars: LanguageRegistration[], codes: { lang: string; text: string }[]): Promise<string> {
+  const hl = await createHighlighterCore({ themes: [THEME], langs: [grammars], engine })
   try {
     return JSON.stringify(
       codes.map((c) => hl.codeToTokensBase(c.text, { lang: c.lang, theme: "devview", tokenizeTimeLimit: 0 }).map((line) => line.map((t) => [t.content, t.color, t.fontStyle]))),

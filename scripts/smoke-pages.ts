@@ -1,5 +1,6 @@
 // ページ(1つの文書を <id>.<page>.md に分けたもの)の確かめ。smoke.ts から呼ぶ。
 // 材料は examples/order-payments(最初のページ → 決済の中身(降りる先)→ API の詳細)。check の誤りの知らせは validate に小さな文書を渡して見る
+import { openApiPreview } from "./daily.ts"
 import { spawn } from "node:child_process"
 import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { createServer } from "node:http"
@@ -150,11 +151,6 @@ export async function checkPages({ browser, base, dir, root, failures, until, cl
   if ((await page.locator("main h1").first().innerText()) !== "決済の中身") fail("ほかのページの題がそのページの題でない")
   const crumbs = await crumbsOf(page)
   if (crumbs !== "注文と決済の構成 > [決済の中身]") fail(`続きのページのパンくずが「最初のページ / 今のページ(太字の文字)」でない(${crumbs})`)
-  // ページの画像は今のページ(続きのページ)を写す。枠で前のページへ戻るボタンが出ていても、ボタンは写さない(下の枠の確かめで同じ高さか比べる)
-  const pageImage = (p) => p.evaluate(async () => (await window.__devviewCapture.page()).map((i) => `${i.name} ${i.w}×${i.h}`).join(" "))
-  const payImage = await pageImage(page)
-  if (!payImage.startsWith("order-payments.pay ")) fail(`続きのページの画像の名前が <id>.<page> でない(${payImage})`)
-
   // ほかのページの要素のチップ: そのページへ移ってから要素へ着く
   await page.locator('main article button[data-copy="E-1"]').first().click()
   if (!(await until(async () => (await shown()) === "api"))) fail("ほかのページの要素のチップを押しても、そのページへ移らない")
@@ -176,8 +172,7 @@ export async function checkPages({ browser, base, dir, root, failures, until, cl
   // ページへのリンク: 印(アイコン)が付き、押すとそのページへ移る。# の見出しがあればそこへ着く
   const link = page.locator('main article a[data-page-link="api"]')
   if (!(await link.locator("svg").count())) fail("ほかのページへのリンクに印がない")
-  await link.click()
-  if (!(await until(async () => (await shown()) === "api"))) fail("ほかのページへのリンクを押しても、そのページへ移らない")
+  await openApiPreview(page)
   await page.locator('main article a[data-page-link=""]').click()
   const head = await until(
     async () =>
@@ -245,8 +240,23 @@ export async function checkPages({ browser, base, dir, root, failures, until, cl
     fail("サンドボックスの枠でページを移っても、戻るボタンが出ない")
   else {
     if (!(await back.innerText()).includes("注文と決済の構成")) fail(`戻るボタンに前のページの題がない(${await back.innerText()})`)
-    const framed = await pageImage(fpage.frames().find((f) => f !== fpage.mainFrame()))
-    if (framed !== payImage) fail(`枠で戻るボタンが出ているページの画像が、ボタンのないときと違う(戻るボタンを写している。${framed} / ${payImage})`)
+    // 枠だけに現れる戻るボタンが画像に混じらないことを、変換前の SVG で確かめる。
+    const captured = await app.locator("main article").evaluate(async () => {
+      const serialize = XMLSerializer.prototype.serializeToString
+      const parts: string[] = []
+      XMLSerializer.prototype.serializeToString = function (node) {
+        const svg = serialize.call(this, node)
+        parts.push(svg)
+        return svg
+      }
+      try {
+        await window.__devviewCapture.page()
+        return parts.join("\n")
+      } finally {
+        XMLSerializer.prototype.serializeToString = serialize
+      }
+    })
+    if (!captured.includes("決済の中身") || captured.includes("data-page-back")) fail("続きのページの画像に本文がないか、戻るボタンが入る")
     await back.click()
     if (!(await until(async () => (await app.locator("main article").getAttribute("data-page")) === "" && !(await back.count()))))
       fail("サンドボックスの枠の戻るボタンで前のページへ戻らない")

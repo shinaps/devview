@@ -83,8 +83,8 @@ export const isOrient = (s: string): s is Orient => s === "auto" || s === "down"
  */
 const VIEWPORT = { width: 1440, height: 1000 }
 
-/** 使う Chrome の候補。DEVVIEW_CHROME・インストール済みの Chrome・Playwright のキャッシュの順(smoke と同じ) */
-export function chromes(): { channel?: string; executablePath?: string }[] {
+/** 使う Chrome の候補。DEVVIEW_CHROME・インストール済みの Chrome・Playwright のキャッシュの順。検査では軽い headless shell を優先できる */
+export function chromes({ preferShell = false } = {}): { channel?: string; executablePath?: string }[] {
   if (process.env.DEVVIEW_CHROME) return [{ executablePath: process.env.DEVVIEW_CHROME }]
   const caches = [
     process.env.PLAYWRIGHT_BROWSERS_PATH,
@@ -103,7 +103,13 @@ export function chromes(): { channel?: string; executablePath?: string }[] {
     .flatMap((c) => dirs(c, "chromium-").sort().reverse())
     .flatMap((d) => dirs(d, "chrome-").flatMap((x) => bins.map((b) => join(x, b))))
     .filter((p) => existsSync(p))
-  return [{ channel: "chrome" }, ...cached.map((executablePath) => ({ executablePath }))]
+  const shells = preferShell
+    ? caches
+        .flatMap((c) => dirs(c, "chromium_headless_shell-").sort().reverse())
+        .flatMap((d) => dirs(d, "chrome-headless-shell-").map((x) => join(x, process.platform === "win32" ? "chrome-headless-shell.exe" : "chrome-headless-shell")))
+        .filter((p) => existsSync(p))
+    : []
+  return [...shells.map((executablePath) => ({ executablePath })), { channel: "chrome" }, ...cached.map((executablePath) => ({ executablePath }))]
 }
 
 const NO_CHROME = "Chrome を起動できません。Google Chrome をインストールするか、DEVVIEW_CHROME に Chrome(Chromium)の実行ファイルのパスを入れてください。"

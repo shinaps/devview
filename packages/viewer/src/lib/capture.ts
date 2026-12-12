@@ -704,7 +704,7 @@ const encoded = async (name: string, blob: Blob): Promise<Encoded> => {
   bmp.close()
   return { name, data: btoa(s), type: blob.type, ...size }
 }
-window.__devviewCapture = {
+export const captureApi: Window["__devviewCapture"] = {
   list: () => captureParts().map(({ name, ids, title, heading, item, el }) => ({ name, ids, title, heading, item, width: el.offsetWidth, pick: pickOf(el) })),
   selects: () => topSelects().map((e) => Number(e.dataset.selectCount ?? 1)),
   choose: (select, item) => {

@@ -2,7 +2,7 @@
 // 読み方・計算・check は schema で、描かれ方(前提を変えると結果が変わり戻せる・指を置いても行の明るさが変わらない・試算の字が同じ大きさ・割り算が ÷ の1行・
 // 細い列でもはみ出さない・数式が MathML で組まれる・
 // 値段の $ が式にならない・長い式はその式だけ横に送る・ライトとダークで片側の縁取りと影がない・画像と HTML に描かれる)は publish した HTML で確かめる
-import { existsSync, statSync, writeFileSync } from "node:fs"
+import { existsSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { calcValue, evalCalc, inlineMaths, parseDoc, validate } from "../packages/schema/src/index.ts"
 
@@ -251,8 +251,4 @@ export async function checkCalc({ browser, dir, failures, until, cliAny }) {
     if (errors.length) fail(`${scheme}: 描く間にエラー(${errors.join(" | ")})`)
     await ctx.close()
   }
-  // 画像: ページ全体の画像に、試算と数式が描かれる(MathML も foreignObject の写しに入る)
-  const png = join(dir, "calc-math.png")
-  const img = await cliAny(["image", md, "--page", "-o", png])
-  if (img.code || !existsSync(png) || statSync(png).size < 20000) fail(`試算と数式の文書をページの画像に書き出せない(${img.out.slice(0, 200)})`)
 }

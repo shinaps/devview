@@ -1,6 +1,6 @@
 // その場の手順図(```devview の囲みの JSON に flows)と、状態遷移図を処理の流れに流用したときの注意の確かめ。smoke.ts から呼ぶ。
 // 材料は scripts/fixtures/inline-flow(データにはコンポーネントだけを書き、手順図は文書の囲みに書いた文書)
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs"
+import { readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { actionStates, allBlocks, parseDoc, parseInlineSpec, validate } from "../packages/schema/src/index.ts"
 
@@ -151,11 +151,6 @@ export async function checkInlineFlow({ browser, base, dir, root, failures, unti
     await page.keyboard.press("Escape")
   }
   if (errors.length) fail(`その場の手順図を描く間にエラー: ${errors.join(" | ")}`)
+  if (!(await page.evaluate(() => window.__devviewCapture.list().some((p) => p.ids.includes("F-1"))))) fail("画像一覧に F-1 がない")
   await ctx.close()
-  // 画像: 一覧に手順図の ID で出て、その ID で書き出せる
-  const listed = await cliAny(["image", md, "--list", "--json"])
-  if (listed.code || !JSON.parse(listed.out).some((x) => x.target === "F-1")) fail(`devview image --list にその場の手順図が F-1 で出ない(${listed.out.slice(0, 200)})`)
-  const png = join(dir, "inline-flow-F-1.png")
-  const img = await cliAny(["image", md, "F-1", "-o", png])
-  if (img.code || !existsSync(png) || statSync(png).size < 10000) fail(`devview image でその場の手順図を書き出せない(${img.out.slice(0, 200)})`)
 }

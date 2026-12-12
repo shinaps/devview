@@ -53,6 +53,6 @@ bun run example
 
 [実装レビュー](examples/cloudflare-upload.md)や[複数ページの設計書](examples/order-payments.md)を試せます。使える図や表を見比べるには `bun run catalog` を実行します。
 
-日常の確認は `bun run verify` で、型・Lint・整形・サンプル・スキル・ビルドとブラウザでの代表操作を検証します。push 前は `--extended`、埋め込み表示や追加の画面幅を含める場合は `--full` を付けます。
+日常の確認は `bun run verify` で、静的検査・Bun テスト・ビルドと代表操作を実行します。push 前とリリース時は `bun run verify --full` で、表示・埋め込み・画像出力なども最大4並列で検証します。
 
 [変更履歴](CHANGELOG.md) · [開発方針](AGENTS.md)

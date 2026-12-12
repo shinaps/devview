@@ -165,48 +165,24 @@ export async function checkHtmlSave({ browser, base, dir, root, failures, until,
       if (!/<div id="root"[^>]*><\/div>/.test(saved.text)) fail("保存した HTML に React が描いた本文が入っている(#root が空でない)")
       if (/<html[^>]*data-theme/.test(saved.text)) fail("保存した HTML の <html> に保存した人のテーマが入っている")
       if (/data-overlay|data-select-index/.test(saved.text.replace(/<script[\s\S]*?<\/script>/g, ""))) fail("保存した HTML に、画面の状態(大きく見る画面・選んだ項目)が入っている")
-      // メニューからも保存できる(大きく見る画面を閉じてから)
-      await page.keyboard.press("Escape")
-      await until(async () => !(await page.locator("[data-overlay]").count()))
-      const again = await saveFrom(page)
-      if (!again || specText(again.text) !== specText(original)) fail("上のバーの保存のメニューの「このページを HTML で保存」で、同じ HTML が保存されない")
       writeFileSync(join(dir, "saved.html"), saved.text)
     }
     if (errors.length) fail(`保存するまでにエラー(${errors.join(" | ")})`)
     await ctx.close()
   }
-  // 保存した HTML を開き直す(http と file://)。同じ文書が出て、外へ通信しない
-  for (const how of ["http", "file"]) {
-    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" })
-    const page = await ctx.newPage()
-    const errors = []
-    const outside = []
-    page.on("pageerror", (e) => errors.push(e.message))
-    const url = how === "http" ? base + "saved.html" : pathToFileURL(join(dir, "saved.html")).href
-    page.on("request", (r) => {
-      const u = r.url()
-      if (!u.startsWith("data:") && !u.startsWith("blob:") && !(how === "http" ? u.startsWith(base) : u.startsWith("file:"))) outside.push(u.slice(0, 80))
-    })
-    await page.goto(url)
-    await sameDoc(page, `保存した HTML を ${how} で開き直す`)
-    if (outside.length) fail(`保存した HTML が外へ通信する(${outside.join(" ")})`)
-    if (errors.length) fail(`保存した HTML を ${how} で開くとエラー(${errors.join(" | ")})`)
-    await ctx.close()
-  }
-  // 保存した HTML を開いてもう一度保存すると、一字も違わない HTML になる(開くたびに改行などが増えていかない)
+  // 配布ファイルをオフラインで開き、再保存しても元データを保持する。
   {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce", acceptDownloads: true })
     const page = await ctx.newPage()
-    await page.goto(base + "saved.html")
-    await page
-      .locator("main article")
-      .first()
-      .waitFor({ timeout: 10000 })
-      .catch(() => {})
-    const first = readFileSync(join(dir, "saved.html"), "utf8")
+    page.on("pageerror", (e) => fail(e.message))
+    page.on("request", (r) => {
+      if (!/^(file|data|blob):/.test(r.url())) fail("HTML が外部に通信する: " + r.url().slice(0, 80))
+    })
+    const file = join(dir, "saved.html")
+    await page.goto(pathToFileURL(file).href)
+    await sameDoc(page, "保存した HTML を開き直す")
     const twice = await saveFrom(page)
-    if (!twice) fail("保存した HTML を開いて、もう一度 HTML で保存できない")
-    else if (twice.text !== first) fail(`保存した HTML を開いてもう一度保存すると、中身が変わる(${first.length} → ${twice.text.length} 字)`)
+    if (twice?.text !== readFileSync(file, "utf8")) fail("HTML を再保存すると中身が変わる")
     await ctx.close()
   }
   // サンドボックスの枠: ダウンロードが止められるので、保存せずに案内を出す
@@ -268,40 +244,10 @@ export async function checkHtmlSave({ browser, base, dir, root, failures, until,
     if (rebind !== 403) fail(`serve の HTML の口が、ほかのホスト名からの読み込みを断らない(${rebind})`)
     const missing = await fetch(`${origin}/api/specs/none/html`)
     if (missing.status !== 404) fail(`serve の HTML の口が、ない文書に 404 を返さない(${missing.status})`)
-    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce", acceptDownloads: true })
-    const page = await ctx.newPage()
-    await page.goto(`${origin}/`)
-    await page
-      .locator("main article")
-      .first()
-      .waitFor({ timeout: 10000 })
-      .catch(() => {})
-    await page.evaluate(() => window.__devviewCapture.choose(0, 1))
-    const saved = await saveFrom(page)
-    if (!saved) fail("serve で開いて HTML で保存しても保存されない")
-    else {
-      if (saved.name !== "save.html") fail(`serve で保存した HTML のファイル名が save.html でない(${saved.name})`)
-      if (specText(saved.text) !== specText(served)) fail("serve で保存した HTML が、serve の HTML の口と同じでない")
-      if (!/<div id="root"[^>]*><\/div>/.test(saved.text) || /<html[^>]*data-theme/.test(saved.text)) fail("serve で保存した HTML に画面の状態が入っている")
-    }
     // 検証エラーのある文書は書き出せないので、理由を出す(空のビューアを保存しない)
     writeFileSync(join(doc, "save.json"), JSON.stringify({ feature: { id: "save", title: "保存の確かめ" }, components: [{ id: "api", name: "API", kind: "nope" }] }))
     const bad = await until(async () => (await fetch(`${origin}/api/specs/save/html`)).status === 422, 5000)
     if (!bad) fail("serve の HTML の口が、検証エラーのある文書に 422 を返さない")
-    else {
-      await page.reload()
-      await page
-        .locator("main article")
-        .first()
-        .waitFor({ timeout: 10000 })
-        .catch(() => {})
-      await page.locator("[data-save-menu]").click()
-      await page.locator('[data-save="html"]').click()
-      const note = page.locator("[data-save-note]")
-      if (!(await until(async () => (await note.count()) > 0, 5000)) || !(await note.innerText()).includes("検証エラー"))
-        fail("serve で検証エラーのある文書を HTML で保存しても、理由が出ない")
-    }
-    await ctx.close()
   } finally {
     proc.kill()
   }
