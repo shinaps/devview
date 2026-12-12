@@ -24,12 +24,13 @@ export const MATH_CLASS =
  */
 export function MathBlock({ f }: { f: P }) {
   return (
-    <div data-figure="math" className={cn("grid gap-3 text-[1.05rem] text-ink", MATH_CLASS)}>
+    <div data-figure="math" className={cn("grid gap-1 text-[1.05rem] text-ink", MATH_CLASS)}>
       {f.items.map((x, i) =>
         x.html ? (
           <HScroll key={i}>
+            {/* 分数の MathML が行の下に張り出す分を上下の余白に含め、横送りの枠に縦スクロールを作らない。 */}
             {/* 長い式は中身の幅で横に送り、短い式は列の真ん中に置く。番号(\tag)は右端に置く(左にも同じ幅の空きを取り、式を真ん中のまま保つ) */}
-            <div data-math-item className="grid w-max min-w-full grid-cols-[1fr_auto_1fr] items-center gap-4 py-1">
+            <div data-math-item className="grid w-max min-w-full grid-cols-[1fr_auto_1fr] items-center gap-4 py-2">
               <span />
               <span dangerouslySetInnerHTML={{ __html: x.html }} />
               {x.tag !== undefined ? (

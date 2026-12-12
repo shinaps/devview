@@ -650,7 +650,8 @@ function SeriesChart({ chart }: { chart: Chart }) {
       </span>
     )
   return (
-    <figure data-chart-series={series.length} className={cn(panelClass, "px-4 pt-3 pb-2")}>
+    // 注記と目盛りが読める幅を確保し、収まらないときはグラフの中だけを横に送る。
+    <figure data-chart-series={series.length} className={cn(panelClass, "overflow-x-auto px-2 pt-3 pb-2 sm:px-4")}>
       <FigureBar className={FIGURE_BAR} />
       <div ref={box} className="flex flex-col gap-3" onMouseLeave={() => setHover(null)}>
         {panels.map(({ members, k, labels, ticksBelow, h, M, ys, y, limits, seriesEnds, valueLabels, events, ranges, noteY, line, area, band, tipBox }) => (

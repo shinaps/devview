@@ -45,7 +45,8 @@ export function PickMenu({
         </span>
         <ChevronDown aria-hidden="true" className="flex-none text-faint" />
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="min-w-64">
+      {/* ページ全体を送る狭い画面でも、開き始めの項目にフォーカスしたときに本文を送らない。 */}
+      <DropdownMenuContent positionMethod="fixed" align="start" className="min-w-64">
         {options.map((x) => (
           <DropdownMenuItem key={x.id} onClick={() => onPick(x.id)} className={cn(x.id === value && "font-medium text-ink")}>
             {Icon && <Icon strokeWidth={1.75} aria-hidden="true" />}

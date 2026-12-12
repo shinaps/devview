@@ -164,7 +164,7 @@ export function catalogDoc(md: string): string {
             `| ${g} | ${items
               .filter((x) => x.group === g)
               .map((x) => `[${itemLink(x)}](${headHref(x)})`)
-              .join("、")} |`,
+              .join("　")} |`,
         )
         .join("\n"),
   ]

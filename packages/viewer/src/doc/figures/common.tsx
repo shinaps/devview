@@ -180,32 +180,35 @@ export type { Box }
  */
 export function ValueTable({ caption, head, rows }: { caption: string; head: string[]; rows: (string | number)[][] }) {
   return (
-    <table data-value-table className="sr-only">
-      <caption>{caption}</caption>
-      <thead>
-        <tr>
-          {head.map((h, i) => (
-            <th key={i} scope="col">
-              {h}
-            </th>
-          ))}
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map((r, i) => (
-          <tr key={i}>
-            {r.map((c, j) =>
-              j ? (
-                <td key={j}>{c}</td>
-              ) : (
-                <th key={j} scope="row">
-                  {c}
-                </th>
-              ),
-            )}
+    // table は内容の最小幅より縮まないので、読み上げ用の表を囲む箱を 1px にする。
+    <div className="sr-only">
+      <table data-value-table>
+        <caption>{caption}</caption>
+        <thead>
+          <tr>
+            {head.map((h, i) => (
+              <th key={i} scope="col">
+                {h}
+              </th>
+            ))}
           </tr>
-        ))}
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          {rows.map((r, i) => (
+            <tr key={i}>
+              {r.map((c, j) =>
+                j ? (
+                  <td key={j}>{c}</td>
+                ) : (
+                  <th key={j} scope="row">
+                    {c}
+                  </th>
+                ),
+              )}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   )
 }

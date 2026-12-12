@@ -110,7 +110,8 @@ export async function checkPages({ browser, base, dir, root, failures, until, cl
   const nodes = await page.locator("main .react-flow__node-comp").evaluateAll((ns) => ns.map((n) => n.getAttribute("data-id")))
   if (nodes.some((id) => id?.startsWith("pay-"))) fail(`全体の図に親へ畳むはずの子が出ている(${nodes.join(", ")})`)
   if (!nodes.includes("pay")) fail("全体の図に親(決済)の箱がない")
-  if (!(await page.locator("main [data-block=arch]").first().innerText()).includes("2本")) fail("子の線を親へまとめた線に本数(2本)のラベルがない")
+  // 箱の計測後に線とラベルが描かれるため、箱だけ出たフレームで判定しない。
+  if (!(await until(async () => (await page.locator("main [data-block=arch]").first().innerText()).includes("2本")))) fail("子の線を親へまとめた線に本数(2本)のラベルがない")
 
   // 目次のページの木: 最初のページの下にほかのページ、今のページを示す
   const tree = await page.locator("[data-page-tree] > li > a").allInnerTexts()

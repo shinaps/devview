@@ -1,6 +1,12 @@
 import { useLayoutEffect, type RefObject } from "react"
 import { docScroller } from "./utils"
 
+const KEEP_TOP = "devview:keep-top"
+
+export function keepTop(el: HTMLElement | null) {
+  el?.dispatchEvent(new Event(KEEP_TOP, { bubbles: true }))
+}
+
 /**
  * 中身の幅や高さが変わっても、画面の縦の真ん中にある内容を同じ位置に留める。
  * 本文の列の幅を変えると、文の折り返しや図の高さが変わって上の内容の高さが増減し、読んでいた所が画面の外へ飛んでいく。
@@ -61,6 +67,14 @@ export function useKeepCenter(box: RefObject<HTMLElement | null>) {
       return { el, ratio: r.height ? (cy - r.top) / r.height : 0, off: 0, at }
     }
     let anchor = pick()
+    // 手動の切り替えでは、図が非同期に組み上がる間も操作した位置を基準にする。
+    // 画面中央にあった次の段落を追うと、図の高さの差だけボタンが画面外に動く。
+    const onKeepTop = (e: Event) => {
+      const el = e.target
+      if (!(el instanceof HTMLElement)) return
+      anchor = { el, ratio: 0, off: centerY() - el.getBoundingClientRect().top, at: docScroller().box.scrollTop }
+      ours = false
+    }
     // 前に直したときの本文の箱。箱が変わった直後は新しい箱が上端にあるが、読み手が上端へ戻ったのではないので、覚えた点へ送る
     let last = docScroller().box
     // 自分で直したスクロールで、覚えた点を選び直さない(選び直すと少しずつずれていく)
@@ -95,10 +109,12 @@ export function useKeepCenter(box: RefObject<HTMLElement | null>) {
       // 端で止まって動かなければ scroll は起きないので、印も立てない
       if (scroller.scrollTop !== before) ours = true
     }
+    root.addEventListener(KEEP_TOP, onKeepTop)
     document.addEventListener("scroll", onScroll, { capture: true, passive: true })
     const ro = new ResizeObserver(restore)
     ro.observe(root)
     return () => {
+      root.removeEventListener(KEEP_TOP, onKeepTop)
       document.removeEventListener("scroll", onScroll, { capture: true })
       ro.disconnect()
       boxes.forEach((x, i) => (x.style.overflowAnchor = prevAnchor[i]))

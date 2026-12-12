@@ -488,7 +488,9 @@ const prep = Promise.all([
     copyFileSync(join(root, "examples/cloudflare-upload.json"), join(dir, "select.json"))
     writeFileSync(
       join(dir, "select.md"),
-      "# 選んで見る\n\n[[E-2]] と [[F-1]] を見る。\n\n````select 見本\n--- 構成\n```devview components\n```\n--- API\n```devview E-2\n```\n--- 手順\n```devview F-1\n```\n````\n",
+      "# 選んで見る\n\n[[E-2]] と [[F-1]] を見る。\n\n````select 見本\n--- 構成\n```devview components\n```\n--- API\n```devview E-2\n```\n--- 手順\n```devview F-1\n```\n--- 説明\n概要\n````\n\n" +
+        "続きの段落。\n\n".repeat(16) +
+        "```chart stacked\n月 | 計算(万円) | DB(万円) | NAT(万円) | S3(万円) | 開発環境(万円)\n2026-07 | 374 | 167 | 104 | 84 | 70\n2026-08 | 378 | 168 | 106 | 86 | 70\n```\n",
     )
     await cli("publish", join(dir, "select.json"), join(root, "examples/devview.json"), "-o", join(dir, "select.html"))
   })(),
@@ -8612,6 +8614,24 @@ const checkSelect = async () => {
     await until(async () => (await state()).item === "API", 5000)
     r = await state()
     if (r.item !== "API" || r.button !== "見本: API" || !r.e2 || r.arch) fail(`${at}: メニューで選んでも中身が入れ替わらない(${JSON.stringify(r)})`)
+    // API の経路やグラフの読み上げ用の表で文書全体に横スクロールを作らない。
+    if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) fail(`${at}: 本文が画面より横に広い`)
+    // 画面中央が後続の段落にあるときも、長い項目へ切り替えるときはボタンを動かさない。
+    await button.click()
+    await page.getByRole("menuitem", { name: "説明" }).click()
+    await button.evaluate((b) => {
+      const main = b.closest("main")
+      const box = main.scrollHeight > main.clientHeight ? main : document.scrollingElement
+      box.scrollTop += b.getBoundingClientRect().top - 120
+    })
+    await settled(page)
+    const before = await button.boundingBox()
+    await button.click()
+    await page.getByRole("menuitem", { name: "API" }).click()
+    await settled(page)
+    if ((await state()).item !== "API") fail(`${at}: 説明からAPIに戻らない`)
+    const after = await button.boundingBox()
+    if (Math.abs(after.y - before.y) > 1) fail(`${at}: 切り替えでボタンの位置が動く(${before.y} → ${after.y})`)
     // チップで選ばれていない項目の中の手順図へ移ると、その項目に切り替わって着く
     await page.locator("main article button[data-copy='F-1']").first().click()
     await until(async () => (await state()).f1 && (await page.evaluate(() => !!document.querySelector('main [data-ref="F-1"][data-landed]'))), 8000)

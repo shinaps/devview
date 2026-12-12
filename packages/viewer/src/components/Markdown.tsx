@@ -417,6 +417,8 @@ function inline(text: string, opts: InlineOpts = {}): ReactNode {
   return out.map((x, i) => (typeof x === "string" ? <Fragment key={`t${i}`}>{opts.cell ? keepIdentifiers(x, opts.tight) : x}</Fragment> : x))
 }
 
+// 表のリンクは名前ごと次の行に送り、セルより長いときは空白を優先して折る。
+const CELL_LINK = "inline-block max-w-full align-top wrap-anywhere [word-break:keep-all]"
 const LINK = "text-ink underline decoration-faint underline-offset-2 hover:decoration-ink"
 
 /**
@@ -448,12 +450,10 @@ function DocLink({ href, children, cell }: { href: string; children: ReactNode; 
   }
   return (
     // 指を置いて待つと、行き先の見出しと段落の頭か、要素の概要を吹き出しで出す(PeekTrigger)。
-    // 表のセルの中では、行き先の名前を語の途中で折らない(識別子と同じ。部品カタログの名前の一覧のように、名前を並べたセルで「サン/キー」と割れると名前として読めない)。
-    // 名前どうしの間(「、」など)では折れる
     <PeekTrigger
       payload={{ kind: "link", page: model.page, hash: target, open: () => follow() }}
       click={follow}
-      render={<a href={href} className={cn(LINK, PEEK_OPEN, cell && "whitespace-nowrap")} />}
+      render={<a href={href} className={cn(LINK, PEEK_OPEN, cell && CELL_LINK)} />}
     >
       {children}
     </PeekTrigger>
@@ -534,7 +534,7 @@ function PageLink({ href, raw, cell, children }: { href: string; raw: string; ce
         e.preventDefault()
         open()
       }}
-      render={<a href={pageUrl(to.page, to.hash)} data-page-link={to.page} className={cn(LINK, PEEK_OPEN, cell && "whitespace-nowrap")} />}
+      render={<a href={pageUrl(to.page, to.hash)} data-page-link={to.page} className={cn(LINK, PEEK_OPEN, cell && CELL_LINK)} />}
     >
       <FileText aria-hidden="true" className="mr-0.5 inline size-[0.9em] -translate-y-px align-middle" />
       {children}
@@ -809,7 +809,11 @@ function MdTable({ rows, align = [], o }: { rows: string[][]; align?: TableAlign
           <thead className="text-left">
             <tr>
               {head.map((c, j) => (
-                <th key={j} className={cn("border-b border-line px-3 py-2 font-medium", ALIGN[aligns[j]])} style={widths ? undefined : { minWidth: cols[j].min }}>
+                <th
+                  key={j}
+                  className={cn("border-b border-line px-3 py-2 font-medium", tight[j] && "px-1.5", ALIGN[aligns[j]])}
+                  style={widths ? undefined : { minWidth: cols[j].min }}
+                >
                   <Cell text={c} o={{ ...o, cell: true, tight: tight[j] }} head />
                 </th>
               ))}
@@ -830,7 +834,14 @@ function MdTable({ rows, align = [], o }: { rows: string[][]; align?: TableAlign
                     <td
                       key={k}
                       data-tight={tight[k] || undefined}
-                      className={cn("px-3 py-2", middle ? "align-middle" : "align-top", ALIGN[aligns[k]], cols[k].num && "tabular-nums", shortItem(r[k] ?? ""))}
+                      className={cn(
+                        "px-3 py-2",
+                        tight[k] && "px-1.5",
+                        middle ? "align-middle" : "align-top",
+                        ALIGN[aligns[k]],
+                        cols[k].num && "tabular-nums",
+                        shortItem(r[k] ?? ""),
+                      )}
                     >
                       <Cell text={r[k] ?? ""} o={{ ...o, cell: true, tight: tight[k] }} />
                     </td>

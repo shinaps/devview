@@ -116,8 +116,8 @@ export function CalcFigure({ f }: { f: P }) {
   return (
     <div
       data-figure="calc"
-      className={cn(panelClass, "@container grid items-baseline gap-x-4 px-4 py-3 text-sm leading-normal")}
-      style={{ gridTemplateColumns: `max-content minmax(0,1fr) repeat(${cases}, max-content)` }}
+      className={cn(panelClass, "@container grid items-baseline gap-x-1 px-2 py-3 sm:gap-x-4 sm:px-4 text-sm leading-normal")}
+      style={{ gridTemplateColumns: `fit-content(32%) minmax(0,1fr) repeat(${cases}, max-content)` }}
     >
       {/*
         前提: 名前 | 値 | 出どころ | メモ。名前は式と同じ1列目に置き(式の中の名前を上の行で探せる)、値・札・メモは前提の中だけの列にする
@@ -131,14 +131,14 @@ export function CalcFigure({ f }: { f: P }) {
             </span>
           ))}
           <div
-            className="grid items-baseline gap-x-4"
-            style={{ gridColumn: "2 / -1", gridRow: "1 / -1", gridTemplateRows: "subgrid", gridTemplateColumns: "max-content max-content minmax(0,1fr)" }}
+            className="grid grid-cols-[max-content_max-content_minmax(0,1fr)] items-baseline gap-x-4 @max-[32rem]:grid-cols-1"
+            style={{ gridColumn: "2 / -1", gridRow: "1 / -1", gridTemplateRows: "subgrid" }}
           >
             {inputs.map((x) => {
               const vs = over.get(x.name) ?? x.values
               const orig = x.values.map((v) => calcValue(v, x.unit)).join("・")
               return (
-                <div key={x.name} data-calc-row={x.name} className="contents">
+                <div key={x.name} data-calc-row={x.name} className="contents @max-[32rem]:grid @max-[32rem]:grid-cols-[1fr_auto] @max-[32rem]:items-baseline @max-[32rem]:gap-x-1">
                   <span className="flex flex-wrap items-baseline gap-x-1 gap-y-1 py-0.5">
                     {vs.map((v, i) => (
                       <Fragment key={i}>
@@ -175,7 +175,7 @@ export function CalcFigure({ f }: { f: P }) {
                       </Badge>
                     )}
                   </span>
-                  <span className="text-muted-foreground">{x.note}</span>
+                  <span className="text-muted-foreground @max-[32rem]:col-span-full">{x.note}</span>
                 </div>
               )
             })}
@@ -193,7 +193,7 @@ export function CalcFigure({ f }: { f: P }) {
               data-calc-case={i}
               aria-pressed={pick === i}
               onClick={() => setPick(i)}
-              className={cn("rounded-sm px-1.5 text-right text-muted-foreground hover:bg-hover", pick === i && "bg-soft font-semibold text-ink")}
+              className={cn("rounded-sm px-0.5 text-right sm:px-1.5 text-muted-foreground hover:bg-hover", pick === i && "bg-soft font-semibold text-ink")}
             >
               {axis.name} {calcValue((over.get(axis.name) ?? axis.values)[i], axis.unit)}
             </button>
@@ -225,7 +225,7 @@ export function CalcFigure({ f }: { f: P }) {
           {now.get(x.name)!.map((v, i) => {
             const was = base.get(x.name)![i]
             return (
-              <div key={i} className="row-start-1 grid justify-items-end px-1.5 text-right" style={{ gridColumn: 3 + i }}>
+              <div key={i} className="row-start-1 grid justify-items-end px-0.5 text-right sm:px-1.5" style={{ gridColumn: 3 + i }}>
                 {/* 選んだ場合の列だけ太字にする(値を入れた形がどの列の数かを、地の色の箱を足さずに示す) */}
                 <span data-calc-result={x.name} className={cn("tabular-nums", (!axis || pick === i) && "font-semibold")}>
                   {calcValue(v, x.unit)}

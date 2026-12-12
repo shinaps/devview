@@ -174,7 +174,7 @@ export async function checkCalc({ browser, dir, failures, until, cliAny }) {
       await page.mouse.move(0, 0)
     }
     // 本文の列が細くても、試算は列からはみ出さず、名前と結果が同じ行に残る
-    await page.setViewportSize({ width: 600, height: 900 })
+    await page.setViewportSize({ width: 390, height: 900 })
     const narrow = await until(
       async () =>
         calc.evaluate((e) => {
@@ -199,6 +199,7 @@ export async function checkCalc({ browser, dir, failures, until, cliAny }) {
       const col = art.getBoundingClientRect()
       const long = items.at(-1)
       return {
+        vertical: items.some((x) => x.parentElement.scrollHeight > x.parentElement.clientHeight),
         items: items.length,
         maths: items.filter((x) => x.querySelector("math")).length,
         frac: !!block?.querySelector("mfrac msqrt"),
@@ -222,6 +223,7 @@ export async function checkCalc({ browser, dir, failures, until, cliAny }) {
     if (!m.tagRight) fail(`${scheme}: \\tag の番号が式の右端に出ない`)
     if (m.inline !== 1) fail(`${scheme}: 文の中の式が式にならないか、値段の $ が式になる(${m.inline} 個)`)
     if (!m.price) fail(`${scheme}: 値段の $ が文字のまま残らない`)
+    if (m.vertical) fail(`${scheme}: 数式の横送りの枠に縦スクロールが出る`)
     if (!m.longScroll || !m.longFits) fail(`${scheme}: 長い式が、その式だけ横に送れる形にならない(${JSON.stringify(m)})`)
     // 片側だけの色の縁取りと影がない(smoke の layout と同じ見方を、試算と数式の中で)
     const decorated = await page.evaluate(() => {

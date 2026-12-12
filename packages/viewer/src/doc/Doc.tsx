@@ -37,7 +37,7 @@ import { onChoose, onReveal } from "../lib/select"
 import { ScopedSpec, useSpecData, useUI } from "../lib/store"
 import type { Model } from "../lib/model"
 import { COLUMN_REM, REM } from "../lib/measure"
-import { useKeepCenter } from "../lib/keepCenter"
+import { keepTop, useKeepCenter } from "../lib/keepCenter"
 import { storage } from "../lib/storage"
 import { OrientKeyCtx } from "../lib/overlay"
 import { ExpandCtx, onLeaveOverlays, type OpenIntent } from "../lib/overlay"
@@ -843,7 +843,11 @@ function SelectBlock({ block: b }: { block: Extract<DocBlock, { type: "select" }
           prefix={b.title || undefined}
           value={String(k)}
           options={b.items.map((x, i) => ({ id: String(i), label: x.name }))}
-          onPick={(id) => setK(Number(id))}
+          onPick={(id) => {
+            if (Number(id) === k) return
+            keepTop(root.current)
+            setK(Number(id))
+          }}
         />
       </div>
       <div key={k} className="[&>:first-child]:mt-2 [&>:last-child]:mb-0">

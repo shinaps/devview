@@ -483,7 +483,7 @@ export type TaskStatus = keyof typeof TASK_STATUS
 
 export function TaskPill({ status }: { status: TaskStatus }) {
   return (
-    <Badge data-task-status={status} variant={TASK_STATUS[status]}>
+    <Badge className="h-auto min-h-5 px-1 text-center text-balance whitespace-normal [word-break:normal]" data-task-status={status} variant={TASK_STATUS[status]}>
       {status}
     </Badge>
   )
