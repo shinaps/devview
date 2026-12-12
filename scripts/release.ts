@@ -108,20 +108,29 @@ if (resume) {
 try {
   if (!ok("git", ["merge-base", "--is-ancestor", commit, "origin/main"])) run("git", ["push", "-q", "origin", "main"])
   if (!hasTag()) run("git", ["tag", "-a", tag, "-m", `devview ${next}`, commit])
+  if (out("git", ["rev-parse", `refs/tags/${tag}^{commit}`]) !== commit) die(`${tag} が配布するコミットと一致しません`)
   if (!remoteTag()) run("git", ["push", "-q", "origin", tag])
+  else run("git", ["fetch", "-q", "origin", `refs/tags/${tag}:refs/tags/${tag}`])
   // 初回は配布物を添えて公開し、再開時も別の版のビルドを既存タグに載せない。
   const released = ok("gh", ["release", "view", tag])
-  const asset = "dist/devview.tar.gz"
-  if (!released || !out("gh", ["release", "view", tag, "--json", "assets", "--jq", ".assets[].name"]).split("\n").includes("devview.tar.gz")) {
+  const release = released ? JSON.parse(out("gh", ["release", "view", tag, "--json", "assets,isDraft"])) : undefined
+  const assets = ["devview.tar.gz", "devview.tgz"]
+    .filter((file) => {
+      const existing = release?.assets.find((asset) => asset.name === file)
+      if (existing && (existing.state !== "uploaded" || !(existing.size > 0))) die(`${tag} の ${file} がアップロード途中です。GitHub Release を確認してください`)
+      return !existing
+    })
+    .map((file) => "dist/" + file)
+  if (assets.length) {
     if (out("git", ["rev-parse", "HEAD"]) !== commit) die("配布ファイルは対象コミットで作成してください")
     run("bun", ["run", "bundle"])
-    if (released) run("gh", ["release", "upload", tag, asset])
+    if (released) run("gh", ["release", "upload", tag, ...assets])
     else
       run("gh", [
         "release",
         "create",
         tag,
-        asset,
+        ...assets,
         "--verify-tag",
         "--title",
         `devview ${next}`,
@@ -129,6 +138,9 @@ try {
         `${notes}\n\nインストール・更新の手順は README の「エージェント向け: インストール手順」。`,
       ])
   }
+
+  // gh release create がアップロード途中で止まると、次回の view は下書きも返す。
+  if (release?.isDraft) run("gh", ["release", "edit", tag, "--draft=false"])
 
   // このMacの CLI とスキルを新しい版にし、実際に呼ばれる devview の版を確かめる
   run("bash", ["scripts/install.sh"])
