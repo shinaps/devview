@@ -1,4 +1,4 @@
-import { VERSION, npm, cli } from "./runtime.js"
+import { VERSION, bunx, cli } from "./runtime.js"
 import { skillCommand } from "./skills.js"
 import { execFileSync } from "node:child_process"
 import { writeRecipe, recipeHelp } from "./recipes/index.js"
@@ -268,7 +268,7 @@ const flag = (name: string, example: string) => {
 const help = `${cli} <command>
 
 ${
-  npm
+  bunx
     ? `  setup                    Claude Code と Codex に最新版を呼び出すスキルを登録する
   skill <名前>             スキルの手順のパスを出す
 `
@@ -315,7 +315,7 @@ switch (cmd) {
   case "setup":
   case "skill":
     try {
-      if (!npm) throw new Error("このコマンドは npm 配布版で利用できます。")
+      if (!bunx) throw new Error("このコマンドは bunx 版で利用できます。")
       skillCommand(cmd, args)
     } catch (e) {
       console.error((e as Error).message)
@@ -350,7 +350,7 @@ switch (cmd) {
   case "catalog": {
     const out = flag("-o", "catalog.html")
     if (args.length) {
-      console.error("使い方: devview catalog [-o out.html]")
+      console.error(`使い方: ${cli} catalog [-o out.html]`)
       process.exit(1)
     }
     const src = resolve(import.meta.dirname, "../dist/catalog.json")

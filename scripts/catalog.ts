@@ -7,7 +7,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSy
 import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { documentData, inlineData, guideHtml } from "../packages/cli/src/html.ts"
-import { type Guide, docImages, parseDoc } from "../packages/schema/src/index.ts"
+import { latestCommand, type Guide, docImages, parseDoc } from "../packages/schema/src/index.ts"
 import { recipes } from "../packages/cli/src/recipes/menu.ts"
 import { catalogDoc, catalogItems, flattenSelects } from "./catalog-doc.ts"
 
@@ -309,7 +309,7 @@ try {
     const html = readFileSync(out, "utf8")
     const guide: Guide = {
       items: catalogItems(parts),
-      recipes: recipes.map((x) => ({ ...x, source: readFileSync(join(root, "catalog/recipes", x.key + ".md"), "utf8") })),
+      recipes: recipes.map((x) => ({ ...x, source: readFileSync(join(root, "catalog/recipes", x.key + ".md"), "utf8").replace(/^devview recipe /gm, latestCommand + " recipe ") })),
     }
     const data = inlineData({ ...JSON.parse(documentData(html)), guide })
     if (bundled) {

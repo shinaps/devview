@@ -114,7 +114,7 @@ try {
   // 初回は配布物を添えて公開し、再開時も別の版のビルドを既存タグに載せない。
   const released = ok("gh", ["release", "view", tag])
   const release = released ? JSON.parse(out("gh", ["release", "view", tag, "--json", "assets,isDraft"])) : undefined
-  const assets = ["devview.tar.gz", "devview.tgz"]
+  const assets = ["devview.tar.gz", "devview.tgz", "run.tgz"]
     .filter((file) => {
       const existing = release?.assets.find((asset) => asset.name === file)
       if (existing && (existing.state !== "uploaded" || !(existing.size > 0))) die(`${tag} の ${file} がアップロード途中です。GitHub Release を確認してください`)

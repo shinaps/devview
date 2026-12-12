@@ -1,3 +1,4 @@
+import { latestCommand } from "@shinaps/devview-schema"
 import { lstatSync, mkdirSync, readFileSync, writeFileSync, rmdirSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
@@ -7,7 +8,7 @@ const names = ["devview", "devview-review"]
 const source = (name: string) => join(REPO, ".claude/skills", name, "SKILL.md")
 
 // bunx のキャッシュは消えるのでリンクや絶対パスを登録しない。起動時に同じ版の手順と CLI を見つける。
-const marker = "<!-- @shinaps/devview setup -->"
+const marker = "<!-- devview GitHub Releases -->"
 function launcher(name: string) {
   const header = readFileSync(source(name), "utf8").match(/^---\n[\s\S]*?\n---\n/)?.[0]
   if (!header) throw new Error(name + " のスキル情報がありません")
@@ -15,19 +16,19 @@ function launcher(name: string) {
     header +
     `
 ${marker}
-\`bunx @shinaps/devview@latest skill ${name}\` を実行し、出力されたパスの SKILL.md を読んで従う。
-参照先はそのファイルを基準に解決する。手順中の CLI は PATH の有無にかかわらず、毎回 \`devview\` を \`bunx @shinaps/devview@latest\` に置き換える。
+\`${latestCommand} skill ${name}\` を実行し、出力されたパスの SKILL.md を読んで従う。
+参照先はそのファイルを基準に解決する。手順中の CLI は PATH の有無にかかわらず、毎回 \`devview\` を \`${latestCommand}\` に置き換える。
 `
   )
 }
 
 export function skillCommand(command: string, args: string[]) {
   if (command === "skill") {
-    if (args.length !== 1 || !names.includes(args[0])) throw new Error("使い方: devview skill devview|devview-review")
+    if (args.length !== 1 || !names.includes(args[0])) throw new Error(`使い方: ${latestCommand} skill devview|devview-review`)
     console.log(source(args[0]))
     return
   }
-  if (args.length) throw new Error("使い方: devview setup")
+  if (args.length) throw new Error(`使い方: ${latestCommand} setup`)
   const pending = []
   for (const client of [".claude", ".agents"]) {
     for (const name of names) {

@@ -6,19 +6,24 @@
 
 macOS・Linux と [Bun](https://bun.com/) 1.4 以上が必要です。
 
-**npm 版は公開準備中です。** 以下は公開後の使い方です。
+Claude Code・Codex で使う場合は、一度だけ実行して新しいセッションを開きます。
 
 ```sh
-bunx @shinaps/devview@latest catalog
-bunx @shinaps/devview@latest setup
+bunx -p https://github.com/shinaps/devview/releases/latest/download/run.tgz devview setup
 ```
 
-`catalog` は部品ガイドを生成します。Claude Code・Codex で使う場合だけ、`setup` を一度実行し、新しいセッションを開いてください。`~/.claude/skills` と `~/.agents/skills` に起動用の手順を登録します。既存の別のスキルは上書きしません。次回からは呼び出し時に npm の最新版を取得するため、ネットワーク接続が必要です。
+`~/.claude/skills` と `~/.agents/skills` に起動手順を登録します。呼び出すたびに GitHub Releases で最新版を確認します。ログインは不要です。既存のスキルは上書きしません。
 
-以下の例で `devview` は `bunx @shinaps/devview@latest` の略です。
+部品ガイドだけ試す場合は、登録せずに次のコマンドを実行できます。
+
+```sh
+bunx -p https://github.com/shinaps/devview/releases/latest/download/run.tgz devview catalog
+```
+
+以下の例では、`catalog` の手前までを `devview` と略記します。
 
 <details>
-<summary>現在の GitHub 配布版を使う</summary>
+<summary>固定版をローカルにインストールする</summary>
 
 [インストーラー](scripts/setup.sh)をダウンロードして内容を確認し、`bash setup.sh` を実行します。CLI を `~/.local/bin` に、2つのスキルを Claude Code と Codex に登録します。この方法では更新時に再実行してください。
 
@@ -43,7 +48,7 @@ Git リポジトリで実行すると、現在のコミットをもとに一時�
 
 `devview catalog` で生成した `devview-catalog.html` をブラウザで開くと、図表の操作や分析レシピを試せます。出力先は `devview catalog -o out/parts.html` で指定できます。既存のファイルは上書きしません。
 
-GitHub 配布版で `devview` が見つからない場合は、インストール先を直接指定して `~/.local/bin/devview catalog` を実行してください。
+固定版で `devview` が見つからない場合は、インストール先を直接指定して `~/.local/bin/devview catalog` を実行してください。
 
 ## エージェントに依頼する
 
@@ -56,7 +61,7 @@ GitHub 配布版で `devview` が見つからない場合は、インストー�
 
 ## CLI で文書を作る
 
-GitHub 配布版では `~/.local/bin` を PATH に加えます。画像の書き出しには Chrome が必要です。
+固定版では `~/.local/bin` を PATH に加えます。画像の書き出しには Chrome が必要です。
 
 `.devview/review.md` に Markdown を書き、図表にデータが必要な場合は `.devview/review.json` に用意します。[部品の書き方と表示例](catalog/parts.md)を参照してください。
 

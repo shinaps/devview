@@ -1,4 +1,4 @@
-import { splitTitle, type Guide, type GuideItem, type GuideRecipe } from "@shinaps/devview-schema"
+import { latestCommand, splitTitle, type Guide, type GuideItem, type GuideRecipe } from "@shinaps/devview-schema"
 import { ArrowLeft, ArrowRight, ArrowUpRight, Check, ChevronRight, Copy } from "lucide-react"
 import { useEffect, useState } from "react"
 import { Button, buttonVariants } from "@/components/ui/button"
@@ -30,15 +30,13 @@ function CopyButton({ value }: { value: string }) {
 function Command({ text }: { text: string }) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-soft/50 px-4 py-2">
-      <code className="min-w-0 flex-1 basis-48 text-sm">{text}</code>
+      <code className="min-w-0 flex-1 basis-48 text-sm [overflow-wrap:anywhere]">{text}</code>
       <CopyButton value={text} />
     </div>
   )
 }
 
-const latest = "bunx @shinaps/devview@latest"
-
-export function Start({ npm }: { npm?: boolean }) {
+export function Start() {
   return (
     <div className="max-w-3xl space-y-9 text-base leading-relaxed">
       <h1 className="text-xl font-semibold">はじめに</h1>
@@ -52,13 +50,7 @@ export function Start({ npm }: { npm?: boolean }) {
           </a>{" "}
           1.4 以上
         </p>
-        {npm ? (
-          <Command text={latest + " setup"} />
-        ) : (
-          <a href="https://github.com/shinaps/devview#readme" className="underline underline-offset-4">
-            GitHub の導入手順
-          </a>
-        )}
+        <Command text={latestCommand + " setup"} />
       </section>
       <section className="space-y-4">
         <h2 className="text-lg font-semibold">使い方</h2>
@@ -101,12 +93,12 @@ export function Detail({ item, guide }: { item: GuideItem; guide: Guide }) {
   )
 }
 
-export function RecipePage({ recipe, npm }: { recipe: GuideRecipe; npm?: boolean }) {
+export function RecipePage({ recipe }: { recipe: GuideRecipe }) {
   const { body } = splitTitle(recipe.source)
   return (
     <>
       <h1 className="mb-5 text-xl font-semibold tracking-tight">{recipe.title}</h1>
-      <Command text={(npm ? latest : "devview") + " recipe " + recipe.key} />
+      <Command text={latestCommand + " recipe " + recipe.key} />
       <div className="mt-3 flex flex-wrap gap-4 text-sm text-muted-foreground">
         <a data-guide className="underline underline-offset-4" href="?part=start">
           インストール

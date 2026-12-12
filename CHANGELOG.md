@@ -2,6 +2,9 @@
 
 ## 次の版
 
+- Claude Code と Codex のスキルは、初回に `bunx -p https://github.com/shinaps/devview/releases/latest/download/run.tgz devview setup` を実行すると、次回から GitHub Releases の最新版を使います。npm へのログインは不要です。
+- ガイドの導入手順と分析レシピから、GitHub 配布版のコマンドをコピーできます。既存の固定版は引き続き利用できます。
+
 ## 0.59.0
 
 - `devview catalog` で、40種類の部品を試せるガイドを単一の HTML に書き出せます。複数ページの文書でも、ガイドと同じ左メニューでページを切り替えられます。
