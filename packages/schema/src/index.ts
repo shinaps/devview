@@ -5,6 +5,7 @@ import { checkDiagrams, ClassModel, diagramAttachables } from "./diagrams.ts"
 export * from "./diagrams.ts"
 import { issueText, PLACEHOLDER, repairData } from "./schemaIssues.js"
 import { longCellMessage, longCells, proseFigureMessage, proseFigures } from "./proseFigures.ts"
+import { conclusionIssues } from "./conclusion.ts"
 import { isLane, isLaneLang, laneAttachments, laneWarnings, parseLane, type LaneBlock } from "./lanes.js"
 export * from "./lanes.js"
 import { isFigureLang, parseFigure, type Figure, type FigureIssue } from "./figures.ts"
@@ -2892,6 +2893,8 @@ export function validate(raw: unknown): Validation {
   checkTallArch(spec, warnings)
   // 図で見せるべきこと(手順の流れ・数の比べ・構成のつながり)を文だけで書いた段落・箇条書き(proseFigures.ts)
   for (const x of proseFigures(spec, byPage)) warnings.push({ path: `文書 ${x.line} 行目`, message: proseFigureMessage(x) })
+  // 結論の言い切り: 戻せない境目・確かめていない「満たす」・ぼかした量・ずれたときの線のない目標の日付(conclusion.ts)
+  warnings.push(...conclusionIssues(spec, byPage))
   // 1行に文を詰め込んだ表のセル・チェックリストの項目(変な所で折り返される。条件や理由は列・入れ子に分けさせる)
   for (const x of longCells(byPage)) warnings.push({ path: `文書 ${x.line} 行目`, message: longCellMessage(x) })
   // 文の中の数式 $…$ の書き間違い(ビューアは読めない式を書いたままの文字で出す)
