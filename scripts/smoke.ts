@@ -5873,7 +5873,7 @@ const checkSaga = async () => {
   }
   // 本文の候補を選ぶと、その文の所へ送る
   await page.keyboard.press(key)
-  await page.locator("[cmdk-input]").fill("orders_past_deadline")
+  await page.locator("[cmdk-input]").fill("ｏｒｄｅｒｓ＿ｐａｓｔ＿ｄｅａｄｌｉｎｅ")
   await page
     .locator("[cmdk-item][data-value^='txt:']")
     .first()

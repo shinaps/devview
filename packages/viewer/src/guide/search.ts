@@ -1,8 +1,9 @@
 import type { Guide, GuideItem, GuideRecipe } from "@shinaps/devview-schema"
+import { searchText } from "../lib/searchText"
 
 export type GuideResult = GuideItem | GuideRecipe
 
-const normalize = (text: string) => text.normalize("NFKC").toLowerCase().trim()
+const normalize = (text: string) => searchText(text).trim()
 
 // 本文の正規化はガイドを開いたときに一度だけ行う。
 export function guideSearch(guide: Guide) {

@@ -1,10 +1,10 @@
-import { useMemo, useRef, useState } from "react"
+import { type ReactNode, useMemo, useRef, useState } from "react"
 import { flowScenes, viewTables } from "@shinaps/devview-schema"
 import { Braces, CircleHelp, Copy, Database, FileCode, Hash, ImageDown, Layers, Lightbulb, TextSearch, Users, Workflow, Zap } from "lucide-react"
 import { DIAGRAM_ICON } from "../doc/BoxDiagrams"
 import { CommandDialog, Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command"
 import { jumpToHeading, outline } from "../lib/doc"
-import { impactFacts, KIND, type RefKind } from "../lib/model"
+import { impactFacts, KIND, type Model, type RefKind } from "../lib/model"
 import { refName, shown, texts } from "../lib/refIndex"
 import { useSpecData, useUI } from "../lib/store"
 import { KindGlyph } from "./parts"
@@ -15,6 +15,7 @@ import { pushPlace } from "../lib/nav"
 import { openView } from "./ViewModal"
 import { expandFocus } from "../lib/overlay"
 import { htmlSaveLabel, saveHtml, savePage } from "./SaveMenu"
+import { matchRange, searchText } from "../lib/searchText"
 import { otherPages } from "../lib/pages"
 
 /** 本文の文字をまとめる単位(段落・項目・表のセル・引用と注記・コード)。カードは要素として引けるので、ここでは拾わない */
@@ -58,7 +59,38 @@ function docTexts(name: (id: string) => string | undefined, isRef: (id: string) 
   return [...out].map(([el, text]) => ({ el, text, where: whereOf(el, heads, name) }))
 }
 
-const NO_PAGES = { heads: [], texts: [] }
+type Candidate = {
+  value: string
+  icon: ReactNode
+  text: string
+  page?: string
+  where?: string
+  names: string[]
+  keywords?: string[]
+  details?: string[]
+}
+
+type Group = { label: string; items: Candidate[] }
+
+// 名前や ID の一致が別の種類の説明文に埋もれないよう、一致した場所ごとに分けてから種類別に並べる。
+function rankGroups(groups: Group[], needle: string): Group[] {
+  if (!needle) return groups.filter((group) => group.items.length)
+  const exact: Candidate[] = []
+  const ranked: Group[] = []
+  const details: Candidate[] = []
+  for (const { label, items } of groups) {
+    const partial: Candidate[] = []
+    for (const item of items) {
+      if (item.names.includes(needle)) exact.push(item)
+      else if (item.names.some((name) => name.includes(needle))) partial.push(item)
+      else if (item.keywords?.some((word) => word.includes(needle))) details.push(item)
+    }
+    if (partial.length) ranked.push({ label, items: partial })
+  }
+  if (exact.length) ranked.unshift({ label: "完全一致", items: exact })
+  if (details.length) ranked.push({ label: "関連する項目", items: details })
+  return ranked
+}
 
 /** ほかのページの候補に添える、そのページの名前(右端に小さく) */
 function PageName({ title }: { title?: string }) {
@@ -85,34 +117,104 @@ const KIND_ICON2 = {
   ...DIAGRAM_ICON,
 }
 
-/**
- * 部分一致で絞り込む(cmdk 既定のあいまい一致だと無関係な候補が残る)。
- * 並びは、名前(keywords の頭の2つ: 名前と ID、見出しの文字)がちょうど同じ > 名前に含む > 説明・本文に含む。
- * 「ビューア」で、名前がビューアのコンポーネントより、説明に「ビューア」と出てくるだけのコンポーネントが上に来ないように(cmdk は群れの並びも、いちばん高い候補で決める)
- */
-const filter = (value: string, search: string, keywords?: string[]) => {
-  const q = search.trim().toLowerCase()
-  const ks = (keywords ?? []).map((k) => k.toLowerCase())
-  if (!ks.some((k) => k.includes(q))) return 0
-  const names = value.startsWith("txt:") ? [] : ks.slice(0, 2)
-  if (names.some((k) => k === q)) return 1
-  if (names.some((k) => k.includes(q))) return 0.8
-  return 0.5
+// 表示名や参照先の文章を展開するのは検索を開いたときだけ。候補の絞り込みでは同じ索引を使う。
+function refGroups(model: Model): Group[] {
+  const placed = new Set([...document.querySelectorAll("main [data-ref]")].map((e) => e.getAttribute("data-ref")))
+  const refs = [...model.refs.values()]
+  return (Object.keys(KIND_ICON2) as RefKind[]).map((kind) => ({
+    label: KIND[kind].label,
+    items: refs
+      // 図(view)だけは段階に添付され、文書中に単体で置かれなくても開ける。
+      .filter((r) => r.kind === kind && (kind === "view" || placed.has(r.id) || model.placements.has(r.id)))
+      .map((r) => {
+        const text = KIND[r.kind].titled ? `${r.label} ${r.title ?? ""}` : r.label
+        // 図(view)は、ID の並びで見せる要素の中身の文でも引けるようにする(スナップショットの列名などは図のデータそのものに入っている)
+        const view = kind === "view" ? model.spec.views.find((v) => v.id === r.id) : undefined
+        // 中身の文は、要素の ID だけの値(手順の from・to の「dlq」など)と文の中の [[ID]] を表示名にして出す。引くときは ID のままでも当たる
+        // 前の図を元に差だけを書いた図(base)は、元の図から引き継いだ列名でも引けるよう、差を重ねた後のテーブルも入れる
+        const raw = texts([model.raw.get(r.id), ...(view?.ids ?? []).map((id) => model.raw.get(id)), view?.base ? viewTables(model.spec, view) : undefined])
+        // 影響は、カードに出る性質の文(「元に戻せない」「費用・負荷が増える」)でも引けるようにする(データの値は reversible: "no" のような記号なので、そのままでは引けない)
+        const impact = kind === "impact" ? model.impacts.get(r.id) : undefined
+        const more = [...raw.map((t) => shown(t, model)), ...(impact ? impactFacts(impact).map((f) => f.text) : [])]
+        const page = placed.has(r.id) ? undefined : model.pages.find((p) => p.id === model.placements.get(r.id))?.title
+        const comp = kind === "component" ? model.components.get(r.id) : undefined
+        const Icon = KIND_ICON2[kind as keyof typeof KIND_ICON2]
+        return {
+          value: `ref:${r.id}`,
+          text,
+          page,
+          icon: comp ? <KindGlyph kind={comp.kind} className="[&_svg]:text-kind!" /> : <Icon strokeWidth={1.75} aria-hidden="true" />,
+          names: [text, r.id, ...(KIND[r.kind].titled && r.title ? [r.title] : [])].map(searchText),
+          keywords: [...new Set([r.title ?? "", ...raw, ...more].map(searchText))],
+          details: more,
+        }
+      }),
+  }))
+}
+
+function documentIndex(model: Model, htmlLabel?: string) {
+  const name = (id: string) => refName(model, id)
+  const others = otherPages(model, name)
+  const body = docTexts(name, (id) => model.refs.has(id))
+  const heading = (text: string, value: string, page?: string): Candidate => ({
+    value,
+    text,
+    page,
+    icon: <Hash strokeWidth={1.75} aria-hidden="true" />,
+    names: [searchText(text)],
+    keywords: page ? [searchText(page)] : [],
+  })
+  const action = (value: string, text: string, alias: string, Icon: typeof Copy): Candidate => ({
+    value,
+    text,
+    icon: <Icon strokeWidth={1.75} aria-hidden="true" />,
+    names: [searchText(text), alias],
+  })
+  const groups: Group[] = [
+    { label: "見出し", items: [...outline(model).map((h, i) => heading(h.text, `head:${i}`)), ...others.heads.map((h, i) => heading(h.text, `page:head:${i}`, h.title))] },
+    ...refGroups(model),
+    {
+      label: "操作",
+      items: [
+        action("act:copy", "データのJSONをコピー", "copy json", Copy),
+        action("act:page", "ページを画像で保存", "save page image webp", ImageDown),
+        ...(htmlLabel ? [action("act:html", htmlLabel, "save page html download", FileCode)] : []),
+      ],
+    },
+  ]
+  // 本文は元の位置を値に使う。入力のたびに並びが変わっても移動先を取り違えない。
+  const lines = [
+    ...body.map(({ text, where }, i) => ({ text, where, value: `txt:${i}` })),
+    ...others.texts.map(({ text, where }, i) => ({ text, where, value: `page:text:${i}` })),
+  ].map((line) => ({ ...line, normalized: searchText(line.text) }))
+  const results = (needle: string) => {
+    const ranked: Group[] = rankGroups(groups, needle)
+    if (!needle) return ranked
+    const items: Candidate[] = []
+    for (const { text, where, value, normalized } of lines) {
+      if (!normalized.includes(needle)) continue
+      items.push({ text, where, value, names: [], icon: <TextSearch strokeWidth={1.75} aria-hidden="true" /> })
+      if (items.length === MAX_TEXT) break
+    }
+    if (items.length) ranked.push({ label: "本文", items })
+    return ranked
+  }
+  return { others, body, results }
 }
 
 /**
  * 一致した部分を強調する。1つの span にまとめて返す(候補の行はグリッドやフレックスなので、文字と強調を並べて返すと、
  * それぞれが別の段になり、一致した語の前後で文が改行される)
  */
-function Hi({ text, q }: { text: string; q: string }) {
-  const i = q.trim() ? text.toLowerCase().indexOf(q.trim().toLowerCase()) : -1
-  if (i < 0) return <span>{text}</span>
-  const n = q.trim().length
+function Hi({ text, needle }: { text: string; needle: string }) {
+  const range = matchRange(text, needle)
+  if (!range) return <span>{text}</span>
+  const [start, end] = range
   return (
     <span>
-      {text.slice(0, i)}
-      <mark className="bg-transparent font-semibold text-primary">{text.slice(i, i + n)}</mark>
-      {text.slice(i + n)}
+      {text.slice(0, start)}
+      <mark className="bg-transparent font-semibold text-primary">{text.slice(start, end)}</mark>
+      {text.slice(end)}
     </span>
   )
 }
@@ -185,49 +287,24 @@ export function CommandPalette({ open, onOpenChange, returnTo }: { open: boolean
   const { model, source, guide } = useSpecData()
   const htmlLabel = htmlSaveLabel(!!guide)
   const { go, openPage } = useUI()
-  const heads = outline(model)
-  // ほかのページの見出しと文(ページの名前を添えて出す)。ほかのページに置いた要素は go がそのページへ移ってから着く
-  const others = open ? otherPages(model, (id) => refName(model, id)) : NO_PAGES
-  // 移れるのは文書に部品がある要素だけ(go は文書の中の部品へ送るので、部品のない要素を出すと押しても何も起きない)。開くたびに文書から拾い直す
-  const placed = useMemo(() => (open ? new Set([...document.querySelectorAll("main [data-ref]")].map((e) => e.getAttribute("data-ref"))) : new Set<string | null>()), [open])
-  const pageOf = (id: string) => (placed.has(id) ? undefined : model.pages.find((p) => p.id === model.placements.get(id)))
-  const groups = (Object.keys(KIND_ICON2) as RefKind[]).map((kind) => ({
-    kind,
-    label: KIND[kind].label,
-    // 図(view)は文書に置かず段階に添付して見せるので、置いた所の有無で絞らない(選ぶとモーダルで開く)
-    items: [...model.refs.values()].filter((r) => r.kind === kind && (kind === "view" || placed.has(r.id) || model.placements.has(r.id))),
-  }))
-  const body = useMemo(
-    () =>
-      open
-        ? docTexts(
-            (id) => refName(model, id),
-            (id) => model.refs.has(id),
-          )
-        : [],
-    [open, model],
-  )
+  // 検索を開くときに本文と他ページの索引を作る。入力のたびに全文の解析・正規化を繰り返さない。
+  const index = useMemo(() => (open ? documentIndex(model, source === "sample" ? undefined : htmlLabel) : null), [open, model, source, htmlLabel])
   // Enter で移った先(閉じたあとにフォーカスを移す)。Esc や外を押して閉じたときは null のまま
   const dest = useRef<HTMLElement | null>(null)
   const [q, setQ] = useState("")
-  const needle = q.trim().toLowerCase()
-  // 候補の値は本文の中の位置で決める(打つたびに並びが変わっても、同じ値の候補の文字が変わらないように。cmdk は値ごとに最初の文字を覚える)
-  const hits = needle
-    ? body
-        .map((b, i) => ({ ...b, i }))
-        .filter((b) => b.text.toLowerCase().includes(needle))
-        .slice(0, MAX_TEXT)
-    : []
-  const pageHits = needle
-    ? others.texts
-        .map((b, i) => ({ ...b, i }))
-        .filter((b) => b.text.toLowerCase().includes(needle))
-        .slice(0, Math.max(0, MAX_TEXT - hits.length))
-    : []
+  const needle = searchText(q).trim()
+  const groups = useMemo(() => index?.results(needle) ?? [], [index, needle])
+  const [selected, setSelected] = useState("")
+  const change = (value: string) => {
+    setQ(value)
+    setSelected("")
+  }
   const run = (value: string) => {
+    if (!index) return
+    const { others, body } = index
     dest.current = null
     onOpenChange(false)
-    setQ("")
+    change("")
     if (value.startsWith("page:")) {
       const [kind, i] = value.slice(5).split(":")
       const x = (kind === "head" ? others.heads : others.texts)[Number(i)]
@@ -264,8 +341,8 @@ export function CommandPalette({ open, onOpenChange, returnTo }: { open: boolean
   const stepHit = (id: string): number | undefined => {
     const flow = model.flows.get(id)
     const ref = model.refs.get(id)
-    if (!flow || !needle || !ref || `${ref.label} ${ref.title ?? ""} ${id}`.toLowerCase().includes(needle)) return undefined
-    const i = flow.steps.findIndex((st) => texts(st).some((t) => t.toLowerCase().includes(needle) || shown(t, model).toLowerCase().includes(needle)))
+    if (!flow || !needle || !ref || searchText(`${ref.label} ${ref.title ?? ""} ${id}`).includes(needle)) return undefined
+    const i = flow.steps.findIndex((st) => texts(st).some((t) => searchText(t).includes(needle) || searchText(shown(t, model)).includes(needle)))
     if (i < 0) return undefined
     const k = flowScenes(flow.steps).scenes.findIndex((sc) => sc.includes(i))
     return k < 0 ? undefined : k
@@ -275,7 +352,7 @@ export function CommandPalette({ open, onOpenChange, returnTo }: { open: boolean
       open={open}
       onOpenChange={(o) => {
         onOpenChange(o)
-        if (!o) setQ("")
+        if (!o) change("")
       }}
       title="検索・移動"
       finalFocus={() => {
@@ -289,111 +366,42 @@ export function CommandPalette({ open, onOpenChange, returnTo }: { open: boolean
         return back instanceof HTMLElement && back.isConnected && back !== document.body ? back : true
       }}
     >
-      <Command loop filter={filter}>
-        <CommandInput value={q} onValueChange={setQ} aria-label="検索" placeholder="見出し・コンポーネント・API・本文の文字を検索" />
+      <Command loop shouldFilter={false} value={selected || groups[0]?.items[0]?.value || ""} onValueChange={setSelected}>
+        <CommandInput value={q} onValueChange={change} aria-label="検索" placeholder="見出し・コンポーネント・API・本文の文字を検索" />
         <CommandList>
           <CommandEmpty>見つかりません</CommandEmpty>
-          {heads.length + others.heads.length > 0 && (
-            <CommandGroup heading="見出し">
-              {heads.map((h, i) => (
-                <CommandItem key={i} value={`head:${i}`} keywords={[h.text]} onSelect={run}>
-                  <Hash strokeWidth={1.75} aria-hidden="true" />
-                  <Hi text={h.text} q={q} />
-                </CommandItem>
-              ))}
-              {others.heads.map((h, i) => (
-                <CommandItem key={`p${i}`} value={`page:head:${i}`} keywords={[h.text, h.title]} onSelect={run}>
-                  <Hash strokeWidth={1.75} aria-hidden="true" />
-                  <Hi text={h.text} q={q} />
-                  <PageName title={h.title} />
-                </CommandItem>
-              ))}
+          {groups.map(({ label, items }) => (
+            <CommandGroup key={label} heading={label}>
+              {items.map(({ value, icon, text, page, where, details, names }) => {
+                const inner = needle && !names.some((n) => n.includes(needle)) ? details?.find((t) => searchText(t).includes(needle)) : undefined
+                return (
+                  <CommandItem key={value} value={value} onSelect={run} className="h-auto min-h-9 py-1.5">
+                    {icon}
+                    <span className="grid min-w-0">
+                      {where && (
+                        <span data-hit-where className="text-xs text-muted-foreground">
+                          {where}
+                        </span>
+                      )}
+                      {where !== undefined ? (
+                        <span data-hit-text className="text-sm">
+                          <Hi text={text} needle={needle} />
+                        </span>
+                      ) : (
+                        <Hi text={text} needle={needle} />
+                      )}
+                      {inner && (
+                        <span data-hit-text className="text-sm text-muted-foreground">
+                          <Hi text={inner} needle={needle} />
+                        </span>
+                      )}
+                    </span>
+                    <PageName title={page} />
+                  </CommandItem>
+                )
+              })}
             </CommandGroup>
-          )}
-          {groups.map((g) =>
-            g.items.length ? (
-              <CommandGroup key={g.kind} heading={g.label}>
-                {g.items.map((r) => {
-                  const comp = g.kind === "component" ? model.components.get(r.id) : undefined
-                  const Icon = KIND_ICON2[g.kind as keyof typeof KIND_ICON2]
-                  const text = KIND[r.kind].titled ? `${r.label} ${r.title ?? ""}` : r.label
-                  // 図(view)は、ID の並びで見せる要素の中身の文でも引けるようにする(スナップショットの列名などは図のデータそのものに入っている)
-                  const view = g.kind === "view" ? model.spec.views.find((v) => v.id === r.id) : undefined
-                  // 中身の文は、要素の ID だけの値(手順の from・to の「dlq」など)と文の中の [[ID]] を表示名にして出す。引くときは ID のままでも当たる
-                  // 前の図を元に差だけを書いた図(base)は、元の図から引き継いだ列名でも引けるよう、差を重ねた後のテーブルも入れる
-                  const raw = texts([model.raw.get(r.id), ...(view?.ids ?? []).map((id) => model.raw.get(id)), view?.base ? viewTables(model.spec, view) : undefined])
-                  // 影響は、カードに出る性質の文(「元に戻せない」「費用・負荷が増える」)でも引けるようにする(データの値は reversible: "no" のような記号なので、そのままでは引けない)
-                  const impact = g.kind === "impact" ? model.impacts.get(r.id) : undefined
-                  const more = [...raw.map((t) => shown(t, model)), ...(impact ? impactFacts(impact).map((f) => f.text) : [])]
-                  // 名前に当たらず中身の文に当たったときは、当たった文を下に出す(なぜ候補に出たのか分かるように)
-                  const inner = needle && !`${text} ${r.id}`.toLowerCase().includes(needle) ? more.find((t) => t.toLowerCase().includes(needle)) : undefined
-                  return (
-                    <CommandItem key={r.id} value={`ref:${r.id}`} keywords={[text, r.id, r.title ?? "", ...raw, ...more]} onSelect={run} className="h-auto min-h-9 py-1.5">
-                      {comp ? <KindGlyph kind={comp.kind} className="[&_svg]:text-kind!" /> : <Icon strokeWidth={1.75} aria-hidden="true" />}
-                      <span className="grid min-w-0">
-                        <Hi text={text} q={q} />
-                        {inner && (
-                          <span data-hit-text className="text-sm text-muted-foreground">
-                            <Hi text={inner} q={q} />
-                          </span>
-                        )}
-                      </span>
-                      <PageName title={pageOf(r.id)?.title} />
-                    </CommandItem>
-                  )
-                })}
-              </CommandGroup>
-            ) : null,
-          )}
-          {hits.length + pageHits.length > 0 && (
-            <CommandGroup heading="本文">
-              {hits.map((h) => (
-                <CommandItem key={h.i} value={`txt:${h.i}`} keywords={[h.text]} onSelect={run} className="h-auto min-h-9 py-1.5">
-                  <TextSearch strokeWidth={1.75} aria-hidden="true" />
-                  {/* 文は切らずに全部出す(… で切ると、どの文か読み分けられない)。上に所属(節・表の行)を添える */}
-                  <span className="grid min-w-0">
-                    {h.where && (
-                      <span data-hit-where className="text-xs text-muted-foreground">
-                        {h.where}
-                      </span>
-                    )}
-                    <span data-hit-text className="text-sm">
-                      <Hi text={h.text} q={q} />
-                    </span>
-                  </span>
-                </CommandItem>
-              ))}
-              {pageHits.map((h) => (
-                <CommandItem key={`p${h.i}`} value={`page:text:${h.i}`} keywords={[h.text]} onSelect={run} className="h-auto min-h-9 py-1.5">
-                  <TextSearch strokeWidth={1.75} aria-hidden="true" />
-                  <span className="grid min-w-0">
-                    <span data-hit-where className="text-xs text-muted-foreground">
-                      {h.where}
-                    </span>
-                    <span data-hit-text className="text-sm">
-                      <Hi text={h.text} q={q} />
-                    </span>
-                  </span>
-                </CommandItem>
-              ))}
-            </CommandGroup>
-          )}
-          <CommandGroup heading="操作">
-            <CommandItem value="act:copy" keywords={["データのJSONをコピー", "copy json"]} onSelect={run}>
-              <Copy strokeWidth={1.75} aria-hidden="true" />
-              <Hi text="データのJSONをコピー" q={q} />
-            </CommandItem>
-            <CommandItem value="act:page" keywords={["ページを画像で保存", "save page image webp"]} onSelect={run}>
-              <ImageDown strokeWidth={1.75} aria-hidden="true" />
-              <Hi text="ページを画像で保存" q={q} />
-            </CommandItem>
-            {source !== "sample" && (
-              <CommandItem value="act:html" keywords={[htmlLabel, "save page html download"]} onSelect={run}>
-                <FileCode strokeWidth={1.75} aria-hidden="true" />
-                <Hi text={htmlLabel} q={q} />
-              </CommandItem>
-            )}
-          </CommandGroup>
+          ))}
         </CommandList>
       </Command>
     </CommandDialog>
