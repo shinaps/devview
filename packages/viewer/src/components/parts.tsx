@@ -2,6 +2,7 @@ import { diffSides, lineInDiff, PROVIDERS, specCodes, STATUS_LABEL, type ChangeK
 import { cva, type VariantProps } from "class-variance-authority"
 import { Activity, AppWindow, Archive, ChevronLeft, ChevronRight, ArrowDownToLine, ArrowUpFromLine, Bot, Box, ChartColumnBig, CircleAlert, CircleCheck, CircleMinus, Clock, Cpu, Database, DatabaseZap, FileJson, Globe, IdCard, KeyRound, Layers, ListOrdered, LockKeyhole, Monitor, OctagonX, RadioTower, Sparkles, Split, SquareDashed, SquareTerminal, TriangleAlert, type LucideIcon, Waves, Workflow, WrapText } from "lucide-react"
 import { Fragment, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps, type CSSProperties, type ReactElement, type ReactNode } from "react"
+import { flushSync } from "react-dom"
 import { isInkIcon } from "../lib/cloudIcons"
 import { storage } from "../lib/storage"
 import type { Rect } from "../lib/geom"
@@ -142,8 +143,9 @@ export function ItemHead({ id, tone, aside, children }: { id: string; tone?: Ton
 /** ItemHead の下の本文。左は ID の列の分(左の余白 18px + ID の列 44px + 間 12px)だけ空け、題の頭にそろえる(狭い画面では ID の列を空けない) */
 export const itemBody = "pt-2.5 pr-4.5 pb-4.5 pl-[74px] max-md:pl-4.5"
 
+/** 印刷ではカードの途中でページを切らない(見出しと中身が別のページに分かれると、どのカードの続きか分からない。1ページより長いカードはブラウザが切る) */
 export function Card({ className, ...props }: ComponentProps<"div">) {
-  return <UICard className={cn("mb-5", className)} {...props} />
+  return <UICard className={cn("mb-5 print:break-inside-avoid", className)} {...props} />
 }
 
 export function CardHead({ children }: { children: ReactNode }) {
@@ -952,8 +954,19 @@ const WRAP_KEY = "devview:diff-wrap"
 const wrapSubs = new Set<() => void>()
 let diffWrap = storage.getItem(WRAP_KEY) === "1"
 const subWrap = (fn: () => void) => (wrapSubs.add(fn), () => void wrapSubs.delete(fn))
+/**
+ * 印刷している間は、選んだ表示によらず折り返す表示で描く(紙は横に送れないので、折り返さないと長い行の右が切れる)。
+ * ブラウザは beforeprint の後すぐに刷るので、知らせた先が描き終えるまで待つ(flushSync)
+ */
+let printing = false
+const setPrinting = (on: boolean) => {
+  printing = on
+  flushSync(() => wrapSubs.forEach((f) => f()))
+}
+addEventListener("beforeprint", () => setPrinting(true))
+addEventListener("afterprint", () => setPrinting(false))
 function useDiffWrap() {
-  const wrap = useSyncExternalStore(subWrap, () => diffWrap)
+  const wrap = useSyncExternalStore(subWrap, () => diffWrap || printing)
   const toggle = () => {
     diffWrap = !diffWrap
     try {

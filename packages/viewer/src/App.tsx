@@ -33,12 +33,13 @@ function Shell() {
   }, [])
 
   return (
-    <div className="flex h-full flex-col max-md:h-auto">
+    <div className="flex h-full flex-col max-md:h-auto print:block print:h-auto">
       <SkipLinks />
       <TopBar onSearch={openPalette} />
       <CopyMenu>
         <SectionMenu>
-          <main className="min-h-0 flex-1 overflow-auto max-md:overflow-visible">
+          {/* 印刷では本文を内側の箱でスクロールさせず、ページの流れに戻す(箱の中のままだと、見えている1画面分だけが1ページに刷られる) */}
+          <main className="min-h-0 flex-1 overflow-auto max-md:overflow-visible print:overflow-visible">
             <Doc />
           </main>
         </SectionMenu>

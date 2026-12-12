@@ -117,7 +117,7 @@ export async function checkHtmlSave({ browser, base, dir, root, failures, until,
     else {
       if (saved.name !== "save.html") fail(`保存した HTML のファイル名が <id>.html(save.html)でない(${saved.name})`)
       if (specText(saved.text) !== specText(original)) fail("保存した HTML の文書のデータが、publish した HTML と同じでない")
-      if (!saved.text.includes('<div id="root" class="h-full"></div>')) fail("保存した HTML に React が描いた本文が入っている(#root が空でない)")
+      if (!/<div id="root"[^>]*><\/div>/.test(saved.text)) fail("保存した HTML に React が描いた本文が入っている(#root が空でない)")
       if (/<html[^>]*data-theme/.test(saved.text)) fail("保存した HTML の <html> に保存した人のテーマが入っている")
       if (/data-overlay|data-select-index/.test(saved.text.replace(/<script[\s\S]*?<\/script>/g, ""))) fail("保存した HTML に、画面の状態(大きく見る画面・選んだ項目)が入っている")
       // メニューからも保存できる(大きく見る画面を閉じてから)
@@ -218,7 +218,7 @@ export async function checkHtmlSave({ browser, base, dir, root, failures, until,
     else {
       if (saved.name !== "save.html") fail(`serve で保存した HTML のファイル名が save.html でない(${saved.name})`)
       if (specText(saved.text) !== specText(served)) fail("serve で保存した HTML が、serve の HTML の口と同じでない")
-      if (!saved.text.includes('<div id="root" class="h-full"></div>') || /<html[^>]*data-theme/.test(saved.text)) fail("serve で保存した HTML に画面の状態が入っている")
+      if (!/<div id="root"[^>]*><\/div>/.test(saved.text) || /<html[^>]*data-theme/.test(saved.text)) fail("serve で保存した HTML に画面の状態が入っている")
     }
     // 検証エラーのある文書は書き出せないので、理由を出す(空のビューアを保存しない)
     writeFileSync(join(doc, "save.json"), JSON.stringify({ feature: { id: "save", title: "保存の確かめ" }, components: [{ id: "api", name: "API", kind: "nope" }] }))

@@ -23,7 +23,8 @@ export function TopBar({ onSearch }: { onSearch: () => void }) {
   const { specs, currentId, openSpec } = useSpecData()
   const mac = isMac()
   return (
-    <header className="flex min-h-12 flex-none items-center gap-2 border-b border-line bg-panel px-3 max-md:sticky max-md:top-0 max-md:z-10">
+    // 印刷では出さない(紙の上では検索・保存・テーマを押せない)
+    <header className="flex min-h-12 flex-none items-center gap-2 border-b border-line bg-panel px-3 max-md:sticky max-md:top-0 max-md:z-10 print:hidden">
       <div className="flex flex-none items-center gap-2.25 pr-2 pl-1 text-sm font-semibold tracking-[-0.01em]">
         <span
           className="grid size-5.5 flex-none place-items-center rounded-md bg-primary"
@@ -243,7 +244,8 @@ export function Toc({ visible, heads, onWidth }: { visible: boolean; heads: DocH
       ref={nav}
       aria-label="目次"
       className={cn(
-        "sticky top-9 max-h-[calc(100dvh-7rem)] overflow-y-auto data-measure:invisible data-measure:fixed data-measure:top-0 data-measure:left-0 data-measure:block data-measure:max-h-none data-measure:w-max",
+        // 印刷では出さない(紙では押して送れず、本文の右に置くと本文の幅を削る)
+        "sticky top-9 max-h-[calc(100dvh-7rem)] overflow-y-auto print:hidden data-measure:invisible data-measure:fixed data-measure:top-0 data-measure:left-0 data-measure:block data-measure:max-h-none data-measure:w-max",
         !visible && "hidden",
       )}
     >
