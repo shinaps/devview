@@ -203,7 +203,7 @@ export function Doc() {
                       {QUESTIONS_HEAD}
                     </Heading>
                   )}
-                  <Block block={b} headIds={idsOf(i)} />
+                  <Block block={b} headIds={idsOf(i)} wide />
                 </Fragment>
               ))}
             </DocPlanCtx>
@@ -291,6 +291,12 @@ const TOC_DOC_MIN = 1100
  * 境目ちょうどで指を止めると、畳むたびに枠が広がって境目を越え直し、目次が出入りを繰り返すため
  */
 const FOLD_SLACK = 4
+/**
+ * 差分・コード(Wide)を本文の列の外へ広げる最小の幅(rem。左右の合計)。空きがこれより狭い画面では列の幅のまま出す。
+ * 差分は左右で半分ずつしか広がらず、これより狭いと片側に増える字が長い識別子1つ(16字ほど)にも届かないので、
+ * 部品の端が文の端からずれる分だけ読みにくくなる
+ */
+const WIDE_MIN = 15
 
 /**
  * 本文の枠の全幅(目次を畳んだときの列の上限)・目次を出せる広さか・目次の横に入る列の幅(px)。目次を出せない狭い枠と、目次のない文書では fits が null。
@@ -306,7 +312,9 @@ function measureArea(el: HTMLElement | null, hasToc: boolean) {
 }
 
 /**
- * 本文の列。文も図・表・差分などの部品も、左右の端をこの幅に揃える(はみ出す部品が混ざると端がばらばらで読みにくい)。広く見たいときは列ごと広げる。
+ * 本文の列。文も図・表などの部品も、左右の端をこの幅に揃える(はみ出す部品が混ざると端がばらばらで読みにくい)。広く見たいときは列ごと広げる。
+ * 差分とコードだけは、列の外に使っていない空きがあれば、行が入る幅までその空きへ広げる(Wide)。行を折り返さず横に送るので、列の幅では行末が切れて、
+ * 肝心の識別子が読めない。文は列の幅のままにする(行が長いと読みにくい)。
  * 列の左右の端をドラッグすると左右対称に幅が変わり(読み手が好みの行の長さにできる)、ダブルクリックで既定の幅に戻る。幅は次に開いたときも使う。
  * 目次の横に入らない幅まで広げると目次を畳み、本文は画面の幅いっぱい(左右の余白を除く)まで広がる。狭めて目次の横に入れば目次が戻る。
  * 開いたとき・画面の幅が変わったときも、保存した幅が目次の横に入るかで畳むかを決める(入らない幅は、その画面に入る最大で見せる)
@@ -442,9 +450,23 @@ function Column({ children, folded, onFolded, heads }: { children: ReactNode; fo
     const side = (area.full - c) / 2
     return { c, width, left: side >= TOC_GAP * REM + width ? side : Math.max(0, area.full - c - TOC_GAP * REM - width) }
   })()
+  // 差分・コード(Wide)が列の外で使える空き(px)。目次があれば右は目次の手前までで空きがないので左だけ、目次がなければ左右の余白。
+  // 空きが WIDE_MIN に満たなければ広げない
+  const room = (() => {
+    if (!area) return null
+    const side = Math.max(0, (area.full - (col ?? COL_DEFAULT) * REM) / 2)
+    const [l, r] = toc ? [toc.left, 0] : [side, side]
+    return l + r >= WIDE_MIN * REM ? { l, r } : null
+  })()
+  const wide = room && { "--wide-l": `${room.l}px`, "--wide-r": `${room.r}px`, "--wide-justify": room.r ? "center" : "flex-end" }
   return (
     <div className="min-w-0">
-      <div ref={box} data-column className={cn("relative w-full", !toc && "mx-auto")} style={toc ? { width: toc.c, marginLeft: toc.left } : { maxWidth: `${col ?? COL_DEFAULT}rem` }}>
+      <div
+        ref={box}
+        data-column
+        className={cn("relative w-full", !toc && "mx-auto")}
+        style={{ ...(toc ? { width: toc.c, marginLeft: toc.left } : { maxWidth: `${col ?? COL_DEFAULT}rem` }), ...wide }}
+      >
         {/* 目次は本文より前に置く(キーボードで Tab を進めたとき、長い本文を抜けた最後ではなく、本文の前に目次に届くように)。見た目の位置は列の右 */}
         <div data-toc-box className="absolute inset-y-0 left-full" style={{ marginLeft: `${TOC_GAP}rem`, width: toc?.width ?? 0 }}>
           <Toc visible={!!toc} heads={heads} onWidth={setNatural} />
@@ -541,10 +563,26 @@ function InlineFigure({ text, ids }: { text: string; ids: string[] }) {
 }
 
 /**
+ * 列の外の空き(Column の --wide-l・--wide-r)へ広げる差分・コード。広げるのは行が入る幅(中身の max-content)までで、行の短いものは列の幅のまま。
+ * 目次があれば右の端は列に揃えたまま左へ、なければ左右へ同じだけ広げる。on は列にじかに置くブロック(比べる表・レビューへの対応の中は、その枠の幅に収める)。
+ * 空きの値は列にだけあるので、画像の写し台(列の外に描く)では列の幅のまま。中身は列の幅の取っ手(列の縁の外)より上に重ね、取っ手は広げた中身のない行でだけ掴める
+ *(重ねないと、コードの上に取っ手の帯がかぶり、そこで字を選べない)。外の箱は空きいっぱいに広がるので、指を通す(行の短い差分の横で取っ手を掴めるように)
+ */
+function Wide({ on, children }: { on?: boolean; children: ReactNode }) {
+  if (!on) return children
+  return (
+    // 紙は画面の空きと関係がないので、列の幅で刷る
+    <div data-wide className="-mr-(--wide-r,0px) -ml-(--wide-l,0px) pointer-events-none flex [justify-content:var(--wide-justify,center)] print:mx-0">
+      <div className="pointer-events-auto relative z-[1] w-max max-w-full min-w-[calc(100%-var(--wide-l,0px)-var(--wide-r,0px))] print:w-full">{children}</div>
+    </div>
+  )
+}
+
+/**
  * 文書のブロック。headIds がないのは、比較の左右・レビューへの対応の中に入れ子で描くブロック。
  * 入れ子の文の見出しは目次の項目ではない(outline は文書の一番上の段の見出しだけを数える)ので、目次の送り先の印を付けない
  */
-function Block({ block: b, headIds }: { block: DocBlock; headIds?: string[] }) {
+function Block({ block: b, headIds, wide }: { block: DocBlock; headIds?: string[]; wide?: boolean }) {
   const { planOf, assumptions } = useContext(DocPlanCtx)
   const nested = (x: DocBlock) => <Block block={x} />
   switch (b.type) {
@@ -579,7 +617,9 @@ function Block({ block: b, headIds }: { block: DocBlock; headIds?: string[] }) {
     case "diff":
       return (
         <Part name="diff" label="差分" className="leading-normal">
-          <CodeBlock code={b.code} />
+          <Wide on={wide}>
+            <CodeBlock code={b.code} />
+          </Wide>
         </Part>
       )
     case "code":
@@ -587,7 +627,9 @@ function Block({ block: b, headIds }: { block: DocBlock; headIds?: string[] }) {
       if (b.lang === "quadrant") return <Markdown text={`> [!NOTE]\n> ${QUADRANT_GONE}`} />
       return (
         <Part name="code" label="コードブロック">
-          <CodeFence lang={b.lang} text={b.text} />
+          <Wide on={wide}>
+            <CodeFence lang={b.lang} text={b.text} />
+          </Wide>
         </Part>
       )
     case "list":
@@ -724,7 +766,7 @@ function SelectBlock({ block: b }: { block: Extract<DocBlock, { type: "select" }
       </div>
       <div key={k} className="[&>:first-child]:mt-2 [&>:last-child]:mb-0">
         {item.parts.map((x, i) => (
-          <Block key={i} block={x} />
+          <Block key={i} block={x} wide />
         ))}
       </div>
     </div>
