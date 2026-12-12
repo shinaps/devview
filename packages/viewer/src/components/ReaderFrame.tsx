@@ -17,10 +17,6 @@ export function NavLabel({ text }: { text: string }) {
   )
 }
 
-function Credit() {
-  return <footer className="shrink-0 px-3 py-4 text-fine text-faint print:hidden">Created by DevView</footer>
-}
-
 export function GitHubLink() {
   return (
     <a href={repository} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 px-1.5 text-sm text-muted-foreground hover:text-ink">
@@ -69,16 +65,6 @@ export function ReaderFrame({ nav, toolbar, children, guide = false }: { nav?: R
   const key = guide ? "devview:guide-sidebar" : "devview:page-sidebar"
   const [collapsed, setCollapsed] = useState(() => storage.getItem(key) === "closed")
   const toggle = collapsed ? "サイドバーを開く" : "サイドバーを閉じる"
-  const menu = guide ? (
-    <>
-      {nav}
-      <div className="px-3">
-        <Credit />
-      </div>
-    </>
-  ) : (
-    nav
-  )
   const side = useRef<HTMLElement>(null)
   useLayoutEffect(() => {
     const active = side.current?.querySelector('[aria-current="page"]')
@@ -113,7 +99,7 @@ export function ReaderFrame({ nav, toolbar, children, guide = false }: { nav?: R
         )}
         {toolbar}
       </header>
-      {nav && open && <Drawer nav={menu} close={() => setOpen(false)} />}
+      {nav && open && <Drawer nav={nav} close={() => setOpen(false)} />}
       <div className={cn("mx-auto flex min-h-0 w-full flex-1 print:block", guide && "max-w-[1500px]")}>
         {nav && (
           <aside
@@ -128,11 +114,6 @@ export function ReaderFrame({ nav, toolbar, children, guide = false }: { nav?: R
             {/* 開閉中もメニューの列幅を固定し、ラベルの折り返しやスクロール位置の変化を防ぐ。 */}
             <div className="absolute inset-y-0 right-0 flex w-60 flex-col border-r border-line pt-6">
               <div className="min-h-0 flex-1 overflow-y-auto px-4">{nav}</div>
-              {guide && (
-                <div className="px-4">
-                  <Credit />
-                </div>
-              )}
             </div>
           </aside>
         )}
