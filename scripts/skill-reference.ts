@@ -56,7 +56,16 @@ function expressionTable(kind: "choose" | "how"): string {
     .join("\n\n")
 }
 
+const { version } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"))
 const parts = [
+  ...["SKILL.md", "../devview-review/SKILL.md"].map((file) => ({
+    file,
+    start: "<!-- CLI -->",
+    end: "<!-- /CLI -->",
+    // Skills CLI はスキルごとに更新する。片方だけ更新しても対応するレンダラーを使う。
+    body: () =>
+      `起動手順で CLI を指定された場合はその指示に従う。それ以外では、手元の \`devview --version\` が \`${version}\` のときだけその CLI を使う。未導入または別の版なら、以下と手引きの \`devview\` を \`bunx -p https://github.com/shinaps/devview/releases/download/v${version}/devview.tgz devview\` に置き換える。`,
+  })),
   { file: "data-sections.md", start: "<!-- 早見表: スキーマから生成。手で直さず pnpm skill を実行する -->", end: "<!-- 早見表ここまで -->", body: dataReference },
   {
     file: "devview.md",

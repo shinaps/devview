@@ -1,4 +1,4 @@
-import { latestCommand } from "@shinaps/devview-schema"
+import { installSkills, latestCommand } from "@shinaps/devview-schema"
 import { lstatSync, mkdirSync, readFileSync, writeFileSync, rmdirSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
@@ -29,6 +29,7 @@ export function skillCommand(command: string, args: string[]) {
     return
   }
   if (args.length) throw new Error(`使い方: ${latestCommand} setup`)
+  console.log(`今後は Skills CLI で登録・更新できます。\n${installSkills}`)
   const pending = []
   for (const client of [".claude", ".agents"]) {
     for (const name of names) {

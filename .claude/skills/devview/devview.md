@@ -21,16 +21,7 @@ devview は、人に見せたいことを1枚の文書にして見せる。文�
 
 ## devview の呼び出し
 
-bunx 版の起動手順から呼ばれた場合は、すべての `devview …` をその起動手順にあるコマンドで実行する。
-
-それ以外では `devview …` で呼ぶ。PATH になければ(シェルは呼び出しごとに新しいので毎回)、先にこの行で代わりを定義する。
-
-```sh
-export PATH="$PATH:$HOME/.local/bin"
-if ! command -v devview >/dev/null && [ -n "${DEVVIEW_HOME:-}" ]; then
-  devview() { bun "$DEVVIEW_HOME/packages/cli/bin/devview.js" "$@"; }
-fi
-```
+このスキルの `SKILL.md` 冒頭にある CLI の指定を使う。
 
 - `devview check [file|dir...]` 検証(既定は `.devview`)。`devview publish <file> -o <out.html>` 外部通信のない単一 HTML に書き出す。`devview serve [dir]` ローカルで開き、保存で再読み込み(書き出さずに描画を確かめるときもこれ)。
 - `devview image <file> <要素の ID か図の題か見出しの文字> -o <out.webp>` 図を WebP に書き出す(`-o` に `.png` を書くと PNG。`--orient down|right` で縦・横に決める。`--all` で全部の図を1つのフォルダに、`--dark` でダークの配色。続きのページの図も探す)。`devview image <file> --page [<page>] -o <out.webp>` でページ全体を縦長の WebP に(`<page>` で続きのページ `<id>.<page>.md`。

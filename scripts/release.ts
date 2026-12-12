@@ -1,5 +1,5 @@
 // 版を上げて出す: pnpm release patch|minor|major(または 1.2.3)
-// 版を揃える → CHANGELOG の「次の版」を版の見出しにする → 全部の確かめ(verify --full)→ コミット・push → タグ・GitHub リリース → このMacで install.sh → --version を確かめる。
+// 版を揃える → CHANGELOG の「次の版」を版の見出しにする → 全部の確かめ(verify --full)→ コミット → タグ・GitHub リリース → main に push → このMacで install.sh → --version を確かめる。
 // 手順を1つにまとめるのは、版の付け忘れ・タグだけ忘れ・手元が古いまま、のような漏れをなくすため。
 // 途中(コミットの後)で止まったら、pnpm release <今の版> で続きから出し直す。版を上げるコミットまでは済んでいるので、
 // push・タグ・GitHub リリースのうち済んでいないものだけを行い、install.sh と --version の確かめまで進める。
@@ -87,26 +87,31 @@ if (resume) {
   if (!m || !m[1].trim()) die("CHANGELOG.md の「## 次の版」に変更が書かれていません")
   notes = m[1].trim()
 
+  run("bun", ["run", "skill", "--check"])
   for (const f of files) writeFileSync(f, readFileSync(f, "utf8").replace(`"version": "${cur}"`, `"version": "${next}"`))
   // 次の変更を書く「次の版」の見出しは残す(なくすと、次の変更の書き場所がなくなり書き忘れる)
   writeFileSync("CHANGELOG.md", log.replace("## 次の版\n", `## 次の版\n\n## ${next}\n`))
 
+  const skills = ["devview", "devview-review"].map((s) => `.claude/skills/${s}/SKILL.md`)
   try {
+    run("bun", ["run", "skill"])
     // 出す版は全部の確かめで見る(普段の verify は速い確かめで、埋め込みの枠や構成図の全部の幅を外している)
     run("bun", ["run", "verify", "--full"])
   } catch {
     // 版を上げたファイルを元に戻す(残すと、次の実行が「コミットしていない変更」で止まり、手で戻す手間が要った)
-    run("git", ["checkout", "--", ...files, "CHANGELOG.md"])
+    run("git", ["checkout", "--", ...files, ...skills, "CHANGELOG.md"])
     die("verify に失敗したので、版は上げずに元に戻しました")
   }
-  run("git", ["add", ...files, "CHANGELOG.md"])
+  run("git", ["add", ...files, ...skills, "CHANGELOG.md"])
   run("git", ["commit", "-q", "-m", `版を ${next} にする`])
   commit = out("git", ["rev-parse", "HEAD"])
 }
 
 // ここからは、済んだ段を飛ばして何度でも流せる。途中で落ちたら同じ版で続きから出し直す
 try {
-  if (!ok("git", ["merge-base", "--is-ancestor", commit, "origin/main"])) run("git", ["push", "-q", "origin", "main"])
+  run("git", ["fetch", "-q", "origin", "main"])
+  const published = ok("git", ["merge-base", "--is-ancestor", commit, "origin/main"])
+  if (!published && !ok("git", ["merge-base", "--is-ancestor", "origin/main", commit])) die("検証中に origin/main が進みました。公開前に履歴を確認してください。")
   if (!hasTag()) run("git", ["tag", "-a", tag, "-m", `devview ${next}`, commit])
   if (out("git", ["rev-parse", `refs/tags/${tag}^{commit}`]) !== commit) die(`${tag} が配布するコミットと一致しません`)
   if (!remoteTag()) run("git", ["push", "-q", "origin", tag])
@@ -141,6 +146,10 @@ try {
 
   // gh release create がアップロード途中で止まると、次回の view は下書きも返す。
   if (release?.isDraft) run("gh", ["release", "edit", tag, "--draft=false"])
+
+  // Skills CLI は main から取得する。指定した版の配布物を取得できるようになってから更新する。
+  if (!published && !ok("git", ["push", "-q", "origin", "main"]))
+    die(`${tag} は公開済みです。origin/main と分岐した場合はタグのコミットを保持してマージし、検証後 main に push して pnpm release ${next} で再開してください。`)
 
   // このMacの CLI とスキルを新しい版にし、実際に呼ばれる devview の版を確かめる
   run("bash", ["scripts/install.sh"])

@@ -1,4 +1,4 @@
-import { latestCommand, splitTitle, type Guide, type GuideItem, type GuideRecipe } from "@shinaps/devview-schema"
+import { installSkills, updateSkills, latestCommand, splitTitle, type Guide, type GuideItem, type GuideRecipe } from "@shinaps/devview-schema"
 import { ArrowLeft, ArrowRight, ArrowUpRight, Check, ChevronRight, Copy } from "lucide-react"
 import { useEffect, useState } from "react"
 import { Button, buttonVariants } from "@/components/ui/button"
@@ -50,7 +50,11 @@ export function Start() {
           </a>{" "}
           1.4 以上
         </p>
-        <Command text={latestCommand + " setup"} />
+        <Command text={installSkills} />
+      </section>
+      <section className="space-y-4">
+        <h2 className="text-lg font-semibold">更新</h2>
+        <Command text={updateSkills} />
       </section>
       <section className="space-y-4">
         <h2 className="text-lg font-semibold">使い方</h2>

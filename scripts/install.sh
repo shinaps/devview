@@ -5,7 +5,7 @@
 # それ以外の既にあるファイル・リンクは上書きせず、知らせて止まる(利用者が自分で置いたものを壊さない)。
 set -euo pipefail
 
-# 既定の置き場所。スキルと README も、DEVVIEW_HOME がないときはここを見る
+# 既定の置き場所
 default_home="$HOME/shinaps/devview-project/devview"
 home="${DEVVIEW_HOME:-$default_home}"
 bin_dir="${DEVVIEW_BIN_DIR:-$HOME/.local/bin}"
@@ -48,7 +48,7 @@ done
 
 # 別のディレクトリから呼べるか確かめる
 (cd /tmp && bun "$bin_dir/devview" check "$home/examples" >/dev/null)
-case ":$PATH:" in *":$bin_dir:"*) ;; *) echo "注意: $bin_dir が PATH にありません。シェルの設定で PATH に足してください(スキルは PATH になくても DEVVIEW_HOME から呼べます)。" >&2 ;; esac
+case ":$PATH:" in *":$bin_dir:"*) ;; *) echo "注意: $bin_dir が PATH にありません。シェルの設定で PATH に足してください。" >&2 ;; esac
 [ "$home" = "$default_home" ] || echo "注意: 既定と別の場所なので、シェルの設定で DEVVIEW_HOME=$home を入れてください。" >&2
 # クラウドの公式アイコンはここでは取得しない。各社の規約(Azure は配布ページで同意を求める)を利用者が見てから、自分で取得する
 echo "クラウドの公式アイコンを図に出すなら、devview icons を実行してください(各社の規約を表示してから取得します。Azure は規約に同意するときだけ --accept azure)。"

@@ -6,13 +6,20 @@
 
 macOS・Linux と [Bun](https://bun.com/) 1.4 以上が必要です。
 
-Claude Code・Codex で使う場合は、一度だけ実行して新しいセッションを開きます。
+[Skills CLI](https://github.com/vercel-labs/skills) で Claude Code と Codex に登録し、新しいセッションを開きます。以前の `devview setup` から移行する場合も同じコマンドです。既存の同名スキルを置き換えるため、独自に編集したものは先に退避してください。
 
 ```sh
-bunx -p https://github.com/shinaps/devview/releases/latest/download/run.tgz devview setup
+bunx --bun skills add shinaps/devview -g -a claude-code codex
 ```
 
-`~/.claude/skills` と `~/.agents/skills` に起動手順を登録します。呼び出すたびに GitHub Releases で最新版を確認します。ログインは不要です。既存のスキルは上書きしません。
+「このプロジェクトを図解して」と依頼できます。スキルごとに対応する CLI を GitHub Releases から呼び出します。更新の確認と、DevView の2つのスキルだけの更新は次のとおりです。
+
+```sh
+bunx --bun skills check -g
+bunx --bun skills update -g devview devview-review
+```
+
+Skills CLI 自体は npm レジストリから取得します。npm へのログインは不要です。
 
 部品ガイドだけ試す場合は、登録せずに次のコマンドを実行できます。
 

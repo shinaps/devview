@@ -269,7 +269,7 @@ const help = `${cli} <command>
 
 ${
   bunx
-    ? `  setup                    Claude Code と Codex に最新版を呼び出すスキルを登録する
+    ? `  setup                    従来の方法でスキルを登録する（移行用）
   skill <名前>             スキルの手順のパスを出す
 `
     : ""
