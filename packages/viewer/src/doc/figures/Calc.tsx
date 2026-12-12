@@ -1,6 +1,5 @@
-import { calcCases, calcMathML, calcRelated, calcValue, evalCalc, parseCalcValue, type CalcFormula, type CalcInput, type CalcSource, type Figure } from "@shinaps/devview-schema"
-import { RotateCcw } from "lucide-react"
-import { Fragment, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { calcCases, calcValue, evalCalc, parseCalcValue, type CalcFormula, type CalcInput, type CalcNode, type CalcSource, type Figure } from "@shinaps/devview-schema"
+import { Fragment, useMemo, useState, type ReactNode } from "react"
 import { Badge } from "@/components/ui/badge"
 import { panelClass } from "../../components/parts"
 import { cn } from "@/lib/utils"
@@ -13,25 +12,51 @@ type P = Extract<Figure, { kind: "calc" }>
  */
 const SOURCE_VARIANT: Record<CalcSource, "secondary" | "modified" | "destructive"> = { 実測: "secondary", 資料: "secondary", 仮定: "modified", 未実測: "destructive" }
 
-/**
- * 試算の式の字。名前は日本語の語で、数式のフォント(明朝に近い)で組むと前提の表の名前と別の字に見えるので、本文と同じゴシックで組む。
- * 分数・× の組み方は MathML のまま(数式の部品と同じ組版)
- */
-const CALC_MATH = "[&_math]:font-sans [&_math]:not-italic"
-
 /** 計算に使う値が変わったか(浮動小数の誤差は変わったと見ない) */
 const differs = (a: number, b: number) => Math.abs(a - b) > 1e-9 * Math.max(1, Math.abs(a), Math.abs(b))
 
-/** MathML の中身を、本文の文字と同じ大きさの1行の式にする(displaystyle: 分数を小さくしない) */
-function MathLine({ body, className }: { body: string; className?: string }) {
-  return <span className={cn("inline-block align-middle", className)} dangerouslySetInnerHTML={{ __html: `<math displaystyle="true">${body}</math>` }} />
+const PREC = { "+": 1, "-": 1, "*": 2, "/": 2, "^": 3 } as const
+const OP = { "+": "+", "-": "−", "*": "×", "/": "÷" } as const
+
+/**
+ * 式を本文と同じ字・同じ大きさの1行に組む。割り算は分数に積まず「÷」で書く(分数は行の高さを式ごとにばらつかせ、表の行が揃わない)。
+ * value を渡すと、名前を値(単位付き)に置き換えた形にする(10万人 × 2倍 × 10%)。
+ * 名前と値は途中で折らず、演算子の前後でだけ折り返す(列が細いときも、名前が2行に割れない)
+ */
+function Expr({ n, value }: { n: CalcNode; value?: (name: string) => string }): ReactNode {
+  const go = (n: CalcNode): ReactNode => {
+    switch (n.t) {
+      case "num":
+        return <span className="whitespace-nowrap tabular-nums">{n.text}</span>
+      case "name":
+        return <span className="whitespace-nowrap">{value ? value(n.name) : n.name}</span>
+      case "neg":
+        return <>−{go(n.a)}</>
+      case "paren":
+        return <>({go(n.a)})</>
+      case "fn":
+        return <>{n.name}({n.args.map((a, i) => <Fragment key={i}>{i > 0 && ", "}{go(a)}</Fragment>)})</>
+      case "op": {
+        if (n.op === "^") return <>{side(n.a, n, false)}<sup>{go(n.b)}</sup></>
+        // 演算子は右の項と離さない(行の頭に「÷」が来て、前の行の終わりに演算子だけが残らない)
+        return <>{side(n.a, n, false)} {OP[n.op]}{"\u00a0"}{side(n.b, n, true)}</>
+      }
+    }
+  }
+  // 書き手の括弧(paren)はそのまま出す。木の形で要る括弧(a − (b − c)・a ÷ (b × c) を括弧なしで書くことはできない)は読むときに paren になっているが、念のため組むときも足す
+  const side = (x: CalcNode, parent: Extract<CalcNode, { t: "op" }>, right: boolean) => {
+    const need = x.t === "op" && (PREC[x.op] < PREC[parent.op] || (right && PREC[x.op] === PREC[parent.op] && (parent.op === "-" || parent.op === "/")) || (parent.op === "^" && !right))
+    return need ? <>({go(x)})</> : go(x)
+  }
+  return go(n)
 }
 
 /**
- * 試算(```calc)。上に前提、下に式を並べ、式ごとに「名前 = 式」「= 値を入れた形」と結果を見せる。結果は devview が計算する(書き手は書かない)。
+ * 試算(```calc)。前提と式を1つの表に並べ、名前の列を揃える(式の中の名前が、上の行のどの名前かを目で辿れる)。
+ * 式の行は「名前 | = 式 = 値を入れた形 | 結果」。値を入れた形は式の後ろに続け、列が細いと式の下へ折り返す。結果は devview が計算する(書き手は書かない)。
  * - 前提の値は押すと打ち込める。変えると全部の結果を計算し直し、変わった結果には元の値を添える。前提ごとに元の値へ戻せる
- * - 値を「・」で並べた前提があれば、結果を場合ごとの列に並べる。列の見出しを押すと、値を入れた形をその場合で見せる
- * - 行に指を置くと、その行と関わる行(使う前提・式と、それを使う式)だけを残してほかを薄くし、式の中のその名前に地の色を付ける
+ * - 値を「・」で並べた前提があれば、結果を場合ごとの列に並べる。列の見出しを押すと、値を入れた形をその場合で見せ、その列の結果を太字にする
+ * 字はどれも本文と同じ大きさにし、名前と結果は太さで、値を入れた形・メモは色で分ける(大きさを変えると、行の高さと読む順がぶれる)。
  * 読み手が変えた値は、この部品の中だけに持つ(画像に写すときは描き直すので、書いた値で写る)
  */
 export function CalcFigure({ f }: { f: P }) {
@@ -39,20 +64,12 @@ export function CalcFigure({ f }: { f: P }) {
   const cases = calcCases(c)
   const [over, setOver] = useState<ReadonlyMap<string, number[]>>(new Map())
   const [pick, setPick] = useState(0)
-  const [active, setActive] = useState<string | null>(null)
   const base = useMemo(() => evalCalc(c).values, [c])
   const now = useMemo(() => evalCalc(c, over).values, [c, over])
-  const related = active ? calcRelated(c, active) : null
   const inputs = c.lines.filter((x): x is CalcInput => x.kind === "input")
   const formulas = c.lines.filter((x): x is CalcFormula => x.kind === "formula" && c.order.includes(x.name))
   const unitOf = new Map(c.lines.map((x) => [x.name, x.unit]))
   const axis = c.axis ? (c.lines.find((x) => x.name === c.axis) as CalcInput) : undefined
-  const root = useRef<HTMLDivElement>(null)
-
-  // 式の中の、指を置いた名前に地の色を付ける(名前の要素は MathML の中にあるので、React の外で印を付ける)
-  useLayoutEffect(() => {
-    for (const el of root.current?.querySelectorAll<Element>("[data-ref]") ?? []) el.toggleAttribute("data-hot", !!active && el.getAttribute("data-ref") === active)
-  }, [active, over, pick])
 
   const set = (x: CalcInput, i: number, v: number) =>
     setOver((m) => {
@@ -69,97 +86,89 @@ export function CalcFigure({ f }: { f: P }) {
       next.delete(x.name)
       return next
     })
-  // 行に指を置く・フォーカスする。関わらない行は薄くする(どの前提がどの結果に効くかを辿らせる)
-  const row = (name: string) => ({
-    "data-calc-row": name,
-    "data-related": related ? related.has(name) : undefined,
-    onPointerEnter: () => setActive(name),
-    onPointerLeave: () => setActive(null),
-    onFocus: () => setActive(name),
-    onBlur: () => setActive(null),
-  })
-  const dim = (name: string) => related && !related.has(name) && "opacity-35"
   const valueAt = (name: string) => calcValue(now.get(name)![pick] ?? now.get(name)![0], unitOf.get(name)!)
 
+  // 列: 名前 | 式 | 場合ごとの結果
   return (
-    <div ref={root} data-figure="calc" className={cn(panelClass, "grid gap-4 px-4 py-3 text-sm leading-normal", CALC_MATH, "[&_[data-hot]]:rounded-sm [&_[data-hot]]:bg-series-1/20")}>
-      {/* 前提: 名前・値(押すと打ち込める)・出どころ・メモ */}
-      <div data-calc-inputs className="grid grid-cols-[max-content_max-content_max-content_minmax(0,1fr)] items-center gap-x-3 gap-y-1.5">
-        {inputs.map((x) => {
-          const vs = over.get(x.name) ?? x.values
-          const changed = over.has(x.name)
-          return (
-            <div key={x.name} {...row(x.name)} className={cn("col-span-4 grid grid-cols-subgrid items-center transition-opacity motion-reduce:transition-none", dim(x.name))}>
-              <span className="font-medium">{x.name}</span>
-              <span className="flex flex-wrap items-center gap-1">
-                {vs.map((v, i) => (
-                  <Fragment key={i}>
-                    {i > 0 && <span className="text-faint">・</span>}
-                    <ValueField text={calcValue(v, x.unit)} label={`${x.name}${vs.length > 1 ? ` ${i + 1}つ目` : ""}の値`} onCommit={(t) => {
-                      const nv = parseCalcValue(t, x.unit)
-                      if (nv === null) return false
-                      set(x, i, nv)
-                      return true
-                    }} />
-                  </Fragment>
-                ))}
-                {changed && (
-                  // 元の値を見せたまま戻せるようにする(どこまで動かしたかを、戻す前に読める)
-                  <button type="button" data-calc-reset onClick={() => reset(x)} className="inline-flex items-center gap-1 rounded-sm px-1 text-fine text-muted-foreground hover:bg-hover hover:text-ink" aria-label={`${x.name}を元の値 ${x.values.map((v) => calcValue(v, x.unit)).join("・")} に戻す`}>
-                    <RotateCcw className="size-3" aria-hidden="true" />元 {x.values.map((v) => calcValue(v, x.unit)).join("・")}
-                  </button>
-                )}
-              </span>
-              <span>{x.source && <Badge variant={SOURCE_VARIANT[x.source]} data-calc-source={x.source}>{x.source}</Badge>}</span>
-              <span className="text-muted-foreground">{x.note}</span>
-            </div>
-          )
-        })}
-      </div>
-      {/* 式: 名前 = 式、= 値を入れた形、結果(場合ごとの列) */}
-      <div data-calc-formulas className="grid items-start gap-x-4 gap-y-3 border-t border-line pt-3" style={{ gridTemplateColumns: `minmax(0,1fr) repeat(${cases}, max-content)` }}>
-        {axis && (
-          <div className="col-span-full grid grid-cols-subgrid">
-            <span />
-            {axis.values.map((_, i) => (
-              // 場合の列の見出し。押すと、値を入れた形をこの場合の値で見せる(どの列の数がどう出たかを辿れるように)
-              <button key={i} type="button" data-calc-case={i} aria-pressed={pick === i} onClick={() => setPick(i)} className={cn("rounded-sm px-2 py-0.5 text-right text-fine text-muted-foreground hover:bg-hover", pick === i && "bg-soft font-semibold text-ink")}>
-                {axis.name} {calcValue((over.get(axis.name) ?? axis.values)[i], axis.unit)}
-              </button>
-            ))}
-          </div>
-        )}
-        {formulas.map((x) => (
-          <div key={x.name} {...row(x.name)} className={cn("col-span-full grid grid-cols-subgrid items-start transition-opacity motion-reduce:transition-none", dim(x.name))}>
-            <div className="min-w-0 overflow-x-auto">
-              <div className="w-max">
-                <span className="font-semibold">{x.name}</span> <MathLine body={`<mo>=</mo>${calcMathML(x.expr)}`} />
-              </div>
-              <div data-calc-filled className="w-max text-muted-foreground">
-                <MathLine body={`<mo>=</mo>${calcMathML(x.expr, valueAt)}`} />
-              </div>
-              {x.note && <div className="text-fine text-faint">{x.note}</div>}
-            </div>
-            {now.get(x.name)!.map((v, i) => {
-              const was = base.get(x.name)![i]
-              return (
-                <Result key={i} picked={!!axis && pick === i}>
-                  <span data-calc-result={x.name} className="text-base font-semibold text-ink tabular-nums">{calcValue(v, x.unit)}</span>
-                  {/* 前提を変えた結果には、書いた前提での値を添える(どれだけ動いたかを、戻さずに比べられる) */}
-                  {differs(v, was) && <span data-calc-was className="text-fine text-faint tabular-nums">元 {calcValue(was, x.unit)}</span>}
-                </Result>
-              )
-            })}
-          </div>
+    <div data-figure="calc" className={cn(panelClass, "@container grid items-baseline gap-x-4 px-4 py-3 text-sm leading-normal")} style={{ gridTemplateColumns: `max-content minmax(0,1fr) repeat(${cases}, max-content)` }}>
+      {/*
+        前提: 名前 | 値 | 出どころ | メモ。名前は式と同じ1列目に置き(式の中の名前を上の行で探せる)、値・札・メモは前提の中だけの列にする
+        (前提の列を外の表と共有すると、値・札の幅が場合の列と足し合わさり、本文の列が細いときに試算がはみ出す)。行は前提の中の格子と外の行を合わせる
+      */}
+      {inputs.length > 0 && <div className="col-span-full grid grid-cols-subgrid items-baseline" style={{ gridTemplateRows: `repeat(${inputs.length}, auto)` }}>
+        {inputs.map((x, i) => (
+          <span key={x.name} className="py-0.5 font-semibold" style={{ gridColumn: 1, gridRow: i + 1 }}>{x.name}</span>
         ))}
-      </div>
+        <div className="grid items-baseline gap-x-4" style={{ gridColumn: "2 / -1", gridRow: "1 / -1", gridTemplateRows: "subgrid", gridTemplateColumns: "max-content max-content minmax(0,1fr)" }}>
+          {inputs.map((x) => {
+            const vs = over.get(x.name) ?? x.values
+            const orig = x.values.map((v) => calcValue(v, x.unit)).join("・")
+            return (
+              <div key={x.name} data-calc-row={x.name} className="contents">
+                <span className="flex flex-wrap items-baseline gap-x-1 gap-y-1 py-0.5">
+                  {vs.map((v, i) => (
+                    <Fragment key={i}>
+                      {i > 0 && <span className="text-faint">・</span>}
+                      <ValueField text={calcValue(v, x.unit)} label={`${x.name}${vs.length > 1 ? ` ${i + 1}つ目` : ""}の値`} onCommit={(t) => {
+                        const nv = parseCalcValue(t, x.unit)
+                        if (nv === null) return false
+                        set(x, i, nv)
+                        return true
+                      }} />
+                    </Fragment>
+                  ))}
+                  {over.has(x.name) && (
+                    // 元の値を見せたまま戻せるようにする(どこまで動かしたかを、戻す前に読める)
+                    <button type="button" data-calc-reset onClick={() => reset(x)} className="rounded-sm px-1 text-muted-foreground hover:bg-hover hover:text-ink" aria-label={`${x.name}を元の値 ${orig} に戻す`}>
+                      元 {orig} に戻す
+                    </button>
+                  )}
+                </span>
+                <span>{x.source && <Badge variant={SOURCE_VARIANT[x.source]} data-calc-source={x.source}>{x.source}</Badge>}</span>
+                <span className="text-muted-foreground">{x.note}</span>
+              </div>
+            )
+          })}
+        </div>
+      </div>}
+      {axis && (
+        <div className="col-span-full mt-2 grid grid-cols-subgrid border-t border-line pt-2">
+          <span className="col-span-2" />
+          {axis.values.map((_, i) => (
+            // 場合の列の見出し。押すと、値を入れた形をこの場合の値で見せる(どの列の数がどう出たかを辿れるように)
+            <button key={i} type="button" data-calc-case={i} aria-pressed={pick === i} onClick={() => setPick(i)} className={cn("rounded-sm px-1.5 text-right text-muted-foreground hover:bg-hover", pick === i && "bg-soft font-semibold text-ink")}>
+              {axis.name} {calcValue((over.get(axis.name) ?? axis.values)[i], axis.unit)}
+            </button>
+          ))}
+        </div>
+      )}
+      {formulas.map((x, k) => (
+        // 行の間の線: 結果の列は式から離れているので、名前と結果を同じ行だと目で辿れるようにする
+        <div key={x.name} data-calc-row={x.name} className={cn("col-span-full grid grid-cols-subgrid items-baseline border-t border-line py-1.5", k === 0 && !axis && "mt-2")}>
+          <span className="font-semibold">{x.name}</span>
+          {/* 列が細いとき(48rem 未満)は、式を名前と結果の下の行へ回し、幅いっぱいに使う(名前と結果の間に挟むと、式が数文字ずつに折れる) */}
+          <div className="min-w-0 @max-[48rem]:col-span-full @max-[48rem]:row-start-2">
+            <div className="flex flex-wrap gap-x-3">
+              <span>={"\u00a0"}<Expr n={x.expr} /></span>
+              <span data-calc-filled className="text-muted-foreground">={"\u00a0"}<Expr n={x.expr} value={valueAt} /></span>
+            </div>
+            {x.note && <div data-calc-note className="text-muted-foreground">{x.note}</div>}
+          </div>
+          {now.get(x.name)!.map((v, i) => {
+            const was = base.get(x.name)![i]
+            return (
+              <div key={i} className="row-start-1 grid justify-items-end px-1.5 text-right" style={{ gridColumn: 3 + i }}>
+                {/* 選んだ場合の列だけ太字にする(値を入れた形がどの列の数かを、地の色の箱を足さずに示す) */}
+                <span data-calc-result={x.name} className={cn("tabular-nums", (!axis || pick === i) && "font-semibold")}>{calcValue(v, x.unit)}</span>
+                {/* 前提を変えた結果には、書いた前提での値を添える(どれだけ動いたかを、戻さずに比べられる) */}
+                {differs(v, was) && <span data-calc-was className="text-muted-foreground tabular-nums">元 {calcValue(was, x.unit)}</span>}
+              </div>
+            )
+          })}
+        </div>
+      ))}
     </div>
   )
-}
-
-/** 結果の1つ。場合の列で選んだ列は地の色で、値を入れた形がその列の値だと分かるようにする */
-function Result({ picked, children }: { picked: boolean; children: ReactNode }) {
-  return <div className={cn("grid justify-items-end rounded-sm px-2 py-0.5", picked && "bg-soft")}>{children}</div>
 }
 
 /**
@@ -169,7 +178,7 @@ function Result({ picked, children }: { picked: boolean; children: ReactNode }) 
 function ValueField({ text, label, onCommit }: { text: string; label: string; onCommit: (t: string) => boolean }) {
   const [edit, setEdit] = useState<string | null>(null)
   const [bad, setBad] = useState(false)
-  const box = "rounded-sm border px-1.5 py-0.5 tabular-nums"
+  const box = "rounded-sm border px-1.5 tabular-nums"
   if (edit === null)
     return (
       <button type="button" data-calc-value aria-label={`${label} ${text}(押して変える)`} onClick={() => setEdit(text)} className={cn(box, "border-line bg-soft hover:border-line-2")}>

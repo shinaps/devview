@@ -1,5 +1,6 @@
 // 試算(```calc)と数式(```math・文の中の $…$)の確かめ。smoke.mjs から呼ぶ。
-// 読み方・計算・check は schema で、描かれ方(前提を変えると結果が変わり戻せる・指を置くと関わる行が残る・数式が MathML で組まれる・
+// 読み方・計算・check は schema で、描かれ方(前提を変えると結果が変わり戻せる・指を置いても行の明るさが変わらない・試算の字が同じ大きさ・割り算が ÷ の1行・
+// 細い列でもはみ出さない・数式が MathML で組まれる・
 // 値段の $ が式にならない・長い式はその式だけ横に送る・ライトとダークで片側の縁取りと影がない・画像と HTML に描かれる)は publish した HTML で確かめる
 import { existsSync, statSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
@@ -21,7 +22,7 @@ WAU倍率 = 2倍 | 未実測
 ピーク倍率 = 12倍 | 仮定
 初期容量 = 観測容量 + 仮枠 | GB
 週の投稿数 = DAU × WAU倍率 × 投稿率 × 週の投稿頻度 | 件
-年の投稿数 = 週の投稿数 × 52 | 件
+年の投稿数 = 週の投稿数 × 52 | 件 | 52週で数える
 8GBまでの週 = (見直す容量 − 初期容量) ÷ (週の投稿数 × 1件あたり容量) | 週
 1年後のD1 = 初期容量 + 年の投稿数 × 1件あたり容量 | GB
 R2の年増分 = 年の投稿数 × 写真の枚数 × 写真1枚の容量 | TB
@@ -110,9 +111,19 @@ export async function checkCalc({ browser, dir, failures, until, cliAny }) {
     }
     const result = (name, i = 0) => calc.locator(`[data-calc-result="${name}"]`).nth(i).innerText()
     if ((await result("週の投稿数")) !== "2万件" || (await result("週の投稿数", 1)) !== "10万件") fail(`${scheme}: 試算の結果が場合ごとの列に出ない(${await result("週の投稿数")})`)
-    // 式は MathML で組み、割り算は分数・掛け算は ×
-    const typeset = await calc.evaluate((e) => ({ frac: e.querySelectorAll("mfrac").length, times: [...e.querySelectorAll("mo")].some((m) => m.textContent === "×"), filled: e.querySelector('[data-calc-row="週の投稿数"] [data-calc-filled]')?.textContent.replace(/\s+/g, "") }))
-    if (!typeset.frac || !typeset.times) fail(`${scheme}: 試算の式が分数・× で組まれない`)
+    // 式は本文の字の1行で組み、割り算は分数に積まず ÷、掛け算は ×(分数は行の高さを式ごとにばらつかせる)
+    const typeset = await calc.evaluate((e) => ({
+      stacked: e.querySelectorAll("math, mfrac").length,
+      div: e.querySelector('[data-calc-row="8GBまでの週"]')?.textContent.replace(/\s+/g, " ").includes("(見直す容量 − 初期容量) ÷ (週の投稿数 × 1件あたり容量)"),
+      times: e.textContent.includes("×"),
+      filled: e.querySelector('[data-calc-row="週の投稿数"] [data-calc-filled]')?.textContent.replace(/\s+/g, ""),
+      // 字はどれも同じ大きさ(出どころの札だけは、どの部品でも札の大きさ)。名前・結果は太さ、値を入れた形・メモは色で分ける
+      sizes: [...new Set([...e.querySelectorAll("*")].filter((x) => !x.closest("[data-calc-source]") && [...x.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())).map((x) => getComputedStyle(x).fontSize))],
+      note: !!e.querySelector('[data-calc-row="年の投稿数"] [data-calc-note]'),
+    }))
+    if (typeset.stacked || !typeset.div || !typeset.times) fail(`${scheme}: 試算の式が ÷・× の1行で組まれない(${JSON.stringify(typeset)})`)
+    if (typeset.sizes.length !== 1) fail(`${scheme}: 試算の字の大きさがそろわない(${typeset.sizes.join(" / ")})`)
+    if (!typeset.note) fail(`${scheme}: 式のメモが出ない`)
     if (typeset.filled !== "=10万人×2倍×10%×1件") fail(`${scheme}: 値を入れた形が違う(${typeset.filled})`)
     if (scheme === "light") {
       // 前提を変えると結果が全部計算し直され、元の値が添えられ、戻すと元に戻る
@@ -134,19 +145,23 @@ export async function checkCalc({ browser, dir, failures, until, cliAny }) {
       await calc.locator('[data-calc-case="1"]').click()
       const filled = (await calc.locator('[data-calc-row="週の投稿数"] [data-calc-filled]').innerText()).replace(/\s+/g, "")
       if (!filled.includes("50%")) fail(`場合の列を選んでも、値を入れた形がその場合にならない(${filled})`)
-      // 行に指を置くと、関わる行(使う前提・式と、それを使う式)だけが残り、ほかは薄くなる
-      const opacity = () => calc.evaluate((e) => Object.fromEntries([...e.querySelectorAll("[data-calc-row]")].map((r) => [r.dataset.calcRow, Number(getComputedStyle(r).opacity)])))
-      for (const [at, keep, dimmed] of [
-        ["1日の要求", ["1日の要求", "検索・一覧のピーク"], ["DAU", "週の投稿数"]],
-        ["検索・一覧のピーク", ["DAU", "1日の要求", "ピーク倍率"], ["投稿率", "年の投稿数"]],
-      ]) {
-        await calc.locator(`[data-calc-row="${at}"]`).hover()
-        await until(async () => (await opacity())[dimmed[0]] < 0.5, 2000)
-        const o = await opacity()
-        if (keep.some((k) => o[k] !== 1) || dimmed.some((k) => !(o[k] < 0.5))) fail(`「${at}」に指を置いても、関わる行だけが残らない(${JSON.stringify(o)})`)
-      }
+      // 行に指を置いても、どの行の明るさも変わらない(関わりは式の中の名前で読む。明暗が動くとちらつく)
+      const looks = () => calc.evaluate((e) => [...e.querySelectorAll("[data-calc-row], [data-calc-row] *")].map((r) => `${getComputedStyle(r).opacity} ${getComputedStyle(r).backgroundColor}`).join())
+      const still = await looks()
+      await calc.locator('[data-calc-row="検索・一覧のピーク"]').hover()
+      await page.waitForTimeout(300)
+      if ((await looks()) !== still) fail("試算の行に指を置くと、行の明るさか地の色が変わる")
       await page.mouse.move(0, 0)
     }
+    // 本文の列が細くても、試算は列からはみ出さず、名前と結果が同じ行に残る
+    await page.setViewportSize({ width: 600, height: 900 })
+    const narrow = await until(async () => calc.evaluate((e) => {
+      const row = e.querySelector('[data-calc-row="1年後のD1"]')
+      const name = row.firstElementChild.getBoundingClientRect(), res = row.querySelector("[data-calc-result]").getBoundingClientRect()
+      return e.scrollWidth <= e.clientWidth + 1 && e.getBoundingClientRect().right <= document.querySelector("main article").getBoundingClientRect().right + 1 && Math.abs(name.top - res.top) < 8
+    }), 3000)
+    if (!narrow) fail(`${scheme}: 本文の列が細いと、試算がはみ出すか、名前と結果が別の行になる`)
+    await page.setViewportSize({ width: 1440, height: 900 })
     // 数式: MathML で組まれ、行列・場合分け・揃え・番号が描かれ、文の中の式も式になり、値段の $ は文字のまま
     const m = await page.evaluate(() => {
       const art = document.querySelector("main article")
