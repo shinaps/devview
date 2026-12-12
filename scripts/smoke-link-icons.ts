@@ -1,4 +1,4 @@
-// 外へのリンクの前に出すサイトのアイコン(favicon)の確かめ。smoke.mjs から呼ぶ。
+// 外へのリンクの前に出すサイトのアイコン(favicon)の確かめ。smoke.ts から呼ぶ。
 // アイコンは書き出す時に CLI がリンク先のサイトから取り、data URL で HTML に埋め込む。開いた画面は外へ通信しない。
 // ネットに頼らないよう、取りに行く関数を差し替えるか、キャッシュを置いて確かめる。手元のアドレスを断るのは本物の関数で確かめる
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
@@ -28,12 +28,36 @@ const page = (head) => ({ body: `<!doctype html><html><head>${head}</head><body>
 export async function linkIconUnitChecks(failures, dir) {
   const fail = (m) => failures.push(`[リンクのアイコン] ${m}`)
   // 手元・社内のアドレスと名前(IPv4 を写した IPv6 も)
-  for (const h of ["localhost", "a.localhost", "127.0.0.1", "127.8.9.1", "10.1.2.3", "172.16.0.1", "172.31.255.255", "192.168.1.1", "169.254.169.254", "0.0.0.0", "100.64.0.1", "[::1]", "::1", "[fc00::1]", "fd12::1", "fe80::1", "::ffff:127.0.0.1", "::ffff:7f00:1", "::ffff:10.0.0.1", "printer.local", "wiki.internal", "intranet"])
+  for (const h of [
+    "localhost",
+    "a.localhost",
+    "127.0.0.1",
+    "127.8.9.1",
+    "10.1.2.3",
+    "172.16.0.1",
+    "172.31.255.255",
+    "192.168.1.1",
+    "169.254.169.254",
+    "0.0.0.0",
+    "100.64.0.1",
+    "[::1]",
+    "::1",
+    "[fc00::1]",
+    "fd12::1",
+    "fe80::1",
+    "::ffff:127.0.0.1",
+    "::ffff:7f00:1",
+    "::ffff:10.0.0.1",
+    "printer.local",
+    "wiki.internal",
+    "intranet",
+  ])
     if (!isPrivateHost(h)) fail(`手元・社内のホスト ${h} を取りに行く先から外さない`)
-  for (const h of ["example.com", "developers.cloudflare.com", "93.184.215.14", "2606:4700::6810:84e5", "172.32.0.1"]) if (isPrivateHost(h)) fail(`外のホスト ${h} を手元・社内として断る`)
+  for (const h of ["example.com", "developers.cloudflare.com", "93.184.215.14", "2606:4700::6810:84e5", "172.32.0.1"])
+    if (isPrivateHost(h)) fail(`外のホスト ${h} を手元・社内として断る`)
   if (isPrivateAddress("8.8.8.8") || !isPrivateAddress("::ffff:192.168.0.1")) fail("名前解決の結果のアドレスの見分けが違う")
   // 名前解決の結果が手元のアドレスなら、つながずに断る(本物の名前解決。localhost は手元の名前の規則を通さずに見る)
-  const resolved = await new Promise((ok) => safeLookup("localhost", { all: true }, (e) => ok(e)))
+  const resolved = await new Promise<NodeJS.ErrnoException>((ok) => safeLookup("localhost", { all: true }, (e) => ok(e)))
   if (resolved?.code !== "EPRIVATE") fail(`名前解決の結果が手元のアドレス(localhost)でも、つなぐのを断らない(${resolved?.message ?? "つないだ"})`)
 
   // 本物の取得で、手元のアドレスへは一度もつながない(127.0.0.1 で待ち受け、来た接続を数える)
@@ -42,8 +66,8 @@ export async function linkIconUnitChecks(failures, dir) {
     connected++
     s.destroy()
   })
-  await new Promise((ok) => server.listen(0, "127.0.0.1", ok))
-  const port = server.address().port
+  await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok))
+  const port = (server.address() as import("node:net").AddressInfo).port
   const cache = mkdtempSync(join(dir, "favicons-"))
   for (const h of [`127.0.0.1:${port}`, `localhost:${port}`, `[::ffff:127.0.0.1]:${port}`])
     if (await fetchIcon(h).catch(() => undefined)) fail(`手元のアドレス ${h} からアイコンを取る`)
@@ -72,7 +96,9 @@ export async function linkIconUnitChecks(failures, dir) {
   // head の <link rel="icon">(暗い背景用は外す)、なければ /favicon.ico。中身は頭のバイトで見分ける
   const t = (head, more = {}) => fake({ "https://s.example/": page(head), ...more })
   {
-    const f = t('<link rel="icon" href="/dark.svg" media="(prefers-color-scheme: dark)"><link rel="icon" sizes="32x32" href="/i/32.png">', { "https://s.example/i/32.png": { body: PNG } })
+    const f = t('<link rel="icon" href="/dark.svg" media="(prefers-color-scheme: dark)"><link rel="icon" sizes="32x32" href="/i/32.png">', {
+      "https://s.example/i/32.png": { body: PNG },
+    })
     const got = await fetchIcon("s.example", f.get)
     if (!got?.startsWith("data:image/png;base64,")) fail(`head の <link rel="icon"> の PNG を取らない(${got?.slice(0, 30)})`)
     if (f.calls.includes("https://s.example/dark.svg")) fail("暗い背景用のアイコン(media が dark)を取りに行く")
@@ -92,7 +118,10 @@ export async function linkIconUnitChecks(failures, dir) {
   await none("外を参照する SVG", { body: '<svg xmlns="http://www.w3.org/2000/svg"><image href="https://t.example/p.png"/></svg>' })
   await none("file: を含む SVG", { body: '<svg xmlns="http://www.w3.org/2000/svg"><rect style="fill:url(file:///x)"/></svg>' })
   // 転送は https で、手元でない先だけをたどる
-  for (const [label, location] of [["http への転送", "http://s.example/i.png"], ["手元のアドレスへの転送", "https://127.0.0.1/i.png"]]) {
+  for (const [label, location] of [
+    ["http への転送", "http://s.example/i.png"],
+    ["手元のアドレスへの転送", "https://127.0.0.1/i.png"],
+  ]) {
     const f = t('<link rel="icon" href="/x">', { "https://s.example/x": { status: 302, location }, "https://s.example/favicon.ico": { status: 302, location } })
     if (await fetchIcon("s.example", f.get)) fail(`${label}の先のアイコンを埋め込む`)
     if (f.calls.includes(new URL(location).href)) fail(`${label}をたどって取りに行く`)
@@ -126,7 +155,7 @@ export async function linkIconUnitChecks(failures, dir) {
   // 返事のないサイトでも、全体の上限で待つのをやめる(アイコンなしで書き出す)
   {
     const t0 = performance.now()
-    const hang = { get: () => new Promise(() => {}) }
+    const hang = { get: () => new Promise<never>(() => {}) }
     const got = await linkIcons(["slow.example"], { get: hang.get, dir: mkdtempSync(join(dir, "favicons-")), totalMs: 200 })
     if (Object.keys(got).length || performance.now() - t0 > 2000) fail(`返事のないサイトを全体の上限を越えて待つ(${Math.round(performance.now() - t0)}ms)`)
   }
@@ -146,7 +175,7 @@ export async function checkLinkIcons({ browser, base, dir, failures, cliAny }) {
   writeFileSync(join(cache, "example.org"), JSON.stringify({ at: Date.now() }))
   writeFileSync(
     join(d, "linkicons.md"),
-    "# リンクのアイコン\n\n## [見出しの中](https://example.com/h)\n\n文の中の [アイコンのあるリンク](https://example.com/a) と [取れなかったリンク](https://example.org/b) と [http のリンク](http://example.com/c)。\n\n| 列 | 行き先 |\n| --- | --- |\n| 表 | [セルの中](https://example.com/t) |\n\n- [ ] [チェックリストの中](https://example.com/l)\n\n> [!NOTE]\n> [注記の中](https://example.com/n)\n",
+    "# リンクのアイコン\n\n## [見出しの中](https://example.com/h)\n\n文の中の [アイコンのあるリンク](https://example.com/a) と [取れなかったリンク](https://example.org/r2/) と [http のリンク](http://example.com/c)。\n\n| 列 | 行き先 |\n| --- | --- |\n| 表 | [セルの中](https://example.com/t) |\n\n- [ ] [チェックリストの中](https://example.com/l)\n\n> [!NOTE]\n> [注記の中](https://example.com/n)\n",
   )
   const env = { ...process.env, DEVVIEW_FAVICONS: cache, DEVVIEW_LINK_ICONS: "" }
   const out = join(dir, "linkicons.html")
@@ -156,7 +185,10 @@ export async function checkLinkIcons({ browser, base, dir, failures, cliAny }) {
   if (!icons["example.com"]?.startsWith("data:image/png;base64,")) fail(`取ったアイコンが HTML に data URL で入らない(${Object.keys(icons).join(" ")})`)
   if (icons["example.org"]) fail("取れなかったサイトのアイコンが入る")
   // 止める口: --no-link-icons と DEVVIEW_LINK_ICONS=0 では、キャッシュがあっても入れない
-  for (const [label, args, e] of [["--no-link-icons", ["--no-link-icons"], env], ["DEVVIEW_LINK_ICONS=0", [], { ...env, DEVVIEW_LINK_ICONS: "0" }]]) {
+  for (const [label, args, e] of [
+    ["--no-link-icons", ["--no-link-icons"], env],
+    ["DEVVIEW_LINK_ICONS=0", [], { ...env, DEVVIEW_LINK_ICONS: "0" }],
+  ] as const) {
     const o = join(dir, "linkicons-off.html")
     const r = await cliAny(["publish", join(d, "linkicons.md"), "-o", o, ...args], { env: e })
     if (r.code) fail(`${label} で publish できない(${r.out.slice(0, 200)})`)
@@ -175,7 +207,19 @@ export async function checkLinkIcons({ browser, base, dir, failures, cliAny }) {
       if (!u.startsWith("data:") && !u.startsWith("blob:") && !u.startsWith(base)) outside.push(u.slice(0, 80))
     })
     await pg.goto(base + "linkicons.html")
-    await pg.locator("main article").first().waitFor({ timeout: 10000 }).catch(() => {})
+    await pg
+      .locator("main article")
+      .first()
+      .waitFor({ timeout: 10000 })
+      .catch(() => {})
+    // カタログ全体のレイアウトが動いてもホバー対象がずれないよう、小さな文書で行き先まで確かめる。
+    const ext = pg.locator('main a[data-external-link][href="https://example.org/r2/"]')
+    await ext.hover({ timeout: 5000 })
+    const tip = pg.locator("[data-link-tip]")
+    await tip.waitFor({ state: "visible", timeout: 4000 })
+    const target = await tip.evaluate((e) => ({ text: e.textContent, host: e.firstElementChild.textContent, bold: getComputedStyle(e.firstElementChild).fontWeight }))
+    if (target.host !== "example.org" || +target.bold < 600 || target.text !== "example.org/r2/") fail(`${scheme}: ツールチップに太字のホストとパスが表示されない(${target.text})`)
+    await pg.mouse.move(0, 0)
     const r = await pg.evaluate(() =>
       [...document.querySelectorAll("main a[data-external-link]")].map((a) => {
         const img = a.querySelector("img[data-link-icon]")
@@ -184,7 +228,10 @@ export async function checkLinkIcons({ browser, base, dir, failures, cliAny }) {
         // アイコンは最初の字と同じ行(上端が離れない)
         const range = document.createRange()
         const t = img?.nextSibling
-        if (t) range.setStart(t, 0), range.setEnd(t, 1)
+        if (t) {
+          range.setStart(t, 0)
+          range.setEnd(t, 1)
+        }
         const first = t ? range.getBoundingClientRect() : undefined
         return {
           text,
@@ -203,7 +250,8 @@ export async function checkLinkIcons({ browser, base, dir, failures, cliAny }) {
       if (has && l.src !== "data:image/png;base64,") fail(`${scheme}: ${l.text} の前にアイコンが出ない(${l.src})`)
       if (has && l.arrow) fail(`${scheme}: アイコンのあるリンク ${l.text} にも外への矢印が付く`)
       if (!has && (l.src || l.arrow !== 1)) fail(`${scheme}: アイコンのないリンク ${l.text} に外への矢印が1つ付かない(アイコン ${l.src} / 矢印 ${l.arrow})`)
-      if (l.size && (Math.abs(l.size[0] - l.font) > 1.5 || Math.abs(l.size[1] - l.font) > 1.5)) fail(`${scheme}: ${l.text} のアイコンが文字の高さ(${l.font}px)に合わない(${l.size.join("×")})`)
+      if (l.size && (Math.abs(l.size[0] - l.font) > 1.5 || Math.abs(l.size[1] - l.font) > 1.5))
+        fail(`${scheme}: ${l.text} のアイコンが文字の高さ(${l.font}px)に合わない(${l.size.join("×")})`)
       if (!l.sameLine) fail(`${scheme}: ${l.text} のアイコンが最初の字と同じ行にない`)
       // ダークでは黒いアイコンが沈まないよう明るい札に載せる。ライトは地を付けない
       if (has && scheme === "dark" && /rgba\(0, 0, 0, 0\)|transparent/.test(l.bg)) fail(`dark: ${l.text} のアイコンに明るい札がない`)

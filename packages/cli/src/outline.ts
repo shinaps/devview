@@ -65,7 +65,9 @@ function blockPart(b: DocBlock, ids: Map<string, string>): Part[] {
       // その場の囲みは、flows があれば手順図だけを描く(components は参加者の定義)。手順図を構成図と数えると、診る人が流れを構成図の流用と取り違える
       if (b.inline === undefined) return [{ key: "architecture", ...at, note: b.ids.join(" ") }]
       const fig = parseInlineSpec(b.inline)
-      return "error" in fig || fig.kind === "arch" ? [{ key: "architecture", ...at, note: "その場の図" }] : [{ key: "flow", ...at, note: `その場の図 ${(fig.spec.flows ?? []).map((f) => f.id).join(" ")}` }]
+      return "error" in fig || fig.kind === "arch"
+        ? [{ key: "architecture", ...at, note: "その場の図" }]
+        : [{ key: "flow", ...at, note: `その場の図 ${(fig.spec.flows ?? []).map((f) => f.id).join(" ")}` }]
     }
     case "er":
       return [{ key: "er", ...at }]
@@ -136,7 +138,7 @@ export function outline(spec: Spec): Outline {
   const counts = new Map<string, number>()
   for (const p of seq) counts.set(p.key, (counts.get(p.key) ?? 0) + 1)
   const runs: Outline["runs"] = []
-  for (let i = 0; i < seq.length; ) {
+  for (let i = 0; i < seq.length;) {
     let j = i
     while (j + 1 < seq.length && seq[j + 1].key === seq[i].key) j++
     if (j > i) runs.push({ key: seq[i].key, count: j - i + 1, lines: seq.slice(i, j + 1).map((p) => p.at) })

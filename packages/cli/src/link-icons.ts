@@ -76,9 +76,27 @@ export function linkHosts(specs: Spec[]): string[] {
 /* ---------- 手元・社内のアドレス ---------- */
 
 const blocked = new BlockList()
-for (const [net, bits] of [["0.0.0.0", 8], ["10.0.0.0", 8], ["100.64.0.0", 10], ["127.0.0.0", 8], ["169.254.0.0", 16], ["172.16.0.0", 12], ["192.0.0.0", 24], ["192.168.0.0", 16], ["198.18.0.0", 15], ["224.0.0.0", 3]] as const)
+for (const [net, bits] of [
+  ["0.0.0.0", 8],
+  ["10.0.0.0", 8],
+  ["100.64.0.0", 10],
+  ["127.0.0.0", 8],
+  ["169.254.0.0", 16],
+  ["172.16.0.0", 12],
+  ["192.0.0.0", 24],
+  ["192.168.0.0", 16],
+  ["198.18.0.0", 15],
+  ["224.0.0.0", 3],
+] as const)
   blocked.addSubnet(net, bits, "ipv4")
-for (const [net, bits] of [["::", 128], ["::1", 128], ["fc00::", 7], ["fe80::", 10], ["ff00::", 8]] as const) blocked.addSubnet(net, bits, "ipv6")
+for (const [net, bits] of [
+  ["::", 128],
+  ["::1", 128],
+  ["fc00::", 7],
+  ["fe80::", 10],
+  ["ff00::", 8],
+] as const)
+  blocked.addSubnet(net, bits, "ipv6")
 
 /** 手元・社内のアドレスか。IPv4 を写した IPv6(::ffff:127.0.0.1)は IPv4 として見る */
 export function isPrivateAddress(address: string): boolean {
@@ -99,7 +117,10 @@ export function isPrivateAddress(address: string): boolean {
 
 /** 名前だけで手元・社内とわかるホスト(localhost・.local・.internal など、ドットのない名前)か、手元のアドレスを直に書いたもの */
 export function isPrivateHost(hostname: string): boolean {
-  const h = hostname.replace(/^\[|\]$/g, "").replace(/\.$/, "").toLowerCase()
+  const h = hostname
+    .replace(/^\[|\]$/g, "")
+    .replace(/\.$/, "")
+    .toLowerCase()
   if (isIP(h)) return isPrivateAddress(h)
   return !h.includes(".") || /(^|\.)(localhost|local|internal|intranet|lan|home|corp|home\.arpa)$/.test(h)
 }
@@ -125,26 +146,30 @@ export type Get = (url: URL, max: number, enough?: (body: Buffer) => boolean) =>
 export const httpsGet: Get = (url, max, enough) =>
   new Promise((ok, fail) => {
     if (url.protocol !== "https:" || isPrivateHost(url.hostname)) return fail(new Error("取りに行かないアドレス"))
-    const req = request(url, { method: "GET", lookup: safeLookup, headers: { "user-agent": "Mozilla/5.0 (compatible; devview)", accept: "text/html,image/*;q=0.9,*/*;q=0.5" } }, (res) => {
-      const chunks: Buffer[] = []
-      let size = 0
-      res.on("data", (c: Buffer) => {
-        size += c.length
-        if (size > max) {
-          req.destroy()
-          ok({ status: res.statusCode ?? 0, body: Buffer.concat(chunks), too: true })
-          return
-        }
-        chunks.push(c)
-        // トップページは head を読めれば足りる(大きなページを最後まで待たない)
-        if (enough?.(c)) {
-          req.destroy()
-          ok({ status: res.statusCode ?? 0, location: res.headers.location, body: Buffer.concat(chunks) })
-        }
-      })
-      res.on("end", () => ok({ status: res.statusCode ?? 0, location: res.headers.location, body: Buffer.concat(chunks) }))
-      res.on("error", fail)
-    })
+    const req = request(
+      url,
+      { method: "GET", lookup: safeLookup, headers: { "user-agent": "Mozilla/5.0 (compatible; devview)", accept: "text/html,image/*;q=0.9,*/*;q=0.5" } },
+      (res) => {
+        const chunks: Buffer[] = []
+        let size = 0
+        res.on("data", (c: Buffer) => {
+          size += c.length
+          if (size > max) {
+            req.destroy()
+            ok({ status: res.statusCode ?? 0, body: Buffer.concat(chunks), too: true })
+            return
+          }
+          chunks.push(c)
+          // トップページは head を読めれば足りる(大きなページを最後まで待たない)
+          if (enough?.(c)) {
+            req.destroy()
+            ok({ status: res.statusCode ?? 0, location: res.headers.location, body: Buffer.concat(chunks) })
+          }
+        })
+        res.on("end", () => ok({ status: res.statusCode ?? 0, location: res.headers.location, body: Buffer.concat(chunks) }))
+        res.on("error", fail)
+      },
+    )
     // timeout は無通信の時間なので、全体の時間は別に切る
     const timer = setTimeout(() => req.destroy(new Error("時間切れ")), PER_REQUEST_MS)
     req.on("close", () => clearTimeout(timer))
@@ -212,7 +237,11 @@ export function headIcons(html: string, base: URL): URL[] {
   const head = html.slice(0, Math.max(0, html.search(/<\/head>/i)) || html.length)
   const found: { url: URL; rank: number }[] = []
   for (const m of head.matchAll(/<link\b[^>]*>/gi)) {
-    const attr = (name: string) => new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'>]+))`, "i").exec(m[0])?.slice(1).find((x) => x !== undefined)
+    const attr = (name: string) =>
+      new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'>]+))`, "i")
+        .exec(m[0])
+        ?.slice(1)
+        .find((x) => x !== undefined)
     const rel = (attr("rel") ?? "").toLowerCase().split(/\s+/)
     const href = attr("href")
     if (!href || !(rel.includes("icon") || rel.includes("apple-touch-icon"))) continue

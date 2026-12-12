@@ -14,19 +14,66 @@ const ALIASES = new Map(bundledLanguagesInfo.flatMap((i) => [i.id, ...(i.aliases
 
 /** shiki の別名にない拡張子 */
 const BY_EXT: Record<string, BundledLanguage> = {
-  htm: "html", xhtml: "html", svg: "xml", plist: "xml", xib: "xml", storyboard: "xml", csproj: "xml", xaml: "xml",
-  h: "c", cc: "cpp", cxx: "cpp", hpp: "cpp", hh: "cpp", hxx: "cpp", m: "objective-c", mm: "objective-cpp",
-  rake: "ruby", gemspec: "ruby", ru: "ruby", gradle: "groovy", sc: "scala", psm1: "powershell", psd1: "powershell",
-  ex: "elixir", exs: "elixir", ml: "ocaml", mli: "ocaml", pl: "perl", pm: "perl", sol: "solidity",
-  patch: "diff", mk: "make", cfg: "ini", conf: "ini", env: "dotenv", tfstate: "json",
+  htm: "html",
+  xhtml: "html",
+  svg: "xml",
+  plist: "xml",
+  xib: "xml",
+  storyboard: "xml",
+  csproj: "xml",
+  xaml: "xml",
+  h: "c",
+  cc: "cpp",
+  cxx: "cpp",
+  hpp: "cpp",
+  hh: "cpp",
+  hxx: "cpp",
+  m: "objective-c",
+  mm: "objective-cpp",
+  rake: "ruby",
+  gemspec: "ruby",
+  ru: "ruby",
+  gradle: "groovy",
+  sc: "scala",
+  psm1: "powershell",
+  psd1: "powershell",
+  ex: "elixir",
+  exs: "elixir",
+  ml: "ocaml",
+  mli: "ocaml",
+  pl: "perl",
+  pm: "perl",
+  sol: "solidity",
+  patch: "diff",
+  mk: "make",
+  cfg: "ini",
+  conf: "ini",
+  env: "dotenv",
+  tfstate: "json",
 }
 
 /** 拡張子で決まらないファイル名 */
 const BY_NAME: Record<string, BundledLanguage> = {
-  Makefile: "make", GNUmakefile: "make", makefile: "make", Gemfile: "ruby", Rakefile: "ruby", Podfile: "ruby", Fastfile: "ruby",
-  Brewfile: "ruby", Vagrantfile: "ruby", Appfile: "ruby", "CMakeLists.txt": "cmake", "nginx.conf": "nginx", Jenkinsfile: "groovy",
-  ".bashrc": "shellscript", ".zshrc": "shellscript", ".profile": "shellscript", ".envrc": "shellscript",
-  ".gitconfig": "ini", ".editorconfig": "ini", ".npmrc": "ini",
+  Makefile: "make",
+  GNUmakefile: "make",
+  makefile: "make",
+  Gemfile: "ruby",
+  Rakefile: "ruby",
+  Podfile: "ruby",
+  Fastfile: "ruby",
+  Brewfile: "ruby",
+  Vagrantfile: "ruby",
+  Appfile: "ruby",
+  "CMakeLists.txt": "cmake",
+  "nginx.conf": "nginx",
+  Jenkinsfile: "groovy",
+  ".bashrc": "shellscript",
+  ".zshrc": "shellscript",
+  ".profile": "shellscript",
+  ".envrc": "shellscript",
+  ".gitconfig": "ini",
+  ".editorconfig": "ini",
+  ".npmrc": "ini",
 }
 
 function langFor(path: string): BundledLanguage | undefined {
@@ -37,7 +84,6 @@ function langFor(path: string): BundledLanguage | undefined {
   const ext = name.includes(".") ? name.split(".").pop()!.toLowerCase() : ""
   return BY_EXT[ext] ?? ALIASES.get(ext)
 }
-
 
 /** パス → 言語 id。言語が決まらないパスは入れない */
 export function langsFor(paths: Iterable<string>): Record<string, string> {
@@ -112,7 +158,9 @@ const THEME = createCssVariablesTheme({ name: "devview" })
 async function colors(grammars: LanguageRegistration[], codes: { lang: string; text: string }[]): Promise<string> {
   const hl = await createHighlighterCore({ themes: [THEME], langs: [grammars], engine: createJavaScriptRegexEngine({ forgiving: true }) })
   try {
-    return JSON.stringify(codes.map((c) => hl.codeToTokensBase(c.text, { lang: c.lang, theme: "devview", tokenizeTimeLimit: 0 }).map((line) => line.map((t) => [t.content, t.color, t.fontStyle]))))
+    return JSON.stringify(
+      codes.map((c) => hl.codeToTokensBase(c.text, { lang: c.lang, theme: "devview", tokenizeTimeLimit: 0 }).map((line) => line.map((t) => [t.content, t.color, t.fontStyle]))),
+    )
   } finally {
     hl.dispose()
   }

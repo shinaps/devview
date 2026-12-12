@@ -8,6 +8,10 @@
 - 書き方や部品を追加したら、[カタログ](catalog/parts.md)に書き方と表示例を載せる。別の部品にだけ短く呼べる名前を付け、同じ部品のバリエーションは同じ節で見比べられるようにする。
 - スキーマや CLI を変えたら[データのひな形](.claude/skills/devview/data.md)も見直す。スキーマやカタログから作る早見表は `pnpm skill` で再生成する。
 
+## テストの選び方
+
+防ぎたい不具合と、実装を変えても守る性質を先に決める。共通の判断は一か所で検証し、既存の検査で守れるなら増やさない。ブラウザでは描画や操作の結果を確かめ、条件を増やすのは結果が変わる理由があるときに限る。
+
 ## ビューア
 
 - shadcn/ui の variants と既存のテーマ変数を使う。`styles.css` は Tailwind の設定とトークンに限る。
@@ -18,4 +22,4 @@
 
 他のプロジェクトで見つけた問題もここで直し、発見元のプロジェクトと Issue をコミットメッセージに記す。
 
-`pnpm verify` を通したら確認なしで `origin main` に push してよい。push 後は [CHANGELOG](CHANGELOG.md) の「次の版」に変更を書き、修正は `pnpm release patch`、機能追加は `pnpm release minor` でリリースする。
+日常の確認は `bun run verify`。push 前に `bun run verify --extended` を通したら確認なしで `origin main` に push してよい。push 後は [CHANGELOG](CHANGELOG.md) の「次の版」に変更を書き、修正は `pnpm release patch`、機能追加は `pnpm release minor` でリリースする。

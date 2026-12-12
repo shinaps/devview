@@ -146,8 +146,7 @@ const keysOf = (c: Column) => [...columnKeys(c), ...(columnRef(c) ? ["FK"] : [])
  */
 const keyLabel = (k: string, composite: boolean) => (k === "PK" && composite ? "PK(複合)" : k)
 /** 左右に分けた箱の、変更前の主キーが複合か(変更前に主キーだった列が2つ以上) */
-const compositeBefore = (t: Table) =>
-  t.change !== "new" && t.columns.filter((c) => c.change !== "new" && columnKeys({ ...c, ...c.before }).includes("PK")).length > 1
+const compositeBefore = (t: Table) => t.change !== "new" && t.columns.filter((c) => c.change !== "new" && columnKeys({ ...c, ...c.before }).includes("PK")).length > 1
 
 /** 説明の文字を、実際に描くのと同じ組み方・幅で置いて、高さを測る */
 function measureText(text: string, width: number, className: string) {
@@ -188,14 +187,27 @@ async function layout(tables: Table[], rels: Rel[], aim: Plan, stores: Map<strin
   const sizes = new Map(
     tables.map((t) => {
       const split = isSplit(t)
-      const descs = t.columns.map((c) => c.desc).filter(Boolean).map(plain)
+      const descs = t.columns
+        .map((c) => c.desc)
+        .filter(Boolean)
+        .map(plain)
       const descW = Math.max(0, ...descs.map((d) => textWidth(d, FONT.fine, 400)))
       const tableDescW = t.desc ? textWidth(plain(t.desc), FONT.fine, 400) : 0
       const retW = t.retention ? rem(1.25) + textWidth(`保持期限 ${plain(t.retention)}`, FONT.fine, 400) : 0
       // 索引の行: 札・列の並び・ピル(新規・削除など)
-      const idxW = Math.max(0, ...t.indexes.map((x) => textWidth(indexKind(x), FONT.fine, 600, true) + GAP / 2 + textWidth(indexText(x), FONT.fine, 400, true) + (x.change ? GAP / 2 + pillWidth(x.change) : 0)))
+      const idxW = Math.max(
+        0,
+        ...t.indexes.map(
+          (x) => textWidth(indexKind(x), FONT.fine, 600, true) + GAP / 2 + textWidth(indexText(x), FONT.fine, 400, true) + (x.change ? GAP / 2 + pillWidth(x.change) : 0),
+        ),
+      )
       const store = stores.size > 1 ? (stores.get(t.store) ?? t.store) : ""
-      const head = PAD * 2 + (store ? ICON : 0) + textWidth(t.name, FONT.base, 600) + (store ? GAP + textWidth(store, FONT.fine, 400) : 0) + (shownChange(t) ? pillWidth(shownChange(t)!) + GAP : 0)
+      const head =
+        PAD * 2 +
+        (store ? ICON : 0) +
+        textWidth(t.name, FONT.base, 600) +
+        (store ? GAP + textWidth(store, FONT.fine, 400) : 0) +
+        (shownChange(t) ? pillWidth(shownChange(t)!) + GAP : 0)
       const info = (w: number) => Math.min(DESC_MAX, Math.max(w, 0)) + PAD * 2
       let keyW: number, nameW: number, w: number, descX: number
       let sp: Split | undefined = undefined
@@ -203,7 +215,22 @@ async function layout(tables: Table[], rels: Rel[], aim: Plan, stores: Map<strin
         // 片側: 印・キー・列名・型。左右どちらの定義も入る幅にする
         const defs = t.columns.flatMap((c) => [def(c), beforeDef(c)])
         const composite = primaryKey(t).length > 1 || compositeBefore(t)
-        keyW = Math.max(0, ...defs.map((d) => (d.keys ? textWidth(d.keys.split(" ").map((k) => keyLabel(k, composite)).join(" "), FONT.fine, 600, true) + rem(0.25) : 0)))
+        keyW = Math.max(
+          0,
+          ...defs.map((d) =>
+            d.keys
+              ? textWidth(
+                  d.keys
+                    .split(" ")
+                    .map((k) => keyLabel(k, composite))
+                    .join(" "),
+                  FONT.fine,
+                  600,
+                  true,
+                ) + rem(0.25)
+              : 0,
+          ),
+        )
         nameW = Math.max(
           0,
           ...defs.map((d) => textWidth(d.name, FONT.sm, 500, true) + rem(0.25)),
@@ -220,7 +247,21 @@ async function layout(tables: Table[], rels: Rel[], aim: Plan, stores: Map<strin
         sp = { half: (w - 2) / 2, keyW, nameW, typeW }
       } else {
         const composite = primaryKey(t).length > 1
-        keyW = Math.max(0, ...t.columns.map((c) => (keysOf(c).length ? textWidth(keysOf(c).map((k) => keyLabel(k, composite)).join(" "), FONT.fine, 600, true) : 0)))
+        keyW = Math.max(
+          0,
+          ...t.columns.map((c) =>
+            keysOf(c).length
+              ? textWidth(
+                  keysOf(c)
+                    .map((k) => keyLabel(k, composite))
+                    .join(" "),
+                  FONT.fine,
+                  600,
+                  true,
+                )
+              : 0,
+          ),
+        )
         nameW = Math.max(0, ...t.columns.map((c) => textWidth(c.name, FONT.sm, 500, true) + (states.has(`${t.name}.${c.name}`) ? MARK_GAP + statesMarkWidth() : 0)))
         const typeW = Math.max(0, ...t.columns.map((c) => textWidth(c.type + (c.null ? " NULL" : ""), FONT.sm, 400, true)))
         descX = PAD + (keyW ? keyW + GAP : 0)
@@ -268,7 +309,16 @@ async function layout(tables: Table[], rels: Rel[], aim: Plan, stores: Map<strin
     const [to, from] = [byName.get(r.to)!, byName.get(r.from)!]
     const aSide = splitSide(to, to.columns[ti])
     const bSide = splitSide(from, from.columns[rowOf(r)], r.id.endsWith("~before"))
-    return { id: r.id, group: `${r.to}:${ti}`, a: r.to, ay: rowCenter(ti, sizes.get(r.to)!.tops), b: r.from, by: rowCenter(rowOf(r), sizes.get(r.from)!.tops) + shift, aSide, bSide }
+    return {
+      id: r.id,
+      group: `${r.to}:${ti}`,
+      a: r.to,
+      ay: rowCenter(ti, sizes.get(r.to)!.tops),
+      b: r.from,
+      by: rowCenter(rowOf(r), sizes.get(r.from)!.tops) + shift,
+      aSide,
+      bSide,
+    }
   })
   const route = (pos: Map<string, Pt>) => {
     const names = [...pos.keys()]
@@ -282,7 +332,8 @@ async function layout(tables: Table[], rels: Rel[], aim: Plan, stores: Map<strin
     // 残りは近いテーブルどうしの線から引く(先に引いた線ほど短い道を取れるので、短く引ける線に譲る)。同じ親から出る線は続けて引き、幹を共有させる
     const level = (w: Wire) => (Math.abs(w.from.y - w.to.y) < 0.5 && w.from.rect !== w.to.rect ? 0 : 1)
     const dist = (w: Wire) => {
-      const a = rects[w.from.rect], b = rects[w.to.rect]
+      const a = rects[w.from.rect],
+        b = rects[w.to.rect]
       return Math.abs(a.x + a.w / 2 - b.x - b.w / 2) + Math.abs(w.from.y - w.to.y)
     }
     const near = new Map<string, number>()
@@ -302,7 +353,12 @@ async function layout(tables: Table[], rels: Rel[], aim: Plan, stores: Map<strin
     const kinds = new Map<string, Set<boolean>>()
     ties.forEach((t, i) => kinds.set(t.group, (kinds.get(t.group) ?? new Set()).add(rels[i].optional)))
     const tags = ties.flatMap((t) =>
-      ([[t.a, t.ay, t.aSide, kinds.get(t.group)!.size > 1 ? "1・0..1" : "0..1"], [t.b, t.by, t.bSide, "N"]] as const).flatMap(([name, y, side, text]) => {
+      (
+        [
+          [t.a, t.ay, t.aSide, kinds.get(t.group)!.size > 1 ? "1・0..1" : "0..1"],
+          [t.b, t.by, t.bSide, "N"],
+        ] as const
+      ).flatMap(([name, y, side, text]) => {
         const r = rects[at.get(name)!]
         const half = textWidth(text, FONT.fine, 600) / 2 + 3
         const top = r.y + y - rem(0.5) - FONT.fine
@@ -474,7 +530,7 @@ function place(tables: Table[], rels: Rel[], sizes: Map<string, { w: number; h: 
     // 列に残すと、広い箱より上の列にその子が、下の列にその親が来て、参照される側を上にする向きが逆になり、線が広い箱を回り込んで交わる
     const kin = (from: Set<string>, up: boolean) => {
       const out = new Set(from)
-      for (let grew = true; grew; ) {
+      for (let grew = true; grew;) {
         grew = false
         for (const r of rels) {
           if (r.from === r.to || r.change === "removed") continue
@@ -495,7 +551,8 @@ function place(tables: Table[], rels: Rel[], sizes: Map<string, { w: number; h: 
     const below = [...downSet].filter((n) => !upSet.has(n) || wide.includes(n)).sort(byDepth)
     const inCols = fits.filter((n) => !above.includes(n) && !below.includes(n))
     // 同じ深さの中では、上の広い箱とつながるテーブルほど列の上に、下の広い箱とつながるテーブルほど列の下に置く
-    const up = hops(above), down = hops(below)
+    const up = hops(above),
+      down = hops(below)
     // 近さは距離の逆数(つながらなければ 0)。上に近いほど小さく、下に近いほど大きい
     const lean = (n: string) => 1 / down(n) - 1 / up(n)
     const fill = [...inCols].sort((a, b) => depth.get(a)! - depth.get(b)! || lean(a) - lean(b))
@@ -523,7 +580,10 @@ function place(tables: Table[], rels: Rel[], sizes: Map<string, { w: number; h: 
         const ps = [...adj.get(n)!].filter((u) => at.has(u)).map((u) => at.get(u)!)
         return ps.length ? ps.reduce((a, b) => a + b, 0) / ps.length : Infinity
       }
-      const sorted = layer.map((n, i) => ({ n, i, b: bary(n) })).sort((a, b) => a.b - b.b || a.i - b.i).map((x) => x.n)
+      const sorted = layer
+        .map((n, i) => ({ n, i, b: bary(n) }))
+        .sort((a, b) => a.b - b.b || a.i - b.i)
+        .map((x) => x.n)
       const total = sorted.reduce((a, n) => a + h(n) + GAP_Y, 0) - GAP_Y
       const k = Math.max(1, Math.ceil(total / Math.max(limit, ...sorted.map(h))))
       // 同じ深さの箱を、並びの順のまま k 個の列へ、高さがほぼ等しくなるよう分ける(箱の真ん中が次の列の分に入ったら次の列へ)
@@ -637,7 +697,8 @@ function orderColumns(cols: string[][], rels: Rel[], groups?: number[]) {
   // perm[i] は i 番目に置く元の列。at[元の列] は置く位置
   const cost = (perm: number[]) => {
     const at = perm.reduce<number[]>((a, c, i) => ((a[c] = i), a), [])
-    let over = 0, span = 0
+    let over = 0,
+      span = 0
     for (const [a, b] of pairs) {
       const d = Math.abs(at[a] - at[b])
       over += Math.max(0, d - 1)
@@ -728,7 +789,21 @@ function along(pts: Pt[], end: "start" | "end") {
  * 1本の関係の線と、両端の印。親(参照される側)の端は、必ずいるなら2本線、いなくてもよいなら1本線と丸。
  * 子(外部キーの側)の端は、多なら三叉、1対1なら1本線。記号を知らなくても読めるよう「1」「N」「0..1」も添える
  */
-function RelLine({ r, pts, state, parent, tone, onHover }: { r: Rel; pts: Pt[]; state: "on" | "dim" | "idle"; parent?: { optional: boolean; label: string }; tone?: ChangeKind; onHover: (on: boolean) => void }) {
+function RelLine({
+  r,
+  pts,
+  state,
+  parent,
+  tone,
+  onHover,
+}: {
+  r: Rel
+  pts: Pt[]
+  state: "on" | "dim" | "idle"
+  parent?: { optional: boolean; label: string }
+  tone?: ChangeKind
+  onHover: (on: boolean) => void
+}) {
   const s = along(pts, "start")
   const e = along(pts, "end")
   const t = rem(0.4375)
@@ -745,12 +820,27 @@ function RelLine({ r, pts, state, parent, tone, onHover }: { r: Rel; pts: Pt[]; 
   const pl = labelAt(s, parent?.optional ? END + rem(0.5) : END)
   const cl = labelAt(e, END)
   return (
-    <g data-rel={r.id} data-from={r.to} data-to={r.from} data-change={tone} className={cn("transition-opacity", state === "on" ? "text-primary" : tone ? LINE_TONE[tone] : "text-faint", state === "dim" && "opacity-25")}>
+    <g
+      data-rel={r.id}
+      data-from={r.to}
+      data-to={r.from}
+      data-change={tone}
+      className={cn("transition-opacity", state === "on" ? "text-primary" : tone ? LINE_TONE[tone] : "text-faint", state === "dim" && "opacity-25")}
+    >
       {/* なくなる関係は点線にして、今もある線と見分ける */}
       <path d={roundedPath(pts, rem(0.75))} fill="none" stroke="currentColor" strokeWidth={state === "on" ? 2 : 1.5} strokeDasharray={tone === "removed" ? "5 4" : undefined} />
       <path d={parentMark + childMark} fill="none" stroke="currentColor" strokeWidth={1.5} />
       {/* 指を置きやすいよう、見えない太い線で受ける */}
-      <path data-rel-hit d={roundedPath(pts, rem(0.75))} fill="none" stroke="transparent" strokeWidth={12} pointerEvents="stroke" onPointerEnter={() => onHover(true)} onPointerLeave={() => onHover(false)} />
+      <path
+        data-rel-hit
+        d={roundedPath(pts, rem(0.75))}
+        fill="none"
+        stroke="transparent"
+        strokeWidth={12}
+        pointerEvents="stroke"
+        onPointerEnter={() => onHover(true)}
+        onPointerLeave={() => onHover(false)}
+      />
       {parent?.optional && <circle cx={s.at(rem(1.125)).x} cy={s.at(rem(1.125)).y} r={rem(0.25)} className="fill-panel" stroke="currentColor" strokeWidth={1.5} />}
       {parent && (
         <text x={pl.x} y={pl.y} textAnchor="middle" {...HALO} className={cn("text-fine font-semibold", state === "on" ? "fill-primary" : "fill-muted-foreground")}>
@@ -884,34 +974,41 @@ function TableBox({ b, dim, many, onHover }: { b: Box; dim: boolean; many: boole
       {b.split && (
         // 左右のどちらが変更前かを見出しで示す(見出しがないと、同じ列が2回並んでいるように見える)
         <div aria-hidden="true" className="flex border-b border-line text-fine font-semibold text-muted-foreground" style={{ height: SUB }}>
-          <span className="flex items-center" style={{ width: b.split.half, paddingInline: PAD }}>変更前</span>
-          <span className="flex items-center border-l border-line" style={{ width: b.split.half, paddingInline: PAD }}>変更後</span>
+          <span className="flex items-center" style={{ width: b.split.half, paddingInline: PAD }}>
+            変更前
+          </span>
+          <span className="flex items-center border-l border-line" style={{ width: b.split.half, paddingInline: PAD }}>
+            変更後
+          </span>
         </div>
       )}
       {b.split && <SplitRows t={t} s={b.split} descX={b.descX} />}
-      {!b.split && t.columns.map((c) => {
-        // 列ごとの色の帯・ピルは出さない(列が変わったテーブルは左右に分けて描き、テーブルごとの新規・削除は見出しのピル1つで示す)
-        return (
-          <div key={c.name} data-col={c.name} className="font-mono">
-            <div className="flex items-center" style={{ height: ROW, gap: GAP, paddingInline: PAD }}>
-              {b.keyW > 0 && (
-                <span data-keys className="flex-none text-fine font-semibold text-muted-foreground" style={{ width: b.keyW }}>
-                  {keysOf(c).map((k) => keyLabel(k, composite)).join(" ")}
+      {!b.split &&
+        t.columns.map((c) => {
+          // 列ごとの色の帯・ピルは出さない(列が変わったテーブルは左右に分けて描き、テーブルごとの新規・削除は見出しのピル1つで示す)
+          return (
+            <div key={c.name} data-col={c.name} className="font-mono">
+              <div className="flex items-center" style={{ height: ROW, gap: GAP, paddingInline: PAD }}>
+                {b.keyW > 0 && (
+                  <span data-keys className="flex-none text-fine font-semibold text-muted-foreground" style={{ width: b.keyW }}>
+                    {keysOf(c)
+                      .map((k) => keyLabel(k, composite))
+                      .join(" ")}
+                  </span>
+                )}
+                <span className="flex flex-none items-center" style={{ width: b.nameW, gap: MARK_GAP }}>
+                  <span className="text-sm font-medium text-ink">{c.name}</span>
+                  {model.stateColumns.has(`${t.name}.${c.name}`) && <StatesMark column={`${t.name}.${c.name}`} />}
                 </span>
-              )}
-              <span className="flex flex-none items-center" style={{ width: b.nameW, gap: MARK_GAP }}>
-                <span className="text-sm font-medium text-ink">{c.name}</span>
-                {model.stateColumns.has(`${t.name}.${c.name}`) && <StatesMark column={`${t.name}.${c.name}`} />}
-              </span>
-              <span className="flex-none text-sm text-muted-foreground">
-                {c.type}
-                {c.null && <span className="text-faint"> NULL</span>}
-              </span>
+                <span className="flex-none text-sm text-muted-foreground">
+                  {c.type}
+                  {c.null && <span className="text-faint"> NULL</span>}
+                </span>
+              </div>
+              <ColumnDesc c={c} x={b.descX} />
             </div>
-            <ColumnDesc c={c} x={b.descX} />
-          </div>
-        )
-      })}
+          )
+        })}
     </div>
   )
 }
@@ -1036,7 +1133,13 @@ function ErCanvas({ laid, rels, hover, setHover }: { laid: Laid; rels: Rel[]; ho
   return (
     <div className="relative" style={{ width: laid.width, height: laid.height }}>
       {/* 並べ直したときは、線は動かさずに新しい配置で描き直して浮かび上がらせる(曲がり方が変わる線は形を補間できないため) */}
-      <svg key={`${laid.width}x${laid.height}`} aria-hidden="true" width={laid.width} height={laid.height} className="absolute inset-0 animate-page-in overflow-visible motion-reduce:animate-none">
+      <svg
+        key={`${laid.width}x${laid.height}`}
+        aria-hidden="true"
+        width={laid.width}
+        height={laid.height}
+        className="absolute inset-0 animate-page-in overflow-visible motion-reduce:animate-none"
+      >
         {strokes.map((g) => (
           <Fragment key={g.key}>
             {/* 線の束(同じ列から出る線)ごとに、下に背景の色の縁を敷いてから線を引く。ほかの束の線と交わる所は、上の線が下の線を切って渡るように見え、
@@ -1045,7 +1148,15 @@ function ErCanvas({ laid, rels, hover, setHover }: { laid: Laid; rels: Rel[]; ho
               <path key={r.id} d={roundedPath(laid.lines.get(r.id)!, rem(0.75))} fill="none" stroke="var(--color-panel)" strokeWidth={6} />
             ))}
             {g.rels.map((r) => (
-              <RelLine key={r.id} r={r} pts={laid.lines.get(r.id)!} parent={parents.get(r)} tone={r.change} state={hover === null ? "idle" : on(r) ? "on" : "dim"} onHover={(h) => setHover(h ? `r:${r.id}` : null)} />
+              <RelLine
+                key={r.id}
+                r={r}
+                pts={laid.lines.get(r.id)!}
+                parent={parents.get(r)}
+                tone={r.change}
+                state={hover === null ? "idle" : on(r) ? "on" : "dim"}
+                onHover={(h) => setHover(h ? `r:${r.id}` : null)}
+              />
             ))}
           </Fragment>
         ))}
@@ -1056,7 +1167,6 @@ function ErCanvas({ laid, rels, hover, setHover }: { laid: Laid; rels: Rel[]; ho
     </div>
   )
 }
-
 
 /**
  * ER図(```devview の後ろのつながったテーブル、または tables)。テーブルを箱、外部キー(列の ref)を線にする。
@@ -1099,7 +1209,8 @@ export function ErDiagram({ tables }: { tables: Table[] }) {
       const m = memo.current.laid
       const get = (dir: Aim["dir"]) => {
         const k = `${dir}:${aim.width}:${Math.round(limit)}:${orient}`
-        if (!m.has(k)) m.set(k, layout(tables, rels, { dir, width: aim.width, limit, wrap: !across, fewest: frame !== null && orient === "down" }, stores, plain, model.stateColumns))
+        if (!m.has(k))
+          m.set(k, layout(tables, rels, { dir, width: aim.width, limit, wrap: !across, fewest: frame !== null && orient === "down" }, stores, plain, model.stateColumns))
         return m.get(k)!
       }
       if (aim.dir === "DOWN" || across) return get(aim.dir)

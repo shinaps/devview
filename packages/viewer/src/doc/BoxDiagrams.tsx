@@ -100,7 +100,12 @@ function withAttach(g: Graph, views: View[]): Graph {
     nodes: g.nodes.map((n) => {
       if (!n.attach?.length) return n
       const marks = n.attach.map((id) => ({ id, title: viewTitle(views, id) }))
-      const w = Math.ceil(Math.max(n.w, marks.reduce((s, m) => s + attachWidth(m.title) + rem(0.25), 0)))
+      const w = Math.ceil(
+        Math.max(
+          n.w,
+          marks.reduce((s, m) => s + attachWidth(m.title) + rem(0.25), 0),
+        ),
+      )
       return {
         ...n,
         w,
@@ -124,7 +129,14 @@ function GraphCanvas({ laid, hover, setHover }: { laid: GLaid & { g: Graph }; ho
   const thumb = useZoomFrameHeight() === null
   const { g } = laid
   const touches = (e: Graph["edges"][number]) => hover !== null && (e.from === hover || e.to === hover)
-  const near = new Set(hover ? g.edges.filter(touches).flatMap((e) => [e.from, e.to]).concat(hover) : [])
+  const near = new Set(
+    hover
+      ? g.edges
+          .filter(touches)
+          .flatMap((e) => [e.from, e.to])
+          .concat(hover)
+      : [],
+  )
   return (
     <div data-graph className="relative" style={{ width: laid.width, height: laid.height }}>
       {g.groups.map((gr) => {
@@ -135,7 +147,13 @@ function GraphCanvas({ laid, hover, setHover }: { laid: GLaid & { g: Graph }; ho
           </div>
         ) : null
       })}
-      <svg key={`${laid.width}x${laid.height}`} aria-hidden="true" width={laid.width} height={laid.height} className="absolute inset-0 animate-page-in overflow-visible motion-reduce:animate-none">
+      <svg
+        key={`${laid.width}x${laid.height}`}
+        aria-hidden="true"
+        width={laid.width}
+        height={laid.height}
+        className="absolute inset-0 animate-page-in overflow-visible motion-reduce:animate-none"
+      >
         {[...g.edges]
           .sort((a, b) => Number(touches(a)) - Number(touches(b)))
           .map((e) => {
@@ -158,16 +176,42 @@ function GraphCanvas({ laid, hover, setHover }: { laid: GLaid & { g: Graph }; ho
               >
                 {e.title && <title>{e.title}</title>}
                 {/* なくなる関係は細かい点線(依存・実装の破線と見分ける) */}
-                <path data-line d={roundedPath(l.pts)} fill="none" stroke="currentColor" strokeWidth={on ? 2.5 : 1.5} strokeDasharray={e.change === "removed" ? "2 3" : e.dashed ? "6 4" : undefined} />
+                <path
+                  data-line
+                  d={roundedPath(l.pts)}
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth={on ? 2.5 : 1.5}
+                  strokeDasharray={e.change === "removed" ? "2 3" : e.dashed ? "6 4" : undefined}
+                />
                 {marks.map((m, i) => (
-                  <path key={i} data-mark d={m.d} fill={m.fill === "line" ? "currentColor" : m.fill === "panel" ? "var(--color-panel)" : "none"} stroke="currentColor" strokeWidth={1.5} strokeLinejoin="round" />
+                  <path
+                    key={i}
+                    data-mark
+                    d={m.d}
+                    fill={m.fill === "line" ? "currentColor" : m.fill === "panel" ? "var(--color-panel)" : "none"}
+                    stroke="currentColor"
+                    strokeWidth={1.5}
+                    strokeLinejoin="round"
+                  />
                 ))}
                 {/* 線に重ねた札(関係の名前)は、下を通る線を地の色で切る(札がその線の途中にあると読める) */}
-                {l.labels.filter((t) => t.at === "center").map((t, i) => (
-                  <rect key={`bg${i}`} x={t.x} y={t.y} width={t.w} height={t.h} rx={rem(0.25)} fill="var(--color-panel)" />
-                ))}
+                {l.labels
+                  .filter((t) => t.at === "center")
+                  .map((t, i) => (
+                    <rect key={`bg${i}`} x={t.x} y={t.y} width={t.w} height={t.h} rx={rem(0.25)} fill="var(--color-panel)" />
+                  ))}
                 {l.labels.map((t, i) => (
-                  <text key={i} data-label={t.at} x={t.x + t.w / 2} y={t.y + t.h / 2} textAnchor="middle" dominantBaseline="central" {...HALO} className={cn("text-fine font-semibold", on ? "fill-primary" : "fill-muted-foreground")}>
+                  <text
+                    key={i}
+                    data-label={t.at}
+                    x={t.x + t.w / 2}
+                    y={t.y + t.h / 2}
+                    textAnchor="middle"
+                    dominantBaseline="central"
+                    {...HALO}
+                    className={cn("text-fine font-semibold", on ? "fill-primary" : "fill-muted-foreground")}
+                  >
                     {/* 変えた多重度は「* → 0..1」と矢印で並べず、前の値を取り消し線で添える(矢印だと、両端の多重度が1か所に並んだように読める) */}
                     {t.at !== "center" && e.change === "modified" && t.text.includes(" → ") ? (
                       <>
@@ -202,7 +246,10 @@ function GraphCanvas({ laid, hover, setHover }: { laid: GLaid & { g: Graph }; ho
             aria-label={thumb ? undefined : (n.name ?? n.id)}
             onFocus={() => setHover(n.id)}
             onBlur={() => setHover(null)}
-            className={cn("absolute rounded-xl transition-[left,top,opacity] duration-300 outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary motion-reduce:transition-none", hover !== null && !near.has(n.id) && "opacity-45")}
+            className={cn(
+              "absolute rounded-xl transition-[left,top,opacity] duration-300 outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary motion-reduce:transition-none",
+              hover !== null && !near.has(n.id) && "opacity-45",
+            )}
             style={{ left: r.x, top: r.y, width: r.w, height: r.h }}
           >
             {n.el}
@@ -293,10 +340,25 @@ const ROW_TONE: Record<ChangeKind, string> = {
 
 function MemberRow({ m, method }: { m: ModelMember; method: boolean }) {
   return (
-    <div data-member={m.name} data-change={m.change} className={cn("flex items-center font-mono text-sm whitespace-pre", m.change && ROW_TONE[m.change])} style={{ height: ROW_H, paddingInline: PX }}>
+    <div
+      data-member={m.name}
+      data-change={m.change}
+      className={cn("flex items-center font-mono text-sm whitespace-pre", m.change && ROW_TONE[m.change])}
+      style={{ height: ROW_H, paddingInline: PX }}
+    >
       <span className={cn(m.static && "underline", m.change === "removed" && STRUCK)}>
         {memberSegs(m, method).map((s, i) => (
-          <span key={i} data-old={s.tone === "old" ? "" : undefined} className={cn(s.tone === "vis" && "text-faint", s.tone === "name" && "font-medium text-ink", s.tone === "type" && "text-muted-foreground", s.tone === "old" && cn("text-muted-foreground", STRUCK), s.tone === "new" && WORD_NEW)}>
+          <span
+            key={i}
+            data-old={s.tone === "old" ? "" : undefined}
+            className={cn(
+              s.tone === "vis" && "text-faint",
+              s.tone === "name" && "font-medium text-ink",
+              s.tone === "type" && "text-muted-foreground",
+              s.tone === "old" && cn("text-muted-foreground", STRUCK),
+              s.tone === "new" && WORD_NEW,
+            )}
+          >
             {s.text}
           </span>
         ))}
@@ -327,7 +389,14 @@ function ClassBox({ b, w, descH, marks }: { b: ModelBox; w: number; descH: numbe
         )}
         <span className="flex items-center" style={{ gap: GAP }}>
           {/* 種類の印は ER図の PK / FK と同じ、箱を読むための目印なので text-fine(本文より目立たせない) */}
-          <span data-kind-mark role="img" aria-label={k.label} title={k.label} className={cn("grid flex-none place-items-center rounded-md font-mono text-fine font-bold", k.tone)} style={{ width: BADGE, height: BADGE }}>
+          <span
+            data-kind-mark
+            role="img"
+            aria-label={k.label}
+            title={k.label}
+            className={cn("grid flex-none place-items-center rounded-md font-mono text-fine font-bold", k.tone)}
+            style={{ width: BADGE, height: BADGE }}
+          >
             {k.letter}
           </span>
           {renamed && <span className={cn("text-sm text-muted-foreground", STRUCK)}>{b.before!.name}</span>}
@@ -380,7 +449,9 @@ function ClassDiagram({ m, head }: { m: ClassModel; head?: ReactNode }) {
       const was = kindBefore(b)
       const stereo = was ? textWidth(k.stereo, FONT.fine, 400) + GAP + textWidth(BOX_KIND[was].stereo, FONT.fine, 400) + rem(0.25) : 0
       const head = PX * 2 + BADGE + GAP + Math.max(renamed + textWidth(boxName(b), FONT.base, 600) + (b.change ? GAP + PILL : 0), stereo)
-      const rows = [...b.attrs.map((x) => memberSegs(x, false)), ...b.methods.map((x) => memberSegs(x, true))].map((s) => textWidth(segText(s), FONT.sm, 500, true) + PX * 2 + rem(0.5))
+      const rows = [...b.attrs.map((x) => memberSegs(x, false)), ...b.methods.map((x) => memberSegs(x, true))].map(
+        (s) => textWidth(segText(s), FONT.sm, 500, true) + PX * 2 + rem(0.5),
+      )
       // 測った幅と描いた幅のわずかな差で最後の1字だけ次の行に落ちないよう、少し余らせる
       const descW = b.desc ? Math.min(DESC_MAX, textWidth(plain(b.desc), FONT.fine, 400) + 4) + PX * 2 + 2 : 0
       // 添付した図の印は箱の中の最後の区画に置く(箱の外の下に置くと、下へ出る線が印の行の下端から始まり、箱から離れて見える)

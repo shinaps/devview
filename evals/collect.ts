@@ -1,5 +1,5 @@
 // 評価の自動で取れる所を集める: 文書に使われた部品の種類・devview check の結果・地の文と全体の字数(check と同じ数え方)。
-// 使い方: node --import tsx evals/collect.mjs <作業の置き場所> [--json]
+// 使い方: bun evals/collect.ts <作業の置き場所> [--json]
 //   作業の置き場所は、ケースごとのフォルダ(01-new-booking-service など)を並べたもの。各フォルダの .devview/*.md を読む。
 //   続きのページ(<id>.<page>.md)は別の文書にせず、<id>.md と合わせて1つの文書として数える(部品も字数も全ページの和)。
 //   evals/cases/<同じ名前>/rubric.md の頭の「必須:」「不適切:」の行と照らし、必須の漏れ・不適切な使用を出す。
@@ -18,17 +18,42 @@ const args = process.argv.slice(2)
 const asJson = args.includes("--json")
 const root = args.find((a) => !a.startsWith("--"))
 if (!root) {
-  console.error("使い方: node --import tsx evals/collect.mjs <作業の置き場所> [--json]")
+  console.error("使い方: bun evals/collect.ts <作業の置き場所> [--json]")
   process.exit(1)
 }
 
 /** 消すことにした部品(正解に含めない)。使えばどのケースでも不適切に数える */
-const REMOVED = ["象限図", "ブロック図", "アクティビティ図", "ユースケース図", "オブジェクト図", "WBS", "かんばん", "ツリーマップ", "マインドマップ", "要件図", "タイミング図", "パケット図", "レーダー", "シーケンス図"]
+const REMOVED = [
+  "象限図",
+  "ブロック図",
+  "アクティビティ図",
+  "ユースケース図",
+  "オブジェクト図",
+  "WBS",
+  "かんばん",
+  "ツリーマップ",
+  "マインドマップ",
+  "要件図",
+  "タイミング図",
+  "パケット図",
+  "レーダー",
+  "シーケンス図",
+]
 
 const FIGURE = { mindmap: "マインドマップ", wbs: "WBS", sankey: "サンキー", pie: "円グラフ", treemap: "ツリーマップ", radar: "レーダー", packet: "パケット図", block: "ブロック図" }
 const LANE = { gantt: "ガントチャート", journey: "ユーザージャーニー", kanban: "かんばん", gitgraph: "ブランチ図", timing: "タイミング図" }
 // devview から消えた部品の囲みは、ふつうのコードとして読まれる。言語の名前で消す部品に数える
-const GONE = { quadrant: "象限図", block: "ブロック図", mindmap: "マインドマップ", wbs: "WBS", treemap: "ツリーマップ", radar: "レーダー", packet: "パケット図", kanban: "かんばん", timing: "タイミング図" }
+const GONE = {
+  quadrant: "象限図",
+  block: "ブロック図",
+  mindmap: "マインドマップ",
+  wbs: "WBS",
+  treemap: "ツリーマップ",
+  radar: "レーダー",
+  packet: "パケット図",
+  kanban: "かんばん",
+  timing: "タイミング図",
+}
 const LIST = { api: null, stories: "手順図", data: "ER図・テーブル", impacts: "影響のカード", decisions: "判断", questions: "未決事項", review: "レビューの結果" }
 
 /** データの ID から部品の名前へ */
@@ -88,31 +113,68 @@ export function partsOf(mdFile) {
   const jsonFile = mdFile.replace(/\.md$/, ".json")
   const spec = existsSync(jsonFile) ? JSON.parse(readFileSync(jsonFile, "utf8")) : {}
   const ids = idIndex(spec)
-  const parts = new Map()
+  const parts = new Map<string, number>()
   const add = (p) => p && parts.set(p, (parts.get(p) ?? 0) + 1)
   for (let i = 1; i < pages.length; i++) add("ページ")
   const blocks = pages.flatMap((p) => allBlocks(parseDoc(p)))
   for (const b of blocks) {
     switch (b.type) {
-      case "md": mdParts(b.text).forEach(add); break
-      case "arch": add("構成図"); break
-      case "er": add("ER図・テーブル"); break
-      case "assumptions": add("前提"); break
-      case "list": add(b.what === "api" ? ((spec.endpoints ?? []).every((e) => e.method === "event") && spec.endpoints?.length ? "イベント" : "API") : LIST[b.what]); break
-      case "embed": new Set(b.ids.map((id) => ids.get(id) ?? (id.includes(".") ? "ER図・テーブル" : "不明な ID"))).forEach(add); break
-      case "timeline": add("タイムライン"); break
-      case "diff": add("差分"); break
-      case "code": add(b.lang === "mermaid" ? (/sequenceDiagram/.test(b.text) ? "シーケンス図" : "Mermaid") : (GONE[b.lang] ?? "コードブロック")); break
-      case "states": add("状態遷移図"); break
-      case "tree": add("ファイルツリー"); break
-      case "stats": add("指標のカード"); break
-      case "chart": add(b.chart.waterfall ? "増減グラフ" : "時系列グラフ"); break
-      case "trace": add("トレース"); break
-      case "compare": add("前後の比較"); break
-      case "select": add("選んで見る"); break
-      case "image-notes": add("画像"); break
-      case "figure": add(FIGURE[b.figure.kind]); break
-      default: add(LANE[b.type] ?? b.type)
+      case "md":
+        mdParts(b.text).forEach(add)
+        break
+      case "arch":
+        add("構成図")
+        break
+      case "er":
+        add("ER図・テーブル")
+        break
+      case "assumptions":
+        add("前提")
+        break
+      case "list":
+        add(b.what === "api" ? ((spec.endpoints ?? []).every((e) => e.method === "event") && spec.endpoints?.length ? "イベント" : "API") : LIST[b.what])
+        break
+      case "embed":
+        new Set(b.ids.map((id) => ids.get(id) ?? (id.includes(".") ? "ER図・テーブル" : "不明な ID"))).forEach(add)
+        break
+      case "timeline":
+        add("タイムライン")
+        break
+      case "diff":
+        add("差分")
+        break
+      case "code":
+        add(b.lang === "mermaid" ? (/sequenceDiagram/.test(b.text) ? "シーケンス図" : "Mermaid") : (GONE[b.lang] ?? "コードブロック"))
+        break
+      case "states":
+        add("状態遷移図")
+        break
+      case "tree":
+        add("ファイルツリー")
+        break
+      case "stats":
+        add("指標のカード")
+        break
+      case "chart":
+        add(b.chart.waterfall ? "増減グラフ" : "時系列グラフ")
+        break
+      case "trace":
+        add("トレース")
+        break
+      case "compare":
+        add("前後の比較")
+        break
+      case "select":
+        add("選んで見る")
+        break
+      case "image-notes":
+        add("画像")
+        break
+      case "figure":
+        add(FIGURE[b.figure.kind])
+        break
+      default:
+        add(LANE[b.type] ?? b.type)
     }
   }
   // 段階ごとの図は、表の [[V-n]] のチップや手順・部品の attach からも開ける
@@ -131,12 +193,12 @@ function checkOf(mdFile) {
   let out = ""
   let ok = true
   try {
-    out = execFileSync("node", [cli, "check", target], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] })
+    out = execFileSync("bun", [cli, "check", target], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] })
   } catch (e) {
     out = `${e.stdout ?? ""}${e.stderr ?? ""}`
     ok = false
   }
-  const plain = out.replace(/\x1b\[[0-9;]*m/g, "")
+  const plain = Bun.stripANSI(out)
   const errors = (plain.match(/^\s+error\s/gm) ?? []).length
   const warns = (plain.match(/^\s+warn\s/gm) ?? []).length
   return { ok: ok && !errors, errors, warns, text: plain.trim() }
@@ -147,14 +209,25 @@ function rubricOf(caseName) {
   const f = join(here, "cases", caseName, "rubric.md")
   if (!existsSync(f)) return undefined
   const head = readFileSync(f, "utf8").split("\n").slice(0, 20)
-  const line = (k) => (head.find((l) => l.startsWith(`${k}:`)) ?? `${k}:`).slice(k.length + 1).split(/[,、]/).map((s) => s.trim()).filter((s) => s && s !== "なし")
+  const line = (k) =>
+    (head.find((l) => l.startsWith(`${k}:`)) ?? `${k}:`)
+      .slice(k.length + 1)
+      .split(/[,、]/)
+      .map((s) => s.trim())
+      .filter((s) => s && s !== "なし")
   return { must: line("必須"), recommend: line("推奨"), bad: line("不適切") }
 }
 
 /** 作業の置き場所から、ケースの名前と文書のパスを集める */
 function docsIn(dir) {
   const out = []
-  const mds = (d) => (existsSync(d) ? readdirSync(d).filter((f) => f.endsWith(".md")).map((f) => join(d, f)).filter((f) => !pageOf(f)) : [])
+  const mds = (d) =>
+    existsSync(d)
+      ? readdirSync(d)
+          .filter((f) => f.endsWith(".md"))
+          .map((f) => join(d, f))
+          .filter((f) => !pageOf(f))
+      : []
   const subs = readdirSync(dir).filter((f) => statSync(join(dir, f)).isDirectory() && !f.startsWith("."))
   for (const s of subs.sort()) for (const md of mds(join(dir, s, ".devview"))) out.push({ caseName: s, md })
   if (!out.length) for (const md of [...mds(join(dir, ".devview")), ...mds(dir)]) out.push({ caseName: basename(dir), md })
@@ -177,7 +250,9 @@ else {
   console.log("| ケース | 選んだ部品 | 必須の漏れ | 不適切な使用 | 文章の点 | check の結果 | コメント |")
   console.log("|---|---|---|---|---|---|---|")
   for (const r of rows) {
-    const parts = Object.entries(r.parts).map(([k, n]) => (n > 1 ? `${k}×${n}` : k)).join("、")
+    const parts = Object.entries(r.parts)
+      .map(([k, n]) => (n > 1 ? `${k}×${n}` : k))
+      .join("、")
     // ページがあれば、字数は全ページの和で、最初のページの全体を添える(check の 2500 字の上限はページごと)
     const size = r.pages > 1 ? `地の文 ${r.bodyProse}字・全体 ${r.prose}字(${r.pages}ページの和。最初のページ ${r.firstProse}字)` : `地の文 ${r.bodyProse}字・全体 ${r.prose}字`
     const check = `${r.check.ok ? "✓" : "✗"} error ${r.check.errors} / warn ${r.check.warns} / ${size}`

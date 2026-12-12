@@ -1,4 +1,22 @@
-import { allBlocks, archView, QUADRANT_GONE, embedGroups, parentIds, FIGURE_LABEL, LIST_KINDS, parseDoc, parseInlineSpec, type DocBlock, type DocHeading, type ListKind, type Question, type Spec, type Story, type View, viewTables } from "@shinaps/devview-schema"
+import {
+  allBlocks,
+  archView,
+  QUADRANT_GONE,
+  embedGroups,
+  parentIds,
+  FIGURE_LABEL,
+  LIST_KINDS,
+  parseDoc,
+  parseInlineSpec,
+  type DocBlock,
+  type DocHeading,
+  type ListKind,
+  type Question,
+  type Spec,
+  type Story,
+  type View,
+  viewTables,
+} from "@shinaps/devview-schema"
 import { ArrowLeft } from "lucide-react"
 import { flushSync } from "react-dom"
 import { createContext, Fragment, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react"
@@ -85,7 +103,9 @@ function splitDrawn(model: Model, before: ReadonlySet<string>, ids: string[]) {
  * ストーリーは手順図を描くときだけ図。手順図のないストーリーや、手順図を前に描いてチップにしたストーリーは、見出しと受け入れ条件の文だけになる
  */
 function firstFigure(model: Model, ids: string[], beforeOf: Map<string, ReadonlySet<string>>) {
-  return ids.findIndex((id) => FIGURES.has(model.refs.get(id)?.kind ?? "") && (!model.stories.has(id) || model.flowsOf(id).some((f) => !(beforeOf.get(id) ?? NONE_DRAWN).has(f.id))))
+  return ids.findIndex(
+    (id) => FIGURES.has(model.refs.get(id)?.kind ?? "") && (!model.stories.has(id) || model.flowsOf(id).some((f) => !(beforeOf.get(id) ?? NONE_DRAWN).has(f.id))),
+  )
 }
 /** 並べた ID のうち、構成図・ER図にまとめる要素を除いたもの(図は数えない。つながったテーブルは前にカードで描いていても ER図に描く) */
 function cardIds(model: Model, ids: string[]) {
@@ -129,8 +149,7 @@ function planDoc(model: Model, blocks: DocBlock[]): DocPlan {
         seen.forEach((id) => after.add(id))
       }
       seen = after
-    }
-    else if (b.type === "replies") b.items.forEach((x) => [...x.quote, ...x.parts].forEach(walk))
+    } else if (b.type === "replies") b.items.forEach((x) => [...x.quote, ...x.parts].forEach(walk))
     else if (b.type === "embed" || b.type === "list") {
       const plan = b.type === "embed" ? planEmbed(model, seen, b.ids) : planList(model, seen, b.what)
       plans.set(b, plan)
@@ -180,40 +199,37 @@ export function Doc() {
     // 目次は本文の列の右の縁のすぐ外に置き、列と一緒に動く(Column)。画面が狭いときと、本文の列を広げきったときは目次を畳む。
     // 大きく見る画面で選んだ図の向きは、文書ごとに覚える
     <OrientKeyCtx value={`devview:orient:${f.id}`}>
-    <div className="@container/doc">
-      <div
-        data-doc-grid
-        className="grid animate-page-in px-10 pt-9 pb-24 motion-reduce:animate-none max-md:px-4 max-md:pt-5 max-md:pb-12 print:p-0"
-      >
-        <Column folded={folded} onFolded={setFolded} heads={heads}>
-          <header className="mb-6">
-            <BackButton />
-            <h1 className="text-xl font-semibold tracking-[-0.02em]">{sub?.title ?? f.title}</h1>
-            {!sub && f.summary && <p className="mt-1.5 text-base text-muted-foreground">{f.summary}</p>}
-            {/* 照合の件数は要約の後に置く(題と、題を説明する1行の間に挟むと、2つが離れる) */}
-            {!sub && <ReviewSummary />}
-          </header>
-          {/* data-doc-id は部品の画像のファイル名に使う(lib/capture)。ページを替えたら本文を作り直す(前のページの図の状態を引きずらない) */}
-          <article key={model.page} data-doc-id={f.id} data-page={model.page} className="text-base leading-[1.8]">
-            <DocPlanCtx value={plan}>
-              {blocks.map((b, i) => (
-                <Fragment key={i}>
-                  {i === auto.questions && (
-                    <Heading level={2} toc id={idsOf(i)[0]} data-toc="questions">
-                      {QUESTIONS_HEAD}
-                    </Heading>
-                  )}
-                  <Block block={b} headIds={idsOf(i)} />
-                </Fragment>
-              ))}
-            </DocPlanCtx>
-            {/* 書き手が前提の置き場所(```devview assumptions)を選ばなかったときも、終わりに必ず出す(数字や判断の前提が読み手に見えないままにならないように) */}
-            {auto.end && <Assumptions end id={idsOf("end")[0]} />}
-          </article>
-        </Column>
+      <div className="@container/doc">
+        <div data-doc-grid className="grid animate-page-in px-10 pt-9 pb-24 motion-reduce:animate-none max-md:px-4 max-md:pt-5 max-md:pb-12 print:p-0">
+          <Column folded={folded} onFolded={setFolded} heads={heads}>
+            <header className="mb-6">
+              <BackButton />
+              <h1 className="text-xl font-semibold tracking-[-0.02em]">{sub?.title ?? f.title}</h1>
+              {!sub && f.summary && <p className="mt-1.5 text-base text-muted-foreground">{f.summary}</p>}
+              {/* 照合の件数は要約の後に置く(題と、題を説明する1行の間に挟むと、2つが離れる) */}
+              {!sub && <ReviewSummary />}
+            </header>
+            {/* data-doc-id は部品の画像のファイル名に使う(lib/capture)。ページを替えたら本文を作り直す(前のページの図の状態を引きずらない) */}
+            <article key={model.page} data-doc-id={f.id} data-page={model.page} className="text-base leading-[1.8]">
+              <DocPlanCtx value={plan}>
+                {blocks.map((b, i) => (
+                  <Fragment key={i}>
+                    {i === auto.questions && (
+                      <Heading level={2} toc id={idsOf(i)[0]} data-toc="questions">
+                        {QUESTIONS_HEAD}
+                      </Heading>
+                    )}
+                    <Block block={b} headIds={idsOf(i)} />
+                  </Fragment>
+                ))}
+              </DocPlanCtx>
+              {/* 書き手が前提の置き場所(```devview assumptions)を選ばなかったときも、終わりに必ず出す(数字や判断の前提が読み手に見えないままにならないように) */}
+              {auto.end && <Assumptions end id={idsOf("end")[0]} />}
+            </article>
+          </Column>
+        </div>
+        <ViewHost body={(v) => <ViewBody view={v} />} />
       </div>
-      <ViewHost body={(v) => <ViewBody view={v} />} />
-    </div>
     </OrientKeyCtx>
   )
 }
@@ -226,7 +242,12 @@ function BackButton() {
   const { back, goBack } = useUI()
   if (!back) return null
   return (
-    <button type="button" data-page-back onClick={goBack} className="mb-2 inline-flex cursor-pointer items-center gap-1 rounded-md py-0.5 pr-1.5 text-sm text-muted-foreground outline-none hover:text-ink focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-primary">
+    <button
+      type="button"
+      data-page-back
+      onClick={goBack}
+      className="mb-2 inline-flex cursor-pointer items-center gap-1 rounded-md py-0.5 pr-1.5 text-sm text-muted-foreground outline-none hover:text-ink focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-primary"
+    >
       <ArrowLeft aria-hidden="true" className="size-4" />
       {back}
     </button>
@@ -493,7 +514,18 @@ function archSpec(model: Model, ids: string[]) {
   if (bySpec.has(key)) return bySpec.get(key)!
   const v = archView(model.spec, ids)
   const parents = parentIds(model.spec)
-  const out = v && { spec: { ...model.spec, pages: undefined, components: v.components, connections: v.connections, zones: v.zones, drillable: v.components.filter((c) => parents.has(c.id) && model.drills.has(c.id)).map((c) => c.id) }, highlight: v.highlight, drill: v.drill }
+  const out = v && {
+    spec: {
+      ...model.spec,
+      pages: undefined,
+      components: v.components,
+      connections: v.connections,
+      zones: v.zones,
+      drillable: v.components.filter((c) => parents.has(c.id) && model.drills.has(c.id)).map((c) => c.id),
+    },
+    highlight: v.highlight,
+    drill: v.drill,
+  }
   bySpec.set(key, out ?? null)
   return out ?? null
 }
@@ -589,7 +621,9 @@ function Wide({ children }: { children: ReactNode }) {
       const was = el.style.width
       el.style.width = COLUMN_W
       // 横に送る枠(差分の片側・コードの pre)のどれかがあふれるか。全部の要素を見ると、長い差分では字のトークンの数だけ計算し直す
-      const over = [...el.querySelectorAll<HTMLElement>("[data-diff-pane], pre")].some((e) => /auto|scroll/.test(getComputedStyle(e).overflowX) && e.scrollWidth > e.clientWidth + 1)
+      const over = [...el.querySelectorAll<HTMLElement>("[data-diff-pane], pre")].some(
+        (e) => /auto|scroll/.test(getComputedStyle(e).overflowX) && e.scrollWidth > e.clientWidth + 1,
+      )
       el.style.width = was
       setWide(over)
     }
@@ -628,11 +662,7 @@ function Block({ block: b, headIds }: { block: DocBlock; headIds?: string[] }) {
     case "md":
       return headIds ? <Markdown text={b.text} doc headIds={headIds} /> : <Markdown text={b.text} />
     case "arch":
-      return b.inline !== undefined ? (
-        <InlineFigure text={b.inline} ids={b.ids} />
-      ) : (
-        <DataArch ids={b.ids} />
-      )
+      return b.inline !== undefined ? <InlineFigure text={b.inline} ids={b.ids} /> : <DataArch ids={b.ids} />
     case "chart":
       return (
         <Part name="chart" label={chartLabel(b.chart)} className="leading-normal">
@@ -793,7 +823,14 @@ function SelectBlock({ block: b }: { block: Extract<DocBlock, { type: "select" }
     [refs, k],
   )
   const root = useRef<HTMLDivElement>(null)
-  useEffect(() => onChoose(() => root.current, (i) => flushSync(() => setK(i))), [])
+  useEffect(
+    () =>
+      onChoose(
+        () => root.current,
+        (i) => flushSync(() => setK(i)),
+      ),
+    [],
+  )
   const item = b.items[k] ?? b.items[0]
   if (!item) return null
   return (
@@ -801,7 +838,13 @@ function SelectBlock({ block: b }: { block: Extract<DocBlock, { type: "select" }
     <div ref={root} data-block="select" data-select-item={item.name} data-select-count={b.items.length} data-select-index={k} className="mt-7 mb-6">
       {/* ghost のボタンの文字を本文の左端にそろえる(ボタンの内側の余白の分だけ左へ出す) */}
       <div className="-ml-2.5 flex">
-        <PickMenu label={b.title ? `${b.title}を選ぶ` : "見る項目を選ぶ"} prefix={b.title || undefined} value={String(k)} options={b.items.map((x, i) => ({ id: String(i), label: x.name }))} onPick={(id) => setK(Number(id))} />
+        <PickMenu
+          label={b.title ? `${b.title}を選ぶ` : "見る項目を選ぶ"}
+          prefix={b.title || undefined}
+          value={String(k)}
+          options={b.items.map((x, i) => ({ id: String(i), label: x.name }))}
+          onPick={(id) => setK(Number(id))}
+        />
       </div>
       <div key={k} className="[&>:first-child]:mt-2 [&>:last-child]:mb-0">
         {item.parts.map((x, i) => (
@@ -820,7 +863,19 @@ function EmbedGroup({ ids, beforeOf, before }: { ids: string[]; beforeOf: Map<st
     <Part name="embed" id={ids.join(" ")} items={at < 0 ? [] : ids} className="text-sm leading-normal [&>*:last-child]:mb-0">
       <RouteGraph.Provider value={routeGraph(ids.map((id) => model.endpoints.get(id)))}>
         <EndpointGroup ids={ids}>
-          <CardGroupProvider ids={ids}>{ids.map((id, k) => <DrawnBefore key={id} value={beforeOf.get(id) ?? before}>{k !== at ? <NoTools><Embed id={id} /></NoTools> : <Embed id={id} />}</DrawnBefore>)}</CardGroupProvider>
+          <CardGroupProvider ids={ids}>
+            {ids.map((id, k) => (
+              <DrawnBefore key={id} value={beforeOf.get(id) ?? before}>
+                {k !== at ? (
+                  <NoTools>
+                    <Embed id={id} />
+                  </NoTools>
+                ) : (
+                  <Embed id={id} />
+                )}
+              </DrawnBefore>
+            ))}
+          </CardGroupProvider>
         </EndpointGroup>
       </RouteGraph.Provider>
     </Part>
@@ -840,13 +895,13 @@ function Embeds({ ids, plan }: { ids: string[]; plan: Plan }) {
     <>
       <DrawnChips ids={again} />
       {groups.map((g) =>
-    g.kind === "arch" ? (
-      <DataArch key={g.ids.join(" ")} ids={g.ids} />
-    ) : g.kind === "er" ? (
-      <ErBlock key={g.ids.join(" ")} ids={g.ids} />
-    ) : (
-      <EmbedGroup key={g.ids.join(" ")} ids={g.ids} beforeOf={beforeOf} before={before} />
-    ),
+        g.kind === "arch" ? (
+          <DataArch key={g.ids.join(" ")} ids={g.ids} />
+        ) : g.kind === "er" ? (
+          <ErBlock key={g.ids.join(" ")} ids={g.ids} />
+        ) : (
+          <EmbedGroup key={g.ids.join(" ")} ids={g.ids} beforeOf={beforeOf} before={before} />
+        ),
       )}
     </>
   )
@@ -912,7 +967,13 @@ function viewSpec(model: Model, view: View) {
     const folded = archView(scoped, [])
     if (folded) {
       const parents = parentIds(scoped)
-      scoped = { ...scoped, components: folded.components, connections: folded.connections, zones: folded.zones, drillable: folded.components.filter((c) => parents.has(c.id) && model.drills.has(c.id)).map((c) => c.id) }
+      scoped = {
+        ...scoped,
+        components: folded.components,
+        connections: folded.connections,
+        zones: folded.zones,
+        drillable: folded.components.filter((c) => parents.has(c.id) && model.drills.has(c.id)).map((c) => c.id),
+      }
     }
   }
   const out = { tables, scoped }
@@ -1117,54 +1178,54 @@ function OptionTable({ q, metrics }: { q: Question; metrics: Question["metrics"]
     // 項目が多くて列に入らないときだけ横に送る(続きがあることは HScroll の送るボタンで示す)
     <HScroll>
       <table data-option-table className="w-full text-sm">
-      <TableHeader>
-        <TableRow>
-          <TableHead className="pl-0">
-            <span className="sr-only">案</span>
-          </TableHead>
-          {metrics.map((m) => (
-            <TableHead key={m.name} data-metric-head={m.name} className="px-2 text-right align-bottom font-normal whitespace-normal [word-break:auto-phrase] last:pr-0">
-              <span className="block text-sm font-medium text-ink">{m.name}</span>
-              {m.unit && <span className="block text-fine">{m.unit}</span>}
-              {m.better === "higher" && <span className="block text-fine whitespace-nowrap">多いほど良い</span>}
+        <TableHeader>
+          <TableRow>
+            <TableHead className="pl-0">
+              <span className="sr-only">案</span>
             </TableHead>
-          ))}
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        {q.options.map((o, i) => (
-          <TableRow key={i} data-option-row={i + 1}>
-            {/* 案の列は 16rem を取り、残りを数の列で分ける(取らないと、入らない分を案の列が全部引き受けて、名前と長所・短所が文節ごとに折れる)。
-                入らなければ表ごと横に送る */}
-            <TableCell className="min-w-[16rem] pl-0 text-sm [word-break:auto-phrase]">
-              <span className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-2">
-                <OptionNo n={i + 1} />
-                <span className="grid justify-items-start gap-0.5">
-                  <OptionName>{o.title}</OptionName>
-                  <ProsCons pros={o.pros} cons={o.cons} />
-                </span>
-              </span>
-            </TableCell>
-            {metrics.map((m, k) => {
-              const v = o.values?.[m.name]
-              const best = v !== undefined && v === cols[k].best
-              return (
-                <TableCell key={m.name} data-metric-cell={m.name} data-best={best ? "" : undefined} className="px-2 last:pr-0">
-                  {v === undefined ? (
-                    <span data-num className="block text-right text-faint">
-                      —
-                    </span>
-                  ) : (
-                    <span data-num className={cn("block text-right text-base whitespace-nowrap tabular-nums", best && "font-bold")}>
-                      {v.toLocaleString("ja-JP")}
-                    </span>
-                  )}
-                </TableCell>
-              )
-            })}
+            {metrics.map((m) => (
+              <TableHead key={m.name} data-metric-head={m.name} className="px-2 text-right align-bottom font-normal whitespace-normal [word-break:auto-phrase] last:pr-0">
+                <span className="block text-sm font-medium text-ink">{m.name}</span>
+                {m.unit && <span className="block text-fine">{m.unit}</span>}
+                {m.better === "higher" && <span className="block text-fine whitespace-nowrap">多いほど良い</span>}
+              </TableHead>
+            ))}
           </TableRow>
-        ))}
-      </TableBody>
+        </TableHeader>
+        <TableBody>
+          {q.options.map((o, i) => (
+            <TableRow key={i} data-option-row={i + 1}>
+              {/* 案の列は 16rem を取り、残りを数の列で分ける(取らないと、入らない分を案の列が全部引き受けて、名前と長所・短所が文節ごとに折れる)。
+                入らなければ表ごと横に送る */}
+              <TableCell className="min-w-[16rem] pl-0 text-sm [word-break:auto-phrase]">
+                <span className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-2">
+                  <OptionNo n={i + 1} />
+                  <span className="grid justify-items-start gap-0.5">
+                    <OptionName>{o.title}</OptionName>
+                    <ProsCons pros={o.pros} cons={o.cons} />
+                  </span>
+                </span>
+              </TableCell>
+              {metrics.map((m, k) => {
+                const v = o.values?.[m.name]
+                const best = v !== undefined && v === cols[k].best
+                return (
+                  <TableCell key={m.name} data-metric-cell={m.name} data-best={best ? "" : undefined} className="px-2 last:pr-0">
+                    {v === undefined ? (
+                      <span data-num className="block text-right text-faint">
+                        —
+                      </span>
+                    ) : (
+                      <span data-num className={cn("block text-right text-base whitespace-nowrap tabular-nums", best && "font-bold")}>
+                        {v.toLocaleString("ja-JP")}
+                      </span>
+                    )}
+                  </TableCell>
+                )
+              })}
+            </TableRow>
+          ))}
+        </TableBody>
       </table>
     </HScroll>
   )
@@ -1268,7 +1329,19 @@ function ListBlock({ what, ids, beforeOf, at }: { what: ListKind; ids: string[];
         {/* 操作のボタンは1つの部品に1組。図を描く最初の要素の見出しの行に置く(firstFigure) */}
         <SharedAccess value={shared}>
           <EndpointGroup ids={ids}>
-            <CardGroupProvider ids={ids}>{ids.map((id, k) => <DrawnBefore key={id} value={beforeOf.get(id) ?? NONE_DRAWN}>{k !== at ? <NoTools><Embed id={id} /></NoTools> : <Embed id={id} />}</DrawnBefore>)}</CardGroupProvider>
+            <CardGroupProvider ids={ids}>
+              {ids.map((id, k) => (
+                <DrawnBefore key={id} value={beforeOf.get(id) ?? NONE_DRAWN}>
+                  {k !== at ? (
+                    <NoTools>
+                      <Embed id={id} />
+                    </NoTools>
+                  ) : (
+                    <Embed id={id} />
+                  )}
+                </DrawnBefore>
+              ))}
+            </CardGroupProvider>
           </EndpointGroup>
         </SharedAccess>
       </div>
@@ -1302,11 +1375,25 @@ function ListPart({ what, plan }: { what: ListKind; plan: Plan }) {
  */
 const FIGURES = new Set([
   // 配置を持つ図
-  "arch", "er", "states", "trace", "gantt", "journey", "gitgraph", "timeline",
+  "arch",
+  "er",
+  "states",
+  "trace",
+  "gantt",
+  "journey",
+  "gitgraph",
+  "timeline",
   // グラフ
-  "chart", "pie", "sankey",
+  "chart",
+  "pie",
+  "sankey",
   // 並べた要素(embed)のうち図になるもの: ストーリー・手順図・クラス図・添付の図・構成図のコンポーネント
-  "story", "flow", "model", "view", "component", "zone",
+  "story",
+  "flow",
+  "model",
+  "view",
+  "component",
+  "zone",
 ])
 
 /**
@@ -1333,7 +1420,14 @@ function Part({ name, label, id, items, className, children }: { name: string; l
   // 写し台(画像のための描き直し)。図の画像と、ページ全体の画像(図でない部品も、見ている画面の幅によらない決まった幅で描き直す)に使う
   const stage = useCaptureStage(root, children, className)
   return (
-    <div ref={root} data-block={name} data-figure-part={figure || undefined} data-part-id={id || undefined} data-part-title={title} className={cn("relative mt-7 mb-6 print:break-inside-avoid", className)}>
+    <div
+      ref={root}
+      data-block={name}
+      data-figure-part={figure || undefined}
+      data-part-id={id || undefined}
+      data-part-title={title}
+      className={cn("relative mt-7 mb-6 print:break-inside-avoid", className)}
+    >
       {stage}
       {/* 図でない部品の中の縮図(API やイベントを並べた中の手順図など)も、押すと大きく見る画面で開く */}
       <ExpandCtx value={open}>
@@ -1382,4 +1476,3 @@ function ErBlock({ ids }: { ids: string[] }) {
     </Part>
   )
 }
-

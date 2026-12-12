@@ -1,4 +1,30 @@
-import { allBlocks, CHANGE_LABEL, docPages, drillPages, elements, pageOrder, pagePlacements, specBlocks, specCodes, type Bucket, type DocPage, type CodeRef, type Component, type Decision, type ElementKind, type Endpoint, type Flow, type Impact, type Question, type ReviewItem, type Spec, type Story, type Table, type Validation, SERVICES } from "@shinaps/devview-schema"
+import {
+  allBlocks,
+  CHANGE_LABEL,
+  docPages,
+  drillPages,
+  elements,
+  pageOrder,
+  pagePlacements,
+  specBlocks,
+  specCodes,
+  type Bucket,
+  type DocPage,
+  type CodeRef,
+  type Component,
+  type Decision,
+  type ElementKind,
+  type Endpoint,
+  type Flow,
+  type Impact,
+  type Question,
+  type ReviewItem,
+  type Spec,
+  type Story,
+  type Table,
+  type Validation,
+  SERVICES,
+} from "@shinaps/devview-schema"
 import { compIcon } from "./cloudIcons"
 
 export { CHANGE_LABEL }
@@ -99,7 +125,14 @@ export const columnTable = (m: Pick<Model, "refs" | "columns">, id: string): str
  * short は見出しの右端に出す短い言葉(severe のときだけ)
  */
 type ImpactFact = { key: "reversible" | "cost" | "scope"; lead: string; detail: string; severe: boolean; short?: string; text: string }
-const fact = (key: ImpactFact["key"], lead: string, detail: string, severe: boolean, short?: string): ImpactFact => ({ key, lead, detail, severe, short, text: detail ? `${lead}。${detail}` : lead })
+const fact = (key: ImpactFact["key"], lead: string, detail: string, severe: boolean, short?: string): ImpactFact => ({
+  key,
+  lead,
+  detail,
+  severe,
+  short,
+  text: detail ? `${lead}。${detail}` : lead,
+})
 const REVERSIBLE = {
   yes: ["取り消せば元に戻せる", false, undefined],
   partial: ["一部しか元に戻せない", true, "一部しか戻せない"],
@@ -136,7 +169,15 @@ export function buildModel(given: Spec, file?: string, images: Record<string, Do
   // アイコンは、コンポーネントに書いた icon がなければ service の公式アイコン(利用者が取得してあるとき)
   // 同じ形のコンポーネントの数(count)は名前の後ろに「×N」と添え、図・チップ・カードのどこでも1つの箱が N 個を表すと読めるようにする。
   // 名前に入れた count は外す: 手順図や部分の図は、組み立てたデータ(model.spec)の一部をもう一度 buildModel に通すので、残すと「×12 ×12」と2回付く
-  const spec = { ...given, components: given.components.map((c) => ({ ...c, icon: compIcon(c), ...(c.count ? { name: `${c.name} ×${c.count}`, count: undefined } : {}), ...(!c.tech && c.service && SERVICES[c.service] ? { tech: SERVICES[c.service].name } : {}) })) }
+  const spec = {
+    ...given,
+    components: given.components.map((c) => ({
+      ...c,
+      icon: compIcon(c),
+      ...(c.count ? { name: `${c.name} ×${c.count}`, count: undefined } : {}),
+      ...(!c.tech && c.service && SERVICES[c.service] ? { tech: SERVICES[c.service].name } : {}),
+    })),
+  }
   const raw = new Map<string, { replacedBy?: string }>()
   const all = elements(spec)
   for (const e of all) raw.set(e.id, e.item)
@@ -145,7 +186,9 @@ export function buildModel(given: Spec, file?: string, images: Record<string, Do
     const x = e.item as Record<string, string>
     const label = e.kind === "endpoint" ? `${x.method} ${x.path}` : e.kind === "component" || e.kind === "zone" ? x.name : e.id
     // 影響のチップには、きっかけ(when)ではなく起きること(then)を出す。「I-1 写真が1枚上がるたび」では何が起きるのか読めない
-    const title = { component: x.tech, story: x.want, flow: x.title, endpoint: x.summary, decision: x.title, impact: x.then, question: x.text, view: x.title, model: x.title }[e.kind as string]
+    const title = { component: x.tech, story: x.want, flow: x.title, endpoint: x.summary, decision: x.title, impact: x.then, question: x.text, view: x.title, model: x.title }[
+      e.kind as string
+    ]
     refs.set(e.id, { id: e.id, kind: e.kind, label, title })
   }
   const flowsOfStory = new Map(spec.stories.map((st) => [st.id, spec.flows.filter((f) => st.refs.includes(f.id) || f.steps.some((x) => x.story === st.id))]))
@@ -241,4 +284,3 @@ export interface Loaded {
 }
 
 export const REVIEW_LABEL = { ok: "設計どおり", diff: "設計と違う", missing: "未実装" } as const
-

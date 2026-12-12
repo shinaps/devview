@@ -51,7 +51,14 @@ export function useCaptureStage(part: RefObject<HTMLElement | null>, children: R
     createPortal(
       jobs.map((j) => (
         // 読み上げ・フォーカス・クリックの対象にしない(画面の外の写しなので)
-        <div key={j.id} data-capture-stage inert aria-hidden="true" className="text-base leading-[1.8] text-ink" style={{ position: "fixed", left: "-100000px", top: 0, width: j.width }}>
+        <div
+          key={j.id}
+          data-capture-stage
+          inert
+          aria-hidden="true"
+          className="text-base leading-[1.8] text-ink"
+          style={{ position: "fixed", left: "-100000px", top: 0, width: j.width }}
+        >
           <StagedCtx value={STAGE_SCREEN_H}>
             <OverlayCtx value={j.overlay}>
               <OrientCtx value={j.orient}>

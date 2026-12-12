@@ -1,4 +1,5 @@
-import { attachIds, CHANGE_LABEL, flowScenes, stepNumber, zonesOf, type Flow, type Spec } from "@shinaps/devview-schema"
+import { flowPlayback, labelOnly } from "../lib/flowPlayback"
+import { attachIds, CHANGE_LABEL, stepNumber, zonesOf, type Flow, type Spec } from "@shinaps/devview-schema"
 import { ArrowRight, ChevronLeft, ChevronRight, CornerDownLeft, IterationCw, Pause, Play } from "lucide-react"
 import { useContext, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react"
 import { ExpandCtx, IntentCtx, OverlayCtx, useOverlayHeight } from "@/lib/overlay"
@@ -11,12 +12,6 @@ import { AttachMark, viewTitle } from "./ViewModal"
 import { Markdown } from "./Markdown"
 import { CompName, STRUCK, TimerTag } from "./parts"
 import { Button } from "./ui/button"
-
-/** 1つの場面を光らせておく最短の時間(等速のとき)。点が線を1回半ほど流れる長さ */
-const STEP_MS = 1800
-/** 説明を読み終えられるよう、長い説明の場面は文字数に合わせて長く見せる(1文字あたり。日本語を声に出さずに読む速さの目安) */
-const CHAR_MS = 110
-const MAX_MS = 8000
 
 /** ラベルに書く要点の文。ラベルは文字だけなので、Markdown の印(コード・強調・リンク)は外して中の文字を残す */
 const plain = (md: string) => md.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replace(/[`*]/g, "")
@@ -90,7 +85,11 @@ function scopeTo(spec: Spec, steps: Flow["steps"], nums: string[]): { spec: Spec
     const label = g.steps
       .map((i) => {
         const s = steps[i]
-        return `${nums[i]} ${s.must ? MUST_MARK : ""}${s.when ? condMark(s.when) : ""}${s.timer ? timerMark(s.timer) : ""}${s.label}${s.change ? changeMark(s.change) : ""}${s.end ? END_MARK : ""}${attachIds(s).map((id) => attachMark(id, viewTitle(spec.views ?? [], id))).join("")}`
+        return `${nums[i]} ${s.must ? MUST_MARK : ""}${s.when ? condMark(s.when) : ""}${s.timer ? timerMark(s.timer) : ""}${s.label}${s.change ? changeMark(s.change) : ""}${s.end ? END_MARK : ""}${attachIds(
+          s,
+        )
+          .map((id) => attachMark(id, viewTitle(spec.views ?? [], id)))
+          .join("")}`
       })
       .join("\n")
     return { ...k, label, change: g.change }
@@ -105,7 +104,12 @@ function orderOf(spec: Spec, steps: Flow["steps"], nums: string[]): Order {
   const full = scopeTo(spec, steps, nums)
   const zone = layerPlan(full.spec, new Set(full.edges.filter((i) => i !== undefined)))
   const back = new Set([...backEdges(full.spec.connections, steps, full.edges), ...zone.back])
-  return flowOrder(full.spec, back, zone.side, steps.flatMap((s) => [s.from, s.to]))
+  return flowOrder(
+    full.spec,
+    back,
+    zone.side,
+    steps.flatMap((s) => [s.from, s.to]),
+  )
 }
 
 /** 続きの図の上の、図の番号の行(「①〜⑥」)と間の高さ(px) */
@@ -125,7 +129,7 @@ function stagesOf(tied: boolean[]): [number, number][] {
   if (n <= STAGE_MAX) return [[0, n]]
   const size = Math.ceil(n / Math.ceil(n / STAGE_SIZE))
   const out: [number, number][] = [[0, 0]]
-  for (let i = 0; i < n; ) {
+  for (let i = 0; i < n;) {
     let j = i + 1
     while (j < n && tied[j]) j++
     const cur = out[out.length - 1]
@@ -136,15 +140,6 @@ function stagesOf(tied: boolean[]): [number, number][] {
   return out
 }
 
-/** 再生のときに図と一緒に吹き出しに出す説明(must の手順の理由の文も、図には出さずここで出す) */
-const sayOf = (s: Flow["steps"][number]) => s.say ?? ""
-/**
- * 吹き出しを出さない場面。説明(say)も添付もない1つだけの手順(枝・並列でない)は、吹き出しが図のラベルと同じこと(番号・誰から誰へ・手順の名前)を
- * 繰り返すだけなので出さず、ラベルを光らせるだけにする。読み上げには再生の操作の中の読み上げ専用の文で伝える
- */
-const quiet = (flow: Flow, scene: number[]) => scene.length === 1 && !sayOf(flow.steps[scene[0]]) && !attachIds(flow.steps[scene[0]]).length && !flow.steps[scene[0]].when
-/** 場面を見せる長さを決める文字数。吹き出しに出なくても、ラベルの要点の文を読む時間は取る */
-const readOf = (s: Flow["steps"][number]) => (s.say ?? "").length
 const RATES = [0.5, 1, 2]
 
 /**
@@ -159,7 +154,8 @@ export const selectStep = (card: Element, flow: string, scene: number) => dispat
  * 図に描く手順。枝の続きは条件の札を出さないので when を外し、並列のまとまりの手順にだけ parallel を残す
  * (1つだけの parallel は検証の誤りで、番号も -1 にならないので札も出さない)
  */
-const drawnSteps = (steps: Flow["steps"], cont: boolean[], par: boolean[]): Flow["steps"] => steps.map((s, i) => ({ ...s, when: cont[i] ? undefined : s.when, parallel: par[i] || undefined }))
+const drawnSteps = (steps: Flow["steps"], cont: boolean[], par: boolean[]): Flow["steps"] =>
+  steps.map((s, i) => ({ ...s, when: cont[i] ? undefined : s.when, parallel: par[i] || undefined }))
 
 /**
  * 手順図。シーケンス図は参加者の縦線を目で追い、矢印の行き先の列を探さないと読めないので、
@@ -173,7 +169,7 @@ const drawnSteps = (steps: Flow["steps"], cont: boolean[], par: boolean[]): Flow
  */
 export function FlowSteps({ flow }: { flow: Flow }) {
   const { model } = useSpecData()
-  const { scenes, nums, tied, cont, par } = useMemo(() => flowScenes(flow.steps), [flow.steps])
+  const { scenes, nums, tied, cont, par, durs, starts, total } = useMemo(() => flowPlayback(flow.steps), [flow.steps])
   const drawn = useMemo(() => drawnSteps(flow.steps, cont, par), [flow.steps, cont, par])
   // 続きの図は場面の区切りで分ける(分岐の枝を別々の図に分けない)。a・b は手順の位置、sa・sb は場面の位置。
   // 枝の続きの場面は手順の並びと順が入れ替わることがあるので(③a・④a・③b)、手順の位置は場面の中の最小と最大で取る
@@ -207,10 +203,6 @@ export function FlowSteps({ flow }: { flow: Flow }) {
     setWasCovered(covered)
     if (covered) setPlaying(false)
   }
-  // 手順ごとの長さ(等速)と、その始まりの時刻。バーの区切りはこの比で並べる
-  const durs = useMemo(() => scenes.map((sc) => Math.min(MAX_MS, Math.max(STEP_MS, sc.reduce((n, i) => n + readOf(flow.steps[i]), 0) * CHAR_MS))), [flow.steps, scenes])
-  const total = durs.reduce((a, b) => a + b, 0)
-  const starts = durs.map((_, i) => durs.slice(0, i).reduce((a, b) => a + b, 0))
   // いまの手順の中で進んだ時間。毎フレーム変わるので state にせず、バーの幅を直接書き換える(図や手順を毎フレーム描き直さない)
   // 手順を選んで開いたときは、その手順を見せ終えた所で止める(goTo と同じ)
   const elapsedRef = useRef(askedAt === null ? 0 : durs[askedAt])
@@ -273,7 +265,12 @@ export function FlowSteps({ flow }: { flow: Flow }) {
       // 探すのはいまの手順のある図(data-current)の中だけにする。ほかの続きの図は手順をすべて光らせて描くので(再生していない図と同じ)、
       // 図の全体から探すと1枚目の図のラベルが先に見つかり、⑥以降の手順を選んでも1枚目の図へ送っていた
       const stage = box.current?.querySelector("[data-stage][data-current]")
-      const els = stage ? [...stage.querySelectorAll(".react-flow__edgelabel-renderer > [data-on], .react-flow [data-loop][data-on]"), ...stage.querySelectorAll(`[data-bubble][data-side] > div:has([data-scene="${pos}"])`)] : []
+      const els = stage
+        ? [
+            ...stage.querySelectorAll(".react-flow__edgelabel-renderer > [data-on], .react-flow [data-loop][data-on]"),
+            ...stage.querySelectorAll(`[data-bubble][data-side] > div:has([data-scene="${pos}"])`),
+          ]
+        : []
       const at = els
         .map((e) => {
           const r = e.getBoundingClientRect()
@@ -361,7 +358,8 @@ export function FlowSteps({ flow }: { flow: Flow }) {
     const root = box.current
     const sc = root?.closest<HTMLElement>("[data-overlay-scroll]")
     if (overlay === null || stageAt < 0 || !root || !sc || room === null) return
-    const el = stageAt === 0 ? (root.parentElement?.matches("section[data-ref]") ? root.parentElement : root) : stagesBox.current?.querySelectorAll<HTMLElement>("[data-stage]")[stageAt]
+    const el =
+      stageAt === 0 ? (root.parentElement?.matches("section[data-ref]") ? root.parentElement : root) : stagesBox.current?.querySelectorAll<HTMLElement>("[data-stage]")[stageAt]
     if (!el) return
     const top = el.getBoundingClientRect().top - sc.getBoundingClientRect().top - parseFloat(getComputedStyle(sc).paddingTop) + sc.scrollTop
     if (Math.abs(sc.scrollTop - top) > 1) sc.scrollTo({ top, behavior: scrollBehavior() })
@@ -386,17 +384,23 @@ export function FlowSteps({ flow }: { flow: Flow }) {
             </span>
           </div>
         )}
-        <div
-          ref={stagesBox}
-          data-stages
-          className="grid grid-cols-[minmax(0,1fr)] gap-2"
-        >
+        <div ref={stagesBox} data-stages className="grid grid-cols-[minmax(0,1fr)] gap-2">
           {/* 続きの図の1枚には、図の場所から図の番号の行(STAGE_CAPTION)を除いた高さを渡す */}
           <OverlayCtx value={overlay === null ? null : stages.length > 1 ? (room ?? overlay) - STAGE_CAPTION : (room ?? overlay)}>
             {/* 本文の縮図では、続きの図どうしで向きを揃える */}
             <StagesCtx value={thumb && stages.length > 1 ? stageDirs : null}>
               {stages.map((st) => (
-                <Stage key={st.a} flow={flow} drawn={drawn} par={par} stage={st} scene={pos === null ? undefined : scenes[pos]} pos={pos} many={stages.length > 1} current={pos !== null && pos >= st.sa && pos < st.sb} />
+                <Stage
+                  key={st.a}
+                  flow={flow}
+                  drawn={drawn}
+                  par={par}
+                  stage={st}
+                  scene={pos === null ? undefined : scenes[pos]}
+                  pos={pos}
+                  many={stages.length > 1}
+                  current={pos !== null && pos >= st.sa && pos < st.sb}
+                />
               ))}
             </StagesCtx>
           </OverlayCtx>
@@ -406,80 +410,84 @@ export function FlowSteps({ flow }: { flow: Flow }) {
           画面の外へ出て、「次へ」を押し続けられなかったため。図のラベル(z-index を持つ層)より前に出す
         */}
         {!thumb && (
-        <div ref={player} data-player className={cn("sticky bottom-2 z-20 flex items-center gap-1.5 rounded-lg border border-line bg-panel px-2 py-1.5 text-xs", marked && "pt-3")}>
-          <PlayerButton label="前へ" onClick={() => move(-1)}>
-            <ChevronLeft aria-hidden="true" />
-          </PlayerButton>
-          {/* 吹き出しを出さない場面(quiet)は、吹き出しの読み上げ(aria-live)の代わりに、いまの手順をここで読み上げる */}
-          <span data-step-live className="sr-only" aria-live="polite">
-            {pos !== null && quiet(flow, scenes[pos]) ? `${nums[scenes[pos][0]]} ${flow.steps[scenes[pos][0]].label}` : ""}
-          </span>
-          <PlayerButton label={playing ? "止める" : "再生"} onClick={toggle}>
-            {playing ? <Pause aria-hidden="true" /> : <Play aria-hidden="true" />}
-          </PlayerButton>
-          <PlayerButton label="次へ" onClick={() => move(1)}>
-            <ChevronRight aria-hidden="true" />
-          </PlayerButton>
-          {/*
+          <div
+            ref={player}
+            data-player
+            className={cn("sticky bottom-2 z-20 flex items-center gap-1.5 rounded-lg border border-line bg-panel px-2 py-1.5 text-xs", marked && "pt-3")}
+          >
+            <PlayerButton label="前へ" onClick={() => move(-1)}>
+              <ChevronLeft aria-hidden="true" />
+            </PlayerButton>
+            {/* 吹き出しを出さない場面は、吹き出しの読み上げ(aria-live)の代わりに、いまの手順をここで読み上げる */}
+            <span data-step-live className="sr-only" aria-live="polite">
+              {pos !== null && labelOnly(flow.steps, scenes[pos]) ? `${nums[scenes[pos][0]]} ${flow.steps[scenes[pos][0]].label}` : ""}
+            </span>
+            <PlayerButton label={playing ? "止める" : "再生"} onClick={toggle}>
+              {playing ? <Pause aria-hidden="true" /> : <Play aria-hidden="true" />}
+            </PlayerButton>
+            <PlayerButton label="次へ" onClick={() => move(1)}>
+              <ChevronRight aria-hidden="true" />
+            </PlayerButton>
+            {/*
             時間で伸びるバー。場面ごとに区切り、伸びたバーが区切りを越えると次の場面に変わる。区切りの間を押すとその場面へ。
             キーボードではバー全体を1つのスライダーとして選び、←→ で場面を動かす(区切りごとに Tab で止めると、12手順の流れでは
             速さのボタンまで 12 回押すことになる)。フォーカスの輪郭線は、はみ出しを切るバーの外側の包みに出す(内側だと切れて見えない)
           */}
-          <div
-            role="slider"
-            tabIndex={0}
-            aria-label="手順"
-            aria-valuemin={1}
-            aria-valuemax={scenes.length}
-            aria-valuenow={pos === null ? undefined : pos + 1}
-            aria-valuetext={pos === null ? `${scenes.length}手順` : `${pos + 1} / ${scenes.length}: ${sceneName(pos)}`}
-            data-progress
-            className="mx-1 min-w-0 flex-1 rounded-full outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-            onKeyDown={(e) => {
-              if (e.key !== "Home" && e.key !== "End") return
-              e.preventDefault()
-              goTo(e.key === "Home" ? 0 : last)
-            }}
-          >
-          {/*
+            <div
+              role="slider"
+              tabIndex={0}
+              aria-label="手順"
+              aria-valuemin={1}
+              aria-valuemax={scenes.length}
+              aria-valuenow={pos === null ? undefined : pos + 1}
+              aria-valuetext={pos === null ? `${scenes.length}手順` : `${pos + 1} / ${scenes.length}: ${sceneName(pos)}`}
+              data-progress
+              className="mx-1 min-w-0 flex-1 rounded-full outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+              onKeyDown={(e) => {
+                if (e.key !== "Home" && e.key !== "End") return
+                e.preventDefault()
+                goTo(e.key === "Home" ? 0 : last)
+              }}
+            >
+              {/*
             丸めた端で伸びるバーを切る層は、区切りのボタンの外側に置く(印をボタンの中に置き、バーの上へはみ出させるため)。
             印はバーの上の、操作の帯の余白に置く(バーをボタンの列の真ん中に保つ。印のある流れは帯の上の余白を pt-3 に広げる)。
             印とバーの間(mb-[5px])は、バーのフォーカスの輪郭線(外へ 2px 離して 2px)に印が重ならない分
           */}
-          <div className="relative flex h-2 rounded-full">
-            <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-full bg-line">
-              <div ref={fill} data-progress-fill className="absolute inset-y-0 left-0 bg-primary" />
+              <div className="relative flex h-2 rounded-full">
+                <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-full bg-line">
+                  <div ref={fill} data-progress-fill className="absolute inset-y-0 left-0 bg-primary" />
+                </div>
+                {durs.map((d, i) => (
+                  <button
+                    key={i}
+                    type="button"
+                    tabIndex={-1}
+                    aria-label={`${sceneName(i)}${marks[i].branch ? " 分岐" : ""}${marks[i].must ? " 要点" : ""}`}
+                    aria-current={pos === i ? "step" : undefined}
+                    className="relative h-full cursor-pointer border-panel first:rounded-l-full last:rounded-r-full hover:bg-ink/10 not-first:border-l-2"
+                    style={{ flexGrow: d }}
+                    onClick={() => goTo(i)}
+                  >
+                    {marks[i].must && <span data-mark="must" aria-hidden="true" className={cn("absolute inset-x-0.5 bottom-full mb-[5px] h-1.5 rounded-full", MUST_BG)} />}
+                  </button>
+                ))}
+              </div>
             </div>
-            {durs.map((d, i) => (
-              <button
-                key={i}
-                type="button"
-                tabIndex={-1}
-                aria-label={`${sceneName(i)}${marks[i].branch ? " 分岐" : ""}${marks[i].must ? " 要点" : ""}`}
-                aria-current={pos === i ? "step" : undefined}
-                className="relative h-full cursor-pointer border-panel first:rounded-l-full last:rounded-r-full hover:bg-ink/10 not-first:border-l-2"
-                style={{ flexGrow: d }}
-                onClick={() => goTo(i)}
-              >
-                {marks[i].must && <span data-mark="must" aria-hidden="true" className={cn("absolute inset-x-0.5 bottom-full mb-[5px] h-1.5 rounded-full", MUST_BG)} />}
-              </button>
-            ))}
+            {/* 再生する前は「– / 5」だと何の数かわからないので、手順の数を「5手順」と書く(分岐は枝をまとめて1つと数える。番号の ⑤a・⑤b と合わせる) */}
+            <span data-pos className="min-w-14 text-center whitespace-nowrap text-muted-foreground tabular-nums">
+              {pos === null ? `${scenes.length}手順` : `${pos + 1} / ${scenes.length}`}
+            </span>
+            {/* 押せることが分かるよう、隣の「7手順」(押せない文字)と違って縁を付ける */}
+            <button
+              type="button"
+              className="cursor-pointer rounded-md border border-line px-1.5 py-0.5 text-muted-foreground tabular-nums hover:bg-hover hover:text-ink"
+              aria-label={`再生の速さ ${rate}×`}
+              onClick={() => setRate((r) => RATES[(RATES.indexOf(r) + 1) % RATES.length])}
+            >
+              {rate}×
+            </button>
           </div>
-          </div>
-          {/* 再生する前は「– / 5」だと何の数かわからないので、手順の数を「5手順」と書く(分岐は枝をまとめて1つと数える。番号の ⑤a・⑤b と合わせる) */}
-          <span data-pos className="min-w-14 text-center whitespace-nowrap text-muted-foreground tabular-nums">
-            {pos === null ? `${scenes.length}手順` : `${pos + 1} / ${scenes.length}`}
-          </span>
-          {/* 押せることが分かるよう、隣の「7手順」(押せない文字)と違って縁を付ける */}
-          <button
-            type="button"
-            className="cursor-pointer rounded-md border border-line px-1.5 py-0.5 text-muted-foreground tabular-nums hover:bg-hover hover:text-ink"
-            aria-label={`再生の速さ ${rate}×`}
-            onClick={() => setRate((r) => RATES[(RATES.indexOf(r) + 1) % RATES.length])}
-          >
-            {rate}×
-          </button>
-        </div>
         )}
       </div>
     </div>
@@ -518,7 +526,25 @@ function show(els: Element[], player: HTMLElement | null) {
 type StageData = { a: number; b: number; sa: number; sb: number; nums: string[]; spec: Spec; edges: (number | undefined)[]; order?: Order }
 
 /** 区切った手順図の1枚。いまの場面がこの図にあれば、その手順(分岐なら枝のすべて)を光らせて吹き出しを出す */
-function Stage({ flow, drawn, par, stage, scene, pos, many, current }: { flow: Flow; drawn: Flow["steps"]; par: boolean[]; stage: StageData; scene?: number[]; pos: number | null; many: boolean; current: boolean }) {
+function Stage({
+  flow,
+  drawn,
+  par,
+  stage,
+  scene,
+  pos,
+  many,
+  current,
+}: {
+  flow: Flow
+  drawn: Flow["steps"]
+  par: boolean[]
+  stage: StageData
+  scene?: number[]
+  pos: number | null
+  many: boolean
+  current: boolean
+}) {
   const here = current ? scene : undefined
   const route = useMemo(
     () => ({
@@ -529,7 +555,10 @@ function Stage({ flow, drawn, par, stage, scene, pos, many, current }: { flow: F
       order: stage.order,
       active: here?.map((i) => i - stage.a),
       // 説明の吹き出しは、場面の最初の手順の線(自分自身への手順ならそのコンポーネント)に付ける
-      bubble: here && !quiet(flow, here) ? { step: here[0] - stage.a, content: <SceneBody key={here[0]} flow={flow} scene={here} nums={stage.nums} first={stage.a} sceneNo={pos!} parallel={par[here[0]]} /> } : undefined,
+      bubble:
+        here && !labelOnly(flow.steps, here)
+          ? { step: here[0] - stage.a, content: <SceneBody key={here[0]} flow={flow} scene={here} nums={stage.nums} first={stage.a} sceneNo={pos!} parallel={par[here[0]]} /> }
+          : undefined,
     }),
     [flow, drawn, par, stage, here, pos],
   )
@@ -570,9 +599,13 @@ function SceneBody({ flow, scene, nums, first, sceneNo, parallel }: { flow: Flow
   return (
     <div data-scene={sceneNo} className="grid gap-2">
       {parallel ? (
-        <span data-par-head className="text-xs font-semibold text-muted-foreground">{scene.length}つが同時に進む</span>
+        <span data-par-head className="text-xs font-semibold text-muted-foreground">
+          {scene.length}つが同時に進む
+        </span>
       ) : cont ? (
-        <span data-branch-cont className="text-xs font-semibold text-muted-foreground">枝の続き</span>
+        <span data-branch-cont className="text-xs font-semibold text-muted-foreground">
+          枝の続き
+        </span>
       ) : (
         scene.length > 1 && <span className="text-xs font-semibold text-muted-foreground">どれか1つだけが起きる</span>
       )}
@@ -620,7 +653,9 @@ function StepRow({ flow, i, num, brief, cond, hideStory }: { flow: Flow; i: numb
             分岐の枝を並べるときは、誰から誰へを省いて条件と何をするかだけにする(枝はどれも同じコンポーネントから出て、行き先は光っている線で分かる。
             枝ごとにコンポーネントの名前を並べると吹き出しが大きくなり、図を覆う)
           */}
-          {brief ? back && <CornerDownLeft aria-label="返す" /> : self ? (
+          {brief ? (
+            back && <CornerDownLeft aria-label="返す" />
+          ) : self ? (
             <span className="whitespace-nowrap">
               <span className="inline-flex items-center gap-1.5">
                 <CompName model={model} id={s.from} />
@@ -649,9 +684,13 @@ function StepRow({ flow, i, num, brief, cond, hideStory }: { flow: Flow; i: numb
             同じピルだと、吹き出しの中でコンポーネントの区分なのか手順の状態なのかが紛れるため
           */}
           {s.change && <span>この手順は{CHANGE_LABEL[s.change]}</span>}
-          {s.end && <span data-end className="font-semibold text-ink">この枝はここで終わり</span>}
+          {s.end && (
+            <span data-end className="font-semibold text-ink">
+              この枝はここで終わり
+            </span>
+          )}
         </span>
-        {sayOf(s) && <Markdown text={sayOf(s)} inline />}
+        {s.say && <Markdown text={s.say} inline />}
         {/* 添付した図は再生中も印だけを出す(自動で開くと再生が止まり、流れを追えなくなる) */}
         {attachIds(s).length > 0 && (
           <span data-bubble-attach className="flex flex-wrap gap-1">
@@ -668,7 +707,13 @@ function StepRow({ flow, i, num, brief, cond, hideStory }: { flow: Flow; i: numb
 function PlayerButton({ label, onClick, children }: { label: string; onClick: () => void; children: React.ReactNode }) {
   // 押した状態は名前の切り替え(再生・止める)だけで伝える(aria-pressed も付けると、読み上げで状態が二重になる)
   return (
-    <button type="button" aria-label={label} title={label} className="grid size-7 cursor-pointer place-items-center rounded-md text-muted-foreground hover:bg-hover hover:text-ink" onClick={onClick}>
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      className="grid size-7 cursor-pointer place-items-center rounded-md text-muted-foreground hover:bg-hover hover:text-ink"
+      onClick={onClick}
+    >
       {children}
     </button>
   )

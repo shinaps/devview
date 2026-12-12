@@ -38,7 +38,8 @@ class Heap {
     return this.k.length
   }
   push(key: number, val: number) {
-    const k = this.k, v = this.v
+    const k = this.k,
+      v = this.v
     let i = k.length
     k.push(key)
     v.push(val)
@@ -53,9 +54,11 @@ class Heap {
     v[i] = val
   }
   pop() {
-    const k = this.k, v = this.v
+    const k = this.k,
+      v = this.v
     const top = v[0]
-    const lk = k.pop()!, lv = v.pop()!
+    const lk = k.pop()!,
+      lv = v.pop()!
     if (k.length) {
       let i = 0
       for (;;) {
@@ -83,7 +86,12 @@ class Heap {
  * nearOnly なら両端の近く(detour)で道がない線は図全体で探し直さず、戻り値に入れない(引き直すかを選ぶだけの呼び出しで、図全体を探す時間を省く)。
  * weight は行き先までの見積もりに掛ける数。1 より大きいと最短の道は保証されないが、探す升が大きく減る(extra の重い升が広い図で、配置の候補ごとに引き直すとき)
  */
-export function routeWires(rects: Rect[], wires: Wire[], area: Rect, opts: { stub: number; detour: number; gap?: number; lines?: Pt[][]; extra?: (x: number, y: number) => number; nearOnly?: boolean; weight?: number; clear?: number }): Map<string, Pt[]> {
+export function routeWires(
+  rects: Rect[],
+  wires: Wire[],
+  area: Rect,
+  opts: { stub: number; detour: number; gap?: number; lines?: Pt[][]; extra?: (x: number, y: number) => number; nearOnly?: boolean; weight?: number; clear?: number },
+): Map<string, Pt[]> {
   // 並んで走る線との間を空ける升の数。gap(px)を渡せばその間隔まで、なければ1升
   const spread = Math.max(1, Math.ceil((opts.gap ?? CELL) / CELL) - 1)
   const cols = Math.ceil(area.w / CELL)
@@ -113,7 +121,8 @@ export function routeWires(rects: Rect[], wires: Wire[], area: Rect, opts: { stu
     const room = side === 1 ? area.x + area.w - (r.x + r.w) : r.x - area.x
     const len = Math.min(opts.stub, room - CELL)
     const x = side === 1 ? r.x + r.w + len : r.x - len
-    const i = ci(x), j = cj(e.y)
+    const i = ci(x),
+      j = cj(e.y)
     if (i < 0 || i >= cols || j < 0 || j >= rows || blocked[j * cols + i]) return -1
     return j * cols + i
   }
@@ -122,7 +131,9 @@ export function routeWires(rects: Rect[], wires: Wire[], area: Rect, opts: { stu
    * 反対の辺に stub の長さが入るなら、狭い辺からは出さない
    */
   const ports = (e: End) => {
-    const all = sidesOf(e).map((s) => ({ s, c: portCell(e, s) })).filter((p) => p.c >= 0)
+    const all = sidesOf(e)
+      .map((s) => ({ s, c: portCell(e, s) }))
+      .filter((p) => p.c >= 0)
     const r = rects[e.rect]
     const full = all.filter((p) => (p.s === 1 ? area.x + area.w - (r.x + r.w) : r.x - area.x) >= opts.stub + CELL)
     return full.length ? full : all
@@ -135,7 +146,8 @@ export function routeWires(rects: Rect[], wires: Wire[], area: Rect, opts: { stu
       for (const side of sidesOf(e)) {
         const c = portCell(e, side)
         if (c < 0) continue
-        const j = Math.floor(c / cols), i0 = c % cols
+        const j = Math.floor(c / cols),
+          i0 = c % cols
         for (let i = i0; i >= 0 && i < cols && !blocked[j * cols + i]; i -= side) stubOwner[j * cols + i] = endIds.get(k)!
       }
     }
@@ -153,7 +165,8 @@ export function routeWires(rects: Rect[], wires: Wire[], area: Rect, opts: { stu
       const occ = horiz ? occH : occV
       const steps = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / (CELL / 2)))
       for (let s = 0; s <= steps; s++) {
-        const i = ci(a.x + ((b.x - a.x) * s) / steps), j = cj(a.y + ((b.y - a.y) * s) / steps)
+        const i = ci(a.x + ((b.x - a.x) * s) / steps),
+          j = cj(a.y + ((b.y - a.y) * s) / steps)
         if (i >= 0 && i < cols && j >= 0 && j < rows) occ[j * cols + i] = occ[j * cols + i] || g
       }
     }
@@ -172,10 +185,12 @@ export function routeWires(rects: Rect[], wires: Wire[], area: Rect, opts: { stu
     const goals = ports(w.to)
     if (!starts.length || !goals.length) return null
     const goalAt = new Map(goals.map((p) => [p.c, p.s]))
-    const gi = goals.map((p) => p.c % cols), gj = goals.map((p) => Math.floor(p.c / cols))
+    const gi = goals.map((p) => p.c % cols),
+      gj = goals.map((p) => Math.floor(p.c / cols))
     const weight = opts.weight ?? 1
     const h = (c: number) => {
-      const i = c % cols, j = (c - i) / cols
+      const i = c % cols,
+        j = (c - i) / cols
       let m = Infinity
       for (let k = 0; k < gi.length; k++) m = Math.min(m, Math.abs(i - gi[k]) + Math.abs(j - gj[k]))
       return m * weight
@@ -192,7 +207,8 @@ export function routeWires(rects: Rect[], wires: Wire[], area: Rect, opts: { stu
     let bestCost = Infinity
     while (heap.size) {
       const st = heap.pop()
-      const c = st >> 2, d = st & 3
+      const c = st >> 2,
+        d = st & 3
       const gc = gScore[st]
       if (gc + h(c) >= bestCost) break
       const gs = goalAt.get(c)
@@ -204,10 +220,12 @@ export function routeWires(rects: Rect[], wires: Wire[], area: Rect, opts: { stu
           best = st
         }
       }
-      const i = c % cols, j = Math.floor(c / cols)
+      const i = c % cols,
+        j = Math.floor(c / cols)
       for (let nd = 0; nd < 4; nd++) {
         if (nd === ((d + 2) & 3)) continue
-        const ni = i + DX[nd], nj = j + DY[nd]
+        const ni = i + DX[nd],
+          nj = j + DY[nd]
         if (ni < bound.i0 || ni > bound.i1 || nj < bound.j0 || nj > bound.j1) continue
         const nc = nj * cols + ni
         if (blocked[nc]) continue
@@ -219,8 +237,10 @@ export function routeWires(rects: Rect[], wires: Wire[], area: Rect, opts: { stu
         if (other[nc] && other[nc] !== g) cost += CROSS
         // 並んで走る線との間を空ける(横に走るなら上下の升、縦に走るなら左右の升を見る)
         for (let s = 1; s <= spread; s++) {
-          const a = horiz ? nj - s : ni - s, b = horiz ? nj + s : ni + s
-          const ca = horiz ? a * cols + ni : nj * cols + a, cb = horiz ? b * cols + ni : nj * cols + b
+          const a = horiz ? nj - s : ni - s,
+            b = horiz ? nj + s : ni + s
+          const ca = horiz ? a * cols + ni : nj * cols + a,
+            cb = horiz ? b * cols + ni : nj * cols + b
           const lim = horiz ? rows : cols
           if ((a >= 0 && same[ca] && same[ca] !== g) || (b < lim && same[cb] && same[cb] !== g)) {
             cost += NEAR
@@ -252,10 +272,13 @@ export function routeWires(rects: Rect[], wires: Wire[], area: Rect, opts: { stu
   for (const w of order) {
     if (!groups.has(w.group)) groups.set(w.group, groups.size + 1)
     const g = groups.get(w.group)!
-    const a = rects[w.from.rect], b = rects[w.to.rect]
+    const a = rects[w.from.rect],
+      b = rects[w.to.rect]
     const own = [endIds.get(endKey(w.from))!, endIds.get(endKey(w.to))!]
-    const x0 = Math.min(a.x, b.x) - opts.detour, x1 = Math.max(a.x + a.w, b.x + b.w) + opts.detour
-    const y0 = Math.min(a.y, b.y) - opts.detour, y1 = Math.max(a.y + a.h, b.y + b.h) + opts.detour
+    const x0 = Math.min(a.x, b.x) - opts.detour,
+      x1 = Math.max(a.x + a.w, b.x + b.w) + opts.detour
+    const y0 = Math.min(a.y, b.y) - opts.detour,
+      y1 = Math.max(a.y + a.h, b.y + b.h) + opts.detour
     const near = { i0: Math.max(0, ci(x0)), i1: Math.min(cols - 1, ci(x1)), j0: Math.max(0, cj(y0)), j1: Math.min(rows - 1, cj(y1)) }
     const all = { i0: 0, i1: cols - 1, j0: 0, j1: rows - 1 }
     const found = search(w, g, near, own) ?? (opts.nearOnly ? null : search(w, g, all, own))
@@ -265,7 +288,12 @@ export function routeWires(rects: Rect[], wires: Wire[], area: Rect, opts: { stu
       // 道がない(箱で囲まれている): 右の辺どうし(両端とも左の辺に決まっていれば左の辺どうし)をそのまま結ぶ
       const s: Side = w.from.side === -1 && w.to.side === -1 ? -1 : 1
       const x = s === 1 ? Math.min(area.x + area.w, Math.max(px(a, 1), px(b, 1)) + opts.stub) : Math.max(area.x, Math.min(px(a, -1), px(b, -1)) - opts.stub)
-      out.set(w.id, [{ x: px(a, s), y: w.from.y }, { x, y: w.from.y }, { x, y: w.to.y }, { x: px(b, s), y: w.to.y }])
+      out.set(w.id, [
+        { x: px(a, s), y: w.from.y },
+        { x, y: w.from.y },
+        { x, y: w.to.y },
+        { x: px(b, s), y: w.to.y },
+      ])
       continue
     }
     // 通った升を記録する(次の線が重ならないように)。箱から出るまっすぐな部分も含める
@@ -276,7 +304,10 @@ export function routeWires(rects: Rect[], wires: Wire[], area: Rect, opts: { stu
       occ[cs[k]] = occ[cs[k]] || g
       occ[cs[k - 1]] = occ[cs[k - 1]] || g
     }
-    for (const [s, c] of [[found.fromSide, cs[0]], [found.toSide, cs[cs.length - 1]]] as const) {
+    for (const [s, c] of [
+      [found.fromSide, cs[0]],
+      [found.toSide, cs[cs.length - 1]],
+    ] as const) {
       const j = Math.floor(c / cols)
       for (let i = c % cols; i >= 0 && i < cols && !blocked[j * cols + i]; i -= s) occH[j * cols + i] = occH[j * cols + i] || g
     }
@@ -288,10 +319,12 @@ export function routeWires(rects: Rect[], wires: Wire[], area: Rect, opts: { stu
         bends.push(p)
         continue
       }
-      const d1 = cs[k] - cs[k - 1], d2 = cs[k + 1] - cs[k]
+      const d1 = cs[k] - cs[k - 1],
+        d2 = cs[k + 1] - cs[k]
       if (d1 !== d2) bends.push(p)
     }
-    const sy = w.from.y, ty = w.to.y
+    const sy = w.from.y,
+      ty = w.to.y
     const pts = [{ x: px(a, found.fromSide), y: sy }, ...bends, { x: px(b, found.toSide), y: ty }]
     out.set(w.id, snap(pts))
   }
@@ -305,7 +338,8 @@ export function routeWires(rects: Rect[], wires: Wire[], area: Rect, opts: { stu
 function snap(pts: Pt[]): Pt[] {
   const p = pts.map((q) => ({ ...q }))
   const last = p.length - 1
-  const sy = p[0].y, ty = p[last].y
+  const sy = p[0].y,
+    ty = p[last].y
   let a = 1
   while (a < last && Math.abs(p[a].y - p[1].y) < 0.5) a++
   // p[1..a-1] が最初の横の部分
@@ -331,7 +365,9 @@ function clean(pts: Pt[]): Pt[] {
     out.push(q)
   }
   for (let k = out.length - 2; k > 0; k--) {
-    const a = out[k - 1], b = out[k], c = out[k + 1]
+    const a = out[k - 1],
+      b = out[k],
+      c = out[k + 1]
     if ((Math.abs(a.x - b.x) < 0.5 && Math.abs(b.x - c.x) < 0.5) || (Math.abs(a.y - b.y) < 0.5 && Math.abs(b.y - c.y) < 0.5)) out.splice(k, 1)
   }
   return out

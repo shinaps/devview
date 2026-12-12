@@ -13,7 +13,8 @@ export type DocImage = { src: string; w: number; h: number }
 const ONE_MAX = 3 * 1024 * 1024
 const TOTAL_MAX = 15 * 1024 * 1024
 const MB = (n: number) => `${(n / 1024 / 1024).toFixed(1)}MB`
-const SHRINK = "macOS なら sips -Z 1600 <画像> で長い辺を 1600px に縮められます。写真のような画像は sips -s format jpeg -s formatOptions 80 <画像> --out <名前>.jpg で JPEG にすると小さくなります"
+const SHRINK =
+  "macOS なら sips -Z 1600 <画像> で長い辺を 1600px に縮められます。写真のような画像は sips -s format jpeg -s formatOptions 80 <画像> --out <名前>.jpg で JPEG にすると小さくなります"
 
 /**
  * 文書の画像(文書の .md からの相対パス)を読み、data URI にして返す。HTML を1枚で完結させるため、外のファイルや URL は読ませない。
@@ -67,7 +68,7 @@ export function imageSize(b: Buffer): { w: number; h: number; scale: number } | 
   // PNG: IHDR の幅・高さと、pHYs の 1m あたりの画素数(72dpi が 2835、144dpi が 5669)
   if (b.length > 24 && b.readUInt32BE(0) === 0x89504e47) {
     let scale = 1
-    for (let p = 8; p + 8 <= b.length; ) {
+    for (let p = 8; p + 8 <= b.length;) {
       const len = b.readUInt32BE(p)
       const type = b.toString("latin1", p + 4, p + 8)
       if (type === "pHYs" && p + 17 <= b.length && b[p + 16] === 1) scale = dpiScale(b.readUInt32BE(p + 8) * 0.0254)
@@ -81,7 +82,7 @@ export function imageSize(b: Buffer): { w: number; h: number; scale: number } | 
   // JPEG: JFIF の解像度(単位が dpi のとき)と、SOF の幅・高さ
   if (b.length > 4 && b[0] === 0xff && b[1] === 0xd8) {
     let scale = 1
-    for (let p = 2; p + 9 < b.length; ) {
+    for (let p = 2; p + 9 < b.length;) {
       if (b[p] !== 0xff) return undefined
       const marker = b[p + 1]
       const len = b.readUInt16BE(p + 2)

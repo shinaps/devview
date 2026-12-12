@@ -89,7 +89,16 @@ export function Sankey({ f }: { f: S }) {
   const byCol = [...Array(cols).keys()].map((c) => [...items.values()].filter((it) => it.col === c).map((it) => it.id))
   // 量の比: 一番量の多い列が、決めた高さに入る比。列の節の数ぶんの間は先に引く
   const target = overlay === null ? Math.max(rem(14), Math.min(rem(24), W * 0.4)) : Math.max(rem(14), overlay - rem(5))
-  const k = Math.min(...byCol.map((ids) => (target - (ids.length - 1) * NODE_GAP) / Math.max(1e-9, ids.reduce((a, id) => a + items.get(id)!.value, 0))))
+  const k = Math.min(
+    ...byCol.map(
+      (ids) =>
+        (target - (ids.length - 1) * NODE_GAP) /
+        Math.max(
+          1e-9,
+          ids.reduce((a, id) => a + items.get(id)!.value, 0),
+        ),
+    ),
+  )
   const h = (id: string) => Math.max(1, items.get(id)!.value * k)
   // 枠の中の置き方: 棒の上端の位置(off)と、ラベルの上端(label)。出る帯は棒の上から積むので、下の空きにラベルが入らなければ棒の下へはみ出させる
   const frame = (id: string) => {

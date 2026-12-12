@@ -91,7 +91,12 @@ function round3(x: number): string {
 export function calcNumber(x: number): string {
   if (!Number.isFinite(x)) return "—"
   const a = Math.abs(x)
-  for (const [k, v] of [["兆", 1e12], ["億", 1e8], ["万", 1e4]] as const) if (a >= v) return `${round3(x / v)}${k}`
+  for (const [k, v] of [
+    ["兆", 1e12],
+    ["億", 1e8],
+    ["万", 1e4],
+  ] as const)
+    if (a >= v) return `${round3(x / v)}${k}`
   return round3(x)
 }
 
@@ -314,18 +319,27 @@ export function parseCalc(body: string[]): { calc: Calc; issues: FigureIssue[] }
     const right = cells[0].slice(eq + 1).trim()
     if (!name) return void issues.push({ line: k, error: true, message: "= の前に名前を書いてください" })
     if (STOP.test(name) || /^\d+(?:\.\d+)?(?:千|万|億|兆)?%?$/.test(name))
-      return void issues.push({ line: k, error: true, message: `名前「${name}」には空白・演算子(+ − × ÷ / ^)・括弧・, を使えず、数だけの名前にもできません(「WAU / DAU」なら「WAU倍率」のように)` })
+      return void issues.push({
+        line: k,
+        error: true,
+        message: `名前「${name}」には空白・演算子(+ − × ÷ / ^)・括弧・, を使えず、数だけの名前にもできません(「WAU / DAU」なら「WAU倍率」のように)`,
+      })
     if (lines.some((x) => x.name === name)) return void issues.push({ line: k, error: true, message: `「${name}」が2回あります。名前は1つの囲みの中で一意にしてください` })
     const parts = right.split("・").map((x) => x.trim())
     const vals = parts.map(parseValue)
     if (right && vals.every(Boolean)) {
       const units = new Set(vals.map((x) => x!.unit))
-      if (units.size > 1) return void issues.push({ line: k, error: true, message: `「${name}」の比べる値の単位がそろっていません(${[...units].map((u) => u || "単位なし").join("・")})` })
+      if (units.size > 1)
+        return void issues.push({ line: k, error: true, message: `「${name}」の比べる値の単位がそろっていません(${[...units].map((u) => u || "単位なし").join("・")})` })
       const unit = parseUnit(vals[0]!.unit === "%" ? "%" : vals[0]!.unit)
       const src = cells[1] && (CALC_SOURCES as readonly string[]).includes(cells[1]) ? (cells[1] as CalcSource) : undefined
       const note = (src ? cells.slice(2) : cells.slice(1)).filter(Boolean).join(" ")
       if (!unit.text) issues.push({ line: k, message: `前提「${name}」の値に単位がありません。数のあとに単位を書いてください(数だけの比なら「2倍」、件数なら「1件」のように)` })
-      if (!src) issues.push({ line: k, message: `前提「${name}」の出どころを、値の後ろの「|」のあとに ${CALC_SOURCES.join("・")} のどれかで書いてください(読み手がどの数を疑えばよいか分かるように)` })
+      if (!src)
+        issues.push({
+          line: k,
+          message: `前提「${name}」の出どころを、値の後ろの「|」のあとに ${CALC_SOURCES.join("・")} のどれかで書いてください(読み手がどの数を疑えばよいか分かるように)`,
+        })
       lines.push({ kind: "input", name, values: vals.map((x) => x!.v), texts: parts, unit, ...(src ? { source: src } : {}), note, line: k })
       return
     }
@@ -344,12 +358,17 @@ export function parseCalc(body: string[]): { calc: Calc; issues: FigureIssue[] }
   const byName = new Map(lines.map((x) => [x.name, x]))
   const axes = lines.filter((x): x is CalcInput => x.kind === "input" && x.values.length > 1)
   if (axes.length > 1)
-    issues.push({ line: axes[1].line, error: true, message: `値を「・」で並べて比べられる前提は1つの囲みに1つだけです(${axes.map((x) => x.name).join("・")})。組み合わせを比べるなら囲みを分けてください` })
+    issues.push({
+      line: axes[1].line,
+      error: true,
+      message: `値を「・」で並べて比べられる前提は1つの囲みに1つだけです(${axes.map((x) => x.name).join("・")})。組み合わせを比べるなら囲みを分けてください`,
+    })
 
   // 未定義の名前と、式の輪。計算できる順(order)は、輪にも未定義にもかからない式だけ
   const formulas = lines.filter((x): x is CalcFormula => x.kind === "formula")
   for (const f of formulas)
-    for (const n of exprNames(f.expr)) if (!byName.has(n)) issues.push({ line: f.line, error: true, message: `式「${f.name}」の「${n}」は、前提にも式にもありません(名前は = の前と同じ字で書きます)` })
+    for (const n of exprNames(f.expr))
+      if (!byName.has(n)) issues.push({ line: f.line, error: true, message: `式「${f.name}」の「${n}」は、前提にも式にもありません(名前は = の前と同じ字で書きます)` })
   const order: string[] = []
   const state = new Map<string, "doing" | "done" | "bad">()
   const visit = (name: string, path: string[]): boolean => {
@@ -383,12 +402,17 @@ export function parseCalc(body: string[]): { calc: Calc; issues: FigureIssue[] }
     bytes.set(name, f.unit.text ? f.unit.bytes : b)
     if (mismatch.length) issues.push({ line: f.line, message: `式「${name}」の${mismatch[0]}で、バイトの単位(KB・GB など)を持つ値と持たない値を混ぜています` })
     else if (f.unit.text && b !== f.unit.bytes)
-      issues.push({ line: f.line, message: `式「${name}」の単位「${f.unit.text}」と、式が計算する値が合いません(${b ? "式はバイトの量になります。単位を KB・GB などにしてください" : "式はバイトの量になりません。容量の単位をやめるか、容量の前提を掛けてください"})` })
+      issues.push({
+        line: f.line,
+        message: `式「${name}」の単位「${f.unit.text}」と、式が計算する値が合いません(${b ? "式はバイトの量になります。単位を KB・GB などにしてください" : "式はバイトの量になりません。容量の単位をやめるか、容量の前提を掛けてください"})`,
+      })
   }
 
   // 使われていない前提(書いたのに結論に効かない数は、読み手が動かしても何も変わらない)
   const used = new Set(formulas.flatMap((f) => exprNames(f.expr)))
-  for (const x of lines) if (x.kind === "input" && formulas.length && !used.has(x.name)) issues.push({ line: x.line, message: `前提「${x.name}」はどの式にも使われていません。結論に効かない前提は消してください` })
+  for (const x of lines)
+    if (x.kind === "input" && formulas.length && !used.has(x.name))
+      issues.push({ line: x.line, message: `前提「${x.name}」はどの式にも使われていません。結論に効かない前提は消してください` })
 
   const calc: Calc = { lines, order, ...(axes.length === 1 ? { axis: axes[0].name } : {}) }
   // 計算できない結果(0 で割るなど)
@@ -435,10 +459,18 @@ export const calcCases = (c: Calc) => (c.axis ? (c.lines.find((x) => x.name === 
 export function evalCalc(c: Calc, overrides: ReadonlyMap<string, readonly number[]> = new Map()): { values: Map<string, number[]> } {
   const n = calcCases(c)
   const values = new Map<string, number[]>()
-  for (const x of c.lines) if (x.kind === "input") values.set(x.name, [...Array(n).keys()].map((i) => (overrides.get(x.name) ?? x.values)[x.values.length > 1 ? i : 0]))
+  for (const x of c.lines)
+    if (x.kind === "input")
+      values.set(
+        x.name,
+        [...Array(n).keys()].map((i) => (overrides.get(x.name) ?? x.values)[x.values.length > 1 ? i : 0]),
+      )
   for (const name of c.order) {
     const f = c.lines.find((x) => x.name === name) as CalcFormula
-    values.set(name, [...Array(n).keys()].map((i) => evalNode(f.expr, new Map([...values].map(([k, v]) => [k, v[i]])))))
+    values.set(
+      name,
+      [...Array(n).keys()].map((i) => evalNode(f.expr, new Map([...values].map(([k, v]) => [k, v[i]])))),
+    )
   }
   return { values }
 }

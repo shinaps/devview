@@ -25,7 +25,23 @@ export function FigureTools({ label, part, onExpand, children }: { label: string
  * 差分の折り返しのような読み手の選んだ状態は、部品の包み(SharedScope)で文書の中の部品と分け合う(開くと引き継ぎ、閉じると文書へ戻る)。
  * part: 大きく見る画面の画像のボタンが写す、文書の中の部品(文書の中のボタンと同じ画像にするため)。図でないものは渡さず、画像のボタンを出さない
  */
-export function ExpandOverlay({ label, className, open, onOpenChange, intent = null, part, children }: { label: string; className?: string; open: boolean; onOpenChange: (open: boolean) => void; intent?: OpenIntent | null; part?: () => HTMLElement | null; children: ReactNode }) {
+export function ExpandOverlay({
+  label,
+  className,
+  open,
+  onOpenChange,
+  intent = null,
+  part,
+  children,
+}: {
+  label: string
+  className?: string
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  intent?: OpenIntent | null
+  part?: () => HTMLElement | null
+  children: ReactNode
+}) {
   return (
     <Dialog open={open} onOpenChange={(o) => onOpenChange(o)}>
       <DialogContent

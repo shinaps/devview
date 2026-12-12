@@ -57,7 +57,16 @@ type Data = Record<`data-${string}`, string | undefined>
  * quiet は、同じ動作を外側の要素(押すと開く縮図)が持つときに、Tab の止まりと読み上げから外す(マウスでは押せる)。
  * 印刷では出さない(紙の上では押せない)
  */
-export function ToolButton({ lead = "", tip, icon: Icon, notice, quiet, className, onClick, ...data }: { lead?: string; tip: string; icon: LucideIcon; notice?: string; quiet?: boolean; className?: string; onClick: () => void } & Data) {
+export function ToolButton({
+  lead = "",
+  tip,
+  icon: Icon,
+  notice,
+  quiet,
+  className,
+  onClick,
+  ...data
+}: { lead?: string; tip: string; icon: LucideIcon; notice?: string; quiet?: boolean; className?: string; onClick: () => void } & Data) {
   const [hover, setHover] = useState(false)
   // 押したら名前の札は閉じる(結果の札 notice は別に出す)。開いたダイアログの裏に札が開いたまま残ると、
   // 次に開いたダイアログ(⌘K など)の Esc が先にその札を閉じて、ダイアログが1回で閉じない
@@ -83,7 +92,18 @@ export function ToolButton({ lead = "", tip, icon: Icon, notice, quiet, classNam
       <TooltipTrigger
         delay={0}
         closeDelay={0}
-        render={<Button variant="outline" size="icon-sm" aria-label={`${lead}${tip}`} tabIndex={quiet ? -1 : undefined} aria-hidden={quiet || undefined} onClick={press} className={cn("bg-panel [&_svg]:size-3.5 print:hidden", className)} {...data} />}
+        render={
+          <Button
+            variant="outline"
+            size="icon-sm"
+            aria-label={`${lead}${tip}`}
+            tabIndex={quiet ? -1 : undefined}
+            aria-hidden={quiet || undefined}
+            onClick={press}
+            className={cn("bg-panel [&_svg]:size-3.5 print:hidden", className)}
+            {...data}
+          />
+        }
       >
         {notice ? <Check className="text-new" aria-hidden="true" /> : <Icon aria-hidden="true" />}
       </TooltipTrigger>
@@ -99,5 +119,13 @@ export function ToolButton({ lead = "", tip, icon: Icon, notice, quiet, classNam
  * tip は今の状態の文言(「折り返す」「折り返さない」)で、ツールチップと読み上げの名前に使う。名前が状態を言うので、aria-pressed は付けない(「折り返す、押されていない」のように名前と食い違って読まれる)
  */
 export function ToolToggle({ tip, pressed, icon, onClick, ...data }: { tip: string; pressed: boolean; icon: LucideIcon; onClick: () => void } & Data) {
-  return <ToolButton tip={tip} icon={icon} onClick={onClick} className={cn("size-6 border-transparent bg-transparent hover:border-transparent hover:bg-hover", pressed ? "bg-primary-soft text-primary" : "text-faint")} {...data} />
+  return (
+    <ToolButton
+      tip={tip}
+      icon={icon}
+      onClick={onClick}
+      className={cn("size-6 border-transparent bg-transparent hover:border-transparent hover:bg-hover", pressed ? "bg-primary-soft text-primary" : "text-faint")}
+      {...data}
+    />
+  )
 }

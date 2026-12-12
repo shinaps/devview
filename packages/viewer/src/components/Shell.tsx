@@ -26,10 +26,7 @@ export function TopBar({ onSearch }: { onSearch: () => void }) {
     // 印刷では出さない(紙の上では検索・保存・テーマを押せない)
     <header className="flex min-h-12 flex-none items-center gap-2 border-b border-line bg-panel px-3 max-md:sticky max-md:top-0 max-md:z-10 max-md:flex-wrap print:hidden">
       <div className="flex flex-none items-center gap-2.25 pr-2 pl-1 text-sm font-semibold tracking-[-0.01em]">
-        <span
-          className="grid size-5.5 flex-none place-items-center rounded-md bg-primary"
-          aria-hidden="true"
-        >
+        <span className="grid size-5.5 flex-none place-items-center rounded-md bg-primary" aria-hidden="true">
           <svg viewBox="0 0 16 16" className="size-3.5 fill-none stroke-primary-foreground stroke-[1.6] [stroke-linecap:round]">
             <rect x="2" y="3" width="5" height="4" rx="1.2" />
             <rect x="9" y="9" width="5" height="4" rx="1.2" />
@@ -60,7 +57,13 @@ export function TopBar({ onSearch }: { onSearch: () => void }) {
       )}
       <Breadcrumb />
       <div className="ml-auto flex flex-none items-center gap-1">
-        <Button variant="outline" size="sm" className="w-52 justify-start gap-2 font-normal text-faint hover:text-muted-foreground max-md:w-8 max-md:justify-center max-md:p-0" aria-label="検索" onClick={onSearch}>
+        <Button
+          variant="outline"
+          size="sm"
+          className="w-52 justify-start gap-2 font-normal text-faint hover:text-muted-foreground max-md:w-8 max-md:justify-center max-md:p-0"
+          aria-label="検索"
+          onClick={onSearch}
+        >
           <Search aria-hidden="true" />
           <span className="max-md:hidden">検索</span>
           <Kbd className="ml-auto max-md:hidden">{mac ? "⌘" : "Ctrl"} K</Kbd>
@@ -161,7 +164,11 @@ export function Toc({ visible, heads, onWidth }: { visible: boolean; heads: DocH
       // 見出しが画面の上の方(160px ほど)に来て次の節を読み始めていても、目次が前の節を指す
       const line = Math.max(120, height * 0.3)
       let i = hs.findLastIndex((y) => y <= line)
-      if (box.scrollTop + height >= box.scrollHeight - 2) i = Math.max(i, hs.findLastIndex((y) => y < height))
+      if (box.scrollTop + height >= box.scrollHeight - 2)
+        i = Math.max(
+          i,
+          hs.findLastIndex((y) => y < height),
+        )
       setActive(Math.max(i, 0))
     }
     const on = () => (frame ||= requestAnimationFrame(update))
@@ -290,7 +297,9 @@ export function Toc({ visible, heads, onWidth }: { visible: boolean; heads: DocH
           "flex items-baseline gap-2 rounded-md py-1 pr-2 pl-2 text-balance [word-break:auto-phrase] hover:text-ink aria-[current]:bg-soft aria-[current]:font-semibold aria-[current]:text-ink focus-visible:-outline-offset-2 [[data-measure]_&]:font-semibold [[data-measure]_&]:whitespace-nowrap",
           // 字の大きさは 1rem が下限(styles.css)なので、## を1段大きくし、### は下限の大きさにする。行の高さは大きさの指定の後に置く(大きさの指定が行の高さも決めるため)
           head ? "text-base leading-snug font-semibold text-ink" : cn("text-sm leading-snug text-muted-foreground", numbered ? "pl-9" : "pl-5"),
-          head && numbered && "[counter-increment:toc] before:w-5 before:flex-none before:text-right before:text-sm before:font-normal before:text-faint before:tabular-nums before:content-[counter(toc)]",
+          head &&
+            numbered &&
+            "[counter-increment:toc] before:w-5 before:flex-none before:text-right before:text-sm before:font-normal before:text-faint before:tabular-nums before:content-[counter(toc)]",
           head && numbered && here?.head === i && "before:font-semibold before:text-ink",
           // # で節を分け、## の下に ### がある文書では、### をもう1段下げる
           h.level - top > 1 && (numbered ? "pl-13" : "pl-9"),
@@ -397,7 +406,8 @@ export function SkipLinks() {
     }
     el.focus()
   }
-  const link = "sr-only rounded-md border border-line bg-panel text-sm font-medium text-primary focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-70 focus:px-3 focus:py-1.5"
+  const link =
+    "sr-only rounded-md border border-line bg-panel text-sm font-medium text-primary focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-70 focus:px-3 focus:py-1.5"
   return (
     // 目次の有無は、Tab で届いたときにも確かめ直す(幅を変えずに目次の見出しが変わることがある)
     <div onFocus={() => setToc(tocShown())}>
@@ -492,7 +502,11 @@ function ValidationButton({ side }: { side: "top" | "bottom" }) {
               onClick={() => x.id && go(x.id)}
               disabled={!x.id}
             >
-              {x.tone === "error" ? <CircleAlert aria-hidden="true" className="mt-0.75 flex-none text-err" /> : <TriangleAlert aria-hidden="true" className="mt-0.75 flex-none text-mod" />}
+              {x.tone === "error" ? (
+                <CircleAlert aria-hidden="true" className="mt-0.75 flex-none text-err" />
+              ) : (
+                <TriangleAlert aria-hidden="true" className="mt-0.75 flex-none text-mod" />
+              )}
               <span className="min-w-0">
                 {x.message} <code className="wrap-anywhere text-muted-foreground">{x.path}</code>
               </span>

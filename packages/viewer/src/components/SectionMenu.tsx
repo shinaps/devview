@@ -110,7 +110,14 @@ function SectionItem({ act, heading, onDone, onShow }: { act: Act; heading: HTML
     wrote.then(finish, () =>
       made.then(({ images }) => {
         onDone()
-        onShow(shownOf(images, images.length > 1 ? `長い節なので ${images.length} 枚に分けました。画像を右クリックして、1枚ずつコピーか保存をしてください。` : "ここではクリップボードに書き込めません。画像を右クリックして、コピーか保存を選んでください。"))
+        onShow(
+          shownOf(
+            images,
+            images.length > 1
+              ? `長い節なので ${images.length} 枚に分けました。画像を右クリックして、1枚ずつコピーか保存をしてください。`
+              : "ここではクリップボードに書き込めません。画像を右クリックして、コピーか保存を選んでください。",
+          ),
+        )
       }, fail),
     )
   }

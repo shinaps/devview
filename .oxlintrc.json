@@ -11,8 +11,20 @@
     "no-unused-vars": [
       "warn",
       {
-        "ignoreRestSiblings": true
+        "ignoreRestSiblings": true,
+        "varsIgnorePattern": "^_$"
       }
     ]
-  }
+  },
+  "overrides": [
+    {
+      "files": [
+        "packages/schema/src/index.ts",
+        "scripts/smoke.ts"
+      ],
+      "rules": {
+        "unicorn/no-thenable": "off"
+      }
+    }
+  ]
 }

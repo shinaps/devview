@@ -1,11 +1,32 @@
 import { execFileSync } from "node:child_process"
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http"
 import type { AddressInfo } from "node:net"
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, readdirSync, realpathSync, statSync, watch, writeFileSync, type FSWatcher } from "node:fs"
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, readdirSync, realpathSync, statSync, watch, type FSWatcher } from "node:fs"
 import { basename, dirname, extname, join, relative, resolve, sep } from "node:path"
 import { homedir, tmpdir } from "node:os"
 import { fileURLToPath } from "node:url"
-import { allBlocks, diffSides, docPages, docBodyProse, docImages, docProse, fencePath, IMAGE_TYPES, MAX_DOC_CHARS, PAGE_ID, pageFile, pageOrder, parseDoc, parseInlineSpec, specBlocks, specCodes, splitTitle, validate, type Spec, type Validation } from "@shinaps/devview-schema"
+import {
+  allBlocks,
+  diffSides,
+  docPages,
+  docBodyProse,
+  docImages,
+  docProse,
+  fencePath,
+  IMAGE_TYPES,
+  MAX_DOC_CHARS,
+  PAGE_ID,
+  pageFile,
+  pageOrder,
+  parseDoc,
+  parseInlineSpec,
+  specBlocks,
+  specCodes,
+  splitTitle,
+  validate,
+  type Spec,
+  type Validation,
+} from "@shinaps/devview-schema"
 import { grammarsFor, langsFor } from "./highlight.js"
 import { downloadIcons, iconCache, iconsFor, specComponents } from "./icons.js"
 import { formatOf, image, isFormat, isOrient, listLines, REPO, writeOut, type ImageFormat, type ImageOpts, type Listed, type Written } from "./image.js"
@@ -32,7 +53,10 @@ function viewerIsStale(): boolean {
   if (!existsSync(built)) return false
   const since = statSync(built).mtimeMs
   const newer = (dir: string): boolean =>
-    existsSync(dir) && readdirSync(dir, { withFileTypes: true }).some((e) => (e.isDirectory() ? newer(join(dir, e.name)) : (statSync(join(dir, e.name), { throwIfNoEntry: false })?.mtimeMs ?? 0) > since))
+    existsSync(dir) &&
+    readdirSync(dir, { withFileTypes: true }).some((e) =>
+      e.isDirectory() ? newer(join(dir, e.name)) : (statSync(join(dir, e.name), { throwIfNoEntry: false })?.mtimeMs ?? 0) > since,
+    )
   return [resolve(here, "../../viewer/src"), resolve(here, "../../schema/src")].some(newer)
 }
 const STALE = `ビューアのソースがビルドより新しくなっています。pnpm --dir ${REPO} build で作り直してください。`
@@ -113,7 +137,12 @@ function load(given: string): Loaded {
   try {
     return read(file)
   } catch (e) {
-    return { file, ok: false, errors: [{ path: "", message: `${file} を読めません(${(e as Error).message.split("\n")[0]})。ファイルがあり、読める権限があるか確かめてください` }], warnings: [] }
+    return {
+      file,
+      ok: false,
+      errors: [{ path: "", message: `${file} を読めません(${(e as Error).message.split("\n")[0]})。ファイルがあり、読める権限があるか確かめてください` }],
+      warnings: [],
+    }
   }
 }
 
@@ -161,7 +190,11 @@ function read(file: string): Loaded {
     inlineIcons(v.spec, v.warnings)
     v.ok &&= v.errors.length === before
   }
-  if (hidden) v.warnings.push({ path: "feature.title", message: `題名はデータの feature.title「${hidden.data}」になり、文書の最初の「# ${hidden.md}」は出ません。文書の題を出すなら feature.title を消し、データの題でよいなら文書の「# 」の行を消してください` })
+  if (hidden)
+    v.warnings.push({
+      path: "feature.title",
+      message: `題名はデータの feature.title「${hidden.data}」になり、文書の最初の「# ${hidden.md}」は出ません。文書の題を出すなら feature.title を消し、データの題でよいなら文書の「# 」の行を消してください`,
+    })
   if (inJson) v.warnings.push({ path: "doc", message: `文書は JSON ではなく ${basename(docFile(file))} に書いてください(JSON の doc は使いません)` })
   return withImages({ file, ...v }, docFile(file))
 }
@@ -272,7 +305,10 @@ async function withCode(file: string, spec: Spec) {
 function ignoreSpecs(files: string[]) {
   const dirs = [...new Set(files.map((f) => dirname(resolve(f))).filter((d) => basename(d) === ".devview"))]
   for (const d of dirs) {
-    const git = (...a: string[]) => execFileSync("git", ["-C", d, ...a], { stdio: ["ignore", "pipe", "ignore"] }).toString().trim()
+    const git = (...a: string[]) =>
+      execFileSync("git", ["-C", d, ...a], { stdio: ["ignore", "pipe", "ignore"] })
+        .toString()
+        .trim()
     try {
       if (git("rev-parse", "--is-inside-work-tree") !== "true") continue
     } catch {
@@ -284,7 +320,9 @@ function ignoreSpecs(files: string[]) {
     } catch (e) {
       // 1 は無視されていない。それ以外(128 など)は確かめられなかったので、ignore を書き換えずに知らせる
       if ((e as { status?: number }).status !== 1) {
-        console.warn(`${c.yellow}注意${c.reset} ${d} が git に無視されているか確かめられませんでした。.devview/ を git に入れないよう、git check-ignore ${join(d, "x.json")} で確かめてください`)
+        console.warn(
+          `${c.yellow}注意${c.reset} ${d} が git に無視されているか確かめられませんでした。.devview/ を git に入れないよう、git check-ignore ${join(d, "x.json")} で確かめてください`,
+        )
         continue
       }
     }
@@ -301,7 +339,9 @@ function ignoreSpecs(files: string[]) {
       appendFileSync(f, "\n.devview/\n")
       console.log(`${c.dim}.devview/ を git のグローバルの ignore(${f})に足しました${c.reset}`)
     } catch (e) {
-      console.warn(`${c.yellow}注意${c.reset} .devview/ を git のグローバルの ignore(${f})に足せませんでした(${(e as Error).message})。文書を git に入れないよう、${f} に .devview/ の行を足してください`)
+      console.warn(
+        `${c.yellow}注意${c.reset} .devview/ を git のグローバルの ignore(${f})に足せませんでした(${(e as Error).message})。文書を git に入れないよう、${f} に .devview/ の行を足してください`,
+      )
     }
   }
 }
@@ -331,7 +371,9 @@ function check(targets: string[]): number {
     // 文書(.md)も一緒に確かめたことがわかるように、組になった文書の名前も出す
     const md = f.endsWith(".json") && existsSync(f.replace(/\.json$/, ".md")) ? ` + ${basename(f.replace(/\.json$/, ".md"))}` : ""
     // ページも一緒に確かめたことがわかるように、ページのファイルの名前も出す
-    const pages = pageFiles(f).map((p) => ` + ${basename(p.file)}`).join("")
+    const pages = pageFiles(f)
+      .map((p) => ` + ${basename(p.file)}`)
+      .join("")
     const name = basename(f) + md + pages
     // 字数は成功の行にも2つ出す。地の文(表・チェックリスト・注記・コードを除く)は書き手が型の目安と比べる数、全体は上限 2500 の注意と同じ数え方。
     // 2500 は目標と読まれないよう「上限」と出し、全体の後ろに置く(地の文と並べて上限が地の文に掛かると読まれないように)
@@ -347,7 +389,14 @@ function check(targets: string[]): number {
 }
 
 /* ---------- serve ---------- */
-const MIME: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".json": "application/json", ".woff2": "font/woff2" }
+const MIME: Record<string, string> = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".svg": "image/svg+xml",
+  ".json": "application/json",
+  ".woff2": "font/woff2",
+}
 
 /**
  * 文書のファイルが読む画像とアイコンのファイル(絶対パス)。画像やアイコンを保存・削除したとき、読み直す文書を選ぶのに使う。
@@ -357,7 +406,8 @@ function assetsOf(f: string): Set<string> {
   const out = new Set<string>()
   try {
     const md = docFile(f)
-    for (const page of [md, ...pageFiles(f).map((p) => p.file)]) if (existsSync(page)) for (const x of docImages(parseDoc(readFileSync(page, "utf8")))) out.add(resolve(dirname(page), x.path))
+    for (const page of [md, ...pageFiles(f).map((p) => p.file)])
+      if (existsSync(page)) for (const x of docImages(parseDoc(readFileSync(page, "utf8")))) out.add(resolve(dirname(page), x.path))
     if (f.endsWith(".json")) {
       const raw = JSON.parse(readFileSync(f, "utf8"))
       const comps = [...(raw?.components ?? []), ...(raw?.views ?? []).flatMap((v: { components?: unknown[] }) => v?.components ?? [])]
@@ -635,8 +685,13 @@ function leaks(html: string, template: string): string[] {
   }
   const file = texts.map((t) => ({ t: t.raw, m: /file:\/\//i.exec(t.raw) })).find((x) => x.m)
   if (file) out.push(`file:// が入っています(…${near(file.t, file.m!.index, 7)}…)。手元のファイルは渡した先で開けません。文書(と貼った画像・アイコン)から消してください`)
-  const load = /<(?:script|link|img|iframe)\b[^>]*\b(?:src|href)\s*=\s*["']?(?:https?:)?\/\/|url\(\s*["']?(?:https?:)?\/\/|@import\s+["']?(?:url\()?\s*["']?(?:https?:)?\/\//.exec(template)
-  if (load) out.push(`ビューアが外から読み込む URL を含んでいます(…${template.slice(Math.max(0, load.index - 30), load.index + load[0].length + 30)}…)。HTML は1枚で完結させ、外のものを読み込みません。ビューアのビルドを確かめてください`)
+  const load = /<(?:script|link|img|iframe)\b[^>]*\b(?:src|href)\s*=\s*["']?(?:https?:)?\/\/|url\(\s*["']?(?:https?:)?\/\/|@import\s+["']?(?:url\()?\s*["']?(?:https?:)?\/\//.exec(
+    template,
+  )
+  if (load)
+    out.push(
+      `ビューアが外から読み込む URL を含んでいます(…${template.slice(Math.max(0, load.index - 30), load.index + load[0].length + 30)}…)。HTML は1枚で完結させ、外のものを読み込みません。ビューアのビルドを確かめてください`,
+    )
   return out
 }
 
@@ -655,13 +710,18 @@ async function buildHtml(vs: Loaded[], names: string[]): Promise<{ html: string 
   if (!existsSync(tpl)) return { problems: [NOT_BUILT] }
   // 文法は全文書で共有するので1回だけ入れ、文書ごとにはパスと言語の対応だけを持たせる
   const entries = vs.map((v) => ({ spec: v.spec!, ...specFile(v.file), langs: langsFor(codePaths(v.spec!)), images: v.images ?? {} }))
-  const grammars = await grammarsFor(entries.flatMap((e) => Object.values(e.langs)), entries.flatMap((e) => codeTexts(e.spec, e.langs)))
+  const grammars = await grammarsFor(
+    entries.flatMap((e) => Object.values(e.langs)),
+    entries.flatMap((e) => codeTexts(e.spec, e.langs)),
+  )
   // U+FFFD は文法の文字範囲などに正しく含まれるが、そのまま書くと壊れた UTF-8 と見分けられず、アーティファクトのアップロードが拒否する。
   // JSON のエスケープにすると読み込み後の値は同じになる
   // クラウドの公式アイコンも文法と同じく全文書で1回だけ入れる。文書で使ったものだけ
   // 外へのリンクのサイトのアイコンも全文書で1回だけ。開いた人の画面は外へ取りに行かないので、書き出す時に取って埋め込む
   const linkIcons = await linkIconsFor(entries.map((e) => e.spec))
-  const data = JSON.stringify({ specs: entries, grammars, icons: iconsFor(entries.map((e) => e.spec)), linkIcons }).replace(/</g, "\\u003c").replace(/\uFFFD/g, "\\ufffd")
+  const data = JSON.stringify({ specs: entries, grammars, icons: iconsFor(entries.map((e) => e.spec)), linkIcons })
+    .replace(/</g, "\\u003c")
+    .replace(/\uFFFD/g, "\\ufffd")
   // 置き換えは関数で渡す。埋め込むコードに含まれる $& などを置換パターンとして読ませない
   const template = readFileSync(tpl, "utf8")
   const html = template.replace(/<script type="application\/json" id="spec">[\s\S]*?<\/script>/, () => `<script type="application/json" id="spec">${data}</script>`)
@@ -718,7 +778,9 @@ async function images(file: string, o: Omit<ImageOpts, "log" | "warn" | "wrote" 
     const pages = spec.pages?.length ? pageOrder(spec).order : [""]
     const target = o.page && o.section === undefined ? (o.target ?? pageOf(file)) : o.target
     if (o.page && o.section === undefined && !pages.includes(target ?? "")) {
-      warn(`ページ「${target}」がありません。--page の後ろには、ページの名前(${pageFile(spec.feature.id, "<page>")} の <page>)を書いてください。この文書のページ: ${pages.map((p) => p || "(最初のページ。名前なし)").join("・")}`)
+      warn(
+        `ページ「${target}」がありません。--page の後ろには、ページの名前(${pageFile(spec.feature.id, "<page>")} の <page>)を書いてください。この文書のページ: ${pages.map((p) => p || "(最初のページ。名前なし)").join("・")}`,
+      )
       return 1
     }
     const pageTitles = Object.fromEntries(docPages(spec).map((p) => [p.id, p.title]))
@@ -893,7 +955,12 @@ switch (cmd) {
   }
   case "outline": {
     const json = args.includes("--json")
-    process.exit(outlineCmd(args.find((a) => a !== "--json"), json))
+    process.exit(
+      outlineCmd(
+        args.find((a) => a !== "--json"),
+        json,
+      ),
+    )
   }
   case "icons":
     process.exit(await downloadIcons((flag("--accept", "azure") ?? "").split(",").filter(Boolean), console.log, (s) => console.warn(`${c.yellow}${s}${c.reset}`)))

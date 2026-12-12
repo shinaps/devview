@@ -1,7 +1,68 @@
-import { diffSides, lineInDiff, PROVIDERS, specCodes, STATUS_LABEL, type ChangeKind, type CodeRef, type ComponentKind, type ComponentStatus, type Provider, type ReviewStatusKind } from "@shinaps/devview-schema"
+import {
+  diffSides,
+  lineInDiff,
+  PROVIDERS,
+  specCodes,
+  STATUS_LABEL,
+  type ChangeKind,
+  type CodeRef,
+  type ComponentKind,
+  type ComponentStatus,
+  type Provider,
+  type ReviewStatusKind,
+} from "@shinaps/devview-schema"
 import { cva, type VariantProps } from "class-variance-authority"
-import { Activity, AppWindow, Archive, ChevronLeft, ChevronRight, ArrowDownToLine, ArrowUpFromLine, Bot, Box, ChartColumnBig, CircleAlert, CircleCheck, CircleMinus, Cpu, Database, DatabaseZap, FileJson, Globe, IdCard, KeyRound, Layers, ListOrdered, LockKeyhole, Monitor, OctagonX, RadioTower, Sparkles, Split, SquareDashed, SquareTerminal, TriangleAlert, type LucideIcon, Waves, Workflow, WrapText } from "lucide-react"
-import { Fragment, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps, type CSSProperties, type ReactElement, type ReactNode } from "react"
+import {
+  Activity,
+  AppWindow,
+  Archive,
+  ChevronLeft,
+  ChevronRight,
+  ArrowDownToLine,
+  ArrowUpFromLine,
+  Bot,
+  Box,
+  ChartColumnBig,
+  CircleAlert,
+  CircleCheck,
+  CircleMinus,
+  Cpu,
+  Database,
+  DatabaseZap,
+  FileJson,
+  Globe,
+  IdCard,
+  KeyRound,
+  Layers,
+  ListOrdered,
+  LockKeyhole,
+  Monitor,
+  OctagonX,
+  RadioTower,
+  Sparkles,
+  Split,
+  SquareDashed,
+  SquareTerminal,
+  TriangleAlert,
+  type LucideIcon,
+  Waves,
+  Workflow,
+  WrapText,
+} from "lucide-react"
+import {
+  Fragment,
+  useCallback,
+  useContext,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ComponentProps,
+  type CSSProperties,
+  type ReactElement,
+  type ReactNode,
+} from "react"
 import { createPortal, flushSync } from "react-dom"
 import { isInkIcon } from "../lib/cloudIcons"
 import { storage } from "../lib/storage"
@@ -76,7 +137,13 @@ export function ImageFrame({ alt, onOpen, className, style, children }: { alt: s
       </div>
     )
   return (
-    <button type="button" onClick={onOpen} aria-label={`${imageTitle(alt)}を大きく見る`} className={cn(frame, "cursor-zoom-in focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring")} style={style}>
+    <button
+      type="button"
+      onClick={onOpen}
+      aria-label={`${imageTitle(alt)}を大きく見る`}
+      className={cn(frame, "cursor-zoom-in focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring")}
+      style={style}
+    >
       {children}
     </button>
   )
@@ -108,7 +175,11 @@ type Tone = "error" | "warn"
 const TONE_TEXT: Record<Tone, string> = { error: "text-err", warn: "text-mod" }
 
 export function RowId({ tone, className, children, ...props }: { tone?: Tone; className?: string; children: ReactNode; "data-item-id"?: boolean }) {
-  return <span {...props} className={cn("inline-flex h-5.5 items-center font-mono text-xs text-muted-foreground", tone && TONE_TEXT[tone], className)}>{children}</span>
+  return (
+    <span {...props} className={cn("inline-flex h-5.5 items-center font-mono text-xs text-muted-foreground", tone && TONE_TEXT[tone], className)}>
+      {children}
+    </span>
+  )
 }
 
 /**
@@ -269,8 +340,13 @@ export function FieldTree<T extends Nested>({ items, row, lead }: { items: T[]; 
       const name = (
         // 字下げは余白で付ける(空の要素を置くと、行の文字のベースラインがずれる)。子の行は親の名前の下から始まる印を付ける
         <span className="inline-flex min-w-0 items-center" style={{ paddingLeft: depth * INDENT }}>
-          {depth > 0 && <span aria-hidden="true" className="mr-1.5 text-faint">└</span>}
-          {lead?.(f)}<FieldName>{f.name}</FieldName>
+          {depth > 0 && (
+            <span aria-hidden="true" className="mr-1.5 text-faint">
+              └
+            </span>
+          )}
+          {lead?.(f)}
+          <FieldName>{f.name}</FieldName>
         </span>
       )
       out.push(<Fragment key={path}>{row(f, name, path)}</Fragment>)
@@ -475,7 +551,11 @@ export function ReviewMark({ status, label, className }: { status: ReviewStatusK
   const m = REVIEW_META[status]
   const Icon = m.icon
   return (
-    <span data-review={status} className={cn("inline-flex flex-none items-center gap-1 text-xs font-medium whitespace-nowrap", m.className, className)} title={label ? undefined : m.label}>
+    <span
+      data-review={status}
+      className={cn("inline-flex flex-none items-center gap-1 text-xs font-medium whitespace-nowrap", m.className, className)}
+      title={label ? undefined : m.label}
+    >
       <Icon strokeWidth={2} aria-hidden={label ? "true" : undefined} aria-label={label ? undefined : m.label} />
       {label && m.label}
     </span>
@@ -525,7 +605,7 @@ function wordChange(a: string, b: string): { a?: [number, number][]; b?: [number
   for (let i = x.length - 1; i >= 0; i--) for (let j = y.length - 1; j >= 0; j--) L[i][j] = x[i] === y[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1])
   const keepX = new Array<boolean>(x.length).fill(false)
   const keepY = new Array<boolean>(y.length).fill(false)
-  for (let i = 0, j = 0; i < x.length && j < y.length; )
+  for (let i = 0, j = 0; i < x.length && j < y.length;)
     if (x[i] === y[j]) {
       keepX[i++] = true
       keepY[j++] = true
@@ -634,14 +714,22 @@ export const HAS_TIP = "underline decoration-dotted decoration-faint decoration-
 /** 差分の行の地。`~` は両側にある変更の行(ER図の列・クラス図の属性)で、削除・追加と見分けられるよう橙にする */
 export const DIFF_BG = { "-": "bg-err/10", "+": "bg-new/10", "~": "bg-mod/10", " ": "" }
 /** 留めた行番号の地。下のコードが透けないよう、地の色に差分の色を重ねた不透明な色にする */
-const DIFF_GUTTER = { "-": "bg-[color-mix(in_srgb,var(--color-err)_10%,var(--color-panel))]", "+": "bg-[color-mix(in_srgb,var(--color-new)_10%,var(--color-panel))]", " ": "bg-panel" }
+const DIFF_GUTTER = {
+  "-": "bg-[color-mix(in_srgb,var(--color-err)_10%,var(--color-panel))]",
+  "+": "bg-[color-mix(in_srgb,var(--color-new)_10%,var(--color-panel))]",
+  " ": "bg-panel",
+}
 export const DIFF_NUM = { "-": "text-err", "+": "text-new", "~": "text-mod", " ": "text-faint" }
 /**
  * 見出しの行番号が指す行の、行番号と行の見た目。行番号を太くし、地で示す(主の色はリンクと押せる物だけに使う。左に色の縦線を引くと、生成 AI の UI に典型的な片側の縁取りになる)。
  * 足した行・消した行は、行の地と行番号の色を区分のまま残し、行番号の地だけを区分の色の濃い版にする(灰の地で上書きすると、指している行が足した行か消した行か読めなくなる)。
  * 元からある行は区分の色がないので灰の地
  */
-const DIFF_HERE_GUTTER = { "-": "bg-[color-mix(in_srgb,var(--color-err)_24%,var(--color-panel))]", "+": "bg-[color-mix(in_srgb,var(--color-new)_24%,var(--color-panel))]", " ": "bg-hover text-ink" }
+const DIFF_HERE_GUTTER = {
+  "-": "bg-[color-mix(in_srgb,var(--color-err)_24%,var(--color-panel))]",
+  "+": "bg-[color-mix(in_srgb,var(--color-new)_24%,var(--color-panel))]",
+  " ": "bg-hover text-ink",
+}
 /** 行番号の色と地。指す行かどうかで地を選び分ける(同じ要素に2つの地を並べて上書きさせない) */
 const gutterClass = (kind: DiffCell["kind"], here: boolean) => cn(DIFF_NUM[kind], here ? cn("font-bold", DIFF_HERE_GUTTER[kind]) : kind === " " ? "bg-panel" : DIFF_GUTTER[kind])
 const hereLine = (kind: DiffCell["kind"]) => kind === " " && "bg-hover"
@@ -683,7 +771,12 @@ function DiffPane({ rows, side, numW, divided, at }: { rows: DiffLine[]; side: "
                 <span aria-hidden="true" className={cn("sticky left-0 z-[1] pr-2 pl-3 text-right tabular-nums select-none", gutterClass(cell.kind, here))}>
                   {cell.n ?? (cell.kind === " " ? "" : cell.kind)}
                 </span>
-                <span data-line={cell.kind} data-n={cell.n} data-at-line={here ? "" : undefined} className={cn("pr-3 whitespace-pre", DIFF_BG[cell.kind], here && hereLine(cell.kind))}>
+                <span
+                  data-line={cell.kind}
+                  data-n={cell.n}
+                  data-at-line={here ? "" : undefined}
+                  className={cn("pr-3 whitespace-pre", DIFF_BG[cell.kind], here && hereLine(cell.kind))}
+                >
                   <CodeLine tokens={cell.tokens} word={cell.word} kind={cell.kind} />
                 </span>
               </Fragment>
@@ -798,10 +891,21 @@ function DiffWrapped({ rows, numW, at }: { rows: DiffLine[]; numW: string; at?: 
               <span aria-hidden="true" data-diff-side={side} className={cn("pr-2 pl-3 text-right tabular-nums select-none", gutterClass(cell.kind, here), edge)}>
                 {cell.n ?? (cell.kind === " " ? "" : cell.kind)}
               </span>
-              <span data-line={cell.kind} data-n={cell.n} data-diff-side={side} data-at-line={here ? "" : undefined} className={cn("min-w-0 pr-3", DIFF_BG[cell.kind], here && hereLine(cell.kind))}>
+              <span
+                data-line={cell.kind}
+                data-n={cell.n}
+                data-diff-side={side}
+                data-at-line={here ? "" : undefined}
+                className={cn("min-w-0 pr-3", DIFF_BG[cell.kind], here && hereLine(cell.kind))}
+              >
                 {/* 印は、この行の字の高さの中(段の高さではなく)に置く。反対側の行だけが折り返して段が伸びたときに、折り返していない側に印を出さない */}
                 <span className="relative block" style={{ paddingLeft: `${indent + WRAP_INDENT}ch`, textIndent: `-${WRAP_INDENT}ch` }}>
-                  <span aria-hidden="true" data-diff-cont className={cn("absolute top-[1lh] bottom-0 -left-3 w-3 bg-current opacity-50", DIFF_NUM[cell.kind])} style={{ maskImage: CONT_MARK, maskRepeat: "repeat-y", maskSize: "0.75rem 1lh" }} />
+                  <span
+                    aria-hidden="true"
+                    data-diff-cont
+                    className={cn("absolute top-[1lh] bottom-0 -left-3 w-3 bg-current opacity-50", DIFF_NUM[cell.kind])}
+                    style={{ maskImage: CONT_MARK, maskRepeat: "repeat-y", maskSize: "0.75rem 1lh" }}
+                  />
                   <CodeLine tokens={cell.tokens} word={cell.word} kind={cell.kind} wrap skip={lead.chars} />
                 </span>
               </span>
@@ -833,7 +937,7 @@ function CodeLine({ tokens = [], word = [], kind = " ", wrap, skip = 0 }: { toke
     at += t.content.length
   }
   // 頭の skip 字(字下げ)は描かない(呼ぶ側が字下げを余白で付ける)
-  for (let n = skip; n > 0 && pieces.length; ) {
+  for (let n = skip; n > 0 && pieces.length;) {
     const cut = Math.min(n, pieces[0].text.length)
     pieces[0] = { ...pieces[0], text: pieces[0].text.slice(cut) }
     n -= cut
@@ -917,7 +1021,8 @@ function CodeSpot({ c, className }: { c: CodeRef; className?: string }) {
     const fig = diffFor(c, codes)?.fig
     if (!fig) return
     // 指した行は変更後の側を先に探す(差分の見出しの行番号と同じ決め方)。折り返さない表示は片側の枠、折り返す表示は行の印で側を持つ
-    const row = (side: "left" | "right") => fig.querySelector<HTMLElement>(`[data-diff-pane="${side}"] [data-n="${c.line}"], [data-diff-side="${side}"][data-line][data-n="${c.line}"]`)
+    const row = (side: "left" | "right") =>
+      fig.querySelector<HTMLElement>(`[data-diff-pane="${side}"] [data-n="${c.line}"], [data-diff-side="${side}"][data-line][data-n="${c.line}"]`)
     const line = row("right") ?? row("left")
     // 差分の頭(パス)が見える所へ送り、光らせるのは行(差分ごと光らせると、長い差分のどこを指したか分からない)
     arrive(fig, () => mark(line ?? fig))
@@ -1017,7 +1122,10 @@ function SplitDiff({ code, bare, peek }: { code: CodeRef; bare?: boolean; peek?:
   const tooWide = useMemo(() => {
     if (!staged) return false
     const size = rem(0.75)
-    const longest = Math.max(0, ...rows.flatMap((r) => ("gap" in r ? [] : [r.left, r.right].map((c) => (c ? textWidth(lineText(c.tokens).replace(/\t/g, "    "), size, 400, true) : 0)))))
+    const longest = Math.max(
+      0,
+      ...rows.flatMap((r) => ("gap" in r ? [] : [r.left, r.right].map((c) => (c ? textWidth(lineText(c.tokens).replace(/\t/g, "    "), size, 400, true) : 0)))),
+    )
     // 片側 = 行番号の列(桁 + 左右の余白 1.25rem)+ 行 + 行の右の余白(pr-3)。左右と、境目と枠の線
     const side = digits * textWidth("0", size, 400, true) + rem(1.25) + longest + rem(0.75)
     return 2 * side + 3 > wideCap()
@@ -1040,9 +1148,11 @@ function SplitDiff({ code, bare, peek }: { code: CodeRef; bare?: boolean; peek?:
           </span>
         )}
         {/* 押した状態(折り返す)は、地の色とアイコンの濃さで示す。何のボタンか・今どちらかはツールチップと読み上げの名前で分かる */}
-        {!peek && <span className="ml-auto">
-          <ToolToggle tip={wrap ? "折り返す" : "折り返さない"} pressed={wrap} icon={WrapText} onClick={toggleWrap} data-diff-wrap="" />
-        </span>}
+        {!peek && (
+          <span className="ml-auto">
+            <ToolToggle tip={wrap ? "折り返す" : "折り返さない"} pressed={wrap} icon={WrapText} onClick={toggleWrap} data-diff-wrap="" />
+          </span>
+        )}
       </figcaption>
       <pre data-split-diff={peek ? undefined : true} className="font-mono text-xs leading-5 [font-variant-ligatures:none] [tab-size:4]">
         {hunks.map((h, i) => (
@@ -1118,7 +1228,29 @@ export function KindIcon({ kind, icon, size, className }: { kind: ComponentKind;
  * dock: 図の中に置けないときの置き場所(図の枠の下の要素)。shown: そこに出したときに見せるか(指を置いた間だけ出す説明は、図の中では CSS で出し入れするので、外では呼び出し側が決める)。
  * idle: 置き場所を求めない(指を置いていないコンポーネントの説明。全部のコンポーネントの説明が、図を動かすたびに置き場所を求め直すと重い)
  */
-export function Bubble({ target, avoid = {}, zoom, live, tone = "scene", interactive, dock, shown = true, idle, children }: { target: Rect; avoid?: Obstacles; zoom: number; live?: boolean; tone?: "scene" | "plain"; interactive?: boolean; dock?: HTMLElement | null; shown?: boolean; idle?: boolean; children: ReactNode }) {
+export function Bubble({
+  target,
+  avoid = {},
+  zoom,
+  live,
+  tone = "scene",
+  interactive,
+  dock,
+  shown = true,
+  idle,
+  children,
+}: {
+  target: Rect
+  avoid?: Obstacles
+  zoom: number
+  live?: boolean
+  tone?: "scene" | "plain"
+  interactive?: boolean
+  dock?: HTMLElement | null
+  shown?: boolean
+  idle?: boolean
+  children: ReactNode
+}) {
   const box = useRef<HTMLDivElement>(null)
   const [size, setSize] = useState<{ w: number; h: number } | null>(null)
   // 前の置き方。場面が変わっても同じ置き方で済むなら変えない
@@ -1154,12 +1286,23 @@ export function Bubble({ target, avoid = {}, zoom, live, tone = "scene", interac
     tone === "scene" && "animate-page-in motion-reduce:animate-none",
   )
   // 図の中の印(data-bubble・data-tip・読み上げ)は、いま見えている方にだけ付ける(図の外に出したときの図の中の写しは、測るためだけの見えないもの)
-  const marks = (on: boolean, side?: string) => ({ "data-bubble": live && on ? "" : undefined, "data-tip": !live && on ? "" : undefined, "data-side": on ? side : undefined, role: live || !on ? undefined : "tooltip", "aria-live": live && on ? ("polite" as const) : undefined, "aria-hidden": on ? undefined : true })
+  const marks = (on: boolean, side?: string) => ({
+    "data-bubble": live && on ? "" : undefined,
+    "data-tip": !live && on ? "" : undefined,
+    "data-side": on ? side : undefined,
+    role: live || !on ? undefined : "tooltip",
+    "aria-live": live && on ? ("polite" as const) : undefined,
+    "aria-hidden": on ? undefined : true,
+  })
   return (
     <>
       <div
         {...marks(!docked, p?.side)}
-        className={cn("nodrag nopan absolute z-10 origin-top-left transition-transform duration-200 motion-reduce:transition-none", interactive && !docked ? "pointer-events-auto" : "pointer-events-none", (!p || docked) && "invisible")}
+        className={cn(
+          "nodrag nopan absolute z-10 origin-top-left transition-transform duration-200 motion-reduce:transition-none",
+          interactive && !docked ? "pointer-events-auto" : "pointer-events-none",
+          (!p || docked) && "invisible",
+        )}
         style={{ left: 0, top: 0, transform: `translate(${p?.x ?? target.x}px, ${p?.y ?? target.y}px) scale(${1 / zoom})` }}
       >
         <div
@@ -1194,12 +1337,23 @@ export function Bubble({ target, avoid = {}, zoom, live, tone = "scene", interac
   )
 }
 
-const TAIL = { top: "-bottom-[5.5px] border-r border-b", bottom: "-top-[5.5px] border-t border-l", left: "-right-[5.5px] border-t border-r", right: "-left-[5.5px] border-b border-l" }
+const TAIL = {
+  top: "-bottom-[5.5px] border-r border-b",
+  bottom: "-top-[5.5px] border-t border-l",
+  left: "-right-[5.5px] border-t border-r",
+  right: "-left-[5.5px] border-b border-l",
+}
 
 /** クラウドの名前の札(コンポーネントの service・ゾーンの provider)。どのクラウドも同じ見た目にし、特定のクラウドの色を使わない */
 export function ProviderTag({ provider, className }: { provider: Provider; className?: string }) {
   return (
-    <span data-provider={provider} className={cn("inline-flex h-5 items-center rounded-sm border border-line-2 bg-raised px-1.5 text-fine leading-none font-semibold whitespace-nowrap text-muted-foreground", className)}>
+    <span
+      data-provider={provider}
+      className={cn(
+        "inline-flex h-5 items-center rounded-sm border border-line-2 bg-raised px-1.5 text-fine leading-none font-semibold whitespace-nowrap text-muted-foreground",
+        className,
+      )}
+    >
       {PROVIDERS[provider]}
     </span>
   )
@@ -1218,7 +1372,15 @@ export function CompName({ model, id }: { model: Model; id: string }) {
 
 /** 単色の SVG(currentColor で描くもの)を、形をマスクにして文字の色(ink)で塗る。ダークモードでも地と見分けられる */
 function InkIcon({ src, className }: { src: string; className?: string }) {
-  return <span data-icon data-ink aria-hidden="true" className={cn("block flex-none bg-current text-ink mask-contain mask-center mask-no-repeat", className)} style={{ maskImage: `url("${src}")` }} />
+  return (
+    <span
+      data-icon
+      data-ink
+      aria-hidden="true"
+      className={cn("block flex-none bg-current text-ink mask-contain mask-center mask-no-repeat", className)}
+      style={{ maskImage: `url("${src}")` }}
+    />
+  )
 }
 
 /**
@@ -1244,7 +1406,6 @@ export function KindGlyph({ kind, icon, className }: { kind: ComponentKind; icon
   )
 }
 
-
 /**
  * メソッドの札(GET・POST・mutation・event など)。色は付けず、灰の地に濃い字にする(読む・変えるの区別は字で読める。
  * 色で分けると、変更のピルの緑・橙や参照のチップと意味が重なる)
@@ -1252,7 +1413,10 @@ export function KindGlyph({ kind, icon, className }: { kind: ComponentKind; icon
 export function Method({ method }: { method: string }) {
   return (
     // 幅は最小だけ揃え、「subscription」のような長い札は広げる(固定の幅だと切れる)
-    <span data-method className={cn("inline-block h-5 min-w-12 flex-none rounded-sm border border-line bg-soft px-1 text-center font-mono text-fine leading-4.5 font-semibold text-ink")}>
+    <span
+      data-method
+      className={cn("inline-block h-5 min-w-12 flex-none rounded-sm border border-line bg-soft px-1 text-center font-mono text-fine leading-4.5 font-semibold text-ink")}
+    >
       {method}
     </span>
   )
@@ -1406,7 +1570,18 @@ export function RefChip({ id, inline, wrap }: { id: string; inline?: boolean; wr
         </RefHover>
       )
     return (
-      <RefHover id={id} render={<button type="button" data-copy={id} aria-label={ref.title ? `${inlineIdOnly(ref) ? id : ref.label} ${ref.title}` : undefined} className={inlineChipClass} onClick={() => go(id)} />}>
+      <RefHover
+        id={id}
+        render={
+          <button
+            type="button"
+            data-copy={id}
+            aria-label={ref.title ? `${inlineIdOnly(ref) ? id : ref.label} ${ref.title}` : undefined}
+            className={inlineChipClass}
+            onClick={() => go(id)}
+          />
+        }
+      >
         <InlineRefContent model={model} id={id} />
       </RefHover>
     )
@@ -1442,7 +1617,13 @@ export function ColumnLink({ id }: { id: string }) {
   const table = columnTable(model, id)
   const to = model.refs.get(id) ? id : table
   return (
-    <button type="button" data-copy={to ?? id} disabled={!to} className={cn(LINK_MARK, "font-mono text-xs font-medium disabled:cursor-default disabled:text-mod disabled:no-underline")} onClick={() => to && go(to)}>
+    <button
+      type="button"
+      data-copy={to ?? id}
+      disabled={!to}
+      className={cn(LINK_MARK, "font-mono text-xs font-medium disabled:cursor-default disabled:text-mod disabled:no-underline")}
+      onClick={() => to && go(to)}
+    >
       <RefIcon model={model} id={id} className="size-3.5 flex-none" />
       {id}
     </button>
@@ -1756,4 +1937,3 @@ export function IconButton({ label, onClick, children, side = "bottom" }: { labe
     </Tooltip>
   )
 }
-

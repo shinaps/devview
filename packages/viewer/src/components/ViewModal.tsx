@@ -198,7 +198,13 @@ function PeekFit({ children }: { children: ReactNode }) {
   return (
     <div className="relative overflow-hidden" style={{ height: h ? Math.ceil(h * s) : undefined }}>
       <div ref={probe} aria-hidden="true" className="pointer-events-none invisible absolute top-0 left-0 w-px" style={{ height: PEEK_CAP }} />
-      <div ref={inner} inert data-peek-scale={s.toFixed(3)} className="pointer-events-none origin-top text-sm leading-normal" style={{ transform: s < 1 ? `scale(${s})` : undefined }}>
+      <div
+        ref={inner}
+        inert
+        data-peek-scale={s.toFixed(3)}
+        className="pointer-events-none origin-top text-sm leading-normal"
+        style={{ transform: s < 1 ? `scale(${s})` : undefined }}
+      >
         {children}
       </div>
     </div>
@@ -298,24 +304,24 @@ export function ViewHost({ body }: { body: (v: View) => ReactNode }) {
   }
   return (
     <>
-    {/* キーボードで印に来たときは出さない(Enter で全画面が開く。モーダルを閉じてフォーカスが印に戻るたびに吹き出しが出て、次の Esc がそれを閉じるのに使われるのも防ぐ) */}
-    <HoverCard handle={peek} onOpenChange={(o, d) => o && d.reason === "trigger-focus" && d.cancel()}>
-      {({ payload }) => <PeekCard p={payload} body={body} />}
-    </HoverCard>
-    <Dialog open={!!view} onOpenChange={(o) => !o && setAt(null)}>
-      <DialogContent
-        data-overlay
-        data-view-modal={view?.id}
-        onKeyDown={keys}
-        className="top-4 left-4 h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] max-w-none translate-x-0 translate-y-0 gap-0 p-0 motion-reduce:transition-none"
-      >
-        {view && (
-          <Frame key={view.id} title={view.title} i={i} n={n} move={move} owner={owner}>
-            {body(view)}
-          </Frame>
-        )}
-      </DialogContent>
-    </Dialog>
+      {/* キーボードで印に来たときは出さない(Enter で全画面が開く。モーダルを閉じてフォーカスが印に戻るたびに吹き出しが出て、次の Esc がそれを閉じるのに使われるのも防ぐ) */}
+      <HoverCard handle={peek} onOpenChange={(o, d) => o && d.reason === "trigger-focus" && d.cancel()}>
+        {({ payload }) => <PeekCard p={payload} body={body} />}
+      </HoverCard>
+      <Dialog open={!!view} onOpenChange={(o) => !o && setAt(null)}>
+        <DialogContent
+          data-overlay
+          data-view-modal={view?.id}
+          onKeyDown={keys}
+          className="top-4 left-4 h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] max-w-none translate-x-0 translate-y-0 gap-0 p-0 motion-reduce:transition-none"
+        >
+          {view && (
+            <Frame key={view.id} title={view.title} i={i} n={n} move={move} owner={owner}>
+              {body(view)}
+            </Frame>
+          )}
+        </DialogContent>
+      </Dialog>
     </>
   )
 }
@@ -324,7 +330,21 @@ export function ViewHost({ body }: { body: (v: View) => ReactNode }) {
  * 1つの図の題・前後の移りと中身。図ごとに作り直す(key)ので、向きを変えられる図(構成図・クラス図など)のときだけ縦・横の切り替えが出る。
  * 向きは「大きく見る」と同じ保存先から読み書きする(添付の図を開くのは大きく見る画面の中からのことも多く、選んだ向きをそろえる)
  */
-function Frame({ title, i, n, move, owner, children }: { title: string; i: number; n: number; move: (d: number) => void; owner: Parameters<typeof InLayer>[0]["owner"]; children: ReactNode }) {
+function Frame({
+  title,
+  i,
+  n,
+  move,
+  owner,
+  children,
+}: {
+  title: string
+  i: number
+  n: number
+  move: (d: number) => void
+  owner: Parameters<typeof InLayer>[0]["owner"]
+  children: ReactNode
+}) {
   const { orient, orientable, choose, ctx } = useOrientChoice()
   return (
     <>

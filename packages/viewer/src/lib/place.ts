@@ -43,7 +43,8 @@ export type Obstacles = {
 }
 
 const area = (r: Rect) => Math.max(0, r.w) * Math.max(0, r.h)
-const cut = (a: Rect, b: Rect) => area({ x: Math.max(a.x, b.x), y: Math.max(a.y, b.y), w: Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x), h: Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) })
+const cut = (a: Rect, b: Rect) =>
+  area({ x: Math.max(a.x, b.x), y: Math.max(a.y, b.y), w: Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x), h: Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) })
 
 /** 折れ線のうち、矩形の中を通る長さ(線分を細かく区切って数える。図の線は短く、候補も十数個なので足りる) */
 function inside(r: Rect, line: Pt[]) {
@@ -84,8 +85,22 @@ export function placeBubble(size: { w: number; h: number }, target: Rect, gap: n
   // right・left: 吹き出しを指す所(真ん中)から右へ・左へ伸ばし、尾を吹き出しの端の近くに付ける置き方。指すものが枠の真ん中にあり、
   // 左右どちらかに光っているコンポーネントがあるとき、真ん中・端揃えではどれもコンポーネントに被るが、反対の側へ伸ばせば被らないことがある
   const into = (v: number, lo: number, size: number, hi: number) => (b ? clamp(v, lo, hi - size) : v)
-  const xs = { center: cx - w / 2, start: target.x - gap, end: target.x + target.w - w + gap, inside: into(cx - w / 2, b?.x ?? 0, w, (b?.x ?? 0) + (b?.w ?? 0)), right: into(cx - 16, b?.x ?? 0, w, (b?.x ?? 0) + (b?.w ?? 0)), left: into(cx - w + 16, b?.x ?? 0, w, (b?.x ?? 0) + (b?.w ?? 0)) }
-  const ys = { center: cy - h / 2, start: target.y - gap, end: target.y + target.h - h + gap, inside: into(cy - h / 2, b?.y ?? 0, h, (b?.y ?? 0) + (b?.h ?? 0)), right: into(cy - 16, b?.y ?? 0, h, (b?.y ?? 0) + (b?.h ?? 0)), left: into(cy - h + 16, b?.y ?? 0, h, (b?.y ?? 0) + (b?.h ?? 0)) }
+  const xs = {
+    center: cx - w / 2,
+    start: target.x - gap,
+    end: target.x + target.w - w + gap,
+    inside: into(cx - w / 2, b?.x ?? 0, w, (b?.x ?? 0) + (b?.w ?? 0)),
+    right: into(cx - 16, b?.x ?? 0, w, (b?.x ?? 0) + (b?.w ?? 0)),
+    left: into(cx - w + 16, b?.x ?? 0, w, (b?.x ?? 0) + (b?.w ?? 0)),
+  }
+  const ys = {
+    center: cy - h / 2,
+    start: target.y - gap,
+    end: target.y + target.h - h + gap,
+    inside: into(cy - h / 2, b?.y ?? 0, h, (b?.y ?? 0) + (b?.h ?? 0)),
+    right: into(cy - 16, b?.y ?? 0, h, (b?.y ?? 0) + (b?.h ?? 0)),
+    left: into(cy - h + 16, b?.y ?? 0, h, (b?.y ?? 0) + (b?.h ?? 0)),
+  }
   const cands: Placement[] = []
   // 上・下を先に(文は横に長いので、上下に置くほうが線をまたぎにくい)。同じ点なら先の候補を選ぶ。
   // すぐそばに隠さない場所がなければ、少しずつ離した所も候補にする(線や箱に被さるより、少し離れても見えるほうがよい)。
@@ -113,7 +128,10 @@ export function placeBubble(size: { w: number; h: number }, target: Rect, gap: n
         if (b && far === 0 && !vertical) {
           const fx = clamp(x, b.x, b.x + b.w - w)
           if (fx !== x && Math.abs(fx - x) <= FIT_SHIFT)
-            for (const [row, py] of [["bottom", target.y + target.h + gap], ["top", target.y - gap - h]] as const) {
+            for (const [row, py] of [
+              ["bottom", target.y + target.h + gap],
+              ["top", target.y - gap - h],
+            ] as const) {
               const t = Math.min(w - 12, Math.max(12, cx - fx))
               if (!o.near || tailOn(fx + t, target.x, target.w)) cands.push({ x: fx, y: py, side: row, tail: t, key: `${side}:${align}:fit-${row}` })
             }
@@ -135,10 +153,15 @@ export function placeBubble(size: { w: number; h: number }, target: Rect, gap: n
       const starts = new Set<number>()
       for (let at = from; at < to; at += STEP) starts.add(at)
       starts.add(to)
-      for (const v of o.block ?? []) for (const at of vertical ? [v.x + v.w + PAD + 1, v.x - PAD - 1 - w] : [v.y + v.h + PAD + 1, v.y - PAD - 1 - h]) if (at >= from && at <= to) starts.add(at)
+      for (const v of o.block ?? [])
+        for (const at of vertical ? [v.x + v.w + PAD + 1, v.x - PAD - 1 - w] : [v.y + v.h + PAD + 1, v.y - PAD - 1 - h]) if (at >= from && at <= to) starts.add(at)
       for (const at of starts) {
         const tail = Math.min(len - 12, Math.max(12, (vertical ? cx : cy) - at, lo + inset - at), lo + span - inset - at)
-        cands.push(vertical ? { x: at, y: fixed, side, tail, key: `${side}:slide:${far}:${Math.round(at)}` } : { x: fixed, y: at, side, tail, key: `${side}:slide:${far}:${Math.round(at)}` })
+        cands.push(
+          vertical
+            ? { x: at, y: fixed, side, tail, key: `${side}:slide:${far}:${Math.round(at)}` }
+            : { x: fixed, y: at, side, tail, key: `${side}:slide:${far}:${Math.round(at)}` },
+        )
       }
     }
   const score = (p: Placement, i: number) => {

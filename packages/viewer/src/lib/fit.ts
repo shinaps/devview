@@ -69,7 +69,8 @@ export const thumbCap = (colW: number, screenH = window.innerHeight) => Math.min
  * 本文の縮図の倍率。列の幅(colW)と高さの上限(thumbCap)に、図の全体(周りの余白 pad を含む)が入る大きさにする。
  * 等倍で入る小さな図は拡大しない(本文の文字より大きくなるだけで、得るものがない)。縮める倍率に下限は設けない(全体が一目で入ることを優先する)
  */
-export const thumbScale = (w: number, h: number, colW: number, pad = 0, screenH?: number) => Math.max(0.01, Math.min(1, (colW - 2 * pad) / Math.max(1, w), (thumbCap(colW, screenH) - 2 * pad) / Math.max(1, h)))
+export const thumbScale = (w: number, h: number, colW: number, pad = 0, screenH?: number) =>
+  Math.max(0.01, Math.min(1, (colW - 2 * pad) / Math.max(1, w), (thumbCap(colW, screenH) - 2 * pad) / Math.max(1, h)))
 /**
  * 何枚かの図を同じ倍率の縮図にするときに、thumbScale に渡す大きさ(候補 i の、図ごとの幅と高さのいちばん大きいもの)。
  * 長い流れを区切った続きの手順図は同じコンポーネントが何枚にも出るので、図ごとに縮めると同じ箱が大きさ違いで並ぶ。
@@ -188,7 +189,6 @@ export function wireCost(lines: { x: number; y: number }[][]): number {
     }
   return cost
 }
-
 
 /** 交わる2本の線を、目で追う手間に換算した量(px)。交わる所では、どちらへ続く線かを読み分けることになるので、曲がり角より重くする */
 const CROSS = 160

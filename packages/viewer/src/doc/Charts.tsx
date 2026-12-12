@@ -1,5 +1,17 @@
 import { panelClass } from "../components/parts"
-import { CHART_COLORS, chartAxisKind, chartPos, chartTimes, limitSeries, SERIES_FORECAST, SERIES_UNIT, seriesPlain, waterfallBars, type Chart, type Span } from "@shinaps/devview-schema"
+import {
+  CHART_COLORS,
+  chartAxisKind,
+  chartPos,
+  chartTimes,
+  limitSeries,
+  SERIES_FORECAST,
+  SERIES_UNIT,
+  seriesPlain,
+  waterfallBars,
+  type Chart,
+  type Span,
+} from "@shinaps/devview-schema"
 import { FIGURE_BAR, FigureBar } from "@/components/PartTools"
 import { Fragment, useLayoutEffect, useRef, useState } from "react"
 import { useOverlayHeight } from "@/lib/overlay"
@@ -12,7 +24,10 @@ import { labelWords, Tip, TipRow, useTip, ValueTable } from "./figures/common"
  * 系列は必ず全部描く(色が足りないからと黙って描かないと、凡例にも吹き出しにも出ず、なくなったことに気づけない)
  */
 // 名前は組み立てずにそのまま書く(Tailwind はソースに出てくる変数だけを CSS に残すので、組み立てると使われない色として消える)
-const SERIES = ["var(--color-series-1)", "var(--color-series-2)", "var(--color-series-3)", "var(--color-series-4)", "var(--color-series-5)", "var(--color-series-6)"].slice(0, CHART_COLORS)
+const SERIES = ["var(--color-series-1)", "var(--color-series-2)", "var(--color-series-3)", "var(--color-series-4)", "var(--color-series-5)", "var(--color-series-6)"].slice(
+  0,
+  CHART_COLORS,
+)
 /** 幅は枠に合わせて測る(viewBox で拡大すると、広い画面で文字まで大きくなる)。高さは決めておく(出来事・範囲の名前が2段以上になれば、その分だけ高くする) */
 const H = rem(18)
 /** 桁ごとに分けたときの、1つのグラフの線を描く所の高さ。縦に並べるので1枚のときより低くする(4枚で画面を埋めないように) */
@@ -209,10 +224,7 @@ function SeriesChart({ chart }: { chart: Chart }) {
       const top = Math.max(...cum[total], ...limitsOf[k].map((l) => l.value))
       return ticks(0, top * 1.08)
     }
-    const vals = [
-      ...chart.rows.flatMap((r) => g.flatMap((s) => [r.values[s], ...(r.bands?.[s] ?? [])])),
-      ...limitsOf[k].map((l) => l.value),
-    ].filter((v): v is number => v !== null)
+    const vals = [...chart.rows.flatMap((r) => g.flatMap((s) => [r.values[s], ...(r.bands?.[s] ?? [])])), ...limitsOf[k].map((l) => l.value)].filter((v): v is number => v !== null)
     return vals.length ? padTicks(Math.min(...vals), Math.max(...vals)) : [0, 1]
   })
   // 左の余白は、縦軸の数字と単位のうち一番長いものが入る幅。分けたグラフどうしで同じにする(違うと横の位置がずれて、同じ時刻が縦にそろわない)
@@ -297,7 +309,7 @@ function SeriesChart({ chart }: { chart: Chart }) {
     const covers = (m: (typeof sorted)[number], px: number) => px >= m.l - NOTE_LINE_GAP && px <= m.l + m.w + NOTE_LINE_GAP
     const near = (p: (typeof sorted)[number], q: (typeof sorted)[number]) => p.l < q.l + q.w + rem(0.75) && q.l < p.l + p.w + rem(0.75)
     const cap = sorted.length - 1
-    for (let changed = true; changed; ) {
+    for (let changed = true; changed;) {
       changed = false
       sorted.forEach((m, i) =>
         sorted.forEach((o, j) => {
@@ -379,8 +391,14 @@ function SeriesChart({ chart }: { chart: Chart }) {
         const steps = Math.max(1, Math.ceil(Math.hypot(q[0] - p[0], q[1] - p[1]) / 2))
         return [...Array(steps).keys()].map((t) => [p[0] + ((q[0] - p[0]) * t) / steps, p[1] + ((q[1] - p[1]) * t) / steps] as const)
       })
-    const pts = members.flatMap((s) => [...along((i) => top(s, i)), ...(stacked ? [] : [...along((i) => chart.rows[i].bands?.[s]?.[0]), ...along((i) => chart.rows[i].bands?.[s]?.[1])])])
-    const inBox = (b: Box) => ([px, py]: readonly [number, number]) => px >= b.x - 2 && px <= b.x + b.w + 2 && py >= b.y - 2 && py <= b.y + b.h + 2
+    const pts = members.flatMap((s) => [
+      ...along((i) => top(s, i)),
+      ...(stacked ? [] : [...along((i) => chart.rows[i].bands?.[s]?.[0]), ...along((i) => chart.rows[i].bands?.[s]?.[1])]),
+    ])
+    const inBox =
+      (b: Box) =>
+      ([px, py]: readonly [number, number]) =>
+        px >= b.x - 2 && px <= b.x + b.w + 2 && py >= b.y - 2 && py <= b.y + b.h + 2
     const noteY = (lane: number) => M.top - rem(0.625) - (notes.lanes - 1 - lane) * NOTE_ROW
     const noteBoxes = labels ? notes.list.map((n) => ({ x: n.l, y: noteY(n.lane) - FONT.sm, w: n.w, h: FONT.sm * 1.25 })) : []
     // 出来事の名前も避ける(しきい値が縦軸の上の端に近いと、ラベルは線を描く所の上の余白にはみ出して置かれる)
@@ -393,7 +411,9 @@ function SeriesChart({ chart }: { chart: Chart }) {
       const ceil = 2
       const bottom = h - M.bottom
       // 縦は線のすぐ上・すぐ下から 6px ずつ離す。横は右端・左端を先に、そのあと 12px おきに
-      const ys = [...Array(Math.ceil((bottom - ceil) / 6) + 1).keys()].flatMap((j) => [yl - LIMIT_GAP - bh - j * 6, yl + LIMIT_GAP + j * 6]).filter((by) => by >= ceil && by + bh <= bottom)
+      const ys = [...Array(Math.ceil((bottom - ceil) / 6) + 1).keys()]
+        .flatMap((j) => [yl - LIMIT_GAP - bh - j * 6, yl + LIMIT_GAP + j * 6])
+        .filter((by) => by >= ceil && by + bh <= bottom)
       const span = W - right - w - (left + LIMIT_PAD)
       const xs = [W - right - w, left + LIMIT_PAD, ...[...Array(Math.max(0, Math.floor(span / 12))).keys()].map((j) => W - right - w - (j + 1) * 12)]
       let best: { b: Box; n: number } | undefined
@@ -449,7 +469,9 @@ function SeriesChart({ chart }: { chart: Chart }) {
       taken.push(p.b)
       return { ...l, text, ...p }
     })
-    const seriesEnds = col.filter((c) => c.key === "t" || c.key.startsWith("s")).map((c) => ({ s: (c.key === "t" ? TOTAL_END : Number(c.key.slice(1))) as EndKey, b: colBox(c.key, c.w) }))
+    const seriesEnds = col
+      .filter((c) => c.key === "t" || c.key.startsWith("s"))
+      .map((c) => ({ s: (c.key === "t" ? TOTAL_END : Number(c.key.slice(1))) as EndKey, b: colBox(c.key, c.w) }))
     // しきい値に近い点と超えた点の値は、点の横にラベルで出す(すべての点に数字を出すと線が読めなくなるので、しきい値と比べたい点だけ)。
     // しきい値ごとに、その系列(書かなければこのグラフの全系列。積み上げなら合計)の点のうち、縦軸の幅の NEAR 以内の点と、
     // 危険な側が書いてあれば、危険な側にある点と一番危ない点(どれも超えていなければ、一番しきい値に近い点)を拾う。
@@ -561,7 +583,8 @@ function SeriesChart({ chart }: { chart: Chart }) {
       // 頂点まで全部は避けられないときは、しきい値のラベル・名前を避けたうえで、隠す頂点が一番少ない所に置く
       //(文字は隠すと読めない。頂点は線の続きから読めるが、隠すほど吹き出しが説明している点の近くが読めなくなる)
       const hidden = (b: Box) => vertices.filter((o) => overlaps(b, o)).length
-      const best = (cs: Box[]) => cs.filter((b) => !keep.some((o) => overlaps(b, o))).reduce<Box | undefined>((a, b) => (a === undefined || hidden(b) < hidden(a) ? b : a), undefined)
+      const best = (cs: Box[]) =>
+        cs.filter((b) => !keep.some((o) => overlaps(b, o))).reduce<Box | undefined>((a, b) => (a === undefined || hidden(b) < hidden(a) ? b : a), undefined)
       // 右に置ける所(文字を隠さない所)があれば右、なければ左、どちらもなければ枠に入る右か左
       const r = at(cx + gap)
       const l = at(cx - gap - w)
@@ -576,7 +599,15 @@ function SeriesChart({ chart }: { chart: Chart }) {
   const limitLabel = (l: { value: number; label: string; text: string; b: Box; side?: "above" | "below" }) => (
     <g key={l.value + l.label} data-limit-label={l.side ?? ""}>
       <rect x={l.b.x} y={l.b.y} width={l.b.w} height={l.b.h} fill="none" />
-      <text x={l.b.x + LIMIT_PAD} y={l.b.y + l.b.h / 2} dominantBaseline="central" paintOrder="stroke" strokeWidth={4} strokeLinejoin="round" className={cn("stroke-panel text-sm font-medium", l.side ? "fill-err" : "fill-ink")}>
+      <text
+        x={l.b.x + LIMIT_PAD}
+        y={l.b.y + l.b.h / 2}
+        dominantBaseline="central"
+        paintOrder="stroke"
+        strokeWidth={4}
+        strokeLinejoin="round"
+        className={cn("stroke-panel text-sm font-medium", l.side ? "fill-err" : "fill-ink")}
+      >
         {l.text}
       </text>
     </g>
@@ -610,7 +641,8 @@ function SeriesChart({ chart }: { chart: Chart }) {
   // グラフの頭はどれも「単位 X」と凡例(系列名)の形にそろえる。1系列のグラフ・分けたグラフで単位が系列名の括弧にしかなくても、単位を頭に出して系列名から外す
   const ownUnit = (s: number) => SERIES_UNIT.exec(seriesPlain(series[s]))?.[1].trim() ?? ""
   const headUnit = (members: number[]) => unit || (members.every((s) => ownUnit(s) && ownUnit(s) === ownUnit(members[0])) ? ownUnit(members[0]) : "")
-  const headName = (s: number, members: number[]) => (unit || !headUnit(members) ? names[s] : seriesPlain(series[s]).replace(SERIES_UNIT, "") + (SERIES_FORECAST.test(series[s]) ? "(見込み)" : ""))
+  const headName = (s: number, members: number[]) =>
+    unit || !headUnit(members) ? names[s] : seriesPlain(series[s]).replace(SERIES_UNIT, "") + (SERIES_FORECAST.test(series[s]) ? "(見込み)" : "")
   const unitTag = (members: number[]) =>
     headUnit(members) && (
       <span data-chart-unit className="font-normal text-faint">
@@ -689,7 +721,16 @@ function SeriesChart({ chart }: { chart: Chart }) {
                 )}
                 {/* 範囲の網は、目盛りの線と折れ線より先に描く(網の中でも線と目盛りが読めるように) */}
                 {ranges.map((r, j) => (
-                  <rect key={j} data-chart-range={`${r.from}..${r.to}`} x={r.x0} y={M.top} width={Math.max(1, r.x1 - r.x0)} height={h - M.top - M.bottom} className="fill-faint" fillOpacity={0.08} />
+                  <rect
+                    key={j}
+                    data-chart-range={`${r.from}..${r.to}`}
+                    x={r.x0}
+                    y={M.top}
+                    width={Math.max(1, r.x1 - r.x0)}
+                    height={h - M.top - M.bottom}
+                    className="fill-faint"
+                    fillOpacity={0.08}
+                  />
                 ))}
                 {ys.map((v) => (
                   <g key={v}>
@@ -701,7 +742,9 @@ function SeriesChart({ chart }: { chart: Chart }) {
                 ))}
                 {/* 積み上げの面は、出来事の縦線より先に描く(面で縦線を隠さない)。面どうしの境は背景の色の細い線で区切る(隣の系列の色が混ざって見えないように) */}
                 {stacked &&
-                  members.map((s) => <path key={s} data-chart-area={s} d={area(s)} fill={looks[s].color} fillOpacity={0.85} className="stroke-panel" strokeWidth={1} strokeLinejoin="round" />)}
+                  members.map((s) => (
+                    <path key={s} data-chart-area={s} d={area(s)} fill={looks[s].color} fillOpacity={0.85} className="stroke-panel" strokeWidth={1} strokeLinejoin="round" />
+                  ))}
                 {ticksBelow &&
                   chart.rows.map((r, i) => {
                     if (!shown.has(i)) return null
@@ -715,7 +758,19 @@ function SeriesChart({ chart }: { chart: Chart }) {
                 {events.map((e, j) => {
                   // 縦の点線は、名前があれば名前の段のすぐ下から引く(どの名前の線かを読ませる)
                   const n = labels ? notes.list.find((m) => m.key === `e${j}`) : undefined
-                  return <line key={j} data-chart-event={e.label} x1={x(e.i)} x2={x(e.i)} y1={n ? noteY(n.lane) + 4 : M.top} y2={h - M.bottom} className="stroke-muted-foreground" strokeWidth={1} strokeDasharray="2 3" />
+                  return (
+                    <line
+                      key={j}
+                      data-chart-event={e.label}
+                      x1={x(e.i)}
+                      x2={x(e.i)}
+                      y1={n ? noteY(n.lane) + 4 : M.top}
+                      y2={h - M.bottom}
+                      className="stroke-muted-foreground"
+                      strokeWidth={1}
+                      strokeDasharray="2 3"
+                    />
+                  )
                 })}
                 {labels &&
                   notes.list.map((n) => (
@@ -750,7 +805,17 @@ function SeriesChart({ chart }: { chart: Chart }) {
                 )}
                 {/* しきい値の線は折れ線の後に描く(系列がしきい値と同じ値のとき、先に描くと線に隠れて見分けられない。一点鎖線なので、間から系列の線も見える) */}
                 {limits.map((l) => (
-                  <line key={l.value + l.label} data-limit-line={l.side ?? ""} x1={left} x2={W - right} y1={y(l.value)} y2={y(l.value)} className={l.side ? "stroke-err" : "stroke-muted-foreground"} strokeWidth={1.5} strokeDasharray={LIMIT_DASH} />
+                  <line
+                    key={l.value + l.label}
+                    data-limit-line={l.side ?? ""}
+                    x1={left}
+                    x2={W - right}
+                    y1={y(l.value)}
+                    y2={y(l.value)}
+                    className={l.side ? "stroke-err" : "stroke-muted-foreground"}
+                    strokeWidth={1.5}
+                    strokeDasharray={LIMIT_DASH}
+                  />
                 ))}
                 {limits.filter((l) => !l.under).map(limitLabel)}
                 {/* 線の右端の系列名(このときは凡例を出さない)。系列の色の短い線を添えて、どの線の名前かを色でも結ぶ。積み上げの合計は合計の線と同じ墨の細い線 */}
@@ -784,7 +849,18 @@ function SeriesChart({ chart }: { chart: Chart }) {
                       const twin = !f && valueLabels.some((l) => l.i === i && l.v === v && looks[l.s].own === looks[s].own)
                       if (v === null || twin || (!marks && !f)) return null
                       // 超えた点は、系列の色の上でも見分けられるよう、大きな丸を赤い縁で描く(赤い塗りの丸と赤い数字は橙の系列の上で見分けにくい)
-                      return <circle key={`${s}:${i}`} data-chart-mark={f ? (f.over ? "over" : "near") : ""} cx={x(i)} cy={y(v)} r={f?.over ? 5 : f ? 3.5 : 2.75} className={f?.over ? "fill-panel stroke-err" : "fill-panel"} stroke={f?.over ? undefined : looks[s].color} strokeWidth={f?.over ? 2.5 : 2} />
+                      return (
+                        <circle
+                          key={`${s}:${i}`}
+                          data-chart-mark={f ? (f.over ? "over" : "near") : ""}
+                          cx={x(i)}
+                          cy={y(v)}
+                          r={f?.over ? 5 : f ? 3.5 : 2.75}
+                          className={f?.over ? "fill-panel stroke-err" : "fill-panel"}
+                          stroke={f?.over ? undefined : looks[s].color}
+                          strokeWidth={f?.over ? 2.5 : 2}
+                        />
+                      )
                     }),
                   )}
                 {/* 近い点・超えた点の値。背景の色で縁取り、折れ線の上でも読めるようにする。超えた点は赤 */}
@@ -810,20 +886,45 @@ function SeriesChart({ chart }: { chart: Chart }) {
                     <line x1={x(hover.i)} x2={x(hover.i)} y1={M.top} y2={h - M.bottom} className="stroke-line-2" strokeWidth={1} />
                     {members.map((s) => {
                       const v = top(s, hover.i)
-                      return v === null ? null : <circle key={s} cx={x(hover.i)} cy={y(v)} r={4.5} fill={stacked && s === total ? "var(--color-ink)" : looks[s].color} className="stroke-panel" strokeWidth={2} />
+                      return v === null ? null : (
+                        <circle
+                          key={s}
+                          cx={x(hover.i)}
+                          cy={y(v)}
+                          r={4.5}
+                          fill={stacked && s === total ? "var(--color-ink)" : looks[s].color}
+                          className="stroke-panel"
+                          strokeWidth={2}
+                        />
+                      )
                     })}
                   </g>
                 )}
                 {/* マウスの当たり判定は、時刻ごとの縦の帯(線より太く) */}
                 {chart.rows.map((_, i) => (
-                  <rect key={i} data-chart-hit={i} data-x={x(i)} x={hitL(i)} y={M.top} width={Math.max(1, hitR(i) - hitL(i))} height={h - M.top - M.bottom} fill="transparent" onMouseEnter={() => setHover({ i, p: k })} />
+                  <rect
+                    key={i}
+                    data-chart-hit={i}
+                    data-x={x(i)}
+                    x={hitL(i)}
+                    y={M.top}
+                    width={Math.max(1, hitR(i) - hitL(i))}
+                    height={h - M.top - M.bottom}
+                    fill="transparent"
+                    onMouseEnter={() => setHover({ i, p: k })}
+                  />
                 ))}
               </svg>
               {hover?.p === k &&
                 (() => {
                   const b = tipBox(hover.i)
                   return (
-                    <div ref={tip} role="tooltip" className="pointer-events-none absolute z-10 rounded-md bg-tip px-2.5 py-1.5 text-xs whitespace-nowrap text-tip-ink" style={{ left: b.x, top: b.y }}>
+                    <div
+                      ref={tip}
+                      role="tooltip"
+                      className="pointer-events-none absolute z-10 rounded-md bg-tip px-2.5 py-1.5 text-xs whitespace-nowrap text-tip-ink"
+                      style={{ left: b.x, top: b.y }}
+                    >
                       <div className="mb-0.5 font-medium tabular-nums">{atText[hover.i]}</div>
                       {stacked && (
                         <div data-chart-total-tip className="flex items-center gap-1.5 font-medium tabular-nums">
@@ -831,7 +932,11 @@ function SeriesChart({ chart }: { chart: Chart }) {
                           合計: {`${+cum[total][hover.i].toFixed(6)}${unit}`}
                           {/* 積み上げのしきい値は合計の目標なので、差は合計にだけ出す(内訳の1系列と比べると、目標まで遠いように読める) */}
                           {limits.map((l) => (
-                            <span key={l.value + l.label} data-chart-margin className={cn(marginText(cum[total][hover.i], l, unit).over ? "font-medium text-err" : "text-tip-ink/70")}>
+                            <span
+                              key={l.value + l.label}
+                              data-chart-margin
+                              className={cn(marginText(cum[total][hover.i], l, unit).over ? "font-medium text-err" : "text-tip-ink/70")}
+                            >
                               {limits.length > 1 && `${l.text} `}
                               {marginText(cum[total][hover.i], l, unit).text}
                             </span>
@@ -961,7 +1066,11 @@ function Waterfall({ chart }: { chart: Chart }) {
       <div ref={box} className="flex flex-col gap-1" style={{ minWidth: left + right + n * slotMin }}>
         <div data-chart-legend className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
           {/* 頭は折れ線と同じ「単位 X」と、何の数か(単位を外した系列名)の形 */}
-          {unit && <span data-chart-unit className="text-faint">単位 {unit}</span>}
+          {unit && (
+            <span data-chart-unit className="text-faint">
+              単位 {unit}
+            </span>
+          )}
           <span className="font-medium">{seriesPlain(chart.series[0] ?? "").replace(SERIES_UNIT, "")}</span>
           {ups && (
             <span className="inline-flex items-center gap-1.5">
@@ -977,55 +1086,64 @@ function Waterfall({ chart }: { chart: Chart }) {
           )}
         </div>
         <div ref={tipBox} className="relative" onPointerLeave={hide}>
-        <svg width={W} height={h} role="img" aria-label={`${chart.series[0]} の増減の内訳`} className="block">
-          {ys.map((v) => (
-            <g key={v}>
-              <line x1={left} x2={W - right} y1={y(v)} y2={y(v)} className={v === 0 ? "stroke-faint" : "stroke-grid"} strokeWidth={1} />
-              <text x={left - rem(0.5)} y={y(v)} textAnchor="end" dominantBaseline="central" className="fill-faint text-fine tabular-nums">
-                {fmt(v)}
-              </text>
-            </g>
-          ))}
-          {/* つなぐ線は、前の棒の頂(増減の後の値)の高さで、前の棒の右の端から次の棒の左の端まで */}
-          {bars.slice(1).map((_, j) => (
-            <line key={j} data-wf-connector x1={cx(j) + bw / 2} x2={cx(j + 1) - bw / 2} y1={y(bars[j].to)} y2={y(bars[j].to)} className="stroke-muted-foreground" strokeWidth={1} />
-          ))}
-          {bars.map((b, i) => {
-            const top = y(Math.max(b.from, b.to))
-            const bottom = y(Math.min(b.from, b.to))
-            // 値のラベルは棒の上に。地から下へ伸びる負の合計の棒だけは、棒の下に出す
-            const under = b.kind === "level" && b.value < 0
-            return (
-              <g key={i}>
-                <rect
-                  data-wf-bar={b.kind}
-                  data-wf-dir={b.kind === "delta" ? (b.value >= 0 ? "up" : "down") : undefined}
-                  x={cx(i) - bw / 2}
-                  y={top}
-                  width={bw}
-                  height={Math.max(1, bottom - top)}
-                  rx={2}
-                  fill={fill(b)}
-                  onPointerEnter={(e) =>
-                    show(
-                      e,
-                      <>
-                        <TipRow c={fill(b)} strong>
-                          {b.label}
-                        </TipRow>
-                        <div>{b.kind === "delta" ? `${signed(b.value)}${unit}(${fmt(b.from)} → ${fmt(b.to)})` : `${fmt(b.value)}${unit}`}</div>
-                      </>,
-                    )
-                  }
-                />
-                <text data-wf-value x={cx(i)} y={under ? bottom + rem(1) : top - rem(0.375)} textAnchor="middle" className="fill-ink text-sm font-medium tabular-nums">
-                  {b.kind === "delta" ? signed(b.value) : fmt(b.value)}
+          <svg width={W} height={h} role="img" aria-label={`${chart.series[0]} の増減の内訳`} className="block">
+            {ys.map((v) => (
+              <g key={v}>
+                <line x1={left} x2={W - right} y1={y(v)} y2={y(v)} className={v === 0 ? "stroke-faint" : "stroke-grid"} strokeWidth={1} />
+                <text x={left - rem(0.5)} y={y(v)} textAnchor="end" dominantBaseline="central" className="fill-faint text-fine tabular-nums">
+                  {fmt(v)}
                 </text>
               </g>
-            )
-          })}
-        </svg>
-        <Tip tip={tip} width={W} />
+            ))}
+            {/* つなぐ線は、前の棒の頂(増減の後の値)の高さで、前の棒の右の端から次の棒の左の端まで */}
+            {bars.slice(1).map((_, j) => (
+              <line
+                key={j}
+                data-wf-connector
+                x1={cx(j) + bw / 2}
+                x2={cx(j + 1) - bw / 2}
+                y1={y(bars[j].to)}
+                y2={y(bars[j].to)}
+                className="stroke-muted-foreground"
+                strokeWidth={1}
+              />
+            ))}
+            {bars.map((b, i) => {
+              const top = y(Math.max(b.from, b.to))
+              const bottom = y(Math.min(b.from, b.to))
+              // 値のラベルは棒の上に。地から下へ伸びる負の合計の棒だけは、棒の下に出す
+              const under = b.kind === "level" && b.value < 0
+              return (
+                <g key={i}>
+                  <rect
+                    data-wf-bar={b.kind}
+                    data-wf-dir={b.kind === "delta" ? (b.value >= 0 ? "up" : "down") : undefined}
+                    x={cx(i) - bw / 2}
+                    y={top}
+                    width={bw}
+                    height={Math.max(1, bottom - top)}
+                    rx={2}
+                    fill={fill(b)}
+                    onPointerEnter={(e) =>
+                      show(
+                        e,
+                        <>
+                          <TipRow c={fill(b)} strong>
+                            {b.label}
+                          </TipRow>
+                          <div>{b.kind === "delta" ? `${signed(b.value)}${unit}(${fmt(b.from)} → ${fmt(b.to)})` : `${fmt(b.value)}${unit}`}</div>
+                        </>,
+                      )
+                    }
+                  />
+                  <text data-wf-value x={cx(i)} y={under ? bottom + rem(1) : top - rem(0.375)} textAnchor="middle" className="fill-ink text-sm font-medium tabular-nums">
+                    {b.kind === "delta" ? signed(b.value) : fmt(b.value)}
+                  </text>
+                </g>
+              )
+            })}
+          </svg>
+          <Tip tip={tip} width={W} />
         </div>
         {/* 項目の名前は、棒と同じ取り分で並べて棒の真下に置く。長い名前は取り分の中で、図のラベルと同じ語の切れ目(labelWords)でだけ折る
             (keep-all と語の間の <wbr>。ブラウザの auto-phrase は「予約インスタンス」を1つの句とみて、入らないと字で折る)。1語が取り分より長いときだけ語の中で折る。
@@ -1042,7 +1160,11 @@ function Waterfall({ chart }: { chart: Chart }) {
             </div>
           ))}
         </div>
-        <ValueTable caption={`${chart.series[0]} の増減の内訳`} head={["項目", chart.series[0] ?? "値"]} rows={bars.map((b) => [b.label, b.kind === "delta" ? signed(b.value) : fmt(b.value)])} />
+        <ValueTable
+          caption={`${chart.series[0]} の増減の内訳`}
+          head={["項目", chart.series[0] ?? "値"]}
+          rows={bars.map((b) => [b.label, b.kind === "delta" ? signed(b.value) : fmt(b.value)])}
+        />
       </div>
     </figure>
   )
@@ -1064,7 +1186,9 @@ export function Trace({ spans }: { spans: Span[] }) {
   const end = Math.max(...spans.map((s) => s.start + s.ms), 1)
   // 時間の軸は、全体の長さに合う1つの単位で切りのよい目盛りにする(分単位の遅延を 420000ms と並べると桁を読み違える)
   const axis = durUnit(end)
-  const ts = ticks(0, end / axis.ms).map((t) => t * axis.ms).filter((t) => t <= end * 1.0001)
+  const ts = ticks(0, end / axis.ms)
+    .map((t) => t * axis.ms)
+    .filter((t) => t <= end * 1.0001)
   // 時間の軸の右に、いちばん長い長さの数字の幅だけ余白を取る(割合で余白を取ると、狭い枠では右端の棒の数字が枠の外で切れる)。
   // 数字は棒の右に ml-2 で離して置くので、その分も足す。数字は桁をそろえる字形(tabular-nums)で描くので、測った幅より少し広がる分(rem(0.25))も足す
   const room = Math.max(...spans.map((s) => textWidth(fmtDur(s.ms), FONT.sm, 500))) + rem(0.75) + 2
@@ -1102,8 +1226,19 @@ export function Trace({ spans }: { spans: Span[] }) {
         </div>
         {spans.map((s, i) => (
           <div key={i} data-span className="contents">
-            <div data-span-name className={cn("flex min-h-8 min-w-40 items-start py-1.5 leading-snug @max-[35rem]/trace:min-h-0 @max-[35rem]/trace:min-w-0 @max-[35rem]/trace:pt-1.5 @max-[35rem]/trace:pb-0", "text-ink")} style={{ paddingLeft: `${s.depth * 1.25}rem` }}>
-              {s.depth > 0 && <span aria-hidden="true" className="mr-1.5 text-faint">└</span>}
+            <div
+              data-span-name
+              className={cn(
+                "flex min-h-8 min-w-40 items-start py-1.5 leading-snug @max-[35rem]/trace:min-h-0 @max-[35rem]/trace:min-w-0 @max-[35rem]/trace:pt-1.5 @max-[35rem]/trace:pb-0",
+                "text-ink",
+              )}
+              style={{ paddingLeft: `${s.depth * 1.25}rem` }}
+            >
+              {s.depth > 0 && (
+                <span aria-hidden="true" className="mr-1.5 text-faint">
+                  └
+                </span>
+              )}
               <span className="min-w-0 wrap-anywhere">{s.name}</span>
             </div>
             <div className="relative min-h-8 @max-[35rem]/trace:h-5 @max-[35rem]/trace:min-h-0">
@@ -1114,7 +1249,11 @@ export function Trace({ spans }: { spans: Span[] }) {
                 {/* 棒は墨(主色)で、遅い区間だけ障害の赤にする。名前は赤くしない(名前の列に赤い字が混ざると、失敗した区間に読める)。赤は棒と長さの数だけ */}
                 <span className={cn("h-3.5 w-full rounded-sm", s.slow ? "bg-err" : "bg-ink/70")} />
               </div>
-              <span data-span-ms className={cn("absolute top-1/2 ml-2 -translate-y-1/2 text-xs whitespace-nowrap tabular-nums", s.slow ? "font-medium text-err" : "text-muted-foreground")} style={{ left: pct(s.start + s.ms) }}>
+              <span
+                data-span-ms
+                className={cn("absolute top-1/2 ml-2 -translate-y-1/2 text-xs whitespace-nowrap tabular-nums", s.slow ? "font-medium text-err" : "text-muted-foreground")}
+                style={{ left: pct(s.start + s.ms) }}
+              >
                 {fmtDur(s.ms)}
               </span>
             </div>

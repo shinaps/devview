@@ -99,7 +99,21 @@ const rem = () => parseFloat(getComputedStyle(document.documentElement).fontSize
  * full: 大きく見る画面。画像を描く大きさ(Retina の画像は半分の寸法)のまま、左右に吹き出しを出せる幅を空けて置き、
  * 置いた後は画像と吹き出しの範囲だけの大きさにして onFrame で知らせる(ZoomPane に渡す1枚の絵の大きさ)
  */
-function NotesView({ alt, img, notes, full, onOpen, onFrame }: { alt: string; img: Img; notes: ImageNote[]; full?: boolean; onOpen?: () => void; onFrame?: (size: { w: number; h: number }) => void }) {
+function NotesView({
+  alt,
+  img,
+  notes,
+  full,
+  onOpen,
+  onFrame,
+}: {
+  alt: string
+  img: Img
+  notes: ImageNote[]
+  full?: boolean
+  onOpen?: () => void
+  onFrame?: (size: { w: number; h: number }) => void
+}) {
   const outer = useRef<HTMLDivElement>(null)
   const box = useRef<HTMLDivElement>(null)
   const tips = useRef<(HTMLDivElement | null)[]>([])
@@ -161,7 +175,12 @@ function NotesView({ alt, img, notes, full, onOpen, onFrame }: { alt: string; im
   }, [onFrame])
   return (
     <div ref={outer} style={full ? { width: x1 - x0 } : undefined}>
-      <div ref={box} data-image-notes-box={list ? "list" : places ? "bubbles" : undefined} className="relative" style={full ? { height: top + ih + bottom, width: W, marginLeft: -x0 } : { height: top + ih + bottom }}>
+      <div
+        ref={box}
+        data-image-notes-box={list ? "list" : places ? "bubbles" : undefined}
+        className="relative"
+        style={full ? { height: top + ih + bottom, width: W, marginLeft: -x0 } : { height: top + ih + bottom }}
+      >
         <ImageFrame alt={alt} onOpen={onOpen} className="absolute top-0" style={{ left: ix, top, width: iw }}>
           {/* 大きく見る画面ではドラッグで絵を動かすので、画像そのものをドラッグで持ち出させない */}
           <img src={img.src} alt={alt} width={img.w} height={img.h} decoding="async" draggable={!full} className="block h-auto w-full" />
@@ -182,12 +201,21 @@ function NotesView({ alt, img, notes, full, onOpen, onFrame }: { alt: string; im
               )}
               {/* 番号は、範囲なら枠の左上の角に、点ならその点に置く(範囲の真ん中に置くと、指している中身を番号が隠す) */}
               {list && (
-                <span aria-hidden data-image-notes-mark className={cn("pointer-events-none absolute flex size-6 items-center justify-center rounded-full text-xs font-semibold outline-1 outline-tip-ink", toneOf(n).bg, toneOf(n).text)} style={{ left: t.x0 - 12, top: top + t.y0 - 12 }}>
+                <span
+                  aria-hidden
+                  data-image-notes-mark
+                  className={cn(
+                    "pointer-events-none absolute flex size-6 items-center justify-center rounded-full text-xs font-semibold outline-1 outline-tip-ink",
+                    toneOf(n).bg,
+                    toneOf(n).text,
+                  )}
+                  style={{ left: t.x0 - 12, top: top + t.y0 - 12 }}
+                >
                   {i + 1}
                 </span>
               )}
               {/* 一覧にしたときも吹き出しは隠して描いておく(列の幅が広がったら、測り直して吹き出しに戻す) */}
-              {(
+              {
                 <div
                   ref={(el) => {
                     tips.current[i] = el
@@ -202,7 +230,7 @@ function NotesView({ alt, img, notes, full, onOpen, onFrame }: { alt: string; im
                   {p && !list && <Bubble place={p} fill={toneOf(n).fill} />}
                   <span data-image-notes-text>{n.text}</span>
                 </div>
-              )}
+              }
             </div>
           )
         })}
@@ -243,8 +271,7 @@ function bubblePath(w: number, h: number, side: Side, a: number) {
   const across = side === "right" || side === "left"
   // 写す前の形の幅と高さ(口は左の辺)
   const [W, H] = across ? [w, h] : [h, w]
-  const map = (x: number, y: number): [number, number] =>
-    side === "right" ? [x, y] : side === "left" ? [w - x, y] : side === "below" ? [y, x] : [y, h - x]
+  const map = (x: number, y: number): [number, number] => (side === "right" ? [x, y] : side === "left" ? [w - x, y] : side === "below" ? [y, x] : [y, h - x])
   const r = RADIUS
   const k = K * r
   // 口の斜めの辺の上で、付け根の広がりが終わる所(f)と、先の丸めが始まる所(1 - g)の割合
@@ -252,7 +279,12 @@ function bubblePath(w: number, h: number, side: Side, a: number) {
   const g = 0.12
   const P = (...xy: number[]) => {
     const out: string[] = []
-    for (let i = 0; i < xy.length; i += 2) out.push(map(xy[i], xy[i + 1]).map((v) => +v.toFixed(2)).join(" "))
+    for (let i = 0; i < xy.length; i += 2)
+      out.push(
+        map(xy[i], xy[i + 1])
+          .map((v) => +v.toFixed(2))
+          .join(" "),
+      )
     return out.join(" ")
   }
   return [
@@ -285,8 +317,17 @@ const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v
  * 置いた吹き出しにもどの指す所にも重ならない所を選ぶ。そのうち、画像に重なる面積と、画像の上下にはみ出す高さ × 吹き出しの幅の和が小さい所を先にする。
  * 1つでも置けなければ undefined(番号と一覧にする)。top・bottom は、画像の上・下にはみ出した高さ(図の上下を空ける分)
  */
-export function placeAll(targets: Box[], sizes: { w: number; h: number }[], { W, H, image }: { W: number; H: number; image: Box }): { places: Place[]; top: number; bottom: number } | undefined {
-  const keep = targets.map((t) => ({ x0: t.x0 - (t.x1 === t.x0 ? POINT : 0), y0: t.y0 - (t.y1 === t.y0 ? POINT : 0), x1: t.x1 + (t.x1 === t.x0 ? POINT : 0), y1: t.y1 + (t.y1 === t.y0 ? POINT : 0) }))
+export function placeAll(
+  targets: Box[],
+  sizes: { w: number; h: number }[],
+  { W, H, image }: { W: number; H: number; image: Box },
+): { places: Place[]; top: number; bottom: number } | undefined {
+  const keep = targets.map((t) => ({
+    x0: t.x0 - (t.x1 === t.x0 ? POINT : 0),
+    y0: t.y0 - (t.y1 === t.y0 ? POINT : 0),
+    x1: t.x1 + (t.x1 === t.x0 ? POINT : 0),
+    y1: t.y1 + (t.y1 === t.y0 ? POINT : 0),
+  }))
   const placed: Box[] = []
   const out: Place[] = []
   for (let i = 0; i < targets.length; i++) {

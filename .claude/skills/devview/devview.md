@@ -2,7 +2,7 @@
 
 devview は、人に見せたいことを1枚の文書にして見せる。文書は Markdown で、構成図・手順図・API・差分などの部品を埋め込める。部品の材料(データ)は同じ名前の JSON に書く。どちらも見せるための使い捨てで、保守しない。
 
-依頼が「書き出さない」「devview のソースを読まない」などと言うときは、この手引きの手順(publish、devview の改善の push など)より依頼を優先する。
+依頼が「書き出さない」「devview のソースを読まない」などと言うときは、この手引きの手順(publish など)より依頼を優先する。
 
 ## 読むファイル
 
@@ -24,7 +24,8 @@ devview は、人に見せたいことを1枚の文書にして見せる。文�
 `devview …` で呼ぶ。PATH になければ(シェルは呼び出しごとに新しいので毎回)、先にこの行で代わりを定義する。
 
 ```sh
-command -v devview >/dev/null || devview() { node "${DEVVIEW_HOME:-$HOME/shinaps/devview-project/devview}/packages/cli/bin/devview.js" "$@"; }
+export PATH="$PATH:$HOME/.local/bin"
+command -v devview >/dev/null || devview() { bun "${DEVVIEW_HOME:-$HOME/shinaps/devview-project/devview}/packages/cli/bin/devview.js" "$@"; }
 ```
 
 - `devview check [file|dir...]` 検証(既定は `.devview`)。`devview publish <file> -o <out.html>` 外部通信のない単一 HTML に書き出す。`devview serve [dir]` ローカルで開き、保存で再読み込み(書き出さずに描画を確かめるときもこれ)。
@@ -40,11 +41,7 @@ command -v devview >/dev/null || devview() { node "${DEVVIEW_HOME:-$HOME/shinaps
 
 ## devview 自体の改善
 
-devview やこのスキルの問題に気づいたら、作業中のプロジェクトにワークアラウンドを書かず、`DEVVIEW_HOME` の devview リポジトリで直す。
-
-- そのリポジトリの `CLAUDE.md` に従い、`pnpm verify` を通す。スキーマは既存の `examples/` が通るまま(後方互換)にする。
-- コミットメッセージに見つけたプロジェクト・イシューを書き、ほかの未コミットの変更を含めずに `origin main` に push する(合意済みなので確認は不要)。
-- publish・serve が「ビルドより新しい」と出したら `pnpm --dir "$DEVVIEW_HOME" build`。本筋を止めるほど大きい改善は、伝えて後に回す。
+問題があれば再現手順を利用者に伝える。開発用の checkout で変更を任されている場合は、そのリポジトリの AGENTS.md に従う。インストール済みの配布物を直接編集しない。
 
 ## 見せ方
 

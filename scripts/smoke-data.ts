@@ -1,4 +1,4 @@
-// API・データ・量のグラフ・計画の表・変更(差分・変更前後)の描かれ方の確かめ。smoke.mjs から呼ぶ。
+// API・データ・量のグラフ・計画の表・変更(差分・変更前後)の描かれ方の確かめ。smoke.ts から呼ぶ。
 // 部品カタログの見本(節の見出し h4 の id がカタログのキー)と、極端なデータの材料(scripts/fixtures/data-extreme)で見る
 
 /** カタログの節(h4#key)から次の見出しまでの要素。ブラウザの中で動かす */
@@ -24,7 +24,7 @@ export async function checkDataParts({ failures, until }, page) {
       let n = 0
       for (const f of window.__section("diff").flatMap((e) => [...e.querySelectorAll("[data-split-diff]")])) {
         for (const at of f.querySelectorAll("[data-at-line]")) {
-          const kind = at.dataset.line
+          const kind = (at as HTMLElement).dataset.line
           if (kind === " ") continue
           n++
           const other = [...f.querySelectorAll(`[data-line="${kind}"]:not([data-at-line])`)][0]
@@ -33,7 +33,7 @@ export async function checkDataParts({ failures, until }, page) {
           if (!other) continue
           if (bg(at) !== bg(other)) out.push(`指す行の地が区分の地と違う(${kind} ${bg(at)} / ${bg(other)})`)
           if (num(at) !== num(other)) out.push(`指す行の行番号の色が区分の色と違う(${kind} ${num(at)} / ${num(other)})`)
-          if (getComputedStyle(at.previousElementSibling).fontWeight < 700) out.push("指す行の行番号が太くない")
+          if (Number(getComputedStyle(at.previousElementSibling).fontWeight) < 700) out.push("指す行の行番号が太くない")
         }
       }
       return { out, n }
@@ -44,7 +44,15 @@ export async function checkDataParts({ failures, until }, page) {
   // 折り返すかは画面の差分で1つの値なので、ボタンは1つだけ押す(全部押すと押した数だけ行き来する)。表示が変わったのを見てから確かめる
   const flip = async (want) => {
     await page.locator("#diff ~ * [data-diff-wrap]").first().click()
-    const done = () => page.evaluate((want) => window.__section("diff").flatMap((e) => [...e.querySelectorAll("[data-diff-hunk]")]).every((h) => h.matches("[data-wrapped]") === want), want)
+    const done = () =>
+      page.evaluate(
+        (want) =>
+          window
+            .__section("diff")
+            .flatMap((e) => [...e.querySelectorAll("[data-diff-hunk]")])
+            .every((h) => h.matches("[data-wrapped]") === want),
+        want,
+      )
     if (!(await until(done, 2000))) fail(`差分の「折り返す」を押しても、${want ? "折り返す" : "折り返さない"}表示にならない`)
   }
   await flip(true)
@@ -57,11 +65,20 @@ export async function checkCardHeads({ failures }, page) {
   const fail = (m) => failures.push(`[データ ${page.viewportSize().width}] ${m}`)
   const r = await page.evaluate(() => {
     const keys = ["api-2", "table"]
-    const cards = keys.flatMap((k) => window.__section(k).flatMap((e) => [...e.querySelectorAll("[data-ref]")].filter((c) => c.querySelector(":scope > [data-slot=card-head], :scope > div")))).filter((c) => !c.parentElement.closest("[data-ref]"))
+    const cards = keys
+      .flatMap((k) => window.__section(k).flatMap((e) => [...e.querySelectorAll("[data-ref]")].filter((c) => c.querySelector(":scope > [data-slot=card-head], :scope > div"))))
+      .filter((c) => !c.parentElement.closest("[data-ref]"))
     const heads = cards.map((c) => c.firstElementChild)
-    const groups = window.__section("api-2").map((e) => ({ cards: e.querySelectorAll("[data-ref]:has([data-auth]), [data-ref]").length, auth: e.querySelectorAll("[data-auth]").length, shared: e.querySelectorAll("[data-shared-auth]").length })).filter((g) => g.cards > 1)
+    const groups = window
+      .__section("api-2")
+      .map((e) => ({
+        cards: e.querySelectorAll("[data-ref]:has([data-auth]), [data-ref]").length,
+        auth: e.querySelectorAll("[data-auth]").length,
+        shared: e.querySelectorAll("[data-shared-auth]").length,
+      }))
+      .filter((g) => g.cards > 1)
     return {
-      ok: heads.filter((h) => h.querySelector('[data-review="ok"]')).map((h) => h.closest("[data-ref]").dataset.ref),
+      ok: heads.filter((h) => h.querySelector('[data-review="ok"]')).map((h) => (h.closest("[data-ref]") as HTMLElement).dataset.ref),
       issues: heads.filter((h) => h.querySelector('[data-review="diff"], [data-review="missing"]')).length,
       groups,
     }
@@ -87,7 +104,8 @@ export const fieldTableIssues = (root) => {
       const id = name?.querySelector("code")
       if (id && lines(id) > 1) out.push(`${where}: 名前が途中で折れる(${id.textContent})`)
       const rn = name?.querySelector("[data-renamed-from]")
-      if (rn && id && Math.abs(rn.getBoundingClientRect().top - id.getBoundingClientRect().top) > 4 && !t.closest("[data-stacked]")) out.push(`${where}: 前の名前と今の名前が別の行に分かれる(${id.textContent})`)
+      if (rn && id && Math.abs(rn.getBoundingClientRect().top - id.getBoundingClientRect().top) > 4 && !t.closest("[data-stacked]"))
+        out.push(`${where}: 前の名前と今の名前が別の行に分かれる(${id.textContent})`)
       for (const w of type?.querySelectorAll("[data-was]") ?? []) {
         const [a, b] = [...w.children].map((c) => c.getBoundingClientRect())
         // 縦に積んだ表で、前と今を並べると行の幅に入らない長い型(Record<…> など)だけは、矢印の所で2行に分けてよい
@@ -96,7 +114,8 @@ export const fieldTableIssues = (root) => {
       }
       for (const c of type?.querySelectorAll("code") ?? []) if (lines(c) > 1) out.push(`${where}: 型が途中で折れる(${c.textContent})`)
       const desc = tr.querySelector("td:last-child")
-      if (!t.closest("[data-stacked]") && getComputedStyle(t.querySelector("tbody")).display === "grid" && desc && desc.getBoundingClientRect().width < 14 * remPx - 1) out.push(`${where}: 説明の列が 14rem より狭い(${Math.round(desc.getBoundingClientRect().width)}px)`)
+      if (!t.closest("[data-stacked]") && getComputedStyle(t.querySelector("tbody")).display === "grid" && desc && desc.getBoundingClientRect().width < 14 * remPx - 1)
+        out.push(`${where}: 説明の列が 14rem より狭い(${Math.round(desc.getBoundingClientRect().width)}px)`)
     }
     if (t.scrollWidth > t.clientWidth + 1) out.push(`${where}: 表が横にはみ出す`)
   }
@@ -122,7 +141,7 @@ export async function checkRuledTables({ failures }, page) {
     let apiRuled = 0
     const cards = ["api-2", "table"].flatMap((k) => window.__section(k).flatMap((e) => [...e.querySelectorAll("[data-ref]")])).filter((c) => c.querySelector("[data-field-table]"))
     for (const c of cards) {
-      const id = c.dataset.ref
+      const id = (c as HTMLElement).dataset.ref
       const api = id.startsWith("E-")
       const tables = c.querySelectorAll("[data-field-table]")
       if (api && tables.length !== 1) out.push(`${id}: 項目の表が ${tables.length} 個に分かれる(受け取る・返す・エラーを1つの表に載せる)`)
@@ -130,7 +149,8 @@ export async function checkRuledTables({ failures }, page) {
       if (api) {
         const cr = c.getBoundingClientRect()
         const tr = t.getBoundingClientRect()
-        if (tr.left - cr.left > 2 || cr.right - tr.right > 2) out.push(`${id}: 項目の表がカードの端まで広がらない(左 ${Math.round(tr.left - cr.left)}px・右 ${Math.round(cr.right - tr.right)}px)`)
+        if (tr.left - cr.left > 2 || cr.right - tr.right > 2)
+          out.push(`${id}: 項目の表がカードの端まで広がらない(左 ${Math.round(tr.left - cr.left)}px・右 ${Math.round(cr.right - tr.right)}px)`)
         for (const b of t.querySelectorAll("tbody")) {
           const head = b.querySelector("tr")
           if (!head?.matches("[data-section]")) out.push(`${id}: 区切りが帯の行から始まらない(${b.textContent.slice(0, 20)})`)
@@ -154,7 +174,7 @@ export async function checkRuledTables({ failures }, page) {
       }
       for (const [i, xs] of lefts) if (xs.size > 1) out.push(`${id}: ${i + 1} 列目の縦線が行ごとにずれる(${[...xs].join(", ")})`)
     }
-    return { out, ruled, apiRuled, api: cards.filter((c) => c.dataset.ref.startsWith("E-")).length }
+    return { out, ruled, apiRuled, api: cards.filter((c) => (c as HTMLElement).dataset.ref.startsWith("E-")).length }
   })
   if (!r.api) fail("項目の表のある API のカードがない(罫線を確かめられない)")
   if (!r.apiRuled) fail("列を並べた API の項目の表がない(縦線を確かめられない)")
@@ -166,17 +186,23 @@ export async function checkRuledTables({ failures }, page) {
 export async function checkCompareCode({ failures }, page) {
   const fail = (m) => failures.push(`[データ ${page.viewportSize().width}] ${m}`)
   const r = await page.evaluate(() =>
-    window.__section("compare").flatMap((e) => [...e.querySelectorAll("[data-code]")]).map((c) => {
-      const pre = c.querySelector("pre")
-      const text = pre.textContent
-      return { text: text.trim().split("\n").pop().slice(-30), over: pre.scrollWidth > pre.clientWidth + 1, border: parseFloat(getComputedStyle(c).borderTopWidth) }
-    }),
+    window
+      .__section("compare")
+      .flatMap((e) => [...e.querySelectorAll("[data-code]")])
+      .map((c) => {
+        const pre = c.querySelector("pre")
+        const text = pre.textContent
+        return { text: text.trim().split("\n").pop().slice(-30), over: pre.scrollWidth > pre.clientWidth + 1, border: parseFloat(getComputedStyle(c).borderTopWidth) }
+      }),
   )
   if (!r.length) fail("比較の中のコードがない(確かめられない)")
   const inner = await page.evaluate(() => {
     const sec = window.__section("compare")
     return {
-      stats: sec.flatMap((e) => [...e.querySelectorAll("[data-stat-tone], [data-stat-value]")]).map((v) => v.closest("[data-stat-row] > div")).filter((d) => d && parseFloat(getComputedStyle(d).borderTopWidth) > 0).length,
+      stats: sec
+        .flatMap((e) => [...e.querySelectorAll("[data-stat-tone], [data-stat-value]")])
+        .map((v) => v.closest("[data-stat-row] > div"))
+        .filter((d) => d && parseFloat(getComputedStyle(d).borderTopWidth) > 0).length,
       bullets: sec.flatMap((e) => [...e.querySelectorAll("[data-compare-rows] [data-row] > ul")]).filter((u) => getComputedStyle(u).listStyleType !== "none").length,
     }
   })
@@ -202,11 +228,13 @@ export async function checkErrorRows({ failures }, page) {
       const errs = [...c.querySelectorAll("[data-error]")]
       rows += errs.length
       const lefts = (sel) => new Set([...c.querySelectorAll(sel)].map((x) => Math.round(x.getBoundingClientRect().left)))
-      for (const i of [1, 3]) if (errs.length && lefts(`[data-fields] tr > td:nth-child(${i}), [data-error] > td:nth-child(${i})`).size > 1) out.push(`${c.dataset.ref}: エラーの行の${i === 1 ? "名前" : "説明"}の列が項目の表とそろわない`)
+      for (const i of [1, 3])
+        if (errs.length && lefts(`[data-fields] tr > td:nth-child(${i}), [data-error] > td:nth-child(${i})`).size > 1)
+          out.push(`${(c as HTMLElement).dataset.ref}: エラーの行の${i === 1 ? "名前" : "説明"}の列が項目の表とそろわない`)
       for (const e of c.querySelectorAll("[data-error][data-change], [data-error-header][data-change]")) {
         const clear = (x) => !x || getComputedStyle(x).backgroundColor === "rgba(0, 0, 0, 0)"
-        if (clear(e) && clear(e.querySelector("td"))) out.push(`${c.dataset.ref}: 区分のあるエラーの行に地の色がない(${e.textContent.slice(0, 20)})`)
-        if (e.dataset.change === "removed" && e.matches("[data-error]")) {
+        if (clear(e) && clear(e.querySelector("td"))) out.push(`${(c as HTMLElement).dataset.ref}: 区分のあるエラーの行に地の色がない(${e.textContent.slice(0, 20)})`)
+        if ((e as HTMLElement).dataset.change === "removed" && e.matches("[data-error]")) {
           const code = e.querySelector("code") ?? e
           const err = getComputedStyle(document.documentElement).getPropertyValue("--color-err").trim()
           const probe = document.createElement("span")
@@ -214,7 +242,7 @@ export async function checkErrorRows({ failures }, page) {
           document.body.append(probe)
           const red = getComputedStyle(probe).color
           probe.remove()
-          if (getComputedStyle(code).color === red) out.push(`${c.dataset.ref}: 消したエラーの数字が赤い(削除の赤と見分けられない)`)
+          if (getComputedStyle(code).color === red) out.push(`${(c as HTMLElement).dataset.ref}: 消したエラーの数字が赤い(削除の赤と見分けられない)`)
         }
       }
       // 色の地の行の faint(任意・省略あり・NULL・→・└)は faint のままにしない
@@ -224,7 +252,8 @@ export async function checkErrorRows({ failures }, page) {
       document.body.append(p)
       const faintRgb = getComputedStyle(p).color
       p.remove()
-      for (const t of c.querySelectorAll("tr[data-change] .text-faint")) if (getComputedStyle(t).color === faintRgb) out.push(`${c.dataset.ref}: 色の地の行の faint の文字が薄いまま(${t.textContent})`)
+      for (const t of c.querySelectorAll("tr[data-change] .text-faint"))
+        if (getComputedStyle(t).color === faintRgb) out.push(`${(c as HTMLElement).dataset.ref}: 色の地の行の faint の文字が薄いまま(${t.textContent})`)
     }
     return { out, rows }
   })
@@ -242,15 +271,21 @@ export async function checkRoutes({ failures }, page) {
       const kids = [...c.querySelectorAll("[data-chain-route]")]
       if (kids.length > 1) restarts++
       // 経路の行どうしは、折り返しの行の間より広く空く
-      for (let i = 1; i < kids.length; i++) if (kids[i].getBoundingClientRect().top - kids[i - 1].getBoundingClientRect().bottom < 10) out.push(`${c.closest("[data-ref]")?.dataset.ref}: 経路の行の間が詰まり、折り返しと見分けられない`)
+      for (let i = 1; i < kids.length; i++)
+        if (kids[i].getBoundingClientRect().top - kids[i - 1].getBoundingClientRect().bottom < 10)
+          out.push(`${(c.closest("[data-ref]") as HTMLElement)?.dataset.ref}: 経路の行の間が詰まり、折り返しと見分けられない`)
     }
-    for (const card of window.__section("api-2").flatMap((e) => [...e.querySelectorAll("[data-ref^='E-']")]).filter((x) => x.querySelector("[data-event-route]"))) {
-      const pub = card.querySelector("[data-publisher]")?.dataset.publisher
-      const inHead = [...card.firstElementChild.querySelectorAll("[data-copy]")].map((x) => x.dataset.copy)
-      if (inHead.includes(pub)) out.push(`${card.dataset.ref}: 発行する部品のチップが見出しと経路の2回出る`)
+    for (const card of window
+      .__section("api-2")
+      .flatMap((e) => [...e.querySelectorAll("[data-ref^='E-']")])
+      .filter((x) => x.querySelector("[data-event-route]"))) {
+      const pub = (card.querySelector("[data-publisher]") as HTMLElement)?.dataset.publisher
+      const inHead = [...card.firstElementChild.querySelectorAll("[data-copy]")].map((x) => (x as HTMLElement).dataset.copy)
+      if (inHead.includes(pub)) out.push(`${(card as HTMLElement).dataset.ref}: 発行する部品のチップが見出しと経路の2回出る`)
       const head = card.querySelector("[data-event-route]").closest(".grid")?.firstElementChild?.textContent
-      if (head !== "経路") out.push(`${card.dataset.ref}: イベントの経路に左の列の見出し「経路」がない(${head})`)
-      if (/発行|受ける/.test(card.querySelector("[data-event-route]").textContent)) out.push(`${card.dataset.ref}: 経路の矢印の間に「発行」「受ける」の見出しが挟まる`)
+      if (head !== "経路") out.push(`${(card as HTMLElement).dataset.ref}: イベントの経路に左の列の見出し「経路」がない(${head})`)
+      if (/発行|受ける/.test(card.querySelector("[data-event-route]").textContent))
+        out.push(`${(card as HTMLElement).dataset.ref}: 経路の矢印の間に「発行」「受ける」の見出しが挟まる`)
     }
     return { out, restarts }
   })
@@ -270,10 +305,19 @@ export async function checkTableCards({ failures }, page) {
     const removed = q("[data-index][data-change=removed]")
     return {
       bucket: q("[data-ref='uploads']").map((c) => c.firstElementChild.querySelector("[data-store]")?.textContent ?? ""),
-      links: q("[data-key^='→'] button, button[data-key-link]").map((b) => ({ line: [b, ...b.querySelectorAll("*")].some((x) => getComputedStyle(x).textDecorationLine.includes("underline")), border: parseFloat(getComputedStyle(b).borderTopWidth), text: b.textContent.trim(), lines: Math.round(b.getBoundingClientRect().height / parseFloat(getComputedStyle(b).lineHeight)) })),
+      links: q("[data-key^='→'] button, button[data-key-link]").map((b) => ({
+        line: [b, ...b.querySelectorAll("*")].some((x) => getComputedStyle(x).textDecorationLine.includes("underline")),
+        border: parseFloat(getComputedStyle(b).borderTopWidth),
+        text: b.textContent.trim(),
+        lines: Math.round(b.getBoundingClientRect().height / parseFloat(getComputedStyle(b).lineHeight)),
+      })),
       layoutTags: q("[data-layout-key] [data-slot=badge]").length,
       layouts: q("[data-layout-key]").length,
-      removed: removed.map((x) => ({ tag: getComputedStyle(x.querySelector("[data-slot=badge] span, [data-slot=badge]")).textDecorationLine, name: x.querySelector("[data-index-name]") ? getComputedStyle(x.querySelector("[data-index-name]")).textDecorationLine : "none", cols: getComputedStyle(x.querySelector("[data-index-cols]")).textDecorationLine })),
+      removed: removed.map((x) => ({
+        tag: getComputedStyle(x.querySelector("[data-slot=badge] span, [data-slot=badge]")).textDecorationLine,
+        name: x.querySelector("[data-index-name]") ? getComputedStyle(x.querySelector("[data-index-name]")).textDecorationLine : "none",
+        cols: getComputedStyle(x.querySelector("[data-index-cols]")).textDecorationLine,
+      })),
     }
   })
   if (!r.bucket.length || r.bucket.some((t) => !t)) fail(`バケットのカードの見出しに置き場所の名前が出ない(${r.bucket.join(" / ")})`)
@@ -284,7 +328,9 @@ export async function checkTableCards({ failures }, page) {
   if (!r.layouts) fail("分割・クラスタの要約がない(確かめられない)")
   if (r.layoutTags) fail(`分割・クラスタの要約の見出しが、列のキーと同じ札の形で出る(${r.layoutTags} 個)`)
   if (!r.removed.length) fail("消した索引がない(確かめられない)")
-  for (const x of r.removed) if (x.tag.includes("line-through") || x.name.includes("line-through") || !x.cols.includes("line-through")) fail(`消した索引の取り消し線が列の並びだけでない(札 ${x.tag}・名前 ${x.name}・列 ${x.cols})`)
+  for (const x of r.removed)
+    if (x.tag.includes("line-through") || x.name.includes("line-through") || !x.cols.includes("line-through"))
+      fail(`消した索引の取り消し線が列の並びだけでない(札 ${x.tag}・名前 ${x.name}・列 ${x.cols})`)
 }
 
 /**
@@ -297,34 +343,39 @@ export async function checkLineCharts({ failures }, page) {
   // full だけの組は checkDataParts を通らずにここへ来るので、節を引く関数もここで入れる
   await page.evaluate(`window.__section = ${SECTION}`)
   const r = await page.evaluate(() =>
-    ["chart"].flatMap((k) => window.__section(k)).flatMap((e) => [...e.querySelectorAll("figure[data-chart-series]")]).map((fig) => {
-      const legend = fig.querySelector("[data-chart-legend]")?.textContent ?? ""
-      const out = []
-      const modes = []
-      for (const panel of fig.querySelectorAll("[data-chart-panel]")) {
-        const svg = panel.querySelector("svg")
-        const plotR = Math.max(...[...svg.querySelectorAll("line.stroke-grid")].map((l) => l.getBoundingClientRect().right))
-        for (const g of svg.querySelectorAll("[data-limit-label]")) {
-          if (g.getBoundingClientRect().left < plotR) out.push(`しきい値のラベル「${g.textContent}」が描く所の中にある`)
-          if (!/\d/.test(g.textContent)) out.push(`しきい値のラベル「${g.textContent}」に値がない`)
+    ["chart"]
+      .flatMap((k) => window.__section(k))
+      .flatMap((e) => [...e.querySelectorAll("figure[data-chart-series]")])
+      .map((fig) => {
+        const legend = fig.querySelector("[data-chart-legend]")?.textContent ?? ""
+        const out = []
+        const modes = []
+        for (const panel of fig.querySelectorAll("[data-chart-panel]")) {
+          const svg = panel.querySelector("svg")
+          const plotR = Math.max(...[...svg.querySelectorAll("line.stroke-grid")].map((l) => l.getBoundingClientRect().right))
+          for (const g of svg.querySelectorAll("[data-limit-label]")) {
+            if (g.getBoundingClientRect().left < plotR) out.push(`しきい値のラベル「${g.textContent}」が描く所の中にある`)
+            if (!/\d/.test(g.textContent)) out.push(`しきい値のラベル「${g.textContent}」に値がない`)
+          }
+          const lines = svg.querySelectorAll("[data-chart-line]").length
+          const areas = svg.querySelectorAll("[data-chart-area]").length
+          const ends = svg.querySelectorAll("[data-chart-end]").length
+          const named = panel.querySelectorAll("[data-chart-legend] > span:not([data-chart-unit])").length
+          // 名前を出す系列の数: 折れ線は線の数、積み上げは面と合計
+          const want = lines + (areas ? areas + 1 : 0)
+          if (named && ends) out.push(`系列の名前が凡例(${named})と右端の札(${ends})の両方に出る`)
+          if (named !== want && ends !== want) out.push(`${want} 系列のうち、凡例に ${named}・右端の札に ${ends} しか名前がない`)
+          if (want >= 3) modes.push(ends ? "ends" : "legend")
+          for (const e of svg.querySelectorAll("[data-chart-end]")) if (e.getBoundingClientRect().left < plotR) out.push(`系列名「${e.textContent}」が描く所の中にある`)
+          const pts = svg.querySelectorAll("[data-chart-hit]").length
+          if (pts > 8 && svg.querySelector('[data-chart-mark=""]')) out.push(`点が ${pts} ある系列に、全部の点の印が付く`)
+          for (const rg of svg.querySelectorAll("[data-chart-range]"))
+            if (Number(rg.getAttribute("fill-opacity")) > 0.1) out.push(`範囲の網が濃い(${rg.getAttribute("fill-opacity")})`)
+          for (const b of svg.querySelectorAll("[data-chart-band]"))
+            if (Number(b.getAttribute("stroke-width")) > 0.75 || Number(b.getAttribute("stroke-opacity")) > 0.5) out.push("信頼区間の縁の線が太いか濃い")
         }
-        const lines = svg.querySelectorAll("[data-chart-line]").length
-        const areas = svg.querySelectorAll("[data-chart-area]").length
-        const ends = svg.querySelectorAll("[data-chart-end]").length
-        const named = panel.querySelectorAll("[data-chart-legend] > span:not([data-chart-unit])").length
-        // 名前を出す系列の数: 折れ線は線の数、積み上げは面と合計
-        const want = lines + (areas ? areas + 1 : 0)
-        if (named && ends) out.push(`系列の名前が凡例(${named})と右端の札(${ends})の両方に出る`)
-        if (named !== want && ends !== want) out.push(`${want} 系列のうち、凡例に ${named}・右端の札に ${ends} しか名前がない`)
-        if (want >= 3) modes.push(ends ? "ends" : "legend")
-        for (const e of svg.querySelectorAll("[data-chart-end]")) if (e.getBoundingClientRect().left < plotR) out.push(`系列名「${e.textContent}」が描く所の中にある`)
-        const pts = svg.querySelectorAll("[data-chart-hit]").length
-        if (pts > 8 && svg.querySelector('[data-chart-mark=""]')) out.push(`点が ${pts} ある系列に、全部の点の印が付く`)
-        for (const rg of svg.querySelectorAll("[data-chart-range]")) if (Number(rg.getAttribute("fill-opacity")) > 0.1) out.push(`範囲の網が濃い(${rg.getAttribute("fill-opacity")})`)
-        for (const b of svg.querySelectorAll("[data-chart-band]")) if (Number(b.getAttribute("stroke-width")) > 0.75 || Number(b.getAttribute("stroke-opacity")) > 0.5) out.push("信頼区間の縁の線が太いか濃い")
-      }
-      return { legend, out, modes }
-    }),
+        return { legend, out, modes }
+      }),
   )
   if (!r.length) fail("折れ線グラフがない(確かめられない)")
   if (!r.some((c) => c.modes.includes("ends"))) fail("系列の名前を右端の札で出したグラフがない(凡例と札のどちらか1つを確かめられない)")
@@ -339,8 +390,12 @@ export async function checkPieLeaders({ failures }, page) {
     let n = 0
     for (const svg of window.__section("pie").flatMap((e) => [...e.querySelectorAll('[data-figure="pie"] svg')])) {
       const segs = [...svg.querySelectorAll("[data-pie-leader]")].flatMap((pl) => {
-        const pts = pl.getAttribute("points").trim().split(/\s+/).map((q) => q.split(",").map(Number))
-        return pts.slice(1).map((q, i) => ({ who: pl.dataset.pieLeader, a: pts[i], b: q }))
+        const pts = pl
+          .getAttribute("points")
+          .trim()
+          .split(/\s+/)
+          .map((q) => q.split(",").map(Number))
+        return pts.slice(1).map((q, i) => ({ who: (pl as HTMLElement).dataset.pieLeader, a: pts[i], b: q }))
       })
       n += segs.length
       const len = (s) => Math.hypot(s.b[0] - s.a[0], s.b[1] - s.a[1])
@@ -350,12 +405,14 @@ export async function checkPieLeaders({ failures }, page) {
       for (let i = 0; i < horiz.length; i++)
         for (let j = i + 1; j < horiz.length; j++) {
           const [p, q] = [horiz[i], horiz[j]]
-          if (p.who !== q.who && overlap(p.a[0], p.b[0], q.a[0], q.b[0]) && Math.abs(p.a[1] - q.a[1]) < 5.9) out.push(`横の線「${p.who}」と「${q.who}」が ${Math.abs(p.a[1] - q.a[1]).toFixed(1)}px しか離れない`)
+          if (p.who !== q.who && overlap(p.a[0], p.b[0], q.a[0], q.b[0]) && Math.abs(p.a[1] - q.a[1]) < 5.9)
+            out.push(`横の線「${p.who}」と「${q.who}」が ${Math.abs(p.a[1] - q.a[1]).toFixed(1)}px しか離れない`)
         }
       for (let i = 0; i < vert.length; i++)
         for (let j = i + 1; j < vert.length; j++) {
           const [p, q] = [vert[i], vert[j]]
-          if (p.who !== q.who && overlap(p.a[1], p.b[1], q.a[1], q.b[1]) && Math.abs(p.a[0] - q.a[0]) < 5.9) out.push(`縦の線「${p.who}」と「${q.who}」が ${Math.abs(p.a[0] - q.a[0]).toFixed(1)}px しか離れない`)
+          if (p.who !== q.who && overlap(p.a[1], p.b[1], q.a[1], q.b[1]) && Math.abs(p.a[0] - q.a[0]) < 5.9)
+            out.push(`縦の線「${p.who}」と「${q.who}」が ${Math.abs(p.a[0] - q.a[0]).toFixed(1)}px しか離れない`)
         }
     }
     return { out, n }
@@ -368,7 +425,10 @@ export async function checkPieLeaders({ failures }, page) {
 export async function checkChartHeads({ failures }, page) {
   const fail = (m) => failures.push(`[データ ${page.viewportSize().width}] ${m}`)
   const heads = await page.evaluate(() =>
-    ["chart"].flatMap((k) => window.__section(k)).flatMap((e) => [...e.querySelectorAll("[data-chart-legend]")]).map((l) => ({ text: l.textContent, unit: !!l.querySelector("[data-chart-unit]") })),
+    ["chart"]
+      .flatMap((k) => window.__section(k))
+      .flatMap((e) => [...e.querySelectorAll("[data-chart-legend]")])
+      .map((l) => ({ text: l.textContent, unit: !!l.querySelector("[data-chart-unit]") })),
   )
   if (!heads.length) fail("グラフの頭がない(確かめられない)")
   for (const h of heads) {
@@ -391,7 +451,9 @@ export async function checkExtremeData({ browser, base, failures }) {
     const r = await page.locator("main article").first().evaluate(fieldTableIssues)
     const wide = await page.evaluate(() => {
       const a = document.querySelector("main article").getBoundingClientRect()
-      return [...document.querySelectorAll("main article [data-ref] code, main article [data-ref] del")].filter((e) => e.getBoundingClientRect().right > a.right + 1).map((e) => e.textContent)
+      return [...document.querySelectorAll("main article [data-ref] code, main article [data-ref] del")]
+        .filter((e) => e.getBoundingClientRect().right > a.right + 1)
+        .map((e) => e.textContent)
     })
     for (const m of r) failures.push(`[極端なデータ ${width}] ${m}`)
     if (wide.length) failures.push(`[極端なデータ ${width}] 識別子が本文の列からはみ出す(${wide.slice(0, 3).join(", ")})`)

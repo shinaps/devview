@@ -4,7 +4,30 @@ import { FileJson } from "lucide-react"
 import { createContext, Fragment, useContext, useMemo, type ReactNode } from "react"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { TableCell, TableRow } from "@/components/ui/table"
-import { Card, CardFoot, CardHead, CardTitle, Change, Checks, chipsClass, FieldTable, FieldTree, FieldType, IMPACT_WORD, ImpactOf, KindIcon, Pill, RefChip, ReviewOf, sharedTracks, StatesMark, STRUCK, Tag, type Tracks, Was } from "../components/parts"
+import {
+  Card,
+  CardFoot,
+  CardHead,
+  CardTitle,
+  Change,
+  Checks,
+  chipsClass,
+  FieldTable,
+  FieldTree,
+  FieldType,
+  IMPACT_WORD,
+  ImpactOf,
+  KindIcon,
+  Pill,
+  RefChip,
+  ReviewOf,
+  sharedTracks,
+  StatesMark,
+  STRUCK,
+  Tag,
+  type Tracks,
+  Was,
+} from "../components/parts"
 import { cn } from "@/lib/utils"
 import { BADGE_CHROME, FONT, rem, textWidth, useFontsVersion } from "../lib/measure"
 import { CHANGE_LABEL } from "../lib/model"
@@ -74,16 +97,23 @@ function useTableTracks(t0: Table): Tracks {
         const beside = [
           oldNameOf(c) ? textWidth(oldNameOf(c)!, FONT.sm, 400, true) : 0,
           c.change ? textWidth(CHANGE_LABEL[c.change], FONT.fine, 600) + BADGE_CHROME : 0,
-          ...(depth ? [] : model.impactsFor(`${t.name}.${c.name}`).map((x) => textWidth(IMPACT_WORD, FONT.fine, 500) + TAG_GAP + textWidth(x.id, FONT.fine, 500, true) + BADGE_CHROME)),
+          ...(depth
+            ? []
+            : model.impactsFor(`${t.name}.${c.name}`).map((x) => textWidth(IMPACT_WORD, FONT.fine, 500) + TAG_GAP + textWidth(x.id, FONT.fine, 500, true) + BADGE_CHROME)),
         ].filter(Boolean)
         name = Math.max(name, head + textWidth(c.name, FONT.sm, 500, true) + beside.reduce((a, w) => a + rem(0.375) + w, 0))
         const b = beforeOf(c)
-        const was = (now: string, old: string | undefined, size: number) => textWidth(now, size, 400, true) + (old === undefined || old === now ? 0 : textWidth(old, size, 400, true) + WAS_GAP * 2 + textWidth("→", size, 400))
+        const was = (now: string, old: string | undefined, size: number) =>
+          textWidth(now, size, 400, true) + (old === undefined || old === now ? 0 : textWidth(old, size, 400, true) + WAS_GAP * 2 + textWidth("→", size, 400))
         const nulls = b.null !== undefined && b.null !== !!c.null
         const nul = nulls ? was(nullText(c.null), nullText(b.null), FONT.sm) : c.null ? textWidth("NULL", FONT.sm, 400, true) : 0
         type = Math.max(type, was(c.type, b.type, FONT.sm) + (nul ? rem(0.375) + nul : 0))
         // 札の列は、いちばん広い札1枚(と印)の幅にする。札が2枚以上の行は縦に重ねる(札の合計の幅を取ると、ほとんどの行で空いたまま説明の列が細くなる)
-        for (const x of keyItems(t, c)) tag = Math.max(tag, textWidth(keyLabel(x.k), FONT.fine, 400) + BADGE_CHROME + (x.mark ? MARK_GAP + textWidth(CHANGE_LABEL[MARK_CHANGE[x.mark]], FONT.fine, 600) + BADGE_CHROME : 0))
+        for (const x of keyItems(t, c))
+          tag = Math.max(
+            tag,
+            textWidth(keyLabel(x.k), FONT.fine, 400) + BADGE_CHROME + (x.mark ? MARK_GAP + textWidth(CHANGE_LABEL[MARK_CHANGE[x.mark]], FONT.fine, 600) + BADGE_CHROME : 0),
+          )
         if (c.fields?.length) walk(t, c.fields, depth + 1)
       })
     for (const t of tables) walk(t, t.columns, 0)
@@ -188,7 +218,14 @@ function KeyTag({ k, table, names, pk, struck }: { k: string; table: string; nam
     // (点線の下線は「指を置くと説明が出る」だけの物の印。押せる物と説明だけの物を同じ印にしない)
     <Hint
       hint={`${hint}(押すと ${target} へ移る)`}
-      render={<button type="button" data-key-link onClick={jump} className="inline-flex cursor-pointer items-center rounded-md border border-line bg-panel px-1.5 text-fine leading-5 whitespace-nowrap text-foreground hover:bg-hover" />}
+      render={
+        <button
+          type="button"
+          data-key-link
+          onClick={jump}
+          className="inline-flex cursor-pointer items-center rounded-md border border-line bg-panel px-1.5 text-fine leading-5 whitespace-nowrap text-foreground hover:bg-hover"
+        />
+      }
     >
       {/* 札の略号は灰色、押すと移る先の名前は本文の色(押して行く先がどれかを読ませる) */}
       <span className={tone}>
@@ -285,7 +322,11 @@ function IndexLine({ x }: { x: IndexDef }) {
           </Was>
         </code>
         {/* 索引の名前は括弧に入れる(列の並びと同じ等幅で続けると、どこまでが列でどこからが名前か読めない) */}
-        {x.name && <code data-index-name className="text-xs wrap-anywhere">({x.name})</code>}
+        {x.name && (
+          <code data-index-name className="text-xs wrap-anywhere">
+            ({x.name})
+          </code>
+        )}
         {x.change && <Change change={x.change} />}
       </p>
       {/* 説明はどの索引でも次の行に字下げして置く(新規と削除で置き方がそろい、どの索引の説明かが読める) */}
@@ -387,57 +428,57 @@ export function TableCard({ t }: { t: Table }) {
             const b = beforeOf(c)
             const oldName = oldNameOf(c)
             return (
-            <TableRow data-change={c.change} data-field={path}>
-              <TableCell>
-                <span className="inline-flex flex-wrap items-center gap-1.5">
-                  {name}
-                  {/* 名前を変えた列は、前の名前を打ち消し線で添える(カードだけ見ても、前の列と同じものだと分かるように) */}
-                  {oldName && (
-                    <span data-renamed-from className={`font-mono text-xs text-muted-foreground ${STRUCK}`} title="変更前の列名">
-                      {oldName}
-                    </span>
-                  )}
-                  {c.change && <Change change={c.change} />}
-                  {path === c.name && <ImpactOf id={`${t.name}.${c.name}`} />}
-                  {path === c.name && model.stateColumns.has(`${t.name}.${c.name}`) && <StatesMark column={`${t.name}.${c.name}`} />}
-                </span>
-              </TableCell>
-              <TableCell>
-                {/* 型・NULL の変更は ER図の左右・API の項目と同じく「前 → 今」で、前の値に取り消し線を引く */}
-                <span className="inline-flex flex-wrap items-center gap-x-1.5">
-                  <Was was={b.type !== undefined && b.type !== c.type ? <FieldType>{b.type}</FieldType> : undefined}>
-                    <FieldType>{c.type}</FieldType>
-                  </Was>
-                  {b.null !== undefined && b.null !== !!c.null ? (
-                    <span className="font-mono text-xs text-faint">
-                      <Was was={nullText(b.null)}>{nullText(c.null)}</Was>
-                    </span>
-                  ) : (
-                    c.null && <span className="font-mono text-xs text-faint">NULL</span>
-                  )}
-                </span>
-              </TableCell>
-              <TableCell>
-                <span className="inline-flex flex-wrap gap-1">
-                  {keyItems(t, c).map((x) => (
-                    <KeyMark key={`${x.mark ?? ""}${x.k}`} item={x} table={t.name} names={names} pk={pk} />
-                  ))}
-                </span>
-              </TableCell>
-              <TableCell className="text-muted-foreground">
-                {c.desc && <Prose text={c.desc} />}
-                {/* 取りうる値は説明の文と分けて並べる(状態遷移図の状態の名前と同じ綴りで照らせるように、識別子のまま出す) */}
-                {c.values && c.values.length > 0 && (
-                  <span data-col-values className={cn("flex flex-wrap gap-1", c.desc && "mt-1")}>
-                    {c.values.map((v) => (
-                      <code key={v} className="rounded-sm border border-line bg-soft px-1 font-mono text-fine text-ink">
-                        {v}
-                      </code>
+              <TableRow data-change={c.change} data-field={path}>
+                <TableCell>
+                  <span className="inline-flex flex-wrap items-center gap-1.5">
+                    {name}
+                    {/* 名前を変えた列は、前の名前を打ち消し線で添える(カードだけ見ても、前の列と同じものだと分かるように) */}
+                    {oldName && (
+                      <span data-renamed-from className={`font-mono text-xs text-muted-foreground ${STRUCK}`} title="変更前の列名">
+                        {oldName}
+                      </span>
+                    )}
+                    {c.change && <Change change={c.change} />}
+                    {path === c.name && <ImpactOf id={`${t.name}.${c.name}`} />}
+                    {path === c.name && model.stateColumns.has(`${t.name}.${c.name}`) && <StatesMark column={`${t.name}.${c.name}`} />}
+                  </span>
+                </TableCell>
+                <TableCell>
+                  {/* 型・NULL の変更は ER図の左右・API の項目と同じく「前 → 今」で、前の値に取り消し線を引く */}
+                  <span className="inline-flex flex-wrap items-center gap-x-1.5">
+                    <Was was={b.type !== undefined && b.type !== c.type ? <FieldType>{b.type}</FieldType> : undefined}>
+                      <FieldType>{c.type}</FieldType>
+                    </Was>
+                    {b.null !== undefined && b.null !== !!c.null ? (
+                      <span className="font-mono text-xs text-faint">
+                        <Was was={nullText(b.null)}>{nullText(c.null)}</Was>
+                      </span>
+                    ) : (
+                      c.null && <span className="font-mono text-xs text-faint">NULL</span>
+                    )}
+                  </span>
+                </TableCell>
+                <TableCell>
+                  <span className="inline-flex flex-wrap gap-1">
+                    {keyItems(t, c).map((x) => (
+                      <KeyMark key={`${x.mark ?? ""}${x.k}`} item={x} table={t.name} names={names} pk={pk} />
                     ))}
                   </span>
-                )}
-              </TableCell>
-            </TableRow>
+                </TableCell>
+                <TableCell className="text-muted-foreground">
+                  {c.desc && <Prose text={c.desc} />}
+                  {/* 取りうる値は説明の文と分けて並べる(状態遷移図の状態の名前と同じ綴りで照らせるように、識別子のまま出す) */}
+                  {c.values && c.values.length > 0 && (
+                    <span data-col-values className={cn("flex flex-wrap gap-1", c.desc && "mt-1")}>
+                      {c.values.map((v) => (
+                        <code key={v} className="rounded-sm border border-line bg-soft px-1 font-mono text-fine text-ink">
+                          {v}
+                        </code>
+                      ))}
+                    </span>
+                  )}
+                </TableCell>
+              </TableRow>
             )
           }}
         />

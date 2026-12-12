@@ -1,4 +1,4 @@
-// 試算(```calc)と数式(```math・文の中の $…$)の確かめ。smoke.mjs から呼ぶ。
+// 試算(```calc)と数式(```math・文の中の $…$)の確かめ。smoke.ts から呼ぶ。
 // 読み方・計算・check は schema で、描かれ方(前提を変えると結果が変わり戻せる・指を置いても行の明るさが変わらない・試算の字が同じ大きさ・割り算が ÷ の1行・
 // 細い列でもはみ出さない・数式が MathML で組まれる・
 // 値段の $ が式にならない・長い式はその式だけ横に送る・ライトとダークで片側の縁取りと影がない・画像と HTML に描かれる)は publish した HTML で確かめる
@@ -52,10 +52,21 @@ export function calcSchemaChecks(fail) {
   if (b.type !== "figure" || b.figure.kind !== "calc") return fail("```calc が試算として読まれない")
   const c = b.figure.calc
   const unit = new Map(c.lines.map((x) => [x.name, x.unit]))
-  const shown = (vals, name) => vals.get(name).map((v) => calcValue(v, unit.get(name))).join(" / ")
+  const shown = (vals, name) =>
+    vals
+      .get(name)
+      .map((v) => calcValue(v, unit.get(name)))
+      .join(" / ")
   // 計算が正しい: 元の文書で手で計算していた数(投稿率 10% / 50%)
   const base = evalCalc(c).values
-  const want = { 週の投稿数: "2万件 / 10万件", 年の投稿数: "104万件 / 520万件", "8GBまでの週": "58.5週 / 11.7週", "1年後のD1": "7.25 GB / 31 GB", R2の年増分: "2.79 TB / 13.9 TB", "検索・一覧のピーク": "208要求/秒 / 208要求/秒" }
+  const want = {
+    週の投稿数: "2万件 / 10万件",
+    年の投稿数: "104万件 / 520万件",
+    "8GBまでの週": "58.5週 / 11.7週",
+    "1年後のD1": "7.25 GB / 31 GB",
+    R2の年増分: "2.79 TB / 13.9 TB",
+    "検索・一覧のピーク": "208要求/秒 / 208要求/秒",
+  }
   for (const [k, v] of Object.entries(want)) if (shown(base, k) !== v) fail(`試算の「${k}」が ${shown(base, k)}(${v} のはず)`)
   // 丸めずに計算する(出すときだけ丸める)
   if (Math.abs(base.get("1年後のD1")[0] - 7.2528e9) > 1) fail(`試算の計算が途中で丸められている(${base.get("1年後のD1")[0]})`)
@@ -64,7 +75,7 @@ export function calcSchemaChecks(fail) {
   if (shown(doubled, "週の投稿数") !== "4万件 / 20万件") fail(`WAU倍率を倍にしても週の投稿数が倍にならない(${shown(doubled, "週の投稿数")})`)
   if (shown(evalCalc(c).values, "週の投稿数") !== want.週の投稿数) fail("前提の上書きをやめても結果が元に戻らない")
   // 書き間違い
-  const bad = [
+  const bad: [string, string, boolean?][] = [
     ["```calc\nA = 1件 | 実測\nB = A + C | 件\n```", "「C」は、前提にも式にもありません", true],
     ["```calc\nA = 1件 | 実測\nB = C + A | 件\nC = B × 2 | 件\n```", "輪になっています", true],
     ["```calc\nA = 1件 | 実測\nB = A × 2\n```", "単位がありません", false],
@@ -118,7 +129,13 @@ export async function checkCalc({ browser, dir, failures, until, cliAny }) {
       times: e.textContent.includes("×"),
       filled: e.querySelector('[data-calc-row="週の投稿数"] [data-calc-filled]')?.textContent.replace(/\s+/g, ""),
       // 字はどれも同じ大きさ(出どころの札だけは、どの部品でも札の大きさ)。名前・結果は太さ、値を入れた形・メモは色で分ける
-      sizes: [...new Set([...e.querySelectorAll("*")].filter((x) => !x.closest("[data-calc-source]") && [...x.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())).map((x) => getComputedStyle(x).fontSize))],
+      sizes: [
+        ...new Set(
+          [...e.querySelectorAll("*")]
+            .filter((x) => !x.closest("[data-calc-source]") && [...x.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim()))
+            .map((x) => getComputedStyle(x).fontSize),
+        ),
+      ],
       note: !!e.querySelector('[data-calc-row="年の投稿数"] [data-calc-note]'),
     }))
     if (typeset.stacked || !typeset.div || !typeset.times) fail(`${scheme}: 試算の式が ÷・× の1行で組まれない(${JSON.stringify(typeset)})`)
@@ -146,7 +163,10 @@ export async function checkCalc({ browser, dir, failures, until, cliAny }) {
       const filled = (await calc.locator('[data-calc-row="週の投稿数"] [data-calc-filled]').innerText()).replace(/\s+/g, "")
       if (!filled.includes("50%")) fail(`場合の列を選んでも、値を入れた形がその場合にならない(${filled})`)
       // 行に指を置いても、どの行の明るさも変わらない(関わりは式の中の名前で読む。明暗が動くとちらつく)
-      const looks = () => calc.evaluate((e) => [...e.querySelectorAll("[data-calc-row], [data-calc-row] *")].map((r) => `${getComputedStyle(r).opacity} ${getComputedStyle(r).backgroundColor}`).join())
+      const looks = () =>
+        calc.evaluate((e) =>
+          [...e.querySelectorAll("[data-calc-row], [data-calc-row] *")].map((r) => `${getComputedStyle(r).opacity} ${getComputedStyle(r).backgroundColor}`).join(),
+        )
       const still = await looks()
       await calc.locator('[data-calc-row="検索・一覧のピーク"]').hover()
       await page.waitForTimeout(300)
@@ -155,11 +175,20 @@ export async function checkCalc({ browser, dir, failures, until, cliAny }) {
     }
     // 本文の列が細くても、試算は列からはみ出さず、名前と結果が同じ行に残る
     await page.setViewportSize({ width: 600, height: 900 })
-    const narrow = await until(async () => calc.evaluate((e) => {
-      const row = e.querySelector('[data-calc-row="1年後のD1"]')
-      const name = row.firstElementChild.getBoundingClientRect(), res = row.querySelector("[data-calc-result]").getBoundingClientRect()
-      return e.scrollWidth <= e.clientWidth + 1 && e.getBoundingClientRect().right <= document.querySelector("main article").getBoundingClientRect().right + 1 && Math.abs(name.top - res.top) < 8
-    }), 3000)
+    const narrow = await until(
+      async () =>
+        calc.evaluate((e) => {
+          const row = e.querySelector('[data-calc-row="1年後のD1"]')
+          const name = row.firstElementChild.getBoundingClientRect(),
+            res = row.querySelector("[data-calc-result]").getBoundingClientRect()
+          return (
+            e.scrollWidth <= e.clientWidth + 1 &&
+            e.getBoundingClientRect().right <= document.querySelector("main article").getBoundingClientRect().right + 1 &&
+            Math.abs(name.top - res.top) < 8
+          )
+        }),
+      3000,
+    )
     if (!narrow) fail(`${scheme}: 本文の列が細いと、試算がはみ出すか、名前と結果が別の行になる`)
     await page.setViewportSize({ width: 1440, height: 900 })
     // 数式: MathML で組まれ、行列・場合分け・揃え・番号が描かれ、文の中の式も式になり、値段の $ は文字のまま
@@ -197,9 +226,14 @@ export async function checkCalc({ browser, dir, failures, until, cliAny }) {
     // 片側だけの色の縁取りと影がない(smoke の layout と同じ見方を、試算と数式の中で)
     const decorated = await page.evaluate(() => {
       const out = []
-      for (const e of document.querySelectorAll('main article [data-figure="calc"], main article [data-figure="calc"] *, main article [data-figure="math"] *, main article [data-inline-math] *')) {
+      for (const e of document.querySelectorAll(
+        'main article [data-figure="calc"], main article [data-figure="calc"] *, main article [data-figure="math"] *, main article [data-inline-math] *',
+      )) {
         const s = getComputedStyle(e)
-        const l = parseFloat(s.borderLeftWidth), r = parseFloat(s.borderRightWidth), t = parseFloat(s.borderTopWidth), b = parseFloat(s.borderBottomWidth)
+        const l = parseFloat(s.borderLeftWidth),
+          r = parseFloat(s.borderRightWidth),
+          t = parseFloat(s.borderTopWidth),
+          b = parseFloat(s.borderBottomWidth)
         const one = [l, r, t, b].filter((x) => x > 0).length
         // 区切りの線(試算の前提と式の間の上の線)は、線の色(line)の構造の線なので、線の色でない片側の縁だけを数える
         const probe = document.createElement("i")

@@ -1,5 +1,19 @@
 import { ArrowUpRight, CircleAlert, FileText, Info, Lightbulb, TriangleAlert, type LucideIcon } from "lucide-react"
-import { INLINE_MATH_SOURCE, isInlineMath, renderMath, cellImage, headingsOf, pageLink, IMAGE_LINE, isTotalRow, TABLE_ROW, TABLE_RULE, tableAligns, tableCells as cells, type TableAlign } from "@shinaps/devview-schema"
+import {
+  INLINE_MATH_SOURCE,
+  isInlineMath,
+  renderMath,
+  cellImage,
+  headingsOf,
+  pageLink,
+  IMAGE_LINE,
+  isTotalRow,
+  TABLE_ROW,
+  TABLE_RULE,
+  tableAligns,
+  tableCells as cells,
+  type TableAlign,
+} from "@shinaps/devview-schema"
 import { Fragment, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react"
 import { FONT, rem, textWidth, useFontsVersion } from "@/lib/measure"
 import { tableLayout } from "@/lib/tableWidths"
@@ -63,8 +77,13 @@ function useBareIds() {
 // tight: 表のセルで、列が最小の幅(識別子の幅)より狭く配られたとき。識別子を区切り(_ - . / とキャメルケース)でだけ折る
 type InlineOpts = { doc?: boolean; ids?: Set<string>; heads?: string[]; cell?: boolean; tight?: boolean }
 
-type Para = { kind: "p" | "quote"; lines: string[] } | { kind: "h"; level: number; text: string } | { kind: "ul" | "ol"; items: string[]; start?: number } | { kind: "hr" } | { kind: "table"; rows: string[][]; align?: TableAlign[] } | { kind: "img"; alt: string; path: string }
-
+type Para =
+  | { kind: "p" | "quote"; lines: string[] }
+  | { kind: "h"; level: number; text: string }
+  | { kind: "ul" | "ol"; items: string[]; start?: number }
+  | { kind: "hr" }
+  | { kind: "table"; rows: string[][]; align?: TableAlign[] }
+  | { kind: "img"; alt: string; path: string }
 
 function parse(lines: string[]): Para[] {
   const out: Para[] = []
@@ -88,8 +107,7 @@ function parse(lines: string[]): Para[] {
       }
       if (last?.kind === "table") last.rows.push(cells(line))
       else out.push({ kind: "table", rows: [cells(line)] })
-    }
-    else if (h) out.push({ kind: "h", level: h[1].length, text: h[2] })
+    } else if (h) out.push({ kind: "h", level: h[1].length, text: h[2] })
     else if (/^(-{3,}|\*{3,})$/.test(line.trim())) out.push({ kind: "hr" })
     else if (ul) {
       if (last?.kind === "ul") last.items.push(ul[1])
@@ -142,14 +160,37 @@ const H_CLASS = [
  * 文書の見出し(# 〜 ######)。目次の項目に対応する見出しには data-heading を付ける(目次はその並びで送り先を決める)。
  * ビューアが自動で足す節(冒頭の未決事項・終わりの前提)の見出しもこれで描き、書き手の見出しと同じ見た目にする
  */
-export function Heading({ level, toc, wrapped, children, ...rest }: { level: number; toc?: boolean; wrapped?: boolean; id?: string; children: ReactNode; [k: `data-${string}`]: string | undefined }) {
+export function Heading({
+  level,
+  toc,
+  wrapped,
+  children,
+  ...rest
+}: {
+  level: number
+  toc?: boolean
+  wrapped?: boolean
+  id?: string
+  children: ReactNode
+  [k: `data-${string}`]: string | undefined
+}) {
   const Tag = (["h2", "h3", "h4", "h5", "h6", "h6"] as const)[level - 1]
   return (
     // 文書の頭の見出しだけ上の余白をなくす(first:mt-0)。wrapped は、節の枠(section)の頭に置いた見出しで、枠の中では1つ目でも文書の頭ではないので余白を残す
     // 本文の h2〜h4 はフォーカスできるが Tab では止まらない(tabIndex -1。見出しの多い文書で Tab の数が増えすぎ、部品の操作へ届くのが遅くなる)。
     // 印刷では見出しの直後でページを切らない(ページの終わりに見出しだけが残ると、続きの中身と離れる)。
     // 目次・⌘K・# のリンクで着いた見出しにフォーカスが移るので、そこで Shift+F10・メニューキーを押すと、節を画像にするメニューが開く(components/SectionMenu)
-    <Tag data-heading={toc ? "" : undefined} data-level={level} tabIndex={toc && level <= 3 ? -1 : undefined} className={cn(H_CLASS[level], "scroll-mt-6 rounded-sm print:break-after-avoid outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary", !wrapped && "first:mt-0")} {...rest}>
+    <Tag
+      data-heading={toc ? "" : undefined}
+      data-level={level}
+      tabIndex={toc && level <= 3 ? -1 : undefined}
+      className={cn(
+        H_CLASS[level],
+        "scroll-mt-6 rounded-sm print:break-after-avoid outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
+        !wrapped && "first:mt-0",
+      )}
+      {...rest}
+    >
       {children}
     </Tag>
   )
@@ -182,15 +223,20 @@ function blocks(paras: Para[], o: InlineOpts = {}): ReactNode[] {
       case "ol": {
         const Tag = p.kind
         return (
-          <Tag key={i} start={p.kind === "ol" && p.start !== 1 ? p.start : undefined} className={`my-3 grid gap-1.5 pl-5 ${p.kind === "ul" ? "list-disc" : "list-decimal"} marker:text-faint`}>
+          <Tag
+            key={i}
+            start={p.kind === "ol" && p.start !== 1 ? p.start : undefined}
+            className={`my-3 grid gap-1.5 pl-5 ${p.kind === "ul" ? "list-disc" : "list-decimal"} marker:text-faint`}
+          >
             {p.items.map((x, j) => {
               // チェックリストの項目は、行頭の点の代わりに四角を出す(手順の確認などに使う)
               const task = /^\[([ xX])\]\s+(.*)$/.exec(x)
-              if (!task) return (
-                <li key={j} className={cn("pl-1", shortItem(x))}>
-                  {inline(x, o)}
-                </li>
-              )
+              if (!task)
+                return (
+                  <li key={j} className={cn("pl-1", shortItem(x))}>
+                    {inline(x, o)}
+                  </li>
+                )
               return <TaskItem key={j} text={task[2]} initial={task[1] !== " "} o={o} />
             })}
           </Tag>
@@ -227,7 +273,9 @@ function blocks(paras: Para[], o: InlineOpts = {}): ReactNode[] {
               ) : (
                 <div key={i} data-alert className="my-4">
                   {mark}
-                  <div className="[&>:first-child]:mt-1 [&>:last-child]:mb-0"><Paras lines={body} o={{ ids: o.ids }} /></div>
+                  <div className="[&>:first-child]:mt-1 [&>:last-child]:mb-0">
+                    <Paras lines={body} o={{ ids: o.ids }} />
+                  </div>
                 </div>
               )
             }
@@ -237,7 +285,9 @@ function blocks(paras: Para[], o: InlineOpts = {}): ReactNode[] {
                 <span data-alert-label className="block text-sm font-semibold">
                   {inline(label, o)}
                 </span>
-                <div className="[&>:first-child]:mt-1 [&>:last-child]:mb-0"><Paras lines={body} o={{ ids: o.ids }} /></div>
+                <div className="[&>:first-child]:mt-1 [&>:last-child]:mb-0">
+                  <Paras lines={body} o={{ ids: o.ids }} />
+                </div>
               </div>
             )
           }
@@ -246,9 +296,13 @@ function blocks(paras: Para[], o: InlineOpts = {}): ReactNode[] {
             <div key={i} data-alert className={cn("my-4 grid grid-cols-[auto_minmax(0,1fr)] gap-x-2.5 rounded-lg border px-3.5 py-2.5", A.className)}>
               {Icon && <Icon aria-hidden="true" className="mt-1" />}
               <div>
-                <span data-alert-label className="block text-xs font-semibold">{inline(label, o)}</span>
+                <span data-alert-label className="block text-xs font-semibold">
+                  {inline(label, o)}
+                </span>
                 {/* 注記の中も箇条書き・段落を描く(1段落に詰めると、決めてほしい項目が読み分けられない) */}
-                <div className="[&>:first-child]:mt-1 [&>:last-child]:mb-0"><Paras lines={body} o={{ ids: o.ids }} /></div>
+                <div className="[&>:first-child]:mt-1 [&>:last-child]:mb-0">
+                  <Paras lines={body} o={{ ids: o.ids }} />
+                </div>
               </div>
             </div>
           )
@@ -274,7 +328,10 @@ function blocks(paras: Para[], o: InlineOpts = {}): ReactNode[] {
 // コードは CommonMark と同じく、同じ数のバッククォートで囲む(`` ```diff `` のように、中にバッククォートを含められる)
 // 最後の選択肢は [[ ]] で囲まない要素の ID(データの文だけでチップにする)。前後が英数字・-・_ なら語の一部(「COVID-19」など)なので取らない
 // 最後の組は文の中の数式 $…$(値段の $ と取り違えない決まりは schema の INLINE_MATH_SOURCE)。コードの組が先に当たるので、`$x$` はコードのまま
-const INLINE = new RegExp(String.raw`(\`+)(.+?)(?<!\`)\1(?!\`)|\*\*([^*]+)\*\*|\[\[([^\]]+)\]\]|\[([^\]]+)\]\(([^)\s]+)\)|(?<![\w-])([A-Z]+-\d+)(?![\w-])|` + INLINE_MATH_SOURCE, "g")
+const INLINE = new RegExp(
+  String.raw`(\`+)(.+?)(?<!\`)\1(?!\`)|\*\*([^*]+)\*\*|\[\[([^\]]+)\]\]|\[([^\]]+)\]\(([^)\s]+)\)|(?<![\w-])([A-Z]+-\d+)(?![\w-])|` + INLINE_MATH_SOURCE,
+  "g",
+)
 const OPEN = /[(（[［「『【〔〈《]+$/
 const CLOSE = /^[)）\]］」』】〕〉》、。，．,.!！?？:：;；]+/
 // チップの前の1文字。閉じ括弧・句読点・空白の後ろはもともと改行してよい所なので取らない
@@ -294,8 +351,22 @@ function inline(text: string, opts: InlineOpts = {}): ReactNode {
       const r = isInlineMath(tex) ? renderMath(tex, false) : undefined
       // 読めない式(check が知らせる)と、数字で始まる値段のような中身は、書いたままの文字で出す
       out.push(r?.html ? <span key={k} data-inline-math className={cn("inline-block", MATH_CLASS)} dangerouslySetInnerHTML={{ __html: r.html }} /> : all)
-    } else if (code) out.push(opts.cell ? <CellCode key={k} code={code} tight={opts.tight} /> : <code key={k} className="rounded-sm bg-soft px-1 py-0.5 font-mono wrap-anywhere">{code}</code>)
-    else if (strong) out.push(<strong key={k} className="font-semibold">{inline(strong, opts)}</strong>)
+    } else if (code)
+      out.push(
+        opts.cell ? (
+          <CellCode key={k} code={code} tight={opts.tight} />
+        ) : (
+          <code key={k} className="rounded-sm bg-soft px-1 py-0.5 font-mono wrap-anywhere">
+            {code}
+          </code>
+        ),
+      )
+    else if (strong)
+      out.push(
+        <strong key={k} className="font-semibold">
+          {inline(strong, opts)}
+        </strong>,
+      )
     else if (ref) {
       // チップの直後の閉じ括弧・句読点と、直前の開き括弧とその前の1文字は、チップと一緒に改行する
       //(チップは1つの箱なので前後で行が切れ、「)」や「、」が次の行の頭に、「(」が前の行の終わりに残る。
@@ -379,7 +450,11 @@ function DocLink({ href, children, cell }: { href: string; children: ReactNode; 
     // 指を置いて待つと、行き先の見出しと段落の頭か、要素の概要を吹き出しで出す(PeekTrigger)。
     // 表のセルの中では、行き先の名前を語の途中で折らない(識別子と同じ。部品カタログの名前の一覧のように、名前を並べたセルで「サン/キー」と割れると名前として読めない)。
     // 名前どうしの間(「、」など)では折れる
-    <PeekTrigger payload={{ kind: "link", page: model.page, hash: target, open: () => follow() }} click={follow} render={<a href={href} className={cn(LINK, PEEK_OPEN, cell && "whitespace-nowrap")} />}>
+    <PeekTrigger
+      payload={{ kind: "link", page: model.page, hash: target, open: () => follow() }}
+      click={follow}
+      render={<a href={href} className={cn(LINK, PEEK_OPEN, cell && "whitespace-nowrap")} />}
+    >
       {children}
     </PeekTrigger>
   )
@@ -636,7 +711,10 @@ function columnFit(all: string[], body: string[], label: (id: string) => string,
     const codes = [...c.matchAll(/(`+)(.+?)\1/g)].flatMap((m) => m[2].trim().split(/\s+/)).map((w) => Math.min(IDENT_MAX, textWidth(w, FONT.sm, 400, true) + rem(0.5)))
     const idents = [...t.matchAll(IDENT)].filter((m) => m[0].length >= 2).map((m) => Math.min(IDENT_MAX, textWidth(m[0], FONT.sm, weight)))
     if (whole <= UNBREAKABLE) return [whole, ...codes]
-    const rest = t.split(/\s+/).flatMap((w) => w.split(/(?<=[、。,，．:：;；!！?？)）」』】・/])|(?=[(（「『【])/)).map((w) => Math.min(UNBREAKABLE, textWidth(w, FONT.sm, weight)))
+    const rest = t
+      .split(/\s+/)
+      .flatMap((w) => w.split(/(?<=[、。,，．:：;；!！?？)）」』】・/])|(?=[(（「『【])/))
+      .map((w) => Math.min(UNBREAKABLE, textWidth(w, FONT.sm, weight)))
     return [...rest, ...codes, ...idents]
   })
   const cells = body.map((c) => plain(c, label).trim()).filter((c) => !EMPTY.test(c))
@@ -670,7 +748,14 @@ function MdTable({ rows, align = [], o }: { rows: string[][]; align?: TableAlign
       return r && !inlineIdOnly(r) ? `__${r.label}` : id
     }
     const imageWidth = (path: string) => model.images[path]?.w ?? 0
-    const fit = head.map((_, k) => columnFit([head[k], ...body.map((r) => r[k] ?? "")], body.map((r) => r[k] ?? ""), label, imageWidth))
+    const fit = head.map((_, k) =>
+      columnFit(
+        [head[k], ...body.map((r) => r[k] ?? "")],
+        body.map((r) => r[k] ?? ""),
+        label,
+        imageWidth,
+      ),
+    )
     // 画像の列どうしは同じ幅にする(画面のスクリーンショットを並べる表で、列ごとに画像の大きさが違うと比べにくい)。
     // 配り方(columnWidths)は中身の幅の比で配るので、取り分の目安を揃えれば同じ幅になる
     const widest = Math.max(0, ...fit.filter((c) => c.image).map((c) => c.max))
@@ -706,42 +791,55 @@ function MdTable({ rows, align = [], o }: { rows: string[][]; align?: TableAlign
     // 枠は表を包む。内訳表を中身の幅にしたときは、枠も表の幅に縮める(枠だけ本文の列いっぱいに残ると、右に空いた箱に見える)
     <div ref={box}>
       <div className={cn("overflow-x-auto rounded-lg border border-line", snug && "w-fit")}>
-      {/* data-cols: 画像の写しで、画像の幅に合わせて列を配り直すための目安(lib/capture の fitWide) */}
-      <table data-snug={snug || undefined} data-cols={JSON.stringify({ total, cols: cols.map((c) => [c.min, c.max]) })} className={cn("border-collapse text-sm", snug ? "w-auto" : "w-full", widths && "table-fixed")} style={snug ? { width: Math.ceil(natural) } : undefined}>
-        {widths && (
-          <colgroup>
-            {widths.map((w, k) => (
-              <col key={k} style={{ width: Math.floor(w) }} />
-            ))}
-          </colgroup>
-        )}
-        {/* 見出しの行は塗らず、medium の字と下の線1本で中身と分ける(塗りの面を増やさない) */}
-        <thead className="text-left">
-          <tr>
-            {head.map((c, j) => (
-              <th key={j} className={cn("border-b border-line px-3 py-2 font-medium", ALIGN[aligns[j]])} style={widths ? undefined : { minWidth: cols[j].min }}>
-                <Cell text={c} o={{ ...o, cell: true, tight: tight[j] }} head />
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {body.map((r, j) => {
-            // 画像のある行は、どのセルも縦の中央に揃える(高さの違う画像の中心が並び、行の頭の名前も画像の真ん中の高さに来る)。
-            // 文だけの行は上に揃える(折り返した長い文と短い文の頭を揃えて読む)
-            const middle = r.some((c) => !!cellImage(c))
-            return (
-            <tr key={j} data-total-row={(total && j === body.length - 1) || undefined} className={total && j === body.length - 1 ? "border-t-2 border-t-ink font-semibold" : "border-b border-line last:border-0"}>
-              {head.map((_, k) => (
-                <td key={k} data-tight={tight[k] || undefined} className={cn("px-3 py-2", middle ? "align-middle" : "align-top", ALIGN[aligns[k]], cols[k].num && "tabular-nums", shortItem(r[k] ?? ""))}>
-                  <Cell text={r[k] ?? ""} o={{ ...o, cell: true, tight: tight[k] }} />
-                </td>
+        {/* data-cols: 画像の写しで、画像の幅に合わせて列を配り直すための目安(lib/capture の fitWide) */}
+        <table
+          data-snug={snug || undefined}
+          data-cols={JSON.stringify({ total, cols: cols.map((c) => [c.min, c.max]) })}
+          className={cn("border-collapse text-sm", snug ? "w-auto" : "w-full", widths && "table-fixed")}
+          style={snug ? { width: Math.ceil(natural) } : undefined}
+        >
+          {widths && (
+            <colgroup>
+              {widths.map((w, k) => (
+                <col key={k} style={{ width: Math.floor(w) }} />
+              ))}
+            </colgroup>
+          )}
+          {/* 見出しの行は塗らず、medium の字と下の線1本で中身と分ける(塗りの面を増やさない) */}
+          <thead className="text-left">
+            <tr>
+              {head.map((c, j) => (
+                <th key={j} className={cn("border-b border-line px-3 py-2 font-medium", ALIGN[aligns[j]])} style={widths ? undefined : { minWidth: cols[j].min }}>
+                  <Cell text={c} o={{ ...o, cell: true, tight: tight[j] }} head />
+                </th>
               ))}
             </tr>
-            )
-          })}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {body.map((r, j) => {
+              // 画像のある行は、どのセルも縦の中央に揃える(高さの違う画像の中心が並び、行の頭の名前も画像の真ん中の高さに来る)。
+              // 文だけの行は上に揃える(折り返した長い文と短い文の頭を揃えて読む)
+              const middle = r.some((c) => !!cellImage(c))
+              return (
+                <tr
+                  key={j}
+                  data-total-row={(total && j === body.length - 1) || undefined}
+                  className={total && j === body.length - 1 ? "border-t-2 border-t-ink font-semibold" : "border-b border-line last:border-0"}
+                >
+                  {head.map((_, k) => (
+                    <td
+                      key={k}
+                      data-tight={tight[k] || undefined}
+                      className={cn("px-3 py-2", middle ? "align-middle" : "align-top", ALIGN[aligns[k]], cols[k].num && "tabular-nums", shortItem(r[k] ?? ""))}
+                    >
+                      <Cell text={r[k] ?? ""} o={{ ...o, cell: true, tight: tight[k] }} />
+                    </td>
+                  ))}
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
       </div>
     </div>
   )

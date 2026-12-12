@@ -209,8 +209,17 @@ export const specComponents = (spec: Spec) => [
  * 自分の icon(埋め込み済みの data URL)で描くコンポーネントの分は入れない(HTML に使わない画像を入れない)
  */
 function usedServices(spec: Spec): Set<string> {
-  const specs = [spec, ...specBlocks(spec).flatMap((b) => (b.type === "arch" && b.inline ? [parseInlineSpec(b.inline, spec)] : [])).flatMap((r) => ("spec" in r ? [r.spec] : []))]
-  return new Set(specs.flatMap((s) => [...specComponents(s).map(({ comp: c }) => (c.icon?.startsWith("data:") ? undefined : c.service)), ...s.zones.map(zoneService)]).filter((k): k is string => !!k))
+  const specs = [
+    spec,
+    ...specBlocks(spec)
+      .flatMap((b) => (b.type === "arch" && b.inline ? [parseInlineSpec(b.inline, spec)] : []))
+      .flatMap((r) => ("spec" in r ? [r.spec] : [])),
+  ]
+  return new Set(
+    specs
+      .flatMap((s) => [...specComponents(s).map(({ comp: c }) => (c.icon?.startsWith("data:") ? undefined : c.service)), ...s.zones.map(zoneService)])
+      .filter((k): k is string => !!k),
+  )
 }
 
 /** 文書で使っていて、キャッシュにあるアイコン(公式、なければアイコン集)を data URL で。HTML には使ったものだけを入れる */
@@ -302,7 +311,7 @@ async function zipOf(id: string, s: Source): Promise<{ url: string; buf: Buffer 
 function readTgz(buf: Buffer, want: string[]): Map<string, Buffer> {
   const tar = gunzipSync(buf)
   const out = new Map<string, Buffer>()
-  for (let at = 0; at + 512 <= tar.length && tar[at] !== 0; ) {
+  for (let at = 0; at + 512 <= tar.length && tar[at] !== 0;) {
     const field = (from: number, len: number) => tar.toString("utf8", at + from, at + from + len).replace(/\0[\s\S]*$/, "")
     const prefix = field(345, 155)
     const name = prefix ? `${prefix}/${field(0, 100)}` : field(0, 100)
@@ -393,8 +402,11 @@ export async function downloadIcons(accept: string[], log: (s: string) => void, 
     return 1
   }
   log("クラウドの公式アイコンを、各社の配布元から取得します。使えるのは各社の規約の範囲です(devview には同梱していません)。")
-  for (const s of (Object.values(SOURCES) as Source[]).filter((s, i, all) => all.findIndex((x) => x.terms === s.terms) === i)) log(`  ${s.provider}: ${s.summary}。${s.terms}${s.consent ? "(取得には同意が要ります)" : ""}`)
-  log("  公式アイコンのないサービス(Cloudflare・Kafka・Redis など)は、Iconify のアイコン集(logos・simple-icons)のロゴを npm レジストリから取得します。利用条件は各集の license の欄、ロゴの商標は各社のものです。")
+  for (const s of (Object.values(SOURCES) as Source[]).filter((s, i, all) => all.findIndex((x) => x.terms === s.terms) === i))
+    log(`  ${s.provider}: ${s.summary}。${s.terms}${s.consent ? "(取得には同意が要ります)" : ""}`)
+  log(
+    "  公式アイコンのないサービス(Cloudflare・Kafka・Redis など)は、Iconify のアイコン集(logos・simple-icons)のロゴを npm レジストリから取得します。利用条件は各集の license の欄、ロゴの商標は各社のものです。",
+  )
   let saved = 0
   const missing: string[] = []
   for (const [id, s] of Object.entries(SOURCES) as [keyof typeof SOURCES, Source][]) {

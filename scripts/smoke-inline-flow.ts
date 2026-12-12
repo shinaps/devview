@@ -1,4 +1,4 @@
-// その場の手順図(```devview の囲みの JSON に flows)と、状態遷移図を処理の流れに流用したときの注意の確かめ。smoke.mjs から呼ぶ。
+// その場の手順図(```devview の囲みの JSON に flows)と、状態遷移図を処理の流れに流用したときの注意の確かめ。smoke.ts から呼ぶ。
 // 材料は scripts/fixtures/inline-flow(データにはコンポーネントだけを書き、手順図は文書の囲みに書いた文書)
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs"
 import { join } from "node:path"
@@ -39,10 +39,14 @@ export function inlineFlowSchemaChecks(root, failures) {
   if (!paged.ok) fail(`続きのページに置いたその場の手順図が check を通らない(${issues(paged)})`)
   // データから引くのは participants の箱(と、そのつながり)だけ
   const block = parseDoc(doc).find((b) => b.type === "arch" && b.inline !== undefined)
+  if (block?.type !== "arch") throw new Error("構成図の囲みがありません")
   const r = parseInlineSpec(block.inline, ok.spec)
-  if ("error" in r || r.kind !== "flow") fail(`flows のある囲みが手順図として読まれない(${r.error ?? r.kind})`)
+  if ("error" in r || r.kind !== "flow") fail(`flows のある囲みが手順図として読まれない(${"error" in r ? r.error : r.kind})`)
   else {
-    const ids = r.spec.components.map((c) => c.id).sort().join(" ")
+    const ids = r.spec.components
+      .map((c) => c.id)
+      .sort()
+      .join(" ")
     if (ids !== "api events feed-db photos posts-db") fail(`その場の手順図のコンポーネントが、囲みの分とデータから引いた participants でない(${ids})`)
     if (r.spec.connections.map((k) => `${k.from}>${k.to}`).join() !== "api>posts-db") fail("データから引いた箱どうしのつながりが、その場の手順図に入らない")
   }
@@ -52,19 +56,34 @@ export function inlineFlowSchemaChecks(root, failures) {
 
   const fence = (json, ids = "") => "```devview" + (ids && ` ${ids}`) + "\n" + JSON.stringify(json) + "\n```"
   const flow = (id, participants = ["api", "posts-db"]) => ({ id, title: "流れ", participants, steps: [{ from: participants[0], to: participants[1], label: "書く" }] })
-  const errs = (extra, d) => validate({ ...data, ...extra, doc: `# x\n\n${d}` }).errors.map((e) => e.message).join(" / ")
+  const errs = (extra, d) =>
+    validate({ ...data, ...extra, doc: `# x\n\n${d}` })
+      .errors.map((e) => e.message)
+      .join(" / ")
   const bad = [
-    ["データの ID と重なる手順図の ID", errs({ decisions: [{ id: "F-1", title: "決め", why: "理由" }] }, fence({ flows: [flow("F-1")] })), 'データ(<id>.json)の ID と重なっています'],
+    [
+      "データの ID と重なる手順図の ID",
+      errs({ decisions: [{ id: "F-1", title: "決め", why: "理由" }] }, fence({ flows: [flow("F-1")] })),
+      "データ(<id>.json)の ID と重なっています",
+    ],
     ["2つの囲みで同じ手順図の ID", errs({}, `${fence({ flows: [flow("F-1")] })}\n\n${fence({ flows: [flow("F-1")] })}`), "囲みの手順図と重なっています"],
     ["囲みにもデータにもない participants", errs({}, fence({ flows: [flow("F-1", ["api", "ghost"])] })), "この囲みの components にもデータ(<id>.json)の components にもありません"],
-    ["ストーリーに結んだその場の手順図", errs({ stories: [{ id: "US-1", who: "利用者", want: "投稿したい", why: "残すため", acceptance: ["投稿できる"] }] }, fence({ flows: [{ ...flow("F-1"), steps: [{ ...flow("F-1").steps[0], story: "US-1" }] }] })), "その場の手順図はストーリーに結べません"],
+    [
+      "ストーリーに結んだその場の手順図",
+      errs(
+        { stories: [{ id: "US-1", who: "利用者", want: "投稿したい", why: "残すため", acceptance: ["投稿できる"] }] },
+        fence({ flows: [{ ...flow("F-1"), steps: [{ ...flow("F-1").steps[0], story: "US-1" }] }] }),
+      ),
+      "その場の手順図はストーリーに結べません",
+    ],
     ["その場の手順図を指すチップ", errs({}, `[[F-1]] を見る。\n\n${fence({ flows: [flow("F-1")] })}`), "その場で書いた手順図で、チップでは指せません"],
     ["囲みの後ろの、この囲みにない手順図の ID", errs({}, fence({ flows: [flow("F-1")] }, "F-2")), '手順図 "F-2" がありません'],
   ]
   for (const [name, got, want] of bad) if (!got.includes(want)) fail(`${name}を check が「${want}」と知らせない(${got || "知らせない"})`)
 
   // 状態遷移図の流用: 流用した 8 枚には出し、正しい図には出さない
-  const flagged = (body) => validate({ feature: { id: "x", title: "x" }, doc: "# x\n\n```states\n" + body + "\n```" }).warnings.filter((w) => w.message.includes("処理の段(動作)に見えます"))
+  const flagged = (body) =>
+    validate({ feature: { id: "x", title: "x" }, doc: "# x\n\n```states\n" + body + "\n```" }).warnings.filter((w) => w.message.includes("処理の段(動作)に見えます"))
   MISUSED.forEach((body, i) => {
     const w = flagged(body)
     if (w.length !== 1) fail(`処理の流れを書いた状態遷移図 ${i + 1} 枚目に、手順図を案内する注意が出ない`)
@@ -75,12 +94,17 @@ export function inlineFlowSchemaChecks(root, failures) {
   if (flagged("column: jobs.status\n" + MISUSED[1]).length) fail("列に結んだ状態遷移図に、処理の段の注意が出る")
   // 見本(examples・カタログ・fixtures)の状態遷移図には出ない
   const files = [
-    ...["examples", "scripts/fixtures"].flatMap((d) => readdirSync(join(root, d)).filter((f) => f.endsWith(".md")).map((f) => `${d}/${f}`)),
+    ...["examples", "scripts/fixtures"].flatMap((d) =>
+      readdirSync(join(root, d))
+        .filter((f) => f.endsWith(".md"))
+        .map((f) => `${d}/${f}`),
+    ),
     "catalog/parts.md",
   ]
   for (const f of files)
     for (const b of allBlocks(parseDoc(readFileSync(join(root, f), "utf8"))))
-      if (b.type === "states" && !b.column && actionStates(b.edges).length) fail(`見本の ${f} ${b.line} 行目の状態遷移図に、処理の段の注意が出る(${actionStates(b.edges).join(" / ")})`)
+      if (b.type === "states" && !b.column && actionStates(b.edges).length)
+        fail(`見本の ${f} ${b.line} 行目の状態遷移図に、処理の段の注意が出る(${actionStates(b.edges).join(" / ")})`)
 }
 
 /** ブラウザで、その場の手順図がデータの手順図と同じに描かれる(縮図・大きく見る・画像) */
@@ -106,10 +130,20 @@ export async function checkInlineFlow({ browser, base, dir, root, failures, unti
     })
     if (!fit) fail("その場の手順図の縮図が本文の列からはみ出す")
     // 線のラベルは箱より後に置かれる(負荷が高いと、箱が出た時にはまだない)
-    if (!(await until(async () => (await part.innerText()).includes("本文と写真の参照を確定する"), 5000))) fail(`その場の手順図に手順のラベルが出ない(${(await part.innerText()).replace(/\s+/g, " ").slice(0, 200)})`)
+    if (!(await until(async () => (await part.innerText()).includes("本文と写真の参照を確定する"), 5000)))
+      fail(`その場の手順図に手順のラベルが出ない(${(await part.innerText()).replace(/\s+/g, " ").slice(0, 200)})`)
     // 右クリックのコピーのメニューも、データの手順図と同じく出る(外の文書のデータにはない ID なので、図の中身で引く)
     await part.locator('[data-ref="F-1"] .font-medium').first().click({ button: "right" })
-    if (!(await page.getByRole("menuitem", { name: "会話の書き出しをコピー" }).waitFor({ timeout: 5000 }).then(() => true, () => false))) fail("その場の手順図を右クリックしても、コピーのメニューが出ない")
+    if (
+      !(await page
+        .getByRole("menuitem", { name: "会話の書き出しをコピー" })
+        .waitFor({ timeout: 5000 })
+        .then(
+          () => true,
+          () => false,
+        ))
+    )
+      fail("その場の手順図を右クリックしても、コピーのメニューが出ない")
     await page.keyboard.press("Escape")
     // 大きく見る
     await part.locator("[data-expand]").first().click()

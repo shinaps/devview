@@ -11,12 +11,32 @@ export type PickOption = { id: string; label: string; title?: string; badge?: Re
  * (同じ「選んで切り替える」操作を、文書の外と中で違う見た目にしない)。
  * ボタンには今選んでいるものの名前を省略せずに出し(長い名前は折り返す)、押すとメニューで選ぶ。今のものには印を付ける
  */
-export function PickMenu({ label, value, options, onPick, icon: Icon, prefix, ...rest }: { label: string; value: string; options: PickOption[]; onPick: (id: string) => void; icon?: LucideIcon; prefix?: string } & Record<`data-${string}`, string | number | undefined>) {
+export function PickMenu({
+  label,
+  value,
+  options,
+  onPick,
+  icon: Icon,
+  prefix,
+  ...rest
+}: { label: string; value: string; options: PickOption[]; onPick: (id: string) => void; icon?: LucideIcon; prefix?: string } & Record<
+  `data-${string}`,
+  string | number | undefined
+>) {
   const current = options.find((x) => x.id === value)
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
-        render={<Button variant="ghost" size="sm" aria-label={label} data-pick-menu="" {...rest} className="h-auto min-h-8 min-w-0 gap-1.5 py-1 font-normal whitespace-normal text-muted-foreground hover:text-ink" />}
+        render={
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-label={label}
+            data-pick-menu=""
+            {...rest}
+            className="h-auto min-h-8 min-w-0 gap-1.5 py-1 font-normal whitespace-normal text-muted-foreground hover:text-ink"
+          />
+        }
       >
         {Icon && <Icon strokeWidth={1.75} aria-hidden="true" />}
         <span className="max-w-[40ch] min-w-0 text-left wrap-anywhere">

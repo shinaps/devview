@@ -5,7 +5,26 @@ import { createContext, Fragment, useContext, useMemo, type ReactNode } from "re
 import { BADGE_CHROME, FONT, rem, textWidth, useFontsVersion } from "../lib/measure"
 import { CHANGE_LABEL } from "../lib/model"
 import { TableCell, TableRow } from "@/components/ui/table"
-import { breakable, Card, CardHead, Change, CompName, FieldTable, FieldTree, FieldType, ImpactOf, Method, Pill, RefChip, ReviewOf, sharedTracks, STRUCK, Tag, type Tracks, Was } from "../components/parts"
+import {
+  breakable,
+  Card,
+  CardHead,
+  Change,
+  CompName,
+  FieldTable,
+  FieldTree,
+  FieldType,
+  ImpactOf,
+  Method,
+  Pill,
+  RefChip,
+  ReviewOf,
+  sharedTracks,
+  STRUCK,
+  Tag,
+  type Tracks,
+  Was,
+} from "../components/parts"
 import { useSpecData } from "../lib/store"
 import { drawnFlows, placedEndpoints } from "../lib/doc"
 import { FlowSteps } from "../components/FlowSteps"
@@ -56,8 +75,16 @@ function useFieldTracks(lists: FieldList[], errors: Endpoint["errors"] = []): Tr
         const head = depth ? depth * INDENT + textWidth("└", FONT.sm, 400) + GAP : 0
         const lead = f.renamedFrom && f.renamedFrom !== f.name ? textWidth(f.renamedFrom, FONT.sm, 400, true) + rem(0.25) * 2 + textWidth("→", FONT.sm, 400) : 0
         const beside = [
-          b.in && b.in !== inNow ? textWidth(b.in, FONT.sm, 400, true) + WAS_GAP * 2 + textWidth("→", FONT.sm, 400) + textWidth(inNow, FONT.fine, 400) + BADGE_CHROME : inNow !== "body" ? textWidth(inNow, FONT.fine, 400) + BADGE_CHROME + rem(0.125) : 0,
-          b.required !== undefined && b.required !== !!f.required ? was(need(f.required, optional), need(b.required, optional), FONT.sm, false) : !f.required ? textWidth(optional, FONT.sm, 400) : 0,
+          b.in && b.in !== inNow
+            ? textWidth(b.in, FONT.sm, 400, true) + WAS_GAP * 2 + textWidth("→", FONT.sm, 400) + textWidth(inNow, FONT.fine, 400) + BADGE_CHROME
+            : inNow !== "body"
+              ? textWidth(inNow, FONT.fine, 400) + BADGE_CHROME + rem(0.125)
+              : 0,
+          b.required !== undefined && b.required !== !!f.required
+            ? was(need(f.required, optional), need(b.required, optional), FONT.sm, false)
+            : !f.required
+              ? textWidth(optional, FONT.sm, 400)
+              : 0,
           f.change ? textWidth(CHANGE_LABEL[f.change], FONT.fine, 600) + BADGE_CHROME : 0,
         ].filter(Boolean)
         name = Math.max(name, head + lead + textWidth(f.name, FONT.sm, 500, true) + beside.reduce((a, w) => a + GAP + w, 0))
@@ -149,7 +176,11 @@ function Fields({ head, fields, optional }: { head: ReactNode; fields: Field[]; 
                       <Was was={nullText(b.null)}>{nullText(f.null)}</Was>
                     </span>
                   ) : (
-                    f.null && <span data-null className="font-mono text-xs text-faint">NULL</span>
+                    f.null && (
+                      <span data-null className="font-mono text-xs text-faint">
+                        NULL
+                      </span>
+                    )
                   )}
                 </span>
               </TableCell>
@@ -300,7 +331,9 @@ export function EndpointCard({ e }: { e: Endpoint }) {
             )}
             {e.method === "event" && e.key && (
               <Part head="順序のキー">
-                <code data-event-key className="font-mono">{e.key}</code>
+                <code data-event-key className="font-mono">
+                  {e.key}
+                </code>
               </Part>
             )}
           </div>
@@ -372,7 +405,9 @@ function EventRoute({ e }: { e: Endpoint }) {
       {/* 矢印は行き先と1つにまとめて折る(矢印だけが行末に残らないように) */}
       <span className="inline-flex min-w-0 items-center gap-2">
         {arrow}
-        <code data-topic className="min-w-0 rounded-sm bg-soft px-1.5 py-0.5 font-mono text-sm font-semibold wrap-anywhere">{e.path}</code>
+        <code data-topic className="min-w-0 rounded-sm bg-soft px-1.5 py-0.5 font-mono text-sm font-semibold wrap-anywhere">
+          {e.path}
+        </code>
       </span>
       {arrow}
       {e.consumers.length ? (

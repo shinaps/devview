@@ -80,7 +80,7 @@ function stepWidths(texts: string[], mins: number[], avail: number, chip: (id: s
       if (next - w <= avail - sum(ws)) ws[i] = next
     })
   // 余った幅で、行の多い列から1行ずつ減らす
-  for (let moved = true; moved; ) {
+  for (let moved = true; moved;) {
     moved = false
     const left = avail - sum(ws)
     const order = ws.map((_, i) => i).sort((a, b) => lines[b] - lines[a])
@@ -140,7 +140,12 @@ export function Journey({ journey }: { journey: JourneyData }) {
   const mins = steps.map((s) => Math.ceil(Math.max(COL_MIN, ...s.actors.map((a) => textWidth(a, FONT.fine, 500) + rem(1) + rem(0.125)))))
   const chip = (id: string) => inlineChipWidth(model, id)
   const avail = W - GAP * (n - 1)
-  const ws = stepWidths(steps.map((s) => s.text), mins, avail, chip)
+  const ws = stepWidths(
+    steps.map((s) => s.text),
+    mins,
+    avail,
+    chip,
+  )
   // 字数の平均から決めた幅では、折れない塊のチップの位置しだいで最後の1字が次の行に残ることがある。実際に折り返して確かめ、
   // 残るなら余った幅の中で1行少なく収まる所まで広げる(チップは同じ幅の折れない箱に置き換えて測る)
   let spare = avail - ws.reduce((a, b) => a + b, 0)
@@ -172,54 +177,72 @@ export function Journey({ journey }: { journey: JourneyData }) {
       )}
       {/* 行動が多くて列の下限の合計が枠より広いときは、縮めずに横に送る(送れることは HScroll のボタンで示す) */}
       <HScroll>
-      <div ref={grid} className="grid justify-between gap-x-2 text-sm" style={cols}>
-        {sections.map((s, k) => (
-          // 段階は、またぐ列いっぱいの帯で見せる(片側の色の縦線で目印にすると、生成 AI の UI に典型的な形になる)。
-          // 帯はどれも同じ薄い灰の地にし、段階の境目は帯の間の空きで示す(段階の順で色を変えても意味がなく、緑・琥珀は新規・変更と紛れる)
-          <div key={k} data-journey-section className="rounded-md bg-soft px-2.5 py-1 font-semibold text-ink" style={{ gridColumn: `${s.from + 1} / ${s.to + 1}` }}>
-            {s.name || " "}
-          </div>
-        ))}
-        <div className="relative" style={{ gridColumn: `1 / ${n + 1}`, height: TRACK }}>
-          {/* 1〜5 の目盛りの線(3 は真ん中なので少し濃く) */}
-          {[5, 4, 3, 2, 1].map((v) => (
-            <span key={v} aria-hidden="true" className={cn("absolute inset-x-0 h-px", v === 3 ? "bg-line-2" : "bg-grid")} style={{ top: yOf(v) }} />
-          ))}
-          {xs.length === n && (
-            <svg aria-hidden="true" className="absolute inset-0 size-full overflow-visible">
-              <polyline data-journey-line points={steps.map((s, i) => `${xs[i]},${yOf(s.score)}`).join(" ")} fill="none" stroke="var(--color-ink)" strokeWidth={2} strokeLinejoin="round" />
-            </svg>
-          )}
-          {steps.map((s, i) => {
-            // 小数(調査の平均)の名前は、いちばん近い段の名前にする
-            const label = SCORE_LABEL[Math.round(s.score) as keyof typeof SCORE_LABEL]
-            const valley = s.score < 3 && s.score === low
-            // 点を線の上の値の位置に置き、数はその右に添える(数を含めて真ん中に寄せると、点が線の頂点からずれる)
-            return (
-              <span key={i} data-journey-face={s.score} role="img" aria-label={`${s.score} ${label}`} title={label} className={cn("absolute size-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-panel", valley ? "bg-err" : "bg-ink")} style={{ left: xs[i] ?? `${((i + 0.5) / n) * 100}%`, top: yOf(s.score) }}>
-                <span aria-hidden="true" className={cn("absolute top-1/2 left-full ml-1 -translate-y-1/2 rounded-sm bg-panel px-0.5 font-semibold tabular-nums", valley ? "text-err" : "text-ink")}>
-                  {s.score}
-                </span>
-              </span>
-            )
-          })}
-        </div>
-        {steps.map((s, i) => (
-          <div key={i} data-journey-step className="border-t border-line pt-2 leading-snug" style={{ gridColumn: i + 1 }}>
-            <div data-journey-text className={STEP_TEXT}>
-              <Markdown text={s.text} inline />
+        <div ref={grid} className="grid justify-between gap-x-2 text-sm" style={cols}>
+          {sections.map((s, k) => (
+            // 段階は、またぐ列いっぱいの帯で見せる(片側の色の縦線で目印にすると、生成 AI の UI に典型的な形になる)。
+            // 帯はどれも同じ薄い灰の地にし、段階の境目は帯の間の空きで示す(段階の順で色を変えても意味がなく、緑・琥珀は新規・変更と紛れる)
+            <div key={k} data-journey-section className="rounded-md bg-soft px-2.5 py-1 font-semibold text-ink" style={{ gridColumn: `${s.from + 1} / ${s.to + 1}` }}>
+              {s.name || " "}
             </div>
-            <LaneAttach ids={s.attach} />
-            {!shared && s.actors.length > 0 && (
-              <div data-journey-actors className="mt-1.5 flex flex-wrap gap-x-2 gap-y-0.5">
-                {s.actors.map((a) => (
-                  <Actor key={a} name={a} />
-                ))}
-              </div>
+          ))}
+          <div className="relative" style={{ gridColumn: `1 / ${n + 1}`, height: TRACK }}>
+            {/* 1〜5 の目盛りの線(3 は真ん中なので少し濃く) */}
+            {[5, 4, 3, 2, 1].map((v) => (
+              <span key={v} aria-hidden="true" className={cn("absolute inset-x-0 h-px", v === 3 ? "bg-line-2" : "bg-grid")} style={{ top: yOf(v) }} />
+            ))}
+            {xs.length === n && (
+              <svg aria-hidden="true" className="absolute inset-0 size-full overflow-visible">
+                <polyline
+                  data-journey-line
+                  points={steps.map((s, i) => `${xs[i]},${yOf(s.score)}`).join(" ")}
+                  fill="none"
+                  stroke="var(--color-ink)"
+                  strokeWidth={2}
+                  strokeLinejoin="round"
+                />
+              </svg>
             )}
+            {steps.map((s, i) => {
+              // 小数(調査の平均)の名前は、いちばん近い段の名前にする
+              const label = SCORE_LABEL[Math.round(s.score) as keyof typeof SCORE_LABEL]
+              const valley = s.score < 3 && s.score === low
+              // 点を線の上の値の位置に置き、数はその右に添える(数を含めて真ん中に寄せると、点が線の頂点からずれる)
+              return (
+                <span
+                  key={i}
+                  data-journey-face={s.score}
+                  role="img"
+                  aria-label={`${s.score} ${label}`}
+                  title={label}
+                  className={cn("absolute size-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-panel", valley ? "bg-err" : "bg-ink")}
+                  style={{ left: xs[i] ?? `${((i + 0.5) / n) * 100}%`, top: yOf(s.score) }}
+                >
+                  <span
+                    aria-hidden="true"
+                    className={cn("absolute top-1/2 left-full ml-1 -translate-y-1/2 rounded-sm bg-panel px-0.5 font-semibold tabular-nums", valley ? "text-err" : "text-ink")}
+                  >
+                    {s.score}
+                  </span>
+                </span>
+              )
+            })}
           </div>
-        ))}
-      </div>
+          {steps.map((s, i) => (
+            <div key={i} data-journey-step className="border-t border-line pt-2 leading-snug" style={{ gridColumn: i + 1 }}>
+              <div data-journey-text className={STEP_TEXT}>
+                <Markdown text={s.text} inline />
+              </div>
+              <LaneAttach ids={s.attach} />
+              {!shared && s.actors.length > 0 && (
+                <div data-journey-actors className="mt-1.5 flex flex-wrap gap-x-2 gap-y-0.5">
+                  {s.actors.map((a) => (
+                    <Actor key={a} name={a} />
+                  ))}
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
       </HScroll>
     </figure>
   )

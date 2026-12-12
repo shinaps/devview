@@ -32,7 +32,11 @@ export function MathBlock({ f }: { f: P }) {
             <div data-math-item className="grid w-max min-w-full grid-cols-[1fr_auto_1fr] items-center gap-4 py-1">
               <span />
               <span dangerouslySetInnerHTML={{ __html: x.html }} />
-              {x.tag !== undefined ? <span data-math-tag className="justify-self-end" dangerouslySetInnerHTML={{ __html: `<math><mtext>(${esc(x.tag)})</mtext></math>` }} /> : <span />}
+              {x.tag !== undefined ? (
+                <span data-math-tag className="justify-self-end" dangerouslySetInnerHTML={{ __html: `<math><mtext>(${esc(x.tag)})</mtext></math>` }} />
+              ) : (
+                <span />
+              )}
             </div>
           </HScroll>
         ) : (

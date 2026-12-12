@@ -5,21 +5,28 @@
   "type": "module",
   "packageManager": "pnpm@10.28.0",
   "scripts": {
-    "dev": "pnpm --filter @shinaps/devview-viewer dev",
-    "build": "pnpm --filter @shinaps/devview-viewer build",
-    "check": "node packages/cli/bin/devview.js check",
-    "serve": "node packages/cli/bin/devview.js serve",
-    "example": "node packages/cli/bin/devview.js serve examples",
-    "typecheck": "pnpm -r typecheck",
-    "lint": "pnpm -r lint",
-    "smoke": "node --import tsx scripts/smoke.mjs",
-    "skill": "node --import tsx scripts/skill-reference.ts",
-    "catalog": "node --import tsx scripts/catalog.ts",
-    "verify": "node scripts/verify.mjs",
-    "release": "node scripts/release.mjs"
+    "dev": "bun run --cwd packages/viewer dev",
+    "build": "bun run --cwd packages/viewer build",
+    "check": "bun packages/cli/bin/devview.js check",
+    "serve": "bun packages/cli/bin/devview.js serve",
+    "example": "bun packages/cli/bin/devview.js serve examples",
+    "typecheck": "tsrs -b packages/viewer packages/schema packages/cli . --noEmit",
+    "lint": "oxlint --deny-warnings packages scripts evals/collect.ts && bun scripts/no-clip.ts",
+    "daily": "bun scripts/daily.ts",
+    "unit": "bun test scripts",
+    "smoke": "bun scripts/smoke.ts",
+    "skill": "bun scripts/skill-reference.ts",
+    "catalog": "bun scripts/catalog.ts",
+    "verify": "bun scripts/verify.ts",
+    "release": "bun scripts/release.ts",
+    "format": "oxfmt --write \"packages/*/src/**/*.{ts,tsx}\" \"packages/*/bin/*.js\" \"packages/*/*.ts\" \"scripts/*.ts\" evals/collect.ts",
+    "format:check": "oxfmt --check \"packages/*/src/**/*.{ts,tsx}\" \"packages/*/bin/*.js\" \"packages/*/*.ts\" \"scripts/*.ts\" evals/collect.ts"
   },
   "devDependencies": {
+    "@types/bun": "^1.4.5",
+    "oxfmt": "^0.82.0",
+    "oxlint": "1.97.0",
     "playwright-core": "^1.65.2",
-    "tsx": "^4.23.15"
+    "tsrs": "7.1.0-rc.3"
   }
 }

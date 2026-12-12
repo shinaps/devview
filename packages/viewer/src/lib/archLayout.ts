@@ -19,7 +19,14 @@ const r0 = (a: Rect, b: Rect) => Math.min(a.h, b.h) / 3
  * opts.obstacles は線が通らない所(ゾーンの見出しの帯など。コンポーネントの箱のほか)。opts.inset は、同じ2つのコンポーネントの間の線をずらすときに
  * 箱の上下に空けておく帯(角の札に線の端が刺さらないように)。opts.clear は箱の周りの線を通さない幅
  */
-export function routeSide(conns: { from: string; to: string }[], side: Set<number>, boxById: Map<string, Rect>, paths: Pt[][], area: Rect, opts: { obstacles?: Rect[]; inset?: number; clear?: number } = {}) {
+export function routeSide(
+  conns: { from: string; to: string }[],
+  side: Set<number>,
+  boxById: Map<string, Rect>,
+  paths: Pt[][],
+  area: Rect,
+  opts: { obstacles?: Rect[]; inset?: number; clear?: number } = {},
+) {
   if (!side.size) return
   const ids = [...boxById.keys()]
   const rects = [...ids.map((id) => boxById.get(id)!), ...(opts.obstacles ?? [])]
@@ -35,7 +42,8 @@ export function routeSide(conns: { from: string; to: string }[], side: Set<numbe
     const group = same.get(pair(i))!
     // ずらすのは inset を渡したとき(塊を並べた配置)だけ。ほかの配置の後から引く線は、これまでどおり辺の真ん中から出す
     const inset = opts.inset === undefined ? undefined : Math.min(opts.inset, r0(rects[a], rects[b]))
-    const at = (r: Rect) => r.y + r.h / 2 + (inset === undefined ? 0 : (group.indexOf(i) - (group.length - 1) / 2) * Math.min(PARALLEL_GAP, (r.h - 2 * inset) / Math.max(1, group.length - 1)))
+    const at = (r: Rect) =>
+      r.y + r.h / 2 + (inset === undefined ? 0 : (group.indexOf(i) - (group.length - 1) / 2) * Math.min(PARALLEL_GAP, (r.h - 2 * inset) / Math.max(1, group.length - 1)))
     wires.push({ id: String(i), group: String(i), from: { rect: a, y: at(rects[a]) }, to: { rect: b, y: at(rects[b]) } })
   }
   const out = routeWires(rects, wires, area, { stub: 16, detour: 48, gap: PARALLEL_GAP, lines: paths.filter((p, i) => !side.has(i) && p.length > 1), clear: opts.clear })
@@ -67,7 +75,7 @@ export function chainEdges(groups: string[][], edges: [string, string][]): [stri
   for (const [a, b] of edges) add(a, b)
   const reaches = (from: string, to: string) => {
     const seen = new Set([from])
-    for (const stack = [from]; stack.length; )
+    for (const stack = [from]; stack.length;)
       for (const n of out.get(stack.pop()!) ?? []) {
         if (n === to) return true
         if (seen.has(n)) continue
@@ -172,8 +180,7 @@ export function spreadParallel(paths: Pt[][], boxes: Rect[], zones: Rect[]): voi
   const crowd = (i: number, k: number, pts: Pt[], gap = PARALLEL_GAP) => {
     const s = span(pts, k)
     const out: { at: number }[] = []
-    const near = (t: { v: boolean; at: number; lo: number; hi: number }) =>
-      t.v === s.v && Math.abs(t.at - s.at) < gap - 0.5 && Math.min(s.hi, t.hi) - Math.max(s.lo, t.lo) > RUN
+    const near = (t: { v: boolean; at: number; lo: number; hi: number }) => t.v === s.v && Math.abs(t.at - s.at) < gap - 0.5 && Math.min(s.hi, t.hi) - Math.max(s.lo, t.lo) > RUN
     // 同じコンポーネントから出る線にぴったり重なる区間は、1本の幹にまとめた線(rerouteRim)なので離さない
     const from = boxes.find((b) => on(pts[0], b))
     paths.forEach((q, j) => {
@@ -212,8 +219,10 @@ export function spreadParallel(paths: Pt[][], boxes: Rect[], zones: Rect[]): voi
   }
   // コンポーネントとゾーンの範囲。ずらした区間はこの外へ出さない(図の範囲が片側へ広がると、コンポーネントが枠の真ん中からずれ、図の外を回る線にもなる)
   const all = [...boxes, ...zones]
-  const x0 = Math.min(...all.map((r) => r.x)), x1 = Math.max(...all.map((r) => r.x + r.w))
-  const y0 = Math.min(...all.map((r) => r.y)), y1 = Math.max(...all.map((r) => r.y + r.h))
+  const x0 = Math.min(...all.map((r) => r.x)),
+    x1 = Math.max(...all.map((r) => r.x + r.w))
+  const y0 = Math.min(...all.map((r) => r.y)),
+    y1 = Math.max(...all.map((r) => r.y + r.h))
   const inArea = (p: Pt) => p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1
   const fits = (i: number, k: number, prev: Pt[], next: Pt[], gap = PARALLEL_GAP) => {
     if (!inArea(next[k]) || !inArea(next[k + 1])) return false
@@ -226,12 +235,18 @@ export function spreadParallel(paths: Pt[][], boxes: Rect[], zones: Rect[]): voi
       const p = next[e]
       if (!b || !(vertical(next, k) ? p.x >= b.x + 12 && p.x <= b.x + b.w - 12 : p.y >= b.y + 12 && p.y <= b.y + b.h - 12)) return false
     }
-    return [k - 1, k, k + 1].filter((m) => m >= 0 && m < last).every((m) => {
-      const r = segRects(next.slice(m, m + 2))[0]
-      const own = m === 0 || m + 1 === last
-      // ゾーンの枠は、ずらした区間が枠に沿って走らないかだけ見る(前後の区間は枠を横切ってよい)
-      return !boxes.some((b) => !(own && ends.includes(b)) && overlap(r, b, 6)) && !(m === k && walls.some((w) => (vertical(next, k) ? w.w : w.h) <= 1 && overlap(r, w, 4))) && crowd(i, m, next, m === k ? gap : PARALLEL_GAP).length <= (m === k ? 0 : crowd(i, m, prev).length)
-    })
+    return [k - 1, k, k + 1]
+      .filter((m) => m >= 0 && m < last)
+      .every((m) => {
+        const r = segRects(next.slice(m, m + 2))[0]
+        const own = m === 0 || m + 1 === last
+        // ゾーンの枠は、ずらした区間が枠に沿って走らないかだけ見る(前後の区間は枠を横切ってよい)
+        return (
+          !boxes.some((b) => !(own && ends.includes(b)) && overlap(r, b, 6)) &&
+          !(m === k && walls.some((w) => (vertical(next, k) ? w.w : w.h) <= 1 && overlap(r, w, 4))) &&
+          crowd(i, m, next, m === k ? gap : PARALLEL_GAP).length <= (m === k ? 0 : crowd(i, m, prev).length)
+        )
+      })
   }
   for (let pass = 0; pass < 3; pass++) {
     let moved = false
@@ -248,9 +263,13 @@ export function spreadParallel(paths: Pt[][], boxes: Rect[], zones: Rect[]): voi
         const tries = [0, 0.5, 1].flatMap((f) => [up + f * PARALLEL_GAP, down - f * PARALLEL_GAP]).sort((a, b) => Math.abs(a - s.at) - Math.abs(b - s.at))
         // どこにも PARALLEL_GAP 空けられないとき、いまより広い MIN_GAP までは空ける(線の束の中で、両隣とも近い所)
         const gap = Math.min(...near.map((t) => Math.abs(t.at - s.at)))
-        const partial = gap < MIN_GAP - 0.5 ? [Math.max(...near.map((t) => t.at)) + MIN_GAP, Math.min(...near.map((t) => t.at)) - MIN_GAP].sort((a, b) => Math.abs(a - s.at) - Math.abs(b - s.at)) : []
+        const partial =
+          gap < MIN_GAP - 0.5
+            ? [Math.max(...near.map((t) => t.at)) + MIN_GAP, Math.min(...near.map((t) => t.at)) - MIN_GAP].sort((a, b) => Math.abs(a - s.at) - Math.abs(b - s.at))
+            : []
         // 両隣に近い線があり、その外へも出せないときは、両隣の真ん中に置く(片側だけ近いより読みやすい)
-        const lo = Math.max(...near.filter((t) => t.at < s.at).map((t) => t.at)), hi = Math.min(...near.filter((t) => t.at > s.at).map((t) => t.at))
+        const lo = Math.max(...near.filter((t) => t.at < s.at).map((t) => t.at)),
+          hi = Math.min(...near.filter((t) => t.at > s.at).map((t) => t.at))
         const middle = Number.isFinite(lo) && Number.isFinite(hi) && (hi - lo) / 2 > gap + 1 ? [[(lo + hi) / 2, (hi - lo) / 2]] : []
         for (const [at, g] of [...tries.map((t) => [t, PARALLEL_GAP]), ...partial.map((t) => [t, MIN_GAP]), ...middle]) {
           const next = moveTo(pts, k, at)
@@ -329,8 +348,10 @@ export function fewerBends(paths: Pt[][], boxes: Rect[], zones: Rect[], skip: (i
     return n
   }
   const all = [...boxes, ...zones]
-  const x0 = Math.min(...all.map((r) => r.x)), x1 = Math.max(...all.map((r) => r.x + r.w))
-  const y0 = Math.min(...all.map((r) => r.y)), y1 = Math.max(...all.map((r) => r.y + r.h))
+  const x0 = Math.min(...all.map((r) => r.x)),
+    x1 = Math.max(...all.map((r) => r.x + r.w))
+  const y0 = Math.min(...all.map((r) => r.y)),
+    y1 = Math.max(...all.map((r) => r.y + r.h))
   const ok = (i: number, a: Rect, b: Rect, prev: Pt[], next: Pt[]) => {
     const last = next.length - 1
     if (next.some((p) => p.x < x0 || p.x > x1 || p.y < y0 || p.y > y1)) return false
@@ -345,7 +366,10 @@ export function fewerBends(paths: Pt[][], boxes: Rect[], zones: Rect[], skip: (i
     }
     // 線の端は、ほかの線の端に近づけない(同じ辺に矢じりが2つ並んで、どちらの線の端か分からなくなる)
     const same = (p: Pt, q: Pt) => Math.abs(p.x - q.x) < 0.5 && Math.abs(p.y - q.y) < 0.5
-    for (const [e, was, start] of [[next[0], prev[0], true], [next[last], prev[prev.length - 1], false]] as const) {
+    for (const [e, was, start] of [
+      [next[0], prev[0], true],
+      [next[last], prev[prev.length - 1], false],
+    ] as const) {
       if (same(e, was)) continue
       // 同じ点から出る線どうし(1本の幹にまとめた線)は重なってよい
       const near = (p: Pt, other: boolean) => !(start && other && same(p, e)) && Math.hypot(p.x - e.x, p.y - e.y) < PARALLEL_GAP - 0.5
@@ -381,11 +405,23 @@ export function fewerBends(paths: Pt[][], boxes: Rect[], zones: Rect[], skip: (i
     // 折れ0: 向かい合う辺の重なる範囲を通る直線。横に並ぶ箱(左右の辺)と縦に並ぶ箱(上下の辺)
     for (const y of [true, false]) {
       const [ax, aw, bx, bw] = y ? [a.x, a.w, b.x, b.w] : [a.y, a.h, b.y, b.h]
-      const right = ax + aw + STUB <= bx, left = bx + bw + STUB <= ax
+      const right = ax + aw + STUB <= bx,
+        left = bx + bw + STUB <= ax
       if (!right && !left) continue
-      const [alo, ahi] = range(a, y), [blo, bhi] = range(b, y)
-      const from = right ? ax + aw : ax, to = right ? bx : bx + bw
-      for (const v of tries(Math.max(alo, blo), Math.min(ahi, bhi), y ? [s.y, e.y] : [s.x, e.x])) yield y ? [{ x: from, y: v }, { x: to, y: v }] : [{ x: v, y: from }, { x: v, y: to }]
+      const [alo, ahi] = range(a, y),
+        [blo, bhi] = range(b, y)
+      const from = right ? ax + aw : ax,
+        to = right ? bx : bx + bw
+      for (const v of tries(Math.max(alo, blo), Math.min(ahi, bhi), y ? [s.y, e.y] : [s.x, e.x]))
+        yield y
+          ? [
+              { x: from, y: v },
+              { x: to, y: v },
+            ]
+          : [
+              { x: v, y: from },
+              { x: v, y: to },
+            ]
     }
     // 間で1度ずれる線(折れ2)は、直線にできなければそのまま。流れの向き(縦に流す図なら下の辺から出て上の辺へ入る)を保っていて、
     // 1回だけ曲がる線に替えると、行き先の箱の横の辺へ入る線になり、流れの向きが読みにくくなる。空いていた角を線が取り、再生の吹き出しの置き場もなくなる
@@ -393,9 +429,12 @@ export function fewerBends(paths: Pt[][], boxes: Rect[], zones: Rect[], skip: (i
     // 折れ1: 箱 a の辺から出て、箱 b の、向きの変わった辺へ入る線
     for (const y of [true, false]) {
       // y: a の左右の辺から横に出て、b の上下の辺へ縦に入る
-      const [alo, ahi] = range(a, y), [blo, bhi] = range(b, !y)
-      const along = (p: Pt) => (y ? p.y : p.x), across = (p: Pt) => (y ? p.x : p.y)
-      const ac = y ? a.y + a.h / 2 : a.x + a.w / 2, bc = y ? b.x + b.w / 2 : b.y + b.h / 2
+      const [alo, ahi] = range(a, y),
+        [blo, bhi] = range(b, !y)
+      const along = (p: Pt) => (y ? p.y : p.x),
+        across = (p: Pt) => (y ? p.x : p.y)
+      const ac = y ? a.y + a.h / 2 : a.x + a.w / 2,
+        bc = y ? b.x + b.w / 2 : b.y + b.h / 2
       for (const u of tries(alo, ahi, [along(s), ac]).slice(0, 4))
         for (const w of tries(blo, bhi, [across(e), bc]).slice(0, 4)) {
           // 曲がる所 (w, u)(y のとき)。a の辺の外、b の辺の外にあること
@@ -404,28 +443,58 @@ export function fewerBends(paths: Pt[][], boxes: Rect[], zones: Rect[], skip: (i
           const fromSide = w >= aHi + STUB ? aHi : w <= aLo - STUB ? aLo : undefined
           const toSide = u <= bLo - STUB ? bLo : u >= bHi + STUB ? bHi : undefined
           if (fromSide === undefined || toSide === undefined) continue
-          yield y ? [{ x: fromSide, y: u }, { x: w, y: u }, { x: w, y: toSide }] : [{ x: u, y: fromSide }, { x: u, y: w }, { x: toSide, y: w }]
+          yield y
+            ? [
+                { x: fromSide, y: u },
+                { x: w, y: u },
+                { x: w, y: toSide },
+              ]
+            : [
+                { x: u, y: fromSide },
+                { x: u, y: w },
+                { x: toSide, y: w },
+              ]
         }
     }
     // 折れ2: 向かい合う辺の間で1度ずれる線。端の位置は元の線の端(向かい合う辺にあれば)か辺の真ん中
     for (const y of [true, false]) {
       const [ax, aw, bx, bw] = y ? [a.x, a.w, b.x, b.w] : [a.y, a.h, b.y, b.h]
-      const right = ax + aw + 2 * STUB <= bx, left = bx + bw + 2 * STUB <= ax
+      const right = ax + aw + 2 * STUB <= bx,
+        left = bx + bw + 2 * STUB <= ax
       if (!right && !left) continue
-      const from = right ? ax + aw : ax, to = right ? bx : bx + bw
-      const [alo, ahi] = range(a, y), [blo, bhi] = range(b, y)
+      const from = right ? ax + aw : ax,
+        to = right ? bx : bx + bw
+      const [alo, ahi] = range(a, y),
+        [blo, bhi] = range(b, y)
       const along = (p: Pt) => (y ? p.y : p.x)
-      const u = tries(alo, ahi, [along(s)])[0], w = tries(blo, bhi, [along(e)])[0]
+      const u = tries(alo, ahi, [along(s)])[0],
+        w = tries(blo, bhi, [along(e)])[0]
       for (const m of tries(Math.min(from, to) + STUB, Math.max(from, to) - STUB, []))
-        yield y ? [{ x: from, y: u }, { x: m, y: u }, { x: m, y: w }, { x: to, y: w }] : [{ x: u, y: from }, { x: u, y: m }, { x: w, y: m }, { x: w, y: to }]
+        yield y
+          ? [
+              { x: from, y: u },
+              { x: m, y: u },
+              { x: m, y: w },
+              { x: to, y: w },
+            ]
+          : [
+              { x: u, y: from },
+              { x: u, y: m },
+              { x: w, y: m },
+              { x: w, y: to },
+            ]
     }
   }
   for (let pass = 0; pass < 2; pass++) {
     let moved = false
-    const order = paths.map((p, i) => ({ i, n: p.length > 1 ? bendCount(p) : 0 })).filter((x) => x.n > 0 && !skip(x.i)).sort((p, q) => q.n - p.n)
+    const order = paths
+      .map((p, i) => ({ i, n: p.length > 1 ? bendCount(p) : 0 }))
+      .filter((x) => x.n > 0 && !skip(x.i))
+      .sort((p, q) => q.n - p.n)
     for (const { i, n } of order) {
       const p = paths[i]
-      const a = boxes.find((r) => on(p[0], r)), b = boxes.find((r) => on(p[p.length - 1], r))
+      const a = boxes.find((r) => on(p[0], r)),
+        b = boxes.find((r) => on(p[p.length - 1], r))
       if (!a || !b || a === b) continue
       // 直線は、引ける位置のうち隣に平行に並ぶ線からいちばん離れた所にする(ROOM まで)。線のラベルは線をまたいで置くので、
       // 隣の線にぴったり PARALLEL_GAP で並べると、隣の線のラベルと場所を取り合って置けなくなる
@@ -465,7 +534,8 @@ export function nudgeLabels(boxes: (Rect | undefined)[], paths: Pt[][], obstacle
   const touched = (b: Rect, i: number) => touchedByOthers(b, i, segsOf)
   // 背の高いラベルは、自分の線にも中を貫かせない(線は箱の縁に沿わせる)。箱の中ほどを線が縦に貫くと、注記の囲みを線が突き抜けて見え、
   // 線とその説明の箱の境目が読めない。縁から PIERCE_IN の内側までは縁に沿うとみなす(ほかの線を避けて 8px おきに試す位置でも、縁に沿う位置を飛ばさない幅)
-  const pierced = (b: Rect, i: number) => b.h > tall && (segsOf[i] ?? []).some((s) => overlap(s, { x: b.x + PIERCE_IN, y: b.y + PIERCE_IN, w: b.w - 2 * PIERCE_IN, h: b.h - 2 * PIERCE_IN }))
+  const pierced = (b: Rect, i: number) =>
+    b.h > tall && (segsOf[i] ?? []).some((s) => overlap(s, { x: b.x + PIERCE_IN, y: b.y + PIERCE_IN, w: b.w - 2 * PIERCE_IN, h: b.h - 2 * PIERCE_IN }))
   boxes.forEach((b, i) => {
     if (!b || (b.h <= tall && !always(i)) || !(touched(b, i) || pierced(b, i))) return
     const own = segsOf[i] ?? []
@@ -475,7 +545,13 @@ export function nudgeLabels(boxes: (Rect | undefined)[], paths: Pt[][], obstacle
     // 再生の吹き出しなど、ラベルの場所から決めるものの置き場所も変わらない)
     const exact = touched(b, i)
       ? []
-      : own.flatMap((s) => (s.w < 1 ? [s.x - (b.x + b.w - PIERCE_IN) - 0.5, s.x - (b.x + PIERCE_IN) + 0.5].map((dx) => [dx, 0]) : s.h < 1 ? [s.y - (b.y + b.h - PIERCE_IN) - 0.5, s.y - (b.y + PIERCE_IN) + 0.5].map((dy) => [0, dy]) : []))
+      : own.flatMap((s) =>
+          s.w < 1
+            ? [s.x - (b.x + b.w - PIERCE_IN) - 0.5, s.x - (b.x + PIERCE_IN) + 0.5].map((dx) => [dx, 0])
+            : s.h < 1
+              ? [s.y - (b.y + b.h - PIERCE_IN) - 0.5, s.y - (b.y + PIERCE_IN) + 0.5].map((dy) => [0, dy])
+              : [],
+        )
     exact.sort((p, q) => Math.abs(p[0] + p[1]) - Math.abs(q[0] + q[1]))
     // 近い所から試す(元の位置から大きく離れると、線の束のどこの説明か追いにくい)
     const steps = [...Array(Math.ceil(b.w / 8))].map((_, k) => (k + 1) * 8)
@@ -486,7 +562,12 @@ export function nudgeLabels(boxes: (Rect | undefined)[], paths: Pt[][], obstacle
       return
     }
     for (const d of steps)
-      for (const [dx, dy] of [[d, 0], [-d, 0], [0, d], [0, -d]]) {
+      for (const [dx, dy] of [
+        [d, 0],
+        [-d, 0],
+        [0, d],
+        [0, -d],
+      ]) {
         const c = { ...b, x: b.x + dx, y: b.y + dy }
         if (!ok(c)) continue
         boxes[i] = c
@@ -569,13 +650,16 @@ export function rerouteRim(paths: Pt[][], boxes: Rect[], style: string[] = []): 
   const rects = boxes.map(swapR)
   const on = (p: Pt, b: Rect) => p.x >= b.x - 1 && p.x <= b.x + b.w + 1 && p.y >= b.y - 1 && p.y <= b.y + b.h + 1
   const all = [...boxes, ...paths.flat().map((p) => ({ x: p.x, y: p.y, w: 0, h: 0 }))]
-  const x0 = Math.min(...all.map((r) => r.x)), x1 = Math.max(...all.map((r) => r.x + r.w))
-  const y0 = Math.min(...all.map((r) => r.y)), y1 = Math.max(...all.map((r) => r.y + r.h))
+  const x0 = Math.min(...all.map((r) => r.x)),
+    x1 = Math.max(...all.map((r) => r.x + r.w))
+  const y0 = Math.min(...all.map((r) => r.y)),
+    y1 = Math.max(...all.map((r) => r.y + r.h))
   const area = swapR({ x: x0 - 2 * PARALLEL_GAP, y: y0 - 2 * PARALLEL_GAP, w: x1 - x0 + 4 * PARALLEL_GAP, h: y1 - y0 + 4 * PARALLEL_GAP })
   // 縁の升(その高さのコンポーネントがすべて片側にある所)。縦横を入れ替える前の座標で見る
   // 升ごとにコンポーネントを見ると、図の升の数 × コンポーネントの数になって配置の候補ごとに重いので、8px の帯ごとのコンポーネントの左右の端を先に求める
   const band = (y: number) => Math.floor((y - y0) / 8)
-  const lo = new Float64Array(band(y1) + 1).fill(Infinity), hi = new Float64Array(band(y1) + 1).fill(-Infinity)
+  const lo = new Float64Array(band(y1) + 1).fill(Infinity),
+    hi = new Float64Array(band(y1) + 1).fill(-Infinity)
   for (const r of boxes)
     for (let k = Math.max(0, band(r.y)); k <= Math.min(lo.length - 1, band(r.y + r.h)); k++) {
       lo[k] = Math.min(lo[k], r.x)
@@ -586,7 +670,15 @@ export function rerouteRim(paths: Pt[][], boxes: Rect[], style: string[] = []): 
     return k >= 0 && k < lo.length && lo[k] <= hi[k] && (x < lo[k] || x > hi[k])
   }
   const route = (wires: Wire[], lines: Pt[][]) => {
-    const out = routeWires(rects, wires, area, { stub: 16, detour: 96, gap: PARALLEL_GAP, lines: lines.map((q) => q.map((pt) => ({ x: pt.y, y: pt.x }))), extra: (x, y) => (rimAt(y, x) ? RIM_CELL : 0), nearOnly: true, weight: 2 })
+    const out = routeWires(rects, wires, area, {
+      stub: 16,
+      detour: 96,
+      gap: PARALLEL_GAP,
+      lines: lines.map((q) => q.map((pt) => ({ x: pt.y, y: pt.x }))),
+      extra: (x, y) => (rimAt(y, x) ? RIM_CELL : 0),
+      nearOnly: true,
+      weight: 2,
+    })
     return new Map([...out].map(([k, q]) => [k, q.map((pt) => ({ x: pt.y, y: pt.x }))]))
   }
   // 線の端のコンポーネントと、上下の辺のどちらから出入りするか(縦横を入れ替えた図では右・左の辺)
@@ -594,7 +686,8 @@ export function rerouteRim(paths: Pt[][], boxes: Rect[], style: string[] = []): 
   const wireOf = (i: number): Wire | undefined => {
     const p = paths[i]
     const [s, t] = [p[0], p[p.length - 1]]
-    const a = boxes.findIndex((b) => on(s, b)), b = boxes.findIndex((r) => on(t, r))
+    const a = boxes.findIndex((b) => on(s, b)),
+      b = boxes.findIndex((r) => on(t, r))
     if (a < 0 || b < 0 || a === b) return undefined
     return { id: String(i), group: `${a}:${style[i] ?? ""}`, from: { rect: a, y: s.x, side: side(s, boxes[a]) }, to: { rect: b, y: t.x, side: side(t, boxes[b]) } }
   }
@@ -616,10 +709,16 @@ export function rerouteRim(paths: Pt[][], boxes: Rect[], style: string[] = []): 
   // 縁を走る線をまとめて1回で引き直し(線ごとに図全体の升を作り直すと、配置の候補ごとに重い)、線ごとに良くなったものだけ替える。
   // 替えなかった線の元の道を避けずに引いているので、替えなかった線があれば、替える線だけをもう一度、元の道を避けて引き直す
   const moved = new Set<number>()
-  let todo = order.slice(0, REROUTE_MAX).map((x) => x.i).filter((i) => wireOf(i))
+  let todo = order
+    .slice(0, REROUTE_MAX)
+    .map((x) => x.i)
+    .filter((i) => wireOf(i))
   for (let round = 0; round < 5 && todo.length; round++) {
     const wires = todo.map((i) => ({ ...wireOf(i)!, group: String(i) }))
-    const out = route(wires, paths.filter((q, j) => !todo.includes(j) && q.length > 1))
+    const out = route(
+      wires,
+      paths.filter((q, j) => !todo.includes(j) && q.length > 1),
+    )
     const good = todo.filter((i) => {
       const next = out.get(String(i))
       return !!next && next.length > 1 && better(paths[i], next)
@@ -641,11 +740,15 @@ export function rerouteRim(paths: Pt[][], boxes: Rect[], style: string[] = []): 
   const rest = paths.flatMap((p, i) => (p.length > 1 && rimOf(p, boxes) > 0 ? [i] : []))
   const wires = rest.flatMap((i) => wireOf(i) ?? []).sort((a, b) => (a.group < b.group ? -1 : a.group > b.group ? 1 : 0))
   if (new Set(wires.map((w) => w.group)).size === wires.length) return [...moved]
-  const out = route(wires, paths.filter((q, j) => !rest.includes(j) && q.length > 1))
+  const out = route(
+    wires,
+    paths.filter((q, j) => !rest.includes(j) && q.length > 1),
+  )
   const ids = wires.map((w) => Number(w.id))
   if (ids.some((i) => !out.get(String(i)) || out.get(String(i))!.length < 2)) return [...moved]
   const lanes = (ps: Pt[][]) => new Set(rimSegs(ps, boxes).map((s) => Math.round(s.x / PARALLEL_GAP))).size
-  const before = ids.map((i) => paths[i]), after = ids.map((i) => out.get(String(i))!)
+  const before = ids.map((i) => paths[i]),
+    after = ids.map((i) => out.get(String(i))!)
   if (lanes(after) >= lanes(before) || after.reduce((n, q) => n + length(q), 0) > before.reduce((n, q) => n + length(q), 0) * REROUTE_LONGER) return [...moved]
   ids.forEach((i, k) => (paths[i] = after[k]))
   return [...new Set([...moved, ...ids])]

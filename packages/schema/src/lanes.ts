@@ -15,7 +15,12 @@ const cellsOf = (l: string) => l.split("|").map((x) => x.trim())
  */
 const ATTACH_CELL = /^attach\s+(.+)$/i
 function splitAttach(cells: string[]): { cells: string[]; attach: string[] } {
-  const attach = cells.flatMap((c) => ATTACH_CELL.exec(c)?.[1].split(/[\s,、]+/).filter(Boolean) ?? [])
+  const attach = cells.flatMap(
+    (c) =>
+      ATTACH_CELL.exec(c)?.[1]
+        .split(/[\s,、]+/)
+        .filter(Boolean) ?? [],
+  )
   return { cells: cells.filter((c) => !ATTACH_CELL.test(c)), attach }
 }
 const DAY = 86400000
@@ -31,7 +36,19 @@ export type GanttStatus = "done" | "active" | "todo" | "late"
  * 状態の言葉。表のセルのピルと同じ「済み・作業中・未着手」に「遅れ」を足し、Mermaid の done・active・crit も読む
  * (書き手が表で覚えた言葉のまま書けるように)
  */
-export const GANTT_STATUS: Record<string, GanttStatus> = { 済み: "done", 完了: "done", done: "done", 作業中: "active", 進行中: "active", active: "active", 未着手: "todo", todo: "todo", 遅れ: "late", crit: "late", late: "late" }
+export const GANTT_STATUS: Record<string, GanttStatus> = {
+  済み: "done",
+  完了: "done",
+  done: "done",
+  作業中: "active",
+  進行中: "active",
+  active: "active",
+  未着手: "todo",
+  todo: "todo",
+  遅れ: "late",
+  crit: "late",
+  late: "late",
+}
 export type GanttTask = {
   name: string
   section: string
@@ -104,7 +121,12 @@ export function parseGantt(body: string[]): Gantt {
       name,
       section,
       start: after ? "" : start,
-      after: after ? after[1].split(/[,、]/).map((x) => x.trim()).filter(Boolean) : [],
+      after: after
+        ? after[1]
+            .split(/[,、]/)
+            .map((x) => x.trim())
+            .filter(Boolean)
+        : [],
       end: ms ? "" : end,
       assignee,
       status: st ?? "todo",
@@ -126,7 +148,9 @@ export type GanttSpan = { from: number; to: number }
 export function ganttSchedule(g: Gantt): { spans: (GanttSpan | null)[]; today: number | null; problems: { k: number; message: string; error?: boolean }[] } {
   const problems: { k: number; message: string; error?: boolean }[] = []
   const byName = new Map<string, number>()
-  g.tasks.forEach((t, i) => (byName.has(t.name) ? problems.push({ k: t.k, message: `作業の名前「${t.name}」が2つあります。after で指せるよう、名前を分けてください` }) : byName.set(t.name, i)))
+  g.tasks.forEach((t, i) =>
+    byName.has(t.name) ? problems.push({ k: t.k, message: `作業の名前「${t.name}」が2つあります。after で指せるよう、名前を分けてください` }) : byName.set(t.name, i),
+  )
   const spans: (GanttSpan | null | undefined)[] = g.tasks.map(() => undefined)
   const visiting = new Set<number>()
   const solve = (i: number): GanttSpan | null => {
@@ -197,7 +221,17 @@ export function parseJourney(body: string[]): Journey {
     // 満足度は調査の平均(1.8 など)が普通なので小数も受ける。Number だけでは「0x2」「1e0」も数になるので、十進の形だけを読む
     const v = /^\d+(\.\d+)?$/.test(score) ? Number(score) : NaN
     if (!text || !(v >= 1 && v <= 5)) return void j.bad.push(k)
-    j.steps.push({ text, section, score: v, actors: actors.split(/[,、]/).map((x) => x.trim()).filter(Boolean), attach, k })
+    j.steps.push({
+      text,
+      section,
+      score: v,
+      actors: actors
+        .split(/[,、]/)
+        .map((x) => x.trim())
+        .filter(Boolean),
+      attach,
+      k,
+    })
   })
   return j
 }
@@ -297,7 +331,9 @@ export function laneWarnings(b: LaneBlock): LaneWarning[] {
   const row = (k: number, message: string) => out.push({ path: `文書 ${b.line + k + 1} 行目`, message })
   if (b.type === "gantt") {
     if (!b.gantt.tasks.length) out.push({ path: at, message: "```gantt の中に「名前 | 開始 | 期間か終了 | 担当 | 状態」の行を書いてください" })
-    b.gantt.bad.forEach((k) => row(k, "ガントの行は「名前 | 開始 | 期間か終了 | 担当 | 状態」、マイルストーンは「◆ 名前 | 日付」、まとまりは「section 名前」、今日の線は「today 日付」の形で書いてください"))
+    b.gantt.bad.forEach((k) =>
+      row(k, "ガントの行は「名前 | 開始 | 期間か終了 | 担当 | 状態」、マイルストーンは「◆ 名前 | 日付」、まとまりは「section 名前」、今日の線は「today 日付」の形で書いてください"),
+    )
     b.gantt.tasks.forEach((t) => {
       if (t.badStatus) row(t.k, `状態「${t.badStatus}」は読めません(書けるのは 済み / 作業中 / 未着手 / 遅れ。done / active / crit も読みます)`)
       if (t.milestone && t.end) row(t.k, `マイルストーン「${t.name}」は1日の印なので、期間「${t.end}」は描きません。期間のある作業なら ◆ を外してください`)
@@ -311,7 +347,10 @@ export function laneWarnings(b: LaneBlock): LaneWarning[] {
       const d = new Date(s.to - DAY)
       const end = `${d.getUTCMonth() + 1}月${d.getUTCDate()}日`
       const word = t.status === "active" ? "作業中" : "未着手"
-      row(t.k, `「${t.name}」は${word}ですが、終わりの日(${end})が今日(${b.gantt.today})より前なので、遅れとして描きます。済んだなら「済み」に、延びたなら終わりの日を直してください`)
+      row(
+        t.k,
+        `「${t.name}」は${word}ですが、終わりの日(${end})が今日(${b.gantt.today})より前なので、遅れとして描きます。済んだなら「済み」に、延びたなら終わりの日を直してください`,
+      )
     })
   }
   if (b.type === "journey") {
@@ -319,7 +358,11 @@ export function laneWarnings(b: LaneBlock): LaneWarning[] {
     b.journey.bad.forEach((k) => row(k, "ジャーニーの行は「行動 | 満足度 | 人, 人」の形で、満足度は 1〜5 の数(1.8 のような小数も可)で書いてください(段階は「section 名前」)"))
     // 段階のない行動は、名前のない段階の帯の下に描かれる。段階を1つも書かない囲みも同じ(どこまでが1つの段階か読めない)
     const loose = b.journey.steps.filter((s) => !s.section)
-    if (loose.length) row(loose[0].k, `「${loose[0].text}」${loose.length > 1 ? `など ${loose.length} つの行動` : ""}が、どの段階(section)にも入っていません。名前のない段階として描くので、前に「section 段階の名前」の行を書いてください`)
+    if (loose.length)
+      row(
+        loose[0].k,
+        `「${loose[0].text}」${loose.length > 1 ? `など ${loose.length} つの行動` : ""}が、どの段階(section)にも入っていません。名前のない段階として描くので、前に「section 段階の名前」の行を書いてください`,
+      )
   }
   if (b.type === "gitgraph") {
     b.git.bad.forEach((k) => row(k, "ブランチ図の行は commit 説明 | タグ・branch 名前・checkout 名前・merge 名前 | タグ・cherry-pick 説明・tag 名前 のどれかで書いてください"))

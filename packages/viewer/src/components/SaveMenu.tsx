@@ -126,7 +126,11 @@ export function SaveMenu() {
       <DropdownMenu>
         <Tooltip open={hover || done} onOpenChange={setHover}>
           <DropdownMenuTrigger
-            render={<TooltipTrigger render={<Button variant="ghost" size="icon-sm" aria-label={TIP} aria-busy={busy || undefined} data-save-menu={busy ? "busy" : done ? "done" : ""} />} />}
+            render={
+              <TooltipTrigger
+                render={<Button variant="ghost" size="icon-sm" aria-label={TIP} aria-busy={busy || undefined} data-save-menu={busy ? "busy" : done ? "done" : ""} />}
+              />
+            }
           >
             <Icon aria-hidden="true" className={busy ? "motion-safe:animate-spin" : done ? "text-new" : undefined} />
           </DropdownMenuTrigger>

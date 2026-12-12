@@ -37,7 +37,8 @@ const RING = rem(1.375)
 const nodeW = (id: string) => ({ start: DOT, end: RING, state: textWidth(id, FONT.sm, 600) + PAD_X })[kindOf(id)]
 const nodeH = (id: string) => ({ start: DOT, end: RING, state: NODE_H })[kindOf(id)]
 /** 書いた行の [*] を、始まり・終わりの印の名前にする */
-const pseudo = (edges: StateEdge[]): StateEdge[] => edges.map((e) => ({ ...e, from: e.from === STATE_EDGE_MARK ? START + e.to : e.from, to: e.to === STATE_EDGE_MARK ? END + e.from : e.to }))
+const pseudo = (edges: StateEdge[]): StateEdge[] =>
+  edges.map((e) => ({ ...e, from: e.from === STATE_EDGE_MARK ? START + e.to : e.from, to: e.to === STATE_EDGE_MARK ? END + e.from : e.to }))
 const spoken = (id: string) => ({ start: "始まり", end: "終わり", state: id })[kindOf(id)]
 
 /** きっかけのラベル。同じ向きの同じ2つの状態の間の線は1本にまとめるので、きっかけを行に並べる */
@@ -45,7 +46,14 @@ type Label = { lines: string[]; x: number; y: number; w: number; h: number }
 /** 線を描く単位。書いた行のうち、from と to が同じものを1本にまとめたもの */
 type Way = { from: string; to: string; lines: string[] }
 /** dx・dy は、線やラベルが ELK の枠の左・上にはみ出す分のずらし(図全体をこの分だけ動かして描く)。pts は線の始点・曲がり角・終点 */
-type Laid = { width: number; height: number; dx: number; dy: number; nodes: { id: string; x: number; y: number; w: number; h: number }[]; edges: { from: string; to: string; d: string; pts: Pt[]; label?: Label }[] }
+type Laid = {
+  width: number
+  height: number
+  dx: number
+  dy: number
+  nodes: { id: string; x: number; y: number; w: number; h: number }[]
+  edges: { from: string; to: string; d: string; pts: Pt[]; label?: Label }[]
+}
 
 /**
  * 並びの候補の作り方。order は段の中の並べ方: 書いた順を守る(NODES_AND_EDGES。今までの並び)か、線の交わりの少なさだけで並べる(NONE)。
@@ -145,14 +153,29 @@ async function layout(written: StateEdge[], aim: Aim, top: number, v: Variant): 
       "elk.padding": `[top=${PAD},left=${PAD},bottom=${PAD},right=${PAD}]`,
     },
     // 始まりの印があればそれを、なければ最初に書いた状態を先頭の段に置く
-    children: names.map((n, i) => ({ id: n, width: nodeW(n), height: nodeH(n), layoutOptions: (names.some((x) => kindOf(x) === "start") ? kindOf(n) === "start" : i === 0) ? { "elk.layered.layering.layerConstraint": "FIRST" } : undefined })),
+    children: names.map((n, i) => ({
+      id: n,
+      width: nodeW(n),
+      height: nodeH(n),
+      layoutOptions: (names.some((x) => kindOf(x) === "start") ? kindOf(n) === "start" : i === 0) ? { "elk.layered.layering.layerConstraint": "FIRST" } : undefined,
+    })),
     // ラベルも ELK に場所を取らせて線の上に重ねて置く(線の途中に、ラベルの幅の場所を空けて通す)。ほかの線・箱・ラベルと重ならず、どの線のきっかけかを位置で読める。
     // 自分自身への遷移も ELK が箱の辺から出て戻る縦横の輪にし、ラベルを輪の外に置く
     edges: edges.map((e, i) => ({
       id: `e${i}`,
       sources: [e.from],
       targets: [e.to],
-      labels: e.lines.length ? [{ id: `e${i}#label`, text: e.lines.join("\n"), width: labelWidth(e.lines), height: labelHeight(e.lines), layoutOptions: { "elk.edgeLabels.placement": "CENTER", ...(e.from === e.to ? {} : { "elk.edgeLabels.inline": "true" }) } }] : [],
+      labels: e.lines.length
+        ? [
+            {
+              id: `e${i}#label`,
+              text: e.lines.join("\n"),
+              width: labelWidth(e.lines),
+              height: labelHeight(e.lines),
+              layoutOptions: { "elk.edgeLabels.placement": "CENTER", ...(e.from === e.to ? {} : { "elk.edgeLabels.inline": "true" }) },
+            },
+          ]
+        : [],
     })),
   }
   const out = await elk.layout(graph)
@@ -161,7 +184,11 @@ async function layout(written: StateEdge[], aim: Aim, top: number, v: Variant): 
   const laid = edges.map((e, i) => {
     const r = routed.get(`e${i}`)
     const pts = (r?.sections ?? []).flatMap((s, k) => (k ? sectionPoints(s).slice(1) : sectionPoints(s)))
-    if (e.from === e.to && pts.length === 4) widenLoop(pts, nodes.find((n) => n.id === e.from)!)
+    if (e.from === e.to && pts.length === 4)
+      widenLoop(
+        pts,
+        nodes.find((n) => n.id === e.from)!,
+      )
     const l = r?.labels?.[0]
     const label = l && e.lines.length ? { lines: e.lines, x: l.x ?? 0, y: l.y ?? 0, w: l.width ?? 0, h: l.height ?? 0 } : undefined
     return { from: e.from, to: e.to, d: roundedPath(pts, CORNER), pts, label }
@@ -218,68 +245,126 @@ export function StateDiagram({ edges, corner }: { edges: StateEdge[]; corner?: R
   if (!laid) return <div ref={ref} data-capture-busy className={cn(panelClass, "h-40")} />
   return (
     <div ref={ref}>
-      <ZoomPane width={laid.width} height={laid.height} label="状態遷移図" alts={alts} cost={cost} cross={cross} wide={wide} hold={hold} onMove={onMove} onSettle={onSettle} corner={corner}>
-      <svg role="group" aria-label={pseudo(edges).map((e) => `${spoken(e.from)} から ${spoken(e.to)}${e.label ? `(${e.label})` : ""}`).join("、")} width={laid.width} height={laid.height} className="block max-w-none">
-        <defs>
-          {/* 矢じりは構成図・手順図の線(React Flow の ArrowClosed、14×14、線の太さに比例)と同じ形。強調した線の墨の色と、ふだんの色の2つ */}
-          {(["state-arrow", "state-arrow-on"] as const).map((id) => (
-            <marker key={id} id={id} viewBox="-10 -10 20 20" refX="0" refY="0" markerWidth="14" markerHeight="14" markerUnits="strokeWidth" orient="auto-start-reverse">
-              <polyline points="-5,-4 0,0 -5,4 -5,-4" strokeWidth={1} strokeLinecap="round" strokeLinejoin="round" className={id === "state-arrow-on" ? "fill-ink stroke-ink" : "fill-muted-foreground stroke-muted-foreground"} />
-            </marker>
-          ))}
-        </defs>
-        <g transform={`translate(${laid.dx},${laid.dy})`}>
-        {/* 並べ直したときは、線と札を新しい配置で描き直して浮かび上がらせ、状態の箱は新しい位置へ動かす */}
-        {laid.edges.map((e, i) => (
-          <path key={`${i}:${laid.width}x${laid.height}`} data-state-edge={i} data-from={e.from} data-to={e.to} data-on={on !== null && lit(e) ? "" : undefined} d={e.d} fill="none" className={cn("animate-page-in transition-opacity motion-reduce:animate-none", on !== null && lit(e) ? "stroke-ink" : "stroke-muted-foreground", !lit(e) && "opacity-25")} strokeWidth={on !== null && lit(e) ? 2.5 : 1.5} markerEnd={on !== null && lit(e) ? "url(#state-arrow-on)" : "url(#state-arrow)"} />
-        ))}
-        {laid.edges.map(
-          (e, i) =>
-            e.label && (
-              <g key={`${i}:${laid.width}x${laid.height}`} data-state-label={i} className={cn("animate-page-in transition-opacity motion-reduce:animate-none", !lit(e) && "opacity-25")}>
-                {/* ラベルは枠のない素の文字にし、後ろを図の地の色で塗って下を通る線を消す(手順図のラベルと同じ) */}
-                <rect x={e.label.x} y={e.label.y} width={e.label.w} height={e.label.h} className="fill-panel" />
-                {e.label.lines.map((t, k) => (
-                  <text key={k} x={e.label!.x + e.label!.w / 2} y={e.label!.y + LABEL_H / 2 + k * LABEL_H} textAnchor="middle" dominantBaseline="central" className="fill-muted-foreground text-sm font-medium">
-                    {t}
-                  </text>
-                ))}
-              </g>
-            ),
-        )}
-        {laid.nodes.map((n) => (
-          <g
-            key={n.id}
-            data-state={n.id}
-            tabIndex={thumb ? undefined : 0}
-            aria-label={`${spoken(n.id)}: ${laid.edges.filter((e) => e.to === n.id).length} 本の線が入り、${laid.edges.filter((e) => e.from === n.id).length} 本が出る`}
-            onPointerEnter={() => setOn(n.id)}
-            onPointerLeave={() => setOn(null)}
-            onFocus={() => setOn(n.id)}
-            onBlur={() => setOn(null)}
-            style={{ transform: `translate(${n.x}px, ${n.y}px)` }}
-            className="outline-none transition-transform duration-300 motion-reduce:transition-none"
-          >
-            {kindOf(n.id) === "start" ? (
-              <circle data-state-start cx={n.w / 2} cy={n.h / 2} r={n.w / 2} className="fill-ink" />
-            ) : kindOf(n.id) === "end" ? (
-              <g data-state-end>
-                <circle cx={n.w / 2} cy={n.h / 2} r={n.w / 2 - 0.75} className="fill-panel stroke-ink" strokeWidth={1.5} />
-                <circle cx={n.w / 2} cy={n.h / 2} r={n.w / 2 - rem(0.3125)} className="fill-ink" />
-              </g>
-            ) : (
-              <>
-                <rect width={n.w} height={NODE_H} rx={NODE_R} className={cn("fill-raised", on === n.id ? "stroke-ink" : "stroke-line-2")} strokeWidth={on === n.id ? 2 : 1.25} />
-                <text x={n.w / 2} y={NODE_H / 2} textAnchor="middle" dominantBaseline="central" className="fill-ink text-sm font-semibold">
-                  {n.id}
-                </text>
-              </>
+      <ZoomPane
+        width={laid.width}
+        height={laid.height}
+        label="状態遷移図"
+        alts={alts}
+        cost={cost}
+        cross={cross}
+        wide={wide}
+        hold={hold}
+        onMove={onMove}
+        onSettle={onSettle}
+        corner={corner}
+      >
+        <svg
+          role="group"
+          aria-label={pseudo(edges)
+            .map((e) => `${spoken(e.from)} から ${spoken(e.to)}${e.label ? `(${e.label})` : ""}`)
+            .join("、")}
+          width={laid.width}
+          height={laid.height}
+          className="block max-w-none"
+        >
+          <defs>
+            {/* 矢じりは構成図・手順図の線(React Flow の ArrowClosed、14×14、線の太さに比例)と同じ形。強調した線の墨の色と、ふだんの色の2つ */}
+            {(["state-arrow", "state-arrow-on"] as const).map((id) => (
+              <marker key={id} id={id} viewBox="-10 -10 20 20" refX="0" refY="0" markerWidth="14" markerHeight="14" markerUnits="strokeWidth" orient="auto-start-reverse">
+                <polyline
+                  points="-5,-4 0,0 -5,4 -5,-4"
+                  strokeWidth={1}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className={id === "state-arrow-on" ? "fill-ink stroke-ink" : "fill-muted-foreground stroke-muted-foreground"}
+                />
+              </marker>
+            ))}
+          </defs>
+          <g transform={`translate(${laid.dx},${laid.dy})`}>
+            {/* 並べ直したときは、線と札を新しい配置で描き直して浮かび上がらせ、状態の箱は新しい位置へ動かす */}
+            {laid.edges.map((e, i) => (
+              <path
+                key={`${i}:${laid.width}x${laid.height}`}
+                data-state-edge={i}
+                data-from={e.from}
+                data-to={e.to}
+                data-on={on !== null && lit(e) ? "" : undefined}
+                d={e.d}
+                fill="none"
+                className={cn(
+                  "animate-page-in transition-opacity motion-reduce:animate-none",
+                  on !== null && lit(e) ? "stroke-ink" : "stroke-muted-foreground",
+                  !lit(e) && "opacity-25",
+                )}
+                strokeWidth={on !== null && lit(e) ? 2.5 : 1.5}
+                markerEnd={on !== null && lit(e) ? "url(#state-arrow-on)" : "url(#state-arrow)"}
+              />
+            ))}
+            {laid.edges.map(
+              (e, i) =>
+                e.label && (
+                  <g
+                    key={`${i}:${laid.width}x${laid.height}`}
+                    data-state-label={i}
+                    className={cn("animate-page-in transition-opacity motion-reduce:animate-none", !lit(e) && "opacity-25")}
+                  >
+                    {/* ラベルは枠のない素の文字にし、後ろを図の地の色で塗って下を通る線を消す(手順図のラベルと同じ) */}
+                    <rect x={e.label.x} y={e.label.y} width={e.label.w} height={e.label.h} className="fill-panel" />
+                    {e.label.lines.map((t, k) => (
+                      <text
+                        key={k}
+                        x={e.label!.x + e.label!.w / 2}
+                        y={e.label!.y + LABEL_H / 2 + k * LABEL_H}
+                        textAnchor="middle"
+                        dominantBaseline="central"
+                        className="fill-muted-foreground text-sm font-medium"
+                      >
+                        {t}
+                      </text>
+                    ))}
+                  </g>
+                ),
             )}
+            {laid.nodes.map((n) => (
+              <g
+                key={n.id}
+                data-state={n.id}
+                tabIndex={thumb ? undefined : 0}
+                aria-label={`${spoken(n.id)}: ${laid.edges.filter((e) => e.to === n.id).length} 本の線が入り、${laid.edges.filter((e) => e.from === n.id).length} 本が出る`}
+                onPointerEnter={() => setOn(n.id)}
+                onPointerLeave={() => setOn(null)}
+                onFocus={() => setOn(n.id)}
+                onBlur={() => setOn(null)}
+                style={{ transform: `translate(${n.x}px, ${n.y}px)` }}
+                className="outline-none transition-transform duration-300 motion-reduce:transition-none"
+              >
+                {kindOf(n.id) === "start" ? (
+                  <circle data-state-start cx={n.w / 2} cy={n.h / 2} r={n.w / 2} className="fill-ink" />
+                ) : kindOf(n.id) === "end" ? (
+                  <g data-state-end>
+                    <circle cx={n.w / 2} cy={n.h / 2} r={n.w / 2 - 0.75} className="fill-panel stroke-ink" strokeWidth={1.5} />
+                    <circle cx={n.w / 2} cy={n.h / 2} r={n.w / 2 - rem(0.3125)} className="fill-ink" />
+                  </g>
+                ) : (
+                  <>
+                    <rect
+                      width={n.w}
+                      height={NODE_H}
+                      rx={NODE_R}
+                      className={cn("fill-raised", on === n.id ? "stroke-ink" : "stroke-line-2")}
+                      strokeWidth={on === n.id ? 2 : 1.25}
+                    />
+                    <text x={n.w / 2} y={NODE_H / 2} textAnchor="middle" dominantBaseline="central" className="fill-ink text-sm font-semibold">
+                      {n.id}
+                    </text>
+                  </>
+                )}
+              </g>
+            ))}
           </g>
-        ))}
-        </g>
-      </svg>
-    </ZoomPane>
+        </svg>
+      </ZoomPane>
     </div>
   )
 }

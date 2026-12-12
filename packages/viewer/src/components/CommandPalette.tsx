@@ -71,7 +71,19 @@ function PageName({ title }: { title?: string }) {
 }
 
 /** 検索に出す種類と並び(ゾーンは出さない)。コンポーネントは種類ごとのアイコンで出す */
-const KIND_ICON2 = { component: Workflow, story: Users, flow: Workflow, endpoint: Braces, table: Database, bucket: Database, decision: Lightbulb, impact: Zap, question: CircleHelp, view: Layers, ...DIAGRAM_ICON }
+const KIND_ICON2 = {
+  component: Workflow,
+  story: Users,
+  flow: Workflow,
+  endpoint: Braces,
+  table: Database,
+  bucket: Database,
+  decision: Lightbulb,
+  impact: Zap,
+  question: CircleHelp,
+  view: Layers,
+  ...DIAGRAM_ICON,
+}
 
 /**
  * 部分一致で絞り込む(cmdk 既定のあいまい一致だと無関係な候補が残る)。
@@ -184,14 +196,33 @@ export function CommandPalette({ open, onOpenChange, returnTo }: { open: boolean
     // 図(view)は文書に置かず段階に添付して見せるので、置いた所の有無で絞らない(選ぶとモーダルで開く)
     items: [...model.refs.values()].filter((r) => r.kind === kind && (kind === "view" || placed.has(r.id) || model.placements.has(r.id))),
   }))
-  const body = useMemo(() => (open ? docTexts((id) => refName(model, id), (id) => model.refs.has(id)) : []), [open, model])
+  const body = useMemo(
+    () =>
+      open
+        ? docTexts(
+            (id) => refName(model, id),
+            (id) => model.refs.has(id),
+          )
+        : [],
+    [open, model],
+  )
   // Enter で移った先(閉じたあとにフォーカスを移す)。Esc や外を押して閉じたときは null のまま
   const dest = useRef<HTMLElement | null>(null)
   const [q, setQ] = useState("")
   const needle = q.trim().toLowerCase()
   // 候補の値は本文の中の位置で決める(打つたびに並びが変わっても、同じ値の候補の文字が変わらないように。cmdk は値ごとに最初の文字を覚える)
-  const hits = needle ? body.map((b, i) => ({ ...b, i })).filter((b) => b.text.toLowerCase().includes(needle)).slice(0, MAX_TEXT) : []
-  const pageHits = needle ? others.texts.map((b, i) => ({ ...b, i })).filter((b) => b.text.toLowerCase().includes(needle)).slice(0, Math.max(0, MAX_TEXT - hits.length)) : []
+  const hits = needle
+    ? body
+        .map((b, i) => ({ ...b, i }))
+        .filter((b) => b.text.toLowerCase().includes(needle))
+        .slice(0, MAX_TEXT)
+    : []
+  const pageHits = needle
+    ? others.texts
+        .map((b, i) => ({ ...b, i }))
+        .filter((b) => b.text.toLowerCase().includes(needle))
+        .slice(0, Math.max(0, MAX_TEXT - hits.length))
+    : []
   const run = (value: string) => {
     dest.current = null
     onOpenChange(false)
@@ -320,7 +351,11 @@ export function CommandPalette({ open, onOpenChange, returnTo }: { open: boolean
                   <TextSearch strokeWidth={1.75} aria-hidden="true" />
                   {/* 文は切らずに全部出す(… で切ると、どの文か読み分けられない)。上に所属(節・表の行)を添える */}
                   <span className="grid min-w-0">
-                    {h.where && <span data-hit-where className="text-xs text-muted-foreground">{h.where}</span>}
+                    {h.where && (
+                      <span data-hit-where className="text-xs text-muted-foreground">
+                        {h.where}
+                      </span>
+                    )}
                     <span data-hit-text className="text-sm">
                       <Hi text={h.text} q={q} />
                     </span>
@@ -331,7 +366,9 @@ export function CommandPalette({ open, onOpenChange, returnTo }: { open: boolean
                 <CommandItem key={`p${h.i}`} value={`page:text:${h.i}`} keywords={[h.text]} onSelect={run} className="h-auto min-h-9 py-1.5">
                   <TextSearch strokeWidth={1.75} aria-hidden="true" />
                   <span className="grid min-w-0">
-                    <span data-hit-where className="text-xs text-muted-foreground">{h.where}</span>
+                    <span data-hit-where className="text-xs text-muted-foreground">
+                      {h.where}
+                    </span>
                     <span data-hit-text className="text-sm">
                       <Hi text={h.text} q={q} />
                     </span>

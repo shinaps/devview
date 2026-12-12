@@ -51,7 +51,10 @@ export const drillTo = (id: string) => dispatchEvent(new CustomEvent(DRILL_EVENT
 export function goImpactAt(e: MouseEvent<HTMLElement>) {
   e.stopPropagation()
   const el = e.currentTarget
-  const ids = (el.textContent ?? "").split("·").map((t) => t.trim()).filter(Boolean)
+  const ids = (el.textContent ?? "")
+    .split("·")
+    .map((t) => t.trim())
+    .filter(Boolean)
   if (!ids.length) return
   const doc = document as Document & { caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null }
   const pos = doc.caretPositionFromPoint?.(e.clientX, e.clientY)
@@ -107,8 +110,7 @@ export function SpecProvider({ initial, children }: { initial: Loaded; children:
     const prev = dataRef.current
     // 変わった要素の強調は、同じ文書を読み直したときだけ(別の文書との差は意味がない)
     const before = new Map([...prev.model.refs.keys()].map((k) => [k, JSON.stringify(prev.model.raw.get(k))]))
-    const diff =
-      prev.currentId === next.currentId ? new Set([...next.model.refs.keys()].filter((k) => before.get(k) !== JSON.stringify(next.model.raw.get(k)))) : new Set<string>()
+    const diff = prev.currentId === next.currentId ? new Set([...next.model.refs.keys()].filter((k) => before.get(k) !== JSON.stringify(next.model.raw.get(k)))) : new Set<string>()
     // 別の文書に切り替えたら、その文書の最初のページから
     if (prev.currentId !== next.currentId) setPage("")
     want.current = next.currentId

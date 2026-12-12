@@ -84,17 +84,16 @@ export function ReviewSummary() {
   const count = (st: ReviewStatusKind) => items.filter((x) => x.status === st).length
   const bad = PROBLEMS.some((st) => count(st) > 0)
   return (
-    <p
-      data-review-summary={bad ? "problems" : "ok"}
-      className="mt-2.5 flex w-fit flex-wrap items-center gap-x-4 gap-y-1 text-sm"
-    >
+    <p data-review-summary={bad ? "problems" : "ok"} className="mt-2.5 flex w-fit flex-wrap items-center gap-x-4 gap-y-1 text-sm">
       {ReviewStatus.options.map((st) => {
         const n = count(st)
         const body = (
           <>
             <ReviewMark status={st} />
             <span className="text-muted-foreground">{REVIEW_LABEL[st]}</span>
-            <span data-n className={cn("tabular-nums", n > 0 ? COUNT_TEXT[st] : "text-ink")}>{n}</span>
+            <span data-n className={cn("tabular-nums", n > 0 ? COUNT_TEXT[st] : "text-ink")}>
+              {n}
+            </span>
           </>
         )
         const cls = "inline-flex items-center gap-1.5"
@@ -137,7 +136,15 @@ function showItem(st: ReviewStatusKind) {
 export function FocusCard({ f }: { f: Focus }) {
   return (
     <Card data-ref={f.id}>
-      <ItemHead id={f.id} tone={f.ask ? "warn" : undefined} aside={<span data-aspect className="flex h-6 flex-none items-center text-sm text-muted-foreground">{ASPECT_LABEL[f.aspect]}</span>}>
+      <ItemHead
+        id={f.id}
+        tone={f.ask ? "warn" : undefined}
+        aside={
+          <span data-aspect className="flex h-6 flex-none items-center text-sm text-muted-foreground">
+            {ASPECT_LABEL[f.aspect]}
+          </span>
+        }
+      >
         {f.title}
       </ItemHead>
       <div className={cn(itemBody, "grid gap-3 text-sm")}>

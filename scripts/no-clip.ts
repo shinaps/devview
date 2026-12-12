@@ -5,11 +5,14 @@ import { join, relative, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 
 const src = resolve(fileURLToPath(import.meta.url), "../../packages/viewer/src")
-const files = (d) => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? (e.name === "ui" ? [] : files(join(d, e.name))) : /\.tsx?$/.test(e.name) ? [join(d, e.name)] : []))
+const files = (d) =>
+  readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? (e.name === "ui" ? [] : files(join(d, e.name))) : /\.tsx?$/.test(e.name) ? [join(d, e.name)] : []))
 const bad = files(src).flatMap((f) =>
   readFileSync(f, "utf8")
     .split("\n")
-    .flatMap((l, i) => (/\b(truncate|line-clamp-\w+|text-ellipsis)\b|textOverflow/.test(l) && !/^\s*(\/\/|\*|\{\/\*)/.test(l) ? [`${relative(src, f)}:${i + 1}: ${l.trim().slice(0, 100)}`] : [])),
+    .flatMap((l, i) =>
+      /\b(truncate|line-clamp-\w+|text-ellipsis)\b|textOverflow/.test(l) && !/^\s*(\/\/|\*|\{\/\*)/.test(l) ? [`${relative(src, f)}:${i + 1}: ${l.trim().slice(0, 100)}`] : [],
+    ),
 )
 if (bad.length) {
   console.error("文字を省略する書き方は使わない(箱の大きさを文字に合わせ、折り返す):\n" + bad.join("\n"))

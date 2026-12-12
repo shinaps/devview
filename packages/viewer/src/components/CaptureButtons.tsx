@@ -20,7 +20,19 @@ const DONE_MS = 1200
  * 埋め込みの枠(サンドボックスの iframe)では、クリップボードへの書き込みやダウンロードが止められることがある。
  * コピーが断られたとき、と枠の中で保存するときは、画像をダイアログに出す。ブラウザの右クリックのメニューでのコピー・保存は、枠の中でも働くため
  */
-export function FigureActions({ label, part: partOf, orient, onExpand, className }: { label: string; part: () => HTMLElement | null; orient?: CaptureOrient; onExpand?: () => void; className?: string }) {
+export function FigureActions({
+  label,
+  part: partOf,
+  orient,
+  onExpand,
+  className,
+}: {
+  label: string
+  part: () => HTMLElement | null
+  orient?: CaptureOrient
+  onExpand?: () => void
+  className?: string
+}) {
   const [done, setDone] = useState<Done>()
   // 最後に済んだ操作。結果の知らせはすぐ消えるので、済んだかどうかを後から確かめられるよう残す(smoke が読む)
   const [last, setLast] = useState<Done>()
@@ -76,7 +88,18 @@ export function FigureActions({ label, part: partOf, orient, onExpand, className
     }
     wrote.then(
       () => finish("copy"),
-      () => png.then((blob) => show(blob, t.name, inFrame() ? "ここではクリップボードに書き込めません。画像を右クリックして、コピーか保存を選んでください。" : "ここではクリップボードに書き込めません。画像を右クリックしてコピーするか、下のリンクから保存してください。"), failed),
+      () =>
+        png.then(
+          (blob) =>
+            show(
+              blob,
+              t.name,
+              inFrame()
+                ? "ここではクリップボードに書き込めません。画像を右クリックして、コピーか保存を選んでください。"
+                : "ここではクリップボードに書き込めません。画像を右クリックしてコピーするか、下のリンクから保存してください。",
+            ),
+          failed,
+        ),
     )
   }
   const save = () => {
@@ -113,7 +136,10 @@ export const OPENER = '[data-thumb][role="button"]'
 
 /** 画像のダイアログに出すもの。images が空なら失敗(reason が理由) */
 export type Shown = { images: { url: string; file: string }[]; reason: string }
-export const shownOf = (images: { name: string; blob: Blob }[], reason: string): Shown => ({ images: images.map((i) => ({ url: URL.createObjectURL(i.blob), file: `${i.name}.${extOf(i.blob)}` })), reason })
+export const shownOf = (images: { name: string; blob: Blob }[], reason: string): Shown => ({
+  images: images.map((i) => ({ url: URL.createObjectURL(i.blob), file: `${i.name}.${extOf(i.blob)}` })),
+  reason,
+})
 export const failedOf = (e: unknown): Shown => ({ images: [], reason: (e as Error).message || "画像にできませんでした" })
 
 /**
@@ -134,7 +160,13 @@ export function ImageDialog({ shown, label, onClose }: { shown?: Shown; label: s
               <div key={i.url} className="flex flex-col gap-1.5">
                 {/* 画面に入る大きさで全体を見せる(等倍だと縦横に送らないと全体が見えない)。右クリックで保存・コピーされるのは原寸(等倍の2倍)の画像 */}
                 {/* 画像は等倍の2倍で描いてあるので、小さな部品は等倍(幅の半分)より大きく見せない */}
-                <img src={i.url} alt={label} data-capture-image className={cn("mx-auto block max-w-full rounded-lg border border-line object-contain", !many && "max-h-[70dvh]")} onLoad={(e) => (e.currentTarget.style.width = `${e.currentTarget.naturalWidth / SCALE}px`)} />
+                <img
+                  src={i.url}
+                  alt={label}
+                  data-capture-image
+                  className={cn("mx-auto block max-w-full rounded-lg border border-line object-contain", !many && "max-h-[70dvh]")}
+                  onLoad={(e) => (e.currentTarget.style.width = `${e.currentTarget.naturalWidth / SCALE}px`)}
+                />
                 {/* 埋め込みの枠の中では、保存のリンク(download)が止められて押しても何も起きないので出さない(案内の文で右クリックを勧める) */}
                 {!inFrame() && (
                   <a href={i.url} download={i.file} className="self-end text-sm font-medium text-primary underline underline-offset-4">

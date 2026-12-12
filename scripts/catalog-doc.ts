@@ -25,7 +25,10 @@ export function expressions(md: string): Expression[] {
     if (/^## /.test(l)) break
     const h = /^### (.+)$/.exec(l)
     if (h) group = h[1].trim()
-    const cells = /^\|(.*)\|\s*$/.exec(l)?.[1].split("|").map((x) => x.trim())
+    const cells = /^\|(.*)\|\s*$/
+      .exec(l)?.[1]
+      .split("|")
+      .map((x) => x.trim())
     if (!cells || cells[0] === "キー" || /^-+$/.test(cells[0])) continue
     if (cells.length !== 4 || !group) throw new Error(`catalog/parts.md の表現の名前の行が「キー | 名前 | 書き方 | 向くこと」の4つではないか、まとめの見出しの下にありません: ${l}`)
     out.push({ key: cells[0].replace(/^`|`$/g, ""), name: cells[1], group, how: cells[2], use: cells[3] })
@@ -116,7 +119,12 @@ export function catalogItems(md: string): CatalogItem[] {
   const missing = names.filter((x) => !items.some((d) => d.title === x.name)).map((x) => x.name)
   if (unnamed.length || missing.length)
     throw new Error(
-      [unnamed.length && `表現の名前の表にない節: ${unnamed.join("・")}(表にキー・名前・書き方・向くことの行を足してください)`, missing.length && `節のない名前: ${missing.join("・")}(同じ見出しの節を書いてください)`].filter(Boolean).join(" / "),
+      [
+        unnamed.length && `表現の名前の表にない節: ${unnamed.join("・")}(表にキー・名前・書き方・向くことの行を足してください)`,
+        missing.length && `節のない名前: ${missing.join("・")}(同じ見出しの節を書いてください)`,
+      ]
+        .filter(Boolean)
+        .join(" / "),
     )
   return names.map((x) => ({ ...x, body: items.find((d) => d.title === x.name)!.body }))
 }
@@ -149,11 +157,24 @@ export function catalogDoc(md: string): string {
   const relink = (body: string) => items.reduce((b, x) => b.replaceAll(`](#${x.name})`, `](${headHref(x)})`), body)
   const toc = [
     "キーか名前で「これで表現して」と頼めます。同じ部品の変わり種(構成図の障害、手順図の分岐など)は、節の中の選ぶボタンで切り替えて見られます。",
-    "| 伝えたいこと | キーと名前 |\n|---|---|\n" + groups.map((g) => `| ${g} | ${items.filter((x) => x.group === g).map((x) => `[${itemLink(x)}](${headHref(x)})`).join("、")} |`).join("\n"),
+    "| 伝えたいこと | キーと名前 |\n|---|---|\n" +
+      groups
+        .map(
+          (g) =>
+            `| ${g} | ${items
+              .filter((x) => x.group === g)
+              .map((x) => `[${itemLink(x)}](${headHref(x)})`)
+              .join("、")} |`,
+        )
+        .join("\n"),
   ]
   const examples = sections(md).filter((d) => EXAMPLE.test(d.title))
   return (
-    [...toc, ...groups.flatMap((g) => [`## ${g}`, ...items.filter((x) => x.group === g).flatMap((x) => [`### ${itemHeading(x)}`, itemLead(x), relink(x.body)])]), ...examples.flatMap((d) => [`## ${d.title}`, relink(d.body)])].join("\n\n") + "\n"
+    [
+      ...toc,
+      ...groups.flatMap((g) => [`## ${g}`, ...items.filter((x) => x.group === g).flatMap((x) => [`### ${itemHeading(x)}`, itemLead(x), relink(x.body)])]),
+      ...examples.flatMap((d) => [`## ${d.title}`, relink(d.body)]),
+    ].join("\n\n") + "\n"
   )
 }
 

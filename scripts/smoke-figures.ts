@@ -1,4 +1,4 @@
-// 量の図(```sankey・```pie)の確かめ。smoke.mjs から呼ぶ。
+// 量の図(```sankey・```pie)の確かめ。smoke.ts から呼ぶ。
 // 読み方と check は schema で、描かれ方の性質(ラベルが重ならない・はみ出さない・面積や幅が量に比例する・指を置くと値が出る・検索で引ける)は部品カタログの見本で確かめる
 import { parseDoc, sankeyLabel, validate } from "../packages/schema/src/index.ts"
 
@@ -6,7 +6,11 @@ import { parseDoc, sankeyLabel, validate } from "../packages/schema/src/index.ts
 export function figureSchemaChecks(fail) {
   const run = (doc) => validate({ feature: { id: "x", title: "x" }, doc })
   const warn = (doc) => [...run(doc).errors, ...run(doc).warnings].map((w) => w.message).join(" / ")
-  const fig = (doc) => parseDoc(doc)[0]
+  const fig = (doc: string) => {
+    const block = parseDoc(doc)[0]
+    if (block.type !== "figure") throw new Error("図として読めない")
+    return block
+  }
   const ok = {
     sankey: "```sankey\n元 | 先 | 費用(万円)\nA | B | 10\nB | C | 6\n```",
     pie: "```pie donut\n項目 | 費用(万円)\nA | 10\nB | 20\n```",
@@ -17,7 +21,7 @@ export function figureSchemaChecks(fail) {
     if (fig(d).type !== "figure" || fig(d).figure.kind !== k) fail(`\`\`\`${k} が図として読まれない`)
   }
   const s = fig(ok.sankey).figure
-  if (s.unit !== "万円" || s.links.length !== 2) fail(`サンキーの見出しの単位・流れの読み方が違う(${JSON.stringify(s)})`)
+  if (s.kind !== "sankey" || s.unit !== "万円" || s.links.length !== 2) fail(`サンキーの見出しの単位・流れの読み方が違う(${JSON.stringify(s)})`)
   // 「元の節の名前/名前」は同じ名前の別の節(図には / の後ろを出す)。前がどの節でもない「CI/CD」はそのまま
   const sep = "```sankey\nR | A | 2\nR | B | 2\nA | A/計算 | 1\nB | B/計算 | 1\nR | CI/CD | 1\n```"
   if (warn(sep)) fail(`元ごとに分けたサンキーの行き先を check が知らせる(${warn(sep)})`)
@@ -25,7 +29,7 @@ export function figureSchemaChecks(fail) {
   const shown = sepNodes.map((n) => sankeyLabel(n, sepNodes)).join()
   if (shown !== "R,A,B,計算,計算,CI/CD") fail(`サンキーの節の出す名前が違う(${shown})`)
   const p = fig(ok.pie).figure
-  if (!p.donut || p.unit !== "万円" || p.slices.length !== 2) fail(`割合の見出し・donut の読み方が違う(${JSON.stringify(p)})`)
+  if (p.kind !== "pie" || !p.donut || p.unit !== "万円" || p.slices.length !== 2) fail(`割合の見出し・donut の読み方が違う(${JSON.stringify(p)})`)
   // 書き間違いの例と、check が出すはずの言葉
   const bad = [
     ["```pie\nA | 40%\nB | 50%\n```", "100% になりません"],
@@ -67,31 +71,39 @@ export async function checkFigures({ browser, base, failures, until }, width, sh
     }
     const inside = (els, frame, name) => {
       const f = box(frame)
-      return els.filter((e) => { const b = box(e); return b.left < f.left - 0.5 || b.right > f.right + 0.5 || b.top < f.top - 0.5 || b.bottom > f.bottom + 0.5 }).map((e) => `${name}「${e.textContent.trim()}」が枠からはみ出す`)
+      return els
+        .filter((e) => {
+          const b = box(e)
+          return b.left < f.left - 0.5 || b.right > f.right + 0.5 || b.top < f.top - 0.5 || b.bottom > f.bottom + 0.5
+        })
+        .map((e) => `${name}「${e.textContent.trim()}」が枠からはみ出す`)
     }
     /** 比が一定か(最大と最小の比の差が tol まで) */
     const flat = (xs, tol = 0.02) => xs.length > 0 && Math.max(...xs) / Math.min(...xs) - 1 <= tol
     const bad = []
     const figs = [...art.querySelectorAll("[data-figure]")]
-    const kinds = new Set(figs.map((f) => f.dataset.figure))
+    const kinds = new Set(figs.map((f) => (f as HTMLElement).dataset.figure))
     for (const k of ["sankey", "pie"]) if (!kinds.has(k)) bad.push(`カタログに ${k} の図がない`)
     // どの図も本文の列の幅に収まる(SVG の図は枠の幅で描き、横に送らない)
     const col = box(document.querySelector("main [data-column]"))
     for (const f of figs) {
       const b = box(f)
-      if (b.left < col.left - 1 || b.right > col.right + 1) bad.push(`${f.dataset.figure} の枠が本文の列からはみ出す`)
+      if (b.left < col.left - 1 || b.right > col.right + 1) bad.push(`${(f as HTMLElement).dataset.figure} の枠が本文の列からはみ出す`)
       const svg = f.querySelector(":scope > div > svg")
-      if (svg && box(svg).right > b.right + 0.5) bad.push(`${f.dataset.figure} の図が枠より広い`)
+      if (svg && box(svg).right > b.right + 0.5) bad.push(`${(f as HTMLElement).dataset.figure} の図が枠より広い`)
       // SVG の図の文字は、どれも図の中に収まる
-      if (svg) bad.push(...inside([...svg.querySelectorAll("text")], svg, `${f.dataset.figure} の文字`))
+      if (svg) bad.push(...inside([...svg.querySelectorAll("text")], svg, `${(f as HTMLElement).dataset.figure} の文字`))
     }
     // 横に送る枠(ガントチャート)の端はぼかさない(棒や目盛りが読めなくなる)。続きは端で切れている棒と目盛りで分かる
-    for (const sc of art.querySelectorAll("[data-hscroll]")) if (sc.parentElement.querySelector("[data-more]")) bad.push(`${sc.closest("[data-block]")?.dataset.block ?? "?"} の横に送る枠の端がぼかしで隠れる`)
+    for (const sc of art.querySelectorAll("[data-hscroll]"))
+      if (sc.parentElement.querySelector("[data-more]")) bad.push(`${(sc.closest("[data-block]") as HTMLElement)?.dataset.block ?? "?"} の横に送る枠の端がぼかしで隠れる`)
     // 割合: 区切りの角度が量に比例し、6つまで(超えた分は「その他」)、ラベルどうしが重ならない、凡例がある
     for (const p of art.querySelectorAll('[data-figure="pie"]')) {
-      const total = Number(p.dataset.pieTotal)
+      const total = Number((p as HTMLElement).dataset.pieTotal)
       const slices = [...p.querySelectorAll("[data-pie-slice]")]
-      const ratio = slices.map((s) => (Number(s.dataset.a1) - Number(s.dataset.a0)) / (2 * Math.PI) / (Number(s.dataset.value) / total))
+      const ratio = slices.map(
+        (s) => (Number((s as HTMLElement).dataset.a1) - Number((s as HTMLElement).dataset.a0)) / (2 * Math.PI) / (Number((s as HTMLElement).dataset.value) / total),
+      )
       if (!flat(ratio, 0.001)) bad.push(`割合の区切りの角度が量に比例しない(${ratio.map((x) => x.toFixed(3)).join(", ")})`)
       if (slices.length > 6) bad.push(`割合の区切りが ${slices.length} 個ある(6つまで)`)
       bad.push(...pairs([...p.querySelectorAll("[data-pie-label]")], "割合のラベル"))
@@ -102,20 +114,41 @@ export async function checkFigures({ browser, base, failures, until }, width, sh
       if (digits.size > 1) bad.push(`割合の小数の桁がそろわない(${[...p.querySelectorAll("[data-pie-label]")].map((l) => l.textContent).join(" / ")})`)
       // 引き出し線は円の上を通らない(小さな区切りが続いてラベルを下へずらしても、線が円を横切らない)
       const svg = p.querySelector("svg:not([data-figure-bar] *)")
-      const [cx, cy, r] = (svg.dataset.pieCircle ?? "").split(",").map(Number)
+      const [cx, cy, r] = ((svg as HTMLElement).dataset.pieCircle ?? "").split(",").map(Number)
       if (!r) bad.push("割合の円の中心と半径(data-pie-circle)がない")
       else
         for (const pl of p.querySelectorAll("[data-pie-leader]")) {
-          const pts = pl.getAttribute("points").trim().split(/\s+/).map((q) => q.split(",").map(Number))
-          const inside = pts.slice(1).some(([x, y], i) => [...Array(11).keys()].some((t) => { const [px, py] = pts[i]; return Math.hypot(px + ((x - px) * t) / 10 - cx, py + ((y - py) * t) / 10 - cy) < r - 1 }))
-          if (inside) bad.push(`割合の「${pl.dataset.pieLeader}」の引き出し線が円の上を通る`)
+          const pts = pl
+            .getAttribute("points")
+            .trim()
+            .split(/\s+/)
+            .map((q) => q.split(",").map(Number))
+          const inside = pts.slice(1).some(([x, y], i) =>
+            [...Array(11).keys()].some((t) => {
+              const [px, py] = pts[i]
+              return Math.hypot(px + ((x - px) * t) / 10 - cx, py + ((y - py) * t) / 10 - cy) < r - 1
+            }),
+          )
+          if (inside) bad.push(`割合の「${(pl as HTMLElement).dataset.pieLeader}」の引き出し線が円の上を通る`)
         }
       // 引き出し線どうしは交わらない(小さな区切りが続いてラベルをずらしても、どの線がどのラベルへ行くか追える)
-      const cross = (a, b, c, d) => { const o = (p, q, r) => Math.sign((q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])); return o(a, b, c) * o(a, b, d) < 0 && o(c, d, a) * o(c, d, b) < 0 }
-      const leaders = [...p.querySelectorAll("[data-pie-leader]")].map((pl) => ({ n: pl.dataset.pieLeader, pts: pl.getAttribute("points").trim().split(/\s+/).map((q) => q.split(",").map(Number)) }))
-      leaders.forEach((a, i) => leaders.slice(i + 1).forEach((b) => {
-        if (a.pts.slice(1).some((q, j) => b.pts.slice(1).some((t, k) => cross(a.pts[j], q, b.pts[k], t)))) bad.push(`割合の「${a.n}」と「${b.n}」の引き出し線が交わる`)
+      const cross = (a, b, c, d) => {
+        const o = (p, q, r) => Math.sign((q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]))
+        return o(a, b, c) * o(a, b, d) < 0 && o(c, d, a) * o(c, d, b) < 0
+      }
+      const leaders = [...p.querySelectorAll("[data-pie-leader]")].map((pl) => ({
+        n: (pl as HTMLElement).dataset.pieLeader,
+        pts: pl
+          .getAttribute("points")
+          .trim()
+          .split(/\s+/)
+          .map((q) => q.split(",").map(Number)),
       }))
+      leaders.forEach((a, i) =>
+        leaders.slice(i + 1).forEach((b) => {
+          if (a.pts.slice(1).some((q, j) => b.pts.slice(1).some((t, k) => cross(a.pts[j], q, b.pts[k], t)))) bad.push(`割合の「${a.n}」と「${b.n}」の引き出し線が交わる`)
+        }),
+      )
       // まとめた「その他」は、どの区切りの色とも取り違えない灰色(系列の色を付けると、1つの項目に見える)
       const other = p.querySelector('[data-pie-slice="その他"]')
       if (other) {
@@ -129,12 +162,13 @@ export async function checkFigures({ browser, base, failures, until }, width, sh
     }
     const pies = [...art.querySelectorAll('[data-figure="pie"]')]
     const seven = pies.find((p) => p.textContent.includes("監視"))
-    if (!seven || !seven.querySelector('[data-pie-slice="その他"]') || !seven.textContent.includes("監視・ログ")) bad.push("7つの区切りの割合で、小さい2つが「その他(監視・ログ)」にまとまらない")
+    if (!seven || !seven.querySelector('[data-pie-slice="その他"]') || !seven.textContent.includes("監視・ログ"))
+      bad.push("7つの区切りの割合で、小さい2つが「その他(監視・ログ)」にまとまらない")
     if (!pies.some((p) => p.textContent.includes("46%"))) bad.push("% で書いた割合の値が出ない")
     // サンキー: 帯の太さと節の高さが、どの列でも量に比例する。ラベルは重ならず、図の中に収まる
     for (const s of art.querySelectorAll('[data-figure="sankey"]')) {
-      const links = [...s.querySelectorAll("[data-sankey-link]")].map((l) => Number(l.dataset.width) / Number(l.dataset.value))
-      const nodes = [...s.querySelectorAll("[data-sankey-node]")].map((n) => box(n).height / Number(n.dataset.value))
+      const links = [...s.querySelectorAll("[data-sankey-link]")].map((l) => Number((l as HTMLElement).dataset.width) / Number((l as HTMLElement).dataset.value))
+      const nodes = [...s.querySelectorAll("[data-sankey-node]")].map((n) => box(n).height / Number((n as HTMLElement).dataset.value))
       if (!flat(links, 0.01)) bad.push(`サンキーの帯の太さが量に比例しない(${links.map((x) => x.toFixed(3)).join(", ")})`)
       if (!flat(nodes, 0.02)) bad.push(`サンキーの節の高さが量に比例しない(${nodes.map((x) => x.toFixed(3)).join(", ")})`)
       if (Math.abs(links[0] - nodes[0]) / nodes[0] > 0.02) bad.push("サンキーの帯の太さと節の高さの比が違う")
@@ -148,15 +182,19 @@ export async function checkFigures({ browser, base, failures, until }, width, sh
       const svg = s.querySelector("svg:not([data-figure-bar] *)")
       const o = box(svg)
       const bands = [...s.querySelectorAll("[data-sankey-link]")]
-      const grid = (b, n = 6) => [...Array(n * n).keys()].map((i) => new DOMPoint(b.left - o.left + (b.width * ((i % n) + 0.5)) / n, b.top - o.top + (b.height * (Math.floor(i / n) + 0.5)) / n))
+      const grid = (b, n = 6) =>
+        [...Array(n * n).keys()].map((i) => new DOMPoint(b.left - o.left + (b.width * ((i % n) + 0.5)) / n, b.top - o.top + (b.height * (Math.floor(i / n) + 0.5)) / n))
       for (const nd of s.querySelectorAll("[data-sankey-node]"))
         for (const bd of bands) {
-          const [a, z] = bd.dataset.sankeyLink.split("→")
-          if (a === nd.dataset.sankeyNode || z === nd.dataset.sankeyNode) continue
-          if (grid(box(nd), 3).some((pt) => bd.isPointInFill(pt))) bad.push(`サンキーの帯「${bd.dataset.sankeyLink}」が節「${nd.dataset.sankeyNode}」の棒の裏を通る`)
+          const [a, z] = (bd as HTMLElement).dataset.sankeyLink.split("→")
+          if (a === (nd as HTMLElement).dataset.sankeyNode || z === (nd as HTMLElement).dataset.sankeyNode) continue
+          if (grid(box(nd), 3).some((pt) => (bd as SVGPathElement).isPointInFill(pt)))
+            bad.push(`サンキーの帯「${(bd as HTMLElement).dataset.sankeyLink}」が節「${(nd as HTMLElement).dataset.sankeyNode}」の棒の裏を通る`)
         }
       for (const lb of s.querySelectorAll("[data-sankey-label]"))
-        for (const bd of bands) if (grid(box(lb)).some((pt) => bd.isPointInFill(pt))) bad.push(`サンキーのラベル「${lb.textContent}」が帯「${bd.dataset.sankeyLink}」に重なる`)
+        for (const bd of bands)
+          if (grid(box(lb)).some((pt) => (bd as SVGPathElement).isPointInFill(pt)))
+            bad.push(`サンキーのラベル「${lb.textContent}」が帯「${(bd as HTMLElement).dataset.sankeyLink}」に重なる`)
     }
     return bad
   })
@@ -169,10 +207,22 @@ export async function checkFigures({ browser, base, failures, until }, width, sh
     await slice.scrollIntoViewIfNeeded().catch(() => {})
     const b = await slice.boundingBox()
     if (b) {
-      await slice.hover({ timeout: 3000 }).catch((e) => fail(`割合の区切りに指を置けない(${String(e.message).split("\n").find((l) => l.includes("intercepts")) ?? ""})`))
-      const dim = await until(() => slice.evaluate((e) => [...e.parentElement.querySelectorAll("[data-pie-slice]")].filter((x) => x !== e).every((x) => Number(x.getAttribute("fill-opacity") ?? 1) < 1)), 2000)
+      await slice.hover({ timeout: 3000 }).catch((e) =>
+        fail(
+          `割合の区切りに指を置けない(${
+            String(e.message)
+              .split("\n")
+              .find((l) => l.includes("intercepts")) ?? ""
+          })`,
+        ),
+      )
+      const dim = await until(
+        () => slice.evaluate((e) => [...e.parentElement.querySelectorAll("[data-pie-slice]")].filter((x) => x !== e).every((x) => Number(x.getAttribute("fill-opacity") ?? 1) < 1)),
+        2000,
+      )
       if (!dim) fail("割合の区切りに指を置いても、ほかの区切りが薄くならない")
-      if (await page.evaluate(() => [...document.querySelectorAll('main article [data-figure="pie"] [role="tooltip"]')].some((t) => t.textContent.trim()))) fail("割合の区切りに、ラベルと同じ文の吹き出しが出る")
+      if (await page.evaluate(() => [...document.querySelectorAll('main article [data-figure="pie"] [role="tooltip"]')].some((t) => t.textContent.trim())))
+        fail("割合の区切りに、ラベルと同じ文の吹き出しが出る")
       await page.mouse.move(0, 0)
     } else fail("割合の区切り「計算」がない")
   }
@@ -180,14 +230,16 @@ export async function checkFigures({ browser, base, failures, until }, width, sh
     const el = page.locator(`main article ${sel}`).first()
     await el.scrollIntoViewIfNeeded().catch(() => {})
     // 線(サンキーの帯)は線の真ん中の点、ほかは箱の真ん中に指を置く
-    const at = await el.evaluate((e) => {
-      if (e.getAttribute("fill") === "none" && e.getTotalLength) {
-        const p = e.getPointAtLength(e.getTotalLength() / 2).matrixTransform(e.getScreenCTM())
-        return [p.x, p.y]
-      }
-      const b = e.getBoundingClientRect()
-      return b.width ? [b.left + b.width / 2, b.top + b.height / 2] : null
-    }).catch(() => null)
+    const at = await el
+      .evaluate((e) => {
+        if (e.getAttribute("fill") === "none" && e.getTotalLength) {
+          const p = e.getPointAtLength(e.getTotalLength() / 2).matrixTransform(e.getScreenCTM())
+          return [p.x, p.y]
+        }
+        const b = e.getBoundingClientRect()
+        return b.width ? [b.left + b.width / 2, b.top + b.height / 2] : null
+      })
+      .catch(() => null)
     if (!at) {
       fail(`指を置く所 ${sel} がない`)
       continue

@@ -45,62 +45,66 @@ export function Timeline({ items }: { items: TimelineItem[] }) {
   const dayHead = (i: number) => (i === 0 || days[i] !== days[i - 1] ? days[i] : undefined)
   return (
     <>
-    {/* 枠のない図なので、図の操作のボタンは部品の一番上の行の右に置く(本文の行に重ねない) */}
-    <FigureBar className="mb-1" />
-    <ol className={cn("grid gap-x-3 text-sm leading-normal", phased ? "grid-cols-[max-content_1rem_max-content_minmax(0,1fr)]" : "grid-cols-[max-content_1rem_minmax(0,1fr)]")}>
-      {items.map((x, i) => {
-        const g = i > 0 && times ? gaps[i - 1] : 0
-        const ratio = g > 0 && Number.isFinite(unit) ? g / unit : 0
-        const cut = ratio > CAP
-        const extra = Math.max(0, Math.min(ratio, CAP) - 1) * STEP
-        return [
-          extra > 0 && (
-            // 行の間の空き。縦線は切らずに続け、縮めた空きは波線と空きの長さで示す(「…」は文の省略と取り違えるので使わない)
-            <li key={`g${i}`} aria-hidden="true" data-timeline-gap={Math.round(extra * REM)} data-timeline-cut={cut || undefined} className="contents">
-              <span className="flex items-center justify-end font-mono text-xs text-faint tabular-nums" style={{ height: `${extra}rem` }}>
-                {cut && gapText(g, clock)}
-              </span>
-              <span className="relative flex justify-center">
-                {cut ? (
+      {/* 枠のない図なので、図の操作のボタンは部品の一番上の行の右に置く(本文の行に重ねない) */}
+      <FigureBar className="mb-1" />
+      <ol className={cn("grid gap-x-3 text-sm leading-normal", phased ? "grid-cols-[max-content_1rem_max-content_minmax(0,1fr)]" : "grid-cols-[max-content_1rem_minmax(0,1fr)]")}>
+        {items.map((x, i) => {
+          const g = i > 0 && times ? gaps[i - 1] : 0
+          const ratio = g > 0 && Number.isFinite(unit) ? g / unit : 0
+          const cut = ratio > CAP
+          const extra = Math.max(0, Math.min(ratio, CAP) - 1) * STEP
+          return [
+            extra > 0 && (
+              // 行の間の空き。縦線は切らずに続け、縮めた空きは波線と空きの長さで示す(「…」は文の省略と取り違えるので使わない)
+              <li key={`g${i}`} aria-hidden="true" data-timeline-gap={Math.round(extra * REM)} data-timeline-cut={cut || undefined} className="contents">
+                <span className="flex items-center justify-end font-mono text-xs text-faint tabular-nums" style={{ height: `${extra}rem` }}>
+                  {cut && gapText(g, clock)}
+                </span>
+                <span className="relative flex justify-center">
+                  {cut ? (
+                    <>
+                      <span className="absolute top-0 h-[calc(50%-0.5rem)] w-px bg-line-2" />
+                      <svg viewBox="0 0 8 16" className="absolute top-1/2 h-4 w-2 -translate-y-1/2 overflow-visible">
+                        <path d="M4 0 L1 4 L7 8 L1 12 L4 16" fill="none" className="stroke-faint" strokeWidth={1.25} strokeLinejoin="round" />
+                      </svg>
+                      <span className="absolute bottom-0 h-[calc(50%-0.5rem)] w-px bg-line-2" />
+                    </>
+                  ) : (
+                    <span className="absolute inset-y-0 w-px bg-line-2" />
+                  )}
+                </span>
+                <span />
+                {phased && <span />}
+              </li>
+            ),
+            // 行は contents にして ol の列に載せる(時刻の列を全行でそろえる)
+            <li key={i} data-timeline-item className="contents">
+              <span data-at={x.at} className="py-1.5 text-right font-mono text-xs text-muted-foreground tabular-nums">
+                {mixed ? (
                   <>
-                    <span className="absolute top-0 h-[calc(50%-0.5rem)] w-px bg-line-2" />
-                    <svg viewBox="0 0 8 16" className="absolute top-1/2 h-4 w-2 -translate-y-1/2 overflow-visible">
-                      <path d="M4 0 L1 4 L7 8 L1 12 L4 16" fill="none" className="stroke-faint" strokeWidth={1.25} strokeLinejoin="round" />
-                    </svg>
-                    <span className="absolute bottom-0 h-[calc(50%-0.5rem)] w-px bg-line-2" />
+                    {dated[i]?.[2] ?? x.at}
+                    {dayHead(i) && (
+                      <span data-timeline-date className="block text-fine text-faint">
+                        {dayHead(i)}
+                      </span>
+                    )}
                   </>
                 ) : (
-                  <span className="absolute inset-y-0 w-px bg-line-2" />
+                  x.at
                 )}
               </span>
-              <span />
-              {phased && <span />}
-            </li>
-          ),
-          // 行は contents にして ol の列に載せる(時刻の列を全行でそろえる)
-          <li key={i} data-timeline-item className="contents">
-            <span data-at={x.at} className="py-1.5 text-right font-mono text-xs text-muted-foreground tabular-nums">
-              {mixed ? (
-                <>
-                  {dated[i]?.[2] ?? x.at}
-                  {dayHead(i) && <span data-timeline-date className="block text-fine text-faint">{dayHead(i)}</span>}
-                </>
-              ) : (
-                x.at
-              )}
-            </span>
-            <span className="relative flex justify-center">
-              <span className={cn("absolute w-px bg-line-2", i === 0 ? "top-3" : "top-0", i === items.length - 1 ? "h-3" : "bottom-0")} />
-              <span data-timeline-dot className="relative mt-2.5 size-2.5 rounded-full border-2 border-ink bg-panel" />
-            </span>
-            {phased && <span className="py-1.5 [&>[data-phase]]:mr-0">{x.phase && <PhaseTag phase={x.phase} />}</span>}
-            <span data-timeline-text className="py-1.5">
-              <Markdown text={x.text} inline />
-            </span>
-          </li>,
-        ]
-      })}
-    </ol>
+              <span className="relative flex justify-center">
+                <span className={cn("absolute w-px bg-line-2", i === 0 ? "top-3" : "top-0", i === items.length - 1 ? "h-3" : "bottom-0")} />
+                <span data-timeline-dot className="relative mt-2.5 size-2.5 rounded-full border-2 border-ink bg-panel" />
+              </span>
+              {phased && <span className="py-1.5 [&>[data-phase]]:mr-0">{x.phase && <PhaseTag phase={x.phase} />}</span>}
+              <span data-timeline-text className="py-1.5">
+                <Markdown text={x.text} inline />
+              </span>
+            </li>,
+          ]
+        })}
+      </ol>
     </>
   )
 }

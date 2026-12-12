@@ -16,7 +16,7 @@ export function columnWidths(cols: TableCol[], width: number) {
   const w = cols.map(() => 0)
   let open = cols.map((_, i) => i)
   let left = width
-  for (let fixed = true; fixed && open.length; ) {
+  for (let fixed = true; fixed && open.length;) {
     const share = left / open.length
     const fit = open.filter((i) => cols[i].max <= share)
     fixed = fit.length > 0

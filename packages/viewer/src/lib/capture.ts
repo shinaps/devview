@@ -1,3 +1,5 @@
+import type { CaptureOrient, ImageType, Encoded } from "./capture-api"
+export type { CaptureOrient, ImageType } from "./capture-api"
 import { findHeading } from "./doc"
 import { COLUMN_REM, imageWidth, REM, wideCap } from "./measure"
 import { chooseItem } from "./select"
@@ -48,11 +50,6 @@ const HIDE = "[data-expand], [data-capture-hide], [data-part-tools], [data-playe
 
 /** 本文の既定の列の幅(px)。画像の幅の下限(lib/measure の COLUMN_REM) */
 export const columnWidth = () => COLUMN_REM * REM
-
-/** 画像の向き。auto は縦・横のうち 16:10 の枠に大きく入るほう。down は本文と同じ縦に流す配置、right は横に流す配置 */
-export type CaptureOrient = "auto" | "down" | "right"
-/** 書き出す形式。png は画像をコピーと、devview image -o に .png を書いたとき(貼る先が WebP を受けないとき) */
-export type ImageType = "webp" | "png"
 
 /**
  * 写し台: 部品をもう一度、画面の外に描いて、描けた部品の要素を返す(components/CaptureStage が部品ごとに登録する)。
@@ -105,7 +102,11 @@ export function captureParts(): PartInfo[] {
 }
 
 /** ファイル名に使えない文字と空白を - にする。題の終わりの句点は外す */
-const fileName = (s: string) => s.replace(/[\\/:*?"<>|\s]+/g, "-").replace(/-+/g, "-").replace(/[-。.]+$|^-/g, "")
+const fileName = (s: string) =>
+  s
+    .replace(/[\\/:*?"<>|\s]+/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/[-。.]+$|^-/g, "")
 
 /** 部品の前にある、いちばん近い見出し */
 function headingOf(el: HTMLElement): HTMLElement | undefined {
@@ -250,7 +251,9 @@ async function drawPart(part: HTMLElement, titleText: string): Promise<HTMLCanva
       const [x, y, w, h] = frame.dataset.captureBox!.split(" ").map(Number)
       const extra = Number(frame.dataset.captureExtra ?? 0)
       const rf = frame.querySelector<HTMLElement>(".react-flow__viewport")?.style.transform
-      const views = [...frame.querySelectorAll<HTMLElement>("[data-capture-view], [style*='transform']")].filter((v) => v.hasAttribute("data-capture-view") || (rf && v.style.transform === rf))
+      const views = [...frame.querySelectorAll<HTMLElement>("[data-capture-view], [style*='transform']")].filter(
+        (v) => v.hasAttribute("data-capture-view") || (rf && v.style.transform === rf),
+      )
       views.forEach((v) => (v.style.transform = `translate(${VIEW_PAD - x}px, ${VIEW_PAD - y}px) scale(1)`))
       frame.style.height = `${Math.ceil(h + 2 * VIEW_PAD + extra)}px`
       frame.querySelectorAll<HTMLElement>("[data-legend]").forEach((l) => {
@@ -302,11 +305,13 @@ function fitWide(s: Sheet, units: HTMLElement[], base: number): number {
     Object.assign(u.style, { width: `${w}px`, maxWidth: "none" })
     return true
   }
-  const tables = units.flatMap((u) => [...u.querySelectorAll<HTMLTableElement>("table[data-cols]")]).map((t) => {
-    const d = JSON.parse(t.dataset.cols!) as { total: boolean; cols: [number, number][] }
-    const cols: TableCol[] = d.cols.map(([min, max]) => ({ min, max }))
-    return { t, total: d.total, cols, min: cols.reduce((a, c) => a + c.min, 0), max: cols.reduce((a, c) => a + c.max, 0) }
-  })
+  const tables = units
+    .flatMap((u) => [...u.querySelectorAll<HTMLTableElement>("table[data-cols]")])
+    .map((t) => {
+      const d = JSON.parse(t.dataset.cols!) as { total: boolean; cols: [number, number][] }
+      const cols: TableCol[] = d.cols.map(([min, max]) => ({ min, max }))
+      return { t, total: d.total, cols, min: cols.reduce((a, c) => a + c.min, 0), max: cols.reduce((a, c) => a + c.max, 0) }
+    })
   // 表の枠(MdTable の外の箱)の、枠線の内側の幅
   const room = (t: HTMLTableElement) => (t.parentElement?.parentElement?.clientWidth ?? 0) - 2
   const relayout = ({ t, total, cols, min }: (typeof tables)[number]) => {
@@ -533,7 +538,8 @@ const docArticle = () => {
   return a
 }
 /** ブロックの頭の見出しの段(見出しで始まらないブロックは 0) */
-const blockLevel = (n: Element) => Number((n.matches("[data-level]") ? n : n.firstElementChild?.matches("[data-level]") ? n.firstElementChild : null)?.getAttribute("data-level") ?? 0)
+const blockLevel = (n: Element) =>
+  Number((n.matches("[data-level]") ? n : n.firstElementChild?.matches("[data-level]") ? n.firstElementChild : null)?.getAttribute("data-level") ?? 0)
 
 /** 文書のブロック(blocks。header は頭に置く文書の題)を縦長の画像にする(ページと節の共通の作り方) */
 async function captureBlocks(article: HTMLElement, blocks: HTMLElement[], header: HTMLElement | undefined, name: string, type: ImageType): Promise<Captured> {
@@ -638,7 +644,7 @@ function planSlices(nodes: HTMLElement[], page: HTMLElement, cap: number): [numb
   // 見出しの前を先に選ぶ。上の段の見出し(## > ### > ####…)ほど先(## のない文書でも、### や #### の前で区切る)
   const rank = (i: number) => level(nodes[i]) || 9
   const out: [number, number][] = []
-  for (let a = 0; a < nodes.length; ) {
+  for (let a = 0; a < nodes.length;) {
     let b = a + 1
     while (b < nodes.length && edge(b + 1) - edge(a) <= cap) b++
     if (b < nodes.length) {
@@ -683,28 +689,12 @@ const pickOf = (el: HTMLElement) => {
   return sel ? `${topSelects().indexOf(sel)}:${sel.dataset.selectIndex ?? 0}` : ""
 }
 
-/** CLI(devview image)とテストが、画面と同じ作り方で画像を取り出す入口。data は base64、type は作れた形式 */
-type Encoded = { name: string; data: string; type: string; w: number; h: number }
-declare global {
-  interface Window {
-    __devviewCapture?: {
-      list: () => { name: string; ids: string[]; title: string; heading: string; item: string; width: number; pick: string }[]
-      image: (index: number, orient?: CaptureOrient, type?: ImageType) => Promise<Encoded>
-      page: (type?: ImageType) => Promise<Encoded[]>
-      /** 節の画像にできる見出しの文字(書いた文字) */
-      sections: () => string[]
-      /** 見出し(# のリンクと同じ照らし方。文字か id)の節の画像。当たる見出しがなければ null */
-      section: (target: string, type?: ImageType) => Promise<Encoded[] | null>
-      /** 一番外の select ごとの項目の数 */
-      selects: () => number[]
-      /** 一番外の select の項目を選ぶ。選べたら true */
-      choose: (select: number, item: number) => boolean
-    }
-  }
-}
 /** 部品の種類(大きく見るボタンの読み上げの名前は「<種類か図の題>を大きく見る」)。画面のボタンと同じ */
 const partLabel = (part: HTMLElement) =>
-  [...part.querySelectorAll("[data-expand]")].find((b) => b.closest("[data-figure-part]") === part)?.getAttribute("aria-label")?.replace(/を大きく見る$/, "") ?? "図"
+  [...part.querySelectorAll("[data-expand]")]
+    .find((b) => b.closest("[data-figure-part]") === part)
+    ?.getAttribute("aria-label")
+    ?.replace(/を大きく見る$/, "") ?? "図"
 const encoded = async (name: string, blob: Blob): Promise<Encoded> => {
   const bytes = new Uint8Array(await blob.arrayBuffer())
   let s = ""

@@ -51,7 +51,10 @@ export function otherPages(model: Pick<Model, "pages" | "page" | "refs" | "spec"
  */
 const LEAD_MAX = 90
 export function leadOf(text: string): string {
-  const sentences = text.trim().split(/(?<=[。！？!?])|(?<=\.)\s+/).filter((x) => x.trim())
+  const sentences = text
+    .trim()
+    .split(/(?<=[。！？!?])|(?<=\.)\s+/)
+    .filter((x) => x.trim())
   let out = ""
   for (const x of sentences) {
     if (out && out.length + x.length > LEAD_MAX) break
@@ -95,7 +98,12 @@ const PEEK_HEADS = 6
  * 描いていないページなので、画面ではなく文書の Markdown から拾う(見出しの id は目次・検索と同じ docHeadings で決める)
  */
 export type PagePeek = { title: string; head?: string; lead?: string; heads?: string[]; more?: number; element?: string }
-export function pagePeek(model: Pick<Model, "pages" | "refs" | "spec" | "placements">, page: string, hash: string | undefined, name: (id: string) => string | undefined): PagePeek | undefined {
+export function pagePeek(
+  model: Pick<Model, "pages" | "refs" | "spec" | "placements">,
+  page: string,
+  hash: string | undefined,
+  name: (id: string) => string | undefined,
+): PagePeek | undefined {
   const p = model.pages.find((x) => x.id === page)
   if (!p) return undefined
   const title = p.id ? p.title : model.spec.feature.title

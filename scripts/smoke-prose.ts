@@ -1,4 +1,4 @@
-// 図で見せるべきことを文だけで書いた段落・箇条書きの注意(packages/schema/src/proseFigures.ts)の確かめ。smoke.mjs から呼ぶ。
+// 図で見せるべきことを文だけで書いた段落・箇条書きの注意(packages/schema/src/proseFigures.ts)の確かめ。document.test.ts から呼ぶ。
 // 典型の形(手順を文で並べた段落・数の比べを並べた箇条書き・構成のつながりを並べた箇条書き)で出ること、
 // すぐ隣に同じ種類の部品があれば出ないこと、見本(examples・fixtures・部品カタログ)で1つも出ないことを見る
 import { readdirSync, readFileSync } from "node:fs"
@@ -21,7 +21,8 @@ export function proseFigureChecks(root, fail) {
     if (got.length) fail(`${name}で注意が出る(${got.map((w) => `${w.path} ${w.message}`).join(" / ")})`)
   }
 
-  const steps = "まず [[web]] が [[api]] に注文を送る。次に [[api]] が [[db]] に注文を書く。その後 [[api]] が [[queue]] にジョブを送る。最後に [[worker]] が [[queue]] からジョブを読む。"
+  const steps =
+    "まず [[web]] が [[api]] に注文を送る。次に [[api]] が [[db]] に注文を書く。その後 [[api]] が [[queue]] にジョブを送る。最後に [[worker]] が [[queue]] からジョブを読む。"
   const numbers = "- 案A は p95 820ms、月額 32万円\n- 案B は p95 340ms、月額 41万円\n- 案C は p95 290ms、月額 55万円"
   const structure = "- [[web]] は [[api]] を呼ぶ\n- [[api]] は [[db]] に注文を書く\n- [[api]] は [[queue]] にジョブを送る\n- [[worker]] は [[queue]] からジョブを読む"
   expect("手順を文で並べた段落", `# x\n\n${steps}\n\n[[F-1]]`, "手順図")
@@ -38,7 +39,10 @@ export function proseFigureChecks(root, fail) {
   quiet("表の隣の箇条書き", `# x\n\n| 案 | p95 |\n|---|---|\n| A | 820ms |\n\n${numbers}\n\n[[F-1]]`)
   quiet("構成図の直前の箇条書き", `# x\n\n${structure}\n\n\`\`\`devview components\n\`\`\``)
   // 図にしても情報の増えない文(1つの事実・理由・判断と、2段の前後の値)と、チェックリストの手順には出さない
-  quiet("短い説明", "# x\n\nまず [[api]] を直し、次に [[web]] を出す。月額は ¥320k → ¥120k になる。\n\n- [ ] まず止める\n- [ ] 次に戻す\n- [ ] その後確かめる\n- [ ] 最後に知らせる\n\n[[F-1]]")
+  quiet(
+    "短い説明",
+    "# x\n\nまず [[api]] を直し、次に [[web]] を出す。月額は ¥320k → ¥120k になる。\n\n- [ ] まず止める\n- [ ] 次に戻す\n- [ ] その後確かめる\n- [ ] 最後に知らせる\n\n[[F-1]]",
+  )
   // 図の部品から離れた所(見出しを挟んだ別の話題)の段落には出す
   expect("見出しを挟んだ手順図の後の段落", `# x\n\n\`\`\`devview F-1\n\`\`\`\n\n## 次の話\n\n${steps}`, "手順図")
 
@@ -46,19 +50,32 @@ export function proseFigureChecks(root, fail) {
   // データを引かない空の材料で読む(埋め込みの種類が決まらず、隣の部品で外れる所が減るので厳しめに見る)
   const empty = validate({ feature, doc: "# x" }).spec
   const files = [
-    ...readdirSync(join(root, "examples")).filter((f) => f.endsWith(".md")).map((f) => `examples/${f}`),
-    ...readdirSync(join(root, "scripts/fixtures")).filter((f) => f.endsWith(".md")).map((f) => `scripts/fixtures/${f}`),
+    ...readdirSync(join(root, "examples"))
+      .filter((f) => f.endsWith(".md"))
+      .map((f) => `examples/${f}`),
+    ...readdirSync(join(root, "scripts/fixtures"))
+      .filter((f) => f.endsWith(".md"))
+      .map((f) => `scripts/fixtures/${f}`),
     "catalog/parts.md",
     "catalog/page-detail.md",
   ]
   for (const f of files)
-    for (const x of proseFigures(empty, [parseDoc(readFileSync(join(root, f), "utf8"))])) fail(`見本の ${f} ${x.line} 行目に「図で見せるべきことを文で書いた」注意(${x.kind})が出る`)
+    for (const x of proseFigures(empty, [parseDoc(readFileSync(join(root, f), "utf8"))]))
+      fail(`見本の ${f} ${x.line} 行目に「図で見せるべきことを文で書いた」注意(${x.kind})が出る`)
   // 決まりや事実を並べた箇条書き(評価のケースの材料)は数の比べではない。単位がばらばらで、同じ単位の数は1つの項目の内訳に固まる
-  for (const f of ["08-search-latency/context/es-popular-note.md", "10-security-review/context/cs-operations.md", "11-api-v2-breaking/context/deprecation-policy.md", "20-alert-design/context/slo-draft.md"])
+  for (const f of [
+    "08-search-latency/context/es-popular-note.md",
+    "10-security-review/context/cs-operations.md",
+    "11-api-v2-breaking/context/deprecation-policy.md",
+    "20-alert-design/context/slo-draft.md",
+  ])
     for (const x of proseFigures(empty, [parseDoc(readFileSync(join(root, "evals/cases", f), "utf8"))]))
       if (x.kind === "numbers") fail(`決まりや事実を並べた evals/cases/${f} ${x.line} 行目に数の比べの注意が出る`)
   // 同じ単位の数が1つの項目に固まった内訳は、項目を並べた比べではない(同じ項目の同じ単位は1つに数える)
-  quiet("1つの項目に固まった同じ単位の内訳", "# x\n\n- CS は 42 人。うち在宅が 15 人、個人の PC が 6 人、委託が 8 人\n- 1 日 平均 60 件、月末に 1 回 200 件\n- 手配に 1 か月\n\n[[F-1]]")
+  quiet(
+    "1つの項目に固まった同じ単位の内訳",
+    "# x\n\n- CS は 42 人。うち在宅が 15 人、個人の PC が 6 人、委託が 8 人\n- 1 日 平均 60 件、月末に 1 回 200 件\n- 手配に 1 か月\n\n[[F-1]]",
+  )
 
   // 長い表のセル・チェックリストの項目(1行に文を詰め込むと変な所で折り返される)。長い文・2文で長いもの・長い項目に出し、列の名前を添える
   const cells = (doc) => validate({ feature, doc }).warnings.filter((w) => w.message.includes("長い文です"))

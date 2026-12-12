@@ -31,7 +31,17 @@ function units(text: string, line: number): Unit[] {
     const l = raw.replace(/^\s*>\s?/, "")
     const at = line + k
     if (!l.trim() || /^\s*\[!\w+\]/.test(l)) return close()
-    const type: Unit["type"] = /^\s*#/.test(l) ? "head" : TABLE_LINE.test(l) ? "table" : CHECK_ITEM.test(l) ? "check" : LIST_ITEM.test(l) ? (LIST_ITEM.exec(l)![1] ? "ordered" : "list") : "para"
+    const type: Unit["type"] = /^\s*#/.test(l)
+      ? "head"
+      : TABLE_LINE.test(l)
+        ? "table"
+        : CHECK_ITEM.test(l)
+          ? "check"
+          : LIST_ITEM.test(l)
+            ? LIST_ITEM.exec(l)![1]
+              ? "ordered"
+              : "list"
+            : "para"
     const item = type === "list" || type === "ordered" ? LIST_ITEM.exec(l)![2] : l.trim()
     // 箇条書きの項目の下に字下げして続く行は、その項目の続き
     if (cur && (cur.type === "list" || cur.type === "ordered") && type === "para" && /^\s/.test(l)) {
@@ -48,17 +58,26 @@ function units(text: string, line: number): Unit[] {
     else cur.items.push(item)
   })
   // 段落は文の途中で改行してもよいので、1文ずつに切り直す
-  for (const u of out) if (u.type === "para") u.items = u.items.join("").split(/(?<=[。!?])/).filter((s) => s.trim())
+  for (const u of out)
+    if (u.type === "para")
+      u.items = u.items
+        .join("")
+        .split(/(?<=[。!?])/)
+        .filter((s) => s.trim())
   return out
 }
 
 /** 矢印の連なり(A → B → C → D)。前後の値(¥320k → ¥120k)や改名(a → b)は2つなので数えない。数だけの段は流れの段ではない */
 const ARROW = /\s*(?:→|->|⇒|⟶)\s*/
-const chainLength = (s: string) => stripInlineCode(s, "x").split(ARROW).filter((x) => /[^\d\s.,%+\-¥$万円件秒分]/.test(x)).length
+const chainLength = (s: string) =>
+  stripInlineCode(s, "x")
+    .split(ARROW)
+    .filter((x) => /[^\d\s.,%+\-¥$万円件秒分]/.test(x)).length
 /** 順を言う語。「そして」「また」は並べるだけの文にも出るので数えない */
 const ORDER = /まず|最初に|次に|その次|その後|そのあと|続いて|それから|最後に|終わったら/g
 /** 数と単位の組(日付・時刻・版は単位がないので数えない)。長い単位(人日・件/秒)を短い単位(人・件)より先に置く(先に書いた方が当たるので、逆だと 5 人日 が 人 に数えられる) */
-const QTY = /(?<![\d.,/:#vV-])\d[\d,]*(?:\.\d+)?\s*(%|％|ms|秒|s(?![a-z])|分|min|時間|件\/秒|件|万件|行|万行|円|千円|万円|億円|人日|人|回|倍|KB|MB|GB|TB|rps|req\/s|台|個|日|週|か月|ヶ月|ドル|\$)/g
+const QTY =
+  /(?<![\d.,/:#vV-])\d[\d,]*(?:\.\d+)?\s*(%|％|ms|秒|s(?![a-z])|分|min|時間|件\/秒|件|万件|行|万行|円|千円|万円|億円|人日|人|回|倍|KB|MB|GB|TB|rps|req\/s|台|個|日|週|か月|ヶ月|ドル|\$)/g
 /**
  * 並んだ数の個数(all)と、いちばん多くの項目に出る単位の、その項目の数(same)。items は箇条書きなら1項目ずつ、段落なら1文ずつ。
  * 比べる数は、同じ単位の数が別々の項目に1つずつ並ぶ(「- 案A は 820ms」「- 案B は 340ms」)。同じ項目の中で同じ単位が重なっても1つに数える
@@ -207,7 +226,10 @@ const cellLength = (t: string) =>
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(/\[\[([^\]]+)\]\]/g, "$1")
     .replace(/\*\*|\s/g, "").length
-const sentences = (t: string) => stripInlineCode(t, "x").split(/(?<=[。!?])/).filter((s) => s.replace(/[\s)）」]/g, "")).length
+const sentences = (t: string) =>
+  stripInlineCode(t, "x")
+    .split(/(?<=[。!?])/)
+    .filter((s) => s.replace(/[\s)）」]/g, "")).length
 
 /**
  * 長いセル・項目のしきい値。表のセルとチェックリストの1項目は短い言い切りの句(目安 40 字・1文)にし、条件・理由・例外は別の列・入れ子・注記に分ける。

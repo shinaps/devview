@@ -6,7 +6,18 @@
 import type { z } from "zod"
 
 type Any = z.ZodType
-type Def = { type: string; innerType?: Any; element?: Any; shape?: Record<string, Any>; entries?: Record<string, string>; getter?: () => Any; options?: Any[]; values?: unknown[]; in?: Any; out?: Any }
+type Def = {
+  type: string
+  innerType?: Any
+  element?: Any
+  shape?: Record<string, Any>
+  entries?: Record<string, string>
+  getter?: () => Any
+  options?: Any[]
+  values?: unknown[]
+  in?: Any
+  out?: Any
+}
 const def = (s: Any) => (s as unknown as { def: Def }).def
 const docOf = (s: Any): string | undefined => (s as unknown as { meta(): { doc?: string } | undefined }).meta()?.doc
 
@@ -83,7 +94,20 @@ function shapeText(s: Any): string {
       return "決まった形の値"
   }
 }
-const typeName = (v: unknown) => (v === null ? "null" : Array.isArray(v) ? "配列" : typeof v === "string" ? "文字列" : typeof v === "number" ? "数" : typeof v === "boolean" ? "true / false" : typeof v === "object" ? "オブジェクト" : "値")
+const typeName = (v: unknown) =>
+  v === null
+    ? "null"
+    : Array.isArray(v)
+      ? "配列"
+      : typeof v === "string"
+        ? "文字列"
+        : typeof v === "number"
+          ? "数"
+          : typeof v === "boolean"
+            ? "true / false"
+            : typeof v === "object"
+              ? "オブジェクト"
+              : "値"
 
 const valueAt = (raw: unknown, path: PropertyKey[]) => path.reduce<unknown>((v, k) => (v && typeof v === "object" ? (v as Record<PropertyKey, unknown>)[k] : undefined), raw)
 
@@ -186,7 +210,8 @@ export function repairData(root: Any, raw: unknown): { data: unknown; repaired: 
       }
     }
     // 外した要素は undefined で場所を残している(同じ回のほかの誤りの path がずれないように)。ここで詰める
-    const compact = (v: unknown): unknown => (Array.isArray(v) ? v.filter((x) => x !== undefined).map(compact) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([a, b]) => [a, compact(b)])) : v)
+    const compact = (v: unknown): unknown =>
+      Array.isArray(v) ? v.filter((x) => x !== undefined).map(compact) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([a, b]) => [a, compact(b)])) : v
     Object.assign(data, compact(data))
     if (!progressed) return undefined
   }

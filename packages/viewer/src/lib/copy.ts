@@ -41,7 +41,11 @@ export function copyTarget(model: Model, key: string): CopyTarget | undefined {
       title: codeText(c),
       items: [
         { label: "パスと行をコピー", text: codeText(c) },
-        { label: "会話の書き出しをコピー", chat: true, text: opening(`${codeText(c)} ${c.diff ? "の変更" : ""}について(${specName(model)}の実装レビュー)。`, [], c.diff ? [fenced(c)] : []) },
+        {
+          label: "会話の書き出しをコピー",
+          chat: true,
+          text: opening(`${codeText(c)} ${c.diff ? "の変更" : ""}について(${specName(model)}の実装レビュー)。`, [], c.diff ? [fenced(c)] : []),
+        },
       ],
     }
   }
@@ -58,7 +62,11 @@ export function copyTarget(model: Model, key: string): CopyTarget | undefined {
           chat: true,
           text: opening(
             `${specName(model)}の実装レビューの注目点「${name}」について。`,
-            [focus.why && `- なぜ見るか: ${focus.why}`, focus.ask && `- 決めてほしいこと: ${focus.ask}`, focus.targets.length > 0 && `- 関係する設計の要素: ${focus.targets.map((t) => model.refs.get(t)?.label ?? t).join(", ")}`],
+            [
+              focus.why && `- なぜ見るか: ${focus.why}`,
+              focus.ask && `- 決めてほしいこと: ${focus.ask}`,
+              focus.targets.length > 0 && `- 関係する設計の要素: ${focus.targets.map((t) => model.refs.get(t)?.label ?? t).join(", ")}`,
+            ],
             focus.code.map(fenced),
           ),
         },
@@ -89,7 +97,9 @@ export function copyTarget(model: Model, key: string): CopyTarget | undefined {
         ep?.cache && `- キャッシュ: ${ep.cache}`,
         ...(ep ? endpointLinks(ep).links : []).map((k) => `- 構成: ${compName(k.from)} → ${compName(k.to)}${k.label ? `(${k.label})` : ""}`),
         review && `- 実装レビュー: ${REVIEW_LABEL[review.status]}${review.note ? `。${review.note}` : ""}`,
-        ...(model.impacts.has(key) ? [`- 起きること: ${model.impacts.get(key)!.then}${facts(model.impacts.get(key)!)}`, `- 対象: ${model.impacts.get(key)!.targets.join(", ")}`] : []),
+        ...(model.impacts.has(key)
+          ? [`- 起きること: ${model.impacts.get(key)!.then}${facts(model.impacts.get(key)!)}`, `- 対象: ${model.impacts.get(key)!.targets.join(", ")}`]
+          : []),
         ...model.impactsFor(key).map((x) => `- 影響 ${x.id}: ${x.when} → ${x.then}${facts(x)}`),
         ...model.questionsFor(key).map((q) => `- 未決事項 ${q.id}: ${q.text}`),
       ],

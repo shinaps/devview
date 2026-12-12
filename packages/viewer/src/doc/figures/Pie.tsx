@@ -140,7 +140,11 @@ export function Pie({ f }: { f: P }) {
         // 円の内へ戻る伸びは取らず、折れ目は道の手前で止める
         const g = Math.max(0, Math.min(best.grow[j], (off - r - KNEE - 2) / Math.max(0.2, Math.abs(Math.sin(p.mid)))))
         const [kx, ky] = arc(cx, cy, r + KNEE + g, p.mid, p.mid)
-        route.set(p.i, [[kx, ky], [lx, ky], [lx, y + h / 2]])
+        route.set(p.i, [
+          [kx, ky],
+          [lx, ky],
+          [lx, y + h / 2],
+        ])
       })
     }
     return { r, col, cx, parts, H, cy, labels, knee, endX, route, most, lead, pct }
@@ -152,7 +156,9 @@ export function Pie({ f }: { f: P }) {
   const path = (p: (typeof parts)[number], rr: number) => {
     if (slices.length === 1) {
       // 1つだけなら円そのもの(弧の始まりと終わりが同じ点になり、描けないため)
-      return hole ? `M${cx},${cy - rr}A${rr},${rr} 0 1 1 ${cx - 0.01},${cy - rr}ZM${cx},${cy - hole}A${hole},${hole} 0 1 0 ${cx + 0.01},${cy - hole}Z` : `M${cx},${cy - rr}A${rr},${rr} 0 1 1 ${cx - 0.01},${cy - rr}Z`
+      return hole
+        ? `M${cx},${cy - rr}A${rr},${rr} 0 1 1 ${cx - 0.01},${cy - rr}ZM${cx},${cy - hole}A${hole},${hole} 0 1 0 ${cx + 0.01},${cy - hole}Z`
+        : `M${cx},${cy - rr}A${rr},${rr} 0 1 1 ${cx - 0.01},${cy - rr}Z`
     }
     const big = p.a1 - p.a0 > Math.PI ? 1 : 0
     const [x0, y0, x1, y1] = arc(cx, cy, rr, p.a0, p.a1)
@@ -166,12 +172,23 @@ export function Pie({ f }: { f: P }) {
       {/* 見出しは折れ線の頭と同じ形・大きさ(「単位 万円」と何の値か)にそろえる */}
       {(f.title || (f.unit && !f.percent)) && (
         <div data-pie-title className="mb-1 flex flex-wrap gap-x-4 text-xs text-muted-foreground">
-          {f.unit && !f.percent && <span data-chart-unit className="text-faint">単位 {f.unit}</span>}
+          {f.unit && !f.percent && (
+            <span data-chart-unit className="text-faint">
+              単位 {f.unit}
+            </span>
+          )}
           {f.title && <span className="font-medium">{f.title}</span>}
         </div>
       )}
       <div ref={box} className="relative" onPointerLeave={() => setHot(null)}>
-        <svg width={W} height={H} role="img" aria-label={`${f.title ? `${f.title}の` : ""}${donut ? "ドーナツ" : "円"}グラフ`} data-pie-circle={`${cx},${cy},${r}`} className="block">
+        <svg
+          width={W}
+          height={H}
+          role="img"
+          aria-label={`${f.title ? `${f.title}の` : ""}${donut ? "ドーナツ" : "円"}グラフ`}
+          data-pie-circle={`${cx},${cy},${r}`}
+          className="block"
+        >
           {parts.map((p) => (
             <path
               key={p.i}
@@ -203,15 +220,25 @@ export function Pie({ f }: { f: P }) {
               <g key={p.i}>
                 <polyline data-pie-leader={p.title} points={pts.map((q) => q.join(",")).join(" ")} fill="none" className="stroke-faint" strokeWidth={1} />
                 <g data-pie-label={p.title}>
-                <Lines lines={p.lines.slice(0, p.nameLines)} x={tx} y={y + LINE / 2} anchor={p.right ? "start" : "end"} className="fill-ink text-sm font-medium" />
-                <Lines lines={p.lines.slice(p.nameLines)} x={tx} y={y + LINE / 2 + p.nameLines * LINE} anchor={p.right ? "start" : "end"} className="fill-muted-foreground text-sm tabular-nums" />
+                  <Lines lines={p.lines.slice(0, p.nameLines)} x={tx} y={y + LINE / 2} anchor={p.right ? "start" : "end"} className="fill-ink text-sm font-medium" />
+                  <Lines
+                    lines={p.lines.slice(p.nameLines)}
+                    x={tx}
+                    y={y + LINE / 2 + p.nameLines * LINE}
+                    anchor={p.right ? "start" : "end"}
+                    className="fill-muted-foreground text-sm tabular-nums"
+                  />
                 </g>
               </g>
             )
           })}
         </svg>
       </div>
-      <ValueTable caption={`${f.title ? `${f.title}の` : ""}内訳`} head={["区切り", "値", "割合"]} rows={parts.map((p) => [p.title, withUnit(p.value, f.percent ? "%" : f.unit), pct(p.value / total)])} />
+      <ValueTable
+        caption={`${f.title ? `${f.title}の` : ""}内訳`}
+        head={["区切り", "値", "割合"]}
+        rows={parts.map((p) => [p.title, withUnit(p.value, f.percent ? "%" : f.unit), pct(p.value / total)])}
+      />
     </figure>
   )
 }

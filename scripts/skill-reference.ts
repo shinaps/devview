@@ -1,6 +1,6 @@
 // スキルの手引きの生成部分を作り直す。データのセクション早見表はスキーマ(packages/schema)から、表現の名前の早見表は catalog/parts.md から。
 // 手引きはエージェントが1回の読み取りで全部受け取れる大きさに分けてある(Codex はシェルの出力を約1万トークンで途中を切る)ので、
-// 全部のファイルの1行の字数と大きさも確かめる。--check ならずれているかだけを見る(smoke が使う)
+// 全部のファイルの1行の字数と大きさも確かめる。--check ならずれているかだけを見る(verify が使う)
 import { readdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join, relative } from "node:path"
 import { isFenceClose } from "../packages/schema/src/index.ts"
@@ -58,8 +58,18 @@ function expressionTable(kind: "choose" | "how"): string {
 
 const parts = [
   { file: "data-sections.md", start: "<!-- 早見表: スキーマから生成。手で直さず pnpm skill を実行する -->", end: "<!-- 早見表ここまで -->", body: dataReference },
-  { file: "devview.md", start: "<!-- 表現の名前: catalog/parts.md から生成。手で直さず pnpm skill を実行する -->", end: "<!-- 表現の名前ここまで -->", body: () => expressionTable("choose") },
-  { file: "syntax.md", start: "<!-- 表現の書き方: catalog/parts.md から生成。手で直さず pnpm skill を実行する -->", end: "<!-- 表現の書き方ここまで -->", body: () => expressionTable("how") },
+  {
+    file: "devview.md",
+    start: "<!-- 表現の名前: catalog/parts.md から生成。手で直さず pnpm skill を実行する -->",
+    end: "<!-- 表現の名前ここまで -->",
+    body: () => expressionTable("choose"),
+  },
+  {
+    file: "syntax.md",
+    start: "<!-- 表現の書き方: catalog/parts.md から生成。手で直さず pnpm skill を実行する -->",
+    end: "<!-- 表現の書き方ここまで -->",
+    body: () => expressionTable("how"),
+  },
 ]
 const check = process.argv.includes("--check")
 const stale: string[] = []

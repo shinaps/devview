@@ -10,8 +10,9 @@ type Any = z.ZodType
 /** like: ほかの行と同じ書き方の形(少しだけ緩めたもの)。中身は並べ直さず、doc の1文だけの行にする */
 type Meta = { doc?: string; internal?: boolean; like?: string }
 
-const meta = (s: Any): Meta => ((s as unknown as { meta(): Meta | undefined }).meta() ?? {})
-const def = (s: Any) => (s as unknown as { def: { type: string; innerType?: Any; element?: Any; shape?: Record<string, Any>; entries?: Record<string, string>; getter?: () => Any } }).def
+const meta = (s: Any): Meta => (s as unknown as { meta(): Meta | undefined }).meta() ?? {}
+const def = (s: Any) =>
+  (s as unknown as { def: { type: string; innerType?: Any; element?: Any; shape?: Record<string, Any>; entries?: Record<string, string>; getter?: () => Any } }).def
 
 /** optional・default・lazy を外した中身と、その途中で付いた meta を返す */
 function unwrap(s: Any): { inner: Any; required: boolean; m: Meta } {
@@ -50,7 +51,14 @@ function field(name: string, s: Any, rows: Row[], path: string, seen: Map<Any, R
     if (el) {
       // 配列の要素がオブジェクトなら、別の行にする(同じ形はまとめる。入れ子の自分自身は行にしない)
       if (el !== parent) addRow(`${path}.${label}`, el, rows, seen)
-    } else text = required ? `**${code(`${name} {${Object.keys(shape).filter((k) => !unwrap(shape[k]).m.internal).join(", ")}}`)}**` : code(`${name} {${Object.keys(shape).join(", ")}}`)
+    } else
+      text = required
+        ? `**${code(
+            `${name} {${Object.keys(shape)
+              .filter((k) => !unwrap(shape[k]).m.internal)
+              .join(", ")}}`,
+          )}**`
+        : code(`${name} {${Object.keys(shape).join(", ")}}`)
     if (!el) for (const [k, v] of Object.entries(shape)) field(k, v, rows, `${path}.${name}`, seen, inner)
   }
   if (m.doc) text += ID_HINT.test(m.doc) ? ` ${code(m.doc)}` : `(${m.doc})`
@@ -98,12 +106,29 @@ export function dataReference(): string {
     }
   }
   const services = Object.keys(PROVIDERS)
-    .map((p) => `${PROVIDERS[p as keyof typeof PROVIDERS]}は ${Object.entries(SERVICES).filter(([k]) => k.startsWith(`${p}/`)).map(([k, v]) => `${code(k)}(${v.kind})`).join("・")}`)
-    .concat(`クラウドに属さないもの(名前だけで書く)は ${Object.entries(SERVICES).filter(([k]) => !serviceProvider(k)).map(([k, v]) => `${code(k)}(${v.kind})`).join("・")}`)
+    .map(
+      (p) =>
+        `${PROVIDERS[p as keyof typeof PROVIDERS]}は ${Object.entries(SERVICES)
+          .filter(([k]) => k.startsWith(`${p}/`))
+          .map(([k, v]) => `${code(k)}(${v.kind})`)
+          .join("・")}`,
+    )
+    .concat(
+      `クラウドに属さないもの(名前だけで書く)は ${Object.entries(SERVICES)
+        .filter(([k]) => !serviceProvider(k))
+        .map(([k, v]) => `${code(k)}(${v.kind})`)
+        .join("・")}`,
+    )
   const kinds = Kind.options.map((x) => `${code(x)}(${KIND_ROLE[x]})`).join("・")
   // 1行は LINE_MAX 字まで: エージェントの読み取り(Codex のシェルの出力など)は長い行や大きなファイルを途中で切るので、表の1行にせず、
   // セクションごとの見出しと項目ごとの箇条書きにし、長い説明は文の切れ目で続きの行に折る(Markdown では同じ項目の続き)
-  const sections = rows.flatMap((r) => [`### ${r.labels.map(code).join("・")}`, "", ...(r.doc ? [r.doc, ""] : []), ...r.cells.map((c) => `- ${c}`), ...(r.cells.length ? [""] : [])])
+  const sections = rows.flatMap((r) => [
+    `### ${r.labels.map(code).join("・")}`,
+    "",
+    ...(r.doc ? [r.doc, ""] : []),
+    ...r.cells.map((c) => `- ${c}`),
+    ...(r.cells.length ? [""] : []),
+  ])
   const servicesBullets = [
     `- \`service\`(使っているサービス)に書ける値。一覧にないサービスは \`tech\` に名前だけ書く。クラウドごとに、サービスと合う \`kind\`:`,
     ...services.map((x) => `  - ${x}。`),

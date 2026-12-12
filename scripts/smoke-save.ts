@@ -1,4 +1,4 @@
-// 「HTML で保存」と、人に渡して開ける HTML の確かめ。smoke.mjs から呼ぶ。
+// 「HTML で保存」と、人に渡して開ける HTML の確かめ。smoke.ts から呼ぶ。
 // 保存した HTML は devview publish と同じ1枚で開ける HTML(全ページ・データ・アイコン・画像入り)で、保存した人の画面の状態は入らない。
 // 渡した先で開けない手元のファイルへのリンクは check の誤りにし、書き出した HTML には手元のパスが残らない
 import { spawn } from "node:child_process"
@@ -14,9 +14,23 @@ export function saveSchemaChecks(failures) {
   const fail = (m) => failures.push(`[リンク check] ${m}`)
   const run = (doc, pages = []) => validate({ feature: { id: "x", title: "x" }, doc, pages: pages.map(([id, d]) => ({ id, title: id, doc: d })) })
   const local = (r) => r.errors.some((e) => e.message.includes("手元のファイルを指しています"))
-  for (const href of ["file:///Users/a/b.md", "/Users/a/b.html", "/home/a/b.txt", "C:\\Users\\a\\b.md", "~/Downloads/a.pdf", "../other/a.md", "other.md", "notes.txt", "./img/a.png", "//host/a", "vscode://file/Users/a/b.ts"])
+  for (const href of [
+    "file:///Users/a/b.md",
+    "/Users/a/b.html",
+    "/home/a/b.txt",
+    "C:\\Users\\a\\b.md",
+    "~/Downloads/a.pdf",
+    "../other/a.md",
+    "other.md",
+    "notes.txt",
+    "./img/a.png",
+    "//host/a",
+    "vscode://file/Users/a/b.ts",
+  ])
     if (!local(run(`# x\n\n[行き先](${href})`))) fail(`手元のファイルを指すリンク ${href} を誤りにしない`)
-  const ok = run("# x\n\n## 見出し\n\n[ページ](x.more.md)・[見出し](#見出し)・[外](https://example.com/a)・[![画面](shot.png)](https://example.com/b)", [["more", "# 続き\n\n[戻る](x.md)"]])
+  const ok = run("# x\n\n## 見出し\n\n[ページ](x.more.md)・[見出し](#見出し)・[外](https://example.com/a)・[![画面](shot.png)](https://example.com/b)", [
+    ["more", "# 続き\n\n[戻る](x.md)"],
+  ])
   // メールのリンクは手元のファイルではない
   if (local(run("# x\n\n[連絡](mailto:a@example.com)"))) fail("mailto: のリンクを手元のファイルを指すリンクとして誤りにする")
   if (!ok.ok) fail(`ページ・見出し・外の URL へのリンクが check を通らない(${ok.errors.map((e) => e.message).join(" / ")})`)
@@ -30,8 +44,21 @@ function saveDoc(root, dir) {
   mkdirSync(d, { recursive: true })
   copyFileSync(join(root, "scripts/fixtures/screenshot@2x.png"), join(d, "shot@2x.png"))
   copyFileSync(join(root, "scripts/fixtures/icons/gcp/cloud-sql.svg"), join(d, "db.svg"))
-  writeFileSync(join(d, "save.json"), JSON.stringify({ feature: { id: "save", title: "保存の確かめ" }, components: [{ id: "api", name: "API", kind: "worker" }, { id: "db", name: "DB", kind: "db", icon: "db.svg" }], connections: [{ from: "api", to: "db", label: "読む" }] }))
-  writeFileSync(join(d, "save.md"), "# 保存の確かめ\n\n## 構成\n\n```devview components\n```\n\n![画面](shot@2x.png)\n\n## 選ぶ\n\n````select 見る所\n--- 一つ目\n一つ目の項目の文。\n--- 二つ目\n二つ目の項目の文。\n````\n\n[続き](save.more.md)\n")
+  writeFileSync(
+    join(d, "save.json"),
+    JSON.stringify({
+      feature: { id: "save", title: "保存の確かめ" },
+      components: [
+        { id: "api", name: "API", kind: "worker" },
+        { id: "db", name: "DB", kind: "db", icon: "db.svg" },
+      ],
+      connections: [{ from: "api", to: "db", label: "読む" }],
+    }),
+  )
+  writeFileSync(
+    join(d, "save.md"),
+    "# 保存の確かめ\n\n## 構成\n\n```devview components\n```\n\n![画面](shot@2x.png)\n\n## 選ぶ\n\n````select 見る所\n--- 一つ目\n一つ目の項目の文。\n--- 二つ目\n二つ目の項目の文。\n````\n\n[続き](save.more.md)\n",
+  )
   writeFileSync(join(d, "save.more.md"), "# 続き\n\n続きのページの文。[戻る](save.md)\n")
   return d
 }
@@ -56,7 +83,10 @@ export async function checkHtmlSave({ browser, base, dir, root, failures, until,
   writeFileSync(join(leakDir, "leak-url.md"), `# 漏れ\n\n[開く](https://example.com/?p=${encodeURI(join(homedir(), "my docs/x"))})\n`)
   writeFileSync(join(leakDir, "leak-svg.json"), JSON.stringify({ feature: { id: "leak-svg", title: "漏れ" }, components: [{ id: "db", name: "DB", kind: "db", icon: "db.svg" }] }))
   writeFileSync(join(leakDir, "leak-svg.md"), "# 漏れ\n\n```devview components\n```\n")
-  writeFileSync(join(leakDir, "db.svg"), `<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" inkscape:export-filename="${join(homedir(), "Desktop/db.png")}" viewBox="0 0 10 10"><rect width="10" height="10"/></svg>`)
+  writeFileSync(
+    join(leakDir, "db.svg"),
+    `<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" inkscape:export-filename="${join(homedir(), "Desktop/db.png")}" viewBox="0 0 10 10"><rect width="10" height="10"/></svg>`,
+  )
   for (const f of ["leak-url.md", "leak-svg.json"]) {
     const r = await cliAny(["publish", join(leakDir, f), "-o", join(dir, `${f}.out`)])
     if (!r.code || !r.out.includes("手元のパス")) fail(`手元のパスの入った ${f} を publish が書き出す(${r.out.slice(0, 200)})`)
@@ -66,7 +96,10 @@ export async function checkHtmlSave({ browser, base, dir, root, failures, until,
   const pub = await cliAny(["publish", join(doc, "save.json"), join(root, "examples/order-payments.md"), "-o", join(dir, "save.html")])
   if (pub.code) return fail(`保存の確かめの文書を publish できない(${pub.out.slice(0, 300)})`)
   const original = readFileSync(join(dir, "save.html"), "utf8")
-  writeFileSync(join(dir, "save-frame.html"), `<!doctype html><body style="margin:0"><iframe src="save.html" sandbox="allow-scripts" style="border:0;width:100vw;height:100vh"></iframe>`)
+  writeFileSync(
+    join(dir, "save-frame.html"),
+    `<!doctype html><body style="margin:0"><iframe src="save.html" sandbox="allow-scripts" style="border:0;width:100vw;height:100vh"></iframe>`,
+  )
 
   /** 保存のメニューから「このページを HTML で保存」を選び、保存された HTML の文字を返す(保存されなければ undefined) */
   const saveFrom = async (page, app = page) => {
@@ -76,8 +109,16 @@ export async function checkHtmlSave({ browser, base, dir, root, failures, until,
   }
   /** 開いた HTML が同じ文書を出すか(文書の切り替え・画像・アイコン・ページ)と、保存した人の状態から始まらないか */
   const sameDoc = async (page, where) => {
-    await page.locator("main article").first().waitFor({ timeout: 10000 }).catch(() => {})
-    await page.locator("main .react-flow__node-comp").first().waitFor({ timeout: 10000 }).catch(() => {})
+    await page
+      .locator("main article")
+      .first()
+      .waitFor({ timeout: 10000 })
+      .catch(() => {})
+    await page
+      .locator("main .react-flow__node-comp")
+      .first()
+      .waitFor({ timeout: 10000 })
+      .catch(() => {})
     const got = await page.evaluate(() => ({
       specs: document.querySelector("[data-specs]")?.getAttribute("data-specs"),
       image: document.querySelectorAll('main article img[src^="data:image/png"]').length,
@@ -103,7 +144,11 @@ export async function checkHtmlSave({ browser, base, dir, root, failures, until,
     const errors = []
     page.on("pageerror", (e) => errors.push(e.message))
     await page.goto(base + "save.html")
-    await page.locator("main .react-flow__node-comp").first().waitFor({ timeout: 10000 }).catch(() => {})
+    await page
+      .locator("main .react-flow__node-comp")
+      .first()
+      .waitFor({ timeout: 10000 })
+      .catch(() => {})
     await page.evaluate(() => window.__devviewCapture.choose(0, 1))
     await page.locator('button[aria-label="ダークにする"]').click()
     await page.locator("main [data-block=arch] .react-flow").first().click()
@@ -153,7 +198,11 @@ export async function checkHtmlSave({ browser, base, dir, root, failures, until,
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce", acceptDownloads: true })
     const page = await ctx.newPage()
     await page.goto(base + "saved.html")
-    await page.locator("main article").first().waitFor({ timeout: 10000 }).catch(() => {})
+    await page
+      .locator("main article")
+      .first()
+      .waitFor({ timeout: 10000 })
+      .catch(() => {})
     const first = readFileSync(join(dir, "saved.html"), "utf8")
     const twice = await saveFrom(page)
     if (!twice) fail("保存した HTML を開いて、もう一度 HTML で保存できない")
@@ -168,7 +217,11 @@ export async function checkHtmlSave({ browser, base, dir, root, failures, until,
     page.on("download", () => (downloaded = true))
     await page.goto(base + "save-frame.html")
     const app = page.frameLocator("iframe")
-    await app.locator("main article").first().waitFor({ timeout: 10000 }).catch(() => {})
+    await app
+      .locator("main article")
+      .first()
+      .waitFor({ timeout: 10000 })
+      .catch(() => {})
     await app.locator("[data-save-menu]").click()
     await app.locator('[data-save="html"]').click()
     const note = app.locator("[data-save-note]")
@@ -182,19 +235,22 @@ export async function checkHtmlSave({ browser, base, dir, root, failures, until,
   }
 
   // serve: publish と同じ HTML を返す口。127.0.0.1 からだけで、ほかのホスト名は断る。保存のメニューでも同じものが保存される
-  const port = await new Promise((r) => {
+  const port = await new Promise<number>((r) => {
     const s = createServer().listen(0, "127.0.0.1", () => {
-      const { port } = s.address()
+      const { port } = s.address() as import("node:net").AddressInfo
       s.close(() => r(port))
     })
   })
-  const proc = spawn("node", [join(root, "packages/cli/bin/devview.js"), "serve", doc, "--port", String(port)], { stdio: "ignore" })
+  const proc = spawn("bun", [join(root, "packages/cli/bin/devview.js"), "serve", doc, "--port", String(port)], { stdio: "ignore" })
   process.on("exit", () => proc.kill())
   try {
     const origin = `http://127.0.0.1:${port}`
     let up = false
     for (let i = 0; i < 100 && !up; i++) {
-      up = await fetch(`${origin}/api/specs`).then((r) => r.ok, () => false)
+      up = await fetch(`${origin}/api/specs`).then(
+        (r) => r.ok,
+        () => false,
+      )
       if (!up) await new Promise((r) => setTimeout(r, 100))
     }
     if (!up) return fail("serve が立ち上がらない")
@@ -204,14 +260,22 @@ export async function checkHtmlSave({ browser, base, dir, root, failures, until,
     const served = await res.text()
     if (!res.ok || specText(served) !== specText(readFileSync(join(dir, "save-alone.html"), "utf8"))) fail(`serve の HTML の口が publish と同じ HTML を返さない(${res.status})`)
     // fetch は Host を書き換えられないので、ほかのホスト名からの読み込みは http で送る
-    const rebind = await new Promise((ok) => httpRequest({ host: "127.0.0.1", port, path: "/api/specs/save/html", headers: { host: `evil.example:${port}` } }, (r) => (r.resume(), ok(r.statusCode))).on("error", () => ok(0)).end())
+    const rebind = await new Promise((ok) =>
+      httpRequest({ host: "127.0.0.1", port, path: "/api/specs/save/html", headers: { host: `evil.example:${port}` } }, (r) => (r.resume(), ok(r.statusCode)))
+        .on("error", () => ok(0))
+        .end(),
+    )
     if (rebind !== 403) fail(`serve の HTML の口が、ほかのホスト名からの読み込みを断らない(${rebind})`)
     const missing = await fetch(`${origin}/api/specs/none/html`)
     if (missing.status !== 404) fail(`serve の HTML の口が、ない文書に 404 を返さない(${missing.status})`)
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce", acceptDownloads: true })
     const page = await ctx.newPage()
     await page.goto(`${origin}/`)
-    await page.locator("main article").first().waitFor({ timeout: 10000 }).catch(() => {})
+    await page
+      .locator("main article")
+      .first()
+      .waitFor({ timeout: 10000 })
+      .catch(() => {})
     await page.evaluate(() => window.__devviewCapture.choose(0, 1))
     const saved = await saveFrom(page)
     if (!saved) fail("serve で開いて HTML で保存しても保存されない")
@@ -226,11 +290,16 @@ export async function checkHtmlSave({ browser, base, dir, root, failures, until,
     if (!bad) fail("serve の HTML の口が、検証エラーのある文書に 422 を返さない")
     else {
       await page.reload()
-      await page.locator("main article").first().waitFor({ timeout: 10000 }).catch(() => {})
+      await page
+        .locator("main article")
+        .first()
+        .waitFor({ timeout: 10000 })
+        .catch(() => {})
       await page.locator("[data-save-menu]").click()
       await page.locator('[data-save="html"]').click()
       const note = page.locator("[data-save-note]")
-      if (!(await until(async () => (await note.count()) > 0, 5000)) || !(await note.innerText()).includes("検証エラー")) fail("serve で検証エラーのある文書を HTML で保存しても、理由が出ない")
+      if (!(await until(async () => (await note.count()) > 0, 5000)) || !(await note.innerText()).includes("検証エラー"))
+        fail("serve で検証エラーのある文書を HTML で保存しても、理由が出ない")
     }
     await ctx.close()
   } finally {

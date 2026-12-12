@@ -21,7 +21,10 @@ const boxes = JSON.parse(readFileSync(join(root, "scripts/fixtures/box-diagrams.
 const shown = readFileSync(join(root, "catalog/parts.md"), "utf8")
 spec.models = [...(spec.models ?? []), ...boxes.models.filter((x: { id: string }) => shown.includes(`devview ${x.id}`))]
 // 未決事項の推す理由の見本は、サンプルのデータを変えずにカタログでだけ足す
-Object.assign(spec.questions.find((q: { id: string }) => q.id === "Q-1"), { reason: "iPhone の利用者が多く、書き出し直しの手間で投稿をやめる人を減らしたいため。" })
+Object.assign(
+  spec.questions.find((q: { id: string }) => q.id === "Q-1"),
+  { reason: "iPhone の利用者が多く、書き出し直しの手間で投稿をやめる人を減らしたいため。" },
+)
 // 案を数で比べる表(metrics と案の values)の見本も、カタログでだけ足す
 spec.questions.push({
   id: "Q-9",
@@ -49,9 +52,15 @@ spec.endpoints.push({
   path: "photo.rename",
   component: "api",
   summary: "写真の名前を変える。",
-  request: [{ name: "id", type: "string", required: true, desc: "写真の ID" }, { name: "name", type: "string", required: true, desc: "新しい名前" }],
+  request: [
+    { name: "id", type: "string", required: true, desc: "写真の ID" },
+    { name: "name", type: "string", required: true, desc: "新しい名前" },
+  ],
   response: { status: "200", fields: [] },
-  errors: [{ code: "UNAUTHORIZED", desc: "ログインしていない" }, { code: "NOT_FOUND", desc: "写真がない" }],
+  errors: [
+    { code: "UNAUTHORIZED", desc: "ログインしていない" },
+    { code: "NOT_FOUND", desc: "写真がない" },
+  ],
 })
 // 手順の多い流れ(続きの手順図に区切って描かれる)の見本も、カタログでだけ足す。同じ組の行き来と戻りがある12手順
 spec.flows.push({
@@ -120,7 +129,10 @@ spec.endpoints.push({
   component: "api",
   summary: "支払いを1件作る。",
   change: "modified",
-  calls: [{ from: "web", to: "api", label: "支払いを作る" }, { to: "db", label: "記録する" }],
+  calls: [
+    { from: "web", to: "api", label: "支払いを作る" },
+    { to: "db", label: "記録する" },
+  ],
   request: [
     { name: "amount", type: "integer", required: true, desc: "金額(最小の通貨単位)", change: "modified", before: { type: "string" } },
     { name: "payment_method", renamedFrom: "source", type: "string", required: true, desc: "支払い手段の ID", change: "modified" },
@@ -135,7 +147,10 @@ spec.endpoints.push({
   component: "api",
   summary: "公開 API のすべて。上限を超えたら 429 を返す。",
   change: "modified",
-  calls: [{ from: "web", to: "api", label: "呼ぶ" }, { to: "db", label: "上限を読む" }],
+  calls: [
+    { from: "web", to: "api", label: "呼ぶ" },
+    { to: "db", label: "上限を読む" },
+  ],
   response: { status: "200", fields: [{ name: "RateLimit-Remaining", in: "header", type: "integer", required: true, desc: "残りの回数", change: "new" }] },
   errors: [
     { status: "429", code: "rate_limited", desc: "上限を超えた", change: "new", headers: [{ name: "Retry-After", type: "integer", required: true, desc: "再試行まで待つ秒数" }] },
@@ -200,9 +215,29 @@ spec.flows.push({
 })
 const stageUsers = (cols: object[]) => [{ store: "db", name: "users", columns: [{ name: "id", type: "TEXT", key: "PK" }, ...cols] }]
 spec.views = [
-  { id: "V-1", title: "段階1 列を足す", tables: stageUsers([{ name: "name", type: "TEXT" }, { name: "display_name", type: "TEXT", null: true, change: "new", desc: "新しい表示名。まだ空。" }]) },
+  {
+    id: "V-1",
+    title: "段階1 列を足す",
+    tables: stageUsers([
+      { name: "name", type: "TEXT" },
+      { name: "display_name", type: "TEXT", null: true, change: "new", desc: "新しい表示名。まだ空。" },
+    ]),
+  },
   // 2段階目からは前の図を元に(base)、変わる列だけを書く
-  { id: "V-2", title: "段階2 両方に書く", base: "V-1", tables: [{ name: "users", columns: [{ name: "name", desc: "前の版のために書き続ける。" }, { name: "display_name", null: false, desc: "埋め終えたので NOT NULL にする。" }] }] },
+  {
+    id: "V-2",
+    title: "段階2 両方に書く",
+    base: "V-1",
+    tables: [
+      {
+        name: "users",
+        columns: [
+          { name: "name", desc: "前の版のために書き続ける。" },
+          { name: "display_name", null: false, desc: "埋め終えたので NOT NULL にする。" },
+        ],
+      },
+    ],
+  },
   { id: "V-3", title: "段階3 古い列を消す", base: "V-2", tables: [{ name: "users", columns: [{ name: "name", change: "removed" }] }] },
 ]
 // 箱と線の図の箱に添付した図(V-11 から。上の段階の図と ID が重ならないように付けてある)。
@@ -214,7 +249,10 @@ const keep = new Set(borrowed.map((v: { id: string }) => v.id))
 spec.models = JSON.parse(JSON.stringify(spec.models), (k, v) => (k === "attach" && !keep.has(v) ? undefined : v))
 spec.views.push(...borrowed)
 // 設計どおりの照合に根拠(note)を書いた見本も、カタログでだけ足す
-Object.assign(spec.review.items.find((r: { target: string }) => r.target === "US-1"), { note: "写真を10枚続けて送り、10枚とも一覧に出ることを確かめた。" })
+Object.assign(
+  spec.review.items.find((r: { target: string }) => r.target === "US-1"),
+  { note: "写真を10枚続けて送り、10枚とも一覧に出ることを確かめた。" },
+)
 // 構成図の「降りる」(parent)の見本: THUMBS の中身(変換を待つ行列と変換のワーカー)を子にする。全体の図では THUMBS の箱に畳まれ、
 // 箱の降りる印から中身の図(```devview thumbs)へ移る。親そのものへの線は中身の図に描けないので、API からの投入は子の行列へ向ける
 spec.components.push(
@@ -237,9 +275,9 @@ for (const x of docImages(parseDoc(parts))) {
   mkdirSync(dirname(join(dirname(file), x.path)), { recursive: true })
   copyFileSync(join(root, "catalog", x.path), join(dirname(file), x.path))
 }
-execFileSync("node", [join(root, "packages/cli/bin/devview.js"), "check", file], { stdio: "inherit" })
+execFileSync("bun", [join(root, "packages/cli/bin/devview.js"), "check", file], { stdio: "inherit" })
 // --flat は選んで見るの項目を全部並べる(smoke が全部の見本の描かれ方を確かめる書き出し)
 writeFileSync(file.replace(/\.json$/, ".md"), process.argv.includes("--flat") ? flattenSelects(catalogDoc(parts)) : catalogDoc(parts))
 // インフラ構成図の見本(Google Cloud・Cloudflare・AWS を混ぜた構成)も一緒に入れ、上のメニューで切り替えて見せる
 // (構成図は1つのデータのコンポーネントをすべて描くので、写真のアップロードの図に混ぜると両方とも読みにくい)
-execFileSync("node", [join(root, "packages/cli/bin/devview.js"), "publish", file, join(root, "examples/infra-multicloud.json"), "-o", out], { stdio: "inherit" })
+execFileSync("bun", [join(root, "packages/cli/bin/devview.js"), "publish", file, join(root, "examples/infra-multicloud.json"), "-o", out], { stdio: "inherit" })

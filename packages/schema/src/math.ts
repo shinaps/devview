@@ -16,7 +16,12 @@ export function renderMath(tex: string, display: boolean): { html: string; error
   try {
     return { html: temml.renderToString(tex, { displayMode: display, throwOnError: true, annotate: true }) }
   } catch (e) {
-    return { html: "", error: String((e as Error).message ?? e).replace(/\s+/g, " ").trim() }
+    return {
+      html: "",
+      error: String((e as Error).message ?? e)
+        .replace(/\s+/g, " ")
+        .trim(),
+    }
   }
 }
 

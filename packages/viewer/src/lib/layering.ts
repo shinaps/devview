@@ -9,11 +9,7 @@
  *   ほかは接続を書いた順(先に書いた線ほど呼ぶ向き)。既にある線と逆向きの接続も、後に書いた方がこれに当たる
  * 輪のない線は逆にしない(ELK に任せた場合と層は変わらない)
  */
-export function backEdges(
-  conns: { from: string; to: string }[],
-  steps: { from: string; to: string; type?: string }[] = [],
-  edges: (number | undefined)[] = [],
-): Set<number> {
+export function backEdges(conns: { from: string; to: string }[], steps: { from: string; to: string; type?: string }[] = [], edges: (number | undefined)[] = []): Set<number> {
   const back = new Set<number>()
   // 線ごとに、載っている手順の最初の番号と、載っている手順が戻りだけか
   const first = new Map<number, number>()
@@ -34,7 +30,12 @@ export function backEdges(
   })
   for (const list of out.values()) list.sort((a, b) => prio(a) - prio(b))
   // たどり始めるコンポーネントの順: 手順に出てくる順、次に線を書いた順(呼ぶ向きの先頭が先に来る)
-  const starts = [...new Set([...steps.filter((s) => s.from !== s.to).flatMap((s) => [s.from, s.to]), ...[...conns.keys()].sort((a, b) => prio(a) - prio(b)).flatMap((i) => [conns[i].from, conns[i].to])])]
+  const starts = [
+    ...new Set([
+      ...steps.filter((s) => s.from !== s.to).flatMap((s) => [s.from, s.to]),
+      ...[...conns.keys()].sort((a, b) => prio(a) - prio(b)).flatMap((i) => [conns[i].from, conns[i].to]),
+    ]),
+  ]
   const state = new Map<string, "open" | "done">()
   const visit = (n: string) => {
     state.set(n, "open")
@@ -82,7 +83,7 @@ export function layerPlan(spec: Plan, carried: Set<number> = new Set()): { back:
   const callers = roots.filter((id) => conns.some((k) => k.from === id && !k.async))
   const entries = callers.length ? callers : roots
   const depth = new Map<string, number>(entries.map((id) => [id, 0]))
-  for (let queue = [...entries]; queue.length; ) {
+  for (let queue = [...entries]; queue.length;) {
     const next: string[] = []
     for (const id of queue)
       for (const k of conns)
@@ -150,7 +151,10 @@ export function flowOrder(spec: Plan, back: Set<number>, side: Set<number>, seen
   const order: string[] = []
   const visit = (n: string) => {
     state.set(n, "open")
-    out.set(n, out.get(n)!.filter((m) => state.get(m) !== "open"))
+    out.set(
+      n,
+      out.get(n)!.filter((m) => state.get(m) !== "open"),
+    )
     for (const m of out.get(n)!) if (!state.has(m)) visit(m)
     state.set(n, "done")
     order.push(n)

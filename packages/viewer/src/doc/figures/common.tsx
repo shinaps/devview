@@ -83,7 +83,14 @@ export const linesWidth = (lines: string[], size: number, weight = 400) => Math.
 export const LINE = rem(1.25)
 
 /** SVG の中の複数行のラベル。y は1行目の真ん中 */
-export function Lines({ lines, x, y, anchor = "start", className, ...rest }: { lines: string[]; x: number; y: number; anchor?: "start" | "middle" | "end"; className?: string } & Record<`data-${string}`, string | number | boolean | undefined>) {
+export function Lines({
+  lines,
+  x,
+  y,
+  anchor = "start",
+  className,
+  ...rest
+}: { lines: string[]; x: number; y: number; anchor?: "start" | "middle" | "end"; className?: string } & Record<`data-${string}`, string | number | boolean | undefined>) {
   return (
     <text x={x} y={y} textAnchor={anchor} dominantBaseline="central" className={className} {...rest}>
       {lines.map((l, i) => (
@@ -126,7 +133,12 @@ export function Tip({ tip, width }: { tip: { x: number; y: number; body: ReactNo
   const left = tip.x + gap + size.w <= width ? tip.x + gap : Math.max(0, tip.x - gap - size.w)
   const top = tip.y - gap - size.h >= 0 ? tip.y - gap - size.h : tip.y + gap
   return (
-    <div ref={ref} role="tooltip" className="pointer-events-none absolute z-10 rounded-md bg-tip px-2.5 py-1.5 text-xs whitespace-nowrap text-tip-ink tabular-nums" style={{ left, top }}>
+    <div
+      ref={ref}
+      role="tooltip"
+      className="pointer-events-none absolute z-10 rounded-md bg-tip px-2.5 py-1.5 text-xs whitespace-nowrap text-tip-ink tabular-nums"
+      style={{ left, top }}
+    >
       {tip.body}
     </div>
   )
@@ -182,7 +194,15 @@ export function ValueTable({ caption, head, rows }: { caption: string; head: str
       <tbody>
         {rows.map((r, i) => (
           <tr key={i}>
-            {r.map((c, j) => (j ? <td key={j}>{c}</td> : <th key={j} scope="row">{c}</th>))}
+            {r.map((c, j) =>
+              j ? (
+                <td key={j}>{c}</td>
+              ) : (
+                <th key={j} scope="row">
+                  {c}
+                </th>
+              ),
+            )}
           </tr>
         ))}
       </tbody>

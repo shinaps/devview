@@ -49,7 +49,11 @@ export const Kind = z.enum([
  * 以前の種類の名前(Cloudflare のサービス名だった)。どのクラウドでも同じ書き方にするため一般の名前に改めた。
  * 前の名前で書いたデータもそのまま通るよう、読むときに今の名前へ置き換える
  */
-const KIND_ALIAS = new Map<unknown, z.infer<typeof Kind>>([["r2", "storage"], ["d1", "db"], ["kv", "cache"]])
+const KIND_ALIAS = new Map<unknown, z.infer<typeof Kind>>([
+  ["r2", "storage"],
+  ["d1", "db"],
+  ["kv", "cache"],
+])
 const KindIn = z.preprocess((v) => KIND_ALIAS.get(v) ?? v, Kind)
 
 /** コンポーネントの種類ごとの役割。スキルの早見表に出す(アイコンと色はビューアが種類から決める) */
@@ -257,7 +261,12 @@ const Zone = doc(
     name: Text,
     in: doc(Id.optional(), "外側のゾーンの id。入れ子にする(例: クラウド > リージョン > VPC)"),
     provider: doc(z.enum(Object.keys(PROVIDERS) as [Provider, ...Provider[]]).optional(), "そのクラウドのアカウントやプロジェクトなら、クラウドの名前の札を付ける"),
-    service: doc(Text.optional(), `ゾーンの種類。「クラウド/種類」で書く(${Object.keys(ZONE_SERVICES).map((k) => `\`${k}\``).join("・")})。公式アイコンを取得していれば見出しに出す`),
+    service: doc(
+      Text.optional(),
+      `ゾーンの種類。「クラウド/種類」で書く(${Object.keys(ZONE_SERVICES)
+        .map((k) => `\`${k}\``)
+        .join("・")})。公式アイコンを取得していれば見出しに出す`,
+    ),
   }),
   "配置の境界(利用者の端末 / クラウドのアカウントやプロジェクト / リージョン / VPC / 外部 SaaS など)。コンポーネントの `zone` で所属させる",
 )
@@ -301,7 +310,7 @@ export function metricTrend(m: { before?: string | number; after?: string | numb
   const a = quantity(m.before)
   const b = quantity(m.after)
   if (a === null || b === null || a === b) return 0
-  return (b < a) === ((m.better ?? "lower") === "lower") ? 1 : -1
+  return b < a === ((m.better ?? "lower") === "lower") ? 1 : -1
 }
 
 const Qty = z.union([Text, z.number()])
@@ -321,8 +330,14 @@ export const Component = z.object({
   name: Text,
   kind: KindIn,
   tech: Text.default(""),
-  service: doc(Text.optional(), "使っているサービス。クラウドのサービスは「クラウド/サービス」で書き(例: `gcp/cloud-run`・`aws/s3`・`cloudflare/r2`)、図にクラウドの札を付ける。クラウドに属さないものは名前だけ(例: `kafka`・`datadog`)。tech がなければサービス名を出す"),
-  icon: doc(Text.optional(), "アイコンにする画像(SVG / PNG)のパス。データの JSON からの相対パス。クラウドの公式アイコンとアイコン集のロゴは `devview icons` で取得すれば service から出るので書かない。それ以外の画像を使うとき、またはそれらの代わりに使うときに書く"),
+  service: doc(
+    Text.optional(),
+    "使っているサービス。クラウドのサービスは「クラウド/サービス」で書き(例: `gcp/cloud-run`・`aws/s3`・`cloudflare/r2`)、図にクラウドの札を付ける。クラウドに属さないものは名前だけ(例: `kafka`・`datadog`)。tech がなければサービス名を出す",
+  ),
+  icon: doc(
+    Text.optional(),
+    "アイコンにする画像(SVG / PNG)のパス。データの JSON からの相対パス。クラウドの公式アイコンとアイコン集のロゴは `devview icons` で取得すれば service から出るので書かない。それ以外の画像を使うとき、またはそれらの代わりに使うときに書く",
+  ),
   zone: Id.optional(),
   parent: doc(
     Id.optional(),
@@ -339,7 +354,7 @@ export const Component = z.object({
   ),
   metric: doc(
     Metric.optional(),
-    "費用など1つの量の変更前後(例: `{ \"label\": \"月額\", \"before\": \"¥320k\", \"after\": \"¥120k\" }`)。箱に「月額 ¥320k → ¥120k 改善」と小さく出し、良くなったか悪くなったかを後ろの語(改善・悪化)で示す。前後は同じ単位で書く",
+    '費用など1つの量の変更前後(例: `{ "label": "月額", "before": "¥320k", "after": "¥120k" }`)。箱に「月額 ¥320k → ¥120k 改善」と小さく出し、良くなったか悪くなったかを後ろの語(改善・悪化)で示す。前後は同じ単位で書く',
   ),
   hub: doc(
     z.boolean().optional(),
@@ -376,10 +391,16 @@ const Step = z.object({
   type: doc(z.enum(["call", "return", "async"]).optional(), "`call` 既定 / `return` / `async`"),
   must: doc(z.boolean().optional(), "見落とすと困る要点なら true。再生しなくても分かるよう、手順図のその手順のラベルを太字にして注意の色の地を敷く(say は指を置くと出る)"),
   say: doc(Text.optional(), "その手順の説明(1〜2文)。何が起きて、なぜそうするかを語るように書く。再生のときに図と一緒に出す"),
-  when: doc(Text.optional(), "分岐の枝の条件(例: 上限内なら)。続けて書いた when のある手順は、どれか1つだけが起きる1つの分岐になり、図では 5a・5b と同じ番号の枝で描かれる。枝は2つ以上、同じ from から。同じ when をもう一度書いた手順はその枝の続き(5a → 6a)。when のない手順に戻ると、終わっていない枝の合流"),
+  when: doc(
+    Text.optional(),
+    "分岐の枝の条件(例: 上限内なら)。続けて書いた when のある手順は、どれか1つだけが起きる1つの分岐になり、図では 5a・5b と同じ番号の枝で描かれる。枝は2つ以上、同じ from から。同じ when をもう一度書いた手順はその枝の続き(5a → 6a)。when のない手順に戻ると、終わっていない枝の合流",
+  ),
   end: doc(z.boolean().optional(), "その枝の流れがこの手順で終わるなら true(when のある手順の、その枝の最後に付ける)。図のラベルに「終わり」の札が付く"),
   // 「5分たったら」をラベルや when の文に埋めると、何かを待つ・時刻で起動する手順なのか、ほかの手順と見分けられない
-  timer: doc(Text.optional(), "時刻・時間の条件(例: `5分たったら`・`毎日 03:00`・`30秒ごと`)。その時間を待つ・その時刻に起動する手順に書く。図のラベルの番号の後ろに太字で出る(分岐の枝なら when と一緒に書ける)"),
+  timer: doc(
+    Text.optional(),
+    "時刻・時間の条件(例: `5分たったら`・`毎日 03:00`・`30秒ごと`)。その時間を待つ・その時刻に起動する手順に書く。図のラベルの番号の後ろに太字で出る(分岐の枝なら when と一緒に書ける)",
+  ),
   // 分岐(when)は「どれか1つ」、並列は「全部が同時に」。書き方をそろえ、続けて書いた手順をまとまりにする
   parallel: doc(
     z.boolean().optional(),
@@ -498,7 +519,7 @@ export const Field = z.object({
   // 列(Column)の before・renamedFrom と同じ書き方にする。型の変更や改名を、説明文や「削除」と「新規」の2行に分けずに書けるように
   before: doc(
     z.object({ type: Text, required: z.boolean(), in: FieldIn, null: z.boolean() }).partial().optional(),
-    "変更(modified)の項目の、変更前の値。変わった属性だけを書く(例: `{ type: \"string\" }`)。API の表で、前の値を取り消し線で今の値と並べる。名前を変えたときは renamedFrom に書く",
+    '変更(modified)の項目の、変更前の値。変わった属性だけを書く(例: `{ type: "string" }`)。API の表で、前の値を取り消し線で今の値と並べる。名前を変えたときは renamedFrom に書く',
   ),
   renamedFrom: doc(
     Text.optional(),
@@ -531,12 +552,15 @@ export const Endpoint = z.object({
   /** 特定の CDN やクラウドに寄せないよう自由記述にする。空なら未記入 */
   cache: doc(Text.default(""), "どこで・どれだけ・何で破棄するか。しないなら「しない」"),
   /** 処理がたどるコンポーネントの順。API のカードに出す */
-  calls: doc(z.array(Connection.extend({ from: doc(CompId.optional(), "省くとこの API のコンポーネント") })).default([]), "この API の処理がたどるコンポーネントのつながり。呼び出し元からその先のストアまで。新規・変更の API には書く(API のカードに、呼び出し元からストアまでの流れを手順図か1行で出すのに使う。書かないと check が注意する)"),
+  calls: doc(
+    z.array(Connection.extend({ from: doc(CompId.optional(), "省くとこの API のコンポーネント") })).default([]),
+    "この API の処理がたどるコンポーネントのつながり。呼び出し元からその先のストアまで。新規・変更の API には書く(API のカードに、呼び出し元からストアまでの流れを手順図か1行で出すのに使う。書かないと check が注意する)",
+  ),
   change: Change.optional(),
   // 版を上げた API(POST /v1/charges → POST /v2/payments など)を、削除と新規の2枚に分けずに1枚で読めるように
   before: doc(
     z.object({ method: Method, path: Text }).partial().optional(),
-    "変更(modified)の API の、変更前のメソッドとパス。変わった方だけを書く(例: `{ path: \"/v1/charges\" }`)。カードの見出しに、前の方を取り消し線で「POST /v1/charges → POST /v2/payments」と出す",
+    '変更(modified)の API の、変更前のメソッドとパス。変わった方だけを書く(例: `{ path: "/v1/charges" }`)。カードの見出しに、前の方を取り消し線で「POST /v1/charges → POST /v2/payments」と出す',
   ),
   replacedBy: Id.optional(),
   request: z.array(Field).default([]),
@@ -574,12 +598,12 @@ export const Column = z.object({
   // 状態の列(status など)の値を説明文に埋めると、状態遷移図の状態と食い違っても誰も気づけない。値を並べて書かせ、check が図と照らす
   values: doc(
     z.array(Text).optional(),
-    "取りうる値(例: `[\"pending\", \"paid\", \"cancelled\"]`)。テーブルのカードの列に並べて出す。状態遷移図に `column: テーブル名.列名` と書くと、check が図の状態と照らし、カードとER図の列から図へ札で移れる",
+    '取りうる値(例: `["pending", "paid", "cancelled"]`)。テーブルのカードの列に並べて出す。状態遷移図に `column: テーブル名.列名` と書くと、check が図の状態と照らし、カードとER図の列から図へ札で移れる',
   ),
   change: Change.optional(),
   before: doc(
     z.object({ name: Text, type: Text, key: Text, ref: Text, null: z.boolean() }).partial().optional(),
-    "変更(modified)の列の、変更前の値。変わった属性だけを書く(例: `{ type: \"INTEGER\" }`)。ER図で、変わった所を強調する。列の名前を変えたときは renamedFrom に書く",
+    '変更(modified)の列の、変更前の値。変わった属性だけを書く(例: `{ type: "INTEGER" }`)。ER図で、変わった所を強調する。列の名前を変えたときは renamedFrom に書く',
   ),
   renamedFrom: doc(
     Text.optional(),
@@ -600,7 +624,13 @@ const IndexDef = z.object({
   unique: doc(z.boolean().optional(), "一意の索引なら true"),
   desc: Text.default(""),
   change: Change.optional(),
-  before: doc(z.object({ columns: z.array(Text).min(1), unique: z.boolean() }).partial().optional(), "変更(modified)の索引の、変更前の値。変わった属性だけを書く"),
+  before: doc(
+    z
+      .object({ columns: z.array(Text).min(1), unique: z.boolean() })
+      .partial()
+      .optional(),
+    "変更(modified)の索引の、変更前の値。変わった属性だけを書く",
+  ),
 })
 
 export const Table = z.object({
@@ -648,7 +678,7 @@ export const View = z.object({
   ids: doc(z.array(Id).optional(), "見せる要素の ID(文書の devview の囲みに並べるものと同じ)"),
   base: doc(
     Id.optional(),
-    "元にする前の図(`V-n`)。元の図の段階を終えた後のテーブル(削除した列・テーブルを除き、change を外したもの)に、この図の tables を差として重ねる。差には足す列(元にない名前)・変える列(同じ名前か renamedFrom。書いた属性だけ差し替え、before は元との違いから作る)・消す列(`change: \"removed\"`)だけを書く。列の説明(desc)はその段階のものなので引き継がない",
+    '元にする前の図(`V-n`)。元の図の段階を終えた後のテーブル(削除した列・テーブルを除き、change を外したもの)に、この図の tables を差として重ねる。差には足す列(元にない名前)・変える列(同じ名前か renamedFrom。書いた属性だけ差し替え、before は元との違いから作る)・消す列(`change: "removed"`)だけを書く。列の説明(desc)はその段階のものなので引き継がない',
   ),
   tables: doc(z.array(ViewTable).optional(), "その段階のテーブル定義のスナップショット(base を書いたら差だけ)。ER図で描く(change・before で変わった所を強調)"),
   zones: doc(z.array(Zone).optional(), "その段階の構成のスナップショット(インラインの構成図と同じ書き方)"),
@@ -670,7 +700,10 @@ const QuestionOption = z.object({
   title: Text,
   pros: doc(Text.optional(), "長所(1文)"),
   cons: doc(Text.optional(), "短所(1文)"),
-  values: doc(z.record(Text, z.number()).optional(), "比べる数(例: `{ \"月額\": 320000, \"工数\": 5 }`)。名前は未決事項の metrics に書いたもの。数のまま書く(桁区切りと単位は表が付ける)"),
+  values: doc(
+    z.record(Text, z.number()).optional(),
+    '比べる数(例: `{ "月額": 320000, "工数": 5 }`)。名前は未決事項の metrics に書いたもの。数のまま書く(桁区切りと単位は表が付ける)',
+  ),
 })
 /** 案を比べる数の項目。案を横に並べた表の行になる */
 const QuestionMetric = z.object({
@@ -683,10 +716,16 @@ export const Question = z.object({
   target: doc(Id.optional(), "関係する要素の ID か「テーブル名.列名」(事業の判断など、合う要素がなければ書かない)"),
   text: Text,
   options: doc(z.array(QuestionOption), "案(比べてほしい選択肢)。カードに案ごとの長所・短所を並べる").default([]),
-  metrics: doc(z.array(QuestionMetric).default([]), "案を数で比べる項目(月額・工数・遅延など)。案の values と合わせて書くと、カードに行が案・列が項目の表を出す(どの案にも値のない項目は出ない)"),
+  metrics: doc(
+    z.array(QuestionMetric).default([]),
+    "案を数で比べる項目(月額・工数・遅延など)。案の values と合わせて書くと、カードに行が案・列が項目の表を出す(どの案にも値のない項目は出ない)",
+  ),
   recommend: doc(z.number().int().min(1).optional(), "推す案の番号(options の1から)。カードで案を並べた下に「案n を推す。」と出す(推す案を示すのはこの1文だけ)"),
   reason: doc(Text.optional(), "推す理由(1〜2文)。recommend と一緒に書く。カードで「案n を推す。」に続けて出す"),
-  owner: doc(Text.optional(), "決める人か役割(依頼・材料から読み取れる人。依頼者なら `依頼者`、仕様の未定ならその作者。例: `PM`・`山田`。手掛かりがなければ `未定`)。カードの見出しの下に出す"),
+  owner: doc(
+    Text.optional(),
+    "決める人か役割(依頼・材料から読み取れる人。依頼者なら `依頼者`、仕様の未定ならその作者。例: `PM`・`山田`。手掛かりがなければ `未定`)。カードの見出しの下に出す",
+  ),
   due: doc(Text.optional(), "いつまでに決めてほしいか(依頼・材料の言葉のまま。例: `2026-12-20`・`木曜の定例`。なければ `未定`)。カードの見出しの下に出す"),
 })
 
@@ -720,7 +759,11 @@ export const Impact = z.object({
  */
 export const ReviewStatus = z.enum(["ok", "diff", "missing"])
 /** コードの場所。diff は差分の一部(unified 形式の行: 先頭が + - 空白、@@ の見出しも可)で、ビューアがそのまま色付きで出す */
-export const CodeRef = z.object({ path: doc(Text, "リポジトリのルートからの相対パス"), line: z.number().int().positive().optional(), diff: doc(Text.optional(), "unified 形式の、判断に要る部分") })
+export const CodeRef = z.object({
+  path: doc(Text, "リポジトリのルートからの相対パス"),
+  line: z.number().int().positive().optional(),
+  diff: doc(Text.optional(), "unified 形式の、判断に要る部分"),
+})
 export const ReviewItem = z.object({
   target: doc(Id, "要素の ID"),
   status: ReviewStatus,
@@ -756,14 +799,17 @@ const Review = doc(
 
 export const Spec = z.object({
   specVersion: internal(z.string().optional()),
-  feature: doc(z.object({
-    id: Id,
-    title: Text,
-    summary: Text.default(""),
-    updated: doc(Text.default(""), "YYYY-MM-DD"),
-    source: internal(Text.optional()),
-    ticket: doc(z.object({ id: Text, url: Text.optional() }).optional(), "イシュー(url は材料にあるときだけ。仮の URL を作らない)"),
-  }), "文書の題 title と、イシューIDか英小文字のスラッグの id"),
+  feature: doc(
+    z.object({
+      id: Id,
+      title: Text,
+      summary: Text.default(""),
+      updated: doc(Text.default(""), "YYYY-MM-DD"),
+      source: internal(Text.optional()),
+      ticket: doc(z.object({ id: Text, url: Text.optional() }).optional(), "イシュー(url は材料にあるときだけ。仮の URL を作らない)"),
+    }),
+    "文書の題 title と、イシューIDか英小文字のスラッグの id",
+  ),
   zones: z.array(Zone).default([]),
   components: z.array(Component).default([]),
   connections: z.array(Connection).default([]),
@@ -774,7 +820,10 @@ export const Spec = z.object({
   decisions: z.array(Decision).default([]),
   impacts: z.array(Impact).default([]),
   questions: z.array(Question).default([]),
-  assumptions: doc(z.array(Text), "前提(文字列)。文書に `` ```devview assumptions `` を置けばその所に、置かなければ文書の終わりに「前提」として必ず出るので、本文に書き写さない").default([]),
+  assumptions: doc(
+    z.array(Text),
+    "前提(文字列)。文書に `` ```devview assumptions `` を置けばその所に、置かなければ文書の終わりに「前提」として必ず出るので、本文に書き写さない",
+  ).default([]),
   review: Review.optional(),
   // 箱と線の図(diagrams.ts)。どれも1つの図が1つの要素で、文書に ```devview <id> で置く
   models: doc(z.array(ClassModel), "クラス図・ドメインモデル").default([]),
@@ -943,7 +992,11 @@ export function columnRef(c: Pick<Column, "key" | "ref">): string | undefined {
 
 /** 列の印(PK / UQ / IDX / PART / CLUSTER)。参照の書き方は除く */
 export function columnKeys(c: Pick<Column, "key">): string[] {
-  return c.key.replace(/→\s*\S+/, "").toUpperCase().split(/[\s,/]+/).filter((k) => k && k !== "FK")
+  return c.key
+    .replace(/→\s*\S+/, "")
+    .toUpperCase()
+    .split(/[\s,/]+/)
+    .filter((k) => k && k !== "FK")
 }
 /**
  * テーブルの主キーの列名(今の定義。削除する列は除く)。2列以上なら複合主キー。
@@ -1054,7 +1107,9 @@ function viewMentions(b: DocBlock, views: Set<string>): string[] {
  * 文書の中のものは path が「文書 N 行目」
  */
 export function attachments(spec: Spec, blocks = specBlocks(spec)): { group: string; path: string; views: string[]; doc?: boolean }[] {
-  const out: { group: string; path: string; views: string[]; doc?: boolean }[] = ATTACHABLE.flatMap((f) => f(spec, blocks)).filter((x) => x.attach?.length).map((x) => ({ group: x.group, path: x.path, views: x.attach! }))
+  const out: { group: string; path: string; views: string[]; doc?: boolean }[] = ATTACHABLE.flatMap((f) => f(spec, blocks))
+    .filter((x) => x.attach?.length)
+    .map((x) => ({ group: x.group, path: x.path, views: x.attach! }))
   const views = new Set(spec.views.map((v) => v.id))
   for (const b of allBlocks(blocks)) {
     const at = `文書 ${b.line} 行目`
@@ -1104,7 +1159,12 @@ function collectIds(spec: Spec): Set<string> {
 /** 差分の見出し「@@ -10,6 +12,8 @@」の、変更前と変更後の始まりの行と行数(行数を省いた見出しは1行) */
 export type Hunk = { old: number; oldCount: number; new: number; newCount: number }
 export function diffHunks(diff: string): Hunk[] {
-  return [...diff.matchAll(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/gm)].map((m) => ({ old: +m[1], oldCount: m[2] === undefined ? 1 : +m[2], new: +m[3], newCount: m[4] === undefined ? 1 : +m[4] }))
+  return [...diff.matchAll(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/gm)].map((m) => ({
+    old: +m[1],
+    oldCount: m[2] === undefined ? 1 : +m[2],
+    new: +m[3],
+    newCount: m[4] === undefined ? 1 : +m[4],
+  }))
 }
 /**
  * コードの場所の行(line)が、差分の見出しの範囲に入るか。変更後の範囲か、消した行のある変更前の範囲のどちらかに入ればよい。
@@ -1314,7 +1374,16 @@ export type ChartRow = { at: string; values: (number | null)[]; bands?: ([number
  * stacked は「```chart stacked」と書いたとき。系列を下から順に積み上げ、一番上の縁を合計として描く。
  * waterfall は「```chart waterfall」と書いたとき。行の delta は増減の行(waterfallBars を参照)
  */
-export type Chart = { x: string; series: string[]; rows: ChartRow[]; limits: ChartLimit[]; events: { at: string; label: string }[]; ranges: ChartRange[]; stacked?: boolean; waterfall?: boolean }
+export type Chart = {
+  x: string
+  series: string[]
+  rows: ChartRow[]
+  limits: ChartLimit[]
+  events: { at: string; label: string }[]
+  ranges: ChartRange[]
+  stacked?: boolean
+  waterfall?: boolean
+}
 /** ```chart の後ろに書ける言葉 */
 export const CHART_WORDS = ["stacked", "waterfall"] as const
 /**
@@ -1373,10 +1442,19 @@ export function statDuplicates(spec: Spec, blocks: DocBlock[]): { line: number; 
     // コードと差分は書き方の見本や設定の値で、読み手に数として見せる部品ではないので照らさない。
     // グラフとトレースは形(推移・棒の長さ)を見せる部品で、決め手の数(前後・目標との差)をカードで大きく見せても二重に読ませない。
     // 評価で、グラフ・トレースにある数を避けて性能・障害の型の指標のカードごと落とした
-    else if (b.type !== "stats" && b.type !== "compare" && b.type !== "select" && b.type !== "code" && b.type !== "diff" && b.type !== "chart" && b.type !== "trace") places.push({ at: `文書 ${b.line} 行目`, hay: statKey(JSON.stringify(b, (k, v) => (k === "line" ? undefined : v))) })
+    else if (b.type !== "stats" && b.type !== "compare" && b.type !== "select" && b.type !== "code" && b.type !== "diff" && b.type !== "chart" && b.type !== "trace")
+      places.push({ at: `文書 ${b.line} 行目`, hay: statKey(JSON.stringify(b, (k, v) => (k === "line" ? undefined : v))) })
   // データは、本文の大きさのカードに出る要素だけを照らす(コンポーネント・ゾーンの desc は吹き出し、手順の say は再生にしか出ず、
   // 前提は試算の元を書く所なので、手引きどおりに書くと重なる)。どの要素に出るかを ID(なければ名前)で示す
-  const shown = { questions: spec.questions, decisions: spec.decisions, impacts: spec.impacts, stories: spec.stories, endpoints: spec.endpoints, tables: spec.data?.tables, review: spec.review ? [spec.review] : [] }
+  const shown = {
+    questions: spec.questions,
+    decisions: spec.decisions,
+    impacts: spec.impacts,
+    stories: spec.stories,
+    endpoints: spec.endpoints,
+    tables: spec.data?.tables,
+    review: spec.review ? [spec.review] : [],
+  }
   for (const [k, v] of Object.entries(shown))
     for (const x of (v ?? []) as { id?: string; name?: string }[]) places.push({ at: `データ(${x.id ?? x.name ?? k})`, hay: statKey(JSON.stringify(x)) })
   const out: { line: number; value: string; at: string }[] = []
@@ -1395,8 +1473,36 @@ export function statDuplicates(spec: Spec, blocks: DocBlock[]): { line: number; 
  * 地の文で読み上げた数を照らす単位。書き方の揺れ(秒と s など)だけをそろえ、ms と秒のような換算はしない
  * (換算すると「200ms の休み」が 0.2 秒の点に当たるような偶然の一致が増える)
  */
-const PROSE_UNITS: Record<string, string> = { "%": "%", "％": "%", ms: "ms", 秒: "s", s: "s", 分: "min", min: "min", 時間: "h", 件: "件", 万件: "万件", 行: "行", 万行: "万行", 円: "円", 千円: "千円", 万円: "万円", 億円: "億円", 人: "人", 人日: "人日", 回: "回", 倍: "倍", GB: "GB", TB: "TB", "件/秒": "件/秒", rps: "件/秒" }
-const PROSE_UNIT_RE = Object.keys(PROSE_UNITS).sort((a, b) => b.length - a.length).map((u) => u.replace(/[/%]/g, "\\$&")).join("|")
+const PROSE_UNITS: Record<string, string> = {
+  "%": "%",
+  "％": "%",
+  ms: "ms",
+  秒: "s",
+  s: "s",
+  分: "min",
+  min: "min",
+  時間: "h",
+  件: "件",
+  万件: "万件",
+  行: "行",
+  万行: "万行",
+  円: "円",
+  千円: "千円",
+  万円: "万円",
+  億円: "億円",
+  人: "人",
+  人日: "人日",
+  回: "回",
+  倍: "倍",
+  GB: "GB",
+  TB: "TB",
+  "件/秒": "件/秒",
+  rps: "件/秒",
+}
+const PROSE_UNIT_RE = Object.keys(PROSE_UNITS)
+  .sort((a, b) => b.length - a.length)
+  .map((u) => u.replace(/[/%]/g, "\\$&"))
+  .join("|")
 /** 部品の単位(系列名の括弧・metrics の unit。「万円/月」は頭の単位で照らす)を照らす単位にする */
 const partUnit = (u: string | undefined) => {
   const t = (u ?? "").trim()
@@ -1415,12 +1521,18 @@ export function proseRepeats(spec: Spec, blocks: DocBlock[]): { line: number; va
     if (u && typeof value === "number") nums.push({ unit: u, value, at })
   }
   for (const b of allBlocks(blocks)) {
-    if (b.type === "chart") b.chart.series.forEach((name, k) => b.chart.rows.forEach((r) => put(r.values[k], SERIES_UNIT.exec(name)?.[1], `${b.chart.waterfall ? "増減グラフ" : b.chart.stacked ? "積み上げグラフ" : "折れ線グラフ"}(${b.line} 行目)`)))
+    if (b.type === "chart")
+      b.chart.series.forEach((name, k) =>
+        b.chart.rows.forEach((r) =>
+          put(r.values[k], SERIES_UNIT.exec(name)?.[1], `${b.chart.waterfall ? "増減グラフ" : b.chart.stacked ? "積み上げグラフ" : "折れ線グラフ"}(${b.line} 行目)`),
+        ),
+      )
     if (b.type === "trace") b.spans.forEach((x) => put(x.ms, "ms", `トレース(${b.line} 行目)`))
     if (b.type === "figure" && b.figure.kind === "sankey") b.figure.links.forEach((x) => put(x.value, (b.figure as { unit: string }).unit, `サンキー(${b.line} 行目)`))
     if (b.type === "figure" && b.figure.kind === "pie") b.figure.slices.forEach((x) => put(x.value, (b.figure as { unit: string }).unit, `円グラフ(${b.line} 行目)`))
   }
-  for (const q of spec.questions) for (const o of q.options) for (const [k, v] of Object.entries(o.values ?? {})) put(v, q.metrics.find((m) => m.name === k)?.unit, `${q.id} の案の数`)
+  for (const q of spec.questions)
+    for (const o of q.options) for (const [k, v] of Object.entries(o.values ?? {})) put(v, q.metrics.find((m) => m.name === k)?.unit, `${q.id} の案の数`)
   if (!nums.length) return []
   const out: { line: number; values: string[]; at: string }[] = []
   const re = new RegExp(`(約\\s*)?(?<![\\d.,/:#vV-])(\\d[\\d,]*(?:\\.\\d+)?)\\s*(${PROSE_UNIT_RE})(?![A-Za-z])`, "g")
@@ -1465,7 +1577,18 @@ const REPEAT_MIN = 20
 const repeatNorm = (s: string) => s.replace(/\[\[|\]\]|[`*_|#>~\s、。・,.:;:;!?！？()（）「」『』[\]{}"'“”=+\-→←/\\]/g, "").toLowerCase()
 /** 部品の中の文字(値)を全部つなげたもの。JSON の名前(キー)は読み手に見えないので外す */
 const leafText = (x: unknown): string =>
-  typeof x === "string" ? x : typeof x === "number" ? String(x) : Array.isArray(x) ? x.map(leafText).join("\n") : x && typeof x === "object" ? Object.entries(x).filter(([k]) => k !== "line" && k !== "row").map(([, v]) => leafText(v)).join("\n") : ""
+  typeof x === "string"
+    ? x
+    : typeof x === "number"
+      ? String(x)
+      : Array.isArray(x)
+        ? x.map(leafText).join("\n")
+        : x && typeof x === "object"
+          ? Object.entries(x)
+              .filter(([k]) => k !== "line" && k !== "row")
+              .map(([, v]) => leafText(v))
+              .join("\n")
+          : ""
 /**
  * 部品の行: 部品が並べる要素(表の行・指標・手順・列・案・出来事など)。浅い所(2段まで)にある2つ以上の要素の配列のうち、字のいちばん多いもの
  * (手順図の参加者より手順、のように中身を持つ方)の要素を行にし、なければ部品全体を1行にする
@@ -1481,9 +1604,23 @@ function leafEntries(x: unknown): string[] {
   return found.sort((a, b) => size(b) - size(a))[0] ?? [leafText(x)]
 }
 /** データの要素(手順図・API・テーブルなど)の行と、どの部品で描かれるかの名前。ID で引く */
-const REPEAT_KINDS: [string, string][] = [["flows", "手順図"], ["endpoints", "API"], ["components", "構成図"], ["zones", "構成図"], ["tables", "テーブル"], ["questions", "未決事項"], ["decisions", "判断"], ["impacts", "影響のカード"], ["stories", "ストーリー"], ["models", "クラス図"], ["views", "段階の図"], ["focus", "レビューの注目点"]]
+const REPEAT_KINDS: [string, string][] = [
+  ["flows", "手順図"],
+  ["endpoints", "API"],
+  ["components", "構成図"],
+  ["zones", "構成図"],
+  ["tables", "テーブル"],
+  ["questions", "未決事項"],
+  ["decisions", "判断"],
+  ["impacts", "影響のカード"],
+  ["stories", "ストーリー"],
+  ["models", "クラス図"],
+  ["views", "段階の図"],
+  ["focus", "レビューの注目点"],
+]
 function repeatElements(spec: Spec, ids: string[]): { name: string; entries: string[] } {
-  const lists = (k: string) => ((k === "tables" ? spec.data?.tables : k === "focus" ? spec.review?.focus : (spec as Record<string, unknown>)[k]) ?? []) as { id?: string; name?: string }[]
+  const lists = (k: string) =>
+    ((k === "tables" ? spec.data?.tables : k === "focus" ? spec.review?.focus : (spec as Record<string, unknown>)[k]) ?? []) as { id?: string; name?: string }[]
   let name = ""
   const entries: string[] = []
   for (const [k, label] of REPEAT_KINDS)
@@ -1496,7 +1633,24 @@ function repeatElements(spec: Spec, ids: string[]): { name: string; entries: str
       }
   return { name: name || "部品", entries }
 }
-const REPEAT_BLOCK: Partial<Record<DocBlock["type"], string>> = { stats: "指標のカード", chart: "グラフ", trace: "トレース", timeline: "タイムライン", gantt: "ガントチャート", journey: "ユーザージャーニー", gitgraph: "ブランチ図", states: "状態遷移図", tree: "ファイルツリー", arch: "構成図", er: "ER図", figure: "図", compare: "前後の比較", select: "選んで見る", replies: "レビューへの対応", "image-notes": "画像" }
+const REPEAT_BLOCK: Partial<Record<DocBlock["type"], string>> = {
+  stats: "指標のカード",
+  chart: "グラフ",
+  trace: "トレース",
+  timeline: "タイムライン",
+  gantt: "ガントチャート",
+  journey: "ユーザージャーニー",
+  gitgraph: "ブランチ図",
+  states: "状態遷移図",
+  tree: "ファイルツリー",
+  arch: "構成図",
+  er: "ER図",
+  figure: "図",
+  compare: "前後の比較",
+  select: "選んで見る",
+  replies: "レビューへの対応",
+  "image-notes": "画像",
+}
 type RepeatUnit = { kind: "prose" | "list" | "part" | "stop"; text: string; line: number; name?: string; entries?: string[] }
 /** 部品と地の文の並び。表とチェックリストは md の中の部品、見出し・注記・画像・コード・差分は隣り合いを切るだけ(照らさない) */
 function repeatUnits(spec: Spec, blocks: DocBlock[]): RepeatUnit[] {
@@ -1505,7 +1659,17 @@ function repeatUnits(spec: Spec, blocks: DocBlock[]): RepeatUnit[] {
     if (b.type === "md") {
       let cur: RepeatUnit | undefined
       b.text.split("\n").forEach((l, k) => {
-        const kind: RepeatUnit["kind"] | "blank" = !l.trim() ? "blank" : TABLE_ROW.test(l) || /^\s*[-*]\s+\[[ xX]\]/.test(l) ? "part" : /^\s*(#|>|!\[)/.test(l) ? "stop" : /^\s*([-*+]|\d+[.)])\s/.test(l) ? "list" : cur?.kind === "list" && /^\s+\S/.test(l) ? "list" : "prose"
+        const kind: RepeatUnit["kind"] | "blank" = !l.trim()
+          ? "blank"
+          : TABLE_ROW.test(l) || /^\s*[-*]\s+\[[ xX]\]/.test(l)
+            ? "part"
+            : /^\s*(#|>|!\[)/.test(l)
+              ? "stop"
+              : /^\s*([-*+]|\d+[.)])\s/.test(l)
+                ? "list"
+                : cur?.kind === "list" && /^\s+\S/.test(l)
+                  ? "list"
+                  : "prose"
         if (kind === "blank") {
           if (cur?.kind === "prose") cur = undefined
           return
@@ -1515,7 +1679,13 @@ function repeatUnits(spec: Spec, blocks: DocBlock[]): RepeatUnit[] {
           // 表の区切りの行(|---|)は行にしない
           if (kind === "part" && !/^\s*\|[\s:|-]+\|\s*$/.test(l)) cur.entries!.push(l)
         } else {
-          cur = { kind, text: l, line: b.line + k, name: kind === "part" ? (TABLE_ROW.test(l) ? "表" : "チェックリスト") : undefined, entries: kind === "part" && !TABLE_ROW.test(l) ? [l] : [] }
+          cur = {
+            kind,
+            text: l,
+            line: b.line + k,
+            name: kind === "part" ? (TABLE_ROW.test(l) ? "表" : "チェックリスト") : undefined,
+            entries: kind === "part" && !TABLE_ROW.test(l) ? [l] : [],
+          }
           out.push(cur)
         }
       })
@@ -1539,7 +1709,7 @@ export function repeatShare(prose: string, entries: string[]): { share: number; 
   if (!p.length || !hay.length) return { share: 0, entries: 0 }
   let covered = 0
   const hit = new Set<number>()
-  for (let i = 0; i < p.length; ) {
+  for (let i = 0; i < p.length;) {
     let n = 0
     while (i + n < p.length && hay.includes(p.slice(i, i + n + 1))) n++
     const run = p.slice(i, i + n)
@@ -1554,7 +1724,11 @@ export function repeatShare(prose: string, entries: string[]): { share: number; 
   return { share: covered / p.length, entries: hit.size }
 }
 /** limit はしきい値の調べ(0 にすると、隣に部品のある段落を全部返す)にだけ渡す */
-export function partRepeats(spec: Spec, blocks: DocBlock[], limit = { share: REPEAT_SHARE, entries: REPEAT_ENTRIES }): { line: number; end: number; what: string; side: "前" | "後"; part: string; share: number; entries: number }[] {
+export function partRepeats(
+  spec: Spec,
+  blocks: DocBlock[],
+  limit = { share: REPEAT_SHARE, entries: REPEAT_ENTRIES },
+): { line: number; end: number; what: string; side: "前" | "後"; part: string; share: number; entries: number }[] {
   const out: { line: number; end: number; what: string; side: "前" | "後"; part: string; share: number; entries: number }[] = []
   // 前後の比較の左右・選んで見るの項目・レビューへの対応の文は、それぞれの中で隣り合いを見る
   const seqs: DocBlock[][] = [blocks]
@@ -1706,7 +1880,10 @@ function parseStats(body: string[]): StatItem[] {
 
 /** グラフ・しきい値の数。桁区切り・全角の − と後ろの ms・s・% を外し、素の数の形(PLAIN_NUMBER)だけを読む */
 const num = (t: string) => {
-  const s = t.replace(/[,_\s]/g, "").replace(/^−/, "-").replace(/(ms|s|%)$/i, "")
+  const s = t
+    .replace(/[,_\s]/g, "")
+    .replace(/^−/, "-")
+    .replace(/(ms|s|%)$/i, "")
   return PLAIN_NUMBER.test(s) ? Number(s) : null
 }
 
@@ -1716,7 +1893,16 @@ const num = (t: string) => {
  * 「@ 開始..終了 | 文」は時間の範囲の網(出来事と同じ @ にしたのは、どちらも時刻に付ける注記で、書き手が範囲か点かを .. の有無だけで選べるように)。読めない行の番号は bad に返す
  */
 function parseChart(body: string[], words: string[] = []): { chart: Chart; bad: number[]; badSide: number[]; wide: number[]; unknown: string[] } {
-  const chart: Chart = { x: "", series: [], rows: [], limits: [], events: [], ranges: [], ...(words.includes("stacked") ? { stacked: true } : {}), ...(words.includes("waterfall") ? { waterfall: true } : {}) }
+  const chart: Chart = {
+    x: "",
+    series: [],
+    rows: [],
+    limits: [],
+    events: [],
+    ranges: [],
+    ...(words.includes("stacked") ? { stacked: true } : {}),
+    ...(words.includes("waterfall") ? { waterfall: true } : {}),
+  }
   const bad: number[] = []
   const badSide: number[] = []
   // 見出しの系列より多いセルのある行。多い分は描かれないので、系列の書き忘れか区切りの誤りとして知らせる
@@ -1725,7 +1911,10 @@ function parseChart(body: string[], words: string[] = []): { chart: Chart; bad: 
   body.forEach((raw, k) => {
     const l = raw.trim()
     if (!l) return
-    const cells = l.replace(/^[=@]\s*/, "").split("|").map((x) => x.trim())
+    const cells = l
+      .replace(/^[=@]\s*/, "")
+      .split("|")
+      .map((x) => x.trim())
     if (l.startsWith("=")) {
       const v = num(cells[0])
       if (v === null) bad.push(k)
@@ -1738,8 +1927,7 @@ function parseChart(body: string[], words: string[] = []): { chart: Chart; bad: 
       const span = /^(.+?)\s*\.\.\s*(.+)$/.exec(cells[0])
       if (span) chart.ranges.push({ from: span[1], to: span[2], label: cells[1] ?? "" })
       else chart.events.push({ at: cells[0], label: cells[1] ?? "" })
-    }
-    else if (!head) {
+    } else if (!head) {
       head = true
       chart.x = cells[0]
       chart.series = cells.slice(1)
@@ -1756,7 +1944,13 @@ function parseChart(body: string[], words: string[] = []): { chart: Chart; bad: 
       const unread = chart.series.some((_, i) => values[i] === null && !/^[-–—―]?$/.test((cells[i + 1] ?? "").trim()))
       if (values.every((v) => v === null) || unread || parts.some((m, i) => m && !bands[i])) bad.push(k)
       else if (cells.length > chart.series.length + 1) wide.push(k)
-      chart.rows.push({ at: cells[0], values, ...(bands.some(Boolean) ? { bands } : {}), ...(chart.waterfall && /^[+\-−]/.test(cells[1] ?? "") ? { delta: true as const } : {}), k })
+      chart.rows.push({
+        at: cells[0],
+        values,
+        ...(bands.some(Boolean) ? { bands } : {}),
+        ...(chart.waterfall && /^[+\-−]/.test(cells[1] ?? "") ? { delta: true as const } : {}),
+        k,
+      })
     }
   })
   // 増減グラフの最初と最後の行は、符号を書いても地から立てる棒(開始と合計)
@@ -1775,7 +1969,7 @@ export function dur(t: string): number | null {
 
 /** 区間の範囲を、書き手が書いた桁に近い単位で(ms のままだと分単位のバッチが 9000000 のように読めない) */
 const spanRange = (s: Span) => {
-  const u = s.start + s.ms >= 600000 ? ["min", 60000] as const : s.start + s.ms >= 10000 ? ["s", 1000] as const : ["ms", 1] as const
+  const u = s.start + s.ms >= 600000 ? (["min", 60000] as const) : s.start + s.ms >= 10000 ? (["s", 1000] as const) : (["ms", 1] as const)
   return `${+(s.start / u[1]).toFixed(1)}〜${+((s.start + s.ms) / u[1]).toFixed(1)}${u[0]}`
 }
 
@@ -1800,7 +1994,10 @@ function parseTrace(body: string[]): { spans: Span[]; bad: number[] } {
   body.forEach((raw, k) => {
     if (!raw.trim()) return
     const depth = Math.floor((raw.length - raw.trimStart().length) / 2)
-    const [name = "", start = "", ms = "", flag = ""] = raw.trim().split("|").map((x) => x.trim())
+    const [name = "", start = "", ms = "", flag = ""] = raw
+      .trim()
+      .split("|")
+      .map((x) => x.trim())
     const s0 = dur(start)
     const d = dur(ms)
     if (s0 === null || d === null) return void bad.push(k)
@@ -1909,7 +2106,13 @@ function parseReplies(body: string[], base: number): ReplyItem[] {
         who: who.replace(/^@/, ""),
         ...(face ? { avatar: face[2].trim() } : {}),
         at,
-        quote: parseDoc(lines.slice(h + 1, q).map((l) => l.replace(/^\s*> ?/, "")).join("\n"), head + 1),
+        quote: parseDoc(
+          lines
+            .slice(h + 1, q)
+            .map((l) => l.replace(/^\s*> ?/, ""))
+            .join("\n"),
+          head + 1,
+        ),
         parts: parseDoc(lines.slice(q).join("\n"), head + (q - h)),
         line: head + 1,
       },
@@ -1934,7 +2137,7 @@ function parseImageNotes(body: string[], base: number): { alt: string; path: str
     if (!l.trim()) return
     const m = IMAGE_NOTE_LINE.exec(l)
     // 字下げした行は、すぐ上の注釈の続き(改行して同じ吹き出しに書く)
-    if (!m && /^\s/.test(l) && notes.length) return void ((notes[notes.length - 1].text = [notes[notes.length - 1].text, l.trim()].filter(Boolean).join("\n")))
+    if (!m && /^\s/.test(l) && notes.length) return void (notes[notes.length - 1].text = [notes[notes.length - 1].text, l.trim()].filter(Boolean).join("\n"))
     if (!m) return bad.push(base + k + 1)
     const [x, y, w, h] = [m[1], m[2], m[3], m[4]].map((v) => (v === undefined ? undefined : Number(v)))
     notes.push({ x: x!, y: y!, ...(w !== undefined && h !== undefined ? { w, h } : {}), ...(m[5] ? { tone: m[5] } : {}), text: m[6], line: base + k + 1 })
@@ -2015,7 +2218,14 @@ export function parseDoc(md: string, base = 0): DocBlock[] {
       const at = compareSplit(body)
       const sides = at < 0 ? [body.join("\n"), ""] : [body.slice(0, at).join("\n"), body.slice(at + 1).join("\n")]
       const closedBy = innerFenceClash(body, fence)
-      out.push({ type: "compare", line, heads: [heads[0] || "", heads[1] || ""], sides, parts: [parseDoc(sides[0], line), parseDoc(sides[1], line + at + 1)], ...(closedBy ? { closedBy } : {}) })
+      out.push({
+        type: "compare",
+        line,
+        heads: [heads[0] || "", heads[1] || ""],
+        sides,
+        parts: [parseDoc(sides[0], line), parseDoc(sides[1], line + at + 1)],
+        ...(closedBy ? { closedBy } : {}),
+      })
     } else if (lang === "select") {
       const closedBy = innerFenceClash(body, fence)
       out.push({ type: "select", line, title: rest.trim(), ...parseSelect(body, line), ...(closedBy ? { closedBy } : {}) })
@@ -2038,7 +2248,13 @@ export function parseDoc(md: string, base = 0): DocBlock[] {
 /** 文書のブロックと、前後の比較の左右・選んで見るの項目・レビューへの対応の中に置いたブロック(中の囲みも、文書に直接置いたものと同じに確かめ、同じに数える) */
 export const allBlocks = (blocks: DocBlock[]): DocBlock[] =>
   blocks.flatMap((b) =>
-    b.type === "compare" ? [b, ...allBlocks(b.parts.flat())] : b.type === "select" ? [b, ...allBlocks(b.items.flatMap((x) => x.parts))] : b.type === "replies" ? [b, ...allBlocks(b.items.flatMap((x) => [...x.quote, ...x.parts]))] : [b],
+    b.type === "compare"
+      ? [b, ...allBlocks(b.parts.flat())]
+      : b.type === "select"
+        ? [b, ...allBlocks(b.items.flatMap((x) => x.parts))]
+        : b.type === "replies"
+          ? [b, ...allBlocks(b.items.flatMap((x) => [...x.quote, ...x.parts]))]
+          : [b],
   )
 /**
  * 書き手の文の部品(allBlocks から、レビューへの対応の > の引用を外したもの)。引用はレビューした人の言葉をそのまま写した所で、
@@ -2046,7 +2262,13 @@ export const allBlocks = (blocks: DocBlock[]): DocBlock[] =>
  */
 const authoredBlocks = (blocks: DocBlock[]): DocBlock[] =>
   blocks.flatMap((b) =>
-    b.type === "compare" ? [b, ...authoredBlocks(b.parts.flat())] : b.type === "select" ? [b, ...authoredBlocks(b.items.flatMap((x) => x.parts))] : b.type === "replies" ? [b, ...authoredBlocks(b.items.flatMap((x) => x.parts))] : [b],
+    b.type === "compare"
+      ? [b, ...authoredBlocks(b.parts.flat())]
+      : b.type === "select"
+        ? [b, ...authoredBlocks(b.items.flatMap((x) => x.parts))]
+        : b.type === "replies"
+          ? [b, ...authoredBlocks(b.items.flatMap((x) => x.parts))]
+          : [b],
   )
 
 /**
@@ -2107,19 +2329,19 @@ export function docImages(blocks: DocBlock[]): { alt: string; path: string; line
           ? [{ alt: b.alt, path: b.path, line: b.line + 1 }]
           : []
         : b.type === "md"
-      ? [
-          ...docLines(b).flatMap((l, k) => {
-            const m = IMAGE_LINE.exec(l)
-            return m ? [{ alt: m[1].trim(), path: m[2].trim(), line: b.line + k }] : []
-          }),
-          ...docTableRows(b).flatMap((r) =>
-            r.cells.flatMap((c) => {
-              const image = cellImage(c)
-              return image ? [{ ...image, line: r.line }] : []
-            }),
-          ),
-        ].sort((x, y) => x.line - y.line)
-      : [],
+          ? [
+              ...docLines(b).flatMap((l, k) => {
+                const m = IMAGE_LINE.exec(l)
+                return m ? [{ alt: m[1].trim(), path: m[2].trim(), line: b.line + k }] : []
+              }),
+              ...docTableRows(b).flatMap((r) =>
+                r.cells.flatMap((c) => {
+                  const image = cellImage(c)
+                  return image ? [{ ...image, line: r.line }] : []
+                }),
+              ),
+            ].sort((x, y) => x.line - y.line)
+          : [],
   )
 }
 
@@ -2148,7 +2370,8 @@ export const tableAligns = (rule: string): TableAlign[] =>
  * 文書のフォルダの外は、秘密のファイルを誤って埋め込まないよう指させない
  */
 export function imageProblem(x: { alt: string; path: string }): string | undefined {
-  if (!x.alt) return `画像 ${x.path || "(パスなし)"} に説明がありません。![画面の何を見せるか](パス) のように、読み上げに使う説明を書いてください(1行の画像ではキャプションにもなります)`
+  if (!x.alt)
+    return `画像 ${x.path || "(パスなし)"} に説明がありません。![画面の何を見せるか](パス) のように、読み上げに使う説明を書いてください(1行の画像ではキャプションにもなります)`
   if (/^[a-z][a-z0-9+.-]*:/i.test(x.path))
     return `画像 ${x.path} は URL です。文書は1枚の HTML で完結させ、外の URL は読みません。画像を文書のフォルダに保存し、文書からの相対パスで貼ってください`
   if (!x.path) return `画像「${x.alt}」のパスがありません。文書からの相対パスを書いてください`
@@ -2222,7 +2445,10 @@ export type DocHeading = { level: number; text: string; id: string; block: numbe
 export function docHeadings(spec: Pick<Spec, "questions" | "assumptions">, blocks: DocBlock[], taken: Iterable<string>, endAllowed = true): DocHeading[] {
   const auto = autoSections(spec, blocks, endAllowed)
   const raw = [
-    ...blocks.flatMap((b, i) => [...(i === auto.questions ? [{ level: 2, text: QUESTIONS_HEAD, block: i }] : []), ...(b.type === "md" ? headingsOf(b.text).map((h) => ({ ...h, block: i })) : [])]),
+    ...blocks.flatMap((b, i) => [
+      ...(i === auto.questions ? [{ level: 2, text: QUESTIONS_HEAD, block: i }] : []),
+      ...(b.type === "md" ? headingsOf(b.text).map((h) => ({ ...h, block: i })) : []),
+    ]),
     ...(auto.end ? [{ level: 2, text: ASSUMPTIONS_HEAD, block: "end" as const }] : []),
   ]
   const used = new Set([...RESERVED_HEAD_IDS, ...taken])
@@ -2285,7 +2511,11 @@ export function pageLink(docId: string, href: string): { page: string; hash?: st
 
 /** 文の中のリンク [文](行き先) の行き先と、その行(文書の行の番号)。画像 ![説明](パス) と、画像を包んだリンクは含めない(画像の規則は imageProblem) */
 export function docLinks(blocks: DocBlock[]): { href: string; line: number }[] {
-  return authoredBlocks(blocks).flatMap((b) => (b.type === "md" ? b.text.split("\n").flatMap((l, k) => [...stripInlineCode(l).matchAll(/(?<!!)\[(?!!)[^\]]+\]\(([^)\s]+)\)/g)].map((m) => ({ href: m[1], line: b.line + k }))) : []))
+  return authoredBlocks(blocks).flatMap((b) =>
+    b.type === "md"
+      ? b.text.split("\n").flatMap((l, k) => [...stripInlineCode(l).matchAll(/(?<!!)\[(?!!)[^\]]+\]\(([^)\s]+)\)/g)].map((m) => ({ href: m[1], line: b.line + k })))
+      : [],
+  )
 }
 
 type Comp = Spec["components"][number]
@@ -2345,7 +2575,7 @@ export function archView(spec: CompSet, ids: string[]): ArchView | undefined {
   }
   const connections = [...groups.values()].map((ks) => {
     if (ks.length === 1) return ks[0]
-    const same = <T,>(f: (k: (typeof ks)[number]) => T) => (ks.every((k) => f(k) === f(ks[0])) ? f(ks[0]) : undefined)
+    const same = <T>(f: (k: (typeof ks)[number]) => T) => (ks.every((k) => f(k) === f(ks[0])) ? f(ks[0]) : undefined)
     const change = same((k) => k.change) ?? (ks.some((k) => k.change) ? ("modified" as const) : undefined)
     return { from: ks[0].from, to: ks[0].to, label: `${ks.length}本`, async: same((k) => k.async), both: ks.some((k) => k.both) || undefined, change }
   })
@@ -2432,7 +2662,8 @@ export function pageOrder(spec: Spec): { order: string[]; unreachable: string[];
 }
 
 /** なくしたブロック図(```block)を書いたときの案内 */
-const NO_BLOCK = "ブロック図はありません。コンポーネントと線は構成図 `architecture` で書いてください(書き方は部品カタログ catalog.md の「構成図」の節。データなしなら ```devview の中に zones・components・connections の JSON をその場で書けます)"
+const NO_BLOCK =
+  "ブロック図はありません。コンポーネントと線は構成図 `architecture` で書いてください(書き方は部品カタログ catalog.md の「構成図」の節。データなしなら ```devview の中に zones・components・connections の JSON をその場で書けます)"
 
 /** 一覧のブロックで並べられる種類と、そこに出る要素 */
 export const LIST_KINDS = {
@@ -2460,7 +2691,13 @@ export function embedGroups(spec: Spec, ids: string[]): EmbedGroup[] {
   const picked = ids.filter((id) => tables.has(id))
   const refTable = (r?: string) => (r ? (tables.has(r) ? r : r.slice(0, r.lastIndexOf("."))) : undefined)
   const linked =
-    picked.length > 1 && picked.some((n) => tables.get(n)!.columns.some((c) => { const to = refTable(columnRef(c) ?? c.before?.ref); return !!to && to !== n && picked.includes(to) }))
+    picked.length > 1 &&
+    picked.some((n) =>
+      tables.get(n)!.columns.some((c) => {
+        const to = refTable(columnRef(c) ?? c.before?.ref)
+        return !!to && to !== n && picked.includes(to)
+      }),
+    )
   const groupOf = (id: string): EmbedGroup["kind"] => (comps.has(id) ? "arch" : tables.has(id) && linked ? "er" : "cards")
   const out: EmbedGroup[] = []
   for (const id of ids) {
@@ -2481,7 +2718,18 @@ function chipRefs(b: DocBlock): { id: string; line: number }[] {
   const chips = (text: string, line: number) => [...stripInlineCode(text).matchAll(/\[\[([^\]]+)\]\]/g)].map((m) => ({ id: m[1].trim(), line }))
   if (b.type === "md") return b.text.split("\n").flatMap((l, k) => chips(l, b.line + k))
   // 前後の比較の中のチップは、左右のブロック(allBlocks)で数える
-  if (!(b.type === "timeline" || b.type === "tree" || b.type === "stats" || b.type === "states" || b.type === "chart" || b.type === "trace" || b.type === "gantt" || b.type === "journey" || b.type === "gitgraph")) return []
+  if (!(
+    b.type === "timeline" ||
+    b.type === "tree" ||
+    b.type === "stats" ||
+    b.type === "states" ||
+    b.type === "chart" ||
+    b.type === "trace" ||
+    b.type === "gantt" ||
+    b.type === "journey" ||
+    b.type === "gitgraph"
+  ))
+    return []
   return chips(JSON.stringify(b), b.line)
 }
 const chipIds = (b: DocBlock) => chipRefs(b).map((x) => x.id)
@@ -2681,7 +2929,8 @@ export function docBodyProse(doc: string, blocks = parseDoc(doc)): number {
  * kind はどちらの図か、label は check の文の頭に付ける図の名前
  */
 export type InlineFigure = { spec: Spec; warnings: Issue[]; kind: "arch" | "flow"; label: string }
-const INLINE_SHAPE = '囲みの中身が JSON のオブジェクトとして読めません(構成図は { "zones": [...], "components": [...], "connections": [...] }、手順図は { "components": [...], "flows": [...] } の形で書いてください)'
+const INLINE_SHAPE =
+  '囲みの中身が JSON のオブジェクトとして読めません(構成図は { "zones": [...], "components": [...], "connections": [...] }、手順図は { "components": [...], "flows": [...] } の形で書いてください)'
 export function parseInlineSpec(text: string, data?: Pick<Spec, "components" | "zones" | "connections">): InlineFigure | { error: string } {
   let raw: unknown
   try {
@@ -2710,7 +2959,11 @@ export function parseInlineSpec(text: string, data?: Pick<Spec, "components" | "
       ;(Array.isArray(ps) ? ps : []).forEach((p, j) => {
         if (typeof p !== "string" || ownIds.has(p)) return
         if (dataIds.has(p)) wanted.add(p)
-        else missing.push({ path: `flows.${i}.participants.${j}`, message: `コンポーネント "${p}" が、この囲みの components にもデータ(<id>.json)の components にもありません。participants には、どちらかに書いたコンポーネントの id を書いてください。${candidates([...ownIds, ...dataIds], p)}` })
+        else
+          missing.push({
+            path: `flows.${i}.participants.${j}`,
+            message: `コンポーネント "${p}" が、この囲みの components にもデータ(<id>.json)の components にもありません。participants には、どちらかに書いたコンポーネントの id を書いてください。${candidates([...ownIds, ...dataIds], p)}`,
+          })
       })
     })
     // データから引くのは名前・種類・ゾーンを描くための箱だけ。親に畳まず(その場の図は降りられない)、つながりは引いた箱どうしのものだけ
@@ -2719,7 +2972,12 @@ export function parseInlineSpec(text: string, data?: Pick<Spec, "components" | "
     const zoneIds = new Set(borrowed.flatMap((c) => zonesOf({ zones: data?.zones ?? [] }, c.zone)))
     const zones = (data?.zones ?? []).filter((z) => zoneIds.has(z.id) && !ownZones.has(z.id))
     const connections = (data?.connections ?? []).filter((k) => wanted.has(k.from) && wanted.has(k.to))
-    merged = { ...merged, components: [...((merged.components as unknown[]) ?? []), ...borrowed], zones: [...(Array.isArray(obj.zones) ? obj.zones : []), ...zones], connections: [...(Array.isArray(obj.connections) ? obj.connections : []), ...connections] }
+    merged = {
+      ...merged,
+      components: [...((merged.components as unknown[]) ?? []), ...borrowed],
+      zones: [...(Array.isArray(obj.zones) ? obj.zones : []), ...zones],
+      connections: [...(Array.isArray(obj.connections) ? obj.connections : []), ...connections],
+    }
   }
   // 手順図はこの囲みに置いたものなので、検証のための文書にも置く(置かないと「文書に出てきません」の注意になる)
   const placedDoc = kind === "flow" ? (flowsRaw as unknown[]).map((f) => `\`\`\`devview ${String((f as { id?: unknown } | null)?.id)}\n\`\`\``).join("\n\n") : "-"
@@ -2734,11 +2992,17 @@ export function parseInlineSpec(text: string, data?: Pick<Spec, "components" | "
     return !m || +m[2] < own[m[1] as keyof typeof own]
   }
   // ストーリーはデータの flows と組で描く部品なので、その場の手順図は結べない(データにある US-1 でも「ありません」と読めないよう、理由を言う)
-  const storyless = (e: Issue) => (/^flows\.\d+\.steps\.\d+\.story$/.test(e.path) ? { ...e, message: "その場の手順図はストーリーに結べません(ストーリーと手順図はデータの組で描くため)。story を消すか、手順図をデータ(<id>.json)の flows に書いてください" } : e)
+  const storyless = (e: Issue) =>
+    /^flows\.\d+\.steps\.\d+\.story$/.test(e.path)
+      ? { ...e, message: "その場の手順図はストーリーに結べません(ストーリーと手順図はデータの組で描くため)。story を消すか、手順図をデータ(<id>.json)の flows に書いてください" }
+      : e
   const errors = [...missing, ...r.errors.filter(mine).map(storyless)]
   if (errors.length || !r.spec) return { error: `${label}の中身: ${errors.map((e) => `${e.path} ${e.message}`).join(" / ")}` }
   // 注意も返す(綴りを誤った項目は黙って捨てられ、図から消えたことに気づけないので)。文書がない・文書に出ないといった、文書の側の注意は外す
-  const flat = nested.map((i) => ({ path: `components.${i}.parent`, message: `その場の${label}では parent を使いません(子も親と並べて描きます)。親の箱に畳んで中身の図へ降りるなら、データ(<id>.json)の components に書いてください` }))
+  const flat = nested.map((i) => ({
+    path: `components.${i}.parent`,
+    message: `その場の${label}では parent を使いません(子も親と並べて描きます)。親の箱に畳んで中身の図へ降りるなら、データ(<id>.json)の components に書いてください`,
+  }))
   return { spec: r.spec, warnings: [...flat, ...r.warnings.filter(mine)], kind, label }
 }
 
@@ -2756,11 +3020,20 @@ export function findColumn(spec: Pick<Spec, "data">, ref: string): Column | unde
 function checkStatesColumn(spec: Spec, ref: string, states: string[], at: string, errors: Issue[], warnings: Issue[]) {
   const col = findColumn(spec, ref)
   if (!col) return void errors.push({ path: at, message: `状態遷移図の column: ${ref} に当たる列がありません。「テーブル名.列名」で、データの tables にある列を書いてください` })
-  if (!col.values?.length) return void warnings.push({ path: at, message: `列 ${ref} に取りうる値(values)がないので、図の状態と照らせません。列に values: [${states.map((s) => JSON.stringify(s)).join(", ")}] のように書いてください` })
+  if (!col.values?.length)
+    return void warnings.push({
+      path: at,
+      message: `列 ${ref} に取りうる値(values)がないので、図の状態と照らせません。列に values: [${states.map((s) => JSON.stringify(s)).join(", ")}] のように書いてください`,
+    })
   const missing = col.values.filter((v) => !states.includes(v))
   const extra = states.filter((s) => !col.values!.includes(s))
-  if (missing.length) warnings.push({ path: at, message: `列 ${ref} の値 ${missing.join(" / ")} が状態遷移図にありません。図に状態を足すか、使わない値なら列の values から消してください` })
-  if (extra.length) warnings.push({ path: at, message: `状態遷移図の状態 ${extra.join(" / ")} が列 ${ref} の values にありません(列の値は ${col.values.join(" / ")})。綴りを揃えるか、列の values に足してください` })
+  if (missing.length)
+    warnings.push({ path: at, message: `列 ${ref} の値 ${missing.join(" / ")} が状態遷移図にありません。図に状態を足すか、使わない値なら列の values から消してください` })
+  if (extra.length)
+    warnings.push({
+      path: at,
+      message: `状態遷移図の状態 ${extra.join(" / ")} が列 ${ref} の values にありません(列の値は ${col.values.join(" / ")})。綴りを揃えるか、列の values に足してください`,
+    })
 }
 
 /** 要素の種類の呼び名。ID の重なりを知らせるとき、どこで重なったかを読める言葉で出す */
@@ -2788,12 +3061,18 @@ const KIND_NAME: Record<ElementKind, string> = {
 const REMOVED_PARTS: Record<string, [name: string, instead: string]> = {
   activities: ["アクティビティ図(泳ぎ線)", "手順図 `flow`(部品カタログ catalog.md の「手順図」の節。分岐(when)・並列(parallel)はその節の書けること。データの flows)"],
   usecases: ["ユースケース図", "ストーリー `story` と手順図 `flow`(部品カタログ catalog.md の「ストーリー」「手順図」の節。データの stories と flows)"],
-  requirements: ["要件図", "判断 `decision` と未決事項 `question`(部品カタログ catalog.md の「判断」「未決事項」の節。データの decisions と questions)か、チェックリスト `checklist`(「チェックリスト」の節)"],
+  requirements: [
+    "要件図",
+    "判断 `decision` と未決事項 `question`(部品カタログ catalog.md の「判断」「未決事項」の節。データの decisions と questions)か、チェックリスト `checklist`(「チェックリスト」の節)",
+  ],
   "kind: object": ["オブジェクト図", "クラス図 `class`(部品カタログ catalog.md の「クラス図」の節。箱の kind は class・entity・value など)"],
   "```wbs": ["WBS", "ガントチャート `gantt`(部品カタログ catalog.md の「ガントチャート」の節)か、チェックリスト `checklist`(「チェックリスト」の節)"],
   "```kanban": ["かんばん", "表 `md-table` の対策表(部品カタログ catalog.md の「表」の節。状態のセルは 済み・作業中・未着手 のピルになる)"],
   "```treemap": ["ツリーマップ", "円グラフ `pie`(部品カタログ catalog.md の「円グラフ」の節)か、サンキー `sankey`(「サンキー」の節)"],
-  "```mindmap": ["マインドマップ", "伝えたい構造に合う部品(構成図 `architecture`・ファイルツリー `tree`・表 `md-table`。部品カタログ catalog.md の「構成図」「ファイルツリー」「表」の節)や、箇条書き"],
+  "```mindmap": [
+    "マインドマップ",
+    "伝えたい構造に合う部品(構成図 `architecture`・ファイルツリー `tree`・表 `md-table`。部品カタログ catalog.md の「構成図」「ファイルツリー」「表」の節)や、箇条書き",
+  ],
   "```timing": ["タイミング図", "タイムライン `timeline`(部品カタログ catalog.md の「タイムライン」の節)か、ガントチャート `gantt`(「ガントチャート」の節)"],
   "```packet": ["パケット図", "Markdown の表 `md-table`(部品カタログ catalog.md の「表」の節。ビットの範囲と項目を1行ずつ)"],
   "```radar": ["レーダー", "表 `md-table`(部品カタログ catalog.md の「表」の節。案を列、観点を行に)"],
@@ -2803,7 +3082,8 @@ const REMOVED_PARTS: Record<string, [name: string, instead: string]> = {
  * (判断は2つの量の外の事情(置き換え先・順番の依存・待機期間)でも決まり、象限の名前と食い違う点がいちばん目立つ所に出る。10点を超えるとラベルが重なる)。
  * ほかのなくした部品と違い、以前の文書が check を通るよう誤りにせず注意にとどめ、ビューアは図の代わりにこの文を出す
  */
-export const QUADRANT_GONE = "象限図はなくなりました。項目を行に、2つの量を数の列に、判断(消す・残すなど)と理由を列にして、判断ごとにまとめて並べた振り分け表(表 `md-table`。部品カタログ catalog.md の「表」の節)にしてください"
+export const QUADRANT_GONE =
+  "象限図はなくなりました。項目を行に、2つの量を数の列に、判断(消す・残すなど)と理由を列にして、判断ごとにまとめて並べた振り分け表(表 `md-table`。部品カタログ catalog.md の「表」の節)にしてください"
 /** なくした部品の書き方なら、代わりを案内する文。違えば undefined */
 export function removedPart(key: string): string | undefined {
   const r = hasKey(REMOVED_PARTS, key) ? REMOVED_PARTS[key] : undefined
@@ -2839,7 +3119,10 @@ function candidates(names: Iterable<string>, wanted: string, max = 5): string {
     return l.startsWith(w) || w.startsWith(l) ? 0 : l.includes(w) || w.includes(l) ? 1 : 2
   }
   const sorted = xs.map((x, i) => ({ x, n: near(x), i })).sort((a, b) => a.n - b.n || a.i - b.i)
-  return `書けるのは ${sorted.slice(0, max).map((c) => `"${c.x}"`).join(" / ")}${xs.length > max ? ` ほか ${xs.length - max} 件` : ""}`
+  return `書けるのは ${sorted
+    .slice(0, max)
+    .map((c) => `"${c.x}"`)
+    .join(" / ")}${xs.length > max ? ` ほか ${xs.length - max} 件` : ""}`
 }
 
 /** スキーマ検証と参照チェックをまとめて行う。 */
@@ -2873,9 +3156,12 @@ export function validate(raw: unknown): Validation {
   const linkable = new Set([...spec.flows.map((f) => f.id), ...spec.endpoints.map((e) => e.id), ...comps])
   const need = (ok: boolean, path: string, message: string) => ok || errors.push({ path, message })
   /** コンポーネントの参照切れの文。field はどの欄か、pool は書けるコンポーネントの id(候補を添える) */
-  const noComp = (id: string, field: string, pool: Iterable<string> = comps) => `コンポーネント "${id}" がありません。${field} には components の id を書いてください。${candidates(pool, id)}`
-  const noZone = (id: string, pool: Iterable<string> = zones) => `zone "${id}" がありません。zone には zones の id を書くか、ゾーンに入れないなら zone を消してください。${candidates(pool, id)}`
-  const noStore = (id: string, pool: Iterable<string> = comps) => `ストア "${id}" がコンポーネントにありません。store には、それを置く DB・ストレージのコンポーネント(components の id)を書いてください。${candidates(pool, id)}`
+  const noComp = (id: string, field: string, pool: Iterable<string> = comps) =>
+    `コンポーネント "${id}" がありません。${field} には components の id を書いてください。${candidates(pool, id)}`
+  const noZone = (id: string, pool: Iterable<string> = zones) =>
+    `zone "${id}" がありません。zone には zones の id を書くか、ゾーンに入れないなら zone を消してください。${candidates(pool, id)}`
+  const noStore = (id: string, pool: Iterable<string> = comps) =>
+    `ストア "${id}" がコンポーネントにありません。store には、それを置く DB・ストレージのコンポーネント(components の id)を書いてください。${candidates(pool, id)}`
 
   // 文書全体の ID は1つの名前空間(文の中の [[id]] や ```devview id がどれを指すか決まるように)。図の中だけの名前(クラス・レーン・手順の id)は数えない
   const seen = new Map<string, string>()
@@ -2937,21 +3223,25 @@ export function validate(raw: unknown): Validation {
       if (!byId.has(c.parent)) return void out.push({ path, message: noComp(c.parent, "parent", byId.keys()) })
       const chain = componentAncestors(byId, c.id)
       const top = byId.get(chain.at(-1)!)?.parent
-      if (top && (top === c.id || chain.includes(top))) out.push({ path, message: `${c.id} の親が輪になっています(${[c.id, ...chain, top].join(" → ")})。いちばん外のコンポーネントの parent を消してください` })
+      if (top && (top === c.id || chain.includes(top)))
+        out.push({ path, message: `${c.id} の親が輪になっています(${[c.id, ...chain, top].join(" → ")})。いちばん外のコンポーネントの parent を消してください` })
     })
   }
   parentIssues(spec.components, "components", errors)
   spec.zones.forEach((z, i) => {
-    if (z.service && !hasKey(ZONE_SERVICES, z.service)) warnings.push({ path: `zones.${i}.service`, message: `ゾーンの種類 "${z.service}" を知りません。書けるのは ${Object.keys(ZONE_SERVICES).join(" / ")}` })
+    if (z.service && !hasKey(ZONE_SERVICES, z.service))
+      warnings.push({ path: `zones.${i}.service`, message: `ゾーンの種類 "${z.service}" を知りません。書けるのは ${Object.keys(ZONE_SERVICES).join(" / ")}` })
   })
   // ゾーンの入れ子: 外側があり、輪になっていない。たどり方はビューアと同じ zonesOf(輪の所で止まる)で、止まった所の外側がもうたどった中にあれば輪
   const zoneById = new Map(spec.zones.map((x) => [x.id, x]))
   spec.zones.forEach((z, i) => {
     if (!z.in) return
-    if (!zones.has(z.in)) return void errors.push({ path: `zones.${i}.in`, message: `外側のゾーン "${z.in}" がありません。in には zones にある id を書いてください。${candidates(zones, z.in)}` })
+    if (!zones.has(z.in))
+      return void errors.push({ path: `zones.${i}.in`, message: `外側のゾーン "${z.in}" がありません。in には zones にある id を書いてください。${candidates(zones, z.in)}` })
     const chain = zonesOf(spec, z.id)
     const outer = zoneById.get(chain.at(-1)!)?.in
-    if (outer && chain.includes(outer)) errors.push({ path: `zones.${i}.in`, message: `ゾーン "${z.id}" の入れ子が輪になっています(${[...chain, outer].join(" → ")})。いちばん外のゾーンの in を消してください` })
+    if (outer && chain.includes(outer))
+      errors.push({ path: `zones.${i}.in`, message: `ゾーン "${z.id}" の入れ子が輪になっています(${[...chain, outer].join(" → ")})。いちばん外のゾーンの in を消してください` })
   })
   spec.connections.forEach((k, i) => {
     need(comps.has(k.from), `connections.${i}.from`, noComp(k.from, "from"))
@@ -2960,16 +3250,34 @@ export function validate(raw: unknown): Validation {
   // ストーリーの refs は、ストーリーと一緒に描く手順図と、たどる API・コンポーネントをつなぐもの。テーブルはストーリーの部品に描かれないので、文の [[テーブル名]] で指す
   spec.stories.forEach((s, i) =>
     s.refs.forEach((r, j) =>
-      need(linkable.has(r), `stories.${i}.refs.${j}`, all.has(r) || r.includes(".") ? `refs に書けるのは手順図・API・コンポーネントの ID です("${r}")。テーブルや列は why・acceptance の文に [[${r}]] で書いてください` : `参照 "${r}" がありません。refs には手順図・API・コンポーネントの ID を書いてください。${candidates(linkable, r)}`),
+      need(
+        linkable.has(r),
+        `stories.${i}.refs.${j}`,
+        all.has(r) || r.includes(".")
+          ? `refs に書けるのは手順図・API・コンポーネントの ID です("${r}")。テーブルや列は why・acceptance の文に [[${r}]] で書いてください`
+          : `参照 "${r}" がありません。refs には手順図・API・コンポーネントの ID を書いてください。${candidates(linkable, r)}`,
+      ),
     ),
   )
   spec.flows.forEach((f, i) => {
     const ps = new Set(f.participants)
     f.participants.forEach((p, j) => need(comps.has(p), `flows.${i}.participants.${j}`, noComp(p, "participants")))
     f.steps.forEach((s, j) => {
-      for (const [end, id] of [["from", s.from], ["to", s.to]] as const)
-        need(ps.has(id), `flows.${i}.steps.${j}.${end}`, `"${id}" が participants にありません。${end} には ${f.id} の participants のコンポーネントを書くか、participants に "${id}" を足してください。${candidates(ps, id)}`)
-      if (s.story) need(storyIds.has(s.story), `flows.${i}.steps.${j}.story`, `ストーリー "${s.story}" がありません。story には stories の id を書くか、ストーリーに結ばないなら story を消してください。${candidates(storyIds, s.story)}`)
+      for (const [end, id] of [
+        ["from", s.from],
+        ["to", s.to],
+      ] as const)
+        need(
+          ps.has(id),
+          `flows.${i}.steps.${j}.${end}`,
+          `"${id}" が participants にありません。${end} には ${f.id} の participants のコンポーネントを書くか、participants に "${id}" を足してください。${candidates(ps, id)}`,
+        )
+      if (s.story)
+        need(
+          storyIds.has(s.story),
+          `flows.${i}.steps.${j}.story`,
+          `ストーリー "${s.story}" がありません。story には stories の id を書くか、ストーリーに結ばないなら story を消してください。${candidates(storyIds, s.story)}`,
+        )
     })
     // 分岐は2つ以上の枝を、同じコンポーネントから出す(枝が1つでは「どちらか一方」にならず、違うコンポーネントから出る枝は同じ分かれ目に読めない)。
     // 同じコンポーネントから出すのは枝の頭(when ごとの最初の手順)だけ。枝の続きはその枝の中で進む
@@ -2987,7 +3295,8 @@ export function validate(raw: unknown): Validation {
         if (f.steps[k].end) ended.add(w)
       }
       const keys = new Set(f.steps.slice(a, b).map((s) => s.when))
-      if (b < f.steps.length && [...keys].every((w) => ended.has(w!))) need(false, `flows.${i}.steps.${b}`, `分岐の枝がすべて end で終わったあとに手順があります(どれかの枝の続きなら when を付け、合流するなら end を外してください)`)
+      if (b < f.steps.length && [...keys].every((w) => ended.has(w!)))
+        need(false, `flows.${i}.steps.${b}`, `分岐の枝がすべて end で終わったあとに手順があります(どれかの枝の続きなら when を付け、合流するなら end を外してください)`)
     }
     f.steps.forEach((s, j) => s.end && need(!!s.when, `flows.${i}.steps.${j}.end`, `end は分岐の枝(when のある手順)の最後に付けます`))
     // 並列は2つ以上の手順を同時に走らせる。分岐の枝の中には書けない(「どれか1つ」の中の「全部が同時に」は、番号と光り方で表せない)
@@ -2995,22 +3304,39 @@ export function validate(raw: unknown): Validation {
     f.steps.forEach((s, j) => {
       if (!s.parallel) return
       need(!s.when, `flows.${i}.steps.${j}.parallel`, `parallel は分岐の枝(when のある手順)には付けられません`)
-      if (!s.when) need(runs.some(([a, b]) => j >= a && j < b), `flows.${i}.steps.${j}.parallel`, `並列(parallel)の手順が1つだけです。同時に走る手順を、parallel を付けて続けて2つ以上書いてください`)
+      if (!s.when)
+        need(
+          runs.some(([a, b]) => j >= a && j < b),
+          `flows.${i}.steps.${j}.parallel`,
+          `並列(parallel)の手順が1つだけです。同時に走る手順を、parallel を付けて続けて2つ以上書いてください`,
+        )
     })
   })
   spec.endpoints.forEach((e, i) => {
     need(comps.has(e.component), `endpoints.${i}.component`, noComp(e.component, "component"))
     e.consumers.forEach((c, j) => need(comps.has(c), `endpoints.${i}.consumers.${j}`, noComp(c, "consumers")))
     if (e.method === "event") {
-      if (!e.consumers.length) warnings.push({ path: `endpoints.${i}.consumers`, message: `${e.id} はイベントですが、受けるコンポーネント(consumers)がありません。カードに誰が受けるかが出ません` })
-      if (e.request.length || e.response) warnings.push({ path: `endpoints.${i}`, message: `${e.id} はイベントです。ペイロードは request・response ではなく fields に書いてください` })
+      if (!e.consumers.length)
+        warnings.push({ path: `endpoints.${i}.consumers`, message: `${e.id} はイベントですが、受けるコンポーネント(consumers)がありません。カードに誰が受けるかが出ません` })
+      if (e.request.length || e.response)
+        warnings.push({ path: `endpoints.${i}`, message: `${e.id} はイベントです。ペイロードは request・response ではなく fields に書いてください` })
     } else {
-      need(!!e.response, `endpoints.${i}.response`, `${e.id} に返すもの(response)がありません。本文がなければ \`{ "status": "204" }\` のように書きます(イベントなら method を event に)`)
+      need(
+        !!e.response,
+        `endpoints.${i}.response`,
+        `${e.id} に返すもの(response)がありません。本文がなければ \`{ "status": "204" }\` のように書きます(イベントなら method を event に)`,
+      )
       if (e.consumers.length || e.key || e.fields.length)
         warnings.push({ path: `endpoints.${i}`, message: `${e.id} の consumers・key・fields はイベント(method: event)だけで使います。表に出ません` })
       // イベントを subscription で書くと、ペイロードが「返す」に入り、発行する側が購読しているように読める
-      if (e.method === "subscription" && (e.response?.status === "event" || e.calls.some((k) => ["queue", "stream"].includes(spec.components.find((c) => c.id === k.to)?.kind ?? ""))))
-        warnings.push({ path: `endpoints.${i}.method`, message: `${e.id} はイベントの発行に見えます。method を event にし、受けるコンポーネントを consumers、ペイロードを fields に書くと、カードが「発行 → トピック → 受ける」で読めます(subscription は購読する API の書き方です)` })
+      if (
+        e.method === "subscription" &&
+        (e.response?.status === "event" || e.calls.some((k) => ["queue", "stream"].includes(spec.components.find((c) => c.id === k.to)?.kind ?? "")))
+      )
+        warnings.push({
+          path: `endpoints.${i}.method`,
+          message: `${e.id} はイベントの発行に見えます。method を event にし、受けるコンポーネントを consumers、ペイロードを fields に書くと、カードが「発行 → トピック → 受ける」で読めます(subscription は購読する API の書き方です)`,
+        })
     }
     e.calls.forEach((k, j) => {
       if (k.from) need(comps.has(k.from), `endpoints.${i}.calls.${j}.from`, noComp(k.from, "calls の from"))
@@ -3018,7 +3344,10 @@ export function validate(raw: unknown): Validation {
     })
     // 新規・変更した API は、どのコンポーネントをたどるかがわからないと設計を判断できない
     if ((e.change === "new" || e.change === "modified") && !e.calls.length && e.method !== "event")
-      warnings.push({ path: `endpoints.${i}.calls`, message: `${e.id} は${CHANGE_LABEL[e.change]}ですが、たどるコンポーネント(calls)がありません。書くと、API のカードに呼び出し元からストアまでの流れが出ます(どのコンポーネントに効く変更かが読めるように)` })
+      warnings.push({
+        path: `endpoints.${i}.calls`,
+        message: `${e.id} は${CHANGE_LABEL[e.change]}ですが、たどるコンポーネント(calls)がありません。書くと、API のカードに呼び出し元からストアまでの流れが出ます(どのコンポーネントに効く変更かが読めるように)`,
+      })
   })
   spec.data.tables.forEach((t, i) => {
     need(comps.has(t.store), `data.tables.${i}.store`, noStore(t.store))
@@ -3027,7 +3356,8 @@ export function validate(raw: unknown): Validation {
   spec.data.buckets.forEach((b, i) => need(comps.has(b.store), `data.buckets.${i}.store`, noStore(b.store)))
   // 要素や列を指す欄(判断・影響・未決事項・注目点)は、どれも要素の ID か「テーブル名.列名」を受け付ける(欄ごとに指し方を変えない)
   const columns = new Set(spec.data.tables.flatMap((t) => t.columns.map((c) => `${t.name}.${c.name}`)))
-  const target = (t: string, path: string) => need(all.has(t) || columns.has(t), path, `参照 "${t}" がありません(要素ID か「テーブル名.列名」)。${candidates([...all, ...columns], t)}`)
+  const target = (t: string, path: string) =>
+    need(all.has(t) || columns.has(t), path, `参照 "${t}" がありません(要素ID か「テーブル名.列名」)。${candidates([...all, ...columns], t)}`)
   spec.decisions.forEach((d, i) => d.targets.forEach((t, j) => target(t, `decisions.${i}.targets.${j}`)))
   // 外部キーの参照先は、テーブルか「テーブル名.列名」
   const tableNames = new Set(spec.data.tables.map((t) => t.name))
@@ -3035,45 +3365,125 @@ export function validate(raw: unknown): Validation {
     t.columns.forEach((c, j) => {
       // 名前の変更は変更(modified)の列の変更前の値なので、ほかの変更では ER図に出せない
       if (c.renamedFrom && c.change !== "modified")
-        warnings.push({ path: `data.tables.${i}.columns.${j}.renamedFrom`, message: `${t.name}.${c.name} に変更前の列名(renamedFrom)がありますが、change が modified ではありません` })
+        warnings.push({
+          path: `data.tables.${i}.columns.${j}.renamedFrom`,
+          message: `${t.name}.${c.name} に変更前の列名(renamedFrom)がありますが、change が modified ではありません`,
+        })
       const r = columnRef(c)
-      if (r) need(tableNames.has(r) || columns.has(r), `data.tables.${i}.columns.${j}.ref`, `参照先 "${r}" がありません(テーブル名か「テーブル名.列名」)。${candidates([...tableNames, ...columns], r)}`)
+      if (r)
+        need(
+          tableNames.has(r) || columns.has(r),
+          `data.tables.${i}.columns.${j}.ref`,
+          `参照先 "${r}" がありません(テーブル名か「テーブル名.列名」)。${candidates([...tableNames, ...columns], r)}`,
+        )
     }),
   )
   spec.impacts.forEach((x, i) => x.targets.forEach((t, j) => target(t, `impacts.${i}.targets.${j}`)))
   spec.questions.forEach((q, i) => q.target && target(q.target, `questions.${i}.target`))
   // 「A か、B か」と選ばせる未決事項は、案を options に書くとカードで案を比べられ、推す案(recommend)に印が付く
-  spec.questions.forEach((q, i) => !q.options.length && /か[、,].+か[。?？]?\s*$/.test(q.text) && warnings.push({ path: `questions.${i}`, message: `${q.id} は案を選ばせる未決事項です。案を options(title・pros・cons)に、推す案を recommend に書くと、カードで比べられます` }))
+  spec.questions.forEach(
+    (q, i) =>
+      !q.options.length &&
+      /か[、,].+か[。?？]?\s*$/.test(q.text) &&
+      warnings.push({
+        path: `questions.${i}`,
+        message: `${q.id} は案を選ばせる未決事項です。案を options(title・pros・cons)に、推す案を recommend に書くと、カードで比べられます`,
+      }),
+  )
   // 推す理由は「案n を推す。」に続けて出すので、推す案がないと何の理由か分からない
-  spec.questions.forEach((q, i) => q.reason && !q.recommend && warnings.push({ path: `questions.${i}.reason`, message: `${q.id} に推す理由(reason)がありますが、推す案(recommend)がありません` }))
+  spec.questions.forEach(
+    (q, i) => q.reason && !q.recommend && warnings.push({ path: `questions.${i}.reason`, message: `${q.id} に推す理由(reason)がありますが、推す案(recommend)がありません` }),
+  )
   // 長所か短所の欠けた案は、カードで片側だけが並び、推す理由が対案と何で分かれるのかを読み手が確かめられない(評価で Codex の文書に多かった。
   // 3つとも空のときだけでは一度も鳴らず、片方だけ空の案が残った)。比べる数(values)があれば数で比べられるので外す
-  spec.questions.forEach((q, i) => q.options.length >= 2 && q.options.forEach((o, j) => (!o.pros || !o.cons) && !o.values && warnings.push({ path: `questions.${i}.options.${j}`, message: `${q.id} の案「${o.title}」に長所(pros)か短所(cons)がありません(比べる数 values があればよい)。推す案と何で分かれるかを、文書にある数で書いてください` })))
+  spec.questions.forEach(
+    (q, i) =>
+      q.options.length >= 2 &&
+      q.options.forEach(
+        (o, j) =>
+          (!o.pros || !o.cons) &&
+          !o.values &&
+          warnings.push({
+            path: `questions.${i}.options.${j}`,
+            message: `${q.id} の案「${o.title}」に長所(pros)か短所(cons)がありません(比べる数 values があればよい)。推す案と何で分かれるかを、文書にある数で書いてください`,
+          }),
+      ),
+  )
   // 推す案のない未決事項は、読み手が案を比べ直すところから始めることになる。多くは材料に決め手がない未決事項(仕様の未定・実測がない)で、
   // 埋めることだけを急かすと根拠のない推しを作るので、仮の推しと、決め手になる測り方を理由に書かせる
-  spec.questions.forEach((q, i) => q.options.length >= 2 && !q.recommend && !q.reason && warnings.push({ path: `questions.${i}.recommend`, message: `${q.id} に推す案(recommend)がありません。材料に決め手がなければ、仮の推しを recommend に、決め手になる測り方(何が分かれば決まるか)を reason に書いてください` }))
+  spec.questions.forEach(
+    (q, i) =>
+      q.options.length >= 2 &&
+      !q.recommend &&
+      !q.reason &&
+      warnings.push({
+        path: `questions.${i}.recommend`,
+        message: `${q.id} に推す案(recommend)がありません。材料に決め手がなければ、仮の推しを recommend に、決め手になる測り方(何が分かれば決まるか)を reason に書いてください`,
+      }),
+  )
   // 決める人と期限のない未決事項は、誰がいつ答えるかが読めず止まる。ただし埋めることを促すと、warn を消すために材料にない人・日付を作る
   // (評価で複数のケースが作った)。材料の言葉のまま書かせ、なければ「未定」で通す。期限が分からないことは未決事項を消す理由にならない
   spec.questions.forEach((q, i) => {
     const lack = [!q.owner && "決める人(owner)", !q.due && "期限(due)"].filter(Boolean)
-    if (lack.length) warnings.push({ path: `questions.${i}`, message: `${q.id} に${lack.join("と")}がありません。決める人は依頼・材料から読み取れる人(依頼者なら「依頼者」、依頼に名前のある読み手、仕様の作者、持ち主の表の持ち主)を、期限は依頼・材料の言葉のまま書いてください(「木曜の定例」を暦日に直さない)。手掛かりがなければ「未定」と書けば足ります。人や日付を作らないでください。決める人が違う未決事項は分けます。決まりや材料から答えが出ることなら、未決事項を消して本文で済ませてください` })
+    if (lack.length)
+      warnings.push({
+        path: `questions.${i}`,
+        message: `${q.id} に${lack.join("と")}がありません。決める人は依頼・材料から読み取れる人(依頼者なら「依頼者」、依頼に名前のある読み手、仕様の作者、持ち主の表の持ち主)を、期限は依頼・材料の言葉のまま書いてください(「木曜の定例」を暦日に直さない)。手掛かりがなければ「未定」と書けば足ります。人や日付を作らないでください。決める人が違う未決事項は分けます。決まりや材料から答えが出ることなら、未決事項を消して本文で済ませてください`,
+      })
   })
   // 箱には「名前 前 → 後」と出るので、名前の中の矢印は前後の矢印と混ざり、どれが前でどれが後か読めなくなる
-  spec.components.forEach((c, i) => c.hub === true && warnings.push({ path: `components.${i}.hub`, message: `${c.id} の hub: true は効きません(ハブは5つ以上のコンポーネントから線が入れば自動)。消してください` }))
-  spec.components.forEach((c, i) => c.metric?.label && /→|->|⇒|=>/.test(c.metric.label) && warnings.push({ path: `components.${i}.metric.label`, message: `${c.id} の量の名前「${c.metric.label}」に矢印があります。箱には「名前 前 → 後」と出るので、前後の矢印と混ざって読めません。名前は量だけ(例: 月額)にし、何から何に変えるかは desc に書いてください` }))
-  spec.components.forEach((c, i) => c.metric && unitMismatch(c.metric.before, c.metric.after) && warnings.push({ path: `components.${i}.metric`, message: `${c.id} の量の前後(${c.metric.before} → ${c.metric.after})の単位が違います。単位を読み飛ばして比べるので、良くなったか悪くなったかを取り違えます。同じ単位で書いてください` }))
+  spec.components.forEach(
+    (c, i) =>
+      c.hub === true &&
+      warnings.push({ path: `components.${i}.hub`, message: `${c.id} の hub: true は効きません(ハブは5つ以上のコンポーネントから線が入れば自動)。消してください` }),
+  )
+  spec.components.forEach(
+    (c, i) =>
+      c.metric?.label &&
+      /→|->|⇒|=>/.test(c.metric.label) &&
+      warnings.push({
+        path: `components.${i}.metric.label`,
+        message: `${c.id} の量の名前「${c.metric.label}」に矢印があります。箱には「名前 前 → 後」と出るので、前後の矢印と混ざって読めません。名前は量だけ(例: 月額)にし、何から何に変えるかは desc に書いてください`,
+      }),
+  )
+  spec.components.forEach(
+    (c, i) =>
+      c.metric &&
+      unitMismatch(c.metric.before, c.metric.after) &&
+      warnings.push({
+        path: `components.${i}.metric`,
+        message: `${c.id} の量の前後(${c.metric.before} → ${c.metric.after})の単位が違います。単位を読み飛ばして比べるので、良くなったか悪くなったかを取り違えます。同じ単位で書いてください`,
+      }),
+  )
   // 項目に書いていない名前の数は表に出ない(書き間違いで黙って消えないように知らせる)
   spec.questions.forEach((q, i) =>
     q.options.forEach((o, j) =>
-      Object.keys(o.values ?? {}).forEach((k) => !q.metrics.some((m) => m.name === k) && warnings.push({ path: `questions.${i}.options.${j}.values`, message: `${q.id} の案${j + 1}の "${k}" は metrics にありません。metrics に { "name": "${k}" } を書くと、案を比べる表に出ます` })),
+      Object.keys(o.values ?? {}).forEach(
+        (k) =>
+          !q.metrics.some((m) => m.name === k) &&
+          warnings.push({
+            path: `questions.${i}.options.${j}.values`,
+            message: `${q.id} の案${j + 1}の "${k}" は metrics にありません。metrics に { "name": "${k}" } を書くと、案を比べる表に出ます`,
+          }),
+      ),
     ),
   )
   // どの案にも値のない項目は、表に列として出ない(「—」だけの列は比べる材料にならない)。値のある項目が1つもなければ、表ではなく案の一覧で出る
-  spec.questions.forEach((q, i) =>
-    q.options.length &&
-    q.metrics.forEach((m, k) => !q.options.some((o) => o.values?.[m.name] !== undefined) && warnings.push({ path: `questions.${i}.metrics.${k}`, message: `${q.id} の項目 "${m.name}" は、どの案にも値(values)がないので表に出ません。案の values に { "${m.name}": 数 } を書いてください` })),
+  spec.questions.forEach(
+    (q, i) =>
+      q.options.length &&
+      q.metrics.forEach(
+        (m, k) =>
+          !q.options.some((o) => o.values?.[m.name] !== undefined) &&
+          warnings.push({
+            path: `questions.${i}.metrics.${k}`,
+            message: `${q.id} の項目 "${m.name}" は、どの案にも値(values)がないので表に出ません。案の values に { "${m.name}": 数 } を書いてください`,
+          }),
+      ),
   )
-  spec.questions.forEach((q, i) => need(!q.recommend || q.recommend <= q.options.length, `questions.${i}.recommend`, `推す案の番号 ${q.recommend} に当たる案がありません(options は ${q.options.length} 個)`))
+  spec.questions.forEach((q, i) =>
+    need(!q.recommend || q.recommend <= q.options.length, `questions.${i}.recommend`, `推す案の番号 ${q.recommend} に当たる案がありません(options は ${q.options.length} 個)`),
+  )
 
   // 項目は1行に1つ。配列は type で示し、中身は fields に入れ子で書く(ビューアが木で描く)
   // 同じ名前でも置き場所(in)が違えば別の項目(path の id と body の id など)。in を書かない項目は body、列には in がない
@@ -3085,7 +3495,8 @@ export function validate(raw: unknown): Validation {
       if (/\[\]$|\s\/\s|\./.test(f.name)) warnings.push({ path: p, message: `"${f.name}" は1行に1つの項目にし、配列は type(例: Item[])で示してください` })
       const key = `${f.in ?? "body"}\n${f.name}`
       const prev = first.get(key)
-      if (prev !== undefined) errors.push({ path: p, message: `"${f.name}" が ${path}.${prev} と同じ所${f.in ? `(in: ${f.in})` : ""}に2つあります。1つにまとめるか、別の名前にしてください` })
+      if (prev !== undefined)
+        errors.push({ path: p, message: `"${f.name}" が ${path}.${prev} と同じ所${f.in ? `(in: ${f.in})` : ""}に2つあります。1つにまとめるか、別の名前にしてください` })
       else first.set(key, i)
       checkFields(f.fields, `${p}.fields`)
     })
@@ -3097,7 +3508,10 @@ export function validate(raw: unknown): Validation {
       const p = `${path}.${i}`
       // 中の項目だけが変わったオブジェクトは、変わったことを中の項目が示すので、前の値がなくてよい
       if (f.change === "modified" && !f.before && !f.renamedFrom && !f.fields?.some((c) => c.change))
-        warnings.push({ path: p, message: `${api} の項目 "${f.name}" は変更(modified)ですが、変更前の値がありません。型などを変えたなら before に変わった属性だけを(例: before: { type: "string" })、名前を変えたなら renamedFrom に前の名前を書いてください` })
+        warnings.push({
+          path: p,
+          message: `${api} の項目 "${f.name}" は変更(modified)ですが、変更前の値がありません。型などを変えたなら before に変わった属性だけを(例: before: { type: "string" })、名前を変えたなら renamedFrom に前の名前を書いてください`,
+        })
       if (f.renamedFrom && f.change !== "modified")
         warnings.push({ path: `${p}.renamedFrom`, message: `${api} の項目 "${f.name}" に前の名前(renamedFrom)がありますが、change が modified ではありません` })
       checkFieldChanges(api, f.fields, `${p}.fields`)
@@ -3139,21 +3553,37 @@ export function validate(raw: unknown): Validation {
       const p = `data.tables.${i}.indexes.${j}`
       for (const [k, col] of [...x.columns, ...(x.before?.columns ?? [])].entries()) {
         const now = k < x.columns.length
-        need((now ? names : was).has(indexColumn(col).name), `${p}.columns`, `${t.name} の索引の列 "${indexColumn(col).name}" がテーブルにありません(${now ? "columns" : "before.columns"})。${candidates(now ? names : was, indexColumn(col).name)}`)
+        need(
+          (now ? names : was).has(indexColumn(col).name),
+          `${p}.columns`,
+          `${t.name} の索引の列 "${indexColumn(col).name}" がテーブルにありません(${now ? "columns" : "before.columns"})。${candidates(now ? names : was, indexColumn(col).name)}`,
+        )
       }
       if (x.name) {
         const prev = seenIdx.get(x.name)
-        if (prev !== undefined) errors.push({ path: `${p}.name`, message: `${t.name} の索引 "${x.name}" が data.tables.${i}.indexes.${prev} と重なっています。同じ索引なら1つにまとめ、別の索引なら名前を変えてください` })
+        if (prev !== undefined)
+          errors.push({
+            path: `${p}.name`,
+            message: `${t.name} の索引 "${x.name}" が data.tables.${i}.indexes.${prev} と重なっています。同じ索引なら1つにまとめ、別の索引なら名前を変えてください`,
+          })
         else seenIdx.set(x.name, j)
       }
-      if (x.change === "modified" && !x.before) warnings.push({ path: p, message: `${t.name} の索引${x.name ? ` "${x.name}"` : ""} は変更(modified)ですが、変更前の値(before)がありません。列の並びを変えたなら before: { columns: [...] } を書いてください` })
+      if (x.change === "modified" && !x.before)
+        warnings.push({
+          path: p,
+          message: `${t.name} の索引${x.name ? ` "${x.name}"` : ""} は変更(modified)ですが、変更前の値(before)がありません。列の並びを変えたなら before: { columns: [...] } を書いてください`,
+        })
     })
   })
 
   // 置き換え先は削除した要素にだけ書く
   for (const x of elements(spec)) {
     if (!x.replacedBy) continue
-    need(all.has(x.replacedBy), `${x.path}.replacedBy`, `${x.id} の置き換え先 "${x.replacedBy}" がありません。replacedBy には役目を引き継ぐ要素の ID を書いてください。${candidates(all, x.replacedBy)}`)
+    need(
+      all.has(x.replacedBy),
+      `${x.path}.replacedBy`,
+      `${x.id} の置き換え先 "${x.replacedBy}" がありません。replacedBy には役目を引き継ぐ要素の ID を書いてください。${candidates(all, x.replacedBy)}`,
+    )
     if (x.change !== "removed") warnings.push({ path: `${x.path}.replacedBy`, message: `${x.id} は削除(removed)ではないのに replacedBy があります` })
   }
 
@@ -3163,8 +3593,14 @@ export function validate(raw: unknown): Validation {
     // 文書の差分は「文書 N 行目」を場所にする(データの項目ではないので .diff などを付けない)
     const at = (key: string) => (p.startsWith("文書") ? p : `${p}.${key}`)
     if (lineInDiff(k) === false)
-      warnings.push({ path: at("line"), message: `${k.path}:${k.line} の行が、差分の範囲(${diffHunks(k.diff!).map((h) => `${h.new}〜${h.new + Math.max(h.newCount, 1) - 1}`).join("・")}行目)の外です。見出しの行番号と表示の行が合いません。差分の中の行を書いてください` })
-    if (lines.length > MAX_DIFF_LINES) warnings.push({ path: at("diff"), message: `${k.path} の差分が ${lines.length} 行あります。判断に要る部分だけ(${MAX_DIFF_LINES} 行まで)にしてください` })
+      warnings.push({
+        path: at("line"),
+        message: `${k.path}:${k.line} の行が、差分の範囲(${diffHunks(k.diff!)
+          .map((h) => `${h.new}〜${h.new + Math.max(h.newCount, 1) - 1}`)
+          .join("・")}行目)の外です。見出しの行番号と表示の行が合いません。差分の中の行を書いてください`,
+      })
+    if (lines.length > MAX_DIFF_LINES)
+      warnings.push({ path: at("diff"), message: `${k.path} の差分が ${lines.length} 行あります。判断に要る部分だけ(${MAX_DIFF_LINES} 行まで)にしてください` })
     if (isSecretEnv(k.path)) {
       const shown = envValuesShown(lines)
       // 秘密らしい名前の値は書き出しを止める(注意では HTML に秘密の値が入ったまま出せてしまう)。
@@ -3172,28 +3608,51 @@ export function validate(raw: unknown): Validation {
       const secret = shown.filter((n) => SECRET_ENV_NAME.test(n))
       const other = shown.filter((n) => !SECRET_ENV_NAME.test(n))
       if (secret.length)
-        errors.push({ path: at("diff"), message: `${k.path} の差分に ${secret.join("・")} の値が見えています。差分はそのまま HTML に入るので、= の後ろを xxx か *** に伏せてください(例: +API_KEY=xxx)。名前だけで判断できる差分なら値は要りません` })
+        errors.push({
+          path: at("diff"),
+          message: `${k.path} の差分に ${secret.join("・")} の値が見えています。差分はそのまま HTML に入るので、= の後ろを xxx か *** に伏せてください(例: +API_KEY=xxx)。名前だけで判断できる差分なら値は要りません`,
+        })
       if (other.length)
-        warnings.push({ path: at("diff"), message: `${k.path} の差分に ${other.join("・")} の値が見えています。差分はそのまま HTML に入ります。秘密の値なら = の後ろを xxx か *** に伏せてください` })
+        warnings.push({
+          path: at("diff"),
+          message: `${k.path} の差分に ${other.join("・")} の値が見えています。差分はそのまま HTML に入ります。秘密の値なら = の後ろを xxx か *** に伏せてください`,
+        })
     }
   }
   if (spec.review) {
     const seenTargets = new Map<string, number>()
     spec.review.items.forEach((r, i) => {
       // 照合は要素ごと(要素の印やカードに出す)なので、列ではなくそのテーブルに付ける
-      need(all.has(r.target), `review.items.${i}.target`, columns.has(r.target) ? `"${r.target}" は列です。照合はテーブル "${r.target.slice(0, r.target.lastIndexOf("."))}" に付け、列のことは note に書いてください` : `参照 "${r.target}" がありません。target には照合する要素の ID を書いてください。${candidates(all, r.target)}`)
+      need(
+        all.has(r.target),
+        `review.items.${i}.target`,
+        columns.has(r.target)
+          ? `"${r.target}" は列です。照合はテーブル "${r.target.slice(0, r.target.lastIndexOf("."))}" に付け、列のことは note に書いてください`
+          : `参照 "${r.target}" がありません。target には照合する要素の ID を書いてください。${candidates(all, r.target)}`,
+      )
       const prev = seenTargets.get(r.target)
-      if (prev !== undefined) errors.push({ path: `review.items.${i}.target`, message: `"${r.target}" の照合が review.items.${prev} と重なっています。1つの要素の照合は1つの行にまとめてください(note と code を足す)` })
+      if (prev !== undefined)
+        errors.push({
+          path: `review.items.${i}.target`,
+          message: `"${r.target}" の照合が review.items.${prev} と重なっています。1つの要素の照合は1つの行にまとめてください(note と code を足す)`,
+        })
       else seenTargets.set(r.target, i)
       if (r.status !== "ok" && !r.note) warnings.push({ path: `review.items.${i}.note`, message: `${r.target} の note に、何が違うか・何が残っているかを書いてください` })
       // 削除するコンポーネントの「未実装」は、まだ消していないのか作っていないのかが重なって読めない。構成図にもこの印は出さない
       if (r.status === "missing" && spec.components.find((c) => c.id === r.target)?.change === "removed")
-        warnings.push({ path: `review.items.${i}.status`, message: `${r.target} は削除するコンポーネントなので、未実装(missing)では意味が重なります。まだ消していないなら diff にし、note に残っているものを書いてください` })
+        warnings.push({
+          path: `review.items.${i}.status`,
+          message: `${r.target} は削除するコンポーネントなので、未実装(missing)では意味が重なります。まだ消していないなら diff にし、note に残っているものを書いてください`,
+        })
     })
     const focusAt = new Map<string, string>()
     spec.review.focus.forEach((f, i) => {
       const prev = focusAt.get(f.id) ?? seen.get(f.id)
-      if (prev) errors.push({ path: `review.focus.${i}.id`, message: `ID "${f.id}" が ${prev} と レビューの注目点(review.focus.${i}.id)で重なっています。どちらかを別の名前にしてください` })
+      if (prev)
+        errors.push({
+          path: `review.focus.${i}.id`,
+          message: `ID "${f.id}" が ${prev} と レビューの注目点(review.focus.${i}.id)で重なっています。どちらかを別の名前にしてください`,
+        })
       if (!focusAt.has(f.id)) focusAt.set(f.id, `レビューの注目点(review.focus.${i}.id)`)
       f.targets.forEach((t, j) => target(t, `review.focus.${i}.targets.${j}`))
       if (!f.code.length) warnings.push({ path: `review.focus.${i}.code`, message: `${f.id} に見るべきコード(code)がありません` })
@@ -3207,7 +3666,8 @@ export function validate(raw: unknown): Validation {
     const views = new Map(spec.views.map((v) => [v.id, v]))
     const attached = attachments(spec, blocks)
     for (const a of attached)
-      if (!a.doc) a.views.forEach((id) => need(views.has(id), a.path, `添付する図 "${id}" が views にありません。attach には views の id を書いてください。${candidates(views.keys(), id)}`))
+      if (!a.doc)
+        a.views.forEach((id) => need(views.has(id), a.path, `添付する図 "${id}" が views にありません。attach には views の id を書いてください。${candidates(views.keys(), id)}`))
     const used = new Set(attached.flatMap((a) => a.views))
     for (const b of allBlocks(blocks)) if (b.type === "embed") b.ids.forEach((id) => used.add(id))
     let drillAt: Map<string, string> | undefined
@@ -3215,22 +3675,50 @@ export function validate(raw: unknown): Validation {
     spec.views.forEach((v, i) => {
       const p = `views.${i}`
       const snap = !!(v.tables || v.base || v.zones || v.components || v.connections)
-      need(!!v.ids !== snap, p, v.ids ? `${v.id} は ids とスナップショット(tables・zones・components・connections)の両方を書いています。どちらか一方にしてください` : `${v.id} に中身がありません。見せる要素の ID を ids に並べるか、その段階のテーブル(tables)や構成(components)を書いてください`)
-      v.ids?.forEach((id, j) => need(all.has(id) && !views.has(id), `${p}.ids.${j}`, views.has(id) ? `図の中に図 "${id}" は入れられません。ids には図ではない要素の ID を書いてください` : `参照 "${id}" がありません。ids には見せる要素の ID を書いてください。${candidates([...all].filter((x) => !views.has(x)), id)}`))
+      need(
+        !!v.ids !== snap,
+        p,
+        v.ids
+          ? `${v.id} は ids とスナップショット(tables・zones・components・connections)の両方を書いています。どちらか一方にしてください`
+          : `${v.id} に中身がありません。見せる要素の ID を ids に並べるか、その段階のテーブル(tables)や構成(components)を書いてください`,
+      )
+      v.ids?.forEach((id, j) =>
+        need(
+          all.has(id) && !views.has(id),
+          `${p}.ids.${j}`,
+          views.has(id)
+            ? `図の中に図 "${id}" は入れられません。ids には図ではない要素の ID を書いてください`
+            : `参照 "${id}" がありません。ids には見せる要素の ID を書いてください。${candidates(
+                [...all].filter((x) => !views.has(x)),
+                id,
+              )}`,
+        ),
+      )
       const vComps = new Set([...comps, ...(v.components ?? []).map((c) => c.id)])
       const vZones = new Set([...zones, ...(v.zones ?? []).map((z) => z.id)])
       // テーブルは、base を書いた図なら元の図に差を重ねた後のもので確かめる(場所は図の tables で示す)
       const issues: ViewIssue[] = []
       const vTables = v.tables || v.base ? viewTables(spec, v, issues) : undefined
       for (const x of issues) errors.push(x)
-      vTables?.forEach((t, j) => t.store && need(vComps.has(t.store), v.base ? `${p}.tables` : `${p}.tables.${j}.store`, `ストア "${t.store}" がコンポーネントにありません(データの components か、この図の components に書いてください)。${candidates(vComps, t.store)}`))
+      vTables?.forEach(
+        (t, j) =>
+          t.store &&
+          need(
+            vComps.has(t.store),
+            v.base ? `${p}.tables` : `${p}.tables.${j}.store`,
+            `ストア "${t.store}" がコンポーネントにありません(データの components か、この図の components に書いてください)。${candidates(vComps, t.store)}`,
+          ),
+      )
       v.components?.forEach((c, j) => c.zone && need(vZones.has(c.zone), `${p}.components.${j}.zone`, noZone(c.zone, vZones)))
       // 段階の図も全体の図と同じく子を親の箱に畳む。降りる先はデータの親の中身の図(```devview <親>)なので、それがどのページにもない親の子は、どこにも描かれない
       parentIssues(v.components ?? [], `${p}.components`, warnings)
       const viewParents = parentIds({ components: v.components ?? [] })
       ;(v.components ?? []).forEach((c, j) => {
         if (!viewParents.has(c.id) || drills().has(c.id)) return
-        warnings.push({ path: `${p}.components.${j}`, message: `段階の図 ${v.id} の ${c.id} は子(parent が ${c.id} のコンポーネント)を持ちますが、中身の図(\`\`\`devview ${c.id})がどのページにもありません。この図では子が ${c.name} の箱に畳まれ、降りる印が出ず、子が描かれません。データの components にも ${c.id} の子を書き、中身の図を置いてください` })
+        warnings.push({
+          path: `${p}.components.${j}`,
+          message: `段階の図 ${v.id} の ${c.id} は子(parent が ${c.id} のコンポーネント)を持ちますが、中身の図(\`\`\`devview ${c.id})がどのページにもありません。この図では子が ${c.name} の箱に畳まれ、降りる印が出ず、子が描かれません。データの components にも ${c.id} の子を書き、中身の図を置いてください`,
+        })
       })
       v.connections?.forEach((k, j) => {
         need(vComps.has(k.from), `${p}.connections.${j}.from`, noComp(k.from, "from", vComps))
@@ -3243,12 +3731,19 @@ export function validate(raw: unknown): Validation {
         vTables.forEach((t, j) =>
           t.columns.forEach((c, k) => {
             const r = columnRef(c)
-            if (r) need(names.has(r) || cols.has(r), v.base ? at(j, k) : `${at(j, k)}.ref`, `参照先 "${r}" がありません(テーブル名か「テーブル名.列名」)。${candidates([...names, ...cols], r)}`)
-            if (c.change === "modified" && !c.before && !c.renamedFrom) warnings.push({ path: at(j, k), message: `${t.name}.${c.name} は変更(modified)ですが、変更前の値(before)がありません。何が変わったかを強調できません` })
+            if (r)
+              need(
+                names.has(r) || cols.has(r),
+                v.base ? at(j, k) : `${at(j, k)}.ref`,
+                `参照先 "${r}" がありません(テーブル名か「テーブル名.列名」)。${candidates([...names, ...cols], r)}`,
+              )
+            if (c.change === "modified" && !c.before && !c.renamedFrom)
+              warnings.push({ path: at(j, k), message: `${t.name}.${c.name} は変更(modified)ですが、変更前の値(before)がありません。何が変わったかを強調できません` })
           }),
         )
       }
-      if (!used.has(v.id)) warnings.push({ path: p, message: `${v.id} はどこにも添付されていません。手順やコンポーネントの attach に書くか、本文に [[${v.id}]] を書くか、データから消してください` })
+      if (!used.has(v.id))
+        warnings.push({ path: p, message: `${v.id} はどこにも添付されていません。手順やコンポーネントの attach に書くか、本文に [[${v.id}]] を書くか、データから消してください` })
     })
   }
 
@@ -3263,7 +3758,13 @@ export function validate(raw: unknown): Validation {
     // 中の囲みの閉じで早く閉じた前後の比較・レビューへの対応の中は、閉じのない囲みがあって当然なので、その囲みの誤り(closedBy)だけを知らせる
     const clashed = new Set(
       allBlocks(blocks).flatMap((b) =>
-        b.type === "compare" && b.closedBy ? allBlocks(b.parts.flat()) : b.type === "select" && b.closedBy ? allBlocks(b.items.flatMap((x) => x.parts)) : b.type === "replies" && b.closedBy ? allBlocks(b.items.flatMap((x) => [...x.quote, ...x.parts])) : [],
+        b.type === "compare" && b.closedBy
+          ? allBlocks(b.parts.flat())
+          : b.type === "select" && b.closedBy
+            ? allBlocks(b.items.flatMap((x) => x.parts))
+            : b.type === "replies" && b.closedBy
+              ? allBlocks(b.items.flatMap((x) => [...x.quote, ...x.parts]))
+              : [],
       ),
     )
     // 選んで見るの項目の中に置いたブロック。選ばれていない項目は描かれないので、いつも出すもの(前提)や、選ぶボタンの入れ子は置かせない
@@ -3291,10 +3792,23 @@ export function validate(raw: unknown): Validation {
     for (const b of allBlocks(blocks)) {
       const at = `文書 ${b.line} 行目`
       // 閉じのない囲みは、文書の終わりまでが囲みの中身になり、後ろの文や部品が黙って消える
-      if (b.unclosed && !clashed.has(b)) need(false, at, "この行で開いた囲みに、閉じの行がありません。開きと同じ数以上の ` だけの行(```)で閉じてください(中に囲みを置いたなら、外側の ` を中より多くします)")
+      if (b.unclosed && !clashed.has(b))
+        need(false, at, "この行で開いた囲みに、閉じの行がありません。開きと同じ数以上の ` だけの行(```)で閉じてください(中に囲みを置いたなら、外側の ` を中より多くします)")
       if (b.type === "code" && removedPart("```" + b.lang)) need(false, at, removedPart("```" + b.lang)!)
       if (b.type === "code" && b.lang === "quadrant") warnings.push({ path: at, message: QUADRANT_GONE })
-      if (inCompare.has(b) && (b.type === "embed" || b.type === "arch" || b.type === "er" || b.type === "list" || b.type === "assumptions" || b.type === "diff" || b.type === "compare" || b.type === "replies" || b.type === "select" || (b.type === "figure" && b.figure.kind === "calc")))
+      if (
+        inCompare.has(b) &&
+        (b.type === "embed" ||
+          b.type === "arch" ||
+          b.type === "er" ||
+          b.type === "list" ||
+          b.type === "assumptions" ||
+          b.type === "diff" ||
+          b.type === "compare" ||
+          b.type === "replies" ||
+          b.type === "select" ||
+          (b.type === "figure" && b.figure.kind === "calc"))
+      )
         warnings.push({
           path: at,
           message:
@@ -3309,10 +3823,18 @@ export function validate(raw: unknown): Validation {
         chipSeen.add(`${c.id}\n${c.line}`)
         // その場の図の要素はデータにないので、チップの移る先・名前を引けない
         if (inlineFlowIds.has(c.id) && !all.has(c.id)) {
-          need(false, `文書 ${c.line} 行目`, `[[${c.id}]] はその場で書いた手順図で、チップでは指せません(チップの名前と移る先はデータから引くため)。手順図の題を文で書くか、チップで指したいならデータ(<id>.json)の flows に書いて \`\`\`devview ${c.id} で置いてください`)
+          need(
+            false,
+            `文書 ${c.line} 行目`,
+            `[[${c.id}]] はその場で書いた手順図で、チップでは指せません(チップの名前と移る先はデータから引くため)。手順図の題を文で書くか、チップで指したいならデータ(<id>.json)の flows に書いて \`\`\`devview ${c.id} で置いてください`,
+          )
           continue
         }
-        need(all.has(c.id) || focusIds.has(c.id) || columnIds.has(c.id), `文書 ${c.line} 行目`, `[[${c.id}]] の参照先がありません。コンポーネント・テーブル・判断などの ID か、「テーブル名.列名」を書いてください。${candidates([...all, ...focusIds], c.id)}`)
+        need(
+          all.has(c.id) || focusIds.has(c.id) || columnIds.has(c.id),
+          `文書 ${c.line} 行目`,
+          `[[${c.id}]] の参照先がありません。コンポーネント・テーブル・判断などの ID か、「テーブル名.列名」を書いてください。${candidates([...all, ...focusIds], c.id)}`,
+        )
       }
       // ブロック図はなくした。箱と線の概念図を別に持つと、コンポーネントのつながりが構成図と二重になる
       if ((b.type === "code" && b.lang === "block") || (b.type === "embed" && b.ids.includes("block") && !all.has("block"))) {
@@ -3324,7 +3846,11 @@ export function validate(raw: unknown): Validation {
         // 部品を選ぶ言葉はなくなった(ID の種類で決める)。前の書き方を知らせる
         const old = b.ids[0]
         if ((old === "arch" || old === "er" || old === "list") && !all.has(old)) {
-          need(false, at, `「${old}」はなくなりました。\`\`\`devview の後ろには ID だけを書きます(どの部品で描くかは ID の種類で決まります)。全体の構成図は components、全テーブルの ER図は tables、一覧は ${Object.keys(LIST_KINDS).join(" / ")} と書きます`)
+          need(
+            false,
+            at,
+            `「${old}」はなくなりました。\`\`\`devview の後ろには ID だけを書きます(どの部品で描くかは ID の種類で決まります)。全体の構成図は components、全テーブルの ER図は tables、一覧は ${Object.keys(LIST_KINDS).join(" / ")} と書きます`,
+          )
           continue
         }
         // 小文字の語だけなら、種類の名前のつもりのことが多い。書ける種類を添える。
@@ -3334,7 +3860,11 @@ export function validate(raw: unknown): Validation {
           need(
             all.has(id) || focusIds.has(id),
             at,
-            kinds.includes(id) ? `\`${id}\` は種類の名前なので、ID と並べて書けません。別の \`\`\`devview ${id}\`\`\` に分けてください` : /^[a-z]+$/.test(id) ? `参照 "${id}" がありません(種類の名前として書けるのは ${kinds.join(" / ")})` : `参照 "${id}" がありません。${candidates([...all, ...focusIds], id)}`,
+            kinds.includes(id)
+              ? `\`${id}\` は種類の名前なので、ID と並べて書けません。別の \`\`\`devview ${id}\`\`\` に分けてください`
+              : /^[a-z]+$/.test(id)
+                ? `参照 "${id}" がありません(種類の名前として書けるのは ${kinds.join(" / ")})`
+                : `参照 "${id}" がありません。${candidates([...all, ...focusIds], id)}`,
           ),
         )
       }
@@ -3351,27 +3881,58 @@ export function validate(raw: unknown): Validation {
             inlineFlows.set(f.id, at)
           }
           const own = r.spec.flows.map((f) => f.id)
-          b.ids.forEach((id) => need(own.includes(id), at, `手順図 "${id}" がありません。手順図の囲みの \`\`\`devview の後ろには、描く手順図をこの囲みの flows の id で書きます(書かなければ全部を描きます)。${candidates(own, id)}`))
+          b.ids.forEach((id) =>
+            need(
+              own.includes(id),
+              at,
+              `手順図 "${id}" がありません。手順図の囲みの \`\`\`devview の後ろには、描く手順図をこの囲みの flows の id で書きます(書かなければ全部を描きます)。${candidates(own, id)}`,
+            ),
+          )
         } else {
           for (const w of r.warnings) warnings.push({ path: at, message: `構成図の中身: ${w.path} ${w.message}` })
           const own = [...r.spec.components.map((c) => c.id), ...r.spec.zones.map((z) => z.id)]
-          b.ids.forEach((id) => need(own.includes(id), at, `コンポーネント "${id}" がありません。\`\`\`devview の後ろには、この囲みの JSON に書いたコンポーネント・ゾーンの id を書いてください(強調するコンポーネント)。${candidates(own, id)}`))
+          b.ids.forEach((id) =>
+            need(
+              own.includes(id),
+              at,
+              `コンポーネント "${id}" がありません。\`\`\`devview の後ろには、この囲みの JSON に書いたコンポーネント・ゾーンの id を書いてください(強調するコンポーネント)。${candidates(own, id)}`,
+            ),
+          )
         }
       } else if (b.type === "arch") b.ids.forEach((id) => need(comps.has(id) || zones.has(id), at, noComp(id, "```devview の後ろ", [...comps, ...zones])))
       if (b.type === "er") {
-        b.ids.forEach((id) => need(tableNames.has(id), at, id === "diff" && !tableNames.has(id) ? "`er diff` はなくなりました。変更(change)のあるテーブルは、いつも左右に分けて描きます。`diff` を消してください" : `テーブル "${id}" がありません。data.tables の name を書いてください。${candidates(tableNames, id)}`))
+        b.ids.forEach((id) =>
+          need(
+            tableNames.has(id),
+            at,
+            id === "diff" && !tableNames.has(id)
+              ? "`er diff` はなくなりました。変更(change)のあるテーブルは、いつも左右に分けて描きます。`diff` を消してください"
+              : `テーブル "${id}" がありません。data.tables の name を書いてください。${candidates(tableNames, id)}`,
+          ),
+        )
         need(spec.data.tables.length > 0, at, "ER図に描くテーブルがありません。データの data.tables に書いてください")
         const drawn = b.ids.length ? spec.data.tables.filter((t) => b.ids.includes(t.name)) : spec.data.tables
         for (const t of drawn)
-            for (const c of t.columns)
-              if (c.change === "modified" && !c.before && !c.renamedFrom) warnings.push({ path: at, message: `${t.name}.${c.name} は変更(modified)ですが、変更前の値(before)がありません。何が変わったかを強調できません` })
+          for (const c of t.columns)
+            if (c.change === "modified" && !c.before && !c.renamedFrom)
+              warnings.push({ path: at, message: `${t.name}.${c.name} は変更(modified)ですが、変更前の値(before)がありません。何が変わったかを強調できません` })
       }
       if (b.type === "assumptions" && !spec.assumptions.length) warnings.push({ path: at, message: "```devview assumptions を置きましたが、データに前提(assumptions)がありません" })
       if (b.type === "diff") need(!!b.code.diff?.trim(), at, `${b.code.path} の差分が空です`)
       if (b.type === "states") {
         need(b.edges.length > 0, at, "```states の中に「状態 -> 状態: きっかけ」の行を書いてください")
-        b.bad.forEach((k) => warnings.push({ path: `文書 ${b.line + k + 1} 行目`, message: "状態遷移の行は「状態 -> 状態: きっかけ」の形で書いてください(状態を持つ列は「column: テーブル名.列名」の行)" }))
-        b.edges.forEach((e) => e.from === STATE_EDGE_MARK && e.to === STATE_EDGE_MARK && errors.push({ path: at, message: "「[*] -> [*]」は書けません。[*] は始まり(左)か終わり(右)の片方に書いてください" }))
+        b.bad.forEach((k) =>
+          warnings.push({
+            path: `文書 ${b.line + k + 1} 行目`,
+            message: "状態遷移の行は「状態 -> 状態: きっかけ」の形で書いてください(状態を持つ列は「column: テーブル名.列名」の行)",
+          }),
+        )
+        b.edges.forEach(
+          (e) =>
+            e.from === STATE_EDGE_MARK &&
+            e.to === STATE_EDGE_MARK &&
+            errors.push({ path: at, message: "「[*] -> [*]」は書けません。[*] は始まり(左)か終わり(右)の片方に書いてください" }),
+        )
         if (b.column) checkStatesColumn(spec, b.column, stateNames(b.edges), at, errors, warnings)
         // 列に結んだ図は列の値が状態なので、流用の疑いは見ない。手順図はデータがなくても囲みの JSON で書けるので、そちらへ案内する
         const acts = b.column ? [] : actionStates(b.edges)
@@ -3383,48 +3944,90 @@ export function validate(raw: unknown): Validation {
       }
       if (b.type === "chart") {
         need(b.chart.series.length > 0 && b.chart.rows.length > 1, at, "```chart の1行目に「時刻 | 系列」の見出し、続けて「時刻 | 値」の行を2行以上書いてください")
-        b.bad.forEach((k) => warnings.push({ path: `文書 ${b.line + k + 1} 行目`, message: "グラフの行の値が数として読めません(値のない所はセルを空にすれば、その点を描かずに線を切ります)" }))
-        b.wide.forEach((k) => warnings.push({ path: `文書 ${b.line + k + 1} 行目`, message: `グラフの行のセルが、見出しの系列(${b.chart.series.length} つ)より多くあります。多い分は描かれません。見出しに系列を足すか、セルを減らしてください` }))
-        b.badSide.forEach((k) => warnings.push({ path: `文書 ${b.line + k + 1} 行目`, message: "しきい値の4つ目は危険な側です。上回ったら危ないなら above、下回ったら危ないなら below と書いてください(系列を省くときは「= 98.5 | 下回ったら戻す | | below」)" }))
+        b.bad.forEach((k) =>
+          warnings.push({ path: `文書 ${b.line + k + 1} 行目`, message: "グラフの行の値が数として読めません(値のない所はセルを空にすれば、その点を描かずに線を切ります)" }),
+        )
+        b.wide.forEach((k) =>
+          warnings.push({
+            path: `文書 ${b.line + k + 1} 行目`,
+            message: `グラフの行のセルが、見出しの系列(${b.chart.series.length} つ)より多くあります。多い分は描かれません。見出しに系列を足すか、セルを減らしてください`,
+          }),
+        )
+        b.badSide.forEach((k) =>
+          warnings.push({
+            path: `文書 ${b.line + k + 1} 行目`,
+            message:
+              "しきい値の4つ目は危険な側です。上回ったら危ないなら above、下回ったら危ないなら below と書いてください(系列を省くときは「= 98.5 | 下回ったら戻す | | below」)",
+          }),
+        )
         // しきい値を系列の列に書くと、データの線と同じ実線で描かれ、危険な側の網・超えた点の値・吹き出しの余裕が出ない
         b.chart.series.forEach((name, i) => {
           const vs = b.chart.rows.map((r) => r.values[i])
           if (/しきい値|閾値|目標|上限|下限|SLO/i.test(name) && vs.length > 1 && vs.every((v) => v !== null && v === vs[0]))
-            warnings.push({ path: at, message: `系列「${name}」は全部の行が同じ値です。しきい値なら列ではなく「= ${vs[0]} | ラベル | | below」(上回ったら危ないなら above)の行で書いてください` })
+            warnings.push({
+              path: at,
+              message: `系列「${name}」は全部の行が同じ値です。しきい値なら列ではなく「= ${vs[0]} | ラベル | | below」(上回ったら危ないなら above)の行で書いてください`,
+            })
         })
-        b.chart.events.forEach((e) => chartPos(b.chart, e.at) >= 0 || warnings.push({ path: at, message: `出来事の時刻 "${e.at}" が、グラフの行の時刻の範囲にありません(読めないか、最初の行より前・最後の行より後)` }))
+        b.chart.events.forEach(
+          (e) =>
+            chartPos(b.chart, e.at) >= 0 ||
+            warnings.push({ path: at, message: `出来事の時刻 "${e.at}" が、グラフの行の時刻の範囲にありません(読めないか、最初の行より前・最後の行より後)` }),
+        )
         b.chart.rows.forEach((r) =>
           r.bands?.forEach((band, i) => {
             const v = r.values[i]
-            if (band && (band[0] > band[1] || (v !== null && (v < band[0] || v > band[1])))) warnings.push({ path: at, message: `"${r.at}" の「${b.chart.series[i]}」の信頼区間 [${band[0]}..${band[1]}] は、下限・値・上限の順に並べてください` })
+            if (band && (band[0] > band[1] || (v !== null && (v < band[0] || v > band[1]))))
+              warnings.push({ path: at, message: `"${r.at}" の「${b.chart.series[i]}」の信頼区間 [${band[0]}..${band[1]}] は、下限・値・上限の順に並べてください` })
           }),
         )
         b.chart.ranges.forEach((r) => {
           const bad = [r.from, r.to].filter((t) => chartPos(b.chart, t) < 0)
-          if (bad.length) warnings.push({ path: at, message: `範囲の時刻 ${bad.map((t) => `"${t}"`).join("・")} が、グラフの行の時刻の範囲にありません(読めないか、最初の行より前・最後の行より後)` })
+          if (bad.length)
+            warnings.push({
+              path: at,
+              message: `範囲の時刻 ${bad.map((t) => `"${t}"`).join("・")} が、グラフの行の時刻の範囲にありません(読めないか、最初の行より前・最後の行より後)`,
+            })
           else if (chartPos(b.chart, r.from) >= chartPos(b.chart, r.to)) warnings.push({ path: at, message: `範囲 "${r.from}..${r.to}" は、開始を終了より前に書いてください` })
         })
         b.chart.limits.forEach((l) => {
           if (!l.series) return
           const hits = limitMatches(b.chart, l.series)
           if (!hits.length) warnings.push({ path: at, message: `しきい値の系列 "${l.series}" が見出しにありません(書けるのは ${b.chart.series.join(" / ")})` })
-          else if (hits.length > 1) warnings.push({ path: at, message: `しきい値の系列 "${l.series}" が ${hits.map((i) => b.chart.series[i]).join(" / ")} に当たります。どれか1つの名前を書いてください(今は ${b.chart.series[hits[0]]} のグラフに引きます)` })
+          else if (hits.length > 1)
+            warnings.push({
+              path: at,
+              message: `しきい値の系列 "${l.series}" が ${hits.map((i) => b.chart.series[i]).join(" / ")} に当たります。どれか1つの名前を書いてください(今は ${b.chart.series[hits[0]]} のグラフに引きます)`,
+            })
         })
-        if (b.unknown.length) warnings.push({ path: at, message: `\`\`\`chart の後ろの ${b.unknown.map((w) => `"${w}"`).join("・")} は読めません(書けるのは ${CHART_WORDS.join(" / ")})` })
-        if (b.chart.series.length > CHART_COLORS) warnings.push({ path: at, message: `系列が ${b.chart.series.length} つあり、色が ${CHART_COLORS} つを超えて繰り返されます(7つ目からは同じ色の点線)。系列をまとめるか、グラフを分けてください` })
+        if (b.unknown.length)
+          warnings.push({ path: at, message: `\`\`\`chart の後ろの ${b.unknown.map((w) => `"${w}"`).join("・")} は読めません(書けるのは ${CHART_WORDS.join(" / ")})` })
+        if (b.chart.series.length > CHART_COLORS)
+          warnings.push({
+            path: at,
+            message: `系列が ${b.chart.series.length} つあり、色が ${CHART_COLORS} つを超えて繰り返されます(7つ目からは同じ色の点線)。系列をまとめるか、グラフを分けてください`,
+          })
         if (b.chart.stacked) {
           if (b.chart.series.length < 2) warnings.push({ path: at, message: "```chart stacked は内訳を積み上げる書き方です。系列を2つ以上書いてください" })
-          if (b.chart.rows.some((r) => r.values.some((v) => v !== null && v < 0))) warnings.push({ path: at, message: "```chart stacked に負の値があります。積み上げでは負の値を正しく描けないので、stacked を外してください" })
+          if (b.chart.rows.some((r) => r.values.some((v) => v !== null && v < 0)))
+            warnings.push({ path: at, message: "```chart stacked に負の値があります。積み上げでは負の値を正しく描けないので、stacked を外してください" })
           if (b.chart.rows.some((r) => r.bands)) warnings.push({ path: at, message: "```chart stacked では信頼区間の帯は描きません。帯を見せるなら stacked を外してください" })
           // 積み上げでは空のセルを 0 として積む(線を切ると上の系列が宙に浮く)。見込みの書き方は実績の最後の行を両方の列に書くので、その行が二重に積まれる
-          if (b.chart.series.some((x) => SERIES_FORECAST.test(x))) warnings.push({ path: at, message: "```chart stacked に「(見込み)」の系列があります。積み上げでは空のセルを 0 として積むので、実績と見込みの両方に書いた行が二重に数えられます。見込みは stacked を外したグラフで見せてください" })
+          if (b.chart.series.some((x) => SERIES_FORECAST.test(x)))
+            warnings.push({
+              path: at,
+              message:
+                "```chart stacked に「(見込み)」の系列があります。積み上げでは空のセルを 0 として積むので、実績と見込みの両方に書いた行が二重に数えられます。見込みは stacked を外したグラフで見せてください",
+            })
         }
         if (b.chart.waterfall) {
           const c = b.chart
           if (c.stacked) warnings.push({ path: at, message: "```chart waterfall と stacked は一緒に書けません。増減の内訳なら waterfall だけにしてください" })
           if (c.series.length !== 1) warnings.push({ path: at, message: "```chart waterfall の値は1列です。1行目は「項目 | 値(万円)」のように2列で書いてください" })
-          if (c.rows.length < 3) warnings.push({ path: at, message: "```chart waterfall は「開始 | 120」、増減の行(「NAT 削減 | -18」のように符号付き)、最後に「合計 | 102」の3行以上で書いてください" })
-          if (c.limits.length || c.events.length || c.ranges.length || c.rows.some((r) => r.bands)) warnings.push({ path: at, message: "```chart waterfall では、しきい値(=)・出来事と範囲(@)・信頼区間の帯は描きません" })
+          if (c.rows.length < 3)
+            warnings.push({ path: at, message: "```chart waterfall は「開始 | 120」、増減の行(「NAT 削減 | -18」のように符号付き)、最後に「合計 | 102」の3行以上で書いてください" })
+          if (c.limits.length || c.events.length || c.ranges.length || c.rows.some((r) => r.bands))
+            warnings.push({ path: at, message: "```chart waterfall では、しきい値(=)・出来事と範囲(@)・信頼区間の帯は描きません" })
           // 知らせるのは最初に合わない行だけ。符号を落とした増減の行は途中の合計に読まれ、そこから後の合計がみな、書き手の書いていない数と比べて合わなくなる(警告が連鎖する)。
           // その行を増減として読めば後の合計まで合うなら、そう言う(どの数と比べたのかわからない警告より、直し方がそのまま読める)
           const mismatch = (cc: Chart) => waterfallBars(cc).find((w) => w.expected !== undefined && !sameSum(w.expected, w.value))
@@ -3432,7 +4035,10 @@ export function validate(raw: unknown): Validation {
           if (w) {
             const r = c.rows[w.row]
             const path = r.k === undefined ? at : `文書 ${b.line + r.k + 1} 行目`
-            const fix = w.row < c.rows.length - 1 ? [-1, 1].find((sign) => !mismatch({ ...c, rows: c.rows.map((x, i) => (i === w.row ? { ...x, values: [sign * w.value], delta: true as const } : x)) })) : undefined
+            const fix =
+              w.row < c.rows.length - 1
+                ? [-1, 1].find((sign) => !mismatch({ ...c, rows: c.rows.map((x, i) => (i === w.row ? { ...x, values: [sign * w.value], delta: true as const } : x)) }))
+                : undefined
             warnings.push({
               path,
               message:
@@ -3445,17 +4051,33 @@ export function validate(raw: unknown): Validation {
       }
       if (b.type === "trace") {
         need(b.spans.length > 0, at, "```trace の中に「区間 | 始まり | 長さ」の行を書いてください(数は ms。s・min を付けてもよい)")
-        b.bad.forEach((k) => warnings.push({ path: `文書 ${b.line + k + 1} 行目`, message: "トレースの行は「区間 | 始まり | 長さ | slow」の形で、数(ms。120s・7min のように単位を付けてもよい)で書いてください" }))
+        b.bad.forEach((k) =>
+          warnings.push({
+            path: `文書 ${b.line + k + 1} 行目`,
+            message: "トレースの行は「区間 | 始まり | 長さ | slow」の形で、数(ms。120s・7min のように単位を付けてもよい)で書いてください",
+          }),
+        )
         // 入れ子の区間は親の区間の中で起きる。評価で、親(普通の日の全体)より後ろまで伸びる子を書き、材料の読み違いが図に出たまま気づかれなかった
         for (const x of traceOverflows(b.spans))
-          warnings.push({ path: `文書 ${b.line + (x.child.row ?? 0) + 1} 行目`, message: `トレースの区間 "${x.child.name}"(${spanRange(x.child)})が、親の "${x.parent.name}"(${spanRange(x.parent)})の範囲を超えています。始まり・長さか、字下げ(親子)を見直してください` })
+          warnings.push({
+            path: `文書 ${b.line + (x.child.row ?? 0) + 1} 行目`,
+            message: `トレースの区間 "${x.child.name}"(${spanRange(x.child)})が、親の "${x.parent.name}"(${spanRange(x.parent)})の範囲を超えています。始まり・長さか、字下げ(親子)を見直してください`,
+          })
       }
-      if (inSelect.has(b) && b.type === "select") need(false, at, "```select の中に ```select は置けません(選ぶボタンが入れ子になり、どれを選んだのか読めません)。中の項目を外の select の項目に並べてください")
+      if (inSelect.has(b) && b.type === "select")
+        need(false, at, "```select の中に ```select は置けません(選ぶボタンが入れ子になり、どれを選んだのか読めません)。中の項目を外の select の項目に並べてください")
       if (inSelect.has(b) && b.type === "assumptions")
-        warnings.push({ path: at, message: "```select の項目は選んだときだけ描かれるので、前提が読み手に見えないことがあります。```devview assumptions は選んで見るの外に置いてください" })
+        warnings.push({
+          path: at,
+          message: "```select の項目は選んだときだけ描かれるので、前提が読み手に見えないことがあります。```devview assumptions は選んで見るの外に置いてください",
+        })
       if (b.type === "select") {
         if (b.closedBy)
-          need(false, at, `\`\`\`select の中の \`\`\`${b.closedBy} の囲みの閉じの行で、選んで見るが閉じています。中に囲みを置くときは、外側を \`\`\`\`select のように4つ以上の \` で囲み、閉じも同じ数にしてください`)
+          need(
+            false,
+            at,
+            `\`\`\`select の中の \`\`\`${b.closedBy} の囲みの閉じの行で、選んで見るが閉じています。中に囲みを置くときは、外側を \`\`\`\`select のように4つ以上の \` で囲み、閉じも同じ数にしてください`,
+          )
         else {
           need(!b.lead.trim(), at, "```select の中身は「--- 項目の名前」の行から始めてください(最初の区切りより前の中身は、どの項目にも入りません)")
           need(b.items.length >= 2, at, "```select には「--- 項目の名前」の行で項目を2つ以上書いてください(1つなら選ぶものがないので、select で囲まずに置きます)")
@@ -3468,33 +4090,56 @@ export function validate(raw: unknown): Validation {
       }
       if (b.type === "compare") {
         if (b.closedBy)
-          need(false, at, `\`\`\`compare の中の \`\`\`${b.closedBy} の囲みの閉じの行で、前後の比較が閉じています。中に囲みを置くときは、前後の比較の外側を \`\`\`\`compare のように4つ以上の \` で囲み、閉じも同じ数にしてください`)
+          need(
+            false,
+            at,
+            `\`\`\`compare の中の \`\`\`${b.closedBy} の囲みの閉じの行で、前後の比較が閉じています。中に囲みを置くときは、前後の比較の外側を \`\`\`\`compare のように4つ以上の \` で囲み、閉じも同じ数にしてください`,
+          )
         else need(b.sides[1].trim() !== "", at, "```compare の中を --- の行で左右に分けてください")
       }
       if (b.type === "image-notes") {
         need(!!b.path, at, "```image の1行目に、注釈を付ける画像を ![説明](パス) で書いてください")
-        for (const l of b.bad) need(false, `文書 ${l} 行目`, "注釈の行は「x y | 注釈」か「x y 幅 高さ | 注釈」で書いてください。x・y は指す所の、画像の左上からの位置(画像の幅・高さに対する %)です")
+        for (const l of b.bad)
+          need(false, `文書 ${l} 行目`, "注釈の行は「x y | 注釈」か「x y 幅 高さ | 注釈」で書いてください。x・y は指す所の、画像の左上からの位置(画像の幅・高さに対する %)です")
         for (const x of b.notes) {
           const where = `文書 ${x.line} 行目`
           const inside = (v: number) => v >= 0 && v <= 100
           need(inside(x.x) && inside(x.y), where, `注釈の位置 ${x.x} ${x.y} が画像の外です。画像の左上を 0 0、右下を 100 100 とする % で書いてください`)
           if (x.w !== undefined && x.h !== undefined)
-            need(x.w > 0 && x.h > 0 && x.x + x.w <= 100 && x.y + x.h <= 100, where, `注釈の範囲(${x.x} ${x.y} から幅 ${x.w} 高さ ${x.h})が画像からはみ出すか、大きさが 0 です。範囲は画像の中に収めてください`)
+            need(
+              x.w > 0 && x.h > 0 && x.x + x.w <= 100 && x.y + x.h <= 100,
+              where,
+              `注釈の範囲(${x.x} ${x.y} から幅 ${x.w} 高さ ${x.h})が画像からはみ出すか、大きさが 0 です。範囲は画像の中に収めてください`,
+            )
           need(x.text !== "", where, "注釈の文を | の後ろに書いてください")
-          if (x.tone !== undefined) need((IMAGE_NOTE_TONES as readonly string[]).includes(x.tone), where, `"${x.tone}" は注釈の色の言葉ではありません。| の前に ${IMAGE_NOTE_TONES.join("・")} のどれかを書くか、既定の色なら何も書かないでください`)
+          if (x.tone !== undefined)
+            need(
+              (IMAGE_NOTE_TONES as readonly string[]).includes(x.tone),
+              where,
+              `"${x.tone}" は注釈の色の言葉ではありません。| の前に ${IMAGE_NOTE_TONES.join("・")} のどれかを書くか、既定の色なら何も書かないでください`,
+            )
         }
         // 注釈のない画像は、1行の ![説明](パス) で足りる(囲みにする理由がない)
-        if (b.path && !b.notes.length && !b.bad.length) warnings.push({ path: at, message: "```image に注釈の行がありません。注釈を付けないなら、1行の ![説明](パス) で貼ってください" })
+        if (b.path && !b.notes.length && !b.bad.length)
+          warnings.push({ path: at, message: "```image に注釈の行がありません。注釈を付けないなら、1行の ![説明](パス) で貼ってください" })
       }
       if (b.type === "replies") {
         if (b.closedBy)
-          need(false, at, `\`\`\`replies の中の \`\`\`${b.closedBy} の囲みの閉じの行で、外の囲みが閉じています。中に差分などの囲みを置くときは、外側を \`\`\`\`replies のように4つ以上の \` で囲み、閉じも同じ数にしてください`)
+          need(
+            false,
+            at,
+            `\`\`\`replies の中の \`\`\`${b.closedBy} の囲みの閉じの行で、外の囲みが閉じています。中に差分などの囲みを置くときは、外側を \`\`\`\`replies のように4つ以上の \` で囲み、閉じも同じ数にしてください`,
+          )
         else need(b.items.length > 0, at, "```replies の中に、指摘ごとに「状態 | 指摘した人 | 場所」の行と、> の行の指摘、対応を書いてください(指摘の間は --- の行で区切ります)")
         const words = REPLY_STATUS.join("・")
         for (const x of b.items) {
           const where = `文書 ${x.line} 行目`
           const said = (bs: DocBlock[]) => bs.some((y) => y.type === "md")
-          need((REPLY_STATUS as readonly string[]).includes(x.status), where, `"${x.status}" は対応の状態ではありません。指摘ごとの最初の行の先頭に ${words} のどれかを書いてください`)
+          need(
+            (REPLY_STATUS as readonly string[]).includes(x.status),
+            where,
+            `"${x.status}" は対応の状態ではありません。指摘ごとの最初の行の先頭に ${words} のどれかを書いてください`,
+          )
           // 何への対応かが読めないと、対応が足りているかを読み手が判断できない
           if (!x.quote.length) warnings.push({ path: where, message: "指摘の文を、状態の行のすぐ後ろに > の行で書いてください(要約でよい)" })
           if (!x.parts.length) warnings.push({ path: where, message: "対応を書いてください。直したなら差分(```diff)、そうでなければ理由か行き先の文です" })
@@ -3504,34 +4149,61 @@ export function validate(raw: unknown): Validation {
         }
       }
       if (isLane(b)) for (const x of laneWarnings(b)) (x.error ? errors : warnings).push({ path: x.path, message: x.message })
-      if (b.type === "figure") for (const x of b.issues) (x.error ? errors : warnings).push({ path: x.line === undefined ? at : `文書 ${b.line + x.line + 1} 行目`, message: x.message })
+      if (b.type === "figure")
+        for (const x of b.issues) (x.error ? errors : warnings).push({ path: x.line === undefined ? at : `文書 ${b.line + x.line + 1} 行目`, message: x.message })
       // 表の合計の行(最後の行の1列目が「合計」「計」)が、数値の列の和と合うか(ビューアが太字で区切って合計として見せるので、合わないと読み手が誤った合計を信じる)
       if (b.type === "md")
         for (const t of docTables(b))
           for (const g of tableSumGaps(t.rows.map((r) => r.cells)))
-            warnings.push({ path: `文書 ${t.line} 行目`, message: `表の「${g.column}」の合計 ${g.written} が、上の行の和 ${g.sum} と合いません(和を取らない列なら、合計の行のその列は空か - にしてください)` })
+            warnings.push({
+              path: `文書 ${t.line} 行目`,
+              message: `表の「${g.column}」の合計 ${g.written} が、上の行の和 ${g.sum} と合いません(和を取らない列なら、合計の行のその列は空か - にしてください)`,
+            })
       if (b.type === "timeline")
-        b.items.forEach((x, k) => x.at.trim() || warnings.push({ path: `文書 ${b.line + (x.row ?? k) + 1} 行目`, message: "時系列の行に時刻がありません。行の頭に時刻を書き、「時刻 | 出来事」か「時刻 | 段階 | 出来事」の形にしてください" }))
+        b.items.forEach(
+          (x, k) =>
+            x.at.trim() ||
+            warnings.push({
+              path: `文書 ${b.line + (x.row ?? k) + 1} 行目`,
+              message: "時系列の行に時刻がありません。行の頭に時刻を書き、「時刻 | 出来事」か「時刻 | 段階 | 出来事」の形にしてください",
+            }),
+        )
       if (b.type === "stats")
         b.items.forEach((x, k) => {
           const where = `文書 ${b.line + (x.row ?? k) + 1} 行目`
           if (!x.label) warnings.push({ path: where, message: "指標のカードの行は「値 | 説明 | 補足 | good/bad/warn」の形で、説明まで書いてください" })
-          if (x.badTone) warnings.push({ path: where, message: `良し悪しの「${x.badTone}」は読めないので、色が付きません。4つ目の欄は ${[...STAT_TONES].join(" / ")} のどれかにするか、空にしてください` })
+          if (x.badTone)
+            warnings.push({
+              path: where,
+              message: `良し悪しの「${x.badTone}」は読めないので、色が付きません。4つ目の欄は ${[...STAT_TONES].join(" / ")} のどれかにするか、空にしてください`,
+            })
         })
     }
     // 段落ごと部品を繰り返していれば、その段落の数の読み上げ(statDuplicates・proseRepeats)は重ねて知らせない(段落を消せば全部が直る)
     const repeated = partRepeats(spec, blocks)
     const inRepeated = (line: number) => repeated.some((r) => r.line <= line && line <= r.end)
     for (const d of repeated)
-      warnings.push({ path: `文書 ${d.line} 行目`, message: `この${d.what}は直${d.side}の${d.part}と同じ内容を繰り返しています。${d.part}に任せて、${d.part}から読み取れない判断・理由だけを書いてください` })
+      warnings.push({
+        path: `文書 ${d.line} 行目`,
+        message: `この${d.what}は直${d.side}の${d.part}と同じ内容を繰り返しています。${d.part}に任せて、${d.part}から読み取れない判断・理由だけを書いてください`,
+      })
     // 指標のカードの値が、文書のほかの所かデータにも出ていれば知らせる(表の件数・影響・経緯に出る数をカードで数え直すと、
     // 同じ数を2か所で読ませる。グラフ・トレースは statDuplicates が照らさない)
     for (const d of statDuplicates(spec, blocks).filter((x) => !inRepeated(Number(/^文書 (\d+) 行目$/.exec(x.at)?.[1] ?? -1))))
-      warnings.push({ path: `文書 ${d.line} 行目`, message: `指標のカードの「${d.value}」が、${d.at}にも出ています。1つの数は1か所に置き、表・影響・未決事項に出る数はカードで数え直さないでください(グラフ・トレースとは重なってよい)` })
+      warnings.push({
+        path: `文書 ${d.line} 行目`,
+        message: `指標のカードの「${d.value}」が、${d.at}にも出ています。1つの数は1か所に置き、表・影響・未決事項に出る数はカードで数え直さないでください(グラフ・トレースとは重なってよい)`,
+      })
     for (const d of proseRepeats(spec, blocks).filter((x) => !inRepeated(x.line)))
-      warnings.push({ path: `文書 ${d.line} 行目`, message: `地の文の「${d.values.join("」「")}」が、${d.at}にも出ています。部品の数は地の文で読み上げず、何を見るかだけを書いてください(結論で要るなら [[ID]] で部品を指す)` })
+      warnings.push({
+        path: `文書 ${d.line} 行目`,
+        message: `地の文の「${d.values.join("」「")}」が、${d.at}にも出ています。部品の数は地の文で読み上げず、何を見るかだけを書いてください(結論で要るなら [[ID]] で部品を指す)`,
+      })
     // 前提は1か所にまとめて出す。2つ目からは同じ前提が重ねて出るだけなので、ビューアは最初の所にだけ出す
-    blocks.filter((b) => b.type === "assumptions").slice(1).forEach((b) => warnings.push({ path: `文書 ${b.line} 行目`, message: "```devview assumptions が2つ以上あります。前提は最初の所にだけ出るので、1つにしてください" }))
+    blocks
+      .filter((b) => b.type === "assumptions")
+      .slice(1)
+      .forEach((b) => warnings.push({ path: `文書 ${b.line} 行目`, message: "```devview assumptions が2つ以上あります。前提は最初の所にだけ出るので、1つにしてください" }))
     // 文の中のリンク [文](#行き先) は、要素の ID か文書の見出し(ビューアが足す「決めてほしいこと」「前提」も含む)へ移る。
     // 見出しの id と照らし方はビューアと同じ(docHeadings・matchHeading)。どちらでもなければ押しても動かない
     // 見出しはページごと(ほかのページの見出しへは、そのページへのリンクの # で移る)。前提の節を終わりに足すのは最初のページだけ
@@ -3552,7 +4224,10 @@ export function validate(raw: unknown): Validation {
             /* 手で書いた不正なエンコードはそのまま照らす */
           }
           if (!all.has(t) && !focusIds.has(t) && !matchHeading(headsOf[k], t))
-            warnings.push({ path: at, message: `リンクの行き先 "#${t}" が、要素の ID にも見出しにもありません(見出しへは、見出しの id(例: 手順-a)か、見出しの文字を空白・記号なしで書きます)` })
+            warnings.push({
+              path: at,
+              message: `リンクの行き先 "#${t}" が、要素の ID にも見出しにもありません(見出しへは、見出しの id(例: 手順-a)か、見出しの文字を空白・記号なしで書きます)`,
+            })
           continue
         }
         const to = pageLink(spec.feature.id, l.href)
@@ -3560,15 +4235,24 @@ export function validate(raw: unknown): Validation {
         // vscode:// のようなエディタで手元のファイルを開く URL)は、HTML を渡した先にないファイルを指す。押しても開けないうえ手元のパスを人に見せるので誤りにする
         // メール(mailto:)・電話(tel:)は手元のファイルではない(ビューアはリンクにせず文字のまま出す)
         if (!to && !/^https?:\/\//i.test(l.href) && !/^(mailto|tel):/i.test(l.href))
-          errors.push({ path: at, message: `リンクの行き先 "${l.href}" は手元のファイルを指しています。HTML を渡した先では開けないので、文書の中(#要素の ID・#見出し・${pageFile(spec.feature.id, "<page>")} のページ)か外の URL(https://…)にしてください` })
+          errors.push({
+            path: at,
+            message: `リンクの行き先 "${l.href}" は手元のファイルを指しています。HTML を渡した先では開けないので、文書の中(#要素の ID・#見出し・${pageFile(spec.feature.id, "<page>")} のページ)か外の URL(https://…)にしてください`,
+          })
         if (!to) continue
         const j = pageIds.indexOf(to.page)
         if (j < 0) {
-          errors.push({ path: at, message: `リンク先のページ ${pageFile(spec.feature.id, to.page)} がありません。${known.length ? `この文書のページは ${[pageFile(spec.feature.id, ""), ...known].join(" / ")} です` : `ページは ${pageFile(spec.feature.id, "<page>")}(<page> は英小文字のスラッグ)のファイルに書きます`}` })
+          errors.push({
+            path: at,
+            message: `リンク先のページ ${pageFile(spec.feature.id, to.page)} がありません。${known.length ? `この文書のページは ${[pageFile(spec.feature.id, ""), ...known].join(" / ")} です` : `ページは ${pageFile(spec.feature.id, "<page>")}(<page> は英小文字のスラッグ)のファイルに書きます`}`,
+          })
           continue
         }
         if (to.hash && !places[j].placed.has(to.hash) && !places[j].drawn.has(to.hash) && !matchHeading(headsOf[j], to.hash))
-          errors.push({ path: at, message: `リンクの行き先 "${l.href}" の "#${to.hash}" が、${pageFile(spec.feature.id, to.page)} の見出しにも、そのページに置いた要素にもありません(要素は置いたページへ、見出しはそのページの見出しの id か文字で書きます)` })
+          errors.push({
+            path: at,
+            message: `リンクの行き先 "${l.href}" の "#${to.hash}" が、${pageFile(spec.feature.id, to.page)} の見出しにも、そのページに置いた要素にもありません(要素は置いたページへ、見出しはそのページの見出しの id か文字で書きます)`,
+          })
       }
     })
     // 本文の「手順 N」は、手順図の手順の数を超えない(再生の番号や図の線のラベルと照らして読まれるので、ずれると辿れない)
@@ -3579,13 +4263,21 @@ export function validate(raw: unknown): Validation {
           b.text.split("\n").forEach((l, k) => {
             for (const m of l.matchAll(/手順\s*([0-9０-９]+)/g)) {
               const n = Number(m[1].replace(/[０-９]/g, (d) => String.fromCharCode(d.charCodeAt(0) - 0xfee0)))
-              if (n > most) warnings.push({ path: `文書 ${b.line + k} 行目`, message: `文書の「${m[0]}」に当たる手順がありません(手順図の手順は多くて ${most} 個)。番号を直すか、再生の番号ではないなら「手順」と書かずに言い換えてください` })
+              if (n > most)
+                warnings.push({
+                  path: `文書 ${b.line + k} 行目`,
+                  message: `文書の「${m[0]}」に当たる手順がありません(手順図の手順は多くて ${most} 個)。番号を直すか、再生の番号ではないなら「手順」と書かずに言い換えてください`,
+                })
             }
           })
     // 字数の上限はページごと(ページに分けるのは、1ページの上限を越えるときと降りる先を作るときだけ)
     byPage.forEach((bl, k) => {
       const prose = docProse(pages[k].doc, bl)
-      if (prose > MAX_DOC_CHARS) warnings.push({ path: k ? pageFile(spec.feature.id, pages[k].id) : "doc", message: `${k ? "このページ" : "文書"}の全体(表・注記・チェックリストを含む)が ${prose} 字あります。結論を先に、${MAX_DOC_CHARS} 字までに絞り、細部は部品に任せてください(表・注記の補足から削る)${pages.length > 1 || prose > MAX_DOC_CHARS * 1.5 ? "。細部を読み手が自分で開いて読むなら、別のページ(<id>.<page>.md)に分けてリンクしてもよい" : ""}` })
+      if (prose > MAX_DOC_CHARS)
+        warnings.push({
+          path: k ? pageFile(spec.feature.id, pages[k].id) : "doc",
+          message: `${k ? "このページ" : "文書"}の全体(表・注記・チェックリストを含む)が ${prose} 字あります。結論を先に、${MAX_DOC_CHARS} 字までに絞り、細部は部品に任せてください(表・注記の補足から削る)${pages.length > 1 || prose > MAX_DOC_CHARS * 1.5 ? "。細部を読み手が自分で開いて読むなら、別のページ(<id>.<page>.md)に分けてリンクしてもよい" : ""}`,
+        })
     })
     checkPages(spec, pages, places, warnings, errors)
     const shown = docMentions(spec, blocks)
@@ -3600,30 +4292,54 @@ export function validate(raw: unknown): Validation {
     // 種類の名前を1つだけ書いた囲みは一覧(や全体の図)として読むので、同じ名前の要素があっても、その要素の部品にはならない。
     // その要素がほかの所で出ていれば、書き手は一覧のつもりなので知らせない
     for (const b of allBlocks(blocks)) {
-      const word = b.type === "list" ? b.what : b.type === "arch" && !b.inline && !b.ids.length ? "components" : b.type === "er" && !b.ids.length ? "tables" : b.type === "assumptions" ? "assumptions" : ""
+      const word =
+        b.type === "list"
+          ? b.what
+          : b.type === "arch" && !b.inline && !b.ids.length
+            ? "components"
+            : b.type === "er" && !b.ids.length
+              ? "tables"
+              : b.type === "assumptions"
+                ? "assumptions"
+                : ""
       if (word && all.has(word) && !placed.has(word) && !drawn.has(word))
-        warnings.push({ path: `文書 ${b.line} 行目`, message: `\`\`\`devview ${word} は種類の名前として読まれ、要素 "${word}" の部品にはなりません。その要素の id を種類の名前と重ならない名前(例: ${word}-server)に変えてください` })
+        warnings.push({
+          path: `文書 ${b.line} 行目`,
+          message: `\`\`\`devview ${word} は種類の名前として読まれ、要素 "${word}" の部品にはなりません。その要素の id を種類の名前と重ならない名前(例: ${word}-server)に変えてください`,
+        })
     }
     for (const x of elements(spec)) {
       // 図(view)は段階に添付して使うので、文書に置かなくてよい(使われない図は上で知らせる)
       if (x.kind === "view") continue
       if (x.kind === "component" || x.kind === "zone") {
         if (shown.has(x.id) && !drawn.has(x.id))
-          warnings.push({ path: x.path, message: `${x.id} は文の中のチップで名前が出るだけで、文書のどの図にも描かれていません。構成図(\`\`\`devview components か \`\`\`devview ${x.id})を置いてください` })
+          warnings.push({
+            path: x.path,
+            message: `${x.id} は文の中のチップで名前が出るだけで、文書のどの図にも描かれていません。構成図(\`\`\`devview components か \`\`\`devview ${x.id})を置いてください`,
+          })
         continue
       }
       if (!shown.has(x.id)) warnings.push({ path: x.path, message: `${x.id} は文書に出てきません。文書に置くか、データから消してください` })
-      else if (!placed.has(x.id)) warnings.push({ path: x.path, message: `${x.id} は文の中のチップで名前が出るだけで、中身が文書にありません。読む流れの所に \`\`\`devview ${x.id} で置いてください` })
+      else if (!placed.has(x.id))
+        warnings.push({ path: x.path, message: `${x.id} は文の中のチップで名前が出るだけで、中身が文書にありません。読む流れの所に \`\`\`devview ${x.id} で置いてください` })
       // 消した API・テーブルは、一覧の行で消えたことが分かれば足りる
       else if ((x.kind === "endpoint" || x.kind === "table" || x.kind === "bucket") && x.change !== "removed" && !carded.has(x.id))
-        warnings.push({ path: x.path, message: `${x.id} は実装レビューの結果の一覧に行が出るだけで、${x.kind === "endpoint" ? "API の項目" : "列"}が文書にありません。変わった所が見えるよう、注目点の近くに \`\`\`devview ${x.id} で置いてください` })
+        warnings.push({
+          path: x.path,
+          message: `${x.id} は実装レビューの結果の一覧に行が出るだけで、${x.kind === "endpoint" ? "API の項目" : "列"}が文書にありません。変わった所が見えるよう、注目点の近くに \`\`\`devview ${x.id} で置いてください`,
+        })
     }
     spec.review?.focus.forEach((f, i) => {
       if (!shown.has(f.id)) warnings.push({ path: `review.focus.${i}`, message: `${f.id} は文書に出てきません` })
-      else if (!placed.has(f.id)) warnings.push({ path: `review.focus.${i}`, message: `${f.id} は文の中のチップで名前が出るだけで、中身が文書にありません。読む流れの所に \`\`\`devview ${f.id} で置いてください` })
+      else if (!placed.has(f.id))
+        warnings.push({
+          path: `review.focus.${i}`,
+          message: `${f.id} は文の中のチップで名前が出るだけで、中身が文書にありません。読む流れの所に \`\`\`devview ${f.id} で置いてください`,
+        })
     })
     if (spec.review) {
-      if (!blocks.some((b) => b.type === "list" && b.what === "review")) warnings.push({ path: "doc", message: "実装レビューの文書には、結果の一覧(```devview review)を入れてください" })
+      if (!blocks.some((b) => b.type === "list" && b.what === "review"))
+        warnings.push({ path: "doc", message: "実装レビューの文書には、結果の一覧(```devview review)を入れてください" })
       spec.review.items.forEach((r, i) => {
         if ((r.status === "diff" || r.status === "missing") && !shown.has(r.target))
           warnings.push({ path: `review.items.${i}`, message: `${r.target} は${r.status === "diff" ? "設計と違います" : "未実装です"}が、文書に出てきません` })
@@ -3658,7 +4374,10 @@ function checkPages(spec: Spec, pages: DocPage[], places: ReturnType<typeof page
   })
   if (pages.length > 1)
     for (const p of pageOrder(spec).unreachable)
-      errors.push({ path: pageFile(id, p), message: `${pageFile(id, p)} は最初のページからたどれません。どこかのページに [文](${pageFile(id, p)}) のリンクを置くか、このページに親の中身の図(\`\`\`devview <親>)を置いてください` })
+      errors.push({
+        path: pageFile(id, p),
+        message: `${pageFile(id, p)} は最初のページからたどれません。どこかのページに [文](${pageFile(id, p)}) のリンクを置くか、このページに親の中身の図(\`\`\`devview <親>)を置いてください`,
+      })
   const comps = new Set([...spec.components.map((c) => c.id), ...spec.zones.map((z) => z.id)])
   const seen = new Map<string, string>()
   for (const x of places)
@@ -3666,17 +4385,28 @@ function checkPages(spec: Spec, pages: DocPage[], places: ReturnType<typeof page
       if (comps.has(e)) continue
       const prev = seen.get(e)
       if (prev === undefined) seen.set(e, x.page)
-      else if (prev !== x.page) warnings.push({ path: pageFile(id, x.page), message: `${e} が ${pageFile(id, prev)} と ${pageFile(id, x.page)} の両方に置かれています。カードは1つのページに置き、ほかのページからは [[${e}]] のチップで指してください` })
+      else if (prev !== x.page)
+        warnings.push({
+          path: pageFile(id, x.page),
+          message: `${e} が ${pageFile(id, prev)} と ${pageFile(id, x.page)} の両方に置かれています。カードは1つのページに置き、ほかのページからは [[${e}]] のチップで指してください`,
+        })
     }
   const drills = drillPages(spec)
   const parents = parentIds(spec)
   spec.components.forEach((c, i) => {
     if (parents.has(c.id) && !drills.has(c.id))
-      warnings.push({ path: `components.${i}`, message: `${c.id} は子(parent が ${c.id} のコンポーネント)を持ちますが、中身の図(\`\`\`devview ${c.id})がどのページにもありません。全体の図の ${c.name} の箱に降りる印が出ず、子が描かれません。中身を見せるなら、置くページ(例: ${pageFile(id, c.id.replace(/[^a-z0-9-]/g, "") || "detail")})に \`\`\`devview ${c.id} を置いてください` })
+      warnings.push({
+        path: `components.${i}`,
+        message: `${c.id} は子(parent が ${c.id} のコンポーネント)を持ちますが、中身の図(\`\`\`devview ${c.id})がどのページにもありません。全体の図の ${c.name} の箱に降りる印が出ず、子が描かれません。中身を見せるなら、置くページ(例: ${pageFile(id, c.id.replace(/[^a-z0-9-]/g, "") || "detail")})に \`\`\`devview ${c.id} を置いてください`,
+      })
   })
   if (pages.length > 1)
     spec.questions.forEach((q, i) => {
       const at = places.filter((x) => x.placed.has(q.id)).map((x) => x.page)
-      if (at.length && !at.includes("")) warnings.push({ path: `questions.${i}`, message: `${q.id} は ${pageFile(id, at[0])} に置かれています。未決事項は最初のページ(${pageFile(id, "")})に置いてください(冒頭だけで、決めてほしいことが分かるように)` })
+      if (at.length && !at.includes(""))
+        warnings.push({
+          path: `questions.${i}`,
+          message: `${q.id} は ${pageFile(id, at[0])} に置かれています。未決事項は最初のページ(${pageFile(id, "")})に置いてください(冒頭だけで、決めてほしいことが分かるように)`,
+        })
     })
 }

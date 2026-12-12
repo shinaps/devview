@@ -41,7 +41,10 @@ export const PIE_OTHER = "その他"
 const cellsOf = (l: string) => l.split("|").map((x) => x.trim())
 /** 数。3桁の区切り・%・単位の文字は外して読む(「380万円」「46%」も書ける)。読めなければ null */
 export const figureNum = (t: string | undefined) => {
-  const s = (t ?? "").trim().replace(/[,_\s]/g, "").replace(/(%|％|[^\d.]+)$/u, "")
+  const s = (t ?? "")
+    .trim()
+    .replace(/[,_\s]/g, "")
+    .replace(/(%|％|[^\d.]+)$/u, "")
   if (!/^-?\d+(\.\d+)?$/.test(s)) return null
   return Number(s)
 }
@@ -106,7 +109,11 @@ function parseSankey(body: string[], issues: FigureIssue[]): Figure {
     if (outs.has(n)) continue
     const into = kept.filter((l) => l.to === n)
     const from = [...new Set(into.map((l) => l.from))]
-    if (from.length > 1) issues.push({ line: lineOf.get(into[1]), message: `「${n}」には ${from.join("・")} からの流れが1つの節にまとまって入ります。元ごとに分けるなら「${from[0]}/${n}」のように、元の名前と / を前に付けます(図には「${n}」と出ます)` })
+    if (from.length > 1)
+      issues.push({
+        line: lineOf.get(into[1]),
+        message: `「${n}」には ${from.join("・")} からの流れが1つの節にまとまって入ります。元ごとに分けるなら「${from[0]}/${n}」のように、元の名前と / を前に付けます(図には「${n}」と出ます)`,
+      })
   }
   return { kind: "sankey", title, unit, links }
 }
@@ -167,7 +174,8 @@ function parsePie(body: string[], words: string[], issues: FigureIssue[]): Figur
     slices.push({ name: c[0], value: v })
   })
   const percent = marks.length > 0 && marks.every(Boolean)
-  if (marks.some(Boolean) && !percent) issues.push({ message: "% を付けた値と付けない値が混ざっています。全部を % の割合で書くか、全部を量で書いてください(量なら割合は自動で出ます)" })
+  if (marks.some(Boolean) && !percent)
+    issues.push({ message: "% を付けた値と付けない値が混ざっています。全部を % の割合で書くか、全部を量で書いてください(量なら割合は自動で出ます)" })
   const total = slices.reduce((a, s) => a + s.value, 0)
   if (percent && Math.abs(total - 100) > 0.5) issues.push({ message: `割合の合計が ${+total.toFixed(2)}% で、100% になりません。足りない分は「その他」の行に書いてください` })
   if (!slices.length) issues.push({ error: true, message: "```pie の中に「名前 | 値」の行を書いてください(1行目を「項目 | 費用(万円)」の見出しにすると単位が出ます)" })

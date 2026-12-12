@@ -91,4 +91,3 @@ export function parseHunk(line: string): { old: number; new: number } | undefine
   const m = /^@@ -(\d+)(?:,\d+)? \+(\d+)/.exec(line)
   return m ? { old: Number(m[1]), new: Number(m[2]) } : undefined
 }
-

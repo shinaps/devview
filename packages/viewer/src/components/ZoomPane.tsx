@@ -94,7 +94,33 @@ export function useFocusFollow(frame: RefObject<HTMLElement | null>, on: boolean
 /** 選ばなかった配置の大きさと、線のたどりやすさ(線で選ぶ図だけ) */
 type Alt = { width: number; height: number; cost?: number }
 
-export function Thumb({ width, height, fitTo, pad = 0, label, corner, head, foot, alts = [], cost, cross, children }: { width: number; height: number; fitTo?: { width: number; height: number }; pad?: number; label: string; corner?: ReactNode; head?: ReactNode; foot?: ReactNode; alts?: Alt[]; cost?: number; cross?: [number, number]; children: ReactNode }) {
+export function Thumb({
+  width,
+  height,
+  fitTo,
+  pad = 0,
+  label,
+  corner,
+  head,
+  foot,
+  alts = [],
+  cost,
+  cross,
+  children,
+}: {
+  width: number
+  height: number
+  fitTo?: { width: number; height: number }
+  pad?: number
+  label: string
+  corner?: ReactNode
+  head?: ReactNode
+  foot?: ReactNode
+  alts?: Alt[]
+  cost?: number
+  cross?: [number, number]
+  children: ReactNode
+}) {
   const open = useContext(ExpandCtx)
   const box = useRef<HTMLDivElement>(null)
   const [colW, setColW] = useState(0)
@@ -135,7 +161,11 @@ export function Thumb({ width, height, fitTo, pad = 0, label, corner, head, foot
       tabIndex={open ? 0 : undefined}
       aria-label={open ? `${label}を大きく見る` : label}
       title={open ? "大きく見る" : undefined}
-      className={cn(panelClass, "overflow-hidden select-none", open && "cursor-zoom-in transition-colors hover:border-line-2 focus-visible:border-primary focus-visible:outline-none")}
+      className={cn(
+        panelClass,
+        "overflow-hidden select-none",
+        open && "cursor-zoom-in transition-colors hover:border-line-2 focus-visible:border-primary focus-visible:outline-none",
+      )}
       onClick={(e) => {
         // 図の中のボタン・リンク(添付の図の印・置き換え先の札など)と影響の札(押すと影響のカードへ移る。札の文字ごとに押し分けるので span で作ってある)は、それぞれの動きにする
         // 構成図のコンポーネントの箱を押したときは、大きく見る画面でもその箱が枠に入る所から見せる(背の高い図を上端から見せると、下の段の箱は枠の外になる)
@@ -151,16 +181,19 @@ export function Thumb({ width, height, fitTo, pad = 0, label, corner, head, foot
       }}
     >
       <FigureBar className="px-3 pt-2.5">{head}</FigureBar>
-      <div
-        ref={box}
-        data-thumb-box
-        className="relative overflow-hidden"
-        style={{ height: colW ? Math.ceil((height + 2 * pad) * s) : 160 }}
-      >
-      <div data-thumb-scale className={cn("absolute top-0 left-0 origin-top-left", !colW && "invisible")} style={{ width, height, transform: `translate(${(colW - width * s) / 2}px, ${pad * s}px) scale(${s})` }}>
-        {children}
-      </div>
-      {corner && <div data-zoom-corner className="absolute top-3 left-3">{corner}</div>}
+      <div ref={box} data-thumb-box className="relative overflow-hidden" style={{ height: colW ? Math.ceil((height + 2 * pad) * s) : 160 }}>
+        <div
+          data-thumb-scale
+          className={cn("absolute top-0 left-0 origin-top-left", !colW && "invisible")}
+          style={{ width, height, transform: `translate(${(colW - width * s) / 2}px, ${pad * s}px) scale(${s})` }}
+        >
+          {children}
+        </div>
+        {corner && (
+          <div data-zoom-corner className="absolute top-3 left-3">
+            {corner}
+          </div>
+        )}
       </div>
       {foot}
     </div>
@@ -251,21 +284,30 @@ export function useFitLayout<L extends { width: number; height: number }>(
     // 縦長でないものがあれば広げない(配置を求める手間を増やさない)。選ぶのは landscape(縦長でなく、横長の枠にいちばん大きく入るもの)
     const plain: L[] = []
     const wider = (ls: L[]) =>
-      overlay !== null || ls.some(wideEnough) ? ls : makeAll(WIDE_STEPS.slice(1).flatMap((k) => AIMS.map((d) => ({ ...wideAim(d), width: wideAim(d).width * k }))), plain).then((more) => [...ls, ...more])
-    void makeAll(aims, plain).then(wider).then((all) => {
-      if (!live) return
-      // 同じ大きさの配置(広げても変わらない図)は1つにする。read の図は、並びだけが違う候補(同じ大きさで線の交わり方が違う)の中から、線のいちばんたどりやすいものを残す
-      const price = all.map((l) => (opts.read && opts.cost ? opts.cost(l) : 0))
-      const keep = all.flatMap((l, i) => (all.some((x, j) => j !== i && x.width === l.width && x.height === l.height && (price[j] < price[i] || (price[j] === price[i] && j < i))) ? [] : [i]))
-      const ls = keep.map((i) => all[i])
-      // read の図(ER図・状態遷移図・クラス図)は、読める大きさに入る候補のうち線をいちばん追いやすい(cost の小さい)ものを選ぶ(縦か横かは問わない)
-      const cost = opts.read && opts.cost ? keep.map((i) => price[i]) : undefined
-      const l = ls[overlay === null ? (cost ? landscapeRead(ls, cost) : landscape(ls)) : chooseFit(ls, w, { pad: PAD, overlay, cost }).index]
-      base.current = l
-      // 縮図の線の交わり(選んだ配置と、ふつうの並びだけから大きさで選んだときの配置)。並びの候補を足して線で選ぶと交わりが減る(増えない)かを smoke が見る
-      const cross: [number, number] | undefined = overlay === null && opts.crossings && plain.length ? [opts.crossings(l), opts.crossings(plain[landscape(plain)])] : undefined
-      setState({ l, alts: ls.flatMap((x, i) => (x === l ? [] : [{ width: x.width, height: x.height, cost: cost?.[i] }])), cost: cost?.[ls.indexOf(l)], cross })
-    })
+      overlay !== null || ls.some(wideEnough)
+        ? ls
+        : makeAll(
+            WIDE_STEPS.slice(1).flatMap((k) => AIMS.map((d) => ({ ...wideAim(d), width: wideAim(d).width * k }))),
+            plain,
+          ).then((more) => [...ls, ...more])
+    void makeAll(aims, plain)
+      .then(wider)
+      .then((all) => {
+        if (!live) return
+        // 同じ大きさの配置(広げても変わらない図)は1つにする。read の図は、並びだけが違う候補(同じ大きさで線の交わり方が違う)の中から、線のいちばんたどりやすいものを残す
+        const price = all.map((l) => (opts.read && opts.cost ? opts.cost(l) : 0))
+        const keep = all.flatMap((l, i) =>
+          all.some((x, j) => j !== i && x.width === l.width && x.height === l.height && (price[j] < price[i] || (price[j] === price[i] && j < i))) ? [] : [i],
+        )
+        const ls = keep.map((i) => all[i])
+        // read の図(ER図・状態遷移図・クラス図)は、読める大きさに入る候補のうち線をいちばん追いやすい(cost の小さい)ものを選ぶ(縦か横かは問わない)
+        const cost = opts.read && opts.cost ? keep.map((i) => price[i]) : undefined
+        const l = ls[overlay === null ? (cost ? landscapeRead(ls, cost) : landscape(ls)) : chooseFit(ls, w, { pad: PAD, overlay, cost }).index]
+        base.current = l
+        // 縮図の線の交わり(選んだ配置と、ふつうの並びだけから大きさで選んだときの配置)。並びの候補を足して線で選ぶと交わりが減る(増えない)かを smoke が見る
+        const cross: [number, number] | undefined = overlay === null && opts.crossings && plain.length ? [opts.crossings(l), opts.crossings(plain[landscape(plain)])] : undefined
+        setState({ l, alts: ls.flatMap((x, i) => (x === l ? [] : [{ width: x.width, height: x.height, cost: cost?.[i] }])), cost: cost?.[ls.indexOf(l)], cross })
+      })
     return () => {
       live = false
     }
@@ -400,7 +442,11 @@ function OverlayPane({ width, height, label, wide = false, hold, onMove, onSettl
     const s = first.scale
     // 全体が入るなら、枠の真ん中に置いて上下左右の余白を揃える。入らないなら、横は中央のまま、図の上端から見せる
     // (縦も中央に合わせると、図の途中を切り取った所から始まり、どこを見ているのか分からない)
-    return { s, x: across && width * s > frameW - 2 * PAD ? PAD : (frameW - width * s) / 2, y: first.whole ? Math.max(0, (frameH - height * s) / 2) : Math.max(PAD, (frameH - height * s) / 2) }
+    return {
+      s,
+      x: across && width * s > frameW - 2 * PAD ? PAD : (frameW - width * s) / 2,
+      y: first.whole ? Math.max(0, (frameH - height * s) / 2) : Math.max(PAD, (frameH - height * s) / 2),
+    }
   }
   const view = moved?.key === key ? moved : natural()
   const setView = (f: (v: { s: number; x: number; y: number }) => { s: number; x: number; y: number }) => setMoved((m) => ({ key, ...f(m?.key === key ? m : natural()) }))
@@ -498,41 +544,51 @@ function OverlayPane({ width, height, label, wide = false, hold, onMove, onSettl
     <>
       {/* 枠。一番上の行(見出しと拡大縮小のボタン)は図を動かす所の外に置き、図の箱や線に重ねない */}
       <div className={cn(panelClass, "overflow-hidden")}>
-      <div ref={barH.ref}>
-        <ZoomBand left={head}>
-          <ZoomButtons onOut={() => zoomAt(1 / STEP, frameW / 2, frameH / 2)} onIn={() => zoomAt(STEP, frameW / 2, frameH / 2)} onFit={() => fit()} />
-        </ZoomBand>
-      </div>
-      <div
-        ref={box}
-        role="group"
-        aria-label={label}
-        // 画像に写すときは、この範囲を等倍で全部入れる(lib/capture)
-        data-capture-box={`0 0 ${width} ${height}`}
-        className="relative cursor-grab touch-none overflow-hidden bg-panel select-none active:cursor-grabbing"
-        style={{ height: frameH }}
-        onPointerDown={(e) => {
-          if ((e.target as HTMLElement).closest("button")) return
-          drag.current = { x: e.clientX, y: e.clientY }
-          e.currentTarget.setPointerCapture(e.pointerId)
-        }}
-        onPointerMove={(e) => {
-          const d = drag.current
-          if (!d) return
-          drag.current = { x: e.clientX, y: e.clientY }
-          onMove?.()
-          setView((v) => ({ ...v, x: v.x + e.clientX - d.x, y: v.y + e.clientY - d.y }))
-        }}
-        onPointerUp={() => (drag.current = null)}
-      >
-        <div className="absolute inset-0">
-          {/* 拡大縮小で組み替えた図は、跳んで見えないよう浮かび上がらせる(動きを減らす設定ではすぐ出す) */}
-          <div key={hold ? `${width}x${height}` : undefined} data-zoom-view data-capture-view className={cn("absolute top-0 left-0 origin-top-left", hold && "animate-page-in motion-reduce:animate-none")} style={{ width, height, transform: `translate(${view.x}px, ${view.y}px) scale(${view.s})` }}>
-            {children}
-          </div>
+        <div ref={barH.ref}>
+          <ZoomBand left={head}>
+            <ZoomButtons onOut={() => zoomAt(1 / STEP, frameW / 2, frameH / 2)} onIn={() => zoomAt(STEP, frameW / 2, frameH / 2)} onFit={() => fit()} />
+          </ZoomBand>
         </div>
-        {corner && <div data-zoom-corner className="absolute top-3 left-3">{corner}</div>}
-      </div>
+        <div
+          ref={box}
+          role="group"
+          aria-label={label}
+          // 画像に写すときは、この範囲を等倍で全部入れる(lib/capture)
+          data-capture-box={`0 0 ${width} ${height}`}
+          className="relative cursor-grab touch-none overflow-hidden bg-panel select-none active:cursor-grabbing"
+          style={{ height: frameH }}
+          onPointerDown={(e) => {
+            if ((e.target as HTMLElement).closest("button")) return
+            drag.current = { x: e.clientX, y: e.clientY }
+            e.currentTarget.setPointerCapture(e.pointerId)
+          }}
+          onPointerMove={(e) => {
+            const d = drag.current
+            if (!d) return
+            drag.current = { x: e.clientX, y: e.clientY }
+            onMove?.()
+            setView((v) => ({ ...v, x: v.x + e.clientX - d.x, y: v.y + e.clientY - d.y }))
+          }}
+          onPointerUp={() => (drag.current = null)}
+        >
+          <div className="absolute inset-0">
+            {/* 拡大縮小で組み替えた図は、跳んで見えないよう浮かび上がらせる(動きを減らす設定ではすぐ出す) */}
+            <div
+              key={hold ? `${width}x${height}` : undefined}
+              data-zoom-view
+              data-capture-view
+              className={cn("absolute top-0 left-0 origin-top-left", hold && "animate-page-in motion-reduce:animate-none")}
+              style={{ width, height, transform: `translate(${view.x}px, ${view.y}px) scale(${view.s})` }}
+            >
+              {children}
+            </div>
+          </div>
+          {corner && (
+            <div data-zoom-corner className="absolute top-3 left-3">
+              {corner}
+            </div>
+          )}
+        </div>
       </div>
     </>
   )

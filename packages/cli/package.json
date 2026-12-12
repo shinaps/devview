@@ -8,16 +8,14 @@
     "devview": "./bin/devview.js"
   },
   "scripts": {
-    "typecheck": "tsc --noEmit -p ."
+    "typecheck": "tsrs --noEmit -p ."
   },
   "dependencies": {
     "@shinaps/devview-schema": "workspace:*",
     "playwright-core": "^1.65.2",
-    "shiki": "4.6.1",
-    "tsx": "^4.23.15"
+    "shiki": "4.6.1"
   },
   "devDependencies": {
-    "@types/node": "^26.6.11",
-    "typescript": "^5.9.3"
+    "@types/node": "^26.6.11"
   }
 }

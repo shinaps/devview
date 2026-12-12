@@ -28,7 +28,8 @@ if (!bump) die("使い方: pnpm release patch|minor|major(または 1.2.3)。修
 // 4つの package.json の版が揃っていなければ、どれを上げるかがわからないので止める(置き換えが一部だけ効いて、版がずれたまま出るのを防ぐ)
 const files = ["package.json", "packages/cli/package.json", "packages/schema/package.json", "packages/viewer/package.json"]
 const versions = files.map((f) => JSON.parse(readFileSync(f, "utf8")).version)
-if (new Set(versions).size !== 1) die(`版が揃っていません(${files.map((f, i) => `${f} ${versions[i]}`).join("・")})。4つの "version" を同じ版に直してコミットしてから実行してください`)
+if (new Set(versions).size !== 1)
+  die(`版が揃っていません(${files.map((f, i) => `${f} ${versions[i]}`).join("・")})。4つの "version" を同じ版に直してコミットしてから実行してください`)
 const cur = versions[0]
 // 今の版を渡したら、前の実行の続き(版を上げるコミットは済んでいる)
 const resume = bump === cur
@@ -75,7 +76,8 @@ if (resume) {
   if (head !== remoteHead) {
     // 前の実行が版を上げるコミットの後(push など)で止まったときは、版はもう上がっている。新しい版ではなく、その版の続きを案内する
     const ahead = ok("git", ["merge-base", "--is-ancestor", "origin/main", "HEAD"])
-    if (ahead && out("git", ["log", "-n1", "--format=%s"]) === `版を ${cur} にする`) die(`前の実行が版を ${cur} にしたところで止まっています。pnpm release ${cur} で続きから出してください`)
+    if (ahead && out("git", ["log", "-n1", "--format=%s"]) === `版を ${cur} にする`)
+      die(`前の実行が版を ${cur} にしたところで止まっています。pnpm release ${cur} で続きから出してください`)
     die("origin main と一致していません(pull か push してから)")
   }
   if (hasTag() || remote(remoteTag)) die(`タグ ${tag} が既にあります。前の実行の続きなら pnpm release ${next}、別の版を出すなら版を指定して実行してください`)
@@ -91,7 +93,7 @@ if (resume) {
 
   try {
     // 出す版は全部の確かめで見る(普段の verify は速い確かめで、埋め込みの枠や構成図の全部の幅を外している)
-    run("pnpm", ["verify", "--full"])
+    run("bun", ["run", "verify", "--full"])
   } catch {
     // 版を上げたファイルを元に戻す(残すと、次の実行が「コミットしていない変更」で止まり、手で戻す手間が要った)
     run("git", ["checkout", "--", ...files, "CHANGELOG.md"])
@@ -107,7 +109,8 @@ try {
   if (!ok("git", ["merge-base", "--is-ancestor", commit, "origin/main"])) run("git", ["push", "-q", "origin", "main"])
   if (!hasTag()) run("git", ["tag", "-a", tag, "-m", `devview ${next}`, commit])
   if (!remoteTag()) run("git", ["push", "-q", "origin", tag])
-  if (!ok("gh", ["release", "view", tag])) run("gh", ["release", "create", tag, "--title", `devview ${next}`, "--notes", `${notes}\n\nインストール・更新の手順は README の「エージェント向け: インストール手順」。`])
+  if (!ok("gh", ["release", "view", tag]))
+    run("gh", ["release", "create", tag, "--title", `devview ${next}`, "--notes", `${notes}\n\nインストール・更新の手順は README の「エージェント向け: インストール手順」。`])
 
   // このMacの CLI とスキルを新しい版にし、実際に呼ばれる devview の版を確かめる
   run("bash", ["scripts/install.sh"])

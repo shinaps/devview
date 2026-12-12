@@ -23,7 +23,9 @@ function TableRow({ className, ...props }: React.ComponentProps<"tr">) {
 }
 
 function TableHead({ className, ...props }: React.ComponentProps<"th">) {
-  return <th data-slot="table-head" className={cn("border-b border-line px-4.5 py-2 text-left align-middle text-xs font-medium whitespace-nowrap text-faint", className)} {...props} />
+  return (
+    <th data-slot="table-head" className={cn("border-b border-line px-4.5 py-2 text-left align-middle text-xs font-medium whitespace-nowrap text-faint", className)} {...props} />
+  )
 }
 
 function TableCell({ className, ...props }: React.ComponentProps<"td">) {

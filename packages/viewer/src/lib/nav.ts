@@ -87,7 +87,11 @@ const spots = (): Record<string, Spot> => {
 }
 export function rememberSpot(doc: string, sig: string, page: string, top: number) {
   const all = { ...spots(), [doc]: { page, top, sig, at: Date.now() } }
-  const kept = Object.fromEntries(Object.entries(all).sort((a, b) => b[1].at - a[1].at).slice(0, SPOTS_MAX))
+  const kept = Object.fromEntries(
+    Object.entries(all)
+      .sort((a, b) => b[1].at - a[1].at)
+      .slice(0, SPOTS_MAX),
+  )
   try {
     storage.setItem(SPOTS_KEY, JSON.stringify(kept))
   } catch {

@@ -39,7 +39,12 @@ export type Listed = { name: string; target: string | null; ids: string[]; title
 /** --list の文の形(1行に1つの図。頭が渡し直す指定) */
 export const listLines = (listed: Listed[]) =>
   listed.length
-    ? listed.map((l) => `${l.target ?? "(--all でだけ書き出せる)"}  ${[l.title && `題 ${l.title}`, l.heading && `見出し ${l.heading}`, l.page && `ページ ${l.page}`, l.item && `項目 ${l.item}`].filter(Boolean).join("・")}  → ${l.file}`).join("\n")
+    ? listed
+        .map(
+          (l) =>
+            `${l.target ?? "(--all でだけ書き出せる)"}  ${[l.title && `題 ${l.title}`, l.heading && `見出し ${l.heading}`, l.page && `ページ ${l.page}`, l.item && `項目 ${l.item}`].filter(Boolean).join("・")}  → ${l.file}`,
+        )
+        .join("\n")
     : "この文書には画像にできる図がありません。"
 /**
  * -o を省いたときの書き先。エージェントが続けてアップロードに使う一時の置き場で、文書のフォルダやリポジトリを汚さない(貼った後に残っても OS が片付ける)。
@@ -79,11 +84,21 @@ export const isOrient = (s: string): s is Orient => s === "auto" || s === "down"
 const VIEWPORT = { width: 1440, height: 1000 }
 
 /** 使う Chrome の候補。DEVVIEW_CHROME・インストール済みの Chrome・Playwright のキャッシュの順(smoke と同じ) */
-function chromes(): { channel?: string; executablePath?: string }[] {
+export function chromes(): { channel?: string; executablePath?: string }[] {
   if (process.env.DEVVIEW_CHROME) return [{ executablePath: process.env.DEVVIEW_CHROME }]
-  const caches = [process.env.PLAYWRIGHT_BROWSERS_PATH, join(homedir(), "Library/Caches/ms-playwright"), join(homedir(), ".cache/ms-playwright"), join(homedir(), "AppData/Local/ms-playwright")].filter((d): d is string => !!d)
+  const caches = [
+    process.env.PLAYWRIGHT_BROWSERS_PATH,
+    join(homedir(), "Library/Caches/ms-playwright"),
+    join(homedir(), ".cache/ms-playwright"),
+    join(homedir(), "AppData/Local/ms-playwright"),
+  ].filter((d): d is string => !!d)
   const bins = ["Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing", "Chromium.app/Contents/MacOS/Chromium", "chrome", "chrome.exe"]
-  const dirs = (d: string, prefix: string) => (existsSync(d) ? readdirSync(d, { withFileTypes: true }).filter((e) => e.isDirectory() && e.name.startsWith(prefix)).map((e) => join(d, e.name)) : [])
+  const dirs = (d: string, prefix: string) =>
+    existsSync(d)
+      ? readdirSync(d, { withFileTypes: true })
+          .filter((e) => e.isDirectory() && e.name.startsWith(prefix))
+          .map((e) => join(d, e.name))
+      : []
   const cached = caches
     .flatMap((c) => dirs(c, "chromium-").sort().reverse())
     .flatMap((d) => dirs(d, "chrome-").flatMap((x) => bins.map((b) => join(x, b))))
@@ -240,7 +255,9 @@ export async function image(html: string, doc: string, pages: string[], o: Image
           return i === undefined ? [] : [parts[i]]
         })()
     if (!picks.length) {
-      o.warn(`「${o.target}」に当たる図がありません。要素の ID か、図の題か、図の前の見出しの文字か、選んで見る部品の項目の名前を指定してください。画像にできる図:\n${parts.map(({ p }) => `  ${[p.ids.length ? `ID ${p.ids.join(" ")}` : "", p.title ? `題 ${p.title}` : "", !p.ids.length && p.heading ? `見出し ${p.heading}` : "", p.item ? `項目 ${p.item}` : ""].filter(Boolean).join("・") || "(ID も題も見出しもない。--all で書き出す)"}  → ${p.name}.${type}`).join("\n")}\n(devview image <文書> --list --json で、渡し直すとその図だけに当たる指定 target と一緒に出せる)`)
+      o.warn(
+        `「${o.target}」に当たる図がありません。要素の ID か、図の題か、図の前の見出しの文字か、選んで見る部品の項目の名前を指定してください。画像にできる図:\n${parts.map(({ p }) => `  ${[p.ids.length ? `ID ${p.ids.join(" ")}` : "", p.title ? `題 ${p.title}` : "", !p.ids.length && p.heading ? `見出し ${p.heading}` : "", p.item ? `項目 ${p.item}` : ""].filter(Boolean).join("・") || "(ID も題も見出しもない。--all で書き出す)"}  → ${p.name}.${type}`).join("\n")}\n(devview image <文書> --list --json で、渡し直すとその図だけに当たる指定 target と一緒に出せる)`,
+      )
       return 1
     }
     // --all は1枚の失敗で止めず、全部を試してから書き出せなかった図をまとめて出す
@@ -278,5 +295,15 @@ type Found = { p: Part; i: number; page: string; at?: [number, number] }
 /** 指定に当たる図の番号。ID → 題 → 見出し → 項目 → それぞれの部分一致の順に照らし、最初に当たったもの */
 const find = (parts: Found[], target: string) => {
   const t = target.trim()
-  return [(p: Part) => p.ids.includes(t), (p: Part) => p.title === t, (p: Part) => p.heading === t, (p: Part) => p.item === t, (p: Part) => p.title.includes(t), (p: Part) => p.heading.includes(t), (p: Part) => !!p.item && p.item.includes(t)].map((f) => parts.findIndex((x) => f(x.p))).find((x) => x >= 0)
+  return [
+    (p: Part) => p.ids.includes(t),
+    (p: Part) => p.title === t,
+    (p: Part) => p.heading === t,
+    (p: Part) => p.item === t,
+    (p: Part) => p.title.includes(t),
+    (p: Part) => p.heading.includes(t),
+    (p: Part) => !!p.item && p.item.includes(t),
+  ]
+    .map((f) => parts.findIndex((x) => f(x.p)))
+    .find((x) => x >= 0)
 }

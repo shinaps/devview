@@ -26,7 +26,14 @@ function HoverCardContent({
   Pick<PreviewCardPrimitive.Positioner.Props, "align" | "side" | "sideOffset" | "collisionBoundary" | "collisionAvoidance"> & { positionerClassName?: string }) {
   return (
     <PreviewCardPrimitive.Portal>
-      <PreviewCardPrimitive.Positioner side={side} sideOffset={sideOffset} align={align} collisionBoundary={collisionBoundary} collisionAvoidance={collisionAvoidance} className={cn("isolate z-40", positionerClassName)}>
+      <PreviewCardPrimitive.Positioner
+        side={side}
+        sideOffset={sideOffset}
+        align={align}
+        collisionBoundary={collisionBoundary}
+        collisionAvoidance={collisionAvoidance}
+        className={cn("isolate z-40", positionerClassName)}
+      >
         <PreviewCardPrimitive.Popup
           data-slot="hover-card-content"
           className={cn(

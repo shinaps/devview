@@ -243,7 +243,9 @@ function FenceRow({ tokens, after, wrap, children }: { tokens: Mark[]; after?: R
           data-placeholder={t.ph || undefined}
           // 差し替える所は、地の色と太さでも分ける(色だけに頼らない)
           className={t.ph ? "rounded-sm bg-mod/16 font-semibold text-mod" : undefined}
-          style={t.ph ? undefined : { color: t.color, fontStyle: t.fontStyle && t.fontStyle & 1 ? "italic" : undefined, fontWeight: t.fontStyle && t.fontStyle & 2 ? 600 : undefined }}
+          style={
+            t.ph ? undefined : { color: t.color, fontStyle: t.fontStyle && t.fontStyle & 1 ? "italic" : undefined, fontWeight: t.fontStyle && t.fontStyle & 2 ? 600 : undefined }
+          }
         >
           {t.content}
         </span>
