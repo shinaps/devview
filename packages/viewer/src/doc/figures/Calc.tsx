@@ -116,7 +116,7 @@ export function CalcFigure({ f }: { f: P }) {
   return (
     <div
       data-figure="calc"
-      className={cn(panelClass, "@container grid items-baseline gap-x-1 px-2 py-3 sm:gap-x-4 sm:px-4 text-sm leading-normal")}
+      className={cn(panelClass, "@container grid overflow-x-auto items-baseline gap-x-1 px-2 py-3 sm:gap-x-4 sm:px-4 text-sm leading-normal")}
       style={{ gridTemplateColumns: `fit-content(32%) minmax(0,1fr) repeat(${cases}, max-content)` }}
     >
       {/*
@@ -126,7 +126,7 @@ export function CalcFigure({ f }: { f: P }) {
       {inputs.length > 0 && (
         <div className="col-span-full grid grid-cols-subgrid items-baseline" style={{ gridTemplateRows: `repeat(${inputs.length}, auto)` }}>
           {inputs.map((x, i) => (
-            <span key={x.name} className="py-0.5 font-semibold" style={{ gridColumn: 1, gridRow: i + 1 }}>
+            <span key={x.name} className="min-w-[4em] py-0.5 font-semibold" style={{ gridColumn: 1, gridRow: i + 1 }}>
               {x.name}
             </span>
           ))}
@@ -203,7 +203,7 @@ export function CalcFigure({ f }: { f: P }) {
       {formulas.map((x, k) => (
         // 行の間の線: 結果の列は式から離れているので、名前と結果を同じ行だと目で辿れるようにする
         <div key={x.name} data-calc-row={x.name} className={cn("col-span-full grid grid-cols-subgrid items-baseline border-t border-line py-1.5", k === 0 && !axis && "mt-2")}>
-          <span className="font-semibold">{x.name}</span>
+          <span className="min-w-[4em] font-semibold">{x.name}</span>
           {/* 列が細いとき(48rem 未満)は、式を名前と結果の下の行へ回し、幅いっぱいに使う(名前と結果の間に挟むと、式が数文字ずつに折れる) */}
           <div className="min-w-0 @max-[48rem]:col-span-full @max-[48rem]:row-start-2">
             <div className="flex flex-wrap gap-x-3">

@@ -24,7 +24,7 @@ export function TopBar({ onSearch }: { onSearch: () => void }) {
   const mac = isMac()
   return (
     // 印刷では出さない(紙の上では検索・保存・テーマを押せない)
-    <header className="flex min-h-12 flex-none items-center gap-2 border-b border-line bg-panel px-3 max-md:sticky max-md:top-0 max-md:z-10 max-md:flex-wrap print:hidden">
+    <header className="@container/bar flex min-h-12 flex-none flex-wrap items-center gap-2 border-b border-line bg-panel px-3 max-md:sticky max-md:top-0 max-md:z-10 print:hidden">
       <div className="flex flex-none items-center gap-2.25 pr-2 pl-1 text-sm font-semibold tracking-[-0.01em]">
         <span className="grid size-5.5 flex-none place-items-center rounded-md bg-primary" aria-hidden="true">
           <svg viewBox="0 0 16 16" className="size-3.5 fill-none stroke-primary-foreground stroke-[1.6] [stroke-linecap:round]">
@@ -33,7 +33,7 @@ export function TopBar({ onSearch }: { onSearch: () => void }) {
             <path d="M7 5h2.5a1.5 1.5 0 0 1 1.5 1.5V9" />
           </svg>
         </span>
-        <span className="max-md:hidden">devview</span>
+        <span className="@max-[46rem]/bar:hidden">devview</span>
       </div>
       {specs.length > 1 && (
         // 題名は省略しない。長い題名は折り返し、バーがその分だけ縦に伸びる
@@ -60,13 +60,13 @@ export function TopBar({ onSearch }: { onSearch: () => void }) {
         <Button
           variant="outline"
           size="sm"
-          className="w-52 justify-start gap-2 font-normal text-faint hover:text-muted-foreground max-md:w-8 max-md:justify-center max-md:p-0"
+          className="w-52 justify-start gap-2 font-normal text-faint hover:text-muted-foreground @max-[46rem]/bar:w-8 @max-[46rem]/bar:justify-center @max-[46rem]/bar:p-0"
           aria-label="検索"
           onClick={onSearch}
         >
           <Search aria-hidden="true" />
-          <span className="max-md:hidden">検索</span>
-          <Kbd className="ml-auto max-md:hidden">{mac ? "⌘" : "Ctrl"} K</Kbd>
+          <span className="@max-[46rem]/bar:hidden">検索</span>
+          <Kbd className="ml-auto @max-[46rem]/bar:hidden">{mac ? "⌘" : "Ctrl"} K</Kbd>
         </Button>
         <Controls />
       </div>

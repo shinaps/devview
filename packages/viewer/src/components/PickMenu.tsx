@@ -34,7 +34,7 @@ export function PickMenu({
             aria-label={label}
             data-pick-menu=""
             {...rest}
-            className="h-auto min-h-8 min-w-0 gap-1.5 py-1 font-normal whitespace-normal text-muted-foreground hover:text-ink"
+            className="h-auto min-h-8 max-w-full min-w-0 gap-1.5 @max-[28rem]/bar:order-1 py-1 font-normal whitespace-normal text-muted-foreground hover:text-ink"
           />
         }
       >
@@ -46,7 +46,7 @@ export function PickMenu({
         <ChevronDown aria-hidden="true" className="flex-none text-faint" />
       </DropdownMenuTrigger>
       {/* ページ全体を送る狭い画面でも、開き始めの項目にフォーカスしたときに本文を送らない。 */}
-      <DropdownMenuContent positionMethod="fixed" align="start" className="min-w-64">
+      <DropdownMenuContent positionMethod="fixed" align="start" className="max-w-(--available-width) min-w-[min(16rem,var(--available-width))]">
         {options.map((x) => (
           <DropdownMenuItem key={x.id} onClick={() => onPick(x.id)} className={cn(x.id === value && "font-medium text-ink")}>
             {Icon && <Icon strokeWidth={1.75} aria-hidden="true" />}

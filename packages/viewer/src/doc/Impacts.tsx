@@ -23,7 +23,7 @@ export function ImpactCard({ impact: x }: { impact: Impact }) {
         id={x.id}
         aside={
           severe?.short && (
-            <span data-severe-label className="flex h-6 flex-none items-center text-sm font-semibold text-err">
+            <span data-severe-label className="ml-auto flex h-6 flex-none items-center text-sm font-semibold text-err">
               {severe.short}
             </span>
           )

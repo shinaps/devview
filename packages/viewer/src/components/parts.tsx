@@ -197,13 +197,13 @@ export function RowId({ tone, className, children, ...props }: { tone?: Tone; cl
  */
 export function ItemHead({ id, tone, aside, children }: { id: string; tone?: Tone; aside?: ReactNode; children: ReactNode }) {
   return (
-    <div className="flex items-start gap-x-3 px-4.5 pt-3.5">
+    <div className="flex flex-wrap items-start gap-x-3 px-4.5 pt-3.5">
       {/* 色の付かない ID は faint にそろえる(題より先に目に入らないように。色が付くのは、読み手が決める番のオレンジだけ)。
           ID の列は固定の幅にする(中身の幅で伸ばすと、「D-12」のような長い ID のカードだけ題が右にずれ、固定の字下げの本文と頭がそろわない) */}
       <RowId tone={tone} data-item-id className={cn("h-6 w-11 flex-none whitespace-nowrap", !tone && "text-faint")}>
         {id}
       </RowId>
-      <span data-item-title className="min-w-0 flex-1 text-base font-semibold">
+      <span data-item-title className={cn("min-w-0 flex-1 text-base font-semibold wrap-anywhere", aside && "@max-[22rem]:order-last @max-[22rem]:basis-full")}>
         {children}
       </span>
       {aside}

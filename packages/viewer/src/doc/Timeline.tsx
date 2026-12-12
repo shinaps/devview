@@ -44,10 +44,17 @@ export function Timeline({ items }: { items: TimelineItem[] }) {
   for (const d of dated) days.push(d?.[1] ?? days.at(-1) ?? firstDay)
   const dayHead = (i: number) => (i === 0 || days[i] !== days[i - 1] ? days[i] : undefined)
   return (
-    <>
+    <div className="@container/timeline">
       {/* 枠のない図なので、図の操作のボタンは部品の一番上の行の右に置く(本文の行に重ねない) */}
       <FigureBar className="mb-1" />
-      <ol className={cn("grid gap-x-3 text-sm leading-normal", phased ? "grid-cols-[max-content_1rem_max-content_minmax(0,1fr)]" : "grid-cols-[max-content_1rem_minmax(0,1fr)]")}>
+      <ol
+        className={cn(
+          "grid gap-x-3 text-sm leading-normal",
+          phased
+            ? "grid-cols-[max-content_1rem_max-content_minmax(0,1fr)] @max-[21rem]/timeline:grid-cols-[max-content_1rem_minmax(0,1fr)]"
+            : "grid-cols-[max-content_1rem_minmax(0,1fr)]",
+        )}
+      >
         {items.map((x, i) => {
           const g = i > 0 && times ? gaps[i - 1] : 0
           const ratio = g > 0 && Number.isFinite(unit) ? g / unit : 0
@@ -74,7 +81,7 @@ export function Timeline({ items }: { items: TimelineItem[] }) {
                   )}
                 </span>
                 <span />
-                {phased && <span />}
+                {phased && <span className="@max-[21rem]/timeline:hidden" />}
               </li>
             ),
             // 行は contents にして ol の列に載せる(時刻の列を全行でそろえる)
@@ -97,14 +104,16 @@ export function Timeline({ items }: { items: TimelineItem[] }) {
                 <span className={cn("absolute w-px bg-line-2", i === 0 ? "top-3" : "top-0", i === items.length - 1 ? "h-3" : "bottom-0")} />
                 <span data-timeline-dot className="relative mt-2.5 size-2.5 rounded-full border-2 border-ink bg-panel" />
               </span>
-              {phased && <span className="py-1.5 [&>[data-phase]]:mr-0">{x.phase && <PhaseTag phase={x.phase} />}</span>}
-              <span data-timeline-text className="py-1.5">
-                <Markdown text={x.text} inline />
+              <span className="contents @max-[21rem]/timeline:block @max-[21rem]/timeline:py-1.5">
+                {phased && <span className="py-1.5 @min-[21rem]/timeline:[&>[data-phase]]:mr-0">{x.phase && <PhaseTag phase={x.phase} />}</span>}
+                <span data-timeline-text className="py-1.5">
+                  <Markdown text={x.text} inline />
+                </span>
               </span>
             </li>,
           ]
         })}
       </ol>
-    </>
+    </div>
   )
 }

@@ -7050,11 +7050,9 @@ const checkThreshold = async (page) => {
       r.selectNodeContents(s.firstChild ?? s)
       return Math.round(r.getClientRects()[0]?.left ?? 0)
     })
-    // 本文の始まり: 行の最後の列の、段階の札を除いた最初の中身の左端
     const text = [...ol.querySelectorAll("[data-timeline-item]")].map((li) => {
-      const body = [...li.lastElementChild.childNodes].find((n) => !(n.nodeType === 1 && (n as HTMLElement).matches("[data-phase]")))
       const r = document.createRange()
-      r.selectNode(body)
+      r.selectNodeContents(li.querySelector("[data-timeline-text]"))
       return Math.round(r.getClientRects()[0]?.left ?? 0)
     })
     // 日付を添えた行(その日の最初の行にだけ添える)
@@ -7065,7 +7063,7 @@ const checkThreshold = async (page) => {
   else {
     if (tlCols.dates.join() !== "0") fail(`時系列の日付が、その日の最初の行に1度だけ添えられない(日付のある行 ${tlCols.dates.join(" ") || "なし"})`)
     if (tlCols.at.length > 1) fail(`時系列の時刻の列で、日付付きの行だけ字の始まりがずれる(${tlCols.at.join(" ")})`)
-    if (tlCols.text.length > 1) fail(`時系列で、段階の札のない行の本文の始まりがそろわない(${tlCols.text.join(" ")})`)
+    if (tlCols.text.length !== 1 || !tlCols.text[0]) fail(`時系列で、段階の札のない行の本文の始まりがそろわない(${tlCols.text.join(" ")})`)
   }
   if (!tl) fail("日付の時系列の見本が見つからない")
   else {
@@ -9034,6 +9032,16 @@ const jobs: [string, () => Promise<unknown>, Promise<unknown>?][] = [
       (p) => checkPieLeaders({ failures }, p),
       (p) => checkChartHeads({ failures }, p),
       (p) => checkNumUnits({ failures }, p),
+      // 幅の必要な図や表は部品の中だけで横に送る。文字を大きくしても文書全体を横に送らせない。
+      async (page) => {
+        await page.setViewportSize({ width: 320, height: 844 })
+        await page.evaluate(() => {
+          document.documentElement.style.fontSize = "150%"
+        })
+        // サイズが変わった直後は ResizeObserver で図を描き直す前の幅が残る。
+        if (!(await until(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1))))
+          failures.push("[部品カタログ] 文字を大きくすると文書が画面の幅を超える")
+      },
     ]),
   ],
   ["文書と手順", () => checkFrame("top", null, "light", [upload, ...fixtures("ratelimit", "incident")]), smokeHtml],

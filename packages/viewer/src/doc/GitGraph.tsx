@@ -51,7 +51,7 @@ export function GitGraph({ git }: { git: GitData }) {
   return (
     <figure data-gitgraph className={cn(panelClass, "overflow-x-auto px-4 py-3")}>
       <FigureBar className={FIGURE_BAR} />
-      <div ref={grid} className="relative grid gap-x-3 text-sm" style={{ gridTemplateColumns: `${w}px minmax(0, 1fr)` }}>
+      <div ref={grid} className="relative grid gap-x-3 text-sm" style={{ gridTemplateColumns: `${w}px minmax(8rem, 1fr)` }}>
         <svg aria-hidden="true" className="pointer-events-none absolute top-0 left-0 overflow-visible" width={w} height="100%">
           {edges.map((e) => (
             <path key={e.key} d={e.d} fill="none" stroke={e.color} strokeWidth={2.5} strokeLinecap="round" />

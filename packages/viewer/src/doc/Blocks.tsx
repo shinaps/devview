@@ -14,13 +14,13 @@ import { Badge } from "../components/ui/badge"
  */
 export function FileTree({ items }: { items: TreeItem[] }) {
   return (
-    <ul className={cn(panelClass, "grid grid-cols-[max-content_max-content_minmax(0,1fr)] gap-x-3 px-3 py-2.5 font-mono text-sm leading-6")}>
+    <ul className={cn(panelClass, "@container/tree grid grid-cols-[fit-content(60%)_max-content_minmax(0,1fr)] gap-x-3 px-3 py-2.5 font-mono text-sm leading-6")}>
       {items.map((x, i) => {
         const Icon = x.dir ? Folder : File
         return (
-          // 行は contents にして、名前・ピル・説明を ul の3つの列に載せる
-          <li key={i} className="contents">
-            <span className="flex min-w-0 items-start gap-2" style={{ paddingLeft: `${x.depth * 1.25}rem` }}>
+          // 名前・ピル・説明の列をそろえ、説明の幅が足りないときだけ次の行へ送る
+          <li key={i} className="col-span-full grid grid-cols-subgrid @max-[26rem]/tree:grid-cols-[minmax(0,1fr)_auto] @max-[26rem]/tree:gap-x-2">
+            <span className="flex min-w-0 items-start gap-2 wrap-anywhere" style={{ paddingLeft: `min(${x.depth} * min(1.25rem, 5cqi), 40%)` }}>
               <Icon aria-hidden="true" className={cn("mt-[5px] flex-none", x.dir ? "text-muted-foreground" : "text-faint")} />
               <span className={cn(x.dir && "font-semibold", x.change === "removed" && `text-muted-foreground ${STRUCK}`)}>
                 {x.name}
@@ -28,7 +28,9 @@ export function FileTree({ items }: { items: TreeItem[] }) {
               </span>
             </span>
             <span>{x.change && <Pill change={x.change} className="mt-0.5" />}</span>
-            <span className="min-w-0 font-sans text-sm text-muted-foreground">{x.note && <Markdown text={x.note} inline />}</span>
+            <span className="min-w-0 font-sans text-sm text-muted-foreground @max-[26rem]/tree:col-span-full @max-[26rem]/tree:pb-2 @max-[26rem]/tree:empty:hidden">
+              {x.note && <Markdown text={x.note} inline />}
+            </span>
           </li>
         )
       })}

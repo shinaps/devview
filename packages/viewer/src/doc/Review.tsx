@@ -135,12 +135,12 @@ function showItem(st: ReviewStatusKind) {
  */
 export function FocusCard({ f }: { f: Focus }) {
   return (
-    <Card data-ref={f.id}>
+    <Card data-ref={f.id} className="@container">
       <ItemHead
         id={f.id}
         tone={f.ask ? "warn" : undefined}
         aside={
-          <span data-aspect className="flex h-6 flex-none items-center text-sm text-muted-foreground">
+          <span data-aspect className="ml-auto flex h-6 flex-none items-center text-sm text-muted-foreground">
             {ASPECT_LABEL[f.aspect]}
           </span>
         }

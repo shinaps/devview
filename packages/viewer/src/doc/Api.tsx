@@ -529,17 +529,19 @@ function CallsChain({ e }: { e: Endpoint }) {
           {chip(route[0].from)}
           {route.map((k, i) => (
             // 手順のラベル・矢印・行き先は1つにまとめて折る(矢印で区切って折ると、次の行が「→」から始まるか、矢印だけが行末に残る)。
-            // 折り返した行は手順のラベルから始まり、「〜する → 行き先」と読める
-            <span key={i} data-chain-to className="inline-flex max-w-full items-center gap-2">
+            // 1手順だけでも収まらないときは矢印と行き先を一緒に次の行へ送る
+            <span key={i} data-chain-to className="inline-flex max-w-full flex-wrap items-center gap-2">
               {(k.label || k.async || k.change) && (
-                <span className={cn("inline-flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground", k.change === "removed" && STRUCK)}>
+                <span className={cn("inline-flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-muted-foreground", k.change === "removed" && STRUCK)}>
                   {k.label && <span className="wrap-anywhere [word-break:auto-phrase]">{k.label}</span>}
                   {k.async && <span className="rounded-sm border border-line px-1 text-fine">待たない</span>}
                   {k.change && <Pill change={k.change} />}
                 </span>
               )}
-              <MoveRight aria-label="へ" className="flex-none text-faint" />
-              {chip(k.to)}
+              <span className="inline-flex max-w-full items-center gap-2">
+                <MoveRight aria-label="へ" className="flex-none text-faint" />
+                {chip(k.to)}
+              </span>
             </span>
           ))}
         </div>
