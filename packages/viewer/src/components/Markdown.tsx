@@ -147,8 +147,9 @@ export function Heading({ level, toc, wrapped, children, ...rest }: { level: num
   return (
     // 文書の頭の見出しだけ上の余白をなくす(first:mt-0)。wrapped は、節の枠(section)の頭に置いた見出しで、枠の中では1つ目でも文書の頭ではないので余白を残す
     // 本文の h2〜h4 はフォーカスできるが Tab では止まらない(tabIndex -1。見出しの多い文書で Tab の数が増えすぎ、部品の操作へ届くのが遅くなる)。
+    // 印刷では見出しの直後でページを切らない(ページの終わりに見出しだけが残ると、続きの中身と離れる)。
     // 目次・⌘K・# のリンクで着いた見出しにフォーカスが移るので、そこで Shift+F10・メニューキーを押すと、節を画像にするメニューが開く(components/SectionMenu)
-    <Tag data-heading={toc ? "" : undefined} data-level={level} tabIndex={toc && level <= 3 ? -1 : undefined} className={cn(H_CLASS[level], "scroll-mt-6 rounded-sm outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary", !wrapped && "first:mt-0")} {...rest}>
+    <Tag data-heading={toc ? "" : undefined} data-level={level} tabIndex={toc && level <= 3 ? -1 : undefined} className={cn(H_CLASS[level], "scroll-mt-6 rounded-sm print:break-after-avoid outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary", !wrapped && "first:mt-0")} {...rest}>
       {children}
     </Tag>
   )

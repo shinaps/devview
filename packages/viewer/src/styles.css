@@ -3,14 +3,17 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 
-/* テーマ: OS 設定に従い、<html data-theme="light|dark"> で上書きする(index.html と Shell の useTheme)。 */
+/* テーマ: OS 設定に従い、<html data-theme="light|dark"> で上書きする(index.html と Shell の useTheme)。
+   印刷はいつもライトにする(ブラウザは既定で地の色を刷らないので、ダークのまま刷ると白い紙に薄い文字が載る) */
 @custom-variant dark {
-  &:where([data-theme="dark"], [data-theme="dark"] *) {
-    @slot;
-  }
-  @media (prefers-color-scheme: dark) {
-    &:where(:root:not([data-theme="light"]), :root:not([data-theme="light"]) *) {
+  @media not print {
+    &:where([data-theme="dark"], [data-theme="dark"] *) {
       @slot;
+    }
+    @media (prefers-color-scheme: dark) {
+      &:where(:root:not([data-theme="light"]), :root:not([data-theme="light"]) *) {
+        @slot;
+      }
     }
   }
 }
@@ -158,6 +161,11 @@
   }
   :root[data-theme="dark"] {
     color-scheme: dark;
+  }
+  @media print {
+    :root, :root[data-theme="dark"] {
+      color-scheme: light;
+    }
   }
 
   [data-kind] { --k: var(--color-faint); }

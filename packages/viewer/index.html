@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ja" class="h-full">
+<html lang="ja" class="h-full print:h-auto">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -7,8 +7,8 @@
     <meta name="claude:search" content="ソフトウェアの機能設計を1つのJSONスペックから描き分けるレビュー用ビューア。サイドバーで概要(構成図・影響)、ストーリー(フローを含む)、API、データ、実装レビューを切り替え、要素を選ぶと右のインスペクタに詳細と関連が出る。課題管理ツールのような落ち着いたアプリ画面でライトとダークに対応する。" />
     <script>try{const t=localStorage.getItem("devview:theme");if(t)document.documentElement.dataset.theme=t}catch{}</script>
   </head>
-  <body class="h-full overflow-hidden max-md:overflow-auto">
-    <div id="root" class="h-full"></div>
+  <body class="h-full overflow-hidden max-md:overflow-auto print:h-auto print:overflow-visible">
+    <div id="root" class="h-full print:h-auto"></div>
     <script type="application/json" id="spec"></script>
     <script type="module" src="/src/main.tsx"></script>
   </body>

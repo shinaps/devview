@@ -1,6 +1,7 @@
 import { panelClass } from "./parts"
 import { Maximize, Minus, Plus } from "lucide-react"
 import { useContext, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react"
+import { flushSync } from "react-dom"
 import { Button } from "@/components/ui/button"
 import { ButtonGroup } from "@/components/ui/button-group"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
@@ -107,7 +108,13 @@ export function Thumb({ width, height, pad = 0, label, corner, head, foot, alts 
     ro.observe(el)
     const resize = () => setScreen(window.innerHeight)
     addEventListener("resize", resize)
-    return () => (ro.disconnect(), removeEventListener("resize", resize))
+    // 印刷では、beforeprint の後にブラウザが ResizeObserver を待たずに紙の幅で組んで刷る。画面の幅で縮めたままだと図の右が切れるので、
+    // 紙の列の幅(PRINT_COL)で縮め直し、刷る前に描き終える(flushSync。待つと描く前に刷られる)。紙の幅は beforeprint の時点ではまだ測れない
+    const print = () => flushSync(() => setColW(Math.min(el.clientWidth, PRINT_COL)))
+    const back = () => setColW(el.clientWidth)
+    addEventListener("beforeprint", print)
+    addEventListener("afterprint", back)
+    return () => (ro.disconnect(), removeEventListener("resize", resize), removeEventListener("beforeprint", print), removeEventListener("afterprint", back))
   }, [])
   const staged = useContext(StagedCtx)
   const s = colW ? thumbScale(width + 2 * pad, height + 2 * pad, colW, 0, staged ?? undefined) : 1
@@ -160,6 +167,11 @@ export function Thumb({ width, height, pad = 0, label, corner, head, foot, alts 
 }
 
 const PAD = 24
+/**
+ * 印刷のときの縮図の幅(px)。A4 縦に Chrome の既定の余白(約 1cm)で刷ったときの本文の幅(約 717px)より少し狭くする
+ *(紙の幅は刷る前に測れないため。Letter はこれより広いので入り、余白なしで刷ると図が少し小さめになるだけで切れない)
+ */
+const PRINT_COL = 700
 /** 全体を枠に入れる倍率。等倍より大きくはしない */
 const wholeScale = (width: number, height: number, frameW: number, frameH: number) => Math.max(MIN, Math.min(1, (frameW - 2 * PAD) / width, (frameH - 2 * PAD) / height))
 const MIN = 0.2

@@ -4500,6 +4500,34 @@ const checkErLayout = async (shared) => {
   await ctx?.close()
 }
 
+// 印刷(A4 の PDF)。本文が内側の箱でスクロールしたままだと1ページで切れ、上のバー・目次・図の操作のボタンまで刷られる。
+// 画面の幅で縮めた縮図は紙の右で切れるので、刷る前(beforeprint)に紙の列の幅(700px 以下)で組み直す。ブラウザは知らせの直後に刷るので、知らせた直後の幅を見る
+const checkPrint = async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, reducedMotion: "reduce" })
+  const page = await ctx.newPage()
+  const fail = (m) => failures.push(`[印刷] ${m}`)
+  await page.goto(base + "gateway.html")
+  await until(() => page.locator("main").evaluate((m) => m.querySelectorAll(".react-flow").length >= 3 && !m.querySelector(".react-flow.invisible")), 8000)
+  const pdf = await page.pdf({ format: "A4", margin: { top: "10mm", right: "10mm", bottom: "10mm", left: "10mm" } })
+  const pages = pdf.toString("latin1").match(/\/Type\s*\/Page\b/g)?.length ?? 0
+  if (pages < 2) fail(`A4 で ${pages} ページしか刷られない(本文が内側の箱でスクロールしたまま)`)
+  const controls = () => page.evaluate(() => [...document.querySelectorAll('header:not(main header), nav[aria-label="目次"], main [data-figure-bar] button')].filter((e) => e.getClientRects().length).length)
+  if (!(await controls())) fail("画面で上のバー・目次・図の操作のボタンが見つからない(印刷で消えるかを確かめられない)")
+  await page.emulateMedia({ media: "print" })
+  const r = await page.evaluate(() => {
+    dispatchEvent(new Event("beforeprint"))
+    const thumbs = [...document.querySelectorAll("main [data-thumb-scale]")].map((e) => Math.round(e.getBoundingClientRect().width))
+    dispatchEvent(new Event("afterprint"))
+    return { thumbs }
+  })
+  const left = await controls()
+  if (left) fail(`印刷で上のバー・目次・図の操作のボタンが ${left} 個出る`)
+  if (!r.thumbs.length) fail("縮図が見つからない")
+  const wide = r.thumbs.filter((w) => w > 701)
+  if (wide.length) fail(`刷る前に縮図を紙の幅で組み直していない(幅 ${wide.join("・")}px)`)
+  await ctx.close()
+}
+
 // 目次(D1 の見出しの並び: 9 個の ## と 2 個の ###、長い「Cloudflareの全体像とD1の分け方」を含む文書)。
 // 目次は本文の列の右の縁のすぐ外に置き、列と一緒に動く。項目は1行で出すのが基本で、右の空きが足りるかぎり全部の項目が1行に入る幅まで広げる。
 // 足りない幅では文節で折る(英数字の語の途中では折らない)。## は太く大きく、### は細く小さく字下げして従え、まとまりの間を空ける。
@@ -9869,6 +9897,7 @@ const jobs = [
   ...[[1280, 1], [1920, 1.5], [1920, 2]].map((w, k) => (k ? full : (x) => x)([`文字 ${w.join(" ")}`, () => checkText("text.html", w)])),
   ["文字 catalog", () => checkText("catalog.html", [1280, 1])],
   ["目次", checkToc],
+  ["印刷", checkPrint],
   ["flow-continue", checkFlowContinue],
   // 構成図の最初の見え方は、画面の大きさごとに材料を4つの組に分け、それぞれ smoke.html の中で文書を切り替えて見る
   // 文書ごとに切り替えて見るので重く、全部の確かめだけ(凡例・置き換え先の札・説明の吹き出しは、ここでしか出ない)

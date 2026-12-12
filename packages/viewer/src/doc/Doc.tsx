@@ -183,7 +183,7 @@ export function Doc() {
     <div className="@container/doc">
       <div
         data-doc-grid
-        className="grid animate-page-in px-10 pt-9 pb-24 motion-reduce:animate-none max-md:px-4 max-md:pt-5 max-md:pb-12"
+        className="grid animate-page-in px-10 pt-9 pb-24 motion-reduce:animate-none max-md:px-4 max-md:pt-5 max-md:pb-12 print:p-0"
       >
         <Column folded={folded} onFolded={setFolded} heads={heads}>
           <header className="mb-6">
@@ -444,7 +444,8 @@ function Column({ children, folded, onFolded, heads }: { children: ReactNode; fo
   })()
   return (
     <div className="min-w-0">
-      <div ref={box} data-column className={cn("relative w-full", !toc && "mx-auto")} style={toc ? { width: toc.c, marginLeft: toc.left } : { maxWidth: `${col ?? COL_DEFAULT}rem` }}>
+      {/* 印刷では、画面で決めた幅と位置(style)を捨てて紙の幅いっぱいに置く(画面の幅のままだと右が紙の外に切れる) */}
+      <div ref={box} data-column className={cn("relative w-full print:ml-0! print:w-auto! print:max-w-none!", !toc && "mx-auto")} style={toc ? { width: toc.c, marginLeft: toc.left } : { maxWidth: `${col ?? COL_DEFAULT}rem` }}>
         {/* 目次は本文より前に置く(キーボードで Tab を進めたとき、長い本文を抜けた最後ではなく、本文の前に目次に届くように)。見た目の位置は列の右 */}
         <div data-toc-box className="absolute inset-y-0 left-full" style={{ marginLeft: `${TOC_GAP}rem`, width: toc?.width ?? 0 }}>
           <Toc visible={!!toc} heads={heads} onWidth={setNatural} />
@@ -1228,7 +1229,8 @@ const FIGURES = new Set([
  * 埋め込んだ部品の包み。図(FIGURES)には、枠の内側の右上に操作のボタンを付ける(FigureTools。ボタンは図が自分の一番上の行に置く)。
  * className は文書の中とオーバーレイの中の両方の中身に効く。id は部品に書いた要素の ID(devview image で部品を選ぶのに使う)。
  * 要素の題(図の題・判断の題・部品の名前など)は data-part-title に入れ、画像のファイル名と、label を省いた部品のボタンの名前にする(内部の ID を見せない)。
- * 本文の図は縮図なので、縮図を押したとき(と手順図の再生・検索で手順を選んだとき)も大きく見る画面を開く(ExpandCtx。開くときの頼みは intent)
+ * 本文の図は縮図なので、縮図を押したとき(と手順図の再生・検索で手順を選んだとき)も大きく見る画面を開く(ExpandCtx。開くときの頼みは intent)。
+ * 印刷では部品の途中でページを切らない(図が2ページに割れると全体が見えない。1ページより長い部品はブラウザが切る)
  */
 function Part({ name, label, id, items, className, children }: { name: string; label?: string; id?: string; items?: string[]; className?: string; children: ReactNode }) {
   const { model } = useSpecData()
@@ -1247,7 +1249,7 @@ function Part({ name, label, id, items, className, children }: { name: string; l
   // 写し台(画像のための描き直し)。図の画像と、ページ全体の画像(図でない部品も、見ている画面の幅によらない決まった幅で描き直す)に使う
   const stage = useCaptureStage(root, children, className)
   return (
-    <div ref={root} data-block={name} data-figure-part={figure || undefined} data-part-id={id || undefined} data-part-title={title} className={cn("relative mt-7 mb-6", className)}>
+    <div ref={root} data-block={name} data-figure-part={figure || undefined} data-part-id={id || undefined} data-part-title={title} className={cn("relative mt-7 mb-6 print:break-inside-avoid", className)}>
       {stage}
       {/* 図でない部品の中の縮図(API やイベントを並べた中の手順図など)も、押すと大きく見る画面で開く */}
       <ExpandCtx value={open}>
