@@ -190,14 +190,48 @@ export function Toc({ visible, heads, onWidth }: { visible: boolean; heads: DocH
       cancelAnimationFrame(frame)
     }
   }, [key])
-  // 目次そのものが長くてはみ出すときは、光っている項目が見える所まで目次だけを送る(本文は動かさない)
-  useEffect(() => {
+  // 目次が画面の高さに入らないときも、目次だけのスクロールは作らない(本文のスクロールの中にもう1つスクロールがあると、
+  // どちらが動くのか分からず、ホイールが目次の端で本文へ抜けたり抜けなかったりする)。
+  // 代わりに本文のスクロールに連動して目次を送る: 本文をどれだけ読み進めたかの割合で、目次のはみ出す分のうちどこまで上へずらすかを決める
+  //(先頭では目次の頭、終わりでは目次の終わりが見える)。見出しの偏った文書で今の項目が外れるときは、今の項目が見える所までずらす。
+  // ずらすのは sticky の top を負にして行う(transform で動かすと、列の下端で sticky が押し上げる分と二重に動く)
+  useLayoutEffect(() => {
     const n = nav.current
-    const a = n?.querySelector<HTMLElement>("[aria-current]")
-    if (!n || !a) return
-    if (a.offsetTop < n.scrollTop) n.scrollTop = a.offsetTop - 8
-    else if (a.offsetTop + a.offsetHeight > n.scrollTop + n.clientHeight) n.scrollTop = a.offsetTop + a.offsetHeight - n.clientHeight + 8
-  }, [active])
+    if (!n) return
+    let frame = 0
+    const place = () => {
+      frame = 0
+      const { page, box } = docScroller()
+      const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16
+      const top = 2.25 * rem
+      const view = page ? innerHeight : box.clientHeight
+      const over = n.scrollHeight - (view - top - 1.5 * rem)
+      if (over <= 0) return void (n.style.top = "")
+      const range = box.scrollHeight - box.clientHeight
+      let shift = range > 0 ? (over * box.scrollTop) / range : 0
+      const a = n.querySelector<HTMLElement>("[aria-current=location]") ?? n.querySelector<HTMLElement>("[aria-current]")
+      if (a) {
+        const y = a.getBoundingClientRect().top - n.getBoundingClientRect().top
+        const avail = view - top - 1.5 * rem
+        shift = Math.min(Math.max(shift, y + a.offsetHeight - avail + 8), y - 8)
+      }
+      n.style.top = `${top - Math.min(Math.max(shift, 0), over)}px`
+    }
+    const on = () => (frame ||= requestAnimationFrame(place))
+    place()
+    document.addEventListener("scroll", on, { passive: true, capture: true })
+    addEventListener("resize", on)
+    // 目次の中身(ページを移ったときの項目)や本文の高さが変わったときも置き直す
+    const ro = new ResizeObserver(on)
+    ro.observe(n)
+    ro.observe(docScroller().box)
+    return () => {
+      document.removeEventListener("scroll", on, { capture: true })
+      removeEventListener("resize", on)
+      ro.disconnect()
+      cancelAnimationFrame(frame)
+    }
+  }, [active, key])
   // 目次に載せるのは ### まで(#### より下は細かく、目次が長くなって今どこかを見失う)。#### 以下を読んでいるときは、その上の見出しを光らせる
   const shown = heads.flatMap((h, i) => (h.level <= 3 ? [i] : []))
   const current = shown.findLast((i) => i <= active) ?? shown[0]
@@ -297,7 +331,7 @@ export function Toc({ visible, heads, onWidth }: { visible: boolean; heads: DocH
       aria-label="目次"
       className={cn(
         // 印刷では出さない(紙では押して送れず、本文の右に置くと本文の幅を削る)
-        "sticky top-9 max-h-[calc(100dvh-7rem)] overflow-y-auto print:hidden data-measure:invisible data-measure:fixed data-measure:top-0 data-measure:left-0 data-measure:block data-measure:max-h-none data-measure:w-max",
+        "sticky top-9 print:hidden data-measure:invisible data-measure:fixed data-measure:top-0 data-measure:left-0 data-measure:block data-measure:w-max",
         !visible && "hidden",
       )}
     >

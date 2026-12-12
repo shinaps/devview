@@ -1964,6 +1964,22 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
           const top = await app.locator("main").evaluate((m) => m.scrollTop)
           throw new Error(`先頭に戻っても、目次の光る見出しが戻らない(${cur} / ${hs} / scrollTop ${top})`)
         }
+        // 目次は自分ではスクロールしない(本文のスクロールの中にもう1つスクロールを作らない)。高さに入らない目次は本文のスクロールに連動して送られ、
+        // どこまで読み進めても光る項目が画面の中に見えている
+        for (const f of [0.5, 1]) {
+          await app.locator("main").evaluate((m, f) => m.scrollTo(0, f * (m.scrollHeight - m.clientHeight)), f)
+          const ok = () =>
+            app.locator('nav[aria-label="目次"]').evaluate((n) => {
+              const a = n.querySelector("[aria-current=location]")
+              if (!a) return true
+              const r = a.getBoundingClientRect()
+              return r.top >= 0 && r.bottom <= innerHeight
+            })
+          if (!(await until(ok))) throw new Error(`本文を ${f * 100}% まで送ると、目次の光る項目が画面の外に出る`)
+        }
+        const own = await app.locator('nav[aria-label="目次"]').evaluate((n) => getComputedStyle(n).overflowY)
+        if (own !== "visible") throw new Error(`目次が自分のスクロールを持つ(overflow-y: ${own})`)
+        await app.locator("main").evaluate((m) => m.scrollTo(0, 0))
         frameSeen.add("outline")
       })
       // 短い経路・手順のラベル・自分自身への手順・障害の印(手順のラベルは再生する前に見る)。同じ仕組みなので通常の表示のライトだけで確かめ、どの文書にも出てこなければ最後に失敗にする
