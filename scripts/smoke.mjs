@@ -1634,7 +1634,7 @@ const skipped = []
 const JOBS = Number(process.env.SMOKE_JOBS) || Math.max(2, availableParallelism() - 2)
 
 // 広い画面(1280〜4K)と、ブラウザの倍率 150%・200%(CSS の幅が狭くなる): 本文の列は画面の中央(目次の入る空きがなければ左へ寄る)、目次は列の右の縁のすぐ外。
-// 文も部品も、左右の端を列の端に揃える(はみ出しも、中身の幅での縮みもない)
+// 文も部品も、左右の端を列の端に揃える(はみ出しも、中身の幅での縮みもない)。差分とコードだけは、列の外の空きへ広げてよい(wideOk)
 const checkWidth = async ([width, zoom]) => {
   const tag = `[幅 ${width}${zoom > 1 ? ` 倍率 ${zoom * 100}%` : ""}]`
   const ctx = await browser.newContext({ viewport: { width: Math.round(width / zoom), height: Math.round((width * 0.5625) / zoom) }, deviceScaleFactor: zoom, reducedMotion: "reduce" })
@@ -1650,7 +1650,7 @@ const checkWidth = async ([width, zoom]) => {
     const paras = [...document.querySelectorAll("main article > p")].map(box)
     // 部品の見える枠: 枠そのものの部品(コード・時系列)は自身、埋め込みはカード、ほかは包みの最初の子。囲みと表も
     const frames = [...document.querySelectorAll("main article > [data-block]")].flatMap((e) =>
-      e.tagName === "PRE" || e.tagName === "OL" ? [e] : e.dataset.block === "embed" ? [...e.querySelectorAll(":scope > [data-ref]")] : e.firstElementChild ? [e.firstElementChild] : [],
+      e.tagName === "PRE" || e.tagName === "OL" ? [e] : e.dataset.block === "embed" ? [...e.querySelectorAll(":scope > [data-ref]")] : e.firstElementChild ? [e.querySelector(":scope > [data-wide] > *") ?? e.firstElementChild] : [],
     )
     const parts = [...frames, ...document.querySelectorAll("main article > [data-alert], main article > [data-table]")]
       .map((e) => {
@@ -1678,11 +1678,17 @@ const checkWidth = async ([width, zoom]) => {
     const room = m.area.r - m.area.l - 15 * m.rem
     if (m.col.w < Math.min(52 * m.rem, room) - 1) failures.push(`${tag} 本文の列が既定の幅より細い(${Math.round(m.col.w)}px・既定 ${52 * m.rem}px・目次の下限を除いた幅 ${Math.round(room)}px)`)
   }
+  // 列より広い差分・コードは、列の外の空きの全部(本文の枠の左の内側まで)を使い、目次があれば右の端を列に揃えて左へ、なければ左右に同じだけ広がる(目次に重ならない)
+  const wideOk = (m, p) =>
+    (p.name === "diff" || p.name === "code") &&
+    p.l < m.col.l - 1 &&
+    Math.abs(p.l - m.area.l) <= 1 &&
+    (m.toc ? Math.abs(p.r - m.col.r) <= 1 : Math.abs(p.l + p.r - m.col.l - m.col.r) <= 2 && p.r <= m.area.r + 1)
   // 文も部品も、左右の端が列の端に揃う(列を広げきって目次を畳んだときも見る)
   const aligned = (m, tag) => {
     if (m.parts.length < 10) failures.push(`${tag} 幅を確かめる部品が見つからない(${m.parts.length} 個)`)
     for (const p of m.parts)
-      if (Math.abs(p.l - m.col.l) > 1 || Math.abs(p.r - m.col.r) > 1)
+      if ((Math.abs(p.l - m.col.l) > 1 || Math.abs(p.r - m.col.r) > 1) && !wideOk(m, p))
         failures.push(`${tag} ${p.name} の左右の端が列と揃っていない(左 ${Math.round(p.l - m.col.l)}px・右 ${Math.round(p.r - m.col.r)}px)`)
     if (m.paras.some((l) => Math.abs(l - m.col.l) > 1)) failures.push(`${tag} 文の始まりが列の左端に揃っていない`)
   }
@@ -8729,6 +8735,109 @@ const checkImagePages = async (out, fail) => {
 }
 
 /**
+ * 列より広い差分・コード(Doc の Wide): 広い画面では、列の幅で行が入らない差分・コードだけが、列の外の空きの全部(目次の手前まで)へ広がる。
+ * 幅は列の幅か空きの全部の2つだけで、広げたものどうしは左右の端が揃う。文と行の短い差分は列の幅のまま。空きの狭い 1280 と、紙(印刷)と、比べる表の中では広げない。
+ * 広げても左右の境目は真ん中で、肝心の識別子(行末)が切れずに見え、行の短い差分の横では列の幅の取っ手を掴める
+ */
+const checkWideCode = async () => {
+  const fail = (m) => failures.push(`[広い差分] ${m}`)
+  const doc = join(dir, "widecode")
+  mkdirSync(doc, { recursive: true })
+  const md = [
+    "## 長い差分",
+    "地の文は列の幅のまま。".repeat(8),
+    "```diff src/agent.ts:3\n@@ -1,4 +1,4 @@\n export const agent = new https.Agent({\n-  maxSockets: Number(process.env.PSP_MAX_SOCKETS), // LEFTEND\n+  maxSockets: Number(process.env.PSP_MAX_SOCKETS), // RIGHTEND\n })\n```",
+    "```sh\nexport PSP_MAX_SOCKETS=64 PSP_POOL_SIZE=32 PSP_QUEUE_TIMEOUT_MS=2000 PSP_BASE_URL=https://psp.example.com # CODEEND\n```",
+    "## 短い差分",
+    "```diff src/a.ts:1\n-const a = 1\n+const a = 2\n```",
+    "## 比べる",
+    "````compare 変更前 | 変更後\n前\n\n```ts\n" + `const before = "${"b".repeat(90)}"` + "\n```\n---\n後\n\n```ts\nconst after = 1\n```\n````",
+  ].join("\n\n")
+  writeFileSync(join(doc, "widecode.md"), md)
+  writeFileSync(join(doc, "widecode.json"), JSON.stringify({ feature: { id: "widecode", title: "広い差分" } }))
+  await cli("publish", join(doc, "widecode.md"), "-o", join(dir, "widecode.html"))
+  // 見出しのない(目次のない)文書: 左右へ同じだけ広げる
+  writeFileSync(join(doc, "widecodeplain.md"), md.replace(/^## .*\n\n/gm, ""))
+  writeFileSync(join(doc, "widecodeplain.json"), JSON.stringify({ feature: { id: "widecodeplain", title: "目次のない広い差分" } }))
+  await cli("publish", join(doc, "widecodeplain.md"), "-o", join(dir, "widecodeplain.html"))
+  const ctx = await browser.newContext({ viewport: { width: 1920, height: 1000 }, reducedMotion: "reduce" })
+  const page = await ctx.newPage()
+  const look = () =>
+    page.evaluate(async () => {
+      await document.fonts.ready
+      const box = (e) => e.getBoundingClientRect()
+      const art = box(document.querySelector("main article"))
+      const col = box(document.querySelector("[data-column]"))
+      const grid = document.querySelector("[data-doc-grid]")
+      const areaL = box(grid).left + parseFloat(getComputedStyle(grid).paddingLeft)
+      const blocks = [...document.querySelectorAll("main article > [data-block]")].filter((b) => b.dataset.block === "diff" || b.dataset.block === "code" || b.dataset.block === "compare")
+      const frame = (b) => box(b.querySelector(":scope > [data-wide] > *") ?? b.firstElementChild)
+      const [long, sh, short, cmp] = blocks.map(frame)
+      // 比べる表の中のコード(片側の枠の外へはみ出さないか)
+      const inner = box(blocks[3].querySelector("pre"))
+      // 印の字の右端が、その字を横に送る枠の右端の内側にあるか(切れずに見えるか)
+      const seen = (mark) => {
+        const w = document.createTreeWalker(document.querySelector("main article"), NodeFilter.SHOW_TEXT)
+        for (let n; (n = w.nextNode()); ) {
+          const i = n.textContent.indexOf(mark)
+          if (i < 0) continue
+          const r = document.createRange()
+          r.setStart(n, i)
+          r.setEnd(n, i + mark.length)
+          const pane = n.parentElement.closest("[data-diff-pane], pre")
+          return r.getBoundingClientRect().right <= box(pane).right + 0.5
+        }
+        return null
+      }
+      const hunk = document.querySelector("main article [data-diff-hunk]")
+      const [l, r] = hunk.querySelectorAll("[data-diff-pane]")
+      // 行の短い差分の横(列の左の縁の外)で、列の幅の取っ手を掴めるか
+      const h = box(document.querySelector('[data-col-handle="left"]'))
+      blocks[2].scrollIntoView({ block: "center" })
+      const sb = box(blocks[2])
+      const handle = !!document.elementFromPoint(h.left + h.width / 2, sb.top + sb.height / 2)?.closest("[data-col-handle]")
+      return { art, col, areaL, long, sh, short, cmp, inner, left: seen("LEFTEND"), right: seen("RIGHTEND"), code: seen("CODEEND"), halves: [box(l.parentElement).width, box(r.parentElement).width], handle }
+    })
+  await page.goto(base + "widecode.html")
+  await page.locator("main article [data-diff-hunk]").first().waitFor({ timeout: 10000 })
+  await settled(page, 300)
+  const w = await look()
+  const px = (n) => Math.round(n)
+  if (!(w.long.width > w.art.width + 100)) fail(`1920 で、行の長い差分が列より広がらない(${px(w.long.width)}px・列 ${px(w.art.width)}px)`)
+  if (Math.abs(w.long.right - w.col.right) > 1 || Math.abs(w.long.left - w.areaL) > 1) fail(`1920 で、広げた差分が目次の手前(列の右の縁)から本文の枠の左の内側までの空きの全部にならない(左 ${px(w.long.left)}・右 ${px(w.long.right)}・列の右 ${px(w.col.right)})`)
+  if (Math.abs(w.halves[0] - w.halves[1]) > 1.5) fail(`1920 で、広げた差分の左右の幅が違う(${w.halves.map(px).join(":")})`)
+  if (!w.left || !w.right) fail(`1920 で、広げた差分の行末が切れる(左 ${w.left}・右 ${w.right})`)
+  if (!(w.sh.width > w.art.width + 100) || !w.code) fail(`1920 で、行の長いコードが列より広がらないか、行末が切れる(${px(w.sh.width)}px)`)
+  // 行の長さが違っても、広げたものどうしは左右の端が揃う(揃わない理由が読み手に分からないので)
+  if (Math.abs(w.sh.left - w.long.left) > 1 || Math.abs(w.sh.right - w.long.right) > 1) fail(`1920 で、広げたコードと差分の端が揃わない(コード ${px(w.sh.left)}〜${px(w.sh.right)}・差分 ${px(w.long.left)}〜${px(w.long.right)})`)
+  if (Math.abs(w.short.width - w.art.width) > 1 || Math.abs(w.short.left - w.art.left) > 1) fail(`1920 で、行の短い差分が列の幅でない(${px(w.short.width)}px・列 ${px(w.art.width)}px)`)
+  if (Math.abs(w.cmp.width - w.art.width) > 1 || w.inner.left < w.cmp.left - 1 || w.inner.right > w.cmp.right + 1) fail(`1920 で、比べる表か、その中のコードが列の幅に収まらない(表 ${px(w.cmp.width)}px・コード ${px(w.inner.left)}〜${px(w.inner.right)})`)
+  if (!w.handle) fail("1920 で、行の短い差分の横で列の幅の取っ手を掴めない")
+  // 紙は画面の空きと関係がないので、列の幅で刷る
+  await page.emulateMedia({ media: "print" })
+  const p = await look()
+  if (Math.abs(p.long.width - p.art.width) > 1 || Math.abs(p.sh.width - p.art.width) > 1) fail(`印刷で、差分・コードが列の幅でない(${px(p.long.width)}px・${px(p.sh.width)}px・列 ${px(p.art.width)}px)`)
+  await page.emulateMedia({ media: "screen" })
+  // 空きの狭い 1280 では、差分もコードも列の幅のまま
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await settled(page, 300)
+  const n = await look()
+  for (const [k, b] of Object.entries({ 差分: n.long, コード: n.sh }))
+    if (Math.abs(b.width - n.art.width) > 1 || Math.abs(b.left - n.art.left) > 1) fail(`1280 で、${k}が列の幅でない(${px(b.width)}px・列 ${px(n.art.width)}px)`)
+  await page.goto(base + "widecodeplain.html")
+  await page.locator("main article [data-diff-hunk]").first().waitFor({ timeout: 10000 })
+  await settled(page, 300)
+  const pn = await look()
+  if (Math.abs(pn.long.width - pn.art.width) > 1) fail(`目次のない文書の 1280 で、差分が列の幅でない(${px(pn.long.width)}px・列 ${px(pn.art.width)}px)`)
+  await page.setViewportSize({ width: 1920, height: 1000 })
+  await settled(page, 300)
+  const pw = await look()
+  if (!(pw.long.width > pw.art.width + 100) || Math.abs(pw.long.left + pw.long.right - pw.col.left - pw.col.right) > 2 || Math.abs(pw.long.left - pw.areaL) > 1)
+    fail(`目次のない文書の 1920 で、行の長い差分が左右へ同じだけ広がらない(左 ${px(pw.long.left)}・右 ${px(pw.long.right)}・列 ${px(pw.col.left)}〜${px(pw.col.right)})`)
+  await ctx.close()
+}
+
+/**
  * 広い表・コードの画像(ページ・節・部品で同じ規則): 画像の幅は max(列の幅, 広い表・コード・横にはみ出す部品の本来の幅)で、上限は列の2倍。
  * 地の文は列の幅のまま。上限を越える表はセルの中で、コードは行を折り返して入れる。どの場合も右端の文字(ENDCOL・CODEEND など)が画像の中に入る。
  * 切れていないかは、写しの SVG を別のページに置いて、印の文字の右端が画像の右端と、はみ出しを切る箱の右端の内側にあるかで確かめる(文字が DOM にあるだけでは、切れていても見つかる)。
@@ -9867,6 +9976,7 @@ const jobs = [
   ["画像 幅", checkCaptureWidths],
   ["ページの画像", checkPageImage],
   ["広い画像", checkWideImage],
+  ["広い差分", checkWideCode],
   full(["orient", checkOrient]),
   full(["zoom-relayout", checkZoomRelayout]),
   ["serve", checkServe],
