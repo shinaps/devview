@@ -119,6 +119,7 @@ export async function checkRuledTables({ failures }, page) {
   const r = await page.evaluate(() => {
     const out = []
     let ruled = 0
+    let apiRuled = 0
     const cards = ["api-2", "table"].flatMap((k) => window.__section(k).flatMap((e) => [...e.querySelectorAll("[data-ref]")])).filter((c) => c.querySelector("[data-field-table]"))
     for (const c of cards) {
       const id = c.dataset.ref
@@ -138,6 +139,7 @@ export async function checkRuledTables({ failures }, page) {
       }
       if (t.matches("[data-stacked]") || getComputedStyle(t.querySelector("tbody")).display !== "grid") continue
       ruled++
+      if (api) apiRuled++
       const rows = [...t.querySelectorAll("tr:not([data-section])")]
       const all = [...t.querySelectorAll("tr")]
       const lefts = new Map()
@@ -152,9 +154,10 @@ export async function checkRuledTables({ failures }, page) {
       }
       for (const [i, xs] of lefts) if (xs.size > 1) out.push(`${id}: ${i + 1} 列目の縦線が行ごとにずれる(${[...xs].join(", ")})`)
     }
-    return { out, ruled, api: cards.filter((c) => c.dataset.ref.startsWith("E-")).length }
+    return { out, ruled, apiRuled, api: cards.filter((c) => c.dataset.ref.startsWith("E-")).length }
   })
   if (!r.api) fail("項目の表のある API のカードがない(罫線を確かめられない)")
+  if (!r.apiRuled) fail("列を並べた API の項目の表がない(縦線を確かめられない)")
   if (!r.ruled) fail("列を並べた項目・列の表がない(縦線を確かめられない)")
   for (const m of [...new Set(r.out)]) fail(m)
 }
