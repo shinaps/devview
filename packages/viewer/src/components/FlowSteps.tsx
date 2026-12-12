@@ -1,4 +1,4 @@
-import { attachIds, CHANGE_LABEL, flowScenes, stepMark, zonesOf, type Flow, type Spec } from "@shinaps/devview-schema"
+import { attachIds, CHANGE_LABEL, flowScenes, stepNumber, zonesOf, type Flow, type Spec } from "@shinaps/devview-schema"
 import { ArrowRight, ChevronLeft, ChevronRight, CornerDownLeft, IterationCw, Pause, Play } from "lucide-react"
 import { useContext, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react"
 import { ExpandCtx, IntentCtx, OverlayCtx, useOverlayHeight } from "@/lib/overlay"
@@ -536,12 +536,13 @@ function Stage({ flow, drawn, par, stage, scene, pos, many, current }: { flow: F
   return (
     <div data-stage={`${stage.sa + 1}-${stage.sb}`} data-current={current || undefined} className="grid gap-1.5">
       {/*
-        続きの図のどこからどこまでの手順かを、図の番号と同じ丸数字で添える。場面の番号で数える(手順の並びの最初と最後で取ると、
-        枝の続き(④a…⑧a)の後ろに書いた枝(③c)が最後になり「③〜③」と出る)。1つの場面だけの図は「③」とだけ書く
+        続きの図のどこからどこまでの手順かを、図の番号と同じ数字で添える。場面の番号で数える(手順の並びの最初と最後で取ると、
+        枝の続き(④a…⑧a)の後ろに書いた枝(③c)が最後になり「3〜3」と出る)。1つの場面だけの図は「手順 3」とだけ書く。
+        図の番号は丸数字をやめて数字で描くので(stepNumber)、数字だけでは何の範囲か読めない。頭に「手順」と添える
       */}
       {many && (
         <span data-stage-caption className="text-xs text-muted-foreground tabular-nums">
-          {stage.sb - stage.sa > 1 ? `${stepMark(stage.sa + 1)}〜${stepMark(stage.sb)}` : stepMark(stage.sb)}
+          {stage.sb - stage.sa > 1 ? `手順 ${stage.sa + 1}〜${stage.sb}` : `手順 ${stage.sb}`}
         </span>
       )}
       <div data-canvas>
@@ -597,10 +598,10 @@ function StepRow({ flow, i, num, brief, cond, hideStory }: { flow: Flow; i: numb
   const self = s.from === s.to
   return (
     <div className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-2">
-      {/* 番号は図の線のラベルと同じ書き方(「①」「⑤a」)の太字にする(塗りの丸の「1」にすると、同じ手順が図と吹き出しで別の見た目になる)。
+      {/* 番号は図の線のラベルと同じ書き方(「1」「5a」の太字。stepNumber)にする(塗りの丸の「1」にすると、同じ手順が図と吹き出しで別の見た目になる)。
           返す手順であることは、名前の行の戻りの矢印(↵)で示す */}
       <span data-step-badge className="text-sm leading-5 font-semibold whitespace-nowrap text-ink tabular-nums">
-        {num}
+        {stepNumber(num)}
       </span>
       <span className="grid min-w-0 gap-0.5">
         {multi && s.story && !hideStory && (
@@ -640,7 +641,7 @@ function StepRow({ flow, i, num, brief, cond, hideStory }: { flow: Flow; i: numb
               </span>
             </>
           )}
-          {s.timer && <TimerTag text={s.timer} className="text-fine" />}
+          {s.timer && <TimerTag text={s.timer} />}
           <span className={cn("font-medium text-ink", s.change === "removed" && `text-muted-foreground ${STRUCK}`)}>{s.label}</span>
           {s.type === "async" && <span className="rounded-sm border border-line px-1 text-fine">待たない</span>}
           {/*
