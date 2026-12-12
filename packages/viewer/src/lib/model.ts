@@ -67,6 +67,8 @@ export interface Model {
   images: Record<string, DocImage>
   /** 文書のページ。最初のページ(id は "")から、リンクと降りる印をたどった順 */
   pages: DocPage[]
+  /** ページの上のページ(最初のページから一番近い道筋の1つ上)。最初のページにはない。パンくずの道筋に使う */
+  pageParents: Map<string, string>
   /** いま描いているページの id(最初のページは "")。spec.doc はこのページの文書 */
   page: string
   /** 要素の ID → それを置いた(図に描いた)最初のページ。チップ・リンク・検索で、ほかのページの要素へ移るのに使う */
@@ -198,14 +200,14 @@ export function buildModel(given: Spec, file?: string, images: Record<string, Do
 }
 
 /** ページの並び・要素を置いたページ・降りる先。ページのない文書では最初のページだけ */
-function pageParts(spec: Spec): Pick<Model, "pages" | "page" | "placements" | "drills"> {
+function pageParts(spec: Spec): Pick<Model, "pages" | "pageParents" | "page" | "placements" | "drills"> {
   const all = docPages(spec)
-  const order = all.length > 1 ? pageOrder(spec).order : [""]
+  const { order, parent } = all.length > 1 ? pageOrder(spec) : { order: [""], parent: new Map<string, string>() }
   const placements = new Map<string, string>()
   if (all.length > 1)
     // 同じページの中は、カードを先に(コンポーネントは全体の図にも中身の図にも描かれるので、カードのあるページを優先しない)
     for (const x of pagePlacements(spec)) for (const id of [...x.placed, ...x.drawn]) if (!placements.has(id)) placements.set(id, x.page)
-  return { pages: order.map((id) => all.find((p) => p.id === id)!), page: "", placements, drills: drillPages(spec) }
+  return { pages: order.map((id) => all.find((p) => p.id === id)!), pageParents: parent, page: "", placements, drills: drillPages(spec) }
 }
 
 /**
