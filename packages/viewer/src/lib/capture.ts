@@ -246,7 +246,9 @@ async function drawPart(part: HTMLElement, titleText: string): Promise<HTMLCanva
     wrap.append(title, clone)
     // 本文の縮図(components/ZoomPane の Thumb)は、縮める層を等倍に戻し、枠を中身の高さにする
     clone.querySelectorAll<HTMLElement>("[data-thumb-box]").forEach((t) => (t.style.height = "auto"))
-    clone.querySelectorAll<HTMLElement>("[data-thumb-scale]").forEach((t) => Object.assign(t.style, { transform: "none", position: "relative", width: "auto", height: "auto" }))
+    clone
+      .querySelectorAll<HTMLElement>("[data-thumb-scale]")
+      .forEach((t) => Object.assign(t.style, { transform: "none", position: "relative", left: "auto", width: "auto", height: "auto" }))
     const frames = [...clone.querySelectorAll<HTMLElement>("[data-capture-box]")].map((frame) => {
       const [x, y, w, h] = frame.dataset.captureBox!.split(" ").map(Number)
       const extra = Number(frame.dataset.captureExtra ?? 0)

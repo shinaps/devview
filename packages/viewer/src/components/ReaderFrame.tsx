@@ -116,13 +116,24 @@ export function ReaderFrame({ nav, toolbar, children, guide = false }: { nav?: R
       {nav && open && <Drawer nav={menu} close={() => setOpen(false)} />}
       <div className={cn("mx-auto flex min-h-0 w-full flex-1 print:block", guide && "max-w-[1500px]")}>
         {nav && (
-          <aside id={sidebarId} ref={side} className={cn("hidden w-60 shrink-0 flex-col border-r border-line pt-6 print:hidden", !collapsed && "lg:flex")}>
-            <div className="min-h-0 flex-1 overflow-y-auto px-4">{nav}</div>
-            {guide && (
-              <div className="px-4">
-                <Credit />
-              </div>
+          <aside
+            id={sidebarId}
+            ref={side}
+            inert={collapsed}
+            className={cn(
+              "relative hidden shrink-0 overflow-clip motion-safe:transition-[width,visibility] motion-safe:duration-200 motion-safe:ease-out lg:block print:hidden",
+              collapsed ? "invisible w-0" : "w-60",
             )}
+          >
+            {/* 開閉中もメニューの列幅を固定し、ラベルの折り返しやスクロール位置の変化を防ぐ。 */}
+            <div className="absolute inset-y-0 right-0 flex w-60 flex-col border-r border-line pt-6">
+              <div className="min-h-0 flex-1 overflow-y-auto px-4">{nav}</div>
+              {guide && (
+                <div className="px-4">
+                  <Credit />
+                </div>
+              )}
+            </div>
           </aside>
         )}
         {children}

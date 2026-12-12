@@ -9042,6 +9042,18 @@ async function checkGuide() {
     if (!(await until(() => main.evaluate((el) => el.scrollTop === 0)))) failures.push("[部品ガイド] 同じ見本の履歴で位置を混同している")
     await page.goto(new URL("?part=flow#F-8", page.url()).href)
     await page.locator('main [data-ref="F-8"]').first().waitFor()
+    // 開閉後の最終位置だけでは、前の幅で中央を計算して一瞬逆に動く不具合を見逃す。
+    await page.setViewportSize({ width: 1360, height: 880 })
+    await main.locator("[data-thumb-scale]").first().waitFor()
+    const centered = await page.getByRole("button", { name: "サイドバーを閉じる" }).evaluate(async (button) => {
+      const layer = document.querySelector("main [data-thumb-scale]")!
+      button.click()
+      await new Promise(requestAnimationFrame)
+      const box = layer.parentElement!.getBoundingClientRect()
+      const fig = layer.getBoundingClientRect()
+      return layer.isConnected && Math.abs(fig.left + fig.width / 2 - box.left - box.width / 2) <= 1
+    })
+    if (!centered) failures.push("[部品ガイド] サイドバーの開閉直後に手順図が中央からずれる")
   } finally {
     await page.close()
   }

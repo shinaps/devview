@@ -133,28 +133,30 @@ export function Thumb({
 }) {
   const open = useContext(ExpandCtx)
   const box = useRef<HTMLDivElement>(null)
-  const [colW, setColW] = useState(0)
-  // 高さの上限は画面の高さにもよるので、画面の大きさが変わったら測り直す
-  const [, setScreen] = useState(0)
-  useLayoutEffect(() => {
-    const el = box.current
-    if (!el) return
-    // 最初の幅はすぐに測る(中身は最初の描画から置いておく。構成図は描いた後の React Flow に見え方を渡すため)
-    setColW(el.clientWidth)
-    const ro = new ResizeObserver(([e]) => setColW(Math.round(e.contentRect.width)))
-    ro.observe(el)
-    const resize = () => setScreen(window.innerHeight)
-    addEventListener("resize", resize)
-    // 印刷では、beforeprint の後にブラウザが ResizeObserver を待たずに紙の幅で組んで刷る。画面の幅で縮めたままだと図の右が切れるので、
-    // 紙の列の幅(PRINT_COL)で縮め直し、刷る前に描き終える(flushSync。待つと描く前に刷られる)。紙の幅は beforeprint の時点ではまだ測れない
-    const print = () => flushSync(() => setColW(Math.min(el.clientWidth, PRINT_COL)))
-    const back = () => setColW(el.clientWidth)
-    addEventListener("beforeprint", print)
-    addEventListener("afterprint", back)
-    return () => (ro.disconnect(), removeEventListener("resize", resize), removeEventListener("beforeprint", print), removeEventListener("afterprint", back))
-  }, [])
+  const [scale, setScale] = useState(1)
   const staged = useContext(StagedCtx)
-  const s = colW ? thumbScale((fitTo?.width ?? width) + 2 * pad, (fitTo?.height ?? height) + 2 * pad, colW, 0, staged ?? undefined) : 1
+  const fitWidth = fitTo?.width ?? width
+  const fitHeight = fitTo?.height ?? height
+  useLayoutEffect(() => {
+    const el = box.current!
+    // 幅は保持しない。図が等倍か高さの上限に達したら、開閉中も同じ倍率のまま描き直さずに済む。
+    const fit = (available: number) => setScale(thumbScale(fitWidth + 2 * pad, fitHeight + 2 * pad, available, 0, staged ?? undefined))
+    const resize = () => fit(el.clientWidth)
+    resize()
+    const ro = new ResizeObserver(([entry]) => fit(entry.contentRect.width))
+    ro.observe(el)
+    // 印刷では紙の列幅を測れる前に描画が始まるので、先に印刷用の幅へ収める。
+    const print = () => flushSync(() => fit(Math.min(el.clientWidth, PRINT_COL)))
+    addEventListener("resize", resize)
+    addEventListener("beforeprint", print)
+    addEventListener("afterprint", resize)
+    return () => {
+      ro.disconnect()
+      removeEventListener("resize", resize)
+      removeEventListener("beforeprint", print)
+      removeEventListener("afterprint", resize)
+    }
+  }, [fitWidth, fitHeight, pad, staged])
   const go = () => open?.()
   // 検索で選んだコンポーネントがこの縮図の中にあれば、大きく見る画面をその箱に合わせて開く(expandFocus)
   useEffect(() => {
@@ -191,12 +193,9 @@ export function Thumb({
       }}
     >
       <FigureBar className="px-3 pt-2.5">{head}</FigureBar>
-      <div ref={box} data-thumb-box className="relative overflow-hidden" style={{ height: colW ? Math.ceil((height + 2 * pad) * s) : 160 }}>
-        <div
-          data-thumb-scale
-          className={cn("absolute top-0 left-0 origin-top-left", !colW && "invisible")}
-          style={{ width, height, transform: `translate(${(colW - width * s) / 2}px, ${pad * s}px) scale(${s})` }}
-        >
+      <div ref={box} data-thumb-box className="relative overflow-hidden" style={{ height: Math.ceil((height + 2 * pad) * scale) }}>
+        {/* 幅の通知を待って座標を計算すると、サイドバーの開閉時に1フレームだけ前の列幅の中心にずれる。 */}
+        <div data-thumb-scale className="absolute top-0 left-1/2 origin-top" style={{ width, height, transform: `translate(-50%, ${pad * scale}px) scale(${scale})` }}>
           {children}
         </div>
         {corner && (
