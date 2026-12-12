@@ -9015,7 +9015,7 @@ const withClipboard = (fn) => () => {
 // 同じ操作を文書数だけ繰り返さず、参照・分岐・障害・差分・貼付画像を持つ文書で通す。
 const upload = "examples/cloudflare-upload"
 const fixtures = (...names: string[]) => names.map((name) => "scripts/fixtures/" + name)
-const jobs: [string, () => Promise<unknown>, Promise<unknown>?][] = [
+const allJobs: [string, () => Promise<unknown>, Promise<unknown>?][] = [
   // 書き出し中に始められる組を先に、後半には短い組を残して最後の待ち時間を減らす。
   // 日常確認のプレビュー遷移と保存反映は、ページと serve の操作に含める。
   ["ページの画像", checkPageImage, browserReady],
@@ -9105,7 +9105,9 @@ const jobs: [string, () => Promise<unknown>, Promise<unknown>?][] = [
   ["flow-continue", checkFlowContinue],
 ]
 {
-  if (process.env.SMOKE_ONLY) jobs.splice(0, jobs.length, ...jobs.filter(([l]) => new RegExp(process.env.SMOKE_ONLY).test(l)))
+  const filter = process.env.SMOKE_ONLY ? new RegExp(process.env.SMOKE_ONLY) : null
+  const jobs = filter ? allJobs.filter(([name]) => filter.test(name)) : allJobs
+  if (!jobs.length) failures.push(`SMOKE_ONLY に一致する検査がありません (${process.env.SMOKE_ONLY})`)
   console.log(`ブラウザ検査 ${jobs.length} 組、最大 ${JOBS} 並列`)
   let next = 0
   const worker = async () => {
@@ -9118,30 +9120,34 @@ const jobs: [string, () => Promise<unknown>, Promise<unknown>?][] = [
   }
   await Promise.all(Array.from({ length: JOBS }, worker))
   await Promise.all([prep, cwdCheck])
+  // 全体で一度は描いたことを確かめる集計。個別実行では選ばなかった組の見本は現れない。
+  if (jobs.length === allJobs.length) checkCoverage()
 }
 
-if (!fitSeen.oneSided) failures.push("[diff] 追加だけ・削除だけの差分が見つからない(左右に並ぶことを確かめられていない)")
-if (!diffSeen.more) failures.push("[diff] 折り返さない表示で横にはみ出している差分の枠が見つからない(端で切れた行に何も重ならないことを確かめられていない)")
-if (!fitSeen.doc) failures.push("[diff] 最初の表示の差分の見出しが見つからない(境目と行の頭を確かめられていない)")
-if (!fitSeen.wrapped) failures.push("[diff] 折り返す表示の差分の見出しが見つからない(はみ出さないこと・左右の行の高さ・続きの字下げを確かめられていない)")
-for (const [k, what] of Object.entries({
-  chain: "短い経路の API の1行の流れ",
-  graph: "分岐のある API の手順図",
-  same: "手順図と同じ経路の API の1行の流れとリンク",
-  sameApi: "前の API と同じ経路の API のリンク",
-  drawnAgain: "前に描いたカードへのチップ",
-  count: "再生前の手順図の「N手順」",
-  must: "手順図の線のラベルの must の印",
-  steps: "再生していない手順図の手順のラベル",
-  loop: "自分自身への手順のループ",
-  down: "障害の部品の札",
-  degraded: "劣化の部品の札",
-  legend: "構成図の凡例",
-  replaced: "削除した部品の置き換え先の札",
-  tip: "構成図の部品の説明の吹き出し",
-  "review-legend": "実装レビューの印(設計と違う・未実装)のある構成図",
-}))
-  if (!seen.has(k)) failures.push(`[部品] ${what}がどの文書にも出てこず、確かめられなかった`)
+function checkCoverage() {
+  if (!fitSeen.oneSided) failures.push("[diff] 追加だけ・削除だけの差分が見つからない(左右に並ぶことを確かめられていない)")
+  if (!diffSeen.more) failures.push("[diff] 折り返さない表示で横にはみ出している差分の枠が見つからない(端で切れた行に何も重ならないことを確かめられていない)")
+  if (!fitSeen.doc) failures.push("[diff] 最初の表示の差分の見出しが見つからない(境目と行の頭を確かめられていない)")
+  if (!fitSeen.wrapped) failures.push("[diff] 折り返す表示の差分の見出しが見つからない(はみ出さないこと・左右の行の高さ・続きの字下げを確かめられていない)")
+  for (const [k, what] of Object.entries({
+    chain: "短い経路の API の1行の流れ",
+    graph: "分岐のある API の手順図",
+    same: "手順図と同じ経路の API の1行の流れとリンク",
+    sameApi: "前の API と同じ経路の API のリンク",
+    drawnAgain: "前に描いたカードへのチップ",
+    count: "再生前の手順図の「N手順」",
+    must: "手順図の線のラベルの must の印",
+    steps: "再生していない手順図の手順のラベル",
+    loop: "自分自身への手順のループ",
+    down: "障害の部品の札",
+    degraded: "劣化の部品の札",
+    legend: "構成図の凡例",
+    replaced: "削除した部品の置き換え先の札",
+    tip: "構成図の部品の説明の吹き出し",
+    "review-legend": "実装レビューの印(設計と違う・未実装)のある構成図",
+  }))
+    if (!seen.has(k)) failures.push(`[部品] ${what}がどの文書にも出てこず、確かめられなかった`)
+}
 
 await browser.close()
 server.close()
