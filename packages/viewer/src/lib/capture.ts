@@ -502,10 +502,10 @@ function canvasArea(w: number): number {
  * 区切るのはブロックの境目だけ(図・表・コードの途中では切らない)。区切りは見出しの前(上の段の見出しほど先)を選び、見出しの直後では切らない。
  * 1つのブロックだけで上限を越えるときは、その1枚だけ倍率を下げて収める
  */
-export async function capturePage(type: ImageType = "webp"): Promise<Captured> {
+export async function capturePage(type: ImageType = "webp", name = docId()): Promise<Captured> {
   const article = docArticle()
   const header = article.parentElement?.querySelector<HTMLElement>(":scope > header") ?? undefined
-  return captureBlocks(article, [...article.children] as HTMLElement[], header, fileName(docId()), type)
+  return captureBlocks(article, [...article.children] as HTMLElement[], header, fileName(name), type)
 }
 
 /** 節の画像にできる見出し(本文の h2〜h4。# 〜 ###)。見出しが本文の一番上の段のブロックか、その頭にあるとき(節の範囲をブロックの境目で決められる) */

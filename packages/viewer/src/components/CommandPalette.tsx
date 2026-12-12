@@ -14,7 +14,7 @@ import { arrive, land, mark } from "../lib/land"
 import { pushPlace } from "../lib/nav"
 import { openView } from "./ViewModal"
 import { expandFocus } from "../lib/overlay"
-import { saveHtml, savePage } from "./SaveMenu"
+import { htmlSaveLabel, saveHtml, savePage } from "./SaveMenu"
 import { otherPages } from "../lib/pages"
 
 /** 本文の文字をまとめる単位(段落・項目・表のセル・引用と注記・コード)。カードは要素として引けるので、ここでは拾わない */
@@ -182,7 +182,8 @@ function focusAt(el: HTMLElement) {
  * Enter で移ったときは、移った先(部品・手順・見出し・段落)へフォーカスを移す(戻す所がないとフォーカスが body に落ち、Tab が文書の頭からになる)
  */
 export function CommandPalette({ open, onOpenChange, returnTo }: { open: boolean; onOpenChange: (o: boolean) => void; returnTo?: { current: Element | null } }) {
-  const { model, source } = useSpecData()
+  const { model, source, guide } = useSpecData()
+  const htmlLabel = htmlSaveLabel(!!guide)
   const { go, openPage } = useUI()
   const heads = outline(model)
   // ほかのページの見出しと文(ページの名前を添えて出す)。ほかのページに置いた要素は go がそのページへ移ってから着く
@@ -387,9 +388,9 @@ export function CommandPalette({ open, onOpenChange, returnTo }: { open: boolean
               <Hi text="ページを画像で保存" q={q} />
             </CommandItem>
             {source !== "sample" && (
-              <CommandItem value="act:html" keywords={["このページを HTML で保存", "save page html download"]} onSelect={run}>
+              <CommandItem value="act:html" keywords={[htmlLabel, "save page html download"]} onSelect={run}>
                 <FileCode strokeWidth={1.75} aria-hidden="true" />
-                <Hi text="このページを HTML で保存" q={q} />
+                <Hi text={htmlLabel} q={q} />
               </CommandItem>
             )}
           </CommandGroup>

@@ -29,7 +29,7 @@ Git リポジトリで実行すると、現在のコミットをもとに一時�
 
 ## 部品ガイド
 
-`devview catalog` を実行し、表示された `devview-catalog.html` をブラウザで開きます。「手順図」や「エラー率」で検索し、実際に図を動かしてみてください。各部品のページで Markdown と依頼文をコピーできます。「文書の例を見る」から、複数の部品を組み合わせた実装レビューも読めます。出力先は `devview catalog -o out/parts.html` で指定できます。既存のファイルは上書きしません。
+`devview catalog` で生成した `devview-catalog.html` をブラウザで開くと、図表の操作や分析レシピを試せます。出力先は `devview catalog -o out/parts.html` で指定できます。既存のファイルは上書きしません。
 
 `devview` が見つからない場合は、インストール先を直接指定して `~/.local/bin/devview catalog` を実行してください。
 

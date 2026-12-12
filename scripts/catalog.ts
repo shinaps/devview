@@ -6,12 +6,10 @@ import { execFileSync } from "node:child_process"
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
-import { version } from "../package.json"
 import { documentData, inlineData, guideHtml } from "../packages/cli/src/html.ts"
 import { type Guide, docImages, parseDoc } from "../packages/schema/src/index.ts"
 import { recipes } from "../packages/cli/src/recipes/menu.ts"
-import { guideItems } from "./guide.ts"
-import { catalogDoc, flattenSelects } from "./catalog-doc.ts"
+import { catalogDoc, catalogItems, flattenSelects } from "./catalog-doc.ts"
 
 const root = join(import.meta.dirname, "..")
 const i = process.argv.indexOf("-o")
@@ -266,7 +264,7 @@ spec.components.push(
 )
 spec.connections = spec.connections.map((k: { from: string; to: string }) => (k.from === "api" && k.to === "thumbs" ? { ...k, to: "thumbs-q" } : k))
 spec.connections.push({ from: "thumbs-q", to: "thumbs-worker", label: "取り出す" }, { from: "thumbs-worker", to: "files", label: "縮小を書く" })
-spec.feature = { ...spec.feature, id: "catalog", title: "devview 部品カタログ", summary: "名前で頼める表現と、その描かれ方" }
+spec.feature = { ...spec.feature, id: "catalog", title: "部品カタログ", summary: undefined }
 const dir = mkdtempSync(join(tmpdir(), "devview-catalog-"))
 try {
   const out = bundled ? join(dir, "catalog.html") : resolve(i >= 0 ? process.argv[i + 1] : "devview-catalog.html")
@@ -309,14 +307,9 @@ try {
   )
   if (!process.argv.includes("--flat")) {
     const html = readFileSync(out, "utf8")
-    // 部品単体では画像やリンク先が欠ける。公開した文書の入力一式だけを、相対パスを保って渡す。
-    const sources = ["catalog.md", "catalog.detail.md", "catalog.json", ...images.map((x) => x.path)]
-    const archive = new Bun.Archive(Object.fromEntries(sources.map((path) => ["catalog/" + path, readFileSync(join(dir, path))])), { compress: "gzip" })
     const guide: Guide = {
-      items: guideItems(parts),
-      version,
+      items: catalogItems(parts),
       recipes: recipes.map((x) => ({ ...x, source: readFileSync(join(root, "catalog/recipes", x.key + ".md"), "utf8") })),
-      archive: Buffer.from(await archive.bytes()).toString("base64"),
     }
     const data = inlineData({ ...JSON.parse(documentData(html)), guide })
     if (bundled) {

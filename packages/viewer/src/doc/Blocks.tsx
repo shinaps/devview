@@ -56,7 +56,7 @@ const TONE_MARK: Partial<Record<keyof typeof TONE, { icon: LucideIcon; label: st
 }
 
 /** 指標のカードの最小の幅(rem)と、カードの間(gap-3) */
-const STAT_MIN = 12
+const STAT_MIN = 10
 const STAT_GAP = 0.75
 
 /**
@@ -102,12 +102,12 @@ export function Stats({ items }: { items: StatItem[] }) {
         return (
           <div key={r} data-stat-row className="grid gap-3" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
             {items.slice(from, from + count).map((x, i) => (
-              <div key={i} data-stat-tone={x.tone} className={cn("grid content-start gap-1", !bare && cn(panelClass, "px-4 py-3.5"))}>
-                <StatValue value={x.value} className={x.tone ? TONE[x.tone] : "text-ink"} />
+              <div key={i} data-stat-tone={x.tone} className={cn("grid min-w-0 content-start gap-1.5", !bare && cn(panelClass, "px-3 py-3 sm:px-5 sm:py-4"))}>
                 {/* 名前も短い1文なので、注記と同じく文節で揃えて折る(「推す案を全部やった着 / 地」のように語の途中で折れない) */}
-                <span className={cn("text-sm font-medium", shortItem(x.label))}>
+                <span className={cn("text-sm font-medium text-muted-foreground", shortItem(x.label))}>
                   <Markdown text={x.label} inline />
                 </span>
+                <StatValue value={x.value} className={x.tone ? TONE[x.tone] : "text-ink"} />
                 {/* 補足は説明より小さくする(同じ大きさだと、しきい値などの補足が説明と同じ重さに見える) */}
                 {(x.note || (x.tone && TONE_MARK[x.tone])) && <StatNote note={x.note} tone={x.tone} />}
               </div>

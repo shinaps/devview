@@ -42,7 +42,7 @@ import { zoneIcon } from "@/lib/cloudIcons"
 import { Bubble, CHANGE_BORDER, HAS_TIP, KindIcon, panelClass, Pill, ProviderTag, RefContent, ReviewMark, StatusPill, STRUCK, TimerTag, timerTagWidth } from "../components/parts"
 import { overlap, segRects, type Pt, type Rect } from "../lib/geom"
 import type { Obstacles } from "../lib/place"
-import { Thumb, useFocusFollow, ZoomBand, ZoomButtons } from "../components/ZoomPane"
+import { LayoutProgress, Thumb, useFocusFollow, ZoomBand, ZoomButtons } from "../components/ZoomPane"
 import { chooseFit, crossings, type Fit, landscape, landscapeAll, landscapeRead, largest, placeAxis, readCost, seenMid, wideEnough, wireCost } from "../lib/fit"
 import { badgeWidth, FONT, rem, textWidth } from "../lib/measure"
 import { roundedPath, sectionPoints } from "../lib/path"
@@ -3512,8 +3512,8 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
       style={{ height, width: thumb && laid ? laid.ext.w : undefined }}
     >
       {!laid && (
-        <div data-capture-busy className="absolute inset-0 grid place-items-center text-sm text-faint">
-          配置を計算中…
+        <div data-capture-busy className="absolute inset-0">
+          <LayoutProgress />
         </div>
       )}
       <SceneCtx value={scene ?? EMPTY_SCENE}>
@@ -3600,8 +3600,8 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
         {canvas}
       </Thumb>
     ) : (
-      <div data-capture-busy className={cn(panelClass, "grid h-60 place-items-center text-sm text-faint")}>
-        配置を計算中…
+      <div data-capture-busy className={cn(panelClass, "h-60")}>
+        <LayoutProgress />
       </div>
     )
   // 大きく見る画面: 枠の内側の一番上の行に拡大縮小のボタンを置き(ZoomBand)、その下を図を動かす所にする

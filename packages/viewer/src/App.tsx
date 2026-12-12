@@ -1,14 +1,17 @@
+import { ReaderFrame, Credit } from "./components/ReaderFrame"
 import { Component, useEffect, useRef, useState, type ReactNode } from "react"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { CommandPalette } from "./components/CommandPalette"
 import { CopyMenu } from "./components/CopyMenu"
 import { SectionMenu } from "./components/SectionMenu"
-import { SkipLinks, TopBar } from "./components/Shell"
+import { SkipLinks, TopBar, PageNav } from "./components/Shell"
 import { type Loaded } from "./lib/model"
 import { SpecProvider, useSpecData } from "./lib/store"
 import { Doc } from "./doc/Doc"
 
 function Shell() {
+  const { model } = useSpecData()
+  const paged = model.pages.length > 1
   const [palette, setPalette] = useState(false)
   // 検索を開く前にフォーカスのあった所。Esc で閉じたらそこへ戻す(開いた後では、フォーカスはもう検索の入力欄に移っている)
   const opener = useRef<Element | null>(null)
@@ -35,15 +38,21 @@ function Shell() {
   return (
     <div className="flex h-full flex-col max-md:h-auto print:block print:h-auto">
       <SkipLinks />
-      <TopBar onSearch={openPalette} />
-      <CopyMenu>
-        <SectionMenu>
-          {/* 印刷では本文を内側の箱でスクロールさせず、ページの流れに戻す(箱の中のままだと、見えている1画面分だけが1ページに刷られる) */}
-          <main className="min-h-0 flex-1 overflow-auto max-md:overflow-visible print:overflow-visible">
-            <Doc />
-          </main>
-        </SectionMenu>
-      </CopyMenu>
+      <ReaderFrame nav={paged ? <PageNav /> : null} toolbar={<TopBar onSearch={openPalette} />}>
+        <CopyMenu>
+          <SectionMenu>
+            {/* 印刷では本文を内側の箱でスクロールさせず、ページの流れに戻す(箱の中のままだと、見えている1画面分だけが1ページに刷られる) */}
+            <main className="min-h-0 min-w-0 flex-1 overflow-auto max-md:overflow-visible print:overflow-visible">
+              <Doc />
+              {!paged && (
+                <div className="text-center">
+                  <Credit />
+                </div>
+              )}
+            </main>
+          </SectionMenu>
+        </CopyMenu>
+      </ReaderFrame>
       <CommandPalette open={palette} onOpenChange={setPalette} returnTo={opener} />
     </div>
   )

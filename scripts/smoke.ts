@@ -8221,7 +8221,7 @@ const checkCapture = async () => {
   await cli("publish", join(dir, "capture.json"), "-o", join(dir, "capture.html"))
   await page.goto(base + "capture.html")
   await page.locator("main article").first().waitFor({ timeout: 10000 })
-  await until(() => page.evaluate(() => !document.querySelector(".react-flow.invisible") && !document.body.innerText.includes("配置を計算中")), 10000)
+  await page.locator("main article [data-capture-busy], main article .react-flow.invisible").first().waitFor({ state: "detached", timeout: 10000 })
   /** 部品の、本文の中の CSS の大きさ(画像の幅の下限。拡大・移動できない部品は高さも下限) */
   const expected = (part) => part.evaluate((p) => ({ w: p.offsetWidth + 48, h: p.offsetHeight + 48, boxed: !!p.querySelector("[data-capture-box]") }))
   const save = async (part) => {
@@ -9060,10 +9060,6 @@ async function checkGuide() {
     await page.locator('main a[href="?part=flow"]').click()
     await page.getByRole("button", { name: "手順図を選ぶ" }).click()
     await page.getByRole("menuitem", { name: "分岐", exact: true }).click()
-    await page.getByRole("button", { name: "Markdown", exact: true }).click()
-    const source = await page.locator("main pre:visible").innerText()
-    if (!/^```devview F-1$/m.test(source) || !/^```devview F-8$/m.test(source)) failures.push("[部品ガイド] 切り替えを含む手順図全体を再利用できない")
-    await page.getByRole("button", { name: "プレビュー", exact: true }).click()
     await page.locator('main [data-ref="F-8"]').first().waitFor()
     await page.goBack()
     if ((await search.inputValue()) !== "手順図") failures.push("[部品ガイド] 戻ると検索語が消える")

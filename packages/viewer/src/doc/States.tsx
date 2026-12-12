@@ -5,7 +5,7 @@ import { aimOptions, crossings, readCost, type Aim } from "../lib/fit"
 import { FONT, rem, textWidth } from "../lib/measure"
 import { roundedPath, sectionPoints } from "../lib/path"
 import type { Pt } from "../lib/geom"
-import { useFitLayout, ZoomPane } from "../components/ZoomPane"
+import { LayoutProgress, useFitLayout, ZoomPane } from "../components/ZoomPane"
 import { useState, type ReactNode } from "react"
 import { useZoomFrameHeight } from "@/lib/overlay"
 import { cn } from "../lib/utils"
@@ -242,7 +242,12 @@ export function StateDiagram({ edges, corner }: { edges: StateEdge[]; corner?: R
   // キーボードで状態を選べるのは大きく見る画面だけ(本文の縮図は、押すと大きく見る画面を開く1つのボタンとして選ぶ)
   const thumb = useZoomFrameHeight() === null
   const lit = (e: { from: string; to: string }) => on === null || e.from === on || e.to === on
-  if (!laid) return <div ref={ref} data-capture-busy className={cn(panelClass, "h-40")} />
+  if (!laid)
+    return (
+      <div ref={ref} data-capture-busy className={cn(panelClass, "h-40")}>
+        <LayoutProgress />
+      </div>
+    )
   return (
     <div ref={ref}>
       <ZoomPane

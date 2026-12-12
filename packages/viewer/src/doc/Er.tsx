@@ -4,7 +4,7 @@ import { Fragment, useRef, useState } from "react"
 import { Change, CHANGE_BORDER, DIFF_BG, DIFF_NUM, inlineIdOnly, KindIcon, panelClass, StatesMark, statesMarkWidth, STRUCK } from "../components/parts"
 import { Prose } from "../components/Markdown"
 import { IndexColumns } from "./Data"
-import { useFitLayout, ZoomPane } from "../components/ZoomPane"
+import { LayoutProgress, useFitLayout, ZoomPane } from "../components/ZoomPane"
 import { useOrient, useZoomFrameHeight } from "../lib/overlay"
 import { type Aim, readCost } from "../lib/fit"
 import { badgeWidth, FONT, rem, textWidth, useFontsVersion } from "../lib/measure"
@@ -1228,7 +1228,9 @@ export function ErDiagram({ tables }: { tables: Table[] }) {
         </ZoomPane>
       ) : (
         // 配置を計算している間の枠。画像にするときは、この印がなくなるまで待つ(lib/capture)
-        <div data-capture-busy className={cn(panelClass, "h-60")} />
+        <div data-capture-busy className={cn(panelClass, "h-60")}>
+          <LayoutProgress />
+        </div>
       )}
     </div>
   )

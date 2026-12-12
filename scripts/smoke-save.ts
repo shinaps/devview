@@ -102,7 +102,7 @@ export async function checkHtmlSave({ browser, base, dir, root, failures, until,
     `<!doctype html><body style="margin:0"><iframe src="save.html" sandbox="allow-scripts" style="border:0;width:100vw;height:100vh"></iframe>`,
   )
 
-  /** 保存のメニューから「このページを HTML で保存」を選び、保存された HTML の文字を返す(保存されなければ undefined) */
+  /** 保存のメニューから「文書を HTML で保存」を選び、保存された HTML の文字を返す(保存されなければ undefined) */
   const saveFrom = async (page, app = page) => {
     await app.locator("[data-save-menu]").click()
     const [dl] = await Promise.all([page.waitForEvent("download", { timeout: 15000 }), app.locator('[data-save="html"]').click()]).catch(() => [])
@@ -154,12 +154,12 @@ export async function checkHtmlSave({ browser, base, dir, root, failures, until,
     await page.locator('button[aria-label="ダークにする"]').click()
     await page.locator("main [data-block=arch] .react-flow").first().click()
     if (!(await until(async () => (await page.locator("[data-overlay]").count()) > 0))) fail("構成図を押しても大きく見る画面が開かない(開いたまま保存する確かめができない)")
-    // 大きく見る画面は上のバーを覆うので、⌘K の「このページを HTML で保存」で保存する(検索から保存できることも見る)
+    // 大きく見る画面は上のバーを覆うので、⌘K の「文書を HTML で保存」で保存する(検索から保存できることも見る)
     await page.keyboard.press(process.platform === "darwin" ? "Meta+k" : "Control+k")
     await page.locator("[cmdk-input]").fill("HTML で保存")
     const [dl] = await Promise.all([page.waitForEvent("download", { timeout: 15000 }), page.locator("[cmdk-item][data-value='act:html']").click()]).catch(() => [])
     const saved = dl && { name: dl.suggestedFilename(), text: readFileSync(await dl.path(), "utf8") }
-    if (!saved) fail("⌘K の「このページを HTML で保存」で保存されない")
+    if (!saved) fail("⌘K の「文書を HTML で保存」で保存されない")
     else {
       if (saved.name !== "save.html") fail(`保存した HTML のファイル名が <id>.html(save.html)でない(${saved.name})`)
       if (specText(saved.text) !== specText(original)) fail("保存した HTML の文書のデータが、publish した HTML と同じでない")
@@ -184,6 +184,11 @@ export async function checkHtmlSave({ browser, base, dir, root, failures, until,
     await sameDoc(page, "保存した HTML を開き直す")
     const twice = await saveFrom(page)
     if (twice?.text !== readFileSync(file, "utf8")) fail("HTML を再保存すると中身が変わる")
+    // 文書を切り替えた直後、別タブで開くリンクにも切り替え先の文書が入る。
+    await page.getByRole("button", { name: "文書を切り替える" }).click()
+    await page.getByRole("menuitem", { name: "注文と決済の構成" }).click()
+    const href = await page.locator('aside [data-page-link="api"]').getAttribute("href")
+    if (!href || new URL(href).searchParams.get("doc") !== "order-payments") fail("左のページ一覧のリンクが切り替え前の文書を指している")
     await ctx.close()
   }
   // サンドボックスの枠: ダウンロードが止められるので、保存せずに案内を出す

@@ -1,3 +1,4 @@
+import type { Loaded } from "./model"
 import { storage } from "./storage"
 import { docScroller } from "./utils"
 
@@ -51,8 +52,13 @@ export function pushPlace(id?: string, page?: string): boolean {
 }
 
 /** そのページ(と # の行き先)を開く URL。いまの URL の ?doc= などはそのまま */
-export function pageUrl(page: string, id?: string): string {
+export function pageUrl(page: string, id?: string, data?: Pick<Loaded, "currentId" | "specs" | "guide">): string {
   const url = new URL(location.href)
+  // 文書を切り替えた直後は履歴への反映より先にリンクが描画される。別タブにも表示中の文書を渡す。
+  if (data && (data.specs.length > 1 || data.guide || url.searchParams.has("doc"))) {
+    url.searchParams.set("doc", data.currentId)
+    if (data.guide) url.searchParams.delete("part")
+  }
   if (page) url.searchParams.set("page", page)
   else url.searchParams.delete("page")
   url.hash = id ? `#${id}` : ""

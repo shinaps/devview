@@ -9,8 +9,7 @@ import { isFenceClose, parseDoc, type GuideItem } from "../packages/schema/src/i
  * 表現の名前の表の1行。key は利用者・エージェントが英語で呼べる一意の識別子(小文字の kebab-case。描く部品が違うものだけ。変わり種はキーにせず、節の「書けること」に並べる)、
  * name は日本語の名前(節の見出し)、group は伝えたいことのまとめ、how は書き手向けの書き方、use は人に見せる「何を伝えるのに向くか」
  */
-export type Expression = Omit<GuideItem, "body" | "task">
-export type CatalogItem = Omit<GuideItem, "task">
+export type Expression = Omit<GuideItem, "body">
 
 const NAMES_HEAD = "## 表現の名前"
 
@@ -83,14 +82,6 @@ function sections(md: string): { title: string; body: string }[] {
       i = j
       continue
     }
-    // 「書けること」の表(書けること・書き方・描かれ方)は、変わり種の一覧として書き出しにも載せる(キーのない変わり種を、読む人が見本を選ぶ前に見渡せるように)
-    if (/^\| 書けること \| 書き方 \| 描かれ方 \|/.test(lines[i])) {
-      let j = i
-      while (lines[j + 1]?.startsWith("|")) j++
-      cur?.parts.push(lines.slice(i, j + 1).join("\n"))
-      i = j
-      continue
-    }
     const f = fences.find((x) => x.start === i)
     if (f) {
       const text = lines.slice(f.start, f.end + 1).join("\n")
@@ -112,7 +103,7 @@ function sections(md: string): { title: string; body: string }[] {
  * parts.md を項目に分け、名前の表の順に並べる。項目は、描かれ方が1つでもある見出しのうち、文書の例の節でないもの。
  * 名前の表にない項目・項目のない名前は、目次から辿れない・飛べない名前になるのでエラーにする
  */
-export function catalogItems(md: string): CatalogItem[] {
+export function catalogItems(md: string): GuideItem[] {
   const items = sections(md).filter((d) => !EXAMPLE.test(d.title))
   const names = expressions(md)
   const unnamed = items.filter((d) => !names.some((x) => x.name === d.title)).map((d) => d.title)
@@ -156,7 +147,6 @@ export function catalogDoc(md: string): string {
   const groups = groupsOf(items)
   const relink = (body: string) => items.reduce((b, x) => b.replaceAll(`](#${x.name})`, `](${headHref(x)})`), body)
   const toc = [
-    "キーか名前で「これで表現して」と頼めます。同じ部品の変わり種(構成図の障害、手順図の分岐など)は、節の中の選ぶボタンで切り替えて見られます。",
     "| 伝えたいこと | キーと名前 |\n|---|---|\n" +
       groups
         .map(

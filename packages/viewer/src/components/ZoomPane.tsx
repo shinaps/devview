@@ -1,5 +1,5 @@
 import { panelClass } from "./parts"
-import { Maximize, Minus, Plus } from "lucide-react"
+import { LoaderCircle, Maximize, Minus, Plus } from "lucide-react"
 import { useContext, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react"
 import { flushSync } from "react-dom"
 import { Button } from "@/components/ui/button"
@@ -9,6 +9,16 @@ import { chooseFit, landscape, landscapeRead, wideEnough, placeAxis, seenMid, th
 import { cn } from "@/lib/utils"
 import { FigureBar } from "@/components/PartTools"
 import { ExpandCtx, onExpandFocus, StagedCtx, useOrient, useZoomFrameHeight, ZOOM_BAND } from "@/lib/overlay"
+
+// 配置が終わるまで空枠に見えないようにする。枠は幅を測る要素なので、描画後も同じ DOM を使う。
+export function LayoutProgress() {
+  return (
+    <span role="status" className="grid h-full place-items-center text-faint">
+      <LoaderCircle className="size-5 motion-safe:animate-spin" aria-hidden="true" />
+      <span className="sr-only">図を配置中</span>
+    </span>
+  )
+}
 
 /** 図の拡大縮小のボタン(縮小・拡大・全体を表示)。構成図・手順図と、そのほかの図で同じ見た目と並びにする */
 export function ZoomButtons({ onOut, onIn, onFit }: { onOut: () => void; onIn: () => void; onFit: () => void }) {

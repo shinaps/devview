@@ -22,7 +22,7 @@ export function withDocumentData(template: string, data: string): string {
 export function guideHtml(template: string, data: string) {
   const page = template.replace(
     "<title>devview</title>",
-    '<title>DevView 部品ガイド</title><meta name="description" content="設計や実装レビューを、操作できる図表と Markdown で伝える。部品の実例と Claude Code・Codex への依頼例を探せます。">',
+    '<title>DevView 部品ガイド</title><meta name="description" content="DevView の部品一覧、分析レシピ、設計・レビュー文書の実例。">',
   )
   return withDocumentData(page, data)
 }

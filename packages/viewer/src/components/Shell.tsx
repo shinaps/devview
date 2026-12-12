@@ -1,3 +1,5 @@
+import type { Loaded } from "@/lib/model"
+import { GitHubLink, pageLink } from "./ReaderFrame"
 import { CircleAlert, CircleCheck, FileText, Moon, Search, Sun, TriangleAlert } from "lucide-react"
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { cn, docScroller } from "@/lib/utils"
@@ -15,26 +17,41 @@ import { IconButton } from "./parts"
 import { PickMenu } from "./PickMenu"
 import { SaveMenu } from "./SaveMenu"
 
-/**
- * 上の細いバー。画面は文書1枚なので、左のサイドバーは置かない(目次は文書の右、詳細は文書の中)。
- * ここには、文書の切り替え(複数の文書をまとめた HTML のときだけ)・検索・検証・保存(画像・HTML)・テーマだけを置く
- */
+export function PageNav() {
+  const data = useSpecData()
+  const { model } = data
+  const { openPage } = useUI()
+  return (
+    <nav aria-label="ページ">
+      <ol data-page-tree className="space-y-0.5">
+        {model.pages.map((p) => (
+          <li key={p.id}>
+            <a
+              href={pageUrl(p.id, undefined, data)}
+              data-page-link={p.id}
+              aria-current={p.id === model.page ? "page" : undefined}
+              onClick={(e) => {
+                if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.button) return
+                e.preventDefault()
+                if (e.detail > 0) e.currentTarget.blur()
+                openPage(p.id)
+              }}
+              className={pageLink}
+            >
+              {p.id ? p.title : model.spec.feature.title}
+            </a>
+          </li>
+        ))}
+      </ol>
+    </nav>
+  )
+}
+
 export function TopBar({ onSearch }: { onSearch: () => void }) {
   const { specs, currentId, openSpec, guide } = useSpecData()
   const mac = isMac()
   return (
-    // 印刷では出さない(紙の上では検索・保存・テーマを押せない)
-    <header className="@container/bar flex min-h-12 flex-none flex-wrap items-center gap-2 border-b border-line bg-panel px-3 max-md:sticky max-md:top-0 max-md:z-10 print:hidden">
-      <div className="flex flex-none items-center gap-2.25 pr-2 pl-1 text-sm font-semibold tracking-[-0.01em]">
-        <span className="grid size-5.5 flex-none place-items-center rounded-md bg-primary" aria-hidden="true">
-          <svg viewBox="0 0 16 16" className="size-3.5 fill-none stroke-primary-foreground stroke-[1.6] [stroke-linecap:round]">
-            <rect x="2" y="3" width="5" height="4" rx="1.2" />
-            <rect x="9" y="9" width="5" height="4" rx="1.2" />
-            <path d="M7 5h2.5a1.5 1.5 0 0 1 1.5 1.5V9" />
-          </svg>
-        </span>
-        <span className="@max-[46rem]/bar:hidden">devview</span>
-      </div>
+    <>
       {guide && (
         <a href="?" className="text-sm font-medium underline underline-offset-4">
           部品一覧
@@ -75,7 +92,7 @@ export function TopBar({ onSearch }: { onSearch: () => void }) {
         </Button>
         <Controls />
       </div>
-    </header>
+    </>
   )
 }
 
@@ -83,12 +100,13 @@ export function TopBar({ onSearch }: { onSearch: () => void }) {
  * 続きのページにいるときの、最初のページから今のページまでの道筋(パンくず)。上のページは押すとそのページへ移り、今のページは太字の文字にする。
  * 道筋はページのつながり(リンクと降りる印)を最初のページからたどった一番近い道で決める(来た順の履歴ではない。URL で直に開いても同じ道筋になる)。
  * 上のバーに置くのは、本文を送っても見え続けて、今どの階層にいるかをいつでも読めるため(題の上に置くと、読み進めると見えなくなる)。
- * 最初のページでは出さない(1段だけの道筋は何も伝えない)。題は省略しない: 広い画面ではロゴと検索の間で折り返し、
+ * 最初のページでは出さない(1段だけの道筋は何も伝えない)。題は省略しない: 広い画面では検索の手前で折り返し、
  * 狭い画面では検索などと同じ行に入らないので、バーの2段目に幅いっぱいで置いて折り返す(横に送ると、道筋の頭か今のページが見えなくなる)。
  * 区切りは素の「/」(道筋の区切りとして通じ、アイコンより静か)。読み上げでは区切りを読まず、項目の並びとして伝える
  */
 function Breadcrumb() {
-  const { model } = useSpecData()
+  const data = useSpecData()
+  const { model } = data
   const { openPage } = useUI()
   if (!model.page) return null
   // 上のページは最初のページからたどった木なので、上へたどれば必ず最初のページ "" に着く
@@ -111,9 +129,10 @@ function Breadcrumb() {
               </span>
             ) : (
               <a
-                href={pageUrl(id)}
+                href={pageUrl(id, undefined, data)}
                 data-crumb={id}
                 onClick={(e) => {
+                  if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.button) return
                   e.preventDefault()
                   if (e.detail > 0) e.currentTarget.blur()
                   openPage(id)
@@ -247,10 +266,7 @@ export function Toc({ visible, heads, onWidth }: { visible: boolean; heads: DocH
   // 目次に載せるのは ### まで(#### より下は細かく、目次が長くなって今どこかを見失う)。#### 以下を読んでいるときは、その上の見出しを光らせる
   const shown = heads.flatMap((h, i) => (h.level <= 3 ? [i] : []))
   const current = shown.findLast((i) => i <= active) ?? shown[0]
-  const { model } = useSpecData()
-  const { openPage } = useUI()
-  const paged = model.pages.length > 1
-  const none = shown.length < 2 && !paged
+  const none = shown.length < 2
   // 全部の項目を1行で出したときの幅を本文の列に知らせる(列はこれと右の空きから目次の幅を決める)。
   // 今の位置の項目は太字になるので、全部を太字にして測る(測らないと、読み進めて太字が移るたびに幅が変わる)。
   // 目次を畳んでいる間(display: none)も測れるよう、測る間だけ画面の外に出す
@@ -271,7 +287,7 @@ export function Toc({ visible, heads, onWidth }: { visible: boolean; heads: DocH
     return () => {
       live = false
     }
-  }, [key, model.page, none, onWidth])
+  }, [key, none, onWidth])
   if (none) return null
   // 一番上の段の見出し(ふつうは ##)ごとにまとめ、その下の見出しを従える。一番上の段より前にある下の段の見出しは、頭のないまとまりにする
   const top = Math.min(...shown.map((i) => heads[i].level))
@@ -324,7 +340,7 @@ export function Toc({ visible, heads, onWidth }: { visible: boolean; heads: DocH
   }
   // まとまりの間を空け、1つの見出しとその下の見出しが1塊に見えるようにする(区切り線は引かない。余白で足りる)
   const list = (
-    <ol className={cn("[counter-reset:toc]", paged && "mt-0.5 mb-2", paged && (model.page ? "pl-9" : "pl-5"))}>
+    <ol className="[counter-reset:toc]">
       {groups.map((g) => (
         <li key={heads[g.head ?? g.kids[0]].id} className="[&+li]:mt-2">
           {g.head !== undefined && link(g.head)}
@@ -350,36 +366,7 @@ export function Toc({ visible, heads, onWidth }: { visible: boolean; heads: DocH
       )}
     >
       {/* 「目次」の字は置かない(本文の右の見出しの並びで目次と分かる。読み上げには nav の名前で伝わる) */}
-      {paged ? (
-        // ページの木: 最初のページの下にほかのページ。今のページは太い字で示し、その下に今のページの見出しを並べる。
-        // ページの行はアイコンで見出しの行と見分ける(どちらも押すと移るが、ページは別の画面に替わる)
-        <ol data-page-tree>
-          {model.pages.map((p, k) => (
-            <li key={p.id}>
-              <a
-                href={pageUrl(p.id)}
-                data-page-link={p.id}
-                aria-current={p.id === model.page ? "page" : undefined}
-                onClick={(e) => {
-                  e.preventDefault()
-                  if (e.detail > 0) e.currentTarget.blur()
-                  openPage(p.id)
-                }}
-                className={cn(
-                  "flex items-start gap-1.5 rounded-md py-1 pr-2 pl-2 text-base leading-snug text-balance [word-break:auto-phrase] text-muted-foreground hover:text-ink aria-[current=page]:font-semibold aria-[current=page]:text-ink focus-visible:-outline-offset-2 [[data-measure]_&]:font-semibold [[data-measure]_&]:whitespace-nowrap",
-                  k > 0 && "pl-6",
-                )}
-              >
-                <FileText aria-hidden="true" className="mt-1 size-3.5 flex-none" />
-                {p.id ? p.title : model.spec.feature.title}
-              </a>
-              {p.id === model.page && shown.length > 0 && list}
-            </li>
-          ))}
-        </ol>
-      ) : (
-        list
-      )}
+      {list}
     </nav>
   )
 }
@@ -529,12 +516,12 @@ function ValidationButton({ side }: { side: "top" | "bottom" }) {
  * 書き手(エージェント)への注意を直せないのに、文書に問題があるように見えるため
  */
 function Controls() {
-  const { live, source } = useSpecData()
+  const data = useSpecData()
+  const { live, source } = data
   return (
     <>
       {source !== "embedded" && <ValidationButton side="bottom" />}
-      <SaveMenu />
-      <ThemeButton side="bottom" />
+      <ReaderActions data={data} />
       {source === "api" && (
         <span
           className={cn("mx-2 size-2 rounded-full", live ? "bg-new" : "bg-faint")}
@@ -544,5 +531,15 @@ function Controls() {
         />
       )}
     </>
+  )
+}
+
+export function ReaderActions({ data, example }: { data: Loaded; example?: string | null }) {
+  return (
+    <div className="ml-auto flex shrink-0 items-center gap-1">
+      <GitHubLink />
+      <SaveMenu data={data} example={example} />
+      <ThemeButton side="bottom" />
+    </div>
   )
 }

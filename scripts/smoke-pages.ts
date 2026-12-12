@@ -113,16 +113,19 @@ export async function checkPages({ browser, base, dir, root, failures, until, cl
   // 箱の計測後に線とラベルが描かれるため、箱だけ出たフレームで判定しない。
   if (!(await until(async () => (await page.locator("main [data-block=arch]").first().innerText()).includes("2本")))) fail("子の線を親へまとめた線に本数(2本)のラベルがない")
 
-  // 目次のページの木: 最初のページの下にほかのページ、今のページを示す
+  // 左のページ一覧: 最初のページの下にほかのページ、今のページを示す
+  const side = await page.locator("aside [data-page-tree]").boundingBox()
+  const main = await page.locator("main").boundingBox()
+  if (!side || !main || side.x + side.width > main.x + 1) fail("ページ一覧が本文の左側にない")
   const tree = await page.locator("[data-page-tree] > li > a").allInnerTexts()
-  if (tree.length !== 3 || !tree[0].includes("注文と決済の構成")) fail(`目次のページの木が最初のページとほかの2ページでない(${tree.join(" / ")})`)
+  if (tree.length !== 3 || !tree[0].includes("注文と決済の構成")) fail(`左のページ一覧が最初のページとほかの2ページでない(${tree.join(" / ")})`)
   if (
     (await page
       .locator('[data-page-tree] a[aria-current="page"]')
       .innerText()
       .catch(() => "")) !== "注文と決済の構成"
   )
-    fail("目次のページの木が今のページ(最初のページ)を示さない")
+    fail("左のページ一覧が今のページ(最初のページ)を示さない")
   if (await page.locator("[data-breadcrumb]").count()) fail("最初のページでパンくずが出ている(1段だけの道筋は何も伝えない)")
 
   // 降りる印: 親の中身の図を置いたページへ移り、中身の図に着く。中身の図は子と外の相手を描く
@@ -148,7 +151,7 @@ export async function checkPages({ browser, base, dir, root, failures, until, cl
       .innerText()
       .catch(() => "")) !== "決済の中身"
   )
-    fail("ページを移っても、目次のページの木が今のページを示さない")
+    fail("ページを移っても、左のページ一覧が今のページを示さない")
   if ((await page.locator("main h1").first().innerText()) !== "決済の中身") fail("ほかのページの題がそのページの題でない")
   const crumbs = await crumbsOf(page)
   if (crumbs !== "注文と決済の構成 > [決済の中身]") fail(`続きのページのパンくずが「最初のページ / 今のページ(太字の文字)」でない(${crumbs})`)
@@ -315,7 +318,7 @@ async function checkBreadcrumb({ browser, base, dir, root, fail, until, cliAny }
     fail("パンくずの最初のページを押しても、最初のページへ戻らない(か、最初のページでパンくずが残る)")
   await page.goBack()
   if (!(await until(async () => (await shown()) === "pay"))) fail("パンくずで移った後、ブラウザの戻るで前のページへ戻らない")
-  // 狭い画面: バーの2段目に幅いっぱいで置く(ロゴ・検索と同じ行に詰めない)
+  // 狭い画面: バーの2段目に幅いっぱいで置く(メニュー・検索と同じ行に詰めない)
   await page.setViewportSize({ width: 390, height: 844 })
   const narrow = await page.evaluate(() => {
     const n = document.querySelector("[data-breadcrumb]")?.getBoundingClientRect()
@@ -324,6 +327,11 @@ async function checkBreadcrumb({ browser, base, dir, root, fail, until, cliAny }
   })
   if (!narrow?.full || !narrow.below) fail(`狭い画面でパンくずがバーの2段目に幅いっぱいで置かれない(${JSON.stringify(narrow)})`)
   // 印刷では上のバーごと出さない
+  await page.getByRole("button", { name: "メニューを開く" }).click()
+  await page.locator('dialog [data-page-link=""]').click()
+  if (!(await until(async () => (await shown()) === "" && !(await page.locator("dialog[open]").count())))) fail("狭い画面でページ一覧から移動しても本文に戻れない")
+  await page.goBack()
+  if (!(await until(async () => (await shown()) === "pay"))) fail("ページ一覧からの移動で履歴が残らない")
   await page.emulateMedia({ media: "print" })
   if (await page.locator("[data-breadcrumb]").isVisible()) fail("印刷でパンくずが出ている(上のバーと同じく出さない)")
   await ctx.close()

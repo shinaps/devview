@@ -6,11 +6,11 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { capturePage, download, extOf, inFrame } from "@/lib/capture"
 import { originalHtml } from "@/lib/original"
-import { useSpecData } from "@/lib/store"
+import type { Loaded } from "@/lib/model"
 import { zip } from "@/lib/zip"
 import { failedOf, ImageDialog, shownOf, type Shown } from "./CaptureButtons"
 
-/** 検索(コマンドパレット)の「ページを画像で保存」「このページを HTML で保存」が、上のバーの保存のボタンに頼む知らせ(作っている間の印と結果は、ボタンが出す) */
+/** 検索(コマンドパレット)の「ページを画像で保存」「HTML で保存」が、上のバーの保存のボタンに頼む知らせ(作っている間の印と結果は、ボタンが出す) */
 const SAVE_PAGE = "devview:save-page"
 const SAVE_HTML = "devview:save-html"
 export const savePage = () => dispatchEvent(new Event(SAVE_PAGE))
@@ -19,6 +19,7 @@ export const saveHtml = () => dispatchEvent(new Event(SAVE_HTML))
 /** 保存した印を出しておく時間(図の画像のボタンと同じ) */
 const DONE_MS = 1200
 const TIP = "保存"
+export const htmlSaveLabel = (guide: boolean) => (guide ? "ガイド全体を HTML で保存" : "文書を HTML で保存")
 
 /** HTML を保存できなかったときのダイアログ(題と、代わりにできること) */
 type Note = { title: string; reason: string }
@@ -31,7 +32,7 @@ const FRAME_NOTE: Note = {
 const htmlName = (id: string) => id.replace(/[\\/:*?"<>|]|\.\./g, "_")
 
 /**
- * 保存のボタン。上のバーの右に置き、押すとメニューで「ページを画像で保存」「このページを HTML で保存」を選ぶ
+ * 保存のボタン。上のバーの右に置き、押すとメニューで「ページを画像で保存」「HTML で保存」を選ぶ
  * (保存の仕方ごとにボタンを並べるとバーのボタンが増えるので、1つにまとめる)。作っている間は回る印を出し、もう一度選んでも重ねて作らない。
  *
  * 画像: ページ全体を縦長の画像(WebP)にする。長くて何枚かに分かれたときは、1つの zip にまとめて保存する(ダウンロードを何回も出さない)。
@@ -42,8 +43,8 @@ const htmlName = (id: string) => id.replace(/[\\/:*?"<>|]|\.\./g, "_")
  * 開いた人の画面の状態(スクロール・モーダル・選んだ項目・テーマ)は入らない。開発中のサンプルには元の HTML がないので出さない。
  * 埋め込みの枠の中では止められても知る手段がなく、画像のように右クリックで保存する代わりもないので、保存せずに代わりの方法を案内する
  */
-export function SaveMenu() {
-  const { source, specs, currentId } = useSpecData()
+export function SaveMenu({ data, example }: { data: Pick<Loaded, "source" | "specs" | "currentId" | "guide">; example?: string | null }) {
+  const { source, specs, currentId, guide } = data
   const [busy, setBusy] = useState(false)
   const [done, setDone] = useState(false)
   const [hover, setHover] = useState(false)
@@ -66,7 +67,7 @@ export function SaveMenu() {
   const image = () =>
     once(async () => {
       try {
-        const { name, images } = await capturePage()
+        const { name, images } = await capturePage("webp", example ? "devview-" + example : undefined)
         if (inFrame()) setShown(shownOf(images, "埋め込みの枠の中では、ここから保存できないことがあります。画像を右クリックして保存してください。"))
         else {
           download(images.length > 1 ? await zip(images.map((i) => ({ name: `${i.name}.${extOf(i.blob)}`, blob: i.blob }))) : images[0].blob, name)
@@ -84,10 +85,11 @@ export function SaveMenu() {
         let text: string
         let id: string
         if (source === "embedded") {
-          text = originalHtml() ?? ""
+          // 開発サーバーの HTML は HMR に依存するので、配布と同じ自己完結した HTML を渡す。
+          text = import.meta.env.DEV && guide ? await fetch("/devview-guide.html").then((r) => (r.ok ? r.text() : "")) : (originalHtml() ?? "")
           if (!text) throw new Error("このページには文書のデータがありません")
           // 何枚かの文書をまとめた HTML は、開くと最初の文書が出るので、publish の既定と同じく最初の文書の名前にする
-          id = specs[0]?.id ?? currentId
+          id = guide ? "devview" : (specs[0]?.id ?? currentId)
         } else {
           id = currentId
           const res = await fetch(`/api/specs/${encodeURIComponent(id)}/html`)
@@ -137,14 +139,16 @@ export function SaveMenu() {
           <TooltipContent side="bottom">{done ? "保存しました" : TIP}</TooltipContent>
         </Tooltip>
         <DropdownMenuContent align="end" className="w-auto">
-          <DropdownMenuItem data-save="image" onClick={() => void image()}>
-            <ImageDown strokeWidth={1.75} aria-hidden="true" />
-            ページを画像で保存
-          </DropdownMenuItem>
+          {example !== null && (
+            <DropdownMenuItem data-save="image" onClick={() => void image()}>
+              <ImageDown strokeWidth={1.75} aria-hidden="true" />
+              {example ? "見本を画像で保存" : "ページを画像で保存"}
+            </DropdownMenuItem>
+          )}
           {canHtml && (
             <DropdownMenuItem data-save="html" onClick={() => void html()}>
               <FileCode strokeWidth={1.75} aria-hidden="true" />
-              このページを HTML で保存
+              {htmlSaveLabel(!!guide)}
             </DropdownMenuItem>
           )}
         </DropdownMenuContent>

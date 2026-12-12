@@ -15,6 +15,12 @@ export default defineConfig({
     {
       name: "devview-guide",
       apply: "serve",
+      configureServer(server) {
+        server.middlewares.use("/devview-guide.html", (_req, res) => {
+          res.setHeader("Content-Type", "text/html; charset=utf-8")
+          res.end(readFileSync(new URL("../../dist/site/index.html", import.meta.url)))
+        })
+      },
       transformIndexHtml(html, ctx) {
         if (ctx.path === "/sample") return html
         return guideHtml(html, readFileSync(new URL("../cli/dist/catalog.json", import.meta.url), "utf8"))

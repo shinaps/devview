@@ -520,7 +520,8 @@ function ExternalLink({ href, label }: { href: string; label: string }) {
  * 同じページの中のリンクと見分けられるよう、頭にページの印(FileText)を付ける。href は移った先の URL(新しいタブで開いても同じ所が出る)
  */
 function PageLink({ href, raw, cell, children }: { href: string; raw: string; cell?: boolean; children: ReactNode }) {
-  const { model } = useSpecData()
+  const data = useSpecData()
+  const { model } = data
   const { openPage } = useUI()
   const to = pageLink(model.spec.feature.id, href)
   if (!to || !model.pages.some((p) => p.id === to.page)) return <>{raw}</>
@@ -534,7 +535,7 @@ function PageLink({ href, raw, cell, children }: { href: string; raw: string; ce
         e.preventDefault()
         open()
       }}
-      render={<a href={pageUrl(to.page, to.hash)} data-page-link={to.page} className={cn(LINK, PEEK_OPEN, cell && CELL_LINK)} />}
+      render={<a href={pageUrl(to.page, to.hash, data)} data-page-link={to.page} className={cn(LINK, PEEK_OPEN, cell && CELL_LINK)} />}
     >
       <FileText aria-hidden="true" className="mr-0.5 inline size-[0.9em] -translate-y-px align-middle" />
       {children}
