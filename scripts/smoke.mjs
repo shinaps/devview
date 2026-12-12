@@ -1676,11 +1676,11 @@ const checkWidth = async ([width, zoom]) => {
     const room = m.area.r - m.area.l - 15 * m.rem
     if (m.col.w < Math.min(52 * m.rem, room) - 1) failures.push(`${tag} 本文の列が既定の幅より細い(${Math.round(m.col.w)}px・既定 ${52 * m.rem}px・目次の下限を除いた幅 ${Math.round(room)}px)`)
   }
-  // 列より広い差分・コードは、列の外の空き(本文の枠の内側)に収まり、目次があれば右の端を列に揃えて左へ、なければ左右に同じだけ広がる(目次に重ならない)
+  // 列より広い差分・コードは、列の外の空きの全部(本文の枠の左の内側まで)を使い、目次があれば右の端を列に揃えて左へ、なければ左右に同じだけ広がる(目次に重ならない)
   const wideOk = (m, p) =>
     (p.name === "diff" || p.name === "code") &&
     p.l < m.col.l - 1 &&
-    p.l >= m.area.l - 1 &&
+    Math.abs(p.l - m.area.l) <= 1 &&
     (m.toc ? Math.abs(p.r - m.col.r) <= 1 : Math.abs(p.l + p.r - m.col.l - m.col.r) <= 2 && p.r <= m.area.r + 1)
   // 文も部品も、左右の端が列の端に揃う(列を広げきって目次を畳んだときも見る)
   const aligned = (m, tag) => {
@@ -8702,8 +8702,8 @@ const checkImagePages = async (out, fail) => {
 }
 
 /**
- * 列より広い差分・コード(Doc の Wide): 広い画面では、行の長い差分・コードだけが列の外の空き(目次の手前まで)へ、行が入る幅まで広がる。
- * 文と行の短い差分は列の幅のまま。空きの狭い 1280 と、紙(印刷)と、比べる表の中では広げない。
+ * 列より広い差分・コード(Doc の Wide): 広い画面では、列の幅で行が入らない差分・コードだけが、列の外の空きの全部(目次の手前まで)へ広がる。
+ * 幅は列の幅か空きの全部の2つだけで、広げたものどうしは左右の端が揃う。文と行の短い差分は列の幅のまま。空きの狭い 1280 と、紙(印刷)と、比べる表の中では広げない。
  * 広げても左右の境目は真ん中で、肝心の識別子(行末)が切れずに見え、行の短い差分の横では列の幅の取っ手を掴める
  */
 const checkWideCode = async () => {
@@ -8771,10 +8771,12 @@ const checkWideCode = async () => {
   const w = await look()
   const px = (n) => Math.round(n)
   if (!(w.long.width > w.art.width + 100)) fail(`1920 で、行の長い差分が列より広がらない(${px(w.long.width)}px・列 ${px(w.art.width)}px)`)
-  if (Math.abs(w.long.right - w.col.right) > 1 || w.long.left < w.areaL - 1) fail(`1920 で、広げた差分が目次の手前(列の右の縁)と本文の枠の左の内側に収まらない(左 ${px(w.long.left)}・右 ${px(w.long.right)}・列の右 ${px(w.col.right)})`)
+  if (Math.abs(w.long.right - w.col.right) > 1 || Math.abs(w.long.left - w.areaL) > 1) fail(`1920 で、広げた差分が目次の手前(列の右の縁)から本文の枠の左の内側までの空きの全部にならない(左 ${px(w.long.left)}・右 ${px(w.long.right)}・列の右 ${px(w.col.right)})`)
   if (Math.abs(w.halves[0] - w.halves[1]) > 1.5) fail(`1920 で、広げた差分の左右の幅が違う(${w.halves.map(px).join(":")})`)
   if (!w.left || !w.right) fail(`1920 で、広げた差分の行末が切れる(左 ${w.left}・右 ${w.right})`)
   if (!(w.sh.width > w.art.width + 100) || !w.code) fail(`1920 で、行の長いコードが列より広がらないか、行末が切れる(${px(w.sh.width)}px)`)
+  // 行の長さが違っても、広げたものどうしは左右の端が揃う(揃わない理由が読み手に分からないので)
+  if (Math.abs(w.sh.left - w.long.left) > 1 || Math.abs(w.sh.right - w.long.right) > 1) fail(`1920 で、広げたコードと差分の端が揃わない(コード ${px(w.sh.left)}〜${px(w.sh.right)}・差分 ${px(w.long.left)}〜${px(w.long.right)})`)
   if (Math.abs(w.short.width - w.art.width) > 1 || Math.abs(w.short.left - w.art.left) > 1) fail(`1920 で、行の短い差分が列の幅でない(${px(w.short.width)}px・列 ${px(w.art.width)}px)`)
   if (Math.abs(w.cmp.width - w.art.width) > 1 || w.inner.left < w.cmp.left - 1 || w.inner.right > w.cmp.right + 1) fail(`1920 で、比べる表か、その中のコードが列の幅に収まらない(表 ${px(w.cmp.width)}px・コード ${px(w.inner.left)}〜${px(w.inner.right)})`)
   if (!w.handle) fail("1920 で、行の短い差分の横で列の幅の取っ手を掴めない")
@@ -8797,7 +8799,7 @@ const checkWideCode = async () => {
   await page.setViewportSize({ width: 1920, height: 1000 })
   await settled(page, 300)
   const pw = await look()
-  if (!(pw.long.width > pw.art.width + 100) || Math.abs(pw.long.left + pw.long.right - pw.col.left - pw.col.right) > 2 || pw.long.left < pw.areaL - 1)
+  if (!(pw.long.width > pw.art.width + 100) || Math.abs(pw.long.left + pw.long.right - pw.col.left - pw.col.right) > 2 || Math.abs(pw.long.left - pw.areaL) > 1)
     fail(`目次のない文書の 1920 で、行の長い差分が左右へ同じだけ広がらない(左 ${px(pw.long.left)}・右 ${px(pw.long.right)}・列 ${px(pw.col.left)}〜${px(pw.col.right)})`)
   await ctx.close()
 }

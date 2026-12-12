@@ -313,7 +313,7 @@ function measureArea(el: HTMLElement | null, hasToc: boolean) {
 
 /**
  * 本文の列。文も図・表などの部品も、左右の端をこの幅に揃える(はみ出す部品が混ざると端がばらばらで読みにくい)。広く見たいときは列ごと広げる。
- * 差分とコードだけは、列の外に使っていない空きがあれば、行が入る幅までその空きへ広げる(Wide)。行を折り返さず横に送るので、列の幅では行末が切れて、
+ * 差分とコードだけは、列の幅で行が入らず、列の外に使っていない空きがあれば、その空きの全部へ広げる(Wide)。行を折り返さず横に送るので、列の幅では行末が切れて、
  * 肝心の識別子が読めない。文は列の幅のままにする(行が長いと読みにくい)。
  * 列の左右の端をドラッグすると左右対称に幅が変わり(読み手が好みの行の長さにできる)、ダブルクリックで既定の幅に戻る。幅は次に開いたときも使う。
  * 目次の横に入らない幅まで広げると目次を畳み、本文は画面の幅いっぱい(左右の余白を除く)まで広がる。狭めて目次の横に入れば目次が戻る。
@@ -562,20 +562,56 @@ function InlineFigure({ text, ids }: { text: string; ids: string[] }) {
   )
 }
 
-/**
- * 列の外の空き(Column の --wide-l・--wide-r)へ広げる差分・コード。広げるのは行が入る幅(中身の max-content)までで、行の短いものは列の幅のまま。
- * 目次があれば右の端は列に揃えたまま左へ、なければ左右へ同じだけ広げる。比べる表・レビューへの対応の中では、その枠が空きを 0 にして枠の幅に収める(NO_WIDE)。
- * 空きの値は列にだけあるので、画像の写し台(列の外に描く)では列の幅のまま。中身は列の幅の取っ手(列の縁の外)より上に重ね、取っ手は広げた中身のない行でだけ掴める
- *(重ねないと、コードの上に取っ手の帯がかぶり、そこで字を選べない)。外の箱は空きいっぱいに広がるので、指を通す(行の短い差分の横で取っ手を掴めるように)
- */
 /** 中の差分・コードを列の外へ広げない枠(比べる表の片側・レビューへの対応の行は、枠の外へはみ出すと隣の側や枠の外に重なる) */
 const NO_WIDE = "[--wide-l:0px] [--wide-r:0px]"
 
+/** 列の幅(外の箱から空きを除いた幅)。Wide の中身の列の幅のときの幅と、入るかを測るときの幅 */
+const COLUMN_W = "calc(100% - var(--wide-l, 0px) - var(--wide-r, 0px))"
+
+/**
+ * 列の外の空き(Column の --wide-l・--wide-r)へ広げる差分・コード。幅は2つだけ: 列の幅で行が入れば列の幅、入らなければ空きの全部
+ *(行の長さで幅を変えると、続けて並ぶ差分の左の端が1つずつずれ、揃っていない理由が読み手に分からない)。
+ * 目次があれば右の端は列に揃えたまま左へ、なければ左右へ同じだけ広げる。比べる表・レビューへの対応の中では、その枠が空きを 0 にして枠の幅に収める(NO_WIDE)。
+ * 入るかは、いつも列の幅に置いて横にあふれるかで測る(広げた幅で測ると、広げる → 入る → 戻す → あふれる を繰り返す)。
+ * 測るのは描く前(useLayoutEffect)で、測る間だけ列の幅にしてすぐ戻すので、画面には出ない。測り直すのは外の箱の幅(画面の幅・列の幅・空き)と、中身の大きさや描き替え(折り返すの切り替えなど)があったとき。
+ * 空きの値は列にだけあるので、画像の写し台(列の外に描く)では列の幅のまま。中身は列の幅の取っ手(列の縁の外)より上に重ね、取っ手は広げた中身のない行でだけ掴める
+ *(重ねないと、コードの上に取っ手の帯がかぶり、そこで字を選べない)。外の箱は空きいっぱいに広がるので、指を通す(行の短い差分の横で取っ手を掴めるように)
+ */
 function Wide({ children }: { children: ReactNode }) {
+  const outer = useRef<HTMLDivElement>(null)
+  const inner = useRef<HTMLDivElement>(null)
+  const [wide, setWide] = useState(false)
+  useLayoutEffect(() => {
+    const el = inner.current
+    if (!el || !outer.current) return
+    const measure = () => {
+      const was = el.style.width
+      el.style.width = COLUMN_W
+      // 横に送る枠(差分の片側・コードの pre)のどれかがあふれるか。全部の要素を見ると、長い差分では字のトークンの数だけ計算し直す
+      const over = [...el.querySelectorAll<HTMLElement>("[data-diff-pane], pre")].some((e) => /auto|scroll/.test(getComputedStyle(e).overflowX) && e.scrollWidth > e.clientWidth + 1)
+      el.style.width = was
+      setWide(over)
+    }
+    measure()
+    const ro = new ResizeObserver(measure)
+    ro.observe(outer.current)
+    ro.observe(el)
+    // 中身の描き替え(差分の「折り返す」の切り替えなど)。広げた幅のままだと大きさが変わらず、ResizeObserver が知らせないことがある
+    const mo = new MutationObserver(measure)
+    mo.observe(el, { childList: true, subtree: true })
+    // 等幅の字の読み込みで行の幅が変わる
+    void document.fonts?.ready.then(measure)
+    return () => {
+      ro.disconnect()
+      mo.disconnect()
+    }
+  }, [])
   return (
     // 紙は画面の空きと関係がないので、列の幅で刷る
-    <div data-wide className="-mr-(--wide-r,0px) -ml-(--wide-l,0px) pointer-events-none flex [justify-content:var(--wide-justify,center)] print:mx-0">
-      <div className="pointer-events-auto relative z-[1] w-max max-w-full min-w-[calc(100%-var(--wide-l,0px)-var(--wide-r,0px))] print:w-full">{children}</div>
+    <div ref={outer} data-wide className="-mr-(--wide-r,0px) -ml-(--wide-l,0px) pointer-events-none flex [justify-content:var(--wide-justify,center)] print:mx-0">
+      <div ref={inner} data-wide-on={wide || undefined} className="pointer-events-auto relative z-[1] max-w-full print:w-full!" style={{ width: wide ? "100%" : COLUMN_W }}>
+        {children}
+      </div>
     </div>
   )
 }
