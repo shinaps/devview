@@ -5,7 +5,7 @@
   "type": "module",
   "packageManager": "pnpm@10.28.0",
   "scripts": {
-    "dev": "bun run --cwd packages/viewer dev",
+    "dev": "bun run build && bun run --cwd packages/viewer dev",
     "bundle": "bun run build && bun scripts/bundle.ts",
     "build": "bun run --cwd packages/viewer build && bun scripts/catalog.ts --bundle",
     "check": "bun packages/cli/bin/devview.js check",
@@ -17,7 +17,7 @@
     "unit": "bun test scripts packages/viewer/src",
     "smoke": "bun scripts/smoke.ts",
     "skill": "bun scripts/skill-reference.ts",
-    "catalog": "bun scripts/catalog.ts",
+    "catalog": "bun run build",
     "verify": "bun scripts/verify.ts",
     "release": "bun scripts/release.ts",
     "format": "oxfmt --write \"packages/*/src/**/*.{ts,tsx}\" \"packages/*/bin/*.js\" \"packages/*/*.ts\" \"scripts/*.ts\" evals/collect.ts",

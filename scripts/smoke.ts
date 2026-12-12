@@ -9,7 +9,7 @@ import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readF
 import { createServer, request as httpRequest } from "node:http"
 import { tmpdir } from "node:os"
 import { basename, join, resolve } from "node:path"
-import { fileURLToPath } from "node:url"
+import { fileURLToPath, pathToFileURL } from "node:url"
 import { crc32, gzipSync } from "node:zlib"
 import { launch } from "./chrome.ts"
 import {
@@ -9015,12 +9015,37 @@ const withClipboard = (fn) => () => {
 // 同じ操作を文書数だけ繰り返さず、参照・分岐・障害・差分・貼付画像を持つ文書で通す。
 const upload = "examples/cloudflare-upload"
 const fixtures = (...names: string[]) => names.map((name) => "scripts/fixtures/" + name)
+// 配布する単体 HTML から、見本の操作とソースの参照を行き来できること。
+async function checkGuide() {
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, offline: true, reducedMotion: "reduce" })
+  try {
+    await page.goto(pathToFileURL(join(root, "dist/site/index.html")).href)
+    const search = page.getByRole("searchbox")
+    await search.fill("手順図")
+    await page.locator('main a[href="?part=flow"]').click()
+    await page.getByRole("button", { name: "手順図を選ぶ" }).click()
+    await page.getByRole("menuitem", { name: "分岐", exact: true }).click()
+    await page.getByRole("button", { name: "Markdown", exact: true }).click()
+    const source = await page.locator("main pre:visible").innerText()
+    if (!/^```devview F-1$/m.test(source) || !/^```devview F-8$/m.test(source)) failures.push("[部品ガイド] 切り替えを含む手順図全体を再利用できない")
+    await page.getByRole("button", { name: "プレビュー", exact: true }).click()
+    await page.locator('main [data-ref="F-8"]').first().waitFor()
+    await page.goBack()
+    if ((await search.inputValue()) !== "手順図") failures.push("[部品ガイド] 戻ると検索語が消える")
+    await page.goto(new URL("?part=flow#F-8", page.url()).href)
+    await page.locator('main [data-ref="F-8"]').first().waitFor()
+  } finally {
+    await page.close()
+  }
+}
+
 const allJobs: [string, () => Promise<unknown>, Promise<unknown>?][] = [
   // 書き出し中に始められる組を先に、後半には短い組を残して最後の待ち時間を減らす。
   // 日常確認のプレビュー遷移と保存反映は、ページと serve の操作に含める。
   ["ページの画像", checkPageImage, browserReady],
   ["画像 CLI", checkImageCli, browserReady],
   ["serve", checkServe, browserReady],
+  ["部品ガイド", checkGuide, browserReady],
   ["ページ", () => checkPages({ browser, base, dir, root, failures, until, cliAny }), browserReady],
   // カタログは同じ幅の検査でページを共有する。
   [

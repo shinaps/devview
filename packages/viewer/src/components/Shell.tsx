@@ -20,7 +20,7 @@ import { SaveMenu } from "./SaveMenu"
  * ここには、文書の切り替え(複数の文書をまとめた HTML のときだけ)・検索・検証・保存(画像・HTML)・テーマだけを置く
  */
 export function TopBar({ onSearch }: { onSearch: () => void }) {
-  const { specs, currentId, openSpec } = useSpecData()
+  const { specs, currentId, openSpec, guide } = useSpecData()
   const mac = isMac()
   return (
     // 印刷では出さない(紙の上では検索・保存・テーマを押せない)
@@ -35,6 +35,11 @@ export function TopBar({ onSearch }: { onSearch: () => void }) {
         </span>
         <span className="@max-[46rem]/bar:hidden">devview</span>
       </div>
+      {guide && (
+        <a href="?" className="text-sm font-medium underline underline-offset-4">
+          部品一覧
+        </a>
+      )}
       {specs.length > 1 && (
         // 題名は省略しない。長い題名は折り返し、バーがその分だけ縦に伸びる
         <PickMenu
@@ -465,7 +470,7 @@ function isMac() {
   return /mac|iphone|ipad/i.test(nav.userAgentData?.platform || nav.userAgent)
 }
 
-function ThemeButton({ side }: { side: "top" | "bottom" }) {
+export function ThemeButton({ side }: { side: "top" | "bottom" }) {
   const [theme, toggle] = useTheme()
   return (
     <IconButton label={theme === "dark" ? "ライトにする" : "ダークにする"} onClick={toggle} side={side}>

@@ -3,7 +3,6 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, wri
 import { execFileSync } from "node:child_process"
 import { join, resolve } from "node:path"
 import { tmpdir } from "node:os"
-import { documentData } from "../packages/cli/src/html.ts"
 import { version } from "../package.json"
 
 const dir = mkdtempSync(join(tmpdir(), "devview-bundle-"))
@@ -32,8 +31,7 @@ try {
     for (const skill of ["devview", "devview-review"]) realpathSync(join(dir, client, "skills", skill, "catalog.md"))
   }
   execFileSync(installed, ["catalog"], opts)
-  if (documentData(readFileSync(join(dir, "devview-catalog.html"), "utf8")) !== readFileSync("packages/cli/dist/catalog.json", "utf8"))
-    throw new Error("配布版の部品カタログが一致しません")
+  if (!readFileSync(join(dir, "devview-catalog.html")).equals(readFileSync("dist/site/index.html"))) throw new Error("配布版の部品ガイドとサイトが一致しません")
   console.log(archive)
 } finally {
   rmSync(dir, { recursive: true, force: true })

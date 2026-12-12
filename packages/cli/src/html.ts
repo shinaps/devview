@@ -7,7 +7,22 @@ export function documentData(html: string): string {
   return data
 }
 
+/** JSON の中の「<」で script 要素を閉じさせない。文法中の U+FFFD も壊れた UTF-8 と区別する。 */
+export function inlineData(value: unknown) {
+  return JSON.stringify(value)
+    .replace(/</g, "\\u003c")
+    .replace(/\uFFFD/g, "\\ufffd")
+}
+
 export function withDocumentData(template: string, data: string): string {
   // 置き換えは関数で渡す。埋め込むコードに含まれる $& などを置換パターンとして読ませない
   return template.replace(specTag, () => `<script type="application/json" id="spec">${data}</script>`)
+}
+
+export function guideHtml(template: string, data: string) {
+  const page = template.replace(
+    "<title>devview</title>",
+    '<title>DevView 部品ガイド</title><meta name="description" content="設計や実装レビューを、操作できる図表と Markdown で伝える。部品の実例と Claude Code・Codex への依頼例を探せます。">',
+  )
+  return withDocumentData(page, data)
 }

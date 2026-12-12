@@ -1,12 +1,26 @@
 import tailwindcss from "@tailwindcss/vite"
 import react from "@vitejs/plugin-react"
+import { readFileSync } from "node:fs"
+import { guideHtml } from "../cli/src/html.ts"
 import { fileURLToPath } from "node:url"
 import { defineConfig } from "vite"
 import { viteSingleFile } from "vite-plugin-singlefile"
 
 // publish でスペックを埋め込めるよう、ビューアは1枚の HTML にまとめてビルドする。
 export default defineConfig({
-  plugins: [react(), tailwindcss(), viteSingleFile()],
+  plugins: [
+    react(),
+    tailwindcss(),
+    viteSingleFile(),
+    {
+      name: "devview-guide",
+      apply: "serve",
+      transformIndexHtml(html, ctx) {
+        if (ctx.path === "/sample") return html
+        return guideHtml(html, readFileSync(new URL("../cli/dist/catalog.json", import.meta.url), "utf8"))
+      },
+    },
+  ],
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
   build: { chunkSizeWarningLimit: 4000 },
 })

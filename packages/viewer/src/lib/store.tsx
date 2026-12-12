@@ -81,7 +81,7 @@ const NO_CHANGE: ReadonlySet<string> = new Set()
 const ChangedCtx = createContext<ReadonlySet<string>>(NO_CHANGE)
 const UICtx = createContext<UIStore | null>(null)
 
-export function SpecProvider({ initial, children }: { initial: Loaded; children: ReactNode }) {
+export function SpecProvider({ initial, reader, children }: { initial: Loaded; reader?: string; children: ReactNode }) {
   const [page, setPage] = useState(urlPage)
   const { data, live, openSpec, changed, failed, retry } = useDocuments(initial, setPage)
   // 開いている文書を URL の ?doc= に出す(読み直し・共有・ブックマークで同じ文書を開く)。文書が1つなら URL を飾らない。
@@ -117,13 +117,19 @@ export function SpecProvider({ initial, children }: { initial: Loaded; children:
     <DataCtx.Provider value={value}>
       <ChangedCtx.Provider value={changed}>
         {/* 構成図の寄せ先は文書ごとのもの。文書を切り替えたら作り直し、前の文書の要素IDを引きずらない */}
-        {key ? <UIProvider key={key}>{children}</UIProvider> : children}
+        {key ? (
+          <UIProvider key={key} reader={reader}>
+            {children}
+          </UIProvider>
+        ) : (
+          children
+        )}
       </ChangedCtx.Provider>
     </DataCtx.Provider>
   )
 }
 
-function UIProvider({ children }: { children: ReactNode }) {
+function UIProvider({ reader, children }: { reader?: string; children: ReactNode }) {
   const [focus, setFocus] = useState<UIStore["focus"]>(null)
   const { model, page, setPage, currentId } = useSpecData()
   // 同じファイルでも一覧での id は変わり得るので、履歴には表示中の id を使う
@@ -166,6 +172,13 @@ function UIProvider({ children }: { children: ReactNode }) {
   /** ページを替える。履歴を積めたらブラウザの「戻る」で、積めない枠ではメモリの記録と「←」のボタンで戻る */
   const openPage = useCallback(
     (to: string, hash?: string, drill?: string) => {
+      if (reader) {
+        if (drill && document.querySelector(`main [data-drill="${CSS.escape(drill)}"]`)) return landDrill(drill)
+        const url = new URL(reader, location.href)
+        if (to) url.searchParams.set("page", to)
+        url.hash = hash ?? drill ?? ""
+        return location.assign(url)
+      }
       const cur = now.current.page
       if (to === cur) {
         // 同じページの中で降りるときも履歴を積む(「戻る」で降りる前の図の位置へ戻る。積まないと「戻る」で文書から出る)
@@ -177,7 +190,7 @@ function UIProvider({ children }: { children: ReactNode }) {
       pending.current = { hash, drill }
       setPage(to)
     },
-    [setPage, toHash],
+    [reader, setPage, toHash],
   )
   const memoryRef = useRef(memory)
   useEffect(() => {
@@ -196,11 +209,11 @@ function UIProvider({ children }: { children: ReactNode }) {
       if (document.querySelector(`main [data-ref="${CSS.escape(id)}"]`) || revealRef(id)) pushPlace(id)
       else {
         const at = now.current.model.placements.get(id)
-        if (at !== undefined && at !== now.current.page) return openPage(at, id)
+        if (reader || (at !== undefined && at !== now.current.page)) return openPage(at ?? "", id)
       }
       move(id)
     },
-    [move, openPage],
+    [move, openPage, reader],
   )
 
   useEffect(() => {
@@ -282,6 +295,7 @@ function UIProvider({ children }: { children: ReactNode }) {
     if (first) focusArticle()
   })
   useEffect(() => {
+    // 部品だけを見る画面と全文の読書位置を混ぜない。見本にないリンク先は全文で開く。
     // 「戻る」「進む」: 位置を覚えている項目ならそこへすぐ移る。覚えていなければ # の行き先へ(履歴は積まない)
     const onPop = (e: PopStateEvent) => {
       if (onPageMove(e.state)) return
@@ -290,6 +304,11 @@ function UIProvider({ children }: { children: ReactNode }) {
     // # だけが変わったとき(手で書き換えた・# のリンク)。履歴を行き来したときも popstate の後に来るので、ビューアの項目なら popstate で済んでいる
     const onHashChange = () => {
       if (!isOurPlace(history.state)) onHash()
+    }
+    if (reader) {
+      onHash()
+      addEventListener("hashchange", onHashChange)
+      return () => removeEventListener("hashchange", onHashChange)
     }
     onOpen()
     const unwatch = watchPlaces((top) => rememberSpot(now.current.id, docSig(now.current.model), now.current.page, top))
@@ -300,7 +319,7 @@ function UIProvider({ children }: { children: ReactNode }) {
       removeEventListener("popstate", onPop)
       removeEventListener("hashchange", onHashChange)
     }
-  }, [])
+  }, [reader])
 
   const back = memory.length ? (model.pages.find((p) => p.id === memory.at(-1)!.page)?.title ?? null) : null
   const value = useMemo<UIStore>(() => ({ go, focus, openPage, back, goBack }), [go, focus, openPage, back, goBack])

@@ -12,9 +12,9 @@ curl -fsSL https://raw.githubusercontent.com/shinaps/devview/main/scripts/setup.
 
 [インストーラー](scripts/setup.sh) は CLI を `~/.local/bin` に、2つのスキルを Claude Code と Codex の両方に登録します。既存の別のインストールは上書きしません。新しいセッションで試してください。
 
-## 部品を見比べる
+## 部品ガイド
 
-`devview catalog` を実行し、表示された `devview-catalog.html` をブラウザで開きます。図や表を切り替えて、気に入った部品の名前をそのまま依頼に使えます。出力先は `devview catalog -o out/parts.html` で指定できます。既存のファイルは上書きしません。
+`devview catalog` を実行し、表示された `devview-catalog.html` をブラウザで開きます。「手順図」や「エラー率」で検索し、実際に図を動かしてみてください。各部品のページで Markdown と依頼文をコピーできます。「文書の例を見る」から、複数の部品を組み合わせた実装レビューも読めます。出力先は `devview catalog -o out/parts.html` で指定できます。既存のファイルは上書きしません。
 
 `devview` が見つからない場合は、インストール先を直接指定して `~/.local/bin/devview catalog` を実行してください。
 
@@ -53,11 +53,12 @@ Bun 1.4 以上と pnpm 10 を用意し、リポジトリのルートで実行し
 
 ```sh
 pnpm install
-bun run build
-bun run example
+bun run dev
 ```
 
-[実装レビュー](examples/cloudflare-upload.md)や[複数ページの設計書](examples/order-payments.md)を試せます。カタログを編集したら `bun run catalog` で見本を確認します。
+表示された URL で部品ガイドを開きます。ビューアの変更は画面に反映されます。[見本](catalog/parts.md)を編集したら `bun run catalog` で再生成してページを更新します。
+
+`dist/site/index.html` は単体で開けるガイドです。GitHub Pages などの静的サイトには `dist/site/` の中身を置けます。`?part=flow` のように部品ごとの URL も共有できます。ほかの[文書例](examples/)は `bun run example` で試せます。
 
 日常の確認は `bun run verify` で、静的検査・Bun テスト・ビルドと代表操作を実行します。push 前とリリース時は `bun run verify --full` で、表示・埋め込み・画像出力なども最大4並列で検証します。
 

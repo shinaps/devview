@@ -7,7 +7,7 @@ description: エージェントが人に何かを見せたいときに、devview
 
 人に見せたいことを、1枚の文書(Markdown)にして見せる。図や表は自分で描かず、devview の部品を埋め込む。書き方・部品・呼び出し方は、同じフォルダの手引き(`devview.md` と、そこから指すファイル)にある。
 
-利用者が部品カタログや使える図の一覧を見たいときは、[devview の呼び出し](devview.md#devview-の呼び出し) に従い、`devview catalog -o <file.html>` で一時フォルダに書き出して開く。文書を新しく作る場合は次の手順に従う。
+利用者が部品ガイド・カタログや使える図の一覧を見たいときは、[devview の呼び出し](devview.md#devview-の呼び出し) に従い、`devview catalog -o <file.html>` で一時フォルダに書き出して開く。文書を新しく作る場合は次の手順に従う。
 
 ## 手順
 

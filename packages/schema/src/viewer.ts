@@ -17,7 +17,9 @@ export type ViewerResources<Grammar> = {
   icons: Record<string, string>
   linkIcons: Record<string, string>
 }
-export type Published<Grammar> = ViewerResources<Grammar> & { specs: ViewerDocument[] }
+export type GuideItem = { key: string; name: string; group: string; how: string; use: string; body: string; task: string }
+export type Guide = { items: GuideItem[]; version: string; archive: string }
+export type Published<Grammar> = ViewerResources<Grammar> & { specs: ViewerDocument[]; guide?: Guide }
 export type Served<Grammar> = { validation: Omit<Validation, "spec"> } & ((ViewerDocument & ViewerResources<Grammar>) | { spec: null; images: Record<string, DocImage> })
 
 /** 一覧と本文は同じ時点のもの。接続までに保存が挟まったら revision の違いで検知する。 */

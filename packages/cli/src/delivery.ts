@@ -3,7 +3,7 @@ import { existsSync, readFileSync, realpathSync } from "node:fs"
 import { dirname, join, relative } from "node:path"
 import { homedir } from "node:os"
 import { allBlocks, diffSides, fencePath, specBlocks, specCodes, type Spec, type ViewerDocument, type Served, type Published } from "@shinaps/devview-schema"
-import { withDocumentData } from "./html.js"
+import { inlineData, withDocumentData } from "./html.js"
 import { grammarsFor, langsFor } from "./highlight.js"
 import { iconCache, iconsFor } from "./icons.js"
 import type { LanguageRegistration } from "shiki/core"
@@ -114,10 +114,7 @@ export async function buildHtml(vs: Loaded[], names: string[], includeLinkIcons:
   const tpl = join(VIEWER_DIST, "index.html")
   if (!existsSync(tpl)) return { problems: [NOT_BUILT] }
   const specs = vs.map(entry)
-  // JSON の中の「<」で script 要素を閉じさせない。文法の文字範囲にある U+FFFD も壊れた UTF-8 と区別する。
-  const data = JSON.stringify({ specs, ...(await resources(specs, includeLinkIcons)) } satisfies Published<LanguageRegistration>)
-    .replace(/</g, "\\u003c")
-    .replace(/\uFFFD/g, "\\ufffd")
+  const data = inlineData({ specs, ...(await resources(specs, includeLinkIcons)) } satisfies Published<LanguageRegistration>)
   const template = readFileSync(tpl, "utf8")
   const html = withDocumentData(template, data)
   const leaked = leaks(html, template)

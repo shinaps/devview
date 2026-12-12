@@ -56,7 +56,7 @@ export async function loadSpec(wantId?: string, file?: string, signal?: AbortSig
     registerGrammars(undefined, data?.grammars)
     registerCloudIcons(data?.icons)
     registerLinkIcons(data?.linkIcons)
-    embeddedAll = (data?.specs ?? []).map((x) => fromRaw(x.spec, "embedded", undefined, x))
+    embeddedAll = (data?.specs ?? []).map((x) => fromRaw(x.spec, "embedded", { guide: data?.guide }, x))
   }
   const all = embeddedAll
   if (all.length) {

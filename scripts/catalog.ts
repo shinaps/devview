@@ -1,4 +1,4 @@
-// 部品カタログ(簡易ストーリーブック)を書き出す。人が見る1枚の HTML で、部品の描かれ方だけを種類ごとに並べる(書き方は出さない)。
+// 部品ガイドと、文書として通して読める作例を1枚の HTML にまとめる。
 // 書き方と描かれ方の正本は catalog/parts.md(書き手のエージェントの資料)。書き出す文書は scripts/catalog-doc.ts がそこから組み立てる。
 // 中身のデータはサンプルのデータを借りる(データを二重に持たない)。
 // pnpm catalog [-o out.html] [--flat]。parts.md そのもの(書き方を含む全部)が check を通ることも確かめる。smoke も書き出す
@@ -6,13 +6,15 @@ import { execFileSync } from "node:child_process"
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
-import { documentData } from "../packages/cli/src/html.ts"
-import { docImages, parseDoc } from "../packages/schema/src/index.ts"
+import { version } from "../package.json"
+import { documentData, inlineData, guideHtml } from "../packages/cli/src/html.ts"
+import { type Guide, docImages, parseDoc } from "../packages/schema/src/index.ts"
+import { guideItems } from "./guide.ts"
 import { catalogDoc, flattenSelects } from "./catalog-doc.ts"
 
 const root = join(import.meta.dirname, "..")
 const i = process.argv.indexOf("-o")
-const bundled = process.argv.includes("--bundle")
+const bundled = process.argv.includes("--bundle") && !process.argv.includes("--flat")
 
 const spec = JSON.parse(readFileSync(join(root, "examples/cloudflare-upload.json"), "utf8"))
 // ER図の見本には、テーブルの多い EC(マルチテナントの SaaS)のデータを足す(写真のアップロードのテーブルだけでは、複雑な図が読めるかを見せられない)
@@ -275,7 +277,8 @@ try {
   // 「ページ」の見本の続きのページ(catalog.detail.md)。部品カタログは1つ目のページに全部の部品を並べ、続きのページは移る見本だけ
   copyFileSync(join(root, "catalog/page-detail.md"), join(dir, "catalog.detail.md"))
   // スクリーンショットの見本の画像は文書からの相対パスで指すので、一時の文書の隣にも置く
-  for (const x of docImages(parseDoc(parts))) {
+  const images = docImages(parseDoc(parts))
+  for (const x of images) {
     // 画像はフォルダの中にも置く(レビューへの対応の人のアイコンは avatars/ の下)
     mkdirSync(dirname(join(dir, x.path)), { recursive: true })
     copyFileSync(join(root, "catalog", x.path), join(dir, x.path))
@@ -287,14 +290,30 @@ try {
   // インフラ構成図の見本(Google Cloud・Cloudflare・AWS を混ぜた構成)も一緒に入れ、上のメニューで切り替えて見せる
   // (構成図は1つのデータのコンポーネントをすべて描くので、写真のアップロードの図に混ぜると両方とも読みにくい)
   // 配布用には、ビルドした人が個別に取得した公式アイコンや外部サイトの画像を混ぜない。
-  execFileSync(process.execPath, [cli, "publish", file, join(root, "examples/infra-multicloud.json"), "-o", out], {
-    stdio: bundled ? "pipe" : "inherit",
-    env: bundled ? { ...process.env, DEVVIEW_LINK_ICONS: "0", DEVVIEW_ICONS: join(dir, "icons") } : process.env,
-  })
-  if (bundled) {
-    const dist = join(root, "packages/cli/dist")
-    mkdirSync(dist, { recursive: true })
-    writeFileSync(join(dist, "catalog.json"), documentData(readFileSync(out, "utf8")))
+  execFileSync(
+    process.execPath,
+    [cli, "publish", file, join(root, "examples/infra-multicloud.json"), ...(process.argv.includes("--flat") ? [] : [join(root, "examples/cloudflare-upload.json")]), "-o", out],
+    {
+      stdio: bundled ? "pipe" : "inherit",
+      env: bundled ? { ...process.env, DEVVIEW_LINK_ICONS: "0", DEVVIEW_ICONS: join(dir, "icons") } : process.env,
+    },
+  )
+  if (!process.argv.includes("--flat")) {
+    const html = readFileSync(out, "utf8")
+    // 部品単体では画像やリンク先が欠ける。公開した文書の入力一式だけを、相対パスを保って渡す。
+    const sources = ["catalog.md", "catalog.detail.md", "catalog.json", ...images.map((x) => x.path)]
+    const archive = new Bun.Archive(Object.fromEntries(sources.map((path) => ["catalog/" + path, readFileSync(join(dir, path))])), { compress: "gzip" })
+    const guide: Guide = { items: guideItems(parts), version, archive: Buffer.from(await archive.bytes()).toString("base64") }
+    const data = inlineData({ ...JSON.parse(documentData(html)), guide })
+    if (bundled) {
+      const dist = join(root, "packages/cli/dist")
+      mkdirSync(dist, { recursive: true })
+      writeFileSync(join(dist, "catalog.json"), data)
+    }
+    const site = bundled ? (i >= 0 ? resolve(process.argv[i + 1]) : join(root, "dist/site/index.html")) : out
+    mkdirSync(dirname(site), { recursive: true })
+    writeFileSync(site, guideHtml(html, data))
+    console.log("DevView ガイド  " + site)
   }
 } finally {
   rmSync(dir, { recursive: true, force: true })

@@ -77,6 +77,25 @@ function DrawnChips({ ids }: { ids: string[] }) {
   )
 }
 
+/** ガイドでも本文と同じブロック・カードの配置と操作を使う。文書が自動で足す節は見本に混ぜない。 */
+export function DocExample({ source, thumbnail = false }: { source: string; thumbnail?: boolean }) {
+  const { model } = useSpecData()
+  const blocks = useMemo(() => parseDoc(source), [source])
+  const plan = useMemo(() => planDoc(model, blocks), [blocks, model])
+  return (
+    <OrientKeyCtx value="devview:orient:guide">
+      <article data-doc-id={model.spec.feature.id} className="min-w-0 text-base leading-[1.8] [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
+        <DocPlanCtx value={plan}>
+          {blocks.map((block, i) => (
+            <Block key={i} block={block} />
+          ))}
+        </DocPlanCtx>
+      </article>
+      {!thumbnail && <ViewHost body={(v) => <ViewBody view={v} />} />}
+    </OrientKeyCtx>
+  )
+}
+
 export function Doc() {
   const { model } = useSpecData()
   const f = model.spec.feature

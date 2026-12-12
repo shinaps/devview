@@ -4,7 +4,7 @@ import { appendFileSync, writeFileSync, existsSync, mkdirSync, mkdtempSync, read
 import { basename, dirname, join, resolve } from "node:path"
 import { homedir, tmpdir } from "node:os"
 import { docPages, docBodyProse, docProse, MAX_DOC_CHARS, pageFile, pageOrder } from "@shinaps/devview-schema"
-import { withDocumentData } from "./html.js"
+import { guideHtml } from "./html.js"
 import { downloadIcons } from "./icons.js"
 import { formatOf, image, isFormat, isOrient, listLines, writeOut, type ImageFormat, type ImageOpts, type Listed, type Written } from "./image.js"
 import { outline, outlineLines } from "./outline.js"
@@ -280,7 +280,7 @@ const flag = (name: string, example: string) => {
 const VERSION: string = JSON.parse(readFileSync(resolve(import.meta.dirname, "../package.json"), "utf8")).version
 const help = `devview <command>
 
-  catalog [-o out.html]    図や表の見本を1つの HTML に書き出す(既定: devview-catalog.html)
+  catalog [-o out.html]    部品ガイドを1つの HTML に書き出す(既定: devview-catalog.html)
   check [dir|file...]      文書とデータを検証する(既定: .devview)
   serve [dir|file] [--port n] [--no-link-icons]
                            ビューアをローカルで開く(既定: .devview, 4173。文書のファイルならその文書だけを開く)
@@ -331,7 +331,7 @@ switch (cmd) {
     const src = resolve(import.meta.dirname, "../dist/catalog.json")
     const dest = resolve(out ?? "devview-catalog.html")
     try {
-      const html = withDocumentData(readFileSync(join(VIEWER_DIST, "index.html"), "utf8"), readFileSync(src, "utf8"))
+      const html = guideHtml(readFileSync(join(VIEWER_DIST, "index.html"), "utf8"), readFileSync(src, "utf8"))
       mkdirSync(dirname(dest), { recursive: true })
       // 引数なしで試すだけで、利用者が保存した同名の文書を置き換えない。
       writeFileSync(dest, html, { flag: "wx" })

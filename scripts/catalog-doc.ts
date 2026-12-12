@@ -3,14 +3,14 @@
 // 項目は「描かれ方(文書のソースそのもの)・説明の文・書き方(````markdown の囲み)」でできている。
 // 書き出しには、名前の一覧(目次)と、名前・向くこと・描かれ方だけを残す: 書き方の囲みの中身と同じ文が、その前に描かれ方として書いてあるので、そこを残し、
 // 書き方の囲み・説明の文・データの形の見本(json のコード)は外す。項目ごとの手作業はしない(名前の表に行を足し、同じ見出しの節を書けば、そのまま並ぶ)
-import { isFenceClose, parseDoc } from "../packages/schema/src/index.ts"
+import { isFenceClose, parseDoc, type GuideItem } from "../packages/schema/src/index.ts"
 
 /**
  * 表現の名前の表の1行。key は利用者・エージェントが英語で呼べる一意の識別子(小文字の kebab-case。描く部品が違うものだけ。変わり種はキーにせず、節の「書けること」に並べる)、
  * name は日本語の名前(節の見出し)、group は伝えたいことのまとめ、how は書き手向けの書き方、use は人に見せる「何を伝えるのに向くか」
  */
-export type Expression = { key: string; name: string; group: string; how: string; use: string }
-export type CatalogItem = Expression & { body: string }
+export type Expression = Omit<GuideItem, "body" | "task">
+export type CatalogItem = Omit<GuideItem, "task">
 
 const NAMES_HEAD = "## 表現の名前"
 

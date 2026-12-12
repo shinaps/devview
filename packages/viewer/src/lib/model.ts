@@ -1,4 +1,4 @@
-import type { DocImage, SpecSummary } from "@shinaps/devview-schema"
+import type { DocImage, Guide, SpecSummary } from "@shinaps/devview-schema"
 import {
   allBlocks,
   CHANGE_LABEL,
@@ -272,6 +272,7 @@ export function pathToId(spec: Spec, path: string): string | undefined {
 }
 
 export interface Loaded {
+  guide?: Guide
   model: Model
   validation: Validation
   /** どこから読んだか: serve の API / 埋め込み / 同梱サンプル */
