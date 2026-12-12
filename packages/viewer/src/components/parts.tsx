@@ -168,7 +168,8 @@ export function CardFoot({ children }: { children: ReactNode }) {
  * 測った幅は中身から決まるので、同じ中身から測ったカードどうし(1つの埋め込みに並べたテーブル・1枚の API の表)は、列の始まりがそろう
  */
 export function sharedTracks(widths: number[], desc = rem(14)) {
-  const fixed = widths.map((w) => Math.ceil(w))
+  // 列の区切りの縦線(1px)の分を足す(線はセルの内側に引くので、測った中身の幅から線の分だけ削られ、名前や型が次の行に落ちる)
+  const fixed = widths.map((w) => Math.ceil(w) + 1)
   return { tracks: [...fixed.map((w) => `${w}px`), `minmax(${desc}px,1fr)`].join(" "), fit: fixed.reduce((a, w) => a + w, 0) + desc }
 }
 export type Tracks = ReturnType<typeof sharedTracks>
@@ -176,13 +177,13 @@ export type Tracks = ReturnType<typeof sharedTracks>
 /** 狭い表の積み方: 1行目に名前と型(と札)、2行目に説明。狭い画面(max-md)と、説明の列が残らない幅の表(data-stacked)で同じ形にする */
 const STACKED = cn(
   "block [&_tbody]:block",
-  "[&_tr]:flex [&_tr]:flex-wrap [&_tr]:items-baseline [&_tr]:gap-x-3 [&_tr]:gap-y-1 [&_tr]:border-b [&_tr]:border-line [&_tr]:px-4.5 [&_tr]:py-2.5 [&_tr:last-child]:border-b-0",
+  "[&_tr]:flex [&_tr]:flex-wrap [&_tr]:items-baseline [&_tr]:gap-x-3 [&_tr]:gap-y-1 [&_tr]:border-b [&_tr]:border-line [&_tr]:px-4.5 [&_tr]:py-2.5 [&_tbody:last-child>tr:last-child]:border-b-0 [&_tr[data-section]]:py-1.5",
   "[&_td]:border-0 [&_td]:p-0 [&_td:empty]:hidden [&_td:last-child]:basis-full",
   "[&_tr[data-change]_td]:bg-transparent [&_tr[data-change=new]]:bg-new/8 [&_tr[data-change=modified]]:bg-mod/8 [&_tr[data-change=removed]]:bg-err/8",
 )
 const STACKED_MD = cn(
   "max-md:block max-md:[&_tbody]:block",
-  "max-md:[&_tr]:flex max-md:[&_tr]:flex-wrap max-md:[&_tr]:items-baseline max-md:[&_tr]:gap-x-3 max-md:[&_tr]:gap-y-1 max-md:[&_tr]:border-b max-md:[&_tr]:border-line max-md:[&_tr]:px-4.5 max-md:[&_tr]:py-2.5 max-md:[&_tr:last-child]:border-b-0",
+  "max-md:[&_tr]:flex max-md:[&_tr]:flex-wrap max-md:[&_tr]:items-baseline max-md:[&_tr]:gap-x-3 max-md:[&_tr]:gap-y-1 max-md:[&_tr]:border-b max-md:[&_tr]:border-line max-md:[&_tr]:px-4.5 max-md:[&_tr]:py-2.5 max-md:[&_tbody:last-child>tr:last-child]:border-b-0 max-md:[&_tr[data-section]]:py-1.5",
   "max-md:[&_td]:border-0 max-md:[&_td]:p-0 max-md:[&_td:empty]:hidden max-md:[&_td:last-child]:basis-full",
   "max-md:[&_tr[data-change]_td]:bg-transparent max-md:[&_tr[data-change=new]]:bg-new/8 max-md:[&_tr[data-change=modified]]:bg-mod/8 max-md:[&_tr[data-change=removed]]:bg-err/8",
 )
@@ -192,9 +193,12 @@ const STACKED_MD = cn(
  * 列の幅を中身に合わせるため、広い画面では表をグリッドで並べる(table の自動レイアウトは、説明が長いと短い列まで折り返す)。
  * 狭い画面と、名前と型を折らずに並べると説明の列が残らない幅(tracks.fit)では、1行目に名前と型、2行目に説明の形に積む。
  * 列の幅(tracks)は呼び出し側が中身から測って渡す。別々のカードの表どうしで列の位置をそろえるため
- * (カードは別の要素なので、1つのグリッドには乗せられない)
+ * (カードは別の要素なので、1つのグリッドには乗せられない)。
+ * 列を並べる幅では、行の横線に加えて列の間に縦線を引く(余白だけで列を分けると、説明の長い行で型と説明の境目を目で追えない)。
+ * 外枠はカードの枠が兼ねる(表をカードの端まで広げ、枠の中に枠を重ねない)。
+ * sections のときは children に区切りごとの tbody を並べる(API の受け取る・返す・エラー。1つの表の中で区切りの帯の行から始める)
  */
-export function FieldTable({ tracks, children }: { tracks: Tracks; children: ReactNode }) {
+export function FieldTable({ tracks, sections, children }: { tracks: Tracks; sections?: boolean; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null)
   const [stacked, setStacked] = useState(false)
   const { fit } = tracks
@@ -212,7 +216,11 @@ export function FieldTable({ tracks, children }: { tracks: Tracks; children: Rea
       <Table
         style={{ "--cols": tracks.tracks } as CSSProperties}
         className={cn(
-          !stacked && "md:block md:[&_tbody]:grid md:[&_tbody]:grid-cols-(--cols) md:[&_tr]:contents",
+          !stacked && "md:block md:[&_tbody]:grid md:[&_tbody]:grid-cols-(--cols) md:[&_tr]:contents md:[&_td+td]:border-l md:[&_tr[data-section]>td]:py-1.5",
+          // 区切りの帯の行(受け取る・返す 201 など)。列をまたいで1本の帯にし、地の色で区切りの始まりを示す
+          "[&_tr[data-section]]:bg-soft [&_tr[data-section]>td]:col-span-full [&_tr[data-section]>td]:bg-soft",
+          // 区切りの最後の行の下の線は残し(次の帯との境)、表の最後の行だけ引かない(カードの枠と重なる)
+          "[&_tbody:last-child>tr:last-child>td]:border-b-0",
           // 変わった行は、名前の横のピルと行の地の色で示す(行の左に色の縦線を引くと、生成 AI の UI に典型的な片側の縁取りになる)。
           // 広い画面では tr が contents で箱を持たないので、地の色は td に塗る
           "[&_tr[data-change=new]_td]:bg-new/8 [&_tr[data-change=modified]_td]:bg-mod/8 [&_tr[data-change=removed]_td]:bg-err/8",
@@ -224,7 +232,7 @@ export function FieldTable({ tracks, children }: { tracks: Tracks; children: Rea
           stacked ? STACKED : STACKED_MD,
         )}
       >
-        <TableBody>{children}</TableBody>
+        {sections ? children : <TableBody>{children}</TableBody>}
       </Table>
     </div>
   )

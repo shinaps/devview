@@ -81,125 +81,134 @@ function useFieldTracks(lists: FieldList[], errors: Endpoint["errors"] = []): Tr
   }, [lists, errors, fonts])
 }
 
-/**
- * 受け取る・返す項目の表(名前・型・説明)。入れ子の項目は木で出す。カードの枠の中なので表の外枠は付けず、行の間の横線だけにする
- * (枠の中にもう1つ枠を重ねない)
- */
-function Fields({ fields, optional, tracks }: { fields: Field[]; optional: string; tracks: Tracks }) {
-  // 必須かどうかは、ふだんは必須でないときだけ言葉を出す。前後で変わったときは、両方の言葉を並べないと何が変わったか読めない
+/** 表の区切りの帯の行。列をまたぐ1つのセルに、区切りの見出し(受け取る・返す 201 など)を出す */
+function Section({ head }: { head: ReactNode }) {
   return (
-    <div data-fields>
-      <FieldTable tracks={tracks}>
-        <FieldTree
-          items={fields}
-          // 名前を変えた項目は、前の名前を取り消し線で今の名前の前に置き、1行で「source → payment_method」と読ませる(入れ子の字下げの内側に置く)
-          lead={(f) =>
-            f.renamedFrom && f.renamedFrom !== f.name ? (
-              <span data-renamed-from className="mr-1 inline-flex max-w-full items-center gap-1 font-mono">
-                <del className="min-w-0 text-muted-foreground line-through decoration-muted-foreground">{breakable(f.renamedFrom)}</del>
-                <span aria-hidden="true" className="text-faint">
-                  →
-                </span>
-              </span>
-            ) : null
-          }
-          row={(f, name) => {
-            const b = f.before ?? {}
-            const inNow = f.in ?? "body"
-            return (
-              <TableRow data-change={f.change}>
-                <TableCell>
-                  <span className="inline-flex flex-wrap items-center gap-1.5">
-                    {name}
-                    {b.in && b.in !== inNow ? (
-                      <Was was={<span className="font-mono text-xs">{b.in}</span>}>
-                        <Tag>{inNow}</Tag>
-                      </Was>
-                    ) : (
-                      inNow !== "body" && <Tag className="ml-0.5">{inNow}</Tag>
-                    )}
-                    {b.required !== undefined && b.required !== !!f.required ? (
-                      <span className="text-xs text-faint">
-                        <Was was={need(b.required, optional)}>{need(f.required, optional)}</Was>
-                      </span>
-                    ) : (
-                      !f.required && <span className="text-xs text-faint">{optional}</span>
-                    )}
-                    {f.change && <Change change={f.change} />}
-                  </span>
-                </TableCell>
-                <TableCell>
-                  <span className="inline-flex flex-wrap items-center gap-x-1.5">
-                    <Was was={b.type !== undefined && b.type !== f.type ? <FieldType>{b.type}</FieldType> : undefined}>
-                      <FieldType>{f.type}</FieldType>
-                    </Was>
-                    {b.null !== undefined && b.null !== !!f.null ? (
-                      <span data-null className="font-mono text-xs text-faint">
-                        <Was was={nullText(b.null)}>{nullText(f.null)}</Was>
-                      </span>
-                    ) : (
-                      f.null && <span data-null className="font-mono text-xs text-faint">NULL</span>
-                    )}
-                  </span>
-                </TableCell>
-                <TableCell className="text-muted-foreground">{f.desc && <Prose text={f.desc} />}</TableCell>
-              </TableRow>
-            )
-          }}
-        />
-      </FieldTable>
-    </div>
+    <TableRow data-section>
+      <TableCell colSpan={3} className="text-xs font-medium whitespace-nowrap text-muted-foreground">
+        {head}
+      </TableCell>
+    </TableRow>
   )
 }
 
 /**
- * エラーの表。受け取る・返す項目と同じ列(名前・型・説明)に載せ、名前の列に数字(赤)と名前を出す(同じカードの中で、名前と説明の並びを2つの形にしない)。
+ * 受け取る・返す項目の区切り(帯の行と、名前・型・説明の行)。入れ子の項目は木で出す。
+ * 同じカードのほかの区切り(エラーなど)と1つの表に載せ、列の縦線が区切りをまたいで1本に通るようにする
+ */
+function Fields({ head, fields, optional }: { head: ReactNode; fields: Field[]; optional: string }) {
+  // 必須かどうかは、ふだんは必須でないときだけ言葉を出す。前後で変わったときは、両方の言葉を並べないと何が変わったか読めない
+  return (
+    <tbody data-fields>
+      <Section head={head} />
+      <FieldTree
+        items={fields}
+        // 名前を変えた項目は、前の名前を取り消し線で今の名前の前に置き、1行で「source → payment_method」と読ませる(入れ子の字下げの内側に置く)
+        lead={(f) =>
+          f.renamedFrom && f.renamedFrom !== f.name ? (
+            <span data-renamed-from className="mr-1 inline-flex max-w-full items-center gap-1 font-mono">
+              <del className="min-w-0 text-muted-foreground line-through decoration-muted-foreground">{breakable(f.renamedFrom)}</del>
+              <span aria-hidden="true" className="text-faint">
+                →
+              </span>
+            </span>
+          ) : null
+        }
+        row={(f, name) => {
+          const b = f.before ?? {}
+          const inNow = f.in ?? "body"
+          return (
+            <TableRow data-change={f.change}>
+              <TableCell>
+                <span className="inline-flex flex-wrap items-center gap-1.5">
+                  {name}
+                  {b.in && b.in !== inNow ? (
+                    <Was was={<span className="font-mono text-xs">{b.in}</span>}>
+                      <Tag>{inNow}</Tag>
+                    </Was>
+                  ) : (
+                    inNow !== "body" && <Tag className="ml-0.5">{inNow}</Tag>
+                  )}
+                  {b.required !== undefined && b.required !== !!f.required ? (
+                    <span className="text-xs text-faint">
+                      <Was was={need(b.required, optional)}>{need(f.required, optional)}</Was>
+                    </span>
+                  ) : (
+                    !f.required && <span className="text-xs text-faint">{optional}</span>
+                  )}
+                  {f.change && <Change change={f.change} />}
+                </span>
+              </TableCell>
+              <TableCell>
+                <span className="inline-flex flex-wrap items-center gap-x-1.5">
+                  <Was was={b.type !== undefined && b.type !== f.type ? <FieldType>{b.type}</FieldType> : undefined}>
+                    <FieldType>{f.type}</FieldType>
+                  </Was>
+                  {b.null !== undefined && b.null !== !!f.null ? (
+                    <span data-null className="font-mono text-xs text-faint">
+                      <Was was={nullText(b.null)}>{nullText(f.null)}</Was>
+                    </span>
+                  ) : (
+                    f.null && <span data-null className="font-mono text-xs text-faint">NULL</span>
+                  )}
+                </span>
+              </TableCell>
+              <TableCell className="text-muted-foreground">{f.desc && <Prose text={f.desc} />}</TableCell>
+            </TableRow>
+          )
+        }}
+      />
+    </tbody>
+  )
+}
+
+/**
+ * エラーの区切り。受け取る・返す項目と同じ列(名前・型・説明)に載せ、名前の列に数字(赤)と名前を出す(同じカードの中で、名前と説明の並びを2つの形にしない)。
  * そのエラーのときだけ返すヘッダ(429 の Retry-After など)は、入れ子の項目と同じく「└」で1段下げた行にする。
  * 足した・消したエラーは項目の行と同じ地の色とピル。消したエラーは数字を faint にする(数字の赤と削除の赤が見分けられないため。削除の印はピルと取り消し線)
  */
-function Errors({ errors, tracks }: { errors: Endpoint["errors"]; tracks: Tracks }) {
+function Errors({ errors }: { errors: Endpoint["errors"] }) {
   return (
-    <div data-errors>
-      <FieldTable tracks={tracks}>
-        {errors.map((x, i) => (
-          <Fragment key={i}>
-            {/* HTTP の数字がないエラー(tRPC のエラーコードなど)は、数字の代わりにエラーの名前を赤い列に出す */}
-            <TableRow data-error data-change={x.change}>
+    <tbody data-errors>
+      <Section head="エラー" />
+      {errors.map((x, i) => (
+        <Fragment key={i}>
+          {/* HTTP の数字がないエラー(tRPC のエラーコードなど)は、数字の代わりにエラーの名前を赤い列に出す */}
+          <TableRow data-error data-change={x.change}>
+            <TableCell>
+              <span className="inline-flex flex-wrap items-center gap-1.5">
+                <code className={x.change === "removed" ? "text-faint" : "text-err"}>{x.status ?? x.code}</code>
+                {x.status && x.code && <code className="min-w-0">{breakable(x.code)}</code>}
+                {x.change && <Change change={x.change} />}
+              </span>
+            </TableCell>
+            <TableCell />
+            <TableCell className="text-muted-foreground">{x.desc && <Prose text={x.desc} />}</TableCell>
+          </TableRow>
+          {x.headers.map((f) => (
+            // 足した・消したエラーのヘッダは、エラーと同じ地にする(ピルはエラーの行の1つで足りる)
+            <TableRow key={f.name} data-error-header={f.name} data-change={f.change ?? (x.change === "modified" ? undefined : x.change)}>
               <TableCell>
                 <span className="inline-flex flex-wrap items-center gap-1.5">
-                  <code className={x.change === "removed" ? "text-faint" : "text-err"}>{x.status ?? x.code}</code>
-                  {x.status && x.code && <code className="min-w-0">{breakable(x.code)}</code>}
-                  {x.change && <Change change={x.change} />}
+                  <span className="inline-flex min-w-0 items-center" style={{ paddingLeft: INDENT }}>
+                    <span aria-hidden="true" className="mr-1.5 text-faint">
+                      └
+                    </span>
+                    <code className="font-medium">{f.name}</code>
+                  </span>
+                  {!f.required && <span className="text-xs text-faint">省略あり</span>}
+                  {f.change && <Change change={f.change} />}
                 </span>
               </TableCell>
-              <TableCell />
-              <TableCell className="text-muted-foreground">{x.desc && <Prose text={x.desc} />}</TableCell>
+              <TableCell>
+                <FieldType>{f.type}</FieldType>
+              </TableCell>
+              <TableCell className="text-muted-foreground">{f.desc && <Prose text={f.desc} />}</TableCell>
             </TableRow>
-            {x.headers.map((f) => (
-              // 足した・消したエラーのヘッダは、エラーと同じ地にする(ピルはエラーの行の1つで足りる)
-              <TableRow key={f.name} data-error-header={f.name} data-change={f.change ?? (x.change === "modified" ? undefined : x.change)}>
-                <TableCell>
-                  <span className="inline-flex flex-wrap items-center gap-1.5">
-                    <span className="inline-flex min-w-0 items-center" style={{ paddingLeft: INDENT }}>
-                      <span aria-hidden="true" className="mr-1.5 text-faint">
-                        └
-                      </span>
-                      <code className="font-medium">{f.name}</code>
-                    </span>
-                    {!f.required && <span className="text-xs text-faint">省略あり</span>}
-                    {f.change && <Change change={f.change} />}
-                  </span>
-                </TableCell>
-                <TableCell>
-                  <FieldType>{f.type}</FieldType>
-                </TableCell>
-                <TableCell className="text-muted-foreground">{f.desc && <Prose text={f.desc} />}</TableCell>
-              </TableRow>
-            ))}
-          </Fragment>
-        ))}
-      </FieldTable>
-    </div>
+          ))}
+        </Fragment>
+      ))}
+    </tbody>
   )
 }
 
@@ -276,45 +285,61 @@ export function EndpointCard({ e }: { e: Endpoint }) {
           {e.method !== "event" && <RefChip id={e.component} />}
         </span>
       </CardHead>
-      <div className="grid gap-3.5 px-4.5 pt-3.5 pb-4.5 text-sm">
-        {e.summary && <p className="text-base">{e.summary}</p>}
-        {e.request.length > 0 && (
-          <Part head="受け取る">
-            <Fields fields={e.request} optional="任意" tracks={tracks} />
-          </Part>
+      {/*
+        説明・経路の段、項目の表、キャッシュの段を横線で区切って縦に積む。項目の表はテーブルのカードと同じくカードの端まで広げ、
+        受け取る・返す・エラーを帯の行で区切った1つの表にする(区切りごとに左の列へ見出しを置くと、見出しが行の間に浮いて、どの行までがその区切りか読めない)
+      */}
+      <div className="divide-y divide-line text-sm">
+        {(e.summary || e.method === "event") && (
+          <div className="grid gap-3.5 px-4.5 py-3.5">
+            {e.summary && <p className="text-base">{e.summary}</p>}
+            {e.method === "event" && (
+              <Part head="経路">
+                <EventRoute e={e} />
+              </Part>
+            )}
+            {e.method === "event" && e.key && (
+              <Part head="順序のキー">
+                <code data-event-key className="font-mono">{e.key}</code>
+              </Part>
+            )}
+          </div>
         )}
-        {e.method === "event" && (
-          <Part head="経路">
-            <EventRoute e={e} />
-          </Part>
+        {(e.request.length > 0 || (e.method === "event" && e.fields.length > 0) || e.response || e.errors.length > 0) && (
+          <FieldTable tracks={tracks} sections>
+            {e.request.length > 0 && <Fields head="受け取る" fields={e.request} optional="任意" />}
+            {e.method === "event" && e.fields.length > 0 && <Fields head="ペイロード" fields={e.fields} optional="省略あり" />}
+            {e.response &&
+              (e.response.fields.length > 0 ? (
+                <Fields
+                  head={
+                    <>
+                      返す <code>{e.response.status}</code>
+                    </>
+                  }
+                  fields={e.response.fields}
+                  optional="省略あり"
+                />
+              ) : (
+                <tbody data-fields>
+                  <Section
+                    head={
+                      <>
+                        返す <code>{e.response.status}</code>
+                        <span className="ml-3 font-normal">本文なし</span>
+                      </>
+                    }
+                  />
+                </tbody>
+              ))}
+            {e.errors.length > 0 && <Errors errors={e.errors} />}
+          </FieldTable>
         )}
-        {e.method === "event" && e.key && (
-          <Part head="順序のキー">
-            <code data-event-key className="font-mono">{e.key}</code>
-          </Part>
+        {e.cache && (
+          <div className="px-4.5 py-3">
+            <Part head="キャッシュ">{e.cache}</Part>
+          </div>
         )}
-        {e.method === "event" && e.fields.length > 0 && (
-          <Part head="ペイロード">
-            <Fields fields={e.fields} optional="省略あり" tracks={tracks} />
-          </Part>
-        )}
-        {e.response && (
-          <Part
-            head={
-              <>
-                返す <code>{e.response.status}</code>
-              </>
-            }
-          >
-            {e.response.fields.length > 0 ? <Fields fields={e.response.fields} optional="省略あり" tracks={tracks} /> : <span className="text-muted-foreground">本文なし</span>}
-          </Part>
-        )}
-        {e.errors.length > 0 && (
-          <Part head="エラー">
-            <Errors errors={e.errors} tracks={tracks} />
-          </Part>
-        )}
-        {e.cache && <Part head="キャッシュ">{e.cache}</Part>}
       </div>
       {/*
         処理がたどるコンポーネントは、ストーリーと同じ手順図で見せる(名前を並べるより、構成図の上の線で経路がわかる)。
