@@ -21,6 +21,7 @@ import { catalogItems, expressions, headHref, itemLink } from "./catalog-doc.ts"
 import { checkFigures, figureSchemaChecks } from "./smoke-figures.mjs"
 import { calcSchemaChecks, checkCalc } from "./smoke-calc.mjs"
 import { proseFigureChecks } from "./smoke-prose.mjs"
+import { conclusionChecks } from "./smoke-conclusion.mjs"
 import { checkPages, pageSchemaChecks } from "./smoke-pages.mjs"
 import { checkInlineFlow, inlineFlowSchemaChecks } from "./smoke-inline-flow.mjs"
 import { checkHtmlSave, saveSchemaChecks } from "./smoke-save.mjs"
@@ -1005,6 +1006,7 @@ calcSchemaChecks((m) => failures.push(`[試算と数式] ${m}`))
 
 // 図で見せるべきことを文だけで書いた段落・箇条書きの注意(典型で出る・隣に同じ部品があれば出ない・見本で出ない)
 proseFigureChecks(root, (m) => failures.push(`[文で書いた図] ${m}`))
+conclusionChecks(root, (m) => failures.push(`[結論の言い切り] ${m}`))
 
 // 線のたどりやすさ: 交わりは縦と横の区間が両方の内側で交わる所だけを数え(同じ所から出て重なる線・端で触れるだけの線は数えない)、
 // 縮図は大きさがほぼ同じ(いちばん大きく入る候補の 0.85 倍以上)候補の中で線のたどりやすいものを選ぶ(細長い帯を選ばない)
