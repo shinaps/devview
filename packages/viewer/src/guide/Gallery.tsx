@@ -1,7 +1,8 @@
-import { parseDoc, type GuideItem, type GuideRecipe } from "@shinaps/devview-schema"
+import { parseDoc, type GuideItem } from "@shinaps/devview-schema"
 import { Terminal } from "lucide-react"
 import { memo, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { DocExample } from "@/doc/Doc"
+import type { GuideResult } from "./search"
 import { partURL } from "./links"
 
 // 一覧の縮図も本物の部品を使う。画面外の複雑な図は配置せず、操作は詳細画面で受ける。
@@ -53,7 +54,7 @@ const Thumbnail = memo(function Thumbnail({ item, mounted }: { item: GuideItem; 
   )
 })
 
-function Grid({ items, top }: { items: GuideItem[]; top: number }) {
+function Grid({ items, top }: { items: GuideResult[]; top: number }) {
   const grid = useRef<HTMLDivElement>(null)
   const [visible, setVisible] = useState<Set<string>>(() => new Set())
   useLayoutEffect(() => {
@@ -78,7 +79,7 @@ function Grid({ items, top }: { items: GuideItem[]; top: number }) {
       },
       { root: main, rootMargin: "140px" },
     )
-    for (const card of el.children) {
+    for (const card of el.querySelectorAll(":scope > [data-key]")) {
       const rect = card.getBoundingClientRect()
       if (rect.bottom > bounds.top && rect.top < bounds.bottom) cards.add(card.getAttribute("data-key")!)
       observer.observe(card)
@@ -88,16 +89,31 @@ function Grid({ items, top }: { items: GuideItem[]; top: number }) {
   }, [items, top])
   return (
     <div ref={grid} className="grid gap-x-5 gap-y-7 md:grid-cols-2 min-[1440px]:grid-cols-3">
-      {items.map((item) => (
-        <div key={item.key} data-key={item.key} className="group relative min-w-0">
-          <div className="overflow-hidden rounded-xl border border-line bg-panel transition-colors group-hover:border-faint">
-            <Thumbnail item={item} mounted={visible.has(item.key)} />
-          </div>
-          <a data-guide href={partURL(item.key)} className="mt-3 flex items-center gap-2 text-sm font-semibold after:absolute after:inset-0 after:rounded-xl">
-            {item.name}
+      {items.map((item) =>
+        "title" in item ? (
+          <a
+            key={"recipe-" + item.key}
+            data-guide
+            href={partURL("recipe-" + item.key)}
+            className="flex flex-col justify-center gap-2 rounded-xl border border-line bg-panel p-4 hover:bg-hover"
+          >
+            <strong className="flex items-center gap-2 text-sm">
+              <Terminal className="size-4" />
+              レシピ · {item.title}
+            </strong>
+            <span className="text-sm text-muted-foreground">{item.description}</span>
           </a>
-        </div>
-      ))}
+        ) : (
+          <div key={item.key} data-key={item.key} className="group relative min-w-0">
+            <div className="overflow-hidden rounded-xl border border-line bg-panel transition-colors group-hover:border-faint">
+              <Thumbnail item={item} mounted={visible.has(item.key)} />
+            </div>
+            <a data-guide href={partURL(item.key)} className="mt-3 flex items-center gap-2 text-sm font-semibold after:absolute after:inset-0 after:rounded-xl">
+              {item.name}
+            </a>
+          </div>
+        ),
+      )}
     </div>
   )
 }
@@ -105,23 +121,16 @@ function Grid({ items, top }: { items: GuideItem[]; top: number }) {
 // 最初の画面だけでも、図・コード・数値などの異なる使い方を比較できる順にする。
 const featured = ["chart", "diff", "pie", "gantt", "architecture", "trace", "stats", "checklist", "table"]
 const order = (key: string) => (featured.includes(key) ? featured.indexOf(key) : featured.length)
-export function Gallery({ items, recipes, query, top }: { items: GuideItem[]; recipes: GuideRecipe[]; query: string; top: number }) {
+export function Gallery({ items, query, top }: { items: GuideResult[]; query: string; top: number }) {
   const filtered = query.trim().length > 0
   const sorted = useMemo(() => (filtered ? items : items.toSorted((a, b) => order(a.key) - order(b.key))), [items, filtered])
   return (
     <>
       <h1 className="mb-6 flex items-baseline gap-3 text-2xl font-semibold tracking-tight">
         {filtered ? "検索結果" : "部品一覧"}
-        <span className="text-sm font-normal tabular-nums text-faint">{items.length + recipes.length}件</span>
+        <span className="text-sm font-normal tabular-nums text-faint">{items.length}件</span>
       </h1>
-      {recipes.map((x) => (
-        <a key={x.key} data-guide href={partURL("recipe-" + x.key)} className="mb-5 flex flex-wrap items-center gap-2 rounded-xl border border-line p-4 hover:bg-hover">
-          <Terminal className="size-4" />
-          <strong className="text-sm">レシピ · {x.title}</strong>
-          <span className="text-sm text-muted-foreground">{x.description}</span>
-        </a>
-      ))}
-      {!items.length && !recipes.length ? <p>該当する部品はありません。</p> : <Grid items={sorted} top={top} />}
+      {!items.length ? <p>該当する部品やレシピはありません。</p> : <Grid items={sorted} top={top} />}
     </>
   )
 }

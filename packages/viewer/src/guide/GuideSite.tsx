@@ -8,6 +8,7 @@ import { CopyMenu } from "@/components/CopyMenu"
 import { SpecProvider } from "@/lib/store"
 import type { Loaded } from "@/lib/model"
 import { Detail, Start, RecipePage } from "./GuidePages"
+import { guideSearch } from "./search"
 import { Gallery } from "./Gallery"
 import { reader, partURL } from "./links"
 
@@ -90,23 +91,8 @@ export function GuideSite({ guide, initial }: { guide: Guide; initial: Loaded })
   }
   const item = guide.items.find((i) => i.key === part)
   const recipe = guide.recipes.find((x) => "recipe-" + x.key === part)
-  // 本文は入力のたびに正規化しない。空検索では索引も走査しない。
-  const index = useMemo(() => {
-    const normalize = (...fields: string[]) => fields.join(" ").normalize("NFKC").toLowerCase()
-    return {
-      items: guide.items.map((x) => normalize(x.key, x.name, x.use, x.group, x.how, x.body)),
-      recipes: guide.recipes.map((x) => normalize("分析レシピ recipe", x.key, x.title, x.description)),
-    }
-  }, [guide])
-  const visible = useMemo(() => {
-    if (!query.trim()) return { items: guide.items, recipes: [] }
-    const terms = query.trim().normalize("NFKC").toLowerCase().split(/\s+/)
-    const matches = (text: string) => terms.every((t) => text.includes(t))
-    return {
-      items: guide.items.filter((_, i) => matches(index.items[i])),
-      recipes: guide.recipes.filter((_, i) => matches(index.recipes[i])),
-    }
-  }, [guide, index, query])
+  const find = useMemo(() => guideSearch(guide), [guide])
+  const visible = useMemo(() => find(query), [find, query])
   const browsing = query.trim() || (!item && !recipe && part !== "start")
   useEffect(() => {
     const pop = (event: PopStateEvent) => {
@@ -214,7 +200,7 @@ export function GuideSite({ guide, initial }: { guide: Guide; initial: Loaded })
           <main ref={main} onScrollEnd={() => savePlace()} tabIndex={-1} className="min-w-0 flex-1 overflow-auto px-3 pt-8 pb-20 outline-none sm:px-9 lg:px-12 lg:pt-12">
             <SpecProvider initial={single} reader={reader} key={browsing ? "gallery" : part}>
               <CopyMenu>
-                {browsing ? <Gallery {...visible} query={query} top={top} /> : recipe ? <RecipePage recipe={recipe} /> : item ? <Detail item={item} guide={guide} /> : <Start />}
+                {browsing ? <Gallery items={visible} query={query} top={top} /> : recipe ? <RecipePage recipe={recipe} /> : item ? <Detail item={item} guide={guide} /> : <Start />}
               </CopyMenu>
             </SpecProvider>
           </main>
