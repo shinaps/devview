@@ -5,7 +5,7 @@ import { registerGrammars } from "./highlight"
 import { registerLinkIcons } from "./linkIcons"
 import { buildModel, type Loaded } from "./model"
 
-function embedded(): unknown | null {
+function embedded(): Published<LanguageRegistration> | null {
   const el = document.getElementById("spec")
   const text = el?.textContent?.trim()
   if (!text) return null
@@ -45,24 +45,28 @@ function fromRaw(raw: unknown, source: Loaded["source"], extra?: Partial<Loaded>
   }
 }
 
-let embeddedAll: Loaded[] | undefined
+let bundle: Published<LanguageRegistration> | null | undefined
 
 /** 読み込み順: 埋め込み(publish) → serve の API → 同梱サンプル */
 export async function loadSpec(wantId?: string, file?: string, signal?: AbortSignal): Promise<Loaded> {
-  // publish は文書ごとに、実装レビューが指すファイルの中身と一緒に埋め込む。複数あれば上のバーで切り替える。
-  // 埋め込みは変わらないので、解析と検証は最初の1回だけにする(切り替えのたびに全文書を検証し直さない)
-  if (!embeddedAll) {
-    const data = embedded() as Published<LanguageRegistration> | null
-    registerGrammars(undefined, data?.grammars)
-    registerCloudIcons(data?.icons)
-    registerLinkIcons(data?.linkIcons)
-    embeddedAll = (data?.specs ?? []).map((x) => fromRaw(x.spec, "embedded", { guide: data?.guide }, x))
+  // publish は検証を通った文書だけを保存する。一覧はその題名から作り、表示していない
+  // 文書の描画モデルや検証用の複製をページの存続中ずっと保持しない。
+  if (bundle === undefined) {
+    bundle = embedded()
+    registerGrammars(undefined, bundle?.grammars)
+    registerCloudIcons(bundle?.icons)
+    registerLinkIcons(bundle?.linkIcons)
   }
-  const all = embeddedAll
-  if (all.length) {
-    const specs = all.flatMap((x) => x.specs)
-    const hit = all.find((x) => x.currentId === wantId) ?? all[0]
-    return { ...hit, specs }
+  if (bundle?.specs?.length) {
+    const hit = bundle.specs.find((x) => x.spec?.feature?.id === wantId) ?? bundle.specs[0]
+    const loaded = fromRaw(hit.spec, "embedded", { guide: bundle.guide }, hit)
+    loaded.specs = bundle.specs.map((x) => {
+      const feature = x.spec?.feature
+      if (x === hit) return loaded.specs[0]
+      if (typeof feature?.id !== "string" || typeof feature.title !== "string") return { id: "spec", title: "読めない文書", errors: 1 }
+      return { id: feature.id, title: feature.title, errors: 0 }
+    })
+    return loaded
   }
 
   const query = new URLSearchParams({ view: wantId ?? "" })

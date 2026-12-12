@@ -11,6 +11,7 @@ import { tmpdir } from "node:os"
 import { basename, join, resolve } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 import { crc32, gzipSync } from "node:zlib"
+import { queue, verificationJobs } from "./parallel.ts"
 import { launch } from "./chrome.ts"
 import {
   allBlocks,
@@ -389,13 +390,15 @@ const eachDoc = async (label, viewport, files, check) => {
 
 // 書き出し・check と並べて Chrome を起動しておく。全部の文書の smoke.html ができたら、ほかの書き出しを待たずにそれを開く組から始める
 const tPrep = performance.now()
+const JOBS = verificationJobs()
+const schedule = queue(JOBS)
 const browserReady = launch()
-const smokeHtml = cli("publish", ...examples, "-o", html).then((out) => process.stdout.write(out))
+const smokeHtml = schedule(() => cli("publish", ...examples, "-o", html)).then((out) => process.stdout.write(out))
 const prep = Promise.all([
   smokeHtml,
   // 表現のキーと名前(利用者が「これで表現して」と頼む呼び名): キーは一意で小文字の kebab-case(描く部品が違うものだけ。変わり種のキーの / や名前の括弧は作らない)、
   // 名前も一意で、手引きの早見表にすべてのキーと名前の組がある(キーか名前から書き方を引けないと、頼まれても書けない)
-  (async () => {
+  schedule(async () => {
     const xs = expressions(readFileSync(join(root, "catalog/parts.md"), "utf8"))
     for (const [what, vs] of [
       ["キー", xs.map((x) => x.key)],
@@ -412,22 +415,22 @@ const prep = Promise.all([
     const rows = new Set([...skill.matchAll(/^\| `([^`|]+)` \| ([^|]+?) \| .* \| \d+–\d+ \|$/gm)].map((m) => `${m[1]} ${m[2]}`))
     const lost = xs.filter((x) => !rows.has(`${x.key} ${x.name}`)).map((x) => x.key)
     if (lost.length) failures.push(`[表現の名前] 手引きの早見表にないキー: ${lost.join("・")}`)
-  })(),
-  (async () => {
+  }),
+  schedule(async () => {
     const skill = readFileSync(join(root, ".claude/skills/devview/data.md"), "utf8")
     const tpl = [...skill.matchAll(/```json\n([\s\S]*?)```/g)].map((m) => m[1]).find((b) => b.includes('"components"'))
     writeFileSync(join(dir, "template.json"), tpl)
     await cli("check", join(dir, "template.json"))
-  })(),
+  }),
   // check の成功の行に、地の文(型の目安と比べる)と全体(上限と比べる)の字数が出る
-  (async () => {
+  schedule(async () => {
     const f = join(dir, "prose.md")
     writeFileSync(f, "# 題\n\nあいう えお `ls`\n\n- [ ] か\n\n> [!NOTE]\n> き\n\n| a |\n|---|\n\n```sh\nls\n```\n")
     const out = await cli("check", f)
     if (!out.includes("地の文 5字・全体 31字(上限 2500)")) failures.push(`[check] 成功の行に地の文と全体の字数が出ない(${out.trim()})`)
-  })(),
+  }),
   // outline: レビューする側のための事実の一覧。節ごとの見出しと部品のキー・行・地の文の字数、地の文を挟んでも続く同じ部品、check の結果を出す
-  (async () => {
+  schedule(async () => {
     const f = join(dir, "outline.md")
     writeFileSync(f, "# 題\n\n結論です。\n\n## 流れ\n\n```states\nA -> B: x\n```\n\nあいだの文。\n\n```states\nB -> C: y\n```\n\n## 数\n\n| a | b |\n|---|---|\n| 1 | 2 |\n")
     const out = (await cli("outline", f)).replaceAll(ansiColor, "")
@@ -442,27 +445,27 @@ const prep = Promise.all([
       if (!out.includes(x)) failures.push(`[outline] 「${x}」が出ない(${out.trim().slice(0, 300)})`)
     const json = JSON.parse(await cli("outline", f, "--json"))
     if (json.runs?.[0]?.key !== "states" || json.runs[0].count !== 2) failures.push(`[outline] --json に同じ部品の続きが出ない(${JSON.stringify(json.runs)})`)
-  })(),
+  }),
   // スキルのフォルダはどれも install.sh がユーザーのスキルにリンクする(足したスキルがほかのリポジトリで使えないままにならない)。
   // devview-review の手引き(核・型・書き方・データ)・カタログは devview のフォルダへのリンクで読むので、リンク先があることも見る
-  (async () => {
+  schedule(async () => {
     const install = readFileSync(join(root, "scripts/install.sh"), "utf8")
     for (const name of readdirSync(join(root, ".claude/skills")))
       if (!install.includes(`link .claude/skills/${name} "$skills_dir/${name}"`)) failures.push(`[install] scripts/install.sh が .claude/skills/${name} をリンクしない`)
     for (const f of ["devview.md", "syntax.md", "data.md", "data-sections.md", "types", "catalog.md"])
       if (!existsSync(join(root, ".claude/skills/devview-review", f))) failures.push(`[install] .claude/skills/devview-review/${f} のリンク先がない`)
-  })(),
+  }),
   // データの feature.title が文書の「# 題」を置き換えるときは知らせる。題の行を外しても、check の行の番号は .md の行の番号のまま
-  (async () => {
+  schedule(async () => {
     writeFileSync(join(dir, "titled.json"), JSON.stringify({ feature: { id: "titled", title: "データの題" } }))
     writeFileSync(join(dir, "titled.md"), "# 文書の題\n\n```chart waterfall\n項目 | 値\n開始 | 10\n増 | 5\n合計 | 10\n```\n")
     const out = await cli("check", join(dir, "titled.json"))
     if (!out.includes("「# 文書の題」は出ません")) failures.push(`[check] feature.title が文書の題を置き換えるのを知らせない(${out.trim()})`)
     if (!out.includes("文書 6 行目")) failures.push(`[check] 題の行を外した文書で、check の行の番号が .md の行とずれる(${out.trim()})`)
-  })(),
+  }),
   // 例の文書(エージェントがまねる型)は、読み手に決めてほしいこと(ask のある注目点と未決事項)を全部「決めてほしいこと」の節に置き、
   // 結論からは ID で指すだけにする(期限のある未決事項が文書の終わりに埋もれたり、ask の文を結論で書き写したりしない)
-  (async () => {
+  schedule(async () => {
     for (const name of ["cloudflare-upload", "devview", "infra-multicloud"]) {
       const spec = JSON.parse(readFileSync(join(root, `examples/${name}.json`), "utf8"))
       const md = readFileSync(join(root, `examples/${name}.md`), "utf8")
@@ -479,12 +482,12 @@ const prep = Promise.all([
         if (conclusion.includes(said.slice(0, 12))) failures.push(`[examples] ${name} の結論が ${x.id} の決めてほしいことを書き写している`)
       }
     }
-  })(),
+  }),
   // 部品カタログ: 書き出せる(parts.md の書き方と、書き出す描かれ方だけの文書が check を通る)
   // 選んで見るの項目は全部並べて書き出す(見本の描かれ方の確かめは、選ばれていない項目も見る)。選んで見るそのものは、ほどかない catalog-select.html で確かめる
-  run(process.execPath, ["scripts/catalog.ts", "--flat", "-o", join(dir, "catalog.html")], { cwd: root }),
+  schedule(() => run(process.execPath, ["scripts/catalog.ts", "--flat", "-o", join(dir, "catalog.html")], { cwd: root })),
   // 選んで見る(select)の確かめの文書: 写真のアップロードのデータに、構成図・API・手順図を選んで見る文書を書き、ほかの文書と一緒に書き出す(上のバーの文書の切り替えのボタンと見比べる)
-  (async () => {
+  schedule(async () => {
     copyFileSync(join(root, "examples/cloudflare-upload.json"), join(dir, "select.json"))
     writeFileSync(
       join(dir, "select.md"),
@@ -493,10 +496,10 @@ const prep = Promise.all([
         "```chart stacked\n月 | 計算(万円) | DB(万円) | NAT(万円) | S3(万円) | 開発環境(万円)\n2026-07 | 374 | 167 | 104 | 84 | 70\n2026-08 | 378 | 168 | 106 | 86 | 70\n```\n",
     )
     await cli("publish", join(dir, "select.json"), join(root, "examples/devview.json"), "-o", join(dir, "select.html"))
-  })(),
+  }),
   // 書き出しの中身: 参照するファイルの中身は入れない(本物の .env も)。参照するファイルの言語の文法だけが入る。
   // .env は利用者のグローバルの git ignore で無視されがちなので、リポジトリに置かずここで作る
-  (async () => {
+  schedule(async () => {
     const repo = join(dir, "envcase")
     mkdirSync(repo)
     const files = {
@@ -519,9 +522,9 @@ const prep = Promise.all([
     if (/smoke-secret/.test(text)) failures.push("[envcase] 本物の .env の中身が HTML に入っている")
     for (const l of ["dotenv", "docker", "terraform"]) if (!names.includes(l)) failures.push(`[envcase] ${l} の文法が入っていない`)
     if (names.includes("python")) failures.push("[envcase] 参照していない言語の文法が入っている")
-  })(),
+  }),
   // 文書の画像: どの誤りも公開を止めるエラーにする(画像の抜けた文書を見せず、文書のフォルダの外・外の URL は読まない)
-  (async () => {
+  schedule(async () => {
     const repo = join(dir, "imagecase")
     mkdirSync(join(repo, "doc"), { recursive: true })
     copyFileSync(join(root, "scripts/fixtures/screenshot@2x.png"), join(repo, "doc/ok@2x.png"))
@@ -566,9 +569,9 @@ const prep = Promise.all([
     else if (img.w !== 360 || img.h !== 216) failures.push(`[画像の貼り付け] @2x の画像を半分の大きさにしない(${img.w}×${img.h})`)
     if (text.includes("smoke-secret-3")) failures.push("[画像の貼り付け] 文書のフォルダの外のファイルが HTML に入っている")
     if (!images?.["cell@2x.png"]?.src.startsWith("data:image/png;base64,")) failures.push("[画像の貼り付け] 表のセルの画像が data URI で埋め込まれない")
-  })(),
+  }),
   // 部品のアイコン(icon): データの JSON からの相対パスの画像を data URL にして入れる。ない画像は知らせて外す
-  (async () => {
+  schedule(async () => {
     const repo = join(dir, "iconcase")
     mkdirSync(repo)
     writeFileSync(join(repo, "run.svg"), '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16" fill="#4285f4"/></svg>')
@@ -603,10 +606,10 @@ const prep = Promise.all([
       .sort()
       .join(" ")
     if (inlineKeys !== "gcp/cloud-run gcp/cloud-sql gcp/project gcp/vpc") failures.push(`[cloud icon] その場で書いた構成図の公式アイコンが入っていない(${inlineKeys})`)
-  })(),
+  }),
   // 部品の icon がデータのフォルダの外(..・絶対パス・外を指すリンク)を指したら、エラーにして公開を止め、外のファイルを読まない。
   // 段階に添付する図(views)の部品の icon も同じく埋め込み、その service の公式アイコンも入れる。その場で書いた構成図の icon は埋め込めないので知らせる
-  (async () => {
+  schedule(async () => {
     const repo = join(dir, "iconbad")
     mkdirSync(join(repo, "data"), { recursive: true })
     writeFileSync(join(repo, "secret.svg"), '<svg xmlns="http://www.w3.org/2000/svg"><text>smoke-secret-4</text></svg>')
@@ -656,10 +659,10 @@ const prep = Promise.all([
     // 注意も publish が check と同じ形で出す
     if (!out.includes("warn") || !out.includes("コンポーネント q の icon(ok.svg)は HTML に埋め込めません"))
       failures.push(`[icon] その場で書いた構成図の icon を publish が注意として出さない(${out.trim().slice(0, 200)})`)
-  })(),
+  }),
   // CLI の入口: ない・読めない・フォルダの引数、値のない引数、書けない出力先は、スタックトレースではなく直し方の文で止める。
   // 1つのファイルが読めなくても、check は残りを確かめる
-  (async () => {
+  schedule(async () => {
     const repo = join(dir, "clicase")
     mkdirSync(join(repo, "docs/broken.md"), { recursive: true })
     writeFileSync(join(repo, "docs/ok.md"), "# 読める\n\n本文\n")
@@ -704,10 +707,10 @@ const prep = Promise.all([
     execFileSync("git", ["init", "-q", git])
     const { code, out } = await cliAny(["check"], { cwd: git, env: { ...process.env, GIT_CONFIG_GLOBAL: join(repo, "gitconfig") } })
     if (code || !out.includes("足せませんでした") || trace(out)) failures.push(`[cli] git の ignore に書けないと check が落ちる(${out.trim().slice(0, 200)})`)
-  })(),
+  }),
   // serve: --port 0 は実際の番号を出す。別のホスト名からの読み込みは断る(ポートは問わない)。
   // 続けて別のファイルを保存しても両方を知らせ、消したファイルも知らせる
-  (async () => {
+  schedule(async () => {
     const live = join(dir, "serve-cli")
     mkdirSync(live)
     writeFileSync(join(live, "a.md"), "# A\n\n本文\n")
@@ -764,10 +767,10 @@ const prep = Promise.all([
     } finally {
       proc.kill()
     }
-  })(),
+  }),
   // serve に文書のファイルを渡すと、その文書(と同じ名前の .json)だけを一覧にし、その文書を選んだ URL を出す。
   // 見張るのもその文書と、使う icon だけ(隣の文書・下のフォルダの文書の保存は知らせない)
-  (async () => {
+  schedule(async () => {
     const live = join(dir, "serve-file")
     mkdirSync(join(live, "icons"), { recursive: true })
     mkdirSync(join(live, "sub"))
@@ -812,10 +815,10 @@ const prep = Promise.all([
     } finally {
       proc.kill()
     }
-  })(),
+  }),
   // devview icons: 配布ページで同意を求める提供元(Azure)は、利用者が --accept で同意したときだけ取る。同意の要らない AWS はそのまま取る。
   // ネットにはつながず、fixtures の SVG を各社の zip と同じ名前で入れた小さな zip を DEVVIEW_ICON_ZIPS から読ませる
-  (async () => {
+  schedule(async () => {
     const zips = join(dir, "icon-zips")
     mkdirSync(zips)
     /** 無圧縮の zip(CLI の zip の読み方を通すだけの最小のもの) */
@@ -866,15 +869,16 @@ const prep = Promise.all([
       )
     const plain = join(dir, "icons-plain")
     const agreed = join(dir, "icons-agreed")
-    const [out] = await Promise.all([icons(plain), icons(agreed, "--accept", "azure")])
+    const out = await icons(plain)
+    await icons(agreed, "--accept", "azure")
     if (!existsSync(join(plain, "aws/lambda.svg"))) failures.push("[icons] 同意の要らない AWS のアイコンを取得していない")
     if (existsSync(join(plain, "azure/functions.svg"))) failures.push("[icons] 同意していないのに Azure のアイコンを取得している")
     if (!out.includes("devview icons --accept azure")) failures.push("[icons] Azure を飛ばしたときに、同意の仕方(--accept azure)を案内していない")
     if (!existsSync(join(agreed, "azure/functions.svg"))) failures.push("[icons] --accept azure で同意しても Azure のアイコンを取得しない")
-  })(),
+  }),
   // アイコン集(Iconify の logos・simple-icons): 公式アイコンのないサービスをロゴで描く。使う順は 公式 → アイコン集 → 種類のアイコン。
   // 埋め込みは fixtures のキャッシュ(iconify/ の下)で、取得は手で作った小さな tarball で、ネットにつながずに確かめる
-  (async () => {
+  schedule(async () => {
     const repo = join(dir, "librarycase")
     mkdirSync(repo)
     const spec = {
@@ -944,25 +948,26 @@ const prep = Promise.all([
     const kafka = join(cache, "iconify/kafka.svg")
     if (!existsSync(kafka) || !readFileSync(kafka, "utf8").includes("currentColor")) failures.push("[icons] アイコン集の単色のロゴ(kafka)をキャッシュに置いていない")
     if (!existsSync(join(cache, "iconify/grafana.svg"))) failures.push("[icons] アイコン集のカラーのロゴ(grafana)をキャッシュに置いていない")
-  })(),
+  }),
   // ハブの省略を無効にして、密な線の交差と向きの切り替えを確かめる。
   // 大きく見る画面の横と縮めたときの組み替えは、線をまとめない(hub: false)写しで見る。まとめると線が減って横の図が短くならず、
   // 線の多い図を横にしたときの確かめにならないため
-  (async () => {
+  schedule(async () => {
     const hub = JSON.parse(readFileSync(join(root, "scripts/fixtures/hub.json"), "utf8"))
     for (const c of hub.components) c.hub = false
     writeFileSync(join(dir, "hub-lines.json"), JSON.stringify(hub))
     writeFileSync(join(dir, "hub-lines.md"), readFileSync(join(root, "scripts/fixtures/hub.md"), "utf8"))
     await cli("publish", join(dir, "hub-lines.json"), "-o", join(dir, "hub.html"))
-  })(),
+  }),
   // 分岐の枝の続き・終わり・新規の手順のピル・説明のホバーを確かめる文書(請求書の IDOR)も、単独で書き出す
-  cli("publish", join(root, "scripts/fixtures/data-extreme.json"), "-o", join(dir, "data-extreme.html")),
-  cli("publish", join(root, "scripts/fixtures/runbook.json"), "-o", join(dir, "runbook.html")),
-  (async () =>
+  schedule(() => cli("publish", join(root, "scripts/fixtures/data-extreme.json"), "-o", join(dir, "data-extreme.html"))),
+  schedule(() => cli("publish", join(root, "scripts/fixtures/runbook.json"), "-o", join(dir, "runbook.html"))),
+  schedule(async () =>
     writeFileSync(
       join(dir, "runbook-frame.html"),
       `<!doctype html><body style="margin:0"><iframe src="runbook.html" sandbox="allow-scripts" style="border:0;width:100vw;height:100vh"></iframe>`,
-    ))(),
+    ),
+  ),
 ]).then(() => process.env.SMOKE_TIME && console.error(`  ${((performance.now() - tPrep) / 1000).toFixed(1)}s 書き出しと check`))
 // 待つのは組を始めるとき。それまでに失敗しても、未処理の拒否で落とさない
 prep.catch(() => {})
@@ -1901,7 +1906,7 @@ prep.catch(() => {})
 }
 
 // .devview/ の中で check すると、既定の .devview が見つからない。1つ上で実行するよう案内する
-const cwdCheck = (async () => {
+const cwdCheck = schedule(async () => {
   const inside = join(dir, "cwd-check", ".devview")
   mkdirSync(inside, { recursive: true })
   writeFileSync(join(inside, "a.md"), "# 題\n\nあ\n")
@@ -1909,7 +1914,7 @@ const cwdCheck = (async () => {
     execFile("bun", [join(root, "packages/cli/bin/devview.js"), "check"], { cwd: inside, encoding: "utf8" }, (_, stdout, stderr) => ok(`${stdout}${stderr}`)),
   )
   if (!out.includes("1つ上のフォルダ")) failures.push(`[check] .devview/ の中で実行したとき、1つ上で実行するよう案内しない(${out.trim()})`)
-})()
+})
 
 // check: 注目点の対象は「テーブル名.列名」も受ける。すべてのメソッドは ANY(* でも同じ)。エラーに change と headers を書ける。
 // 索引の列はそのテーブルの列で、降順は「列名 DESC」
@@ -2251,8 +2256,6 @@ const base = `http://127.0.0.1:${(server.address() as import("node:net").Address
 // CLI は全材料を一度に書き出す。単独の文書は共有リンクと同じ ?doc= で開く。
 const fixtureUrl = (file: string) => base + "smoke.html?doc=" + encodeURIComponent(docId(join(root, "scripts/fixtures", file.replace(/\.html$/, ".json"))))
 const browser = await browserReady
-// 画像 CLI も1ジョブで1つずつブラウザを開く。
-const JOBS = Math.min(4, Math.max(1, Math.floor(Number(process.env.SMOKE_JOBS) || 4)))
 
 // 広い画面と目次の開閉で列幅が変わる画面: 本文の列は画面の中央(目次の入る空きがなければ左へ寄る)、目次は列の右の縁のすぐ外。
 // 文も部品も、左右の端を列の端に揃える(はみ出しも、中身の幅での縮みもない)。差分とコードだけは、列の外の空きへ広げてよい(wideOk)
@@ -8358,7 +8361,8 @@ const checkPageImage = async () => {
   ).join("\n")
   writeFileSync(join(doc, "longpage.md"), md)
   writeFileSync(join(doc, "longpage.json"), JSON.stringify({ feature: { id: "longpage", title: "長い文書" } }))
-  await Promise.all([cli("publish", join(doc, "longpage.md"), "-o", join(dir, "longpage.html")), cli("publish", selectSource, "-o", join(dir, "pagecase.html"))])
+  await cli("publish", join(doc, "longpage.md"), "-o", join(dir, "longpage.html"))
+  await cli("publish", selectSource, "-o", join(dir, "pagecase.html"))
   const open = async (width, file) => {
     const ctx = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce", acceptDownloads: true })
     const page = await ctx.newPage()
@@ -9134,16 +9138,13 @@ const allJobs: [string, () => Promise<unknown>, Promise<unknown>?][] = [
   const jobs = filter ? allJobs.filter(([name]) => filter.test(name)) : allJobs
   if (!jobs.length) failures.push(`SMOKE_ONLY に一致する検査がありません (${process.env.SMOKE_ONLY})`)
   console.log(`ブラウザ検査 ${jobs.length} 組、最大 ${JOBS} 並列`)
-  let next = 0
-  const worker = async () => {
-    while (next < jobs.length) {
-      // 組は、開く HTML の書き出し(既定は全部の書き出しと check)を待ってから始める
-      const [label, fn, ready = prep] = jobs[next++]
+  // 前提の書き出しを待つ間は、ほかの組に枠を譲る。
+  await Promise.all(
+    jobs.map(async ([label, fn, ready = prep]) => {
       await ready
-      await timed(label, fn)
-    }
-  }
-  await Promise.all(Array.from({ length: JOBS }, worker))
+      await schedule(() => timed(label, fn))
+    }),
+  )
   await Promise.all([prep, cwdCheck])
   // 全体で一度は描いたことを確かめる集計。個別実行では選ばなかった組の見本は現れない。
   if (jobs.length === allJobs.length) checkCoverage()

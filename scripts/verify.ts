@@ -1,12 +1,17 @@
+import { queue, verificationJobs } from "./parallel.ts"
+
 // smoke はビルド済みの HTML を開く。静的検査とサンプル検証はビルドに依存しない。
 const mode = process.argv.slice(2).join(" ")
 if (!["", "--extended", "--full"].includes(mode)) throw new Error("使い方: bun run verify [--extended | --full]")
 const start = performance.now()
+const jobs = verificationJobs()
+const schedule = queue(jobs)
+console.log(`検査は最大 ${jobs} 並列`)
 const elapsed = (since: number) => ((performance.now() - since) / 1000).toFixed(2)
 async function run(name: string, ...args: string[]) {
   const t = performance.now()
   const proc = Bun.spawn([process.execPath, "run", name, ...args], {
-    env: { ...process.env, SMOKE_ONLY: "" },
+    env: { ...process.env, SMOKE_ONLY: "", DEVVIEW_JOBS: String(jobs) },
     stdout: "pipe",
     stderr: "pipe",
   })
@@ -17,16 +22,11 @@ async function run(name: string, ...args: string[]) {
   return passed
 }
 
-const checks = await Promise.all([
-  run("unit"),
-  run("skill", "--check"),
-  run("typecheck"),
-  run("lint"),
-  run("format:check"),
-  run("build").then((built) => built && run(mode ? "smoke" : "daily")),
-  run("check", "examples"),
-])
-if (!checks.every(Boolean)) {
+// ビルドと型検査を先に始め、ブラウザを起動する前に静的検査のメモリを解放する。
+const tasks = [["build"], ["typecheck"], ["lint"], ["format:check"], ["skill", "--check"], ["check", "examples"], ["unit"]]
+const [built, ...checks] = await Promise.all(tasks.map(([name, ...args]) => schedule(() => run(name, ...args))))
+if (built) checks.push(await run(mode ? "smoke" : "daily"))
+if (!built || !checks.every(Boolean)) {
   console.error(`✗ verify ${elapsed(start)}s`)
   process.exit(1)
 }
