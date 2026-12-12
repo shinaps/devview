@@ -53,6 +53,7 @@ function Sidebar({ guide, active }: { guide: Guide; active: string }) {
         {[
           ["serve", "DevView の自動更新"],
           ["photo-upload", "実装レビュー"],
+          ["order-payments", "注文と決済の構成"],
           ["catalog#例: 運用手順", "運用手順"],
           ["catalog", "部品カタログ"],
           ["infra-multicloud", "インフラ構成図"],

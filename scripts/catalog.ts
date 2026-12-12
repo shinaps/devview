@@ -296,7 +296,7 @@ try {
       "publish",
       file,
       join(root, "examples/infra-multicloud.json"),
-      ...(process.argv.includes("--flat") ? [] : [join(root, "examples/cloudflare-upload.json"), join(root, "catalog/serve.md")]),
+      ...(process.argv.includes("--flat") ? [] : [join(root, "examples/cloudflare-upload.json"), join(root, "examples/order-payments.md"), join(root, "catalog/serve.md")]),
       "-o",
       out,
     ],
