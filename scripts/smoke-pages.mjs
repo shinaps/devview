@@ -82,6 +82,7 @@ export async function checkPages({ browser, base, dir, root, failures, until, cl
   const tree = await page.locator("[data-page-tree] > li > a").allInnerTexts()
   if (tree.length !== 3 || !tree[0].includes("注文と決済の構成")) fail(`目次のページの木が最初のページとほかの2ページでない(${tree.join(" / ")})`)
   if ((await page.locator('[data-page-tree] a[aria-current="page"]').innerText().catch(() => "")) !== "注文と決済の構成") fail("目次のページの木が今のページ(最初のページ)を示さない")
+  if (await page.locator("[data-breadcrumb]").count()) fail("最初のページでパンくずが出ている(1段だけの道筋は何も伝えない)")
 
   // 降りる印: 親の中身の図を置いたページへ移り、中身の図に着く。中身の図は子と外の相手を描く
   // 押す前に印を画面に入れておき、その位置を覚える(押すときに送られると、覚えた位置と違う所から降りる)
@@ -98,6 +99,8 @@ export async function checkPages({ browser, base, dir, root, failures, until, cl
   if (inner.includes("pay")) fail("中身の図に親(決済)の箱そのものが出ている")
   if ((await page.locator('[data-page-tree] a[aria-current="page"]').innerText().catch(() => "")) !== "決済の中身") fail("ページを移っても、目次のページの木が今のページを示さない")
   if ((await page.locator("main h1").first().innerText()) !== "決済の中身") fail("ほかのページの題がそのページの題でない")
+  const crumbs = await crumbsOf(page)
+  if (crumbs !== "注文と決済の構成 > [決済の中身]") fail(`続きのページのパンくずが「最初のページ / 今のページ(太字の文字)」でない(${crumbs})`)
   // ページの画像は今のページ(続きのページ)を写す。枠で前のページへ戻るボタンが出ていても、ボタンは写さない(下の枠の確かめで同じ高さか比べる)
   const pageImage = (p) => p.evaluate(async () => (await window.__devviewCapture.page()).map((i) => `${i.name} ${i.w}×${i.h}`).join(" "))
   const payImage = await pageImage(page)
@@ -172,12 +175,63 @@ export async function checkPages({ browser, base, dir, root, failures, until, cl
     if (framed !== payImage) fail(`枠で戻るボタンが出ているページの画像が、ボタンのないときと違う(戻るボタンを写している。${framed} / ${payImage})`)
     await back.click()
     if (!(await until(async () => (await app.locator("main article").getAttribute("data-page")) === "" && !(await back.count())))) fail("サンドボックスの枠の戻るボタンで前のページへ戻らない")
+    // パンくずも、履歴を積めない枠で押して上のページへ戻れる
+    await app.locator('[data-drill-mark="pay"]').click()
+    await until(async () => (await app.locator("main article").getAttribute("data-page")) === "pay")
+    await app.locator('[data-breadcrumb] a[data-crumb=""]').click()
+    if (!(await until(async () => (await app.locator("main article").getAttribute("data-page")) === "" && !(await app.locator("[data-breadcrumb]").count())))) fail("サンドボックスの枠でパンくずの最初のページを押しても、最初のページへ戻らない")
   }
   await fctx.close()
 
+  await checkBreadcrumb({ browser, base, dir, root, fail, until, cliAny })
   await checkPagesServe({ browser, dir, root, fail, until })
   await checkStagedParents({ browser, base, dir, root, fail, until, cliAny })
   await checkZipDate(fail)
+}
+
+/** パンくずの項目を「上のページ > … > [今のページ]」の形で(今のページは aria-current の文字で、リンクでないこと) */
+const crumbsOf = (page) =>
+  page
+    .locator("[data-breadcrumb] [data-crumb]")
+    .evaluateAll((cs) => cs.map((c) => (c.getAttribute("aria-current") === "page" && c.tagName !== "A" ? `[${c.textContent}]` : c.tagName === "A" ? c.textContent : `?${c.textContent}`)).join(" > "))
+    .catch(() => "")
+
+/**
+ * 3段のページ(最初のページ → 決済 → 返金。返金へは決済のページからだけリンクする)のパンくず。scripts/fixtures/breadcrumb。
+ * URL で直に深いページを開いても道筋が全部出て(来た順の履歴ではなく、ページのつながりから決める)、上の段を押すとそのページへ移る
+ */
+async function checkBreadcrumb({ browser, base, dir, root, fail, until, cliAny }) {
+  const pub = await cliAny(["publish", join(root, "scripts/fixtures/breadcrumb.md"), "-o", join(dir, "breadcrumb.html")])
+  if (pub.code) return fail(`scripts/fixtures/breadcrumb.md を publish できない(${pub.out.slice(0, 200)})`)
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" })
+  const page = await ctx.newPage()
+  const shown = () => page.locator("main article").getAttribute("data-page")
+  await page.goto(base + "breadcrumb.html?page=refund")
+  await until(async () => (await shown()) === "refund")
+  const want = "注文から出荷までの流れを、決済と在庫の引き当てを含めて見直す > 決済の与信と売上の確定を、別々の時点で行う理由 > [出荷の前に取り消された注文の、与信の取り消しと返金の扱い]"
+  const got = await crumbsOf(page)
+  if (got !== want) fail(`3段目のページのパンくずが最初のページからの道筋でない(${got})`)
+  // 題は省略しない(切り詰めの … を付けず、項目の幅いっぱいに収める)
+  if (await page.locator("[data-breadcrumb] [data-crumb]").evaluateAll((cs) => cs.some((c) => c.scrollWidth > c.clientWidth + 1 || getComputedStyle(c).textOverflow === "ellipsis"))) fail("パンくずの題が切り詰められている")
+  await page.locator('[data-breadcrumb] a[data-crumb="pay"]').click()
+  if (!(await until(async () => (await shown()) === "pay"))) fail("パンくずの上のページを押しても、そのページへ移らない")
+  else if ((await crumbsOf(page)) !== "注文から出荷までの流れを、決済と在庫の引き当てを含めて見直す > [決済の与信と売上の確定を、別々の時点で行う理由]") fail(`上のページへ移った後のパンくずが違う(${await crumbsOf(page)})`)
+  await page.locator('[data-breadcrumb] a[data-crumb=""]').click()
+  if (!(await until(async () => (await shown()) === "" && !(await page.locator("[data-breadcrumb]").count())))) fail("パンくずの最初のページを押しても、最初のページへ戻らない(か、最初のページでパンくずが残る)")
+  await page.goBack()
+  if (!(await until(async () => (await shown()) === "pay"))) fail("パンくずで移った後、ブラウザの戻るで前のページへ戻らない")
+  // 狭い画面: バーの2段目に幅いっぱいで置く(ロゴ・検索と同じ行に詰めない)
+  await page.setViewportSize({ width: 390, height: 844 })
+  const narrow = await page.evaluate(() => {
+    const n = document.querySelector("[data-breadcrumb]")?.getBoundingClientRect()
+    const bar = document.querySelector("header")?.getBoundingClientRect()
+    return n && bar ? { full: n.width > bar.width - 40, below: n.top > bar.top + 30 } : null
+  })
+  if (!narrow?.full || !narrow.below) fail(`狭い画面でパンくずがバーの2段目に幅いっぱいで置かれない(${JSON.stringify(narrow)})`)
+  // 印刷では上のバーごと出さない
+  await page.emulateMedia({ media: "print" })
+  if (await page.locator("[data-breadcrumb]").isVisible()) fail("印刷でパンくずが出ている(上のバーと同じく出さない)")
+  await ctx.close()
 }
 
 /**
@@ -285,6 +339,8 @@ async function checkPagesServe({ browser, dir, root, fail, until }) {
     writeFileSync(api, readFileSync(api, "utf8").replace("## 与信", "## 与信を取る"))
     if (!(await until(async () => (await page.locator("main article").innerText()).includes("与信を取る"), 5000))) fail("serve でほかのページ(order-payments.api.md)を保存しても読み直さない")
     else if ((await page.locator("main article").getAttribute("data-page")) !== "api") fail("serve で保存して読み直したら、開いていたページから離れた")
+    await page.locator('[data-breadcrumb] a[data-crumb=""]').click()
+    if (!(await until(async () => (await page.locator("main article").getAttribute("data-page")) === ""))) fail("serve でパンくずの最初のページを押しても、最初のページへ戻らない")
     await ctx.close()
   } finally {
     proc.kill()

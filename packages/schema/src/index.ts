@@ -2395,8 +2395,11 @@ export function drillPages(spec: Spec): Map<string, string> {
   return out
 }
 
-/** ページのつながり(リンクと、降りる印)。最初のページから順にたどった並び(たどれないページは後ろに)と、たどれないページ */
-export function pageOrder(spec: Spec): { order: string[]; unreachable: string[] } {
+/**
+ * ページのつながり(リンクと、降りる印)。最初のページから順にたどった並び(たどれないページは後ろに)と、たどれないページ、
+ * 各ページの上のページ(そのページを最初に見つけたページ。最初のページから一番近い道筋になる。パンくずの道筋に使う。たどれないページは最初のページの下に置く)
+ */
+export function pageOrder(spec: Spec): { order: string[]; unreachable: string[]; parent: Map<string, string> } {
   const pages = docPages(spec)
   const ids = new Set(pages.map((p) => p.id))
   const blocks = pagesBlocks(spec)
@@ -2411,9 +2414,16 @@ export function pageOrder(spec: Spec): { order: string[]; unreachable: string[] 
     ...[...places[k].drawn].flatMap((c) => (parents.has(c) && drills.has(c) ? [drills.get(c)!] : [])),
   ]
   const seen = [""]
-  for (let i = 0; i < seen.length; i++) for (const p of next(pages.findIndex((x) => x.id === seen[i]))) if (!seen.includes(p)) seen.push(p)
+  const parent = new Map<string, string>()
+  for (let i = 0; i < seen.length; i++)
+    for (const p of next(pages.findIndex((x) => x.id === seen[i])))
+      if (!seen.includes(p)) {
+        seen.push(p)
+        parent.set(p, seen[i])
+      }
   const unreachable = pages.map((p) => p.id).filter((p) => !seen.includes(p))
-  return { order: [...seen, ...unreachable], unreachable }
+  for (const p of unreachable) parent.set(p, "")
+  return { order: [...seen, ...unreachable], unreachable, parent }
 }
 
 /** なくしたブロック図(```block)を書いたときの案内 */

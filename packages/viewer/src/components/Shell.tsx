@@ -24,7 +24,7 @@ export function TopBar({ onSearch }: { onSearch: () => void }) {
   const mac = isMac()
   return (
     // 印刷では出さない(紙の上では検索・保存・テーマを押せない)
-    <header className="flex min-h-12 flex-none items-center gap-2 border-b border-line bg-panel px-3 max-md:sticky max-md:top-0 max-md:z-10 print:hidden">
+    <header className="flex min-h-12 flex-none items-center gap-2 border-b border-line bg-panel px-3 max-md:sticky max-md:top-0 max-md:z-10 max-md:flex-wrap print:hidden">
       <div className="flex flex-none items-center gap-2.25 pr-2 pl-1 text-sm font-semibold tracking-[-0.01em]">
         <span
           className="grid size-5.5 flex-none place-items-center rounded-md bg-primary"
@@ -58,6 +58,7 @@ export function TopBar({ onSearch }: { onSearch: () => void }) {
           }))}
         />
       )}
+      <Breadcrumb />
       <div className="ml-auto flex flex-none items-center gap-1">
         <Button variant="outline" size="sm" className="w-52 justify-start gap-2 font-normal text-faint hover:text-muted-foreground max-md:w-8 max-md:justify-center max-md:p-0" aria-label="検索" onClick={onSearch}>
           <Search aria-hidden="true" />
@@ -67,6 +68,57 @@ export function TopBar({ onSearch }: { onSearch: () => void }) {
         <Controls />
       </div>
     </header>
+  )
+}
+
+/**
+ * 続きのページにいるときの、最初のページから今のページまでの道筋(パンくず)。上のページは押すとそのページへ移り、今のページは太字の文字にする。
+ * 道筋はページのつながり(リンクと降りる印)を最初のページからたどった一番近い道で決める(来た順の履歴ではない。URL で直に開いても同じ道筋になる)。
+ * 上のバーに置くのは、本文を送っても見え続けて、今どの階層にいるかをいつでも読めるため(題の上に置くと、読み進めると見えなくなる)。
+ * 最初のページでは出さない(1段だけの道筋は何も伝えない)。題は省略しない: 広い画面ではロゴと検索の間で折り返し、
+ * 狭い画面では検索などと同じ行に入らないので、バーの2段目に幅いっぱいで置いて折り返す(横に送ると、道筋の頭か今のページが見えなくなる)。
+ * 区切りは素の「/」(道筋の区切りとして通じ、アイコンより静か)。読み上げでは区切りを読まず、項目の並びとして伝える
+ */
+function Breadcrumb() {
+  const { model } = useSpecData()
+  const { openPage } = useUI()
+  if (!model.page) return null
+  // 上のページは最初のページからたどった木なので、上へたどれば必ず最初のページ "" に着く
+  const trail = [model.page]
+  while (trail[0]) trail.unshift(model.pageParents.get(trail[0]) ?? "")
+  const title = (id: string) => (id ? (model.pages.find((p) => p.id === id)?.title ?? id) : model.spec.feature.title)
+  return (
+    <nav aria-label="パンくず" data-breadcrumb="" className="min-w-0 flex-1 py-2 text-sm leading-snug max-md:order-last max-md:basis-full max-md:pt-0">
+      <ol className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
+        {trail.map((id, k) => (
+          <li key={id || "-"} className="flex min-w-0 items-baseline gap-x-1.5">
+            {k > 0 && (
+              <span aria-hidden="true" className="text-faint">
+                /
+              </span>
+            )}
+            {id === model.page ? (
+              <span aria-current="page" data-crumb={id} className="min-w-0 font-semibold text-ink [word-break:auto-phrase]">
+                {title(id)}
+              </span>
+            ) : (
+              <a
+                href={pageUrl(id)}
+                data-crumb={id}
+                onClick={(e) => {
+                  e.preventDefault()
+                  if (e.detail > 0) e.currentTarget.blur()
+                  openPage(id)
+                }}
+                className="min-w-0 rounded-sm text-muted-foreground [word-break:auto-phrase] underline-offset-4 hover:text-ink hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+              >
+                {title(id)}
+              </a>
+            )}
+          </li>
+        ))}
+      </ol>
+    </nav>
   )
 }
 
