@@ -1,7 +1,7 @@
 {
   "name": "@shinaps/devview-viewer",
   "private": true,
-  "version": "0.57.7",
+  "version": "0.58.0",
   "type": "module",
   "scripts": {
     "dev": "bun --bun vite",
