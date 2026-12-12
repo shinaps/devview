@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process"
+import { writeRecipe, recipeHelp } from "./recipes/index.js"
 import { createDocumentServer } from "./server.js"
 import { appendFileSync, writeFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs"
 import { basename, dirname, join, resolve } from "node:path"
@@ -280,6 +281,7 @@ const flag = (name: string, example: string) => {
 const VERSION: string = JSON.parse(readFileSync(resolve(import.meta.dirname, "../package.json"), "utf8")).version
 const help = `devview <command>
 
+  recipe [名前] [-o 出力先] 開発時間・コードの構成・変更の集中を可視化（名前を省くと一覧）
   catalog [-o out.html]    部品ガイドを1つの HTML に書き出す(既定: devview-catalog.html)
   check [dir|file...]      文書とデータを検証する(既定: .devview)
   serve [dir|file] [--port n] [--no-link-icons]
@@ -322,6 +324,27 @@ switch (cmd) {
   case "-v":
     console.log(VERSION)
     process.exit(0)
+  case "recipe": {
+    if (!args.length || (args.length === 1 && ["--help", "-h", "--list"].includes(args[0]))) {
+      console.log(recipeHelp)
+      break
+    }
+    const out = flag("-o", "report.html")
+    const log = flag("--log", "work.json")
+    if (args.length !== 1 || (out && !/\.(html|md)$/.test(out))) {
+      console.error(recipeHelp)
+      process.exit(1)
+    }
+    try {
+      const dest = await writeRecipe(args[0], log, out)
+      console.log(`${c.green}✓${c.reset} ${dest} を${dest.endsWith(".md") ? "エディタ" : "ブラウザ"}で開いてください`)
+    } catch (e) {
+      const err = e as NodeJS.ErrnoException
+      console.error(err.code === "EEXIST" ? "出力先が既にあります。-o で別のファイル名を指定してください。" : err.message)
+      process.exit(1)
+    }
+    break
+  }
   case "catalog": {
     const out = flag("-o", "catalog.html")
     if (args.length) {

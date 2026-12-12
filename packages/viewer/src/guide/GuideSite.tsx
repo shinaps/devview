@@ -1,4 +1,4 @@
-import type { Guide, GuideItem } from "@shinaps/devview-schema"
+import type { Guide } from "@shinaps/devview-schema"
 import { ArrowUpRight, Menu, Search, Workflow, X, BookOpen, PanelsTopLeft, ExternalLink } from "lucide-react"
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { Button } from "@/components/ui/button"
@@ -7,13 +7,14 @@ import { ThemeButton } from "@/components/Shell"
 import { CopyMenu } from "@/components/CopyMenu"
 import { SpecProvider } from "@/lib/store"
 import type { Loaded } from "@/lib/model"
-import { Detail, Start } from "./GuidePages"
+import { Detail, Start, RecipePage } from "./GuidePages"
 import { Gallery } from "./Gallery"
 import { repository, reader, partURL } from "./links"
 
 const current = () => new URLSearchParams(location.search).get("part") ?? ""
 
-function Sidebar({ items, active }: { items: GuideItem[]; active: string }) {
+function Sidebar({ guide, active }: { guide: Guide; active: string }) {
+  const { items, recipes } = guide
   const link = (part: string, children: ReactNode) => (
     <a
       key={part}
@@ -43,6 +44,10 @@ function Sidebar({ items, active }: { items: GuideItem[]; active: string }) {
           </>,
         )}
       </div>
+      <section>
+        <h2 className="mb-1.5 px-3 text-sm font-semibold">分析レシピ</h2>
+        {recipes.map((x) => link("recipe-" + x.key, x.title))}
+      </section>
       {[...new Set(items.map((x) => x.group))].map((group) => (
         <section key={group}>
           <h2 className="mb-1.5 px-3 text-sm font-semibold">{group}</h2>
@@ -52,6 +57,7 @@ function Sidebar({ items, active }: { items: GuideItem[]; active: string }) {
       <section>
         <h2 className="mb-2 px-3 text-sm font-semibold">文書の例</h2>
         {[
+          ["serve", "DevView の自動更新"],
           ["photo-upload", "実装レビュー"],
           ["catalog#例: 運用手順", "運用手順"],
           ["catalog", "全ての部品を通して見る"],
@@ -75,11 +81,19 @@ export function GuideSite({ guide, initial }: { guide: Guide; initial: Loaded })
   const drawer = useRef<HTMLDialogElement>(null)
   const restore = useRef(0)
   const item = guide.items.find((i) => i.key === part)
+  const recipe = guide.recipes.find((x) => "recipe-" + x.key === part)
   const visible = useMemo(() => {
     const terms = query.trim().normalize("NFKC").toLowerCase().split(/\s+/)
-    return guide.items.filter((x) => terms.every((t) => [x.key, x.name, x.use, x.group, x.how, x.task].join(" ").normalize("NFKC").toLowerCase().includes(t)))
+    const matches = (...fields: string[]) => {
+      const text = fields.join(" ").normalize("NFKC").toLowerCase()
+      return terms.every((t) => text.includes(t))
+    }
+    return {
+      items: guide.items.filter((x) => matches(x.key, x.name, x.use, x.group, x.how, x.task)),
+      recipes: query.trim() ? guide.recipes.filter((x) => matches("分析レシピ recipe", x.key, x.title, x.description)) : [],
+    }
   }, [guide, query])
-  const browsing = query.trim() || (!item && part !== "start")
+  const browsing = query.trim() || (!item && !recipe && part !== "start")
   useEffect(() => {
     const pop = (event: PopStateEvent) => {
       restore.current = event.state?.guideTop ?? 0
@@ -104,14 +118,14 @@ export function GuideSite({ guide, initial }: { guide: Guide; initial: Loaded })
   useLayoutEffect(() => {
     main.current?.scrollTo(0, restore.current)
     restore.current = 0
-    document.title = (query ? "検索" : (item?.name ?? (part === "start" ? "はじめに" : "部品一覧"))) + " – DevView"
-  }, [part, item, query])
+    document.title = (query ? "検索" : (item?.name ?? recipe?.title ?? (part === "start" ? "はじめに" : "部品一覧"))) + " – DevView"
+  }, [part, item, recipe, query])
   useEffect(() => {
     const active = document.querySelector("aside [aria-current=page]")
     active?.scrollIntoView({ block: "nearest" })
   }, [part])
   const single = useMemo(() => ({ ...initial, specs: initial.specs.filter((x) => x.id === initial.currentId) }), [initial])
-  const nav = <Sidebar items={guide.items} active={query ? "" : part} />
+  const nav = <Sidebar guide={guide} active={query ? "" : part} />
   return (
     <TooltipProvider>
       <div
@@ -165,13 +179,13 @@ export function GuideSite({ guide, initial }: { guide: Guide; initial: Loaded })
                 value={query}
                 type="search"
                 aria-label="部品を検索"
-                placeholder="部品を検索"
+                placeholder="検索"
                 className="h-9 w-full min-w-0 rounded-lg border border-line bg-soft/35 pr-3 pl-9 text-sm placeholder:text-faint focus:border-faint"
                 onChange={(e) => setQuery(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.nativeEvent.isComposing) return
                   if (e.key === "Escape") setQuery("")
-                  if (e.key === "Enter" && query.trim() && visible.length) main.current?.querySelector<HTMLAnchorElement>("a[data-guide]")?.click()
+                  if (e.key === "Enter" && query.trim()) main.current?.querySelector<HTMLAnchorElement>("a[data-guide]")?.click()
                 }}
               />
               {!query && (
@@ -200,7 +214,17 @@ export function GuideSite({ guide, initial }: { guide: Guide; initial: Loaded })
           <aside className="hidden w-60 shrink-0 overflow-y-auto border-r border-line pt-7 pr-5 pl-6 lg:block">{nav}</aside>
           <main ref={main} tabIndex={-1} className="min-w-0 flex-1 overflow-auto px-3 pt-8 pb-20 outline-none sm:px-9 lg:px-12 lg:pt-12">
             <SpecProvider initial={single} reader={reader} key={browsing ? "gallery" : part}>
-              <CopyMenu>{browsing ? <Gallery items={visible} query={query} /> : item ? <Detail item={item} guide={guide} /> : <Start />}</CopyMenu>
+              <CopyMenu>
+                {browsing ? (
+                  <Gallery {...visible} query={query} />
+                ) : recipe ? (
+                  <RecipePage recipe={recipe} recipes={guide.recipes} />
+                ) : item ? (
+                  <Detail item={item} guide={guide} />
+                ) : (
+                  <Start />
+                )}
+              </CopyMenu>
             </SpecProvider>
           </main>
         </div>

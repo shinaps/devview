@@ -9,6 +9,7 @@ import { dirname, join, resolve } from "node:path"
 import { version } from "../package.json"
 import { documentData, inlineData, guideHtml } from "../packages/cli/src/html.ts"
 import { type Guide, docImages, parseDoc } from "../packages/schema/src/index.ts"
+import { recipes } from "../packages/cli/src/recipes/menu.ts"
 import { guideItems } from "./guide.ts"
 import { catalogDoc, flattenSelects } from "./catalog-doc.ts"
 
@@ -292,7 +293,15 @@ try {
   // 配布用には、ビルドした人が個別に取得した公式アイコンや外部サイトの画像を混ぜない。
   execFileSync(
     process.execPath,
-    [cli, "publish", file, join(root, "examples/infra-multicloud.json"), ...(process.argv.includes("--flat") ? [] : [join(root, "examples/cloudflare-upload.json")]), "-o", out],
+    [
+      cli,
+      "publish",
+      file,
+      join(root, "examples/infra-multicloud.json"),
+      ...(process.argv.includes("--flat") ? [] : [join(root, "examples/cloudflare-upload.json"), join(root, "catalog/serve.md")]),
+      "-o",
+      out,
+    ],
     {
       stdio: bundled ? "pipe" : "inherit",
       env: bundled ? { ...process.env, DEVVIEW_LINK_ICONS: "0", DEVVIEW_ICONS: join(dir, "icons") } : process.env,
@@ -303,7 +312,12 @@ try {
     // 部品単体では画像やリンク先が欠ける。公開した文書の入力一式だけを、相対パスを保って渡す。
     const sources = ["catalog.md", "catalog.detail.md", "catalog.json", ...images.map((x) => x.path)]
     const archive = new Bun.Archive(Object.fromEntries(sources.map((path) => ["catalog/" + path, readFileSync(join(dir, path))])), { compress: "gzip" })
-    const guide: Guide = { items: guideItems(parts), version, archive: Buffer.from(await archive.bytes()).toString("base64") }
+    const guide: Guide = {
+      items: guideItems(parts),
+      version,
+      recipes: recipes.map((x) => ({ ...x, source: readFileSync(join(root, "catalog/recipes", x.key + ".md"), "utf8") })),
+      archive: Buffer.from(await archive.bytes()).toString("base64"),
+    }
     const data = inlineData({ ...JSON.parse(documentData(html)), guide })
     if (bundled) {
       const dist = join(root, "packages/cli/dist")

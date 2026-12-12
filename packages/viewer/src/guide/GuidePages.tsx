@@ -1,4 +1,4 @@
-import type { Guide, GuideItem } from "@shinaps/devview-schema"
+import { splitTitle, type Guide, type GuideItem, type GuideRecipe } from "@shinaps/devview-schema"
 import { ArrowLeft, ArrowRight, ArrowUpRight, Check, ChevronRight, Copy } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
 import { Button, buttonVariants } from "@/components/ui/button"
@@ -189,6 +189,54 @@ export function Detail({ item, guide }: { item: GuideItem; guide: Guide }) {
           )
         })}
       </div>
+    </>
+  )
+}
+
+export function RecipePage({ recipe, recipes }: { recipe: GuideRecipe; recipes: GuideRecipe[] }) {
+  const { body } = splitTitle(recipe.source)
+  return (
+    <>
+      <div className="mb-6 flex flex-wrap gap-1.5">
+        {recipes.map((x) => (
+          <a
+            data-guide
+            key={x.key}
+            aria-current={x === recipe ? "page" : undefined}
+            href={partURL("recipe-" + x.key)}
+            className={buttonVariants({ variant: x === recipe ? "secondary" : "ghost", size: "sm" })}
+          >
+            {x.title}
+          </a>
+        ))}
+      </div>
+      <h1 className="text-3xl font-bold tracking-tight">{recipe.title}</h1>
+      <p className="mt-3 mb-5 leading-relaxed text-muted-foreground">{recipe.description}</p>
+      <Snippet label="ターミナル" text={"devview recipe " + recipe.key} />
+      <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
+        <a data-guide className="underline underline-offset-4" href="?part=start">
+          インストール
+        </a>
+        後、プロジェクト内で実行します。Git の HEAD を集計し、一時フォルダに HTML を作ります。
+      </p>
+      {recipe.key === "layers" && (
+        <p className="mt-3 text-sm leading-relaxed">
+          実行時の通信を追うなら、
+          <a className="underline underline-offset-4" href="?doc=serve">
+            保存からブラウザ更新までの手順図
+          </a>
+          もご覧ください。
+        </p>
+      )}
+      <section className="mt-9 space-y-4 border-t border-line pt-7">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-xl font-semibold">DevView 自身での実行例</h2>
+          <CopyButton label="Markdown をコピー" value={recipe.source} />
+        </div>
+        <div className="sm:rounded-xl sm:border sm:border-line sm:bg-panel sm:p-6">
+          <DocExample source={body} />
+        </div>
+      </section>
     </>
   )
 }

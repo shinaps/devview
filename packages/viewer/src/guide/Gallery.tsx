@@ -1,5 +1,5 @@
-import type { GuideItem } from "@shinaps/devview-schema"
-import { ArrowRight, ArrowUpRight } from "lucide-react"
+import type { GuideItem, GuideRecipe } from "@shinaps/devview-schema"
+import { ArrowRight, ArrowUpRight, Terminal } from "lucide-react"
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { buttonVariants } from "@/components/ui/button"
 import { DocExample } from "@/doc/Doc"
@@ -69,13 +69,13 @@ function Grid({ items }: { items: GuideItem[] }) {
 // 最初の画面だけでも、図・コード・数値などの異なる使い方を比較できる順にする。
 const featured = ["chart", "diff", "pie", "gantt", "architecture", "trace"]
 const order = (key: string) => (featured.includes(key) ? featured.indexOf(key) : featured.length)
-export function Gallery({ items, query }: { items: GuideItem[]; query: string }) {
+export function Gallery({ items, recipes, query }: { items: GuideItem[]; recipes: GuideRecipe[]; query: string }) {
   const filtered = query.trim().length > 0
   return (
     <>
       {filtered ? (
         <h1 className="mb-8 text-2xl font-semibold">
-          検索結果 <span className="text-faint">{items.length} 件</span>
+          検索結果 <span className="text-faint">{items.length + recipes.length} 件</span>
         </h1>
       ) : (
         <div className="mb-10 border-b border-line pb-9">
@@ -90,6 +90,10 @@ export function Gallery({ items, query }: { items: GuideItem[]; query: string })
               使い始める
               <ArrowRight />
             </a>
+            <a data-guide href={partURL("recipe-layers")} className={buttonVariants({ variant: "outline", size: "lg" })}>
+              <Terminal />
+              分析レシピ
+            </a>
             <a href={review} className={buttonVariants({ variant: "outline", size: "lg" })}>
               文書の例を見る
               <ArrowUpRight />
@@ -97,7 +101,14 @@ export function Gallery({ items, query }: { items: GuideItem[]; query: string })
           </div>
         </div>
       )}
-      {!items.length ? (
+      {recipes.map((x) => (
+        <a key={x.key} data-guide href={partURL("recipe-" + x.key)} className="mb-5 flex flex-wrap items-center gap-2 rounded-xl border border-line p-4 hover:bg-hover">
+          <Terminal className="size-4" />
+          <strong className="text-sm">レシピ · {x.title}</strong>
+          <span className="text-sm text-muted-foreground">{x.description}</span>
+        </a>
+      ))}
+      {!items.length && !recipes.length ? (
         <p>該当する部品がありません。名前や用途を変えて検索してください。</p>
       ) : (
         <>

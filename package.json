@@ -17,6 +17,7 @@
     "unit": "bun test scripts packages/viewer/src",
     "smoke": "bun scripts/smoke.ts",
     "skill": "bun scripts/skill-reference.ts",
+    "recipes": "bun scripts/recipe-examples.ts",
     "catalog": "bun run build",
     "verify": "bun scripts/verify.ts",
     "release": "bun scripts/release.ts",

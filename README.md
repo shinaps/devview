@@ -12,6 +12,21 @@ curl -fsSL https://raw.githubusercontent.com/shinaps/devview/main/scripts/setup.
 
 [インストーラー](scripts/setup.sh) は CLI を `~/.local/bin` に、2つのスキルを Claude Code と Codex の両方に登録します。既存の別のインストールは上書きしません。新しいセッションで試してください。
 
+## プロジェクトを分析する
+
+Git リポジトリで実行すると、現在のコミットをもとに一時フォルダに HTML を作ります。表示されたパスをブラウザで開いてください。
+
+| 知りたいこと | コマンド |
+| --- | --- |
+| 開発の期間と活動日 | `devview recipe time` |
+| 作業別の工数 | `devview recipe time --log work.json` |
+| JavaScript・TypeScript のファイル構成と静的な参照 | `devview recipe layers` |
+| 最近変更が集中したファイル | `devview recipe hotspots` |
+
+実働時間は作業記録の分数を足します。Git のコミット間隔からは推定しません。`work.json` の例は `[{"date":"2026-12-01","minutes":90,"category":"設計"}]` です。作業記録だけでも集計できます。
+
+`-o report.html` で保存先を指定できます。`-o report.md` なら編集できる Markdown を書き出します。どちらも既存ファイルを上書きしません。
+
 ## 部品ガイド
 
 `devview catalog` を実行し、表示された `devview-catalog.html` をブラウザで開きます。「手順図」や「エラー率」で検索し、実際に図を動かしてみてください。各部品のページで Markdown と依頼文をコピーできます。「文書の例を見る」から、複数の部品を組み合わせた実装レビューも読めます。出力先は `devview catalog -o out/parts.html` で指定できます。既存のファイルは上書きしません。
@@ -58,7 +73,7 @@ bun run dev
 
 表示された URL で部品ガイドを開きます。ビューアの変更は画面に反映されます。[見本](catalog/parts.md)を編集したら `bun run catalog` で再生成してページを更新します。
 
-`dist/site/index.html` は単体で開けるガイドです。GitHub Pages などの静的サイトには `dist/site/` の中身を置けます。`?part=flow` のように部品ごとの URL も共有できます。ほかの[文書例](examples/)は `bun run example` で試せます。
+`dist/site/index.html` は単体で開けるガイドです。GitHub Pages などの静的サイトには `dist/site/` の中身を置けます。`?part=flow` のように部品ごとの URL も共有できます。レシピの実行例は `bun run recipes` で現在のコミットから更新します。公開前に [集計結果](catalog/recipes/) のパスと数値を確認してください。ほかの[文書例](examples/)は `bun run example` で試せます。
 
 日常の確認は `bun run verify` で、静的検査・Bun テスト・ビルドと代表操作を実行します。push 前とリリース時は `bun run verify --full` で、表示・埋め込み・画像出力なども検証します。検査とその準備はメモリ容量・CPU数・負荷に応じて1〜4並列で実行します。ほかの開発作業と重なるときは `DEVVIEW_JOBS=1 bun run verify --full` で1組ずつ実行できます。
 

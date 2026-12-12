@@ -18,7 +18,8 @@ export type ViewerResources<Grammar> = {
   linkIcons: Record<string, string>
 }
 export type GuideItem = { key: string; name: string; group: string; how: string; use: string; body: string; task: string }
-export type Guide = { items: GuideItem[]; version: string; archive: string }
+export type GuideRecipe = { key: string; title: string; description: string; source: string }
+export type Guide = { items: GuideItem[]; recipes: GuideRecipe[]; version: string; archive: string }
 export type Published<Grammar> = ViewerResources<Grammar> & { specs: ViewerDocument[]; guide?: Guide }
 export type Served<Grammar> = { validation: Omit<Validation, "spec"> } & ((ViewerDocument & ViewerResources<Grammar>) | { spec: null; images: Record<string, DocImage> })
 
