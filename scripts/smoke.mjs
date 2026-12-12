@@ -16,7 +16,7 @@ import { crc32, gzipSync } from "node:zlib"
 import { chromium } from "playwright-core"
 import { allBlocks, chartAxisKind, chartTimes, docBodyProse, docImages, docProse, embedGroups, flowScenes, ganttSchedule, ganttShown, gitCommits, hubIds, Kind, limitSeries, metricTrend, parseDoc, QUADRANT_GONE, quantity, removedPart, Spec, timelineTimes, unitMismatch, validate, viewTables, waterfallBars } from "../packages/schema/src/index.ts"
 import { grammarsFor } from "../packages/cli/src/highlight.ts"
-import { crossings, curveCrossings, landscapeRead } from "../packages/viewer/src/lib/fit.ts"
+import { crossings, landscapeRead } from "../packages/viewer/src/lib/fit.ts"
 import { catalogItems, expressions, headHref, itemLink } from "./catalog-doc.ts"
 import { checkFigures, figureSchemaChecks } from "./smoke-figures.mjs"
 import { calcSchemaChecks, checkCalc } from "./smoke-calc.mjs"
@@ -1022,11 +1022,6 @@ conclusionChecks(root, (m) => failures.push(`[結論の言い切り] ${m}`))
   // 1600×1000 の枠に 0.89 倍で入る縦と、0.6 倍の細長い横(線は横のほうがたどりやすい)では、大きさを先にして縦を選ぶ
   if (landscapeRead([{ width: 1104, height: 1118 }, { width: 2653, height: 556 }], [6000, 4500]) !== 0) fail("縮図が、大きく入る配置より細長い帯の配置を線で選ぶ")
   if (landscapeRead([{ width: 1300, height: 900 }, { width: 1350, height: 880 }], [6000, 4500]) !== 1) fail("同じくらいの大きさの配置から、線のたどりやすいほうを選ばない")
-  // 曲線(状態遷移図の線を細かい点の並びにしたもの)の交わり: 斜めに交わる2本は1つ。点の並びの継ぎ目で交わっても1つ。同じ箱の縁(線の端)の近くで触れるだけなら数えない
-  const arc = (x0, y0, x1, y1, n = 8) => Array.from({ length: n + 1 }, (_, i) => ({ x: x0 + ((x1 - x0) * i) / n, y: y0 + ((y1 - y0) * i) / n + Math.sin((Math.PI * i) / n) * 10 }))
-  if (curveCrossings([arc(0, 0, 100, 100), arc(0, 100, 100, 0)]) !== 1) fail("斜めに交わる2本の曲線を1つの交わりと数えない")
-  if (curveCrossings([P([0, 0], [50, 50], [100, 100]), P([0, 100], [50, 50], [100, 0])]) !== 1) fail("点の並びの継ぎ目で交わる曲線を1つの交わりと数えない")
-  if (curveCrossings([P([0, 0], [100, 0]), P([2, -20], [2, 20])]) !== 0) fail("線の端の近くで触れるだけの曲線を交わりと数える")
 }
 
 // 書き手が手引きだけで書く書き方: 時系列の段階の札、しきい値の系列、トレースの単位、見出しへのリンク、同じ形の部品の数
@@ -5925,13 +5920,15 @@ const checkFlowBranch = async () => {
 // 手続き型の API のカードは、メソッドの札・手続き名・エラーの名前(数字のないもの)を出す
 /**
  * 並びの候補から線の交わりの少ないものを選ぶ(ER図と同じ自動の並び)。ふつうの並び(書いた順を守る・既定の探索・交わりを数えない選び方)では線が交わる
- * 状態遷移図・クラス図(untangle)と構成図(hub)で、本文の縮図の配置の交わり(data-thumb-cross の1つ目)が、ふつうの並びだけから選んでいた配置(2つ目)より少ない
+ * クラス図(untangle)と構成図(hub)で、本文の縮図の配置の交わり(data-thumb-cross の1つ目)が、ふつうの並びだけから選んでいた配置(2つ目)より少ない。
+ * 状態遷移図は確かめない: 線を縦横の直線で引く(ELK の ORTHOGONAL)ようになってから、書いた順を守る並びでも ELK が交わりを解き、
+ * ふつうの並びで交わる図を作れない(書いた順と逆に結ぶ候補の図でも交わり 0 になった)
  */
 const checkUntangle = async () => {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, reducedMotion: "reduce" })
   const page = await ctx.newPage()
   const fail = (m) => failures.push(`[線の交わり] ${m}`)
-  for (const [file, kinds] of [["untangle.html", ["状態遷移図", "クラス図"]], ["hub.html", ["構成図"]]]) {
+  for (const [file, kinds] of [["untangle.html", ["クラス図"]], ["hub.html", ["構成図"]]]) {
     await page.goto(base + file)
     const ready = () => page.evaluate((n) => !document.querySelector("[data-capture-busy]") && document.querySelectorAll("main [data-thumb-cross]").length >= n, kinds.length)
     if (!(await until(ready, 15000))) {
@@ -6543,6 +6540,27 @@ const checkText = async (file, [width, zoom]) => {
         if (right > box(cell).right + 0.5) bad.push(`表のセル「${cell.textContent.trim().slice(0, 20)}」の中身がセルの右から ${Math.round(right - box(cell).right)}px はみ出す`)
       }
     }
+    /** 線の path が、縦横の直線(L)と角の丸め(Q。制御点が前後の点と縦か横に揃い、丸みが 6px 以上)だけでできているか。違えばその理由 */
+    const orthoRounded = (d) => {
+      let p
+      const al = (u, v) => Math.abs(u.x - v.x) < 0.5 || Math.abs(u.y - v.y) < 0.5
+      for (const [, c, args] of d.matchAll(/([A-Za-z])([^A-Za-z]*)/g)) {
+        const a = (args.match(/-?[\d.]+(?:e-?\d+)?/g) ?? []).map(Number)
+        if (c === "M") p = { x: a[0], y: a[1] }
+        else if (c === "L") {
+          const q = { x: a[0], y: a[1] }
+          if (!al(p, q)) return `斜めの直線 L${a.join(",")}`
+          p = q
+        } else if (c === "Q") {
+          const [k, q] = [{ x: a[0], y: a[1] }, { x: a[2], y: a[3] }]
+          if (!al(p, k) || !al(k, q)) return `縦横に揃わない角の丸め Q${a.join(",")}`
+          // 区間が短いと丸みが縮み、そこだけ急に折れて見える(自分自身への輪の角など)
+          if (Math.max(Math.hypot(k.x - p.x, k.y - p.y), Math.hypot(q.x - k.x, q.y - k.y)) < 6) return `角の丸みが 6px 未満 Q${a.join(",")}`
+          p = q
+        } else return `直線と角の丸めのほかの命令 ${c}`
+      }
+      return null
+    }
     // 状態遷移図のラベルは自分の矢印の中ほどに乗り、ほかの矢印やラベルに重ならない(どの矢印のきっかけかを位置で読めるように)
     for (const svg of document.querySelectorAll('main article [data-block="states"] svg[role="group"]')) {
       const paths = [...svg.querySelectorAll("[data-state-edge]")].map((p) => {
@@ -6554,6 +6572,11 @@ const checkText = async (file, [width, zoom]) => {
         }
         return out
       })
+      // 線は構成図・手順図と同じく、縦横の直線(L)と、前後の点と縦か横に揃う角の丸め(Q)だけでできる(自由な曲線 C や斜めの線を使わない)
+      for (const p of svg.querySelectorAll("[data-state-edge]")) {
+        const why = orthoRounded(p.getAttribute("d") ?? "")
+        if (why) bad.push(`状態遷移図の ${p.dataset.from} から ${p.dataset.to} への線が、縦横の直線と角の丸めだけでできていない(${why})`)
+      }
       const labels = [...svg.querySelectorAll("[data-state-label]")].map((g) => ({ i: +g.dataset.stateLabel, name: g.textContent, r: box(g.querySelector("rect")) }))
       // 本文の図は縮図なので、離れ具合は図の座標(縮める前)の px で見る。k は画面の上の縮め具合
       const k = svg.getBoundingClientRect().width / (svg.clientWidth || svg.getBoundingClientRect().width)
@@ -8568,8 +8591,39 @@ const checkBoxDiagrams = async ([width, scheme]) => {
       const detached = edges.filter((e) => e.pts.length && ![[e.pts[0], e.from], [e.pts.at(-1), e.to]].every(([p, id]) => onEdge(p, seen.get(id)) || [e.from, e.to].some((x) => onEdge(p, seen.get(x))))).map((e) => `${e.from}→${e.to}`)
       // 端の印(矢じり・三角・菱形)は潰れずに大きさがある(向きを測れずに点になると、矢印のない線に見える)
       const flat = [...view.querySelectorAll("g[data-edge] [data-mark]")].filter((m) => { const b = m.getBBox(); return b.width < 1 && b.height < 1 }).map((m) => `${m.closest("[data-edge]").dataset.from}→${m.closest("[data-edge]").dataset.to}`)
-      return { scale, overlap, outside, escaped, loose, detached, flat, cross, detour, whole, bundles, rim, edges: edges.map(({ pts, ...e }) => e) }
+      // 線は構成図と同じく、縦横の直線(L)と、前後の点と縦か横に揃う角の丸め(Q)だけでできる。角は構成図と同じ半径(14px)で丸め、
+      // 箱から最初の曲がり角までが短くて丸みが縮むことがない(区間の半分までしか丸められないので、短い区間の角だけ急に折れて見える)
+      const shape = []
+      const tight = []
+      for (const g of view.querySelectorAll("g[data-edge]")) {
+        const d = g.querySelector("[data-line]")?.getAttribute("d") ?? ""
+        let p, bad = null
+        const al = (u, v) => Math.abs(u.x - v.x) < 0.5 || Math.abs(u.y - v.y) < 0.5
+        for (const [, c, args] of d.matchAll(/([A-Za-z])([^A-Za-z]*)/g)) {
+          const a = (args.match(/-?[\d.]+(?:e-?\d+)?/g) ?? []).map(Number)
+          if (c === "M") p = { x: a[0], y: a[1] }
+          else if (c === "L") (al(p, { x: a[0], y: a[1] }) || (bad ??= `斜めの直線`), (p = { x: a[0], y: a[1] }))
+          else if (c === "Q") {
+            const [k, q] = [{ x: a[0], y: a[1] }, { x: a[2], y: a[3] }]
+            if (!al(p, k) || !al(k, q)) bad ??= "縦横に揃わない角の丸め"
+            if (Math.max(Math.hypot(k.x - p.x, k.y - p.y), Math.hypot(q.x - k.x, q.y - k.y)) < 6) tight.push(`${g.dataset.from}→${g.dataset.to}`)
+            p = q
+          } else bad ??= `命令 ${c}`
+        }
+        if (bad) shape.push(`${g.dataset.from}→${g.dataset.to}(${bad})`)
+      }
+      // 線の札(関係の名前・多重度)どうしは重ならない
+      const tags = [...view.querySelectorAll("g[data-edge] text[data-label]")].map((t) => ({ name: t.textContent, b: t.getBBox() }))
+      const tagHits = []
+      for (let a = 0; a < tags.length; a++) for (let b = a + 1; b < tags.length; b++) {
+        const [x, y] = [tags[a].b, tags[b].b]
+        if (x.x < y.x + y.width - 1 && y.x < x.x + x.width - 1 && x.y < y.y + y.height - 1 && y.y < x.y + x.height - 1) tagHits.push(`${tags[a].name}/${tags[b].name}`)
+      }
+      return { scale, overlap, outside, escaped, loose, detached, flat, cross, detour, whole, bundles, rim, shape, tight, tagHits, edges: edges.map(({ pts, ...e }) => e) }
     }, id)
+    if (r.shape.length) fail(`${id} の線が縦横の直線と角の丸めだけでできていない: ${r.shape.slice(0, 3).join(", ")}`)
+    if (r.tight.length) fail(`${id} の線の角の丸みが 6px 未満に縮んで急に折れる: ${r.tight.slice(0, 3).join(", ")}`)
+    if (r.tagHits.length) fail(`${id} の線の札が重なる: ${r.tagHits.slice(0, 3).join(", ")}`)
     if (r.overlap.length) fail(`${id} の箱が重なる: ${r.overlap.slice(0, 3).join(", ")}`)
     if (r.outside.length) fail(`${id} の箱が図の外に出る: ${r.outside.slice(0, 3).join(", ")}`)
     if (r.escaped.length) fail(`${id} の箱が囲みから出る: ${r.escaped.slice(0, 3).join(", ")}`)

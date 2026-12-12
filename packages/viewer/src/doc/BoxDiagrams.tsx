@@ -158,7 +158,7 @@ function GraphCanvas({ laid, hover, setHover }: { laid: GLaid & { g: Graph }; ho
               >
                 {e.title && <title>{e.title}</title>}
                 {/* なくなる関係は細かい点線(依存・実装の破線と見分ける) */}
-                <path data-line d={roundedPath(l.pts, rem(0.5))} fill="none" stroke="currentColor" strokeWidth={on ? 2.5 : 1.5} strokeDasharray={e.change === "removed" ? "2 3" : e.dashed ? "6 4" : undefined} />
+                <path data-line d={roundedPath(l.pts)} fill="none" stroke="currentColor" strokeWidth={on ? 2.5 : 1.5} strokeDasharray={e.change === "removed" ? "2 3" : e.dashed ? "6 4" : undefined} />
                 {marks.map((m, i) => (
                   <path key={i} data-mark d={m.d} fill={m.fill === "line" ? "currentColor" : m.fill === "panel" ? "var(--color-panel)" : "none"} stroke="currentColor" strokeWidth={1.5} strokeLinejoin="round" />
                 ))}
