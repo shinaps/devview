@@ -684,7 +684,7 @@ export const Question = z.object({
   text: Text,
   options: doc(z.array(QuestionOption), "案(比べてほしい選択肢)。カードに案ごとの長所・短所を並べる").default([]),
   metrics: doc(z.array(QuestionMetric).default([]), "案を数で比べる項目(月額・工数・遅延など)。案の values と合わせて書くと、カードに行が案・列が項目の表を出す(どの案にも値のない項目は出ない)"),
-  recommend: doc(z.number().int().min(1).optional(), "推す案の番号(options の1から)。カードで未決事項の下に「案n を推す。」と出す(推す案を示すのはこの1文だけ)"),
+  recommend: doc(z.number().int().min(1).optional(), "推す案の番号(options の1から)。カードで案を並べた下に「案n を推す。」と出す(推す案を示すのはこの1文だけ)"),
   reason: doc(Text.optional(), "推す理由(1〜2文)。recommend と一緒に書く。カードで「案n を推す。」に続けて出す"),
   owner: doc(Text.optional(), "決める人か役割(依頼・材料から読み取れる人。依頼者なら `依頼者`、仕様の未定ならその作者。例: `PM`・`山田`。手掛かりがなければ `未定`)。カードの見出しの下に出す"),
   due: doc(Text.optional(), "いつまでに決めてほしいか(依頼・材料の言葉のまま。例: `2026-12-20`・`木曜の定例`。なければ `未定`)。カードの見出しの下に出す"),

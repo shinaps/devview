@@ -1,7 +1,7 @@
 import { allBlocks, archView, QUADRANT_GONE, embedGroups, parentIds, FIGURE_LABEL, LIST_KINDS, parseDoc, parseInlineSpec, type DocBlock, type DocHeading, type ListKind, type Question, type Spec, type Story, type View, viewTables } from "@shinaps/devview-schema"
 import { ArrowLeft } from "lucide-react"
 import { flushSync } from "react-dom"
-import { createContext, Fragment, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { createContext, Fragment, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react"
 import { Card, Checks, chipsClass, CodeBlock, ColumnLink, HScroll, ItemHead, itemBody, RefChip, RowId, STATES_COLUMN_ATTR } from "../components/parts"
 import { CodeFence } from "../components/CodeFence"
 import { Toc } from "../components/Shell"
@@ -998,7 +998,7 @@ function QuestionCard({ id }: { id: string }) {
   const metrics = q.metrics.filter((m) => q.options.some((o) => o.values?.[m.name] !== undefined))
   const table = metrics.length > 0 && q.options.length > 0
   return (
-    <Card data-ref={id}>
+    <Card data-ref={id} className="@container/question">
       {/* 決めてほしいことの ID だけオレンジにする(系全体で、オレンジは「決めてほしいこと」の色) */}
       <ItemHead id={id} tone="warn">
         <Prose text={q.text} />
@@ -1019,31 +1019,35 @@ function QuestionCard({ id }: { id: string }) {
             )}
           </p>
         )}
+        {/* 推す案の1文は案を並べた後に置く(先に「案1 を推す」と読んでも、案1 が何かはまだ読んでいない) */}
+        {table ? (
+          <OptionTable q={q} metrics={metrics} />
+        ) : (
+          q.options.length > 0 && (
+            // 案が2〜3つで列に入るなら横に並べ、長所どうし・短所どうしを同じ高さで見比べられるようにする(縦に積むと、比べる行が離れる)。
+            // 行の高さは subgrid で案の間で揃える。4つ以上や狭い列では縦に積む。案どうしは余白で区切る(案ごとに枠で囲むと、カードの枠の中に枠が並ぶ)
+            <ol
+              data-options={q.options.length >= 2 && q.options.length <= 3 ? "side" : "stack"}
+              style={{ "--n": q.options.length } as CSSProperties}
+              className={cn("grid gap-x-8 gap-y-4", q.options.length >= 2 && q.options.length <= 3 && "@xl/question:grid-cols-[repeat(var(--n),minmax(0,1fr))]")}
+            >
+              {q.options.map((o, i) => (
+                <li key={i} data-option={rec === i + 1 ? "recommend" : ""} className="row-span-3 grid grid-rows-subgrid content-start gap-y-1 text-sm">
+                  <span className="flex items-baseline gap-2">
+                    <OptionNo n={i + 1} />
+                    <OptionName>{o.title}</OptionName>
+                  </span>
+                  <ProsCons pros={o.pros} cons={o.cons} />
+                </li>
+              ))}
+            </ol>
+          )
+        )}
         {(rec || q.reason) && (
           <p data-reason className="text-base leading-relaxed">
             {rec && <>案{rec} を推す。</>}
             {q.reason && <Prose text={q.reason} />}
           </p>
-        )}
-        {table ? (
-          <OptionTable q={q} metrics={metrics} />
-        ) : (
-          q.options.length > 0 && (
-            // 案どうしは余白で区切る(案ごとに枠で囲むと、カードの枠の中に枠が並ぶ)
-            <ol className="grid gap-3.5">
-              {q.options.map((o, i) => (
-                <li key={i} data-option={rec === i + 1 ? "recommend" : ""} className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-2 text-sm">
-                  <OptionNo n={i + 1} />
-                  <span className="grid gap-0.5">
-                    <span className="flex flex-wrap items-baseline gap-x-2">
-                      <OptionName>{o.title}</OptionName>
-                    </span>
-                    <ProsCons pros={o.pros} cons={o.cons} />
-                  </span>
-                </li>
-              ))}
-            </ol>
-          )
         )}
         {q.target && <Targets ids={[q.target]} />}
       </div>
@@ -1053,7 +1057,7 @@ function QuestionCard({ id }: { id: string }) {
 
 /** 案の番号。推す案の1文や本文から「案2」と指すための名前 */
 function OptionNo({ n }: { n: number }) {
-  return <span className="font-mono text-fine text-faint">案{n}</span>
+  return <span className="flex-none text-muted-foreground">案{n}</span>
 }
 
 /** 案の名前。推す案かどうかで見た目を変えない(推す案は未決事項の文の下の1文で言う) */
@@ -1071,26 +1075,26 @@ function OptionName({ children }: { children: string }) {
  * 読み上げでは記号を読ませず「長所」「短所」の言葉を見えない文字で添える(role のない span の aria-label は読まれない)
  */
 function ProsCons({ pros, cons }: { pros?: string; cons?: string }) {
+  // 記号は同じ幅の列に置き、＋と−の幅の違いで文の頭がずれないようにする(折り返した行も文の頭に揃う)。
+  // 長所・短所のない案でも行を空けて置き、横に並べた案の間で長所どうし・短所どうしの高さを揃える
+  const line = (mark: string, tone: string, label: string, text?: string) =>
+    text ? (
+      <span className="grid grid-cols-[1em_minmax(0,1fr)] items-baseline gap-x-1.5">
+        <span aria-hidden="true" className={cn("text-center", tone)}>
+          {mark}
+        </span>
+        <span>
+          <span className="sr-only">{label}</span>
+          <Prose text={text} />
+        </span>
+      </span>
+    ) : (
+      <span />
+    )
   return (
     <>
-      {pros && (
-        <span>
-          <span aria-hidden="true" className="mr-1.5 text-new">
-            ＋
-          </span>
-          <span className="sr-only">長所</span>
-          <Prose text={pros} />
-        </span>
-      )}
-      {cons && (
-        <span>
-          <span aria-hidden="true" className="mr-1.5 text-err">
-            −
-          </span>
-          <span className="sr-only">短所</span>
-          <Prose text={cons} />
-        </span>
-      )}
+      {line("＋", "text-new", "長所", pros)}
+      {line("−", "text-err", "短所", cons)}
     </>
   )
 }
