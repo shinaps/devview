@@ -457,8 +457,8 @@ function tokens(given: string): Token[] {
   if (at < text.length) out.push({ t: "text", v: text.slice(at) })
   return out
 }
-/** 読み上げ・コピー用に、札の印を文字にする */
-const markText = (text: string) => tokens(text).map((k) => (k.t === "text" ? k.v : k.t === "cond" ? `(${k.v}) ` : k.t === "change" ? ` (この手順は${CHANGE_LABEL[k.v]})` : k.t === "attach" ? ` (図: ${k.v})` : k.t === "timer" ? `(${k.v}) ` : ` (${END_TEXT})`)).join("")
+/** 読み上げ・コピー用に、札の印を文字にする(要点の印は太さと地だけで見せるので、読み上げでは「要点」と言う) */
+const markText = (text: string) => tokens(text.replaceAll(MUST_MARK, "要点 ")).map((k) => (k.t === "text" ? k.v : k.t === "cond" ? `(${k.v}) ` : k.t === "change" ? ` (この手順は${CHANGE_LABEL[k.v]})` : k.t === "attach" ? ` (図: ${k.v})` : k.t === "timer" ? `(${k.v}) ` : ` (${END_TEXT})`)).join("")
 /** 条件・終わりの字(枠なし)と、前後の語との間(mr-1・ml-1) */
 const TAG_GAP = rem(0.25)
 /** ラベルの後ろのピルの左右の余白(px-1)・前の間(ml-1)・縁(1px ずつ) */
@@ -1710,7 +1710,8 @@ function LoopRow({ loop, on }: { loop: LoopLines; on: boolean }) {
           {loop.end && <EndTag className={cn((loop.cond || loop.timer || loop.change) && "ml-1")} />}
         </span>
       )}
-      <IterationCw strokeWidth={2.25} className="col-start-1 mt-0.5 size-4 flex-none text-ink" aria-label="自分自身への手順" />
+      {/* 要点の手順は太字と地の色だけで見せるので、読み上げには言葉で伝える */}
+      <IterationCw strokeWidth={2.25} className="col-start-1 mt-0.5 size-4 flex-none text-ink" aria-label={loop.must ? "自分自身への手順(要点)" : "自分自身への手順"} />
       {/* 行は配置のときに文節の切れ目で分けてある(wrapLines)。ブラウザに折り返させると、測った行と描いた行がずれ、語の途中で折れる */}
       <span className="col-start-2 min-w-0">
         {/* 要点の手順は、線のラベルと同じく太字にして、行ごとに文字の幅だけ地を敷く(箱の幅いっぱいに敷くと、箱の中の帯に見える) */}

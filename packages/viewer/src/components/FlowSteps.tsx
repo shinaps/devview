@@ -313,10 +313,11 @@ export function FlowSteps({ flow }: { flow: Flow }) {
   /**
    * 進みバーの区切りに付ける印。見落とすと困る手順(must)のある場面の区切りの上に、図のラベルと同じ注意の地の色(MUST_BG)を敷く。
    * 区切りがどれも同じ見た目だと、要点の手順を見るのに「次へ」を何度も押すことになるため(印の所を押せばその場面へ飛ぶ)。
-   * 図の目印に合わせてアイコンは使わない。分岐の枝の場面には印を付けない(色の地だけでは要点の印と見分けにくく、枝はラベルの条件の太字で読める)
+   * 図の目印に合わせてアイコンは使わない。分岐の枝の場面には目に見える印を付けない(色の地だけでは要点の印と見分けにくく、枝はラベルの条件の太字で読める)。
+   * 読み上げには分岐・要点を言葉で残す
    */
-  const marks = useMemo(() => scenes.map((sc) => sc.some((i) => flow.steps[i].must)), [flow.steps, scenes])
-  const marked = marks.some((m) => m)
+  const marks = useMemo(() => scenes.map((sc) => ({ branch: sc.some((i) => flow.steps[i].when), must: sc.some((i) => flow.steps[i].must) })), [flow.steps, scenes])
+  const marked = marks.some((m) => m.must)
   /** 場面の名前(先頭の手順の番号とラベル)。進みバーの読み上げに使う */
   const sceneName = (i: number) => `${nums[scenes[i][0]]} ${flow.steps[scenes[i][0]].label}`
   const move = (d: number) => goTo(Math.min(last, Math.max(0, (pos ?? (d > 0 ? -1 : last + 1)) + d)))
@@ -454,13 +455,13 @@ export function FlowSteps({ flow }: { flow: Flow }) {
                 key={i}
                 type="button"
                 tabIndex={-1}
-                aria-label={`${sceneName(i)}${marks[i] ? " 要点" : ""}`}
+                aria-label={`${sceneName(i)}${marks[i].branch ? " 分岐" : ""}${marks[i].must ? " 要点" : ""}`}
                 aria-current={pos === i ? "step" : undefined}
                 className="relative h-full cursor-pointer border-panel first:rounded-l-full last:rounded-r-full hover:bg-ink/10 not-first:border-l-2"
                 style={{ flexGrow: d }}
                 onClick={() => goTo(i)}
               >
-                {marks[i] && <span data-mark="must" aria-hidden="true" className={cn("absolute inset-x-0.5 bottom-full mb-[5px] h-1.5 rounded-full", MUST_BG)} />}
+                {marks[i].must && <span data-mark="must" aria-hidden="true" className={cn("absolute inset-x-0.5 bottom-full mb-[5px] h-1.5 rounded-full", MUST_BG)} />}
               </button>
             ))}
           </div>
