@@ -19,7 +19,7 @@ export type ViewerResources<Grammar> = {
 }
 export type GuideItem = { key: string; name: string; group: string; how: string; use: string; body: string }
 export type GuideRecipe = { key: string; title: string; description: string; source: string }
-export type Guide = { items: GuideItem[]; recipes: GuideRecipe[] }
+export type Guide = { npm?: boolean; items: GuideItem[]; recipes: GuideRecipe[] }
 export type Published<Grammar> = ViewerResources<Grammar> & { specs: ViewerDocument[]; guide?: Guide }
 export type Served<Grammar> = { validation: Omit<Validation, "spec"> } & ((ViewerDocument & ViewerResources<Grammar>) | { spec: null; images: Record<string, DocImage> })
 

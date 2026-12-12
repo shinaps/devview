@@ -1,3 +1,5 @@
+import { VERSION, npm, cli } from "./runtime.js"
+import { skillCommand } from "./skills.js"
 import { execFileSync } from "node:child_process"
 import { writeRecipe, recipeHelp } from "./recipes/index.js"
 import { createDocumentServer } from "./server.js"
@@ -263,10 +265,15 @@ const flag = (name: string, example: string) => {
   args.splice(i, 2)
   return v
 }
-const VERSION: string = JSON.parse(readFileSync(resolve(import.meta.dirname, "../package.json"), "utf8")).version
-const help = `devview <command>
+const help = `${cli} <command>
 
-  recipe [名前] [-o 出力先] 開発時間・コードの構成・変更の集中を可視化（名前を省くと一覧）
+${
+  npm
+    ? `  setup                    Claude Code と Codex に最新版を呼び出すスキルを登録する
+  skill <名前>             スキルの手順のパスを出す
+`
+    : ""
+}  recipe [名前] [-o 出力先] 開発時間・コードの構成・変更の集中を可視化（名前を省くと一覧）
   catalog [-o out.html]    部品ガイドを1つの HTML に書き出す(既定: devview-catalog.html)
   check [dir|file...]      文書とデータを検証する(既定: .devview)
   serve [dir|file] [--port n] [--no-link-icons]
@@ -305,6 +312,16 @@ const help = `devview <command>
   -h, --help               この説明を出す`
 
 switch (cmd) {
+  case "setup":
+  case "skill":
+    try {
+      if (!npm) throw new Error("このコマンドは npm 配布版で利用できます。")
+      skillCommand(cmd, args)
+    } catch (e) {
+      console.error((e as Error).message)
+      process.exit(1)
+    }
+    break
   case "--version":
   case "-v":
     console.log(VERSION)

@@ -182,7 +182,15 @@ export function GuideSite({ guide, initial }: { guide: Guide; initial: Loaded })
           <main ref={main} tabIndex={-1} className="min-w-0 flex-1 overflow-auto px-3 pt-8 pb-20 outline-none sm:px-9 lg:px-12 lg:pt-12">
             <SpecProvider initial={single} reader={reader} key={browsing ? "gallery" : part}>
               <CopyMenu>
-                {browsing ? <Gallery {...visible} query={query} /> : recipe ? <RecipePage recipe={recipe} /> : item ? <Detail item={item} guide={guide} /> : <Start />}
+                {browsing ? (
+                  <Gallery {...visible} query={query} />
+                ) : recipe ? (
+                  <RecipePage recipe={recipe} npm={guide.npm} />
+                ) : item ? (
+                  <Detail item={item} guide={guide} />
+                ) : (
+                  <Start npm={guide.npm} />
+                )}
               </CopyMenu>
             </SpecProvider>
           </main>

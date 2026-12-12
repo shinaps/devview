@@ -21,7 +21,9 @@ devview は、人に見せたいことを1枚の文書にして見せる。文�
 
 ## devview の呼び出し
 
-`devview …` で呼ぶ。PATH になければ(シェルは呼び出しごとに新しいので毎回)、先にこの行で代わりを定義する。
+npm 版の起動手順から呼ばれた場合は、すべての `devview …` を `bunx @shinaps/devview@latest …` として実行する。
+
+それ以外では `devview …` で呼ぶ。PATH になければ(シェルは呼び出しごとに新しいので毎回)、先にこの行で代わりを定義する。
 
 ```sh
 export PATH="$PATH:$HOME/.local/bin"

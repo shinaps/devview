@@ -6,7 +6,6 @@ import { DocExample } from "@/doc/Doc"
 import { copyText } from "@/lib/clipboard"
 import { review, partURL } from "./links"
 
-const install = "curl -fsSL https://raw.githubusercontent.com/shinaps/devview/main/scripts/setup.sh | bash"
 function CopyButton({ value }: { value: string }) {
   const [state, set] = useState<"idle" | "ok" | "error">("idle")
   useEffect(() => {
@@ -37,7 +36,9 @@ function Command({ text }: { text: string }) {
   )
 }
 
-export function Start() {
+const latest = "bunx @shinaps/devview@latest"
+
+export function Start({ npm }: { npm?: boolean }) {
   return (
     <div className="max-w-3xl space-y-9 text-base leading-relaxed">
       <h1 className="text-xl font-semibold">はじめに</h1>
@@ -51,11 +52,17 @@ export function Start() {
           </a>{" "}
           1.4 以上
         </p>
-        <Command text={install} />
+        {npm ? (
+          <Command text={latest + " setup"} />
+        ) : (
+          <a href="https://github.com/shinaps/devview#readme" className="underline underline-offset-4">
+            GitHub の導入手順
+          </a>
+        )}
       </section>
       <section className="space-y-4">
         <h2 className="text-lg font-semibold">使い方</h2>
-        <p>Claude Code か Codex で新しいセッションを開き、「DevView でこのプロジェクトの構成図を作って」と伝えます。</p>
+        <p>Claude Code か Codex で新しいセッションを開き、「このプロジェクトを図解して」と伝えます。</p>
         <a href={review} className={buttonVariants({ variant: "outline" })}>
           実装レビューの例
           <ArrowUpRight />
@@ -94,12 +101,12 @@ export function Detail({ item, guide }: { item: GuideItem; guide: Guide }) {
   )
 }
 
-export function RecipePage({ recipe }: { recipe: GuideRecipe }) {
+export function RecipePage({ recipe, npm }: { recipe: GuideRecipe; npm?: boolean }) {
   const { body } = splitTitle(recipe.source)
   return (
     <>
       <h1 className="mb-5 text-xl font-semibold tracking-tight">{recipe.title}</h1>
-      <Command text={"devview recipe " + recipe.key} />
+      <Command text={(npm ? latest : "devview") + " recipe " + recipe.key} />
       <div className="mt-3 flex flex-wrap gap-4 text-sm text-muted-foreground">
         <a data-guide className="underline underline-offset-4" href="?part=start">
           インストール
