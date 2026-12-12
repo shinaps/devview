@@ -6,7 +6,9 @@ export function verificationJobs() {
   const override = process.env.DEVVIEW_JOBS ?? process.env.SMOKE_JOBS
   const cpus = availableParallelism()
   const gib = totalmem() / 1024 ** 3
-  const normal = gib <= 8 || cpus <= 2 ? 1 : gib <= 16 || cpus <= 4 || loadavg()[0] > cpus ? 2 : 4
+  // 1分平均でコア数の倍を超える混雑時は、ブラウザ検査を1組ずつに抑える。
+  const load = loadavg()[0]
+  const normal = gib <= 8 || cpus <= 2 || load > 2 * cpus ? 1 : gib <= 16 || cpus <= 4 || load > cpus ? 2 : 4
   return Math.min(4, Math.max(1, Math.floor(Number(override) || normal)))
 }
 
