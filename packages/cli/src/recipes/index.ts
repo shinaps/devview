@@ -1,4 +1,3 @@
-import { cli } from "../runtime.js"
 import { readFileSync, writeFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs"
 import { dirname, join, resolve } from "node:path"
 import { tmpdir } from "node:os"
@@ -8,16 +7,7 @@ import { activity, workTime, hotspots } from "./activity.js"
 import { layers } from "./layers.js"
 import { git } from "./report.js"
 
-import { recipes } from "./menu.js"
-export const recipeHelp = [
-  `${cli} recipe <名前> [-o 出力先.html または .md]`,
-  ...recipes.map((x) => x.key.padEnd(12) + x.description),
-  "",
-  "対象は現在の Git リポジトリの HEAD。未コミットの変更は含みません。",
-  `実働時間は ${cli} recipe time --log work.json で集計できます。`,
-  'work.json の例  [{"date":"2026-12-01","minutes":90,"category":"設計"}]',
-].join("\n")
-
+import { recipes, recipeHelp } from "./menu.js"
 export function recipe(name: string, log?: string) {
   if (!recipes.some((x) => x.key === name) || (log && name !== "time")) throw new Error(recipeHelp)
   if (log) return workTime(JSON.parse(readFileSync(log, "utf8"))).join("\n\n") + "\n"

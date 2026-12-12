@@ -1,4 +1,4 @@
-import { latestCommand } from "../packages/schema/src/index.ts"
+import { latestCommand } from "../packages/schema/src/commands.ts"
 // ビューアをビルドした環境で配布物を完成させ、利用者の端末での依存解決を不要にする。
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { execFileSync } from "node:child_process"
@@ -15,7 +15,8 @@ try {
   mkdirSync(join(cli, "src"), { recursive: true })
   mkdirSync("dist", { recursive: true })
   // Playwright はブラウザ起動時に相対パスで補助ファイルを読むため、パッケージ単位で同梱する。
-  await Bun.build({ entrypoints: ["packages/cli/src/index.ts"], target: "bun", outdir: join(cli, "src"), external: ["playwright-core"] })
+  // スキルが毎回確認する --version では、文書検証やコードの色付け用のファイルを読み込まない。
+  await Bun.build({ entrypoints: ["packages/cli/src/index.ts"], target: "bun", splitting: true, outdir: join(cli, "src"), external: ["playwright-core"] })
   cpSync(realpathSync("node_modules/playwright-core"), join(stage, "node_modules/playwright-core"), { recursive: true })
   writeFileSync(join(cli, "package.json"), JSON.stringify({ version, type: "module" }))
   writeFileSync(join(stage, "devview"), '#!/usr/bin/env bun\nimport "./packages/cli/src/index.js"\n', { mode: 0o755 })
@@ -69,6 +70,8 @@ try {
   mkdirSync(bunxHome)
   const optsX = { cwd: bunxHome, env: { ...env, HOME: bunxHome, BUN_INSTALL_CACHE_DIR: join(bunxHome, "cache") }, encoding: "utf8" as const }
   const invoke = (...args: string[]) => execFileSync(process.execPath, ["x", "--registry", "http://127.0.0.1:1", "-p", pkg, "devview", ...args], optsX).trim()
+  // 分割した文書処理も、配布物だけで読み込めることを確かめる。
+  invoke("check", resolve("examples/order-payments.md"))
   invoke("setup")
   for (const skill of ["devview", "devview-review"]) {
     const path = invoke("skill", skill)

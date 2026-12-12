@@ -4,7 +4,7 @@
 
 ## エージェント向け: インストール手順
 
-macOS・Linux と [Bun](https://bun.com/) 1.4 以上が必要です。
+macOS・Linux で [Bun](https://bun.com/) 1.4 以上を使います。スキルの登録と更新には Git も必要です。
 
 [Skills CLI](https://github.com/vercel-labs/skills) で Claude Code と Codex に登録し、新しいセッションを開きます。以前の `devview setup` から移行する場合も同じコマンドです。既存の同名スキルを置き換えるため、独自に編集したものは先に退避してください。
 

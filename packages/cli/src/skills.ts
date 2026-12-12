@@ -1,4 +1,4 @@
-import { installSkills, latestCommand } from "@shinaps/devview-schema"
+import { installSkills, latestCommand } from "@shinaps/devview-schema/commands"
 import { lstatSync, mkdirSync, readFileSync, writeFileSync, rmdirSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"

@@ -45,7 +45,7 @@ export function Start() {
           <a className="underline underline-offset-4" href="https://bun.com">
             Bun
           </a>{" "}
-          1.4 以上
+          1.4 以上 / Git
         </p>
         <Command text={installSkills} />
       </section>

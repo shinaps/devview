@@ -1,257 +1,12 @@
-import { VERSION, bunx, cli } from "./runtime.js"
+import { VERSION, bunx, cli, colors as c } from "./runtime.js"
 import { skillCommand } from "./skills.js"
-import { execFileSync } from "node:child_process"
-import { writeRecipe, recipeHelp } from "./recipes/index.js"
-import { createDocumentServer } from "./server.js"
-import { appendFileSync, writeFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs"
-import { basename, dirname, join, resolve } from "node:path"
-import { homedir, tmpdir } from "node:os"
-import { docBodyProse, docProse, MAX_DOC_CHARS } from "@shinaps/devview-schema"
+import { recipeHelp } from "./recipes/menu.js"
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import { dirname, join, resolve } from "node:path"
 import { guideHtml } from "./html.js"
-import { downloadIcons } from "./icons.js"
-import { formatOf, exportImages, isFormat, isOrient, writeOut, type ImageFormat, type ImageOpts } from "./image.js"
-import { outline, outlineLines } from "./outline.js"
-import { linkIconsOff } from "./link-icons.js"
-import { isSpecFile, load, pageFiles, pageOwner, specFiles, type Loaded } from "./documents.js"
-import { buildHtml } from "./delivery.js"
-import { VIEWER_DIST, NOT_BUILT, viewerIsStale, STALE } from "./viewer.js"
+import type { ImageFormat } from "./image.js"
+import { VIEWER_DIST, NOT_BUILT } from "./viewer.js"
 
-const includeLinkIcons = !linkIconsOff(process.argv.slice(2))
-const c = { red: "\x1b[31m", yellow: "\x1b[33m", green: "\x1b[32m", dim: "\x1b[2m", bold: "\x1b[1m", reset: "\x1b[0m" }
-
-/**
- * 文書とデータはコミットしない使い捨てなので、.devview/ が git に無視されていなければ利用者のグローバルの ignore に足す。
- * リポジトリの .gitignore は人のものなので触らない。git がない・リポジトリの外なら何もしない
- */
-function ignoreSpecs(files: string[]) {
-  const dirs = [...new Set(files.map((f) => dirname(resolve(f))).filter((d) => basename(d) === ".devview"))]
-  for (const d of dirs) {
-    const git = (...a: string[]) =>
-      execFileSync("git", ["-C", d, ...a], { stdio: ["ignore", "pipe", "ignore"] })
-        .toString()
-        .trim()
-    try {
-      if (git("rev-parse", "--is-inside-work-tree") !== "true") continue
-    } catch {
-      continue
-    }
-    try {
-      git("check-ignore", "-q", join(d, "x.json"))
-      continue // 無視されている(終了コード0)
-    } catch (e) {
-      // 1 は無視されていない。それ以外(128 など)は確かめられなかったので、ignore を書き換えずに知らせる
-      if ((e as { status?: number }).status !== 1) {
-        console.warn(
-          `${c.yellow}注意${c.reset} ${d} が git に無視されているか確かめられませんでした。.devview/ を git に入れないよう、git check-ignore ${join(d, "x.json")} で確かめてください`,
-        )
-        continue
-      }
-    }
-    let f = ""
-    try {
-      f = git("config", "--global", "--get", "core.excludesFile").replace(/^~(?=\/|$)/, homedir())
-    } catch {
-      /* 未設定なら git の既定の場所 */
-    }
-    f ||= join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "git", "ignore")
-    // 書けなくても確かめは続ける(ignore は付け足しの手間を省くためで、検証そのものではない)
-    try {
-      mkdirSync(dirname(f), { recursive: true })
-      appendFileSync(f, "\n.devview/\n")
-      console.log(`${c.dim}.devview/ を git のグローバルの ignore(${f})に足しました${c.reset}`)
-    } catch (e) {
-      console.warn(
-        `${c.yellow}注意${c.reset} .devview/ を git のグローバルの ignore(${f})に足せませんでした(${(e as Error).message})。文書を git に入れないよう、${f} に .devview/ の行を足してください`,
-      )
-    }
-  }
-}
-
-/* ---------- check ---------- */
-/** 打ち間違えたパスを黙って飛ばすと、検証が通ったように見える。check と publish で同じ文言で知らせる */
-const notFound = (t: string, hint = "") => console.error(`${c.red}文書が見つかりません:${c.reset} ${t}${hint}`)
-
-/** 1つの文書の誤りと注意。check と publish で同じ形で出す */
-function report(v: Loaded, log: (s: string) => void) {
-  for (const e of v.errors) log(`  ${c.red}error${c.reset} ${c.dim}${e.path || "(root)"}${c.reset} ${e.message}`)
-  for (const w of v.warnings) log(`  ${c.yellow}warn${c.reset}  ${c.dim}${w.path}${c.reset} ${w.message}`)
-}
-
-function check(targets: string[]): number {
-  const missing = targets.filter((t) => !specFiles(t).length)
-  for (const t of missing) notFound(t)
-  // 書き手は文書を書いた .devview/ の中でそのまま check しがち。既定の .devview はその1つ上から見る場所
-  if (missing.length && basename(process.cwd()) === ".devview")
-    console.error(`いまは .devview/ の中にいます。1つ上のフォルダ(${dirname(process.cwd())})で devview check を実行してください(ここでなら devview check . でも見られます)`)
-  const files = targets.flatMap(specFiles)
-  if (!files.length) return 1
-  ignoreSpecs(files)
-  let bad = missing.length
-  for (const f of files) {
-    const v = load(f)
-    // 文書(.md)も一緒に確かめたことがわかるように、組になった文書の名前も出す
-    const md = f.endsWith(".json") && existsSync(f.replace(/\.json$/, ".md")) ? ` + ${basename(f.replace(/\.json$/, ".md"))}` : ""
-    // ページも一緒に確かめたことがわかるように、ページのファイルの名前も出す
-    const pages = pageFiles(f)
-      .map((p) => ` + ${basename(p.file)}`)
-      .join("")
-    const name = basename(f) + md + pages
-    // 字数は成功の行にも2つ出す。地の文(表・チェックリスト・注記・コードを除く)は書き手が型の目安と比べる数、全体は上限 2500 の注意と同じ数え方。
-    // 2500 は目標と読まれないよう「上限」と出し、全体の後ろに置く(地の文と並べて上限が地の文に掛かると読まれないように)
-    const prose = v.spec?.doc?.trim() ? ` ${c.dim}地の文 ${docBodyProse(v.spec.doc)}字・全体 ${docProse(v.spec.doc)}字(上限 ${MAX_DOC_CHARS})${c.reset}` : ""
-    if (v.ok) console.log(`${c.green}✓${c.reset} ${name}${prose}${v.warnings.length ? ` ${c.yellow}(注意 ${v.warnings.length})${c.reset}` : ""}`)
-    else {
-      bad++
-      console.log(`${c.red}✗${c.reset} ${c.bold}${name}${c.reset}`)
-    }
-    report(v, console.log)
-  }
-  return bad ? 1 : 0
-}
-
-/* ---------- serve ---------- */
-/**
- * target を渡さなければ既定の .devview(なければ作る)。フォルダを渡すとその直下の文書を一覧にする。
- * 文書のファイルを渡すと、その文書(と同じ名前の .json)だけを一覧にし、その文書を選んだ URL を出す
- * (リポジトリの根の README.md を渡しても、隣の CHANGELOG.md などを文書として並べない)
- */
-function serve(target: string | undefined, port: number): number | undefined {
-  let dir = resolve(target ?? ".devview")
-  let pick: string | undefined
-  if (!existsSync(dir)) {
-    // 打ち間違えたパスのフォルダを黙って作ると、空のビューアが開いて原因がわからない
-    if (target) {
-      console.error(`${c.red}フォルダが見つかりません:${c.reset} ${target}。文書(.devview/<id>.md)のあるフォルダか文書のファイルを渡してください(省くと .devview を開きます)`)
-      return 1
-    }
-    mkdirSync(dir, { recursive: true })
-  } else if (statSync(dir).isFile()) {
-    if (!isSpecFile(dir)) {
-      console.error(`${c.red}文書ではありません:${c.reset} ${target}。文書(.md)かデータ(.json)のファイルか、それらのあるフォルダを渡してください`)
-      return 1
-    }
-    // 同じ名前の .json があれば、それと組の文書として選ぶ。ページのファイルなら、そのページの文書を選ぶ
-    pick = pageOwner(dir) ?? dir
-    dir = dirname(dir)
-  }
-  const { server, listening, initialId } = createDocumentServer(dir, pick, includeLinkIcons)
-  server.on("error", (e: NodeJS.ErrnoException) => {
-    console.error(`${c.red}起動できません:${c.reset} ${e.code === "EADDRINUSE" ? `ポート ${port} は使用中です。--port で別の番号を指定してください。` : e.message}`)
-    process.exit(1)
-  })
-  // 文書と参照先のコードを返すので、同じネットワークの別の機械からは読ませない
-  server.listen(port, "127.0.0.1", () => {
-    console.log(`${c.green}devview${c.reset} ${dir}`)
-    if (viewerIsStale()) console.warn(`  ${c.yellow}注意${c.reset} ${STALE}`)
-    // --port 0 では OS が選んだ番号を出す。文書のファイルを渡されたら、その文書を選んだ URL にする
-    const doc = initialId()
-    console.log(`  ${c.bold}http://127.0.0.1:${listening()}/${doc ? `?doc=${encodeURIComponent(doc)}` : ""}${c.reset} をブラウザで開いてください`)
-  })
-}
-
-/* ---------- publish ---------- */
-/** id から作るファイル名。区切りや .. を含む id でも、今のフォルダの外やない場所に書かない */
-const htmlName = (id: string) => `${id.replace(/[\\/:*?"<>|]|\.\./g, "_")}.html`
-
-/** 複数の文書を渡すと1つの HTML にまとめ、ビューアの上のバーで切り替えられるようにする。files は渡されたパスのまま(案内に使う) */
-async function publish(files: string[], out?: string, quiet = false): Promise<Loaded["spec"]> {
-  // ない・フォルダのパスは check と同じく見つからないと出す(フォルダの文書を黙って読まない)
-  const missing = files.filter((f) => !existsSync(f) || !statSync(f).isFile())
-  for (const f of missing) notFound(f, existsSync(f) ? "(publish にはフォルダではなく、文書(.md)かデータ(.json)のファイルを渡してください)" : "")
-  if (missing.length) return
-  const vs = files.map((f) => load(resolve(f)))
-  // 誤りも注意も check と同じ形で出す(注意を見ずに書き出さないように)。出力の HTML のパスと混ざらないよう stderr に
-  vs.forEach((v, i) => {
-    if (!v.errors.length && !v.warnings.length) return
-    console.error(`${v.ok ? `${c.yellow}注意${c.reset}` : `${c.red}✗${c.reset}`} ${files[i]}`)
-    report(v, console.error)
-  })
-  const built = await buildHtml(vs, files, includeLinkIcons)
-  if ("problems" in built) {
-    for (const p of built.problems) console.error(`${c.red}${p}${c.reset}`)
-    return
-  }
-  if (viewerIsStale()) console.warn(`${c.yellow}注意${c.reset} ${STALE}`)
-  const dest = resolve(out ?? htmlName(vs[0].spec!.feature.id))
-  if (!writeOut(dest, built.html, (s) => console.error(`${c.red}${s}${c.reset}`))) return
-  // 大きさはファイルの大きさ(バイト)で出す。文字数で数えると日本語の多い文書で小さく出る
-  if (!quiet) console.log(`${c.green}✓${c.reset} ${dest} (${(Buffer.byteLength(built.html) / 1024).toFixed(0)} KB)`)
-  return vs[0].spec
-}
-
-/* ---------- image ---------- */
-/** 文書の図・ページ全体を画像にする。一時フォルダに書き出した HTML を手元の Chrome で開き、ビューアと同じ作り方で書き出す */
-async function images(file: string, o: Omit<ImageOpts, "log" | "warn" | "wrote" | "listed">, json: boolean): Promise<number> {
-  const warn = (s: string) => console.error(`${c.red}${s}${c.reset}`)
-  const tmp = mkdtempSync(join(tmpdir(), "devview-image-"))
-  const clean = () => rmSync(tmp, { recursive: true, force: true })
-  // Ctrl-C・kill で止めても一時フォルダを残さない(finally は走らない)。Chrome は playwright が終わりに閉じる
-  const stop = (signal: NodeJS.Signals) => {
-    clean()
-    process.exit(signal === "SIGINT" ? 130 : 143)
-  }
-  process.once("SIGINT", stop)
-  process.once("SIGTERM", stop)
-  try {
-    const html = join(tmp, "doc.html")
-    const spec = await publish([file], html, true)
-    if (!spec) return 1
-    return await exportImages(
-      html,
-      file,
-      spec,
-      {
-        ...o,
-        log: (s) => console.log(`${c.green}✓${c.reset} ${s}`),
-        warn,
-      },
-      json,
-      console.log,
-    )
-  } catch (e) {
-    // 時間切れも思いがけない失敗も、スタックトレースではなく1行で出す
-    const why = (e as Error).name === "TimeoutError" ? "文書と図の描画が時間内に終わりませんでした" : (e as Error).message.split("\n")[0]
-    warn(`画像を書き出せませんでした(${why})。devview serve で文書を開き、図が描けるか確かめてください`)
-    return 1
-  } finally {
-    process.off("SIGINT", stop)
-    process.off("SIGTERM", stop)
-    clean()
-  }
-}
-
-/* ---------- outline ---------- */
-/**
- * レビューする側(devview-review のスキル)の手助けに、1つの文書の節ごとの部品・地の文の字数・同じ部品の続き・check の結果を出す。
- * 出すのは機械で取れる事実だけで、部品が合うかの判断は診る側がする(判断を出すと、診る側がそれを答えにして読まなくなる)
- */
-function outlineCmd(file: string | undefined, json: boolean): number {
-  if (!file || !existsSync(file) || !statSync(file).isFile()) {
-    notFound(file ?? "(なし)", "(outline には文書(.md)かデータ(.json)のファイルを1つ渡してください)")
-    return 1
-  }
-  const v = load(resolve(file))
-  if (!v.spec) {
-    console.log(`${c.red}✗${c.reset} ${file}`)
-    report(v, console.log)
-    return 1
-  }
-  const docs = [v.spec.doc ?? "", ...(v.spec.pages ?? []).map((p) => p.doc)]
-  const prose = docs.reduce((n, d) => n + docBodyProse(d), 0)
-  const whole = docs.reduce((n, d) => n + docProse(d), 0)
-  const o = outline(v.spec)
-  if (json) {
-    console.log(JSON.stringify({ file: basename(v.file), prose, whole, ...o, errors: v.errors, warnings: v.warnings }, null, 2))
-    return 0
-  }
-  console.log(`${v.spec.feature.title}(${basename(v.file)}${docs.length > 1 ? ` ほか ${docs.length - 1} ページ` : ""})  地の文 ${prose}字・全体 ${whole}字`)
-  for (const l of outlineLines(o)) console.log(l)
-  console.log(`check: error ${v.errors.length}・warn ${v.warnings.length}`)
-  report(v, console.log)
-  return 0
-}
-
-/* ---------- main ---------- */
 const [cmd, ...args] = process.argv.slice(2).filter((a) => a !== "--no-link-icons")
 /** 値を取る引数(-o out など)。値がない・次が別の引数(- で始まる)なら、黙って既定値にせず止める */
 const flag = (name: string, example: string) => {
@@ -338,6 +93,7 @@ switch (cmd) {
       process.exit(1)
     }
     try {
+      const { writeRecipe } = await import("./recipes/index.js")
       const dest = await writeRecipe(args[0], log, out)
       console.log(`${c.green}✓${c.reset} ${dest} を${dest.endsWith(".md") ? "エディタ" : "ブラウザ"}で開いてください`)
     } catch (e) {
@@ -370,14 +126,17 @@ switch (cmd) {
     console.log(`${c.green}✓${c.reset} ${dest} をブラウザで開いてください`)
     break
   }
-  case "check":
+  case "check": {
+    const { check } = await import("./document-commands.js")
     process.exit(check(args.length ? args : [".devview"]))
+  }
   case "serve": {
     const port = Number(flag("--port", "4173") ?? 4173)
     if (!Number.isInteger(port) || port < 0 || port > 65535) {
       console.error(`${c.red}--port には 0〜65535 の数を指定してください。${c.reset}`)
       process.exit(1)
     }
+    const { serve } = await import("./document-commands.js")
     const code = serve(args[0], port)
     if (code) process.exit(code)
     break
@@ -388,9 +147,12 @@ switch (cmd) {
       console.error(help)
       process.exit(1)
     }
+    const { publish } = await import("./document-commands.js")
     process.exit((await publish(args, out)) ? 0 : 1)
   }
   case "image": {
+    const { isFormat, isOrient, formatOf } = await import("./image.js")
+    const { images } = await import("./document-commands.js")
     const out = flag("-o", "out.webp")
     const pick = (name: string) => {
       const i = args.indexOf(name)
@@ -424,6 +186,7 @@ switch (cmd) {
     process.exit(await images(args[0], { target: args[1], out, all, page: pageOpt, section, dark, orient, list, format: format as ImageFormat | undefined }, json))
   }
   case "outline": {
+    const { outlineCmd } = await import("./document-commands.js")
     const json = args.includes("--json")
     process.exit(
       outlineCmd(
@@ -432,8 +195,10 @@ switch (cmd) {
       ),
     )
   }
-  case "icons":
+  case "icons": {
+    const { downloadIcons } = await import("./icons.js")
     process.exit(await downloadIcons((flag("--accept", "azure") ?? "").split(",").filter(Boolean), console.log, (s) => console.warn(`${c.yellow}${s}${c.reset}`)))
+  }
   case "--help":
   case "-h":
   case undefined:
