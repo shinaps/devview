@@ -26,4 +26,4 @@
 
 他のプロジェクトで見つけた問題もここで直し、発見元のプロジェクトと Issue をコミットメッセージに記す。
 
-日常の確認は `bun run verify`。push 前に `bun run verify --full` を通したら確認なしで `origin main` に push してよい。push 後は [CHANGELOG](CHANGELOG.md) の「次の版」に変更を書き、修正は `pnpm release patch`、機能追加は `pnpm release minor` でリリースする。
+日常の確認は `bun run verify`。開発を急ぐ場合もテストを省略せず、push 前に `bun run verify --full` を通す。通ったら確認なしで `origin main` に push してよい。push 後は [CHANGELOG](CHANGELOG.md) の「次の版」に変更を書き、修正は `pnpm release patch`、機能追加は `pnpm release minor` でリリースする。
