@@ -6,6 +6,7 @@
   "packageManager": "pnpm@10.28.0",
   "scripts": {
     "dev": "bun run --cwd packages/viewer dev",
+    "bundle": "bun run build && bun scripts/bundle.ts",
     "build": "bun run --cwd packages/viewer build",
     "check": "bun packages/cli/bin/devview.js check",
     "serve": "bun packages/cli/bin/devview.js serve",

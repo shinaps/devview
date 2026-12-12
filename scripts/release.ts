@@ -109,8 +109,26 @@ try {
   if (!ok("git", ["merge-base", "--is-ancestor", commit, "origin/main"])) run("git", ["push", "-q", "origin", "main"])
   if (!hasTag()) run("git", ["tag", "-a", tag, "-m", `devview ${next}`, commit])
   if (!remoteTag()) run("git", ["push", "-q", "origin", tag])
-  if (!ok("gh", ["release", "view", tag]))
-    run("gh", ["release", "create", tag, "--title", `devview ${next}`, "--notes", `${notes}\n\nインストール・更新の手順は README の「エージェント向け: インストール手順」。`])
+  // 初回は配布物を添えて公開し、再開時も別の版のビルドを既存タグに載せない。
+  const released = ok("gh", ["release", "view", tag])
+  const asset = "dist/devview.tar.gz"
+  if (!released || !out("gh", ["release", "view", tag, "--json", "assets", "--jq", ".assets[].name"]).split("\n").includes("devview.tar.gz")) {
+    if (out("git", ["rev-parse", "HEAD"]) !== commit) die("配布ファイルは対象コミットで作成してください")
+    run("bun", ["run", "bundle"])
+    if (released) run("gh", ["release", "upload", tag, asset])
+    else
+      run("gh", [
+        "release",
+        "create",
+        tag,
+        asset,
+        "--verify-tag",
+        "--title",
+        `devview ${next}`,
+        "--notes",
+        `${notes}\n\nインストール・更新の手順は README の「エージェント向け: インストール手順」。`,
+      ])
+  }
 
   // このMacの CLI とスキルを新しい版にし、実際に呼ばれる devview の版を確かめる
   run("bash", ["scripts/install.sh"])
