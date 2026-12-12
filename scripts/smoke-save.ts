@@ -2,7 +2,7 @@
 // 保存した HTML は devview publish と同じ1枚で開ける HTML(全ページ・データ・アイコン・画像入り)で、保存した人の画面の状態は入らない。
 // 渡した先で開けない手元のファイルへのリンクは check の誤りにし、書き出した HTML には手元のパスが残らない
 import { spawn } from "node:child_process"
-import { copyFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { createServer, request as httpRequest } from "node:http"
 import { homedir } from "node:os"
 import { join } from "node:path"
@@ -68,10 +68,11 @@ const specText = (html) => html.match(/<script type="application\/json" id="spec
 
 export async function checkHtmlSave({ browser, base, dir, root, failures, until, cliAny }) {
   const fail = (m) => failures.push(`[HTML で保存] ${m}`)
-  // 書き出した HTML(examples・fixtures を全部入れた smoke.html ほか)に、この機械のホーム・作業フォルダのパスがどこにもない
-  for (const f of readdirSync(dir).filter((f) => f.endsWith(".html"))) {
-    const text = readFileSync(join(dir, f), "utf8")
-    for (const p of [homedir(), root]) if (text.includes(p) || text.includes(JSON.stringify(p).slice(1, -1))) fail(`${f} に手元のパス ${p} が入っている`)
+  // 各 publish の漏えい検査とは別に、配布する2形式の実物を検査する。
+  // 作業中の一時ファイルを列挙すると、検査順で対象が変わり、同じビューアを何十回も文字列に展開する。
+  for (const file of [join(dir, "smoke.html"), join(root, "dist/site/index.html")]) {
+    const bytes = readFileSync(file)
+    for (const p of [homedir(), root]) if (bytes.includes(p) || bytes.includes(JSON.stringify(p).slice(1, -1))) fail(`${file} に手元のパス ${p} が入っている`)
   }
   // 手元のパスを書いた文書は publish が書き出さない
   const leakDir = join(dir, "leakcase")

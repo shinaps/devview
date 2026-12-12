@@ -2247,14 +2247,18 @@ for (const [name, sandbox] of Object.entries(frames))
     )
 
 // file:// ではサンドボックスの枠でハッシュの書き換えまで止められるので、アーティファクトと同じく http で配る
-const server = createServer((req, res) => {
-  const f = join(dir, decodeURIComponent(new URL(req.url, "http://x").pathname))
-  // favicon など、置いていないものは空で返す(404 をコンソールのエラーとして数えない)
-  if (!f.startsWith(dir) || !existsSync(f)) return res.writeHead(204).end()
-  res.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(readFileSync(f))
-}).listen(0, "127.0.0.1")
-await new Promise((r) => server.once("listening", r))
-const base = `http://127.0.0.1:${(server.address() as import("node:net").AddressInfo).port}/`
+// 1ページ数 MB の HTML を要求のたびに JS に読み込まず、ファイルから直接送る。
+const server = Bun.serve({
+  hostname: "127.0.0.1",
+  port: 0,
+  async fetch(req) {
+    const name = decodeURIComponent(new URL(req.url).pathname.slice(1))
+    const file = Bun.file(join(dir, name))
+    if (!name.endsWith(".html") || basename(name) !== name || !(await file.exists())) return new Response(null, { status: 204 })
+    return new Response(file)
+  },
+})
+const base = server.url.href
 
 // CLI は全材料を一度に書き出す。単独の文書は共有リンクと同じ ?doc= で開く。
 const fixtureUrl = (file: string) => base + "smoke.html?doc=" + encodeURIComponent(docId(join(root, "scripts/fixtures", file.replace(/\.html$/, ".json"))))
@@ -9204,7 +9208,7 @@ function checkCoverage() {
 }
 
 await browser.close()
-server.close()
+await server.stop(true)
 
 if (failures.length) {
   console.error(`✗ スモークテストで ${failures.length} 件の失敗`)
