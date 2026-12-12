@@ -22,9 +22,13 @@ async function run(name: string, ...args: string[]) {
   return passed
 }
 
-// ビルドと型検査を先に始め、ブラウザを起動する前に静的検査のメモリを解放する。
-const tasks = [["build"], ["typecheck"], ["lint"], ["format:check"], ["skill", "--check"], ["check", "examples"], ["unit"]]
-const [built, ...checks] = await Promise.all(tasks.map(([name, ...args]) => schedule(() => run(name, ...args))))
+// ビルドだけで 500 MiB を超えるため、負荷が高いときは静的検査と重ねない。
+// 時間のかかる単体テストを先に始め、ブラウザはほかの検査が終わってから開く。
+const build = () => run("build")
+const tasks = [["unit"], ["typecheck"], ["lint"], ["format:check"], ["skill", "--check"], ["check", "examples"]]
+const parallelBuild = jobs > 2 ? schedule(build) : undefined
+const staticChecks = Promise.all(tasks.map(([name, ...args]) => schedule(() => run(name, ...args))))
+const [built, checks] = await Promise.all([parallelBuild ?? staticChecks.then(build), staticChecks])
 if (built) checks.push(await run(mode ? "smoke" : "daily"))
 if (!built || !checks.every(Boolean)) {
   console.error(`✗ verify ${elapsed(start)}s`)
