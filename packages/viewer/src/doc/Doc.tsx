@@ -203,7 +203,7 @@ export function Doc() {
                       {QUESTIONS_HEAD}
                     </Heading>
                   )}
-                  <Block block={b} headIds={idsOf(i)} wide />
+                  <Block block={b} headIds={idsOf(i)} />
                 </Fragment>
               ))}
             </DocPlanCtx>
@@ -292,9 +292,9 @@ const TOC_DOC_MIN = 1100
  */
 const FOLD_SLACK = 4
 /**
- * 差分・コード(Wide)を本文の列の外へ広げる最小の幅(rem。左右の合計)。空きがこれより狭い画面では列の幅のまま出す。
- * 差分は左右で半分ずつしか広がらず、これより狭いと片側に増える字が長い識別子1つ(16字ほど)にも届かないので、
- * 部品の端が文の端からずれる分だけ読みにくくなる
+ * 差分・コード(Wide)を本文の列の外へ広げるのに要る、列を中央に置いたときの片側の余白(rem)。余白がこれより狭い画面(既定の列で幅 1390px ほどまで)では列の幅のまま出す。
+ * 目次のある文書は左にだけ広げ、差分はその分を左右で半分ずつ分けるので、これより狭いと差分の片側に増える字が長い識別子1つ(16字ほど)にも届かず、
+ * 部品の端が文の端からずれる分だけ読みにくくなる。目次の幅や有無ではなく画面の余白で決める(文書によって、同じ画面で広がったり広がらなかったりしないように)
  */
 const WIDE_MIN = 15
 
@@ -451,12 +451,12 @@ function Column({ children, folded, onFolded, heads }: { children: ReactNode; fo
     return { c, width, left: side >= TOC_GAP * REM + width ? side : Math.max(0, area.full - c - TOC_GAP * REM - width) }
   })()
   // 差分・コード(Wide)が列の外で使える空き(px)。目次があれば右は目次の手前までで空きがないので左だけ、目次がなければ左右の余白。
-  // 空きが WIDE_MIN に満たなければ広げない
+  // 列を中央に置いたときの片側の余白が WIDE_MIN に満たなければ広げない
   const room = (() => {
     if (!area) return null
-    const side = Math.max(0, (area.full - (col ?? COL_DEFAULT) * REM) / 2)
-    const [l, r] = toc ? [toc.left, 0] : [side, side]
-    return l + r >= WIDE_MIN * REM ? { l, r } : null
+    const side = Math.max(0, (area.full - (toc?.c ?? (col ?? COL_DEFAULT) * REM)) / 2)
+    if (side < WIDE_MIN * REM) return null
+    return toc ? { l: toc.left, r: 0 } : { l: side, r: side }
   })()
   const wide = room && { "--wide-l": `${room.l}px`, "--wide-r": `${room.r}px`, "--wide-justify": room.r ? "center" : "flex-end" }
   return (
@@ -564,12 +564,14 @@ function InlineFigure({ text, ids }: { text: string; ids: string[] }) {
 
 /**
  * 列の外の空き(Column の --wide-l・--wide-r)へ広げる差分・コード。広げるのは行が入る幅(中身の max-content)までで、行の短いものは列の幅のまま。
- * 目次があれば右の端は列に揃えたまま左へ、なければ左右へ同じだけ広げる。on は列にじかに置くブロック(比べる表・レビューへの対応の中は、その枠の幅に収める)。
+ * 目次があれば右の端は列に揃えたまま左へ、なければ左右へ同じだけ広げる。比べる表・レビューへの対応の中では、その枠が空きを 0 にして枠の幅に収める(NO_WIDE)。
  * 空きの値は列にだけあるので、画像の写し台(列の外に描く)では列の幅のまま。中身は列の幅の取っ手(列の縁の外)より上に重ね、取っ手は広げた中身のない行でだけ掴める
  *(重ねないと、コードの上に取っ手の帯がかぶり、そこで字を選べない)。外の箱は空きいっぱいに広がるので、指を通す(行の短い差分の横で取っ手を掴めるように)
  */
-function Wide({ on, children }: { on?: boolean; children: ReactNode }) {
-  if (!on) return children
+/** 中の差分・コードを列の外へ広げない枠(比べる表の片側・レビューへの対応の行は、枠の外へはみ出すと隣の側や枠の外に重なる) */
+const NO_WIDE = "[--wide-l:0px] [--wide-r:0px]"
+
+function Wide({ children }: { children: ReactNode }) {
   return (
     // 紙は画面の空きと関係がないので、列の幅で刷る
     <div data-wide className="-mr-(--wide-r,0px) -ml-(--wide-l,0px) pointer-events-none flex [justify-content:var(--wide-justify,center)] print:mx-0">
@@ -582,7 +584,7 @@ function Wide({ on, children }: { on?: boolean; children: ReactNode }) {
  * 文書のブロック。headIds がないのは、比較の左右・レビューへの対応の中に入れ子で描くブロック。
  * 入れ子の文の見出しは目次の項目ではない(outline は文書の一番上の段の見出しだけを数える)ので、目次の送り先の印を付けない
  */
-function Block({ block: b, headIds, wide }: { block: DocBlock; headIds?: string[]; wide?: boolean }) {
+function Block({ block: b, headIds }: { block: DocBlock; headIds?: string[] }) {
   const { planOf, assumptions } = useContext(DocPlanCtx)
   const nested = (x: DocBlock) => <Block block={x} />
   switch (b.type) {
@@ -617,7 +619,7 @@ function Block({ block: b, headIds, wide }: { block: DocBlock; headIds?: string[
     case "diff":
       return (
         <Part name="diff" label="差分" className="leading-normal">
-          <Wide on={wide}>
+          <Wide>
             <CodeBlock code={b.code} />
           </Wide>
         </Part>
@@ -627,7 +629,7 @@ function Block({ block: b, headIds, wide }: { block: DocBlock; headIds?: string[
       if (b.lang === "quadrant") return <Markdown text={`> [!NOTE]\n> ${QUADRANT_GONE}`} />
       return (
         <Part name="code" label="コードブロック">
-          <Wide on={wide}>
+          <Wide>
             <CodeFence lang={b.lang} text={b.text} />
           </Wide>
         </Part>
@@ -672,7 +674,7 @@ function Block({ block: b, headIds, wide }: { block: DocBlock; headIds?: string[
       )
     case "compare":
       return (
-        <Part name="compare" label="前後の比較" className="@container/compare">
+        <Part name="compare" label="前後の比較" className={cn("@container/compare", NO_WIDE)}>
           <Compare heads={b.heads} parts={b.parts} block={nested} />
         </Part>
       )
@@ -682,7 +684,7 @@ function Block({ block: b, headIds, wide }: { block: DocBlock; headIds?: string[
       return <SelectBlock block={b} />
     case "replies":
       return (
-        <Part name="replies" label="レビューへの対応" className="leading-normal">
+        <Part name="replies" label="レビューへの対応" className={cn("leading-normal", NO_WIDE)}>
           <Replies items={b.items} block={nested} />
         </Part>
       )
@@ -766,7 +768,7 @@ function SelectBlock({ block: b }: { block: Extract<DocBlock, { type: "select" }
       </div>
       <div key={k} className="[&>:first-child]:mt-2 [&>:last-child]:mb-0">
         {item.parts.map((x, i) => (
-          <Block key={i} block={x} wide />
+          <Block key={i} block={x} />
         ))}
       </div>
     </div>

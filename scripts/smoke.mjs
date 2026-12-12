@@ -8723,6 +8723,10 @@ const checkWideCode = async () => {
   writeFileSync(join(doc, "widecode.md"), md)
   writeFileSync(join(doc, "widecode.json"), JSON.stringify({ feature: { id: "widecode", title: "広い差分" } }))
   await cli("publish", join(doc, "widecode.md"), "-o", join(dir, "widecode.html"))
+  // 見出しのない(目次のない)文書: 左右へ同じだけ広げる
+  writeFileSync(join(doc, "widecodeplain.md"), md.replace(/^## .*\n\n/gm, ""))
+  writeFileSync(join(doc, "widecodeplain.json"), JSON.stringify({ feature: { id: "widecodeplain", title: "目次のない広い差分" } }))
+  await cli("publish", join(doc, "widecodeplain.md"), "-o", join(dir, "widecodeplain.html"))
   const ctx = await browser.newContext({ viewport: { width: 1920, height: 1000 }, reducedMotion: "reduce" })
   const page = await ctx.newPage()
   const look = () =>
@@ -8736,6 +8740,8 @@ const checkWideCode = async () => {
       const blocks = [...document.querySelectorAll("main article > [data-block]")].filter((b) => b.dataset.block === "diff" || b.dataset.block === "code" || b.dataset.block === "compare")
       const frame = (b) => box(b.querySelector(":scope > [data-wide] > *") ?? b.firstElementChild)
       const [long, sh, short, cmp] = blocks.map(frame)
+      // 比べる表の中のコード(片側の枠の外へはみ出さないか)
+      const inner = box(blocks[3].querySelector("pre"))
       // 印の字の右端が、その字を横に送る枠の右端の内側にあるか(切れずに見えるか)
       const seen = (mark) => {
         const w = document.createTreeWalker(document.querySelector("main article"), NodeFilter.SHOW_TEXT)
@@ -8757,7 +8763,7 @@ const checkWideCode = async () => {
       blocks[2].scrollIntoView({ block: "center" })
       const sb = box(blocks[2])
       const handle = !!document.elementFromPoint(h.left + h.width / 2, sb.top + sb.height / 2)?.closest("[data-col-handle]")
-      return { art, col, areaL, long, sh, short, cmp, left: seen("LEFTEND"), right: seen("RIGHTEND"), code: seen("CODEEND"), halves: [box(l.parentElement).width, box(r.parentElement).width], handle }
+      return { art, col, areaL, long, sh, short, cmp, inner, left: seen("LEFTEND"), right: seen("RIGHTEND"), code: seen("CODEEND"), halves: [box(l.parentElement).width, box(r.parentElement).width], handle }
     })
   await page.goto(base + "widecode.html")
   await page.locator("main article [data-diff-hunk]").first().waitFor({ timeout: 10000 })
@@ -8770,7 +8776,7 @@ const checkWideCode = async () => {
   if (!w.left || !w.right) fail(`1920 で、広げた差分の行末が切れる(左 ${w.left}・右 ${w.right})`)
   if (!(w.sh.width > w.art.width + 100) || !w.code) fail(`1920 で、行の長いコードが列より広がらないか、行末が切れる(${px(w.sh.width)}px)`)
   if (Math.abs(w.short.width - w.art.width) > 1 || Math.abs(w.short.left - w.art.left) > 1) fail(`1920 で、行の短い差分が列の幅でない(${px(w.short.width)}px・列 ${px(w.art.width)}px)`)
-  if (Math.abs(w.cmp.width - w.art.width) > 1) fail(`1920 で、比べる表が列の幅でない(${px(w.cmp.width)}px)`)
+  if (Math.abs(w.cmp.width - w.art.width) > 1 || w.inner.left < w.cmp.left - 1 || w.inner.right > w.cmp.right + 1) fail(`1920 で、比べる表か、その中のコードが列の幅に収まらない(表 ${px(w.cmp.width)}px・コード ${px(w.inner.left)}〜${px(w.inner.right)})`)
   if (!w.handle) fail("1920 で、行の短い差分の横で列の幅の取っ手を掴めない")
   // 紙は画面の空きと関係がないので、列の幅で刷る
   await page.emulateMedia({ media: "print" })
@@ -8783,6 +8789,16 @@ const checkWideCode = async () => {
   const n = await look()
   for (const [k, b] of Object.entries({ 差分: n.long, コード: n.sh }))
     if (Math.abs(b.width - n.art.width) > 1 || Math.abs(b.left - n.art.left) > 1) fail(`1280 で、${k}が列の幅でない(${px(b.width)}px・列 ${px(n.art.width)}px)`)
+  await page.goto(base + "widecodeplain.html")
+  await page.locator("main article [data-diff-hunk]").first().waitFor({ timeout: 10000 })
+  await settled(page, 300)
+  const pn = await look()
+  if (Math.abs(pn.long.width - pn.art.width) > 1) fail(`目次のない文書の 1280 で、差分が列の幅でない(${px(pn.long.width)}px・列 ${px(pn.art.width)}px)`)
+  await page.setViewportSize({ width: 1920, height: 1000 })
+  await settled(page, 300)
+  const pw = await look()
+  if (!(pw.long.width > pw.art.width + 100) || Math.abs(pw.long.left + pw.long.right - pw.col.left - pw.col.right) > 2 || pw.long.left < pw.areaL - 1)
+    fail(`目次のない文書の 1920 で、行の長い差分が左右へ同じだけ広がらない(左 ${px(pw.long.left)}・右 ${px(pw.long.right)}・列 ${px(pw.col.left)}〜${px(pw.col.right)})`)
   await ctx.close()
 }
 
