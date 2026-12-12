@@ -218,7 +218,7 @@ export async function checkTableCards({ failures }, page) {
     const removed = q("[data-index][data-change=removed]")
     return {
       bucket: q("[data-ref='uploads']").map((c) => c.firstElementChild.querySelector("[data-store]")?.textContent ?? ""),
-      links: q("[data-key^='→'] button, button[data-key-link]").map((b) => ({ line: [b, ...b.querySelectorAll("*")].some((x) => getComputedStyle(x).textDecorationLine.includes("underline")), border: parseFloat(getComputedStyle(b).borderTopWidth) })),
+      links: q("[data-key^='→'] button, button[data-key-link]").map((b) => ({ line: [b, ...b.querySelectorAll("*")].some((x) => getComputedStyle(x).textDecorationLine.includes("underline")), border: parseFloat(getComputedStyle(b).borderTopWidth), text: b.textContent.trim(), lines: Math.round(b.getBoundingClientRect().height / parseFloat(getComputedStyle(b).lineHeight)) })),
       layoutTags: q("[data-layout-key] [data-slot=badge]").length,
       layouts: q("[data-layout-key]").length,
       removed: removed.map((x) => ({ tag: getComputedStyle(x.querySelector("[data-slot=badge] span, [data-slot=badge]")).textDecorationLine, name: x.querySelector("[data-index-name]") ? getComputedStyle(x.querySelector("[data-index-name]")).textDecorationLine : "none", cols: getComputedStyle(x.querySelector("[data-index-cols]")).textDecorationLine })),
@@ -227,6 +227,8 @@ export async function checkTableCards({ failures }, page) {
   if (!r.bucket.length || r.bucket.some((t) => !t)) fail(`バケットのカードの見出しに置き場所の名前が出ない(${r.bucket.join(" / ")})`)
   if (!r.links.length) fail("押すと移る外部キーの札がない(確かめられない)")
   for (const l of r.links) if (l.line || !l.border) fail(`押すと移る外部キーの札が、点線の下線か枠なしで出る(下線 ${l.line}・枠 ${l.border}px)`)
+  // 外部キーは「FK 参照先」の1行で読む(「→」だけでは何を指す矢印か分からず、札の列の幅で矢印と参照先が2行に割れていた)
+  for (const l of r.links) if (!l.text.startsWith("FK ") || l.lines > 1) fail(`外部キーの札が「FK 参照先」の1行で出ない(${l.text}・${l.lines}行)`)
   if (!r.layouts) fail("分割・クラスタの要約がない(確かめられない)")
   if (r.layoutTags) fail(`分割・クラスタの要約の見出しが、列のキーと同じ札の形で出る(${r.layoutTags} 個)`)
   if (!r.removed.length) fail("消した索引がない(確かめられない)")

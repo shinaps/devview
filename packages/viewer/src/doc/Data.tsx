@@ -21,7 +21,11 @@ const KEY_HINT: Record<string, string> = { PK: "主キー", FK: "外部キー", 
  * (大文字の英字の札が並ぶと読み分けにくく、PART・CLUSTER は略号として通じない)。札はすべて同じ灰色(色に意味を持たせない)
  */
 const KEY_LABEL: Record<string, string> = { PART: "パーティション", CLUSTER: "クラスタ" }
-const keyLabel = (k: string) => KEY_LABEL[k] ?? k
+/**
+ * 参照(外部キー)は「FK 参照先」と、ほかの札と同じ略号を頭に置いて1行で出す
+ *(「→」だけでは何の矢印か読み取れず、札の列の幅で矢印と参照先が2行に割れていた)
+ */
+const keyLabel = (k: string) => (k.startsWith("→") ? `FK ${k.slice(1).trim()}` : (KEY_LABEL[k] ?? k))
 /** 変更の列で足した・外した札の印。ほかの所と同じ新規・削除のピルで出す */
 const MARK_CHANGE = { added: "new", removed: "removed" } as const
 type KeyItem = { k: string; mark?: keyof typeof MARK_CHANGE }
@@ -184,9 +188,18 @@ function KeyTag({ k, table, names, pk, struck }: { k: string; table: string; nam
     // (点線の下線は「指を置くと説明が出る」だけの物の印。押せる物と説明だけの物を同じ印にしない)
     <Hint
       hint={`${hint}(押すと ${target} へ移る)`}
-      render={<button type="button" data-key-link onClick={jump} className="inline-flex cursor-pointer items-center rounded-md border border-line bg-panel px-1.5 text-xs leading-5 text-foreground hover:bg-hover" />}
+      render={<button type="button" data-key-link onClick={jump} className="inline-flex cursor-pointer items-center rounded-md border border-line bg-panel px-1.5 text-fine leading-5 whitespace-nowrap text-foreground hover:bg-hover" />}
     >
-      <span className={tone}>{k}</span>
+      {/* 札の略号は灰色、押すと移る先の名前は本文の色(押して行く先がどれかを読ませる) */}
+      <span className={tone}>
+        {ref ? (
+          <>
+            <span className="text-muted-foreground">FK</span> {ref}
+          </>
+        ) : (
+          k
+        )}
+      </span>
     </Hint>
   )
 }
