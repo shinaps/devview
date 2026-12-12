@@ -6,7 +6,7 @@ description: devview の文書(.devview/<id>.md)を、書いた本人と別の�
 # devview-review
 
 <!-- CLI -->
-起動手順で CLI を指定された場合はその指示に従う。それ以外では、手元の `devview --version` が `0.61.1` のときだけその CLI を使う。未導入または別の版なら、以下と手引きの `devview` を `bunx -p https://github.com/shinaps/devview/releases/download/v0.61.1/devview.tgz devview` に置き換える。
+起動手順で CLI を指定された場合はその指示に従う。それ以外では、手元の `devview --version` が `0.61.2` のときだけその CLI を使う。未導入または別の版なら、以下と手引きの `devview` を `bunx -p https://github.com/shinaps/devview/releases/download/v0.61.2/devview.tgz devview` に置き換える。
 <!-- /CLI -->
 
 devview の文書をレビューして、直す所を返す。書いた側は書いた時の思い込みのまま読み直すので、結論と数の食い違いや、選んだ部品の誤りに気づけない。レビューする側は書いた側の会話を持たず、文書だけを初めて読む読み手として見る。
