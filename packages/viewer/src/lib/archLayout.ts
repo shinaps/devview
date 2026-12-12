@@ -265,6 +265,190 @@ export function spreadParallel(paths: Pt[][], boxes: Rect[], zones: Rect[]): voi
   }
 }
 
+/** 線の折れの数(向きの変わる点の数) */
+export const bendCount = (pts: Pt[]) => {
+  let n = 0
+  for (let k = 1; k + 1 < pts.length; k++) {
+    const [a, b, c] = [pts[k - 1], pts[k], pts[k + 1]]
+    if (Math.abs((b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x)) > 1) n++
+  }
+  return n
+}
+/** 線の端を箱の角から離す幅(角の丸みと矢じりにかからない所。spreadParallel と同じ) */
+const CORNER = 12
+/** 線の端の、箱の辺から真っすぐ出る・入る部分の長さの下限(矢じりの分) */
+const STUB = 16
+/** 線の端でない箱から、線を離す幅。これより近く通ると箱の枠に沿う線に見える(ArchCanvas の hugs の HUG_GAP と同じ) */
+const BOX_CLEAR = 16
+/** 試す位置の刻み(8px) */
+const STEP = 8
+/** 直線を隣の平行な線から離したい間(1行のラベルの高さと、ラベルと線の間) */
+const ROOM = 2 * PARALLEL_GAP
+
+/**
+ * 無駄に折れ曲がった線を、折れの少ない線に引き直す。ELK は箱の辺の上に線の端を散らして置き、箱どうしの高さ(縦に流す図では横の位置)が
+ * 重なって真っすぐ引ける所でも、段の間で1度横へずれる線(折れ2つ)にすることが多い。辺の真ん中から真ん中へ線を引くので、背の違う箱の間でも同じ。
+ * 折れの少ない形から試す: 向かい合う辺の重なる範囲を通る1本の直線(折れ0)。折れが3つ以上なら、続けて1回だけ曲がる線(折れ1) → 間で1度ずれる線(折れ2)。
+ * 次のどれかに当たる形は使わない(元の線のまま): 端でない箱に BOX_CLEAR より近づく・端の箱の中を通る・ゾーンの枠に沿う・
+ * ほかの線との交わりが増える・ほかの線と平行に PARALLEL_GAP より近く並ぶ所が増える・線の端がほかの線の端に PARALLEL_GAP より近い。
+ * skip は引き直さない線(引き直すとほかの線のラベルの下をくぐったか、ELK が場所を取ったラベルを置き直せなかった線)。戻り値は引き直した線
+ */
+export function fewerBends(paths: Pt[][], boxes: Rect[], zones: Rect[], skip: (i: number) => boolean = () => false): number[] {
+  const changed = new Set<number>()
+  const walls = zoneEdges(zones)
+  const on = (p: Pt, b: Rect) => p.x >= b.x - 1 && p.x <= b.x + b.w + 1 && p.y >= b.y - 1 && p.y <= b.y + b.h + 1
+  const inner = (b: Rect): Rect => ({ x: b.x + 1, y: b.y + 1, w: b.w - 2, h: b.h - 2 })
+  const crossOf = (i: number, pts: Pt[]) => {
+    let n = 0
+    for (let k = 0; k + 1 < pts.length; k++) {
+      const s = span(pts, k)
+      paths.forEach((q, j) => {
+        if (j === i) return
+        for (let m = 0; m + 1 < q.length; m++) {
+          const t = span(q, m)
+          if (t.v !== s.v && t.at > s.lo + 0.5 && t.at < s.hi - 0.5 && s.at > t.lo + 0.5 && s.at < t.hi - 0.5) n++
+        }
+      })
+    }
+    return n
+  }
+  // 折れを3つ以上重ねた線どうしは、並んで回り込んでいるので片方だけでは引き直せない(引き直した線が、もう片方の回り込む区間に近く並ぶ)。
+  // まだ引き直していない、折れ3つ以上の線とは近く並んでもよいことにし、そちらも引き直す(引き直せず残った所は、後の spreadParallel が離す)
+  const crowdOf = (i: number, pts: Pt[]) => {
+    let n = 0
+    for (let k = 0; k + 1 < pts.length; k++) {
+      const s = span(pts, k)
+      paths.forEach((q, j) => {
+        if (j === i || (bendCount(q) >= 3 && bendCount(paths[i]) >= 3)) return
+        for (let m = 0; m + 1 < q.length; m++) {
+          const t = span(q, m)
+          if (t.v === s.v && Math.abs(t.at - s.at) < PARALLEL_GAP - 0.5 && Math.min(s.hi, t.hi) - Math.max(s.lo, t.lo) > RUN) n++
+        }
+      })
+    }
+    return n
+  }
+  const all = [...boxes, ...zones]
+  const x0 = Math.min(...all.map((r) => r.x)), x1 = Math.max(...all.map((r) => r.x + r.w))
+  const y0 = Math.min(...all.map((r) => r.y)), y1 = Math.max(...all.map((r) => r.y + r.h))
+  const ok = (i: number, a: Rect, b: Rect, prev: Pt[], next: Pt[]) => {
+    const last = next.length - 1
+    if (next.some((p) => p.x < x0 || p.x > x1 || p.y < y0 || p.y > y1)) return false
+    // 端の区間は矢じりの分だけ真っすぐ
+    const len = (k: number) => Math.abs(next[k + 1].x - next[k].x) + Math.abs(next[k + 1].y - next[k].y)
+    if (len(0) < STUB || len(last - 1) < STUB) return false
+    const segs = segRects(next)
+    for (const [k, r] of segs.entries()) {
+      if (boxes.some((x) => x !== a && x !== b && overlap(r, x, BOX_CLEAR))) return false
+      if (overlap(r, inner(a)) || overlap(r, inner(b))) return false
+      if (walls.some((w) => (vertical(next, k) ? w.w : w.h) <= 1 && overlap(r, w, 4))) return false
+    }
+    // 線の端は、ほかの線の端に近づけない(同じ辺に矢じりが2つ並んで、どちらの線の端か分からなくなる)
+    const same = (p: Pt, q: Pt) => Math.abs(p.x - q.x) < 0.5 && Math.abs(p.y - q.y) < 0.5
+    for (const [e, was, start] of [[next[0], prev[0], true], [next[last], prev[prev.length - 1], false]] as const) {
+      if (same(e, was)) continue
+      // 同じ点から出る線どうし(1本の幹にまとめた線)は重なってよい
+      const near = (p: Pt, other: boolean) => !(start && other && same(p, e)) && Math.hypot(p.x - e.x, p.y - e.y) < PARALLEL_GAP - 0.5
+      if (paths.some((q, j) => j !== i && q.length > 1 && (near(q[0], true) || near(q[q.length - 1], false)))) return false
+    }
+    return crossOf(i, next) <= crossOf(i, prev) && crowdOf(i, next) <= crowdOf(i, prev)
+  }
+  // 直線 pts と、ほかの線の平行に並ぶ区間との間(ROOM まで)
+  const roomOf = (i: number, pts: Pt[]) => {
+    const s = span(pts, 0)
+    let room = ROOM
+    paths.forEach((q, j) => {
+      if (j === i) return
+      for (let m = 0; m + 1 < q.length; m++) {
+        const t = span(q, m)
+        if (t.v === s.v && Math.min(s.hi, t.hi) - Math.max(s.lo, t.lo) > RUN) room = Math.min(room, Math.abs(t.at - s.at))
+      }
+    })
+    return room
+  }
+  // lo..hi の範囲で試す位置。先に want(元の線の端の位置など)、次に真ん中、そのあと真ん中から近い順に STEP ずつ
+  const tries = (lo: number, hi: number, want: number[]) => {
+    if (lo > hi) return []
+    const mid = (lo + hi) / 2
+    // 元の線の端の位置は、ELK が角の近くに置いていても(角から 8px まで)そのまま使える
+    const out = [...want.filter((v) => v >= lo - CORNER / 3 && v <= hi + CORNER / 3), mid]
+    for (let d = STEP; d <= (hi - lo) / 2; d += STEP) out.push(mid - d, mid + d)
+    return out
+  }
+  // 箱 r の、軸 v(true: 縦の位置 y)の範囲のうち、線の端を置ける所
+  const range = (r: Rect, y: boolean): [number, number] => (y ? [r.y + CORNER, r.y + r.h - CORNER] : [r.x + CORNER, r.x + r.w - CORNER])
+  const candidates = function* (a: Rect, b: Rect, s: Pt, e: Pt, bends: number): Generator<Pt[]> {
+    // 折れ0: 向かい合う辺の重なる範囲を通る直線。横に並ぶ箱(左右の辺)と縦に並ぶ箱(上下の辺)
+    for (const y of [true, false]) {
+      const [ax, aw, bx, bw] = y ? [a.x, a.w, b.x, b.w] : [a.y, a.h, b.y, b.h]
+      const right = ax + aw + STUB <= bx, left = bx + bw + STUB <= ax
+      if (!right && !left) continue
+      const [alo, ahi] = range(a, y), [blo, bhi] = range(b, y)
+      const from = right ? ax + aw : ax, to = right ? bx : bx + bw
+      for (const v of tries(Math.max(alo, blo), Math.min(ahi, bhi), y ? [s.y, e.y] : [s.x, e.x])) yield y ? [{ x: from, y: v }, { x: to, y: v }] : [{ x: v, y: from }, { x: v, y: to }]
+    }
+    // 間で1度ずれる線(折れ2)は、直線にできなければそのまま。流れの向き(縦に流す図なら下の辺から出て上の辺へ入る)を保っていて、
+    // 1回だけ曲がる線に替えると、行き先の箱の横の辺へ入る線になり、流れの向きが読みにくくなる。空いていた角を線が取り、再生の吹き出しの置き場もなくなる
+    if (bends <= 2) return
+    // 折れ1: 箱 a の辺から出て、箱 b の、向きの変わった辺へ入る線
+    for (const y of [true, false]) {
+      // y: a の左右の辺から横に出て、b の上下の辺へ縦に入る
+      const [alo, ahi] = range(a, y), [blo, bhi] = range(b, !y)
+      const along = (p: Pt) => (y ? p.y : p.x), across = (p: Pt) => (y ? p.x : p.y)
+      const ac = y ? a.y + a.h / 2 : a.x + a.w / 2, bc = y ? b.x + b.w / 2 : b.y + b.h / 2
+      for (const u of tries(alo, ahi, [along(s), ac]).slice(0, 4))
+        for (const w of tries(blo, bhi, [across(e), bc]).slice(0, 4)) {
+          // 曲がる所 (w, u)(y のとき)。a の辺の外、b の辺の外にあること
+          const [aLo, aHi] = y ? [a.x, a.x + a.w] : [a.y, a.y + a.h]
+          const [bLo, bHi] = y ? [b.y, b.y + b.h] : [b.x, b.x + b.w]
+          const fromSide = w >= aHi + STUB ? aHi : w <= aLo - STUB ? aLo : undefined
+          const toSide = u <= bLo - STUB ? bLo : u >= bHi + STUB ? bHi : undefined
+          if (fromSide === undefined || toSide === undefined) continue
+          yield y ? [{ x: fromSide, y: u }, { x: w, y: u }, { x: w, y: toSide }] : [{ x: u, y: fromSide }, { x: u, y: w }, { x: toSide, y: w }]
+        }
+    }
+    // 折れ2: 向かい合う辺の間で1度ずれる線。端の位置は元の線の端(向かい合う辺にあれば)か辺の真ん中
+    for (const y of [true, false]) {
+      const [ax, aw, bx, bw] = y ? [a.x, a.w, b.x, b.w] : [a.y, a.h, b.y, b.h]
+      const right = ax + aw + 2 * STUB <= bx, left = bx + bw + 2 * STUB <= ax
+      if (!right && !left) continue
+      const from = right ? ax + aw : ax, to = right ? bx : bx + bw
+      const [alo, ahi] = range(a, y), [blo, bhi] = range(b, y)
+      const along = (p: Pt) => (y ? p.y : p.x)
+      const u = tries(alo, ahi, [along(s)])[0], w = tries(blo, bhi, [along(e)])[0]
+      for (const m of tries(Math.min(from, to) + STUB, Math.max(from, to) - STUB, []))
+        yield y ? [{ x: from, y: u }, { x: m, y: u }, { x: m, y: w }, { x: to, y: w }] : [{ x: u, y: from }, { x: u, y: m }, { x: w, y: m }, { x: w, y: to }]
+    }
+  }
+  for (let pass = 0; pass < 2; pass++) {
+    let moved = false
+    const order = paths.map((p, i) => ({ i, n: p.length > 1 ? bendCount(p) : 0 })).filter((x) => x.n > 0 && !skip(x.i)).sort((p, q) => q.n - p.n)
+    for (const { i, n } of order) {
+      const p = paths[i]
+      const a = boxes.find((r) => on(p[0], r)), b = boxes.find((r) => on(p[p.length - 1], r))
+      if (!a || !b || a === b) continue
+      // 直線は、引ける位置のうち隣に平行に並ぶ線からいちばん離れた所にする(ROOM まで)。線のラベルは線をまたいで置くので、
+      // 隣の線にぴったり PARALLEL_GAP で並べると、隣の線のラベルと場所を取り合って置けなくなる
+      let best: { pts: Pt[]; room: number } | undefined
+      for (const next of candidates(a, b, p[0], p[p.length - 1], n)) {
+        const bends = bendCount(next)
+        if (bends >= n || (best && bends > 0)) break
+        if (!ok(i, a, b, p, next)) continue
+        const room = bends ? 0 : roomOf(i, next)
+        if (!best || room > best.room) best = { pts: next, room }
+        if (bends || room >= ROOM) break
+      }
+      if (best) {
+        paths[i] = best.pts
+        changed.add(i)
+        moved = true
+      }
+    }
+    if (!moved) break
+  }
+  return [...changed]
+}
+
 /** 背の高いラベルの縁から、自分の線が通っても縁に沿うとみなす幅(nudgeLabels) */
 const PIERCE_IN = 8
 /** 背の高いラベルの箱 b に、i 番目の線より外の線が接する・くぐるか(segsOf は線ごとの区間の矩形) */

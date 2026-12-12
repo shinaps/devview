@@ -3032,6 +3032,8 @@ const checkInfra = async () => {
 // 構成図の箱と線: 箱の中の文字は語の途中で折れず箱からはみ出さない、線はゾーンの見出しやクラウドの札の上を通らない、⚡ の横に影響の ID が出る。
 // 列の幅で配置の向きが変わるので、広い列と狭い列の両方で見る
 // shared: 同じ材料を同じ画面の大きさ(幅 × 高さ 1000)で開いているページ(eachDoc・checkArchFit)。あればそれを使い、開き直さない
+/** 構成図・手順図の1本の線の折れの上限(checkArch)。並んで回り込む線どうし・ほかの線のラベルの下をくぐる所では引き直さないので、2 までは保証できない。これより折れを重ねない */
+const BENDS_MAX = 6
 const checkArch = async ([file, width], shared) => {
   const tag = `[arch ${file} 幅 ${width}]`
   const ctx = shared ? null : await browser.newContext({ viewport: { width, height: 1000 }, reducedMotion: "reduce" })
@@ -3156,6 +3158,49 @@ const checkArch = async ([file, width], shared) => {
     return [...new Set(out)]
   })
   for (const b of frameBad) failures.push(`${tag} ${b}`)
+  // 線は素直に引く(文書のどの構成図・手順図でも見る。持ち主のコメント「無駄に折れ曲がっている」):
+  // - つながる2つの箱が同じ高さ(横に並ぶ)か同じ横の位置(縦に並ぶ)にあり、間をほかの箱がふさがないなら、線は1本の直線
+  // - 1本の線の折れは BENDS_MAX まで(折れを何度も重ねて回り込む線にしない)
+  const bendBad = await page.locator("main").evaluate((m, max) => {
+    const out = []
+    for (const f of m.querySelectorAll(".react-flow")) {
+      const where = f.closest("[data-ref]")?.getAttribute("data-ref") ?? "構成図"
+      const boxes = [...f.querySelectorAll(".react-flow__node-comp [data-ref]")].map((e) => ({ name: e.getAttribute("aria-label"), r: e.getBoundingClientRect() }))
+      for (const path of f.querySelectorAll("path.react-flow__edge-path")) {
+        // 角を丸めた線(roundedPath)の Q の制御点が曲がり角。始点(M)・曲がり角・終点(最後の L)を画面の座標にする
+        const d = path.getAttribute("d") ?? ""
+        const num = (s) => s.trim().split(/[ ,]+/).map(Number)
+        const raw = [...d.matchAll(/([MQ])([^MLQ]*)/g)].map((x) => num(x[2]))
+        const end = [...d.matchAll(/L([^MLQ]*)/g)].pop()
+        if (end) raw.push(num(end[1]))
+        const mx = path.getScreenCTM()
+        const pts = raw.map(([x, y]) => new DOMPoint(x, y).matrixTransform(mx))
+        let bends = 0
+        for (let k = 1; k + 1 < pts.length; k++) {
+          const [a, b, c] = [pts[k - 1], pts[k], pts[k + 1]]
+          if (Math.abs((b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x)) > 1) bends++
+        }
+        const name = path.closest(".react-flow__edge")?.getAttribute("aria-label") ?? ""
+        if (bends > max) out.push(`${where}: 線「${name}」が ${bends} 回折れる`)
+        if (!bends || pts.length < 2) continue
+        const at = (p) => boxes.find(({ r }) => p.x >= r.left - 2 && p.x <= r.right + 2 && p.y >= r.top - 2 && p.y <= r.bottom + 2)
+        const [a, b] = [at(pts[0]), at(pts[pts.length - 1])]
+        if (!a || !b || a === b) continue
+        for (const y of [true, false]) {
+          const [ca, cb] = y ? [a.r.top + a.r.height / 2, b.r.top + b.r.height / 2] : [a.r.left + a.r.width / 2, b.r.left + b.r.width / 2]
+          if (Math.abs(ca - cb) > 1) continue
+          // 2つの箱の間の帯(向かい合う辺の間で、2つの箱の重なる高さ・幅)
+          const [lo, hi] = y ? [Math.min(a.r.right, b.r.right), Math.max(a.r.left, b.r.left)] : [Math.min(a.r.bottom, b.r.bottom), Math.max(a.r.top, b.r.top)]
+          if (hi <= lo) continue
+          const [s0, s1] = y ? [Math.max(a.r.top, b.r.top), Math.min(a.r.bottom, b.r.bottom)] : [Math.max(a.r.left, b.r.left), Math.min(a.r.right, b.r.right)]
+          const blocked = boxes.some(({ r }) => (y ? r.right > lo && r.left < hi && r.bottom > s0 && r.top < s1 : r.bottom > lo && r.top < hi && r.right > s0 && r.left < s1) && r !== a.r && r !== b.r)
+          if (!blocked) out.push(`${where}: ${y ? "同じ高さ" : "同じ横の位置"}に並ぶ ${a.name} と ${b.name} の線「${name}」が直線でない(${bends} 回折れる)`)
+        }
+      }
+    }
+    return [...new Set(out)]
+  }, BENDS_MAX)
+  for (const b of bendBad) failures.push(`${tag} ${b}`)
   // 構成図の箱の印は、1つの事実を1か所で言う(本文の構成図。手順図は除く):
   // - 障害の図(どれかの箱に障害・劣化がある)では、変更をピルにも縁の色にもしない(劣化の琥珀と変更の琥珀が同じ箱に重なり、琥珀が2つの意味を持っていた)
   // - 「設計どおり」の印は出さない(当たり前の状態がほぼ全部の箱に付き、「設計と違う」を埋もれさせていた)
