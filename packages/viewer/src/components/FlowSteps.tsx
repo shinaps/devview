@@ -1,5 +1,5 @@
 import { attachIds, CHANGE_LABEL, flowScenes, stepMark, zonesOf, type Flow, type Spec } from "@shinaps/devview-schema"
-import { ArrowRight, ChevronLeft, ChevronRight, CornerDownLeft, IterationCw, Pause, Play } from "lucide-react"
+import { ArrowRight, ChevronLeft, ChevronRight, CornerDownLeft, GitFork, IterationCw, Pause, Play, TriangleAlert } from "lucide-react"
 import { useContext, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react"
 import { ExpandCtx, IntentCtx, OverlayCtx, useOverlayHeight } from "@/lib/overlay"
 import { useLayers } from "@/lib/layers"
@@ -313,6 +313,13 @@ export function FlowSteps({ flow }: { flow: Flow }) {
     addEventListener(STEP_EVENT, on)
     return () => removeEventListener(STEP_EVENT, on)
   }, [thumb, open, flow.id])
+  /**
+   * 進みバーの区切りに付ける印。分岐の枝(when)のある場面には枝の印、見落とすと困る手順(must)のある場面には図のラベルと同じ ⚠ の印。
+   * 区切りがどれも同じ見た目だと、失敗の枝や要点の手順を見るのに「次へ」を何度も押すことになるため(印の所を押せばその場面へ飛ぶ)。
+   * 枝の印は枝の頭だけでなく続きの場面にも付ける(枝の終わり(end)は続きの場面にあり、そこへも飛べるように)
+   */
+  const marks = useMemo(() => scenes.map((sc) => ({ branch: sc.some((i) => flow.steps[i].when), must: sc.some((i) => flow.steps[i].must) })), [flow.steps, scenes])
+  const marked = marks.some((m) => m.branch || m.must)
   /** 場面の名前(先頭の手順の番号とラベル)。進みバーの読み上げに使う */
   const sceneName = (i: number) => `${nums[scenes[i][0]]} ${flow.steps[scenes[i][0]].label}`
   const move = (d: number) => goTo(Math.min(last, Math.max(0, (pos ?? (d > 0 ? -1 : last + 1)) + d)))
@@ -401,7 +408,7 @@ export function FlowSteps({ flow }: { flow: Flow }) {
           画面の外へ出て、「次へ」を押し続けられなかったため。図のラベル(z-index を持つ層)より前に出す
         */}
         {!thumb && (
-        <div ref={player} data-player className="sticky bottom-2 z-20 flex items-center gap-1.5 rounded-lg border border-line bg-panel px-2 py-1.5 text-xs">
+        <div ref={player} data-player className={cn("sticky bottom-2 z-20 flex items-center gap-1.5 rounded-lg border border-line bg-panel px-2 py-1.5 text-xs", marked && "pt-3")}>
           <PlayerButton label="前へ" onClick={() => move(-1)}>
             <ChevronLeft aria-hidden="true" />
           </PlayerButton>
@@ -436,19 +443,33 @@ export function FlowSteps({ flow }: { flow: Flow }) {
               goTo(e.key === "Home" ? 0 : last)
             }}
           >
-          <div className="relative flex h-2 overflow-hidden rounded-full bg-line">
-            <div ref={fill} className="pointer-events-none absolute inset-y-0 left-0 bg-primary" />
+          {/*
+            丸めた端で伸びるバーを切る層は、区切りのボタンの外側に置く(印をボタンの中に置き、バーの上へはみ出させるため)。
+            印はバーの上の、操作の帯の余白に置く(バーをボタンの列の真ん中に保つ。印のある流れは帯の上の余白を pt-3 に広げる)。
+            印とバーの間(mb-[5px])は、バーのフォーカスの輪郭線(外へ 2px 離して 2px)に印が重ならない分
+          */}
+          <div className="relative flex h-2 rounded-full">
+            <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-full bg-line">
+              <div ref={fill} data-progress-fill className="absolute inset-y-0 left-0 bg-primary" />
+            </div>
             {durs.map((d, i) => (
               <button
                 key={i}
                 type="button"
                 tabIndex={-1}
-                aria-label={sceneName(i)}
+                aria-label={`${sceneName(i)}${marks[i].branch ? " 分岐" : ""}${marks[i].must ? " 要点" : ""}`}
                 aria-current={pos === i ? "step" : undefined}
-                className="relative h-full cursor-pointer border-panel hover:bg-ink/10 not-first:border-l-2"
+                className="relative h-full cursor-pointer border-panel first:rounded-l-full last:rounded-r-full hover:bg-ink/10 not-first:border-l-2"
                 style={{ flexGrow: d }}
                 onClick={() => goTo(i)}
-              />
+              >
+                {(marks[i].branch || marks[i].must) && (
+                  <span className="absolute bottom-full left-1/2 mb-[5px] flex -translate-x-1/2 gap-px [&_svg]:size-3">
+                    {marks[i].branch && <GitFork data-mark="branch" aria-hidden="true" className="text-ink" />}
+                    {marks[i].must && <TriangleAlert data-mark="must" aria-hidden="true" className="text-mod" />}
+                  </span>
+                )}
+              </button>
             ))}
           </div>
           </div>

@@ -87,12 +87,13 @@ export function useFocusFollow(frame: RefObject<HTMLElement | null>, on: boolean
  * 枠の内側の一番上の行(FigureBar)に、見出し(head)と図の操作のボタン(画像・大きく見る)を置く。縮める層の外なので、ボタンは縮まず図にも重ならない。
  * 行のボタンを押しても縮図は開かない(押した所が button なら、それぞれの動きにする)。
  * 画像に写すときは、縮める層(data-thumb-scale)を等倍に戻し、縮図の枠(data-thumb-box)を中身の高さにして写す(lib/capture)。
- * foot は枠の内側の一番下の行に、縮めずに置くもの(構成図の凡例。図と一緒に縮むと文字が読めない大きさになる)
+ * foot は枠の内側の一番下の行に、縮めずに置くもの(構成図の凡例。図と一緒に縮むと文字が読めない大きさになる)。
+ * fitTo があれば、倍率はこの大きさを列に入れる倍率にする(続きの手順図をどれも同じ倍率にする。lib/fit の largest)
  */
 /** 選ばなかった配置の大きさと、線のたどりやすさ(線で選ぶ図だけ) */
 type Alt = { width: number; height: number; cost?: number }
 
-export function Thumb({ width, height, pad = 0, label, corner, head, foot, alts = [], cost, cross, children }: { width: number; height: number; pad?: number; label: string; corner?: ReactNode; head?: ReactNode; foot?: ReactNode; alts?: Alt[]; cost?: number; cross?: [number, number]; children: ReactNode }) {
+export function Thumb({ width, height, fitTo, pad = 0, label, corner, head, foot, alts = [], cost, cross, children }: { width: number; height: number; fitTo?: { width: number; height: number }; pad?: number; label: string; corner?: ReactNode; head?: ReactNode; foot?: ReactNode; alts?: Alt[]; cost?: number; cross?: [number, number]; children: ReactNode }) {
   const open = useContext(ExpandCtx)
   const box = useRef<HTMLDivElement>(null)
   const [colW, setColW] = useState(0)
@@ -110,7 +111,7 @@ export function Thumb({ width, height, pad = 0, label, corner, head, foot, alts 
     return () => (ro.disconnect(), removeEventListener("resize", resize))
   }, [])
   const staged = useContext(StagedCtx)
-  const s = colW ? thumbScale(width + 2 * pad, height + 2 * pad, colW, 0, staged ?? undefined) : 1
+  const s = colW ? thumbScale((fitTo?.width ?? width) + 2 * pad, (fitTo?.height ?? height) + 2 * pad, colW, 0, staged ?? undefined) : 1
   const go = () => open?.()
   // 検索で選んだコンポーネントがこの縮図の中にあれば、大きく見る画面をその箱に合わせて開く(expandFocus)
   useEffect(() => {

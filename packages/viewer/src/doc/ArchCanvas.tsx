@@ -12,7 +12,7 @@ import { Bubble, CHANGE_BORDER, HAS_TIP, KindIcon, panelClass, Pill, ProviderTag
 import { overlap, segRects, type Pt, type Rect } from "../lib/geom"
 import type { Obstacles } from "../lib/place"
 import { Thumb, useFocusFollow, ZoomBand, ZoomButtons } from "../components/ZoomPane"
-import { chooseFit, crossings, type Fit, landscape, landscapeAll, landscapeRead, placeAxis, readCost, seenMid, wireCost } from "../lib/fit"
+import { chooseFit, crossings, type Fit, landscape, landscapeAll, landscapeRead, largest, placeAxis, readCost, seenMid, wireCost } from "../lib/fit"
 import { badgeWidth, FONT, rem, textWidth } from "../lib/measure"
 import { roundedPath, sectionPoints } from "../lib/path"
 import { drillTo, goImpactAt, goTo, useChanged, useSpecData } from "../lib/store"
@@ -341,7 +341,8 @@ type Shape = { width: number; height: number }
  * 本文の縮図で、続きの手順図(長い流れを区切った図)の向きを揃える口。図ごとに配置の候補の大きさ(LAYS の順)を report し、
  * 全部の図がそろったら pick(LAYS の位置)が決まる。図ごとに選ぶと、ある図は横・ある図は縦になり、図どうしでコンポーネントの並びを読み比べられない
  */
-export const StagesCtx = createContext<{ report: (id: string, shape: Shape[] | null) => void; pick: number | null } | null>(null)
+/** size は揃えた向きでの、図ごとの幅と高さのいちばん大きいもの。縮図の倍率をこれで決め、どの図も同じ倍率にする(largest) */
+export const StagesCtx = createContext<{ report: (id: string, shape: Shape[] | null) => void; pick: number | null; size: Shape | null } | null>(null)
 
 /** StagesCtx の値を作る(手順図の側)。count は続きの図の数 */
 export function useStages(count: number) {
@@ -354,8 +355,12 @@ export function useStages(count: number) {
       else n.delete(id)
       return n
     }), [])
-  const pick = shapes.size >= count ? landscapeAll([...shapes.values()]) : null
-  return useMemo(() => ({ report, pick }), [report, pick])
+  const groups = [...shapes.values()]
+  const pick = shapes.size >= count ? landscapeAll(groups) : null
+  const size = pick === null ? null : largest(groups, pick)
+  const w = size?.width
+  const h = size?.height
+  return useMemo(() => ({ report, pick, size: w === undefined || h === undefined ? null : { width: w, height: h } }), [report, pick, w, h])
 }
 /** 図の中のコンポーネントへ移る(置き換え先の札を押したとき) */
 const JumpCtx = createContext<(id: string) => void>(() => {})
@@ -2865,6 +2870,8 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
       <Thumb
         width={laid.ext.w}
         height={height}
+        // 続きの手順図は、どの図もいちばん小さく縮める図と同じ倍率にする(同じ箱が図ごとに大きさ違いで出ないように)
+        fitTo={stages?.size ?? undefined}
         foot={legend}
         label={route ? "手順図" : "構成図"}
         // 縮図で選ばなかった配置と、選んだ配置の線のたどりやすさ(続きの手順図は図どうしで向きを揃えるので、線では選ばない)

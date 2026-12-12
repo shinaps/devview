@@ -2097,7 +2097,7 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
           if (!at.startsWith("2")) throw new Error(`再生して 9 秒たっても 2 場面目に進まない(${at})`)
           if (!(await flow.locator('[aria-current="step"]').count())) throw new Error("再生中の手順が光らない")
           // バーは時間とともに伸びる(場面の区切りを待たずに動いて見える)
-          const bar = player.locator("[data-progress] > div > div").first()
+          const bar = player.locator("[data-progress-fill]")
           const w1 = await bar.evaluate((e) => e.getBoundingClientRect().width)
           await ctx.clock.runFor(400)
           const w2 = await bar.evaluate((e) => e.getBoundingClientRect().width)
@@ -5863,6 +5863,9 @@ const checkFlowAlign = async (file, width) => {
     if (clipped.length) fail(`${await sec.getAttribute("data-ref")} の手順図で、図の枠の左右からはみ出して切れる(${clipped.join(" ")})`)
     if (stages.length < 2) continue
     many++
+    // 続きの図の縮図は、どれも同じ倍率(いちばん小さく縮める図に揃える)。図ごとに縮めると、同じ箱が図ごとに大きさ違いで並ぶ
+    const scales = await sec.evaluate((f) => [...f.querySelectorAll("[data-stage] [data-thumb-scale]")].map((t) => /scale\(([\d.]+)\)/.exec(t.style.transform)?.[1]))
+    if (new Set(scales).size !== 1) fail(`${await sec.getAttribute("data-ref")} の続きの図の縮図の倍率が揃わない(${scales.join(" / ")})`)
     // 続きの図の見出しの範囲: 1つの手順だけの図は「③」、複数なら「③〜⑤」(同じ番号を「③〜③」と並べない)
     const caps = await sec.evaluate((f) => [...f.querySelectorAll("[data-stage-caption]")].map((c) => c.textContent.trim()))
     for (const c of caps) {

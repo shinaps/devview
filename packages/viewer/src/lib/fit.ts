@@ -70,6 +70,12 @@ export const thumbCap = (colW: number, screenH = window.innerHeight) => Math.min
  * 等倍で入る小さな図は拡大しない(本文の文字より大きくなるだけで、得るものがない)。縮める倍率に下限は設けない(全体が一目で入ることを優先する)
  */
 export const thumbScale = (w: number, h: number, colW: number, pad = 0, screenH?: number) => Math.max(0.01, Math.min(1, (colW - 2 * pad) / Math.max(1, w), (thumbCap(colW, screenH) - 2 * pad) / Math.max(1, h)))
+/**
+ * 何枚かの図を同じ倍率の縮図にするときに、thumbScale に渡す大きさ(候補 i の、図ごとの幅と高さのいちばん大きいもの)。
+ * 長い流れを区切った続きの手順図は同じコンポーネントが何枚にも出るので、図ごとに縮めると同じ箱が大きさ違いで並ぶ。
+ * 図はどれも同じ列に置くので、thumbScale(最大の幅, 最大の高さ) が図ごとの倍率のいちばん小さいものと等しく、どの図もこの倍率なら列と高さの上限に入る
+ */
+export const largest = (groups: Size[][], i: number): Size => ({ width: Math.max(...groups.map((g) => g[i].width)), height: Math.max(...groups.map((g) => g[i].height)) })
 
 export type Fit = { index: number; scale: number; frameH: number; whole: boolean }
 
