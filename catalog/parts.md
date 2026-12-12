@@ -2120,14 +2120,14 @@ tRPC・GraphQL・gRPC のような手続き名で呼ぶ API は、`method` に `
 | 書けること | 書き方 | 描かれ方 |
 |---|---|---|
 | 新規・変更・削除 | コンポーネント・つながりの `change`、置き換えは `replacedBy`、同じ形のいくつもは `count` | 縁の色とピル、「→ 〇〇 に置き換え」、名前の「×5」。削除のつながりは赤い破線 |
-| ハブ | コンポーネントの `hub: true`(5つ以上から線が入れば自動、`false` で線のまま) | 入る線を引かず「→ 監視」「← 注文 API」の札 |
+| ハブ | 5つ以上のコンポーネントから線が入れば自動(コンポーネントの `hub: false` で線のまま) | 入る線を引かず「→ 監視」「← 注文 API」の札 |
 | 量の変化 | コンポーネントの `metric`(`label`・`before`・`after`・`better`) | 箱に「月額 ¥320k → ¥120k 改善」 |
 | 障害 | コンポーネントの `status`(`down`・`degraded`) | 赤・黄の縁と「障害」「劣化」の札。変更は文字で添える |
 | インフラ | コンポーネントの `service`、ゾーンの `provider`・`in`・`service` | クラウドの札と、アカウント > リージョン > VPC の入れ子 |
 | ロゴのアイコン | `service` に `kafka`・`datadog` など。利用者が `devview icons` を実行 | 公式アイコンかアイコン集のロゴ |
 | 降りる | 中のコンポーネントの `parent: "<親の ID>"` と、親の中身の図 `devview <親の ID>` | 全体の図では子を親の箱に畳み(子の線は親の線にまとめ、2本以上なら「2本」)、親の箱の右の印で中身の図へ移る |
 | その場の図 | `devview` の囲みの中に zones・components・connections の JSON | データとは別の1枚の構成図 |
-| 組み合わせ | 上の属性を同じ図に書く | 障害の札・新規の縁・ハブの札が1枚に並ぶ |
+| 組み合わせ | 上の属性を同じ図に書く | 障害の札・新規の縁が1枚に並ぶ |
 
 ````select 構成図
 --- 基本
@@ -2166,17 +2166,21 @@ tRPC・GraphQL・gRPC のような手続き名で呼ぶ API は、`method` に `
     {"id": "bff", "name": "BFF", "kind": "worker", "tech": "Cloud Run"},
     {"id": "orders", "name": "注文 API", "kind": "worker", "tech": "GKE"},
     {"id": "pay", "name": "決済 API", "kind": "worker", "tech": "Cloud Run"},
+    {"id": "stock", "name": "在庫 API", "kind": "worker", "tech": "GKE"},
     {"id": "db", "name": "注文 DB", "kind": "postgres", "tech": "AlloyDB"},
-    {"id": "dd", "name": "監視", "kind": "monitor", "service": "datadog", "hub": true}
+    {"id": "dd", "name": "監視", "kind": "monitor", "service": "datadog"}
   ],
   "connections": [
     {"from": "bff", "to": "orders", "label": "注文"},
     {"from": "bff", "to": "pay", "label": "決済"},
+    {"from": "orders", "to": "stock", "label": "引き当て"},
     {"from": "orders", "to": "db", "label": "読み書き"},
     {"from": "pay", "to": "db", "label": "支払いを記録"},
     {"from": "bff", "to": "dd", "label": "トレース", "async": true},
     {"from": "orders", "to": "dd", "label": "メトリクス", "async": true},
-    {"from": "pay", "to": "dd", "label": "メトリクス", "async": true}
+    {"from": "pay", "to": "dd", "label": "メトリクス", "async": true},
+    {"from": "stock", "to": "dd", "label": "メトリクス", "async": true},
+    {"from": "db", "to": "dd", "label": "メトリクス", "async": true}
   ]
 }
 ```
@@ -2306,16 +2310,13 @@ tRPC・GraphQL・gRPC のような手続き名で呼ぶ API は、`method` に `
     {"id": "web", "name": "Web", "kind": "browser", "tech": "React"},
     {"id": "api", "name": "API", "kind": "worker", "tech": "Workers", "change": "modified", "status": "degraded", "desc": "DB の接続待ちで応答が遅れた。接続の上限を見直す。"},
     {"id": "pool", "name": "接続プール", "kind": "gateway", "tech": "PgBouncer", "change": "new", "desc": "API と DB の間で接続を使い回す。"},
-    {"id": "db", "name": "DB", "kind": "postgres", "tech": "PostgreSQL", "status": "down", "desc": "接続の上限に達し、新しい接続を断った。"},
-    {"id": "logs", "name": "ログ", "kind": "monitor", "service": "datadog", "hub": true}
+    {"id": "db", "name": "DB", "kind": "postgres", "tech": "PostgreSQL", "status": "down", "desc": "接続の上限に達し、新しい接続を断った。"}
   ],
   "connections": [
     {"from": "web", "to": "api", "label": "呼ぶ"},
     {"from": "api", "to": "pool", "label": "読み書き", "change": "new"},
     {"from": "pool", "to": "db", "label": "接続を使い回す", "change": "new"},
-    {"from": "api", "to": "db", "label": "直接つなぐ", "change": "removed"},
-    {"from": "api", "to": "logs", "label": "ログ", "async": true},
-    {"from": "pool", "to": "logs", "label": "ログ", "async": true}
+    {"from": "api", "to": "db", "label": "直接つなぐ", "change": "removed"}
   ]
 }
 ```
@@ -2361,7 +2362,7 @@ tRPC・GraphQL・gRPC のような手続き名で呼ぶ API は、`method` に `
 
 #### ハブ
 
-監視・ログ・秘密の値・正本の DB のように、多くのコンポーネントから線が入る行き先(ハブ)は、入る線を引かずに札にまとめます。出る側のコンポーネントの箱に「→ 監視(メトリクス)」のような行き先の札(線のラベルを括弧に。ハブへ入る線のラベルが全部同じなら括弧は省きます)が、ハブの箱に「← 注文 API」のような入ってくるコンポーネントの札が並びます。ハブの箱は、同じゾーンの出る側のコンポーネントより下の段に置かれます。札を押すとそのコンポーネントへ移ります。削除する線の札は赤い取り消し線です。5つ以上のコンポーネントから線が入るコンポーネントは自動でハブになります。それより少なくても線を束ねたい行き先にはコンポーネントに `hub: true` を、5つ以上でも線で見せたいコンポーネント(図の主役のイベントのバスなど)には `hub: false` を書きます。ハブから出る線と、手順図の線(手順を載せた線)はまとめずに引きます。線の束がなくなるので、コンポーネントの多い図も本文の列の中で2列に並びます。コンポーネントが14以上か、描く線(ハブへまとめた線を除く)が14本以上の図は、本文の列では縦に長くなるので、`check` が `hub: true` を付けるか図を分けるよう注意します。
+監視・ログ・秘密の値・正本の DB のように、多くのコンポーネントから線が入る行き先(ハブ)は、入る線を引かずに札にまとめます。出る側のコンポーネントの箱に「→ 監視(メトリクス)」のような行き先の札(線のラベルを括弧に。ハブへ入る線のラベルが全部同じなら括弧は省きます)が、ハブの箱に「← 注文 API」のような入ってくるコンポーネントの札が並びます。ハブの箱は、同じゾーンの出る側のコンポーネントより下の段に置かれます。札を押すとそのコンポーネントへ移ります。削除する線の札は赤い取り消し線です。5つ以上のコンポーネントから線が入るコンポーネントは自動でハブになり、それより少なければ線で描きます(書き手が決めると、入る線の少ないコンポーネントでも何から使われているかが図から読めなくなるため、`hub: true` は効かず、`check` が消すよう知らせます)。5つ以上でも線で見せたいコンポーネント(図の主役のイベントのバスなど)には `hub: false` を書きます。ハブから出る線と、手順図の線(手順を載せた線)はまとめずに引きます。線の束がなくなるので、コンポーネントの多い図も本文の列の中で2列に並びます。コンポーネントが14以上か、描く線(ハブへまとめた線を除く)が14本以上の図は、本文の列では縦に長くなるので、`check` が図を分けるよう注意します。
 
 ````markdown
 ```devview
@@ -2370,17 +2371,21 @@ tRPC・GraphQL・gRPC のような手続き名で呼ぶ API は、`method` に `
     {"id": "bff", "name": "BFF", "kind": "worker", "tech": "Cloud Run"},
     {"id": "orders", "name": "注文 API", "kind": "worker", "tech": "GKE"},
     {"id": "pay", "name": "決済 API", "kind": "worker", "tech": "Cloud Run"},
+    {"id": "stock", "name": "在庫 API", "kind": "worker", "tech": "GKE"},
     {"id": "db", "name": "注文 DB", "kind": "postgres", "tech": "AlloyDB"},
-    {"id": "dd", "name": "監視", "kind": "monitor", "service": "datadog", "hub": true}
+    {"id": "dd", "name": "監視", "kind": "monitor", "service": "datadog"}
   ],
   "connections": [
     {"from": "bff", "to": "orders", "label": "注文"},
     {"from": "bff", "to": "pay", "label": "決済"},
+    {"from": "orders", "to": "stock", "label": "引き当て"},
     {"from": "orders", "to": "db", "label": "読み書き"},
     {"from": "pay", "to": "db", "label": "支払いを記録"},
     {"from": "bff", "to": "dd", "label": "トレース", "async": true},
     {"from": "orders", "to": "dd", "label": "メトリクス", "async": true},
-    {"from": "pay", "to": "dd", "label": "メトリクス", "async": true}
+    {"from": "pay", "to": "dd", "label": "メトリクス", "async": true},
+    {"from": "stock", "to": "dd", "label": "メトリクス", "async": true},
+    {"from": "db", "to": "dd", "label": "メトリクス", "async": true}
   ]
 }
 ```
@@ -2556,7 +2561,7 @@ Azure は配布ページで「I agree to the above terms」へのチェックを
 
 #### 組み合わせ
 
-変わり種は属性を足すだけなので、同じ図に重ねて書けます。障害の振り返りで直し方も見せるなら、止まった・遅れたコンポーネントの `status` と、足すコンポーネントの `change`、多くから線の入るログの `hub` を1枚に書きます。障害の図なので、変更はピルではなく文字で添えられます(「構成図」の選んで見るの「組み合わせ」)。
+変わり種は属性を足すだけなので、同じ図に重ねて書けます。障害の振り返りで直し方も見せるなら、止まった・遅れたコンポーネントの `status` と、足すコンポーネントの `change` を1枚に書きます。障害の図なので、変更はピルではなく文字で添えられます(「構成図」の選んで見るの「組み合わせ」)。
 
 `````markdown
 ```devview
@@ -2565,16 +2570,13 @@ Azure は配布ページで「I agree to the above terms」へのチェックを
     {"id": "web", "name": "Web", "kind": "browser", "tech": "React"},
     {"id": "api", "name": "API", "kind": "worker", "tech": "Workers", "change": "modified", "status": "degraded", "desc": "DB の接続待ちで応答が遅れた。接続の上限を見直す。"},
     {"id": "pool", "name": "接続プール", "kind": "gateway", "tech": "PgBouncer", "change": "new", "desc": "API と DB の間で接続を使い回す。"},
-    {"id": "db", "name": "DB", "kind": "postgres", "tech": "PostgreSQL", "status": "down", "desc": "接続の上限に達し、新しい接続を断った。"},
-    {"id": "logs", "name": "ログ", "kind": "monitor", "service": "datadog", "hub": true}
+    {"id": "db", "name": "DB", "kind": "postgres", "tech": "PostgreSQL", "status": "down", "desc": "接続の上限に達し、新しい接続を断った。"}
   ],
   "connections": [
     {"from": "web", "to": "api", "label": "呼ぶ"},
     {"from": "api", "to": "pool", "label": "読み書き", "change": "new"},
     {"from": "pool", "to": "db", "label": "接続を使い回す", "change": "new"},
-    {"from": "api", "to": "db", "label": "直接つなぐ", "change": "removed"},
-    {"from": "api", "to": "logs", "label": "ログ", "async": true},
-    {"from": "pool", "to": "logs", "label": "ログ", "async": true}
+    {"from": "api", "to": "db", "label": "直接つなぐ", "change": "removed"}
   ]
 }
 ```

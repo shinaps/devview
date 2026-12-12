@@ -343,7 +343,7 @@ export const Component = z.object({
   ),
   hub: doc(
     z.boolean().optional(),
-    "多くのコンポーネントから線が入る行き先(監視・ログ・秘密の値・正本の DB など)なら true。入る線を引かず、出る側のコンポーネントに「→ 名前」の札を、このコンポーネントに入ってくるコンポーネントの一覧を出す(平行な線の束で図が読めなくならないように)。書かなければ5つ以上のコンポーネントから線が入るコンポーネントをそう扱う。false でまとめない。手順図では線を全部引く",
+    "false で、5つ以上のコンポーネントから線が入ってもハブ(入る線を引かず、出る側のコンポーネントに「→ 名前」、このコンポーネントに「← 入ってくるコンポーネント」の札を出す)にせず線で描く(図の主役のイベントのバスなど)。ハブにするかは devview が数で決めるので、true は効かない(何から使われているかが図から読めなくなるため)。手順図では線を全部引く",
   ),
   desc: Text.default(""),
   /** 削除(removed)したとき、役目を引き継ぐ要素のID */
@@ -2525,21 +2525,22 @@ function drawnComponents(spec: Spec, blocks: DocBlock[], placed: Set<string>): S
 }
 
 /**
- * 書き手が hub を書かないコンポーネントをハブとみなす、線が入ってくるコンポーネントの数。4つ(サーガのイベントのバス・移行で読み書きを付け替える DB)は
+ * コンポーネントをハブとみなす、線が入ってくるコンポーネントの数。4つ(サーガのイベントのバス・移行で読み書きを付け替える DB)は
  * 図の主役のことが多く線で見せたいので、それより多い所から。線の集まるコンポーネントの長い線のラベルを写さない HUB_DEGREE(出る線も数えて6本)より1つ少ない:
  * 入る線だけで5本あれば、写しを止めるほど線が集まっている
  */
 export const HUB_IN = 5
 
 /**
- * 構成図のハブ(入る線を描かず札にまとめるコンポーネント)の id。hub: true は入る線が1本でも、書かなければ入ってくるコンポーネントが HUB_IN 以上のコンポーネント。hub: false はまとめない。
+ * 構成図のハブ(入る線を描かず札にまとめるコンポーネント)の id。入ってくるコンポーネントが HUB_IN 以上のコンポーネントで、hub: false はまとめない。
+ * hub: true は見ない: 書き手の指定ひとつで、入る線の少ないコンポーネントの線が消え、何から使われているかが図から読めなくなるため。
  * ビューアの描き方と check の縦に長い図の注意で同じ数え方にする
  */
 export function hubIds(spec: Pick<Spec, "components" | "connections">): Set<string> {
   const ids = new Set(spec.components.map((c) => c.id))
   const from = new Map<string, Set<string>>()
   for (const k of spec.connections) if (k.from !== k.to && ids.has(k.from) && ids.has(k.to)) from.set(k.to, (from.get(k.to) ?? new Set()).add(k.from))
-  return new Set(spec.components.filter((c) => (from.get(c.id)?.size ?? 0) >= (c.hub ? 1 : HUB_IN) && c.hub !== false).map((c) => c.id))
+  return new Set(spec.components.filter((c) => (from.get(c.id)?.size ?? 0) >= HUB_IN && c.hub !== false).map((c) => c.id))
 }
 
 /**
@@ -2550,10 +2551,7 @@ export function hubIds(spec: Pick<Spec, "components" | "connections">): Set<stri
  */
 const TALL_COMPONENTS = 14
 const TALL_WIRES = 14
-/** hub: true を勧めるコンポーネントの、線が入ってくるコンポーネントの数の下限 */
-const HUB_HINT = 3
-
-/** 構成図が大きく見る画面でも一目で読めなくなりそうなら、hub: true を付けるか図を分けるよう注意する */
+/** 構成図が大きく見る画面でも一目で読めなくなりそうなら、図を分けるよう注意する */
 function checkTallArch(given: Spec, warnings: Issue[]) {
   // 親(parent)のある図は、子を畳んだ全体の図で数える(中身はそれぞれの中身の図に描く)
   const v = archView(given, [])
@@ -2562,16 +2560,9 @@ function checkTallArch(given: Spec, warnings: Issue[]) {
   const wires = spec.connections.filter((k) => k.from !== k.to && !hubs.has(k.to)).length
   const n = spec.components.length
   if (n < TALL_COMPONENTS && wires < TALL_WIRES) return
-  const from = new Map<string, Set<string>>()
-  for (const k of spec.connections) if (k.from !== k.to && !hubs.has(k.to)) from.set(k.to, (from.get(k.to) ?? new Set()).add(k.from))
-  const cands = spec.components
-    .filter((c) => c.hub !== false && (from.get(c.id)?.size ?? 0) >= HUB_HINT)
-    .sort((a, b) => from.get(b.id)!.size - from.get(a.id)!.size)
-    .slice(0, 3)
-    .map((c) => `${c.name}(${c.id}・${from.get(c.id)!.size}つから)`)
   warnings.push({
     path: "components",
-    message: `構成図のコンポーネントが ${n} 個・描く線が ${wires} 本あり、「大きく見る」画面でも読める大きさでは全体が入らず、図を送って読むことになります。${cands.length ? `線の集まるコンポーネント(${cands.join("、")})に hub: true を付けて入る線を札にまとめるか、` : ""}図を分けてください(1つの図に入れるコンポーネント・線を減らす)`,
+    message: `構成図のコンポーネントが ${n} 個・描く線が ${wires} 本あり、「大きく見る」画面でも読める大きさでは全体が入らず、図を送って読むことになります。図を分けてください(1つの図に入れるコンポーネント・線を減らす)`,
   })
 }
 
@@ -3053,6 +3044,7 @@ export function validate(raw: unknown): Validation {
     if (lack.length) warnings.push({ path: `questions.${i}`, message: `${q.id} に${lack.join("と")}がありません。決める人は依頼・材料から読み取れる人(依頼者なら「依頼者」、依頼に名前のある読み手、仕様の作者、持ち主の表の持ち主)を、期限は依頼・材料の言葉のまま書いてください(「木曜の定例」を暦日に直さない)。手掛かりがなければ「未定」と書けば足ります。人や日付を作らないでください。決める人が違う未決事項は分けます。決まりや材料から答えが出ることなら、未決事項を消して本文で済ませてください` })
   })
   // 箱には「名前 前 → 後」と出るので、名前の中の矢印は前後の矢印と混ざり、どれが前でどれが後か読めなくなる
+  spec.components.forEach((c, i) => c.hub === true && warnings.push({ path: `components.${i}.hub`, message: `${c.id} の hub: true は効きません(ハブは5つ以上のコンポーネントから線が入れば自動)。消してください` }))
   spec.components.forEach((c, i) => c.metric?.label && /→|->|⇒|=>/.test(c.metric.label) && warnings.push({ path: `components.${i}.metric.label`, message: `${c.id} の量の名前「${c.metric.label}」に矢印があります。箱には「名前 前 → 後」と出るので、前後の矢印と混ざって読めません。名前は量だけ(例: 月額)にし、何から何に変えるかは desc に書いてください` }))
   spec.components.forEach((c, i) => c.metric && unitMismatch(c.metric.before, c.metric.after) && warnings.push({ path: `components.${i}.metric`, message: `${c.id} の量の前後(${c.metric.before} → ${c.metric.after})の単位が違います。単位を読み飛ばして比べるので、良くなったか悪くなったかを取り違えます。同じ単位で書いてください` }))
   // 項目に書いていない名前の数は表に出ない(書き間違いで黙って消えないように知らせる)

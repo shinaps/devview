@@ -14,7 +14,7 @@ import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { crc32, gzipSync } from "node:zlib"
 import { chromium } from "playwright-core"
-import { allBlocks, chartAxisKind, chartTimes, docBodyProse, docImages, docProse, embedGroups, flowScenes, ganttSchedule, ganttShown, gitCommits, Kind, limitSeries, metricTrend, parseDoc, QUADRANT_GONE, quantity, removedPart, Spec, timelineTimes, unitMismatch, validate, viewTables, waterfallBars } from "../packages/schema/src/index.ts"
+import { allBlocks, chartAxisKind, chartTimes, docBodyProse, docImages, docProse, embedGroups, flowScenes, ganttSchedule, ganttShown, gitCommits, hubIds, Kind, limitSeries, metricTrend, parseDoc, QUADRANT_GONE, quantity, removedPart, Spec, timelineTimes, unitMismatch, validate, viewTables, waterfallBars } from "../packages/schema/src/index.ts"
 import { grammarsFor } from "../packages/cli/src/highlight.ts"
 import { crossings, curveCrossings, landscapeRead } from "../packages/viewer/src/lib/fit.ts"
 import { catalogItems, expressions, headHref, itemLink } from "./catalog-doc.ts"
@@ -1134,12 +1134,16 @@ conclusionChecks(root, (m) => failures.push(`[結論の言い切り] ${m}`))
   if (![...(kindMix.errors ?? []), ...kindMix.warnings].some((w) => w.message.includes("```devview tables``` に分けて"))) fail(`種類の名前を ID と並べた devview に、別の囲みに分ける案内が出ない(${[...(kindMix.errors ?? []), ...kindMix.warnings].map((w) => w.message).join(" / ")})`)
   // 部品の量の名前に矢印があると、箱の「名前 前 → 後」の矢印と混ざる
   if (!run("", { components: [{ id: "a", name: "A", kind: "worker", metric: { label: "月額(A → B)", before: "1万円", after: "2万円" } }] }).warnings.some((w) => w.message.includes("矢印があります"))) fail("部品の量の名前の矢印を check が知らせない")
-  // 大きく見る画面でも一目で読めない構成図(部品・描く線が多い)は、hub: true か図を分けるよう check が注意する。ハブへまとめる線は数えない
+  // 大きく見る画面でも一目で読めない構成図(部品・描く線が多い)は、図を分けるよう check が注意する(hub: true は効かないので勧めない)。ハブへまとめる線は数えない
   // from 個の部品から c9 へ、ラベルの違う線を per 本ずつ。5つ以上から入る c9 はハブになり、線を描かない
   const fan = (from, per) => ({ components: [...Array(10)].map((_, i) => ({ id: `c${i}`, name: `C${i}`, kind: "worker" })), connections: [...Array(from)].flatMap((_, i) => [...Array(per)].map((_, j) => ({ from: `c${i}`, to: "c9", label: `L${j}` }))) })
   const tallWarn = (from, per) => run("", fan(from, per)).warnings.filter((w) => w.message.includes("全体が入らず")).map((w) => w.message).join(" / ")
   if (tallWarn(9, 2)) fail(`ハブへまとめる線まで数えて、構成図が大きく見る画面に入らないと check が知らせる(${tallWarn(9, 2)})`)
-  if (!tallWarn(4, 5).includes("hub: true") || !tallWarn(4, 5).includes("c9")) fail(`描く線の多い構成図に、check が hub: true を勧めない(${tallWarn(4, 5)})`)
+  if (!tallWarn(4, 5).includes("図を分けて") || tallWarn(4, 5).includes("hub")) fail(`描く線の多い構成図に、check が hub を勧めずに図を分けるよう注意しない(${tallWarn(4, 5)})`)
+  // hub: true は効かない(ハブは入ってくるコンポーネントの数で決める)。書かれていれば check が消してよいと知らせる
+  const hubTrue = run("", { components: [{ id: "a", name: "A", kind: "worker" }, { id: "b", name: "B", kind: "worker", hub: true }], connections: [{ from: "a", to: "b" }] }).warnings
+  if (!hubTrue.some((w) => w.path === "components.1.hub" && w.message.includes("効きません"))) fail(`hub: true に、効かないので消してよいと check が知らせない(${hubTrue.map((w) => w.message).join(" / ")})`)
+  if (hubIds({ components: [{ id: "a" }, { id: "b", hub: true }], connections: [{ from: "a", to: "b" }] }).size) fail("1つからしか線の入らない hub: true のコンポーネントをハブにして、入る線を描かない")
   // クラス図の箱に modified を付け、属性の change だけで変更を書いたときは、before を求めずに箱の change を外す案内をする
   const boxWarn = run("", { models: [{ id: "m", boxes: [{ id: "S", change: "modified", attrs: [{ name: "x", change: "new" }] }] }] }).warnings.map((w) => w.message).join(" / ")
   if (!boxWarn.includes("箱の change は外してください") || boxWarn.includes("変更前の値(before)がありません")) fail(`属性の change だけの箱の modified に、箱の change を外す案内が出ない(${boxWarn})`)
