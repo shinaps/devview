@@ -195,7 +195,7 @@ const CROSS = 160
 
 /**
  * 違う線どうしが交わる数。縦と横の区間が、両方の区間の内側で交わるものだけを数える(同じ所から出る線が重なって進む所や、
- * 端で触れるだけの所は交わりではない)。ER図・構成図の線は縦横の区間だけでできている
+ * 端で触れるだけの所は交わりではない)。ER図・構成図・クラス図・状態遷移図の線は縦横の区間だけでできている
  */
 export function crossings(lines: { x: number; y: number }[][]): number {
   type Seg = { a: number; b: number; at: number; line: number }
