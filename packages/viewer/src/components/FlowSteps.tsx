@@ -1,12 +1,12 @@
 import { attachIds, CHANGE_LABEL, flowScenes, stepMark, zonesOf, type Flow, type Spec } from "@shinaps/devview-schema"
-import { ArrowRight, ChevronLeft, ChevronRight, CornerDownLeft, GitFork, IterationCw, Pause, Play, TriangleAlert } from "lucide-react"
+import { ArrowRight, ChevronLeft, ChevronRight, CornerDownLeft, IterationCw, Pause, Play } from "lucide-react"
 import { useContext, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react"
 import { ExpandCtx, IntentCtx, OverlayCtx, useOverlayHeight } from "@/lib/overlay"
 import { useLayers } from "@/lib/layers"
 import { cn, scrollBehavior, scrollBox } from "@/lib/utils"
 import { backEdges, flowOrder, layerPlan, type Order } from "../lib/layering"
 import { ScopedSpec, useSpecData } from "../lib/store"
-import { ArchCanvas, StagesCtx, useStages, attachMark, changeMark, condMark, END_MARK, MUST_MARK, timerMark } from "../doc/ArchCanvas"
+import { ArchCanvas, StagesCtx, useStages, attachMark, changeMark, condMark, END_MARK, MUST_BG, MUST_MARK, timerMark } from "../doc/ArchCanvas"
 import { AttachMark, viewTitle } from "./ViewModal"
 import { Markdown } from "./Markdown"
 import { CompName, STRUCK, TimerTag } from "./parts"
@@ -28,7 +28,8 @@ const plain = (md: string) => md.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replace
  * 手順のある線には、接続のラベルの代わりに手順の番号とラベル(「① 招待を受け入れる」)を書く。
  * 再生しなくても手順の中身が図で読めるように(接続のラベルと番号だけでは、何をするかが再生しないとわからない)。
  * 1本の線に複数の手順が載るときは、手順ごとに1行にして縦に積む(1行に並べると「② … ⑪ …」が1つの文に読める)。
- * 見落とすと困る手順(must)は、行の頭に印を付け、その下に要点の文(say)を続ける(図の下に注意の箱を出すと、吹き出しと同じ文の繰り返しになる)。
+ * 見落とすと困る手順(must)は、その行を太字にして文字の後ろに薄い注意の色を敷く(MUST_MARK)。理由の文(say)はほかの手順の説明と同じく、
+ * 指を置いたときと再生で選んだときに吹き出しで出す(図に常に出すと、文の箱が図の上に重なる)。
  * 本文の縮図と大きく見る画面とで同じ文にする(ラベルの大きさが変わると配置が変わり、縮図と大きく見る画面とでコンポーネントの並びが違って見えるため)。
  * ラベルは線のラベルと同じ仕組みで、コンポーネントやほかのラベルに重ならない場所に置かれる。
  * 構成図に線のない手順(API のたどるコンポーネントなど)は、その手順の線を足して描く(図の外に字幕で出すと、図と文を目で行き来することになる)
@@ -89,8 +90,7 @@ function scopeTo(spec: Spec, steps: Flow["steps"], nums: string[]): { spec: Spec
     const label = g.steps
       .map((i) => {
         const s = steps[i]
-        const line = `${nums[i]} ${s.when ? condMark(s.when) : ""}${s.timer ? timerMark(s.timer) : ""}${s.must ? MUST_MARK : ""}${s.label}${s.change ? changeMark(s.change) : ""}${s.end ? END_MARK : ""}${attachIds(s).map((id) => attachMark(id, viewTitle(spec.views ?? [], id))).join("")}`
-        return s.must && s.say ? `${line}\n${plain(s.say)}` : line
+        return `${nums[i]} ${s.must ? MUST_MARK : ""}${s.when ? condMark(s.when) : ""}${s.timer ? timerMark(s.timer) : ""}${s.label}${s.change ? changeMark(s.change) : ""}${s.end ? END_MARK : ""}${attachIds(s).map((id) => attachMark(id, viewTitle(spec.views ?? [], id))).join("")}`
       })
       .join("\n")
     return { ...k, label, change: g.change }
@@ -136,11 +136,8 @@ function stagesOf(tied: boolean[]): [number, number][] {
   return out
 }
 
-/**
- * 再生のときに図と一緒に吹き出しに出す説明。must の手順の説明は、図のラベル(自分自身への手順はコンポーネントの箱の行)に要点の文として出ているので、
- * 吹き出しには繰り返さない(同じ文が2か所に出ると、どちらを読めばよいか迷い、図の場所も取る)
- */
-const sayOf = (s: Flow["steps"][number]) => (s.must ? "" : (s.say ?? ""))
+/** 再生のときに図と一緒に吹き出しに出す説明(must の手順の理由の文も、図には出さずここで出す) */
+const sayOf = (s: Flow["steps"][number]) => s.say ?? ""
 /**
  * 吹き出しを出さない場面。説明(say)も添付もない1つだけの手順(枝・並列でない)は、吹き出しが図のラベルと同じこと(番号・誰から誰へ・手順の名前)を
  * 繰り返すだけなので出さず、ラベルを光らせるだけにする。読み上げには再生の操作の中の読み上げ専用の文で伝える
@@ -314,12 +311,12 @@ export function FlowSteps({ flow }: { flow: Flow }) {
     return () => removeEventListener(STEP_EVENT, on)
   }, [thumb, open, flow.id])
   /**
-   * 進みバーの区切りに付ける印。分岐の枝(when)のある場面には枝の印、見落とすと困る手順(must)のある場面には図のラベルと同じ ⚠ の印。
-   * 区切りがどれも同じ見た目だと、失敗の枝や要点の手順を見るのに「次へ」を何度も押すことになるため(印の所を押せばその場面へ飛ぶ)。
-   * 枝の印は枝の頭だけでなく続きの場面にも付ける(枝の終わり(end)は続きの場面にあり、そこへも飛べるように)
+   * 進みバーの区切りに付ける印。見落とすと困る手順(must)のある場面の区切りの上に、図のラベルと同じ注意の地の色(MUST_BG)を敷く。
+   * 区切りがどれも同じ見た目だと、要点の手順を見るのに「次へ」を何度も押すことになるため(印の所を押せばその場面へ飛ぶ)。
+   * 図の目印に合わせてアイコンは使わない。分岐の枝の場面には印を付けない(色の地だけでは要点の印と見分けにくく、枝はラベルの条件の太字で読める)
    */
-  const marks = useMemo(() => scenes.map((sc) => ({ branch: sc.some((i) => flow.steps[i].when), must: sc.some((i) => flow.steps[i].must) })), [flow.steps, scenes])
-  const marked = marks.some((m) => m.branch || m.must)
+  const marks = useMemo(() => scenes.map((sc) => sc.some((i) => flow.steps[i].must)), [flow.steps, scenes])
+  const marked = marks.some((m) => m)
   /** 場面の名前(先頭の手順の番号とラベル)。進みバーの読み上げに使う */
   const sceneName = (i: number) => `${nums[scenes[i][0]]} ${flow.steps[scenes[i][0]].label}`
   const move = (d: number) => goTo(Math.min(last, Math.max(0, (pos ?? (d > 0 ? -1 : last + 1)) + d)))
@@ -457,18 +454,13 @@ export function FlowSteps({ flow }: { flow: Flow }) {
                 key={i}
                 type="button"
                 tabIndex={-1}
-                aria-label={`${sceneName(i)}${marks[i].branch ? " 分岐" : ""}${marks[i].must ? " 要点" : ""}`}
+                aria-label={`${sceneName(i)}${marks[i] ? " 要点" : ""}`}
                 aria-current={pos === i ? "step" : undefined}
                 className="relative h-full cursor-pointer border-panel first:rounded-l-full last:rounded-r-full hover:bg-ink/10 not-first:border-l-2"
                 style={{ flexGrow: d }}
                 onClick={() => goTo(i)}
               >
-                {(marks[i].branch || marks[i].must) && (
-                  <span className="absolute bottom-full left-1/2 mb-[5px] flex -translate-x-1/2 gap-px [&_svg]:size-3">
-                    {marks[i].branch && <GitFork data-mark="branch" aria-hidden="true" className="text-ink" />}
-                    {marks[i].must && <TriangleAlert data-mark="must" aria-hidden="true" className="text-mod" />}
-                  </span>
-                )}
+                {marks[i] && <span data-mark="must" aria-hidden="true" className={cn("absolute inset-x-0.5 bottom-full mb-[5px] h-1.5 rounded-full", MUST_BG)} />}
               </button>
             ))}
           </div>
@@ -529,9 +521,8 @@ function Stage({ flow, drawn, par, stage, scene, pos, many, current }: { flow: F
   const here = current ? scene : undefined
   const route = useMemo(
     () => ({
-      // 自分自身への手順はコンポーネントの箱の中の行に出るので、must の要点の文はその行の下に続けて書く(箱の大きさは文を含めて測られる)
-      // must でない手順の説明は、ラベルに指を置いたときに吹き出しで出す(tip)。再生しないと読めないままにしない
-      steps: drawn.slice(stage.a, stage.b).map((s) => ({ ...s, note: s.from === s.to && s.must && s.say ? plain(s.say) : undefined, tip: !s.must && s.say ? plain(s.say) : undefined })),
+      // 手順の説明(must の理由の文も)は、ラベルに指を置いたときに吹き出しで出す(tip)。再生しないと読めないままにしない
+      steps: drawn.slice(stage.a, stage.b).map((s) => ({ ...s, tip: s.say ? plain(s.say) : undefined })),
       nums: stage.nums,
       edges: stage.edges,
       order: stage.order,

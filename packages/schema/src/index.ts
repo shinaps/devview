@@ -374,7 +374,7 @@ const Step = z.object({
   to: doc(Id, "participants のどれか"),
   label: doc(Text, "何をするかを短く(例: 写真の URL をもらう)。図では「from → to: label」と1行で読む"),
   type: doc(z.enum(["call", "return", "async"]).optional(), "`call` 既定 / `return` / `async`"),
-  must: doc(z.boolean().optional(), "見落とすと困る要点なら true。再生しなくても読めるよう、手順図のその手順のラベルに印を付け、その下に say を出す"),
+  must: doc(z.boolean().optional(), "見落とすと困る要点なら true。再生しなくても分かるよう、手順図のその手順のラベルを太字にして注意の色の地を敷く(say は指を置くと出る)"),
   say: doc(Text.optional(), "その手順の説明(1〜2文)。何が起きて、なぜそうするかを語るように書く。再生のときに図と一緒に出す"),
   when: doc(Text.optional(), "分岐の枝の条件(例: 上限内なら)。続けて書いた when のある手順は、どれか1つだけが起きる1つの分岐になり、⑤a・⑤b と同じ番号の枝で描かれる。枝は2つ以上、同じ from から。同じ when をもう一度書いた手順はその枝の続き(⑤a → ⑥a)。when のない手順に戻ると、終わっていない枝の合流"),
   end: doc(z.boolean().optional(), "その枝の流れがこの手順で終わるなら true(when のある手順の、その枝の最後に付ける)。図のラベルに「終わり」の札が付く"),
