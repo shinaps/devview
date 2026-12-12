@@ -1,3 +1,6 @@
+import { docPages, pageFile, pageOrder } from "@shinaps/devview-schema"
+import { pageOf, type Loaded } from "./documents.js"
+import type { Browser, BrowserContext } from "playwright-core"
 import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs"
 import { homedir, tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
@@ -115,25 +118,55 @@ export function chromes({ preferShell = false } = {}): { channel?: string; execu
 
 const NO_CHROME = "Chrome を起動できません。Google Chrome をインストールするか、DEVVIEW_CHROME に Chrome(Chromium)の実行ファイルのパスを入れてください。"
 
-/**
- * html: publish で書き出した HTML。doc: ファイル名の頭に付ける文書の id。
- * pages: 文書のページ(最初のページ "" から、目次と同じ並び)。図は描いた画面から探すので、続きのページ(<id>.<page>.md)の図は、そのページを開いてから探す。
- * --page(o.page)のときは o.target がページの名前("" は最初のページ)
- */
-export async function image(html: string, doc: string, pages: string[], o: ImageOpts): Promise<number> {
-  // 書き出す先の誤りは、Chrome を開いて描く前に知らせる
-  const base = defaultDir(doc)
-  const dir = o.all && !o.page && !o.list ? (o.out ? resolve(o.out) : base) : undefined
-  if (dir && existsSync(dir) && !statSync(dir).isDirectory()) {
-    o.warn(`書き出す先 ${dir} はファイルです。--all の -o には図を入れるフォルダを指定してください`)
+export async function exportImages(
+  html: string,
+  file: string,
+  spec: NonNullable<Loaded["spec"]>,
+  o: Omit<ImageOpts, "pageTitles" | "listed" | "wrote">,
+  json: boolean,
+  output: (s: string) => void,
+  shared?: Browser,
+) {
+  const { warn } = o
+  const doc = spec.feature.id.replace(/[\\/:*?"<>|]|\.\./g, "_")
+  // 図は全ページから探す(目次と同じ並び)。--page はページの名前(なければ、渡したファイルのページ)のページ全体
+  const pages = spec.pages?.length ? pageOrder(spec).order : [""]
+  const target = o.page && o.section === undefined ? (o.target ?? pageOf(file)) : o.target
+  if (o.page && o.section === undefined && !pages.includes(target ?? "")) {
+    warn(
+      `ページ「${target}」がありません。--page の後ろには、ページの名前(${pageFile(spec.feature.id, "<page>")} の <page>)を書いてください。この文書のページ: ${pages.map((p) => p || "(最初のページ。名前なし)").join("・")}`,
+    )
     return 1
   }
+  const pageTitles = Object.fromEntries(docPages(spec).map((p) => [p.id, p.title]))
+  // --json は標準出力を JSON 1つだけにする(書けた分は、途中で失敗しても出す)。注意・失敗は今どおり標準エラー
+  const wrote: Written[] = []
+  let listed: Listed[] | undefined
+  const done = await image(
+    html,
+    doc,
+    pages,
+    {
+      ...o,
+      target,
+      pageTitles,
+      listed: (l: Listed[]) => (listed = l),
+      ...(json ? { wrote: (w: Written) => wrote.push(w) } : {}),
+    },
+    shared,
+  )
+  if (o.list && listed) output(json ? JSON.stringify(listed, null, 2) : listLines(listed))
+  else if (json && !o.list) output(JSON.stringify(wrote, null, 2))
+  return done
+}
+
+async function launchBrowser(warn: ImageOpts["warn"]) {
   let chromium: typeof import("playwright-core").chromium
   try {
     ;({ chromium } = await import("playwright-core"))
   } catch {
-    o.warn(`playwright-core が入っていません。devview のリポジトリ(${REPO})で pnpm install を実行してください。`)
-    return 1
+    warn(`playwright-core が入っていません。devview のリポジトリ(${REPO})で pnpm install を実行してください。`)
+    return
   }
   let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined
   for (const opts of chromes()) {
@@ -141,11 +174,30 @@ export async function image(html: string, doc: string, pages: string[], o: Image
     if (browser) break
   }
   if (!browser) {
-    o.warn(NO_CHROME)
+    warn(NO_CHROME)
+    return
+  }
+  return browser
+}
+
+/**
+ * html: publish で書き出した HTML。doc: ファイル名の頭に付ける文書の id。
+ * pages: 文書のページ(最初のページ "" から、目次と同じ並び)。図は描いた画面から探すので、続きのページ(<id>.<page>.md)の図は、そのページを開いてから探す。
+ * --page(o.page)のときは o.target がページの名前("" は最初のページ)
+ */
+async function image(html: string, doc: string, pages: string[], o: ImageOpts, shared?: Browser): Promise<number> {
+  // 書き出す先の誤りは、Chrome を開いて描く前に知らせる
+  const base = defaultDir(doc)
+  const dir = o.all && !o.page && !o.list ? (o.out ? resolve(o.out) : base) : undefined
+  if (dir && existsSync(dir) && !statSync(dir).isDirectory()) {
+    o.warn(`書き出す先 ${dir} はファイルです。--all の -o には図を入れるフォルダを指定してください`)
     return 1
   }
+  const browser = shared ?? (await launchBrowser(o.warn))
+  if (!browser) return 1
+  let ctx: BrowserContext | undefined
   try {
-    const ctx = await browser.newContext({ viewport: VIEWPORT, colorScheme: o.dark ? "dark" : "light", reducedMotion: "reduce" })
+    ctx = await browser.newContext({ viewport: VIEWPORT, colorScheme: o.dark ? "dark" : "light", reducedMotion: "reduce" })
     const page = await ctx.newPage()
     const settle = () => page.waitForFunction(`!document.querySelector("[data-capture-busy], .react-flow.invisible")`, undefined, { timeout: 30000 })
     /** そのページを開き、図の配置とフォントの読み込みが済むまで待つ。ページは URL の ?page= で開く(ビューアが開いたときに読む) */
@@ -159,7 +211,9 @@ export async function image(html: string, doc: string, pages: string[], o: Image
       // 図の配置(構成図・ER図などは配置を非同期に計算する)とフォントの読み込みが済むまで待つ
       // ページの中で動かす式は文字列で渡す(CLI の型には DOM がないため)
       await page.waitForFunction(`!!window.__devviewCapture && !document.querySelector("[data-capture-busy], .react-flow.invisible")`, undefined, { timeout: 30000 })
-      await page.evaluate(`document.fonts.ready.then(() => new Promise((r) => setTimeout(r, 300)))`)
+      // フォント適用による ResizeObserver の再配置を描画後にもう一度確認する。
+      await page.evaluate(`document.fonts.ready.then(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))))`)
+      await settle()
       // ない名前のページはビューアが黙って最初のページを描くので、開けたかを確かめる(呼び手はページの名前を確かめてから渡す)
       const shown = await page.locator("main article").first().getAttribute("data-page")
       if ((shown ?? "") !== id) throw new Error(`ページ ${id} を開けません`)
@@ -288,7 +342,8 @@ export async function image(html: string, doc: string, pages: string[], o: Image
     if (failed.length && o.all) o.warn(`書き出せなかった図(${failed.length} / ${picks.length}): ${failed.join(" ")}`)
     return failed.length ? 1 : 0
   } finally {
-    await browser.close()
+    if (shared) await ctx?.close()
+    else await browser.close()
   }
 }
 

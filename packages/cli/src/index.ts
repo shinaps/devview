@@ -4,13 +4,13 @@ import { createDocumentServer } from "./server.js"
 import { appendFileSync, writeFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs"
 import { basename, dirname, join, resolve } from "node:path"
 import { homedir, tmpdir } from "node:os"
-import { docPages, docBodyProse, docProse, MAX_DOC_CHARS, pageFile, pageOrder } from "@shinaps/devview-schema"
+import { docBodyProse, docProse, MAX_DOC_CHARS } from "@shinaps/devview-schema"
 import { guideHtml } from "./html.js"
 import { downloadIcons } from "./icons.js"
-import { formatOf, image, isFormat, isOrient, listLines, writeOut, type ImageFormat, type ImageOpts, type Listed, type Written } from "./image.js"
+import { formatOf, exportImages, isFormat, isOrient, writeOut, type ImageFormat, type ImageOpts } from "./image.js"
 import { outline, outlineLines } from "./outline.js"
 import { linkIconsOff } from "./link-icons.js"
-import { isSpecFile, load, pageFiles, pageOf, pageOwner, specFiles, type Loaded } from "./documents.js"
+import { isSpecFile, load, pageFiles, pageOwner, specFiles, type Loaded } from "./documents.js"
 import { buildHtml } from "./delivery.js"
 import { VIEWER_DIST, NOT_BUILT, viewerIsStale, STALE } from "./viewer.js"
 
@@ -152,11 +152,11 @@ function serve(target: string | undefined, port: number): number | undefined {
 const htmlName = (id: string) => `${id.replace(/[\\/:*?"<>|]|\.\./g, "_")}.html`
 
 /** 複数の文書を渡すと1つの HTML にまとめ、ビューアの上のバーで切り替えられるようにする。files は渡されたパスのまま(案内に使う) */
-async function publish(files: string[], out?: string, quiet = false): Promise<number> {
+async function publish(files: string[], out?: string, quiet = false): Promise<Loaded["spec"]> {
   // ない・フォルダのパスは check と同じく見つからないと出す(フォルダの文書を黙って読まない)
   const missing = files.filter((f) => !existsSync(f) || !statSync(f).isFile())
   for (const f of missing) notFound(f, existsSync(f) ? "(publish にはフォルダではなく、文書(.md)かデータ(.json)のファイルを渡してください)" : "")
-  if (missing.length) return 1
+  if (missing.length) return
   const vs = files.map((f) => load(resolve(f)))
   // 誤りも注意も check と同じ形で出す(注意を見ずに書き出さないように)。出力の HTML のパスと混ざらないよう stderr に
   vs.forEach((v, i) => {
@@ -167,14 +167,14 @@ async function publish(files: string[], out?: string, quiet = false): Promise<nu
   const built = await buildHtml(vs, files, includeLinkIcons)
   if ("problems" in built) {
     for (const p of built.problems) console.error(`${c.red}${p}${c.reset}`)
-    return 1
+    return
   }
   if (viewerIsStale()) console.warn(`${c.yellow}注意${c.reset} ${STALE}`)
   const dest = resolve(out ?? htmlName(vs[0].spec!.feature.id))
-  if (!writeOut(dest, built.html, (s) => console.error(`${c.red}${s}${c.reset}`))) return 1
+  if (!writeOut(dest, built.html, (s) => console.error(`${c.red}${s}${c.reset}`))) return
   // 大きさはファイルの大きさ(バイト)で出す。文字数で数えると日本語の多い文書で小さく出る
   if (!quiet) console.log(`${c.green}✓${c.reset} ${dest} (${(Buffer.byteLength(built.html) / 1024).toFixed(0)} KB)`)
-  return 0
+  return vs[0].spec
 }
 
 /* ---------- image ---------- */
@@ -192,35 +192,20 @@ async function images(file: string, o: Omit<ImageOpts, "log" | "warn" | "wrote" 
   process.once("SIGTERM", stop)
   try {
     const html = join(tmp, "doc.html")
-    const code = await publish([file], html, true)
-    if (code) return code
-    const spec = load(resolve(file)).spec!
-    const doc = spec.feature.id.replace(/[\\/:*?"<>|]|\.\./g, "_")
-    // 図は全ページから探す(目次と同じ並び)。--page はページの名前(なければ、渡したファイルのページ)のページ全体
-    const pages = spec.pages?.length ? pageOrder(spec).order : [""]
-    const target = o.page && o.section === undefined ? (o.target ?? pageOf(file)) : o.target
-    if (o.page && o.section === undefined && !pages.includes(target ?? "")) {
-      warn(
-        `ページ「${target}」がありません。--page の後ろには、ページの名前(${pageFile(spec.feature.id, "<page>")} の <page>)を書いてください。この文書のページ: ${pages.map((p) => p || "(最初のページ。名前なし)").join("・")}`,
-      )
-      return 1
-    }
-    const pageTitles = Object.fromEntries(docPages(spec).map((p) => [p.id, p.title]))
-    // --json は標準出力を JSON 1つだけにする(書けた分は、途中で失敗しても出す)。注意・失敗は今どおり標準エラー
-    const wrote: Written[] = []
-    let listed: Listed[] | undefined
-    const done = await image(html, doc, pages, {
-      ...o,
-      target,
-      pageTitles,
-      log: (s) => console.log(`${c.green}✓${c.reset} ${s}`),
-      warn,
-      listed: (l: Listed[]) => (listed = l),
-      ...(json ? { wrote: (w: Written) => wrote.push(w) } : {}),
-    })
-    if (o.list && listed) console.log(json ? JSON.stringify(listed, null, 2) : listLines(listed))
-    else if (json && !o.list) console.log(JSON.stringify(wrote, null, 2))
-    return done
+    const spec = await publish([file], html, true)
+    if (!spec) return 1
+    return await exportImages(
+      html,
+      file,
+      spec,
+      {
+        ...o,
+        log: (s) => console.log(`${c.green}✓${c.reset} ${s}`),
+        warn,
+      },
+      json,
+      console.log,
+    )
   } catch (e) {
     // 時間切れも思いがけない失敗も、スタックトレースではなく1行で出す
     const why = (e as Error).name === "TimeoutError" ? "文書と図の描画が時間内に終わりませんでした" : (e as Error).message.split("\n")[0]
@@ -386,7 +371,7 @@ switch (cmd) {
       console.error(help)
       process.exit(1)
     }
-    process.exit(await publish(args, out))
+    process.exit((await publish(args, out)) ? 0 : 1)
   }
   case "image": {
     const out = flag("-o", "out.webp")

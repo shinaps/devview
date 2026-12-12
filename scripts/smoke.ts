@@ -12,6 +12,8 @@ import { basename, join, resolve } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 import { crc32, gzipSync } from "node:zlib"
 import { queue, verificationJobs } from "./parallel.ts"
+import { load as loadDocument } from "../packages/cli/src/documents.ts"
+import { exportImages, type ImageOpts, type Listed } from "../packages/cli/src/image.ts"
 import { launch } from "./chrome.ts"
 import {
   allBlocks,
@@ -394,6 +396,7 @@ const JOBS = verificationJobs()
 const schedule = queue(JOBS)
 const browserReady = launch()
 const smokeHtml = schedule(() => cli("publish", ...examples, "-o", html)).then((out) => process.stdout.write(out))
+const catalogHtml = schedule(() => run(process.execPath, ["scripts/catalog.ts", "--flat", "-o", join(dir, "catalog.html")], { cwd: root }))
 const prep = Promise.all([
   smokeHtml,
   // 表現のキーと名前(利用者が「これで表現して」と頼む呼び名): キーは一意で小文字の kebab-case(描く部品が違うものだけ。変わり種のキーの / や名前の括弧は作らない)、
@@ -485,7 +488,7 @@ const prep = Promise.all([
   }),
   // 部品カタログ: 書き出せる(parts.md の書き方と、書き出す描かれ方だけの文書が check を通る)
   // 選んで見るの項目は全部並べて書き出す(見本の描かれ方の確かめは、選ばれていない項目も見る)。選んで見るそのものは、ほどかない catalog-select.html で確かめる
-  schedule(() => run(process.execPath, ["scripts/catalog.ts", "--flat", "-o", join(dir, "catalog.html")], { cwd: root })),
+  catalogHtml,
   // 選んで見る(select)の確かめの文書: 写真のアップロードのデータに、構成図・API・手順図を選んで見る文書を書き、ほかの文書と一緒に書き出す(上のバーの文書の切り替えのボタンと見比べる)
   schedule(async () => {
     copyFileSync(join(root, "examples/cloudflare-upload.json"), join(dir, "select.json"))
@@ -8296,8 +8299,31 @@ const checkImageCli = async () => {
   const out = join(tmpdir(), "devview-images", id)
   writeFileSync(md, `# 注文\n\n[続き](${id}.more.md)\n`)
   writeFileSync(join(dir, `${id}.more.md`), "# 注文の詳細\n\n" + readFileSync(selectSource, "utf8"))
-  // パイプで渡せるように、標準出力は案内の行などを取り除かず丸ごと読む
-  const json = async (...args) => JSON.parse(await cli("image", md, ...args, "--json"))
+  // 実コマンドは --all で通す。個別の書き出しは同じ HTML とブラウザを使い、選択状態は毎回分ける。
+  const published = join(dir, "image-source.html")
+  const spec = loadDocument(md).spec!
+  const render = async (options: Partial<ImageOpts>) => {
+    const output: string[] = []
+    const code = await exportImages(
+      published,
+      md,
+      spec,
+      {
+        all: false,
+        page: false,
+        dark: false,
+        orient: "auto",
+        log: fail,
+        warn: fail,
+        ...options,
+      },
+      true,
+      (line) => output.push(line),
+      browser,
+    )
+    if (code) fail("書き出しに失敗")
+    return JSON.parse(output.join("\n"))
+  }
   const check = (w, path, type, alt) => {
     if (!w || !existsSync(path) || !w.path?.startsWith("/") || !existsSync(w.path) || realpathSync(w.path) !== realpathSync(path))
       return fail(`書いたファイルが見つからないか path が違う(${path}・${w?.path})`)
@@ -8308,24 +8334,25 @@ const checkImageCli = async () => {
     if (!alt || w.title !== alt || w.alt !== alt) fail(`画像の代替テキストが題と違う(${w.alt}・${alt})`)
   }
   try {
-    const list = await json("--list")
+    await cli("publish", md, "-o", published)
+    const list: Listed[] = await render({ list: true })
     if (list.map((l) => l.item).join(" ") !== "注文 返品 推移" || list.some((l) => l.page !== "more"))
       return fail(`--list に続きのページの項目ごとの図が出ない(${JSON.stringify(list)})`)
     const folder = join(dir, "all-images")
-    const all = await json("--all", "-o", folder)
+    const all = JSON.parse(await cli("image", md, "--all", "-o", folder, "--json"))
     if (all.length !== list.length || list.some((part) => !all.some((img) => img.name === part.name && img.path === join(folder, basename(part.file)) && existsSync(img.path))))
       fail("--all の出力と --list の一覧が一致しない")
     const pick = list[1]
     if (!pick.target) return fail("選ばれていない項目「返品」の図を指定する target がない")
     const png = join(dir, "return.png")
-    const one = await json(pick.target, "-o", png)
+    const one = await render({ target: pick.target, out: png })
     if (one.length !== 1 || one[0].name !== pick.name) fail(`一覧の target「${pick.target}」で「返品」の図だけを書き出せない`)
     check(one[0], png, "png", pick.title || pick.heading || pick.item)
 
-    const page = await json("--page", "more")
+    const page = await render({ page: true, target: "more" })
     if (page.length !== 1 || page[0].width !== 2 * CAPTURE_MIN) fail(`--page で既定の幅の画像が1枚できない(${JSON.stringify(page)})`)
     check(page[0], join(out, `${id}.more.webp`), "webp", "注文の詳細")
-    const section = await json("--section", "状態", "-o", join(dir, "section.webp"))
+    const section = await render({ page: true, section: "状態", out: join(dir, "section.webp") })
     if (section.length !== 1 || section[0].title !== "状態" || !(section[0].height > 0 && section[0].height < page[0].height))
       fail("--section で続きのページから指定した節だけを切り出せない")
     const nope = await cliAny(["image", md, "--page", "nope"])
@@ -9088,6 +9115,7 @@ const allJobs: [string, () => Promise<unknown>, Promise<unknown>?][] = [
           failures.push("[部品カタログ] 文字を大きくすると文書が画面の幅を超える")
       },
     ]),
+    catalogHtml,
   ],
   ["文書と手順", () => checkFrame("top", null, "light", [upload, ...fixtures("ratelimit", "incident")]), smokeHtml],
   ["差分と画像", () => checkFrame("top", null, "light", fixtures("diff", "diff-fit", "screenshot")), smokeHtml],
