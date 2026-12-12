@@ -3,7 +3,7 @@ import { Boxes } from "lucide-react"
 import { useState, type ReactNode } from "react"
 import { Change, panelClass, RowId, STRUCK } from "../components/parts"
 import { Prose } from "../components/Markdown"
-import { LayoutProgress, useFitLayout, ZoomPane } from "../components/ZoomPane"
+import { LayoutProgress, thumbnailCache, useFitLayout, ZoomPane } from "../components/ZoomPane"
 import { BOX_TONE, endMark, layoutGraph, LINE_TONE, measureText, orphanFreeWidth, type EndMark, type GEdge, type GGroup, type GLaid, type GNode } from "../lib/boxGraph"
 import { FONT, rem, textWidth, useFontsVersion } from "../lib/measure"
 import { roundedPath } from "../lib/path"
@@ -56,25 +56,29 @@ type Graph = {
   edges: (GEdge & { kind: string; start: EndMark; end: EndMark; dashed?: boolean; change?: ChangeKind; title?: string })[]
 }
 
+const thumbnails = thumbnailCache<GLaid & { g: Graph }>()
+
 /**
  * 箱と線の図の共通の描き方。箱は HTML(文字を折り返せる)、線と札は SVG。箱に指を置くと、その箱の線とつながる箱だけを強調する。
  * 図は本文では横長の枠にいちばん大きく入る配置の縮図にし、大きく見る画面では枠に合わせて並べ直す(useFitLayout・ZoomPane)
  */
 function GraphView({ label: name, keyText, build, head }: { label: string; keyText: string; build: () => Graph; head?: ReactNode }) {
   const fonts = useFontsVersion()
-  const views = useSpecData().model.spec.views
+  const { spec } = useSpecData().model
+  const { views } = spec
   // 縦・横の配置は、ER図と同じく線のたどりやすさ(交わり・曲がり・長さ。readCost)で選ぶ(read)。向きごとの並びは layoutGraph が交わりも数えて選ぶ
   // (交わりを数えずに選んでいた並びは plain。縮図で交わりの数を比べる)
   const lines = (l: GLaid) => [...l.edges.values()].map((e) => e.pts)
   const { ref, laid, alts, cost, cross, wide, hold, onSettle, onMove } = useFitLayout(
     `${keyText}:${fonts}`,
-    async (aim) => {
+    async (aim, signal) => {
       // 箱の大きさは文字の形で測るので、読み終えてから組み立てる
       await document.fonts?.ready
+      signal?.throwIfAborted()
       const g = withAttach(build(), views)
-      return { ...(await layoutGraph(g.nodes, g.groups, g.edges, aim)), g }
+      return { ...(await layoutGraph(g.nodes, g.groups, g.edges, { ...aim, signal })), g }
     },
-    { read: true, cost: (l) => readCost(lines(l)), crossings: (l) => crossings(lines(l)), plainOf: (l) => (l.plain ? { ...l.plain, g: l.g } : l) },
+    { thumbnails: thumbnails(spec), read: true, cost: (l) => readCost(lines(l)), crossings: (l) => crossings(lines(l)), plainOf: (l) => (l.plain ? { ...l.plain, g: l.g } : l) },
   )
   const [hover, setHover] = useState<string | null>(null)
   // 配置を計算している間の枠。画像にするときは、この印がなくなるまで待つ(lib/capture)
@@ -152,13 +156,7 @@ function GraphCanvas({ laid, hover, setHover }: { laid: GLaid & { g: Graph }; ho
           </div>
         ) : null
       })}
-      <svg
-        key={`${laid.width}x${laid.height}`}
-        aria-hidden="true"
-        width={laid.width}
-        height={laid.height}
-        className="absolute inset-0 animate-page-in overflow-visible motion-reduce:animate-none"
-      >
+      <svg key={`${laid.width}x${laid.height}`} aria-hidden="true" width={laid.width} height={laid.height} className="absolute inset-0 overflow-visible">
         {[...g.edges]
           .sort((a, b) => Number(touches(a)) - Number(touches(b)))
           .map((e) => {

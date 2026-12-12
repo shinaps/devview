@@ -4,9 +4,9 @@ import { CircleAlert, UserRound } from "lucide-react"
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { Markdown } from "../components/Markdown"
 import { HScroll, panelClass } from "../components/parts"
-import { FONT, rem, textWidth, useFontsVersion } from "../lib/measure"
+import { FONT, rem, textWidth, useFontsVersion, useBoxWidth } from "../lib/measure"
 import { cn } from "../lib/utils"
-import { useBoxWidth, useRowCenters } from "./laneKit"
+import { useRowCenters } from "./laneKit"
 import { LaneAttach } from "./LaneAttach"
 
 const DAY = 86400000

@@ -4,8 +4,8 @@ import { FIGURE_BAR, FigureBar } from "@/components/PartTools"
 import { useRef, useState } from "react"
 import { useOverlayHeight } from "@/lib/overlay"
 import { cn } from "@/lib/utils"
-import { FONT, rem, useFontsVersion } from "../../lib/measure"
-import { color, LINE, Lines, NEUTRAL, useWidth, ValueTable, withUnit, wrapLabel } from "./common"
+import { FONT, rem, useFontsVersion, useBoxWidth } from "../../lib/measure"
+import { color, LINE, Lines, NEUTRAL, ValueTable, withUnit, wrapLabel } from "./common"
 
 type P = Extract<Figure, { kind: "pie" }>
 
@@ -32,7 +32,7 @@ const arc = (cx: number, cy: number, r: number, a0: number, a1: number) => [cx +
 export function Pie({ f }: { f: P }) {
   useFontsVersion()
   const box = useRef<HTMLDivElement>(null)
-  const W = useWidth(box)
+  const W = useBoxWidth(box, 240)
   const overlay = useOverlayHeight()
   const [hot, setHot] = useState<number | null>(null)
   const slices = pieSlices(f.slices)

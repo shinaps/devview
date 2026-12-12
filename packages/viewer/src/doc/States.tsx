@@ -2,10 +2,11 @@ import { panelClass } from "../components/parts"
 import { STATE_EDGE_MARK, type StateEdge } from "@shinaps/devview-schema"
 import ELK, { type ElkNode } from "elkjs/lib/elk.bundled.js"
 import { aimOptions, crossings, readCost, type Aim } from "../lib/fit"
-import { FONT, rem, textWidth } from "../lib/measure"
+import { useSpecData } from "../lib/store"
+import { FONT, rem, textWidth, useFontsVersion } from "../lib/measure"
 import { roundedPath, sectionPoints } from "../lib/path"
 import type { Pt } from "../lib/geom"
-import { LayoutProgress, useFitLayout, ZoomPane } from "../components/ZoomPane"
+import { LayoutProgress, thumbnailCache, useFitLayout, ZoomPane } from "../components/ZoomPane"
 import { useState, type ReactNode } from "react"
 import { useZoomFrameHeight } from "@/lib/overlay"
 import { cn } from "../lib/utils"
@@ -115,6 +116,8 @@ function stateOrder(edges: Way[]): string[] {
   }
   return order
 }
+
+const thumbnails = thumbnailCache<Laid>()
 
 /** aim の向きで作れる並びの候補を全部作る。先頭は今までの並び(書いた順を守り、縦は1段の数を絞る) */
 const layouts = (written: StateEdge[], aim: Aim, top: number) => Promise.all(variants(aim).map((v) => layout(written, aim, top, v)))
@@ -227,16 +230,27 @@ const stateCost = (l: Laid) => costs.get(l) ?? costs.set(l, readCost(l.edges.map
  * 画面の状態・ジョブの状態・データの状態のように、「どの状態から何をするとどこへ行くか」を一目で見せる
  */
 export function StateDiagram({ edges, corner }: { edges: StateEdge[]; corner?: ReactNode }) {
+  const fonts = useFontsVersion()
+  const { model } = useSpecData()
   const top = corner ? CORNER_H : 0
   // edges は描くたびに新しい配列になるので、中身で比べる
   // 並びは、向きごとの候補(layouts)から線のたどりやすさ(線の長さと交わり)で選ぶ(ER図と同じ選び方。read)。
   // 拡大縮小のあとに選び直すときも同じ目安で比べ、状態の箱の真ん中を目印にする
-  const { ref, laid, alts, cost, cross, wide, hold, onSettle, onMove } = useFitLayout(`${JSON.stringify(edges)}:${top}`, (aim) => layouts(edges, aim, top), {
-    read: true,
-    cost: stateCost,
-    crossings: (l) => crossings(l.edges.map((e) => e.pts)),
-    points: (l) => new Map(l.nodes.map((n) => [n.id, { x: n.x + l.dx + n.w / 2, y: n.y + l.dy + n.h / 2 }])),
-  })
+  const { ref, laid, alts, cost, cross, wide, hold, onSettle, onMove } = useFitLayout(
+    `${JSON.stringify(edges)}:${top}:${fonts}`,
+    async (aim, signal) => {
+      await document.fonts?.ready
+      signal?.throwIfAborted()
+      return layouts(edges, aim, top)
+    },
+    {
+      read: true,
+      thumbnails: thumbnails(model.spec),
+      cost: stateCost,
+      crossings: (l) => crossings(l.edges.map((e) => e.pts)),
+      points: (l) => new Map(l.nodes.map((n) => [n.id, { x: n.x + l.dx + n.w / 2, y: n.y + l.dy + n.h / 2 }])),
+    },
+  )
   // 指を置いた・選んだ状態。その状態に入る線と出る線を濃く太くし、ほかを薄くする(線の多い図で、どこから来てどこへ行けるかを追えるように。構成図・ER図と同じ動き)
   const [on, setOn] = useState<string | null>(null)
   // キーボードで状態を選べるのは大きく見る画面だけ(本文の縮図は、押すと大きく見る画面を開く1つのボタンとして選ぶ)
@@ -287,7 +301,6 @@ export function StateDiagram({ edges, corner }: { edges: StateEdge[]; corner?: R
             ))}
           </defs>
           <g transform={`translate(${laid.dx},${laid.dy})`}>
-            {/* 並べ直したときは、線と札を新しい配置で描き直して浮かび上がらせ、状態の箱は新しい位置へ動かす */}
             {laid.edges.map((e, i) => (
               <path
                 key={`${i}:${laid.width}x${laid.height}`}
@@ -297,11 +310,7 @@ export function StateDiagram({ edges, corner }: { edges: StateEdge[]; corner?: R
                 data-on={on !== null && lit(e) ? "" : undefined}
                 d={e.d}
                 fill="none"
-                className={cn(
-                  "animate-page-in transition-opacity motion-reduce:animate-none",
-                  on !== null && lit(e) ? "stroke-ink" : "stroke-muted-foreground",
-                  !lit(e) && "opacity-25",
-                )}
+                className={cn("transition-opacity", on !== null && lit(e) ? "stroke-ink" : "stroke-muted-foreground", !lit(e) && "opacity-25")}
                 strokeWidth={on !== null && lit(e) ? 2.5 : 1.5}
                 markerEnd={on !== null && lit(e) ? "url(#state-arrow-on)" : "url(#state-arrow)"}
               />
@@ -309,11 +318,7 @@ export function StateDiagram({ edges, corner }: { edges: StateEdge[]; corner?: R
             {laid.edges.map(
               (e, i) =>
                 e.label && (
-                  <g
-                    key={`${i}:${laid.width}x${laid.height}`}
-                    data-state-label={i}
-                    className={cn("animate-page-in transition-opacity motion-reduce:animate-none", !lit(e) && "opacity-25")}
-                  >
+                  <g key={`${i}:${laid.width}x${laid.height}`} data-state-label={i} className={cn("transition-opacity", !lit(e) && "opacity-25")}>
                     {/* ラベルは枠のない素の文字にし、後ろを図の地の色で塗って下を通る線を消す(手順図のラベルと同じ) */}
                     <rect x={e.label.x} y={e.label.y} width={e.label.w} height={e.label.h} className="fill-panel" />
                     {e.label.lines.map((t, k) => (

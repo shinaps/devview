@@ -76,17 +76,23 @@ export function GuideSite({ guide, initial }: { guide: Guide; initial: Loaded })
   const restore = useRef(0)
   const item = guide.items.find((i) => i.key === part)
   const recipe = guide.recipes.find((x) => "recipe-" + x.key === part)
-  const visible = useMemo(() => {
-    const terms = query.trim().normalize("NFKC").toLowerCase().split(/\s+/)
-    const matches = (...fields: string[]) => {
-      const text = fields.join(" ").normalize("NFKC").toLowerCase()
-      return terms.every((t) => text.includes(t))
-    }
+  // 本文は入力のたびに正規化しない。空検索では索引も走査しない。
+  const index = useMemo(() => {
+    const normalize = (...fields: string[]) => fields.join(" ").normalize("NFKC").toLowerCase()
     return {
-      items: guide.items.filter((x) => matches(x.key, x.name, x.use, x.group, x.how, x.body)),
-      recipes: query.trim() ? guide.recipes.filter((x) => matches("分析レシピ recipe", x.key, x.title, x.description)) : [],
+      items: guide.items.map((x) => normalize(x.key, x.name, x.use, x.group, x.how, x.body)),
+      recipes: guide.recipes.map((x) => normalize("分析レシピ recipe", x.key, x.title, x.description)),
     }
-  }, [guide, query])
+  }, [guide])
+  const visible = useMemo(() => {
+    if (!query.trim()) return { items: guide.items, recipes: [] }
+    const terms = query.trim().normalize("NFKC").toLowerCase().split(/\s+/)
+    const matches = (text: string) => terms.every((t) => text.includes(t))
+    return {
+      items: guide.items.filter((_, i) => matches(index.items[i])),
+      recipes: guide.recipes.filter((_, i) => matches(index.recipes[i])),
+    }
+  }, [guide, index, query])
   const browsing = query.trim() || (!item && !recipe && part !== "start")
   useEffect(() => {
     const pop = (event: PopStateEvent) => {
@@ -114,7 +120,8 @@ export function GuideSite({ guide, initial }: { guide: Guide; initial: Loaded })
     document.title = (query ? "検索" : (item?.name ?? recipe?.title ?? (part === "start" ? "はじめに" : "部品一覧"))) + " – DevView"
   }, [part, item, recipe, query])
   const single = useMemo(() => ({ ...initial, specs: initial.specs.filter((x) => x.id === initial.currentId) }), [initial])
-  const nav = <Sidebar guide={guide} active={query ? "" : part} />
+  const active = query.trim() ? "" : part
+  const nav = useMemo(() => <Sidebar guide={guide} active={active} />, [guide, active])
   return (
     <TooltipProvider>
       <div
@@ -122,18 +129,21 @@ export function GuideSite({ guide, initial }: { guide: Guide; initial: Loaded })
         onClick={(e) => {
           const a = (e.target as HTMLElement).closest<HTMLAnchorElement>("a")
           if (!a || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.button) return
+          let next = new URL(a.href)
           if (!a.hasAttribute("data-guide")) {
-            if (a.getAttribute("href")?.startsWith("#")) {
+            if (!a.getAttribute("href")?.startsWith("#")) return
+            const hash = decodeURIComponent(a.hash.slice(1))
+            const section = guide.items.find((x) => x.name === hash)
+            if (!section) {
               e.preventDefault()
-              const hash = decodeURIComponent(a.hash.slice(1))
-              const section = guide.items.find((x) => x.name === hash)
-              location.assign(section ? partURL(section.key) : reader + a.hash)
+              location.assign(reader + a.hash)
+              return
             }
-            return
+            // 部品間の参照でも単一 HTML 全体を再ロードしない。
+            next = new URL(partURL(section.key), location.href)
           }
           e.preventDefault()
-          const next = new URL(a.href)
-          if (next.href !== location.href) {
+          if (next.href !== location.href || query.trim()) {
             try {
               history.replaceState({ guideQuery: query, guideTop: main.current?.scrollTop }, "")
               history.pushState(null, "", next)
@@ -144,7 +154,7 @@ export function GuideSite({ guide, initial }: { guide: Guide; initial: Loaded })
           }
           setPart(current())
           setQuery("")
-          main.current?.scrollTo(0, 0)
+          if (!query && current() === part) main.current?.scrollTo(0, 0)
           main.current?.focus({ preventScroll: true })
         }}
       >

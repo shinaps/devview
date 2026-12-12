@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useSyncExternalStore, useState, useLayoutEffect, type RefObject } from "react"
 
 /**
  * 1rem の px。図の箱や余白は rem で決め、ここで px に直して ELK や SVG に渡す
@@ -51,7 +51,26 @@ export function textWidth(text: string, size: number, weight: number, mono = fal
 
 let probe: HTMLSpanElement | null = null
 const cssCache = new Map<string, number>()
-let cssFonts = -1
+// ガイドのページごとに読み込み済みフォントを待つと、図を開くたびに同じ配置を計算し直す。
+// 文字の形が変わるときだけ、計測結果と React 側の配置を一緒に更新する。
+let fontsVersion = 0
+const listeners = new Set<() => void>()
+if (typeof document !== "undefined")
+  document.fonts?.addEventListener("loadingdone", () => {
+    cssCache.clear()
+    fontsVersion++
+    for (const notify of listeners) notify()
+  })
+
+function subscribe(notify: () => void) {
+  listeners.add(notify)
+  return () => listeners.delete(notify)
+}
+const version = () => fontsVersion
+
+export function useFontsVersion() {
+  return useSyncExternalStore(subscribe, version, version)
+}
 
 /**
  * 本文と同じ字形の設定(font-feature-settings)で出す文字の幅。tabular なら数字を等幅にする。canvas ではこれらを指定できず、
@@ -60,12 +79,6 @@ let cssFonts = -1
 export function cssWidth(text: string, size: number, weight: number, tabular = false) {
   if (typeof document === "undefined") return textWidth(text, size, weight)
   // 測るたびに配置を計算し直すので、同じ文字は覚えておく(グラフはマウスを動かすたびに描き直し、目盛りを全部測る)。
-  // フォントを読み終えたら幅が変わるので、読み込み済みのフォントの数が変わったら忘れる
-  const fonts = document.fonts ? [...document.fonts].filter((f) => f.status === "loaded").length : 0
-  if (fonts !== cssFonts) {
-    cssCache.clear()
-    cssFonts = fonts
-  }
   const key = `${weight} ${size} ${tabular ? 1 : 0} ${text}`
   const hit = cssCache.get(key)
   if (hit !== undefined) return hit
@@ -81,28 +94,25 @@ export function cssWidth(text: string, size: number, weight: number, tabular = f
   probe.style.fontVariantNumeric = tabular ? "tabular-nums" : ""
   probe.textContent = text
   const w = Math.ceil(probe.getBoundingClientRect().width)
+  // serve で長時間文書を入れ替えても古い目盛りを保持し続けない。
+  if (cssCache.size >= 4096) cssCache.clear()
   cssCache.set(key, w)
   return w
 }
 
-/**
- * 文字の形(Web フォント)を読み終えるたびに増える数。読み終わる前に測った幅は代わりのフォントの幅なので、読み終えたら測り直す。
- * 最初のカードを描く時点ではフォントの読み込みがまだ始まっていない(status が loaded に見える)ことがあるので、
- * 「読み込み済みか」ではなく読み込みが終わった知らせ(loadingdone)を聞く
- */
-export function useFontsVersion() {
-  const [n, setN] = useState(0)
-  useEffect(() => {
-    const fonts = typeof document === "undefined" ? undefined : document.fonts
-    if (!fonts) return
-    let live = true
-    const bump = () => live && setN((x) => x + 1)
-    fonts.addEventListener("loadingdone", bump)
-    fonts.ready.then(bump)
-    return () => {
-      live = false
-      fonts.removeEventListener("loadingdone", bump)
-    }
-  }, [])
-  return n
+// 初回の ResizeObserver 通知は仮の幅で描いた後に来る。描画前に同じ内容幅を測り、
+// 縮図の中でも transform で縮小される前の幅を使う。
+export function useBoxWidth(ref: RefObject<HTMLElement | null>, min = 0) {
+  const [width, setWidth] = useState(760)
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const style = getComputedStyle(el)
+    const update = (w: number) => setWidth(Math.max(min, Math.round(w)))
+    update(el.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight))
+    const observer = new ResizeObserver(([entry]) => update(entry.contentRect.width))
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [ref, min])
+  return width
 }

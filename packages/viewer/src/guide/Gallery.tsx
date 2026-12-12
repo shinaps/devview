@@ -1,11 +1,11 @@
 import { parseDoc, type GuideItem, type GuideRecipe } from "@shinaps/devview-schema"
 import { Terminal } from "lucide-react"
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { DocExample } from "@/doc/Doc"
 import { partURL } from "./links"
 
 // 一覧の縮図も本物の部品を使う。画面外の複雑な図は配置せず、操作は詳細画面で受ける。
-function Thumbnail({ item }: { item: GuideItem }) {
+const Thumbnail = memo(function Thumbnail({ item }: { item: GuideItem }) {
   const box = useRef<HTMLDivElement>(null)
   const [mounted, setMounted] = useState(false)
   useEffect(() => {
@@ -21,10 +21,8 @@ function Thumbnail({ item }: { item: GuideItem }) {
       const fit = outer.clientWidth / inner.offsetWidth
       const scale = Math.min(fit, Math.max(fit * 0.68, outer.clientHeight / Math.max(inner.offsetHeight, 1)))
       // 長い見本は冒頭を見せ、表や差分の文字まで縮んでしまうのを防ぐ。
-      const tall = inner.offsetHeight * scale > outer.clientHeight
-      inner.style.top = tall ? "0" : "50%"
-      inner.style.transformOrigin = tall ? "top center" : "center"
-      inner.style.transform = `translate(-50%, ${tall ? "0" : "-50%"}) scale(${scale})`
+      const top = Math.max(0, (outer.clientHeight - inner.offsetHeight * scale) / 2)
+      inner.style.transform = `translate(-50%, ${top}px) scale(${scale})`
     }
     const observer = new ResizeObserver(resize)
     observer.observe(outer)
@@ -33,6 +31,7 @@ function Thumbnail({ item }: { item: GuideItem }) {
     return () => observer.disconnect()
   }, [mounted])
   const source = useMemo(() => {
+    if (!mounted) return ""
     // 一覧では切り替え操作そのものを示す見本だけにメニューを残す。
     const [first, second] = parseDoc(item.body)
     return first?.type === "select" && first.items.length > 1 && item.key !== "select"
@@ -48,17 +47,17 @@ function Thumbnail({ item }: { item: GuideItem }) {
             .join("\n")
             .trimEnd()
         : item.body
-  }, [item])
+  }, [item, mounted])
   return (
     <div ref={box} inert aria-hidden="true" className="pointer-events-none relative aspect-[1.8] overflow-hidden">
       {mounted && (
-        <div className="absolute top-1/2 left-1/2 w-[580px] origin-center p-5 [&_[data-part-tools]]:invisible">
+        <div className="absolute top-0 left-1/2 w-[580px] origin-top p-5 has-[[data-capture-busy]]:invisible [&_[data-part-tools]]:invisible">
           <DocExample source={source} thumbnail />
         </div>
       )}
     </div>
   )
-}
+})
 
 function Grid({ items }: { items: GuideItem[] }) {
   return (

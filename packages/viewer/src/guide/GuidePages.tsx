@@ -1,5 +1,5 @@
 import { installSkills, updateSkills, latestCommand, splitTitle, type Guide, type GuideItem, type GuideRecipe } from "@shinaps/devview-schema"
-import { ArrowLeft, ArrowRight, ArrowUpRight, Check, ChevronRight, Copy } from "lucide-react"
+import { ArrowLeft, ArrowRight, ArrowUpRight, Check, CircleAlert, ChevronRight, Copy } from "lucide-react"
 import { useEffect, useState } from "react"
 import { Button, buttonVariants } from "@/components/ui/button"
 import { DocExample } from "@/doc/Doc"
@@ -13,24 +13,21 @@ function CopyButton({ value }: { value: string }) {
     const timer = setTimeout(() => set("idle"), 2300)
     return () => clearTimeout(timer)
   }, [state])
+  const status = state === "idle" ? "" : state === "ok" ? "コピーしました" : "コピーできませんでした"
   return (
-    <Button
-      size="sm"
-      variant="outline"
-      className="h-auto max-w-full py-1.5 whitespace-normal"
-      onClick={async () => set((await copyText(value)) ? "ok" : "error")}
-      aria-live="polite"
-    >
-      {state === "ok" ? <Check /> : <Copy />}
-      {state === "idle" ? "コピー" : state === "ok" ? "コピーしました" : "コピーできませんでした"}
+    <Button size="icon" variant="outline" aria-label="コマンドをコピー" title={status || "コピー"} onClick={async () => set((await copyText(value)) ? "ok" : "error")}>
+      {state === "ok" ? <Check className="text-new" /> : state === "error" ? <CircleAlert className="text-destructive" /> : <Copy />}
+      <span role="status" className="sr-only">
+        {status}
+      </span>
     </Button>
   )
 }
 
 function Command({ text }: { text: string }) {
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-soft/50 px-4 py-2">
-      <code className="min-w-0 flex-1 basis-48 text-sm [overflow-wrap:anywhere]">{text}</code>
+    <div className="flex items-center justify-between gap-3 rounded-lg border border-line bg-soft/50 px-3 py-2">
+      <code className="min-w-0 flex-1 text-sm [overflow-wrap:anywhere]">{text}</code>
       <CopyButton value={text} />
     </div>
   )
@@ -80,18 +77,21 @@ export function Detail({ item, guide }: { item: GuideItem; guide: Guide }) {
         {item.group}
       </div>
       <h1 className="mb-6 text-xl font-semibold tracking-tight">{item.name}</h1>
-      <DocExample source={item.body} />
-      <div className="mt-10 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-5">
-        {[index - 1, index + 1].map((n, i) => {
-          const next = guide.items[n]
-          return (
-            <a data-guide key={i} href={partURL(next?.key ?? "")} className={buttonVariants({ variant: "outline" })}>
-              {!i && <ArrowLeft />}
-              {next?.name ?? "部品一覧"}
-              {!!i && <ArrowRight />}
-            </a>
-          )
-        })}
+      {/* 配置前の仮の高さで次の見本やページ送りを一瞬表示すると、押せる場所が移動する。 */}
+      <div className="group/example [&>article>*:has([data-capture-busy])~*]:invisible">
+        <DocExample source={item.body} />
+        <div className="mt-10 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-5 group-has-[[data-capture-busy]]/example:invisible">
+          {[index - 1, index + 1].map((n, i) => {
+            const next = guide.items[n]
+            return (
+              <a data-guide key={i} href={partURL(next?.key ?? "")} className={buttonVariants({ variant: "outline" })}>
+                {!i && <ArrowLeft />}
+                {next?.name ?? "部品一覧"}
+                {!!i && <ArrowRight />}
+              </a>
+            )
+          })}
+        </div>
       </div>
     </>
   )

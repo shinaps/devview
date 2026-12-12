@@ -6,19 +6,6 @@ import { useLayoutEffect, useState, type RefObject } from "react"
  */
 export const LANE_COLORS = ["var(--color-series-1)", "var(--color-series-2)", "var(--color-series-3)", "var(--color-series-4)", "var(--color-series-5)", "var(--color-series-6)"]
 
-/** 要素の中身の幅(px)。枠に合わせて図を描き直す(viewBox で拡大すると、広い画面で文字まで大きくなる) */
-export function useBoxWidth(ref: RefObject<HTMLElement | null>, initial = 760) {
-  const [w, setW] = useState(initial)
-  useLayoutEffect(() => {
-    const el = ref.current
-    if (!el) return
-    const ro = new ResizeObserver(([e]) => setW(Math.round(e.contentRect.width)))
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [ref])
-  return w
-}
-
 /**
  * 行の縦の中心(px、base の上端から)。行の高さは文字の折り返しで変わるので、描いたあとに測る
  * (図の線を行に合わせるため。決め打ちの高さにすると、折り返した行で線がずれる)

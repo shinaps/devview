@@ -120,7 +120,7 @@ export function Doc() {
     // 大きく見る画面で選んだ図の向きは、文書ごとに覚える
     <OrientKeyCtx value={`devview:orient:${f.id}`}>
       <div className="@container/doc">
-        <div data-doc-grid className="grid animate-page-in px-10 pt-9 pb-24 motion-reduce:animate-none max-md:px-4 max-md:pt-5 max-md:pb-12 print:p-0">
+        <div data-doc-grid className="grid px-10 pt-9 pb-24 max-md:px-4 max-md:pt-5 max-md:pb-12 print:p-0">
           <Column folded={folded} onFolded={setFolded} heads={heads}>
             <header className="mb-6">
               <BackButton />

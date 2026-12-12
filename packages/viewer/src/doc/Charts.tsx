@@ -15,7 +15,7 @@ import {
 import { FIGURE_BAR, FigureBar } from "@/components/PartTools"
 import { Fragment, useLayoutEffect, useRef, useState } from "react"
 import { useOverlayHeight } from "@/lib/overlay"
-import { FONT, rem, cssWidth, textWidth, useFontsVersion } from "../lib/measure"
+import { FONT, rem, cssWidth, textWidth, useFontsVersion, useBoxWidth } from "../lib/measure"
 import { cn } from "../lib/utils"
 import { labelWords, Tip, TipRow, useTip, ValueTable } from "./figures/common"
 
@@ -166,14 +166,7 @@ function SeriesChart({ chart }: { chart: Chart }) {
   const box = useRef<HTMLDivElement>(null)
   const tip = useRef<HTMLDivElement>(null)
   const [tipSize, setTipSize] = useState({ w: 0, h: 0 })
-  const [W, setW] = useState(760)
-  useLayoutEffect(() => {
-    const el = box.current
-    if (!el) return
-    const ro = new ResizeObserver(([e]) => setW(Math.max(320, Math.round(e.contentRect.width))))
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [])
+  const W = useBoxWidth(box, 320)
   // 吹き出しの置き場所は、実際の大きさで決める(文字の幅から見積もると、フォントや倍率でずれてしきい値のラベルにかぶる)
   useLayoutEffect(() => {
     const el = tip.current
@@ -1031,14 +1024,7 @@ function Waterfall({ chart }: { chart: Chart }) {
   // 吹き出しはほかのグラフと同じ部品で、指を置いた棒の値と前後を出す
   const { box: tipBox, tip, show, hide } = useTip()
   const unit = SERIES_UNIT.exec(chart.series[0] ?? "")?.[1].trim() ?? ""
-  const [W, setW] = useState(760)
-  useLayoutEffect(() => {
-    const el = box.current
-    if (!el) return
-    const ro = new ResizeObserver(([e]) => setW(Math.max(320, Math.round(e.contentRect.width))))
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [])
+  const W = useBoxWidth(box, 320)
   const overlay = useOverlayHeight()
   const bars = waterfallBars(chart)
   const n = Math.max(1, bars.length)

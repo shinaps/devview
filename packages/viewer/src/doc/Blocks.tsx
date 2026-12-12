@@ -1,6 +1,7 @@
 import { REPLY_STATUS, type DocBlock, type ReplyItem, type ReplyStatus, type StatItem, type TreeItem } from "@shinaps/devview-schema"
 import { CircleX, CornerDownRight, File, Folder, TriangleAlert, UserRound, type LucideIcon } from "lucide-react"
-import { Fragment, useContext, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react"
+import { Fragment, useContext, useLayoutEffect, useRef, type CSSProperties, type ReactNode } from "react"
+import { rem, useBoxWidth } from "@/lib/measure"
 import { useSpecData } from "@/lib/store"
 import { cn } from "@/lib/utils"
 import { InCompare } from "@/lib/overlay"
@@ -78,20 +79,8 @@ export function Stats({ items }: { items: StatItem[] }) {
   const ref = useRef<HTMLDivElement>(null)
   // 比べる表の中では、数のカードの枠を付けない(表の行の線の中に、もう1つ枠を重ねない)
   const bare = useContext(InCompare)
-  // 幅を測るまでは、本文の列の既定の幅(4枚入る)で割る
-  const [fit, setFit] = useState(4)
-  useLayoutEffect(() => {
-    const el = ref.current
-    if (!el) return
-    const update = () => {
-      const rem = parseFloat(getComputedStyle(document.documentElement).fontSize)
-      setFit(Math.max(1, Math.floor((el.clientWidth + STAT_GAP * rem) / ((STAT_MIN + STAT_GAP) * rem))))
-    }
-    update()
-    const ro = new ResizeObserver(update)
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [])
+  const width = useBoxWidth(ref)
+  const fit = Math.max(1, Math.floor((width + rem(STAT_GAP)) / rem(STAT_MIN + STAT_GAP)))
   const rows = statRows(items.length, fit)
   // どの行も、いちばん枚数の多い行の幅でカードを割る(5枚を 3+2 にしたとき、2枚の行のカードだけ広くならないように)
   const cols = Math.max(...rows)
@@ -107,7 +96,8 @@ export function Stats({ items }: { items: StatItem[] }) {
                 <span className={cn("text-sm font-medium text-muted-foreground", shortItem(x.label))}>
                   <Markdown text={x.label} inline />
                 </span>
-                <StatValue value={x.value} className={x.tone ? TONE[x.tone] : "text-ink"} />
+                {/* 列数が確定した幅で、初回描画前に文字サイズを測り直す。 */}
+                <StatValue key={cols} value={x.value} className={x.tone ? TONE[x.tone] : "text-ink"} />
                 {/* 補足は説明より小さくする(同じ大きさだと、しきい値などの補足が説明と同じ重さに見える) */}
                 {(x.note || (x.tone && TONE_MARK[x.tone])) && <StatNote note={x.note} tone={x.tone} />}
               </div>

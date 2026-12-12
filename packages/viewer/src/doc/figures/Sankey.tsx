@@ -4,8 +4,8 @@ import { FIGURE_BAR, FigureBar } from "@/components/PartTools"
 import { useState } from "react"
 import { useOverlayHeight } from "@/lib/overlay"
 import { cn } from "@/lib/utils"
-import { FONT, rem, useFontsVersion } from "../../lib/measure"
-import { color, LINE, Lines, linesWidth, NEUTRAL, pct, SERIES, Tip, TipRow, useTip, useWidth, ValueTable, withUnit, wrapLabel } from "./common"
+import { FONT, rem, useFontsVersion, useBoxWidth } from "../../lib/measure"
+import { color, LINE, Lines, linesWidth, NEUTRAL, pct, SERIES, Tip, TipRow, useTip, ValueTable, withUnit, wrapLabel } from "./common"
 
 type S = Extract<Figure, { kind: "sankey" }>
 
@@ -43,7 +43,7 @@ type Item = { id: string; real: boolean; value: number; col: number }
 export function Sankey({ f }: { f: S }) {
   useFontsVersion()
   const { box, tip, show, hide } = useTip()
-  const W = useWidth(box)
+  const W = useBoxWidth(box, 240)
   const overlay = useOverlayHeight()
   const [hot, setHot] = useState<string | null>(null)
   const { nodes, layer, kept } = sankeyLayers(f.links)

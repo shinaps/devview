@@ -1,5 +1,5 @@
 import { ArrowUpRight, Menu, PanelLeftClose, PanelLeftOpen, X } from "lucide-react"
-import { type ReactNode, useEffect, useId, useRef, useState } from "react"
+import { type ReactNode, useEffect, useLayoutEffect, useId, useRef, useState } from "react"
 import { Button } from "./ui/button"
 import { cn } from "@/lib/utils"
 import { storage } from "@/lib/storage"
@@ -80,7 +80,7 @@ export function ReaderFrame({ nav, toolbar, children, guide = false }: { nav?: R
     nav
   )
   const side = useRef<HTMLElement>(null)
-  useEffect(() => {
+  useLayoutEffect(() => {
     const active = side.current?.querySelector('[aria-current="page"]')
     active?.scrollIntoView({ block: "nearest" })
   }, [nav, collapsed])

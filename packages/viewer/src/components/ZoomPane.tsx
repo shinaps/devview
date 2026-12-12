@@ -1,6 +1,6 @@
 import { panelClass } from "./parts"
 import { LoaderCircle, Maximize, Minus, Plus } from "lucide-react"
-import { useContext, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react"
+import { useContext, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react"
 import { flushSync } from "react-dom"
 import { Button } from "@/components/ui/button"
 import { ButtonGroup } from "@/components/ui/button-group"
@@ -10,10 +10,10 @@ import { cn } from "@/lib/utils"
 import { FigureBar } from "@/components/PartTools"
 import { ExpandCtx, onExpandFocus, StagedCtx, useOrient, useZoomFrameHeight, ZOOM_BAND } from "@/lib/overlay"
 
-// 配置が終わるまで空枠に見えないようにする。枠は幅を測る要素なので、描画後も同じ DOM を使う。
+// 短い配置で読み込みの印が点滅しないよう、表示だけ150ms遅らせる。枠は幅を測る要素なので、描画後も同じ DOM を使う。
 export function LayoutProgress() {
   return (
-    <span role="status" className="grid h-full place-items-center text-faint">
+    <span role="status" className="grid h-full place-items-center text-faint transition-opacity delay-150 duration-0 starting:opacity-0">
       <LoaderCircle className="size-5 motion-safe:animate-spin" aria-hidden="true" />
       <span className="sr-only">図を配置中</span>
     </span>
@@ -224,6 +224,18 @@ const STEP = 1.2
 /** 配置の候補。ふつうの向き(左から右)と上から下。枠の縦横に合うほうを選ぶ */
 const AIMS: Aim["dir"][] = ["RIGHT", "DOWN"]
 /** 本文の縮図の配置を求める枠の幅の倍率(WIDE の幅に掛ける) */
+type Placement<L> = { l: L; hold?: Hold; alts?: Alt[]; cost?: number; cross?: [number, number] }
+// 本文の縮図は表示幅に依存しない。入力だけで配置が決まる図に限り、直近の結果を再利用する。
+export function thumbnailCache<L>() {
+  // 文書を切り替えたら、古い文書の見本や札への参照も一緒に解放する。
+  const documents = new WeakMap<object, Map<string, Placement<L>>>()
+  return (document: object) => {
+    let cache = documents.get(document)
+    if (!cache) documents.set(document, (cache = new Map()))
+    return cache
+  }
+}
+
 const WIDE_STEPS = [1, 1.25, 1.5, 1.75, 2, 3]
 
 /**
@@ -240,8 +252,15 @@ const WIDE_STEPS = [1, 1.25, 1.5, 1.75, 2, 3]
  */
 export function useFitLayout<L extends { width: number; height: number }>(
   key: string,
-  make: (aim: Aim) => Promise<L | L[]>,
-  opts: { cost?: (l: L) => number; read?: boolean; points?: (l: L) => Map<string, { x: number; y: number }>; crossings?: (l: L) => number; plainOf?: (l: L) => L } = {},
+  make: (aim: Aim, signal?: AbortSignal) => Promise<L | L[]>,
+  opts: {
+    thumbnails?: Map<string, Placement<L>>
+    cost?: (l: L) => number
+    read?: boolean
+    points?: (l: L) => Map<string, { x: number; y: number }>
+    crossings?: (l: L) => number
+    plainOf?: (l: L) => L
+  } = {},
 ) {
   const ref = useRef<HTMLDivElement>(null)
   const overlay = useZoomFrameHeight()
@@ -255,9 +274,12 @@ export function useFitLayout<L extends { width: number; height: number }>(
   const [w, setW] = useState(0)
   // make は1つの向きに何通りかの並び(候補)を返してよい。全部を並べて選ぶ。先頭はその図のふつうの並び(並びの候補を足す前の並び)で、plain に集める。
   // 1つだけ返す図で、中で選び直した配置は、plainOf が選び直す前の配置を返す
-  const makeAll = (aims: Aim[], plain?: L[]) =>
-    Promise.all(aims.map(make)).then((ls) => ls.flatMap((x) => (Array.isArray(x) ? (plain?.push(x[0]), x) : (plain?.push(opts.plainOf?.(x) ?? x), [x]))))
-  const [state, setState] = useState<{ l: L; hold?: Hold; alts?: Alt[]; cost?: number; cross?: [number, number] } | null>(null)
+  const makeAll = (aims: Aim[], plain?: L[], signal?: AbortSignal) =>
+    Promise.all(aims.map((aim) => make(aim, signal))).then((ls) => ls.flatMap((x) => (Array.isArray(x) ? (plain?.push(x[0]), x) : (plain?.push(opts.plainOf?.(x) ?? x), [x]))))
+  const cache = overlay === null ? opts.thumbnails : undefined
+  const cached = useMemo(() => cache?.get(key), [cache, key])
+  const [computed, setState] = useState<Placement<L> | null>(null)
+  const state = cached ?? computed
   const pinned = useRef(false)
   // 最初に選んだ配置(拡大縮小で選び直すときの縦の候補)と、いま描いている配置
   const base = useRef<L | null>(null)
@@ -283,7 +305,8 @@ export function useFitLayout<L extends { width: number; height: number }>(
   }, [overlay])
   useEffect(() => {
     if (overlay !== null && !w) return
-    let live = true
+    if (cached) return
+    const task = new AbortController()
     const aims: Aim[] =
       overlay === null
         ? AIMS.map(wideAim)
@@ -294,16 +317,17 @@ export function useFitLayout<L extends { width: number; height: number }>(
     // 縦長でないものがあれば広げない(配置を求める手間を増やさない)。選ぶのは landscape(縦長でなく、横長の枠にいちばん大きく入るもの)
     const plain: L[] = []
     const wider = (ls: L[]) =>
-      overlay !== null || ls.some(wideEnough)
+      task.signal.aborted || overlay !== null || ls.some(wideEnough)
         ? ls
         : makeAll(
             WIDE_STEPS.slice(1).flatMap((k) => AIMS.map((d) => ({ ...wideAim(d), width: wideAim(d).width * k }))),
             plain,
+            task.signal,
           ).then((more) => [...ls, ...more])
-    void makeAll(aims, plain)
+    void makeAll(aims, plain, task.signal)
       .then(wider)
       .then((all) => {
-        if (!live) return
+        if (task.signal.aborted) return
         // 同じ大きさの配置(広げても変わらない図)は1つにする。read の図は、並びだけが違う候補(同じ大きさで線の交わり方が違う)の中から、線のいちばんたどりやすいものを残す
         const price = all.map((l) => (opts.read && opts.cost ? opts.cost(l) : 0))
         const keep = all.flatMap((l, i) =>
@@ -316,14 +340,20 @@ export function useFitLayout<L extends { width: number; height: number }>(
         base.current = l
         // 縮図の線の交わり(選んだ配置と、ふつうの並びだけから大きさで選んだときの配置)。並びの候補を足して線で選ぶと交わりが減る(増えない)かを smoke が見る
         const cross: [number, number] | undefined = overlay === null && opts.crossings && plain.length ? [opts.crossings(l), opts.crossings(plain[landscape(plain)])] : undefined
-        setState({ l, alts: ls.flatMap((x, i) => (x === l ? [] : [{ width: x.width, height: x.height, cost: cost?.[i] }])), cost: cost?.[ls.indexOf(l)], cross })
+        const result = { l, alts: ls.flatMap((x, i) => (x === l ? [] : [{ width: x.width, height: x.height, cost: cost?.[i] }])), cost: cost?.[ls.indexOf(l)], cross }
+        if (cache) {
+          cache.set(key, result)
+          if (cache.size > 12) cache.delete(cache.keys().next().value!)
+        }
+        setState(result)
       })
-    return () => {
-      live = false
-    }
+      .catch((error) => {
+        if (!task.signal.aborted || error !== task.signal.reason) throw error
+      })
+    return () => task.abort()
     // make は描くたびに作り直されるので、図の中身(key)と枠で決める
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, w, overlay, wide, down])
+  }, [key, w, overlay, wide, down, cache, cached])
   // frame: 枠の幅(w)と高さ(h)
   const onSettle = async (v: View, frame: { w: number; h: number }, center: { x: number; y: number }) => {
     const b = base.current

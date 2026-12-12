@@ -35,7 +35,7 @@ import {
 import "@xyflow/react/dist/style.css"
 import ELK, { type ElkExtendedEdge, type ElkNode } from "elkjs/lib/elk.bundled.js"
 import { IterationCw, SquareArrowDownRight, Zap } from "lucide-react"
-import { createContext, memo, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type FocusEvent, type ReactNode } from "react"
+import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useId, useMemo, useRef, useState, type FocusEvent, type ReactNode } from "react"
 import { cn, scrollBehavior } from "@/lib/utils"
 import { land, mark } from "../lib/land"
 import { zoneIcon } from "@/lib/cloudIcons"
@@ -1829,30 +1829,37 @@ async function layoutDir(spec: Spec, sizes: Sizes, dir: Dir, plan: Plan, split =
  * 鍵は spec ごとに1度だけ作り、覚える配置は直近の LAID_KEEP 個まで(serve で保存を重ねても溜めない)
  */
 const LAID_KEEP = 32
-const laidCache = new Map<string, ReturnType<typeof layout>>()
+type Layout = Awaited<ReturnType<typeof layout>>
+// 再訪時は最初の描画から完成した配置を使い、配置前の仮の高さに戻さない。
+type LayoutEntry = { pending: Promise<Layout>; ready?: Layout }
+const laidCache = new Map<string, LayoutEntry>()
 const contentKeys = new WeakMap<Spec, string>()
 const contentKey = (spec: Spec) => {
   let k = contentKeys.get(spec)
   if (k === undefined) contentKeys.set(spec, (k = JSON.stringify({ ...spec, doc: undefined, pages: undefined })))
   return k
 }
-function layoutOnce(spec: Spec, loops: Loops, plan: Plan, fold: boolean, key: string) {
-  const k = `${key}\n${contentKey(spec)}`
-  let p = laidCache.get(k)
+function layoutOnce(spec: Spec, loops: Loops, plan: Plan, fold: boolean, k: string) {
+  const p = laidCache.get(k)
   if (p) {
     // 使った配置を新しい側へ(古い側から捨てる)
     laidCache.delete(k)
     laidCache.set(k, p)
-    return p
+    return p.pending
   }
-  p = layout(spec, loops, plan, fold)
+  const entry: LayoutEntry = { pending: layout(spec, loops, plan, fold) }
   // smoke が、ページを移って同じ図を描くときに配置をやり直していないか(この数が増えないか)を確かめる
   ;(globalThis as { __devviewLayouts?: number }).__devviewLayouts = ((globalThis as { __devviewLayouts?: number }).__devviewLayouts ?? 0) + 1
-  laidCache.set(k, p)
+  laidCache.set(k, entry)
   if (laidCache.size > LAID_KEEP) laidCache.delete(laidCache.keys().next().value!)
   // 失敗した配置は覚えない(次に描くときにやり直す)
-  p.catch(() => laidCache.get(k) === p && laidCache.delete(k))
-  return p
+  entry.pending.then(
+    (result) => {
+      entry.ready = result
+    },
+    () => laidCache.get(k) === entry && laidCache.delete(k),
+  )
+  return entry.pending
 }
 
 async function layout(spec: Spec, loops: Loops, plan: Plan, fold = true) {
@@ -2392,7 +2399,7 @@ function ElkEdge({ id, data, markerEnd, markerStart }: EdgeProps<Edge<EdgeData>>
   const tip = tipStep && data.heads?.tips[tipStep.head]
   return (
     <>
-      <BaseEdge path={roundedPath(data.points)} markerEnd={markerEnd} markerStart={markerStart} style={edgeStyle(data)} className="animate-page-in motion-reduce:animate-none" />
+      <BaseEdge path={roundedPath(data.points)} markerEnd={markerEnd} markerStart={markerStart} style={edgeStyle(data)} />
       {data.travel && <Travel points={data.points} back={data.travel === "back"} slot={data.slot} />}
       {data.label && box && (
         <EdgeLabelRenderer>
@@ -2824,7 +2831,8 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
     const [b, sd, layers, pos] = JSON.parse(planKey) as [number[], number[], string[][]?, [string, number][]?]
     return { back: new Set(b), side: new Set(sd), ...(layers && pos ? { layers, pos: new Map(pos) } : {}) }
   }, [planKey])
-  const [all, setAll] = useState<Awaited<ReturnType<typeof layout>> | null>(null)
+  const layoutKey = `${fold}|${planKey}|${loopKey}\n${contentKey(spec)}`
+  const [all, setAll] = useState<Layout | null>(() => laidCache.get(layoutKey)?.ready ?? null)
   const [chosen, setDir] = useState<Lay>("RIGHT")
   const [fitted, setFitted] = useState(false)
   const [frameH, setHeight] = useState(480)
@@ -2902,14 +2910,14 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
 
   useEffect(() => {
     let alive = true
-    layoutOnce(spec, loops, plan, fold, `${fold}|${planKey}|${loopKey}`).then(
+    layoutOnce(spec, loops, plan, fold, layoutKey).then(
       (l) => alive && setAll(l),
       (e) => console.warn("構成図の配置に失敗しました", e),
     )
     return () => {
       alive = false
     }
-  }, [spec, loops, plan, fold, planKey, loopKey])
+  }, [spec, loops, plan, fold, layoutKey])
 
   /** 図の全体を枠に入れる(「全体を表示」のボタン)。等倍より大きくはしない */
   const fit = useCallback(
@@ -2979,7 +2987,7 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
   )
 
   // 配置が決まったとき、と枠の幅が変わったとき(画面の幅を変えたときなど)に最初の見え方に戻す
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!all || !wrap.current) return
     let frame = 0
     // 本文の縮図: 決めた向き(thumbKey)の配置を等倍で描き、縮図の枠(Thumb)が列に合わせて縮める。
@@ -2988,8 +2996,17 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
       if (!thumbKey) return
       const ext = all[thumbKey].ext
       baseKey.current = null
-      frame = requestAnimationFrame(() => requestAnimationFrame(() => void rf.setViewport({ x: -ext.x, y: -ext.y, zoom: 1 }).then(() => setFitted(true))))
-      return () => cancelAnimationFrame(frame)
+      // React Flow の初期化が済んだら、余分なフレームを挟まずに位置を確定する。
+      if (!rf.viewportInitialized) return
+      let live = true
+      // ノードの測定後に線も揃った状態で表示する。
+      void rf.setViewport({ x: -ext.x, y: -ext.y, zoom: 1 }).then(() => {
+        if (live) frame = requestAnimationFrame(() => setFitted(true))
+      })
+      return () => {
+        live = false
+        cancelAnimationFrame(frame)
+      }
     }
     const schedule = () => {
       cancelAnimationFrame(frame)
@@ -3372,7 +3389,7 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
       const back = isBack(k)
       const marker = { type: back ? MarkerType.Arrow : MarkerType.ArrowClosed, color, width: 14, height: 14 }
       return {
-        // 向きを変えて並べ直したときは、線を作り直して新しい配置で浮かび上がらせる(曲がり方が変わる線は形を補間できないため)
+        // 向きを変えて並べ直したときは、線を作り直す(曲がり方が変わる線は形を補間できないため)
         id: `e${i}-${dir}`,
         source: k.from,
         target: k.to,

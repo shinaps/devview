@@ -3,12 +3,11 @@ import { FIGURE_BAR, FigureBar } from "@/components/PartTools"
 import { UserRound } from "lucide-react"
 import { useLayoutEffect, useRef, useState } from "react"
 import { Markdown } from "../components/Markdown"
-import { FONT, rem, textWidth, useFontsVersion } from "../lib/measure"
+import { FONT, rem, textWidth, useFontsVersion, useBoxWidth } from "../lib/measure"
 import { useSpecData } from "../lib/store"
 import { cn } from "../lib/utils"
 import { HScroll, inlineChipWidth, panelClass } from "../components/parts"
 import { orphanFreeWidth } from "../lib/boxGraph"
-import { useBoxWidth } from "./laneKit"
 import { LaneAttach } from "./LaneAttach"
 
 /**

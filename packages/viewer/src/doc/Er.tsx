@@ -4,7 +4,7 @@ import { Fragment, useRef, useState } from "react"
 import { Change, CHANGE_BORDER, DIFF_BG, DIFF_NUM, inlineIdOnly, KindIcon, panelClass, StatesMark, statesMarkWidth, STRUCK } from "../components/parts"
 import { Prose } from "../components/Markdown"
 import { IndexColumns } from "./Data"
-import { LayoutProgress, useFitLayout, ZoomPane } from "../components/ZoomPane"
+import { LayoutProgress, thumbnailCache, useFitLayout, ZoomPane } from "../components/ZoomPane"
 import { useOrient, useZoomFrameHeight } from "../lib/overlay"
 import { type Aim, readCost } from "../lib/fit"
 import { badgeWidth, FONT, rem, textWidth, useFontsVersion } from "../lib/measure"
@@ -55,6 +55,8 @@ type Split = { half: number; keyW: number; nameW: number; typeW: number }
  */
 type Box = { t: Table; x: number; y: number; w: number; h: number; keyW: number; nameW: number; info: number; tops: number[]; descX: number; split?: Split }
 type Laid = { width: number; height: number; boxes: Map<string, Box>; lines: Map<string, Pt[]> }
+const thumbnails = thumbnailCache<Laid>()
+
 /** 1本の線の両端。a が親(参照される側)のテーブルと、線のつく高さ(箱の上から)、b が子(外部キーの側) */
 type Tie = { id: string; group: string; a: string; ay: number; b: string; by: number; aSide?: Side; bSide?: Side }
 
@@ -1132,14 +1134,7 @@ function ErCanvas({ laid, rels, hover, setHover }: { laid: Laid; rels: Rel[]; ho
   const near = new Set(hover ? lit.flatMap((r) => [r.from, r.to]).concat(hovered) : [])
   return (
     <div className="relative" style={{ width: laid.width, height: laid.height }}>
-      {/* 並べ直したときは、線は動かさずに新しい配置で描き直して浮かび上がらせる(曲がり方が変わる線は形を補間できないため) */}
-      <svg
-        key={`${laid.width}x${laid.height}`}
-        aria-hidden="true"
-        width={laid.width}
-        height={laid.height}
-        className="absolute inset-0 animate-page-in overflow-visible motion-reduce:animate-none"
-      >
+      <svg key={`${laid.width}x${laid.height}`} aria-hidden="true" width={laid.width} height={laid.height} className="absolute inset-0 overflow-visible">
         {strokes.map((g) => (
           <Fragment key={g.key}>
             {/* 線の束(同じ列から出る線)ごとに、下に背景の色の縁を敷いてから線を引く。ほかの束の線と交わる所は、上の線が下の線を切って渡るように見え、
@@ -1218,7 +1213,12 @@ export function ErDiagram({ tables }: { tables: Table[] }) {
       // 自動で枠をはみ出す横を選ばないためと、拡大縮小のあとに見える範囲の幅で詰め直せるようにするため
       return get("RIGHT").then((l) => (l.width <= aim.width ? l : get("DOWN")))
     },
-    { read: true, cost: (l) => readCost([...l.lines.values()]), points: (l) => new Map([...l.boxes].map(([n, b]) => [n, { x: b.x + b.w / 2, y: b.y + b.h / 2 }])) },
+    {
+      thumbnails: thumbnails(model.spec),
+      read: true,
+      cost: (l) => readCost([...l.lines.values()]),
+      points: (l) => new Map([...l.boxes].map(([n, b]) => [n, { x: b.x + b.w / 2, y: b.y + b.h / 2 }])),
+    },
   )
   return (
     <div ref={ref}>

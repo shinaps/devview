@@ -3,7 +3,7 @@ import { revealRef } from "./select"
 import { isOurPlace, pageUrl, placeTop, pushPlace, readingTop, recallSpot, rememberSpot, restorePlace, urlPage, watchPlaces } from "./nav"
 import { findHeading, jumpToHeading } from "./doc"
 import { docScroller } from "./utils"
-import { createContext, useCallback, useContext, useEffect, useEffectEvent, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react"
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useEffectEvent, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react"
 import { useDocuments } from "./useDocuments"
 import { buildModel, documentKey, pageModel, pathToId, type Loaded, type Model } from "./model"
 import type { Spec } from "@shinaps/devview-schema"
@@ -232,7 +232,7 @@ function UIProvider({ reader, children }: { reader?: string; children: ReactNode
   }, [go, openPage])
 
   // ページを替えて描き終えたら、頼まれた所へ着く。何も頼まれていなければページの頭から
-  useEffect(() => {
+  useLayoutEffect(() => {
     const p = pending.current
     pending.current = null
     if (!p) return

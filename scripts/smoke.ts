@@ -9014,6 +9014,14 @@ async function checkGuide() {
     await page.locator('main [data-ref="F-8"]').first().waitFor()
     await page.goBack()
     if ((await search.inputValue()) !== "手順図") failures.push("[部品ガイド] 戻ると検索語が消える")
+    // 開いている見本を検索から選んだ場合も、戻る先は直前の検索結果。
+    await page.goForward()
+    await page.getByRole("button", { name: "手順図を選ぶ" }).waitFor()
+    await search.fill("flow")
+    await page.locator('main a[href="?part=flow"]').click()
+    await page.goBack()
+    await page.locator('main a[href="?part=flow"]').waitFor()
+    if ((await search.inputValue()) !== "flow") failures.push("[部品ガイド] 同じ部品を選ぶと検索結果に戻れない")
     await page.goto(new URL("?part=flow#F-8", page.url()).href)
     await page.locator('main [data-ref="F-8"]').first().waitFor()
   } finally {

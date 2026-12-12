@@ -2,6 +2,10 @@
 
 ## 次の版
 
+- Skills CLI で DevView とレビュー用スキルを導入・更新できます。各スキルが対応する版の CLI を使うので、更新前の手順もそのまま利用できます。以前の `setup` からの移行方法は README にあります。
+- ガイドや文書を切り替えたときのちらつきと、図の配置中にページ送りがずれる問題を改善しました。同じ図を開き直すときは計算済みの配置を使います。
+- ガイドで同じ部品を検索から開いた場合にも、戻る操作で検索結果を復元します。
+
 ## 0.60.0
 
 - Claude Code と Codex のスキルは、初回に `bunx -p https://github.com/shinaps/devview/releases/latest/download/run.tgz devview setup` を実行すると、次回から GitHub Releases の最新版を使います。npm へのログインは不要です。

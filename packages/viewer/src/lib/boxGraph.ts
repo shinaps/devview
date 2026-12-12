@@ -1,6 +1,6 @@
 import type { ChangeKind } from "@shinaps/devview-schema"
 import ELK, { type ElkExtendedEdge, type ElkNode } from "elkjs/lib/elk.bundled.js"
-import { aimOptions, type Aim, readCost, wireCost } from "./fit"
+import { aimOptions, type Aim as FitAim, readCost, wireCost } from "./fit"
 import type { Pt, Rect } from "./geom"
 import { rem } from "./measure"
 import { sectionPoints } from "./path"
@@ -11,6 +11,7 @@ import { sectionPoints } from "./path"
  * 線の札(関係の名前・多重度)も ELK に場所を取らせる(自分で置くと、密な所で札どうし・札と箱が重なる)
  */
 const elk = new ELK()
+type Aim = FitAim & { signal?: AbortSignal }
 
 /** ports: 箱の縁の決まった位置から線を出す(集約の囲みの縁の、ルートの前の位置)。線の fromPort・toPort で指す */
 export type GNode = { id: string; w: number; h: number; group?: string; layer?: "first"; ports?: { id: string; side: "SOUTH" | "NORTH" | "WEST" | "EAST"; x: number; y: number }[] }
@@ -419,7 +420,7 @@ async function fitLayout(nodes: GNode[], groups: GGroup[], edges: GEdge[], aim: 
   const room = aim.width - 48
   const ws = nodes.map((n) => n.w).sort((a, b) => a - b)
   const typical = ws[Math.floor(ws.length / 2)] ?? rem(10)
-  const first = Math.max(1, Math.floor(room / (typical + rem(2))))
+  const first = Math.max(1, Math.min(nodes.length, Math.floor(room / (typical + rem(2)))))
   const tries: { bound: number; stack: boolean }[] = []
   // 段の数を減らすより先に、囲みの中を縦に積む(囲みの外の箱は横に並んだまま、図が低く保てる)
   for (let b = first; b >= 1; b--) tries.push({ bound: b, stack: false }, ...(groups.length ? [{ bound: b, stack: true }] : []))
@@ -439,7 +440,8 @@ async function fitLayout(nodes: GNode[], groups: GGroup[], edges: GEdge[], aim: 
   const packs = [1, 0.75, 0.55, 0.4, 0.3]
     .flatMap((f) => packLayers(nodes, edges, (room - 2 * PAD) * f))
     .filter((l) => {
-      const key = JSON.stringify([...l])
+      // ELK は箱の順で層を読む。Map への追加順だけが異なる候補を重ねて試さない。
+      const key = nodes.map((n) => l.get(n.id)).join(",")
       return !seen.has(key) && !!seen.add(key)
     })
   const laid = await Promise.all(packs.flatMap((layers) => places.map((place) => layoutOnce(nodes, groups, edges, aim, undefined, { layers, place }))))
@@ -616,6 +618,8 @@ async function layoutOnce(
       }))
       .concat(stack.map((x) => ({ ...x, labels: [] }))),
   }
+  // クラス図は数百の並びを比較する。ページを離れたら後続の候補をキューに積まない。
+  aim.signal?.throwIfAborted()
   const out = await elk.layout(graph)
   const rects = new Map<string, Rect>()
   const groupRects = new Map<string, Rect>()

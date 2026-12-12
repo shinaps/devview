@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react"
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react"
 import { cssWidth, rem } from "../../lib/measure"
 import { cn } from "@/lib/utils"
 
@@ -20,19 +20,6 @@ const fmt = (v: number) => (Math.abs(v) >= 1000 ? v.toLocaleString("ja-JP", { ma
 /** 割合。1% 未満も 0% と出さず、小数1桁で出す(区切りがあるのに 0% と読めると、書き間違いに見える) */
 export const pct = (r: number) => (r >= 0.1 || r === 0 ? `${Math.round(r * 100)}%` : `${+(r * 100).toFixed(1)}%`)
 export const withUnit = (v: number, unit: string) => `${fmt(v)}${unit}`
-
-/** 要素の中身の幅(px)。幅に合わせて描き直す(viewBox で拡大すると、広い画面で文字まで大きくなる) */
-export function useWidth(ref: RefObject<HTMLElement | null>, initial = 720) {
-  const [w, setW] = useState(initial)
-  useLayoutEffect(() => {
-    const el = ref.current
-    if (!el) return
-    const ro = new ResizeObserver(([e]) => setW(Math.max(240, Math.round(e.contentRect.width))))
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [ref])
-  return w
-}
 
 /** 日本語の語の切れ目。図のラベルを語の途中(「インス/タンス」「半/分」)で折らないために使う */
 const SEGMENTER = typeof Intl !== "undefined" && "Segmenter" in Intl ? new Intl.Segmenter("ja", { granularity: "word" }) : null
