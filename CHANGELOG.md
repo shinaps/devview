@@ -2,6 +2,8 @@
 
 ## 次の版
 
+## 0.60.0
+
 - Claude Code と Codex のスキルは、初回に `bunx -p https://github.com/shinaps/devview/releases/latest/download/run.tgz devview setup` を実行すると、次回から GitHub Releases の最新版を使います。npm へのログインは不要です。
 - ガイドの導入手順と分析レシピから、GitHub 配布版のコマンドをコピーできます。既存の固定版は引き続き利用できます。
 - ガイドと文書の左サイドバーを開閉できます。目次は1項目1行で表示し、全角10字（半角20字）を超える項目は `check` で知らせます。「Created by DevView」はガイドだけに表示します。
