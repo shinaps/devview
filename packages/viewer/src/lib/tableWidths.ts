@@ -6,6 +6,10 @@
 /** 列の幅の目安。min は途中で折らない語の幅(左右の余白込み)、max は1行に収める幅 */
 export type TableCol = { min: number; max: number }
 
+export function naturalTableWidth(cols: TableCol[]) {
+  return cols.reduce((sum, c) => sum + c.max, 0)
+}
+
 /**
  * 表の列の幅を、本文の列の幅(width)の中に配る。
  * 1行に収まる短い列(1列あたりの取り分に入る列)は中身の幅のままにして折り返さず、残りを長い列に文字数(中身の幅)の比で配る
@@ -25,7 +29,7 @@ export function columnWidths(cols: TableCol[], width: number) {
   }
   if (!open.length) {
     // 全部の列が1行に収まる: 余りは中身の幅の比で配る(表は本文の列いっぱいに広げる)
-    const sum = cols.reduce((a, c) => a + c.max, 0)
+    const sum = naturalTableWidth(cols)
     return w.map((x, i) => x + (left * cols[i].max) / sum)
   }
   while (open.length) {
@@ -48,7 +52,7 @@ export function columnWidths(cols: TableCol[], width: number) {
  * 表の組み方。width は枠線の内側の幅。内訳表(total。合計の行のある表)は中身が入るなら中身の幅(snug)、ほかは width に配る
  */
 export function tableLayout(cols: TableCol[], width: number, total: boolean): { snug: boolean; natural: number; widths: number[] } {
-  const natural = cols.reduce((a, c) => a + c.max, 0)
+  const natural = naturalTableWidth(cols)
   const snug = total && natural <= width
   return { snug, natural, widths: snug ? cols.map((c) => c.max) : columnWidths(cols, width) }
 }

@@ -9054,6 +9054,17 @@ async function checkGuide() {
       return layer.isConnected && Math.abs(fig.left + fig.width / 2 - box.left - box.width / 2) <= 1
     })
     if (!centered) failures.push("[部品ガイド] サイドバーの開閉直後に手順図が中央からずれる")
+    await page.goto(new URL("?part=md-table", page.url()).href)
+    await main.locator("table colgroup").first().waitFor({ state: "attached" })
+    const overflow = await page.getByRole("button", { name: "サイドバーを開く" }).evaluate(async (button) => {
+      button.click()
+      await new Promise(requestAnimationFrame)
+      return [...document.querySelectorAll("main table")].some((table) => {
+        const frame = table.parentElement!
+        return frame.scrollWidth > frame.clientWidth
+      })
+    })
+    if (overflow) failures.push("[部品ガイド] サイドバーを開いた直後に比較表が横にはみ出す")
   } finally {
     await page.close()
   }

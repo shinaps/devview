@@ -16,7 +16,7 @@ import {
 } from "@shinaps/devview-schema"
 import { Fragment, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react"
 import { FONT, rem, textWidth, useFontsVersion } from "@/lib/measure"
-import { tableLayout } from "@/lib/tableWidths"
+import { naturalTableWidth, tableLayout } from "@/lib/tableWidths"
 import { cn } from "@/lib/utils"
 import { CellImage, DocImage } from "./DocImage"
 import { MATH_CLASS } from "../doc/figures/MathBlock"
@@ -769,12 +769,14 @@ function MdTable({ rows, align = [], o }: { rows: string[][]; align?: TableAlign
   useLayoutEffect(() => {
     const el = box.current
     if (!el) return
-    // 枠線(左右 1px ずつ)の内側の幅に配る
-    const ro = new ResizeObserver(() => setWidth(el.clientWidth - 2))
+    // 全列が1行に収まれば列の比率は変わらない。以降の伸縮は CSS に任せる。
+    const natural = naturalTableWidth(cols)
+    const measure = () => setWidth(Math.max(0, Math.min(natural, el.clientWidth - 2)))
+    const ro = new ResizeObserver(measure)
     ro.observe(el)
-    setWidth(el.clientWidth - 2)
+    measure()
     return () => ro.disconnect()
-  }, [])
+  }, [cols])
   // 合計の行は太字にし、上に濃い線を引いて内訳の行と区切る(和が合うかは check が照らす)。
   // 区切りは合計の行の上の線で引く(border-collapse で前の行の下の細い線より太い方が勝つ)。合計の行には、最後の行の線を消す last:border-0 を付けない(上の線まで消える)
   const total = body.length > 1 && isTotalRow(body[body.length - 1])
@@ -797,12 +799,13 @@ function MdTable({ rows, align = [], o }: { rows: string[][]; align?: TableAlign
           data-snug={snug || undefined}
           data-cols={JSON.stringify({ total, cols: cols.map((c) => [c.min, c.max]) })}
           className={cn("border-collapse text-sm", snug ? "w-auto" : "w-full", widths && "table-fixed")}
-          style={snug ? { width: Math.ceil(natural) } : undefined}
+          style={snug ? { width: Math.ceil(natural), maxWidth: "100%" } : undefined}
         >
+          {/* 枠が縮むフレームでも、再計測前の列幅が横スクロールを生まないよう比率で渡す。 */}
           {widths && (
             <colgroup>
               {widths.map((w, k) => (
-                <col key={k} style={{ width: Math.floor(w) }} />
+                <col key={k} style={{ width: `${(100 * w) / width}%` }} />
               ))}
             </colgroup>
           )}
