@@ -2,7 +2,8 @@
 import { expect, test } from "bun:test"
 import { renderToStaticMarkup } from "react-dom/server"
 import { parseDoc, type Chart } from "@shinaps/devview-schema"
-import { ChartBlock, Trace } from "./doc/Charts"
+import { ChartBlock } from "./doc/Charts"
+import { Trace } from "./doc/Trace"
 
 // 幅で変わる札の位置や吹き出しはブラウザで測る。系列の振り分けは、描かれた SVG の線と面で確かめる。
 function panels(chart: Chart) {
@@ -46,7 +47,7 @@ test("積み上げは全系列の面に合計の線を1本重ねる", () => {
 test("トレースは同じ時間軸でも区間ごとに長さに合う単位で示す", () => {
   const [trace] = parseDoc("```trace\n夜間の集計ジョブ | 0 | 7min\n  対象の抽出 | 0 | 850\n  集計 | 1s | 6min | slow\n  書き出し | 6.2min | 45s\n```")
   if (trace.type !== "trace") throw new Error("トレースを読み取れない")
-  const html = renderToStaticMarkup(<Trace spans={trace.spans} />)
+  const html = renderToStaticMarkup(<Trace spans={trace.spans} showBreakdown={false} setBreakdown={() => {}} />)
   let axis = ""
   const durations: string[] = []
   new HTMLRewriter()

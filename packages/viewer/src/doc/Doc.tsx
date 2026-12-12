@@ -1,3 +1,4 @@
+import { Trace } from "./Trace"
 import { itemRefs, FIGURES, firstFigure, planDoc, planEmbed, noPlan, type DocPlan, type Plan, type StoryPlan } from "../lib/docPlan"
 import {
   archView,
@@ -7,6 +8,7 @@ import {
   LIST_KINDS,
   parseDoc,
   parseInlineSpec,
+  type Span,
   type DocBlock,
   type DocHeading,
   type ListKind,
@@ -45,7 +47,7 @@ import { ArchCanvas, type DrillSpec } from "./ArchCanvas"
 import { Compare, FileTree, Replies, Stats } from "./Blocks"
 import { StateDiagram } from "./States"
 import { ErDiagram } from "./Er"
-import { ChartBlock, chartLabel, Trace } from "./Charts"
+import { ChartBlock, chartLabel } from "./Charts"
 import { Timeline } from "./Timeline"
 import { Gantt } from "./Gantt"
 import { Journey } from "./Journey"
@@ -590,11 +592,7 @@ function Block({ block: b, headIds }: { block: DocBlock; headIds?: string[] }) {
         </Part>
       )
     case "trace":
-      return (
-        <Part name="trace" label="トレース" className="leading-normal">
-          <Trace spans={b.spans} />
-        </Part>
-      )
+      return <TracePart spans={b.spans} />
     case "figure":
       return (
         <Part name={b.figure.kind} label={FIGURE_LABEL[b.figure.kind]} className="leading-normal">
@@ -1241,6 +1239,16 @@ function ListPart({ what, plan }: { what: ListKind; plan: Plan }) {
         </Part>
       )}
     </>
+  )
+}
+
+// 拡大と画像保存では Part の中身を別に描画するため、表示の選択は外で共有する。
+function TracePart({ spans }: { spans: Span[] }) {
+  const [showBreakdown, setBreakdown] = useState(false)
+  return (
+    <Part name="trace" label="トレース" className="leading-normal">
+      <Trace spans={spans} showBreakdown={showBreakdown} setBreakdown={setBreakdown} />
+    </Part>
   )
 }
 

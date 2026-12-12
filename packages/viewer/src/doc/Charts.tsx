@@ -1,22 +1,11 @@
+import { fmt, ticks } from "../lib/chartScale"
 import { WidthProbe } from "../components/WidthProbe"
 import { panelClass } from "../components/parts"
-import {
-  CHART_COLORS,
-  chartAxisKind,
-  chartPos,
-  chartTimes,
-  limitSeries,
-  SERIES_FORECAST,
-  SERIES_UNIT,
-  seriesPlain,
-  waterfallBars,
-  type Chart,
-  type Span,
-} from "@shinaps/devview-schema"
+import { CHART_COLORS, chartAxisKind, chartPos, chartTimes, limitSeries, SERIES_FORECAST, SERIES_UNIT, seriesPlain, waterfallBars, type Chart } from "@shinaps/devview-schema"
 import { FIGURE_BAR, FigureBar } from "@/components/PartTools"
 import { Fragment, useLayoutEffect, useRef, useState } from "react"
 import { useOverlayHeight } from "@/lib/overlay"
-import { FONT, rem, cssWidth, textWidth, useFontsVersion } from "../lib/measure"
+import { FONT, rem, cssWidth, useFontsVersion } from "../lib/measure"
 import { cn } from "../lib/utils"
 import { labelWords, Tip, TipRow, useTip, ValueTable } from "./figures/common"
 
@@ -51,22 +40,6 @@ const LIMIT_GAP = 3
  */
 const SPLIT = 10
 
-/** 目盛りを 1・2・5 の切りのよい間隔で4〜6本にする */
-function ticks(lo: number, hi: number) {
-  const span = hi - lo || Math.abs(hi) || 1
-  const raw = span / 4
-  const p = 10 ** Math.floor(Math.log10(raw))
-  const step = [1, 2, 5, 10].map((m) => m * p).find((s) => s >= raw) ?? p * 10
-  const out: number[] = []
-  // 最大値を必ず含むところまで目盛りを伸ばす(上の目盛りが最大値より下だと、線の頂点が枠の外で切れる)
-  for (let v = Math.floor(lo / step) * step; ; v += step) {
-    out.push(+v.toFixed(10))
-    if (v >= hi - step * 1e-9) break
-  }
-  return out
-}
-
-const fmt = (v: number) => (Math.abs(v) >= 1000 ? v.toLocaleString("ja-JP") : String(+v.toFixed(3)))
 /**
  * 横軸の目盛りと吹き出しに出す時刻の文字。月ごとの「2026-07」は「7月」と書き、年をまたぐときだけ「2026年7月」とする
  * (ISO の形のままだと、月の並びを数字の組として読ませることになる)。ほかの書き方は書いたまま
@@ -1156,100 +1129,6 @@ function Waterfall({ chart }: { chart: Chart }) {
           head={["項目", chart.series[0] ?? "値"]}
           rows={bars.map((b) => [b.label, b.kind === "delta" ? signed(b.value) : fmt(b.value)])}
         />
-      </div>
-    </figure>
-  )
-}
-
-/** 長さに合う単位。2倍を超えてから上の単位にする(1.2s より 1200ms、90s より 1.5min の方が読み違えにくい境目) */
-const durUnit = (ms: number) => (ms >= 120000 ? { unit: "min", ms: 60000 } : ms >= 2000 ? { unit: "s", ms: 1000 } : { unit: "ms", ms: 1 })
-/** 区間の長さ。区間ごとに合う単位で出す(短い区間まで分で書くと 0.003min のように読めなくなる) */
-const fmtDur = (ms: number) => {
-  const u = durUnit(ms)
-  return `${fmt(+(ms / u.ms).toFixed(u.ms === 1 ? 3 : 1))}${u.unit}`
-}
-
-/**
- * トレース(```trace)。1つのリクエストの区間を、時間の軸の上の横棒で並べる(入れ子は字下げ)。
- * slow の区間は赤くし、どこで時間を使っているかを一目で見せる。長さの数字は棒の右に出す
- */
-export function Trace({ spans }: { spans: Span[] }) {
-  const end = Math.max(...spans.map((s) => s.start + s.ms), 1)
-  // 時間の軸は、全体の長さに合う1つの単位で切りのよい目盛りにする(分単位の遅延を 420000ms と並べると桁を読み違える)
-  const axis = durUnit(end)
-  const ts = ticks(0, end / axis.ms)
-    .map((t) => t * axis.ms)
-    .filter((t) => t <= end * 1.0001)
-  // 時間の軸の右に、いちばん長い長さの数字の幅だけ余白を取る(割合で余白を取ると、狭い枠では右端の棒の数字が枠の外で切れる)。
-  // 数字は棒の右に ml-2 で離して置くので、その分も足す。数字は桁をそろえる字形(tabular-nums)で描くので、測った幅より少し広がる分(rem(0.25))も足す
-  const room = Math.max(...spans.map((s) => textWidth(fmtDur(s.ms), FONT.sm, 500))) + rem(0.75) + 2
-  const pct = (v: number) => `calc((100% - ${room}px) * ${v / end})`
-  // 目盛りの数字は、隣どうしが重ならない間隔のものだけ出す(比較の左右のような狭い枠では、全部出すと数字が重なって読めない)。線は全部引く
-  const axisBox = useRef<HTMLDivElement>(null)
-  const [axisW, setAxisW] = useState(0)
-  useLayoutEffect(() => {
-    const el = axisBox.current
-    if (!el) return
-    const ro = new ResizeObserver(([e]) => setAxisW(e.contentRect.width))
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [])
-  const label = (t: number) => `${fmt(+(t / axis.ms).toFixed(3))}${axis.unit}`
-  const stepPx = ts.length > 1 ? ((axisW - room) * (ts[1] - ts[0])) / end : Infinity
-  const every = axisW ? Math.max(1, Math.ceil((Math.max(...ts.map((t) => textWidth(label(t), FONT.fine, 400))) + rem(0.5)) / stepPx)) : 1
-  // 枠が狭いとき(比較の左右・狭い画面)は、区間の名前を棒の上の行に置き、棒に枠の幅を全部使う
-  // (名前と棒を横に並べたままだと、横にスクロールしないと棒が見えない)。
-  // 名前の列は枠の 45% までにし、それより長い名前(76 字のパスなど)は列の中で折る。名前に合わせて列を広げると、棒の場所が
-  // 押しつぶされて子の棒が点になり、どこが遅いかが読めなくなる
-  return (
-    <figure className={cn(panelClass, "@container/trace overflow-x-auto px-4 py-3")}>
-      <FigureBar className={FIGURE_BAR} />
-      <div className="grid min-w-[560px] grid-cols-[fit-content(45%)_minmax(0,1fr)] gap-x-4 text-sm @max-[35rem]/trace:min-w-0 @max-[35rem]/trace:grid-cols-[minmax(0,1fr)]">
-        <div className="@max-[35rem]/trace:hidden" />
-        <div ref={axisBox} className="relative mb-1 h-5 text-fine text-faint tabular-nums">
-          {ts.map((t, k) =>
-            k % every ? null : (
-              <span key={t} className="absolute -translate-x-1/2 whitespace-nowrap" style={{ left: pct(t) }}>
-                {label(t)}
-              </span>
-            ),
-          )}
-        </div>
-        {spans.map((s, i) => (
-          <div key={i} data-span className="contents">
-            <div
-              data-span-name
-              className={cn(
-                "flex min-h-8 min-w-40 items-start py-1.5 leading-snug @max-[35rem]/trace:min-h-0 @max-[35rem]/trace:min-w-0 @max-[35rem]/trace:pt-1.5 @max-[35rem]/trace:pb-0",
-                "text-ink",
-              )}
-              style={{ paddingLeft: `${s.depth * 1.25}rem` }}
-            >
-              {s.depth > 0 && (
-                <span aria-hidden="true" className="mr-1.5 text-faint">
-                  └
-                </span>
-              )}
-              <span className="min-w-0 wrap-anywhere">{s.name}</span>
-            </div>
-            <div className="relative min-h-8 @max-[35rem]/trace:h-5 @max-[35rem]/trace:min-h-0">
-              {ts.map((t) => (
-                <span key={t} aria-hidden="true" className="absolute inset-y-0 w-px bg-grid" style={{ left: pct(t) }} />
-              ))}
-              <div className="absolute inset-y-0 flex items-center" style={{ left: pct(s.start), width: pct(Math.max(s.ms, end / 400)) }}>
-                {/* 棒は墨(主色)で、遅い区間だけ障害の赤にする。名前は赤くしない(名前の列に赤い字が混ざると、失敗した区間に読める)。赤は棒と長さの数だけ */}
-                <span className={cn("h-3.5 w-full rounded-sm", s.slow ? "bg-err" : "bg-ink/70")} />
-              </div>
-              <span
-                data-span-ms
-                className={cn("absolute top-1/2 ml-2 -translate-y-1/2 text-xs whitespace-nowrap tabular-nums", s.slow ? "font-medium text-err" : "text-muted-foreground")}
-                style={{ left: pct(s.start + s.ms) }}
-              >
-                {fmtDur(s.ms)}
-              </span>
-            </div>
-          </div>
-        ))}
       </div>
     </figure>
   )

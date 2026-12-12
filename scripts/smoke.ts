@@ -6251,11 +6251,13 @@ const checkText = async (file, [width, zoom]: readonly [number, number]) => {
     for (const n of document.querySelectorAll('main [data-block="trace"] [data-span-name]')) {
       const grid = n.parentElement.parentElement
       const g = box(grid)
-      if (getComputedStyle(grid).gridTemplateColumns.split(" ").length < 2) {
-        // 名前を棒の上の行に置くのは枠が狭いときだけ(35rem)。広い枠で1列になっていたら、列の指定が効いていない
-        if (g.width > 600) bad.push(`広い枠(${Math.round(g.width)}px)のトレースで、名前と棒が横に並ばない`)
+      const bar = box(n.parentElement.querySelector("[data-span-bar]"))
+      if (bar.top >= box(n).bottom - 0.5) {
+        // 名前の右に時間や割合の列があっても、棒が下の段なら名前に幅を使える。
+        if (g.width > 35 * parseFloat(getComputedStyle(document.documentElement).fontSize) + 1) bad.push(`広い枠(${Math.round(g.width)}px)のトレースで、名前と棒が横に並ばない`)
         continue
       }
+      if (bar.left < box(n).right - 0.5) bad.push("トレースの棒が区間名に重なる")
       if (box(n).width > Math.max(g.width * 0.45, 160) + 1)
         bad.push(`トレースの名前の列が枠の 45% より広く、棒の場所を押しつぶす(${Math.round(box(n).width)}px / ${Math.round(g.width)}px)`)
       if (n.scrollWidth > n.clientWidth + 1) bad.push(`トレースの名前「${n.textContent.slice(0, 20)}」が列からはみ出す`)
@@ -6267,7 +6269,7 @@ const checkText = async (file, [width, zoom]: readonly [number, number]) => {
         if (!fig.querySelector("[data-span]")) continue
         counts.compareTrace++
         if (fig.scrollWidth > fig.clientWidth + 0.5) bad.push(`比較の中のトレースが片側の幅に収まらず、横にスクロールする(${fig.scrollWidth - fig.clientWidth}px)`)
-        const ticks = [...fig.querySelector(":scope > :not([data-figure-bar])").children[1].children].map(box)
+        const ticks = [...fig.querySelector("[data-trace-axis]").children].map(box)
         for (let i = 1; i < ticks.length; i++) if (ticks[i].left < ticks[i - 1].right) bad.push("比較の中のトレースの目盛りの数字が重なる")
       }
     }

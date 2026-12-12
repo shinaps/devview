@@ -1961,12 +1961,13 @@ function parseChart(body: string[], words: string[] = []): { chart: Chart; bad: 
 }
 
 /** 時間の長さをミリ秒で読む。単位がなければ ms。分単位の遅延を「420000」と書かせると桁を読み違えるので、s・min・h も書ける */
-const DUR_UNIT: Record<string, number> = { ms: 1, s: 1000, sec: 1000, 秒: 1000, min: 60000, 分: 60000, h: 3600000, 時間: 3600000 }
+const DUR_UNIT: Record<string, number> = { us: 0.001, µs: 0.001, μs: 0.001, ms: 1, s: 1000, sec: 1000, 秒: 1000, min: 60000, 分: 60000, h: 3600000, 時間: 3600000 }
 export function dur(t: string): number | null {
-  const m = /^(-?[\d,_.]+)\s*(ms|sec|s|min|h|秒|分|時間)?$/i.exec(t.trim())
+  const m = /^(-?[\d,_.]+)\s*(us|µs|μs|ms|sec|s|min|h|秒|分|時間)?$/i.exec(t.trim())
   if (!m) return null
   const v = Number(m[1].replace(/[,_]/g, ""))
-  return Number.isNaN(v) ? null : v * DUR_UNIT[(m[2] ?? "ms").toLowerCase()]
+  const ms = v * DUR_UNIT[(m[2] ?? "ms").toLowerCase()]
+  return Number.isFinite(ms) ? ms : null
 }
 
 /** 区間の範囲を、書き手が書いた桁に近い単位で(ms のままだと分単位のバッチが 9000000 のように読めない) */
@@ -1975,18 +1976,27 @@ const spanRange = (s: Span) => {
   return `${+(s.start / u[1]).toFixed(1)}〜${+((s.start + s.ms) / u[1]).toFixed(1)}${u[0]}`
 }
 
-/** 親の区間(1つ浅い字下げの直前の区間)の範囲を超える子の区間 */
-export function traceOverflows(spans: Span[]): { parent: Span; child: Span }[] {
-  const out: { parent: Span; child: Span }[] = []
-  const stack: Span[] = []
-  for (const s of spans) {
-    while (stack.length && stack[stack.length - 1].depth >= s.depth) stack.pop()
-    const p = stack[stack.length - 1]
-    // 書いた桁の丸めで端がわずかにはみ出すのは見逃す(1ms 未満)
-    if (p && (s.start < p.start - 0.5 || s.start + s.ms > p.start + p.ms + 0.5)) out.push({ parent: p, child: s })
-    stack.push(s)
-  }
-  return out
+/** 時刻が重なっても親子は字下げで決まる。検査と時間の内訳で同じ区間を親として扱う。 */
+export function traceParents(spans: Span[]) {
+  const stack: number[] = []
+  return spans.map((s, i) => {
+    while (stack.length && spans[stack[stack.length - 1]].depth >= s.depth) stack.pop()
+    const parent = stack.at(-1)
+    stack.push(i)
+    return parent
+  })
+}
+
+export function traceOverflows(spans: Span[], parents = traceParents(spans)): { parent: Span; child: Span }[] {
+  return parents.flatMap((index, i) => {
+    if (index === undefined) return []
+    const parent = spans[index],
+      child = spans[i]
+    // 長い区間の丸めは最大0.5ms許す。短い区間では固定の許容幅が区間自体より大きくならないよう、短い方の0.05%に抑える。
+    const precision = Number.EPSILON * Math.max(Math.abs(parent.start), Math.abs(child.start), parent.ms, child.ms) * 2
+    const tolerance = Math.max(precision, Math.min(0.5, Math.min(parent.ms, child.ms) * 0.0005))
+    return child.start < parent.start - tolerance || child.start + child.ms > parent.start + parent.ms + tolerance ? [{ parent, child }] : []
+  })
 }
 
 /** トレースの中身。「区間の名前 | 始まり | 長さ | slow」の行を、字下げで入れ子にする */
@@ -2002,7 +2012,7 @@ function parseTrace(body: string[]): { spans: Span[]; bad: number[] } {
       .map((x) => x.trim())
     const s0 = dur(start)
     const d = dur(ms)
-    if (s0 === null || d === null) return void bad.push(k)
+    if (s0 === null || d === null || d < 0 || !Number.isFinite(s0 + d)) return void bad.push(k)
     spans.push({ name, depth, start: s0, ms: d, slow: flag.toLowerCase() === "slow", row: k })
   })
   return { spans, bad }
@@ -4070,7 +4080,7 @@ export function validate(raw: unknown): Validation {
         b.bad.forEach((k) =>
           warnings.push({
             path: `文書 ${b.line + k + 1} 行目`,
-            message: "トレースの行は「区間 | 始まり | 長さ | slow」の形で、数(ms。120s・7min のように単位を付けてもよい)で書いてください",
+            message: "トレースの行は「区間 | 始まり | 長さ | slow」の形で数を書いてください。長さは0以上、単位は省略時に ms です(例: 500µs・120s・7min)",
           }),
         )
         // 入れ子の区間は親の区間の中で起きる。評価で、親(普通の日の全体)より後ろまで伸びる子を書き、材料の読み違いが図に出たまま気づかれなかった
