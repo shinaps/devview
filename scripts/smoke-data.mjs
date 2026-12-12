@@ -110,6 +110,58 @@ export async function checkFieldTables({ failures }, page) {
   for (const m of [...new Set(await page.evaluate(() => window.__fieldTableIssues()))]) fail(m)
 }
 
+/**
+ * API の項目とテーブルの列は罫線の表: 列を並べる幅では、行の間に横線、列の間に縦線(どの行でも同じ位置に1本に通る)。
+ * API は受け取る・返す・エラーをカードの端まで広げた1つの表に載せ、区切りごとに地の色の帯の行から始める(左の列の見出しが行の間に浮かないように)
+ */
+export async function checkRuledTables({ failures }, page) {
+  const fail = (m) => failures.push(`[データ ${page.viewportSize().width}] ${m}`)
+  const r = await page.evaluate(() => {
+    const out = []
+    let ruled = 0
+    let apiRuled = 0
+    const cards = ["api-2", "table"].flatMap((k) => window.__section(k).flatMap((e) => [...e.querySelectorAll("[data-ref]")])).filter((c) => c.querySelector("[data-field-table]"))
+    for (const c of cards) {
+      const id = c.dataset.ref
+      const api = id.startsWith("E-")
+      const tables = c.querySelectorAll("[data-field-table]")
+      if (api && tables.length !== 1) out.push(`${id}: 項目の表が ${tables.length} 個に分かれる(受け取る・返す・エラーを1つの表に載せる)`)
+      const t = tables[0]
+      if (api) {
+        const cr = c.getBoundingClientRect()
+        const tr = t.getBoundingClientRect()
+        if (tr.left - cr.left > 2 || cr.right - tr.right > 2) out.push(`${id}: 項目の表がカードの端まで広がらない(左 ${Math.round(tr.left - cr.left)}px・右 ${Math.round(cr.right - tr.right)}px)`)
+        for (const b of t.querySelectorAll("tbody")) {
+          const head = b.querySelector("tr")
+          if (!head?.matches("[data-section]")) out.push(`${id}: 区切りが帯の行から始まらない(${b.textContent.slice(0, 20)})`)
+          else if (getComputedStyle(head.querySelector("td")).backgroundColor === "rgba(0, 0, 0, 0)") out.push(`${id}: 区切りの帯の行に地の色がない(${head.textContent})`)
+        }
+      }
+      if (t.matches("[data-stacked]") || getComputedStyle(t.querySelector("tbody")).display !== "grid") continue
+      ruled++
+      if (api) apiRuled++
+      const rows = [...t.querySelectorAll("tr:not([data-section])")]
+      const all = [...t.querySelectorAll("tr")]
+      const lefts = new Map()
+      for (const row of rows) {
+        const tds = [...row.querySelectorAll(":scope > td")]
+        tds.forEach((td, i) => {
+          if (!i) return
+          if (parseFloat(getComputedStyle(td).borderLeftWidth) < 1) out.push(`${id}: 列の間に縦線がない(${i + 1} 列目 ${row.textContent.slice(0, 20)})`)
+          ;(lefts.get(i) ?? lefts.set(i, new Set()).get(i)).add(Math.round(td.getBoundingClientRect().left))
+        })
+        if (row !== all.at(-1) && tds.some((td) => parseFloat(getComputedStyle(td).borderBottomWidth) < 1)) out.push(`${id}: 行の間に横線がない(${row.textContent.slice(0, 20)})`)
+      }
+      for (const [i, xs] of lefts) if (xs.size > 1) out.push(`${id}: ${i + 1} 列目の縦線が行ごとにずれる(${[...xs].join(", ")})`)
+    }
+    return { out, ruled, apiRuled, api: cards.filter((c) => c.dataset.ref.startsWith("E-")).length }
+  })
+  if (!r.api) fail("項目の表のある API のカードがない(罫線を確かめられない)")
+  if (!r.apiRuled) fail("列を並べた API の項目の表がない(縦線を確かめられない)")
+  if (!r.ruled) fail("列を並べた項目・列の表がない(縦線を確かめられない)")
+  for (const m of [...new Set(r.out)]) fail(m)
+}
+
 /** 左右の比較の中のコード: 行末まで見える(横にはみ出さない)。枠の中の枠にしない(コードの外枠を付けない) */
 export async function checkCompareCode({ failures }, page) {
   const fail = (m) => failures.push(`[データ ${page.viewportSize().width}] ${m}`)
