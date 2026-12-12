@@ -378,7 +378,7 @@ export function FlowSteps({ flow }: { flow: Flow }) {
         {thumb && (
           <div className="flex items-center gap-2 text-xs">
             {open && (
-              <Button variant="outline" size="sm" data-play-open onClick={() => open({ flow: flow.id, play: true })}>
+              <Button variant="outline" size="sm" data-play-open className="print:hidden" onClick={() => open({ flow: flow.id, play: true })}>
                 <Play aria-hidden="true" />
                 再生
               </Button>

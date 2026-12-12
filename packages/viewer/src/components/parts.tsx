@@ -727,7 +727,7 @@ export function HScroll({ className, children }: { className?: string; children:
       </div>
       {(more.left || more.right) && (
         // 画像に写すときは操作のボタンを入れない(lib/capture)
-        <div data-hscroll-nudge data-capture-hide className="mt-1 flex justify-end gap-1">
+        <div data-hscroll-nudge data-capture-hide className="mt-1 flex justify-end gap-1 print:hidden">
           <Button variant="ghost" size="icon-xs" aria-label="左へ送る" disabled={!more.left} onClick={() => by(-1)}>
             <ChevronLeft aria-hidden="true" />
           </Button>
