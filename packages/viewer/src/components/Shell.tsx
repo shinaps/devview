@@ -1,12 +1,12 @@
 import type { Loaded } from "@/lib/model"
-import { GitHubLink, pageLink } from "./ReaderFrame"
+import { GitHubLink, NavLabel, pageLink } from "./ReaderFrame"
 import { CircleAlert, CircleCheck, FileText, Moon, Search, Sun, TriangleAlert } from "lucide-react"
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { cn, docScroller } from "@/lib/utils"
 import { storage } from "../lib/storage"
 import { focusHeading, JUMP_EVENT, jumpToHeading } from "../lib/doc"
 import { pageUrl } from "../lib/nav"
-import type { DocHeading } from "@shinaps/devview-schema"
+import { inToc, type DocHeading } from "@shinaps/devview-schema"
 import { useIssues, useSpecData, useUI } from "../lib/store"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -38,7 +38,7 @@ export function PageNav() {
               }}
               className={pageLink}
             >
-              {p.id ? p.title : model.spec.feature.title}
+              <NavLabel text={p.title} />
             </a>
           </li>
         ))}
@@ -264,7 +264,7 @@ export function Toc({ visible, heads, onWidth }: { visible: boolean; heads: DocH
     }
   }, [active, key])
   // 目次に載せるのは ### まで(#### より下は細かく、目次が長くなって今どこかを見失う)。#### 以下を読んでいるときは、その上の見出しを光らせる
-  const shown = heads.flatMap((h, i) => (h.level <= 3 ? [i] : []))
+  const shown = heads.flatMap((h, i) => (inToc(h) ? [i] : []))
   const current = shown.findLast((i) => i <= active) ?? shown[0]
   const none = shown.length < 2
   // 全部の項目を1行で出したときの幅を本文の列に知らせる(列はこれと右の空きから目次の幅を決める)。
@@ -308,22 +308,20 @@ export function Toc({ visible, heads, onWidth }: { visible: boolean; heads: DocH
         href={`#${h.id}`}
         data-toc-level={head ? "head" : "sub"}
         aria-current={i === current ? "location" : undefined}
-        // 1行で出すのが基本(目次の幅は1行に入るまで広げる)。右の空きが足りず入らない項目だけ折り返し、日本語は文節の区切りで折って行の長さを揃える
-        //(「既存アカウン/トとの紐付け」のように語の途中で折れると読めない。auto-phrase の効かないブラウザでは1文字ずつの折り方に戻る)。
         // 段の差は、上の段を太く濃く大きく、下の段を細く薄く小さくし、上の段の字の頭まで字下げして示す。
         // 上の段の番号は、文書が何の話をいくつ、どの順でするかを目次だけで分かるようにする(本文の見出しの字は変えないので、::before の数え上げで出す)。
         // 今の位置は、太い文字と控えめな地の色で示す(左の色の縦線で目印にすると、生成 AI の UI に典型的な形になる)。
         // 下の段を読んでいるときは、そのまとまりの番号を濃くして、どの話の中にいるかを示す(地の色は今の位置の1つだけに使う)
         className={cn(
-          "flex items-baseline gap-2 rounded-md py-1 pr-2 pl-2 text-balance [word-break:auto-phrase] hover:text-ink aria-[current]:bg-soft aria-[current]:font-semibold aria-[current]:text-ink focus-visible:-outline-offset-2 [[data-measure]_&]:font-semibold [[data-measure]_&]:whitespace-nowrap",
+          "flex items-baseline gap-1 rounded-md px-1 py-1 hover:text-ink aria-[current]:bg-soft aria-[current]:font-semibold aria-[current]:text-ink focus-visible:-outline-offset-2 [[data-measure]_&]:font-semibold",
           // 字の大きさは 1rem が下限(styles.css)なので、## を1段大きくし、### は下限の大きさにする。行の高さは大きさの指定の後に置く(大きさの指定が行の高さも決めるため)
-          head ? "text-base leading-snug font-semibold text-ink" : cn("text-sm leading-snug text-muted-foreground", numbered ? "pl-9" : "pl-5"),
+          head ? "text-base leading-snug font-semibold text-ink" : cn("text-sm leading-snug text-muted-foreground", numbered ? "pl-7" : "pl-4"),
           head &&
             numbered &&
             "[counter-increment:toc] before:w-5 before:flex-none before:text-right before:text-sm before:font-normal before:text-faint before:tabular-nums before:content-[counter(toc)]",
           head && numbered && here?.head === i && "before:font-semibold before:text-ink",
           // # で節を分け、## の下に ### がある文書では、### をもう1段下げる
-          h.level - top > 1 && (numbered ? "pl-13" : "pl-9"),
+          h.level - top > 1 && (numbered ? "pl-11" : "pl-8"),
         )}
         onClick={(e) => {
           e.preventDefault()
@@ -334,7 +332,7 @@ export function Toc({ visible, heads, onWidth }: { visible: boolean; heads: DocH
           if (e.detail === 0) focusHeading(i)
         }}
       >
-        {h.text}
+        <NavLabel text={h.text} />
       </a>
     )
   }

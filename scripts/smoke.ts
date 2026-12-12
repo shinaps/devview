@@ -33,6 +33,7 @@ import {
   metricTrend,
   parseDoc,
   QUADRANT_GONE,
+  splitTitle,
   quantity,
   removedPart,
   Spec,
@@ -1093,7 +1094,7 @@ prep.catch(() => {})
 // check: 前の値のない変更の項目と、説明で改名と分かる削除と新規の対を知らせる(説明に改名の言葉がなければ知らせない)
 {
   const spec = JSON.parse(readFileSync(join(root, "scripts/fixtures/api-migration.json"), "utf8"))
-  const doc = readFileSync(join(root, "scripts/fixtures/api-migration.md"), "utf8")
+  const doc = splitTitle(readFileSync(join(root, "scripts/fixtures/api-migration.md"), "utf8")).body
   const fail = (m) => failures.push(`[api-migration] ${m}`)
   const has = (s, path, word) => validate({ ...s, doc }).warnings.some((w) => w.path === path && w.message.includes(word))
   const clean = validate({ ...spec, doc })
@@ -1924,7 +1925,7 @@ const cwdCheck = schedule(async () => {
 {
   const fail = (m) => failures.push(`[order-history] ${m}`)
   const spec = JSON.parse(readFileSync(join(root, "scripts/fixtures/order-history.json"), "utf8"))
-  const doc = readFileSync(join(root, "scripts/fixtures/order-history.md"), "utf8")
+  const doc = splitTitle(readFileSync(join(root, "scripts/fixtures/order-history.md"), "utf8")).body
   const clean = validate({ ...spec, doc })
   if (!clean.ok || clean.warnings.length) fail(`見本が check を注意なしで通らない(${[...clean.errors, ...clean.warnings].map((w) => `${w.path} ${w.message}`).join(" / ")})`)
   if (clean.spec?.endpoints.find((e) => e.id === "E-2")?.method !== "ANY") fail("method の * が ANY に読まれない")
@@ -1952,7 +1953,7 @@ const cwdCheck = schedule(async () => {
 {
   const fail = (m) => failures.push(`[box-diagrams] ${m}`)
   const spec = JSON.parse(readFileSync(join(root, "scripts/fixtures/box-diagrams.json"), "utf8"))
-  const doc = readFileSync(join(root, "scripts/fixtures/box-diagrams.md"), "utf8")
+  const doc = splitTitle(readFileSync(join(root, "scripts/fixtures/box-diagrams.md"), "utf8")).body
   const clean = validate({ ...spec, doc })
   if (!clean.ok || clean.warnings.length) fail(`見本が check を注意なしで通らない(${[...clean.errors, ...clean.warnings].map((w) => `${w.path} ${w.message}`).join(" / ")})`)
   const errs = (edit) => {
@@ -3236,7 +3237,7 @@ const checkFrame = async (name, sandbox, scheme, files: string[]) => {
             .locator("#root")
             .evaluate((root) =>
               [...root.querySelectorAll("*")]
-                .filter((el) => getComputedStyle(el).textOverflow === "ellipsis" && el.scrollWidth > el.clientWidth + 1)
+                .filter((el) => !el.matches("nav [data-nav-label][title]") && getComputedStyle(el).textOverflow === "ellipsis" && el.scrollWidth > el.clientWidth + 1)
                 .map((el) => el.textContent.trim().slice(0, 40)),
             )
           if (cut.length) throw new Error(`… で省略している: ${cut.slice(0, 3).join(" / ")}`)
@@ -5927,7 +5928,6 @@ const checkText = async (file, [width, zoom]: readonly [number, number]) => {
       toc: 0,
       tableFit: 0,
       stateLabel: 0,
-      tocPhrase: 0,
       compareTrace: 0,
       paraEdge: 0,
     }
@@ -6098,14 +6098,15 @@ const checkText = async (file, [width, zoom]: readonly [number, number]) => {
       const widths = new Set([...g.querySelectorAll("[data-stat-row] > *")].map((c) => Math.round(box(c).width)))
       if (widths.size > 1) bad.push(`数値のカードの幅が行によって違う(${[...widths].join(", ")}px)`)
     }
-    // 目次の項目は、折り返しても1文字だけの行を作らない
+    // 目次は1項目1行に揃え、長い項目も全文を保つ
     const toc = document.querySelector('nav[aria-label="目次"]')
     const tocShown = !!(toc as HTMLElement)?.offsetParent
     if (tocShown)
       for (const a of toc.querySelectorAll("a")) {
         counts.toc++
         const ls = lines(a)
-        if (ls.length > 1 && ls.some((l) => l.n === 1)) bad.push(`目次の項目「${a.textContent}」に1文字だけの行がある`)
+        if (ls.length > 1 || a.scrollWidth > a.clientWidth + 1 || a.querySelector("[data-nav-label]")?.getAttribute("title") !== a.textContent)
+          bad.push(`目次「${a.textContent}」が1行に収まらないか全文がない`)
       }
     // チップの直後の閉じ括弧・句読点は、チップと同じ行にある。段落の幅を少しずつ変えて、行の終わりにチップが来る所を作って確かめる
     const CLOSE = /^[)）\]］」』】〕〉》、。，．,.!！?？:：;；]/
@@ -6236,55 +6237,6 @@ const checkText = async (file, [width, zoom]: readonly [number, number]) => {
         for (let b = a + 1; b < labels.length; b++)
           if (hit(grow(labels[a].r), labels[b].r)) bad.push(`状態遷移図のラベル「${labels[a].name}」と「${labels[b].name}」が接する(2px 未満)`)
     }
-    // 目次の項目は、日本語の文節で折れる環境(word-break: auto-phrase)では語の途中で折れない。目次の幅を少しずつ狭めて、折れた所が語の区切りかを確かめる
-    const phrase = tocShown && CSS.supports("word-break", "auto-phrase")
-    if (phrase) {
-      const seg = new Intl.Segmenter("ja", { granularity: "word" })
-      const seen = new Set()
-      const pen = document.createElement("canvas").getContext("2d")
-      const longer = (a, word) => {
-        const cs = getComputedStyle(a)
-        pen.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`
-        return pen.measureText(word).width > a.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)
-      }
-      const full = Math.floor(box(toc).width)
-      // 160px より狭くすると、1つの文節(「アカウントとの」など)が1行に入らず、文字の途中で折るのが正しい戻り方になるので、そこまでは狭めない
-      for (let w = full; w >= 160; w -= 8) {
-        ;(toc as HTMLElement).style.width = `${w}px`
-        for (const a of toc.querySelectorAll("a")) {
-          const t = a.firstChild
-          if (a.childNodes.length !== 1 || t.nodeType !== Node.TEXT_NODE) continue
-          const edges = new Set([...seg.segment((t as Text).data)].map((s) => s.index))
-          const range = document.createRange()
-          let prev = null
-          for (let i = 0; i < (t as Text).length; i++) {
-            if (/\s/.test((t as Text).data[i])) continue
-            range.setStart(t, i)
-            range.setEnd(t, i + 1)
-            const r = range.getBoundingClientRect()
-            // 1つの語そのものが行の幅より長い(「スクリーンショット」を狭い目次の字下げした行に置く)ときは、語の途中で折るのが正しい戻り方。
-            // 片仮名の複合語は、分ける語(スクリーン・ショット)より、ブラウザが1つの文節として扱う続きの片仮名で測る
-            if (
-              prev &&
-              r.top > prev.top + r.height / 2 &&
-              !edges.has(i) &&
-              !longer(
-                a,
-                [...(t as Text).data.matchAll(/[ァ-ヺー]+/g)].find((m) => m.index < i && i < m.index + m[0].length)?.[0] ??
-                  [...seg.segment((t as Text).data)].findLast((x) => x.index <= i).segment,
-              )
-            ) {
-              const key = (t as Text).data + i
-              if (!seen.has(key)) bad.push(`目次の項目「${(t as Text).data.slice(0, i)}/${(t as Text).data.slice(i)}」が語の途中で折れる(目次の幅 ${w}px)`)
-              seen.add(key)
-            }
-            counts.tocPhrase++
-            prev = r
-          }
-        }
-      }
-      ;(toc as HTMLElement).style.width = ""
-    }
     // ストーリーの受け入れ条件には見出しが付く(見出しがないと、上の「なぜ」の続きの文に読める)
     for (const ul of document.querySelectorAll("main [data-story-head] ul"))
       if (ul.closest("[data-acceptance]")?.firstElementChild?.textContent !== "受け入れ条件") bad.push(`ストーリーの受け入れ条件に見出しがない(${ul.textContent.slice(0, 20)})`)
@@ -6366,12 +6318,11 @@ const checkText = async (file, [width, zoom]: readonly [number, number]) => {
       chips: [...d2.querySelectorAll("p [data-inline-ref]")].map((c) => c.textContent),
       text: d2.querySelector("p")?.textContent ?? "",
     }
-    return { bad, counts, tocShown, phrase, data, compChip, stepCols }
+    return { bad, counts, tocShown, data, compChip, stepCols }
   })
   for (const b of bad.bad) failures.push(`${tag} ${b}`)
   if (file === "text.html") {
-    for (const [k, n] of Object.entries(bad.counts))
-      if (!n && !(k === "toc" && !bad.tocShown) && !(k === "tocPhrase" && !bad.phrase)) failures.push(`${tag} 確かめる ${k} が見つからない`)
+    for (const [k, n] of Object.entries(bad.counts)) if (!n && !(k === "toc" && !bad.tocShown)) failures.push(`${tag} 確かめる ${k} が見つからない`)
     if (bad.compChip?.text !== "全文検索" || !bad.compChip.icon)
       failures.push(`${tag} 文の中の [[search]] が部品の名前とアイコンのチップにならない(${JSON.stringify(bad.compChip)})`)
     if (!bad.stepCols || !(bad.stepCols[0] * 3 < bad.stepCols[1]))

@@ -1,4 +1,4 @@
-import { ReaderFrame, Credit } from "./components/ReaderFrame"
+import { ReaderFrame } from "./components/ReaderFrame"
 import { Component, useEffect, useRef, useState, type ReactNode } from "react"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { CommandPalette } from "./components/CommandPalette"
@@ -44,11 +44,6 @@ function Shell() {
             {/* 印刷では本文を内側の箱でスクロールさせず、ページの流れに戻す(箱の中のままだと、見えている1画面分だけが1ページに刷られる) */}
             <main className="min-h-0 min-w-0 flex-1 overflow-auto max-md:overflow-visible print:overflow-visible">
               <Doc />
-              {!paged && (
-                <div className="text-center">
-                  <Credit />
-                </div>
-              )}
             </main>
           </SectionMenu>
         </CopyMenu>

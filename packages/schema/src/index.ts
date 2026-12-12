@@ -2438,6 +2438,20 @@ export function autoSections(spec: Pick<Spec, "questions" | "assumptions">, bloc
 /** 見出しの id にしない名前(ビューアが使う要素の id とぶつかると、その要素を見失う) */
 const RESERVED_HEAD_IDS = ["root"]
 
+// 目次の最小幅 13rem から最深段の余白 3rem を引いた 10rem を基準にする。
+// 実際の幅は字体によるため、書き出しを止めず執筆時の警告とする。
+const tocLimit = 10
+const glyphs = typeof Intl.Segmenter === "function" ? new Intl.Segmenter("ja", { granularity: "grapheme" }) : null
+function longNavLabel(text: string) {
+  let width = 0
+  for (const glyph of glyphs?.segment(text) ?? text) {
+    width += /^[ -~｡-ﾟ]$/.test(typeof glyph === "string" ? glyph : glyph.segment) ? 1 : 2
+    if (width > tocLimit * 2) return true
+  }
+  return false
+}
+export const inToc = (h: DocHeading) => h.level <= 3
+
 export type DocHeading = { level: number; text: string; id: string; block: number | "end" }
 
 /**
@@ -4216,6 +4230,16 @@ export function validate(raw: unknown): Validation {
     const known = pageIds.slice(1).map((p) => pageFile(spec.feature.id, p))
     // 前後の比較の左右・レビューへの対応の文も、文書に直接書いた文と同じに確かめる(指摘の引用は外す。authoredBlocks)
     byPage.forEach((bl, k) => {
+      const toc = headsOf[k].filter(inToc)
+      const labels = new Set(toc.length >= 2 ? toc.map((h) => h.text) : [])
+      if (pages.length > 1) labels.add(pages[k].title)
+      for (const label of labels) {
+        if (longNavLabel(label))
+          warnings.push({
+            path: pageFile(spec.feature.id, pages[k].id),
+            message: `目次「${label}」は全角${tocLimit}字（半角${tocLimit * 2}字）以内にしてください。見出しやページ名には話題だけを残し、説明は本文に移してください`,
+          })
+      }
       for (const l of docLinks(bl)) {
         const at = `文書 ${l.line} 行目`
         if (l.href.startsWith("#")) {

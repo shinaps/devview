@@ -117,6 +117,10 @@ export async function checkPages({ browser, base, dir, root, failures, until, cl
   const side = await page.locator("aside [data-page-tree]").boundingBox()
   const main = await page.locator("main").boundingBox()
   if (!side || !main || side.x + side.width > main.x + 1) fail("ページ一覧が本文の左側にない")
+  await page.getByRole("button", { name: "サイドバーを閉じる" }).click()
+  if ((await page.locator("aside [data-page-tree]").isVisible()) || (await page.locator("main").boundingBox()).width <= main.width)
+    fail("サイドバーを閉じても本文の領域が広がらない")
+  await page.getByRole("button", { name: "サイドバーを開く" }).click()
   const tree = await page.locator("[data-page-tree] > li > a").allInnerTexts()
   if (tree.length !== 3 || !tree[0].includes("注文と決済の構成")) fail(`左のページ一覧が最初のページとほかの2ページでない(${tree.join(" / ")})`)
   if (

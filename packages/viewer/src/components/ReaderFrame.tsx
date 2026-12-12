@@ -1,13 +1,23 @@
-import { ArrowUpRight, Menu, X } from "lucide-react"
-import { type ReactNode, useEffect, useRef, useState } from "react"
+import { ArrowUpRight, Menu, PanelLeftClose, PanelLeftOpen, X } from "lucide-react"
+import { type ReactNode, useEffect, useId, useRef, useState } from "react"
 import { Button } from "./ui/button"
 import { cn } from "@/lib/utils"
+import { storage } from "@/lib/storage"
 import { repository } from "@/guide/links"
 
 export const pageLink =
   "flex items-center gap-2 rounded-md px-3 py-1.5 text-sm wrap-anywhere text-muted-foreground hover:bg-hover hover:text-ink aria-[current=page]:bg-soft aria-[current=page]:font-semibold aria-[current=page]:text-ink"
 
-export function Credit() {
+// 本文の見出しとリンク名は全文を保ち、目次の中だけ1行に制限する。
+export function NavLabel({ text }: { text: string }) {
+  return (
+    <span data-nav-label title={text} className="truncate">
+      {text}
+    </span>
+  )
+}
+
+function Credit() {
   return <footer className="shrink-0 px-3 py-4 text-fine text-faint print:hidden">Created by DevView</footer>
 }
 
@@ -49,18 +59,31 @@ function Drawer({ nav, close }: { nav: ReactNode; close: () => void }) {
         </Button>
       </div>
       {nav}
-      <Credit />
     </dialog>
   )
 }
 
 export function ReaderFrame({ nav, toolbar, children, guide = false }: { nav?: ReactNode; toolbar: ReactNode; children: ReactNode; guide?: boolean }) {
   const [open, setOpen] = useState(false)
+  const sidebarId = useId()
+  const key = guide ? "devview:guide-sidebar" : "devview:page-sidebar"
+  const [collapsed, setCollapsed] = useState(() => storage.getItem(key) === "closed")
+  const toggle = collapsed ? "サイドバーを開く" : "サイドバーを閉じる"
+  const menu = guide ? (
+    <>
+      {nav}
+      <div className="px-3">
+        <Credit />
+      </div>
+    </>
+  ) : (
+    nav
+  )
   const side = useRef<HTMLElement>(null)
   useEffect(() => {
     const active = side.current?.querySelector('[aria-current="page"]')
     active?.scrollIntoView({ block: "nearest" })
-  }, [nav])
+  }, [nav, collapsed])
   return (
     <>
       <header className="@container/bar flex min-h-14 shrink-0 flex-wrap items-center gap-2 border-b border-line bg-bg px-3 sm:px-6 max-md:sticky max-md:top-0 max-md:z-10 print:hidden">
@@ -69,16 +92,37 @@ export function ReaderFrame({ nav, toolbar, children, guide = false }: { nav?: R
             <Menu />
           </Button>
         )}
+        {nav && (
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label={toggle}
+            title={toggle}
+            aria-expanded={!collapsed}
+            aria-controls={sidebarId}
+            className="hidden lg:inline-flex"
+            onClick={() => {
+              setCollapsed(!collapsed)
+              try {
+                storage.setItem(key, collapsed ? "open" : "closed")
+              } catch {}
+            }}
+          >
+            {collapsed ? <PanelLeftOpen /> : <PanelLeftClose />}
+          </Button>
+        )}
         {toolbar}
       </header>
-      {nav && open && <Drawer nav={nav} close={() => setOpen(false)} />}
+      {nav && open && <Drawer nav={menu} close={() => setOpen(false)} />}
       <div className={cn("mx-auto flex min-h-0 w-full flex-1 print:block", guide && "max-w-[1500px]")}>
         {nav && (
-          <aside ref={side} className="hidden w-60 shrink-0 flex-col border-r border-line pt-6 lg:flex print:hidden">
+          <aside id={sidebarId} ref={side} className={cn("hidden w-60 shrink-0 flex-col border-r border-line pt-6 print:hidden", !collapsed && "lg:flex")}>
             <div className="min-h-0 flex-1 overflow-y-auto px-4">{nav}</div>
-            <div className="px-4">
-              <Credit />
-            </div>
+            {guide && (
+              <div className="px-4">
+                <Credit />
+              </div>
+            )}
           </aside>
         )}
         {children}
