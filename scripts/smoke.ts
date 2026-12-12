@@ -3020,9 +3020,10 @@ const checkFrame = async (name, sandbox, scheme, files: string[]) => {
             for (const b of await group.locator("button").all()) {
               const label = await b.getAttribute("aria-label")
               // 指が載った時刻から、文言のそろう札が出るまでをページの中で測る(確かめの道具の待ちや、並べて走らせる負荷を含めない)
-              const timing = b.evaluate(
-                (btn, label) =>
-                  new Promise((ok) => {
+              // 操作前にリスナーの登録を完了させる。Promise を直接返すと hover より先に登録された保証がない。
+              const timing = await b.evaluateHandle(
+                (btn, label) => ({
+                  result: new Promise((ok) => {
                     let t0 = 0
                     const tip = () =>
                       [...document.querySelectorAll("[data-tool-tip]")].find(
@@ -3041,10 +3042,12 @@ const checkFrame = async (name, sandbox, scheme, files: string[]) => {
                     )
                     mo.observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true })
                   }),
+                }),
                 label,
               )
               await b.hover()
-              const r = await timing
+              const r = await timing.evaluate((t) => t.result)
+              await timing.dispose()
               if (r.ms === undefined)
                 failures.push(
                   `spec ${s} ${name} ${scheme} 図の操作のボタン「${label}」のツールチップが出ないか、文言が読み上げの名前とそろわない(${r.texts.join("・") || "出ない"})`,
