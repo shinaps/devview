@@ -37,7 +37,7 @@ function Expr({ n, value }: { n: CalcNode; value?: (name: string) => string }): 
       case "fn":
         return <>{n.name}({n.args.map((a, i) => <Fragment key={i}>{i > 0 && ", "}{go(a)}</Fragment>)})</>
       case "op": {
-        if (n.op === "^") return <>{side(n.a, n, false)}<sup>{go(n.b)}</sup></>
+        if (n.op === "^") return <>{side(n.a, n, false)}<sup className="text-sm">{go(n.b)}</sup></>
         // 演算子は右の項と離さない(行の頭に「÷」が来て、前の行の終わりに演算子だけが残らない)
         return <>{side(n.a, n, false)} {OP[n.op]}{"\u00a0"}{side(n.b, n, true)}</>
       }
