@@ -1,6 +1,7 @@
 import { z } from "zod"
 import { BARE_ID, hasKey, maskInlineCode, PLAIN_NUMBER, SERIES_UNIT, stripInlineCode } from "./basics.ts"
 export * from "./basics.ts"
+export type * from "./viewer.js"
 import { checkDiagrams, ClassModel, diagramAttachables } from "./diagrams.ts"
 export * from "./diagrams.ts"
 import { issueText, PLACEHOLDER, repairData } from "./schemaIssues.js"

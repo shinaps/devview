@@ -1,9 +1,9 @@
-import { Spec, validate, type Validation } from "@shinaps/devview-schema"
+import { Spec, validate, type Validation, type Served, type ViewerDocument, type ViewerResources, type Published } from "@shinaps/devview-schema"
 import type { LanguageRegistration } from "shiki/core"
 import { registerCloudIcons } from "./cloudIcons"
 import { registerGrammars } from "./highlight"
 import { registerLinkIcons } from "./linkIcons"
-import { buildModel, type DocImage, type Loaded } from "./model"
+import { buildModel, type Loaded } from "./model"
 
 function embedded(): unknown | null {
   const el = document.getElementById("spec")
@@ -17,14 +17,7 @@ function embedded(): unknown | null {
 }
 
 /** langs はパス → 言語 id。文法(grammars)は publish では全文書で1回、serve では文書ごとに届く */
-type Code = {
-  file?: string
-  langs?: Record<string, string>
-  grammars?: LanguageRegistration[]
-  icons?: Record<string, string>
-  linkIcons?: Record<string, string>
-  images?: Record<string, DocImage>
-}
+type Code = Partial<Omit<ViewerDocument, "spec"> & ViewerResources<LanguageRegistration>>
 
 /**
  * スキーマ違反で読めない文書の代わりに出す空のデータ。素のデータは既定値が埋まっておらず、描画のあちこちで落ちるので使わない。
@@ -59,12 +52,7 @@ export async function loadSpec(wantId?: string): Promise<Loaded> {
   // publish は文書ごとに、実装レビューが指すファイルの中身と一緒に埋め込む。複数あれば上のバーで切り替える。
   // 埋め込みは変わらないので、解析と検証は最初の1回だけにする(切り替えのたびに全文書を検証し直さない)
   if (!embeddedAll) {
-    const data = embedded() as {
-      specs?: ({ spec: unknown } & Code)[]
-      grammars?: LanguageRegistration[]
-      icons?: Record<string, string>
-      linkIcons?: Record<string, string>
-    } | null
+    const data = embedded() as Published<LanguageRegistration> | null
     registerGrammars(undefined, data?.grammars)
     registerCloudIcons(data?.icons)
     registerLinkIcons(data?.linkIcons)
@@ -81,7 +69,9 @@ export async function loadSpec(wantId?: string): Promise<Loaded> {
     const specs = list.specs as Loaded["specs"]
     const id = wantId && specs.some((s) => s.id === wantId) ? wantId : specs[0]?.id
     if (id) {
-      const res = await fetch(`/api/specs/${encodeURIComponent(id)}`).then((r) => r.json())
+      const response = await fetch(`/api/specs/${encodeURIComponent(id)}`)
+      if (!response.ok) throw new Error(response.statusText)
+      const res: Served<LanguageRegistration> = await response.json()
       // 読めない文書(spec が null)でも serve の表示のまま検証結果を出す。サンプルに切り替えると自動更新も止まる
       return fromRaw(res.spec, "api", { specs, currentId: id }, res, res.spec ? undefined : res.validation)
     }

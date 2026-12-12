@@ -1,3 +1,4 @@
+import type { DocImage, SpecSummary } from "@shinaps/devview-schema"
 import {
   allBlocks,
   CHANGE_LABEL,
@@ -102,9 +103,6 @@ export interface Model {
   /** 親のコンポーネントの ID → その中身の図(```devview <親>)を置いたページ。構成図の親の箱の「降りる」印の行き先 */
   drills: Map<string, string>
 }
-
-/** 埋め込んだ画像。w・h は本文に描く大きさ(CSS の px。Retina の2倍の画像は半分) */
-export type DocImage = { src: string; w: number; h: number }
 
 /**
  * コードの場所を、要素のIDと同じく右クリックのコピー(data-copy)で指すときのキー。
@@ -279,7 +277,7 @@ export interface Loaded {
   /** どこから読んだか: serve の API / 埋め込み / 同梱サンプル */
   source: "api" | "embedded" | "sample"
   /** file は serve のときのファイル名(保存の通知と突き合わせる) */
-  specs: { id: string; title: string; errors: number; file?: string }[]
+  specs: SpecSummary[]
   currentId: string
 }
 

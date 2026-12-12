@@ -1,0 +1,21 @@
+import type { Spec, Validation } from "./index.js"
+
+/** 画像は埋め込んだ data URL と、本文に描く大きさ(CSS px)。 */
+export type DocImage = { src: string; w: number; h: number }
+export type SpecSummary = { id: string; title: string; errors: number; file?: string }
+
+export type ViewerDocument = {
+  spec: Spec
+  file: string
+  langs: Record<string, string>
+  images: Record<string, DocImage>
+}
+
+// HTML では全文書で一組を共有し、serve では開いた文書の分だけを返す。
+export type ViewerResources<Grammar> = {
+  grammars: Grammar[]
+  icons: Record<string, string>
+  linkIcons: Record<string, string>
+}
+export type Published<Grammar> = ViewerResources<Grammar> & { specs: ViewerDocument[] }
+export type Served<Grammar> = { validation: Omit<Validation, "spec"> } & ((ViewerDocument & ViewerResources<Grammar>) | { spec: null; images: Record<string, DocImage> })

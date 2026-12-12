@@ -1,9 +1,7 @@
+import type { DocImage } from "@shinaps/devview-schema"
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs"
 import { basename, dirname, extname, resolve, sep } from "node:path"
 import { docImages, imageProblem, IMAGE_TYPES, parseDoc, type Validation } from "@shinaps/devview-schema"
-
-/** 文書に埋め込んだ画像。w・h は本文に描く大きさ(CSS の px。Retina の2倍の画像は半分) */
-export type DocImage = { src: string; w: number; h: number }
 
 /*
  * 大きさの上限。HTML には base64(4/3 倍)で入り、ビューアそのものも数 MB ある。

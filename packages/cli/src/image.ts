@@ -1,7 +1,8 @@
 import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs"
 import { homedir, tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
-import { fileURLToPath, pathToFileURL } from "node:url"
+import { pathToFileURL } from "node:url"
+import { REPO } from "./viewer.js"
 
 /**
  * devview image: 文書の図か、ページ全体か、見出しの節を画像(WebP)に書き出す(エージェントが PR に貼る用)。
@@ -113,9 +114,6 @@ export function chromes({ preferShell = false } = {}): { channel?: string; execu
 }
 
 const NO_CHROME = "Chrome を起動できません。Google Chrome をインストールするか、DEVVIEW_CHROME に Chrome(Chromium)の実行ファイルのパスを入れてください。"
-
-/** devview のリポジトリ。別のリポジトリから呼ばれても直す場所がわかるよう、案内に入れる */
-export const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "../../..")
 
 /**
  * html: publish で書き出した HTML。doc: ファイル名の頭に付ける文書の id。
