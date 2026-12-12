@@ -13,6 +13,9 @@ import { Badge } from "../components/ui/badge"
  * 新規・変更・削除はピル、説明は名前の右に添える。幅は本文の列いっぱいにし、ピルと説明はどの行も同じ位置から始める(名前の長さで説明の頭がずれると読みにくい)
  */
 export function FileTree({ items }: { items: TreeItem[] }) {
+  // 名前の列幅は中身で決まるので、字下げはツリー全体の幅を基準にする。
+  // 深いツリーでも親子の差を保ったまま、最深の字下げを全幅の4割までに抑える。
+  const levels = items.reduce((max, x) => Math.max(max, x.depth), 8)
   return (
     <ul className={cn(panelClass, "@container/tree grid grid-cols-[fit-content(60%)_max-content_minmax(0,1fr)] gap-x-3 px-3 py-2.5 font-mono text-sm leading-6")}>
       {items.map((x, i) => {
@@ -20,7 +23,7 @@ export function FileTree({ items }: { items: TreeItem[] }) {
         return (
           // 名前・ピル・説明の列をそろえ、説明の幅が足りないときだけ次の行へ送る
           <li key={i} className="col-span-full grid grid-cols-subgrid @max-[26rem]/tree:grid-cols-[minmax(0,1fr)_auto] @max-[26rem]/tree:gap-x-2">
-            <span className="flex min-w-0 items-start gap-2 wrap-anywhere" style={{ paddingLeft: `min(${x.depth} * min(1.25rem, 5cqi), 40%)` }}>
+            <span className="flex min-w-0 items-start gap-2 wrap-anywhere" style={{ paddingLeft: `calc(${x.depth} * min(1.25rem, 40cqi / ${levels}))` }}>
               <Icon aria-hidden="true" className={cn("mt-[5px] flex-none", x.dir ? "text-muted-foreground" : "text-faint")} />
               <span className={cn(x.dir && "font-semibold", x.change === "removed" && `text-muted-foreground ${STRUCK}`)}>
                 {x.name}
