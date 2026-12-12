@@ -823,6 +823,8 @@ const prep = Promise.all([
   // orderFiles(ratelimit・recsys)は下で同じ名前に書き出すので、ここでは書き出さない(同じファイルに2回同時に書かない)
   // 構成図の材料のうち、ほかの確かめ(gateway・migration・sso)が単独で開くもの。箱の文字・最初の見え方は smoke.html の中で見る
   ...["gateway", "migration", "sso"].map((f) => cli("publish", join(root, `scripts/fixtures/${f}.json`), "-o", join(dir, `${f}.html`))),
+  // 狭い枠で大きな吹き出し(分岐の場面)を出す手順図。吹き出しが図の中の文字を隠さないか(置けなければ図の枠の下に出すか)を見る
+  cli("publish", join(root, "scripts/fixtures/flow-room.md"), "-o", join(dir, "flow-room.html")),
   // 未決事項・目次・実装レビューの要約・列の名前の変更を確かめる文書は、単独でも書き出す(文書の切り替えの並びに頼らずに開くため)
   cli("publish", join(root, "scripts/fixtures/decide-review.json"), "-o", join(dir, "decide.html")),
   // 目次の幅・段・今の位置を確かめる文書(D1 の見出しの並び)
@@ -2136,7 +2138,8 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
           // いまの場面の説明が、線(自分自身への手順はその部品)のそばの吹き出しに出る
           // 吹き出しは図の描き直しのあとに置かれるので、出るまで待つ(偽の時計は止めていないので、待つ間も実時間で進む)
           // 説明のない1つだけの手順の場面は吹き出しを出さず、再生の操作の読み上げ専用の文(data-step-live)で伝える
-          const told = await until(async () => (await flow.locator("[data-bubble]").first().innerText({ timeout: 500 }).catch(() => "")).includes(":") || !!(await flow.locator("[data-step-live]").textContent().catch(() => "")), 5000)
+          // 場面の説明の吹き出しは中身に場面の番号(data-scene)を持つ(分岐の場面の見出しは「どれか1つだけが起きる」で、手順の「番号:」の形ではない)
+          const told = await until(async () => (await flow.locator("[data-bubble] [data-scene]").count()) > 0 || !!(await flow.locator("[data-step-live]").textContent().catch(() => "")), 5000)
           // 吹き出しが出ないのは線が消えたままのときが多いので、先に線とゾーンを見て、原因に近いほうで落とす
           const gone = await flow.evaluate(() => (window.edgesWatch?.disconnect(), window.edgesGone))
           if (gone) throw new Error(`再生で場面が変わったときに、図の線がすべて消えたかゾーンが隠れた(${gone})`)
@@ -2567,7 +2570,8 @@ const checkFrame = async (name, sandbox, scheme, part = 0, parts = 1) => {
         await until(async () => !(await app.locator("main .react-flow.invisible").count()), 5000)
         const cut = await app.locator("main").evaluate((m) =>
           [...m.querySelectorAll(".react-flow__node *, .react-flow__edgelabel-renderer *")]
-            .filter((el) => el.children.length === 0 && el.textContent.trim() && (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1) && getComputedStyle(el).overflow !== "visible")
+            // 読み上げだけの文(sr-only)は、わざと 1px に切ってあるので除く(時刻の札の「時刻・時間の条件」)
+            .filter((el) => el.children.length === 0 && el.textContent.trim() && !el.matches(".sr-only") && (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1) && getComputedStyle(el).overflow !== "visible")
             .map((el) => el.textContent.trim().slice(0, 40))
             .concat(
               // 箱そのものから中身がはみ出していないか(部品の箱は高さが決まっているので、折り返した文字が下にはみ出しうる)
@@ -2948,7 +2952,10 @@ const checkInfra = async () => {
   // 吹き出しの文は説明だけを読む(下に手順図・API・テーブルのチップが並ぶことがある)
   const tipShown = () => node.locator("[data-tip]").evaluate((t) => getComputedStyle(t.parentElement).visibility === "visible" && (t.querySelector("[data-tip-desc]") ?? t).textContent).catch(() => "")
   if (await tipShown()) failures.push("[infra] 指を置く前から部品の説明の吹き出しが出ている")
-  // 大きく見る画面は図の上から見せるので、下の db を選んで見える所まで送ってから指を置く
+  // 大きく見る画面は図の上から見せるので、下の db を選んで見える所まで送ってから指を置く。
+  // 図を送るのはキーボードで選んだとき(:focus-visible)だけなので、先にキーを押してキーボードで選んだことにする
+  // (マウスの後の focus() では、ブラウザが枠の中をスクロールして一瞬見えるだけで、React Flow がすぐ戻す)
+  await page.keyboard.press("Shift")
   await node.locator("[data-ref]").first().focus()
   await until(() => node.evaluate((n) => { const r = n.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight }), 8000)
   await node.locator("[data-ref]").first().blur()
@@ -3462,13 +3469,14 @@ const checkArchFit = async ([file, width, height], page) => {
           const q = x.getBoundingClientRect()
           return t.left < q.right - 1 && q.left + 1 < t.right && t.top < q.bottom - 1 && q.top + 1 < t.bottom
         })
-        // 吹き出しは指を置いた箱に接して出し、尾はその箱の辺を指す(離れて出すと、間に入った別の部品の説明に読めた)
+        // 吹き出しは指を置いた箱のそばに出し、尾はその箱の辺を指す(離れて出すと、間に入った別の部品の説明に読めた)。
+        // 接する所がどこも図の文字に被るときだけ、離した所(尾は付けたまま)か、尾のない空き地(free)・図の枠の下(dock-below)に出る(文字を隠さないことは bubbleHides で見る)
         const b = nd.querySelector("[data-ref]").getBoundingClientRect()
         const side = tip.parentElement.dataset.side
         const gap = { top: b.top - t.bottom, bottom: t.top - b.bottom, left: b.left - t.right, right: t.left - b.right }[side]
         const tail = tip.querySelector(":scope > span[aria-hidden]")?.getBoundingClientRect()
         const along = tail && (side === "top" || side === "bottom" ? [tail.left + tail.width / 2, b.left, b.right] : [tail.top + tail.height / 2, b.top, b.bottom])
-        if (!(gap >= -1 && gap <= 12) || !along || along[0] < along[1] || along[0] > along[2]) return `${self} の説明の吹き出しが箱に接していないか、尾が箱を指さない(${side}・間 ${Math.round(gap)}px)`
+        if (side !== "free" && (!(gap >= -1) || !along || along[0] < along[1] || along[0] > along[2])) return `${self} の説明の吹き出しが箱に重なるか、尾が箱を指さない(${side}・間 ${Math.round(gap)}px)`
         if (o) return `${self} の説明の吹き出しが ${o.getAttribute("data-id")} に重なる`
         // ゾーンの見出しも覆わない(図のどの範囲の話かが読めなくなる)
         const z = [...nd.closest(".react-flow").querySelectorAll("[data-zone-title]")].find((x) => {
@@ -3477,6 +3485,9 @@ const checkArchFit = async ([file, width, height], page) => {
         })
         return z ? `${self} の説明の吹き出しがゾーンの見出し「${z.textContent}」に重なる` : ""
       })
+      // 図の中のどの文字(光っていない線のラベル・薄い部品の名前も)も隠さず、読める所に出る(図の上か下の帯に出たときも)
+      const hides = (await big.evaluate(bubbleHides, ["[data-tip]", false])) ?? ""
+      if (hides) failures.push(`${tag} ${await node.getAttribute("data-id")} の説明の吹き出しが隠す: ${hides}`)
       if (hit) failures.push(`${tag} ${hit}`)
       else if (hit === "") seen.add("tip")
     }
@@ -5377,6 +5388,95 @@ const checkApiMigration = async () => {
 
 // 同じ2つの部品の間に接続が2本ある手順図(移行計画のモノリス → 共有 DB): 手順は1本の線にだけ出て、線の見た目は手順の change で決まる
 // (change のない手順に取り消し線がない)。戻りの手順は行きと別の、戻りの線のラベルに出る。再生中の吹き出しは、光っている線のラベルを隠さない
+// 吹き出しは、図の中のどの文字も隠さない(光っているかどうかによらず、線のラベル・箱の文字)。置ける所がなければ図の枠の下に出す。
+// 再生の各場面の吹き出しと、再生していないときに手順のラベル・コンポーネントに指を置いたときの吹き出しを、いくつかの幅で見る。
+// 吹き出しの矩形と、ラベルの矩形・箱の中の文字の矩形(文字ごとの Range)が重ならないこと(1px 未満の接しは数えない)
+// seen: 読める所に出るかも見る(再生の場面の説明。画面を吹き出しの所まで送る)。指を置いたときの説明は画面を送れず、図の中に置けなければ図の枠の下(画面の外のこともある)に出るので見ない
+const bubbleHides = (f, [sel, seen]) => {
+  const b = [...f.querySelectorAll(sel)].find((e) => e.checkVisibility({ visibilityProperty: true, opacityProperty: true }))
+  if (!b) return null
+  const r = b.getBoundingClientRect()
+  // 図の文字は、図の枠(はみ出しを切る .react-flow)の中に見えている分だけ数える(枠の外へ切れた所の上に、枠の下に出した吹き出しが来ても隠していない)
+  const clip = (q, e) => {
+    const c = e.closest(".react-flow").getBoundingClientRect()
+    return { left: Math.max(q.left, c.left), right: Math.min(q.right, c.right), top: Math.max(q.top, c.top), bottom: Math.min(q.bottom, c.bottom) }
+  }
+  const hit = (q) => Math.min(r.right, q.right) - Math.max(r.left, q.left) > 1 && Math.min(r.bottom, q.bottom) - Math.max(r.top, q.top) > 1
+  const out = []
+  for (const l of f.querySelectorAll(".react-flow__edgelabel-renderer > div:not([data-bubble])")) if (hit(clip(l.getBoundingClientRect(), l))) out.push(`ラベル「${l.textContent.slice(0, 14)}」`)
+  for (const n of f.querySelectorAll(".react-flow__node-comp")) {
+    const w = document.createTreeWalker(n, NodeFilter.SHOW_TEXT)
+    for (let t; (t = w.nextNode()); ) {
+      // 箱の中に描く吹き出し(自分自身への手順の場面・コンポーネントの説明)の文字は、箱の文字ではない
+      // 見えない写し(図の外に出したときの測るための吹き出し・指を置いていない説明)の文字も数えない
+      if (!t.data.trim() || t.parentElement.closest("[data-bubble],[data-tip]") || !t.parentElement.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue
+      const rg = document.createRange()
+      rg.selectNodeContents(t)
+      if ([...rg.getClientRects()].some((q) => hit(clip(q, n)))) {
+        out.push(`箱の文字「${t.data.trim().slice(0, 10)}」`)
+        break
+      }
+    }
+  }
+  // 隠さなくても、見えなければ読めない: 吹き出しは画面の中にあり、四隅の少し内側がほかのもの(再生の操作・ダイアログの外)の下にない
+  if (!seen) return out.join(" ")
+  if (r.top < 0 || r.left < 0 || r.bottom > innerHeight || r.right > innerWidth) out.push(`吹き出しが画面の外にかかる(${Math.round(r.left)},${Math.round(r.top)} ${Math.round(r.width)}x${Math.round(r.height)})`)
+  else {
+    // 図の中の吹き出しは指を通す(pointer-events: none)ので、測る間だけ指を受けるようにして、隅にいちばん上にあるものを見る
+    const was = b.style.pointerEvents
+    b.style.pointerEvents = "auto"
+    const under = [[r.left + 6, r.top + 6], [r.right - 6, r.top + 6], [r.left + 6, r.bottom - 6], [r.right - 6, r.bottom - 6]].some(([x, y]) => !b.contains(document.elementFromPoint(x, y)))
+    b.style.pointerEvents = was
+    if (under) out.push("吹き出しの隅がほかのものの下に入る")
+  }
+  return out.join(" ")
+}
+const checkFlowRoom = async ([file, width, height]) => {
+  const ctx = await browser.newContext({ viewport: { width, height }, reducedMotion: "reduce" })
+  const page = await ctx.newPage()
+  const fail = (m) => failures.push(`[flow-room ${file} ${width}x${height}] ${m}`)
+  await page.goto(base + file)
+  const card = page.locator("main section").filter({ has: page.locator("[data-flow-steps]") }).first()
+  const flow = await openFlow(page, card)
+  const where = (sel) => flow.evaluate((f, s) => [...f.querySelectorAll(s)].filter((e) => e.checkVisibility({ visibilityProperty: true, opacityProperty: true })).map((e) => { const r = e.firstElementChild.getBoundingClientRect(); return `${Math.round(r.left)},${Math.round(r.top)}` }).join(" "), sel)
+  // 再生していないとき: 枠の中に見えている手順のラベル(説明のあるもの)と、説明のあるコンポーネントに指を置く
+  const stage = flow.locator("[data-stage]").first()
+  const hover = async (loc, what) => {
+    await loc.hover({ timeout: 2000 }).catch(() => {})
+    if (!(await until(async () => !!(await where("[data-tip]")), 1500))) return
+    await still(() => where("[data-tip]"), 1500)
+    const bad = await flow.evaluate(bubbleHides, ["[data-tip]", false])
+    if (bad) fail(`${what}に指を置いたときの吹き出しが隠す: ${bad}`)
+  }
+  const reachable = (sel) => stage.evaluate((st, s) => [...st.querySelectorAll(s)].flatMap((e, i) => {
+    const b = e.getBoundingClientRect()
+    return document.elementFromPoint(b.x + Math.min(b.width / 2, 24), b.y + b.height / 2)?.closest(s) === e ? [i] : []
+  }), sel)
+  const tips = ".react-flow__edgelabel-renderer > [data-tip-text]"
+  for (const i of (await reachable(tips)).slice(0, 4)) await hover(stage.locator(tips).nth(i), `手順のラベル ${i + 1}`)
+  const comps = ".react-flow__node-comp"
+  for (const i of (await reachable(comps)).slice(0, 4)) await hover(stage.locator(comps).nth(i), `コンポーネント ${i + 1}`)
+  await page.mouse.move(0, 0)
+  // 再生の各場面
+  const player = flow.locator("[data-player]")
+  const scenes = await player.locator("[data-progress] button").count()
+  if (!scenes) fail("手順図の再生の区切りがない")
+  let docked = 0
+  for (let k = 0; k < scenes; k++) {
+    await player.locator("[data-progress] button").nth(k).click()
+    // 止めたままの指の下に部品が来ると、その部品の説明が再生の吹き出しより先に立つので、指を図の外へ逃がす
+    await page.mouse.move(0, 0)
+    await until(async () => !!(await where("[data-bubble]")), 1500)
+    await still(() => where("[data-bubble]"), 2000)
+    const bad = await flow.evaluate(bubbleHides, ["[data-bubble]", true])
+    if (bad) fail(`再生中の手順 ${k + 1} の吹き出しが隠す: ${bad}`)
+    docked += await flow.locator('[data-bubble][data-side^="dock"]').count()
+  }
+  await ctx.close()
+  // 狭い幅の分岐の場面は、図の中のどこに置いても文字を隠すので、図の上か下の帯に出る(帯に出す道を通っているか)
+  if (file === "flow-room.html" && width < 800 && !docked) fail("図の中に置けない場面でも、吹き出しが図の上か下の帯に出ない")
+}
+
 const checkMigration = async () => {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" })
   await ctx.clock.install()
@@ -7980,16 +8080,26 @@ const checkArchFocus = async () => {
   if (!(await opened())) fail(`検索で ${low.name} を選んでも大きく見る画面が開かない`)
   else await inFrame("検索で選んで開いたとき")
   // 枠の中の、手順図のチップを持つ箱に指を置く。吹き出しのチップへ指を移しても吹き出しは消えず、押すと画面を閉じてその手順図へ移る
-  const host = await big.evaluate((o) => {
+  // 吹き出しが箱のそばに出る箱を選ぶ(そばのどこに置いても図の文字を隠す箱は、吹き出しを図の枠の下に出すので、箱から吹き出しへ指を移す確かめにならない)。
+  // 置き場所は指を置いた(フォーカスした)ときに決まるので、箱に1つずつフォーカスして見る
+  const hosts = await big.evaluate((o) => {
     const f = o.querySelector(".react-flow").getBoundingClientRect()
-    for (const n of o.querySelectorAll(".react-flow__node-comp")) {
+    return [...o.querySelectorAll(".react-flow__node-comp")].flatMap((n) => {
       const r = n.querySelector("[data-ref]").getBoundingClientRect()
       const chip = n.querySelector('[data-use^="F-"]')
-      if (chip && r.top >= f.top && r.bottom <= f.bottom && r.left >= f.left && r.right <= f.right) return { id: n.dataset.id, flow: chip.dataset.use, x: r.left + r.width / 2, y: r.top + 12 }
-    }
-    return null
+      return chip && r.top >= f.top && r.bottom <= f.bottom && r.left >= f.left && r.right <= f.right ? [{ id: n.dataset.id, flow: chip.dataset.use }] : []
+    })
   })
-  if (!host) fail("大きく見る画面の枠の中に、手順図のチップを持つ箱がない")
+  let host = null
+  for (const h of hosts) {
+    await big.locator(`.react-flow__node[data-id="${h.id}"] [data-ref]`).focus()
+    if (!(await until(() => big.evaluate((o, id) => !!o.querySelector(`.react-flow__node[data-id="${id}"] [data-tip][data-side]`), h.id), 500))) continue
+    // フォーカスした箱が枠の中へ送られることがあるので、置き場所が決まってから箱の位置を測る
+    const r = await big.locator(`.react-flow__node[data-id="${h.id}"] [data-ref]`).boundingBox()
+    host = { ...h, x: r.x + r.width / 2, y: r.y + 12 }
+    break
+  }
+  if (!host) fail(`大きく見る画面の枠の中に、吹き出しが箱のそばに出て手順図のチップを持つ箱がない(チップを持つ箱 ${hosts.length})`)
   else {
     // キーボードでも、箱から Tab でチップへ移れる(箱のフォーカスが外れた瞬間に吹き出しを隠すと、チップにフォーカスできず文書の頭へ落ちていた)
     const comp = big.locator(`.react-flow__node[data-id="${host.id}"] [data-ref]`)
@@ -10027,6 +10137,8 @@ const jobs = [
   ...["sso.html", "saga.html", "saga-bus.html"].flatMap((f) => [1440, 800].map((w) => (w === 1440 ? (x) => x : full)([`flow-align ${f} ${w}`, () => checkFlowAlign(f, w)]))),
   ["文法", checkGrammars],
   ["flow-branch", checkFlowBranch],
+  // 吹き出しの置き場所: 速い確かめは、光っていないラベルを隠していた大きさ(1440x1000)と、図の中に置けず枠の下に出す狭い幅だけ。ほかの手順図・幅は全部の確かめで
+  ...[["flow-room.html", 1440, 1000], ["flow-room.html", 760, 900], ["flow-room.html", 1280, 800], ["authz.html", 1440, 900], ["authz.html", 800, 900], ["sso.html", 1440, 900], ["saga.html", 1280, 900], ["ratelimit.html", 1440, 900]].map((x, k) => (k < 2 ? (y) => y : full)([`flow-room ${x.join(" ")}`, () => checkFlowRoom(x)])),
   // 並びの材料は、箱の文字・線の確かめも広い列の1つだけ
   ...orderFiles.map((x) => `${x.split("/").pop()}.html`).map((f) => [`arch-order ${f}`, async () => {
     await checkArchOrder(f)

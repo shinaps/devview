@@ -4,7 +4,7 @@ import { BaseEdge, EdgeLabelRenderer, Handle, MarkerType, Position, ReactFlow, R
 import "@xyflow/react/dist/style.css"
 import ELK, { type ElkExtendedEdge, type ElkNode } from "elkjs/lib/elk.bundled.js"
 import { IterationCw, SquareArrowDownRight, Zap } from "lucide-react"
-import { createContext, memo, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react"
+import { createContext, memo, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type FocusEvent, type ReactNode } from "react"
 import { cn, scrollBehavior } from "@/lib/utils"
 import { land, mark } from "../lib/land"
 import { zoneIcon } from "@/lib/cloudIcons"
@@ -347,9 +347,15 @@ type ZoneData = { name: string; provider?: Provider; icon?: string; titleX: numb
  */
 /** titles はゾーンの見出し、wires は図のすべての線(コンポーネントの説明の吹き出しが、光っていない線も軽く避けるため) */
 /** around はコンポーネントごとの、そのコンポーネントに指を置いたときに光るもの(つながるコンポーネント・線のラベルと、光らないラベル)。説明の吹き出しの置き場所に使う */
-type Scene = { rects: Map<string, Rect>; bounds: Rect; lit: Pt[][]; litNodes: string[]; litLabels: Rect[]; marks: Rect[]; titles: Rect[]; wires: Pt[][]; around?: Map<string, { nodes: string[]; labels: Rect[]; marks: Rect[] }> }
-const EMPTY_SCENE: Scene = { rects: new Map(), bounds: { x: 0, y: 0, w: 0, h: 0 }, lit: [], litNodes: [], litLabels: [], marks: [], titles: [], wires: [] }
+/** texts は図のすべての線のラベル(番号の札も)。光っているかどうかによらず、吹き出しが決して重ならないもの */
+type Scene = { rects: Map<string, Rect>; bounds: Rect; lit: Pt[][]; litNodes: string[]; litLabels: Rect[]; marks: Rect[]; titles: Rect[]; wires: Pt[][]; texts: Rect[]; around?: Map<string, { nodes: string[]; labels: Rect[]; marks: Rect[] }> }
+const EMPTY_SCENE: Scene = { rects: new Map(), bounds: { x: 0, y: 0, w: 0, h: 0 }, lit: [], litNodes: [], litLabels: [], marks: [], titles: [], wires: [], texts: [] }
 const SceneCtx = createContext<Scene>(EMPTY_SCENE)
+/**
+ * 吹き出しを図の中に置けないときの置き場所(大きく見る画面の図の枠の下。Bubble の dock)と、いま説明を出すコンポーネント。
+ * コンポーネントの説明は図の中では CSS の指の出入りで出すので、枠の下に出すときはこの node で出し入れする
+ */
+const DockCtx = createContext<{ el: HTMLElement | null; node?: string }>({ el: null })
 
 type Shape = { width: number; height: number }
 /**
@@ -404,6 +410,8 @@ function obstacles(sc: Scene, origin: Pt, own: string[], extra: string[], bounds
     labels: sc.litLabels.map((r) => shift(r, origin)),
     marks: sc.marks.map((r) => shift(r, origin)),
     titles: sc.titles.map((r) => shift(r, origin)),
+    // 図の中の文字はどれも隠さない: 線のラベル(光っていないものも)・箱(指しているものも)・ゾーンの見出し
+    block: [...sc.texts, ...sc.rects.values(), ...sc.titles].map((r) => shift(r, origin)),
     others: [...sc.rects].filter(([id]) => !own.includes(id) && !keep.has(id)).map(([, r]) => shift(r, origin)),
     bounds: shift(bounds, origin),
   }
@@ -415,7 +423,7 @@ function obstacles(sc: Scene, origin: Pt, own: string[], extra: string[], bounds
  * 線は光っていないものも軽く数える(光っている線だけを数えると、隣のコンポーネントに入ってくる線の上に、遠く離れて置くことがあった)
  */
 function tipObstacles(sc: Scene, origin: Pt, own: string, bounds: Rect): Obstacles {
-  // 吹き出しは箱に接する所にしか置かないので、接する所がどこも何かに被ることがある。指を置いて光っている(つながる)コンポーネントがあれば、
+  // 吹き出しはまず箱に接する所に置く。文字(ラベル・箱)に被らない所を選んだうえで、指を置いて光っている(つながる)コンポーネントがあれば、
   // それだけを隠してはいけないものにし、薄くなったコンポーネントはなるべく隠したくないもの(others)に下げる(光っているコンポーネントの角にかかるより、薄いコンポーネントにかかるほうがよい)
   // 置き場所は、いま光っているものではなく、そのコンポーネントに指を置いたときに光るもの(around)で決める。吹き出しはそのときにしか出ないので。
   // いまの光り方で決めると、指が箱から吹き出しへ移る途中で光り方が変わるたびに吹き出しが箱の反対側へ跳び、指の下から逃げて押せない
@@ -1868,9 +1876,10 @@ function NodeBubble({ id, children }: { id: string; children: ReactNode }) {
   const sc = useContext(SceneCtx)
   const visible = useVisible(sc)
   const at = sc.rects.get(id) ?? { x: 0, y: 0, w: NW, h: NH }
+  const dock = useContext(DockCtx)
   return (
     <div className="pointer-events-none absolute inset-0">
-      <Bubble target={{ x: 0, y: 0, w: at.w, h: at.h }} avoid={obstacles(sc, at, [id], [], visible)} zoom={zoom} live>
+      <Bubble target={{ x: 0, y: 0, w: at.w, h: at.h }} avoid={obstacles(sc, at, [id], [], visible)} zoom={zoom} live dock={dock.el}>
         {children}
       </Bubble>
     </div>
@@ -1889,9 +1898,34 @@ function CompTip({ id, desc, uses }: { id: string; desc?: string; uses?: string[
   const visible = useVisible(sc)
   const thumb = useZoomFrameHeight() === null
   const at = sc.rects.get(id) ?? { x: 0, y: 0, w: NW, h: NH }
+  const dock = useContext(DockCtx)
+  // 置き場所は、指を置いた(フォーカスした)箱の説明だけで求める(全部の箱の説明が図を動かすたびに求め直すと重い)。
+  // 指の印は図のホバー(指を動かしたときだけ立つ)ではなく箱の出入りで見る。説明は CSS の :hover で出すので、指を動かさずに箱が指の下へ来たとき
+  // (キーボードで選んだ箱を枠の中へ送ったあと)も、CSS と同じく出るように
+  const ref = useRef<HTMLDivElement>(null)
+  const [near, setNear] = useState(false)
+  useEffect(() => {
+    const host = ref.current?.closest(".react-flow__node")
+    if (!host) return
+    const on = () => setNear(true)
+    const off = (e: Event) => !(e instanceof globalThis.FocusEvent && host.contains(e.relatedTarget as Element | null)) && !host.matches(":hover") && setNear(false)
+    const out = () => setNear(host.contains(document.activeElement))
+    host.addEventListener("pointerenter", on)
+    host.addEventListener("pointerleave", out)
+    host.addEventListener("focusin", on)
+    host.addEventListener("focusout", off)
+    return () => {
+      host.removeEventListener("pointerenter", on)
+      host.removeEventListener("pointerleave", out)
+      host.removeEventListener("focusin", on)
+      host.removeEventListener("focusout", off)
+    }
+  }, [thumb])
+  const active = near || dock.node === id
   if (thumb) return null
   return (
     <div
+      ref={ref}
       className={cn(
         "pointer-events-none invisible absolute inset-0 opacity-0 group-hover/node:visible group-hover/node:opacity-100 group-focus-visible/comp:visible group-focus-visible/comp:opacity-100",
         // チップのある吹き出しは、キーボードでチップへ移った間(箱の :focus-visible が外れる)も出したままにする。
@@ -1903,7 +1937,7 @@ function CompTip({ id, desc, uses }: { id: string; desc?: string; uses?: string[
           : "transition-opacity duration-150 motion-reduce:transition-none",
       )}
     >
-      <Bubble target={{ x: 0, y: 0, w: at.w, h: at.h }} avoid={tipObstacles(sc, at, id, visible)} zoom={zoom} tone="plain" interactive={!!uses}>
+      <Bubble target={{ x: 0, y: 0, w: at.w, h: at.h }} avoid={tipObstacles(sc, at, id, visible)} zoom={zoom} tone="plain" interactive={!!uses} dock={dock.el} shown={active} idle={!active}>
         {desc && <span data-tip-desc>{desc}</span>}
         {uses && <UsedIn ids={uses} rule={!!desc} />}
       </Bubble>
@@ -2121,8 +2155,9 @@ function SceneBubble({ target, ends, children }: { target: Rect; ends: string[];
   const { zoom } = useViewport()
   const sc = useContext(SceneCtx)
   const visible = useVisible(sc)
+  const dock = useContext(DockCtx)
   return (
-    <Bubble target={target} avoid={obstacles(sc, { x: 0, y: 0 }, [], ends, visible)} zoom={zoom} live>
+    <Bubble target={target} avoid={obstacles(sc, { x: 0, y: 0 }, [], ends, visible)} zoom={zoom} live dock={dock.el}>
       {children}
     </Bubble>
   )
@@ -2134,9 +2169,10 @@ function TipBubble({ target, ends, children }: { target: Rect; ends: string[]; c
   const sc = useContext(SceneCtx)
   const visible = useVisible(sc)
   const thumb = useZoomFrameHeight() === null
+  const dock = useContext(DockCtx)
   if (thumb) return null
   return (
-    <Bubble target={target} avoid={obstacles(sc, { x: 0, y: 0 }, [], ends, visible)} zoom={zoom} tone="plain">
+    <Bubble target={target} avoid={obstacles(sc, { x: 0, y: 0 }, [], ends, visible)} zoom={zoom} tone="plain" dock={dock.el}>
       <span data-step-tip>{children}</span>
     </Bubble>
   )
@@ -2376,6 +2412,13 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
   )
   const rf = useReactFlow()
   const wrap = useRef<HTMLDivElement>(null)
+  // 吹き出しを図の中に置けないときの置き場所(Bubble の dock。図の枠の下)
+  const [dock, setDock] = useState<HTMLElement | null>(null)
+  const hoverNode = hover && "node" in hover ? hover.node : undefined
+  const dockValue = useMemo(() => ({ el: dock, node: hoverNode }), [dock, hoverNode])
+  // 枠の下の説明のチップへキーボードで移った間は、そのコンポーネントの説明を出したままにする(図の外へフォーカスが出たときに外すと、
+  // 説明が消えてフォーカスが文書の頭へ落ちる)。図にも枠の下にもないところへ移ったら外す
+  const leave = (e: FocusEvent, stay: (HTMLElement | null)[]) => !(e.relatedTarget instanceof Element && stay.some((x) => x?.contains(e.relatedTarget as Element))) && setHover(null)
   // オーバーレイの中なら、枠に使える高さ(下の拡大縮小のボタンの帯の分を除く)。図を画面いっぱいに大きく描く
   const overlay = useZoomFrameHeight()
   // 本文の続きの手順図なら、図どうしで向きを揃える口(大きく見る画面は向きを自分で選ぶので使わない)
@@ -2856,7 +2899,8 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
               return [id, { nodes: [...near], labels, marks: quiet }]
             }),
           )
-    const scene: Scene = { rects, bounds: laid.ext, lit, litNodes: active ? [...related] : [], litLabels, marks, titles, wires: laid.paths.filter((p) => p.length > 1), around }
+    const texts = [...laid.labelBoxes, ...laid.headBoxes].filter((b): b is Rect => !!b)
+    const scene: Scene = { rects, bounds: laid.ext, lit, litNodes: active ? [...related] : [], litLabels, marks, titles, wires: laid.paths.filter((p) => p.length > 1), texts, around }
     return { nodes, edges, scene }
     // highlight は呼び出しごとに新しい配列になりうるので、中身(hlGiven・routeKey)で比べる
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -2921,12 +2965,13 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
         const id = (e.target as HTMLElement).closest<HTMLElement>(".react-flow__node-comp")?.dataset.id
         if (id) setHover({ node: id })
       }}
-      onBlur={() => setHover(null)}
+      onBlur={(e) => leave(e, [dock])}
       className={cn("relative overflow-hidden", !thumb && "bg-panel", gliding && "[&_.react-flow__node]:transition-transform [&_.react-flow__node]:duration-300")}
       style={{ height, width: thumb && laid ? laid.ext.w : undefined }}
     >
       {!laid && <div data-capture-busy className="absolute inset-0 grid place-items-center text-sm text-faint">配置を計算中…</div>}
       <SceneCtx value={scene ?? EMPTY_SCENE}>
+      <DockCtx value={dockValue}>
       <JumpCtx value={jump}>
       <ReactFlow
         nodes={nodes}
@@ -2971,6 +3016,7 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
         {/* 縮図では、方眼は縮図の枠が縮めずに描く */}
       </ReactFlow>
       </JumpCtx>
+      </DockCtx>
       </SceneCtx>
       {!thumb && legend}
     </div>
@@ -3002,6 +3048,11 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
     <div data-zoom-frame className={cn(panelClass, "overflow-hidden")}>
       <ZoomBand>{controls}</ZoomBand>
       {canvas}
+      {/*
+        図の中のどこに置いても文字を隠す吹き出しの置き場所(Bubble の dock)。図の下に足し、図は動かさない(図の上に足すと出し入れのたびに図が跳ね、
+        図の中の端に重ねると端の文字を隠す)。再生は吹き出しの所まで画面を送るので見える
+      */}
+      <div ref={setDock} data-bubble-dock className="px-3 pt-2 pb-3 empty:hidden" onBlur={(e) => leave(e, [dock, wrap.current])} />
     </div>
   )
 }

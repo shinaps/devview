@@ -1,15 +1,19 @@
-import type { Pt, Rect } from "./geom"
+import { overlap, type Pt, type Rect } from "./geom"
 
 /**
- * 吹き出しの置き場所。隠してはいけないもの(いま光っている線・その両端の箱・その線のラベル・指している要素)を避け、
- * ほかの箱との重なりも減らし、図の枠からはみ出さない場所を、指す要素の上下左右の候補から選ぶ。
- * 吹き出しが線や箱に被さると、説明している当のものが読めなくなるため。
+ * 吹き出しの置き場所。図の中の文字(block: 線のラベル・箱・ゾーンの見出し)には決して重ねず、図の枠(見えている範囲)からはみ出さない場所だけを候補に残し、
+ * その中から、光っている線をまたがない・指すものの近く、などの点で選ぶ。
+ * 文字を「なるべく避ける」重みで数えると、置ける候補が少ない所では、重みをどれだけ強めても光っていないラベルの頭(「3b」)を隠す候補が選ばれたため、重みではなく除く。
+ * 候補は近い順に3段: 指すものの上下左右(辺に沿ってずらした所も)、そこから離した所(尾は付けたまま)、見えている範囲のどこでも空いている所(尾なし)。
+ * どこにも置けなければ null を返し、呼び出し側が図の外(枠の下)に出す
  */
 type Side = "top" | "bottom" | "left" | "right"
-/** x, y は吹き出しの左上。tail は吹き出しの辺に沿った尾の位置(辺の始まりから) */
-type Placement = { x: number; y: number; side: Side; tail: number; key: string }
+/** x, y は吹き出しの左上。tail は吹き出しの辺に沿った尾の位置(辺の始まりから)。side が free のときは尾を付けない(指すものから離れた空き地に置いたとき) */
+export type Placement = { x: number; y: number; side: Side | "free"; tail: number; key: string }
 
 export type Obstacles = {
+  /** 決して重ねないもの(図の中の文字の矩形)。光っているかどうかによらず、線のラベル・箱・ゾーンの見出しをすべて入れる */
+  block?: Rect[]
   /** 隠してはいけない箱 */
   avoid?: Rect[]
   /** 隠してはいけない線(折れ線) */
@@ -26,12 +30,14 @@ export type Obstacles = {
   others?: Rect[]
   /** なるべく隠したくない線。コンポーネントの説明の吹き出しは、光っている線よりコンポーネントを避ける(線は一部が隠れてもたどれるが、コンポーネントは名前ごと隠れる) */
   softLines?: Pt[][]
+  /** 吹き出しの中に、どの手順の説明かが書いてある(場面の説明)。尾を付けられず指すものから離して置くとき、ほかのものの近くでも置いてよい */
+  named?: boolean
   /** 図の外枠。はみ出す候補は選ばない */
   bounds?: Rect
   /**
    * 指すものに接する所だけに置く(コンポーネントの説明)。離した候補は使わず、尾が指すものの幅(高さ)の外を指す候補も使わない。
-   * 離して置くと、吹き出しとコンポーネントの間に別のコンポーネントや線が入り、別のコンポーネントの説明に読めた。接する所がどこも何かに被るなら、被ってでも接する所に出す
-   * (吹き出しは指を置いた間だけ重なって出るものなので、下の線やラベルを一時隠してよい)
+   * 離して置くと、吹き出しとコンポーネントの間に別のコンポーネントや線が入り、別のコンポーネントの説明に読めた。
+   * 接する所がどこも文字(block)に被るときだけ、離した所・空いている所へ進む(指を置いた間だけ出るものでも、下のラベルや箱の名前は隠さない)
    */
   near?: boolean
 }
@@ -62,8 +68,12 @@ const tailOn = (at: number, lo: number, size: number) => at >= lo + Math.min(6, 
 
 /** 枠の中へ押し戻すときの最大のずれ(図の座標)。これより大きく押し戻すと、指すものを大きく隠す */
 const FIT_SHIFT = 64
+/** 辺に沿ってずらす刻み・空き地を探す刻み(図の座標)。ラベルの1行(約 24px)より細かくし、ラベルの間の狭い隙間も拾う */
+const STEP = 16
+/** 文字との間に空ける最小の余白(図の座標)。配置で測った文字の矩形と、描いた文字の矩形は数 px ずれることがあるため */
+const PAD = 4
 
-export function placeBubble(size: { w: number; h: number }, target: Rect, gap: number, o: Obstacles, prev?: string): Placement {
+export function placeBubble(size: { w: number; h: number }, target: Rect, gap: number, o: Obstacles, prev?: string): Placement | null {
   const { w, h } = size
   const cx = target.x + target.w / 2
   const cy = target.y + target.h / 2
@@ -109,19 +119,27 @@ export function placeBubble(size: { w: number; h: number }, target: Rect, gap: n
             }
         }
       }
-  // 接する所だけに置くとき(コンポーネントの説明)は、隠してはいけない箱のすぐ外まで吹き出しを辺に沿ってずらした所も候補にする。
-  // 揃え方(真ん中・端)の候補だけでは、背の高い吹き出し(手順図・API のチップを並べた説明)が、つながる箱の角にかかる所と、
-  // そこを避けて薄いコンポーネントを大きく隠す所しかなく、つながる箱の角にかかる方を選んでいた。その間の、どちらも避ける所を拾う
-  if (o.near)
+  // 辺に沿ってずらした所も候補にする(尾が指すものの幅(高さ)の中に残る範囲で)。揃え方(真ん中・端)の候補だけでは、文字に被らない候補が
+  // 1つもない所が多かった(ラベルの間の隙間・図の横の空いた所へ、少しずらせば届くのに届かない)。刻みでずらした所と、文字の矩形のすぐ外に揃えた所を足す
+  for (const far of o.near ? [0] : [0, 1, 2.5, 4.5, 6.5, 8.5])
     for (const side of ["top", "bottom", "right", "left"] as const) {
       const vertical = side === "top" || side === "bottom"
-      const fixed = vertical ? (side === "top" ? target.y - gap - h : target.y + target.h + gap) : side === "right" ? target.x + target.w + gap : target.x - gap - w
-      for (const [k, v] of (o.avoid ?? []).entries())
-        for (const [edge, at] of (vertical ? [["after", v.x + v.w + gap], ["before", v.x - gap - w]] : [["after", v.y + v.h + gap], ["before", v.y - gap - h]]) as [string, number][]) {
-          const tail = vertical ? Math.min(w - 12, Math.max(12, cx - at)) : Math.min(h - 12, Math.max(12, cy - at))
-          if (!tailOn(at + tail, vertical ? target.x : target.y, vertical ? target.w : target.h)) continue
-          cands.push(vertical ? { x: at, y: fixed, side, tail, key: `${side}:clear-${edge}:${k}` } : { x: fixed, y: at, side, tail, key: `${side}:clear-${edge}:${k}` })
-        }
+      const d = gap + far * 32
+      const fixed = vertical ? (side === "top" ? target.y - d - h : target.y + target.h + d) : side === "right" ? target.x + target.w + d : target.x - d - w
+      const [lo, span, len] = vertical ? [target.x, target.w, w] : [target.y, target.h, h]
+      const inset = Math.min(6, span / 4)
+      // 尾(吹き出しの端から 12px 以上内側)が、指すものの辺の上に来る吹き出しの始まりの範囲
+      const from = lo + inset - (len - 12)
+      const to = lo + span - inset - 12
+      if (from > to) continue
+      const starts = new Set<number>()
+      for (let at = from; at < to; at += STEP) starts.add(at)
+      starts.add(to)
+      for (const v of o.block ?? []) for (const at of vertical ? [v.x + v.w + PAD + 1, v.x - PAD - 1 - w] : [v.y + v.h + PAD + 1, v.y - PAD - 1 - h]) if (at >= from && at <= to) starts.add(at)
+      for (const at of starts) {
+        const tail = Math.min(len - 12, Math.max(12, (vertical ? cx : cy) - at, lo + inset - at), lo + span - inset - at)
+        cands.push(vertical ? { x: at, y: fixed, side, tail, key: `${side}:slide:${far}:${Math.round(at)}` } : { x: fixed, y: at, side, tail, key: `${side}:slide:${far}:${Math.round(at)}` })
+      }
     }
   const score = (p: Placement, i: number) => {
     const r = { x: p.x, y: p.y, w, h }
@@ -160,6 +178,49 @@ export function placeBubble(size: { w: number; h: number }, target: Rect, gap: n
     // 場面が変わっても、同じ置き方で済むならそのままにする(吹き出しが飛び回らないように)
     return s + i * 0.002 - (p.key === prev ? 0.05 : 0)
   }
-  // 点は候補ごとに1度だけ数える(候補は百数十あり、比べるたびに数え直すと倍かかる)
-  return cands.map((p, i) => ({ p, s: score(p, i) })).reduce((b, c) => (c.s < b.s ? c : b)).p
+  const block = (o.block ?? []).map((v) => ({ x: v.x - PAD, y: v.y - PAD, w: v.w + 2 * PAD, h: v.h + 2 * PAD }))
+  const inBounds = (r: Rect) => !b || (r.x >= b.x - 0.5 && r.y >= b.y - 0.5 && r.x + r.w <= b.x + b.w + 0.5 && r.y + r.h <= b.y + b.h + 0.5)
+  const free = (p: { x: number; y: number }) => {
+    const r = { x: p.x, y: p.y, w, h }
+    return inBounds(r) && !block.some((v) => overlap(r, v))
+  }
+  // 点は候補ごとに1度だけ数える(候補は数百あり、比べるたびに数え直すと倍かかる)
+  const best = (ps: Placement[]) => (ps.length ? ps.map((p, i) => ({ p, s: score(p, i) })).reduce((x, c) => (c.s < x.s ? c : x)).p : null)
+  // 接する所だけに置くとき(コンポーネントの説明)は、接する所に空きがなければ、離した所(尾は付けたまま)を試す
+  const close = best(cands.filter(free))
+  if (close) return close
+  if (o.near) {
+    const away: Placement[] = []
+    for (const far of [1, 2.5, 4.5])
+      for (const p of cands) {
+        const dx = p.side === "left" ? -far * 32 : p.side === "right" ? far * 32 : 0
+        const dy = p.side === "top" ? -far * 32 : p.side === "bottom" ? far * 32 : 0
+        away.push({ ...p, x: p.x + dx, y: p.y + dy, key: `${p.key}:away-${far}` })
+      }
+    const r = best(away.filter(free))
+    if (r) return r
+  }
+  // 尾を付けられる所に空きがなければ、見えている範囲で文字に被らない所のうち、指すものにいちばん近い所に置く(尾は付けない)。
+  // ただし指すものより近くに別の文字(箱・ラベル)がある所は、その別のものの説明に読めるので選ばない(箱の説明が隣の箱のすぐ横に出て、隣の箱の説明に読めた)。
+  // 中にどの手順かを書いた吹き出し(named: 場面の説明)は、そういう所しかなくても置く。書いていないもの(指を置いたときの説明)は置かず、図の枠の下に出す
+  if (!b) return null
+  const gapTo = (r: Rect, v: Rect) => Math.hypot(Math.max(0, v.x - (r.x + r.w), r.x - (v.x + v.w)), Math.max(0, v.y - (r.y + r.h), r.y - (v.y + v.h)))
+  // 指すものに重なる文字(指している箱・指している行のあるラベル)は、別のものではない
+  const elsewhere = (o.block ?? []).filter((v) => !overlap(v, target))
+  let pick: Placement | null = null
+  let best2 = Infinity
+  const xs2 = [...Array(Math.max(0, Math.floor((b.w - w) / STEP)) + 1).keys()].map((k) => b.x + k * STEP).concat(b.x + b.w - w)
+  const ys2 = [...Array(Math.max(0, Math.floor((b.h - h) / STEP)) + 1).keys()].map((k) => b.y + k * STEP).concat(b.y + b.h - h)
+  for (const x of xs2)
+    for (const y of ys2) {
+      if (!free({ x, y })) continue
+      const r = { x, y, w, h }
+      const d = gapTo(r, target)
+      const plain = elsewhere.every((v) => gapTo(r, v) >= d)
+      if (!plain && !o.named) continue
+      // 指すものとの距離。光っている線をまたぐ分も足す(またぐと線がたどれない)。別のものの方が近い所は、どこにも置けないときだけ選ぶ
+      const s = d + (o.lines ?? []).reduce((n, l) => n + inside(r, l), 0) + (plain ? 0 : 1e4)
+      if (s < best2) [best2, pick] = [s, { x, y, side: "free", tail: 0, key: `free:${Math.round(x)}:${Math.round(y)}` }]
+    }
+  return pick
 }

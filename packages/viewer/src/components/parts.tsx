@@ -2,11 +2,11 @@ import { diffSides, lineInDiff, PROVIDERS, specCodes, STATUS_LABEL, type ChangeK
 import { cva, type VariantProps } from "class-variance-authority"
 import { Activity, AppWindow, Archive, ChevronLeft, ChevronRight, ArrowDownToLine, ArrowUpFromLine, Bot, Box, ChartColumnBig, CircleAlert, CircleCheck, CircleMinus, Cpu, Database, DatabaseZap, FileJson, Globe, IdCard, KeyRound, Layers, ListOrdered, LockKeyhole, Monitor, OctagonX, RadioTower, Sparkles, Split, SquareDashed, SquareTerminal, TriangleAlert, type LucideIcon, Waves, Workflow, WrapText } from "lucide-react"
 import { Fragment, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps, type CSSProperties, type ReactElement, type ReactNode } from "react"
-import { flushSync } from "react-dom"
+import { createPortal, flushSync } from "react-dom"
 import { isInkIcon } from "../lib/cloudIcons"
 import { storage } from "../lib/storage"
 import type { Rect } from "../lib/geom"
-import { placeBubble, type Obstacles } from "../lib/place"
+import { placeBubble, type Obstacles, type Placement } from "../lib/place"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card as UICard, CardFooter, CardHeader, CardTitle as UICardTitle } from "@/components/ui/card"
@@ -1100,11 +1100,17 @@ export function KindIcon({ kind, icon, size, className }: { kind: ComponentKind;
 
 /**
  * 図の中の要素(target)のそばに出す吹き出し。再生中の場面の説明(scene)と、要素の説明(plain)に同じ形と同じ置き方を使う。
- * 置き場所は、隠してはいけない線や箱(avoid)を避けて placeBubble が選ぶ。座標はどれも、吹き出しを置く場所と同じ図の座標。
- * 図の拡大縮小に関係なく、文字は等倍の大きさで出す(zoom で打ち消す)。場面が変わったときは、新しい場所へなめらかに動く
+ * 置き場所は、図の中の文字(avoid.block)に重ならない所から placeBubble が選ぶ。座標はどれも、吹き出しを置く場所と同じ図の座標。
+ * 図の拡大縮小に関係なく、文字は等倍の大きさで出す(zoom で打ち消す)。場面が変わったときは、新しい場所へなめらかに動く。
+ * 図の中のどこに置いても文字を隠すとき(狭い画面の大きな吹き出し)は、図の枠の下(dock)に尾なしで出す。吹き出しの大きさは図の中の見えない写しで測り続ける
+ * (枠の下の幅で測ると、図の中に戻れるかを比べられない)
  */
 /** interactive: 中に押せるもの(構成図の箱の吹き出しの手順図・API のチップ)があり、吹き出しに指を載せられるようにする */
-export function Bubble({ target, avoid = {}, zoom, live, tone = "scene", interactive, children }: { target: Rect; avoid?: Obstacles; zoom: number; live?: boolean; tone?: "scene" | "plain"; interactive?: boolean; children: ReactNode }) {
+/**
+ * dock: 図の中に置けないときの置き場所(図の枠の下の要素)。shown: そこに出したときに見せるか(指を置いた間だけ出す説明は、図の中では CSS で出し入れするので、外では呼び出し側が決める)。
+ * idle: 置き場所を求めない(指を置いていないコンポーネントの説明。全部のコンポーネントの説明が、図を動かすたびに置き場所を求め直すと重い)
+ */
+export function Bubble({ target, avoid = {}, zoom, live, tone = "scene", interactive, dock, shown = true, idle, children }: { target: Rect; avoid?: Obstacles; zoom: number; live?: boolean; tone?: "scene" | "plain"; interactive?: boolean; dock?: HTMLElement | null; shown?: boolean; idle?: boolean; children: ReactNode }) {
   const box = useRef<HTMLDivElement>(null)
   const [size, setSize] = useState<{ w: number; h: number } | null>(null)
   // 前の置き方。場面が変わっても同じ置き方で済むなら変えない
@@ -1121,40 +1127,62 @@ export function Bubble({ target, avoid = {}, zoom, live, tone = "scene", interac
   // 場面の説明は手順の番号の分だけ離す
   // 接する所に置く吹き出し(コンポーネントの説明)は、尾の先が箱から数 px の所に来るよう少し詰める
   const gap = (tone === "scene" ? 20 : avoid.near ? 8 : 10) / zoom
-  const p = size ? placeBubble({ w: size.w / zoom, h: size.h / zoom }, target, gap, avoid, last) : null
+  // 求めないとき(idle)は、最後に求めた置き場所のまま残す(キーボードで箱から吹き出しのチップへ移る間、指の印が一瞬外れても、チップが見えないまま消えないように)
+  const [kept, setKept] = useState<Placement | null>(null)
+  const p = !size ? null : idle ? kept : placeBubble({ w: size.w / zoom, h: size.h / zoom }, target, gap, live ? { ...avoid, named: true } : avoid, last)
+  if (!idle && p?.key !== kept?.key) setKept(p)
+  // 図の中に置けなければ図の枠の下に出す(図の文字を1つも隠さない。再生は吹き出しの所まで画面を送るので見える)
+  const b = avoid.bounds
+  // 指すものが見えている範囲の外にあるときは出さない(図を送る途中・キーボードで枠の外の箱を選んだ直後。枠の下に出すと、見えないものの説明が出て枠が伸び縮みする)
+  const seen = !b || (target.x < b.x + b.w && target.x + target.w > b.x && target.y < b.y + b.h && target.y + target.h > b.y)
+  const at = size && !p && !idle && seen ? dock : null
+  const docked = !!at
+  // 置き場所の中では、指すものの真下(真上)の辺りに寄せる(左端に出すと、図の右の方の手順の説明が遠くなる)
+  const offset = b && size ? (target.x + target.w / 2 - b.x) * zoom - size.w / 2 : 0
   if (p && p.key !== last) setLast(p.key)
+  const face = cn(
+    "relative w-max max-w-80 rounded-lg border bg-panel px-3 py-2 text-left text-sm leading-relaxed font-normal whitespace-normal text-ink",
+    "border-line-2",
+    tone === "scene" && "animate-page-in motion-reduce:animate-none",
+  )
+  // 図の中の印(data-bubble・data-tip・読み上げ)は、いま見えている方にだけ付ける(図の外に出したときの図の中の写しは、測るためだけの見えないもの)
+  const marks = (on: boolean, side?: string) => ({ "data-bubble": live && on ? "" : undefined, "data-tip": !live && on ? "" : undefined, "data-side": on ? side : undefined, role: live || !on ? undefined : "tooltip", "aria-live": live && on ? ("polite" as const) : undefined, "aria-hidden": on ? undefined : true })
   return (
-    <div
-      data-bubble={live ? "" : undefined}
-      data-tip={live ? undefined : ""}
-      data-side={p?.side}
-      role={live ? undefined : "tooltip"}
-      aria-live={live ? "polite" : undefined}
-      className={cn("nodrag nopan absolute z-10 origin-top-left transition-transform duration-200 motion-reduce:transition-none", interactive ? "pointer-events-auto" : "pointer-events-none", !p && "invisible")}
-      style={{ left: 0, top: 0, transform: `translate(${p?.x ?? target.x}px, ${p?.y ?? target.y}px) scale(${1 / zoom})` }}
-    >
+    <>
       <div
-        ref={box}
-        className={cn(
-          "relative w-max max-w-80 rounded-lg border bg-panel px-3 py-2 text-left text-sm leading-relaxed font-normal whitespace-normal text-ink",
-          "border-line-2",
-          tone === "scene" && "animate-page-in motion-reduce:animate-none",
-          // 押せる吹き出しは、周りに見えない縁(12px)を足して指の通り道にする。指を要素から吹き出しへ移す間(吹き出しは要素から数 px 離して置く)に、
-          // 要素からも吹き出しからも外れて吹き出しが消えないように。中身より下の層に置き、中のチップを押す邪魔をしない
-          interactive && "before:absolute before:-inset-3 before:-z-10 before:content-['']",
-        )}
+        {...marks(!docked, p?.side)}
+        className={cn("nodrag nopan absolute z-10 origin-top-left transition-transform duration-200 motion-reduce:transition-none", interactive && !docked ? "pointer-events-auto" : "pointer-events-none", (!p || docked) && "invisible")}
+        style={{ left: 0, top: 0, transform: `translate(${p?.x ?? target.x}px, ${p?.y ?? target.y}px) scale(${1 / zoom})` }}
       >
-        {children}
-        {/* 尾。指している要素の側の辺に付ける */}
-        {p && (
-          <span
-            aria-hidden="true"
-            className={cn("absolute size-2.5 rotate-45 bg-panel", "border-line-2", TAIL[p.side])}
-            style={p.side === "top" || p.side === "bottom" ? { left: p.tail * zoom - 5 } : { top: p.tail * zoom - 5 }}
-          />
-        )}
+        <div
+          ref={box}
+          className={cn(
+            face,
+            // 押せる吹き出しは、周りに見えない縁(12px)を足して指の通り道にする。指を要素から吹き出しへ移す間(吹き出しは要素から数 px 離して置く)に、
+            // 要素からも吹き出しからも外れて吹き出しが消えないように。中身より下の層に置き、中のチップを押す邪魔をしない
+            interactive && "before:absolute before:-inset-3 before:-z-10 before:content-['']",
+          )}
+        >
+          {children}
+          {/* 尾。指している要素の側の辺に付ける。指すものから離れた空き地に置いたとき(free)は付けない */}
+          {p && p.side !== "free" && (
+            <span
+              aria-hidden="true"
+              className={cn("absolute size-2.5 rotate-45 bg-panel", "border-line-2", TAIL[p.side])}
+              style={p.side === "top" || p.side === "bottom" ? { left: p.tail * zoom - 5 } : { top: p.tail * zoom - 5 }}
+            />
+          )}
+        </div>
       </div>
-    </div>
+      {at &&
+        shown &&
+        createPortal(
+          <div {...marks(true, "dock")} className="pointer-events-auto w-fit" style={{ marginLeft: `clamp(0px, ${Math.round(offset)}px, calc(100% - ${size!.w}px))` }}>
+            <div className={face}>{children}</div>
+          </div>,
+          at,
+        )}
+    </>
   )
 }
 
