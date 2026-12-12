@@ -153,7 +153,7 @@ export function GuideSite({ guide, initial }: { guide: Guide; initial: Loaded })
           nav={nav}
           toolbar={
             <>
-              <div className="relative flex min-w-0 max-w-xs flex-1 items-center @max-[20rem]/bar:order-last @max-[20rem]/bar:basis-full @max-[20rem]/bar:mb-2">
+              <div className="relative ml-auto flex min-w-0 max-w-xs flex-1 items-center @max-[20rem]/bar:order-last @max-[20rem]/bar:basis-full @max-[20rem]/bar:mb-2">
                 <Search className="pointer-events-none absolute left-3 size-4 text-faint" />
                 <input
                   ref={search}

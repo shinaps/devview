@@ -534,7 +534,7 @@ function Controls() {
 
 export function ReaderActions({ data, example }: { data: Loaded; example?: string | null }) {
   return (
-    <div className="ml-auto flex shrink-0 items-center gap-1">
+    <div className="flex shrink-0 items-center gap-1 @max-[20rem]/bar:ml-auto">
       <GitHubLink />
       <SaveMenu data={data} example={example} />
       <ThemeButton side="bottom" />
