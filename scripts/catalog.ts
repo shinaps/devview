@@ -3,23 +3,25 @@
 // 中身のデータはサンプルのデータを借りる(データを二重に持たない)。
 // pnpm catalog [-o out.html] [--flat]。parts.md そのもの(書き方を含む全部)が check を通ることも確かめる。smoke も書き出す
 import { execFileSync } from "node:child_process"
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
+import { documentData } from "../packages/cli/src/html.ts"
 import { docImages, parseDoc } from "../packages/schema/src/index.ts"
 import { catalogDoc, flattenSelects } from "./catalog-doc.ts"
 
 const root = join(import.meta.dirname, "..")
 const i = process.argv.indexOf("-o")
-const out = resolve(i >= 0 ? process.argv[i + 1] : "devview-catalog.html")
+const bundled = process.argv.includes("--bundle")
+
 const spec = JSON.parse(readFileSync(join(root, "examples/cloudflare-upload.json"), "utf8"))
 // ER図の見本には、テーブルの多い EC(マルチテナントの SaaS)のデータを足す(写真のアップロードのテーブルだけでは、複雑な図が読めるかを見せられない)
 spec.data.tables.push(...JSON.parse(readFileSync(join(root, "catalog/shop-tables.json"), "utf8")).tables)
 // 箱と線の図(クラス図)の見本は、smoke の材料(scripts/fixtures/box-diagrams)のデータを借りる
 const boxes = JSON.parse(readFileSync(join(root, "scripts/fixtures/box-diagrams.json"), "utf8"))
 // smoke だけで確かめる図(配置の確かめ用のクラス図など)は、カタログに置かないので借りない
-const shown = readFileSync(join(root, "catalog/parts.md"), "utf8")
-spec.models = [...(spec.models ?? []), ...boxes.models.filter((x: { id: string }) => shown.includes(`devview ${x.id}`))]
+const parts = readFileSync(join(root, "catalog/parts.md"), "utf8")
+spec.models = [...(spec.models ?? []), ...boxes.models.filter((x: { id: string }) => parts.includes(`devview ${x.id}`))]
 // 未決事項の推す理由の見本は、サンプルのデータを変えずにカタログでだけ足す
 Object.assign(
   spec.questions.find((q: { id: string }) => q.id === "Q-1"),
@@ -262,22 +264,38 @@ spec.components.push(
 spec.connections = spec.connections.map((k: { from: string; to: string }) => (k.from === "api" && k.to === "thumbs" ? { ...k, to: "thumbs-q" } : k))
 spec.connections.push({ from: "thumbs-q", to: "thumbs-worker", label: "取り出す" }, { from: "thumbs-worker", to: "files", label: "縮小を書く" })
 spec.feature = { ...spec.feature, id: "catalog", title: "devview 部品カタログ", summary: "名前で頼める表現と、その描かれ方" }
-const file = join(mkdtempSync(join(tmpdir(), "devview-catalog-")), "catalog.json")
-writeFileSync(file, JSON.stringify(spec))
-// 文書は JSON と同じ名前の .md から読まれる。書き手が読む parts.md は全部 check を通し、書き出しは描かれ方だけの文書にする
-const parts = readFileSync(join(root, "catalog/parts.md"), "utf8")
-writeFileSync(file.replace(/\.json$/, ".md"), parts)
-// 「ページ」の見本の続きのページ(catalog.detail.md)。部品カタログは1つ目のページに全部の部品を並べ、続きのページは移る見本だけ
-copyFileSync(join(root, "catalog/page-detail.md"), file.replace(/\.json$/, ".detail.md"))
-// スクリーンショットの見本の画像は文書からの相対パスで指すので、一時の文書の隣にも置く
-for (const x of docImages(parseDoc(parts))) {
-  // 画像はフォルダの中にも置く(レビューへの対応の人のアイコンは avatars/ の下)
-  mkdirSync(dirname(join(dirname(file), x.path)), { recursive: true })
-  copyFileSync(join(root, "catalog", x.path), join(dirname(file), x.path))
+const dir = mkdtempSync(join(tmpdir(), "devview-catalog-"))
+try {
+  const out = bundled ? join(dir, "catalog.html") : resolve(i >= 0 ? process.argv[i + 1] : "devview-catalog.html")
+  const file = join(dir, "catalog.json")
+  const md = join(dir, "catalog.md")
+  writeFileSync(file, JSON.stringify(spec))
+  // 文書は JSON と同じ名前の .md から読まれる。書き手が読む parts.md は全部 check を通し、書き出しは描かれ方だけの文書にする
+  writeFileSync(md, parts)
+  // 「ページ」の見本の続きのページ(catalog.detail.md)。部品カタログは1つ目のページに全部の部品を並べ、続きのページは移る見本だけ
+  copyFileSync(join(root, "catalog/page-detail.md"), join(dir, "catalog.detail.md"))
+  // スクリーンショットの見本の画像は文書からの相対パスで指すので、一時の文書の隣にも置く
+  for (const x of docImages(parseDoc(parts))) {
+    // 画像はフォルダの中にも置く(レビューへの対応の人のアイコンは avatars/ の下)
+    mkdirSync(dirname(join(dir, x.path)), { recursive: true })
+    copyFileSync(join(root, "catalog", x.path), join(dir, x.path))
+  }
+  const cli = join(root, "packages/cli/bin/devview.js")
+  if (!bundled) execFileSync(process.execPath, [cli, "check", file], { stdio: "inherit" })
+  // --flat は選んで見るの項目を全部並べる(smoke が全部の見本の描かれ方を確かめる書き出し)
+  writeFileSync(md, process.argv.includes("--flat") ? flattenSelects(catalogDoc(parts)) : catalogDoc(parts))
+  // インフラ構成図の見本(Google Cloud・Cloudflare・AWS を混ぜた構成)も一緒に入れ、上のメニューで切り替えて見せる
+  // (構成図は1つのデータのコンポーネントをすべて描くので、写真のアップロードの図に混ぜると両方とも読みにくい)
+  // 配布用には、ビルドした人が個別に取得した公式アイコンや外部サイトの画像を混ぜない。
+  execFileSync(process.execPath, [cli, "publish", file, join(root, "examples/infra-multicloud.json"), "-o", out], {
+    stdio: bundled ? "pipe" : "inherit",
+    env: bundled ? { ...process.env, DEVVIEW_LINK_ICONS: "0", DEVVIEW_ICONS: join(dir, "icons") } : process.env,
+  })
+  if (bundled) {
+    const dist = join(root, "packages/cli/dist")
+    mkdirSync(dist, { recursive: true })
+    writeFileSync(join(dist, "catalog.json"), documentData(readFileSync(out, "utf8")))
+  }
+} finally {
+  rmSync(dir, { recursive: true, force: true })
 }
-execFileSync("bun", [join(root, "packages/cli/bin/devview.js"), "check", file], { stdio: "inherit" })
-// --flat は選んで見るの項目を全部並べる(smoke が全部の見本の描かれ方を確かめる書き出し)
-writeFileSync(file.replace(/\.json$/, ".md"), process.argv.includes("--flat") ? flattenSelects(catalogDoc(parts)) : catalogDoc(parts))
-// インフラ構成図の見本(Google Cloud・Cloudflare・AWS を混ぜた構成)も一緒に入れ、上のメニューで切り替えて見せる
-// (構成図は1つのデータのコンポーネントをすべて描くので、写真のアップロードの図に混ぜると両方とも読みにくい)
-execFileSync("bun", [join(root, "packages/cli/bin/devview.js"), "publish", file, join(root, "examples/infra-multicloud.json"), "-o", out], { stdio: "inherit" })

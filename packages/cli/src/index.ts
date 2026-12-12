@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process"
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http"
 import type { AddressInfo } from "node:net"
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, readdirSync, realpathSync, statSync, watch, type FSWatcher } from "node:fs"
+import { appendFileSync, writeFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, readdirSync, realpathSync, statSync, watch, type FSWatcher } from "node:fs"
 import { basename, dirname, extname, join, relative, resolve, sep } from "node:path"
 import { homedir, tmpdir } from "node:os"
 import { fileURLToPath } from "node:url"
@@ -27,6 +27,7 @@ import {
   type Spec,
   type Validation,
 } from "@shinaps/devview-schema"
+import { withDocumentData } from "./html.js"
 import { grammarsFor, langsFor } from "./highlight.js"
 import { downloadIcons, iconCache, iconsFor, specComponents } from "./icons.js"
 import { formatOf, image, isFormat, isOrient, listLines, REPO, writeOut, type ImageFormat, type ImageOpts, type Listed, type Written } from "./image.js"
@@ -36,8 +37,7 @@ import { linkHosts, linkIcons, linkIconsOff } from "./link-icons.js"
 
 const here = dirname(fileURLToPath(import.meta.url))
 const VIEWER_DIST = resolve(here, "../../viewer/dist")
-// 別のリポジトリから呼ばれても直し方がわかるよう、devview 本体の場所を入れる。手引きは「ビルドされていません」でインストール手順を伝えるので、同じ手順を指す
-const NOT_BUILT = `ビューアがビルドされていません。devview の README(${join(REPO, "README.md")})の「エージェント向け: インストール手順」を実行してください(ビルドまで行います)。`
+const NOT_BUILT = `ビューアがビルドされていません。開発版は ${REPO} で bun run build を実行してください。配布版は https://github.com/shinaps/devview の手順で更新してください。`
 /**
  * 外へのリンクのサイトのアイコンを取りに行くか(--no-link-icons・DEVVIEW_LINK_ICONS=0 で止める)。引数から外すのは main で、
  * publish・serve・image のどれでも同じ設定を使う
@@ -722,9 +722,8 @@ async function buildHtml(vs: Loaded[], names: string[]): Promise<{ html: string 
   const data = JSON.stringify({ specs: entries, grammars, icons: iconsFor(entries.map((e) => e.spec)), linkIcons })
     .replace(/</g, "\\u003c")
     .replace(/\uFFFD/g, "\\ufffd")
-  // 置き換えは関数で渡す。埋め込むコードに含まれる $& などを置換パターンとして読ませない
   const template = readFileSync(tpl, "utf8")
-  const html = template.replace(/<script type="application\/json" id="spec">[\s\S]*?<\/script>/, () => `<script type="application/json" id="spec">${data}</script>`)
+  const html = withDocumentData(template, data)
   const leaked = leaks(html, template)
   return leaked.length ? { problems: leaked } : { html }
 }
@@ -859,6 +858,7 @@ const flag = (name: string, example: string) => {
 const VERSION: string = JSON.parse(readFileSync(resolve(here, "../package.json"), "utf8")).version
 const help = `devview <command>
 
+  catalog [-o out.html]    図や表の見本を1つの HTML に書き出す(既定: devview-catalog.html)
   check [dir|file...]      文書とデータを検証する(既定: .devview)
   serve [dir|file] [--port n] [--no-link-icons]
                            ビューアをローカルで開く(既定: .devview, 4173。文書のファイルならその文書だけを開く)
@@ -900,6 +900,29 @@ switch (cmd) {
   case "-v":
     console.log(VERSION)
     process.exit(0)
+  case "catalog": {
+    const out = flag("-o", "catalog.html")
+    if (args.length) {
+      console.error("使い方: devview catalog [-o out.html]")
+      process.exit(1)
+    }
+    const src = resolve(here, "../dist/catalog.json")
+    const dest = resolve(out ?? "devview-catalog.html")
+    try {
+      const html = withDocumentData(readFileSync(join(VIEWER_DIST, "index.html"), "utf8"), readFileSync(src, "utf8"))
+      mkdirSync(dirname(dest), { recursive: true })
+      // 引数なしで試すだけで、利用者が保存した同名の文書を置き換えない。
+      writeFileSync(dest, html, { flag: "wx" })
+    } catch (e) {
+      const err = e as NodeJS.ErrnoException
+      if (err.code === "EEXIST") console.error(`${dest} は既にあります。-o で別のファイル名を指定してください。`)
+      else if (err.code === "ENOENT" && (err.path === src || err.path === join(VIEWER_DIST, "index.html"))) console.error(NOT_BUILT)
+      else console.error(`部品カタログを書き出せません(${err.message})`)
+      process.exit(1)
+    }
+    console.log(`${c.green}✓${c.reset} ${dest} をブラウザで開いてください`)
+    break
+  }
   case "check":
     process.exit(check(args.length ? args : [".devview"]))
   case "serve": {

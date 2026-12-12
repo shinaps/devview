@@ -4,7 +4,7 @@
 
 ## 表現の名前と書き方
 
-- 書けるものの一覧と描かれ方の説明は、この手引きと同じフォルダの部品カタログ `catalog.md` にある(devview リポジトリの `catalog/parts.md` へのリンク。開けなければ `DEVVIEW_HOME`(既定は `~/shinaps/devview-project/devview`)の `catalog/parts.md` を読む。行は同じ)。
+- 書けるものの一覧と描かれ方の説明は、この手引きと同じフォルダの部品カタログ `catalog.md` にある(開けなければ配布版は `~/.local/share/devview/current/catalog/parts.md`、開発版はリポジトリの `catalog/parts.md` を読む。行は同じ)。
   利用者は「sankey で」のようにキーで、または「手順図で」のように名前で頼む(キーは描く部品が違うものだけで、同じ部品の変わり種(構成図の障害・ハブ、手順図の分岐・並列、ER図の列の改名、API のイベントなど)はキーにせず、下の表の書き方の列とカタログのその部品の節の「書けること」に並ぶ。属性を組み合わせれば、1つの部品で表現を広げられる(障害と変更を同じ構成図に、など)。
   前の版の `/` の付いたキー(`architecture/status`・`flow/branch`・`er/rename` など)・`event`・`option-metrics`・`image/notes` で頼まれたら、`/` の前の部品(イベントは `api`、案の比較は `question`、注釈は `image`)の書けることを使う。
   `line-chart`・`stacked-chart`・`waterfall` は `chart`、`comparison-table`・`check-matrix`・`action-table`・`phase-table`・`breakdown-table` は表 `md-table`、`quadrant`(象限図)は表 `md-table` の振り分け表。もっと前の `metric-cards`・`branch-graph`・`flow/stages` は `stats`・`gitgraph`・`stage-views`)。

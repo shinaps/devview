@@ -12,6 +12,12 @@ curl -fsSL https://raw.githubusercontent.com/shinaps/devview/main/scripts/setup.
 
 [インストーラー](scripts/setup.sh) は CLI を `~/.local/bin` に、2つのスキルを Claude Code と Codex の両方に登録します。既存の別のインストールは上書きしません。新しいセッションで試してください。
 
+## 部品を見比べる
+
+`devview catalog` を実行し、表示された `devview-catalog.html` をブラウザで開きます。図や表を切り替えて、気に入った部品の名前をそのまま依頼に使えます。出力先は `devview catalog -o out/parts.html` で指定できます。既存のファイルは上書きしません。
+
+`devview` が見つからない場合は、インストール先を直接指定して `~/.local/bin/devview catalog` を実行してください。
+
 ## エージェントに依頼する
 
 ```text
@@ -51,7 +57,7 @@ bun run build
 bun run example
 ```
 
-[実装レビュー](examples/cloudflare-upload.md)や[複数ページの設計書](examples/order-payments.md)を試せます。使える図や表を見比べるには `bun run catalog` を実行します。
+[実装レビュー](examples/cloudflare-upload.md)や[複数ページの設計書](examples/order-payments.md)を試せます。カタログを編集したら `bun run catalog` で見本を確認します。
 
 日常の確認は `bun run verify` で、静的検査・Bun テスト・ビルドと代表操作を実行します。push 前とリリース時は `bun run verify --full` で、表示・埋め込み・画像出力なども最大4並列で検証します。
 
