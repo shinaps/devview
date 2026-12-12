@@ -526,6 +526,8 @@ async function layoutOnce(nodes: GNode[], groups: GGroup[], edges: GEdge[], aim:
       "elk.layered.spacing.nodeNodeBetweenLayers": String(rem(3.5)),
       "elk.spacing.edgeNode": String(rem(1)),
       "elk.spacing.edgeEdge": String(rem(0.75)),
+      // 箱から最初の曲がり角までを、線の角の丸め(roundedPath の既定の半径 14px)2つ分空ける。既定の 10px では丸みが 5px に縮み、急に折れて見える
+      "elk.layered.spacing.edgeNodeBetweenLayers": "28",
       "elk.spacing.edgeLabel": String(rem(0.25)),
       "elk.spacing.labelLabel": String(rem(0.25)),
       // 線は1本ずつ別の経路にする(幹にまとめると、どの端の印・多重度がどの線のものか読めない)
