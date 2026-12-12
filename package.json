@@ -1,7 +1,7 @@
 {
   "name": "@shinaps/devview-monorepo",
   "private": true,
-  "version": "0.57.3",
+  "version": "0.57.4",
   "type": "module",
   "packageManager": "pnpm@10.28.0",
   "scripts": {
