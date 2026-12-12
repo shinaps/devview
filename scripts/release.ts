@@ -3,6 +3,7 @@
 // 手順を1つにまとめるのは、版の付け忘れ・タグだけ忘れ・手元が古いまま、のような漏れをなくすため。
 // 途中(コミットの後)で止まったら、pnpm release <今の版> で続きから出し直す。版を上げるコミットまでは済んでいるので、
 // push・タグ・GitHub リリースのうち済んでいないものだけを行い、install.sh と --version の確かめまで進める。
+import { basename } from "node:path"
 import { execFileSync } from "node:child_process"
 import { readFileSync, writeFileSync } from "node:fs"
 
@@ -119,9 +120,9 @@ try {
   // 初回は配布物を添えて公開し、再開時も別の版のビルドを既存タグに載せない。
   const released = ok("gh", ["release", "view", tag])
   const release = released ? JSON.parse(out("gh", ["release", "view", tag, "--json", "assets,isDraft"])) : undefined
-  const assets = ["devview.tar.gz", "devview.tgz", "run.tgz"]
+  const assets = ["devview.tar.gz", "devview.tgz", "run.tgz", "site/index.html"]
     .filter((file) => {
-      const existing = release?.assets.find((asset) => asset.name === file)
+      const existing = release?.assets.find((asset) => asset.name === basename(file))
       if (existing && (existing.state !== "uploaded" || !(existing.size > 0))) die(`${tag} の ${file} がアップロード途中です。GitHub Release を確認してください`)
       return !existing
     })

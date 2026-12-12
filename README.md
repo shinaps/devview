@@ -2,6 +2,8 @@
 
 設計や実装レビューを、図や差分を交えた Markdown でまとめ、ブラウザで読める単一の HTML に書き出します。
 
+[部品一覧](https://shinaps.github.io/devview/) · [使い方](https://shinaps.github.io/devview/?part=start) · [実装レビューの例](https://shinaps.github.io/devview/?doc=photo-upload)
+
 ## エージェント向け: インストール手順
 
 macOS・Linux で [Bun](https://bun.com/) 1.4 以上を使います。スキルの登録と更新には Git も必要です。
@@ -97,7 +99,7 @@ bun run dev
 
 表示された URL で部品ガイドを開きます。ビューアの変更は画面に反映されます。[見本](catalog/parts.md)を編集したら `bun run catalog` で再生成してページを更新します。
 
-`dist/site/index.html` は単体で開けるガイドです。GitHub Pages などの静的サイトには `dist/site/` の中身を置けます。`?part=flow` のように部品ごとの URL も共有できます。レシピの実行例は `bun run recipes` で現在のコミットから更新します。公開前に [集計結果](catalog/recipes/) のパスと数値を確認してください。ほかの[文書例](examples/)は `bun run example` で試せます。
+`dist/site/index.html` は単体で開けるガイドです。リリース時にこのファイルを GitHub Releases に添付し、GitHub Pages にも同じものを公開します。`?part=flow` のように部品ごとの URL も共有できます。レシピの実行例は `bun run recipes` で現在のコミットから更新します。公開前に [集計結果](catalog/recipes/) のパスと数値を確認してください。ほかの[文書例](examples/)は `bun run example` で試せます。
 
 日常の確認は `bun run verify` で、静的検査・Bun テスト・ビルドと代表操作を実行します。push 前とリリース時は `bun run verify --full` で、表示・埋め込み・画像出力なども検証します。検査とその準備はメモリ容量・CPU数・負荷に応じて1〜4並列で実行します。ほかの開発作業と重なるときは `DEVVIEW_JOBS=1 bun run verify --full` で1組ずつ実行できます。
 
