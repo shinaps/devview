@@ -19,3 +19,9 @@ export type ViewerResources<Grammar> = {
 }
 export type Published<Grammar> = ViewerResources<Grammar> & { specs: ViewerDocument[] }
 export type Served<Grammar> = { validation: Omit<Validation, "spec"> } & ((ViewerDocument & ViewerResources<Grammar>) | { spec: null; images: Record<string, DocImage> })
+
+/** 一覧と本文は同じ時点のもの。接続までに保存が挟まったら revision の違いで検知する。 */
+export type LiveView<Grammar> = {
+  revision: string
+  specs: Required<SpecSummary>[]
+} & ({ currentId: string; document: Served<Grammar> } | { currentId: null; document: null })

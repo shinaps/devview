@@ -1,4 +1,4 @@
-import { Spec, validate, type Validation, type Served, type ViewerDocument, type ViewerResources, type Published } from "@shinaps/devview-schema"
+import { Spec, validate, type Validation, type LiveView, type ViewerDocument, type ViewerResources, type Published } from "@shinaps/devview-schema"
 import type { LanguageRegistration } from "shiki/core"
 import { registerCloudIcons } from "./cloudIcons"
 import { registerGrammars } from "./highlight"
@@ -48,7 +48,7 @@ function fromRaw(raw: unknown, source: Loaded["source"], extra?: Partial<Loaded>
 let embeddedAll: Loaded[] | undefined
 
 /** 読み込み順: 埋め込み(publish) → serve の API → 同梱サンプル */
-export async function loadSpec(wantId?: string): Promise<Loaded> {
+export async function loadSpec(wantId?: string, file?: string, signal?: AbortSignal): Promise<Loaded> {
   // publish は文書ごとに、実装レビューが指すファイルの中身と一緒に埋め込む。複数あれば上のバーで切り替える。
   // 埋め込みは変わらないので、解析と検証は最初の1回だけにする(切り替えのたびに全文書を検証し直さない)
   if (!embeddedAll) {
@@ -64,21 +64,30 @@ export async function loadSpec(wantId?: string): Promise<Loaded> {
     const hit = all.find((x) => x.currentId === wantId) ?? all[0]
     return { ...hit, specs }
   }
+
+  const query = new URLSearchParams({ view: wantId ?? "" })
+  if (file) query.set("file", file)
+  const response = await fetch("/api/specs?" + query, { signal })
+  if (!response.ok) throw new Error(response.statusText)
+  const { specs, currentId, document: doc, revision }: LiveView<LanguageRegistration> = await response.json()
+  signal?.throwIfAborted()
+  if (!doc) return emptyView(wantId, revision)
+  // serve は画像の有無やファイル名も検証済み。ブラウザでデータだけを再検証すると、これらの問題が消える。
+  const validation = { ...doc.validation, spec: doc.spec ?? undefined }
+  return fromRaw(doc.spec, "api", { specs, currentId, revision }, doc, validation)
+}
+
+function emptyView(currentId = "", revision?: string): Loaded {
+  const spec = Spec.parse({ feature: { id: "empty", title: "文書がありません" } })
+  return { model: buildModel(spec), validation: { ok: true, errors: [], warnings: [] }, source: "api", specs: [], currentId, revision }
+}
+
+export async function initialSpec(wantId?: string): Promise<Loaded> {
   try {
-    const list = await fetch("/api/specs").then((r) => (r.ok ? r.json() : Promise.reject()))
-    const specs = list.specs as Loaded["specs"]
-    const id = wantId && specs.some((s) => s.id === wantId) ? wantId : specs[0]?.id
-    if (id) {
-      const response = await fetch(`/api/specs/${encodeURIComponent(id)}`)
-      if (!response.ok) throw new Error(response.statusText)
-      const res: Served<LanguageRegistration> = await response.json()
-      // 読めない文書(spec が null)でも serve の表示のまま検証結果を出す。サンプルに切り替えると自動更新も止まる
-      return fromRaw(res.spec, "api", { specs, currentId: id }, res, res.spec ? undefined : res.validation)
-    }
+    return await loadSpec(wantId)
   } catch {
-    /* serve 以外で開いている */
+    // 開発サーバー単体ではサンプルを使う。serve の一時的な切断では購読を残す。
+    if (import.meta.env.DEV) return fromRaw((await import("../../../../examples/devview.json")).default, "sample")
+    return emptyView(wantId)
   }
-  // 開発中(vite の dev サーバーだけで開いたとき)は同梱のサンプルを見せる。書き出す HTML には入れない(使われないのに重い)
-  if (import.meta.env.DEV) return fromRaw((await import("../../../../examples/devview.json")).default, "sample")
-  return fromRaw(null, "sample")
 }

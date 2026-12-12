@@ -89,8 +89,9 @@ function withImages(v: Loaded, md: string): Loaded {
  */
 export function load(given: string): Loaded {
   // ページのファイルを渡されたら、その文書として読む(ページだけを1つの文書として確かめると、ほかのページへのリンクがみな切れる)
-  const file = pageOwner(given) ?? given
+  let file = given
   try {
+    file = documentFile(given)
     return read(file)
   } catch (e) {
     return {
@@ -102,11 +103,15 @@ export function load(given: string): Loaded {
   }
 }
 
+/** ページ、本文、同名のデータのどれを保存しても同じ文書を指す。 */
+export function documentFile(path: string) {
+  const main = pageOwner(path) ?? path
+  if (!main.endsWith(".md")) return main
+  const json = main.replace(/\.md$/, ".json")
+  return existsSync(json) ? json : main
+}
 function read(file: string): Loaded {
-  // データのない文書。同じ名前の .json があればそちらから読む
   if (file.endsWith(".md")) {
-    const json = file.replace(/\.md$/, ".json")
-    if (existsSync(json)) return read(json)
     const id = basename(file, ".md")
     const { title, body } = splitTitle(readFileSync(file, "utf8"))
     const pages = readPages(file)

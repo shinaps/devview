@@ -743,7 +743,7 @@ const prep = Promise.all([
       const es = httpRequest({ host: "127.0.0.1", port, path: "/api/events", headers: { host: `127.0.0.1:${port}` } }, (res) => res.on("data", (d) => (events += d)))
       es.on("error", () => {})
       es.end()
-      await until(async () => events.includes("connected"))
+      if (!(await until(async () => events.includes("event: ready")))) failures.push("[serve] 更新通知の接続を確認できない")
       const seen = (file) => events.split("\n\n").filter((e) => e.includes(`"file":"${file}"`)).length
       // 80ms の待ちの内に2つのファイルを保存する
       writeFileSync(join(live, "a.md"), "# A2\n")
@@ -798,7 +798,7 @@ const prep = Promise.all([
       const es = httpRequest({ host: "127.0.0.1", port, path: "/api/events" }, (res) => res.on("data", (d) => (events += d)))
       es.on("error", () => {})
       es.end()
-      await until(async () => events.includes("connected"))
+      if (!(await until(async () => events.includes("event: ready")))) failures.push("[serve] 更新通知の接続を確認できない")
       const seen = (file) => events.split("\n\n").filter((e) => e.includes(`"file":"${file}"`)).length
       writeFileSync(join(live, "a.md"), "# A2\n")
       writeFileSync(join(live, "sub/c.md"), "# C\n")
@@ -3519,8 +3519,6 @@ const checkServe = async () => {
   mkdirSync(live)
   const src = JSON.parse(readFileSync(join(root, "examples/cloudflare-upload.json"), "utf8"))
   const put = (name, data) => writeFileSync(join(live, name), typeof data === "string" ? data : JSON.stringify(data))
-  put("a.json", src)
-  put("b.json", { ...src, feature: { ...src.feature, id: "other", title: "別のスペック" } })
   // 空いているポートを OS に選ばせる。決め打ちや乱数の番号だと、ほかの serve と重なったとき
   // 起動に失敗したうえ、待ち受けている別の serve に話しかけて、全部の確認が落ちる
   const port = await new Promise((r) => {
@@ -3550,7 +3548,7 @@ const checkServe = async () => {
   const check = async (label, expect, save?: () => void) => {
     if (save) {
       // 保存の通知を受けたビューアは、開いている文書を API から読み直す。その応答を、描き直しの始まりの合図にする
-      const reloaded = page.waitForResponse((r) => r.url().includes("/api/specs/"), { timeout: 5000 }).catch(() => null)
+      const reloaded = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/specs" && new URL(r.url()).searchParams.has("view"), { timeout: 5000 }).catch(() => null)
       save()
       if (!(await reloaded)) failures.push(`[serve] ${label}: 保存しても読み直さない`)
     }
@@ -3576,6 +3574,10 @@ const checkServe = async () => {
       )
   }
   await page.goto(`http://127.0.0.1:${port}/`)
+  // 空で開いたときも購読を維持し、最初の保存で本文に切り替える。
+  await check("空のフォルダ", "文書がありません")
+  put("a.json", src)
+  put("b.json", { ...src, feature: { ...src.feature, id: "other", title: "別のスペック" } })
   await page
     .locator("main .react-flow__node-comp")
     .first()
@@ -3675,6 +3677,20 @@ const checkServe = async () => {
   } catch {
     failures.push("[serve] 文書だけのスペックが check を通らない")
   }
+  // 初回取得の失敗後も URL で指定した文書とページを開き、別ファイルの ID が重なってもそのまま読み続ける。
+  put("ops.detail.md", "# 作業の詳細\n\n先に確認すること")
+  await page.route(
+    (url) => url.pathname === "/api/specs" && url.searchParams.get("view") === "ops" && !url.searchParams.has("file"),
+    (route) => route.fulfill({ status: 503 }),
+    { times: 1 },
+  )
+  await page.goto(`http://127.0.0.1:${port}/?doc=ops&page=detail`)
+  await check("初回取得の再試行", "先に確認すること")
+  await check("ID の重複", undefined, () => put("b.json", { feature: { id: "ops", title: "別の手順" } }))
+  await check("重複した ID の文書を保存", "追記した手順", () => appendFileSync(join(live, "ops.detail.md"), "\n追記した手順\n"))
+  const afterSave = new URL(page.url())
+  if (afterSave.searchParams.get("page") !== "detail" || afterSave.searchParams.get("doc") !== "ops (ops.md)")
+    failures.push("[serve] 同じ ID の別文書が加わると現在のページを見失う")
   // その場で書いた構成図(ScopedSpec)は、図の中身が変わらない限り配置をやり直さない。保存の4秒後に「変わった要素」の強調が消えても、
   // 接続の印が変わっても、大きく見る画面で拡大した見え方はそのまま残る(配置をやり直すと最初の見え方に戻り、見ていた所を見失う)
   {

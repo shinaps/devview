@@ -76,10 +76,29 @@ class Crash extends Component<{ children: ReactNode; reset: unknown }, { error: 
 
 /** 境界はデータの内側に置く。描画が落ちても、読み込み済みの文書と serve の接続は捨てない */
 function Guarded() {
-  const { model } = useSpecData()
+  const { model, specs, source, failed, retry } = useSpecData()
   return (
     <Crash reset={model}>
-      <Shell />
+      {failed && (
+        <div role="alert" className="flex flex-wrap justify-center gap-3 bg-panel p-3 text-sm">
+          文書を読み込めませんでした。
+          <button type="button" className="underline underline-offset-4" onClick={retry}>
+            再読み込み
+          </button>
+        </div>
+      )}
+      {source === "api" && !specs.length ? (
+        <main className="grid h-full place-content-center gap-2 p-6 text-center">
+          {!failed && (
+            <>
+              <h1 className="font-semibold">文書がありません</h1>
+              <p className="text-sm text-muted-foreground">指定した場所に文書を保存すると、自動で表示されます。</p>
+            </>
+          )}
+        </main>
+      ) : (
+        <Shell />
+      )}
     </Crash>
   )
 }

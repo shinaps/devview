@@ -1,17 +1,16 @@
 import { execFileSync } from "node:child_process"
-import type { AddressInfo } from "node:net"
-import { createServer, type IncomingMessage, type ServerResponse } from "node:http"
-import { appendFileSync, writeFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, watch, type FSWatcher } from "node:fs"
-import { basename, dirname, extname, join, resolve } from "node:path"
+import { createDocumentServer } from "./server.js"
+import { appendFileSync, writeFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs"
+import { basename, dirname, join, resolve } from "node:path"
 import { homedir, tmpdir } from "node:os"
-import { docPages, docBodyProse, docProse, IMAGE_TYPES, MAX_DOC_CHARS, pageFile, pageOrder, type SpecSummary, type Validation } from "@shinaps/devview-schema"
+import { docPages, docBodyProse, docProse, MAX_DOC_CHARS, pageFile, pageOrder } from "@shinaps/devview-schema"
 import { withDocumentData } from "./html.js"
 import { downloadIcons } from "./icons.js"
 import { formatOf, image, isFormat, isOrient, listLines, writeOut, type ImageFormat, type ImageOpts, type Listed, type Written } from "./image.js"
 import { outline, outlineLines } from "./outline.js"
 import { linkIconsOff } from "./link-icons.js"
-import { assetsOf, ICON_TYPES, isSpecFile, load, pageFiles, pageOf, pageOwner, specFiles, type Loaded } from "./documents.js"
-import { buildHtml, servedDocument } from "./delivery.js"
+import { isSpecFile, load, pageFiles, pageOf, pageOwner, specFiles, type Loaded } from "./documents.js"
+import { buildHtml } from "./delivery.js"
 import { VIEWER_DIST, NOT_BUILT, viewerIsStale, STALE } from "./viewer.js"
 
 const includeLinkIcons = !linkIconsOff(process.argv.slice(2))
@@ -108,15 +107,6 @@ function check(targets: string[]): number {
 }
 
 /* ---------- serve ---------- */
-const MIME: Record<string, string> = {
-  ".html": "text/html; charset=utf-8",
-  ".js": "text/javascript",
-  ".css": "text/css",
-  ".svg": "image/svg+xml",
-  ".json": "application/json",
-  ".woff2": "font/woff2",
-}
-
 /**
  * target を渡さなければ既定の .devview(なければ作る)。フォルダを渡すとその直下の文書を一覧にする。
  * 文書のファイルを渡すと、その文書(と同じ名前の .json)だけを一覧にし、その文書を選んだ URL を出す
@@ -138,201 +128,10 @@ function serve(target: string | undefined, port: number): number | undefined {
       return 1
     }
     // 同じ名前の .json があれば、それと組の文書として選ぶ。ページのファイルなら、そのページの文書を選ぶ
-    const main = pageOwner(dir) ?? dir
-    pick = main.endsWith(".md") && existsSync(main.replace(/\.md$/, ".json")) ? main.replace(/\.md$/, ".json") : main
+    pick = pageOwner(dir) ?? dir
     dir = dirname(dir)
   }
-  /** 一覧に出す文書。ファイルを渡したときはその文書だけ(消すと空になる) */
-  const files = () => specFiles(pick ?? dir)
-  const clients = new Set<ServerResponse>()
-  // 同じ feature.id のファイルが複数あると片方が隠れるので、2つ目以降はファイル名で区別する
-  // 編集の途中で読めなくなったファイルは、最後に読めたときの id と題名で返す。ファイル名に変わると、ビューアが別の文書と思って
-  // 描き直し(スクロールの位置を失う)、切り替えのメニューにもファイル名が出る。serve を起動してから一度も読めていなければファイル名
-  const lastGood = new Map<string, { id: string; title: string }>()
-  const known = (f: string) => lastGood.get(f) ?? { id: basename(f).replace(/\.(json|md)$/, ""), title: basename(f) }
-  const named = (f: string, v: Validation) => {
-    if (v.spec) lastGood.set(f, { id: v.spec.feature.id, title: v.spec.feature.title })
-    return known(f)
-  }
-  /** 一覧の id(重なれば「id (ファイル名)」)とファイル。名前は最後に読めたときのものを使い、ここでは読まない */
-  const keys = () => {
-    const m = new Map<string, string>()
-    for (const f of files()) {
-      const { id } = known(f)
-      m.set(m.has(id) ? `${id} (${basename(f)})` : id, f)
-    }
-    return m
-  }
-  const byId = () => {
-    const m = new Map<string, { v: Loaded; f: string; title: string }>()
-    for (const f of files()) {
-      const v = load(f)
-      const { id, title } = named(f, v)
-      m.set(m.has(id) ? `${id} (${basename(f)})` : id, { v, f, title })
-    }
-    return m
-  }
-  /**
-   * 1つの文書を返すときは、一覧を出したときの名前から先にファイルを引き、そのファイルだけを読む(全部の文書を読み直さない)。
-   * 読んだ後も同じ id に当たるときだけ使い、id が変わっていれば全部を読み直して引く
-   */
-  const one = (id: string) => {
-    const f = keys().get(id)
-    if (f) {
-      const v = load(f)
-      const { title } = named(f, v)
-      if (keys().get(id) === f) return { v, f, title }
-    }
-    return byId().get(id)
-  }
-  const json = (res: ServerResponse, status: number, body: unknown) => {
-    res.writeHead(status, { "content-type": "application/json; charset=utf-8" })
-    res.end(JSON.stringify(body))
-  }
-  const send = (event: string, data: unknown) => {
-    for (const r of clients) r.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)
-  }
-
-  // 文書のファイルを読み直して知らせる。消えたファイルも知らせる(ビューアは通知で一覧から読み直すので、消えた文書は一覧から外れ、
-  // 開いていたなら最初の文書に移る)
-  const reload = (f: string) => {
-    if (!existsSync(f)) {
-      const { id } = known(f)
-      lastGood.delete(f)
-      return send("spec-updated", { id, file: basename(f) })
-    }
-    const v = load(f)
-    send(v.ok ? "spec-updated" : "spec-invalid", { id: named(f, v).id, file: basename(f) })
-  }
-  // 保存は続けて何度も来る(エディタの書き込みが複数回のイベントになる)ので、ファイルごとに少し待ってまとめる。
-  // 待ちをファイルごとに分けるのは、続けて別のファイルを保存したとき、先のファイルの通知を消さないため
-  const timers = new Map<string, NodeJS.Timeout>()
-  const later = (key: string, fn: () => void) => {
-    clearTimeout(timers.get(key))
-    timers.set(
-      key,
-      setTimeout(() => {
-        timers.delete(key)
-        fn()
-      }, 80),
-    )
-  }
-  /** 保存・削除されたファイル(絶対パス)に合わせて、読み直す文書を知らせる */
-  const changedFile = (changed: string) => {
-    const ext = extname(changed).toLowerCase()
-    // 画像・アイコンを保存・削除したときは、それを貼った・使った文書を読み直す
-    if (IMAGE_TYPES[ext] || ICON_TYPES[ext])
-      return later(changed, () => {
-        for (const f of files()) if (assetsOf(f).has(changed)) reload(f)
-      })
-    // 文書はフォルダの直下だけ
-    if (dirname(changed) !== dir) return
-    // 文書(.md)を保存したときは、同じ名前の .json があればそのデータと一緒に読み直す。ページ(<id>.<page>.md)はその文書を読み直す
-    const name = basename(changed)
-    const owner = name.endsWith(".md") ? pageOwner(changed) : undefined
-    const spec = owner ? basename(owner) : name.endsWith(".md") && existsSync(join(dir, name.replace(/\.md$/, ".json"))) ? name.replace(/\.md$/, ".json") : name
-    if (!isSpecFile(spec) || (pick && join(dir, spec) !== pick)) return
-    later(spec, () => {
-      reload(join(dir, spec))
-      // 貼った画像・使う icon が変わったかもしれないので、見張る所を合わせ直す
-      if (pick) watchPicked()
-    })
-  }
-  /**
-   * ファイルを渡したときに見張るフォルダ(その文書のフォルダと、使う画像・icon のフォルダ。下のフォルダは見ない)。
-   * ファイルそのものではなくフォルダを見張るのは、エディタが別名に書いて置き換える保存でも見失わないため。
-   * フォルダの中のほかのファイルは changedFile で外す(文書のフォルダがリポジトリの根でも、node_modules まで見張らない)
-   */
-  const watchers = new Map<string, FSWatcher>()
-  const watchPicked = () => {
-    const want = new Set([dir, ...files().flatMap((f) => [...assetsOf(f)].map((a) => dirname(a)))])
-    for (const [d, w] of watchers)
-      if (!want.has(d)) {
-        w.close()
-        watchers.delete(d)
-      }
-    for (const d of want) {
-      if (watchers.has(d) || !existsSync(d)) continue
-      const w = watch(d, (_e, name) => name && changedFile(resolve(d, name)))
-      // 見張るフォルダが消えても serve は止めない(次に文書を保存したときに合わせ直す)
-      w.on("error", () => watchers.delete(d))
-      watchers.set(d, w)
-    }
-  }
-  if (pick) watchPicked()
-  // フォルダを渡したときは、画像・アイコンを文書の下のフォルダにも置けるので、下のフォルダの保存も聞く
-  else watch(dir, { recursive: true }, (_e, name) => name && changedFile(resolve(dir, name)))
-
-  const server = createServer((req, res) => {
-    handle(req, res).catch((e) => {
-      // 1回の失敗でサーバーごと止めない
-      console.error(`${c.red}error${c.reset} ${req.url} ${(e as Error).message}`)
-      if (!res.headersSent) json(res, 500, { code: "internal_error" })
-      else res.end()
-    })
-  })
-  const listening = () => (server.address() as AddressInfo).port
-  const handle = async (req: IncomingMessage, res: ServerResponse) => {
-    // 別の名前のホストからの読み込みは断る。悪意のあるページが自分の名前を 127.0.0.1 に向け直すと(DNS rebinding)、
-    // ブラウザは同じオリジンとして /api の文書や参照先のコードを読ませてしまうため。
-    // 見るのはホスト名だけ(rebinding はホスト名で防げる)。SSH のポート転送で手元の番号が変わっても開けるよう、ポートは問わない
-    const hostname = /^(\[[^\]]*\]|[^:]*)(?::\d+)?$/.exec(req.headers.host ?? "")?.[1]
-    if (hostname !== "127.0.0.1" && hostname !== "localhost" && hostname !== "[::1]") {
-      res.writeHead(403, { "content-type": "text/plain; charset=utf-8" })
-      return res.end(`http://127.0.0.1:${listening()} から開いてください(ほかのホスト名からの読み込みは断ります)。`)
-    }
-    const url = new URL(req.url ?? "/", "http://localhost")
-    const m = url.pathname.match(/^\/api\/specs\/([^/]+)$/)
-    if (url.pathname === "/api/specs") {
-      return json(res, 200, {
-        specs: [...byId()].map(([id, { v, f, title }]) => ({ id, title, errors: v.errors.length, file: basename(f) })) satisfies SpecSummary[],
-      })
-    }
-    if (url.pathname === "/api/events") {
-      res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", connection: "keep-alive" })
-      res.write(": connected\n\n")
-      clients.add(res)
-      req.on("close", () => clients.delete(res))
-      return
-    }
-    // ビューアの「HTML で保存」: その文書を devview publish と同じ1枚の HTML にして返す(読めない文書は理由を返し、空のビューアを保存させない)。
-    // 下の静的ファイルの受け口は知らないパスにもビューアを返すので、その前で受ける
-    const asHtml = url.pathname.match(/^\/api\/specs\/([^/]+)\/html$/)
-    if (asHtml) {
-      let id: string
-      try {
-        id = decodeURIComponent(asHtml[1])
-      } catch {
-        return json(res, 400, { code: "bad_id" })
-      }
-      const hit = one(id)
-      if (!hit) return json(res, 404, { code: "spec_not_found", message: `文書 ${id} が見つかりません` })
-      const built = await buildHtml([hit.v], [basename(hit.f)], includeLinkIcons)
-      if ("problems" in built) return json(res, 422, { code: "not_publishable", message: built.problems.join("\n") })
-      res.writeHead(200, { "content-type": "text/html; charset=utf-8" })
-      return res.end(built.html)
-    }
-    if (m) {
-      let id: string
-      try {
-        id = decodeURIComponent(m[1])
-      } catch {
-        return json(res, 400, { code: "bad_id" })
-      }
-      const hit = one(id)
-      if (!hit) return json(res, 404, { code: "spec_not_found" })
-      if (req.method === "GET") return json(res, 200, await servedDocument(hit.v, includeLinkIcons))
-    }
-    // 静的ファイル(ビューア)
-    if (!existsSync(VIEWER_DIST)) {
-      res.writeHead(500, { "content-type": "text/plain; charset=utf-8" })
-      return res.end(NOT_BUILT)
-    }
-    let p = join(VIEWER_DIST, url.pathname === "/" ? "index.html" : url.pathname)
-    if (!p.startsWith(VIEWER_DIST) || !existsSync(p) || statSync(p).isDirectory()) p = join(VIEWER_DIST, "index.html")
-    res.writeHead(200, { "content-type": MIME[extname(p)] ?? "application/octet-stream" })
-    res.end(readFileSync(p))
-  }
+  const { server, listening, initialId } = createDocumentServer(dir, pick, includeLinkIcons)
   server.on("error", (e: NodeJS.ErrnoException) => {
     console.error(`${c.red}起動できません:${c.reset} ${e.code === "EADDRINUSE" ? `ポート ${port} は使用中です。--port で別の番号を指定してください。` : e.message}`)
     process.exit(1)
@@ -342,7 +141,7 @@ function serve(target: string | undefined, port: number): number | undefined {
     console.log(`${c.green}devview${c.reset} ${dir}`)
     if (viewerIsStale()) console.warn(`  ${c.yellow}注意${c.reset} ${STALE}`)
     // --port 0 では OS が選んだ番号を出す。文書のファイルを渡されたら、その文書を選んだ URL にする
-    const doc = pick ? [...byId()].find(([, x]) => x.f === pick)?.[0] : undefined
+    const doc = initialId()
     console.log(`  ${c.bold}http://127.0.0.1:${listening()}/${doc ? `?doc=${encodeURIComponent(doc)}` : ""}${c.reset} をブラウザで開いてください`)
   })
 }

@@ -4,13 +4,15 @@ import { isOurPlace, pageUrl, placeTop, pushPlace, readingTop, recallSpot, remem
 import { findHeading, jumpToHeading } from "./doc"
 import { docScroller } from "./utils"
 import { createContext, useCallback, useContext, useEffect, useEffectEvent, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react"
-import { loadSpec } from "./load"
-import { buildModel, pageModel, pathToId, type Loaded, type Model } from "./model"
+import { useDocuments } from "./useDocuments"
+import { buildModel, documentKey, pageModel, pathToId, type Loaded, type Model } from "./model"
 import type { Spec } from "@shinaps/devview-schema"
 
 /** 文書の中身と読み込み。更新されたときだけ変わる。 */
 interface DataStore extends Loaded {
   live: boolean
+  failed: boolean
+  retry: () => void
   openSpec: (id: string) => void
   /** いま描いているページ(最初のページは "")。model はこのページを描く中身(pageModel) */
   page: string
@@ -80,84 +82,20 @@ const ChangedCtx = createContext<ReadonlySet<string>>(NO_CHANGE)
 const UICtx = createContext<UIStore | null>(null)
 
 export function SpecProvider({ initial, children }: { initial: Loaded; children: ReactNode }) {
-  const [data, setData] = useState(initial)
-  const [live, setLive] = useState(false)
-  // ページは文書の切り替え(UIProvider を作り直す)より上で持つ。描く中身(model)がページで変わるため
   const [page, setPage] = useState(urlPage)
-  const [changed, setChanged] = useState<Set<string>>(() => new Set())
-  const dataRef = useRef(data)
-  const flashTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
-
-  useEffect(() => {
-    dataRef.current = data
-  }, [data])
-
-  // 最後に選ばれた文書。保存の通知で読み直すときも、切り替えの途中なら切り替え先を読む
-  const want = useRef(initial.currentId)
-  // 読み込みが重なったら、最後に始めたものの結果だけを使う(遅れて返った古い結果で戻さない)
-  const seq = useRef(0)
-  // 最後に読めた描画。編集の途中で JSON が壊れても、文書を消さずこれを出し続け(誤りは検証結果の印で知らせる)、
-  // 直したら同じ位置のまま描き直す。読めた描画が一度もない文書だけ、読めないことを示す空の文書にする
-  const lastGood = useRef(initial.validation.spec ? initial : null)
-  const reload = useCallback(async (id?: string) => {
-    if (id) want.current = id
-    const n = ++seq.current
-    const loaded = await loadSpec(want.current)
-    if (n !== seq.current) return
-    if (loaded.validation.spec) lastGood.current = loaded
-    const good = lastGood.current
-    const next = !loaded.validation.spec && good?.currentId === loaded.currentId ? { ...loaded, model: good.model } : loaded
-    const prev = dataRef.current
-    // 変わった要素の強調は、同じ文書を読み直したときだけ(別の文書との差は意味がない)
-    const before = new Map([...prev.model.refs.keys()].map((k) => [k, JSON.stringify(prev.model.raw.get(k))]))
-    const diff = prev.currentId === next.currentId ? new Set([...next.model.refs.keys()].filter((k) => before.get(k) !== JSON.stringify(next.model.raw.get(k)))) : new Set<string>()
-    // 別の文書に切り替えたら、その文書の最初のページから
-    if (prev.currentId !== next.currentId) setPage("")
-    want.current = next.currentId
-    dataRef.current = next
-    setData(next)
-    setChanged(diff)
-    clearTimeout(flashTimer.current)
-    flashTimer.current = setTimeout(() => setChanged(new Set()), 4000)
-  }, [])
-
-  useEffect(() => () => clearTimeout(flashTimer.current), [])
-
-  // 開いている文書のファイルで feature.id が変わったら、新しい id で読み直す(古い id のままだと別の文書に切り替わる)
-  const onServerEvent = useEffectEvent((ev: MessageEvent<string>) => {
-    try {
-      const { id, file } = JSON.parse(ev.data) as { id?: string; file?: string }
-      const cur = dataRef.current.specs.find((x) => x.id === want.current)
-      if (id && file && cur?.file === file) want.current = id
-    } catch {
-      /* 中身が読めなくても、今の文書を読み直す */
-    }
-    void reload()
-  })
-
-  useEffect(() => {
-    if (data.source !== "api") return
-    const es = new EventSource("/api/events")
-    es.onopen = () => setLive(true)
-    es.onerror = () => setLive(false)
-    const refresh = (ev: MessageEvent<string>) => onServerEvent(ev)
-    es.addEventListener("spec-updated", refresh as EventListener)
-    es.addEventListener("spec-invalid", refresh as EventListener)
-    return () => es.close()
-  }, [data.source])
-
-  const openSpec = useCallback((id: string) => void reload(id), [reload])
-
+  const { data, live, openSpec, changed, failed, retry } = useDocuments(initial, setPage)
   // 開いている文書を URL の ?doc= に出す(読み直し・共有・ブックマークで同じ文書を開く)。文書が1つなら URL を飾らない。
   // 履歴は積まずに今の項目を書き換える(戻る・進むの履歴は文書の中の移動が使う)。文書を切り替えたら、前の文書の # の行き先は捨てる
-  const shownId = useRef(data.currentId)
+  const key = data.specs.length ? documentKey(data) : undefined
+  const shownKey = useRef(key)
   useEffect(() => {
-    const switched = shownId.current !== data.currentId
-    shownId.current = data.currentId
+    if (!key) return
+    const switched = shownKey.current !== undefined && shownKey.current !== key
+    shownKey.current = key
     const url = new URL(location.href)
     const had = url.searchParams.get("doc")
-    if (had === data.currentId || (data.specs.length < 2 && !had)) return
-    url.searchParams.set("doc", data.currentId)
+    if (!switched && (had === data.currentId || (data.specs.length < 2 && !had))) return
+    if (had || data.specs.length > 1) url.searchParams.set("doc", data.currentId)
     if (switched) {
       url.hash = ""
       url.searchParams.delete("page")
@@ -167,16 +105,19 @@ export function SpecProvider({ initial, children }: { initial: Loaded; children:
     } catch {
       /* サンドボックスの枠や file:// では URL を書き換えられない。表示はそのまま続ける */
     }
-  }, [data.currentId, data.specs.length])
+  }, [key, data.currentId, data.specs.length])
 
   // ない名前のページ(URL を手で書いた・ページを消した)は最初のページを描く
   const shown = data.model.pages.some((p) => p.id === page) ? page : ""
-  const value = useMemo<DataStore>(() => ({ ...data, model: pageModel(data.model, shown), live, openSpec, page: shown, setPage }), [data, shown, live, openSpec])
+  const value = useMemo<DataStore>(
+    () => ({ ...data, model: pageModel(data.model, shown), live, openSpec, failed, retry, page: shown, setPage }),
+    [data, shown, live, openSpec, failed, retry],
+  )
   return (
     <DataCtx.Provider value={value}>
       <ChangedCtx.Provider value={changed}>
         {/* 構成図の寄せ先は文書ごとのもの。文書を切り替えたら作り直し、前の文書の要素IDを引きずらない */}
-        <UIProvider key={data.currentId}>{children}</UIProvider>
+        {key ? <UIProvider key={key}>{children}</UIProvider> : children}
       </ChangedCtx.Provider>
     </DataCtx.Provider>
   )
@@ -185,7 +126,7 @@ export function SpecProvider({ initial, children }: { initial: Loaded; children:
 function UIProvider({ children }: { children: ReactNode }) {
   const [focus, setFocus] = useState<UIStore["focus"]>(null)
   const { model, page, setPage, currentId } = useSpecData()
-  // 文書の id は変わらない(文書を切り替えたら UIProvider ごと作り直す)
+  // 同じファイルでも一覧での id は変わり得るので、履歴には表示中の id を使う
   const now = useRef({ model, page, id: currentId })
   useEffect(() => {
     now.current = { model, page, id: currentId }

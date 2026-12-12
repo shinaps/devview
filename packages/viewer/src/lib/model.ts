@@ -276,9 +276,14 @@ export interface Loaded {
   validation: Validation
   /** どこから読んだか: serve の API / 埋め込み / 同梱サンプル */
   source: "api" | "embedded" | "sample"
-  /** file は serve のときのファイル名(保存の通知と突き合わせる) */
+  /** file は serve のときのファイル名(id が変わっても同じ文書を追う) */
   specs: SpecSummary[]
   currentId: string
+  revision?: string
 }
+
+/** 同じ ID の別文書へ切り替わったときも、元の文書の描画や選択を引き継がない。 */
+export const selectedFile = (data: Loaded, id = data.currentId) => data.specs.find((x) => x.id === id)?.file
+export const documentKey = (data: Loaded) => selectedFile(data) ?? data.currentId
 
 export const REVIEW_LABEL = { ok: "設計どおり", diff: "設計と違う", missing: "未実装" } as const
