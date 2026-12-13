@@ -11,6 +11,8 @@ import { latestCommand, type Guide, docImages, parseDoc } from "../packages/sche
 import { recipes } from "../packages/cli/src/recipes/menu.ts"
 import { catalogDoc, catalogItems, flattenSelects } from "./catalog-doc.ts"
 
+import { buildRuntimes } from "./live-runtimes.ts"
+await buildRuntimes()
 const root = join(import.meta.dirname, "..")
 const i = process.argv.indexOf("-o")
 const bundled = process.argv.includes("--bundle") && !process.argv.includes("--flat")

@@ -2024,8 +2024,14 @@ function parseTrace(body: string[]): { spans: Span[]; bad: number[] } {
   return { spans, bad }
 }
 
+/** 実行を意図した囲みだけを扱う。通常の tsx や vue は読み物のままにする。 */
+export function liveFence(lang: string) {
+  if (lang === "react-live") return { framework: "react", source: "tsx", label: "React" } as const
+  if (lang === "vue-live") return { framework: "vue", source: "vue", label: "Vue" } as const
+}
+
 /** 文書のふつうのコードの囲みを色付けするときの、言語を表す仮のパス(CLI が文法を入れ、ビューアが同じパスで引く) */
-export const fencePath = (lang: string) => `code.${lang.toLowerCase()}`
+export const fencePath = (lang: string) => `code.${liveFence(lang)?.source ?? lang.toLowerCase()}`
 
 /**
  * unified diff の、変更前と変更後のコード(見出しの @@ 行を除き、行の頭の印を外す)。ビューアは左右それぞれをまとめて色付けし

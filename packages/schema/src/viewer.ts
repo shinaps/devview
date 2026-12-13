@@ -7,7 +7,10 @@ export type DrawReport = (input: Report) => Promise<{ width: number; height: num
 export type DocImage = { src: string; w: number; h: number }
 export type SpecSummary = { id: string; title: string; errors: number; file?: string }
 
+export type LiveExample = { framework: "react" | "vue"; text: string; script: string; render?: string; css?: string }
+export type LiveRuntimes = Partial<Record<LiveExample["framework"], string>>
 export type ViewerDocument = {
+  live?: LiveExample[]
   spec: Spec
   file: string
   langs: Record<string, string>
@@ -16,6 +19,7 @@ export type ViewerDocument = {
 
 // HTML では全文書で一組を共有し、serve では開いた文書の分だけを返す。
 export type ViewerResources<Grammar> = {
+  runtimes?: LiveRuntimes
   grammars: Grammar[]
   icons: Record<string, string>
   linkIcons: Record<string, string>

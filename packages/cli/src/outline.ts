@@ -1,7 +1,7 @@
 // devview outline: 文書をレビューする側(devview-review のスキル)が全体をつかむための、機械で取れる事実の一覧。
 // 書くのは事実だけ(節ごとの部品・地の文の字数、同じ部品の続き)。どの部品が合うかの判断は診る側がする。
 // 部品の名前は手引きと同じキー(states・flow など)にする(診る側が手引きの早見表をそのキーで引けるように)
-import { docBodyProse, parseDoc, parseInlineSpec, type DocBlock, type Spec } from "@shinaps/devview-schema"
+import { liveFence, docBodyProse, parseDoc, parseInlineSpec, type DocBlock, type Spec } from "@shinaps/devview-schema"
 
 type Part = { key: string; line: number; note?: string }
 type Section = { page: string; heading: string; line: number; prose: number; parts: Part[] }
@@ -82,7 +82,7 @@ function blockPart(b: DocBlock, ids: Map<string, string>): Part[] {
     case "image-notes":
       return [{ key: "image", ...at, note: "注釈" }]
     case "code":
-      return [{ key: "code", ...at, note: b.lang || undefined }]
+      return [{ key: liveFence(b.lang) ? "live" : "code", ...at, note: b.lang || undefined }]
     case "compare":
     case "select": {
       const inner = (b.type === "compare" ? b.parts : b.items.map((x) => x.parts)).flat().flatMap((x) => blockPart(x, ids))

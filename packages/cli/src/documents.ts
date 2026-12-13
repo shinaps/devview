@@ -15,6 +15,7 @@ import {
   type DocImage,
 } from "@shinaps/devview-schema"
 import { specComponents } from "./icons.js"
+import { liveExamples } from "./live.js"
 import { embedImages } from "./embed-images.js"
 
 /**
@@ -89,7 +90,7 @@ export function specFiles(target: string): string[] {
 /** データの文書は、JSON と同じ名前の .md(.devview/<id>.json なら .devview/<id>.md) */
 const docFile = (file: string) => file.replace(/\.json$/, ".md")
 
-export type Loaded = Validation & { file: string; images?: Record<string, DocImage> }
+export type Loaded = Validation & { file: string; live?: ReturnType<typeof liveExamples>; images?: Record<string, DocImage> }
 
 /** 文書の画像を読んで埋め込む。読めない画像はエラーにする(画像の抜けた文書を書き出さない) */
 function withImages(v: Loaded, md: string): Loaded {
@@ -109,7 +110,12 @@ export function load(given: string, pages = pageIndex()): Loaded {
   let file = given
   try {
     file = documentFile(given)
-    return read(file, pages)
+    const result = read(file, pages)
+    if (result.spec && result.ok) {
+      result.live = liveExamples(result.spec, result.errors)
+      result.ok = result.errors.length === 0
+    }
+    return result
   } catch (e) {
     return {
       file,

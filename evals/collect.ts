@@ -10,7 +10,7 @@ import type { Figure } from "../packages/schema/src/figures.ts"
 import { load, pageOwner } from "../packages/cli/src/documents.ts"
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs"
 import { basename, join, resolve } from "node:path"
-import { parseInlineSpec, allBlocks, docBodyProse, docProse, parseDoc } from "../packages/schema/src/index.ts"
+import { liveFence, parseInlineSpec, allBlocks, docBodyProse, docProse, parseDoc } from "../packages/schema/src/index.ts"
 
 const here = import.meta.dir
 const args = process.argv.slice(2)
@@ -132,9 +132,12 @@ function partsOf(mdFile: string) {
       case "diff":
         add("差分")
         break
-      case "code":
-        add(b.lang === "mermaid" ? (/sequenceDiagram/.test(b.text) ? "シーケンス図" : "Mermaid") : (GONE[b.lang] ?? "コードブロック"))
+      case "code": {
+        const kind = liveFence(b.lang)
+        if (kind) add(kind.label + "操作デモ")
+        else add(b.lang === "mermaid" ? (/sequenceDiagram/.test(b.text) ? "シーケンス図" : "Mermaid") : (GONE[b.lang] ?? "コードブロック"))
         break
+      }
       case "states":
         add("状態遷移図")
         break

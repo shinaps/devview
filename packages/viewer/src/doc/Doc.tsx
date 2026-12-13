@@ -1,7 +1,9 @@
+import { Live } from "./Live"
 import { Trace } from "./Trace"
 import { itemRefs, FIGURES, firstFigure, planDoc, planEmbed, noPlan, type DocPlan, type Plan, type StoryPlan } from "../lib/docPlan"
 import {
   archView,
+  liveFence,
   QUADRANT_GONE,
   parentIds,
   FIGURE_LABEL,
@@ -429,6 +431,7 @@ export function Block({ block: b, headIds }: { block: DocBlock; headIds?: string
       )
     case "code":
       // なくした象限図は、以前の文書を開いても図の代わりに案内の文だけを出す(点の位置は書き手が決めた 0〜1 で、表にしても読み手の材料にならない)
+      if (liveFence(b.lang)) return <Live lang={b.lang} text={b.text} />
       if (b.lang === "quadrant") return <Markdown text={`> [!NOTE]\n> ${QUADRANT_GONE}`} />
       return (
         <Part name="code" label="コードブロック">

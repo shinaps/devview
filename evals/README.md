@@ -37,6 +37,20 @@ bun evals/compare.ts "$RUN/before" "$RUN/after"
 
 初稿の構文・警告・部品の選択をケース単位で比較します。文書または採点基準ファイルがないケースがあると比較を中止します。条件が同じでも出力は揺れます。事実の補完や理由の誤りは各 rubric と原資料で確認します。特に 07 のエスカレーションは30分を数える起点が書かれているか確認します。
 
+## 操作デモの選択を比べる
+
+`--live` で追加の4ケースだけを実行します。従来の30ケースの基準と集計は変わりません。同じモデルで、採点基準を渡さずに両方の初稿を作ります。
+
+```sh
+RUN=$(mktemp -d)
+bun evals/trial.ts "$RUN/before" /path/to/previous/devview sonnet --live
+bun evals/trial.ts "$RUN/after" .claude/skills/devview sonnet --live
+bun evals/compare.ts "$RUN/before" "$RUN/after" --live
+bun evals/collect.ts "$RUN/after" --strict
+```
+
+合格には変更後の4件すべてでエラー・警告・必須部品の不足・不適切な部品がゼロであることが必要です。React と Vue の操作が必要な依頼に加え、実行しないコード例と通常の試算を対照にしています。採点スクリプトは生成コードを実行しません。操作の正しさは各 rubric と別に照合し、信頼できると確認した作例だけをオフラインで操作して確かめます。動作未確認を合格に数えません。
+
 ## 初稿からの自動修正を測る
 
 初稿のディレクトリを第4引数に指定すると、別の作業先で検査のエラー・警告がある文書だけを修正します。原資料の添付 PNG は修正先の `.devview/trial-assets/` にコピーします。採点表や必須部品の不足はモデルに渡しません。ケースごとに最大3回、2並列で Claude Code の利用枠を使います。信頼できる試行の出力だけを指定してください。
@@ -59,7 +73,7 @@ bun evals/compare.ts "$RUN/after" "$RUN/fixed" --quality
 
 ```sh
 RUN="${TMPDIR:-/tmp}/devview-evals/$(date +%Y%m%d-%H%M)"
-for c in evals/cases/*/; do
+for c in evals/cases/[0-9][0-9]-*/; do
   n=$(basename "$c")
   mkdir -p "$RUN/$n"
   cp "$c/brief.md" "$RUN/$n/"
@@ -190,7 +204,8 @@ bun evals/collect.ts "$RUN" --strict # 未作成・基準なし・必須漏れ�
 | チェックリスト | `- [ ]` | チェックリスト |
 | ファイルツリー | `tree` | ファイルツリー |
 | 注記 | `> [!IMPORTANT]` など | 注記 |
-| コードブロック | ほかの言語の囲み(`sh`・`json` など。採点の対象にはしないが数える) | コードブロック |
+| React操作デモ・Vue操作デモ | `react-live`・`vue-live` | 操作デモ |
+| コードブロック | ほかの言語の囲み(`sh`・`json` など。通常は数えるだけ。引用を依頼する extra-03 は必須) | コードブロック |
 
 ### 消す部品
 
@@ -204,6 +219,8 @@ bun evals/collect.ts "$RUN" --strict # 未作成・基準なし・必須漏れ�
 - 流れはシーケンス図にしない。
 
 ## rubric.md の書き方
+
+操作デモの追加4件（extra-01〜04）は選択と動作だけを比べるため、冒頭の「必須」「不適切」と操作・確認条件を記します。以下は通常の30件の形式です。
 
 頭の3行は `collect.ts` が読むので、決まった形で書く。部品の名前は上の一覧から。必須の「A|B」はどちらかがあればよい。ないときは「なし」。
 

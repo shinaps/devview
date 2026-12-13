@@ -35,7 +35,7 @@ export function fromRaw(raw: unknown, source: Loaded["source"], extra?: Partial<
   const rawId = (raw as { feature?: { id?: unknown } } | null)?.feature?.id
   const spec = validation.spec ?? unreadable(extra?.currentId ?? (typeof rawId === "string" && rawId ? rawId : "spec"))
   return {
-    model: buildModel(spec, code?.file, code?.images),
+    model: buildModel(spec, code?.file, code?.images, code?.live, code?.runtimes),
     validation,
     source,
     specs: [{ id: spec.feature.id, title: spec.feature.title, errors: validation.errors.length }],
@@ -58,7 +58,7 @@ export async function loadSpec(wantId?: string, file?: string, signal?: AbortSig
   }
   if (bundle?.specs?.length) {
     const hit = bundle.specs.find((x) => x.spec?.feature?.id === wantId) ?? bundle.specs[0]
-    const loaded = fromRaw(hit.spec, "embedded", { guide: bundle.guide }, hit)
+    const loaded = fromRaw(hit.spec, "embedded", { guide: bundle.guide }, { ...hit, runtimes: bundle.runtimes })
     loaded.specs = bundle.specs.map((x) => {
       const feature = x.spec?.feature
       if (x === hit) return loaded.specs[0]

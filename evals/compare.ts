@@ -4,8 +4,10 @@ import { readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { execFileSync } from "node:child_process"
 
+const [a, b, flag] = Bun.argv.slice(2)
+const live = flag === "--live"
 const cases = readdirSync(join(import.meta.dir, "cases"))
-  .filter((n) => /^\d\d-/.test(n))
+  .filter((n) => (live ? /^extra-\d\d$/.test(n) : /^\d\d-/.test(n)))
   .sort()
 type Row = { case: string; rubric: boolean; doc: string | null; check: { ok: boolean; warns: number }; missing: string[]; misused: string[] }
 function score(folder: string) {
@@ -29,8 +31,7 @@ function score(folder: string) {
   })
   return { scores, facts: quality ? checkFacts(documents) : [] }
 }
-const [a, b, flag] = Bun.argv.slice(2)
-if (!a || !b || (flag && flag !== "--quality")) throw Error("bun evals/compare.ts <変更前> <変更後> [--quality]")
+if (!a || !b || (flag && !live && flag !== "--quality")) throw Error("bun evals/compare.ts <変更前> <変更後> [--quality|--live]")
 const quality = flag === "--quality"
 if (quality && cases.length !== 30) throw Error("評価には30ケース必要です")
 const { scores: before, facts: initial } = score(a),
@@ -39,7 +40,7 @@ for (const [i, key] of ["エラー", "警告", "不足", "不適切", "静的検
   const selected = (row: boolean[]) => (i === 4 ? !row.some(Boolean) : row[i])
   const count = (rows: boolean[][]) => rows.filter(selected).length
   const changed = cases.filter((_, j) => selected(before[j]) !== selected(after[j]))
-  console.log(key, count(before), "→", count(after), "変化", changed.map((n) => n.slice(0, 2)).join(","))
+  console.log(key, count(before), "→", count(after), "変化", changed.map((n) => (live ? n : n.slice(0, 2))).join(","))
 }
 
 if (quality) {
@@ -49,3 +50,5 @@ if (quality) {
   console.log("エラーなし", clean, "/30 (29以上)、静的検査合格", passed, "/30 (20以上)")
   if (clean < 29 || passed < 20) process.exitCode = 1
 }
+
+if (live && (cases.length !== 4 || after.some((row) => row.some(Boolean)))) process.exitCode = 1

@@ -20,7 +20,15 @@ try {
   cpSync(realpathSync("node_modules/playwright-core"), join(stage, "node_modules/playwright-core"), { recursive: true })
   writeFileSync(join(cli, "package.json"), JSON.stringify({ version, type: "module" }))
   writeFileSync(join(stage, "devview"), '#!/usr/bin/env bun\nimport "./packages/cli/src/index.js"\n', { mode: 0o755 })
-  for (const path of ["packages/viewer/dist/index.html", "packages/cli/dist/catalog.json", ".claude/skills/devview", ".claude/skills/devview-review", "catalog"]) {
+  for (const path of [
+    "packages/viewer/dist/index.html",
+    "packages/cli/dist/catalog.json",
+    "packages/cli/dist/react.js",
+    "packages/cli/dist/vue.js",
+    ".claude/skills/devview",
+    ".claude/skills/devview-review",
+    "catalog",
+  ]) {
     cpSync(path, join(stage, path), { recursive: true, verbatimSymlinks: true })
   }
   execFileSync("tar", ["-czf", archive, "-C", stage, "."], { env: { ...process.env, COPYFILE_DISABLE: "1" } })

@@ -82,6 +82,7 @@
 | `chip` | 要素へのチップ | `[[ID]]` | 文の中からコンポーネント・API・テーブルなどを指し、押してその部品へ移れるようにします。 |
 | `callout` | 注記 | `> [!IMPORTANT]`・`> [!WARNING]`・`> [!CAUTION]`・`> [!NOTE]`・`> [!TIP]` | 読み落とせない注意・危険・決まり。部品にある事実は繰り返さない |
 | `pages` | ページ | 続きのページのファイル `<id>.<page>.md` と、そこへのリンク `[文](<id>.<page>.md)`(`#見出しか要素の ID` も付けられる) | 細部を続きのページに分け、最初のページを結論と全体に絞ります。 |
+| `live` | 操作デモ | `react-live`・`vue-live` の囲み | 入力を変えて結果を試す画面や、操作できるモック。 |
 | `code` | コードブロック | 言語の名前の囲み(`sh`・`json` など) | コマンドや JSON の例を、色を付けたコピーできるコードで見せます。 |
 
 ## 文章
@@ -2733,6 +2734,55 @@ Azure は配布ページで「I agree to the above terms」へのチェックを
 +}
 ```
 ````
+
+## 操作デモ
+
+読み手が条件を変えるときに使います。通常のコード例は `tsx` や `vue`。操作デモは CLI が変換し、読み手が「実行」を押すと動きます。信頼できるコードだけを使い、秘密や実データは入れません。外部通信に頼らず、結果の要点は本文にも残します。
+
+React は TSX でコンポーネントを default export します。import は react のみ。
+
+```react-live
+import { useState } from "react"
+export default function Estimate() {
+  const [people, setPeople] = useState(8)
+  return <section>
+    <div className="row">
+      チーム人数
+      <div className="group">
+        <button aria-label="減らす" disabled={people <= 1} onClick={() => setPeople(people - 1)}>−</button>
+        <b>{people} 人</b>
+        <button aria-label="増やす" onClick={() => setPeople(people + 1)}>＋</button>
+      </div>
+    </div>
+    <hr/>
+    <div className="row">1人あたり月 960 円<output>¥{(people * 960).toLocaleString("ja-JP")}<span> / 月</span></output></div>
+  </section>
+}
+```
+
+Vue は template と必要な script setup（JS・TS）、style（CSS）を同じ囲みに書きます。import は vue のみ。
+
+```vue-live
+<script setup lang="ts">
+import { ref } from "vue"
+const count = ref(8)
+</script>
+<template>
+  <section>
+    <label class="row">チーム人数
+      <input type="range" min="1" max="50" v-model.number="count"/>
+      <b>{{ count }} 人</b>
+    </label>
+    <hr/>
+    <div class="row">年払いの割引額（月 240 円 / 人）<output>¥{{ (240 * count * 12).toLocaleString("ja-JP") }}<span> / 年</span></output></div>
+  </section>
+</template>
+<style>
+input {width:50%}
+</style>
+```
+
+どちらも section、button、input、table、output と、両端に並べる .row、寄せて並べる .group に共通の見た目があります。HTML 保存後もオフラインで使えます。画像保存ではデモの名前だけが残ります（コードを開いていればコードも残ります）。外部ファイルや追加パッケージは使えません。停止・リセット・ページ移動で入力は消えます。
 
 ## コードブロック
 

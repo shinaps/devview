@@ -1,4 +1,4 @@
-import type { DocImage, Guide, SpecSummary } from "@shinaps/devview-schema"
+import type { LiveExample, LiveRuntimes, DocImage, Guide, SpecSummary } from "@shinaps/devview-schema"
 import {
   allBlocks,
   CHANGE_LABEL,
@@ -91,6 +91,8 @@ export interface Model {
   /** 文書のファイル(リポジトリのルートからの相対パス)。コピーする文で、どの文書の話かを示す */
   file?: string
   /** 文書の画像(文書に書いたパス → CLI が埋め込んだ data URI と本文の大きさ)。ここにない画像は描かない(外のファイルを読まない) */
+  live?: LiveExample[]
+  runtimes?: LiveRuntimes
   images: Record<string, DocImage>
   /** 文書のページ。最初のページ(id は "")から、リンクと降りる印をたどった順 */
   pages: DocPage[]
@@ -144,7 +146,7 @@ const add = (m: Map<string, Set<string>>, k: string, v: string) => {
 
 const byId = <T extends { id: string }>(xs: T[]) => new Map(xs.map((x) => [x.id, x]))
 
-export function buildModel(given: Spec, file?: string, images: Record<string, DocImage> = {}): Model {
+export function buildModel(given: Spec, file?: string, images: Record<string, DocImage> = {}, live?: LiveExample[], runtimes?: LiveRuntimes): Model {
   // サービス(service)を書いて技術(tech)を書かなかったコンポーネントは、サービス名を技術として出す。
   // アイコンは、コンポーネントに書いた icon がなければ service の公式アイコン(利用者が取得してあるとき)
   // 同じ形のコンポーネントの数(count)は名前の後ろに「×N」と添え、図・チップ・カードのどこでも1つの箱が N 個を表すと読めるようにする。
@@ -218,6 +220,8 @@ export function buildModel(given: Spec, file?: string, images: Record<string, Do
       .reduce((m, c) => (m.get(codeKey(c))?.diff ? m : m.set(codeKey(c), c)), new Map<string, CodeRef>()),
     file,
     images,
+    live,
+    runtimes,
     ...pageParts(spec),
   }
 }

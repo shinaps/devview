@@ -13,8 +13,13 @@
   "dependencies": {
     "@cloudflare/puppeteer": "2.0.1",
     "@shinaps/devview-schema": "workspace:*",
+    "@vue/compiler-sfc": "3.5.47",
     "playwright-core": "^1.65.2",
-    "shiki": "4.6.1"
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "shiki": "4.6.1",
+    "sucrase": "3.35.1",
+    "vue": "3.5.47"
   },
   "devDependencies": {
     "@types/node": "^26.6.11"

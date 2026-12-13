@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process"
 import { existsSync, readFileSync, realpathSync } from "node:fs"
 import { dirname, join, relative } from "node:path"
 import { homedir } from "node:os"
-import { allBlocks, diffSides, fencePath, specBlocks, specCodes, type Spec, type ViewerDocument, type Served, type Published } from "@shinaps/devview-schema"
+import { allBlocks, diffSides, fencePath, specBlocks, specCodes, type Spec, type ViewerDocument, type Served, type LiveRuntimes, type Published } from "@shinaps/devview-schema"
 import { inlineData, withDocumentData } from "./html.js"
 import { grammarsFor, langsFor } from "./highlight.js"
 import { iconCache, iconsFor } from "./icons.js"
@@ -44,9 +44,9 @@ const codeTexts = (spec: Spec, langs: Record<string, string>) =>
   ].flatMap((c) => (langs[c.path] ? [{ lang: langs[c.path], text: c.text }] : []))
 
 /** 配信・書き出しともに文書固有のデータと共有可能な資材を分ける。文法やアイコンは複数文書でも一度だけ入れる。 */
-function entry({ file, images, spec }: Loaded): ViewerDocument {
+function entry({ file, images, spec, live }: Loaded): ViewerDocument {
   if (!spec) throw new Error("文書を読み込めません")
-  return { spec, ...specFile(file), langs: langsFor(codePaths(spec)), images: images ?? {} }
+  return { spec, live, ...specFile(file), langs: langsFor(codePaths(spec)), images: images ?? {} }
 }
 async function resources(entries: ViewerDocument[], includeLinkIcons: boolean) {
   const specs = entries.map((e) => e.spec)
@@ -54,7 +54,12 @@ async function resources(entries: ViewerDocument[], includeLinkIcons: boolean) {
     entries.flatMap((e) => Object.values(e.langs)),
     entries.flatMap((e) => codeTexts(e.spec, e.langs)),
   )
-  return { grammars, icons: iconsFor(specs), linkIcons: includeLinkIcons ? await linkIcons(linkHosts(specs)) : {} }
+  const runtimes: LiveRuntimes = {}
+  for (const entry of entries)
+    for (const { framework } of entry.live ?? []) {
+      runtimes[framework] ??= readFileSync(join(REPO, "packages/cli/dist", framework + ".js"), "base64")
+    }
+  return { runtimes: Object.keys(runtimes).length ? runtimes : undefined, grammars, icons: iconsFor(specs), linkIcons: includeLinkIcons ? await linkIcons(linkHosts(specs)) : {} }
 }
 export async function servedDocument(v: Loaded, includeLinkIcons: boolean): Promise<Served<LanguageRegistration>> {
   const { ok, errors, warnings } = v

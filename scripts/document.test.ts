@@ -1,4 +1,5 @@
 // 文書の意味とエラーは DOM に依存しない。画面幅やテーマの数だけ同じ入力を検証しない。
+import { liveExamples } from "../packages/cli/src/live.ts"
 import { validate } from "../packages/schema/src/index.ts"
 import { expect, test } from "bun:test"
 import { figureSchemaChecks } from "./smoke-figures.ts"
@@ -57,4 +58,25 @@ test("旧記法は表示用の文書だけで直し、同名のIDやコード例
   expect(v.spec?.pages?.[0].doc).toBe("```devview api\n```")
   expect(raw.pages[0].doc).toContain("list api")
   expect(validate({ feature, doc, components: [{ id: "arch", kind: "worker", name: "処理" }] }).spec?.doc).toBe(doc)
+})
+
+test("操作デモだけをコンパイルし、外部ファイルや変換できないコードを行付きで知らせる", () => {
+  const doc = [
+    ["tsx", "export default ("],
+    ["vue", "<template>"],
+    ["react-live", 'import App from "./App";export default App'],
+    ["vue-live", '<template src="./view.html"/>'],
+    ["react-live", "export default ("],
+    ["vue-live", "<template><button></template>"],
+  ]
+    .map(([lang, source]) => "```" + lang + "\n" + source + "\n```")
+    .join("\n")
+  const v = validate({
+    feature: { id: "live", title: "操作デモ" },
+    doc: doc + "\n\n[続き](live.more.md)",
+    pages: [{ id: "more", title: "続き", doc: '```react-live\nexport default ()=>import("./outside")\n```' }],
+  })
+  expect(v.ok).toBe(true)
+  expect(liveExamples(v.spec!, v.errors)).toBeUndefined()
+  expect(v.errors.map((e) => e.path)).toEqual([...[7, 10, 13, 16].map((line) => `文書 ${line} 行目`), "live.more.md 1 行目"])
 })

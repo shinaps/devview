@@ -3,7 +3,7 @@
 // 項目は「描かれ方(文書のソースそのもの)・説明の文・書き方(````markdown の囲み)」でできている。
 // 書き出しには、名前の一覧(目次)と、名前・向くこと・描かれ方だけを残す: 書き方の囲みの中身と同じ文が、その前に描かれ方として書いてあるので、そこを残し、
 // 書き方の囲み・説明の文・データの形の見本(json のコード)は外す。項目ごとの手作業はしない(名前の表に行を足し、同じ見出しの節を書けば、そのまま並ぶ)
-import { isFenceClose, parseDoc, type GuideItem } from "../packages/schema/src/index.ts"
+import { liveFence, isFenceClose, parseDoc, type GuideItem } from "../packages/schema/src/index.ts"
 
 /**
  * 表現の名前の表の1行。key は利用者・エージェントが英語で呼べる一意の識別子(小文字の kebab-case。描く部品が違うものだけ。変わり種はキーにせず、節の「書けること」に並べる)、
@@ -86,7 +86,7 @@ function sections(md: string): { title: string; body: string }[] {
     if (f) {
       const text = lines.slice(f.start, f.end + 1).join("\n")
       // 書き方の囲みとふつうのコード(データの形の見本の json など)は外す。部品になる囲み(devview・chart など、新しい種類も)は描かれ方として残す
-      if (!f.how && parseDoc(text).some((b) => b.type !== "code")) cur?.parts.push(text)
+      if (!f.how && parseDoc(text).some((b) => b.type !== "code" || liveFence(b.lang))) cur?.parts.push(text)
       i = f.end
       continue
     }
