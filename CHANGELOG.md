@@ -2,6 +2,8 @@
 
 ## 次の版
 
+- [Cloudflare Workers](https://github.com/shinaps/devview/blob/main/docs/workers.md) で画像を生成できます。`@shinaps/devview/cloudflare` は Browser Run のバインディングで DevView と同じ表示を描画し、`@shinaps/devview/worker` は Wasm で軽量な PNG を作ります。
+
 ## 0.67.0
 
 - Node.js と Bun から `@shinaps/devview` の `render()` に指標、グラフ、トレースを渡すと、PNG または WebP の Buffer が返ります。[Slack への投稿例](https://github.com/shinaps/devview/blob/main/docs/render.md)
