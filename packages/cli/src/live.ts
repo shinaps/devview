@@ -22,8 +22,39 @@ function transform(source: string, framework: LiveExample["framework"], expected
   const { transform }: typeof import("sucrase") = require("sucrase")
   const { code } = transform(source, { transforms: react ? ["typescript", "jsx", "imports"] : ["typescript", "imports"], production: true })
   // 実行側はモジュールローダーを持たない。トップレベル await など、変換後も通常の script にならない構文をここで知らせる。
-  compiler().babelParse(code, { sourceType: "script" })
-  return code
+  return guardLoops(code)
+}
+
+// iframe と本文が同じスレッドでも中断できるよう、変換済みのループ本体に検査を入れる。
+// 待ち時間や次の操作に予算を持ち越さない。任意コードを安全にする仕組みではない。
+function guardLoops(code: string) {
+  const ast = compiler().babelParse(code, { sourceType: "script" })
+  const edits: { at: number; text: string }[] = []
+  let name = "__devviewTick"
+  while (code.includes(name)) name += "_"
+  compiler().walk(ast.program, {
+    enter(node: { type: string; body: { start: number; end: number } }) {
+      if (!["ForStatement", "ForOfStatement", "ForInStatement", "WhileStatement", "DoWhileStatement"].includes(node.type)) return
+      edits.push({ at: node.body.start, text: `{${name}();` }, { at: node.body.end, text: "}" })
+    },
+  })
+  if (!edits.length) return code
+  let offset = 0
+  const parts = []
+  for (const { at, text } of edits.sort((a, b) => a.at - b.at)) {
+    parts.push(code.slice(offset, at), text)
+    offset = at
+  }
+  // 元の strict 指令と変数の有効範囲を保ち、performance 等の同名の宣言を分離する。
+  return (
+    `const ${name}=(()=>{let deadline=0;return ()=>{
+    if(!deadline){deadline=performance.now()+250;setTimeout(()=>deadline=0,0)}
+    if(performance.now()>deadline)throw Error("ループの実行時間が長すぎます")
+  }})();\n(()=>{\n` +
+    parts.join("") +
+    code.slice(offset) +
+    "\n})();"
+  )
 }
 
 export function compileLive(framework: LiveExample["framework"], text: string): LiveExample {

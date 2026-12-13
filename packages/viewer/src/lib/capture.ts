@@ -239,7 +239,7 @@ async function drawPart(part: HTMLElement, titleText: string): Promise<HTMLCanva
     title.className = "mb-4 text-lg font-semibold text-ink"
     title.textContent = titleText
     const clone = s.doc.importNode(part, true)
-    clone.querySelectorAll(HIDE).forEach((e) => e.remove())
+    await prepareCopy(part, clone)
     clone.style.margin = "0"
     wrap.append(title, clone)
     // 本文の縮図(components/ZoomPane の Thumb)は、縮める層を等倍に戻し、枠を中身の高さにする
@@ -600,6 +600,39 @@ async function captureBlocks(article: HTMLElement, blocks: HTMLElement[], header
   }
 }
 
+async function prepareCopy(live: HTMLElement, clone: HTMLElement) {
+  const frames = live.querySelectorAll<HTMLIFrameElement>("iframe[data-live-frame]")
+  const copies = clone.querySelectorAll("iframe[data-live-frame]")
+  for (const [i, frame] of frames.entries()) copies[i].replaceWith(await captureDemo(frame))
+  clone.querySelectorAll(HIDE).forEach((e) => e.remove())
+}
+
+// 要求ごとのポートで、実行中のフレームから得た PNG だけを写しに入れる。
+// 停止・リセットと重なっても待ち続けず、不完全な画像を保存しない。
+async function captureDemo(frame: HTMLIFrameElement) {
+  const { port1, port2 } = new MessageChannel()
+  const error = new Error("操作デモを画像にできません。デモを停止してからもう一度保存してください。")
+  let timeout: number | undefined
+  try {
+    const src = await new Promise<string>((resolve, reject) => {
+      timeout = window.setTimeout(() => reject(error), 4000)
+      port1.onmessage = ({ data }) => {
+        if (typeof data === "string" && data.startsWith("data:image/png;base64,") && data.length <= 48_000_000) resolve(data)
+        else reject(error)
+      }
+      frame.contentWindow?.postMessage("snapshot", "*", [port2])
+    })
+    const image = new Image()
+    image.src = src
+    image.style.width = "100%"
+    await image.decode()
+    return image
+  } finally {
+    clearTimeout(timeout)
+    port1.close()
+  }
+}
+
 /**
  * ブロックを写す。中の部品(部品の包みが写し台を登録した [data-block])は、写し台で描き直したものに差し替える(図は縮図の最初の見え方、
  * 図でない部品も今の列の幅ではなく決まった幅で組み直す。表の積み方のように、部品が自分の幅を測って組み方を変えるため)。widthOf はその部品を描く幅。
@@ -624,7 +657,7 @@ async function restage(live: HTMLElement, widthOf: (el: HTMLElement) => number):
       s.done()
     }
   }
-  clone.querySelectorAll(HIDE).forEach((e) => e.remove())
+  await prepareCopy(live, clone)
   return clone
 }
 

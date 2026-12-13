@@ -1,5 +1,5 @@
 // 文書の意味とエラーは DOM に依存しない。画面幅やテーマの数だけ同じ入力を検証しない。
-import { liveExamples } from "../packages/cli/src/live.ts"
+import { compileLive, liveExamples } from "../packages/cli/src/live.ts"
 import { validate } from "../packages/schema/src/index.ts"
 import { expect, test } from "bun:test"
 import { figureSchemaChecks } from "./smoke-figures.ts"
@@ -79,4 +79,25 @@ test("操作デモだけをコンパイルし、外部ファイルや変換で�
   expect(v.ok).toBe(true)
   expect(liveExamples(v.spec!, v.errors)).toBeUndefined()
   expect(v.errors.map((e) => e.path)).toEqual([...[7, 10, 13, 16].map((line) => `文書 ${line} 行目`), "live.more.md 1 行目"])
+})
+
+test("操作デモの同期ループは実行時間で止まり、次の操作には持ち越さない", () => {
+  // 有限のループと仮想の時計で、中断が壊れていてもテスト自体は終了させる。
+  const code = compileLive(
+    "react",
+    `export default function count(n: number) {
+    let sum = 0
+    for (let i = 0; i < n; i++) for (const v of [1, 2]) sum += v
+    return sum
+  }`,
+  ).script
+  let now = 0
+  let reset = () => {}
+  const output: { default?: (n: number) => number } = {}
+  new Function("exports", "performance", "setTimeout", code)(output, { now: () => (now += 10) }, (fn: () => void) => (reset = fn))
+  const count = output.default!
+  expect(count(2)).toBe(6)
+  expect(() => count(1000)).toThrow("ループの実行時間")
+  reset()
+  expect(count(2)).toBe(6)
 })

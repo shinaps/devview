@@ -1,4 +1,5 @@
-:root {
+/* 保存用 SVG ではルートが svg になるため、内側の html にも同じ配色を適用する。 */
+html {
   --accent: var(--color-primary);
   --muted: var(--color-muted-foreground);
   --line: var(--color-line);

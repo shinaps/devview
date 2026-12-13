@@ -4,6 +4,7 @@ import { Play, RotateCcw, Square } from "lucide-react"
 import { useSpecData } from "../lib/store"
 import { CodeFence } from "../components/CodeFence"
 import { Button } from "../components/ui/button"
+import { snapshot } from "./liveSnapshot"
 import styles from "./live.css?raw"
 
 // コンパイル済みのコードも HTML に直接連結しない。本文中の終了タグや日本語を壊さず、実行は子フレームだけに限定する。
@@ -43,6 +44,7 @@ function measure(){parent.postMessage({height:document.body.getBoundingClientRec
 new ResizeObserver(measure).observe(document.body)
 addEventListener("message",event=>{
   if(event.source!==parent)return
+  if(event.data==="snapshot" && event.ports[0])return (${snapshot.toString()})(event.ports[0])
   document.documentElement.style.colorScheme=event.data==="dark"?"dark":event.data==="light"?"light":"light dark"
   measure()
 })`)}
@@ -82,7 +84,16 @@ function Frame({ example, runtime, label }: Props) {
     }
   }, [])
   return (
-    <iframe data-capture-hide="" ref={ref} title={label + " のプレビュー"} sandbox="allow-scripts" referrerPolicy="no-referrer" className="block w-full border-0" srcDoc={html} />
+    <iframe
+      data-live-frame=""
+      data-capture-hide=""
+      ref={ref}
+      title={label + " のプレビュー"}
+      sandbox="allow-scripts"
+      referrerPolicy="no-referrer"
+      className="block w-full border-0"
+      srcDoc={html}
+    />
   )
 }
 
@@ -90,7 +101,7 @@ function Preview(props: Props) {
   const [source, show] = useState(false)
   const [run, setRun] = useState(0)
   return (
-    <div className="rounded-lg border border-line bg-panel">
+    <div data-capture-live="" className="mb-5 rounded-lg border border-line bg-panel">
       <div className="flex flex-wrap items-center gap-1 px-3 py-2 text-sm">
         <strong className="mr-auto">{props.label} 操作デモ</strong>
         <span className="contents" data-capture-hide="">
