@@ -8,7 +8,7 @@ import { homedir, tmpdir } from "node:os"
 import { docBodyProse, docProse, MAX_DOC_CHARS } from "@shinaps/devview-schema"
 import { exportImages, writeOut, type ImageOpts } from "./image.js"
 import { outline, outlineLines } from "./outline.js"
-import { isSpecFile, load, pageFiles, pageOwner, specFiles, type Loaded } from "./documents.js"
+import { isSpecFile, load, pageIndex, pageOwner, specFiles, type Loaded } from "./documents.js"
 import { buildHtml } from "./delivery.js"
 import { viewerIsStale, STALE } from "./viewer.js"
 
@@ -73,17 +73,19 @@ function report(v: Loaded, log: (s: string) => void) {
 }
 
 function check(targets: string[]): number {
-  const missing = targets.filter((t) => !specFiles(t).length)
+  const groups = targets.map(specFiles)
+  const missing = targets.filter((_, i) => !groups[i].length)
   for (const t of missing) notFound(t)
   // 書き手は文書を書いた .devview/ の中でそのまま check しがち。既定の .devview はその1つ上から見る場所
   if (missing.length && basename(process.cwd()) === ".devview")
     console.error(`いまは .devview/ の中にいます。1つ上のフォルダ(${dirname(process.cwd())})で devview check を実行してください(ここでなら devview check . でも見られます)`)
-  const files = targets.flatMap(specFiles)
+  const files = groups.flat()
   if (!files.length) return 1
   ignoreSpecs(files)
+  const pageFiles = pageIndex()
   let bad = missing.length
   for (const f of files) {
-    const v = load(f)
+    const v = load(f, pageFiles)
     // 文書(.md)も一緒に確かめたことがわかるように、組になった文書の名前も出す
     const md = f.endsWith(".json") && existsSync(f.replace(/\.json$/, ".md")) ? ` + ${basename(f.replace(/\.json$/, ".md"))}` : ""
     // ページも一緒に確かめたことがわかるように、ページのファイルの名前も出す
@@ -154,7 +156,8 @@ async function publish(files: string[], out?: string, quiet = false): Promise<Lo
   const missing = files.filter((f) => !existsSync(f) || !statSync(f).isFile())
   for (const f of missing) notFound(f, existsSync(f) ? "(publish にはフォルダではなく、文書(.md)かデータ(.json)のファイルを渡してください)" : "")
   if (missing.length) return
-  const vs = files.map((f) => load(resolve(f)))
+  const pageFiles = pageIndex()
+  const vs = files.map((f) => load(resolve(f), pageFiles))
   // 誤りも注意も check と同じ形で出す(注意を見ずに書き出さないように)。出力の HTML のパスと混ざらないよう stderr に
   vs.forEach((v, i) => {
     if (!v.errors.length && !v.warnings.length) return

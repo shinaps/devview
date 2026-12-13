@@ -1,6 +1,6 @@
 import { readdirSync, realpathSync, statSync, watch } from "node:fs"
 import { join, sep } from "node:path"
-import { assetsOf, documentFile, isSpecFile } from "./documents.js"
+import { assetsOf, documentFile, isSpecFile, pageIndex } from "./documents.js"
 
 // 同じ長さの上書きと、一時ファイルを置き換える保存の両方を拾う。
 function stamp(path: string) {
@@ -19,9 +19,9 @@ export function watchDocuments(dir: string, pick: string | undefined, files: () 
   let directory: string | undefined
 
   // 本文を保存したときだけ参照先を読み直す。まだ存在しない画像も残し、後でフォルダごと追加されても反映する。
-  const references = (file: string) => {
+  const references = (file: string, pages: ReturnType<typeof pageIndex>) => {
     const paths = new Map<string, string | undefined>()
-    for (const path of assetsOf(file)) {
+    for (const path of assetsOf(file, pages)) {
       if (!path.startsWith(dir + sep)) continue
       paths.set(path, imageStamp(path))
     }
@@ -62,8 +62,9 @@ export function watchDocuments(dir: string, pick: string | undefined, files: () 
     }
     if (initial || changed.size) {
       const docs = new Set(files())
+      const pages = pageIndex()
       for (const file of assets.keys()) if (!docs.has(file)) assets.delete(file)
-      for (const file of docs) if (changed.has(file) || !assets.has(file)) assets.set(file, references(file))
+      for (const file of docs) if (changed.has(file) || !assets.has(file)) assets.set(file, references(file, pages))
     }
     if (initial) return changed.clear()
     for (const [file, paths] of assets)

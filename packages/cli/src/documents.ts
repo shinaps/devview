@@ -23,48 +23,65 @@ import { embedImages } from "./embed-images.js"
  */
 export const isSpecFile = (f: string) => f.endsWith(".json") || f.endsWith(".md")
 
+function pageName(file: string) {
+  const m = /^(.+)\.([^.]+)\.md$/.exec(basename(file))
+  return m && PAGE_ID.test(m[2]) ? { base: m[1], id: m[2] } : undefined
+}
+
 /**
  * ページのファイル(<a>.<page>.md)なら、その文書の最初のファイル(<a>.json、なければ <a>.md)。
  * <a>.md か <a>.json があるときだけページとして扱う(今ある <a>.<b>.md の読み方は変えない)
  */
 export function pageOwner(file: string): string | undefined {
-  const m = /^(.+)\.([^.]+)\.md$/.exec(basename(file))
-  if (!m || !PAGE_ID.test(m[2])) return undefined
-  const dir = dirname(file)
-  return [".json", ".md"].map((ext) => join(dir, m[1] + ext)).find((f) => existsSync(f))
+  const page = pageName(file)
+  if (!page) return undefined
+  return [".json", ".md"].map((ext) => join(dirname(file), page.base + ext)).find((f) => existsSync(f))
 }
 
-/** 文書のほかのページ(最初のページを除く)。main は文書の .json か .md。並びは名前の順(画面の目次はリンクをたどった順に並べ直す) */
-export function pageFiles(main: string): { id: string; file: string }[] {
-  const base = basename(main).replace(/\.(json|md)$/, "")
-  const dir = dirname(main)
-  if (!existsSync(dir)) return []
-  return readdirSync(dir)
-    .flatMap((f) => {
-      const id = f.startsWith(`${base}.`) && f.endsWith(".md") ? f.slice(base.length + 1, -3) : ""
-      return PAGE_ID.test(id) ? [{ id, file: join(dir, f) }] : []
-    })
-    .sort((a, b) => a.id.localeCompare(b.id))
+type PagePath = { id: string; file: string }
+
+// 一覧の取得や一括検証で、文書の数だけ同じフォルダを走査しない。
+// ページの追加・削除を次の保存で拾えるよう、索引は1回の読み込みの間だけ共有する。
+export function pageIndex() {
+  const dirs = new Map<string, Map<string, PagePath[]>>()
+  return (main: string) => {
+    const dir = dirname(main)
+    let index = dirs.get(dir)
+    if (!index) {
+      index = new Map<string, PagePath[]>()
+      for (const name of existsSync(dir) ? readdirSync(dir) : []) {
+        const page = pageName(name)
+        if (!page) continue
+        const pages = index.get(page.base) ?? []
+        pages.push({ id: page.id, file: join(dir, name) })
+        index.set(page.base, pages)
+      }
+      for (const pages of index.values()) pages.sort((a, b) => a.id.localeCompare(b.id))
+      dirs.set(dir, index)
+    }
+    return index.get(basename(main).replace(/\.(json|md)$/, "")) ?? []
+  }
 }
 
 /** 文書のほかのページを読む。題はページの「# 題」、なければページの名前 */
-function readPages(main: string): NonNullable<Spec["pages"]> {
-  return pageFiles(main).map(({ id, file }) => {
+function readPages(files: PagePath[]): NonNullable<Spec["pages"]> {
+  return files.map(({ id, file }) => {
     const { title, body } = splitTitle(readFileSync(file, "utf8"))
     return { id, title: title ?? id, doc: body }
   })
 }
 
 /** ページのファイル(<a>.<page>.md)なら、その <page>。最初のページか、ページでないファイルなら "" */
-export const pageOf = (file: string) => (pageOwner(resolve(file)) ? /\.([^.]+)\.md$/.exec(basename(file))![1] : "")
+export const pageOf = (file: string) => (pageOwner(resolve(file)) ? pageName(file)!.id : "")
 
 export function specFiles(target: string): string[] {
   const p = resolve(target)
   if (!existsSync(p)) return []
   if (statSync(p).isFile()) return [pageOwner(p) ?? p]
   const names = readdirSync(p)
+  const all = new Set(names)
   return names
-    .filter((f) => f.endsWith(".json") || (f.endsWith(".md") && !names.includes(f.replace(/\.md$/, ".json")) && !pageOwner(join(p, f))))
+    .filter((f) => f.endsWith(".json") || (f.endsWith(".md") && !all.has(f.replace(/\.md$/, ".json")) && !pageOwner(join(p, f))))
     .map((f) => join(p, f))
     .sort()
 }
@@ -87,12 +104,12 @@ function withImages(v: Loaded, md: string): Loaded {
  * 文書とデータを読んで確かめる。読めない・ないファイルや、画像・アイコンを読む途中の失敗も、例外にせず誤りとして返す
  * (check は残りのファイルを確かめ続け、serve は動き続ける)
  */
-export function load(given: string): Loaded {
+export function load(given: string, pages = pageIndex()): Loaded {
   // ページのファイルを渡されたら、その文書として読む(ページだけを1つの文書として確かめると、ほかのページへのリンクがみな切れる)
   let file = given
   try {
     file = documentFile(given)
-    return read(file)
+    return read(file, pages)
   } catch (e) {
     return {
       file,
@@ -110,11 +127,11 @@ export function documentFile(path: string) {
   const json = main.replace(/\.md$/, ".json")
   return existsSync(json) ? json : main
 }
-function read(file: string): Loaded {
+function read(file: string, pageFiles: ReturnType<typeof pageIndex>): Loaded {
   if (file.endsWith(".md")) {
     const id = basename(file, ".md")
     const { title, body } = splitTitle(readFileSync(file, "utf8"))
-    const pages = readPages(file)
+    const pages = readPages(pageFiles(file))
     const v = validate({ feature: { id, title: title ?? id }, doc: body, ...(pages.length ? { pages } : {}) })
     if (v.spec) inlineIcons(v.spec, v.warnings)
     return withImages({ file, ...v }, file)
@@ -140,7 +157,7 @@ function read(file: string): Loaded {
       // 両方に書いて違うと、文書の「# 題」は画面のどこにも出ない。書き手は文書の題が出ると思って書くので知らせる
       else if (title && typeof raw.feature?.title === "string" && raw.feature.title.trim() !== title) hidden = { md: title, data: raw.feature.title.trim() }
     } else delete raw.doc
-    const pages = readPages(file)
+    const pages = readPages(pageFiles(file))
     if (pages.length) raw.pages = pages
     else delete raw.pages
   }
@@ -225,7 +242,7 @@ function inlineIcons(spec: Spec, warnings: Validation["warnings"]) {
  * 文書のファイルが読む画像とアイコンのファイル(絶対パス)。画像やアイコンを保存・削除したとき、読み直す文書を選ぶのに使う。
  * 読めないファイルは何も読まないものとする(そのファイル自身の保存で読み直す)
  */
-export function assetsOf(f: string): Set<string> {
+export function assetsOf(f: string, pageFiles = pageIndex()): Set<string> {
   const out = new Set<string>()
   try {
     const md = docFile(f)

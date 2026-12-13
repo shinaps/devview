@@ -52,15 +52,12 @@ export function createDocumentServer(dir: string, pick: string | undefined, incl
     const url = new URL(req.url ?? "/", "http://localhost")
 
     if (url.pathname === "/api/specs") {
-      const { specs, documents } = library.scan()
-      const snapshot = { specs, revision }
-      if (!url.searchParams.has("view")) return json(res, 200, { specs })
-      // 選択と本文を同じ読込結果から返す。一覧取得後に保存や削除が入っても別の本文にならない。
-      const file = url.searchParams.get("file")
       const id = url.searchParams.get("view")
-      const selected = specs.find((x) => x.file === file) ?? specs.find((x) => x.id === id) ?? specs[0]
+      const { specs, selected } = library.scan(id === null ? undefined : { id, file: url.searchParams.get("file") })
+      if (id === null) return json(res, 200, { specs })
+      const snapshot = { specs, revision }
       if (!selected) return json(res, 200, { ...snapshot, currentId: null, document: null } satisfies LiveView<LanguageRegistration>)
-      const document = await servedDocument(documents.get(selected.id)!, includeLinkIcons)
+      const document = await servedDocument(selected.doc, includeLinkIcons)
       return json(res, 200, { ...snapshot, currentId: selected.id, document } satisfies LiveView<LanguageRegistration>)
     }
     if (url.pathname === "/api/events") {
