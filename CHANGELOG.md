@@ -2,6 +2,8 @@
 
 ## 次の版
 
+## 0.67.0
+
 - Node.js と Bun から `@shinaps/devview` の `render()` に指標、グラフ、トレースを渡すと、PNG または WebP の Buffer が返ります。[Slack への投稿例](https://github.com/shinaps/devview/blob/main/docs/render.md)
 - `createRenderer()` で Chrome を使い回して複数の画像を順に生成できます。指標の値がカードに収まらない場合は、画像を返す前にエラーを知らせます。
 - グラフの値の差が非常に小さく、目盛りの計算が進まなくなる問題を修正しました。
