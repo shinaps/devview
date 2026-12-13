@@ -135,7 +135,7 @@ function refGroups(model: Model): Group[] {
         const raw = texts([model.raw.get(r.id), ...(view?.ids ?? []).map((id) => model.raw.get(id)), view?.base ? viewTables(model.spec, view) : undefined])
         // 影響は、カードに出る性質の文(「元に戻せない」「費用・負荷が増える」)でも引けるようにする(データの値は reversible: "no" のような記号なので、そのままでは引けない)
         const impact = kind === "impact" ? model.impacts.get(r.id) : undefined
-        const more = [...raw.map((t) => shown(t, model)), ...(impact ? impactFacts(impact).map((f) => f.text) : [])]
+        const more = [...raw.map((t) => shown(t, model)), ...(impact ? impactFacts(impact).flatMap((f) => (f.short ? [f.text, f.short] : [f.text])) : [])]
         const page = placed.has(r.id) ? undefined : model.pages.find((p) => p.id === model.placements.get(r.id))?.title
         const comp = kind === "component" ? model.components.get(r.id) : undefined
         const Icon = KIND_ICON2[kind as keyof typeof KIND_ICON2]

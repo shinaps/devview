@@ -1,4 +1,4 @@
-import { endpointLinks, type Endpoint, type Field, type Flow } from "@shinaps/devview-schema"
+import { type Endpoint, type Field } from "@shinaps/devview-schema"
 import { Prose } from "../components/Markdown"
 import { MoveRight } from "lucide-react"
 import { createContext, Fragment, useContext, useMemo, type ReactNode } from "react"
@@ -16,7 +16,6 @@ import {
   FieldType,
   ImpactOf,
   Method,
-  Pill,
   RefChip,
   ReviewOf,
   sharedTracks,
@@ -26,9 +25,6 @@ import {
   Was,
 } from "../components/parts"
 import { useSpecData } from "../lib/store"
-import { drawnFlows, placedEndpoints } from "../lib/doc"
-import { FlowSteps } from "../components/FlowSteps"
-import { cn } from "@/lib/utils"
 
 /** API の詳細の1項目。見出しは小さく、中身は見出しの右にそろえる */
 function Part({ head, children }: { head: ReactNode; children: ReactNode }) {
@@ -243,40 +239,28 @@ function Errors({ errors }: { errors: Endpoint["errors"] }) {
   )
 }
 
-/**
- * 並べた API(1つの埋め込み・一覧)がどれも同じ認証の方式なら、その方式。並びの頭に1回だけ出し、カードごとには繰り返さない
- * (同じ「認証 セッション」が全カードの見出しに並ぶと、違いのない情報で見出しが長くなる。テーブルの読み書きのコンポーネントと同じ扱い)
- */
-const SharedAuth = createContext<string | null>(null)
+// 同じサービスと認証をすべての見出しに繰り返さず、一覧の前に一度だけ示す。
+const SharedEndpoint = createContext<{ auth?: string; component?: string }>({})
 
-/** 並べる API がどれも同じ認証の方式なら、その方式。違うか、2つ未満なら null */
-function sharedAuthOf(endpoints: (Endpoint | undefined)[]): string | null {
-  const es = endpoints.filter((e): e is Endpoint => !!e)
-  const keys = new Set(es.map((e) => e.auth ?? ""))
-  const [key] = keys
-  return es.length > 1 && keys.size === 1 && key ? key : null
-}
-
-/** 並べた API の包み。どれも同じ認証の方式なら、並びの頭に1回だけ出す */
 export function EndpointGroup({ ids, children }: { ids: string[]; children: ReactNode }) {
   const { model } = useSpecData()
-  const auth = sharedAuthOf(ids.map((id) => model.endpoints.get(id)))
+  const endpoints = ids.map((id) => model.endpoints.get(id)).filter((e): e is Endpoint => !!e)
+  const first = endpoints[0]
+  const auth = endpoints.length > 1 && endpoints.every((e) => e.auth === first.auth) ? first.auth : undefined
+  const component = endpoints.length > 1 && endpoints.every((e) => e.method !== "event" && e.component === first.component) ? first.component : undefined
   return (
-    <SharedAuth.Provider value={auth}>
-      {auth && (
-        <p data-shared-auth className="mb-3 flex flex-wrap items-baseline gap-x-2 text-xs text-muted-foreground">
-          どの API も認証<span className="text-sm text-foreground">{auth}</span>
-        </p>
+    <SharedEndpoint.Provider value={{ auth, component }}>
+      {(auth || component) && (
+        <div className="my-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-muted-foreground">
+          {component && <RefChip id={component} />}
+          {auth && <span data-shared-auth>認証　{auth}</span>}
+        </div>
       )}
       {children}
-    </SharedAuth.Provider>
+    </SharedEndpoint.Provider>
   )
 }
 
-/**
- * API 1つのカード。詳しい中身(受け取るもの・返すもの・エラー・キャッシュ・たどるコンポーネントの手順図)を最初から全部出す。
- * 文書だけで全部わかるように、押して開く所は作らない
- */
 export function EndpointCard({ e }: { e: Endpoint }) {
   // カードの中の項目の表(受け取る・ペイロード・返す)は、同じ列の幅を共有する
   const lists = useMemo(
@@ -288,7 +272,7 @@ export function EndpointCard({ e }: { e: Endpoint }) {
     [e],
   )
   const tracks = useFieldTracks(lists, e.errors)
-  const sharedAuth = useContext(SharedAuth)
+  const shared = useContext(SharedEndpoint)
   return (
     <Card data-ref={e.id}>
       <CardHead>
@@ -311,9 +295,9 @@ export function EndpointCard({ e }: { e: Endpoint }) {
         <ImpactOf id={e.id} />
         <span className="ml-auto flex items-center gap-2 text-xs text-muted-foreground">
           {/* 認証の方式は見出しを付けて出す(「セッション」だけでは何の値か読めない) */}
-          {e.auth && e.auth !== sharedAuth && <span data-auth>認証 {e.auth}</span>}
+          {e.auth && e.auth !== shared.auth && <span data-auth>認証 {e.auth}</span>}
           {/* イベントの発行するコンポーネントは、下の経路の頭に出る(同じチップを1枚のカードに2回出さない) */}
-          {e.method !== "event" && <RefChip id={e.component} />}
+          {e.method !== "event" && e.component !== shared.component && <RefChip id={e.component} />}
         </span>
       </CardHead>
       {/*
@@ -374,15 +358,6 @@ export function EndpointCard({ e }: { e: Endpoint }) {
           </div>
         )}
       </div>
-      {/*
-        処理がたどるコンポーネントは、ストーリーと同じ手順図で見せる(名前を並べるより、構成図の上の線で経路がわかる)。
-        ただし次の3つは1行の流れにする:
-        - 文書に描いた手順図の手順に含まれる経路: 同じコンポーネント・同じ線の図が続けて並び、文書が長くなるだけなので、その手順図へのリンクを添える
-        - 文書で前に出た API と同じ経路: 同じ図が API の数だけ並ぶだけなので、その API へのリンクを添える
-        - 分岐のない一本道: 一直線の経路に高い図と再生バーを付けても図から得るものがなく、同じような図が API の数だけ並んで文書が長くなる
-      */}
-      {/* イベントの行き先は上の経路(発行するコンポーネント → トピック → 受けるコンポーネント)で読めるので、たどるコンポーネントの流れは重ねて出さない */}
-      {e.calls.length > 0 && e.method !== "event" && <Calls e={e} />}
     </Card>
   )
 }
@@ -419,139 +394,4 @@ function EventRoute({ e }: { e: Endpoint }) {
       )}
     </div>
   )
-}
-
-/**
- * たどるコンポーネントが分岐のない一本道(前の行き先から次が出て、同じコンポーネントに戻らない)か。コンポーネントの数は問わない:
- * 1行の流れは折り返しても矢印でつながって読め、4段の一直線に高い図を出すより短い
- */
-function isChain(e: Endpoint): boolean {
-  const { links, components } = endpointLinks(e)
-  return components.size === links.length + 1 && links.every((k, i) => k.from !== k.to && (i === 0 || k.from === links[i - 1].to))
-}
-
-/** 1行の流れ(区切りを入れて呼ぶ側から始め直す)で書いても読める経路か。一本道のあとに1度だけ始め直す経路(処理のあとに呼び出し元へ Webhook で知らせるなど)まで */
-function chainable(e: Endpoint): boolean {
-  const { links } = endpointLinks(e)
-  return links.every((k) => k.from !== k.to) && links.filter((k, i) => i > 0 && k.from !== links[i - 1].to).length <= 1
-}
-
-/**
- * 並べた API(1つの埋め込み・一覧)のたどるコンポーネントを図で見せるか。並びの中で1行の流れと図が混ざると、同じ種類の情報が別の形に見えるので、そろえる:
- * 一本道とそうでない経路が混ざるとき、そうでない経路がどれも1行の流れで書けるなら全部を1行の流れに、書けない経路があれば全部を図にする。
- * 混ざらなければ API ごとに決める(null)。同じ経路の API は、どちらでもリンク付きの1行
- */
-export const RouteGraph = createContext<boolean | null>(null)
-export function routeGraph(endpoints: (Endpoint | undefined)[]): boolean | null {
-  const routed = endpoints.filter((e): e is Endpoint => !!e && e.method !== "event" && e.calls.length > 0)
-  const branched = routed.filter((e) => !isChain(e))
-  if (!branched.length || branched.length === routed.length) return null
-  return !branched.every(chainable)
-}
-
-/** 2つの経路が、同じ線(呼ぶ側 → 呼ばれる側)を同じ順にたどるか。ラベルは比べない(手順図と同じ経路の扱いとそろえる) */
-const sameLinks = (a: { from: string; to: string }[], b: { from: string; to: string }[]) => a.length === b.length && a.every((k, i) => k.from === b[i].from && k.to === b[i].to)
-
-/**
- * たどるコンポーネントの見せ方。文書に描いた手順図に同じ経路があればその手順図へのリンク付きの1行、
- * 文書で前に出た API と同じ経路ならその API へのリンク付きの1行、一本道なら1行、ほかは手順図
- */
-function Calls({ e }: { e: Endpoint }) {
-  const { model } = useSpecData()
-  const drawn = useMemo(() => drawnFlows(model.spec, model.flowsOf), [model])
-  const placed = useMemo(() => placedEndpoints(model.spec), [model])
-  const { links } = endpointLinks(e)
-  const flow = model.spec.flows.find((f) => drawn.has(f.id) && within(links, f, e, model.spec.stories))
-  // 前の API は、同じ経路のうち文書でいちばん先に出たもの(E-3 が E-2 を、E-2 が E-1 を指すと、図まで2回たどることになる)
-  const earlier = placed.slice(0, Math.max(0, placed.indexOf(e.id)))
-  const prev = flow ? undefined : earlier.map((id) => model.endpoints.get(id)).find((x) => !!x?.calls.length && x.method !== "event" && sameLinks(endpointLinks(x).links, links))
-  const same = flow ?? prev
-  const graph = useContext(RouteGraph) ?? !isChain(e)
-  if (!same && graph)
-    return (
-      <div className="border-t border-line">
-        <FlowSteps flow={callsFlow(e)} />
-      </div>
-    )
-  return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line px-4.5 py-3">
-      <CallsChain e={e} />
-      {same && (
-        <span data-same-route={flow ? "flow" : "api"} className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-          <RefChip id={same.id} />
-          と同じ経路
-        </span>
-      )}
-    </div>
-  )
-}
-
-/** 比べるための文字(英数字と日本語の文字だけを小文字で)。「order.created」と「OrderCreated」を同じに読む */
-const loose = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "")
-
-/**
- * その手順図が、この API の経路を描いたものか。経路の線(呼ぶ側 → 呼ばれる側)がこの順に手順の中に出てくる(間にほかの手順を挟んでもよい)ことに加え、
- * 手順図がこの API を実際に指していること: 線に当たった手順のラベル・説明に API のパス・手続き名・ID が出てくるか、ストーリーが手順図と API の両方を参照しているか。
- * コンポーネントの並びだけで照らすと、同じコンポーネントを別の用事で行き来する手順図(キューを通る別のイベントなど)に当たり、その流れに出てこない API に「同じ経路」と出る
- */
-function within(links: { from: string; to: string }[], f: Flow, e: Endpoint, stories: { refs: string[] }[]): boolean {
-  const hit: Flow["steps"] = []
-  for (const s of f.steps) if (hit.length < links.length && s.from === links[hit.length].from && s.to === links[hit.length].to) hit.push(s)
-  if (hit.length !== links.length) return false
-  // REST のパスは書いたまま(「/photos」を「photos テーブル」に当てない)、手続き名・トピックは綴りの違い(order.created と OrderCreated)を許して照らす
-  const rest = /^[A-Z]+$/.test(e.method)
-  const path = rest ? e.path.toLowerCase() : loose(e.path)
-  const idRe = new RegExp(`(?<![\\w-])${e.id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w-])`)
-  const names = (s: Flow["steps"][number]) => `${s.label} ${s.say ?? ""}`
-  const named = hit.some((s) => (path.length > 2 && (rest ? names(s).toLowerCase() : loose(names(s))).includes(path)) || idRe.test(names(s)))
-  return named || stories.some((st) => st.refs.includes(e.id) && st.refs.includes(f.id))
-}
-
-/**
- * たどるコンポーネントを、コンポーネントの名前のチップを矢印でつないだ1行で出し、矢印に手順のラベルを添える(例: Web → API → photos テーブル)。
- * 前の行き先から出ない手順(API から2つのコンポーネントを順に呼ぶなど)は、行を分けて呼ぶ側のチップから始め直す(つなげて書くと、呼んでいない線があるように読める)
- */
-function CallsChain({ e }: { e: Endpoint }) {
-  const { model } = useSpecData()
-  const { links } = endpointLinks(e)
-  const chip = (id: string) => (
-    <span className="inline-flex items-center rounded-md border border-line bg-panel px-2 py-0.5 text-sm font-medium">
-      <CompName model={model} id={id} />
-    </span>
-  )
-  // 前の行き先から出ない手順で区切った経路ごとの行(API → PHOTOS と API → DB を、1行の折り返しと見分けられるように)
-  const routes = links.reduce<(typeof links)[]>((rs, k, i) => (i > 0 && k.from === links[i - 1].to ? (rs[rs.length - 1].push(k), rs) : [...rs, [k]]), [])
-  return (
-    // 経路の間は、折り返した行の間(gap-y-2)より広く空ける(折り返しの続きと次の経路を見分けられるように)
-    <div data-chain className="grid gap-3">
-      {routes.map((route, r) => (
-        <div key={r} data-chain-route className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-2">
-          {chip(route[0].from)}
-          {route.map((k, i) => (
-            // 手順のラベル・矢印・行き先は1つにまとめて折る(矢印で区切って折ると、次の行が「→」から始まるか、矢印だけが行末に残る)。
-            // 1手順だけでも収まらないときは矢印と行き先を一緒に次の行へ送る
-            <span key={i} data-chain-to className="inline-flex max-w-full flex-wrap items-center gap-2">
-              {(k.label || k.async || k.change) && (
-                <span className={cn("inline-flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-muted-foreground", k.change === "removed" && STRUCK)}>
-                  {k.label && <span className="wrap-anywhere [word-break:auto-phrase]">{k.label}</span>}
-                  {k.async && <span className="rounded-sm border border-line px-1 text-fine">待たない</span>}
-                  {k.change && <Pill change={k.change} />}
-                </span>
-              )}
-              <span className="inline-flex max-w-full items-center gap-2">
-                <MoveRight aria-label="へ" className="flex-none text-faint" />
-                {chip(k.to)}
-              </span>
-            </span>
-          ))}
-        </div>
-      ))}
-    </div>
-  )
-}
-
-/** API の calls を、手順図で描くための手順図のデータにする(呼び出し元を省いた手順は API のコンポーネントから) */
-function callsFlow(e: Endpoint): Flow {
-  const steps = e.calls.map((k) => ({ from: k.from ?? e.component, to: k.to, label: k.label, type: k.async ? ("async" as const) : undefined, change: k.change }))
-  return { id: `${e.id}:calls`, title: e.path, participants: [...new Set(steps.flatMap((s) => [s.from, s.to]))], steps } as Flow
 }

@@ -1,6 +1,6 @@
 import { ASPECT_LABEL, parseDoc, ReviewStatus, type Focus, type ReviewStatusKind } from "@shinaps/devview-schema"
 import { cn } from "@/lib/utils"
-import { Card, chipsClass, CodeLocations, ItemHead, itemBody, List, RefChip, RefTag, ReviewMark, Row } from "../components/parts"
+import { DocumentItem, chipsClass, CodeLocations, List, RefChip, RefTag, ReviewMark, Row } from "../components/parts"
 import { useMemo } from "react"
 import { docText, JUMP_EVENT } from "../lib/doc"
 import { REVIEW_LABEL } from "../lib/model"
@@ -126,28 +126,19 @@ function showItem(st: ReviewStatusKind) {
   if (head) dispatchEvent(new CustomEvent(JUMP_EVENT, { detail: head.id }))
 }
 
-/**
- * レビューの注目点1件のカード(題・決めてほしいこと・理由・関係する要素・コード)。見出しは判断・影響のカードと同じ形。
- * 観点は右端の字だけにする(枠とアイコンの札にすると、題より先に目に入る)。
- * 決めてほしいこと(ask)があるカードは、未決事項と同じく ID をオレンジにし(系全体で「読み手が決める番」の印)、ask の文を題のすぐ下に本文の色で置く
- * (題=何の話、ask=何を決めるか、why=根拠、の順)。カードの中に「決めてほしいこと」の字は置かない
- * (節の見出し・オレンジの ID と同じことを、カードごとに繰り返すことになる)
- */
 export function FocusCard({ f }: { f: Focus }) {
   return (
-    <Card data-ref={f.id} className="@container">
-      <ItemHead
-        id={f.id}
-        tone={f.ask ? "warn" : undefined}
-        aside={
-          <span data-aspect className="ml-auto flex h-6 flex-none items-center text-sm text-muted-foreground">
-            {ASPECT_LABEL[f.aspect]}
-          </span>
-        }
-      >
-        {f.title}
-      </ItemHead>
-      <div className={cn(itemBody, "grid gap-3 text-sm")}>
+    <DocumentItem
+      title={f.title}
+      id={f.id}
+      tone={f.ask ? "warn" : undefined}
+      aside={
+        <span data-aspect className="ml-auto flex h-6 flex-none items-center text-sm text-muted-foreground">
+          {ASPECT_LABEL[f.aspect]}
+        </span>
+      }
+    >
+      <div className="grid max-w-prose gap-2 text-sm">
         {f.ask && (
           <p data-ask className="text-base leading-relaxed">
             {f.ask}
@@ -158,16 +149,8 @@ export function FocusCard({ f }: { f: Focus }) {
             <Prose text={f.why} />
           </p>
         )}
-        {f.targets.length > 0 && (
-          <div className={chipsClass}>
-            {f.targets.map((t) => (
-              <RefChip key={t} id={t} />
-            ))}
-          </div>
-        )}
       </div>
-      {/* コードは幅を使うので、ID の列を空けずにカードの左右の端まで広げ、カードの下の端で終える(枠の中に枠を重ねない) */}
-      <CodeLocations code={f.code} bare />
-    </Card>
+      <CodeLocations code={f.code} />
+    </DocumentItem>
   )
 }

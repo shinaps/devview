@@ -183,37 +183,23 @@ export function RowId({ tone, className, children, ...props }: { tone?: Tone; cl
   )
 }
 
-/**
- * 判断・未決事項・影響・レビューの注目点のカードの見出し: ID・題・右端の字(戻せない影響・観点)。
- * 題と本文は余白で分け、間に線を引かない(4つのカードで同じ形にし、枠の中の区切りを増やさない)。
- * ID は折らない(「Q-99」が「Q-」と「99」に割れると、本文から指す名前が読めない)。本文は itemBody で題の頭にそろえる。
- *
- * 4つのカードでは、1つの事実を1か所・1つの印で言う(強調を足して伝えると、同じことを何度も言ってガチャガチャする):
- * - 推す案 = 未決事項の文の下の1文「案n を推す。」だけ(案の名前の太さや「推す案」の字で重ねない)
- * - 読み手に決めてほしいこと = オレンジの ID(tone="warn")と、未決事項の文・ask の文だけ(カードの中に「決めてほしいこと」の字を置かない)
- * - 元に戻せない = 見出しの右の赤い字だけ(本文の文で繰り返さない)
- * - 太字 = 題と、案の比較の各列でいちばん良い値と、上の赤い字だけ
- * 文の重さは2段: 主文は base の墨、補足は sm の muted。判断の why は選んだ理由そのものなので主文、
- * 影響と注目点の why は、きっかけ・題を補う根拠なので補足にする
- */
-export function ItemHead({ id, tone, aside, children }: { id: string; tone?: Tone; aside?: ReactNode; children: ReactNode }) {
+// 文章で読む項目は見出しと本文を左にそろえ、参照用の ID は題より後ろに置く。
+export function DocumentItem({ id, title, aside, tone, children }: { id: string; title: ReactNode; aside?: ReactNode; tone?: Tone; children: ReactNode }) {
   return (
-    <div className="flex flex-wrap items-start gap-x-3 px-4.5 pt-3.5">
-      {/* 色の付かない ID は faint にそろえる(題より先に目に入らないように。色が付くのは、読み手が決める番のオレンジだけ)。
-          ID の列は固定の幅にする(中身の幅で伸ばすと、「D-12」のような長い ID のカードだけ題が右にずれ、固定の字下げの本文と頭がそろわない) */}
-      <RowId tone={tone} data-item-id className={cn("h-6 w-11 flex-none whitespace-nowrap", !tone && "text-faint")}>
-        {id}
-      </RowId>
-      <span data-item-title className={cn("min-w-0 flex-1 text-base font-semibold wrap-anywhere", aside && "@max-[22rem]:order-last @max-[22rem]:basis-full")}>
-        {children}
-      </span>
-      {aside}
-    </div>
+    <section data-ref={id} className="mb-8 min-w-0 space-y-3 leading-relaxed wrap-anywhere print:break-inside-avoid">
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <div data-item-title className="min-w-0 text-base font-semibold">
+          {title}
+        </div>
+        <RowId tone={tone} data-item-id className={cn("shrink-0", !tone && "text-faint")}>
+          {id}
+        </RowId>
+        {aside}
+      </div>
+      {children}
+    </section>
   )
 }
-
-/** ItemHead の下の本文。左は ID の列の分(左の余白 18px + ID の列 44px + 間 12px)だけ空け、題の頭にそろえる(狭い画面では ID の列を空けない) */
-export const itemBody = "pt-2.5 pr-4.5 pb-4.5 pl-[74px] max-md:pl-4.5"
 
 /** 印刷ではカードの途中でページを切らない(見出しと中身が別のページに分かれると、どのカードの続きか分からない。1ページより長いカードはブラウザが切る) */
 export function Card({ className, ...props }: ComponentProps<"div">) {
@@ -520,7 +506,7 @@ export function ImpactOf({ id, className }: { id: string; className?: string }) 
           data-impact-chip={x.id}
           title={`${x.when} → ${x.then}`}
           onClick={() => go(x.id)}
-          className="inline-flex h-5.5 cursor-pointer items-center gap-1 rounded-md border border-line bg-panel px-1.5 text-fine font-medium whitespace-nowrap text-muted-foreground hover:border-line-2 hover:text-ink"
+          className="inline-flex h-5.5 cursor-pointer items-center gap-1 text-xs whitespace-nowrap text-muted-foreground underline-offset-4 hover:text-ink hover:underline"
         >
           {IMPACT_WORD}
           <span className="font-mono text-ink">{x.id}</span>
@@ -836,14 +822,17 @@ export function HScroll({ className, children }: { className?: string; children:
   )
 }
 
-/** 左右の列。境目はいつも真ん中に置く(行の長さで配ると、境目が見出しごと・ファイルごとにずれ、左右の対応が追いにくい) */
-const HALVES = "minmax(0,1fr) minmax(0,1fr)"
+// 片側しかない変更では空の比較列を作らない。前後が両方あるときは行の対応を追えるよう等幅にする。
+function hunkSides(rows: DiffLine[]) {
+  return (["left", "right"] as const).filter((side) => rows.some((r) => r[side]))
+}
 
 /** 折り返さない表示の見出し(hunk)1つ分の左右。どの見出しも行の頭から見せる(自動で横に送ると、行の頭や短い行が隠れる) */
 function DiffHunk({ rows, numW, at }: { rows: DiffLine[]; numW: string; at?: { side: "left" | "right"; n: number } }) {
+  const sides = hunkSides(rows)
   return (
-    <div data-diff-hunk className="grid" style={{ gridTemplateColumns: HALVES }}>
-      {(["left", "right"] as const).map((side, i) => (
+    <div data-diff-hunk className={cn("grid", sides.length === 2 && "grid-cols-2")}>
+      {sides.map((side, i) => (
         <DiffPane key={side} rows={rows} side={side} numW={numW} divided={i > 0} at={at} />
       ))}
     </div>
@@ -866,10 +855,11 @@ const CONT_MARK = `url("data:image/svg+xml,${encodeURIComponent('<svg xmlns="htt
  * 折り返した続きは元の字下げにそろえ(コードの形が崩れないように)、行番号は最初の行にだけ出し、続きの行には行番号の列に ↪ を出す
  */
 function DiffWrapped({ rows, numW, at }: { rows: DiffLine[]; numW: string; at?: { side: "left" | "right"; n: number } }) {
+  const sides = hunkSides(rows)
   return (
-    <div data-diff-hunk data-wrapped className="grid py-1.5" style={{ gridTemplateColumns: `${numW} minmax(0,1fr) ${numW} minmax(0,1fr)` }}>
+    <div data-diff-hunk data-wrapped className="grid py-1.5" style={{ gridTemplateColumns: `repeat(${sides.length}, ${numW} minmax(0,1fr))` }}>
       {rows.map((r, i) =>
-        (["left", "right"] as const).map((side, k) => {
+        sides.map((side, k) => {
           const cell = r[side]
           const edge = k > 0 && "border-l border-line"
           if (!cell) return <div key={`${i}:${side}`} data-diff-side={side} className={cn("col-span-2 min-h-lh bg-soft", edge)} />
@@ -1089,7 +1079,7 @@ function useDiffWrap() {
 
 /**
  * 左右に並べた差分。エディタの差分の見え方に合わせる:
- * - 変更前(左)と変更後(右)をいつも左右に並べ、境目は真ん中に置く。追加だけ・削除だけの差分も、空の側を地の色で示して並べる
+ * - 変更前と変更後は等幅で並べ、追加だけ・削除だけの区間は全幅で示す
  *   (どの差分でも左が変更前・右が変更後と読める)
  * - 既定は折り返さず、コードの形のまま横に送る(エディタと同じ形で読める。横のスクロールは見出し(hunk)ごと・片側ずつ持ち、
  *   片側を動かすともう片側も同じだけ動く。行番号は動かない。最初は行の頭から)。見出しの「折り返す」を押すと、長い行も右端で折り返して全部見せる
@@ -1121,7 +1111,7 @@ function SplitDiff({ code, bare, peek }: { code: CodeRef; bare?: boolean; peek?:
     )
     // 片側 = 行番号の列(桁 + 左右の余白 1.25rem)+ 行 + 行の右の余白(pr-3)。左右と、境目と枠の線
     const side = digits * textWidth("0", size, 400, true) + rem(1.25) + longest + rem(0.75)
-    return 2 * side + 3 > wideCap()
+    return hunkSides(rows.filter((r): r is DiffLine => !("gap" in r))).length * side + 3 > wideCap()
   }, [staged, rows, digits])
   const wrap = wrapPref || tooWide
   return (

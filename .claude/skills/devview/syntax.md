@@ -74,7 +74,7 @@
 | `decision` | 判断 | データの `decisions` と `devview D-n` |
 | `question` | 未決事項 | データの `questions` と `devview Q-n`。書けること: 案の比較(`metrics` と案の `values`) |
 | `md-table` | 表 | Markdown の表、書けること: 記号(`✓`・`✗`・`△`・`—`)・状態の語(`済み` など)・合計の行(1列目が `合計`) |
-| `impact` | 影響のカード | データの `impacts` と `devview I-n` |
+| `impact` | 影響 | データの `impacts` と `devview I-n` |
 | `review-focus` | レビューの注目点 | データの `review.focus` と `devview R-n` |
 | `list` | 種類ごとの一覧 | `devview api`・`devview data`・`devview review` など、種類の名前を1つ |
 | `assumptions` | 前提 | データの `assumptions` と `devview assumptions` |

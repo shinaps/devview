@@ -1,6 +1,6 @@
 import { pushPlace } from "./nav"
 import { reveal } from "./utils"
-import { allBlocks, docHeadings, matchHeading, parseDoc, type DocHeading, type Spec } from "@shinaps/devview-schema"
+import { docHeadings, matchHeading, parseDoc, type DocHeading, type Spec } from "@shinaps/devview-schema"
 import type { Model } from "./model"
 
 /**
@@ -93,32 +93,4 @@ export function jumpToHeading(target: number | HTMLElement | undefined, push = t
     }
   reveal(el, "start")
   dispatchEvent(new CustomEvent(JUMP_EVENT, { detail: el.id }))
-}
-
-/**
- * 文書のどこかに描かれる手順図の ID。手順図の ID を直接置いたもの、置いたストーリーの手順図、ストーリーの一覧のすべて。
- * データにあっても文書に描かれない手順図は、そこへのリンクを付けても行き先がないので入れない
- */
-export function drawnFlows(spec: Spec, flowsOf: (storyId: string) => { id: string }[]): Set<string> {
-  const flows = new Set(spec.flows.map((f) => f.id))
-  const out = new Set<string>()
-  for (const b of allBlocks(parseDoc(docText(spec)))) {
-    if (b.type === "list" && b.what === "stories") flows.forEach((id) => out.add(id))
-    if (b.type === "embed") for (const id of b.ids) (flows.has(id) ? [{ id }] : flowsOf(id)).forEach((f) => out.add(f.id))
-  }
-  return out
-}
-
-/**
- * 文書に API のカードが出てくる順の API の ID(同じ API が2度出るときは最初の所)。```devview api の一覧はデータの順で並ぶ。
- * 「前の API と同じ経路」を、読み手がすでに見た図を指すように決めるため
- */
-export function placedEndpoints(spec: Spec): string[] {
-  const ids = new Set(spec.endpoints.map((e) => e.id))
-  const out = new Set<string>()
-  for (const b of allBlocks(parseDoc(docText(spec)))) {
-    if (b.type === "list" && b.what === "api") ids.forEach((id) => out.add(id))
-    if (b.type === "embed") for (const id of b.ids) if (ids.has(id)) out.add(id)
-  }
-  return [...out]
 }

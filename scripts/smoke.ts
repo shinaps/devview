@@ -20,6 +20,7 @@ import {
   chartAxisKind,
   chartTimes,
   docBodyProse,
+  diffSides,
   docImages,
   docProse,
   embedGroups,
@@ -104,6 +105,7 @@ const diffFit = async (root) => {
   for (let i = 0; i < 300 && !root.querySelector("[data-diff-hunk]"); i++) await frame()
   await frame()
   const out = []
+  const counts = []
   let plain = 0
   let wrapped = 0
   let oneSided = 0
@@ -112,20 +114,35 @@ const diffFit = async (root) => {
     if (!d.clientWidth) continue
     // 折り返す表示は行に data-diff-side、折り返さない表示は片側の枠に data-diff-pane を持つ
     const lines = (side) => d.querySelectorAll(`[data-diff-side="${side}"][data-line], [data-diff-pane="${side}"] [data-line]`).length
-    if (!lines("left") || !lines("right")) oneSided++
+    const sides = [lines("left"), lines("right")]
+    counts.push(sides)
+    if (sides.includes(0)) oneSided++
     for (const h of d.querySelectorAll("[data-diff-hunk]")) {
       const box = h.getBoundingClientRect()
       const mid = box.left + box.width / 2
+      const split =
+        !!h.querySelector('[data-diff-side="left"][data-line], [data-diff-pane="left"] [data-line]') &&
+        !!h.querySelector('[data-diff-side="right"][data-line], [data-diff-pane="right"] [data-line]')
+      if (!split) {
+        const cells = [...h.children].map((c) => c.getBoundingClientRect())
+        if (
+          !cells.length ||
+          Math.abs(cells[0].left - box.left) > 1 ||
+          Math.abs(cells.at(-1).right - box.right) > 1 ||
+          (h.matches("[data-wrapped]") ? new Set([...h.children].map((c) => c.dataset.diffSide)).size : cells.length) !== 1
+        )
+          out.push(`${where}: 片側だけの差分が全幅でない`)
+      }
       if (h.scrollWidth > h.clientWidth + 1) out.push(`${where}: 差分の見出しごと横にはみ出す`)
       if (!h.matches("[data-wrapped]")) {
         plain++
         const panes = [...h.querySelectorAll("[data-diff-pane]")]
-        if (panes.length !== 2) {
+        if (panes.length !== (split ? 2 : 1)) {
           out.push(`${where}: 折り返さない表示の差分が左右に並ばない`)
           continue
         }
         // 境目(右の枠の、区切りの線を持つ親の左の縁)が真ん中にある
-        const edge = panes[1].parentElement.getBoundingClientRect().left
+        const edge = panes[1]?.parentElement.getBoundingClientRect().left ?? mid
         if (Math.abs(edge - mid) > 1) out.push(`${where}: 左右の境目が真ん中にない(${Math.round(edge - box.left)}px / 幅 ${Math.round(box.width)}px)`)
         for (const pane of panes) if (pane.scrollLeft > 1) out.push(`${where}: 折り返さない表示で、最初から横に送っている(行の頭が隠れる)`)
         // 字のある行の頭が、留めた行番号の右に見えている
@@ -142,7 +159,7 @@ const diffFit = async (root) => {
       wrapped++
       // 境目(右の側の最初の列の左の縁)が真ん中にある
       const firstRight = h.querySelector('[data-diff-side="right"]')
-      if (!firstRight || Math.abs(firstRight.getBoundingClientRect().left - mid) > 1)
+      if (split && (!firstRight || Math.abs(firstRight.getBoundingClientRect().left - mid) > 1))
         out.push(`${where}: 左右の境目が真ん中にない(${Math.round((firstRight?.getBoundingClientRect().left ?? 0) - box.left)}px / 幅 ${Math.round(box.width)}px)`)
       // 字のある行の頭が、その列の中に見えている(列の左の縁より左に出ていない)
       for (const l of h.querySelectorAll("[data-line]")) {
@@ -166,10 +183,10 @@ const diffFit = async (root) => {
       // 左右の同じ段の行は、頭の高さが揃う(段ごとに、左の側と右の側の最初の列の上端が同じ)
       const tops = (side) => [...h.children].filter((c) => c.dataset.diffSide === side && !c.matches("[data-line]")).map((c) => Math.round(c.getBoundingClientRect().top))
       const [lt, rt] = [tops("left"), tops("right")]
-      if (lt.length !== rt.length || lt.some((t, i) => Math.abs(t - rt[i]) > 1)) out.push(`${where}: 折り返した差分で、左右の行の頭の高さが揃わない`)
+      if (split && (lt.length !== rt.length || lt.some((t, i) => Math.abs(t - rt[i]) > 1))) out.push(`${where}: 折り返した差分で、左右の行の頭の高さが揃わない`)
     }
   }
-  return { out, plain, wrapped, oneSided }
+  return { out, plain, wrapped, oneSided, counts }
 }
 /**
  * 差分の「折り返す」を1つだけ押し、画面の差分すべてが want の表示(true: 折り返す)に揃って変わるまで待つ。
@@ -2678,19 +2695,10 @@ const checkFrame = async (name, sandbox, scheme, files: string[]) => {
           await app.locator("main").evaluate((m) => m.scrollTo(0, 0))
           frameSeen.add("outline")
         })
-      // 短い経路・手順のラベル・自分自身への手順・障害の印(手順のラベルは再生する前に見る)。同じ仕組みなので通常の表示のライトだけで確かめ、どの文書にも出てこなければ最後に失敗にする
+      // 手順のラベル・自分自身への手順・障害の印(手順のラベルは再生する前に見る)。同じ仕組みなので通常の表示のライトだけで確かめ、どの文書にも出てこなければ最後に失敗にする
       if (full)
-        await step(`spec ${s} calls steps loop status`, async () => {
+        await step(`spec ${s} steps loop status`, async () => {
           const bad = []
-          // 部品が3つ以下の一本道のたどる部品は、図(と再生バー)ではなく1行の流れで出る
-          for (const chain of await app.locator("main article [data-chain]").all()) {
-            seen.add("chain")
-            const card = chain.locator("xpath=ancestor::*[@data-ref][1]")
-            if (await card.locator(".react-flow, [data-flow-steps]").count()) bad.push(`${await card.getAttribute("data-ref")} は1行の流れなのに図も出ている`)
-          }
-          // 分岐のあるたどる部品は、今のとおり図にする
-          const cards = app.locator('main article [data-ref^="E-"]')
-          for (let k = 0; k < (await cards.count()); k++) if (await cards.nth(k).locator("[data-flow-steps]").count()) seen.add("graph")
           // 描画前の本文にはまだラベルがないため、検査対象は入力で決める。
           if (file === "scripts/fixtures/incident") {
             // 再生していなくても、手順図の線のそばに手順の番号とラベルが出る(接続のラベルではなく、その手順で何をするか)。
@@ -2744,9 +2752,8 @@ const checkFrame = async (name, sandbox, scheme, files: string[]) => {
           if (bad.length) throw new Error(bad.slice(0, 3).join(" / "))
         })
       // 再生する前の手順図: 数字は「N手順」と何の数か分かる書き方。must の注意は図より下にあり、番号は図の線のラベルと同じ丸数字。
-      // 文書に描いた手順図に含まれる API の経路は、図にせず1行の流れとその手順図へのリンクにする
       if (full)
-        await step(`spec ${s} flow count must same-route`, async () => {
+        await step(`spec ${s} flow count must`, async () => {
           const bad = []
           for (const p of await app.locator("main article [data-pos]").all()) {
             const t = (await p.innerText()).trim()
@@ -2785,24 +2792,6 @@ const checkFrame = async (name, sandbox, scheme, files: string[]) => {
           if (flows.extra.length) bad.push(`手順図に流れに出てこない線がある(${flows.extra[0]})`)
           if (flows.framed.length) bad.push(`手順図のラベルに枠がある(${flows.framed[0]})`)
           if (flows.must) seen.add("must")
-          for (const same of await app.locator("main article [data-same-route]").all()) {
-            const card = same.locator("xpath=ancestor::*[@data-ref][1]")
-            const id = await card.getAttribute("data-ref")
-            if (await card.locator("[data-flow-steps]").count()) bad.push(`${id} は手順図と同じ経路なのに図も出ている`)
-            if (!(await card.locator("[data-chain]").count())) bad.push(`${id} は手順図と同じ経路なのに1行の流れがない`)
-            if (!(await same.innerText()).includes("と同じ経路")) bad.push(`${id} に「と同じ経路」がない`)
-            const to = await same.locator("[data-copy]").first().getAttribute("data-copy")
-            if ((await same.getAttribute("data-same-route")) === "api") {
-              // 前の API と同じ経路: リンク先の API のカードが文書でこのカードより前にあり、その経路(1行の流れか図)が出ている
-              const before = await card.evaluate((c, to) => {
-                const t = document.querySelector(`main article [data-ref="${to}"]`)
-                return !!t && !!(t.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING) && !!t.querySelector("[data-chain], [data-flow-steps]")
-              }, to)
-              if (!before) bad.push(`${id} のリンク先の API ${to} が、前に経路つきで出ていない`)
-              else seen.add("sameApi")
-            } else if (!(await app.locator(`main article [data-ref="${to}"] [data-flow-steps]`).count())) bad.push(`${id} のリンク先の手順図 ${to} が文書にない`)
-            else seen.add("same")
-          }
           if (bad.length) throw new Error(bad.slice(0, 3).join(" / "))
         })
       // 手順図の再生: 本文の縮図には再生の操作がなく、「再生」で大きく見る画面を開いて再生を始める。再生すると時間で場面が進み、その手順が光る。スペースで止まる
@@ -3258,7 +3247,12 @@ const checkFrame = async (name, sandbox, scheme, files: string[]) => {
       // 行番号は動かない。「折り返す」を1つ押すと画面の差分すべてが折り返し、そこでも境目が真ん中・行の頭から見え、はみ出さない
       if (file.startsWith("scripts/fixtures/diff") && (await app.locator("main [data-split-diff]").count()))
         await step(`spec ${s} ${v} split diff`, async () => {
+          // 全幅で描かれたことだけでは、片側の消失と元から片側だけの変更を区別できない。
+          const expected = parseDoc(readFileSync(join(root, file + ".md"), "utf8"))
+            .filter((b) => b.type === "diff")
+            .map((b) => diffSides(b.code.diff!).map((lines) => lines.length))
           const fit = await app.locator("main").evaluate(diffFit)
+          if (JSON.stringify(fit.counts) !== JSON.stringify(expected)) throw new Error(`差分の行数が元の変更と違う(${fit.counts} / ${expected})`)
           fitSeen.doc += fit.plain
           fitSeen.oneSided += fit.oneSided
           if (fit.wrapped) throw new Error(`差分が最初から折り返している(${fit.wrapped} 個の見出し)`)
@@ -3294,10 +3288,7 @@ const checkFrame = async (name, sandbox, scheme, files: string[]) => {
               // 横のスクロールは見出し(hunk)ごとに左右で連動する
               for (const h of d.querySelectorAll("[data-diff-hunk]")) {
                 const [l, r] = h.querySelectorAll("[data-diff-pane]")
-                if (!l || !r) {
-                  out.push("折り返さない表示の差分が左右に並ばない")
-                  continue
-                }
+                if (!r) continue
                 const lw = l.getBoundingClientRect().width
                 const rw = r.getBoundingClientRect().width
                 // 左右は同じ幅(境目が真ん中)
@@ -3332,6 +3323,7 @@ const checkFrame = async (name, sandbox, scheme, files: string[]) => {
           // 折り返す表示で確かめ、終わったら戻す(同じページで次に開く文書も、最初の表示で確かめるため)
           if (!(await app.locator("main").evaluate(flipDiffWrap, true))) throw new Error("「折り返す」を1つ押しても、画面の差分すべてが折り返す表示にならない")
           const wrapped = await app.locator("main").evaluate(diffFit)
+          if (JSON.stringify(wrapped.counts) !== JSON.stringify(expected)) throw new Error("折り返すと差分の行が欠ける")
           const back = await app.locator("main").evaluate(flipDiffWrap, false)
           fitSeen.wrapped += wrapped.wrapped
           if (wrapped.plain) throw new Error(`「折り返す」を押しても、折り返さない見出しが残る(${wrapped.plain} 個)`)
@@ -4955,7 +4947,7 @@ const checkErLayout = async (page) => {
 // E-3 も1行の経路なので、配置が必要なのは全体図と手順図。両方の箱が表示されてから印刷・計測する。
 async function openGateway(page: import("playwright-core").Page) {
   await page.goto(fixtureUrl("gateway.html"))
-  await page.locator('main [data-ref="E-3"] [data-chain]').first().waitFor()
+  await page.locator('main [data-ref="E-3"]').first().waitFor()
   await page.waitForFunction(
     () =>
       document.querySelectorAll("main .react-flow:not(.invisible) .react-flow__node-comp").length > 0 && document.querySelectorAll("main .react-flow:not(.invisible)").length === 2,
@@ -5290,17 +5282,13 @@ const checkRunbook = async () => {
   await fctx.close()
 }
 
-// API ゲートウェイの文書(scripts/fixtures/gateway): 4つの部品の一直線の API は1行の流れ、前の API と同じ経路の API は図を省いてリンク、
-// 分岐のある API・手順図・構成図では、呼び出し元(加盟店)が先(縦に流す配置では上、横に流す配置では左)に来る(戻る向きの Webhook に引っぱられない)
+// API ゲートウェイの手順図・構成図では、呼び出し元(加盟店)が先(縦に流す配置では上、横に流す配置では左)に来る(戻る向きの Webhook に引っぱられない)
 const checkGateway = async (width) => {
   const ctx = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce" })
   const page = await ctx.newPage()
   const fail = (m) => failures.push(`[gateway 幅 ${width}] ${m}`)
   await openGateway(page)
   const r = await page.evaluate(() => {
-    const card = (id) => document.querySelector(`main article [data-ref="${id}"]`)
-    const e1 = card("E-1")
-    const e2 = card("E-2")
     const first = [...document.querySelectorAll("main .react-flow")].map((f) => {
       const where = f.closest("[data-ref]")?.getAttribute("data-ref") ?? "構成図"
       const dir = f.closest("[data-layout]")?.getAttribute("data-layout")
@@ -5310,29 +5298,9 @@ const checkGateway = async (width) => {
       return { where, dir, ok: !!m && !!g && (dir === "RIGHT" ? m.left < g.left : dir === "COLS" ? m.right <= g.left || m.top < g.top : m.top < g.top) }
     })
     return {
-      e1Chips: e1?.querySelectorAll("[data-chain] .rounded-md").length ?? 0,
-      e1Chain: !!e1?.querySelector("[data-chain]"),
-      e1Graph: !!e1?.querySelector(".react-flow, [data-flow-steps]"),
-      e2Same: e2?.querySelector('[data-same-route="api"]')?.textContent ?? "",
-      e2SameTo: e2?.querySelector('[data-same-route="api"] [data-copy]')?.getAttribute("data-copy"),
-      e2Graph: !!e2?.querySelector(".react-flow, [data-flow-steps]"),
-      // 同じ並びの E-3(処理のあとに呼び出し元へ Webhook で知らせる)も、E-1・E-2 とそろえて1行の流れで出る
-      e3Chain: !!card("E-3")?.querySelector("[data-chain]") && !card("E-3")?.querySelector(".react-flow, [data-flow-steps]"),
-      // 折り返した1行の流れの行は、矢印からは始まらない(手順のラベルか部品のチップから始まる)
-      arrowFirst: [...document.querySelectorAll("main article [data-chain]")].flatMap((c) => {
-        const items = [...c.querySelectorAll(":scope > * > *, :scope > *")].filter((x) => x.getClientRects().length && getComputedStyle(x).display !== "contents")
-        const left = Math.min(...items.map((x) => x.getBoundingClientRect().left))
-        return [...c.querySelectorAll('svg[aria-label="へ"]')].filter((a) => a.getBoundingClientRect().left - left < 4).map(() => c.closest("[data-ref]")?.getAttribute("data-ref"))
-      }),
       first,
     }
   })
-  if (!r.e1Chain || r.e1Graph) fail(`4つの部品の一直線の API(E-1)が1行の流れで出ない(1行 ${r.e1Chain}・図 ${r.e1Graph})`)
-  if (r.e1Chips !== 4) fail(`E-1 の1行の流れに部品が4つ並ばない(${r.e1Chips})`)
-  if (!r.e2Same.includes("と同じ経路") || r.e2SameTo !== "E-1" || r.e2Graph)
-    fail(`前の API と同じ経路の E-2 が、図を省いて E-1 を指さない(${r.e2Same} → ${r.e2SameTo}・図 ${r.e2Graph})`)
-  if (!r.e3Chain) fail("同じ並びの E-1・E-2 が1行の流れなのに、E-3 だけ図で出る")
-  if (r.arrowFirst.length) fail(`1行の流れが「→」から始まる行に折れる(${r.arrowFirst.join(" ")})`)
   const wheres = r.first
     .map((x) => x.where)
     .sort()
@@ -5745,7 +5713,7 @@ const checkFlowAlign = async (page, file, width) => {
   if (!many) fail("続きの手順図に区切った流れが見つからない")
 }
 
-// 注文のサーガ(scripts/fixtures/saga): イベントのカード・同じ経路・本文の検索・図の影響の札・改名した列・表の識別子・目次・見出しの余白・チップ・差分の行番号
+// 注文のサーガ(scripts/fixtures/saga): イベントのカード・本文の検索・図の影響の札・改名した列・表の識別子・目次・見出しの余白・チップ・差分の行番号
 const checkSaga = async () => {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" })
   const page = await ctx.newPage()
@@ -5782,12 +5750,8 @@ const checkSaga = async () => {
             !!(pub.compareDocumentPosition(sub) & Node.DOCUMENT_POSITION_FOLLOWING),
           returns: !!c && [...c.querySelectorAll("div")].some((d) => d.textContent.startsWith("返す")),
           payload: c?.querySelectorAll("tbody tr").length ?? 0,
-          same: !!c?.querySelector("[data-same-route]"),
         }
       })
-    const same = Object.fromEntries(
-      spec.endpoints.filter((e) => e.method !== "event").map((e) => [e.id, card(e.id)?.querySelector("[data-same-route] [data-copy]")?.getAttribute("data-copy") ?? null]),
-    )
     // 本文の [[ ]] なしの ID(囲みの中の Q-1)も、データの文と同じくチップになる
     const alertChips = [...document.querySelectorAll("main article [data-alert] [data-inline-ref]")].map((e) => e.textContent)
     // 文の中のチップは行より高くならない(公式アイコンの入ったチップが行をずらさない)
@@ -5809,18 +5773,14 @@ const checkSaga = async () => {
     const atLine = [...document.querySelectorAll("main article [data-ref='R-1'] figure")].map(
       (f) => `${f.querySelectorAll("[data-at-line]").length}:${!!f.querySelector("[data-line-outside]")}`,
     )
-    return { events, same, alertChips, tall, broken, tops, renamed: renamed ?? "", atLine }
+    return { events, alertChips, tall, broken, tops, renamed: renamed ?? "", atLine }
   }, spec)
   if (!r.events.length) fail("イベントのカードがない")
   for (const e of r.events) {
     if (!e.order) fail(`${e.id} のカードが「発行 → トピック → 受ける」の順で読めない`)
     if (e.returns) fail(`${e.id} はイベントなのに「返す」がある`)
     if (!e.payload) fail(`${e.id} のペイロードの表がない`)
-    if (e.same) fail(`${e.id} はイベントなのに「同じ経路」が出る`)
   }
-  // 同じ経路は、手順図がその API を指しているときだけ(E-1 は F-1 の手順のラベルに POST /orders がある。E-9 は部品の並びが同じでも F-1 に出てこない)
-  if (r.same["E-1"] !== "F-1") fail(`手順のラベルに API のパスがあるのに「F-1 と同じ経路」が出ない(${r.same["E-1"]})`)
-  if (r.same["E-9"]?.startsWith("F-")) fail(`手順図に出てこない API に「${r.same["E-9"]} と同じ経路」が出る`)
   if (!r.alertChips.includes("Q-1")) fail(`囲みの中の (Q-1) がチップにならない(${r.alertChips.join(", ")})`)
   if (r.tall.length) fail(`文の中のチップが行より高い(${r.tall.join(", ")})`)
   if (r.broken.length) fail(`表の識別子が途中で折れるか、セルからはみ出す(${r.broken.join(", ")})`)
@@ -9211,15 +9171,11 @@ const allJobs: SmokeJob[] = [
 }
 
 function checkCoverage() {
-  if (!fitSeen.oneSided) failures.push("[diff] 追加だけ・削除だけの差分が見つからない(左右に並ぶことを確かめられていない)")
+  if (!fitSeen.oneSided) failures.push("[diff] 追加だけ・削除だけの差分が見つからない(全幅での表示を確かめられていない)")
   if (!diffSeen.more) failures.push("[diff] 折り返さない表示で横にはみ出している差分の枠が見つからない(端で切れた行に何も重ならないことを確かめられていない)")
   if (!fitSeen.doc) failures.push("[diff] 最初の表示の差分の見出しが見つからない(境目と行の頭を確かめられていない)")
   if (!fitSeen.wrapped) failures.push("[diff] 折り返す表示の差分の見出しが見つからない(はみ出さないこと・左右の行の高さ・続きの字下げを確かめられていない)")
   for (const [k, what] of Object.entries({
-    chain: "短い経路の API の1行の流れ",
-    graph: "分岐のある API の手順図",
-    same: "手順図と同じ経路の API の1行の流れとリンク",
-    sameApi: "前の API と同じ経路の API のリンク",
     drawnAgain: "前に描いたカードへのチップ",
     count: "再生前の手順図の「N手順」",
     must: "手順図の線のラベルの must の印",

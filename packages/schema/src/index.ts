@@ -553,10 +553,10 @@ export const Endpoint = z.object({
   auth: Text.default(""),
   /** 特定の CDN やクラウドに寄せないよう自由記述にする。空なら未記入 */
   cache: doc(Text.default(""), "どこで・どれだけ・何で破棄するか。しないなら「しない」"),
-  /** 処理がたどるコンポーネントの順。API のカードに出す */
+  /** 処理がたどるコンポーネントの順。API のコピーに含める */
   calls: doc(
     z.array(Connection.extend({ from: doc(CompId.optional(), "省くとこの API のコンポーネント") })).default([]),
-    "この API の処理がたどるコンポーネントのつながり。呼び出し元からその先のストアまで。新規・変更の API には書く(API のカードに、呼び出し元からストアまでの流れを手順図か1行で出すのに使う。書かないと check が注意する)",
+    "API をコピーしたときに含める経路(任意)。読み手に必要な流れは、API 一覧の前で文か手順図にする",
   ),
   change: Change.optional(),
   // 版を上げた API(POST /v1/charges → POST /v2/payments など)を、削除と新規の2枚に分けずに1枚で読めるように
@@ -2807,7 +2807,7 @@ function docMentions(spec: Spec, blocks = specBlocks(spec), chips = true, review
 
 /**
  * 文書のどこかの図に描かれるコンポーネント・ゾーン。データの構成図は強調の有無にかかわらず全体を描くので、1つあれば全部。
- * 構成図がなくても、置いた手順図(その場で書いた手順図も)の参加者と、置いた API の処理がたどるコンポーネントは、その手順図に描かれる
+ * 手順図の参加者は移動先になる。API の calls はコピーにだけ使うため、移動先に数えない。
  */
 function drawnComponents(spec: Spec, blocks: DocBlock[], placed: Set<string>): Set<string> {
   const comps = new Set([...spec.components.map((c) => c.id), ...spec.zones.map((z) => z.id)])
@@ -2818,7 +2818,6 @@ function drawnComponents(spec: Spec, blocks: DocBlock[], placed: Set<string>): S
   return new Set([
     ...inline.flatMap((r) => ("spec" in r && r.kind === "flow" ? r.spec.flows.flatMap((f) => f.participants) : [])),
     ...spec.flows.filter((f) => placed.has(f.id)).flatMap((f) => f.participants),
-    ...spec.endpoints.filter((e) => placed.has(e.id)).flatMap((e) => [...endpointLinks(e).components]),
   ])
 }
 
@@ -3377,12 +3376,6 @@ export function validate(raw: unknown): Validation {
       if (k.from) need(comps.has(k.from), `endpoints.${i}.calls.${j}.from`, noComp(k.from, "calls の from"))
       need(comps.has(k.to), `endpoints.${i}.calls.${j}.to`, noComp(k.to, "calls の to"))
     })
-    // 新規・変更した API は、どのコンポーネントをたどるかがわからないと設計を判断できない
-    if ((e.change === "new" || e.change === "modified") && !e.calls.length && e.method !== "event")
-      warnings.push({
-        path: `endpoints.${i}.calls`,
-        message: `${e.id} は${CHANGE_LABEL[e.change]}ですが、たどるコンポーネント(calls)がありません。書くと、API のカードに呼び出し元からストアまでの流れが出ます(どのコンポーネントに効く変更かが読めるように)`,
-      })
   })
   spec.data.tables.forEach((t, i) => {
     need(comps.has(t.store), `data.tables.${i}.store`, noStore(t.store))
