@@ -43,13 +43,18 @@ bun evals/compare.ts "$RUN/before" "$RUN/after"
 
 ```sh
 RUN=$(mktemp -d)
-bun evals/trial.ts "$RUN/before" /path/to/previous/devview sonnet --live
-bun evals/trial.ts "$RUN/after" .claude/skills/devview sonnet --live
-bun evals/compare.ts "$RUN/before" "$RUN/after" --live
-bun evals/collect.ts "$RUN/after" --strict
+for i in 1 2 3; do
+  bun evals/trial.ts "$RUN/before-$i" /path/to/previous/devview sonnet --live || exit 1
+  bun evals/trial.ts "$RUN/after-$i" .claude/skills/devview sonnet --live || exit 1
+done
+for i in 1 2 3; do
+  bun evals/compare.ts "$RUN/before-$i" "$RUN/after-$i" --live || exit 1
+done
 ```
 
-合格には変更後の4件すべてでエラー・警告・必須部品の不足・不適切な部品がゼロであることが必要です。React と Vue の操作が必要な依頼に加え、実行しないコード例と通常の試算を対照にしています。採点スクリプトは生成コードを実行しません。操作の正しさは各 rubric と別に照合し、信頼できると確認した作例だけをオフラインで操作して確かめます。動作未確認を合格に数えません。
+各ケースは一つの問いで完結するため、採点基準の「部品上限」を1に設定します。正しい部品を選んでも同じ部品を繰り返したり、表や注記を追加したりすると不合格です。地の文の意味の重複は別途読みます。
+
+静的評価の合格には変更後の3回計12件すべてでエラー・警告・必須部品の不足・不適切な部品がゼロであることが必要です。React と Vue の操作が必要な依頼に加え、実行しないコード例と通常の試算を対照にしています。採点スクリプトは生成コードを実行しません。操作の正しさは各 rubric と別に照合し、信頼できると確認した作例だけをオフラインで操作して確かめます。動作未確認を合格に数えません。
 
 ## 初稿からの自動修正を測る
 

@@ -21,6 +21,8 @@ test("採点で初稿の欠落や壊れたデータを見落とさず、他の�
     writeFileSync(join(broken, "sample.json"), "{")
     // 読むための依頼に実行可能なコードを混ぜても、ふつうのコード例として通さない。
     writeFileSync(join(draft("extra-03"), "example.md"), "# 例\n```tsx\nconst n = 1\n```\n```react-live\nexport default () => <b>例</b>\n```")
+    const repeated = draft("extra-04")
+    for (const name of ["one", "two"]) writeFileSync(join(repeated, name + ".md"), "# 月額\n```calc\n人数 = 10人 | 資料\n月額 = 人数 × 800 | 円\n```")
     const flow = draft("flow")
     for (const file of ["inline-flow.md", "inline-flow.json"]) copyFileSync(join(import.meta.dir, "fixtures", file), join(flow, file))
     const result = Bun.spawnSync([process.execPath, join(import.meta.dir, "../evals/collect.ts"), root, "--strict", "--json"])
@@ -30,13 +32,16 @@ test("採点で初稿の欠落や壊れたデータを見落とさず、他の�
       ["broken", false],
       ["empty", false],
       ["extra-03", true],
+      ["extra-04", true],
+      ["extra-04", true],
       ["flow", true],
       ["mixed", true],
     ])
-    expect(rows[2].misused).toEqual(["React操作デモ"])
+    expect(rows[2].misused).toEqual(["React操作デモ", "部品上限超過"])
     expect(rows[2].missing).toEqual([])
-    expect(rows[4].parts).toEqual({ API: 1, イベント: 1 })
-    expect(rows[3].parts).toEqual({ 手順図: 1 })
+    expect(rows[3].misused).toEqual(["文書の重複"])
+    expect(rows[6].parts).toEqual({ API: 1, イベント: 1 })
+    expect(rows[5].parts).toEqual({ 手順図: 1 })
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

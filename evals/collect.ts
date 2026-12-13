@@ -189,7 +189,7 @@ function rubricOf(caseName) {
       .split(/[,、]/)
       .map((s) => s.trim())
       .filter((s) => s && s !== "なし")
-  return { must: line("必須"), recommend: line("推奨"), bad: line("不適切") }
+  return { must: line("必須"), recommend: line("推奨"), bad: line("不適切"), limit: Number(line("部品上限")[0]) }
 }
 
 /** 作業の置き場所から、ケースの名前と文書のパスを集める */
@@ -213,7 +213,8 @@ function docsIn(dir) {
   return out
 }
 
-const rows = docsIn(resolve(root)).map(({ caseName, md }) => {
+const docs = docsIn(resolve(root))
+const rows = docs.map(({ caseName, md }) => {
   const { parts, prose, bodyProse, firstProse, pages, check } = md
     ? partsOf(md)
     : {
@@ -228,6 +229,10 @@ const rows = docsIn(resolve(root)).map(({ caseName, md }) => {
   const used = [...parts.keys()]
   const missing = r ? r.must.filter((m) => !m.split("|").some((alt) => parts.has(alt.trim()))) : []
   const misused = [...new Set([...(r ? r.bad.filter((b) => parts.has(b)) : []), ...used.filter((u) => REMOVED.includes(u))])]
+  if (r?.limit) {
+    if (docs.filter((d) => d.caseName === caseName).length > 1) misused.push("文書の重複")
+    if ([...parts.values()].reduce((n, count) => n + count, 0) > r.limit) misused.push("部品上限超過")
+  }
   return { case: caseName, doc: md ? basename(md) : null, parts: Object.fromEntries(parts), missing, misused, check, prose, bodyProse, firstProse, pages, rubric: Boolean(r) }
 })
 
