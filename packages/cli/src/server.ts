@@ -101,11 +101,17 @@ export function createDocumentServer(dir: string, pick: string | undefined, incl
   }
 
   server.once("listening", () => {
-    const stop = watchDocuments(dir, pick, library.files, (file) => {
-      revision = crypto.randomUUID()
-      const { ok, id } = library.refresh(file)
-      send(ok ? "spec-updated" : "spec-invalid", { id, file: basename(file) })
-    })
+    const stop = watchDocuments(
+      dir,
+      pick,
+      library.files,
+      (file) => {
+        revision = crypto.randomUUID()
+        const { ok, id } = library.refresh(file)
+        send(ok ? "spec-updated" : "spec-invalid", { id, file: basename(file) })
+      },
+      () => clients.size > 0,
+    )
     server.once("close", stop)
   })
   return { server, listening, initialId: () => (pick ? library.scan().specs[0]?.id : undefined) }

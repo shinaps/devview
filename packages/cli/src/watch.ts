@@ -1,73 +1,111 @@
-import { watch, existsSync, type FSWatcher } from "node:fs"
-import { dirname, extname, resolve } from "node:path"
-import { IMAGE_TYPES } from "@shinaps/devview-schema"
-import { assetsOf, documentFile, ICON_TYPES, isSpecFile } from "./documents.js"
+import { readdirSync, realpathSync, statSync, watch } from "node:fs"
+import { join, sep } from "node:path"
+import { assetsOf, documentFile, isSpecFile } from "./documents.js"
 
-export function watchDocuments(dir: string, pick: string | undefined, files: () => string[], reload: (file: string) => void) {
-  // 保存は続けて何度も来る(エディタの書き込みが複数回のイベントになる)ので、ファイルごとに少し待ってまとめる。
-  // 待ちをファイルごとに分けるのは、続けて別のファイルを保存したとき、先のファイルの通知を消さないため
-  const timers = new Map<string, NodeJS.Timeout>()
-  const later = (key: string, fn: () => void) => {
-    clearTimeout(timers.get(key))
-    timers.set(
-      key,
-      setTimeout(() => {
-        timers.delete(key)
-        fn()
-      }, 80),
-    )
+// 同じ長さの上書きと、一時ファイルを置き換える保存の両方を拾う。
+function stamp(path: string) {
+  try {
+    const stat = statSync(path, { throwIfNoEntry: false })
+    return stat && `${stat.ino}:${stat.mtimeMs}:${stat.ctimeMs}:${stat.size}`
+  } catch {
+    return undefined
   }
-  /** 保存・削除されたファイル(絶対パス)に合わせて、読み直す文書を知らせる */
-  const changedFile = (changed: string) => {
-    const ext = extname(changed).toLowerCase()
-    // 画像・アイコンを保存・削除したときは、それを貼った・使った文書を読み直す
-    if (IMAGE_TYPES[ext] || ICON_TYPES[ext])
-      return later(changed, () => {
-        for (const f of files()) if (assetsOf(f).has(changed)) reload(f)
-      })
-    // 文書はフォルダの直下だけ
-    if (dirname(changed) !== dir) return
-    // 文書(.md)を保存したときは、同じ名前の .json があればそのデータと一緒に読み直す。ページ(<id>.<page>.md)はその文書を読み直す
+}
 
-    if (!isSpecFile(changed)) return
-    const file = documentFile(changed)
-    if (pick && documentFile(pick) !== file && changed !== pick && changed !== pick.replace(/\.md$/, ".json")) return
-    later(file, () => {
-      reload(file)
-      if (pick) watchPicked()
-    })
+export function watchDocuments(dir: string, pick: string | undefined, files: () => string[], reload: (file: string) => void, active = () => true) {
+  const root = realpathSync(dir) + sep
+  const sources = new Map<string, string | undefined>()
+  const assets = new Map<string, Map<string, string | undefined>>()
+  let directory: string | undefined
+
+  // 本文を保存したときだけ参照先を読み直す。まだ存在しない画像も残し、後でフォルダごと追加されても反映する。
+  const references = (file: string) => {
+    const paths = new Map<string, string | undefined>()
+    for (const path of assetsOf(file)) {
+      if (!path.startsWith(dir + sep)) continue
+      paths.set(path, imageStamp(path))
+    }
+    return paths
   }
-  /**
-   * ファイルを渡したときに見張るフォルダ(その文書のフォルダと、使う画像・icon のフォルダ。下のフォルダは見ない)。
-   * ファイルそのものではなくフォルダを見張るのは、エディタが別名に書いて置き換える保存でも見失わないため。
-   * フォルダの中のほかのファイルは changedFile で外す(文書のフォルダがリポジトリの根でも、node_modules まで見張らない)
-   */
-  const watchers = new Map<string, FSWatcher>()
-  const watchPicked = () => {
-    const want = new Set([dir, ...files().flatMap((f) => [...assetsOf(f)].map((a) => dirname(a)))])
-    for (const [d, w] of watchers)
-      if (!want.has(d)) {
-        w.close()
-        watchers.delete(d)
-      }
-    for (const d of want) {
-      if (watchers.has(d) || !existsSync(d)) continue
-      const w = watch(d, (_e, name) => name && changedFile(resolve(d, name)))
-      // 見張るフォルダが消えても serve は止めない(次に文書を保存したときに合わせ直す)
-      w.on("error", () => watchers.delete(d))
-      watchers.set(d, w)
+  function imageStamp(path: string) {
+    try {
+      return realpathSync(path).startsWith(root) ? stamp(path) : undefined
+    } catch {
+      return undefined
     }
   }
-  if (pick) watchPicked()
-  // フォルダを渡したときは、画像・アイコンを文書の下のフォルダにも置けるので、下のフォルダの保存も聞く
-  else
-    watchers.set(
-      dir,
-      watch(dir, { recursive: true }, (_e, name) => name && changedFile(resolve(dir, name))),
-    )
 
+  const changed = new Set<string>()
+  function scan(initial = false) {
+    const current = stamp(dir)
+    if (current !== directory) {
+      const owner = pick && documentFile(pick)
+      const names = new Set(
+        (current ? readdirSync(dir) : [])
+          .filter(isSpecFile)
+          .map((name) => join(dir, name))
+          .filter((path) => !owner || documentFile(path) === owner),
+      )
+      directory = current
+      for (const path of sources.keys())
+        if (!names.has(path)) {
+          sources.delete(path)
+          changed.add(documentFile(path))
+        }
+      for (const path of names) if (!sources.has(path)) sources.set(path, undefined)
+    }
+    for (const [path, before] of sources) {
+      const now = stamp(path)
+      if (now === before) continue
+      sources.set(path, now)
+      changed.add(documentFile(path))
+    }
+    if (initial || changed.size) {
+      const docs = new Set(files())
+      for (const file of assets.keys()) if (!docs.has(file)) assets.delete(file)
+      for (const file of docs) if (changed.has(file) || !assets.has(file)) assets.set(file, references(file))
+    }
+    if (initial) return changed.clear()
+    for (const [file, paths] of assets)
+      for (const [path, before] of paths) {
+        const now = imageStamp(path)
+        if (now !== before) {
+          paths.set(path, now)
+          changed.add(file)
+        }
+      }
+    for (const file of changed) {
+      reload(file)
+      changed.delete(file)
+    }
+  }
+
+  // 一時的にフォルダが読めなくても、未通知の文書は次の走査に引き継ぐ。
+  function refresh(initial = false) {
+    try {
+      scan(initial)
+    } catch (error) {
+      if (!(error instanceof Error && "code" in error)) throw error
+    }
+  }
+  refresh(true)
+  // 通知は低遅延のきっかけにだけ使う。高負荷時の通知漏れとサブフォルダの画像は、
+  // プレビューを開いている間だけ補う。リポジトリ全体を再帰的に監視しない。
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const watcher = watch(dir, (_, name) => {
+    if ((name && !isSpecFile(name)) || timer) return
+    timer = setTimeout(() => {
+      timer = undefined
+      refresh()
+    }, 80)
+  })
+  watcher.on("error", () => watcher.close())
+  const interval = setInterval(() => {
+    if (active() && !timer) refresh()
+  }, 750)
   return () => {
-    for (const w of watchers.values()) w.close()
-    for (const t of timers.values()) clearTimeout(t)
+    watcher.close()
+    clearTimeout(timer)
+    clearInterval(interval)
   }
 }

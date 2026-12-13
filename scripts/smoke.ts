@@ -784,11 +784,10 @@ const prepareFiles = () => [
   // 見張るのもその文書と、使う icon だけ(隣の文書・下のフォルダの文書の保存は知らせない)
   schedule(async () => {
     const live = join(dir, "serve-file")
-    mkdirSync(join(live, "icons"), { recursive: true })
+    mkdirSync(live, { recursive: true })
     mkdirSync(join(live, "sub"))
     writeFileSync(join(live, "a.md"), "# A\n\n本文\n")
     writeFileSync(join(live, "b.md"), "# B\n\n本文\n")
-    writeFileSync(join(live, "icons/i.svg"), '<svg xmlns="http://www.w3.org/2000/svg"><rect width="4" height="4"/></svg>')
     writeFileSync(join(live, "b.json"), JSON.stringify({ feature: { id: "b", title: "B" }, components: [{ id: "x", name: "X", kind: "worker", icon: "icons/i.svg" }] }))
     const proc = spawn("bun", [join(root, "packages/cli/bin/devview.js"), "serve", join(live, "b.md"), "--port", "0"], { stdio: ["ignore", "pipe", "pipe"] })
     process.on("exit", () => proc.kill())
@@ -820,8 +819,10 @@ const prepareFiles = () => [
       writeFileSync(join(live, "b.md"), "# B2\n")
       if (!(await until(async () => seen("b.json") >= 1))) failures.push("[serve-file] 渡した文書を保存しても知らせない")
       const before = seen("b.json")
+      // 文書を書いた後で、まだなかったフォルダごと画像を追加する。
+      mkdirSync(join(live, "icons"))
       writeFileSync(join(live, "icons/i.svg"), '<svg xmlns="http://www.w3.org/2000/svg"><rect width="8" height="8"/></svg>')
-      if (!(await until(async () => seen("b.json") > before))) failures.push("[serve-file] 文書が使う icon の画像を保存し直しても知らせない")
+      if (!(await until(async () => seen("b.json") > before))) failures.push("[serve-file] 文書が使う icon の画像を後から追加しても知らせない")
       if (seen("a.md") || seen("c.md")) failures.push(`[serve-file] 渡していない文書の保存も知らせる(${events.replace(/\n+/g, " ")})`)
       es.destroy()
     } finally {
