@@ -22,6 +22,7 @@ import { CellImage, DocImage } from "./DocImage"
 import { MATH_CLASS } from "../doc/figures/MathBlock"
 import { useSpecData, useUI } from "../lib/store"
 import { focusHeading, jumpToHeading } from "../lib/doc"
+import { partURL } from "../guide/links"
 import { pageUrl } from "../lib/nav"
 import { linkIcon } from "../lib/linkIcons"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
@@ -427,19 +428,27 @@ const LINK = "text-ink underline decoration-faint underline-offset-2 hover:decor
  * 押したときにこちらで送る(同じリンクを2度押すと hashchange が起きず、ブラウザ任せでは2度目に飛ばない。見出しの文字のままの # はブラウザでは見つからない)
  */
 function DocLink({ href, children, cell }: { href: string; children: ReactNode; cell?: boolean }) {
-  const { go } = useUI()
-  const { model } = useSpecData()
+  const { go, reader } = useUI()
+  const data = useSpecData()
+  const { model } = data
   let target = href.slice(1)
   try {
     target = decodeURIComponent(target)
   } catch {
     /* 手で書いた不正なエンコードはそのまま使う */
   }
+  // 別タブやリンクのコピーでも、見本の外にある参照先へ直接着けるようにする。
+  const section = reader && data.guide?.items.find((item) => item.name === target)
+  const url = section ? partURL(section.key) : reader ? pageUrl(model.placements.get(target) ?? "", target, data) : href
   // 行き先は吹き出し(LinkPeek)と同じ samePageTarget で決める(吹き出しに出た所と押して着く所を食い違わせない)。
   // ほかのページに置いた要素も、そのページへ移ってから着く(go が置いたページを引く)。行き先がなければブラウザに任せる
   const follow = (e?: MouseEvent) => {
+    if (reader && e && (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0)) return
     const t = samePageTarget(model, target)
-    if (!t) return
+    if (!t) {
+      if (reader && !e) location.assign(url)
+      return
+    }
     e?.preventDefault()
     if ("element" in t) go(t.element)
     else {
@@ -453,7 +462,7 @@ function DocLink({ href, children, cell }: { href: string; children: ReactNode; 
     <PeekTrigger
       payload={{ kind: "link", page: model.page, hash: target, open: () => follow() }}
       click={follow}
-      render={<a href={href} className={cn(LINK, PEEK_OPEN, cell && CELL_LINK)} />}
+      render={<a href={url} data-guide={section ? true : undefined} className={cn(LINK, PEEK_OPEN, cell && CELL_LINK)} />}
     >
       {children}
     </PeekTrigger>

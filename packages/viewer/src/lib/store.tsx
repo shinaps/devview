@@ -24,6 +24,8 @@ interface DataStore extends Loaded {
  * 画面の状態。詳しい中身はすべて文書に最初から出ているので、選択や開閉の状態は持たない。持つのは「ここへ移る」だけ
  */
 interface UIStore {
+  /** 部品ガイドから文書全体を開く URL。文書内では未指定。 */
+  reader?: string
   /** 文書の中のその要素を画面の上端の近くまで送り、光らせてどこへ来たかを示す(land) */
   go: (id: string) => void
   /** go で移動した要素(構成図がそこへ寄せる)。n は同じ要素への再移動を区別する */
@@ -322,7 +324,7 @@ function UIProvider({ reader, children }: { reader?: string; children: ReactNode
   }, [reader])
 
   const back = memory.length ? (model.pages.find((p) => p.id === memory.at(-1)!.page)?.title ?? null) : null
-  const value = useMemo<UIStore>(() => ({ go, focus, openPage, back, goBack }), [go, focus, openPage, back, goBack])
+  const value = useMemo<UIStore>(() => ({ reader, go, focus, openPage, back, goBack }), [reader, go, focus, openPage, back, goBack])
   return <UICtx.Provider value={value}>{children}</UICtx.Provider>
 }
 

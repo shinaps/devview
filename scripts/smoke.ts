@@ -9033,6 +9033,11 @@ async function checkGuide() {
     if (!(await until(() => main.evaluate((el) => el.scrollTop === 80)))) failures.push("[部品ガイド] 元の見本の位置を復元できない")
     await page.goForward()
     if (!(await until(() => main.evaluate((el) => el.scrollTop === 0)))) failures.push("[部品ガイド] 同じ見本の履歴で位置を混同している")
+    // 新しいタブやコピーではクリック処理を経由しない。見本の外へのリンクは href 自体で行き先を示す。
+    await page.goto(new URL("?part=inline", page.url()).href)
+    await main.getByRole("link", { name: "注記の書き方" }).waitFor()
+    const targets = await main.locator("a").evaluateAll((links) => links.map((link) => link.search + link.hash))
+    if (!targets.includes("?part=callout") || !targets.includes("?doc=catalog#E-1")) failures.push("[部品ガイド] 文中リンクを別タブで開くと参照先に着かない")
     await page.goto(new URL("?part=flow#F-8", page.url()).href)
     await page.locator('main [data-ref="F-8"]').first().waitFor()
     // 開閉後の最終位置だけでは、前の幅で中央を計算して一瞬逆に動く不具合を見逃す。

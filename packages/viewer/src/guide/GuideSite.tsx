@@ -170,19 +170,8 @@ export function GuideSite({ guide, initial }: { guide: Guide; initial: Loaded })
         onClick={(e) => {
           const a = (e.target as HTMLElement).closest<HTMLAnchorElement>("a")
           if (!a || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.button) return
-          let next = new URL(a.href)
-          if (!a.hasAttribute("data-guide")) {
-            if (!a.getAttribute("href")?.startsWith("#")) return
-            const hash = decodeURIComponent(a.hash.slice(1))
-            const section = guide.items.find((x) => x.name === hash)
-            if (!section) {
-              e.preventDefault()
-              location.assign(reader + a.hash)
-              return
-            }
-            // 部品間の参照でも単一 HTML 全体を再ロードしない。
-            next = new URL(partURL(section.key), location.href)
-          }
+          if (!a.hasAttribute("data-guide")) return
+          const next = new URL(a.href)
           e.preventDefault()
           if (next.href !== location.href || query.trim()) {
             try {
