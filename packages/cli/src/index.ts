@@ -1,6 +1,6 @@
-import { VERSION, bunx, cli, colors as c } from "./runtime.js"
+import { VERSION, bunx, colors as c } from "./runtime.js"
 import { skillCommand } from "./skills.js"
-import { recipeHelp } from "./recipes/menu.js"
+import { commandHelp, help } from "./help.js"
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { dirname, join, resolve } from "node:path"
 import { guideHtml } from "./html.js"
@@ -20,51 +20,11 @@ const flag = (name: string, example: string) => {
   args.splice(i, 2)
   return v
 }
-const help = `${cli} <command>
-
-${
-  bunx
-    ? `  setup                    従来の方法でスキルを登録する（移行用）
-  skill <名前>             スキルの手順のパスを出す
-`
-    : ""
-}  recipe [名前] [-o 出力先] 開発時間・コードの構成・変更の集中を可視化（名前を省くと一覧）
-  catalog [-o out.html]    部品ガイドを1つの HTML に書き出す(既定: devview-catalog.html)
-  check [dir|file...]      文書とデータを検証する(既定: .devview)
-  serve [dir|file] [--port n] [--no-link-icons]
-                           ビューアをローカルで開く(既定: .devview, 4173。文書のファイルならその文書だけを開く)
-  publish <file...> [-o out] [--no-link-icons]
-                           文書とデータを埋め込んだ単一 HTML を書き出す(複数なら切り替えられる)
-  image <file> <ID|題|見出し> [-o out.webp] [--dark] [--orient auto|down|right]
-                           文書の図を WebP に書き出す(PR に貼る用。等倍の2倍、背景・見出し付き。-o に .png を書くと PNG)。
-                           要素の ID か、図の題か、図の前の見出しの文字で図を選ぶ(続きのページの図も探す)。手元の Chrome を使う。
-                           拡大・移動できる図は中身の縦横の比が 0.75 以上で 16:10 に最も大きく収まる組み方で組む(--orient down で縦、right で横に決める)
-  image <file> --all [-o dir] [--dark] [--orient auto|down|right]
-                           文書の全部の図を1つのフォルダに書き出す(既定: 一時フォルダの devview-images/<id>)
-  image <file> --page [<page>] [-o out.webp] [--dark]
-                           ページ全体(題から最後まで)を縦長の WebP に書き出す(名前は <id>.webp、続きのページは <id>.<page>.webp)。
-                           <page> で続きのページ(<id>.<page>.md)を選ぶ(なければ渡したファイルのページ)。
-                           長くて1枚に入らない文書は見出しの前で区切り、<名前>-01.webp・-02.webp… に分ける
-  image <file> --list [--json]
-                           画像にできる図の一覧(渡し直すとその図だけに当たる指定 target・ID・題・前の見出し・ページ・
-                           選んで見る部品の項目・既定の書き先)を出す。--json で配列にする
-  image <file> --section <見出し> [-o out.webp] [--dark]
-                           見出し(# 〜 ###)の節(その見出しから、次の同じ段以上の見出しの前まで)を WebP に書き出す
-                           (名前は <id>-<見出し>.webp)。見出しは文字か # のリンクの行き先で選ぶ(続きのページも探す)。
-                           長い節はページと同じく -01.webp・-02.webp… に分ける
-  image の共通: -o を省くと、OS の一時フォルダの devview-images/<id>/ に書く(文書のフォルダやリポジトリには書かない)。
-                           --format png|webp で形式を選ぶ(既定 webp。-o の拡張子と同じ意味で、食い違えば止める)。
-                           --json で書いたファイルごとの {path(絶対パス), bytes, contentType, width, height, title, alt, name} を配列で出す
-  outline <file> [--json]  文書をレビューする側のための事実の一覧(節ごとの見出し・部品のキーと行・地の文の字数、
-                           部品の数、同じ部品の続き、check の error と warn)を出す。判断は出さない
-  icons [--accept azure]   クラウドの公式アイコンを各社の配布元から、公式のないサービスのロゴを
-                           Iconify のアイコン集(npm)から取得する(service から自動で出る)。
-                           配布ページで同意を求める提供元は、規約を読んで同意したときだけ --accept で取る
-  --no-link-icons          publish・serve・image で、外へのリンク(https)の前に出すサイトのアイコンを取りに行かない
-                           (既定は書き出す時にリンク先のサイトから /favicon などを取り、HTML に埋め込む。
-                           ~/.cache/devview/favicons に 30 日置く。環境変数 DEVVIEW_LINK_ICONS=0 でも止まる)
-  -v, --version            版を出す
-  -h, --help               この説明を出す`
+const usage = commandHelp(cmd)
+if (usage && args.some((arg) => arg === "--help" || arg === "-h")) {
+  console.log(usage)
+  process.exit(0)
+}
 
 switch (cmd) {
   case "setup":
@@ -82,14 +42,14 @@ switch (cmd) {
     console.log(VERSION)
     process.exit(0)
   case "recipe": {
-    if (!args.length || (args.length === 1 && ["--help", "-h", "--list"].includes(args[0]))) {
-      console.log(recipeHelp)
+    if (!args.length || (args.length === 1 && args[0] === "--list")) {
+      console.log(usage)
       break
     }
     const out = flag("-o", "report.html")
     const log = flag("--log", "work.json")
     if (args.length !== 1 || (out && !/\.(html|md)$/.test(out))) {
-      console.error(recipeHelp)
+      console.error(usage)
       process.exit(1)
     }
     try {
@@ -106,7 +66,7 @@ switch (cmd) {
   case "catalog": {
     const out = flag("-o", "catalog.html")
     if (args.length) {
-      console.error(`使い方: ${cli} catalog [-o out.html]`)
+      console.error(usage)
       process.exit(1)
     }
     const src = resolve(import.meta.dirname, "../dist/catalog.json")
@@ -144,7 +104,7 @@ switch (cmd) {
   case "publish": {
     const out = flag("-o", ".devview/<id>.html")
     if (!args[0]) {
-      console.error(help)
+      console.error(usage)
       process.exit(1)
     }
     const { publish } = await import("./document-commands.js")
@@ -180,7 +140,7 @@ switch (cmd) {
       process.exit(1)
     }
     if (!args[0] || (!all && !pageOpt && !list && section === undefined && !args[1])) {
-      console.error(help)
+      console.error(usage)
       process.exit(1)
     }
     process.exit(await images(args[0], { target: args[1], out, all, page: pageOpt, section, dark, orient, list, format: format as ImageFormat | undefined }, json))

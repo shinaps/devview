@@ -79,7 +79,7 @@ devview check
 devview serve
 ```
 
-共有用の HTML は `devview publish .devview/review.md -o review.html` で作成します。画像の出力などは `devview --help` を参照してください。
+共有用の HTML は `devview publish .devview/review.md -o review.html` で作成します。画像の書き出しは `devview image --help`、コマンドの一覧は `devview --help` で確認できます。
 
 - 文書は使い捨てです。`check` は必要に応じて Git のグローバル除外設定に `.devview/` を追加します。
 - 出力時に外部リンク先からアイコンを取得します。通信を避けるには `DEVVIEW_LINK_ICONS=0` を設定します。

@@ -719,6 +719,7 @@ const prepareFiles = () => [
       [["image", join(repo, "docs/ok.md"), "x", "--format", "gif"], 1, ["--format には png か webp"]],
       [["--help"], 0, ["-v, --version"]],
       [["-h"], 0, ["-h, --help"]],
+      [["serve", "-h"], 0, ["serve [dir|file]", "--port 0"]],
     ]
     for (const [args, want, says] of cases) {
       const { code, out } = await cliAny(args, { cwd: repo })
