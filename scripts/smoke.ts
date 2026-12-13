@@ -3060,8 +3060,8 @@ const checkFrame = async (name, sandbox, scheme, files: string[]) => {
       // 押して開く所を作らない: インスペクタや開閉の部品が残っていない
       if (full)
         await step(`spec ${s} no inspector`, async () => {
-          // 大きく見るボタン(data-expand)は、中身を隠さず同じ部品を大きく描き直すだけなので除く
-          const left = await app.locator('aside[aria-label="インスペクタ"], main [aria-expanded]:not([data-expand])').count()
+          // 拡大・画像の明るさは本文を隠さず、同じ内容の見え方だけを変える。
+          const left = await app.locator('aside[aria-label="インスペクタ"], main [aria-expanded]:not([data-expand], [data-image-brightness])').count()
           if (left) throw new Error(`押して開く所が ${left} 個ある`)
         })
       // 文字は 1rem 以上。1rem 未満は text-fine(ピル・札・図の線の上の札・目盛り・ID など、styles.css に理由とともに書いた例外)だけに許す
@@ -7435,7 +7435,8 @@ const checkViews = async () => {
   await page.goto(fixtureUrl("staged-er.html"))
   const modal = page.locator("[data-view-modal]")
   const at = (id) => until(async () => (await modal.getAttribute("data-view-modal").catch(() => null)) === id)
-  const mark = page.locator('main [data-stage] [data-attach="V-1"]').first()
+  // DB の箱にも V-1 があるが、そこからは V-2 を飛ばす。描画順に依存せず手順のラベルから開く。
+  const mark = page.locator('main [data-stage] [data-step] [data-attach="V-1"]')
   if (
     !(await mark.waitFor({ timeout: 10000 }).then(
       () => true,

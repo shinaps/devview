@@ -54,3 +54,8 @@ export function reveal(el: Element | null | undefined, block: ScrollLogicalPosit
   const view = sc ? sc.getBoundingClientRect() : { top: 0, height: innerHeight }
   el.scrollIntoView({ block, behavior: scrollBehaviorFor(el.getBoundingClientRect().top - view.top, view.height) })
 }
+
+export const theme = (): "light" | "dark" => {
+  const t = document.documentElement.dataset.theme
+  return t === "light" || t === "dark" ? t : matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"
+}

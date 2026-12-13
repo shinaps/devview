@@ -2,7 +2,7 @@ import type { Loaded } from "@/lib/model"
 import { GitHubLink, NavLabel, pageLink } from "./ReaderFrame"
 import { FileText, Moon, Search, Sun } from "lucide-react"
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
-import { cn, docScroller } from "@/lib/utils"
+import { cn, docScroller, theme as currentTheme } from "@/lib/utils"
 import { storage } from "../lib/storage"
 import { focusHeading, JUMP_EVENT, jumpToHeading } from "../lib/doc"
 import { pageUrl } from "../lib/nav"
@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button"
 import { Kbd } from "@/components/ui/kbd"
 import { IconButton } from "./parts"
 import { PickMenu } from "./PickMenu"
+import { BrightnessControl } from "./ImageBrightness"
 import { SaveMenu } from "./SaveMenu"
 
 export function PageNav({ heads }: { heads: DocHeading[] }) {
@@ -337,15 +338,11 @@ export function SkipLinks() {
 
 /** テーマ。保存するのは切り替えたときだけで、未設定なら OS の設定に従う */
 function useTheme() {
-  const system = () => (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")
-  const [theme, setTheme] = useState<"light" | "dark">(() => {
-    const t = document.documentElement.dataset.theme
-    return t === "light" || t === "dark" ? t : system()
-  })
+  const [theme, setTheme] = useState(currentTheme)
   useEffect(() => {
     if (document.documentElement.dataset.theme) return
     const mq = matchMedia("(prefers-color-scheme: dark)")
-    const on = () => !document.documentElement.dataset.theme && setTheme(system())
+    const on = () => !document.documentElement.dataset.theme && setTheme(currentTheme())
     mq.addEventListener("change", on)
     return () => mq.removeEventListener("change", on)
   }, [])
@@ -381,6 +378,7 @@ export function ReaderActions({ data, example }: { data: Loaded; example?: strin
     <div className="flex shrink-0 items-center gap-1 @max-[20rem]/bar:ml-auto">
       <GitHubLink />
       <SaveMenu data={data} example={example} />
+      <BrightnessControl />
       <ThemeButton side="bottom" />
     </div>
   )

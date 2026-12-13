@@ -2,6 +2,7 @@
 import "./lib/original"
 import { StrictMode } from "react"
 import { createRoot } from "react-dom/client"
+import { ImageBrightnessProvider } from "./components/ImageBrightness"
 import { App } from "./App"
 import { captureApi } from "./lib/capture"
 import { GuideSite } from "./guide/GuideSite"
@@ -18,6 +19,8 @@ if (window.__devviewBatch) mountReport()
 else
   initialSpec(doc ?? undefined).then((initial) => {
     createRoot(document.getElementById("root")!).render(
-      <StrictMode>{initial.guide && !doc ? <GuideSite guide={initial.guide} initial={initial} /> : <App initial={initial} />}</StrictMode>,
+      <StrictMode>
+        <ImageBrightnessProvider>{initial.guide && !doc ? <GuideSite guide={initial.guide} initial={initial} /> : <App initial={initial} />}</ImageBrightnessProvider>
+      </StrictMode>,
     )
   })

@@ -1,6 +1,6 @@
 import { useState } from "react"
-import { useSpecData } from "@/lib/store"
 import { cn } from "@/lib/utils"
+import { BrightnessControl, ReaderImage, useReaderPhoto, type ReaderPhoto as Img } from "./ImageBrightness"
 import { ExpandOverlay } from "./Expand"
 import { ImageFrame, imageTitle } from "./parts"
 import { ZoomPane } from "./ZoomPane"
@@ -12,7 +12,7 @@ import { ZoomPane } from "./ZoomPane"
  * 押すと大きく見る画面で、画像を描く大きさ(Retina の画像は半分の寸法)を上限に全体を見せ、ほかの図と同じ操作で拡大して細部を見る(画像そのものが入口なので、図の操作のボタンは付けない)
  */
 export function DocImage({ alt, path }: { alt: string; path: string }) {
-  const img = useSpecData().model.images[path]
+  const img = useReaderPhoto(path)
   // 埋め込めなかった画像(serve で見つからない・大きすぎるなど。check がエラーで知らせる)は、キャプションも余白も残さない
   if (!img) return null
   return (
@@ -30,7 +30,7 @@ export function DocImage({ alt, path }: { alt: string; path: string }) {
  * 横の位置はセルの揃え(text-align)に従う(inline-block)。画像の列は既定で中央、区切りの行の :--- / ---: で左・右にも寄せられる
  */
 export function CellImage({ alt, path }: { alt: string; path: string }) {
-  const img = useSpecData().model.images[path]
+  const img = useReaderPhoto(path)
   if (!img) return null
   return (
     <span data-image data-cell-image className="inline-block max-w-full align-middle">
@@ -39,20 +39,24 @@ export function CellImage({ alt, path }: { alt: string; path: string }) {
   )
 }
 
-function ZoomableImage({ alt, img, inline }: { alt: string; img: { src: string; w: number; h: number }; inline?: boolean }) {
+function ZoomableImage({ alt, img, inline }: { alt: string; img: Img; inline?: boolean }) {
   const [open, setOpen] = useState(false)
   return (
     <>
-      <ImageFrame alt={alt} onOpen={() => setOpen(true)} className={cn("max-w-full align-middle", inline ? "inline-block" : "block")}>
-        <img src={img.src} alt={alt} width={img.w} height={img.h} decoding="async" className="block h-auto max-w-full" />
-      </ImageFrame>
+      <span className={cn("group/shot relative w-fit max-w-full align-middle", inline ? "inline-block" : "block")}>
+        <ImageFrame alt={alt} onOpen={() => setOpen(true)} className="block max-w-full">
+          <ReaderImage img={img} alt={alt} decoding="async" className="block h-auto max-w-full" />
+        </ImageFrame>
+        <BrightnessControl img={img} />
+      </span>
       {/* 大きく見る画面は、ほかの図と同じ枠(ZoomPane)で拡大縮小・移動する。開いたときは全体が見える大きさで枠の真ん中に置く。
           絵の大きさは画像を描く大きさに枠線(左右・上下 1px ずつ)を足したもの */}
       <ExpandOverlay label={imageTitle(alt)} open={open} onOpenChange={setOpen}>
+        <BrightnessControl img={img} expanded />
         <ZoomPane width={img.w + 2} height={img.h + 2} label={imageTitle(alt)} whole>
           <ImageFrame alt={alt}>
             {/* ドラッグで絵を動かすので、画像そのものをドラッグで持ち出させない */}
-            <img src={img.src} alt={alt} width={img.w} height={img.h} draggable={false} className="block max-w-none" />
+            <ReaderImage img={img} alt={alt} draggable={false} className="block max-w-none" />
           </ImageFrame>
         </ZoomPane>
       </ExpandOverlay>

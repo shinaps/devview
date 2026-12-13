@@ -1,13 +1,11 @@
 import type { ImageNote } from "@shinaps/devview-schema"
 import { useLayoutEffect, useRef, useState } from "react"
 import { useFontsVersion } from "@/lib/measure"
-import { useSpecData } from "@/lib/store"
 import { cn } from "@/lib/utils"
+import { BrightnessControl, ReaderImage, useReaderPhoto, type ReaderPhoto as Img } from "./ImageBrightness"
 import { ExpandOverlay } from "./Expand"
 import { ImageFrame, imageTitle } from "./parts"
 import { ZoomPane } from "./ZoomPane"
-
-type Img = { src: string; w: number; h: number }
 
 /**
  * 注釈の色。既定はツールチップと同じ暗い面、言葉を書けば差分のピルと同じ意味の色(新規は緑・変更は橙・問題は赤)。
@@ -56,7 +54,7 @@ const EXT = 160
  * 吹き出しの地は、ツールチップと同じ、ライトでもダークでも暗い面(tip)。どんな色のスクリーンショットの上でも文字が読める。影は付けない
  */
 export function ImageNotes({ alt, path, notes }: { alt: string; path: string; notes: ImageNote[] }) {
-  const img = useSpecData().model.images[path]
+  const img = useReaderPhoto(path)
   const [open, setOpen] = useState(false)
   if (!img) return null
   return (
@@ -64,6 +62,7 @@ export function ImageNotes({ alt, path, notes }: { alt: string; path: string; no
       <NotesView alt={alt} img={img} notes={notes} onOpen={() => setOpen(true)} />
       <figcaption className="mt-2 text-sm text-muted-foreground">{alt}</figcaption>
       <ExpandOverlay label={imageTitle(alt)} open={open} onOpenChange={setOpen}>
+        <BrightnessControl img={img} expanded />
         <NotesZoom alt={alt} img={img} notes={notes} />
       </ExpandOverlay>
     </figure>
@@ -181,10 +180,13 @@ function NotesView({
         className="relative"
         style={full ? { height: top + ih + bottom, width: W, marginLeft: -x0 } : { height: top + ih + bottom }}
       >
-        <ImageFrame alt={alt} onOpen={onOpen} className="absolute top-0" style={{ left: ix, top, width: iw }}>
-          {/* 大きく見る画面ではドラッグで絵を動かすので、画像そのものをドラッグで持ち出させない */}
-          <img src={img.src} alt={alt} width={img.w} height={img.h} decoding="async" draggable={!full} className="block h-auto w-full" />
-        </ImageFrame>
+        <div className="group/shot absolute" style={{ left: ix, top, width: iw }}>
+          <ImageFrame alt={alt} onOpen={onOpen} className="block w-full">
+            {/* 大きく見る画面ではドラッグで絵を動かすので、画像そのものをドラッグで持ち出させない */}
+            <ReaderImage img={img} alt={alt} decoding="async" draggable={!full} className="block h-auto w-full" />
+          </ImageFrame>
+          {!full && <BrightnessControl img={img} />}
+        </div>
         {notes.map((n, i) => {
           const t = targets[i]
           const p = places && !list ? places[i] : undefined

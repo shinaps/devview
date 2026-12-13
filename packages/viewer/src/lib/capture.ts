@@ -1,3 +1,4 @@
+import { theme } from "./utils"
 import type { CaptureOrient, ImageType, Encoded } from "./capture-api"
 export type { CaptureOrient, ImageType } from "./capture-api"
 import { findHeading } from "./doc"
@@ -114,11 +115,6 @@ function headingOf(el: HTMLElement): HTMLElement | undefined {
   return hs.filter((h) => h.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING).at(-1)
 }
 
-const theme = (): "light" | "dark" => {
-  const t = document.documentElement.dataset.theme
-  return t === "light" || t === "dark" ? t : matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"
-}
-
 const BUSY = "[data-capture-busy], .react-flow.invisible"
 /** 図の配置(非同期に計算する)が済むまで待つ。構成図は最初の見え方に合わせるまで隠してある(.react-flow.invisible)。boxes は描き終えたときにあるはずの枠の数 */
 async function settled(el: HTMLElement, boxes: number) {
@@ -203,6 +199,8 @@ function sheetBox(s: Sheet, width: number): HTMLElement {
   const body = getComputedStyle(document.body)
   const wrap = s.doc.createElement("div")
   wrap.dataset.theme = scheme
+  // 閲覧用の減光はコピー・ダウンロードする画像には反映しない。
+  wrap.className = "[&_[data-reader-image]]:filter-none!"
   Object.assign(wrap.style, {
     // 今のページの中で組むときは、画面の外に置く(測り台の iframe の中なら左上)
     position: s.inPage ? "fixed" : "absolute",
