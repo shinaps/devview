@@ -102,7 +102,7 @@ export function captureParts(): PartInfo[] {
 }
 
 /** ファイル名に使えない文字と空白を - にする。題の終わりの句点は外す */
-const fileName = (s: string) =>
+export const fileName = (s: string) =>
   s
     .replace(/[\\/:*?"<>|\s]+/g, "-")
     .replace(/-+/g, "-")
@@ -504,10 +504,9 @@ function canvasArea(w: number): number {
  * 区切るのはブロックの境目だけ(図・表・コードの途中では切らない)。区切りは見出しの前(上の段の見出しほど先)を選び、見出しの直後では切らない。
  * 1つのブロックだけで上限を越えるときは、その1枚だけ倍率を下げて収める
  */
-export async function capturePage(type: ImageType = "webp", name = docId()): Promise<Captured> {
-  const article = docArticle()
+export async function capturePage(type: ImageType = "webp", name = docId(), article = docArticle(), width = imageWidth()): Promise<Captured> {
   const header = article.parentElement?.querySelector<HTMLElement>(":scope > header") ?? undefined
-  return captureBlocks(article, [...article.children] as HTMLElement[], header, fileName(name), type)
+  return captureBlocks(article, [...article.children] as HTMLElement[], header, fileName(name), type, width)
 }
 
 /** 節の画像にできる見出し(本文の h2〜h4。# 〜 ###)。見出しが本文の一番上の段のブロックか、その頭にあるとき(節の範囲をブロックの境目で決められる) */
@@ -544,10 +543,9 @@ const blockLevel = (n: Element) =>
   Number((n.matches("[data-level]") ? n : n.firstElementChild?.matches("[data-level]") ? n.firstElementChild : null)?.getAttribute("data-level") ?? 0)
 
 /** 文書のブロック(blocks。header は頭に置く文書の題)を縦長の画像にする(ページと節の共通の作り方) */
-async function captureBlocks(article: HTMLElement, blocks: HTMLElement[], header: HTMLElement | undefined, name: string, type: ImageType): Promise<Captured> {
+async function captureBlocks(article: HTMLElement, blocks: HTMLElement[], header: HTMLElement | undefined, name: string, type: ImageType, width = imageWidth()): Promise<Captured> {
   await settled(article, 0)
   await Promise.all([...article.querySelectorAll("img")].map((i) => i.decode().catch(() => {})))
-  const width = imageWidth()
   const ratio = width / Math.max(1, article.offsetWidth)
   // 部品は写し台で、土台の幅の中で占める幅で描き直す
   const units: HTMLElement[] = header ? [await restage(header, () => width)] : []

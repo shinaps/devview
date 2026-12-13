@@ -37,7 +37,7 @@ import { onChoose, onReveal } from "../lib/select"
 import { ScopedSpec, useSpecData, useUI } from "../lib/store"
 import type { Model } from "../lib/model"
 import { keepTop, useKeepCenter } from "../lib/keepCenter"
-import { OrientKeyCtx } from "../lib/overlay"
+import { OrientKeyCtx, StagedCtx } from "../lib/overlay"
 import { ExpandCtx, onLeaveOverlays, type OpenIntent } from "../lib/overlay"
 import { BucketCard, CardGroupProvider, SharedAccess, sharedAccess, TableCard } from "./Data"
 import { ArchCanvas, type DrillSpec } from "./ArchCanvas"
@@ -100,14 +100,6 @@ export function DocExample({ source, thumbnail = false, selection }: { source: s
 export function Doc({ heads }: { heads: DocHeading[] }) {
   const { model } = useSpecData()
   const f = model.spec.feature
-  // 構成図に渡す強調の配列を、描き直しのたびに作り直さない(作り直すと配置し直しになる)
-  const blocks = useMemo(() => parseDoc(docText(model.spec)), [model.spec])
-  const plan = useMemo(() => planDoc(model, blocks), [blocks, model])
-  // ビューアが足す節(見出しより前の未決事項・終わりの前提)。本文に見出しを出し、目次は outline が同じ規則で項目にする。終わりの前提は最初のページだけ
-  const auto = useMemo(() => autoSections(model.spec, blocks, assumptionsEnd(model)), [model, blocks])
-  // 見出しの id は目次と同じ outline で文書全体を通して決め、ブロックごとに渡す(同じ見出しが別のブロックにあっても一意になる)
-  const idsOf = (block: number | "end") => heads.filter((h) => h.block === block).map((h) => h.id)
-  // ほかのページでは、題はそのページの題(文書の題はページの木の頭に出る)
   const sub = model.page ? model.pages.find((p) => p.id === model.page) : undefined
   // タブの題は文書の題にする(どの文書でも「devview」だと、複数の文書を開いたときに区別できない)
   useEffect(() => {
@@ -119,35 +111,56 @@ export function Doc({ heads }: { heads: DocHeading[] }) {
       <div className="@container/doc">
         <div data-doc-grid className="grid px-10 pt-9 pb-24 max-md:px-4 max-md:pt-5 max-md:pb-12 print:p-0">
           <Column>
-            <header className="mb-6">
-              <BackButton />
-              <h1 className="text-xl font-semibold tracking-[-0.02em]">{sub?.title ?? f.title}</h1>
-              {!sub && f.summary && <p className="mt-1.5 text-base text-muted-foreground">{f.summary}</p>}
-              {/* 照合の件数は要約の後に置く(題と、題を説明する1行の間に挟むと、2つが離れる) */}
-              {!sub && <ReviewSummary />}
-            </header>
-            {/* data-doc-id は部品の画像のファイル名に使う(lib/capture)。ページを替えたら本文を作り直す(前のページの図の状態を引きずらない) */}
-            <article key={model.page} data-doc-id={f.id} data-page={model.page} className="text-base leading-[1.8]">
-              <DocPlanCtx value={plan}>
-                {blocks.map((b, i) => (
-                  <Fragment key={i}>
-                    {i === auto.questions && (
-                      <Heading level={2} toc id={idsOf(i)[0]} data-toc="questions">
-                        {QUESTIONS_HEAD}
-                      </Heading>
-                    )}
-                    <Block block={b} headIds={idsOf(i)} />
-                  </Fragment>
-                ))}
-              </DocPlanCtx>
-              {/* 書き手が前提の置き場所(```devview assumptions)を選ばなかったときも、終わりに必ず出す(数字や判断の前提が読み手に見えないままにならないように) */}
-              {auto.end && <Assumptions end id={idsOf("end")[0]} />}
-            </article>
+            <DocContent heads={heads} />
           </Column>
         </div>
         <ViewHost body={(v) => <ViewBody view={v} />} />
       </div>
     </OrientKeyCtx>
+  )
+}
+
+export function DocContent({ heads }: { heads: DocHeading[] }) {
+  const staged = useContext(StagedCtx) !== null
+  const { model } = useSpecData()
+  const f = model.spec.feature
+  // 構成図に渡す強調の配列を、描き直しのたびに作り直さない(作り直すと配置し直しになる)
+  const blocks = useMemo(() => parseDoc(docText(model.spec)), [model.spec])
+  const plan = useMemo(() => planDoc(model, blocks), [blocks, model])
+  // ビューアが足す節(見出しより前の未決事項・終わりの前提)。本文に見出しを出し、目次は outline が同じ規則で項目にする。終わりの前提は最初のページだけ
+  const auto = useMemo(() => autoSections(model.spec, blocks, assumptionsEnd(model)), [model, blocks])
+  // 見出しの id は目次と同じ outline で文書全体を通して決め、ブロックごとに渡す(同じ見出しが別のブロックにあっても一意になる)
+  const idsOf = (block: number | "end") => heads.filter((h) => h.block === block).map((h) => h.id)
+  // ほかのページでは、題はそのページの題(文書の題はページの木の頭に出る)
+  const sub = model.page ? model.pages.find((p) => p.id === model.page) : undefined
+  return (
+    <>
+      {" "}
+      <header className="mb-6">
+        {!staged && <BackButton />}
+        <h1 className="text-xl font-semibold tracking-[-0.02em]">{sub?.title ?? f.title}</h1>
+        {!sub && f.summary && <p className="mt-1.5 text-base text-muted-foreground">{f.summary}</p>}
+        {/* 照合の件数は要約の後に置く(題と、題を説明する1行の間に挟むと、2つが離れる) */}
+        {!sub && <ReviewSummary />}
+      </header>
+      {/* data-doc-id は部品の画像のファイル名に使う(lib/capture)。ページを替えたら本文を作り直す(前のページの図の状態を引きずらない) */}
+      <article key={model.page} data-doc-id={f.id} data-page={model.page} className="text-base leading-[1.8]">
+        <DocPlanCtx value={plan}>
+          {blocks.map((b, i) => (
+            <Fragment key={i}>
+              {i === auto.questions && (
+                <Heading level={2} toc id={idsOf(i)[0]} data-toc="questions">
+                  {QUESTIONS_HEAD}
+                </Heading>
+              )}
+              <Block block={b} headIds={idsOf(i)} />
+            </Fragment>
+          ))}
+        </DocPlanCtx>
+        {/* 書き手が前提の置き場所(```devview assumptions)を選ばなかったときも、終わりに必ず出す(数字や判断の前提が読み手に見えないままにならないように) */}
+        {auto.end && <Assumptions end id={idsOf("end")[0]} />}
+      </article>
+    </>
   )
 }
 
@@ -520,26 +533,26 @@ function SelectBlock({ block: b, selection }: { block: Extract<DocBlock, { type:
   )
   const { planOf } = useContext(DocPlanCtx)
   const refs = useMemo(() => b.items.map((x) => itemRefs(model, x.parts, planOf)), [b, model, planOf])
-  useEffect(
-    () =>
-      onReveal((id) => {
-        const at = refs.findIndex((r) => r.has(id))
-        if (at < 0) return false
-        // 移る側がすぐ行き先を探せるよう、同期で描き直す
-        if (at !== k) flushSync(() => setK(at))
-        return true
-      }),
-    [refs, k],
-  )
+  const staged = useContext(StagedCtx) !== null
   const root = useRef<HTMLDivElement>(null)
-  useEffect(
-    () =>
-      onChoose(
-        () => root.current,
-        (i) => flushSync(() => setK(i)),
-      ),
-    [],
-  )
+  useEffect(() => {
+    // 画面外の写しが移動先を引き受けると、表示中の文書でページが切り替わらない。
+    if (staged) return
+    return onReveal((id) => {
+      const at = refs.findIndex((r) => r.has(id))
+      if (at < 0) return false
+      // 移る側がすぐ行き先を探せるよう、同期で描き直す
+      if (at !== k) flushSync(() => setK(at))
+      return true
+    })
+  }, [refs, k, staged])
+  useEffect(() => {
+    if (staged) return
+    return onChoose(
+      () => root.current,
+      (i) => flushSync(() => setK(i)),
+    )
+  }, [staged])
   const item = b.items[k] ?? b.items[0]
   if (!item) return null
   return (

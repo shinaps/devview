@@ -14,7 +14,7 @@ import { arrive, land, mark } from "../lib/land"
 import { pushPlace } from "../lib/nav"
 import { openView } from "./ViewModal"
 import { expandFocus } from "../lib/overlay"
-import { htmlSaveLabel, saveHtml, savePage } from "./SaveMenu"
+import { imageSaveLabel, htmlSaveLabel, saveHtml, savePage } from "./SaveMenu"
 import { matchRange, searchText } from "../lib/searchText"
 import { otherPages } from "../lib/pages"
 
@@ -177,7 +177,7 @@ function documentIndex(model: Model, htmlLabel?: string) {
       label: "操作",
       items: [
         action("act:copy", "データのJSONをコピー", "copy json", Copy),
-        action("act:page", "ページを画像で保存", "save page image webp", ImageDown),
+        action("act:page", imageSaveLabel(model), "save page image webp", ImageDown),
         ...(htmlLabel ? [action("act:html", htmlLabel, "save page html download", FileCode)] : []),
       ],
     },

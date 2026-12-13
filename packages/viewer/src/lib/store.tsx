@@ -424,10 +424,14 @@ const scopedModel = (spec: Spec) => {
 }
 
 export function ScopedSpec({ spec, children }: { spec: Spec; children: ReactNode }) {
-  const outer = useSpecData()
   // 組み立てた中身は spec だけから決める(外の文脈が接続の切り替えなどで変わっても、新しい中身を作らない。作ると図の配置がやり直される)
   const model = useMemo(() => scopedModel(spec), [spec])
-  const value = useMemo(() => ({ ...outer, model }), [outer, model])
+  return <ScopedModel model={model}>{children}</ScopedModel>
+}
+
+export function ScopedModel({ model, children }: { model: Model; children: ReactNode }) {
+  const outer = useSpecData()
+  const value = useMemo(() => ({ ...outer, model, page: model.page }), [outer, model])
   // 差し替えた図は文書のデータとは別の1枚なので、保存で変わった要素の強調は付けない
   return (
     <DataCtx.Provider value={value}>

@@ -2467,6 +2467,19 @@ const checkWidth = async (width: number) => {
     await page.reload()
     await page.locator("[data-column]").waitFor()
     if (Math.abs((await measure()).col.w - narrow.col.w) > 1) failures.push(`${tag} 保存した幅が戻らない`)
+    const grip = await handle.boundingBox()
+    const x = grip.x + grip.width / 2
+    const y = grip.y + 100
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    await page.mouse.move(16 * m.rem, y)
+    if (!(await handle.isVisible())) failures.push(`${tag} 最大幅に合わせただけで目次が閉じる`)
+    await page.mouse.move(12 * m.rem, y)
+    await page.mouse.up()
+    const full = await measure()
+    if ((await handle.isVisible()) || Math.abs(full.col.w - (full.area.r - full.area.l)) > 1) failures.push(`${tag} 左に引き切っても本文が全幅にならない`)
+    await page.getByRole("button", { name: "サイドバーを開く" }).click()
+    if (Math.abs((await measure()).col.w - narrow.col.w) > 1) failures.push(`${tag} サイドバーを開くとドラッグ前の幅に戻らない`)
     await handle.press("Enter")
     await page.evaluate(() => localStorage.removeItem("devview:column"))
   }

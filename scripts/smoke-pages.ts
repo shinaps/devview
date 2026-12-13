@@ -162,6 +162,16 @@ export async function checkPages({ browser, base, dir, root, failures, until, cl
   // ほかのページの要素のチップ: そのページへ移ってから要素へ着く
   await page.locator('main article button[data-copy="E-1"]').first().click()
   if (!(await until(async () => (await shown()) === "api"))) fail("ほかのページの要素のチップを押しても、そのページへ移らない")
+  // 途中のページから保存しても、開いているページを変えずに目次順で全ページが入る。
+  const beforeSave = page.url()
+  await page.locator("[data-save-menu]").click()
+  const [download] = await Promise.all([page.waitForEvent("download", { timeout: 10000 }), page.locator('[data-save="image"]').click()])
+  const archive = readFileSync(await download.path())
+  const names = tree.map((title, index) => `order-payments/0${index + 1}-${title.trim().replaceAll(" ", "-")}.webp`)
+  const offsets = names.map((name) => archive.indexOf(name + "RIFF"))
+  if (download.suggestedFilename() !== "order-payments.zip" || archive.readUInt16LE(archive.length - 12) !== names.length || offsets.some((at, i) => at <= (offsets[i - 1] ?? -1)))
+    fail("ZIP に目次順の全ページの画像が揃わない")
+  if (page.url() !== beforeSave || (await shown()) !== "api") fail("画像保存で表示中のページが変わった")
   const headings = page.locator('aside [data-page-link="api"][aria-current="page"] + nav[aria-label="目次"] a')
   if ((await headings.allInnerTexts()).join("/") !== "与信/出荷の知らせ") fail("現在のページの直下に見出しが並ばない")
   const landed = await until(() =>

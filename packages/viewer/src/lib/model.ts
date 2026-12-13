@@ -240,7 +240,7 @@ function pageParts(spec: Spec): Pick<Model, "pages" | "pageParents" | "page" | "
 const pageViews = new WeakMap<Model, Map<string, Model>>()
 export function pageModel(m: Model, page: string): Model {
   const p = m.pages.find((x) => x.id === page)
-  if (!p || !page) return m
+  if (!p || m.page === page) return m
   const views = pageViews.get(m) ?? new Map<string, Model>()
   pageViews.set(m, views)
   let v = views.get(page)

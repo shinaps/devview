@@ -4,9 +4,10 @@ import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
-import { capturePage, download, extOf, inFrame } from "@/lib/capture"
+import { useDocumentCapture } from "./DocumentCapture"
+import { download, extOf, inFrame } from "@/lib/capture"
 import { originalHtml } from "@/lib/original"
-import type { Loaded } from "@/lib/model"
+import type { Loaded, Model } from "@/lib/model"
 import { zip } from "@/lib/zip"
 import { failedOf, ImageDialog, shownOf, type Shown } from "./CaptureButtons"
 
@@ -19,6 +20,7 @@ export const saveHtml = () => dispatchEvent(new Event(SAVE_HTML))
 /** 保存した印を出しておく時間(図の画像のボタンと同じ) */
 const DONE_MS = 1200
 const TIP = "保存"
+export const imageSaveLabel = (model: Model) => (model.pages.length <= 1 ? "ページを画像で保存" : inFrame() ? "全ページの画像を表示" : "全ページを画像で保存（ZIP）")
 export const htmlSaveLabel = (guide: boolean) => (guide ? "ガイド全体を HTML で保存" : "文書を HTML で保存")
 
 /** HTML を保存できなかったときのダイアログ(題と、代わりにできること) */
@@ -35,7 +37,7 @@ const htmlName = (id: string) => id.replace(/[\\/:*?"<>|]|\.\./g, "_")
  * 保存のボタン。上のバーの右に置き、押すとメニューで「ページを画像で保存」「HTML で保存」を選ぶ
  * (保存の仕方ごとにボタンを並べるとバーのボタンが増えるので、1つにまとめる)。作っている間は回る印を出し、もう一度選んでも重ねて作らない。
  *
- * 画像: ページ全体を縦長の画像(WebP)にする。長くて何枚かに分かれたときは、1つの zip にまとめて保存する(ダウンロードを何回も出さない)。
+ * 画像: ページごとに縦長の画像(WebP)にする。複数ページや長い本文で何枚かに分かれたときは、1つの zip にまとめて保存する(ダウンロードを何回も出さない)。
  * 埋め込みの枠の中ではダウンロードが止められることがあるので、図の画像と同じく、画像をダイアログに出して右クリックで保存してもらう。
  *
  * HTML: devview publish と同じ1枚で開ける HTML(全ページ・データ・アイコン・画像入り)を <id>.html で保存する。
@@ -43,8 +45,9 @@ const htmlName = (id: string) => id.replace(/[\\/:*?"<>|]|\.\./g, "_")
  * 開いた人の画面の状態(スクロール・モーダル・選んだ項目・テーマ)は入らない。開発中のサンプルには元の HTML がないので出さない。
  * 埋め込みの枠の中では止められても知る手段がなく、画像のように右クリックで保存する代わりもないので、保存せずに代わりの方法を案内する
  */
-export function SaveMenu({ data, example }: { data: Pick<Loaded, "source" | "specs" | "currentId" | "guide">; example?: string | null }) {
+export function SaveMenu({ data, example }: { data: Pick<Loaded, "model" | "source" | "specs" | "currentId" | "guide">; example?: string | null }) {
   const { source, specs, currentId, guide } = data
+  const { capture, stage } = useDocumentCapture(data.model)
   const [busy, setBusy] = useState(false)
   const [done, setDone] = useState(false)
   const [hover, setHover] = useState(false)
@@ -67,10 +70,10 @@ export function SaveMenu({ data, example }: { data: Pick<Loaded, "source" | "spe
   const image = () =>
     once(async () => {
       try {
-        const { name, images } = await capturePage("webp", example ? "devview-" + example : undefined)
+        const { name, images, folder } = await capture(example)
         if (inFrame()) setShown(shownOf(images, "埋め込みの枠の中では、ここから保存できないことがあります。画像を右クリックして保存してください。"))
         else {
-          download(images.length > 1 ? await zip(images.map((i) => ({ name: `${i.name}.${extOf(i.blob)}`, blob: i.blob }))) : images[0].blob, name)
+          download(images.length > 1 ? await zip(images.map((i) => ({ name: `${folder}${i.name}.${extOf(i.blob)}`, blob: i.blob }))) : images[0].blob, name)
           setDone(true)
         }
       } catch (e) {
@@ -125,6 +128,7 @@ export function SaveMenu({ data, example }: { data: Pick<Loaded, "source" | "spe
   const Icon = busy ? LoaderCircle : done ? Check : Download
   return (
     <>
+      {stage}
       <DropdownMenu>
         <Tooltip open={hover || done} onOpenChange={setHover}>
           <DropdownMenuTrigger
@@ -142,7 +146,7 @@ export function SaveMenu({ data, example }: { data: Pick<Loaded, "source" | "spe
           {example !== null && (
             <DropdownMenuItem data-save="image" onClick={() => void image()}>
               <ImageDown strokeWidth={1.75} aria-hidden="true" />
-              {example ? "見本を画像で保存" : "ページを画像で保存"}
+              {example ? "見本を画像で保存" : imageSaveLabel(data.model)}
             </DropdownMenuItem>
           )}
           {canHtml && (
