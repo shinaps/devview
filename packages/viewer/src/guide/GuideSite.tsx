@@ -1,6 +1,6 @@
 import type { Guide } from "@shinaps/devview-schema"
 import { ArrowLeft, ArrowRight, Search, BookOpen, PanelsTopLeft, ExternalLink } from "lucide-react"
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { useEffect, useLayoutEffect, useMemo, useRef, useReducer, type ReactNode } from "react"
 import { ReaderFrame, pageLink } from "@/components/ReaderFrame"
 import { buttonVariants } from "@/components/ui/button"
 import { TooltipProvider } from "@/components/ui/tooltip"
@@ -38,7 +38,10 @@ function PartPager({ guide, index }: { guide: Guide; index: number }) {
   )
 }
 
-const current = () => new URLSearchParams(location.search).get("part") ?? ""
+const current = () => {
+  const params = new URLSearchParams(location.search)
+  return { part: params.get("part") ?? "", example: params.get("example") ?? undefined }
+}
 
 function Sidebar({ guide, active }: { guide: Guide; active: string }) {
   const { items, recipes } = guide
@@ -97,7 +100,9 @@ function Sidebar({ guide, active }: { guide: Guide; active: string }) {
 
 export function GuideSite({ guide, initial }: { guide: Guide; initial: Loaded }) {
   // 同じ部品でも検索経由で開き直した履歴には、別々の読み位置がある。
-  const [place, setPlace] = useState(() => ({ part: current(), query: "", top: 0, beforeSearch: 0 }))
+  const initialPlace = { ...current(), query: "", top: 0, beforeSearch: 0, visit: 0 }
+  // メニュー操作では本文を保つ。同じ部品への再移動時には、直前の選択を持ち越さず URL の見本から開く。
+  const [place, setPlace] = useReducer((prev: typeof initialPlace, next: Omit<typeof initialPlace, "visit">) => ({ ...next, visit: prev.visit + 1 }), initialPlace)
   const { part, query, top, beforeSearch } = place
   const search = useRef<HTMLInputElement>(null)
   const main = useRef<HTMLElement>(null)
@@ -113,7 +118,7 @@ export function GuideSite({ guide, initial }: { guide: Guide; initial: Loaded })
     const origin = query.trim() ? beforeSearch : (main.current?.scrollTop ?? 0)
     // 検索前も現在も先頭なら scrollend は発生しない。
     if (!next.trim()) savePlace("", origin)
-    setPlace({ part, query: next, top: next.trim() ? 0 : origin, beforeSearch: origin })
+    setPlace({ ...current(), query: next, top: next.trim() ? 0 : origin, beforeSearch: origin })
   }
   const item = guide.items.find((i) => i.key === part)
   const recipe = guide.recipes.find((x) => "recipe-" + x.key === part)
@@ -122,7 +127,7 @@ export function GuideSite({ guide, initial }: { guide: Guide; initial: Loaded })
   const browsing = query.trim() || (!item && !recipe && part !== "start")
   useEffect(() => {
     const pop = (event: PopStateEvent) => {
-      setPlace({ part: current(), query: event.state?.guideQuery ?? "", top: event.state?.guideTop ?? 0, beforeSearch: event.state?.beforeSearch ?? 0 })
+      setPlace({ ...current(), query: event.state?.guideQuery ?? "", top: event.state?.guideTop ?? 0, beforeSearch: event.state?.beforeSearch ?? 0 })
     }
     const key = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
@@ -188,7 +193,7 @@ export function GuideSite({ guide, initial }: { guide: Guide; initial: Loaded })
               return
             }
           }
-          setPlace({ part: current(), query: "", top: 0, beforeSearch: 0 })
+          setPlace({ ...current(), query: "", top: 0, beforeSearch: 0 })
           // キーボードでも Enter を繰り返せるよう、ページ送りにフォーカスを残す。
           if ((a.rel !== "prev" && a.rel !== "next") || !next.search) main.current?.focus({ preventScroll: true })
         }}
@@ -226,9 +231,17 @@ export function GuideSite({ guide, initial }: { guide: Guide; initial: Loaded })
           }
         >
           <main ref={main} onScrollEnd={() => savePlace()} tabIndex={-1} className="min-w-0 flex-1 overflow-auto px-3 pt-8 pb-20 outline-none sm:px-9 lg:px-12 lg:pt-12">
-            <SpecProvider initial={single} reader={reader} key={browsing ? "gallery" : part}>
+            <SpecProvider initial={single} reader={reader} key={browsing ? "gallery" : place.visit}>
               <CopyMenu>
-                {browsing ? <Gallery items={visible} query={query} top={top} /> : recipe ? <RecipePage recipe={recipe} /> : item ? <Detail item={item} /> : <Start />}
+                {browsing ? (
+                  <Gallery items={visible} query={query} top={top} />
+                ) : recipe ? (
+                  <RecipePage recipe={recipe} />
+                ) : item ? (
+                  <Detail item={item} example={place.example} />
+                ) : (
+                  <Start />
+                )}
               </CopyMenu>
             </SpecProvider>
           </main>

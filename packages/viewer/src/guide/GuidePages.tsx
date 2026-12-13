@@ -4,7 +4,7 @@ import { useEffect, useState } from "react"
 import { Button, buttonVariants } from "@/components/ui/button"
 import { DocExample } from "@/doc/Doc"
 import { copyText } from "@/lib/clipboard"
-import { review } from "./links"
+import { partURL, review } from "./links"
 
 function CopyButton({ value }: { value: string }) {
   const [state, set] = useState<"idle" | "ok" | "error">("idle")
@@ -65,7 +65,15 @@ export function Start() {
   )
 }
 
-export function Detail({ item }: { item: GuideItem }) {
+export function Detail({ item, example }: { item: GuideItem; example?: string }) {
+  const pick = (name: string) => {
+    // 見本を何度切り替えても「戻る」は直前の部品や検索結果へ戻す。前の図の #ID は引き継がない。
+    try {
+      history.replaceState(history.state, "", partURL(item.key, name))
+    } catch {
+      // 埋め込み先が履歴の変更を許可しない場合も見本は選べる。
+    }
+  }
   return (
     <>
       <div className="mb-3 flex flex-wrap items-center gap-2 text-sm text-faint">
@@ -78,7 +86,7 @@ export function Detail({ item }: { item: GuideItem }) {
       <h1 className="mb-6 text-xl font-semibold tracking-tight">{item.name}</h1>
       {/* 配置前の仮の高さで次の見本を一瞬表示すると、押せる場所が移動する。 */}
       <div className="[&>article>*:has([data-capture-busy])~*]:invisible">
-        <DocExample source={item.body} heading={item.name} />
+        <DocExample source={item.body} selection={{ heading: item.name, initial: example, pick }} />
       </div>
     </>
   )

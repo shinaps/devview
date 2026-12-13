@@ -14,3 +14,11 @@ test("部品とレシピを横断し、本文に登場する語より名前・�
   const byTime = guideSearch({ items: [{ ...item, key: "timeline" }], recipes: [recipe] })
   expect(byTime("time ＴＩＭＥ")).toEqual(byTime("time"))
 })
+
+test("見本名で探すと該当する項目だけを縮図にし、部品名だけなら全体を返す", () => {
+  const body = ["````select 表示方法", "--- 基本", "例1", "--- 信頼区間", "```chart", "日 | 時間", "1日 | 5", "```", "````"].join("\n")
+  const item = { key: "chart", name: "グラフ", group: "推移", use: "", how: "", body }
+  const search = guideSearch({ items: [item], recipes: [] })
+  expect(search("ＣＨＡＲＴ 信頼区間")).toEqual([{ ...item, example: "信頼区間", body: "```chart\n日 | 時間\n1日 | 5\n```" }])
+  expect(search("グラフ")).toEqual([item])
+})

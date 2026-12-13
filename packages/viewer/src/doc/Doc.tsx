@@ -79,8 +79,10 @@ function DrawnChips({ ids }: { ids: string[] }) {
   )
 }
 
+type ExampleSelection = { heading: string; initial?: string; pick: (name: string) => void }
+
 /** ガイドでも本文と同じブロック・カードの配置と操作を使う。文書が自動で足す節は見本に混ぜない。 */
-export function DocExample({ source, thumbnail = false, heading }: { source: string; thumbnail?: boolean; heading?: string }) {
+export function DocExample({ source, thumbnail = false, selection }: { source: string; thumbnail?: boolean; selection?: ExampleSelection }) {
   const { model } = useSpecData()
   const blocks = useMemo(() => parseDoc(source), [source])
   const plan = useMemo(() => planDoc(model, blocks), [blocks, model])
@@ -89,7 +91,7 @@ export function DocExample({ source, thumbnail = false, heading }: { source: str
       <article data-doc-id={model.spec.feature.id} className="min-w-0 text-base leading-[1.8] [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
         <DocPlanCtx value={plan}>
           {blocks.map((block, i) =>
-            block.type === "select" && block.title === heading ? <SelectBlock key={i} block={block} showTitle={false} /> : <Block key={i} block={block} />,
+            blocks.length === 1 && block.type === "select" && selection ? <SelectBlock key={i} block={block} selection={selection} /> : <Block key={i} block={block} />,
           )}
         </DocPlanCtx>
       </article>
@@ -702,12 +704,17 @@ function Block({ block: b, headIds }: { block: DocBlock; headIds?: string[] }) {
 /**
  * 選んで見る(```select 題)。同じ部品の変わり種や案A・案Bを同じ場所に置き、上のボタンで選んだ項目だけを描く
  * (選ばれていない項目は描かないので、図の配置は選んだときに初めて計算する)。
- * ボタンは上のバーの文書の切り替えと同じ部品(PickMenu)。選んだ項目は覚えない(開き直すと最初の項目)。
+ * ボタンは上のバーの文書の切り替えと同じ部品(PickMenu)。通常の文書は最初の項目から、ガイドでは URL で指定した見本から開く。
  * 枠は付けない: 項目の中の部品がそれぞれの枠と図の操作(画像のコピー・保存・大きく見る)を持ち、操作は今選んでいる項目の部品に効く
  */
-function SelectBlock({ block: b, showTitle = true }: { block: Extract<DocBlock, { type: "select" }>; showTitle?: boolean }) {
+function SelectBlock({ block: b, selection }: { block: Extract<DocBlock, { type: "select" }>; selection?: ExampleSelection }) {
   const { model } = useSpecData()
-  const [k, setK] = useState(0)
+  const [k, setK] = useState(() =>
+    Math.max(
+      0,
+      b.items.findIndex((item) => item.name === selection?.initial),
+    ),
+  )
   const { planOf } = useContext(DocPlanCtx)
   const refs = useMemo(() => b.items.map((x) => itemRefs(model, x.parts, planOf)), [b, model, planOf])
   useEffect(
@@ -739,13 +746,14 @@ function SelectBlock({ block: b, showTitle = true }: { block: Extract<DocBlock, 
       <div className="-ml-2.5 flex">
         <PickMenu
           label={b.title ? `${b.title}を選ぶ` : "見る項目を選ぶ"}
-          prefix={showTitle ? b.title || undefined : undefined}
+          prefix={selection?.heading === b.title ? undefined : b.title || undefined}
           value={String(k)}
           options={b.items.map((x, i) => ({ id: String(i), label: x.name }))}
           onPick={(id) => {
             if (Number(id) === k) return
             keepTop(root.current)
             setK(Number(id))
+            selection?.pick(b.items[Number(id)].name)
           }}
         />
       </div>

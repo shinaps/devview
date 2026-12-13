@@ -108,8 +108,9 @@ function Grid({ items, top }: { items: GuideResult[]; top: number }) {
             <div className="overflow-hidden rounded-xl border border-line bg-panel transition-colors group-hover:border-faint">
               <Thumbnail item={item} mounted={visible.has(item.key)} />
             </div>
-            <a data-guide href={partURL(item.key)} className="mt-3 flex items-center gap-2 text-sm font-semibold after:absolute after:inset-0 after:rounded-xl">
+            <a data-guide href={partURL(item.key, item.example)} className="mt-3 flex items-center gap-2 text-sm font-semibold after:absolute after:inset-0 after:rounded-xl">
               {item.name}
+              {item.example && <span className="font-normal text-muted-foreground">{item.example}</span>}
             </a>
           </div>
         ),
