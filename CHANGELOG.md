@@ -2,6 +2,8 @@
 
 ## 次の版
 
+## 0.63.6
+
 - ガイドと README の実行例を `bunx @shinaps/devview` に短縮しました。本体は GitHub Releases の最新版を取得します。
 
 ## 0.63.5
