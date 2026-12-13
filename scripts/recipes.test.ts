@@ -14,6 +14,23 @@ test("作業記録の日付と分類で集計し、未記録の日を補間し�
   expect(() => workTime([row, { ...row, date: "2025-02-29" }])).toThrow("2件目")
 })
 
+test("調査した作業記録を標準入力で渡してもファイルと同じ結果になる", () => {
+  const dir = mkdtempSync(join(tmpdir(), "devview-work-"))
+  try {
+    const data = JSON.stringify([{ date: "2026-12-01", minutes: 90, category: "調査" }])
+    writeFileSync(join(dir, "log.json"), data)
+    for (const input of ["log.json", "-"]) {
+      execFileSync(process.execPath, [join(import.meta.dir, "../packages/cli/bin/devview.js"), "recipe", "time", "--log", input, "-o", "out" + input + ".md"], {
+        cwd: dir,
+        input: input === "-" ? data : "",
+      })
+    }
+    expect(readFileSync(join(dir, "out-.md"), "utf8")).toBe(readFileSync(join(dir, "outlog.json.md"), "utf8"))
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 // 作業ツリーが違っても、同じコミットを対象にしたレポートは変えない。
 test("レシピは Git の確定した内容だけを読み、出力時に既存ファイルを上書きしない", () => {
   const dir = mkdtempSync(join(tmpdir(), "devview-recipes-"))

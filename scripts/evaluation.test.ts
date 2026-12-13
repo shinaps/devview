@@ -1,0 +1,38 @@
+import { expect, test } from "bun:test"
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+
+test("採点で初稿の欠落や壊れたデータを見落とさず、他の文書は最後まで採点する", () => {
+  const root = mkdtempSync(join(tmpdir(), "devview-eval-"))
+  try {
+    const draft = (name: string) => {
+      const dir = join(root, name, ".devview")
+      mkdirSync(dir, { recursive: true })
+      writeFileSync(join(root, name, "brief.md"), "依頼")
+      return dir
+    }
+    mkdirSync(join(draft("empty"), "sample.md"))
+    const mixed = draft("mixed")
+    copyFileSync(join(import.meta.dir, "../examples/order-payments.json"), join(mixed, "brief.json"))
+    writeFileSync(join(mixed, "brief.md"), "# 一覧\n```devview api\n```")
+    const broken = draft("broken")
+    writeFileSync(join(broken, "sample.md"), "# 文書")
+    writeFileSync(join(broken, "sample.json"), "{")
+    const flow = draft("flow")
+    for (const file of ["inline-flow.md", "inline-flow.json"]) copyFileSync(join(import.meta.dir, "fixtures", file), join(flow, file))
+    const result = Bun.spawnSync([process.execPath, join(import.meta.dir, "../evals/collect.ts"), root, "--strict", "--json"])
+    expect(result.exitCode).toBe(1)
+    const rows = JSON.parse(result.stdout.toString())
+    expect(rows.map((r) => [r.case, r.check.ok])).toEqual([
+      ["broken", false],
+      ["empty", false],
+      ["flow", true],
+      ["mixed", true],
+    ])
+    expect(rows[3].parts).toEqual({ API: 1, イベント: 1 })
+    expect(rows[2].parts).toEqual({ 手順図: 1 })
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})

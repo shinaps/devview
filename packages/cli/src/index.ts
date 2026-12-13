@@ -13,7 +13,7 @@ const flag = (name: string, example: string) => {
   const i = args.indexOf(name)
   if (i < 0) return undefined
   const v = args[i + 1]
-  if (v === undefined || v.startsWith("-")) {
+  if (v === undefined || (v.startsWith("-") && !(name === "--log" && v === "-"))) {
     console.error(`${c.red}${name} の後ろに値がありません。${c.reset}${name} ${example} のように書いてください。`)
     process.exit(1)
   }

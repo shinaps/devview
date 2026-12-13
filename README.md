@@ -2,7 +2,11 @@
 
 設計や実装レビューを、図や差分を交えた Markdown でまとめ、ブラウザで読める単一の HTML に書き出します。
 
-[部品一覧](https://shinaps.github.io/devview/) · [使い方](https://shinaps.github.io/devview/?part=start) · [実装レビューの例](https://shinaps.github.io/devview/?doc=photo-upload)
+## [部品ガイドを開く ↗](https://shinaps.github.io/devview/)
+
+[![DevView の部品ガイド。図や表の表示例を選んで試せます](docs/guide.png)](https://shinaps.github.io/devview/)
+
+[使い方](https://shinaps.github.io/devview/?part=start) · [実装レビューの例](https://shinaps.github.io/devview/?doc=photo-upload)
 
 ## エージェント向け: インストール手順
 
@@ -45,11 +49,10 @@ Git リポジトリで実行すると、現在のコミットをもとに一時�
 | 知りたいこと | コマンド |
 | --- | --- |
 | 開発の期間と活動日 | `devview recipe time` |
-| 作業別の工数 | `devview recipe time --log work.json` |
 | JavaScript・TypeScript のファイル構成と静的な参照 | `devview recipe layers` |
 | 最近変更が集中したファイル | `devview recipe hotspots` |
 
-実働時間は作業記録の分数を足します。Git のコミット間隔からは推定しません。`work.json` の例は `[{"date":"2026-12-01","minutes":90,"category":"設計"}]` です。作業記録だけでも集計できます。
+作業別の工数は「このプロジェクトにかかった時間を作業別に見せて」と頼むと、エージェントが作業記録を探します。コミットの間隔から実働時間を推定しません。
 
 `-o report.html` で保存先を指定できます。`-o report.md` なら編集できる Markdown を書き出します。どちらも既存ファイルを上書きしません。
 

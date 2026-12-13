@@ -11,6 +11,6 @@ export const recipeHelp = [
   ...recipes.map((x) => x.key.padEnd(12) + x.description),
   "",
   "対象は現在の Git リポジトリの HEAD。未コミットの変更は含みません。",
-  `実働時間は ${cli} recipe time --log work.json で集計できます。`,
-  'work.json の例  [{"date":"2026-12-01","minutes":90,"category":"設計"}]',
+  `作業別の実績は ${cli} recipe time --log <ファイル> で集計します。標準入力は --log -。`,
+  'JSON の例  [{"date":"2026-12-01","minutes":90,"category":"設計"}]',
 ].join("\n")

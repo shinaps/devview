@@ -10,7 +10,7 @@ import { git } from "./report.js"
 import { recipes, recipeHelp } from "./menu.js"
 export function recipe(name: string, log?: string) {
   if (!recipes.some((x) => x.key === name) || (log && name !== "time")) throw new Error(recipeHelp)
-  if (log) return workTime(JSON.parse(readFileSync(log, "utf8"))).join("\n\n") + "\n"
+  if (log) return workTime(JSON.parse(readFileSync(log === "-" ? 0 : log, "utf8"))).join("\n\n") + "\n"
   const ref = git(["rev-parse", "--verify", "HEAD"]).toString().trim()
   const shallow = name !== "layers" && git(["rev-parse", "--is-shallow-repository"]).toString().trim() === "true"
   const report = name === "layers" ? layers(ref) : name === "time" ? activity(ref) : hotspots(ref, shallow)

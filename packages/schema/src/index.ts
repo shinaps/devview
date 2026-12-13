@@ -2915,7 +2915,7 @@ export const MAX_DOC_CHARS = 2500
 
 /**
  * 文書の最初の「# 題」を題名にし、本文からは外す(画面では題名として上に出す)。
- * check と評価の集計(evals/collect.mjs)が同じ本文を数えるよう、ここに置く。
+ * check と評価の集計(evals/collect.ts)が同じ本文を数えるよう、ここに置く。
  * 外した行は空の行で残す(check が知らせる「文書 N 行目」を、書き手が開いた .md の行の番号と合わせるため)
  */
 export function splitTitle(md: string): { title?: string; body: string } {
@@ -2925,7 +2925,7 @@ export function splitTitle(md: string): { title?: string; body: string } {
 
 /**
  * 文書の全体の字数。囲み(```)の外の Markdown の空白以外の字で、表・見出し・箇条書きも入る。囲みの部品とコードは数えない。
- * 上限 2500 の注意と、check の成功の行に出す「全体」を同じ数え方にする(評価の集計 evals/collect.mjs もこの数を使う)
+ * 上限 2500 の注意と、check の成功の行に出す「全体」を同じ数え方にする(評価の集計 evals/collect.ts もこの数を使う)
  */
 export function docProse(doc: string, blocks = parseDoc(doc)): number {
   return blocks.reduce((n, b) => n + (b.type === "md" ? b.text.replace(/\s/g, "").length : 0), 0)
@@ -3415,10 +3415,23 @@ export function validate(raw: unknown): Validation {
         message: `${q.id} に選択肢がある場合は、案を options(title・pros・cons)に、推す案を recommend に、理由を reason に書いてください。事実確認や承認だけなら本文や注記に書けます`,
       }),
   )
-  // 推す理由は「案n を推す。」に続けて出すので、推す案がないと何の理由か分からない
-  spec.questions.forEach(
-    (q, i) => q.reason && !q.recommend && warnings.push({ path: `questions.${i}.reason`, message: `${q.id} に推す理由(reason)がありますが、推す案(recommend)がありません` }),
-  )
+  // 番号と根拠は対で表示する。案の違いが名前から分からないと、推す対象を特定できない。
+  spec.questions.forEach((q, i) => {
+    const path = `questions.${i}`
+    if (q.reason && !q.recommend) warnings.push({ path: path + ".reason", message: `${q.id} に推す理由(reason)がありますが、推す案(recommend)がありません` })
+    if (q.recommend && q.recommend <= q.options.length && !q.reason?.trim())
+      warnings.push({
+        path: path + ".reason",
+        message: `${q.id} の案${q.recommend}を推す理由(reason)を、材料にある判断基準と結び付けてください。決め手が不明なら何を確かめるかを書いてください`,
+      })
+    const names = new Set<string>()
+    q.options.forEach((o, j) => {
+      const name = o.title.trim()
+      if (names.has(name))
+        warnings.push({ path: `${path}.options.${j}.title`, message: `${q.id} の案名「${name}」が重複しています。違いが分かる名前にするか、同じ案をまとめてください` })
+      names.add(name)
+    })
+  })
   // 長所か短所の欠けた案は、カードで片側だけが並び、推す理由が対案と何で分かれるのかを読み手が確かめられない(評価で Codex の文書に多かった。
   // 3つとも空のときだけでは一度も鳴らず、片方だけ空の案が残った)。比べる数(values)があれば数で比べられるので外す
   spec.questions.forEach(
@@ -3427,7 +3440,7 @@ export function validate(raw: unknown): Validation {
       q.options.forEach(
         (o, j) =>
           (!o.pros || !o.cons) &&
-          !o.values &&
+          !Object.keys(o.values ?? {}).length &&
           warnings.push({
             path: `questions.${i}.options.${j}`,
             message: `${q.id} の案「${o.title}」に長所(pros)か短所(cons)がありません(比べる数 values があればよい)。推す案と何で分かれるかを、文書にある数で書いてください`,

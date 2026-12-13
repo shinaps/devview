@@ -1,24 +1,23 @@
 // 評価の自動で取れる所を集める: 文書に使われた部品の種類・devview check の結果・地の文と全体の字数(check と同じ数え方)。
-// 使い方: bun evals/collect.ts <作業の置き場所> [--json]
+// 使い方: bun evals/collect.ts <作業の置き場所> [--json] [--strict]
 //   作業の置き場所は、ケースごとのフォルダ(01-new-booking-service など)を並べたもの。各フォルダの .devview/*.md を読む。
 //   続きのページ(<id>.<page>.md)は別の文書にせず、<id>.md と合わせて1つの文書として数える(部品も字数も全ページの和)。
 //   evals/cases/<同じ名前>/rubric.md の頭の「必須:」「不適切:」の行と照らし、必須の漏れ・不適切な使用を出す。
 //   作業の置き場所に examples のような .devview のないフォルダを渡すと、その中の .md を1つの文書として読む(この集計の確かめ用)。
 // 部品の名前は evals/README.md の「部品の名前」と同じ。ルーブリックもこの名前だけで書く。
 // 文書の読み方は devview の check と同じ parseDoc を使う(自前の読み方にすると、check が読む部品とずれる)。
-import { execFileSync } from "node:child_process"
+import type { Figure } from "../packages/schema/src/figures.ts"
+import { load, pageOwner } from "../packages/cli/src/documents.ts"
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs"
-import { basename, dirname, join, resolve } from "node:path"
-import { fileURLToPath } from "node:url"
-import { PAGE_ID, allBlocks, docBodyProse, docProse, parseDoc, splitTitle } from "../packages/schema/src/index.ts"
+import { basename, join, resolve } from "node:path"
+import { parseInlineSpec, allBlocks, docBodyProse, docProse, parseDoc } from "../packages/schema/src/index.ts"
 
-const here = dirname(fileURLToPath(import.meta.url))
-const cli = resolve(here, "../packages/cli/bin/devview.js")
+const here = import.meta.dir
 const args = process.argv.slice(2)
 const asJson = args.includes("--json")
 const root = args.find((a) => !a.startsWith("--"))
 if (!root) {
-  console.error("使い方: bun evals/collect.ts <作業の置き場所> [--json]")
+  console.error("使い方: bun evals/collect.ts <作業の置き場所> [--json] [--strict]")
   process.exit(1)
 }
 
@@ -40,8 +39,8 @@ const REMOVED = [
   "シーケンス図",
 ]
 
-const FIGURE = { mindmap: "マインドマップ", wbs: "WBS", sankey: "サンキー", pie: "円グラフ", treemap: "ツリーマップ", radar: "レーダー", packet: "パケット図", block: "ブロック図" }
-const LANE = { gantt: "ガントチャート", journey: "ユーザージャーニー", kanban: "かんばん", gitgraph: "ブランチ図", timing: "タイミング図" }
+const FIGURE: Record<Figure["kind"], string> = { sankey: "サンキー", pie: "円グラフ", calc: "試算", math: "数式" }
+const LANE = { gantt: "ガントチャート", journey: "ユーザージャーニー", gitgraph: "ブランチ図", replies: "レビューへの対応" }
 // devview から消えた部品の囲みは、ふつうのコードとして読まれる。言語の名前で消す部品に数える
 const GONE = {
   quadrant: "象限図",
@@ -66,7 +65,7 @@ function idIndex(spec) {
   for (const b of spec.data?.buckets ?? []) put(b.name, "ER図・テーブル")
   for (const s of spec.stories ?? []) put(s.id, "手順図")
   for (const f of spec.flows ?? []) put(f.id, "手順図")
-  for (const e of spec.endpoints ?? []) put(e.id, e.method === "event" ? "イベント" : "API")
+  for (const e of spec?.endpoints ?? []) put(e.id, e.method === "event" ? "イベント" : "API")
   for (const i of spec.impacts ?? []) put(i.id, "影響のカード")
   for (const d of spec.decisions ?? []) put(d.id, "判断")
   for (const q of spec.questions ?? []) put(q.id, "未決事項")
@@ -91,28 +90,14 @@ function mdParts(text) {
   return out
 }
 
-/** <id>.<page>.md の <page>。同じフォルダに <id>.md があるときだけページとみなす(devview の CLI と同じ決まり) */
-function pageOf(mdFile) {
-  const m = /^(.+)\.([^.]+)\.md$/.exec(basename(mdFile))
-  return m && PAGE_ID.test(m[2]) && existsSync(join(dirname(mdFile), `${m[1]}.md`)) ? m[2] : undefined
-}
-
-/** 文書の続きのページのファイル(<id>.<page>.md) */
-function pagesOf(mdFile) {
-  const base = basename(mdFile, ".md")
-  return readdirSync(dirname(mdFile))
-    .filter((f) => f.startsWith(`${base}.`) && f.endsWith(".md") && PAGE_ID.test(f.slice(base.length + 1, -3)))
-    .sort()
-    .map((f) => join(dirname(mdFile), f))
-}
-
-/** 1つの文書(続きのページと、あれば同じ名前の JSON)に使われた部品の名前と数 */
-export function partsOf(mdFile) {
-  const pages = [mdFile, ...pagesOf(mdFile)].map((f) => splitTitle(readFileSync(f, "utf8")).body)
+// check と同じ読み込みを使い、壊れた JSON もそのケースの検査失敗として集計する。
+function partsOf(mdFile: string) {
+  const { spec, ok, errors, warnings } = load(mdFile)
+  const text = [...errors, ...warnings].map((e) => [e.path, e.message].filter(Boolean).join(" ")).join("\n")
+  const check = { ok, errors: errors.length, warns: warnings.length, text }
+  const pages = [spec?.doc ?? "", ...(spec?.pages ?? []).map((p) => p.doc)]
   const doc = pages.join("\n")
-  const jsonFile = mdFile.replace(/\.md$/, ".json")
-  const spec = existsSync(jsonFile) ? JSON.parse(readFileSync(jsonFile, "utf8")) : {}
-  const ids = idIndex(spec)
+  const ids = idIndex(spec ?? {})
   const parts = new Map<string, number>()
   const add = (p) => p && parts.set(p, (parts.get(p) ?? 0) + 1)
   for (let i = 1; i < pages.length; i++) add("ページ")
@@ -122,9 +107,12 @@ export function partsOf(mdFile) {
       case "md":
         mdParts(b.text).forEach(add)
         break
-      case "arch":
-        add("構成図")
+      case "arch": {
+        const inline = b.inline === undefined ? undefined : parseInlineSpec(b.inline, spec)
+        if (!inline) add("構成図")
+        else if ("spec" in inline) add(inline.kind === "flow" ? "手順図" : "構成図")
         break
+      }
       case "er":
         add("ER図・テーブル")
         break
@@ -132,7 +120,8 @@ export function partsOf(mdFile) {
         add("前提")
         break
       case "list":
-        add(b.what === "api" ? ((spec.endpoints ?? []).every((e) => e.method === "event") && spec.endpoints?.length ? "イベント" : "API") : LIST[b.what])
+        if (b.what === "api") new Set((spec?.endpoints ?? []).map((e) => (e.method === "event" ? "イベント" : "API"))).forEach(add)
+        else add(LIST[b.what])
         break
       case "embed":
         new Set(b.ids.map((id) => ids.get(id) ?? (id.includes(".") ? "ER図・テーブル" : "不明な ID"))).forEach(add)
@@ -178,30 +167,12 @@ export function partsOf(mdFile) {
     }
   }
   // 段階ごとの図は、表の [[V-n]] のチップや手順・部品の attach からも開ける
-  if (spec.views?.length && !parts.has("段階の図") && (/\[\[V-\d+\]\]/.test(doc) || /"attach"/.test(JSON.stringify(spec)))) add("段階の図")
+  if (spec?.views?.length && !parts.has("段階の図") && (/\[\[V-\d+\]\]/.test(doc) || /"attach"/.test(JSON.stringify(spec)))) add("段階の図")
   // 前提はデータに書けば、置かなくても文書の終わりに出る
-  if (spec.assumptions?.length && !parts.has("前提")) add("前提")
+  if (spec?.assumptions?.length && !parts.has("前提")) add("前提")
   // check と同じく、題名になる最初の「# 題」の行は地の文に数えない(各ページの題も)。字数は全ページの和と、最初のページ
   const sum = (f) => pages.reduce((n, p) => n + f(p), 0)
-  return { parts, prose: sum(docProse), bodyProse: sum(docBodyProse), firstProse: docProse(pages[0]), pages: pages.length, doc }
-}
-
-/** devview check の結果(✓ / ✗・error と warn の数) */
-function checkOf(mdFile) {
-  const jsonFile = mdFile.replace(/\.md$/, ".json")
-  const target = existsSync(jsonFile) ? jsonFile : mdFile
-  let out = ""
-  let ok = true
-  try {
-    out = execFileSync("bun", [cli, "check", target], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] })
-  } catch (e) {
-    out = `${e.stdout ?? ""}${e.stderr ?? ""}`
-    ok = false
-  }
-  const plain = Bun.stripANSI(out)
-  const errors = (plain.match(/^\s+error\s/gm) ?? []).length
-  const warns = (plain.match(/^\s+warn\s/gm) ?? []).length
-  return { ok: ok && !errors, errors, warns, text: plain.trim() }
+  return { parts, prose: sum(docProse), bodyProse: sum(docBodyProse), firstProse: docProse(pages[0]), pages: pages.length, check }
 }
 
 /** rubric.md の頭の「必須:」「推奨:」「不適切:」の行。必須の「A|B」はどちらかがあればよい */
@@ -222,27 +193,42 @@ function rubricOf(caseName) {
 function docsIn(dir) {
   const out = []
   const mds = (d) =>
-    existsSync(d)
-      ? readdirSync(d)
-          .filter((f) => f.endsWith(".md"))
-          .map((f) => join(d, f))
-          .filter((f) => !pageOf(f))
+    statSync(d, { throwIfNoEntry: false })?.isDirectory()
+      ? readdirSync(d, { withFileTypes: true })
+          .filter((f) => f.isFile() && f.name.endsWith(".md") && (d !== dir || !["brief.md", "rubric.md"].includes(f.name)))
+          .map((f) => join(d, f.name))
+          .filter((f) => !pageOwner(f))
       : []
   const subs = readdirSync(dir).filter((f) => statSync(join(dir, f)).isDirectory() && !f.startsWith("."))
-  for (const s of subs.sort()) for (const md of mds(join(dir, s, ".devview"))) out.push({ caseName: s, md })
+  for (const s of subs.sort()) {
+    const files = mds(join(dir, s, ".devview"))
+    if (!files.length && (existsSync(join(dir, s, "brief.md")) || rubricOf(s))) out.push({ caseName: s, md: null })
+    for (const md of files) out.push({ caseName: s, md })
+  }
   if (!out.length) for (const md of [...mds(join(dir, ".devview")), ...mds(dir)]) out.push({ caseName: basename(dir), md })
+  if (!out.length && rubricOf(basename(dir))) out.push({ caseName: basename(dir), md: null })
   return out
 }
 
 const rows = docsIn(resolve(root)).map(({ caseName, md }) => {
-  const { parts, prose, bodyProse, firstProse, pages } = partsOf(md)
-  const check = checkOf(md)
+  const { parts, prose, bodyProse, firstProse, pages, check } = md
+    ? partsOf(md)
+    : {
+        parts: new Map<string, number>(),
+        prose: 0,
+        bodyProse: 0,
+        firstProse: 0,
+        pages: 0,
+        check: { ok: false, errors: 1, warns: 0, text: "文書がありません" },
+      }
   const r = rubricOf(caseName)
   const used = [...parts.keys()]
   const missing = r ? r.must.filter((m) => !m.split("|").some((alt) => parts.has(alt.trim()))) : []
   const misused = [...new Set([...(r ? r.bad.filter((b) => parts.has(b)) : []), ...used.filter((u) => REMOVED.includes(u))])]
-  return { case: caseName, doc: basename(md), parts: Object.fromEntries(parts), missing, misused, check, prose, bodyProse, firstProse, pages, rubric: Boolean(r) }
+  return { case: caseName, doc: md ? basename(md) : null, parts: Object.fromEntries(parts), missing, misused, check, prose, bodyProse, firstProse, pages, rubric: Boolean(r) }
 })
+
+if (args.includes("--strict") && (!rows.length || rows.some((r) => !r.rubric || !r.check.ok || r.check.warns || r.missing.length || r.misused.length))) process.exitCode = 1
 
 if (asJson) console.log(JSON.stringify(rows, null, 2))
 else {
@@ -256,7 +242,7 @@ else {
     // ページがあれば、字数は全ページの和で、最初のページの全体を添える(check の 2500 字の上限はページごと)
     const size = r.pages > 1 ? `地の文 ${r.bodyProse}字・全体 ${r.prose}字(${r.pages}ページの和。最初のページ ${r.firstProse}字)` : `地の文 ${r.bodyProse}字・全体 ${r.prose}字`
     const check = `${r.check.ok ? "✓" : "✗"} error ${r.check.errors} / warn ${r.check.warns} / ${size}`
-    const note = r.rubric ? "" : "rubric なし"
+    const note = !r.doc ? r.check.text : r.rubric ? "" : "rubric なし"
     // 1つのケースに文書が2つ以上あれば、どの文書の行かを添える
     const name = rows.filter((x) => x.case === r.case).length > 1 ? `${r.case}(${r.doc})` : r.case
     console.log(`| ${cell(name)} | ${cell(parts)} | ${cell(r.missing.join("、") || "なし")} | ${cell(r.misused.join("、") || "なし")} |  | ${cell(check)} | ${cell(note)} |`)

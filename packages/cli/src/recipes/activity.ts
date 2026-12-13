@@ -1,4 +1,3 @@
-import { cli } from "../runtime.js"
 import { add, block, git, label, ranked, table } from "./report.js"
 
 function trend(days: Map<string, number>, unit: string) {
@@ -30,13 +29,9 @@ export function activity(ref: string) {
   if (!days.size) throw new Error("マージ以外のコミットがありません")
   return [
     "# 開発時間と活動日",
-    "作業記録を指定していないため実働時間は不明です。Git の履歴で、変更を記録した日と件数を確認できます。",
+    "コミットした人の現地日付で集計しました。Git の履歴だけでは実働時間は不明です。",
     block("stats", [days.size + "日 | コミットがあった日", dates.length + "件 | コミット | マージを除く"]),
     trend(days, "コミット数(件)"),
-    "コミットした人の現地日付で集計しています。実働時間と作業別の内訳を出すには、作業記録を指定します。",
-    block("sh", [`${cli} recipe time --log work.json`]),
-    "work.json の記入例（架空のデータ）",
-    block("json", ['[{"date":"2026-12-01","minutes":90,"category":"設計"}]']),
   ]
 }
 
