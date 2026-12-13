@@ -6,7 +6,7 @@ description: エージェントが人に何かを見せたいときに、devview
 # devview
 
 <!-- CLI -->
-起動手順で CLI を指定された場合はその指示に従う。それ以外では、手元の `devview --version` が `0.63.1` のときだけその CLI を使う。未導入または別の版なら、以下と手引きの `devview` を `bunx -p https://github.com/shinaps/devview/releases/download/v0.63.1/devview.tgz devview` に置き換える。
+起動手順で CLI を指定された場合はその指示に従う。それ以外では、手元の `devview --version` が `0.63.2` のときだけその CLI を使う。未導入または別の版なら、以下と手引きの `devview` を `bunx -p https://github.com/shinaps/devview/releases/download/v0.63.2/devview.tgz devview` に置き換える。
 <!-- /CLI -->
 
 人に見せたいことを、1枚の文書(Markdown)にして見せる。図や表は自分で描かず、devview の部品を埋め込む。書き方・部品・呼び出し方は、同じフォルダの手引き(`devview.md` と、そこから指すファイル)にある。
