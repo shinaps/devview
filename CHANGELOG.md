@@ -2,6 +2,8 @@
 
 ## 次の版
 
+## 0.68.0
+
 - [Cloudflare Workers](https://github.com/shinaps/devview/blob/main/docs/workers.md) で画像を生成できます。`@shinaps/devview/cloudflare` は Browser Run のバインディングで DevView と同じ表示を描画し、`@shinaps/devview/worker` は Wasm で軽量な PNG を作ります。
 
 ## 0.67.0
