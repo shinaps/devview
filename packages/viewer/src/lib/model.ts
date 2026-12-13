@@ -248,11 +248,6 @@ export function pageModel(m: Model, page: string): Model {
   return v
 }
 
-/** "components.2.zone" のような検証パスから要素IDを引く */
-export function pathToId(spec: Spec, path: string): string | undefined {
-  return elements(spec).find((x) => path === x.path || path.startsWith(`${x.path}.`))?.id
-}
-
 export interface Loaded {
   guide?: Guide
   model: Model

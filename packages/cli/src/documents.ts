@@ -127,6 +127,9 @@ export function documentFile(path: string) {
   const json = main.replace(/\.md$/, ".json")
   return existsSync(json) ? json : main
 }
+// BOM 付きで保存されたデータも、表示と監視対象の探索で同じ内容を読む。
+const readJson = (file: string) => JSON.parse(readFileSync(file, "utf8").replace(/^\uFEFF/, ""))
+
 function read(file: string, pageFiles: ReturnType<typeof pageIndex>): Loaded {
   if (file.endsWith(".md")) {
     const id = basename(file, ".md")
@@ -138,7 +141,7 @@ function read(file: string, pageFiles: ReturnType<typeof pageIndex>): Loaded {
   }
   let raw
   try {
-    raw = JSON.parse(readFileSync(file, "utf8"))
+    raw = readJson(file)
   } catch (e) {
     // ない・読めないファイルは load が受ける
     if (!(e instanceof SyntaxError)) throw e
@@ -249,7 +252,7 @@ export function assetsOf(f: string, pageFiles = pageIndex()): Set<string> {
     for (const page of [md, ...pageFiles(f).map((p) => p.file)])
       if (existsSync(page)) for (const x of docImages(parseDoc(readFileSync(page, "utf8")))) out.add(resolve(dirname(page), x.path))
     if (f.endsWith(".json")) {
-      const raw = JSON.parse(readFileSync(f, "utf8"))
+      const raw = readJson(f)
       const comps = [...(raw?.components ?? []), ...(raw?.views ?? []).flatMap((v: { components?: unknown[] }) => v?.components ?? [])]
       for (const comp of comps) if (typeof comp?.icon === "string" && !comp.icon.startsWith("data:")) out.add(resolve(dirname(f), comp.icon))
     }

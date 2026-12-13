@@ -4,13 +4,20 @@ import type { SpecSummary } from "@shinaps/devview-schema"
 import { documentFile, load, pageIndex, specFiles, type Loaded } from "./documents.js"
 
 /** serve 一つにつき一つの名前帳。本文や画像は保存後に古いものを返さないよう、リクエストをまたいで保持しない。 */
-export function documentLibrary(dir: string, pick?: string) {
+export function documentLibrary(dir: string, pick?: string, onIssues?: (v: Loaded) => void) {
+  const reported = new Map<string, string>()
   const files = () => (pick ? specFiles(documentFile(pick)) : specFiles(dir))
   // 書きかけの JSON でも URL と選択中の題名を変えない。
   const names = new Map<string, { id: string; title: string }>()
   const known = (file: string) => names.get(file) ?? { id: basename(file).replace(/\.(json|md)$/, ""), title: basename(file) }
   function read(file: string, pages = pageIndex()) {
     const doc = load(file, pages)
+    if (onIssues && (doc.errors.length || doc.warnings.length)) {
+      // 監視通知の直後にブラウザから同じ文書を取得しても、同じ診断は一度だけ出す。
+      const signature = JSON.stringify([doc.errors, doc.warnings])
+      if (reported.get(file) !== signature) onIssues(doc)
+      reported.set(file, signature)
+    } else reported.delete(file)
     if (doc.spec) {
       const { id, title } = doc.spec.feature
       names.set(file, { id, title })
@@ -60,6 +67,7 @@ export function documentLibrary(dir: string, pick?: string) {
     const previous = known(file).id
     if (!existsSync(file)) {
       names.delete(file)
+      reported.delete(file)
       return { ok: true, id: previous }
     }
     const doc = read(file)

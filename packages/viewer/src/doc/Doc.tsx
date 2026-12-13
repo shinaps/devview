@@ -23,8 +23,7 @@ import { flushSync } from "react-dom"
 import { createContext, Fragment, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { Card, Checks, chipsClass, CodeBlock, ColumnLink, HScroll, DocumentItem, RefChip, STATES_COLUMN_ATTR } from "../components/parts"
 import { CodeFence } from "../components/CodeFence"
-import { Toc } from "../components/Shell"
-import { assumptionsEnd, ASSUMPTIONS_HEAD, autoSections, docText, outline, QUESTIONS_HEAD } from "../lib/doc"
+import { assumptionsEnd, ASSUMPTIONS_HEAD, autoSections, docText, QUESTIONS_HEAD } from "../lib/doc"
 import { cn } from "@/lib/utils"
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Heading, Markdown, Prose } from "../components/Markdown"
@@ -37,9 +36,7 @@ import { PickMenu } from "../components/PickMenu"
 import { onChoose, onReveal } from "../lib/select"
 import { ScopedSpec, useSpecData, useUI } from "../lib/store"
 import type { Model } from "../lib/model"
-import { COLUMN_REM, REM } from "../lib/measure"
 import { keepTop, useKeepCenter } from "../lib/keepCenter"
-import { storage } from "../lib/storage"
 import { OrientKeyCtx } from "../lib/overlay"
 import { ExpandCtx, onLeaveOverlays, type OpenIntent } from "../lib/overlay"
 import { BucketCard, CardGroupProvider, SharedAccess, sharedAccess, TableCard } from "./Data"
@@ -100,7 +97,7 @@ export function DocExample({ source, thumbnail = false, selection }: { source: s
   )
 }
 
-export function Doc() {
+export function Doc({ heads }: { heads: DocHeading[] }) {
   const { model } = useSpecData()
   const f = model.spec.feature
   // 構成図に渡す強調の配列を、描き直しのたびに作り直さない(作り直すと配置し直しになる)
@@ -109,7 +106,6 @@ export function Doc() {
   // ビューアが足す節(見出しより前の未決事項・終わりの前提)。本文に見出しを出し、目次は outline が同じ規則で項目にする。終わりの前提は最初のページだけ
   const auto = useMemo(() => autoSections(model.spec, blocks, assumptionsEnd(model)), [model, blocks])
   // 見出しの id は目次と同じ outline で文書全体を通して決め、ブロックごとに渡す(同じ見出しが別のブロックにあっても一意になる)
-  const heads = useMemo(() => outline(model), [model])
   const idsOf = (block: number | "end") => heads.filter((h) => h.block === block).map((h) => h.id)
   // ほかのページでは、題はそのページの題(文書の題はページの木の頭に出る)
   const sub = model.page ? model.pages.find((p) => p.id === model.page) : undefined
@@ -117,15 +113,12 @@ export function Doc() {
   useEffect(() => {
     document.title = `${sub ? `${sub.title} — ${f.title}` : f.title} — devview`
   }, [f.title, sub])
-  // 本文の列を目次と並べて入らない幅まで広げたときは、目次の列を畳み、本文を画面の幅いっぱいまで使わせる
-  const [folded, setFolded] = useState(false)
   return (
-    // 目次は本文の列の右の縁のすぐ外に置き、列と一緒に動く(Column)。画面が狭いときと、本文の列を広げきったときは目次を畳む。
     // 大きく見る画面で選んだ図の向きは、文書ごとに覚える
     <OrientKeyCtx value={`devview:orient:${f.id}`}>
       <div className="@container/doc">
         <div data-doc-grid className="grid px-10 pt-9 pb-24 max-md:px-4 max-md:pt-5 max-md:pb-12 print:p-0">
-          <Column folded={folded} onFolded={setFolded} heads={heads}>
+          <Column>
             <header className="mb-6">
               <BackButton />
               <h1 className="text-xl font-semibold tracking-[-0.02em]">{sub?.title ?? f.title}</h1>
@@ -206,221 +199,32 @@ function Assumptions({ end, id }: { end?: boolean; id?: string }) {
   )
 }
 
-/** 本文の列の既定の幅(rem) */
-const COL_DEFAULT = COLUMN_REM
-const COL_MIN = 26
-/** キーで本文の幅を変える1回の量(rem)。左右対称に広がるので、片側ずつ 1rem */
-const COL_STEP = 2
-const COL_KEY = "devview:column"
-/**
- * 保存した幅(rem)。保存がないときと既定の幅のときは null(読み手が幅を選んでいない)。
- * 既定の幅は画面が狭いと目次の横に入らないが、選んでいない幅で目次を畳むと、誰も広げていないのに目次が消えるので、選んだ幅とは分ける
- */
-const savedColumn = () => {
-  const v = Number(storage.getItem(COL_KEY))
-  return v >= COL_MIN && v !== COL_DEFAULT ? v : null
-}
-/** 本文の列の右の縁から目次までの間(rem)。列の幅の取っ手(縁の外 0.5〜1.5rem)が収まり、目次が列の続きに見える近さ */
-const TOC_GAP = 2
-/**
- * 目次の幅の下限(rem)。本文の列の右にこれだけ空かなければ目次を畳む(13rem なら最深段の字下げと右余白の 3rem を除いても全角10字が入る)。
- * 目次の幅は、全部の項目が1行に入る幅まで右の空きを使って広げる
- */
-const TOC_MIN = 13
-/** 目次を出すときに本文の列の横で少なくとも使う幅(rem) */
-const TOC_SPACE = TOC_MIN + TOC_GAP
-/** 目次を出せる文書の枠の幅(px)。これより狭い枠では本文の列だけを見せる */
-const TOC_DOC_MIN = 1100
-/**
- * ドラッグで目次を畳む・出す境目の余裕(rem)。目次の横に入る幅をこれだけ越えたら畳み、これだけ下回ったら出す。
- * 境目ちょうどで指を止めると、畳むたびに枠が広がって境目を越え直し、目次が出入りを繰り返すため
- */
-const FOLD_SLACK = 4
-/**
- * 差分・コード(Wide)を本文の列の外へ広げるのに要る、列を中央に置いたときの片側の余白(rem)。余白がこれより狭い画面(既定の列で幅 1390px ほどまで)では列の幅のまま出す。
- * 目次のある文書は左にだけ広げ、差分はその分を左右で半分ずつ分けるので、これより狭いと差分の片側に増える字が長い識別子1つ(16字ほど)にも届かず、
- * 部品の端が文の端からずれる分だけ読みにくくなる。目次の幅や有無ではなく画面の余白で決める(文書によって、同じ画面で広がったり広がらなかったりしないように)
- */
-const WIDE_MIN = 15
-
-/**
- * 本文の枠の全幅(目次を畳んだときの列の上限)・目次を出せる広さか・目次の横に入る列の幅(px)。目次を出せない狭い枠と、目次のない文書では fits が null。
- * 畳むと列の親が広がるので、親の幅ではなく、グリッドの幅から目次の分を引いて出す(畳む前も後も同じ値になる)
- */
-function measureArea(el: HTMLElement | null, hasToc: boolean) {
-  const grid = el?.closest<HTMLElement>("[data-doc-grid]")
-  if (!grid?.parentElement) return null
-  const s = getComputedStyle(grid)
-  const full = grid.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight)
-  const wide = grid.parentElement.clientWidth >= TOC_DOC_MIN
-  return { full, wide, fits: wide && hasToc ? full - TOC_SPACE * REM : null }
-}
-
-/**
- * 本文の列。文も図・表などの部品も、左右の端をこの幅に揃える(はみ出す部品が混ざると端がばらばらで読みにくい)。広く見たいときは列ごと広げる。
- * 差分とコードだけは、列の幅で行が入らず、列の外に使っていない空きがあれば、その空きの全部へ広げる(Wide)。行を折り返さず横に送るので、列の幅では行末が切れて、
- * 肝心の識別子が読めない。文は列の幅のままにする(行が長いと読みにくい)。
- * 列の左右の端をドラッグすると左右対称に幅が変わり(読み手が好みの行の長さにできる)、ダブルクリックで既定の幅に戻る。幅は次に開いたときも使う。
- * 目次の横に入らない幅まで広げると目次を畳み、本文は画面の幅いっぱい(左右の余白を除く)まで広がる。狭めて目次の横に入れば目次が戻る。
- * 開いたとき・画面の幅が変わったときも、保存した幅が目次の横に入るかで畳むかを決める(入らない幅は、その画面に入る最大で見せる)
- */
-function Column({ children, folded, onFolded, heads }: { children: ReactNode; folded: boolean; onFolded: (folded: boolean) => void; heads: DocHeading[] }) {
-  const [col, setColState] = useState(savedColumn)
-  // 最新の幅。ドラッグの終わりに保存する値は、終わりの知らせを受けたときの描画が持つ col ではなくこれを読む
-  //(最後の pointermove の幅がまだ描かれていないうちに離すと、1つ前の幅を保存してしまう)
-  const latest = useRef(col)
-  const setCol = (v: number | null) => {
-    latest.current = v
-    setColState(v)
-  }
-  const [dragging, setDragging] = useState(false)
-  // 目次の全部の項目を1行で出したときの幅(px。目次がなければ 0)と、本文の枠の全幅(px)・目次を出せる広さか
-  const [natural, setNatural] = useState(0)
-  const [area, setArea] = useState<{ full: number; wide: boolean }>()
-  // 取っ手の読み上げの幅の上限(rem)。目次を畳んで本文の枠いっぱいまで広げた幅
-  const [maxCol, setMaxCol] = useState<number>()
+function Column({ children }: { children: ReactNode }) {
   const box = useRef<HTMLDivElement>(null)
-  // 幅を変えても、読んでいた所(画面の真ん中)を動かさない
   useKeepCenter(box)
-  // ドラッグを始めたときの指の位置と列の幅。動かした分の2倍だけ幅を変える(左右対称に広がるので)
-  const start = useRef<{ x: number; px: number } | null>(null)
-  const measure = () => measureArea(box.current, natural > 0)
-  // 指を離している間は、保存した幅が目次の横に入るかだけで決める(開き直したときと同じ結果になるように)。
-  // 目次の横に入る幅で止めた列は境目ちょうどの値になるので、1px は入るとみなす
+  // 長い差分とコードだけ、本文の左右に実際に残った余白まで広げられる。左の目次は常に枠の外。
   useLayoutEffect(() => {
-    if (dragging) return
-    const doc = box.current?.closest("[data-doc-grid]")?.parentElement
-    const settle = () => {
-      const m = measureArea(box.current, natural > 0)
-      onFolded(!!m && m.fits !== null && col !== null && col * REM > m.fits + 1)
-      if (m) setMaxCol(Math.round(m.full / REM))
-      setArea(m ? { full: m.full, wide: m.wide } : undefined)
+    const column = box.current!
+    const grid = column.parentElement!
+    const measure = () => {
+      const style = getComputedStyle(column)
+      const left = parseFloat(style.marginLeft) || 0
+      const right = parseFloat(style.marginRight) || 0
+      // 差分を左右に分けても、片側に識別子一つ分の幅が増える場合だけ広げる。
+      const room = left + right >= 240
+      column.style.setProperty("--wide-l", (room ? left : 0) + "px")
+      column.style.setProperty("--wide-r", (room ? right : 0) + "px")
+      column.style.setProperty("--wide-justify", left === 0 ? "flex-start" : "center")
     }
-    settle()
-    if (!doc) return
-    const ro = new ResizeObserver(settle)
-    ro.observe(doc)
+    measure()
+    const ro = new ResizeObserver(measure)
+    ro.observe(grid)
+    ro.observe(column)
     return () => ro.disconnect()
-  }, [col, dragging, onFolded, natural])
-  // 既定の幅に戻したときも既定の値を書く(読むときに「選んでいない」とみなす)
-  const save = (v: number | null) => {
-    try {
-      storage.setItem(COL_KEY, String(v ?? COL_DEFAULT))
-    } catch {
-      // 保存先がいっぱいなどで保存できなくても、今の表示の幅は変わる
-    }
-  }
-  // ドラッグの終わり。指を離したときも、取り消された(pointercancel)・指を奪われた(lostpointercapture)ときも同じに終える
-  //(終わりを受け損ねると dragging が残り、目次を畳むかの決め直しが止まったままになる)
-  const finish = () => {
-    if (!start.current) return
-    start.current = null
-    setDragging(false)
-    save(latest.current)
-  }
-  // キーで幅を変える。取っ手が動く向き(右の取っ手の → と左の取っ手の ← は広げる)で、1回に STEP ずつ。
-  // 目次を畳むかは、指を離しているときと同じく保存した幅で決める(settle)
-  const nudge = (side: "left" | "right", key: string) => {
-    const m = measure()
-    // 元にするのは選んだ幅(描いた幅ではない)。狭い画面で既定より狭く描かれている列で「広げる」を押したとき、
-    // 描いた幅 + STEP(既定より狭い)を保存すると、広い画面で開き直したときに狭い列になる。
-    // 枠の全幅で切るのは広げるときだけで、すでに全幅を超えている幅は狭めない(押して狭い値を保存しない)
-    const now = col ?? COL_DEFAULT
-    const full = m ? m.full / REM : Infinity
-    const wider = (key === "ArrowRight") === (side === "right")
-    const next = wider ? Math.max(now, Math.min(full, now + COL_STEP)) : Math.max(COL_MIN, Math.min(now, full) - COL_STEP)
-    setCol(next)
-    save(next)
-  }
-  const handle = (side: "left" | "right") => (
-    <div
-      role="separator"
-      tabIndex={0}
-      aria-orientation="vertical"
-      aria-label="本文の幅を変える(左右の矢印キーで幅、Enter かダブルクリックで元の幅)"
-      // 読み上げる値は描いた幅(狭い枠では選んだ幅より狭く描かれ、aria-valuemax を超えないように)
-      aria-valuenow={Math.round(Math.min(col ?? COL_DEFAULT, maxCol ?? Infinity))}
-      aria-valuemin={COL_MIN}
-      aria-valuemax={maxCol}
-      data-col-handle={side}
-      className={cn("group absolute inset-y-0 z-0 w-4 cursor-col-resize touch-none outline-none max-md:hidden", side === "left" ? "-left-6" : "-right-6")}
-      onKeyDown={(e) => {
-        if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
-          e.preventDefault()
-          nudge(side, e.key)
-        } else if (e.key === "Enter") {
-          e.preventDefault()
-          setCol(null)
-          save(null)
-        }
-      }}
-      onPointerDown={(e) => {
-        e.preventDefault()
-        e.currentTarget.setPointerCapture(e.pointerId)
-        start.current = { x: e.clientX, px: box.current?.getBoundingClientRect().width ?? (col ?? COL_DEFAULT) * REM }
-        setDragging(true)
-      }}
-      onPointerMove={(e) => {
-        const st = start.current
-        const m = measure()
-        if (!st || !m) return
-        const dx = (e.clientX - st.x) * (side === "right" ? 1 : -1)
-        // 指が望む幅。見せる幅は今の枠で頭打ちにするが、畳むかはこの幅で決める(頭打ちの幅では境目を越えられない)
-        const want = st.px + 2 * dx
-        const fold = m.fits !== null && (folded ? want > m.fits - FOLD_SLACK * REM : want > m.fits + FOLD_SLACK * REM)
-        if (fold !== folded) onFolded(fold)
-        const room = fold || m.fits === null ? m.full : m.fits
-        setCol(Math.max(COL_MIN, Math.min(room, want) / REM))
-      }}
-      onPointerUp={finish}
-      onPointerCancel={finish}
-      onLostPointerCapture={finish}
-      onDoubleClick={() => {
-        setCol(null)
-        save(null)
-      }}
-    >
-      {/* キーボードで選んだときは、押している間と同じ色の線で示す(取っ手は細い線なので、輪で囲むと本文の端に重なる) */}
-      <span className="absolute inset-y-0 left-1/2 w-0.5 -translate-x-1/2 rounded-full bg-transparent transition-colors group-hover:bg-line-2 group-focus-visible:bg-primary group-active:bg-primary" />
-    </div>
-  )
-  // 目次を出すときの置き方。本文の列は目次を畳んだときと同じく画面の中央に置き(目次を出し入れしても列が動かない)、
-  // 目次は列の右の縁から TOC_GAP の所に、全部の項目が1行に入る幅(右の空きが足りなければ空きの分)で置く。
-  // 列の右の空きが目次に足りないときだけ、足りる所まで列を左へ寄せる(目次を画面の右端に離して置くと、広い画面で読んでいる所と目次が遠くなる)。
-  // 列の幅は読み手が選んだ幅を優先し、目次の下限の幅も残らないときだけ細くする
-  const toc = (() => {
-    if (folded || !area?.wide || natural <= 0) return null
-    const c = Math.min((col ?? COL_DEFAULT) * REM, area.full - TOC_SPACE * REM)
-    const width = Math.min(natural, area.full - c - TOC_GAP * REM)
-    const side = (area.full - c) / 2
-    return { c, width, left: side >= TOC_GAP * REM + width ? side : Math.max(0, area.full - c - TOC_GAP * REM - width) }
-  })()
-  // 差分・コード(Wide)が列の外で使える空き(px)。目次があれば右は目次の手前までで空きがないので左だけ、目次がなければ左右の余白。
-  // 列を中央に置いたときの片側の余白が WIDE_MIN に満たなければ広げない
-  const room = (() => {
-    if (!area) return null
-    const side = Math.max(0, (area.full - (toc?.c ?? (col ?? COL_DEFAULT) * REM)) / 2)
-    if (side < WIDE_MIN * REM) return null
-    return toc ? { l: toc.left, r: 0 } : { l: side, r: side }
-  })()
-  const wide = room && { "--wide-l": `${room.l}px`, "--wide-r": `${room.r}px`, "--wide-justify": room.r ? "center" : "flex-end" }
+  }, [])
   return (
-    <div className="min-w-0">
-      {/* 印刷では、画面で決めた幅と位置(style)を捨てて紙の幅いっぱいに置く(画面の幅のままだと右が紙の外に切れる) */}
-      <div
-        ref={box}
-        data-column
-        className={cn("relative w-full print:ml-0! print:w-auto! print:max-w-none!", !toc && "mx-auto")}
-        style={{ ...(toc ? { width: toc.c, marginLeft: toc.left } : { maxWidth: `${col ?? COL_DEFAULT}rem` }), ...wide }}
-      >
-        {/* 目次は本文より前に置く(キーボードで Tab を進めたとき、長い本文を抜けた最後ではなく、本文の前に目次に届くように)。見た目の位置は列の右 */}
-        <div data-toc-box className="absolute inset-y-0 left-full" style={{ marginLeft: `${TOC_GAP}rem`, width: toc?.width ?? 0 }}>
-          <Toc visible={!!toc} heads={heads} onWidth={setNatural} />
-        </div>
-        {handle("left")}
-        {handle("right")}
-        {children}
-      </div>
+    <div ref={box} data-column className="relative mx-auto w-full min-w-0 max-w-(--reading-width) lg:ml-(--reading-left,auto) print:mx-0! print:max-w-none!">
+      {children}
     </div>
   )
 }
@@ -531,8 +335,7 @@ const COLUMN_W = "calc(100% - var(--wide-l, 0px) - var(--wide-r, 0px))"
  * 目次があれば右の端は列に揃えたまま左へ、なければ左右へ同じだけ広げる。比べる表・レビューへの対応の中では、その枠が空きを 0 にして枠の幅に収める(NO_WIDE)。
  * 入るかは、いつも列の幅に置いて横にあふれるかで測る(広げた幅で測ると、広げる → 入る → 戻す → あふれる を繰り返す)。
  * 測るのは描く前(useLayoutEffect)で、測る間だけ列の幅にしてすぐ戻すので、画面には出ない。測り直すのは外の箱の幅(画面の幅・列の幅・空き)と、中身の大きさや描き替え(折り返すの切り替えなど)があったとき。
- * 空きの値は列にだけあるので、画像の写し台(列の外に描く)では列の幅のまま。中身は列の幅の取っ手(列の縁の外)より上に重ね、取っ手は広げた中身のない行でだけ掴める
- *(重ねないと、コードの上に取っ手の帯がかぶり、そこで字を選べない)。外の箱は空きいっぱいに広がるので、指を通す(行の短い差分の横で取っ手を掴めるように)
+ * 画像の写し台(列の外に描く)では列の幅のまま。
  */
 function Wide({ children }: { children: ReactNode }) {
   const outer = useRef<HTMLDivElement>(null)

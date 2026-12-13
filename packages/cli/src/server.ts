@@ -6,6 +6,7 @@ import { basename, extname, join } from "node:path"
 import { readFileSync, existsSync, statSync } from "node:fs"
 import { buildHtml, servedDocument } from "./delivery.js"
 import { VIEWER_DIST, NOT_BUILT } from "./viewer.js"
+import type { Loaded } from "./documents.js"
 import { documentLibrary } from "./library.js"
 import { watchDocuments } from "./watch.js"
 
@@ -23,8 +24,8 @@ const json = (res: ServerResponse, status: number, body: unknown) => {
   res.end(JSON.stringify(body))
 }
 
-export function createDocumentServer(dir: string, pick: string | undefined, includeLinkIcons: boolean) {
-  const library = documentLibrary(dir, pick)
+export function createDocumentServer(dir: string, pick: string | undefined, includeLinkIcons: boolean, onIssues?: (v: Loaded) => void) {
+  const library = documentLibrary(dir, pick, onIssues)
   let revision = crypto.randomUUID()
   const clients = new Set<ServerResponse>()
   const send = (event: string, data: unknown) => {

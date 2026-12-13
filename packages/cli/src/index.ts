@@ -88,7 +88,8 @@ switch (cmd) {
   }
   case "check": {
     const { check } = await import("./document-commands.js")
-    process.exit(check(args.length ? args : [".devview"]))
+    const targets = args.filter((a) => a !== "--strict")
+    process.exit(check(targets.length ? targets : [".devview"], args.includes("--strict")))
   }
   case "serve": {
     const port = Number(flag("--port", "4173") ?? 4173)

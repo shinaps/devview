@@ -15,7 +15,6 @@ function changes(prev: Loaded, next: Loaded) {
 /** 文書の選択と再読込の寿命は同じ。保存通知と手動切替が重なっても、最後に選んだファイルを追う。 */
 export function useDocuments(initial: Loaded, setPage: (page: string) => void) {
   const [data, setData] = useState(initial)
-  const [live, setLive] = useState(false)
   const [failed, setFailed] = useState(initial.source === "api" && !initial.revision)
   const [changed, setChanged] = useState(() => new Set<string>())
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
@@ -64,8 +63,6 @@ export function useDocuments(initial: Loaded, setPage: (page: string) => void) {
   useEffect(() => {
     if (data.source !== "api") return
     const es = new EventSource("/api/events")
-    es.onopen = () => setLive(true)
-    es.onerror = () => setLive(false)
     // 初回読込から接続まで、または再接続までに見逃した保存だけを補う。
     es.addEventListener("ready", (ev) => {
       if ((ev as MessageEvent).data !== current.current.revision) void reload()
@@ -76,5 +73,5 @@ export function useDocuments(initial: Loaded, setPage: (page: string) => void) {
     return () => es.close()
   }, [data.source, reload])
   const retry = useCallback(() => void reload(), [reload])
-  return { data, live, changed, failed, retry, openSpec: reload }
+  return { data, changed, failed, retry, openSpec: reload }
 }

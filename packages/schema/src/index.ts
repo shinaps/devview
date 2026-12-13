@@ -3156,6 +3156,35 @@ function candidates(names: Iterable<string>, wanted: string, max = 5): string {
     .join(" / ")}${xs.length > max ? ` ほか ${xs.length - max} 件` : ""}`
 }
 
+function normalizedBlocks(page: DocPage, i: number, all: Set<string>): DocBlock[] {
+  const base = i * PAGE_LINES
+  const blocks = parseDoc(page.doc, base)
+  // 実際の囲みだけを移行する。説明用のコード例や同名の要素 ID は変えない。
+  if (!/devview\s+(arch|er|list)\b/.test(page.doc)) return blocks
+  let lines: string[] | undefined
+  for (const b of allBlocks(blocks)) {
+    if (b.type !== "embed") continue
+    const [old, kind] = b.ids
+    if (all.has(old)) continue
+    const name =
+      b.ids.length === 1 && old === "arch"
+        ? "components"
+        : b.ids.length === 1 && old === "er"
+          ? "tables"
+          : b.ids.length === 2 && old === "list" && hasKey(LIST_KINDS, kind)
+            ? kind
+            : undefined
+    if (!name) continue
+    lines ??= page.doc.split("\n")
+    const at = b.line - base - 1
+    const open = FENCE.exec(lines[at])
+    if (open?.[2] === "devview") lines[at] = open[1] + "devview " + name
+  }
+  if (!lines) return blocks
+  page.doc = lines.join("\n")
+  return parseDoc(page.doc, base)
+}
+
 /** スキーマ検証と参照チェックをまとめて行う。 */
 export function validate(raw: unknown): Validation {
   const parsed = Spec.safeParse(raw)
@@ -3175,14 +3204,15 @@ export function validate(raw: unknown): Validation {
   const spec = parsed.data
   // 文書は1回だけ読み、確かめのどれもがこの読んだ結果を使う(長い文書で何度も読み直さないように)。
   // ページは全部を1つの並びにして確かめ(文書に出てくるか・前提・数の重なりなど)、字数・見出し・リンクだけをページごとに確かめる
+  const all = collectIds(spec)
   const pages = docPages(spec)
-  const byPage = pagesBlocks(spec)
+  const byPage = pages.map((page, i) => normalizedBlocks(page, i, all))
+  if (spec.doc !== undefined) spec.doc = pages[0].doc
   const blocks = byPage.flat()
   const errors: Issue[] = [...removed]
   const warnings: Issue[] = []
   const comps = new Set(spec.components.map((c) => c.id))
   const zones = new Set(spec.zones.map((z) => z.id))
-  const all = collectIds(spec)
   const storyIds = new Set(spec.stories.map((s) => s.id))
   const linkable = new Set([...spec.flows.map((f) => f.id), ...spec.endpoints.map((e) => e.id), ...comps])
   const need = (ok: boolean, path: string, message: string) => ok || errors.push({ path, message })

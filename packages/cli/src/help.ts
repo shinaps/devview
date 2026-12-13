@@ -17,9 +17,9 @@ const commands: [name: string, purpose: string, usage: string][] = [
   [
     "check",
     "文書とデータを検証",
-    `${cli} check [dir|file...]
+    `${cli} check [dir|file...] [--strict]
 
-フォルダまたは文書を指定します。省くと .devview を検証します。`,
+フォルダまたは文書を指定します。省くと .devview を検証します。--strict は警告が残った場合も失敗します。`,
   ],
   [
     "serve",

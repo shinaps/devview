@@ -46,3 +46,15 @@ test("推す案を区別でき、根拠をたどれるかを検査する", () =>
   expect(check("全員")).toEqual(["questions.0.reason", "questions.0.options.1.title"])
   expect(check("社内", "全員への周知を優先するため")).toEqual([])
 })
+
+test("旧記法は表示用の文書だけで直し、同名のIDやコード例には触れない", () => {
+  const feature = { id: "sample", title: "例" }
+  const doc = "```devview arch\n```"
+  const example = "````md\n" + doc + "\n````"
+  const raw = { feature, doc: doc + "\n" + example, pages: [{ id: "api", title: "一覧", doc: "``` devview list api\n```" }] }
+  const v = validate(raw)
+  expect(v.spec?.doc).toBe("```devview components\n```\n" + example)
+  expect(v.spec?.pages?.[0].doc).toBe("```devview api\n```")
+  expect(raw.pages[0].doc).toContain("list api")
+  expect(validate({ feature, doc, components: [{ id: "arch", kind: "worker", name: "処理" }] }).spec?.doc).toBe(doc)
+})

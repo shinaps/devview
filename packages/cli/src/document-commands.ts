@@ -72,7 +72,7 @@ function report(v: Loaded, log: (s: string) => void) {
   for (const w of v.warnings) log(`  ${c.yellow}warn${c.reset}  ${c.dim}${w.path}${c.reset} ${w.message}`)
 }
 
-function check(targets: string[]): number {
+function check(targets: string[], strict = false): number {
   const groups = targets.map(specFiles)
   const missing = targets.filter((_, i) => !groups[i].length)
   for (const t of missing) notFound(t)
@@ -96,10 +96,10 @@ function check(targets: string[]): number {
     // 字数は成功の行にも2つ出す。地の文(表・チェックリスト・注記・コードを除く)は書き手が型の目安と比べる数、全体は上限 2500 の注意と同じ数え方。
     // 2500 は目標と読まれないよう「上限」と出し、全体の後ろに置く(地の文と並べて上限が地の文に掛かると読まれないように)
     const prose = v.spec?.doc?.trim() ? ` ${c.dim}地の文 ${docBodyProse(v.spec.doc)}字・全体 ${docProse(v.spec.doc)}字(上限 ${MAX_DOC_CHARS})${c.reset}` : ""
-    if (v.ok) console.log(`${c.green}✓${c.reset} ${name}${prose}${v.warnings.length ? ` ${c.yellow}(注意 ${v.warnings.length})${c.reset}` : ""}`)
+    if (v.ok && (!strict || !v.warnings.length)) console.log(`${c.green}✓${c.reset} ${name}${prose}${v.warnings.length ? ` ${c.yellow}(注意 ${v.warnings.length})${c.reset}` : ""}`)
     else {
       bad++
-      console.log(`${c.red}✗${c.reset} ${c.bold}${name}${c.reset}`)
+      console.log(`${c.red}✗${c.reset} ${c.bold}${name}${c.reset}${v.ok ? " (注意 " + v.warnings.length + ")" : ""}`)
     }
     report(v, console.log)
   }
@@ -131,7 +131,10 @@ function serve(target: string | undefined, port: number): number | undefined {
     pick = pageOwner(dir) ?? dir
     dir = dirname(dir)
   }
-  const { server, listening, initialId } = createDocumentServer(dir, pick, includeLinkIcons)
+  const { server, listening, initialId } = createDocumentServer(dir, pick, includeLinkIcons, (v) => {
+    console.error(basename(v.file))
+    report(v, console.error)
+  })
   server.on("error", (e: NodeJS.ErrnoException) => {
     console.error(`${c.red}起動できません:${c.reset} ${e.code === "EADDRINUSE" ? `ポート ${port} は使用中です。--port で別の番号を指定してください。` : e.message}`)
     process.exit(1)

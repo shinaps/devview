@@ -21,10 +21,9 @@ type Code = Partial<Omit<ViewerDocument, "spec"> & ViewerResources<LanguageRegis
 
 /**
  * スキーマ違反で読めない文書の代わりに出す空のデータ。素のデータは既定値が埋まっておらず、描画のあちこちで落ちるので使わない。
- * 中身は空のまま、検証結果(トップバー)でどこが悪いかを見せる。
  */
 function unreadable(id: string): Spec {
-  return Spec.parse({ feature: { id, title: `${id}(読めません。検証結果を見てください)` } })
+  return Spec.parse({ feature: { id, title: `${id} を読み込めません` } })
 }
 
 function fromRaw(raw: unknown, source: Loaded["source"], extra?: Partial<Loaded>, code?: Code, given?: Validation): Loaded {

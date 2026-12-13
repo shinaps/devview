@@ -162,6 +162,8 @@ export async function checkPages({ browser, base, dir, root, failures, until, cl
   // ほかのページの要素のチップ: そのページへ移ってから要素へ着く
   await page.locator('main article button[data-copy="E-1"]').first().click()
   if (!(await until(async () => (await shown()) === "api"))) fail("ほかのページの要素のチップを押しても、そのページへ移らない")
+  const headings = page.locator('aside [data-page-link="api"][aria-current="page"] + nav[aria-label="目次"] a')
+  if ((await headings.allInnerTexts()).join("/") !== "与信/出荷の知らせ") fail("現在のページの直下に見出しが並ばない")
   const landed = await until(() =>
     page.evaluate(() => {
       const b = document.querySelector('main [data-ref="E-1"]')?.getBoundingClientRect()

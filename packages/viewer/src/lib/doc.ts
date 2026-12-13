@@ -28,7 +28,7 @@ export { ASSUMPTIONS_HEAD, autoSections, QUESTIONS_HEAD } from "@shinaps/devview
 type Head = DocHeading
 
 /**
- * 文書の見出し(右の目次と検索に出す)。並びは画面の [data-heading] の並びと同じ。
+ * 文書の見出し(サイドバーの目次と検索に出す)。並びは画面の [data-heading] の並びと同じ。
  * ビューアが自動で足す節(autoSections)の見出しも、本文に同じ見出しを出すので項目にする。
  * 本文の見出しと目次の href は、どちらもここで決めた id を使う(ブロックごとに決めると、別のブロックにある同じ見出しが同じ id になり、目次と本文の行き先がずれる)。
  * 要素の ID(コンポーネントの api・テーブルの photos・レビューの注目点の R-1 など)とは重ねない

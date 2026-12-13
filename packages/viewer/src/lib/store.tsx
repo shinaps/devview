@@ -5,12 +5,11 @@ import { findHeading, jumpToHeading } from "./doc"
 import { docScroller } from "./utils"
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useEffectEvent, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react"
 import { useDocuments } from "./useDocuments"
-import { buildModel, documentKey, pageModel, pathToId, type Loaded, type Model } from "./model"
+import { buildModel, documentKey, pageModel, type Loaded, type Model } from "./model"
 import type { Spec } from "@shinaps/devview-schema"
 
 /** 文書の中身と読み込み。更新されたときだけ変わる。 */
 interface DataStore extends Loaded {
-  live: boolean
   failed: boolean
   retry: () => void
   openSpec: (id: string) => void
@@ -85,7 +84,7 @@ const UICtx = createContext<UIStore | null>(null)
 
 export function SpecProvider({ initial, reader, children }: { initial: Loaded; reader?: string; children: ReactNode }) {
   const [page, setPage] = useState(urlPage)
-  const { data, live, openSpec, changed, failed, retry } = useDocuments(initial, setPage)
+  const { data, openSpec, changed, failed, retry } = useDocuments(initial, setPage)
   // 開いている文書を URL の ?doc= に出す(読み直し・共有・ブックマークで同じ文書を開く)。文書が1つなら URL を飾らない。
   // 履歴は積まずに今の項目を書き換える(戻る・進むの履歴は文書の中の移動が使う)。文書を切り替えたら、前の文書の # の行き先は捨てる
   const key = data.specs.length ? documentKey(data) : undefined
@@ -111,10 +110,7 @@ export function SpecProvider({ initial, reader, children }: { initial: Loaded; r
 
   // ない名前のページ(URL を手で書いた・ページを消した)は最初のページを描く
   const shown = data.model.pages.some((p) => p.id === page) ? page : ""
-  const value = useMemo<DataStore>(
-    () => ({ ...data, model: pageModel(data.model, shown), live, openSpec, failed, retry, page: shown, setPage }),
-    [data, shown, live, openSpec, failed, retry],
-  )
+  const value = useMemo<DataStore>(() => ({ ...data, model: pageModel(data.model, shown), openSpec, failed, retry, page: shown, setPage }), [data, shown, openSpec, failed, retry])
   return (
     <DataCtx.Provider value={value}>
       <ChangedCtx.Provider value={changed}>
@@ -454,23 +450,4 @@ export function useUI() {
   const s = useContext(UICtx)
   if (!s) throw new Error("SpecProvider がありません")
   return s
-}
-
-/** 検証の指摘を、画面に出す形(重さと、移れる要素)にしたもの */
-type ShownIssue = { message: string; path: string; tone: "error" | "warn"; id?: string; key: string }
-
-/** 検証のエラーと警告を1つのリストにする(トップバーの検証結果で使う) */
-export function useIssues(): ShownIssue[] {
-  const { validation, model } = useSpecData()
-  return useMemo(
-    () =>
-      [...validation.errors.map((x) => ({ ...x, tone: "error" as const })), ...validation.warnings.map((x) => ({ ...x, tone: "warn" as const }))].map((x) => ({
-        message: x.message,
-        path: x.path,
-        tone: x.tone,
-        id: pathToId(model.spec, x.path),
-        key: `${x.tone}:${x.path}:${x.message}`,
-      })),
-    [validation, model.spec],
-  )
 }

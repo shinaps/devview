@@ -2292,7 +2292,7 @@ const base = server.url.href
 const fixtureUrl = (file: string) => base + "smoke.html?doc=" + encodeURIComponent(docId(join(root, "scripts/fixtures", file.replace(/\.html$/, ".json"))))
 const browser = await browserLaunch
 
-// 広い画面と目次の開閉で列幅が変わる画面: 本文の列は画面の中央(目次の入る空きがなければ左へ寄る)、目次は列の右の縁のすぐ外。
+// 広い画面と目次の開閉で列幅が変わる画面: 本文の列は画面の中央(目次の入る空きがなければ左へ寄る)、目次は列の左の縁のすぐ外。
 // 文も部品も、左右の端を列の端に揃える(はみ出しも、中身の幅での縮みもない)。差分とコードだけは、列の外の空きへ広げてよい(wideOk)
 const checkWidth = async (width: number) => {
   const tag = `[幅 ${width}]`
@@ -2351,29 +2351,8 @@ const checkWidth = async (width: number) => {
     })
   const m = await measure()
   const center = (m.col.l + m.col.r) / 2
-  if (m.toc) {
-    // 目次は本文の列の右の縁のすぐ外(一定の間)にあり、列と一緒に動く。列は右の空きが目次に足りれば画面の中央、
-    // 足りなければ目次が画面の右の余白に着く所まで左へ寄る。目次は画面の外にはみ出さず、列は既定の幅(52rem)が入るなら細くしない
-    const gap = m.toc.l - m.col.r
-    if (gap < 1.5 * m.rem || gap > 2.5 * m.rem) failures.push(`${tag} 目次が本文の列の右の縁のすぐ外にない(間 ${Math.round(gap)}px)`)
-    const left = m.col.l - m.area.l
-    const right = m.area.r - m.col.r
-    if (Math.abs(left - right) > 2 && m.area.r - m.toc.r > 2)
-      failures.push(
-        `${tag} 本文の列が画面の中央になく、目次も右の余白に着いていない(左 ${Math.round(left)}px・右 ${Math.round(right)}px・目次の右 ${Math.round(m.area.r - m.toc.r)}px)`,
-      )
-    if (m.toc.r > m.area.r + 1) failures.push(`${tag} 目次が画面の右の余白にはみ出す(${Math.round(m.toc.r - m.area.r)}px)`)
-    const room = m.area.r - m.area.l - 15 * m.rem
-    if (m.col.w < Math.min(52 * m.rem, room) - 1)
-      failures.push(`${tag} 本文の列が既定の幅より細い(${Math.round(m.col.w)}px・既定 ${52 * m.rem}px・目次の下限を除いた幅 ${Math.round(room)}px)`)
-  }
-  // 列より広い差分・コードは、列の外の空きの全部(本文の枠の左の内側まで)を使い、目次があれば右の端を列に揃えて左へ、なければ左右に同じだけ広がる(目次に重ならない)
-  const wideOk = (m, p) =>
-    (p.name === "diff" || p.name === "code") &&
-    p.l < m.col.l - 1 &&
-    Math.abs(p.l - m.area.l) <= 1 &&
-    (m.toc ? Math.abs(p.r - m.col.r) <= 1 : Math.abs(p.l + p.r - m.col.l - m.col.r) <= 2 && p.r <= m.area.r + 1)
-  // 文も部品も、左右の端が列の端に揃う(列を広げきって目次を畳んだときも見る)
+  if (m.toc && (m.toc.l < 0 || m.toc.r > m.area.l)) failures.push(`${tag} 目次が左のサイドバーに収まらない`)
+  const wideOk = (m, p) => (p.name === "diff" || p.name === "code") && p.l >= m.area.l - 1 && p.r <= m.area.r + 1 && p.l <= m.col.l + 1 && p.r >= m.col.r - 1
   const aligned = (m, tag) => {
     if (m.parts.length < 10) failures.push(`${tag} 幅を確かめる部品が見つからない(${m.parts.length} 個)`)
     for (const p of m.parts)
@@ -2386,7 +2365,7 @@ const checkWidth = async (width: number) => {
   for (const f of await thumbFaults(page)) failures.push(`${tag} ${f}`)
   // 列の端をドラッグすると左右対称に幅が変わり、ダブルクリックで元の幅に戻る
   if (width === 1920) {
-    const h = await page.locator('[data-col-handle="right"]').boundingBox()
+    const h = await page.locator('[data-col-handle="left"]').boundingBox()
     if (!h) failures.push(`${tag} 本文の幅を変える取っ手がない`)
     else {
       // 幅を変えても、画面の縦の真ん中にある内容が動かない(読んでいた所が画面の外へ飛ばない)
@@ -2427,7 +2406,7 @@ const checkWidth = async (width: number) => {
       const mid0 = await mid()
       await page.mouse.move(h.x + h.width / 2, y)
       await page.mouse.down()
-      await page.mouse.move(h.x + h.width / 2 + 100, y, { steps: 5 })
+      await page.mouse.move(h.x + h.width / 2 - 100, y, { steps: 5 })
       await page.mouse.up()
       const after = await page.locator("[data-column]").boundingBox()
       await settled(page, 300)
@@ -2436,12 +2415,12 @@ const checkWidth = async (width: number) => {
       else if (Math.abs(mid1 - mid0) > 4) failures.push(`${tag} 列の幅を変えると、画面の真ん中にあった段落が ${Math.round(mid1 - mid0)}px 動く`)
       if (Math.abs(after.width - m.col.w - 200) > 8) failures.push(`${tag} 取っ手を 100px 動かしても列の幅が左右に 100px ずつ広がらない(${Math.round(after.width - m.col.w)}px)`)
       if (Math.abs(after.x + after.width / 2 - center) > 2) failures.push(`${tag} 幅を変えると列が中央からずれる`)
-      // 目次は列の右の縁と一緒に、取っ手を動かした分だけ動く
+      // 目次は列の左の縁と一緒に、取っ手を動かした分だけ動く
       const toc1 = await page.locator('nav[aria-label="目次"]').boundingBox()
-      if (m.toc && toc1 && Math.abs(toc1.x - m.toc.l - 100) > 2) failures.push(`${tag} 取っ手を 100px 動かしても、目次が一緒に 100px 動かない(${Math.round(toc1.x - m.toc.l)}px)`)
+      if (m.toc && toc1 && Math.abs(toc1.x - m.toc.l + 100) > 2) failures.push(`${tag} 取っ手を 100px 動かしても、目次が一緒に 100px 動かない(${Math.round(toc1.x - m.toc.l)}px)`)
       // 列を広げても、本文の図は縮図の性質を保つ(列の幅に合わせて縮め直す)
       for (const f of await thumbFaults(page)) failures.push(`${tag} 列を広げたあと: ${f}`)
-      await page.locator('[data-col-handle="right"]').dblclick()
+      await page.locator('[data-col-handle="left"]').dblclick()
       const reset = await page.locator("[data-column]").boundingBox()
       if (Math.abs(reset.width - m.col.w) > 1) failures.push(`${tag} ダブルクリックで元の幅に戻らない`)
       await settled(page, 300)
@@ -2457,12 +2436,12 @@ const checkWidth = async (width: number) => {
       const low0 = await mid()
       await page.mouse.move(h.x + h.width / 2, y)
       await page.mouse.down()
-      await page.mouse.move(h.x + h.width / 2 + 100, y, { steps: 5 })
+      await page.mouse.move(h.x + h.width / 2 - 100, y, { steps: 5 })
       await page.mouse.up()
       await settled(page, 300)
       const low1 = await mid()
       if (low0 !== null && Math.abs(low1 - low0) > 20) failures.push(`${tag} 下端の近くで列の幅を広げると、画面の真ん中にあった段落が ${Math.round(low1 - low0)}px 動く`)
-      await page.locator('[data-col-handle="right"]').dblclick()
+      await page.locator('[data-col-handle="left"]').dblclick()
       await settled(page, 300)
     }
     // ER図の変更前後: 列の変わった photos の箱だけが左右に分かれる。削除した列は左(変更前)だけにあり、右の同じ行は空き行。変更した列は両側に並び、変わった語だけを強調する
@@ -2479,59 +2458,17 @@ const checkWidth = async (width: number) => {
     // user_id は索引を足しただけ(FK → IDX FK)なので、変更後の IDX だけが強調される
     if (marked.join(" ") !== "keys") failures.push(`${tag} ER図の変更前後で、変わった語だけが強調されていない(${marked.join(" ") || "なし"})`)
   }
-  // 列を目次の横に入らない幅まで広げると目次を畳み、本文は画面の幅近く(左右の余白だけ残す)まで広がる。狭めると目次が戻り、ダブルクリックでも戻る。
-  // 広げた幅は保存され、開き直しても目次は畳まれたまま。目次を出す幅のうち狭い 1280 で見る(広げていなければ目次は出たまま)。
-  // 保存した幅は確かめの前後で消す(ほかの確かめに残さない)
   if (width === 1280) {
-    const forget = () => page.evaluate(() => localStorage.removeItem("devview:column"))
-    await forget()
-    const tocOn = () =>
-      page.evaluate(() => {
-        const n = document.querySelector('nav[aria-label="目次"]')
-        return !!n && getComputedStyle(n).display !== "none"
-      })
-    const drag = async (dx) => {
-      const h = await page.locator('[data-col-handle="right"]').boundingBox()
-      const x = h.x + h.width / 2
-      const y = Math.max(h.y, 0) + 200
-      await page.mouse.move(x, y)
-      await page.mouse.down()
-      await page.mouse.move(x + dx, y, { steps: 10 })
-      await page.mouse.up()
-      await settled(page, 300)
-    }
-    const wideEnough = (w) => w >= m.vw - 2 * 48
-    if (!m.toc) failures.push(`${tag} 列を広げる前から目次が畳まれている`)
-    await drag(600)
-    const wide = await measure()
-    if (await tocOn()) failures.push(`${tag} 列を目次の横に入らない幅まで広げても目次が畳まれない`)
-    if (!wideEnough(wide.col.w)) failures.push(`${tag} 目次を畳んでも、本文の列が画面の幅近くまで広がらない(${Math.round(wide.col.w)}px / 画面 ${m.vw}px)`)
-    if (Math.abs((wide.col.l + wide.col.r) / 2 - m.vw / 2) > 2) failures.push(`${tag} 目次を畳むと本文の列が画面の中央からずれる`)
-    aligned(wide, `${tag} 目次を畳んだあと:`)
-    for (const f of await thumbFaults(page)) failures.push(`${tag} 目次を畳んだあと: ${f}`)
+    const handle = page.locator("[data-col-handle]")
+    if ((await handle.count()) !== 1 || !(await page.locator('aside nav[aria-label="目次"]').isVisible())) failures.push(`${tag} 目次と幅調整が左にまとまっていない`)
+    await handle.press("ArrowRight")
+    const narrow = await measure()
+    if (narrow.col.w >= m.col.w || !narrow.toc) failures.push(`${tag} 本文を狭めると目次が消えるか、幅を変えられない`)
     await page.reload()
-    await page
-      .locator("main article")
-      .first()
-      .waitFor({ timeout: 10000 })
-      .catch(() => {})
-    await settled(page, 300)
-    const again = await measure()
-    if (await tocOn()) failures.push(`${tag} 広げた幅で開き直すと目次が戻る(畳まれたままにならない)`)
-    if (Math.abs(again.col.w - wide.col.w) > 1) failures.push(`${tag} 広げた幅で開き直すと列の幅が変わる(${Math.round(wide.col.w)}px → ${Math.round(again.col.w)}px)`)
-    await drag(-600)
-    if (!(await tocOn())) failures.push(`${tag} 列を目次の横に入る幅まで狭めても目次が戻らない`)
-    else {
-      const narrow = await measure()
-      if (narrow.toc && narrow.col.r > narrow.toc.l) failures.push(`${tag} 狭めて目次が戻ったとき、本文の列が目次に重なる`)
-    }
-    await drag(600)
-    await page.locator('[data-col-handle="right"]').dblclick()
-    await settled(page, 300)
-    const reset = await measure()
-    if (!(await tocOn())) failures.push(`${tag} 目次を畳んだ後にダブルクリックで元の幅に戻しても、目次が戻らない`)
-    if (Math.abs(reset.col.w - m.col.w) > 1) failures.push(`${tag} 目次を畳んだ後のダブルクリックで元の幅に戻らない`)
-    await forget()
+    await page.locator("[data-column]").waitFor()
+    if (Math.abs((await measure()).col.w - narrow.col.w) > 1) failures.push(`${tag} 保存した幅が戻らない`)
+    await handle.press("Enter")
+    await page.evaluate(() => localStorage.removeItem("devview:column"))
   }
   await ctx.close()
 }
@@ -2619,7 +2556,7 @@ const checkFrame = async (name, sandbox, scheme, files: string[]) => {
         if (bad.length) throw new Error(bad.slice(0, 3).join(" / "))
       }
       await step(`spec ${s} doc blocks`, blocks)
-      // 目次: 右の目次の見出しを押すと、文書のその見出しまで送り、目次ではその見出しが光る
+      // 目次: 左の目次の見出しを押すと、文書のその見出しまで送り、目次ではその見出しが光る
       if (moves && perDoc("outline"))
         await step(`spec ${s} outline`, async () => {
           const links = app.locator('nav[aria-label="目次"] a:not([data-page-link])')
@@ -3612,30 +3549,26 @@ const checkServe = async () => {
   s2.components = s2.components.filter((c) => c.id !== "extra")
   s2.zones = []
   await check("部品とゾーンを消す(参照エラーが残る)", undefined, () => put("a.json", s2))
-  // 壊れた JSON を保存しても、最後に読めた描画とスクロールの位置を残し(誤りは検証結果の印で知らせる)、直せば同じ位置のまま描き直す
+  // 壊れた JSON を保存しても、最後に読めた描画とスクロールの位置を残し、直せば同じ位置のまま描き直す
   // 壊す前と直した後を同じ中身にして、位置が変わらないことを見る(中身が変われば、ブラウザのスクロールの錨で位置がずれてよい)
   await check("元に戻す", src.feature.title, () => put("a.json", src))
-  await until(async () => !(await page.locator('[aria-label="検証結果"] .text-err').count()))
+
   const scrollMain = (y?: number) => page.evaluate((y?: number) => (y === undefined ? document.querySelector("main").scrollTop : (document.querySelector("main").scrollTop = y)), y)
   await scrollMain(1500)
   const kept = await scrollMain()
   if (kept < 500) failures.push(`[serve] 本文を送れない(scrollTop ${kept})`)
-  // 検証結果の印が誤り(赤)か。この文書には注意が1つあるので、数ではなく色で見る
-  const errMark = page.locator('[aria-label="検証結果"] .text-err')
   const keepsLast = async (label) => {
-    const [text, nodes, y, errs] = await Promise.all([page.locator("#root").innerText(), page.locator("main .react-flow__node-comp").count(), scrollMain(), errMark.count()])
+    const [text, nodes, y] = await Promise.all([page.locator("#root").innerText(), page.locator("main .react-flow__node-comp").count(), scrollMain()])
+    if (await page.locator('[aria-label="検証結果"],[aria-label="接続中"]').count()) failures.push("[serve] 閲覧画面に検査・接続の表示が残る")
     if (text.includes("読めません") || !text.includes(src.feature.title) || !nodes) failures.push(`[serve] ${label}: 最後に読めた描画が消える`)
     if (Math.abs(y - kept) > 2) failures.push(`[serve] ${label}: スクロールの位置が ${kept} → ${y} に変わる`)
-    return errs
   }
   for (const label of ["壊れた JSON", "壊れた JSON をもう一度保存"]) {
     await check(label, undefined, () => put("a.json", "{ broken"))
-    await until(async () => (await errMark.count()) > 0)
-    if (!(await keepsLast(label))) failures.push(`[serve] ${label}: 検証結果の印に誤りが出ない`)
+    await keepsLast(label)
   }
   await check("直す", src.feature.title, () => put("a.json", src))
-  await until(async () => !(await errMark.count()))
-  if (await keepsLast("直す")) failures.push("[serve] 直しても検証結果の印が誤りのまま")
+  await keepsLast("直す")
   // 文書(.md)を保存しても読み直す
   await check("文書を足す", "文書の保存", () => put("a.md", "## 文書の保存\n\n```devview api\n```\n"))
   await check("文書を消す", src.feature.title, () => rmSync(join(live, "a.md")))
@@ -6308,7 +6241,7 @@ const checkText = async (file, [width, zoom]: readonly [number, number]) => {
       if (d.chips.some((c) => c !== "D-1")) failures.push(`${tag} 文書にない ID か語の一部がチップになる(${d.chips.join(", ")})`)
       if (!d.text.includes("D-9") || !d.text.includes("COVID-19")) failures.push(`${tag} 文書にない ID か語の一部が文から消える(${d.text})`)
     }
-    // チップのホバーで出る概要は、本文の列の中に収まり、右に留めた目次に重ならない。列の右端にいちばん近いチップで確かめる
+    // チップのホバーで出る概要は、本文の列の中に収まり、左の目次に重ならない。列の右端にいちばん近いチップで確かめる
     if (bad.tocShown) {
       const hovered = await page.evaluate(() => {
         const chips = [...document.querySelectorAll("main article p [data-inline-ref] button")]
@@ -6327,10 +6260,10 @@ const checkText = async (file, [width, zoom]: readonly [number, number]) => {
           const pop = document.querySelector('[data-slot="hover-card-content"]')?.getBoundingClientRect()
           const toc = document.querySelector('nav[aria-label="目次"]').getBoundingClientRect()
           const col = document.querySelector("main [data-column]").getBoundingClientRect()
-          return pop && { pop: [pop.left, pop.right], toc: toc.left, col: [col.left, col.right] }
+          return pop && { pop: [pop.left, pop.right], toc: toc.right, col: [col.left, col.right] }
         })
         if (!r) failures.push(`${tag} 文の中のチップにホバーしても概要が出ない`)
-        else if (r.pop[1] > r.toc || r.pop[1] > r.col[1] + 1 || r.pop[0] < r.col[0] - 1)
+        else if (r.pop[0] < r.toc || r.pop[1] > r.col[1] + 1 || r.pop[0] < r.col[0] - 1)
           failures.push(
             `${tag} チップの概要(x ${Math.round(r.pop[0])}〜${Math.round(r.pop[1])})が本文の列(〜${Math.round(r.col[1])})からはみ出し、目次(${Math.round(r.toc)}〜)に重なる`,
           )
@@ -8219,8 +8152,8 @@ const checkCapture = async () => {
     }
   }
   // 既定の列で保存した画像と比べる。列を広げたときだけグラフが広がり、構成図は等倍のまま。
-  const handle = page.locator("[data-col-handle=right]")
-  await handle.press("ArrowRight")
+  const handle = page.locator("[data-col-handle=left]")
+  await handle.press("ArrowLeft")
   const column = await page.locator("main article").evaluate((el) => el.offsetWidth)
   for (const [k, sel] of Object.entries(kinds)) {
     const def = sizes.get(k)
@@ -8745,51 +8678,28 @@ const checkNested = async () => {
   const col = () =>
     page.evaluate(() => ({
       w: document.querySelector("[data-column]").getBoundingClientRect().width,
-      now: Number(document.querySelector("[data-col-handle=right]").getAttribute("aria-valuenow")),
+      now: Number(document.querySelector("[data-col-handle=left]").getAttribute("aria-valuenow")),
       saved: localStorage.getItem("devview:column"),
       rem: parseFloat(getComputedStyle(document.documentElement).fontSize),
     }))
-  const handle = page.locator("[data-col-handle=right]")
+  const handle = page.locator("[data-col-handle=left]")
   await handle.focus()
   const focused = await page.evaluate(() => document.activeElement?.getAttribute("data-col-handle"))
-  if (focused !== "right") fail("本文の列の取っ手にキーボードで移れない")
+  if (focused !== "left") fail("本文の列の取っ手にキーボードで移れない")
   else {
     const c0 = await col()
-    await page.keyboard.press("ArrowRight")
+    await page.keyboard.press("ArrowLeft")
     await until(async () => (await col()).w > c0.w + 1, 2000)
     const c1 = await col()
     if (!(c1.w > c0.w + 1) || c1.now !== c0.now + 2 || Number(c1.saved) !== c1.now)
-      fail(`取っ手で → を押しても本文の列が 2rem 広がらない(${Math.round(c0.w)} → ${Math.round(c1.w)}px・${c0.now} → ${c1.now}・保存 ${c1.saved})`)
+      fail(`取っ手で ← を押しても本文の列が 2rem 広がらない(${Math.round(c0.w)} → ${Math.round(c1.w)}px・${c0.now} → ${c1.now}・保存 ${c1.saved})`)
     await page.keyboard.press("Enter")
     await until(async () => (await col()).now === c0.now, 2000)
     const c2 = await col()
     if (Math.abs(c2.w - c0.w) > 1 || c2.now !== c0.now) fail(`取っ手で Enter を押しても既定の幅に戻らない(${Math.round(c2.w)}px・${c2.now})`)
-    // 狭い枠で既定より狭く描かれた列で「広げる」を押しても、描いた幅 + 2rem(既定より狭い)を保存しない(広い窓で開くと狭い列になる)。
-    // 読み上げる値は描いた幅で、aria-valuemax を超えない
     await page.setViewportSize({ width: 820, height: 900 })
-    // now と max は同じ瞬間に読む(別々に読むと、間に描き直しが入り、古い now と新しい max を比べてしまう)
-    const aria = () =>
-      page.evaluate(() => {
-        const h = document.querySelector("[data-col-handle=right]")
-        return { now: Number(h.getAttribute("aria-valuenow")), max: Number(h.getAttribute("aria-valuemax")) }
-      })
-    // 列の幅は先に縮み、読み上げる値(aria-valuenow・max)は描き直しの後に追いつくので、両方が揃うまで待つ
-    await until(async () => {
-      const c = await col()
-      const a = await aria()
-      return c.w < c0.w - 1 && a.now <= a.max
-    }, 5000)
-    const a0 = await aria()
-    if (!(a0.now <= a0.max)) fail(`狭い枠で、取っ手の aria-valuenow(${a0.now})が aria-valuemax(${a0.max})を超える`)
-    await handle.focus()
-    await page.keyboard.press("ArrowRight")
-    const n1 = await col()
-    if (Number(n1.saved) < c0.now) fail(`狭い枠で取っ手の → を押すと、既定(${c0.now})より狭い幅 ${n1.saved} を保存する`)
-    const a1 = await aria()
-    if (!(a1.now <= a1.max)) fail(`狭い枠で → を押した後、取っ手の aria-valuenow(${a1.now})が aria-valuemax(${a1.max})を超える`)
-    await page.keyboard.press("Enter")
+    if (await handle.isVisible()) fail("狭い画面に幅調整が残る")
     await page.setViewportSize({ width: 1600, height: 900 })
-    await until(async () => Math.abs((await col()).w - c0.w) <= 1, 2000)
   }
 
   // 本文の列の取っ手(ドラッグの取り消し): 取り消されたら、そこで終えて今の幅を保存し、その後の指の動きでは幅を変えない
@@ -9137,7 +9047,7 @@ const allJobs: SmokeJob[] = [
   ["画像", withClipboard(checkCapture), browserReady],
   ["クラス図", () => checkBoxDiagrams([800, "dark"]), smokeHtml],
   ["広い画面", () => checkWidth(1920), smokeHtml],
-  ["目次の折り畳み", () => checkWidth(1280), smokeHtml],
+  ["目次と本文幅", () => checkWidth(1280), smokeHtml],
   ["文字", () => checkText("text.html", [1920, 1.5]), smokeHtml],
   ["アイコン", () => checkArch(["icon.html", 1440])],
   ["クラウド", () => checkArch(["cloudicon.html", 800])],
