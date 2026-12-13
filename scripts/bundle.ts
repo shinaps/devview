@@ -47,6 +47,17 @@ try {
   // ライブラリはインストールした版のビューアを使う。描画時に最新版を取りに行かない。
   const entry = "packages/cli/src/render"
   await Bun.build({ entrypoints: [entry + ".ts"], target: "node", format: "esm", outdir: join(cli, "src"), external: ["playwright-core"] })
+  const cloudflare = "packages/cli/src/cloudflare"
+  await Bun.build({
+    entrypoints: [cloudflare + ".ts"],
+    target: "browser",
+    outdir: join(cli, "src"),
+    external: ["@cloudflare/puppeteer"],
+    // Bun は外部 import の属性を落とすため、Wrangler 用の Text モジュールを出力に直接指定する。
+    banner: 'import template from "../../viewer/dist/index.html" with { type: "text" };',
+  })
+  const worker = "packages/cli/src/worker"
+  await Bun.build({ entrypoints: [worker + ".ts"], target: "browser", outdir: join(cli, "src"), external: ["@resvg/resvg-wasm", "@resvg/resvg-wasm/index_bg.wasm"] })
   execFileSync("bun", [
     "x",
     "tsrs",
@@ -61,9 +72,13 @@ try {
     "--outDir",
     join(dir, "types"),
   ])
-  cpSync(join(dir, "types/render.d.ts"), join(stage, entry + ".d.ts"))
+  const types = ["render", "render-types", "worker", "cloudflare"].map((name) => "packages/cli/src/" + name + ".d.ts")
+  for (const path of types) cpSync(join(dir, "types", path.split("/").pop()!), join(stage, path))
+  const entryOf = (path: string) => ({ types: "./" + path + ".d.ts", import: "./" + path + ".js" })
   const manifest = {
-    exports: { ".": { types: "./" + entry + ".d.ts", import: "./" + entry + ".js" } },
+    exports: { ".": entryOf(entry), "./worker": entryOf(worker), "./cloudflare": entryOf(cloudflare) },
+    peerDependencies: { "@cloudflare/puppeteer": dependencies["@cloudflare/puppeteer"], "@resvg/resvg-wasm": dependencies["@resvg/resvg-wasm"] },
+    peerDependenciesMeta: { "@cloudflare/puppeteer": { optional: true }, "@resvg/resvg-wasm": { optional: true } },
     types: "./" + entry + ".d.ts",
     name,
     version,
@@ -84,7 +99,7 @@ try {
   // npm の CLI は引き続き最新リリースを起動する。ライブラリには描画に必要なものだけを入れる。
   const npm = join(dir, "package")
   mkdirSync(npm)
-  for (const path of [entry + ".js", entry + ".d.ts", "packages/viewer/dist/index.html"]) cpSync(join(stage, path), join(npm, path))
+  for (const path of [entry + ".js", worker + ".js", cloudflare + ".js", ...types, "packages/viewer/dist/index.html"]) cpSync(join(stage, path), join(npm, path))
   const npmManifest = {
     ...manifest,
     dependencies: { "playwright-core": dependencies["playwright-core"] },
@@ -109,7 +124,7 @@ Runs the latest DevView CLI from GitHub Releases. [Guide](${npmManifest.homepage
     import { render } from "@shinaps/devview"
     const png = await render({ type: "stats", data: [{ label: "Orders", value: 1250 }] })
 
-Requires Chrome or Chromium. [Batch rendering and Slack](https://github.com/shinaps/devview/blob/main/docs/render.md)
+Requires Chrome or Chromium. [Cloudflare Workers](https://github.com/shinaps/devview/blob/main/docs/workers.md) supports WebAssembly or Browser Run. [Batch rendering and Slack](https://github.com/shinaps/devview/blob/main/docs/render.md)
 `,
   )
 

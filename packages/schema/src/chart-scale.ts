@@ -17,4 +17,4 @@ export function ticks(lo: number, hi: number) {
   return out
 }
 
-export const fmt = (v: number) => (Math.abs(v) >= 1000 ? v.toLocaleString("ja-JP") : String(+v.toFixed(3)))
+export const fmt = (v: number) => (v !== 0 && Math.abs(v) < 0.001 ? String(+v.toPrecision(3)) : Math.abs(v) >= 1000 ? v.toLocaleString("ja-JP") : String(+v.toFixed(3)))

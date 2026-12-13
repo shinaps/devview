@@ -1,4 +1,4 @@
-import { fmt, ticks } from "../lib/chartScale"
+import { fmt, ticks } from "@shinaps/devview-schema/chart-scale"
 import { WidthProbe } from "../components/WidthProbe"
 import { panelClass } from "../components/parts"
 import { SERIES } from "../lib/seriesColors"

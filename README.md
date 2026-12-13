@@ -89,7 +89,7 @@ devview serve
 
 ## バッチから画像を作る
 
-`bun add @shinaps/devview` で導入し、`render()` に集計結果を渡すと PNG が返ります。[Slack への投稿と連続生成の例](docs/render.md)
+`bun add @shinaps/devview` で導入し、`render()` に集計結果を渡すと PNG が返ります。[Slack への投稿と連続生成の例](docs/render.md) · [Cloudflare Workers](docs/workers.md)
 
 ## フィードバック
 

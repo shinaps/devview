@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./chart-scale": "./src/chart-scale.ts",
     "./basics": "./src/basics.ts",
     "./commands": "./src/commands.ts"
   },

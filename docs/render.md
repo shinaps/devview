@@ -1,5 +1,7 @@
 # バッチから画像を作る
 
+[Cloudflare Workers での画像生成](workers.md)には Wasm と Browser Run を選べます。
+
 ライブラリは Node.js または Bun の ESM から使えます。CLI を使う場合は Bun 1.4 以上が必要です。Chrome か Chromium と、表示する言語のフォントを用意してください。ブラウザの実行ファイルは `DEVVIEW_CHROME` でも指定できます。
 
 ```sh
