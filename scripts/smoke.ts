@@ -24,6 +24,7 @@ import {
   docProse,
   embedGroups,
   flowScenes,
+  SERIES_COLORS,
   ganttSchedule,
   ganttShown,
   gitCommits,
@@ -6550,9 +6551,9 @@ const checkChart = async ([width, zoom]: readonly [number, number]) => {
 const checkLanes = async (width, page) => {
   const fail = (m) => failures.push(`[レーン ${width}] ${m}`)
   // 依存(after)は、カタログの書き方から読む(画面の矢印の数だけでは、どれとどれがつながるべきか分からない)
-  const deps = allBlocks(parseDoc(readFileSync(join(root, "catalog/parts.md"), "utf8")))
-    .filter((b) => b.type === "gantt")
-    .map((b) => b.gantt.tasks.flatMap((t) => t.after.map((a) => [a, t.name])))
+  const blocks = allBlocks(parseDoc(readFileSync(join(root, "catalog/parts.md"), "utf8")))
+  const colors = (row) => SERIES_COLORS.indexOf(row.color) + 1
+  const deps = blocks.filter((b) => b.type === "gantt").map((b) => b.gantt.tasks.flatMap((t) => t.after.map((a) => [a, t.name])))
   await page
     .locator("main article")
     .first()
@@ -6560,7 +6561,12 @@ const checkLanes = async (width, page) => {
     .catch(() => {})
   await page.evaluate(() => document.fonts.ready)
   await settled(page, 300)
-  const r = await page.evaluate((deps) => {
+  const expectedLanes = {
+    deps,
+    gantt: blocks.filter((b) => b.type === "gantt").map((b) => b.gantt.tasks.map(colors)),
+    trace: blocks.filter((b) => b.type === "trace").map((b) => b.spans.map(colors)),
+  }
+  const r = await page.evaluate(({ deps, gantt, trace }) => {
     const bad = []
     const seen = { gantt: 0, scroll: 0, journey: 0, git: 0, today: 0 }
     const box = (e) => e.getBoundingClientRect()
@@ -6587,7 +6593,6 @@ const checkLanes = async (width, page) => {
       }
     }
     const figs = (name) => [...document.querySelectorAll(`main article [data-block="${name}"] figure`)].filter((f) => !f.closest("[data-overlay]"))
-    // 色の意味をそろえる: 緑は新規・琥珀は変更・赤は削除と障害だけに使い、ほかは墨と灰にする。系列の色(青など)は意味のない飾りになるので使わない。
     // 図の中の要素の文字・地・枠・塗り・線の色に、意味の違う色(names)がないか
     const tokenRgb = (v) => {
       const p = document.createElement("span")
@@ -6597,6 +6602,26 @@ const checkLanes = async (width, page) => {
       p.remove()
       return c
     }
+    // 系列色を使えるのは指定のある棒だけ。未着手は枠線、作業中は塗りと枠で同じ色を使う。
+    const colored = new Map()
+    for (const [kind, expected, selector, property] of [
+      ["gantt", gantt, "[data-gantt-bar]", "borderTopColor"],
+      ["trace", trace, "[data-span-bar]", "backgroundColor"],
+    ])
+      figs(kind).forEach((fig, i) => {
+        const bars = fig.querySelectorAll(selector)
+        expected[i]?.forEach((index, j) => {
+          if (!index) return
+          const bar = bars[j]
+          const token = `series-${index}`
+          const rgb = tokenRgb(token)
+          const status = bar?.dataset.ganttStatus
+          const fill = status === "active" ? bar.firstElementChild : bar
+          const painted = status === "todo" || (fill && getComputedStyle(fill).backgroundColor === rgb)
+          if (!bar || getComputedStyle(bar)[property] !== rgb || !painted) bad.push(`${kind} の ${i + 1} 図目の ${j + 1} 本目が指定の色になりません`)
+          if (bar) colored.set(bar, token)
+        })
+      })
     const usesColor = (what, fig, names) => {
       const want = new Map(names.map((n) => [tokenRgb(n), n]))
       for (const e of fig.querySelectorAll("*")) {
@@ -6610,7 +6635,8 @@ const checkLanes = async (width, page) => {
           e instanceof SVGElement && cs.fill,
           e instanceof SVGElement && cs.stroke,
         ]
-        const hit = seen.map((c) => c && want.get(c)).find(Boolean)
+        const allowed = colored.get(e.closest("[data-gantt-bar],[data-span-bar]"))
+        const hit = seen.map((c) => c && want.get(c)).find((token) => token && token !== allowed)
         if (hit) {
           bad.push(`${what}に ${hit} の色が使われる(${(e.textContent || e.tagName).trim().slice(0, 16)})`)
           return
@@ -6825,7 +6851,7 @@ const checkLanes = async (width, page) => {
       }
     }
     return { bad, seen }
-  }, deps)
+  }, expectedLanes)
   r.bad.forEach(fail)
   for (const [k, n] of Object.entries(r.seen)) if (!n) fail(`カタログに ${k} の図が見つからず、確かめられなかった`)
   // 大きく見る画面でも描かれる(図の id が二重にならず、矢印も出る)

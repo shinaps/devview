@@ -1,3 +1,4 @@
+import { seriesColor } from "../lib/seriesColors"
 import type { Span } from "@shinaps/devview-schema"
 import { useMemo, useRef } from "react"
 import { FigureBar, FIGURE_BAR } from "@/components/PartTools"
@@ -123,7 +124,7 @@ export function Trace({ spans, showBreakdown, setBreakdown }: { spans: Span[]; s
                   <div
                     data-span-bar
                     className={cn("absolute inset-y-0 rounded-sm", s.slow ? "bg-err" : "bg-ink/70")}
-                    style={{ left: `min(${offset * 100}%,100% - 1px)`, width: `${width * 100}%`, minWidth: ms > 0 ? 1 : 0 }}
+                    style={{ backgroundColor: s.color && seriesColor[s.color], left: `min(${offset * 100}%,100% - 1px)`, width: `${width * 100}%`, minWidth: ms > 0 ? 1 : 0 }}
                   />
                 </div>
               </div>

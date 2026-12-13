@@ -1,4 +1,4 @@
-import { hasKey } from "./basics.ts"
+import { hasKey, takeBarColor, type BarColor } from "./basics.ts"
 /**
  * 時間とレーンの図(```gantt・```journey・```gitgraph)の読み方と確かめ。
  * どれも1行に1つ、`|` で区切る(```timeline・```chart と同じ流儀)。まとまりの行は Mermaid と同じ `section 名前`。
@@ -49,7 +49,7 @@ export const GANTT_STATUS: Record<string, GanttStatus> = {
   crit: "late",
   late: "late",
 }
-export type GanttTask = {
+export type GanttTask = BarColor & {
   name: string
   section: string
   /** 開始に書いた日付(after のときは空) */
@@ -111,6 +111,7 @@ export function parseGantt(body: string[]): Gantt {
     }
     const ms = /^(?:◆|milestone\s+)\s*(.*)$/i.exec(l)
     const { cells, attach } = splitAttach(cellsOf(ms ? ms[1] : l))
+    const color = takeBarColor(cells, ms ? 2 : 3)
     const [name = "", start = "", end = "", assignee = "", status = ""] = cells
     if (!name || !start) return void g.bad.push(k)
     const after = /^after\s+(.+)$/i.exec(start)
@@ -118,6 +119,7 @@ export function parseGantt(body: string[]): Gantt {
     const word = [status.toLowerCase(), status].find((w) => hasKey(GANTT_STATUS, w))
     const st = word === undefined ? undefined : GANTT_STATUS[word]
     g.tasks.push({
+      ...color,
       name,
       section,
       start: after ? "" : start,
@@ -335,6 +337,7 @@ export function laneWarnings(b: LaneBlock): LaneWarning[] {
       row(k, "ガントの行は「名前 | 開始 | 期間か終了 | 担当 | 状態」、マイルストーンは「◆ 名前 | 日付」、まとまりは「section 名前」、今日の線は「today 日付」の形で書いてください"),
     )
     b.gantt.tasks.forEach((t) => {
+      if (t.colorWarning) row(t.k, t.colorWarning)
       if (t.badStatus) row(t.k, `状態「${t.badStatus}」は読めません(書けるのは 済み / 作業中 / 未着手 / 遅れ。done / active / crit も読みます)`)
       if (t.milestone && t.end) row(t.k, `マイルストーン「${t.name}」は1日の印なので、期間「${t.end}」は描きません。期間のある作業なら ◆ を外してください`)
     })

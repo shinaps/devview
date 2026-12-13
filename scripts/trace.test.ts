@@ -45,3 +45,12 @@ test("開始時刻の丸めや親区間を超えた記録を並列処理と取�
   expect(invalid.invalid).toBe(true)
   expect(invalid.parallel).toBe(false)
 })
+
+test("色を加えても遅い区間や添付を保ち、未知の色を担当者にしない", () => {
+  const [span] = trace("DB | 0 | 200 | slow | color purple").spans
+  expect(span).toMatchObject({ slow: true, color: "purple" })
+  const [block] = parseDoc("```gantt\n移行 | 2026-12-01 | 2d | attach V-1 | color blue\n確認 | after 移行 | 1d | color unknown\n```")
+  if (block.type !== "gantt") throw new Error("ガントを読み取れない")
+  expect(block.gantt.tasks[0]).toMatchObject({ attach: ["V-1"], color: "blue", assignee: "" })
+  expect(block.gantt.tasks[1]).toMatchObject({ colorWarning: expect.stringContaining("unknown"), assignee: "" })
+})

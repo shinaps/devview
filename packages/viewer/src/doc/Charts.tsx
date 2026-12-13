@@ -1,7 +1,8 @@
 import { fmt, ticks } from "../lib/chartScale"
 import { WidthProbe } from "../components/WidthProbe"
 import { panelClass } from "../components/parts"
-import { CHART_COLORS, chartAxisKind, chartPos, chartTimes, limitSeries, SERIES_FORECAST, SERIES_UNIT, seriesPlain, waterfallBars, type Chart } from "@shinaps/devview-schema"
+import { SERIES } from "../lib/seriesColors"
+import { chartAxisKind, chartPos, chartTimes, limitSeries, SERIES_FORECAST, SERIES_UNIT, seriesPlain, waterfallBars, type Chart } from "@shinaps/devview-schema"
 import { FIGURE_BAR, FigureBar } from "@/components/PartTools"
 import { Fragment, useLayoutEffect, useRef, useState } from "react"
 import { useOverlayHeight } from "@/lib/overlay"
@@ -9,15 +10,6 @@ import { FONT, rem, cssWidth, useFontsVersion } from "../lib/measure"
 import { cn } from "../lib/utils"
 import { labelWords, Tip, TipRow, useTip, ValueTable } from "./figures/common"
 
-/**
- * 系列の色の順。色が尽きたら最初の色に戻り、2巡目からは点線にして見分ける(check が知らせる。破線は見込みの印なので使わない)。
- * 系列は必ず全部描く(色が足りないからと黙って描かないと、凡例にも吹き出しにも出ず、なくなったことに気づけない)
- */
-// 名前は組み立てずにそのまま書く(Tailwind はソースに出てくる変数だけを CSS に残すので、組み立てると使われない色として消える)
-const SERIES = ["var(--color-series-1)", "var(--color-series-2)", "var(--color-series-3)", "var(--color-series-4)", "var(--color-series-5)", "var(--color-series-6)"].slice(
-  0,
-  CHART_COLORS,
-)
 /** 幅は枠に合わせて測る(viewBox で拡大すると、広い画面で文字まで大きくなる)。高さは決めておく(出来事・範囲の名前が2段以上になれば、その分だけ高くする) */
 const H = rem(18)
 /** 桁ごとに分けたときの、1つのグラフの線を描く所の高さ。縦に並べるので1枚のときより低くする(4枚で画面を埋めないように) */
@@ -85,6 +77,8 @@ function splitUnit(series: string[]) {
 /**
  * 系列ごとの色と、見込み(破線)か。見込みの系列は、印を外すと同じ名前になる実績の系列と同じ色にする
  * (実績から見込みへ1本の線が続いて見え、どこからが見込みかを破線で読ませる)。実績の系列がなければ自分の順の色
+ * 色が尽きたら最初の色に戻り、2巡目からは点線にして見分ける(check が知らせる。破線は見込みの印なので使わない)。
+ * 系列は必ず全部描く(色が足りないからと黙って描かないと、凡例にも吹き出しにも出ず、なくなったことに気づけない)
  */
 function seriesLooks(series: string[]) {
   const forecast = series.map((s) => SERIES_FORECAST.test(s))

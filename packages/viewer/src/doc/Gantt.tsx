@@ -1,3 +1,4 @@
+import { seriesColor } from "../lib/seriesColors"
 import { WidthProbe } from "../components/WidthProbe"
 import { ganttSchedule, ganttShown, type Gantt as GanttData, type GanttStatus } from "@shinaps/devview-schema"
 import { FIGURE_BAR, FigureBar } from "@/components/PartTools"
@@ -357,6 +358,7 @@ function Task({
   const t = gantt.tasks[i]
   const status = ganttShown(t, span, today)
   const s = STATUS[status]
+  const color = t.color ? seriesColor[t.color] : undefined
   const when = span ? (t.milestone ? fmtDay(span.from) : `${fmtDay(span.from)}〜${fmtDay(span.to - DAY)}`) : "日付が読めません"
   // 作業中の塗りは、今日の線があれば今日まで、なければ半分まで(どこまで進んだかを棒の中で見せる)
   const done = span && status === "active" ? (today !== null && today > span.from && today < span.to ? (today - span.from) / (span.to - span.from) : 0.5) : 0
@@ -395,8 +397,8 @@ function Task({
               data-gantt-status={status}
               data-from={span.from}
               data-to={span.to}
-              className="absolute size-3.5 -translate-x-1/2 rotate-45 rounded-[2px] border-2 border-ink"
-              style={{ left: x(span.from), background: status === "late" ? "var(--color-err)" : status === "todo" ? "transparent" : "var(--color-ink)" }}
+              className="absolute size-3.5 -translate-x-1/2 rotate-45 rounded-[2px] border-2 border-current text-ink"
+              style={{ left: x(span.from), color, background: status === "late" ? "var(--color-err)" : status === "todo" ? "transparent" : "currentColor" }}
             />
           ) : (
             <span
@@ -406,15 +408,15 @@ function Task({
               data-to={span.to}
               className={cn(
                 "absolute flex h-4 items-center overflow-hidden rounded-sm border-2",
-                status === "done" && "border-ink bg-ink",
-                status === "active" && "border-ink bg-ink/15",
+                status === "done" && "border-current bg-current text-ink",
+                status === "active" && "border-current bg-current/15 text-ink",
                 // 破線の枠は faint で描く(line-2 はダークの背景に溶ける)
-                status === "todo" && "border-dashed border-faint bg-transparent",
-                status === "late" && "border-err bg-err",
+                status === "todo" && "border-current border-dashed bg-transparent text-faint",
+                status === "late" && "border-current bg-current text-err",
               )}
-              style={{ left: x(span.from) + 1, width: Math.max(dayW / 2, x(span.to) - x(span.from) - 2) }}
+              style={{ color, left: x(span.from) + 1, width: Math.max(dayW / 2, x(span.to) - x(span.from) - 2) }}
             >
-              {status === "active" && <span aria-hidden="true" className="h-full bg-ink" style={{ width: `${done * 100}%` }} />}
+              {status === "active" && <span aria-hidden="true" className="h-full bg-current" style={{ width: `${done * 100}%` }} />}
             </span>
           ))}
       </div>

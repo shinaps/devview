@@ -1,5 +1,5 @@
 import { z } from "zod"
-import { BARE_ID, hasKey, maskInlineCode, PLAIN_NUMBER, SERIES_UNIT, stripInlineCode } from "./basics.ts"
+import { SERIES_COLORS, takeBarColor, type BarColor, BARE_ID, hasKey, maskInlineCode, PLAIN_NUMBER, SERIES_UNIT, stripInlineCode } from "./basics.ts"
 export * from "./basics.ts"
 export type * from "./viewer.js"
 export * from "./commands.ts"
@@ -1789,7 +1789,7 @@ export function tableSumGaps(rows: string[][]): { column: string; written: numbe
   })
 }
 /** グラフの系列の色の数(ビューアの --color-series-1〜6)。これを超えると色が繰り返される(2巡目からは点線にして見分ける。破線は見込みの印) */
-export const CHART_COLORS = 6
+export const CHART_COLORS = SERIES_COLORS.length
 /**
  * 見込み(予測・計画)の系列の印。系列名に「(見込み)」を書くと破線で描き、同じ名前の実績の系列と同じ色にする
  * (実績と見込みを1本の線の続きとして読ませ、どこからが見込みかを線の種類で分ける)。単位の括弧書きの前後どちらに書いてもよい
@@ -1815,7 +1815,14 @@ export function limitMatches(chart: Pick<Chart, "series">, name: string): number
 /** しきい値に書いた系列が、見出しの何番目の系列か(なければ -1)。候補が複数なら最初のもの(check が候補を知らせる) */
 export const limitSeries = (chart: Pick<Chart, "series">, name: string): number => limitMatches(chart, name)[0] ?? -1
 /** トレースの区間。start と ms はミリ秒(書き手が s・min で書いても読むときにミリ秒にそろえる)。depth は字下げ(2文字で1段) */
-export type Span = { name: string; depth: number; start: number; ms: number; slow: boolean; /** 囲みの中の行(0 から)。check が知らせる行の番号に使う */ row?: number }
+export type Span = BarColor & {
+  name: string
+  depth: number
+  start: number
+  ms: number
+  slow: boolean
+  /** 囲みの中の行(0 から)。check が知らせる行の番号に使う */ row?: number
+}
 /** row は囲みの中の行(0 から。check が知らせる行の番号に使う)。badTone は良し悪しの欄に書いたが読めなかった語 */
 export type StatItem = { value: string; label: string; note: string; tone?: "good" | "bad" | "warn"; badTone?: string; row?: number }
 const TREE_MARK = { "+": "new", "~": "modified", "-": "removed" } as const
@@ -2006,14 +2013,16 @@ function parseTrace(body: string[]): { spans: Span[]; bad: number[] } {
   body.forEach((raw, k) => {
     if (!raw.trim()) return
     const depth = Math.floor((raw.length - raw.trimStart().length) / 2)
-    const [name = "", start = "", ms = "", flag = ""] = raw
+    const cells = raw
       .trim()
       .split("|")
       .map((x) => x.trim())
+    const color = takeBarColor(cells, 3)
+    const [name = "", start = "", ms = "", flag = ""] = cells
     const s0 = dur(start)
     const d = dur(ms)
     if (s0 === null || d === null || d < 0 || !Number.isFinite(s0 + d)) return void bad.push(k)
-    spans.push({ name, depth, start: s0, ms: d, slow: flag.toLowerCase() === "slow", row: k })
+    spans.push({ ...color, name, depth, start: s0, ms: d, slow: flag.toLowerCase() === "slow", row: k })
   })
   return { spans, bad }
 }
@@ -4083,6 +4092,7 @@ export function validate(raw: unknown): Validation {
             message: "トレースの行は「区間 | 始まり | 長さ | slow」の形で数を書いてください。長さは0以上、単位は省略時に ms です(例: 500µs・120s・7min)",
           }),
         )
+        for (const span of b.spans) if (span.colorWarning) warnings.push({ path: `文書 ${b.line + (span.row ?? 0) + 1} 行目`, message: span.colorWarning })
         // 入れ子の区間は親の区間の中で起きる。評価で、親(普通の日の全体)より後ろまで伸びる子を書き、材料の読み違いが図に出たまま気づかれなかった
         for (const x of traceOverflows(b.spans))
           warnings.push({

@@ -3,6 +3,20 @@
  * index.ts に置くと、図の読み方(figures.ts など)が index.ts を読み、index.ts がそれを読む輪になるので、ここに分ける
  */
 
+export const SERIES_COLORS = ["blue", "orange", "teal", "yellow", "purple", "green"] as const
+export type SeriesColor = (typeof SERIES_COLORS)[number]
+
+// 列を埋めずに末尾へ追加できるよう、日付や担当を読む前に色の欄だけを外す。
+export type BarColor = { color?: SeriesColor; colorWarning?: string }
+
+export function takeBarColor(cells: string[], required: number): BarColor {
+  const name = cells.length > required && /^color\s+(.+)$/i.exec(cells.at(-1) ?? "")?.[1]
+  if (!name) return {}
+  cells.pop()
+  const color = SERIES_COLORS.find((c) => c === name.toLowerCase())
+  return color ? { color } : { colorWarning: `色「${name}」は使えません。color の後に ${SERIES_COLORS.join(" / ")} のいずれかを書いてください` }
+}
+
 /** 系列名の末尾の括弧書き(単位)。全角・半角どちらの括弧も読む */
 export const SERIES_UNIT = /\s*[(（]([^()（）]+)[)）]\s*$/
 
