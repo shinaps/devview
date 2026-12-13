@@ -4,5 +4,5 @@
     "allowImportingTsExtensions": true, "skipLibCheck": true, "noEmit": true,
     "moduleDetection": "force", "strict": false
   },
-  "include": ["scripts/*.ts", "evals/collect.ts", "packages/viewer/src/lib/capture-api.ts"]
+  "include": ["scripts/*.ts", "evals/*.ts", "packages/viewer/src/lib/capture-api.ts"]
 }

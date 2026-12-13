@@ -1,8 +1,9 @@
 // 版を上げて出す: pnpm release patch|minor|major(または 1.2.3)
-// 版を揃える → CHANGELOG の「次の版」を版の見出しにする → 全部の確かめ(verify --full)→ コミット → タグ・GitHub リリース → main に push → このMacで install.sh → --version を確かめる。
+// 版を揃える → CHANGELOG の「次の版」を版の見出しにする → 全部の確かめ(verify --full)→ コミット → タグ・GitHub の下書き → npm → GitHub 公開 → main に push → このMacで install.sh → --version を確かめる。
 // 手順を1つにまとめるのは、版の付け忘れ・タグだけ忘れ・手元が古いまま、のような漏れをなくすため。
 // 途中(コミットの後)で止まったら、pnpm release <今の版> で続きから出し直す。版を上げるコミットまでは済んでいるので、
-// push・タグ・GitHub リリースのうち済んでいないものだけを行い、install.sh と --version の確かめまで進める。
+// push・タグ・GitHub リリース・npm のうち済んでいないものだけを行い、install.sh と --version の確かめまで進める。
+import { checkPublisher, publishNpm } from "./npm-release.ts"
 import { basename } from "node:path"
 import { execFileSync } from "node:child_process"
 import { readFileSync, writeFileSync } from "node:fs"
@@ -37,11 +38,16 @@ const resume = bump === cur
 const [a, b, c] = cur.split(".").map(Number)
 const next = resume ? cur : ({ major: `${a + 1}.0.0`, minor: `${a}.${b + 1}.0`, patch: `${a}.${b}.${c + 1}` }[bump] ?? bump)
 if (!/^\d+\.\d+\.\d+$/.test(next)) die(`版の指定がわかりません: ${bump}`)
+if (!resume && Bun.semver.order(cur, next) >= 0) die("今の版より新しい版を指定してください")
 const tag = `v${next}`
 
 // 版を上げる前に、後の段で要るものを確かめる(版を上げてから足りないことに気づくと、途中で止まった版が残る)
 if (!ok("gh", ["auth", "status"])) die("gh で GitHub にログインしていません。gh auth login でログインしてから実行してください")
 if (!ok("sh", ["-c", "command -v devview"])) die("devview が PATH にありません。~/.local/bin を PATH に足してから実行してください(最後に devview --version で出した版を確かめます)")
+
+// gh の既定リポジトリが別のプロジェクトを指しても、公開とダウンロードは同じ正本を使う。
+process.env.GH_REPO = "github.com/shinaps/devview"
+await checkPublisher(next, resume)
 
 // 手元の変更を巻き込まない・古い main から出さない
 if (out("git", ["status", "--porcelain"])) die("コミットしていない変更があります。先にコミットしてください")
@@ -138,6 +144,7 @@ try {
         tag,
         ...assets,
         "--verify-tag",
+        "--draft",
         "--title",
         `devview ${next}`,
         "--notes",
@@ -145,16 +152,17 @@ try {
       ])
   }
 
-  // gh release create がアップロード途中で止まると、次回の view は下書きも返す。
-  if (release?.isDraft) run("gh", ["release", "edit", tag, "--draft=false"])
-
+  // npm の認証待ちで CLI の latest だけ先に切り替わらないようにする。
+  await publishNpm(next, resume && process.argv[3] === "--retry-npm")
+  if (!released || release.isDraft) run("gh", ["release", "edit", tag, "--draft=false"])
   // Skills CLI は main から取得する。指定した版の配布物を取得できるようになってから更新する。
   if (!published && !ok("git", ["push", "-q", "origin", "main"]))
     die(`${tag} は公開済みです。origin/main と分岐した場合はタグのコミットを保持してマージし、検証後 main に push して pnpm release ${next} で再開してください。`)
 
   // このMacの CLI とスキルを新しい版にし、実際に呼ばれる devview の版を確かめる
   run("bash", ["scripts/install.sh"])
-} catch {
+} catch (error) {
+  if (error instanceof Error) console.error(error.message)
   die(`途中で止まりました(上の出力を見てください)。直したら pnpm release ${next} で続きから出し直せます`)
 }
 const got = out("devview", ["--version"])

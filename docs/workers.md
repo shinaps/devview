@@ -1,6 +1,6 @@
 # Cloudflare Workers で画像を作る
 
-集計したデータを渡すと、画像のバイト列（Uint8Array）が返ります。[バッチの例](render.md)と同じ指標、折れ線グラフ、トレースを組み合わせられます。描画方法は import で選びます。失敗時に別の方法へ自動で切り替わることはありません。
+集計したデータを渡すと、画像のバイト列（Uint8Array）が返ります。[バッチの例](render.md)と同じ指標、折れ線グラフ、トレースを組み合わせられます。
 
 ## DevView と同じ表示で作る
 
@@ -32,37 +32,61 @@ export default {
 
 Env は設定後に `wrangler types` で生成します。WebP の場合は入力に `format: "webp"` を加え、Content-Type も image/webp にします。
 
-## Worker 内で PNG を作る
+## 一度に複数の画像を作る
 
-Wasm で軽量なレイアウトを描きます。表示言語に合うフォントを一つ同梱します。
-
-```sh
-bun add @shinaps/devview @resvg/resvg-wasm@2.6.2 @expo-google-fonts/biz-udpgothic
-```
-
-wrangler.jsonc にフォントの読み込み規則を加えます。
-
-```json
-{
-  "rules": [{ "type": "Data", "globs": ["**/*.ttf"], "fallthrough": true }]
-}
-```
+同じバッチ内でブラウザとページを使い回せます。Worker の外側の変数にブラウザを保持せず、fetch または scheduled の中で作り、最後に閉じます。画像を一枚ずつ送るとメモリの消費を抑えられます。
 
 ```ts
-import { render } from "@shinaps/devview/worker"
-import font from "@expo-google-fonts/biz-udpgothic/400Regular/BIZUDPGothic_400Regular.ttf"
+import { createRenderer, type RenderInput } from "@shinaps/devview/cloudflare"
 
-export default {
-  async fetch() {
-    const png = await render(
-      { type: "stats", data: [{ label: "注文数", value: 1250 }] },
-      { font, family: "BIZ UDPGothic" }
-    )
-    return new Response(png, { headers: { "Content-Type": "image/png" } })
+async function sendReports(env: Env, reports: RenderInput[], send: (image: Uint8Array) => Promise<void>) {
+  const renderer = createRenderer(env.BROWSER)
+  try {
+    for (const report of reports) await send(await renderer.render(report))
+  } finally {
+    await renderer.close()
   }
 }
 ```
 
-幅は 960 px、高さは最大 2,400 px、フォントは 6 MiB までです。グラフは最大 6 系列、1,000 行です。収まらないときはデータを分けてください。画像は一枚ずつ生成して送ると、メモリに複数枚を保持せずに済みます。
+公開 URL には認証を設けてください。旧版の Wasm 用の import は `@shinaps/devview/cloudflare` に変更し、フォントの代わりに `env.BROWSER` を渡します。
 
-[Workers の上限](https://developers.cloudflare.com/workers/platform/limits/)はメモリ、CPU 時間、圧縮後のコードとフォントの合計サイズに適用されます。Free プランでは描画が CPU 時間を超える場合があります。公開 URL に置く場合は認証を設け、定期集計だけなら scheduled ハンドラから呼び出してください。
+## 定期集計を Slack に送る
+
+Cron Trigger を設定し、Slack アプリを投稿先に招待します。`files:write` を持つボットのトークンは Worker の Secret `SLACK_BOT_TOKEN`、チャンネル ID は `SLACK_CHANNEL_ID` に設定します。次の例の件数は集計結果に置き換えてください。
+
+```ts
+import { render } from "@shinaps/devview/cloudflare"
+
+type Settings = Env & { SLACK_BOT_TOKEN: string; SLACK_CHANNEL_ID: string }
+
+export default {
+  async scheduled(_event: ScheduledController, env: Settings) {
+    const png = await render({ type: "stats", data: [{ label: "注文数", value: 1250 }] }, env.BROWSER)
+    async function slack(method: string, fields: Record<string, string>) {
+      const res = await fetch("https://slack.com/api/" + method, {
+        method: "POST",
+        headers: { Authorization: "Bearer " + env.SLACK_BOT_TOKEN },
+        body: new URLSearchParams(fields),
+        redirect: "manual",
+      })
+      const data = await res.json<{ ok: boolean; error?: string; upload_url?: string; file_id?: string }>()
+      if (!res.ok || !data.ok) throw new Error(method + " " + (data.error ?? res.status))
+      return data
+    }
+    const { upload_url, file_id } = await slack("files.getUploadURLExternal", {
+      filename: "orders.png",
+      length: String(png.byteLength),
+    })
+    if (!upload_url || !file_id) throw new Error("送信先を取得できません")
+    const upload = await fetch(upload_url, { method: "POST", body: png, redirect: "manual" })
+    if (upload.status !== 200) throw new Error("画像の送信に失敗しました")
+    await slack("files.completeUploadExternal", {
+      channel_id: env.SLACK_CHANNEL_ID,
+      files: JSON.stringify([{ id: file_id, title: "注文数" }]),
+    })
+  },
+}
+```
+
+[アップロード先の取得](https://docs.slack.dev/reference/methods/files.getUploadURLExternal/)と[投稿の確定](https://docs.slack.dev/reference/methods/files.completeUploadExternal/)にだけボットのトークンを使います。画像の送信先 URL はログに残さないでください。

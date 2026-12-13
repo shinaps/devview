@@ -12,7 +12,6 @@
   },
   "dependencies": {
     "@cloudflare/puppeteer": "2.0.1",
-    "@resvg/resvg-wasm": "2.6.2",
     "@shinaps/devview-schema": "workspace:*",
     "playwright-core": "^1.65.2",
     "shiki": "4.6.1"

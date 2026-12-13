@@ -4,7 +4,8 @@ import { Buffer } from "node:buffer"
 import { launchBrowser } from "./image-browser.js"
 import { VIEWER_DIST } from "./viewer.js"
 
-import { prepare, drawReport, clipForReport } from "./report.js"
+import { renderQueue } from "./render-queue.js"
+import { type prepare, drawReport, clipForReport } from "./report.js"
 import type { RenderInput } from "./render-types.js"
 export type { Panel, RenderInput } from "./render-types.js"
 
@@ -17,7 +18,14 @@ async function start() {
     await page.route("**/*", (route) => (route.request().url() === url ? route.continue() : route.abort()))
     await page.goto(url)
     const client = await page.context().newCDPSession(page)
-    return { browser, page, client }
+    return {
+      close: () => browser.close(),
+      async draw({ report, format }: ReturnType<typeof prepare>) {
+        const size = await page.evaluate(drawReport, report)
+        const { data } = await client.send("Page.captureScreenshot", { format, captureBeyondViewport: true, clip: clipForReport(size) })
+        return Buffer.from(data, "base64")
+      },
+    }
   } catch (error) {
     await browser.close()
     throw error
@@ -26,45 +34,7 @@ async function start() {
 
 /** 連続生成用。最後に close() を呼んで Chrome を終了する。 */
 export function createRenderer() {
-  let session: Awaited<ReturnType<typeof start>> | undefined
-  let queue = Promise.resolve()
-  let closed = false
-  async function draw({ report, format }: ReturnType<typeof prepare>) {
-    const { page, client } = (session ??= await start())
-    try {
-      const size = await page.evaluate(drawReport, report)
-      const { data } = await client.send("Page.captureScreenshot", { format, captureBeyondViewport: true, clip: clipForReport(size) })
-      return Buffer.from(data, "base64")
-    } catch (error) {
-      await dispose()
-      throw error
-    }
-  }
-  async function dispose() {
-    const previous = session
-    session = undefined
-    await previous?.browser.close()
-  }
-  return {
-    async render(input: RenderInput): Promise<Buffer> {
-      if (closed) throw new Error("レンダラーは終了しました")
-      const request = prepare(input)
-      // 同じタブで次のデータを描くのは撮影が終わった後。並列呼び出しでもブラウザは1つ。
-      const result = queue.then(() => draw(request))
-      queue = result.then(
-        () => {},
-        () => {},
-      )
-      return result
-    },
-    close() {
-      if (!closed) {
-        closed = true
-        queue = queue.then(dispose)
-      }
-      return queue
-    },
-  }
+  return renderQueue<Buffer>(start)
 }
 
 // Promise.all でも Chrome のプロセス数を増やさない。最後の呼び出しが終わったら常駐させずに閉じる。

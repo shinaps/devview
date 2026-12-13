@@ -12,7 +12,7 @@
     "serve": "bun packages/cli/bin/devview.js serve",
     "example": "bun packages/cli/bin/devview.js serve examples",
     "typecheck": "tsrs -b packages/viewer packages/schema packages/cli . --noEmit",
-    "lint": "oxlint --deny-warnings packages scripts evals/collect.ts && bun scripts/no-clip.ts",
+    "lint": "oxlint --deny-warnings packages scripts evals/*.ts && bun scripts/no-clip.ts",
     "daily": "bun scripts/daily.ts",
     "unit": "bun test scripts packages/viewer/src",
     "smoke": "bun scripts/smoke.ts",
@@ -21,8 +21,8 @@
     "catalog": "bun run build",
     "verify": "bun scripts/verify.ts",
     "release": "bun scripts/release.ts",
-    "format": "oxfmt --write \"packages/*/src/**/*.{ts,tsx}\" \"packages/*/bin/*.js\" \"packages/*/*.ts\" \"scripts/*.ts\" evals/collect.ts",
-    "format:check": "oxfmt --check \"packages/*/src/**/*.{ts,tsx}\" \"packages/*/bin/*.js\" \"packages/*/*.ts\" \"scripts/*.ts\" evals/collect.ts"
+    "format": "oxfmt --write \"packages/*/src/**/*.{ts,tsx}\" \"packages/*/bin/*.js\" \"packages/*/*.ts\" \"scripts/*.ts\" evals/*.ts",
+    "format:check": "oxfmt --check \"packages/*/src/**/*.{ts,tsx}\" \"packages/*/bin/*.js\" \"packages/*/*.ts\" \"scripts/*.ts\" evals/*.ts"
   },
   "devDependencies": {
     "@types/bun": "^1.4.5",
