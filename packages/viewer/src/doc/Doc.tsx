@@ -71,8 +71,8 @@ function DrawnChips({ ids }: { ids: string[] }) {
   if (!ids.length) return null
   return (
     <p data-drawn-again className={cn(chipsClass, "mb-5")}>
-      {ids.map((id, i) => (
-        <RefChip key={i} id={id} />
+      {[...new Set(ids)].map((id) => (
+        <RefChip key={id} id={id} />
       ))}
     </p>
   )
@@ -996,7 +996,7 @@ function ListBlock({ what, ids, stories, at }: { what: ListKind; ids: string[]; 
     <div>
       {shared && (
         <p data-shared-access className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-1.5">
-          <span className="text-xs text-muted-foreground">どのテーブルも読み書きするコンポーネント</span>
+          <span className="text-xs text-muted-foreground">全テーブルを読み書き</span>
           {shared.map((a) => (
             <RefChip key={a} id={a} />
           ))}

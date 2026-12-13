@@ -1,6 +1,6 @@
 import { ASPECT_LABEL, parseDoc, ReviewStatus, type Focus, type ReviewItem, type ReviewStatusKind } from "@shinaps/devview-schema"
 import { cn } from "@/lib/utils"
-import { DocumentItem, CodeLocations, List, RefTag, ReviewMark, Row } from "../components/parts"
+import { DocumentItem, CodeLocations, List, RefContent, ReviewMark, Row } from "../components/parts"
 import { useMemo } from "react"
 import { docText, JUMP_EVENT } from "../lib/doc"
 import { REVIEW_LABEL } from "../lib/model"
@@ -32,12 +32,13 @@ export function ReviewList() {
       {rows.length > 0 && (
         <List>
           {rows.map((x) => (
-            // 行を押せるボタンにしない(中のコードの場所もボタンなので入れ子になる)。要素へは RefTag で移る。
             // 右端の列は使わないので2列にする(空の列でも間隔の分だけ説明の文が狭まる)
             <Row key={x.target} lead="icon" data-copy={x.target} data-review-item={x.status} className="grid-cols-[16px_minmax(0,1fr)]">
               <ReviewMark status={x.status} className="h-5.5" />
               <span className="grid min-w-0 justify-items-start gap-1">
-                <RefTag id={x.target} />
+                <strong className="flex max-w-full items-center gap-1.5 font-medium wrap-anywhere">
+                  {model.refs.has(x.target) ? <RefContent model={model} id={x.target} /> : x.target}
+                </strong>
                 {x.note && (
                   <span>
                     <Prose text={x.note} />
@@ -60,7 +61,7 @@ export function ReviewList() {
 /**
  * 照合の件数の要約。文書の頭(題と要約の後)に、書き手が何も書かなくても出す。
  * 件数が末尾の一覧にしかないと、冒頭の「設計どおり」という文と照合の結果が食い違っても気づけないため。
- * 枠と地の色を付けずに状態の印・名前・件数を並べる(色の札を3つ並べると、文書の頭でいちばん強い飾りになる)。
+ * 枠と地の色を付けずに状態の名前・件数を並べる(色の札を3つ並べると、文書の頭でいちばん強い飾りになる)。
  * 違う・未実装が1件以上あるときだけ、件数を状態の色の太字にする。件数を押すと結果の一覧(```devview review)のその状態の最初の行へ移る
  */
 const COUNT_TEXT: Record<ReviewStatusKind, string> = { diff: "font-semibold text-err", missing: "font-semibold text-mod", ok: "text-ink" }
@@ -79,7 +80,6 @@ export function ReviewSummary() {
         if (!n) return null
         const body = (
           <>
-            <ReviewMark status={st} />
             <span className="text-muted-foreground">{REVIEW_LABEL[st]}</span>
             <span data-n className={cn("tabular-nums", COUNT_TEXT[st])}>
               {n}

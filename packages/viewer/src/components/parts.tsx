@@ -1892,25 +1892,6 @@ function RefSummaryBody({ id }: { id: string }) {
   }
 }
 
-/** RefChip と同じ見た目の、押せない版(ボタンの行の中で使う) */
-export function RefTag({ id }: { id: string }) {
-  const { model } = useSpecData()
-  const ref = model.refs.get(id)
-  if (!ref && columnTable(model, id))
-    return (
-      <span className={cn(chipClass, "text-foreground")}>
-        <RefIcon model={model} id={id} />
-        <code className="min-w-0 wrap-anywhere">{id}</code>
-      </span>
-    )
-  if (!ref) return <span className={cn(chipClass, "border-mod text-mod")}>{id}</span>
-  return (
-    <span className={cn(chipClass, "text-foreground")} title={ref.title ?? ref.label}>
-      <RefContent model={model} id={id} />
-    </span>
-  )
-}
-
 /** アイコンだけのボタン。名前はツールチップで出す。 */
 export function IconButton({ label, onClick, children, side = "bottom" }: { label: string; onClick?: () => void; children: ReactNode; side?: "top" | "bottom" }) {
   return (

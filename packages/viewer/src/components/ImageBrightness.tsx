@@ -1,3 +1,4 @@
+import { imageLevel, brightScreen } from "@/lib/imageLevel"
 import { Contrast } from "lucide-react"
 import { createContext, useContext, useMemo, useState, type ReactNode, type ComponentProps, type CSSProperties } from "react"
 import { documentKey } from "@/lib/model"
@@ -21,7 +22,6 @@ export function useReaderPhoto(path: string) {
 
 const key = "devview:image-brightness"
 const minimum = 40
-const brightScreen = 65
 function initial() {
   const n = Number(storage.getItem(key))
   return Number.isInteger(n) && n >= minimum && n <= 100 ? n : null
@@ -37,14 +37,7 @@ function measure(el: HTMLImageElement) {
     if (!ctx) return 100
     ctx.drawImage(el, 0, 0, 32, 32)
     const { data } = ctx.getImageData(0, 0, 32, 32)
-    let bright = 0
-    for (let i = 0; i < data.length; i += 4) {
-      const luma = 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2]
-      if ((luma * data[i + 3]) / 255 >= 210) bright++
-    }
-    // 暗い画面の文字・小さなハイライトは無視し、明るい面が4分の3を占める画面で下限に達する。
-    const fraction = Math.min(1, Math.max(0, (bright / 1024 - 0.25) / 0.5))
-    return Math.round(100 - (100 - brightScreen) * fraction)
+    return imageLevel(data)
   } catch {
     return 100
   }
@@ -158,7 +151,7 @@ export function BrightnessControl({ img, expanded = false }: { img?: ReaderPhoto
         </div>
         {!img && (
           <p className="text-xs leading-relaxed text-muted-foreground">
-            {overrides.size ? "全体を変更すると個別の設定が解除されます。" : "自動ではダークモードで明るい画像だけを抑えます。"}
+            {overrides.size ? "全体を変更すると個別の設定が解除されます。" : "自動ではダークモードで白い背景の画像を暗くします。"}
           </p>
         )}
       </PopoverContent>
