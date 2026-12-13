@@ -395,7 +395,7 @@ function Wide({ children }: { children: ReactNode }) {
  * 文書のブロック。headIds がないのは、比較の左右・レビューへの対応の中に入れ子で描くブロック。
  * 入れ子の文の見出しは目次の項目ではない(outline は文書の一番上の段の見出しだけを数える)ので、目次の送り先の印を付けない
  */
-function Block({ block: b, headIds }: { block: DocBlock; headIds?: string[] }) {
+export function Block({ block: b, headIds }: { block: DocBlock; headIds?: string[] }) {
   const { planOf, assumptions } = useContext(DocPlanCtx)
   const nested = (x: DocBlock) => <Block block={x} />
   switch (b.type) {

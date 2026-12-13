@@ -5,6 +5,7 @@ import { createRoot } from "react-dom/client"
 import { App } from "./App"
 import { captureApi } from "./lib/capture"
 import { GuideSite } from "./guide/GuideSite"
+import { mountReport } from "./doc/Report"
 import { initialSpec } from "./lib/load"
 import "./fonts.css"
 import "./styles.css"
@@ -13,8 +14,10 @@ window.__devviewCapture = captureApi
 
 // 開く文書は URL の ?doc=<id> で選べる(共有・ブックマーク・読み直しで同じ文書を開く)。# は文書の中の行き先に使うので、クエリに持たせる
 const doc = new URLSearchParams(location.search).get("doc")
-initialSpec(doc ?? undefined).then((initial) => {
-  createRoot(document.getElementById("root")!).render(
-    <StrictMode>{initial.guide && !doc ? <GuideSite guide={initial.guide} initial={initial} /> : <App initial={initial} />}</StrictMode>,
-  )
-})
+if (window.__devviewBatch) mountReport()
+else
+  initialSpec(doc ?? undefined).then((initial) => {
+    createRoot(document.getElementById("root")!).render(
+      <StrictMode>{initial.guide && !doc ? <GuideSite guide={initial.guide} initial={initial} /> : <App initial={initial} />}</StrictMode>,
+    )
+  })

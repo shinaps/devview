@@ -4,11 +4,15 @@ export function ticks(lo: number, hi: number) {
   const raw = span / 4
   const p = 10 ** Math.floor(Math.log10(raw))
   const step = [1, 2, 5, 10].map((m) => m * p).find((s) => s >= raw) ?? p * 10
+  // ほぼ同じ大きな数では、丸めで v + step が v のままになり得る。描画を無限に待たせない。
+  if (!(step > 0) || !Number.isFinite(step)) throw new RangeError("軸の範囲を計算できません")
   const out: number[] = []
   // 最大値を必ず含むところまで目盛りを伸ばす(上の目盛りが最大値より下だと、線の頂点が枠の外で切れる)
   for (let v = Math.floor(lo / step) * step; ; v += step) {
-    out.push(+v.toFixed(10))
+    if (!Number.isFinite(v)) throw new RangeError("軸の範囲を計算できません")
+    out.push(step < 1e-10 ? v : +v.toFixed(10))
     if (v >= hi - step * 1e-9) break
+    if (v + step === v) return [lo, hi]
   }
   return out
 }

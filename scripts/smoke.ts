@@ -15,6 +15,7 @@ import { queue, verificationJobs } from "./parallel.ts"
 import { load as loadDocument } from "../packages/cli/src/documents.ts"
 import { exportImages, type ImageOpts, type Listed } from "../packages/cli/src/image.ts"
 import { launch } from "./chrome.ts"
+import { checkRender } from "./smoke-render.ts"
 import {
   allBlocks,
   chartAxisKind,
@@ -8997,6 +8998,7 @@ const allJobs: SmokeJob[] = [
   // 日常確認のプレビュー遷移と保存反映は、ページと serve の操作に含める。
   ["ページの画像", checkPageImage, browserReady],
   ["画像 CLI", checkImageCli, browserReady],
+  ["バッチ画像", checkRender, browserReady],
   ["serve", checkServe, browserReady],
   ["部品ガイド", checkGuide, browserReady],
   ["ページ", () => checkPages({ browser, base, dir, root, failures, until, cliAny }), browserReady],

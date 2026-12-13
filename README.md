@@ -87,6 +87,10 @@ devview serve
 - 文書は使い捨てです。`check` は必要に応じて Git のグローバル除外設定に `.devview/` を追加します。
 - 出力時に外部リンク先からアイコンを取得します。通信を避けるには `DEVVIEW_LINK_ICONS=0` を設定します。
 
+## バッチから画像を作る
+
+`bun add @shinaps/devview` で導入し、`render()` に集計結果を渡すと PNG が返ります。[Slack への投稿と連続生成の例](docs/render.md)
+
 ## フィードバック
 
 不具合や改善要望は [GitHub Issues](https://github.com/shinaps/devview/issues/new/choose) で歓迎します。開発・保守はオーナーが担当し、外部からの Pull Request やパッチは受け付けていません。[投稿ガイド](CONTRIBUTING.md)をご覧ください。

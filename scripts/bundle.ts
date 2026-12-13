@@ -4,7 +4,7 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, wri
 import { execFileSync } from "node:child_process"
 import { join, resolve } from "node:path"
 import { tmpdir } from "node:os"
-import { name, description } from "../packages/cli/package.json"
+import { name, description, dependencies } from "../packages/cli/package.json"
 import { version } from "../package.json"
 
 const dir = mkdtempSync(join(tmpdir(), "devview-bundle-"))
@@ -44,16 +44,36 @@ try {
   for (const skill of ["devview", "devview-review"]) {
     cpSync(join(skills, skill), join(stage, skills, skill), { recursive: true, dereference: true })
   }
+  // ライブラリはインストールした版のビューアを使う。描画時に最新版を取りに行かない。
+  const entry = "packages/cli/src/render"
+  await Bun.build({ entrypoints: [entry + ".ts"], target: "node", format: "esm", outdir: join(cli, "src"), external: ["playwright-core"] })
+  execFileSync("bun", [
+    "x",
+    "tsrs",
+    "-p",
+    "packages/cli",
+    "--rootDir",
+    "packages/cli/src",
+    "--noEmit",
+    "false",
+    "--declaration",
+    "--emitDeclarationOnly",
+    "--outDir",
+    join(dir, "types"),
+  ])
+  cpSync(join(dir, "types/render.d.ts"), join(stage, entry + ".d.ts"))
   const manifest = {
+    exports: { ".": { types: "./" + entry + ".d.ts", import: "./" + entry + ".js" } },
+    types: "./" + entry + ".d.ts",
     name,
     version,
     description,
     type: "module",
     bin: { devview: "./devview" },
-    engines: { bun: ">=1.4.0" },
+
     repository: { type: "git", url: "git+https://github.com/shinaps/devview.git" },
   }
-  writeFileSync(join(stage, "package.json"), JSON.stringify(manifest))
+  writeFileSync(join(stage, "package.json"), JSON.stringify({ ...manifest, engines: { bun: ">=1.4.0" } }))
   const pack = (file: string, root: string) => {
     const dest = resolve("dist", file)
     execFileSync("tar", ["-czf", dest, "-C", dir, root], { env: { ...process.env, COPYFILE_DISABLE: "1" } })
@@ -61,10 +81,16 @@ try {
     return dest
   }
   const pkg = pack("devview.tgz", "app")
-  // npm には起動部分だけを置く。本体の更新は GitHub Releases だけで既存の利用者にも届く。
+  // npm の CLI は引き続き最新リリースを起動する。ライブラリには描画に必要なものだけを入れる。
   const npm = join(dir, "package")
   mkdirSync(npm)
-  const npmManifest = { ...manifest, bin: { devview: "launcher.ts" }, homepage: "https://shinaps.github.io/devview/" }
+  for (const path of [entry + ".js", entry + ".d.ts", "packages/viewer/dist/index.html"]) cpSync(join(stage, path), join(npm, path))
+  const npmManifest = {
+    ...manifest,
+    dependencies: { "playwright-core": dependencies["playwright-core"] },
+    bin: { devview: "launcher.ts" },
+    homepage: "https://shinaps.github.io/devview/",
+  }
   writeFileSync(join(npm, "package.json"), JSON.stringify(npmManifest, null, 2))
   writeFileSync(join(npm, "launcher.ts"), readFileSync("scripts/launcher.ts"), { mode: 0o755 })
   writeFileSync(
@@ -77,10 +103,28 @@ try {
     ${latestCommand} recipe layers
 
 Runs the latest DevView CLI from GitHub Releases. [Guide](${npmManifest.homepage})
+
+## Render a PNG in Node.js or Bun
+
+    import { render } from "@shinaps/devview"
+    const png = await render({ type: "stats", data: [{ label: "Orders", value: 1250 }] })
+
+Requires Chrome or Chromium. [Batch rendering and Slack](https://github.com/shinaps/devview/blob/main/docs/render.md)
 `,
   )
 
   pack("run.tgz", "package")
+  // npm の公開対象だけで import と画像生成が完結することを、CLI の起動確認とは分けて確かめる。
+  cpSync(join(stage, "node_modules/playwright-core"), join(npm, "node_modules/playwright-core"), { recursive: true })
+  execFileSync(
+    process.execPath,
+    [
+      "-e",
+      `import {render} from "@shinaps/devview"; const png=await render({type:"stats",data:[{label:"件数",value:1}]}); if(png.toString("ascii",1,4)!=="PNG")throw new Error("PNG を生成できません")`,
+    ],
+    { cwd: npm },
+  )
+
   const bunxHome = join(dir, "bunx-home")
   mkdirSync(bunxHome)
   const optsX = { cwd: bunxHome, env: { ...env, HOME: bunxHome, BUN_INSTALL_CACHE_DIR: join(bunxHome, "cache") }, encoding: "utf8" as const }

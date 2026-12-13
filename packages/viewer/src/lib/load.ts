@@ -26,7 +26,7 @@ function unreadable(id: string): Spec {
   return Spec.parse({ feature: { id, title: `${id} を読み込めません` } })
 }
 
-function fromRaw(raw: unknown, source: Loaded["source"], extra?: Partial<Loaded>, code?: Code, given?: Validation): Loaded {
+export function fromRaw(raw: unknown, source: Loaded["source"], extra?: Partial<Loaded>, code?: Code, given?: Validation): Loaded {
   registerGrammars(code?.langs, code?.grammars)
   // 公式アイコンは、コンポーネントの絵を決める buildModel より前に入れる
   registerCloudIcons(code?.icons)

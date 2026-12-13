@@ -1,11 +1,12 @@
 import { docPages, pageFile, pageOrder } from "@shinaps/devview-schema"
 import { pageOf, type Loaded } from "./documents.js"
 import type { Browser, BrowserContext } from "playwright-core"
-import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs"
-import { homedir, tmpdir } from "node:os"
+import { existsSync, mkdirSync, statSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { pathToFileURL } from "node:url"
-import { REPO } from "./viewer.js"
+import { launchBrowser } from "./image-browser.js"
+export { chromes } from "./image-browser.js"
 
 /**
  * devview image: 文書の図か、ページ全体か、見出しの節を画像(WebP)に書き出す(エージェントが PR に貼る用)。
@@ -87,37 +88,6 @@ export const isOrient = (s: string): s is Orient => s === "auto" || s === "down"
  */
 const VIEWPORT = { width: 1440, height: 1000 }
 
-/** 使う Chrome の候補。DEVVIEW_CHROME・インストール済みの Chrome・Playwright のキャッシュの順。検査では軽い headless shell を優先できる */
-export function chromes({ preferShell = false } = {}): { channel?: string; executablePath?: string }[] {
-  if (process.env.DEVVIEW_CHROME) return [{ executablePath: process.env.DEVVIEW_CHROME }]
-  const caches = [
-    process.env.PLAYWRIGHT_BROWSERS_PATH,
-    join(homedir(), "Library/Caches/ms-playwright"),
-    join(homedir(), ".cache/ms-playwright"),
-    join(homedir(), "AppData/Local/ms-playwright"),
-  ].filter((d): d is string => !!d)
-  const bins = ["Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing", "Chromium.app/Contents/MacOS/Chromium", "chrome", "chrome.exe"]
-  const dirs = (d: string, prefix: string) =>
-    existsSync(d)
-      ? readdirSync(d, { withFileTypes: true })
-          .filter((e) => e.isDirectory() && e.name.startsWith(prefix))
-          .map((e) => join(d, e.name))
-      : []
-  const cached = caches
-    .flatMap((c) => dirs(c, "chromium-").sort().reverse())
-    .flatMap((d) => dirs(d, "chrome-").flatMap((x) => bins.map((b) => join(x, b))))
-    .filter((p) => existsSync(p))
-  const shells = preferShell
-    ? caches
-        .flatMap((c) => dirs(c, "chromium_headless_shell-").sort().reverse())
-        .flatMap((d) => dirs(d, "chrome-headless-shell-").map((x) => join(x, process.platform === "win32" ? "chrome-headless-shell.exe" : "chrome-headless-shell")))
-        .filter((p) => existsSync(p))
-    : []
-  return [...shells.map((executablePath) => ({ executablePath })), { channel: "chrome" }, ...cached.map((executablePath) => ({ executablePath }))]
-}
-
-const NO_CHROME = "Chrome を起動できません。Google Chrome をインストールするか、DEVVIEW_CHROME に Chrome(Chromium)の実行ファイルのパスを入れてください。"
-
 export async function exportImages(
   html: string,
   file: string,
@@ -160,26 +130,6 @@ export async function exportImages(
   return done
 }
 
-async function launchBrowser(warn: ImageOpts["warn"]) {
-  let chromium: typeof import("playwright-core").chromium
-  try {
-    ;({ chromium } = await import("playwright-core"))
-  } catch {
-    warn(`playwright-core が入っていません。devview のリポジトリ(${REPO})で pnpm install を実行してください。`)
-    return
-  }
-  let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined
-  for (const opts of chromes()) {
-    browser = await chromium.launch(opts).catch(() => undefined)
-    if (browser) break
-  }
-  if (!browser) {
-    warn(NO_CHROME)
-    return
-  }
-  return browser
-}
-
 /**
  * html: publish で書き出した HTML。doc: ファイル名の頭に付ける文書の id。
  * pages: 文書のページ(最初のページ "" から、目次と同じ並び)。図は描いた画面から探すので、続きのページ(<id>.<page>.md)の図は、そのページを開いてから探す。
@@ -193,7 +143,7 @@ async function image(html: string, doc: string, pages: string[], o: ImageOpts, s
     o.warn(`書き出す先 ${dir} はファイルです。--all の -o には図を入れるフォルダを指定してください`)
     return 1
   }
-  const browser = shared ?? (await launchBrowser(o.warn))
+  const browser = shared ?? (await launchBrowser().catch((e: Error) => o.warn(e.message)))
   if (!browser) return 1
   let ctx: BrowserContext | undefined
   try {

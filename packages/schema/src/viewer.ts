@@ -1,4 +1,7 @@
-import type { Spec, Validation } from "./index.js"
+import type { DocBlock, Spec, Validation } from "./index.js"
+
+export type Report = { title: string; dark: boolean; blocks: Extract<DocBlock, { type: "chart" | "stats" | "trace" }>[] }
+export type DrawReport = (input: Report) => Promise<{ width: number; height: number }>
 
 /** 画像は埋め込んだ data URL と、本文に描く大きさ(CSS px)。 */
 export type DocImage = { src: string; w: number; h: number }
