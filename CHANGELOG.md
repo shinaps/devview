@@ -2,6 +2,8 @@
 
 ## 次の版
 
+## 0.69.0
+
 - Cloudflare Workers の描画を Browser Run に統一しました。Wasm 版の `@shinaps/devview/worker` は廃止しました。[移行と Slack 投稿の例](https://github.com/shinaps/devview/blob/main/docs/workers.md)のとおり、`@shinaps/devview/cloudflare` に `env.BROWSER` を渡してください。
 - `createRenderer(env.BROWSER)` で、バッチ内の複数の画像に同じブラウザを使えます。
 - 運用手順を書くとき、資料にない時間の起点や例外を補わないようにしました。初稿を比較する評価コマンドを追加しました。
