@@ -707,7 +707,7 @@ const QuestionOption = z.object({
     '比べる数(例: `{ "月額": 320000, "工数": 5 }`)。名前は未決事項の metrics に書いたもの。数のまま書く(桁区切りと単位は表が付ける)',
   ),
 })
-/** 案を比べる数の項目。案を横に並べた表の行になる */
+/** 案を比べる数の項目。表では案ごとに行を、項目ごとに列を作る */
 const QuestionMetric = z.object({
   name: doc(Text, "項目の名前(案の values の名前)"),
   unit: doc(Text.optional(), "単位(例: `円`・`人日`・`ms`)。表の項目名の下に出す"),
@@ -717,18 +717,15 @@ export const Question = z.object({
   id: doc(Id, "Q-n"),
   target: doc(Id.optional(), "関係する要素の ID か「テーブル名.列名」(事業の判断など、合う要素がなければ書かない)"),
   text: Text,
-  options: doc(z.array(QuestionOption), "案(比べてほしい選択肢)。カードに案ごとの長所・短所を並べる").default([]),
+  options: doc(z.array(QuestionOption), "比べてほしい案と、それぞれの長所・短所").default([]),
   metrics: doc(
     z.array(QuestionMetric).default([]),
-    "案を数で比べる項目(月額・工数・遅延など)。案の values と合わせて書くと、カードに行が案・列が項目の表を出す(どの案にも値のない項目は出ない)",
+    "案を数で比べる項目(月額・工数・遅延など)。案の values と合わせて書くと、行が案・列が項目の表を出す(どの案にも値のない項目は出ない)",
   ),
-  recommend: doc(z.number().int().min(1).optional(), "推す案の番号(options の1から)。カードで案を並べた下に「案n を推す。」と出す(推す案を示すのはこの1文だけ)"),
-  reason: doc(Text.optional(), "推す理由(1〜2文)。recommend と一緒に書く。カードで「案n を推す。」に続けて出す"),
-  owner: doc(
-    Text.optional(),
-    "決める人か役割(依頼・材料から読み取れる人。依頼者なら `依頼者`、仕様の未定ならその作者。例: `PM`・`山田`。手掛かりがなければ `未定`)。カードの見出しの下に出す",
-  ),
-  due: doc(Text.optional(), "いつまでに決めてほしいか(依頼・材料の言葉のまま。例: `2026-12-20`・`木曜の定例`。なければ `未定`)。カードの見出しの下に出す"),
+  recommend: doc(z.number().int().min(1).optional(), "推す案の番号(options の1から)。案の下に「案n を推す。」と出す(推す案を示すのはこの1文だけ)"),
+  reason: doc(Text.optional(), "推す理由(1〜2文)。recommend と一緒に書く。「案n を推す。」に続けて出す"),
+  owner: doc(Text.optional(), "決める人か役割(依頼・材料から読み取れる人。依頼者なら `依頼者`、仕様の未定ならその作者。例: `PM`・`山田`。手掛かりがなければ `未定`)"),
+  due: doc(Text.optional(), "いつまでに決めてほしいか(依頼・材料の言葉のまま。例: `2026-12-20`・`木曜の定例`。なければ `未定`)"),
 })
 
 /**
@@ -1614,7 +1611,7 @@ const REPEAT_KINDS: [string, string][] = [
   ["tables", "テーブル"],
   ["questions", "未決事項"],
   ["decisions", "判断"],
-  ["impacts", "影響のカード"],
+  ["impacts", "影響"],
   ["stories", "ストーリー"],
   ["models", "クラス図"],
   ["views", "段階の図"],
@@ -3408,14 +3405,14 @@ export function validate(raw: unknown): Validation {
   )
   spec.impacts.forEach((x, i) => x.targets.forEach((t, j) => target(t, `impacts.${i}.targets.${j}`)))
   spec.questions.forEach((q, i) => q.target && target(q.target, `questions.${i}.target`))
-  // 「A か、B か」と選ばせる未決事項は、案を options に書くとカードで案を比べられ、推す案(recommend)に印が付く
+  // 「〜か、〜か」は事実確認でも現れるので、選択肢があると決めつけない。
   spec.questions.forEach(
     (q, i) =>
       !q.options.length &&
       /か[、,].+か[。?？]?\s*$/.test(q.text) &&
       warnings.push({
         path: `questions.${i}`,
-        message: `${q.id} は案を選ばせる未決事項です。案を options(title・pros・cons)に、推す案を recommend に書くと、カードで比べられます`,
+        message: `${q.id} に選択肢がある場合は、案を options(title・pros・cons)に、推す案を recommend に、理由を reason に書いてください。事実確認や承認だけなら本文や注記に書けます`,
       }),
   )
   // 推す理由は「案n を推す。」に続けて出すので、推す案がないと何の理由か分からない
