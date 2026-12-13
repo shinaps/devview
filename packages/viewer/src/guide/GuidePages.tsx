@@ -78,7 +78,7 @@ export function Detail({ item }: { item: GuideItem }) {
       <h1 className="mb-6 text-xl font-semibold tracking-tight">{item.name}</h1>
       {/* 配置前の仮の高さで次の見本を一瞬表示すると、押せる場所が移動する。 */}
       <div className="[&>article>*:has([data-capture-busy])~*]:invisible">
-        <DocExample source={item.body} />
+        <DocExample source={item.body} heading={item.name} />
       </div>
     </>
   )

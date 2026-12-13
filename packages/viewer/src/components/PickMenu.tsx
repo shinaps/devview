@@ -32,6 +32,7 @@ export function PickMenu({
             variant="ghost"
             size="sm"
             aria-label={label}
+            aria-description={current?.label}
             data-pick-menu=""
             {...rest}
             className="h-auto min-h-8 max-w-full min-w-0 gap-1.5 @max-[28rem]/bar:order-1 py-1 font-normal whitespace-normal text-muted-foreground hover:text-ink"

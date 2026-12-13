@@ -21,7 +21,7 @@ import {
 import { ArrowLeft } from "lucide-react"
 import { flushSync } from "react-dom"
 import { createContext, Fragment, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
-import { Card, Checks, chipsClass, CodeBlock, ColumnLink, HScroll, DocumentItem, RefChip, RowId, STATES_COLUMN_ATTR } from "../components/parts"
+import { Card, Checks, chipsClass, CodeBlock, ColumnLink, HScroll, DocumentItem, RefChip, STATES_COLUMN_ATTR } from "../components/parts"
 import { CodeFence } from "../components/CodeFence"
 import { Toc } from "../components/Shell"
 import { assumptionsEnd, ASSUMPTIONS_HEAD, autoSections, docText, outline, QUESTIONS_HEAD } from "../lib/doc"
@@ -80,7 +80,7 @@ function DrawnChips({ ids }: { ids: string[] }) {
 }
 
 /** ガイドでも本文と同じブロック・カードの配置と操作を使う。文書が自動で足す節は見本に混ぜない。 */
-export function DocExample({ source, thumbnail = false }: { source: string; thumbnail?: boolean }) {
+export function DocExample({ source, thumbnail = false, heading }: { source: string; thumbnail?: boolean; heading?: string }) {
   const { model } = useSpecData()
   const blocks = useMemo(() => parseDoc(source), [source])
   const plan = useMemo(() => planDoc(model, blocks), [blocks, model])
@@ -88,9 +88,9 @@ export function DocExample({ source, thumbnail = false }: { source: string; thum
     <OrientKeyCtx value="devview:orient:guide">
       <article data-doc-id={model.spec.feature.id} className="min-w-0 text-base leading-[1.8] [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
         <DocPlanCtx value={plan}>
-          {blocks.map((block, i) => (
-            <Block key={i} block={block} />
-          ))}
+          {blocks.map((block, i) =>
+            block.type === "select" && block.title === heading ? <SelectBlock key={i} block={block} showTitle={false} /> : <Block key={i} block={block} />,
+          )}
         </DocPlanCtx>
       </article>
       {!thumbnail && <ViewHost body={(v) => <ViewBody view={v} />} />}
@@ -705,7 +705,7 @@ function Block({ block: b, headIds }: { block: DocBlock; headIds?: string[] }) {
  * ボタンは上のバーの文書の切り替えと同じ部品(PickMenu)。選んだ項目は覚えない(開き直すと最初の項目)。
  * 枠は付けない: 項目の中の部品がそれぞれの枠と図の操作(画像のコピー・保存・大きく見る)を持ち、操作は今選んでいる項目の部品に効く
  */
-function SelectBlock({ block: b }: { block: Extract<DocBlock, { type: "select" }> }) {
+function SelectBlock({ block: b, showTitle = true }: { block: Extract<DocBlock, { type: "select" }>; showTitle?: boolean }) {
   const { model } = useSpecData()
   const [k, setK] = useState(0)
   const { planOf } = useContext(DocPlanCtx)
@@ -739,7 +739,7 @@ function SelectBlock({ block: b }: { block: Extract<DocBlock, { type: "select" }
       <div className="-ml-2.5 flex">
         <PickMenu
           label={b.title ? `${b.title}を選ぶ` : "見る項目を選ぶ"}
-          prefix={b.title || undefined}
+          prefix={showTitle ? b.title || undefined : undefined}
           value={String(k)}
           options={b.items.map((x, i) => ({ id: String(i), label: x.name }))}
           onPick={(id) => {
@@ -1104,30 +1104,27 @@ function OptionTable({ q, metrics }: { q: Question; metrics: Question["metrics"]
 /** ストーリーの見出し(誰が・何をしたいか・なぜ)と受け入れ条件 */
 function StoryHead({ st }: { st: Story }) {
   return (
-    <div data-story-head className="flex items-baseline gap-3 px-4.5 py-3.5">
-      <RowId className="w-11 flex-none">{st.id}</RowId>
-      <span className="grid min-w-0 gap-0.5">
-        <span className="text-xs text-muted-foreground">{st.who}</span>
-        <span className="text-base font-semibold">{st.want}</span>
+    <DocumentItem id={st.id} title={st.want}>
+      <div data-story-head className="grid gap-3 text-sm">
+        <p className="text-muted-foreground">{st.who}</p>
         {st.why && (
-          <span className="text-sm text-muted-foreground">
+          <p>
             <Prose text={st.why} />
-          </span>
+          </p>
         )}
-        {/* 受け入れ条件には小さな見出しを付ける(見出しがないと、すぐ上の「なぜ」の続きの文に読める)。印は点のまま(Checks の理由) */}
         {st.acceptance.length > 0 && (
-          <span data-acceptance className="mt-2 grid gap-1">
-            <span className="text-xs font-medium text-muted-foreground">受け入れ条件</span>
+          <div data-acceptance className="grid gap-1">
+            <span className="font-medium">受け入れ条件</span>
             <Checks items={st.acceptance} />
-          </span>
+          </div>
         )}
-      </span>
-    </div>
+      </div>
+    </DocumentItem>
   )
 }
 
 /**
- * ストーリーと手順図は文書では1つの部品にする。上に誰が・何をしたいか・なぜと受け入れ条件、下に手順図。
+ * 受け入れ条件までを本文として読み切れるようにし、手順図は単独で置いたときと同じ枠に分ける。
  * ストーリーの ID ならその手順図をすべて、手順図の ID ならその手順図だけを描く。どのストーリーにも属さない手順図は、ストーリーの見出しなしで図だけ
  */
 function StoryFlow({ id, story }: { id: string; story?: StoryPlan }) {
@@ -1135,10 +1132,10 @@ function StoryFlow({ id, story }: { id: string; story?: StoryPlan }) {
   const st = model.stories.get(id)
   const { chips, fresh } = story ?? { chips: [], fresh: [model.flows.get(id)!] }
   return (
-    <Card className="mb-5" {...(st ? { "data-ref": st.id } : {})}>
+    <>
       {st && <StoryHead st={st} />}
       {chips.length > 0 && (
-        <div className={cn(chipsClass, "border-t border-line px-4.5 py-3")}>
+        <div className={cn(chipsClass, "mb-5")}>
           {chips.map((f) => (
             <RefChip key={f.id} id={f.id} />
           ))}
@@ -1146,7 +1143,7 @@ function StoryFlow({ id, story }: { id: string; story?: StoryPlan }) {
       )}
       {/* 操作のボタンは図にだけ付けるので、最初に描く手順図の見出しの行に置く(ストーリーの見出しは文なので付けない。手順図を描かないストーリーには出さない) */}
       {fresh.map((f, i) => (
-        <div key={f.id} className={cn((st || i > 0 || chips.length > 0) && "border-t border-line")}>
+        <Card key={f.id}>
           {i > 0 ? (
             <NoTools>
               <FlowBlock flow={f} />
@@ -1154,9 +1151,9 @@ function StoryFlow({ id, story }: { id: string; story?: StoryPlan }) {
           ) : (
             <FlowBlock flow={f} />
           )}
-        </div>
+        </Card>
       ))}
-    </Card>
+    </>
   )
 }
 
