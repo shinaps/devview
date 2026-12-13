@@ -13,16 +13,15 @@ import { REPO, VIEWER_DIST, NOT_BUILT } from "./viewer.js"
 
 /* ---------- 実装レビューのコード ---------- */
 
-/** 文書のファイルの、リポジトリ(git のルート、なければ文書のフォルダ)からの相対パス。コピーする文でどの文書かを示すのに使う */
-function specFile(file: string): { file: string } {
-  const dir = dirname(file)
+/** コピーした文に添える相対パスの起点。Git の外なら文書のフォルダを使う。 */
+function repoRoot(dir: string) {
   let root = realpathSync(dir)
   try {
     root = realpathSync(execFileSync("git", ["rev-parse", "--show-toplevel"], { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim())
   } catch {
     /* git の外 */
   }
-  return { file: relative(root, realpathSync(file)) }
+  return root
 }
 
 /** 実装レビューと文書が指すファイルのパスと、文書のコードの囲みの言語。色付けする言語を決めるのに使う */
@@ -44,9 +43,13 @@ const codeTexts = (spec: Spec, langs: Record<string, string>) =>
   ].flatMap((c) => (langs[c.path] ? [{ lang: langs[c.path], text: c.text }] : []))
 
 /** 配信・書き出しともに文書固有のデータと共有可能な資材を分ける。文法やアイコンは複数文書でも一度だけ入れる。 */
-function entry({ file, images, spec, live }: Loaded): ViewerDocument {
+function entry({ file, images, spec, live }: Loaded, roots = new Map<string, string>()): ViewerDocument {
   if (!spec) throw new Error("文書を読み込めません")
-  return { spec, live, ...specFile(file), langs: langsFor(codePaths(spec)), images: images ?? {} }
+  // 同じフォルダの Git 探索は書き出しごとに1回。serve の次の保存には持ち越さない。
+  const dir = dirname(file)
+  const root = roots.get(dir) ?? repoRoot(dir)
+  roots.set(dir, root)
+  return { spec, live, file: relative(root, realpathSync(file)), langs: langsFor(codePaths(spec)), images: images ?? {} }
 }
 async function resources(entries: ViewerDocument[], includeLinkIcons: boolean) {
   const specs = entries.map((e) => e.spec)
@@ -118,7 +121,8 @@ export async function buildHtml(vs: Loaded[], names: string[], includeLinkIcons:
   if (dup) return { problems: [`feature.id "${dup}" の文書が複数あります。別の id にしてから書き出してください。`] }
   const tpl = join(VIEWER_DIST, "index.html")
   if (!existsSync(tpl)) return { problems: [NOT_BUILT] }
-  const specs = vs.map(entry)
+  const roots = new Map<string, string>()
+  const specs = vs.map((v) => entry(v, roots))
   const data = inlineData({ specs, ...(await resources(specs, includeLinkIcons)) } satisfies Published<LanguageRegistration>)
   const template = readFileSync(tpl, "utf8")
   const html = withDocumentData(template, data)

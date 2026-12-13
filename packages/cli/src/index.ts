@@ -98,7 +98,7 @@ switch (cmd) {
       process.exit(1)
     }
     const { serve } = await import("./document-commands.js")
-    const code = serve(args[0], port)
+    const code = await serve(args[0], port)
     if (code) process.exit(code)
     break
   }

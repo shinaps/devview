@@ -1,7 +1,6 @@
 import { linkIconsOff } from "./link-icons.js"
 import { colors as c } from "./runtime.js"
 import { execFileSync } from "node:child_process"
-import { createDocumentServer } from "./server.js"
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync } from "node:fs"
 import { basename, dirname, join, resolve } from "node:path"
 import { homedir, tmpdir } from "node:os"
@@ -9,7 +8,6 @@ import { docBodyProse, docProse, MAX_DOC_CHARS } from "@shinaps/devview-schema"
 import { exportImages, writeOut, type ImageOpts } from "./image.js"
 import { outline, outlineLines } from "./outline.js"
 import { isSpecFile, load, pageIndex, pageOwner, specFiles, type Loaded } from "./documents.js"
-import { buildHtml } from "./delivery.js"
 import { viewerIsStale, STALE } from "./viewer.js"
 
 const includeLinkIcons = !linkIconsOff(process.argv.slice(2))
@@ -112,7 +110,7 @@ function check(targets: string[], strict = false): number {
  * 文書のファイルを渡すと、その文書(と同じ名前の .json)だけを一覧にし、その文書を選んだ URL を出す
  * (リポジトリの根の README.md を渡しても、隣の CHANGELOG.md などを文書として並べない)
  */
-function serve(target: string | undefined, port: number): number | undefined {
+async function serve(target: string | undefined, port: number): Promise<number | undefined> {
   let dir = resolve(target ?? ".devview")
   let pick: string | undefined
   if (!existsSync(dir)) {
@@ -131,6 +129,8 @@ function serve(target: string | undefined, port: number): number | undefined {
     pick = pageOwner(dir) ?? dir
     dir = dirname(dir)
   }
+  // check と outline では、表示用の文法や HTTP サーバーを読み込まない。
+  const { createDocumentServer } = await import("./server.js")
   const { server, listening, initialId } = createDocumentServer(dir, pick, includeLinkIcons, (v) => {
     console.error(basename(v.file))
     report(v, console.error)
@@ -167,6 +167,7 @@ async function publish(files: string[], out?: string, quiet = false): Promise<Lo
     console.error(`${v.ok ? `${c.yellow}注意${c.reset}` : `${c.red}✗${c.reset}`} ${files[i]}`)
     report(v, console.error)
   })
+  const { buildHtml } = await import("./delivery.js")
   const built = await buildHtml(vs, files, includeLinkIcons)
   if ("problems" in built) {
     for (const p of built.problems) console.error(`${c.red}${p}${c.reset}`)

@@ -8878,8 +8878,16 @@ const onCatalog = (viewport, checks) => async () => {
       await page.keyboard.press("Escape")
       await page.locator("[data-overlay]").first().waitFor({ state: "hidden" })
     }
-    await page.mouse.move(0, 0)
-    await page.evaluate(() => (history.replaceState(null, "", location.pathname), document.querySelector("main")?.scrollTo(0, 0)))
+    // 読み取りだけの検査ではマウスの移動や再描画を起こさない。
+    if (
+      await page.evaluate(() => {
+        if (location.hash) history.replaceState(null, "", location.pathname)
+        const main = document.querySelector("main")
+        if (main?.scrollTop || main?.scrollLeft) main.scrollTo(0, 0)
+        return main?.matches(":hover")
+      })
+    )
+      await page.mouse.move(0, 0)
   }
   await ctx.close()
 }
@@ -9009,14 +9017,14 @@ async function checkGuide() {
 
 type SmokeJob = [string, () => Promise<unknown>, (() => Promise<unknown>)?]
 const allJobs: SmokeJob[] = [
-  // 書き出し中に始められる組を先に、後半には短い組を残して最後の待ち時間を減らす。
+  // 準備が済んだ組のうち、操作の多いものを先にする。短い組を最後に残し、待ち時間を分散する。
   // 日常確認のプレビュー遷移と保存反映は、ページと serve の操作に含める。
-  ["ページの画像", checkPageImage, browserReady],
-  ["画像 CLI", checkImageCli, browserReady],
-  ["バッチ画像", checkRender, browserReady],
   ["serve", checkServe, browserReady],
-  ["部品ガイド", checkGuide, browserReady],
   ["ページ", () => checkPages({ browser, base, dir, root, failures, until, cliAny }), browserReady],
+  ["画像 CLI", checkImageCli, browserReady],
+  ["ページの画像", checkPageImage, browserReady],
+  ["バッチ画像", checkRender, browserReady],
+  ["部品ガイド", checkGuide, browserReady],
   // カタログは同じ幅の検査でページを共有する。
   [
     "部品カタログ",
@@ -9032,17 +9040,23 @@ const allJobs: SmokeJob[] = [
       (p) => checkLanes(1280, p),
       checkThreshold,
       (p) => checkDataParts({ failures, until }, p),
-      (p) => checkCardHeads({ failures }, p),
-      (p) => checkFieldTables({ failures }, p),
-      (p) => checkRuledTables({ failures }, p),
-      (p) => checkCompareCode({ failures }, p),
-      (p) => checkErrorRows({ failures }, p),
-      (p) => checkRoutes({ failures }, p),
-      (p) => checkTableCards({ failures }, p),
-      (p) => checkLineCharts({ failures }, p),
-      (p) => checkPieLeaders({ failures }, p),
-      (p) => checkChartHeads({ failures }, p),
-      (p) => checkNumUnits({ failures }, p),
+      // 操作を伴わない読み取りの間は状態を戻さない。検査ごとのマウス移動とレイアウト再計算を避ける。
+      async (page) => {
+        for (const read of [
+          checkCardHeads,
+          checkFieldTables,
+          checkRuledTables,
+          checkCompareCode,
+          checkErrorRows,
+          checkRoutes,
+          checkTableCards,
+          checkLineCharts,
+          checkPieLeaders,
+          checkChartHeads,
+          checkNumUnits,
+        ])
+          await read({ failures }, page)
+      },
       // 幅の必要な図や表は部品の中だけで横に送る。文字を大きくしても文書全体を横に送らせない。
       async (page) => {
         await page.setViewportSize({ width: 320, height: 844 })
@@ -9057,6 +9071,11 @@ const allJobs: SmokeJob[] = [
     catalogHtml,
   ],
   ["文書と手順", () => checkFrame("top", null, "light", [upload, ...fixtures("ratelimit", "incident")]), smokeHtml],
+  ["選んで見る", checkSelect],
+  ["HTML で保存", () => checkHtmlSave({ browser, base, dir, root, failures, until, cliAny }), smokeHtml],
+  ["orient", checkOrient],
+  ["runbook", withClipboard(checkRunbook)],
+  ["広い画面", () => checkWidth(1920), smokeHtml],
   ["差分と画像", () => checkFrame("top", null, "light", fixtures("diff", "diff-fit", "screenshot")), smokeHtml],
   ...(["frame(same-origin)", "frame(opaque)"] as const).map((name): SmokeJob => [
     name,
@@ -9076,7 +9095,6 @@ const allJobs: SmokeJob[] = [
   ],
   ["画像", withClipboard(checkCapture), browserReady],
   ["クラス図", () => checkBoxDiagrams([800, "dark"]), smokeHtml],
-  ["広い画面", () => checkWidth(1920), smokeHtml],
   ["目次と本文幅", () => checkWidth(1280), smokeHtml],
   ["文字", () => checkText("text.html", [1920, 1.5]), smokeHtml],
   ["アイコン", () => checkArch(["icon.html", 1440])],
@@ -9087,13 +9105,9 @@ const allJobs: SmokeJob[] = [
   ["分岐の吹き出し", () => checkFlowRoom(["authz.html", 800, 900]), smokeHtml],
   ["views", checkViews, smokeHtml],
   ["入れ子", checkNested, browserReady],
-  ["選んで見る", checkSelect],
-  ["orient", checkOrient],
   ["その場の手順図", () => checkInlineFlow({ browser, base, dir, root, failures, until, cliAny }), browserReady],
   ["試算と数式", () => checkCalc({ browser, dir, failures, until, cliAny }), browserReady],
-  ["HTML で保存", () => checkHtmlSave({ browser, base, dir, root, failures, until, cliAny }), smokeHtml],
   ["リンクのアイコン", () => checkLinkIcons({ browser, base, dir, failures, cliAny }), browserReady],
-  ["runbook", withClipboard(checkRunbook)],
   ["極端なデータ", () => checkExtremeData({ browser, base, failures })],
   ["gateway", () => checkGateway(800), smokeHtml],
   ["グラフ", () => checkChart([1920, 2]), smokeHtml],
@@ -9106,9 +9120,9 @@ const allJobs: SmokeJob[] = [
   console.log(`ブラウザ検査 ${jobs.length} 組、最大 ${JOBS} 並列`)
   // 前提の書き出しを待つ間は、ほかの組に枠を譲る。
   await Promise.all(
-    jobs.map(async ([label, fn, ready = prep]) => {
+    jobs.map(async ([label, fn, ready = prep], index) => {
       await ready()
-      await schedule(() => timed(label, fn))
+      await schedule(() => timed(label, fn), index + 1)
     }),
   )
   // 全体で一度は描いたことを確かめる集計。個別実行では選ばなかった組の見本は現れない。

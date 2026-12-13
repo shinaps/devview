@@ -14,16 +14,21 @@ export function verificationJobs() {
 
 // Promise を作る前に枠を取る。準備の CLI も1組と数え、子プロセスの一斉起動を防ぐ。
 export function queue(limit: number) {
-  const waiting: (() => void)[] = []
+  const waiting: { resume: () => void; order: number }[] = []
   let active = 0
-  return async function schedule<T>(job: () => Promise<T>): Promise<T> {
+  return async function schedule<T>(job: () => Promise<T>, order = 0): Promise<T> {
     if (active < limit) active++
-    else await new Promise<void>((resume) => waiting.push(resume))
+    else
+      await new Promise<void>((resume) => {
+        // 待ち行列だけを並べ替える。同じ優先順位では到着順を保つ。
+        waiting.push({ resume, order })
+        if (waiting.length > 1 && order < waiting[waiting.length - 2].order) waiting.sort((a, b) => a.order - b.order)
+      })
     try {
       return await job()
     } finally {
       const next = waiting.shift()
-      if (next) next()
+      if (next) next.resume()
       else active--
     }
   }
