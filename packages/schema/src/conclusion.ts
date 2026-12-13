@@ -140,7 +140,8 @@ export function conclusionIssues(spec: Spec, byPage: DocBlock[][]): ConclusionIs
       break
     }
 
-  if (l && DATE.test(text) && TARGET.test(text) && !SLIP.test(text))
+  // 実績の目標値と別の文にある過去の日付を結び付けると、存在しない期限の説明を促してしまう。
+  if (l && DATE.test(text) && !SLIP.test(text) && sentencesOf(text).some((s) => TARGET.test(s) && DATE.test(s)))
     out.push({
       path: at,
       message:
