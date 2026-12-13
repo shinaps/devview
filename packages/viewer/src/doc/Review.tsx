@@ -1,6 +1,6 @@
-import { ASPECT_LABEL, parseDoc, ReviewStatus, type Focus, type ReviewStatusKind } from "@shinaps/devview-schema"
+import { ASPECT_LABEL, parseDoc, ReviewStatus, type Focus, type ReviewItem, type ReviewStatusKind } from "@shinaps/devview-schema"
 import { cn } from "@/lib/utils"
-import { DocumentItem, chipsClass, CodeLocations, List, RefChip, RefTag, ReviewMark, Row } from "../components/parts"
+import { DocumentItem, CodeLocations, List, RefTag, ReviewMark, Row } from "../components/parts"
 import { useMemo } from "react"
 import { docText, JUMP_EVENT } from "../lib/doc"
 import { REVIEW_LABEL } from "../lib/model"
@@ -10,20 +10,16 @@ import { Prose } from "../components/Markdown"
 
 const PROBLEMS: ReviewStatusKind[] = ["diff", "missing"]
 
-/**
- * 実装レビューの結果の一覧(```devview review)。設計との違い・未実装を先に、理由とコードの場所つきで並べる。
- * 設計どおりのもので根拠(note)を書いたものは、その後ろに同じ形の行で並べる(測った値などの根拠が画面のどこにも出ないと、
- * 「設計どおり」の判断を確かめられない)。根拠のない設計どおりは名前だけまとめる(全部を同じ重さで並べると、違う所が埋もれる)
- */
+// 名前だけの「設計どおり」は冒頭の件数に含め、一覧とジャンプ先は判断材料のある行に限る。
+function hasRow(item: ReviewItem) {
+  return item.status !== "ok" || item.note.trim().length > 0
+}
+
 export function ReviewList() {
   const { model } = useSpecData()
   const r = model.spec.review
   if (!r) return null
-  // 根拠は note。コードの場所だけの設計どおりは、場所を並べても判断の材料にならないので名前だけにまとめる
-  const evidence = (x: (typeof r.items)[number]) => !!x.note
-  const problems = r.items.filter((x) => PROBLEMS.includes(x.status)).sort((a, b) => PROBLEMS.indexOf(a.status) - PROBLEMS.indexOf(b.status))
-  const rows = [...problems, ...r.items.filter((x) => !PROBLEMS.includes(x.status) && evidence(x))]
-  const ok = r.items.filter((x) => !PROBLEMS.includes(x.status) && !evidence(x))
+  const rows = [...PROBLEMS, "ok"].flatMap((status) => r.items.filter((x) => x.status === status && hasRow(x)))
   return (
     <div data-review-list className="grid gap-3">
       {/* 頭には照合したコード(source)だけを出す。状態ごとの件数は文書の頭の要約(ReviewSummary)の1か所で言う
@@ -55,14 +51,7 @@ export function ReviewList() {
           ))}
         </List>
       )}
-      {ok.length > 0 && (
-        <div data-review-item="ok" className={cn(chipsClass, "items-center")}>
-          <ReviewMark status="ok" label />
-          {ok.map((x) => (
-            <RefChip key={x.target} id={x.target} />
-          ))}
-        </div>
-      )}
+      {!rows.length && r.items.length > 0 && <p className="text-sm">設計との差異はありません。</p>}
       {r.omitted && <p className="text-sm text-muted-foreground">見なくてよい変更: {r.omitted}</p>}
     </div>
   )
@@ -71,7 +60,7 @@ export function ReviewList() {
 /**
  * 照合の件数の要約。文書の頭(題と要約の後)に、書き手が何も書かなくても出す。
  * 件数が末尾の一覧にしかないと、冒頭の「設計どおり」という文と照合の結果が食い違っても気づけないため。
- * 一覧の頭の件数と同じく、枠と地の色を付けずに状態の印・名前・件数を並べる(色の札を3つ並べると、文書の頭でいちばん強い飾りになる)。
+ * 枠と地の色を付けずに状態の印・名前・件数を並べる(色の札を3つ並べると、文書の頭でいちばん強い飾りになる)。
  * 違う・未実装が1件以上あるときだけ、件数を状態の色の太字にする。件数を押すと結果の一覧(```devview review)のその状態の最初の行へ移る
  */
 const COUNT_TEXT: Record<ReviewStatusKind, string> = { diff: "font-semibold text-err", missing: "font-semibold text-mod", ok: "text-ink" }
@@ -87,17 +76,18 @@ export function ReviewSummary() {
     <p data-review-summary={bad ? "problems" : "ok"} className="mt-2.5 flex w-fit flex-wrap items-center gap-x-4 gap-y-1 text-sm">
       {ReviewStatus.options.map((st) => {
         const n = count(st)
+        if (!n) return null
         const body = (
           <>
             <ReviewMark status={st} />
             <span className="text-muted-foreground">{REVIEW_LABEL[st]}</span>
-            <span data-n className={cn("tabular-nums", n > 0 ? COUNT_TEXT[st] : "text-ink")}>
+            <span data-n className={cn("tabular-nums", COUNT_TEXT[st])}>
               {n}
             </span>
           </>
         )
         const cls = "inline-flex items-center gap-1.5"
-        return hasList ? (
+        return hasList && items.some((x) => x.status === st && hasRow(x)) ? (
           <button key={st} type="button" data-count={st} className={cn(cls, "-mx-1 cursor-pointer rounded-md px-1 hover:bg-hover")} onClick={() => showItem(st)}>
             {body}
           </button>
@@ -112,13 +102,13 @@ export function ReviewSummary() {
 }
 
 /**
- * 件数を押したときの行き先: その状態の最初の行(なければ一覧)。見出しではなく行そのものへ送る
+ * 件数を押したときの行き先: その状態の最初の行。見出しではなく行そのものへ送る
  * (一覧の頭へ送ると、違いのある行のカードが画面の下にはみ出す)。目次はその行の節に合わせる
  * (行を真ん中に送ると、節の見出しがまだ画面の上の方にあり、スクロールの位置からは1つ前の節が光るため)
  */
 function showItem(st: ReviewStatusKind) {
   const list = document.querySelector("main article [data-review-list]")
-  const el = list?.querySelector(`[data-review-item="${st}"]`) ?? list
+  const el = list?.querySelector(`[data-review-item="${st}"]`)
   if (!el) return
   land(el)
   const heads = [...document.querySelectorAll<HTMLElement>("main article [data-heading]")]
