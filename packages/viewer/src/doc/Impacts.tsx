@@ -1,23 +1,19 @@
-import { impactFacts } from "../lib/model"
+import { impactRows, recoveryWarning } from "../lib/model"
 import type { Impact } from "@shinaps/devview-schema"
 import { DocumentItem } from "../components/parts"
 import { Prose } from "../components/Markdown"
 
 export function ImpactCard({ impact: x }: { impact: Impact }) {
-  const reversible = impactFacts(x).find((f) => f.key === "reversible")
-  const rows = [
-    ["範囲", x.scope],
-    ["費用・負荷", x.cost],
-    ["取り消し", reversible?.severe ? reversible.detail : (reversible?.text ?? x.reversibleWhy)],
-  ].filter(([, text]) => text)
+  const warning = recoveryWarning(x)
+  const rows = impactRows(x)
   return (
     <DocumentItem
       id={x.id}
       title={x.when}
       aside={
-        reversible?.severe && (
+        warning && (
           <span data-severe-label className="text-sm font-semibold text-err">
-            {reversible.short}
+            {warning}
           </span>
         )
       }
@@ -33,7 +29,7 @@ export function ImpactCard({ impact: x }: { impact: Impact }) {
         )}
       </div>
       {!!rows.length && (
-        <dl className="grid max-w-prose grid-cols-[auto_minmax(0,1fr)] gap-x-5 gap-y-1.5 text-sm">
+        <dl className="grid max-w-prose grid-cols-[5.5em_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-sm">
           {rows.map(([label, text]) => (
             <div key={label} className="contents">
               <dt className="text-muted-foreground">{label}</dt>

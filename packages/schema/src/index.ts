@@ -748,7 +748,7 @@ export const Impact = z.object({
     "元に戻せるか: `yes` / `partial`(一部だけ) / `no`。わからなければ書かない",
   ),
   reversibleWhy: doc(Text.default(""), "戻せる・戻せない理由や、戻すときの手順(1文)"),
-  cost: doc(Text.default(""), "費用・負荷の増減(例: `月額 +12万円`・`月額 -38万円(試算)`)。符号か「増・減」の語で向きを読み、読めなければ向きを言わずに出す"),
+  cost: doc(Text.default(""), "費用・負荷の増減(例: `月額 +12万円`・`月額 -38万円(試算)`)。増減が分かるように書く"),
   targets: doc(z.array(Id).default([]), "任意の ID か「テーブル名.列名」。きっかけ側と受ける側の両方"),
 })
 

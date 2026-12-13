@@ -1,5 +1,5 @@
 import { endpointLinks, type CodeRef, type Impact } from "@shinaps/devview-schema"
-import { CHANGE_LABEL, CODE_PREFIX, codeText, impactFacts, KIND, REVIEW_LABEL, type Model } from "./model"
+import { CHANGE_LABEL, CODE_PREFIX, codeText, impactLines, KIND, REVIEW_LABEL, type Model } from "./model"
 
 /*
  * 右クリックのメニューでコピーする文。名前だけと、エディタのチャット(Claude Code など)にそのまま貼って話を始められる書き出しの2種類。
@@ -12,7 +12,7 @@ export type CopyTarget = { title: string; items: CopyItem[] }
 
 /** 影響の性質を「(元に戻せるか: 戻せない / 費用・負荷: … / 範囲: …)」の形で添える */
 const facts = (x: Impact) => {
-  const xs = impactFacts(x).map((f) => f.text)
+  const xs = impactLines(x)
   return xs.length ? `(${xs.join(" / ")})` : ""
 }
 

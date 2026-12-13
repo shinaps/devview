@@ -4,7 +4,7 @@ import { Braces, CircleHelp, Copy, Database, FileCode, Hash, ImageDown, Layers, 
 import { DIAGRAM_ICON } from "../doc/BoxDiagrams"
 import { CommandDialog, Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command"
 import { jumpToHeading, outline } from "../lib/doc"
-import { impactFacts, KIND, type Model, type RefKind } from "../lib/model"
+import { impactLines, KIND, type Model, type RefKind } from "../lib/model"
 import { refName, shown, texts } from "../lib/refIndex"
 import { useSpecData, useUI } from "../lib/store"
 import { KindGlyph } from "./parts"
@@ -133,9 +133,9 @@ function refGroups(model: Model): Group[] {
         // 中身の文は、要素の ID だけの値(手順の from・to の「dlq」など)と文の中の [[ID]] を表示名にして出す。引くときは ID のままでも当たる
         // 前の図を元に差だけを書いた図(base)は、元の図から引き継いだ列名でも引けるよう、差を重ねた後のテーブルも入れる
         const raw = texts([model.raw.get(r.id), ...(view?.ids ?? []).map((id) => model.raw.get(id)), view?.base ? viewTables(model.spec, view) : undefined])
-        // 影響は、カードに出る性質の文(「元に戻せない」「費用・負荷が増える」)でも引けるようにする(データの値は reversible: "no" のような記号なので、そのままでは引けない)
+        // 影響は、本文に出る「元に戻せない」などの語でも引けるようにする(データの値は reversible: "no" のような記号なので、そのままでは引けない)
         const impact = kind === "impact" ? model.impacts.get(r.id) : undefined
-        const more = [...raw.map((t) => shown(t, model)), ...(impact ? impactFacts(impact).flatMap((f) => (f.short ? [f.text, f.short] : [f.text])) : [])]
+        const more = [...raw.map((t) => shown(t, model)), ...(impact ? impactLines(impact) : [])]
         const page = placed.has(r.id) ? undefined : model.pages.find((p) => p.id === model.placements.get(r.id))?.title
         const comp = kind === "component" ? model.components.get(r.id) : undefined
         const Icon = KIND_ICON2[kind as keyof typeof KIND_ICON2]

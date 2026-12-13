@@ -116,44 +116,26 @@ export const codeKey = (c: CodeRef) => `${CODE_PREFIX}${codeText(c)}`
 /** 「テーブル名.列名」の参照なら、そのテーブル名(影響の対象は列も指せる) */
 export const columnTable = (m: Pick<Model, "refs" | "columns">, id: string): string | undefined => (m.refs.has(id) ? undefined : m.columns.get(id))
 
-/**
- * 影響の性質の1文。「元に戻せるか」「範囲」のような見出しと値を並べると、何を問うた答えなのか読み取れないので、
- * 問いの答えをそのまま言い切った頭(lead)と、その中身・理由(detail)で、1文として読めるようにする。
- * 戻せない・一部しか戻せないものは severe(見出しの右端に赤い字で出す)。危険度は戻せるかで決まるので、費用増は severe にしない。
- * short は見出しの右端に出す短い言葉(severe のときだけ)
- */
-type ImpactFact = { key: "reversible" | "cost" | "scope"; lead: string; detail: string; severe: boolean; short?: string; text: string }
-const fact = (key: ImpactFact["key"], lead: string, detail: string, severe: boolean, short?: string): ImpactFact => ({
-  key,
-  lead,
-  detail,
-  severe,
-  short,
-  text: detail ? `${lead}。${detail}` : lead,
-})
-const REVERSIBLE = {
-  yes: ["取り消せば元に戻せる", false, undefined],
-  partial: ["一部しか元に戻せない", true, "一部しか戻せない"],
-  no: ["取り消しても元に戻せない", true, "元に戻せない"],
-} as const
-/**
- * 費用の向き。cost は自由な文なので、書き手が「月額 -38万円」「約2割減」と書いた減りを「増える」と言い切らないよう、
- * 数の前の符号と「減・増」の語から読む。どちらとも読めない・両方あるときは向きを言わない(誤った向きを出すより安全)
- */
-function costDirection(cost: string): "up" | "down" | undefined {
-  const down = /(^|[^\w.])[-−▲△]\s*[¥$€£]?\d/.test(cost) || /減|下が|下げ|安く|節約/.test(cost)
-  const up = /(^|[^\w.])\+\s*[¥$€£]?\d/.test(cost) || /増|上が|上げ|高く/.test(cost)
-  return down === up ? undefined : down ? "down" : "up"
+// 復旧できない場合は本文を読む前に分かるよう見出しに残す。費用の増減では警告しない。
+export const recoveryWarning = (x: Impact) => (x.reversible === "no" ? "元に戻せない" : x.reversible === "partial" ? "一部しか戻せない" : undefined)
+
+export function impactRows(x: Impact) {
+  const canRestore = x.reversible === "yes"
+  const rows = [
+    ["範囲", x.scope],
+    ["費用・負荷", x.cost],
+    [canRestore && x.reversibleWhy ? "元に戻せる" : "復旧", x.reversibleWhy || (canRestore ? "元に戻せる" : "")],
+  ]
+  return rows.filter(([, text]) => text)
 }
-const COST = { up: "費用・負荷が増える", down: "費用・負荷が減る", none: "費用・負荷" } as const
-const costFact = (cost: string) => [COST[costDirection(cost) ?? "none"], cost, false] as const
-/** 判断に効く順(戻せるか・費用・範囲)に並べる */
-export const impactFacts = (x: Impact) =>
-  [
-    x.reversible && fact("reversible", REVERSIBLE[x.reversible][0], x.reversibleWhy, REVERSIBLE[x.reversible][1], REVERSIBLE[x.reversible][2]),
-    x.cost && fact("cost", ...costFact(x.cost)),
-    x.scope && fact("scope", `影響が及ぶのは、${x.scope.replace(/。$/, "")}`, "", false),
-  ].filter((f): f is ImpactFact => !!f)
+
+// 費用欄は自由記述。「増えない」などの語から増減を推測せず、検索結果にもコピーにも原文を使う。
+export function impactLines(x: Impact) {
+  const warning = recoveryWarning(x)
+  const lines = impactRows(x).map(([label, text]) => `${label}: ${text}`)
+  if (warning) lines.unshift(warning)
+  return lines
+}
 
 const add = (m: Map<string, Set<string>>, k: string, v: string) => {
   if (!m.has(k)) m.set(k, new Set())

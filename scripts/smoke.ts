@@ -493,7 +493,7 @@ const prepareFiles = () => [
     if (!out.includes("文書 6 行目")) failures.push(`[check] 題の行を外した文書で、check の行の番号が .md の行とずれる(${out.trim()})`)
   }),
   // 例の文書(エージェントがまねる型)は、読み手に決めてほしいこと(ask のある注目点と未決事項)を全部「決めてほしいこと」の節に置き、
-  // 結論からは ID で指すだけにする(期限のある未決事項が文書の終わりに埋もれたり、ask の文を結論で書き写したりしない)
+  // 結論からは節か該当する ID を指す(期限のある未決事項が文書の終わりに埋もれたり、ask の文を結論で書き写したりしない)
   schedule(async () => {
     for (const name of ["cloudflare-upload", "devview", "infra-multicloud"]) {
       const spec = JSON.parse(readFileSync(join(root, `examples/${name}.json`), "utf8"))
@@ -506,7 +506,7 @@ const prepareFiles = () => [
       const conclusion = section("結論")
       for (const x of asks) {
         if (!embedded.has(x.id)) failures.push(`[examples] ${name} の ${x.id}(決めてほしいこと)が「決めてほしいこと」の節にない`)
-        if (!pointed.has(x.id)) failures.push(`[examples] ${name} の ${x.id}(決めてほしいこと)を結論から指していない`)
+        if (!conclusion.includes("](#決めてほしいこと)") && !pointed.has(x.id)) failures.push(`[examples] ${name} の ${x.id}(決めてほしいこと)を結論から指していない`)
         const said = (x.ask ?? x.text).replace(/[。?？]$/, "")
         if (conclusion.includes(said.slice(0, 12))) failures.push(`[examples] ${name} の結論が ${x.id} の決めてほしいことを書き写している`)
       }
@@ -4987,7 +4987,6 @@ const checkPrint = async () => {
 }
 
 // API の変更前と変更後: 項目の前の型が取り消し線で今の型と並び、改名が1行で出て、見出しに前のパスが出る。
-// 影響のカードの赤い縁は戻せるかで決まり、費用があっても戻せる影響は赤くない
 // 運用手順書: コードのコピー・見出しへのリンク・IMPORTANT の囲み・表のセルの識別子の折れ方・比較の行・チェックリストを確かめる。
 // runbook-frame.html はクリップボードを使えない枠(同一オリジンを許さないサンドボックス)で開く
 const checkRunbook = async () => {
