@@ -21,12 +21,12 @@ bunx --bun skills check -g
 bunx --bun skills update -g devview devview-review
 ```
 
-Skills CLI 自体は npm レジストリから取得します。npm へのログインは不要です。
+Skills CLI と DevView の起動コマンドは npm から取得します。ログインは不要です。
 
 部品ガイドだけ試す場合は、登録せずに次のコマンドを実行できます。
 
 ```sh
-bunx -p https://github.com/shinaps/devview/releases/latest/download/run.tgz devview catalog
+bunx @shinaps/devview catalog
 ```
 
 以下の例では、`catalog` の手前までを `devview` と略記します。

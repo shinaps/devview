@@ -61,11 +61,26 @@ try {
     return dest
   }
   const pkg = pack("devview.tgz", "app")
-  const launcher = join(dir, "launcher")
-  mkdirSync(launcher)
-  writeFileSync(join(launcher, "package.json"), JSON.stringify({ ...manifest, bin: { devview: "./launcher.ts" } }))
-  writeFileSync(join(launcher, "launcher.ts"), readFileSync("scripts/launcher.ts"), { mode: 0o755 })
-  pack("run.tgz", "launcher")
+  // npm には起動部分だけを置く。本体の更新は GitHub Releases だけで既存の利用者にも届く。
+  const npm = join(dir, "package")
+  mkdirSync(npm)
+  const npmManifest = { ...manifest, bin: { devview: "launcher.ts" }, homepage: "https://shinaps.github.io/devview/" }
+  writeFileSync(join(npm, "package.json"), JSON.stringify(npmManifest, null, 2))
+  writeFileSync(join(npm, "launcher.ts"), readFileSync("scripts/launcher.ts"), { mode: 0o755 })
+  writeFileSync(
+    join(npm, "README.md"),
+    `# DevView
+
+[Bun](https://bun.com/) 1.4+ · macOS / Linux
+
+    ${latestCommand} catalog
+    ${latestCommand} recipe layers
+
+Runs the latest DevView CLI from GitHub Releases. [Guide](${npmManifest.homepage})
+`,
+  )
+
+  pack("run.tgz", "package")
   const bunxHome = join(dir, "bunx-home")
   mkdirSync(bunxHome)
   const optsX = { cwd: bunxHome, env: { ...env, HOME: bunxHome, BUN_INSTALL_CACHE_DIR: join(bunxHome, "cache") }, encoding: "utf8" as const }
