@@ -1,7 +1,8 @@
 import type { Guide } from "@shinaps/devview-schema"
-import { Search, BookOpen, PanelsTopLeft, ExternalLink } from "lucide-react"
+import { ArrowLeft, ArrowRight, Search, BookOpen, PanelsTopLeft, ExternalLink } from "lucide-react"
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { ReaderFrame, pageLink } from "@/components/ReaderFrame"
+import { buttonVariants } from "@/components/ui/button"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { ReaderActions } from "@/components/Shell"
 import { CopyMenu } from "@/components/CopyMenu"
@@ -11,6 +12,31 @@ import { Detail, Start, RecipePage } from "./GuidePages"
 import { guideSearch } from "./search"
 import { Gallery } from "./Gallery"
 import { reader, partURL } from "./links"
+
+// 見本の高さや移動先の名前が変わっても、同じ位置で続けてページを送れるようにする。
+function PartPager({ guide, index }: { guide: Guide; index: number }) {
+  return (
+    <nav aria-label="部品の移動" className="flex shrink-0 gap-0.5">
+      {([-1, 1] as const).map((step) => {
+        const destination = guide.items[index + step]
+        const label = (step < 0 ? "前へ" : "次へ") + "（" + (destination?.name ?? "部品一覧") + "）"
+        return (
+          <a
+            key={step}
+            data-guide
+            rel={step < 0 ? "prev" : "next"}
+            href={partURL(destination?.key ?? "")}
+            aria-label={label}
+            title={label}
+            className={buttonVariants({ variant: "ghost", size: "icon" })}
+          >
+            {step < 0 ? <ArrowLeft /> : <ArrowRight />}
+          </a>
+        )
+      })}
+    </nav>
+  )
+}
 
 const current = () => new URLSearchParams(location.search).get("part") ?? ""
 
@@ -163,7 +189,8 @@ export function GuideSite({ guide, initial }: { guide: Guide; initial: Loaded })
             }
           }
           setPlace({ part: current(), query: "", top: 0, beforeSearch: 0 })
-          main.current?.focus({ preventScroll: true })
+          // キーボードでも Enter を繰り返せるよう、ページ送りにフォーカスを残す。
+          if ((a.rel !== "prev" && a.rel !== "next") || !next.search) main.current?.focus({ preventScroll: true })
         }}
       >
         <ReaderFrame
@@ -171,7 +198,8 @@ export function GuideSite({ guide, initial }: { guide: Guide; initial: Loaded })
           nav={nav}
           toolbar={
             <>
-              <div className="relative ml-auto flex min-w-0 max-w-xs flex-1 items-center @max-[20rem]/bar:order-last @max-[20rem]/bar:basis-full @max-[20rem]/bar:mb-2">
+              {!browsing && item && <PartPager guide={guide} index={guide.items.indexOf(item)} />}
+              <div className="relative ml-auto flex min-w-0 max-w-xs flex-1 items-center @max-[22.5rem]/bar:order-last @max-[22.5rem]/bar:basis-full @max-[22.5rem]/bar:mb-2">
                 <Search className="pointer-events-none absolute left-3 size-4 text-faint" />
                 <input
                   ref={search}
@@ -200,7 +228,7 @@ export function GuideSite({ guide, initial }: { guide: Guide; initial: Loaded })
           <main ref={main} onScrollEnd={() => savePlace()} tabIndex={-1} className="min-w-0 flex-1 overflow-auto px-3 pt-8 pb-20 outline-none sm:px-9 lg:px-12 lg:pt-12">
             <SpecProvider initial={single} reader={reader} key={browsing ? "gallery" : part}>
               <CopyMenu>
-                {browsing ? <Gallery items={visible} query={query} top={top} /> : recipe ? <RecipePage recipe={recipe} /> : item ? <Detail item={item} guide={guide} /> : <Start />}
+                {browsing ? <Gallery items={visible} query={query} top={top} /> : recipe ? <RecipePage recipe={recipe} /> : item ? <Detail item={item} /> : <Start />}
               </CopyMenu>
             </SpecProvider>
           </main>

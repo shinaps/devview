@@ -1,10 +1,10 @@
-import { installSkills, updateSkills, latestCommand, splitTitle, type Guide, type GuideItem, type GuideRecipe } from "@shinaps/devview-schema"
-import { ArrowLeft, ArrowRight, ArrowUpRight, Check, CircleAlert, ChevronRight, Copy } from "lucide-react"
+import { installSkills, updateSkills, latestCommand, splitTitle, type GuideItem, type GuideRecipe } from "@shinaps/devview-schema"
+import { ArrowUpRight, Check, CircleAlert, ChevronRight, Copy } from "lucide-react"
 import { useEffect, useState } from "react"
 import { Button, buttonVariants } from "@/components/ui/button"
 import { DocExample } from "@/doc/Doc"
 import { copyText } from "@/lib/clipboard"
-import { review, partURL } from "./links"
+import { review } from "./links"
 
 function CopyButton({ value }: { value: string }) {
   const [state, set] = useState<"idle" | "ok" | "error">("idle")
@@ -65,8 +65,7 @@ export function Start() {
   )
 }
 
-export function Detail({ item, guide }: { item: GuideItem; guide: Guide }) {
-  const index = guide.items.indexOf(item)
+export function Detail({ item }: { item: GuideItem }) {
   return (
     <>
       <div className="mb-3 flex flex-wrap items-center gap-2 text-sm text-faint">
@@ -77,21 +76,9 @@ export function Detail({ item, guide }: { item: GuideItem; guide: Guide }) {
         {item.group}
       </div>
       <h1 className="mb-6 text-xl font-semibold tracking-tight">{item.name}</h1>
-      {/* 配置前の仮の高さで次の見本やページ送りを一瞬表示すると、押せる場所が移動する。 */}
-      <div className="group/example [&>article>*:has([data-capture-busy])~*]:invisible">
+      {/* 配置前の仮の高さで次の見本を一瞬表示すると、押せる場所が移動する。 */}
+      <div className="[&>article>*:has([data-capture-busy])~*]:invisible">
         <DocExample source={item.body} />
-        <div className="mt-10 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-5 group-has-[[data-capture-busy]]/example:invisible">
-          {[index - 1, index + 1].map((n, i) => {
-            const next = guide.items[n]
-            return (
-              <a data-guide key={i} href={partURL(next?.key ?? "")} className={buttonVariants({ variant: "outline" })}>
-                {!i && <ArrowLeft />}
-                {next?.name ?? "部品一覧"}
-                {!!i && <ArrowRight />}
-              </a>
-            )
-          })}
-        </div>
       </div>
     </>
   )
