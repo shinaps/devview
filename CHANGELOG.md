@@ -2,6 +2,10 @@
 
 ## 次の版
 
+- 性能目標と別の文にある過去の日付を、予定日と誤認する警告を修正しました。
+- 資料の作成とレビューで、運用手順の変更値・復旧値や連絡条件を原資料と照合するようにしました。
+- [スキルの評価](https://github.com/shinaps/devview/blob/main/evals/README.md)で、初稿と自動修正後の結果を分けて再採点できます。通常のテスト項目は変わりません。
+
 ## 0.69.0
 
 - Cloudflare Workers の描画を Browser Run に統一しました。Wasm 版の `@shinaps/devview/worker` は廃止しました。[移行と Slack 投稿の例](https://github.com/shinaps/devview/blob/main/docs/workers.md)のとおり、`@shinaps/devview/cloudflare` に `env.BROWSER` を渡してください。
