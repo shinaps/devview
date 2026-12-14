@@ -1,3 +1,4 @@
+import { useVisibleQuestions } from "@/doc/Answers"
 import { type ReactNode, useMemo, useRef, useState } from "react"
 import { flowScenes, viewTables } from "@shinaps/devview-schema"
 import { Braces, CircleHelp, Copy, Database, FileCode, Hash, ImageDown, Layers, Lightbulb, TextSearch, Users, Workflow, Zap } from "lucide-react"
@@ -118,14 +119,16 @@ const KIND_ICON2 = {
 }
 
 // 表示名や参照先の文章を展開するのは検索を開いたときだけ。候補の絞り込みでは同じ索引を使う。
-function refGroups(model: Model): Group[] {
+function refGroups(model: Model, visible?: Model["spec"]["questions"]): Group[] {
   const placed = new Set([...document.querySelectorAll("main [data-ref]")].map((e) => e.getAttribute("data-ref")))
   const refs = [...model.refs.values()]
   return (Object.keys(KIND_ICON2) as RefKind[]).map((kind) => ({
     label: KIND[kind].label,
     items: refs
       // 図(view)だけは段階に添付され、文書中に単体で置かれなくても開ける。
-      .filter((r) => r.kind === kind && (kind === "view" || placed.has(r.id) || model.placements.has(r.id)))
+      .filter(
+        (r) => r.kind === kind && (kind !== "question" || !visible || visible.some((q) => q.id === r.id)) && (kind === "view" || placed.has(r.id) || model.placements.has(r.id)),
+      )
       .map((r) => {
         const text = KIND[r.kind].titled ? `${r.label} ${r.title ?? ""}` : r.label
         // 図(view)は、ID の並びで見せる要素の中身の文でも引けるようにする(スナップショットの列名などは図のデータそのものに入っている)
@@ -152,7 +155,7 @@ function refGroups(model: Model): Group[] {
   }))
 }
 
-function documentIndex(model: Model, htmlLabel?: string) {
+function documentIndex(model: Model, htmlLabel?: string, visible?: Model["spec"]["questions"]) {
   const name = (id: string) => refName(model, id)
   const others = otherPages(model, name)
   const body = docTexts(name, (id) => model.refs.has(id))
@@ -172,7 +175,7 @@ function documentIndex(model: Model, htmlLabel?: string) {
   })
   const groups: Group[] = [
     { label: "見出し", items: [...outline(model).map((h, i) => heading(h.text, `head:${i}`)), ...others.heads.map((h, i) => heading(h.text, `page:head:${i}`, h.title))] },
-    ...refGroups(model),
+    ...refGroups(model, visible),
     {
       label: "操作",
       items: [
@@ -288,7 +291,8 @@ export function CommandPalette({ open, onOpenChange, returnTo }: { open: boolean
   const htmlLabel = htmlSaveLabel(!!guide)
   const { go, openPage } = useUI()
   // 検索を開くときに本文と他ページの索引を作る。入力のたびに全文の解析・正規化を繰り返さない。
-  const index = useMemo(() => (open ? documentIndex(model, source === "sample" ? undefined : htmlLabel) : null), [open, model, source, htmlLabel])
+  const visible = useVisibleQuestions()
+  const index = useMemo(() => (open ? documentIndex(model, source === "sample" ? undefined : htmlLabel, visible) : null), [open, model, source, htmlLabel, visible])
   // Enter で移った先(閉じたあとにフォーカスを移す)。Esc や外を押して閉じたときは null のまま
   const dest = useRef<HTMLElement | null>(null)
   const [q, setQ] = useState("")

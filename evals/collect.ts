@@ -1,3 +1,4 @@
+import { checkPart } from "./parts.ts"
 // 評価の自動で取れる所を集める: 文書に使われた部品の種類・devview check の結果・地の文と全体の字数(check と同じ数え方)。
 // 使い方: bun evals/collect.ts <作業の置き場所> [--json] [--strict]
 //   作業の置き場所は、ケースごとのフォルダ(01-new-booking-service など)を並べたもの。各フォルダの .devview/*.md を読む。
@@ -91,7 +92,7 @@ function mdParts(text) {
 }
 
 // check と同じ読み込みを使い、壊れた JSON もそのケースの検査失敗として集計する。
-function partsOf(mdFile: string) {
+function partsOf(mdFile: string, caseName: string) {
   const { spec, ok, errors, warnings } = load(mdFile)
   const text = [...errors, ...warnings].map((e) => [e.path, e.message].filter(Boolean).join(" ")).join("\n")
   const check = { ok, errors: errors.length, warns: warnings.length, text }
@@ -125,6 +126,9 @@ function partsOf(mdFile: string) {
         break
       case "embed":
         new Set(b.ids.map((id) => ids.get(id) ?? (id.includes(".") ? "ER図・テーブル" : "不明な ID"))).forEach(add)
+        break
+      case "preview":
+        add("サイトプレビュー")
         break
       case "calendar":
         add("カレンダー")
@@ -178,6 +182,14 @@ function partsOf(mdFile: string) {
   if (spec?.assumptions?.length && !parts.has("前提")) add("前提")
   // check と同じく、題名になる最初の「# 題」の行は地の文に数えない(各ページの題も)。字数は全ページの和と、最初のページ
   const sum = (f) => pages.reduce((n, p) => n + f(p), 0)
+  if (caseName.startsWith("parts-")) {
+    const errors = checkPart(caseName, blocks, spec?.questions ?? [], doc)
+    if (errors) {
+      check.ok = false
+      check.errors++
+      check.text += " " + errors
+    }
+  }
   return { parts, prose: sum(docProse), bodyProse: sum(docBodyProse), firstProse: docProse(pages[0]), pages: pages.length, check }
 }
 
@@ -219,7 +231,7 @@ function docsIn(dir) {
 const docs = docsIn(resolve(root))
 const rows = docs.map(({ caseName, md }) => {
   const { parts, prose, bodyProse, firstProse, pages, check } = md
-    ? partsOf(md)
+    ? partsOf(md, caseName)
     : {
         parts: new Map<string, number>(),
         prose: 0,
@@ -232,7 +244,7 @@ const rows = docs.map(({ caseName, md }) => {
   const used = [...parts.keys()]
   const missing = r ? r.must.filter((m) => !m.split("|").some((alt) => parts.has(alt.trim()))) : []
   const misused = [...new Set([...(r ? r.bad.filter((b) => parts.has(b)) : []), ...used.filter((u) => REMOVED.includes(u))])]
-  if (r?.limit) {
+  if (r && Number.isFinite(r.limit)) {
     if (docs.filter((d) => d.caseName === caseName).length > 1) misused.push("文書の重複")
     if ([...parts.values()].reduce((n, count) => n + count, 0) > r.limit) misused.push("部品上限超過")
   }

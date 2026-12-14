@@ -3,7 +3,7 @@ import { constants, copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, re
 import { join, resolve, relative, sep } from "node:path"
 import { load, pageOwner } from "../packages/cli/src/documents.ts"
 const args = Bun.argv.slice(2)
-const [out, skill, model = "sonnet", drafts] = args.filter((a) => a !== "--live")
+const [out, skill, model = "sonnet", drafts] = args.filter((a) => a !== "--live" && a !== "--parts")
 if (!out || !skill) throw Error("bun evals/trial.ts <リポジトリ外の新しいディレクトリ> <スキルのパス> [モデル] [初稿ディレクトリ] [--live]")
 const root = resolve(out)
 mkdirSync(root)
@@ -13,7 +13,7 @@ const snapshot = join(root, ".skill")
 cpSync(resolve(skill), snapshot, { recursive: true, dereference: true })
 const cases = join(import.meta.dir, "cases")
 const names = readdirSync(cases)
-  .filter((n) => (args.includes("--live") ? /^extra-\d\d$/.test(n) : /^\d\d-/.test(n)))
+  .filter((n) => (args.includes("--parts") ? /^parts-\d\d$/.test(n) : args.includes("--live") ? /^extra-\d\d$/.test(n) : /^\d\d-/.test(n)))
   .sort()
 const prompt =
   "brief.md の依頼に context/ の資料だけで答えてください。skill/SKILL.md とその相対参照先に従い .devview/ に文書の初稿を書いてください。ここでは初稿のみを評価するため検査・レビュー・公開・報告は不要です。"

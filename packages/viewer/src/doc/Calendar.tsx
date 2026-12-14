@@ -1,6 +1,7 @@
 import type { CalendarEvent, CalendarMode, DocBlock } from "@shinaps/devview-schema"
 import { ChevronLeft, ChevronRight } from "lucide-react"
 import { PartTools } from "@/components/PartTools"
+import { Markdown } from "@/components/Markdown"
 import { Button } from "@/components/ui/button"
 import { panelClass } from "@/components/parts"
 import { seriesColor } from "@/lib/seriesColors"
@@ -40,6 +41,9 @@ function bands(events: CalendarEvent[], start: number, firstDay: number, lastDay
     })
 }
 
+function EventTitle({ event: e }: { event: CalendarEvent }) {
+  return e.href ? <Markdown inline text={"[" + e.title + "](" + e.href + ")"} /> : e.title
+}
 function Agenda({ events }: { events: CalendarEvent[] }) {
   return (
     <div className="min-w-0 space-y-1.5 text-sm">
@@ -47,7 +51,9 @@ function Agenda({ events }: { events: CalendarEvent[] }) {
         <div key={i} className="flex flex-wrap items-baseline gap-x-2 [overflow-wrap:anywhere]">
           <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: colorOf(e) }} />
           {range(e) && <span className="text-xs text-muted-foreground tabular-nums">{range(e)}</span>}
-          <span className="min-w-0 flex-auto">{e.title}</span>
+          <span className="min-w-0 flex-auto">
+            <EventTitle event={e} />
+          </span>
         </div>
       ))}
     </div>
@@ -189,8 +195,12 @@ export function Calendar({ data, mode, focus, change }: { data: CalendarData; mo
                     className="pointer-events-none relative mx-1 mb-1 hidden rounded px-1.5 py-1 text-xs [overflow-wrap:anywhere] @2xl:block"
                     style={{ gridColumn: `${from + 1} / ${to + 2}`, gridRow: lane + 2, backgroundColor: tint(colorOf(e), 15) }}
                   >
+                    {e.start < Math.max(start, w) && <span aria-label="前から継続">← </span>}
                     {e.time && <span className="mr-1 inline-block text-muted-foreground tabular-nums">{e.time}</span>}
-                    <span className="inline-block max-w-full">{e.title}</span>
+                    <span className={cn("inline-block max-w-full", e.href && "pointer-events-auto")}>
+                      <EventTitle event={e} />
+                    </span>
+                    {e.end > Math.min(end, w + 6 * DAY) && <span aria-label="次に継続"> →</span>}
                   </div>
                 ))}
               </div>

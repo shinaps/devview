@@ -1,7 +1,7 @@
 import { PLAIN_NUMBER, takeBarColor, type SeriesColor } from "./basics.ts"
 import { dayValue } from "./lanes.ts"
 
-export type CalendarEvent = { start: number; end: number; title: string; time?: string; color?: SeriesColor; value?: number }
+export type CalendarEvent = { href?: string; line: number; start: number; end: number; title: string; time?: string; color?: SeriesColor; value?: number }
 export type CalendarMode = "month" | "week" | "heatmap"
 
 export function parseCalendar(body: string[], words: string[], line: number) {
@@ -44,10 +44,12 @@ export function parseCalendar(body: string[], words: string[], line: number) {
         return
       }
       dates.add(start)
-      events.push({ start, end, title: title + unit, value })
+      events.push({ line: line + i + 1, start, end, title: title + unit, value })
     } else {
       const time = match[4] ? `${match[3]}–${match[4]}` : match[3]
-      events.push({ start, end, title, time, color })
+      const link = /^\[([^\]]+)\]\(([^)\s]+)\)$/.exec(title)
+      if (link && !/^(?:https:\/\/|#|[\w.-]+\.md(?:#|$))/.test(link[2])) error("予定のリンクは文書内のページか HTTPS を指定してください", i + 1)
+      events.push({ line: line + i + 1, start, end, title: link?.[1] ?? title, href: link?.[2], time, color })
     }
   })
   if (!events.length && !issues.length) error("カレンダーに日付と内容を1行以上書いてください")

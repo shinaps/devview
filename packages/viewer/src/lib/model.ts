@@ -254,6 +254,9 @@ export function pageModel(m: Model, page: string): Model {
 }
 
 export interface Loaded {
+  previews?: Record<string, import("@shinaps/devview-schema").SitePreview>
+  answerScope?: string
+  hear?: boolean
   guide?: Guide
   model: Model
   validation: Validation

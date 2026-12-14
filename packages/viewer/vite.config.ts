@@ -28,5 +28,14 @@ export default defineConfig({
     },
   ],
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
-  build: { chunkSizeWarningLimit: 4000 },
+  build: {
+    chunkSizeWarningLimit: 4000,
+    rolldownOptions: {
+      onLog(level, log, handler) {
+        // React Compiler が変換済みの依存物。実行時にはコンパイラ向けの指示は不要。
+        if (log.code === "MODULE_LEVEL_DIRECTIVE" && log.message.includes('"use no memo"') && log.message.includes("react-compiler-runtime/dist/index.js")) return
+        handler(level, log)
+      },
+    },
+  },
 })

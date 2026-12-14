@@ -1,5 +1,5 @@
 import { Deck, Directory } from "./Collection"
-import { AnswerSession, AnswerBox, Choice } from "./Answers"
+import { AnswerSession, AnswerBox, Choice, useQuestionVisible } from "./Answers"
 import { Live } from "./Live"
 import { Trace } from "./Trace"
 import { itemRefs, FIGURES, firstFigure, planDoc, planEmbed, noPlan, type DocPlan, type Plan, type StoryPlan } from "../lib/docPlan"
@@ -118,9 +118,7 @@ export function Doc({ heads }: { heads: DocHeading[] }) {
       <div className="@container/doc">
         <div data-doc-grid className="grid px-10 pt-9 pb-24 max-md:px-4 max-md:pt-5 max-md:pb-12 print:p-0">
           <Column>
-            <AnswerSession key={JSON.stringify([f.id, model.spec.questions])}>
-              <DocContent heads={heads} />
-            </AnswerSession>
+            <DocContent heads={heads} />
           </Column>
         </div>
         <ViewHost body={(v) => <ViewBody view={v} />} />
@@ -404,6 +402,28 @@ function Wide({ children }: { children: ReactNode }) {
  * 文書のブロック。headIds がないのは、比較の左右・レビューへの対応の中に入れ子で描くブロック。
  * 入れ子の文の見出しは目次の項目ではない(outline は文書の一番上の段の見出しだけを数える)ので、目次の送り先の印を付けない
  */
+function SiteCard({ block: b }: { block: Extract<DocBlock, { type: "preview" }> }) {
+  const meta = useSpecData().previews?.[b.url]
+  const url = URL.parse(b.url)
+  if (!url || url.protocol !== "https:" || url.username || url.password) return <p>サイトのURLを確認してください</p>
+  const description = b.description || meta?.description
+  return (
+    <a
+      data-block="preview"
+      href={url.href}
+      target="_blank"
+      rel="noreferrer"
+      className="my-6 flex flex-wrap items-center gap-4 rounded-xl border border-line bg-panel p-4 wrap-anywhere hover:border-line-2"
+    >
+      {meta?.image && /^data:image\/(png|jpeg|webp);base64,/.test(meta.image) && <img src={meta.image} alt="" className="w-44 max-w-full rounded-lg object-contain" />}
+      <div className="grid min-w-0 flex-1 basis-52 gap-1">
+        <strong>{b.title || meta?.title || url.hostname}</strong>
+        {description && <span className="text-sm">{description}</span>}
+        <span className="text-xs text-muted-foreground">{url.host} ↗</span>
+      </div>
+    </a>
+  )
+}
 export function Block({ block: b, headIds }: { block: DocBlock; headIds?: string[] }) {
   const { planOf, assumptions } = useContext(DocPlanCtx)
   const nested = (x: DocBlock) => <Block block={x} />
@@ -501,6 +521,8 @@ export function Block({ block: b, headIds }: { block: DocBlock; headIds?: string
           <Replies items={b.items} block={nested} />
         </Part>
       )
+    case "preview":
+      return <SiteCard block={b} />
     case "calendar":
       return <CalendarBlock key={JSON.stringify(b)} data={b} />
     case "gantt":
@@ -809,6 +831,7 @@ function QuestionCard({ id }: { id: string }) {
   const { model } = useSpecData()
   const group = useId()
   const q = model.questions.get(id)!
+  if (!useQuestionVisible(q)) return null
   // 推す案の番号が案の数を超える(check が知らせる)ときは、推す案はないものとして理由だけを出す
   const rec = q.recommend && q.recommend <= q.options.length ? q.recommend : undefined
   // どの案にも値のない項目は列ごと出さない(「—」だけの列は比べる材料にならない。check が知らせる)。
@@ -848,7 +871,7 @@ function QuestionCard({ id }: { id: string }) {
           <p className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground">
             {q.owner && (
               <span data-owner>
-                <span className="text-muted-foreground">決める人</span> {q.owner}
+                <span className="text-muted-foreground">{q.survey ? "回答者" : "決める人"}</span> {q.owner}
               </span>
             )}
             {q.due && (

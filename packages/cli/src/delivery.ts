@@ -7,6 +7,7 @@ import { inlineData, withDocumentData } from "./html.js"
 import { grammarsFor, langsFor } from "./highlight.js"
 import { iconCache, iconsFor } from "./icons.js"
 import type { LanguageRegistration } from "shiki/core"
+import { previews } from "./preview.js"
 import { linkHosts, linkIcons } from "./link-icons.js"
 import type { Loaded } from "./documents.js"
 import { REPO, VIEWER_DIST, NOT_BUILT } from "./viewer.js"
@@ -62,7 +63,8 @@ async function resources(entries: ViewerDocument[], includeLinkIcons: boolean) {
     for (const { framework } of entry.live ?? []) {
       runtimes[framework] ??= readFileSync(join(REPO, "packages/cli/dist", framework + ".js"), "base64")
     }
-  return { runtimes: Object.keys(runtimes).length ? runtimes : undefined, grammars, icons: iconsFor(specs), linkIcons: includeLinkIcons ? await linkIcons(linkHosts(specs)) : {} }
+  const [cards, icons] = await Promise.all([previews(specs), includeLinkIcons ? linkIcons(linkHosts(specs)) : {}])
+  return { previews: cards, runtimes: Object.keys(runtimes).length ? runtimes : undefined, grammars, icons: iconsFor(specs), linkIcons: icons }
 }
 export async function servedDocument(v: Loaded, includeLinkIcons: boolean): Promise<Served<LanguageRegistration>> {
   const { ok, errors, warnings } = v

@@ -18,7 +18,9 @@ export type ViewerDocument = {
 }
 
 // HTML では全文書で一組を共有し、serve では開いた文書の分だけを返す。
+export type SitePreview = { title?: string; description?: string; image?: string }
 export type ViewerResources<Grammar> = {
+  previews?: Record<string, SitePreview>
   runtimes?: LiveRuntimes
   grammars: Grammar[]
   icons: Record<string, string>
@@ -32,6 +34,8 @@ export type Served<Grammar> = { validation: Omit<Validation, "spec"> } & ((Viewe
 
 /** 一覧と本文は同じ時点のもの。接続までに保存が挟まったら revision の違いで検知する。 */
 export type LiveView<Grammar> = {
+  answerScope?: string
+  hear?: boolean
   revision: string
   specs: Required<SpecSummary>[]
 } & ({ currentId: string; document: Served<Grammar> } | { currentId: null; document: null })

@@ -24,8 +24,15 @@ const json = (res: ServerResponse, status: number, body: unknown) => {
   res.end(JSON.stringify(body))
 }
 
-export function createDocumentServer(dir: string, pick: string | undefined, includeLinkIcons: boolean, onIssues?: (v: Loaded) => void) {
+export function createDocumentServer(
+  dir: string,
+  pick: string | undefined,
+  includeLinkIcons: boolean,
+  onIssues?: (v: Loaded) => void,
+  onAnswer?: (id: string, answer: string) => void,
+) {
   const library = documentLibrary(dir, pick, onIssues)
+  const answerScope = crypto.randomUUID()
   let revision = crypto.randomUUID()
   const clients = new Set<ServerResponse>()
   const send = (event: string, data: unknown) => {
@@ -52,11 +59,34 @@ export function createDocumentServer(dir: string, pick: string | undefined, incl
     }
     const url = new URL(req.url ?? "/", "http://localhost")
 
+    if (url.pathname === "/api/answers") {
+      // ローカルで開いた文書からの明示的な送信だけを受け付ける。回答の取得APIやファイルは作らない。
+      if (!onAnswer || req.method !== "POST" || req.headers.origin !== "http://" + req.headers.host || req.headers["content-type"] !== "application/json")
+        return json(res, 403, { code: "disabled" })
+      const chunks: Buffer[] = []
+      let bytes = 0
+      for await (const chunk of req) {
+        bytes += chunk.length
+        if (bytes > 128 * 1024) return json(res, 413, { code: "too_large" })
+        chunks.push(chunk)
+      }
+      let body
+      try {
+        body = JSON.parse(Buffer.concat(chunks).toString("utf8"))
+      } catch {
+        return json(res, 400, { code: "bad_json" })
+      }
+      if (typeof body?.id !== "string" || typeof body.answer !== "string" || !body.answer.trim()) return json(res, 400, { code: "bad_answer" })
+      const doc = library.one(body.id)
+      if (body.revision !== revision || !doc?.spec?.questions.length || basename(doc.file) !== body.file) return json(res, 409, { code: "changed" })
+      onAnswer(body.id, body.answer)
+      return json(res, 200, { ok: true })
+    }
     if (url.pathname === "/api/specs") {
       const id = url.searchParams.get("view")
       const { specs, selected } = library.scan(id === null ? undefined : { id, file: url.searchParams.get("file") })
       if (id === null) return json(res, 200, { specs })
-      const snapshot = { specs, revision }
+      const snapshot = { specs, revision, answerScope, ...(onAnswer ? { hear: true } : {}) }
       if (!selected) return json(res, 200, { ...snapshot, currentId: null, document: null } satisfies LiveView<LanguageRegistration>)
       const document = await servedDocument(selected.doc, includeLinkIcons)
       return json(res, 200, { ...snapshot, currentId: selected.id, document } satisfies LiveView<LanguageRegistration>)

@@ -98,7 +98,11 @@ switch (cmd) {
       process.exit(1)
     }
     const { serve } = await import("./document-commands.js")
-    const code = await serve(args[0], port)
+    const code = await serve(
+      args.find((a) => a !== "--hear"),
+      port,
+      args.includes("--hear"),
+    )
     if (code) process.exit(code)
     break
   }

@@ -247,3 +247,9 @@ bun evals/collect.ts "$RUN" --strict # 未作成・基準なし・必須漏れ�
 6. **よくある失敗の例**: 具体的に3〜6個。
 
 見本は `cases/01-new-booking-service/`。
+
+### 短い依頼での部品選択
+
+`bun evals/trial.ts <新規ディレクトリ> .claude/skills/devview sonnet --parts` で、カレンダー・比較一覧・スライド・分岐質問・サイト紹介・一文のみの6件を生成します。エージェントを呼ぶので通常の検証には含めません。
+
+`bun evals/collect.ts <同じディレクトリ> --strict` で、部品の選択と数、日付や比較列、発表メモ、質問の分岐、URL、文数を照合します。詳しい理由は `--json` で読めます。

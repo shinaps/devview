@@ -6,7 +6,9 @@ import { join } from "node:path"
 import { name } from "../packages/cli/package.json"
 
 const npm = "npm-devview"
-const run = (cmd: string, ...args: string[]) => execFileSync(cmd, args, { encoding: "utf8" }).trim()
+// pnpm が子プロセスへ渡す独自設定は npm の設定ではない。認証用の環境は維持する。
+const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^npm_config_(npm_globalconfig|verify_deps_before_run|_jsr_registry)$/i.test(key)))
+const run = (cmd: string, ...args: string[]) => execFileSync(cmd, args, { env, encoding: "utf8" }).trim()
 async function registry() {
   const res = await fetch("https://registry.npmjs.org/" + name.replace("/", "%2f"), { signal: AbortSignal.timeout(15000), headers: { "cache-control": "no-cache" } })
   if (!res.ok) throw Error("npm の配布状態を確認できません")
@@ -54,7 +56,7 @@ export async function publishNpm(version: string, retry = false) {
       if (!recorded || retry) {
         // publish の直後にプロセスが止まっても、再開時はまず反映を待つ。
         if (!recorded) writeFileSync(receipt, integrity, { flag: "wx" })
-        execFileSync(npm, ["publish", file, "--access", "public"], { stdio: "inherit" })
+        execFileSync(npm, ["publish", file, "--access", "public"], { env, stdio: "inherit" })
       }
     }
     // npm の公開前スキャンは混雑時に15分を超える。応答が一時的に欠けても再開できる。

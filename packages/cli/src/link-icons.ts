@@ -145,7 +145,7 @@ export type Get = (url: URL, max: number, enough?: (body: Buffer) => boolean) =>
 /** 本物の取得。https だけ、手元のアドレスへはつながない、圧縮は頼まない(展開の爆弾を避ける)、クッキーは送らない、全体の時間で切る */
 export const httpsGet: Get = (url, max, enough) =>
   new Promise((ok, fail) => {
-    if (url.protocol !== "https:" || isPrivateHost(url.hostname)) return fail(new Error("取りに行かないアドレス"))
+    if (url.protocol !== "https:" || url.username || url.password || isPrivateHost(url.hostname)) return fail(new Error("取りに行かないアドレス"))
     const req = request(
       url,
       { method: "GET", lookup: safeLookup, headers: { "user-agent": "Mozilla/5.0 (compatible; devview)", accept: "text/html,image/*;q=0.9,*/*;q=0.5" } },
@@ -178,10 +178,10 @@ export const httpsGet: Get = (url, max, enough) =>
   })
 
 /** 転送をたどる(回数を限り、行き先ごとに https と手元のアドレスを確かめ直す) */
-async function follow(get: Get, start: URL, max: number, enough?: (body: Buffer) => boolean): Promise<{ url: URL; got: Got & { too?: boolean } } | undefined> {
+export async function follow(get: Get, start: URL, max: number, enough?: (body: Buffer) => boolean): Promise<{ url: URL; got: Got & { too?: boolean } } | undefined> {
   let url = start
   for (let i = 0; i <= REDIRECTS; i++) {
-    if (url.protocol !== "https:" || isPrivateHost(url.hostname)) return undefined
+    if (url.protocol !== "https:" || url.username || url.password || isPrivateHost(url.hostname)) return undefined
     const got = await get(url, max, enough)
     if (got.status >= 300 && got.status < 400 && got.location) {
       const next = URL.parse(got.location, url)

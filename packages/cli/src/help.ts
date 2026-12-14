@@ -1,7 +1,8 @@
 import { recipeHelp } from "./recipes/menu.js"
 import { bunx, cli } from "./runtime.js"
 
-const links = `--no-link-icons  リンク先のアイコンを取得しない（DEVVIEW_LINK_ICONS=0 でも可）
+const links = `DEVVIEW_PREVIEWS=1  preview のURLとOGP画像を取得（既定は取得しない。先頭12件まで）
+--no-link-icons  リンク先のアイコンを取得しない（DEVVIEW_LINK_ICONS=0 でも可）
 既定では HTTPS のリンク先からアイコンを取得し、~/.cache/devview/favicons に30日間保存します。`
 
 // 説明を求めたときは、文書の読み込みやサーバーの起動、アイコン取得より先に終了する。
@@ -24,7 +25,9 @@ const commands: [name: string, purpose: string, usage: string][] = [
   [
     "serve",
     "文書をローカルでプレビュー",
-    `${cli} serve [dir|file] [--port n] [--no-link-icons]
+    `${cli} serve [dir|file] [--port n] [--no-link-icons] [--hear]
+
+--hear は利用者が送信した回答をローカルの標準出力にJSONで出します。出力の共有・保存に注意してください。
 
 既定では .devview の文書を http://127.0.0.1:4173/ で表示します。
 ファイルを指定するとその文書だけを開きます。--port 0 で空きポートを選べます。

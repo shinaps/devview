@@ -717,6 +717,8 @@ const QuestionMetric = z.object({
 })
 export const Question = z.object({
   id: doc(Id, "Q-n"),
+  survey: doc(z.boolean().optional(), "希望や事実を尋ね、推奨を示さない質問"),
+  when: doc(z.object({ question: Id, option: z.number().int().positive() }).optional(), "先に置いた問いの案を選んだときだけ表示。question は Q-n、option は1から数える"),
   target: doc(Id.optional(), "関係する要素の ID か「テーブル名.列名」(事業の判断など、合う要素がなければ書かない)"),
   text: Text,
   options: doc(z.array(QuestionOption), "比べてほしい案と、それぞれの長所・短所").default([]),
@@ -1238,6 +1240,7 @@ export type DocBlock = (
   | { type: "replies"; items: ReplyItem[]; closedBy?: string; line: number }
   | { type: "select"; presentation?: "deck" | "directory"; columns?: string[]; title: string; items: SelectItem[]; lead: string; closedBy?: string; line: number }
   | { type: "image-notes"; alt: string; path: string; notes: ImageNote[]; bad: number[]; line: number }
+  | { type: "preview"; url: string; title: string; description: string; line: number }
   | ReturnType<typeof parseCalendar>
   | LaneBlock
   // 量の図(```pie・```sankey など。figures.ts)。書き間違いは読むときに issues に集める
@@ -1248,7 +1251,7 @@ export type DocBlock = (
 }
 export type StateEdge = { from: string; to: string; label: string }
 /** 選んで見るの項目1つ。name は選ぶボタンとメニューに出す名前、parts は中身(文書と同じ読み方)、line は「--- 名前」の行 */
-export type SelectItem = { name: string; values?: string[]; split?: number; parts: DocBlock[]; line: number }
+export type SelectItem = { name: string; notes?: string; layout?: "media" | "cover"; values?: string[]; split?: number; parts: DocBlock[]; line: number }
 /**
  * 画像の注釈。x・y は指す所(画像の左上からの位置を、画像の幅・高さに対する % で)。w・h を書けば指す範囲(枠で囲む)。
  * 位置を画素でなく % にするのは、書き手は画像を見て目で位置を読み、Retina の2倍の画像では画素と描く大きさが食い違うため
@@ -2111,10 +2114,23 @@ function parseSelect(
     const lines = body.slice(c.at + 1, cuts[n + 1]?.at ?? body.length)
     const line = base + c.at + 1
     const [name, ...values] = lang === "directory" ? c.name.split("|").map((x) => x.trim()) : [c.name]
+    let offset = 0
+    const meta: Pick<SelectItem, "notes" | "layout"> = {}
+    if (lang === "deck") {
+      for (let i = 0; i < lines.length; i++) {
+        const row = lines[i].trim()
+        if (!row) continue
+        if (row === "layout media" || row === "layout cover") meta.layout = row === "layout media" ? "media" : "cover"
+        else if (row.startsWith("notes ")) meta.notes = [meta.notes, row.slice(6)].filter(Boolean).join("\n")
+        else break
+        offset = i + 1
+      }
+      lines.splice(0, offset)
+    }
     const mid = lang === "deck" ? compareSplit(lines) : -1
-    const parts = parseDoc((mid < 0 ? lines : lines.slice(0, mid)).join("\n"), line)
-    if (mid >= 0) return { name, line, split: parts.length, parts: [...parts, ...parseDoc(lines.slice(mid + 1).join("\n"), line + mid + 1)] }
-    return { name, line, parts, ...(lang === "directory" ? { values } : {}) }
+    const parts = parseDoc((mid < 0 ? lines : lines.slice(0, mid)).join("\n"), line + offset)
+    if (mid >= 0) return { name, line, ...meta, split: parts.length, parts: [...parts, ...parseDoc(lines.slice(mid + 1).join("\n"), line + offset + mid + 1)] }
+    return { name, line, ...meta, parts, ...(lang === "directory" ? { values } : {}) }
   })
   const presentation = lang === "directory" || lang === "deck" ? lang : undefined
   return { title, items, lead: body.slice(0, cuts[0]?.at ?? body.length).join("\n"), ...(presentation ? { presentation } : {}), ...(lang === "directory" ? { columns } : {}) }
@@ -2229,6 +2245,7 @@ export function parseDoc(md: string, base = 0): DocBlock[] {
                   ? { type: "list", what: words[0], line }
                   : { type: "embed", ids: words, line },
       )
+    else if (lang === "preview") out.push({ type: "preview", url: rest.trim(), title: body[0]?.trim() ?? "", description: body.slice(1).join(" ").trim(), line })
     else if (lang === "calendar") out.push(parseCalendar(body, words, line))
     else if (lang === "timeline")
       out.push({
@@ -2570,9 +2587,11 @@ export function pageLink(docId: string, href: string): { page: string; hash?: st
 /** 文の中のリンク [文](行き先) の行き先と、その行(文書の行の番号)。画像 ![説明](パス) と、画像を包んだリンクは含めない(画像の規則は imageProblem) */
 export function docLinks(blocks: DocBlock[]): { href: string; line: number }[] {
   return authoredBlocks(blocks).flatMap((b) =>
-    b.type === "md"
-      ? b.text.split("\n").flatMap((l, k) => [...stripInlineCode(l).matchAll(/(?<!!)\[(?!!)[^\]]+\]\(([^)\s]+)\)/g)].map((m) => ({ href: m[1], line: b.line + k })))
-      : [],
+    b.type === "calendar"
+      ? b.events.flatMap((e) => (e.href ? [{ href: e.href, line: e.line }] : []))
+      : b.type === "md"
+        ? b.text.split("\n").flatMap((l, k) => [...stripInlineCode(l).matchAll(/(?<!!)\[(?!!)[^\]]+\]\(([^)\s]+)\)/g)].map((m) => ({ href: m[1], line: b.line + k })))
+        : [],
   )
 }
 
@@ -3490,6 +3509,11 @@ export function validate(raw: unknown): Validation {
   // 番号と根拠は対で表示する。案の違いが名前から分からないと、推す対象を特定できない。
   spec.questions.forEach((q, i) => {
     const path = `questions.${i}`
+    if (q.survey) need(!q.recommend && !q.reason, path, "希望や事実を尋ねる survey に推奨案や推奨理由は指定できません")
+    if (q.when) {
+      const parent = spec.questions.slice(0, i).find((x) => x.id === q.when?.question)
+      need(!!parent && q.when.option <= parent.options.length, path + ".when", "分岐には先に定義した問いのIDと、実在する案番号を指定してください")
+    }
     if (q.reason && !q.recommend) warnings.push({ path: path + ".reason", message: `${q.id} に推す理由(reason)がありますが、推す案(recommend)がありません` })
     if (q.recommend && q.recommend <= q.options.length && !q.reason?.trim())
       warnings.push({
@@ -3508,6 +3532,7 @@ export function validate(raw: unknown): Validation {
   // 3つとも空のときだけでは一度も鳴らず、片方だけ空の案が残った)。比べる数(values)があれば数で比べられるので外す
   spec.questions.forEach(
     (q, i) =>
+      !q.survey &&
       q.options.length >= 2 &&
       q.options.forEach(
         (o, j) =>
@@ -3523,6 +3548,7 @@ export function validate(raw: unknown): Validation {
   // 埋めることだけを急かすと根拠のない推しを作るので、仮の推しと、決め手になる測り方を理由に書かせる
   spec.questions.forEach(
     (q, i) =>
+      !q.survey &&
       q.options.length >= 2 &&
       !q.recommend &&
       !q.reason &&
@@ -4175,20 +4201,17 @@ export function validate(raw: unknown): Validation {
             message: `トレースの区間 "${x.child.name}"(${spanRange(x.child)})が、親の "${x.parent.name}"(${spanRange(x.parent)})の範囲を超えています。始まり・長さか、字下げ(親子)を見直してください`,
           })
       }
-      if (inSelect.has(b) && b.type === "select") need(false, at, "```select の中に ```select は置けません。deck・directory・select は入れ子にせず分けてください")
+      if (inSelect.has(b) && b.type === "select")
+        need(false, at, (b.presentation ?? "select") + " はほかの切り替えの中に置けません。deck・directory・select は入れ子にせず分けてください")
       if (inSelect.has(b) && b.type === "assumptions")
         warnings.push({
           path: at,
-          message: "```select の項目は選んだときだけ描かれるので、前提が読み手に見えないことがあります。```devview assumptions は選んで見るの外に置いてください",
+          message: "前提は常に読めるように、切り替える項目の外に置いてください",
         })
       if (b.type === "select") {
         const kind = b.presentation ?? "select"
         if (b.closedBy)
-          need(
-            false,
-            at,
-            `\`\`\`select の中の \`\`\`${b.closedBy} の囲みの閉じの行で、選んで見るが閉じています。中に囲みを置くときは、外側を \`\`\`\`select のように4つ以上の \` で囲み、閉じも同じ数にしてください`,
-          )
+          need(false, at, `${kind} の中の ${b.closedBy} の閉じで外側も閉じています。外側は \`\`\`\`${kind} のように内側より多いバッククォートで開き、同じ数で閉じてください`)
         else {
           if (b.columns)
             need(
@@ -4198,13 +4221,10 @@ export function validate(raw: unknown): Validation {
             )
           need(!b.lead.trim(), at, kind + " の中身は「--- 項目の名前」の行から始めてください(最初の区切りより前の中身は、どの項目にも入りません)")
           need(b.items.length >= 2, at, kind + " には「--- 項目の名前」の行で項目を2つ以上書いてください")
-          const names = b.items.map((x) => x.name)
+          const names = new Set<string>()
           for (const x of b.items) {
-            need(
-              names.indexOf(x.name) === b.items.indexOf(x),
-              `文書 ${x.line} 行目`,
-              `項目の名前「${x.name}」が同じ ${kind} の中で重なっています。項目ごとに違う名前にしてください`,
-            )
+            need(!names.has(x.name), `文書 ${x.line} 行目`, `項目の名前「${x.name}」が同じ ${kind} の中で重なっています。項目ごとに違う名前にしてください`)
+            names.add(x.name)
             if (b.columns)
               need(
                 !!x.name && x.values?.length === b.columns.length && x.values.every(Boolean),
@@ -4275,6 +4295,10 @@ export function validate(raw: unknown): Validation {
           else if ((x.status === "直さない" || x.status === "別で対応") && !said(x.parts))
             warnings.push({ path: where, message: x.status === "直さない" ? "直さない理由を文で書いてください" : "どこで対応するか(イシュー・PR など)を文で書いてください" })
         }
+      }
+      if (b.type === "preview") {
+        const url = URL.parse(b.url)
+        need(url?.protocol === "https:" && !url.username && !url.password, at, "preview の後に HTTPS のサイトURLを指定してください")
       }
       if (b.type === "calendar") errors.push(...b.issues)
       if (isLane(b)) for (const x of laneWarnings(b)) (x.error ? errors : warnings).push({ path: x.path, message: x.message })

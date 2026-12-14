@@ -1,10 +1,10 @@
-import { Fragment, useEffect, useRef, useState, type ReactNode } from "react"
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { createPortal, flushSync } from "react-dom"
 import { ChevronLeft, ChevronRight, Maximize, ImageDown } from "lucide-react"
 import type { DocBlock, SelectItem } from "@shinaps/devview-schema"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
-import { PickMenu } from "@/components/PickMenu"
+import { searchText } from "@/lib/searchText"
 import { capturePage, download, extOf, inFrame, fileName } from "@/lib/capture"
 import { onLeaveOverlays, StagedCtx, STAGE_SCREEN_H } from "@/lib/overlay"
 import { zip } from "@/lib/zip"
@@ -34,6 +34,8 @@ function Slide({ item, render }: { item: SelectItem; render: Props["render"] }) 
         className={cn(
           "grid min-h-[50cqw] content-center gap-6 rounded-xl border border-line bg-bg p-[5cqw] wrap-anywhere",
           item.split !== undefined && "@2xl/slide:grid-cols-2 @2xl/slide:items-center",
+          item.layout === "cover" && "text-center justify-items-center [&_h3]:text-[clamp(2rem,5cqw,4rem)]",
+          item.layout === "media" && item.split !== undefined && "@2xl/slide:grid-cols-[1fr_2fr]",
         )}
       >
         <div className="min-w-0">
@@ -41,7 +43,7 @@ function Slide({ item, render }: { item: SelectItem; render: Props["render"] }) 
           <Blocks parts={item.parts.slice(0, item.split)} render={render} />
         </div>
         {item.split !== undefined && (
-          <div className="min-w-0 rounded-xl bg-panel p-5">
+          <div className={cn("min-w-0", item.layout !== "media" && "rounded-xl bg-panel p-5")}>
             <Blocks parts={item.parts.slice(item.split)} render={render} />
           </div>
         )}
@@ -97,6 +99,10 @@ function SlideExport({ data, render }: Pick<Props, "data" | "render">) {
 
 export function Deck({ data, index, pick, render }: Props) {
   const [open, setOpen] = useState(false)
+  const [notes, showNotes] = useState(false)
+  const touch = useRef<{ x: number; y: number } | null>(null)
+  const inline = useRef<HTMLDivElement>(null)
+  const [height, measure] = useState(0)
   useEffect(() => (open ? onLeaveOverlays(() => setOpen(false)) : undefined), [open])
   const { items, title } = data
   const item = items[index]
@@ -128,13 +134,24 @@ export function Deck({ data, index, pick, render }: Props) {
         {controls}
         <div data-capture-hide className="flex min-w-0 items-center gap-1">
           <SlideExport data={data} render={render} />
-          <Button variant="outline" size="sm" className="h-auto min-h-7 min-w-0 shrink py-1 whitespace-normal" onClick={() => setOpen(true)}>
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-auto min-h-7 min-w-0 shrink py-1 whitespace-normal"
+            onClick={() => {
+              measure(inline.current?.offsetHeight ?? 0)
+              showNotes(false)
+              setOpen(true)
+            }}
+          >
             <Maximize />
             全体をスライドで見る
           </Button>
         </div>
       </div>
-      {slide}
+      <div ref={inline} style={open ? { height } : undefined}>
+        {!open && slide}
+      </div>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent
           className="h-dvh w-screen gap-0 rounded-none border-0 bg-bg p-0"
@@ -157,10 +174,37 @@ export function Deck({ data, index, pick, render }: Props) {
         >
           <div className="flex min-h-14 items-center gap-3 border-b border-line pr-14 pl-4">
             {controls}
+            {item.notes && (
+              <Button variant="ghost" size="sm" aria-pressed={notes} onClick={() => showNotes(!notes)}>
+                メモ
+              </Button>
+            )}
             <DialogTitle className="min-w-0 wrap-anywhere">{title || "スライド"}</DialogTitle>
           </div>
-          <div key={index} className="flex min-h-0 flex-1 overflow-auto p-4">
-            <div className="m-auto w-full max-w-[min(1500px,170dvh)] min-w-0 @container/doc text-base leading-[1.8]">{slide}</div>
+          {notes && item.notes && <aside className="max-h-[25dvh] overflow-auto border-b border-line p-4 whitespace-pre-wrap wrap-anywhere">{item.notes}</aside>}
+          <div
+            key={index}
+            className="flex min-h-0 flex-1 overflow-auto p-4"
+            onTouchStart={(e) => {
+              const t = e.touches[0]
+              touch.current = null
+              if (e.touches.length !== 1 || !(e.target instanceof Element) || e.target.closest("input,textarea,button,a,[role=slider],iframe")) return
+              // 表や図の横スクロール中はページを送らない。
+              for (let el: Element | null = e.target; el && el !== e.currentTarget; el = el.parentElement)
+                if (el.scrollWidth > el.clientWidth + 1 && /auto|scroll/.test(getComputedStyle(el).overflowX)) return
+              touch.current = { x: t.clientX, y: t.clientY }
+            }}
+            onTouchCancel={() => (touch.current = null)}
+            onTouchEnd={(e) => {
+              const point = touch.current
+              touch.current = null
+              if (!point || e.touches.length || !getSelection()?.isCollapsed) return
+              const t = e.changedTouches[0],
+                dx = point.x - t.clientX
+              if (Math.abs(dx) > Math.max(56, Math.abs(point.y - t.clientY) * 2)) pick(Math.max(0, Math.min(items.length - 1, index + Math.sign(dx))))
+            }}
+          >
+            <div className="m-auto w-full max-w-[min(1500px,170dvh)] min-w-0 @container/doc text-base leading-[1.8]">{open && slide}</div>
           </div>
         </DialogContent>
       </Dialog>
@@ -168,27 +212,73 @@ export function Deck({ data, index, pick, render }: Props) {
   )
 }
 
+// 一覧と比較表で同じ件数に切り、行の高さが変わる日本語の文章も省略しない。
+const PAGE = 50
+const collator = new Intl.Collator("ja", { numeric: true })
 export function Directory({ data, index, pick, render }: Props) {
-  const [search, setSearch] = useState("")
-  const [group, setGroup] = useState("")
-  const [table, setTable] = useState(false)
   const { items, columns = [], title } = data
-  const groups = [...new Set(items.map((x) => x.values?.[0]).filter((x): x is string => !!x))]
-  function filter(text: string, category: string) {
-    const query = text.trim().toLowerCase()
-    return items
-      .map((item, i) => ({ item, i }))
-      .filter(({ item }) => (!category || item.values?.[0] === category) && [item.name, ...(item.values ?? [])].join(" ").toLowerCase().includes(query))
-  }
-  const rows = filter(search, group)
-  const current = rows.find((r) => r.i === index) ?? rows[0]
-  // 絞り込みで表示項目が変わるときも、画像名とジャンプ先に使う親の選択を合わせる。
-  function narrow(text: string, category: string) {
-    setSearch(text)
-    setGroup(category)
-    const matches = filter(text, category)
-    if (matches.length && !matches.some((r) => r.i === index)) pick(matches[0].i)
-  }
+  const [search, setSearch] = useState("")
+  const [criteria, setCriteria] = useState<Record<number, string>>({})
+  const [sort, setSort] = useState(0)
+  const [table, setTable] = useState(false)
+  const [checked, setChecked] = useState(new Set<number>())
+  const [only, setOnly] = useState(false)
+  const indexed = useMemo(
+    () =>
+      items.map((item, i) => ({
+        i,
+        item,
+        text: searchText([item.name, ...(item.values ?? []), ...item.parts.map((b) => (b.type === "md" ? b.text : b.type === "code" ? b.text : ""))].join(" ")),
+      })),
+    [items],
+  )
+  const filters = useMemo(
+    () =>
+      columns
+        .map((name, j) => ({ name, j, values: [...new Set(items.map((x) => x.values?.[j] ?? ""))].sort(collator.compare) }))
+        .filter((x) => x.values.length > 1 && x.values.length <= 50),
+    [items, columns],
+  )
+  const rows = useMemo(() => {
+    const words = searchText(search).trim().split(/\s+/)
+    const conditions = Object.entries(criteria)
+    const list = indexed.filter(
+      ({ i, item, text }) => (!only || checked.has(i)) && words.every((w) => text.includes(w)) && conditions.every(([j, value]) => !value || item.values?.[+j] === value),
+    )
+    if (sort) {
+      const col = Math.abs(sort) - 2
+      const value = (x: SelectItem) => (col < 0 ? x.name : (x.values?.[col] ?? ""))
+      list.sort((a, b) => Math.sign(sort) * collator.compare(value(a.item), value(b.item)))
+    }
+    return list
+  }, [search, criteria, sort, only, checked, indexed])
+  const at = rows.findIndex((r) => r.i === index)
+  const current = rows[Math.max(0, at)]
+  const start = Math.floor(Math.max(0, at) / PAGE) * PAGE
+  const visible = rows.slice(start, start + PAGE)
+  const list = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (current && current.i !== index) pick(current.i)
+  }, [current, index, pick])
+  useEffect(() => {
+    if (list.current) list.current.scrollTop = 0
+  }, [start, search, criteria, only, sort])
+  const checkbox = (item: SelectItem, i: number) => (
+    <input
+      data-capture-hide
+      type="checkbox"
+      className="size-4 shrink-0 accent-primary"
+      aria-label={item.name + "を比較対象にする"}
+      checked={checked.has(i)}
+      onChange={() => {
+        const next = new Set(checked)
+        if (next.has(i)) next.delete(i)
+        else next.add(i)
+        if (!next.size) setOnly(false)
+        setChecked(next)
+      }}
+    />
+  )
   const choose = (i: number) => {
     pick(i)
     setTable(false)
@@ -201,16 +291,60 @@ export function Directory({ data, index, pick, render }: Props) {
           aria-label={title + "を検索"}
           placeholder="検索"
           value={search}
-          onChange={(e) => narrow(e.target.value, group)}
+          onChange={(e) => setSearch(e.target.value)}
           className="h-9 min-w-0 flex-1 basis-36 rounded-lg border border-line bg-bg px-3"
         />
-        {groups.length > 1 && (
-          <PickMenu
-            label={columns[0] + "で絞り込む"}
-            value={group}
-            options={[{ id: "", label: "すべて" }, ...groups.map((id) => ({ id, label: id }))]}
-            onPick={(id) => narrow(search, id)}
-          />
+        {filters.map(({ j, name, values }) => (
+          <select
+            key={j}
+            className="h-9 max-w-full rounded-lg border border-line bg-bg px-2"
+            aria-label={name + "で絞り込む"}
+            value={criteria[j] ?? ""}
+            onChange={(e) => setCriteria({ ...criteria, [j]: e.target.value })}
+          >
+            <option value="">{name}</option>
+            {values.map((v) => (
+              <option key={v} value={v}>
+                {v}
+              </option>
+            ))}
+          </select>
+        ))}
+        <select className="h-9 max-w-full rounded-lg border border-line bg-bg px-2" aria-label="並び順" value={sort} onChange={(e) => setSort(Number(e.target.value))}>
+          <option value="0">掲載順</option>
+          {[title, ...columns].map((x, i) => (
+            <Fragment key={i}>
+              <option value={i + 1}>{x} ↑</option>
+              <option value={-i - 1}>{x} ↓</option>
+            </Fragment>
+          ))}
+        </select>
+        {checked.size > 0 && (
+          <Button
+            variant="secondary"
+            aria-pressed={only}
+            onClick={() => {
+              setOnly(!only)
+              if (!only) {
+                setTable(true)
+                setCriteria({})
+                setSearch("")
+              }
+            }}
+          >
+            {only ? "全件に戻る" : checked.size + "件を比較"}
+          </Button>
+        )}
+        {rows.length > PAGE && (
+          <div className="flex items-center gap-2">
+            <Button size="icon-sm" variant="ghost" disabled={!start} aria-label="前の50件" onClick={() => pick(rows[start - PAGE].i)}>
+              <ChevronLeft />
+            </Button>
+            {start + 1}–{start + visible.length}
+            <Button variant="ghost" size="icon-sm" disabled={start + PAGE >= rows.length} aria-label="次の50件" onClick={() => pick(rows[start + PAGE].i)}>
+              <ChevronRight />
+            </Button>
+          </div>
         )}
         <span role="status" className="text-muted-foreground">
           {rows.length}件
@@ -223,7 +357,8 @@ export function Directory({ data, index, pick, render }: Props) {
         <Button
           variant="secondary"
           onClick={() => {
-            setGroup("")
+            setCriteria({})
+            setOnly(false)
             setSearch("")
           }}
         >
@@ -242,12 +377,15 @@ export function Directory({ data, index, pick, render }: Props) {
               </tr>
             </thead>
             <tbody>
-              {rows.map(({ item, i }) => (
+              {visible.map(({ item, i }) => (
                 <tr key={i} className="border-t border-line align-top">
                   <th className="p-3">
-                    <button className="cursor-pointer text-left underline underline-offset-4" onClick={() => choose(i)}>
-                      {item.name}
-                    </button>
+                    <div className="flex items-center gap-2">
+                      {checkbox(item, i)}
+                      <button className="cursor-pointer text-left underline underline-offset-4" onClick={() => choose(i)}>
+                        {item.name}
+                      </button>
+                    </div>
                   </th>
                   {item.values?.map((v, j) => (
                     <td key={j} className="p-3">
@@ -261,18 +399,20 @@ export function Directory({ data, index, pick, render }: Props) {
         </div>
       ) : (
         <div className="grid min-w-0 grid-cols-1 items-start gap-4 @2xl/list:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
-          <div className="max-h-48 overflow-auto @2xl/list:max-h-[60dvh]">
-            {rows.map(({ item, i }) => (
-              <Button
-                key={i}
-                variant="ghost"
-                className="h-auto w-full flex-col items-start gap-1 px-3 py-2 text-left whitespace-normal"
-                aria-pressed={i === current.i}
-                onClick={() => choose(i)}
-              >
-                {item.name}
-                <span className="text-xs text-muted-foreground">{item.values?.[0]}</span>
-              </Button>
+          <div ref={list} className="max-h-48 overflow-auto @2xl/list:max-h-[60dvh]">
+            {visible.map(({ item, i }) => (
+              <div key={i} className="flex items-center gap-2 pl-1">
+                {checkbox(item, i)}
+                <Button
+                  variant="ghost"
+                  className="h-auto min-w-0 flex-1 flex-col items-start gap-1 px-3 py-2 text-left whitespace-normal"
+                  aria-pressed={i === current.i}
+                  onClick={() => choose(i)}
+                >
+                  {item.name}
+                  <span className="text-xs text-muted-foreground">{item.values?.[0]}</span>
+                </Button>
+              </div>
             ))}
           </div>
           <section key={current.i} className="grid min-w-0 gap-4 rounded-xl border border-line bg-panel p-5">

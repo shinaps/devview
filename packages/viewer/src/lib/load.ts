@@ -35,6 +35,7 @@ export function fromRaw(raw: unknown, source: Loaded["source"], extra?: Partial<
   const rawId = (raw as { feature?: { id?: unknown } } | null)?.feature?.id
   const spec = validation.spec ?? unreadable(extra?.currentId ?? (typeof rawId === "string" && rawId ? rawId : "spec"))
   return {
+    previews: code?.previews,
     model: buildModel(spec, code?.file, code?.images, code?.live, code?.runtimes),
     validation,
     source,
@@ -58,7 +59,7 @@ export async function loadSpec(wantId?: string, file?: string, signal?: AbortSig
   }
   if (bundle?.specs?.length) {
     const hit = bundle.specs.find((x) => x.spec?.feature?.id === wantId) ?? bundle.specs[0]
-    const loaded = fromRaw(hit.spec, "embedded", { guide: bundle.guide }, { ...hit, runtimes: bundle.runtimes })
+    const loaded = fromRaw(hit.spec, "embedded", { guide: bundle.guide }, { ...hit, previews: bundle.previews, runtimes: bundle.runtimes })
     loaded.specs = bundle.specs.map((x) => {
       const feature = x.spec?.feature
       if (x === hit) return loaded.specs[0]
@@ -72,12 +73,12 @@ export async function loadSpec(wantId?: string, file?: string, signal?: AbortSig
   if (file) query.set("file", file)
   const response = await fetch("/api/specs?" + query, { signal })
   if (!response.ok) throw new Error(response.statusText)
-  const { specs, currentId, document: doc, revision }: LiveView<LanguageRegistration> = await response.json()
+  const { specs, currentId, document: doc, revision, answerScope, hear }: LiveView<LanguageRegistration> = await response.json()
   signal?.throwIfAborted()
   if (!doc) return emptyView(wantId, revision)
   // serve は画像の有無やファイル名も検証済み。ブラウザでデータだけを再検証すると、これらの問題が消える。
   const validation = { ...doc.validation, spec: doc.spec ?? undefined }
-  return fromRaw(doc.spec, "api", { specs, currentId, revision }, doc, validation)
+  return fromRaw(doc.spec, "api", { specs, currentId, revision, answerScope, hear }, doc, validation)
 }
 
 function emptyView(currentId = "", revision?: string): Loaded {

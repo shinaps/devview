@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { parseDoc } from "../packages/schema/src/index.ts"
+import { parseDoc, docLinks } from "../packages/schema/src/index.ts"
 
 function calendar(body: string, options = "") {
   const [block] = parseDoc("```calendar " + options + "\n" + body + "\n```")
@@ -28,4 +28,8 @@ test("日別の未記録とゼロを区別し、重複した集計を行番号�
   expect(block.focus).toBe(Date.UTC(2026, 11, 1))
   expect(block.events.map((e) => e.value)).toEqual([0])
   expect(block.issues.map((i) => i.path)).toEqual(["文書 4 行目"])
+})
+
+test("月をまたぐ予定のリンクを元の行で検査する", () => {
+  expect(docLinks([calendar("2027-03-30..2027-04-03 | [発表](probe.detail.md)")])).toEqual([{ href: "probe.detail.md", line: 2 }])
 })

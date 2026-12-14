@@ -1,3 +1,4 @@
+import { AnswerSession, answerKey } from "./doc/Answers"
 import { ReaderFrame } from "./components/ReaderFrame"
 import { Component, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { TooltipProvider } from "@/components/ui/tooltip"
@@ -12,7 +13,8 @@ import { inToc } from "@shinaps/devview-schema"
 import { Doc } from "./doc/Doc"
 
 function Shell() {
-  const { model } = useSpecData()
+  const data = useSpecData()
+  const { model } = data
   const heads = useMemo(() => outline(model), [model])
   const navigation = model.pages.length > 1 || heads.filter(inToc).length > 1
   const [palette, setPalette] = useState(false)
@@ -39,20 +41,22 @@ function Shell() {
   }, [])
 
   return (
-    <div className="flex h-full flex-col max-md:h-auto print:block print:h-auto">
-      <SkipLinks />
-      <ReaderFrame nav={navigation ? <PageNav heads={heads} /> : null} toolbar={<TopBar onSearch={openPalette} />}>
-        <CopyMenu>
-          <SectionMenu>
-            {/* 印刷では本文を内側の箱でスクロールさせず、ページの流れに戻す(箱の中のままだと、見えている1画面分だけが1ページに刷られる) */}
-            <main className="min-h-0 min-w-0 flex-1 overflow-auto max-md:overflow-visible print:overflow-visible">
-              <Doc heads={heads} />
-            </main>
-          </SectionMenu>
-        </CopyMenu>
-      </ReaderFrame>
-      <CommandPalette open={palette} onOpenChange={setPalette} returnTo={opener} />
-    </div>
+    <AnswerSession key={JSON.stringify([answerKey(data), model.spec.feature.id, model.spec.questions])}>
+      <div className="flex h-full flex-col max-md:h-auto print:block print:h-auto">
+        <SkipLinks />
+        <ReaderFrame nav={navigation ? <PageNav heads={heads} /> : null} toolbar={<TopBar onSearch={openPalette} />}>
+          <CopyMenu>
+            <SectionMenu>
+              {/* 印刷では本文を内側の箱でスクロールさせず、ページの流れに戻す(箱の中のままだと、見えている1画面分だけが1ページに刷られる) */}
+              <main className="min-h-0 min-w-0 flex-1 overflow-auto max-md:overflow-visible print:overflow-visible">
+                <Doc heads={heads} />
+              </main>
+            </SectionMenu>
+          </CopyMenu>
+        </ReaderFrame>
+        <CommandPalette open={palette} onOpenChange={setPalette} returnTo={opener} />
+      </div>
+    </AnswerSession>
   )
 }
 

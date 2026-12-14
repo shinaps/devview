@@ -5,6 +5,7 @@
 部品を使うときだけ書く。書くのは、文書で見せる要素と、それを描くのに要る最小限(構成図のコンポーネントやつながりなど)だけ。
 
 - 新規・変更・削除には `change` を付ける。削除も外さずに `change: "removed"` で残し、引き継ぐ要素があれば `replacedBy`、`desc` に理由を書く。
+- 希望・事実を聞く questions は `"survey":true` を付け、推奨を置かない。分岐は子の `"when":{"question":"Q-1","option":1}` で先に定義した問いと案番号（1始まり）を指定する。
 - 文章は日本語で短く。`summary` と `desc` は1文、`label` は短い動詞句。決めていないことは `questions`、判断の分かれ目は `decisions`(`why` と採らなかった `alt`)。
 - **影響(波及・副作用)は `impacts` に書く。** 既存のデータ・ほかの処理・費用・利用者の体験に波及するもの。`when` と `then` は具体的に1文ずつ、`targets` にはきっかけ側と受ける側の両方。わかれば `scope`・`reversible`(`yes` / `partial` / `no`)と理由の `reversibleWhy`・`cost` も。
 
