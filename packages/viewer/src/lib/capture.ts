@@ -552,7 +552,8 @@ const blockLevel = (n: Element) =>
 
 /** 文書のブロック(blocks。header は頭に置く文書の題)を縦長の画像にする(ページと節の共通の作り方) */
 async function captureBlocks(article: HTMLElement, blocks: HTMLElement[], header: HTMLElement | undefined, name: string, type: ImageType, width = imageWidth()): Promise<Captured> {
-  await settled(article, 0)
+  // 配置の途中のときだけ待つ(済んだ部品の位置はもう画面に出ている。待つと2フレーム足される。capturePart と同じ)
+  if (article.querySelector(BUSY)) await settled(article, 0)
   await Promise.all([...article.querySelectorAll("img")].map((i) => i.decode().catch(() => {})))
   const ratio = width / Math.max(1, article.offsetWidth)
   // 部品は写し台で、土台の幅の中で占める幅で描き直す
@@ -650,8 +651,11 @@ async function captureDemo(frame: HTMLIFrameElement) {
   }
 }
 
-/** 同時に開く写し台の数。待ちの重なりはほぼ消え、開いている写しの量は部品の数によらない */
-const STAGES_AT_ONCE = 4
+/**
+ * 同時に開く写し台の数。写し台ごとに配置と2フレームの描画を待つので、少ないと待ちが部品の数だけ重なる(4 では写真資料の
+ * ページ画像で約120ms長い)。8 でも部品カタログのページ画像で JS ヒープの最大は約3MB 増えるだけで、開いている写しの量は部品の数によらない
+ */
+const STAGES_AT_ONCE = 8
 /** jobs を n 個ずつ並べて走らせ、結果を jobs の順で返す。1つが失敗したら、残りは始めない */
 async function limited<T>(jobs: (() => Promise<T>)[], n: number): Promise<T[]> {
   const out: T[] = []
