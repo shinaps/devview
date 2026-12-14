@@ -12,6 +12,9 @@ function stamp(path: string) {
   }
 }
 
+/** 文書が空のままのとき、保存の途中ではなく空にしたとみなすまでの長さ(ms) */
+const EMPTY_WAIT = 300
+
 export function watchDocuments(dir: string, pick: string | undefined, files: () => string[], reload: (file: string) => void, active = () => true) {
   const root = realpathSync(dir) + sep
   const sources = new Map<string, string | undefined>()
@@ -36,6 +39,8 @@ export function watchDocuments(dir: string, pick: string | undefined, files: () 
   }
 
   const changed = new Set<string>()
+  /** 空になったのを見た時刻(文書ごと) */
+  const emptySince = new Map<string, number>()
   function scan(initial = false) {
     const current = stamp(dir)
     if (current !== directory) {
@@ -57,6 +62,14 @@ export function watchDocuments(dir: string, pick: string | undefined, files: () 
     for (const [path, before] of sources) {
       const now = stamp(path)
       if (now === before) continue
+      // 空の文書は、切り詰めてから書く保存の途中とみなし、書き終えるのを待つ(読むと誤りの表示が一瞬出る)。
+      // 通知をまとめる待ちは反映を急ぐため短く、書くまでに間のある保存ではその途中を読む。EMPTY_WAIT の間も空なら空の文書として読む
+      if (now?.endsWith(":0")) {
+        const since = emptySince.get(path) ?? performance.now()
+        emptySince.set(path, since)
+        if (performance.now() - since < EMPTY_WAIT) continue
+      }
+      emptySince.delete(path)
       sources.set(path, now)
       changed.add(documentFile(path))
     }
