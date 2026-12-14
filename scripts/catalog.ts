@@ -11,6 +11,7 @@ import { latestCommand, type Guide, docImages, parseDoc } from "../packages/sche
 import { recipes } from "../packages/cli/src/recipes/menu.ts"
 import { catalogDoc, catalogItems, flattenSelects } from "./catalog-doc.ts"
 
+import { replaceOutput } from "./build-output.ts"
 import { buildRuntimes } from "./live-runtimes.ts"
 await buildRuntimes()
 const root = join(import.meta.dirname, "..")
@@ -317,12 +318,10 @@ try {
     const data = inlineData({ ...JSON.parse(documentData(html)), guide })
     if (bundled) {
       const dist = join(root, "packages/cli/dist")
-      mkdirSync(dist, { recursive: true })
-      writeFileSync(join(dist, "catalog.json"), data)
+      replaceOutput(join(dist, "catalog.json"), data)
     }
     const site = bundled ? (i >= 0 ? resolve(process.argv[i + 1]) : join(root, "dist/site/index.html")) : out
-    mkdirSync(dirname(site), { recursive: true })
-    writeFileSync(site, guideHtml(html, data))
+    replaceOutput(site, guideHtml(html, data))
     console.log("DevView ガイド  " + site)
   }
 } finally {

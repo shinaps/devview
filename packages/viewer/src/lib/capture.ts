@@ -155,7 +155,9 @@ export async function capturePart(part: HTMLElement, label: string, opts: { orie
   if (boxes && orient === "auto" && canvas.width / canvas.height > WIDE_MAX) {
     const down = await shoot({ orient: "down" })
     const off = (c: HTMLCanvasElement) => Math.abs(Math.log(c.width / c.height / (16 / 10)))
-    if (off(down) < off(canvas)) canvas = down
+    const vertical = off(down) < off(canvas)
+    releaseCanvas(vertical ? canvas : down)
+    if (vertical) canvas = down
   }
   return encode(canvas, type)
 }
@@ -456,12 +458,21 @@ const WEBP_QUALITY = 0.9
  * canvas を画像のファイルにする(部品・ページ・CLI の共通の入口)。WebP にできないとき(Safari などで toBlob が WebP を作れず PNG を返す・一辺が WEBP_MAX を越える)は PNG にする。
  * 形式は返した Blob の type で分かる(拡張子は extOf)
  */
-export async function encode(canvas: HTMLCanvasElement, type: ImageType = "webp"): Promise<Blob> {
-  const blob = (t: string, q?: number) => new Promise<Blob | null>((ok) => canvas.toBlob(ok, t, q))
-  const webp = type === "webp" && canvas.width <= WEBP_MAX && canvas.height <= WEBP_MAX ? await blob("image/webp", WEBP_QUALITY) : null
-  const out = webp ?? (await blob("image/png"))
-  if (!out) throw new Error(TOO_BIG)
-  return out
+async function encode(canvas: HTMLCanvasElement, type: ImageType): Promise<Blob> {
+  try {
+    const blob = (t: string, q?: number) => new Promise<Blob | null>((ok) => canvas.toBlob(ok, t, q))
+    const webp = type === "webp" && canvas.width <= WEBP_MAX && canvas.height <= WEBP_MAX ? await blob("image/webp", WEBP_QUALITY) : null
+    const out = webp ?? (await blob("image/png"))
+    if (!out) throw new Error(TOO_BIG)
+    return out
+  } finally {
+    releaseCanvas(canvas)
+  }
+}
+
+// 長い文書を分割するとき、前の画像の画素を次の描画まで保持しない。
+function releaseCanvas(canvas: HTMLCanvasElement) {
+  canvas.width = canvas.height = 0
 }
 
 /** 保存する Blob の拡張子(画像は、WebP を作れなかったブラウザでは PNG なので作れた形式に合わせる。zip・HTML も) */
@@ -475,7 +486,7 @@ export const extOf = (b: Blob) => (b.type === "image/webp" ? "webp" : b.type ===
 const SAFE_AREA = 16_777_216
 let areaCache: number | undefined
 function canvasArea(w: number): number {
-  if (areaCache) return areaCache
+  if (areaCache && (areaCache === SAFE_AREA || areaCache >= Math.ceil(w) * WEBP_MAX)) return areaCache
   const c = document.createElement("canvas")
   c.width = Math.ceil(w)
   c.height = WEBP_MAX
@@ -490,7 +501,7 @@ function canvasArea(w: number): number {
     ok = false
   }
   // 確かめに使った大きな canvas のメモリをすぐ返す
-  c.width = c.height = 0
+  releaseCanvas(c)
   areaCache = ok ? Math.ceil(w) * WEBP_MAX : SAFE_AREA
   return areaCache
 }
@@ -573,7 +584,9 @@ async function captureBlocks(article: HTMLElement, blocks: HTMLElement[], header
     await inlineImages(page)
     await s.doc.fonts.ready
     const sheetW = W + 2 * PAD
-    const area = canvasArea(sheetW * SCALE)
+    // 短い節の保存に最大高の試し描きは不要。実際の出力が安全な面積を超えるときだけ調べる。
+    const pixels = Math.ceil(sheetW * SCALE) * Math.ceil(page.getBoundingClientRect().height) * SCALE
+    const area = pixels <= SAFE_AREA ? SAFE_AREA : canvasArea(sheetW * SCALE)
     const cap = Math.floor(Math.min(WEBP_MAX, area / (sheetW * SCALE)) / SCALE)
     const slices = planSlices(nodes, page, cap - 2 * PAD)
     const images: { name: string; blob: Blob }[] = []
