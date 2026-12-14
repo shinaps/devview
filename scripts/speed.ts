@@ -50,7 +50,7 @@ async function measure(doc: Doc, op: string, n: number, fn: (i: number) => Promi
   const row: Row = { doc, op, first: all[0].ms, runs: all.slice(1).map((r) => r.ms) }
   if (all.some((r) => r.bytes !== undefined)) row.bytes = all.slice(1).map((r) => r.bytes ?? 0)
   rows.push(row)
-  console.log(`${doc} ${op}: ${row.runs.map((r) => r.toFixed(0)).join(" ")} (中央値 ${median(row.runs).toFixed(1)} 最大 ${Math.max(...row.runs).toFixed(0)})`)
+  console.log(`${doc} ${op}: ${row.runs.map((r) => r.toFixed(1)).join(" ")} (中央値 ${median(row.runs).toFixed(1)} 最大 ${Math.max(...row.runs).toFixed(1)})`)
 }
 const median = (xs: number[]) => {
   const s = [...xs].sort((a, b) => a - b)
@@ -300,15 +300,15 @@ function writeCsv() {
   const max = Math.max(RUNS, EDITS)
   const head = [`DevView ${version}`, "操作", "初回 ms", ...Array.from({ length: max }, (_, i) => `${i + 1} ms`), "中央値 ms", "最小 ms", "最大 ms", "出力バイト 中央値"]
   const lines = rows.map((r) => {
-    const runs = Array.from({ length: max }, (_, i) => (r.runs[i] === undefined ? "" : r.runs[i].toFixed(0)))
+    const runs = Array.from({ length: max }, (_, i) => (r.runs[i] === undefined ? "" : r.runs[i].toFixed(1)))
     return [
       r.doc,
       r.op,
-      r.first.toFixed(0),
+      r.first.toFixed(1),
       ...runs,
       median(r.runs).toFixed(1),
-      Math.min(...r.runs).toFixed(0),
-      Math.max(...r.runs).toFixed(0),
+      Math.min(...r.runs).toFixed(1),
+      Math.max(...r.runs).toFixed(1),
       r.bytes ? median(r.bytes).toFixed(0) : "",
     ].join(",")
   })
