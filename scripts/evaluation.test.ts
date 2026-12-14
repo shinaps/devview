@@ -1,3 +1,5 @@
+import { evidenceText } from "../evals/facts.ts"
+import { Spec } from "../packages/schema/src/index.ts"
 import { expect, test } from "bun:test"
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -45,4 +47,32 @@ test("採点で初稿の欠落や壊れたデータを見落とさず、他の�
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
+})
+
+test("本文と同じく、配置した部品だけを事実照合の候補に含める", () => {
+  const spec = Spec.parse({
+    feature: { id: "x", title: "確認", summary: "停止の告知" },
+    questions: [{ id: "Q-1", text: "期限", metrics: [{ name: "日数", unit: "日" }, { name: "未入力" }], options: [{ title: "案", values: { 日数: 0 } }] }],
+    doc: "参照だけ [[I-1]]",
+    impacts: [{ id: "I-1", when: "停止", then: "復旧できない" }],
+    review: {
+      focus: [{ id: "R-1", title: "上限", aspect: "reliability", ask: "redeem で同時に更新すると上限を超える。" }],
+      items: [
+        { target: "I-1", status: "diff", note: "期限が違う" },
+        { target: "unused", status: "ok", code: [{ path: "hidden.ts" }] },
+      ],
+    },
+    pages: [{ id: "next", title: "照合", doc: "```devview review\n```" }],
+  })
+  const initial = evidenceText(spec)
+  expect(initial).toContain("期限が違う")
+  expect(initial).toContain("停止の告知")
+  expect(initial).not.toContain("hidden.ts")
+  expect(initial).not.toContain("復旧できない")
+  expect(initial).not.toContain("redeem")
+  const shown = evidenceText({ ...spec, doc: "```devview R-1 Q-1\n```\n```devview impacts\n```" })
+  expect(shown).toContain("復旧できない")
+  expect(shown).toContain("redeem")
+  expect(shown).toContain("日数 0日")
+  expect(shown).not.toContain("未入力")
 })

@@ -1,3 +1,39 @@
+import { allBlocks, docPages, hasReviewRow, visibleMetrics, LIST_KINDS, specBlocks, type CodeRef, type Spec } from "../packages/schema/src/index.ts"
+
+// JSON 全体を検索すると、未掲載の設計や参照先の名前だけで根拠があるように見える。
+// 本文と、読者が開ける判断・影響・質問・レビューの記述だけを照合候補にする。
+export function evidenceText(spec: Spec) {
+  const text = [spec.feature.summary, ...docPages(spec).flatMap((p) => [p.title, p.doc]), ...spec.assumptions]
+  const placed = new Set<string>()
+  let review = false
+  for (const b of allBlocks(specBlocks(spec))) {
+    if (b.type === "embed") for (const id of b.ids) placed.add(id)
+    if (b.type === "list") {
+      if (b.what === "review") review = true
+      else for (const id of LIST_KINDS[b.what].ids(spec)) placed.add(id)
+    }
+  }
+  for (const d of spec.decisions) if (placed.has(d.id)) text.push(d.title, d.why, d.alt)
+  for (const i of spec.impacts) if (placed.has(i.id)) text.push(i.when, i.then, i.why, i.scope, i.cost, i.reversibleWhy)
+  for (const q of spec.questions)
+    if (placed.has(q.id)) {
+      text.push(q.text, q.reason, q.owner, q.due)
+      for (const m of visibleMetrics(q))
+        for (const o of q.options) {
+          const value = o.values?.[m.name]
+          if (value !== undefined) text.push(m.name + " " + value + (m.unit ?? ""))
+        }
+      for (const o of q.options) text.push(o.title, o.pros, o.cons)
+    }
+  const code = (refs: CodeRef[]) => refs.flatMap((r) => [r.path, r.diff])
+  for (const f of spec.review?.focus ?? []) if (placed.has(f.id)) text.push(f.title, f.why, f.ask, ...code(f.code))
+  if (review && spec.review) {
+    text.push(spec.review.omitted)
+    for (const r of spec.review.items) if (hasReviewRow(r)) text.push(r.note, ...code(r.code))
+  }
+  return text.filter(Boolean).join("\n")
+}
+
 // 対象は各 rubric の一部だけ。言い換えの意味まで推測せず、根拠の組を拾えなければ人に戻す。
 const rules = [
   {

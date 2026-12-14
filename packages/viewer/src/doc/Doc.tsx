@@ -10,6 +10,7 @@ import {
   parentIds,
   FIGURE_LABEL,
   LIST_KINDS,
+  visibleMetrics,
   parseDoc,
   parseInlineSpec,
   type Span,
@@ -834,9 +835,7 @@ function QuestionCard({ id }: { id: string }) {
   if (!useQuestionVisible(q)) return null
   // 推す案の番号が案の数を超える(check が知らせる)ときは、推す案はないものとして理由だけを出す
   const rec = q.recommend && q.recommend <= q.options.length ? q.recommend : undefined
-  // どの案にも値のない項目は列ごと出さない(「—」だけの列は比べる材料にならない。check が知らせる)。
-  // 値のある項目が1つもなければ、表ではなく案の一覧で出す
-  const metrics = q.metrics.filter((m) => q.options.some((o) => o.values?.[m.name] !== undefined))
+  const metrics = visibleMetrics(q)
   const table = metrics.length > 0 && q.options.length > 0
   return (
     <DocumentItem id={id} tone="warn" title={<Prose text={q.text} />}>

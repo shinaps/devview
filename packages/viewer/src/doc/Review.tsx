@@ -1,4 +1,4 @@
-import { ASPECT_LABEL, parseDoc, ReviewStatus, type Focus, type ReviewItem, type ReviewStatusKind } from "@shinaps/devview-schema"
+import { ASPECT_LABEL, parseDoc, ReviewStatus, type Focus, hasReviewRow, type ReviewStatusKind } from "@shinaps/devview-schema"
 import { cn } from "@/lib/utils"
 import { DocumentItem, CodeLocations, List, RefContent, ReviewMark, Row } from "../components/parts"
 import { useMemo } from "react"
@@ -10,16 +10,11 @@ import { Prose } from "../components/Markdown"
 
 const PROBLEMS: ReviewStatusKind[] = ["diff", "missing"]
 
-// 名前だけの「設計どおり」は冒頭の件数に含め、一覧とジャンプ先は判断材料のある行に限る。
-function hasRow(item: ReviewItem) {
-  return item.status !== "ok" || item.note.trim().length > 0
-}
-
 export function ReviewList() {
   const { model } = useSpecData()
   const r = model.spec.review
   if (!r) return null
-  const rows = [...PROBLEMS, "ok"].flatMap((status) => r.items.filter((x) => x.status === status && hasRow(x)))
+  const rows = [...PROBLEMS, "ok"].flatMap((status) => r.items.filter((x) => x.status === status && hasReviewRow(x)))
   return (
     <div data-review-list className="grid gap-3">
       {/* 頭には照合したコード(source)だけを出す。状態ごとの件数は文書の頭の要約(ReviewSummary)の1か所で言う
@@ -87,7 +82,7 @@ export function ReviewSummary() {
           </>
         )
         const cls = "inline-flex items-center gap-1.5"
-        return hasList && items.some((x) => x.status === st && hasRow(x)) ? (
+        return hasList && items.some((x) => x.status === st && hasReviewRow(x)) ? (
           <button key={st} type="button" data-count={st} className={cn(cls, "-mx-1 cursor-pointer rounded-md px-1 hover:bg-hover")} onClick={() => showItem(st)}>
             {body}
           </button>

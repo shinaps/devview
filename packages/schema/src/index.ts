@@ -1014,6 +1014,17 @@ export type Decision = z.infer<typeof Decision>
 export type Impact = z.infer<typeof Impact>
 export type Question = z.infer<typeof Question>
 export type ReviewItem = z.infer<typeof ReviewItem>
+// 名前だけの「設計どおり」は冒頭の件数に含め、一覧とジャンプ先は判断材料のある行に限る。
+export function hasReviewRow(item: ReviewItem) {
+  return item.status !== "ok" || item.note.trim().length > 0
+}
+
+export function visibleMetrics(q: Question) {
+  // どの案にも値のない項目は列ごと出さない(「—」だけの列は比べる材料にならない。check が知らせる)。
+  // 値のある項目が1つもなければ、表ではなく案の一覧で出す
+  return q.metrics.filter((m) => q.options.some((o) => o.values?.[m.name] !== undefined))
+}
+
 export type ReviewStatusKind = z.infer<typeof ReviewStatus>
 export type Focus = z.infer<typeof Focus>
 export type CodeRef = z.infer<typeof CodeRef>

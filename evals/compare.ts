@@ -1,4 +1,4 @@
-import { checkFacts } from "./facts.ts"
+import { checkFacts, evidenceText } from "./facts.ts"
 import { load } from "../packages/cli/src/documents.ts"
 import { readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
@@ -22,7 +22,7 @@ function score(folder: string) {
           const file = join(folder, name, ".devview", d.doc)
           if (!readFileSync(file, "utf8").trim()) throw Error(file + " が空です")
           const { spec } = load(file)
-          return [spec?.doc, ...(spec?.pages ?? []).map((p) => p.doc)].join("\n")
+          return spec ? evidenceText(spec) : ""
         })
         .join("\n")
       documents.set(name, text)
