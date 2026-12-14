@@ -186,20 +186,30 @@ async function image(html: string, spec: Spec, doc: string, pages: string[], o: 
     ctx = await browser.newContext({ viewport: VIEWPORT, colorScheme: o.dark ? "dark" : "light", reducedMotion: "reduce" })
     const page = await ctx.newPage()
     const settle = () => page.waitForFunction(`!document.querySelector("[data-capture-busy], .react-flow.invisible")`, undefined, { timeout: 30000 })
-    /** そのページを開き、図の配置とフォントの読み込みが済むまで待つ。ページは URL の ?page= で開く(ビューアが開いたときに読む) */
+    /**
+     * そのページを開き、図の配置とフォントの読み込みが済むまで待つ。ページは URL の ?page= で開く(ビューアが開いたときに読む)。
+     * whole が false(図を1つずつ撮る)なら、ページ全体の配置は待たない: 撮る図の配置は撮るときに待つ(capturePart)ので、
+     * ほかの部品(コードの色付けなど)の配置を待つと、その分だけ図の書き出しが遅れる
+     */
     let opened: string | undefined
-    const open = async (id: string) => {
+    const open = async (id: string, whole = true) => {
       const url = new URL(pathToFileURL(html).href)
       if (id) url.searchParams.set("page", id)
       // 待ちの時間切れ(TimeoutError)は、呼び出し元(index.ts の images)が文にする
       await page.goto(url.href)
       await page.locator("main article").first().waitFor({ timeout: 15000 })
-      // 図の配置(構成図・ER図などは配置を非同期に計算する)とフォントの読み込みが済むまで待つ
+      // フォントの読み込みと、whole のときは図の配置(構成図・ER図などは配置を非同期に計算する)が済むまで待つ
       // ページの中で動かす式は文字列で渡す(CLI の型には DOM がないため)
-      await page.waitForFunction(`!!window.__devviewCapture && !document.querySelector("[data-capture-busy], .react-flow.invisible")`, undefined, { timeout: 30000 })
+      await page.waitForFunction(
+        whole ? `!!window.__devviewCapture && !document.querySelector("[data-capture-busy], .react-flow.invisible")` : "!!window.__devviewCapture",
+        undefined,
+        {
+          timeout: 30000,
+        },
+      )
       // フォント適用による ResizeObserver の再配置を描画後にもう一度確認する。
       await page.evaluate(`document.fonts.ready.then(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))))`)
-      await settle()
+      if (whole) await settle()
       // ない名前のページはビューアが黙って最初のページを描くので、開けたかを確かめる(呼び手はページの名前を確かめてから渡す)
       const shown = await page.locator("main article").first().getAttribute("data-page")
       if ((shown ?? "") !== id) throw new Error(`ページ ${id} を開けません`)
@@ -260,7 +270,7 @@ async function image(html: string, spec: Spec, doc: string, pages: string[], o: 
     for (const { p, i, page: pg, at, shown: shownName } of picks) {
       // ページを開き直すと、どの select も最初の項目に戻る
       if (pg !== opened) {
-        await open(pg)
+        await open(pg, false)
         shown = undefined
       }
       if (at?.join() !== shown?.join()) {

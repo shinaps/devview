@@ -9026,6 +9026,8 @@ const checkFigureStops = async (page) => {
     .first()
     .waitFor({ timeout: 10000 })
     .catch(() => {})
+  // 配置中の図(見えない間)は縮図と大きく見るボタンが一時的に並ぶので、すべての図の配置が済んでから数える
+  await page.waitForFunction(() => !document.querySelector("main [data-capture-busy], main .react-flow.invisible"), undefined, { timeout: 10000 }).catch(() => {})
   // 図1枚(縮図、縮図でなければ部品)の中の止まりの名前が重ならない。縮図そのものが開くボタンなら、同じ部品の大きく見るボタンは止まりにならない
   const dup = await page.evaluate(() =>
     [...document.querySelectorAll("main [data-figure-part]")].flatMap((part) => {
