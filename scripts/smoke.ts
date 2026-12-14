@@ -3638,7 +3638,12 @@ const checkServe = async () => {
     ['main [data-block="trace"] [data-span]', "トレース"],
     ['main td [data-cell-mark="あり"]', "表の記号"],
   ])
-    if (!(await page.locator(sel).count())) failures.push(`[serve] 文書だけのスペックで${what}が描かれない`)
+    // 図(状態遷移図など)は配置(ELK の Worker)を待って描かれるので、本文の文字が出た後も少し待つ
+    await page
+      .locator(sel)
+      .first()
+      .waitFor({ timeout: 5000 })
+      .catch(() => failures.push(`[serve] 文書だけのスペックで${what}が描かれない`))
   // 画像: 文書の下のフォルダの画像を埋め込んで描き、画像だけを保存し直しても読み直す
   mkdirSync(join(live, "shots"))
   copyFileSync(join(root, "scripts/fixtures/screenshot@2x.png"), join(live, "shots/s@2x.png"))

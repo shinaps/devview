@@ -1,5 +1,6 @@
 import type { ChangeKind } from "@shinaps/devview-schema"
-import ELK, { type ElkExtendedEdge, type ElkNode } from "elkjs/lib/elk.bundled.js"
+import { type ElkExtendedEdge, type ElkNode } from "elkjs/lib/elk-api"
+import { elkLayout } from "./elk"
 import { aimOptions, type Aim as FitAim, readCost, wireCost } from "./fit"
 import type { Pt, Rect } from "./geom"
 import { rem } from "./measure"
@@ -10,7 +11,6 @@ import { sectionPoints } from "./path"
  * 位置と直交の線を求める。囲みは ELK の入れ子の箱にして中の箱と一緒に並べ、根のある囲み(集約)は中を別に並べる(sealedLayout)。
  * 線の札(関係の名前・多重度)も ELK に場所を取らせる(自分で置くと、密な所で札どうし・札と箱が重なる)
  */
-const elk = new ELK()
 type Aim = FitAim & { signal?: AbortSignal }
 
 /** ports: 箱の縁の決まった位置から線を出す(集約の囲みの縁の、ルートの前の位置)。線の fromPort・toPort で指す */
@@ -620,7 +620,7 @@ async function layoutOnce(
   }
   // クラス図は数百の並びを比較する。ページを離れたら後続の候補をキューに積まない。
   aim.signal?.throwIfAborted()
-  const out = await elk.layout(graph)
+  const out = await elkLayout(graph)
   const rects = new Map<string, Rect>()
   const groupRects = new Map<string, Rect>()
   const place = (ns: ElkNode[], ox: number, oy: number) => {
