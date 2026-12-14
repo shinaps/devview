@@ -12,7 +12,10 @@ function stamp(path: string) {
   }
 }
 
-/** 文書が空のままのとき、保存の途中ではなく空にしたとみなすまでの長さ(ms) */
+/**
+ * 文書が空のままのとき、保存の途中ではなく空にしたとみなすまでの長さ(ms)。切り詰めてから書くまでの間(150ms でも途中を読まないことを確かめた)より長くし、
+ * わざと空にした文書の反映だけは、反映の上限(300ms)を少し越えてよいとする
+ */
 const EMPTY_WAIT = 300
 
 export function watchDocuments(dir: string, pick: string | undefined, files: () => string[], reload: (file: string) => void, active = () => true) {
@@ -55,6 +58,7 @@ export function watchDocuments(dir: string, pick: string | undefined, files: () 
       for (const path of sources.keys())
         if (!names.has(path)) {
           sources.delete(path)
+          emptySince.delete(path)
           changed.add(documentFile(path))
         }
       for (const path of names) if (!sources.has(path)) sources.set(path, undefined)
@@ -64,6 +68,7 @@ export function watchDocuments(dir: string, pick: string | undefined, files: () 
       if (now === before) continue
       // 空の文書は、切り詰めてから書く保存の途中とみなし、書き終えるのを待つ(読むと誤りの表示が一瞬出る)。
       // 通知をまとめる待ちは反映を急ぐため短く、書くまでに間のある保存ではその途中を読む。EMPTY_WAIT の間も空なら空の文書として読む
+      // stamp の最後の欄は大きさ
       if (now?.endsWith(":0")) {
         const since = emptySince.get(path) ?? performance.now()
         emptySince.set(path, since)
