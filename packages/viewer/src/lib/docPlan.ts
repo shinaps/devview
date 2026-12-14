@@ -13,6 +13,7 @@ export const FIGURES = new Set([
   "er",
   "states",
   "trace",
+  "calendar",
   "gantt",
   "journey",
   "gitgraph",

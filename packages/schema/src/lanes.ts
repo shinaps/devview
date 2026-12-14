@@ -3,7 +3,7 @@ import { hasKey, takeBarColor, type BarColor } from "./basics.ts"
  * 時間とレーンの図(```gantt・```journey・```gitgraph)の読み方と確かめ。
  * どれも1行に1つ、`|` で区切る(```timeline・```chart と同じ流儀)。まとまりの行は Mermaid と同じ `section 名前`。
  * check とビューアが同じ読み方をするよう、組み立て(日付の解決・コミットの並び)もここで行う。
- * 長さは時系列グラフと同じ読み方(dur)。ガントの日付だけは YYYY-MM-DD に限る(dayValue の説明)
+ * 長さは時系列グラフと同じ読み方(dur)。ガントとカレンダーの日付は YYYY-MM-DD に限る(dayValue の説明)
  */
 
 /** 「section 名前」の行。ガント・ジャーニーで共通のまとまりの書き方 */
@@ -77,15 +77,16 @@ export function ganttDays(t: string): number | null {
   return Number(m[1]) * (/^(w|週)/i.test(m[2]) ? 7 : 1)
 }
 /**
- * ガントの日付を読む。YYYY-MM-DD だけ(ない日の 2026-02-30 も読まない)。
+ * ガントとカレンダーの日付を読む。YYYY-MM-DD だけ(ない日の 2026-02-30 も読まない)。
  * 年のない「12/05」を時系列グラフと同じく 2000 年に読むと、ほかの行の 2026 年と並べて軸が 26 年に伸び、
  * 今日の線も軸の外に出て黙って消える。計画は年をまたぐので、年を省いた書き方は受けずに check で直させる
  */
 export function dayValue(t: string): number {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(t.trim())
   if (!m) return NaN
-  const v = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))
-  return new Date(v).getUTCDate() === Number(m[3]) ? v : NaN
+  // 月日を繰り上げる補正（2月30日など）を受け入れない。Date.UTC の 0〜99 年に対する補正も避ける。
+  const v = Date.parse(m[0] + "T00:00:00Z")
+  return Number.isFinite(v) && new Date(v).toISOString().slice(0, 10) === m[0] ? v : NaN
 }
 /** 読めない日付を知らせる文に添える、正しい書き方 */
 const DAY_HINT = "日付は 2026-12-01 のように 年-月-日 を4桁・2桁・2桁で書きます"

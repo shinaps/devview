@@ -1,6 +1,6 @@
-import type { Loaded } from "@/lib/model"
+import type { Loaded, Model } from "@/lib/model"
 import { GitHubLink, NavLabel, pageLink } from "./ReaderFrame"
-import { FileText, Moon, Search, Sun } from "lucide-react"
+import { ChevronRight, FileText, Moon, Search, Sun } from "lucide-react"
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { cn, docScroller, theme as currentTheme } from "@/lib/utils"
 import { storage } from "../lib/storage"
@@ -15,34 +15,82 @@ import { PickMenu } from "./PickMenu"
 import { BrightnessControl } from "./ImageBrightness"
 import { SaveMenu } from "./SaveMenu"
 
+function pageTrail(model: Model) {
+  const trail = [model.page]
+  while (trail[0]) trail.unshift(model.pageParents.get(trail[0]) ?? "")
+  return trail
+}
+
 export function PageNav({ heads }: { heads: DocHeading[] }) {
+  const { model } = useSpecData()
+  if (model.pages.length === 1) return <Toc heads={heads} />
+  return <PageTree key={model.spec.feature.id} heads={heads} />
+}
+
+function PageTree({ heads }: { heads: DocHeading[] }) {
   const data = useSpecData()
   const { model } = data
   const { openPage } = useUI()
-  if (model.pages.length === 1) return <Toc heads={heads} />
+  const [expanded, setExpanded] = useState(() => new Set(pageTrail(model).slice(0, -1)))
+  // 本文・検索・履歴から子ページに着いたときも、パンくずと同じ経路を開く。
+  const [lastPage, setLastPage] = useState(model.page)
+  if (lastPage !== model.page) {
+    setLastPage(model.page)
+    setExpanded(new Set([...expanded, ...pageTrail(model).slice(0, -1)]))
+  }
+  function item(p: Model["pages"][number]) {
+    const branch = p.id ? model.pageChildren.get(p.id) : undefined
+    const open = expanded.has(p.id)
+    return (
+      <li key={p.id} className="relative">
+        {branch && (
+          <button
+            type="button"
+            aria-expanded={open}
+            aria-label={p.title + (open ? "を折りたたむ" : "を展開する")}
+            className="absolute top-0 left-0 flex size-8 items-center justify-center rounded-md text-muted-foreground hover:bg-hover hover:text-ink"
+            onClick={() =>
+              setExpanded((prev) => {
+                const next = new Set(prev)
+                if (next.has(p.id)) next.delete(p.id)
+                else next.add(p.id)
+                return next
+              })
+            }
+          >
+            <ChevronRight className={cn("size-4", open && "rotate-90")} />
+          </button>
+        )}
+        <a
+          href={pageUrl(p.id, undefined, data)}
+          data-page-link={p.id}
+          aria-current={p.id === model.page ? "page" : undefined}
+          onClick={(e) => {
+            if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.button) return
+            e.preventDefault()
+            if (e.detail > 0) e.currentTarget.blur()
+            openPage(p.id)
+          }}
+          className={cn(pageLink, branch && "pl-9")}
+        >
+          {!branch && <FileText className="size-4 shrink-0 text-faint" />}
+          <NavLabel text={p.title} />
+        </a>
+        {p.id === model.page && <Toc key={p.id} heads={heads} nested />}
+
+        {branch && (
+          <ol hidden={!open} className="ml-4 space-y-0.5 border-l border-line pl-1">
+            {branch.map(item)}
+          </ol>
+        )}
+      </li>
+    )
+  }
   return (
     <nav aria-label="ページ">
       <ol data-page-tree className="space-y-0.5">
-        {model.pages.map((p) => (
-          <li key={p.id}>
-            <a
-              href={pageUrl(p.id, undefined, data)}
-              data-page-link={p.id}
-              aria-current={p.id === model.page ? "page" : undefined}
-              onClick={(e) => {
-                if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.button) return
-                e.preventDefault()
-                if (e.detail > 0) e.currentTarget.blur()
-                openPage(p.id)
-              }}
-              className={pageLink}
-            >
-              <FileText className="size-4 shrink-0 text-faint" />
-              <NavLabel text={p.title} />
-            </a>
-            {p.id === model.page && <Toc key={p.id} heads={heads} nested />}
-          </li>
-        ))}
+        {item(model.pages[0])}
+        {model.pageChildren.get("")?.map(item)}
       </ol>
     </nav>
   )
@@ -106,9 +154,7 @@ function Breadcrumb() {
   const { model } = data
   const { openPage } = useUI()
   if (!model.page) return null
-  // 上のページは最初のページからたどった木なので、上へたどれば必ず最初のページ "" に着く
-  const trail = [model.page]
-  while (trail[0]) trail.unshift(model.pageParents.get(trail[0]) ?? "")
+  const trail = pageTrail(model)
   const title = (id: string) => (id ? (model.pages.find((p) => p.id === id)?.title ?? id) : model.spec.feature.title)
   return (
     <nav aria-label="パンくず" data-breadcrumb="" className="min-w-0 flex-1 py-2 text-sm leading-snug max-md:order-last max-md:basis-full max-md:pt-0">

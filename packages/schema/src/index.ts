@@ -8,6 +8,8 @@ export * from "./diagrams.ts"
 import { issueText, PLACEHOLDER, repairData } from "./schemaIssues.js"
 import { longCellMessage, longCells, proseFigureMessage, proseFigures } from "./proseFigures.ts"
 import { conclusionIssues } from "./conclusion.ts"
+import { parseCalendar } from "./calendar.js"
+export * from "./calendar.js"
 import { isLane, isLaneLang, laneAttachments, laneWarnings, parseLane, type LaneBlock } from "./lanes.js"
 export * from "./lanes.js"
 import { isFigureLang, parseFigure, type Figure, type FigureIssue } from "./figures.ts"
@@ -1234,8 +1236,9 @@ export type DocBlock = (
   | { type: "trace"; spans: Span[]; bad: number[]; line: number }
   | { type: "compare"; heads: string[]; sides: string[]; parts: DocBlock[][]; closedBy?: string; line: number }
   | { type: "replies"; items: ReplyItem[]; closedBy?: string; line: number }
-  | { type: "select"; title: string; items: SelectItem[]; lead: string; closedBy?: string; line: number }
+  | { type: "select"; presentation?: "deck" | "directory"; columns?: string[]; title: string; items: SelectItem[]; lead: string; closedBy?: string; line: number }
   | { type: "image-notes"; alt: string; path: string; notes: ImageNote[]; bad: number[]; line: number }
+  | ReturnType<typeof parseCalendar>
   | LaneBlock
   // 量の図(```pie・```sankey など。figures.ts)。書き間違いは読むときに issues に集める
   | { type: "figure"; figure: Figure; issues: FigureIssue[]; line: number }
@@ -1245,7 +1248,7 @@ export type DocBlock = (
 }
 export type StateEdge = { from: string; to: string; label: string }
 /** 選んで見るの項目1つ。name は選ぶボタンとメニューに出す名前、parts は中身(文書と同じ読み方)、line は「--- 名前」の行 */
-export type SelectItem = { name: string; parts: DocBlock[]; line: number }
+export type SelectItem = { name: string; values?: string[]; split?: number; parts: DocBlock[]; line: number }
 /**
  * 画像の注釈。x・y は指す所(画像の左上からの位置を、画像の幅・高さに対する % で)。w・h を書けば指す範囲(枠で囲む)。
  * 位置を画素でなく % にするのは、書き手は画像を見て目で位置を読み、Retina の2倍の画像では画素と描く大きさが食い違うため
@@ -1637,6 +1640,7 @@ const REPEAT_BLOCK: Partial<Record<DocBlock["type"], string>> = {
   chart: "グラフ",
   trace: "トレース",
   timeline: "タイムライン",
+  calendar: "カレンダー",
   gantt: "ガントチャート",
   journey: "ユーザージャーニー",
   gitgraph: "ブランチ図",
@@ -2084,7 +2088,13 @@ const SELECT_ITEM = /^-{3,}\s+(\S.*?)\s*$/
  * ```select の中身を、「--- 名前」の行で項目に分けて読む。中に置いた囲みの中の行は区切りにしない。
  * lead は最初の区切りより前の中身(書き間違い。check が知らせる)。base は囲みの開きの行が文書の何行目か
  */
-function parseSelect(body: string[], base: number): { items: SelectItem[]; lead: string } {
+function parseSelect(
+  body: string[],
+  base: number,
+  lang: string,
+  heading: string,
+): Pick<Extract<DocBlock, { type: "select" }>, "title" | "items" | "lead" | "presentation" | "columns"> {
+  const [title, ...columns] = lang === "directory" ? heading.split("|").map((x) => x.trim()) : [heading.trim()]
   const cuts: { at: number; name: string }[] = []
   let inner = ""
   body.forEach((l, k) => {
@@ -2097,8 +2107,17 @@ function parseSelect(body: string[], base: number): { items: SelectItem[]; lead:
       if (m) cuts.push({ at: k, name: m[1] })
     }
   })
-  const items = cuts.map((c, n) => ({ name: c.name, line: base + c.at + 1, parts: parseDoc(body.slice(c.at + 1, cuts[n + 1]?.at ?? body.length).join("\n"), base + c.at + 1) }))
-  return { items, lead: body.slice(0, cuts[0]?.at ?? body.length).join("\n") }
+  const items = cuts.map((c, n): SelectItem => {
+    const lines = body.slice(c.at + 1, cuts[n + 1]?.at ?? body.length)
+    const line = base + c.at + 1
+    const [name, ...values] = lang === "directory" ? c.name.split("|").map((x) => x.trim()) : [c.name]
+    const mid = lang === "deck" ? compareSplit(lines) : -1
+    const parts = parseDoc((mid < 0 ? lines : lines.slice(0, mid)).join("\n"), line)
+    if (mid >= 0) return { name, line, split: parts.length, parts: [...parts, ...parseDoc(lines.slice(mid + 1).join("\n"), line + mid + 1)] }
+    return { name, line, parts, ...(lang === "directory" ? { values } : {}) }
+  })
+  const presentation = lang === "directory" || lang === "deck" ? lang : undefined
+  return { title, items, lead: body.slice(0, cuts[0]?.at ?? body.length).join("\n"), ...(presentation ? { presentation } : {}), ...(lang === "directory" ? { columns } : {}) }
 }
 
 /** 場所の札らしい語(パス・ファイル名・「:行」)。指摘した人の名前と見分ける(書く順を決めずに済むように) */
@@ -2210,6 +2229,7 @@ export function parseDoc(md: string, base = 0): DocBlock[] {
                   ? { type: "list", what: words[0], line }
                   : { type: "embed", ids: words, line },
       )
+    else if (lang === "calendar") out.push(parseCalendar(body, words, line))
     else if (lang === "timeline")
       out.push({
         type: "timeline",
@@ -2250,9 +2270,9 @@ export function parseDoc(md: string, base = 0): DocBlock[] {
         parts: [parseDoc(sides[0], line), parseDoc(sides[1], line + at + 1)],
         ...(closedBy ? { closedBy } : {}),
       })
-    } else if (lang === "select") {
+    } else if (lang === "select" || lang === "deck" || lang === "directory") {
       const closedBy = innerFenceClash(body, fence)
-      out.push({ type: "select", line, title: rest.trim(), ...parseSelect(body, line), ...(closedBy ? { closedBy } : {}) })
+      out.push({ type: "select", line, ...parseSelect(body, line, lang, rest), ...(closedBy ? { closedBy } : {}) })
     } else if (lang === "replies") {
       const closedBy = innerFenceClash(body, fence)
       out.push({ type: "replies", line, items: parseReplies(body, line), ...(closedBy ? { closedBy } : {}) })
@@ -2669,10 +2689,10 @@ export function drillPages(spec: Spec): Map<string, string> {
 }
 
 /**
- * ページのつながり(リンクと、降りる印)。最初のページから順にたどった並び(たどれないページは後ろに)と、たどれないページ、
+ * ページのつながり(リンクと、降りる印)。目次で親の直後に子を並べた順(たどれないページは後ろに)と、たどれないページ、
  * 各ページの上のページ(そのページを最初に見つけたページ。最初のページから一番近い道筋になる。パンくずの道筋に使う。たどれないページは最初のページの下に置く)
  */
-export function pageOrder(spec: Spec): { order: string[]; unreachable: string[]; parent: Map<string, string> } {
+export function pageOrder(spec: Spec) {
   const pages = docPages(spec)
   const ids = new Set(pages.map((p) => p.id))
   const blocks = pagesBlocks(spec)
@@ -2696,7 +2716,23 @@ export function pageOrder(spec: Spec): { order: string[]; unreachable: string[];
       }
   const unreachable = pages.map((p) => p.id).filter((p) => !seen.includes(p))
   for (const p of unreachable) parent.set(p, "")
-  return { order: [...seen, ...unreachable], unreachable, parent }
+  // 親は最短の経路で決め、書き出し順はサイドバーを全て展開した並びに揃える。
+  const children = new Map<string, DocPage[]>()
+  const byId = new Map(pages.map((p) => [p.id, p]))
+  for (const [child, id] of parent) {
+    const group = children.get(id) ?? []
+    group.push(byId.get(child)!)
+    children.set(id, group)
+  }
+  const order: string[] = []
+  const stack = [""]
+  while (stack.length) {
+    const id = stack.pop()!
+    order.push(id)
+    const group = children.get(id)
+    if (group) for (let i = group.length - 1; i >= 0; i--) stack.push(group[i].id)
+  }
+  return { order, unreachable, parent, children }
 }
 
 /** なくしたブロック図(```block)を書いたときの案内 */
@@ -4139,14 +4175,14 @@ export function validate(raw: unknown): Validation {
             message: `トレースの区間 "${x.child.name}"(${spanRange(x.child)})が、親の "${x.parent.name}"(${spanRange(x.parent)})の範囲を超えています。始まり・長さか、字下げ(親子)を見直してください`,
           })
       }
-      if (inSelect.has(b) && b.type === "select")
-        need(false, at, "```select の中に ```select は置けません(選ぶボタンが入れ子になり、どれを選んだのか読めません)。中の項目を外の select の項目に並べてください")
+      if (inSelect.has(b) && b.type === "select") need(false, at, "```select の中に ```select は置けません。deck・directory・select は入れ子にせず分けてください")
       if (inSelect.has(b) && b.type === "assumptions")
         warnings.push({
           path: at,
           message: "```select の項目は選んだときだけ描かれるので、前提が読み手に見えないことがあります。```devview assumptions は選んで見るの外に置いてください",
         })
       if (b.type === "select") {
+        const kind = b.presentation ?? "select"
         if (b.closedBy)
           need(
             false,
@@ -4154,12 +4190,29 @@ export function validate(raw: unknown): Validation {
             `\`\`\`select の中の \`\`\`${b.closedBy} の囲みの閉じの行で、選んで見るが閉じています。中に囲みを置くときは、外側を \`\`\`\`select のように4つ以上の \` で囲み、閉じも同じ数にしてください`,
           )
         else {
-          need(!b.lead.trim(), at, "```select の中身は「--- 項目の名前」の行から始めてください(最初の区切りより前の中身は、どの項目にも入りません)")
-          need(b.items.length >= 2, at, "```select には「--- 項目の名前」の行で項目を2つ以上書いてください(1つなら選ぶものがないので、select で囲まずに置きます)")
+          if (b.columns)
+            need(
+              !!b.title && b.columns.length > 0 && new Set(b.columns).size === b.columns.length && b.columns.every(Boolean),
+              at,
+              "directory の題に続けて | で区切り、重複しない列名を指定してください",
+            )
+          need(!b.lead.trim(), at, kind + " の中身は「--- 項目の名前」の行から始めてください(最初の区切りより前の中身は、どの項目にも入りません)")
+          need(b.items.length >= 2, at, kind + " には「--- 項目の名前」の行で項目を2つ以上書いてください")
           const names = b.items.map((x) => x.name)
           for (const x of b.items) {
-            need(names.indexOf(x.name) === b.items.indexOf(x), `文書 ${x.line} 行目`, `項目の名前「${x.name}」が同じ select の中で重なっています。項目ごとに違う名前にしてください`)
-            need(x.parts.length > 0, `文書 ${x.line} 行目`, `項目「${x.name}」に中身がありません。見せる部品か文を書いてください`)
+            need(
+              names.indexOf(x.name) === b.items.indexOf(x),
+              `文書 ${x.line} 行目`,
+              `項目の名前「${x.name}」が同じ ${kind} の中で重なっています。項目ごとに違う名前にしてください`,
+            )
+            if (b.columns)
+              need(
+                !!x.name && x.values?.length === b.columns.length && x.values.every(Boolean),
+                `文書 ${x.line} 行目`,
+                "directory の項目名と各列の値を | で区切り、列数を合わせてください",
+              )
+            if (x.split !== undefined) need(x.split > 0 && x.split < x.parts.length, `文書 ${x.line} 行目`, "スライドの --- の左右に内容を置いてください")
+            need(x.parts.length > 0 || !!b.columns, `文書 ${x.line} 行目`, `項目「${x.name}」に中身がありません。見せる部品か文を書いてください`)
           }
         }
       }
@@ -4223,6 +4276,7 @@ export function validate(raw: unknown): Validation {
             warnings.push({ path: where, message: x.status === "直さない" ? "直さない理由を文で書いてください" : "どこで対応するか(イシュー・PR など)を文で書いてください" })
         }
       }
+      if (b.type === "calendar") errors.push(...b.issues)
       if (isLane(b)) for (const x of laneWarnings(b)) (x.error ? errors : warnings).push({ path: x.path, message: x.message })
       if (b.type === "figure")
         for (const x of b.issues) (x.error ? errors : warnings).push({ path: x.line === undefined ? at : `文書 ${b.line + x.line + 1} 行目`, message: x.message })

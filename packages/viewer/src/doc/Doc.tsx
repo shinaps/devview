@@ -1,3 +1,5 @@
+import { Deck, Directory } from "./Collection"
+import { AnswerSession, AnswerBox, Choice } from "./Answers"
 import { Live } from "./Live"
 import { Trace } from "./Trace"
 import { itemRefs, FIGURES, firstFigure, planDoc, planEmbed, noPlan, type DocPlan, type Plan, type StoryPlan } from "../lib/docPlan"
@@ -22,7 +24,7 @@ import {
 } from "@shinaps/devview-schema"
 import { ArrowLeft } from "lucide-react"
 import { flushSync } from "react-dom"
-import { createContext, Fragment, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { createContext, Fragment, useCallback, useContext, useId, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { Card, Checks, chipsClass, CodeBlock, ColumnLink, HScroll, DocumentItem, RefChip, STATES_COLUMN_ATTR } from "../components/parts"
 import { CodeFence } from "../components/CodeFence"
 import { assumptionsEnd, ASSUMPTIONS_HEAD, autoSections, docText, QUESTIONS_HEAD } from "../lib/doc"
@@ -48,6 +50,7 @@ import { StateDiagram } from "./States"
 import { ErDiagram } from "./Er"
 import { ChartBlock, chartLabel } from "./Charts"
 import { Timeline } from "./Timeline"
+import { Calendar, type CalendarData } from "./Calendar"
 import { Gantt } from "./Gantt"
 import { Journey } from "./Journey"
 import { GitGraph } from "./GitGraph"
@@ -87,14 +90,16 @@ export function DocExample({ source, thumbnail = false, selection }: { source: s
   const plan = useMemo(() => planDoc(model, blocks), [blocks, model])
   return (
     <OrientKeyCtx value="devview:orient:guide">
-      <article data-doc-id={model.spec.feature.id} className="min-w-0 text-base leading-[1.8] [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
-        <DocPlanCtx value={plan}>
-          {blocks.map((block, i) =>
-            blocks.length === 1 && block.type === "select" && selection ? <SelectBlock key={i} block={block} selection={selection} /> : <Block key={i} block={block} />,
-          )}
-        </DocPlanCtx>
-      </article>
-      {!thumbnail && <ViewHost body={(v) => <ViewBody view={v} />} />}
+      <AnswerSession example key={source}>
+        <article data-doc-id={model.spec.feature.id} className="min-w-0 text-base leading-[1.8] [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
+          <DocPlanCtx value={plan}>
+            {blocks.map((block, i) =>
+              blocks.length === 1 && block.type === "select" && selection ? <SelectBlock key={i} block={block} selection={selection} /> : <Block key={i} block={block} />,
+            )}
+          </DocPlanCtx>
+        </article>
+        {!thumbnail && <ViewHost body={(v) => <ViewBody view={v} />} />}
+      </AnswerSession>
     </OrientKeyCtx>
   )
 }
@@ -113,7 +118,9 @@ export function Doc({ heads }: { heads: DocHeading[] }) {
       <div className="@container/doc">
         <div data-doc-grid className="grid px-10 pt-9 pb-24 max-md:px-4 max-md:pt-5 max-md:pb-12 print:p-0">
           <Column>
-            <DocContent heads={heads} />
+            <AnswerSession key={JSON.stringify([f.id, model.spec.questions])}>
+              <DocContent heads={heads} />
+            </AnswerSession>
           </Column>
         </div>
         <ViewHost body={(v) => <ViewBody view={v} />} />
@@ -494,6 +501,8 @@ export function Block({ block: b, headIds }: { block: DocBlock; headIds?: string
           <Replies items={b.items} block={nested} />
         </Part>
       )
+    case "calendar":
+      return <CalendarBlock key={JSON.stringify(b)} data={b} />
     case "gantt":
       return (
         <Part name="gantt" label="ガントチャート" className="leading-normal">
@@ -520,6 +529,16 @@ export function Block({ block: b, headIds }: { block: DocBlock; headIds?: string
   }
 }
 
+// 画像の写し台と拡大画面でも本文で選んだ期間を使う。
+function CalendarBlock({ data }: { data: CalendarData }) {
+  const [view, setView] = useState({ mode: data.mode, focus: data.focus })
+  return (
+    <Part name="calendar" label="カレンダー" className="leading-normal">
+      <Calendar data={data} {...view} change={(mode, focus) => setView({ mode, focus })} />
+    </Part>
+  )
+}
+
 /**
  * 選んで見る(```select 題)。同じ部品の変わり種や案A・案Bを同じ場所に置き、上のボタンで選んだ項目だけを描く
  * (選ばれていない項目は描かないので、図の配置は選んだときに初めて計算する)。
@@ -535,6 +554,7 @@ function SelectBlock({ block: b, selection }: { block: Extract<DocBlock, { type:
     ),
   )
   const { planOf } = useContext(DocPlanCtx)
+  const [reset, refresh] = useState(0)
   const refs = useMemo(() => b.items.map((x) => itemRefs(model, x.parts, planOf)), [b, model, planOf])
   const staged = useContext(StagedCtx) !== null
   const root = useRef<HTMLDivElement>(null)
@@ -545,19 +565,43 @@ function SelectBlock({ block: b, selection }: { block: Extract<DocBlock, { type:
       const at = refs.findIndex((r) => r.has(id))
       if (at < 0) return false
       // 移る側がすぐ行き先を探せるよう、同期で描き直す
-      if (at !== k) flushSync(() => setK(at))
+      flushSync(() => {
+        setK(at)
+        refresh((n) => n + 1)
+      })
       return true
     })
-  }, [refs, k, staged])
+  }, [refs, staged])
   useEffect(() => {
     if (staged) return
     return onChoose(
       () => root.current,
-      (i) => flushSync(() => setK(i)),
+      (i) =>
+        flushSync(() => {
+          setK(i)
+          refresh((n) => n + 1)
+        }),
     )
   }, [staged])
   const item = b.items[k] ?? b.items[0]
   if (!item) return null
+  if (b.presentation) {
+    const View = b.presentation === "deck" ? Deck : Directory
+    return (
+      <div ref={root} data-block={b.presentation} data-select-item={item.name} data-select-count={b.items.length} data-select-index={b.items.indexOf(item)} className="mt-7 mb-6">
+        <View
+          key={reset}
+          data={b}
+          index={b.items.indexOf(item)}
+          pick={(i) => {
+            keepTop(root.current)
+            setK(i)
+          }}
+          render={(x) => <Block block={x} />}
+        />
+      </div>
+    )
+  }
   return (
     // data-select-count・data-select-index は、devview image が項目を順に選んで図を集めるのに使う(lib/capture)
     <div ref={root} data-block="select" data-select-item={item.name} data-select-count={b.items.length} data-select-index={k} className="mt-7 mb-6">
@@ -763,6 +807,7 @@ function DecisionCard({ id }: { id: string }) {
 
 function QuestionCard({ id }: { id: string }) {
   const { model } = useSpecData()
+  const group = useId()
   const q = model.questions.get(id)!
   // 推す案の番号が案の数を超える(check が知らせる)ときは、推す案はないものとして理由だけを出す
   const rec = q.recommend && q.recommend <= q.options.length ? q.recommend : undefined
@@ -775,16 +820,18 @@ function QuestionCard({ id }: { id: string }) {
       <div className="grid min-w-0 gap-4">
         {/* 推す案の1文は案を並べた後に置く(先に「案1 を推す」と読んでも、案1 が何かはまだ読んでいない) */}
         {table ? (
-          <OptionTable q={q} metrics={metrics} />
+          <OptionTable group={group} q={q} metrics={metrics} />
         ) : (
           q.options.length > 0 && (
             <ol className="grid gap-4">
               {q.options.map((o, i) => (
                 <li key={i} data-option={rec === i + 1 ? "recommend" : ""} className="grid content-start gap-y-1 text-sm">
-                  <span className="flex items-baseline gap-2 text-base">
-                    <OptionNo n={i + 1} />
-                    <OptionName>{o.title}</OptionName>
-                  </span>
+                  <Choice group={group} q={q} index={i}>
+                    <span className="flex items-baseline gap-2 text-base">
+                      <OptionNo n={i + 1} />
+                      <OptionName>{o.title}</OptionName>
+                    </span>
+                  </Choice>
                   <ProsCons pros={o.pros} cons={o.cons} />
                 </li>
               ))}
@@ -811,6 +858,7 @@ function QuestionCard({ id }: { id: string }) {
             )}
           </p>
         )}
+        <AnswerBox q={q} />
       </div>
     </DocumentItem>
   )
@@ -864,7 +912,7 @@ function ProsCons({ pros, cons }: { pros?: string; cons?: string }) {
  * 緑は文書全体で「新規」の意味なので使わない。良い向きは、既定と違う「多いほど良い」の列だけ見出しに書く
  * (全部の列に書くと、同じ言葉が並んで見出しの高さの半分を占める。月額・工数・遅延のように、比べる数の多くは少ないほど良い)
  */
-function OptionTable({ q, metrics }: { q: Question; metrics: Question["metrics"] }) {
+function OptionTable({ group, q, metrics }: { group: string; q: Question; metrics: Question["metrics"] }) {
   const cols = metrics.map((m) => {
     const nums = q.options.map((o) => o.values?.[m.name]).filter((v): v is number => v !== undefined)
     // 向きを書かなければ小さいほど良い(コンポーネントの量と同じ。月額・工数・遅延など、比べる数の多くがそうなので)
@@ -895,13 +943,15 @@ function OptionTable({ q, metrics }: { q: Question; metrics: Question["metrics"]
               {/* 案の列は 16rem を取り、残りを数の列で分ける(取らないと、入らない分を案の列が全部引き受けて、名前と長所・短所が文節ごとに折れる)。
                 入らなければ表ごと横に送る */}
               <TableCell className="min-w-[16rem] pl-0 text-sm [word-break:auto-phrase]">
-                <span className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-2">
-                  <OptionNo n={i + 1} />
-                  <span className="grid justify-items-start gap-0.5">
-                    <OptionName>{o.title}</OptionName>
-                    <ProsCons pros={o.pros} cons={o.cons} />
+                <Choice group={group} q={q} index={i}>
+                  <span className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-2">
+                    <OptionNo n={i + 1} />
+                    <span className="grid justify-items-start gap-0.5">
+                      <OptionName>{o.title}</OptionName>
+                      <ProsCons pros={o.pros} cons={o.cons} />
+                    </span>
                   </span>
-                </span>
+                </Choice>
               </TableCell>
               {metrics.map((m, k) => {
                 const v = o.values?.[m.name]

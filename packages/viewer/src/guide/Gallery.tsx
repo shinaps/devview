@@ -29,7 +29,7 @@ const Thumbnail = memo(function Thumbnail({ item, mounted }: { item: GuideItem; 
     if (!mounted) return ""
     // 一覧では切り替え操作そのものを示す見本だけにメニューを残す。
     const [first, second] = parseDoc(item.body)
-    return first?.type === "select" && first.items.length > 1 && item.key !== "select"
+    return first?.type === "select" && !first.presentation && first.items.length > 1 && item.key !== "select"
       ? item.body
           .split("\n")
           .slice(first.items[0].line, first.items[1].line - 1)

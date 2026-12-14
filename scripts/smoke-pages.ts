@@ -316,6 +316,13 @@ async function checkBreadcrumb({ browser, base, dir, root, fail, until, cliAny }
   const shown = () => page.locator("main article").getAttribute("data-page")
   await page.goto(base + "breadcrumb.html?page=refund")
   await until(async () => (await shown()) === "refund")
+  const branch = page.locator("aside [data-page-tree] button[aria-expanded]")
+  const nested = page.locator('aside [data-page-tree] ol [data-page-link="refund"]')
+  if (!(await nested.isVisible())) fail("直アクセスした子ページの親が開かない")
+  await branch.click({ timeout: 1800 })
+  if (await nested.isVisible()) fail("折りたたんでも子ページが見える")
+  await branch.click({ timeout: 1800 })
+  if (!(await nested.isVisible()) || (await page.locator("main article").getAttribute("data-page")) !== "refund") fail("親の開閉で現在のページが変わった")
   const want =
     "注文から出荷までの流れを、決済と在庫の引き当てを含めて見直す > 決済の与信と売上の確定を、別々の時点で行う理由 > [出荷の前に取り消された注文の、与信の取り消しと返金の扱い]"
   const got = await crumbsOf(page)

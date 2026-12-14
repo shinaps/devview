@@ -86,7 +86,7 @@ function blockPart(b: DocBlock, ids: Map<string, string>): Part[] {
     case "compare":
     case "select": {
       const inner = (b.type === "compare" ? b.parts : b.items.map((x) => x.parts)).flat().flatMap((x) => blockPart(x, ids))
-      return [{ key: b.type, ...at, note: inner.length ? inner.map((p) => p.key).join("・") : undefined }]
+      return [{ key: b.type === "select" ? (b.presentation ?? b.type) : b.type, ...at, note: inner.length ? inner.map((p) => p.key).join("・") : undefined }]
     }
     default:
       return [{ key: b.type, ...at }]

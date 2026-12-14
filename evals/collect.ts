@@ -126,6 +126,9 @@ function partsOf(mdFile: string) {
       case "embed":
         new Set(b.ids.map((id) => ids.get(id) ?? (id.includes(".") ? "ER図・テーブル" : "不明な ID"))).forEach(add)
         break
+      case "calendar":
+        add("カレンダー")
+        break
       case "timeline":
         add("タイムライン")
         break
@@ -157,7 +160,7 @@ function partsOf(mdFile: string) {
         add("前後の比較")
         break
       case "select":
-        add("選んで見る")
+        add(b.presentation === "deck" ? "スライド" : b.presentation === "directory" ? "比較一覧" : "選んで見る")
         break
       case "image-notes":
         add("画像")
