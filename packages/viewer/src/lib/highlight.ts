@@ -1,90 +1,152 @@
-import type { ThemedToken } from "shiki/core"
-import { createCssVariablesTheme, createHighlighterCoreSync, type HighlighterCore, type LanguageRegistration } from "shiki/core"
-import { createJavaScriptRegexEngine } from "shiki/engine/javascript"
+import { useLayoutEffect, useMemo, useSyncExternalStore } from "react"
+import type { LanguageRegistration } from "shiki/core"
+import { plain, tokenizer, type Token } from "./highlightCore"
+
+export type { Token }
 
 /*
- * VS Code と同じ TextMate の文法で色付けする(shiki)。言語の決定と文法は CLI(publish/serve)が渡す:
- * その文書が参照するファイルの言語の文法だけがデータに入る(ビューアに文法を同梱すると HTML が重くなる)。
- * 書き出す HTML は1ファイルなので、WebAssembly を使わない JavaScript のエンジンにする。
- * 言語が決まらないファイルや文法のないデータ(開発中の同梱サンプルなど)は色なしで出す。
+ * コードの色付け。言語の決定と文法は CLI(publish/serve)が渡す: その文書が参照するファイルの言語の文法だけがデータに入る
+ * (ビューアに文法を同梱すると HTML が重くなる)。言語が決まらないファイルや文法のないデータ(開発中の同梱サンプルなど)は色なしで出す。
+ *
+ * 色付けは Worker で行い、本文の描画と図の配置を並べて進める(コードと文法の多い文書では、主スレッドで行うと読み込みのたびに
+ * 100ms ほど描画が止まる)。色が届くまでのコードは色なしで描き、配置中の印(data-capture-busy)を付ける: 表示の完了と画像は色の付いた状態を待つ。
+ * Worker を作れない・失敗した・応答しないときは、主スレッドで色付けする(結果は同じ)。
+ * Worker の作り方はアプリの入口(main.tsx)が渡す(Vite のビルドで1ファイルに入れる書き方なので、テストなどほかの読み手には持ち込まない)。
  */
+
+let makeWorker: (() => Worker) | undefined
+/** 色付けの Worker の作り方を渡す。渡さなければ主スレッドで色付けする */
+export function highlightInWorker(make: () => Worker) {
+  makeWorker = make
+}
 
 /** パス → 言語 id(CLI が決める) */
 const langs = new Map<string, string>()
-/** まだハイライタに読み込んでいない文法(名前で重複を除く。serve では保存のたびに同じ文法が届く) */
-const pending = new Map<string, LanguageRegistration>()
+/** 主スレッドの色付け器(Worker を使えないときだけ使う。作るまで文法の変換をしない) */
+const local = tokenizer()
 
-/** 読み込んだ文書の言語と文法を登録する。serve で文書を切り替えると、ハイライタを作った後にも届く */
+/** 読み込んだ文書の言語と文法を登録する。serve で文書を切り替えると、色付けを始めた後にも届く */
 export function registerGrammars(paths: Record<string, string> | undefined, grammars: LanguageRegistration[] | undefined) {
   for (const [p, l] of Object.entries(paths ?? {})) langs.set(p, l)
-  for (const g of grammars ?? []) pending.set(g.name, g)
+  if (!grammars?.length) return
+  local.add(grammars)
+  // 文法が届いたら Worker を起動して渡す(Worker のスクリプトの読み込みを、本文の描画と並べる)
+  send({ grammars })
 }
 
-/** 色は既存のトークンに割り当てる(テーマを持ち込まない。ライトとダークはトークン側で切り替わる) */
-const THEME = createCssVariablesTheme({
-  name: "devview",
-  variableDefaults: {
-    foreground: "var(--color-ink)",
-    background: "transparent",
-    "token-constant": "var(--color-mod)",
-    "token-string": "var(--color-new)",
-    "token-string-expression": "var(--color-new)",
-    "token-comment": "var(--color-faint)",
-    // キーワードは墨(色相のある主色を持たない)。色は文字列・定数・関数・引数で付ける
-    "token-keyword": "var(--color-ink)",
-    "token-parameter": "var(--color-code-param)",
-    "token-function": "var(--color-code-fn)",
-    "token-punctuation": "var(--color-muted-foreground)",
-    "token-link": "var(--color-ink)",
-  },
-})
-
-// 文法の読み込みは最初にコードを出すときまで遅らせる(コードを見ない文書では起動を重くしない)。
-// forgiving: JS の正規表現にそのまま変換できない書き方を含む文法でも、読み込みで失敗させない
-let hl: HighlighterCore | undefined
-function highlighter(): HighlighterCore {
-  hl ??= createHighlighterCoreSync({ themes: [THEME], langs: [], engine: createJavaScriptRegexEngine({ forgiving: true }) })
-  if (pending.size) {
-    const loaded = new Set(hl.getLoadedLanguages())
-    const fresh = [...pending.values()].filter((g) => !loaded.has(g.name))
-    pending.clear()
-    // 埋め込みの文法を先に並べてあるので、まとめて渡せば参照の順を気にしなくてよい
-    if (fresh.length) hl.loadLanguageSync(fresh)
-  }
-  return hl
-}
-
-export type Token = Pick<ThemedToken, "content" | "color" | "fontStyle">
-
-// 同じファイルを開き直すたびに色付けし直さない。serve では保存のたびに新しい中身のコードが届くので、数に上限を付け、
-// 長く使っていないものから捨てる(上限は1つの文書に出るコードの数より十分大きく取る)
+// 同じコードを二度色付けしない。serve では保存のたびに新しい中身のコードが届くので、数に上限を付け、長く使っていないものから捨てる。
+// 表示中の部品が使っている色は捨てない(捨てると、その部品が頼み直し、上限を超える数のコードを並べたときは頼み直しの返事が
+// 別の部品の色を捨てて、描き直しが止まらない)
 const cache = new Map<string, Token[][]>()
 const CACHE_MAX = 500
+/** 表示中の部品が使っている色(key → 使っている部品の数) */
+const using = new Map<string, number>()
+/** Worker に頼んで、まだ届いていないコード(key → 中身と言語) */
+const waiting = new Map<string, { text: string; lang: string }>()
 
-/** コードを行ごとのトークンにする。複数行のコメントや文字列も正しく色が付くよう、まとめて色付けする */
-export function highlightLines(text: string, path: string): Token[][] {
+/** 色が届いたことを、色を待つ部品に知らせる。部品は自分のコードの色だけを読むので、描き直すのは色の届いた部品だけ */
+const listeners = new Set<() => void>()
+const subscribe = (f: () => void) => (listeners.add(f), () => void listeners.delete(f))
+function changed() {
+  for (const f of listeners) f()
+}
+
+function store(key: string, lines: Token[][]) {
+  cache.set(key, lines)
+  if (cache.size <= CACHE_MAX) return
+  for (const k of cache.keys())
+    if (!using.has(k)) {
+      cache.delete(k)
+      return
+    }
+}
+
+/** undefined: まだ作っていない。null: 使えない(主スレッドで色付けする) */
+let worker: Worker | null | undefined
+/** 頼んでから返事がないまま、主スレッドに切り替えるまでの長さ(ms)。色付けは長い文書でも数百msで済む */
+const NO_REPLY = 3000
+let silence: ReturnType<typeof setTimeout> | undefined
+
+function send(message: { grammars?: LanguageRegistration[]; key?: string; text?: string; lang?: string }): boolean {
+  if (worker === undefined) {
+    try {
+      worker = makeWorker && typeof Worker !== "undefined" ? makeWorker() : null
+    } catch {
+      worker = null
+    }
+    if (worker) {
+      worker.onmessage = (e: MessageEvent<{ key: string; lines: Token[][] }>) => {
+        if (!waiting.delete(e.data.key)) return
+        store(e.data.key, e.data.lines)
+        watch()
+        changed()
+      }
+      worker.onerror = giveUp
+      // 主スレッドの色付け器と同じ文法を渡す(先に Worker を作る前に届いた分も)
+      if (!message.grammars) worker.postMessage({ grammars: local.grammars() })
+    }
+  }
+  if (!worker) return false
+  worker.postMessage(message)
+  if (message.key !== undefined && silence === undefined) watch()
+  return true
+}
+
+/** 待っているコードがあれば、返事を待つ時計を(返事のたびに)かけ直す */
+function watch() {
+  clearTimeout(silence)
+  silence = waiting.size ? setTimeout(giveUp, NO_REPLY) : undefined
+}
+
+/** Worker を使うのをやめ、待っているコードを主スレッドで色付けする */
+function giveUp() {
+  worker?.terminate()
+  worker = null
+  clearTimeout(silence)
+  silence = undefined
+  for (const [key, { text, lang }] of waiting) store(key, local.tokens(text, lang))
+  waiting.clear()
+  changed()
+}
+
+/**
+ * コードを行ごとのトークンにする。複数行のコメントや文字列も正しく色が付くよう、まとめて色付けする。
+ * busy は色がまだ届いていないこと(lines は色なしの行)。部品は busy の間 data-capture-busy を付ける
+ */
+export function useHighlight(text: string, path: string): { lines: Token[][]; busy: boolean } {
   const lang = langs.get(path)
-  const key = `${lang}\0${text}`
-  const hit = cache.get(key)
+  const key = lang && `${lang}\0${text}`
+  const hit = useSyncExternalStore(subscribe, () => (key ? cache.get(key) : undefined))
+  useLayoutEffect(() => {
+    if (!key) return
+    using.set(key, (using.get(key) ?? 0) + 1)
+    return () => {
+      const n = using.get(key)! - 1
+      if (n) using.set(key, n)
+      else using.delete(key)
+    }
+  }, [key])
+  // 色を待つ間は同じ配列を返す(行を組み直す処理を、色が届くまでやり直さない)
+  const bare = useMemo(() => plain(text), [text])
+  if (!lang || !key) return { lines: bare, busy: false }
   if (hit) {
     // 使った順に並べ直す(Map は入れた順に並ぶので、先頭がいちばん長く使っていないもの)
     cache.delete(key)
     cache.set(key, hit)
-    return hit
+    return { lines: hit, busy: false }
   }
-  let lines: Token[][]
-  try {
-    lines = lang ? highlighter().codeToTokensBase(text, { lang, theme: "devview" }) : plain(text)
-  } catch {
-    // 文法が読めない書き方でも、コードは色なしで出す
-    lines = plain(text)
+  // 描画の中で頼む(描き終えるのを待たずに色付けを始める)。同じコードを二度頼まない
+  if (!waiting.has(key)) {
+    waiting.set(key, { text, lang })
+    if (!send({ key, text, lang })) {
+      waiting.delete(key)
+      const lines = local.tokens(text, lang)
+      store(key, lines)
+      return { lines, busy: false }
+    }
   }
-  cache.set(key, lines)
-  if (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value!)
-  return lines
+  return { lines: bare, busy: true }
 }
-
-const plain = (text: string): Token[][] => text.split("\n").map((content) => [{ content }])
 
 /** 差分の見出し(@@ -古い行,数 +新しい行,数 @@)の開始行。見出しでなければ undefined */
 export function parseHunk(line: string): { old: number; new: number } | undefined {

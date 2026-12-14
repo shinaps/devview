@@ -78,7 +78,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { cn, reveal, scrollBehavior } from "@/lib/utils"
 import { FONT, rem, textWidth, wideCap } from "../lib/measure"
 import { StagedCtx } from "../lib/overlay"
-import { highlightLines, parseHunk, type Token } from "../lib/highlight"
+import { parseHunk, useHighlight, type Token } from "../lib/highlight"
 import { CHANGE_LABEL, codeKey, codeText, columnTable, KIND, REVIEW_LABEL, type Model } from "../lib/model"
 import { useSpecData, useUI } from "../lib/store"
 import { JUMP_EVENT } from "../lib/doc"
@@ -617,13 +617,9 @@ const lineText = (tokens: Token[] = []) => tokens.map((t) => t.content).join("")
  * 数が合わない分は反対側を空ける(GitHub の split view と同じ組み方)。
  * 「@@ -10,6 +10,14 @@」の見出しの行は出さない(行番号は左右の数字で読める)。行が続かない見出しの所にだけ、間が飛んでいる区切りを入れる
  */
-function splitDiff(diff: string, path: string): DiffRow[] {
+function splitDiff(diff: string, oldTok: Token[][], newTok: Token[][]): DiffRow[] {
   const raw = diff.replace(/\n$/, "").split("\n")
   const kind = (l: string) => (l.startsWith("@@") ? "@" : l[0] === "+" || l[0] === "-" ? l[0] : " ")
-  // 左右それぞれのコードとしてまとめて色付けする(diffSides。CLI も同じコードで要る文法を選ぶ)
-  const [oldSide, newSide] = diffSides(diff)
-  const oldTok = highlightLines(oldSide.join("\n"), path)
-  const newTok = highlightLines(newSide.join("\n"), path)
   let oi = 0
   let ni = 0
   let on: number | undefined
@@ -1086,7 +1082,12 @@ function useDiffWrap() {
  * - 行番号の列の幅は左右で揃える(中身の長さで幅が変わらない)
  */
 function SplitDiff({ code, bare, peek }: { code: CodeRef; bare?: boolean; peek?: boolean }) {
-  const rows = useMemo(() => splitDiff(code.diff!, code.path), [code.diff, code.path])
+  // 左右それぞれのコードとしてまとめて色付けする(diffSides。CLI も同じコードで要る文法を選ぶ)
+  const [oldSide, newSide] = useMemo(() => diffSides(code.diff!).map((side) => side.join("\n")), [code.diff])
+  const oldHl = useHighlight(oldSide, code.path)
+  const newHl = useHighlight(newSide, code.path)
+  const busy = oldHl.busy || newHl.busy
+  const rows = useMemo(() => splitDiff(code.diff!, oldHl.lines, newHl.lines), [code.diff, oldHl.lines, newHl.lines])
   const digits = Math.max(1, ...rows.flatMap((r) => ("gap" in r ? [] : [r.left?.n, r.right?.n].map((n) => String(n ?? "").length))))
   // 行番号の桁数 + 左右の余白(pl-3・pr-2)
   const numW = `calc(${digits}ch + 1.25rem)`
@@ -1119,6 +1120,8 @@ function SplitDiff({ code, bare, peek }: { code: CodeRef; bare?: boolean; peek?:
     <figure
       data-copy={peek ? undefined : codeKey(code)}
       {...{ [DIFF_AT]: peek ? undefined : codeText(code) }}
+      // 色が届くまでは配置中の印を付ける(表示の完了と画像は、色の付いた状態を待つ)
+      data-capture-busy={busy || undefined}
       className={cn("overflow-hidden bg-panel", peek ? "" : bare ? "border-t border-line" : "rounded-lg border border-line")}
     >
       <figcaption className={cn("flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line bg-soft py-1.5", bare ? "px-4.5" : "px-3")}>

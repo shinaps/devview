@@ -4,7 +4,7 @@ import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 import { copyText } from "../lib/clipboard"
-import { highlightLines, type Token } from "../lib/highlight"
+import { useHighlight, type Token } from "../lib/highlight"
 import { InCompare } from "../lib/overlay"
 
 /** 1行ずつ(行継続の \ を含めて1つのコマンド)コピーできる言語。console は行頭のプロンプト($ か %)の行だけをコマンドとみなす */
@@ -103,7 +103,7 @@ const MESSAGE: Record<Result, () => string> = {
  */
 export function CodeFence({ lang, text }: { lang: string; text: string }) {
   const l = lang.toLowerCase()
-  const lines = useMemo(() => highlightLines(text, fencePath(l)), [text, l])
+  const { lines, busy } = useHighlight(text, fencePath(l))
   const raw = useMemo(() => text.split("\n"), [text])
   const shell = SHELL.has(l)
   const cmds = useMemo(() => (shell ? shellCommands(raw, CONSOLE.has(l)) : []), [shell, raw, l])
@@ -144,7 +144,13 @@ export function CodeFence({ lang, text }: { lang: string; text: string }) {
   const wrap = useContext(InCompare)
 
   return (
-    <div data-code data-code-wrap={wrap || undefined} className={cn("group/code relative overflow-hidden rounded-lg bg-soft", !wrap && "border border-line")}>
+    // 色が届くまでは配置中の印を付ける(表示の完了と画像は、色の付いた状態を待つ)
+    <div
+      data-code
+      data-code-wrap={wrap || undefined}
+      data-capture-busy={busy || undefined}
+      className={cn("group/code relative overflow-hidden rounded-lg bg-soft", !wrap && "border border-line")}
+    >
       {/* 右端は空ける(部品を大きく見るボタンが、指を載せたときに右上の縁に出る)。比べる表の中ではコードの右上に重ね、指を載せたときだけ出す */}
       <div
         className={cn(
