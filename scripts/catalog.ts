@@ -248,11 +248,17 @@ const borrowed = boxes.views.filter((v: { id: string; ids: string[] }) => v.ids.
 const keep = new Set(borrowed.map((v: { id: string }) => v.id))
 spec.models = JSON.parse(JSON.stringify(spec.models), (k, v) => (k === "attach" && !keep.has(v) ? undefined : v))
 spec.views.push(...borrowed)
-// 設計どおりの照合に根拠(note)を書いた見本も、カタログでだけ足す
-Object.assign(
-  spec.review.items.find((r: { target: string }) => r.target === "US-1"),
-  { note: "写真を10枚続けて送り、10枚とも一覧に出ることを確かめた。" },
-)
+// 各見本から開けるのはカタログ本文に配置した要素だけ。元のレビュー文書の参照は変更しない。
+delete spec.impacts
+delete spec.decisions
+delete spec.assumptions
+delete spec.review.focus
+const storyIds = new Set(spec.stories.map((x: { id: string }) => x.id))
+delete spec.stories
+for (const flow of spec.flows) for (const step of flow.steps) delete step.story
+for (const q of spec.questions) if (storyIds.has(q.target)) delete q.target
+spec.review.items = spec.review.items.filter((r: { target: string }) => !storyIds.has(r.target))
+spec.review.items.find((r: { target: string }) => r.target === "E-1").note = "10 MB を超える写真では URL を発行せず、413 を返すことを確認しました。"
 // 構成図の「降りる」(parent)の見本: THUMBS の中身(変換を待つ行列と変換のワーカー)を子にする。全体の図では THUMBS の箱に畳まれ、
 // 箱の降りる印から中身の図(```devview thumbs)へ移る。親そのものへの線は中身の図に描けないので、API からの投入は子の行列へ向ける
 spec.components.push(

@@ -54,7 +54,10 @@ export function checkPart(name: string, blocks: DocBlock[], questions: Question[
       if (!blocks.some((b) => b.type === "preview" && b.url === "https://shinaps.github.io/devview/")) return "公式サイトのURL違い"
       break
     case "parts-06": {
-      const body = doc.replace(/^# .+$/gm, "").trim()
+      const body = doc
+        .trimStart()
+        .replace(/^#{1,6} .+/, "")
+        .trim()
       if (body.split(/[。！？\n]/).filter((s) => s.trim()).length !== 1 || !/月曜?.*火曜?/.test(body)) return "発送日の変更を一文で伝えてください"
     }
   }

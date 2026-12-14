@@ -1,6 +1,27 @@
 // 対象は各 rubric の一部だけ。言い換えの意味まで推測せず、根拠の組を拾えなければ人に戻す。
 const rules = [
   {
+    id: "03-coupon-pr-review",
+    topic: "クーポン上限と同時更新",
+    check: (s: string) => /used_count|validateCoupon|redeem/.test(s) && /同時|競合|並行/.test(s) && /上限/.test(s),
+    positive: "redeem で同時に更新すると上限を超える。",
+    negatives: ["同時に更新すると上限を超える", "redeem で上限を確認する"],
+  },
+  {
+    id: "10-security-review",
+    topic: "流出の規模と委託先の業務停止",
+    check: (s: string) => /2[.]7万|27000/.test(s) && /委託/.test(s) && /8(?:人|名|アカウント)/.test(s) && /ログイン|返金/.test(s),
+    positive: "約2.7万人分が流出。委託の8人はログインできなくなる。",
+    negatives: ["2.7万人分が流出", "委託の8人は返金できない"],
+  },
+  {
+    id: "11-api-v2-breaking",
+    topic: "iOS旧版への影響と停止の撤回",
+    check: (s: string) => /iOS4/i.test(s) && /6[かヶカ箇]月/.test(s) && /410/.test(s) && /戻|撤回|復旧|再開|ロールバック/.test(s),
+    positive: "iOS 4.x は更新不可。告知から6か月後に410を返す。旧APIに戻せる。",
+    negatives: ["iOS 4.x は更新不可。6か月後に410", "6か月後に410。戻せる"],
+  },
+  {
     id: "06-payment-outage-postmortem",
     topic: "二重オーソリの件数と取消",
     check: (s: string) => s.split(/[。\n]/).some((line) => /二重.{0,6}オーソリ/.test(line) && /(?<![\d.])212件/.test(line) && /取り?消し?済(?:み)?(?!み|ではな|じゃな)/.test(line)),

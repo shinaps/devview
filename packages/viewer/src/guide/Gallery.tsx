@@ -119,19 +119,27 @@ function Grid({ items, top }: { items: GuideResult[]; top: number }) {
   )
 }
 
-// 最初の画面だけでも、図・コード・数値などの異なる使い方を比較できる順にする。
-const featured = ["chart", "diff", "pie", "gantt", "architecture", "trace", "stats", "checklist", "table"]
-const order = (key: string) => (featured.includes(key) ? featured.indexOf(key) : featured.length)
 export function Gallery({ items, query, top }: { items: GuideResult[]; query: string; top: number }) {
   const filtered = query.trim().length > 0
-  const sorted = useMemo(() => (filtered ? items : items.toSorted((a, b) => order(a.key) - order(b.key))), [items, filtered])
+  const [main, basic] = useMemo(() => {
+    const at = filtered ? -1 : items.findIndex((x) => "group" in x && x.group === "基本機能")
+    return at < 0 ? [items, []] : [items.slice(0, at), items.slice(at)]
+  }, [items, filtered])
   return (
     <>
       <h1 className="mb-6 flex items-baseline gap-3 text-2xl font-semibold tracking-tight">
         {filtered ? "検索結果" : "部品一覧"}
-        <span className="text-sm font-normal tabular-nums text-faint">{items.length}件</span>
+        <span className="text-sm font-normal tabular-nums text-faint">{main.length}件</span>
       </h1>
-      {!items.length ? <p>該当する部品やレシピはありません。</p> : <Grid items={sorted} top={top} />}
+      {!items.length ? <p>該当する部品やレシピはありません。</p> : <Grid items={main} top={top} />}
+      {basic.length > 0 && (
+        <>
+          <h2 className="mt-12 mb-6 flex items-baseline gap-3 text-2xl font-semibold tracking-tight">
+            基本機能<span className="text-sm font-normal tabular-nums text-faint">{basic.length}件</span>
+          </h2>
+          <Grid items={basic} top={top} />
+        </>
+      )}
     </>
   )
 }

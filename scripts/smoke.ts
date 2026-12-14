@@ -12,7 +12,8 @@ import { basename, join, resolve } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 import { crc32, gzipSync } from "node:zlib"
 import { queue, verificationJobs } from "./parallel.ts"
-import { load as loadDocument } from "../packages/cli/src/documents.ts"
+import { buildHtml } from "../packages/cli/src/delivery.ts"
+import { load as loadDocument, pageIndex } from "../packages/cli/src/documents.ts"
 import { exportImages, type ImageOpts, type Listed } from "../packages/cli/src/image.ts"
 import { launch } from "./chrome.ts"
 import { checkRender } from "./smoke-render.ts"
@@ -422,6 +423,18 @@ function once<T>(start: () => Promise<T>) {
 }
 const browserLaunch = launch()
 const browserReady = () => browserLaunch
+// 表示検査の入力を作るだけのときは、CLI と同じ関数を使って Bun の起動を省く。
+// 引数、終了コード、環境変数を確かめる検査では CLI を別プロセスで実行する。
+async function fixtureHtml(file: string, ...sources: string[]) {
+  const pages = pageIndex()
+  const built = await buildHtml(
+    sources.map((source) => loadDocument(source, pages)),
+    sources,
+    false,
+  )
+  if ("problems" in built) throw new Error(built.problems.join("\n"))
+  writeFileSync(join(dir, file), built.html)
+}
 const smokeHtml = once(() => schedule(() => cli("publish", ...examples, "-o", html)).then((out) => process.stdout.write(out)))
 const catalogHtml = once(() => schedule(() => run(process.execPath, ["scripts/catalog.ts", "--flat", "-o", join(dir, "catalog.html")], { cwd: root })))
 const prepareFiles = () => [
@@ -525,7 +538,7 @@ const prepareFiles = () => [
         "続きの段落。\n\n".repeat(16) +
         "```chart stacked\n月 | 計算(万円) | DB(万円) | NAT(万円) | S3(万円) | 開発環境(万円)\n2026-07 | 374 | 167 | 104 | 84 | 70\n2026-08 | 378 | 168 | 106 | 86 | 70\n```\n",
     )
-    await cli("publish", join(dir, "select.json"), join(root, "examples/devview.json"), "-o", join(dir, "select.html"))
+    await fixtureHtml("select.html", join(dir, "select.json"), join(root, "examples/devview.json"))
   }),
   // 書き出しの中身: 参照するファイルの中身は入れない(本物の .env も)。参照するファイルの言語の文法だけが入る。
   // .env は利用者のグローバルの git ignore で無視されがちなので、リポジトリに置かずここで作る
@@ -611,7 +624,7 @@ const prepareFiles = () => [
     writeFileSync(join(repo, "infra.json"), JSON.stringify(spec))
     const out = await cli("check", join(repo, "infra.json"))
     if (!out.includes("missing.svg")) failures.push("[icon] ない画像のアイコンを check が知らせない")
-    await cli("publish", join(repo, "infra.json"), "-o", join(dir, "icon.html"))
+    await fixtureHtml("icon.html", join(repo, "infra.json"))
     const n = (readFileSync(join(dir, "icon.html"), "utf8").match(/data:image\/svg\+xml;base64,/g) ?? []).length
     if (n !== 1) failures.push(`[icon] 使ったアイコンの画像が1つだけ入っていない(${n} 個)`)
     // 公式アイコン: キャッシュにあり、文書で使った service(部品とゾーン)のものだけが入る。使っていないもの(aws/lambda)は入らない
@@ -989,11 +1002,11 @@ const prepareFiles = () => [
     for (const c of hub.components) c.hub = false
     writeFileSync(join(dir, "hub-lines.json"), JSON.stringify(hub))
     writeFileSync(join(dir, "hub-lines.md"), readFileSync(join(root, "scripts/fixtures/hub.md"), "utf8"))
-    await cli("publish", join(dir, "hub-lines.json"), "-o", join(dir, "hub.html"))
+    await fixtureHtml("hub.html", join(dir, "hub-lines.json"))
   }),
   // 分岐の枝の続き・終わり・新規の手順のピル・説明のホバーを確かめる文書(請求書の IDOR)も、単独で書き出す
-  schedule(() => cli("publish", join(root, "scripts/fixtures/data-extreme.json"), "-o", join(dir, "data-extreme.html"))),
-  schedule(() => cli("publish", join(root, "scripts/fixtures/runbook.json"), "-o", join(dir, "runbook.html"))),
+  schedule(() => fixtureHtml("data-extreme.html", join(root, "scripts/fixtures/data-extreme.json"))),
+  schedule(() => fixtureHtml("runbook.html", join(root, "scripts/fixtures/runbook.json"))),
   schedule(async () =>
     writeFileSync(
       join(dir, "runbook-frame.html"),
@@ -8116,7 +8129,7 @@ const checkCapture = async () => {
   const spec = { feature: { id: "capture", title: "画像" }, components, connections, zones }
   writeFileSync(join(dir, "capture.json"), JSON.stringify(spec))
   writeFileSync(join(dir, "capture.md"), "## 構成\n\n```devview api files\n```\n\n## 時間\n\n```chart\n時刻 | 件数\n09:00 | 1\n09:10 | 3\n```\n")
-  await cli("publish", join(dir, "capture.json"), "-o", join(dir, "capture.html"))
+  await fixtureHtml("capture.html", join(dir, "capture.json"))
   await page.goto(base + "capture.html")
   await page.locator("main article").first().waitFor({ timeout: 10000 })
   await page.locator("main article [data-capture-busy], main article .react-flow.invisible").first().waitFor({ state: "detached", timeout: 10000 })
@@ -8290,8 +8303,8 @@ const checkPageImage = async () => {
   ).join("\n")
   writeFileSync(join(doc, "longpage.md"), md)
   writeFileSync(join(doc, "longpage.json"), JSON.stringify({ feature: { id: "longpage", title: "長い文書" } }))
-  await cli("publish", join(doc, "longpage.md"), "-o", join(dir, "longpage.html"))
-  await cli("publish", selectSource, "-o", join(dir, "pagecase.html"))
+  await fixtureHtml("longpage.html", join(doc, "longpage.md"))
+  await fixtureHtml("pagecase.html", selectSource)
   const open = async (width, file) => {
     const ctx = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce", acceptDownloads: true })
     const page = await ctx.newPage()
@@ -8619,11 +8632,11 @@ const checkNested = async () => {
       // 上の段の前提は、前にある対応の中の前提より後に置く(上の段の前提が、入れ子の中の前提に負けて消えないか)
       `## 後の節\n\n\`\`\`devview assumptions\n\`\`\`\n\n\`\`\`devview D-1\n\`\`\`\n\n${paras}\n`,
   )
-  await cli("publish", join(src, "nested.md"), "-o", join(dir, "nested.html"))
+  await fixtureHtml("nested.html", join(src, "nested.md"))
   // 前後の比較の中にだけ前提を置いた文書(上の段に置き場所がないので、終わりの前提の節に1回だけ出る)
   writeFileSync(join(src, "compare-only.json"), JSON.stringify({ feature: { id: "compare-only", title: "比較の中の前提" }, assumptions: ["前提の文"] }))
   writeFileSync(join(src, "compare-only.md"), "# 比較の中の前提\n\n````compare 前 | 後\n前の文。\n```devview assumptions\n```\n---\n後の文。\n````\n")
-  await cli("publish", join(src, "compare-only.md"), "-o", join(dir, "compare-only.html"))
+  await fixtureHtml("compare-only.html", join(src, "compare-only.md"))
   const ctx = await browser.newContext({ viewport: { width: 1600, height: 900 }, reducedMotion: "reduce" })
   const page = await ctx.newPage()
   await page.goto(base + "nested.html")
@@ -9095,19 +9108,19 @@ const allJobs: SmokeJob[] = [
   ],
   ["画像", withClipboard(checkCapture), browserReady],
   ["クラス図", () => checkBoxDiagrams([800, "dark"]), smokeHtml],
-  ["目次と本文幅", () => checkWidth(1280), smokeHtml],
+  ["リンクのアイコン", () => checkLinkIcons({ browser, base, dir, failures, cliAny }), browserReady],
+  ["分岐の吹き出し", () => checkFlowRoom(["authz.html", 800, 900]), smokeHtml],
+  ["図外の吹き出し", () => checkFlowRoom(["flow-room.html", 760, 900]), smokeHtml],
+  ["saga", checkSaga, smokeHtml],
   ["文字", () => checkText("text.html", [1920, 1.5]), smokeHtml],
+  ["目次と本文幅", () => checkWidth(1280), smokeHtml],
   ["アイコン", () => checkArch(["icon.html", 1440])],
   ["クラウド", () => checkArch(["cloudicon.html", 800])],
-  ["saga", checkSaga, smokeHtml],
   ["手順と吹き出し", checkFlowLayout, smokeHtml],
-  ["図外の吹き出し", () => checkFlowRoom(["flow-room.html", 760, 900]), smokeHtml],
-  ["分岐の吹き出し", () => checkFlowRoom(["authz.html", 800, 900]), smokeHtml],
   ["views", checkViews, smokeHtml],
   ["入れ子", checkNested, browserReady],
   ["その場の手順図", () => checkInlineFlow({ browser, base, dir, root, failures, until, cliAny }), browserReady],
   ["試算と数式", () => checkCalc({ browser, dir, failures, until, cliAny }), browserReady],
-  ["リンクのアイコン", () => checkLinkIcons({ browser, base, dir, failures, cliAny }), browserReady],
   ["極端なデータ", () => checkExtremeData({ browser, base, failures })],
   ["gateway", () => checkGateway(800), smokeHtml],
   ["グラフ", () => checkChart([1920, 2]), smokeHtml],

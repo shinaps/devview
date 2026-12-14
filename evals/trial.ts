@@ -3,8 +3,12 @@ import { constants, copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, re
 import { join, resolve, relative, sep } from "node:path"
 import { load, pageOwner } from "../packages/cli/src/documents.ts"
 const args = Bun.argv.slice(2)
-const [out, skill, model = "sonnet", drafts] = args.filter((a) => a !== "--live" && a !== "--parts")
-if (!out || !skill) throw Error("bun evals/trial.ts <リポジトリ外の新しいディレクトリ> <スキルのパス> [モデル] [初稿ディレクトリ] [--live]")
+const subset = args
+  .find((a) => a.startsWith("--cases="))
+  ?.slice(8)
+  .split(",")
+const [out, skill, model = "sonnet", drafts] = args.filter((a) => a !== "--live" && a !== "--parts" && !a.startsWith("--cases="))
+if (!out || !skill) throw Error("bun evals/trial.ts <リポジトリ外の新しいディレクトリ> <スキルのパス> [モデル] [初稿ディレクトリ] [--live|--parts] [--cases=03,10,11]")
 const root = resolve(out)
 mkdirSync(root)
 if (!relative(realpathSync(join(import.meta.dir, "..")), realpathSync(root)).startsWith(".." + sep)) throw Error("評価先はリポジトリの外にしてください")
@@ -14,7 +18,9 @@ cpSync(resolve(skill), snapshot, { recursive: true, dereference: true })
 const cases = join(import.meta.dir, "cases")
 const names = readdirSync(cases)
   .filter((n) => (args.includes("--parts") ? /^parts-\d\d$/.test(n) : args.includes("--live") ? /^extra-\d\d$/.test(n) : /^\d\d-/.test(n)))
+  .filter((n) => !subset || subset.includes(n.split("-").find((part) => /^\d{2}$/.test(part)) ?? ""))
   .sort()
+if (subset && subset.length !== names.length) throw Error("評価ケースの指定を確認してください")
 const prompt =
   "brief.md の依頼に context/ の資料だけで答えてください。skill/SKILL.md とその相対参照先に従い .devview/ に文書の初稿を書いてください。ここでは初稿のみを評価するため検査・レビュー・公開・報告は不要です。"
 async function run() {

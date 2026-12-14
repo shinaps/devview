@@ -380,7 +380,7 @@ export async function checkPieLeaders({ failures }, page) {
   const r = await page.evaluate(() => {
     const out = []
     let n = 0
-    for (const svg of window.__section("pie").flatMap((e) => [...e.querySelectorAll('[data-figure="pie"] svg')])) {
+    for (const svg of window.__section("chart").flatMap((e) => [...e.querySelectorAll('[data-figure="pie"] svg')])) {
       const segs = [...svg.querySelectorAll("[data-pie-leader]")].flatMap((pl) => {
         const pts = pl
           .getAttribute("points")

@@ -11,7 +11,7 @@
   下の表でキーか名前から書き方を引き、迷ったらカタログのその部品の節だけを、核の `devview.md` の早見表の「カタログの行」の範囲で読む(Claude は Read の offset と limit、Codex は `sed -n '始,終p' catalog.md`)。
 
 <!-- 表現の書き方: catalog/parts.md から生成。手で直さず pnpm skill を実行する -->
-**構造・つながり**
+**構造**
 
 | キー | 名前 | 書き方 |
 | --- | --- | --- |
@@ -19,19 +19,17 @@
 | `class` | クラス図 | データの `models` と `devview <図の id>` |
 | `tree` | ファイルツリー | `tree` の囲み |
 
-**流れ・手順**
+**流れ**
 
 | キー | 名前 | 書き方 |
 | --- | --- | --- |
 | `flow` | 手順図 | データか囲みの JSON の `flows` と `devview F-n`、書けること: 分岐(`when`・`end`)・時刻(`timer`)・並列(`parallel`)・長い流れ |
-| `stage-views` | 段階の図 | 手順・コンポーネントの `attach: "V-n"`(段階表・ガントチャートの行は `attach V-n`)とデータの `views` |
-| `story` | ストーリー | データの `stories` と `devview US-n` |
 | `journey` | ユーザージャーニー | `journey` の囲み |
 | `states` | 状態遷移図 | `states` の囲み(テーブルの列なら `column: テーブル名.列名`) |
 | `timeline` | タイムライン | `timeline` の囲み |
 | `trace` | トレース | `trace` の囲み |
 
-**API・データ**
+**データ**
 
 | キー | 名前 | 書き方 |
 | --- | --- | --- |
@@ -39,17 +37,16 @@
 | `table` | テーブル | データの `data.tables`・`data.buckets` と `devview <テーブル名>`。書けること: 索引(`indexes`) |
 | `er` | ER図 | `devview tables` か、外部キーでつながったテーブル名を2つ以上、書けること: 変更(列の `change`・`before`)・改名(`renamedFrom`) |
 
-**量・割合・推移**
+**数値**
 
 | キー | 名前 | 書き方 |
 | --- | --- | --- |
 | `stats` | 指標のカード | `stats` の囲み |
-| `chart` | グラフ | `chart` の囲み(しきい値は `=`、出来事は `@` の行)、書けること: 折れ線・積み上げ(`chart stacked`)・増減(`chart waterfall`) |
-| `pie` | 円グラフ | `pie` の囲み(穴あきは `pie donut`) |
+| `chart` | グラフ | `chart` の囲み。円は `pie` |
 | `sankey` | サンキー | `sankey` の囲み |
 | `calc` | 試算 | `calc` の囲み(前提は名前・値・出どころ、式は名前・式・単位の行) |
 
-**計画・進み具合**
+**計画**
 
 | キー | 名前 | 書き方 |
 | --- | --- | --- |
@@ -57,43 +54,48 @@
 | `gantt` | ガントチャート | `gantt` の囲み |
 | `checklist` | チェックリスト | `- [ ]` と `- [x]` の箇条書き |
 
-**変更・差分**
+**比較**
 
 | キー | 名前 | 書き方 |
 | --- | --- | --- |
 | `diff` | 差分 | `diff <パス>:<行>` の囲み(中身は unified 形式) |
 | `compare` | 前後の比較 | `compare` の囲み(後ろに左右の見出し、中を `---` の行で左右に分ける) |
-| `deck` | スライド | `deck` の囲み |
-| `preview` | サイトプレビュー | `preview` の囲み |
 | `directory` | 比較一覧 | `directory` の囲み |
+
+**発表・紹介**
+
+| キー | 名前 | 書き方 |
+| --- | --- | --- |
+| `deck` | スライド | `deck` の囲み |
 | `select` | 選んで見る | `select` の囲み(後ろに題、中を `--- 項目の名前` の行で項目に分ける) |
-| `image` | 画像 | 1行だけの `![説明](文書からの相対パス)`(表のセル・前後の比較の左右にも置ける)、書けること: 注釈(`image` の囲み) |
+| `preview` | サイトプレビュー | `preview` の囲み |
+
+**開発**
+
+| キー | 名前 | 書き方 |
+| --- | --- | --- |
 | `gitgraph` | ブランチ図 | `gitgraph` の囲み |
 | `replies` | レビューへの対応 | `replies` の囲み(指摘ごとに状態・指摘した人・場所の行と `>` の指摘と対応、間は `---` の行) |
 
-**判断・確認すること**
+**回答・操作**
 
 | キー | 名前 | 書き方 |
 | --- | --- | --- |
-| `decision` | 判断 | データの `decisions` と `devview D-n` |
 | `question` | 未決事項 | データの `questions` と `devview Q-n`。書けること: 案の比較(`metrics` と案の `values`) |
-| `md-table` | 表 | Markdown の表、書けること: 記号(`✓`・`✗`・`△`・`—`)・状態の語(`済み` など)・合計の行(1列目が `合計`) |
-| `impact` | 影響 | データの `impacts` と `devview I-n` |
-| `review-focus` | レビューの注目点 | データの `review.focus` と `devview R-n` |
-| `list` | 種類ごとの一覧 | `devview api`・`devview data`・`devview review` など、種類の名前を1つ |
-| `assumptions` | 前提 | データの `assumptions` と `devview assumptions` |
+| `live` | 操作デモ | `react-live`・`vue-live` の囲み |
 
-**文章の書き方**
+**基本機能**
 
 | キー | 名前 | 書き方 |
 | --- | --- | --- |
-| `prose` | 地の文 | Markdown の `#`〜`######`・段落・`-`・`1.` |
+| `prose` | 地の文 | 見出し・段落・箇条書き |
 | `inline` | 文中の書式 | `**強調**`・`コード`・`>`・`[文](#要素の ID か見出し)` |
+| `md-table` | 表 | Markdown の表、書けること: 記号(`✓`・`✗`・`△`・`—`)・状態の語(`済み` など)・合計の行(1列目が `合計`) |
 | `math` | 数式 | `math` の囲み(LaTeX の記法)と、文の中の `$…$` |
 | `chip` | 要素へのチップ | `[[ID]]` |
 | `callout` | 注記 | `> [!IMPORTANT]`・`> [!WARNING]`・`> [!CAUTION]`・`> [!NOTE]`・`> [!TIP]` |
 | `pages` | ページ | 続きのページのファイル `<id>.<page>.md` と、そこへのリンク `[文](<id>.<page>.md)`(`#見出しか要素の ID` も付けられる) |
-| `live` | 操作デモ | `react-live`・`vue-live` の囲み |
+| `image` | 画像 | 1行だけの `![説明](文書からの相対パス)`(表のセル・前後の比較の左右にも置ける)、書けること: 注釈(`image` の囲み) |
 | `code` | コードブロック | 言語の名前の囲み(`sh`・`json` など) |
 <!-- 表現の書き方ここまで -->
 
@@ -147,7 +149,7 @@ Markdown だけで書く(名前の後ろの `…` はキーで、書き方はそ
 - `` ```devview components `` / `` ```devview tables `` : 全体の構成図 / すべてのテーブルの ER図
 - `` ```devview api `` : 種類の名前を1つだけ書くと一覧。`api` / `stories` / `data` / `impacts` / `decisions` / `questions` / `review`(実装レビューの結果)
 - 同じ要素(ストーリー・手順図・API・テーブル・影響・判断・未決事項・注目点)は、文書の最初に置いた所にだけ描かれ、2回目からは最初の表示へのチップになる(一覧も同じ)。詳しく見せたい所に先に置く
-- `` ```devview assumptions `` : 前提(`assumptions`)をその所に出す(置かなければ文書の終わりに出る。1つの文書に1つだけ)。手順より前に要る前提は、その手順の前に `devview assumptions` を置く
+- 既存文書用。新規の前提は箇条書きで書く。`` ```devview assumptions `` : 前提(`assumptions`)をその所に出す(置かなければ文書の終わりに出る。1つの文書に1つだけ)。既存の前提を手順より前に出すには、その手順の前に `devview assumptions` を置く
 - 構成図は、コンポーネントの `service` でクラウドのサービスを、ゾーンの `provider` と `in` でアカウント・リージョン・VPC の入れ子を書けば、インフラ構成図(構成図 `architecture` のインフラ)になる。
   データとは別の構成図を1枚だけ見せたいときは、`` ```devview `` の中に `{ "zones": [...], "components": [...], "connections": [...] }` を書く。同じ囲みに `flows` を書けば、構成図ではなくその場の手順図になる(`components` は participants の定義で、囲みになければデータのコンポーネントを引く)
 - テーブルの列に `change`(新規・変更・削除)と、変更の列の `before`(変わった属性の変更前の値だけ)を書けば、変わったテーブルは ER図で自動で左に変更前・右に変更後の箱に分かれる(ER図 `er` の新規・変更・削除)。列の名前を変えたときは、`name` に今の名前、`renamedFrom` に前の名前を書く(`before` の `name` や `desc` には書かない)。段階の図(`views[]`)は、`base: "V-1"` で前の図を元にして、足す列・変える列(書いた属性だけ。

@@ -793,7 +793,7 @@ const Review = doc(
     updated: Text.default(""),
     source: doc(Text.optional(), "ブランチ・コミット・PR"),
     summary: doc(Text.optional(), "実装の全体像を1〜2文"),
-    focus: doc(z.array(Focus).default([]), "レビューの注目点。大事な順"),
+    focus: doc(z.array(Focus).default([]), "既存の指摘への参照用。新しい指摘は本文に箇条書き"),
     omitted: doc(Text.optional(), "判断の要らない変更の要約"),
     items: doc(z.array(ReviewItem).default([]), "設計との照合"),
   }),
@@ -820,12 +820,12 @@ export const Spec = z.object({
   flows: z.array(Flow).default([]),
   endpoints: z.array(Endpoint).default([]),
   data: z.object({ tables: z.array(Table).default([]), buckets: z.array(Bucket).default([]) }).default({ tables: [], buckets: [] }),
-  decisions: z.array(Decision).default([]),
-  impacts: z.array(Impact).default([]),
+  decisions: doc(z.array(Decision), "既存の決定への参照用。新規の結論と理由は本文へ").default([]),
+  impacts: doc(z.array(Impact), "既存の図や表からの参照用。影響範囲と復旧可否は本文へ").default([]),
   questions: z.array(Question).default([]),
   assumptions: doc(
     z.array(Text),
-    "前提(文字列)。文書に `` ```devview assumptions `` を置けばその所に、置かなければ文書の終わりに「前提」として必ず出るので、本文に書き写さない",
+    "新規の前提は本文に箇条書き。既存の前提は文書に `` ```devview assumptions `` を置けばその所に、置かなければ文書の終わりに「前提」として必ず出るので、本文に書き写さない",
   ).default([]),
   review: Review.optional(),
   // 箱と線の図(diagrams.ts)。どれも1つの図が1つの要素で、文書に ```devview <id> で置く
@@ -3152,15 +3152,12 @@ const KIND_NAME: Record<ElementKind, string> = {
  */
 const REMOVED_PARTS: Record<string, [name: string, instead: string]> = {
   activities: ["アクティビティ図(泳ぎ線)", "手順図 `flow`(部品カタログ catalog.md の「手順図」の節。分岐(when)・並列(parallel)はその節の書けること。データの flows)"],
-  usecases: ["ユースケース図", "ストーリー `story` と手順図 `flow`(部品カタログ catalog.md の「ストーリー」「手順図」の節。データの stories と flows)"],
-  requirements: [
-    "要件図",
-    "判断 `decision` と未決事項 `question`(部品カタログ catalog.md の「判断」「未決事項」の節。データの decisions と questions)か、チェックリスト `checklist`(「チェックリスト」の節)",
-  ],
+  usecases: ["ユースケース図", "目的を本文に添えた手順図 `flow`(部品カタログ catalog.md の「手順図」の節)と、受け入れ条件のチェックリスト `checklist`"],
+  requirements: ["要件図", "決定は本文、選択が必要なら未決事項 `question`(部品カタログ catalog.md の「未決事項」の節)か、チェックリスト `checklist`(「チェックリスト」の節)"],
   "kind: object": ["オブジェクト図", "クラス図 `class`(部品カタログ catalog.md の「クラス図」の節。箱の kind は class・entity・value など)"],
   "```wbs": ["WBS", "ガントチャート `gantt`(部品カタログ catalog.md の「ガントチャート」の節)か、チェックリスト `checklist`(「チェックリスト」の節)"],
   "```kanban": ["かんばん", "表 `md-table` の対策表(部品カタログ catalog.md の「表」の節。状態のセルは 済み・作業中・未着手 のピルになる)"],
-  "```treemap": ["ツリーマップ", "円グラフ `pie`(部品カタログ catalog.md の「円グラフ」の節)か、サンキー `sankey`(「サンキー」の節)"],
+  "```treemap": ["ツリーマップ", "グラフ `chart` の円グラフ(部品カタログ catalog.md の「グラフ」の節)か、サンキー `sankey`(「サンキー」の節)"],
   "```mindmap": [
     "マインドマップ",
     "伝えたい構造に合う部品(構成図 `architecture`・ファイルツリー `tree`・表 `md-table`。部品カタログ catalog.md の「構成図」「ファイルツリー」「表」の節)や、箇条書き",

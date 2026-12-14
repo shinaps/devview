@@ -4,7 +4,7 @@ import { useEffect, useState } from "react"
 import { Button, buttonVariants } from "@/components/ui/button"
 import { DocExample } from "@/doc/Doc"
 import { copyText } from "@/lib/clipboard"
-import { partURL, review } from "./links"
+import { movedExample, partURL, review } from "./links"
 
 function CopyButton({ value }: { value: string }) {
   const [state, set] = useState<"idle" | "ok" | "error">("idle")
@@ -66,6 +66,7 @@ export function Start() {
 }
 
 export function Detail({ item, example }: { item: GuideItem; example?: string }) {
+  const stages = (item.key === "flow" || item.key === "gantt") && movedExample("stage-views")
   const pick = (name: string) => {
     // 見本を何度切り替えても「戻る」は直前の部品や検索結果へ戻す。前の図の #ID は引き継がない。
     try {
@@ -82,6 +83,11 @@ export function Detail({ item, example }: { item: GuideItem; example?: string })
         </a>
         <ChevronRight className="size-3.5" />
         {item.group}
+        {stages && (
+          <a data-guide href={partURL(stages.part, stages.example)} className="ml-auto hover:text-ink hover:underline">
+            {stages.example} →
+          </a>
+        )}
       </div>
       <h1 className="mb-6 text-xl font-semibold tracking-tight">{item.name}</h1>
       {/* 配置前の仮の高さで次の見本を一瞬表示すると、押せる場所が移動する。 */}

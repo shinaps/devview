@@ -11,7 +11,7 @@ import type { Loaded } from "@/lib/model"
 import { Detail, Start, RecipePage } from "./GuidePages"
 import { guideSearch } from "./search"
 import { Gallery } from "./Gallery"
-import { reader, partURL } from "./links"
+import { reader, partURL, movedExample } from "./links"
 
 // 見本の高さや移動先の名前が変わっても、同じ位置で続けてページを送れるようにする。
 function PartPager({ guide, index }: { guide: Guide; index: number }) {
@@ -40,7 +40,9 @@ function PartPager({ guide, index }: { guide: Guide; index: number }) {
 
 const current = () => {
   const params = new URLSearchParams(location.search)
-  return { part: params.get("part") ?? "", example: params.get("example") ?? undefined }
+  const part = params.get("part") ?? "",
+    example = params.get("example") ?? undefined
+  return movedExample(part, example) ?? { part, example }
 }
 
 function Sidebar({ guide, active }: { guide: Guide; active: string }) {
