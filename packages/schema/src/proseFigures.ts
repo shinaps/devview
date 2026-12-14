@@ -9,11 +9,12 @@
  *
  * index.ts は validate からこれを呼ぶので、ここからは index.ts の値を読まない(型だけ。読むと輪になる)
  */
+import { dayValue } from "./lanes.ts"
 import { maskInlineCode, stripInlineCode } from "./basics.ts"
 import type { DocBlock, Spec } from "./index.ts"
 
-type Kind = "flow" | "steps" | "numbers" | "structure"
-export type ProseFigure = { line: number; kind: Kind; list: boolean }
+type Kind = "stages" | "schedule" | "flow" | "steps" | "numbers" | "structure"
+export type ProseFigure = { line: number; kind: Kind; source: "表" | "段落" | "箇条書き" }
 
 /** 文書の段落・箇条書き・表・見出しのまとまり。items は箇条書きなら1項目ずつ、段落なら1文ずつ */
 type Unit = { type: "para" | "list" | "ordered" | "check" | "table" | "head"; start: number; end: number; items: string[] }
@@ -129,7 +130,33 @@ const MIN_SAME_UNIT = 3
 const QTY_PER_100 = 1
 const MIN_RELATION = 4
 
-function judge(u: Unit): Kind | undefined {
+// 日付だけでは障害記録や過去の経緯と区別できない。計画の見出しの下で
+// 3つ以上の別々の日に作業を並べた場合に限る。現在日によって検査結果を変えない。
+function schedule(u: Unit, heading: string) {
+  if (/実績|履歴|経緯|振り返り/.test(heading)) return false
+  const stageTable = u.type === "table" && /段階|工程/.test(u.items[0])
+  if (!stageTable && !/計画|予定|日程|スケジュール/.test(heading)) return false
+  const dates = new Set<string>()
+  for (const item of u.items) {
+    // 年を推測してガントに移させない。月日だけの工程表と進捗の分数はそのままでよい。
+    const day = stripInlineCode(item).match(/\b\d{4}-\d{2}-\d{2}\b/)?.[0]
+    if (day && Number.isFinite(dayValue(day))) dates.add(day)
+  }
+  return dates.size >= 3
+}
+
+// 列の追加と削除を別の段階で行うときだけ、中間状態が判断材料になる。
+function changesColumns(u: Unit) {
+  if (!/段階|フェーズ/.test(u.items[0])) return false
+  const rows = u.items.slice(2).map((row) => stripInlineCode(row, "x"))
+  const add = rows.findIndex((row) => /列.{0,10}追加/.test(row))
+  return add >= 0 && rows.slice(add + 1).some((row) => /列.{0,10}(削除|廃止|差し替え)/.test(row))
+}
+
+function judge(spec: Spec, u: Unit, heading: string): Kind | undefined {
+  if (u.type === "table" && !spec.views.length && changesColumns(u)) return "stages"
+  if (schedule(u, heading)) return "schedule"
+  if (u.type === "table") return
   const plain = stripInlineCode(u.items.join("\n"), "x")
   if (u.items.some((s) => chainLength(s) >= MIN_CHAIN) || (plain.match(ORDER)?.length ?? 0) >= MIN_ORDER || (u.type === "ordered" && u.items.filter(acts).length >= MIN_STEPS))
     // コンポーネントどうしのやりとり(名前とつながりの動詞のある段が2つ以上)は手順図、そうでない手順(人が順にする作業・移行の段階)はチェックリスト。
@@ -157,6 +184,7 @@ function partKinds(spec: Spec, b: DocBlock | Unit | undefined): Set<Kind> {
     return out
   }
   if (d.type === "states" || d.type === "timeline" || d.type === "gantt" || d.type === "journey" || d.type === "gitgraph") add("flow", "steps")
+  if (d.type === "gantt" || d.type === "calendar") add("schedule")
   if (d.type === "trace") add("flow", "numbers")
   if (d.type === "chart" || d.type === "stats" || d.type === "figure") add("numbers")
   if (d.type === "arch" || d.type === "er" || d.type === "tree") add("structure", "numbers")
@@ -176,17 +204,18 @@ function partKinds(spec: Spec, b: DocBlock | Unit | undefined): Set<Kind> {
 /** 段落が部品から離れているとみなす間(この間の短い前置き「〜を見る」の1文は挟んでよい) */
 const isLead = (u: Unit) => u.type === "para" && u.items.length === 1 && u.items[0].length <= 80
 
-function scan(spec: Spec, list: DocBlock[], out: ProseFigure[]) {
+function scan(spec: Spec, list: DocBlock[], out: ProseFigure[], heading: string) {
   list.forEach((b, i) => {
-    if (b.type === "compare") return b.parts.forEach((p) => scan(spec, p, out))
-    if (b.type === "select") return b.items.forEach((x) => scan(spec, x.parts, out))
+    if (b.type === "compare") return b.parts.forEach((p) => scan(spec, p, out, heading))
+    if (b.type === "select") return b.items.forEach((x) => scan(spec, x.parts, out, heading))
     // レビューへの対応は、指摘の引用(quote)を書き手が直せないので、対応の文(parts)だけを見る
-    if (b.type === "replies") return b.items.forEach((x) => scan(spec, x.parts, out))
+    if (b.type === "replies") return b.items.forEach((x) => scan(spec, x.parts, out, heading))
     if (b.type !== "md") return
     const us = units(b.text, b.line)
     us.forEach((u, k) => {
-      if (u.type !== "para" && u.type !== "list" && u.type !== "ordered") return
-      const kind = judge(u)
+      if (u.type === "head") heading = u.items[0]
+      if (u.type === "head" || u.type === "check") return
+      const kind = judge(spec, u, heading)
       if (!kind) return
       // 前後の隣(前置きの1文を挟んでもよい)。md の端なら、隣のブロック
       const side = (dir: -1 | 1) => {
@@ -195,7 +224,7 @@ function scan(spec: Spec, list: DocBlock[], out: ProseFigure[]) {
         return j < 0 ? list[i - 1] : j >= us.length ? list[i + 1] : us[j]
       }
       if ([side(-1), side(1)].some((x) => partKinds(spec, x).has(kind))) return
-      out.push({ line: u.start, kind, list: u.type !== "para" })
+      out.push({ line: u.start, kind, source: u.type === "table" ? "表" : u.type === "para" ? "段落" : "箇条書き" })
     })
   })
 }
@@ -203,11 +232,15 @@ function scan(spec: Spec, list: DocBlock[], out: ProseFigure[]) {
 /** 文書(ページごとのブロック)の中の、図で見せるべきことを文で書いた段落・箇条書き */
 export function proseFigures(spec: Spec, byPage: DocBlock[][]): ProseFigure[] {
   const out: ProseFigure[] = []
-  for (const blocks of byPage) scan(spec, blocks, out)
+  byPage.forEach((blocks, i) => scan(spec, blocks, out, i === 0 ? spec.feature.title : (spec.pages?.[i - 1]?.title ?? "")))
   return out
 }
 
 const ADVICE: Record<Kind, string> = {
+  stages:
+    "列の追加と削除が別の段階にあります。各段階の列を views に定義し、表の行から [[V-1]] の形で参照すると、新旧の列が共存する期間が一目で読めます。材料にない列は補わないでください",
+  schedule:
+    "複数の日付にまたがる計画です。日付が決まった工程はガントチャート（gantt）にまとめると、順番や重なりが一目で読めます。材料にない年や期間は補わず、日付だけの節目は「◆ 名前 | 日付」で示してください",
   flow: "コンポーネントどうしのやりとりの流れを文で書いています。手順図にすると、分岐と順番が一目で読めます",
   steps: "手順の流れを文で書いています。人が順に行う作業はチェックリスト、移行の段階は段階表(状態の移り変わりなら状態遷移図)にすると、順番が一目で読めます",
   numbers: "数の比べを文で並べています。グラフ・表・指標のカードにすると、大小と増減が一目で読めます",
@@ -215,7 +248,7 @@ const ADVICE: Record<Kind, string> = {
 }
 
 /** check の注意の文 */
-export const proseFigureMessage = (x: ProseFigure) => `この${x.list ? "箇条書き" : "段落"}は${ADVICE[x.kind]}(地の文には、図から読み取れない判断・理由・読む順だけを残す)`
+export const proseFigureMessage = (x: ProseFigure) => `この${x.source}は${ADVICE[x.kind]}(地の文には、図から読み取れない判断・理由・読む順だけを残す)`
 
 /**
  * 表のセル・チェックリストの項目の、読む字数。リンクは見える文字だけ、チップは ID、コード(コマンド・項目名)は1語(2字)に数え、空白と強調の印は数えない。

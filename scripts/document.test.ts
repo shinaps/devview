@@ -1,4 +1,8 @@
 // 文書の意味とエラーは DOM に依存しない。画面幅やテーマの数だけ同じ入力を検証しない。
+import { load } from "../packages/cli/src/documents.ts"
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { compileLive, liveExamples } from "../packages/cli/src/live.ts"
 import { validate } from "../packages/schema/src/index.ts"
 import { expect, test } from "bun:test"
@@ -100,4 +104,26 @@ test("操作デモの同期ループは実行時間で止まり、次の操作�
   expect(() => count(1000)).toThrow("ループの実行時間")
   reset()
   expect(count(2)).toBe(6)
+})
+
+test("同名の部品 JSON を足しても本文の ID と題を引き継ぎ、誤ったデータは拒む", () => {
+  const dir = mkdtempSync(join(tmpdir(), "devview-title-"))
+  try {
+    const md = join(dir, "guide.md")
+    const json = join(dir, "guide.json")
+    writeFileSync(md, "# 案内\n本文")
+    const feature = load(md).spec?.feature
+    expect(feature).toMatchObject({ id: "guide", title: "案内" })
+    writeFileSync(json, JSON.stringify({ assumptions: ["既存の利用者"] }))
+    expect(load(json).spec?.feature).toEqual(feature)
+    for (const invalid of [{ unrelated: true }, { feature: null, components: [] }, { questions: "?" }]) {
+      writeFileSync(json, JSON.stringify(invalid))
+      expect(load(md).ok).toBe(false)
+    }
+    writeFileSync(md, "本文")
+    writeFileSync(json, JSON.stringify({ questions: [] }))
+    expect(load(md).ok).toBe(false)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })

@@ -53,7 +53,7 @@ function lead(blocks: DocBlock[]): { text: string; line: number } | undefined {
  * 段階を踏んで切り替える計画か: 見出しか、表の見出しの行に段階・戻し方がある。状態遷移図だけでは決めない
  * (画面や注文の状態の図は切り替えの計画ではない。比べの購入手続きの文書で誤って鳴った)
  */
-const STAGED_HEADING = /^#{1,6}\s.*(切り替え|切替|移行|段取り|ロールアウト|段階公開|段階的)/
+const STAGED_HEADING = /^#{1,6}\s.*(切り替え|切替|移行(?!時間|費用|コスト|件数)|段取り|ロールアウト|段階公開|段階的)/
 const STAGED_TABLE_HEAD = /^\s*\|.*(段階|戻し方).*\|\s*$/
 function staged(spec: Spec, byPage: DocBlock[][]): boolean {
   // 文書と続きのページの題(# の行)は、CLI が読むときに feature.title・ページの title に移すので、題も見出しとして見る
@@ -74,7 +74,7 @@ function staged(spec: Spec, byPage: DocBlock[][]): boolean {
  * 「戻せない」などの境目の句だけに絞ると、「どの段階も OFF で戻せる」と言い切った文書(ストアへの公開は戻らない)も拾えるが、
  * 同じ文を書いて指摘されなかった文書でも鳴るので絞らない
  */
-const REVERSIBILITY = /戻|取り消|\[\[I-\d+\]\]/
+const REVERSIBILITY = /戻|取り消|復旧(手順|方法|でき|不可|は)|ロールバック|\[\[I-\d+\]\]/
 
 /** 言い切りの語。「満たせば」「収まれば」のような条件の形は言い切りではないので数えない */
 const ASSERTION = /満たす|満たせる|足りる|収まる|間に合う|達成する|達成できる/

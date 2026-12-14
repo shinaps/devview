@@ -1,19 +1,6 @@
 import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs"
 import { basename, dirname, extname, join, resolve, sep } from "node:path"
-import {
-  allBlocks,
-  docImages,
-  PAGE_ID,
-  pageFile,
-  parseDoc,
-  parseInlineSpec,
-  specBlocks,
-  splitTitle,
-  validate,
-  type Spec,
-  type Validation,
-  type DocImage,
-} from "@shinaps/devview-schema"
+import { allBlocks, docImages, PAGE_ID, pageFile, parseDoc, parseInlineSpec, specBlocks, splitTitle, validate, Spec, type Validation, type DocImage } from "@shinaps/devview-schema"
 import { specComponents } from "./icons.js"
 import { liveExamples } from "./live.js"
 import { embedImages } from "./embed-images.js"
@@ -160,6 +147,11 @@ function read(file: string, pageFiles: ReturnType<typeof pageIndex>): Loaded {
     const md = docFile(file)
     if (existsSync(md)) {
       const { title, body } = splitTitle(readFileSync(md, "utf8"))
+      // 本文と部品だけの組でも Markdown 単独と同じ ID を使う。無関係な JSON や壊れた feature は補わない。
+      if (title && !("feature" in raw)) {
+        const keys = Object.keys(raw).filter((key) => key !== "specVersion")
+        if (keys.length && keys.every((key) => key !== "doc" && key !== "pages" && Object.hasOwn(Spec.shape, key))) raw.feature = { id: basename(md, ".md"), title }
+      }
       raw.doc = body
       // 題名はデータの feature.title を優先し、なければ文書の「# 題」を使う
       if (title && raw.feature && typeof raw.feature === "object" && !raw.feature.title) raw.feature.title = title

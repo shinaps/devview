@@ -21,6 +21,21 @@ export function proseFigureChecks(root, fail) {
     if (got.length) fail(`${name}で注意が出る(${got.map((w) => `${w.path} ${w.message}`).join(" / ")})`)
   }
 
+  const phases = "| 段階 | 作業 |\n|---|---|\n| 1 | 12/18 準備 |\n| 2 | 12/25 公開 |\n| 3 | 1/8 廃止 |"
+  quiet("年を特定できない工程表", phases)
+  const timeline = phases.replace("12/18", "2026-12-18").replace("12/25", "2026-12-25").replace("1/8", "2027-01-08")
+  expect("年をまたぐ工程表", timeline, "ガントチャート")
+  quiet("工程の実績", "## 実績\n" + timeline)
+  const stages = "| 段階 | 作業 |\n|---|---|\n| 1 | 新しい列を追加 |\n| 2 | 旧列を削除 |"
+  expect("段階ごとに列が変わる", stages, "views")
+  quiet("列の並びは同じ", stages.replace("旧列を削除", "行を削除"))
+  const dates = "- 2027-01-10 告知\n- 2027-05-01 切り替え\n- 2027-07-10 停止"
+  expect("移行日程", "## 移行計画\n" + dates, "ガントチャート")
+  if (!validate({ ...data, feature: { ...feature, title: "移行計画" }, doc: dates }).warnings.some((w) => w.message.includes("ガントチャート"))) fail("表題の計画を見落とす")
+  quiet("進捗の分数", "## 移行計画\n- A 1/3件\n- B 2/3件\n- C 3/3件")
+  quiet("作業の経緯", "## 移行の経緯\n" + dates)
+  quiet("期日は同じ", "## 移行予定\n" + dates.replaceAll(/2027-..-../g, "2027-01-10"))
+  quiet("隣に工程表", "## 移行計画\n" + dates + "\n\n```gantt\n告知 | 2027-01-10 | 1日\n```")
   const steps =
     "まず [[web]] が [[api]] に注文を送る。次に [[api]] が [[db]] に注文を書く。その後 [[api]] が [[queue]] にジョブを送る。最後に [[worker]] が [[queue]] からジョブを読む。"
   const numbers = "- 案A は p95 820ms、月額 32万円\n- 案B は p95 340ms、月額 41万円\n- 案C は p95 290ms、月額 55万円"
