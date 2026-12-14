@@ -89,6 +89,18 @@ function withImages(v: Loaded, md: string): Loaded {
 }
 
 /**
+ * 読んだ文書を書き出せない理由(1行ずつ)。検証エラーのある文書と、同じ feature.id の文書(ビューアは文書を id で切り替えるので片方を開けない)。
+ * names は文書を示す名前(案内に使う)。HTML を書き出す publish と、書き出さずに図を求める image --list が同じ条件で断る
+ */
+export function unpublishable(vs: Loaded[], names: string[]): string[] {
+  const bad = names.filter((_, i) => !vs[i].ok || !vs[i].spec)
+  if (bad.length) return [`検証エラーがあるため書き出せません。error を直し、devview check ${bad.join(" ")} で確かめてください。`]
+  const ids = vs.map((v) => v.spec!.feature.id)
+  const dup = ids.find((id, i) => ids.indexOf(id) !== i)
+  return dup ? [`feature.id "${dup}" の文書が複数あります。別の id にしてから書き出してください。`] : []
+}
+
+/**
  * 文書とデータを読んで確かめる。読めない・ないファイルや、画像・アイコンを読む途中の失敗も、例外にせず誤りとして返す
  * (check は残りのファイルを確かめ続け、serve は動き続ける)
  */

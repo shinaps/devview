@@ -1,7 +1,8 @@
 import { basename } from "node:path"
-import { bundledLanguages, bundledLanguagesInfo, type BundledLanguage } from "shiki"
-import { createCssVariablesTheme, createHighlighterCore, type LanguageRegistration } from "shiki/core"
-import { createJavaScriptRegexEngine } from "shiki/engine/javascript"
+// 言語の一覧と文法は shiki/langs から読む(shiki の入口はエンジンまで読み込み、publish・image の起動が約25ms遅くなる)。
+// 色付けのエンジンは、埋め込みの文法を選ぶとき(choose)だけ読み込む
+import { bundledLanguages, bundledLanguagesInfo, type BundledLanguage } from "shiki/langs"
+import type { HighlighterCore, LanguageRegistration } from "shiki/core"
 
 /*
  * シンタックスハイライトの言語は CLI が決め、その文書が参照するファイルの言語の文法だけを HTML に入れる。
@@ -129,8 +130,17 @@ async function choose(langs: Set<string>, codes: { lang: string; text: string }[
   const extra = keep.filter((g) => !main.has(g.name))
   if (!extra.length) return keep
   // 同じ文書で文法の組を比較する間は、共通の正規表現をもう一度コンパイルしない。
+  const [{ createCssVariablesTheme, createHighlighterCore }, { createJavaScriptRegexEngine }] = await Promise.all([import("shiki/core"), import("shiki/engine/javascript")])
   const engine = createJavaScriptRegexEngine({ forgiving: true })
-  const colors = (grammars: LanguageRegistration[]) => tokenColors(engine, grammars, codes)
+  const theme = createCssVariablesTheme({ name: "devview" })
+  const colors = async (grammars: LanguageRegistration[]) => {
+    const hl = await createHighlighterCore({ themes: [theme], langs: [grammars], engine })
+    try {
+      return tokenColors(hl, codes)
+    } finally {
+      hl.dispose()
+    }
+  }
   const full = await colors(keep)
   // ほとんどのコードは埋め込みを使わないので、先に言語の文法だけで足りるかを見る(文法を1つずつ外して色付けし直す回数を省く)
   const bare = trim(keep.filter((g) => main.has(g.name)))
@@ -152,19 +162,12 @@ function trim(grammars: LanguageRegistration[]): LanguageRegistration[] {
   return grammars.map((g) => (g.embeddedLangs || g.embeddedLangsLazy ? { ...g, embeddedLangs: only(g.embeddedLangs), embeddedLangsLazy: only(g.embeddedLangsLazy) } : g))
 }
 
-const THEME = createCssVariablesTheme({ name: "devview" })
-
 /**
  * 文法の組で、コードを色付けした結果(色と字体)。ビューアと同じ JavaScript のエンジン・forgiving で読む。
  * 1行の色付けの時間の上限はなくす(混んだ機械で上限に当たると行の途中から色が付かず、要らない文法も外せないと判断していた)
  */
-async function tokenColors(engine: ReturnType<typeof createJavaScriptRegexEngine>, grammars: LanguageRegistration[], codes: { lang: string; text: string }[]): Promise<string> {
-  const hl = await createHighlighterCore({ themes: [THEME], langs: [grammars], engine })
-  try {
-    return JSON.stringify(
-      codes.map((c) => hl.codeToTokensBase(c.text, { lang: c.lang, theme: "devview", tokenizeTimeLimit: 0 }).map((line) => line.map((t) => [t.content, t.color, t.fontStyle]))),
-    )
-  } finally {
-    hl.dispose()
-  }
+function tokenColors(hl: HighlighterCore, codes: { lang: string; text: string }[]): string {
+  return JSON.stringify(
+    codes.map((c) => hl.codeToTokensBase(c.text, { lang: c.lang, theme: "devview", tokenizeTimeLimit: 0 }).map((line) => line.map((t) => [t.content, t.color, t.fontStyle]))),
+  )
 }

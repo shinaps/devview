@@ -5,6 +5,7 @@ import { rem, useBoxWidth } from "@/lib/measure"
 import { useSpecData } from "@/lib/store"
 import { cn } from "@/lib/utils"
 import { InCompare } from "@/lib/overlay"
+import { compareRows, sideUnits } from "@/lib/figures"
 import { Markdown, shortItem } from "../components/Markdown"
 import { List, panelClass, Pill, STRUCK } from "../components/parts"
 import { Badge } from "../components/ui/badge"
@@ -155,35 +156,11 @@ function StatValue({ value, className }: { value: string; className: string }) {
   )
 }
 
-/** 箇条書きの項目の行(字下げした続きの行は、直前の項目に含める) */
-const ITEM = /^\s*([-*]|\d+[.)])\s+/
-
-/**
- * 比較の片側を、行に並べる単位に分ける。箇条書きだけなら項目ごと、そうでなければ空行で区切った塊ごと。
- * 番号付きの箇条書きは、項目ごとに分けても番号が 1 に戻らないよう、元の番号のまま渡す
- */
-function units(md: string): string[] {
-  const lines = md.split("\n").filter((l) => l.trim())
-  if (lines.length && ITEM.test(lines[0]) && lines.every((l) => ITEM.test(l) || /^\s+\S/.test(l))) {
-    const out: string[] = []
-    for (const l of lines) {
-      if (ITEM.test(l)) out.push(l)
-      else out[out.length - 1] += `\n${l}`
-    }
-    return out
-  }
-  return md
-    .split(/\n\s*\n/)
-    .map((b) => b.trim())
-    .filter(Boolean)
-}
+/** 前後の比較の片側の、行に並べる単位(lib/figures の sideUnits。文は項目・塊に分け、trace・chart などの囲みは1つの部品で1単位) */
+type Unit = string | DocBlock
 
 const sideBody = "text-sm leading-relaxed [&>*:first-child]:mt-0 [&>*:last-child]:mb-0"
 const sideHead = "border-b border-line bg-soft px-4 py-2 text-xs font-semibold text-muted-foreground"
-
-/** 前後の比較の片側の、行に並べる単位。文は units で項目・塊に分け、trace・chart などの囲みは1つの部品で1単位(中の空行で切らない) */
-type Unit = string | DocBlock
-const sideUnits = (blocks: DocBlock[]): Unit[] => blocks.flatMap((b): Unit[] => (b.type === "md" ? units(b.text) : [b]))
 
 /**
  * 前後の比較(```compare 変更前 | 変更後)。変更前と変更後、案 A と案 B のように、同じ観点の2つを並べて違いを読ませる。
@@ -196,7 +173,7 @@ const sideUnits = (blocks: DocBlock[]): Unit[] => blocks.flatMap((b): Unit[] => 
 export function Compare({ heads, parts, block }: { heads: string[]; parts: DocBlock[][]; block: (b: DocBlock) => ReactNode }) {
   const [left, right] = parts.map(sideUnits)
   const unit = (u: Unit) => <InCompare.Provider value={true}>{typeof u === "string" ? <Markdown text={u} /> : block(u)}</InCompare.Provider>
-  if (left.length > 1 && left.length === right.length) {
+  if (compareRows(left, right)) {
     const n = left.length
     // 狭い画面では1列になるので、左の見出しと項目、右の見出しと項目の順に並べ直す(行の順のままだと左右が交互に混ざる)
     const order = (side: number, row: number) => ({ "--o": side * (n + 1) + row }) as CSSProperties

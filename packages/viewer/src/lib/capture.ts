@@ -2,6 +2,7 @@ import { theme } from "./utils"
 import type { CaptureOrient, ImageType, Encoded } from "./capture-api"
 export type { CaptureOrient, ImageType } from "./capture-api"
 import { findHeading } from "./doc"
+import { figureBase, figureDoc, fileName, numbered } from "./figures"
 import { COLUMN_REM, imageWidth, REM, wideCap } from "./measure"
 import { chooseItem } from "./select"
 import { tableLayout, type TableCol } from "./tableWidths"
@@ -74,8 +75,7 @@ type PartInfo = { el: HTMLElement; name: string; ids: string[]; title: string; h
  */
 const docId = () => {
   const a = document.querySelector<HTMLElement>("main article[data-doc-id]")
-  const id = a?.dataset.docId ?? "devview"
-  return a?.dataset.page ? `${id}.${a.dataset.page}` : id
+  return figureDoc(a?.dataset.docId ?? "devview", a?.dataset.page ?? "")
 }
 
 /**
@@ -86,28 +86,24 @@ const docId = () => {
 export function captureParts(): PartInfo[] {
   const doc = docId()
   const els = [...document.querySelectorAll<HTMLElement>("main article [data-figure-part]")]
-  const used = new Map<string, number>()
-  return els.map((el) => {
-    const ids = (el.dataset.partId ?? "").split(/\s+/).filter(Boolean)
-    const title = el.dataset.partTitle ?? ""
-    const heading = headingOf(el)
-    const headText = heading?.dataset.headingText ?? heading?.textContent?.trim() ?? ""
-    const name = ids.length > 1 ? headText || title : title
-    const item = el.closest<HTMLElement>("[data-select-item]")?.dataset.selectItem ?? ""
-    const base = fileName(`${doc}-${name || (ids.length ? ids.join("-") : headText || el.dataset.block || "table")}${item ? `-${item}` : ""}`)
-    // 同じ名前の部品が複数あるときは、2つ目から番号を付けて上書きしない
-    const n = (used.get(base) ?? 0) + 1
-    used.set(base, n)
-    return { el, name: n > 1 ? `${base}-${n}` : base, ids, title, heading: headText, item }
-  })
+  // 名前の付け方は、描かずに図を求める lib/figures と同じ(devview image --list の名前と、画面で保存した画像の名前をそろえる)
+  return numbered(
+    els.map((el) => {
+      const heading = headingOf(el)
+      const p = {
+        el,
+        ids: (el.dataset.partId ?? "").split(/\s+/).filter(Boolean),
+        title: el.dataset.partTitle ?? "",
+        heading: heading?.dataset.headingText ?? heading?.textContent?.trim() ?? "",
+        item: el.closest<HTMLElement>("[data-select-item]")?.dataset.selectItem ?? "",
+        block: el.dataset.block ?? "",
+      }
+      return { ...p, base: figureBase(doc, p) }
+    }),
+  ).map(({ el, name, ids, title, heading, item }) => ({ el, name, ids, title, heading, item }))
 }
 
-/** ファイル名に使えない文字と空白を - にする。題の終わりの句点は外す */
-export const fileName = (s: string) =>
-  s
-    .replace(/[\\/:*?"<>|\s]+/g, "-")
-    .replace(/-+/g, "-")
-    .replace(/[-。.]+$|^-/g, "")
+export { fileName }
 
 /** 部品の前にある、いちばん近い見出し */
 function headingOf(el: HTMLElement): HTMLElement | undefined {
@@ -118,9 +114,11 @@ function headingOf(el: HTMLElement): HTMLElement | undefined {
 const BUSY = "[data-capture-busy], .react-flow.invisible"
 /** 図の配置(非同期に計算する)が済むまで待つ。構成図は最初の見え方に合わせるまで隠してある(.react-flow.invisible)。boxes は描き終えたときにあるはずの枠の数 */
 async function settled(el: HTMLElement, boxes: number) {
-  for (let t = 0; el.querySelector(BUSY) || el.querySelectorAll("[data-capture-box]").length < boxes; t++) {
-    if (t > 300) throw new Error("図の配置が終わらないため、画像にできません")
-    await new Promise((r) => setTimeout(r, 100))
+  // 配置は数十msで済むことが多く、確かめる間隔がそのまま画像の待ち時間に足される(図ごと・ページの部品ごとに重なる)ので、1フレームほどの間隔で見る
+  const deadline = performance.now() + 30_000
+  while (el.querySelector(BUSY) || el.querySelectorAll("[data-capture-box]").length < boxes) {
+    if (performance.now() > deadline) throw new Error("図の配置が終わらないため、画像にできません")
+    await new Promise((r) => setTimeout(r, 16))
   }
   // 配置が決まった後の位置の反映を待つ
   await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
@@ -133,8 +131,9 @@ async function settled(el: HTMLElement, boxes: number) {
  */
 export async function capturePart(part: HTMLElement, label: string, opts: { orient?: CaptureOrient; type?: ImageType } = {}): Promise<Blob> {
   const title = headingOf(part)?.textContent?.trim() || part.dataset.partTitle || label
-  // 拡大・移動できる図かは、文書の中の部品の配置が済んでから数える
-  await settled(part, 0)
+  // 拡大・移動できる図かは、文書の中の部品の配置が済んでから数える。待つのは配置の途中のときだけ: 済んだ図の位置はもう画面に出ていて、
+  // 待つと図ごとに2フレーム(約33ms)が足される(devview image は、ページの配置が済んでから撮る)
+  if (part.querySelector(BUSY)) await settled(part, 0)
   const boxes = part.querySelectorAll("[data-capture-box]").length
   const stage = stages.get(part)
   const type = opts.type ?? "webp"
@@ -557,8 +556,13 @@ async function captureBlocks(article: HTMLElement, blocks: HTMLElement[], header
   await Promise.all([...article.querySelectorAll("img")].map((i) => i.decode().catch(() => {})))
   const ratio = width / Math.max(1, article.offsetWidth)
   // 部品は写し台で、土台の幅の中で占める幅で描き直す
-  const units: HTMLElement[] = header ? [await restage(header, () => width)] : []
-  for (const child of blocks) units.push(await restage(child, (el) => (el === child ? width : Math.round(el.offsetWidth * ratio))))
+  // 部品ごとに写し台で描いて配置と2フレームの描画を待つので、順に待つと部品の数だけ待ちが重なる。写し台は同時に開けるので数個ずつ並べて待つ。
+  // 同時に開く写し台は、部品の React の木と配置の計算を丸ごと持ち、配置の計算(ELK)は同じスレッドで順に進む。
+  // 全部を一度に開くと、図の多い長い文書でメモリが膨らみ、配置を待つ上限(settled)にも届きやすくなるので、同時に開く数を抑える
+  const units = await limited(
+    [...(header ? [() => restage(header, () => width)] : []), ...blocks.map((child) => () => restage(child, (el) => (el === child ? width : Math.round(el.offsetWidth * ratio))))],
+    STAGES_AT_ONCE,
+  )
   // 測り台は列の幅で開く(CSS の画面の幅による切り替えを、本文の列の見え方に揃える)。広げた画像は測り台より広くてよい(写しは絶対位置の箱)
   const s = await openSheet(width + 2 * PAD)
   // 地の文は列の幅のまま組む。広い表・コードのブロックだけが列の右へはみ出して広がる
@@ -644,6 +648,28 @@ async function captureDemo(frame: HTMLIFrameElement) {
     clearTimeout(timeout)
     port1.close()
   }
+}
+
+/** 同時に開く写し台の数。待ちの重なりはほぼ消え、開いている写しの量は部品の数によらない */
+const STAGES_AT_ONCE = 4
+/** jobs を n 個ずつ並べて走らせ、結果を jobs の順で返す。1つが失敗したら、残りは始めない */
+async function limited<T>(jobs: (() => Promise<T>)[], n: number): Promise<T[]> {
+  const out: T[] = []
+  let next = 0
+  let failed = false
+  const worker = async () => {
+    while (!failed && next < jobs.length) {
+      const i = next++
+      try {
+        out[i] = await jobs[i]()
+      } catch (e) {
+        failed = true
+        throw e
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(n, jobs.length) }, worker))
+  return out
 }
 
 /**
@@ -743,10 +769,32 @@ const encoded = async (name: string, blob: Blob): Promise<Encoded> => {
   const bytes = new Uint8Array(await blob.arrayBuffer())
   let s = ""
   for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+  return { name, data: btoa(s), type: blob.type, ...(sizeOf(bytes) ?? (await decodedSize(blob))) }
+}
+/**
+ * 作った画像(PNG・WebP)の大きさを、頭の数十バイトから読む。画像を復号し直して測ると、長いページの画像では1枚に 50〜100ms かかる。
+ * 読めない形式なら undefined(復号して測る)
+ */
+function sizeOf(b: Uint8Array): { w: number; h: number } | undefined {
+  const v = new DataView(b.buffer, b.byteOffset, b.byteLength)
+  const tag = (at: number) => String.fromCharCode(...b.subarray(at, at + 4))
+  if (b.length > 24 && v.getUint32(0) === 0x89504e47) return { w: v.getUint32(16), h: v.getUint32(20) }
+  if (b.length <= 30 || tag(0) !== "RIFF" || tag(8) !== "WEBP") return undefined
+  // VP8(非可逆)・VP8L(可逆)・VP8X(透明を含むなど)
+  const chunk = tag(12)
+  if (chunk === "VP8 ") return { w: v.getUint16(26, true) & 0x3fff, h: v.getUint16(28, true) & 0x3fff }
+  if (chunk === "VP8L") {
+    const bits = v.getUint32(21, true)
+    return { w: (bits & 0x3fff) + 1, h: ((bits >> 14) & 0x3fff) + 1 }
+  }
+  if (chunk === "VP8X") return { w: (v.getUint32(24, true) & 0xffffff) + 1, h: (v.getUint32(27, true) & 0xffffff) + 1 }
+  return undefined
+}
+async function decodedSize(blob: Blob) {
   const bmp = await createImageBitmap(blob)
   const size = { w: bmp.width, h: bmp.height }
   bmp.close()
-  return { name, data: btoa(s), type: blob.type, ...size }
+  return size
 }
 export const captureApi: Window["__devviewCapture"] = {
   list: () => captureParts().map(({ name, ids, title, heading, item, el }) => ({ name, ids, title, heading, item, width: el.offsetWidth, pick: pickOf(el) })),

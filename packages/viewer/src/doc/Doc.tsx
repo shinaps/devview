@@ -2,7 +2,8 @@ import { Deck, Directory } from "./Collection"
 import { AnswerSession, AnswerBox, Choice, useQuestionVisible } from "./Answers"
 import { Live } from "./Live"
 import { Trace } from "./Trace"
-import { itemRefs, FIGURES, firstFigure, planDoc, planEmbed, noPlan, type DocPlan, type Plan, type StoryPlan } from "../lib/docPlan"
+import { isFigurePart, partTitle } from "../lib/figures"
+import { itemRefs, firstFigure, planDoc, planEmbed, noPlan, type DocPlan, type Plan, type StoryPlan } from "../lib/docPlan"
 import {
   archView,
   liveFence,
@@ -425,6 +426,7 @@ function SiteCard({ block: b }: { block: Extract<DocBlock, { type: "preview" }> 
     </a>
   )
 }
+// 図になる部品(Part)を足す・包み方を変えるときは、描かずに図を求める lib/figures の figureParts も同じ対応に直す(devview image の図の一覧と番号)
 export function Block({ block: b, headIds }: { block: DocBlock; headIds?: string[] }) {
   const { planOf, assumptions } = useContext(DocPlanCtx)
   const nested = (x: DocBlock) => <Block block={x} />
@@ -1123,9 +1125,7 @@ function Part({ name, label, id, items, className, children }: { name: string; l
   const root = useRef<HTMLDivElement>(null)
   const partEl = useCallback(() => root.current, [])
   const title = id ? partTitle(model.refs, id) : undefined
-  // 要素を並べる部品(embed・一覧)は、並べた要素の種類がどれも図なら図
-  const kinds = items ?? (name === "embed" ? (id?.split(/\s+/).filter(Boolean) ?? []) : null)
-  const figure = kinds ? kinds.length > 0 && kinds.every((i) => FIGURES.has(model.refs.get(i)?.kind ?? "")) : FIGURES.has(name)
+  const figure = isFigurePart(model, name, id, items)
   const heading = label ?? (id && partTitle(model.refs, id, true)) ?? id ?? name
   // 開いているときの頼み(null なら閉じている)
   const [intent, setIntent] = useState<OpenIntent | null>(null)
@@ -1161,24 +1161,6 @@ function Part({ name, label, id, items, className, children }: { name: string; l
     </div>
   )
 }
-
-/**
- * 並べた要素の題を「・」でつなぐ。コンポーネント・ゾーン・API は名前、ほかは題(なければ ID)。どれも ID のままなら題なし。
- * short はボタンの読み上げの名前用: 文のように長い題(未決事項の文など)は ID にする。「…を大きく見る」「…の画像をコピー」の前に未決事項の文が丸ごと読まれると、
- * どのボタンかを聞き取るまでが長すぎる(ID はカードに書いてあるので、画面と読み上げが対応する)
- */
-function partTitle(refs: ReturnType<typeof useSpecData>["model"]["refs"], id: string, short = false): string | undefined {
-  const ids = id.split(/\s+/).filter(Boolean)
-  const names = ids.map((i) => {
-    const r = refs.get(i)
-    const name = (r && (r.kind === "component" || r.kind === "zone" || r.kind === "endpoint" ? r.label : r.title)) || i
-    return short && name.length > SHORT_TITLE ? i : name
-  })
-  return names.some((n, k) => n !== ids[k]) ? names.join("・") : undefined
-}
-
-/** ボタンの読み上げの名前に、要素の題をそのまま使う長さの上限(文字数)。これより長い題は ID で読む */
-const SHORT_TITLE = 16
 
 /** ER図。テーブル名を書けばそのテーブルだけ、なければすべて */
 function ErBlock({ ids }: { ids: string[] }) {

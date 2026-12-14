@@ -26,7 +26,8 @@ import {
   type Validation,
   SERVICES,
 } from "@shinaps/devview-schema"
-import { compIcon } from "./cloudIcons"
+// CLI(devview image の図の一覧)からも読むので、相対の import は拡張子まで書き、@/ の別名と DOM に頼るものを使わない
+import { compIcon } from "./cloudIcons.ts"
 
 export { CHANGE_LABEL }
 

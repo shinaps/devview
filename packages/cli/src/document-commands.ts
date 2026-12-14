@@ -6,8 +6,9 @@ import { basename, dirname, join, resolve } from "node:path"
 import { homedir, tmpdir } from "node:os"
 import { docBodyProse, docProse, MAX_DOC_CHARS } from "@shinaps/devview-schema"
 import { exportImages, writeOut, type ImageOpts } from "./image.js"
+import { launchBrowser } from "./image-browser.js"
 import { outline, outlineLines } from "./outline.js"
-import { isSpecFile, load, pageIndex, pageOwner, specFiles, type Loaded } from "./documents.js"
+import { isSpecFile, load, pageIndex, pageOwner, specFiles, unpublishable, type Loaded } from "./documents.js"
 import { viewerIsStale, STALE } from "./viewer.js"
 
 const includeLinkIcons = !linkIconsOff(process.argv.slice(2))
@@ -160,7 +161,7 @@ async function serve(target: string | undefined, port: number, hear = false): Pr
 const htmlName = (id: string) => `${id.replace(/[\\/:*?"<>|]|\.\./g, "_")}.html`
 
 /** 複数の文書を渡すと1つの HTML にまとめ、ビューアの上のバーで切り替えられるようにする。files は渡されたパスのまま(案内に使う) */
-async function publish(files: string[], out?: string, quiet = false): Promise<Loaded["spec"]> {
+async function publish(files: string[], out?: string, quiet = false, write = true): Promise<Loaded["spec"]> {
   // ない・フォルダのパスは check と同じく見つからないと出す(フォルダの文書を黙って読まない)
   const missing = files.filter((f) => !existsSync(f) || !statSync(f).isFile())
   for (const f of missing) notFound(f, existsSync(f) ? "(publish にはフォルダではなく、文書(.md)かデータ(.json)のファイルを渡してください)" : "")
@@ -173,6 +174,12 @@ async function publish(files: string[], out?: string, quiet = false): Promise<Lo
     console.error(`${v.ok ? `${c.yellow}注意${c.reset}` : `${c.red}✗${c.reset}`} ${files[i]}`)
     report(v, console.error)
   })
+  // 書き出さずに文書だけを使う(image --list)ときも、書き出せない文書は同じ理由で断る
+  if (!write) {
+    const problems = unpublishable(vs, files)
+    for (const p of problems) console.error(`${c.red}${p}${c.reset}`)
+    return problems.length ? undefined : vs[0].spec
+  }
   const { buildHtml } = await import("./delivery.js")
   const built = await buildHtml(vs, files, includeLinkIcons)
   if ("problems" in built) {
@@ -200,9 +207,19 @@ async function images(file: string, o: Omit<ImageOpts, "log" | "warn" | "wrote" 
   }
   process.once("SIGINT", stop)
   process.once("SIGTERM", stop)
+  // Chrome の起動(数百ms)は、文書を読んで HTML を作るのと並べて始める。検証エラーの文書でも起動してしまうが、検証の後に始めると、
+  // 書き出すたびに文書を読む時間(約40ms)だけ遅くなるので、毎回の書き出しを優先する。図の一覧は Chrome を使わない。
+  // 起動の失敗は、書き出すときに今までと同じ順で知らせる(ここでは拒否を握っておくだけ)。
+  // Chrome は閉じるのを待たない: 呼び手(index.ts)はこの後すぐ process.exit し、そのとき playwright が Chrome を止めて一時プロフィールを消す。
+  // 閉じるのを待つと毎回約110msかかる(画像はもう書き終えている)
+  // --page・--section は --list より先に効く(ページ・節の画像を書き出す)ので、図の一覧だけを出すのはどちらもないとき
+  const listOnly = o.list && !o.page && o.section === undefined
+  const launching = listOnly ? undefined : launchBrowser()
+  launching?.catch(() => {})
   try {
     const html = join(tmp, "doc.html")
-    const spec = await publish([file], html, true)
+    // 図の一覧は文書のデータから求めるので、HTML を書き出さない
+    const spec = await publish([file], html, true, !listOnly)
     if (!spec) return 1
     return await exportImages(
       html,
@@ -210,6 +227,7 @@ async function images(file: string, o: Omit<ImageOpts, "log" | "warn" | "wrote" 
       spec,
       {
         ...o,
+        launching,
         log: (s) => console.log(`${c.green}✓${c.reset} ${s}`),
         warn,
       },
@@ -222,6 +240,9 @@ async function images(file: string, o: Omit<ImageOpts, "log" | "warn" | "wrote" 
     warn(`画像を書き出せませんでした(${why})。devview serve で文書を開き、図が描けるか確かめてください`)
     return 1
   } finally {
+    // 書き出す前に終えるとき(検証エラーなど)も、起動の途中の Chrome を残さない。playwright は起動を終えてから、終了時に Chrome と一時プロフィールを片付ける。
+    // 書き出した後は起動が済んでいるので、すぐに終わる
+    await launching?.catch(() => {})
     process.off("SIGINT", stop)
     process.off("SIGTERM", stop)
     clean()
