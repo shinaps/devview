@@ -794,11 +794,21 @@ const partLabel = (part: HTMLElement) =>
     .find((b) => b.closest("[data-figure-part]") === part)
     ?.getAttribute("aria-label")
     ?.replace(/を大きく見る$/, "") ?? "図"
-const encoded = async (name: string, blob: Blob): Promise<Encoded> => {
-  const bytes = new Uint8Array(await blob.arrayBuffer())
+/**
+ * 画像のバイト列を base64 にする。Uint8Array の toBase64 は、文字列を経てから btoa するより写真の先頭ページの PNG(約4.5MB)で約60ms速く、
+ * 画像と同じ大きさの途中の文字列を持たない。CLI は手元の Chrome・Playwright の headless shell・Cloudflare のブラウザのどれかで撮り、
+ * toBase64 のない古い版もあるので、そのときは 32KB ずつ文字列にしてから btoa する(区切るのは、引数の数の上限を超えないため)
+ */
+const base64 = (bytes: Uint8Array) => {
+  const native = (bytes as Uint8Array & { toBase64?: () => string }).toBase64?.()
+  if (native !== undefined) return native
   let s = ""
   for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
-  return { name, data: btoa(s), type: blob.type, ...(sizeOf(bytes) ?? (await decodedSize(blob))) }
+  return btoa(s)
+}
+const encoded = async (name: string, blob: Blob): Promise<Encoded> => {
+  const bytes = new Uint8Array(await blob.arrayBuffer())
+  return { name, data: base64(bytes), type: blob.type, ...(sizeOf(bytes) ?? (await decodedSize(blob))) }
 }
 /**
  * 作った画像(PNG・WebP)の大きさを、頭の数十バイトから読む。画像を復号し直して測ると、長いページの画像では1枚に 50〜100ms かかる。
