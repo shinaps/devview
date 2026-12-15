@@ -372,6 +372,12 @@ function wrapCode(s: Sheet, pre: HTMLElement) {
 
 /** 測り台の中の写しを、SVG の foreignObject に入れて canvas に描く */
 async function paint(s: Sheet, wrap: HTMLElement, scale: number): Promise<HTMLCanvasElement> {
+  return draw(await vector(s, wrap), scale)
+}
+
+type Vector = { img: HTMLImageElement; w: number; h: number }
+/** 写しを SVG の画像にして読み込む(まだ canvas には描かない。SVG の文字列と中の画像は持つが、canvas の画素は持たない) */
+async function vector(s: Sheet, wrap: HTMLElement): Promise<Vector> {
   await inlineImages(wrap)
   await s.doc.fonts.ready
   const w = Math.ceil(wrap.offsetWidth)
@@ -381,7 +387,11 @@ async function paint(s: Sheet, wrap: HTMLElement, scale: number): Promise<HTMLCa
   const svg =
     `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" data-theme="${theme()}" style="font-size:${getComputedStyle(document.documentElement).fontSize}">` +
     `<style><![CDATA[${css(s.win)}]]></style><foreignObject x="0" y="0" width="${w}" height="${h}">${new XMLSerializer().serializeToString(out)}</foreignObject></svg>`
-  return rasterize(svg, w, h, scale)
+  const img = new Image()
+  // blob: の URL ではなく data: にする。サンドボックスの枠(opaque な origin)でも canvas が汚れず、画像を取り出せる
+  img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
+  await img.decode()
+  return { img, w, h }
 }
 
 /** 写しの中の画像を data URL にする(SVG の画像の中からは、外のファイルを読みに行けないため) */
@@ -428,11 +438,7 @@ function css(win: Window = window): string {
   return `${fixed}\n*,::before,::after{animation:none!important;transition:none!important}`.replaceAll("]]>", "]]\\>")
 }
 
-async function rasterize(svg: string, w: number, h: number, scale: number): Promise<HTMLCanvasElement> {
-  const img = new Image()
-  // blob: の URL ではなく data: にする。サンドボックスの枠(opaque な origin)でも canvas が汚れず、画像を取り出せる
-  img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
-  await img.decode()
+function draw({ img, w, h }: Vector, scale: number): HTMLCanvasElement {
   const canvas = document.createElement("canvas")
   canvas.width = Math.round(w * scale)
   canvas.height = Math.round(h * scale)
@@ -566,6 +572,8 @@ async function captureBlocks(article: HTMLElement, blocks: HTMLElement[], header
   )
   // 測り台は列の幅で開く(CSS の画面の幅による切り替えを、本文の列の見え方に揃える)。広げた画像は測り台より広くてよい(写しは絶対位置の箱)
   const s = await openSheet(width + 2 * PAD)
+  /** 次の枚の準備(前の枚の符号化と並べる)。測り台を閉じる前に、終わるのを待つ */
+  let next: Promise<unknown> | undefined
   // 地の文は列の幅のまま組む。広い表・コードのブロックだけが列の右へはみ出して広がる
   const shellOf = () => {
     const a = s.doc.importNode(article.cloneNode(false), true) as HTMLElement
@@ -596,7 +604,10 @@ async function captureBlocks(article: HTMLElement, blocks: HTMLElement[], header
     const slices = planSlices(nodes, page, cap - 2 * PAD)
     const images: { name: string; blob: Blob }[] = []
     page.remove()
-    for (const [k, [a, b]] of slices.entries()) {
+    // 枚ごとに、写しを SVG の画像にするところまでを前の枚の符号化と並べる。canvas に描くのは前の枚の符号化が済んでから
+    // (canvas を2枚同時に持つと、高さの上限の枚ではメモリの山が数百MB増える。符号化も1枚ずつ)
+    const prepare = async (k: number) => {
+      const [a, b] = slices[k]
       const box = sheetBox(s, W)
       const part = shellOf()
       const own = nodes.slice(a, b).map((n) => n.cloneNode(true) as HTMLElement)
@@ -608,12 +619,26 @@ async function captureBlocks(article: HTMLElement, blocks: HTMLElement[], header
       box.append(part)
       const h = box.offsetHeight
       const scale = Math.min(SCALE, Math.min(WEBP_MAX, area / (sheetW * SCALE)) / Math.max(1, h))
-      const blob = await encode(await paint(s, box, scale), type)
-      box.remove()
-      images.push({ name: slices.length > 1 ? `${name}-${String(k + 1).padStart(2, "0")}` : name, blob })
+      try {
+        return { v: await vector(s, box), scale }
+      } finally {
+        box.remove()
+      }
+    }
+    let ready = prepare(0)
+    for (let k = 0; k < slices.length; k++) {
+      const { v, scale } = await ready
+      const encoding = encode(draw(v, scale), type)
+      if (k + 1 < slices.length) {
+        ready = prepare(k + 1)
+        // 符号化が失敗して抜けたときは、準備の失敗を finally で捨てる(続けるときは次の周で受け取る)
+        next = ready.catch(() => {})
+      }
+      images.push({ name: slices.length > 1 ? `${name}-${String(k + 1).padStart(2, "0")}` : name, blob: await encoding })
     }
     return { name, images }
   } finally {
+    await next
     s.done()
   }
 }
