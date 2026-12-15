@@ -1,5 +1,5 @@
 import { readdirSync, realpathSync, statSync, watch } from "node:fs"
-import { join, sep } from "node:path"
+import { basename, dirname, join, sep } from "node:path"
 import { assetsOf, documentFile, isSpecFile, pageIndex } from "./documents.js"
 
 // 同じ長さの上書きと、一時ファイルを置き換える保存の両方を拾う。
@@ -33,18 +33,48 @@ export function watchDocuments(dir: string, pick: string | undefined, files: () 
     }
     return paths
   }
+  // 画像が文書のフォルダの中にあるかは、実際の場所(realpath)で確かめる。realpath は stat の数倍かかり、画像の多い文書では確認の CPU の
+  // 大半を占めたので、確認のたびに解くのは画像の入ったフォルダだけ(画像より数が少ない)にし、画像そのものは「印と、入ったフォルダの実際の場所」が
+  // 前と同じなら前の結果を使う。途中のフォルダをリンクに付け替えるとフォルダの実際の場所が変わり、画像そのもののリンクの付け替えでは印(実体の inode)が変わる
+  // 画像のリンクの先の途中のフォルダを移した場合だけは拾えない(画像を一度変えれば直る)。外の画像は表示する側(embedImages)が読むたびに拒むので、ここでずれるのは通知だけ
+  const placed = new Map<string, { key: string; inside: boolean }>()
+  /** 確認1回の中で解いたフォルダの実際の場所 */
+  let folders = new Map<string, string | undefined>()
+  const realFolder = (path: string) => {
+    const d = dirname(path)
+    if (!folders.has(d))
+      try {
+        folders.set(d, realpathSync(d))
+      } catch {
+        folders.set(d, undefined)
+      }
+    return folders.get(d)
+  }
   function imageStamp(path: string) {
-    try {
-      return realpathSync(path).startsWith(root) ? stamp(path) : undefined
-    } catch {
-      return undefined
+    const now = stamp(path)
+    const folder = now && realFolder(path)
+    if (!now || !folder) return undefined
+    const key = `${now}\0${folder}`
+    let seen = placed.get(path)
+    if (seen?.key !== key) {
+      let inside = false
+      try {
+        // 画像そのものがリンクのこともあるので、画像の実際の場所で確かめる
+        inside = realpathSync(join(folder, basename(path))).startsWith(root)
+      } catch {
+        /* 消えた・読めない画像は外と同じに扱う */
+      }
+      seen = { key, inside }
+      placed.set(path, seen)
     }
+    return seen.inside ? now : undefined
   }
 
   const changed = new Set<string>()
   /** 空になったのを見た時刻(文書ごと) */
   const emptySince = new Map<string, number>()
   function scan(initial = false) {
+    folders = new Map()
     const current = stamp(dir)
     if (current !== directory) {
       const owner = pick && documentFile(pick)
@@ -83,6 +113,9 @@ export function watchDocuments(dir: string, pick: string | undefined, files: () 
       const pages = pageIndex()
       for (const file of assets.keys()) if (!docs.has(file)) assets.delete(file)
       for (const file of docs) if (changed.has(file) || !assets.has(file)) assets.set(file, references(file, pages))
+      // 参照されなくなった画像の結果は捨てる
+      const used = new Set([...assets.values()].flatMap((paths) => [...paths.keys()]))
+      for (const path of placed.keys()) if (!used.has(path)) placed.delete(path)
     }
     if (initial) return changed.clear()
     for (const [file, paths] of assets)
