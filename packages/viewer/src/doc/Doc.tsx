@@ -3,6 +3,7 @@ import { AnswerSession, AnswerBox, Choice, useQuestionVisible } from "./Answers"
 import { Live } from "./Live"
 import { Trace } from "./Trace"
 import { isFigurePart, partTitle } from "../lib/figures"
+import { shown } from "../lib/only"
 import { itemRefs, firstFigure, planDoc, planEmbed, noPlan, type DocPlan, type Plan, type StoryPlan } from "../lib/docPlan"
 import {
   archView,
@@ -1120,7 +1121,38 @@ function TracePart({ spans }: { spans: Span[] }) {
  * 本文の図は縮図なので、縮図を押したとき(と手順図の再生・検索で手順を選んだとき)も大きく見る画面を開く(ExpandCtx。開くときの頼みは intent)。
  * 印刷では部品の途中でページを切らない(図が2ページに割れると全体が見えない。1ページより長い部品はブラウザが切る)
  */
-function Part({ name, label, id, items, className, children }: { name: string; label?: string; id?: string; items?: string[]; className?: string; children: ReactNode }) {
+/** 図1点の書き出し(lib/only)で、書き出す部品の中か。中の部品(添付の図の中の構成図など)は、当たらなくても書き出す図の一部なので描く */
+const InsideShown = createContext(false)
+
+function Part(props: { name: string; label?: string; id?: string; items?: string[]; className?: string; children: ReactNode }) {
+  const inside = useContext(InsideShown)
+  if (!inside && !shown(props.name, props.id)) return <PartShell {...props} />
+  return (
+    <InsideShown value>
+      <FullPart {...props} />
+    </InsideShown>
+  )
+}
+
+/**
+ * 図1点の書き出し(lib/only)で、書き出さない部品の空の包み。図の一覧と名前が変わらないよう、Part と同じ印と余白だけを持つ。
+ * data-capture-shell は、書き出す図がこの中に入っていて描かれなかったことを CLI が知るため(そのときは文書全体を開き直す)
+ */
+function PartShell({ name, id, items, className }: { name: string; id?: string; items?: string[]; className?: string }) {
+  const { model } = useSpecData()
+  return (
+    <div
+      data-block={name}
+      data-figure-part={isFigurePart(model, name, id, items) || undefined}
+      data-part-id={id || undefined}
+      data-part-title={id ? partTitle(model.refs, id) : undefined}
+      data-capture-shell=""
+      className={cn("relative mt-7 mb-6", className)}
+    />
+  )
+}
+
+function FullPart({ name, label, id, items, className, children }: { name: string; label?: string; id?: string; items?: string[]; className?: string; children: ReactNode }) {
   const { model } = useSpecData()
   const root = useRef<HTMLDivElement>(null)
   const partEl = useCallback(() => root.current, [])

@@ -10,6 +10,14 @@ export function provideElk(m: () => ELK) {
   make = m
 }
 
+/**
+ * 最初の配置を待たずに ELK を作る。図1点の書き出し(lib/only)では図の配置がすぐに頼まれるので、ELK の読み込み(Worker の中で約70ms)を
+ * ページの描画と並べる。ふつうの表示では図のない文書もあるので、最初の配置のときに作る
+ */
+export function startElk() {
+  if (make) elk ??= make()
+}
+
 export function elkLayout<T extends ElkNode>(graph: T) {
   if (!make) throw new Error("ELK の作り方が渡されていません(provideElk)")
   return (elk ??= make()).layout(graph)

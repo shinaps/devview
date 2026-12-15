@@ -801,7 +801,17 @@ async function decodedSize(blob: Blob) {
   return size
 }
 export const captureApi: Window["__devviewCapture"] = {
-  list: () => captureParts().map(({ name, ids, title, heading, item, el }) => ({ name, ids, title, heading, item, width: el.offsetWidth, pick: pickOf(el) })),
+  list: () =>
+    captureParts().map(({ name, ids, title, heading, item, el }) => ({
+      name,
+      ids,
+      title,
+      heading,
+      item,
+      width: el.offsetWidth,
+      pick: pickOf(el),
+      shell: el.matches("[data-capture-shell]") || !!el.querySelector("[data-capture-shell]"),
+    })),
   selects: () => topSelects().map((e) => Number(e.dataset.selectCount ?? 1)),
   choose: (select, item) => {
     const el = topSelects()[select]

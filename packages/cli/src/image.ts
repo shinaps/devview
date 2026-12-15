@@ -151,8 +151,9 @@ async function image(html: string, spec: Spec, doc: string, pages: string[], o: 
   const type = o.format ?? formatOf(o.out) ?? "webp"
   // 図の一覧と、書き出す図の選び方は文書のデータから求める(Chrome を起動せずに一覧を出し、書き出すときは図のあるページだけを開く)
   let picks: Found[] = []
+  let parts: Found[] = []
   if (o.section === undefined && !o.page) {
-    const parts = collect(spec, pages)
+    parts = collect(spec, pages)
     if (o.list) {
       const listed = parts.map(({ p, page: pg }) => {
         const self = parts.findIndex((x) => x.p === p)
@@ -189,12 +190,14 @@ async function image(html: string, spec: Spec, doc: string, pages: string[], o: 
     /**
      * そのページを開き、図の配置とフォントの読み込みが済むまで待つ。ページは URL の ?page= で開く(ビューアが開いたときに読む)。
      * whole が false(図を1つずつ撮る)なら、ページ全体の配置は待たない: 撮る図の配置は撮るときに待つ(capturePart)ので、
-     * ほかの部品(コードの色付けなど)の配置を待つと、その分だけ図の書き出しが遅れる
+     * ほかの部品(コードの色付けなど)の配置を待つと、その分だけ図の書き出しが遅れる。
+     * solo を渡すと、その図だけを描くページ(ビューアの lib/only)で開く。ほかの図・コード・表は空の包みになり、図の一覧と名前は変わらない
      */
     let opened: string | undefined
-    const open = async (id: string, whole = true) => {
+    const open = async (id: string, whole = true, solo?: FigurePart) => {
       const url = new URL(pathToFileURL(html).href)
       if (id) url.searchParams.set("page", id)
+      if (solo) url.searchParams.set("only", `${solo.block}:${solo.ids.join(" ")}`)
       // 待ちの時間切れ(TimeoutError)は、呼び出し元(index.ts の images)が文にする
       await page.goto(url.href)
       await page.locator("main article").first().waitFor({ timeout: 15000 })
@@ -267,10 +270,13 @@ async function image(html: string, spec: Spec, doc: string, pages: string[], o: 
     // --all は1枚の失敗で止めず、全部を試してから書き出せなかった図をまとめて出す
     const failed: string[] = []
     let shown: [number, number] | undefined
+    // 図を1つだけ書き出すときは、その図だけを描くページで開く。ID のない部品(コード・グラフなど)は同じ種類の部品と見分けられず、
+    // select の項目の中の図は項目を選んで描くので、文書全体を開く
+    const only = picks.length === 1 && !picks[0].at && picks[0].p.ids.length ? picks[0].p : undefined
     for (const { p, i, page: pg, at, shown: shownName } of picks) {
       // ページを開き直すと、どの select も最初の項目に戻る
       if (pg !== opened) {
-        await open(pg, false)
+        await open(pg, false, only)
         shown = undefined
       }
       if (at?.join() !== shown?.join()) {
@@ -278,9 +284,17 @@ async function image(html: string, spec: Spec, doc: string, pages: string[], o: 
         shown = at
       }
       // データから求めた図と画面の図が同じかを、撮る前に名前で確かめる(違えば別の図を書き出さずに失敗にする)
-      const drawn = (await page.evaluate(`window.__devviewCapture.list().map((p) => p.name)`)) as string[]
-      if (drawn[i] !== shownName) {
-        o.warn(`${p.name}: 画面の図と一覧が食い違いました(${drawn[i] ?? "なし"})。devview serve で文書を開き、図が描けるか確かめてください`)
+      const list = async () => (await page.evaluate(`window.__devviewCapture.list().map((p) => ({ name: p.name, shell: p.shell }))`)) as { name: string; shell: boolean }[]
+      let drawn = await list()
+      // 書き出す図か、その中の部品が空の包みのとき、または描かなかった部品の中に図が入っていてページの図の並びがずれたときは、
+      // 文書全体を開き直す(並びは、名前の合う別の図を撮らないよう、そのページの図の全体で比べる)
+      const order = parts.filter((x) => x.page === pg && !x.at).map((x) => x.shown)
+      if (only && (drawn[i]?.shell || drawn.map((d) => d.name).join("\n") !== order.join("\n"))) {
+        await open(pg, false)
+        drawn = await list()
+      }
+      if (drawn[i]?.name !== shownName) {
+        o.warn(`${p.name}: 画面の図と一覧が食い違いました(${drawn[i]?.name ?? "なし"})。devview serve で文書を開き、図が描けるか確かめてください`)
         failed.push(p.name)
         continue
       }

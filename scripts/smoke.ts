@@ -8385,6 +8385,26 @@ const checkFigureList = async () => {
     const items = (await listed(md)).filter((l) => l.item).length
     if (items < 4) fail(`選んで見る部品の項目の図が一覧に足りない(${items} 点)`)
     if ((await listed(view)).length < 3) fail("添付の図の中の部品が一覧にない")
+    // 図1点の書き出しは、ID のある図をその図だけを描くページ(?only=)で開く。中の部品(添付の図の中の構成図など)も描き、
+    // 描けなかった図は文書全体を開き直す。中の部品が空の包みのまま撮られると図が縮むので、文書全体を開く --all の同じ図と名前と寸法で比べる
+    for (const file of [view, join(root, "examples/cloudflare-upload.md")]) {
+      const html = join(dir, `${basename(file)}.solo.html`)
+      await cli("publish", file, "-o", html, "--no-link-icons")
+      const spec = loadDocument(file).spec!
+      const opts = { all: false, page: false, dark: false, orient: "auto", log: () => {}, warn: fail } as const
+      const written = async (o: Partial<ImageOpts>) => {
+        const out: string[] = []
+        const code = await exportImages(html, file, spec, { ...opts, ...o }, true, (s) => out.push(s), browser)
+        return code ? [] : (JSON.parse(out.join("\n")) as { name: string; width: number; height: number }[])
+      }
+      const size = (w?: { name: string; width: number; height: number }) => w && `${w.name} ${w.width}×${w.height}`
+      const all = await written({ all: true, out: join(dir, `${basename(file)}.all`) })
+      for (const l of (await listed(file)).filter((x) => x.target && x.ids.length && !x.item)) {
+        const [one] = await written({ target: l.target!, out: join(dir, "solo.webp") })
+        const whole = all.find((w) => w.name === l.name)
+        if (!one || !whole || size(one) !== size(whole)) fail(`図1点の書き出しで「${l.target}」の図が、--all の同じ図と違う(${size(one)}・${size(whole)})`)
+      }
+    }
   } finally {
     await ctx.close()
   }
