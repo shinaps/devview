@@ -11,8 +11,8 @@ export function provideElk(m: () => ELK) {
 }
 
 /**
- * 最初の配置を待たずに ELK を作る。図1点の書き出し(lib/only)では図の配置がすぐに頼まれるので、ELK の読み込み(Worker の中で約70ms)を
- * ページの描画と並べる。ふつうの表示では図のない文書もあるので、最初の配置のときに作る
+ * 最初の配置を待たずに ELK を作る。ELK の Worker の起動と読み込みを本文の最初の描画と並べる(配置を頼むのは描画の後)。
+ * 図のない文書では作らない(Worker の分のメモリを使う)
  */
 export function startElk() {
   if (make) elk ??= make()

@@ -14,9 +14,12 @@ export type { Token }
  * Worker の作り方はアプリの入口(main.tsx)が渡す(Vite のビルドで1ファイルに入れる書き方なので、テストなどほかの読み手には持ち込まない)。
  */
 
-let makeWorker: (() => Worker) | undefined
-/** 色付けの Worker の作り方を渡す。渡さなければ主スレッドで色付けする */
-export function highlightInWorker(make: () => Worker) {
+let makeWorker: ((init: string) => Worker) | undefined
+/**
+ * 色付けの Worker の作り方を渡す。渡さなければ主スレッドで色付けする。
+ * init は Worker に最初に渡す文法と依頼(JSON)。Worker の名前にして渡す(Worker は起動してすぐ self.name で読む)
+ */
+export function highlightInWorker(make: (init: string) => Worker) {
   makeWorker = make
 }
 
@@ -30,8 +33,29 @@ export function registerGrammars(paths: Record<string, string> | undefined, gram
   for (const [p, l] of Object.entries(paths ?? {})) langs.set(p, l)
   if (!grammars?.length) return
   local.add(grammars)
-  // 文法が届いたら Worker を起動して渡す(Worker のスクリプトの読み込みを、本文の描画と並べる)
-  send({ grammars })
+  // Worker をまだ作っていなければ、作るときに届いた文法をまとめて渡す
+  if (worker) worker.postMessage({ grammars })
+}
+
+type HighlightRequest = { key: string; text: string; lang: string }
+const keyOf = (lang: string, text: string) => `${lang}\0${text}`
+
+/**
+ * 文書のコードの色付けを、本文を描く前にまとめて頼む。描画の中で頼むと、Worker が受け取るのは最初の描画が終わった後になる
+ * (起動の済んでいない Worker への postMessage は主スレッドが預かり、手が空くまで渡さない)。
+ * Worker を使えないときは頼まない(主スレッドで色付けすると最初の描画が遅れる。描くときに部品が頼む)
+ */
+export function prefetchHighlight(codes: { path: string; text: string }[]) {
+  const rs: HighlightRequest[] = []
+  for (const { path, text } of codes) {
+    const lang = langs.get(path)
+    if (!lang) continue
+    const key = keyOf(lang, text)
+    if (cache.has(key) || waiting.has(key)) continue
+    waiting.set(key, { text, lang })
+    rs.push({ key, text, lang })
+  }
+  if (rs.length && !request(rs)) for (const r of rs) waiting.delete(r.key)
 }
 
 // 同じコードを二度色付けしない。serve では保存のたびに新しい中身のコードが届くので、数に上限を付け、長く使っていないものから捨てる。
@@ -67,10 +91,14 @@ let worker: Worker | null | undefined
 const NO_REPLY = 3000
 let silence: ReturnType<typeof setTimeout> | undefined
 
-function send(message: { grammars?: LanguageRegistration[]; key?: string; text?: string; lang?: string }): boolean {
+/** 色付けを Worker に頼む。Worker を使えなければ false(呼び手が主スレッドで色付けする) */
+function request(rs: HighlightRequest[]): boolean {
   if (worker === undefined) {
+    // 最初の文法と依頼は、作るときに名前で渡す。作った直後に postMessage で送ると、主スレッドが預かったまま最初の描画が終わるまで
+    // 届かない(写真の文書で約50ms)。Blob の URL を渡して Worker から同期で読む形は、読み終えるのに主スレッドを待ち、さらに遅かった。
+    // 名前は Worker が動く間残る(文法の JSON の分。写真の文書で約0.35MB)
     try {
-      worker = makeWorker && typeof Worker !== "undefined" ? makeWorker() : null
+      worker = makeWorker && typeof Worker !== "undefined" ? makeWorker(JSON.stringify({ grammars: local.grammars(), requests: rs })) : null
     } catch {
       worker = null
     }
@@ -82,13 +110,10 @@ function send(message: { grammars?: LanguageRegistration[]; key?: string; text?:
         changed()
       }
       worker.onerror = giveUp
-      // 主スレッドの色付け器と同じ文法を渡す(先に Worker を作る前に届いた分も)
-      if (!message.grammars) worker.postMessage({ grammars: local.grammars() })
     }
-  }
+  } else if (worker) for (const r of rs) worker.postMessage(r)
   if (!worker) return false
-  worker.postMessage(message)
-  if (message.key !== undefined && silence === undefined) watch()
+  if (silence === undefined) watch()
   return true
 }
 
@@ -115,7 +140,7 @@ function giveUp() {
  */
 export function useHighlight(text: string, path: string): { lines: Token[][]; busy: boolean } {
   const lang = langs.get(path)
-  const key = lang && `${lang}\0${text}`
+  const key = lang && keyOf(lang, text)
   const hit = useSyncExternalStore(subscribe, () => (key ? cache.get(key) : undefined))
   useLayoutEffect(() => {
     if (!key) return
@@ -138,7 +163,7 @@ export function useHighlight(text: string, path: string): { lines: Token[][]; bu
   // 描画の中で頼む(描き終えるのを待たずに色付けを始める)。同じコードを二度頼まない
   if (!waiting.has(key)) {
     waiting.set(key, { text, lang })
-    if (!send({ key, text, lang })) {
+    if (!request([{ key, text, lang }])) {
       waiting.delete(key)
       const lines = local.tokens(text, lang)
       store(key, lines)

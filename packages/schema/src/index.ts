@@ -2062,6 +2062,18 @@ export function diffSides(diff: string): [old: string[], now: string[]] {
   return [side("-"), side("+")]
 }
 
+/**
+ * 文書の中でビューアが色付けするコード(色付けの言語を引くパスと中身)。差分は変更前・変更後のそれぞれ(diffSides)、コードの囲みはその中身。
+ * 本文(blocks)の順に並べ、レビューのコードは後に置く。CLI は全ページで要る文法を選び、ビューアは開くページの分を本文を描く前にまとめて色付けに頼む
+ */
+export const highlightedCodes = (spec: Spec, blocks = specBlocks(spec)): { path: string; text: string }[] => {
+  const sides = (code: { path: string; diff?: string }) => (code.diff ? diffSides(code.diff).map((side) => ({ path: code.path, text: side.join("\n") })) : [])
+  return [
+    ...allBlocks(blocks).flatMap((b) => (b.type === "diff" ? sides(b.code) : b.type === "code" && b.lang ? [{ path: fencePath(b.lang), text: b.text }] : [])),
+    ...[...(spec.review?.focus ?? []), ...(spec.review?.items ?? [])].flatMap((r) => r.code.flatMap(sides)),
+  ]
+}
+
 /** 囲みの開きの行(` が3つ以上と、後ろに言語・語) */
 const FENCE = /^(`{3,})\s*(\S*)\s*(.*)$/
 /**

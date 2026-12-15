@@ -11,6 +11,47 @@ import ELK from "elkjs/lib/elk-api.js"
  * 返事は ELK の初期化(遅い端末でも1秒ほど)の後に来る。一度返事があれば、配置に時間がかかっても待つ */
 const NO_REPLY = 5000
 
+/**
+ * Worker の中で、ELK を読み込んだ直後に小さな図を1つ配置しておく(結果は捨てる。ELK の返事も送らない)。最初の配置は ELK のコードが
+ * まだ最適化されておらず、写真の文書では最初の返事が次の返事より約20ms遅い。Worker は本文の最初の描画の間は依頼がなく空いているので、
+ * その間に済ませる。後の配置の座標は変わらない(ELK は配置ごとに状態を作り直す)。登録は ELK の API が後で送るものと同じ。
+ * 温めに失敗しても Worker は止めない(温めないのと同じ)
+ */
+const WARM = `\n;{const h=self.onmessage,p=self.postMessage;self.postMessage=()=>{};try{${[
+  { cmd: "register", algorithms: ["layered", "stress", "mrtree", "radial", "force", "disco", "sporeOverlap", "sporeCompaction", "rectpacking"], id: 0 },
+  {
+    cmd: "layout",
+    id: 0,
+    graph: {
+      id: "root",
+      layoutOptions: {
+        "elk.algorithm": "layered",
+        "elk.direction": "RIGHT",
+        "elk.hierarchyHandling": "INCLUDE_CHILDREN",
+        "elk.edgeRouting": "ORTHOGONAL",
+        "elk.json.edgeCoords": "ROOT",
+      },
+      children: [
+        {
+          id: "zone",
+          children: [
+            { id: "a", width: 80, height: 40 },
+            { id: "b", width: 80, height: 40 },
+          ],
+        },
+        { id: "c", width: 80, height: 40 },
+      ],
+      edges: [
+        { id: "ab", sources: ["a"], targets: ["b"], labels: [{ id: "l", text: "x", width: 30, height: 20 }] },
+        { id: "bc", sources: ["b"], targets: ["c"] },
+        { id: "ca", sources: ["c"], targets: ["a"] },
+      ],
+    },
+  },
+]
+  .map((m) => `h({data:${JSON.stringify(m)}})`)
+  .join(";")}}catch{}finally{self.postMessage=p}}`
+
 type Port = { postMessage(message: unknown): void; terminate?(): void; onmessage: ((e: { data: unknown }) => void) | null }
 
 export function elkInWorker(source: string) {
@@ -50,7 +91,7 @@ function fallbackWorker(source: string): Port {
   let target: Port
   try {
     // URL は Worker が読み込んでから、Worker の中で破棄する(作った直後に破棄すると、読み込みと競合するブラウザがある)
-    const url = URL.createObjectURL(new Blob(["URL.revokeObjectURL(self.location.href);\n", source], { type: "text/javascript" }))
+    const url = URL.createObjectURL(new Blob(["URL.revokeObjectURL(self.location.href);\n", source, WARM], { type: "text/javascript" }))
     const worker = new Worker(url)
     const giveUp = () => {
       clearTimeout(silence)

@@ -2,7 +2,18 @@ import { execFileSync } from "node:child_process"
 import { existsSync, readFileSync, realpathSync } from "node:fs"
 import { dirname, join, relative } from "node:path"
 import { homedir } from "node:os"
-import { allBlocks, diffSides, fencePath, specBlocks, specCodes, type Spec, type ViewerDocument, type Served, type LiveRuntimes, type Published } from "@shinaps/devview-schema"
+import {
+  allBlocks,
+  fencePath,
+  highlightedCodes,
+  specBlocks,
+  specCodes,
+  type Spec,
+  type ViewerDocument,
+  type Served,
+  type LiveRuntimes,
+  type Published,
+} from "@shinaps/devview-schema"
 import { inlineData, withDocumentData } from "./html.js"
 import { grammarsFor, langsFor } from "./highlight.js"
 import { iconCache, iconsFor } from "./icons.js"
@@ -33,15 +44,8 @@ const codePaths = (spec: Spec) =>
     ...allBlocks(specBlocks(spec)).flatMap((b) => (b.type === "code" && b.lang ? [fencePath(b.lang)] : [])),
   ])
 
-/**
- * 色付けするコードと言語(要る文法を選ぶのに使う)。ビューアが色付けするのと同じ単位にする: 差分は変更前・変更後のそれぞれ(diffSides)、
- * 文書のコードの囲みはその中身
- */
-const codeTexts = (spec: Spec, langs: Record<string, string>) =>
-  [
-    ...specCodes(spec).flatMap((x) => (x.code.diff ? diffSides(x.code.diff).map((side) => ({ path: x.code.path, text: side.join("\n") })) : [])),
-    ...allBlocks(specBlocks(spec)).flatMap((b) => (b.type === "code" && b.lang ? [{ path: fencePath(b.lang), text: b.text }] : [])),
-  ].flatMap((c) => (langs[c.path] ? [{ lang: langs[c.path], text: c.text }] : []))
+/** 色付けするコードと言語(要る文法を選ぶのに使う。ビューアが色付けするのと同じ単位) */
+const codeTexts = (spec: Spec, langs: Record<string, string>) => highlightedCodes(spec).flatMap((c) => (langs[c.path] ? [{ lang: langs[c.path], text: c.text }] : []))
 
 /** 配信・書き出しともに文書固有のデータと共有可能な資材を分ける。文法やアイコンは複数文書でも一度だけ入れる。 */
 function entry({ file, images, spec, live }: Loaded, roots = new Map<string, string>()): ViewerDocument {
