@@ -136,7 +136,7 @@ export const OPENER = '[data-thumb][role="button"]'
 
 /** 画像のダイアログに出すもの。images が空なら失敗(reason が理由) */
 export type Shown = { images: { url: string; file: string }[]; reason: string }
-export const shownOf = (images: { name: string; blob: Blob }[], reason: string): Shown => ({
+export const shownOf = (images: { name: string; blob: Blob }[], reason = "埋め込みの枠では、画像を右クリックまたは長押しして保存してください。"): Shown => ({
   images: images.map((i) => ({ url: URL.createObjectURL(i.blob), file: `${i.name}.${extOf(i.blob)}` })),
   reason,
 })

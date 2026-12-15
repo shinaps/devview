@@ -29,13 +29,15 @@ export function docScroller(): { page: boolean; box: HTMLElement } {
 
 /** 要素を縦に送る、いちばん近いスクロールする箱(なければ null) */
 export function scrollBox(el: Element): Element | null {
-  let sc: Element | null = el.parentElement
-  while (sc && !(/(auto|scroll)/.test(getComputedStyle(sc).overflowY) && sc.scrollHeight > sc.clientHeight)) sc = sc.parentElement
-  return sc
+  // 狭い画面では body の overflow がビューポートに移る。body 自体を送っても本文は動かない。
+  for (let sc = el.parentElement; sc && sc !== document.body && sc !== document.documentElement; sc = sc.parentElement) {
+    if (/(auto|scroll)/.test(getComputedStyle(sc).overflowY) && sc.scrollHeight > sc.clientHeight) return sc
+  }
+  return null
 }
 
 /** 要素まで送る。動きを減らす設定(prefers-reduced-motion)の人には、なめらかに動かさず、すぐ送る */
-export function reveal(el: Element | null | undefined, block: ScrollLogicalPosition) {
+export function reveal(el: Element | null | undefined) {
   if (!el) return
   // 図(React Flow)の中のコンポーネントは、scrollIntoView を使わず、ページの側だけを送る。scrollIntoView ははみ出しを隠した図の枠の中までずらして図を崩す
   // (図の中でコンポーネントを見せるのは、図の側が倍率と位置を変えて行う)
@@ -44,15 +46,13 @@ export function reveal(el: Element | null | undefined, block: ScrollLogicalPosit
     const host = sc ?? document.scrollingElement!
     const view = sc ? sc.getBoundingClientRect() : { top: 0, height: innerHeight }
     const r = el.getBoundingClientRect()
-    const inView = r.top >= view.top && r.bottom <= view.top + view.height
-    if (block === "nearest" && inView) return
-    const to = block === "start" ? view.top : view.top + (view.height - r.height) / 2
+    const to = view.top + (view.height - r.height) / 2
     host.scrollBy({ top: r.top - to, behavior: scrollBehaviorFor(r.top - to, view.height) })
     return
   }
   const sc = scrollBox(el)
   const view = sc ? sc.getBoundingClientRect() : { top: 0, height: innerHeight }
-  el.scrollIntoView({ block, behavior: scrollBehaviorFor(el.getBoundingClientRect().top - view.top, view.height) })
+  el.scrollIntoView({ block: "center", behavior: scrollBehaviorFor(el.getBoundingClientRect().top - view.top, view.height) })
 }
 
 export const theme = (): "light" | "dark" => {

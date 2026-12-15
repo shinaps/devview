@@ -1,5 +1,5 @@
 import { pushPlace } from "./nav"
-import { reveal } from "./utils"
+import { arrive } from "./land"
 import { docHeadings, matchHeading, parseDoc, type DocHeading, type Spec } from "@shinaps/devview-schema"
 import type { Model } from "./model"
 
@@ -34,8 +34,11 @@ type Head = DocHeading
  * 要素の ID(コンポーネントの api・テーブルの photos・レビューの注目点の R-1 など)とは重ねない
  */
 export function outline(model: Pick<Model, "spec" | "refs" | "page" | "pages">): Head[] {
-  const { spec, refs } = model
-  return docHeadings(spec, parseDoc(docText(spec)), [...refs.keys(), ...(spec.review?.focus.map((f) => f.id) ?? [])], assumptionsEnd(model))
+  return pageHeadings(model, model.page, parseDoc(docText(model.spec)))
+}
+
+export function pageHeadings({ spec, refs, pages }: Pick<Model, "spec" | "refs" | "pages">, page: string, blocks: ReturnType<typeof parseDoc>): Head[] {
+  return docHeadings(spec, blocks, [...refs.keys(), ...(spec.review?.focus.map((f) => f.id) ?? [])], assumptionsEnd({ page, pages }))
 }
 
 /**
@@ -91,6 +94,6 @@ export function jumpToHeading(target: number | HTMLElement | undefined, push = t
     } catch {
       /* URL を書き換えられなくても、見出しへは送れている */
     }
-  reveal(el, "start")
+  arrive(el)
   dispatchEvent(new CustomEvent(JUMP_EVENT, { detail: el.id }))
 }

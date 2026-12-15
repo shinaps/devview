@@ -21,7 +21,11 @@ export const saveHtml = () => dispatchEvent(new Event(SAVE_HTML))
 const DONE_MS = 1200
 const TIP = "保存"
 export const imageSaveLabel = (model: Model) => (model.pages.length <= 1 ? "ページを画像で保存" : inFrame() ? "全ページの画像を表示" : "全ページを画像で保存（ZIP）")
-export const htmlSaveLabel = (guide: boolean) => (guide ? "ガイド全体を HTML で保存" : "文書を HTML で保存")
+export function htmlSaveLabel({ guide, source, specs }: Pick<Loaded, "guide" | "source" | "specs">) {
+  if (guide) return "ガイド全体を HTML で保存"
+  if (specs.length === 1) return "文書を HTML で保存"
+  return source === "embedded" ? `全${specs.length}文書を HTML で保存` : "この文書を HTML で保存"
+}
 
 /** HTML を保存できなかったときのダイアログ(題と、代わりにできること) */
 type Note = { title: string; reason: string }
@@ -71,7 +75,7 @@ export function SaveMenu({ data, example }: { data: Pick<Loaded, "model" | "sour
     once(async () => {
       try {
         const { name, images, folder } = await capture(example)
-        if (inFrame()) setShown(shownOf(images, "埋め込みの枠の中では、ここから保存できないことがあります。画像を右クリックして保存してください。"))
+        if (inFrame()) setShown(shownOf(images))
         else {
           download(images.length > 1 ? await zip(images.map((i) => ({ name: `${folder}${i.name}.${extOf(i.blob)}`, blob: i.blob }))) : images[0].blob, name)
           setDone(true)
@@ -152,7 +156,7 @@ export function SaveMenu({ data, example }: { data: Pick<Loaded, "model" | "sour
           {canHtml && (
             <DropdownMenuItem data-save="html" onClick={() => void html()}>
               <FileCode strokeWidth={1.75} aria-hidden="true" />
-              {htmlSaveLabel(!!guide)}
+              {htmlSaveLabel(data)}
             </DropdownMenuItem>
           )}
         </DropdownMenuContent>

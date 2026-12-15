@@ -157,6 +157,7 @@ export async function checkHtmlSave({ browser, base, dir, root, failures, until,
     // 大きく見る画面は上のバーを覆うので、⌘K の「文書を HTML で保存」で保存する(検索から保存できることも見る)
     await page.keyboard.press(process.platform === "darwin" ? "Meta+k" : "Control+k")
     await page.locator("[cmdk-input]").fill("HTML で保存")
+    if (!(await page.locator("[cmdk-item][data-value='act:html']").innerText()).includes("全2文書")) fail("再保存する HTML に全2文書が含まれることが分からない")
     const [dl] = await Promise.all([page.waitForEvent("download", { timeout: 15000 }), page.locator("[cmdk-item][data-value='act:html']").click()]).catch(() => [])
     const saved = dl && { name: dl.suggestedFilename(), text: readFileSync(await dl.path(), "utf8") }
     if (!saved) fail("⌘K の「文書を HTML で保存」で保存されない")

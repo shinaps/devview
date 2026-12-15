@@ -1,11 +1,11 @@
 import { land } from "./land"
 import { revealRef } from "./select"
-import { isOurPlace, pageUrl, placeTop, pushPlace, readingTop, recallSpot, rememberSpot, restorePlace, urlPage, watchPlaces } from "./nav"
+import { isOurPlace, pageUrl, placeTop, pushPlace, readerUrl, renderedRef, readingTop, recallSpot, rememberSpot, restorePlace, urlPage, watchPlaces } from "./nav"
 import { findHeading, jumpToHeading } from "./doc"
 import { docScroller } from "./utils"
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useEffectEvent, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react"
 import { useDocuments } from "./useDocuments"
-import { buildModel, documentKey, pageModel, type Loaded, type Model } from "./model"
+import { buildModel, documentKey, documentSpec, pageModel, type Loaded, type Model } from "./model"
 import type { Spec } from "@shinaps/devview-schema"
 
 /** 文書の中身と読み込み。更新されたときだけ変わる。 */
@@ -84,9 +84,9 @@ const UICtx = createContext<UIStore | null>(null)
 
 export function SpecProvider({ initial, reader, children }: { initial: Loaded; reader?: string; children: ReactNode }) {
   const [page, setPage] = useState(urlPage)
-  const { data, openSpec, changed, failed, retry } = useDocuments(initial, setPage)
+  const { data, openSpec, changed, failed, retry, restoreDocument } = useDocuments(initial, setPage)
   // 開いている文書を URL の ?doc= に出す(読み直し・共有・ブックマークで同じ文書を開く)。文書が1つなら URL を飾らない。
-  // 履歴は積まずに今の項目を書き換える(戻る・進むの履歴は文書の中の移動が使う)。文書を切り替えたら、前の文書の # の行き先は捨てる
+  // 選択と履歴移動では URL が既に決まっている。初回表示やファイルの増減による変更だけを補う。
   const key = data.specs.length ? documentKey(data) : undefined
   const shownKey = useRef(key)
   useEffect(() => {
@@ -95,7 +95,7 @@ export function SpecProvider({ initial, reader, children }: { initial: Loaded; r
     shownKey.current = key
     const url = new URL(location.href)
     const had = url.searchParams.get("doc")
-    if (!switched && (had === data.currentId || (data.specs.length < 2 && !had))) return
+    if (had === data.currentId || (!switched && data.specs.length < 2 && !had)) return
     if (had || data.specs.length > 1) url.searchParams.set("doc", data.currentId)
     if (switched) {
       url.hash = ""
@@ -116,7 +116,7 @@ export function SpecProvider({ initial, reader, children }: { initial: Loaded; r
       <ChangedCtx.Provider value={changed}>
         {/* 構成図の寄せ先は文書ごとのもの。文書を切り替えたら作り直し、前の文書の要素IDを引きずらない */}
         {key ? (
-          <UIProvider key={key} reader={reader}>
+          <UIProvider key={key} reader={reader} restoreDocument={restoreDocument}>
             {children}
           </UIProvider>
         ) : (
@@ -127,7 +127,7 @@ export function SpecProvider({ initial, reader, children }: { initial: Loaded; r
   )
 }
 
-function UIProvider({ reader, children }: { reader?: string; children: ReactNode }) {
+function UIProvider({ reader, children, restoreDocument }: { reader?: string; children: ReactNode; restoreDocument: (page: string) => boolean }) {
   const [focus, setFocus] = useState<UIStore["focus"]>(null)
   const { model, page, setPage, currentId } = useSpecData()
   // 同じファイルでも一覧での id は変わり得るので、履歴には表示中の id を使う
@@ -143,7 +143,7 @@ function UIProvider({ reader, children }: { reader?: string; children: ReactNode
   // 履歴を積まずに移る(開いたときの # と、「戻る」「進む」で位置を覚えていない項目へ)
   const move = useCallback((id: string) => {
     setFocus((f) => ({ id, n: (f?.n ?? 0) + 1 }))
-    const find = () => document.querySelector(`main [data-ref="${CSS.escape(id)}"]`)
+    const find = () => renderedRef(id)
     // 行き先が選んで見るの選ばれていない項目の中なら、その項目に切り替えてから移る。
     // 図(構成図など)の中の要素は配置を終えてから現れるので、現れるまで待つ(数秒で打ち切る)
     let left = find() || !revealRef(id) ? 0 : 180
@@ -161,7 +161,7 @@ function UIProvider({ reader, children }: { reader?: string; children: ReactNode
   const toHash = useCallback(
     (h: string, push = false) =>
       requestAnimationFrame(() => {
-        const heading = !document.querySelector(`main [data-ref="${CSS.escape(h)}"]`) && findHeading(h)
+        const heading = !renderedRef(h) && findHeading(h)
         if (heading) jumpToHeading(heading, push)
         else move(h)
       }),
@@ -172,10 +172,7 @@ function UIProvider({ reader, children }: { reader?: string; children: ReactNode
     (to: string, hash?: string, drill?: string) => {
       if (reader) {
         if (drill && document.querySelector(`main [data-drill="${CSS.escape(drill)}"]`)) return landDrill(drill)
-        const url = new URL(reader, location.href)
-        if (to) url.searchParams.set("page", to)
-        url.hash = hash ?? drill ?? ""
-        return location.assign(url)
+        return location.assign(readerUrl(reader, to, hash ?? drill))
       }
       const cur = now.current.page
       if (to === cur) {
@@ -204,7 +201,7 @@ function UIProvider({ reader, children }: { reader?: string; children: ReactNode
   // 押して移るときは、飛ぶ前の位置を履歴に残し、URL の # を移った先の ID にする。今のページになければ、その要素を置いたページへ移ってから着く
   const go = useCallback(
     (id: string) => {
-      if (document.querySelector(`main [data-ref="${CSS.escape(id)}"]`) || revealRef(id)) pushPlace(id)
+      if (renderedRef(id) || revealRef(id)) pushPlace(id)
       else {
         const at = now.current.model.placements.get(id)
         if (reader || (at !== undefined && at !== now.current.page)) return openPage(at ?? "", id)
@@ -296,7 +293,7 @@ function UIProvider({ reader, children }: { reader?: string; children: ReactNode
     // 部品だけを見る画面と全文の読書位置を混ぜない。見本にないリンク先は全文で開く。
     // 「戻る」「進む」: 位置を覚えている項目ならそこへすぐ移る。覚えていなければ # の行き先へ(履歴は積まない)
     const onPop = (e: PopStateEvent) => {
-      if (onPageMove(e.state)) return
+      if (restoreDocument(now.current.page) || onPageMove(e.state)) return
       if (!restorePlace(e.state) && isOurPlace(e.state)) onHash()
     }
     // # だけが変わったとき(手で書き換えた・# のリンク)。履歴を行き来したときも popstate の後に来るので、ビューアの項目なら popstate で済んでいる
@@ -317,7 +314,7 @@ function UIProvider({ reader, children }: { reader?: string; children: ReactNode
       removeEventListener("popstate", onPop)
       removeEventListener("hashchange", onHashChange)
     }
-  }, [reader])
+  }, [reader, restoreDocument])
 
   const back = memory.length ? (model.pages.find((p) => p.id === memory.at(-1)!.page)?.title ?? null) : null
   const value = useMemo<UIStore>(() => ({ reader, go, focus, openPage, back, goBack }), [reader, go, focus, openPage, back, goBack])
@@ -329,7 +326,7 @@ const sigs = new WeakMap<Model["pages"], string>()
 function docSig(model: Model): string {
   let sig = sigs.get(model.pages)
   if (sig === undefined) {
-    const text = JSON.stringify({ ...model.spec, doc: model.pages[0]?.doc })
+    const text = JSON.stringify(documentSpec(model))
     // FNV-1a。読み手の手元で見分けるだけなので、短く速いものでよい
     let h = 0x811c9dc5
     for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193)

@@ -4,7 +4,7 @@ import { ContextMenu, ContextMenuContent, ContextMenuGroup, ContextMenuItem, Con
 import { copyText } from "../lib/clipboard"
 import { copyTarget, type CopyItem as CopyItemData, type CopyTarget } from "../lib/copy"
 import { shareUrl } from "../lib/nav"
-import { useSpecData } from "../lib/store"
+import { useSpecData, useUI } from "../lib/store"
 
 /**
  * 要素(行・カード・図の部品)とコードの場所を右クリックすると、名前や会話の書き出しをコピーできるメニューを出す。
@@ -14,6 +14,7 @@ import { useSpecData } from "../lib/store"
  */
 export function CopyMenu({ children }: { children: ReactNode }) {
   const { model } = useSpecData()
+  const { reader } = useUI()
   const [menu, setMenu] = useState<{ target: CopyTarget; at: { x: number; y: number } }>()
   const [open, setOpen] = useState(false)
   return (
@@ -28,7 +29,7 @@ export function CopyMenu({ children }: { children: ReactNode }) {
         if (!found || getSelection()?.toString().trim()) return
         // 移れる要素(要素ID・実装レビューの注目点)には、その要素へのリンクも添える(相手も開ける所で開いているときだけ)。コードの場所は移り先にならない
         // 要素を置いたページが別なら、そのページを開く URL にする
-        const url = key && (model.refs.has(key) || model.spec.review?.focus.some((f) => f.id === key)) ? shareUrl(key, model.placements.get(key)) : undefined
+        const url = key && (model.refs.has(key) || model.spec.review?.focus.some((f) => f.id === key)) ? shareUrl(key, model.placements.get(key), reader) : undefined
         const target = url ? { ...found, items: [...found.items, { label: "この要素へのリンクをコピー", text: url, link: true }] } : found
         e.preventDefault()
         setMenu({ target, at: { x: e.clientX, y: e.clientY } })

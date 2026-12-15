@@ -13,7 +13,7 @@ const placeOf = (state: unknown): Place["devview"] | undefined => (state && type
 
 /**
  * いまの履歴の項目に、本文のスクロールの位置を書き込む。どの文書のどのページの位置かも添える
- * (文書を切り替えても履歴の項目は同じなので、前の文書の位置を次の文書に当てないため)
+ * (保存で文書が入れ替わったときに、前の文書の位置を次の文書に当てないため)
  */
 function saveTop(): Place["devview"] {
   const a = document.querySelector<HTMLElement>("main article[data-doc-id]")
@@ -35,8 +35,11 @@ function saveTop(): Place["devview"] {
 export function pushPlace(id?: string, page?: string): boolean {
   const hash = id === undefined ? undefined : `#${id}`
   if (page === undefined && hash !== undefined && safeDecode(location.hash) === hash) return true
+  return pushUrl(page === undefined ? hash : pageUrl(page, id))
+}
+
+export function pushUrl(url?: string): boolean {
   saveTop()
-  const url = page === undefined ? hash : pageUrl(page, id)
   try {
     history.pushState({ devview: {} } satisfies Place, "", url)
     return true
@@ -112,18 +115,29 @@ export function recallSpot(doc: string, sig: string): { page: string; top: numbe
   return s && s.sig === sig ? { page: s.page, top: s.top } : undefined
 }
 
+export const renderedRef = (id: string) => document.querySelector(`main [data-ref="${CSS.escape(id)}"]`)
+
+export function readerUrl(reader: string, page: string, id?: string) {
+  const url = new URL(reader, location.href)
+  if (page) url.searchParams.set("page", page)
+  url.hash = id ?? ""
+  return url.href
+}
+
 /**
  * その節・要素を開く URL(いまの URL の # をその id にしたもの)。相手もそのまま開ける所で開いているときだけ返す:
  * file:// は相手の手元にないパスになり、埋め込みの枠の中の URL は読み手に見えている URL ではない(枠を置いたページのもの)ので返さない。
  * page を渡すと ?page= をそのページにする(ほかのページに置いた要素のチップから写したとき。開いたときの # はいまのページの中だけを探す)
  */
-export function shareUrl(id: string, page?: string): string | undefined {
+export function shareUrl(id: string, page?: string, reader?: string): string | undefined {
   if (!/^https?:$/.test(location.protocol)) return undefined
   try {
     if (window.self !== window.top) return undefined
   } catch {
     return undefined
   }
+  // 見本固有の要素はその見本で開く。見本にない参照先だけ、クリックと同じく全文に移す。
+  if (reader && !renderedRef(id)) return readerUrl(reader, page ?? "", id)
   if (page !== undefined) return pageUrl(page, id)
   const url = new URL(location.href)
   url.hash = id

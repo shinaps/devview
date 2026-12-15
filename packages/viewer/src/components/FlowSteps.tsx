@@ -502,9 +502,7 @@ export function FlowSteps({ flow }: { flow: Flow }) {
  */
 function show(els: Element[], player: HTMLElement | null) {
   if (!els.length) return
-  let sc = scrollBox(els[0])
-  // body の overflow は(html が visible のとき)画面に移るので、body が見つかったら画面を送る(狭い画面ではページ全体が送られる。body を送っても動かない)
-  if (sc === document.body || sc === document.documentElement) sc = null
+  const sc = scrollBox(els[0])
   const host = sc ?? document.scrollingElement!
   const view = sc ? sc.getBoundingClientRect() : { top: 0, bottom: innerHeight }
   const covers = [...document.querySelectorAll("header")].filter((h) => /sticky|fixed/.test(getComputedStyle(h).position)).map((h) => h.getBoundingClientRect().bottom)

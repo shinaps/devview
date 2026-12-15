@@ -5,7 +5,7 @@ import { Braces, CircleHelp, Copy, Database, FileCode, Hash, ImageDown, Layers, 
 import { DIAGRAM_ICON } from "../doc/BoxDiagrams"
 import { CommandDialog, Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command"
 import { jumpToHeading, outline } from "../lib/doc"
-import { impactLines, KIND, type Model, type RefKind } from "../lib/model"
+import { documentSpec, impactLines, KIND, type Model, type RefKind } from "../lib/model"
 import { refName, shown, texts } from "../lib/refIndex"
 import { useSpecData, useUI } from "../lib/store"
 import { KindGlyph } from "./parts"
@@ -287,8 +287,9 @@ function focusAt(el: HTMLElement) {
  * Enter で移ったときは、移った先(部品・手順・見出し・段落)へフォーカスを移す(戻す所がないとフォーカスが body に落ち、Tab が文書の頭からになる)
  */
 export function CommandPalette({ open, onOpenChange, returnTo }: { open: boolean; onOpenChange: (o: boolean) => void; returnTo?: { current: Element | null } }) {
-  const { model, source, guide } = useSpecData()
-  const htmlLabel = htmlSaveLabel(!!guide)
+  const data = useSpecData()
+  const { model, source } = data
+  const htmlLabel = htmlSaveLabel(data)
   const { go, openPage } = useUI()
   // 検索を開くときに本文と他ページの索引を作る。入力のたびに全文の解析・正規化を繰り返さない。
   const visible = useVisibleQuestions()
@@ -327,7 +328,7 @@ export function CommandPalette({ open, onOpenChange, returnTo }: { open: boolean
       if (el) pushPlace()
       land(el)
       dest.current = el ?? null
-    } else if (value === "act:copy") void copyText(JSON.stringify(model.spec, null, 2))
+    } else if (value === "act:copy") void copyText(JSON.stringify(documentSpec(model), null, 2))
     else if (value === "act:page") savePage()
     else if (value === "act:html") saveHtml()
     else if (model.refs.get(id)?.kind === "view") openView(id)

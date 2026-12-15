@@ -3622,6 +3622,10 @@ const checkServe = async () => {
     .then(() => page.getByRole("menuitem", { name: "リリースの手順" }).click({ timeout: 3000 }))
     .catch(() => failures.push("[serve] 文書だけのスペックが切り替えのメニューに出ない"))
   await check("文書だけのスペックを開く", "切り戻す")
+  await page.goBack()
+  await check("文書の切り替えから戻る", src.feature.title)
+  await page.goForward()
+  await check("文書の切り替えを進む", "切り戻す")
   // 選んだ文書は URL(?doc=)に出し、読み直しても同じ文書を開く。URL で文書を選んで開ける
   if (new URL(page.url()).searchParams.get("doc") !== "ops") failures.push(`[serve] 選んだ文書が URL に出ない(${page.url()})`)
   await page.reload()
@@ -8647,6 +8651,7 @@ const checkNested = async () => {
     .catch(() => fail("レビューへの対応が描かれない"))
 
   const r = await page.evaluate(() => ({
+    title: document.querySelector("header")?.innerText.includes(document.querySelector<HTMLElement>("main h1").innerText),
     hrefs: [...document.querySelectorAll('nav[aria-label="目次"] a')].map((a) => a.getAttribute("href")),
     ids: [...document.querySelectorAll("main article [data-heading]")].map((h) => `#${h.id}`),
     inner: !!document.querySelector("main article [data-reply] h4"),
@@ -8656,6 +8661,7 @@ const checkNested = async () => {
     assumptions: document.querySelectorAll("main article [data-assumptions]").length,
     assumptionsInReply: !!document.querySelector("main article [data-reply] [data-assumptions]"),
   }))
+  if (!r.title) fail("1ページの文書の題がヘッダーにない")
   if (!r.inner) fail("レビューへの対応の中の見出しが描かれない")
   if (r.hrefs.join(" ") !== r.ids.join(" ")) fail(`目次の項目と本文の見出しの送り先が1つずつ対応しない(目次: ${r.hrefs.join(" ")} | 本文: ${r.ids.join(" ")})`)
   if (r.cards !== 1 || !r.chips) fail(`対応の中で描いたカードを後の節にも置くと、もう一度描かれる(カード ${r.cards} 枚・チップの行 ${r.chips})`)
@@ -8778,6 +8784,14 @@ const checkNested = async () => {
       if (!before || now !== before) fail(`窓の幅を ${width}px に変えると、真ん中で読んでいた段落(${before || "なし"})が ${now || "なし"} にずれる`)
     }
   }
+  await page.setViewportSize({ width: 375, height: 650 })
+  await page.getByRole("button", { name: "メニューを開く" }).click()
+  await page.locator("dialog nav a").filter({ hasText: "後の節" }).click()
+  const visible = await page.evaluate(() => {
+    const target = document.getElementById(decodeURIComponent(location.hash.slice(1)))?.getBoundingClientRect()
+    return target && target.top >= document.querySelector("header").getBoundingClientRect().bottom && target.bottom <= innerHeight
+  })
+  if (!visible) fail("狭い画面で目次から移動した見出しがヘッダーの下に見えない")
   await ctx.close()
 }
 

@@ -7,6 +7,7 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { searchText } from "@/lib/searchText"
 import { capturePage, download, extOf, inFrame, fileName } from "@/lib/capture"
 import { onLeaveOverlays, StagedCtx, STAGE_SCREEN_H } from "@/lib/overlay"
+import { failedOf, ImageDialog, shownOf, type Shown } from "@/components/CaptureButtons"
 import { zip } from "@/lib/zip"
 import { cn } from "@/lib/utils"
 
@@ -55,11 +56,10 @@ function Slide({ item, render }: { item: SelectItem; render: Props["render"] }) 
 // 一覧や発表中の位置を動かさず、図の描画と画像化は一枚ずつ行う。
 function SlideExport({ data, render }: Pick<Props, "data" | "render">) {
   const [slide, setSlide] = useState<SelectItem>()
-  const [failed, setFailed] = useState(false)
+  const [shown, setShown] = useState<Shown>()
   const stage = useRef<HTMLElement>(null)
-  if (inFrame()) return null
+  const label = inFrame() ? "全スライドの画像を表示" : "全スライドを画像で保存（ZIP）"
   async function save() {
-    setFailed(false)
     const images: { name: string; blob: Blob }[] = []
     try {
       for (const [i, item] of data.items.entries()) {
@@ -67,19 +67,20 @@ function SlideExport({ data, render }: Pick<Props, "data" | "render">) {
         if (!stage.current) return
         const name = String(i + 1).padStart(String(data.items.length).length, "0") + "-" + item.name
         const page = await capturePage("webp", name, stage.current, 1280)
-        for (const image of page.images) images.push({ name: image.name + "." + extOf(image.blob), blob: image.blob })
+        images.push(...page.images)
       }
-      download(await zip(images), fileName(data.title) || "slides")
-    } catch {
-      setFailed(true)
+      if (inFrame()) setShown(shownOf(images))
+      else download(await zip(images.map(({ name, blob }) => ({ name: name + "." + extOf(blob), blob }))), fileName(data.title) || "slides")
+    } catch (error) {
+      setShown(failedOf(error))
     } finally {
       setSlide(undefined)
     }
   }
   return (
     <>
-      {failed && <span role="alert">保存できませんでした</span>}
-      <Button size="icon-sm" variant="ghost" aria-label="全スライドを画像で保存（ZIP）" title="全スライドを画像で保存（ZIP）" disabled={!!slide} onClick={save}>
+      <ImageDialog shown={shown} label="スライド" onClose={() => setShown(undefined)} />
+      <Button size="icon-sm" variant="ghost" aria-label={label} title={label} disabled={!!slide} onClick={save}>
         <ImageDown />
       </Button>
       {slide &&

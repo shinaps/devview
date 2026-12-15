@@ -1,4 +1,5 @@
-import { allBlocks, docHeadings, headingsOf, matchHeading, parseDoc, type DocBlock, type DocHeading } from "@shinaps/devview-schema"
+import { allBlocks, headingsOf, matchHeading, parseDoc, type DocBlock, type DocHeading } from "@shinaps/devview-schema"
+import { pageHeadings } from "./doc"
 import type { Model } from "./model"
 
 /** ほかのページで検索に出すもの。見出し(id はそのページの見出しの id)と、地の文の行(head はその前の見出しの id) */
@@ -21,12 +22,14 @@ const plain = (line: string, name: (id: string) => string | undefined) =>
 export function otherPages(model: Pick<Model, "pages" | "page" | "refs" | "spec">, name: (id: string) => string | undefined): { heads: PageHit[]; texts: PageHit[] } {
   const heads: PageHit[] = []
   const texts: PageHit[] = []
-  const taken = [...model.refs.keys(), ...(model.spec.review?.focus.map((f) => f.id) ?? [])]
   for (const p of model.pages) {
     if (p.id === model.page) continue
     const title = p.id ? p.title : model.spec.feature.title
     const blocks = parseDoc(p.doc)
-    const hs = docHeadings(model.spec, blocks, taken, false)
+    const hs = pageHeadings(model, p.id, blocks)
+    // 自動で足す節には本文の見出し行がなく、入れ子の見出しには文書内の ID がない。
+    const written = hs.filter((h) => h.block !== "end" && blocks[h.block].type === "md")
+    const topLevel = new Set(blocks)
     let k = 0
     let at: { text: string; id: string } | undefined
     for (const h of hs) heads.push({ page: p.id, title, text: h.text, where: title, id: h.id })
@@ -34,7 +37,7 @@ export function otherPages(model: Pick<Model, "pages" | "page" | "refs" | "spec"
       if (b.type !== "md") continue
       for (const l of b.text.split("\n")) {
         if (headingsOf(l).length) {
-          at = hs.filter((h) => h.block !== "end")[k++]
+          if (topLevel.has(b)) at = written[k++]
           continue
         }
         const text = plain(l, name)
@@ -108,8 +111,7 @@ export function pagePeek(
   if (!p) return undefined
   const title = p.id ? p.title : model.spec.feature.title
   const blocks = parseDoc(p.doc)
-  const taken = [...model.refs.keys(), ...(model.spec.review?.focus.map((f) => f.id) ?? [])]
-  const hs = docHeadings(model.spec, blocks, taken, false)
+  const hs = pageHeadings(model, p.id, blocks)
   if (hash) {
     if (model.placements.get(hash) === page) return { title, element: hash }
     const h = matchHeading(hs, hash)

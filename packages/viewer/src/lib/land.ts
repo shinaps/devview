@@ -21,7 +21,7 @@ export function land(el: Element | null | undefined) {
  * 遠い所へはなめらかに送らずすぐ移る(scrollBehaviorFor)。送り終わりは scrollend で知り、来ないときは位置がフレームをまたいで止まったかで決める
  * (時間で決めると、長い距離を送っている途中で光らせてしまい、着いたときには消えかけている)
  */
-export function arrive(el: HTMLElement, done: () => void) {
+export function arrive(el: HTMLElement, done?: () => void) {
   const anchor = (el.closest(".react-flow") && el.parentElement?.closest<HTMLElement>("section[data-ref], [data-block]")) || el
   const sc = scrollBox(anchor)
   const host = sc ?? document.scrollingElement!
@@ -35,6 +35,7 @@ export function arrive(el: HTMLElement, done: () => void) {
   if (anchor !== el && r.bottom - d > bottom - GAP) d = Math.min(r.top - top, r.bottom - (bottom - GAP))
   const behavior = scrollBehaviorFor(d, bottom - top)
   host.scrollBy({ top: d, behavior })
+  if (!done) return
   if (behavior === "auto" || Math.abs(d) < 1) return done()
   let finished = false
   const end = () => {

@@ -98,7 +98,8 @@ function PageTree({ heads }: { heads: DocHeading[] }) {
 
 export function TopBar({ onSearch }: { onSearch: () => void }) {
   const data = useSpecData()
-  const { specs, currentId, openSpec, guide } = data
+  const { specs, currentId, openSpec, guide, model } = data
+  const canSwitch = specs.length > 1
   const mac = isMac()
   return (
     <>
@@ -107,11 +108,11 @@ export function TopBar({ onSearch }: { onSearch: () => void }) {
           部品一覧
         </a>
       )}
-      {specs.length > 1 && (
-        // 題名は省略しない。長い題名は折り返し、バーがその分だけ縦に伸びる
+      {canSwitch && (
         <PickMenu
           label="文書を切り替える"
           data-specs={specs.length}
+          iconOnly={!!model.page}
           icon={FileText}
           value={currentId}
           onPick={openSpec}
@@ -122,7 +123,13 @@ export function TopBar({ onSearch }: { onSearch: () => void }) {
           }))}
         />
       )}
-      <Breadcrumb />
+      {/* 文書名は一度だけ。子ページではパンくずの先頭を、最初のページでは切り替えボタンの題を使う。 */}
+      {model.page && <Breadcrumb />}
+      {!canSwitch && !model.page && (
+        <span className="min-w-0 flex-1 py-2 text-sm font-semibold wrap-anywhere [word-break:auto-phrase] @max-[26rem]/bar:order-last @max-[26rem]/bar:basis-full @max-[26rem]/bar:pt-0">
+          {model.spec.feature.title}
+        </span>
+      )}
       <div className="ml-auto flex flex-none items-center gap-1">
         <Button
           variant="outline"
@@ -153,7 +160,6 @@ function Breadcrumb() {
   const data = useSpecData()
   const { model } = data
   const { openPage } = useUI()
-  if (!model.page) return null
   const trail = pageTrail(model)
   const title = (id: string) => (id ? (model.pages.find((p) => p.id === id)?.title ?? id) : model.spec.feature.title)
   return (
@@ -167,7 +173,7 @@ function Breadcrumb() {
               </span>
             )}
             {id === model.page ? (
-              <span aria-current="page" data-crumb={id} className="min-w-0 font-semibold text-ink [word-break:auto-phrase]">
+              <span aria-current="page" data-crumb={id} className="min-w-0 font-semibold text-ink wrap-anywhere [word-break:auto-phrase]">
                 {title(id)}
               </span>
             ) : (
@@ -180,7 +186,7 @@ function Breadcrumb() {
                   if (e.detail > 0) e.currentTarget.blur()
                   openPage(id)
                 }}
-                className="min-w-0 rounded-sm text-muted-foreground [word-break:auto-phrase] underline-offset-4 hover:text-ink hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                className="min-w-0 rounded-sm text-muted-foreground wrap-anywhere [word-break:auto-phrase] underline-offset-4 hover:text-ink hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
               >
                 {title(id)}
               </a>

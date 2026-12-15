@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react"
+import { pageUrl, pushUrl, urlPage } from "./nav"
 import { loadSpec } from "./load"
 import { documentKey, selectedFile, type Loaded } from "./model"
 
@@ -19,20 +20,20 @@ export function useDocuments(initial: Loaded, setPage: (page: string) => void) {
   const [changed, setChanged] = useState(() => new Set<string>())
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const current = useRef(initial)
-  const want = useRef(initial.currentId)
+  const want = useRef({ id: initial.currentId, fromHistory: false })
   const pending = useRef<AbortController | null>(null)
 
   const reload = useCallback(
-    async (id?: string) => {
-      if (id !== undefined) want.current = id
+    async (id?: string, fromHistory = false) => {
+      if (id !== undefined) want.current = { id, fromHistory }
       pending.current?.abort()
       const request = new AbortController()
       pending.current = request
       const prev = current.current
-      const file = selectedFile(prev, want.current)
+      const file = selectedFile(prev, want.current.id)
       let loaded: Loaded
       try {
-        loaded = await loadSpec(want.current, file, request.signal)
+        loaded = await loadSpec(want.current.id, file, request.signal)
       } catch {
         if (!request.signal.aborted) setFailed(true)
         return
@@ -41,8 +42,12 @@ export function useDocuments(initial: Loaded, setPage: (page: string) => void) {
       // 編集中に読めないとき、同じ文書の直前の描画だけを残し、検証結果は入れ替える。
       const same = documentKey(prev) === documentKey(loaded)
       const next = same && !loaded.validation.spec ? { ...loaded, model: prev.model } : loaded
-      if (!same && prev.specs.length) setPage("")
-      want.current = next.currentId
+      if (!same && prev.specs.length) {
+        // 読み込みに成功してから履歴を積む。保存通知や再試行が先の要求を引き継ぐ場合も、選択時の意図を保つ。
+        if (!want.current.fromHistory && want.current.id !== prev.currentId) pushUrl(pageUrl("", undefined, next))
+        setPage(want.current.fromHistory ? urlPage() : "")
+      }
+      want.current = { id: next.currentId, fromHistory: false }
       current.current = next
       setFailed(false)
       setData(next)
@@ -73,5 +78,26 @@ export function useDocuments(initial: Loaded, setPage: (page: string) => void) {
     return () => es.close()
   }, [data.source, reload])
   const retry = useCallback(() => void reload(), [reload])
-  return { data, changed, failed, retry, openSpec: reload }
+  const restoreDocument = useCallback(
+    (page: string) => {
+      const id = new URL(location.href).searchParams.get("doc")
+      if (!id) return false
+      const visible = current.current
+      if (!visible.specs.some((s) => s.id === id)) {
+        // serve で削除・改名された文書の位置を、現在の本文に適用しない。
+        if (want.current.id !== visible.currentId) void reload(visible.currentId, true)
+        try {
+          history.replaceState({ devview: {} }, "", pageUrl(page, undefined, visible))
+        } catch {
+          // 履歴を書き換えられない枠でも本文はそのままにする。
+        }
+        return true
+      }
+      // 連続して戻る・進む操作では、まだ描いていない文書への要求も取り消す。
+      if (id !== want.current.id || (id !== visible.currentId && !want.current.fromHistory)) void reload(id, true)
+      return id !== current.current.currentId
+    },
+    [reload],
+  )
+  return { data, changed, failed, retry, openSpec: reload, restoreDocument }
 }

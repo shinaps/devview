@@ -17,9 +17,10 @@ export function PickMenu({
   options,
   onPick,
   icon: Icon,
+  iconOnly,
   prefix,
   ...rest
-}: { label: string; value: string; options: PickOption[]; onPick: (id: string) => void; icon?: LucideIcon; prefix?: string } & Record<
+}: { label: string; value: string; options: PickOption[]; onPick: (id: string) => void; icon?: LucideIcon; iconOnly?: boolean; prefix?: string } & Record<
   `data-${string}`,
   string | number | undefined
 >) {
@@ -40,7 +41,7 @@ export function PickMenu({
         }
       >
         {Icon && <Icon strokeWidth={1.75} aria-hidden="true" />}
-        <span className="max-w-[40ch] min-w-0 text-left wrap-anywhere">
+        <span className={iconOnly ? "sr-only" : "max-w-[40ch] min-w-0 text-left wrap-anywhere"}>
           {prefix && `${prefix}: `}
           {current?.label || value}
         </span>

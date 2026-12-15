@@ -91,7 +91,7 @@ function SectionItem({ act, heading, onDone, onShow }: { act: Act; heading: HTML
     const { name, images } = await captureSection(heading)
     if (inFrame()) {
       onDone()
-      onShow(shownOf(images, "埋め込みの枠の中では、ここから保存できないことがあります。画像を右クリックして保存してください。"))
+      onShow(shownOf(images))
       return
     }
     download(images.length > 1 ? await zip(images.map((i) => ({ name: `${i.name}.${extOf(i.blob)}`, blob: i.blob }))) : images[0].blob, name)

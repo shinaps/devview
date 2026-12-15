@@ -1,7 +1,9 @@
 import { expect, test } from "bun:test"
 import { parseDoc, Spec } from "../packages/schema/src/index.ts"
 import { firstFigure, itemRefs, planDoc } from "../packages/viewer/src/lib/docPlan.ts"
-import { buildModel } from "../packages/viewer/src/lib/model.ts"
+import { outline } from "../packages/viewer/src/lib/doc.ts"
+import { otherPages, pagePeek } from "../packages/viewer/src/lib/pages.ts"
+import { buildModel, documentSpec, pageModel } from "../packages/viewer/src/lib/model.ts"
 
 test("選択肢ごとにカードを独立して描き、同じ手順図は実際に描く場所だけを移動先にする", () => {
   const model = buildModel(
@@ -44,4 +46,24 @@ test("同じテーブルが ER 図とカードの両方にあるときはカー�
   const { planOf } = planDoc(model, blocks)
   expect(itemRefs(model, [blocks[0]], planOf).has("photos")).toBe(false)
   expect(itemRefs(model, [blocks.at(-1)!], planOf).has("photos")).toBe(true)
+})
+
+test("開いているページを替えても、文書全体と先頭ページの見出しは変わらない", () => {
+  const root = buildModel(
+    Spec.parse({
+      feature: { id: "test", title: "設計" },
+      doc: "```devview Q-1\n```\n\n## 概要\n\n対象は全員です。\n\n[詳細](test.api.md)",
+      questions: [{ id: "Q-1", text: "公開日", survey: true }],
+      pages: [{ id: "api", title: "詳細", doc: "## 認証" }],
+      assumptions: ["既存の契約を利用する"],
+    }),
+  )
+  const sub = pageModel(root, "api")
+  expect(sub.page).toBe("api")
+  expect(documentSpec(sub)).toEqual(root.spec)
+  const heads = outline(root)
+  const hits = otherPages(sub, () => undefined)
+  expect(hits.heads.map((h) => h.id)).toEqual(heads.map((h) => h.id))
+  expect(hits.texts.find((h) => h.text.includes("対象"))?.id).toBe("概要")
+  expect(pagePeek(sub, "", "前提", () => undefined)?.head).toBe("前提")
 })

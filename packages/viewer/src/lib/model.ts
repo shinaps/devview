@@ -253,6 +253,9 @@ export function pageModel(m: Model, page: string): Model {
   return v
 }
 
+/** 表示用の spec.doc が子ページでも、文書全体のコピーと読書位置の照合には先頭の本文を使う。 */
+export const documentSpec = (model: Model): Spec => (model.page ? { ...model.spec, doc: model.pages[0].doc } : model.spec)
+
 export interface Loaded {
   previews?: Record<string, import("@shinaps/devview-schema").SitePreview>
   answerScope?: string

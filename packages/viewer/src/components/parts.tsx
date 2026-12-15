@@ -437,7 +437,7 @@ export function StatesMark({ column, className }: { column: string; className?: 
         e.stopPropagation()
         const el = document.querySelector(`main [${STATES_COLUMN_ATTR}="${CSS.escape(column)}"]`)
         if (!el) return
-        reveal(el, "center")
+        reveal(el)
         el.animate([{ boxShadow: "0 0 0 3px var(--color-primary)" }, { boxShadow: "0 0 0 3px transparent" }], { duration: 1600, easing: "ease-out" })
       }}
     >
