@@ -2,7 +2,7 @@ import ELK from "elkjs/lib/elk-api.js"
 
 /*
  * 図の配置(ELK)を Worker で動かす。ELK は 1.6MB あり、画面の JS に入れると読み込みのたびにコンパイルと初期化で最初の描画が遅れ、
- * 配置の計算(図の多い文書で 60ms ほど)の間は本文の描画も止まる。ELK のソースは文字列で持ち(main.tsx が ?raw で渡す)、
+ * 配置の計算(図の多い文書で 60ms ほど)の間は本文の描画も止まる。ELK のソースは HTML の <script type="text/plain" id="elk-source"> に持ち(vite.config。main.tsx が文字列で渡す)、
  * Worker はその文字列から作る。Worker を作れない・失敗した・応答しないとき(Worker を禁じる CSP など)は、同じ文字列を主スレッドで評価し、
  * ELK が用意する主スレッド用の偽の Worker で配置する(返事のない依頼を送り直す。結果は同じ)。
  */

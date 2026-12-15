@@ -12,13 +12,12 @@ import { highlightInWorker } from "./lib/highlight"
 import HighlightWorker from "./lib/highlight.worker?worker&inline"
 import { provideElk } from "./lib/elk"
 import { elkInWorker } from "./lib/elkWorker"
-import elkSource from "elkjs/lib/elk-worker.min.js?raw"
 import "./fonts.css"
 import "./styles.css"
 
 window.__devviewCapture = captureApi
 highlightInWorker((init) => new HighlightWorker({ name: init }))
-provideElk(() => elkInWorker(elkSource))
+provideElk(() => elkInWorker(document.getElementById("elk-source")!.textContent!))
 
 // 開く文書は URL の ?doc=<id> で選べる(共有・ブックマーク・読み直しで同じ文書を開く)。# は文書の中の行き先に使うので、クエリに持たせる
 const doc = new URLSearchParams(location.search).get("doc")
