@@ -497,7 +497,9 @@ function canvasArea(w: number): number {
   c.height = WEBP_MAX
   let ok = false
   try {
-    const g = c.getContext("2d", { willReadFrequently: true })
+    // 描く canvas(draw)と同じ既定の作り方で試す。willReadFrequently を付けると CPU の canvas になり、隅の1画素のためにも
+    // 幅×16383 の全画素(幅 3500px で約230MB)を確保するうえ、実際に描く canvas と違う作りの上限を試すことになる
+    const g = c.getContext("2d")
     if (g) {
       g.fillRect(c.width - 1, c.height - 1, 1, 1)
       ok = g.getImageData(c.width - 1, c.height - 1, 1, 1).data[3] === 255
