@@ -30,9 +30,6 @@ const REDIRECTS = 3
 /** 取得したアイコンの置き場所。DEVVIEW_FAVICONS で差し替えられる(smoke が利用者のキャッシュに左右されずに確かめるため) */
 export const linkIconCache = () => process.env.DEVVIEW_FAVICONS || join(process.env.XDG_CACHE_HOME || join(homedir(), ".cache"), "devview", "favicons")
 
-/** 取りに行かない設定(--no-link-icons か DEVVIEW_LINK_ICONS=0)。このときはネットにもキャッシュにも触れない */
-export const linkIconsOff = (args: string[]) => args.includes("--no-link-icons") || /^(0|false|off|no)$/i.test(process.env.DEVVIEW_LINK_ICONS ?? "")
-
 /* ---------- リンクを集める ---------- */
 
 const LINK = /(?<!!)\[(?!!)[^\]]+\]\((https:\/\/[^)\s]+)\)/g
