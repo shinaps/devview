@@ -42,6 +42,16 @@ switch (cmd) {
     console.log(VERSION)
     process.exit(0)
   case "pr": {
+    if (args[0] === "plan" && args.length === 2) {
+      try {
+        const { planReport } = await import("./pr-plan.js")
+        console.log(JSON.stringify(planReport(args[1]), null, 2))
+      } catch (error) {
+        console.error((error as Error).message)
+        process.exit(1)
+      }
+      break
+    }
     const name = flag("--name", "資料名")
     const base = flag("--base", "SHA")
     const head = flag("--head", "SHA")

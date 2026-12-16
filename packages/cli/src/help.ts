@@ -9,10 +9,12 @@ const links = `DEVVIEW_PREVIEWS=1  preview のURLとOGP画像を取得（既定�
 const commands: [name: string, purpose: string, usage: string][] = [
   [
     "pr",
-    "確認済みの PR 用 HTML を GitHub PR に添付",
-    `${cli} pr <PR-URL> report.html --base <SHA> --head <SHA> [--name <資料名>]
+    "GitHub PR の資料を計画・添付",
+    `${cli} pr plan <PR-URL>
+${cli} pr <PR-URL> report.html --base <SHA> --head <SHA> [--name <資料名>]
 
-分析時の完全な SHA を指定します。gh と github/gh-pr-artifact が必要です。
+plan は変更ファイルとタイトルから資料の候補を JSON で返します。投稿しません。
+添付には分析時の完全な SHA を指定します。gh と github/gh-pr-artifact が必要です。
 既定は文書タイトルです。同じ投稿者・同じ資料名なら更新、別名なら新規作成します。HTML の全内容が PR の閲覧者に共有されます。`,
   ],
   ["recipe", "開発時間・コードの構成・変更の集中を可視化", recipeHelp],
@@ -47,7 +49,7 @@ ${links}`,
     "文書を単一の HTML に保存",
     `${cli} publish <file...> [-o out.html] [--no-link-icons] [--pr]
 
---pr は Chrome で1ページを描画し、PR向けに本文・表・開閉できる選択肢と図の画像を保存します。
+--pr は Chrome で1ページを描画し、PR向けに本文・表・図・画像比較・タブを保存します。select・deck・directory は本文直下に置いてください。操作デモは各状態の画像を用意してください。
 
 文書とデータを埋め込みます。複数の文書は同じ HTML で切り替えられます。
 

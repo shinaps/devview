@@ -2,9 +2,13 @@ import { execFileSync } from "node:child_process"
 import { readFileSync } from "node:fs"
 import { marker } from "./pr-html.js"
 
-export function attachReport(url: string, path: string, base: string, head: string, name?: string) {
+export function checkPrUrl(url: string) {
   // リポジトリ外からも実行できるようにし、gh のブランチ名による暗黙の PR 選択を避ける。
   if (!/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/[1-9]\d*\/?$/.test(url)) throw new Error("GitHub の PR URL を指定してください。")
+}
+
+export function attachReport(url: string, path: string, base: string, head: string, name?: string) {
+  checkPrUrl(url)
   const html = readFileSync(path, "utf8")
   if (!html.startsWith(marker)) throw new Error("devview publish --pr で作成した HTML を指定してください。")
   // publish --pr が title に書いた文字参照だけを一度戻す。投稿者と名前が更新のキーになる。

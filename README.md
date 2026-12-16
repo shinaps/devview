@@ -74,7 +74,10 @@ Git リポジトリで実行すると、現在のコミットをもとに一時�
 
 [devview-pr](.claude/skills/devview-pr/SKILL.md) は既存の PR を調査し、依頼された場合だけ GitHub の Artifacts に資料を添付します。資料名は文書タイトルが既定です。`devview pr` の `--name` で指定でき、同じ投稿者が同じ名前で添付すると履歴を保って更新します。
 
-PR用の書き出しには Chrome を使います。本文と表は検索でき、選択肢は開閉できます。図は静止画です。GitHub の Feature Preview で Pull Request Artifacts を有効にし、Artifacts タブで目のアイコンを押すと表示できます。投稿には認証済みの GitHub CLI と `gh extension install github/gh-pr-artifact` が必要です。
+
+`devview pr plan <PRのURL>` は画面比較・性能・構成図・コードの読み方・レビューから資料の候補を返します。投稿はしません。
+
+`devview publish report.md --pr` は Chrome で1ページの資料を作ります。画像比較のスライダーや注釈、スライド、比較一覧の切り替えが使えます。操作デモは確認済みの画面を画像で載せます。GitHub の Feature Preview で Pull Request Artifacts を有効にし、Artifacts タブで目のアイコンを押すと表示できます。投稿には認証済みの GitHub CLI と `gh extension install github/gh-pr-artifact` が必要です。
 
 ## CLI で文書を作る
 
