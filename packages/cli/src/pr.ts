@@ -1,12 +1,12 @@
 import { execFileSync } from "node:child_process"
 import { readFileSync } from "node:fs"
-import { documentData } from "./html.js"
+import { marker } from "./pr-html.js"
 
 export function attachReport(url: string, path: string, base: string, head: string) {
   // リポジトリ外からも実行できるようにし、gh のブランチ名による暗黙の PR 選択を避ける。
   if (!/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/[1-9]\d*\/?$/.test(url)) throw new Error("GitHub の PR URL を指定してください。")
   const html = readFileSync(path, "utf8")
-  JSON.parse(documentData(html))
+  if (!html.startsWith(marker)) throw new Error("devview publish --pr で作成した HTML を指定してください。")
   const revision = () => JSON.parse(execFileSync("gh", ["pr", "view", url, "--json", "baseRefOid,headRefOid"], { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] }))
   const matches = () => {
     const pr = revision()

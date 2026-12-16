@@ -9,7 +9,7 @@ const links = `DEVVIEW_PREVIEWS=1  preview のURLとOGP画像を取得（既定�
 const commands: [name: string, purpose: string, usage: string][] = [
   [
     "pr",
-    "確認済み HTML を GitHub PR に添付",
+    "確認済みの PR 用 HTML を GitHub PR に添付",
     `${cli} pr <PR-URL> report.html --base <SHA> --head <SHA>
 
 分析時の完全な SHA を指定します。gh と github/gh-pr-artifact が必要です。
@@ -45,7 +45,9 @@ ${links}`,
   [
     "publish",
     "文書を単一の HTML に保存",
-    `${cli} publish <file...> [-o out.html] [--no-link-icons]
+    `${cli} publish <file...> [-o out.html] [--no-link-icons] [--pr]
+
+--pr は Chrome で1ページを描画し、PR向けに本文・表・開閉できる選択肢と図の画像を保存します。
 
 文書とデータを埋め込みます。複数の文書は同じ HTML で切り替えられます。
 

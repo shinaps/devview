@@ -163,7 +163,7 @@ async function serve(target: string | undefined, port: number, hear = false): Pr
 const htmlName = (id: string) => `${id.replace(/[\\/:*?"<>|]|\.\./g, "_")}.html`
 
 /** 複数の文書を渡すと1つの HTML にまとめ、ビューアの上のバーで切り替えられるようにする。files は渡されたパスのまま(案内に使う) */
-async function publish(files: string[], out?: string, quiet = false, write = true): Promise<Loaded["spec"]> {
+async function publish(files: string[], out?: string, quiet = false, write = true, pr = false): Promise<Loaded["spec"]> {
   // ない・フォルダのパスは check と同じく見つからないと出す(フォルダの文書を黙って読まない)
   const missing = files.filter((f) => !existsSync(f) || !statSync(f).isFile())
   for (const f of missing) notFound(f, existsSync(f) ? "(publish にはフォルダではなく、文書(.md)かデータ(.json)のファイルを渡してください)" : "")
@@ -191,6 +191,19 @@ async function publish(files: string[], out?: string, quiet = false, write = tru
   if (viewerIsStale()) console.warn(`${c.yellow}注意${c.reset} ${STALE}`)
   const dest = resolve(out ?? htmlName(vs[0].spec!.feature.id))
   const { writeOut } = await import("./image.js")
+  if (pr) {
+    if (vs.length !== 1 || vs[0].spec?.pages?.length) {
+      console.error("PR用には1ページの文書を指定してください。")
+      return
+    }
+    try {
+      const { prHtml } = await import("./pr-html.js")
+      built.html = await prHtml(built.html, vs[0].spec!.feature.title)
+    } catch (error) {
+      console.error((error as Error).message)
+      return
+    }
+  }
   if (!writeOut(dest, built.html, (s) => console.error(`${c.red}${s}${c.reset}`))) return
   // 大きさはファイルの大きさ(バイト)で出す。文字数で数えると日本語の多い文書で小さく出る
   if (!quiet) console.log(`${c.green}✓${c.reset} ${dest} (${(Buffer.byteLength(built.html) / 1024).toFixed(0)} KB)`)

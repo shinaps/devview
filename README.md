@@ -72,7 +72,7 @@ Git リポジトリで実行すると、現在のコミットをもとに一時�
 
 [devview](.claude/skills/devview/SKILL.md) は文書を作って表示します。[devview-review](.claude/skills/devview-review/SKILL.md) は既存の文書を読み、内容と見せ方の改善点を返します。
 
-[devview-pr](.claude/skills/devview-pr/SKILL.md) は既存の PR を調査し、依頼された場合だけ GitHub の Artifacts に資料を添付します。投稿には認証済みの GitHub CLI と `gh extension install github/gh-pr-artifact` が必要です。
+[devview-pr](.claude/skills/devview-pr/SKILL.md) は既存の PR を調査し、依頼された場合だけ GitHub の Artifacts に資料を添付します。PR用の書き出しには Chrome を使います。本文と表は検索でき、選択肢は開閉できます。図は静止画です。GitHub の Feature Preview で Pull Request Artifacts を有効にし、Artifacts タブで目のアイコンを押すと表示できます。投稿には認証済みの GitHub CLI と `gh extension install github/gh-pr-artifact` が必要です。
 
 ## CLI で文書を作る
 
